@@ -5839,6 +5839,7 @@ dependencies = [
  "sysinfo",
  "testing",
  "ui",
+ "update",
  "updater",
  "wrist",
  "x11rb",
