@@ -13,8 +13,8 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const t = useT("nav");
   const locale = useLocale();
   useSmoothScroll();
-  // ドキュメントのページは、本文の <main> と本文の位置（#nd-page）を fumadocs-ui が持つ。存在しないページは
-  // 含めない
+  // ドキュメントのページは、本文の <main> と本文の位置（#nd-page）を fumadocs-ui が持つ。本文の上下の端の
+  // ぼかしは、固定した目次にかかるので置かない。存在しないページは含めない
   const docsPage = useRouterState({
     select: (s) => s.matches.some((m) => m.routeId === "/$locale/docs/$" && m.status === "success"),
   });
@@ -42,11 +42,11 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         層が不透明のパネルになる
       */}
       <div className="frame-x flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]">
-        <div aria-hidden className="edge-fade edge-fade-top" />
+        {!docsPage && <div aria-hidden className="edge-fade edge-fade-top" />}
         <Main id="main" className="flex grow flex-col">
           <PageTransition>{children}</PageTransition>
         </Main>
-        <div aria-hidden className="edge-fade edge-fade-bottom" />
+        {!docsPage && <div aria-hidden className="edge-fade edge-fade-bottom" />}
       </div>
       <Footer />
     </TooltipProvider>

@@ -342,19 +342,6 @@ test("タブの波紋は、箱の中に収まる", async ({ page }) => {
   );
 });
 
-test("ドキュメントの外では、帯の内側の幅を広げない", async ({ page, isMobile }) => {
-  test.skip(isMobile, "狭い画面では、どのページも画面の幅いっぱいになる");
-  await page.setViewportSize({ width: 1600, height: 800 });
-  const width = () => page.getByRole("banner").evaluate((el) => el.clientWidth);
-  await gotoStill(page, "/en/docs");
-  // 90rem
-  expect(await width()).toBe(1440);
-  await page.getByRole("banner").getByRole("link", { name: "Features" }).click();
-  await expect(page).toHaveURL(/\/en\/features$/);
-  // 帯の内側の高さ（800 - 上の帯 64 - 下の帯 12）まで
-  await expect.poll(width).toBe(724);
-});
-
 test("動きがあるときも、ドキュメントの中の移動で目次を出したままにする", async ({
   page,
   isMobile,

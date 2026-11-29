@@ -132,8 +132,8 @@
   */
   --frame-gutter: 8px;
   --frame-top: 4rem;
-  /* 帯の内側の幅の上限。ふだんは内側の高さ（1:1 まで）。ドキュメントは下の指定で広げる */
-  --frame-max: var(--frame-height);
+  /* 帯の内側の幅の上限。これより広い画面では、左右にはみ出した分が帯の色になる */
+  --frame-max: 90rem;
   /*
     ヘッダーの左右の余白。ヘッダーの 40px のボタンは、上辺の帯の中で上下に (--frame-top - 40px) / 2 の余白を持つ。
     左右も画面の端から同じ距離にするため、左右の帯の太さを引く。
@@ -171,11 +171,6 @@
   --layer-popup: 2;
   /* ドキュメントの狭い画面の目次を開いている間の、本文の重なり順。ヘッダーより上に出す */
   --layer-drawer: 6;
-}
-
-/* ドキュメント（src/routes/$locale/docs/）は、目次、本文、見出しの一覧を横に並べる */
-:root[data-layout="docs"] {
-  --frame-max: 90rem;
 }
 
 @supports (corner-shape: superellipse(1.4)) {
@@ -320,7 +315,7 @@
 }
 
 /*
-  帯の内側の幅。横幅は --frame-max（ふだんは帯の内側の縦の長さで、1:1 まで）に限り、
+  帯の内側の幅。横幅は --frame-max までに限り、
   中央に置く。はみ出した左右は帯の色になる。
   ヘッダー、枠、本文のカード、フッター、メニューなど、帯の内側に置くものはこれで幅をそろえる
 */
@@ -373,10 +368,6 @@ html.lenis body {
 /* 狭い画面の目次は、開いている間（退場の動きを含む）だけヘッダーより上に出す */
 #nd-docs-layout:has(#nd-sidebar-mobile:not(.invisible)) {
   z-index: var(--layer-drawer);
-}
-/* 本文の上下の端のぼかしは、固定した目次にかかるので使わない */
-:root[data-layout="docs"] .edge-fade {
-  display: none;
 }
 /* 本文へ移動するリンクは、サイトのもの（SiteLayout）を使う */
 #nd-docs-layout > a[href="#nd-page"] {
