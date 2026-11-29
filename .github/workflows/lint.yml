@@ -1,0 +1,58 @@
+name: Workflows
+
+# ワークフロー、シェルスクリプト、CI の補助スクリプトを検査する
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/**
+      - "**/*.sh"
+  pull_request:
+    paths:
+      - .github/**
+      - "**/*.sh"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ACTIONLINT_VERSION: 1.7.12
+  ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # 補助スクリプトの判定の確認。1 つが失敗しても、残りを実行する
+      - name: Test the helper scripts
+        run: |
+          failed=0
+          for test in .github/scripts/*.test.sh; do
+            echo "== $test"
+            bash "$test" || failed=1
+          done
+          exit "$failed"
+      # shellcheck はランナーに含まれる。vendor/ は上流のソースを取り込んだもので、対象にしない
+      - name: Run shellcheck
+        if: ${{ !cancelled() }}
+        run: git ls-files -z '*.sh' ':!apps/nyaw/vendor' | xargs -0 shellcheck
+      # ワークフロー内のスクリプトは、書き方の指摘を除いて shellcheck で確かめる
+      - name: Run actionlint
+        if: ${{ !cancelled() }}
+        env:
+          SHELLCHECK_OPTS: --severity=warning
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/$archive"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --quiet
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"

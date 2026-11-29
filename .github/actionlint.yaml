@@ -1,0 +1,6 @@
+# actionlint の指摘のうち、誤りでないものを除外する
+paths:
+  .github/workflows/web.yml:
+    ignore:
+      # concurrency の queue は、使用している版の actionlint が対応していない
+      - 'unexpected key "queue" for "concurrency" section'
