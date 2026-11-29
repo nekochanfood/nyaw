@@ -207,7 +207,7 @@ UI 層（`crates/ui`）は単一の共通基盤であり、特定の画面の個
 テストスイートは単体テスト、UI 検証、E2E シナリオテストに分類される。なお、重い E2E テストはローカル環境で実行し、CI ジョブには含めない。
 
 - **ワークスペース全体のテスト実行**: `cargo test --workspace` を実行する。ビルドには cmake および C++ コンパイラが必要となる。CI 環境では `cargo fmt --check`、`cargo clippy`、`cargo test` が並列ジョブとして実行される。
-- **vendor のテスト**: `vendor/` はワークスペースに含まれないため、CI の `test` ジョブが `vendor/gpui_windows` のテストを個別に実行する（手順は `.github/workflows/ci.yml`）。`vendor/gpui` のテストは、上流の素材ファイルと開発用の依存を複製していないうえ、改変に追従していないコードがありコンパイルできないため、実行しない。
+- **vendor のテスト**: `vendor/` はワークスペースに含まれないため、CI の `test` ジョブが `.github/scripts/vendor-tests.sh <クレート名>` で `vendor/gpui` と `vendor/gpui_windows` のテストを個別に実行する。`vendor/gpui` のテストが読み込む上流の素材は複製せず、スクリプトが cargo の取得先から一時的に配置する。Zed を更新する際は、`vendor/gpui` の開発用の依存の版も合わせる。
 - **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` だけである。
   - 実際の VR ランタイムを起動する: `testkit/tests/runtimes.rs`、`overlay/tests/animation_runtime.rs`
   - 実際の描画先（GPU）を使う: `ui/tests/gpu` の全ケース、`vr` の novr の `#[ignore]` のテスト

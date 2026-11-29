@@ -8,8 +8,9 @@ files=$(cat)
 files=$(awk '!/\.md$/ || /(^|\/)(vendor|data)\//' <<< "$files")
 match() { if grep -qE "$1" <<< "$files"; then echo true; else echo false; fi; }
 # 呼び出し側の仕組みと改行コードの設定は、両方に影響する。
-# .github/scripts/ は含めない（それぞれのテストで確かめる。このスクリプトは changes ジョブが毎回テストする）
+# .github/scripts/ は含めない（それぞれのテストで確かめる。このスクリプトは changes ジョブが毎回テストする）。
+# ただし vendor-tests.sh は、アプリのテストの手順であるためアプリの変更とする
 shared='\.gitattributes$|\.github/workflows/changes\.yml$'
-echo "nyaw=$(match "^(apps/nyaw/|assets/|\.github/workflows/(ci|codeql)\.yml$|$shared)")"
+echo "nyaw=$(match "^(apps/nyaw/|assets/|\.github/workflows/(ci|codeql)\.yml$|\.github/scripts/vendor-tests\.sh$|$shared)")"
 # ウェブサイトはアプリのデザイントークンも読む
 echo "web=$(match "^(apps/web/|assets/|apps/nyaw/crates/design/tokens\.json$|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/workflows/web\.yml$|$shared)")"
