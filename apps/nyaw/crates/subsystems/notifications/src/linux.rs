@@ -81,8 +81,6 @@ pub(crate) struct Linux {
     monitor: Connection,
     events: Receiver<Event>,
     store: Store,
-    /// 最初の読み取りを済ませた。
-    primed: bool,
 }
 
 impl Linux {
@@ -105,7 +103,6 @@ impl Linux {
             monitor,
             events,
             store: Store::default(),
-            primed: false,
         })
     }
 
@@ -310,13 +307,12 @@ impl Drop for Linux {
 }
 
 impl Backend for Linux {
+    /// 監視は起動後の通知だけを受信する。
+    fn lists_earlier(&self) -> bool {
+        false
+    }
+
     fn read(&mut self) -> Option<Vec<Raw>> {
-        // 呼び出し側は、最初の読み取りにある通知を起動前のものとみなす。監視は起動後の通知だけを受信するため、
-        // 最初は空を返し、受信済みのものを次の読み取りで返す。
-        if !self.primed {
-            self.primed = true;
-            return Some(Vec::new());
-        }
         self.receive();
         Some(
             self.store

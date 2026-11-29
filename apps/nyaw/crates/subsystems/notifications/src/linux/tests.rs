@@ -52,11 +52,9 @@ impl Bus {
             .unwrap()
     }
 
-    /// 監視を始め、最初の読み取りを済ませたバックエンド。
+    /// 監視を始めたバックエンド。
     fn backend(&self) -> Linux {
-        let mut backend = Linux::connect(Some(&self.address)).unwrap();
-        assert_eq!(backend.read(), Some(Vec::new()));
-        backend
+        Linux::connect(Some(&self.address)).unwrap()
     }
 }
 
@@ -363,13 +361,14 @@ fn notifications_are_read_replaced_and_closed() {
     assert_eq!(titles(&mut backend), ["second"]);
 }
 
+/// 監視の開始後に受信した通知は、最初の読み取りにあっても新着とする。
 #[test]
-fn the_first_read_leaves_early_notifications_for_the_next_one() {
+fn notifications_received_before_the_first_read_are_new() {
     let bus = Bus::start();
     let _server = server(&bus, "Plasma", &Calls::default());
-    let mut backend = Linux::connect(Some(&bus.address)).unwrap();
+    let mut backend = bus.backend();
+    assert!(!backend.lists_earlier());
     Post::new("early").send(&bus.connection()).unwrap();
-    assert_eq!(backend.read(), Some(Vec::new()));
     titled(&mut backend, "early");
 }
 
