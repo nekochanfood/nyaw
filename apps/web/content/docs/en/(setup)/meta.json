@@ -1,6 +1,0 @@
-{
-  "title": "Setup",
-  "icon": "RocketLaunch",
-  "defaultOpen": true,
-  "pages": ["installation", "updates"]
-}

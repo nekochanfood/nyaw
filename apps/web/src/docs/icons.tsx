@@ -3,8 +3,15 @@ import { ArrowsClockwise } from "@phosphor-icons/react/dist/csr/ArrowsClockwise"
 import { BookOpen } from "@phosphor-icons/react/dist/csr/BookOpen";
 import { Code } from "@phosphor-icons/react/dist/csr/Code";
 import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { GitPullRequest } from "@phosphor-icons/react/dist/csr/GitPullRequest";
 import { Hammer } from "@phosphor-icons/react/dist/csr/Hammer";
-import { RocketLaunch } from "@phosphor-icons/react/dist/csr/RocketLaunch";
+import { Lifebuoy } from "@phosphor-icons/react/dist/csr/Lifebuoy";
+import { ListChecks } from "@phosphor-icons/react/dist/csr/ListChecks";
+import { Package } from "@phosphor-icons/react/dist/csr/Package";
+import { Play } from "@phosphor-icons/react/dist/csr/Play";
+import { Scales } from "@phosphor-icons/react/dist/csr/Scales";
+import { Users } from "@phosphor-icons/react/dist/csr/Users";
+import { VirtualReality } from "@phosphor-icons/react/dist/csr/VirtualReality";
 
 import type { DocIconName } from "@/docs/iconNames";
 
@@ -13,8 +20,15 @@ const ICONS: Record<DocIconName, Icon> = {
   BookOpen,
   Code,
   DownloadSimple,
+  GitPullRequest,
   Hammer,
-  RocketLaunch,
+  Lifebuoy,
+  ListChecks,
+  Package,
+  Play,
+  Scales,
+  Users,
+  VirtualReality,
 };
 
 /** 目次の項目の前に置くアイコン。名前がないか、知らない名前なら置かない */

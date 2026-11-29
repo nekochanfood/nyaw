@@ -13,6 +13,7 @@ import { Route as LocaleRouteImport } from './routes/$locale'
 import { Route as LocaleIndexRouteImport } from './routes/$locale/index'
 import { Route as LocaleDownloadRouteImport } from './routes/$locale/download'
 import { Route as LocaleFeaturesRouteImport } from './routes/$locale/features'
+import { Route as LocaleSupportRouteImport } from './routes/$locale/support'
 import { Route as LocaleDocsSplatRouteImport } from './routes/$locale/docs/$'
 
 const LocaleRoute = LocaleRouteImport.update({
@@ -35,6 +36,11 @@ const LocaleFeaturesRoute = LocaleFeaturesRouteImport.update({
   path: '/features',
   getParentRoute: () => LocaleRoute,
 } as any)
+const LocaleSupportRoute = LocaleSupportRouteImport.update({
+  id: '/support',
+  path: '/support',
+  getParentRoute: () => LocaleRoute,
+} as any)
 const LocaleDocsSplatRoute = LocaleDocsSplatRouteImport.update({
   id: '/docs/$',
   path: '/docs/$',
@@ -45,12 +51,14 @@ export interface FileRoutesByFullPath {
   '/$locale': typeof LocaleRouteWithChildren
   '/$locale/download': typeof LocaleDownloadRoute
   '/$locale/features': typeof LocaleFeaturesRoute
+  '/$locale/support': typeof LocaleSupportRoute
   '/$locale/': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
 }
 export interface FileRoutesByTo {
   '/$locale/download': typeof LocaleDownloadRoute
   '/$locale/features': typeof LocaleFeaturesRoute
+  '/$locale/support': typeof LocaleSupportRoute
   '/$locale': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
 }
@@ -59,6 +67,7 @@ export interface FileRoutesById {
   '/$locale': typeof LocaleRouteWithChildren
   '/$locale/download': typeof LocaleDownloadRoute
   '/$locale/features': typeof LocaleFeaturesRoute
+  '/$locale/support': typeof LocaleSupportRoute
   '/$locale/': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
 }
@@ -68,15 +77,22 @@ export interface FileRouteTypes {
     | '/$locale'
     | '/$locale/download'
     | '/$locale/features'
+    | '/$locale/support'
     | '/$locale/'
     | '/$locale/docs/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/$locale/download' | '/$locale/features' | '/$locale' | '/$locale/docs/$'
+  to:
+    | '/$locale/download'
+    | '/$locale/features'
+    | '/$locale/support'
+    | '/$locale'
+    | '/$locale/docs/$'
   id:
     | '__root__'
     | '/$locale'
     | '/$locale/download'
     | '/$locale/features'
+    | '/$locale/support'
     | '/$locale/'
     | '/$locale/docs/$'
   fileRoutesById: FileRoutesById
@@ -115,6 +131,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LocaleFeaturesRouteImport
       parentRoute: typeof LocaleRoute
     }
+    '/$locale/support': {
+      id: '/$locale/support'
+      path: '/support'
+      fullPath: '/$locale/support'
+      preLoaderRoute: typeof LocaleSupportRouteImport
+      parentRoute: typeof LocaleRoute
+    }
     '/$locale/docs/$': {
       id: '/$locale/docs/$'
       path: '/docs/$'
@@ -128,6 +151,7 @@ declare module '@tanstack/react-router' {
 interface LocaleRouteChildren {
   LocaleDownloadRoute: typeof LocaleDownloadRoute
   LocaleFeaturesRoute: typeof LocaleFeaturesRoute
+  LocaleSupportRoute: typeof LocaleSupportRoute
   LocaleIndexRoute: typeof LocaleIndexRoute
   LocaleDocsSplatRoute: typeof LocaleDocsSplatRoute
 }
@@ -135,6 +159,7 @@ interface LocaleRouteChildren {
 const LocaleRouteChildren: LocaleRouteChildren = {
   LocaleDownloadRoute: LocaleDownloadRoute,
   LocaleFeaturesRoute: LocaleFeaturesRoute,
+  LocaleSupportRoute: LocaleSupportRoute,
   LocaleIndexRoute: LocaleIndexRoute,
   LocaleDocsSplatRoute: LocaleDocsSplatRoute,
 }

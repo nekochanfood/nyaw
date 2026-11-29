@@ -1,0 +1,14 @@
+{
+  "title": "利用者向け",
+  "icon": "Users",
+  "defaultOpen": true,
+  "pages": [
+    "installation",
+    "usage",
+    "vr-runtimes",
+    "updates",
+    "compatibility",
+    "support",
+    "licensing"
+  ]
+}

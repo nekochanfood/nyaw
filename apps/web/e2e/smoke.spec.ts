@@ -26,7 +26,7 @@ test.describe("言語の振り分け", () => {
   });
 });
 
-for (const path of ["/en", "/ja", "/en/features", "/ja/download"]) {
+for (const path of ["/en", "/ja", "/en/features", "/ja/download", "/en/support"]) {
   test(`${path} がエラーなく開く`, async ({ page }) => {
     const assertNoErrors = watchErrors(page);
     await gotoStill(page, path);

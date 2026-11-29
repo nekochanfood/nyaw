@@ -9,10 +9,15 @@
 | `apps/nyaw/` | VR オーバーレイアプリ（Cargo ワークスペース） | [`apps/nyaw/AGENT.md`](apps/nyaw/AGENT.md) |
 | `apps/web/` | ウェブサイト（TanStack Start、Cloudflare Workers） | [`apps/web/AGENT.md`](apps/web/AGENT.md) |
 | `assets/` | ロゴとアイコン（パッケージ間で共有する） | — |
-| `docs/` | 対応状況の文書と、ライセンスの図およびその生成スクリプト | [`docs/compatibility.md`](docs/compatibility.md)、[`docs/license-diagram/README.md`](docs/license-diagram/README.md) |
 | `.github/` | CI、リリース、Issue テンプレート | — |
 
 パッケージは `apps/` に置き、固有の話題はそのパッケージの中に閉じる。
+
+## 文書の配置
+
+- **利用者と開発者向けの文書**: ウェブサイトのドキュメント（`apps/web/content/docs/`）に集約し、利用者向けと開発者向けのカテゴリに分ける。書き方は [`apps/web/AGENT.md`](apps/web/AGENT.md) の「ドキュメント」の節に記載する。アプリの手順、動作の条件、対応状況、ライセンスを変えたら、対応するページを更新する。
+- **ルートの `README.md`**: ロゴ、アプリを説明する一文、バッジ、ウェブサイトへのリンク、コントリビューター、Star History だけを掲載し、手順や説明は追加しない。
+- **各 `AGENT.md`**: 設計と規約を記載する。ドキュメントには複製せず、リンクで参照する。
 
 ## 共有する資産
 

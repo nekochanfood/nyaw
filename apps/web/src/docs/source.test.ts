@@ -4,6 +4,20 @@ import { describe, expect, it } from "vitest";
 import { docsPagePaths, source } from "@/docs/source";
 import { locales } from "@/i18n/config";
 
+/** カテゴリの中のページ。目次の順に並べる */
+const PAGES = [
+  "/installation",
+  "/usage",
+  "/vr-runtimes",
+  "/updates",
+  "/compatibility",
+  "/support",
+  "/licensing",
+  "/building",
+  "/packaging",
+  "/contributing",
+];
+
 /** 目次の項目を、カテゴリの中も含めて上から並べる */
 const flatten = (nodes: Node[]): Node[] =>
   nodes.flatMap((node) => (node.type === "folder" ? [node, ...flatten(node.children)] : [node]));
@@ -29,9 +43,7 @@ describe("ドキュメントの source", () => {
       const urls = flatten(source.getPageTree(locale).children).flatMap((node) =>
         node.type === "page" ? [node.url] : [],
       );
-      expect(urls).toEqual(
-        ["", "/installation", "/updates", "/building"].map((path) => `/${locale}/docs${path}`),
-      );
+      expect(urls).toEqual(["", ...PAGES].map((path) => `/${locale}/docs${path}`));
     }
   });
 
@@ -42,8 +54,8 @@ describe("ドキュメントの source", () => {
         node.type === "folder" ? [[node.name, !!node.defaultOpen, node.children.length]] : [],
       );
     expect(categories).toEqual([
-      ["導入と更新", true, 2],
-      ["開発", false, 1],
+      ["利用者向け", true, 7],
+      ["開発者向け", false, 3],
     ]);
     expect(source.getPage(["building"], "ja")?.url).toBe("/ja/docs/building");
   });
@@ -66,11 +78,6 @@ describe("ドキュメントの source", () => {
   });
 
   it("サイトマップには、言語を除いたパスを渡す", () => {
-    expect(docsPagePaths().sort()).toEqual([
-      "/docs",
-      "/docs/building",
-      "/docs/installation",
-      "/docs/updates",
-    ]);
+    expect(docsPagePaths().sort()).toEqual(["", ...PAGES].map((path) => `/docs${path}`).sort());
   });
 });

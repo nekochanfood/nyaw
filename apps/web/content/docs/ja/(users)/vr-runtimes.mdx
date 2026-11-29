@@ -1,0 +1,26 @@
+---
+title: VR ランタイム
+description: SteamVR と OpenXR の選び方と、ランタイムごとの条件を確認します。
+icon: VirtualReality
+---
+
+## ランタイムの選び方
+
+nyaw は起動時に、利用できる VR ランタイムを自動で選びます（SteamVR を優先します）。VR ランタイムが見つからない場合は、エラーを表示して終了します。優先するランタイムは、次のオプションで指定します。
+
+| オプション | 優先するランタイム |
+| ---------- | ------------------ |
+| `--openvr` | SteamVR（OpenVR）  |
+| `--openxr` | OpenXR             |
+
+利用できる機能と検証の状況は、[対応状況](/ja/docs/compatibility)を参照してください。
+
+## SteamVR（OpenVR）
+
+SteamVR と一緒に nyaw を起動する場合は、[自動起動](/ja/docs/updates#autostart)を有効にします。
+
+## OpenXR
+
+- `XR_EXTX_overlay` に対応したランタイム（Monado など）が必要です。
+- SteamVR では、`--openxr` を指定しても OpenVR で接続します。
+- OpenXR には標準の API がないため、電池残量の表示、ランタイムと連動した自動起動、ダッシュボード表示中のゲームへの入力遮断は利用できません。

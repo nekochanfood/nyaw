@@ -100,6 +100,9 @@ export function Footer() {
               <Link to="/$locale/docs/$" params={{ locale, _splat: "" }} className={linkClass}>
                 {nav("docs")}
               </Link>
+              <Link to="/$locale/support" params={{ locale }} className={linkClass}>
+                {nav("support")}
+              </Link>
               <External href={REPO_URL}>{t("source")}</External>
               <External href={RELEASES_URL}>{t("releases")}</External>
               <External href={ISSUES_URL}>{t("issues")}</External>

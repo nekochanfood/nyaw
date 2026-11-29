@@ -1,0 +1,42 @@
+---
+title: Packaging
+description: Create the Windows installer and the Linux packages.
+icon: Package
+---
+
+Packages are created from a release build in `apps/nyaw`. See [build from source](/en/docs/building) for the build requirements.
+
+## Release build
+
+```sh
+cd apps/nyaw
+cargo build --release
+```
+
+## Create packages
+
+After the release build, run the command for your operating system in `apps/nyaw`. The packages are written to `target/installer/`.
+
+The version in the file names comes from the `NYAW_VERSION` environment variable. If it is not set, the value in `Cargo.toml` is used.
+
+### Windows
+
+The installer needs [Inno Setup](https://jrsoftware.org/isinfo.php) 6.
+
+```sh
+iscc installer\nyaw.iss
+```
+
+### Linux
+
+```sh
+installer/linux.sh
+```
+
+Arguments (`appimage`, `tar`, `deb`, `rpm` and `pacman`) select the formats to create. Without arguments, the script creates all of them.
+
+- **Required commands**: `curl`, `tar` and `objdump` (binutils). Creating an `AppImage` also needs `mksquashfs`, `zsyncmake` and `readelf`.
+- **Network**: The script downloads the AppImage runtime and nfpm from GitHub.
+- **glibc**: The glibc version a package requires depends on the system that built it. CI builds the `AppImage`, `tar.gz` and `deb` packages in a Debian 12 container, the `rpm` package in Fedora 44, and the `pkg.tar.zst` package in Arch Linux.
+
+For what the packages bundle and the format of the update information, see the section on Linux distribution in [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) (in Japanese).

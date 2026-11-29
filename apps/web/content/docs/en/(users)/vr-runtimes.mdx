@@ -1,0 +1,26 @@
+---
+title: VR runtimes
+description: See how nyaw chooses between SteamVR and OpenXR, and what each runtime needs.
+icon: VirtualReality
+---
+
+## How the runtime is chosen
+
+On startup, nyaw picks an available VR runtime automatically, preferring SteamVR. If it finds no VR runtime, it shows an error and exits. These options set the preferred runtime.
+
+| Option     | Preferred runtime |
+| ---------- | ----------------- |
+| `--openvr` | SteamVR (OpenVR)  |
+| `--openxr` | OpenXR            |
+
+See [compatibility](/en/docs/compatibility) for the available features and how they were verified.
+
+## SteamVR (OpenVR)
+
+To start nyaw together with SteamVR, turn on [autostart](/en/docs/updates#autostart).
+
+## OpenXR
+
+- A runtime that supports `XR_EXTX_overlay`, such as Monado, is required.
+- SteamVR connects through OpenVR even with `--openxr`.
+- OpenXR has no standard API for these, so battery levels, autostart with the runtime and blocking game input while the dashboard is open are not available.

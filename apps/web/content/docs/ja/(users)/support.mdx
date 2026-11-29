@@ -1,0 +1,22 @@
+---
+title: 不具合の報告と質問
+description: 質問や要望の送り先と、不具合の報告に添付するログを確認します。
+icon: Lifebuoy
+---
+
+## 質問と要望
+
+質問、不具合の報告、機能の要望は、[GitHub の Issues](https://github.com/nekochanfood/nyaw/issues) で受け付けています。
+
+## 不具合の報告に添付するログ
+
+不具合を報告する場合は、次のログファイルの該当する部分を添付してください。
+
+| OS      | ログファイル                        |
+| ------- | ----------------------------------- |
+| Windows | `%LOCALAPPDATA%\nyaw\logs\nyaw.log` |
+| Linux   | `~/.local/state/nyaw/logs/nyaw.log` |
+
+Linux で `XDG_STATE_HOME` を設定している場合、ログファイルは `$XDG_STATE_HOME/nyaw/logs/nyaw.log` です。
+
+ログは起動のたびに作り直します。直前の起動のログは、同じ場所の `nyaw-prev.log` に残ります。
