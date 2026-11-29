@@ -135,6 +135,7 @@ mod tests {
     /// 下部行の幅とプレビュー領域に収まり、背景がキー領域を四方から囲む。幅または高さの一方は最大まで使用する。
     #[gpui::test]
     fn keyboard_preview_fits_the_settings_screen_for_every_type(cx: &mut TestAppContext) {
+        cx.update(ui::install);
         use gpui::AppContext;
         use kernel::subsystems::keyboard::{Database, KeyboardType, Layout};
         let keyboard = Database::load().unwrap();

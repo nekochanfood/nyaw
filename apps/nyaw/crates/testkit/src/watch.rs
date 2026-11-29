@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use minifb::{Window, WindowOptions};
-use ui::Frame;
+use panels::Frame;
 
 pub(crate) struct Watch {
     delay: Duration,
@@ -35,7 +35,7 @@ impl Watch {
         }
         while self.windows.len() <= panel {
             let i = self.windows.len();
-            let title = format!("nyaw e2e: {} / panel {i}", test_name());
+            let title = format!("testkit: {} / panel {i}", test_name());
             let opts = WindowOptions {
                 resize: true,
                 ..Default::default()

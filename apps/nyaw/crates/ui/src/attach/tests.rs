@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_util::*;
+use kernel::vr::Vec3;
 
 /// `panel` にキューイングされた操作を取り出す。
 fn take(panel: PanelId, cx: &mut App) -> Vec<PanelCommand> {
@@ -110,8 +111,9 @@ fn letting_go_detaches_the_owner(cx: &mut TestAppContext) {
 /// ドック非対応パネルやドック非表示時は表示しない。
 #[gpui::test]
 fn the_menu_docks_and_undocks_the_owner(cx: &mut TestAppContext) {
-    let rows =
-        |cx: &mut TestAppContext, dockable| cx.update(|cx| menu_spec(1, dockable, cx)).resolution.1;
+    let rows = |cx: &mut TestAppContext, dockable| {
+        cx.update(|cx| menu_spec(1, dockable, cx)).resolution().1
+    };
     let two = rows(cx, true);
     cx.update(|cx| cx.default_global::<PanelControl>().dock = Some((5, 0.0)));
     assert_eq!(rows(cx, false), two, "only for a dockable panel");

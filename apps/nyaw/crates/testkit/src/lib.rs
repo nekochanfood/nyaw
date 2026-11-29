@@ -24,10 +24,14 @@
 //!
 //! Elements are specified with GPUI's `.debug_selector(|| "name".into())`.
 //!
+//! The kits run the same frame functions as production (`panels`). They use whatever [`panels::Shell`] is plugged into the
+//! app, so plug in yours (`panels::set_shell`) before creating a kit; without one, every behaviour is the default.
+//!
 //! Setting the environment variable `NYAW_E2E_WATCH` (display time per frame, in ms) lets you watch the panels in a window during tests.
 //!
 //! For tests on real runtimes (Monado / SteamVR), use [`runtimes`] (install wizard, launch, and cleanup).
 
+pub mod cli;
 pub mod desktop;
 pub mod novr;
 mod panels;
@@ -66,10 +70,14 @@ pub trait Driver<V> {
 }
 
 /// Creates tests that run a basic-operation scenario `scenario(&mut impl Driver<V>)` with the kit of every runtime.
-/// The tests are named `scenario::novr` / `scenario::vr`.
+/// The tests are named `scenario::novr` / `scenario::vr`. `setup` (`fn(&mut App)`) runs before each kit is created, to
+/// plug in the app's behaviour (`panels::set_shell`).
 #[macro_export]
 macro_rules! on_every_runtime {
     ($scenario:ident, $build:expr) => {
+        $crate::on_every_runtime!($scenario, $build, |_: &mut gpui::App| {});
+    };
+    ($scenario:ident, $build:expr, $setup:expr) => {
         mod $scenario {
             // `$build` uses names from the caller's scope (such as the view type), so pull them in
             #[allow(unused_imports)]
@@ -77,11 +85,13 @@ macro_rules! on_every_runtime {
 
             #[gpui::test]
             fn novr(cx: &mut gpui::TestAppContext) {
+                cx.update($setup);
                 super::$scenario(&mut $crate::NoVrKit::new(cx, $build));
             }
 
             #[gpui::test]
             fn vr(cx: &mut gpui::TestAppContext) {
+                cx.update($setup);
                 super::$scenario(&mut $crate::VrKit::new(cx, $build));
             }
         }

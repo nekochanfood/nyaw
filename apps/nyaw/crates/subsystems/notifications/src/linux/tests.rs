@@ -44,12 +44,16 @@ impl Bus {
         Self { daemon, address }
     }
 
-    fn connection(&self) -> Connection {
+    /// このバスに接続する設定。呼び出しを受ける模擬の相手は、`serve_at` と `name` もここに指定する。接続の後から
+    /// 登録すると、受信の開始（非同期）より先に届いた呼び出しが失われ、送信側が時間切れになる。
+    fn builder(&self) -> Builder<'_> {
         Builder::address(self.address.as_str())
             .unwrap()
             .method_timeout(TIMEOUT)
-            .build()
-            .unwrap()
+    }
+
+    fn connection(&self) -> Connection {
+        self.builder().build().unwrap()
     }
 
     /// 監視を始めたバックエンド。
@@ -201,36 +205,43 @@ impl Application {
 
 /// `name` を名乗る通知サーバー。`Plasma` と `mako` と `dunst` は、固有の API も持つ。
 fn server(bus: &Bus, name: &'static str, calls: &Calls) -> Connection {
-    let connection = bus.connection();
+    server_builder(bus, name, calls).build().unwrap()
+}
+
+/// [`server`] の接続前の設定。
+fn server_builder<'a>(bus: &'a Bus, name: &'static str, calls: &Calls) -> Builder<'a> {
     let fdo = Fdo {
         name,
         next: 0,
         calls: calls.clone(),
     };
-    {
-        let objects = connection.object_server();
-        objects.at(FDO_PATH, fdo).unwrap();
-        match name {
-            "Plasma" => objects.at(FDO_PATH, Kde(calls.clone())).unwrap(),
-            "mako" => objects
-                .at("/fr/emersion/Mako", Mako(calls.clone()))
-                .unwrap(),
-            "dunst" => objects.at(FDO_PATH, Dunst(calls.clone())).unwrap(),
-            _ => true,
-        };
+    let builder = bus.builder().serve_at(FDO_PATH, fdo).unwrap();
+    match name {
+        "Plasma" => builder.serve_at(FDO_PATH, Kde(calls.clone())),
+        "mako" => builder.serve_at("/fr/emersion/Mako", Mako(calls.clone())),
+        "dunst" => builder.serve_at(FDO_PATH, Dunst(calls.clone())),
+        _ => Ok(builder),
     }
-    connection.request_name(FDO).unwrap();
-    connection
+    .and_then(|builder| builder.name(FDO))
+    .unwrap()
+}
+
+/// 呼び出しを `path` の `object` で受ける、バス名 `name` の接続。
+fn service(
+    bus: &Bus,
+    name: &'static str,
+    path: &'static str,
+    object: impl zbus::object_server::Interface,
+) -> Connection {
+    bus.builder()
+        .serve_at(path, object)
+        .and_then(|builder| builder.name(name))
+        .and_then(Builder::build)
+        .unwrap()
 }
 
 fn application(bus: &Bus, calls: &Calls) -> Connection {
-    let connection = bus.connection();
-    connection
-        .object_server()
-        .at(APP_PATH, Application(calls.clone()))
-        .unwrap();
-    connection.request_name(APP).unwrap();
-    connection
+    service(bus, APP, APP_PATH, Application(calls.clone()))
 }
 
 /// 通知を送信するアプリ側の呼び出し。
@@ -555,13 +566,7 @@ fn add(sender: &Connection, destination: &str, path: &str, interface: &str, id: 
 }
 
 fn gtk(bus: &Bus, calls: &Calls) -> Connection {
-    let connection = bus.connection();
-    connection
-        .object_server()
-        .at(GTK_PATH, Gtk(calls.clone()))
-        .unwrap();
-    connection.request_name(GTK).unwrap();
-    connection
+    service(bus, GTK, GTK_PATH, Gtk(calls.clone()))
 }
 
 #[test]
@@ -611,12 +616,12 @@ fn portal_notifications_are_listed_only_when_the_server_shows_them_itself() {
     let bus = Bus::start();
     let calls = Calls::default();
     let mut backend = bus.backend();
-    let server = server(&bus, "Plasma", &calls);
-    server.object_server().at(PATH, Portal).unwrap();
-    server.request_name(NATIVE).unwrap();
-    let forwarding = bus.connection();
-    forwarding.object_server().at(PATH, Portal).unwrap();
-    forwarding.request_name(FORWARDING).unwrap();
+    let _server = server_builder(&bus, "Plasma", &calls)
+        .serve_at(PATH, Portal)
+        .and_then(|builder| builder.name(NATIVE))
+        .and_then(Builder::build)
+        .unwrap();
+    let _forwarding = service(&bus, FORWARDING, PATH, Portal);
     let _application = application(&bus, &calls);
     let portal = bus.connection();
     add(&portal, FORWARDING, PATH, INTERFACE, "forwarded", true);

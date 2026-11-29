@@ -49,6 +49,8 @@ pub fn main() {
     let shots = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let out = shots.clone();
     gpui_platform::application().run(move |cx| {
+        // `PanelRoot` の包み方（書体など）は、本番と同じ nyaw の動作にする。
+        ui::install(cx);
         design::font::install(cx);
         let open = |cx: &mut gpui::App, setup: fn(&mut GuideTest)| -> gpui::AnyWindowHandle {
             open_panel_window(cx, GUIDE_PX, move |_, cx| {

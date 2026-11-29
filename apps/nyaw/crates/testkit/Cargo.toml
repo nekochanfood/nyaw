@@ -2,42 +2,18 @@
 name = "testkit"
 version.workspace = true
 edition.workspace = true
-license = "GPL-3.0-or-later"
+license.workspace = true
 publish = false
 
+# VR アプリの E2E テストの基盤（開発専用）。本番のクレートは dev-dependencies からだけ参照する。
 # Development only. Production crates must reference this only via dev-dependencies.
 [dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 # 下位の型は kernel の再エクスポート（kernel::vr / kernel::subsystems::input）経由で参照する
 kernel = { workspace = true, features = ["novr", "openvr", "openxr", "test-support"] }
-ui.workspace = true
-# The real runtimes are used as nyaw, so that registrations and install locations match the app (bin, tests/runtimes.rs)
-identity.workspace = true
+panels.workspace = true
 # NYAW_E2E_WATCH shows rendering during tests in an OS window (watch.rs)
 minifb = "0.29.0"
 logger.workspace = true
 # One in-process process snapshot instead of spawning tasklist/taskkill per name (cleanup polls fast)
 sysinfo = { version = "0.31", default-features = false, features = ["system"] }
-
-# The screens the scenarios operate. The kit itself knows nothing about screens
-[dev-dependencies]
-preferences.workspace = true
-dashboard.workspace = true
-testing.workspace = true
-guide.workspace = true
-settings.workspace = true
-setup.workspace = true
-kernel = { workspace = true, features = ["test-support"] }
-wrist.workspace = true
-updater.workspace = true
-# 更新のシナリオが、ループバックの一覧を取得元にする（update::fake）
-update = { workspace = true, features = ["test-support"] }
-
-# runtimes の配信の計測（NYAW_E2E_DESKTOP）で、XWayland のウィンドウを塗り替え続けて画面を動かす。
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-x11rb = "0.13"
-
-# E2E on real runtimes. The launched runtime reads environment variables, so run it from a single-threaded custom main
-[[test]]
-name = "runtimes"
-harness = false

@@ -1,0 +1,176 @@
+//! nyaw の [`Shell`]: フレームループに、nyaw の書体、テーマと言語、ナビゲーションバー、効果音、仮想キーボード、案内を差し込む。
+
+use std::path::Path;
+
+use preferences::{Language, ThemeMode};
+
+use super::*;
+
+/// ドックへの装着音と取り外し音。
+pub(crate) const DOCK_SOUND: &[u8] = include_bytes!("../assets/dock/dock.wav");
+pub(crate) const UNDOCK_SOUND: &[u8] = include_bytes!("../assets/dock/undock.wav");
+
+/// パネルを掴んだときと離したときの音。
+pub(crate) const HOLD_SOUND: &[u8] = include_bytes!("../assets/grab/hold.wav");
+pub(crate) const RELEASE_SOUND: &[u8] = include_bytes!("../assets/grab/release.wav");
+
+/// nyaw の動作。
+pub struct Nyaw;
+
+impl Shell for Nyaw {
+    fn start(&self, cx: &mut App) {
+        design::font::install(cx);
+        design::corner::install();
+        // キーボード初回表示時にディスクから配列を読み始めると、完了までキーのないカードが表示される。事前に読み込む。
+        kernel::subsystems::keyboard::preload();
+    }
+
+    /// テーマと言語は GPUI グローバルにも設定する（画面は `design::Theme::current` / `i18n::t` で参照する）。
+    fn sync_settings(&self, app: &toml::Table, path: Option<&Path>, cx: &mut App) -> bool {
+        let changed = preferences::sync(app, path, cx);
+        let preferences = preferences::get(cx);
+        // 文字サイズと太字化は GPUI 側（スレッド単位）に保持する。不整合があれば、設定未変更でも同期する。
+        design::font::set_text(preferences.text_scale, preferences.bold_text, cx);
+        if !changed {
+            return false;
+        }
+        design::Theme::set_mode(
+            match preferences.theme {
+                ThemeMode::Dark => design::Mode::Dark,
+                ThemeMode::Light => design::Mode::Light,
+            },
+            cx,
+        );
+        let accent = preferences
+            .personal_color
+            .map(|c| design::Accent::new(c.lightness, c.chroma, c.hue));
+        design::Theme::set_accent(accent.unwrap_or_default(), cx);
+        cx.set_global(lang(preferences.language));
+        true
+    }
+
+    fn tooltips_shown(&self, cx: &App) -> bool {
+        preferences::get(cx).tooltips
+    }
+
+    fn redraws_all(&self, cx: &App) -> bool {
+        design::Theme::fading(cx)
+    }
+
+    /// 全パネル共通のフォント設定（子要素が継承する）と、案内（[`crate::tour`]）の覆い。覆いは中身の後に置く
+    /// （後の要素ほど上になり、先に入力を受ける）。
+    fn root(
+        &self,
+        panel: Option<PanelId>,
+        view: AnyView,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let mask = panel.and_then(|panel| tour::mask(panel, window, cx));
+        div()
+            .size_full()
+            .font(design::font::font())
+            .child(view)
+            .children(mask)
+            .into_any_element()
+    }
+
+    fn nav_bar(&self, owner: PanelId, bar: Bar) -> Option<PanelSpec> {
+        Some(nav_bar::spec(owner, bar))
+    }
+
+    fn profiler_title(&self) -> Title {
+        Title::Key("testing.panel.profiler")
+    }
+
+    fn dims(&self, panel: PanelId, cx: &App) -> bool {
+        tour::dims(panel, cx)
+    }
+
+    /// 案内がナビゲーションバーのボタンを説明している間は、指していなくてもバーを消さない。
+    fn keeps_awake(&self, panel: PanelId, cx: &App) -> bool {
+        tour::lights(panel, cx)
+    }
+
+    fn panel_changed(
+        &self,
+        panel: PanelId,
+        before: &PanelStatus,
+        after: &PanelStatus,
+        cx: &mut App,
+    ) {
+        // 掴んだ・離した音は、手で動かすパネル（`PanelStatus::grabbed`）から次のフレームで鳴らす。
+        if before.grabbed != after.grabbed {
+            let wav = if after.grabbed {
+                HOLD_SOUND
+            } else {
+                RELEASE_SOUND
+            };
+            let sound = kernel::audio::Sound::Wav(wav);
+            command(panel, PanelCommand::Play(sound, false), cx);
+        }
+        if after.closed {
+            keyboard::panel_closed(panel, cx);
+        } else if after.hidden {
+            keyboard::panel_hidden(panel, cx);
+        }
+    }
+
+    fn dock_snapped(&self, panel: PanelId, docked: bool, cx: &mut App) {
+        dock_sound(panel, docked, cx);
+    }
+
+    fn before_input(&self, panel: PanelId, input: &PlatformInput, cx: &mut App) {
+        if matches!(input, PlatformInput::MouseDown(_)) {
+            keyboard::pointer_selected(Some(panel), cx);
+        }
+    }
+
+    fn after_input(&self, panel: PanelId, window: &mut Window, cx: &mut App) {
+        cue::flush(panel, window, cx);
+        link::flush(panel, window, cx);
+    }
+}
+
+/// nyaw の動作を差し込む。フレームループ（[`run`]）は自分で差し込むため、フレームループを使わないテストが呼ぶ。
+pub fn install(cx: &mut App) {
+    set_shell(Nyaw, cx);
+}
+
+/// nyaw のパネルを実行する（[`run_shell`]）。
+pub fn run(kernel: Kernel, panels: Vec<PanelSpec>, profiler: Option<Profiler>) {
+    run_with(kernel, panels, profiler, Hooks::default())
+}
+
+/// [`run`] にテスト用フック（[`Hooks`]）を追加したもの。
+pub fn run_with(kernel: Kernel, panels: Vec<PanelSpec>, profiler: Option<Profiler>, hooks: Hooks) {
+    run_shell(Nyaw, kernel, panels, profiler, hooks)
+}
+
+/// 着脱した `panel` から、装着音（`docked` が真）か取り外し音を再生する。
+/// 手で掴んだ画面がはまる所に吸い付いた・抜けたとき（離したときではない）と、メニューで着脱したときに鳴らす。
+/// [`dock`]・[`undock`] 自体は鳴らさないので、バーのボタンによる画面の切り替えは無音になる。
+pub(crate) fn dock_sound(panel: PanelId, docked: bool, cx: &mut App) {
+    let wav = if docked { DOCK_SOUND } else { UNDOCK_SOUND };
+    let sound = kernel::audio::Sound::Wav(wav);
+    command(panel, PanelCommand::Play(sound, false), cx);
+}
+
+/// 言語の設定を i18n の言語に変換する。
+pub fn lang(l: Language) -> i18n::Lang {
+    match l {
+        Language::En => i18n::Lang::En,
+        Language::Ja => i18n::Lang::Ja,
+    }
+}
+
+/// i18n の言語を言語の設定に変換する（[`lang`] の逆変換）。
+pub fn language(l: i18n::Lang) -> Language {
+    match l {
+        i18n::Lang::En => Language::En,
+        i18n::Lang::Ja => Language::Ja,
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use gpui::{AnyWindowHandle, AppContext, Entity, PlatformInput, Render, VisualTestContext};
 use kernel::vr::VrBackend;
 use kernel::{Hand, Kernel, PanelId};
-use ui::{PanelControl, PanelRoot, PanelSpec, PointerBridge};
+use panels::{PanelControl, PanelRoot, PanelSpec, PointerBridge};
 
 use crate::watch::Watch;
 use crate::{Pose, Vec2, raster};
@@ -67,7 +67,7 @@ impl<V: Render> Panels<V> {
         id
     }
 
-    /// Steps one frame with the same `ui::pump` as production and dispatches to GPUI, applies the view's panel operations and summons, and sends rendering to the runtime.
+    /// Steps one frame with the same `panels::pump` as production and dispatches to GPUI, applies the view's panel operations and summons, and sends rendering to the runtime.
     pub(crate) fn step<B: VrBackend>(
         &mut self,
         cx: &mut VisualTestContext,
@@ -75,16 +75,16 @@ impl<V: Render> Panels<V> {
     ) {
         let mut inputs: Vec<Vec<(kernel::vr::Hand, PlatformInput)>> =
             (0..self.windows.len()).map(|_| Vec::new()).collect();
-        for (panel, hand, input) in ui::pump(kernel, &mut self.bridges) {
+        for (panel, hand, input) in panels::pump(kernel, &mut self.bridges) {
             inputs[panel].push((hand, input));
         }
         for (panel, (window, inputs)) in self.windows.iter().copied().zip(inputs).enumerate() {
             cx.cx
                 .update_window(window, |_, window, cx| {
                     for (hand, input) in inputs {
-                        ui::dispatch_input(panel, hand, input, window, cx);
+                        panels::dispatch_input(panel, hand, input, window, cx);
                     }
-                    ui::sync_panel(kernel, panel, cx);
+                    panels::sync_panel(kernel, panel, cx);
                     // As in production, a view that changes every frame is redrawn every frame.
                     if cx
                         .try_global::<PanelControl>()
@@ -105,14 +105,14 @@ impl<V: Render> Panels<V> {
             .enumerate()
             .collect();
         cx.cx
-            .update(|cx| ui::sync_tooltips(kernel, &self.bridges, ids, cx));
+            .update(|cx| panels::sync_tooltips(kernel, &self.bridges, ids, cx));
         let spawns = cx
             .cx
             .update(|cx| std::mem::take(&mut cx.default_global::<PanelControl>().spawns));
         for spec in spawns {
             self.add_spec(cx, kernel, spec);
         }
-        // As in production (`ui::run` resizes the window to the panel resolution), the window follows resolution changes
+        // As in production (`panels::run_shell` resizes the window to the panel resolution), the window follows resolution changes
         // (the keyboard's `PanelCommand::Resize`, resizing by a corner).
         for (panel, window) in self.windows.iter().copied().enumerate() {
             let (w, h) = kernel.panel(panel).resolution;
@@ -124,7 +124,7 @@ impl<V: Render> Panels<V> {
         }
         cx.run_until_parked();
         for (panel, window) in self.windows.iter().copied().enumerate() {
-            // As in production (`ui::run`), closed panels are not drawn. Screens that open and close (the tutorial)
+            // As in production (`panels::run_shell`), closed panels are not drawn. Screens that open and close (the tutorial)
             // leave many behind.
             if kernel.panel(panel).closed {
                 continue;
@@ -146,7 +146,7 @@ impl<V: Render> Panels<V> {
         }
     }
 
-    /// Opens a panel summoned from a screen (placed with `pose_for`, as in production `ui::run`).
+    /// Opens a panel summoned from a screen (placed with `pose_for`, as in production `panels::run_shell`).
     fn add_spec<B: VrBackend>(
         &mut self,
         cx: &mut VisualTestContext,
@@ -157,7 +157,8 @@ impl<V: Render> Panels<V> {
         let pose = spec.pose_for(kernel, id);
         let parent = spec.parent();
         let input = spec.input_options();
-        let (bar, owner) = (spec.nav_bar_spec(id), spec.nav_bar_of());
+        let bar = cx.update(|_, cx| spec.nav_bar_spec(id, cx));
+        let owner = spec.nav_bar_of();
         let (size, res) = spec.size(kernel);
         let (root, cx) = cx
             .cx
@@ -173,7 +174,7 @@ impl<V: Render> Panels<V> {
         if let Some(owner) = owner {
             kernel.apply(panel, kernel::PanelCommand::NavBar(owner));
         }
-        cx.update(|_, cx| ui::sync_panel(kernel, panel, cx));
+        cx.update(|_, cx| panels::sync_panel(kernel, panel, cx));
         // As in production, the navigation bar opens right after its owner (PanelId = owner + 1).
         if let Some(bar) = bar {
             self.add_spec(cx, kernel, bar);

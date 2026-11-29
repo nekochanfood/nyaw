@@ -1,0 +1,130 @@
+//! アプリがフレームループに差し込む動作（[`Shell`]）。UI の基盤は、見た目、素材、アプリ固有の設定と画面をここを通して扱い、
+//! 直接は参照しない。
+
+use std::{path::Path, rc::Rc};
+
+use super::*;
+
+/// アプリがフレームループに差し込む動作。どのメソッドも既定では何もしないため、アプリは必要なものだけを実装する。
+/// [`set_shell`] で差し込む。差し込まなければ、すべて既定の動作になる。
+pub trait Shell: 'static {
+    /// フレームループの開始時に一度呼ぶ（最初の設定の反映の後、パネルを開く前）。フォントの登録などを行う。
+    fn start(&self, cx: &mut App) {
+        let _ = cx;
+    }
+
+    /// アプリの設定を反映する。`app` は `kernel` が解釈しない設定のテーブル、`path` は書き戻し先（テスト用のカーネルでは
+    /// `None`）。値が変わった場合は `true` を返す（全パネルを描き直す）。毎フレーム、パネルごとに呼ぶ。
+    fn sync_settings(&self, app: &toml::Table, path: Option<&Path>, cx: &mut App) -> bool {
+        let _ = (app, path, cx);
+        false
+    }
+
+    /// ツールチップを表示するか。
+    fn tooltips_shown(&self, cx: &App) -> bool {
+        let _ = cx;
+        true
+    }
+
+    /// テーマの切り替えの途中のように、表示中の全パネルを毎フレーム描き直すか。
+    fn redraws_all(&self, cx: &App) -> bool {
+        let _ = cx;
+        false
+    }
+
+    /// パネルの中身 `view` を包む要素（共通の書体、覆いなど）。`panel` は、表示専用のパネル（レーザーなど）では `None`。
+    fn root(
+        &self,
+        panel: Option<PanelId>,
+        view: AnyView,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let _ = (panel, window, cx);
+        div().size_full().child(view).into_any_element()
+    }
+
+    /// パネル `owner` に付けるナビゲーションバーの起動仕様。付けなければ `None`。
+    fn nav_bar(&self, owner: PanelId, bar: Bar) -> Option<PanelSpec> {
+        let _ = (owner, bar);
+        None
+    }
+
+    /// プロファイラパネルのタイトル。
+    fn profiler_title(&self) -> Title {
+        Title::Text("Profiler".into())
+    }
+
+    /// `panel` を暗くするか（[`PanelCommand::Dim`]。表示専用のパネルには適用しない）。
+    fn dims(&self, panel: PanelId, cx: &App) -> bool {
+        let _ = (panel, cx);
+        false
+    }
+
+    /// ナビゲーションバー `panel` を、指していなくても表示し続けるか（[`PanelCommand::StayAwake`]）。
+    fn keeps_awake(&self, panel: PanelId, cx: &App) -> bool {
+        let _ = (panel, cx);
+        false
+    }
+
+    /// `panel` の状態か全体設定が変わった（`before` と `after` は状態。全体設定だけが変わった場合は同じ値）。
+    fn panel_changed(
+        &self,
+        panel: PanelId,
+        before: &PanelStatus,
+        after: &PanelStatus,
+        cx: &mut App,
+    ) {
+        let _ = (panel, before, after, cx);
+    }
+
+    /// 掴んでいる画面 `panel` が、ドックに吸い付いた（`docked` が真）か、抜けた。
+    fn dock_snapped(&self, panel: PanelId, docked: bool, cx: &mut App) {
+        let _ = (panel, docked, cx);
+    }
+
+    /// `panel` に入力を配送する直前に呼ぶ。
+    fn before_input(&self, panel: PanelId, input: &PlatformInput, cx: &mut App) {
+        let _ = (panel, input, cx);
+    }
+
+    /// `panel` に入力を配送した直後に呼ぶ。部品が登録した依頼（`requests`）を取り出す。
+    fn after_input(&self, panel: PanelId, window: &mut Window, cx: &mut App) {
+        let _ = (panel, window, cx);
+    }
+}
+
+/// ナビゲーションバーに表示する内容と操作（[`PanelSpec`] の指定）。
+pub struct Bar {
+    /// タイトル（[`PanelSpec::titled`] / [`PanelSpec::titled_text`]）。
+    pub title: Option<Title>,
+    /// OS キーボードのトグルを表示する（[`PanelSpec::with_os_keyboard`]）。
+    pub os_keyboard: bool,
+    /// ドックの着脱を操作できる（[`PanelSpec::dockable`]）。
+    pub dockable: bool,
+    /// 閉じる操作の代わりに最小化する（[`PanelSpec::minimizable`]）。
+    pub minimize: Option<Minimize>,
+    /// 閉じる操作に加えて最小化する（[`PanelSpec::source_minimizable`]）。
+    pub source_minimize: Option<Minimize>,
+}
+
+/// すべて既定の動作の [`Shell`]。
+struct Plain;
+
+impl Shell for Plain {}
+
+/// 差し込まれた [`Shell`]（GPUI のグローバル）。
+struct Installed(Rc<dyn Shell>);
+
+impl gpui::Global for Installed {}
+
+/// アプリの動作を差し込む。パネルを開く前に呼ぶ。
+pub fn set_shell(shell: impl Shell, cx: &mut App) {
+    cx.set_global(Installed(Rc::new(shell)));
+}
+
+/// 差し込まれた [`Shell`]。呼び出し側が `cx` を可変で渡せるように、参照ではなく複製を返す。
+pub(crate) fn shell(cx: &App) -> Rc<dyn Shell> {
+    cx.try_global::<Installed>()
+        .map_or_else(|| Rc::new(Plain) as Rc<dyn Shell>, |s| s.0.clone())
+}

@@ -1,8 +1,8 @@
 //! Prepares real runtimes (Monado / SteamVR) for E2E tests. The equivalent of Playwright's
 //! `npx playwright install` ([`install`]) and `webServer` ([`Launched`] returned by [`launch`]).
 //!
-//! ランタイムの準備は現在 Windows 向け。保存先は `NYAW_RUNTIMES_PATH`（未指定時は
-//! `%LOCALAPPDATA%\nyaw\runtimes`）。testkit はこのディレクトリ内のみを管理する。
+//! ランタイムの準備は現在 Windows 向け。保存先は環境変数 `NYAW_RUNTIMES_PATH`（未指定時はアプリのデータ保存先の
+//! `runtimes`）。testkit はこのディレクトリ内のみを管理する。
 //! - SteamVR is managed by Steam, so testkit neither installs nor removes it (it only locates it and gives guidance).
 //! - Only one real runtime can run on a machine, so tests run one at a time (like Playwright's `workers: 1`).
 //!
@@ -104,7 +104,7 @@ pub fn root() -> PathBuf {
         return p;
     }
     kernel::subsystems::os::data_dir()
-        .unwrap_or_else(|| std::env::temp_dir().join("nyaw"))
+        .unwrap_or_else(|| std::env::temp_dir().join(kernel::subsystems::os::app().id))
         .join("runtimes")
 }
 
@@ -360,8 +360,11 @@ pub unsafe fn launch(kind: Kind) -> Result<Launched, LaunchError> {
         }
         Kind::SteamVr => {
             // SteamVR is started by the first client that connects (vrserver inherits the client's environment variables).
-            let dir =
-                std::env::temp_dir().join(format!("nyaw-steamvr-null-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!(
+                "{}-steamvr-null-{}",
+                kernel::subsystems::os::app().id,
+                std::process::id()
+            ));
             fs::create_dir_all(&dir).map_err(|e| LaunchError::Io(e.to_string()))?;
             fs::write(dir.join("steamvr.vrsettings"), STEAMVR_NULL_SETTINGS)
                 .map_err(|e| LaunchError::Io(e.to_string()))?;
@@ -511,7 +514,7 @@ mod tests {
 
     #[test]
     fn monado_in_needs_service_and_manifest() {
-        let dir = std::env::temp_dir().join(format!("nyaw-testkit-monado-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("testkit-monado-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let bin = dir.join("install").join("bin");
         fs::create_dir_all(&bin).unwrap();
@@ -532,7 +535,7 @@ mod tests {
 
     #[test]
     fn is_running_sees_a_spawned_process_and_not_a_missing_one() {
-        assert!(!is_running("nyaw-no-such-process"));
+        assert!(!is_running("testkit-no-such-process"));
         // our own test binary should be running
         let me = std::env::current_exe().unwrap();
         assert!(is_running(me.file_stem().unwrap().to_str().unwrap()));

@@ -57,6 +57,8 @@ pub fn main() {
     let shots = Rc::new(RefCell::new(Vec::new()));
     let out = shots.clone();
     ui::application().run(move |cx| {
+        // `PanelRoot` の包み方（書体など）は、本番と同じ nyaw の動作にする。
+        ui::install(cx);
         design::font::install(cx);
         design::corner::install();
         // 本番では wrist が設定する、文字盤プレビューの描画方法。

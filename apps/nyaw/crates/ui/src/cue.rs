@@ -72,6 +72,7 @@ mod tests {
     /// カードの背景へ戻ると、カードのホバー音が再度鳴る。
     #[gpui::test]
     fn a_button_inside_a_card_sounds_once_per_entry(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::install);
         use design::components::{self, Variant};
         use gpui::{MouseMoveEvent, PlatformInput, div, point, prelude::*, px};
         struct Nested;

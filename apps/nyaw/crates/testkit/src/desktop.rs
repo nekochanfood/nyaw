@@ -8,7 +8,7 @@ use gpui::{
 };
 use kernel::vr::VrBackend;
 use kernel::{Kernel, PanelId};
-use ui::{PanelControl, PanelRoot, PanelSpec};
+use panels::{PanelControl, PanelRoot, PanelSpec};
 
 use crate::watch::Watch;
 use crate::{Driver, Pose, Quat, Vec2, Vec3, raster};
@@ -68,7 +68,7 @@ impl<'a, V: Render> DesktopKit<'a, V> {
             self.cx
                 .cx
                 .update_window(window, |_, _, cx| {
-                    ui::sync_panel(&mut self.kernel, panel, cx)
+                    panels::sync_panel(&mut self.kernel, panel, cx)
                 })
                 .unwrap();
         }
@@ -102,7 +102,8 @@ impl<'a, V: Render> DesktopKit<'a, V> {
         let id = self.windows.len();
         let pose = spec.pose_for(&self.kernel, id);
         let parent = spec.parent();
-        let (bar, owner) = (spec.nav_bar_spec(id), spec.nav_bar_of());
+        let bar = self.cx.update(|_, cx| spec.nav_bar_spec(id, cx));
+        let owner = spec.nav_bar_of();
         let (root, cx) = self
             .cx
             .cx
@@ -127,7 +128,7 @@ impl<'a, V: Render> DesktopKit<'a, V> {
         self.views.push(view);
         self.windows.push(window);
         self.mouse.push((Point::default(), false));
-        cx.update(|_, cx| ui::sync_panel(&mut self.kernel, panel, cx));
+        cx.update(|_, cx| panels::sync_panel(&mut self.kernel, panel, cx));
         // As in production, the navigation bar opens right after its owner (PanelId = owner + 1).
         if let Some(bar) = bar {
             self.add_spec(bar);

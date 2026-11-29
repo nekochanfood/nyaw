@@ -4242,6 +4242,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e6eb142958d64335fb0e345c5b9ead2ecd6fc438c307e9d7d3c4fd428dbaf12"
 
 [[package]]
+name = "panels"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "gpui",
+ "kernel",
+ "logger",
+ "profiler",
+ "requests",
+ "toml 0.9.12+spec-1.1.0",
+ "vr",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5238,6 +5251,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenarios"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "beam",
+ "dashboard",
+ "gpui",
+ "guide",
+ "identity",
+ "kernel",
+ "logger",
+ "preferences",
+ "settings",
+ "setup",
+ "testing",
+ "testkit",
+ "ui",
+ "update",
+ "updater",
+ "wrist",
+ "x11rb",
+]
+
+[[package]]
 name = "scheduler"
 version = "0.1.0"
 source = "git+https://github.com/zed-industries/zed?rev=26363aabdb31a0c016728634202e1ad5067033aa#26363aabdb31a0c016728634202e1ad5067033aa"
@@ -5683,6 +5719,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
+name = "starter"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "gpui",
+ "kernel",
+ "logger",
+ "panels",
+ "serde_json",
+ "testkit",
+]
+
+[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5939,23 +5987,12 @@ dependencies = [
 name = "testkit"
 version = "2026.0.5-dev.0"
 dependencies = [
- "dashboard",
  "gpui",
- "guide",
- "identity",
  "kernel",
  "logger",
  "minifb",
- "preferences",
- "settings",
- "setup",
+ "panels",
  "sysinfo",
- "testing",
- "ui",
- "update",
- "updater",
- "wrist",
- "x11rb",
 ]
 
 [[package]]
@@ -6283,6 +6320,7 @@ dependencies = [
  "i18n",
  "kernel",
  "logger",
+ "panels",
  "png 0.18.1",
  "preferences",
  "profiler",
@@ -6290,6 +6328,7 @@ dependencies = [
  "setup",
  "testing",
  "toast",
+ "toml 0.9.12+spec-1.1.0",
  "vr",
  "wrist",
 ]

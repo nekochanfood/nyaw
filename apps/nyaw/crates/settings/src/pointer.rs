@@ -330,6 +330,7 @@ mod tests {
     /// 右端まで操作可能。
     #[gpui::test]
     fn pointer_sliders_span_the_card(cx: &mut TestAppContext) {
+        cx.update(ui::install);
         let (_, cx) = cx.add_window_view(|_, cx| {
             let settings = crate::Settings {
                 category: Category::Input,

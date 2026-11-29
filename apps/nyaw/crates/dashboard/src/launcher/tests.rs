@@ -112,7 +112,10 @@ fn launching_app_opens_a_waiting_screen_that_starts_mirroring(cx: &mut TestAppCo
         icon: None,
     };
     let spec = launch_spec(app, None, Some(bar.downgrade()), 2, true);
-    let nav_spec = spec.nav_bar_spec(4).unwrap();
+    let nav_spec = cx.update(|cx| {
+        ui::install(cx);
+        spec.nav_bar_spec(4, cx).unwrap()
+    });
     let (mirror, mcx) = cx.add_window_view(|window, cx| {
         Waiter(spec.build(4, window, cx).downcast::<Mirror>().unwrap())
     });

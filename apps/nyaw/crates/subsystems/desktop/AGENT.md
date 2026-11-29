@@ -91,8 +91,8 @@ os_keyboard();           // OS キーボードの監視役（Linux は表示サ�
 
 - **単体・モックテスト**: `desktop/test-support` フィーチャーを有効化し、モックを用いて最新画像の更新、タッチイベントの配送、およびセッション終了処理を検証する。
 - **アプリの解決と起動の実機検証**: `cargo run -p desktop --example apps` で一覧を出力し、各アプリを ID から引き直した結果が一覧と一致するかを確認する。`cargo test -p desktop -- --ignored launches_an_app_from_an_mta_thread` は電卓を MTA のスレッドから起動する。
-- **実機キャプチャテスト**: `crates/subsystems/desktop/tests/windows_capture.rs` および `testkit/tests/scenarios/desktop_stream.rs`（いずれも `#[ignore]` 指定）を用いて実デスクトップ環境での動作を検証する。
+- **実機キャプチャテスト**: `crates/subsystems/desktop/tests/windows_capture.rs` および `scenarios/tests/scenarios/desktop_stream.rs`（いずれも `#[ignore]` 指定）を用いて実デスクトップ環境での動作を検証する。
 - **Linux の実機テスト**: `tests/linux_capture.rs`（`#[ignore]` 指定。`-- --ignored --test-threads=1` で実行する）は、X11 の項目を rootful の Xwayland を別に起動して検証する（取り込みの画素、ポインタの位置とクリック、カーソルの画像、OS キーボード）。portal の項目は実際のセッションで検証する（許可待ちから配信の開始まで、ポインタの位置、カーソル、テスト用の XWayland ウィンドウへの OS キーボード）。許可待ちの項目は保存した選択を消して確認画面を出させるため、許可の操作が要る。`NYAW_KEEP_CHOICE=1` を指定すると選択を残し、許可待ちの確認を省く。
 - **実際のコンポジタでのテスト**: `NYAW_TEST_WAYLAND=<ソケット名> cargo test -p desktop --test wayland_compositor -- --ignored` は、入れ子で起動したコンポジタ（利用者のデスクトップではないもの）に、位置を色で表す全画面のウィンドウを開き、取り込んだ画面で見えている画素を指したときにウィンドウがその画素でポインタを受け取ること、クリック、OS キーボードを検証する。niri 26.04、Hyprland 0.57.2（倍率 2）、ShojiWM で通ることを確認した。`NYAW_TEST_CURSOR=1` でカーソルの画像が届くことを必須にする。
 - **wlroots のテスト**: wlroots 系のコンポジタが無い環境でも検証できるよう、`tests/wlr_protocol.rs` はテスト内に最小限のコンポジタ（wl_output、wl_shm、wl_seat、wlr-screencopy、wlr の仮想ポインタ、仮想キーボード）を立て、取り込み・ポインタ・キーボードの手順を検証する。
-- **ランタイムまでの検証**: `NYAW_E2E_DESKTOP=1 cargo test -p testkit --test runtimes -- --ignored steamvr` は、このセッションの画面を SteamVR（null ドライバ）へ配信し、取り込んだ画像が届くことを読み戻して確かめる（[`../../testkit/AGENT.md`](../../testkit/AGENT.md)）。
+- **ランタイムまでの検証**: `NYAW_E2E_DESKTOP=1 cargo test -p scenarios --test runtimes -- --ignored steamvr` は、このセッションの画面を SteamVR（null ドライバ）へ配信し、取り込んだ画像が届くことを読み戻して確かめる（[`../../scenarios/AGENT.md`](../../scenarios/AGENT.md)）。
