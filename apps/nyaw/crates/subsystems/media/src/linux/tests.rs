@@ -375,6 +375,18 @@ fn the_playing_player_is_shown_and_kept_after_it_pauses() {
     assert_eq!(session.read(None).unwrap().app_id, "B");
 }
 
+/// アプリの情報は、直前に選んだプレイヤーではなく、指定した ID のアプリのものを返す。
+#[test]
+fn app_details_belong_to_the_requested_id() {
+    let bus = Bus::start();
+    let _a = Fake::start(&bus, "alpha", Model::new("Nyaw Test Alpha", "Playing"));
+    let _b = Fake::start(&bus, "beta", Model::new("Nyaw Test Beta", "Paused"));
+    let mut session = bus.session();
+    assert_eq!(session.read(None).unwrap().app_id, "Nyaw Test Alpha");
+    assert_eq!(session.app("Nyaw Test Beta").0, "Nyaw Test Beta");
+    assert_eq!(session.app("Nyaw Test Alpha").0, "Nyaw Test Alpha");
+}
+
 #[test]
 fn a_picked_player_receives_the_commands() {
     let bus = Bus::start();
