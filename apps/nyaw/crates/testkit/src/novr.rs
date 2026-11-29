@@ -6,7 +6,7 @@
 use gpui::{Bounds, Context, Pixels, Render, TestAppContext, VisualTestContext, Window};
 use kernel::vr::novr::{Button, Emulator};
 use kernel::{Kernel, PanelId};
-use ui::Frame;
+use panels::Frame;
 
 use crate::panels::Panels;
 use crate::watch::Watch;
@@ -33,8 +33,6 @@ impl<'a, V: Render> NoVrKit<'a, V> {
         cx: &'a mut TestAppContext,
         build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
     ) -> Self {
-        // The frame loop behaves as in production (`ui::run`).
-        cx.update(ui::install);
         let (view, cx) = cx.add_window_view(build);
         cx.run_until_parked();
         // Turn off hand-jitter smoothing, since it would make pointing miss at the instant of aiming (same as VrKit).
@@ -57,7 +55,7 @@ impl<'a, V: Render> NoVrKit<'a, V> {
         kit
     }
 
-    /// Steps one frame (emulator input -> `ui::pump` -> GPUI -> rendering back to the emulator).
+    /// Steps one frame (emulator input -> `panels::pump` -> GPUI -> rendering back to the emulator).
     pub fn step(&mut self) -> &mut Self {
         self.panels.step(self.cx, &mut self.kernel);
         if self.watch.is_some() {
@@ -91,7 +89,7 @@ impl<'a, V: Render> NoVrKit<'a, V> {
         })
     }
 
-    /// Runs `f` with the app (to read or request through GPUI globals, such as `ui::tour`).
+    /// Runs `f` with the app (to read or request through GPUI globals, such as `panels::tour`).
     pub fn app<R>(&mut self, f: impl FnOnce(&mut gpui::App) -> R) -> R {
         self.cx.update(|_, cx| f(cx))
     }

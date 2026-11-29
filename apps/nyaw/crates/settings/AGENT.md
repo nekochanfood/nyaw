@@ -39,4 +39,4 @@ spec(from, opened);   // パネル起動仕様の生成
 ## テスト手法
 
 - **単体テスト (`cargo test -p settings`)**: ポインタ手振れ補正スライダーの数値換算ロジック、および各配列におけるキーボードプレビューの描画幅計算を検証する。
-- **E2E シナリオテスト**: `testkit` の各種シナリオ（`navigation.rs`、`prefs.rs`、`pointer_settings.rs`、`update.rs`）を通じて画面遷移と値の反映を総合的に検査する。
+- **E2E シナリオテスト**: `scenarios` の各種シナリオ（`navigation.rs`、`prefs.rs`、`pointer_settings.rs`、`update.rs`）を通じて画面遷移と値の反映を総合的に検査する。

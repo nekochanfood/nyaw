@@ -50,4 +50,4 @@ Model, Controller, Control;             // 入力層（input）の再エクス�
 
 - 単体: `cargo test -p guide`（全機種の画像と表、既定の割り当てが部品に当たること、配置の重なりと円の有無、寄り方が顔を枠に収めること、ダブルタップの動き）。
 - 実 GPU の見た目: `cargo test -p ui --test gpu -- guide`。Testing のガイド画面と、全機種・左右の全ボタンを囲んだ一覧、全機種のセットアップの完了画面（`guide-done-*`）を `target/tmp/guide-*.bmp` に書き出す。
-- 判定から表示まで: `cargo test -p testkit --test scenarios -- guide::`（レンダーモデル名を偽装したコントローラの検出、使用中の機種の表示、ホバーでの強調）。
+- 判定から表示まで: `cargo test -p scenarios --test scenarios -- guide::`（レンダーモデル名を偽装したコントローラの検出、使用中の機種の表示、ホバーでの強調）。

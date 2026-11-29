@@ -8,7 +8,7 @@ use gpui::{
 };
 use kernel::vr::VrBackend;
 use kernel::{Kernel, PanelId};
-use ui::{PanelControl, PanelRoot, PanelSpec};
+use panels::{PanelControl, PanelRoot, PanelSpec};
 
 use crate::watch::Watch;
 use crate::{Driver, Pose, Quat, Vec2, Vec3, raster};
@@ -40,8 +40,6 @@ impl<'a, V: Render> DesktopKit<'a, V> {
         vr: Box<dyn VrBackend>,
         build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
     ) -> Self {
-        // The frame loop behaves as in production (`ui::run`).
-        cx.update(ui::install);
         let (view, cx) = cx.add_window_view(build);
         let window = cx.update(|window, _| window.window_handle());
         let vp = cx.update(|window, _| window.viewport_size());
@@ -70,7 +68,7 @@ impl<'a, V: Render> DesktopKit<'a, V> {
             self.cx
                 .cx
                 .update_window(window, |_, _, cx| {
-                    ui::sync_panel(&mut self.kernel, panel, cx)
+                    panels::sync_panel(&mut self.kernel, panel, cx)
                 })
                 .unwrap();
         }
@@ -130,7 +128,7 @@ impl<'a, V: Render> DesktopKit<'a, V> {
         self.views.push(view);
         self.windows.push(window);
         self.mouse.push((Point::default(), false));
-        cx.update(|_, cx| ui::sync_panel(&mut self.kernel, panel, cx));
+        cx.update(|_, cx| panels::sync_panel(&mut self.kernel, panel, cx));
         // As in production, the navigation bar opens right after its owner (PanelId = owner + 1).
         if let Some(bar) = bar {
             self.add_spec(bar);

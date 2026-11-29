@@ -4,6 +4,10 @@
 
 Playwright の設計思想を取り入れた宣言的な E2E テスト基盤を提供する。開発および CI 検証専用のクレートであり、本番バイナリには含まれない。
 
+特定のアプリの画面は参照しない。別のアプリのテストでも利用できるように、ライセンスは `MIT OR Apache-2.0` とする。nyaw の画面を操作するシナリオは [`scenarios`](../scenarios/AGENT.md) に置く。
+
+キットは本番と同じフレーム処理（[`panels`](../panels/AGENT.md)）を実行し、`App` に差し込まれた `panels::Shell` を使う。アプリの動作を確認するテストは、キットを作る前に `panels::set_shell` で差し込む。差し込まなければ、すべて既定の動作になる。
+
 各 VR ランタイム（novr、OpenVR、OpenXR）に対して均一な抽象化キットを提供する。
 
 ## 主な公開 API
@@ -23,7 +27,7 @@ pub trait Driver<V> {
 }
 ```
 
-マクロ `on_every_runtime!(test_fn, view_factory)` を用いることで、同一のテストシナリオを novr および VR の全ランタイムに対して網羅実行できる。
+マクロ `on_every_runtime!(test_fn, view_factory)` を用いることで、同一のテストシナリオを novr および VR の全ランタイムに対して網羅実行できる。3 番目の引数に `fn(&mut App)` を指定すると、キットを作る前に実行する（アプリの動作の差し込み）。
 
 ### ランタイム別テストキット
 
@@ -31,13 +35,11 @@ pub trait Driver<V> {
 - **`VrKit`**: 6 自由度 VR 空間のシミュレーションキット。コントローラ把持（`hand`）、機種プロファイル切り替え（`profile`）、`Action` で表せない生入力（親指のタッチ、トリガーの浅い引き）の注入（`input`）、ランタイムが報告するレンダーモデル名の偽装（`render_model`。操作ガイドの機種判定の検証）、GPUI のグローバルの読み書き（`app`。nyaw の設定の確認と変更に使う）、空間ドラッグ（`drag_panel`）、空間の点への照準（`aim_at`）と掴み移動・角のサイズ変更の追従待ち（`settle`）、および要素の境界取得（`bounds`、`try_bounds`）を扱う。パネルの解像度が変わると（キーボードの `PanelCommand::Resize`、角のサイズ変更）、本番と同じくウィンドウの大きさも合わせる。
 - **`DesktopKit`**: パネルウィンドウに対して直接入力を注入し、実ランタイムへの描画転送を検証するキット。
 
-## 実ランタイムを用いた E2E テスト
+## 実ランタイムの起動と導入
 
-外部の VR ランタイムプロセスを実際に起動し、本番同等のパイプラインで動作を検証する（`crates/testkit/tests/runtimes.rs`、`#[ignore]` 指定）。
+`testkit::runtimes` は、外部の VR ランタイム（Monado、SteamVR）の導入、起動、停止を行う。テスト完了時にランタイムのプロセスを安全に停止して後始末し、起動中のランタイムがある場合は、設定を壊さないようにテストを省略する。
 
-- **実行コマンド**: `cargo test -p testkit --test runtimes -- --ignored [monado|steamvr]`
-- **画面の配信の検証 (`NYAW_E2E_DESKTOP`)**: `1` を指定すると、ランタイムが取り込める形式でこのセッションの画面を配信し（Wayland では portal 経由の DMA-BUF）、フレームをランタイムへ送って読み戻す。XWayland の帯を塗り替え続けて画面を動かし、1 フレームの送信時間を出力する。`rgba` を指定すると、比較のため RGBA で送る。SteamVR は Wayland なしで起動するため、この検証の間だけ `WAYLAND_DISPLAY` を戻す。
-- **ライフサイクル管理**: `testkit::runtimes` がランタイムプロセスを自動起動し、テスト完了時に安全に停止・クリーンアップする。既存の起動中ランタイムが存在する場合は設定破壊を防ぐためテストをスキップする。
-- **環境構築ツール (`cargo runtimes`)**: テストに必要なランタイムの取得・インストールを行うヘルパーコマンド（保存先はアプリのデータ保存先の `runtimes`。nyaw の識別情報を指定するため、Windows では `%LOCALAPPDATA%\nyaw\runtimes`）。
-  - **Monado**: GitLab CI の Windows ビルド成果物を取得し、シミュレーション HMD モードで起動して OpenXR レイヤーの動作を検証する。
-  - **SteamVR**: null ドライバを有効化した独立の一時設定（`VR_CONFIG_PATH`）を指定して起動し、物理 HMD が接続されていない環境でもオーバーレイ転送と読み戻しを検査する。Linux のコンポジタは HMD を direct mode でのみ駆動するが、null ドライバの HMD には対応するディスプレイがない。そのため一時設定で direct mode を無効にし、ウィンドウへのフォールバック（`allowFallbackMirrorWindowLinux`）を許可する。このフォールバックは X11 でのみ動作するため、起動する SteamVR には `SDL_VIDEODRIVER=x11` を設定し、`WAYLAND_DISPLAY` を外す（XWayland を使用する）。
+`testkit::cli::main` は、ランタイムを導入するコマンドの本体である。アプリは、`os::set_app` で自身を指定してからこれを呼ぶバイナリを用意する（導入先はアプリのデータ保存先の `runtimes`）。
+
+- **Monado**: GitLab CI の Windows ビルド成果物を取得し、シミュレーション HMD モードで起動して OpenXR レイヤーの動作を検証する。
+- **SteamVR**: null ドライバを有効化した独立の一時設定（`VR_CONFIG_PATH`）を指定して起動し、物理 HMD が接続されていない環境でもオーバーレイ転送と読み戻しを検査する。Linux のコンポジタは HMD を direct mode でのみ駆動するが、null ドライバの HMD には対応するディスプレイがない。そのため一時設定で direct mode を無効にし、ウィンドウへのフォールバック（`allowFallbackMirrorWindowLinux`）を許可する。このフォールバックは X11 でのみ動作するため、起動する SteamVR には `SDL_VIDEODRIVER=x11` を設定し、`WAYLAND_DISPLAY` を外す（XWayland を使用する）。

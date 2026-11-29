@@ -5251,6 +5251,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenarios"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "beam",
+ "dashboard",
+ "gpui",
+ "guide",
+ "identity",
+ "kernel",
+ "logger",
+ "preferences",
+ "settings",
+ "setup",
+ "testing",
+ "testkit",
+ "ui",
+ "update",
+ "updater",
+ "wrist",
+ "x11rb",
+]
+
+[[package]]
 name = "scheduler"
 version = "0.1.0"
 source = "git+https://github.com/zed-industries/zed?rev=26363aabdb31a0c016728634202e1ad5067033aa#26363aabdb31a0c016728634202e1ad5067033aa"
@@ -5952,23 +5975,12 @@ dependencies = [
 name = "testkit"
 version = "2026.0.5-dev.0"
 dependencies = [
- "dashboard",
  "gpui",
- "guide",
- "identity",
  "kernel",
  "logger",
  "minifb",
- "preferences",
- "settings",
- "setup",
+ "panels",
  "sysinfo",
- "testing",
- "ui",
- "update",
- "updater",
- "wrist",
- "x11rb",
 ]
 
 [[package]]

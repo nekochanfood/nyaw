@@ -59,4 +59,4 @@ Feed; Release; Installer; start_installer; // update サブシステムの再エ
 ## テスト手法
 
 - **単体テスト (`src/tests.rs`)**: チャンネルとビルド番号による推奨リリースの選択、および確認からインストール・終了までの状態遷移を検査する。通信先は `update` サブシステムのループバックの「GitHub」（`update::fake`）を使う。リリースのパース、ダウンロードの検証、インストーラーの引数は [`crates/subsystems/update`](../subsystems/update/AGENT.md) のテストが扱う。
-- **E2E シナリオテスト (`crates/testkit/tests/scenarios/update.rs`)**: 設定画面上における更新確認からダウンロード、およびインストーラー呼び出し直前までの遷移を検証する。
+- **E2E シナリオテスト (`crates/scenarios/tests/scenarios/update.rs`)**: 設定画面上における更新確認からダウンロード、およびインストーラー呼び出し直前までの遷移を検証する。
