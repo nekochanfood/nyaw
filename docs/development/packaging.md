@@ -13,7 +13,9 @@ cargo build --release
 
 ## パッケージの作成
 
-リリースビルドの後に、`apps/nyaw` で OS ごとのコマンドを実行します。出力先は `target/installer/` です。ファイル名のバージョンには環境変数 `NYAW_VERSION` の値を使い、未設定の場合は `Cargo.toml` の値を使います。
+リリースビルドの後に、`apps/nyaw` で OS ごとのコマンドを実行します。生成された配布物は `target/installer/` に出力されます。
+
+ファイル名のバージョンには環境変数 `NYAW_VERSION` の値を使い、未設定の場合は `Cargo.toml` の値を使います。
 
 ### Windows
 
@@ -29,7 +31,7 @@ iscc installer\nyaw.iss
 installer/linux.sh
 ```
 
-引数（`appimage`・`tar`・`deb`・`rpm`・`pacman`）で、作成する形式を選べます。引数を省略すると、すべての形式を作成します。
+引数（`appimage`・`tar`・`deb`・`rpm`・`pacman`）で、作成する形式を選べます。引数を省略した場合は、すべての形式が作成されます。
 
 - **必要なコマンド**: `curl`、`tar`、`objdump`（binutils）。`AppImage` の作成には、`mksquashfs`、`zsyncmake`、`readelf` も必要です。
 - **ネットワーク**: AppImage のランタイムと nfpm は、スクリプトが GitHub から取得します。

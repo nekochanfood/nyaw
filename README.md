@@ -21,7 +21,7 @@ SteamVR か、対応する OpenXR ランタイムが必要です。条件と使�
 
 ### Windows
 
-x64 版の Windows が対象です。
+x64 版の Windows が必要です。
 
 ### Linux
 
@@ -29,11 +29,11 @@ x86_64 の環境と、Vulkan 対応の GPU ドライバが必要です。配布�
 
 ## インストール
 
-[Releases](https://github.com/nekochanfood/nyaw/releases) から、環境に合うファイルをダウンロードしてください。以下の `<版>` はバージョン番号です。
+[Releases](https://github.com/nekochanfood/nyaw/releases) から、環境に合うファイルをダウンロードしてください。ファイル名の `<版>` にはバージョン番号が入ります。
 
 ### Windows
 
-`nyaw-<版>-setup.exe` を実行してください。管理者権限は不要で、現在のユーザーの `%LOCALAPPDATA%\Programs\nyaw` にインストールされます。インストール後はスタートメニューから起動できます。
+`nyaw-<版>-setup.exe` を実行してください。現在のユーザーのフォルダ（`%LOCALAPPDATA%\Programs\nyaw`）にインストールされるため、管理者権限は不要です。インストール後はスタートメニューから起動できます。
 
 ### Linux
 
@@ -47,14 +47,14 @@ Linux 向けのファイルは、2026.0.5-beta.3 以降のリリースに添付�
 | `nyaw-<版>-x86_64.rpm` | Fedora など | Fedora 44 以降 | `sudo dnf install ./nyaw-<版>-x86_64.rpm` |
 | `nyaw-<版>-x86_64.pkg.tar.zst` | Arch Linux | 更新済みの Arch Linux | `sudo pacman -U nyaw-<版>-x86_64.pkg.tar.zst` |
 
-`deb`・`rpm`・`pkg.tar.zst` は、依存ライブラリも自動で導入します。`AppImage` と `tar.gz` を使う場合は、次のライブラリと FUSE（`AppImage` のみ）を事前に導入してください。
+`deb`・`rpm`・`pkg.tar.zst` を使う場合は、パッケージマネージャーが依存ライブラリも自動で導入します。`AppImage` と `tar.gz` を使う場合は、次のライブラリを事前に導入してください。
 
 - **必要なライブラリ**: ALSA、PipeWire、libxkbcommon、Vulkan ローダー、libX11、libXcursor、libwayland-client、libwayland-cursor
-- **FUSE が使えない環境**: `--appimage-extract-and-run` オプションを付けて起動してください。
+- **FUSE（`AppImage` のみ）**: 実行に FUSE が必要です。FUSE が使えない環境では、`--appimage-extract-and-run` オプションを付けて起動してください。
 
 ## 起動
 
-初回の起動では、セットアップウィザードが表示されます。起動方法は OS によって異なります。以降のコマンドの `nyaw` は、使用する環境の実行ファイルに置き換えてください。
+起動方法は OS によって異なります。初回の起動では、セットアップウィザードが表示されます。
 
 ### Windows
 
@@ -67,6 +67,8 @@ Linux 向けのファイルは、2026.0.5-beta.3 以降のリリースに添付�
 | `deb`・`rpm`・`pkg.tar.zst` | `nyaw`（アプリの一覧からも起動できます） |
 | `AppImage` | ダウンロードした `AppImage` ファイル |
 | `tar.gz` | 展開先の `nyaw/nyaw` |
+
+以降のコマンド例にある `nyaw` は、お使いの環境の実行ファイルに置き換えて実行してください。
 
 ## VR ランタイム
 
@@ -88,17 +90,19 @@ nyaw --steamvr-autostart=on   # 有効化
 nyaw --steamvr-autostart=off  # 無効化
 ```
 
-登録されるのは有効化した時点のファイルパスです。実行ファイルを移動・リネームした場合は、もう一度有効化してください。
+自動起動には、有効化した時点の実行ファイルのパスが登録されます。実行ファイルを移動・リネームした場合は、もう一度有効化してください。
 
 ### OpenXR
 
 - `XR_EXTX_overlay` に対応したランタイム（Monado など）が必要です。
 - SteamVR を使う場合は、`--openxr` を指定しても OpenVR で接続します。
-- 電池残量の表示、ランタイムと連動した自動起動、ダッシュボード表示中のゲームへの入力のブロックは使えません。
+- OpenXR に標準 API がないため、電池残量の表示、ランタイムと連動した自動起動、ダッシュボード表示中のゲームへの入力のブロックは使えません。
 
 ## アップデート
 
-アプリの設定画面か、`nyaw --update` コマンドで更新できます。コマンドで更新を適用すると、`--update` を除いた引数で更新後の版が起動します。プレリリース版も受け取る場合は、設定の「アップデートチャンネル」で「ナイトリー（プレリリース版を含む）」を選んでください。更新を適用する方法は、OS によって異なります。
+アプリの設定画面か、`nyaw --update` コマンドで更新できます。コマンドで更新すると、更新後に `--update` を除いた引数を引き継いで起動します。
+
+プレリリース版も受け取る場合は、設定の「アップデートチャンネル」で「ナイトリー（プレリリース版を含む）」を選んでください。更新の適用方法は、OS によって異なります。
 
 ### Windows
 
