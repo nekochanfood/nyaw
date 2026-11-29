@@ -1,0 +1,63 @@
+name: nyaw Windows installer
+
+# Windows のインストーラーをビルドして、導入と起動を確認する（installer/smoke.ps1）。配布物の構成や依存に関わる
+# 変更の PR で実行する。リリースのビルドでは release.yml が同じ確認を行う
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/windows.yml
+      - apps/nyaw/installer/**
+      - apps/nyaw/Cargo.lock
+      - apps/nyaw/vendor/**
+      - apps/nyaw/crates/subsystems/audio/**
+      - apps/nyaw/crates/subsystems/update/**
+      - apps/nyaw/crates/updater/**
+      - apps/nyaw/src/**
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # ジョブの ID は rust-cache のキーに含まれる。release.yml と揃えて、main が保存したビルドキャッシュを使う
+  installer:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: windows-latest
+    # 停止した場合に、既定の 6 時間を待たずに失敗にする（以下の各ジョブも同じ）
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/nyaw
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 依存クレートの build.rs からトークンを遮断するため資格情報を破棄
+          persist-credentials: false
+          # ビルド番号（HEAD までの通算コミット数）を算出するため全履歴を取得
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      # rust-cache はインストール済みの全バージョンをキーに含める。runner の stable を残すと、runner の更新でキーが変わる
+      - run: rustup toolchain uninstall stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/nyaw
+          save-if: false
+      - run: |
+          cargo fetch --locked
+          cargo build --release
+      # Inno Setup コンパイラ（iscc）の環境確認とセットアップ
+      - run: command -v iscc || choco install innosetup -y --no-progress
+      - run: iscc installer/nyaw.iss
+      - run: ./installer/smoke.ps1 target/installer
+        shell: pwsh

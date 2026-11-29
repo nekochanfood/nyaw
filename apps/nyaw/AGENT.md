@@ -215,7 +215,7 @@ UI 層（`crates/ui`）は単一の共通基盤であり、特定の画面の個
 - **更新情報**: AppImage は、ランタイムの `.upd_info` セクションに AppImage の仕様の更新情報（`gh-releases-zsync`）を書き込み、差分更新の索引（`.zsync`）をリリースに添付する。他の形式は、同じ書式の `update-info` ファイルを実行ファイルの隣に置く。対象のリリースの範囲は、正式版では `latest`、プレリリース版では `latest-all` とする。更新の仕組みは [`crates/subsystems/update/AGENT.md`](crates/subsystems/update/AGENT.md) を参照する。
 - **ファイル名**: アセット名はアプリの更新が配布形式の判別に使う。名前を変える場合は、`update` クレートの `Package` も合わせて変える。
 - **外部の道具**: type2-runtime と nfpm は、版と SHA-256 を `installer/linux.sh` で固定する。
-- **確認**: 配布物の構成や更新の処理を変更したブランチでは、push で `linux.yml` が実行される。`installer/smoke.sh` が各形式を Ubuntu、Debian、Fedora、Arch Linux に導入し、VR ランタイムがない場合の終了、仮想ディスプレイ上でのエミュレーターの動作、Steam Audio の読み込みを確認する。パッケージは、更新で使うインストールのスクリプトで導入する。
+- **確認**: 配布物の構成、依存、音声、更新の処理を変更したブランチでは、push で `linux.yml` が実行される。フォークの PR では PR の更新で実行される。`installer/smoke.sh` が各形式を Ubuntu、Debian、Fedora、Arch Linux に導入し、VR ランタイムがない場合の終了、仮想ディスプレイ上でのエミュレーターの動作（panic とエラーのログがないこと、GPU での合成の開始）、Steam Audio の読み込みを確認する。パッケージは、更新で使うインストールのスクリプトで導入する。
 
 ### コード規約と UI 規則
 
@@ -228,7 +228,15 @@ UI 層（`crates/ui`）は単一の共通基盤であり、特定の画面の個
 
 テストスイートは単体テスト、UI 検証、E2E シナリオテストに分類される。なお、重い E2E テストはローカル環境で実行し、CI ジョブには含めない。
 
-- **ワークスペース全体のテスト実行**: `cargo test --workspace` を実行する。ビルドには cmake および C++ コンパイラが必要となる。CI 環境では `cargo fmt --check`、`cargo clippy`、`cargo test` が並列ジョブとして実行される。`cargo clippy` と `cargo test` は Windows と Linux の両方で実行する。OS ごとの実装はその OS でしかコンパイルされないためである。Linux の `test` は、ワークスペース外の `vendor/gpui_wgpu` のテストも実行する。表示サーバーや VR ランタイムを要する `#[ignore]` のテストは、どちらの OS でも CI では実行しない。
+- **ワークスペース全体のテスト実行**: `cargo test --workspace` を実行する。ビルドには cmake および C++ コンパイラが必要となる。CI 環境では `cargo fmt --check`、`cargo clippy`、`cargo test` が並列ジョブとして実行される。`cargo clippy` と `cargo test` は Windows と Linux の両方で実行する。OS ごとの実装はその OS でしかコンパイルされないためである。
+- **vendor のテスト**: `vendor/` はワークスペースに含まれないため、CI の `test` ジョブが個別に実行する（手順は `.github/workflows/ci.yml`）。対象は、Linux では `vendor/gpui_wgpu`、Windows では `vendor/gpui_windows` である。どちらも直列（`--test-threads=1`）で実行する。`vendor/gpui` のテストは、上流の素材ファイルと開発用の依存を複製していないうえ、改変に追従していないコードがありコンパイルできないため、実行しない。
+- **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` だけである。
+  - 実際の VR ランタイムを起動する: `testkit/tests/runtimes.rs`、`overlay/tests/animation_runtime.rs`
+  - 実際の描画先（GPU）を使う: `ui/tests/gpu` の全ケース、`vr` の novr と `gpu/import.rs` の `#[ignore]` のテスト
+  - 対話中のデスクトップ、表示サーバー、OS の状態を使う: `desktop` の `tests/windows_capture.rs`、`tests/linux_capture.rs`、`tests/wayland_compositor.rs` の `#[ignore]` のテストと起動のテスト、`testkit` の `desktop_stream`、`os` のキーボード、`notifications` の実機検証
+  - 音声の出力デバイスを使う: `audio` の `output_device_plays_to_the_end`
+  - GitHub と通信して nyaw を実際にインストールする: `testkit` の `update`
+  - 性能の計測: `dashboard` の `launcher_redraw_cost`
 - **単体テスト**: 各クレート内の `#[cfg(test)]` に記述し、自層の範囲内で完結させる。外部ランタイムとの通信は `vr::mock::MockBackend` を使用する。循環依存を防ぐため、単体テストから `testkit` を参照してはならない。
 - **シナリオテスト**: `crates/testkit/tests/` に配置する。GPUI の `.debug_selector(|| "識別名".into())` を指定して要素を探索・操作し、プロファイル名や生の座標計算をテストコードに直接書かない。
   - **全ランタイム共通テスト**: クリックやホバーなどの基本操作は `Driver` インターフェースに対して 1 回記述し、`on_every_runtime!` マクロを用いて novr および VR の両環境で網羅実行する。

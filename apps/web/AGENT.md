@@ -52,7 +52,7 @@ OGP の画像はまだない。用意したら、`src/seo.ts` の `seo` に og:i
 | `pnpm e2e`                                   | E2E テスト（ビルドしたサイトを配信して実行） |
 | `pnpm run deploy`                            | Cloudflare Workers へのデプロイ              |
 
-E2E テストを初めて実行するときは、`pnpm exec playwright install chromium webkit` でブラウザを取得する。
+E2E テストを初めて実行するときは、`pnpm exec playwright install chromium firefox webkit` でブラウザを取得する。
 
 CI（`.github/workflows/web.yml`）は整形の確認、静的解析、型検査、単体テスト、ビルド、E2E テストを、それぞれ別のジョブで並列に実行する。実行するのは、ドラフトでない PR の更新と `main` への push だけである。
 
@@ -60,7 +60,7 @@ CI（`.github/workflows/web.yml`）は整形の確認、静的解析、型検査
 
 サイトは <https://nyaw.chanfoo.net> で公開する（`wrangler.jsonc` のカスタムドメイン）。
 
-- `web.yml` の `deploy` ジョブがデプロイする。実行するのは、`main` への push がウェブサイトに関係し（判定は `.github/scripts/changes.sh` の `web`）、検査がすべて成功したときである。検査が失敗した場合、公開中の内容は変わらない。
+- `web.yml` の `deploy` ジョブがデプロイする。実行するのは、`main` への push がウェブサイトに関係し（判定は `.github/scripts/changes.sh` の `web`）、検査がすべて成功したときである。検査が失敗した場合、公開中の内容は変わらない。公開の後に、サイトのページが応答することを確認する。この確認の失敗は公開の後に起きるため、公開した内容は元に戻らない。
 - 認証には GitHub の `production` 環境のシークレット `CLOUDFLARE_API_TOKEN`（テンプレート「Edit Cloudflare Workers」で作り、対象をこのアカウントと `chanfoo.net` に絞る）と `CLOUDFLARE_ACCOUNT_ID` を使う。この環境は `main` からしか使えない。
 - 失敗したデプロイは、Actions の画面で失敗したジョブを再実行する。
 
