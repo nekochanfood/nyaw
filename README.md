@@ -12,8 +12,6 @@
 </p>
 
 <p align="center">
-  <a href="https://nyaw.chanfoo.net/">ホーム</a>
-  &nbsp;┊&nbsp;
   <a href="https://nyaw.chanfoo.net/features">機能紹介</a>
   &nbsp;┊&nbsp;
   <a href="https://nyaw.chanfoo.net/download">ダウンロード</a> 
