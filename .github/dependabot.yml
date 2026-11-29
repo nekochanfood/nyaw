@@ -1,0 +1,33 @@
+# 依存の更新の PR を毎週作成する。小さな更新はまとめ、メジャー版の更新は個別の PR にする
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /apps/nyaw
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build(deps)
+    open-pull-requests-limit: 5
+    groups:
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build(deps)
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci(deps)
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]
