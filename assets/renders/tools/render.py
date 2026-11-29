@@ -7,9 +7,10 @@
   blender -b ControllerRender.blend -P render.py -- --final   # 本番 (.blend の設定 = Cycles) -> renders/
 
 .blend が source/ フォルダにある構成では、出力先はその 1 つ上 (--final は left/ right/ を直下に作る):
-  blender -b source/ControllerRender.blend --python-exit-code 1 -P tools/render.py -- --final --size 2048
+  blender -b source/ControllerRender.blend --python-exit-code 1 -P tools/render.py -- --final
 
-アプリ (apps/nyaw/crates/guide) は 2048 x 2048 を前提にする (表の座標の大きさを読むときに確かめる)。
+画像は --size を省くと 2048 x 2048 になる (.blend の解像度は使わない)。アプリ (apps/nyaw/crates/guide) は
+この大きさを前提にする (表の座標の大きさを読むときに確かめる)。
 
 各ボタン中心の画像上の座標と大きさ (radius) は、コントローラごとに buttons/<left|right>/<名前>.json に書く (button_map.py)。
 --map-only は画像を描かずに JSON だけ作り直す。
@@ -38,7 +39,7 @@ SIDES = {"左手": "left", "右手": "right"}
 
 p = argparse.ArgumentParser()
 p.add_argument("--final", action="store_true")
-p.add_argument("--size", type=int, help="正方形の一辺 (px)。省略時は .blend の解像度")
+p.add_argument("--size", type=int, default=2048, help="正方形の一辺 (px)。省略時は 2048")
 p.add_argument("--margin", type=float, default=0.05, help="長辺側の片側余白 (画像に対する割合)")
 p.add_argument("--out", help="出力先フォルダ。省略時は preview/ (--final は renders/。source/ 構成では 1 つ上)")
 p.add_argument("--map-only", action="store_true", help="画像を描かず buttons/ の JSON だけ作る")
@@ -66,8 +67,7 @@ missing = sorted({bpy.path.abspath(i.filepath) for i in bpy.data.images
                   if i.users and i.source == "FILE" and not i.packed_file
                   and not Path(bpy.path.abspath(i.filepath)).is_file()})
 assert not missing, f"テクスチャが見つからない (SteamVR の場所を確認): {missing}"
-if args.size:
-    r.resolution_x = r.resolution_y = args.size
+r.resolution_x = r.resolution_y = args.size
 r.resolution_percentage = 100
 r.film_transparent = True
 r.image_settings.file_format = "PNG"
