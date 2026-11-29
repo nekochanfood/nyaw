@@ -148,7 +148,7 @@
       <td align="center">🟢</td><td align="center">🟡</td><td align="center">-<a href="#note-5"><sup>*5</sup></a></td>
     </tr>
     <tr>
-      <td>ダッシュボード表示中のゲームへの入力のブロック</td>
+      <td>ダッシュボード表示中のゲームへの入力遮断</td>
       <td align="center">🟢</td><td align="center">🟢</td><td align="center">-<a href="#note-5"><sup>*5</sup></a></td>
       <td align="center">🟢</td><td align="center">🟡</td><td align="center">-<a href="#note-5"><sup>*5</sup></a></td>
     </tr>
@@ -163,12 +163,12 @@
 ## 注釈
 
 - <a id="note-1"></a>**\*1 Linux の検証状況**: 共通実装はエミュレーターで検証済みです。OpenVR は HMD を接続しない SteamVR（null ドライバ）でのコンポジタ合成のみ確認しており、実機 HMD・コントローラを必要とする項目は `🟡` としています。
-- <a id="note-2"></a>**\*2 OpenXR の要件と検証状況**: `XR_EXTX_overlay` 対応ランタイム（Monado など）が必要です（SteamVR を使う場合は、`--openxr` を指定しても OpenVR で接続します）。Windows 版 Monado のシミュレーションでのみ検証しており、実機コントローラと Linux 環境は未検証です。
+- <a id="note-2"></a>**\*2 OpenXR の要件と検証状況**: `XR_EXTX_overlay` 対応ランタイム（Monado など）が必要です。なお、SteamVR を使う場合は、`--openxr` を指定しても OpenVR で接続します。検証は Windows 版 Monado のシミュレーション環境のみで行っており、実機コントローラと Linux 環境は未検証です。
 - <a id="note-3"></a>**\*3 Linux 版エミュレーター**: ウィンドウの表示のみ確認しており、マウス・キーボード入力は未検証です。
 - <a id="note-4"></a>**\*4 OpenXR 拡張機能**: ランタイムが `XR_HTCX_vive_tracker_interaction`（トラッカー）または `XR_EXT_hand_tracking`（ハンドトラッキング）に対応している場合に動作します。
 - <a id="note-5"></a>**\*5 OpenXR の仕様制限**: 電池残量の取得、自動起動の登録、他アプリへの入力遮断を行う標準 API が OpenXR に存在しません。
-- <a id="note-6"></a>**\*6 アップデートの検証状況**: 隔離環境でテスト用リリースを用いた更新のみ確認しています。公開リリースからの更新と polkit 認証画面は未確認です（`cargo build` でビルドして直接起動した場合は、アップデート機能が無効になります）。
-- <a id="note-7"></a>**\*7 Linux の画面配信・入力操作**: 個別ウィンドウではなくディスプレイ全体の配信のみ対応しています。詳細は後述の「[Linux 環境での実装と検証状況](#linux-環境での実装と検証状況)」を参照してください。
+- <a id="note-6"></a>**\*6 アップデートの検証状況**: 隔離環境でテスト用リリースを用いた更新のみ確認しており、公開リリースからの更新と polkit 認証画面は未確認です。なお、`cargo build` でビルドして直接起動した場合は、アップデート機能が無効になります。
+- <a id="note-7"></a>**\*7 Linux の画面配信・入力操作**: ディスプレイ全体の配信のみに対応しており、個別ウィンドウの配信には非対応です。詳細は後述の「[Linux 環境での実装と検証状況](#linux-環境での実装と検証状況)」を参照してください。
 - <a id="note-8"></a>**\*8 Linux のメディア連携**: MPRIS (D-Bus) 経由で動作します。アプリの前面表示は要求の送信まで確認しており、ウィンドウが実際に前面に出るかは未検証です。
 - <a id="note-9"></a>**\*9 Linux の通知連携**: D-Bus 経由で通知を取得します。環境ごとの挙動の違いは後述の「[Linux 環境での実装と検証状況](#linux-環境での実装と検証状況)」を参照してください。
 
@@ -181,7 +181,7 @@
 - **表示サーバーごとの方式と制限**:
   - **X11**: XSHM と XTest を使用します。
   - **wlroots 系コンポジタ**: `ext-image-copy-capture`（非対応時は `wlr-screencopy`）と仮想ポインタ・仮想キーボードを使用します。`wlr-screencopy` 利用時は OS のカーソル画像を取得できないため、nyaw 側のポインタを表示します。
-  - **その他の Wayland（KDE Plasma / GNOME など）**: `xdg-desktop-portal` と PipeWire を使用します。初回はデスクトップ側の共有許可ダイアログでディスプレイを選択する必要があります。また、キー配列に存在しない文字は入力できない場合があります。
+  - **その他の Wayland（KDE Plasma / GNOME など）**: `xdg-desktop-portal` と PipeWire を使用します。初回はデスクトップ側の共有許可ダイアログでディスプレイを選択する必要があります。現在のキー配列に存在しない文字は入力できない場合があります。
 
 ### メディア表示と操作（\*8）
 
