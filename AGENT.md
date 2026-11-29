@@ -9,7 +9,7 @@
 | `apps/nyaw/` | VR オーバーレイアプリ（Cargo ワークスペース） | [`apps/nyaw/AGENT.md`](apps/nyaw/AGENT.md) |
 | `apps/web/` | ウェブサイト（TanStack Start、Cloudflare Workers） | [`apps/web/AGENT.md`](apps/web/AGENT.md) |
 | `assets/` | ロゴとアイコン（パッケージ間で共有する） | — |
-| `docs/` | ルートの README に載せる図と、その生成スクリプト | [`docs/license-diagram/README.md`](docs/license-diagram/README.md) |
+| `docs/` | 対応状況の文書と、ライセンスの図およびその生成スクリプト | [`docs/compatibility.md`](docs/compatibility.md)、[`docs/license-diagram/README.md`](docs/license-diagram/README.md) |
 | `.github/` | CI、リリース、Issue テンプレート | — |
 
 パッケージは `apps/` に置き、固有の話題はそのパッケージの中に閉じる。
