@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dotX, fitPositions, readingPosition, segmentPath } from "@/docs/tocProgress";
+import { dotX, fitPositions, lineLength, readingPosition, segmentPath } from "@/docs/tocProgress";
 
 describe("readingPosition", () => {
   const line = 120;
@@ -50,6 +50,24 @@ describe("fitPositions", () => {
   it("見出しが見つからないときは、そのままにする", () => {
     expect(fitPositions([100, Infinity], 500)).toEqual([100, Infinity]);
     expect(fitPositions([], 500)).toEqual([]);
+  });
+});
+
+describe("lineLength", () => {
+  const stops = [20, 58, 96];
+
+  it("点の位置では、その点の中心まで引く", () => {
+    expect([-1, 0, 1, 2].map((position) => lineLength(stops, position))).toEqual([0, 20, 58, 96]);
+  });
+
+  it("点の間は、前後の距離を按分する", () => {
+    expect(lineLength(stops, -0.5)).toBe(10);
+    expect(lineLength(stops, 1.5)).toBe(77);
+  });
+
+  it("項目を描いていないときと、項目より先の位置でも、数を返す", () => {
+    expect(lineLength([], 1.5)).toBe(0);
+    expect(lineLength(stops, 4)).toBe(96);
   });
 });
 

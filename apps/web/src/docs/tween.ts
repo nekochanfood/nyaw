@@ -1,0 +1,49 @@
+import { useEffect, useRef, useState } from "react";
+
+import { reducedMotion } from "@/motion/reducedMotion";
+
+/** 目次の点を順に点灯、消灯させる時間（ms）。移る点の数が多いほど長くし、上限を置く */
+export const tweenDuration = (steps: number) => Math.min(700, 150 + 120 * Math.abs(steps));
+
+/** 時間の割合（0 から 1）を、進み具合の割合にする */
+export type Ease = (progress: number) => number;
+
+export const linear: Ease = (progress) => progress;
+/** 始めは速く、終わりに向かって緩やかに止まる（3 次の ease-out） */
+export const easeOut: Ease = (progress) => 1 - (1 - progress) ** 3;
+
+/**
+ * `from` から `to` まで値を `ease` の緩急で送り、描画のたびに `show` に渡す。着いたら `done` を呼ぶ。
+ * 動きを減らす設定では、次の描画ですぐに `to` にする。戻り値を呼ぶと止める
+ */
+export function tween(
+  from: number,
+  to: number,
+  show: (value: number) => void,
+  { ease = linear, done }: { ease?: Ease; done?: () => void } = {},
+) {
+  const duration = reducedMotion() ? 0 : tweenDuration(to - from);
+  const start = performance.now();
+  let frame = requestAnimationFrame(function step(now) {
+    const progress = duration ? Math.min(1, Math.max(0, (now - start) / duration)) : 1;
+    show(from + (to - from) * ease(progress));
+    if (progress < 1) frame = requestAnimationFrame(step);
+    else done?.();
+  });
+  return () => cancelAnimationFrame(frame);
+}
+
+/** `target` が変わると、前の値から ease-out で順に送る値。最初の描画では送らない */
+export function useSteppedValue(target: number) {
+  const [value, setValue] = useState(target);
+  const shown = useRef(target);
+  useEffect(() => {
+    if (shown.current === target) return;
+    const show = (next: number) => {
+      shown.current = next;
+      setValue(next);
+    };
+    return tween(shown.current, target, show, { ease: easeOut });
+  }, [target]);
+  return value;
+}

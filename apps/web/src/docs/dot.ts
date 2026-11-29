@@ -1,0 +1,34 @@
+import { cx } from "@/ui/variants";
+
+/**
+ * 点の状態。`current` は読んでいる（開いている）項目、`lit` はそこまでの項目、`next` は次の項目、
+ * `ahead` はその先の項目
+ */
+export type DotState = "current" | "lit" | "next" | "ahead";
+
+const SHAPES: Record<DotState, string> = {
+  // ほかの点と同じ大きさのまま、周りを薄く光らせる
+  current:
+    "border-ctp-blue bg-ctp-blue shadow-[0_0_0_3px_color-mix(in_oklab,var(--ctp-blue)_25%,transparent)]",
+  lit: "border-ctp-blue bg-ctp-blue",
+  next: "border-ctp-surface2",
+  ahead: "scale-60 border-ctp-surface2 bg-ctp-surface2",
+};
+
+/** `current`（なければ -1）の位置から見た、`index` 番目の点の状態 */
+export const dotState = (index: number, current: number): DotState =>
+  index === current
+    ? "current"
+    : index < current
+      ? "lit"
+      : index === current + 1
+        ? "next"
+        : "ahead";
+
+/** 目次と見出しの一覧の点（直径 10px）の見た目 */
+export const dotClass = (state: DotState, className?: string) =>
+  cx(
+    "block size-2.5 shrink-0 rounded-full border-2 transition-[background-color,border-color,scale,box-shadow] duration-(--duration-quick) motion-reduce:transition-none",
+    SHAPES[state],
+    className,
+  );
