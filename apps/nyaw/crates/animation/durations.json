@@ -1,0 +1,8 @@
+{
+  "duration-ms": {
+    "fast": 100,
+    "quick": 150,
+    "normal": 200,
+    "slow": 300
+  }
+}

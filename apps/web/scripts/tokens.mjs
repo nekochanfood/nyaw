@@ -1,4 +1,4 @@
-// アプリのデザイントークン（tokens.json）から、角丸と時間を src/tokens.css に書き出す。
+// アプリのデザイントークンから、角丸（tokens.json）と時間（durations.json）を src/tokens.css に書き出す。
 // 色はアプリと共有しない（ウェブサイトは Catppuccin の色を styles.css で持つ）。
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -22,10 +22,14 @@ export function tokensCss({ radius, "duration-ms": durations }) {
   ].join("\n");
 }
 
+const sources = ["design/tokens.json", "animation/durations.json"];
+
+export function readTokens() {
+  const read = (path) =>
+    JSON.parse(readFileSync(new URL(`../../nyaw/crates/${path}`, import.meta.url), "utf8"));
+  return Object.assign({}, ...sources.map(read));
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const source = new URL("../../nyaw/crates/design/tokens.json", import.meta.url);
-  writeFileSync(
-    new URL("../src/tokens.css", import.meta.url),
-    tokensCss(JSON.parse(readFileSync(source, "utf8"))),
-  );
+  writeFileSync(new URL("../src/tokens.css", import.meta.url), tokensCss(readTokens()));
 }

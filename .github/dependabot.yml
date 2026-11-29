@@ -1,4 +1,6 @@
-# 依存の更新の PR を毎週作成する。小さな更新はまとめ、メジャー版の更新は個別の PR にする
+# 依存の更新の PR を毎週作成する。小さな更新はまとめ、メジャー版の更新は個別の PR にする。
+# npm は対象にしない。pnpm-workspace.yaml の cargo.enabled により、pnpm が更新時に cargo metadata を実行し、
+# Dependabot の環境では失敗する
 version: 2
 updates:
   - package-ecosystem: cargo
@@ -10,16 +12,6 @@ updates:
     open-pull-requests-limit: 5
     groups:
       cargo-minor-and-patch:
-        update-types: [minor, patch]
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: build(deps)
-    open-pull-requests-limit: 5
-    groups:
-      npm-minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
