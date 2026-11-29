@@ -61,6 +61,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 5 | [`crates/beam`](crates/beam/AGENT.md) | コントローラのレーザー光線、カーソル表示、ドラッグ挙動、ツールチップ。 |
 | 5 | [`crates/updater`](crates/updater/AGENT.md) | 更新の状態と、更新確認・インストールの操作（ダッシュボードと設定画面が共有する。画面ではない）。 |
 | 6 | `src/main.rs` | アプリケーション起動処理。ロガー初期化、設定読み込み、初期パネル生成を担う。 |
+| 6 | [`crates/starter`](crates/starter/AGENT.md) | MIT のクレートだけで作る最小の VR アプリ。ライセンスの境界の検査を持つ。 |
 | 7 | [`crates/testkit`](crates/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
 | 7 | [`crates/scenarios`](crates/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
 
@@ -90,7 +91,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 - **横断クレートの例外**: `logger` はすべての層から直接参照できる唯一の横断クレートである。ただし、`logger` 自体はワークスペース内の自前クレートに一切依存しない。
 - **OS キーボードの依存**: Linux の `desktop` は、コンポジタの配列を配列データベースで特定するため `keyboard` を参照する（`keyboard ← desktop`）。
 - **寸法と動きの分離**: `metrics` および `animation` クレートは GPUI に依存しないため、`overlay` がパネルのアニメーションや余白計算に参照できる。`design` は UI 層以上のみで利用する。
-- **ライセンスの境界**: `MIT OR Apache-2.0` のクレートは、`GPL-3.0-or-later` のクレート（`nyaw`・`ui`・`design`・画面など）に依存してはならない（開発用の依存も同様）。依存すると、そのクレートを利用する側にも GPL の条件が及ぶ。新しいクレートは、どちらのライセンスにするかを決めて `Cargo.toml` の `license` に記載する。
+- **ライセンスの境界**: `MIT OR Apache-2.0` のクレートは、`GPL-3.0-or-later` のクレート（`nyaw`・`ui`・`design`・画面など）に依存してはならない（開発用の依存も同様）。依存すると、そのクレートを利用する側にも GPL の条件が及ぶ。新しいクレートは、どちらのライセンスにするかを決めて `Cargo.toml` の `license` に記載する。この境界は `starter` のテスト（`tests/license_boundary.rs`）が検査する。
 
 ### OS 機能の禁止の仕組み
 
