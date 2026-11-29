@@ -53,16 +53,6 @@ nyaw
 -   [ビルドと起動](docs/development/build.md)
 -   [配布物の作成](docs/development/packaging.md)
 
-## Star History
-
-<a href="https://www.star-history.com/?repos=nekochanfood%2Fnyaw&type=date&legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=nekochanfood/nyaw&type=date&theme=dark&legend=top-left">
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=nekochanfood/nyaw&type=date&legend=top-left">
-    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=nekochanfood/nyaw&type=date&legend=top-left">
-  </picture>
-</a>
-
 ## コントリビューション
 
 質問、不具合の報告、機能の要望は、[Issues](https://github.com/nekochanfood/nyaw/issues) で受け付けています。
@@ -73,6 +63,16 @@ Pull Request の条件と、不具合の報告に添付するログは、[コン
 ### コントリビューター
 
 [![コントリビューター一覧](https://contrib.rocks/image?repo=nekochanfood/nyaw)](https://github.com/nekochanfood/nyaw/graphs/contributors)
+
+## Star History
+
+<a href="https://www.star-history.com/?repos=nekochanfood%2Fnyaw&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=nekochanfood/nyaw&type=date&theme=dark&legend=top-left">
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=nekochanfood/nyaw&type=date&legend=top-left">
+    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=nekochanfood/nyaw&type=date&legend=top-left">
+  </picture>
+</a>
 
 ## ライセンス
 
