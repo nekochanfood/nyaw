@@ -60,7 +60,7 @@ CI（`.github/workflows/web.yml`）は整形の確認、静的解析、型検査
 
 サイトは <https://nyaw.chanfoo.net> で公開する（`wrangler.jsonc` のカスタムドメイン）。
 
-- `web.yml` の `deploy` ジョブがデプロイする。実行するのは、`main` への push がウェブサイトに関係し（判定は `.github/scripts/changes.sh` の `web`）、検査がすべて成功したときである。検査が失敗した場合、公開中の内容は変わらない。
+- `web.yml` の `deploy` ジョブがデプロイする。実行するのは、`main` への push がウェブサイトに関係し（判定は `.github/scripts/changes.sh` の `web`）、検査がすべて成功したときである。検査が失敗した場合、公開中の内容は変わらない。公開の後に、サイトのページが応答することを確認する。この確認の失敗は公開の後に起きるため、公開した内容は元に戻らない。
 - 認証には GitHub の `production` 環境のシークレット `CLOUDFLARE_API_TOKEN`（テンプレート「Edit Cloudflare Workers」で作り、対象をこのアカウントと `chanfoo.net` に絞る）と `CLOUDFLARE_ACCOUNT_ID` を使う。この環境は `main` からしか使えない。
 - 失敗したデプロイは、Actions の画面で失敗したジョブを再実行する。
 
