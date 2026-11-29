@@ -1247,11 +1247,13 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "log",
  "logger",
  "lottie",
  "metrics",
  "palette",
  "pulldown-cmark",
+ "resvg",
  "serde_json",
  "svgtypes 0.15.3",
  "unicode-segmentation",
@@ -2960,8 +2962,6 @@ version = "2026.0.5-dev.0"
 dependencies = [
  "animato",
  "kurbo 0.13.1",
- "log",
- "resvg",
  "serde_json",
  "tiny-skia",
 ]
