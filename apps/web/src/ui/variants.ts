@@ -9,6 +9,9 @@ export const cx = (...classes: (string | false | null | undefined)[]) =>
 /** ホバーの色はゆっくり変える。押したときは波紋（ripple.ts）が広がる */
 const FADE = "transition-colors duration-(--duration-slow) ease-out";
 
+/** 控えめな文字。ホバーで本文色になる */
+export const quietTextClass = "text-neutral-text-low hover:text-neutral-text";
+
 export const BUTTON_VARIANTS = {
   /** 本文色で塗った強調ボタン。文字は面の色で抜く */
   solid: `bg-neutral-text text-card hover:bg-neutral-text/85 ${FADE}`,
@@ -18,7 +21,7 @@ export const BUTTON_VARIANTS = {
    */
   onFrame: `hover:bg-neutral-text/8 data-popup-open:bg-neutral-text/8 ${FADE}`,
   /** 文字だけのリンク。ホバーで本文色になる */
-  text: `text-neutral-text-low hover:text-neutral-text ${FADE}`,
+  text: `${quietTextClass} ${FADE}`,
 } as const;
 
 export const BUTTON_SIZES = {

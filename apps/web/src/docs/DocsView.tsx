@@ -11,7 +11,7 @@ import { DocsSidebar } from "@/docs/DocsNav";
 import { DocsToc } from "@/docs/DocsToc";
 import type { getDocsPage } from "@/docs/getDocsPage";
 import { mdxComponents } from "@/docs/mdx";
-import { outlineHeadings } from "@/docs/tocProgress";
+import { outlineHeadings } from "@/docs/outline";
 import { docsTranslations } from "@/docs/translations";
 import { useReadingPosition } from "@/docs/useReadingPosition";
 import { useLocale } from "@/i18n/index";
@@ -19,8 +19,8 @@ import { useLocale } from "@/i18n/index";
 /**
  * ドキュメントのページ。左に目次、中央に本文、右にページ内の見出しを並べる。fumadocs-ui からは本文の
  * 配置と部品を使い、目次、見出しの一覧、狭い画面の帯はサイトの部品にする。ヘッダー、テーマ、言語の
- * 切り替えはサイトのものを使うので、fumadocs-ui の同じ機能は止める。サイトの枠に合わせる指定は
- * styles.css の「ドキュメント」の節にある
+ * 切り替えはサイトのものを使うので、fumadocs-ui の帯と目次は出さず、検索とテーマの機能は止める。
+ * サイトの枠に合わせる指定は styles.css の「ドキュメント」の節にある
  */
 export function DocsView({ data }: { data: Awaited<ReturnType<typeof getDocsPage>> }) {
   const locale = useLocale();
@@ -32,14 +32,7 @@ export function DocsView({ data }: { data: Awaited<ReturnType<typeof getDocsPage
       theme={{ enabled: false }}
       i18n={{ locale, translations: docsTranslations(locale) }}
     >
-      <DocsLayout
-        tree={pageTree}
-        nav={{ enabled: false }}
-        themeSwitch={{ enabled: false }}
-        searchToggle={{ enabled: false }}
-        i18n={false}
-        sidebar={{ enabled: false }}
-      >
+      <DocsLayout tree={pageTree} nav={{ enabled: false }} sidebar={{ enabled: false }}>
         <DocsSidebar nodes={pageTree.children} url={url} />
         {/* ページを移ったら作り直す。前のページの見出しの状態を残さない */}
         <Article key={path} path={path} nodes={pageTree.children} url={url} />

@@ -4,7 +4,7 @@ import { cx } from "@/ui/variants";
  * 点の状態。`current` は読んでいる（開いている）項目、`lit` はそこまでの項目、`next` は次の項目、
  * `ahead` はその先の項目
  */
-export type DotState = "current" | "lit" | "next" | "ahead";
+type DotState = "current" | "lit" | "next" | "ahead";
 
 const SHAPES: Record<DotState, string> = {
   // ほかの点と同じ大きさのまま、周りを薄く光らせる
@@ -15,9 +15,7 @@ const SHAPES: Record<DotState, string> = {
   ahead: "scale-60 border-ctp-surface2 bg-ctp-surface2",
 };
 
-/**
- * 線の先が点の縁に届いたとみなす、点の手前の距離（点の間隔を 1 とする）
- */
+/** 線の先が点の縁に届いたとみなす、点の手前の距離（点の間隔を 1 とする） */
 const DOT_REACH = 0.1;
 
 /**
@@ -25,6 +23,16 @@ const DOT_REACH = 0.1;
  * 点灯させない。先に点灯させると、点が線の終わりを覆い、止まる前の緩やかな動きが見えない
  */
 export const reachedDot = (position: number) => Math.floor(position + DOT_REACH);
+
+/**
+ * 位置 `position`（整数部は点の番号。-1 は線の始まり）での線の長さ。`stops` は線の始まりから各点の中心
+ * までの距離で、間の位置は前後の距離を按分する
+ */
+export function lineLength(stops: number[], position: number) {
+  const at = (index: number) => (index < 0 ? 0 : (stops[Math.min(index, stops.length - 1)] ?? 0));
+  const lower = Math.floor(position);
+  return at(lower) + (at(lower + 1) - at(lower)) * (position - lower);
+}
 
 /** `current`（なければ -1）の位置から見た、`index` 番目の点の状態 */
 export const dotState = (index: number, current: number): DotState =>

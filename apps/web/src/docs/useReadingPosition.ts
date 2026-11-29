@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
-import { fitPositions, readingPosition } from "@/docs/tocProgress";
+import { fitPositions, readingPosition } from "@/docs/outline";
 import { tween } from "@/docs/tween";
 
 /** 見出しへ移動した位置から、読んでいるとみなす位置まで下げる距離（px） */
 const READING_MARGIN = 40;
+/** 項目を押した移動で、スクロールがこの時間（ms）止まったら、スクロールの位置への追従に戻す */
+const IDLE_MS = 150;
 /** 本文（fumadocs-ui の DocsBody） */
 const BODY = "#nd-page .prose";
 
@@ -19,11 +21,10 @@ function readingLine(heading: Element) {
   const margin = parseFloat(getComputedStyle(heading).scrollMarginTop) || 0;
   return padding + margin + READING_MARGIN;
 }
-/** 項目を押した移動で、スクロールがこの時間（ms）止まったら、スクロールの位置への追従に戻す */
-const IDLE_MS = 150;
 
 /**
- * 見出し `ids` を読み進めた位置（tocProgress の readingPosition）。スクロールに追従する。
+ * 見出し `ids` を読み進めた位置（outline の readingPosition）と、読んでいる見出しの番号 `current`（最初の
+ * 見出しより前は -1）。スクロールに追従する。
  *
  * `jumpTo` は、項目を押して見出しへ移るときに呼ぶ。移動の間はスクロールの位置を使わず、今の位置から
  * 押した見出しまで順に送る。途中の見出しの点が 1 つずつ点灯、消灯する。利用者がスクロールを始めたら、
@@ -56,13 +57,7 @@ export function useReadingPosition(ids: string[]) {
       });
       const body = document.querySelector(BODY)?.getBoundingClientRect();
       const end = body ? scrollY + body.bottom - innerHeight : Infinity;
-      const fitted = fitPositions(positions, end);
-      show(
-        readingPosition(
-          fitted.map((position) => position - scrollY),
-          0,
-        ),
-      );
+      show(readingPosition(fitPositions(positions, end), scrollY));
     };
     const schedule = () => {
       frame ||= requestAnimationFrame(update);
@@ -114,5 +109,9 @@ export function useReadingPosition(ids: string[]) {
     };
   }, [key]);
 
-  return { position, jumpTo: (index: number) => jump.current(index) };
+  return {
+    position,
+    current: Math.floor(position),
+    jumpTo: (index: number) => jump.current(index),
+  };
 }

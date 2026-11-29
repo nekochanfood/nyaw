@@ -1,6 +1,7 @@
 import { TextAlignLeft } from "@phosphor-icons/react/dist/csr/TextAlignLeft";
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { columnClass } from "@/docs/column";
 import { dotClass, dotState } from "@/docs/dot";
 import {
   DOT_CENTRE,
@@ -10,10 +11,10 @@ import {
   type Heading,
   INDENT,
   segmentPath,
-} from "@/docs/tocProgress";
+} from "@/docs/outline";
 import type { Reading } from "@/docs/useReadingPosition";
 import { useT } from "@/i18n/index";
-import { cx, textIconClass } from "@/ui/variants";
+import { cx, quietTextClass, textIconClass } from "@/ui/variants";
 
 /**
  * 点の下の線。上から `progress`（0 から 1）の分だけ引き、先端は丸くする。読んでいない区間には線を
@@ -79,7 +80,7 @@ function Segment({
  */
 export function OutlineList({
   headings,
-  reading: { position, jumpTo },
+  reading: { position, current, jumpTo },
   onNavigate,
 }: {
   headings: Heading[];
@@ -90,7 +91,6 @@ export function OutlineList({
   const shallowest = Math.min(...headings.map((heading) => heading.depth));
   const levels = headings.map((heading) => heading.depth - shallowest);
   const lineWidth = dotX(Math.max(...levels)) + 2;
-  const current = position < 0 ? -1 : Math.floor(position);
   const go = (index: number) => () => {
     jumpTo(index);
     onNavigate?.();
@@ -123,8 +123,8 @@ export function OutlineList({
             onClick={go(i)}
             aria-current={i === current ? "location" : undefined}
             className={cx(
-              "block py-1.5 text-sm leading-5 wrap-anywhere",
-              i === current ? "text-neutral-text" : "text-neutral-text-low hover:text-neutral-text",
+              "block py-1.5 text-sm leading-5 wrap-anywhere transition-colors duration-(--duration-slow) ease-out",
+              i === current ? "text-neutral-text" : quietTextClass,
             )}
             style={{ paddingInlineStart: 24 + levels[i]! * INDENT }}
           >
@@ -148,7 +148,11 @@ export function DocsToc({ headings, reading }: { headings: Heading[]; reading: R
   return (
     <div
       id="nd-toc"
-      className="sticky top-(--fd-docs-row-1) flex h-[calc(var(--fd-docs-height)-var(--fd-docs-row-1))] w-(--fd-toc-width) flex-col [grid-area:toc] max-xl:hidden xl:layout:[--fd-toc-width:268px]"
+      // 1 行目は、題名と同じ高さ（--docs-pad-top）にする
+      className={cx(
+        columnClass,
+        "w-(--fd-toc-width) flex-col pe-(--content-pad-x) pt-(--docs-pad-top) pb-(--content-pad-x) [grid-area:toc] max-xl:hidden xl:layout:[--fd-toc-width:268px]",
+      )}
     >
       <h3
         id="toc-title"

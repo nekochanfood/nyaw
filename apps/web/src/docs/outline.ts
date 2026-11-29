@@ -2,7 +2,7 @@ import type { TOCItemType } from "fumadocs-core/toc";
 import type { ReactNode } from "react";
 
 /*
-  見出しの一覧（DocsToc、DocsBar）の、読み進めた位置の計算と、点をつなぐ線の形
+  見出しの一覧（DocsToc、DocsBar）に出す見出し、読み進めた位置の計算と、点をつなぐ線の形
 */
 
 /** 一覧に出す見出し */
@@ -51,25 +51,15 @@ export function fitPositions(positions: number[], end: number) {
 
 /**
  * 読み進めた位置。整数部は読んでいる見出しの番号、小数部は次の見出しまでの進み具合で、最初の見出しより
- * 前は -1。`tops` は各見出しの画面上の位置で、`line` より上に来た見出しを読んでいるとみなす
+ * 前は -1。`positions` は各見出しを読み始めるスクロール位置で、`scrolled` は今のスクロール位置
  */
-export function readingPosition(tops: number[], line: number) {
+export function readingPosition(positions: number[], scrolled: number) {
   let current = -1;
-  while (current + 1 < tops.length && tops[current + 1]! <= line) current++;
-  if (current < 0 || current === tops.length - 1) return current;
-  const span = tops[current + 1]! - tops[current]!;
-  const ratio = span > 0 ? (line - tops[current]!) / span : 0;
+  while (current + 1 < positions.length && positions[current + 1]! <= scrolled) current++;
+  if (current < 0 || current === positions.length - 1) return current;
+  const span = positions[current + 1]! - positions[current]!;
+  const ratio = span > 0 ? (scrolled - positions[current]!) / span : 0;
   return current + Math.min(1, Math.max(0, ratio));
-}
-
-/**
- * 位置 `position`（整数部は点の番号。-1 は線の始まり）での線の長さ。`stops` は線の始まりから各点の中心
- * までの距離で、間の位置は前後の距離を按分する
- */
-export function lineLength(stops: number[], position: number) {
-  const at = (index: number) => (index < 0 ? 0 : (stops[Math.min(index, stops.length - 1)] ?? 0));
-  const lower = Math.floor(position);
-  return at(lower) + (at(lower + 1) - at(lower)) * (position - lower);
 }
 
 /**

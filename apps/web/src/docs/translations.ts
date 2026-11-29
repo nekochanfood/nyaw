@@ -16,6 +16,5 @@ export function docsTranslations(locale: Locale): Partial<Translations> {
     "Copied Text(code block)(aria-label)": t("copied_code"),
     "Copy Anchor Link(heading anchor)(aria-label)": t("copy_anchor"),
     "Copied Anchor Link(heading anchor)(aria-label)": t("copied_anchor"),
-    "Skip to Content(skip link)": translate(locale, "nav", "skip"),
   };
 }

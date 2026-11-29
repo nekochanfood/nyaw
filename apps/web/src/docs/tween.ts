@@ -3,13 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /** 右の見出しの一覧の点を順に点灯、消灯させる時間（ms）。移る点の数が多いほど長くし、上限を置く */
-export const tweenDuration = (steps: number) => Math.min(700, 150 + 120 * Math.abs(steps));
+export const outlineDuration = (steps: number) => Math.min(700, 150 + 120 * Math.abs(steps));
 
 /** 左の目次の線を伸び縮みさせる時間（ms）。ease-in-out の緩急がわかる長さにする */
 export const lineDuration = (steps: number) => Math.min(900, 380 + 120 * Math.abs(steps));
 
 /** 時間の割合（0 から 1）を、進み具合の割合にする */
-export type Ease = (progress: number) => number;
+type Ease = (progress: number) => number;
 
 export const linear: Ease = (progress) => progress;
 /** ゆっくり動き出し、中ほどを一気に進んで、ゆっくり止まる（円弧の ease-in-out） */
@@ -28,7 +28,7 @@ export function tween(
   show: (value: number) => void,
   {
     ease = linear,
-    time = tweenDuration,
+    time = outlineDuration,
     done,
   }: { ease?: Ease; time?: (steps: number) => number; done?: () => void } = {},
 ) {
