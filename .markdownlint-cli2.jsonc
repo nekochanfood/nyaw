@@ -22,7 +22,7 @@
     "MD029": { "style": "ordered" },
     "MD030": { "ul_single": 3, "ul_multi": 3, "ol_single": 2, "ol_multi": 2 },
     // HTML は、Markdown で表現できない画像の配置とテーマによる切り替えに限る
-    "MD033": { "allowed_elements": ["a", "div", "img", "p", "picture", "source"] },
+    "MD033": { "allowed_elements": ["a", "div", "h1", "img", "p", "picture", "source"] },
     "MD046": { "style": "fenced" },
     "MD048": { "style": "backtick" }
   }

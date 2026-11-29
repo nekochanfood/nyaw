@@ -7,12 +7,11 @@ import rule from "./standard-readme.mjs";
 
 const { description } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 
-const valid = `# nyaw
-
-<div align="center">
+const valid = `<h1 align="center">
   <img src="logo.webp" alt="nyaw">
-  <p>${description}</p>
-</div>
+</h1>
+
+<p align="center">${description}</p>
 
 ## 目次
 
@@ -67,11 +66,13 @@ function rejects(from, to, expected) {
 test("仕様に従う README は指摘しない", () => assert.deepEqual(errors(valid), []));
 test("ルート以外の README は対象にしない", () => assert.deepEqual(errors("# x", path("docs/README.md")), []));
 test("相対パスで渡されたルートの README も対象にする", () => assert.notDeepEqual(errors("# x", "README.md"), []));
-test("題名", () => rejects("# nyaw", "# Nyaw", "題名"));
+test("ロゴの代替テキスト", () => rejects('alt="nyaw"', 'alt="logo"', "題名"));
+test("題名がない", () => rejects('<h1 align="center">', '<div align="center">', "題名"));
+test("文字の題名", () => assert.deepEqual(errors(valid.replace(/^<h1[\s\S]*?<\/h1>/, "# nyaw")), []));
 test("バナー", () => rejects('src="logo.webp"', 'src="https://example.com/logo.webp"', "バナー"));
-test("短い説明の一致", () => rejects(`<p>${description}</p>`, "<p>別の説明</p>", "package.json"));
-test("短い説明の長さ", () => rejects(`<p>${description}</p>`, `<p>${"あ".repeat(120)}</p>`, "120 文字未満"));
-test("短い説明がない", () => rejects(`  <p>${description}</p>\n`, "", "短い説明を"));
+test("短い説明の一致", () => rejects(`>${description}</p>`, ">別の説明</p>", "package.json"));
+test("短い説明の長さ", () => rejects(`>${description}</p>`, `>${"あ".repeat(120)}</p>`, "120 文字未満"));
+test("短い説明がない", () => rejects(`<p align="center">${description}</p>\n`, "", "短い説明を"));
 test("目次のリンク", () => rejects("-   [使い方](#使い方)\n", "", "目次に「使い方」"));
 test("長い README の目次", () => {
   const long = valid.replace(/## 目次[\s\S]*?(?=## インストール)/, "") + "\n".repeat(100);

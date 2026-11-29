@@ -67,7 +67,11 @@ function check({ name, lines }, onError) {
     headings.find((h) => h.index > heading.index && h.level <= heading.level)?.index ?? lines.length;
   const hasCode = (heading) => blocks.some((i) => i > heading.index && i < end(heading));
 
-  if (lines[0] !== `# ${TITLE}`) report(0, `1 行目は題名「# ${TITLE}」にする`);
+  // 題名は「# 名前」か、名前を代替テキストに持つロゴを囲む <h1>
+  const logo = /^<h1\b[\s\S]*?<\/h1>/.exec(lines.join("\n"))?.[0];
+  if (lines[0] !== `# ${TITLE}` && !logo?.includes(`alt="${TITLE}"`)) {
+    report(0, `1 行目から、題名「# ${TITLE}」か、代替テキストが ${TITLE} のロゴを囲む <h1> を置く`);
+  }
 
   // 題名から最初の節まで: バナー、短い説明、長い説明
   const preamble = lines.slice(1, sections[0]?.index ?? lines.length);
@@ -76,11 +80,11 @@ function check({ name, lines }, onError) {
     report(0, "バナーは、リポジトリ内の画像にする");
   }
   // 短い説明は、HTML の段落か、画像とバッジを除く最初の行
-  const at = preamble.findIndex((line) => /^\s*(<p>|(?!<|!\[|\[!\[)\S)/.test(line));
+  const at = preamble.findIndex((line) => /^\s*(<p\b|(?!<|!\[|\[!\[)\S)/.test(line));
   if (at < 0) {
     report(0, "題名の後に、短い説明を 1 行で記載する");
   } else {
-    const text = preamble[at].trim().replace(/^<p>(.*)<\/p>$/, "$1");
+    const text = preamble[at].trim().replace(/^<p\b[^>]*>(.*)<\/p>$/, "$1");
     const { description } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
     if (text.startsWith(">")) report(at + 1, "短い説明は「>」で始めない");
     if ([...text].length >= 120) report(at + 1, "短い説明は 120 文字未満にする");
