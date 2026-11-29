@@ -31,6 +31,8 @@ jobs:
   installer:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: windows-latest
+    # 停止した場合に、既定の 6 時間を待たずに失敗にする（以下の各ジョブも同じ）
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
