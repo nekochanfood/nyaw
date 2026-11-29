@@ -1,0 +1,2 @@
+# tools/build_models.py が SteamVR から生成する。第三者のモデルを含むためコミットしない
+source/models.blend

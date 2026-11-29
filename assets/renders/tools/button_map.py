@@ -12,7 +12,10 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-STEAMVR = Path(os.environ.get("STEAMVR_DIR", r"C:\Program Files (x86)\Steam\steamapps\common\SteamVR"))
+# 環境変数 STEAMVR_DIR がなければ、OS ごとの既定のインストール先
+STEAMVR = Path(os.environ.get("STEAMVR_DIR") or (
+    r"C:\Program Files (x86)\Steam\steamapps\common\SteamVR" if os.name == "nt"
+    else Path.home() / ".local/share/Steam/steamapps/common/SteamVR"))
 
 # .blend のオブジェクト名 (= SteamVR が報告するレンダーモデル名) の接頭辞 -> 入力プロファイル
 PROFILES = {
