@@ -311,15 +311,20 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
     expect(Math.abs(text!.x - card!.x - 32)).toBeLessThanOrEqual(1);
   }
   expect(Math.abs(logo!.x - sidebarTitle!.x)).toBeLessThanOrEqual(1);
-  // 3 つの列の 1 行目は、カードの上端から --docs-pad-top（5rem）の同じ高さで始まる
-  for (const first of [sidebarTitle, title, tocTitle]) {
+  // 題名と右の見出しの一覧は、カードの上端から --docs-pad-top（5rem）の同じ高さで始まる
+  for (const first of [title, tocTitle]) {
     expect(Math.abs(first!.y - card!.y - 80)).toBeLessThanOrEqual(2);
   }
-  // 見出しの一覧が本文の上の帯になる幅でも、題名と目次は同じ高さにする
+  // 左の目次の上は、左右の余白と同じ
+  expect(Math.abs(sidebarTitle!.y - card!.y - 32)).toBeLessThanOrEqual(2);
+  // 見出しの一覧が本文の上の帯になる幅でも、題名の位置は変えない
   await page.setViewportSize({ width: 1024, height: 800 });
-  for (const selector of ["#nd-sidebar a", "#nd-page h1"]) {
+  for (const [selector, top] of [
+    ["#nd-sidebar a", 32],
+    ["#nd-page h1", 80],
+  ] as const) {
     await expect
-      .poll(async () => Math.abs((await box(selector)).y - (await box("#nd-docs-layout")).y - 80))
+      .poll(async () => Math.abs((await box(selector)).y - (await box("#nd-docs-layout")).y - top))
       .toBeLessThanOrEqual(2);
   }
 });
