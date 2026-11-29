@@ -1,45 +1,9 @@
-//! Linux のキー配列（XKB）の検出。OS への入力送信には対応しておらず、送信は常にエラーを返す。
-use super::{Output, Settings};
-use std::io;
-
-pub struct Backend {
-    settings: Settings,
-}
-
-impl Backend {
-    /// 配列は起動時に一度だけ検出する。`settings` は監視スレッドから 150ms ごとに呼び出されるため、そのたびに外部コマンドを実行しない。
-    pub fn new() -> Self {
-        let layout = detect_layout();
-        Self {
-            settings: Settings {
-                input_method: match &layout {
-                    Some((name, variant)) if variant.is_empty() => format!("XKB {name}"),
-                    Some((name, variant)) => format!("XKB {name}({variant})"),
-                    None => "XKB unknown".into(),
-                },
-                layout,
-                // ponytail: 入力送信（uinput 等）を実装するまで、送信先（フォアグラウンドのウィンドウ）は常に「取得不可」とする。
-                foreground: 0,
-                error: Some("sending keys to other apps is not supported on Linux".into()),
-                ..Settings::default()
-            },
-        }
-    }
-
-    pub fn settings(&mut self) -> Settings {
-        self.settings.clone()
-    }
-
-    pub fn send(&mut self, _output: Output) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "sending keys to other apps is not supported on Linux",
-        ))
-    }
-}
+//! Linux のキー配列（XKB）の検出。X11 のサーバー、またはシステムの設定が示す配列を返す。
+//! Wayland ではコンポジタの配列がキーコードを解釈するため、`desktop` はコンポジタの配列を優先する。
 
 /// XKB の（配列, バリアント）を `XKB_DEFAULT_LAYOUT` > `setxkbmap -query`（X11 / XWayland） > `localectl status` の順に探索する。
-fn detect_layout() -> Option<(String, String)> {
+/// 外部コマンドを実行するため、繰り返し呼び出さない。
+pub fn detect_layout() -> Option<(String, String)> {
     if let Ok(layout) = std::env::var("XKB_DEFAULT_LAYOUT")
         && !layout.is_empty()
     {
@@ -106,17 +70,6 @@ mod tests {
         assert_eq!(
             parse_fields(out, "X11 Layout", "X11 Variant"),
             Some(("us".into(), "dvorak".into()))
-        );
-    }
-
-    #[test]
-    fn sending_is_unsupported() {
-        let mut backend = Backend {
-            settings: Settings::default(),
-        };
-        assert_eq!(
-            backend.send(Output::Text("a".into())).unwrap_err().kind(),
-            io::ErrorKind::Unsupported
         );
     }
 }

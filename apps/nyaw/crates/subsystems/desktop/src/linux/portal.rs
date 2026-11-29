@@ -124,6 +124,11 @@ pub(super) fn shared(wake: Option<&Wake>) -> Result<Arc<Portal>, Error> {
     }
 }
 
+/// 共有中のセッション。開いていなければ（開いている途中も含む） `None` で、確認画面は表示しない。
+pub(super) fn current() -> Option<Arc<Portal>> {
+    SHARED.try_lock().ok()?.0.upgrade()
+}
+
 /// 確認画面の選択を復元するトークンの保存先。
 fn token_path() -> Option<PathBuf> {
     Some(os::data_dir()?.join("screencast-token"))
