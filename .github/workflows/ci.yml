@@ -5,17 +5,29 @@ on:
   push:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # release.yml が公開の前に呼び出す
+  workflow_call:
+    inputs:
+      release:
+        description: 公開の前の検査。変更の内容に関係なくテストを実行する
+        type: boolean
+        default: false
 
 # 同一ブランチ・PR への連続 push 時は先行する古い実行を自動キャンセルする。
 # main ブランチはキャッシュ保存を担うためキャンセル対象外とし、実行ごとに独立したグループを割り当てる。
+# 公開の前の検査もキャンセルしない。呼び出し元のグループと重ならないよう、名前に ci を含める。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  group: ${{ github.workflow }}-ci-${{ (inputs.release || github.ref == 'refs/heads/main') && github.run_id || github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   # CI 環境ではインクリメンタルコンパイルの再利用性が低いため無効化
   CARGO_INCREMENTAL: "0"
-  # CI テストでは空間音響（phonon）を使用しないため、Steam Audio SDK（約180MB）のダウンロードを抑止
+  # Clippy とワークスペースのテストは空間音響（phonon）を使用しないため、Steam Audio SDK（約180MB）のダウンロードを抑止する。
+  # Steam Audio を読み込むテストは、test ジョブの専用のステップで指定を外して実行する
   NYAW_SKIP_PHONON: "1"
   # Linux のビルドに必要な開発パッケージ（ランナーに含まれる cmake、C++ コンパイラ、pkg-config は除く）。
   # libx11-dev は OpenXR ローダーの cmake 構成、libclang-dev は PipeWire のバインディング生成に使用する
@@ -42,12 +54,22 @@ jobs:
   changes:
     uses: ./.github/workflows/changes.yml
 
+  # fmt と test は push で実行する。PR では、push の実行が検査しない内容（フォークの PR、base との
+  # マージで変わる PR）の場合にだけ実行する（changes.yml の tested-by-push）。ドラフトの PR では実行しない
   fmt:
     needs: changes
-    if: needs.changes.outputs.nyaw == 'true' && github.event_name != 'pull_request'
+    # 停止した場合に、既定の 6 時間を待たずに失敗にする（以下の各ジョブも同じ）
+    timeout-minutes: 10
+    if: >-
+      needs.changes.outputs.nyaw == 'true' &&
+      (github.event_name != 'pull_request' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 依存クレートの build.rs からトークンを遮断するため資格情報を破棄（以下の各ジョブも同じ）
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -60,6 +82,7 @@ jobs:
   clippy:
     # ドラフト状態の PR では実行をスキップ（ready_for_review 時に自動実行）
     needs: changes
+    timeout-minutes: 45
     if: needs.changes.outputs.nyaw == 'true' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.ref == 'refs/heads/main')
     strategy:
       # 片方の OS が失敗しても、もう片方の結果は出す
@@ -69,6 +92,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES
       - uses: dtolnay/rust-toolchain@master
@@ -82,11 +107,16 @@ jobs:
           workspaces: apps/nyaw
           # キャッシュ保存は main に限定（ブランチごとに大容量キャッシュを保存すると容量上限で main のキャッシュが破棄されるため）
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # --locked: Cargo.lock の更新漏れを失敗にする
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
   test:
     needs: changes
-    if: needs.changes.outputs.nyaw == 'true' && github.event_name != 'pull_request'
+    timeout-minutes: 60
+    if: >-
+      inputs.release || (needs.changes.outputs.nyaw == 'true' &&
+      (github.event_name != 'pull_request' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true')))
     strategy:
       fail-fast: false
       matrix:
@@ -97,6 +127,8 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       # mesa-vulkan-drivers は GPU のないランナーで描画テストを動かすソフトウェア実装（lavapipe）。
       # dbus は media のテストが起動する dbus-daemon。
       # XDG_RUNTIME_DIR は wlroots のテストが Wayland のソケットを置く場所（ランナーでの設定に依存しないよう指定する）
@@ -118,13 +150,35 @@ jobs:
           prefix-key: v1-rust
           # 途中キャンセルやテスト失敗時の不完全な target 保存を防ぐため、正常終了した main のみキャッシュを保存
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --workspace --no-fail-fast
-      # Linux のパネル描画（vendor/gpui_wgpu）はワークスペースに含まれないため個別に実行する（Cargo.toml の手順）。
-      # 依存の版をアプリに揃えるため、ワークスペースの Cargo.lock を起点にする。上のテストが失敗しても実行する
-      - if: ${{ !cancelled() && runner.os == 'Linux' }}
+      - run: cargo test --locked --workspace --no-fail-fast
+      # 実際の Steam Audio で空間音響を確かめる。SDK の取得に失敗すると build.rs は警告だけを出すため、テストが失敗する。
+      # 上のテストが失敗しても実行する
+      - name: Test Steam Audio
+        if: ${{ !cancelled() }}
+        env:
+          NYAW_PHONON: ${{ format(runner.os == 'Windows' && '{0}\apps\nyaw\target\debug\phonon.dll' || '{0}/apps/nyaw/target/debug/libphonon.so', github.workspace) }}
+        run: env -u NYAW_SKIP_PHONON cargo test --locked -p audio -- --ignored steam_audio
+        shell: bash
+      # パネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに含まれないため
+      # 個別に実行する（AGENT.md の「vendor のテスト」）。依存の版をアプリに揃えるため、ワークスペースの Cargo.lock を
+      # 起点にする。gpui_wgpu のテストは並列で実行すると停止することがあり、gpui_windows のテストはクリップボード
+      # などの OS の状態を共有するため、直列に実行する。上のテストが失敗しても実行する
+      - name: Test vendor/gpui_wgpu
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        timeout-minutes: 20
         working-directory: apps/nyaw/vendor/gpui_wgpu
         env:
           CARGO_TARGET_DIR: ../../target/vendor-tests
         run: |
           cp ../../Cargo.lock .
-          cargo test --features test-support --config 'patch."https://github.com/zed-industries/zed".gpui.path="../gpui"'
+          cargo test --features test-support --config 'patch."https://github.com/zed-industries/zed".gpui.path="../gpui"' -- --test-threads=1
+      - name: Test vendor/gpui_windows
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 20
+        working-directory: apps/nyaw/vendor/gpui_windows
+        env:
+          CARGO_TARGET_DIR: ../../target/vendor-tests
+        run: |
+          cp ../../Cargo.lock .
+          cargo test --features test-support --config 'patch."https://github.com/zed-industries/zed".gpui.path="../gpui"' -- --test-threads=1
+        shell: bash

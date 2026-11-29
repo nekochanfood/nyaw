@@ -24,6 +24,8 @@ jobs:
   # name は指定しない。スキップされたジョブでは式が展開されず、式の中身が名前として表示される
   check:
     needs: changes
+    # 停止した場合に、既定の 6 時間を待たずに失敗にする（以下の各ジョブも同じ）
+    timeout-minutes: 15
     if: needs.changes.outputs.web == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     strategy:
@@ -33,6 +35,9 @@ jobs:
         task: ["fmt:check", lint, typecheck, test, build]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 依存のビルドスクリプトからトークンを遮断するため資格情報を破棄（以下の各ジョブも同じ）
+          persist-credentials: false
       # pnpm の版はルート package.json の packageManager に従う
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -45,13 +50,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter web run ${{ matrix.task }}
 
-  # E2E テスト（apps/web/e2e/）。ビルドしたサイトを配信し、Chromium と WebKit（モバイルを含む）で確かめる
+  # E2E テスト（apps/web/e2e/）。ビルドしたサイトを配信し、Chromium、Firefox、WebKit（モバイルを含む）で確かめる
   e2e:
     needs: changes
+    timeout-minutes: 30
     if: needs.changes.outputs.web == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -60,7 +68,7 @@ jobs:
       - run: |
           sed -i '/^cargo:/,/enabled:/s/enabled: true/enabled: false/' pnpm-workspace.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter web exec playwright install --with-deps chromium webkit
+      - run: pnpm --filter web exec playwright install --with-deps chromium firefox webkit
       - run: pnpm --filter web run e2e
       # 失敗したテストのスクリーンショットとトレースを残す
       - if: failure()
@@ -75,6 +83,7 @@ jobs:
   # nyaw.chanfoo.net（Cloudflare Workers）への公開。main の変更がウェブサイトに関係し、検査がすべて成功したときに実行する
   deploy:
     needs: [changes, check, e2e]
+    timeout-minutes: 15
     if: needs.changes.outputs.web == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # 公開は 1 件ずつ実行する。queue: max がないと、順番待ちのジョブは後から来たジョブに置き換えられる
@@ -87,6 +96,8 @@ jobs:
       url: https://nyaw.chanfoo.net
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -109,3 +120,8 @@ jobs:
             exit 0
           fi
           pnpm --filter web run deploy
+          # 公開したサイトが応答することを確認する。反映を待つため、失敗した場合は間隔を空けて取得し直す
+          for path in robots.txt en ja; do
+            curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --max-time 30 -o /dev/null \
+              "https://nyaw.chanfoo.net/$path"
+          done
