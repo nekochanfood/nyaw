@@ -23,7 +23,8 @@ concurrency:
 env:
   # CI 環境ではインクリメンタルコンパイルの再利用性が低いため無効化
   CARGO_INCREMENTAL: "0"
-  # CI テストでは空間音響（phonon）を使用しないため、Steam Audio SDK（約180MB）のダウンロードを抑止
+  # Clippy とワークスペースのテストは空間音響（phonon）を使用しないため、Steam Audio SDK（約180MB）のダウンロードを抑止する。
+  # Steam Audio を読み込むテストは、test ジョブの専用のステップで指定を外して実行する
   NYAW_SKIP_PHONON: "1"
 
 # Rust のバージョンは各ワークフローの dtolnay/rust-toolchain で固定する（prepare-release.yml と release.yml も同じ値にする）。
@@ -110,3 +111,11 @@ jobs:
           # 途中キャンセルやテスト失敗時の不完全な target 保存を防ぐため、正常終了した main のみキャッシュを保存
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --workspace --no-fail-fast
+      # 実際の Steam Audio で空間音響を確かめる。SDK の取得に失敗すると build.rs は警告だけを出すため、テストが失敗する。
+      # 上のテストが失敗しても実行する
+      - name: Test Steam Audio
+        if: ${{ !cancelled() }}
+        env:
+          NYAW_PHONON: ${{ github.workspace }}\apps\nyaw\target\debug\phonon.dll
+        run: env -u NYAW_SKIP_PHONON cargo test -p audio -- --ignored steam_audio
+        shell: bash
