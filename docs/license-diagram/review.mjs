@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { STYLES_URL, TOKENS_URL } from "./theme.mjs";
 
 const HERE = new URL("./", import.meta.url);
-const OUT = new URL("out/", HERE);
+const OUT = new URL("images/", HERE);
 const clients = new Set();
 let error = "";
 
@@ -36,7 +36,7 @@ function page() {
     (name) => `<section><h2>${name}</h2>${["light", "dark"]
       .map(
         (mode) =>
-          `<figure class="${mode}"><img src="/out/${name}-${mode}.svg?${version}" alt="${name}（${mode}）"></figure>`,
+          `<figure class="${mode}"><img src="/images/${name}-${mode}.svg?${version}" alt="${name}（${mode}）"></figure>`,
       )
       .join("")}</section>`,
   );
@@ -89,7 +89,7 @@ const server = createServer(async (req, res) => {
     clients.add(res);
     return req.on("close", () => clients.delete(res));
   }
-  const file = pathname.match(/^\/out\/([\w-]+\.svg)$/)?.[1];
+  const file = pathname.match(/^\/images\/([\w-]+\.svg)$/)?.[1];
   try {
     if (!file) throw new Error("not found");
     const body = await readFile(new URL(file, OUT));
