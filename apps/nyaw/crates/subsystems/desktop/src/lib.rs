@@ -1,5 +1,6 @@
 //! デスクトップの画面・ウィンドウ取得とポインタ入力。OS 資源と待ちはワーカーだけが所有する。
 
+use pixels::{ExternalImage, ImportFormats, PixelFormat};
 use std::{
     fmt,
     sync::{
@@ -225,14 +226,20 @@ pub enum Status {
     Failed(Error),
 }
 
+/// [`Frame`] の画素。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pixels {
+    /// RGBA（事前乗算済み。行間にパディングなし）。
+    Rgba(Vec<u8>),
+    /// ランタイムの GPU へ直接取り込む表示サーバーの画像（[`Stream::start_with`] で取り込める形式を渡した場合）。
+    External(Arc<ExternalImage>),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     pub width: u32,
     pub height: u32,
-    /// RGBA（事前乗算済み）。[`Self::external`] があれば空。
-    pub rgba: Vec<u8>,
-    /// ランタイムの GPU へ直接取り込む表示サーバーの画像（[`Stream::start_with`] で取り込める形式を渡した場合）。
-    pub external: Option<Arc<vr::ExternalImage>>,
+    pub pixels: Pixels,
     /// OS が画面を取り込んだ時刻。不明であれば受信時刻。遅延の計測に使用する。
     pub captured: Instant,
     /// ワーカーで GPU から読み出して並べ替えるのに要した時間。
@@ -251,22 +258,28 @@ impl Frame {
         Ok(Self {
             width,
             height,
-            rgba,
-            external: None,
+            pixels: Pixels::Rgba(rgba),
             captured: Instant::now(),
             cost: Duration::ZERO,
         })
     }
 
     /// 表示サーバーの画像をそのまま渡すフレーム。
-    pub fn external(image: vr::ExternalImage) -> Self {
+    pub fn external(image: ExternalImage) -> Self {
         Self {
-            width: image.width,
-            height: image.height,
-            rgba: Vec::new(),
-            external: Some(Arc::new(image)),
+            width: image.width(),
+            height: image.height(),
+            pixels: Pixels::External(Arc::new(image)),
             captured: Instant::now(),
             cost: Duration::ZERO,
+        }
+    }
+
+    /// RGBA の画素。表示サーバーの画像をそのまま渡すフレームは `None`。
+    pub fn rgba(&self) -> Option<&[u8]> {
+        match &self.pixels {
+            Pixels::Rgba(rgba) => Some(rgba),
+            Pixels::External(_) => None,
         }
     }
 
@@ -274,7 +287,7 @@ impl Frame {
     // shortcut: 画像転送は CPU 経由。大きな画面の転送が律速になったら GPU の共有テクスチャへ置き換える。
     #[cfg_attr(not(windows), allow(dead_code))]
     fn from_bgra(width: u32, height: u32, stride: usize, data: &[u8]) -> Result<Self, Error> {
-        Self::from_pixels(width, height, stride, data, vr::PixelFormat::Bgra)
+        Self::from_pixels(width, height, stride, data, PixelFormat::Bgra)
     }
 
     /// 行パディングを取り除き、`format` の画素を RGBA にする。透明度の無い形式は不透明にする。
@@ -284,7 +297,7 @@ impl Frame {
         height: u32,
         stride: usize,
         data: &[u8],
-        format: vr::PixelFormat,
+        format: PixelFormat,
     ) -> Result<Self, Error> {
         let row = (width as usize)
             .checked_mul(4)
@@ -662,13 +675,13 @@ impl Stream {
         Self::start_with(source, frame_rate, None)
     }
 
-    /// `import` はランタイムが GPU へ直接取り込める画像（[`vr::VrBackend::import_formats`]）。取り込めるものは
-    /// [`Frame::external`] で渡し、それ以外は RGBA に並べ替えて渡す。取り込みに失敗した場合は
+    /// `import` はランタイムが GPU へ直接取り込める画像（`vr::VrBackend::import_formats`）。取り込めるものは
+    /// [`Pixels::External`] で渡し、それ以外は RGBA に並べ替えて渡す。取り込みに失敗した場合は
     /// [`Self::reject_external`] を呼び出す。
     pub fn start_with(
         source: Source,
         frame_rate: u32,
-        import: Option<vr::ImportFormats>,
+        import: Option<ImportFormats>,
     ) -> Result<Self, Error> {
         #[cfg(target_os = "linux")]
         return Self::spawn_lending(frame_rate, move |_, wake, lend| {
@@ -908,7 +921,7 @@ impl Stream {
         self.paused.store(paused, Ordering::Release);
     }
 
-    /// 貸し出した画像（[`Frame::external`]）をランタイムが取り込めなかったことを伝える。ワーカーは取り込み先を開き直し、
+    /// 貸し出した画像（[`Pixels::External`]）をランタイムが取り込めなかったことを伝える。ワーカーは取り込み先を開き直し、
     /// 以後は RGBA で渡す。初めての通知であれば `true`。
     pub fn reject_external(&self) -> bool {
         !self.rejected.swap(true, Ordering::AcqRel)
@@ -1113,7 +1126,7 @@ mod tests {
     fn converts_padded_bgra_and_preserves_premultiplied_alpha() {
         let frame =
             Frame::from_bgra(1, 2, 8, &[10, 20, 30, 40, 0, 0, 0, 0, 50, 60, 70, 80]).unwrap();
-        assert_eq!(frame.rgba, [30, 20, 10, 40, 70, 60, 50, 80]);
+        assert_eq!(frame.rgba().unwrap(), [30, 20, 10, 40, 70, 60, 50, 80]);
         for (w, h, stride, buf) in [
             (0, 1, 4, &[0; 4][..]),
             (1, 0, 4, &[][..]),
@@ -1269,7 +1282,7 @@ mod tests {
         let shows = |pixel: u8| {
             stream
                 .poll()
-                .is_some_and(|u| u.frame.is_some_and(|f| f.rgba == [pixel; 4]))
+                .is_some_and(|u| u.frame.is_some_and(|f| f.rgba() == Some(&[pixel; 4])))
         };
         until(|| shows(1));
         assert!(stream.reject_external(), "初めての通知");
@@ -1526,7 +1539,7 @@ mod tests {
         until(|| {
             stream
                 .poll()
-                .is_some_and(|u| u.frame.is_some_and(|f| f.rgba == [2; 4]))
+                .is_some_and(|u| u.frame.is_some_and(|f| f.rgba() == Some(&[2; 4])))
         });
     }
 

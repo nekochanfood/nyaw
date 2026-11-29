@@ -193,18 +193,16 @@ fn external_image_reaches_runtime(vr: &mut dyn VrBackend) {
         *px = [b, g, r, 0];
         want.extend([r, g, b, 255]);
     }
-    let image = Arc::new(kernel::vr::ExternalImage::new(
+    // SAFETY: the allocation is freed only after the runtime has released the image.
+    let memory = unsafe { kernel::vr::HostMemory::new(ptr, len, 0, w * 4) };
+    let image = kernel::vr::ExternalImage::new(
         w,
         h,
         kernel::vr::PixelFormat::Bgrx,
-        kernel::vr::Memory::Host {
-            ptr,
-            len,
-            offset: 0,
-            stride: w * 4,
-        },
+        kernel::vr::Memory::Host(memory),
         || {},
-    ));
+    );
+    let image = Arc::new(image.expect("the image fits its shared memory"));
     vr.submit_overlay_external(id, &image)
         .expect("the runtime imports shared memory");
     drop(image);
@@ -229,7 +227,7 @@ fn external_image_reaches_runtime(vr: &mut dyn VrBackend) {
 /// The desktop of this session (NYAW_E2E_DESKTOP=1): stream the first screen with the runtime's import formats
 /// (DMA-BUF through the portal on Wayland), and show its frames on the runtime for a second.
 fn desktop_reaches_runtime(vr: &mut dyn VrBackend, wayland: Option<&std::ffi::OsStr>) {
-    use kernel::desktop::{Sources, Status, Stream};
+    use kernel::desktop::{Pixels, Sources, Status, Stream};
     // SAFETY: no other thread reads the environment yet (the capture threads start below).
     if let Some(display) = wayland {
         unsafe { std::env::set_var("WAYLAND_DISPLAY", display) };
@@ -270,17 +268,19 @@ fn desktop_reaches_runtime(vr: &mut dyn VrBackend, wayland: Option<&std::ffi::Os
                 // From the display server's frame (as the capture worker received it) to the runtime.
                 let submitted = Instant::now();
                 latency += submitted.saturating_duration_since(frame.captured) + frame.cost;
-                match &frame.external {
-                    Some(image) => {
+                match &frame.pixels {
+                    Pixels::External(image) => {
                         vr.submit_overlay_external(id, image)
                             .expect("import a desktop frame");
                         external += 1;
                     }
-                    None => vr.submit_overlay_pixels(id, frame.width, frame.height, &frame.rgba),
+                    Pixels::Rgba(rgba) => {
+                        vr.submit_overlay_pixels(id, frame.width, frame.height, rgba)
+                    }
                 }
                 cost += submitted.elapsed();
                 if frames == 0 {
-                    eprintln!("  desktop: first frame {:?}", frame.external);
+                    eprintln!("  desktop: first frame {:?}", frame.rgba().is_none());
                 }
                 size = (frame.width, frame.height);
                 frames += 1;

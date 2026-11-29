@@ -188,19 +188,19 @@ impl VrBackend for MockBackend {
             return Err(VrError::Runtime("cannot import the image".into()));
         }
         let rgba = match image.host_bytes() {
-            Some((bytes, stride)) => (0..image.height as usize)
+            Some((bytes, stride)) => (0..image.height() as usize)
                 .flat_map(|y| {
-                    bytes[y * stride..y * stride + image.width as usize * 4]
+                    bytes[y * stride..y * stride + image.width() as usize * 4]
                         .as_chunks::<4>()
                         .0
                         .iter()
                         .map(|p| {
-                            let [r, g, b] = if image.format.bgr() {
+                            let [r, g, b] = if image.format().bgr() {
                                 [p[2], p[1], p[0]]
                             } else {
                                 [p[0], p[1], p[2]]
                             };
-                            [r, g, b, if image.format.opaque() { 255 } else { p[3] }]
+                            [r, g, b, if image.format().opaque() { 255 } else { p[3] }]
                         })
                         .collect::<Vec<_>>()
                 })
@@ -211,8 +211,8 @@ impl VrBackend for MockBackend {
         let o = &mut self.overlays[id.0 as usize];
         o.external_submissions += 1;
         o.texture = Some(MockTexture {
-            width: image.width,
-            height: image.height,
+            width: image.width(),
+            height: image.height(),
             rgba,
         });
         self.held = Some(image.clone());

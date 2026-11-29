@@ -815,7 +815,7 @@ impl Session for Capture {
             self.import.as_ref(),
         );
         // ランタイムへ渡さず並べ替えた（または失敗した）場合は、すぐに次の写し先として空ける。
-        if frame.as_ref().is_ok_and(|f| f.external.is_none()) || frame.is_err() {
+        if frame.as_ref().is_ok_and(|f| f.rgba().is_some()) || frame.is_err() {
             done.shm.free.store(true, Ordering::Release);
         }
         let mut frame = frame?;

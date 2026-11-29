@@ -65,7 +65,7 @@ impl Overlay {
         panel: PanelId,
         image: Arc<vr::ExternalImage>,
     ) -> Result<(), VrError> {
-        let (width, height) = (image.width, image.height);
+        let (width, height) = (image.width(), image.height());
         self.submit_with(vr, panel, width, height, |s| s.store_external(image))
     }
 

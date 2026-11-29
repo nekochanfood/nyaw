@@ -1359,9 +1359,9 @@ dependencies = [
  "logger",
  "os",
  "pipewire",
+ "pixels",
  "pollster 0.4.0",
  "rustix",
- "vr",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-misc",
@@ -4340,6 +4340,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pixels"
+version = "2026.0.5-dev.0"
+
+[[package]]
 name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6411,6 +6415,7 @@ dependencies = [
  "openvr_bindings",
  "openxr",
  "os",
+ "pixels",
  "pollster 0.4.0",
  "raw-window-handle",
  "serde_json",

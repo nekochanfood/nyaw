@@ -794,7 +794,7 @@ impl VrBackend for OpenVrBackend {
         id: OverlayId,
         image: &std::sync::Arc<crate::ExternalImage>,
     ) -> Result<(), VrError> {
-        self.submit_with(id.0, image.width, image.height, |gpu, target| {
+        self.submit_with(id.0, image.width(), image.height(), |gpu, target| {
             gpu.convert(target, image, vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
         })?;
         self.apply_height(id.0);

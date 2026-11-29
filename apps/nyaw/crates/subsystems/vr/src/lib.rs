@@ -7,7 +7,6 @@
 
 #[cfg(feature = "novr")]
 mod compositor;
-mod external;
 // openvr と openxr で使用する部分が異なるため、片方のみのビルドでは未使用になる。
 #[cfg(any(feature = "openvr", feature = "openxr"))]
 #[cfg_attr(not(all(feature = "openvr", feature = "openxr")), allow(dead_code))]
@@ -31,8 +30,8 @@ mod openxr;
 
 use std::fmt;
 
-pub use external::{ExternalImage, ImportFormats, Memory, PixelFormat};
 pub use glam::{Mat3, Quat, Vec2, Vec3};
+pub use pixels::{ExternalImage, HostMemory, ImportFormats, Memory, PixelFormat};
 
 /// 頭がこの角度（ラジアン）を超えて見上げる・横に傾くと、仰臥姿勢とみなし始める（[`Pose::panel_up`]）。
 const LIE_START: f32 = 35.0 * std::f32::consts::PI / 180.0;

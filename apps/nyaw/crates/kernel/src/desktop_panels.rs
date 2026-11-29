@@ -1,5 +1,5 @@
 use super::*;
-use desktop::{Button, Status, Stream, Touch, TouchPhase};
+use desktop::{Button, Pixels, Status, Stream, Touch, TouchPhase};
 use std::time::{Duration, Instant};
 use subsystems::input::ClickButton;
 
@@ -359,10 +359,10 @@ impl<B: VrBackend> Kernel<B> {
                 let started = Instant::now();
                 // 画素は 1 枚で数 MB あるので、取り込んだバッファをそのまま渡す。
                 let frame = Arc::unwrap_or_clone(frame);
-                match frame.external {
+                match frame.pixels {
                     // 表示サーバーの画像は、ランタイムの GPU が直接取り込む（Linux）。取り込めなければ、
                     // 配信に RGBA での受け渡しを求める。
-                    Some(image) => {
+                    Pixels::External(image) => {
                         let sent =
                             self.overlay
                                 .submit_external(&mut self.subsystems.backend, id, image);
@@ -376,12 +376,12 @@ impl<B: VrBackend> Kernel<B> {
                             );
                         }
                     }
-                    None => self.overlay.submit_owned(
+                    Pixels::Rgba(rgba) => self.overlay.submit_owned(
                         &mut self.subsystems.backend,
                         id,
                         frame.width,
                         frame.height,
-                        frame.rgba,
+                        rgba,
                     ),
                 }
                 let done = Instant::now();
@@ -697,6 +697,18 @@ mod tests {
         assert_eq!(kernel.status(panel).desktop, Some(Status::Streaming));
     }
 
+    /// 幅 `width`・高さ 1 の、共有メモリ上の BGRX の画像。
+    fn shared_image(
+        width: u32,
+        pixels: &'static [u8],
+        release: impl FnOnce() + Send + 'static,
+    ) -> vr::ExternalImage {
+        // SAFETY: `pixels` は書き換えず、プロセスの終了まで有効である。
+        let memory = unsafe { vr::HostMemory::new(pixels.as_ptr(), pixels.len(), 0, width * 4) };
+        let memory = vr::Memory::Host(memory);
+        vr::ExternalImage::new(width, 1, vr::PixelFormat::Bgrx, memory, release).unwrap()
+    }
+
     /// 表示サーバーの画像は RGBA に並べ替えずランタイムへ渡し、ランタイムが手放したら書き込み元へ返す。
     #[test]
     fn external_frames_go_to_the_runtime_without_rgba() {
@@ -706,18 +718,7 @@ mod tests {
         let flag = returned.clone();
         let pixels: &'static [u8] =
             Box::leak(vec![10, 20, 30, 0, 40, 50, 60, 0].into_boxed_slice());
-        let image = vr::ExternalImage::new(
-            2,
-            1,
-            vr::PixelFormat::Bgrx,
-            vr::Memory::Host {
-                ptr: pixels.as_ptr(),
-                len: pixels.len(),
-                offset: 0,
-                stride: 8,
-            },
-            move || flag.store(true, Ordering::Release),
-        );
+        let image = shared_image(2, pixels, move || flag.store(true, Ordering::Release));
         kernel.subsystems.backend.import = Some(Default::default());
         control.publish(Update {
             status: Status::Streaming,
@@ -747,18 +748,7 @@ mod tests {
         let returned = Arc::new(AtomicBool::new(false));
         let flag = returned.clone();
         let pixels: &'static [u8] = &[0; 4];
-        let image = vr::ExternalImage::new(
-            1,
-            1,
-            vr::PixelFormat::Bgrx,
-            vr::Memory::Host {
-                ptr: pixels.as_ptr(),
-                len: pixels.len(),
-                offset: 0,
-                stride: 4,
-            },
-            move || flag.store(true, Ordering::Release),
-        );
+        let image = shared_image(1, pixels, move || flag.store(true, Ordering::Release));
         kernel.subsystems.backend.import = Some(Default::default());
         kernel.subsystems.backend.reject_external = true;
         control.publish(Update {

@@ -8,8 +8,8 @@ license.workspace = true
 test-support = []
 
 [dependencies]
-# 表示サーバーの画像をランタイムの GPU へ直接渡す型（vr::ExternalImage）。
-vr.workspace = true
+# 表示サーバーの画像をランタイムの GPU へ直接渡す型。
+pixels.workspace = true
 os.workspace = true
 logger.workspace = true
 

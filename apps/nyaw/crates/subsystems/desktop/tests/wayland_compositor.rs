@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use desktop::{Button, Sources, Status, Stream, Touch, TouchPhase};
+use desktop::{Button, Pixels, Sources, Status, Stream, Touch, TouchPhase};
 use os::keyboard::{Output, chord};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum,
@@ -397,7 +397,7 @@ fn a_wayland_compositor_streams_points_and_types() {
     let stream = Stream::start_with(
         screens[0].clone(),
         60,
-        Some(vr::ImportFormats {
+        Some(pixels::ImportFormats {
             host_alignment: Some(4096),
             ..Default::default()
         }),
@@ -425,7 +425,10 @@ fn a_wayland_compositor_streams_points_and_types() {
         if scale == 0 || logical.0 <= 0 || frame.captured < drawn {
             return None;
         }
-        let (bytes, stride) = frame.external.as_ref()?.host_bytes()?;
+        let Pixels::External(image) = &frame.pixels else {
+            return None;
+        };
+        let (bytes, stride) = image.host_bytes()?;
         let at = |x: u32, y: u32| {
             let i = y as usize * stride + x as usize * 4;
             [bytes[i + 2], bytes[i + 1], bytes[i]]

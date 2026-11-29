@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use desktop::{Frame, SourceKind, Sources, Status, Stream, Touch, TouchPhase};
+use desktop::{Frame, Pixels, SourceKind, Sources, Status, Stream, Touch, TouchPhase};
 use x11rb::{
     connection::Connection,
     protocol::{
@@ -49,19 +49,19 @@ fn frame(stream: &Stream, timeout: Duration) -> Arc<Frame> {
 
 /// RGBA の画素（取り込めた画像は ExternalImage の共有メモリから読む）。
 fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
-    if let Some(image) = &frame.external {
+    if let Pixels::External(image) = &frame.pixels {
         let (bytes, stride) = image.host_bytes().expect("shared memory image");
         let i = y as usize * stride + x as usize * 4;
         let p = &bytes[i..i + 4];
-        let [r, g, b] = if image.format.bgr() {
+        let [r, g, b] = if image.format().bgr() {
             [p[2], p[1], p[0]]
         } else {
             [p[0], p[1], p[2]]
         };
-        return [r, g, b, if image.format.opaque() { 255 } else { p[3] }];
+        return [r, g, b, if image.format().opaque() { 255 } else { p[3] }];
     }
     let i = ((y * frame.width + x) * 4) as usize;
-    frame.rgba[i..i + 4].try_into().unwrap()
+    frame.rgba().unwrap()[i..i + 4].try_into().unwrap()
 }
 
 struct Server(Child);
@@ -118,7 +118,7 @@ fn x11_captures_the_screen_and_clicks_through_xtest() {
     assert_eq!(screens[0].kind, SourceKind::Screen);
     for import in [
         None,
-        Some(vr::ImportFormats {
+        Some(pixels::ImportFormats {
             host_alignment: Some(4096),
             ..Default::default()
         }),
@@ -130,8 +130,7 @@ fn x11_captures_the_screen_and_clicks_through_xtest() {
             (pixel(&f, 90, 70) == [0x33, 0x66, 0xcc, 255]).then_some(f)
         });
         assert_eq!((shot.width, shot.height), (320, 240));
-        assert_eq!(shot.external.is_some(), lent);
-        assert!(shot.rgba.is_empty() == lent);
+        assert_eq!(shot.rgba().is_none(), lent);
         drop(shot);
 
         // ウィンドウの中央（90, 70）をクリックする。
@@ -242,7 +241,7 @@ fn portal_streams_a_screen() {
     assert!(!screens.is_empty());
     for import in [
         None,
-        Some(vr::ImportFormats {
+        Some(pixels::ImportFormats {
             host_alignment: Some(4096),
             ..Default::default()
         }),
@@ -251,12 +250,16 @@ fn portal_streams_a_screen() {
         let stream = Stream::start_with(screens[0].clone(), 60, import).unwrap();
         let first = frame(&stream, Duration::from_secs(120));
         eprintln!(
-            "{}: {}x{} external={:?}",
-            screens[0].name, first.width, first.height, first.external
+            "{}: {}x{} external={}",
+            screens[0].name,
+            first.width,
+            first.height,
+            first.rgba().is_none()
         );
         assert!(first.width > 0 && first.height > 0);
         if !lent {
-            assert_eq!(first.rgba.len(), (first.width * first.height * 4) as usize);
+            let len = (first.width * first.height * 4) as usize;
+            assert_eq!(first.rgba().unwrap().len(), len);
         }
         stream
             .touch(Touch {

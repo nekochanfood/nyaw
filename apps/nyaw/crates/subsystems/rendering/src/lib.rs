@@ -156,7 +156,7 @@ impl Surface {
     // ponytail: 取り込んだ画像は減衰・暗転の代替処理を受けない。OpenVR と color_scale_bias のある OpenXR は合成できる。
     pub fn store_external(&mut self, image: Arc<ExternalImage>) {
         if !self.released {
-            let (width, height) = (image.width, image.height);
+            let (width, height) = (image.width(), image.height());
             self.texture = Some(Texture::External(width, height, Some(image)));
         }
     }
@@ -425,18 +425,12 @@ mod tests {
             ..Default::default()
         };
         let mut surface = Surface::new(&mut vr, "external", 1.0, Pose::IDENTITY).unwrap();
-        let image = Arc::new(ExternalImage::new(
-            1,
-            1,
-            vr::PixelFormat::Bgra,
-            vr::Memory::Host {
-                ptr: [0u8; 4].as_ptr(),
-                len: 4,
-                offset: 0,
-                stride: 4,
-            },
-            || {},
-        ));
+        static PIXEL: [u8; 4] = [0; 4];
+        // SAFETY: `PIXEL` は書き換えず、プロセスの終了まで有効である。
+        let memory = unsafe { vr::HostMemory::new(PIXEL.as_ptr(), PIXEL.len(), 0, 4) };
+        let image =
+            ExternalImage::new(1, 1, vr::PixelFormat::Bgra, vr::Memory::Host(memory), || {});
+        let image = Arc::new(image.unwrap());
         surface.store_external(image.clone());
         assert!(surface.try_present(&mut vr, 1.0, 0.0, true).is_err());
         assert_eq!(Arc::strong_count(&image), 1);
