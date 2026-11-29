@@ -2,15 +2,21 @@ import { useEffect, useRef, useState } from "react";
 
 import { reducedMotion } from "@/motion/reducedMotion";
 
-/** 目次の点を順に点灯、消灯させる時間（ms）。移る点の数が多いほど長くし、上限を置く */
+/** 右の見出しの一覧の点を順に点灯、消灯させる時間（ms）。移る点の数が多いほど長くし、上限を置く */
 export const tweenDuration = (steps: number) => Math.min(700, 150 + 120 * Math.abs(steps));
+
+/** 左の目次の線を伸び縮みさせる時間（ms）。ease-in-out の緩急がわかる長さにする */
+export const lineDuration = (steps: number) => Math.min(900, 380 + 120 * Math.abs(steps));
 
 /** 時間の割合（0 から 1）を、進み具合の割合にする */
 export type Ease = (progress: number) => number;
 
 export const linear: Ease = (progress) => progress;
-/** 始めは速く、終わりに向かって緩やかに止まる（3 次の ease-out） */
-export const easeOut: Ease = (progress) => 1 - (1 - progress) ** 3;
+/** ゆっくり動き出し、中ほどを一気に進んで、ゆっくり止まる（円弧の ease-in-out） */
+export const easeInOutCirc: Ease = (progress) =>
+  progress < 0.5
+    ? (1 - Math.sqrt(1 - (2 * progress) ** 2)) / 2
+    : (1 + Math.sqrt(1 - (2 - 2 * progress) ** 2)) / 2;
 
 /**
  * `from` から `to` まで値を `ease` の緩急で送り、描画のたびに `show` に渡す。着いたら `done` を呼ぶ。
@@ -20,9 +26,13 @@ export function tween(
   from: number,
   to: number,
   show: (value: number) => void,
-  { ease = linear, done }: { ease?: Ease; done?: () => void } = {},
+  {
+    ease = linear,
+    time = tweenDuration,
+    done,
+  }: { ease?: Ease; time?: (steps: number) => number; done?: () => void } = {},
 ) {
-  const duration = reducedMotion() ? 0 : tweenDuration(to - from);
+  const duration = reducedMotion() ? 0 : time(to - from);
   const start = performance.now();
   let frame = requestAnimationFrame(function step(now) {
     const progress = duration ? Math.min(1, Math.max(0, (now - start) / duration)) : 1;
@@ -33,7 +43,7 @@ export function tween(
   return () => cancelAnimationFrame(frame);
 }
 
-/** `target` が変わると、前の値から ease-out で順に送る値。最初の描画では送らない */
+/** `target` が変わると、前の値から ease-in-out（circ）で順に送る値。最初の描画では送らない */
 export function useSteppedValue(target: number) {
   const [value, setValue] = useState(target);
   const shown = useRef(target);
@@ -43,7 +53,7 @@ export function useSteppedValue(target: number) {
       shown.current = next;
       setValue(next);
     };
-    return tween(shown.current, target, show, { ease: easeOut });
+    return tween(shown.current, target, show, { ease: easeInOutCirc, time: lineDuration });
   }, [target]);
   return value;
 }

@@ -4,7 +4,7 @@ import Link from "fumadocs-core/link";
 import type { Folder, Node } from "fumadocs-core/page-tree";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { dotClass, dotState } from "@/docs/dot";
+import { dotClass, dotState, reachedDot } from "@/docs/dot";
 import { lineLength } from "@/docs/tocProgress";
 import { useSteppedValue } from "@/docs/tween";
 import { useT } from "@/i18n/index";
@@ -147,7 +147,7 @@ function Category({
   // 開いているページが変わったら、点を 1 つずつ点灯、消灯させながら、線を伸び縮みさせる。閉じるときは
   // 線の始まりまで戻す
   const position = useSteppedValue(open ? current : -1);
-  const reached = Math.round(position);
+  const reached = reachedDot(position);
   return (
     <Collapsible.Root ref={ref} open={open} onOpenChange={setOpen} className="relative">
       <div>

@@ -359,11 +359,15 @@ test("左の目次の線は、開いているページが変わると長さを�
   );
   // 途中の長さを経て伸びる
   expect(lengths.some(([, length]) => length > before + 2 && length < after - 2)).toBe(true);
-  // ease-out なので、伸び始めてから着くまでの半分の時間で、半分より先まで伸びている
+  // ease-in-out なので、伸び始めてから着くまでの 4 分の 1 の時間ではまだ短く、4 分の 3 ではほぼ伸びきる
   const start = lengths.findLast(([, length]) => length <= before + 0.5)![0];
   const end = lengths.find(([, length]) => length >= after - 0.5)![0];
-  const halfway = lengths.find(([time]) => time >= (start + end) / 2)![1];
-  expect((halfway - before) / (after - before)).toBeGreaterThan(0.6);
+  const progressAt = (ratio: number) => {
+    const [, length] = lengths.find(([time]) => time >= start + (end - start) * ratio)!;
+    return (length - before) / (after - before);
+  };
+  expect(progressAt(0.25)).toBeLessThan(0.25);
+  expect(progressAt(0.75)).toBeGreaterThan(0.75);
 });
 
 test("左の目次に、題名のリンクを置かない", async ({ page, isMobile }) => {
