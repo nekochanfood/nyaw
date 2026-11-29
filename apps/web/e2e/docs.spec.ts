@@ -14,6 +14,13 @@ async function openPageList(page: Page, isMobile: boolean, button = "Open page l
   return drawer;
 }
 
+/** 閉じているカテゴリを開く */
+async function openCategory(list: ReturnType<Page["locator"]>, name: string) {
+  const category = list.getByRole("button", { name });
+  if ((await category.getAttribute("aria-expanded")) !== "true") await category.click();
+  await expect(category).toHaveAttribute("aria-expanded", "true");
+}
+
 /** 開いた目次は、スクロールしていても画面の上端から下端までを覆い、ヘッダーより手前に出る */
 async function expectDrawerCoversViewport(page: Page) {
   const drawer = page.locator("#nd-sidebar-mobile");
@@ -198,12 +205,52 @@ test("色はサイトのテーマに従う", async ({ page }) => {
   expect(dark.callout).not.toBe(light.callout);
 });
 
+test("左の目次はカテゴリに分け、折りたためる", async ({ page, isMobile }) => {
+  const assertNoErrors = watchErrors(page);
+  await gotoStill(page, "/en/docs");
+  let list = await openPageList(page, isMobile);
+  const development = list.getByRole("button", { name: "Development" });
+  // 「Setup」は最初から開き、「Development」は閉じている
+  await expect(list.getByRole("link", { name: "Installation" })).toBeVisible();
+  await expect(development).toHaveAttribute("aria-expanded", "false");
+  await expect(list.getByRole("link", { name: "Build from source" })).toBeHidden();
+  await development.click();
+  await expect(list.getByRole("link", { name: "Build from source" })).toBeVisible();
+  await development.click();
+  await expect(list.getByRole("link", { name: "Build from source" })).toBeHidden();
+  // 閉じているカテゴリのページを開くと、そのカテゴリは開く
+  await gotoStill(page, "/en/docs/building");
+  list = await openPageList(page, isMobile);
+  await expect(list.getByRole("link", { name: "Build from source" })).toBeVisible();
+  assertNoErrors();
+});
+
+test("左の目次に、題名のリンクを置かない", async ({ page, isMobile }) => {
+  await gotoStill(page, "/ja/docs/installation");
+  const list = await openPageList(page, isMobile, "ページの一覧を開く");
+  await expect(list.getByRole("link", { name: "はじめに" })).toBeVisible();
+  await expect(
+    page.locator("#nd-docs-layout").getByRole("link", { name: "ドキュメント" }),
+  ).toHaveCount(
+    // 下のフッターのリンクは、本文の領域の外にある
+    0,
+  );
+});
+
 test("左の目次の項目には、アイコンを付ける", async ({ page, isMobile }) => {
   await gotoStill(page, "/ja/docs");
   const list = await openPageList(page, isMobile, "ページの一覧を開く");
-  for (const name of ["はじめに", "インストール", "アップデートと自動起動", "ソースからのビルド"]) {
-    const item = list.getByRole("link", { name });
-    await expect(item.locator("svg")).toBeVisible();
+  await openCategory(list, "開発");
+  for (const [role, name] of [
+    ["link", "はじめに"],
+    ["button", "導入と更新"],
+    ["link", "インストール"],
+    ["link", "アップデートと自動起動"],
+    ["button", "開発"],
+    ["link", "ソースからのビルド"],
+  ] as const) {
+    const item = list.getByRole(role, { name });
+    await expect(item.locator("svg").first()).toBeVisible();
     // アイコンは文字の左に、行の高さを広げずに置く。狭い画面の目次は入場の途中で動くので、同じ描画の
     // 位置を比べる
     const layout = await item.evaluate((el) => {
@@ -257,8 +304,13 @@ test("右の見出しの一覧は、読み進めた位置まで点と線を塗�
   await expect(lit).toHaveCount(2);
   await expect(firstLine).toHaveCSS("clip-path", "inset(0px 0px 0%)");
 
-  // 末尾では、最後の見出しまで塗る
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  // 本文の末尾が画面に入れば、下のフッターを送りきる前に、最後の見出しまで塗る
+  const left = await page.evaluate(() => {
+    const body = document.querySelector("#nd-page .prose")!.getBoundingClientRect();
+    window.scrollTo(0, scrollY + body.bottom - innerHeight + 1);
+    return document.documentElement.scrollHeight - innerHeight - scrollY;
+  });
+  expect(left).toBeGreaterThan(200);
   await expect(current).toHaveText("Choose a runtime");
   await expect(lit).toHaveCount(4);
   assertNoErrors();
@@ -379,32 +431,30 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   await page.setViewportSize({ width: 1440, height: 800 });
   await gotoStill(page, "/en/docs/building");
   const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
-  const [card, logo, sidebarTitle, sidebarItem, title, tocTitle] = await Promise.all(
+  const [card, logo, sidebarIcon, sidebarText, title, tocTitle] = await Promise.all(
     [
       "#nd-docs-layout",
       "header [data-logo]",
-      "#nd-sidebar a",
       '#nd-sidebar [role="presentation"] a svg',
-      "#nd-page h1",
+      "#nd-sidebar .fd-page-tree-item-name",
+      "#nd-page > :first-child",
       "#toc-title",
     ].map(box),
   );
-  // 目次の見出しと項目の左端は、ヘッダーのロゴと同じく、カードの端から --content-pad-x（2rem）
-  for (const text of [sidebarTitle, sidebarItem]) {
-    expect(Math.abs(text!.x - card!.x - 32)).toBeLessThanOrEqual(1);
-  }
-  expect(Math.abs(logo!.x - sidebarTitle!.x)).toBeLessThanOrEqual(1);
-  // 題名と右の見出しの一覧は、カードの上端から --docs-pad-top（5rem）の同じ高さで始まる
+  // 目次の項目の左端は、ヘッダーのロゴと同じく、カードの端から --content-pad-x（2rem）
+  expect(Math.abs(sidebarIcon!.x - card!.x - 32)).toBeLessThanOrEqual(1);
+  expect(Math.abs(logo!.x - sidebarIcon!.x)).toBeLessThanOrEqual(1);
+  // 本文の 1 行目（パンくずか題名）と右の見出しの一覧は、カードの上端から --docs-pad-top（5rem）の同じ高さで始まる
   for (const first of [title, tocTitle]) {
     expect(Math.abs(first!.y - card!.y - 80)).toBeLessThanOrEqual(2);
   }
-  // 左の目次の上は、左右の余白と同じ
-  expect(Math.abs(sidebarTitle!.y - card!.y - 32)).toBeLessThanOrEqual(2);
+  // 左の目次の 1 行目は、左右の余白と同じ高さから始まる
+  expect(Math.abs(sidebarText!.y - card!.y - 32)).toBeLessThanOrEqual(2);
   // 見出しの一覧が本文の上の帯になる幅でも、題名の位置は変えない
   await page.setViewportSize({ width: 1024, height: 800 });
   for (const [selector, top] of [
-    ["#nd-sidebar a", 32],
-    ["#nd-page h1", 80],
+    ["#nd-sidebar .fd-page-tree-item-name", 32],
+    ["#nd-page > :first-child", 80],
   ] as const) {
     await expect
       .poll(async () => Math.abs((await box(selector)).y - (await box("#nd-docs-layout")).y - top))
@@ -453,6 +503,7 @@ test("動きがあるときも、ドキュメントの中の移動で目次を�
       if (Number(el.style.opacity || 1) < 1) document.documentElement.dataset.faded = "";
     }).observe(el, { attributes: true, attributeFilter: ["style"] });
   });
+  await openCategory(page.locator("#nd-sidebar"), "Development");
   await page.locator("#nd-sidebar").getByRole("link", { name: "Build from source" }).click();
   await expect(title(page)).toHaveText("Build from source");
   await expect(page.locator("html")).not.toHaveAttribute("data-faded");

@@ -17,12 +17,28 @@ const CORNER_RADIUS = 6;
 export const dotX = (level: number) => 8 + level * INDENT;
 
 /**
- * 読み進めた位置。整数部は読んでいる見出しの番号、小数部は次の見出しまでの進み具合で、最初の見出しより
- * 前は -1。`tops` は各見出しの上端の画面上の位置で、`line` より上に来た見出しを読んでいるとみなす。
- * ページの末尾（`atEnd`）では、上端が `line` まで届かない短い見出しがあるので、最後の見出しにする
+ * 各見出しを読み始めるスクロール位置を、本文の末尾が画面に入る位置（`end`）に収める。`positions` は、
+ * 見出しが読む位置に来るスクロール位置。末尾の見出しは、本文の下の余地が足りないと、`end` より先まで
+ * スクロールしないと読む位置に来ない。そのままでは、下のフッターを最後まで送るまで点灯しないので、
+ * 収まらない分を `end` の手前の区間に詰める。詰める区間は、はみ出した長さと同じにする
  */
-export function readingPosition(tops: number[], line: number, atEnd: boolean) {
-  if (atEnd) return tops.length - 1;
+export function fitPositions(positions: number[], end: number) {
+  const last = positions.at(-1);
+  // 本文が画面に収まるページでも、先頭では点灯させない
+  const limit = Math.max(1, end);
+  if (last === undefined || !Number.isFinite(last) || last <= limit) return positions;
+  const start = Math.max(0, limit - (last - limit));
+  const scale = (limit - start) / (last - start);
+  return positions.map((position) =>
+    position <= start ? position : start + (position - start) * scale,
+  );
+}
+
+/**
+ * 読み進めた位置。整数部は読んでいる見出しの番号、小数部は次の見出しまでの進み具合で、最初の見出しより
+ * 前は -1。`tops` は各見出しの画面上の位置で、`line` より上に来た見出しを読んでいるとみなす
+ */
+export function readingPosition(tops: number[], line: number) {
   let current = -1;
   while (current + 1 < tops.length && tops[current + 1]! <= line) current++;
   if (current < 0 || current === tops.length - 1) return current;

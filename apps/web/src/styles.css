@@ -391,7 +391,7 @@ html.lenis body {
   font-weight: 600;
 }
 /* 目次のアイコンを包む要素は、行の高さを広げず、文字の中央にそろえる */
-:is(#nd-sidebar, #nd-sidebar-mobile) a > span:has(> svg) {
+:is(#nd-sidebar, #nd-sidebar-mobile) :is(a, button) > span:has(> svg) {
   display: flex;
   flex-shrink: 0;
 }
@@ -414,19 +414,23 @@ html.lenis body {
 }
 
 /*
-  左右の余白は、サイトの本文の左右の余白（--content-pad-x）にそろえる。目次の文字の左端は、ヘッダーの
-  ロゴと同じくカードの端から --content-pad-x にする。目次の項目は文字の左に 0.5rem の余白を持つので、
+  左右の余白は、サイトの本文の左右の余白（--content-pad-x）にそろえる。目次の項目の左端（アイコン）は、
+  ヘッダーのロゴと同じくカードの端から --content-pad-x にする。目次の項目は中に 0.5rem の余白を持つので、
   その分を引く
 */
-:is(#nd-sidebar, #nd-sidebar-mobile) > div:first-child {
-  padding: var(--content-pad-x) var(--content-pad-x) 0;
-}
 #nd-sidebar-mobile > div:first-child {
   /* 閉じるボタンのアイコンの右端を、余白にそろえる */
-  padding-inline-end: calc(var(--content-pad-x) - 0.5rem);
+  padding: var(--content-pad-x) calc(var(--content-pad-x) - 0.5rem) 0 var(--content-pad-x);
 }
 :is(#nd-sidebar, #nd-sidebar-mobile) > [role="presentation"] > :first-child {
   padding: 1rem calc(var(--content-pad-x) - 0.5rem);
+}
+/* 広い画面の目次の上には何も置かない。1 行目の文字は、カードの上端から --content-pad-x にする */
+#nd-sidebar > div:first-child {
+  display: none;
+}
+#nd-sidebar > [role="presentation"] > :first-child {
+  padding-top: calc(var(--content-pad-x) - 0.5rem);
 }
 #nd-page {
   gap: 0;

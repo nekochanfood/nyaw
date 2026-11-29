@@ -121,7 +121,7 @@ export function DocsToc({ items }: { items: TOCItemType[] }) {
                 >
                   <span
                     className={cx(
-                      "size-2.5 shrink-0 rounded-full border-2 transition-[background-color,border-color,scale,box-shadow] duration-(--duration-slow) motion-reduce:transition-none",
+                      "size-2.5 shrink-0 rounded-full border-2 transition-[background-color,border-color,scale,box-shadow] duration-(--duration-quick) motion-reduce:transition-none",
                       lit ? "border-ctp-blue bg-ctp-blue" : "border-ctp-surface2",
                       !lit && !next && "scale-60 bg-ctp-surface2",
                       i === current &&

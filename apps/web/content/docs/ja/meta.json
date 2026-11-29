@@ -1,4 +1,4 @@
 {
   "title": "ドキュメント",
-  "pages": ["index", "installation", "updates", "building"]
+  "pages": ["index", "(setup)", "(development)"]
 }

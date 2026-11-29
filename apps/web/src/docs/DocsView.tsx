@@ -9,7 +9,7 @@ import { DocsToc } from "@/docs/DocsToc";
 import type { getDocsPage } from "@/docs/getDocsPage";
 import { mdxComponents } from "@/docs/mdx";
 import { docsTranslations } from "@/docs/translations";
-import { useLocale, useT } from "@/i18n/index";
+import { useLocale } from "@/i18n/index";
 
 /**
  * ドキュメントのページ。左に目次、中央に本文、右にページ内の見出しを並べる。
@@ -18,7 +18,6 @@ import { useLocale, useT } from "@/i18n/index";
  */
 export function DocsView({ data }: { data: Awaited<ReturnType<typeof getDocsPage>> }) {
   const locale = useLocale();
-  const t = useT("docs");
   const { path, pageTree } = useFumadocsLoader(data);
   return (
     <RootProvider
@@ -28,7 +27,8 @@ export function DocsView({ data }: { data: Awaited<ReturnType<typeof getDocsPage
     >
       <DocsLayout
         tree={pageTree}
-        nav={{ title: t("title"), url: `/${locale}/docs` }}
+        // 左の目次と狭い画面の帯に、題名のリンクを置かない。ドキュメントの先頭へは、目次の項目から移る
+        slots={{ navTitle: NoTitle }}
         themeSwitch={{ enabled: false }}
         searchToggle={{ enabled: false }}
         i18n={false}
@@ -40,6 +40,8 @@ export function DocsView({ data }: { data: Awaited<ReturnType<typeof getDocsPage
     </RootProvider>
   );
 }
+
+const NoTitle = () => null;
 
 function Article({ path }: { path: string }) {
   const page = docs.getPage(path);

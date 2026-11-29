@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
-import { readingPosition } from "@/docs/tocProgress";
+import { fitPositions, readingPosition } from "@/docs/tocProgress";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /** 見出しの上端がここ（px）より上に来たら読んでいるとみなす。見出しへ移動した位置より少し下 */
 const READING_LINE = 120;
+/** 本文（fumadocs-ui の DocsBody） */
+const BODY = "#nd-page .prose";
 /** 項目を押して移動するときに、位置を送る時間の上限（ms） */
 const MAX_TWEEN_MS = 700;
 /** 項目を押した移動で、スクロールがこの時間（ms）止まったら、スクロールの位置への追従に戻す */
@@ -36,12 +38,19 @@ export function useReadingPosition(ids: string[]) {
     };
     const update = () => {
       frame = 0;
-      const page = document.documentElement;
-      const atEnd = scrollY > 0 && scrollY + innerHeight >= page.scrollHeight - 2;
-      const tops = headings.map(
-        (id) => document.getElementById(id)?.getBoundingClientRect().top ?? Infinity,
+      const positions = headings.map((id) => {
+        const top = document.getElementById(id)?.getBoundingClientRect().top ?? Infinity;
+        return scrollY + top - READING_LINE;
+      });
+      const body = document.querySelector(BODY)?.getBoundingClientRect();
+      const end = body ? scrollY + body.bottom - innerHeight : Infinity;
+      const fitted = fitPositions(positions, end);
+      show(
+        readingPosition(
+          fitted.map((position) => position - scrollY),
+          0,
+        ),
       );
-      show(readingPosition(tops, READING_LINE, atEnd));
     };
     const schedule = () => {
       frame ||= requestAnimationFrame(update);

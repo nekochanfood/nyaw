@@ -1,0 +1,6 @@
+{
+  "title": "導入と更新",
+  "icon": "RocketLaunch",
+  "defaultOpen": true,
+  "pages": ["installation", "updates"]
+}
