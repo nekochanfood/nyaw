@@ -84,7 +84,8 @@ jobs:
           workspaces: apps/nyaw
           # キャッシュ保存は main に限定（ブランチごとに大容量キャッシュを保存すると容量上限で main のキャッシュが破棄されるため）
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # --locked: Cargo.lock の更新漏れを失敗にする
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
   test:
     needs: changes
@@ -110,14 +111,14 @@ jobs:
           prefix-key: v1-rust
           # 途中キャンセルやテスト失敗時の不完全な target 保存を防ぐため、正常終了した main のみキャッシュを保存
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --workspace --no-fail-fast
+      - run: cargo test --locked --workspace --no-fail-fast
       # 実際の Steam Audio で空間音響を確かめる。SDK の取得に失敗すると build.rs は警告だけを出すため、テストが失敗する。
       # 上のテストが失敗しても実行する
       - name: Test Steam Audio
         if: ${{ !cancelled() }}
         env:
           NYAW_PHONON: ${{ github.workspace }}\apps\nyaw\target\debug\phonon.dll
-        run: env -u NYAW_SKIP_PHONON cargo test -p audio -- --ignored steam_audio
+        run: env -u NYAW_SKIP_PHONON cargo test --locked -p audio -- --ignored steam_audio
         shell: bash
       # Windows のパネル描画（vendor/gpui_windows）はワークスペースに含まれないため個別に実行する（AGENT.md の「vendor のテスト」）。
       # 依存の版をアプリに揃えるため、ワークスペースの Cargo.lock を起点にする。クリップボードなどの OS の状態を
