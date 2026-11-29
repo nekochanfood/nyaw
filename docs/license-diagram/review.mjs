@@ -24,6 +24,9 @@ function build() {
   console.log(error || result.stdout.trimEnd());
 }
 
+// ファイル名や生成のエラーを、HTML の文字や属性値として埋め込める形にする
+const escapeHtml = (text) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
 // テーマごとの地の色は、GitHub の README の地の色
 function page() {
   const names = error
@@ -32,7 +35,7 @@ function page() {
         .filter((file) => file.endsWith("-light.svg"))
         .map((file) => file.slice(0, -"-light.svg".length));
   const version = Date.now();
-  const figures = names.map(
+  const figures = names.map(escapeHtml).map(
     (name) => `<section><h2>${name}</h2>${["light", "dark"]
       .map(
         (mode) =>
@@ -40,7 +43,6 @@ function page() {
       )
       .join("")}</section>`,
   );
-  const escaped = error.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
   return `<!doctype html>
 <html lang="ja">
 <head>
@@ -61,7 +63,7 @@ function page() {
 </head>
 <body>
 <label>本文の幅 <select id="width"><option value="840px">840px（パソコン）</option><option value="360px">360px（スマートフォン）</option></select></label>
-${error ? `<pre>${escaped}</pre>` : figures.join("\n")}
+${error ? `<pre>${escapeHtml(error)}</pre>` : figures.join("\n")}
 <script>
   const select = document.getElementById("width");
   select.value = sessionStorage.getItem("width") ?? "840px";
