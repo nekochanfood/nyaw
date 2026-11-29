@@ -14,6 +14,7 @@ use std::{
 };
 
 use pipewire as pw;
+use pixels::{ExternalImage, HostMemory, Memory};
 use pw::spa::{
     self,
     param::{ParamType, format::FormatProperties, video::VideoFormat},
@@ -21,7 +22,6 @@ use pw::spa::{
     utils::{Choice, ChoiceEnum, ChoiceFlags, Fraction, Id, Rectangle, SpaTypes},
 };
 use rustix::mm;
-use vr::{ExternalImage, Memory};
 
 use super::{Cursor, Error, Frame, ImportFormats, PixelFormat, Wake};
 use crate::Icon;
@@ -703,51 +703,38 @@ unsafe fn process(
         format.width * 4
     };
     let (width, height) = (format.width, format.height);
-    let lend = |memory: Memory| {
+    // 貸し出した画像は、返却のメッセージを受けるまでバッファを書き込み元へ戻さない。
+    let lend = |memory: Memory, mapping: Option<Arc<Mapping>>| {
         let sender = sender.clone();
         let release = raw as usize;
-        Frame::external(ExternalImage::new(
-            width,
-            height,
-            format.format,
-            memory,
-            move || {
-                let _ = sender.send(Message::Release(release));
-            },
-        ))
+        ExternalImage::new(width, height, format.format, memory, move || {
+            drop(mapping);
+            let _ = sender.send(Message::Release(release));
+        })
+        .map(Frame::external)
+        .ok_or_else(|| Error("the PipeWire buffer is smaller than the image".into()))
     };
     let frame = if d.type_ == spa::buffer::DataType::DmaBuf.as_raw() {
         let fd = unsafe { BorrowedFd::borrow_raw(d.fd as i32) }.try_clone_to_owned();
         match (fd, format.modifier) {
-            (Ok(fd), Some(modifier)) => Ok(lend(Memory::DmaBuf {
-                fd,
-                modifier,
-                offset: chunk.offset,
-                stride,
-            })),
+            (Ok(fd), Some(modifier)) => lend(
+                Memory::DmaBuf {
+                    fd,
+                    modifier,
+                    offset: chunk.offset,
+                    stride,
+                },
+                None,
+            ),
             (Err(e), _) => Err(Error(format!("dup DMA-BUF: {e}"))),
             (_, None) => Err(Error("DMA-BUF without a modifier".into())),
         }
     } else if let Some(Some(mapping)) = data.mappings.get(&(raw as usize)) {
         let mapping = mapping.clone();
-        let (ptr, len) = (mapping.ptr as *const u8, mapping.len);
-        let sender = sender.clone();
-        let release = raw as usize;
-        Ok(Frame::external(ExternalImage::new(
-            width,
-            height,
-            format.format,
-            Memory::Host {
-                ptr,
-                len,
-                offset: chunk.offset as usize,
-                stride,
-            },
-            move || {
-                drop(mapping);
-                let _ = sender.send(Message::Release(release));
-            },
-        )))
+        // SAFETY: 写像は返却の処理が `mapping` を持つ間有効で、返却までバッファは書き込み元へ戻らない。
+        let memory =
+            unsafe { HostMemory::new(mapping.ptr, mapping.len, chunk.offset as usize, stride) };
+        lend(Memory::Host(memory), Some(mapping))
     } else if !d.data.is_null() {
         let len = (d.maxsize as usize).min((chunk.offset + chunk.size) as usize);
         let bytes = unsafe { std::slice::from_raw_parts(d.data as *const u8, len) };

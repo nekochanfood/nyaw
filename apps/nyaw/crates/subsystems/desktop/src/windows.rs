@@ -1,5 +1,5 @@
 use super::{
-    Button, Capabilities, Cursor, Error, Frame, Icon, InstalledApp, Popup, Session, Source,
+    Button, Capabilities, Cursor, Error, Frame, Icon, InstalledApp, Pixels, Popup, Session, Source,
     SourceKind, Touch, TouchPhase, Wake,
 };
 
@@ -1130,11 +1130,13 @@ impl Session for Capture {
                 },
             };
             // 読み出せなかったメニューは最後の画像のままにし、取得元の配信は止めない（閉じる途中のメニューは失敗しうる）。
-            if let Some(Ok(Some(frame))) = menu.grab.as_mut().map(|g| g.read(&self.gpu)) {
+            if let Some(Ok(Some(frame))) = menu.grab.as_mut().map(|g| g.read(&self.gpu))
+                && let Pixels::Rgba(rgba) = frame.pixels
+            {
                 menu.image = Some(Icon {
                     width: frame.width,
                     height: frame.height,
-                    rgba: frame.rgba.into(),
+                    rgba: rgba.into(),
                 });
             }
             if let Some(image) = &menu.image {

@@ -1,6 +1,6 @@
 //! Linux の画面の取り込みと入力注入。表示サーバーに応じて X11（XSHM / XTest）、wlroots（wlr-screencopy /
 //! 仮想ポインタ）、その他の Wayland（xdg-desktop-portal の ScreenCast・RemoteDesktop と PipeWire）を使い分ける。
-//! 取り込んだ画像は、ランタイムが取り込める限り CPU で並べ替えずに GPU へ渡す（`vr::ExternalImage`）。
+//! 取り込んだ画像は、ランタイムが取り込める限り CPU で並べ替えずに GPU へ渡す（`pixels::ExternalImage`）。
 
 pub(super) mod apps;
 mod keyboard;
@@ -18,10 +18,12 @@ use std::{
     },
 };
 
+use pixels::{ExternalImage, HostMemory, ImportFormats, Memory, PixelFormat};
 use rustix::{fs, mm};
-use vr::{ExternalImage, ImportFormats, Memory, PixelFormat};
 
-use super::{Button, Capabilities, Cursor, Error, Frame, Session, Source, Touch, TouchPhase, Wake};
+use super::{
+    Button, Capabilities, Cursor, Error, Frame, Pixels, Session, Source, Touch, TouchPhase, Wake,
+};
 
 pub(super) const CAPABILITIES: Capabilities = Capabilities {
     hover: true,
@@ -222,24 +224,19 @@ impl Shm {
         if !flipped && import.is_some_and(|i| i.host(self.ptr, self.len)) {
             self.free.store(false, Ordering::Release);
             let held = self.clone();
-            return Ok(Frame::external(ExternalImage::new(
-                width,
-                height,
-                format,
-                Memory::Host {
-                    ptr: self.ptr,
-                    len: self.len,
-                    offset: 0,
-                    stride,
-                },
-                move || held.free.store(true, Ordering::Release),
-            )));
+            // SAFETY: 写像は `held` が返却まで保ち、`free` を下ろしている間は次の書き込みに使わない。
+            let memory = unsafe { HostMemory::new(self.ptr, self.len, 0, stride) };
+            return ExternalImage::new(width, height, format, Memory::Host(memory), move || {
+                held.free.store(true, Ordering::Release)
+            })
+            .map(Frame::external)
+            .ok_or_else(|| Error("the shared memory is smaller than the screen image".into()));
         }
         let mut frame = Frame::from_pixels(width, height, stride as usize, self.bytes(), format)?;
-        if flipped {
+        if flipped && let Pixels::Rgba(rgba) = &mut frame.pixels {
             let row = width as usize * 4;
-            let rows: Vec<&[u8]> = frame.rgba.chunks_exact(row).rev().collect();
-            frame.rgba = rows.concat();
+            let rows: Vec<&[u8]> = rgba.chunks_exact(row).rev().collect();
+            *rgba = rows.concat();
         }
         Ok(frame)
     }
@@ -519,8 +516,8 @@ mod tests {
             std::ptr::copy_nonoverlapping([1u8, 2, 3, 0, 5, 6, 7, 0].as_ptr(), shm.ptr, 8);
         }
         let frame = shm.frame(1, 2, 4, PixelFormat::Bgrx, true, None).unwrap();
-        assert_eq!(frame.rgba, [7, 6, 5, 255, 3, 2, 1, 255]);
-        assert!(frame.external.is_none() && shm.free());
+        assert_eq!(frame.rgba().unwrap(), [7, 6, 5, 255, 3, 2, 1, 255]);
+        assert!(shm.free());
     }
 
     /// 取り込める共有メモリはそのまま渡し、ランタイムが手放すまで次の書き込みに使わない。
@@ -535,7 +532,7 @@ mod tests {
         let frame = shm
             .frame(5, 5, 20, PixelFormat::Bgra, false, Some(&import))
             .unwrap();
-        assert!(frame.rgba.is_empty() && frame.external.is_some());
+        assert!(frame.rgba().is_none());
         assert!(!shm.free());
         drop(frame);
         assert!(shm.free());
@@ -543,6 +540,6 @@ mod tests {
         let frame = shm
             .frame(5, 5, 20, PixelFormat::Bgra, true, Some(&import))
             .unwrap();
-        assert!(frame.external.is_none() && shm.free());
+        assert!(frame.rgba().is_some() && shm.free());
     }
 }

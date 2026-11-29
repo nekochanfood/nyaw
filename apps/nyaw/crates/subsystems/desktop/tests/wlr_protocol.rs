@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use desktop::{Button, SourceKind, Sources, Status, Stream, Touch, TouchPhase};
+use desktop::{Button, Pixels, SourceKind, Sources, Status, Stream, Touch, TouchPhase};
 use rustix::mm;
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::server::{
     zwp_virtual_keyboard_manager_v1 as keyboards, zwp_virtual_keyboard_v1 as virtual_keyboard,
@@ -578,7 +578,7 @@ fn wlroots_streams_and_points_through_screencopy_and_a_virtual_pointer() {
 
     for import in [
         None,
-        Some(vr::ImportFormats {
+        Some(pixels::ImportFormats {
             host_alignment: Some(4096),
             ..Default::default()
         }),
@@ -595,20 +595,20 @@ fn wlroots_streams_and_points_through_screencopy_and_a_virtual_pointer() {
         assert_eq!((frame.width, frame.height), (WIDTH, HEIGHT));
         // 取り込めるなら共有メモリのまま渡し、取り込めなければ RGBA（不透明）に並べ替える。
         let at = |x: u32, y: u32| -> [u8; 4] {
-            match &frame.external {
-                Some(image) => {
+            match &frame.pixels {
+                Pixels::External(image) => {
                     let (bytes, stride) = image.host_bytes().unwrap();
                     let i = y as usize * stride + x as usize * 4;
                     let p = &bytes[i..i + 4];
                     [p[2], p[1], p[0], 255]
                 }
-                None => {
+                Pixels::Rgba(rgba) => {
                     let i = ((y * WIDTH + x) * 4) as usize;
-                    frame.rgba[i..i + 4].try_into().unwrap()
+                    rgba[i..i + 4].try_into().unwrap()
                 }
             }
         };
-        assert_eq!(frame.external.is_some(), lent);
+        assert_eq!(frame.rgba().is_none(), lent);
         let [b, g, _, _] = pixel(5, 9, 0);
         let [r, gg, bb, a] = at(5, 9);
         assert_eq!((gg, bb, a), (g, b, 255));

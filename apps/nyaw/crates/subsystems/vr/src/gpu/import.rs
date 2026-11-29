@@ -567,7 +567,7 @@ impl Gpu {
         importer: &Importer,
         image: &ExternalImage,
     ) -> Result<(Source, vk::DeviceMemory), VrError> {
-        match &image.memory {
+        match image.memory() {
             #[cfg(target_os = "linux")]
             Memory::DmaBuf {
                 fd,
@@ -581,23 +581,21 @@ impl Gpu {
                     .ok_or_else(|| VrError::Runtime("Vulkan: no DMA-BUF import".into()))?;
                 self.import_dmabuf(ext, image, fd.as_raw_fd(), *modifier, *offset, *stride)
             }
-            Memory::Host {
-                ptr,
-                len,
-                offset,
-                stride,
-            } => {
+            Memory::Host(host) => {
                 let ext = importer
                     .host
                     .as_ref()
                     .ok_or_else(|| VrError::Runtime("Vulkan: no host memory import".into()))?;
-                let texels = *len / 4;
-                if texels > importer.max_texels as usize || offset % 4 != 0 || stride % 4 != 0 {
+                let texels = host.len() / 4;
+                if texels > importer.max_texels as usize
+                    || host.offset() % 4 != 0
+                    || host.stride() % 4 != 0
+                {
                     return Err(VrError::Runtime(
                         "Vulkan: shared memory image is too large or misaligned".into(),
                     ));
                 }
-                self.import_host(ext, image.format, *ptr, *len)
+                self.import_host(ext, image.format(), host.ptr(), host.len())
             }
         }
     }
@@ -613,7 +611,7 @@ impl Gpu {
         stride: u32,
     ) -> Result<(Source, vk::DeviceMemory), VrError> {
         let d = &self.device;
-        let format = vk_format(image.format);
+        let format = vk_format(image.format());
         let planes = [vk::SubresourceLayout::default()
             .offset(offset.into())
             .row_pitch(stride.into())];
@@ -626,8 +624,8 @@ impl Gpu {
             .image_type(vk::ImageType::TYPE_2D)
             .format(format)
             .extent(vk::Extent3D {
-                width: image.width,
-                height: image.height,
+                width: image.width(),
+                height: image.height(),
                 depth: 1,
             })
             .mip_levels(1)
@@ -802,7 +800,7 @@ impl Gpu {
         layout: vk::ImageLayout,
     ) -> Result<(vk::ImageView, vk::Framebuffer), VrError> {
         let d = &self.device;
-        let (width, height) = (image.width, image.height);
+        let (width, height) = (image.width(), image.height());
         let view = unsafe {
             d.create_image_view(
                 &vk::ImageViewCreateInfo::default()
@@ -834,7 +832,7 @@ impl Gpu {
             }
         };
         let recorded = (|| unsafe {
-            let (kind, params) = match (source, &image.memory) {
+            let (kind, params) = match (source, image.memory()) {
                 (Source::Image(_, src), _) => {
                     let info = [vk::DescriptorImageInfo::default()
                         .sampler(importer.sampler)
@@ -846,14 +844,14 @@ impl Gpu {
                         .image_info(&info)];
                     d.update_descriptor_sets(&write, &[]);
                     let params = Params {
-                        opaque: image.format.opaque().into(),
+                        opaque: image.format().opaque().into(),
                         bgr: 0,
                         stride: 0,
                         offset: 0,
                     };
                     (KIND_IMAGE, params)
                 }
-                (Source::Buffer(_, src), Memory::Host { offset, stride, .. }) => {
+                (Source::Buffer(_, src), Memory::Host(host)) => {
                     let views = [*src];
                     let write = [vk::WriteDescriptorSet::default()
                         .dst_set(importer.sets[slot][KIND_BUFFER])
@@ -861,10 +859,10 @@ impl Gpu {
                         .texel_buffer_view(&views)];
                     d.update_descriptor_sets(&write, &[]);
                     let params = Params {
-                        opaque: image.format.opaque().into(),
-                        bgr: image.format.bgr().into(),
-                        stride: stride / 4,
-                        offset: (*offset / 4) as u32,
+                        opaque: image.format().opaque().into(),
+                        bgr: image.format().bgr().into(),
+                        stride: host.stride() / 4,
+                        offset: (host.offset() / 4) as u32,
                     };
                     (KIND_BUFFER, params)
                 }
@@ -1063,7 +1061,7 @@ fn key(image: &ExternalImage) -> Option<Key> {
         modifier,
         offset,
         stride,
-    } = &image.memory
+    } = image.memory()
     else {
         return None;
     };
@@ -1076,9 +1074,9 @@ fn key(image: &ExternalImage) -> Option<Key> {
         modifier: *modifier,
         offset: *offset,
         stride: *stride,
-        width: image.width,
-        height: image.height,
-        format: image.format,
+        width: image.width(),
+        height: image.height(),
+        format: image.format(),
     })
 }
 
@@ -1093,6 +1091,7 @@ fn color_range() -> vk::ImageSubresourceRange {
 mod tests {
     //! ランタイムを使わず、この GPU だけで取り込みと書き写しを検証する（`cargo test -p vr -- --ignored import`）。
     use super::*;
+    use crate::HostMemory;
     use crate::gpu::{self, Image};
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -1153,18 +1152,12 @@ mod tests {
         unsafe { std::ptr::copy_nonoverlapping(bgrx.as_ptr(), ptr.add(20), bgrx.len()) };
         let released = Arc::new(AtomicBool::new(false));
         let flag = released.clone();
-        let image = Arc::new(ExternalImage::new(
-            4,
-            2,
-            PixelFormat::Bgrx,
-            Memory::Host {
-                ptr,
-                len: align,
-                offset: 20,
-                stride: 20,
-            },
-            move || flag.store(true, Ordering::Release),
-        ));
+        // SAFETY: 確保した領域は、画像を返却した後に解放する。
+        let memory = unsafe { HostMemory::new(ptr, align, 20, 20) };
+        let image = ExternalImage::new(4, 2, PixelFormat::Bgrx, Memory::Host(memory), move || {
+            flag.store(true, Ordering::Release)
+        });
+        let image = Arc::new(image.unwrap());
         let target = target(&gpu);
         gpu.convert(target.image, &image, vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
             .unwrap();
@@ -1269,7 +1262,7 @@ mod tests {
             )
         }
         .unwrap();
-        let image = Arc::new(ExternalImage::new(
+        let image = ExternalImage::new(
             4,
             2,
             PixelFormat::Bgrx,
@@ -1280,7 +1273,8 @@ mod tests {
                 stride: plane.row_pitch as u32,
             },
             || {},
-        ));
+        );
+        let image = Arc::new(image.unwrap());
         let target = target(&gpu);
         gpu.convert(target.image, &image, vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
             .unwrap();

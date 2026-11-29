@@ -48,7 +48,7 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 | wlroots 系（sway、Hyprland、niri、ShojiWM など） | `ext_image_copy_capture_manager_v1` か `zwlr_screencopy_manager_v1` を提供する | 後継の ext-image-copy-capture-v1 を主に使い、無ければ wlr-screencopy（`copy_with_damage`）で wl_shm へ写させる | wlr の仮想ポインタ（出力に結び付け、画素の中心を指す） | zwp_virtual_keyboard_v1 |
 | その他の Wayland（KDE Plasma、GNOME） | 上のどちらでもない | xdg-desktop-portal の ScreenCast と PipeWire | portal の RemoteDesktop | portal の RemoteDesktop |
 
-- **画像の受け渡し**: `Stream::start_with` にランタイムが取り込める形式（`vr::ImportFormats`）を渡すと、表示サーバーの画像を CPU で並べ替えずに `Frame::external`（`vr::ExternalImage`）として渡す。PipeWire ではランタイムの GPU が取り込める DRM 修飾子で DMA-BUF を交渉し、共有メモリ（XSHM、wl_shm、memfd）はページ境界に揃えて確保する。ランタイムが画像を手放すと、バッファは表示サーバーへ返る。取り込めない場合（novr など）は、従来どおり RGBA に並べ替えて渡す。
+- **画像の受け渡し**: `Stream::start_with` にランタイムが取り込める形式（`pixels::ImportFormats`）を渡すと、表示サーバーの画像を CPU で並べ替えずに `Pixels::External`（`pixels::ExternalImage`）として渡す。PipeWire ではランタイムの GPU が取り込める DRM 修飾子で DMA-BUF を交渉し、共有メモリ（XSHM、wl_shm、memfd）はページ境界に揃えて確保する。ランタイムが画像を手放すと、バッファは表示サーバーへ返る。取り込めない場合（novr など）は、従来どおり RGBA に並べ替えて渡す。
 - **取り込みに失敗した場合**: ランタイムが貸し出した画像を取り込めなければ、カーネルは `Stream::reject_external` を呼ぶ。ワーカーは画像を貸し出さない指定で取り込み先を開き直し、以後は RGBA で渡す。PipeWire の DMA-BUF は CPU から読めないため、形式の交渉からやり直す必要があり、どの方式も開き直しで統一する。前の取り込みは次を開いてから閉じるので、portal のセッションは維持される。ランタイム側の取り込みは [`../vr/AGENT.md`](../vr/AGENT.md) を参照する。
 - **portal のセッションの共有**: portal はプロセスで 1 つのセッションを開き、全モニターと、ポインタ・キーボードの操作をまとめて許可させる。そのため、確認画面はモニターの数によらず 1 回だけ表示される。選択は `$XDG_DATA_HOME/nyaw/screencast-token` に保存し、次回からは確認画面を出さずに復元する。モニターと PipeWire のストリームは、Wayland の出力の論理座標で対応付ける。
 - **許可待ちの表示（`Status::Permission`）**: portal の開始の要求が 0.4 秒以内に返らない場合、確認画面が表示されているとみなし、許可待ちを報告する。保存した選択を復元できる場合は数十 ms で返るため、この表示は出ない。同じセッションを待っている他の配信も許可待ちを報告する。開始の要求は確認画面の応答を待つため、許可されれば再試行の操作なしに配信が始まる。拒否された場合は `Reason::Denied` で失敗し、モニターが選ばれなかった場合は `Reason::NotShared` で失敗する。
@@ -75,7 +75,7 @@ Stream::start_with(..);  // ランタイムが取り込める形式を渡して�
 Stream::reject_external(); // 貸し出した画像を取り込めなかったことを伝え、RGBA に切り替える
 Stream::pointer();       // OS のポインタの位置（表示サーバーが知らせる場合）
 Status::Permission;      // OS の確認画面で許可を待っている
-Frame::external;         // ランタイムへ直接渡す表示サーバーの画像
+Frame / Pixels;          // 取得した画像（RGBA か、ランタイムへ直接渡す表示サーバーの画像）
 Source;                  // キャプチャ元情報（名前、アプリアイコン、製品名等）
 Cursor;                  // OS カーソル画像とホットスポット情報
 Popup;                   // 取得元の手前に出ているメニュー（位置・大きさ・画像）

@@ -1061,7 +1061,7 @@ impl VrBackend for OpenXrBackend {
         if self.lost {
             return Ok(());
         }
-        self.submit_with(id.0, image.width, image.height, true, |gpu, target| {
+        self.submit_with(id.0, image.width(), image.height(), true, |gpu, target| {
             gpu.convert(target, image, vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
         })
     }
