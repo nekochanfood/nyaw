@@ -99,7 +99,7 @@ jobs:
           pacman -Syu --noconfirm --needed \
             base-devel cmake curl git unzip \
             alsa-lib clang fontconfig freetype2 libx11 libxkbcommon pipewire
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # 依存クレートの build.rs からトークンを遮断するため資格情報を破棄
           persist-credentials: false
@@ -132,7 +132,7 @@ jobs:
           readelf -d target/release/nyaw | grep NEEDED
           objdump -T target/release/nyaw | grep -oE 'GLIBC(XX)?_[0-9.]+' | sort -Vu | awk -F_ '{ v[$1] = $2 } END { for (k in v) print k, v[k] }'
       - if: ${{ !inputs.cache-only }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-packages-${{ matrix.distro }}${{ inputs.version && format('-{0}', inputs.version) }}
           path: apps/nyaw/target/installer/nyaw[-_]*
@@ -167,13 +167,13 @@ jobs:
       contents: read
     steps:
       # git のないコンテナでは、checkout はアーカイブを展開する（スクリプトだけを使うため履歴は不要）
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           sparse-checkout: |
             apps/nyaw/installer
             apps/nyaw/crates/subsystems/update/src/linux
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: linux-packages-${{ matrix.distro }}${{ inputs.version && format('-{0}', inputs.version) }}
           path: dist

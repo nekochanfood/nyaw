@@ -66,7 +66,7 @@ jobs:
       (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true'))
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # 依存クレートの build.rs からトークンを遮断するため資格情報を破棄（以下の各ジョブも同じ）
           persist-credentials: false
@@ -91,7 +91,7 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - if: runner.os == 'Linux'
@@ -126,7 +126,7 @@ jobs:
       # テストバイナリごとのデバッグシンボル生成とリンク負荷を抑制するため無効化（パニック箇所の行番号は保持される）
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       # mesa-vulkan-drivers は GPU のないランナーで描画テストを動かすソフトウェア実装（lavapipe）。
