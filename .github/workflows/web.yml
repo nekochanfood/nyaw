@@ -35,6 +35,9 @@ jobs:
         task: ["fmt:check", lint, typecheck, test, build]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 依存のビルドスクリプトからトークンを遮断するため資格情報を破棄（以下の各ジョブも同じ）
+          persist-credentials: false
       # pnpm の版はルート package.json の packageManager に従う
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -55,6 +58,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -91,6 +96,8 @@ jobs:
       url: https://nyaw.chanfoo.net
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:

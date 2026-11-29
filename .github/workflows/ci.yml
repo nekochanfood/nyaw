@@ -20,6 +20,9 @@ concurrency:
   group: ${{ github.workflow }}-ci-${{ (inputs.release || github.ref == 'refs/heads/main') && github.run_id || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   # CI 環境ではインクリメンタルコンパイルの再利用性が低いため無効化
   CARGO_INCREMENTAL: "0"
@@ -60,6 +63,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 依存クレートの build.rs からトークンを遮断するため資格情報を破棄（以下の各ジョブも同じ）
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -76,6 +82,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -103,6 +111,8 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
