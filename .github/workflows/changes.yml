@@ -8,6 +8,9 @@ on:
         value: ${{ jobs.detect.outputs.nyaw }}
       web:
         value: ${{ jobs.detect.outputs.web }}
+      # PR の実行で、同じ内容を push の実行が検査する場合に true
+      tested-by-push:
+        value: ${{ jobs.detect.outputs.tested-by-push }}
 
 permissions:
   contents: read
@@ -15,9 +18,12 @@ permissions:
 jobs:
   detect:
     runs-on: ubuntu-latest
+    # 停止した場合に、既定の 6 時間を待たずに失敗にする（以下の各ジョブも同じ）
+    timeout-minutes: 5
     outputs:
       nyaw: ${{ steps.detect.outputs.nyaw }}
       web: ${{ steps.detect.outputs.web }}
+      tested-by-push: ${{ steps.dedup.outputs.tested-by-push }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,3 +56,17 @@ jobs:
           fi
           # --no-renames: 移動は、移動元と移動先の両方の変更として扱う
           git diff --name-only --no-renames "$base" HEAD | bash .github/scripts/changes.sh | tee -a "$GITHUB_OUTPUT"
+      # このリポジトリのブランチの PR で、マージ結果が PR の先頭と同じツリーであれば、push の実行と内容が重なる。
+      # フォークの PR と、Actions が作る PR（GITHUB_TOKEN の push は実行を起こさない）は push の実行がなく、
+      # base が先へ進んでいる PR はマージ結果が push の対象と異なるため、PR の実行で検査する
+      - id: dedup
+        if: >-
+          github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'github-actions[bot]'
+        run: |
+          set -euo pipefail
+          merged=$(git rev-parse 'HEAD^{tree}')
+          head=$(git rev-parse 'HEAD^2^{tree}')
+          if [ "$merged" = "$head" ]; then
+            echo tested-by-push=true | tee -a "$GITHUB_OUTPUT"
+          fi
