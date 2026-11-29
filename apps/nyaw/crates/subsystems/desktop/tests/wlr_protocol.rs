@@ -34,7 +34,13 @@ use wayland_server::{
 };
 
 /// コンポジタの配列として送る文字列（仮想キーボードがキーを送るときに、そのまま使い戻されることを確かめる）。
-const SYSTEM_KEYMAP: &str = "xkb_keymap { system };";
+/// コンポジタの配列。名前（`name[Group1]`）は、システムの設定とは別に OS キーボードの配列として検出される。
+const SYSTEM_KEYMAP: &str = r#"xkb_keymap {
+    xkb_keycodes "t" { minimum = 8; maximum = 255; <AC01> = 38; };
+    xkb_types "t" { type "ONE_LEVEL" { modifiers = none; level_name[Level1] = "Any"; }; };
+    xkb_compatibility "t" { };
+    xkb_symbols "t" { name[Group1] = "English (Dvorak)"; key <AC01> { [ a ] }; };
+};"#;
 
 /// 仮想キーボードから受け取った配列の要約（コンポジタの配列か、文字ごとの配列の keysym 名の並び）。
 fn keymap_summary(text: &str) -> String {
@@ -559,6 +565,8 @@ fn wlroots_streams_and_points_through_screencopy_and_a_virtual_pointer() {
     unsafe {
         std::env::set_var("WAYLAND_DISPLAY", &compositor.name);
         std::env::remove_var("NYAW_CAPTURE");
+        // 配列データの展開先を、利用者の設定の保存先から分ける。
+        std::env::set_var("XDG_CONFIG_HOME", env!("CARGO_TARGET_TMPDIR"));
     }
     let pending = Sources::refresh().unwrap();
     let screens = until("the screen list", || pending.poll()).unwrap();
@@ -648,6 +656,7 @@ fn wlroots_streams_and_points_through_screencopy_and_a_virtual_pointer() {
         (s.foreground != 0).then_some(s)
     });
     assert!(settings.error.is_none(), "{:?}", settings.error);
+    assert_eq!(settings.layout, Some(("us".into(), "dvorak".into())));
     let expect = |wanted: &[&str]| {
         let deadline = Instant::now() + Duration::from_secs(5);
         while compositor.events().len() < wanted.len() {

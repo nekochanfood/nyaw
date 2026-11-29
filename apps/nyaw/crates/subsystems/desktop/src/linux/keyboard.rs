@@ -1,13 +1,13 @@
 //! OS キーボード（仮想キーボードから OS の入力先へのキー・文字列の送信）。表示サーバーごとに、X11 は XTest、
 //! wlroots は仮想キーボード（zwp_virtual_keyboard_v1）、その他の Wayland は portal の RemoteDesktop で送る。
-//! 配列の検出は `os::keyboard` が行い、ここは送信と入力先の把握だけを担う。
+//! 配列は、Wayland ではキーコードを解釈するコンポジタの配列、X11 では `os::keyboard::detect_layout` から得る。
 
 use std::{
     collections::HashMap,
     io::{self, Write as _},
     os::fd::AsFd,
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use os::keyboard::{KeyEvent, Output, Settings};
@@ -32,8 +32,11 @@ use super::{Backend, portal};
 
 /// OS キーボードの送信先。最初の [`os::keyboard::Host::settings`]（キーボードの監視スレッド）で表示サーバーに接続する。
 pub(crate) struct Keyboard {
-    base: Settings,
-    sender: Option<Result<Sender, String>>,
+    /// 接続する表示サーバーの方式。最初の使用で決める。
+    backend: Option<Result<Backend, String>>,
+    /// 配列（名前, バリアント）。最初の使用で一度だけ検出する。
+    layout: Option<Option<(String, String)>>,
+    link: Link<Sender>,
 }
 
 enum Sender {
@@ -45,53 +48,170 @@ enum Sender {
 /// 入力先を特定できない表示サーバー（Wayland）で、入力先として報告する値（0 は「送信不可」）。
 const FOCUSED: u64 = 1;
 
+/// X11 と wlroots の接続に失敗してから、接続し直すまでの間隔。
+const RETRY: Duration = Duration::from_secs(5);
+
+/// 送信先の接続と、最後の失敗。
+struct Link<T> {
+    open: Option<T>,
+    failed: Option<(Instant, String)>,
+}
+
+impl<T> Default for Link<T> {
+    fn default() -> Self {
+        Self {
+            open: None,
+            failed: None,
+        }
+    }
+}
+
+impl<T> Link<T> {
+    /// 接続を返す。無ければ `connect` に直前の失敗からの経過時間（初回は `None`）を渡して接続する。`connect` が
+    /// `None` を返せば、今は接続し直さず、直前のエラーを返す。
+    fn get(
+        &mut self,
+        now: Instant,
+        connect: impl FnOnce(Option<Duration>) -> Option<Result<T, String>>,
+    ) -> Result<&mut T, String> {
+        if self.open.is_none() {
+            let since = self
+                .failed
+                .as_ref()
+                .map(|(at, _)| now.saturating_duration_since(*at));
+            match connect(since) {
+                Some(Ok(open)) => {
+                    self.open = Some(open);
+                    self.failed = None;
+                }
+                Some(Err(error)) => {
+                    // 接続し直すたびに同じ内容を記録しない。
+                    if self.failed.as_ref().is_none_or(|(_, last)| *last != error) {
+                        logger::warn!("cannot send keys to the OS", error = error);
+                    }
+                    self.failed = Some((now, error));
+                }
+                None => {}
+            }
+        }
+        let failed = &self.failed;
+        self.open
+            .as_mut()
+            .ok_or_else(|| failed.as_ref().map_or_else(String::new, |(_, e)| e.clone()))
+    }
+}
+
+/// `backend` の接続を試みる。直前の失敗から `since` が経過している（初回は `None`）。
+fn connect(backend: Backend, since: Option<Duration>) -> Option<Result<Sender, String>> {
+    let due = since.is_none_or(|s| s >= RETRY);
+    match backend {
+        Backend::X11 => due.then(|| X11::new().map(|x| Sender::X11(Box::new(x)))),
+        Backend::Wlr => due.then(|| Wlr::new().map(|w| Sender::Wlr(Box::new(w)))),
+        // 確認画面を繰り返し表示しないよう、セッションを開くのは初回だけにする。失敗した後は、画面の配信が
+        // 開いたセッションがあれば使う。
+        Backend::Portal => match since {
+            None => Some(
+                portal::shared(None)
+                    .map_err(|e| e.to_string())
+                    .and_then(permitted),
+            ),
+            Some(_) => portal::current().map(permitted),
+        },
+    }
+}
+
+fn permitted(portal: Arc<portal::Portal>) -> Result<Sender, String> {
+    if portal.keyboard() {
+        Ok(Sender::Portal(portal))
+    } else {
+        Err("the desktop portal did not allow the keyboard".into())
+    }
+}
+
+/// キーコードを解釈する側の配列。Wayland ではコンポジタの配列を使い、読めなければシステムの設定を使う。
+fn detect_layout(backend: Option<Backend>) -> Option<(String, String)> {
+    match backend {
+        Some(Backend::Wlr | Backend::Portal) => {
+            compositor_layout().or_else(os::keyboard::detect_layout)
+        }
+        Some(Backend::X11) | None => os::keyboard::detect_layout(),
+    }
+}
+
+/// コンポジタの最初の配列の名前とバリアント。配列データベースの読み込みを待つ。
+fn compositor_layout() -> Option<(String, String)> {
+    let description = group_name(&compositor_keymap().ok()?)?;
+    let database = keyboard::shared().as_ref().ok()?;
+    find_layout(&database.layouts, &description)
+}
+
+/// XKB の配列（テキスト）の、最初の配列の表示名（"Japanese" など）。
+fn group_name(keymap: &str) -> Option<String> {
+    let keymap = compile(keymap)?;
+    (keymap.num_layouts() > 0)
+        .then(|| keymap.layout_get_name(0).to_owned())
+        .filter(|name| !name.is_empty())
+}
+
+/// 表示名が `description` の配列。配列データの表示名は、コンポジタが通知する配列の名前と同じ xkeyboard-config の値である。
+fn find_layout(layouts: &[keyboard::Layout], description: &str) -> Option<(String, String)> {
+    layouts
+        .iter()
+        .find(|l| l.description == description)
+        .map(|l| (l.name.clone(), l.variant.clone()))
+}
+
+fn compile(keymap: &str) -> Option<xkbcommon::xkb::Keymap> {
+    use xkbcommon::xkb;
+    xkb::Keymap::new_from_string(
+        &xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
+        keymap.to_owned(),
+        xkb::KEYMAP_FORMAT_TEXT_V1,
+        xkb::KEYMAP_COMPILE_NO_FLAGS,
+    )
+}
+
 impl Keyboard {
     pub fn new() -> Self {
         Self {
-            base: Settings::default(),
-            sender: None,
+            backend: None,
+            layout: None,
+            link: Link::default(),
         }
     }
 
+    fn backend(&mut self) -> Result<Backend, String> {
+        self.backend
+            .get_or_insert_with(|| super::backend().map_err(|e| e.to_string()))
+            .clone()
+    }
+
     fn sender(&mut self) -> Result<&mut Sender, String> {
-        if self.sender.is_none() {
-            // 配列だけを使う（os の Linux の実装は送信できない旨のエラーを持つ）。
-            self.base = Settings {
-                error: None,
-                foreground: 0,
-                ..os::keyboard::detect()
-            };
-            let opened =
-                super::backend()
-                    .map_err(|e| e.to_string())
-                    .and_then(|backend| match backend {
-                        Backend::X11 => X11::new().map(|x| Sender::X11(Box::new(x))),
-                        Backend::Wlr => Wlr::new().map(|w| Sender::Wlr(Box::new(w))),
-                        Backend::Portal => portal::shared(None)
-                            .map_err(|e| e.to_string())
-                            .and_then(|p| {
-                                if p.keyboard() {
-                                    Ok(Sender::Portal(p))
-                                } else {
-                                    Err("the desktop portal did not allow the keyboard".into())
-                                }
-                            }),
-                    });
-            if let Err(error) = &opened {
-                logger::warn!("cannot send keys to the OS", error = error);
-            }
-            self.sender = Some(opened);
-        }
-        self.sender
-            .as_mut()
-            .unwrap()
-            .as_mut()
-            .map_err(|e| e.clone())
+        let backend = self.backend()?;
+        self.link
+            .get(Instant::now(), |since| connect(backend, since))
+    }
+
+    fn layout(&mut self) -> Option<(String, String)> {
+        let backend = self.backend().ok();
+        self.layout
+            .get_or_insert_with(|| detect_layout(backend))
+            .clone()
     }
 }
 
 impl os::keyboard::Host for Keyboard {
     fn settings(&mut self) -> Settings {
+        let layout = self.layout();
+        let base = Settings {
+            input_method: match &layout {
+                Some((name, variant)) if variant.is_empty() => format!("XKB {name}"),
+                Some((name, variant)) => format!("XKB {name}({variant})"),
+                None => "XKB unknown".into(),
+            },
+            layout,
+            ..Settings::default()
+        };
         let state = self.sender().map(|sender| match sender {
             Sender::X11(x) => x.state(),
             Sender::Wlr(_) | Sender::Portal(_) => Focus {
@@ -107,12 +227,12 @@ impl os::keyboard::Host for Keyboard {
                 own_process: focus.own_process,
                 caps_lock: focus.caps_lock,
                 num_lock: focus.num_lock,
-                ..self.base.clone()
+                ..base
             },
+            // 入力先は 0（送信不可）のままにする。
             Err(error) => Settings {
-                foreground: 0,
                 error: Some(error),
-                ..self.base.clone()
+                ..base
             },
         }
     }
@@ -165,13 +285,7 @@ impl Layout {
     /// XKB の配列（テキスト）から、最初の配列の各キーの段 0〜3 の文字を引けるようにする。同じ文字は低い段を優先する。
     pub fn parse(keymap: &str) -> Option<Self> {
         use xkbcommon::xkb;
-        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let keymap = xkb::Keymap::new_from_string(
-            &context,
-            keymap.to_owned(),
-            xkb::KEYMAP_FORMAT_TEXT_V1,
-            xkb::KEYMAP_COMPILE_NO_FLAGS,
-        )?;
+        let keymap = compile(keymap)?;
         let mut found: HashMap<u32, (u16, u32)> = HashMap::new();
         for raw in keymap.min_keycode().raw().max(8)..=keymap.max_keycode().raw() {
             let key = xkb::Keycode::new(raw);
@@ -725,6 +839,58 @@ mod tests {
         assert_eq!(shifted, [(42, true), (30, true), (30, false), (42, false)]);
         let altgr: Vec<_> = level_tap(2, 3).iter().map(|k| k.code).collect();
         assert_eq!(altgr, [42, 100, 2, 2, 100, 42]);
+    }
+
+    /// 接続に失敗した後は、`connect` が許すときだけ接続し直し、それまでは直前のエラーを返す。
+    #[test]
+    fn a_failed_link_is_retried_only_when_allowed() {
+        let mut link = Link::<u32>::default();
+        let start = Instant::now();
+        let error = link.get(start, |since| {
+            assert_eq!(since, None);
+            Some(Err("denied".into()))
+        });
+        assert_eq!(error.unwrap_err(), "denied");
+        let waited = link.get(start + RETRY, |since| {
+            assert_eq!(since, Some(RETRY));
+            None
+        });
+        assert_eq!(waited.unwrap_err(), "denied");
+        assert_eq!(*link.get(start + RETRY * 2, |_| Some(Ok(7))).unwrap(), 7);
+        // 接続した後は、接続し直さない。
+        assert_eq!(*link.get(start + RETRY * 3, |_| unreachable!()).unwrap(), 7);
+    }
+
+    /// X11 と wlroots は、間隔を空けて接続し直す。
+    #[test]
+    fn display_servers_without_dialogs_wait_before_reconnecting() {
+        for backend in [Backend::X11, Backend::Wlr] {
+            assert!(connect(backend, Some(RETRY - Duration::from_millis(1))).is_none());
+        }
+    }
+
+    #[test]
+    fn the_compositor_layout_is_looked_up_by_its_name() {
+        let keymap = r#"xkb_keymap {
+            xkb_keycodes "t" { minimum = 8; maximum = 255; <AC01> = 38; };
+            xkb_types "t" { type "ONE_LEVEL" { modifiers = none; level_name[Level1] = "Any"; }; };
+            xkb_compatibility "t" { };
+            xkb_symbols "t" { name[Group1] = "Japanese"; key <AC01> { [ a ] }; };
+        };"#;
+        assert_eq!(group_name(keymap).as_deref(), Some("Japanese"));
+        assert_eq!(group_name("not a keymap"), None);
+        let layouts = [("us", "", "English (US)"), ("jp", "", "Japanese")].map(|(n, v, d)| {
+            keyboard::Layout {
+                name: n.into(),
+                variant: v.into(),
+                description: d.into(),
+            }
+        });
+        assert_eq!(
+            find_layout(&layouts, "Japanese"),
+            Some(("jp".into(), String::new()))
+        );
+        assert_eq!(find_layout(&layouts, "Klingon"), None);
     }
 
     #[test]
