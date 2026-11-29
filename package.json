@@ -3,12 +3,7 @@
   "private": true,
   "scripts": {
     "logo:review": "node assets/animations/logo-full/review.mjs",
-    "logo:webp": "node assets/animations/logo-full/export.mjs --webp",
-    "readme:fmt": "markdownlint-cli2 --fix",
-    "readme:lint": "markdownlint-cli2"
+    "logo:webp": "node assets/animations/logo-full/export.mjs --webp"
   },
-  "packageManager": "pnpm@12.23.0",
-  "devDependencies": {
-    "markdownlint-cli2": "0.24.2"
-  }
+  "packageManager": "pnpm@12.23.0"
 }

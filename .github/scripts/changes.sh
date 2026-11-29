@@ -6,8 +6,6 @@ files=$(cat)
 # Markdown は文書なので、場所によらず判定から除く。ただし vendor/ と data/ の中はビルドが読むので残す
 # （gpui は README.md をクレートの文書として取り込み、keyboard は data/ をまるごと埋め込む）
 files=$(awk '!/\.md$/ || /(^|\/)(vendor|data)\//' <<< "$files")
-# README の図の生成スクリプトと画像は、どちらのアプリも読まないので除く
-files=$(awk '!/^assets\/license-diagram\//' <<< "$files")
 match() { if grep -qE "$1" <<< "$files"; then echo true; else echo false; fi; }
 # 呼び出し側の仕組みと改行コードの設定は、両方に影響する。
 # .github/scripts/ は含めない（それぞれのテストで確かめる。このスクリプトは changes ジョブが毎回テストする）。
