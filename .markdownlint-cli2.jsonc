@@ -1,0 +1,29 @@
+// README.md の検査と整形の設定（規約はルート AGENT.md の「README の規約」）。
+// `pnpm run readme:lint` で検査し、`pnpm run readme:fmt` で整形する
+{
+  "globs": ["**/README.md"],
+  "gitignore": true,
+  // vendor/ は上流のソースを取り込んだもので、このリポジトリでは修正しない
+  "ignores": ["apps/nyaw/vendor/**"],
+  "customRules": [
+    "./.github/markdownlint/standard-readme.mjs",
+    "./.github/markdownlint/links.mjs"
+  ],
+  // 指定のない規則は、markdownlint の既定で有効になる。以下は Google Markdown Style Guide に合わせた指定
+  "config": {
+    "MD003": { "style": "atx" },
+    "MD004": { "style": "dash" },
+    "MD007": { "indent": 4 },
+    "MD009": { "br_spaces": 0 },
+    // 80 桁の折り返しは適用しない。日本語の文の途中で改行すると、表示に空白が入る
+    "MD013": false,
+    // 見出しは、節が違っても重複させない
+    "MD024": true,
+    "MD029": { "style": "ordered" },
+    "MD030": { "ul_single": 3, "ul_multi": 3, "ol_single": 2, "ol_multi": 2 },
+    // HTML は、Markdown で表現できないロゴと図の配置に限る
+    "MD033": { "allowed_elements": ["div", "img", "p", "picture", "source"] },
+    "MD046": { "style": "fenced" },
+    "MD048": { "style": "backtick" }
+  }
+}

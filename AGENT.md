@@ -21,6 +21,55 @@
 - **各 `AGENT.md`**: 設計と規約を記載する。`docs/` には複製せず、リンクで参照する。
 - **OS と VR ランタイムの違い**: `README.md` と `docs/` では、OS や VR ランタイムによって内容が異なる事項は、事項ごとに一つの節を設け、その中で区別して記載する。特定の環境を基準にして、ほかの環境を補足として書き足さない。
 
+## README の規約
+
+`README.md` は、構成を [Standard Readme](https://github.com/RichardLitt/standard-readme/blob/main/spec.md) に、書き方を Google の [README のガイド](https://google.github.io/styleguide/docguide/READMEs.html)と [Markdown のスタイルガイド](https://google.github.io/styleguide/docguide/style.html)に合わせる。両者が異なる場合は、ルートの `README.md` では Standard Readme を優先する。
+
+リポジトリのルートで実行する。
+
+| コマンド | 内容 |
+| --- | --- |
+| `pnpm run readme:lint` | `vendor/` を除くすべての `README.md` を検査する |
+| `pnpm run readme:fmt` | 自動で直せる指摘（箇条書きの字下げ、行末の空白など）を整形する |
+| `pnpm run readme:test` | 独自の規則の判定を確かめる |
+
+設定は `.markdownlint-cli2.jsonc`、独自の規則は `.github/markdownlint/` にある。CI は `readme.yml` が同じ検査を実行する。
+
+### ルートの README の構成
+
+Standard Readme は、節の見出しを README の言語に翻訳することを要求する。節は次の順に置き、ほかの節（追加の節）は「使い方」と「API」の間に置く。
+
+| 順 | 見出し | 仕様の名前 | 扱い |
+| --- | --- | --- | --- |
+| 1 | `# nyaw` と、バナー、短い説明、長い説明 | Title など | 題名と短い説明は必須。説明には見出しを付けない |
+| 2 | 目次 | Table of Contents | 100 行以上なら必須 |
+| 3 | セキュリティ | Security | 任意 |
+| 4 | 背景 | Background | 任意 |
+| 5 | インストール | Install | 必須。コードブロックを置く。依存関係は「依存関係」の小節に書く |
+| 6 | 使い方 | Usage | 必須。「コマンドライン」の小節にコードブロックを置く |
+| 7 | （追加の節） | Extra Sections | 任意 |
+| 8 | API | API | 任意 |
+| 9 | メンテナー | Maintainers | 任意 |
+| 10 | 謝辞 | Thanks | 任意 |
+| 11 | コントリビューション | Contributing | 必須。質問の場所、PR の受け付け方、条件を書く |
+| 12 | ライセンス | License | 必須で、最後に置く。SPDX の識別子と著作権者を書く |
+
+- **短い説明**: 120 文字未満の 1 行とする。ルート `package.json` の `description` と、GitHub のリポジトリの説明に同じ文を使う。前者は検査するが、後者は検査しないため、変えるときは両方を直す。
+- **題名**: リポジトリ、フォルダ、アプリのクレートの名前（`nyaw`）にする。ルート `package.json` の `name`（`nyaw-monorepo`）は公開しない名前のため、対象にしない。
+
+### 書き方
+
+- 見出しは `#` の形式とし、1 つの文書の中で重複させない（「Windows での起動」のように、対象を含める）。
+- 箇条書きの記号は `-` とし、本文の開始位置を 4 桁にそろえる。番号は連番で書く。
+- コードブロックはバッククォートで囲み、言語を指定する。
+- リンクの文字列は、行き先が分かる語にする。画像には代替テキストを付ける。
+- HTML は、Markdown で表現できないロゴと図の配置に限る。
+- Google のガイドのうち、次の指定は適用しない。
+  - 80 桁の折り返し: 日本語の文の途中で改行すると、表示に空白が入る。
+  - `[TOC]`: GitHub が対応していないため、目次を手で書く。
+  - 見出しごとの明示的なアンカー: GitHub が見出しから作るアンカーを使う。
+  - `../` を使う相対パスの回避: 下位のディレクトリの README からの参照に必要になる。
+
 ## 共有する資産
 
 - **ロゴとアイコン**: ルートの `assets/` を正本とする。
@@ -41,6 +90,7 @@
 
 - **名前**: アプリ専用とウェブサイト専用のワークフロー名は、`nyaw`・`web` で始める。画面では「ワークフロー名 / ジョブ名」と並ぶため、ジョブ名には対象を繰り返さない。
 - **変更の判定**: `changes.yml`が変更されたファイルから対象を判定し、`ci.yml`（アプリ）と `web.yml`（ウェブサイト。Cargo の依存は取得しない）は関係するジョブだけを実行する。対象外のジョブは「スキップ」になる。`ci.yml` の `fmt` と `test` は push で実行し、PR では push の実行が検査しない内容（フォークの PR、base とのマージで内容が変わる PR）の場合にだけ実行する。Markdown は文書として判定から除く。ただし、ビルドが読む `vendor/` と `data/` の中は対象にする。`assets/license-diagram/` は、どのパッケージも読まないため除く。判定の規則は `.github/scripts/changes.sh` にあり、変えたら `bash .github/scripts/changes.test.sh` で確かめる。パッケージやそれが読むファイルを増やしたら、規則にも足す（足し忘れると検査されない）。
+- **README の検査**: `readme.yml` が、PR と `main` への push で `README.md` を検査する（規約は「README の規約」）。リンク先のファイルを移動した場合も検出するため、変更したファイルによらず実行する。
 - **ワークフローとスクリプトの検査**: `lint.yml` は、`.github/` かシェルスクリプトの変更で、actionlint、shellcheck、`.github/scripts/*.test.sh` を実行する。actionlint が誤りでないものを指摘する場合は、`.github/actionlint.yaml` に理由を添えて除外する。
 - **依存の監査**: `deny.yml` が cargo-deny で、依存の脆弱性、ライセンス、取得元を検査する（設定は `apps/nyaw/deny.toml`）。依存を変える PR と `main` への push に加え、公表される脆弱性は変化するため毎週実行する。指摘を除外する場合は、理由を設定に記載する。cargo と GitHub Actions の更新の PR は Dependabot（`.github/dependabot.yml`）が毎週作成する。npm の依存は、pnpm が cargo の依存も解決する構成のため対象にできず、手で更新する。
 - **カバレッジ**: アプリは `coverage.yml` が `main` への push で計測し、ウェブサイトは `web.yml` の単体テストが計測する。どちらも実行の概要に結果を載せる。下限は設けない。

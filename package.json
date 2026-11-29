@@ -1,9 +1,16 @@
 {
   "name": "nyaw-monorepo",
   "private": true,
+  "description": "nyaw は、VR 空間にパネルを表示して操作するオーバーレイアプリです。",
   "scripts": {
     "logo:review": "node assets/animations/logo-full/review.mjs",
-    "logo:webp": "node assets/animations/logo-full/export.mjs --webp"
+    "logo:webp": "node assets/animations/logo-full/export.mjs --webp",
+    "readme:fmt": "markdownlint-cli2 --fix",
+    "readme:lint": "markdownlint-cli2",
+    "readme:test": "node --test .github/markdownlint/standard-readme.test.mjs"
   },
-  "packageManager": "pnpm@12.23.0"
+  "packageManager": "pnpm@12.23.0",
+  "devDependencies": {
+    "markdownlint-cli2": "0.24.2"
+  }
 }
