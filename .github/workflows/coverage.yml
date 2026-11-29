@@ -53,7 +53,7 @@ jobs:
             sha256: 8d863ab2df1fb53d4f41052b3fa4627ac003d00c46a6388ce037d17472c504ef
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # 依存クレートの build.rs からトークンを遮断するため資格情報を破棄
           persist-credentials: false
@@ -116,7 +116,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-${{ runner.os }}
           path: apps/nyaw/target/coverage/

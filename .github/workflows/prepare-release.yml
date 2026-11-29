@@ -27,7 +27,7 @@ jobs:
       # release.yml をトリガーするための権限
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # リリースノート生成のために直近のタグを含む全履歴を取得
           fetch-depth: 0
