@@ -1,16 +1,17 @@
-<h1 align="center">
+<div align="center">
   <img src="assets/animations/logo-full/logo-full-light.webp" alt="nyaw" width="540">
-</h1>
+</div>
 
-<p align="center">VR オーバーレイアプリ</p>
+<p align="center"><b>シンプルな VR オーバーレイアプリ</b>🐈</p>
 
-<!-- バッジの色は、ウェブサイト（apps/web/src/styles.css）のダークテーマの surface0 と lavender -->
 <p align="center">
   <a href="https://github.com/nekochanfood/nyaw/releases/latest"><img src="https://img.shields.io/github/v/release/nekochanfood/nyaw?labelColor=414559&color=babbf1" alt="最新のリリースのバージョン"></a>
   <a href="https://github.com/nekochanfood/nyaw/releases"><img src="https://img.shields.io/github/downloads/nekochanfood/nyaw/total?labelColor=414559&color=babbf1" alt="ダウンロード数の合計"></a>
   <a href="#ライセンス"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-babbf1?labelColor=414559" alt="アプリのライセンス: GPL-3.0-or-later"></a>
   <a href="https://github.com/nekochanfood/nyaw/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/nekochanfood/nyaw/ci.yml?branch=main&label=CI&labelColor=414559" alt="アプリの CI の状態"></a>
 </p>
+
+<p align="center"><a href="https://nyaw.chanfoo.net">くわしくはこちら</a></p>
 
 ## インストール
 
