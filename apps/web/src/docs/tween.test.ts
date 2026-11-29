@@ -1,12 +1,28 @@
 import { describe, expect, it } from "vitest";
 
-import { easeOut, linear, tweenDuration } from "@/docs/tween";
+import { reachedDot } from "@/docs/dot";
+import { easeInOutCirc, lineDuration, linear, tweenDuration } from "@/docs/tween";
 
-describe("easeOut", () => {
-  it("両端は変えず、始めを速く、終わりを緩やかにする", () => {
-    expect([easeOut(0), easeOut(0.5), easeOut(1)]).toEqual([0, 0.875, 1]);
-    expect(easeOut(0.25) - easeOut(0)).toBeGreaterThan(easeOut(1) - easeOut(0.75));
-    expect(linear(0.5)).toBe(0.5);
+describe("easeInOutCirc", () => {
+  it("両端と中央は変えず、始めと終わりを緩やかにする", () => {
+    expect([easeInOutCirc(0), easeInOutCirc(0.5), easeInOutCirc(1)]).toEqual([0, 0.5, 1]);
+    expect(easeInOutCirc(0.25)).toBeCloseTo((1 - Math.sqrt(0.75)) / 2);
+    // 前半と後半は点対称
+    expect(easeInOutCirc(0.2) + easeInOutCirc(0.8)).toBeCloseTo(1);
+    expect(linear(0.25)).toBe(0.25);
+  });
+});
+
+describe("reachedDot", () => {
+  it("線の先が点の縁に届くまで、点灯しない", () => {
+    expect([0, 0.5, 0.89, 0.91, 1].map(reachedDot)).toEqual([0, 0, 0, 1, 1]);
+    expect([-1, -0.5, -0.05].map(reachedDot)).toEqual([-1, -1, 0]);
+  });
+});
+
+describe("lineDuration", () => {
+  it("移る点の数が多いほど長くし、上限を置く", () => {
+    expect([lineDuration(1), lineDuration(-2), lineDuration(20)]).toEqual([500, 620, 900]);
   });
 });
 

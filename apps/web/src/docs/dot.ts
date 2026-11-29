@@ -15,6 +15,17 @@ const SHAPES: Record<DotState, string> = {
   ahead: "scale-60 border-ctp-surface2 bg-ctp-surface2",
 };
 
+/**
+ * 線の先が点の縁に届いたとみなす、点の手前の距離（点の間隔を 1 とする）
+ */
+const DOT_REACH = 0.1;
+
+/**
+ * 線の先が `position`（整数部は点の番号。-1 は線の始まり）にあるときの、点灯している最後の点。線が届くまで
+ * 点灯させない。先に点灯させると、点が線の終わりを覆い、止まる前の緩やかな動きが見えない
+ */
+export const reachedDot = (position: number) => Math.floor(position + DOT_REACH);
+
 /** `current`（なければ -1）の位置から見た、`index` 番目の点の状態 */
 export const dotState = (index: number, current: number): DotState =>
   index === current
