@@ -15,6 +15,8 @@ roxmltree = "0.21"
 
 # Linux は D-Bus の監視で通知を取得し、通知サーバーごとの API で操作する（src/linux.rs）。zbus は media と共通。
 [target.'cfg(target_os = "linux")'.dependencies]
+# file の URI のアイコンのパス
+os.workspace = true
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(windows)'.dependencies]

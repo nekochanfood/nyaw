@@ -3,11 +3,8 @@
 
 use std::{
     collections::HashMap,
-    ffi::OsString,
     fs,
     io::Read,
-    os::unix::ffi::OsStringExt,
-    path::PathBuf,
     sync::{
         Arc,
         mpsc::{self, Receiver},
@@ -482,7 +479,7 @@ fn boolean(properties: &Properties, key: &str) -> bool {
 /// `file` の URL のジャケットのファイル内容。URL はプレイヤーが申告する値であるため、ジャケットとして読むのは
 /// `file` と `https`（[`fetch`]）だけで、どちらも大きさに上限を設ける。
 fn read_art_file(url: &str) -> Option<Vec<u8>> {
-    let path = file_path(url)?;
+    let path = os::file_uri_path(url)?;
     // FIFO やデバイスは、開くだけで待機し得るため、通常のファイルだけを読む。
     let metadata = fs::metadata(&path).ok()?;
     if !metadata.is_file() || metadata.len() > ART_MAX_BYTES {
@@ -515,27 +512,6 @@ fn fetch(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, ureq::Error> {
         .with_config()
         .limit(ART_MAX_BYTES)
         .read_to_vec()
-}
-
-/// `file://` の URL が指すパス（ホストが空か `localhost` のものに限る）。パーセントエンコードを復号する。
-fn file_path(url: &str) -> Option<PathBuf> {
-    let rest = url.strip_prefix("file://")?;
-    let path = rest.strip_prefix("localhost").unwrap_or(rest);
-    if !path.starts_with('/') {
-        return None;
-    }
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut input = path.bytes();
-    while let Some(byte) = input.next() {
-        if byte != b'%' {
-            bytes.push(byte);
-            continue;
-        }
-        let digit = |d: Option<u8>| (d? as char).to_digit(16);
-        let (high, low) = (digit(input.next())?, digit(input.next())?);
-        bytes.push((high * 16 + low) as u8);
-    }
-    Some(OsString::from_vec(bytes).into())
 }
 
 #[cfg(test)]

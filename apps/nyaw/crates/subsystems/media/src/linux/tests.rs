@@ -538,17 +538,6 @@ fn a_slow_download_does_not_delay_the_player() {
 #[test]
 fn art_is_read_only_from_files_and_https() {
     assert_eq!(
-        file_path("file:///tmp/a%20b/%E3%81%AB.png"),
-        Some(PathBuf::from("/tmp/a b/に.png"))
-    );
-    assert_eq!(
-        file_path("file://localhost/tmp/a"),
-        Some(PathBuf::from("/tmp/a"))
-    );
-    assert_eq!(file_path("file://host/tmp/a"), None);
-    assert_eq!(file_path("file:///tmp/%zz"), None);
-    assert_eq!(file_path("https://example.com/a"), None);
-    assert_eq!(
         read_art_file("file:///dev/zero"),
         None,
         "通常のファイルだけを読む"

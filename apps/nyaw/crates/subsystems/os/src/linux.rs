@@ -1,5 +1,7 @@
 //! Linux の保存先・ランタイム検出・タイマー・GPU 設定。保存先は XDG Base Directory に従う。
+use std::ffi::OsString;
 use std::io;
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 /// Linux の `sleep` は hrtimer によりナノ秒単位の精度を持つため、タイマーの精度は変更しない。
@@ -79,6 +81,28 @@ fn containing_appimage(
     // `current_exe` はシンボリックリンクを解決したパスを返すため、`appdir` も解決して比較する。
     let appdir = appdir.canonicalize().unwrap_or(appdir);
     appimage.filter(|_| exe.starts_with(appdir))
+}
+
+/// `file` の URI が指す、このマシンのパス。ホストは空か `localhost` に限り、パーセントエンコードを復号する。
+/// それ以外の URI と、復号できないものは `None`。
+pub fn file_uri_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let path = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !path.starts_with('/') {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut input = path.bytes();
+    while let Some(byte) = input.next() {
+        if byte != b'%' {
+            bytes.push(byte);
+            continue;
+        }
+        let digit = |d: Option<u8>| (d? as char).to_digit(16);
+        let (high, low) = (digit(input.next())?, digit(input.next())?);
+        bytes.push((high * 16 + low) as u8);
+    }
+    Some(OsString::from_vec(bytes).into())
 }
 
 fn env_path(key: &str) -> Option<PathBuf> {
@@ -176,6 +200,27 @@ pub fn openxr_runtime_manifest() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_uris_of_this_machine_are_decoded() {
+        for (uri, path) in [
+            ("file:///tmp/a%20b/%E3%81%AB.png", "/tmp/a b/に.png"),
+            ("file://localhost/tmp/a", "/tmp/a"),
+        ] {
+            assert_eq!(file_uri_path(uri), Some(PathBuf::from(path)), "{uri}");
+        }
+        for other in [
+            "file://host/tmp/a",
+            "file:relative",
+            "file:///tmp/%zz",
+            "file:///tmp/a%2",
+            "file:///tmp/%+1",
+            "https://example.com/a",
+            "/tmp/a",
+        ] {
+            assert_eq!(file_uri_path(other), None, "{other}");
+        }
+    }
 
     #[test]
     fn locale_maps_to_the_known_languages() {

@@ -8,8 +8,6 @@ mod store;
 mod tests;
 
 use std::collections::HashMap;
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, SystemTime};
 
@@ -434,22 +432,8 @@ fn object_path(app: &str) -> Option<String> {
 
 /// アイコンの指定（アイコン名、絶対パス、`file` の URI）を、アイコン名かパスにする。
 fn local_path(icon: &str) -> Option<String> {
-    let Some(rest) = icon.strip_prefix("file://") else {
+    if !icon.starts_with("file://") {
         return Some(icon.to_owned());
-    };
-    // ホスト名のない、このマシンのファイルだけを読む。
-    if !rest.starts_with('/') {
-        return None;
     }
-    let mut bytes = Vec::with_capacity(rest.len());
-    let mut input = rest.bytes();
-    while let Some(byte) = input.next() {
-        if byte != b'%' {
-            bytes.push(byte);
-            continue;
-        }
-        let hex = [input.next()?, input.next()?];
-        bytes.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
-    }
-    OsString::from_vec(bytes).into_string().ok()
+    os::file_uri_path(icon)?.into_os_string().into_string().ok()
 }
