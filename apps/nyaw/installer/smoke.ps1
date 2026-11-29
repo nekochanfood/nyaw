@@ -1,0 +1,63 @@
+# インストーラーを導入して nyaw の起動を確認し、アンインストールする（.github/workflows の windows.yml と release.yml）。
+# 引数: インストーラーのあるディレクトリ。システムを変更するため、使い捨ての環境で実行する
+param([Parameter(Mandatory)][string]$Dist)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$setup = @(Get-ChildItem -Path $Dist -Filter 'nyaw-*-setup.exe')
+if ($setup.Count -ne 1) { throw "expected exactly one nyaw-*-setup.exe in $Dist" }
+
+$work = Join-Path ([IO.Path]::GetTempPath()) "nyaw-smoke-$PID"
+$app = Join-Path $work 'app'
+New-Item -ItemType Directory -Force $work | Out-Null
+
+# 終了を待ち、正常に終了しなければ失敗にする
+function Invoke-Checked([string]$Path, [string[]]$Arguments) {
+    $process = Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru
+    # ハンドルを先に取得しないと、終了後に ExitCode を読めない
+    $null = $process.Handle
+    if (-not $process.WaitForExit(180000)) {
+        $process.Kill()
+        throw "$Path did not finish"
+    }
+    if ($process.ExitCode -ne 0) { throw "$Path exited with $($process.ExitCode)" }
+}
+
+Write-Host '== install'
+Invoke-Checked $setup[0].FullName @(
+    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
+    "/DIR=`"$app`"", "/LOG=`"$(Join-Path $work 'setup.log')`""
+)
+$files = 'nyaw.exe', 'phonon.dll', 'steamaudio-THIRDPARTY.md',
+    'LICENSE-GPL', 'LICENSE-EXCEPTION', 'LICENSE-BRAND', 'LICENSE-MIT', 'LICENSE-APACHE'
+foreach ($file in $files) {
+    if (-not (Test-Path (Join-Path $app $file))) { throw "$file was not installed" }
+}
+
+# エミュレーターは自分では終了しないため、30 秒間動き続ければ成功とする。
+# ランナーには音声の出力デバイスがないが、Steam Audio の読み込みはデバイスを開く前に行う
+Write-Host '== emulator'
+$env:LOCALAPPDATA = Join-Path $work 'localappdata'
+$nyaw = Start-Process -FilePath (Join-Path $app 'nyaw.exe') -ArgumentList '--novr' -PassThru
+$null = $nyaw.Handle
+$exited = $nyaw.WaitForExit(30000)
+if (-not $exited) {
+    $nyaw.Kill()
+    $nyaw.WaitForExit()
+}
+$log = Join-Path $env:LOCALAPPDATA 'nyaw\logs\nyaw.log'
+if (-not (Test-Path $log)) { throw 'nyaw did not write a log' }
+$text = Get-Content -Raw $log
+Write-Host $text
+if ($exited) { throw "nyaw exited with $($nyaw.ExitCode)" }
+if ($text -match 'panic') { throw 'nyaw panicked' }
+if ($text -notmatch 'audio output state') { throw 'the audio thread did not start' }
+if ($text -match 'steam audio unavailable') { throw 'Steam Audio was not loaded' }
+
+Write-Host '== uninstall'
+Invoke-Checked (Join-Path $app 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+# アンインストーラーは自身の複製に処理を引き継いで終了するため、削除の完了を待つ
+$installed = Join-Path $app 'nyaw.exe'
+for ($i = 0; $i -lt 60 -and (Test-Path $installed); $i++) { Start-Sleep -Seconds 1 }
+if (Test-Path $installed) { throw 'uninstalling did not remove nyaw.exe' }
+Write-Host 'ok'
