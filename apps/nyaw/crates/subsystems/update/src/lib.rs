@@ -130,9 +130,26 @@ fn loopback(url: String) -> Option<String> {
     (!port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())).then_some(url)
 }
 
+/// 更新の取得元。リリース一覧と、そこから取得するアセットの配布形式を組にする。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Feed {
+    url: String,
+    package: Package,
+}
+
+impl Feed {
+    /// 実行中のビルドの取得元。配布物から起動していないビルド（`cargo build` の成果物など）は `None` であり、更新できない。
+    pub fn installed() -> Option<Self> {
+        Package::current().map(|package| Self {
+            url: releases_url(),
+            package,
+        })
+    }
+}
+
 /// リリース一覧を返す GitHub API の URL。リポジトリは、配布物の更新情報（[`UpdateInfo`]）があればその値、
 /// なければ Cargo.toml の `repository` とする。環境変数 `NYAW_UPDATE_URL` にループバックの URL があれば、その値を返す。
-pub fn releases_url() -> String {
+fn releases_url() -> String {
     if let Some(url) = std::env::var(URL_OVERRIDE).ok().and_then(loopback) {
         return url;
     }
@@ -148,13 +165,13 @@ fn github_releases(repository: &str) -> String {
     format!("https://api.github.com/repos/{repository}/releases?per_page=30")
 }
 
-/// 一覧 `url` のリリースを取得する（どれを推奨するかは呼び出し側が決める）。ネットワークアクセスを伴うため別スレッドで呼び出す。
-pub fn check(url: &str, package: Package) -> Result<Vec<Release>, String> {
+/// `feed` のリリースを取得する（どれを推奨するかは呼び出し側が決める）。ネットワークアクセスを伴うため別スレッドで呼び出す。
+pub fn check(feed: &Feed) -> Result<Vec<Release>, String> {
     let mut response = agent(LIST_TIMEOUT)
-        .get(url)
+        .get(&feed.url)
         .header("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| format!("cannot reach {url}: {e}"))?;
+        .map_err(|e| format!("cannot reach {}: {e}", feed.url))?;
     let mut body = Vec::new();
     response
         .body_mut()
@@ -165,7 +182,7 @@ pub fn check(url: &str, package: Package) -> Result<Vec<Release>, String> {
     if body.len() as u64 > MAX_LIST {
         return Err(format!("the release list is larger than {MAX_LIST} bytes"));
     }
-    parse_releases(&body, package)
+    parse_releases(&body, feed.package)
 }
 
 /// `release` のインストーラーを `dir` にダウンロードし、サイズと SHA-256 を検証する。ダウンロード済みバイト数を `progress` に書き込む。

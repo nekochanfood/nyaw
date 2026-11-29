@@ -13,7 +13,7 @@ use kernel::UpdateChannel;
 use kernel::subsystems::update;
 use ui::PanelControl;
 
-pub use update::{Installer, Package, Release, start_installer};
+pub use update::{Feed, Installer, Release, start_installer};
 
 // `VERSION`（表示用バージョン。`2026.0.1-beta.1` など）と `BUILD`（ビルド番号 = HEAD までのコミット数）。build.rs が生成する。
 include!(concat!(env!("OUT_DIR"), "/version.rs"));
@@ -36,12 +36,10 @@ const NOT_PACKAGED: &str = "this build was not installed from a release package"
 
 /// 更新の状態（GPUI のグローバル）。ダッシュボードのボタンと設定のアップデート画面が同一インスタンスを参照する。
 pub struct Updater {
-    /// 比較元（現在実行中のビルド）・一覧の URL・ダウンロード先・インストーラーの実行方法。テストが差し替える。
-    /// 一覧の URL が空であれば、更新を確認しない（配布物から起動していないビルド）。
+    /// 比較元（現在実行中のビルド）・取得元・ダウンロード先・インストーラーの実行方法。テストが差し替える。
     pub build: u32,
-    pub source: String,
-    /// 取得するアセットの配布形式（実行中のビルドの形式）。
-    pub package: Package,
+    /// `None` であれば更新を確認しない（配布物から起動していないビルド）。
+    pub feed: Option<Feed>,
     pub dir: PathBuf,
     pub launch: fn(&Path, &Installer) -> Result<(), String>,
     /// 最後に確認したリリース一覧（チャンネル不問）。推奨リリースは [`latest`] が現在のチャンネルで選択するため、
@@ -58,16 +56,9 @@ pub struct Updater {
 
 impl Default for Updater {
     fn default() -> Self {
-        let package = Package::current();
         Self {
             build: BUILD,
-            // 配布物から起動していないビルドは一覧を参照しない（[`check_now`] がエラーとして表示する）。
-            source: match package {
-                Some(_) => update::releases_url(),
-                None => String::new(),
-            },
-            // 一覧を差し替えるテストは、どの OS でも同じアセットを使えるようインストーラーの形式とする。
-            package: package.unwrap_or(Package::WindowsSetup),
+            feed: Feed::installed(),
             dir: update::download_dir(),
             launch: update::run_installer,
             found: Vec::new(),
@@ -117,16 +108,15 @@ pub fn check_now(cx: &mut App) {
     if !matches!(u.step, Step::Idle) {
         return;
     }
-    if u.source.is_empty() {
+    let Some(feed) = u.feed.clone() else {
         u.error = Some(NOT_PACKAGED.into());
         return;
-    }
+    };
     u.step = Step::Checking;
     u.error = None;
-    let (url, package) = (u.source.clone(), u.package);
     let task = cx
         .background_executor()
-        .spawn(async move { update::check(&url, package) });
+        .spawn(async move { update::check(&feed) });
     cx.spawn(async move |cx| {
         let result = task.await;
         cx.update(|cx| {
@@ -215,8 +205,8 @@ pub fn update_headless(
     channel: UpdateChannel,
     relaunch: Vec<String>,
 ) -> Result<Option<Release>, String> {
-    let package = Package::current().ok_or(NOT_PACKAGED)?;
-    let found = update::check(&update::releases_url(), package)?;
+    let feed = Feed::installed().ok_or(NOT_PACKAGED)?;
+    let found = update::check(&feed)?;
     let Some(release) = newest(&found, BUILD, channel) else {
         return Ok(None);
     };

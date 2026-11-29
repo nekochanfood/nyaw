@@ -27,7 +27,7 @@
 
 ## 更新プロセスの進行
 
-更新は、実行中のビルドの配布形式（`Package::current`）のアセットを適用する。配布物から起動していないビルド（Linux の `cargo build` の成果物など）では、既定のリリース一覧の URL を空にし、`check_now` は一覧を参照せずに「このビルドはリリースの配布物から導入されていない」旨のエラーを設定する。テストは一覧の URL を差し替えるため、どの OS でも同じ手順を検証できる。
+更新は、`update` サブシステムが示す実行中のビルドの取得元（`Feed::installed`）から、同じ配布形式のアセットを適用する。配布物から起動していないビルド（Linux の `cargo build` の成果物など）には取得元がなく、`check_now` は「このビルドはリリースの配布物から導入されていない」旨のエラーを設定する。テストは取得元を差し替えるため、どの OS でも同じ手順を検証できる。
 
 1. **リリースの確認 (`check_now`)**:
    - バックグラウンドスレッドで GitHub API（`GET /repos/<owner>/<repo>/releases?per_page=30`）を呼び出す。
@@ -53,7 +53,7 @@ Updater;                 // GPUI グローバルリソース（進捗状態の�
 check_now(cx);           // リリース確認の開始（別スレッド）
 install(cx);             // ダウンロードと適用（ユーザーの操作時のみ）
 update_headless(..);     // 画面を起動せずに確認から適用まで行う（--update）
-Package; Release; Installer; start_installer; // update サブシステムの再エクスポート
+Feed; Release; Installer; start_installer; // update サブシステムの再エクスポート
 ```
 
 ## テスト手法

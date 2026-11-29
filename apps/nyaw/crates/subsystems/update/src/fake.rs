@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
 
+use crate::{Feed, Package, Release, parse_releases};
+
 /// サーバーが返すファイル（パス → 内容）。テスト中に差し替え可能。
 pub type Files = Arc<Mutex<HashMap<String, Vec<u8>>>>;
 
@@ -98,6 +100,20 @@ pub fn varied(base: &str) -> Vec<u8> {
         ),
     ]))
     .unwrap()
+}
+
+/// `base`（[`serve`] の URL）の `/releases` を一覧とする取得元。テストがどの OS でも同じアセットを使えるよう、
+/// Windows のインストーラーを対象にする。
+pub fn feed(base: &str) -> Feed {
+    Feed {
+        url: format!("{base}/releases"),
+        package: Package::WindowsSetup,
+    }
+}
+
+/// [`varied`] の一覧を [`feed`] と同じ配布形式で読み取ったリリース。
+pub fn releases(base: &str) -> Vec<Release> {
+    parse_releases(&varied(base), Package::WindowsSetup).unwrap()
 }
 
 /// ローカル HTTP サーバー（ループバック）を起動し、その URL を返す。`files` のパスを返し、他は 404。

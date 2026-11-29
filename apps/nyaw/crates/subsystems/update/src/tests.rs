@@ -227,7 +227,7 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn downloads_and_verifies_the_installer() {
     let (base, files) = fixture();
-    let found = check(&format!("{base}/releases"), Package::WindowsSetup).unwrap();
+    let found = check(&fake::feed(&base)).unwrap();
     let release = found
         .into_iter()
         .find(|r| r.build == 655)
@@ -269,9 +269,6 @@ fn downloads_and_verifies_the_installer() {
     );
     assert!(!path.exists());
     files.lock().unwrap().clear();
-    assert!(
-        check(&format!("{base}/releases"), Package::WindowsSetup).is_err(),
-        "404"
-    );
+    assert!(check(&fake::feed(&base)).is_err(), "404");
     let _ = fs::remove_dir_all(dir);
 }

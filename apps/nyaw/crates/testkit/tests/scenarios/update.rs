@@ -27,8 +27,8 @@ const BODY_SHA256: &str = "9f7d203d2e9d47df255d63188d247ec305d7f3f9d40b9f1270574
 /// A loopback "GitHub": `/releases` lists an older build (650) and a newer one (655, with release notes), each build
 /// number in the hidden note the release workflow appends, and the newer one's installer is downloadable. A pre-release
 /// (660) is newer still, for the Nightly channel only.
-/// Returns the list's URL.
-fn github() -> String {
+/// Returns the list as the updater's feed.
+fn github() -> updater::Feed {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let notes = "## What's Changed\\n* feat: updates by @someone in https://github.com/nekochanfood/nyaw/pull/83\\n* fix: **bold** and `code`\\n\\n<!-- nyaw-build: 655 -->";
@@ -80,7 +80,7 @@ fn github() -> String {
             let _ = stream.write_all(&body);
         }
     });
-    format!("{base}/releases")
+    update::fake::feed(&base)
 }
 
 static LAUNCHED: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -96,13 +96,13 @@ fn launch(path: &Path, _: &updater::Installer) -> Result<(), String> {
 fn check_shows_the_new_release_with_its_notes_and_installs_only_on_request(
     cx: &mut TestAppContext,
 ) {
-    let source = github();
+    let feed = Some(github());
     let dir = std::env::temp_dir().join(format!("nyaw-e2e-update-{}", std::process::id()));
     let download_dir = dir.clone();
     let mut kit = NoVrKit::new(cx, move |_, cx| {
         cx.set_global(updater::Updater {
             build: 650,
-            source,
+            feed,
             dir: download_dir,
             launch,
             ..Default::default()
@@ -167,11 +167,11 @@ fn check_shows_the_new_release_with_its_notes_and_installs_only_on_request(
 /// checking again, and is saved in the settings.
 #[gpui::test]
 fn the_channel_decides_whether_pre_releases_are_offered(cx: &mut TestAppContext) {
-    let source = github();
+    let feed = Some(github());
     let mut kit = NoVrKit::new(cx, move |_, cx| {
         cx.set_global(updater::Updater {
             build: 655,
-            source,
+            feed,
             ..Default::default()
         });
         Settings::new(0)

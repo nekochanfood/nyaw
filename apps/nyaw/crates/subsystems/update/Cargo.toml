@@ -3,11 +3,11 @@ name = "update"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# リリース一覧の URL（`releases_url`）はこのリポジトリから作る
+# リリース一覧の URL はこのリポジトリから作る
 repository.workspace = true
 
 [features]
-# ループバックの「GitHub」（`update::fake`）。updater のテストが使う
+# ループバックの「GitHub」（`update::fake`）。updater と testkit のテストが使う
 test-support = []
 
 [dependencies]

@@ -8,9 +8,7 @@ use update::fake::{self, fixture};
 
 #[test]
 fn the_newest_build_above_ours_wins_whatever_the_version_says() {
-    let releases =
-        update::parse_releases(&fake::varied("https://example.com"), Package::WindowsSetup)
-            .unwrap();
+    let releases = fake::releases("https://example.com");
     let newer = |build| newest(&releases, build, UpdateChannel::Nightly).map(|r| r.version);
     assert_eq!(newer(650).as_deref(), Some("2026.0.1-patch.2"));
     assert_eq!(
@@ -54,7 +52,7 @@ fn check_then_install_quits_for_the_installer(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Updater {
             build: 650,
-            source: format!("{base}/releases"),
+            feed: Some(fake::feed(&base)),
             dir: dir.clone(),
             launch: fake_launch,
             ..Default::default()
@@ -129,10 +127,10 @@ fn reveal_is_taken_once(cx: &mut gpui::TestAppContext) {
 
 /// 配布物から起動していないビルドでは、一覧を参照せずに、確認できない理由をエラーとして示す。
 #[gpui::test]
-fn without_a_source_checking_reports_that_updates_are_unavailable(cx: &mut gpui::TestAppContext) {
+fn without_a_feed_checking_reports_that_updates_are_unavailable(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
         cx.set_global(Updater {
-            source: String::new(),
+            feed: None,
             ..Default::default()
         });
         check_now(cx);
