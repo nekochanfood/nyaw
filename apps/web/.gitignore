@@ -5,3 +5,4 @@ dist/
 src/tokens.css
 test-results/
 playwright-report/
+coverage/

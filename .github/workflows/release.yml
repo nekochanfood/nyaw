@@ -209,16 +209,14 @@ jobs:
           toolchain: 1.100.1
       # rust-cache はインストール済みの全バージョンをキーに含める。runner の stable を残すと、runner の更新でキーが変わる
       - run: rustup toolchain uninstall stable
-      - id: cache
-        uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/nyaw
           # キャッシュ保存は main ブランチに限定
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # タグがない場合の目的はキャッシュの作成だけであるため、キャッシュヒット時はビルドを省略する。
+      # main への push では、配布物を作らない場合もビルドする。リリースビルドの失敗をマージの時点で検出し、キャッシュも作成する。
       # ライセンス一覧生成のため、開発用依存パッケージを含む全ソースをオフラインビルド前に先行フェッチする
-      - if: env.TAG != '' || steps.cache.outputs.cache-hit != 'true'
-        run: |
+      - run: |
           cargo fetch --locked
           cargo build --release
       # Inno Setup コンパイラ（iscc）の環境確認とセットアップ

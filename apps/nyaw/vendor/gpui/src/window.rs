@@ -9499,9 +9499,11 @@ mod tests {
             let scale = window.scale_factor();
             let original_mask = window.content_mask();
             let original_opacity = window.element_opacity();
-            let mask = ContentMask {
-                bounds: Bounds::from_corners(point(px(4.), px(10.)), point(px(16.), px(12.))),
-            };
+            // NYAW: `ContentMask` has more fields here.
+            let mask = ContentMask::from_bounds(Bounds::from_corners(
+                point(px(4.), px(10.)),
+                point(px(16.), px(12.)),
+            ));
             let style = UnderlineStyle {
                 thickness: px(2.),
                 color: Some(hsla(0.25, 0.5, 0.75, 0.5)),
@@ -9644,12 +9646,11 @@ mod tests {
             canvas(
                 |_, _, _| {},
                 move |_, _, window, _| {
-                    window.content_mask_stack.push(ContentMask {
-                        bounds: Bounds::from_corners(
-                            point(px(-1000.), px(-1000.)),
-                            point(px(1000.), px(1000.)),
-                        ),
-                    });
+                    // NYAW: `ContentMask` has more fields here.
+                    window.content_mask_stack.push(ContentMask::from_bounds(Bounds::from_corners(
+                        point(px(-1000.), px(-1000.)),
+                        point(px(1000.), px(1000.)),
+                    )));
                     paint(window);
                     window.content_mask_stack.pop();
                 },

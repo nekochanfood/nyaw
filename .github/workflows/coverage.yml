@@ -1,0 +1,124 @@
+name: nyaw Coverage
+
+# アプリのテストのカバレッジを計測し、実行の概要とアーティファクトに残す（cargo-llvm-cov）。
+# 計測だけで下限は設けず、公開の条件にもしない。計測付きのビルドは時間がかかるため、main への push、
+# このファイルを変える PR、手動の実行に限る。ウェブサイトのカバレッジは web.yml の test が計測する
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/coverage.yml
+      - apps/nyaw/**
+      - "!**/*.md"
+  pull_request:
+    paths:
+      - .github/workflows/coverage.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # ワークスペースのテストは空間音響（phonon）を使用しない
+  NYAW_SKIP_PHONON: "1"
+  CARGO_LLVM_COV_VERSION: 0.9.2
+  # Linux のビルドに必要な開発パッケージ（ci.yml の LINUX_PACKAGES と揃える）
+  LINUX_PACKAGES: >-
+    libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev libpipewire-0.3-dev libx11-dev libxkbcommon-dev
+
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/nyaw
+
+jobs:
+  coverage:
+    timeout-minutes: 60
+    strategy:
+      # 片方の OS が失敗しても、もう片方の結果は出す
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            archive: cargo-llvm-cov-x86_64-pc-windows-msvc.tar.gz
+            sha256: 5525084e4f6a4fa771c1055e6d260a7cee40939f0f624265e92c16bffb777956
+          - os: ubuntu-latest
+            archive: cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz
+            sha256: 8d863ab2df1fb53d4f41052b3fa4627ac003d00c46a6388ce037d17472c504ef
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 依存クレートの build.rs からトークンを遮断するため資格情報を破棄
+          persist-credentials: false
+      # テストが必要とするもの（ci.yml の test ジョブと同じ）
+      - if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES mesa-vulkan-drivers dbus
+          install -d -m 700 "$RUNNER_TEMP/xdg-runtime"
+          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg-runtime" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: llvm-tools-preview
+      # rust-cache はインストール済みの全バージョンをキーに含める。runner の stable を残すと、runner の更新でキーが変わる
+      - run: rustup toolchain uninstall stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/nyaw
+          prefix-key: v0-coverage
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install cargo-llvm-cov
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$ARCHIVE" \
+            "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v$CARGO_LLVM_COV_VERSION/$ARCHIVE"
+          echo "$SHA256  $ARCHIVE" | sha256sum --check --quiet
+          tar -xzf "$ARCHIVE"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cygpath -w "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          else
+            echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          fi
+      - run: cargo llvm-cov --locked --workspace --no-fail-fast --no-report
+      # テストが失敗しても、実行できた範囲の結果を残す
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p target/coverage
+          # report はパッケージを指定しないと、ルートのパッケージだけを対象にするため、ワークスペースの全パッケージを指定する。
+          # Windows の jq は行末に CR を出力する
+          names=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[].name' | tr -d '\r')
+          packages=()
+          for name in $names; do packages+=(-p "$name"); done
+          cargo llvm-cov report "${packages[@]}" --lcov --output-path target/coverage/lcov.info
+          cargo llvm-cov report "${packages[@]}" --summary-only | tee target/coverage/summary.txt
+          # 対象が一部のパッケージに限られた結果を、全体の値として残さない
+          if ! grep -qE 'crates[\\/]' target/coverage/summary.txt; then
+            echo "::error::the report does not cover the workspace crates"
+            exit 1
+          fi
+          {
+            echo '### アプリのテストのカバレッジ（${{ runner.os }}）'
+            echo '```'
+            cat target/coverage/summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ runner.os }}
+          path: apps/nyaw/target/coverage/
+          if-no-files-found: error
+          overwrite: true

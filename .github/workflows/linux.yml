@@ -11,7 +11,7 @@ on:
         type: string
         default: ''
       cache-only:
-        description: ビルドキャッシュの作成のみを行い、配布物は作成しない
+        description: 配布物を作成せず、リリースビルドの確認とキャッシュの作成だけを行う
         type: boolean
         default: false
   push:
@@ -113,16 +113,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
-      - id: cache
-        uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/nyaw
           # ci.yml の ubuntu のジョブとはシステムのライブラリが異なるため、キャッシュを分ける
           prefix-key: v0-linux-packages-${{ matrix.distro }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # ライセンス一覧生成のため、開発用依存パッケージを含む全ソースをオフラインビルド前に先行フェッチ
-      - if: ${{ !inputs.cache-only || steps.cache.outputs.cache-hit != 'true' }}
-        run: |
+      # 配布物を作らない場合もビルドする。リリースビルドの失敗を main へのマージの時点で検出し、キャッシュも作成する。
+      # ライセンス一覧生成のため、開発用依存パッケージを含む全ソースをオフラインビルド前に先行フェッチする
+      - run: |
           cargo fetch --locked
           cargo build --release
       - if: ${{ !inputs.cache-only }}

@@ -21,6 +21,8 @@ check true true .github/workflows/changes.yml
 # CI の補助スクリプトは、それぞれのテストで確かめる（判定の規則は changes ジョブが毎回テストする）
 check false false .github/scripts/triage.sh .github/scripts/triage.test.sh .github/workflows/triage.yml
 check false false .github/scripts/changes.sh .github/scripts/changes.test.sh
+# vendor のテストの手順は、アプリのテストで確かめる
+check true false .github/scripts/vendor-tests.sh
 check true true apps/web/package.json apps/nyaw/src/main.rs
 check false false README.md AGENT.md .github/workflows/release.yml
 # 文書だけの変更は、アプリやウェブサイトのディレクトリの中でも検査しない
