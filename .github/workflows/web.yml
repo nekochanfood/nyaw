@@ -49,6 +49,15 @@ jobs:
           sed -i '/^cargo:/,/enabled:/s/enabled: true/enabled: false/' pnpm-workspace.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter web run ${{ matrix.task }}
+      # 単体テストのカバレッジを実行の概要に載せる（計測だけで、下限は設けない）
+      - if: matrix.task == 'test'
+        run: |
+          {
+            echo '### web の単体テストのカバレッジ'
+            echo '```'
+            cat apps/web/coverage/coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # E2E テスト（apps/web/e2e/）。ビルドしたサイトを配信し、Chromium、Firefox、WebKit（モバイルを含む）で確かめる
   e2e:
