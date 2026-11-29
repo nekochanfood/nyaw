@@ -1,12 +1,13 @@
 //! 効果音の要求。部品は「何が起きたか」（[`Cue`]）をウィンドウに登録するだけで、どの音をどこから再生するかは関知しない。
-//! UI 層が入力配送直後に [`take`] で取り出し、そのパネルのスピーカーへ渡す（`ui::cue`）。
-//! 新しい種類は [`Cue`] に追加する。音の割り当て（`ui::cue::sound`）が網羅 `match` のため、追加漏れはビルドエラーになる。
+//! フレームループが入力配送の直後に [`take`] で取り出し、そのパネルのスピーカーへ渡す。音の割り当てはアプリが持つ
+//! （nyaw では `ui::cue`）。
+//! 新しい種類は [`Cue`] に追加する。nyaw の割り当て（`ui::cue::sound`）は網羅 `match` のため、追加漏れはビルドエラーになる。
 
 use std::{collections::HashMap, time::Duration, time::Instant};
 
 use gpui::{App, Pixels, Point, SharedString, Window, WindowId};
 
-use crate::components::TooltipSource;
+use crate::InputSource;
 
 /// 効果音の種別。
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -88,7 +89,7 @@ pub fn begin_hover(window: &Window, hand: u8, cx: &mut App) {
 /// 要素 `id` をポインタが指していることを通知する（入力のたびに呼んでよい）。新規進入時のみ [`Cue::Hover`] を要求する。
 pub fn hover(id: &SharedString, window: &Window, cx: &mut App) {
     let w = window.window_handle().window_id();
-    let source = cx.default_global::<TooltipSource>();
+    let source = cx.default_global::<InputSource>();
     // 配送完了後の GPUI の通知には、どのハンドが移動したかの情報がない。
     if source.0.is_none() && source.1.contains(&w) {
         return;

@@ -10,12 +10,13 @@ license = "GPL-3.0-or-later"
 # 部品（Components）・アイコン・テーマのグローバル等、GPUI で描画するもの。
 # 無効にすると値（Constants）と動き（animation）のみとなり、GPUI に依存しない。
 default = ["gpui"]
-gpui = ["dep:gpui", "dep:pulldown-cmark", "dep:unicode-segmentation", "dep:lottie", "dep:image", "dep:logger"]
+gpui = ["dep:gpui", "dep:requests", "dep:pulldown-cmark", "dep:unicode-segmentation", "dep:lottie", "dep:image", "dep:logger"]
 
 [dependencies]
 palette = "0.7"
 animation.workspace = true
 metrics.workspace = true
+requests = { workspace = true, optional = true }
 gpui = { workspace = true, features = ["test-support"], optional = true }
 unicode-segmentation = { version = "1.13", optional = true }
 # リリースノート等の Markdown 描画に使用（components::markdown）。

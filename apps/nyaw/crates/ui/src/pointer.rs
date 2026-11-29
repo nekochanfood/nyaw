@@ -313,11 +313,11 @@ pub fn dispatch_input(
             .retain(|&(window, hand), _| window != id || hand != source);
         design::cue::begin_hover(window, source, cx);
     }
-    let context = cx.default_global::<design::components::TooltipSource>();
+    let context = cx.default_global::<design::components::InputSource>();
     context.0 = Some(source);
     context.1.insert(window.window_handle().window_id());
     window.dispatch_event(input, cx);
-    cx.default_global::<design::components::TooltipSource>().0 = None;
+    cx.default_global::<design::components::InputSource>().0 = None;
     cue::flush(panel, window, cx);
     link::flush(panel, window, cx);
 }
