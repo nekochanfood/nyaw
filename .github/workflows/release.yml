@@ -14,8 +14,16 @@ on:
     types: [published]
   push:
     branches: [main]
-    # インストーラーの内容に関わる変更だけで実行する（版上げの PR は apps/nyaw/Cargo.toml を変える）
-    paths: [apps/nyaw/**, assets/**, .github/workflows/release.yml]
+    # インストーラーの内容に関わる変更だけで実行する（版上げの PR は apps/nyaw/Cargo.toml を変える）。
+    # 文書（Markdown）は除き、ビルドが読む vendor/ と data/ の中は含める（.github/scripts/changes.sh と同じ規則）。
+    # 後ろに書いた指定が優先される
+    paths:
+      - apps/nyaw/**
+      - assets/**
+      - "!**/*.md"
+      - apps/nyaw/vendor/**
+      - apps/nyaw/**/data/**
+      - .github/workflows/release.yml
   # チャネル名を指定して実行するとプレリリースを発行する。空欄の場合はインストーラーのビルド・アーティファクト保存のみを行う
   workflow_dispatch:
     inputs:
