@@ -10,10 +10,15 @@ pub mod notification;
 mod panel_window;
 pub mod prefs;
 mod quit;
+mod root;
+mod shell;
 pub mod swipe;
 pub mod tour;
 pub use panel_window::{open_panel_window, panel_window_options, render_image};
 pub use quit::{QuitDialog, quit_dialog};
+pub use root::PanelRoot;
+use shell::shell;
+pub use shell::{Bar, Shell, set_shell};
 
 use std::{
     collections::HashMap,
@@ -21,9 +26,9 @@ use std::{
 };
 
 use gpui::{
-    AnyView, AnyWindowHandle, App, Context, Entity, MouseButton, MouseDownEvent, MouseExitEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollWheelEvent,
-    TouchPhase, Window, div, prelude::*, px, rgb,
+    AnyElement, AnyView, AnyWindowHandle, App, Context, Entity, MouseButton, MouseDownEvent,
+    MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta,
+    ScrollWheelEvent, TouchPhase, Window, div, prelude::*, px, rgb,
 };
 use kernel::subsystems::input::ClickButton;
 use kernel::vr::{Hand, Quat, Vec3};
@@ -31,13 +36,13 @@ use kernel::{
     Anchor, Device, Kernel, PanelCommand, PanelId, PanelStatus, Pointer, PointerEvent, PointerMode,
     Pose, Request, Setting, Settings, Vec2, VrBackend,
 };
-use preferences::{Language, ThemeMode};
 use profiler::{Profiler, ProfilerView, Stages};
 
 mod attach;
 mod control;
 mod drag;
 mod nav_bar;
+mod nyaw;
 mod pointer;
 mod profiler_panel;
 mod run;
@@ -46,6 +51,7 @@ mod spec;
 pub use control::*;
 pub use drag::*;
 pub use nav_bar::*;
+pub use nyaw::*;
 pub use pointer::*;
 use profiler_panel::*;
 pub use run::*;

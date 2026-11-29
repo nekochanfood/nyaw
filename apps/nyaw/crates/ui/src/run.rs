@@ -1,5 +1,7 @@
 //! フレームループ（[`run`] / [`pump`]）: カーネルを進行させ、パネルウィンドウの開閉を管理し、入力を配送して描画を読み戻す。
 
+use requests::{InputSource, Motion, tooltip::Tooltips};
+
 use super::*;
 
 /// ホバーのみの入力で再描画する間隔の下限（約 40Hz）。
@@ -7,9 +9,9 @@ const HOVER_REDRAW: Duration = Duration::from_millis(25);
 /// 再描画しても画像が変わらないパネルの再描画間隔の上限（時計の分の切り替わりはこの遅延で視認可能）。
 const IDLE_MAX: Duration = Duration::from_secs(1);
 
-/// ウィンドウごとのツールチップ要求（[`design::components::Tooltips`]）を、パネルを指している手に振り分け、
+/// ウィンドウごとのツールチップ要求（[`Tooltips`]）を、パネルを指している手に振り分け、
 /// 手ごとの向き（[`Kernel::tooltip_anchor`]）とともに [`PanelControl`] へ書き込む。変更があれば `true` を返す（ツールチップを再描画する）。
-/// 全体設定でツールチップが無効の場合は振り分けない。入力配送後に毎フレーム呼び出す。本番と testkit で共通。
+/// アプリがツールチップを表示しない場合（[`Shell::tooltips_shown`]）は振り分けない。入力配送後に毎フレーム呼び出す。本番と testkit で共通。
 pub fn sync_tooltips<B: VrBackend>(
     kernel: &Kernel<B>,
     bridges: &HashMap<(PanelId, Hand), PointerBridge>,
@@ -17,11 +19,11 @@ pub fn sync_tooltips<B: VrBackend>(
     cx: &mut App,
 ) -> bool {
     let windows: Vec<_> = windows.into_iter().collect();
-    let shown = preferences::get(cx).tooltips;
-    cx.default_global::<design::components::InputSource>()
+    let shown = shell(cx).tooltips_shown(cx);
+    cx.default_global::<InputSource>()
         .1
         .retain(|id| windows.iter().any(|(_, window)| window == id));
-    let requests = cx.default_global::<design::components::Tooltips>();
+    let requests = cx.default_global::<Tooltips>();
     requests.drop_stale();
     let mut tooltip = HashMap::new();
     for (panel, window) in windows {
@@ -121,14 +123,10 @@ pub fn application() -> gpui::Application {
 
 /// メインスレッドを占有する。GPUI のイベントループがランタイムのフレームループも駆動する。
 /// どのランタイム（OpenVR / OpenXR / novr）でも同一の経路を通る（周期は `poll` が vsync まで待機して生成する）。
-/// パネルに載せる画面（上位層）は `panels` で受け取る。UI 層はどの画面かを関知しない。
+/// アプリの動作は `shell`、パネルに載せる画面は `panels` で受け取る。基盤はどの画面かを関知しない。
 /// `profiler` を指定すると起動時から計測を開始し（`PanelControl::profiling`）、段階ごとの所要時間をプロファイラパネルにグラフ表示する。
-pub fn run(kernel: Kernel, panels: Vec<PanelSpec>, profiler: Option<Profiler>) {
-    run_with(kernel, panels, profiler, Hooks::default())
-}
-
-/// [`run`] にテスト用フック（[`Hooks`]）を追加したもの。
-pub fn run_with(
+pub fn run_shell(
+    shell: impl Shell,
     mut kernel: Kernel,
     panels: Vec<PanelSpec>,
     profiler: Option<Profiler>,
@@ -143,15 +141,13 @@ pub fn run_with(
         None => p,
     };
     application().run(move |cx: &mut App| {
-        // 画面生成時から実際の設定（テーマ・言語・利き手）を参照可能にするため、パネルを開く前に一度反映する。
-        // トランジション有効化前のため、起動時のテーマはアニメーションなしで確定する。
+        set_shell(shell, cx);
+        // 画面生成時から実際の設定を参照可能にするため、パネルを開く前に一度反映する。
+        // トランジション有効化前のため、起動時のアプリの設定はアニメーションなしで確定する。
         sync_settings(&mut kernel, cx);
         // 部品のトランジションを有効化する（テストキットでは設定しない）。
-        cx.set_global(design::Motion::driven());
-        design::font::install(cx);
-        design::corner::install();
-        // キーボード初回表示時にディスクから配列を読み始めると、完了までキーのないカードが表示される。事前に読み込む。
-        kernel::subsystems::keyboard::preload();
+        cx.set_global(Motion::driven());
+        self::shell(cx).start(cx);
         if let Some(p) = profiler {
             cx.set_global(with_budget(p));
             cx.default_global::<PanelControl>().profiling = true;
@@ -198,8 +194,8 @@ pub fn run_with(
                 let gpui_inputs = pump(&mut kernel, &mut bridges);
                 // アニメーションの描き直しの間隔は、ランタイムの待ち（vsync）が明けたこの時刻から数える。
                 cx.update(|cx| {
-                    cx.global_mut::<design::Motion>()
-                        .begin_frame(design::drive::now())
+                    cx.global_mut::<Motion>()
+                        .begin_frame(requests::drive::now())
                 });
                 for (panel, hand, input) in gpui_inputs {
                     inputs.entry(panel).or_default().push((hand, input));
@@ -338,12 +334,13 @@ pub fn run_with(
                                     ..b
                                 } != status
                             });
-                        // 部品のアニメーションは要求した時刻に、テーマ切替のトランジション中は毎フレーム再描画する。
-                        let transitioning = cx.has_global::<design::Motion>()
+                        // 部品のアニメーションは要求した時刻に、アプリが指定する間（テーマの切り替え中など）は毎フレーム
+                        // 再描画する。
+                        let transitioning = cx.has_global::<Motion>()
                             && cx
-                                .global_mut::<design::Motion>()
+                                .global_mut::<Motion>()
                                 .take_due(window.window_handle().window_id())
-                            || design::Theme::fading(cx);
+                            || self::shell(cx).redraws_all(cx);
                         // 要求された再描画は非表示であれば破棄する（表示された瞬間に再描画する）。
                         asked = cx.has_global::<PanelControl>()
                             && cx
@@ -399,8 +396,8 @@ pub fn run_with(
                         }
                         if redraw {
                             let t = Instant::now();
-                            if cx.has_global::<design::Motion>() {
-                                cx.global_mut::<design::Motion>()
+                            if cx.has_global::<Motion>() {
+                                cx.global_mut::<Motion>()
                                     .drawing(window.window_handle().window_id());
                             }
                             window.draw(cx).clear(cx);
@@ -515,7 +512,7 @@ pub fn run_with(
                 let open = slots.open.len();
                 cx.update(|cx| {
                     // ウィンドウの更新の外で呼ぶ。更新中のウィンドウのアトラスには適用されない。
-                    design::images::sweep(cx);
+                    requests::images::sweep(cx);
                     let c = cx.default_global::<PanelControl>();
                     (c.open, c.limit) = (open, limit);
                 });

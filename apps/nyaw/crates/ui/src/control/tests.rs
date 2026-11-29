@@ -24,6 +24,7 @@ fn hand(kernel: &mut Kernel<MockBackend>, to: Vec3, grab: bool) {
 /// [`dock`] で装着したとき（バーのボタンによる切り替え）は鳴らない。
 #[gpui::test]
 fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut TestAppContext) {
+    cx.update(crate::install);
     let mut kernel = Kernel::with_backend(MockBackend::default(), Default::default());
     let at = |y: f32| Pose::new(Vec3::new(0.0, y, -1.0), Quat::IDENTITY);
     let bar = kernel
@@ -85,6 +86,7 @@ fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut Tes
 /// パネルを掴むと掴んだ音が、離すと離した音がそのパネルから鳴る。掴み続けている間は鳴らない。
 #[gpui::test]
 fn grabbing_and_releasing_a_panel_plays_its_sounds(cx: &mut TestAppContext) {
+    cx.update(crate::install);
     let mut kernel = Kernel::with_backend(MockBackend::default(), Default::default());
     let ahead = Vec3::new(0.0, 0.0, -1.0);
     let pose = Pose::new(ahead, Quat::IDENTITY);

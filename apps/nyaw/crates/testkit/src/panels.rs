@@ -157,7 +157,8 @@ impl<V: Render> Panels<V> {
         let pose = spec.pose_for(kernel, id);
         let parent = spec.parent();
         let input = spec.input_options();
-        let (bar, owner) = (spec.nav_bar_spec(id), spec.nav_bar_of());
+        let bar = cx.update(|_, cx| spec.nav_bar_spec(id, cx));
+        let owner = spec.nav_bar_of();
         let (size, res) = spec.size(kernel);
         let (root, cx) = cx
             .cx

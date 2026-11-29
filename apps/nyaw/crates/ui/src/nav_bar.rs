@@ -1,7 +1,48 @@
-//! パネル下部のナビゲーションバー（[`NavBar`]）と、パネル内容を包むルートビュー（[`PanelRoot`]）。
+//! パネル下部のナビゲーションバー（[`NavBar`]）。
 
 use super::*;
 
+/// ナビゲーションバーのウィンドウサイズ（px）。帯（[`design::components::NAV_BAR_HEIGHT`]）の周囲に影の余白を含む。
+pub(crate) const NAV_BAR_PX: (u32, u32) = (
+    480 + 2 * design::components::PANEL_MARGIN as u32,
+    design::components::NAV_BAR_HEIGHT as u32 + 2 * design::components::PANEL_MARGIN as u32,
+);
+
+/// ナビゲーションバーの頭部から 1m 先での幅（m）。帯の高さがツールチップの 2 倍に見える縮尺。
+/// オーバーレイ層が距離に比例して拡大するため、距離によらず見た目のサイズは一定。
+pub(crate) const NAV_BAR_M: f32 = NAV_BAR_PX.0 as f32 * 2.0 * design::components::TOOLTIP_HEIGHT_M
+    / design::components::NAV_BAR_HEIGHT;
+
+/// ナビゲーションバーウィンドウ（影余白込み）の頭部から 1m 先での高さ（m）。オーバーレイ層が距離に比例して拡大する。
+pub const NAV_BAR_HEIGHT_M: f32 = NAV_BAR_M * NAV_BAR_PX.1 as f32 / NAV_BAR_PX.0 as f32;
+
+/// パネル `owner` に付けるバーの起動仕様。
+pub(crate) fn spec(owner: PanelId, bar: Bar) -> PanelSpec {
+    PanelSpec::root(Pose::IDENTITY, move |id, _, cx| {
+        cx.default_global::<PanelControl>()
+            .nav_bars
+            .insert(owner, id);
+        cx.observe_global::<PanelControl>(|bar: &mut NavBar, cx| {
+            attach::hold(bar.owner, &mut bar.held, cx)
+        })
+        .detach();
+        NavBar {
+            id,
+            owner,
+            title: bar.title,
+            os_keyboard: bar.os_keyboard,
+            dockable: bar.dockable,
+            minimize: bar.minimize,
+            source_minimize: bar.source_minimize,
+            open: design::animation::Transition::rest(0.0),
+            held: false,
+        }
+    })
+    .sized(Vec2::new(NAV_BAR_M, NAV_BAR_HEIGHT_M), NAV_BAR_PX)
+}
+
+/// ナビゲーションバーの内容: 持ち主のタイトルと閉じるボタン（持ち主を閉じるとバーも閉じる）。持ち主（またはバー）に
+/// レーザーがポイントされていない間は丸い線に収縮し、ポイント時に帯に展開する（[`design::components::nav_bar`] の `open`）。
 pub(crate) struct NavBar {
     pub(crate) id: PanelId,
     pub(crate) owner: PanelId,
@@ -119,38 +160,5 @@ impl Render for NavBar {
                 .chain(beside_close)
                 .collect(),
         ))
-    }
-}
-
-/// パネルの中身を包むルートビュー。パネルの ID を知っていれば（[`Self::of`]）、案内（[`crate::tour`]）の覆いを重ねる。
-pub struct PanelRoot(AnyView, Option<PanelId>);
-
-impl PanelRoot {
-    /// 案内の覆いを重ねないルート（レーザーなどの表示専用のパネル、単体の検証）。
-    pub fn new(view: AnyView) -> Self {
-        Self(view, None)
-    }
-
-    /// パネル `panel` のルート。案内の最中は、焦点に合わせた覆いを重ねる。
-    pub fn of(panel: PanelId, view: AnyView) -> Self {
-        Self(view, Some(panel))
-    }
-
-    pub fn view(&self) -> AnyView {
-        self.0.clone()
-    }
-}
-
-impl Render for PanelRoot {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mask = self
-            .1
-            .and_then(|panel| crate::tour::mask(panel, window, cx));
-        // 全パネル共通のフォント設定（子要素が継承する）。覆いは中身の後に置く（後の要素ほど上になり、先に入力を受ける）。
-        div()
-            .size_full()
-            .font(design::font::font())
-            .child(self.0.clone())
-            .children(mask)
     }
 }

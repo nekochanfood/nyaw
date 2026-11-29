@@ -40,6 +40,8 @@ impl<'a, V: Render> DesktopKit<'a, V> {
         vr: Box<dyn VrBackend>,
         build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
     ) -> Self {
+        // The frame loop behaves as in production (`ui::run`).
+        cx.update(ui::install);
         let (view, cx) = cx.add_window_view(build);
         let window = cx.update(|window, _| window.window_handle());
         let vp = cx.update(|window, _| window.viewport_size());
@@ -102,7 +104,8 @@ impl<'a, V: Render> DesktopKit<'a, V> {
         let id = self.windows.len();
         let pose = spec.pose_for(&self.kernel, id);
         let parent = spec.parent();
-        let (bar, owner) = (spec.nav_bar_spec(id), spec.nav_bar_of());
+        let bar = self.cx.update(|_, cx| spec.nav_bar_spec(id, cx));
+        let owner = spec.nav_bar_of();
         let (root, cx) = self
             .cx
             .cx
