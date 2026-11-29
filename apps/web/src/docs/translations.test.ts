@@ -18,7 +18,7 @@ describe("docsTranslations", () => {
   });
 
   it("日本語のページには日本語の訳を渡す", () => {
-    expect(docsTranslations("ja")["On this page(table of contents)"]).toBe("このページの内容");
-    expect(docsTranslations("en")["On this page(table of contents)"]).toBe("On this page");
+    expect(docsTranslations("ja")["Next Page(pagination)"]).toBe("次のページ");
+    expect(docsTranslations("en")["Next Page(pagination)"]).toBe("Next page");
   });
 });

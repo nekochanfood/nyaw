@@ -31,15 +31,14 @@
   },
   "docs": {
     "toc": "このページの内容",
-    "toc_empty": "見出しはありません",
     "next": "次のページ",
     "previous": "前のページ",
     "copy_code": "コードをコピー",
     "copied_code": "コードをコピーしました",
     "copy_anchor": "この見出しへのリンクをコピー",
     "copied_anchor": "リンクをコピーしました",
-    "open_sidebar": "ページの一覧を開く",
-    "close_sidebar": "ページの一覧を閉じる"
+    "pages": "ページ一覧",
+    "close_pages": "ページの一覧を閉じる"
   },
   "not_found": {
     "title": "ページが見つかりません",

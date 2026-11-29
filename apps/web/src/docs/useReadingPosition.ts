@@ -1,14 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 
 import { fitPositions, readingPosition } from "@/docs/tocProgress";
-import { reducedMotion } from "@/motion/reducedMotion";
+import { tween } from "@/docs/tween";
 
-/** 見出しの上端がここ（px）より上に来たら読んでいるとみなす。見出しへ移動した位置より少し下 */
-const READING_LINE = 120;
+/** 見出しへ移動した位置から、読んでいるとみなす位置まで下げる距離（px） */
+const READING_MARGIN = 40;
 /** 本文（fumadocs-ui の DocsBody） */
 const BODY = "#nd-page .prose";
-/** 項目を押して移動するときに、位置を送る時間の上限（ms） */
-const MAX_TWEEN_MS = 700;
+
+export type Reading = ReturnType<typeof useReadingPosition>;
+
+/**
+ * 見出しの上端がここより上に来たら読んでいるとみなす。見出しへ移動した位置（固定した帯の下。
+ * scroll-padding-top と見出しの scroll-margin-top）より少し下で、帯の高さは画面の幅で変わる
+ */
+function readingLine(heading: Element) {
+  const padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+  const margin = parseFloat(getComputedStyle(heading).scrollMarginTop) || 0;
+  return padding + margin + READING_MARGIN;
+}
 /** 項目を押した移動で、スクロールがこの時間（ms）止まったら、スクロールの位置への追従に戻す */
 const IDLE_MS = 150;
 
@@ -28,7 +38,8 @@ export function useReadingPosition(ids: string[]) {
     const headings = key.split("\n");
     let shown = -1;
     let frame = 0;
-    let tween = 0;
+    // 項目を押した移動で、位置を送っている間の止める関数
+    let stopTween: (() => void) | undefined;
     let idle: ReturnType<typeof setTimeout> | undefined;
     let jumping = false;
 
@@ -39,8 +50,9 @@ export function useReadingPosition(ids: string[]) {
     const update = () => {
       frame = 0;
       const positions = headings.map((id) => {
-        const top = document.getElementById(id)?.getBoundingClientRect().top ?? Infinity;
-        return scrollY + top - READING_LINE;
+        const heading = document.getElementById(id);
+        if (!heading) return Infinity;
+        return scrollY + heading.getBoundingClientRect().top - readingLine(heading);
       });
       const body = document.querySelector(BODY)?.getBoundingClientRect();
       const end = body ? scrollY + body.bottom - innerHeight : Infinity;
@@ -57,8 +69,8 @@ export function useReadingPosition(ids: string[]) {
     };
     const stopJump = () => {
       jumping = false;
-      cancelAnimationFrame(tween);
-      tween = 0;
+      stopTween?.();
+      stopTween = undefined;
       clearTimeout(idle);
     };
     // 追従に戻しても、次にスクロールするまでは押した見出しのままにする。ページの末尾に近い見出しは、
@@ -69,7 +81,7 @@ export function useReadingPosition(ids: string[]) {
     };
     const onScroll = () => {
       if (!jumping) schedule();
-      else if (!tween) waitIdle();
+      else if (!stopTween) waitIdle();
     };
     const interrupt = () => {
       if (!jumping) return;
@@ -80,22 +92,11 @@ export function useReadingPosition(ids: string[]) {
     jump.current = (index) => {
       stopJump();
       jumping = true;
-      const from = shown;
-      const duration = reducedMotion()
-        ? 0
-        : Math.min(MAX_TWEEN_MS, 150 + 120 * Math.abs(index - from));
-      const start = performance.now();
-      const step = (now: number) => {
-        const progress = duration ? Math.min(1, Math.max(0, (now - start) / duration)) : 1;
-        show(from + (index - from) * progress);
-        if (progress < 1) {
-          tween = requestAnimationFrame(step);
-        } else {
-          tween = 0;
-          waitIdle();
-        }
+      const done = () => {
+        stopTween = undefined;
+        waitIdle();
       };
-      tween = requestAnimationFrame(step);
+      stopTween = tween(shown, index, show, { done });
     };
 
     update();

@@ -31,15 +31,14 @@
   },
   "docs": {
     "toc": "On this page",
-    "toc_empty": "No headings",
     "next": "Next page",
     "previous": "Previous page",
     "copy_code": "Copy code",
     "copied_code": "Code copied",
     "copy_anchor": "Copy link to this section",
     "copied_anchor": "Link copied",
-    "open_sidebar": "Open page list",
-    "close_sidebar": "Close page list"
+    "pages": "Pages",
+    "close_pages": "Close page list"
   },
   "not_found": {
     "title": "Page not found",

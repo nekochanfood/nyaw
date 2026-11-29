@@ -40,15 +40,19 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 - fumadocs-core、Fumadocs MDX、fumadocs-ui を使う。`fumadocs-ui` の中身は、サイトの部品と同じ Base UI で作られた版（`@fumadocs/base-ui`）である。
 - コレクションは Fumadocs MDX のマクロ API（`fumadocs-mdx/macro`）で定義するため、型検査の前のコード生成は要らない。Vite と Vitest の両方に `fumadocsMdx` のプラグインが要る。MDX 全体の設定（コードの配色など）は `source.config.ts` に置く。
 - 目次はサーバー関数（`src/docs/getDocsPage.ts`）が組み立て、本文はブラウザがページごとに読み込む。本文はルートの `loader` に加えて `head` でも読み込む。ハイドレーションでは `loader` がブラウザで実行されず、読み込みを待たないと、サーバーが描画した本文がいったん消える。
+- fumadocs-ui からは本文の配置と部品を使う。左の目次（`DocsNav.tsx`）、右の見出しの一覧（`DocsToc.tsx`）、右の一覧が出ない幅で本文の上に固定する帯（`DocsBar.tsx`）、狭い画面のページ一覧（`PageSheet.tsx`）は、サイトの部品である。
+- 目次と見出しの一覧は、項目に点を並べ（`dot.ts`）、現在の位置まで Blue で塗って線でつなぐ。その先には線を引かない。点と線の形は左右でそろえる。
+- 文字と並べるアイコンは、枠の中央ではなく文字のベースラインにそろえる（`ui/variants.ts` の `textIconClass`）。サイトはフォントを配信しないため、中央にそろえると閲覧者のフォントによって上下にずれる。
 - テーマと言語の切り替えはサイトのヘッダーを使い、fumadocs-ui の同じ機能は止めている。検索はまだない。
-- 右の見出しの一覧はサイトの部品（`src/docs/DocsToc.tsx`）で、読み進めた位置まで点と線を塗る。狭い画面の本文の上の見出しの帯は、fumadocs-ui のものを使う。
 - 部品の文言は `locale/{en,ja}.json` の `docs` に置き、`src/docs/translations.ts` で fumadocs-ui のキーに割り当てる。
 - `/jp/…` は `/ja/…` へ転送する（`src/server/localeRedirect.ts`）。
 
 ### 見た目
 
 - 色は `src/styles.css` の `@theme static` で、fumadocs-ui の色の役割（`--color-fd-*`）に Catppuccin を割り当てる。左の目次の面は、帯と本文のカードの中間の色（Mantle）にする。
-- 寸法と部品の見た目は `src/styles.css` の末尾の「ドキュメント」の節に置く。左右の余白は本文の左右の余白（`--content-pad-x`）にそろえる。目次が左に出る幅では、題名と右の見出しの一覧をカードの上端から `--docs-pad-top` の位置にする（左の目次は広げない）。本文の箱の角は `--radius-md` にする。指定は fumadocs-ui の要素の id と属性に当てているため、fumadocs-ui を更新したら E2E テストと画面で確かめる。
+- サイトの部品の見た目はクラスで指定し、fumadocs-ui の部品への指定は `src/styles.css` の末尾の「ドキュメント」の節に置く。fumadocs-ui の半透明の指定（背景のぼかし、薄く透ける面）は使わない。
+- 左右の余白は本文の左右の余白（`--content-pad-x`）にそろえる。目次が左に出る幅では、題名と右の見出しの一覧をカードの上端から `--docs-pad-top` の位置にする（左の目次は広げない）。カテゴリの名前は題名の上の余白に置き、題名の位置を変えない。本文の箱の角は `--radius-md` にする。
+- fumadocs-ui への指定は要素の id と属性に当てているため、fumadocs-ui を更新したら E2E テストと画面で確かめる。
 - 左右の固定した列は、高さの分の負の余白で固定の範囲の高さを 0 にし、本文のカードの下端で切り取らせる。スクロールのたびに JavaScript で高さを変えると、列が揺れる。
 
 ## 見た目

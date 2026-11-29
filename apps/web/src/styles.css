@@ -83,6 +83,7 @@
   --color-ctp-lavender: var(--ctp-lavender);
   --color-ctp-blue: var(--ctp-blue);
   --color-ctp-surface2: var(--ctp-surface2);
+  --color-ctp-mantle: var(--ctp-mantle);
 
   --font-sans:
     "Gen Interface JP", Inter, "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui,
@@ -171,8 +172,6 @@
   --layer-top: 5;
   --layer-menu: 1;
   --layer-popup: 2;
-  /* ドキュメントの狭い画面の目次を開いている間の、本文の重なり順。ヘッダーより上に出す */
-  --layer-drawer: 6;
 }
 
 @supports (corner-shape: superellipse(1.4)) {
@@ -364,36 +363,25 @@ html.lenis body {
   高さが 0 になり、列は動かない。本文の領域からはみ出した部分は、本文のカード（SiteLayout の overflow-clip）が
   切り取る。スクロールに合わせた計算を JavaScript でしないので、列は揺れない
 */
-#nd-docs-layout :is([data-sidebar-placeholder], #nd-toc) {
+#docs-sidebar,
+#nd-toc {
   margin-bottom: calc(var(--fd-docs-row-1) - var(--fd-docs-height));
-}
-/* 狭い画面の目次は、開いている間（退場の動きを含む）だけヘッダーより上に出す */
-#nd-docs-layout:has(#nd-sidebar-mobile:not(.invisible)) {
-  z-index: var(--layer-drawer);
 }
 /* 本文へ移動するリンクは、サイトのもの（SiteLayout）を使う */
 #nd-docs-layout > a[href="#nd-page"] {
   display: none;
 }
-/* 目次の面は、帯（Crust）と本文のカード（Base）の中間の色（Mantle）にして、本文と区別する */
-#nd-sidebar,
-#nd-sidebar-mobile {
-  background-color: var(--ctp-mantle);
-}
 /*
-  選択中の項目は Lavender の面と線で示し、文字は本文の色にする。ライトの Lavender は面の上の文字には
-  薄い。狭い画面の見出しの一覧は表示中の見出しがすべて選択中になるので、太字にしない
+  fumadocs-ui の半透明の指定（背景のぼかし、薄く透ける面）は使わず、サイトの不透明な面にする
 */
-:is(#nd-sidebar, #nd-sidebar-mobile, [data-toc-popover]) a[data-active="true"] {
-  color: var(--neutral-text);
+#nd-docs-layout * {
+  backdrop-filter: none;
 }
-:is(#nd-sidebar, #nd-sidebar-mobile) a[data-active="true"] {
-  font-weight: 600;
+#nd-page :is(a.rounded-lg, a.rounded-xl, button:not([role="tab"])):hover {
+  background-color: var(--control-on-background);
 }
-/* 目次のアイコンを包む要素は、行の高さを広げず、文字の中央にそろえる */
-:is(#nd-sidebar, #nd-sidebar-mobile) :is(a, button) > span:has(> svg) {
-  display: flex;
-  flex-shrink: 0;
+#nd-page figure.shiki > div:first-child {
+  background-color: var(--ctp-mantle);
 }
 /*
   ホバーの色は、サイトのボタンと同じ時間と緩急で変える（ui/variants.ts の FADE）。fumadocs-ui の一部は、
@@ -408,36 +396,21 @@ html.lenis body {
   本文の箱と部品の角は、帯の内側（--frame-radius）より小さくそろえる。トークンの lg と xl は、画面を
   大きく区切るパネル向けで、小さな箱には丸すぎる
 */
-#nd-docs-layout :is(.rounded-lg, .rounded-xl, .rounded-2xl),
+#nd-page :is(.rounded-lg, .rounded-xl, .rounded-2xl),
 #nd-page table {
   border-radius: var(--radius-md);
 }
 
 /*
-  左右の余白は、サイトの本文の左右の余白（--content-pad-x）にそろえる。目次の項目の左端（アイコン）は、
-  ヘッダーのロゴと同じくカードの端から --content-pad-x にする。目次の項目は中に 0.5rem の余白を持つので、
-  その分を引く
+  本文の余白は、サイトの本文の左右の余白（--content-pad-x）にそろえる。題名の上は、カテゴリの名前を
+  置けるように 2.5rem 以上空ける
 */
-#nd-sidebar-mobile > div:first-child {
-  /* 閉じるボタンのアイコンの右端を、余白にそろえる */
-  padding: var(--content-pad-x) calc(var(--content-pad-x) - 0.5rem) 0 var(--content-pad-x);
-}
-:is(#nd-sidebar, #nd-sidebar-mobile) > [role="presentation"] > :first-child {
-  padding: 1rem calc(var(--content-pad-x) - 0.5rem);
-}
-/* 広い画面の目次の上には何も置かない。1 行目の文字は、カードの上端から --content-pad-x にする */
-#nd-sidebar > div:first-child {
-  display: none;
-}
-#nd-sidebar > [role="presentation"] > :first-child {
-  padding-top: calc(var(--content-pad-x) - 0.5rem);
-}
 #nd-page {
   gap: 0;
-  padding: var(--content-pad-x);
+  padding: 2.5rem var(--content-pad-x) var(--content-pad-x);
 }
 /* 題名の下の説明。本文との間は、左右の余白と同じにする */
-#nd-page > h1 + p {
+#nd-page > [data-docs-title] + p {
   margin: 0.5rem 0 0;
 }
 #nd-page > .prose {
@@ -458,8 +431,8 @@ html.lenis body {
 }
 /*
   目次が左に出る幅では、ページの題名の上を広く空ける。題名と右の見出しの一覧の 1 行目は、カードの上端から
-  同じ --docs-pad-top の位置で始める。左の目次は広げない。本文の上に見出しの帯がある幅では、本文の余白
-  から帯の高さを引く。狭い画面は、本文の上に帯が 2 つ並ぶので広げない
+  同じ --docs-pad-top の位置で始める。左の目次は広げない。本文の上に帯がある幅では、本文の余白から帯の
+  高さを引く（2.5rem より狭くはしない）
 */
 @media (min-width: 48rem) {
   #nd-docs-layout {
@@ -469,15 +442,8 @@ html.lenis body {
     padding-top: var(--docs-pad-top);
   }
   #nd-page {
-    padding-top: calc(var(--docs-pad-top) - var(--fd-toc-popover-height, 0px));
+    padding-top: max(2.5rem, calc(var(--docs-pad-top) - var(--fd-toc-popover-height, 0px)));
   }
-}
-#nd-subnav {
-  padding-inline: var(--content-pad-x) calc(var(--content-pad-x) - 0.5rem);
-}
-[data-toc-popover-trigger],
-[data-toc-popover-content] > div {
-  padding-inline: var(--content-pad-x);
 }
 /* 箱の中の余白は 1rem にそろえる */
 #nd-page figure.shiki > div:last-child {
@@ -517,7 +483,7 @@ html.lenis body {
   cursor: pointer;
 }
 #nd-page [role="tab"]:hover {
-  background-color: color-mix(in oklab, var(--neutral-text) 8%, transparent);
+  background-color: color-mix(in oklab, var(--neutral-text) 8%, var(--ctp-mantle));
 }
 #nd-page [role="tab"][data-active] {
   background-color: var(--control-on-background);

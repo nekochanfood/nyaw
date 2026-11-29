@@ -1,6 +1,21 @@
+import type { TOCItemType } from "fumadocs-core/toc";
+import type { ReactNode } from "react";
+
 /*
-  右の見出しの一覧（DocsToc）の、読み進めた位置の計算と、点をつなぐ線の形
+  見出しの一覧（DocsToc、DocsBar）の、読み進めた位置の計算と、点をつなぐ線の形
 */
+
+/** 一覧に出す見出し */
+export type Heading = { id: string; url: string; depth: number; title: ReactNode };
+
+/** 一覧に出す見出しの階層 */
+const DEPTHS = [2, 3, 4];
+
+/** 本文の目次（fumadocs の toc）から、一覧に出す見出しを取り出す */
+export const outlineHeadings = (items: TOCItemType[]): Heading[] =>
+  items
+    .filter((item) => DEPTHS.includes(item.depth))
+    .map(({ url, depth, title }) => ({ id: decodeURIComponent(url.slice(1)), url, depth, title }));
 
 /** 点の半径（px） */
 export const DOT_RADIUS = 5;
@@ -45,6 +60,16 @@ export function readingPosition(tops: number[], line: number) {
   const span = tops[current + 1]! - tops[current]!;
   const ratio = span > 0 ? (line - tops[current]!) / span : 0;
   return current + Math.min(1, Math.max(0, ratio));
+}
+
+/**
+ * 位置 `position`（整数部は点の番号。-1 は線の始まり）での線の長さ。`stops` は線の始まりから各点の中心
+ * までの距離で、間の位置は前後の距離を按分する
+ */
+export function lineLength(stops: number[], position: number) {
+  const at = (index: number) => (index < 0 ? 0 : (stops[Math.min(index, stops.length - 1)] ?? 0));
+  const lower = Math.floor(position);
+  return at(lower) + (at(lower + 1) - at(lower)) * (position - lower);
 }
 
 /**

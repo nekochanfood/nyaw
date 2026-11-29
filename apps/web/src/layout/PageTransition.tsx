@@ -94,15 +94,7 @@ export function PageTransition({ children }: { children: ReactNode }) {
     let anim: ReturnType<typeof animate> | undefined;
     void waitSettled(router, abort.signal).then(() => {
       finishProgress.current();
-      anim = animate(el, {
-        opacity: [0, 1],
-        y: [40, 0],
-        duration: FADE_MS,
-        ease: "out(2)",
-        // transform が残ると、中の position: fixed（ドキュメントの狭い画面の目次）が画面ではなく
-        // ページを基準に置かれる
-        onComplete: () => el.style.removeProperty("transform"),
-      });
+      anim = animate(el, { opacity: [0, 1], y: [40, 0], duration: FADE_MS, ease: "out(2)" });
     });
     return () => {
       abort.abort();
