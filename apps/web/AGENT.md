@@ -52,7 +52,7 @@ OGP の画像はまだない。用意したら、`src/seo.ts` の `seo` に og:i
 | `pnpm e2e`                                   | E2E テスト（ビルドしたサイトを配信して実行） |
 | `pnpm run deploy`                            | Cloudflare Workers へのデプロイ              |
 
-E2E テストを初めて実行するときは、`pnpm exec playwright install chromium webkit` でブラウザを取得する。
+E2E テストを初めて実行するときは、`pnpm exec playwright install chromium firefox webkit` でブラウザを取得する。
 
 CI（`.github/workflows/web.yml`）は整形の確認、静的解析、型検査、単体テスト、ビルド、E2E テストを、それぞれ別のジョブで並列に実行する。実行するのは、ドラフトでない PR の更新と `main` への push だけである。
 
