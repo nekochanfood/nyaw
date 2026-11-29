@@ -1,22 +1,20 @@
 <h1 align="center">
-  <img src="assets/animations/logo-full/logo-full-light.webp" alt="nyaw" width="364">
+  <img src="assets/animations/logo-full/logo-full-light.webp" alt="nyaw" width="540">
 </h1>
 
-<p align="center">nyaw は、VR 空間にパネルを表示して操作するオーバーレイアプリです。</p>
+<p align="center">VR オーバーレイアプリ</p>
 
-主な機能は次のとおりです。
-
--   手首の時計とダッシュボード
--   画面の配信と、配信中の画面の操作
--   再生中のメディアの表示と操作
--   OS の通知の表示
--   仮想キーボードによる文字入力
-
-使える機能は OS と VR ランタイムによって異なります。詳しくは[対応状況](docs/compatibility.md)を参照してください。
+<!-- バッジの色は、ウェブサイト（apps/web/src/styles.css）のダークテーマの surface0 と lavender -->
+<p align="center">
+  <a href="https://github.com/nekochanfood/nyaw/releases/latest"><img src="https://img.shields.io/github/v/release/nekochanfood/nyaw?labelColor=414559&color=babbf1" alt="最新のリリースのバージョン"></a>
+  <a href="https://github.com/nekochanfood/nyaw/releases"><img src="https://img.shields.io/github/downloads/nekochanfood/nyaw/total?labelColor=414559&color=babbf1" alt="ダウンロード数の合計"></a>
+  <a href="#ライセンス"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-babbf1?labelColor=414559" alt="アプリのライセンス: GPL-3.0-or-later"></a>
+  <a href="https://github.com/nekochanfood/nyaw/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/nekochanfood/nyaw/ci.yml?branch=main&label=CI&labelColor=414559" alt="アプリの CI の状態"></a>
+</p>
 
 ## インストール
 
-[Releases](https://github.com/nekochanfood/nyaw/releases) で配布しています。Linux 向けのファイルは、2026.0.5-beta.3 以降のリリースにあります。`<版>` はバージョン番号です。
+[Releases](https://github.com/nekochanfood/nyaw/releases) で配布しています。
 
 ```sh
 # Windows
@@ -26,7 +24,7 @@ nyaw-<版>-setup.exe
 sudo apt install ./nyaw-<版>-amd64.deb
 ```
 
-ほかの配布形式と手順は、[インストールの文書](docs/installation.md)を参照してください。
+ほかの配布形式と手順は、[インストール](docs/installation.md)を参照してください。
 
 ### 依存関係
 
@@ -43,17 +41,17 @@ sudo apt install ./nyaw-<版>-amd64.deb
 nyaw
 ```
 
-起動方法とオプションは、[使い方の文書](docs/usage.md)を参照してください。
+起動方法とオプションは、[使い方](docs/usage.md)を参照してください。
 
-## ドキュメント
+## 関連ドキュメント
 
--   [インストール](docs/installation.md): 動作要件と、配布形式ごとの手順
--   [使い方](docs/usage.md): OS ごとの起動方法と、コマンドライン
--   [VR ランタイム](docs/vr-runtimes.md): SteamVR の自動起動と、OpenXR の条件
--   [アップデート](docs/update.md): 更新の方法と、チャンネル
--   [対応状況](docs/compatibility.md): OS と VR ランタイムごとの機能対応表
--   [ビルドと起動](docs/development/build.md): ビルドに必要な環境と、開発中の起動方法
--   [配布物の作成](docs/development/packaging.md): Windows のインストーラーと Linux のパッケージの作成
+-   [インストール](docs/installation.md)
+-   [使い方](docs/usage.md)
+-   [VR ランタイム](docs/vr-runtimes.md)
+-   [アップデート](docs/update.md)
+-   [対応状況](docs/compatibility.md)
+-   [ビルドと起動](docs/development/build.md)
+-   [配布物の作成](docs/development/packaging.md)
 
 ## Star History
 
@@ -67,13 +65,14 @@ nyaw
 
 ## コントリビューション
 
-質問、不具合の報告、機能の要望は、[Issues](https://github.com/nekochanfood/nyaw/issues) で受け付けています。変更を提案する場合は、Pull Request を作成する前に Issue で相談してください。
+質問、不具合の報告、機能の要望は、[Issues](https://github.com/nekochanfood/nyaw/issues) で受け付けています。
+変更を提案する場合は、Pull Request を作成する前に Issue で相談してください。
 
-Pull Request の条件と、不具合の報告に添付するログは、[コントリビューションの文書](docs/contributing.md)を参照してください。
+Pull Request の条件と、不具合の報告に添付するログは、[コントリビューション](docs/contributing.md)を参照してください。
 
 ### コントリビューター
 
-[![nyaw のコントリビューターの一覧](https://contrib.rocks/image?repo=nekochanfood/nyaw)](https://github.com/nekochanfood/nyaw/graphs/contributors)
+[![コントリビューター一覧](https://contrib.rocks/image?repo=nekochanfood/nyaw)](https://github.com/nekochanfood/nyaw/graphs/contributors)
 
 ## ライセンス
 
@@ -84,10 +83,11 @@ Pull Request の条件と、不具合の報告に添付するログは、[コン
   </picture>
 </div>
 
-対象ごとに適用されるライセンスが異なります。著作権表示は Copyright (c) 2026 nekochanfood です。
+対象ごとに適用されるライセンスが異なります:
 
--   **nyaw アプリ本体・ウェブサイト**: [GPL-3.0-or-later](LICENSE-GPL)（[追加許可](LICENSE-EXCEPTION)あり）
--   **再利用可能な基盤クレート**: [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE)（各クレートの `Cargo.toml` に記載）
--   **名前・ロゴなどのブランド資産**: [ブランド資産の利用条件](LICENSE-BRAND)
+-   **nyaw アプリ本体・ウェブサイト**: [GPL-3.0-or-later](LICENSE-GPL)（[例外](LICENSE-EXCEPTION)あり）
+-   **再利用可能な基盤クレート**: [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE)
+-   **名前・ロゴなどのブランド資産**: [ブランドの利用規約](LICENSE-BRAND)
 
-第三者の素材・ソースコードと、コントローラ画像（`assets/renders`）には、それぞれの利用条件が適用されます。詳しくは[ライセンスの文書](docs/licensing.md)を参照してください。
+サードパーティの素材・ソースコードと、コントローラ画像（`assets/renders`）には、それぞれの利用条件が適用されます。
+詳しくは[ライセンス](docs/licensing.md)を参照してください。
