@@ -60,6 +60,8 @@ pub struct MockBackend {
     pub fov: Option<crate::Fov>,
     /// 取り込める外部の画像（[`VrBackend::import_formats`]）。`None` なら RGBA だけを受け付ける。
     pub import: Option<ImportFormats>,
+    /// 取り込める形式を報告したまま、外部の画像の受け取りを失敗させる。
+    pub reject_external: bool,
     /// 最後に受け取った外部の画像（GPU の読み出しが終わるまで保持する実装を再現する）。
     pub held: Option<Arc<ExternalImage>>,
     /// 画面の表示周期（[`VrBackend::display_interval`]）。
@@ -181,6 +183,9 @@ impl VrBackend for MockBackend {
     ) -> Result<(), VrError> {
         if self.import.is_none() {
             return Err(VrError::NotImplemented(self.runtime()));
+        }
+        if self.reject_external {
+            return Err(VrError::Runtime("cannot import the image".into()));
         }
         let rgba = match image.host_bytes() {
             Some((bytes, stride)) => (0..image.height as usize)

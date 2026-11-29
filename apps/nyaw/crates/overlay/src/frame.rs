@@ -36,7 +36,8 @@ impl Overlay {
         rgba: &[u8],
     ) {
         assert_rgba_len(width, height, rgba.len());
-        self.submit_with(vr, panel, width, height, |surface| {
+        // RGBA の送信は失敗を返さない（バックエンドがログに記録する）。
+        let _ = self.submit_with(vr, panel, width, height, |surface| {
             surface.store(width, height, rgba)
         });
     }
@@ -51,20 +52,21 @@ impl Overlay {
         rgba: Vec<u8>,
     ) {
         assert_rgba_len(width, height, rgba.len());
-        self.submit_with(vr, panel, width, height, |surface| {
+        let _ = self.submit_with(vr, panel, width, height, |surface| {
             surface.store_owned(width, height, rgba)
         });
     }
 
     /// 表示サーバーの画像（配信の画面）を、CPU を介さずランタイムの GPU へ取り込ませる（[`Self::submit`] と同じ扱い）。
+    /// 取り込めなければエラーを返し、呼び出し側は RGBA の画像を送る。
     pub fn submit_external(
         &mut self,
         vr: &mut dyn VrBackend,
         panel: PanelId,
         image: Arc<vr::ExternalImage>,
-    ) {
+    ) -> Result<(), VrError> {
         let (width, height) = (image.width, image.height);
-        self.submit_with(vr, panel, width, height, |s| s.store_external(image));
+        self.submit_with(vr, panel, width, height, |s| s.store_external(image))
     }
 
     /// `store` で描画先に画像を持たせて送る。
@@ -75,10 +77,10 @@ impl Overlay {
         width: u32,
         height: u32,
         store: impl FnOnce(&mut Surface),
-    ) {
+    ) -> Result<(), VrError> {
         let p = &mut self.panels[panel];
         if p.closed {
-            return;
+            return Ok(());
         }
         // ナビゲーションバーは持ち主の出入りに乗る（place_nav_bars）。
         let entering = !p.surface.has_texture() && p.animated && p.nav_bar_of.is_none();
@@ -90,7 +92,7 @@ impl Overlay {
             p.opacity = 0.0;
         }
         store(&mut p.surface);
-        Self::present(vr, p, true);
+        let sent = Self::try_present(vr, p, true);
         if entering && !p.hidden {
             // 初回の GPU 転送が終わってから時計を始める。
             self.animations.insert(
@@ -99,20 +101,28 @@ impl Overlay {
             );
         }
         self.ghost_drawn(vr, panel, width, height);
+        sent
     }
 
     pub(crate) fn present(vr: &mut dyn VrBackend, p: &mut Panel, upload: bool) {
+        if let Err(error) = Self::try_present(vr, p, upload) {
+            logger::warn!("cannot import a desktop image", error = error);
+        }
+    }
+
+    fn try_present(vr: &mut dyn VrBackend, p: &mut Panel, upload: bool) -> Result<(), VrError> {
         if p.surface.released() {
-            return;
+            return Ok(());
         }
         if p.pointer.is_none() {
             p.surface.set_width(vr, p.displayed_size().x);
         }
         if p.closed && p.opacity == 0.0 {
             p.surface.release(vr);
+            Ok(())
         } else {
             p.surface
-                .present(vr, p.opacity * p.awake * (1.0 - p.stand_in), p.dim, upload);
+                .try_present(vr, p.opacity * p.awake * (1.0 - p.stand_in), p.dim, upload)
         }
     }
 

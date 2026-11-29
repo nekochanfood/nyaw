@@ -637,6 +637,8 @@ pub struct Stream {
     input: SyncSender<Input>,
     stop: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
+    /// 貸し出した画像をランタイムが取り込めなかった（[`Self::reject_external`]）。
+    rejected: Arc<AtomicBool>,
     /// 取得の間隔の下限（ナノ秒。[`Self::set_min_interval`]）。
     min_interval: Arc<AtomicU64>,
     cursor: Arc<Mutex<Option<Arc<Cursor>>>>,
@@ -661,14 +663,17 @@ impl Stream {
     }
 
     /// `import` はランタイムが GPU へ直接取り込める画像（[`vr::VrBackend::import_formats`]）。取り込めるものは
-    /// [`Frame::external`] で渡し、それ以外は RGBA に並べ替えて渡す。
+    /// [`Frame::external`] で渡し、それ以外は RGBA に並べ替えて渡す。取り込みに失敗した場合は
+    /// [`Self::reject_external`] を呼び出す。
     pub fn start_with(
         source: Source,
         frame_rate: u32,
         import: Option<vr::ImportFormats>,
     ) -> Result<Self, Error> {
         #[cfg(target_os = "linux")]
-        return Self::spawn(frame_rate, move |_, wake| linux::open(source, wake, import));
+        return Self::spawn_lending(frame_rate, move |_, wake, lend| {
+            linux::open(source.clone(), wake, import.clone().filter(|_| lend))
+        });
         // ponytail: Windows は WGC の画像を CPU へ読み戻す。共有テクスチャで渡すなら import を使う。
         #[cfg(windows)]
         {
@@ -690,9 +695,35 @@ impl Stream {
         }
     }
 
+    /// 画像を貸し出さない取り込みを開始する（開き直さない）。
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
     fn spawn<S: Session + 'static>(
         frame_rate: u32,
         open: impl FnOnce(Arc<AtomicBool>, Wake) -> Result<S, Error> + Send + 'static,
+    ) -> Result<Self, Error> {
+        let mut open = Some(open);
+        Self::run(frame_rate, false, move |stop, wake, _| {
+            let open = open
+                .take()
+                .ok_or_else(|| Error("desktop session cannot be reopened".into()))?;
+            open(stop, wake)
+        })
+    }
+
+    /// 画像を貸し出す取り込みを開始する。`open` の最後の引数は、貸し出してよいかを示す。[`Self::reject_external`] の後は、
+    /// 貸し出さない指定で開き直す。
+    #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+    fn spawn_lending<S: Session + 'static>(
+        frame_rate: u32,
+        open: impl FnMut(Arc<AtomicBool>, Wake, bool) -> Result<S, Error> + Send + 'static,
+    ) -> Result<Self, Error> {
+        Self::run(frame_rate, true, open)
+    }
+
+    fn run<S: Session + 'static>(
+        frame_rate: u32,
+        mut lending: bool,
+        mut open: impl FnMut(Arc<AtomicBool>, Wake, bool) -> Result<S, Error> + Send + 'static,
     ) -> Result<Self, Error> {
         if !(1..=MAX_FRAME_RATE).contains(&frame_rate) {
             return Err(Error(format!(
@@ -709,6 +740,8 @@ impl Stream {
         let stop = Arc::new(AtomicBool::new(false));
         let paused = Arc::new(AtomicBool::new(false));
         let pausing = paused.clone();
+        let rejected = Arc::new(AtomicBool::new(false));
+        let rejecting = rejected.clone();
         let cursor = Arc::new(Mutex::new(None));
         let cursor_out = cursor.clone();
         let pointer = Arc::new(Mutex::new(None));
@@ -728,7 +761,7 @@ impl Stream {
             .name("desktop-stream".into())
             .spawn(move || {
                 let result = (|| {
-                    let mut session = open(stopping.clone(), wake.clone())?;
+                    let mut session = open(stopping.clone(), wake.clone(), lending)?;
                     // 許可されたら、最初の画像が届くまでは開始中に戻す。
                     if wake.asked.load(Ordering::Acquire) {
                         *output.lock().unwrap() = Some(Update {
@@ -743,6 +776,13 @@ impl Stream {
                     let mut shown_popups: Arc<[Popup]> = Arc::from([]);
                     let mut next_popups = Instant::now();
                     while !stopping.load(Ordering::Acquire) {
+                        if lending && rejecting.load(Ordering::Acquire) {
+                            lending = false;
+                            wake.pending.store(false, Ordering::Release);
+                            // 代入の前に開くため、前の取り込みは次を開いてから閉じる。
+                            session = open(stopping.clone(), wake.clone(), lending)?;
+                            next_frame = Instant::now();
+                        }
                         let floor = Duration::from_nanos(floor.load(Ordering::Relaxed));
                         let interval = rate_interval.max(floor);
                         if session.minimized() {
@@ -854,6 +894,7 @@ impl Stream {
             input,
             stop,
             paused,
+            rejected,
             min_interval,
             cursor,
             pointer,
@@ -865,6 +906,12 @@ impl Stream {
     /// 見えていない間は画像の取得（GPU からの読み戻し）を止める。入力と終了の検知は続ける。
     pub fn set_paused(&self, paused: bool) {
         self.paused.store(paused, Ordering::Release);
+    }
+
+    /// 貸し出した画像（[`Frame::external`]）をランタイムが取り込めなかったことを伝える。ワーカーは取り込み先を開き直し、
+    /// 以後は RGBA で渡す。初めての通知であれば `true`。
+    pub fn reject_external(&self) -> bool {
+        !self.rejected.swap(true, Ordering::AcqRel)
     }
 
     /// 取得の間隔を `interval` より短くしない（開始時の上限 FPS の間隔のほうが長ければ、そちらに従う）。
@@ -1191,6 +1238,47 @@ mod tests {
             thread::sleep(Duration::from_millis(2));
         }
         assert!((2..=8).contains(&frames), "{frames} frames in 600ms");
+    }
+
+    /// ランタイムが画像を取り込めなければ、取り込み先を開き直して以後は貸し出さない。開き直しは 1 回だけで、
+    /// 前の取り込みは次を開いてから閉じる（portal のセッションを閉じない）。
+    #[test]
+    fn a_rejected_image_reopens_the_session_without_lending() {
+        type Log = Arc<Mutex<Vec<String>>>;
+        struct Lender(bool, Log);
+        impl Session for Lender {
+            fn frame(&mut self) -> Result<Option<Frame>, Error> {
+                Ok(Some(Frame::new(1, 1, vec![u8::from(self.0); 4])?))
+            }
+            fn touch(&mut self, _: Touch) -> Result<(), Error> {
+                Ok(())
+            }
+        }
+        impl Drop for Lender {
+            fn drop(&mut self) {
+                self.1.lock().unwrap().push(format!("close {}", self.0));
+            }
+        }
+        let log = Log::default();
+        let opened = log.clone();
+        let stream = Stream::spawn_lending(MAX_FRAME_RATE, move |_, _, lend| {
+            opened.lock().unwrap().push(format!("open {lend}"));
+            Ok(Lender(lend, opened.clone()))
+        })
+        .unwrap();
+        let shows = |pixel: u8| {
+            stream
+                .poll()
+                .is_some_and(|u| u.frame.is_some_and(|f| f.rgba == [pixel; 4]))
+        };
+        until(|| shows(1));
+        assert!(stream.reject_external(), "初めての通知");
+        assert!(!stream.reject_external());
+        until(|| shows(0));
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["open true", "open false", "close true"]
+        );
     }
 
     #[test]

@@ -124,6 +124,8 @@ struct Swapchain {
     images: Vec<vk::Image>,
     /// 最後に書き込んだ画像の index。
     last: Option<usize>,
+    /// 別の形式のビューを作れる（外部の画像の取り込みに要る。[`Gpu::convert`]）。
+    mutable: bool,
 }
 
 pub(crate) struct OpenXrBackend {
@@ -157,6 +159,8 @@ pub(crate) struct OpenXrBackend {
     period: Option<std::time::Duration>,
     /// ランタイムとの接続が喪失した（クラッシュ等）。以後は何もしない。
     lost: bool,
+    /// ランタイムが可変形式のスワップチェーンを作れなかった。以後は外部の画像を取り込まない。
+    immutable_swapchains: bool,
     /// セッションが EXITING / LOSS_PENDING になった。`Frame::quit` で上位へ通知する。
     quit: bool,
     /// 両目に映る範囲（最初に目の位置が取得できたフレームで読み取る）。
@@ -378,6 +382,7 @@ impl OpenXrBackend {
             in_frame: None,
             period: None,
             lost: false,
+            immutable_swapchains: false,
             quit: false,
             gpu,
             instance,
@@ -607,7 +612,7 @@ impl OpenXrBackend {
 
     fn submit(&mut self, id: u64, width: u32, height: u32, rgba: &[u8]) -> Result<(), VrError> {
         // OpenXR はカラー用のスワップチェーンを COLOR_ATTACHMENT_OPTIMAL で返してもらう決まり。
-        self.submit_with(id, width, height, |gpu, image| {
+        self.submit_with(id, width, height, false, |gpu, image| {
             gpu.upload(
                 image,
                 width,
@@ -618,12 +623,14 @@ impl OpenXrBackend {
         })
     }
 
-    /// スワップチェーンから取得したイメージを `write` に書かせて返す。
+    /// スワップチェーンから取得したイメージを `write` に書かせて返す。`convert` は `write` が別の形式のビューで
+    /// 書き込むことを示し、可変形式でないスワップチェーンではイメージを取得せずにエラーを返す。
     fn submit_with(
         &mut self,
         id: u64,
         width: u32,
         height: u32,
+        convert: bool,
         write: impl FnOnce(&mut Gpu, vk::Image) -> Result<(), VrError>,
     ) -> Result<(), VrError> {
         let mutable = self.gpu.import_formats().is_some();
@@ -658,14 +665,23 @@ impl OpenXrBackend {
                 })
             };
             // 取り込んだ画像は UNORM のビューで書き写す（Gpu::convert）。可変形式を作れないランタイムでは、
-            // 取り込みは失敗するが RGBA の転送は続ける。
-            let handle = if mutable {
-                create(xr::SwapchainUsageFlags::MUTABLE_FORMAT)
-                    .or_else(|_| create(xr::SwapchainUsageFlags::EMPTY))
-            } else {
-                create(xr::SwapchainUsageFlags::EMPTY)
-            }
-            .map_err(xr_err("xrCreateSwapchain"))?;
+            // 取り込みをやめて RGBA の転送を続ける。
+            let (handle, mutable) =
+                match mutable.then(|| create(xr::SwapchainUsageFlags::MUTABLE_FORMAT)) {
+                    Some(Ok(handle)) => (handle, true),
+                    failed => {
+                        let handle = create(xr::SwapchainUsageFlags::EMPTY)
+                            .map_err(xr_err("xrCreateSwapchain"))?;
+                        if let Some(Err(error)) = failed {
+                            logger::warn!(
+                                "OpenXR cannot create a mutable swapchain; images are not imported",
+                                error = error
+                            );
+                            self.immutable_swapchains = true;
+                        }
+                        (handle, false)
+                    }
+                };
             let images = handle
                 .enumerate_images()
                 .map_err(xr_err("xrEnumerateSwapchainImages"))?
@@ -678,9 +694,16 @@ impl OpenXrBackend {
                 height,
                 images,
                 last: None,
+                mutable,
             });
         }
         let sc = overlay.swapchain.as_mut().unwrap();
+        // 可変形式でないイメージに別の形式のビューを作るのは Vulkan の仕様違反である。
+        if convert && !sc.mutable {
+            return Err(VrError::Runtime(
+                "OpenXR: the swapchain does not allow another view format".into(),
+            ));
+        }
         let index = sc
             .handle
             .acquire_image()
@@ -1025,7 +1048,9 @@ impl VrBackend for OpenXrBackend {
     }
 
     fn import_formats(&self) -> Option<crate::ImportFormats> {
-        self.gpu.import_formats()
+        self.gpu
+            .import_formats()
+            .filter(|_| !self.immutable_swapchains)
     }
 
     fn submit_overlay_external(
@@ -1036,7 +1061,7 @@ impl VrBackend for OpenXrBackend {
         if self.lost {
             return Ok(());
         }
-        self.submit_with(id.0, image.width, image.height, |gpu, target| {
+        self.submit_with(id.0, image.width, image.height, true, |gpu, target| {
             gpu.convert(target, image, vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
         })
     }

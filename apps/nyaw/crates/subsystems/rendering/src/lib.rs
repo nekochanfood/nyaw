@@ -240,9 +240,23 @@ impl Surface {
     /// 不透明度 API のないランタイムでは、加工前の画像から画素を減衰させる。
     /// `dim`（0 = そのまま 〜 1 = 真っ黒）は色のみを黒へ寄せ、透明度は変更しない。ランタイムが明るさを乗算可能であれば画素には触れない
     /// （フェード中に毎フレーム画素を再生成して送信すると詰まる）。乗算不可の場合のみ、変更時に画素を暗くして再送信する。
+    /// 表示サーバーの画像を取り込めなかった場合はログに記録する。
     pub fn present(&mut self, vr: &mut dyn VrBackend, opacity: f32, dim: f32, upload: bool) {
+        if let Err(error) = self.try_present(vr, opacity, dim, upload) {
+            logger::warn!("cannot import a desktop image", error = error);
+        }
+    }
+
+    /// [`Self::present`] と同じ処理を行い、表示サーバーの画像を取り込めなかった場合はエラーを返す。
+    pub fn try_present(
+        &mut self,
+        vr: &mut dyn VrBackend,
+        opacity: f32,
+        dim: f32,
+        upload: bool,
+    ) -> Result<(), VrError> {
         if !self.live() {
-            return;
+            return Ok(());
         }
         let native = vr.set_overlay_alpha(self.id, opacity);
         let tinted = vr.set_overlay_tint(self.id, 1.0 - dim);
@@ -250,15 +264,13 @@ impl Surface {
         let dim = if tinted { 0.0 } else { dim };
         self.dim = dim;
         if native && !upload {
-            return;
+            return Ok(());
         }
         if let Some(Texture::External(_, _, pending)) = &mut self.texture {
-            if let Some(image) = pending.take()
-                && let Err(error) = vr.submit_overlay_external(self.id, &image)
-            {
-                logger::warn!("cannot import a desktop image", error = error);
-            }
-            return;
+            return match pending.take() {
+                Some(image) => vr.submit_overlay_external(self.id, &image),
+                None => Ok(()),
+            };
         }
         if let Some(Texture::Pixels(width, height, rgba)) = &self.texture {
             let fade = if native { 1.0 } else { opacity };
@@ -285,6 +297,7 @@ impl Surface {
                 vr.submit_overlay_pixels(self.id, *width, *height, &faded);
             }
         }
+        Ok(())
     }
 }
 
@@ -401,6 +414,33 @@ mod tests {
                 [200, 100, 50, 128]
             );
         }
+    }
+
+    /// 取り込めなかった画像はエラーとして返し、保持しない（書き込み元へ返す）。
+    #[test]
+    fn a_rejected_external_image_is_reported_once_and_released() {
+        let mut vr = MockBackend {
+            import: Some(Default::default()),
+            reject_external: true,
+            ..Default::default()
+        };
+        let mut surface = Surface::new(&mut vr, "external", 1.0, Pose::IDENTITY).unwrap();
+        let image = Arc::new(ExternalImage::new(
+            1,
+            1,
+            vr::PixelFormat::Bgra,
+            vr::Memory::Host {
+                ptr: [0u8; 4].as_ptr(),
+                len: 4,
+                offset: 0,
+                stride: 4,
+            },
+            || {},
+        ));
+        surface.store_external(image.clone());
+        assert!(surface.try_present(&mut vr, 1.0, 0.0, true).is_err());
+        assert_eq!(Arc::strong_count(&image), 1);
+        assert!(surface.try_present(&mut vr, 1.0, 0.0, true).is_ok());
     }
 
     #[test]

@@ -360,10 +360,21 @@ impl<B: VrBackend> Kernel<B> {
                 // 画素は 1 枚で数 MB あるので、取り込んだバッファをそのまま渡す。
                 let frame = Arc::unwrap_or_clone(frame);
                 match frame.external {
-                    // 表示サーバーの画像は、ランタイムの GPU が直接取り込む（Linux）。
+                    // 表示サーバーの画像は、ランタイムの GPU が直接取り込む（Linux）。取り込めなければ、
+                    // 配信に RGBA での受け渡しを求める。
                     Some(image) => {
-                        self.overlay
-                            .submit_external(&mut self.subsystems.backend, id, image)
+                        let sent =
+                            self.overlay
+                                .submit_external(&mut self.subsystems.backend, id, image);
+                        if let Err(error) = sent
+                            && panel.stream.as_ref().is_some_and(Stream::reject_external)
+                        {
+                            logger::warn!(
+                                "cannot import a desktop image; switching to RGBA",
+                                panel = id,
+                                error = error
+                            );
+                        }
                     }
                     None => self.overlay.submit_owned(
                         &mut self.subsystems.backend,
@@ -726,6 +737,39 @@ mod tests {
         );
         kernel.subsystems.backend.held = None;
         assert!(returned.load(Ordering::Acquire));
+    }
+
+    /// ランタイムが画像を取り込めなければ、配信に RGBA での受け渡しを求め、画像は書き込み元へ返す。
+    #[test]
+    fn a_rejected_external_frame_asks_the_stream_for_rgba() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (mut kernel, _, control) = setup();
+        let returned = Arc::new(AtomicBool::new(false));
+        let flag = returned.clone();
+        let pixels: &'static [u8] = &[0; 4];
+        let image = vr::ExternalImage::new(
+            1,
+            1,
+            vr::PixelFormat::Bgrx,
+            vr::Memory::Host {
+                ptr: pixels.as_ptr(),
+                len: pixels.len(),
+                offset: 0,
+                stride: 4,
+            },
+            move || flag.store(true, Ordering::Release),
+        );
+        kernel.subsystems.backend.import = Some(Default::default());
+        kernel.subsystems.backend.reject_external = true;
+        control.publish(Update {
+            status: Status::Streaming,
+            frame: Some(Arc::new(Frame::external(image))),
+        });
+        assert!(!control.external_rejected());
+        kernel.tick();
+        assert!(control.external_rejected());
+        assert!(returned.load(Ordering::Acquire));
+        assert!(!control.stopped(), "配信は続ける");
     }
 
     #[test]
