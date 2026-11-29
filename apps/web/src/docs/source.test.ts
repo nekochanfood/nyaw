@@ -30,6 +30,17 @@ describe("ドキュメントの source", () => {
     }
   });
 
+  it("目次の項目にアイコンを付け、同じページはどの言語でも同じアイコンにする", () => {
+    for (const page of source.getPages("en")) {
+      expect(source.getPage(page.slugs, "ja")?.data.icon, page.url).toBe(page.data.icon);
+    }
+    for (const locale of locales) {
+      for (const node of source.getPageTree(locale).children) {
+        expect(node.type === "page" && node.icon, JSON.stringify(node.name)).toBeTruthy();
+      }
+    }
+  });
+
   it("本文と見出しの一覧を読み込める", async () => {
     const page = source.getPage(["installation"], "en");
     const { toc } = await page!.data.load();

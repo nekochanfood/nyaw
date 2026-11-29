@@ -198,6 +198,89 @@ test("色はサイトのテーマに従う", async ({ page }) => {
   expect(dark.callout).not.toBe(light.callout);
 });
 
+test("左の目次の項目には、アイコンを付ける", async ({ page, isMobile }) => {
+  await gotoStill(page, "/ja/docs");
+  const list = await openPageList(page, isMobile, "ページの一覧を開く");
+  for (const name of ["はじめに", "インストール", "アップデートと自動起動", "ソースからのビルド"]) {
+    const item = list.getByRole("link", { name });
+    await expect(item.locator("svg")).toBeVisible();
+    // アイコンは文字の左に、行の高さを広げずに置く。狭い画面の目次は入場の途中で動くので、同じ描画の
+    // 位置を比べる
+    const layout = await item.evaluate((el) => {
+      const icon = el.querySelector("svg")!.getBoundingClientRect();
+      const text = el.querySelector(".fd-page-tree-item-name")!.getBoundingClientRect();
+      return {
+        gap: text.left - icon.right,
+        offset: icon.top + icon.height / 2 - (text.top + text.height / 2),
+      };
+    });
+    expect(layout.gap).toBeGreaterThanOrEqual(0);
+    expect(Math.abs(layout.offset)).toBeLessThanOrEqual(2);
+  }
+});
+
+test("左の目次は、帯と本文の中間の色の面にする", async ({ page, isMobile }) => {
+  await gotoStill(page, "/en/docs");
+  const list = await openPageList(page, isMobile);
+  // Catppuccin の Mantle（ライトは Latte、ダークは Frappé）
+  await expect(list).toHaveCSS("background-color", "rgb(230, 233, 239)");
+  await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
+  await expect(list).toHaveCSS("background-color", "rgb(41, 44, 60)");
+});
+
+test("右の見出しの一覧は、読み進めた位置まで点と線を塗る", async ({ page, isMobile }) => {
+  test.skip(isMobile, "右の一覧は広い画面だけに出る");
+  const assertNoErrors = watchErrors(page);
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await gotoStill(page, "/en/docs/building");
+  const toc = page.locator("#nd-toc");
+  const lit = toc.locator("li[data-lit]");
+  const current = toc.locator('[aria-current="location"]');
+  const firstLine = toc.locator("li [data-segment]").first();
+  await expect(toc.locator("li")).toHaveCount(4);
+  // ページの先頭では、どの見出しも読んでいない
+  await expect(lit).toHaveCount(0);
+  await expect(current).toHaveCount(0);
+  await expect(firstLine).toHaveCSS("clip-path", "inset(0px 0px 100%)");
+
+  const scrollToHeading = (id: string, top: number) =>
+    page.evaluate(
+      ([id, top]) => {
+        const heading = document.getElementById(id as string)!;
+        window.scrollTo(0, scrollY + heading.getBoundingClientRect().top - (top as number));
+      },
+      [id, top] as const,
+    );
+  // 2 つめの見出しが読む位置を過ぎたら、そこまでの 2 つを塗り、間の線を引ききる
+  await scrollToHeading("packages-for-linux", 100);
+  await expect(current).toHaveText("Packages for Linux");
+  await expect(lit).toHaveCount(2);
+  await expect(firstLine).toHaveCSS("clip-path", "inset(0px 0px 0%)");
+
+  // 末尾では、最後の見出しまで塗る
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(current).toHaveText("Choose a runtime");
+  await expect(lit).toHaveCount(4);
+  assertNoErrors();
+});
+
+test("右の見出しの一覧の項目を押すと、その見出しまで塗る", async ({ page, isMobile }) => {
+  test.skip(isMobile, "右の一覧は広い画面だけに出る");
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await page.goto("/en/docs/building");
+  await expect(page.locator("#loading-screen")).toBeHidden();
+  await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  const toc = page.locator("#nd-toc");
+  await toc.getByRole("link", { name: "Build and run" }).click();
+  await expect(page).toHaveURL(/#build-and-run$/);
+  await expect(toc.locator('[aria-current="location"]')).toHaveText("Build and run");
+  await expect(toc.locator("li[data-lit]")).toHaveCount(3);
+  // 自分でスクロールすると、位置への追従に戻る
+  await page.mouse.move(700, 400);
+  for (let i = 0; i < 10; i++) await page.mouse.wheel(0, -400);
+  await expect(toc.locator("li[data-lit]")).toHaveCount(0);
+});
+
 test("表の見出しのセルは、本文のセルとも枠線とも違う面にする", async ({ page }) => {
   await gotoStill(page, "/en/docs/building");
   const style = (selector: string) =>
@@ -301,12 +384,12 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
       "#nd-docs-layout",
       "header [data-logo]",
       "#nd-sidebar a",
-      "#nd-sidebar .fd-page-tree-item-name",
+      '#nd-sidebar [role="presentation"] a svg',
       "#nd-page h1",
       "#toc-title",
     ].map(box),
   );
-  // 目次の文字の左端は、ヘッダーのロゴと同じく、カードの端から --content-pad-x（2rem）
+  // 目次の見出しと項目の左端は、ヘッダーのロゴと同じく、カードの端から --content-pad-x（2rem）
   for (const text of [sidebarTitle, sidebarItem]) {
     expect(Math.abs(text!.x - card!.x - 32)).toBeLessThanOrEqual(1);
   }

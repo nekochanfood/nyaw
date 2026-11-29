@@ -35,12 +35,13 @@
   --ctp-base: light-dark(#eff1f5, #303446);
   --ctp-crust: light-dark(#dce0e8, #232634);
   --ctp-surface0: light-dark(#ccd0da, #414559);
+  --ctp-surface2: light-dark(#acb0be, #626880);
   --ctp-overlay0: light-dark(#9ca0b0, #737994);
   --ctp-subtext0: light-dark(#6c6f85, #a5adce);
   --ctp-text: light-dark(#4c4f69, #c6d0f5);
   --ctp-lavender: light-dark(#7287fd, #babbf1);
   --ctp-blue: light-dark(#1e66f5, #8caaee);
-  /* ドキュメントのコードや表の面と、注意書き（Callout）の色 */
+  /* ドキュメントの目次とコードの面と、注意書き（Callout）の色 */
   --ctp-mantle: light-dark(#e6e9ef, #292c3c);
   --ctp-red: light-dark(#d20f39, #e78284);
   --ctp-peach: light-dark(#fe640b, #ef9f76);
@@ -81,6 +82,7 @@
   --color-on-tooltip: var(--on-tooltip);
   --color-ctp-lavender: var(--ctp-lavender);
   --color-ctp-blue: var(--ctp-blue);
+  --color-ctp-surface2: var(--ctp-surface2);
 
   --font-sans:
     "Gen Interface JP", Inter, "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui,
@@ -373,19 +375,25 @@ html.lenis body {
 #nd-docs-layout > a[href="#nd-page"] {
   display: none;
 }
-/* 目次はカードと同じ面に置く */
-#nd-sidebar {
-  background-color: var(--card);
+/* 目次の面は、帯（Crust）と本文のカード（Base）の中間の色（Mantle）にして、本文と区別する */
+#nd-sidebar,
+#nd-sidebar-mobile {
+  background-color: var(--ctp-mantle);
 }
 /*
   選択中の項目は Lavender の面と線で示し、文字は本文の色にする。ライトの Lavender は面の上の文字には
-  薄い。見出しの一覧は表示中の見出しがすべて選択中になるので、太字にしない
+  薄い。狭い画面の見出しの一覧は表示中の見出しがすべて選択中になるので、太字にしない
 */
-:is(#nd-sidebar, #nd-sidebar-mobile, #nd-toc, [data-toc-popover]) a[data-active="true"] {
+:is(#nd-sidebar, #nd-sidebar-mobile, [data-toc-popover]) a[data-active="true"] {
   color: var(--neutral-text);
 }
 :is(#nd-sidebar, #nd-sidebar-mobile) a[data-active="true"] {
   font-weight: 600;
+}
+/* 目次のアイコンを包む要素は、行の高さを広げず、文字の中央にそろえる */
+:is(#nd-sidebar, #nd-sidebar-mobile) a > span:has(> svg) {
+  display: flex;
+  flex-shrink: 0;
 }
 /*
   ホバーの色は、サイトのボタンと同じ時間と緩急で変える（ui/variants.ts の FADE）。fumadocs-ui の一部は、

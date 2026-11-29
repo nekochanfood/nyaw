@@ -27,7 +27,8 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 ### 書き方
 
 - 本文は `content/docs/<言語>/` の MDX で、目次の並びは同じディレクトリの `meta.json` の `pages` で指定する。
-- frontmatter の `title` と `description` は必須で、ビルド時に検査する（定義は `src/docs/collection.ts`）。
+- frontmatter の `title`、`description`、`icon` は必須で、ビルド時に検査する（定義は `src/docs/collection.ts`）。
+- `icon` は左の目次に並べるアイコンで、`src/docs/iconNames.ts` の名前から選ぶ。種類を増やすときは `src/docs/icons.tsx` にも足す。
 - ページを追加するときは、すべての言語に同じ名前のファイルを作り、それぞれの `meta.json` に追加する。
 - サイト内のリンクは、同じ言語のパス（`/ja/docs/…`）で書く。
 - 本文で `import` せずに使える部品は `src/docs/mdx.tsx` にある。`Callout`、`Cards`、コードのタブ（コードブロックの `tab="…"`）などを使う。
@@ -39,12 +40,13 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 - コレクションは Fumadocs MDX のマクロ API（`fumadocs-mdx/macro`）で定義するため、型検査の前のコード生成は要らない。Vite と Vitest の両方に `fumadocsMdx` のプラグインが要る。MDX 全体の設定（コードの配色など）は `source.config.ts` に置く。
 - 目次はサーバー関数（`src/docs/getDocsPage.ts`）が組み立て、本文はブラウザがページごとに読み込む。本文はルートの `loader` に加えて `head` でも読み込む。ハイドレーションでは `loader` がブラウザで実行されず、読み込みを待たないと、サーバーが描画した本文がいったん消える。
 - テーマと言語の切り替えはサイトのヘッダーを使い、fumadocs-ui の同じ機能は止めている。検索はまだない。
+- 右の見出しの一覧はサイトの部品（`src/docs/DocsToc.tsx`）で、読み進めた位置まで点と線を塗る。狭い画面の本文の上の見出しの帯は、fumadocs-ui のものを使う。
 - 部品の文言は `locale/{en,ja}.json` の `docs` に置き、`src/docs/translations.ts` で fumadocs-ui のキーに割り当てる。
 - `/jp/…` は `/ja/…` へ転送する（`src/server/localeRedirect.ts`）。
 
 ### 見た目
 
-- 色は `src/styles.css` の `@theme static` で、fumadocs-ui の色の役割（`--color-fd-*`）に Catppuccin を割り当てる。
+- 色は `src/styles.css` の `@theme static` で、fumadocs-ui の色の役割（`--color-fd-*`）に Catppuccin を割り当てる。左の目次の面は、帯と本文のカードの中間の色（Mantle）にする。
 - 寸法と部品の見た目は `src/styles.css` の末尾の「ドキュメント」の節に置く。左右の余白は本文の左右の余白（`--content-pad-x`）にそろえる。目次が左に出る幅では、題名と右の見出しの一覧をカードの上端から `--docs-pad-top` の位置にする（左の目次は広げない）。本文の箱の角は `--radius-md` にする。指定は fumadocs-ui の要素の id と属性に当てているため、fumadocs-ui を更新したら E2E テストと画面で確かめる。
 - 左右の固定した列は、高さの分の負の余白で固定の範囲の高さを 0 にし、本文のカードの下端で切り取らせる。スクロールのたびに JavaScript で高さを変えると、列が揺れる。
 

@@ -29,6 +29,7 @@ function prose(mdx: string) {
       .replace(/\]\([^)]*\)/g, "]")
       // タグは、表示される title の値だけを残す
       .replace(/<[A-Za-z/][^>]*?(?:title="([^"]*)")?[^>]*>/g, "$1")
+      .replace(/^icon: .*$/gm, "")
       .replace(/^(title|description): /gm, "")
       .split("\n")
       .map((line) => line.trim())
