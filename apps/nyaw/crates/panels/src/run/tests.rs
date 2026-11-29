@@ -1,6 +1,5 @@
 use super::*;
 use crate::test_util::*;
-use preferences::{Preference, ThemeMode};
 
 #[gpui::test]
 fn laser_click_reaches_gpui_view(cx: &mut TestAppContext) {
@@ -28,7 +27,6 @@ fn laser_click_reaches_gpui_view(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn sync_panel_applies_commands_and_reports_status(cx: &mut TestAppContext) {
-    cx.update(crate::install);
     let mut kernel = Kernel::boot(Some("novr"), Default::default(), false).unwrap();
     let panel = kernel
         .add_panel("t", Pose::IDENTITY, Vec2::ONE, PANEL_PX)
@@ -55,32 +53,5 @@ fn sync_panel_applies_commands_and_reports_status(cx: &mut TestAppContext) {
                 ..Default::default()
             }
         );
-        assert_eq!(Theme::current(cx), Theme::DARK);
-        preferences::set(Preference::Theme(ThemeMode::Light), cx);
-        sync_panel(&mut kernel, panel, cx);
-        assert_eq!(Theme::current(cx), Theme::LIGHT, "every screen follows");
-        let color = preferences::PersonalColor {
-            lightness: 0.87,
-            chroma: 0.18,
-            hue: 95.0,
-        };
-        preferences::set(Preference::PersonalColor(color), cx);
-        sync_panel(&mut kernel, panel, cx);
-        let yellow = design::Accent::new(0.87, 0.18, 95.0);
-        let now = Theme::current(cx);
-        assert_eq!(now, Theme::with(design::Mode::Light, yellow));
-        assert_eq!(
-            now.on_accent,
-            design::scale::BLACK,
-            "dark text on a light fill"
-        );
-        commands(
-            panel,
-            [PanelCommand::Detach, PanelCommand::Animated(false)],
-            cx,
-        );
-        sync_panel(&mut kernel, panel, cx);
     });
-    assert_eq!(kernel.panel(panel).attached, None);
-    assert!(!kernel.panel(panel).animated);
 }

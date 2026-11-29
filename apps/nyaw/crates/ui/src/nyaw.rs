@@ -79,6 +79,10 @@ impl Shell for Nyaw {
         Some(nav_bar::spec(owner, bar))
     }
 
+    fn profiler_title(&self) -> Title {
+        Title::Key("testing.panel.profiler")
+    }
+
     fn dims(&self, panel: PanelId, cx: &App) -> bool {
         tour::dims(panel, cx)
     }
@@ -167,3 +171,6 @@ pub fn language(l: i18n::Lang) -> Language {
         i18n::Lang::Ja => Language::Ja,
     }
 }
+
+#[cfg(test)]
+mod tests;

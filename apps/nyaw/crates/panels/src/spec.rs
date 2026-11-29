@@ -282,7 +282,7 @@ impl PanelSpec {
     }
 
     /// 起動時点からロックダウンを取得する（[`PanelCommand::Lockdown`]）。解放（または閉じる）まで、このパネルは閉じられず、
-    /// ダッシュボード等のシェルも開閉を抑制する。解放はビューが `Lockdown(false)` をキューイングして行う。
+    /// アプリの常駐パネルも開閉を抑制する。解放はビューが `Lockdown(false)` をキューイングして行う。
     pub fn lockdown(mut self) -> Self {
         self.lockdown = true;
         self
@@ -319,7 +319,7 @@ impl PanelSpec {
         self
     }
 
-    /// グラブによるリサイズを無効化する（固定サイズのパネル。ダッシュボードのバー等）。
+    /// グラブによるリサイズを無効化する（固定サイズのパネル）。
     pub fn without_resize(mut self) -> Self {
         self.resizable = false;
         self
@@ -381,7 +381,7 @@ impl PanelSpec {
         self
     }
 
-    /// 表示中に空間全体を暗転する（ダッシュボード等）。暗転・復帰はパネルの表示・非表示と同じ動きで遷移する。
+    /// 表示中に空間全体を暗転する。暗転・復帰はパネルの表示・非表示と同じ動きで遷移する。
     pub fn with_veil(mut self) -> Self {
         self.veil = true;
         self
@@ -392,6 +392,12 @@ impl PanelSpec {
     pub fn pointer(mut self, hand: Hand, part: Pointer) -> Self {
         self.pointer = Some((hand, part));
         self.nav_bar = false;
+        self
+    }
+
+    /// ナビゲーションバーの中央に表示するタイトル（[`Title`]）。
+    pub fn with_title(mut self, title: Title) -> Self {
+        self.title = Some(title);
         self
     }
 
@@ -407,8 +413,8 @@ impl PanelSpec {
         self
     }
 
-    /// ナビゲーションバーを無効化する（オプトアウト）。付与の可否は `crates/design/GUIDELINES.md` の
-    /// 「ナビゲーションバー」に従う（常駐パネル・アタッチ使用パネル・ダイアログ等、閉じる・移動する対象でないもの）。
+    /// ナビゲーションバーを無効化する（オプトアウト）。常駐パネル、アタッチするパネル、
+    /// ダイアログのように、閉じる・移動する対象でないパネルで使う。
     pub fn without_nav_bar(mut self) -> Self {
         self.nav_bar = false;
         self
@@ -421,7 +427,7 @@ impl PanelSpec {
         self
     }
 
-    /// ナビゲーションバーの左端にドック（ダッシュボード。[`dock`]）着脱ボタンを表示する。
+    /// ナビゲーションバーの左端にドック（[`dock`]）の着脱ボタンを表示する。
     /// グラブで引き抜く・近づけてリリースでドッキングも可能（[`PanelCommand::Dockable`]）。
     pub fn dockable(mut self) -> Self {
         self.dockable = true;
@@ -429,7 +435,7 @@ impl PanelSpec {
     }
 
     /// ナビゲーションバーの右端を閉じるボタンの代わりに最小化ボタン（マイナス）にする。押下時に `minimize` を呼ぶ。
-    /// ダッシュボードから表示する常駐パネル（閉じずに保持するもの）専用。
+    /// 閉じずに保持する常駐パネル専用。
     pub fn minimizable(mut self, minimize: impl Fn(PanelId, &mut App) + 'static) -> Self {
         self.minimize = Some(std::rc::Rc::new(minimize));
         self
@@ -439,6 +445,26 @@ impl PanelSpec {
     pub fn source_minimizable(mut self, minimize: impl Fn(PanelId, &mut App) + 'static) -> Self {
         self.source_minimize = Some(std::rc::Rc::new(minimize));
         self
+    }
+
+    /// [`Self::sized`] で指定した解像度（px）。
+    pub fn resolution(&self) -> (u32, u32) {
+        self.resolution
+    }
+
+    /// [`Self::sized`] で指定したサイズ（m。UI スケールとバーに合わせた拡縮の前の値。拡縮後は [`Self::size`]）。
+    pub fn base_size(&self) -> Vec2 {
+        self.size
+    }
+
+    /// 起動時からグラブできないか（[`Self::locked`]）。
+    pub fn is_locked(&self) -> bool {
+        self.locked
+    }
+
+    /// タイピング位置に配置する場合の、呼び出し元に合わせる点の水平位置（[`Self::typing`]）。
+    pub fn typing_center(&self) -> Option<f32> {
+        self.typing
     }
 
     /// このパネル（PanelId `owner` で起動）に付与するナビゲーションバー（[`Shell::nav_bar`]）。無効化されていれば `None`。
@@ -520,7 +546,7 @@ impl PanelSpec {
             });
             let mut height = upright + (-half_height - TYPING_LYING_CLEARANCE - upright) * lying;
             // 頭部基準で呼び出し元の下端より下に見えるよう、必要に応じて下げる（呼び出し元に重ねない）。呼び出し元の
-            // ドック先（ダッシュボードのバー）も含め、ナビゲーションバーも下端として扱う。視認可能な範囲に制限する。
+            // ドック先も含め、ナビゲーションバーも下端として扱う。視認可能な範囲に制限する。
             let callers =
                 std::iter::successors(self.from, |&p| kernel.panel(p).parent.map(|q| q.panel));
             let bottom = callers
@@ -571,7 +597,7 @@ impl PanelSpec {
                 };
                 base * Pose::new(offset.position * scale * k, offset.orientation)
             }
-            // グラブ基準点があれば、基準点が等倍時と同じ位置に来るよう配置する（ダッシュボードは画面が立つ位置）。
+            // グラブ基準点があれば、基準点が等倍時と同じ位置に来るよう配置する。
             None => {
                 let pose = if self.in_view {
                     kernel.hmd().leveled() * self.pose
@@ -695,7 +721,7 @@ pub(crate) fn open_panel(
         cx.default_global::<PanelControl>().spawns.push(bar);
     }
     let drag_layer = spec.pointer.is_some_and(|(_, part)| part == Pointer::Drag);
-    // レーザー・カーソルなどの表示専用のパネルは、案内の最中も覆わない。
+    // レーザー・カーソルなどの表示専用のパネルのルートは、パネル ID を持たない（アプリは覆いを重ねない）。
     let pointer = spec.pointer.is_some();
     let window: AnyWindowHandle = open_panel_window(cx, spec.resolution, |w, cx| {
         let view = spec.build(panel, w, cx);

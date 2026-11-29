@@ -43,10 +43,11 @@ pub(crate) fn sync_profiler(
     }
     match *profiler_panel {
         None if profiling && !hide_profiler => {
+            let title = cx.update(|cx| shell(cx).profiler_title());
             let spec = PanelSpec::root(Pose::IDENTITY, |_, _, cx| ProfilerPanel {
                 view: cx.new(|_| ProfilerView),
             })
-            .titled("testing.panel.profiler")
+            .with_title(title)
             .sized(Vec2::new(1.1, 0.56), (1100, 560))
             .in_view(PROFILER_POSE);
             let i = slots.windows.len();

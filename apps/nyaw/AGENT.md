@@ -43,7 +43,8 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 1 | [`crates/subsystems/update`](crates/subsystems/update/AGENT.md) | リリース一覧の取得、インストーラーのダウンロードと検証、インストーラーの起動。 |
 | 2 | [`crates/overlay`](crates/overlay/AGENT.md) | パネル配置、アタッチ処理、光線交差判定、掴み移動、親子関係、暗転演出の制御。 |
 | 3 | [`crates/kernel`](crates/kernel/AGENT.md) | 設定管理、毎フレームの更新サイクル、パネル操作を統合する中核。 |
-| 4 | [`crates/ui`](crates/ui/AGENT.md) | GPUI のオフスクリーンウィンドウによるパネル描画とポインタイベント変換。 |
+| 4 | [`crates/panels`](crates/panels/AGENT.md) | パネルの基盤。GPUI のオフスクリーンウィンドウによる描画、ポインタイベント変換、フレームループ。 |
+| 4 | [`crates/ui`](crates/ui/AGENT.md) | nyaw の画面で共有する部品と、パネルの基盤に差し込む nyaw の動作。 |
 | 4 | [`crates/requests`](crates/requests/AGENT.md) | 部品からフレームループへの依頼（描き直し、効果音、ツールチップ、リンク、画像の解放）。 |
 | 4 | [`crates/design`](crates/design/AGENT.md) | デザインシステム（トークン、共通コンポーネント、テーマ管理）。 |
 | 4 | [`crates/profiler`](crates/profiler/AGENT.md) | 計測時のみ動作する軽量プロファイラ。 |
@@ -79,7 +80,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 依存関係は原則として上位層から下位層への単方向とする。逆方向の依存や循環依存は禁止する。
 
 ```
-subsystems ← overlay ← kernel ← ui ← 画面 (dashboard / wrist など) ← main
+subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wrist など) ← main
 ```
 
 - **カーネルとサブシステムの関係**: カーネルは設定およびフレーム進行の目的で `subsystems` を参照する。Subsystems 内部の依存順序は `os ← vr ← input / rendering`、`os ← keyboard`、`os ← desktop / update / media / notifications`、`desktop ← media / notifications`（アプリ情報の解決と起動を `desktop` にまとめるため）とし、上位層への逆参照は行わない。`audio` は他サブシステムに依存せず、位置計算には `glam` を用いる。`desktop` は `vr` に依存せず、画像の型は基盤の `pixels` を `vr` と共有する。
@@ -139,11 +140,11 @@ nyaw は Windows と Linux で動作する。OS の差異は Subsystems 層で�
 
 ## フレームサイクルの処理手順
 
-メインスレッドにおける 1 フレームの進行（`ui::run`）は、以下のパイプラインに沿って実行される。周期生成は `poll` が担い、VR 環境ではランタイムの垂直同期信号（vsync）、novr 環境では約 90Hz の周期で駆動する。
+メインスレッドにおける 1 フレームの進行（`panels::run_shell`。nyaw は `ui::run` から呼ぶ）は、以下のパイプラインに沿って実行される。周期生成は `poll` が担い、VR 環境ではランタイムの垂直同期信号（vsync）、novr 環境では約 90Hz の周期で駆動する。
 
 ```
-ui::run
- └ ui::pump → kernel.tick()
+panels::run_shell
+ └ panels::pump → kernel.tick()
      ├ subsystems.poll()       → 共通 Frame 生成（HMD姿勢、コントローラ状態、終了要求）
      │   ├ backend.poll()      → ランタイム生入力の取得（Subsystems 内部で完結）
      │   └ input::map          → 機種別変換、ヒステリシス計算（接続変更時に履歴破棄）
@@ -153,22 +154,22 @@ ui::run
      ├ ポインタ表示更新        → レーザー長を衝突面まで調整、カーソル座標を設定
      └ vr.set_overlay_pose     → 計算結果の姿勢をランタイムへ反映
  └ PointerBridge::translate    → UiEvent を gpui::PlatformInput に変換し各ウィンドウへ配送
- └ ui::sync_panel              → PanelControl に積まれた操作（アタッチ、ロック等）をカーネルへ反映
+ └ panels::sync_panel          → PanelControl に積まれた操作（アタッチ、ロック等）をカーネルへ反映
  └ PanelControl::spawns        → 新規要求されたパネルのウィンドウを生成
  └ PanelControl::quit          → アプリケーション終了要求の処理
- └ ui::capture(window)         → オフスクリーンウィンドウを描画し RGBA ピクセルを取得
+ └ panels::capture(window)     → オフスクリーンウィンドウを描画し RGBA ピクセルを取得
  └ overlay.submit(vr, ...)     → 描画結果を VR ランタイムのオーバーレイへ転送
 ```
 
 ### ウィンドウ管理の注意点
 
-パネル用ウィンドウは `ui::open_panel_window` を用いてオフスクリーン（非表示）として生成する。描画結果の取得には `Window::render_to_image` を使用する。
+パネル用ウィンドウは `panels::open_panel_window` を用いてオフスクリーン（非表示）として生成する。描画結果の取得には `Window::render_to_image` を使用する。
 
 ルートビューを借用した状態で描画や入力配送を行うと GPUI 内部で多重借用パニックが発生するため、ウィンドウに対する操作は `WindowHandle::update` ではなく、必ず `cx.update_window(handle.into(), ...)` を介して実行する。また、GPU の同期負荷を抑えるため、ピクセル読み戻しは画面内容に変更があった場合、または最低 250ms 間隔に限定して実行する。
 
 ## 画面の分離と制御
 
-UI 層（`crates/ui`）は単一の共通基盤であり、特定の画面の個別仕様を知らない。各画面は独立したクレート（`crates/dashboard`、`crates/wrist` など）として実装され、実行時に `PanelSpec` の集合として渡される。
+パネルの基盤（`crates/panels`）と、nyaw の画面で共有する部品（`crates/ui`）は、特定の画面の個別仕様を知らない。基盤は nyaw の見た目、素材、画面も参照せず、`ui` が実装する `Shell` を通して呼び出す。各画面は独立したクレート（`crates/dashboard`、`crates/wrist` など）として実装され、実行時に `PanelSpec` の集合として渡される。
 
 画面どうしは原則として依存しない。複数の画面が使う部品は UI 層に置く（トーストとダッシュボードが使う `ui::notification` など）。例外は次の 2 つである。
 
