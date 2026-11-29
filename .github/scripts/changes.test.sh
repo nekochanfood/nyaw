@@ -21,8 +21,14 @@ check true true .github/workflows/changes.yml
 # CI の補助スクリプトは、それぞれのテストで確かめる（判定の規則は changes ジョブが毎回テストする）
 check false false .github/scripts/triage.sh .github/scripts/triage.test.sh .github/workflows/triage.yml
 check false false .github/scripts/changes.sh .github/scripts/changes.test.sh
-check true true apps/web/AGENT.md apps/nyaw/src/main.rs
+check true true apps/web/package.json apps/nyaw/src/main.rs
 check false false README.md AGENT.md .github/workflows/release.yml
+# 文書だけの変更は、アプリやウェブサイトのディレクトリの中でも検査しない
+check false false apps/nyaw/AGENT.md apps/nyaw/crates/design/GUIDELINES.md apps/web/AGENT.md assets/renders/acknowledgements.md
+check true false apps/nyaw/AGENT.md apps/nyaw/src/main.rs
+# ビルドが読む Markdown は検査する
+check true false apps/nyaw/vendor/gpui/README.md
+check true false apps/nyaw/crates/subsystems/keyboard/data/README.nyaw.md
 check false false ""
 [ "$failed" = 0 ] && echo "ok"
 exit "$failed"
