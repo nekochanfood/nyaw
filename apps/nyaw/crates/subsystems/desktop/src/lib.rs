@@ -643,6 +643,50 @@ trait Session {
     }
 }
 
+/// 型を消したセッション（Linux は方式ごとの実装を `Box<dyn Session>` にする）。[`Session`] にメソッドを追加したら、
+/// ここにも転送を加える（加えなければ、中身ではなく既定の実装が呼ばれる）。
+impl<S: Session + ?Sized> Session for Box<S> {
+    fn frame(&mut self) -> Result<Option<Frame>, Error> {
+        (**self).frame()
+    }
+    fn skip(&mut self) -> Result<(), Error> {
+        (**self).skip()
+    }
+    fn touch(&mut self, touch: Touch) -> Result<(), Error> {
+        (**self).touch(touch)
+    }
+    fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
+        (**self).button(touch, button)
+    }
+    fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
+        (**self).scroll(x, y, dx, dy)
+    }
+    fn heartbeat(&mut self) -> Result<(), Error> {
+        (**self).heartbeat()
+    }
+    fn focus(&mut self) -> Result<(), Error> {
+        (**self).focus()
+    }
+    fn minimize(&mut self) -> Result<(), Error> {
+        (**self).minimize()
+    }
+    fn minimized(&self) -> bool {
+        (**self).minimized()
+    }
+    fn closed(&self) -> bool {
+        (**self).closed()
+    }
+    fn cursor(&mut self) -> Option<Arc<Cursor>> {
+        (**self).cursor()
+    }
+    fn pointer(&mut self) -> Option<(f32, f32)> {
+        (**self).pointer()
+    }
+    fn popups(&mut self) -> Vec<Popup> {
+        (**self).popups()
+    }
+}
+
 /// 最新画像は常に一枚だけ保持し、遅れたフレームを蓄積しない。
 /// Drop は停止を通知するだけで、OS 資源の解放はワーカーが行う。
 pub struct Stream {
@@ -1291,6 +1335,114 @@ mod tests {
         assert_eq!(
             *log.lock().unwrap(),
             ["open true", "open false", "close true"]
+        );
+    }
+
+    /// 型を消したセッション（`Box<dyn Session>`）は、すべてのメソッドを中身に転送する。
+    #[test]
+    fn a_boxed_session_forwards_every_method() {
+        #[derive(Default)]
+        struct All(Arc<Mutex<Vec<&'static str>>>);
+        impl All {
+            fn called(&self, name: &'static str) {
+                self.0.lock().unwrap().push(name);
+            }
+        }
+        impl Session for All {
+            fn frame(&mut self) -> Result<Option<Frame>, Error> {
+                self.called("frame");
+                Ok(None)
+            }
+            fn skip(&mut self) -> Result<(), Error> {
+                self.called("skip");
+                Ok(())
+            }
+            fn touch(&mut self, _: Touch) -> Result<(), Error> {
+                self.called("touch");
+                Ok(())
+            }
+            fn button(&mut self, _: Touch, _: Button) -> Result<(), Error> {
+                self.called("button");
+                Ok(())
+            }
+            fn scroll(&mut self, _: f32, _: f32, _: f32, _: f32) -> Result<(), Error> {
+                self.called("scroll");
+                Ok(())
+            }
+            fn heartbeat(&mut self) -> Result<(), Error> {
+                self.called("heartbeat");
+                Ok(())
+            }
+            fn focus(&mut self) -> Result<(), Error> {
+                self.called("focus");
+                Ok(())
+            }
+            fn minimize(&mut self) -> Result<(), Error> {
+                self.called("minimize");
+                Ok(())
+            }
+            fn minimized(&self) -> bool {
+                self.called("minimized");
+                true
+            }
+            fn closed(&self) -> bool {
+                self.called("closed");
+                true
+            }
+            fn cursor(&mut self) -> Option<Arc<Cursor>> {
+                self.called("cursor");
+                None
+            }
+            fn pointer(&mut self) -> Option<(f32, f32)> {
+                self.called("pointer");
+                None
+            }
+            fn popups(&mut self) -> Vec<Popup> {
+                self.called("popups");
+                Vec::new()
+            }
+        }
+        fn drive(mut s: impl Session) {
+            let touch = Touch {
+                id: 0,
+                phase: TouchPhase::Move,
+                x: 0.0,
+                y: 0.0,
+            };
+            s.frame().unwrap();
+            s.skip().unwrap();
+            s.touch(touch).unwrap();
+            s.button(touch, Button::Left).unwrap();
+            s.scroll(0.0, 0.0, 0.0, 0.0).unwrap();
+            s.heartbeat().unwrap();
+            s.focus().unwrap();
+            s.minimize().unwrap();
+            assert!(s.minimized() && s.closed());
+            s.cursor();
+            s.pointer();
+            s.popups();
+        }
+        let all = All::default();
+        let calls = all.0.clone();
+        let boxed: Box<dyn Session> = Box::new(all);
+        drive(boxed);
+        assert_eq!(
+            *calls.lock().unwrap(),
+            [
+                "frame",
+                "skip",
+                "touch",
+                "button",
+                "scroll",
+                "heartbeat",
+                "focus",
+                "minimize",
+                "minimized",
+                "closed",
+                "cursor",
+                "pointer",
+                "popups"
+            ]
         );
     }
 

@@ -85,36 +85,6 @@ pub(super) fn open(
     })
 }
 
-impl Session for Box<dyn Session> {
-    fn frame(&mut self) -> Result<Option<Frame>, Error> {
-        (**self).frame()
-    }
-    fn skip(&mut self) -> Result<(), Error> {
-        (**self).skip()
-    }
-    fn touch(&mut self, touch: Touch) -> Result<(), Error> {
-        (**self).touch(touch)
-    }
-    fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
-        (**self).button(touch, button)
-    }
-    fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
-        (**self).scroll(x, y, dx, dy)
-    }
-    fn heartbeat(&mut self) -> Result<(), Error> {
-        (**self).heartbeat()
-    }
-    fn closed(&self) -> bool {
-        (**self).closed()
-    }
-    fn cursor(&mut self) -> Option<Arc<Cursor>> {
-        (**self).cursor()
-    }
-    fn pointer(&mut self) -> Option<(f32, f32)> {
-        (**self).pointer()
-    }
-}
-
 /// 画面を表示名で区別する。製品名（取れなければコネクタ名）を使い、同じ名前が複数あればコネクタ名を添える。
 fn label(screens: &[(String, Option<String>)]) -> Vec<String> {
     screens
