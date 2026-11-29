@@ -1,0 +1,42 @@
+{
+  "title": "nyaw licences",
+  "uses": "Builds on the foundation",
+  "excluded": "The following are not under the GPL, MIT or Apache licences",
+  "more": "{name} and more",
+  "kind": {
+    "allowed": "Allowed",
+    "required": "Condition",
+    "restricted": "Needs permission",
+    "note": "Note"
+  },
+  "description": {
+    "section": "{licence} ({subject}: {targets}). {rules}",
+    "separator": ", ",
+    "rule": "{kind}: {text}. "
+  },
+  "gpl": {
+    "subject": "App and website",
+    "app": "apps/nyaw app",
+    "use": "Use, modify and redistribute freely",
+    "source": "When you distribute it, provide the source code under the same licence",
+    "permission": "Additional permission to combine it with Steam Audio and others"
+  },
+  "permissive": {
+    "subject": "Reusable foundation",
+    "use": "Choose either licence to use, modify and redistribute it",
+    "closed": "Include it in closed-source software",
+    "notice": "When you distribute it, keep the copyright and licence notices"
+  },
+  "brand": {
+    "subject": "Name and logos",
+    "license": "Brand assets terms",
+    "name": "The name “nyaw”",
+    "logo": "Logos",
+    "icon": "Icons",
+    "animation": "Logo animations",
+    "official": "Redistribute official, unmodified releases as they are",
+    "refer": "Use them to refer to nyaw",
+    "modified": "Replace the name and logos before distributing or publishing a modified version",
+    "modify": "Get written permission before modifying the logos or icons"
+  }
+}
