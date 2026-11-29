@@ -38,9 +38,14 @@ jobs:
   changes:
     uses: ./.github/workflows/changes.yml
 
+  # fmt と test は push で実行する。PR では、push の実行が検査しない内容（フォークの PR、base との
+  # マージで変わる PR）の場合にだけ実行する（changes.yml の tested-by-push）。ドラフトの PR では実行しない
   fmt:
     needs: changes
-    if: needs.changes.outputs.nyaw == 'true' && github.event_name != 'pull_request'
+    if: >-
+      needs.changes.outputs.nyaw == 'true' &&
+      (github.event_name != 'pull_request' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +79,10 @@ jobs:
 
   test:
     needs: changes
-    if: needs.changes.outputs.nyaw == 'true' && github.event_name != 'pull_request'
+    if: >-
+      needs.changes.outputs.nyaw == 'true' &&
+      (github.event_name != 'pull_request' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true'))
     runs-on: windows-latest
     env:
       # テストバイナリごとのデバッグシンボル（PDB）生成とリンク負荷を抑制するため無効化（パニック箇所の行番号は保持される）
