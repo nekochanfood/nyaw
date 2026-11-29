@@ -6,18 +6,19 @@
 
 ## 前提環境
 
-ビルドには以下のツールが必要です。
+### すべての OS
 
 - **Rust**（stable）
 - **CMake**
 - **C++ コンパイラ**
 
-> [!NOTE]
-> Windows で `cmake` に `PATH` が通っていない場合は、環境変数 `CMAKE` に `cmake.exe` の絶対パスを指定してください。
+### Windows
 
-### Linux の追加要件
+`cmake` に `PATH` が通っていない場合は、環境変数 `CMAKE` に `cmake.exe` の絶対パスを指定してください。
 
-Linux では、上記に加えて Vulkan 対応の GPU ドライバと、以下の開発用パッケージが必要です。
+### Linux
+
+Vulkan 対応の GPU ドライバと、以下の開発用パッケージが必要です。
 
 - **Arch Linux**
   ```sh
@@ -35,22 +36,37 @@ Linux では、上記に加えて Vulkan 対応の GPU ドライバと、以下�
 
 ```sh
 cd apps/nyaw
-
-cargo run --release             # VR ランタイムを自動検出して起動
-cargo run --release -- --openvr # SteamVR（OpenVR）を優先して起動
-cargo run --release -- --openxr # OpenXR を優先して起動
-cargo run --release -- --novr   # VR 機器を使わず、エミュレーターで起動
+cargo run --release
 ```
 
-エミュレーター（novr）は、VR 機器のない環境での開発とテストに使います。ランタイムの指定がないデバッグビルドは、VR ランタイムに接続できなければ novr で起動します。リリースビルドで novr を使うには、`--novr` の指定が必要です。
+### VR ランタイム
 
-## 開発用の指定
+VR ランタイムは、`cargo run --release -- --openvr` のように引数で指定します。
 
-| 指定 | 内容 |
+| 引数 | VR ランタイム |
 | --- | --- |
-| `--console` | ログを端末か新しいコンソールに出力する（Windows のリリースビルドはコンソールを表示しない） |
-| `--profile`、`--profile=<パス>` | プロファイラを有効にする。出力先を省略すると、ログの保存先の `profile.csv` に書き出す |
-| 環境変数 `NYAW_LOG` | ログレベル（`trace`・`debug`・`info`・`warn`・`error`。既定は `info`） |
+| なし | 自動で検出する（SteamVR を優先する） |
+| `--openvr` | SteamVR（OpenVR）を優先する |
+| `--openxr` | OpenXR を優先する |
+| `--novr` | VR 機器を使わないエミュレーター（novr） |
+
+novr は、VR 機器のない環境での開発とテストに使います。ランタイムの指定がないデバッグビルドは、VR ランタイムに接続できなければ novr で起動します。リリースビルドで novr を使うには、`--novr` の指定が必要です。
+
+## ログ
+
+ログは、標準エラー出力とログファイルに出力します。ログレベルは、環境変数 `NYAW_LOG`（`trace`・`debug`・`info`・`warn`・`error`。既定は `info`）で指定します。
+
+### Windows
+
+ログファイルは `%LOCALAPPDATA%\nyaw\logs\nyaw.log` です。リリースビルドはコンソールを表示しないため、ログを端末か新しいコンソールに出力するには `--console` を指定します。
+
+### Linux
+
+ログファイルは `$XDG_STATE_HOME/nyaw/logs/nyaw.log`（`XDG_STATE_HOME` の既定は `~/.local/state`）です。
+
+## プロファイラ
+
+`--profile` を指定すると、プロファイラが有効になります。計測結果は、ログファイルと同じ場所の `profile.csv` に書き出します。`--profile=<パス>` で出力先を変更できます。
 
 ## 関連する文書
 

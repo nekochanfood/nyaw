@@ -17,9 +17,15 @@ nyaw は、VR 空間にパネルを表示して操作するオーバーレイア
 
 ## 動作環境
 
-- **OS**: Windows（x64）または Linux（x86_64）
-- **VR ランタイム**: SteamVR、または `XR_EXTX_overlay` に対応した OpenXR ランタイム（Monado など）
-- **GPU ドライバ**（Linux のみ）: Vulkan 対応のもの
+SteamVR か、対応する OpenXR ランタイムが必要です。条件と使える機能の違いは [VR ランタイム](#vr-ランタイム)を参照してください。OS ごとの要件は次のとおりです。
+
+### Windows
+
+x64 版の Windows が対象です。
+
+### Linux
+
+x86_64 の環境と、Vulkan 対応の GPU ドライバが必要です。配布形式ごとの要件は[インストール](#インストール)を参照してください。
 
 ## インストール
 
@@ -48,18 +54,32 @@ Linux 向けのファイルは、2026.0.5-beta.3 以降のリリースに添付�
 
 ## 起動
 
-起動時に、利用できる VR ランタイムを自動で選びます（SteamVR を優先します）。VR ランタイムが見つからない場合は、エラーを表示して終了します。初回の起動では、セットアップウィザードが表示されます。
+初回の起動では、セットアップウィザードが表示されます。起動方法は OS によって異なります。以降のコマンドの `nyaw` は、使用する環境の実行ファイルに置き換えてください。
 
-優先する VR ランタイムは、次のオプションで指定できます。
+### Windows
+
+スタートメニューから起動します。コマンドで起動する場合の実行ファイルは `%LOCALAPPDATA%\Programs\nyaw\nyaw.exe` です。
+
+### Linux
+
+| 配布形式 | 実行ファイル |
+| --- | --- |
+| `deb`・`rpm`・`pkg.tar.zst` | `nyaw`（アプリの一覧からも起動できます） |
+| `AppImage` | ダウンロードした `AppImage` ファイル |
+| `tar.gz` | 展開先の `nyaw/nyaw` |
+
+## VR ランタイム
+
+起動時に、利用できる VR ランタイムを自動で選びます（SteamVR を優先します）。VR ランタイムが見つからない場合は、エラーを表示して終了します。優先する VR ランタイムは、次のオプションで指定できます。
 
 | オプション | 優先する VR ランタイム |
 | --- | --- |
 | `--openvr` | SteamVR（OpenVR） |
 | `--openxr` | OpenXR |
 
-以降のコマンドの `nyaw` は、Windows では `%LOCALAPPDATA%\Programs\nyaw\nyaw.exe`、`AppImage` と `tar.gz` では実行ファイルのパスに置き換えてください。
+ランタイムと OS ごとの検証状況は、[対応状況](docs/compatibility.md)を参照してください。
 
-### SteamVR の自動起動
+### SteamVR（OpenVR）
 
 SteamVR と同時に nyaw を起動する設定は、設定画面の「SteamVR と連動して起動」で切り替えます。SteamVR の実行中は、次のコマンドでも切り替えられます。
 
@@ -70,14 +90,24 @@ nyaw --steamvr-autostart=off  # 無効化
 
 登録されるのは有効化した時点のファイルパスです。実行ファイルを移動・リネームした場合は、もう一度有効化してください。
 
+### OpenXR
+
+- `XR_EXTX_overlay` に対応したランタイム（Monado など）が必要です。
+- SteamVR を使う場合は、`--openxr` を指定しても OpenVR で接続します。
+- 電池残量の表示、ランタイムと連動した自動起動、ダッシュボード表示中のゲームへの入力のブロックは使えません。
+
 ## アップデート
 
-アプリの設定画面か、`nyaw --update` コマンドで更新できます。コマンドで更新を適用すると、`--update` を除いた引数で更新後の版が起動します。プレリリース版も受け取る場合は、設定の「アップデートチャンネル」で「ナイトリー（プレリリース版を含む）」を選んでください。
+アプリの設定画面か、`nyaw --update` コマンドで更新できます。コマンドで更新を適用すると、`--update` を除いた引数で更新後の版が起動します。プレリリース版も受け取る場合は、設定の「アップデートチャンネル」で「ナイトリー（プレリリース版を含む）」を選んでください。更新を適用する方法は、OS によって異なります。
 
-Linux では、配布形式によって更新の方法が異なります。
+### Windows
 
-- **AppImage / tar.gz**: 実行ファイルを直接置き換えます（配置先への書き込み権限が必要です）。
-- **deb / rpm / pkg.tar.zst**: パッケージマネージャーで更新します（polkit 認証エージェントが必要です）。
+nyaw が新しいインストーラーをダウンロードし、画面を表示せずに適用します。管理者権限は不要です。
+
+### Linux
+
+- **`AppImage`・`tar.gz`**: 実行ファイルを直接置き換えます（配置先への書き込み権限が必要です）。
+- **`deb`・`rpm`・`pkg.tar.zst`**: パッケージマネージャーで更新します（polkit 認証エージェントが必要です）。
 
 > [!TIP]
 > 外部の `appimageupdatetool` を使う場合は、`--overwrite` を指定して同じファイルを上書きしてください。別名で保存すると、SteamVR の自動起動に古いファイルパスが残ります。
@@ -86,8 +116,10 @@ Linux では、配布形式によって更新の方法が異なります。
 
 不具合は [Issues](https://github.com/nekochanfood/nyaw/issues) で報告してください。報告には、次のログファイルの該当箇所を添付してください。
 
-- **Windows**: `%LOCALAPPDATA%\nyaw\logs\nyaw.log`
-- **Linux**: `~/.local/state/nyaw/logs/nyaw.log`（`XDG_STATE_HOME` を設定している場合は `$XDG_STATE_HOME/nyaw/logs/nyaw.log`）
+| OS | ログファイル |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\nyaw\logs\nyaw.log` |
+| Linux | `~/.local/state/nyaw/logs/nyaw.log`（`XDG_STATE_HOME` を設定している場合は `$XDG_STATE_HOME/nyaw/logs/nyaw.log`） |
 
 ログは起動のたびに作り直されます。直前の起動のログは、同じ場所の `nyaw-prev.log` に残ります。
 
