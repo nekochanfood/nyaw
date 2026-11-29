@@ -151,8 +151,8 @@ nyaw が新しいインストーラーをダウンロードし、画面を表示
 詳しい情報と開発者向けの手順は、[docs](docs/README.md) にまとめています。
 
 -   [対応状況](docs/compatibility.md)
--   [ビルドと起動](docs/development/build.md)（開発者向け）
--   [配布物の作成](docs/development/packaging.md)（開発者向け）
+-   [ビルドと起動](docs/development/build.md)
+-   [配布物の作成](docs/development/packaging.md)
 
 ## Star History
 
