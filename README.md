@@ -1,9 +1,7 @@
 <div align="center">
   <img src="assets/animations/logo-full/logo-full-light.webp" alt="nyaw" width="364">
-  <p>VR オーバーレイアプリ</p>
+  <p>nyaw は、VR 空間にパネルを表示して操作するオーバーレイアプリです。</p>
 </div>
-
-nyaw は、VR 空間にパネルを表示して操作するオーバーレイアプリです。
 
 ## 主な機能
 
