@@ -41,7 +41,7 @@ ui::capture(window);
 画面クレートは `PanelControl` を直接操作せず、以下の共通ヘルパー関数を通じてカーネルや UI 層へ要求を発行する。
 
 - `ui::command(panel, command, cx)` / `ui::commands(panel, commands, cx)`: 指定パネルに対する操作コマンドの発行。
-- `ui::set(setting, cx)` / `ui::settings(cx)`: システム全体設定の変更および現在値の取得。
+- `ui::set(setting, cx)` / `ui::settings(cx)`: カーネルが解釈する全体設定の変更および現在値の取得。nyaw の設定は `preferences::set` / `preferences::get` を使う（[`preferences`](../preferences/AGENT.md)）。両方の変更を同じ部品で扱う場合は `ui::prefs::Change` を使う。
 - `ui::request(request, cx)`: どのパネルにも属さないシステムへの要求（メディア・OS の通知の操作）の発行。
 - `ui::notify(panel, cx)`: タイマーや非同期処理によって自律的に変化したビューの再描画要求。
 - `ui::redraw(panel, cx)`: ビューの外部（`&mut App`）からの強制再描画要求。

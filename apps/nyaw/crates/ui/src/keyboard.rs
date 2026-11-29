@@ -101,7 +101,7 @@ fn grab_anchor(resolution: (u32, u32), width_m: f32) -> kernel::Pose {
 
 /// グローバル設定のキーボード種類（設定がなければ既定値）。
 fn keyboard_kind(cx: &App) -> KeyboardType {
-    crate::settings(cx).keyboard
+    preferences::get(cx).keyboard
 }
 
 #[derive(Clone, Debug)]
@@ -310,7 +310,7 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
     });
     routing.error = None;
     redraw_nav_bar(target, cx);
-    let (kind, scale) = (keyboard_kind(cx), crate::settings(cx).keyboard_scale);
+    let (kind, scale) = (keyboard_kind(cx), preferences::get(cx).keyboard_scale);
     let (resolution, size) = (panel_resolution(kind), panel_size(kind, scale));
     let spec = crate::PanelSpec::spawn(target, move |panel, _, cx| {
         let current = cx.default_global::<InputRouting>().active.as_mut();
@@ -428,7 +428,7 @@ impl Render for KeyboardPanel {
         }
         // 種類か設定の大きさが変わったら、キーがちょうど収まる解像度と、その標準の大きさにパネルを変える。
         // ホームポジションは空間で動かさない（打っている手の下からキーが逃げない）。
-        let (kind, scale) = (keyboard_kind(cx), crate::settings(cx).keyboard_scale);
+        let (kind, scale) = (keyboard_kind(cx), preferences::get(cx).keyboard_scale);
         if (kind, scale) != (self.kind, self.scale) {
             let (to, size) = (panel_resolution(kind), panel_size(kind, scale));
             (self.kind, self.scale) = (kind, scale);
@@ -778,7 +778,7 @@ mod tests {
         cx.update(|cx| {
             let mut pitches = Vec::new();
             for kind in KeyboardType::ALL {
-                cx.default_global::<crate::PanelControl>().settings.keyboard = kind;
+                cx.default_global::<preferences::State>().current.keyboard = kind;
                 dismiss_keyboard(cx);
                 show_keyboard(0, KeyboardMode::Persistent, cx);
                 let spec = cx.global_mut::<crate::PanelControl>().spawns.pop().unwrap();
@@ -856,8 +856,8 @@ mod tests {
             (KeyboardType::Tenkeyless, 2.),
         ] {
             cx.update(|window, cx| {
-                let settings = &mut cx.global_mut::<crate::PanelControl>().settings;
-                (settings.keyboard, settings.keyboard_scale) = (kind, scale);
+                let current = &mut cx.default_global::<preferences::State>().current;
+                (current.keyboard, current.keyboard_scale) = (kind, scale);
                 window.refresh();
             });
             cx.run_until_parked();
@@ -902,7 +902,7 @@ mod tests {
             let keyboard = db.keyboard(&Layout::new("us", "")).unwrap();
             let resolution = panel_resolution(kind);
             let (_, cx) = cx.add_window_view(|window, cx| {
-                cx.default_global::<crate::PanelControl>().settings.keyboard = kind;
+                cx.default_global::<preferences::State>().current.keyboard = kind;
                 dismiss_keyboard(cx);
                 show_keyboard(0, KeyboardMode::Persistent, cx);
                 let spec = cx

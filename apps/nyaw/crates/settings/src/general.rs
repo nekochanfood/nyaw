@@ -5,6 +5,7 @@ use design::Theme;
 use design::components;
 use gpui::{Context, Div, SharedString, Window, prelude::*};
 use kernel::Setting;
+use preferences::Preference;
 
 use crate::{Page, Settings, change};
 
@@ -22,7 +23,7 @@ pub(crate) fn page(
         "setting-language",
         &design::icons::TRANSLATE,
         i18n::t(cx, "settings.language"),
-        ui::lang(now.language),
+        ui::lang(preferences::get(cx).language),
         i18n::Lang::ALL
             .map(|l| {
                 let id = match l {
@@ -32,7 +33,7 @@ pub(crate) fn page(
                 (id, SharedString::from(l.native_name()), l)
             })
             .to_vec(),
-        |l| Setting::Language(ui::language(l)),
+        |l| Preference::Language(ui::language(l)),
     );
     let auto_launch = now.auto_launch.map(|on| {
         components::switch_item(

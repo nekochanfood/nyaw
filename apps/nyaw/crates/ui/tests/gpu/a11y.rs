@@ -39,10 +39,10 @@ impl Render for Lines {
 /// 書き出す状態: 名前、文字サイズ倍率、太字化。
 const STATES: [(&str, f32, bool); 5] = [
     ("base", 1.0, false),
-    ("small", kernel::TEXT_SCALE_MIN, false),
-    ("large", kernel::TEXT_SCALE_MAX, false),
+    ("small", preferences::TEXT_SCALE_MIN, false),
+    ("large", preferences::TEXT_SCALE_MAX, false),
     ("bold", 1.0, true),
-    ("large-bold", kernel::TEXT_SCALE_MAX, true),
+    ("large-bold", preferences::TEXT_SCALE_MAX, true),
 ];
 
 /// 設定画面のカテゴリ・その上に表示する詳細画面・書き出す名前。
@@ -182,8 +182,9 @@ pub fn main() {
             for (state, scale, bold) in STATES {
                 cx.update(|cx| {
                     // 本番ではフレームループ（`ui::sync_settings`）がグローバル設定から書き込む。
+                    let current = &mut cx.default_global::<preferences::State>().current;
+                    (current.text_scale, current.bold_text) = (scale, bold);
                     let settings = &mut cx.default_global::<PanelControl>().settings;
-                    (settings.text_scale, settings.bold_text) = (scale, bold);
                     // ウィザードの SteamVR 手順は OpenVR 使用時のみ表示されるため、OpenVR として描画する。
                     settings.auto_launch = Some(false);
                     design::font::set_text(scale, bold, cx);

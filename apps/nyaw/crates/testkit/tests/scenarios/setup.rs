@@ -1,5 +1,6 @@
 use gpui::{TestAppContext, px};
-use kernel::{DominantHand, Language, PanelCommand, ThemeMode, WristDesign};
+use kernel::{DominantHand, PanelCommand};
+use preferences::{Language, TEXT_SCALE_MAX, ThemeMode, WristDesign};
 use setup::{SetupWizard, Step};
 use testing::{BACKGROUND, PANEL_BG, SetupWizardSpawn, Testing};
 use testkit::{Action, Button, Driver, NoVrKit, Vec2, VrKit};
@@ -9,7 +10,7 @@ use testkit::{Action, Button, Driver, NoVrKit, Vec2, VrKit};
 #[gpui::test]
 fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     let mut kit = NoVrKit::new(cx, |_, cx| SetupWizard::build(0, cx));
-    assert!(!kit.kernel.settings().setup_done);
+    assert!(!kit.app(|cx| preferences::get(cx)).setup_done);
     // 起動仕様（`setup::spec`）と同様に、表示時点からロックダウンを有効にする。表示中は閉じることができない。
     kit.kernel.apply(0, PanelCommand::Lockdown(true));
     kit.step();
@@ -22,7 +23,7 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     kit.click("setup-language");
     assert!(kit.read(|v| v.language_open));
     kit.click("setup-lang-ja");
-    assert_eq!(kit.kernel.settings().language, Language::Ja);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).language, Language::Ja);
     assert!(
         !kit.read(|v| v.language_open),
         "選択後にドロップダウンが閉じる"
@@ -52,9 +53,12 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     );
     assert_eq!((text.size, ui.size), (ui.size, bold.size));
     kit.click("setting-bold-text");
-    assert!(kit.kernel.settings().bold_text, "選択が即座に反映される");
+    assert!(
+        kit.app(|cx| preferences::get(cx)).bold_text,
+        "選択が即座に反映される"
+    );
     kit.click("setting-bold-text");
-    assert!(!kit.kernel.settings().bold_text);
+    assert!(!kit.app(|cx| preferences::get(cx)).bold_text);
     kit.click("setup-next");
 
     // 外観: テーマとパーソナルカラーを 1 ページで設定する（設定画面と共通の部品。上からプレビュー・テーマ・色）。
@@ -63,23 +67,35 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
         ["theme-preview", "setting-theme", "accent-custom"].map(|s| kit.bounds(s));
     assert!(preview.bottom() <= theme.top() && theme.bottom() <= colors.top());
     kit.click("setting-theme").click("setting-theme-light");
-    assert_eq!(kit.kernel.settings().theme, ThemeMode::Light);
-    assert_eq!(kit.kernel.settings().personal_color, None);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeMode::Light);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).personal_color, None);
     kit.click("accent-pink");
-    let pink = kit.kernel.settings().personal_color.expect("picked");
+    let pink = kit
+        .app(|cx| preferences::get(cx))
+        .personal_color
+        .expect("picked");
     assert_eq!(pink.hue, 350.0);
     kit.click("setup-next");
 
     // 文字盤: 送りボタンだけでは変更されず、「設定する」で確定する。種類での絞り込みも可能。
     assert_eq!(kit.read(|v| v.step()), Step::Wrist);
     kit.click("watch-next");
-    assert_eq!(kit.kernel.settings().wrist_design, WristDesign::Dots);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).wrist_design,
+        WristDesign::Dots
+    );
     kit.click("watch-set");
-    assert_eq!(kit.kernel.settings().wrist_design, WristDesign::Ring);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).wrist_design,
+        WristDesign::Ring
+    );
     kit.click("watch-kind")
         .click("watch-kind-analog")
         .click("watch-set");
-    assert_eq!(kit.kernel.settings().wrist_design, WristDesign::Minimal);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).wrist_design,
+        WristDesign::Minimal
+    );
     // novr モードでは SteamVR のステップは表示されず、文字盤の次が完了画面になる（戻る際も省略される）。
     kit.click("setup-next");
 
@@ -100,16 +116,16 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     assert_eq!(kit.read(|v| v.step()), Step::Wrist);
     assert!(kit.kernel.settings().lockdown);
     press_x_twice(&mut kit);
-    assert!(!kit.kernel.settings().setup_done);
+    assert!(!kit.app(|cx| preferences::get(cx)).setup_done);
     assert!(!kit.kernel.panel(0).closed);
     kit.click("setup-next");
     assert!(kit.read(|v| v.wizard.is_last()));
     kit.step();
-    assert!(!kit.kernel.settings().setup_done);
+    assert!(!kit.app(|cx| preferences::get(cx)).setup_done);
     // X を二回押す（ダッシュボードを開く操作）と完了する。
     press_x_twice(&mut kit);
     kit.step();
-    assert!(kit.kernel.settings().setup_done);
+    assert!(kit.app(|cx| preferences::get(cx)).setup_done);
     assert!(
         !kit.kernel.settings().lockdown,
         "完了後にロックダウンが解除される"
@@ -215,7 +231,7 @@ fn setup_asks_before_it_quits_the_app(cx: &mut TestAppContext) {
     kit.panel(dialog).click("quit-confirm");
     assert!(kit.panel_control(|c| c.quit));
     assert!(
-        !kit.kernel.settings().setup_done,
+        !kit.app(|cx| preferences::get(cx)).setup_done,
         "the wizard comes back next time"
     );
 }
@@ -236,9 +252,9 @@ fn setup_makes_a_custom_color_in_a_child_dialog(cx: &mut TestAppContext) {
     assert!(tint < 1.0, "the wizard behind is dimmed");
     kit.panel(dialog).click("color-ok").step().step();
     assert!(kit.kernel.panel(dialog).closed);
-    let made = kit.kernel.settings().personal_color;
+    let made = kit.app(|cx| preferences::get(cx)).personal_color;
     assert!(made.is_some());
-    assert_eq!(kit.kernel.settings().color_history[0], made);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).color_history[0], made);
     assert!(
         kit.kernel.settings().lockdown,
         "the wizard keeps the lockdown"
@@ -290,7 +306,7 @@ fn grab_to(kit: &mut VrKit<'_, SetupWizard>, id: &'static str, handle: &'static 
 /// Whatever the two are set to, the wizard still fits its panel and goes on.
 #[gpui::test]
 fn setup_adjusts_text_size_and_ui_scale_before_the_appearance(cx: &mut TestAppContext) {
-    use kernel::{TEXT_SCALE_MAX, UI_SCALE_MAX};
+    use kernel::UI_SCALE_MAX;
     let mut kit = VrKit::new(cx, |_, _| SetupWizard::new(0));
     kit.kernel.apply(0, PanelCommand::Lockdown(true));
     kit.click("setup-next").click("setup-next");
@@ -307,7 +323,10 @@ fn setup_adjusts_text_size_and_ui_scale_before_the_appearance(cx: &mut TestAppCo
     );
     let slider = kit.bounds(text.0);
     grab_to(&mut kit, text.0, text.1, 1.0);
-    assert_eq!(kit.kernel.settings().text_scale, TEXT_SCALE_MAX);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).text_scale,
+        TEXT_SCALE_MAX
+    );
     let held = kit.bounds(text.0);
     assert_eq!((held.left(), held.size), (slider.left(), slider.size));
     kit.release(Action::Select).step();
@@ -360,14 +379,15 @@ fn setup_adjusts_text_size_and_ui_scale_before_the_appearance(cx: &mut TestAppCo
         assert!(b.bottom() <= next.top(), "{row} stays above the footer");
     }
     kit.click("setting-bold-text");
-    assert!(kit.kernel.settings().bold_text);
+    assert!(kit.app(|cx| preferences::get(cx)).bold_text);
     kit.click("setup-next");
     assert_eq!(kit.read(|v| v.step()), Step::Appearance);
     kit.click("setup-back");
     assert_eq!(kit.read(|v| v.step()), Step::Accessibility);
     let s = kit.kernel.settings();
+    let p = kit.app(|cx| preferences::get(cx));
     assert_eq!(
-        (s.text_scale, s.ui_scale, s.bold_text),
+        (p.text_scale, s.ui_scale, p.bold_text),
         (TEXT_SCALE_MAX, UI_SCALE_MAX, true),
         "前のページに戻っても選択状態は保持される"
     );

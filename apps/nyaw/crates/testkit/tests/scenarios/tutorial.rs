@@ -306,7 +306,7 @@ fn the_coach_starts_docked_then_floats_near_each_step_and_goes_back(cx: &mut Tes
     let coach = kit.find("tutorial-step-Intro").expect("start screen");
     let parent = |kit: &NoVrKit<Wrist>| kit.kernel.panel(coach).parent.expect("on the dashboard");
     let near = |kit: &NoVrKit<Wrist>, spot| {
-        let want = dashboard::coach_pose(spot, kernel::DASHBOARD_DISTANCE, 0.0).position;
+        let want = dashboard::coach_pose(spot, preferences::DASHBOARD_DISTANCE, 0.0).position;
         let got = kit.kernel.panel(coach).pose.position;
         assert!(got.distance(want) < 0.02, "{spot:?}: {got} != {want}");
     };

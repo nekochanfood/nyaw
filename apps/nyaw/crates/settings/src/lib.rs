@@ -8,9 +8,10 @@ use design::{Mode, Theme, font_size, radius, spacing};
 use gpui::{
     App, Context, Div, ScrollHandle, SharedString, Window, div, prelude::*, px, relative, rgba,
 };
+use kernel::PanelId;
 use kernel::vr::Vec2;
-use kernel::{PanelId, Setting};
 use ui::PanelSpec;
+use ui::prefs::Change;
 
 mod about;
 mod appearance;
@@ -232,7 +233,7 @@ impl Settings {
 
     /// 選択行（`components::select`）。クリックでポップオーバーを開き、選択すると `set` でグローバル設定に反映して閉じる。
     #[allow(clippy::too_many_arguments)]
-    fn select<T: Copy + PartialEq + 'static, I: Into<SharedString>>(
+    fn select<T: Copy + PartialEq + 'static, I: Into<SharedString>, C: Change>(
         &self,
         theme: &Theme,
         window: &mut Window,
@@ -242,7 +243,7 @@ impl Settings {
         label: SharedString,
         now: T,
         options: Vec<(I, SharedString, T)>,
-        set: fn(T) -> Setting,
+        set: fn(T) -> C,
     ) -> components::Button {
         let value = options
             .iter()
@@ -255,7 +256,7 @@ impl Settings {
             .map(|(oid, l, v)| {
                 components::select_option(theme, oid, l, v == now).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        ui::set(set(v), cx);
+                        set(v).queue(cx);
                         this.open = None;
                         cx.notify();
                     },
@@ -321,8 +322,8 @@ impl Settings {
 }
 
 /// クリックでグローバル設定の変更を適用するハンドラ。
-fn change(s: Setting) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
-    move |_, _, cx| ui::set(s, cx)
+fn change<C: Change>(c: C) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
+    move |_, _, cx| c.queue(cx)
 }
 
 /// 見出し行。サイドバーと本体で高さを揃え、リスト上端を整列させる。タイトルは水平中央配置、`left` のボタン（戻る）は左端に寄せる（閉じるはナビゲーションバーが担当）。

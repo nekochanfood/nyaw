@@ -1,0 +1,237 @@
+//! 設定の値の型と範囲。
+
+use kernel::vr;
+use serde::{Deserialize, Serialize};
+
+/// 文字の大きさの倍率（[`crate::DesignTable::text_scale`]）の範囲。刻みは [`kernel::SCALE_STEP`]。画面内のレイアウトは変更しないため、
+/// 文字がコンテナに収まる倍率までとする。
+pub const TEXT_SCALE_MIN: f32 = 0.8;
+pub const TEXT_SCALE_MAX: f32 = 1.5;
+/// 仮想キーボードの大きさの倍率（[`crate::KeyboardTable::scale`]）の範囲。刻みは [`kernel::SCALE_STEP`]。
+pub const KEYBOARD_SCALE_MIN: f32 = 0.5;
+pub const KEYBOARD_SCALE_MAX: f32 = 2.0;
+/// 仮想キーボードのキーの間隔の倍率（[`crate::KeyboardTable::key_gap`]。種類の既定の隙間に掛ける）の範囲。刻みは [`kernel::SCALE_STEP`]。
+pub const KEY_GAP_MIN: f32 = 0.0;
+pub const KEY_GAP_MAX: f32 = 2.0;
+
+/// ダッシュボードの置き場所（[`crate::DashboardTable::distance`] / [`crate::DashboardTable::height`]）の既定・範囲と刻み（m）。
+/// 距離ははめた画面の中心まで。高さは目の高さの 0.05m 下（ダッシュボードの `HEIGHT_ORIGIN`）を 0 とする相対（上が +）。
+pub const DASHBOARD_DISTANCE: f32 = 1.3;
+pub const DASHBOARD_DISTANCE_MIN: f32 = 0.6;
+pub const DASHBOARD_DISTANCE_MAX: f32 = 2.0;
+pub const DASHBOARD_HEIGHT_MIN: f32 = -0.5;
+pub const DASHBOARD_HEIGHT_MAX: f32 = 0.5;
+pub const DASHBOARD_STEP: f32 = 0.05;
+
+/// 自分で作ったパーソナルカラーを覚えておく数（[`crate::DesignTable::color_history`]）。
+pub const COLOR_HISTORY: usize = 8;
+
+/// wrist の大きさの倍率（[`crate::WristTable::scale`]）の範囲。掴んで変えた大きさなので刻みには丸めない。
+pub const WRIST_SCALE_MIN: f32 = 0.5;
+pub const WRIST_SCALE_MAX: f32 = 3.0;
+
+/// 設定画面のポインタの動きの調整方式。シンプルは 1 本のスライダー（手ブレ抑えの強さと緩和角度を連動して変更する）、
+/// 詳細はそれぞれのスライダー。解釈は設定画面が行う。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PointerTuning {
+    #[default]
+    Simple,
+    Detailed,
+}
+
+/// 見た目のテーマ（ライト / ダーク）。`design::Mode` に対応する。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl ThemeMode {
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::Dark => Self::Light,
+            Self::Light => Self::Dark,
+        }
+    }
+}
+
+/// 画面の言語（`en` / `ja`）。`i18n::Lang` に対応する。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    #[default]
+    En,
+    Ja,
+}
+
+impl Language {
+    /// ISO 639-1 の 2 文字（`os::ui_language`）から。対応していない言語は `None`。
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "en" => Some(Self::En),
+            "ja" => Some(Self::Ja),
+            _ => None,
+        }
+    }
+}
+
+/// パーソナルカラー: ボタンなどの塗りに使用するユーザー定義の色（OKLCH）。`design::Accent` に対応する。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PersonalColor {
+    /// 明るさ（0〜1）。
+    pub lightness: f32,
+    /// 鮮やかさ（0〜0.4。画面に表示可能な範囲を超える分は、描画時にクリッピングする）。
+    pub chroma: f32,
+    /// 色相（度。0〜360）。
+    pub hue: f32,
+}
+
+impl PersonalColor {
+    /// 範囲に収める（色相は 0〜360 にラップする。非数値は 0）。
+    pub fn clamped(self) -> Self {
+        let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
+        Self {
+            lightness: finite(self.lightness).clamp(0.0, 1.0),
+            chroma: finite(self.chroma).clamp(0.0, 0.4),
+            hue: finite(self.hue).rem_euclid(360.0),
+        }
+    }
+}
+
+/// wrist を掴んで置き直した姿勢（[`crate::WristTable::offset`]）。取り付け先のコントローラの tip から見た、左手首での値
+/// （右手首には wrist が鏡写しにして付ける）。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WristOffset {
+    /// 位置（m。`[x, y, z]`）。
+    pub position: [f32; 3],
+    /// 向き（四元数。`[x, y, z, w]`）。
+    pub orientation: [f32; 4],
+}
+
+impl WristOffset {
+    /// 姿勢にする。数でない値・長さ 0 の向きは壊れているので `None`。向きは長さ 1 に直す。
+    pub fn pose(self) -> Option<vr::Pose> {
+        let position = vr::Vec3::from_array(self.position);
+        let orientation = vr::Quat::from_array(self.orientation);
+        let ok = position.is_finite() && orientation.is_finite() && orientation.length() > 1e-6;
+        ok.then(|| vr::Pose::new(position, orientation.normalize()))
+    }
+}
+
+impl From<vr::Pose> for WristOffset {
+    fn from(p: vr::Pose) -> Self {
+        Self {
+            position: p.position.to_array(),
+            orientation: p.orientation.to_array(),
+        }
+    }
+}
+
+/// wrist（腕時計）の文字盤の種類と、種類ごとのデザインの定義表。ここに 1 行追加すると、選択画面の一覧にも表示される
+/// （描画は `wrist` クレート。追加方法は `crates/wrist/AGENT.md`）。名前は設定ファイルの値と文言のキーに使用する。
+macro_rules! wrist_designs {
+    ($($face:ident = $face_key:literal { $($design:ident = $key:literal),+ $(,)? })+) => {
+        /// wrist の文字盤の種類。
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum WristFace { $($face),+ }
+
+        /// wrist の文字盤のデザイン（`wrist_design`）。どれも 1 つの種類（[`WristDesign::face`]）に属する。
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum WristDesign { $($(#[serde(rename = $key)] $design),+),+ }
+
+        impl WristFace {
+            pub const ALL: &[WristFace] = &[$(Self::$face),+];
+
+            /// 文言のキーに使う名前（`wrist.face.<名前>`）。
+            pub const fn key(self) -> &'static str {
+                match self { $(Self::$face => $face_key),+ }
+            }
+
+            /// この種類のデザイン（先頭がこの種類の既定）。
+            pub const fn designs(self) -> &'static [WristDesign] {
+                match self { $(Self::$face => &[$(WristDesign::$design),+]),+ }
+            }
+        }
+
+        impl WristDesign {
+            /// 設定ファイルの値で、文言のキーにも使う名前（`wrist.design.<名前>`）。
+            pub const fn key(self) -> &'static str {
+                match self { $($(Self::$design => $key),+),+ }
+            }
+
+            pub const fn face(self) -> WristFace {
+                match self { $($(Self::$design => WristFace::$face),+),+ }
+            }
+        }
+    };
+}
+
+wrist_designs! {
+    Standard = "standard" { Dots = "dots", Ring = "ring", Gauge = "gauge" }
+    Digital = "digital" { Lcd = "lcd", Flip = "flip", Terminal = "terminal" }
+    Analog = "analog" { Minimal = "minimal", Dress = "dress", Railway = "railway" }
+}
+
+impl Default for WristDesign {
+    /// 既定は先頭の種類の先頭のデザイン。
+    fn default() -> Self {
+        WristFace::ALL[0].designs()[0]
+    }
+}
+
+/// 通知を視界の端に表示する位置（HUD。`top_left` / `top` / `top_right` / `left` / `right` / `bottom_left` / `bottom` /
+/// `bottom_right`）。視界の上下左右の端と四隅の 8 か所。配置は通知画面が行う。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationAnchor {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Right,
+    BottomLeft,
+    #[default]
+    Bottom,
+    BottomRight,
+}
+
+impl NotificationAnchor {
+    /// 選択画面に並べる順（左上から右下へ、中央を除いた 3×3 のグリッド）。
+    pub const ALL: [Self; 8] = [
+        Self::TopLeft,
+        Self::Top,
+        Self::TopRight,
+        Self::Left,
+        Self::Right,
+        Self::BottomLeft,
+        Self::Bottom,
+        Self::BottomRight,
+    ];
+
+    /// 視界の中での向き（左 -1・中 0・右 1、下 -1・中 0・上 1）。
+    pub fn side(self) -> (f32, f32) {
+        match self {
+            Self::TopLeft => (-1.0, 1.0),
+            Self::Top => (0.0, 1.0),
+            Self::TopRight => (1.0, 1.0),
+            Self::Left => (-1.0, 0.0),
+            Self::Right => (1.0, 0.0),
+            Self::BottomLeft => (-1.0, -1.0),
+            Self::Bottom => (0.0, -1.0),
+            Self::BottomRight => (1.0, -1.0),
+        }
+    }
+}
+
+/// アップデートのチャンネル（安定版 `stable` / ナイトリー `nightly`）。安定版は正式リリースのみ、ナイトリーはプレリリース
+/// （alpha・beta など。GitHub でプレリリースとしてマークされたもの）も通知する。解釈は `updater` が行う。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Nightly,
+}

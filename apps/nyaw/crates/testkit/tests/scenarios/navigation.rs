@@ -4,7 +4,8 @@
 
 use gpui::{Render, TestAppContext};
 use kernel::subsystems::keyboard::KeyboardType;
-use kernel::{DominantHand, Language, PointerMode, Setting, ThemeMode};
+use kernel::{DominantHand, PointerMode, Setting};
+use preferences::{Language, ThemeMode};
 use settings::{Category, Page, SIDEBAR_BG, SIDEBAR_INDICATOR, SIDEBAR_INDICATOR_INSET, Settings};
 use testing::{BACKGROUND, NavPage, NavTest};
 use testkit::{Action, Driver, Hand, Vec2, VrKit};
@@ -144,7 +145,7 @@ fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
     kit.click("setting-language");
     assert_eq!(kit.read(|v| v.open), Some("setting-language"));
     kit.click("setting-lang-ja");
-    assert_eq!(kit.kernel.settings().language, Language::Ja);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).language, Language::Ja);
     assert_eq!(kit.read(|v| v.open), None, "choosing closes the popover");
     kit.click("settings-input")
         .click("setting-dominant-hand")
@@ -154,7 +155,7 @@ fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
         .click("setting-theme")
         .click("setting-theme-light");
     assert_eq!(kit.read(|v| v.category), Category::Appearance);
-    assert_eq!(kit.kernel.settings().theme, ThemeMode::Light);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeMode::Light);
     kit.click("settings-display")
         .click("setting-mirror-fps")
         .click("setting-fps-30");
@@ -163,7 +164,10 @@ fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
         .click("settings-keyboard")
         .click("setting-keyboard")
         .click("setting-keyboard-compact");
-    assert_eq!(kit.kernel.settings().keyboard, KeyboardType::Compact);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).keyboard,
+        KeyboardType::Compact
+    );
 }
 
 #[gpui::test]

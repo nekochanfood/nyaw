@@ -387,7 +387,7 @@ impl Dashboard {
         };
         t.hint = hidden;
         let spot = t.spot.unwrap_or(Spot::Bar);
-        let s = ui::settings(cx);
+        let s = preferences::get(cx);
         let (distance, height) = (s.dashboard_distance, s.dashboard_height);
         let commands = if hidden {
             // 今の置き場所と同じ距離・高さで付いてこさせる（頭が正面を向いていれば動かない）。
@@ -449,7 +449,7 @@ impl Dashboard {
             };
             ui::command(coach, PanelCommand::Parent(Some(float)), cx);
         }
-        let s = ui::settings(cx);
+        let s = preferences::get(cx);
         let offset = coach_offset(spot, s.dashboard_distance, s.dashboard_height);
         ui::command(coach, PanelCommand::Offset(offset), cx);
     }

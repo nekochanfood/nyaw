@@ -1,6 +1,7 @@
 //! ビューとフレームループ間の受け渡し口（[`PanelControl`]）および、ビューから利用する操作（パネルへの要求・全体設定・ドック）。
 
 use super::*;
+use preferences::Preferences;
 
 /// パネル単位の操作要求キューと状態。
 #[derive(Debug, Default)]
@@ -21,8 +22,8 @@ pub struct PanelState {
     pub size: Vec2,
     /// 確定した重なり順と奥行き。毎フレーム更新する（変更時の再描画は不要。表示する検証画面は `live` にする）。
     pub layer: PanelLayer,
-    /// 最後の再描画時点の全体設定（[`PanelControl::settings`]）。変更があれば再描画する。
-    seen: Settings,
+    /// 最後の再描画時点の全体設定（[`PanelControl::settings`] と nyaw の設定 [`preferences::get`]）。変更があれば再描画する。
+    seen: (Settings, Preferences),
     /// 案内（[`crate::tour`]）で暗くしている（カーネルに送った [`PanelCommand::Dim`]）。
     dimmed: bool,
     /// 案内がこのナビゲーションバーのボタンを説明していて、消さずに出している（[`PanelCommand::StayAwake`]）。
@@ -250,6 +251,7 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     ctl.notifications = kernel.notifications();
     ctl.fov = kernel.fov();
     let settings = ctl.settings;
+    let seen = (settings, preferences::get(cx));
     // 案内の最中は、焦点に無いパネルを暗くする（レーザーなどの表示専用のパネルは除く）。
     let dim = tour::dims(panel, cx) && kernel.panel(panel).pointer.is_none();
     // 案内がナビゲーションバーのボタンを説明している間は、指していなくてもバーを消さない。
@@ -276,7 +278,7 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
         lifted: p.lifted(),
     };
     let status = kernel.status(panel);
-    if ctl.status == status && ctl.seen == settings {
+    if ctl.status == status && ctl.seen == seen {
         return false;
     }
     // 掴んだ・離した音は、手で動かすパネル（`PanelStatus::grabbed`）から次のフレームで鳴らす。
@@ -290,7 +292,7 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
         ctl.commands.push(PanelCommand::Play(sound, false));
     }
     ctl.status = status;
-    ctl.seen = settings;
+    ctl.seen = seen;
     if ctl.status.closed {
         keyboard::panel_closed(panel, cx);
     } else if ctl.status.hidden {
@@ -300,8 +302,9 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     true
 }
 
-/// ビューがキューイングした全体設定の変更とシステムへの要求をカーネルに反映し、現在の設定を書き戻す。設定に変更があれば `true`。
-/// テーマ・言語は GPUI グローバルにも設定する（画面は `design::Theme::current` / `i18n::t` で参照する）。
+/// ビューがキューイングした全体設定の変更とシステムへの要求をカーネルに反映し、現在の設定を書き戻す。nyaw の設定
+/// （[`preferences`]）の変更もここで反映する。どちらかに変更があれば `true`。テーマ・言語は GPUI グローバルにも設定する
+/// （画面は `design::Theme::current` / `i18n::t` で参照する）。
 pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool {
     let ctl = cx.default_global::<PanelControl>();
     for s in ctl.setting_changes.drain(..) {
@@ -316,27 +319,29 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     let settings = kernel.settings();
     let changed = ctl.settings != settings;
     ctl.settings = settings;
+    let preferences_changed = preferences::sync(kernel.app_config(), kernel.config_path(), cx);
+    let preferences = preferences::get(cx);
     // 文字サイズと太字化は GPUI 側（スレッド単位）に保持する。不整合があれば、設定未変更でも同期する。
-    design::font::set_text(settings.text_scale, settings.bold_text, cx);
-    if !changed {
-        return false;
+    design::font::set_text(preferences.text_scale, preferences.bold_text, cx);
+    if !preferences_changed {
+        return changed;
     }
     design::Theme::set_mode(
-        match settings.theme {
+        match preferences.theme {
             ThemeMode::Dark => design::Mode::Dark,
             ThemeMode::Light => design::Mode::Light,
         },
         cx,
     );
-    let accent = settings
+    let accent = preferences
         .personal_color
         .map(|c| design::Accent::new(c.lightness, c.chroma, c.hue));
     design::Theme::set_accent(accent.unwrap_or_default(), cx);
-    cx.set_global(lang(settings.language));
+    cx.set_global(lang(preferences.language));
     true
 }
 
-/// カーネルの言語設定を i18n の言語に変換する。
+/// 言語の設定を i18n の言語に変換する。
 pub fn lang(l: Language) -> i18n::Lang {
     match l {
         Language::En => i18n::Lang::En,
@@ -344,7 +349,7 @@ pub fn lang(l: Language) -> i18n::Lang {
     }
 }
 
-/// i18n の言語をカーネルの言語設定に変換する（[`lang`] の逆変換）。
+/// i18n の言語を言語の設定に変換する（[`lang`] の逆変換）。
 pub fn language(l: i18n::Lang) -> Language {
     match l {
         i18n::Lang::En => Language::En,

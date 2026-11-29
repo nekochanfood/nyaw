@@ -2,7 +2,7 @@
 //!
 //! 文言は言語ごとの定義表 `locales/<code>/messages.toml` に配置し、キー（`testing.title` のような `.` 区切り。TOML のテーブルがそのまま区切りとなる）で参照する。
 //! 画面は `render` で [`t`] / [`tf`] を呼び出す。言語は GPUI のグローバル [`Lang`] で、切り替えると全ウィンドウが再描画される
-//! （`ui::sync_panel` がカーネルの設定から反映する）。定義表に存在しないキーは英語にフォールバックし、英語にも存在しなければキーそのものを返す。
+//! （`ui::sync_panel` が設定から反映する）。定義表に存在しないキーは英語にフォールバックし、英語にも存在しなければキーそのものを返す。
 //!
 //! キーは `i18n::t(cx, "…")` / `i18n::tf(cx, "…", …)` の第 2 引数に文字列リテラルで直接記述する。テストがソースを走査して、
 //! 使用されているキーがすべての言語の定義表に存在するかを検証する。
@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 
 use gpui::{App, SharedString};
 
-/// 画面の言語。`kernel::Language` に対応する。
+/// 画面の言語。設定の言語（`preferences::Language`）に対応する。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Lang {
     #[default]

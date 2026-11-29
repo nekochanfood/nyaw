@@ -17,7 +17,7 @@ pub fn sync_tooltips<B: VrBackend>(
     cx: &mut App,
 ) -> bool {
     let windows: Vec<_> = windows.into_iter().collect();
-    let shown = settings(cx).tooltips;
+    let shown = preferences::get(cx).tooltips;
     cx.default_global::<design::components::TooltipSource>()
         .1
         .retain(|id| windows.iter().any(|(_, window)| window == id));

@@ -15,9 +15,8 @@ use std::time::Duration;
 use common::Driven;
 use dashboard::CoachSpot;
 use kernel::vr::{Device, Frame, OverlayId};
-use kernel::{
-    Config, Kernel, Language, LodQuality, Pose, Runtime, Setting, ThemeMode, VrBackend, VrError,
-};
+use kernel::{Config, Kernel, LodQuality, Pose, Runtime, VrBackend, VrError};
+use preferences::{Language, Preference, ThemeMode};
 
 const SCREEN: (u32, u32) = (1280, 720);
 /// 書き出す画素の倍率。論理サイズは変えずに画素だけを増やす。
@@ -151,6 +150,7 @@ pub fn main() -> ExitCode {
     let kernel = Kernel::with_backend(Box::new(backend) as Box<dyn VrBackend>, config);
     let mut panels = vec![wrist::spec(
         &kernel.settings(),
+        &preferences::Preferences::load(kernel.app_config()),
         |from, opened| testing::spec(from, opened),
         |from, opened| settings::spec(from, opened),
     )];
@@ -225,8 +225,8 @@ fn press_clock(emu: &common::Emu, quads: &Quads) {
 
 fn apply(remote: &Sender<ui::Remote>, theme: ThemeMode, language: Language) {
     let _ = remote.send(Box::new(move |cx| {
-        ui::set(Setting::Theme(theme), cx);
-        ui::set(Setting::Language(language), cx);
+        preferences::set(Preference::Theme(theme), cx);
+        preferences::set(Preference::Language(language), cx);
     }));
     // テーマの切り替えのフェードと、描画の読み戻しを待つ。
     std::thread::sleep(Duration::from_millis(1500));

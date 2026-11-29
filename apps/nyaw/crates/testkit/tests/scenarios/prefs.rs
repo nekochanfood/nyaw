@@ -5,7 +5,11 @@
 
 use gpui::{Context, TestAppContext, px};
 use kernel::subsystems::keyboard::{Database, KeyboardType, Layout};
-use kernel::{KEYBOARD_SCALE_MAX, PointerMode, Setting, ThemeMode, WristDesign, WristFace};
+use kernel::{PointerMode, Setting};
+use preferences::{
+    DASHBOARD_DISTANCE, DASHBOARD_DISTANCE_MAX, DASHBOARD_HEIGHT_MIN, KEYBOARD_SCALE_MAX,
+    TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeMode, WristDesign, WristFace,
+};
 use settings::{Category, Page, Settings};
 use testkit::{Action, Driver, Vec2, VrKit};
 
@@ -44,15 +48,18 @@ fn appearance_is_preview_then_theme_then_centered_colors(cx: &mut TestAppContext
     kit.click("setting-theme");
     assert!(kit.read(|v| v.appearance.theme_open));
     kit.click("setting-theme-light");
-    assert_eq!(kit.kernel.settings().theme, ThemeMode::Light);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeMode::Light);
     assert!(!kit.read(|v| v.appearance.theme_open), "choosing closes");
 
     // Picking a swatch selects it and leaves the row as it is (the history only takes colors made by hand).
-    assert_eq!(kit.kernel.settings().personal_color, None);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).personal_color, None);
     kit.click("accent-pink");
-    let pink = kit.kernel.settings().personal_color.expect("picked");
+    let pink = kit
+        .app(|cx| preferences::get(cx))
+        .personal_color
+        .expect("picked");
     assert_eq!(pink.hue, 350.0);
-    assert_eq!(kit.kernel.settings().color_history[0], None);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).color_history[0], None);
     assert_eq!(kit.bounds("accent-blue"), first);
 }
 
@@ -70,7 +77,7 @@ fn custom_color_dialog_dims_the_screen_and_adds_to_the_history(cx: &mut TestAppC
     kit.panel(dialog).click("color-cancel").step().step();
     assert!(kit.kernel.panel(dialog).closed);
     assert_eq!(tint(&kit), 1.0);
-    assert_eq!(kit.kernel.settings().personal_color, None);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).personal_color, None);
 
     // Make a color: slide the hue to the left. Nothing changes until OK.
     kit.panel(0).click("accent-custom").step().step();
@@ -84,15 +91,21 @@ fn custom_color_dialog_dims_the_screen_and_adds_to_the_history(cx: &mut TestAppC
         kit.point_at(from - Vec2::new(8.0 * i as f32, 0.0));
     }
     kit.release(Action::Select).step();
-    assert_eq!(kit.kernel.settings().personal_color, None);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).personal_color, None);
     kit.click("color-ok").step().step();
     assert!(kit.kernel.panel(dialog).closed);
-    let made = kit.kernel.settings().personal_color.expect("made");
+    let made = kit
+        .app(|cx| preferences::get(cx))
+        .personal_color
+        .expect("made");
     assert!(
         made.hue < 240.0,
         "hue moved from the default blue: {made:?}"
     );
-    assert_eq!(kit.kernel.settings().color_history[0], Some(made));
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).color_history[0],
+        Some(made)
+    );
 
     // The made color takes the first place in the row: the presets shift right and the last one drops off.
     kit.panel(0).hover("setting-theme").step();
@@ -113,7 +126,7 @@ fn drag(kit: &mut VrKit<'_, Settings>, dx: f32) {
 }
 
 fn shown(kit: &mut VrKit<'_, Settings>) -> WristDesign {
-    let used = kit.kernel.settings().wrist_design;
+    let used = kit.app(|cx| preferences::get(cx)).wrist_design;
     kit.read(|v| v.watch.shown(used))
 }
 
@@ -152,13 +165,22 @@ fn watch_faces_turn_loop_filter_and_set(cx: &mut TestAppContext) {
 
     // The button of the face in use cannot be pressed.
     kit.click("watch-set");
-    assert_eq!(kit.kernel.settings().wrist_design, WristDesign::Dots);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).wrist_design,
+        WristDesign::Dots
+    );
     // Turning only browses; the button sets what is in the middle.
     kit.click("watch-next");
     assert_eq!(shown(&mut kit), WristDesign::Ring);
-    assert_eq!(kit.kernel.settings().wrist_design, WristDesign::Dots);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).wrist_design,
+        WristDesign::Dots
+    );
     kit.click("watch-set");
-    assert_eq!(kit.kernel.settings().wrist_design, WristDesign::Ring);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).wrist_design,
+        WristDesign::Ring
+    );
     // Going back past the first design loops to the last.
     kit.click("watch-prev").click("watch-prev");
     assert_eq!(shown(&mut kit), WristDesign::Railway);
@@ -173,14 +195,20 @@ fn watch_faces_turn_loop_filter_and_set(cx: &mut TestAppContext) {
     );
     assert_eq!(shown(&mut kit), WristDesign::Lcd);
     kit.click("watch-set");
-    assert_eq!(kit.kernel.settings().wrist_design, WristDesign::Lcd);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).wrist_design,
+        WristDesign::Lcd
+    );
 
     // Holding and moving left brings the next design to the middle; pressing a neighbor does too.
     drag(&mut kit, -150.0);
     assert_eq!(shown(&mut kit), WristDesign::Flip);
     kit.click("watch-face-terminal");
     assert_eq!(shown(&mut kit), WristDesign::Terminal);
-    assert_eq!(kit.kernel.settings().wrist_design, WristDesign::Lcd);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).wrist_design,
+        WristDesign::Lcd
+    );
 
     // Leaving the page and coming back puts the design in use in the middle again, among all designs.
     kit.click("settings-back");
@@ -205,7 +233,10 @@ fn watch_faces_follow_a_touch_slide(cx: &mut TestAppContext) {
     assert_eq!(shown(&mut kit), WristDesign::Railway);
     // A tap on the button still presses it.
     kit.click("watch-set");
-    assert_eq!(kit.kernel.settings().wrist_design, WristDesign::Railway);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).wrist_design,
+        WristDesign::Railway
+    );
 }
 
 /// Grabs the handle of slider `id` and moves it to `at` along its travel (0 = start, 1 = end), still holding.
@@ -231,7 +262,7 @@ const UI_SLIDER: (&str, &str) = ("setting-ui-scale-slider", "setting-ui-scale-sl
 /// only previews while dragging and applies on release, bold is a switch. None of them changes another.
 #[gpui::test]
 fn accessibility_is_a_sample_then_text_size_ui_scale_and_bold(cx: &mut TestAppContext) {
-    use kernel::{TEXT_SCALE_MAX, TEXT_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_MIN};
+    use kernel::{UI_SCALE_MAX, UI_SCALE_MIN};
     let mut kit = VrKit::new(cx, |_, _| Settings::new(0));
     kit.click("settings-accessibility");
     assert_eq!(at(&mut kit), (Category::Accessibility, vec![]));
@@ -252,7 +283,10 @@ fn accessibility_is_a_sample_then_text_size_ui_scale_and_bold(cx: &mut TestAppCo
     // neither the box nor the slider under the laser moves.
     let slider = kit.bounds(TEXT_SLIDER.0);
     grab_to(&mut kit, TEXT_SLIDER.0, TEXT_SLIDER.1, 1.0);
-    assert_eq!(kit.kernel.settings().text_scale, TEXT_SCALE_MAX);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).text_scale,
+        TEXT_SCALE_MAX
+    );
     let grown = kit.bounds("a11y-sample");
     assert!(grown.size.height > sample.size.height && grown.size.width > sample.size.width);
     assert!(grown.top() >= preview.top() && grown.bottom() <= preview.bottom());
@@ -262,21 +296,26 @@ fn accessibility_is_a_sample_then_text_size_ui_scale_and_bold(cx: &mut TestAppCo
     kit.release(Action::Select).step();
     grab_to(&mut kit, TEXT_SLIDER.0, TEXT_SLIDER.1, 0.0);
     kit.release(Action::Select).step();
-    assert_eq!(kit.kernel.settings().text_scale, TEXT_SCALE_MIN);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).text_scale,
+        TEXT_SCALE_MIN
+    );
     let small = kit.bounds("a11y-sample");
     assert!(small.size.height < sample.size.height);
     let s = kit.kernel.settings();
-    assert_eq!((s.ui_scale, s.bold_text), (1.0, false), "the others stay");
+    let p = kit.app(|cx| preferences::get(cx));
+    assert_eq!((s.ui_scale, p.bold_text), (1.0, false), "the others stay");
 
     // Bold: the row is a switch.
     kit.click("setting-bold-text");
     let s = kit.kernel.settings();
+    let p = kit.app(|cx| preferences::get(cx));
     assert_eq!(
-        (s.bold_text, s.text_scale, s.ui_scale),
+        (p.bold_text, p.text_scale, s.ui_scale),
         (true, TEXT_SCALE_MIN, 1.0)
     );
     kit.click("setting-bold-text");
-    assert!(!kit.kernel.settings().bold_text);
+    assert!(!kit.app(|cx| preferences::get(cx)).bold_text);
 
     // UI scale: the panel would move under the laser, so while the handle is held only the sample is zoomed to the
     // size it will have. Letting go applies it: the panel itself grows, and the sample is back at its own size.
@@ -298,7 +337,10 @@ fn accessibility_is_a_sample_then_text_size_ui_scale_and_bold(cx: &mut TestAppCo
     );
     assert_eq!(kit.kernel.panel(0).resolution, resolution, "same layout");
     assert_eq!(kit.bounds("a11y-sample").size, before.size);
-    assert_eq!(kit.kernel.settings().text_scale, TEXT_SCALE_MIN);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).text_scale,
+        TEXT_SCALE_MIN
+    );
 
     // Both at their far ends, in every combination, the screen still works: the rows stay inside the content and
     // every control still answers the laser.
@@ -308,9 +350,10 @@ fn accessibility_is_a_sample_then_text_size_ui_scale_and_bold(cx: &mut TestAppCo
         grab_to(&mut kit, UI_SLIDER.0, UI_SLIDER.1, ui_at);
         kit.release(Action::Select).step().step();
         let s = kit.kernel.settings();
+        let p = kit.app(|cx| preferences::get(cx));
         let want_text = TEXT_SCALE_MIN + text_at * (TEXT_SCALE_MAX - TEXT_SCALE_MIN);
         let want_ui = UI_SCALE_MIN + ui_at * (UI_SCALE_MAX - UI_SCALE_MIN);
-        assert!((s.text_scale - want_text).abs() < 1e-5, "{text_at} {ui_at}");
+        assert!((p.text_scale - want_text).abs() < 1e-5, "{text_at} {ui_at}");
         assert!((s.ui_scale - want_ui).abs() < 1e-5, "{text_at} {ui_at}");
         let content = kit.bounds("settings-content");
         for row in ["setting-text-size", "setting-ui-scale", "setting-bold-text"] {
@@ -318,9 +361,13 @@ fn accessibility_is_a_sample_then_text_size_ui_scale_and_bold(cx: &mut TestAppCo
             assert!(b.left() >= content.left() && b.right() <= content.right());
             assert_eq!(b.size, text.size, "{row}: {text_at} {ui_at}");
         }
-        let on = kit.kernel.settings().bold_text;
+        let on = kit.app(|cx| preferences::get(cx)).bold_text;
         kit.click("setting-bold-text");
-        assert_eq!(kit.kernel.settings().bold_text, !on, "{text_at} {ui_at}");
+        assert_eq!(
+            kit.app(|cx| preferences::get(cx)).bold_text,
+            !on,
+            "{text_at} {ui_at}"
+        );
     }
 }
 
@@ -400,7 +447,7 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
     assert!(spacing.bottom() <= sound.top() && sound.bottom() <= volume.top());
     assert_eq!((kind.size, sound.size), (sound.size, volume.size));
     // On by default, at full volume.
-    let s = kit.kernel.settings();
+    let s = kit.app(|cx| preferences::get(cx));
     assert_eq!((s.key_sound, s.key_sound_volume), (true, 1.0));
 
     // The preview is not life-size. Like the summoned keyboard, the keys lie on a card that surrounds them; the card
@@ -440,7 +487,7 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
         ("setting-keyboard-compact", KeyboardType::Compact),
     ] {
         kit.click("setting-keyboard").click(option);
-        assert_eq!(kit.kernel.settings().keyboard, chosen);
+        assert_eq!(kit.app(|cx| preferences::get(cx)).keyboard, chosen);
         fits(&mut kit, chosen);
         assert_eq!(kit.bounds("keyboard-preview"), preview);
         assert_eq!(kit.bounds("setting-keyboard"), kind);
@@ -456,33 +503,33 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
 
     // Key sound off: the same key is silent, and the volume row goes away without moving the rows above.
     kit.click("setting-key-sound");
-    assert!(!kit.kernel.settings().key_sound);
+    assert!(!kit.app(|cx| preferences::get(cx)).key_sound);
     assert_eq!(key_sounds(&mut kit, "key-AC01"), 0);
     assert!(kit.try_bounds("setting-key-volume").is_none());
     assert_eq!(kit.bounds("setting-key-sound"), sound);
     kit.click("setting-key-sound");
-    assert!(kit.kernel.settings().key_sound);
+    assert!(kit.app(|cx| preferences::get(cx)).key_sound);
     assert_eq!(kit.bounds("setting-key-volume"), volume);
     assert_eq!(key_sounds(&mut kit, "key-AC01"), 1);
 
     // Volume: applies while the handle is held, snapped to steps of 10%. The others stay. (Each drag is longer than
     // the slop that keeps a press where it started.)
     grab_to(&mut kit, VOLUME_SLIDER.0, VOLUME_SLIDER.1, 0.32);
-    assert!((kit.kernel.settings().key_sound_volume - 0.3).abs() < 1e-5);
+    assert!((kit.app(|cx| preferences::get(cx)).key_sound_volume - 0.3).abs() < 1e-5);
     kit.release(Action::Select).step();
-    assert!((kit.kernel.settings().key_sound_volume - 0.3).abs() < 1e-5);
+    assert!((kit.app(|cx| preferences::get(cx)).key_sound_volume - 0.3).abs() < 1e-5);
     assert_eq!(kit.bounds("setting-key-volume"), volume);
     grab_to(&mut kit, VOLUME_SLIDER.0, VOLUME_SLIDER.1, 1.0);
     kit.release(Action::Select).step();
-    assert_eq!(kit.kernel.settings().key_sound_volume, 1.0);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).key_sound_volume, 1.0);
     grab_to(&mut kit, VOLUME_SLIDER.0, VOLUME_SLIDER.1, 0.0);
     kit.release(Action::Select).step();
-    let s = kit.kernel.settings();
+    let s = kit.app(|cx| preferences::get(cx));
     assert_eq!((s.key_sound_volume, s.key_sound), (0.0, true));
     assert_eq!(s.keyboard, KeyboardType::Compact);
 
     // Size and spacing are 100% by default, in steps of 10%. The preview keeps its size; with no spacing, its keys touch.
-    let s = kit.kernel.settings();
+    let s = kit.app(|cx| preferences::get(cx));
     assert_eq!((s.keyboard_scale, s.key_gap), (1.0, 1.0));
     let (shown, key) = (kit.bounds("keyboard-preview-card"), kit.bounds("key-AC01"));
     assert!(f32::from(kit.bounds("key-AC02").left() - key.right()) > 1.0);
@@ -494,7 +541,7 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
         grab_to(&mut kit, slider, handle, at);
         kit.release(Action::Select).step();
     }
-    let s = kit.kernel.settings();
+    let s = kit.app(|cx| preferences::get(cx));
     assert_eq!((s.keyboard_scale, s.key_gap), (KEYBOARD_SCALE_MAX, 0.0));
     assert_eq!(
         (s.key_sound_volume, s.keyboard),
@@ -536,12 +583,11 @@ const HEIGHT_SLIDER: (&str, &str) = (
 /// shows the value and letting go applies it.
 #[gpui::test]
 fn dashboard_distance_and_height_apply_on_release(cx: &mut TestAppContext) {
-    use kernel::{DASHBOARD_DISTANCE, DASHBOARD_DISTANCE_MAX, DASHBOARD_HEIGHT_MIN};
     let mut kit = VrKit::new(cx, |_, _| Settings::new(0));
     // The dashboard rows are a group of the display category.
     kit.click("settings-display");
     assert_eq!(at(&mut kit), (Category::Display, vec![]));
-    let s = kit.kernel.settings();
+    let s = kit.app(|cx| preferences::get(cx));
     assert_eq!(
         (s.dashboard_distance, s.dashboard_height),
         (DASHBOARD_DISTANCE, 0.0)
@@ -552,25 +598,25 @@ fn dashboard_distance_and_height_apply_on_release(cx: &mut TestAppContext) {
     assert_eq!(distance.size, height.size, "equal rows");
 
     grab_to(&mut kit, DISTANCE_SLIDER.0, DISTANCE_SLIDER.1, 1.0);
-    let s = kit.kernel.settings();
+    let s = kit.app(|cx| preferences::get(cx));
     assert_eq!(
         s.dashboard_distance, DASHBOARD_DISTANCE,
         "not while dragging"
     );
     kit.release(Action::Select).step().step();
     assert_eq!(
-        kit.kernel.settings().dashboard_distance,
+        kit.app(|cx| preferences::get(cx)).dashboard_distance,
         DASHBOARD_DISTANCE_MAX
     );
 
     grab_to(&mut kit, HEIGHT_SLIDER.0, HEIGHT_SLIDER.1, 0.0);
     assert_eq!(
-        kit.kernel.settings().dashboard_height,
+        kit.app(|cx| preferences::get(cx)).dashboard_height,
         0.0,
         "not while dragging"
     );
     kit.release(Action::Select).step().step();
-    let s = kit.kernel.settings();
+    let s = kit.app(|cx| preferences::get(cx));
     assert_eq!(
         (s.dashboard_distance, s.dashboard_height),
         (DASHBOARD_DISTANCE_MAX, DASHBOARD_HEIGHT_MIN),
@@ -602,10 +648,11 @@ fn dashboard_dimming_applies_while_dragging(cx: &mut TestAppContext) {
     grab_to(&mut kit, DIM_SLIDER.0, DIM_SLIDER.1, 0.72);
     kit.release(Action::Select).step();
     let s = kit.kernel.settings();
+    let p = kit.app(|cx| preferences::get(cx));
     assert!((s.dashboard_dim - 0.7).abs() < 1e-5, "{}", s.dashboard_dim);
     assert_eq!(
-        s.dashboard_distance,
-        kernel::DASHBOARD_DISTANCE,
+        p.dashboard_distance,
+        preferences::DASHBOARD_DISTANCE,
         "the placement stays"
     );
 }
