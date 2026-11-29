@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_util::*;
 use kernel::vr::{Quat, RawController, Vec3, mock::MockBackend};
+use preferences::{Preference, ThemeMode};
 
 /// 右手で頭（原点）から `to` 方向を照準し、掴み・解放を 60 tick 継続する。
 fn hand(kernel: &mut Kernel<MockBackend>, to: Vec3, grab: bool) {
@@ -38,7 +39,8 @@ fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut Tes
     // ドック状態の記録と、反映前に画面へキューイングされた着脱音（掴んだ音・離した音は除く）。
     let sync = |kernel: &mut Kernel<MockBackend>, cx: &mut TestAppContext| {
         cx.update(|cx| {
-            sync_docking(kernel, cx);
+            // 先にバーを反映すると、着脱の記録が更新され、画面への着脱音がキューイングされる。
+            sync_panel(kernel, bar, cx);
             let queued = &cx.default_global::<PanelControl>().panels[&screen].commands;
             let sounds: Vec<_> = queued
                 .iter()
@@ -48,9 +50,7 @@ fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut Tes
                 })
                 .cloned()
                 .collect();
-            for p in [bar, screen] {
-                sync_panel(kernel, p, cx);
-            }
+            sync_panel(kernel, screen, cx);
             (docked(cx), sounds)
         })
     };
@@ -111,4 +111,36 @@ fn grabbing_and_releasing_a_panel_plays_its_sounds(cx: &mut TestAppContext) {
     assert_eq!(sync(&mut kernel, cx), vec![]);
     hand(&mut kernel, ahead, false);
     assert_eq!(sync(&mut kernel, cx), sound(RELEASE_SOUND));
+}
+
+/// フレーム同期は、テーマとパーソナルカラーの設定を全画面に反映する。
+#[gpui::test]
+fn sync_panel_applies_the_theme(cx: &mut TestAppContext) {
+    cx.update(crate::install);
+    let mut kernel = Kernel::with_backend(MockBackend::default(), Default::default());
+    let panel = kernel
+        .add_panel("t", Pose::IDENTITY, Vec2::ONE, (800, 600))
+        .unwrap();
+    cx.update(|cx| {
+        sync_panel(&mut kernel, panel, cx);
+        assert_eq!(Theme::current(cx), Theme::DARK);
+        preferences::set(Preference::Theme(ThemeMode::Light), cx);
+        sync_panel(&mut kernel, panel, cx);
+        assert_eq!(Theme::current(cx), Theme::LIGHT, "every screen follows");
+        let color = preferences::PersonalColor {
+            lightness: 0.87,
+            chroma: 0.18,
+            hue: 95.0,
+        };
+        preferences::set(Preference::PersonalColor(color), cx);
+        sync_panel(&mut kernel, panel, cx);
+        let yellow = design::Accent::new(0.87, 0.18, 95.0);
+        let now = Theme::current(cx);
+        assert_eq!(now, Theme::with(design::Mode::Light, yellow));
+        assert_eq!(
+            now.on_accent,
+            design::scale::BLACK,
+            "dark text on a light fill"
+        );
+    });
 }

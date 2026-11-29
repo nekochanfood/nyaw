@@ -12,7 +12,7 @@ impl gpui::Global for DragWindows {}
 /// VR ではカーソル側のウィンドウ（[`Pointer::Drag`]）のみに描画する。パネル外でもウィンドウ間で可視。
 pub struct DragPreview(AnyView);
 
-/// `.on_drag(value, |_, _, _, cx| ui::drag_preview(cx, MyPreview))` のように使う。
+/// `.on_drag(value, |_, _, _, cx| panels::drag_preview(cx, MyPreview))` のように使う。
 pub fn drag_preview<V: Render>(cx: &mut App, view: V) -> Entity<DragPreview> {
     let view = cx.new(|_| view).into();
     cx.new(|_| DragPreview(view))

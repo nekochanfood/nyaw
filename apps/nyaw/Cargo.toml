@@ -48,6 +48,7 @@ subsystems = { path = "crates/subsystems", default-features = false }
 vr = { path = "crates/subsystems/vr", default-features = false }
 input = { path = "crates/subsystems/input" }
 overlay = { path = "crates/overlay" }
+panels = { path = "crates/panels" }
 ui = { path = "crates/ui" }
 design = { path = "crates/design" }
 i18n = { path = "crates/i18n" }

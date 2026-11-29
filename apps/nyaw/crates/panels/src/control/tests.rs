@@ -1,0 +1,227 @@
+//! アプリの動作（[`Shell`]）を呼び出すことの検証。呼び出しを記録する [`Shell`] を差し込む。
+
+use std::{cell::RefCell, rc::Rc};
+
+use super::*;
+use crate::test_util::*;
+use kernel::vr::{Quat, RawController, Vec3, mock::MockBackend};
+
+#[derive(Default)]
+struct Log {
+    calls: Vec<String>,
+    /// [`Shell::sync_settings`] が次に返す値。
+    settings_changed: bool,
+    dim: bool,
+}
+
+#[derive(Clone, Default)]
+struct Recorder(Rc<RefCell<Log>>);
+
+impl Recorder {
+    fn push(&self, call: String) {
+        self.0.borrow_mut().calls.push(call);
+    }
+
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut self.0.borrow_mut().calls)
+    }
+}
+
+impl Shell for Recorder {
+    fn sync_settings(&self, _: &toml::Table, path: Option<&std::path::Path>, _: &mut App) -> bool {
+        assert!(path.is_none(), "テスト用のカーネルは設定ファイルを持たない");
+        std::mem::take(&mut self.0.borrow_mut().settings_changed)
+    }
+
+    fn dims(&self, _: PanelId, _: &App) -> bool {
+        self.0.borrow().dim
+    }
+
+    fn nav_bar(&self, owner: PanelId, bar: Bar) -> Option<PanelSpec> {
+        self.push(format!("nav_bar {owner} dockable={}", bar.dockable));
+        Some(PanelSpec::root(Pose::IDENTITY, |_, _, _| Probe::default()))
+    }
+
+    fn panel_changed(
+        &self,
+        panel: PanelId,
+        before: &PanelStatus,
+        after: &PanelStatus,
+        _: &mut App,
+    ) {
+        self.push(format!(
+            "changed {panel} grabbed={}->{}",
+            before.grabbed, after.grabbed
+        ));
+    }
+
+    fn dock_snapped(&self, panel: PanelId, docked: bool, _: &mut App) {
+        self.push(format!("snapped {panel} {docked}"));
+    }
+
+    fn before_input(&self, panel: PanelId, _: &PlatformInput, _: &mut App) {
+        self.push(format!("before {panel}"));
+    }
+
+    fn after_input(&self, panel: PanelId, _: &mut Window, _: &mut App) {
+        self.push(format!("after {panel}"));
+    }
+}
+
+/// 右手で頭（原点）から `to` 方向を照準し、掴み・解放を 60 tick 継続する。
+fn hand(kernel: &mut Kernel<MockBackend>, to: Vec3, grab: bool) {
+    kernel.subsystems.backend.frame.controllers = vec![RawController {
+        hand: Hand::Right,
+        profile: "valve/index_controller".into(),
+        model: String::new(),
+        aim: Pose::new(
+            Vec3::ZERO,
+            Quat::from_rotation_arc(Vec3::NEG_Z, to.normalize()),
+        ),
+        inputs: vec![("squeeze/value".into(), if grab { 1.0 } else { 0.0 })],
+    }];
+    for _ in 0..60 {
+        kernel.tick();
+    }
+}
+
+/// ドック中の画面を手で引き抜き、再び近づけて離すとドック状態の記録（[`docked`]）が追従する。掴んだまま抜けた・
+/// 吸い付いたときはアプリに知らせ、[`dock`] で装着したときと、離したときは知らせない。
+#[gpui::test]
+fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut TestAppContext) {
+    let recorder = Recorder::default();
+    cx.update(|cx| set_shell(recorder.clone(), cx));
+    let mut kernel = Kernel::with_backend(MockBackend::default(), Default::default());
+    let at = |y: f32| Pose::new(Vec3::new(0.0, y, -1.0), Quat::IDENTITY);
+    let bar = kernel
+        .add_panel("bar", at(-0.3), Vec2::new(1.0, 0.1), (1000, 100))
+        .unwrap();
+    let screen = kernel
+        .add_panel("screen", at(0.0), Vec2::new(0.4, 0.3), (400, 300))
+        .unwrap();
+    kernel.apply(screen, PanelCommand::Animated(false));
+    kernel.apply(screen, PanelCommand::Dockable(true));
+    // ドック状態の記録と、アプリへの吸着の知らせ。
+    let sync = |kernel: &mut Kernel<MockBackend>, cx: &mut TestAppContext| {
+        let docked = cx.update(|cx| {
+            for p in [bar, screen] {
+                sync_panel(kernel, p, cx);
+            }
+            docked(cx)
+        });
+        let snaps: Vec<_> = recorder
+            .take()
+            .into_iter()
+            .filter(|c| c.starts_with("snapped"))
+            .collect();
+        (docked, snaps)
+    };
+    let snapped = |docked: bool| vec![format!("snapped {screen} {docked}")];
+    let none = Vec::<String>::new;
+    cx.update(|cx| {
+        offer_dock(bar, 0.0, cx);
+        dock(screen, cx);
+    });
+    assert_eq!(sync(&mut kernel, cx), (Some(screen), none()));
+    kernel.tick();
+    let slot = kernel.panel(screen).pose.position;
+    let away = slot + Vec3::X * 0.5;
+    hand(&mut kernel, slot, true);
+    hand(&mut kernel, away, true);
+    assert_eq!(kernel.panel(screen).parent, None);
+    assert_eq!(sync(&mut kernel, cx), (None, snapped(false)));
+    // 掴んだまま吸い付けると知らせ、そのまま引き抜き直すとまた知らせる（記録は離すまで変わらない）。
+    hand(&mut kernel, slot, true);
+    assert_eq!(sync(&mut kernel, cx), (None, snapped(true)));
+    hand(&mut kernel, away, true);
+    assert_eq!(sync(&mut kernel, cx), (None, snapped(false)));
+    hand(&mut kernel, away, false);
+    assert_eq!(sync(&mut kernel, cx), (None, none()));
+    hand(&mut kernel, away, true);
+    hand(&mut kernel, slot, true);
+    assert_eq!(sync(&mut kernel, cx), (None, snapped(true)));
+    hand(&mut kernel, slot, false);
+    assert_eq!(kernel.panel(screen).parent.map(|p| p.panel), Some(bar));
+    assert_eq!(sync(&mut kernel, cx), (Some(screen), none()));
+}
+
+/// パネルの状態が変わると前後の状態をアプリに知らせ、アプリの設定が変わると全パネルを描き直す。
+#[gpui::test]
+fn sync_panel_reports_changes_to_the_app(cx: &mut TestAppContext) {
+    let recorder = Recorder::default();
+    cx.update(|cx| set_shell(recorder.clone(), cx));
+    let mut kernel = Kernel::with_backend(MockBackend::default(), Default::default());
+    let pose = Pose::new(Vec3::new(0.0, 0.0, -1.0), Quat::IDENTITY);
+    let panel = kernel
+        .add_panel("panel", pose, Vec2::new(0.4, 0.3), (400, 300))
+        .unwrap();
+    kernel.apply(panel, PanelCommand::Animated(false));
+    let sync = |kernel: &mut Kernel<MockBackend>, cx: &mut TestAppContext| {
+        let changed = cx.update(|cx| sync_panel(kernel, panel, cx));
+        (changed, recorder.take())
+    };
+    sync(&mut kernel, cx);
+    assert_eq!(sync(&mut kernel, cx), (false, vec![]));
+    hand(&mut kernel, pose.position, true);
+    assert_eq!(
+        sync(&mut kernel, cx),
+        (true, vec![format!("changed {panel} grabbed=false->true")])
+    );
+    recorder.0.borrow_mut().settings_changed = true;
+    assert_eq!(
+        sync(&mut kernel, cx),
+        (true, vec![format!("changed {panel} grabbed=true->true")]),
+        "アプリの設定の変化"
+    );
+    assert_eq!(sync(&mut kernel, cx), (false, vec![]));
+    // 暗くする指定は、値が変わったときにカーネルへ送る。
+    recorder.0.borrow_mut().dim = true;
+    sync(&mut kernel, cx);
+    assert!(kernel.panel(panel).dimmed);
+    recorder.0.borrow_mut().dim = false;
+    sync(&mut kernel, cx);
+    assert!(!kernel.panel(panel).dimmed);
+}
+
+/// ナビゲーションバーは、アプリが起動仕様を返す場合に付く。外した指定のパネルには付けない。
+#[gpui::test]
+fn the_app_provides_the_nav_bar(cx: &mut TestAppContext) {
+    let spec = || PanelSpec::root(Pose::IDENTITY, |_, _, _| Probe::default());
+    assert!(
+        cx.update(|cx| spec().nav_bar_spec(1, cx)).is_none(),
+        "既定では付けない"
+    );
+    let recorder = Recorder::default();
+    cx.update(|cx| set_shell(recorder.clone(), cx));
+    let bar = cx
+        .update(|cx| spec().dockable().nav_bar_spec(1, cx))
+        .unwrap();
+    assert_eq!(bar.nav_bar_of(), Some(1));
+    assert_eq!(recorder.take(), ["nav_bar 1 dockable=true"]);
+    assert!(
+        cx.update(|cx| bar.nav_bar_spec(2, cx)).is_none(),
+        "バーにはバーを付けない"
+    );
+    assert!(
+        cx.update(|cx| spec().without_nav_bar().nav_bar_spec(1, cx))
+            .is_none()
+    );
+}
+
+/// 入力の配送の前後でアプリを呼ぶ。
+#[gpui::test]
+fn input_is_wrapped_by_the_app(cx: &mut TestAppContext) {
+    let recorder = Recorder::default();
+    cx.update(|cx| set_shell(recorder.clone(), cx));
+    let (_, cx) = cx.add_window_view(|_, _| Probe::default());
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let input = PlatformInput::MouseMove(MouseMoveEvent {
+            position: Point::default(),
+            pressed_button: None,
+            modifiers: Default::default(),
+        });
+        dispatch_input(3, Hand::Right, input, window, cx);
+    });
+    assert_eq!(recorder.take(), ["before 3", "after 3"]);
+}

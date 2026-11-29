@@ -162,3 +162,6 @@ impl Render for NavBar {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests;

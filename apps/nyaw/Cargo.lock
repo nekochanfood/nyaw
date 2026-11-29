@@ -4242,6 +4242,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e6eb142958d64335fb0e345c5b9ead2ecd6fc438c307e9d7d3c4fd428dbaf12"
 
 [[package]]
+name = "panels"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "gpui",
+ "kernel",
+ "logger",
+ "profiler",
+ "requests",
+ "toml 0.9.12+spec-1.1.0",
+ "vr",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6283,10 +6296,10 @@ dependencies = [
  "i18n",
  "kernel",
  "logger",
+ "panels",
  "png 0.18.1",
  "preferences",
  "profiler",
- "requests",
  "settings",
  "setup",
  "testing",

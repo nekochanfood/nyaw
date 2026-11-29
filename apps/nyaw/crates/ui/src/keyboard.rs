@@ -703,7 +703,7 @@ mod tests {
             assert!(
                 specs
                     .iter()
-                    .all(|s| s.parent().is_none() && !s.locked && s.typing.is_some())
+                    .all(|s| s.parent().is_none() && !s.is_locked() && s.typing_center().is_some())
             );
             cx.global_mut::<InputRouting>()
                 .active
@@ -752,8 +752,9 @@ mod tests {
             let local = hmd.leveled().inverse().transform_point(pose.position);
             assert!(local.y < -0.2 && local.z < -0.4, "{local}");
             // ホームポジションが対象の中心の左右に来る（頭の正面ではなく）。
-            let home = pose
-                .transform_point(kernel::vr::Vec3::X * home_offset(spec.resolution) * spec.size.x);
+            let home = pose.transform_point(
+                kernel::vr::Vec3::X * home_offset(spec.resolution()) * spec.base_size().x,
+            );
             let target_x = kernel.panel(target).pose.position.x;
             assert!((home.x - target_x).abs() < 1e-4, "{home}");
             // 左右の向きは対象と同じ（頭の方へ回り込まない）で、仰ぐ角度だけ頭へ向ける。
@@ -761,7 +762,7 @@ mod tests {
             assert!(normal.x.abs() < 1e-4 && normal.z > 0.5, "{normal}");
             assert!(spec.parent().is_none());
             let panel = kernel
-                .add_panel("keyboard", pose, spec.size, spec.resolution)
+                .add_panel("keyboard", pose, spec.base_size(), spec.resolution())
                 .unwrap();
             kernel.apply(target, PanelCommand::Place(kernel::Pose::IDENTITY));
             kernel.tick();
@@ -783,11 +784,11 @@ mod tests {
                 show_keyboard(0, KeyboardMode::Persistent, cx);
                 let spec = cx.global_mut::<crate::PanelControl>().spawns.pop().unwrap();
                 // パネルの中心から見たキーの並びの左右の端と、出す位置の基準（ホームポジション）（m）。
-                let m_per_px = spec.size.x / spec.resolution.0 as f32;
+                let m_per_px = spec.base_size().x / spec.resolution().0 as f32;
                 let inset = design::components::PANEL_MARGIN + design::spacing::LG;
-                let left = (inset - spec.resolution.0 as f32 / 2.) * m_per_px;
+                let left = (inset - spec.resolution().0 as f32 / 2.) * m_per_px;
                 let right = left + kind.width() * view::KEY_UNIT * m_per_px;
-                let home = spec.typing.unwrap();
+                let home = spec.typing_center().unwrap();
                 let tilt = |x: f32| {
                     ((x - home).abs() / SIZE_SCALE / HAND_DISTANCE)
                         .atan()
@@ -799,7 +800,7 @@ mod tests {
                 } else {
                     assert!(far < 22.5, "{kind:?}: {far}");
                 }
-                pitches.push((m_per_px, spec.size.y / spec.resolution.1 as f32));
+                pitches.push((m_per_px, spec.base_size().y / spec.resolution().1 as f32));
             }
             let (x, y) = pitches[0];
             for (kind, &(px, py)) in KeyboardType::ALL.iter().zip(&pitches) {
@@ -824,8 +825,8 @@ mod tests {
                 .spawns
                 .pop()
                 .unwrap();
-            assert_eq!(spec.resolution, panel_resolution(KeyboardType::Full));
-            opened = Some((spec.size, spec.resolution));
+            assert_eq!(spec.resolution(), panel_resolution(KeyboardType::Full));
+            opened = Some((spec.base_size(), spec.resolution()));
             crate::PanelRoot::new(spec.build(1, window, cx))
         });
         cx.run_until_parked();
@@ -912,7 +913,7 @@ mod tests {
                     .spawns
                     .pop()
                     .unwrap();
-                assert_eq!(spec.resolution, resolution);
+                assert_eq!(spec.resolution(), resolution);
                 let view = spec.build(1, window, cx);
                 let panel = view.clone().downcast::<KeyboardPanel>().unwrap();
                 panel.read(cx).keyboard.clone().update(cx, |view, _| {
@@ -957,7 +958,7 @@ mod tests {
                 .spawns
                 .pop()
                 .unwrap();
-            assert!(!spec.locked);
+            assert!(!spec.is_locked());
             let view = spec.build(1, window, cx);
             let panel = view.clone().downcast::<KeyboardPanel>().unwrap();
             let keys = panel.read(cx).keyboard.clone();

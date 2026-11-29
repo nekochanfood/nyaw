@@ -2,77 +2,43 @@
 
 層: 4 UI
 
-GPUI の非表示（オフスクリーン）ウィンドウを用いてパネルを描画し、VR コントローラのレーザーポインタイベントを OS / GPUI のマウス・タッチ入力へ変換して配送する。
+## 責務
 
-UI 層は特定の画面の個別実装を知らない。全画面で共有されるナビゲーションバー、仮想キーボード、プロファイラパネル、および共通設定コンポーネント（`ui::prefs`）の提供を担当する。
+nyaw の画面で共有する部品（ナビゲーションバー、仮想キーボード、通知、画面配信、案内、設定部品 `ui::prefs`）と、パネルの基盤 [`panels`](../panels/AGENT.md) に差し込む nyaw の動作を担う。特定の画面の個別実装は知らない。nyaw 固有の見た目と素材を含むため、ライセンスは GPL-3.0-or-later とする。
 
-## 基盤と nyaw の動作の分離
+`panels` の項目はすべて再エクスポートするため、画面クレートは `ui` を通して参照する。
 
-フレームループ、入力の変換、パネルの起動仕様、画面との受け渡しを担う基盤のコードは、nyaw の書体、素材、設定、画面を直接参照しない。アプリの動作は `Shell` トレイト（`shell.rs`）を通して呼び出す。どのメソッドにも何もしない既定の実装があり、nyaw の実装は `nyaw.rs` の `Nyaw` にまとめる。基盤のコードに機能を加える場合に nyaw 固有の処理が必要になれば、`Shell` にメソッドを追加する。
+## nyaw の動作の差し込み
 
-`ui::run` と `ui::run_with` は `Nyaw` を差し込んで `run_shell` を呼ぶ。フレームループを使わずに基盤の関数（`sync_panel`、`dispatch_input`、`PanelRoot` など）を呼ぶテストは、先に `ui::install` で差し込む。差し込まなければ、すべて既定の動作になる。
+`nyaw.rs` の `Nyaw` が `panels::Shell` を実装する。nyaw の書体と角丸、テーマと言語の反映、ナビゲーションバー、掴む音とドックの音、効果音、リンクの確認、仮想キーボードの後始末、案内の覆いをここから呼び出す。
+
+`ui::run` と `ui::run_with` は `Nyaw` を差し込んでフレームループを開始する。フレームループを使わずに基盤の関数（`sync_panel`、`dispatch_input`、`PanelRoot` など）を呼ぶテストは、先に `ui::install` で差し込む。
 
 ## 主な公開 API
 
-### アプリケーション実行とイベントループ
-
 ```rust
-// メインループの起動
 ui::run(kernel, panels, profiler);
 ui::run_with(kernel, panels, profiler, hooks); // テスト用フック付き
-ui::run_shell(shell, kernel, panels, profiler, hooks); // アプリの動作を指定する
 ui::install(cx); // フレームループを使わずに nyaw の動作を差し込む
-
-// フレーム更新と同期
-ui::pump(cx);
-ui::sync_panel(cx);
-ui::sync_settings(cx);
-ui::sync_tooltips(cx);
-ui::capture(window);
 ```
 
-### パネル仕様の定義（PanelSpec）
-
-パネルの属性や振る舞いを宣言的に定義するビルダー。
-
-- `new`, `spawn`, `child`, `popover`: パネルの種類および親子関係の指定。
-- `titled`, `titled_text`, `without_nav_bar`: ナビゲーションバーのタイトルおよび表示制御。
-- `dockable`, `docked_to`: ダッシュボードへのドッキング可否および初期ドッキング先。
-- `with_os_keyboard`, `typing`: 仮想キーボード連携の指定。
-- `with_veil`: 開いている間の空間暗転演出の付与。
-- `full_detail`: 距離によらず最高の精細さ（LOD0）で描く（いつも読ませたいパネル。チュートリアルの案内のパネル）。
-- `fit_height`, `without_resize`, `reach`: パネル寸法およびリサイズ制約の設定。
-- `corner_resize`, `keep_aspect`: 角を掴んで解像度（画面の表示領域）を範囲内で変えられるようにする（オプトイン）。`keep_aspect` で縦横比を固定する。
-
-### 画面側からの要求インターフェース
-
-画面クレートは `PanelControl` を直接操作せず、以下の共通ヘルパー関数を通じてカーネルや UI 層へ要求を発行する。
-
-- `ui::command(panel, command, cx)` / `ui::commands(panel, commands, cx)`: 指定パネルに対する操作コマンドの発行。
-- `ui::set(setting, cx)` / `ui::settings(cx)`: カーネルが解釈する全体設定の変更および現在値の取得。nyaw の設定は `preferences::set` / `preferences::get` を使う（[`preferences`](../preferences/AGENT.md)）。両方の変更を同じ部品で扱う場合は `ui::prefs::Change` を使う。
-- `ui::request(request, cx)`: どのパネルにも属さないシステムへの要求（メディア・OS の通知の操作）の発行。
-- `ui::notify(panel, cx)`: タイマーや非同期処理によって自律的に変化したビューの再描画要求。
-- `ui::redraw(panel, cx)`: ビューの外部（`&mut App`）からの強制再描画要求。
+- `ui::set(setting, cx)` と `preferences::set`: カーネルの設定と nyaw の設定の変更（[`preferences`](../preferences/AGENT.md)）。両方の変更を同じ部品で扱う場合は `ui::prefs::Change` を使う。
 - `ui::quit_dialog(window, cx, build)`: アプリケーション終了確認ダイアログの表示。
 - `ui::tour::{start, set, running, may_toggle}`: チュートリアルの案内（後述の「案内（ツアー）」）の依頼と焦点の設定。
 
 ## ファイル構成と責務
 
-本クレートは役割ごとに 1 ファイルを割り当てる。`lib.rs` はモジュール宣言、再エクスポート、および共有定数のみを保持し、実装詳細は各モジュールへ委託する。
+本クレートは役割ごとに 1 ファイルを割り当てる。`lib.rs` はモジュール宣言と再エクスポートのみを保持し、実装詳細は各モジュールへ委託する。
 
 | ファイル | 責務と実装内容 |
 |---|---|
-| `shell.rs` | アプリがフレームループに差し込む動作（`Shell`、`Bar`）。 |
 | `nyaw.rs` | nyaw の `Shell` の実装（`Nyaw`）、`run` / `run_with`、掴む音とドックの音、言語の設定の変換。 |
-| `control.rs` | ビューとフレームループ間の通信仲介（`PanelControl` / `PanelState`）、各種コマンド発行 API、ドッキング状態の同期。 |
-| `spec.rs` | パネル起動仕様（`PanelSpec`）の定義、および仕様に基づくウィンドウ生成処理（`open_panel`）。 |
-| `root.rs` | パネルの中身を包むルートビュー（`PanelRoot`）。包み方は `Shell::root` が決める。 |
+| `cue.rs` / `link.rs` | 部品の依頼を受けて、効果音を再生し、リンクの確認を表示する。 |
+| `keyboard.rs` | 仮想キーボード。 |
+| `mirror.rs` | 画面配信のパネル。 |
+| `prefs.rs` | 設定画面とセットアップで共有する部品。 |
 | `nav_bar.rs` | パネル共通ナビゲーションバー（`NavBar`）の実装と寸法。 |
 | `attach.rs` | ナビゲーションバーの「…」メニューから開くポップオーバー（手首把持、ドッキング着脱）と追従ロック制御。 |
-| `pointer.rs` | レーザー光線の交差イベントを GPUI の入力イベントへ変換する `PointerBridge` の実装。 |
-| `drag.rs` | パネルや要素のドラッグ移動時における視覚的プレビュー（`DragPreview`）。 |
-| `run.rs` | フレームループの進行制御（`run` / `pump`）およびツールチップの表示調停。 |
-| `profiler_panel.rs` | パフォーマンス計測用プロファイラパネルの表示と更新。 |
 | `quit.rs` | 終了確認ダイアログ（`QuitDialog`）の実装。 |
 | `notification.rs` | OS 通知カードの描画、アプリアイコン取得、展開アニメーション、通知センター連携。 |
 | `swipe.rs` | 通知カード等のリスト項目における水平スワイプ消去アニメーション（`Swipes`）。 |
@@ -137,20 +103,6 @@ ui::capture(window);
 - **文字盤設定 (`prefs::watch_faces`)**: 腕時計パネルの文字盤カルーセル。種類別絞り込みとデザイン選択を提供する。
 - **アクセシビリティ設定 (`prefs::accessibility`)**: テキストサイズ（`setting-text-size`）、UI スケール（`setting-ui-scale`）、太字切り替え（`setting-bold-text`）のスライダーおよびプレビュー表示。
 - **キーボード見本 (`prefs::keyboard_preview`)**: 現在の配列とスケールを反映した仮想キーボードの打鍵可能なプレビュー表示。
-
-## ポインタ入力変換方式（PointerMode）
-
-レーザーの衝突情報から GPUI への入力イベントを生成する方式には、タッチとマウスの 2 系統が存在する。
-
-- **タッチ方式（既定）**:
-  - レーザーを押したまま一定角度（`ui::SWIPE_SLOP_DEG`、約 1 度）以上動かした場合はスワイプ（スクロールホイールイベント）として扱う。
-  - 動かさずに短時間で離した場合はタップ（クリック）となる。
-  - 動かさずに 400ms（`ui::LONG_PRESS`）押し続けた段階でマウス押下と判定され、その後の移動でドラッグ＆ドロップへ移行する。
-- **マウス方式**:
-  - トリガー押下と同時にマウスボタン押下を発行し、移動時は即座にドラッグとして扱う。仮想キーボードなど即応性が求められる場面で使用される。
-- **ポインタキャプチャ**: どちらの方式であっても、トリガーを押下している間は最初に衝突したパネルに対する操作権が維持され、パネル外へレーザーが外れてもドラッグや解放イベントは対象パネルへ配送される。
-
-右クリックと中クリック（親指をボタンに触れたままのトリガー）は、`PanelSpec::with_mouse_buttons` を指定したパネル（チュートリアルの練習用ウィンドウ）にだけそのまま届ける。ほかの UI パネルでは通常のクリックに置き換える。置き換えないと、Touch コントローラで親指を A・X に載せたままトリガーを引いたとき、ボタンが反応しない。映した画面はこの変換を通らない。
 
 ## テストと検証手法
 

@@ -50,6 +50,11 @@ pub trait Shell: 'static {
         None
     }
 
+    /// プロファイラパネルのタイトル。
+    fn profiler_title(&self) -> Title {
+        Title::Text("Profiler".into())
+    }
+
     /// `panel` を暗くするか（[`PanelCommand::Dim`]。表示専用のパネルには適用しない）。
     fn dims(&self, panel: PanelId, cx: &App) -> bool {
         let _ = (panel, cx);

@@ -4,10 +4,10 @@ version.workspace = true
 edition.workspace = true
 license = "GPL-3.0-or-later"
 
-# UI 層。パネルを GPUI ウィンドウとして実体化する。
+# nyaw の UI 層。パネルの基盤（panels）に、nyaw の画面で共有する部品と動作を差し込む。
 [dependencies]
+panels.workspace = true
 preferences.workspace = true
-requests.workspace = true
 toml = "0.9"
 # 描画は kernel::rendering が担当する。入力注入とテストには test-support フィーチャーを使用する。
 gpui = { workspace = true, features = ["test-support"] }

@@ -16,7 +16,7 @@ pub struct PanelState {
     /// コントローラ入力のフィルタ条件として使用（[`PanelControl::controllers`] の絞り込み）。
     pub pointing: Vec<Hand>,
     /// 取り付け先から見た相対姿勢（取り付け時のみ有効、掴んで離すと更新）と VR 上の大きさ（m、UI スケール除算済み）。
-    /// フレームループが [`sync_panel`] で毎フレーム更新する（変更時の再描画は不要）。wrist が配置記憶に使用する。
+    /// フレームループが [`sync_panel`] で毎フレーム更新する（変更時の再描画は不要）。配置を記憶する画面が使用する。
     pub offset: Option<Pose>,
     pub size: Vec2,
     /// 確定した重なり順と奥行き。毎フレーム更新する（変更時の再描画は不要。表示する検証画面は `live` にする）。
@@ -51,17 +51,17 @@ pub struct PanelControl {
     /// ビューがキューイングするシステムへの要求（メディア・OS の通知の操作。パネル非依存）。フレームループが
     /// [`sync_settings`] でカーネルへ渡す（[`Kernel::request`]）。
     pub requests: Vec<Request>,
-    /// OS のフォアグラウンドアプリのキーボード状態（[`keyboard::system_keyboard`] で参照）。
+    /// OS のフォアグラウンドアプリのキーボード状態（仮想キーボードが参照する）。
     /// `os_keyboard_wanted` が設定された後、フレームループが [`sync_settings`] でカーネルから転写する。
     pub os_keyboard: kernel::subsystems::os::keyboard::Settings,
-    pub(crate) os_keyboard_wanted: bool,
+    pub os_keyboard_wanted: bool,
     pub spawns: Vec<PanelSpec>,
     /// プロファイリングの有効・無効。ビューが切り替え、フレームループが計測とプロファイラパネルの開閉を同期する。
     /// パネルの閉じるボタンからも無効化される。
     pub profiling: bool,
     /// 手ごとのタッチ長押し進捗（0〜1、[`PointerBridge::hold_progress`]）。ポインタのリング表示に使用する。
     pub hold: HashMap<Hand, f32>,
-    /// 手ごとのツールチップ文字列（ポイント先の要素が [`design::components::Tooltips`] に設定した内容）と、
+    /// 手ごとのツールチップ文字列（ポイント先の要素が [`requests::tooltip::Tooltips`] に設定した内容）と、
     /// カーソルに対する表示位置（上下）。フレームループが [`sync_tooltips`] で書き込み、ツールチップパネルが描画する。
     pub tooltip: HashMap<Hand, gpui::SharedString>,
     pub anchor: HashMap<Hand, Anchor>,
@@ -88,14 +88,14 @@ pub struct PanelControl {
     pub limit: usize,
     /// 持ち主パネルからナビゲーションバーへの対応。バーの起動時に登録する（持ち主の状態変化でバーを再描画するため）。
     pub nav_bars: HashMap<PanelId, PanelId>,
-    /// ドック（ダッシュボード）: 持ち主パネルと、上端に立てる角度（[`kernel::Parent::slot`]）。[`dock`] で使用する。
+    /// ドック: 持ち主パネルと、上端に立てる角度（[`kernel::Parent::slot`]）。[`dock`] で使用する。
     pub dock: Option<(PanelId, f32)>,
     /// 現在ドックに装着されている画面（[`docked`] で有効性を検証してから参照する）。
     docked: Option<PanelId>,
 }
 
 /// ドック（[`PanelControl::dock`]）が有効（閉じられても隠されてもいない）であれば、その持ち主と角度を返す。
-pub(crate) fn dock_slot(cx: &App) -> Option<(PanelId, f32)> {
+pub fn dock_slot(cx: &App) -> Option<(PanelId, f32)> {
     let ctl = cx.try_global::<PanelControl>()?;
     ctl.dock.filter(|(owner, _)| {
         !ctl.panels
