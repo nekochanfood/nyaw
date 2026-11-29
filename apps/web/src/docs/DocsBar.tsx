@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { OutlineList } from "@/docs/DocsToc";
 import { PageSheet } from "@/docs/PageSheet";
-import type { Heading } from "@/docs/tocProgress";
+import type { Heading } from "@/docs/outline";
 import type { Reading } from "@/docs/useReadingPosition";
 import { useT } from "@/i18n/index";
 import { DROPDOWN_PRESENCE, usePopupPresence } from "@/ui/usePopupPresence";
@@ -45,7 +45,7 @@ function Outline({ headings, reading }: { headings: Heading[]; reading: Reading 
   const t = useT("docs");
   const [open, setOpen] = useState(false);
   const popup = usePopupPresence<HTMLDivElement>(open, DROPDOWN_PRESENCE);
-  const current = reading.position < 0 ? -1 : Math.floor(reading.position);
+  const { current } = reading;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger

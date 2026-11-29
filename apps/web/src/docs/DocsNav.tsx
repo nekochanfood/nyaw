@@ -4,17 +4,18 @@ import Link from "fumadocs-core/link";
 import type { Folder, Node } from "fumadocs-core/page-tree";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { dotClass, dotState, reachedDot } from "@/docs/dot";
-import { lineLength } from "@/docs/tocProgress";
+import { columnClass } from "@/docs/column";
+import { dotClass, dotState, lineLength, reachedDot } from "@/docs/dot";
 import { useSteppedValue } from "@/docs/tween";
 import { useT } from "@/i18n/index";
-import { cx, textIconClass } from "@/ui/variants";
+import { cx, quietTextClass, textIconClass } from "@/ui/variants";
 
-/** 目次の項目の行。アイコンはサーバーが HTML にして渡すので、中の要素に大きさを当てる */
-// アイコン（サーバーが HTML にしたものを含む）は、textIconClass と同じく文字のベースラインにそろえる
+/**
+ * 目次の項目の行。アイコンはサーバーが HTML にして渡すので、包む要素を指定して、大きさと位置（textIconClass と
+ * 同じく文字のベースラインにそろえる）を当てる
+ */
 const ROW =
   "flex w-full cursor-pointer items-baseline gap-2 rounded-md py-2 pe-3 text-start text-sm leading-5 select-none transition-colors duration-(--duration-slow) ease-out hover:bg-control-on-background [&>span:has(>svg)]:-mt-1.5 [&>span:has(>svg)]:flex [&>span:has(>svg)]:translate-y-[calc(50%-0.37em)] [&_svg]:size-4 [&_svg]:shrink-0";
-const IDLE = "text-neutral-text-low hover:text-neutral-text";
 
 /*
   カテゴリの中の項目の寸法（px）。線と点は項目のボタンの中に置き、点の中心はカテゴリのアイコンの中心の
@@ -84,7 +85,10 @@ function Entry({ node, url, onNavigate, padding, depth }: EntryProps) {
       href={node.url}
       aria-current={current ? "page" : undefined}
       onClick={onNavigate}
-      className={cx(ROW, current ? "bg-control-on-background font-bold text-neutral-text" : IDLE)}
+      className={cx(
+        ROW,
+        current ? "bg-control-on-background font-bold text-neutral-text" : quietTextClass,
+      )}
       style={style}
     >
       {node.icon}
@@ -152,7 +156,7 @@ function Category({
     <Collapsible.Root ref={ref} open={open} onOpenChange={setOpen} className="relative">
       <div>
         <Collapsible.Trigger
-          className={cx(ROW, IDLE, "font-bold")}
+          className={cx(ROW, quietTextClass, "font-bold")}
           style={{ paddingInlineStart: padding }}
         >
           {folder.icon}
@@ -221,7 +225,10 @@ export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
   return (
     <div
       id="docs-sidebar"
-      className="sticky top-(--fd-docs-row-1) z-20 flex h-[calc(var(--fd-docs-height)-var(--fd-docs-row-1))] justify-end border-r border-neutral-border-subtle bg-ctp-mantle [grid-area:sidebar] max-md:hidden md:layout:[--fd-sidebar-width:268px]"
+      className={cx(
+        columnClass,
+        "z-20 justify-end border-r border-neutral-border-subtle bg-ctp-mantle [grid-area:sidebar] max-md:hidden md:layout:[--fd-sidebar-width:268px]",
+      )}
     >
       {/* 項目の左端（アイコン）はカードの端から --content-pad-x、1 行目の文字は上端から同じ距離にする */}
       <nav

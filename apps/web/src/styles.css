@@ -207,7 +207,7 @@
     text-size-adjust: 100%;
   }
 
-  /* fumadocs-ui は枠線の色と body の面を全体に指定する。ドキュメントの外では元の値に戻す */
+  /* fumadocs-ui は枠線の色と body の面を全体に指定する。ドキュメントの本文の外では元の値に戻す */
   *,
   ::before,
   ::after,
@@ -215,10 +215,9 @@
   ::file-selector-button {
     border-color: currentColor;
   }
-  #nd-docs-layout,
-  #nd-docs-layout *,
-  #nd-docs-layout ::before,
-  #nd-docs-layout ::after {
+  #nd-page *,
+  #nd-page ::before,
+  #nd-page ::after {
     border-color: var(--color-fd-border);
   }
 
@@ -357,16 +356,6 @@ html.lenis body {
   position: relative;
   z-index: 0;
 }
-/*
-  左右の固定した列は、ページの末尾まで画面に留める。固定した要素は、そのままでは本文の領域の下端に押されて
-  上へ流れ、下のフッターが現れると付いてこない。高さの分の負の余白を下に付けると、固定の範囲の計算では
-  高さが 0 になり、列は動かない。本文の領域からはみ出した部分は、本文のカード（SiteLayout の overflow-clip）が
-  切り取る。スクロールに合わせた計算を JavaScript でしないので、列は揺れない
-*/
-#docs-sidebar,
-#nd-toc {
-  margin-bottom: calc(var(--fd-docs-row-1) - var(--fd-docs-height));
-}
 /* 本文へ移動するリンクは、サイトのもの（SiteLayout）を使う */
 #nd-docs-layout > a[href="#nd-page"] {
   display: none;
@@ -374,7 +363,7 @@ html.lenis body {
 /*
   fumadocs-ui の半透明の指定（背景のぼかし、薄く透ける面）は使わず、サイトの不透明な面にする
 */
-#nd-docs-layout * {
+#nd-page * {
   backdrop-filter: none;
 }
 #nd-page :is(a.rounded-lg, a.rounded-xl, button:not([role="tab"])):hover {
@@ -384,10 +373,10 @@ html.lenis body {
   background-color: var(--ctp-mantle);
 }
 /*
-  ホバーの色は、サイトのボタンと同じ時間と緩急で変える（ui/variants.ts の FADE）。fumadocs-ui の一部は、
-  乗せた瞬間のトランジションを止める
+  本文のホバーの色は、サイトのボタンと同じ時間と緩急で変える（ui/variants.ts の FADE）。fumadocs-ui の
+  一部は、乗せた瞬間のトランジションを止める
 */
-#nd-docs-layout :is(a, button) {
+#nd-page :is(a, button) {
   transition-property: color, background-color, border-color, text-decoration-color, opacity;
   transition-duration: var(--duration-slow);
   transition-timing-function: ease-out;
@@ -426,9 +415,6 @@ html.lenis body {
 #nd-page > .prose > :is(figure, div) {
   margin-block: 1.25rem;
 }
-#nd-toc {
-  padding: var(--content-pad-x) var(--content-pad-x) var(--content-pad-x) 0;
-}
 /*
   目次が左に出る幅では、ページの題名の上を広く空ける。題名と右の見出しの一覧の 1 行目は、カードの上端から
   同じ --docs-pad-top の位置で始める。左の目次は広げない。本文の上に帯がある幅では、本文の余白から帯の
@@ -437,9 +423,6 @@ html.lenis body {
 @media (min-width: 48rem) {
   #nd-docs-layout {
     --docs-pad-top: 5rem;
-  }
-  #nd-toc {
-    padding-top: var(--docs-pad-top);
   }
   #nd-page {
     padding-top: max(2.5rem, calc(var(--docs-pad-top) - var(--fd-toc-popover-height, 0px)));
@@ -498,7 +481,7 @@ html.lenis body {
 }
 /* 見出しへ移動したときは、固定した見出しの帯の分も空ける（ヘッダーの分は scroll-padding-top） */
 #nd-page :is(h1, h2, h3, h4, h5, h6)[id] {
-  scroll-margin-top: calc(var(--fd-header-height, 0px) + var(--fd-toc-popover-height, 0px) + 1rem);
+  scroll-margin-top: calc(var(--fd-toc-popover-height, 0px) + 1rem);
 }
 /* コードの色は、サイトのテーマ（color-scheme）で選ぶ。fumadocs-ui の指定は .dark クラスを前提にする */
 .shiki:not(.not-fumadocs-codeblock *) code span,

@@ -5,6 +5,16 @@ import { gotoStill, watchErrors } from "./helpers";
 const article = (page: Page) => page.locator("#nd-page");
 const title = (page: Page) => article(page).getByRole("heading", { level: 1 });
 
+const boxOf = async (page: Page, selector: string) =>
+  (await page.locator(selector).first().boundingBox())!;
+
+/** 動きを減らさずにページを開き、読み込み画面が消えて、本文のフェードインが終わるまで待つ */
+async function gotoMoving(page: Page, path: string) {
+  await page.goto(path);
+  await expect(page.locator("#loading-screen")).toBeHidden();
+  await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+}
+
 /** ページの一覧。広い画面は左の目次、狭い画面は帯のボタンで開くページ一覧 */
 async function openPageList(page: Page, isMobile: boolean, button = "Pages") {
   if (!isMobile) return page.locator("#docs-sidebar");
@@ -185,7 +195,7 @@ test("色はサイトのテーマに従う", async ({ page }) => {
       const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
       return {
         body: style("body").backgroundColor,
-        card: style("#nd-docs-layout").color,
+        text: style("#nd-docs-layout").color,
         code: style("#nd-page .shiki code span").color,
         callout: style("#nd-page [data-callout]").backgroundColor,
       };
@@ -195,12 +205,12 @@ test("色はサイトのテーマに従う", async ({ page }) => {
   expect(light.body).toBe("rgba(0, 0, 0, 0)");
   expect(light.callout).not.toBe("rgba(0, 0, 0, 0)");
   // 本文の色は Catppuccin Latte の Text
-  expect(light.card).toBe("rgb(76, 79, 105)");
+  expect(light.text).toBe("rgb(76, 79, 105)");
   await page.getByRole("button", { name: "Toggle theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const dark = await colours();
   // 本文の色は Catppuccin Frappé の Text。コードと Callout の色も切り替わる
-  expect(dark.card).toBe("rgb(198, 208, 245)");
+  expect(dark.text).toBe("rgb(198, 208, 245)");
   expect(dark.code).not.toBe(light.code);
   expect(dark.callout).not.toBe(light.callout);
 });
@@ -306,8 +316,7 @@ test("カテゴリの外のページへ移ると、点を下から 1 つずつ�
   isMobile,
 }) => {
   test.skip(isMobile, "左の目次は広い画面だけに出る");
-  await page.goto("/en/docs/updates");
-  await expect(page.locator("#loading-screen")).toBeHidden();
+  await gotoMoving(page, "/en/docs/updates");
   const list = page.locator("#docs-sidebar");
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
   // 描画のたびに「Setup」の 2 つの点の状態を、変わった順に記録する
@@ -332,8 +341,7 @@ test("左の目次の線は、開いているページが変わると長さを�
   isMobile,
 }) => {
   test.skip(isMobile, "左の目次は広い画面だけに出る");
-  await page.goto("/en/docs/installation");
-  await expect(page.locator("#loading-screen")).toBeHidden();
+  await gotoMoving(page, "/en/docs/installation");
   const list = page.locator("#docs-sidebar");
   const line = list.locator("[data-category-line]").first();
   const height = () => line.evaluate((el) => el.getBoundingClientRect().height);
@@ -374,12 +382,10 @@ test("左の目次に、題名のリンクを置かない", async ({ page, isMob
   await gotoStill(page, "/ja/docs/installation");
   const list = await openPageList(page, isMobile, "ページ一覧");
   await expect(list.getByRole("link", { name: "はじめに" })).toBeVisible();
+  // 下のフッターのリンクは、本文の領域の外にある
   await expect(
     page.locator("#nd-docs-layout").getByRole("link", { name: "ドキュメント" }),
-  ).toHaveCount(
-    // 下のフッターのリンクは、本文の領域の外にある
-    0,
-  );
+  ).toHaveCount(0);
 });
 
 test("左の目次の項目には、アイコンを付ける", async ({ page, isMobile }) => {
@@ -474,9 +480,7 @@ test("右の見出しの一覧は、読み進めた位置まで点と線を塗�
 test("右の見出しの一覧の項目を押すと、その見出しまで塗る", async ({ page, isMobile }) => {
   test.skip(isMobile, "右の一覧は広い画面だけに出る");
   await page.setViewportSize({ width: 1440, height: 700 });
-  await page.goto("/en/docs/building");
-  await expect(page.locator("#loading-screen")).toBeHidden();
-  await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  await gotoMoving(page, "/en/docs/building");
   const toc = page.locator("#nd-toc");
   await toc.getByRole("link", { name: "Build and run" }).click();
   await expect(page).toHaveURL(/#build-and-run$/);
@@ -511,7 +515,6 @@ test("表の見出しのセルは、本文のセルとも枠線とも違う面�
 test("左右の列は、ページの末尾まで画面に留まる", async ({ page, isMobile }) => {
   if (!isMobile) await page.setViewportSize({ width: 1440, height: 700 });
   await gotoStill(page, "/en/docs/building");
-  const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
   const columns = isMobile ? ["#docs-bar"] : ["#docs-sidebar", "#nd-toc"];
   for (const position of [0.5, 1]) {
     await page.evaluate(
@@ -520,7 +523,7 @@ test("左右の列は、ページの末尾まで画面に留まる", async ({ pa
     );
     for (const selector of columns) {
       // ヘッダー（上辺の帯）の下に留まる
-      await expect.poll(async () => Math.round((await box(selector)).y), selector).toBe(64);
+      await expect.poll(async () => Math.round((await boxOf(page, selector)).y), selector).toBe(64);
     }
   }
   if (!isMobile) {
@@ -529,9 +532,9 @@ test("左右の列は、ページの末尾まで画面に留まる", async ({ pa
     }
     // 本文の領域より下は切り取られ、フッターに重ならない。フッターの位置で手前にあるのはフッターになる
     const footerOnTop = await page.getByRole("contentinfo").evaluate((footer) => {
-      const box = footer.getBoundingClientRect();
-      return [32, box.width - 32].every((x) =>
-        footer.contains(document.elementFromPoint(box.x + x, box.y + 24)),
+      const area = footer.getBoundingClientRect();
+      return [32, area.width - 32].every((x) =>
+        footer.contains(document.elementFromPoint(area.x + x, area.y + 24)),
       );
     });
     expect(footerOnTop).toBe(true);
@@ -541,9 +544,7 @@ test("左右の列は、ページの末尾まで画面に留まる", async ({ pa
 test("左右の列は、スクロールの途中で揺れない", async ({ page, isMobile }) => {
   test.skip(isMobile, "左右の列は広い画面だけに出る");
   await page.setViewportSize({ width: 1440, height: 700 });
-  await page.goto("/en/docs/building");
-  await expect(page.locator("#loading-screen")).toBeHidden();
-  await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  await gotoMoving(page, "/en/docs/building");
   // 描画のたびに列の位置と大きさを記録しながら、末尾までスクロールする
   await page.evaluate(() => {
     const seen = new Set<string>();
@@ -585,7 +586,6 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   test.skip(isMobile, "3 つの列が並ぶのは広い画面だけ");
   await page.setViewportSize({ width: 1440, height: 800 });
   await gotoStill(page, "/en/docs/building");
-  const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
   const [card, logo, sidebarIcon, sidebarText, title, tocTitle] = await Promise.all(
     [
       "#nd-docs-layout",
@@ -594,12 +594,12 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
       "#docs-sidebar .fd-page-tree-item-name",
       "#nd-page [data-docs-title]",
       "#toc-title",
-    ].map(box),
+    ].map((selector) => boxOf(page, selector)),
   );
   // 目次の項目の左端は、ヘッダーのロゴと同じく、カードの端から --content-pad-x（2rem）
   expect(Math.abs(sidebarIcon!.x - card!.x - 32)).toBeLessThanOrEqual(1);
   expect(Math.abs(logo!.x - sidebarIcon!.x)).toBeLessThanOrEqual(1);
-  // 本文の 1 行目（パンくずか題名）と右の見出しの一覧は、カードの上端から --docs-pad-top（5rem）の同じ高さで始まる
+  // 本文の題名と右の見出しの一覧は、カードの上端から --docs-pad-top（5rem）の同じ高さで始まる
   for (const first of [title, tocTitle]) {
     expect(Math.abs(first!.y - card!.y - 80)).toBeLessThanOrEqual(2);
   }
@@ -612,27 +612,28 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
     ["#nd-page [data-docs-title]", 56 + 40],
   ] as const) {
     await expect
-      .poll(async () => Math.abs((await box(selector)).y - (await box("#nd-docs-layout")).y - top))
+      .poll(async () =>
+        Math.abs((await boxOf(page, selector)).y - (await boxOf(page, "#nd-docs-layout")).y - top),
+      )
       .toBeLessThanOrEqual(2);
   }
 });
 
 test("カテゴリの名前の有無で、題名の位置は変わらない", async ({ page }) => {
-  const title = async (path: string) => {
+  const titleAt = async (path: string) => {
     await gotoStill(page, path);
-    return (await page.locator("#nd-page h1").boundingBox())!;
+    return boxOf(page, "#nd-page h1");
   };
-  const plain = await title("/en/docs");
+  const plain = await titleAt("/en/docs");
   await expect(page.locator("#nd-page [data-docs-title] p")).toHaveCount(0);
-  const grouped = await title("/en/docs/installation");
+  const grouped = await titleAt("/en/docs/installation");
   expect(grouped.y).toBe(plain.y);
   // 名前は題名の上の余白に収まる
   const label = page.locator("#nd-page [data-docs-title] p");
   await expect(label).toHaveText("Setup");
-  const box = (await label.boundingBox())!;
-  expect(box.y + box.height).toBeLessThanOrEqual(grouped.y);
-  const bar = await page.locator("#nd-page").boundingBox();
-  expect(box.y).toBeGreaterThanOrEqual(bar!.y);
+  const above = (await label.boundingBox())!;
+  expect(above.y + above.height).toBeLessThanOrEqual(grouped.y);
+  expect(above.y).toBeGreaterThanOrEqual((await boxOf(page, "#nd-page")).y);
 });
 
 test("ドキュメントの部品の色は、ゆっくり変わる", async ({ page, isMobile }) => {
@@ -647,6 +648,7 @@ test("ドキュメントの部品の色は、ゆっくり変わる", async ({ pa
   await page.locator(item).first().hover();
   expect(await duration(item)).toContain("0.3s");
   expect(await duration("#nd-page [role='tab']")).toContain("0.3s");
+  if (!isMobile) expect(await duration("#nd-toc li > a:not([aria-hidden])")).toContain("0.3s");
 });
 
 test("タブの波紋は、箱の中に収まる", async ({ page }) => {
@@ -666,9 +668,7 @@ test("動きがあるときも、ドキュメントの中の移動で目次を�
 }) => {
   test.skip(isMobile, "目次が常に出るのは広い画面だけ");
   const assertNoErrors = watchErrors(page);
-  await page.goto("/en/docs");
-  await expect(page.locator("#loading-screen")).toBeHidden();
-  await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  await gotoMoving(page, "/en/docs");
   // ページ全体の不透明度が下がったら印を付ける
   await page.evaluate(() => {
     const el = document.querySelector<HTMLElement>("[data-page]")!;
@@ -689,9 +689,7 @@ test("動きがあるときも、スクロールしてからページ一覧を�
 }) => {
   test.skip(!isMobile, "ページ一覧のボタンは狭い画面だけに出る");
   const assertNoErrors = watchErrors(page);
-  await page.goto("/en/docs/installation");
-  await expect(page.locator("#loading-screen")).toBeHidden();
-  await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  await gotoMoving(page, "/en/docs/installation");
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
   await openPageList(page, true);
   await expectSheetOnTop(page);
@@ -712,7 +710,7 @@ test("狭い画面の帯のボタンと中の文字は、上下の中央に置�
       return {
         button:
           middle(button.getBoundingClientRect()) -
-          middle(button.parentElement!.closest("#docs-bar")!.getBoundingClientRect()),
+          middle(button.closest("#docs-bar")!.getBoundingClientRect()),
         text: middle(range.getBoundingClientRect()) - middle(button.getBoundingClientRect()),
       };
     }),
@@ -761,9 +759,7 @@ test("幅の狭い画面では、帯のボタンから見出しの一覧を開�
 });
 
 test("見出しへのリンクは、固定した帯の下に見出しを出す", async ({ page, isMobile }) => {
-  await page.goto("/en/docs/building");
-  await expect(page.locator("#loading-screen")).toBeHidden();
-  await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  await gotoMoving(page, "/en/docs/building");
   if (isMobile) await page.locator("[data-outline-trigger]").click();
   const toc = isMobile ? page.getByRole("dialog") : page.locator("#nd-toc");
   const link = toc.getByRole("link", { name: "Build and run" });
