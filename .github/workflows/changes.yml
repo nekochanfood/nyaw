@@ -57,9 +57,12 @@ jobs:
           # --no-renames: 移動は、移動元と移動先の両方の変更として扱う
           git diff --name-only --no-renames "$base" HEAD | bash .github/scripts/changes.sh | tee -a "$GITHUB_OUTPUT"
       # このリポジトリのブランチの PR で、マージ結果が PR の先頭と同じツリーであれば、push の実行と内容が重なる。
-      # フォークの PR は push の実行がなく、base が先へ進んでいる PR はマージ結果が push の対象と異なるため、PR の実行で検査する
+      # フォークの PR と、Actions が作る PR（GITHUB_TOKEN の push は実行を起こさない）は push の実行がなく、
+      # base が先へ進んでいる PR はマージ結果が push の対象と異なるため、PR の実行で検査する
       - id: dedup
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: >-
+          github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'github-actions[bot]'
         run: |
           set -euo pipefail
           merged=$(git rev-parse 'HEAD^{tree}')
