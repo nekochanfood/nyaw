@@ -8,5 +8,14 @@ export type Duration = "fast" | "quick" | "normal" | "slow";
  */
 export function duration(name: Duration) {
   const value = getComputedStyle(document.documentElement).getPropertyValue(`--duration-${name}`);
-  return parseFloat(value) || 0;
+  return toMs(value);
+}
+
+/**
+ * CSS の時間の値（`200ms`、`.2s`）を ms にする。読めない値は 0。本番のビルドは CSS を圧縮して `200ms` を `.2s` に
+ * 書き換えるので、数値だけを読まずに単位を見て換算する（開発サーバーは圧縮しないので、手元では違いが現れない）
+ */
+export function toMs(value: string) {
+  const n = parseFloat(value) || 0;
+  return value.trim().endsWith("ms") ? n : n * 1000;
 }

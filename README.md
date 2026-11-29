@@ -139,18 +139,26 @@ AppImage には、AppImageUpdate などの外部ツール向けの更新情報�
 
 ## ライセンス
 
-nyaw アプリとウェブサイトは [GPL-3.0-or-later](LICENSE-GPL)（[追加許可](LICENSE-EXCEPTION)あり）、再利用できる基盤のクレートは [MIT ライセンス](LICENSE-MIT) または [Apache-2.0 ライセンス](LICENSE-APACHE) の下で配布されています。
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/license-diagram/images/license-ja-dark.svg">
+    <img src="docs/license-diagram/images/license-ja-light.svg" alt="ライセンスの構成図。nyaw アプリとウェブサイトは GPL-3.0-or-later、再利用できる基盤は MIT OR Apache-2.0 で配布しています。名前とロゴには、ブランド資産の利用条件が適用されます。" width="840">
+  </picture>
+</p>
 
-| ライセンス | 対象 |
-|---|---|
-| GPL-3.0-or-later | `apps/web`、`apps/nyaw` のアプリ本体（`src`、`build.rs`、`installer`）、`apps/nyaw/crates` の `ui`・`design`・`i18n`・`dashboard`・`settings`・`setup`・`wrist`・`toast`・`beam`・`updater`・`guide`・`testing`・`testkit` |
-| MIT OR Apache-2.0 | 上記以外（`subsystems`、`kernel`、`overlay`、`logger`、`animation`、`lottie`、`profiler`、`metrics` など） |
+対象ごとに適用されるライセンスが異なります。各ライセンスの全文はリンク先を参照してください。
 
-「nyaw」の名前と、ロゴ・アイコン・ロゴのアニメーション（`assets/logos`、`assets/icons`、`assets/animations/logo-full` の JSON と WebP）は、上の表のライセンスの対象外で、[ブランド資産の利用条件](LICENSE-BRAND)が適用されます。改変していない公式版の再配布や、nyaw を紹介するための使用は許可しています。改変版を配布または公開する場合は、名前とロゴを差し替えてください。
-
-同梱する第三者の素材とソース（`apps/nyaw/vendor`、フォント、アイコン、Twemoji、キーボードのデータなど）には、それぞれの配置先に記載したライセンスが適用されます。`assets/renders` のコントローラ画像は、どちらのライセンスの対象でもありません（[詳細](assets/renders/acknowledgements.md)）。
+- **nyaw アプリ本体・ウェブサイト**: [GPL-3.0-or-later](LICENSE-GPL)（[追加許可](LICENSE-EXCEPTION)あり）
+- **再利用可能な基盤クレート**: [MIT ライセンス](LICENSE-MIT) OR [Apache-2.0 ライセンス](LICENSE-APACHE)
+  - 各クレートのライセンスは、それぞれの `Cargo.toml` の `license` フィールドに記載しています。
+- **名前・ロゴなどのブランド資産**: [ブランド資産の利用条件](LICENSE-BRAND)
 
 過去に MIT または Apache-2.0 で公開した版は、引き続きその条件で利用できます。
 
-絵文字グラフィックには [Twemoji](https://github.com/jdecked/twemoji) v17.0.3 の SVG を同梱しています。  
-Graphics: Twitter, Inc. and contributors / [CC BY 4.0](apps/nyaw/crates/design/twemoji/LICENSE-GRAPHICS)。
+### 第三者の素材・ソースコード
+
+同梱している第三者の素材やソースコード（`apps/nyaw/vendor`、フォント、アイコンなど）には、それぞれの配置先に記載したライセンスが適用されます。
+
+- **絵文字グラフィック**: [Twemoji](https://github.com/jdecked/twemoji) v17.0.3 の SVG を同梱しています（Graphics: Twitter, Inc. and contributors / [CC BY 4.0](apps/nyaw/crates/design/twemoji/LICENSE-GRAPHICS)）。
+- **キーボードの配列データ**: [xkeyboard-config](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config) 2.48 の配列データと、libX11 の Compose データを同梱しています。利用条件は、それぞれ [COPYING](apps/nyaw/crates/subsystems/keyboard/data/COPYING) と各ファイルの表記、[COPYING-libX11](apps/nyaw/crates/subsystems/keyboard/data/COPYING-libX11) を参照してください。
+- **コントローラ画像（`assets/renders`）**: 上記のライセンス（GPL-3.0-or-later / MIT / Apache-2.0 / ブランド資産の利用条件）の対象外です。利用条件は [acknowledgements.md](assets/renders/acknowledgements.md) を参照してください。

@@ -1,17 +1,23 @@
 """左手/右手コレクションの全コントローラを、枠に自動フィットさせて同じ解像度でレンダリングする。
 
+.blend はメッシュを持たず、source/models.blend をリンクする。先に build_models.py で SteamVR から作る。
+テクスチャも SteamVR のファイルを読む (場所は環境変数 STEAMVR_DIR で変えられる)。
+
   blender -b ControllerRender.blend -P render.py              # 確認用 (Workbench) -> preview/
   blender -b ControllerRender.blend -P render.py -- --final   # 本番 (.blend の設定 = Cycles) -> renders/
 
 .blend が source/ フォルダにある構成では、出力先はその 1 つ上 (--final は left/ right/ を直下に作る):
-  blender -b source/ControllerRender.blend --python-exit-code 1 -P tools/render.py -- --final --size 2048
+  blender -b source/ControllerRender.blend --python-exit-code 1 -P tools/render.py -- --final
 
-アプリ (apps/nyaw/crates/guide) は 2048 x 2048 を前提にする (表の座標の大きさを読むときに確かめる)。
+画像は --size を省くと 2048 x 2048 になる (.blend の解像度は使わない)。アプリ (apps/nyaw/crates/guide) は
+この大きさを前提にする (表の座標の大きさを読むときに確かめる)。
 
 各ボタン中心の画像上の座標と大きさ (radius) は、コントローラごとに buttons/<left|right>/<名前>.json に書く (button_map.py)。
---map-only は画像を描かずに JSON だけ作り直す。テクスチャは SteamVR のファイルを直接参照する。
+--map-only は画像を描かずに JSON だけ作り直す。
 
-コレクション内の MESH が対象。モデルを追加するならコレクションに入れるだけ。.blend は保存しない。
+コレクション内の MESH が対象。モデルを追加するなら、build_models.py の MODELS に足して models.blend を作り直し、
+そのメッシュをリンクしたオブジェクトをコレクションに入れる。リンクしたメッシュはローカルにしない (.blend に元データが入る)。
+.blend は保存しない。
 レンダリング中だけ、元の法線に沿って丸めた細分化メッシュに差し替える (--subdiv 0 で無効)。
 元のメッシュは変更しない。
 """
@@ -33,7 +39,7 @@ SIDES = {"左手": "left", "右手": "right"}
 
 p = argparse.ArgumentParser()
 p.add_argument("--final", action="store_true")
-p.add_argument("--size", type=int, help="正方形の一辺 (px)。省略時は .blend の解像度")
+p.add_argument("--size", type=int, default=2048, help="正方形の一辺 (px)。省略時は 2048")
 p.add_argument("--margin", type=float, default=0.05, help="長辺側の片側余白 (画像に対する割合)")
 p.add_argument("--out", help="出力先フォルダ。省略時は preview/ (--final は renders/。source/ 構成では 1 つ上)")
 p.add_argument("--map-only", action="store_true", help="画像を描かず buttons/ の JSON だけ作る")
@@ -45,13 +51,23 @@ args = p.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else
 scene = bpy.context.scene
 r = scene.render
 
+# メッシュは models.blend のリンク。ないと空のメッシュになるので先に止める
+empty = sorted(o.name for name in SIDES for o in bpy.data.collections[name].objects
+               if o.type == "MESH" and (o.data.is_missing or not o.data.vertices))
+assert not empty, f"メッシュがない (先に build_models.py を実行する): {empty}"
+
+# .blend のテクスチャの参照先を、この環境の SteamVR に読み替える (.blend は保存しない)
+for image in bpy.data.images:
+    parts = image.filepath.replace("\\", "/").split("SteamVR/", 1)
+    if image.source == "FILE" and len(parts) == 2:
+        image.filepath = str(button_map.STEAMVR / parts[1])
+
 # テクスチャは SteamVR を直接参照する。欠けるとピンク色のまま出力されるので先に止める
 missing = sorted({bpy.path.abspath(i.filepath) for i in bpy.data.images
                   if i.users and i.source == "FILE" and not i.packed_file
                   and not Path(bpy.path.abspath(i.filepath)).is_file()})
 assert not missing, f"テクスチャが見つからない (SteamVR の場所を確認): {missing}"
-if args.size:
-    r.resolution_x = r.resolution_y = args.size
+r.resolution_x = r.resolution_y = args.size
 r.resolution_percentage = 100
 r.film_transparent = True
 r.image_settings.file_format = "PNG"

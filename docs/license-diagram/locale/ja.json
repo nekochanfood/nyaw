@@ -1,0 +1,42 @@
+{
+  "title": "nyaw のライセンス",
+  "uses": "基盤を利用",
+  "excluded": "以下は GPL と MIT OR Apache-2.0 の対象外",
+  "more": "{name} など",
+  "kind": {
+    "allowed": "許可",
+    "required": "条件",
+    "restricted": "要許可",
+    "note": "補足"
+  },
+  "description": {
+    "section": "{licence}（{subject}。{targets}）{rules}",
+    "separator": "、",
+    "rule": "{kind}: {text}。"
+  },
+  "gpl": {
+    "subject": "アプリとウェブサイト",
+    "app": "apps/nyaw",
+    "use": "利用、|改変、|再配布は|自由です",
+    "source": "配布するときは、|ソースコードを|同じライセンスで|提供してください",
+    "permission": "Steam Audio などと|結合するための|追加許可があります"
+  },
+  "permissive": {
+    "subject": "再利用できる基盤",
+    "use": "どちらを選んでも、|利用、|改変、|再配布は|自由です",
+    "closed": "非公開の|ソフトウェアにも|組み込めます",
+    "notice": "配布するときは、|著作権表示と|ライセンス文を|残してください"
+  },
+  "brand": {
+    "subject": "名前とロゴ",
+    "license": "ブランド資産の利用条件",
+    "name": "nyaw の名前",
+    "logo": "ロゴ",
+    "icon": "アイコン",
+    "animation": "ロゴのアニメーション",
+    "official": "改変していない|公式版は、|そのまま|再配布して|構いません",
+    "refer": "nyaw の紹介に|使用して|構いません",
+    "modified": "改変版を|配布、公開する|ときは、|名前とロゴを|差し替えてください",
+    "modify": "ロゴやアイコンを|改変する場合は、|書面の許可を|得てください"
+  }
+}
