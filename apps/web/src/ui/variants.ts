@@ -71,5 +71,5 @@ export const POPUP_INSET = {
 export const menuItemClass =
   "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm outline-none cursor-pointer transition-colors duration-(--duration-normal) data-highlighted:bg-control-on-background";
 
-/** 本文の左右の余白（styles.css の --content-pad-x）。幅は帯の内側（1:1 まで。styles.css の frame-x）いっぱいに使う */
+/** 本文の左右の余白（styles.css の --content-pad-x）。幅は帯の内側（styles.css の frame-x）いっぱいに使う */
 export const containerClass = "w-full px-(--content-pad-x)";
