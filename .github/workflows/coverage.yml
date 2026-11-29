@@ -1,0 +1,87 @@
+name: nyaw Coverage
+
+# アプリのテストのカバレッジを計測し、実行の概要とアーティファクトに残す（cargo-llvm-cov）。
+# 計測だけで下限は設けず、公開の条件にもしない。計測付きのビルドは時間がかかるため、main への push、
+# このファイルを変える PR、手動の実行に限る。ウェブサイトのカバレッジは web.yml の test が計測する
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/coverage.yml
+      - apps/nyaw/**
+      - "!**/*.md"
+  pull_request:
+    paths:
+      - .github/workflows/coverage.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # ワークスペースのテストは空間音響（phonon）を使用しない
+  NYAW_SKIP_PHONON: "1"
+  CARGO_LLVM_COV_VERSION: 0.9.2
+  CARGO_LLVM_COV_SHA256: 5525084e4f6a4fa771c1055e6d260a7cee40939f0f624265e92c16bffb777956
+
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/nyaw
+
+jobs:
+  coverage:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 依存クレートの build.rs からトークンを遮断するため資格情報を破棄
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: llvm-tools-preview
+      # rust-cache はインストール済みの全バージョンをキーに含める。runner の stable を残すと、runner の更新でキーが変わる
+      - run: rustup toolchain uninstall stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/nyaw
+          prefix-key: v0-coverage
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install cargo-llvm-cov
+        run: |
+          archive=cargo-llvm-cov-x86_64-pc-windows-msvc.tar.gz
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v$CARGO_LLVM_COV_VERSION/$archive"
+          echo "$CARGO_LLVM_COV_SHA256  $archive" | sha256sum --check --quiet
+          tar -xzf "$archive"
+          cygpath -w "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: cargo llvm-cov --locked --workspace --no-fail-fast --no-report
+      # テストが失敗しても、実行できた範囲の結果を残す
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p target/coverage
+          cargo llvm-cov report --lcov --output-path target/coverage/lcov.info
+          cargo llvm-cov report --summary-only | tee target/coverage/summary.txt
+          {
+            echo '### アプリのテストのカバレッジ（${{ runner.os }}）'
+            echo '```'
+            cat target/coverage/summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ runner.os }}
+          path: apps/nyaw/target/coverage/
+          if-no-files-found: error
+          overwrite: true
