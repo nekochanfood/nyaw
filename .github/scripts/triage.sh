@@ -12,7 +12,7 @@ case "${1:-}" in
     input=$(cat)
     paths=$(cut -f1 <<< "$input")
     nyaw=false web=false
-    # assets/ は両方が使う。ただし README の図（assets/license-diagram/）は、どちらも使わない
+    # assets/ は両方が使う。ただしライセンスの図（assets/license-diagram/）は、どちらも使わない
     apps=$(grep -v '^assets/license-diagram/' <<< "$paths" || true)
     if grep -qE '^(apps/nyaw|assets)/' <<< "$apps"; then nyaw=true; echo "app: nyaw"; fi
     if grep -qE '^(apps/web|assets)/' <<< "$apps"; then web=true; echo "app: web"; fi

@@ -8,7 +8,7 @@
 |---|---|---|
 | `apps/nyaw/` | VR オーバーレイアプリ（Cargo ワークスペース） | [`apps/nyaw/AGENT.md`](apps/nyaw/AGENT.md) |
 | `apps/web/` | ウェブサイト（TanStack Start、Cloudflare Workers） | [`apps/web/AGENT.md`](apps/web/AGENT.md) |
-| `assets/` | ロゴとアイコン（パッケージ間で共有する）。ルートの README に載せる図と、その生成スクリプト | [`assets/license-diagram/README.md`](assets/license-diagram/README.md) |
+| `assets/` | ロゴとアイコン（パッケージ間で共有する）。ライセンスの図と、その生成スクリプト | [`assets/license-diagram/README.md`](assets/license-diagram/README.md) |
 | `docs/` | 利用者と開発者向けの文書（今後作成するドキュメントページの原稿） | [`docs/README.md`](docs/README.md) |
 | `.github/` | CI、リリース、Issue テンプレート | — |
 
@@ -16,27 +16,27 @@
 
 ## 文書の配置
 
-- **ルートの `README.md`**: 概要（何をするアプリか、主な機能、動作環境、入手先、文書への案内、ライセンス）だけを記載する。手順と条件は `docs/` の文書に記載して README からリンクする。README の記述を変えるときは、対応する文書も確認する。
+- **ルートの `README.md`**: ロゴ、アプリを説明する一文、バッジ、ウェブサイトへのリンク、コントリビューター、Star History だけを掲載する。手順、条件、ライセンスの説明は `docs/` の文書に記載する。
 - **`docs/`**: 利用者向けの詳しい情報（導入、起動、更新、ライセンスなど）、参加の方法、開発者向けの手順（ビルド、配布物の作成）を記載する。今後作成するドキュメントページの原稿とするため、Markdown の文書を置き、生成スクリプトと生成物は `assets/` に置く。文書を増やしたら `docs/README.md` の目次に足す。
 - **各 `AGENT.md`**: 設計と規約を記載する。`docs/` には複製せず、リンクで参照する。
 - **OS と VR ランタイムの違い**: `README.md` と `docs/` では、OS や VR ランタイムによって内容が異なる事項は、事項ごとに一つの節を設け、その中で区別して記載する。特定の環境を基準にして、ほかの環境を補足として書き足さない。
 
 ## README の規約
 
-`README.md` の書き方は、Google の [README のガイド](https://google.github.io/styleguide/docguide/READMEs.html)と [Markdown のスタイルガイド](https://google.github.io/styleguide/docguide/style.html)に合わせる。
+ルート以外の `README.md` の書き方は、Google の [README のガイド](https://google.github.io/styleguide/docguide/READMEs.html)と [Markdown のスタイルガイド](https://google.github.io/styleguide/docguide/style.html)に合わせる。ルートの `README.md` は、この規約と検査の対象にしない。
 
 リポジトリのルートで実行する。
 
 | コマンド | 内容 |
 | --- | --- |
-| `pnpm run readme:lint` | `vendor/` を除くすべての `README.md` を検査する |
+| `pnpm run readme:lint` | ルートと `vendor/` を除くすべての `README.md` を検査する |
 | `pnpm run readme:fmt` | 自動で直せる指摘（箇条書きの字下げ、行末の空白など）を整形する |
 
 設定は `.markdownlint-cli2.jsonc`、独自の規則は `.github/markdownlint/` にある。CI は `readme.yml` が同じ検査を実行する。
 
 ### 書き方
 
-- 見出しは `#` の形式とし（ルートの README の題名を除く）、1 つの文書の中で重複させない（「Windows での起動」のように、対象を含める）。
+- 見出しは `#` の形式とし、1 つの文書の中で重複させない（「Windows での起動」のように、対象を含める）。
 - 箇条書きの記号は `-` とし、本文の開始位置を 4 桁にそろえる。番号は連番で書く。
 - コードブロックはバッククォートで囲み、言語を指定する。
 - リンクの文字列は、行き先が分かる語にする。画像には代替テキストを付ける。

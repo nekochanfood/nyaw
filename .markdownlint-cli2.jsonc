@@ -3,8 +3,9 @@
 {
   "globs": ["**/README.md"],
   "gitignore": true,
+  // ルートの README.md は、画像とリンクを HTML で配置する紹介のページで、この規約の対象にしない。
   // vendor/ は上流のソースを取り込んだもので、このリポジトリでは修正しない
-  "ignores": ["apps/nyaw/vendor/**"],
+  "ignores": ["README.md", "apps/nyaw/vendor/**"],
   "customRules": [
     "./.github/markdownlint/links.mjs"
   ],
