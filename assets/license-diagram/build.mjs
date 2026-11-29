@@ -1,6 +1,6 @@
 // README のライセンス節に載せる図を、locale/ の言語ごとに images/ へ生成する。色はウェブサイトと同じ
 // Catppuccin、角丸、余白、文字の大きさはアプリのデザイントークンから読む。
-// 実行: node docs/license-diagram/build.mjs
+// 実行: node assets/license-diagram/build.mjs
 
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 

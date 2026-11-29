@@ -1,6 +1,6 @@
 // 図のレビュー用のページを配信する。生成スクリプト、文面、デザイントークン、ウェブサイトの配色を保存すると、
 // 図を作り直してページを更新する。
-// 実行: node docs/license-diagram/review.mjs [ポート]
+// 実行: node assets/license-diagram/review.mjs [ポート]
 
 import { spawnSync } from "node:child_process";
 import { readdirSync, watch } from "node:fs";

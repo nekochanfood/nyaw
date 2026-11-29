@@ -134,7 +134,7 @@ export function canvas(color) {
         .map(([id, d]) => `<path id="${id}" d="${d}"/>`);
       return [
         `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${num(height)}" viewBox="0 0 ${width} ${num(height)}" role="img" aria-labelledby="title desc" xml:lang="${language}">`,
-        "<!-- docs/license-diagram/build.mjs が生成する。編集しない。 -->",
+        "<!-- assets/license-diagram/build.mjs が生成する。編集しない。 -->",
         "<!-- Icons: Phosphor Icons (MIT). Text: Gen Interface JP (SIL OFL 1.1). -->",
         `<title id="title">${escape(title)}</title>`,
         `<desc id="desc">${escape(description)}</desc>`,

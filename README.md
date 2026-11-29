@@ -3,44 +3,35 @@
   <p>VR オーバーレイアプリ</p>
 </div>
 
-## ビルドと起動
+nyaw は、VR 空間にパネルを表示して操作するオーバーレイアプリです。
 
-### 前提環境
+## 主な機能
 
-ビルドには以下のツールが必要です。
+- 手首の時計とダッシュボード
+- 画面の配信と、配信中の画面の操作
+- 再生中のメディアの表示と操作
+- OS の通知の表示
+- 仮想キーボードによる文字入力
 
-- **Rust** (stable)
-- **CMake**
-- **C++ コンパイラ**
+使える機能は OS と VR ランタイムによって異なります。詳しくは[対応状況](docs/compatibility.md)を参照してください。
 
-> [!NOTE]
-> Windows 環境で `cmake` に `PATH` が通っていない場合は、環境変数 `CMAKE` に `cmake.exe` の絶対パスを指定してください。
+## 動作環境
 
-Linux 環境では、上記に加えて **Vulkan 対応 GPU ドライバ** と以下の開発用パッケージが必要です。
+- **OS**: Windows（x64）または Linux（x86_64）
+- **VR ランタイム**: SteamVR、または `XR_EXTX_overlay` に対応した OpenXR ランタイム（Monado など）
+- **GPU ドライバ**（Linux のみ）: Vulkan 対応のもの
 
-- **Arch Linux**
-  ```sh
-  sudo pacman -S --needed pkgconf alsa-lib fontconfig libx11 curl unzip pipewire libxkbcommon clang
-  ```
-- **Debian / Ubuntu**
-  ```sh
-  sudo apt install pkg-config libasound2-dev libfontconfig1-dev libx11-dev curl unzip libpipewire-0.3-dev libxkbcommon-dev libclang-dev
-  ```
+## インストール
 
-### 起動コマンド
+[Releases](https://github.com/nekochanfood/nyaw/releases) から、環境に合うファイルをダウンロードしてください。以下の `<版>` はバージョン番号です。
 
-```sh
-cd apps/nyaw
+### Windows
 
-cargo run --release             # VR ランタイムを自動検出して起動
-cargo run --release -- --openvr # SteamVR (OpenVR) を指定して起動
-cargo run --release -- --openxr # OpenXR を指定して起動
-cargo run --release -- --novr   # VR 機器を使わずエミュレーターで起動
-```
+`nyaw-<版>-setup.exe` を実行してください。管理者権限は不要で、現在のユーザーの `%LOCALAPPDATA%\Programs\nyaw` にインストールされます。インストール後はスタートメニューから起動できます。
 
-## Linux の配布物
+### Linux
 
-Linux（x86_64）向けに以下の配布形式を提供しています。いずれの形式も **Vulkan 対応 GPU ドライバ** が必要です。
+Linux 向けのファイルは、2026.0.5-beta.3 以降のリリースに添付されています。
 
 | ファイル | 対象環境 | 動作要件 | 導入・起動方法 |
 | --- | --- | --- | --- |
@@ -50,56 +41,70 @@ Linux（x86_64）向けに以下の配布形式を提供しています。いず
 | `nyaw-<版>-x86_64.rpm` | Fedora など | Fedora 44 以降 | `sudo dnf install ./nyaw-<版>-x86_64.rpm` |
 | `nyaw-<版>-x86_64.pkg.tar.zst` | Arch Linux | 更新済みの Arch Linux | `sudo pacman -U nyaw-<版>-x86_64.pkg.tar.zst` |
 
-> [!NOTE]
-> `deb`・`rpm`・`pkg.tar.zst` は依存ライブラリを自動で導入します。`AppImage` と `tar.gz` を利用する場合は、以下のライブラリと FUSE（`AppImage` のみ）がシステムに導入されている必要があります。
->
-> - **必要ライブラリ**: ALSA、PipeWire、libxkbcommon、Vulkan ローダー、libX11、libXcursor、libwayland-client、libwayland-cursor
-> - **FUSE が使えない環境**: `--appimage-extract-and-run` オプションを付けて起動してください。
+`deb`・`rpm`・`pkg.tar.zst` は、依存ライブラリも自動で導入します。`AppImage` と `tar.gz` を使う場合は、次のライブラリと FUSE（`AppImage` のみ）を事前に導入してください。
 
-### アップデート
+- **必要なライブラリ**: ALSA、PipeWire、libxkbcommon、Vulkan ローダー、libX11、libXcursor、libwayland-client、libwayland-cursor
+- **FUSE が使えない環境**: `--appimage-extract-and-run` オプションを付けて起動してください。
 
-アプリ内の設定画面、または `nyaw --update` コマンドで更新できます。コマンドで更新した場合は、`--update` を除いた引数で再起動してください。
+## 起動
 
-- **AppImage / tar.gz**: 実行ファイルを直接置き換えます（配置先への書き込み権限が必要です）。
-- **deb / rpm / pkg.tar.zst**: パッケージマネージャー経由で更新します（polkit 認証エージェントが必要です）。
+起動時に、利用できる VR ランタイムを自動で選びます（SteamVR を優先します）。VR ランタイムが見つからない場合は、エラーを表示して終了します。初回の起動では、セットアップウィザードが表示されます。
 
-> [!TIP]
-> 外部の `appimageupdatetool` を使用する場合は、`--overwrite` を指定して同一ファイルを上書きしてください。別名で保存すると、SteamVR の自動起動に古いファイルパスが残ります。
+優先する VR ランタイムは、次のオプションで指定できます。
+
+| オプション | 優先する VR ランタイム |
+| --- | --- |
+| `--openvr` | SteamVR（OpenVR） |
+| `--openxr` | OpenXR |
+
+以降のコマンドの `nyaw` は、Windows では `%LOCALAPPDATA%\Programs\nyaw\nyaw.exe`、`AppImage` と `tar.gz` では実行ファイルのパスに置き換えてください。
 
 ### SteamVR の自動起動
 
-設定画面のほか、SteamVR の実行中に以下のコマンドで切り替えられます。
+SteamVR と同時に nyaw を起動する設定は、設定画面の「SteamVR と連動して起動」で切り替えます。SteamVR の実行中は、次のコマンドでも切り替えられます。
 
 ```sh
 nyaw --steamvr-autostart=on   # 有効化
 nyaw --steamvr-autostart=off  # 無効化
 ```
 
-有効化した時点のファイルパスが登録されるため、実行ファイルを移動・リネームした場合は再度有効化し直してください。
+登録されるのは有効化した時点のファイルパスです。実行ファイルを移動・リネームした場合は、もう一度有効化してください。
 
-### 配布物の作成
+## アップデート
 
-`apps/nyaw` でリリースビルドを行ったあと、`installer/linux.sh` を実行します。引数（`appimage` / `tar` / `deb` / `rpm` / `pacman`）を省略するとすべての形式を作成します。
+アプリの設定画面か、`nyaw --update` コマンドで更新できます。コマンドで更新を適用すると、`--update` を除いた引数で更新後の版が起動します。プレリリース版も受け取る場合は、設定の「アップデートチャンネル」で「ナイトリー（プレリリース版を含む）」を選んでください。
 
-```sh
-cd apps/nyaw
-cargo build --release
-../../installer/linux.sh
-```
+Linux では、配布形式によって更新の方法が異なります。
 
-- `AppImage` の作成には `mksquashfs` と `zsyncmake` が必要です。
-- 作成した配布物が要求する glibc のバージョンは、ビルド環境に依存します。
+- **AppImage / tar.gz**: 実行ファイルを直接置き換えます（配置先への書き込み権限が必要です）。
+- **deb / rpm / pkg.tar.zst**: パッケージマネージャーで更新します（polkit 認証エージェントが必要です）。
 
-## 対応状況
+> [!TIP]
+> 外部の `appimageupdatetool` を使う場合は、`--overwrite` を指定して同じファイルを上書きしてください。別名で保存すると、SteamVR の自動起動に古いファイルパスが残ります。
 
-OS・VR ランタイムごとの機能対応表および検証状況は [docs/compatibility.md](docs/compatibility.md) を参照してください。
+## 不具合の報告
+
+不具合は [Issues](https://github.com/nekochanfood/nyaw/issues) で報告してください。報告には、次のログファイルの該当箇所を添付してください。
+
+- **Windows**: `%LOCALAPPDATA%\nyaw\logs\nyaw.log`
+- **Linux**: `~/.local/state/nyaw/logs/nyaw.log`（`XDG_STATE_HOME` を設定している場合は `$XDG_STATE_HOME/nyaw/logs/nyaw.log`）
+
+ログは起動のたびに作り直されます。直前の起動のログは、同じ場所の `nyaw-prev.log` に残ります。
+
+## ドキュメント
+
+詳しい情報と開発者向けの手順は、[docs](docs/README.md) にまとめています。
+
+- [対応状況](docs/compatibility.md)
+- [ビルドと起動](docs/development/build.md)（開発者向け）
+- [配布物の作成](docs/development/packaging.md)（開発者向け）
 
 ## ライセンス
 
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/license-diagram/images/license-ja-dark.svg">
-    <img src="docs/license-diagram/images/license-ja-light.svg" alt="ライセンスの構成図。nyaw アプリとウェブサイトは GPL-3.0-or-later、再利用できる基盤は MIT OR Apache-2.0 で配布しています。名前とロゴには、ブランド資産の利用条件が適用されます。" width="840">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/license-diagram/images/license-ja-dark.svg">
+    <img src="assets/license-diagram/images/license-ja-light.svg" alt="ライセンスの構成図。nyaw アプリとウェブサイトは GPL-3.0-or-later、再利用できる基盤は MIT OR Apache-2.0 で配布しています。名前とロゴには、ブランド資産の利用条件が適用されます。" width="840">
   </picture>
 </div>
 

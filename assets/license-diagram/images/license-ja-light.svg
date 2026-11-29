@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="624" viewBox="0 0 840 624" role="img" aria-labelledby="title desc" xml:lang="ja">
-<!-- docs/license-diagram/build.mjs が生成する。編集しない。 -->
+<!-- assets/license-diagram/build.mjs が生成する。編集しない。 -->
 <!-- Icons: Phosphor Icons (MIT). Text: Gen Interface JP (SIL OFL 1.1). -->
 <title id="title">nyaw のライセンス</title>
 <desc id="desc">GPL-3.0-or-later（アプリとウェブサイト。apps/web、apps/nyaw、ui、design、dashboard など）許可: 利用、改変、再配布は自由です。条件: 配布するときは、ソースコードを同じライセンスで提供してください。補足: Steam Audio などと結合するための追加許可があります。MIT OR Apache-2.0（再利用できる基盤。subsystems、kernel、overlay、logger、animation など）許可: どちらを選んでも、利用、改変、再配布は自由です。許可: 非公開のソフトウェアにも組み込めます。条件: 配布するときは、著作権表示とライセンス文を残してください。ブランド資産の利用条件（名前とロゴ。nyaw の名前、ロゴ、アイコン、ロゴのアニメーション）許可: 改変していない公式版は、そのまま再配布して構いません。許可: nyaw の紹介に使用して構いません。条件: 改変版を配布、公開するときは、名前とロゴを差し替えてください。要許可: ロゴやアイコンを改変する場合は、書面の許可を得てください。</desc>

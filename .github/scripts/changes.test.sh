@@ -19,6 +19,9 @@ check true true apps/nyaw/crates/design/tokens.json
 check true true apps/nyaw/crates/animation/durations.json
 check true true assets/logos/Logo_Full_Dark.svg
 check true true .github/workflows/changes.yml
+# README の図は、どちらのアプリも読まない
+check false false assets/license-diagram/build.mjs assets/license-diagram/images/license-ja-light.svg
+check true true assets/license-diagram/build.mjs assets/logos/Logo_Full_Dark.svg
 # CI の補助スクリプトは、それぞれのテストで確かめる（判定の規則は changes ジョブが毎回テストする）
 check false false .github/scripts/triage.sh .github/scripts/triage.test.sh .github/workflows/triage.yml
 check false false .github/scripts/changes.sh .github/scripts/changes.test.sh

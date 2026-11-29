@@ -11,11 +11,11 @@ case "${1:-}" in
   pr)
     input=$(cat)
     paths=$(cut -f1 <<< "$input")
-    has() { grep -qE "$1" <<< "$paths"; }
     nyaw=false web=false
-    # assets/ は両方が使う
-    if has '^(apps/nyaw|assets)/'; then nyaw=true; echo "app: nyaw"; fi
-    if has '^(apps/web|assets)/'; then web=true; echo "app: web"; fi
+    # assets/ は両方が使う。ただし README の図（assets/license-diagram/）は、どちらも使わない
+    apps=$(grep -v '^assets/license-diagram/' <<< "$paths" || true)
+    if grep -qE '^(apps/nyaw|assets)/' <<< "$apps"; then nyaw=true; echo "app: nyaw"; fi
+    if grep -qE '^(apps/web|assets)/' <<< "$apps"; then web=true; echo "app: web"; fi
     if ! $nyaw && ! $web; then echo "repo"; fi
     # アプリのリリースノートから除く（.github/release.yml）
     if $web && ! $nyaw; then echo "skip-changelog"; fi

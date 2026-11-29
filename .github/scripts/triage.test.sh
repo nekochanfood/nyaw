@@ -15,6 +15,8 @@ check pr "app: web,skip-changelog,size: S" 'apps/web/src/router.tsx\t10\npackage
 check pr "app: nyaw,app: web,size: M" 'apps/nyaw/src/main.rs\t40\napps/web/src/router.tsx\t10'
 check pr "app: nyaw,app: web,size: XS" 'assets/logos/Logo_Full_Dark.svg\t2'
 check pr "repo,size: L" '.github/workflows/ci.yml\t250'
+check pr "repo,size: XS" 'assets/license-diagram/build.mjs\t2'
+check pr "app: nyaw,app: web,size: XS" 'assets/license-diagram/build.mjs\t2\nassets/logos/Logo_Full_Dark.svg\t2'
 check pr "app: nyaw,size: XS" 'apps/nyaw/Cargo.lock\t5000\napps/nyaw/vendor/gpui/src/app.rs\t900\napps/nyaw/Cargo.toml\t1'
 check pr "app: nyaw,size: XL" 'apps/nyaw/src/main.rs\t1000'
 # 除外の指定の「.」は、任意の 1 文字ではなく「.」だけに一致する

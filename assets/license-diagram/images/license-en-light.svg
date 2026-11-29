@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="624" viewBox="0 0 840 624" role="img" aria-labelledby="title desc" xml:lang="en">
-<!-- docs/license-diagram/build.mjs が生成する。編集しない。 -->
+<!-- assets/license-diagram/build.mjs が生成する。編集しない。 -->
 <!-- Icons: Phosphor Icons (MIT). Text: Gen Interface JP (SIL OFL 1.1). -->
 <title id="title">nyaw licences</title>
 <desc id="desc">GPL-3.0-or-later (App and website: apps/web, apps/nyaw app, ui, design, dashboard and more). Allowed: Use, modify and redistribute freely. Condition: When you distribute it, provide the source code under the same licence. Note: Additional permission to combine it with Steam Audio and others. MIT OR Apache-2.0 (Reusable foundation: subsystems, kernel, overlay, logger, animation and more). Allowed: Choose either licence to use, modify and redistribute it. Allowed: Include it in closed-source software. Condition: When you distribute it, keep the copyright and licence notices. Brand assets terms (Name and logos: The name “nyaw”, Logos, Icons, Logo animations). Allowed: Redistribute official, unmodified releases as they are. Allowed: Use them to refer to nyaw. Condition: Replace the name and logos before distributing or publishing a modified version. Needs permission: Get written permission before modifying the logos or icons.</desc>

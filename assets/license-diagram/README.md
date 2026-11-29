@@ -9,8 +9,8 @@
 リポジトリのルートで実行する。依存するパッケージはない。
 
 ```sh
-node docs/license-diagram/build.mjs    # images/ の SVG を作り直す
-node docs/license-diagram/review.mjs   # http://localhost:4174/ で確認する
+node assets/license-diagram/build.mjs    # images/ の SVG を作り直す
+node assets/license-diagram/review.mjs   # http://localhost:4174/ で確認する
 ```
 
 レビューのページは、ライトとダークの図を GitHub の地の色の上に並べる。このディレクトリのスクリプトと文面、`tokens.json`、ウェブサイトの `styles.css` のいずれかを保存すると、図を作り直してページを更新する。
