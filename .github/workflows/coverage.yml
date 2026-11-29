@@ -70,8 +70,18 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           mkdir -p target/coverage
-          cargo llvm-cov report --lcov --output-path target/coverage/lcov.info
-          cargo llvm-cov report --summary-only | tee target/coverage/summary.txt
+          # report はパッケージを指定しないと、ルートのパッケージだけを対象にするため、ワークスペースの全パッケージを指定する。
+          # Windows の jq は行末に CR を出力する
+          names=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[].name' | tr -d '\r')
+          packages=()
+          for name in $names; do packages+=(-p "$name"); done
+          cargo llvm-cov report "${packages[@]}" --lcov --output-path target/coverage/lcov.info
+          cargo llvm-cov report "${packages[@]}" --summary-only | tee target/coverage/summary.txt
+          # 対象が一部のパッケージに限られた結果を、全体の値として残さない
+          if ! grep -qE 'crates[\\/]' target/coverage/summary.txt; then
+            echo "::error::the report does not cover the workspace crates"
+            exit 1
+          fi
           {
             echo '### アプリのテストのカバレッジ（${{ runner.os }}）'
             echo '```'
