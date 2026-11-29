@@ -8,8 +8,6 @@ mod store;
 mod tests;
 
 use std::collections::HashMap;
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, SystemTime};
 
@@ -81,8 +79,6 @@ pub(crate) struct Linux {
     monitor: Connection,
     events: Receiver<Event>,
     store: Store,
-    /// 最初の読み取りを済ませた。
-    primed: bool,
 }
 
 impl Linux {
@@ -105,7 +101,6 @@ impl Linux {
             monitor,
             events,
             store: Store::default(),
-            primed: false,
         })
     }
 
@@ -310,13 +305,12 @@ impl Drop for Linux {
 }
 
 impl Backend for Linux {
+    /// 監視は起動後の通知だけを受信する。
+    fn lists_earlier(&self) -> bool {
+        false
+    }
+
     fn read(&mut self) -> Option<Vec<Raw>> {
-        // 呼び出し側は、最初の読み取りにある通知を起動前のものとみなす。監視は起動後の通知だけを受信するため、
-        // 最初は空を返し、受信済みのものを次の読み取りで返す。
-        if !self.primed {
-            self.primed = true;
-            return Some(Vec::new());
-        }
         self.receive();
         Some(
             self.store
@@ -438,22 +432,8 @@ fn object_path(app: &str) -> Option<String> {
 
 /// アイコンの指定（アイコン名、絶対パス、`file` の URI）を、アイコン名かパスにする。
 fn local_path(icon: &str) -> Option<String> {
-    let Some(rest) = icon.strip_prefix("file://") else {
+    if !icon.starts_with("file://") {
         return Some(icon.to_owned());
-    };
-    // ホスト名のない、このマシンのファイルだけを読む。
-    if !rest.starts_with('/') {
-        return None;
     }
-    let mut bytes = Vec::with_capacity(rest.len());
-    let mut input = rest.bytes();
-    while let Some(byte) = input.next() {
-        if byte != b'%' {
-            bytes.push(byte);
-            continue;
-        }
-        let hex = [input.next()?, input.next()?];
-        bytes.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
-    }
-    OsString::from_vec(bytes).into_string().ok()
+    os::file_uri_path(icon)?.into_os_string().into_string().ok()
 }

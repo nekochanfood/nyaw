@@ -375,6 +375,18 @@ fn the_playing_player_is_shown_and_kept_after_it_pauses() {
     assert_eq!(session.read(None).unwrap().app_id, "B");
 }
 
+/// アプリの情報は、直前に選んだプレイヤーではなく、指定した ID のアプリのものを返す。
+#[test]
+fn app_details_belong_to_the_requested_id() {
+    let bus = Bus::start();
+    let _a = Fake::start(&bus, "alpha", Model::new("Nyaw Test Alpha", "Playing"));
+    let _b = Fake::start(&bus, "beta", Model::new("Nyaw Test Beta", "Paused"));
+    let mut session = bus.session();
+    assert_eq!(session.read(None).unwrap().app_id, "Nyaw Test Alpha");
+    assert_eq!(session.app("Nyaw Test Beta").0, "Nyaw Test Beta");
+    assert_eq!(session.app("Nyaw Test Alpha").0, "Nyaw Test Alpha");
+}
+
 #[test]
 fn a_picked_player_receives_the_commands() {
     let bus = Bus::start();
@@ -525,17 +537,6 @@ fn a_slow_download_does_not_delay_the_player() {
 
 #[test]
 fn art_is_read_only_from_files_and_https() {
-    assert_eq!(
-        file_path("file:///tmp/a%20b/%E3%81%AB.png"),
-        Some(PathBuf::from("/tmp/a b/に.png"))
-    );
-    assert_eq!(
-        file_path("file://localhost/tmp/a"),
-        Some(PathBuf::from("/tmp/a"))
-    );
-    assert_eq!(file_path("file://host/tmp/a"), None);
-    assert_eq!(file_path("file:///tmp/%zz"), None);
-    assert_eq!(file_path("https://example.com/a"), None);
     assert_eq!(
         read_art_file("file:///dev/zero"),
         None,

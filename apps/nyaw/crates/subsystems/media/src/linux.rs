@@ -3,11 +3,8 @@
 
 use std::{
     collections::HashMap,
-    ffi::OsString,
     fs,
     io::Read,
-    os::unix::ffi::OsStringExt,
-    path::PathBuf,
     sync::{
         Arc,
         mpsc::{self, Receiver},
@@ -40,11 +37,16 @@ const ART_MAX_BYTES: u64 = 10 << 20;
 
 type Properties = HashMap<String, OwnedValue>;
 
-/// 直前の [`Backend::read`] で選んだプレイヤー。操作の送信先と、ジャケットおよびアプリ情報の取得に使う。
+/// 直前の [`Backend::read`] で選んだプレイヤー。操作の送信先と、ジャケットの取得に使う。
 struct Current {
     bus_name: String,
     track_id: Option<OwnedObjectPath>,
     art_url: String,
+}
+
+/// プレイヤーが申告する、アプリの名前（`Identity`）と `.desktop` の ID（`DesktopEntry`）。
+#[derive(Debug, Clone)]
+struct Declared {
     identity: String,
     desktop_entry: String,
 }
@@ -95,6 +97,8 @@ impl Download {
 pub(crate) struct Session {
     bus: Connection,
     current: Option<Current>,
+    /// 直前の [`Backend::read`] で一覧にしたアプリ（ID ごと）。
+    apps: HashMap<String, Declared>,
     fetch: Fetch,
     /// 最後に取得を始めた https のジャケット。
     download: Option<Download>,
@@ -129,6 +133,7 @@ impl Session {
         Ok(Self {
             bus: builder.method_timeout(CALL_TIMEOUT).build()?,
             current: None,
+            apps: HashMap::new(),
             fetch: Arc::new(move |url| {
                 fetch(&agent, url)
                     .map_err(|e| logger::debug!("cannot download the artwork", error = e))
@@ -209,6 +214,13 @@ impl Candidate {
         string(&self.root, "DesktopEntry")
     }
 
+    fn declared(&self) -> Declared {
+        Declared {
+            identity: self.identity(),
+            desktop_entry: self.desktop_entry(),
+        }
+    }
+
     /// アプリの ID。`DesktopEntry`、`Identity`、バス名の順に、最初に得られるものを使う。
     fn app_id(&self) -> String {
         [self.desktop_entry(), self.identity()]
@@ -257,18 +269,22 @@ impl Backend for Session {
                 .collect();
             choose(&playing, self.current.as_ref().map(|c| c.bus_name.as_str()))
         })?;
+        self.apps = sessions
+            .iter()
+            .cloned()
+            .zip(candidates.iter().map(Candidate::declared))
+            .collect();
         let mut chosen = candidates.swap_remove(index);
         let app_id = sessions[index].clone();
+        // 同じ ID のプレイヤーが複数あれば、選んだプレイヤーの申告を使う。
+        self.apps.insert(app_id.clone(), chosen.declared());
         chosen.state.controls.raise = boolean(&chosen.root, "CanRaise");
-        let (identity, desktop_entry) = (chosen.identity(), chosen.desktop_entry());
         let state = chosen.state;
         let loading = self.downloading(&state.art_url);
         self.current = Some(Current {
             bus_name: chosen.bus_name,
             track_id: state.track_id,
             art_url: state.art_url.clone(),
-            identity,
-            desktop_entry,
         });
         Some(Raw {
             // ジャケットの URL は曲の情報より後に変わることがあるため、キーに含める。https の取得の完了もキーを変え、
@@ -299,14 +315,19 @@ impl Backend for Session {
     }
 
     fn app(&mut self, id: &str) -> (String, Option<Image>, Option<String>) {
-        let (identity, desktop_entry) = self.current.as_ref().map_or(("", ""), |c| {
-            (c.identity.as_str(), c.desktop_entry.as_str())
+        // 一覧にない ID は、`.desktop` の ID とみなして引く。
+        let Declared {
+            identity,
+            desktop_entry,
+        } = self.apps.get(id).cloned().unwrap_or_else(|| Declared {
+            identity: String::new(),
+            desktop_entry: id.to_owned(),
         });
         // DesktopEntry を持たないプレイヤー（Chromium 系など）は、名前で照合する。
         let installed =
-            desktop::installed_app(desktop_entry).or_else(|| desktop::installed_app(identity));
+            desktop::installed_app(&desktop_entry).or_else(|| desktop::installed_app(&identity));
         // 表示名は、プレイヤーが申告する名前を優先する（.desktop の名前は "Spotify (Launcher)" などの場合がある）。
-        let name = Some(identity.to_owned())
+        let name = Some(identity)
             .filter(|n| !n.is_empty())
             .or_else(|| installed.as_ref().map(|a| a.name.clone()))
             .unwrap_or_else(|| fallback_name(id));
@@ -458,7 +479,7 @@ fn boolean(properties: &Properties, key: &str) -> bool {
 /// `file` の URL のジャケットのファイル内容。URL はプレイヤーが申告する値であるため、ジャケットとして読むのは
 /// `file` と `https`（[`fetch`]）だけで、どちらも大きさに上限を設ける。
 fn read_art_file(url: &str) -> Option<Vec<u8>> {
-    let path = file_path(url)?;
+    let path = os::file_uri_path(url)?;
     // FIFO やデバイスは、開くだけで待機し得るため、通常のファイルだけを読む。
     let metadata = fs::metadata(&path).ok()?;
     if !metadata.is_file() || metadata.len() > ART_MAX_BYTES {
@@ -491,27 +512,6 @@ fn fetch(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, ureq::Error> {
         .with_config()
         .limit(ART_MAX_BYTES)
         .read_to_vec()
-}
-
-/// `file://` の URL が指すパス（ホストが空か `localhost` のものに限る）。パーセントエンコードを復号する。
-fn file_path(url: &str) -> Option<PathBuf> {
-    let rest = url.strip_prefix("file://")?;
-    let path = rest.strip_prefix("localhost").unwrap_or(rest);
-    if !path.starts_with('/') {
-        return None;
-    }
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut input = path.bytes();
-    while let Some(byte) = input.next() {
-        if byte != b'%' {
-            bytes.push(byte);
-            continue;
-        }
-        let digit = |d: Option<u8>| (d? as char).to_digit(16);
-        let (high, low) = (digit(input.next())?, digit(input.next())?);
-        bytes.push((high * 16 + low) as u8);
-    }
-    Some(OsString::from_vec(bytes).into())
 }
 
 #[cfg(test)]

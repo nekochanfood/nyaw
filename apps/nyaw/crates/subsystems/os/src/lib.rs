@@ -16,9 +16,9 @@ pub use windows::{
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    attach_console, config_dir, data_dir, data_search_dirs, error_dialog, high_gpu_priority,
-    launch_path, log_dir, openvr_paths_file, openxr_runtime_manifest, precise_timers,
-    running_appimage, ui_language,
+    attach_console, config_dir, data_dir, data_search_dirs, error_dialog, file_uri_path,
+    high_gpu_priority, launch_path, log_dir, openvr_paths_file, openxr_runtime_manifest,
+    precise_timers, running_appimage, ui_language,
 };
 
 #[cfg(not(any(windows, target_os = "linux")))]

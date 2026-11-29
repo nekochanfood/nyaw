@@ -119,6 +119,10 @@ struct Raw {
 trait Backend {
     /// 通知センターにある通知。読み取り不可であれば `None`（前の一覧のまま）。
     fn read(&mut self) -> Option<Vec<Raw>>;
+    /// 最初の [`Self::read`] が、起動前からある通知を含みうるか。含みうる場合、最初の読み取りにある通知は知らせない。
+    fn lists_earlier(&self) -> bool {
+        true
+    }
     /// 通知 `raw` の本文を押したときと、各ボタン（表示名付き）を押したときに実行する処理。
     /// 押下時の情報を読めなければ、本文でアプリを起動するだけにする。
     fn plans(&mut self, raw: &Raw) -> (Plan, Vec<(String, Plan)>);
@@ -143,7 +147,8 @@ struct Entry {
 /// ワーカーが持つ一覧。
 #[derive(Default)]
 struct State {
-    /// 前回読み取った通知の ID。起動時に存在したものは通知せず、新規到着分のみ追加する。`None` はまだ一度も読み取っていない。
+    /// 前回読み取った通知の ID。起動時に存在したもの（[`Backend::lists_earlier`]）は通知せず、新規到着分のみ追加する。
+    /// `None` はまだ一度も読み取っていない。
     seen: Option<HashSet<u32>>,
     live: Vec<Entry>,
     /// アプリごとのアイコン（読めなかったものも覚える）。
@@ -168,7 +173,8 @@ impl State {
         }
         let fresh: Vec<Raw> = match &self.seen {
             Some(seen) => raws.into_iter().filter(|r| !seen.contains(&r.id)).collect(),
-            None => Vec::new(),
+            None if backend.lists_earlier() => Vec::new(),
+            None => raws,
         };
         self.seen = Some(ids);
         for raw in fresh {
@@ -405,11 +411,16 @@ mod tests {
         activated: Vec<(u32, String, Plan)>,
         removed: Vec<u32>,
         icon_reads: usize,
+        /// 起動後に届いた通知だけを一覧にする（[`Backend::lists_earlier`] が `false`）。
+        only_new: bool,
     }
 
     impl Backend for Fake {
         fn read(&mut self) -> Option<Vec<Raw>> {
             Some(self.raws.clone())
+        }
+        fn lists_earlier(&self) -> bool {
+            !self.only_new
         }
         fn plans(&mut self, raw: &Raw) -> Plans {
             let unknown = (Plan::Launch, Vec::new());
@@ -471,6 +482,20 @@ mod tests {
         fake.raws.retain(|r| r.id != 2);
         assert!(step(&mut state, &mut fake));
         assert!(state.list().is_empty());
+    }
+
+    /// 起動前の通知を一覧にしないバックエンドでは、最初の読み取りにある通知も新着とする。
+    #[test]
+    fn the_first_read_is_reported_when_it_cannot_hold_earlier_notifications() {
+        let mut fake = Fake {
+            raws: vec![raw(1)],
+            only_new: true,
+            ..Default::default()
+        };
+        let mut state = State::default();
+        assert!(step(&mut state, &mut fake));
+        assert_eq!(state.list().len(), 1);
+        assert!(!step(&mut state, &mut fake), "同じ通知は一度だけ");
     }
 
     /// 版が変わった通知は、同じ位置で内容と押下時の処理を置き換える。版が同じなら変更とみなさない。

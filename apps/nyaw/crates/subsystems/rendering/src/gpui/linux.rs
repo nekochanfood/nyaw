@@ -78,6 +78,16 @@ fn system_ui_font() -> String {
         .unwrap_or_else(|| "DejaVu Sans".into())
 }
 
+/// `command` を起動し、別のスレッドで終了を待つ。待たなければ、終了した子プロセスが nyaw の終了まで残る。
+fn spawn_reaped(
+    mut command: std::process::Command,
+) -> std::io::Result<std::thread::JoinHandle<std::io::Result<std::process::ExitStatus>>> {
+    let mut child = command.spawn()?;
+    std::thread::Builder::new()
+        .name("open-url".into())
+        .spawn(move || child.wait())
+}
+
 impl Default for OffscreenPlatform {
     fn default() -> Self {
         Self::new()
@@ -100,7 +110,9 @@ impl Platform for OffscreenPlatform {
 
     /// ヘッドレスのプラットフォームは URL を開かないため、デスクトップの既定のアプリケーション（xdg-open）で開く。
     fn open_url(&self, url: &str) {
-        if let Err(e) = std::process::Command::new("xdg-open").arg(url).spawn() {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(url);
+        if let Err(e) = spawn_reaped(command) {
             logger::warn!("cannot open URL with xdg-open", url = url, error = e);
         }
     }
@@ -646,6 +658,14 @@ impl PlatformWindow for OffscreenWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 起動した子プロセスの終了を待つ。起動できないコマンドはエラーにする。
+    #[test]
+    fn spawned_processes_are_waited_for() {
+        let waited = spawn_reaped(std::process::Command::new("true")).unwrap();
+        assert!(waited.join().unwrap().unwrap().success());
+        assert!(spawn_reaped(std::process::Command::new("/nonexistent-nyaw")).is_err());
+    }
 
     /// GPUI のフレームは、表示中（フレームループが直近に描画した）かつフレームループが描画していないウィンドウにのみ呼び出す。
     /// フレームループが描画を続けているウィンドウでも、要求からの待機が長くなれば呼び出す。
