@@ -119,3 +119,15 @@ jobs:
           NYAW_PHONON: ${{ github.workspace }}\apps\nyaw\target\debug\phonon.dll
         run: env -u NYAW_SKIP_PHONON cargo test -p audio -- --ignored steam_audio
         shell: bash
+      # Windows のパネル描画（vendor/gpui_windows）はワークスペースに含まれないため個別に実行する（AGENT.md の「vendor のテスト」）。
+      # 依存の版をアプリに揃えるため、ワークスペースの Cargo.lock を起点にする。クリップボードなどの OS の状態を
+      # 共有するため、直列に実行する
+      - name: Test vendor/gpui_windows
+        if: ${{ !cancelled() }}
+        working-directory: apps/nyaw/vendor/gpui_windows
+        env:
+          CARGO_TARGET_DIR: ../../target/vendor-tests
+        run: |
+          cp ../../Cargo.lock .
+          cargo test --features test-support --config 'patch."https://github.com/zed-industries/zed".gpui.path="../gpui"' -- --test-threads=1
+        shell: bash

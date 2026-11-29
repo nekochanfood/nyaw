@@ -207,6 +207,14 @@ UI 層（`crates/ui`）は単一の共通基盤であり、特定の画面の個
 テストスイートは単体テスト、UI 検証、E2E シナリオテストに分類される。なお、重い E2E テストはローカル環境で実行し、CI ジョブには含めない。
 
 - **ワークスペース全体のテスト実行**: `cargo test --workspace` を実行する。ビルドには cmake および C++ コンパイラが必要となる。CI 環境では `cargo fmt --check`、`cargo clippy`、`cargo test` が並列ジョブとして実行される。
+- **vendor のテスト**: `vendor/` はワークスペースに含まれないため、CI の `test` ジョブが `vendor/gpui_windows` のテストを個別に実行する（手順は `.github/workflows/ci.yml`）。`vendor/gpui` のテストは、上流の素材ファイルと開発用の依存を複製していないうえ、改変に追従していないコードがありコンパイルできないため、実行しない。
+- **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` だけである。
+  - 実際の VR ランタイムを起動する: `testkit/tests/runtimes.rs`、`overlay/tests/animation_runtime.rs`
+  - 実際の描画先（GPU）を使う: `ui/tests/gpu` の全ケース、`vr` の novr の `#[ignore]` のテスト
+  - 対話中のデスクトップや OS の状態を使う: `desktop` の `tests/windows_capture.rs` と起動のテスト、`testkit` の `desktop_stream`、`os` のキーボード、`notifications` の実機検証
+  - 音声の出力デバイスを使う: `audio` の `output_device_plays_to_the_end`
+  - GitHub と通信して nyaw を実際にインストールする: `testkit` の `update`
+  - 性能の計測: `dashboard` の `launcher_redraw_cost`
 - **単体テスト**: 各クレート内の `#[cfg(test)]` に記述し、自層の範囲内で完結させる。外部ランタイムとの通信は `vr::mock::MockBackend` を使用する。循環依存を防ぐため、単体テストから `testkit` を参照してはならない。
 - **シナリオテスト**: `crates/testkit/tests/` に配置する。GPUI の `.debug_selector(|| "識別名".into())` を指定して要素を探索・操作し、プロファイル名や生の座標計算をテストコードに直接書かない。
   - **全ランタイム共通テスト**: クリックやホバーなどの基本操作は `Driver` インターフェースに対して 1 回記述し、`on_every_runtime!` マクロを用いて novr および VR の両環境で網羅実行する。
