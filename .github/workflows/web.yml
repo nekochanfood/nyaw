@@ -47,7 +47,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter web run ${{ matrix.task }}
 
-  # E2E テスト（apps/web/e2e/）。ビルドしたサイトを配信し、Chromium と WebKit（モバイルを含む）で確かめる
+  # E2E テスト（apps/web/e2e/）。ビルドしたサイトを配信し、Chromium、Firefox、WebKit（モバイルを含む）で確かめる
   e2e:
     needs: changes
     timeout-minutes: 30
@@ -63,7 +63,7 @@ jobs:
       - run: |
           sed -i '/^cargo:/,/enabled:/s/enabled: true/enabled: false/' pnpm-workspace.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter web exec playwright install --with-deps chromium webkit
+      - run: pnpm --filter web exec playwright install --with-deps chromium firefox webkit
       - run: pnpm --filter web run e2e
       # 失敗したテストのスクリーンショットとトレースを残す
       - if: failure()
