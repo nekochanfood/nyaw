@@ -17,7 +17,7 @@
 ## 共有する資産
 
 - **ロゴとアイコン**: ルートの `assets/` を正本とする。
-- **デザイントークンとフォント**: アプリの `apps/nyaw/crates/design/`（`tokens.json`、`fonts/`）を正本とする。
+- **デザイントークンとフォント**: アプリの `apps/nyaw/crates/design/`（`tokens.json`、`fonts/`）を正本とする。アニメーションの時間は `apps/nyaw/crates/animation/durations.json` を正本とする。
 - 他のパッケージは複製をコミットせず、直接参照するか、ビルド時に生成する。
 
 ## pnpm と Cargo

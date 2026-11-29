@@ -16,6 +16,7 @@ check false true apps/web/package.json pnpm-lock.yaml pnpm-workspace.yaml packag
 check true false apps/nyaw/crates/ui/src/lib.rs
 check true false apps/nyaw/Cargo.lock .github/workflows/ci.yml
 check true true apps/nyaw/crates/design/tokens.json
+check true true apps/nyaw/crates/animation/durations.json
 check true true assets/logos/Logo_Full_Dark.svg
 check true true .github/workflows/changes.yml
 # CI の補助スクリプトは、それぞれのテストで確かめる（判定の規則は changes ジョブが毎回テストする）

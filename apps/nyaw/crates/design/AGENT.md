@@ -14,7 +14,7 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 
 1. **Constants（トークン層）**:
    - 12 段階の用途別カラースケール（`scale::{light, dark}::GRAY_1..12`、`BLUE_*`、`RED_*`、白黒）。
-   - 余白（`spacing`）、角丸（`radius`）、文字寸法（`font_size`）、字間（`letter_spacing`）、アニメーション時間（`duration_ms`）などの基本定数。
+   - 余白（`spacing`）、角丸（`radius`）、文字寸法（`font_size`）、字間（`letter_spacing`）、アニメーション時間（`duration_ms`。定義は `animation` クレート）などの基本定数。
 2. **Utilities（テーマ層）**:
    - 役割に応じたセマンティックカラー（`Theme`）。
    - パネル地（`background`）、カード背景（`card`）、ボタン既定色（`control`）、スライダー空き領域（`groove`）、アクセント塗り（`accent_solid`）など。

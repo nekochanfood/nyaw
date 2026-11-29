@@ -66,7 +66,7 @@ CI（`.github/workflows/web.yml`）は整形の確認、静的解析、型検査
 
 ## デザイントークン
 
-`scripts/tokens.mjs` がアプリの `tokens.json` から、角丸と時間を `src/tokens.css` に書き出す（`dev`・`build`・`typecheck` が実行する。コミットしない）。
+`scripts/tokens.mjs` がアプリの `tokens.json`（`design`）から角丸を、`durations.json`（`animation`）から時間を読み、`src/tokens.css` に書き出す（`dev`・`build`・`typecheck` が実行する。コミットしない）。
 
 - 色はアプリと共有しない。色は `src/styles.css` が Catppuccin の値で持ち、役割の名前で Tailwind に登録する（`bg-card`、`text-neutral-text` など）。Tailwind の既定の色は使わない。ライトとダークは `light-dark()` で、`color-scheme`（テーマ）に従う。
 - 余白は Tailwind の既定（4px の倍数）を使う。文字の大きさなど、アプリの画面向けの値は共有しない。
