@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { negotiateLocale, switchLocale } from "@/i18n/config";
 import { messages, translate } from "@/i18n/index";
+import { AMERICAN_SPELLING, SPACED_NUMBER, TOUCHING_LATIN } from "@/i18n/textRules";
 
 const entries = (locale: "en" | "ja"): [string, string][] =>
   Object.entries(messages[locale]).flatMap(([ns, keys]) =>
@@ -22,20 +23,13 @@ describe("翻訳リソース", () => {
   });
 
   it("英語はイギリス英語の綴りで書く", () => {
-    const american =
-      /\b(colors?|favorites?|behaviors?|centers?|minimiz\w*|localiz\w*|analyz\w*|catalog|license|canceled|toward|gray)\b/i;
-    for (const [key, text] of entries("en")) expect(text, key).not.toMatch(american);
+    for (const [key, text] of entries("en")) expect(text, key).not.toMatch(AMERICAN_SPELLING);
   });
 
   it("日本語の和欧文の間には半角スペースを入れ、数字の前後には入れない", () => {
-    const kana = String.raw`\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}`;
-    const touching = new RegExp(`[${kana}][A-Za-z]|[A-Za-z][${kana}]`, "u");
-    // 数を入れる変数も数字とみなす。「Apache-2.0」のように英字に続く数字は英字の一部として扱う
-    const number = String.raw`((?<![A-Za-z\d.\-])\d+|\{(?:n|count|size)\})`;
-    const spacedNumber = new RegExp(`[${kana}] ${number}|${number} [${kana}]`, "u");
     for (const [key, text] of entries("ja")) {
-      expect(text, key).not.toMatch(touching);
-      expect(text, key).not.toMatch(spacedNumber);
+      expect(text, key).not.toMatch(TOUCHING_LATIN);
+      expect(text, key).not.toMatch(SPACED_NUMBER);
     }
   });
 });

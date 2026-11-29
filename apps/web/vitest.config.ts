@@ -1,10 +1,13 @@
+import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { defineConfig } from "vitest/config";
 
 import { alias } from "./alias.ts";
 
-// vite.config.ts（Cloudflare と TanStack Start のプラグイン）はテストに使わない
+// vite.config.ts（Cloudflare と TanStack Start のプラグイン）はテストに使わない。ドキュメントのコレクションを
+// 読み込むテストがあるので、fumadocs-mdx のプラグインは使う
 export default defineConfig({
   resolve: { alias },
+  plugins: [fumadocsMdx({ index: false })],
   test: {
     include: ["scripts/**/*.test.mjs", "src/**/*.test.{ts,tsx}"],
     coverage: {

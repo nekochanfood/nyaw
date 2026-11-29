@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* ドキュメントの部品（fumadocs-ui）のスタイル。下の dark の定義と色で上書きするので、先に読み込む */
+@import "fumadocs-ui/css/preset.css";
 @import "./tokens.css";
 
 /* ダークは、保存したテーマか、保存していなければ OS の設定で決まる（src/theme.ts） */
@@ -38,6 +40,12 @@
   --ctp-text: light-dark(#4c4f69, #c6d0f5);
   --ctp-lavender: light-dark(#7287fd, #babbf1);
   --ctp-blue: light-dark(#1e66f5, #8caaee);
+  /* ドキュメントのコードや表の面と、注意書き（Callout）の色 */
+  --ctp-mantle: light-dark(#e6e9ef, #292c3c);
+  --ctp-red: light-dark(#d20f39, #e78284);
+  --ctp-peach: light-dark(#fe640b, #ef9f76);
+  --ctp-yellow: light-dark(#df8e1d, #e5c890);
+  --ctp-green: light-dark(#40a02b, #a6d189);
 
   /* 本文のカード、ポップアップの面 */
   --card: var(--ctp-base);
@@ -79,6 +87,39 @@
     sans-serif;
 }
 
+/*
+  fumadocs-ui の色の役割を、このサイトの色に割り当てる。部品は CSS 変数を直接読む（Callout の色など）ので、
+  static を付けて、ユーティリティで使わない色も変数として書き出す。上の --color-*: initial より後に置く
+*/
+@theme static {
+  --color-fd-background: var(--card);
+  --color-fd-foreground: var(--neutral-text);
+  --color-fd-card: var(--ctp-mantle);
+  --color-fd-card-foreground: var(--neutral-text);
+  --color-fd-popover: var(--card);
+  --color-fd-popover-foreground: var(--neutral-text);
+  --color-fd-muted: var(--ctp-mantle);
+  --color-fd-muted-foreground: var(--neutral-text-low);
+  --color-fd-secondary: var(--ctp-mantle);
+  --color-fd-secondary-foreground: var(--neutral-text);
+  --color-fd-accent: var(--control-on-background);
+  --color-fd-accent-foreground: var(--neutral-text);
+  --color-fd-border: var(--neutral-border-subtle);
+  --color-fd-primary: var(--ctp-lavender);
+  --color-fd-primary-foreground: var(--card);
+  --color-fd-ring: var(--ctp-lavender);
+  --color-fd-overlay: color-mix(in oklab, var(--popup-shadow) 60%, transparent);
+  --color-fd-info: var(--ctp-blue);
+  --color-fd-warning: var(--ctp-yellow);
+  --color-fd-error: var(--ctp-red);
+  --color-fd-success: var(--ctp-green);
+  --color-fd-idea: var(--ctp-peach);
+  --color-fd-diff-add: color-mix(in oklab, var(--ctp-green) 15%, transparent);
+  --color-fd-diff-add-symbol: var(--ctp-green);
+  --color-fd-diff-remove: color-mix(in oklab, var(--ctp-red) 15%, transparent);
+  --color-fd-diff-remove-symbol: var(--ctp-red);
+}
+
 :root {
   /*
     スーパーエリプスは同じ半径だと通常の角丸より角が立って見えるので、対応するブラウザでだけ半径を広げる。
@@ -91,10 +132,12 @@
   */
   --frame-gutter: 8px;
   --frame-top: 4rem;
+  /* 帯の内側の幅の上限。ふだんは内側の高さ（1:1 まで）。ドキュメントは下の指定で広げる */
+  --frame-max: var(--frame-height);
   /*
     ヘッダーの左右の余白。ヘッダーの 40px のボタンは、上辺の帯の中で上下に (--frame-top - 40px) / 2 の余白を持つ。
     左右も画面の端から同じ距離にするため、左右の帯の太さを引く。
-    帯の内側が画面の左右の端から離れる（幅が --frame-height に達する）と、そろえる相手が画面の端ではなくなるので、
+    帯の内側が画面の左右の端から離れる（幅が --frame-max に達する）と、そろえる相手が画面の端ではなくなるので、
     本文のカードの角丸の分を空ける。倍率を掛けた --frame-radius は、40px のボタンの中の余白も加わって空きすぎるので使わない。
     100cqw はヘッダーの幅。1000 倍して、1px でも足りなければ下限になるようにする
   */
@@ -103,7 +146,7 @@
   --content-pad-x: 1.25rem;
   --header-pad-x: clamp(
     max(0px, var(--header-inset) - var(--frame-gutter)),
-    var(--frame-radius-base) - (var(--frame-height) - 100cqw) * 1000,
+    var(--frame-radius-base) - (var(--frame-max) - 100cqw) * 1000,
     var(--frame-radius-base)
   );
   /* 帯の内側の高さ。ツールバーの出し入れで変わらない svh で測る */
@@ -126,6 +169,13 @@
   --layer-top: 5;
   --layer-menu: 1;
   --layer-popup: 2;
+  /* ドキュメントの狭い画面の目次を開いている間の、本文の重なり順。ヘッダーより上に出す */
+  --layer-drawer: 6;
+}
+
+/* ドキュメント（src/routes/$locale/docs/）は、目次、本文、見出しの一覧を横に並べる */
+:root[data-layout="docs"] {
+  --frame-max: 90rem;
 }
 
 @supports (corner-shape: superellipse(1.4)) {
@@ -161,7 +211,24 @@
     text-size-adjust: 100%;
   }
 
+  /* fumadocs-ui は枠線の色と body の面を全体に指定する。ドキュメントの外では元の値に戻す */
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: currentColor;
+  }
+  #nd-docs-layout,
+  #nd-docs-layout *,
+  #nd-docs-layout ::before,
+  #nd-docs-layout ::after {
+    border-color: var(--color-fd-border);
+  }
+
   body {
+    /* 帯の色（html の背景）が見えるように、body は面を持たない */
+    background-color: transparent;
     color: var(--neutral-text);
     line-break: strict;
     overflow-wrap: anywhere;
@@ -253,13 +320,13 @@
 }
 
 /*
-  帯の内側の幅。横幅は帯の内側の縦の長さ（上のヘッダーと下の帯を除いた高さ）まで（1:1 まで）に限り、
+  帯の内側の幅。横幅は --frame-max（ふだんは帯の内側の縦の長さで、1:1 まで）に限り、
   中央に置く。はみ出した左右は帯の色になる。
   ヘッダー、枠、本文のカード、フッター、メニューなど、帯の内側に置くものはこれで幅をそろえる
 */
 @utility frame-x {
   margin-inline: auto;
-  width: min(calc(100% - 2 * var(--frame-gutter)), var(--frame-height));
+  width: min(calc(100% - 2 * var(--frame-gutter)), var(--frame-max));
 }
 
 /* 真円とピルは潰さない */
@@ -279,4 +346,177 @@ html.lenis body {
 /* イントロのフルロゴ（src/layout/IntroLogo.tsx）。再生し終えたら、耳やしっぽの押せる範囲で指の形にする */
 [data-intro-ready] .intro-hit {
   cursor: pointer;
+}
+
+/*
+  ドキュメント（fumadocs-ui、src/docs/DocsView.tsx）をサイトの枠に合わせる
+*/
+
+/* 固定の位置と高さは、ヘッダー（上辺の帯）の下から下辺の帯の上までにする */
+#nd-docs-layout {
+  --fd-banner-height: var(--frame-top);
+  --fd-docs-height: calc(100dvh - var(--frame-gutter));
+  min-height: var(--frame-height);
+  /* 中の重なり順を閉じ、目次などをヘッダーと帯より下に置く */
+  position: relative;
+  z-index: 0;
+}
+/*
+  左右の固定した列は、ページの末尾まで画面に留める。固定した要素は、そのままでは本文の領域の下端に押されて
+  上へ流れ、下のフッターが現れると付いてこない。高さの分の負の余白を下に付けると、固定の範囲の計算では
+  高さが 0 になり、列は動かない。本文の領域からはみ出した部分は、本文のカード（SiteLayout の overflow-clip）が
+  切り取る。スクロールに合わせた計算を JavaScript でしないので、列は揺れない
+*/
+#nd-docs-layout :is([data-sidebar-placeholder], #nd-toc) {
+  margin-bottom: calc(var(--fd-docs-row-1) - var(--fd-docs-height));
+}
+/* 狭い画面の目次は、開いている間（退場の動きを含む）だけヘッダーより上に出す */
+#nd-docs-layout:has(#nd-sidebar-mobile:not(.invisible)) {
+  z-index: var(--layer-drawer);
+}
+/* 本文の上下の端のぼかしは、固定した目次にかかるので使わない */
+:root[data-layout="docs"] .edge-fade {
+  display: none;
+}
+/* 本文へ移動するリンクは、サイトのもの（SiteLayout）を使う */
+#nd-docs-layout > a[href="#nd-page"] {
+  display: none;
+}
+/* 目次はカードと同じ面に置く */
+#nd-sidebar {
+  background-color: var(--card);
+}
+/*
+  選択中の項目は Lavender の面と線で示し、文字は本文の色にする。ライトの Lavender は面の上の文字には
+  薄い。見出しの一覧は表示中の見出しがすべて選択中になるので、太字にしない
+*/
+:is(#nd-sidebar, #nd-sidebar-mobile, #nd-toc, [data-toc-popover]) a[data-active="true"] {
+  color: var(--neutral-text);
+}
+:is(#nd-sidebar, #nd-sidebar-mobile) a[data-active="true"] {
+  font-weight: 600;
+}
+/*
+  ホバーの色は、サイトのボタンと同じ時間と緩急で変える（ui/variants.ts の FADE）。fumadocs-ui の一部は、
+  乗せた瞬間のトランジションを止める
+*/
+#nd-docs-layout :is(a, button) {
+  transition-property: color, background-color, border-color, text-decoration-color, opacity;
+  transition-duration: var(--duration-slow);
+  transition-timing-function: ease-out;
+}
+/*
+  本文の箱と部品の角は、帯の内側（--frame-radius）より小さくそろえる。トークンの lg と xl は、画面を
+  大きく区切るパネル向けで、小さな箱には丸すぎる
+*/
+#nd-docs-layout :is(.rounded-lg, .rounded-xl, .rounded-2xl),
+#nd-page table {
+  border-radius: var(--radius-md);
+}
+
+/*
+  余白は、サイトの本文の左右の余白（--content-pad-x）にそろえる。3 つの列の 1 行目はカードの上端から同じ
+  距離で始め、目次の文字の左端は、ヘッダーのロゴと同じくカードの端から --content-pad-x にする。
+  目次の項目は文字の左に 0.5rem の余白を持つので、その分を引く
+*/
+:is(#nd-sidebar, #nd-sidebar-mobile) > div:first-child {
+  padding: var(--content-pad-x) var(--content-pad-x) 0;
+}
+#nd-sidebar-mobile > div:first-child {
+  /* 閉じるボタンのアイコンの右端を、余白にそろえる */
+  padding-inline-end: calc(var(--content-pad-x) - 0.5rem);
+}
+:is(#nd-sidebar, #nd-sidebar-mobile) > [role="presentation"] > :first-child {
+  padding: 1rem calc(var(--content-pad-x) - 0.5rem);
+}
+#nd-page {
+  gap: 0;
+  padding: var(--content-pad-x);
+}
+/* 題名の下の説明。本文との間は、左右の余白と同じにする */
+#nd-page > h1 + p {
+  margin: 0.5rem 0 0;
+}
+#nd-page > .prose {
+  margin-top: var(--content-pad-x);
+}
+#nd-page > .prose > :last-child {
+  margin-bottom: 0;
+}
+#nd-page > .prose + * {
+  margin-top: var(--content-pad-x);
+}
+/* 本文の中の箱（コード、タブ、表、注意書き、カード）の上下の間隔は、段落と同じにする */
+#nd-page > .prose > :is(figure, div) {
+  margin-block: 1.25rem;
+}
+#nd-toc {
+  padding: var(--content-pad-x) var(--content-pad-x) var(--content-pad-x) 0;
+}
+#nd-subnav {
+  padding-inline: var(--content-pad-x) calc(var(--content-pad-x) - 0.5rem);
+}
+[data-toc-popover-trigger],
+[data-toc-popover-content] > div {
+  padding-inline: var(--content-pad-x);
+}
+/* 箱の中の余白は 1rem にそろえる */
+#nd-page figure.shiki > div:last-child {
+  padding-block: 1rem;
+}
+#nd-page .prose :is(th, td) {
+  padding-inline: 1rem;
+}
+
+/*
+  表の見出しのセルは、Lavender を薄く敷いた面と太字にする。本文のセル（カードと同じ面）とは濃さで、
+  灰色の枠線（Surface0）とは色味で見分ける
+*/
+#nd-page .prose table {
+  background-color: var(--card);
+}
+#nd-page .prose th {
+  background-color: color-mix(in oklab, var(--ctp-lavender) 18%, var(--card));
+  color: var(--neutral-text);
+  font-weight: 700;
+}
+
+/*
+  コードのタブ。選択中のタブは、メニューの選択中の項目と同じ面で示す。箱の角と同心になるように、
+  タブを 0.25rem 内側に置く。波紋などが箱の角からはみ出さないように、箱で切り取る
+*/
+#nd-page :has(> [role="tablist"]) {
+  overflow: clip;
+}
+#nd-page [role="tablist"] {
+  gap: 0.25rem;
+  padding: 0.25rem;
+}
+#nd-page [role="tab"] {
+  border-radius: var(--radius-sm);
+  padding: 0.375rem 0.75rem;
+  cursor: pointer;
+}
+#nd-page [role="tab"]:hover {
+  background-color: color-mix(in oklab, var(--neutral-text) 8%, transparent);
+}
+#nd-page [role="tab"][data-active] {
+  background-color: var(--control-on-background);
+  color: var(--neutral-text);
+}
+/* 選択中を示す下線は使わない */
+#nd-page [role="tab"] > div {
+  display: none;
+}
+#nd-page [role="tabpanel"] > figure {
+  border-radius: 0;
+}
+/* 見出しへ移動したときは、固定した見出しの帯の分も空ける（ヘッダーの分は scroll-padding-top） */
+#nd-page :is(h1, h2, h3, h4, h5, h6)[id] {
+  scroll-margin-top: calc(var(--fd-header-height, 0px) + var(--fd-toc-popover-height, 0px) + 1rem);
+}
+/* コードの色は、サイトのテーマ（color-scheme）で選ぶ。fumadocs-ui の指定は .dark クラスを前提にする */
+.shiki:not(.not-fumadocs-codeblock *) code span,
+code.shiki:not(.not-fumadocs-code *) span {
+  color: light-dark(var(--shiki-light), var(--shiki-dark));
 }
