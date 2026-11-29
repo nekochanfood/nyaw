@@ -27,6 +27,12 @@ setup.workspace = true
 kernel = { workspace = true, features = ["test-support"] }
 wrist.workspace = true
 updater.workspace = true
+# 更新のシナリオが、ループバックの一覧を取得元にする（update::fake）
+update = { workspace = true, features = ["test-support"] }
+
+# runtimes の配信の計測（NYAW_E2E_DESKTOP）で、XWayland のウィンドウを塗り替え続けて画面を動かす。
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = "0.13"
 
 # E2E on real runtimes. The launched runtime reads environment variables, so run it from a single-threaded custom main
 [[test]]

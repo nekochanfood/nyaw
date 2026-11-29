@@ -12,8 +12,8 @@
    - xkeyboard-config 由来の配列データベース（`Database`）を保持する。
    - 押下されたキースキャンコードから文字および修飾キー状態（`Stroke`）を算出する純粋な計算処理を担う。
    - 配列定義ファイルの走査にはディスク I/O を伴うため、プロセスで共有するデータベース（`shared`）を本サブシステムが保持する。UI は起動時に `preload` でバックグラウンドスレッドからの読み込みを始め、キーボードの表示時に `shared` を参照する。
-2. **OS 入力注入と IME 監視 (`crates/subsystems/os::keyboard`)**:
-   - OS 側で前面化されているアプリケーションのキーボード配列や IME 状態を監視する（`Watcher`）。
+2. **OS 入力注入と IME 監視 (`crates/subsystems/os::keyboard`。Linux の送信先は `crates/subsystems/desktop`)**:
+   - OS 側で前面化されているアプリケーションのキーボード配列や IME 状態を監視する（`Watcher`）。Linux では表示サーバーとの接続が要るため、`desktop` が送信先を実装し、配列データベースを使ってコンポジタの配列を特定する。
    - カーネルからの要求（`PanelCommand::TypeToOs`）に基づき、仮想キーストロークを OS 側へ直接注入する。
 3. **キーボード UI とルーティング (`crates/ui::keyboard`)**:
    - 仮想キーボードパネル（`KeyboardView`）の描画と、入力先パネルへのルーティング（`InputRouting`）を行う。

@@ -21,6 +21,7 @@ pub struct Controller {
     input: Receiver<Input>,
     stop: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
+    rejected: Arc<AtomicBool>,
     min_interval: Arc<AtomicU64>,
     cursor: Arc<Mutex<Option<Arc<Cursor>>>>,
     popups: Arc<Mutex<Arc<[Popup]>>>,
@@ -39,6 +40,7 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
     let update = Arc::new(Mutex::new(None));
     let stop = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(false));
+    let rejected = Arc::new(AtomicBool::new(false));
     let min_interval = Arc::new(AtomicU64::new(0));
     let cursor = Arc::new(Mutex::new(None));
     let popups = Arc::new(Mutex::new(Arc::from([])));
@@ -49,8 +51,10 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
             input: tx,
             stop: stop.clone(),
             paused: paused.clone(),
+            rejected: rejected.clone(),
             min_interval: min_interval.clone(),
             cursor: cursor.clone(),
+            pointer: Arc::new(Mutex::new(None)),
             popups: popups.clone(),
             window,
         },
@@ -59,6 +63,7 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
             input: rx,
             stop,
             paused,
+            rejected,
             min_interval,
             cursor,
             popups,
@@ -124,6 +129,10 @@ impl Controller {
     }
     pub fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
+    }
+    /// 貸し出した画像を取り込めなかったと伝えられたか（[`Stream::reject_external`]）。
+    pub fn external_rejected(&self) -> bool {
+        self.rejected.load(Ordering::Acquire)
     }
     /// キャプチャの一時停止が要求されているか（[`Stream::set_paused`]）。
     pub fn paused(&self) -> bool {

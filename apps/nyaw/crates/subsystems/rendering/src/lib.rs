@@ -4,7 +4,17 @@
 #[cfg(feature = "gpui")]
 pub mod gpui;
 
-use vr::{Device, OverlayId, Pose, VrBackend, VrError};
+use std::sync::Arc;
+
+use vr::{Device, ExternalImage, OverlayId, Pose, VrBackend, VrError};
+
+/// 最後に届いた画像。
+#[derive(Debug, Clone, PartialEq)]
+enum Texture {
+    Pixels(u32, u32, Vec<u8>),
+    /// 表示サーバーの画像（[`Surface::store_external`]）。書き込み元のバッファを占有しないよう、送信後は保持しない。
+    External(u32, u32, Option<Arc<ExternalImage>>),
+}
 
 /// ランタイム上の描画先。最後の画像と送信済み状態、解放状態を保持する。
 #[derive(Debug, Clone, PartialEq)]
@@ -12,7 +22,7 @@ pub struct Surface {
     id: OverlayId,
     /// ランタイムのオーバーレイのキー（[`Self::restore`] で作り直すときに使う）。
     key: String,
-    texture: Option<(u32, u32, Vec<u8>)>,
+    texture: Option<Texture>,
     released: bool,
     /// ランタイム側のオーバーレイのみを破棄済み（[`Self::park`]）。画像・描画順は保持したまま。
     parked: bool,
@@ -58,7 +68,9 @@ impl Surface {
 
     /// 最後に受け取った画像の画素数。
     pub fn texture_size(&self) -> Option<(u32, u32)> {
-        self.texture.as_ref().map(|(w, h, _)| (*w, *h))
+        self.texture.as_ref().map(|texture| match texture {
+            Texture::Pixels(w, h, _) | Texture::External(w, h, _) => (*w, *h),
+        })
     }
 
     /// ランタイム側のオーバーレイを解放済み（[`Self::park`]）。
@@ -117,7 +129,9 @@ impl Surface {
     /// 送るたびに確保すると、ページフォールトで転送が遅くなる）。
     pub fn store(&mut self, width: u32, height: u32, rgba: &[u8]) {
         match &mut self.texture {
-            Some((w, h, buf)) if (*w, *h, buf.len()) == (width, height, rgba.len()) => {
+            Some(Texture::Pixels(w, h, buf))
+                if (*w, *h, buf.len()) == (width, height, rgba.len()) =>
+            {
                 buf.copy_from_slice(rgba);
             }
             _ => self.store_owned(width, height, rgba.to_vec()),
@@ -133,7 +147,17 @@ impl Surface {
         );
         // park 中も保持する（再作成時に送信する）。
         if !self.released {
-            self.texture = Some((width, height, rgba));
+            self.texture = Some(Texture::Pixels(width, height, rgba));
+        }
+    }
+
+    /// 表示サーバーの画像を次の [`Self::present`] で GPU へ取り込ませる。取り込んだ後は保持しないため、不透明度・明るさを
+    /// ランタイムが合成できない場合も画素は加工しない。
+    // ponytail: 取り込んだ画像は減衰・暗転の代替処理を受けない。OpenVR と color_scale_bias のある OpenXR は合成できる。
+    pub fn store_external(&mut self, image: Arc<ExternalImage>) {
+        if !self.released {
+            let (width, height) = (image.width(), image.height());
+            self.texture = Some(Texture::External(width, height, Some(image)));
         }
     }
 
@@ -216,9 +240,23 @@ impl Surface {
     /// 不透明度 API のないランタイムでは、加工前の画像から画素を減衰させる。
     /// `dim`（0 = そのまま 〜 1 = 真っ黒）は色のみを黒へ寄せ、透明度は変更しない。ランタイムが明るさを乗算可能であれば画素には触れない
     /// （フェード中に毎フレーム画素を再生成して送信すると詰まる）。乗算不可の場合のみ、変更時に画素を暗くして再送信する。
+    /// 表示サーバーの画像を取り込めなかった場合はログに記録する。
     pub fn present(&mut self, vr: &mut dyn VrBackend, opacity: f32, dim: f32, upload: bool) {
+        if let Err(error) = self.try_present(vr, opacity, dim, upload) {
+            logger::warn!("cannot import a desktop image", error = error);
+        }
+    }
+
+    /// [`Self::present`] と同じ処理を行い、表示サーバーの画像を取り込めなかった場合はエラーを返す。
+    pub fn try_present(
+        &mut self,
+        vr: &mut dyn VrBackend,
+        opacity: f32,
+        dim: f32,
+        upload: bool,
+    ) -> Result<(), VrError> {
         if !self.live() {
-            return;
+            return Ok(());
         }
         let native = vr.set_overlay_alpha(self.id, opacity);
         let tinted = vr.set_overlay_tint(self.id, 1.0 - dim);
@@ -226,9 +264,15 @@ impl Surface {
         let dim = if tinted { 0.0 } else { dim };
         self.dim = dim;
         if native && !upload {
-            return;
+            return Ok(());
         }
-        if let Some((width, height, rgba)) = &self.texture {
+        if let Some(Texture::External(_, _, pending)) = &mut self.texture {
+            return match pending.take() {
+                Some(image) => vr.submit_overlay_external(self.id, &image),
+                None => Ok(()),
+            };
+        }
+        if let Some(Texture::Pixels(width, height, rgba)) = &self.texture {
             let fade = if native { 1.0 } else { opacity };
             if fade == 1.0 && dim == 0.0 {
                 vr.submit_overlay_pixels(self.id, *width, *height, rgba);
@@ -253,6 +297,7 @@ impl Surface {
                 vr.submit_overlay_pixels(self.id, *width, *height, &faded);
             }
         }
+        Ok(())
     }
 }
 
@@ -261,14 +306,22 @@ mod tests {
     use super::*;
     use vr::{Vec3, mock::MockBackend};
 
+    /// 保持している画素と、その大きさ。
+    fn pixels(surface: &Surface) -> (u32, u32, &Vec<u8>) {
+        match surface.texture.as_ref() {
+            Some(Texture::Pixels(width, height, rgba)) => (*width, *height, rgba),
+            other => panic!("no pixels: {other:?}"),
+        }
+    }
+
     #[test]
     fn owned_pixels_are_kept_without_copying() {
         let mut vr = MockBackend::default();
         let mut surface = Surface::new(&mut vr, "owned", 1.0, Pose::IDENTITY).unwrap();
         let rgba = vec![7; 4];
-        let pixels = rgba.as_ptr();
+        let original = rgba.as_ptr();
         surface.store_owned(1, 1, rgba);
-        assert_eq!(surface.texture.as_ref().unwrap().2.as_ptr(), pixels);
+        assert_eq!(pixels(&surface).2.as_ptr(), original);
     }
 
     #[test]
@@ -276,15 +329,15 @@ mod tests {
         let mut vr = MockBackend::default();
         let mut surface = Surface::new(&mut vr, "reuse", 1.0, Pose::IDENTITY).unwrap();
         surface.store(2, 1, &[1; 8]);
-        let first = surface.texture.as_ref().unwrap().2.as_ptr();
+        let first = pixels(&surface).2.as_ptr();
         surface.store(2, 1, &[2; 8]);
-        let (_, _, pixels) = surface.texture.as_ref().unwrap();
-        assert_eq!((pixels.as_ptr(), pixels.as_slice()), (first, &[2; 8][..]));
+        let (_, _, rgba) = pixels(&surface);
+        assert_eq!((rgba.as_ptr(), rgba.as_slice()), (first, &[2; 8][..]));
         // 大きさが変われば確保し直し、前の大きいバッファは抱えない。
         surface.store(1, 1, &[3; 4]);
-        let (width, height, pixels) = surface.texture.as_ref().unwrap();
-        assert_eq!((*width, *height, pixels.as_slice()), (1, 1, &[3; 4][..]));
-        assert_eq!(pixels.capacity(), 4);
+        let (width, height, rgba) = pixels(&surface);
+        assert_eq!((width, height, rgba.as_slice()), (1, 1, &[3; 4][..]));
+        assert_eq!(rgba.capacity(), 4);
     }
 
     #[test]
@@ -361,6 +414,27 @@ mod tests {
                 [200, 100, 50, 128]
             );
         }
+    }
+
+    /// 取り込めなかった画像はエラーとして返し、保持しない（書き込み元へ返す）。
+    #[test]
+    fn a_rejected_external_image_is_reported_once_and_released() {
+        let mut vr = MockBackend {
+            import: Some(Default::default()),
+            reject_external: true,
+            ..Default::default()
+        };
+        let mut surface = Surface::new(&mut vr, "external", 1.0, Pose::IDENTITY).unwrap();
+        static PIXEL: [u8; 4] = [0; 4];
+        // SAFETY: `PIXEL` は書き換えず、プロセスの終了まで有効である。
+        let memory = unsafe { vr::HostMemory::new(PIXEL.as_ptr(), PIXEL.len(), 0, 4) };
+        let image =
+            ExternalImage::new(1, 1, vr::PixelFormat::Bgra, vr::Memory::Host(memory), || {});
+        let image = Arc::new(image.unwrap());
+        surface.store_external(image.clone());
+        assert!(surface.try_present(&mut vr, 1.0, 0.0, true).is_err());
+        assert_eq!(Arc::strong_count(&image), 1);
+        assert!(surface.try_present(&mut vr, 1.0, 0.0, true).is_ok());
     }
 
     #[test]

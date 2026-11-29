@@ -8,6 +8,8 @@ license.workspace = true
 glam.workspace = true
 logger.workspace = true
 os.workspace = true
+# 画面を取り込む側と受け渡す画像の型（再エクスポートする）
+pixels.workspace = true
 # OpenVR の C API。ビルド時に cmake と C++ コンパイラで openvr_api を静的リンクする。
 openvr_bindings = { version = "2.1.1", optional = true }
 # OpenXR。ローダーは cmake でビルドして静的リンクする（DLL の同梱が不要になる）。

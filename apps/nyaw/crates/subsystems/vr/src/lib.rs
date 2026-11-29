@@ -31,6 +31,7 @@ mod openxr;
 use std::fmt;
 
 pub use glam::{Mat3, Quat, Vec2, Vec3};
+pub use pixels::{ExternalImage, HostMemory, ImportFormats, Memory, PixelFormat};
 
 /// 頭がこの角度（ラジアン）を超えて見上げる・横に傾くと、仰臥姿勢とみなし始める（[`Pose::panel_up`]）。
 const LIE_START: f32 = 35.0 * std::f32::consts::PI / 180.0;
@@ -448,6 +449,21 @@ pub trait VrBackend {
     fn set_overlay_sort(&mut self, id: OverlayId, order: u32);
     /// RGBA8、行間にパディングなし。
     fn submit_overlay_pixels(&mut self, id: OverlayId, width: u32, height: u32, rgba: &[u8]);
+    /// [`submit_overlay_external`](Self::submit_overlay_external) で取り込める画像。取り込めなければ `None`
+    /// （呼び出し側は RGBA を [`submit_overlay_pixels`](Self::submit_overlay_pixels) で送る）。
+    fn import_formats(&self) -> Option<ImportFormats> {
+        None
+    }
+    /// 表示サーバーの画像を GPU 上で取り込み、RGBA に並べ替えて表示する。`image` は GPU が読み終えるまで保持する。
+    /// [`import_formats`](Self::import_formats) の形式でも取り込めないことがある。その場合はエラーを返し、呼び出し側は
+    /// RGBA の経路へ切り替える。
+    fn submit_overlay_external(
+        &mut self,
+        _id: OverlayId,
+        _image: &std::sync::Arc<ExternalImage>,
+    ) -> Result<(), VrError> {
+        Err(VrError::NotImplemented(self.runtime()))
+    }
     /// オーバーレイを破棄してリソースを返却する。以降 `id` は使用しない。閉じたパネルが蓄積しないよう、既定は何もしない。
     fn destroy_overlay(&mut self, _id: OverlayId) {}
     /// 直前の [`poll`](Self::poll) でランタイムがアプリのスレッドで合成・表示に要した時間（待機は含まない）。
@@ -530,6 +546,16 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     }
     fn submit_overlay_pixels(&mut self, id: OverlayId, width: u32, height: u32, rgba: &[u8]) {
         (**self).submit_overlay_pixels(id, width, height, rgba)
+    }
+    fn import_formats(&self) -> Option<ImportFormats> {
+        (**self).import_formats()
+    }
+    fn submit_overlay_external(
+        &mut self,
+        id: OverlayId,
+        image: &std::sync::Arc<ExternalImage>,
+    ) -> Result<(), VrError> {
+        (**self).submit_overlay_external(id, image)
     }
     fn destroy_overlay(&mut self, id: OverlayId) {
         (**self).destroy_overlay(id)

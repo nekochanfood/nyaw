@@ -140,6 +140,7 @@ impl Backend for Listener {
                 app_name,
                 texts,
                 arrived: arrived.min(SystemTime::now()),
+                revision: 0,
             });
             self.notes.insert(id, note);
         }

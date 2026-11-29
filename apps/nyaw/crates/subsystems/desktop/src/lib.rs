@@ -1,5 +1,6 @@
 //! デスクトップの画面・ウィンドウ取得とポインタ入力。OS 資源と待ちはワーカーだけが所有する。
 
+use pixels::{ExternalImage, ImportFormats, PixelFormat};
 use std::{
     fmt,
     sync::{
@@ -24,10 +25,14 @@ pub struct Capabilities {
 pub fn capabilities() -> Capabilities {
     #[cfg(windows)]
     return windows::CAPABILITIES;
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return linux::CAPABILITIES;
+    #[cfg(not(any(windows, target_os = "linux")))]
     Capabilities::default()
 }
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(any(test, feature = "test-support"))]
 pub mod mock;
 #[cfg(windows)]
@@ -155,17 +160,23 @@ pub enum Reason {
     InvalidBounds,
     /// グラフィックスの処理で失敗した。
     Graphics,
+    /// 画面の共有を OS の確認画面で拒否された（Linux の xdg-desktop-portal）。
+    Denied,
+    /// OS の確認画面で、この画面が共有の対象に選ばれなかった。
+    NotShared,
     /// 上のどれでもない。
     Other,
 }
 
 impl Reason {
-    pub const ALL: [Reason; 6] = [
+    pub const ALL: [Reason; 8] = [
         Reason::WindowUnavailable,
         Reason::Unsupported,
         Reason::NoPixels,
         Reason::InvalidBounds,
         Reason::Graphics,
+        Reason::Denied,
+        Reason::NotShared,
         Reason::Other,
     ];
 }
@@ -181,6 +192,10 @@ pub mod failure {
     pub const D3D_CONTEXT: &str = "D3D11 context missing";
     pub const D3D_STAGING: &str = "D3D11 staging texture missing";
     pub const INVALID_TEXTURE: &str = "invalid mapped desktop texture";
+    pub const NO_DISPLAY_SERVER: &str = "no X11 or Wayland display server to capture";
+    pub const UNSUPPORTED_FORMAT: &str = "the screen's pixel format is not supported";
+    pub const DENIED: &str = "screen sharing was not allowed";
+    pub const NOT_SHARED: &str = "this screen was not chosen for sharing";
 }
 
 impl Error {
@@ -188,7 +203,9 @@ impl Error {
         use failure::*;
         match self.0.as_str() {
             WINDOW_HIDDEN | WINDOW_MINIMIZED => Reason::WindowUnavailable,
-            UNSUPPORTED => Reason::Unsupported,
+            UNSUPPORTED | NO_DISPLAY_SERVER | UNSUPPORTED_FORMAT => Reason::Unsupported,
+            DENIED => Reason::Denied,
+            NOT_SHARED => Reason::NotShared,
             NO_PIXELS => Reason::NoPixels,
             INVALID_BOUNDS => Reason::InvalidBounds,
             D3D_DEVICE | D3D_CONTEXT | D3D_STAGING | INVALID_TEXTURE => Reason::Graphics,
@@ -200,17 +217,29 @@ impl Error {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     Starting,
+    /// OS の確認画面で、画面の共有の許可を待っている（Linux の xdg-desktop-portal）。許可されれば、そのまま
+    /// [`Status::Starting`] を経て配信が始まる。
+    Permission,
     Streaming,
     Minimized,
     Closed,
     Failed(Error),
 }
 
+/// [`Frame`] の画素。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pixels {
+    /// RGBA（事前乗算済み。行間にパディングなし）。
+    Rgba(Vec<u8>),
+    /// ランタイムの GPU へ直接取り込む表示サーバーの画像（[`Stream::start_with`] で取り込める形式を渡した場合）。
+    External(Arc<ExternalImage>),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
+    pub pixels: Pixels,
     /// OS が画面を取り込んだ時刻。不明であれば受信時刻。遅延の計測に使用する。
     pub captured: Instant,
     /// ワーカーで GPU から読み出して並べ替えるのに要した時間。
@@ -229,15 +258,47 @@ impl Frame {
         Ok(Self {
             width,
             height,
-            rgba,
+            pixels: Pixels::Rgba(rgba),
             captured: Instant::now(),
             cost: Duration::ZERO,
         })
     }
 
+    /// 表示サーバーの画像をそのまま渡すフレーム。
+    pub fn external(image: ExternalImage) -> Self {
+        Self {
+            width: image.width(),
+            height: image.height(),
+            pixels: Pixels::External(Arc::new(image)),
+            captured: Instant::now(),
+            cost: Duration::ZERO,
+        }
+    }
+
+    /// RGBA の画素。表示サーバーの画像をそのまま渡すフレームは `None`。
+    pub fn rgba(&self) -> Option<&[u8]> {
+        match &self.pixels {
+            Pixels::Rgba(rgba) => Some(rgba),
+            Pixels::External(_) => None,
+        }
+    }
+
     /// GPU の行パディングを取り除き、事前乗算済み BGRA を RGBA にする。
     // shortcut: 画像転送は CPU 経由。大きな画面の転送が律速になったら GPU の共有テクスチャへ置き換える。
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn from_bgra(width: u32, height: u32, stride: usize, data: &[u8]) -> Result<Self, Error> {
+        Self::from_pixels(width, height, stride, data, PixelFormat::Bgra)
+    }
+
+    /// 行パディングを取り除き、`format` の画素を RGBA にする。透明度の無い形式は不透明にする。
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+    fn from_pixels(
+        width: u32,
+        height: u32,
+        stride: usize,
+        data: &[u8],
+        format: PixelFormat,
+    ) -> Result<Self, Error> {
         let row = (width as usize)
             .checked_mul(4)
             .ok_or_else(|| Error("frame overflow".into()))?;
@@ -251,6 +312,8 @@ impl Frame {
         if width == 0 || height == 0 || stride < row || required.is_none_or(|n| data.len() < n) {
             return Err(Error("invalid desktop frame stride or buffer".into()));
         }
+        let alpha = if format.opaque() { 0xff00_0000 } else { 0 };
+        let swap = format.bgr();
         // 1 画素を u32 として並べ替え、コピーと同じ 1 回の走査で済ませる（バイト単位の入れ替えはベクトル化されず 3 倍遅い）。
         let mut rgba = vec![0; size];
         for (y, dst) in rgba.chunks_exact_mut(row).enumerate() {
@@ -262,7 +325,12 @@ impl Frame {
                 .zip(src.as_chunks::<4>().0)
             {
                 let x = u32::from_le_bytes(*s);
-                *d = (x & 0xff00_ff00 | (x >> 16) & 0xff | (x & 0xff) << 16).to_le_bytes();
+                let x = if swap {
+                    x & 0xff00_ff00 | (x >> 16) & 0xff | (x & 0xff) << 16
+                } else {
+                    x
+                };
+                *d = (x | alpha).to_le_bytes();
             }
         }
         Self::new(width, height, rgba)
@@ -327,7 +395,9 @@ impl Sources {
             .spawn(move || {
                 #[cfg(windows)]
                 let result = windows::sources();
-                #[cfg(not(windows))]
+                #[cfg(target_os = "linux")]
+                let result = linux::sources();
+                #[cfg(not(any(windows, target_os = "linux")))]
                 let result = Err(Error(
                     "desktop capture is not available on this platform yet".into(),
                 ));
@@ -389,7 +459,7 @@ impl InstalledApps {
                 #[cfg(windows)]
                 let result = windows::installed_apps();
                 #[cfg(not(windows))]
-                let result = Err(Error(
+                let result: Result<Vec<InstalledApp>, Error> = Err(Error(
                     "listing apps is not available on this platform yet".into(),
                 ));
                 let _ = tx.send(result.map(|mut apps| {
@@ -425,13 +495,28 @@ pub fn app_icon(id: &str) -> Option<Icon> {
 }
 
 /// アプリ（[`InstalledApp::id`] と同じ ID）の名前・実行ファイル名・アイコン。一覧（[`InstalledApps`]）に無いアプリは `None`。
-/// シェルに問い合わせて待機するため、フレームループでは呼び出さない。
+/// Linux では `.desktop` ファイルから引き、ファイル名に一致しなければ `StartupWMClass` か名前が `id` に一致するものを返す。
+/// シェルへの問い合わせやファイルの読み込みで待機するため、フレームループでは呼び出さない。
 pub fn installed_app(id: &str) -> Option<InstalledApp> {
     #[cfg(windows)]
     return windows::installed_app(id);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return linux::apps::installed_app(id);
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = id;
+        None
+    }
+}
+
+/// `.desktop` の `Icon` と同じ形式の値（画像の絶対パス、またはアイコン名）が指す画像（64px 以内）。Linux 以外では `None`。
+/// ファイルの読み込みで待機するため、フレームループでは呼び出さない。
+pub fn themed_icon(value: &str) -> Option<Icon> {
+    #[cfg(target_os = "linux")]
+    return linux::apps::themed_icon(value);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = value;
         None
     }
 }
@@ -449,6 +534,15 @@ pub fn launch(id: &str) -> Result<(), Error> {
     }
 }
 
+/// 仮想キーボードから OS の入力先へキーと文字列を送る監視役（`os::keyboard`）。Linux では表示サーバーとの接続
+/// （portal では画面の配信と同じセッション）を使って送るため、ここで作る。接続は監視のスレッドで最初に行う。
+pub fn os_keyboard() -> os::keyboard::Watcher {
+    #[cfg(target_os = "linux")]
+    return os::keyboard::Watcher::with_host(linux::keyboard());
+    #[cfg(not(target_os = "linux"))]
+    os::keyboard::Watcher::new()
+}
+
 /// `items` を、名前に `query` を含むもの（大文字小文字を区別しない）に絞る。空なら全部。
 pub fn matching<'a, T>(items: &'a [T], name: impl Fn(&T) -> &str, query: &str) -> Vec<&'a T> {
     let query = query.trim().to_lowercase();
@@ -458,6 +552,7 @@ pub fn matching<'a, T>(items: &'a [T], name: impl Fn(&T) -> &str, query: &str) -
         .collect()
 }
 
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 enum Input {
     Touch(Touch),
     Button(Touch, Button),
@@ -478,17 +573,32 @@ enum Input {
 struct Wake {
     tx: SyncSender<Input>,
     pending: Arc<AtomicBool>,
+    /// 配信の状態の出口（開始前に [`Self::ask`] で許可待ちを知らせる）。
+    update: Arc<Mutex<Option<Update>>>,
+    asked: Arc<AtomicBool>,
 }
 
 impl Wake {
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
     fn wake(&self) {
         if !self.pending.swap(true, Ordering::AcqRel) {
             let _ = self.tx.try_send(Input::Frame);
         }
     }
+
+    /// 取り込みを開始する前に、OS の確認画面で許可を待っていることを知らせる（[`Status::Permission`]）。
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    fn ask(&self) {
+        if !self.asked.swap(true, Ordering::AcqRel) {
+            *self.update.lock().unwrap() = Some(Update {
+                status: Status::Permission,
+                frame: None,
+            });
+        }
+    }
 }
 
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 trait Session {
     fn frame(&mut self) -> Result<Option<Frame>, Error>;
     /// 一時停止中（[`Stream::set_paused`]）と次の取得を待つ間に、`frame` の代わりに呼ぶ。読み戻さずに最新の画像だけ持ち、再開したらそれを返す。
@@ -522,9 +632,58 @@ trait Session {
     fn cursor(&mut self) -> Option<Arc<Cursor>> {
         None
     }
+    /// OS のポインタの位置（取り込み元の左上原点、0〜1。取り込み元の外や、表示サーバーが知らせなければ `None`）。
+    fn pointer(&mut self) -> Option<(f32, f32)> {
+        None
+    }
+
     /// 取得元の手前に出ているメニュー（[`Popup`]。手前のものから順に）。
     fn popups(&mut self) -> Vec<Popup> {
         Vec::new()
+    }
+}
+
+/// 型を消したセッション（Linux は方式ごとの実装を `Box<dyn Session>` にする）。[`Session`] にメソッドを追加したら、
+/// ここにも転送を加える（加えなければ、中身ではなく既定の実装が呼ばれる）。
+impl<S: Session + ?Sized> Session for Box<S> {
+    fn frame(&mut self) -> Result<Option<Frame>, Error> {
+        (**self).frame()
+    }
+    fn skip(&mut self) -> Result<(), Error> {
+        (**self).skip()
+    }
+    fn touch(&mut self, touch: Touch) -> Result<(), Error> {
+        (**self).touch(touch)
+    }
+    fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
+        (**self).button(touch, button)
+    }
+    fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
+        (**self).scroll(x, y, dx, dy)
+    }
+    fn heartbeat(&mut self) -> Result<(), Error> {
+        (**self).heartbeat()
+    }
+    fn focus(&mut self) -> Result<(), Error> {
+        (**self).focus()
+    }
+    fn minimize(&mut self) -> Result<(), Error> {
+        (**self).minimize()
+    }
+    fn minimized(&self) -> bool {
+        (**self).minimized()
+    }
+    fn closed(&self) -> bool {
+        (**self).closed()
+    }
+    fn cursor(&mut self) -> Option<Arc<Cursor>> {
+        (**self).cursor()
+    }
+    fn pointer(&mut self) -> Option<(f32, f32)> {
+        (**self).pointer()
+    }
+    fn popups(&mut self) -> Vec<Popup> {
+        (**self).popups()
     }
 }
 
@@ -535,9 +694,12 @@ pub struct Stream {
     input: SyncSender<Input>,
     stop: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
+    /// 貸し出した画像をランタイムが取り込めなかった（[`Self::reject_external`]）。
+    rejected: Arc<AtomicBool>,
     /// 取得の間隔の下限（ナノ秒。[`Self::set_min_interval`]）。
     min_interval: Arc<AtomicU64>,
     cursor: Arc<Mutex<Option<Arc<Cursor>>>>,
+    pointer: Arc<Mutex<Option<(f32, f32)>>>,
     popups: Arc<Mutex<Arc<[Popup]>>>,
     /// ウィンドウを映しているとき、そのウィンドウ（OS のウィンドウ識別子）。画面や特定できないものは `None`。
     window: Option<u64>,
@@ -554,8 +716,25 @@ impl Stream {
     }
 
     pub fn start_at(source: Source, frame_rate: u32) -> Result<Self, Error> {
+        Self::start_with(source, frame_rate, None)
+    }
+
+    /// `import` はランタイムが GPU へ直接取り込める画像（`vr::VrBackend::import_formats`）。取り込めるものは
+    /// [`Pixels::External`] で渡し、それ以外は RGBA に並べ替えて渡す。取り込みに失敗した場合は
+    /// [`Self::reject_external`] を呼び出す。
+    pub fn start_with(
+        source: Source,
+        frame_rate: u32,
+        import: Option<ImportFormats>,
+    ) -> Result<Self, Error> {
+        #[cfg(target_os = "linux")]
+        return Self::spawn_lending(frame_rate, move |_, wake, lend| {
+            linux::open(source.clone(), wake, import.clone().filter(|_| lend))
+        });
+        // ponytail: Windows は WGC の画像を CPU へ読み戻す。共有テクスチャで渡すなら import を使う。
         #[cfg(windows)]
         {
+            let _ = import;
             let window = (source.kind == SourceKind::Window && source.concrete())
                 .then_some(source.target as usize as u64);
             let mut stream = Self::spawn(frame_rate, move |_, wake| {
@@ -564,18 +743,44 @@ impl Stream {
             stream.window = window;
             Ok(stream)
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         {
-            let _ = (source, frame_rate);
+            let _ = (source, frame_rate, import);
             Err(Error(
                 "desktop capture is not available on this platform yet".into(),
             ))
         }
     }
 
+    /// 画像を貸し出さない取り込みを開始する（開き直さない）。
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
     fn spawn<S: Session + 'static>(
         frame_rate: u32,
         open: impl FnOnce(Arc<AtomicBool>, Wake) -> Result<S, Error> + Send + 'static,
+    ) -> Result<Self, Error> {
+        let mut open = Some(open);
+        Self::run(frame_rate, false, move |stop, wake, _| {
+            let open = open
+                .take()
+                .ok_or_else(|| Error("desktop session cannot be reopened".into()))?;
+            open(stop, wake)
+        })
+    }
+
+    /// 画像を貸し出す取り込みを開始する。`open` の最後の引数は、貸し出してよいかを示す。[`Self::reject_external`] の後は、
+    /// 貸し出さない指定で開き直す。
+    #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+    fn spawn_lending<S: Session + 'static>(
+        frame_rate: u32,
+        open: impl FnMut(Arc<AtomicBool>, Wake, bool) -> Result<S, Error> + Send + 'static,
+    ) -> Result<Self, Error> {
+        Self::run(frame_rate, true, open)
+    }
+
+    fn run<S: Session + 'static>(
+        frame_rate: u32,
+        mut lending: bool,
+        mut open: impl FnMut(Arc<AtomicBool>, Wake, bool) -> Result<S, Error> + Send + 'static,
     ) -> Result<Self, Error> {
         if !(1..=MAX_FRAME_RATE).contains(&frame_rate) {
             return Err(Error(format!(
@@ -592,14 +797,20 @@ impl Stream {
         let stop = Arc::new(AtomicBool::new(false));
         let paused = Arc::new(AtomicBool::new(false));
         let pausing = paused.clone();
+        let rejected = Arc::new(AtomicBool::new(false));
+        let rejecting = rejected.clone();
         let cursor = Arc::new(Mutex::new(None));
         let cursor_out = cursor.clone();
+        let pointer = Arc::new(Mutex::new(None));
+        let pointer_out = pointer.clone();
         let popups = Arc::new(Mutex::new(Arc::from([])));
         let popups_out = popups.clone();
         let (input, rx) = mpsc::sync_channel(64);
         let wake = Wake {
             tx: input.clone(),
             pending: Arc::new(AtomicBool::new(false)),
+            update: update.clone(),
+            asked: Arc::new(AtomicBool::new(false)),
         };
         let output = update.clone();
         let stopping = stop.clone();
@@ -607,7 +818,14 @@ impl Stream {
             .name("desktop-stream".into())
             .spawn(move || {
                 let result = (|| {
-                    let mut session = open(stopping.clone(), wake.clone())?;
+                    let mut session = open(stopping.clone(), wake.clone(), lending)?;
+                    // 許可されたら、最初の画像が届くまでは開始中に戻す。
+                    if wake.asked.load(Ordering::Acquire) {
+                        *output.lock().unwrap() = Some(Update {
+                            status: Status::Starting,
+                            frame: None,
+                        });
+                    }
                     let mut next_frame = Instant::now();
                     let mut inputs: Vec<Input> = Vec::new();
                     let mut minimized = false;
@@ -615,6 +833,13 @@ impl Stream {
                     let mut shown_popups: Arc<[Popup]> = Arc::from([]);
                     let mut next_popups = Instant::now();
                     while !stopping.load(Ordering::Acquire) {
+                        if lending && rejecting.load(Ordering::Acquire) {
+                            lending = false;
+                            wake.pending.store(false, Ordering::Release);
+                            // 代入の前に開くため、前の取り込みは次を開いてから閉じる。
+                            session = open(stopping.clone(), wake.clone(), lending)?;
+                            next_frame = Instant::now();
+                        }
                         let floor = Duration::from_nanos(floor.load(Ordering::Relaxed));
                         let interval = rate_interval.max(floor);
                         if session.minimized() {
@@ -667,6 +892,7 @@ impl Stream {
                             shown = now_cursor;
                             *cursor_out.lock().unwrap() = shown.clone();
                         }
+                        *pointer_out.lock().unwrap() = session.pointer();
                         if session.minimized() {
                             minimized = true;
                             break;
@@ -708,6 +934,7 @@ impl Stream {
                     Ok::<_, Error>(minimized)
                 })();
                 *cursor_out.lock().unwrap() = None;
+                *pointer_out.lock().unwrap() = None;
                 *popups_out.lock().unwrap() = Arc::from([]);
                 *output.lock().unwrap() = Some(Update {
                     status: match result {
@@ -724,8 +951,10 @@ impl Stream {
             input,
             stop,
             paused,
+            rejected,
             min_interval,
             cursor,
+            pointer,
             popups,
             window: None,
         })
@@ -734,6 +963,12 @@ impl Stream {
     /// 見えていない間は画像の取得（GPU からの読み戻し）を止める。入力と終了の検知は続ける。
     pub fn set_paused(&self, paused: bool) {
         self.paused.store(paused, Ordering::Release);
+    }
+
+    /// 貸し出した画像（[`Pixels::External`]）をランタイムが取り込めなかったことを伝える。ワーカーは取り込み先を開き直し、
+    /// 以後は RGBA で渡す。初めての通知であれば `true`。
+    pub fn reject_external(&self) -> bool {
+        !self.rejected.swap(true, Ordering::AcqRel)
     }
 
     /// 取得の間隔を `interval` より短くしない（開始時の上限 FPS の間隔のほうが長ければ、そちらに従う）。
@@ -750,6 +985,12 @@ impl Stream {
     /// 今の OS のカーソル（隠れている・取れなければ `None`）。
     pub fn cursor(&self) -> Option<Arc<Cursor>> {
         self.cursor.lock().ok()?.clone()
+    }
+
+    /// OS のポインタの位置（取り込み元の左上原点、0〜1）。取り込み元の外にある場合や、表示サーバーが位置を
+    /// 知らせない場合（Windows、wlroots）は `None`。
+    pub fn pointer(&self) -> Option<(f32, f32)> {
+        *self.pointer.lock().ok()?
     }
 
     /// 取得元の手前に出ているメニュー（[`Popup`]。手前のものから順に）。変わっていなければ同じ `Arc` を返す。
@@ -825,6 +1066,9 @@ mod tests {
         assert_eq!(reason(NO_PIXELS), Reason::NoPixels);
         assert_eq!(reason(INVALID_BOUNDS), Reason::InvalidBounds);
         assert_eq!(reason(D3D_STAGING), Reason::Graphics);
+        assert_eq!(reason(NO_DISPLAY_SERVER), Reason::Unsupported);
+        assert_eq!(reason(DENIED), Reason::Denied);
+        assert_eq!(reason(NOT_SHARED), Reason::NotShared);
         assert_eq!(reason("something else"), Reason::Other);
     }
 
@@ -926,7 +1170,7 @@ mod tests {
     fn converts_padded_bgra_and_preserves_premultiplied_alpha() {
         let frame =
             Frame::from_bgra(1, 2, 8, &[10, 20, 30, 40, 0, 0, 0, 0, 50, 60, 70, 80]).unwrap();
-        assert_eq!(frame.rgba, [30, 20, 10, 40, 70, 60, 50, 80]);
+        assert_eq!(frame.rgba().unwrap(), [30, 20, 10, 40, 70, 60, 50, 80]);
         for (w, h, stride, buf) in [
             (0, 1, 4, &[0; 4][..]),
             (1, 0, 4, &[][..]),
@@ -1051,6 +1295,155 @@ mod tests {
             thread::sleep(Duration::from_millis(2));
         }
         assert!((2..=8).contains(&frames), "{frames} frames in 600ms");
+    }
+
+    /// ランタイムが画像を取り込めなければ、取り込み先を開き直して以後は貸し出さない。開き直しは 1 回だけで、
+    /// 前の取り込みは次を開いてから閉じる（portal のセッションを閉じない）。
+    #[test]
+    fn a_rejected_image_reopens_the_session_without_lending() {
+        type Log = Arc<Mutex<Vec<String>>>;
+        struct Lender(bool, Log);
+        impl Session for Lender {
+            fn frame(&mut self) -> Result<Option<Frame>, Error> {
+                Ok(Some(Frame::new(1, 1, vec![u8::from(self.0); 4])?))
+            }
+            fn touch(&mut self, _: Touch) -> Result<(), Error> {
+                Ok(())
+            }
+        }
+        impl Drop for Lender {
+            fn drop(&mut self) {
+                self.1.lock().unwrap().push(format!("close {}", self.0));
+            }
+        }
+        let log = Log::default();
+        let opened = log.clone();
+        let stream = Stream::spawn_lending(MAX_FRAME_RATE, move |_, _, lend| {
+            opened.lock().unwrap().push(format!("open {lend}"));
+            Ok(Lender(lend, opened.clone()))
+        })
+        .unwrap();
+        let shows = |pixel: u8| {
+            stream
+                .poll()
+                .is_some_and(|u| u.frame.is_some_and(|f| f.rgba() == Some(&[pixel; 4])))
+        };
+        until(|| shows(1));
+        assert!(stream.reject_external(), "初めての通知");
+        assert!(!stream.reject_external());
+        until(|| shows(0));
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["open true", "open false", "close true"]
+        );
+    }
+
+    /// 型を消したセッション（`Box<dyn Session>`）は、すべてのメソッドを中身に転送する。
+    #[test]
+    fn a_boxed_session_forwards_every_method() {
+        #[derive(Default)]
+        struct All(Arc<Mutex<Vec<&'static str>>>);
+        impl All {
+            fn called(&self, name: &'static str) {
+                self.0.lock().unwrap().push(name);
+            }
+        }
+        impl Session for All {
+            fn frame(&mut self) -> Result<Option<Frame>, Error> {
+                self.called("frame");
+                Ok(None)
+            }
+            fn skip(&mut self) -> Result<(), Error> {
+                self.called("skip");
+                Ok(())
+            }
+            fn touch(&mut self, _: Touch) -> Result<(), Error> {
+                self.called("touch");
+                Ok(())
+            }
+            fn button(&mut self, _: Touch, _: Button) -> Result<(), Error> {
+                self.called("button");
+                Ok(())
+            }
+            fn scroll(&mut self, _: f32, _: f32, _: f32, _: f32) -> Result<(), Error> {
+                self.called("scroll");
+                Ok(())
+            }
+            fn heartbeat(&mut self) -> Result<(), Error> {
+                self.called("heartbeat");
+                Ok(())
+            }
+            fn focus(&mut self) -> Result<(), Error> {
+                self.called("focus");
+                Ok(())
+            }
+            fn minimize(&mut self) -> Result<(), Error> {
+                self.called("minimize");
+                Ok(())
+            }
+            fn minimized(&self) -> bool {
+                self.called("minimized");
+                true
+            }
+            fn closed(&self) -> bool {
+                self.called("closed");
+                true
+            }
+            fn cursor(&mut self) -> Option<Arc<Cursor>> {
+                self.called("cursor");
+                None
+            }
+            fn pointer(&mut self) -> Option<(f32, f32)> {
+                self.called("pointer");
+                None
+            }
+            fn popups(&mut self) -> Vec<Popup> {
+                self.called("popups");
+                Vec::new()
+            }
+        }
+        fn drive(mut s: impl Session) {
+            let touch = Touch {
+                id: 0,
+                phase: TouchPhase::Move,
+                x: 0.0,
+                y: 0.0,
+            };
+            s.frame().unwrap();
+            s.skip().unwrap();
+            s.touch(touch).unwrap();
+            s.button(touch, Button::Left).unwrap();
+            s.scroll(0.0, 0.0, 0.0, 0.0).unwrap();
+            s.heartbeat().unwrap();
+            s.focus().unwrap();
+            s.minimize().unwrap();
+            assert!(s.minimized() && s.closed());
+            s.cursor();
+            s.pointer();
+            s.popups();
+        }
+        let all = All::default();
+        let calls = all.0.clone();
+        let boxed: Box<dyn Session> = Box::new(all);
+        drive(boxed);
+        assert_eq!(
+            *calls.lock().unwrap(),
+            [
+                "frame",
+                "skip",
+                "touch",
+                "button",
+                "scroll",
+                "heartbeat",
+                "focus",
+                "minimize",
+                "minimized",
+                "closed",
+                "cursor",
+                "pointer",
+                "popups"
+            ]
+        );
     }
 
     #[test]
@@ -1214,6 +1607,36 @@ mod tests {
         });
     }
 
+    /// 開始前に OS の確認画面を待つ間は許可待ちを知らせ、許可されたら再試行なしで配信を始める。
+    #[test]
+    fn worker_reports_waiting_for_permission_then_streams_once_allowed() {
+        let (allow, allowed) = mpsc::sync_channel::<()>(1);
+        let (tx, _rx) = mpsc::sync_channel(4);
+        let stream = Stream::spawn(DEFAULT_FRAME_RATE, move |_, wake| {
+            wake.ask();
+            allowed.recv().unwrap();
+            Ok(Fake {
+                dropped: Arc::new(AtomicBool::new(false)),
+                input: tx,
+                frame: 0,
+            })
+        })
+        .unwrap();
+        until(|| {
+            stream
+                .poll()
+                .is_some_and(|u| u.status == Status::Permission)
+        });
+        thread::sleep(Duration::from_millis(50));
+        assert!(stream.poll().is_none(), "still waiting");
+        allow.send(()).unwrap();
+        until(|| {
+            stream
+                .poll()
+                .is_some_and(|u| u.status == Status::Streaming && u.frame.is_some())
+        });
+    }
+
     #[test]
     fn worker_reports_open_failure() {
         let stream = Stream::spawn::<Fake>(DEFAULT_FRAME_RATE, |_, _| {
@@ -1268,7 +1691,7 @@ mod tests {
         until(|| {
             stream
                 .poll()
-                .is_some_and(|u| u.frame.is_some_and(|f| f.rgba == [2; 4]))
+                .is_some_and(|u| u.frame.is_some_and(|f| f.rgba() == Some(&[2; 4])))
         });
     }
 

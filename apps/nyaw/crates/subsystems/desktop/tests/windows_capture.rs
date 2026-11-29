@@ -55,7 +55,7 @@ fn wgc_screen_produces_frames() {
     let frame = frame.unwrap();
     assert!(frame.width > 0 && frame.height > 0);
     assert_eq!(
-        frame.rgba.len(),
+        frame.rgba().unwrap().len(),
         frame.width as usize * frame.height as usize * 4
     );
 }
@@ -183,12 +183,12 @@ fn wgc_window_resize_native_touch_and_source_close() {
     });
     let first = first.unwrap();
     assert_eq!(
-        first.rgba.len(),
+        first.rgba().unwrap().len(),
         first.width as usize * first.height as usize * 4
     );
     let center = ((first.height / 2 * first.width + first.width / 2) * 4) as usize;
     assert_eq!(
-        &first.rgba[center..center + 4],
+        &first.rgba().unwrap()[center..center + 4],
         &[255; 4],
         "white test window captured as RGBA"
     );

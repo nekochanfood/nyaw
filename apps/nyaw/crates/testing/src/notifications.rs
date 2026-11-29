@@ -1,8 +1,9 @@
 use super::*;
 use kernel::subsystems::notifications::Outgoing;
 
-/// OS 通知のテスト画面。ボタン押下で Windows に実際の通知を送信し（PowerShell 名義）、受信した通知がトースト（HUD → 手首 →
-/// ダッシュボード）とクイック設定の一覧に表示される。リンク先はすべてこのリポジトリのページ（URL を確認してから開く）。
+/// OS 通知のテスト画面。ボタン押下で OS に実際の通知を送信し（送信元の名前は Windows では PowerShell、Linux では nyaw）、
+/// 受信した通知がトースト（HUD → 手首 → ダッシュボード）とクイック設定の一覧に表示される。リンク先はすべてこのリポジトリの
+/// ページ（URL を確認してから開く）。
 pub struct NotificationTest;
 
 /// ボタン押下時に開くページの URL。
@@ -117,7 +118,7 @@ mod tests {
     use super::*;
     use gpui::{Modifiers, TestAppContext};
 
-    /// ボタン押下で Windows への通知送信を要求する（バースト 3 件なら 3 通知）。リンク先は Web ページのみ（アプリは起動しない）。
+    /// ボタン押下で OS への通知送信を要求する（バースト 3 件なら 3 通知）。リンク先は Web ページのみ（アプリは起動しない）。
     #[gpui::test]
     fn buttons_send_test_notifications(cx: &mut TestAppContext) {
         let (_view, cx) = cx.add_window_view(|_, _| NotificationTest);

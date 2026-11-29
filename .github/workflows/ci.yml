@@ -29,6 +29,10 @@ env:
   # Clippy とワークスペースのテストは空間音響（phonon）を使用しないため、Steam Audio SDK（約180MB）のダウンロードを抑止する。
   # Steam Audio を読み込むテストは、test ジョブの専用のステップで指定を外して実行する
   NYAW_SKIP_PHONON: "1"
+  # Linux のビルドに必要な開発パッケージ（ランナーに含まれる cmake、C++ コンパイラ、pkg-config は除く）。
+  # libx11-dev は OpenXR ローダーの cmake 構成、libclang-dev は PipeWire のバインディング生成に使用する
+  LINUX_PACKAGES: >-
+    libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev libpipewire-0.3-dev libx11-dev libxkbcommon-dev
 
 # Rust のバージョンは各ワークフローの dtolnay/rust-toolchain で固定する（prepare-release.yml と release.yml も同じ値にする）。
 # rust-cache のキーには Rust のバージョンが含まれ、キャッシュは main でしか保存しない。stable を指定すると、
@@ -74,16 +78,24 @@ jobs:
       - run: cargo fmt --all --check
 
   # Clippy による静的解析。PR 作成・更新時および main への push 時のみ実行
+  # OS ごとの実装（#[cfg] で分岐するコード）はその OS でしかコンパイルされないため、Windows と Linux の両方で実行する
   clippy:
     # ドラフト状態の PR では実行をスキップ（ready_for_review 時に自動実行）
     needs: changes
     timeout-minutes: 45
     if: needs.changes.outputs.nyaw == 'true' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.ref == 'refs/heads/main')
-    runs-on: windows-latest
+    strategy:
+      # 片方の OS が失敗しても、もう片方の結果は出す
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -105,14 +117,27 @@ jobs:
       inputs.release || (needs.changes.outputs.nyaw == 'true' &&
       (github.event_name != 'pull_request' ||
       (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true')))
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     env:
-      # テストバイナリごとのデバッグシンボル（PDB）生成とリンク負荷を抑制するため無効化（パニック箇所の行番号は保持される）
+      # テストバイナリごとのデバッグシンボル生成とリンク負荷を抑制するため無効化（パニック箇所の行番号は保持される）
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # mesa-vulkan-drivers は GPU のないランナーで描画テストを動かすソフトウェア実装（lavapipe）。
+      # dbus は media のテストが起動する dbus-daemon。
+      # XDG_RUNTIME_DIR は wlroots のテストが Wayland のソケットを置く場所（ランナーでの設定に依存しないよう指定する）
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES mesa-vulkan-drivers dbus
+          install -d -m 700 "$RUNNER_TEMP/xdg-runtime"
+          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg-runtime" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -131,18 +156,22 @@ jobs:
       - name: Test Steam Audio
         if: ${{ !cancelled() }}
         env:
-          NYAW_PHONON: ${{ github.workspace }}\apps\nyaw\target\debug\phonon.dll
+          NYAW_PHONON: ${{ format(runner.os == 'Windows' && '{0}\apps\nyaw\target\debug\phonon.dll' || '{0}/apps/nyaw/target/debug/libphonon.so', github.workspace) }}
         run: env -u NYAW_SKIP_PHONON cargo test --locked -p audio -- --ignored steam_audio
         shell: bash
-      # GPUI（vendor/gpui）と Windows のパネル描画（vendor/gpui_windows）はワークスペースに含まれないため個別に実行する
-      # （apps/nyaw/AGENT.md の「vendor のテスト」）。上のテストが失敗しても実行する
+      # GPUI（vendor/gpui）とパネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに
+      # 含まれないため個別に実行する（apps/nyaw/AGENT.md の「vendor のテスト」）。上のテストが失敗しても実行する
       - name: Test vendor/gpui
         if: ${{ !cancelled() }}
         timeout-minutes: 30
         run: bash ../../.github/scripts/vendor-tests.sh gpui
         shell: bash
+      - name: Test vendor/gpui_wgpu
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        timeout-minutes: 20
+        run: bash ../../.github/scripts/vendor-tests.sh gpui_wgpu
       - name: Test vendor/gpui_windows
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 20
         run: bash ../../.github/scripts/vendor-tests.sh gpui_windows
         shell: bash

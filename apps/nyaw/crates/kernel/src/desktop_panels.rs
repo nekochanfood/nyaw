@@ -1,5 +1,5 @@
 use super::*;
-use desktop::{Button, Status, Stream, Touch, TouchPhase};
+use desktop::{Button, Pixels, Status, Stream, Touch, TouchPhase};
 use std::time::{Duration, Instant};
 use subsystems::input::ClickButton;
 
@@ -225,8 +225,12 @@ impl<B: VrBackend> Kernel<B> {
     ) {
         if let Some(source) = source {
             let window = source.kind == desktop::SourceKind::Window;
-            match Stream::start_at(source.clone(), frame_rate)
-                .and_then(|stream| self.set_desktop_stream(panel, stream))
+            match Stream::start_with(
+                source.clone(),
+                frame_rate,
+                self.subsystems.backend.import_formats(),
+            )
+            .and_then(|stream| self.set_desktop_stream(panel, stream))
             {
                 Ok(()) => {
                     if let Some(p) = self.desktop_panels.get_mut(&panel) {
@@ -267,8 +271,12 @@ impl<B: VrBackend> Kernel<B> {
             .filter_map(|(&id, p)| Some((id, p.source.clone()?)))
             .collect();
         for (panel, source) in running {
-            match Stream::start_at(source.clone(), frame_rate)
-                .and_then(|stream| self.set_desktop_stream(panel, stream))
+            match Stream::start_with(
+                source.clone(),
+                frame_rate,
+                self.subsystems.backend.import_formats(),
+            )
+            .and_then(|stream| self.set_desktop_stream(panel, stream))
             {
                 Ok(()) => {
                     if let Some(p) = self.desktop_panels.get_mut(&panel) {
@@ -351,13 +359,31 @@ impl<B: VrBackend> Kernel<B> {
                 let started = Instant::now();
                 // 画素は 1 枚で数 MB あるので、取り込んだバッファをそのまま渡す。
                 let frame = Arc::unwrap_or_clone(frame);
-                self.overlay.submit_owned(
-                    &mut self.subsystems.backend,
-                    id,
-                    frame.width,
-                    frame.height,
-                    frame.rgba,
-                );
+                match frame.pixels {
+                    // 表示サーバーの画像は、ランタイムの GPU が直接取り込む（Linux）。取り込めなければ、
+                    // 配信に RGBA での受け渡しを求める。
+                    Pixels::External(image) => {
+                        let sent =
+                            self.overlay
+                                .submit_external(&mut self.subsystems.backend, id, image);
+                        if let Err(error) = sent
+                            && panel.stream.as_ref().is_some_and(Stream::reject_external)
+                        {
+                            logger::warn!(
+                                "cannot import a desktop image; switching to RGBA",
+                                panel = id,
+                                error = error
+                            );
+                        }
+                    }
+                    Pixels::Rgba(rgba) => self.overlay.submit_owned(
+                        &mut self.subsystems.backend,
+                        id,
+                        frame.width,
+                        frame.height,
+                        rgba,
+                    ),
+                }
                 let done = Instant::now();
                 panel.meter.add(
                     done.saturating_duration_since(frame.captured),
@@ -669,6 +695,71 @@ mod tests {
         kernel.tick();
         assert_eq!(kernel.panel(panel).size, Vec2::new(1.0, 2.0));
         assert_eq!(kernel.status(panel).desktop, Some(Status::Streaming));
+    }
+
+    /// 幅 `width`・高さ 1 の、共有メモリ上の BGRX の画像。
+    fn shared_image(
+        width: u32,
+        pixels: &'static [u8],
+        release: impl FnOnce() + Send + 'static,
+    ) -> vr::ExternalImage {
+        // SAFETY: `pixels` は書き換えず、プロセスの終了まで有効である。
+        let memory = unsafe { vr::HostMemory::new(pixels.as_ptr(), pixels.len(), 0, width * 4) };
+        let memory = vr::Memory::Host(memory);
+        vr::ExternalImage::new(width, 1, vr::PixelFormat::Bgrx, memory, release).unwrap()
+    }
+
+    /// 表示サーバーの画像は RGBA に並べ替えずランタイムへ渡し、ランタイムが手放したら書き込み元へ返す。
+    #[test]
+    fn external_frames_go_to_the_runtime_without_rgba() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (mut kernel, panel, control) = setup();
+        let returned = Arc::new(AtomicBool::new(false));
+        let flag = returned.clone();
+        let pixels: &'static [u8] =
+            Box::leak(vec![10, 20, 30, 0, 40, 50, 60, 0].into_boxed_slice());
+        let image = shared_image(2, pixels, move || flag.store(true, Ordering::Release));
+        kernel.subsystems.backend.import = Some(Default::default());
+        control.publish(Update {
+            status: Status::Streaming,
+            frame: Some(Arc::new(Frame::external(image))),
+        });
+        kernel.tick();
+        let overlay = &kernel.subsystems.backend.overlays[0];
+        assert_eq!(overlay.external_submissions, 1);
+        assert_eq!(
+            overlay.texture.as_ref().unwrap().rgba,
+            [30, 20, 10, 255, 60, 50, 40, 255]
+        );
+        assert_eq!(kernel.panel(panel).resolution, (2, 1));
+        assert!(
+            !returned.load(Ordering::Acquire),
+            "held while the GPU reads it"
+        );
+        kernel.subsystems.backend.held = None;
+        assert!(returned.load(Ordering::Acquire));
+    }
+
+    /// ランタイムが画像を取り込めなければ、配信に RGBA での受け渡しを求め、画像は書き込み元へ返す。
+    #[test]
+    fn a_rejected_external_frame_asks_the_stream_for_rgba() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (mut kernel, _, control) = setup();
+        let returned = Arc::new(AtomicBool::new(false));
+        let flag = returned.clone();
+        let pixels: &'static [u8] = &[0; 4];
+        let image = shared_image(1, pixels, move || flag.store(true, Ordering::Release));
+        kernel.subsystems.backend.import = Some(Default::default());
+        kernel.subsystems.backend.reject_external = true;
+        control.publish(Update {
+            status: Status::Streaming,
+            frame: Some(Arc::new(Frame::external(image))),
+        });
+        assert!(!control.external_rejected());
+        kernel.tick();
+        assert!(control.external_rejected());
+        assert!(returned.load(Ordering::Acquire));
+        assert!(!control.stopped(), "配信は続ける");
     }
 
     #[test]

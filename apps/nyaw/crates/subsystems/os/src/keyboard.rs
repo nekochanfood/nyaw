@@ -1,4 +1,5 @@
 //! フォアグラウンドのキー配列・IME 状態の監視と OS への入力送信。ディスク / IPC / ブロッキング処理は専用スレッドに閉じる。
+//! Linux の送信先は表示サーバーとの接続を要するため `desktop` が [`Host`] を実装し、ここは配列の検出だけを持つ。
 use std::{
     io,
     sync::{Arc, Mutex, mpsc},
@@ -6,9 +7,13 @@ use std::{
     time::Duration,
 };
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 #[path = "keyboard/windows.rs"]
 mod platform;
+#[cfg(target_os = "linux")]
+pub use linux::detect_layout;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
@@ -46,6 +51,7 @@ pub trait Host: Send + 'static {
     fn send(&mut self, output: Output) -> io::Result<()>;
 }
 
+#[cfg(windows)]
 impl Host for platform::Backend {
     fn settings(&mut self) -> Settings {
         self.settings()
@@ -60,6 +66,7 @@ pub struct Watcher {
     commands: mpsc::Sender<Command>,
 }
 
+#[cfg(windows)]
 impl Default for Watcher {
     fn default() -> Self {
         Self::new()
@@ -67,6 +74,8 @@ impl Default for Watcher {
 }
 
 impl Watcher {
+    /// OS の API を直接使う送信先（Windows）を監視する。
+    #[cfg(windows)]
     pub fn new() -> Self {
         Self::start(|| Box::new(platform::Backend::new()))
     }
