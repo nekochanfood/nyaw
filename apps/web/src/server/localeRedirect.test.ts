@@ -13,6 +13,23 @@ describe("localeRedirect", () => {
     expect(res?.headers.get("vary")).toContain("accept-language");
   });
 
+  it("国コードの jp は、日本語のパスへ訪問者の言語によらず転送する", () => {
+    for (const [from, to] of [
+      ["/jp", "/ja"],
+      ["/jp/docs", "/ja/docs"],
+      ["/jp/docs/installation?ref=x", "/ja/docs/installation?ref=x"],
+    ] as const) {
+      const res = get(from, { cookie: "locale=en" });
+      expect(res?.status, from).toBe(308);
+      expect(res?.headers.get("location"), from).toBe(to);
+    }
+  });
+
+  it("言語のないドキュメントのパスは、訪問者の言語へ転送する", () => {
+    const res = get("/docs/installation", { "accept-language": "ja" });
+    expect(res?.headers.get("location")).toBe("/ja/docs/installation");
+  });
+
   it("言語のないページも転送する", () => {
     expect(get("/download", { cookie: "locale=ja" })?.headers.get("location")).toBe("/ja/download");
   });

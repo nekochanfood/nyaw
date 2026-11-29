@@ -1,0 +1,87 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+import { source } from "@/docs/source";
+import { type Locale, locales } from "@/i18n/config";
+import { AMERICAN_SPELLING, SPACED_NUMBER, TOUCHING_LATIN } from "@/i18n/textRules";
+
+const root = fileURLToPath(new URL("../../content/docs/", import.meta.url));
+const files = (locale: Locale) =>
+  readdirSync(root + locale, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(mdx|json)$/.test(file))
+    .sort();
+const pages = (locale: Locale) =>
+  files(locale)
+    .filter((file) => file.endsWith(".mdx"))
+    .map((file) => ({
+      file: `${locale}/${file}`,
+      text: readFileSync(`${root}${locale}/${file}`, "utf8"),
+    }));
+
+/** 本文として表示される文章の行。コード、リンクの URL、タグと frontmatter の名前は除く */
+function prose(mdx: string) {
+  return (
+    mdx
+      .replace(/^```[\s\S]*?^```/gm, "")
+      // コードは英字の 1 語とみなし、前後の半角スペースの規則を当てる
+      .replace(/`[^`\n]*`/g, "x")
+      .replace(/\]\([^)]*\)/g, "]")
+      // タグは、表示される title の値だけを残す
+      .replace(/<[A-Za-z/][^>]*?(?:title="([^"]*)")?[^>]*>/g, "$1")
+      .replace(/^(title|description): /gm, "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+  );
+}
+
+describe("ドキュメントの本文", () => {
+  it("すべての言語に同じファイルがある", () => {
+    for (const locale of locales) expect(files(locale), locale).toEqual(files("en"));
+  });
+
+  it("meta.json の pages はすべてのページを並べる", () => {
+    for (const locale of locales) {
+      const meta = JSON.parse(readFileSync(`${root}${locale}/meta.json`, "utf8"));
+      const names = pages(locale).map(({ file }) => file.slice(locale.length + 1, -".mdx".length));
+      expect([...meta.pages].sort(), locale).toEqual(names.sort());
+    }
+  });
+
+  it("サイト内のリンクは、同じ言語の存在するページを指す", () => {
+    for (const locale of locales) {
+      for (const { file, text } of pages(locale)) {
+        const links = [...text.matchAll(/(?:href="|\]\()(\/[^")#]*)/g)].map((m) => m[1] ?? "");
+        for (const link of links) {
+          const [, first, section, ...slugs] = link.split("/");
+          expect([first, section], `${file}: ${link}`).toEqual([locale, "docs"]);
+          expect(source.getPage(slugs, locale), `${file}: ${link}`).toBeDefined();
+        }
+      }
+    }
+  });
+
+  it("英語はイギリス英語の綴りで書く", () => {
+    for (const { file, text } of pages("en")) {
+      for (const line of prose(text)) expect(line, file).not.toMatch(AMERICAN_SPELLING);
+    }
+  });
+
+  it("日本語の和欧文の間には半角スペースを入れ、数字の前後には入れない", () => {
+    for (const { file, text } of pages("ja")) {
+      for (const line of prose(text)) {
+        expect(line, file).not.toMatch(TOUCHING_LATIN);
+        expect(line, file).not.toMatch(SPACED_NUMBER);
+      }
+    }
+  });
+
+  it("日本語の文の途中で改行しない", () => {
+    // 改行は表示では半角スペースになるので、日本語の文字どうしの間に空きができる
+    const japanese = String.raw`[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]`;
+    for (const { file, text } of pages("ja")) {
+      expect(text, file).not.toMatch(new RegExp(`${japanese}\n[ \t]*${japanese}`));
+    }
+  });
+});

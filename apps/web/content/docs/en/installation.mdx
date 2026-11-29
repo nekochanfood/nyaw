@@ -1,0 +1,40 @@
+---
+title: Installation
+description: Download nyaw and install it on Windows or Linux.
+---
+
+Download nyaw from [GitHub Releases](https://github.com/nekochanfood/nyaw/releases).
+
+## Windows
+
+Download `nyaw-<version>-setup.exe` and run it.
+
+## Linux
+
+Linux packages are for x86_64 and are included from version 2026.0.5, including its beta releases.
+Every package needs a GPU driver with Vulkan support.
+
+| File                                | For                | Requirement          | How to install and start                           |
+| ----------------------------------- | ------------------ | -------------------- | -------------------------------------------------- |
+| `nyaw-<version>-x86_64.AppImage`    | Any distribution   | glibc 2.36 or later  | Make it executable with `chmod +x` and run it      |
+| `nyaw-<version>-x86_64.tar.gz`      | Any distribution   | glibc 2.36 or later  | Extract it and run `nyaw/nyaw`                     |
+| `nyaw-<version>-amd64.deb`          | Debian, Ubuntu     | Debian 12 or later   | `sudo apt install ./nyaw-<version>-amd64.deb`      |
+| `nyaw-<version>-x86_64.rpm`         | Fedora and similar | Fedora 44 or later   | `sudo dnf install ./nyaw-<version>-x86_64.rpm`     |
+| `nyaw-<version>-x86_64.pkg.tar.zst` | Arch Linux         | An up-to-date system | `sudo pacman -U nyaw-<version>-x86_64.pkg.tar.zst` |
+
+### Libraries for AppImage and tar.gz
+
+The `deb`, `rpm` and `pkg.tar.zst` packages install their dependencies automatically. The `AppImage`
+and `tar.gz` packages need these libraries on your system:
+
+- ALSA
+- PipeWire
+- libxkbcommon
+- The Vulkan loader
+- libX11 and libXcursor
+- libwayland-client and libwayland-cursor
+
+<Callout type="info" title="AppImage and FUSE">
+  AppImage also needs FUSE. Where FUSE is not available, start it with the
+  `--appimage-extract-and-run` option.
+</Callout>

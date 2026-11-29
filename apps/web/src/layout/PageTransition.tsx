@@ -2,6 +2,7 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 import { animate, createTimeline } from "animejs";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
+import { isDocsPath } from "@/docs/path";
 import { isLocale } from "@/i18n/config";
 import { useLoadingDone } from "@/layout/Loading";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -11,8 +12,12 @@ import { scrollToTop } from "@/motion/useSmoothScroll";
 /** ページのフェードアウトとフェードインの時間（ms） */
 const FADE_MS = 400;
 
-/** 言語を除いたパス。言語だけが違う移動は同じページとみなし、フェードしない */
+/**
+ * 言語を除いたパス。言語だけが違う移動は同じページとみなし、フェードしない。ドキュメントの中の移動も
+ * 同じページとみなし、目次を出したまま本文だけを入れ替える
+ */
 const page = (pathname: string) => {
+  if (isDocsPath(pathname)) return "/docs";
   const [, first, ...rest] = pathname.split("/");
   return `/${(isLocale(first) ? rest : [first, ...rest]).filter(Boolean).join("/")}`;
 };
@@ -89,7 +94,15 @@ export function PageTransition({ children }: { children: ReactNode }) {
     let anim: ReturnType<typeof animate> | undefined;
     void waitSettled(router, abort.signal).then(() => {
       finishProgress.current();
-      anim = animate(el, { opacity: [0, 1], y: [40, 0], duration: FADE_MS, ease: "out(2)" });
+      anim = animate(el, {
+        opacity: [0, 1],
+        y: [40, 0],
+        duration: FADE_MS,
+        ease: "out(2)",
+        // transform が残ると、中の position: fixed（ドキュメントの狭い画面の目次）が画面ではなく
+        // ページを基準に置かれる
+        onComplete: () => el.style.removeProperty("transform"),
+      });
     });
     return () => {
       abort.abort();

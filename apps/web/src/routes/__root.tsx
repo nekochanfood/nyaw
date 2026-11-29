@@ -1,9 +1,17 @@
 /// <reference types="vite/client" />
-import { createRootRoute, HeadContent, Outlet, Scripts, useParams } from "@tanstack/react-router";
+import {
+  createRootRoute,
+  HeadContent,
+  Outlet,
+  Scripts,
+  useParams,
+  useRouterState,
+} from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 
 import iconDark from "@assets/logos/Logo_Mini_Dark.svg?url";
 import iconLight from "@assets/logos/Logo_Mini_Light.svg?url";
+import { isDocsPath } from "@/docs/path";
 import { defaultLocale, isLocale } from "@/i18n/config";
 import appCss from "@/styles.css?url";
 import { motionScript } from "@/motion/stage";
@@ -41,6 +49,11 @@ export const Route = createRootRoute({
 
 function Shell({ children }: { children: ReactNode }) {
   const { locale } = useParams({ strict: false });
+  // ドキュメントは目次と本文を横に並べるので、帯の内側を広げる（styles.css の --frame-max）。
+  // ページの入れ替え（PageTransition）と同じ場所を見て、次のページを描画するときに切り替える
+  const docs = useRouterState({
+    select: (s) => isDocsPath((s.resolvedLocation ?? s.location).pathname),
+  });
   useRipple();
   // 操作を受け付けられるようになった印。E2E テストはこれを待ってから操作する
   useEffect(() => {
@@ -48,7 +61,11 @@ function Shell({ children }: { children: ReactNode }) {
   }, []);
   return (
     // data-theme は描画の前に themeScript が付けるので、サーバーの HTML と食い違う
-    <html lang={isLocale(locale) ? locale : defaultLocale} suppressHydrationWarning>
+    <html
+      lang={isLocale(locale) ? locale : defaultLocale}
+      data-layout={docs ? "docs" : undefined}
+      suppressHydrationWarning
+    >
       <head>
         {/* oxlint-disable-next-line react/no-danger -- 保存したテーマを描画の前に反映する。中身は固定の文字列 */}
         <script dangerouslySetInnerHTML={{ __html: themeScript + motionScript }} />

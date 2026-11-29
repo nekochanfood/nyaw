@@ -1,0 +1,54 @@
+---
+title: ソースからのビルド
+description: ビルドに必要なツールを用意して、ソースコードから nyaw を起動します。
+---
+
+## 必要な環境
+
+- Rust（stable）
+- CMake
+- C++ コンパイラ
+
+<Callout type="info" title="Windows の CMake">
+  `cmake` に `PATH` が通っていない場合は、環境変数 `CMAKE` に `cmake.exe`
+  の絶対パスを指定してください。
+</Callout>
+
+### Linux の開発用パッケージ
+
+Linux では、Vulkan に対応した GPU ドライバと、次の開発用パッケージも用意します。
+
+```sh tab="Arch Linux"
+sudo pacman -S --needed pkgconf alsa-lib fontconfig libx11 curl unzip pipewire libxkbcommon clang
+```
+
+```sh tab="Debian / Ubuntu"
+sudo apt install pkg-config libasound2-dev libfontconfig1-dev libx11-dev curl unzip libpipewire-0.3-dev libxkbcommon-dev libclang-dev
+```
+
+## ビルドと起動
+
+```sh
+git clone https://github.com/nekochanfood/nyaw.git
+cd nyaw/apps/nyaw
+cargo run --release
+```
+
+### ランタイムの指定
+
+nyaw は VR ランタイムを自動で検出します。指定する場合は、`--` の後にオプションを渡します。
+
+```sh
+cargo run --release -- --novr
+```
+
+| オプション | 動作                                        |
+| ---------- | ------------------------------------------- |
+| `--openvr` | SteamVR（OpenVR）で起動します               |
+| `--openxr` | OpenXR で起動します                         |
+| `--novr`   | VR 機器を使わず、エミュレーターを起動します |
+
+<Callout type="info" title="OpenXR ランタイム">
+  OpenXR では、`XR_EXTX_overlay` に対応したランタイム（Monado など）が必要です。SteamVR
+  では、`--openxr` を指定しても OpenVR で接続します。
+</Callout>

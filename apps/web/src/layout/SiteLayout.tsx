@@ -1,3 +1,4 @@
+import { useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 
 import { useLocale, useT } from "@/i18n/index";
@@ -12,6 +13,12 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const t = useT("nav");
   const locale = useLocale();
   useSmoothScroll();
+  // ドキュメントのページは、本文の <main> と本文の位置（#nd-page）を fumadocs-ui が持つ。存在しないページは
+  // 含めない
+  const docsPage = useRouterState({
+    select: (s) => s.matches.some((m) => m.routeId === "/$locale/docs/$" && m.status === "success"),
+  });
+  const Main = docsPage ? "div" : "main";
   // ページを移っても <html> は描き直されないので、言語を切り替えたら合わせる
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -19,7 +26,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   return (
     <TooltipProvider delay={400}>
       <a
-        href="#main"
+        href={docsPage ? "#nd-page" : "#main"}
         className="fixed top-4 left-4 z-(--layer-top) -translate-y-24 rounded-full bg-neutral-text px-4 py-2 text-sm text-card focus:translate-y-0"
       >
         {t("skip")}
@@ -36,9 +43,9 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       */}
       <div className="frame-x flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]">
         <div aria-hidden className="edge-fade edge-fade-top" />
-        <main id="main" className="flex grow flex-col">
+        <Main id="main" className="flex grow flex-col">
           <PageTransition>{children}</PageTransition>
-        </main>
+        </Main>
         <div aria-hidden className="edge-fade edge-fade-bottom" />
       </div>
       <Footer />
