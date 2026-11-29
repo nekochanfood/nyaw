@@ -164,16 +164,13 @@ jobs:
       - if: env.BUILD == '1'
         run: rustup toolchain uninstall stable
       - if: env.BUILD == '1'
-        id: cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/nyaw
           # キャッシュ保存は main ブランチに限定
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # キャッシュヒット時は不要な再ビルドをスキップ
-      - if: env.BUILD == '1' && env.TAG == '' && steps.cache.outputs.cache-hit == 'true'
-        run: echo "BUILD=" >> "$GITHUB_ENV"
-      # ライセンス一覧生成のため、開発用依存パッケージを含む全ソースをオフラインビルド前に先行フェッチ
+      # main への push では、配布物を作らない場合もビルドする。リリースビルドの失敗をマージの時点で検出し、キャッシュも作成する。
+      # ライセンス一覧生成のため、開発用依存パッケージを含む全ソースをオフラインビルド前に先行フェッチする
       - if: env.BUILD == '1'
         run: cargo fetch --locked
       - if: env.BUILD == '1'
