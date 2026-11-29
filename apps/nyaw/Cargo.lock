@@ -2733,6 +2733,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "identity"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "kernel",
+]
+
+[[package]]
 name = "idna"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3750,6 +3757,7 @@ name = "nyaw"
 version = "2026.0.5-dev.0"
 dependencies = [
  "beam",
+ "identity",
  "kernel",
  "logger",
  "profiler",
@@ -5908,6 +5916,7 @@ dependencies = [
  "dashboard",
  "gpui",
  "guide",
+ "identity",
  "kernel",
  "logger",
  "minifb",

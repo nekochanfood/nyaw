@@ -21,6 +21,7 @@ use testkit::runtimes::{self, Kind, LaunchError};
 use testkit::{DesktopKit, Driver};
 
 fn main() -> ExitCode {
+    kernel::subsystems::os::set_app(identity::NYAW);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let run_ignored = args
         .iter()

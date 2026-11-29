@@ -10,6 +10,8 @@ use kernel::{Kernel, Setting, config, subsystems::os};
 use logger::{Level, Logger, StderrSink};
 
 fn main() -> ExitCode {
+    // 保存先やランタイムへの登録に使うため、ほかの処理より先に指定する。
+    os::set_app(identity::NYAW);
     // ロガーの初期化に先立ち出力先を確保する（事前に確保しないと初期ログが失われる）。
     if std::env::args().any(|a| a == "--console") {
         os::attach_console();
@@ -34,7 +36,7 @@ fn main() -> ExitCode {
     // novr はテスト用。リリースビルドでは VR ランタイムが見つからなくても自動的に novr へフォールバックせず、明示的な指定を必要とする。
     let Ok(kernel) = Kernel::boot(requested.as_deref(), config, cfg!(debug_assertions)) else {
         // コンソール非接続時にもユーザーへ通知するためダイアログを使用する。回避策は表示しない（novr を一般ユーザーに案内しない）。
-        os::error_dialog("nyaw", "ランタイムが見つかりませんでした");
+        os::error_dialog(identity::NYAW.name, "ランタイムが見つかりませんでした");
         return ExitCode::FAILURE;
     };
     if let Some(on) = args.steamvr_autostart {

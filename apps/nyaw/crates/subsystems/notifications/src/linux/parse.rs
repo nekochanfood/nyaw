@@ -6,8 +6,10 @@ use zbus::zvariant::{OwnedValue, Value};
 
 use crate::{ICON_PX, Image};
 
-/// 通知を送るアプリが nyaw のテスト通知に付ける、本文とボタンの URL のヒント（nyaw 自身の送信だけを信用する）。
-pub(super) const URLS_HINT: &str = "x-nyaw-urls";
+/// このアプリがテスト通知に付ける、本文とボタンの URL のヒントの名前（このアプリ自身の送信だけを信用する）。
+pub(super) fn urls_hint() -> String {
+    format!("x-{}-urls", os::app().id)
+}
 /// fdo の通知で、本文の押下を表すアクションの識別子。
 pub(super) const DEFAULT_KEY: &str = "default";
 /// 返信の文字を要求するアクション（KDE の拡張）。文字を入力できないため除外する。
@@ -51,7 +53,7 @@ pub(super) struct Content {
     pub(super) buttons: Vec<(String, Command)>,
     /// 通知センターに残さない通知（`transient` ヒント）。
     pub(super) transient: bool,
-    /// [`URLS_HINT`] の値。
+    /// [`urls_hint`] の値。
     pub(super) urls: Vec<String>,
 }
 
@@ -94,7 +96,10 @@ pub(super) fn notify(args: NotifyArgs<'_>) -> (Content, u32) {
             .iter()
             .find_map(|k| hints.get(k).and_then(image)),
         transient: hints.get("transient").is_some_and(truthy),
-        urls: hints.get(URLS_HINT).map(strings).unwrap_or_default(),
+        urls: hints
+            .get(urls_hint().as_str())
+            .map(strings)
+            .unwrap_or_default(),
         ..Content::default()
     };
     for &[key, label] in actions.as_chunks().0 {
@@ -393,7 +398,7 @@ mod tests {
                 ("desktop-entry", "org.example.Chat".into()),
                 ("image-path", "/tmp/avatar.png".into()),
                 ("transient", true.into()),
-                (URLS_HINT, vec!["https://example.com/"].into()),
+                (urls_hint().as_str(), vec!["https://example.com/"].into()),
             ],
             "<b>Hi</b> &amp; bye",
         ));

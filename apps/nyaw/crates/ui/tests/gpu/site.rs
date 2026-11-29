@@ -275,7 +275,8 @@ fn sharp(remote: &Sender<ui::Remote>) -> Vec<ui::Frame> {
 /// ウェブサイトでの呼び名。チュートリアルの案内と暗転の幕は書き出さない。
 fn role(quad: &Quad, moment: &str) -> Option<&'static str> {
     let (w, h, _) = quad.texture.as_ref()?;
-    if quad.key == "nyaw.veil" || (*w, *h) == dashboard::COACH_PX {
+    let veil = format!("{}.veil", kernel::subsystems::os::app().id);
+    if quad.key == veil || (*w, *h) == dashboard::COACH_PX {
         return None;
     }
     Some(if quad.width_m < 0.2 {

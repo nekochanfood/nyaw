@@ -662,7 +662,8 @@ pub(crate) fn open_panel(
 ) -> Option<(PanelId, AnyWindowHandle)> {
     let pose = spec.pose_for(kernel, index);
     let (size, resolution) = spec.size(kernel);
-    let panel = match kernel.add_panel(&format!("nyaw.panel.{index}"), pose, size, resolution) {
+    let key = format!("{}.panel.{index}", kernel::subsystems::os::app().id);
+    let panel = match kernel.add_panel(&key, pose, size, resolution) {
         Ok(p) => p,
         Err(e) => {
             logger::error!("cannot open panel", error = ?e);

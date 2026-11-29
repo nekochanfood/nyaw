@@ -513,7 +513,7 @@ fn run(
     let core = context.connect_fd_rc(fd, None)?;
     let stream = pw::stream::StreamRc::new(
         core,
-        "nyaw-desktop",
+        &format!("{}-desktop", os::app().id),
         pw::properties::properties! {
             *pw::keys::MEDIA_TYPE => "Video",
             *pw::keys::MEDIA_CATEGORY => "Capture",

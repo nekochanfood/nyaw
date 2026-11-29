@@ -153,25 +153,19 @@ fn search_dirs(user: Option<PathBuf>, system: Option<&str>) -> Vec<PathBuf> {
         .collect()
 }
 
-/// nyaw 自身の設定の保存先: `$XDG_CONFIG_HOME/nyaw`。開発版（debug ビルド）は、開発版で変更した設定や登録用のファイルが
-/// インストールしたリリース版のものと競合しないよう、`nyaw-dev` に分離する。
+/// アプリの設定の保存先: `$XDG_CONFIG_HOME/<識別子>`（開発版は [`crate::AppInfo::config_name`]）。
 pub fn config_dir() -> Option<PathBuf> {
-    let name = if cfg!(debug_assertions) {
-        "nyaw-dev"
-    } else {
-        "nyaw"
-    };
-    Some(xdg_config_home()?.join(name))
+    Some(xdg_config_home()?.join(crate::app().config_name()))
 }
 
-/// ユーザーのデータの保存先: `$XDG_DATA_HOME/nyaw`。
+/// ユーザーのデータの保存先: `$XDG_DATA_HOME/<識別子>`。
 pub fn data_dir() -> Option<PathBuf> {
-    Some(xdg_data_home()?.join("nyaw"))
+    Some(xdg_data_home()?.join(crate::app().id))
 }
 
-/// ログファイルの保存先: `$XDG_STATE_HOME/nyaw/logs`。
+/// ログファイルの保存先: `$XDG_STATE_HOME/<識別子>/logs`。
 pub fn log_dir() -> Option<PathBuf> {
-    Some(xdg_state_home()?.join("nyaw").join("logs"))
+    Some(xdg_state_home()?.join(crate::app().id).join("logs"))
 }
 
 /// SteamVR はインストール時に `$XDG_CONFIG_HOME/openvr/openvrpaths.vrpath` を書き出す。存在すれば OpenVR を利用できる。
@@ -270,9 +264,9 @@ mod tests {
     #[test]
     fn config_dir_is_namespaced() {
         let name = if cfg!(debug_assertions) {
-            "nyaw-dev"
+            "app-dev"
         } else {
-            "nyaw"
+            "app"
         };
         assert!(config_dir().unwrap().ends_with(name));
     }
@@ -282,7 +276,7 @@ mod tests {
         assert!(
             log_dir()
                 .unwrap()
-                .ends_with(std::path::Path::new("nyaw").join("logs"))
+                .ends_with(std::path::Path::new("app").join("logs"))
         );
     }
 }

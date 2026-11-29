@@ -1,0 +1,11 @@
+[package]
+name = "identity"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+# 更新の取得元（`AppInfo::repository`）はこのリポジトリとする
+repository.workspace = true
+
+# nyaw の識別情報。ブートと、実際のランタイムを使うテストが指定する
+[dependencies]
+kernel.workspace = true

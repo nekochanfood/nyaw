@@ -146,7 +146,7 @@ impl Shm {
             .max(rustix::param::page_size());
         let len = size.div_ceil(align) * align;
         let err = |what: &'static str| move |e: rustix::io::Errno| Error(format!("{what}: {e}"));
-        let fd = fs::memfd_create(c"nyaw-desktop", fs::MemfdFlags::CLOEXEC)
+        let fd = fs::memfd_create(c"desktop-frame", fs::MemfdFlags::CLOEXEC)
             .map_err(err("memfd_create"))?;
         fs::ftruncate(&fd, len as u64).map_err(err("ftruncate"))?;
         let ptr = unsafe {

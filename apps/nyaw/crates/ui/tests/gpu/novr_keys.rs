@@ -18,8 +18,6 @@ use kernel::{Kernel, Pose, Runtime};
 use testing::Testing;
 use ui::PanelSpec;
 
-/// The emulator window's title (`vr::novr`).
-const TITLE: &str = "nyaw (novr)";
 /// Double presses to send.
 const PRESSES: u32 = 40;
 /// Time between the key events of one double press (down, up, down, up).
@@ -88,7 +86,9 @@ fn double_presses(remote: &Sender<ui::Remote>) -> u32 {
 
 #[cfg(windows)]
 fn scenario(remote: &Sender<ui::Remote>) {
-    let title: Vec<u16> = TITLE.encode_utf16().chain([0]).collect();
+    // The emulator window's title (`vr::novr`).
+    let title = format!("{} (novr)", kernel::subsystems::os::app().name);
+    let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
     let deadline = Instant::now() + common::TIMEOUT;
     let hwnd = loop {
         let hwnd = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };

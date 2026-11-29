@@ -19,7 +19,7 @@ use testkit::{Driver, NoVrKit};
 fn on_updates(kit: &mut NoVrKit<'_, Settings>) -> bool {
     kit.read(|v| v.category == Category::General && v.pages == [Page::Update])
 }
-const INSTALLER: &str = "nyaw-2026.0.1-patch.2-setup.exe";
+const INSTALLER: &str = "app-2026.0.1-patch.2-setup.exe";
 const BODY: &[u8] = b"MZ fake installer";
 /// `BODY` の SHA-256（GitHub がアセットの `digest` として通知する値。ダイジェストのないリリースは提示しない）。
 const BODY_SHA256: &str = "9f7d203d2e9d47df255d63188d247ec305d7f3f9d40b9f1270574978cee3d1dd";
@@ -31,18 +31,18 @@ const BODY_SHA256: &str = "9f7d203d2e9d47df255d63188d247ec305d7f3f9d40b9f1270574
 fn github() -> updater::Feed {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let notes = "## What's Changed\\n* feat: updates by @someone in https://github.com/nekochanfood/nyaw/pull/83\\n* fix: **bold** and `code`\\n\\n<!-- nyaw-build: 655 -->";
+    let notes = "## What's Changed\\n* feat: updates by @someone in https://github.com/nekochanfood/nyaw/pull/83\\n* fix: **bold** and `code`\\n\\n<!-- app-build: 655 -->";
     let list = format!(
         r#"[
-          {{"tag_name":"v2026.0.2-beta.1","name":null,"body":"<!-- nyaw-build: 660 -->","draft":false,"prerelease":true,
+          {{"tag_name":"v2026.0.2-beta.1","name":null,"body":"<!-- app-build: 660 -->","draft":false,"prerelease":true,
             "published_at":null,"html_url":"https://github.com/nekochanfood/nyaw/releases/tag/v2026.0.2-beta.1",
-            "assets":[{{"name":"nyaw-2026.0.2-beta.1-setup.exe","size":1,"browser_download_url":"{base}/x","digest":"sha256:{BODY_SHA256}"}}]}},
+            "assets":[{{"name":"app-2026.0.2-beta.1-setup.exe","size":1,"browser_download_url":"{base}/x","digest":"sha256:{BODY_SHA256}"}}]}},
           {{"tag_name":"v2026.0.1-patch.2","name":"v2026.0.1-patch.2","body":"{notes}","draft":false,
             "published_at":"2026-11-13T00:00:00Z","html_url":"https://github.com/nekochanfood/nyaw/releases/tag/v2026.0.1-patch.2",
             "assets":[{{"name":"{INSTALLER}","size":{size},"browser_download_url":"{base}/{INSTALLER}","digest":"sha256:{BODY_SHA256}"}}]}},
-          {{"tag_name":"v2026.0.1-patch.1","name":null,"body":"<!-- nyaw-build: 650 -->","draft":false,"published_at":null,
+          {{"tag_name":"v2026.0.1-patch.1","name":null,"body":"<!-- app-build: 650 -->","draft":false,"published_at":null,
             "html_url":"https://github.com/nekochanfood/nyaw/releases/tag/v2026.0.1-patch.1",
-            "assets":[{{"name":"nyaw-2026.0.1-patch.1-setup.exe","size":1,"browser_download_url":"{base}/x","digest":"sha256:{BODY_SHA256}"}}]}}
+            "assets":[{{"name":"app-2026.0.1-patch.1-setup.exe","size":1,"browser_download_url":"{base}/x","digest":"sha256:{BODY_SHA256}"}}]}}
         ]"#,
         size = BODY.len()
     );

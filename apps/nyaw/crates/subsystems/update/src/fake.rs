@@ -12,8 +12,17 @@ use crate::{Feed, Package, Release, parse_releases};
 /// サーバーが返すファイル（パス → 内容）。テスト中に差し替え可能。
 pub type Files = Arc<Mutex<HashMap<String, Vec<u8>>>>;
 
-/// `fixture` が配置するインストーラーのファイル名と内容。
-pub const INSTALLER: &str = "nyaw-2026.0.1-patch.2-setup.exe";
+/// 実行中のアプリのアセット名（`<識別子>-<rest>`）。
+fn asset(rest: &str) -> String {
+    format!("{}-{rest}", os::app().id)
+}
+
+/// `fixture` が配置するインストーラーのファイル名。
+pub fn installer() -> String {
+    asset("2026.0.1-patch.2-setup.exe")
+}
+
+/// `fixture` が配置するインストーラーの内容。
 pub const BODY: &[u8] = b"MZ fake installer";
 
 /// GitHub API レスポンスの形式（使用部分のみ）。`build` があればワークフロー定義どおりリリースノート末尾に注釈を追加する。
@@ -25,7 +34,8 @@ pub fn release(
     assets: &[(&str, u64, Option<&str>)],
     base: &str,
 ) -> serde_json::Value {
-    let marker = build.map_or(String::new(), |b| format!("\n\n<!-- nyaw-build: {b} -->"));
+    let id = os::app().id;
+    let marker = build.map_or(String::new(), |b| format!("\n\n<!-- {id}-build: {b} -->"));
     serde_json::json!({
         "tag_name": tag,
         "name": tag,
@@ -33,7 +43,7 @@ pub fn release(
         "draft": draft,
         "prerelease": tag.contains('-'),
         "published_at": "2026-11-13T00:00:00Z",
-        "html_url": format!("https://github.com/nekochanfood/nyaw/releases/tag/{tag}"),
+        "html_url": format!("https://github.com/example/{id}/releases/tag/{tag}"),
         "assets": assets.iter().map(|(name, size, digest)| serde_json::json!({
             "name": name,
             "size": size,
@@ -51,7 +61,7 @@ pub fn varied(base: &str) -> Vec<u8> {
             "v2026.0.1-patch.9",
             true,
             Some(999),
-            &[("nyaw-2026.0.1-patch.9-setup.exe", 1, None)],
+            &[(&asset("2026.0.1-patch.9-setup.exe"), 1, None)],
             base
         ),
         release(
@@ -60,7 +70,7 @@ pub fn varied(base: &str) -> Vec<u8> {
             Some(655),
             &[
                 ("phonon.dll", 1, None),
-                ("nyaw-2026.0.1-patch.2-setup.exe", 5, Some("sha256:abc")),
+                (&asset("2026.0.1-patch.2-setup.exe"), 5, Some("sha256:abc")),
             ],
             base
         ),
@@ -69,7 +79,7 @@ pub fn varied(base: &str) -> Vec<u8> {
             "v2026.0.1-patch.4",
             false,
             Some(670),
-            &[("nyaw-2026.0.1-patch.4-setup.exe", 5, None)],
+            &[(&asset("2026.0.1-patch.4-setup.exe"), 5, None)],
             base
         ),
         // ビルド番号はあるがインストーラーが未添付（ビルド中）。
@@ -79,7 +89,7 @@ pub fn varied(base: &str) -> Vec<u8> {
             "v2026.0.1-ぽてと.1",
             false,
             Some(650),
-            &[("nyaw-2026.0.1-....1-setup.exe", 5, Some("sha256:def"))],
+            &[(&asset("2026.0.1-....1-setup.exe"), 5, Some("sha256:def"))],
             base
         ),
         // ビルド番号のない、更新機構導入前のリリース。
@@ -87,7 +97,7 @@ pub fn varied(base: &str) -> Vec<u8> {
             "v2026.0.1",
             false,
             None,
-            &[("nyaw-2026.0.1-setup.exe", 5, None)],
+            &[(&asset("2026.0.1-setup.exe"), 5, None)],
             base
         ),
         // 正式リリース（安定版チャンネルにも推奨する）。
@@ -95,7 +105,7 @@ pub fn varied(base: &str) -> Vec<u8> {
             "v2026.0.2",
             false,
             Some(640),
-            &[("nyaw-2026.0.2-setup.exe", 5, Some("sha256:123"))],
+            &[(&asset("2026.0.2-setup.exe"), 5, Some("sha256:123"))],
             base
         ),
     ]))
@@ -162,7 +172,7 @@ pub fn sha256(bytes: &[u8]) -> String {
 }
 
 /// サーバーを起動し、`/releases` に patch.1（ビルド 650）・patch.2（ビルド 655）の一覧と、patch.2 のインストーラー
-/// （[`INSTALLER`]）を配置する。サーバーの URL と、差し替え用のファイルを返す。
+/// （[`installer`]）を配置する。サーバーの URL と、差し替え用のファイルを返す。
 pub fn fixture() -> (String, Files) {
     let files = Arc::new(Mutex::new(HashMap::new()));
     let base = serve(files.clone());
@@ -172,7 +182,7 @@ pub fn fixture() -> (String, Files) {
             false,
             Some(655),
             &[(
-                INSTALLER,
+                &installer(),
                 BODY.len() as u64,
                 Some(&format!("sha256:{}", sha256(BODY))),
             )],
@@ -182,14 +192,14 @@ pub fn fixture() -> (String, Files) {
             "v2026.0.1-patch.1",
             false,
             Some(650),
-            &[("nyaw-2026.0.1-patch.1-setup.exe", 1, None)],
+            &[(&asset("2026.0.1-patch.1-setup.exe"), 1, None)],
             &base
         ),
     ]))
     .unwrap();
     let mut f = files.lock().unwrap();
     f.insert("/releases".into(), json);
-    f.insert(format!("/{INSTALLER}"), BODY.to_vec());
+    f.insert(format!("/{}", installer()), BODY.to_vec());
     drop(f);
     (base, files)
 }

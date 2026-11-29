@@ -17,7 +17,7 @@ use zbus::message::Message;
 use zbus::names::WellKnownName;
 use zbus::zvariant::{DynamicType, Value};
 
-use self::parse::{Command, DEFAULT_KEY, URLS_HINT};
+use self::parse::{Command, DEFAULT_KEY, urls_hint};
 use self::store::{Event, Key, Origin, Record, Store};
 use super::{Backend, Image, Outgoing, Plan, Raw};
 
@@ -29,9 +29,6 @@ const DBUS: &str = "org.freedesktop.DBus";
 const DBUS_PATH: &str = "/org/freedesktop/DBus";
 /// アプリを起動して呼び出す場合も含めた、応答を待つ上限。
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
-/// テスト通知の送信元の名前と `.desktop` の ID。
-const SENDER: &str = "nyaw";
-
 /// 通知サーバーの種類。`GetServerInformation` の名前で判別する。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -268,9 +265,12 @@ impl Linux {
         let urls: Vec<&str> = std::iter::once(toast.url.as_str())
             .chain(toast.buttons.iter().map(|(_, url)| url.as_str()))
             .collect();
+        // 送信元の名前はアプリの名前、アイコンと `.desktop` の ID は識別子とする。
+        let app = os::app();
+        let hint = urls_hint();
         let hints = HashMap::from([
-            ("desktop-entry", Value::from(SENDER)),
-            (URLS_HINT, Value::from(urls)),
+            ("desktop-entry", Value::from(app.id)),
+            (hint.as_str(), Value::from(urls)),
         ]);
         // 本文は書式として解釈されるため、記号を文字参照にする。
         let body = toast
@@ -284,9 +284,9 @@ impl Linux {
             FDO,
             "Notify",
             &(
-                SENDER,
+                app.name,
                 0u32,
-                SENDER,
+                app.id,
                 &toast.title,
                 body,
                 actions,

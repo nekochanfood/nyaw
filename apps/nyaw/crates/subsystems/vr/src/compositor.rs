@@ -121,7 +121,7 @@ impl Gpu {
         }))
         .map_err(|e| format!("no GPU: {e}"))?;
         let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("nyaw-emulator"),
+            label: Some("emulator"),
             ..Default::default()
         }))
         .map_err(|e| format!("failed to create GPU device: {e}"))?;
@@ -158,7 +158,7 @@ impl Gpu {
             .replace("GRAY_A", &format!("{:.6}", CHECKER_GRAY[0]))
             .replace("GRAY_B", &format!("{:.6}", CHECKER_GRAY[1]));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("nyaw-emulator"),
+            label: Some("emulator"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

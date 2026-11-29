@@ -661,7 +661,7 @@ no_events!(
 
 /// 配列の文字列を、コンポジタへ渡す memfd にする（NUL で終える）。
 fn keymap_fd(keymap: &str) -> io::Result<(std::os::fd::OwnedFd, u32)> {
-    let fd = fs::memfd_create(c"nyaw-keymap", fs::MemfdFlags::CLOEXEC)?;
+    let fd = fs::memfd_create(c"keymap", fs::MemfdFlags::CLOEXEC)?;
     let mut file = std::fs::File::from(fd);
     file.write_all(keymap.as_bytes())?;
     file.write_all(&[0])?;
