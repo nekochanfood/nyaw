@@ -456,6 +456,8 @@ pub trait VrBackend {
         None
     }
     /// 表示サーバーの画像を GPU 上で取り込み、RGBA に並べ替えて表示する。`image` は GPU が読み終えるまで保持する。
+    /// [`import_formats`](Self::import_formats) の形式でも取り込めないことがある。その場合はエラーを返し、呼び出し側は
+    /// RGBA の経路へ切り替える。
     fn submit_overlay_external(
         &mut self,
         _id: OverlayId,
