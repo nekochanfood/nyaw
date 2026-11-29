@@ -105,7 +105,7 @@ fn check_then_install_quits_for_the_installer(cx: &mut gpui::TestAppContext) {
     });
     assert_eq!(
         LAUNCHED.lock().unwrap().as_deref(),
-        Some(dir.join("nyaw-2026.0.1-patch.2-setup.exe").as_path())
+        Some(dir.join(fake::installer()).as_path())
     );
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -59,7 +59,7 @@ jobs:
         # アプリのディレクトリ。uses: のステップには効かないため、パスはリポジトリのルートから指定する
         working-directory: apps/nyaw
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           # ビルド番号（HEAD までの通算コミット数）の比較と、タグの検索に全履歴を使う
@@ -199,7 +199,7 @@ jobs:
         shell: bash
         working-directory: apps/nyaw
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # 依存クレートの build.rs からトークンを遮断するため資格情報を破棄
           persist-credentials: false
@@ -230,7 +230,7 @@ jobs:
         run: ./installer/smoke.ps1 target/installer
         shell: pwsh
       - if: env.TAG != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: installer-${{ needs.plan.outputs.version }}
           path: apps/nyaw/target/installer/*.exe
@@ -278,18 +278,18 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           # ビルド番号（HEAD までの通算コミット数）を算出するため全履歴を取得
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: installer-${{ needs.plan.outputs.version }}
           path: dist
           run-id: ${{ needs.plan.outputs.reuse-run || github.run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           # ディストリビューションごとのビルドの成果物をまとめて取得する
           pattern: linux-packages-*-${{ needs.plan.outputs.version }}

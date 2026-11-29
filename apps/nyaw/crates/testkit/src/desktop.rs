@@ -16,6 +16,11 @@ use crate::{Driver, Pose, Quat, Vec2, Vec3, raster};
 /// Where the panel is placed (1m straight ahead at standing eye height, so it is visible in a real runtime).
 const PANEL_POSE: Pose = Pose::new(Vec3::new(0.0, 1.5, -1.0), Quat::IDENTITY);
 
+/// The overlay key of the kit's panels. Further panels append their id.
+fn panel_key() -> String {
+    format!("{}.testkit", kernel::subsystems::os::app().id)
+}
+
 pub struct DesktopKit<'a, V: 'static> {
     cx: &'a mut VisualTestContext,
     views: Vec<Option<Entity<V>>>,
@@ -41,7 +46,7 @@ impl<'a, V: Render> DesktopKit<'a, V> {
         let res = (f32::from(vp.width) as u32, f32::from(vp.height) as u32);
         let mut kernel = Kernel::with_backend(vr, Default::default());
         let panel = kernel
-            .add_panel("nyaw.testkit", PANEL_POSE, Vec2::ONE, res)
+            .add_panel(&panel_key(), PANEL_POSE, Vec2::ONE, res)
             .expect("failed to create panel");
         let mut kit = Self {
             cx,
@@ -108,7 +113,7 @@ impl<'a, V: Render> DesktopKit<'a, V> {
         let view = root.read_with(cx, |root, _| root.view().downcast::<V>().ok());
         let panel = self
             .kernel
-            .add_panel(&format!("nyaw.testkit.{id}"), pose, Vec2::ONE, res)
+            .add_panel(&format!("{}.{id}", panel_key()), pose, Vec2::ONE, res)
             .unwrap();
         assert_eq!(panel, id);
         if let Some(parent) = parent {

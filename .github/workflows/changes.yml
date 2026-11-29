@@ -25,7 +25,7 @@ jobs:
       web: ${{ steps.detect.outputs.web }}
       tested-by-push: ${{ steps.dedup.outputs.tested-by-push }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - run: bash .github/scripts/changes.test.sh

@@ -531,6 +531,9 @@ impl Kernel {
         mut config: Config,
         novr_fallback: bool,
     ) -> Result<Self, VrError> {
+        if os::app() == os::AppInfo::UNNAMED {
+            logger::warn!("the app identity is not set, using the default name");
+        }
         // 言語を決めていなければ、OS の表示言語で始める（決めるまで設定ファイルには書かない）。
         if config.i18n.language.is_none() {
             config.i18n.language = os::ui_language().and_then(Language::from_code);

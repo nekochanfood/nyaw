@@ -1,6 +1,7 @@
 //! アニメーション駆動。部品は `Instant::now()` を直接読まず、再描画も自ら要求せず、ここを経由する。
 //!
-//! アニメーションが参照する時計は [`now`] だけで、テストは [`advance`] で進める（実際の待機なし）。描き直しは、遷移の間は
+//! アニメーションが参照する時計は [`now`] だけで、テストは [`advance`] で進める（実際の待機なし。[`hold`] で時計を
+//! 止めると、進み方は [`advance`] だけになる）。描き直しは、遷移の間は
 //! [`keep_drawing`]、表示している間ずっと続く装飾のくり返しは [`keep_drawing_decor`]（[`DECOR_INTERVAL`] 以上空ける）、
 //! くり返しの合間は [`draw_at`]、描画の外（非同期処理の完了）からは [`redraw`] で頼む。
 //!
@@ -19,11 +20,18 @@ pub const DECOR_INTERVAL: Duration = Duration::from_micros(21_700);
 
 thread_local! {
     static SKEW: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    static HELD: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 /// アニメーション時計の現在時刻。
 pub fn now() -> Instant {
-    Instant::now() + SKEW.get()
+    HELD.get().unwrap_or_else(Instant::now) + SKEW.get()
+}
+
+/// 時計を止める（このスレッドのみ）。以降の時計は [`advance`] だけで進む。テストが、描画の所要時間に左右されずに
+/// 遷移の途中を確認するために使用する。
+pub fn hold() {
+    HELD.set(Some(Instant::now()));
 }
 
 /// 時計を `by` 進める（このスレッドのみ。テストが待機なしでアニメーションを完了させるために使用）。

@@ -18,6 +18,14 @@ fn redraw(cx: &mut VisualTestContext, ms: u64) {
     cx.run_until_parked();
 }
 
+/// 時計を止めたテスト（`design::drive::hold`）で、時計を `ms` ミリ秒進めて再描画する。遷移の途中を確認する場合は、
+/// 描画の所要時間で結果が変わらないように、[`redraw`] ではなくこれを使う。
+fn step(cx: &mut VisualTestContext, ms: u64) {
+    design::drive::advance(Duration::from_millis(ms));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
 fn height(cx: &mut VisualTestContext, selector: &'static str) -> f32 {
     f32::from(cx.debug_bounds(selector).unwrap().size.height)
 }
@@ -208,6 +216,7 @@ fn an_installed_app_can_be_opened_from_its_notification(cx: &mut TestAppContext)
 /// 展開・折り畳み時は、高さが計測値の間を滑らかに遷移する（アクションボタンは展開開始時から表示される）。
 #[gpui::test]
 fn a_card_expands_and_collapses_smoothly(cx: &mut TestAppContext) {
+    design::drive::hold();
     use design::animation::Motion;
     cx.update(|cx| cx.set_global(design::Motion::default()));
     let cx = quick_settings(cx, vec![note(1)]);
@@ -217,18 +226,18 @@ fn a_card_expands_and_collapses_smoothly(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("notification-action-1-0").is_some());
     let half = Motion::Morph.duration_ms() / 2;
-    redraw(cx, half);
+    step(cx, half);
     let mid = height(cx, "notification-1");
-    redraw(cx, half + 50);
+    step(cx, half + 50);
     let open = height(cx, "notification-1");
     assert!(closed < mid && mid < open, "{closed} < {mid} < {open}");
     assert_eq!(mid, mid.round(), "ピクセルに整列する");
     cx.simulate_mouse_move(gpui::point(px(1.0), px(1.0)), None, Modifiers::none());
     cx.run_until_parked();
-    redraw(cx, Motion::Morph.duration_ms() / 2);
+    step(cx, Motion::Morph.duration_ms() / 2);
     let mid = height(cx, "notification-1");
     assert!(closed < mid && mid < open, "{closed} < {mid} < {open}");
-    redraw(cx, Motion::Morph.duration_ms() / 2 + 50);
+    step(cx, Motion::Morph.duration_ms() / 2 + 50);
     assert_eq!(height(cx, "notification-1"), closed);
     assert!(cx.debug_bounds("notification-action-1-0").is_none());
 }
@@ -236,6 +245,7 @@ fn a_card_expands_and_collapses_smoothly(cx: &mut TestAppContext) {
 /// 「すべて消去」で上から順にスワイプ風に横へ退出して折り畳まれ、OS の通知センターから削除される（アクション発火はしない）。
 #[gpui::test]
 fn clearing_all_removes_every_notification(cx: &mut TestAppContext) {
+    design::drive::hold();
     let cx = quick_settings(cx, vec![note(1), note(2)]);
     let x = |cx: &mut VisualTestContext, s: &'static str| {
         f32::from(cx.debug_bounds(s).unwrap().origin.x)
@@ -243,14 +253,14 @@ fn clearing_all_removes_every_notification(cx: &mut TestAppContext) {
     let start = x(cx, "notification-2");
     click(cx, "notifications-clear");
     cx.run_until_parked();
-    redraw(cx, ui::swipe::FLICK.duration_ms() / 3);
+    step(cx, ui::swipe::FLICK.duration_ms() / 3);
     let (top, below) = (x(cx, "notification-2"), x(cx, "notification-1"));
     assert!(
         top > below && top > start,
         "上から順に退出する: {top} {below}"
     );
     for _ in 0..4 {
-        redraw(cx, ui::swipe::COLLAPSE.duration_ms());
+        step(cx, ui::swipe::COLLAPSE.duration_ms());
     }
     let mut removed: Vec<u32> = take_requests(cx)
         .into_iter()

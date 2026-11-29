@@ -6,38 +6,38 @@
     { "controller_type": "frame_controller", "binding_url": "bindings_frame_controller.json" }
   ],
   "actions": [
-    { "name": "/actions/nyaw/in/aim", "type": "pose" },
-    { "name": "/actions/nyaw/in/select", "type": "boolean" },
-    { "name": "/actions/nyaw/in/trigger", "type": "vector1", "requirement": "optional" },
-    { "name": "/actions/nyaw/in/grab", "type": "boolean" },
-    { "name": "/actions/nyaw/in/menu", "type": "boolean" },
-    { "name": "/actions/nyaw/in/middle_touch", "type": "boolean", "requirement": "optional" },
-    { "name": "/actions/nyaw/in/right_touch", "type": "boolean", "requirement": "optional" },
-    { "name": "/actions/nyaw/in/shortcut", "type": "boolean" },
-    { "name": "/actions/nyaw/in/scroll", "type": "vector2" },
-    { "name": "/actions/nyaw/in/resize", "type": "vector1", "requirement": "optional" },
-    { "name": "/actions/nyaw/in/skeleton_left", "type": "skeleton", "skeleton": "/skeleton/hand/left", "requirement": "optional" },
-    { "name": "/actions/nyaw/in/skeleton_right", "type": "skeleton", "skeleton": "/skeleton/hand/right", "requirement": "optional" }
+    { "name": "/actions/{app}/in/aim", "type": "pose" },
+    { "name": "/actions/{app}/in/select", "type": "boolean" },
+    { "name": "/actions/{app}/in/trigger", "type": "vector1", "requirement": "optional" },
+    { "name": "/actions/{app}/in/grab", "type": "boolean" },
+    { "name": "/actions/{app}/in/menu", "type": "boolean" },
+    { "name": "/actions/{app}/in/middle_touch", "type": "boolean", "requirement": "optional" },
+    { "name": "/actions/{app}/in/right_touch", "type": "boolean", "requirement": "optional" },
+    { "name": "/actions/{app}/in/shortcut", "type": "boolean" },
+    { "name": "/actions/{app}/in/scroll", "type": "vector2" },
+    { "name": "/actions/{app}/in/resize", "type": "vector1", "requirement": "optional" },
+    { "name": "/actions/{app}/in/skeleton_left", "type": "skeleton", "skeleton": "/skeleton/hand/left", "requirement": "optional" },
+    { "name": "/actions/{app}/in/skeleton_right", "type": "skeleton", "skeleton": "/skeleton/hand/right", "requirement": "optional" }
   ],
   "action_sets": [
-    { "name": "/actions/nyaw", "usage": "leftright" }
+    { "name": "/actions/{app}", "usage": "leftright" }
   ],
   "localization": [
     {
       "language_tag": "en_US",
-      "/actions/nyaw": "nyaw",
-      "/actions/nyaw/in/aim": "Laser",
-      "/actions/nyaw/in/select": "Click",
-      "/actions/nyaw/in/trigger": "Click (trigger pull)",
-      "/actions/nyaw/in/grab": "Grab panel",
-      "/actions/nyaw/in/menu": "Menu",
-      "/actions/nyaw/in/middle_touch": "Middle click modifier",
-      "/actions/nyaw/in/right_touch": "Right click modifier",
-      "/actions/nyaw/in/shortcut": "Shortcut (double tap)",
-      "/actions/nyaw/in/scroll": "Scroll",
-      "/actions/nyaw/in/resize": "Resize grabbed panel (unbound by default)",
-      "/actions/nyaw/in/skeleton_left": "Left hand skeleton",
-      "/actions/nyaw/in/skeleton_right": "Right hand skeleton"
+      "/actions/{app}": "{name}",
+      "/actions/{app}/in/aim": "Laser",
+      "/actions/{app}/in/select": "Click",
+      "/actions/{app}/in/trigger": "Click (trigger pull)",
+      "/actions/{app}/in/grab": "Grab panel",
+      "/actions/{app}/in/menu": "Menu",
+      "/actions/{app}/in/middle_touch": "Middle click modifier",
+      "/actions/{app}/in/right_touch": "Right click modifier",
+      "/actions/{app}/in/shortcut": "Shortcut (double tap)",
+      "/actions/{app}/in/scroll": "Scroll",
+      "/actions/{app}/in/resize": "Resize grabbed panel (unbound by default)",
+      "/actions/{app}/in/skeleton_left": "Left hand skeleton",
+      "/actions/{app}/in/skeleton_right": "Right hand skeleton"
     }
   ]
 }

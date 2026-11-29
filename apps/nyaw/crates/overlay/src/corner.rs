@@ -181,7 +181,8 @@ impl Overlay {
                 continue;
             }
             let p = &self.panels[s.panel];
-            match Surface::new(vr, &format!("nyaw.stand-in.{}", s.panel), p.size.x, p.pose) {
+            let key = format!("{}.stand-in.{}", subsystems::os::app().id, s.panel);
+            match Surface::new(vr, &key, p.size.x, p.pose) {
                 Ok(surface) => {
                     let stand_in = StandIn {
                         surface,

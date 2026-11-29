@@ -1,17 +1,17 @@
 {
   "controller_type": "oculus_touch",
   "bindings": {
-    "/actions/nyaw": {
+    "/actions/{app}": {
       "sources": [
         {
           "path": "/user/hand/left/input/trigger",
           "mode": "trigger",
           "inputs": {
             "pull": {
-              "output": "/actions/nyaw/in/trigger"
+              "output": "/actions/{app}/in/trigger"
             },
             "click": {
-              "output": "/actions/nyaw/in/select"
+              "output": "/actions/{app}/in/select"
             }
           }
         },
@@ -20,7 +20,7 @@
           "mode": "trigger",
           "inputs": {
             "click": {
-              "output": "/actions/nyaw/in/grab"
+              "output": "/actions/{app}/in/grab"
             }
           }
         },
@@ -29,10 +29,10 @@
           "mode": "button",
           "inputs": {
             "click": {
-              "output": "/actions/nyaw/in/menu"
+              "output": "/actions/{app}/in/menu"
             },
             "touch": {
-              "output": "/actions/nyaw/in/middle_touch"
+              "output": "/actions/{app}/in/middle_touch"
             }
           }
         },
@@ -41,10 +41,10 @@
           "mode": "button",
           "inputs": {
             "double": {
-              "output": "/actions/nyaw/in/shortcut"
+              "output": "/actions/{app}/in/shortcut"
             },
             "touch": {
-              "output": "/actions/nyaw/in/right_touch"
+              "output": "/actions/{app}/in/right_touch"
             }
           }
         },
@@ -53,7 +53,7 @@
           "mode": "joystick",
           "inputs": {
             "position": {
-              "output": "/actions/nyaw/in/scroll"
+              "output": "/actions/{app}/in/scroll"
             }
           }
         },
@@ -62,7 +62,7 @@
           "mode": "button",
           "inputs": {
             "double": {
-              "output": "/actions/nyaw/in/shortcut"
+              "output": "/actions/{app}/in/shortcut"
             }
           }
         },
@@ -71,10 +71,10 @@
           "mode": "trigger",
           "inputs": {
             "pull": {
-              "output": "/actions/nyaw/in/trigger"
+              "output": "/actions/{app}/in/trigger"
             },
             "click": {
-              "output": "/actions/nyaw/in/select"
+              "output": "/actions/{app}/in/select"
             }
           }
         },
@@ -83,7 +83,7 @@
           "mode": "trigger",
           "inputs": {
             "click": {
-              "output": "/actions/nyaw/in/grab"
+              "output": "/actions/{app}/in/grab"
             }
           }
         },
@@ -92,10 +92,10 @@
           "mode": "button",
           "inputs": {
             "click": {
-              "output": "/actions/nyaw/in/menu"
+              "output": "/actions/{app}/in/menu"
             },
             "touch": {
-              "output": "/actions/nyaw/in/middle_touch"
+              "output": "/actions/{app}/in/middle_touch"
             }
           }
         },
@@ -104,7 +104,7 @@
           "mode": "button",
           "inputs": {
             "touch": {
-              "output": "/actions/nyaw/in/right_touch"
+              "output": "/actions/{app}/in/right_touch"
             }
           }
         },
@@ -113,28 +113,28 @@
           "mode": "joystick",
           "inputs": {
             "position": {
-              "output": "/actions/nyaw/in/scroll"
+              "output": "/actions/{app}/in/scroll"
             }
           }
         }
       ],
       "poses": [
         {
-          "output": "/actions/nyaw/in/aim",
+          "output": "/actions/{app}/in/aim",
           "path": "/user/hand/left/pose/tip"
         },
         {
-          "output": "/actions/nyaw/in/aim",
+          "output": "/actions/{app}/in/aim",
           "path": "/user/hand/right/pose/tip"
         }
       ],
       "skeleton": [
         {
-          "output": "/actions/nyaw/in/skeleton_left",
+          "output": "/actions/{app}/in/skeleton_left",
           "path": "/user/hand/left/input/skeleton/left"
         },
         {
-          "output": "/actions/nyaw/in/skeleton_right",
+          "output": "/actions/{app}/in/skeleton_right",
           "path": "/user/hand/right/input/skeleton/right"
         }
       ]

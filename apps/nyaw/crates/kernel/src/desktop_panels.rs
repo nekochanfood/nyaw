@@ -55,7 +55,7 @@ fn sync_popups(
             }
             None => {
                 let pose = overlay.panel(parent).pose;
-                let key = format!("nyaw.popup.{}", overlay.len());
+                let key = format!("{}.popup.{}", subsystems::os::app().id, overlay.len());
                 let panel = match overlay.add_panel(vr, &key, pose, Vec2::ONE, (w, h)) {
                     Ok(panel) => panel,
                     Err(error) => {
@@ -860,7 +860,7 @@ mod tests {
             .backend
             .overlays
             .iter()
-            .find(|o| o.key.starts_with("nyaw.popup."))
+            .find(|o| o.key.starts_with("app.popup."))
             .and_then(|o| o.texture.as_ref())
             .map(|t| t.rgba.clone())
             .unwrap();

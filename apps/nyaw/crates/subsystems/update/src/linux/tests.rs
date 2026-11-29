@@ -3,7 +3,7 @@ use crate::UpdateInfo;
 
 /// テストごとの空のディレクトリ。
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nyaw-update-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("app-update-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -18,7 +18,7 @@ fn a_build_outside_a_package_has_no_package_format() {
 #[test]
 fn an_appimage_is_replaced_in_place_and_stays_executable() {
     let dir = temp("replace");
-    let (new, target) = (dir.join("download"), dir.join("nyaw.AppImage"));
+    let (new, target) = (dir.join("download"), dir.join("app.AppImage"));
     fs::write(&new, b"new").unwrap();
     fs::write(&target, b"old").unwrap();
     replace_file(&new, &target).unwrap();
@@ -39,12 +39,12 @@ fn an_appimage_is_replaced_in_place_and_stays_executable() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// `files`（名前と内容）を最上位の `nyaw/` に収めた tar.gz を作成する。
+/// `files`（名前と内容）を最上位の `app/` に収めた tar.gz を作成する。
 fn archive(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
     let root = dir.join(format!("{name}.src"));
-    fs::create_dir_all(root.join("nyaw")).unwrap();
+    fs::create_dir_all(root.join("app")).unwrap();
     for (file, contents) in files {
-        fs::write(root.join("nyaw").join(file), contents).unwrap();
+        fs::write(root.join("app").join(file), contents).unwrap();
     }
     let archive = dir.join(name);
     run(Command::new("tar")
@@ -52,7 +52,7 @@ fn archive(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
         .arg(&archive)
         .arg("-C")
         .arg(&root)
-        .arg("nyaw"))
+        .arg("app"))
     .unwrap();
     archive
 }
@@ -62,25 +62,25 @@ fn a_tarball_replaces_its_files_and_keeps_the_others() {
     let dir = temp("unpack");
     let install = dir.join("install");
     fs::create_dir(&install).unwrap();
-    fs::write(install.join("nyaw"), "old").unwrap();
+    fs::write(install.join("app"), "old").unwrap();
     fs::write(install.join("notes.txt"), "mine").unwrap();
     let update = archive(
         &dir,
         "update.tar.gz",
-        &[("nyaw", "new"), ("libphonon.so", "so")],
+        &[("app", "new"), ("libphonon.so", "so")],
     );
     unpack_over(&update, &install).unwrap();
     let read = |name: &str| fs::read_to_string(install.join(name)).unwrap();
-    assert_eq!(read("nyaw"), "new");
+    assert_eq!(read("app"), "new");
     assert_eq!(read("libphonon.so"), "so");
     assert_eq!(read("notes.txt"), "mine");
-    assert!(!install.join(".nyaw-update").exists());
+    assert!(!install.join(".app-update").exists());
 
-    // nyaw を含まないアーカイブは適用しない。
+    // app を含まないアーカイブは適用しない。
     let broken = archive(&dir, "broken.tar.gz", &[("libphonon.so", "bad")]);
     assert!(unpack_over(&broken, &install).is_err());
     assert_eq!(read("libphonon.so"), "so");
-    assert!(!install.join(".nyaw-update").exists());
+    assert!(!install.join(".app-update").exists());
     fs::remove_dir_all(dir).unwrap();
 }
 

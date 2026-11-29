@@ -48,6 +48,8 @@ fn parse(args: &[String]) -> Result<Cmd, String> {
 }
 
 fn main() -> ExitCode {
+    // The install location is the app's data directory.
+    kernel::subsystems::os::set_app(identity::NYAW);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = match parse(&args) {
         Ok(c) => c,

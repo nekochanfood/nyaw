@@ -122,11 +122,11 @@ pub const FRAME_PROFILE: &str = "valve/frame_controller";
 /// 骨格だけの手のプロファイル（OpenXR の XR_EXT_hand_interaction に揃える）。
 pub const HAND_PROFILE: &str = "ext/hand_interaction_ext";
 /// 骨格だけの手の、親指と小指のつまみの強さ（手のひらを顔に向けていなければ 0）。OpenXR に無いので nyaw の名前。
-const LITTLE_PINCH_INPUT: &str = "nyaw/little_pinch";
+const LITTLE_PINCH_INPUT: &str = "virtual/little_pinch";
 /// 手のひらの向きによらない、親指と小指のつまみの強さ（[`HandMetrics::little`]。判定の確認用）。
-const LITTLE_RAW_INPUT: &str = "nyaw/little_raw";
+const LITTLE_RAW_INPUT: &str = "virtual/little_raw";
 /// 骨格だけの手が顔へ手のひらを向けている度合い（[`vr::HandSkeleton::palm_toward`]。-1〜1）。
-const PALM_TOWARD_INPUT: &str = "nyaw/palm_toward";
+const PALM_TOWARD_INPUT: &str = "virtual/palm_toward";
 
 /// ピンチ強度が 0〜1 に変化する距離幅（m）と、握り強度が 0〜1 に変化する角度幅（ラジアン）。押下（[`PRESS`]）はこの幅の 6 割の位置、
 /// リリース（`RELEASE`）は 4 割の位置のため、リリースはピンチで押下距離 + 8mm、握りで押下角度 - 16°。

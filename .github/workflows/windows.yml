@@ -38,7 +38,7 @@ jobs:
         shell: bash
         working-directory: apps/nyaw
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # 依存クレートの build.rs からトークンを遮断するため資格情報を破棄
           persist-credentials: false

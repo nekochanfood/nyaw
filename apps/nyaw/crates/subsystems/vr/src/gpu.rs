@@ -38,8 +38,10 @@ pub(crate) fn create_instance(
     extensions: &[CString],
     create: impl FnOnce(&vk::InstanceCreateInfo) -> Result<vk::Instance, VrError>,
 ) -> Result<ash::Instance, VrError> {
+    // 名前は制御文字を含まないため、NUL もない（`os::set_app` が確認する）。
+    let name = CString::new(os::app().name).expect("the app name has no NUL");
     let app = vk::ApplicationInfo::default()
-        .application_name(c"nyaw")
+        .application_name(&name)
         .api_version(vk::API_VERSION_1_1);
     let ext = pointers(extensions);
     let info = vk::InstanceCreateInfo::default()
