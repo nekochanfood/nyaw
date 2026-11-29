@@ -33,7 +33,8 @@ nyaw のアニメーション（リポジトリルートの `assets/animations/`
 ## テスト
 
 - 単体テスト: 値の補間とイージング、トリム。
-- `tests/logo_full.rs`: `assets/animations/logo-full` を読み、マーカー、最初のフレームが空であること、しっぽが出る前とイントロの最後に絵が左右の中央にあること、イントロの最後のフレームが静止画のロゴ（resvg で描く）とほぼ同じこと、押した位置の判定を確かめる。
+- `tests/playback.rs`: テスト内に定義した小さな JSON で、読み込み、マーカー、描画、押した位置の判定を確かめる。対応しない機能を拒否することも確かめる。
+- nyaw のロゴのアニメーションの検査は `design` が持つ（[`../design/AGENT.md`](../design/AGENT.md)）。ロゴはブランド資産であり、MIT のクレートから参照しないためである。
 
 ```sh
 cargo test -p lottie

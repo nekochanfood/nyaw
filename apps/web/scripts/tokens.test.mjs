@@ -1,10 +1,7 @@
-import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { tokensCss } from "./tokens.mjs";
+import { readTokens, tokensCss } from "./tokens.mjs";
 
-const tokens = JSON.parse(
-  readFileSync(new URL("../../nyaw/crates/design/tokens.json", import.meta.url), "utf8"),
-);
+const tokens = readTokens();
 
 test("アプリのトークンから角丸と時間を書き出し、色は書き出さない", () => {
   const css = tokensCss(tokens);
