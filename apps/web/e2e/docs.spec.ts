@@ -379,7 +379,7 @@ test("左の目次の線は、開いているページが変わると長さを�
     };
     requestAnimationFrame(record);
   });
-  await list.getByRole("link", { name: "Updates and autostart" }).click();
+  await list.getByRole("link", { name: "Usage" }).click();
   await expect.poll(height).toBeGreaterThan(before + 30);
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
   const after = await height();

@@ -6,7 +6,9 @@
     "download_description": "Windows PC に nyaw をインストールして、SteamVR か OpenXR ランタイムと一緒に起動します。",
     "not_found_title": "ページが見つかりません",
     "features_title": "機能",
-    "features_description": "ミラーリングした画面から手首の通知まで、nyaw が VR に持ち込むものの一覧です。"
+    "features_description": "ミラーリングした画面から手首の通知まで、nyaw が VR に持ち込むものの一覧です。",
+    "support_title": "サポート",
+    "support_description": "nyaw の使い方の案内と、不具合の報告や質問の送り先です。"
   },
   "nav": {
     "features": "機能",
