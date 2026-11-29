@@ -106,7 +106,7 @@ impl Screen {
         cx: &mut Context<Self>,
     ) -> Div {
         let now = chrono::Local::now();
-        let tick = Instant::now();
+        let tick = design::drive::now();
         // スワイプで完全に折り畳まれた通知は OS 通知センターから削除する（一覧から除去されるまで非表示）。
         for id in self.swipes.take_gone(tick) {
             self.dismissed.insert(id);
@@ -219,7 +219,7 @@ impl Screen {
                                     // 上から順にスワイプと同様に横へ退出・折り畳みし、完了後 OS 通知センターから削除する。
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
-                                            let now = Instant::now();
+                                            let now = design::drive::now();
                                             let gap = clear_stagger(ids.len());
                                             for (i, &id) in ids.iter().enumerate() {
                                                 this.swipes.dismiss(id, now + gap * i as u32);

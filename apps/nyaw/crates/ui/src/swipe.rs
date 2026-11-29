@@ -276,7 +276,7 @@ impl Swipes {
                 (DispatchPhase::Capture, Some(Gesture::Dragging { start: None, .. }), phase) => {
                     cx.stop_propagation();
                     if phase == TouchPhase::Ended {
-                        s.release(Instant::now());
+                        s.release(design::drive::now());
                     } else if let Some(Gesture::Dragging { moved, .. }) = &mut s.gesture {
                         *moved += dx;
                     }
@@ -347,7 +347,7 @@ impl Swipes {
                 Some(Gesture::Pressed { .. }) => {}
                 _ => return,
             }
-            s.release(Instant::now());
+            s.release(design::drive::now());
             drop(s);
             redraw(window, cx);
         });
