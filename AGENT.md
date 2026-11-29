@@ -36,6 +36,7 @@
 - **変更の判定**: `changes.yml`が変更されたファイルから対象を判定し、`ci.yml`（アプリ）と `web.yml`（ウェブサイト。Cargo の依存は取得しない）は関係するジョブだけを実行する。対象外のジョブは「スキップ」になる。`ci.yml` の `fmt` と `test` は push で実行し、PR では push の実行が検査しない内容（フォークの PR、base とのマージで内容が変わる PR）の場合にだけ実行する。Markdown は文書として判定から除く。ただし、ビルドが読む `vendor/` と `data/` の中は対象にする。判定の規則は `.github/scripts/changes.sh` にあり、変えたら `bash .github/scripts/changes.test.sh` で確かめる。パッケージやそれが読むファイルを増やしたら、規則にも足す（足し忘れると検査されない）。
 - **CodeQL**: PR の Rust の解析だけを、アプリに関係する変更があるときに限る。
 - **`main` への push による `release.yml`**: `apps/nyaw/`・`assets/`・`release.yml` の変更だけで実行する。Markdown の扱いは変更の判定と同じで、規則は `release.yml` の `paths` にも書く。
+- **公開の条件**: `release.yml` は、公開するコミットで `ci.yml` のテストが成功した場合に限り公開する。失敗した場合は、原因を直すか失敗したジョブを再実行する。
 - **リリース**: バージョン（CalVer）、タグ、GitHub Releases はアプリ専用とする（アプリの更新確認が参照する）。ウェブサイトだけの PR は `skip-changelog` ラベル（トリアージが付ける）で、リリースノートから除外する（`.github/release.yml`）。
 - **ビルド番号**: アプリのビルド番号はリポジトリ全体のコミット数のため、他のパッケージのコミットでも増える（大小比較には影響しない）。
 
