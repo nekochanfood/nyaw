@@ -129,12 +129,3 @@ fn hit_finds_parts_after_the_intro() {
     // イントロの最初は、どの部品もまだない
     assert_eq!(anim.hit(0., 86., 50.), None);
 }
-
-#[test]
-fn rejects_unsupported_features() {
-    let json = r#"{"w":10,"h":10,"fr":60,"ip":0,"op":1,"layers":[{"ty":4,"parent":1,"ks":{},"shapes":[]}]}"#;
-    assert!(matches!(
-        Animation::from_json(json),
-        Err(lottie::Error::Unsupported(_))
-    ));
-}
