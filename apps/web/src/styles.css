@@ -445,15 +445,14 @@ html.lenis body {
   padding: var(--content-pad-x) var(--content-pad-x) var(--content-pad-x) 0;
 }
 /*
-  目次が左に出る幅では、ページの題名の上を広く空ける。3 つの列の 1 行目は、カードの上端から同じ
-  --docs-pad-top の位置で始める。本文の上に見出しの帯がある幅では、本文の余白から帯の高さを引く。
-  狭い画面は、本文の上に帯が 2 つ並ぶので広げない
+  目次が左に出る幅では、ページの題名の上を広く空ける。題名と右の見出しの一覧の 1 行目は、カードの上端から
+  同じ --docs-pad-top の位置で始める。左の目次は広げない。本文の上に見出しの帯がある幅では、本文の余白
+  から帯の高さを引く。狭い画面は、本文の上に帯が 2 つ並ぶので広げない
 */
 @media (min-width: 48rem) {
   #nd-docs-layout {
     --docs-pad-top: 5rem;
   }
-  #nd-sidebar > div:first-child,
   #nd-toc {
     padding-top: var(--docs-pad-top);
   }
