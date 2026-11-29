@@ -1,4 +1,4 @@
-/** トークンの時間の名前（tokens.json の duration-ms） */
+/** トークンの時間の名前（durations.json の duration-ms） */
 export type Duration = "fast" | "quick" | "normal" | "slow";
 
 /**

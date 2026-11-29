@@ -1,4 +1,4 @@
-//! 動きの長さは design の tokens.json（唯一の情報源）の `duration-ms` から生成する。
+//! 動きの長さは durations.json（唯一の情報源）の `duration-ms` から生成する。
 // ビルド時にファイルを読み書きし、外部コマンドを実行するため、OS の機能の制限（clippy.toml）を外す（アプリには含まれない）。
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
@@ -6,10 +6,10 @@ use std::{env, fmt::Write, fs, path::Path};
 
 fn main() {
     // env! ではビルドスクリプトのコンパイル時のパスが焼き込まれ、target を共有する別の worktree の残存パスを参照してしまう
-    let tokens = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("../design/tokens.json");
-    println!("cargo:rerun-if-changed={}", tokens.display());
+    let source = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("durations.json");
+    println!("cargo:rerun-if-changed={}", source.display());
     let root: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&tokens).expect("tokens.json")).unwrap();
+        serde_json::from_str(&fs::read_to_string(&source).expect("durations.json")).unwrap();
     let mut out = String::from("pub mod duration_ms {\n");
     for (name, v) in root["duration-ms"]
         .as_object()

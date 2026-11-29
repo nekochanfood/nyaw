@@ -1,5 +1,5 @@
 //! アニメーション基盤。animato をラップし、呼び出し側は [`Motion`] と [`Animation`] のみを参照する。
-//! 長さは `duration_ms`（tokens.json 由来）、イージングは用途ごとに固定。
+//! 長さは `duration_ms`（durations.json 由来）、イージングは用途ごとに固定。
 
 use std::time::{Duration, Instant};
 
