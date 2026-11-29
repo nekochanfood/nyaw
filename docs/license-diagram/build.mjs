@@ -1,4 +1,4 @@
-// README のライセンス節に載せる図を、locale/ の言語ごとに out/ へ生成する。色はウェブサイトと同じ
+// README のライセンス節に載せる図を、locale/ の言語ごとに images/ へ生成する。色はウェブサイトと同じ
 // Catppuccin、角丸、余白、文字の大きさはアプリのデザイントークンから読む。
 // 実行: node docs/license-diagram/build.mjs
 
@@ -8,7 +8,7 @@ import { canvas, textWidth, wrap } from "./svg.mjs";
 import { loadTokens, theme } from "./theme.mjs";
 
 // ---- 内容 ----
-// 内容は README のライセンス節と LICENSE-* に合わせる。翻訳する文面は locale/<言語>.json に置き、
+// 内容は LICENSE-* と、各クレートの Cargo.toml の license に合わせる。翻訳する文面は locale/<言語>.json に置き、
 // `msg` はそのキーを指定して引く。ライセンス名やクレート名のように翻訳しないものは、ここに直接書く。
 
 const sections = (msg, more) => [
@@ -230,7 +230,7 @@ const languages = readdirSync(LOCALES)
   .filter((file) => file.endsWith(".json"))
   .map((file) => file.slice(0, -".json".length));
 
-const OUT = new URL("out/", import.meta.url);
+const OUT = new URL("images/", import.meta.url);
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT);
 for (const content of languages.map(locale)) {
@@ -245,6 +245,6 @@ for (const content of languages.map(locale)) {
     });
     const file = `license-${language}-${mode}.svg`;
     writeFileSync(new URL(file, OUT), svg);
-    console.log(`out/${file} ${WIDTH}x${Math.ceil(height)} ${svg.length} bytes`);
+    console.log(`images/${file} ${WIDTH}x${Math.ceil(height)} ${svg.length} bytes`);
   }
 }
