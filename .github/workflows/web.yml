@@ -24,6 +24,8 @@ jobs:
   # name は指定しない。スキップされたジョブでは式が展開されず、式の中身が名前として表示される
   check:
     needs: changes
+    # 停止した場合に、既定の 6 時間を待たずに失敗にする（以下の各ジョブも同じ）
+    timeout-minutes: 15
     if: needs.changes.outputs.web == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     strategy:
@@ -48,6 +50,7 @@ jobs:
   # E2E テスト（apps/web/e2e/）。ビルドしたサイトを配信し、Chromium と WebKit（モバイルを含む）で確かめる
   e2e:
     needs: changes
+    timeout-minutes: 30
     if: needs.changes.outputs.web == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
@@ -75,6 +78,7 @@ jobs:
   # nyaw.chanfoo.net（Cloudflare Workers）への公開。main の変更がウェブサイトに関係し、検査がすべて成功したときに実行する
   deploy:
     needs: [changes, check, e2e]
+    timeout-minutes: 15
     if: needs.changes.outputs.web == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # 公開は 1 件ずつ実行する。queue: max がないと、順番待ちのジョブは後から来たジョブに置き換えられる

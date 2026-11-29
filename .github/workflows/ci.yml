@@ -51,6 +51,8 @@ jobs:
   # マージで変わる PR）の場合にだけ実行する（changes.yml の tested-by-push）。ドラフトの PR では実行しない
   fmt:
     needs: changes
+    # 停止した場合に、既定の 6 時間を待たずに失敗にする（以下の各ジョブも同じ）
+    timeout-minutes: 10
     if: >-
       needs.changes.outputs.nyaw == 'true' &&
       (github.event_name != 'pull_request' ||
@@ -69,6 +71,7 @@ jobs:
   clippy:
     # ドラフト状態の PR では実行をスキップ（ready_for_review 時に自動実行）
     needs: changes
+    timeout-minutes: 45
     if: needs.changes.outputs.nyaw == 'true' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.ref == 'refs/heads/main')
     runs-on: windows-latest
     steps:
@@ -89,6 +92,7 @@ jobs:
 
   test:
     needs: changes
+    timeout-minutes: 60
     if: >-
       inputs.release || (needs.changes.outputs.nyaw == 'true' &&
       (github.event_name != 'pull_request' ||
