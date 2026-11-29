@@ -194,6 +194,8 @@ jobs:
           name: ${{ env.PUBLISH == '1' && 'installer-publish' || 'installer' }}
           path: apps/nyaw/target/installer/*.exe
           if-no-files-found: error
+          # すべてのジョブを再実行しても失敗しないようにする
+          overwrite: true
       - id: outputs
         run: |
           {
