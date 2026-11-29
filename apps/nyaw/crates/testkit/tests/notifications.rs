@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use gpui::TestAppContext;
 use kernel::subsystems::notifications::{self as notes, Notification, Notifications, Request};
 use kernel::vr::{Fov, RawController, Vec3};
-use kernel::{Device, Hand, NotificationAnchor, PanelCommand, PanelId, Pose, Setting, Vec2};
+use kernel::{Device, Hand, PanelCommand, PanelId, Pose, Vec2};
+use preferences::{NotificationAnchor, Preference};
 use testkit::{Action, Driver, VrKit};
 use wrist::Wrist;
 
@@ -112,7 +113,7 @@ fn arrive(
 ) -> (VrKit<'_, Wrist>, PanelId, Clicks) {
     let mut kit = VrKit::new(cx, |_, cx| wrist(cx));
     kit.kernel.subsystems.backend.fov = Some(fov);
-    kit.kernel.set(Setting::NotificationAnchor(anchor));
+    kit.app(|cx| preferences::set(Preference::NotificationAnchor(anchor), cx));
     let offset = wrist::watch_offset(Hand::Left);
     kit.kernel.apply(
         0,

@@ -7,10 +7,16 @@ use crate::test_util::commands;
 /// 既定値は目の高さよりやや下の正面 1.3m で、バーはその下方かつ 1m 以上の距離に位置する。
 #[test]
 fn docked_screen_stands_upright_at_the_set_distance_and_height() {
-    let b = docked_at(kernel::DASHBOARD_DISTANCE, 0.0);
+    let b = docked_at(preferences::DASHBOARD_DISTANCE, 0.0);
     assert!(b.y < -0.3 && b.length() >= 1.0, "{b}");
-    docked_at(kernel::DASHBOARD_DISTANCE_MAX, kernel::DASHBOARD_HEIGHT_MIN);
-    docked_at(kernel::DASHBOARD_DISTANCE_MIN, kernel::DASHBOARD_HEIGHT_MAX);
+    docked_at(
+        preferences::DASHBOARD_DISTANCE_MAX,
+        preferences::DASHBOARD_HEIGHT_MIN,
+    );
+    docked_at(
+        preferences::DASHBOARD_DISTANCE_MIN,
+        preferences::DASHBOARD_HEIGHT_MAX,
+    );
 }
 
 /// バーを `pose(distance, height)` に配置して画面をドッキングし、画面がその位置に垂直に立つことを検証する。バーの位置を返す。

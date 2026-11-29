@@ -1,0 +1,18 @@
+[package]
+name = "preferences"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+
+# nyaw の設定。カーネルが解釈しない設定の定義、読み込み、保存と、画面への配信。
+[dependencies]
+gpui.workspace = true
+kernel.workspace = true
+logger.workspace = true
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+serde_json = "1"
+kernel = { workspace = true, features = ["test-support"] }

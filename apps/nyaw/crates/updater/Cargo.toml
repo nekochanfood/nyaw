@@ -8,6 +8,7 @@ repository.workspace = true
 
 # 通信・ダウンロード・インストーラーの起動は update サブシステム（kernel::subsystems::update）が行う
 [dependencies]
+preferences.workspace = true
 gpui.workspace = true
 kernel.workspace = true
 logger.workspace = true

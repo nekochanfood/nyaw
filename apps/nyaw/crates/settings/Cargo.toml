@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 repository.workspace = true
 
 [dependencies]
+preferences.workspace = true
 design.workspace = true
 i18n.workspace = true
 gpui.workspace = true

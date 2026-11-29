@@ -5,6 +5,7 @@ edition.workspace = true
 license = "GPL-3.0-or-later"
 
 [dependencies]
+preferences.workspace = true
 chrono.workspace = true
 design.workspace = true
 gpui.workspace = true

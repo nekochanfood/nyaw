@@ -118,7 +118,7 @@ pub struct KeyboardView {
 
 impl KeyboardView {
     pub fn new(panel: PanelId, cx: &mut Context<Self>) -> Self {
-        let kind = crate::settings(cx).keyboard;
+        let kind = preferences::get(cx).keyboard;
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -309,13 +309,13 @@ impl KeyboardView {
         let input = self.press(code, cx);
         // Ctrl・Shift 等のトグルキーは文字を生成しない（状態変更のみ）が、押下フィードバックとして音を再生する。
         // 再生有無・音量は全体設定（`key_sound` / `key_sound_volume`）に従う。
-        let settings = crate::settings(cx);
-        if settings.key_sound && (input.is_some() || (toggle && ready)) {
+        let preferences = preferences::get(cx);
+        if preferences.key_sound && (input.is_some() || (toggle && ready)) {
             let play = kernel::PanelCommand::PlayAt {
                 sound: kernel::audio::Sound::Wav(sound),
                 at,
                 pitch: jittered_pitch(),
-                volume: settings.key_sound_volume,
+                volume: preferences.key_sound_volume,
             };
             crate::command(self.panel, play, cx);
         }
@@ -358,8 +358,8 @@ impl KeyboardView {
 impl Render for KeyboardView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let want = cx
-            .try_global::<crate::PanelControl>()
-            .map_or(self.seen_kind, |c| c.settings.keyboard);
+            .try_global::<preferences::State>()
+            .map_or(self.seen_kind, |s| s.current.keyboard);
         if want != self.seen_kind {
             (self.seen_kind, self.kind) = (want, want);
             if let Some(keyboard) = &mut self.keyboard {
@@ -411,7 +411,9 @@ impl Render for KeyboardView {
                 // 全体設定を変更する（フレームループが反映し、再描画時に [`Self::kind`] へ伝播する）。
                 components::button(&theme, id, i18n::t(cx, label), Variant::Default)
                     .selected(self.kind == kind)
-                    .on_click(move |_, _, cx| crate::set(kernel::Setting::Keyboard(kind), cx))
+                    .on_click(move |_, _, cx| {
+                        preferences::set(preferences::Preference::Keyboard(kind), cx)
+                    })
             }))
             .child(
                 components::button(
@@ -521,7 +523,7 @@ impl Render for KeyboardView {
                 .appearance
                 .unwrap_or_else(|| {
                     let mut appearance = KeyAppearance::for_type(self.kind);
-                    appearance.gap *= crate::settings(cx).key_gap;
+                    appearance.gap *= preferences::get(cx).key_gap;
                     appearance
                 })
                 .normalized();
@@ -831,8 +833,8 @@ mod tests {
             (on, volume): (bool, f32),
         ) -> Vec<kernel::PanelCommand> {
             cx.update(|_, cx| {
-                let settings = &mut cx.default_global::<crate::PanelControl>().settings;
-                (settings.key_sound, settings.key_sound_volume) = (on, volume);
+                let current = &mut cx.default_global::<preferences::State>().current;
+                (current.key_sound, current.key_sound_volume) = (on, volume);
             });
             cx.simulate_click(key, gpui::Modifiers::none());
             cx.run_until_parked();
@@ -863,7 +865,7 @@ mod tests {
         let base = KeyAppearance::for_type(KeyboardType::Full).gap;
         for scale in [1., 2., 0.] {
             cx.update(|window, cx| {
-                cx.default_global::<crate::PanelControl>().settings.key_gap = scale;
+                cx.default_global::<preferences::State>().current.key_gap = scale;
                 window.refresh();
             });
             cx.run_until_parked();

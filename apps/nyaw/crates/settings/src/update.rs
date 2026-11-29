@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use design::components::{self, Variant};
 use design::{Theme, font_size, spacing};
 use gpui::{App, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgba};
-use kernel::{Setting, UpdateChannel};
+use preferences::{Preference, UpdateChannel};
 use updater::Step;
 
 use crate::Settings;
@@ -26,7 +26,7 @@ pub(crate) fn page(
         "setting-update-channel",
         &design::icons::GIT_BRANCH,
         i18n::t(cx, "update.channel"),
-        ui::settings(cx).update_channel,
+        preferences::get(cx).update_channel,
         vec![
             (
                 "setting-channel-stable",
@@ -39,7 +39,7 @@ pub(crate) fn page(
                 UpdateChannel::Nightly,
             ),
         ],
-        Setting::UpdateChannel,
+        Preference::UpdateChannel,
     );
     body(theme, channel, window, cx)
 }

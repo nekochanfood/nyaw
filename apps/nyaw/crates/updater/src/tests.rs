@@ -58,7 +58,9 @@ fn check_then_install_quits_for_the_installer(cx: &mut gpui::TestAppContext) {
             ..Default::default()
         });
         // fixture のリリースはどちらもプレリリースのため、ナイトリーチャンネルで受け取る。
-        cx.default_global::<PanelControl>().settings.update_channel = UpdateChannel::Nightly;
+        cx.default_global::<preferences::State>()
+            .current
+            .update_channel = UpdateChannel::Nightly;
         assert!(!available(cx));
         // 確認前にインストールを試みても何もしない。
         install(cx);
@@ -77,11 +79,15 @@ fn check_then_install_quits_for_the_installer(cx: &mut gpui::TestAppContext) {
             "検出のみではインストールしない"
         );
         // 安定版に切り替えると、再確認なしで推奨されなくなる（インストールを試みても何もしない）。
-        cx.default_global::<PanelControl>().settings.update_channel = UpdateChannel::Stable;
+        cx.default_global::<preferences::State>()
+            .current
+            .update_channel = UpdateChannel::Stable;
         assert!(!available(cx));
         install(cx);
         assert!(matches!(state(cx).step, Step::Idle));
-        cx.default_global::<PanelControl>().settings.update_channel = UpdateChannel::Nightly;
+        cx.default_global::<preferences::State>()
+            .current
+            .update_channel = UpdateChannel::Nightly;
 
         FAIL.store(true, Ordering::Relaxed);
         install(cx);

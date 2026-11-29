@@ -20,7 +20,7 @@ const DIALOG_PX: (u32, u32) = (design::components::DIALOG_WIDTH, 376);
 impl Render for Faces {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = design::Theme::current(cx);
-        let rows = kernel::WristFace::ALL.iter().map(|face| {
+        let rows = preferences::WristFace::ALL.iter().map(|face| {
             let designs = face.designs().iter();
             let previews = designs.map(|&design| wrist::preview(design, 268.0, cx));
             div().flex().gap(px(24.0)).children(previews)
@@ -154,25 +154,25 @@ pub fn main() {
                     } else {
                         i18n::Lang::En
                     });
-                    let settings = &mut cx.default_global::<PanelControl>().settings;
-                    settings.language = if japanese {
-                        kernel::Language::Ja
+                    let current = &mut cx.default_global::<preferences::State>().current;
+                    current.language = if japanese {
+                        preferences::Language::Ja
                     } else {
-                        kernel::Language::En
+                        preferences::Language::En
                     };
                     // キーボードのプレビューは状態ごとに種類も切り替えて全種類を描画する。
-                    settings.keyboard = kernel::subsystems::keyboard::KeyboardType::ALL[i % 3];
-                    // ウィザードの SteamVR 手順は OpenVR 使用時のみ表示されるため、OpenVR として描画する。
-                    settings.auto_launch = Some(false);
-                    settings.theme = match mode {
-                        Mode::Dark => kernel::ThemeMode::Dark,
-                        Mode::Light => kernel::ThemeMode::Light,
+                    current.keyboard = kernel::subsystems::keyboard::KeyboardType::ALL[i % 3];
+                    current.theme = match mode {
+                        Mode::Dark => preferences::ThemeMode::Dark,
+                        Mode::Light => preferences::ThemeMode::Light,
                     };
-                    settings.personal_color = Some(kernel::PersonalColor {
+                    current.personal_color = Some(preferences::PersonalColor {
                         lightness: accent.lightness,
                         chroma: accent.chroma,
                         hue: accent.hue,
                     });
+                    // ウィザードの SteamVR 手順は OpenVR 使用時のみ表示されるため、OpenVR として描画する。
+                    cx.default_global::<PanelControl>().settings.auto_launch = Some(false);
                 });
                 for (prefix, window, width, min) in windows.clone() {
                     // 読み戻しは 1 フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。

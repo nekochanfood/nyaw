@@ -11,6 +11,7 @@ use gpui::{
 use guide::{Control, Controller, Model};
 use kernel::vr::{Pose, Quat, Vec2, Vec3};
 use kernel::{DominantHand, Hand, LazyFollow, PanelCommand, PanelId, Setting, Settings};
+use preferences::Preference;
 use ui::{PanelControl, PanelSpec};
 
 /// パネルサイズ（1px = 1mm）。オーバーレイの既定と同じ 4:3 で、最も高さのある文字盤ステップ（見出し・設定画面と同一の
@@ -195,17 +196,11 @@ fn left_controller(cx: &App) -> Controller {
 /// 同じ押下で開くダッシュボードに、チュートリアルを頼む（`ui::tour::start`）。
 fn finish(panel: PanelId, cx: &mut App) {
     ui::tour::start(cx);
+    preferences::set(Preference::SetupDone(true), cx);
     let control = cx.default_global::<PanelControl>();
-    control.setting_changes.push(Setting::SetupDone(true));
     let commands = &mut control.panels.entry(panel).or_default().commands;
     commands.push(PanelCommand::Lockdown(false));
     commands.push(PanelCommand::Close);
-}
-
-/// 全体設定を `setting` に変更する（フレームループが即座に反映し、この画面も新しい設定で再描画される）。
-fn push(setting: Setting, cx: &mut App) {
-    let control = cx.default_global::<PanelControl>();
-    control.setting_changes.push(setting);
 }
 
 /// ウィザードの状態を更新して再描画するハンドラを生成する（部品の `set` やクリックハンドラに渡す）。
@@ -304,13 +299,14 @@ fn page(step: Step, wizard: &Entity<SetupWizard>, window: &mut Window, cx: &mut 
         Step::Welcome => {
             // 言語は左下のドロップダウン（上方向に展開）で変更する。名前はその言語自体で表示する。
             let open = update(wizard, |v: &mut SetupWizard, open| v.language_open = open);
+            let language = preferences::get(cx).language;
             let options = i18n::Lang::ALL.map(|l| {
                 let close = open.clone();
                 let id = format!("setup-lang-{}", l.code());
-                let selected = ui::language(l) == now.language;
+                let selected = ui::language(l) == language;
                 components::select_option(&theme, id, l.native_name(), selected).on_click(
                     move |_, window, cx| {
-                        push(Setting::Language(ui::language(l)), cx);
+                        preferences::set(Preference::Language(ui::language(l)), cx);
                         close(false, window, cx)
                     },
                 )
@@ -327,7 +323,7 @@ fn page(step: Step, wizard: &Entity<SetupWizard>, window: &mut Window, cx: &mut 
                 move |_: &MouseDownEvent, window, cx| dismiss(false, window, cx),
             );
             let mut langs = i18n::Lang::ALL.into_iter();
-            let current = langs.find(|&l| ui::language(l) == now.language);
+            let current = langs.find(|&l| ui::language(l) == language);
             let languages = components::dropdown(
                 &theme,
                 "setup-language",
@@ -377,7 +373,7 @@ fn page(step: Step, wizard: &Entity<SetupWizard>, window: &mut Window, cx: &mut 
             let choices = hands.map(|(hand, id, label)| {
                 let selected = now.dominant_hand == hand;
                 text_choice(&theme, id, selected, &icons::HAND, i18n::t(cx, label))
-                    .on_click(move |_, _, cx| push(Setting::DominantHand(hand), cx))
+                    .on_click(move |_, _, cx| ui::set(Setting::DominantHand(hand), cx))
             });
             choose(
                 &icons::HAND,
@@ -441,7 +437,7 @@ fn page(step: Step, wizard: &Entity<SetupWizard>, window: &mut Window, cx: &mut 
                 text_choice(&theme, id, on == value, glyph, i18n::t(cx, label)).on_click(
                     move |_, _, cx| {
                         if on != value {
-                            push(Setting::AutoLaunch(value), cx)
+                            ui::set(Setting::AutoLaunch(value), cx)
                         }
                     },
                 )

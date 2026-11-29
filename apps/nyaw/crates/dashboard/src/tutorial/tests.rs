@@ -33,9 +33,15 @@ fn the_coach_goes_near_what_each_step_explains() {
 
 /// ダッシュボードの距離・高さの設定（既定と両端）。
 const SETTINGS: [(f32, f32); 3] = [
-    (kernel::DASHBOARD_DISTANCE, 0.0),
-    (kernel::DASHBOARD_DISTANCE_MIN, kernel::DASHBOARD_HEIGHT_MAX),
-    (kernel::DASHBOARD_DISTANCE_MAX, kernel::DASHBOARD_HEIGHT_MIN),
+    (preferences::DASHBOARD_DISTANCE, 0.0),
+    (
+        preferences::DASHBOARD_DISTANCE_MIN,
+        preferences::DASHBOARD_HEIGHT_MAX,
+    ),
+    (
+        preferences::DASHBOARD_DISTANCE_MAX,
+        preferences::DASHBOARD_HEIGHT_MIN,
+    ),
 ];
 
 /// どの置き場所でも頭からの距離が同じで、見かけの大きさが変わらない。立てたまま、水平には頭のほうへ向く。

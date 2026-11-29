@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_util::*;
+use preferences::Preference;
 
 #[gpui::test]
 fn laser_click_reaches_gpui_view(cx: &mut TestAppContext) {
@@ -54,15 +55,15 @@ fn sync_panel_applies_commands_and_reports_status(cx: &mut TestAppContext) {
             }
         );
         assert_eq!(Theme::current(cx), Theme::DARK);
-        set(Setting::Theme(ThemeMode::Light), cx);
+        preferences::set(Preference::Theme(ThemeMode::Light), cx);
         sync_panel(&mut kernel, panel, cx);
         assert_eq!(Theme::current(cx), Theme::LIGHT, "every screen follows");
-        let color = kernel::PersonalColor {
+        let color = preferences::PersonalColor {
             lightness: 0.87,
             chroma: 0.18,
             hue: 95.0,
         };
-        set(Setting::PersonalColor(color), cx);
+        preferences::set(Preference::PersonalColor(color), cx);
         sync_panel(&mut kernel, panel, cx);
         let yellow = design::Accent::new(0.87, 0.18, 95.0);
         let now = Theme::current(cx);

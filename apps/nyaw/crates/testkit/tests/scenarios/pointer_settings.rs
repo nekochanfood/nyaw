@@ -3,7 +3,8 @@
 //! sounds.
 
 use gpui::TestAppContext;
-use kernel::PointerTuning;
+use preferences::PointerTuning;
+
 use settings::{Category, Page, Settings};
 use testkit::{Action, Driver, VrKit};
 
@@ -18,7 +19,10 @@ const DETAILED: [&str; 3] = [
 fn simple_is_one_slider_and_detailed_is_three(cx: &mut TestAppContext) {
     let mut kit = VrKit::new(cx, |_, _| Settings::new(0));
     kit.click("settings-input").click("settings-pointer");
-    assert_eq!(kit.kernel.settings().pointer_tuning, PointerTuning::Simple);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).pointer_tuning,
+        PointerTuning::Simple
+    );
     let shown = |kit: &mut VrKit<'_, Settings>, id: &'static str| kit.try_bounds(id).is_some();
     assert!(shown(&mut kit, "setting-steadiness"));
     assert!(DETAILED.iter().all(|&id| !shown(&mut kit, id)));
@@ -35,7 +39,7 @@ fn simple_is_one_slider_and_detailed_is_three(cx: &mut TestAppContext) {
     kit.click("setting-pointer-tuning")
         .click("setting-tuning-detailed");
     assert_eq!(
-        kit.kernel.settings().pointer_tuning,
+        kit.app(|cx| preferences::get(cx)).pointer_tuning,
         PointerTuning::Detailed
     );
     assert!(!shown(&mut kit, "setting-steadiness"));
@@ -43,7 +47,10 @@ fn simple_is_one_slider_and_detailed_is_three(cx: &mut TestAppContext) {
 
     kit.click("setting-pointer-tuning")
         .click("setting-tuning-simple");
-    assert_eq!(kit.kernel.settings().pointer_tuning, PointerTuning::Simple);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).pointer_tuning,
+        PointerTuning::Simple
+    );
     assert!(shown(&mut kit, "setting-steadiness"));
 }
 
@@ -73,11 +80,11 @@ fn sound_switches_silence_the_tap_and_hover_sounds(cx: &mut TestAppContext) {
     assert_eq!(cues(&mut kit), (1, 1));
 
     kit.click("setting-tap-sound");
-    assert!(!kit.kernel.settings().tap_sound);
+    assert!(!kit.app(|cx| preferences::get(cx)).tap_sound);
     assert_eq!(cues(&mut kit), (1, 0));
 
     kit.click("setting-hover-sound");
-    let s = kit.kernel.settings();
+    let s = kit.app(|cx| preferences::get(cx));
     assert!(!s.hover_sound && !s.tap_sound);
     assert_eq!(cues(&mut kit), (0, 0));
     assert_eq!(

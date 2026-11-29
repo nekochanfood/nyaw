@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use kernel::{Kernel, Setting, config, subsystems::os};
 use logger::{Level, Logger, StderrSink};
+use preferences::Preferences;
 
 fn main() -> ExitCode {
     // 保存先やランタイムへの登録に使うため、ほかの処理より先に指定する。
@@ -29,7 +30,7 @@ fn main() -> ExitCode {
         build = updater::BUILD
     );
     if args.update {
-        return update(config.updater.channel);
+        return update(Preferences::load(&config.app).update_channel);
     }
     // ランタイムはコマンドラインでのみ指定する（novr は明示的な指定を必要とするため、設定ファイルには置かない）。
     let requested = args.runtime;
@@ -42,9 +43,11 @@ fn main() -> ExitCode {
     if let Some(on) = args.steamvr_autostart {
         return steamvr_autostart(kernel, on);
     }
+    let saved = Preferences::load(kernel.app_config());
     // ダッシュボードのデバッグボタンで開く画面は Testing、設定ボタンで開く画面は Testing の設定画面（内容はプレースホルダー）。
     let mut panels = vec![wrist::spec(
         &kernel.settings(),
+        &saved,
         |from, opened| {
             testing::spec(from, move |id, cx| {
                 // デバッグ画面経由でセットアップウィザードの再実行を可能にする。
@@ -57,7 +60,7 @@ fn main() -> ExitCode {
     // novr もコントローラをエミュレートするため、すべてのランタイムでビームを登録する（novr のレーザーは視線と重なり視認できない）。
     panels.extend(beam::specs());
     // 初回起動時（セットアップ未完了）はセットアップウィザードを表示する。
-    if !kernel.settings().setup_done {
+    if !saved.setup_done {
         panels.push(setup::spec());
     }
     let profiler = args.profile.map(start_profiler);
@@ -66,7 +69,7 @@ fn main() -> ExitCode {
 }
 
 /// `--update`: 画面を起動せずに更新する。適用した場合は、`--update` を除いた引数で更新後の版が起動する。
-fn update(channel: config::UpdateChannel) -> ExitCode {
+fn update(channel: preferences::UpdateChannel) -> ExitCode {
     let relaunch = std::env::args()
         .skip(1)
         .filter(|a| a != "--update")

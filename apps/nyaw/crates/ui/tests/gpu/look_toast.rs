@@ -10,7 +10,8 @@ use std::{
 
 use design::Mode;
 use gpui::{AppContext, Modifiers, MouseMoveEvent, PlatformInput, point, px};
-use kernel::NotificationAnchor;
+use preferences::NotificationAnchor;
+
 use kernel::subsystems::notifications::{Action, App, Notification};
 use ui::{PanelControl, capture, open_panel_window};
 
@@ -46,8 +47,10 @@ pub fn main() {
         design::font::install(cx);
         design::corner::install();
         // 手首の時計: 1 つ目のトーストのものは注視しておらず（HUD に表示する）、他は注視している（手首に表示する）。
+        cx.default_global::<preferences::State>()
+            .current
+            .notification_anchor = NotificationAnchor::TopRight;
         let ctl = cx.default_global::<PanelControl>();
-        ctl.settings.notification_anchor = NotificationAnchor::TopRight;
         for wrist in [101, 102] {
             ctl.panels.entry(wrist).or_default().status.gazed = true;
         }

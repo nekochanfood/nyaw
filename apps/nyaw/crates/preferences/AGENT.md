@@ -1,0 +1,67 @@
+# crates/preferences
+
+層: 4（アプリの定義）
+
+## 責務
+
+nyaw の設定のうち、`MIT OR Apache-2.0` のクレートが解釈しないもの（画面の見た目と動作の設定）を定義し、読み込み、保存、画面への配信を担う。カーネルが解釈する設定は [`kernel`](../kernel/AGENT.md) の `Setting` と `Settings` が扱う。設定ファイルと、テーブルの決まりは両者で共通である。
+
+nyaw 固有の設定であるため、ライセンスは GPL-3.0-or-later とする。
+
+## 読み込みと反映
+
+現在の値と反映待ちの変更は、GPUI のグローバル（`State`）が保持する。画面は `get` で値を読み、`set` で変更をキューイングする。フレームループ（`ui::sync_settings`）は毎フレーム `sync` を呼び、次の順に処理する。
+
+1. 初回に限り、`Kernel::app_config()` のテーブルから値を読み込む。
+2. キューの変更を順に反映し、値を範囲に収めて刻みに丸める。
+3. 変更したキーを `Kernel::config_path()` の設定ファイルへ書き戻す。
+
+`sync` が `true` を返したとき（初回の読み込み、または値の変化）、`ui::sync_settings` はテーマと言語の GPUI グローバルを更新する。
+
+型が合わないテーブルは、警告を記録したうえで、そのテーブルだけを既定値にする。ほかのテーブルとカーネルの設定は、ファイルの値のまま読み込む。
+
+`i18n.language` が未設定で、設定ファイルを使う起動の場合は、OS の表示言語（`os::ui_language`）を採用し、未対応の言語では `"en"` とする。この値は、利用者が言語を選ぶまで書き戻さない。
+
+起動時の判断（初回セットアップの表示、wrist の取り付け位置、`--update` の配信チャンネル）はフレームループより前に行うため、`src/main.rs` が `Preferences::load` で直接読み込む。
+
+## 設定項目一覧
+
+| テーブル | キー | 型 / 設定列挙型 | 既定値 | 内容 |
+|---|---|---|---|---|
+| `[keyboard]` | `kind` | `"full" \| "tenkeyless" \| "compact"`<br>`Preference::Keyboard` | `"full"` | 仮想キーボードの種類。 |
+| `[keyboard]` | `scale` | 浮動小数点数 (`0.5`〜`2.0`)<br>`Preference::KeyboardScale` | `1.0` | 仮想キーボードの表示倍率（0.1 刻み）。 |
+| `[keyboard]` | `key_gap` | 浮動小数点数 (`0.0`〜`2.0`)<br>`Preference::KeyGap` | `1.0` | キー間の間隔倍率（0.1 刻み）。 |
+| `[keyboard]` | `key_sound` | 真偽値<br>`Preference::KeySound` | `true` | キー押下時の打鍵音の有効化。 |
+| `[keyboard]` | `key_sound_volume` | 浮動小数点数 (`0.0`〜`1.0`)<br>`Preference::KeySoundVolume` | `1.0` | 打鍵音の音量（0.1 刻み）。 |
+| `[ui]` | `tooltips` | 真偽値<br>`Preference::Tooltips` | `true` | UI 要素に対するツールチップ表示の有効化。 |
+| `[ui]` | `tap_sound` | 真偽値<br>`Preference::TapSound` | `true` | ボタン押下時の効果音の有効化。 |
+| `[ui]` | `hover_sound` | 真偽値<br>`Preference::HoverSound` | `true` | ボタンにホバーした際の効果音の有効化。 |
+| `[design]` | `theme` | `"dark" \| "light"`<br>`Preference::Theme` | `"dark"` | UI の明暗テーマ。`ui::sync_settings` を通じて `design::Mode` に反映される。 |
+| `[design]` | `personal_color` | `{ lightness, chroma, hue }`<br>`Preference::PersonalColor` | 未設定 (`None`) | ボタンや強調表示に使用するアクセントカラー。未設定時はテーマの既定色を用いる。 |
+| `[design]` | `color_history` | 色の配列（最大 8 件）<br>`Preference::CustomColor` | 空 | ユーザーが作成したカスタムカラーの履歴。新規作成時に先頭へ追加され、重複は除外される。 |
+| `[design]` | `text_scale` | 浮動小数点数 (`0.8`〜`1.5`)<br>`Preference::TextScale` | `1.0` | 文字の大きさの倍率（[アクセシビリティ設定](../kernel/AGENT.md#アクセシビリティ設定)）。 |
+| `[design]` | `bold_text` | 真偽値<br>`Preference::BoldText` | `false` | すべての文字を太字にするかどうか（[アクセシビリティ設定](../kernel/AGENT.md#アクセシビリティ設定)）。 |
+| `[i18n]` | `language` | `"en" \| "ja"`<br>`Preference::Language` | 自動検出 | 表示言語。未設定時は `os::ui_language` から取得し、未対応言語の場合は `"en"` とする。 |
+| `[wrist]` | `design` | 文字列（`WristDesign`）<br>`Preference::WristDesign` | `"dots"` | 腕時計パネルの文字盤デザイン。 |
+| `[wrist]` | `offset` | `{ position, orientation }`<br>`Preference::WristOffset` | 未設定 (`None`) | 左手コントローラ先端から見た腕時計パネルの相対姿勢。掴み操作で調整された値が保存される。 |
+| `[wrist]` | `scale` | 浮動小数点数 (`0.5`〜`3.0`)<br>`Preference::WristScale` | `1.0` | 腕時計パネルの表示倍率。 |
+| `[toast]` | `anchor` | 文字列（`NotificationAnchor`）<br>`Preference::NotificationAnchor` | `"bottom"` | トースト通知の視界内固定位置（上下左右・四隅の計 8 か所）。 |
+| `[dashboard]` | `distance` | 浮動小数点数 (`0.6`〜`2.0` m)<br>`Preference::DashboardDistance` | `1.3` | ダッシュボードの出現距離（0.05m 刻み）。 |
+| `[dashboard]` | `height` | 浮動小数点数 (`-0.5`〜`0.5` m)<br>`Preference::DashboardHeight` | `0.0` | ダッシュボードの出現基準高さからのオフセット（0.05m 刻み）。 |
+| `[settings]` | `pointer_tuning` | `"simple" \| "detailed"`<br>`Preference::PointerTuning` | `"simple"` | 設定画面におけるポインタ調整項目の表示モード。 |
+| `[setup]` | `done` | 真偽値<br>`Preference::SetupDone` | `false` | 初期セットアップウィザードが完了しているかどうか。 |
+| `[updater]` | `channel` | `"stable" \| "nightly"`<br>`Preference::UpdateChannel` | `"stable"` | アプリケーションの更新確認チャンネル。 |
+
+並び順は、ルート [`AGENT.md`](../../AGENT.md) のクレート一覧の層の順とする。`Preference` の列挙子と `Preferences` のフィールドも同じ順に並べる。テーブルの名前がワークスペースのクレート名であることは、テスト `every_table_is_a_crate_table` が検査する。
+
+## 主な公開 API
+
+```rust
+Preferences;      // 現在の値（Preferences::load で設定ファイルのテーブルから読み込む）
+Preference;       // 設定の変更
+Tables;           // このクレートが読むテーブルの定義
+State;            // 現在の値と反映待ちの変更（GPUI のグローバル）
+get(cx);          // 現在の値の取得
+set(change, cx);  // 変更のキューイング
+sync(app, path, cx); // 読み込み、反映、書き戻し（ui::sync_settings が呼ぶ）
+```

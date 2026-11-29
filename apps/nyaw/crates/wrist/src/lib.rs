@@ -15,7 +15,8 @@ use design::components;
 use design::{Theme, radius};
 use gpui::{Context, Window, prelude::*, px};
 use kernel::vr::{Device, Hand, Pose, Quat, Vec2, Vec3};
-use kernel::{PanelCommand, PanelId, Setting, Settings};
+use kernel::{PanelCommand, PanelId, Settings};
+use preferences::{Preference, Preferences};
 use ui::{PanelControl, PanelSpec};
 
 /// `hand` の手首に巻いた腕時計の相対姿勢（コントローラの tip の座標系。-Z が前・+Y が天面（親指の側））。
@@ -34,8 +35,8 @@ pub fn watch_offset(hand: Hand) -> Pose {
 
 /// `hand` の手首にアタッチする姿勢: グラブして再配置した姿勢（設定の `wrist_offset`。左手首での値で、右手首にはミラーリング）があれば
 /// それ、なければ [`watch_offset`]。
-pub fn offset(hand: Hand, settings: &Settings) -> Pose {
-    settings
+pub fn offset(hand: Hand, preferences: &Preferences) -> Pose {
+    preferences
         .wrist_offset
         .map_or_else(|| watch_offset(hand), |o| mirror(o, hand))
 }
@@ -72,11 +73,16 @@ const RES_PX: (u32, u32) = (448, 448);
 // 文字盤（カード）の直径は、文字盤の寸法を決めた基準と同じ。
 const _: () = assert!(RES_PX.0 as f32 - 2.0 * components::PANEL_MARGIN == face::BASE);
 
-/// 現在の設定 `saved` の利き手の反対の手首に、保存済み姿勢とサイズ（[`offset`]・`wrist_scale`）でアタッチした状態で起動する
-/// wrist の起動仕様。`debug` と `settings` はダッシュボードから開くデバッグ画面と設定画面（画面間を直接結合しないよう、
+/// 現在の設定 `settings_now` の利き手の反対の手首に、`saved` の保存済み姿勢とサイズ（[`offset`]・`wrist_scale`）でアタッチした
+/// 状態で起動する wrist の起動仕様。`debug` と `settings` はダッシュボードから開くデバッグ画面と設定画面（画面間を直接結合しないよう、
 /// main が選択する）。
-pub fn spec(saved: &Settings, debug: dashboard::Summon, settings: dashboard::Summon) -> PanelSpec {
-    let hand = saved.dominant_hand.off_hand();
+pub fn spec(
+    settings_now: &Settings,
+    saved: &Preferences,
+    debug: dashboard::Summon,
+    settings: dashboard::Summon,
+) -> PanelSpec {
+    let hand = settings_now.dominant_hand.off_hand();
     let side = if hand == Hand::Left { 1.0 } else { -1.0 };
     let in_view = Pose::new(
         IN_VIEW.position * Vec3::new(side, 1.0, 1.0),
@@ -178,9 +184,9 @@ impl Wrist {
             return;
         }
         if let Some(offset) = offset {
-            ui::set(Setting::WristOffset(mirror(offset, self.hand)), cx);
+            preferences::set(Preference::WristOffset(mirror(offset, self.hand)), cx);
         }
-        ui::set(Setting::WristScale(size.x / SIZE_M.x), cx);
+        preferences::set(Preference::WristScale(size.x / SIZE_M.x), cx);
     }
 
     /// 利き手の設定が変わったら、反対の手首へ付け替える（変わっていなければ何もしない。書き込むと自分がまた呼ばれる）。
@@ -190,8 +196,10 @@ impl Wrist {
             return;
         }
         self.hand = hand;
-        let attach =
-            PanelCommand::Attach(Device::Controller(hand), offset(hand, &ui::settings(cx)));
+        let attach = PanelCommand::Attach(
+            Device::Controller(hand),
+            offset(hand, &preferences::get(cx)),
+        );
         ui::command(self.panel, attach, cx);
     }
 
@@ -281,7 +289,7 @@ impl Render for Wrist {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = chrono::Local::now();
         let theme = Theme::current(cx);
-        let design = ui::settings(cx).wrist_design;
+        let design = preferences::get(cx).wrist_design;
         // 腕時計の文字盤: 丸いカード 1 枚がパネル全体（地は敷かない）。中身は選んだデザイン。
         components::card_panel(&theme)
             .rounded(px(radius::FULL))
@@ -527,11 +535,11 @@ mod tests {
             });
             cx.run_until_parked();
             cx.update(|_, cx| {
-                std::mem::take(&mut cx.default_global::<PanelControl>().setting_changes)
+                std::mem::take(&mut cx.default_global::<preferences::State>().changes)
             })
         };
-        let saved = |changes: Vec<Setting>| match changes[..] {
-            [Setting::WristOffset(o), Setting::WristScale(s)] if (s - 1.5).abs() < 1e-5 => o,
+        let saved = |changes: Vec<Preference>| match changes[..] {
+            [Preference::WristOffset(o), Preference::WristScale(s)] if (s - 1.5).abs() < 1e-5 => o,
             _ => panic!("{changes:?}"),
         };
         assert_eq!(grab(true, cx), [], "掴んでいる間は覚えない");
@@ -556,7 +564,7 @@ mod tests {
                 "{a:?} != {b:?}"
             );
         };
-        let mut saved = Settings::default();
+        let mut saved = Preferences::default();
         for hand in [Hand::Left, Hand::Right] {
             assert_eq!(offset(hand, &saved), watch_offset(hand));
         }
@@ -605,12 +613,14 @@ mod tests {
     /// 設定のデザインで文字盤が替わる。どのデザインも日付を出し、針の無い種類は時刻を数字で出す。
     #[gpui::test]
     fn the_face_follows_the_wrist_design(cx: &mut TestAppContext) {
-        use kernel::WristFace;
+        use preferences::WristFace;
         let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
         for &face in WristFace::ALL {
             for &design in face.designs() {
                 cx.update(|window, cx| {
-                    cx.default_global::<PanelControl>().settings.wrist_design = design;
+                    cx.default_global::<preferences::State>()
+                        .current
+                        .wrist_design = design;
                     window.refresh();
                 });
                 cx.run_until_parked();

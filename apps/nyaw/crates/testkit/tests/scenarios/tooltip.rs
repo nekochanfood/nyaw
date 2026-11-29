@@ -4,7 +4,8 @@
 
 use gpui::TestAppContext;
 use kernel::vr::{Quat, Vec3};
-use kernel::{Anchor, Hand, Pose, Setting};
+use kernel::{Anchor, Hand, Pose};
+use preferences::Preference;
 use testing::TooltipTest;
 use testkit::{Driver, VrKit};
 
@@ -74,11 +75,11 @@ fn tooltip_side_follows_the_hand_seen_from_the_head(cx: &mut TestAppContext) {
 #[gpui::test]
 fn no_tooltip_while_tooltips_are_off(cx: &mut TestAppContext) {
     let mut kit = VrKit::new(cx, |_, _| TooltipTest::default());
-    kit.kernel.set(Setting::Tooltips(false));
+    kit.app(|cx| preferences::set(Preference::Tooltips(false), cx));
     kit.step();
     kit.hover("tip-short");
     assert_eq!(tooltip(&mut kit, Hand::Right), None);
-    kit.kernel.set(Setting::Tooltips(true));
+    kit.app(|cx| preferences::set(Preference::Tooltips(true), cx));
     kit.hover("tip-long");
     assert_eq!(
         tooltip(&mut kit, Hand::Right).as_deref(),

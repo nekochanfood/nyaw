@@ -1,6 +1,7 @@
 use gpui::TestAppContext;
 use kernel::vr::{Pose, Quat, Vec3};
 use kernel::{Device, DominantHand, Hand, PanelCommand, Setting};
+use preferences::Preference;
 use testkit::{Button, Driver, NoVrKit, VrKit};
 use wrist::Wrist;
 
@@ -121,7 +122,7 @@ fn the_wrist_remembers_where_it_was_placed(cx: &mut TestAppContext) {
         .clone()
         .expect("still attached");
     assert!(placed.position.distance(ahead.position) > 0.1, "{placed:?}");
-    let saved = kit.kernel.settings();
+    let saved = kit.app(|cx| preferences::get(cx));
     let left = saved.wrist_offset.expect("remembered on release");
     assert!(
         (left.position.x + placed.position.x).abs() < 1e-5,
@@ -148,7 +149,7 @@ fn dashboard_shows_at_the_set_distance_and_height(cx: &mut TestAppContext) {
     let home = at(&kit);
 
     // 0.2m up: it moves straight up, facing the same way.
-    kit.kernel.set(Setting::DashboardHeight(0.2));
+    kit.app(|cx| preferences::set(Preference::DashboardHeight(0.2), cx));
     kit.step().step();
     let up = at(&kit);
     let moved = up.position - home.position;
@@ -156,8 +157,12 @@ fn dashboard_shows_at_the_set_distance_and_height(cx: &mut TestAppContext) {
     assert!(up.orientation.abs_diff_eq(home.orientation, 1e-5));
 
     // 0.5m farther: it moves level, away from the head.
-    kit.kernel
-        .set(Setting::DashboardDistance(kernel::DASHBOARD_DISTANCE + 0.5));
+    kit.app(|cx| {
+        preferences::set(
+            Preference::DashboardDistance(preferences::DASHBOARD_DISTANCE + 0.5),
+            cx,
+        )
+    });
     kit.step().step();
     let far = at(&kit);
     let head = kit.kernel.hmd().position;
@@ -173,9 +178,13 @@ fn dashboard_shows_at_the_set_distance_and_height(cx: &mut TestAppContext) {
     press_x_twice(&mut kit);
     kit.step();
     assert!(kit.kernel.status(dashboard).hidden);
-    kit.kernel.set(Setting::DashboardHeight(0.0));
-    kit.kernel
-        .set(Setting::DashboardDistance(kernel::DASHBOARD_DISTANCE));
+    kit.app(|cx| preferences::set(Preference::DashboardHeight(0.0), cx));
+    kit.app(|cx| {
+        preferences::set(
+            Preference::DashboardDistance(preferences::DASHBOARD_DISTANCE),
+            cx,
+        )
+    });
     kit.step().step();
     assert!(
         at(&kit).position.abs_diff_eq(far.position, 1e-5),

@@ -38,6 +38,7 @@ exceptions = [
     { crate = "i18n", allow = ["GPL-3.0-or-later"] },
     { crate = "identity", allow = ["GPL-3.0-or-later"] },
     { crate = "nyaw", allow = ["GPL-3.0-or-later"] },
+    { crate = "preferences", allow = ["GPL-3.0-or-later"] },
     { crate = "settings", allow = ["GPL-3.0-or-later"] },
     { crate = "setup", allow = ["GPL-3.0-or-later"] },
     { crate = "testing", allow = ["GPL-3.0-or-later"] },

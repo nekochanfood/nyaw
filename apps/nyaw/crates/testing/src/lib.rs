@@ -31,7 +31,9 @@ use gpui::{
     div, hsla, prelude::*, px, relative, rgb, rgba,
 };
 use kernel::vr::{Device, Hand, Pose, Quat, Vec2, Vec3};
-use kernel::{Language, PanelCommand, PanelId, Request, Setting};
+use kernel::{PanelCommand, PanelId, Request, Setting};
+use preferences::Language;
+use ui::prefs::Change;
 use ui::{PanelControl, PanelSpec, settings};
 
 mod emoji;
@@ -210,8 +212,8 @@ fn command(
 }
 
 /// クリック時にグローバル設定の変更をキューイングするハンドラ。
-fn change(s: Setting) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-    move |_, _, cx| ui::set(s, cx)
+fn change<C: Change>(c: C) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    move |_, _, cx| c.queue(cx)
 }
 
 fn spawn(panel: PanelId) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {

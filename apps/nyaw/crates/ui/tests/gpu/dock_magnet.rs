@@ -13,11 +13,12 @@ use common::{Driven, Emu};
 use dashboard::{Dashboard, Page};
 use kernel::vr::Vec3;
 use kernel::vr::novr::Button;
-use kernel::{Kernel, Language, Setting, VrBackend};
+use kernel::{Kernel, VrBackend};
+use preferences::{Language, Preference};
 
 const SCREEN: (u32, u32) = (1280, 720);
 /// ドッキングした画面の中心（既定のダッシュボードの距離・高さ）。
-const DOCKED: Vec3 = Vec3::new(0.0, -0.1, -kernel::DASHBOARD_DISTANCE);
+const DOCKED: Vec3 = Vec3::new(0.0, -0.1, -preferences::DASHBOARD_DISTANCE);
 
 pub fn main() -> ExitCode {
     if !common::should_run("dock_magnet") {
@@ -102,7 +103,7 @@ fn pull(emu: &Emu, from: Vec3, to: Vec3) {
 fn scenario(emu: &Emu, remote: &Sender<ui::Remote>) {
     std::thread::sleep(Duration::from_secs(2));
     on_app(remote, |cx| {
-        ui::set(Setting::Language(Language::Ja), cx);
+        preferences::set(Preference::Language(Language::Ja), cx);
         let bar = cx
             .windows()
             .into_iter()
