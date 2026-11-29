@@ -13,4 +13,4 @@ match() { if grep -qE "$1" <<< "$files"; then echo true; else echo false; fi; }
 shared='\.gitattributes$|\.github/workflows/changes\.yml$'
 echo "nyaw=$(match "^(apps/nyaw/|assets/|\.github/workflows/(ci|codeql)\.yml$|\.github/scripts/vendor-tests\.sh$|$shared)")"
 # ウェブサイトはアプリのデザイントークンも読む
-echo "web=$(match "^(apps/web/|assets/|apps/nyaw/crates/design/tokens\.json$|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/workflows/web\.yml$|$shared)")"
+echo "web=$(match "^(apps/web/|assets/|apps/nyaw/crates/(design/tokens|animation/durations)\.json$|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/workflows/web\.yml$|$shared)")"
