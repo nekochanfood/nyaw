@@ -406,9 +406,9 @@ html.lenis body {
 }
 
 /*
-  余白は、サイトの本文の左右の余白（--content-pad-x）にそろえる。3 つの列の 1 行目はカードの上端から同じ
-  距離で始め、目次の文字の左端は、ヘッダーのロゴと同じくカードの端から --content-pad-x にする。
-  目次の項目は文字の左に 0.5rem の余白を持つので、その分を引く
+  左右の余白は、サイトの本文の左右の余白（--content-pad-x）にそろえる。目次の文字の左端は、ヘッダーの
+  ロゴと同じくカードの端から --content-pad-x にする。目次の項目は文字の左に 0.5rem の余白を持つので、
+  その分を引く
 */
 :is(#nd-sidebar, #nd-sidebar-mobile) > div:first-child {
   padding: var(--content-pad-x) var(--content-pad-x) 0;
@@ -443,6 +443,23 @@ html.lenis body {
 }
 #nd-toc {
   padding: var(--content-pad-x) var(--content-pad-x) var(--content-pad-x) 0;
+}
+/*
+  目次が左に出る幅では、ページの題名の上を広く空ける。3 つの列の 1 行目は、カードの上端から同じ
+  --docs-pad-top の位置で始める。本文の上に見出しの帯がある幅では、本文の余白から帯の高さを引く。
+  狭い画面は、本文の上に帯が 2 つ並ぶので広げない
+*/
+@media (min-width: 48rem) {
+  #nd-docs-layout {
+    --docs-pad-top: 5rem;
+  }
+  #nd-sidebar > div:first-child,
+  #nd-toc {
+    padding-top: var(--docs-pad-top);
+  }
+  #nd-page {
+    padding-top: calc(var(--docs-pad-top) - var(--fd-toc-popover-height, 0px));
+  }
 }
 #nd-subnav {
   padding-inline: var(--content-pad-x) calc(var(--content-pad-x) - 0.5rem);
