@@ -45,6 +45,17 @@ test("狭い画面のメニューからページへ移り、メニューは閉�
   await expect(dialog).toHaveCount(0);
 });
 
+test("ヘッダーかメニューと、フッターから、サポートのページへ移る", async ({ page, isMobile }) => {
+  await gotoStill(page, "/en");
+  if (isMobile) await page.getByRole("button", { name: "Open menu" }).click();
+  const nav = isMobile ? page.getByRole("dialog") : page.getByRole("banner");
+  await nav.getByRole("link", { name: "Support" }).click();
+  await expect(page).toHaveURL(/\/en\/support$/);
+  await gotoStill(page, "/en");
+  await page.getByRole("contentinfo").getByRole("link", { name: "Support" }).click();
+  await expect(page).toHaveURL(/\/en\/support$/);
+});
+
 test("動きがあるときも、読み込み画面、ページの入れ替えの順に進み、最後はページが見える", async ({
   page,
 }) => {
