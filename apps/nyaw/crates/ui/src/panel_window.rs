@@ -6,9 +6,9 @@ use gpui::{
     WindowBounds, WindowHandle, WindowOptions, px, size,
 };
 
-/// RGBA の画素を GPUI の画像にする。使わなくなった画像はフレームループが解放する（[`design::images`]）。
+/// RGBA の画素を GPUI の画像にする。使わなくなった画像はフレームループが解放する（[`requests::images`]）。
 pub fn render_image(width: u32, height: u32, rgba: Vec<u8>) -> Option<Arc<RenderImage>> {
-    kernel::rendering::gpui::render_image(width, height, rgba).map(design::images::track)
+    kernel::rendering::gpui::render_image(width, height, rgba).map(requests::images::track)
 }
 
 /// パネル用ウィンドウの設定。描画は VR（novr はエミュレーター）へ送出するため、デスクトップ上には表示しない。

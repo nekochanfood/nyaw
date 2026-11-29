@@ -58,6 +58,8 @@ impl<'a, V: Render> VrKit<'a, V> {
         cx: &'a mut TestAppContext,
         build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
     ) -> Self {
+        // The frame loop behaves as in production (`ui::run`).
+        cx.update(ui::install);
         let (view, cx) = cx.add_window_view(build);
         cx.run_until_parked();
         // Turn off hand-jitter smoothing, since it would make pointing miss at the instant of aiming (the smoothing itself is checked in overlay unit tests).

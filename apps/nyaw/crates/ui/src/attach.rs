@@ -86,7 +86,7 @@ pub(crate) fn menu_spec(owner: PanelId, dockable: bool, cx: &App) -> PanelSpec {
         (MENU_WIDTH as u32, height as u32),
     )
     .offset(Pose::new((at * m).extend(MENU_LIFT), Quat::IDENTITY))
-    .over_nav_bar()
+    .over_nav_bar(NAV_BAR_M)
     .without_resize()
 }
 

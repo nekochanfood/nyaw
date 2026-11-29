@@ -187,6 +187,7 @@ fn typing_panel_sits_low_in_view_while_lying() {
 
 #[gpui::test]
 fn spec_attaches_locks_and_sizes_panel(cx: &mut TestAppContext) {
+    cx.update(crate::install);
     let mut kernel = Kernel::boot(Some("novr"), Default::default(), false).unwrap();
     let hand = Device::Controller(Hand::Left);
     let spec = PanelSpec::root(Pose::IDENTITY, |_, _, _| Probe::default())
@@ -207,6 +208,7 @@ fn spec_attaches_locks_and_sizes_panel(cx: &mut TestAppContext) {
 /// `full_detail` を付けて開いたパネルは、遠くにあっても LOD0（付けないパネルは距離で粗くなる）。
 #[gpui::test]
 fn full_detail_spec_keeps_a_far_panel_at_full_resolution(cx: &mut TestAppContext) {
+    cx.update(crate::install);
     let mut kernel = Kernel::boot(Some("novr"), Default::default(), false).unwrap();
     let far = Pose::new(Vec3::new(0.0, 0.0, -100.0), Quat::IDENTITY);
     let mut open = |spec: PanelSpec| {

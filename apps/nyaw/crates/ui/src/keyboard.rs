@@ -815,6 +815,7 @@ mod tests {
     fn changing_the_type_or_size_resizes_the_open_keyboard_around_the_home_position(
         cx: &mut TestAppContext,
     ) {
+        cx.update(crate::install);
         let mut opened = None;
         let (_, cx) = cx.add_window_view(|window, cx| {
             show_keyboard(0, KeyboardMode::Persistent, cx);
@@ -897,6 +898,7 @@ mod tests {
     /// テンキーの上の空きが無い種類では、アクションはキーの上の段に右寄せで並ぶ。
     #[gpui::test]
     fn actions_sit_in_a_row_above_the_keys_without_a_numpad(cx: &mut TestAppContext) {
+        cx.update(crate::install);
         let db = kernel::subsystems::keyboard::Database::load().unwrap();
         for kind in [KeyboardType::Tenkeyless, KeyboardType::Compact] {
             let keyboard = db.keyboard(&Layout::new("us", "")).unwrap();
@@ -939,6 +941,7 @@ mod tests {
     fn summoned_keys_fit_the_card_and_close_button_closes_only_the_keyboard(
         cx: &mut TestAppContext,
     ) {
+        cx.update(crate::install);
         let db = kernel::subsystems::keyboard::Database::load().unwrap();
         let keyboard = db.keyboard(&Layout::new("jp", "")).unwrap();
         let names: Vec<_> = keyboard

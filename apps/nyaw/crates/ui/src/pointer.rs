@@ -1,5 +1,7 @@
 //! レーザーイベントを GPUI のマウス入力に変換する（[`PointerBridge`]）。タッチモードではタップ・スワイプ・長押しを識別する。
 
+use requests::{InputSource, tooltip::Tooltips};
+
 use super::*;
 
 /// 片手のレーザーイベントを GPUI のプラットフォーム入力に変換する。GPUI のイベントは
@@ -296,9 +298,8 @@ pub fn dispatch_input(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if matches!(input, PlatformInput::MouseDown(_)) {
-        keyboard::pointer_selected(Some(panel), cx);
-    }
+    let shell = shell(cx);
+    shell.before_input(panel, &input, cx);
     let source = match hand {
         Hand::Left => 0,
         Hand::Right => 1,
@@ -308,18 +309,17 @@ pub fn dispatch_input(
         PlatformInput::MouseMove(_) | PlatformInput::MouseExited(_)
     ) {
         let id = window.window_handle().window_id();
-        cx.default_global::<design::components::Tooltips>()
+        cx.default_global::<Tooltips>()
             .0
             .retain(|&(window, hand), _| window != id || hand != source);
-        design::cue::begin_hover(window, source, cx);
+        requests::cue::begin_hover(window, source, cx);
     }
-    let context = cx.default_global::<design::components::InputSource>();
+    let context = cx.default_global::<InputSource>();
     context.0 = Some(source);
     context.1.insert(window.window_handle().window_id());
     window.dispatch_event(input, cx);
-    cx.default_global::<design::components::InputSource>().0 = None;
-    cue::flush(panel, window, cx);
-    link::flush(panel, window, cx);
+    cx.default_global::<InputSource>().0 = None;
+    shell.after_input(panel, window, cx);
 }
 
 #[cfg(test)]

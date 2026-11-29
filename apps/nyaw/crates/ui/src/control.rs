@@ -1,7 +1,6 @@
 //! ビューとフレームループ間の受け渡し口（[`PanelControl`]）および、ビューから利用する操作（パネルへの要求・全体設定・ドック）。
 
 use super::*;
-use preferences::Preferences;
 
 /// パネル単位の操作要求キューと状態。
 #[derive(Debug, Default)]
@@ -22,11 +21,11 @@ pub struct PanelState {
     pub size: Vec2,
     /// 確定した重なり順と奥行き。毎フレーム更新する（変更時の再描画は不要。表示する検証画面は `live` にする）。
     pub layer: PanelLayer,
-    /// 最後の再描画時点の全体設定（[`PanelControl::settings`] と nyaw の設定 [`preferences::get`]）。変更があれば再描画する。
-    seen: (Settings, Preferences),
-    /// 案内（[`crate::tour`]）で暗くしている（カーネルに送った [`PanelCommand::Dim`]）。
+    /// 最後の再描画時点の全体設定（[`PanelControl::settings`] と、アプリの設定の版 `app_revision`）。変更があれば再描画する。
+    seen: (Settings, u64),
+    /// アプリの指定（[`Shell::dims`]）で暗くしている（カーネルに送った [`PanelCommand::Dim`]）。
     dimmed: bool,
-    /// 案内がこのナビゲーションバーのボタンを説明していて、消さずに出している（[`PanelCommand::StayAwake`]）。
+    /// アプリの指定（[`Shell::keeps_awake`]）で、消さずに表示している（[`PanelCommand::StayAwake`]）。
     awake: bool,
 }
 
@@ -43,8 +42,10 @@ pub struct PanelLayer {
 #[derive(Default)]
 pub struct PanelControl {
     pub panels: HashMap<PanelId, PanelState>,
-    /// アプリ全体の設定（テーマ・言語・ポインタ）。フレームループが [`sync_settings`] で更新する。
+    /// カーネルが解釈する全体設定（ポインタ、UI スケールなど）。フレームループが [`sync_settings`] で更新する。
     pub settings: Settings,
+    /// アプリの設定が変わるたびに増える値（[`Shell::sync_settings`]）。
+    app_revision: u64,
     /// ビューがキューイングする全体設定の変更要求（パネル非依存）。フレームループが [`sync_settings`] で反映する。
     pub setting_changes: Vec<Setting>,
     /// ビューがキューイングするシステムへの要求（メディア・OS の通知の操作。パネル非依存）。フレームループが
@@ -150,29 +151,12 @@ pub fn offer_dock(owner: PanelId, tilt: f32, cx: &mut App) {
     command(owner, PanelCommand::DockSlot(Some(tilt)), cx);
 }
 
-/// ドックへの装着音と取り外し音。
-pub(crate) const DOCK_SOUND: &[u8] = include_bytes!("../assets/dock/dock.wav");
-pub(crate) const UNDOCK_SOUND: &[u8] = include_bytes!("../assets/dock/undock.wav");
-
-/// 着脱した `panel` から、装着音（`docked` が真）か取り外し音を再生する。
-/// 手で掴んだ画面がはまる所に吸い付いた・抜けたとき（離したときではない）と、メニューで着脱したときに鳴らす。
-/// [`dock`]・[`undock`] 自体は鳴らさないので、バーのボタンによる画面の切り替えは無音になる。
-pub(crate) fn dock_sound(panel: PanelId, docked: bool, cx: &mut App) {
-    let wav = if docked { DOCK_SOUND } else { UNDOCK_SOUND };
-    let sound = kernel::audio::Sound::Wav(wav);
-    command(panel, PanelCommand::Play(sound, false), cx);
-}
-
-/// パネルを掴んだときと離したときの音（[`sync_panel`] が鳴らす）。
-pub(crate) const HOLD_SOUND: &[u8] = include_bytes!("../assets/grab/hold.wav");
-pub(crate) const RELEASE_SOUND: &[u8] = include_bytes!("../assets/grab/release.wav");
-
 /// ドックの着脱変更（[`Kernel::take_dock_changes`]）を装着記録に反映し、ドック持ち主の
 /// ボタン強調状態と該当画面のナビゲーションバー（取り外し・復帰ボタン）を再描画させる。
-/// 着脱音は、掴んだ画面が吸い付いた・抜けたとき（[`Kernel::take_dock_snaps`]）に鳴らす。
+/// 掴んだ画面が吸い付いた・抜けたとき（[`Kernel::take_dock_snaps`]）は、アプリに知らせる（[`Shell::dock_snapped`]）。
 fn sync_docking<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) {
     for (panel, docked) in kernel.take_dock_snaps() {
-        dock_sound(panel, docked, cx);
+        shell(cx).dock_snapped(panel, docked, cx);
     }
     let changes = kernel.take_dock_changes();
     for &(panel, docked) in &changes {
@@ -250,12 +234,11 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     ctl.media = kernel.now_playing();
     ctl.notifications = kernel.notifications();
     ctl.fov = kernel.fov();
-    let settings = ctl.settings;
-    let seen = (settings, preferences::get(cx));
-    // 案内の最中は、焦点に無いパネルを暗くする（レーザーなどの表示専用のパネルは除く）。
-    let dim = tour::dims(panel, cx) && kernel.panel(panel).pointer.is_none();
-    // 案内がナビゲーションバーのボタンを説明している間は、指していなくてもバーを消さない。
-    let awake = tour::lights(panel, cx) && kernel.panel(panel).nav_bar_of.is_some();
+    let seen = (ctl.settings, ctl.app_revision);
+    let shell = shell(cx);
+    // レーザーなどの表示専用のパネルは暗くしない。
+    let dim = shell.dims(panel, cx) && kernel.panel(panel).pointer.is_none();
+    let awake = shell.keeps_awake(panel, cx) && kernel.panel(panel).nav_bar_of.is_some();
     let ctl = cx.default_global::<PanelControl>();
     let ctl = ctl.panels.entry(panel).or_default();
     if ctl.dimmed != dim {
@@ -281,30 +264,16 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     if ctl.status == status && ctl.seen == seen {
         return false;
     }
-    // 掴んだ・離した音は、手で動かすパネル（`PanelStatus::grabbed`）から次のフレームで鳴らす。
-    if ctl.status.grabbed != status.grabbed {
-        let wav = if status.grabbed {
-            HOLD_SOUND
-        } else {
-            RELEASE_SOUND
-        };
-        let sound = kernel::audio::Sound::Wav(wav);
-        ctl.commands.push(PanelCommand::Play(sound, false));
-    }
-    ctl.status = status;
+    let before = std::mem::replace(&mut ctl.status, status);
     ctl.seen = seen;
-    if ctl.status.closed {
-        keyboard::panel_closed(panel, cx);
-    } else if ctl.status.hidden {
-        keyboard::panel_hidden(panel, cx);
-    }
+    let after = ctl.status.clone();
+    shell.panel_changed(panel, &before, &after, cx);
     cx.refresh_windows();
     true
 }
 
-/// ビューがキューイングした全体設定の変更とシステムへの要求をカーネルに反映し、現在の設定を書き戻す。nyaw の設定
-/// （[`preferences`]）の変更もここで反映する。どちらかに変更があれば `true`。テーマ・言語は GPUI グローバルにも設定する
-/// （画面は `design::Theme::current` / `i18n::t` で参照する）。
+/// ビューがキューイングした全体設定の変更とシステムへの要求をカーネルに反映し、現在の設定を書き戻す。アプリの設定も
+/// ここで反映する（[`Shell::sync_settings`]）。どちらかに変更があれば `true`。
 pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool {
     let ctl = cx.default_global::<PanelControl>();
     for s in ctl.setting_changes.drain(..) {
@@ -319,42 +288,11 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     let settings = kernel.settings();
     let changed = ctl.settings != settings;
     ctl.settings = settings;
-    let preferences_changed = preferences::sync(kernel.app_config(), kernel.config_path(), cx);
-    let preferences = preferences::get(cx);
-    // 文字サイズと太字化は GPUI 側（スレッド単位）に保持する。不整合があれば、設定未変更でも同期する。
-    design::font::set_text(preferences.text_scale, preferences.bold_text, cx);
-    if !preferences_changed {
-        return changed;
+    let app_changed = shell(cx).sync_settings(kernel.app_config(), kernel.config_path(), cx);
+    if app_changed {
+        cx.default_global::<PanelControl>().app_revision += 1;
     }
-    design::Theme::set_mode(
-        match preferences.theme {
-            ThemeMode::Dark => design::Mode::Dark,
-            ThemeMode::Light => design::Mode::Light,
-        },
-        cx,
-    );
-    let accent = preferences
-        .personal_color
-        .map(|c| design::Accent::new(c.lightness, c.chroma, c.hue));
-    design::Theme::set_accent(accent.unwrap_or_default(), cx);
-    cx.set_global(lang(preferences.language));
-    true
-}
-
-/// 言語の設定を i18n の言語に変換する。
-pub fn lang(l: Language) -> i18n::Lang {
-    match l {
-        Language::En => i18n::Lang::En,
-        Language::Ja => i18n::Lang::Ja,
-    }
-}
-
-/// i18n の言語を言語の設定に変換する（[`lang`] の逆変換）。
-pub fn language(l: i18n::Lang) -> Language {
-    match l {
-        i18n::Lang::En => Language::En,
-        i18n::Lang::Ja => Language::Ja,
-    }
+    changed || app_changed
 }
 
 #[cfg(test)]

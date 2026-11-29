@@ -26,7 +26,7 @@ const TYPING_TOWARD_HANDS: f32 = 0.3;
 type PanelBuilder = dyn FnOnce(PanelId, &mut Window, &mut App) -> AnyView;
 
 /// ナビゲーションバーの最小化ボタンで呼ぶ処理（[`PanelSpec::minimizable`]）。引数は最小化対象パネル。
-pub(crate) type Minimize = std::rc::Rc<dyn Fn(PanelId, &mut App)>;
+pub type Minimize = std::rc::Rc<dyn Fn(PanelId, &mut App)>;
 
 /// 画面と VR 空間での配置仕様。異なる画面型を同一の起動リストに格納できる。
 pub struct PanelSpec {
@@ -36,8 +36,8 @@ pub struct PanelSpec {
     pub(crate) typing: Option<f32>,
     /// `from` から見た配置位置（[`Self::offset`]）。未設定なら `from` の手前に少し離して重ねる。
     offset: Option<Pose>,
-    /// 配置位置とサイズを `from` のナビゲーションバーに合わせる（[`Self::over_nav_bar`]）。
-    over_nav_bar: bool,
+    /// 配置位置とサイズを `from` のナビゲーションバーに合わせる場合の、バーの 1m 先での幅（[`Self::over_nav_bar`]）。
+    over_nav_bar: Option<f32>,
     /// `pose` を起動時の頭部（向きは水平方向のみ）からの相対姿勢とする。
     in_view: bool,
     pub(crate) size: Vec2,
@@ -89,20 +89,6 @@ pub struct PanelSpec {
     build: Box<PanelBuilder>,
 }
 
-/// ナビゲーションバーのウィンドウサイズ（px）。帯（[`design::components::NAV_BAR_HEIGHT`]）の周囲に影の余白を含む。
-pub(crate) const NAV_BAR_PX: (u32, u32) = (
-    480 + 2 * design::components::PANEL_MARGIN as u32,
-    design::components::NAV_BAR_HEIGHT as u32 + 2 * design::components::PANEL_MARGIN as u32,
-);
-
-/// ナビゲーションバーの頭部から 1m 先での幅（m）。帯の高さがツールチップの 2 倍に見える縮尺。
-/// オーバーレイ層が距離に比例して拡大するため、距離によらず見た目のサイズは一定。
-pub(crate) const NAV_BAR_M: f32 = NAV_BAR_PX.0 as f32 * 2.0 * design::components::TOOLTIP_HEIGHT_M
-    / design::components::NAV_BAR_HEIGHT;
-
-/// ナビゲーションバーウィンドウ（影余白込み）の頭部から 1m 先での高さ（m）。オーバーレイ層が距離に比例して拡大する。
-pub const NAV_BAR_HEIGHT_M: f32 = NAV_BAR_M * NAV_BAR_PX.1 as f32 / NAV_BAR_PX.0 as f32;
-
 impl PanelSpec {
     /// 親を持たないパネル（起動時に開く常駐パネル、テストの初期パネル）。`pose` に配置する。
     /// 他のパネルから開くものは [`Self::spawn`] / [`Self::child`] / [`Self::popover`] で作成する（既定で親の手前に
@@ -116,7 +102,7 @@ impl PanelSpec {
             from: None,
             typing: None,
             offset: None,
-            over_nav_bar: false,
+            over_nav_bar: None,
             in_view: false,
             size: Vec2::new(0.8, 0.6),
             resolution: PANEL_PX,
@@ -205,18 +191,17 @@ impl PanelSpec {
 
     /// [`Self::offset`] を `from` のナビゲーションバー基準の配置位置にし、バーの現在サイズ（頭部からの距離で変動）に合わせて
     /// 配置位置とサイズを拡縮する（[`Self::sized`] はバーと同様に 1m 先でのサイズで記述する）。バー上に表示するポップオーバー用。
-    pub(crate) fn over_nav_bar(mut self) -> Self {
-        self.over_nav_bar = true;
+    /// `width_m` はバーの 1m 先での幅（[`Shell::nav_bar`] で指定したサイズ）。
+    pub fn over_nav_bar(mut self, width_m: f32) -> Self {
+        self.over_nav_bar = Some(width_m);
         self
     }
 
     /// [`Self::over_nav_bar`] の場合、`from` のナビゲーションバーと、その現在サイズの 1m 先でのサイズに対する比率。
     fn nav_bar_scale<B: VrBackend>(&self, kernel: &Kernel<B>) -> Option<(PanelId, f32)> {
-        let bar = kernel.nav_bar(self.from.filter(|_| self.over_nav_bar)?)?;
-        Some((
-            bar,
-            kernel.panel(bar).size.x / (NAV_BAR_M * kernel.ui_scale()),
-        ))
+        let width = self.over_nav_bar?;
+        let bar = kernel.nav_bar(self.from?)?;
+        Some((bar, kernel.panel(bar).size.x / (width * kernel.ui_scale())))
     }
 
     /// `from` の子として表示する（ダイアログ等）。親に追従し、表示中の親は暗転して入力を受け付けない。
@@ -456,40 +441,24 @@ impl PanelSpec {
         self
     }
 
-    /// このパネル（PanelId `owner` で起動）に付与するナビゲーションバー。無効化されていれば `None`。
-    /// 起動側（`ui::run`・testkit のキット）が持ち主の直後に開き、[`PanelCommand::NavBar`] で持ち主に付与する。
-    pub fn nav_bar_spec(&self, owner: PanelId) -> Option<PanelSpec> {
-        let (title, os_keyboard, dockable, minimize, source_minimize) = (
-            self.title.clone(),
-            self.os_keyboard,
-            self.dockable,
-            self.minimize.clone(),
-            self.source_minimize.clone(),
-        );
-        self.nav_bar.then(|| PanelSpec {
+    /// このパネル（PanelId `owner` で起動）に付与するナビゲーションバー（[`Shell::nav_bar`]）。無効化されていれば `None`。
+    /// 起動側（[`run_shell`]・testkit のキット）が持ち主の直後に開き、[`PanelCommand::NavBar`] で持ち主に付与する。
+    pub fn nav_bar_spec(&self, owner: PanelId, cx: &App) -> Option<PanelSpec> {
+        if !self.nav_bar {
+            return None;
+        }
+        let bar = Bar {
+            title: self.title.clone(),
+            os_keyboard: self.os_keyboard,
+            dockable: self.dockable,
+            minimize: self.minimize.clone(),
+            source_minimize: self.source_minimize.clone(),
+        };
+        let spec = shell(cx).nav_bar(owner, bar)?;
+        Some(PanelSpec {
             nav_bar: false,
             nav_bar_of: Some(owner),
-            ..PanelSpec::root(Pose::IDENTITY, move |id, _, cx| {
-                cx.default_global::<PanelControl>()
-                    .nav_bars
-                    .insert(owner, id);
-                cx.observe_global::<PanelControl>(|bar: &mut NavBar, cx| {
-                    attach::hold(bar.owner, &mut bar.held, cx)
-                })
-                .detach();
-                NavBar {
-                    id,
-                    owner,
-                    title,
-                    os_keyboard,
-                    dockable,
-                    minimize,
-                    source_minimize,
-                    open: design::animation::Transition::rest(0.0),
-                    held: false,
-                }
-            })
-            .sized(Vec2::new(NAV_BAR_M, NAV_BAR_HEIGHT_M), NAV_BAR_PX)
+            ..spec
         })
     }
 
@@ -623,11 +592,9 @@ impl PanelSpec {
     }
 }
 
-/// ナビゲーションバーの内容: 持ち主のタイトルと閉じるボタン（持ち主を閉じるとバーも閉じる）。
-/// 持ち主（またはバー）にレーザーがポイントされていない間は丸い線に収縮し、ポイント時に帯に展開する（[`design::components::nav_bar`] の `open`）。
 /// ナビゲーションバーのタイトル。
 #[derive(Clone)]
-pub(crate) enum Title {
+pub enum Title {
     /// i18n キー（言語切り替え時に再翻訳する）。
     Key(&'static str),
     /// そのまま表示する文字列。
@@ -724,7 +691,7 @@ pub(crate) fn open_panel(
         kernel.apply(panel, PanelCommand::NavBar(owner));
     }
     // ナビゲーションバーは次フレームで起動する（呼び出し側が PanelId 順にウィンドウを積むため、ここでは起動しない）。
-    if let Some(bar) = spec.nav_bar_spec(panel) {
+    if let Some(bar) = spec.nav_bar_spec(panel, cx) {
         cx.default_global::<PanelControl>().spawns.push(bar);
     }
     let drag_layer = spec.pointer.is_some_and(|(_, part)| part == Pointer::Drag);
