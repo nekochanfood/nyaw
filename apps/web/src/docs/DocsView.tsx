@@ -5,6 +5,7 @@ import { RootProvider } from "fumadocs-ui/provider/tanstack";
 import { use } from "react";
 
 import { docs } from "@/docs/collection";
+import { DocsToc } from "@/docs/DocsToc";
 import type { getDocsPage } from "@/docs/getDocsPage";
 import { mdxComponents } from "@/docs/mdx";
 import { docsTranslations } from "@/docs/translations";
@@ -47,7 +48,7 @@ function Article({ path }: { path: string }) {
   const { toc } = use(page.load());
   const MDX = page.body;
   return (
-    <DocsPage toc={toc}>
+    <DocsPage toc={toc} tableOfContent={{ component: <DocsToc items={toc} /> }}>
       <DocsTitle>{page.title}</DocsTitle>
       <DocsDescription>{page.description}</DocsDescription>
       <DocsBody>

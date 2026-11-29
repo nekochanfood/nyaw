@@ -2,6 +2,7 @@ import { defineI18n } from "fumadocs-core/i18n";
 import { loader } from "fumadocs-core/source";
 
 import { docs } from "@/docs/collection";
+import { docIcon } from "@/docs/icons";
 import { defaultLocale, locales } from "@/i18n/config";
 
 /**
@@ -11,6 +12,7 @@ import { defaultLocale, locales } from "@/i18n/config";
 export const source = loader({
   baseUrl: "/docs",
   source: docs.toFumadocsSource(),
+  icon: docIcon,
   i18n: defineI18n({
     languages: [...locales],
     defaultLanguage: defaultLocale,
