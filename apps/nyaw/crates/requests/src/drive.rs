@@ -12,11 +12,20 @@ use std::{cell::Cell, time::Duration, time::Instant};
 
 use gpui::{App, Window, WindowId};
 
-use crate::Motion;
-
 /// 装飾のくり返し（スピナー、波紋、案内の輪）を描き直す間隔の下限。フレーム単位に切り上がるので、表示周期 72〜144Hz では
 /// 30〜45Hz になる。90Hz の 2 フレーム（22.2ms）が少し短く揺れても 3 フレームに延びないよう、22.2ms より短くする。
 pub const DECOR_INTERVAL: Duration = Duration::from_micros(21_700);
+
+/// 部品のトランジションを有効にする GPUI のグローバル（置いたときだけ動く。テストは置かないので即座に切り替わる）。
+/// 描き直してほしいウィンドウと時刻を `animating` に積む。フレームループは時刻の来たウィンドウを描き直す。
+#[derive(Default)]
+pub struct Motion {
+    pub animating: std::collections::HashMap<WindowId, Instant>,
+    /// フレームループが描き直しを駆動している場合の、今のフレームの時刻。
+    frame: Option<Instant>,
+}
+
+impl gpui::Global for Motion {}
 
 thread_local! {
     static SKEW: Cell<Duration> = const { Cell::new(Duration::ZERO) };

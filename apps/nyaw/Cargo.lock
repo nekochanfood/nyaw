@@ -1380,6 +1380,7 @@ dependencies = [
  "metrics",
  "palette",
  "pulldown-cmark",
+ "requests",
  "resvg",
  "serde_json",
  "svgtypes 0.15.3",
@@ -5045,6 +5046,14 @@ dependencies = [
  "logger",
  "raw-window-handle",
  "vr",
+]
+
+[[package]]
+name = "requests"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "gpui",
+ "image",
 ]
 
 [[package]]

@@ -4,12 +4,14 @@
 
 use std::{fs, path::Path};
 
-/// design の部品は動きの時刻を `design::drive::now()` からのみ取得する（テストでは `drive::advance` で進める）。
+/// design の部品と `requests` は、動きの時刻を `drive::now()` からのみ取得する（テストでは `drive::advance` で進める）。
 #[test]
 fn design_reads_the_clock_only_through_drive() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let design = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut found = Vec::new();
-    scan(&src, &mut found);
+    for src in ["src", "../requests/src"] {
+        scan(&design.join(src), &mut found);
+    }
     assert!(
         found.is_empty(),
         "Instant::now() ではなく design::drive::now() を使う: {found:?}"
