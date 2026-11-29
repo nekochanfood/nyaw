@@ -581,6 +581,10 @@ impl VrBackend for OpenVrBackend {
                 frame.controllers.push(RawController {
                     hand,
                     profile: profile.into(),
+                    model: self.string_property(
+                        device,
+                        sys::ETrackedDeviceProperty_Prop_RenderModelName_String,
+                    ),
                     // バインディングの `/pose/tip`（SteamVR が機種ごとに定義するレーザーの出口）。
                     aim,
                     inputs: inputs(profile, hand, actions),
@@ -646,6 +650,11 @@ impl VrBackend for OpenVrBackend {
         if let Some(app) = &mut self.app {
             log(app.set_auto_launch(on));
         }
+    }
+
+    fn display_interval(&self) -> Option<Duration> {
+        let hz = self.hmd_float(sys::ETrackedDeviceProperty_Prop_DisplayFrequency_Float);
+        (hz > 0.0).then(|| Duration::from_secs_f32(1.0 / hz))
     }
 
     fn max_overlays(&self) -> Option<usize> {
@@ -903,6 +912,8 @@ fn profile(controller_type: &str) -> &'static str {
         "knuckles" => "valve/index_controller",
         "oculus_touch" => "oculus/touch_controller",
         "vive_controller" => "htc/vive_controller",
+        // OpenXR に無いので nyaw の名前（入力層の `FRAME_PROFILE`）。
+        "frame_controller" => "valve/frame_controller",
         _ => "khr/simple_controller",
     }
 }
@@ -910,11 +921,11 @@ fn profile(controller_type: &str) -> &'static str {
 /// SteamVR Input のアクションを、入力層が機種ごとに引く OpenXR の入力名で表す。
 fn inputs(profile: &str, hand: Hand, a: HandActions) -> Vec<(String, f32)> {
     let on = |b: bool| if b { 1.0 } else { 0.0 };
-    // Index のメニューは B ボタン。他の機種の表では menu/click で引く。
-    let menu = if profile == "valve/index_controller" {
-        "b/click"
-    } else {
-        "menu/click"
+    // Index のメニューは B ボタン、Steam Frame は左の十字キーの上と右の B。他の機種の表では menu/click で引く。
+    let menu = match (profile, hand) {
+        ("valve/index_controller", _) | ("valve/frame_controller", Hand::Right) => "b/click",
+        ("valve/frame_controller", Hand::Left) => "dpad_up/click",
+        _ => "menu/click",
     };
     let (middle, right) = match hand {
         Hand::Left => ("y/touch", "x/touch"),
@@ -922,6 +933,7 @@ fn inputs(profile: &str, hand: Hand, a: HandActions) -> Vec<(String, f32)> {
     };
     [
         ("select/click", on(a.select)),
+        ("trigger/value", a.trigger),
         ("squeeze/value", on(a.grab)),
         ("squeeze/click", on(a.grab)),
         (menu, on(a.menu)),
@@ -1055,7 +1067,30 @@ mod tests {
         assert_eq!(profile("knuckles"), "valve/index_controller");
         assert_eq!(profile("oculus_touch"), "oculus/touch_controller");
         assert_eq!(profile("vive_controller"), "htc/vive_controller");
+        assert_eq!(profile("frame_controller"), "valve/frame_controller");
         assert_eq!(profile("unknown_thing"), "khr/simple_controller");
+    }
+
+    /// 押下を報告しない浅い引きでも、引き量はどの機種でも入力層へ届く。
+    #[test]
+    fn trigger_pull_reaches_every_profile() {
+        let a = HandActions {
+            trigger: 0.3,
+            ..Default::default()
+        };
+        for profile in [
+            "khr/simple_controller",
+            "valve/index_controller",
+            "oculus/touch_controller",
+            "htc/vive_controller",
+            "valve/frame_controller",
+        ] {
+            for hand in [Hand::Left, Hand::Right] {
+                let v = inputs(profile, hand, a);
+                assert_eq!(value(&v, "trigger/value"), Some(0.3), "{profile}");
+                assert_eq!(value(&v, "select/click"), Some(0.0), "{profile}");
+            }
+        }
     }
 
     /// どの機種でも、アクションが入力層の表で引ける名前に出る。
@@ -1063,6 +1098,7 @@ mod tests {
     fn actions_map_to_each_profile() {
         let a = HandActions {
             select: true,
+            trigger: 0.75,
             grab: true,
             menu: true,
             middle_touch: true,
@@ -1073,6 +1109,7 @@ mod tests {
         };
         let v = inputs("valve/index_controller", Hand::Right, a);
         assert_eq!(value(&v, "select/click"), Some(1.0));
+        assert_eq!(value(&v, "trigger/value"), Some(0.75));
         assert_eq!(value(&v, "squeeze/value"), Some(1.0));
         assert_eq!(value(&v, "b/click"), Some(1.0));
         assert_eq!(value(&v, crate::DOUBLE_PRESS_INPUT), Some(1.0));
@@ -1091,5 +1128,11 @@ mod tests {
         assert_eq!(value(&left, "a/touch"), None);
         assert_eq!(value(&right, "b/touch"), Some(1.0));
         assert_eq!(value(&right, "y/touch"), None);
+        // Steam Frame のメニューは左の十字キーの上と右の B。
+        let left = inputs("valve/frame_controller", Hand::Left, a);
+        let right = inputs("valve/frame_controller", Hand::Right, a);
+        assert_eq!(value(&left, "dpad_up/click"), Some(1.0));
+        assert_eq!(value(&right, "b/click"), Some(1.0));
+        assert_eq!(value(&left, crate::DOUBLE_PRESS_INPUT), Some(1.0));
     }
 }

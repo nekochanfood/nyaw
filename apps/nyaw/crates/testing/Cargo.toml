@@ -2,11 +2,12 @@
 name = "testing"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "GPL-3.0-or-later"
 repository.workspace = true
 
 [dependencies]
 design.workspace = true
+guide.workspace = true
 i18n.workspace = true
 gpui.workspace = true
 kernel.workspace = true

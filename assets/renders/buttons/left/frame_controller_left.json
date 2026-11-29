@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "coordinates": {
+    "width": 2048,
+    "height": 2048,
+    "origin": "top-left",
+    "x_y": "pixels",
+    "u_v": "normalized 0..1"
+  },
+  "render_model": "frame_controller_left",
+  "render_model_aliases": [],
+  "source_render_model": "frame_controller_left",
+  "hand": "left",
+  "controller_type": "frame_controller",
+  "image": "left/frame_controller_left.png",
+  "buttons": [
+    {
+      "id": "bumper",
+      "input": "/user/hand/left/input/bumper",
+      "x": 1261.3,
+      "y": 502.4,
+      "radius": 0.0,
+      "u": 0.61585,
+      "v": 0.24532,
+      "visible": false,
+      "visibility": 0.0
+    },
+    {
+      "id": "dpad_down",
+      "input": "/user/hand/left/input/dpad_down",
+      "x": 984.5,
+      "y": 445.2,
+      "radius": 57.1,
+      "u": 0.48071,
+      "v": 0.21737,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "dpad_left",
+      "input": "/user/hand/left/input/dpad_left",
+      "x": 946.1,
+      "y": 320.4,
+      "radius": 57.8,
+      "u": 0.46198,
+      "v": 0.15644,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "dpad_right",
+      "input": "/user/hand/left/input/dpad_right",
+      "x": 1126.8,
+      "y": 435.9,
+      "radius": 57.8,
+      "u": 0.55022,
+      "v": 0.21283,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "dpad_up",
+      "input": "/user/hand/left/input/dpad_up",
+      "x": 1088.6,
+      "y": 311.1,
+      "radius": 57.2,
+      "u": 0.53152,
+      "v": 0.15189,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "grip",
+      "input": "/user/hand/left/input/grip",
+      "x": 1049.6,
+      "y": 1144.8,
+      "radius": 96.4,
+      "u": 0.51248,
+      "v": 0.559,
+      "visible": true,
+      "visibility": 0.632
+    },
+    {
+      "id": "system",
+      "input": "/user/hand/left/input/system",
+      "x": 1015.8,
+      "y": 678.0,
+      "radius": 66.2,
+      "u": 0.49601,
+      "v": 0.33108,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "thumbstick",
+      "input": "/user/hand/left/input/thumbstick",
+      "x": 1346.0,
+      "y": 619.6,
+      "radius": 125.3,
+      "u": 0.65722,
+      "v": 0.30254,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "trigger",
+      "input": "/user/hand/left/input/trigger",
+      "x": 1163.0,
+      "y": 688.8,
+      "radius": 0.0,
+      "u": 0.56788,
+      "v": 0.33633,
+      "visible": false,
+      "visibility": 0.0
+    },
+    {
+      "id": "view",
+      "input": "/user/hand/left/input/view",
+      "x": 1305.1,
+      "y": 399.8,
+      "radius": 73.5,
+      "u": 0.63726,
+      "v": 0.19524,
+      "visible": true,
+      "visibility": 1.0
+    }
+  ],
+  "inputs_without_position": [
+    {
+      "input": "/user/hand/left/input/thumbrest",
+      "reason": "no_render_model_component"
+    }
+  ]
+}

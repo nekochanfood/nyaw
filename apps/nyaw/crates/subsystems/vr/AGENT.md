@@ -44,6 +44,8 @@ SteamVR の OpenXR ランタイムは `XR_EXTX_overlay` を提供しない。そ
 
 OpenVR 環境における操作は、SteamVR Input システム（`openvr/actions.json`）を介して処理される。コントローラの機種別割り当ては SteamVR の設定画面から変更可能である。
 
+トリガーは、SteamVR が判定した押下（`select`）と引き量（`trigger`）の両方を読み、入力層はどちらかが押下を示せばクリックとする。押下だけを読むと、しきい値が SteamVR 任せになり、引いている途中の手ブレ抑えも働かない。
+
 ショートカット操作（`/actions/nyaw/in/shortcut`）の二回連続押しは、SteamVR バインド側のダブルタップ判定を利用して `DOUBLE_PRESS_INPUT` を 1 フレームのみ発行する。
 
 ### アプリケーション自動起動の登録（SteamVR のアプリ登録）

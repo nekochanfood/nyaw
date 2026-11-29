@@ -23,10 +23,14 @@ const DRAG_SETTLE: usize = 60;
 struct VirtualController {
     hand: Hand,
     profile: String,
+    /// Render model name reported by the runtime (empty = unknown).
+    model: String,
     aim: Pose,
     held: Vec<Action>,
     /// How far the stick (trackpad) is tilted.
     stick: Vec2,
+    /// Raw inputs set with [`VrKit::input`].
+    inputs: Vec<(String, f32)>,
 }
 
 /// Resting position of the hands (slightly below the head, left and right). The laser is aimed from here at the target.
@@ -110,6 +114,12 @@ impl<'a, V: Render> VrKit<'a, V> {
         self
     }
 
+    /// Makes the current hand report this render model (as SteamVR does), to pose as a specific controller.
+    pub fn render_model(&mut self, name: &str) -> &mut Self {
+        self.ctrl().model = name.to_owned();
+        self
+    }
+
     /// The bounds in the window of the element tagged with `debug_selector`.
     pub fn bounds(&mut self, selector: &'static str) -> Bounds<Pixels> {
         self.try_bounds(selector)
@@ -162,6 +172,17 @@ impl<'a, V: Render> VrKit<'a, V> {
 
     pub fn release(&mut self, action: Action) -> &mut Self {
         self.ctrl().held.retain(|&a| a != action);
+        self.step()
+    }
+
+    /// Sets a raw input of the current hand and steps one frame, for states that no [`Action`] expresses (a thumb
+    /// resting on a button, a half-pulled trigger). It stays until set again; 0 removes it.
+    pub fn input(&mut self, name: &str, value: f32) -> &mut Self {
+        let inputs = &mut self.ctrl().inputs;
+        inputs.retain(|(n, _)| n != name);
+        if value != 0.0 {
+            inputs.push((name.to_owned(), value));
+        }
         self.step()
     }
 
@@ -232,9 +253,11 @@ impl<'a, V: Render> VrKit<'a, V> {
                 self.controllers.push(VirtualController {
                     hand,
                     profile: DEFAULT_PROFILE.to_owned(),
+                    model: String::new(),
                     aim: Pose::new(rest_position(hand), Quat::IDENTITY),
                     held: Vec::new(),
                     stick: Vec2::ZERO,
+                    inputs: Vec::new(),
                 });
                 self.controllers.len() - 1
             }
@@ -258,9 +281,11 @@ fn raw(c: &VirtualController) -> RawController {
             .unwrap_or_else(|| panic!("{} has no input corresponding to scrolling", c.profile));
         inputs.extend([(x.to_owned(), c.stick.x), (y.to_owned(), c.stick.y)]);
     }
+    inputs.extend(c.inputs.iter().cloned());
     RawController {
         hand: c.hand,
         profile: c.profile.clone(),
+        model: c.model.clone(),
         aim: c.aim,
         inputs,
     }

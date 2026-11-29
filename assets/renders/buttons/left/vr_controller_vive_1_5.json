@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "coordinates": {
+    "width": 2048,
+    "height": 2048,
+    "origin": "top-left",
+    "x_y": "pixels",
+    "u_v": "normalized 0..1"
+  },
+  "render_model": "vr_controller_vive_1_5",
+  "render_model_aliases": [],
+  "source_render_model": "vr_controller_vive_1_5",
+  "hand": "left",
+  "controller_type": "vive_controller",
+  "image": "left/vr_controller_vive_1_5.png",
+  "buttons": [
+    {
+      "id": "grip_left",
+      "input": "/user/hand/left/input/grip",
+      "x": 605.1,
+      "y": 1106.3,
+      "radius": 0.0,
+      "u": 0.29544,
+      "v": 0.54019,
+      "visible": false,
+      "visibility": 0.0
+    },
+    {
+      "id": "grip_right",
+      "input": "/user/hand/left/input/grip",
+      "x": 971.8,
+      "y": 1261.8,
+      "radius": 132.0,
+      "u": 0.47453,
+      "v": 0.61611,
+      "visible": true,
+      "visibility": 0.145
+    },
+    {
+      "id": "menu",
+      "input": "/user/hand/left/input/application_menu",
+      "x": 1073.0,
+      "y": 497.4,
+      "radius": 54.4,
+      "u": 0.5239,
+      "v": 0.24286,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "system",
+      "input": "/user/hand/left/input/system",
+      "x": 778.2,
+      "y": 1104.3,
+      "radius": 54.4,
+      "u": 0.38,
+      "v": 0.53919,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "trackpad",
+      "input": "/user/hand/left/input/trackpad",
+      "x": 948.2,
+      "y": 770.6,
+      "radius": 228.1,
+      "u": 0.463,
+      "v": 0.37626,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "trigger",
+      "input": "/user/hand/left/input/trigger",
+      "x": 949.8,
+      "y": 896.4,
+      "radius": 0.0,
+      "u": 0.46376,
+      "v": 0.43768,
+      "visible": false,
+      "visibility": 0.0
+    }
+  ],
+  "inputs_without_position": []
+}

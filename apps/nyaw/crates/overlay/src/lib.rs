@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use animation::{Animation, Motion, Transition};
-use design::{BRACKET_PAD_PX, PANEL_MARGIN};
+use metrics::{BRACKET_PAD_PX, PANEL_MARGIN};
 use subsystems::{Frame, Subsystems, desktop::Cursor, rendering::Surface, vr};
 
 use vr::{Device, Hand, HandSkeleton, Mat3, OverlayId, Pose, Quat, Vec2, Vec3, VrBackend, VrError};
@@ -106,6 +106,11 @@ pub struct Panel {
     pub animated: bool,
     /// 表示中に空間全体を暗転させる（[`Overlay::set_veil`]）。
     pub veil: bool,
+    /// 子がいなくても暗くする（[`Overlay::set_dimmed`]。案内中に、案内の対象でないパネルを暗くする）。
+    pub dimmed: bool,
+    /// ナビゲーションバーを、指していなくても消さずに出しておく（[`Overlay::set_stay_awake`]。案内がバーのボタンを
+    /// 説明している間）。
+    pub stay_awake: bool,
     /// レーザーが素通りする（[`Overlay::set_pass_through`]）。ヒット判定をスキップする。
     pub pass_through: bool,
     /// イン・アウトを不透明度のみで行う（[`Overlay::set_fade_only`]）。
@@ -179,7 +184,7 @@ pub enum Pointer {
     /// （上端に [`DOCK_HINT_PX`] の帯を加えた解像度をオーバーレイ層が決定）。パネルより奥に描画。内容は [`Overlay::dock_hint`]。
     Dock,
     /// 角を囲む線。角で大きさを変えられるパネル（[`Overlay::set_corner_resize`]）の角を指している間と、掴んで大きさを
-    /// 変えている間、その角に置く。窓の中心がパネル面の角に来て、窓 1px がパネル 1px になる（[`design::CORNER_HANDLE_PX`]）。
+    /// 変えている間、その角に置く。窓の中心がパネル面の角に来て、窓 1px がパネル 1px になる（[`metrics::CORNER_HANDLE_PX`]）。
     /// 右下の角の線を描けば、ほかの角には回して置く。
     Corner,
 }
@@ -329,6 +334,17 @@ pub enum PointerEvent {
         delta: Vec2,
     },
     Leave,
+}
+
+impl PointerEvent {
+    /// 右・中ボタンの押下と解放を、通常（左）の押下と解放にする。ほかはそのまま。
+    pub fn primary(self) -> Self {
+        match self {
+            Self::DownButton { pos, .. } => Self::Down { pos },
+            Self::UpButton { pos, .. } => Self::Up { pos },
+            other => other,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

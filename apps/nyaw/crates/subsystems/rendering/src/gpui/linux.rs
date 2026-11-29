@@ -629,7 +629,8 @@ impl PlatformWindow for OffscreenWindow {
         None
     }
 
-    /// GPU の完了を待たず、前回の描画の読み戻しを返す（vendor/gpui_windows と同じく 1 回遅れ）。
+    /// GPU の完了を待たず、前回の描画の読み戻しを返す（vendor/gpui_windows と同じく 1 回遅れで、回収済みなら
+    /// `gpui_wgpu::ReadbackPending`）。
     /// [`collect_readback`] の実行中は描画せず、発行済みの読み戻しを回収する。
     fn render_to_image(&self, scene: &Scene) -> anyhow::Result<image::RgbaImage> {
         let mut state = self.state.borrow_mut();

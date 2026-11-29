@@ -7,6 +7,9 @@
           "path": "/user/hand/left/input/trigger",
           "mode": "trigger",
           "inputs": {
+            "pull": {
+              "output": "/actions/nyaw/in/trigger"
+            },
             "click": {
               "output": "/actions/nyaw/in/select"
             }
@@ -40,9 +43,21 @@
           }
         },
         {
+          "path": "/user/hand/left/input/trackpad",
+          "mode": "button",
+          "inputs": {
+            "double": {
+              "output": "/actions/nyaw/in/shortcut"
+            }
+          }
+        },
+        {
           "path": "/user/hand/right/input/trigger",
           "mode": "trigger",
           "inputs": {
+            "pull": {
+              "output": "/actions/nyaw/in/trigger"
+            },
             "click": {
               "output": "/actions/nyaw/in/select"
             }

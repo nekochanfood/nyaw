@@ -62,6 +62,8 @@ pub struct MockBackend {
     pub import: Option<ImportFormats>,
     /// 最後に受け取った外部の画像（GPU の読み出しが終わるまで保持する実装を再現する）。
     pub held: Option<Arc<ExternalImage>>,
+    /// 画面の表示周期（[`VrBackend::display_interval`]）。
+    pub display_interval: Option<std::time::Duration>,
 }
 
 impl VrBackend for MockBackend {
@@ -75,6 +77,10 @@ impl VrBackend for MockBackend {
 
     fn auto_launch(&self) -> Option<bool> {
         self.auto_launch
+    }
+
+    fn display_interval(&self) -> Option<std::time::Duration> {
+        self.display_interval
     }
 
     fn fov(&self) -> Option<crate::Fov> {

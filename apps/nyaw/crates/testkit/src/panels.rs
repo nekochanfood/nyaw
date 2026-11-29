@@ -18,6 +18,8 @@ pub(crate) struct Panels<V: 'static> {
     pub(crate) views: Vec<Option<Entity<V>>>,
     pub(crate) windows: Vec<AnyWindowHandle>,
     bridges: HashMap<(PanelId, Hand), PointerBridge>,
+    /// Each panel's last rasterized frame.
+    frames: HashMap<PanelId, Option<raster::Cached>>,
     /// If `Some`, shows each panel's rendering in a window (`NYAW_E2E_WATCH`).
     pub(crate) watch: Option<Watch>,
 }
@@ -28,6 +30,7 @@ impl<V: Render> Panels<V> {
             views: Vec::new(),
             windows: Vec::new(),
             bridges: HashMap::new(),
+            frames: HashMap::new(),
             watch,
         }
     }
@@ -121,12 +124,20 @@ impl<V: Render> Panels<V> {
         }
         cx.run_until_parked();
         for (panel, window) in self.windows.iter().copied().enumerate() {
+            // As in production (`ui::run`), closed panels are not drawn. Screens that open and close (the tutorial)
+            // leave many behind.
+            if kernel.panel(panel).closed {
+                continue;
+            }
+            let cache = self.frames.entry(panel).or_default();
             let frame = cx
                 .cx
-                .update_window(window, |_, window, cx| raster::capture(window, cx))
+                .update_window(window, |_, window, cx| {
+                    raster::capture_cached(window, cx, cache)
+                })
                 .unwrap();
             if let Some(w) = &mut self.watch {
-                w.show(panel, &frame);
+                w.show(panel, frame);
             }
             kernel.submit(panel, frame.width, frame.height, &frame.rgba);
         }
@@ -145,15 +156,17 @@ impl<V: Render> Panels<V> {
         let id = self.windows.len();
         let pose = spec.pose_for(kernel, id);
         let parent = spec.parent();
+        let input = spec.input_options();
         let (bar, owner) = (spec.nav_bar_spec(id), spec.nav_bar_of());
         let (size, res) = spec.size(kernel);
         let (root, cx) = cx
             .cx
-            .add_window_view(|window, cx| PanelRoot::new(spec.build(id, window, cx)));
+            .add_window_view(|window, cx| PanelRoot::of(id, spec.build(id, window, cx)));
         // As in production, the window and the panel take the spec's resolution and VR size (`pose_for` places it by that size).
         cx.simulate_resize(gpui::size(gpui::px(res.0 as f32), gpui::px(res.1 as f32)));
         let view = root.read_with(cx, |root, _| root.view().downcast::<V>().ok());
         let panel = self.add(cx, kernel, pose, Some(size), view);
+        input.apply(kernel, panel);
         if let Some(parent) = parent {
             kernel.apply(panel, kernel::PanelCommand::Parent(Some(parent)));
         }

@@ -45,6 +45,8 @@ impl Overlay {
             pointer: None,
             animated: true,
             veil: false,
+            dimmed: false,
+            stay_awake: false,
             pass_through: false,
             fade_only: false,
             capture: false,
@@ -172,6 +174,10 @@ impl Overlay {
 
     /// 頭の向き（ヨーのみ）と歩行に緩やかに追従させる（`None` で解除）。アタッチより優先する。グラブ中は手に従う。
     pub fn set_lazy_follow(&mut self, id: PanelId, follow: Option<LazyFollow>) {
+        // 出ているパネルを付いてこさせるときは、最初に頭の正面へ置き直す動きを滑らかにする。
+        if follow.is_some() {
+            self.glide_to(id, None, Motion::Move);
+        }
         self.panels[id].lazy_follow = follow;
     }
 
@@ -269,6 +275,16 @@ impl Overlay {
     /// 幕はパネルより奥に描画するためパネル・レーザーは暗転しない。
     pub fn set_veil(&mut self, id: PanelId, veil: bool) {
         self.panels[id].veil = veil;
+    }
+
+    /// ナビゲーションバー `id` を、指していなくても消さずに出しておく（`false` で戻す。眠っていれば出し直す）。
+    pub fn set_stay_awake(&mut self, id: PanelId, on: bool) {
+        self.panels[id].stay_awake = on;
+    }
+
+    /// 子が開いているときと同じ暗さにする（`false` で戻す）。入力は止めない（止めるのは描画側）。
+    pub fn set_dimmed(&mut self, id: PanelId, dimmed: bool) {
+        self.panels[id].dimmed = dimmed;
     }
 
     /// レーザーを透過させる（ポイント不可、背後のパネルをポイント可能）。視界端に出す表示専用 HUD 用。

@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "coordinates": {
+    "width": 2048,
+    "height": 2048,
+    "origin": "top-left",
+    "x_y": "pixels",
+    "u_v": "normalized 0..1"
+  },
+  "render_model": "oculus_quest_pro_controller_left",
+  "render_model_aliases": [],
+  "source_render_model": "oculus_quest_pro_controller_left",
+  "hand": "left",
+  "controller_type": "oculus_touch",
+  "image": "left/oculus_quest_pro_controller_left.png",
+  "buttons": [
+    {
+      "id": "grip",
+      "input": "/user/hand/left/input/grip",
+      "x": 988.2,
+      "y": 1161.8,
+      "radius": 115.6,
+      "u": 0.48253,
+      "v": 0.56728,
+      "visible": true,
+      "visibility": 0.814
+    },
+    {
+      "id": "menu",
+      "input": "/user/hand/left/input/system",
+      "x": 866.3,
+      "y": 536.5,
+      "radius": 73.3,
+      "u": 0.42298,
+      "v": 0.26196,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "thumbstick",
+      "input": "/user/hand/left/input/joystick",
+      "x": 1082.0,
+      "y": 309.7,
+      "radius": 105.7,
+      "u": 0.52833,
+      "v": 0.15121,
+      "visible": true,
+      "visibility": 0.991
+    },
+    {
+      "id": "trigger",
+      "input": "/user/hand/left/input/trigger",
+      "x": 1369.2,
+      "y": 587.2,
+      "radius": 0.0,
+      "u": 0.66856,
+      "v": 0.28673,
+      "visible": false,
+      "visibility": 0.0
+    },
+    {
+      "id": "x",
+      "input": "/user/hand/left/input/x",
+      "x": 1119.6,
+      "y": 607.8,
+      "radius": 82.8,
+      "u": 0.54669,
+      "v": 0.29678,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "y",
+      "input": "/user/hand/left/input/y",
+      "x": 1357.5,
+      "y": 518.5,
+      "radius": 82.8,
+      "u": 0.66283,
+      "v": 0.25315,
+      "visible": true,
+      "visibility": 1.0
+    }
+  ],
+  "inputs_without_position": [
+    {
+      "input": "/user/hand/left/input/thumbrest",
+      "reason": "no_render_model_component"
+    }
+  ]
+}

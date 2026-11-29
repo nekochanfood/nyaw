@@ -27,6 +27,8 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 |---|---|---|
 | 0 | [`crates/logger`](crates/logger/AGENT.md) | logfmt 形式に対応した横断的構造化ロガー。 |
 | 0 | [`crates/animation`](crates/animation/AGENT.md) | アニメーション計算と遷移状態の管理。GPUI や UI 部品には依存しない。 |
+| 0 | [`crates/lottie`](crates/lottie/AGENT.md) | Lottie の再生（指定フレームの描画、押した位置の部品の判定、区間の名前）。GPUI には依存しない。 |
+| 0 | `crates/metrics` | オーバーレイ層とデザイン層が共有するパネルの寸法。 |
 | 1 | [`crates/subsystems`](crates/subsystems/AGENT.md) | 各サブシステムの再エクスポートと、VR ランタイムの入力から共通フレーム情報を作る処理。 |
 | 1 | [`crates/subsystems/os`](crates/subsystems/os/AGENT.md) | データ保存先パス、ランタイム検出、高精度タイマーなどの OS 差異の吸収。 |
 | 1 | [`crates/subsystems/vr`](crates/subsystems/vr/AGENT.md) | OpenVR、OpenXR、および非 VR 用エミュレーター（novr）のランタイム抽象化。 |
@@ -44,6 +46,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 4 | [`crates/design`](crates/design/AGENT.md) | デザインシステム（トークン、共通コンポーネント、テーマ管理）。 |
 | 4 | [`crates/profiler`](crates/profiler/AGENT.md) | 計測時のみ動作する軽量プロファイラ。 |
 | 4 | [`crates/i18n`](crates/i18n/AGENT.md) | 画面表示文字列の多言語対応（英語・日本語）。 |
+| 4 | [`crates/guide`](crates/guide/AGENT.md) | コントローラの操作ガイド（レンダリング画像の操作部分を円で囲み、テールで説明と結ぶ）。 |
 | 5 | [`crates/testing`](crates/testing/AGENT.md) | 開発時の動作確認・E2E テスト用の各種検証画面。 |
 | 5 | [`crates/wrist`](crates/wrist/AGENT.md) | 手首に常駐する腕時計型パネル。 |
 | 5 | [`crates/toast`](crates/toast/AGENT.md) | OS 通知のトースト表示（HUD、手首、ダッシュボード間を移動）。 |
@@ -79,7 +82,8 @@ subsystems ← overlay ← kernel ← ui ← 画面 (dashboard / wrist など) �
 - **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル・`logger`・`testkit` だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
 - **型の共通語彙**: UI 層、画面、`testkit` が参照する下位の型は、`kernel` の再エクスポート経由で取得する。`overlay` は `vr` の型（`Pose` など）を共通語彙として直接利用してよい。
 - **横断クレートの例外**: `logger` はすべての層から直接参照できる唯一の横断クレートである。ただし、`logger` 自体はワークスペース内の自前クレートに一切依存しない。
-- **デザインシステムと動きの分離**: `design` の定数定義（Constants）および `animation` クレートは GPUI に依存しないため、`overlay` がパネルのアニメーションや余白計算に参照できる。GPUI に依存するコンポーネントやテーマ定義は UI 層以上のみで利用する。
+- **寸法と動きの分離**: `metrics` および `animation` クレートは GPUI に依存しないため、`overlay` がパネルのアニメーションや余白計算に参照できる。`design` は UI 層以上のみで利用する。
+- **ライセンスの境界**: `MIT OR Apache-2.0` のクレートは、`GPL-3.0-or-later` のクレート（`nyaw`・`ui`・`design`・画面など）に依存してはならない（開発用の依存も同様）。依存すると、そのクレートを利用する側にも GPL の条件が及ぶ。新しいクレートは、どちらのライセンスにするかを決めて `Cargo.toml` とルートの `README.md` に記載する。
 
 ### OS 機能の禁止の仕組み
 
@@ -192,7 +196,7 @@ UI 層（`crates/ui`）は単一の共通基盤であり、特定の画面の個
 
 ### バージョン管理とリリース手順
 
-本プロジェクトは Calendar Versioning（CalVer（現在 `2026.0.4-dev.0`、形式: `YYYY.MINOR.MICRO[-dev.PATCH]`））を採用しており、`Cargo.toml` の `[workspace.package]` で一括管理する。
+本プロジェクトは Calendar Versioning（CalVer（現在 `2026.0.5-dev.0`、形式: `YYYY.MINOR.MICRO[-dev.PATCH]`））を採用しており、`Cargo.toml` の `[workspace.package]` で一括管理する。
 
 - **タグ命名規則**: リリースタグは `v<CalVer>`（安定版）または `v<CalVer>-<チャネル名>.<番号>`（プレリリース版）とする。チャネル名は英数字に限る（`release.yml` と `prepare-release.yml` が検査する）。Linux のパッケージのバージョンは非 ASCII 文字を使えず、ハイフンは区切りになるためである。パッケージのバージョンは、deb と rpm では `2026.0.4~beta.1`、pacman では `2026.0.4beta.1` となる。どちらも正式版 `2026.0.4` より古いと判定される。`patch` のように正式版より後に発行するチャネルも同じ扱いになるため、パッケージマネージャーで手動で導入する場合はダウングレードの指定が必要になることがある（アプリの更新はこの指定を含む）。
 - **正式リリースの流れ**: GitHub Actions の `prepare-release.yml` ワークフローにバージョン番号を指定して実行すると、バージョン更新の Pull Request が自動生成される。この PR をマージすると、`release.yml` が Windows のインストーラーと Linux の AppImage を用意し、両方が揃った場合に限り GitHub Releases に正式版を発行する。PR のブランチでビルドした成果物が同じ内容のコミットのものであれば、再ビルドせずに添付する。発行完了後、`main` ブランチのバージョン番号は自動的に次の版の `-dev.0` へ進む。

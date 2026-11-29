@@ -2,7 +2,7 @@
 name = "testkit"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "GPL-3.0-or-later"
 publish = false
 
 # Development only. Production crates must reference this only via dev-dependencies.
@@ -19,7 +19,9 @@ sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 
 # The screens the scenarios operate. The kit itself knows nothing about screens
 [dev-dependencies]
+dashboard.workspace = true
 testing.workspace = true
+guide.workspace = true
 settings.workspace = true
 setup.workspace = true
 kernel = { workspace = true, features = ["test-support"] }

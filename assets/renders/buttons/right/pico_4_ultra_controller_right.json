@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "coordinates": {
+    "width": 2048,
+    "height": 2048,
+    "origin": "top-left",
+    "x_y": "pixels",
+    "u_v": "normalized 0..1"
+  },
+  "render_model": "pico_4_ultra_controller_right",
+  "render_model_aliases": [],
+  "source_render_model": "pico_4_ultra_controller_right",
+  "hand": "right",
+  "controller_type": "pico_controller",
+  "image": "right/pico_4_ultra_controller_right.png",
+  "buttons": [
+    {
+      "id": "a",
+      "input": "/user/hand/right/input/a",
+      "x": 983.7,
+      "y": 616.0,
+      "radius": 78.2,
+      "u": 0.48031,
+      "v": 0.30077,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "b",
+      "input": "/user/hand/right/input/b",
+      "x": 799.1,
+      "y": 524.2,
+      "radius": 78.1,
+      "u": 0.39018,
+      "v": 0.25597,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "grip",
+      "input": "/user/hand/right/input/grip",
+      "x": 1015.8,
+      "y": 1099.7,
+      "radius": 88.7,
+      "u": 0.49599,
+      "v": 0.53698,
+      "visible": true,
+      "visibility": 0.644
+    },
+    {
+      "id": "menu",
+      "input": null,
+      "x": 1216.9,
+      "y": 369.4,
+      "radius": 70.5,
+      "u": 0.5942,
+      "v": 0.18038,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "system",
+      "input": null,
+      "x": 1201.6,
+      "y": 538.6,
+      "radius": 70.6,
+      "u": 0.58674,
+      "v": 0.26296,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "thumbstick",
+      "input": "/user/hand/right/input/joystick",
+      "x": 985.2,
+      "y": 307.1,
+      "radius": 97.9,
+      "u": 0.48103,
+      "v": 0.14997,
+      "visible": true,
+      "visibility": 1.0
+    },
+    {
+      "id": "trigger",
+      "input": "/user/hand/right/input/trigger",
+      "x": 898.1,
+      "y": 544.2,
+      "radius": 0.0,
+      "u": 0.43855,
+      "v": 0.26571,
+      "visible": false,
+      "visibility": 0.0
+    }
+  ],
+  "inputs_without_position": []
+}

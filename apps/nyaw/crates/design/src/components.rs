@@ -31,8 +31,8 @@ pub use shaped_button::{ShapedButton, rounded_contains, rounded_corners, shaped_
 pub use slider::{Slider, slider};
 pub use tooltip::*;
 pub use wizard::{
-    WIZARD_CONTENT, WIZARD_MARGIN, Wizard, wizard_back, wizard_icon, wizard_next, wizard_panel,
-    wizard_step, wizard_welcome,
+    WIZARD_CONTENT, WIZARD_MARGIN, Wizard, wizard_back, wizard_icon, wizard_next,
+    wizard_next_muted, wizard_panel, wizard_step, wizard_welcome,
 };
 
 use crate::{Motion, Theme, duration_ms, font_size, radius, spacing};
@@ -556,11 +556,14 @@ impl RenderOnce for Button {
                 .size_full(),
             )
         });
+        // 案内が強調するボタンなら、範囲を書き込む（`spot`）。
+        let spot = crate::spot::mark(id.clone(), px(corners[0]), cx);
         // GPUI の on_hover はウィンドウにつき一つのため、マウス移動ごとに要求を更新する。
         let (move_id, move_tip, move_owner) = (id.clone(), tip.clone(), owner.clone());
         self.base
             .bg(rgba(color))
             .children(wave)
+            .children(spot)
             .on_mouse_move(move |_, w, cx| {
                 if !quiet {
                     crate::cue::hover(&move_id, w, cx);
@@ -655,7 +658,7 @@ pub fn spinner(theme: &Theme, size: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, cx| {
-            keep_drawing(window, cx);
+            crate::drive::keep_drawing_decor(window, cx);
             let side = f32::from(bounds.size.width.min(bounds.size.height));
             let scale = side / SPINNER_VIEW;
             let stroke = px(SPINNER_STROKE * scale);
@@ -1580,7 +1583,7 @@ const HEADING_GAP: f32 = spacing::SM;
 /// タイトルは `LG` の太字、説明は `MD` の `text-low`（行の高さはいずれも [`HEADING_LEADING`]）。説明の内容形式は
 /// 呼び出し側が決定するため、`description` は文字列でもスクロール可能な枠でもよい。空タイトル・`None` の説明は表示しない。
 /// 中央揃えにする場合は、返された列に `items_center().text_center()` を付与する。
-pub(crate) fn heading(
+pub fn heading(
     theme: &Theme,
     id: &str,
     hero: impl IntoElement,

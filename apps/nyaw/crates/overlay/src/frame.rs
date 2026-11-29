@@ -14,6 +14,15 @@ pub(crate) const TICK_MIN: f32 = 1.0 / 120.0;
 
 pub(crate) const TICK_MAX: f32 = 1.0 / 30.0;
 
+/// RGBA の画素のバイト数が画像の大きさと一致しなければ panic する。閉じたパネルへの送信でも検査する。
+fn assert_rgba_len(width: u32, height: u32, len: usize) {
+    assert_eq!(
+        len,
+        width as usize * height as usize * 4,
+        "invalid RGBA buffer size"
+    );
+}
+
 impl Overlay {
     /// `panel` の描画済み UI フレームを VR ランタイムへ送る。
     /// テクスチャの大きさは `resolution`（ヒット判定用の論理ピクセル）と独立してよい。
@@ -26,12 +35,25 @@ impl Overlay {
         height: u32,
         rgba: &[u8],
     ) {
-        assert_eq!(
-            rgba.len(),
-            width as usize * height as usize * 4,
-            "invalid RGBA buffer size"
-        );
-        self.submit_with(vr, panel, width, height, |s| s.store(width, height, rgba));
+        assert_rgba_len(width, height, rgba.len());
+        self.submit_with(vr, panel, width, height, |surface| {
+            surface.store(width, height, rgba)
+        });
+    }
+
+    /// [`Self::submit`] の、画素を複製せずに受け取る版（画面の配信）。
+    pub fn submit_owned(
+        &mut self,
+        vr: &mut dyn VrBackend,
+        panel: PanelId,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+    ) {
+        assert_rgba_len(width, height, rgba.len());
+        self.submit_with(vr, panel, width, height, |surface| {
+            surface.store_owned(width, height, rgba)
+        });
     }
 
     /// 表示サーバーの画像（配信の画面）を、CPU を介さずランタイムの GPU へ取り込ませる（[`Self::submit`] と同じ扱い）。
@@ -45,6 +67,7 @@ impl Overlay {
         self.submit_with(vr, panel, width, height, |s| s.store_external(image));
     }
 
+    /// `store` で描画先に画像を持たせて送る。
     fn submit_with(
         &mut self,
         vr: &mut dyn VrBackend,
@@ -224,7 +247,7 @@ impl Overlay {
             if p.closed {
                 continue;
             }
-            let parent = parents.contains(&p.nav_bar_of.unwrap_or(id));
+            let parent = parents.contains(&p.nav_bar_of.unwrap_or(id)) || p.dimmed;
             let to = if parent { DIM } else { 0.0 };
             // ナビゲーションバーの暗さは持ち主を写す（place_nav_bars）。
             if p.dim_to == to || p.nav_bar_of.is_some() {

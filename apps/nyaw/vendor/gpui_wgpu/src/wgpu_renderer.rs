@@ -2372,7 +2372,8 @@ pub struct WgpuHeadlessRenderer {
     readback: Option<Readback>,
 }
 
-/// NYAW: two readback buffers, the slot whose copy was submitted and not yet read, and the image last returned.
+/// NYAW: two readback buffers, the slot whose copy was submitted and not yet read, and whether an image of this size has
+/// been returned.
 #[cfg(all(
     not(target_family = "wasm"),
     any(test, feature = "bench-support", feature = "test-support")
@@ -2383,8 +2384,34 @@ struct Readback {
     height: u32,
     padded_bytes_per_row: u32,
     pending: Option<PendingReadback>,
-    last: Option<image::RgbaImage>,
+    delivered: bool,
 }
+
+/// NYAW: the error of [`WgpuHeadlessRenderer::render_and_read_back`] when it has no image to return yet. The readback it
+/// queued is returned by the next call. The image last returned is still the newest one, so it is not copied and returned
+/// again.
+#[cfg(all(
+    not(target_family = "wasm"),
+    any(test, feature = "bench-support", feature = "test-support")
+))]
+#[derive(Debug)]
+pub struct ReadbackPending;
+
+#[cfg(all(
+    not(target_family = "wasm"),
+    any(test, feature = "bench-support", feature = "test-support")
+))]
+impl std::fmt::Display for ReadbackPending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the readback is still pending")
+    }
+}
+
+#[cfg(all(
+    not(target_family = "wasm"),
+    any(test, feature = "bench-support", feature = "test-support")
+))]
+impl std::error::Error for ReadbackPending {}
 
 #[cfg(all(
     not(target_family = "wasm"),
@@ -2438,9 +2465,9 @@ impl WgpuHeadlessRenderer {
         })
     }
 
-    /// NYAW: renders `scene` and queues its readback without waiting for the GPU. Returns the readback
-    /// queued by the previous call (or, if none, the image last returned); only the very first call waits.
-    /// The image rendered now is returned by the next call, or by [`Self::collect_readback`].
+    /// NYAW: renders `scene` and queues its readback without waiting for the GPU. Returns the readback queued by the
+    /// previous call, or [`ReadbackPending`] if that one has been collected. The image rendered now is returned by the next
+    /// call, or by [`Self::collect_readback`]. Only the first call for a size waits and returns its own image.
     pub fn render_and_read_back(
         &mut self,
         scene: &Scene,
@@ -2471,11 +2498,16 @@ impl WgpuHeadlessRenderer {
         if let Some(previous) = rb.pending.replace(queued) {
             return self.finish_readback(previous);
         }
-        if let Some(last) = &rb.last {
-            return Ok(last.clone());
+        if rb.delivered {
+            return Err(ReadbackPending.into());
         }
+        // No image of this size has been returned yet (just opened or resized): wait for this one.
         let current = rb.pending.take().context("no readback pending")?;
-        self.finish_readback(current)
+        let image = self.finish_readback(current)?;
+        if let Some(rb) = &mut self.readback {
+            rb.delivered = true;
+        }
+        Ok(image)
     }
 
     /// NYAW: receives the readback queued by the last [`Self::render_and_read_back`] without rendering.
@@ -2516,7 +2548,7 @@ impl WgpuHeadlessRenderer {
             height,
             padded_bytes_per_row,
             pending: None,
-            last: None,
+            delivered: false,
         })
     }
 
@@ -2569,7 +2601,7 @@ impl WgpuHeadlessRenderer {
         })
     }
 
-    /// Waits for `pending` (normally finished by now), reads it and records it as the last image.
+    /// Waits for `pending` (normally finished by now) and reads it.
     fn finish_readback(&mut self, pending: PendingReadback) -> anyhow::Result<image::RgbaImage> {
         let result = match pending.mapped.try_recv() {
             Ok(result) => result,
@@ -2590,7 +2622,7 @@ impl WgpuHeadlessRenderer {
         };
         result.map_err(|error| anyhow::anyhow!("Failed to map headless readback buffer: {error}"))?;
         self.check_gpu_errors()?;
-        let rb = self.readback.as_mut().context("readback missing")?;
+        let rb = self.readback.as_ref().context("readback missing")?;
         let buffer = &rb.buffers[pending.slot];
         let bytes_per_row = rb.width as usize * 4;
         let mut pixels = Vec::with_capacity(bytes_per_row * rb.height as usize);
@@ -2609,10 +2641,8 @@ impl WgpuHeadlessRenderer {
                 pixel.swap(0, 2);
             }
         }
-        let image = image::RgbaImage::from_raw(rb.width, rb.height, pixels)
-            .context("Failed to create image from headless pixel data")?;
-        rb.last = Some(image.clone());
-        Ok(image)
+        image::RgbaImage::from_raw(rb.width, rb.height, pixels)
+            .context("Failed to create image from headless pixel data")
     }
 
     fn ensure_render_target(&mut self, size: Size<DevicePixels>) -> anyhow::Result<()> {
@@ -3423,17 +3453,21 @@ mod tests {
             scene.finish();
             scene
         };
+        let pending = |result: anyhow::Result<image::RgbaImage>| {
+            let error = result.unwrap_err();
+            assert!(error.is::<crate::ReadbackPending>(), "{error}");
+        };
         // Nothing earlier to return: the first call waits for its own frame.
         let image = renderer.render_and_read_back(&frame(gpui::red()), device_size(8, 8))?;
         assert_pixel(&image, 4, 4, RED);
-        let image = renderer.render_and_read_back(&frame(gpui::blue()), device_size(8, 8))?;
-        assert_pixel(&image, 4, 4, RED);
+        // Nothing pending: the image last returned is not handed out again.
+        pending(renderer.render_and_read_back(&frame(gpui::blue()), device_size(8, 8)));
         let image = renderer.collect_readback()?;
         assert_pixel(&image, 4, 4, BLUE);
         assert!(renderer.collect_readback().is_err());
-        // Nothing pending: the image last returned.
-        let image = renderer.render_and_read_back(&frame(gpui::red()), device_size(8, 8))?;
-        assert_pixel(&image, 4, 4, BLUE);
+        pending(renderer.render_and_read_back(&frame(gpui::red()), device_size(8, 8)));
+        let image = renderer.render_and_read_back(&frame(gpui::blue()), device_size(8, 8))?;
+        assert_pixel(&image, 4, 4, RED);
         // A new size starts over.
         let image = renderer.render_and_read_back(&frame(gpui::red()), device_size(13, 7))?;
         assert_eq!(image.dimensions(), (13, 7));

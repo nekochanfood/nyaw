@@ -205,6 +205,11 @@ impl Render for Testing {
                     )
                 }))
                 .child(
+                    // ダッシュボードのチュートリアルを始める（このデバッグ画面は閉じ、ダッシュボードで案内が始まる）。
+                    button!("tutorial", i18n::t(cx, "testing.open.tutorial"), false)
+                        .on_click(|_, _, cx| ui::tour::start(cx)),
+                )
+                .child(
                     button!("wizard-test", i18n::t(cx, "testing.open.wizard"), false)
                         .on_click(wizard::spawn(self.panel)),
                 )
@@ -284,6 +289,16 @@ impl Render for Testing {
                                     .sized(SKELETON_SIZE, SKELETON_PX)
                                     .titled("skeleton.title"),
                             )
+                        }
+                    }),
+                )
+                .child(
+                    button!("guide-test", i18n::t(cx, "testing.open.guide"), false).on_click({
+                        let panel = self.panel;
+                        move |_, _, cx| {
+                            cx.default_global::<PanelControl>()
+                                .spawns
+                                .push(GuideTest::spec(panel))
                         }
                     }),
                 )

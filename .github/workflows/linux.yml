@@ -90,7 +90,9 @@ jobs:
       - run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           echo "build number: $(git rev-list --count HEAD)"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
       - id: cache
         uses: Swatinem/rust-cache@v2
         with:

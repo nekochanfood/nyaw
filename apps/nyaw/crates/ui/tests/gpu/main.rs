@@ -7,11 +7,14 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 mod a11y;
+mod anim_cost;
 mod common;
 mod dock_magnet;
 mod emoji;
 mod font_weights;
 mod gpu_capture;
+mod guide;
+mod intro_logo;
 mod keyboard;
 mod look;
 mod look_toast;
@@ -21,10 +24,12 @@ mod novr_keys;
 mod panel_lod;
 mod rotation;
 mod round_clip;
+mod site;
 mod stress;
 mod stroke_caps;
 mod superellipse;
 mod test_panels;
+mod tutorial;
 
 use std::process::{Command, ExitCode, Termination};
 
@@ -39,10 +44,13 @@ type Case = (&'static str, fn() -> ExitCode);
 
 const CASES: &[Case] = &[
     ("a11y", || report(a11y::main)),
+    ("anim_cost", || report(anim_cost::main)),
     ("dock_magnet", || report(dock_magnet::main)),
     ("emoji", || report(emoji::main)),
     ("font_weights", || report(font_weights::main)),
     ("gpu_capture", || report(gpu_capture::main)),
+    ("guide", || report(guide::main)),
+    ("intro_logo", || report(intro_logo::main)),
     ("keyboard", || report(keyboard::main)),
     ("look", || report(look::main)),
     ("look_toast", || report(look_toast::main)),
@@ -52,10 +60,12 @@ const CASES: &[Case] = &[
     ("panel_lod", || report(panel_lod::main)),
     ("rotation", || report(rotation::main)),
     ("round_clip", || report(round_clip::main)),
+    ("site", || report(site::main)),
     ("stress", || report(stress::main)),
     ("stroke_caps", || report(stroke_caps::main)),
     ("superellipse", || report(superellipse::main)),
     ("test_panels", || report(test_panels::main)),
+    ("tutorial", || report(tutorial::main)),
 ];
 
 fn main() -> ExitCode {

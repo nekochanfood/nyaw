@@ -143,6 +143,42 @@ fn idle_nav_bar_gives_its_overlay_back_and_comes_back_when_pointed() {
     assert!(vr.backend.overlays[2].alpha > 0.99);
 }
 
+/// 出しておくよう頼まれたバーは、指していなくても消えない。眠っていたバーは出し直し、頼みを外すとまた消える。
+#[test]
+fn a_nav_bar_asked_to_stay_awake_does_not_go_away() {
+    let (mut vr, mut ov) = setup();
+    let bar = ov
+        .add_panel(
+            &mut vr.backend,
+            "bar",
+            Pose::IDENTITY,
+            Vec2::new(0.2, 0.05),
+            (2, 2),
+        )
+        .unwrap();
+    ov.set_nav_bar(&mut vr.backend, bar, 0);
+    ov.set_animated(&mut vr.backend, 0, false);
+    ov.set_animated(&mut vr.backend, bar, false);
+    ov.submit(&mut vr.backend, 0, 2, 2, &[255u8; 16]);
+    ov.submit(&mut vr.backend, bar, 2, 2, &[7u8; 16]);
+    let idle = |ov: &mut Overlay| ov.panels[bar].pointed_at -= NAV_BAR_LINGER;
+    ov.tick(&mut vr);
+    idle(&mut ov);
+    ov.tick(&mut vr);
+    assert!(ov.panel(bar).surface.parked(), "asleep while nobody points");
+    ov.set_stay_awake(bar, true);
+    ov.tick(&mut vr);
+    assert!(!ov.panel(bar).surface.parked());
+    idle(&mut ov);
+    ov.tick(&mut vr);
+    assert!(!ov.panel(bar).surface.parked(), "stays while asked");
+    ov.set_stay_awake(bar, false);
+    ov.tick(&mut vr);
+    idle(&mut ov);
+    ov.tick(&mut vr);
+    assert!(ov.panel(bar).surface.parked());
+}
+
 #[test]
 fn hidden_docked_panel_keeps_its_nav_bar_size_while_undocking() {
     let (mut vr, mut ov) = with_slot_child();
@@ -542,6 +578,38 @@ fn hiding_a_dialog_restores_its_parents_brightness() {
     ov.tick(&mut vr);
     assert_eq!(ov.panel(0).dim_to, DIM);
     ov.set_hidden(&mut vr.backend, 1, true);
+    ov.tick(&mut vr);
+    assert_eq!(ov.panel(0).dim_to, 0.0);
+}
+
+/// 子の親から見た姿勢を変えると、子はそこへ移り、以後は新しい姿勢で親に付いてくる。
+#[test]
+fn set_offset_moves_a_child_to_its_new_place_by_its_parent() {
+    let (mut vr, mut ov) = with_child(true);
+    let to = Pose::new(Vec3::new(0.5, 0.2, 0.1), Quat::IDENTITY);
+    ov.set_offset(1, to);
+    for _ in 0..3 {
+        ov.tick(&mut vr);
+    }
+    let want = ov.panel(0).pose * to;
+    assert!(ov.panel(1).pose.position.abs_diff_eq(want.position, 1e-4));
+    // 親のない独立したパネルは動かさない。
+    let before = ov.panel(0).pose;
+    ov.set_offset(0, to);
+    ov.tick(&mut vr);
+    assert_eq!(ov.panel(0).pose, before);
+}
+
+/// 子がいなくても `set_dimmed` で暗くでき、戻すと明るくなる。暗くしても入力は止めない（止めるのは描画側）。
+#[test]
+fn a_dimmed_panel_darkens_without_a_child_and_still_takes_input() {
+    let (mut vr, mut ov) = setup();
+    ov.set_dimmed(0, true);
+    ov.tick(&mut vr);
+    assert_eq!(ov.panel(0).dim_to, DIM);
+    controller(&mut vr, at(0.0, 0.0, 0.0), &[("trigger/value", 1.0)]);
+    assert!(ov.tick(&mut vr).iter().any(|e| e.panel == 0));
+    ov.set_dimmed(0, false);
     ov.tick(&mut vr);
     assert_eq!(ov.panel(0).dim_to, 0.0);
 }

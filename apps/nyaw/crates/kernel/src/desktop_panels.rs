@@ -324,9 +324,16 @@ impl<B: VrBackend> Kernel<B> {
         self.desktop_panels
             .retain(|id, _| !self.overlay.panel(*id).closed);
         // 非表示の配信は取得を一時停止する。再表示すると停止中の最新の画像から再開する。
+        // 表示周期より速くは取り込まない。離れた配信は、ほかのパネルの描き直し（[`Kernel::panel_frame_due`]）と
+        // 同じく、LOD n で 2^n フレームに 1 回にする。
+        let display = (!self.desktop_panels.is_empty())
+            .then(|| self.subsystems.backend.display_interval())
+            .flatten()
+            .unwrap_or_default();
         for (&id, panel) in &self.desktop_panels {
             if let Some(stream) = &panel.stream {
                 stream.set_paused(!self.panel_seen(id));
+                stream.set_min_interval(display * (1 << self.panel_lod(id)));
             }
         }
         let now = Instant::now();
@@ -350,19 +357,20 @@ impl<B: VrBackend> Kernel<B> {
                 self.overlay
                     .set_content_resolution(id, (frame.width, frame.height));
                 let started = Instant::now();
-                match &frame.external {
+                // 画素は 1 枚で数 MB あるので、取り込んだバッファをそのまま渡す。
+                let frame = Arc::unwrap_or_clone(frame);
+                match frame.external {
                     // 表示サーバーの画像は、ランタイムの GPU が直接取り込む（Linux）。
-                    Some(image) => self.overlay.submit_external(
-                        &mut self.subsystems.backend,
-                        id,
-                        image.clone(),
-                    ),
-                    None => self.overlay.submit(
+                    Some(image) => {
+                        self.overlay
+                            .submit_external(&mut self.subsystems.backend, id, image)
+                    }
+                    None => self.overlay.submit_owned(
                         &mut self.subsystems.backend,
                         id,
                         frame.width,
                         frame.height,
-                        &frame.rgba,
+                        frame.rgba,
                     ),
                 }
                 let done = Instant::now();
@@ -616,9 +624,43 @@ mod tests {
         kernel.subsystems.backend.frame.controllers = vec![RawController {
             hand: Hand::Right,
             profile: "khr/simple_controller".into(),
+            model: String::new(),
             aim: Pose::new(Vec3::new(x, 0.0, 0.0), Quat::IDENTITY),
             inputs: vec![("select/click".into(), if select { 1.0 } else { 0.0 })],
         }];
+    }
+
+    #[test]
+    fn streams_are_limited_to_the_display_interval() {
+        let (mut kernel, _, control) = setup();
+        assert_eq!(control.min_interval(), Duration::ZERO);
+        let display = Duration::from_micros(11_111);
+        kernel.subsystems.backend.display_interval = Some(display);
+        kernel.tick();
+        assert_eq!(control.min_interval(), display);
+    }
+
+    /// 配信の間引きは見かけの大きさで決まる。取り込み元の解像度が高くても、近くで見る間は間引かない。
+    #[test]
+    fn distant_streams_are_captured_less_often_whatever_their_resolution() {
+        let (mut kernel, panel, control) = setup();
+        let display = Duration::from_millis(10);
+        kernel.subsystems.backend.display_interval = Some(display);
+        control.publish(Update {
+            status: Status::Streaming,
+            frame: Some(Arc::new(Frame::new(3840, 1, vec![0; 3840 * 4]).unwrap())),
+        });
+        kernel.tick();
+        kernel.tick();
+        // 横幅 1m のパネルを 1m 先で見ている。
+        assert_eq!(kernel.panel_lod(panel), 0);
+        assert_eq!(control.min_interval(), display);
+        // 3m 先（Mid の LOD1 は 2m から）。段階は tick の終わりに決まるので、次の tick で反映される。
+        kernel.subsystems.backend.frame.hmd.position.z = 2.0;
+        kernel.tick();
+        kernel.tick();
+        assert_eq!(kernel.panel_lod(panel), 1);
+        assert_eq!(control.min_interval(), display * 2);
     }
 
     #[test]
@@ -739,6 +781,7 @@ mod tests {
         kernel.subsystems.backend.frame.controllers = vec![RawController {
             hand: Hand::Right,
             profile: "khr/simple_controller".into(),
+            model: String::new(),
             aim: Pose::new(Vec3::new(x, y, 0.0), Quat::IDENTITY),
             inputs: vec![("select/click".into(), 1.0)],
         }];

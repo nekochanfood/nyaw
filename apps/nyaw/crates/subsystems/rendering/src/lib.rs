@@ -125,7 +125,21 @@ impl Surface {
         Ok(())
     }
 
+    /// `rgba` を複製して保持する。大きさが同じなら、前の画像のバッファに上書きする（パネルの画像は数 MB あり、
+    /// 送るたびに確保すると、ページフォールトで転送が遅くなる）。
     pub fn store(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        match &mut self.texture {
+            Some(Texture::Pixels(w, h, buf))
+                if (*w, *h, buf.len()) == (width, height, rgba.len()) =>
+            {
+                buf.copy_from_slice(rgba);
+            }
+            _ => self.store_owned(width, height, rgba.to_vec()),
+        }
+    }
+
+    /// [`Self::store`] の、画素を複製せずに受け取る版。大きな画像を毎フレーム送る呼び出し側が使う。
+    pub fn store_owned(&mut self, width: u32, height: u32, rgba: Vec<u8>) {
         assert_eq!(
             rgba.len(),
             width as usize * height as usize * 4,
@@ -133,7 +147,7 @@ impl Surface {
         );
         // park 中も保持する（再作成時に送信する）。
         if !self.released {
-            self.texture = Some(Texture::Pixels(width, height, rgba.to_vec()));
+            self.texture = Some(Texture::Pixels(width, height, rgba));
         }
     }
 
@@ -278,6 +292,40 @@ impl Surface {
 mod tests {
     use super::*;
     use vr::{Vec3, mock::MockBackend};
+
+    /// 保持している画素と、その大きさ。
+    fn pixels(surface: &Surface) -> (u32, u32, &Vec<u8>) {
+        match surface.texture.as_ref() {
+            Some(Texture::Pixels(width, height, rgba)) => (*width, *height, rgba),
+            other => panic!("no pixels: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn owned_pixels_are_kept_without_copying() {
+        let mut vr = MockBackend::default();
+        let mut surface = Surface::new(&mut vr, "owned", 1.0, Pose::IDENTITY).unwrap();
+        let rgba = vec![7; 4];
+        let original = rgba.as_ptr();
+        surface.store_owned(1, 1, rgba);
+        assert_eq!(pixels(&surface).2.as_ptr(), original);
+    }
+
+    #[test]
+    fn same_size_pixels_overwrite_the_previous_buffer() {
+        let mut vr = MockBackend::default();
+        let mut surface = Surface::new(&mut vr, "reuse", 1.0, Pose::IDENTITY).unwrap();
+        surface.store(2, 1, &[1; 8]);
+        let first = pixels(&surface).2.as_ptr();
+        surface.store(2, 1, &[2; 8]);
+        let (_, _, rgba) = pixels(&surface);
+        assert_eq!((rgba.as_ptr(), rgba.as_slice()), (first, &[2; 8][..]));
+        // 大きさが変われば確保し直し、前の大きいバッファは抱えない。
+        surface.store(1, 1, &[3; 4]);
+        let (width, height, rgba) = pixels(&surface);
+        assert_eq!((width, height, rgba.as_slice()), (1, 1, &[3; 4][..]));
+        assert_eq!(rgba.capacity(), 4);
+    }
 
     #[test]
     fn native_alpha_keeps_pixels_and_skips_reupload() {

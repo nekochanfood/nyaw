@@ -26,7 +26,8 @@ pub struct ControllerState {
     /// パネルをグラブして移動する。
     pub grab: bool,
     pub menu: bool,
-    /// ショートカットボタン（左手の下のボタン。Touch は X、Index は左手の A）。用途は画面が決定する。右手では常に `false`。
+    /// ショートカットボタン（左手の下のボタン。Touch は X、Index は左手の A、Vive は左手のトラックパッドのクリック、
+    /// Steam Frame は左手の十字キーの下）。用途は画面が決定する。右手では常に `false`。
     pub shortcut: bool,
     pub scroll: Vec2,
     /// グラブ中パネルの拡縮（-1..1、+ で拡大）。機種の割り当ては無く、[`vr::RESIZE_INPUT`] をそのまま読み取る。
@@ -37,9 +38,12 @@ pub struct ControllerState {
     pub facing: Option<Facing>,
     /// 骨格だけの手の判定に使った値（確認用）。コントローラでは `None`。
     pub metrics: Option<HandMetrics>,
+    /// 握っているコントローラの機種と割り当て（操作ガイド用）。骨格だけの手では `None`。
+    pub controller: Option<Controller>,
 }
 
 /// アクションごとの入力名（OpenXR の語彙）。報告された候補のうち最も大きい値を採用する。
+#[derive(Debug, PartialEq)]
 struct Profile {
     id: &'static str,
     select: &'static [&'static str],
@@ -52,7 +56,8 @@ struct Profile {
 
 const SIMPLE: Profile = Profile {
     id: "khr/simple_controller",
-    select: &["select/click"],
+    // SteamVR では、既定のバインドが無い機種もこの割り当てで読み、引き量が届くことがある。
+    select: &["select/click", "trigger/value"],
     grab: &[],
     menu: &["menu/click"],
     shortcut: &[],
@@ -95,10 +100,24 @@ const PROFILES: &[Profile] = &[
         select: &["trigger/value", "select/click"],
         grab: &["squeeze/click"],
         menu: &["menu/click"],
-        shortcut: &[],
+        // ほかのボタンはすべて別の操作に使うので、スクロールに使うトラックパッドのクリック（押し込み）。
+        shortcut: &["trackpad/click"],
         scroll: Some(("trackpad/x", "trackpad/y")),
     },
+    // Steam Frame（SteamVR の `frame_controller`）。OpenXR にプロファイルが無いので nyaw の名前。割り当ては、SteamVR が
+    // Touch の割り当てを Frame へ移すときと同じ（左の X → 十字キーの下、左の Y → 十字キーの上）。
+    Profile {
+        id: FRAME_PROFILE,
+        select: &["trigger/value", "select/click"],
+        grab: &["squeeze/value"],
+        menu: &["dpad_up/click", "b/click"],
+        shortcut: &["dpad_down/click"],
+        scroll: Some(("thumbstick/x", "thumbstick/y")),
+    },
 ];
+
+/// Steam Frame のプロファイル（OpenXR に無いので nyaw の名前）。
+pub const FRAME_PROFILE: &str = "valve/frame_controller";
 
 /// 骨格だけの手のプロファイル（OpenXR の XR_EXT_hand_interaction に揃える）。
 pub const HAND_PROFILE: &str = "ext/hand_interaction_ext";
@@ -217,6 +236,7 @@ pub fn hand_controller(skeleton: &HandSkeleton, hmd: Pose, tuning: &HandTuning) 
     RawController {
         hand: skeleton.hand,
         profile: HAND_PROFILE.into(),
+        model: String::new(),
         aim,
         inputs: vec![
             (
@@ -435,20 +455,10 @@ pub fn map(raw: &RawController, prev: Option<&ControllerState>) -> ControllerSta
         hand: raw.hand,
         aim: raw.aim,
         select: held(trigger, was(|c| c.select)),
-        click_button: if p.id == "oculus/touch_controller" {
-            let (right, middle) = match raw.hand {
-                Hand::Left => ("x/touch", "y/touch"),
-                Hand::Right => ("a/touch", "b/touch"),
-            };
-            if raw.input(right).unwrap_or(0.0) > 0.5 {
-                ClickButton::Right
-            } else if raw.input(middle).unwrap_or(0.0) > 0.5 {
-                ClickButton::Middle
-            } else {
-                ClickButton::Left
-            }
-        } else {
-            ClickButton::Left
+        click_button: match click_touches(p, raw.hand) {
+            Some((right, _)) if raw.input(right).unwrap_or(0.0) > 0.5 => ClickButton::Right,
+            Some((_, middle)) if raw.input(middle).unwrap_or(0.0) > 0.5 => ClickButton::Middle,
+            _ => ClickButton::Left,
         },
         trigger,
         grab: held(strongest(raw, p.grab), was(|c| c.grab)),
@@ -468,6 +478,261 @@ pub fn map(raw: &RawController, prev: Option<&ControllerState>) -> ControllerSta
         facing: raw
             .input(PALM_TOWARD_INPUT)
             .map(|t| if t >= 0.0 { Facing::Palm } else { Facing::Back }),
+        controller: Controller::identify(raw),
+    }
+}
+
+/// コントローラの機種（外観）。操作ガイドが画像とボタンの位置を選ぶのに使う。名前は SteamVR のレンダーモデルに揃える。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Model {
+    Index,
+    Vive,
+    RiftCv1,
+    RiftS,
+    Quest2,
+    /// Quest 3 / 3S の Touch Plus。機種が分からないときの代わり（最も多く使われている形）。
+    QuestPlus,
+    QuestPro,
+    Pico4,
+    Pico4Ultra,
+    Focus3,
+    Frame,
+}
+
+/// 機種の表: 製品名、レンダーモデル名の系列（先頭が画像の名前。左右は `_left` / `_right` が付く）、左右で共通の画像か、
+/// 既定の割り当て（ランタイムがプロファイルを報告しない一覧表示用）。
+const MODELS: &[(Model, &str, &[&str], bool, &str)] = &[
+    (
+        Model::Index,
+        "Valve Index Controller",
+        &["valve_controller_knu_1_0", "valve_controller_knu_ev2_0"],
+        false,
+        "valve/index_controller",
+    ),
+    (
+        Model::Vive,
+        "VIVE Controller",
+        &["vr_controller_vive_1_5"],
+        true,
+        "htc/vive_controller",
+    ),
+    (
+        Model::RiftCv1,
+        "Oculus Rift Touch",
+        &["oculus_cv1_controller"],
+        false,
+        "oculus/touch_controller",
+    ),
+    (
+        Model::RiftS,
+        "Oculus Rift S / Quest Touch",
+        &["oculus_rifts_controller", "oculus_quest_controller"],
+        false,
+        "oculus/touch_controller",
+    ),
+    (
+        Model::Quest2,
+        "Meta Quest 2 Touch",
+        &["oculus_quest2_controller"],
+        false,
+        "oculus/touch_controller",
+    ),
+    (
+        Model::QuestPlus,
+        "Meta Quest Touch Plus",
+        &["oculus_quest_plus_controller"],
+        false,
+        "oculus/touch_controller",
+    ),
+    (
+        Model::QuestPro,
+        "Meta Quest Touch Pro",
+        &["oculus_quest_pro_controller"],
+        false,
+        "oculus/touch_controller",
+    ),
+    (
+        Model::Pico4,
+        "PICO 4 Controller",
+        &["pico_4_controller"],
+        false,
+        "oculus/touch_controller",
+    ),
+    (
+        Model::Pico4Ultra,
+        "PICO 4 Ultra Controller",
+        &["pico_4_ultra_controller"],
+        false,
+        "oculus/touch_controller",
+    ),
+    (
+        Model::Focus3,
+        "VIVE Focus 3 Controller",
+        &["vive_focus3_controller"],
+        false,
+        "oculus/touch_controller",
+    ),
+    (
+        Model::Frame,
+        "Steam Frame Controller",
+        &["frame_controller"],
+        false,
+        FRAME_PROFILE,
+    ),
+];
+
+impl Model {
+    pub const ALL: [Model; 11] = [
+        Model::QuestPlus,
+        Model::Quest2,
+        Model::QuestPro,
+        Model::RiftS,
+        Model::RiftCv1,
+        Model::Index,
+        Model::Vive,
+        Model::Pico4,
+        Model::Pico4Ultra,
+        Model::Focus3,
+        Model::Frame,
+    ];
+
+    fn row(
+        self,
+    ) -> &'static (
+        Model,
+        &'static str,
+        &'static [&'static str],
+        bool,
+        &'static str,
+    ) {
+        MODELS
+            .iter()
+            .find(|r| r.0 == self)
+            .expect("MODELS covers every Model")
+    }
+
+    /// 製品名（商標のため訳さない）。
+    pub fn name(self) -> &'static str {
+        self.row().1
+    }
+
+    /// `hand` の画像の名前（`assets/renders/<left|right>/<名前>.png`）。
+    pub fn render_model(self, hand: Hand) -> String {
+        let (_, _, names, shared, _) = *self.row();
+        match (shared, hand) {
+            (true, _) => names[0].to_owned(),
+            (false, Hand::Left) => format!("{}_left", names[0]),
+            (false, Hand::Right) => format!("{}_right", names[0]),
+        }
+    }
+
+    /// ランタイムが報告したレンダーモデル名（`{indexcontroller}valve_controller_knu_1_0_left` など）の機種。
+    pub fn from_render_model(name: &str) -> Option<Model> {
+        // `{ドライバ名}` の前置きは外す。
+        let name = name.rsplit('}').next().unwrap_or(name).to_ascii_lowercase();
+        MODELS
+            .iter()
+            .find(|(_, _, names, _, _)| {
+                names
+                    .iter()
+                    .any(|n| name == *n || name.strip_prefix(n).is_some_and(|s| s.starts_with('_')))
+            })
+            .map(|r| r.0)
+    }
+}
+
+/// 握っているコントローラ: 機種（外観）と、実際に読んでいる割り当て。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Controller {
+    pub model: Model,
+    profile: &'static Profile,
+}
+
+/// 映した画面を右クリック・中クリックするとき、親指を触れておくボタン（触れたかの入力名。右クリック・中クリックの順）。
+/// 触れたかを報告するボタンのある機種（Touch）だけ。ほかの機種は左クリックだけになる。
+fn click_touches(p: &Profile, hand: Hand) -> Option<(&'static str, &'static str)> {
+    (p.id == "oculus/touch_controller").then_some(match hand {
+        Hand::Left => ("x/touch", "y/touch"),
+        Hand::Right => ("a/touch", "b/touch"),
+    })
+}
+
+/// 操作ガイドに出す操作（[`Action`] とスクロール、映した画面の右クリック・中クリック）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Control {
+    Select,
+    Grab,
+    Menu,
+    Shortcut,
+    Scroll,
+    /// 親指をボタンに触れたままトリガーを引く（[`ClickButton::Right`]）。
+    RightClick,
+    /// 親指を別のボタンに触れたままトリガーを引く（[`ClickButton::Middle`]）。
+    MiddleClick,
+}
+
+impl Control {
+    pub const ALL: [Control; 7] = [
+        Control::Select,
+        Control::Grab,
+        Control::Menu,
+        Control::Shortcut,
+        Control::Scroll,
+        Control::RightClick,
+        Control::MiddleClick,
+    ];
+}
+
+impl Controller {
+    /// 生入力からの判定。機種はレンダーモデル名、無ければ割り当て（プロファイル）、それも無ければ Quest Touch Plus。
+    pub fn identify(raw: &RawController) -> Option<Controller> {
+        let profile = profile(&raw.profile);
+        (profile.id != HAND_PROFILE).then(|| Controller {
+            model: Model::from_render_model(&raw.model).unwrap_or(match profile.id {
+                "valve/index_controller" => Model::Index,
+                "htc/vive_controller" => Model::Vive,
+                FRAME_PROFILE => Model::Frame,
+                _ => Model::QuestPlus,
+            }),
+            profile,
+        })
+    }
+
+    /// 一覧表示用: `model` を既定の割り当てで使ったとき。
+    pub fn of(model: Model) -> Controller {
+        Controller {
+            model,
+            profile: profile(model.row().4),
+        }
+    }
+
+    /// `control` を起こす部品（`assets/renders/buttons` の `id`。`trigger`・`grip`・`b`…）。割り当てが無ければ空。
+    /// 機種に無い部品も含む（Touch のメニューは左の ≡ か Y、右の B）ので、画像側に在るものだけを使う。
+    pub fn parts(&self, control: Control, hand: Hand) -> Vec<&'static str> {
+        let p = self.profile;
+        let inputs: Vec<&'static str> = match control {
+            Control::Select => p.select.to_vec(),
+            Control::Grab => p.grab.to_vec(),
+            Control::Menu => p.menu.to_vec(),
+            Control::Shortcut if hand == Hand::Left => p.shortcut.to_vec(),
+            Control::Shortcut => Vec::new(),
+            Control::Scroll => p.scroll.map(|(x, _)| x).into_iter().collect(),
+            Control::RightClick => click_touches(p, hand).map(|(r, _)| r).into_iter().collect(),
+            Control::MiddleClick => click_touches(p, hand).map(|(_, m)| m).into_iter().collect(),
+        };
+        let mut parts = Vec::new();
+        for input in inputs {
+            // OpenXR の入力名の部品を、画像のボタン名へ（握りは squeeze、トリガーのボタンは select）。
+            let part = match input.split('/').next().unwrap_or(input) {
+                "squeeze" => "grip",
+                "select" => "trigger",
+                other => other,
+            };
+            if !parts.contains(&part) {
+                parts.push(part);
+            }
+        }
+        parts
     }
 }
 
@@ -479,6 +744,7 @@ mod tests {
         RawController {
             hand: Hand::Right,
             profile: profile.into(),
+            model: String::new(),
             aim: Pose::IDENTITY,
             inputs: inputs.iter().map(|(n, v)| (n.to_string(), *v)).collect(),
         }
@@ -538,6 +804,18 @@ mod tests {
         assert_eq!(scroll_source("khr/simple_controller"), None);
     }
 
+    /// どのコントローラにも、左手にショートカット（二回押しでダッシュボード）の入力がある（無いとダッシュボードを開けない）。
+    #[test]
+    fn every_controller_has_a_shortcut() {
+        for p in PROFILES.iter().filter(|p| p.id != SIMPLE.id) {
+            assert!(!p.shortcut.is_empty(), "{}", p.id);
+        }
+        for m in Model::ALL {
+            let parts = Controller::of(m).parts(Control::Shortcut, Hand::Left);
+            assert!(!parts.is_empty(), "{m:?}");
+        }
+    }
+
     /// ランタイムが数えたダブルタップは、手を問わずそのまま伝わる。
     #[test]
     fn runtime_double_press_passes_through() {
@@ -546,7 +824,7 @@ mod tests {
         assert!(!map(&raw("valve/index_controller", &[]), None).double_press);
     }
 
-    /// X ボタンは左手だけ。右手の同じボタン（Index の A）は数えない。
+    /// ショートカットは左手だけ。右手の同じボタン（Index の A）は数えない。
     #[test]
     fn shortcut_is_left_hand_x() {
         let left = |r: RawController| RawController {
@@ -558,7 +836,11 @@ mod tests {
         let index = raw("valve/index_controller", &[("a/click", 1.0)]);
         assert!(!map(&index, None).shortcut);
         assert!(map(&left(index), None).shortcut);
-        assert_eq!(source("htc/vive_controller", Action::Shortcut), None);
+        // Vive は左のトラックパッドのクリック、Steam Frame は左の十字キーの下。
+        let vive = raw("htc/vive_controller", &[("trackpad/click", 1.0)]);
+        assert!(map(&left(vive), None).shortcut);
+        let frame = raw(FRAME_PROFILE, &[("dpad_down/click", 1.0)]);
+        assert!(map(&left(frame), None).shortcut);
     }
 
     use std::f32::consts::PI;
@@ -719,6 +1001,7 @@ mod tests {
                 let mut raw = RawController {
                     hand: Hand::Right,
                     profile: HAND_PROFILE.into(),
+                    model: String::new(),
                     aim: Pose::new(Vec3::ZERO, looking(dir)),
                     inputs: vec![("pinch_ext/value".into(), pinch)],
                 };
@@ -844,6 +1127,95 @@ mod tests {
         assert_eq!(map(&raw("valve/index_controller", &[]), None).facing, None);
     }
 
+    fn identify(profile: &str, model: &str) -> Option<Model> {
+        let mut r = raw(profile, &[]);
+        r.model = model.into();
+        map(&r, None).controller.map(|c| c.model)
+    }
+
+    /// SteamVR が報告するレンダーモデル名（ドライバの前置き付き・別名・大文字）から機種が分かる。
+    #[test]
+    fn render_model_names_identify_the_model() {
+        let touch = "oculus/touch_controller";
+        for (name, model) in [
+            (
+                "{indexcontroller}valve_controller_knu_1_0_left",
+                Model::Index,
+            ),
+            ("valve_controller_knu_ev2_0_right", Model::Index),
+            ("oculus_quest2_controller_right", Model::Quest2),
+            (
+                "{oculus}oculus_quest_plus_controller_left",
+                Model::QuestPlus,
+            ),
+            ("oculus_quest_controller_left", Model::RiftS),
+            ("pico_4_ultra_controller_right", Model::Pico4Ultra),
+            ("pico_4_controller_right", Model::Pico4),
+            ("vr_controller_vive_1_5", Model::Vive),
+            ("Frame_Controller_Left", Model::Frame),
+        ] {
+            assert_eq!(identify(touch, name), Some(model), "{name}");
+        }
+        // 名前が分からなければ割り当てから、それも分からなければ Quest Touch Plus。
+        assert_eq!(identify("valve/index_controller", ""), Some(Model::Index));
+        assert_eq!(
+            identify("htc/vive_controller", "acme_wand"),
+            Some(Model::Vive)
+        );
+        assert_eq!(
+            identify(touch, "acme_controller_left"),
+            Some(Model::QuestPlus)
+        );
+        assert_eq!(identify("acme/mystery", ""), Some(Model::QuestPlus));
+        // 骨格だけの手はコントローラではない。
+        assert_eq!(identify(HAND_PROFILE, ""), None);
+        // 名前の一部だけ同じ別の機種には当てない。
+        assert_eq!(Model::from_render_model("pico_4_controllerx_left"), None);
+    }
+
+    /// 画像の名前は機種と手で決まり、判定に戻すと同じ機種になる。
+    #[test]
+    fn render_model_round_trips() {
+        for model in Model::ALL {
+            for hand in [Hand::Left, Hand::Right] {
+                let name = model.render_model(hand);
+                assert_eq!(Model::from_render_model(&name), Some(model), "{name}");
+            }
+        }
+        assert_eq!(
+            Model::Vive.render_model(Hand::Left),
+            "vr_controller_vive_1_5"
+        );
+    }
+
+    /// ガイドの部品は割り当てから引く。実際の割り当て（簡易コントローラなど）が機種の既定より優先される。
+    #[test]
+    fn parts_follow_the_profile() {
+        let index = Controller::of(Model::Index);
+        assert_eq!(index.parts(Control::Select, Hand::Right), ["trigger"]);
+        assert_eq!(index.parts(Control::Grab, Hand::Right), ["grip"]);
+        assert_eq!(index.parts(Control::Menu, Hand::Right), ["b"]);
+        assert_eq!(index.parts(Control::Shortcut, Hand::Left), ["a"]);
+        assert!(index.parts(Control::Shortcut, Hand::Right).is_empty());
+        assert_eq!(index.parts(Control::Scroll, Hand::Left), ["thumbstick"]);
+        let quest = Controller::of(Model::QuestPlus);
+        assert_eq!(quest.parts(Control::Menu, Hand::Right), ["menu", "y", "b"]);
+        assert_eq!(quest.parts(Control::Shortcut, Hand::Left), ["x"]);
+        let vive = Controller::of(Model::Vive);
+        assert_eq!(vive.parts(Control::Scroll, Hand::Right), ["trackpad"]);
+        assert_eq!(vive.parts(Control::Shortcut, Hand::Left), ["trackpad"]);
+        let frame = Controller::of(Model::Frame);
+        assert_eq!(frame.parts(Control::Shortcut, Hand::Left), ["dpad_down"]);
+        assert_eq!(frame.parts(Control::Menu, Hand::Left), ["dpad_up", "b"]);
+        // PICO を簡易コントローラの割り当てで読んでいる（SteamVR に既定のバインドが無い）。
+        let mut r = raw("khr/simple_controller", &[]);
+        r.model = "pico_4_controller_right".into();
+        let pico = map(&r, None).controller.unwrap();
+        assert_eq!(pico.model, Model::Pico4);
+        assert_eq!(pico.parts(Control::Select, Hand::Right), ["trigger"]);
+        assert!(pico.parts(Control::Grab, Hand::Right).is_empty());
+    }
+
     #[test]
     fn unknown_device_falls_back_to_simple() {
         assert!(map(&raw("acme/mystery", &[("select/click", 1.0)]), None).select);
@@ -857,6 +1229,42 @@ mod tests {
             &[("trigger/value", 0.0), ("select/click", 1.0)],
         );
         assert!(map(&r, None).select);
+    }
+
+    /// コントローラはどの機種も、引き量だけ（SteamVR が押下を報告しない浅い引き）でも、押下の報告だけ
+    /// （軸の宣言が違うドライバ）でも押せる。両方が届く場合は、どちらも離れるまで押したままにする。
+    #[test]
+    fn every_controller_selects_by_pull_or_button() {
+        for id in PROFILES
+            .iter()
+            .map(|p| p.id)
+            .filter(|&id| id != HAND_PROFILE)
+        {
+            let r = |pull, click| raw(id, &[("trigger/value", pull), ("select/click", click)]);
+            let started = map(&r(0.3, 0.0), None);
+            assert!(!started.select, "{id}");
+            // 押下の手前の引きは、手ブレ抑えに使う。
+            assert_eq!(started.select_progress(), 0.5, "{id}");
+            assert!(!map(&r(0.55, 0.0), None).select, "{id}");
+            assert!(map(&r(0.65, 0.0), None).select, "{id}");
+            let held = map(&r(0.0, 1.0), None);
+            assert!(held.select, "{id}");
+            // 押下の報告が先に消えても、引いている間は押したまま。
+            assert!(map(&r(0.45, 0.0), Some(&held)).select, "{id}");
+            assert!(!map(&r(0.35, 0.0), Some(&held)).select, "{id}");
+        }
+    }
+
+    /// 触れたかを報告しない割り当ての機種では、親指のタッチでクリックの種類が変わらない。
+    #[test]
+    fn only_touch_changes_the_click_button() {
+        for id in PROFILES.iter().map(|p| p.id) {
+            if id == "oculus/touch_controller" {
+                continue;
+            }
+            let r = raw(id, &[("a/touch", 1.0), ("b/touch", 1.0)]);
+            assert_eq!(map(&r, None).click_button, ClickButton::Left, "{id}");
+        }
     }
 
     #[test]
@@ -876,5 +1284,18 @@ mod tests {
             r.inputs.push((own_right.into(), 1.0));
             assert_eq!(map(&r, None).click_button, ClickButton::Right);
         }
+    }
+
+    /// 右クリック・中クリックで触れておくボタンは、操作ガイドの部品にもなる（Touch だけ。左手は X・Y、右手は A・B）。
+    #[test]
+    fn right_and_middle_click_parts_are_the_touched_buttons() {
+        let touch = Controller::of(Model::QuestPlus);
+        assert_eq!(touch.parts(Control::RightClick, Hand::Right), ["a"]);
+        assert_eq!(touch.parts(Control::MiddleClick, Hand::Right), ["b"]);
+        assert_eq!(touch.parts(Control::RightClick, Hand::Left), ["x"]);
+        assert_eq!(touch.parts(Control::MiddleClick, Hand::Left), ["y"]);
+        let index = Controller::of(Model::Index);
+        assert!(index.parts(Control::RightClick, Hand::Right).is_empty());
+        assert!(index.parts(Control::MiddleClick, Hand::Right).is_empty());
     }
 }

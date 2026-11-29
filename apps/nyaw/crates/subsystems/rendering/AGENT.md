@@ -20,7 +20,7 @@ VR ランタイムごとの不透明度制御やアタッチ追従能力の差�
 ```rust
 Surface::{
     new,      // パネル描画サーフェスの生成
-    store,    // フレーム画像の保持
+    store,    // フレーム画像の保持（大きさが同じなら前のバッファに上書きする）
     store_external, // 表示サーバーの画像を次の present でランタイムの GPU へ取り込ませる（保持はしない）
     present,  // 不透明度・明暗補正を適用したランタイム転送
     place,    // 空間姿勢の適用
@@ -51,7 +51,7 @@ gpui::{
 Linux の描画ホストは、Windows の描画ホストと同じ振る舞いを次の方法で実現している。
 
 - **描画の互換**: vendor/gpui が拡張したシーン（角丸クリッピング、超楕円の角、回転）は、vendor/gpui_wgpu の WGSL が vendor/gpui_windows の HLSL と同等に描画する。描画先は透明で下塗りし、事前乗算アルファの画素を返す。
-- **読み戻しと LOD**: 読み戻しは GPU の完了を待たず、前回の描画結果を返す（1 回遅れ）。`collect_readback` と `with_render_scale` は vendor/gpui_windows の同名の関数に相当し、`collect` と `set_render_lod` から OS に応じて呼び分ける。LOD の描画解像度は、フレームループの照合に合わせて `解像度 >> lod`（切り捨て）とする。
+- **読み戻しと LOD**: 読み戻しは GPU の完了を待たず、前回の描画結果を返す（1 回遅れ）。前回の結果を回収済みの場合は、同じ画像を返し直さず `ReadbackPending` を返し、`read_back` はこれを `None` にする。`ReadbackPending`、`collect_readback`、`with_render_scale` は vendor/gpui_windows の同名の型と関数に相当し、`collect` と `set_render_lod` から OS に応じて呼び分ける。LOD の描画解像度は、フレームループの照合に合わせて `解像度 >> lod`（切り捨て）とする。
 - **テキストシステム**: Zed のワークスペースは gpui_linux を表示サーバーの機能なしで依存に含めるため、ヘッドレスのテキストシステムは字形を描画しない。`OffscreenPlatform` は gpui_wgpu の `CosmicTextSystem` を使用し、書体を指定しない文字（`.SystemUIFont`）には fontconfig が選ぶ sans-serif を割り当てる（Windows の Segoe UI に相当）。
 - **URL の起動**: ヘッドレスのプラットフォームは URL を開かないため、`open_url` は xdg-open を呼び出す。
 - **パイプラインの共有**: パネルごとにレンダラを生成するため、シェーダーのパイプラインは同じ GPU デバイス上のレンダラ間で共有する（vendor/gpui_wgpu）。共有しない場合、パネルを開くたびに約 18ms（2 フレーム）を要した。

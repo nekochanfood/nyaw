@@ -72,6 +72,8 @@ pub enum PanelCommand {
     Reach(Option<f32>),
     /// このパネルだけ、全体の設定によらずこの方式でポインタを流す（[`Kernel::panel_pointer_mode`]）。
     PointerMode(PointerMode),
+    /// このパネルには右・中クリックもそのまま流す（[`Kernel::panel_mouse_buttons`]）。
+    MouseButtons,
     /// 掴んだとき、手で動かして頭へ向ける基準（このパネルから見た姿勢。`Overlay::set_grab_anchor`）。
     GrabAnchor(Option<Pose>),
     /// 掴む基準を付け替え、今の基準（無ければ中心）のあった所に新しい基準が来るようにパネルを動かす
@@ -81,6 +83,16 @@ pub enum PanelCommand {
     Animated(bool),
     /// このパネルが出ている間、空間全体を暗くする（`Overlay::set_veil`）。
     Veil(bool),
+    /// 子が開いているときと同じ暗さにする（`Overlay::set_dimmed`。入力は止めない）。案内（`ui::tour`）が、対象でないパネルを暗くする。
+    Dim(bool),
+    /// 子の、親から見た姿勢を変え、今の位置から滑らかに移す（`Overlay::set_offset`。等倍のつもりの値）。
+    Offset(Pose),
+    /// ナビゲーションバーを、指していなくても消さずに出しておく（`Overlay::set_stay_awake`）。案内がバーのボタンを
+    /// 説明している間。
+    StayAwake(bool),
+    /// 距離によらず最高の精細さ（LOD0）で描く（[`Kernel::panel_lod`]）。チュートリアルの案内のパネルのように、いつも
+    /// 読ませたいもの。
+    FullDetail(bool),
     /// レーザーを透過させる（`Overlay::set_pass_through`。視界の端に配置する表示専用のパネル向け）。
     PassThrough(bool),
     /// 表示・非表示の遷移を不透明度のみで行う（`Overlay::set_fade_only`。アニメーションはパネル自身が描画する）。
@@ -427,8 +439,12 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     close_sounds: std::collections::HashMap<PanelId, audio::Sound>,
     /// 全体の設定によらないポインタの方式（[`PanelCommand::PointerMode`]）。
     pointer_modes: std::collections::HashMap<PanelId, PointerMode>,
+    /// 右・中クリックを受け取るパネル（[`PanelCommand::MouseButtons`]）。
+    mouse_buttons: std::collections::BTreeSet<PanelId>,
     /// ロックダウンを取っているパネル（[`PanelCommand::Lockdown`]）。
     lockdown_holders: std::collections::BTreeSet<PanelId>,
+    /// 距離によらず LOD0 で描くパネル（[`PanelCommand::FullDetail`]）。
+    full_detail: std::collections::BTreeSet<PanelId>,
     /// ショートカットボタンの二回連続押し（[`PanelStatus::double_press`]）。
     shortcut: DoublePress,
     /// ランタイムが数えた二回押しの合計（[`vr::DOUBLE_PRESS_INPUT`]）。
@@ -610,7 +626,9 @@ impl<B: VrBackend> Kernel<B> {
             point_slots: Default::default(),
             close_sounds: Default::default(),
             pointer_modes: Default::default(),
+            mouse_buttons: Default::default(),
             lockdown_holders: Default::default(),
+            full_detail: Default::default(),
             shortcut: DoublePress::default(),
             runtime_double_press: 0,
             hand_shortcut: LongPress::default(),
@@ -637,6 +655,12 @@ impl<B: VrBackend> Kernel<B> {
             .get(&panel)
             .copied()
             .unwrap_or(self.pointer_mode)
+    }
+
+    /// `panel` が右・中クリックも受け取るか（[`PanelCommand::MouseButtons`]）。受け取らないパネルでは、どのクリックも
+    /// 通常のクリックにする。
+    pub fn panel_mouse_buttons(&self, panel: PanelId) -> bool {
+        self.mouse_buttons.contains(&panel)
     }
 
     /// ロックダウン中か: 開いているパネルのどれかがロックダウンを取っている（[`PanelCommand::Lockdown`]）。
@@ -974,9 +998,11 @@ impl<B: VrBackend> Kernel<B> {
     }
 
     /// 前の段階 `prev` から、距離で次の段階を決める。境目の前後で行き来しないよう、下げる側は閾値を縮める。
-    /// レーザーが指している（操作しようとしている）パネルとツールチップ、はまる所の見本、角の線は、距離によらず LOD0。
+    /// レーザーが指している（操作しようとしている）パネルとツールチップ、はまる所の見本、角の線、最高の精細さを頼まれた
+    /// パネル（[`PanelCommand::FullDetail`]）は、距離によらず LOD0。
     fn lod_for(&self, id: PanelId, prev: Option<u8>) -> u8 {
         if self.overlay.pointed(id)
+            || self.full_detail.contains(&id)
             || self.panel(id).pointer.is_some_and(|(_, part)| {
                 matches!(part, Pointer::Tooltip | Pointer::Dock | Pointer::Corner)
             })
@@ -990,7 +1016,13 @@ impl<B: VrBackend> Kernel<B> {
             LodQuality::High => 4.0,
         };
         let p = self.panel(id);
-        let density = p.resolution.0 as f32 / p.size.x / LOD_PX_PER_M;
+        // 配信の解像度は取り込み元で決まるので、見かけの大きさ（横幅 1m を基準）で換算する。
+        // 画素の密度で換算すると、高解像度のモニターは近くで見ていても間引かれる。
+        let density = if self.desktop_streaming(id) {
+            1.0 / p.size.x
+        } else {
+            p.resolution.0 as f32 / p.size.x / LOD_PX_PER_M
+        };
         let distance = p.pose.position.distance(self.hmd().position) * density;
         let count = |scale: f32| {
             [near, near * 2.0, near * 4.0]
@@ -1210,6 +1242,16 @@ impl<B: VrBackend> Kernel<B> {
                     .set_animated(&mut self.subsystems.backend, panel, animated)
             }
             PanelCommand::Veil(veil) => self.overlay.set_veil(panel, veil),
+            PanelCommand::Dim(dim) => self.overlay.set_dimmed(panel, dim),
+            PanelCommand::Offset(offset) => self.overlay.set_offset(panel, offset),
+            PanelCommand::StayAwake(on) => self.overlay.set_stay_awake(panel, on),
+            PanelCommand::FullDetail(on) => {
+                if on {
+                    self.full_detail.insert(panel);
+                } else {
+                    self.full_detail.remove(&panel);
+                }
+            }
             PanelCommand::PassThrough(pass) => self.overlay.set_pass_through(panel, pass),
             PanelCommand::FadeOnly(fade_only) => self.overlay.set_fade_only(panel, fade_only),
             PanelCommand::DockSlot(tilt) => self.overlay.set_dock_slot(panel, tilt),
@@ -1219,6 +1261,9 @@ impl<B: VrBackend> Kernel<B> {
             PanelCommand::Reach(reach) => self.overlay.set_reach(panel, reach),
             PanelCommand::PointerMode(mode) => {
                 self.pointer_modes.insert(panel, mode);
+            }
+            PanelCommand::MouseButtons => {
+                self.mouse_buttons.insert(panel);
             }
             PanelCommand::GrabAnchor(anchor) => self.overlay.set_grab_anchor(panel, anchor),
             PanelCommand::MoveGrabAnchor(anchor) => self.overlay.move_grab_anchor(panel, anchor),
@@ -1417,6 +1462,7 @@ mod tests {
             k.subsystems.backend.frame.controllers = vec![vr::RawController {
                 hand: Hand::Left,
                 profile: "oculus/touch_controller".into(),
+                model: String::new(),
                 aim: Pose::IDENTITY,
                 inputs: vec![("x/click".into(), if held { 1.0 } else { 0.0 })],
             }];
@@ -1462,6 +1508,7 @@ mod tests {
             k.subsystems.backend.frame.controllers = vec![vr::RawController {
                 hand: Hand::Left,
                 profile: "valve/index_controller".into(),
+                model: String::new(),
                 aim: Pose::IDENTITY,
                 inputs: vec![(vr::DOUBLE_PRESS_INPUT.into(), pulse)],
             }];
@@ -1935,6 +1982,19 @@ mod tests {
         assert_eq!(k.panel_lod(p), 0);
     }
 
+    /// 最高の精細さを頼まれたパネルは、遠くても LOD0。頼みを外せば距離の段階に戻る。
+    #[test]
+    fn full_detail_panel_keeps_full_resolution_when_far_from_the_head() {
+        let (mut k, p) = lod_kernel();
+        k.apply(p, PanelCommand::FullDetail(true));
+        k.subsystems.backend.frame.hmd.position = vr::Vec3::Z * 100.0;
+        k.tick();
+        assert_eq!(k.panel_lod(p), 0);
+        k.apply(p, PanelCommand::FullDetail(false));
+        k.tick();
+        assert_eq!(k.panel_lod(p), 3);
+    }
+
     /// はまる所の見本の帯の文字が、距離で粗くならない。
     #[test]
     fn dock_ghost_keeps_full_resolution_when_far_from_the_head() {
@@ -1955,6 +2015,7 @@ mod tests {
         k.subsystems.backend.frame.controllers = vec![vr::RawController {
             hand: Hand::Right,
             profile: "khr/simple_controller".into(),
+            model: String::new(),
             aim: Pose::new(vr::Vec3::Z, vr::Quat::IDENTITY),
             inputs: vec![],
         }];
