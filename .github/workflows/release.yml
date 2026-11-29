@@ -1,6 +1,7 @@
 name: nyaw Release
 
 # インストーラーをビルドしてリリースアセットを添付するワークフロー。
+# installer で内容を決めてビルドし、公開する場合は tests（ci.yml）が成功した後に publish で公開する。
 # 以下のトリガーに対応する:
 # 1. main ブランチへのマージ（Prepare release によるバージョン更新 PR のマージ時）:
 #    PR ブランチ側で事前ビルドされたインストーラー成果物を再利用し、v<バージョン> の正式リリースを作成・添付する。
@@ -35,10 +36,14 @@ jobs:
   installer:
     runs-on: windows-latest
     permissions:
-      contents: write
-      # PR ブランチで生成されたインストーラーの取得、およびリリース後のバージョン進行ワークフロー起動用権限
-      actions: write
+      contents: read
+      # PR ブランチで生成されたインストーラーの取得
+      actions: read
       pull-requests: read
+    outputs:
+      tag: ${{ steps.outputs.outputs.tag }}
+      prev: ${{ steps.outputs.outputs.prev }}
+      publish: ${{ steps.outputs.outputs.publish }}
     defaults:
       run:
         shell: bash
@@ -47,9 +52,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # 依存クレートの build.rs から書き込み権限付きトークンを遮断するため資格情報を破棄
+          # 依存クレートの build.rs からトークンを遮断するため資格情報を破棄
           persist-credentials: false
-          # ビルド番号（HEAD までの通算コミット数）を算出するため全履歴を取得
+          # ビルド番号（HEAD までの通算コミット数）の比較と、タグの検索に全履歴を使う
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -176,16 +181,60 @@ jobs:
         run: command -v iscc || choco install innosetup -y --no-progress
       - if: env.BUILD == '1' && env.TAG != ''
         run: iscc installer/nyaw.iss
-      # PR ブランチ実行時は生成されたインストーラーをアーティファクトとして保存
-      - if: env.TAG != '' && env.PUBLISH != '1'
+      # インストーラーをアーティファクトとして保存する。後の実行が再利用するのは、事前ビルドの installer だけである
+      - if: env.TAG != ''
         uses: actions/upload-artifact@v4
         with:
-          name: installer
+          name: ${{ env.PUBLISH == '1' && 'installer-publish' || 'installer' }}
           path: apps/nyaw/target/installer/*.exe
           if-no-files-found: error
-      # GitHub Releases の作成（プレリリースまたは正式リリース）
-      - if: env.PUBLISH == '1'
+      - id: outputs
         run: |
+          {
+            echo "tag=${TAG:-}"
+            echo "prev=${PREV:-}"
+            echo "publish=${PUBLISH:-}"
+          } >> "$GITHUB_OUTPUT"
+
+  # 公開するコミットを検査する。ブランチの状態や main の実行の結果は参照せず、この実行の中で確かめる
+  tests:
+    needs: installer
+    if: needs.installer.outputs.publish == '1'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  publish:
+    needs: [installer, tests]
+    # tests の中にはスキップされるジョブがあるため、結果を明示して判定する
+    if: >-
+      !cancelled() && needs.installer.outputs.publish == '1' &&
+      needs.installer.result == 'success' && needs.tests.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      # リリースの作成と、リリース後のバージョン進行ワークフローの起動
+      contents: write
+      actions: write
+    env:
+      TAG: ${{ needs.installer.outputs.tag }}
+      PREV: ${{ needs.installer.outputs.prev }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # ビルド番号（HEAD までの通算コミット数）を算出するため全履歴を取得
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-publish
+          path: dist
+      # GitHub Releases の作成（プレリリースまたは正式リリース）
+      - run: |
           pre=
           if [[ $TAG == *-* ]]; then
             pre=--prerelease
@@ -195,20 +244,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       # リリースノート末尾へ不可視のビルド番号注釈（<!-- nyaw-build: <番号> -->）を付加
-      - if: env.PUBLISH == '1'
-        run: |
+      - run: |
           build=$(git rev-list --count HEAD)
           gh release view "$TAG" --json body -q .body | sed '/^<!-- nyaw-build: [0-9]* -->$/d' > notes.md
           { echo; echo "<!-- nyaw-build: $build -->"; } >> notes.md
           gh release edit "$TAG" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
-      - if: env.PUBLISH == '1'
-        run: gh release upload "$TAG" target/installer/*.exe --clobber
+      - run: gh release upload "$TAG" dist/*.exe --clobber
         env:
           GH_TOKEN: ${{ github.token }}
       # 正式リリース発行後、main ブランチを次期バージョン（-dev.0）へ自動進行させるため Prepare release をトリガー
-      - if: github.event_name == 'push' && env.TAG != ''
+      - if: github.event_name == 'push'
         run: |
           v=${TAG#v}
           next=${v%%-*}
