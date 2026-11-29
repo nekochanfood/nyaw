@@ -87,5 +87,8 @@ jobs:
           prev=$(git describe --tags --abbrev=0 "${stable[@]}" 2> /dev/null) || true
           notes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
             -f tag_name="v$NEW" -f target_commitish="release/v$NEW" ${prev:+-f previous_tag_name="$prev"} -q .body)
-          printf 'Merging this releases v%s with the installer built by the Release run on this branch.\n\n%s\n' "$NEW" "$notes" > body.md
+          # linux.yml の PR の検査はスキップされるため、Linux のパッケージを確認する場所を本文で案内する
+          runs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/release.yml?query=branch%3Arelease%2Fv$NEW"
+          printf 'Merging this releases v%s with the Windows installer and the Linux packages (AppImage, tar.gz, deb, rpm, pkg.tar.zst) built by the [Release run on this branch](%s).\n\nThe "nyaw Linux packages" check is skipped on this PR. The Release run builds the packages and checks that they start.\n\n%s\n' \
+            "$NEW" "$runs" "$notes" > body.md
           gh pr create --base main --head "release/v$NEW" --title "chore(release): $NEW" --body-file body.md
