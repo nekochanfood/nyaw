@@ -41,6 +41,8 @@ esac
 add_packages "${tools[@]}"
 
 one() { # one <ファイル名のパターン>: 一致するファイルが 1 つであることを確認する
+  # $1 はパターンとして展開する
+  # shellcheck disable=SC2206
   local found=("$dist"/$1)
   [ "${#found[@]}" = 1 ] && [ -f "${found[0]}" ] || {
     echo "expected exactly one $1 in $dist" >&2
@@ -137,5 +139,15 @@ status=0
 xvfb-run -a timeout 30 "$nyaw" "${args[@]}" --novr > "$work/novr.log" 2>&1 || status=$?
 cat "$work/novr.log"
 [ "$status" = 124 ]
-! grep -qi 'panic' "$work/novr.log"
+# `! grep` は失敗しても errexit の対象にならないため、条件として判定する
+if grep -qi 'panic' "$work/novr.log"; then
+  echo "nyaw panicked" >&2
+  exit 1
+fi
+if grep 'level=error' "$work/novr.log" >&2; then
+  echo "nyaw logged errors" >&2
+  exit 1
+fi
+# エミュレーターのウィンドウが開き、GPU での合成を開始したこと（画面の内容は確認しない）
+grep -q 'emulator compositing on GPU' "$work/novr.log"
 grep -q 'spatializer=SteamAudio' "$work/novr.log"

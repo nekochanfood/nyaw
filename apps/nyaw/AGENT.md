@@ -215,7 +215,7 @@ UI 層（`crates/ui`）は単一の共通基盤であり、特定の画面の個
 - **更新情報**: AppImage は、ランタイムの `.upd_info` セクションに AppImage の仕様の更新情報（`gh-releases-zsync`）を書き込み、差分更新の索引（`.zsync`）をリリースに添付する。他の形式は、同じ書式の `update-info` ファイルを実行ファイルの隣に置く。対象のリリースの範囲は、正式版では `latest`、プレリリース版では `latest-all` とする。更新の仕組みは [`crates/subsystems/update/AGENT.md`](crates/subsystems/update/AGENT.md) を参照する。
 - **ファイル名**: アセット名はアプリの更新が配布形式の判別に使う。名前を変える場合は、`update` クレートの `Package` も合わせて変える。
 - **外部の道具**: type2-runtime と nfpm は、版と SHA-256 を `installer/linux.sh` で固定する。
-- **確認**: 配布物の構成や更新の処理を変更したブランチでは、push で `linux.yml` が実行される。`installer/smoke.sh` が各形式を Ubuntu、Debian、Fedora、Arch Linux に導入し、VR ランタイムがない場合の終了、仮想ディスプレイ上でのエミュレーターの動作、Steam Audio の読み込みを確認する。パッケージは、更新で使うインストールのスクリプトで導入する。
+- **確認**: 配布物の構成、依存、音声、更新の処理を変更したブランチでは、push で `linux.yml` が実行される。フォークの PR では PR の更新で実行される。`installer/smoke.sh` が各形式を Ubuntu、Debian、Fedora、Arch Linux に導入し、VR ランタイムがない場合の終了、仮想ディスプレイ上でのエミュレーターの動作（panic とエラーのログがないこと、GPU での合成の開始）、Steam Audio の読み込みを確認する。パッケージは、更新で使うインストールのスクリプトで導入する。
 
 ### コード規約と UI 規則
 
