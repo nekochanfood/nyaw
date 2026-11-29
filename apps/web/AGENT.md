@@ -27,8 +27,9 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 ### 書き方
 
 - 本文は `content/docs/<言語>/` の MDX で、目次の並びは同じディレクトリの `meta.json` の `pages` で指定する。
+- カテゴリはディレクトリで作り、その `meta.json` の `title`、`icon`、`defaultOpen`（最初から開くか）、`pages` を指定する。名前を括弧で囲んだディレクトリ（`(setup)` など）は、URL に含まれない。
 - frontmatter の `title`、`description`、`icon` は必須で、ビルド時に検査する（定義は `src/docs/collection.ts`）。
-- `icon` は左の目次に並べるアイコンで、`src/docs/iconNames.ts` の名前から選ぶ。種類を増やすときは `src/docs/icons.tsx` にも足す。
+- `icon`（frontmatter とカテゴリの `meta.json`）は左の目次に並べるアイコンで、`src/docs/iconNames.ts` の名前から選ぶ。種類を増やすときは `src/docs/icons.tsx` にも足す。
 - ページを追加するときは、すべての言語に同じ名前のファイルを作り、それぞれの `meta.json` に追加する。
 - サイト内のリンクは、同じ言語のパス（`/ja/docs/…`）で書く。
 - 本文で `import` せずに使える部品は `src/docs/mdx.tsx` にある。`Callout`、`Cards`、コードのタブ（コードブロックの `tab="…"`）などを使う。

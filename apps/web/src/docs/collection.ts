@@ -19,5 +19,6 @@ export const docs = defineDocs({
       icon: z.enum(DOC_ICON_NAMES),
     }),
   },
-  meta: { schema: metaSchema },
+  // meta.json は、目次の並びと、カテゴリ（ディレクトリ）の名前、アイコン、開閉の初期状態を持つ
+  meta: { schema: metaSchema.extend({ icon: z.enum(DOC_ICON_NAMES).optional() }) },
 });

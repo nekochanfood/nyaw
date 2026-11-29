@@ -1,30 +1,55 @@
 import { describe, expect, it } from "vitest";
 
-import { dotX, readingPosition, segmentPath } from "@/docs/tocProgress";
+import { dotX, fitPositions, readingPosition, segmentPath } from "@/docs/tocProgress";
 
 describe("readingPosition", () => {
   const line = 120;
 
   it("最初の見出しより前は -1", () => {
-    expect(readingPosition([200, 600], line, false)).toBe(-1);
+    expect(readingPosition([200, 600], line)).toBe(-1);
   });
 
   it("次の見出しまでの進み具合を小数部にする", () => {
-    expect(readingPosition([120, 520], line, false)).toBe(0);
-    expect(readingPosition([20, 420], line, false)).toBe(0.25);
-    expect(readingPosition([-380, 120, 800], line, false)).toBe(1);
+    expect(readingPosition([120, 520], line)).toBe(0);
+    expect(readingPosition([20, 420], line)).toBe(0.25);
+    expect(readingPosition([-380, 120, 800], line)).toBe(1);
   });
 
   it("最後の見出しより後は、最後の番号", () => {
-    expect(readingPosition([-800, -400], line, false)).toBe(1);
-  });
-
-  it("ページの末尾では、読む位置に届かない見出しがあっても最後の番号", () => {
-    expect(readingPosition([-100, 300, 500], line, true)).toBe(2);
+    expect(readingPosition([-800, -400], line)).toBe(1);
   });
 
   it("同じ高さの見出しが続いても、割り算で壊れない", () => {
-    expect(readingPosition([0, 0, 500], line, false)).toBeCloseTo(1.24);
+    expect(readingPosition([0, 0, 500], line)).toBeCloseTo(1.24);
+  });
+});
+
+describe("fitPositions", () => {
+  it("本文の末尾までに読む位置に来る見出しは、そのままにする", () => {
+    expect(fitPositions([100, 400, 700], 700)).toEqual([100, 400, 700]);
+  });
+
+  it("末尾より先になる見出しは、末尾の手前に詰め、最後の見出しは末尾で点灯する", () => {
+    // 末尾の 800 より 200 先なので、600 から後を半分に詰める
+    expect(fitPositions([100, 600, 800, 1000], 800)).toEqual([100, 600, 700, 800]);
+  });
+
+  it("順序を保つ", () => {
+    const fitted = fitPositions([-50, 40, 90, 400, 900], 100);
+    expect(fitted).toEqual([...fitted].sort((a, b) => a - b));
+    expect(fitted.at(-1)).toBeCloseTo(100);
+  });
+
+  it("本文が画面に収まるページでも、先頭では点灯させず、少し送れば点灯する", () => {
+    for (const position of fitPositions([150, 300], -200)) {
+      expect(position).toBeGreaterThan(0);
+      expect(position).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("見出しが見つからないときは、そのままにする", () => {
+    expect(fitPositions([100, Infinity], 500)).toEqual([100, Infinity]);
+    expect(fitPositions([], 500)).toEqual([]);
   });
 });
 

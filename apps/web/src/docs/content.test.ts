@@ -42,11 +42,26 @@ describe("ドキュメントの本文", () => {
     for (const locale of locales) expect(files(locale), locale).toEqual(files("en"));
   });
 
-  it("meta.json の pages はすべてのページを並べる", () => {
+  it("どのディレクトリの meta.json も、中のページとカテゴリをすべて並べる", () => {
     for (const locale of locales) {
-      const meta = JSON.parse(readFileSync(`${root}${locale}/meta.json`, "utf8"));
-      const names = pages(locale).map(({ file }) => file.slice(locale.length + 1, -".mdx".length));
-      expect([...meta.pages].sort(), locale).toEqual(names.sort());
+      const all = files(locale);
+      // ページのあるディレクトリ（先頭は空文字列）
+      const directories = new Set(all.map((file) => file.slice(0, file.lastIndexOf("/") + 1)));
+      for (const directory of directories) {
+        const meta = `${directory}meta.json`;
+        const { pages: listed } = JSON.parse(readFileSync(`${root}${locale}/${meta}`, "utf8"));
+        const children = new Set(
+          all
+            .filter((file) => file.startsWith(directory) && file !== meta)
+            .map((file) =>
+              file
+                .slice(directory.length)
+                .split("/")[0]!
+                .replace(/\.mdx$/, ""),
+            ),
+        );
+        expect([...listed].sort(), `${locale}/${meta}`).toEqual([...children].sort());
+      }
     }
   });
 
