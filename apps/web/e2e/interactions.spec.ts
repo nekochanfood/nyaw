@@ -59,6 +59,34 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
   assertNoErrors();
 });
 
+// 開発サーバーでは動くのに、ビルドしたサイトでは時間が 0 に近くなって一瞬で切り替わる、という不具合を拾う
+test("動きがあるときは、メニューが途中の濃さを経て出入りする", async ({ page, isMobile }) => {
+  await page.goto("/en/features");
+  await expect(page.locator("#loading-screen")).toBeHidden();
+  // 狭い画面は全画面のメニュー、広い画面は言語のドロップダウンで確かめる
+  const role = isMobile ? "dialog" : "menu";
+  const html = page.locator("html");
+  // 出入りする要素に、0 と 1 の間の不透明度が書かれたら <html> に印を付ける
+  await page.evaluate((selector) => {
+    new MutationObserver((records) => {
+      for (const { target } of records) {
+        if (!(target instanceof HTMLElement) || !target.matches(selector)) continue;
+        const opacity = Number(target.style.opacity || 1);
+        if (opacity > 0 && opacity < 1) document.documentElement.dataset.faded = "";
+      }
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["style"] });
+  }, `[role=${role}]`);
+
+  await page.getByRole("button", { name: isMobile ? "Open menu" : "Change language" }).click();
+  await expect(html).toHaveAttribute("data-faded");
+  // 入場が終わってから印を外し、退場も確かめる
+  await expect(page.getByRole(role)).toHaveCSS("opacity", "1");
+  await html.evaluate((el) => el.removeAttribute("data-faded"));
+  await page.keyboard.press("Escape");
+  await expect(html).toHaveAttribute("data-faded");
+  await expect(page.getByRole(role)).toHaveCount(0);
+});
+
 test("動きがあるときに言語を替えても、ヘッダーのリンクは見えたまま", async ({ page, isMobile }) => {
   test.skip(isMobile, "ナビゲーションのリンクはデスクトップの幅だけに出る");
   await page.goto("/en");
