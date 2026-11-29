@@ -1,8 +1,8 @@
 # ライセンスの図
 
-リポジトリの README のライセンス節に載せる図を生成する。GPL-3.0-or-later、MIT OR Apache-2.0、nyaw のブランド資産の三つを説明する。同梱する第三者の素材とコントローラ画像は、図に含めず README の本文で説明する。
+ライセンスの構成を説明する図を生成する。GPL-3.0-or-later、MIT OR Apache-2.0、nyaw のブランド資産の三つを説明する。同梱する第三者の素材とコントローラ画像は、図に含めない。
 
-三つを層に積み、アプリが基盤を利用する向きと、ブランド資産が上の二つのライセンスの対象外であることを示す。`locale/` の言語ごとに `images/` へ生成してコミットし、リポジトリの README は日本語版を表示する。
+三つを層に積み、アプリが基盤を利用する向きと、ブランド資産が上の二つのライセンスの対象外であることを示す。`locale/` の言語ごとに `images/` へ生成してコミットする。リポジトリの README は、現在この図を表示していない。
 
 ## 生成とレビュー
 
@@ -28,7 +28,7 @@ node docs/license-diagram/review.mjs   # http://localhost:4174/ で確認する
 | `font.mjs` | フォントの字形をパスにする処理 |
 | `images/` | 生成した SVG |
 
-色はウェブサイトと同じ Catppuccin（ライトは Latte、ダークは Frappé）を `apps/web/src/styles.css` から読む。角丸、余白、文字の大きさは `apps/nyaw/crates/design/tokens.json` から、書体は同じクレートの `fonts/` の Gen Interface JP（OFL）、アイコンは `icons/` の Phosphor Icons（MIT）から読む。項目の印は fill、矢印は bold を使う。GitHub の README に貼る SVG は外部のフォントを読めないため、文字はパスにして埋め込む。
+色はウェブサイトと同じ Catppuccin（ライトは Latte、ダークは Frappé）を `apps/web/src/styles.css` から読む。角丸、余白、文字の大きさは `apps/nyaw/crates/design/tokens.json` から、書体は同じクレートの `fonts/` の Gen Interface JP（OFL）、アイコンは `icons/` の Phosphor Icons（MIT）から読む。項目の印は fill、矢印は bold を使う。GitHub の文書に貼る SVG は外部のフォントを読めないため、文字はパスにして埋め込む。
 
 ## 翻訳
 
@@ -41,4 +41,4 @@ node docs/license-diagram/review.mjs   # http://localhost:4174/ で確認する
 - 翻訳しない語: ライセンス名とクレート名は `build.mjs` に直接書いてある。
 - 文字: アプリの書体（Gen Interface JP）にない文字があると、生成が失敗する。
 
-ライセンスの内容や対象を変えたら、`build.mjs` の内容と文面を、`LICENSE-*` と各クレートの `Cargo.toml` の `license` に合わせて直す。README の図の代替テキストも確認する。
+ライセンスの内容や対象を変えたら、`build.mjs` の内容と文面を、`LICENSE-*` と各クレートの `Cargo.toml` の `license` に合わせて直す。図を README などに掲載する場合は、代替テキストも図の内容に合わせる。
