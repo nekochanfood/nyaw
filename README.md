@@ -22,6 +22,7 @@
 -   [VR ランタイム](#vr-ランタイム)
 -   [アップデート](#アップデート)
 -   [ドキュメント](#ドキュメント)
+-   [Star History](#star-history)
 -   [コントリビューション](#コントリビューション)
 -   [ライセンス](#ライセンス)
 
@@ -154,6 +155,16 @@ nyaw が新しいインストーラーをダウンロードし、画面を表示
 -   [ビルドと起動](docs/development/build.md)（開発者向け）
 -   [配布物の作成](docs/development/packaging.md)（開発者向け）
 
+## Star History
+
+<a href="https://www.star-history.com/?repos=nekochanfood%2Fnyaw&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=nekochanfood/nyaw&type=date&theme=dark&legend=top-left">
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=nekochanfood/nyaw&type=date&legend=top-left">
+    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=nekochanfood/nyaw&type=date&legend=top-left">
+  </picture>
+</a>
+
 ## コントリビューション
 
 質問、不具合の報告、機能の要望は、[Issues](https://github.com/nekochanfood/nyaw/issues) で受け付けています。
@@ -175,6 +186,10 @@ nyaw が新しいインストーラーをダウンロードし、画面を表示
 | Linux | `~/.local/state/nyaw/logs/nyaw.log`（`XDG_STATE_HOME` を設定している場合は `$XDG_STATE_HOME/nyaw/logs/nyaw.log`） |
 
 ログは起動のたびに作り直されます。直前の起動のログは、同じ場所の `nyaw-prev.log` に残ります。
+
+### コントリビューター
+
+[![nyaw のコントリビューターの一覧](https://contrib.rocks/image?repo=nekochanfood/nyaw)](https://github.com/nekochanfood/nyaw/graphs/contributors)
 
 ## ライセンス
 
