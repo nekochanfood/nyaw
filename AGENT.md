@@ -16,14 +16,14 @@
 
 ## 文書の配置
 
-- **ルートの `README.md`**: 概要（何をするアプリか、主な機能、動作環境、入手先、文書への案内、ライセンス）だけを記載する。手順と条件は `docs/` の文書に記載して README からリンクする。Standard Readme が要求する「インストール」と「使い方」のコードブロックは、最小の例にとどめる。README の記述を変えるときは、対応する文書も確認する。
+- **ルートの `README.md`**: 概要（何をするアプリか、主な機能、動作環境、入手先、文書への案内、ライセンス）だけを記載する。手順と条件は `docs/` の文書に記載して README からリンクする。README の記述を変えるときは、対応する文書も確認する。
 - **`docs/`**: 利用者向けの詳しい情報（導入、起動、更新、ライセンスなど）、参加の方法、開発者向けの手順（ビルド、配布物の作成）を記載する。今後作成するドキュメントページの原稿とするため、Markdown の文書を置き、生成スクリプトと生成物は `assets/` に置く。文書を増やしたら `docs/README.md` の目次に足す。
 - **各 `AGENT.md`**: 設計と規約を記載する。`docs/` には複製せず、リンクで参照する。
 - **OS と VR ランタイムの違い**: `README.md` と `docs/` では、OS や VR ランタイムによって内容が異なる事項は、事項ごとに一つの節を設け、その中で区別して記載する。特定の環境を基準にして、ほかの環境を補足として書き足さない。
 
 ## README の規約
 
-`README.md` は、構成を [Standard Readme](https://github.com/RichardLitt/standard-readme/blob/main/spec.md) に、書き方を Google の [README のガイド](https://google.github.io/styleguide/docguide/READMEs.html)と [Markdown のスタイルガイド](https://google.github.io/styleguide/docguide/style.html)に合わせる。両者が異なる場合は、ルートの `README.md` では Standard Readme を優先する。
+`README.md` の書き方は、Google の [README のガイド](https://google.github.io/styleguide/docguide/READMEs.html)と [Markdown のスタイルガイド](https://google.github.io/styleguide/docguide/style.html)に合わせる。
 
 リポジトリのルートで実行する。
 
@@ -31,31 +31,8 @@
 | --- | --- |
 | `pnpm run readme:lint` | `vendor/` を除くすべての `README.md` を検査する |
 | `pnpm run readme:fmt` | 自動で直せる指摘（箇条書きの字下げ、行末の空白など）を整形する |
-| `pnpm run readme:test` | 独自の規則の判定を確かめる |
 
 設定は `.markdownlint-cli2.jsonc`、独自の規則は `.github/markdownlint/` にある。CI は `readme.yml` が同じ検査を実行する。
-
-### ルートの README の構成
-
-Standard Readme は、節の見出しを README の言語に翻訳することを要求する。節は次の順に置き、ほかの節（追加の節）は「使い方」と「API」の間に置く。
-
-| 順 | 見出し | 仕様の名前 | 扱い |
-| --- | --- | --- | --- |
-| 1 | 題名（ロゴ）、短い説明、長い説明 | Title など | 題名と短い説明は必須。説明には見出しを付けない |
-| 2 | 目次 | Table of Contents | 100 行以上なら必須 |
-| 3 | セキュリティ | Security | 任意 |
-| 4 | 背景 | Background | 任意 |
-| 5 | インストール | Install | 必須。コードブロックを置く。依存関係は「依存関係」の小節に書く |
-| 6 | 使い方 | Usage | 必須。「コマンドライン」の小節にコードブロックを置く |
-| 7 | （追加の節） | Extra Sections | 任意 |
-| 8 | API | API | 任意 |
-| 9 | メンテナー | Maintainers | 任意 |
-| 10 | 謝辞 | Thanks | 任意 |
-| 11 | コントリビューション | Contributing | 必須。質問の場所、PR の受け付け方、条件を書く |
-| 12 | ライセンス | License | 必須で、最後に置く。SPDX の識別子と著作権者を書く |
-
-- **短い説明**: 120 文字未満の 1 行とする。ルート `package.json` の `description` と、GitHub のリポジトリの説明に同じ文を使う。前者は検査するが、後者は検査しないため、変えるときは両方を直す。
-- **題名**: ロゴの画像を `<h1>` で囲み、代替テキストをリポジトリ、フォルダ、アプリのクレートの名前（`nyaw`）にする。ロゴが題名を兼ねるため、バナーは置かない。ルート `package.json` の `name`（`nyaw-monorepo`）は公開しない名前のため、対象にしない。
 
 ### 書き方
 
@@ -66,7 +43,7 @@ Standard Readme は、節の見出しを README の言語に翻訳すること�
 - HTML は、Markdown で表現できない画像の配置と、テーマによる画像の切り替えに限る。
 - Google のガイドのうち、次の指定は適用しない。
   - 80 桁の折り返し: 日本語の文の途中で改行すると、表示に空白が入る。
-  - `[TOC]`: GitHub が対応していないため、目次を手で書く。
+  - `[TOC]`: GitHub が対応していないため使わない。
   - 見出しごとの明示的なアンカー: GitHub が見出しから作るアンカーを使う。
   - `../` を使う相対パスの回避: 下位のディレクトリの README からの参照に必要になる。
 

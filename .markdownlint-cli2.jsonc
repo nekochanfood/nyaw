@@ -6,7 +6,6 @@
   // vendor/ は上流のソースを取り込んだもので、このリポジトリでは修正しない
   "ignores": ["apps/nyaw/vendor/**"],
   "customRules": [
-    "./.github/markdownlint/standard-readme.mjs",
     "./.github/markdownlint/links.mjs"
   ],
   // 指定のない規則は、markdownlint の既定で有効になる。以下は Google Markdown Style Guide に合わせた指定

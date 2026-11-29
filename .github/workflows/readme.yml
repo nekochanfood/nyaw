@@ -32,8 +32,5 @@ jobs:
       - run: |
           sed -i '/^cargo:/,/enabled:/s/enabled: true/enabled: false/' pnpm-workspace.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Test the custom rules
-        run: pnpm run readme:test
       - name: Lint the README files
-        if: ${{ !cancelled() }}
         run: pnpm run readme:lint
