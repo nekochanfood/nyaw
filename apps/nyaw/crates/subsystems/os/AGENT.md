@@ -2,21 +2,40 @@
 
 層: 1 Subsystems
 
-データ保存先ディレクトリ、VR ランタイム検出、高精度タイマー設定、GPU プロセス優先度制御など、オペレーティングシステム固有の機能差を吸収する。
+データ保存先ディレクトリ、VR ランタイム検出、高精度タイマー設定、GPU プロセス優先度制御など、オペレーティングシステム固有の機能差を吸収する。あわせて、保存先などの名前の元になるアプリの識別情報を保持する。
 
 OS 固有の条件付きコンパイル（`#[cfg(windows)]` 等）は、その処理を担当する各サブシステムの中に閉じる（たとえば画面キャプチャは `desktop`、描画ホスト固有の処理は `rendering`）。各サブシステムは OS ごとの実装を `src/windows.rs` のような別ファイルに置く。本クレートが受け持つのは、保存先パスやタイマーのように特定のサブシステムに属さない OS 差異である。
 
 ## 主な責務と仕様
 
-- **パス管理**: アプリケーション設定（`config_dir`）、ログファイル（`log_dir`）、およびユーザーデータ（`data_dir`）の配置先パスを提供する。開発ビルド（debug）ではディレクトリ名を `nyaw-dev` に分離し、リリース版の設定との衝突を防止する。
+- **パス管理**: アプリケーション設定（`config_dir`）、ログファイル（`log_dir`）、およびユーザーデータ（`data_dir`）の配置先パスを提供する。ディレクトリ名はアプリの識別子とする。開発ビルド（debug）では、設定のディレクトリ名に `-dev` を付けて分離し、リリース版の設定との衝突を防止する。
 - **起動用のパス (`launch_path`)**: アプリを次回起動するときに指定するパスを返す（SteamVR の自動起動の登録に使う）。通常は実行ファイルである。Linux の AppImage では実行ファイルが一時的なマウント先にあり、終了すると参照できなくなるため、AppImage ファイルを返す。ランタイムが設定する `APPIMAGE` と `APPDIR` は子プロセスにも引き継がれるため、実行ファイルが `APPDIR` の下にある場合に限って採用する。
 - **高精度タイマー (`precise_timers`)**: Windows 環境においてスリープ精度の低下を防ぐため、OS のタイマー分解能を 1ms に引き上げる。
 - **システム言語検出 (`ui_language`)**: OS の表示言語を取得し、日本語・英語の対応コード（`"ja"` または `"en"`）を返す（未対応言語の場合は `None`）。
 - **ランタイム検出**: システムにインストールされている OpenVR パス定義ファイルや OpenXR ランタイムマニフェストの位置を探索する。
 
+## アプリの識別情報
+
+`AppInfo` は、表示名（`name`）、識別子（`id`）、ランタイムに登録するキー（`key`）、バージョン（`version`）、更新を取得するリポジトリ（`repository`）の組である。サブシステム、オーバーレイ層、カーネルは、アプリの名前をコードに固定せず、この値から作成する。
+
+| 使い道 | 値 |
+|---|---|
+| 保存先のディレクトリ、更新の作業用のディレクトリとプロセスの名前 | `id` |
+| 実行ファイル名、リリースのアセット名の接頭辞、ビルド番号の注釈（`<!-- <id>-build: <番号> -->`） | `id` |
+| オーバーレイのキー、OpenVR と OpenXR のアクションセット | `id` |
+| ランタイムの画面、エミュレーターの題名、テスト通知の送信元 | `name` |
+| SteamVR のアプリキー | `key`（開発版は `.dev` を付ける） |
+| HTTP の User-Agent | `<id>/<version>` |
+
+アプリは起動の最初（ロガーと設定の読み込みより前）に `set_app` で一度だけ指定する。指定せずに参照すると `AppInfo::UNNAMED`（識別子は `app`）に確定し、その後の `set_app` はパニックする。指定前の値を使用した処理と、指定後の処理とで、保存先などが食い違うためである。テストは指定せずに `UNNAMED` で動作する。識別情報はプロセスに 1 つのため、引数で受け渡さずグローバルに保持する。
+
+nyaw の値は `identity` クレート（[`../../identity/AGENT.md`](../../identity/AGENT.md)）が持つ。
+
 ## 主な公開 API
 
 ```rust
+set_app(info);              // アプリの識別情報の指定（起動の最初に一度だけ）
+app();                      // アプリの識別情報の取得
 config_dir();               // 設定保存先ディレクトリの取得
 log_dir();                  // ログ保存先ディレクトリの取得
 data_dir();                 // ユーザーデータ保存先ディレクトリの取得
@@ -39,9 +58,9 @@ error_dialog(title, msg);   // 致命的エラー時のネイティブダイア�
 
 | 項目 | Windows | Linux |
 |---|---|---|
-| 設定（`config_dir`） | `%LOCALAPPDATA%\nyaw` | `$XDG_CONFIG_HOME/nyaw`（既定 `~/.config/nyaw`） |
-| データ（`data_dir`） | `%LOCALAPPDATA%\nyaw` | `$XDG_DATA_HOME/nyaw`（既定 `~/.local/share/nyaw`） |
-| ログ（`log_dir`） | `%LOCALAPPDATA%\nyaw\logs` | `$XDG_STATE_HOME/nyaw/logs`（既定 `~/.local/state/nyaw/logs`） |
+| 設定（`config_dir`） | `%LOCALAPPDATA%\<id>` | `$XDG_CONFIG_HOME/<id>`（既定 `~/.config/<id>`） |
+| データ（`data_dir`） | `%LOCALAPPDATA%\<id>` | `$XDG_DATA_HOME/<id>`（既定 `~/.local/share/<id>`） |
+| ログ（`log_dir`） | `%LOCALAPPDATA%\<id>\logs` | `$XDG_STATE_HOME/<id>/logs`（既定 `~/.local/state/<id>/logs`） |
 | 共有データの検索先（`data_search_dirs`） | なし | `$XDG_DATA_HOME`、`$XDG_DATA_DIRS`（既定 `/usr/local/share:/usr/share`） |
 | OpenVR のパス定義 | `%LOCALAPPDATA%\openvr\openvrpaths.vrpath` | `$XDG_CONFIG_HOME/openvr/openvrpaths.vrpath` |
 | OpenXR のランタイム | `XR_RUNTIME_JSON`、レジストリの `ActiveRuntime` | `XR_RUNTIME_JSON`、`openxr/1/active_runtime.json`（OpenXR ローダーと同じ探索順） |

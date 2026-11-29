@@ -48,6 +48,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 4 | [`crates/profiler`](crates/profiler/AGENT.md) | 計測時のみ動作する軽量プロファイラ。 |
 | 4 | [`crates/i18n`](crates/i18n/AGENT.md) | 画面表示文字列の多言語対応（英語・日本語）。 |
 | 4 | [`crates/guide`](crates/guide/AGENT.md) | コントローラの操作ガイド（レンダリング画像の操作部分を円で囲み、テールで説明と結ぶ）。 |
+| 4 | [`crates/identity`](crates/identity/AGENT.md) | nyaw の識別情報（名前、保存先、SteamVR のアプリキー、更新の取得元）。 |
 | 5 | [`crates/testing`](crates/testing/AGENT.md) | 開発時の動作確認・E2E テスト用の各種検証画面。 |
 | 5 | [`crates/wrist`](crates/wrist/AGENT.md) | 手首に常駐する腕時計型パネル。 |
 | 5 | [`crates/toast`](crates/toast/AGENT.md) | OS 通知のトースト表示（HUD、手首、ダッシュボード間を移動）。 |
@@ -101,6 +102,10 @@ VR ランタイムや重い依存関係（wgpu、minifb、OpenVR、OpenXR）は 
 - `vr` のバックエンド切り替えフィーチャー（`novr` / `openvr` / `openxr`）は、`subsystems` および `kernel` を通じて同名で転送される。
 - ワークスペース設定において、`vr`、`subsystems`、`kernel` の依存は `default-features = false` を基本とする。`kernel` の既定は最小限（基本型、モック、接続インターフェースのみ）とし、`overlay` や `kernel` 単体のテストでは重いランタイムをリンクしない。
 - 実際のアプリケーションバイナリ（`nyaw`）や、実描画・エミュレーターを必要とする `ui` および `testkit` のテストでのみ必要なフィーチャーを有効化する。無効化されたランタイムへの接続要求に対しては `VrError::NoRuntime` を返す。
+
+## アプリの識別情報
+
+MIT OR Apache-2.0 のクレート（Subsystems、オーバーレイ層、カーネルなど）は、別のアプリでも利用できるように、アプリの名前、保存先、ランタイムへの登録、更新の取得元をコードに固定しない。`os::AppInfo` から作成し、値はアプリが起動の最初に指定する（[`crates/subsystems/os/AGENT.md`](crates/subsystems/os/AGENT.md)）。nyaw の値は `identity` クレートが持ち、ブートが指定する。
 
 ## ログ設計
 

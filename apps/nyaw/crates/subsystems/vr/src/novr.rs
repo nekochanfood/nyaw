@@ -23,7 +23,10 @@ use crate::{
     VrBackend, VrError,
 };
 
-const TITLE: &str = "nyaw (novr)";
+/// エミュレーターのウィンドウの題名。
+fn title() -> String {
+    format!("{} (novr)", os::app().name)
+}
 const SIZE: (u32, u32) = (1280, 720);
 /// 縦の視野角（ラジアン、70°）。
 const FOV_Y: f32 = 1.221_730_5;
@@ -297,7 +300,7 @@ impl Emulator {
                 resize: true,
                 ..Default::default()
             };
-            match Window::new(TITLE, self.size.0 as usize, self.size.1 as usize, opts) {
+            match Window::new(&title(), self.size.0 as usize, self.size.1 as usize, opts) {
                 Ok(mut w) => {
                     // 周期は poll が自分で作る（minifb の待ちを合成の時間に混ぜない）。
                     w.set_target_fps(0);

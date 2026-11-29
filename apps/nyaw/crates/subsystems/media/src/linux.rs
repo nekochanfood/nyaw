@@ -499,7 +499,7 @@ fn agent() -> ureq::Agent {
         .timeout_global(Some(ART_TIMEOUT))
         // リダイレクト先にも https を要求する。
         .https_only(true)
-        .user_agent(concat!("nyaw/", env!("CARGO_PKG_VERSION")))
+        .user_agent(os::app().user_agent())
         .build()
         .into()
 }

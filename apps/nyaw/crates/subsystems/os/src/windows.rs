@@ -95,27 +95,21 @@ fn env_path(key: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// nyaw 自身の設定の保存先: `%LOCALAPPDATA%\nyaw`。開発版（debug ビルド）は `%LOCALAPPDATA%\nyaw-dev` に分離し、
-/// 開発版で変更した設定や登録用のファイルが、インストールしたリリース版のものと競合しないようにする。
+/// アプリの設定の保存先: `%LOCALAPPDATA%\<識別子>`（開発版は [`crate::AppInfo::config_name`]）。
 pub fn config_dir() -> Option<PathBuf> {
-    let name = if cfg!(debug_assertions) {
-        "nyaw-dev"
-    } else {
-        "nyaw"
-    };
-    Some(env_path("LOCALAPPDATA")?.join(name))
+    Some(env_path("LOCALAPPDATA")?.join(crate::app().config_name()))
 }
 
-/// ユーザーのデータの置き場: `%LOCALAPPDATA%\nyaw`。
+/// ユーザーのデータの置き場: `%LOCALAPPDATA%\<識別子>`。
 pub fn data_dir() -> Option<PathBuf> {
     let root = env_path("LOCALAPPDATA")?;
-    Some(root.join("nyaw"))
+    Some(root.join(crate::app().id))
 }
 
-/// ログファイルの置き場: `%LOCALAPPDATA%\nyaw\logs`。
+/// ログファイルの置き場: `%LOCALAPPDATA%\<識別子>\logs`。
 pub fn log_dir() -> Option<PathBuf> {
     let root = env_path("LOCALAPPDATA")?;
-    Some(root.join("nyaw").join("logs"))
+    Some(root.join(crate::app().id).join("logs"))
 }
 
 /// SteamVR はインストール時に `openvrpaths.vrpath` を書き出す。存在すれば OpenVR が利用可能。
@@ -189,9 +183,9 @@ HKEY_LOCAL_MACHINE\SOFTWARE\Khronos\OpenXR\1
     fn config_dir_is_namespaced() {
         // CI のシェルには LOCALAPPDATA が設定されている。
         let name = if cfg!(debug_assertions) {
-            "nyaw-dev"
+            "app-dev"
         } else {
-            "nyaw"
+            "app"
         };
         assert!(config_dir().unwrap().ends_with(name));
     }
@@ -201,7 +195,7 @@ HKEY_LOCAL_MACHINE\SOFTWARE\Khronos\OpenXR\1
         assert!(
             log_dir()
                 .unwrap()
-                .ends_with(std::path::Path::new("nyaw").join("logs"))
+                .ends_with(std::path::Path::new("app").join("logs"))
         );
     }
 

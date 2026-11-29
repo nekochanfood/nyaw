@@ -57,7 +57,7 @@ fn stand_in(vr: &Subsystems<MockBackend>) -> Option<&MockOverlay> {
     vr.backend
         .overlays
         .iter()
-        .find(|o| o.key.starts_with("nyaw.stand-in") && !o.destroyed)
+        .find(|o| o.key.starts_with("app.stand-in") && !o.destroyed)
 }
 
 fn wait(motion: Motion) {

@@ -53,10 +53,10 @@ pub struct Installer {
     pub sha256: String,
 }
 
-/// リリースノート末尾の非表示注釈 `<!-- nyaw-build: <番号> -->`（リリースワークフローが追加する）からビルド番号を読み取る。
-/// ファイル名には含めない。GitHub も nyaw の Markdown も HTML コメントをレンダリングしない。
+/// リリースノート末尾の非表示注釈 `<!-- <識別子>-build: <番号> -->`（リリースの発行時に追加する）からビルド番号を読み取る。
+/// ファイル名には含めない。GitHub の画面は HTML コメントをレンダリングしない。
 pub fn notes_build(notes: &str) -> Option<u32> {
-    let (_, rest) = notes.rsplit_once("<!-- nyaw-build:")?;
+    let (_, rest) = notes.rsplit_once(&format!("<!-- {}-build:", os::app().id))?;
     rest.split_once("-->")?.0.trim().parse().ok()
 }
 
@@ -138,27 +138,35 @@ pub struct Feed {
 }
 
 impl Feed {
-    /// 実行中のビルドの取得元。配布物から起動していないビルド（`cargo build` の成果物など）は `None` であり、更新できない。
+    /// 実行中のビルドの取得元。配布物から起動していないビルド（`cargo build` の成果物など）と、取得元のリポジトリが
+    /// ないビルドは `None` であり、更新できない。
     pub fn installed() -> Option<Self> {
-        Package::current().map(|package| Self {
-            url: releases_url(),
+        let package = Package::current()?;
+        Some(Self {
+            url: releases_url()?,
             package,
         })
     }
 }
 
 /// リリース一覧を返す GitHub API の URL。リポジトリは、配布物の更新情報（[`UpdateInfo`]）があればその値、
-/// なければ Cargo.toml の `repository` とする。環境変数 `NYAW_UPDATE_URL` にループバックの URL があれば、その値を返す。
-fn releases_url() -> String {
+/// なければアプリの識別情報の `repository` とする。どちらもなければ `None`。環境変数 `NYAW_UPDATE_URL` にループバックの
+/// URL があれば、その値を返す。
+fn releases_url() -> Option<String> {
     if let Some(url) = std::env::var(URL_OVERRIDE).ok().and_then(loopback) {
-        return url;
+        return Some(url);
     }
     #[cfg(target_os = "linux")]
     if let Some(info) = UpdateInfo::installed() {
-        return github_releases(&info.repository);
+        return Some(github_releases(&info.repository));
     }
-    let repository = env!("CARGO_PKG_REPOSITORY").trim_end_matches('/');
-    github_releases(repository.trim_start_matches("https://github.com/"))
+    os::app().repository.map(repository_releases)
+}
+
+/// リポジトリの URL（`https://github.com/<所有者>/<名前>`）から、リリース一覧の URL を作成する。
+fn repository_releases(url: &str) -> String {
+    let url = url.trim_end_matches('/');
+    github_releases(url.trim_start_matches("https://github.com/"))
 }
 
 fn github_releases(repository: &str) -> String {
@@ -287,7 +295,7 @@ fn agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         // GitHub の API は User-Agent のないリクエストを拒否する。
-        .user_agent(concat!("nyaw/", env!("CARGO_PKG_VERSION")))
+        .user_agent(os::app().user_agent())
         .build()
         .into()
 }
@@ -302,7 +310,7 @@ pub fn download_dir() -> PathBuf {
     if let Some(dir) = os::data_dir() {
         return dir.join("update");
     }
-    std::env::temp_dir().join("nyaw-update")
+    std::env::temp_dir().join(format!("{}-update", os::app().id))
 }
 
 #[cfg(test)]

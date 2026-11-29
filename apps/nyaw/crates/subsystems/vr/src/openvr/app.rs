@@ -9,16 +9,25 @@ use openvr_bindings as sys;
 use super::f;
 use crate::VrError;
 
-const APP_KEY: &str = if cfg!(debug_assertions) {
-    "nekochanfood.nyaw.dev"
-} else {
-    "nekochanfood.nyaw"
-};
-const APP_NAME: &str = if cfg!(debug_assertions) {
-    "nyaw (dev)"
-} else {
-    "nyaw"
-};
+/// SteamVR のアプリキー。
+fn app_key() -> String {
+    let key = os::app().key;
+    if cfg!(debug_assertions) {
+        format!("{key}.dev")
+    } else {
+        key.to_owned()
+    }
+}
+
+/// SteamVR に表示するアプリの名前。
+fn app_name() -> String {
+    let name = os::app().name;
+    if cfg!(debug_assertions) {
+        format!("{name} (dev)")
+    } else {
+        name.to_owned()
+    }
+}
 
 pub(super) struct App {
     table: *const sys::VR_IVRApplications_FnTable,
@@ -28,7 +37,7 @@ pub(super) struct App {
 }
 
 fn key() -> CString {
-    CString::new(APP_KEY).unwrap()
+    CString::new(app_key()).unwrap()
 }
 
 fn check(what: &str, e: sys::EVRApplicationError) -> Result<(), VrError> {
@@ -70,10 +79,7 @@ impl App {
         let t = unsafe { &*self.table };
         if on {
             let path = register_manifest(t)?;
-            logger::info!(
-                "registered nyaw as a SteamVR app",
-                manifest = path.display()
-            );
+            logger::info!("registered as a SteamVR app", manifest = path.display());
         }
         check("SetApplicationAutoLaunch", unsafe {
             f(t.SetApplicationAutoLaunch)(key().as_ptr().cast_mut(), on)
@@ -94,7 +100,7 @@ fn register_manifest(t: &sys::VR_IVRApplications_FnTable) -> Result<PathBuf, VrE
     let path = os::config_dir()
         .ok_or_else(|| VrError::Runtime("config directory unknown".into()))?
         .join("openvr")
-        .join(format!("{APP_KEY}.vrmanifest"));
+        .join(format!("{}.vrmanifest", app_key()));
     os::write_file(&path, &manifest(&exe))
         .map_err(|e| VrError::Runtime(format!("{}: {e}", path.display())))?;
     let c = CString::new(path.to_string_lossy().as_ref()).unwrap();
@@ -113,19 +119,20 @@ const BINARY_PATH_KEY: &str = if cfg!(windows) {
 
 /// SteamVR のアプリの定義。`is_dashboard_overlay` が無いと自動起動を切り替えられない。
 fn manifest(exe: &Path) -> String {
-    // str の Debug は `\` と `"` をエスケープするので、パスはそのまま JSON の文字列になる。
+    // str の Debug は `\` と `"` をエスケープするので、パスと名前はそのまま JSON の文字列になる。
     let exe = format!("{:?}", exe.to_string_lossy());
+    let (key, name) = (app_key(), format!("{:?}", app_name()));
     format!(
         r#"{{
   "source": "builtin",
   "applications": [
     {{
-      "app_key": "{APP_KEY}",
+      "app_key": "{key}",
       "launch_type": "binary",
       "{BINARY_PATH_KEY}": {exe},
       "arguments": "--openvr",
       "is_dashboard_overlay": true,
-      "strings": {{ "en_us": {{ "name": "{APP_NAME}" }} }}
+      "strings": {{ "en_us": {{ "name": {name} }} }}
     }}
   ]
 }}
@@ -142,7 +149,8 @@ mod tests {
         let exe = Path::new(r#"C:\Users\ねこ\Programs\nyaw\nyaw.exe"#);
         let json: serde_json::Value = serde_json::from_str(&manifest(exe)).unwrap();
         let app = &json["applications"][0];
-        assert_eq!(app["app_key"], APP_KEY);
+        assert_eq!(app["app_key"], app_key());
+        assert_eq!(app["strings"]["en_us"]["name"], app_name());
         assert_eq!(app[BINARY_PATH_KEY], exe.to_str().unwrap());
         assert_eq!(app["arguments"], "--openvr");
         assert_eq!(app["is_dashboard_overlay"], true);
@@ -183,6 +191,6 @@ mod tests {
 
     #[test]
     fn dev_builds_register_as_a_separate_app() {
-        assert_eq!(APP_KEY.ends_with(".dev"), cfg!(debug_assertions));
+        assert_eq!(app_key().ends_with(".dev"), cfg!(debug_assertions));
     }
 }

@@ -5,7 +5,7 @@ set -eu
 file=$1 name=$2 sha256=$3 format=$4
 
 # 認証を待つ間に利用者の権限でファイルを差し替えられないよう、root だけが書き込める場所に複製してから照合する
-dir=$(mktemp -d /tmp/nyaw-install.XXXXXX)
+dir=$(mktemp -d /tmp/package-install.XXXXXX)
 trap 'rm -rf "$dir"' EXIT
 cp -- "$file" "$dir/$name"
 echo "$sha256  $dir/$name" | sha256sum -c - > /dev/null

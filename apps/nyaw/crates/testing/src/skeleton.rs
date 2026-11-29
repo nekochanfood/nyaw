@@ -521,7 +521,7 @@ mod tests {
                 profile: kernel::subsystems::input::HAND_PROFILE.into(),
                 model: String::new(),
                 aim: Pose::IDENTITY,
-                inputs: vec![("nyaw/palm_toward".into(), 1.0)],
+                inputs: vec![("virtual/palm_toward".into(), 1.0)],
             },
             None,
         );

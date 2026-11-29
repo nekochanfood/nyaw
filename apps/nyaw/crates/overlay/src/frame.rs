@@ -316,7 +316,8 @@ impl Overlay {
         if v.to != to {
             v.to = to;
             if on && v.surface.is_none() {
-                match Surface::new(vr, "nyaw.veil", VEIL_SIZE, self.hmd) {
+                let key = format!("{}.veil", subsystems::os::app().id);
+                match Surface::new(vr, &key, VEIL_SIZE, self.hmd) {
                     Ok(mut s) => {
                         s.set_sort(vr, VEIL_SORT);
                         s.store(1, 1, &[0, 0, 0, 255]);

@@ -198,8 +198,8 @@ impl OpenXrBackend {
         let instance = entry
             .create_instance(
                 &xr::ApplicationInfo {
-                    application_name: "nyaw",
-                    engine_name: "nyaw",
+                    application_name: os::app().name,
+                    engine_name: os::app().name,
                     api_version: xr::Version::new(1, 0, 0),
                     ..Default::default()
                 },
@@ -240,7 +240,7 @@ impl OpenXrBackend {
         let path = |s: &str| instance.string_to_path(s).map_err(xr_err("xrStringToPath"));
         let hand_paths = [path("/user/hand/left")?, path("/user/hand/right")?];
         let action_set = instance
-            .create_action_set("nyaw", "nyaw", 0)
+            .create_action_set(os::app().id, os::app().name, 0)
             .map_err(xr_err("xrCreateActionSet"))?;
         let aim = action_set
             .create_action::<xr::Posef>("aim", "aim", &hand_paths)

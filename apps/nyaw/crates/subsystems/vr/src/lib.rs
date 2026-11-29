@@ -123,11 +123,11 @@ pub enum Hand {
 
 /// グラブ中パネルの拡縮（-1..1、+ で拡大）を直接伝達する入力名。実機のコントローラには存在せず、
 /// novr のエミュレーターが PageUp / PageDown で生成する（テスト用。手の前後移動が不可能なため）。
-pub const RESIZE_INPUT: &str = "nyaw/resize";
+pub const RESIZE_INPUT: &str = "virtual/resize";
 
 /// ショートカットのダブルプレスを、ランタイムがカウントして 1 フレームのみ 1 を立てる入力名。SteamVR ではバインドの「ダブルタップ」がカウントするため、
 /// ボタンの押下そのもの（`x/click` 等）は出力しない。他のランタイムは出力せず、`kernel` が押下間隔からカウントする。
-pub const DOUBLE_PRESS_INPUT: &str = "nyaw/double_press";
+pub const DOUBLE_PRESS_INPUT: &str = "virtual/double_press";
 
 /// ランタイム非依存・バインド前のコントローラのスナップショット。解釈は入力層の仕事。
 #[derive(Debug, Clone, PartialEq)]

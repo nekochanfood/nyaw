@@ -137,7 +137,7 @@ impl Overlay {
             let (surface, sent) = match self.os_cursors.entry(hand) {
                 std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::hash_map::Entry::Vacant(e) => {
-                    let key = format!("nyaw.os-cursor.{hand:?}");
+                    let key = format!("{}.os-cursor.{hand:?}", subsystems::os::app().id);
                     match Surface::new(vr, &key, 0.01, Pose::IDENTITY) {
                         Ok(mut s) => {
                             s.set_sort(vr, CURSOR_SORT);

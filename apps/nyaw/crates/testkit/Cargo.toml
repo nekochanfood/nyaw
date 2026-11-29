@@ -11,6 +11,8 @@ gpui = { workspace = true, features = ["test-support"] }
 # 下位の型は kernel の再エクスポート（kernel::vr / kernel::subsystems::input）経由で参照する
 kernel = { workspace = true, features = ["novr", "openvr", "openxr", "test-support"] }
 ui.workspace = true
+# The real runtimes are used as nyaw, so that registrations and install locations match the app (bin, tests/runtimes.rs)
+identity.workspace = true
 # NYAW_E2E_WATCH shows rendering during tests in an OS window (watch.rs)
 minifb = "0.29.0"
 logger.workspace = true

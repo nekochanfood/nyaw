@@ -3,40 +3,40 @@ use fake::fixture;
 
 #[test]
 fn the_build_number_hides_in_the_notes_and_installers_are_plain_names() {
-    let notes = "## What's Changed\n* fix\n\n<!-- nyaw-build: 655 -->\n";
+    let notes = "## What's Changed\n* fix\n\n<!-- app-build: 655 -->\n";
     assert_eq!(notes_build(notes), Some(655));
     assert_eq!(
-        notes_build("<!--nyaw-build:7-->"),
+        notes_build("<!--app-build:7-->"),
         None,
         "ワークフロー定義どおりの書式のみ有効"
     );
-    assert_eq!(notes_build("<!-- nyaw-build: 7 -->"), Some(7));
+    assert_eq!(notes_build("<!-- app-build: 7 -->"), Some(7));
     // 本文に同一の注釈を記述しても、最後のもの（ワークフローが追加したもの）が有効。
     assert_eq!(
-        notes_build("例: `<!-- nyaw-build: 1 -->`\n\n<!-- nyaw-build: 9 -->"),
+        notes_build("例: `<!-- app-build: 1 -->`\n\n<!-- app-build: 9 -->"),
         Some(9)
     );
     assert_eq!(notes_build("## What's Changed"), None);
-    assert_eq!(notes_build("<!-- nyaw-build: x -->"), None);
+    assert_eq!(notes_build("<!-- app-build: x -->"), None);
     // インストーラーのファイル名にはバージョンのみ（ビルド番号は含めない）。バージョン名は任意。
     let setup = |name| Package::WindowsSetup.matches(name);
-    assert!(setup("nyaw-2026.0.1-patch.2-setup.exe"));
-    assert!(setup("nyaw-2026.0.1-リリース候補.1-setup.exe"));
-    assert!(!setup("nyaw--setup.exe"));
+    assert!(setup("app-2026.0.1-patch.2-setup.exe"));
+    assert!(setup("app-2026.0.1-リリース候補.1-setup.exe"));
+    assert!(!setup("app--setup.exe"));
     assert!(!setup("phonon.dll"));
-    assert!(!setup("nyaw-..\\x-setup.exe"));
+    assert!(!setup("app-..\\x-setup.exe"));
 }
 
-/// リリースに添付する各形式のアセット名（`installer/linux.sh`、`installer/nyaw.iss`）は、それぞれ 1 つの形式に対応する。
+/// リリースに添付する各形式のアセット名（`installer/linux.sh`、`installer/app.iss`）は、それぞれ 1 つの形式に対応する。
 #[test]
 fn each_asset_name_belongs_to_one_package() {
     for (name, package) in [
-        ("nyaw-2026.0.4-setup.exe", Package::WindowsSetup),
-        ("nyaw-2026.0.4-x86_64.AppImage", Package::AppImage),
-        ("nyaw-2026.0.4-beta.1-x86_64.tar.gz", Package::Tar),
-        ("nyaw-2026.0.4-beta.1-amd64.deb", Package::Deb),
-        ("nyaw-2026.0.4-x86_64.rpm", Package::Rpm),
-        ("nyaw-2026.0.4-x86_64.pkg.tar.zst", Package::Pacman),
+        ("app-2026.0.4-setup.exe", Package::WindowsSetup),
+        ("app-2026.0.4-x86_64.AppImage", Package::AppImage),
+        ("app-2026.0.4-beta.1-x86_64.tar.gz", Package::Tar),
+        ("app-2026.0.4-beta.1-amd64.deb", Package::Deb),
+        ("app-2026.0.4-x86_64.rpm", Package::Rpm),
+        ("app-2026.0.4-x86_64.pkg.tar.zst", Package::Pacman),
     ] {
         assert_eq!(Package::of(name), Some(package), "{name}");
         assert_eq!(
@@ -46,9 +46,9 @@ fn each_asset_name_belongs_to_one_package() {
         );
     }
     for other in [
-        "nyaw-2026.0.4-x86_64.AppImage.zsync",
-        "nyaw--amd64.deb",
-        "nyaw-../x-amd64.deb",
+        "app-2026.0.4-x86_64.AppImage.zsync",
+        "app--amd64.deb",
+        "app-../x-amd64.deb",
         "other-2026.0.4-amd64.deb",
     ] {
         assert_eq!(Package::of(other), None, "{other}");
@@ -58,18 +58,16 @@ fn each_asset_name_belongs_to_one_package() {
 #[test]
 fn the_bundled_update_information_names_the_repository_and_the_format() {
     for (pattern, package) in [
-        ("nyaw-*-x86_64.tar.gz", Package::Tar),
-        ("nyaw-*-amd64.deb", Package::Deb),
-        ("nyaw-*-x86_64.rpm", Package::Rpm),
-        ("nyaw-*-x86_64.pkg.tar.zst", Package::Pacman),
+        ("app-*-x86_64.tar.gz", Package::Tar),
+        ("app-*-amd64.deb", Package::Deb),
+        ("app-*-x86_64.rpm", Package::Rpm),
+        ("app-*-x86_64.pkg.tar.zst", Package::Pacman),
     ] {
         for channel in ["latest", "latest-all"] {
             assert_eq!(
-                UpdateInfo::parse(&format!(
-                    "gh-releases|nekochanfood|nyaw|{channel}|{pattern}\n"
-                )),
+                UpdateInfo::parse(&format!("gh-releases|example|app|{channel}|{pattern}\n")),
                 Some(UpdateInfo {
-                    repository: "nekochanfood/nyaw".into(),
+                    repository: "example/app".into(),
                     package
                 }),
                 "{pattern}"
@@ -79,13 +77,13 @@ fn the_bundled_update_information_names_the_repository_and_the_format() {
     for broken in [
         "",
         "deb",
-        "zsync|https://example.com/nyaw.zsync",
-        "gh-releases|nekochanfood|nyaw|v1|nyaw-*-amd64.deb",
-        "gh-releases|nekochanfood|nyaw|latest|other-*.deb",
-        "gh-releases|nekochanfood|nyaw|latest|nyaw-*-setup.exe",
-        "gh-releases|..|nyaw|latest|nyaw-*-amd64.deb",
-        "gh-releases|a/b|nyaw|latest|nyaw-*-amd64.deb",
-        "gh-releases||nyaw|latest|nyaw-*-amd64.deb",
+        "zsync|https://example.com/app.zsync",
+        "gh-releases|example|app|v1|app-*-amd64.deb",
+        "gh-releases|example|app|latest|other-*.deb",
+        "gh-releases|example|app|latest|app-*-setup.exe",
+        "gh-releases|..|app|latest|app-*-amd64.deb",
+        "gh-releases|a/b|app|latest|app-*-amd64.deb",
+        "gh-releases||app|latest|app-*-amd64.deb",
     ] {
         assert_eq!(UpdateInfo::parse(broken), None, "{broken}");
     }
@@ -101,10 +99,10 @@ fn a_release_offers_the_asset_of_the_running_package() {
             false,
             Some(700),
             &[
-                ("nyaw-2026.0.4-setup.exe", 1, digest),
-                ("nyaw-2026.0.4-x86_64.AppImage.zsync", 1, digest),
-                ("nyaw-2026.0.4-x86_64.AppImage", 2, digest),
-                ("nyaw-2026.0.4-amd64.deb", 3, digest),
+                ("app-2026.0.4-setup.exe", 1, digest),
+                ("app-2026.0.4-x86_64.AppImage.zsync", 1, digest),
+                ("app-2026.0.4-x86_64.AppImage", 2, digest),
+                ("app-2026.0.4-amd64.deb", 3, digest),
             ],
             "https://example.com"
         ),
@@ -112,7 +110,7 @@ fn a_release_offers_the_asset_of_the_running_package() {
             "v2026.0.3",
             false,
             Some(600),
-            &[("nyaw-2026.0.3-setup.exe", 1, digest)],
+            &[("app-2026.0.3-setup.exe", 1, digest)],
             "https://example.com"
         ),
     ]))
@@ -124,11 +122,8 @@ fn a_release_offers_the_asset_of_the_running_package() {
             .map(|r| r.installer.name)
             .collect::<Vec<_>>()
     };
-    assert_eq!(
-        offered(Package::AppImage),
-        ["nyaw-2026.0.4-x86_64.AppImage"]
-    );
-    assert_eq!(offered(Package::Deb), ["nyaw-2026.0.4-amd64.deb"]);
+    assert_eq!(offered(Package::AppImage), ["app-2026.0.4-x86_64.AppImage"]);
+    assert_eq!(offered(Package::Deb), ["app-2026.0.4-amd64.deb"]);
     assert_eq!(offered(Package::Rpm), Vec::<String>::new());
     assert_eq!(offered(Package::WindowsSetup).len(), 2);
 }
@@ -157,7 +152,7 @@ fn incomplete_and_draft_releases_are_dropped() {
     assert_eq!(patch2.installer.sha256, "abc");
     assert_eq!(
         patch2.installer.url,
-        "https://example.com/nyaw-2026.0.1-patch.2-setup.exe"
+        "https://example.com/app-2026.0.1-patch.2-setup.exe"
     );
     assert!(
         patch2
@@ -169,9 +164,11 @@ fn incomplete_and_draft_releases_are_dropped() {
 #[test]
 fn the_api_url_comes_from_the_repository() {
     assert_eq!(
-        releases_url(),
-        "https://api.github.com/repos/nekochanfood/nyaw/releases?per_page=30"
+        repository_releases("https://github.com/example/app/"),
+        "https://api.github.com/repos/example/app/releases?per_page=30"
     );
+    // 識別情報を指定していないテストのバイナリには、取得元がない。
+    assert_eq!(releases_url(), None);
 }
 
 #[test]
@@ -221,7 +218,7 @@ fn installer_runs_silently_and_waits_for_us() {
 }
 
 fn temp(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("nyaw-updater-{name}-{}", std::process::id()))
+    std::env::temp_dir().join(format!("app-updater-{name}-{}", std::process::id()))
 }
 
 #[test]
@@ -249,7 +246,7 @@ fn downloads_and_verifies_the_installer() {
 
     // 内容が SHA-256 と不一致、またはサイズが異なるものは保持しない。
     files.lock().unwrap().insert(
-        "/nyaw-2026.0.1-patch.2-setup.exe".into(),
+        "/app-2026.0.1-patch.2-setup.exe".into(),
         b"MZ evil installer".to_vec(),
     );
     assert!(
@@ -261,7 +258,7 @@ fn downloads_and_verifies_the_installer() {
     files
         .lock()
         .unwrap()
-        .insert("/nyaw-2026.0.1-patch.2-setup.exe".into(), b"MZ".to_vec());
+        .insert("/app-2026.0.1-patch.2-setup.exe".into(), b"MZ".to_vec());
     assert!(
         download(&release, &dir, &progress)
             .unwrap_err()

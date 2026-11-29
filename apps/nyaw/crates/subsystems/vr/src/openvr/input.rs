@@ -12,6 +12,7 @@ use crate::{
     FingerTracking, Hand, HandSkeleton, JOINT_COUNT, PALM, Pose, Quat, Vec2, Vec3, VrError,
 };
 
+/// manifest と既定バインディングのひな型。`{app}` はアプリの識別子、`"{name}"` はアプリの名前に置き換える（[`render`]）。
 const FILES: [(&str, &str); 5] = [
     ("actions.json", include_str!("actions.json")),
     (
@@ -31,6 +32,14 @@ const FILES: [(&str, &str); 5] = [
         include_str!("bindings_frame_controller.json"),
     ),
 ];
+
+/// ひな型を、識別子 `id` と名前 `name` のアプリの内容にする。
+fn render(template: &str, id: &str, name: &str) -> String {
+    // str の Debug は `\` と `"` をエスケープするので、名前はそのまま JSON の文字列になる。
+    template
+        .replace("\"{name}\"", &format!("{name:?}"))
+        .replace("{app}", id)
+}
 
 /// 1 フレーム分の、片手のアクション。
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -91,9 +100,10 @@ impl Input {
         let dir = os::config_dir()
             .ok_or_else(|| VrError::Runtime("config directory unknown".into()))?
             .join("openvr");
-        for (name, body) in FILES {
+        let app = os::app();
+        for (name, template) in FILES {
             let path = dir.join(name);
-            os::write_file(&path, body)
+            os::write_file(&path, &render(template, app.id, app.name))
                 .map_err(|e| VrError::Runtime(format!("{}: {e}", path.display())))?;
         }
         let t = unsafe { &*table };
@@ -101,23 +111,24 @@ impl Input {
         check("SetActionManifestPath", unsafe {
             f(t.SetActionManifestPath)(manifest.as_ptr().cast_mut())
         })?;
-        let action = |name| handle(t.GetActionHandle, name);
+        let set = format!("/actions/{}", app.id);
+        let action = |name: &str| handle(t.GetActionHandle, &format!("{set}/in/{name}"));
         Ok(Self {
             table,
-            set: handle(t.GetActionSetHandle, "/actions/nyaw")?,
-            aim: action("/actions/nyaw/in/aim")?,
-            select: action("/actions/nyaw/in/select")?,
-            trigger: action("/actions/nyaw/in/trigger")?,
-            grab: action("/actions/nyaw/in/grab")?,
-            menu: action("/actions/nyaw/in/menu")?,
-            middle_touch: action("/actions/nyaw/in/middle_touch")?,
-            right_touch: action("/actions/nyaw/in/right_touch")?,
-            shortcut: action("/actions/nyaw/in/shortcut")?,
-            scroll: action("/actions/nyaw/in/scroll")?,
-            resize: action("/actions/nyaw/in/resize")?,
+            set: handle(t.GetActionSetHandle, &set)?,
+            aim: action("aim")?,
+            select: action("select")?,
+            trigger: action("trigger")?,
+            grab: action("grab")?,
+            menu: action("menu")?,
+            middle_touch: action("middle_touch")?,
+            right_touch: action("right_touch")?,
+            shortcut: action("shortcut")?,
+            scroll: action("scroll")?,
+            resize: action("resize")?,
             skeletons: [
-                (Hand::Left, action("/actions/nyaw/in/skeleton_left")?),
-                (Hand::Right, action("/actions/nyaw/in/skeleton_right")?),
+                (Hand::Left, action("skeleton_left")?),
+                (Hand::Right, action("skeleton_right")?),
             ],
             hands: [
                 (
@@ -342,8 +353,26 @@ mod tests {
         }
     }
 
-    fn json(body: &str) -> serde_json::Value {
-        serde_json::from_str(body).expect("valid JSON")
+    /// ひな型をテストのアプリの内容にして読み取る。
+    fn json(template: &str) -> serde_json::Value {
+        let app = os::app();
+        serde_json::from_str(&render(template, app.id, app.name)).expect("valid JSON")
+    }
+
+    #[test]
+    fn templates_take_the_app_identity() {
+        let actions: serde_json::Value =
+            serde_json::from_str(&render(FILES[0].1, "demo", "Demo \"VR\"")).unwrap();
+        assert_eq!(actions["action_sets"][0]["name"], "/actions/demo");
+        assert_eq!(actions["actions"][0]["name"], "/actions/demo/in/aim");
+        assert_eq!(actions["localization"][0]["/actions/demo"], "Demo \"VR\"");
+        for (name, template) in FILES {
+            let body = render(template, "demo", "Demo");
+            assert!(
+                !body.contains("{app}") && !body.contains("{name}"),
+                "{name}"
+            );
+        }
     }
 
     /// 既定バインディングは manifest に載っていて、出力先はどれも manifest のアクション。
@@ -370,7 +399,7 @@ mod tests {
             }
             // ショートカット（二回押しでダッシュボード）も、どの機種でも開けるよう必ずバインドする。
             for need in ["aim", "select", "grab", "menu", "scroll", "shortcut"] {
-                let full = format!("/actions/nyaw/in/{need}");
+                let full = format!("/actions/{}/in/{need}", os::app().id);
                 assert!(bound.contains(&full), "{name}: {need} unbound");
             }
         }
@@ -381,7 +410,8 @@ mod tests {
     fn both_triggers_report_click_and_pull() {
         for (name, body) in &FILES[1..] {
             let bindings = json(body);
-            let sources = bindings["bindings"]["/actions/nyaw"]["sources"]
+            let set = format!("/actions/{}", os::app().id);
+            let sources = bindings["bindings"][set.as_str()]["sources"]
                 .as_array()
                 .unwrap();
             for hand in ["left", "right"] {
@@ -392,7 +422,7 @@ mod tests {
                 for (input, action) in [("click", "select"), ("pull", "trigger")] {
                     assert_eq!(
                         trigger[0]["inputs"][input]["output"],
-                        format!("/actions/nyaw/in/{action}"),
+                        format!("{set}/in/{action}"),
                         "{name}: {path} {input}"
                     );
                 }

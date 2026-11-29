@@ -1,6 +1,6 @@
 //! Steam Audio（Windows は phonon.dll、Linux は libphonon.so）を実行ファイルの配置先（`target/<profile>`）にコピーする。
 //! `cargo build` のみで HRTF で再生可能になり、インストーラ（`installer/nyaw.iss`）もここから同梱する。SDK は版ごとに一度だけ
-//! ダウンロードして `%LOCALAPPDATA%\nyaw\steamaudio-<版>`（Linux は `$XDG_DATA_HOME/nyaw/steamaudio-<版>`）に保持する
+//! ダウンロードして `%LOCALAPPDATA%\steamaudio-sdk\steamaudio-<版>`（Linux は `$XDG_DATA_HOME/steamaudio-sdk/steamaudio-<版>`）に保持する
 //! （target・worktree ごとにはダウンロードしない）。
 //! ダウンロード不可でもビルドは停止しない（実行時はパンニングにフォールバックする）。`NYAW_SKIP_PHONON` があれば何も行わない（CI の clippy・テスト）。
 
@@ -48,7 +48,7 @@ fn main() {
 
 fn place(bin: &Path, os: &str, files: [(&str, &str); 2]) -> Result<(), String> {
     let sdk = data_dir(os)?
-        .join("nyaw")
+        .join("steamaudio-sdk")
         .join(format!("steamaudio-{VERSION}"));
     if !sdk.exists() {
         fetch(&sdk, files)?;
@@ -58,7 +58,7 @@ fn place(bin: &Path, os: &str, files: [(&str, &str); 2]) -> Result<(), String> {
         let len = fs::metadata(&from)
             .map_err(|e| format!("{}: {e}", from.display()))?
             .len();
-        // 実行中の nyaw が読み込んでいる phonon.dll は上書き不可。同一であればコピーしない
+        // 実行中のアプリが読み込んでいる phonon.dll は上書き不可。同一であればコピーしない
         if fs::metadata(&to).map(|m| m.len()).ok() != Some(len) {
             fs::copy(&from, &to).map_err(|e| format!("{}: {e}", to.display()))?;
         }

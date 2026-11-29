@@ -81,10 +81,11 @@ impl Package {
         }
     }
 
-    /// `name` がこの形式のアセット（`nyaw-<バージョン><suffix>`）か判定する。
+    /// `name` がこの形式のアセット（`<識別子>-<バージョン><suffix>`）か判定する。
     /// パス区切りを含む名前は、ダウンロード先の外を指すため除外する。
     pub fn matches(self, name: &str) -> bool {
-        name.strip_prefix("nyaw-")
+        name.strip_prefix(os::app().id)
+            .and_then(|rest| rest.strip_prefix('-'))
             .and_then(|rest| rest.strip_suffix(self.suffix()))
             .is_some_and(|version| !version.is_empty() && !version.contains(['/', '\\']))
     }

@@ -52,7 +52,8 @@ fn relaunch_after(
     args: impl IntoIterator<Item = String>,
 ) -> Result<(), String> {
     Command::new("/bin/sh")
-        .args(["-c", RELAUNCH, "nyaw-relaunch"])
+        .args(["-c", RELAUNCH])
+        .arg(format!("{}-relaunch", os::app().id))
         .arg(pid.to_string())
         .arg(exe)
         .args(args)
@@ -83,7 +84,9 @@ fn replace_file(new: &Path, target: &Path) -> Result<(), String> {
 /// `dir` のその他のファイルは変更しない。
 fn unpack_over(archive: &Path, dir: &Path) -> Result<(), String> {
     // 名前の変更で置き換えるため、`dir` と同じファイルシステムに展開する。
-    let staging = dir.join(".nyaw-update");
+    // 実行ファイルの名前は、アプリの識別子と同じとする。
+    let app = os::app().id;
+    let staging = dir.join(format!(".{app}-update"));
     let _ = fs::remove_dir_all(&staging);
     fs::create_dir(&staging).map_err(|e| format!("cannot write to {}: {e}", dir.display()))?;
     let result = (|| {
@@ -94,8 +97,8 @@ fn unpack_over(archive: &Path, dir: &Path) -> Result<(), String> {
             .arg(&staging)
             .arg("--strip-components=1"))?;
         // 展開の結果が不完全な場合に、実行ファイルのないディレクトリにしない。
-        if !staging.join("nyaw").is_file() {
-            return Err("the archive does not contain nyaw".into());
+        if !staging.join(app).is_file() {
+            return Err(format!("the archive does not contain {app}"));
         }
         for entry in fs::read_dir(&staging).map_err(err)? {
             let entry = entry.map_err(err)?;
@@ -111,7 +114,8 @@ fn unpack_over(archive: &Path, dir: &Path) -> Result<(), String> {
 
 fn install_package(path: &Path, installer: &Installer, format: &str) -> Result<(), String> {
     run(Command::new("pkexec")
-        .args(["/bin/sh", "-c", INSTALL_PACKAGE, "nyaw-update"])
+        .args(["/bin/sh", "-c", INSTALL_PACKAGE])
+        .arg(format!("{}-update", os::app().id))
         .arg(path)
         .args([&installer.name, &installer.sha256])
         .arg(format))

@@ -645,7 +645,7 @@ fn the_test_notification_opens_its_urls() {
     let raw = titled(&mut backend, "test");
     assert_eq!(
         (raw.app_name.as_str(), raw.texts[1].as_str()),
-        ("nyaw", "a < b & c")
+        (os::app().name, "a < b & c")
     );
     assert_eq!(
         backend.plans(&raw),
@@ -660,7 +660,7 @@ fn the_test_notification_opens_its_urls() {
 
     // ほかの送信元が同じヒントを付けても、URL は開かない。
     Post {
-        hints: vec![(URLS_HINT, vec!["https://example.com/"].into())],
+        hints: vec![(urls_hint().as_str(), vec!["https://example.com/"].into())],
         ..Post::new("other")
     }
     .send(&bus.connection())
