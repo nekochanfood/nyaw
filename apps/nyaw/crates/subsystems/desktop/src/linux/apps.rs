@@ -20,6 +20,10 @@ pub(crate) fn installed_app(id: &str) -> Option<InstalledApp> {
     find(&os::data_search_dirs(), os::ui_language(), id)
 }
 
+pub(crate) fn themed_icon(value: &str) -> Option<Icon> {
+    icon(&os::data_search_dirs(), value)
+}
+
 /// `.desktop` ファイルの `[Desktop Entry]` のうち、使用する項目。
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Entry {

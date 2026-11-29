@@ -1,6 +1,7 @@
 //! OS の通知（トースト）を読み取り、押下されたら OS と同じ経路でアプリへ配信する。一覧の取得方法と、押したときに何をするか
 //! （[`Plan`]）の決定・実行は OS ごとのバックエンド（[`Backend`]）が担い、このファイルは OS に依存しない。
 //! Windows は `UserNotificationListener`（通知センターの一覧）と、通知の元の XML（ボタンと押したときの引数）を使う。
+//! Linux は D-Bus の監視で通知を取得し、押下の配信と削除は通知サーバーが対応する範囲で行う。
 //! 問い合わせ・アイコンの読み込み・押したときの呼び出しはワーカーが行い、メインスレッドは最新の一覧を受け取るだけ
 //! （[`Notifications::now`]）。押下（[`Notifications::activate`]）もワーカーへ送信するのみで待機しない。
 
@@ -15,6 +16,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
@@ -30,7 +33,7 @@ pub use desktop::Icon as Image;
 /// 通知を出したアプリ。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct App {
-    /// OS が付けた ID（Windows は AppUserModelId）。
+    /// OS が付けた ID（Windows は AppUserModelId、Linux は `.desktop` の ID。申告がなければアプリ名）。
     pub id: String,
     /// 表示名。
     pub name: String,
@@ -45,10 +48,10 @@ pub struct Action {
     pub url: Option<String>,
 }
 
-/// 起動してから届いた通知（OS の通知センターに残っている間だけ）。
+/// 起動してから届いた通知（OS の通知センターに残っている間だけ。Linux はバックエンドが一覧を保持する間）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Notification {
-    /// OS の通知の ID（起動している間は一意）。
+    /// 通知の ID（起動している間は一意。Windows は OS の ID、Linux はバックエンドが割り当てる）。
     pub id: u32,
     pub app: App,
     pub title: String,
@@ -86,12 +89,12 @@ pub enum Request {
 
 /// 押下時に実行する処理（ワーカー内部でのみ保持する）。どの処理にするかはバックエンドが決める（[`Backend::plans`]）。
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 enum Plan {
     /// URL を開く（画面がユーザーに確認してから開く）。
     Url(String),
     /// アプリの通知の受け口に値を渡す（OS が通知を押したときと同じ）。値の意味はバックエンドが決める
-    /// （Windows はトーストの引数）。
+    /// （Windows はトーストの引数、Linux はアクションの識別子）。
     Invoke(String),
     /// アプリを起動する。
     Launch,
@@ -99,7 +102,7 @@ enum Plan {
 
 /// OS の 1 件分の問い合わせ結果。
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 struct Raw {
     id: u32,
     app_id: String,
@@ -107,10 +110,12 @@ struct Raw {
     /// 通知の文字（1 つ目が見出し）。
     texts: Vec<String>,
     arrived: SystemTime,
+    /// 同じ ID の通知の内容や、押下時の処理が変わるたびに増える値。変わらなければ 0。
+    revision: u32,
 }
 
 /// OS ごとの問い合わせ先。ワーカーのスレッドのみが保持する。
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 trait Backend {
     /// 通知センターにある通知。読み取り不可であれば `None`（前の一覧のまま）。
     fn read(&mut self) -> Option<Vec<Raw>>;
@@ -129,6 +134,7 @@ trait Backend {
 
 /// 通知と、押したときにすること。
 struct Entry {
+    revision: u32,
     note: Arc<Notification>,
     launch: Plan,
     actions: Vec<Plan>,
@@ -145,12 +151,21 @@ struct State {
 }
 
 impl State {
-    /// 読み取った一覧を反映する（消失したものを除去し、新規到着分を追加する）。変更があれば `true`。
+    /// 読み取った一覧を反映する（消失したものを除去し、内容が変わったものを置き換え、新規到着分を追加する）。
+    /// 変更があれば `true`。
     fn update(&mut self, raws: Vec<Raw>, backend: &mut dyn Backend) -> bool {
         let ids: HashSet<u32> = raws.iter().map(|r| r.id).collect();
         let before = self.live.len();
         self.live.retain(|e| ids.contains(&e.note.id));
         let mut changed = self.live.len() != before;
+        for i in 0..self.live.len() {
+            let (id, revision) = (self.live[i].note.id, self.live[i].revision);
+            if let Some(raw) = raws.iter().find(|r| r.id == id && r.revision != revision) {
+                // 置き換えた通知は、一覧の同じ位置に残す。
+                self.live[i] = self.entry(raw.clone(), backend);
+                changed = true;
+            }
+        }
         let fresh: Vec<Raw> = match &self.seen {
             Some(seen) => raws.into_iter().filter(|r| !seen.contains(&r.id)).collect(),
             None => Vec::new(),
@@ -200,6 +215,7 @@ impl State {
                 .collect(),
         };
         Entry {
+            revision: raw.revision,
             note: Arc::new(note),
             launch,
             actions: actions.into_iter().map(|(_, p)| p).collect(),
@@ -270,6 +286,11 @@ pub struct Notifications {
 impl Notifications {
     /// ワーカーを起こす。OS が対応していない・通知へのアクセスが許されていなければ、何も届かないまま。
     pub fn start() -> Self {
+        Self::spawn(backend)
+    }
+
+    /// `backend` が作る問い合わせ先を見張るワーカーを起こす。
+    fn spawn(backend: impl FnOnce() -> Option<Box<dyn Backend>> + Send + 'static) -> Self {
         let latest: Arc<Mutex<Arc<[Arc<Notification>]>>> = Arc::new(Mutex::new(Arc::new([])));
         let stop = Arc::new(AtomicBool::new(false));
         let (requests, rx) = mpsc::channel::<Request>();
@@ -343,7 +364,7 @@ impl Notifications {
     }
 
     /// OS に通知を出す（デバッグのテスト用。待たない）。Windows は PowerShell の名前で出す（nyaw は通知を出すための
-    /// アプリの ID を登録していない）。届いた通知は、ほかのアプリのものと同じく一覧に入る。
+    /// アプリの ID を登録していない）。Linux は nyaw の名前で出す。届いた通知は、ほかのアプリのものと同じく一覧に入る。
     pub fn send(&self, toast: Outgoing) {
         let _ = self.requests.send(Request::Send(toast));
     }
@@ -363,7 +384,9 @@ impl Drop for Notifications {
 fn backend() -> Option<Box<dyn Backend>> {
     #[cfg(windows)]
     return windows::Listener::new().map(|b| Box::new(b) as Box<dyn Backend>);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return linux::Linux::new().map(|b| Box::new(b) as Box<dyn Backend>);
+    #[cfg(not(any(windows, target_os = "linux")))]
     None
 }
 
@@ -417,6 +440,7 @@ mod tests {
             app_name: "Chat".into(),
             texts: vec!["Hi".into(), "line 1".into(), " ".into(), "line 2".into()],
             arrived: SystemTime::UNIX_EPOCH,
+            revision: 0,
         }
     }
 
@@ -447,6 +471,30 @@ mod tests {
         fake.raws.retain(|r| r.id != 2);
         assert!(step(&mut state, &mut fake));
         assert!(state.list().is_empty());
+    }
+
+    /// 版が変わった通知は、同じ位置で内容と押下時の処理を置き換える。版が同じなら変更とみなさない。
+    #[test]
+    fn a_new_revision_replaces_the_notification_in_place() {
+        let mut fake = Fake::default();
+        let mut state = State::default();
+        step(&mut state, &mut fake);
+        fake.raws = vec![raw(1), raw(2)];
+        step(&mut state, &mut fake);
+        fake.raws[0].texts = vec!["Updated".into()];
+        assert!(!step(&mut state, &mut fake), "版が同じ");
+        fake.raws[0].revision = 1;
+        fake.plans.insert(1, (Plan::Invoke("again".into()), vec![]));
+        assert!(step(&mut state, &mut fake));
+        let list = state.list();
+        assert_eq!(
+            list.iter()
+                .map(|n| (n.id, n.title.as_str()))
+                .collect::<Vec<_>>(),
+            [(1, "Updated"), (2, "Hi")]
+        );
+        assert!(state.activate(1, None, &mut fake));
+        assert_eq!(fake.activated[0].2, Plan::Invoke("again".into()));
     }
 
     /// アイコンはアプリごとに一度だけ読み、一辺 64px に収める。

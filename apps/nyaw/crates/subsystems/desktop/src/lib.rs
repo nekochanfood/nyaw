@@ -496,6 +496,18 @@ pub fn installed_app(id: &str) -> Option<InstalledApp> {
     }
 }
 
+/// `.desktop` の `Icon` と同じ形式の値（画像の絶対パス、またはアイコン名）が指す画像（64px 以内）。Linux 以外では `None`。
+/// ファイルの読み込みで待機するため、フレームループでは呼び出さない。
+pub fn themed_icon(value: &str) -> Option<Icon> {
+    #[cfg(target_os = "linux")]
+    return linux::apps::themed_icon(value);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = value;
+        None
+    }
+}
+
 /// アプリ（[`InstalledApp::id`] と同じ ID）を起動する（アプリの起動完了は待たない）。どのスレッドからでも呼び出せる。
 pub fn launch(id: &str) -> Result<(), Error> {
     #[cfg(windows)]

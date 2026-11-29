@@ -537,7 +537,7 @@ more = "+{count} more"
 
 [notification_test]
 title = "Notifications"
-instructions = "Test Windows notifications (sent as Windows PowerShell). They appear at the edge of your view, move to your wrist when you look at your watch, and move above the dashboard when you open it. Check them in the quick settings list too. Click a notification to confirm, then open the related page in your browser."
+instructions = "Send test notifications to check how they are shown. They appear at the edge of your view, move to your wrist when you look at your watch, and move above the dashboard when you open it. Check them in the quick settings list too. Click a notification to confirm, then open the related page in your browser."
 short = "Short notification"
 long = "Long body and buttons"
 burst = "Three at once"

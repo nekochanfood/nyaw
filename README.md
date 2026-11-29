@@ -102,7 +102,7 @@ AppImage には、AppImageUpdate などの外部ツール向けの更新情報�
 <tr><td>セットアップウィザード</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟡</td></tr>
 <tr><td>仮想キーボードによる nyaw の画面への文字入力</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟡</td></tr>
 <tr><td>仮想キーボードによる他のアプリへのキー入力</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟡<a href="#note-linux-desktop"><sup>*7</sup></a></td><td align="center">🟡</td><td align="center">🟡</td></tr>
-<tr><td>OS の通知のトースト表示</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🔴</td><td align="center">🔴</td><td align="center">🔴</td></tr>
+<tr><td>OS の通知のトースト表示</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟡<a href="#note-linux-notifications"><sup>*9</sup></a></td><td align="center">🟡</td><td align="center">🟡</td></tr>
 <tr><td>画面・ウィンドウの配信</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟡<a href="#note-linux-desktop"><sup>*7</sup></a></td><td align="center">🟡</td><td align="center">🟡</td></tr>
 <tr><td>配信中の画面・ウィンドウへの操作</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟡<a href="#note-linux-desktop"><sup>*7</sup></a></td><td align="center">🟡</td><td align="center">🟡</td></tr>
 <tr><td>アプリの一覧と起動</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🟢</td><td align="center">🔴</td><td align="center">🔴</td><td align="center">🔴</td></tr>
@@ -119,7 +119,7 @@ AppImage には、AppImageUpdate などの外部ツール向けの更新情報�
 </tbody>
 </table>
 
-<a name="note-linux"></a>\*1 Linux では、HMD を接続しない SteamVR（null ドライバ）にオーバーレイとして接続し、パネルが SteamVR のコンポジタに合成されることを確認しました。共通実装の列は、エミュレーターを用いたテストで検証しています。実機の HMD とコントローラは未検証であり、OpenVR の列ではそれらを必要とする機能を 🟡 としています。🔴 の機能は、OS との連携（通知、アプリの一覧など）を Windows でのみ実装しています。
+<a name="note-linux"></a>\*1 Linux では、HMD を接続しない SteamVR（null ドライバ）にオーバーレイとして接続し、パネルが SteamVR のコンポジタに合成されることを確認しました。共通実装の列は、エミュレーターを用いたテストで検証しています。実機の HMD とコントローラは未検証であり、OpenVR の列ではそれらを必要とする機能を 🟡 としています。🔴 の機能は、OS との連携（アプリの一覧と起動）を Windows でのみ実装しています。
 
 <a name="note-openxr"></a>\*2 OpenXR のオーバーレイには `XR_EXTX_overlay` に対応したランタイム（Monado など）が必要です。SteamVR の OpenXR ランタイムはこの拡張に対応していないため、SteamVR では `--openxr` を指定しても OpenVR で接続します。OpenXR は Windows の Monado（HMD のシミュレーション）でのみ検証しており、実機のコントローラと Linux での動作は未検証です。
 
@@ -134,6 +134,8 @@ AppImage には、AppImageUpdate などの外部ツール向けの更新情報�
 <a name="note-linux-desktop"></a>\*7 Linux で配信できるのはディスプレイ（画面）のみで、個別のウィンドウは配信できません。表示サーバーに応じて、X11 では XSHM と XTest、wlroots 系のコンポジタでは ext-image-copy-capture（無ければ wlr-screencopy）と仮想ポインタ・仮想キーボード、その他の Wayland（KDE Plasma、GNOME など）では xdg-desktop-portal と PipeWire を使います。portal では初回にデスクトップに表示される確認画面で、共有するディスプレイを選んで許可する必要があります（パネルには許可待ちである旨を表示します）。X11、KDE Plasma、niri、Hyprland、ShojiWM で検証しました。wlr-screencopy で取り込む場合は OS のカーソルの画像を取得できないため、nyaw のポインタを表示します。portal ではキー配列に無い文字を入力できない場合があります。
 
 <a name="note-linux-media"></a>\*8 Linux では、MPRIS（D-Bus）に対応したプレイヤーを表示して操作します。KDE Plasma で Spotify と Chromium 系のブラウザ（Helium）を使い、情報の取得を検証しました。再生・一時停止、シーク、曲送り、曲戻しは Spotify で検証しました。アプリの画面を前面に出す操作は、プレイヤーへの要求が届くことまでを確認しており、ウィンドウが前面に出ることは未検証です。アプリのアイコンは、`.desktop` ファイルが指す PNG（絶対パス、hicolor テーマ、pixmaps）がある場合に表示します。
+
+<a name="note-linux-notifications"></a>\*9 Linux では D-Bus の通信を監視して通知を取得します。通知のクリックとボタンの操作は、KDE Plasma、GTK の通知、mako（画面に表示中の通知）でアプリに届けます。それ以外の環境（GNOME の一般の通知、dunst、swaync など）ではボタンを表示せず、本文のクリックで、D-Bus からの起動に対応したアプリを開きます。通知の削除は、GNOME の一般の通知と KDE のポータルの通知では nyaw の一覧にだけ反映します。受信、操作、削除は、KDE Plasma のデスクトップと、隔離した環境の mako、dunst、swaync、Quickshell、GNOME Shell で確認しました。
 
 ## ライセンス
 
