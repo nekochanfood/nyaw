@@ -32,6 +32,7 @@ gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31
 animation = { path = "crates/animation" }
 metrics = { path = "crates/metrics" }
 pixels = { path = "crates/pixels" }
+requests = { path = "crates/requests" }
 lottie = { path = "crates/lottie" }
 logger = { path = "crates/logger" }
 os = { path = "crates/subsystems/os" }
@@ -59,6 +60,7 @@ setup = { path = "crates/setup" }
 dashboard = { path = "crates/dashboard" }
 beam = { path = "crates/beam" }
 updater = { path = "crates/updater" }
+preferences = { path = "crates/preferences" }
 identity = { path = "crates/identity" }
 guide = { path = "crates/guide" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -73,6 +75,7 @@ license = "GPL-3.0-or-later"
 [dependencies]
 logger.workspace = true
 identity.workspace = true
+preferences.workspace = true
 kernel = { workspace = true, features = ["novr", "openvr", "openxr"] }
 ui.workspace = true
 profiler.workspace = true

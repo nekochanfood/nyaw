@@ -10,7 +10,8 @@ use kernel::overlay::{
     LASER_LENGTH_MIN, LASER_MAX, POINTER_RELEASE_DEG, POINTER_RELEASE_DEG_MAX,
     POINTER_RELEASE_DEG_MIN, POINTER_SMOOTHING, POINTER_SMOOTHING_MAX,
 };
-use kernel::{CURSOR_SCALE_MAX, CURSOR_SCALE_MIN, PointerTuning, SCALE_STEP, Setting, Settings};
+use kernel::{CURSOR_SCALE_MAX, CURSOR_SCALE_MIN, SCALE_STEP, Setting, Settings};
+use preferences::{PointerTuning, Preference};
 
 use crate::{ROW_SLIDER_PX, change};
 
@@ -65,7 +66,7 @@ pub(crate) fn page(
         "setting-pointer-tuning",
         &design::icons::SLIDERS_HORIZONTAL,
         i18n::t(cx, "settings.pointer_tuning"),
-        now.pointer_tuning,
+        preferences::get(cx).pointer_tuning,
         vec![
             (
                 "setting-tuning-simple",
@@ -78,7 +79,7 @@ pub(crate) fn page(
                 PointerTuning::Detailed,
             ),
         ],
-        Setting::PointerTuning,
+        Preference::PointerTuning,
     );
     body(theme, now, tuning, cx)
 }
@@ -86,8 +87,9 @@ pub(crate) fn page(
 /// `tuning` 行の下に配置する本体（動作・カーソル・音の各グループ）。
 fn body(theme: &Theme, now: Settings, tuning: Button, cx: &App) -> Vec<Div> {
     let t = |key: &str| i18n::t(cx, key);
+    let saved = preferences::get(cx);
     let mut groups = vec![components::list(theme, [tuning])];
-    groups.extend(match now.pointer_tuning {
+    groups.extend(match saved.pointer_tuning {
         PointerTuning::Simple => vec![simple(theme, now, cx)],
         PointerTuning::Detailed => detailed(theme, now, cx),
     });
@@ -117,15 +119,15 @@ fn body(theme: &Theme, now: Settings, tuning: Button, cx: &App) -> Vec<Div> {
                   glyph: &'static design::Icon,
                   key: &str,
                   on: bool,
-                  set: fn(bool) -> Setting| {
+                  set: fn(bool) -> Preference| {
         components::switch_item(theme, id, glyph, t(key), on).on_click(change(set(!on)))
     };
     let tooltips = switch(
         "setting-tooltips",
         &design::icons::CHAT_TEXT,
         "settings.tooltips",
-        now.tooltips,
-        Setting::Tooltips,
+        saved.tooltips,
+        Preference::Tooltips,
     );
     groups.push(components::group(
         theme,
@@ -137,15 +139,15 @@ fn body(theme: &Theme, now: Settings, tuning: Button, cx: &App) -> Vec<Div> {
             "setting-tap-sound",
             &design::icons::HAND_TAP,
             "settings.tap_sound",
-            now.tap_sound,
-            Setting::TapSound,
+            saved.tap_sound,
+            Preference::TapSound,
         ),
         switch(
             "setting-hover-sound",
             &design::icons::HAND_POINTING,
             "settings.hover_sound",
-            now.hover_sound,
-            Setting::HoverSound,
+            saved.hover_sound,
+            Preference::HoverSound,
         ),
     ];
     groups.push(components::group(
@@ -328,7 +330,6 @@ mod tests {
     /// 右端まで操作可能。
     #[gpui::test]
     fn pointer_sliders_span_the_card(cx: &mut TestAppContext) {
-        use kernel::PointerTuning;
         let (_, cx) = cx.add_window_view(|_, cx| {
             let settings = crate::Settings {
                 category: Category::Input,
@@ -358,8 +359,10 @@ mod tests {
                 ),
             ] {
                 cx.update(|window, cx| {
+                    cx.default_global::<preferences::State>()
+                        .current
+                        .pointer_tuning = tuning;
                     let c = cx.default_global::<PanelControl>();
-                    c.settings.pointer_tuning = tuning;
                     (c.settings.pointer_smoothing, c.settings.pointer_release_deg) =
                         (smoothing, POINTER_RELEASE_DEG);
                     window.refresh();

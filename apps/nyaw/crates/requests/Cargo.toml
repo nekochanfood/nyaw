@@ -1,0 +1,13 @@
+[package]
+name = "requests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# 部品からフレームループへの依頼（描き直し、効果音、ツールチップ、リンクを開く処理、画像の解放）。見た目と素材は持たない。
+[dependencies]
+gpui.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+image = { version = "0.25", default-features = false }

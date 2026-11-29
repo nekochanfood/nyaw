@@ -1,0 +1,43 @@
+---
+title: Updates and autostart
+description: Update nyaw, and start it together with SteamVR.
+icon: ArrowsClockwise
+---
+
+## Update nyaw
+
+Update from the settings screen in the app, or from the command line:
+
+```sh
+nyaw --update
+```
+
+The command updates nyaw without opening its panels. After applying an update, it starts the new
+version with the remaining arguments.
+
+### How Linux packages are updated
+
+| Package                     | How it is updated        | Requirement                           |
+| --------------------------- | ------------------------ | ------------------------------------- |
+| `AppImage`, `tar.gz`        | Replaces the files       | Write access to their location        |
+| `deb`, `rpm`, `pkg.tar.zst` | Uses the package manager | A running polkit authentication agent |
+
+<Callout type="info" title="appimageupdatetool">
+  If you use `appimageupdatetool`, pass `--overwrite` to replace the same file. Saving under another
+  name leaves the old path registered for SteamVR autostart.
+</Callout>
+
+## Start with SteamVR
+
+Turn autostart on or off in the settings screen. While SteamVR is running, you can also use these
+commands:
+
+```sh
+nyaw --steamvr-autostart=on   # Turn on
+nyaw --steamvr-autostart=off  # Turn off
+```
+
+<Callout type="warn">
+  SteamVR keeps the file path from the moment you turn autostart on. After moving or renaming the
+  executable, turn it on again.
+</Callout>

@@ -8,13 +8,31 @@ use gpui::{
     App, ClickEvent, Context, Div, Entity, FontWeight, IntoElement, MouseDownEvent, Render,
     SharedString, Window, div, prelude::*, px, rgba,
 };
-use kernel::{
-    PanelCommand, PanelId, PersonalColor, SCALE_STEP, Setting, TEXT_SCALE_MAX, TEXT_SCALE_MIN,
-    ThemeMode, UI_SCALE_MAX, UI_SCALE_MIN, Vec2, WristDesign, WristFace,
+use kernel::{PanelCommand, PanelId, SCALE_STEP, Setting, UI_SCALE_MAX, UI_SCALE_MIN, Vec2};
+use preferences::{
+    PersonalColor, Preference, TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeMode, WristDesign, WristFace,
 };
 
 use crate::keyboard::KeyboardView;
 use crate::{PanelControl, PanelSpec, settings};
+
+/// 画面の操作で変更する値。カーネルの設定（[`Setting`]）と nyaw の設定（[`Preference`]）を、同じ部品で扱うためのもの。
+pub trait Change: Copy + 'static {
+    /// 変更をキューイングする（フレームループが次の [`crate::sync_settings`] で反映する）。
+    fn queue(self, cx: &mut App);
+}
+
+impl Change for Setting {
+    fn queue(self, cx: &mut App) {
+        crate::set(self, cx);
+    }
+}
+
+impl Change for Preference {
+    fn queue(self, cx: &mut App) {
+        preferences::set(self, cx);
+    }
+}
 
 /// wrist の文字盤プレビュー（デザインと直径 px）を描画する関数。画面間で直接依存しないため、文字盤を持つ wrist が GPUI の
 /// グローバルに設定し、選択画面（[`watch_faces`]）が参照する。未設定の場合、プレビューは背景色の円のみとなる。
@@ -52,7 +70,7 @@ pub fn appearance(
     cx: &mut App,
 ) -> Div {
     let theme = Theme::current(cx);
-    let now = settings(cx);
+    let now = preferences::get(cx);
     let current = now.personal_color.map_or(Accent::DEFAULT, accent);
     let open = move |theme_open: bool| {
         let set = set.clone();
@@ -70,7 +88,7 @@ pub fn appearance(
         let close = open(false);
         components::select_option(&theme, id, label, mode == now.theme).on_click(
             move |_, window, cx| {
-                crate::set(Setting::Theme(mode), cx);
+                preferences::set(Preference::Theme(mode), cx);
                 close(window, cx)
             },
         )
@@ -97,7 +115,7 @@ pub fn appearance(
         current,
         &Accent::history(current, custom),
         |name| i18n::t(cx, &format!("color.{name}")),
-        |a, _, cx| crate::set(Setting::PersonalColor(personal(a)), cx),
+        |a, _, cx| preferences::set(Preference::PersonalColor(personal(a)), cx),
         move |_, _, cx| {
             let dialog = color_dialog(panel, current);
             cx.default_global::<PanelControl>().spawns.push(dialog);
@@ -138,7 +156,7 @@ fn color_dialog(from: PanelId, accent: Accent) -> PanelSpec {
 }
 
 /// カスタムパーソナルカラー作成ダイアログ（[`appearance`] の `accent-custom` から開く子パネル）。スライダーで作成した色を
-/// プレビューで確認し、`color-ok` でパーソナルカラーに設定して履歴に保存する（[`Setting::CustomColor`]）。`color-cancel` か外側の
+/// プレビューで確認し、`color-ok` でパーソナルカラーに設定して履歴に保存する（[`Preference::CustomColor`]）。`color-cancel` か外側の
 /// クリックで変更せずに閉じる。
 pub struct ColorDialog {
     panel: PanelId,
@@ -185,7 +203,7 @@ impl Render for ColorDialog {
             Variant::Primary,
         )
         .on_click(move |_, _, cx| {
-            crate::set(Setting::CustomColor(personal(draft)), cx);
+            preferences::set(Preference::CustomColor(personal(draft)), cx);
             close(cx)
         });
         let cancel = components::button(
@@ -286,6 +304,7 @@ fn text_sample(theme: &Theme, zoom: f32, cx: &App) -> Div {
 pub fn accessibility(window: &mut Window, cx: &mut App) -> Div {
     let theme = Theme::current(cx);
     let now = settings(cx);
+    let saved = preferences::get(cx);
     // 操作中の UI スケールと解放済みフラグ（解放時に確定とし、設定が追いつくまでサンプルと値はそのまま表示する）。
     let draft = window.use_keyed_state("a11y-ui-draft", cx, |_, _| None::<(f32, bool)>);
     let pending = *draft.read(cx);
@@ -296,7 +315,7 @@ pub fn accessibility(window: &mut Window, cx: &mut App) -> Div {
     let ui = pending.map_or(now.ui_scale, |(to, _)| to);
 
     let (min, max) = (TEXT_SCALE_MIN, TEXT_SCALE_MAX);
-    let text_scale = now.text_scale;
+    let text_scale = saved.text_scale;
     let text = components::slider_item(
         &theme,
         "setting-text-size",
@@ -310,7 +329,7 @@ pub fn accessibility(window: &mut Window, cx: &mut App) -> Div {
             move |at, _, cx| {
                 let to = scale_at(at, min, max);
                 if !same_scale(to, text_scale) {
-                    crate::set(Setting::TextScale(to), cx)
+                    preferences::set(Preference::TextScale(to), cx)
                 }
             },
         )
@@ -359,9 +378,9 @@ pub fn accessibility(window: &mut Window, cx: &mut App) -> Div {
         "setting-bold-text",
         &icons::TEXT_B,
         i18n::t(cx, "accessibility.bold_text"),
-        now.bold_text,
+        saved.bold_text,
     )
-    .on_click(move |_, _, cx| crate::set(Setting::BoldText(!now.bold_text), cx));
+    .on_click(move |_, _, cx| preferences::set(Preference::BoldText(!saved.bold_text), cx));
 
     div()
         .flex()
@@ -475,7 +494,7 @@ pub fn watch_faces(
     cx: &mut App,
 ) -> Div {
     let theme = Theme::current(cx);
-    let used = settings(cx).wrist_design;
+    let used = preferences::get(cx).wrist_design;
     let designs = state.designs();
     let shown = state.shown(used);
     let at = designs.iter().position(|&d| d == shown).unwrap_or(0);
@@ -584,7 +603,7 @@ pub fn watch_faces(
             i18n::t(cx, "watch.set"),
             Variant::Primary,
         )
-        .on_click(move |_, _, cx| crate::set(Setting::WristDesign(shown), cx))
+        .on_click(move |_, _, cx| preferences::set(Preference::WristDesign(shown), cx))
     };
     // 名前と種類。幅をプレビューと同一に固定し、名前の長さで左右のボタンが移動しないようにする。
     let name = div()

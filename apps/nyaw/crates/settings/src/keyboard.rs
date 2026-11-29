@@ -4,10 +4,9 @@
 use design::Theme;
 use design::components;
 use gpui::{Context, Div, Window, prelude::*};
+use kernel::SCALE_STEP;
 use kernel::subsystems::keyboard::KeyboardType;
-use kernel::{
-    KEY_GAP_MAX, KEY_GAP_MIN, KEYBOARD_SCALE_MAX, KEYBOARD_SCALE_MIN, SCALE_STEP, Setting,
-};
+use preferences::{KEY_GAP_MAX, KEY_GAP_MIN, KEYBOARD_SCALE_MAX, KEYBOARD_SCALE_MIN, Preference};
 
 use crate::{ROW_SLIDER_PX, Settings, change};
 
@@ -17,7 +16,7 @@ pub(crate) fn page(
     window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> Vec<Div> {
-    let now = ui::settings(cx);
+    let now = preferences::get(cx);
     let keys = s
         .keyboard_preview
         .get_or_init(|| ui::prefs::new_keyboard_preview(s.panel, cx));
@@ -45,7 +44,7 @@ pub(crate) fn page(
         ]
         .map(|(id, key, k)| (id, i18n::t(cx, key), k))
         .to_vec(),
-        Setting::Keyboard,
+        Preference::Keyboard,
     );
     // 倍率スライダー。`SCALE_STEP` にスナップし、ステップ境界を越えた場合のみ設定を更新する。
     let scale_item = |id: &'static str,
@@ -53,7 +52,7 @@ pub(crate) fn page(
                       glyph: &'static design::Icon,
                       key: &str,
                       (min, max, now): (f32, f32, f32),
-                      set: fn(f32) -> Setting| {
+                      set: fn(f32) -> Preference| {
         components::slider_item(
             theme,
             id,
@@ -67,7 +66,7 @@ pub(crate) fn page(
                 move |at, _, cx| {
                     let to = kernel::config::clamp_scale(min + at * (max - min), min, max);
                     if (to - now).abs() > SCALE_STEP / 2.0 {
-                        ui::set(set(to), cx)
+                        preferences::set(set(to), cx)
                     }
                 },
             )
@@ -81,7 +80,7 @@ pub(crate) fn page(
         &design::icons::ARROWS_OUT,
         "settings.keyboard_size",
         (KEYBOARD_SCALE_MIN, KEYBOARD_SCALE_MAX, now.keyboard_scale),
-        Setting::KeyboardScale,
+        Preference::KeyboardScale,
     );
     let gap = scale_item(
         "setting-key-gap",
@@ -89,7 +88,7 @@ pub(crate) fn page(
         &design::icons::SQUARES_FOUR,
         "settings.key_gap",
         (KEY_GAP_MIN, KEY_GAP_MAX, now.key_gap),
-        Setting::KeyGap,
+        Preference::KeyGap,
     );
     let sound = components::switch_item(
         theme,
@@ -98,8 +97,8 @@ pub(crate) fn page(
         i18n::t(cx, "settings.key_sound"),
         now.key_sound,
     )
-    .on_click(change(Setting::KeySound(!now.key_sound)));
-    // 音量は 10% 刻み（カーネル側も同一ステップで丸める）。ステップ境界を越えた場合のみ設定を更新する。
+    .on_click(change(Preference::KeySound(!now.key_sound)));
+    // 音量は 10% 刻み（`preferences` 側も同一ステップで丸める）。ステップ境界を越えた場合のみ設定を更新する。
     let (volume, step) = (now.key_sound_volume, SCALE_STEP);
     let slider = components::slider(
         theme,
@@ -108,7 +107,7 @@ pub(crate) fn page(
         move |at, _, cx| {
             let to = (at / step).round() * step;
             if (to - volume).abs() > step / 2.0 {
-                ui::set(Setting::KeySoundVolume(to), cx)
+                preferences::set(Preference::KeySoundVolume(to), cx)
             }
         },
     );
@@ -129,7 +128,6 @@ pub(crate) fn page(
 #[cfg(test)]
 mod tests {
     use gpui::{TestAppContext, px};
-    use ui::PanelControl;
 
     use crate::{Category, PX, Page, Settings};
 
@@ -159,7 +157,7 @@ mod tests {
             cx.simulate_resize(gpui::size(px(width as f32), px(PX.1 as f32)));
             for kind in KeyboardType::ALL {
                 cx.update(|window, cx| {
-                    cx.default_global::<PanelControl>().settings.keyboard = kind;
+                    cx.default_global::<preferences::State>().current.keyboard = kind;
                     window.refresh();
                 });
                 cx.run_until_parked();

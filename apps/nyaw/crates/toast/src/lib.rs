@@ -25,7 +25,8 @@ use gpui::{
 };
 use kernel::subsystems::notifications::Notification;
 use kernel::vr::{Device, Fov, Pose, Quat, Vec2, Vec3};
-use kernel::{NotificationAnchor, PanelCommand, PanelId, Parent};
+use kernel::{PanelCommand, PanelId, Parent};
+use preferences::NotificationAnchor;
 use ui::swipe::{Look, Swipes};
 use ui::{PanelControl, PanelSpec};
 
@@ -215,7 +216,7 @@ impl Toast {
         let target = match place {
             Place::Hidden => None,
             Place::Hud => Some(Target::Hud(hud_pose(
-                settings.notification_anchor,
+                preferences::get(cx).notification_anchor,
                 safe,
                 settings.ui_scale,
             ))),
@@ -323,7 +324,7 @@ impl Toast {
     /// HUD はアンカー端の外側（上端なら上方向、左右端なら横方向）。
     fn hidden_side(&self, cx: &gpui::App) -> Vec2 {
         match self.place {
-            Place::Hud => match ui::settings(cx).notification_anchor.side() {
+            Place::Hud => match preferences::get(cx).notification_anchor.side() {
                 (_, sy) if sy != 0.0 => Vec2::new(0.0, -sy),
                 (sx, _) => Vec2::new(sx, 0.0),
             },
@@ -482,7 +483,7 @@ impl Render for Toast {
         let hud = self.place == Place::Hud;
         // HUD はアンカー端に、手首・ダッシュボードは下部（起立位置）に寄せる。カードはすべての位置で新しいものが上。
         let (sx, sy) = if hud {
-            ui::settings(cx).notification_anchor.side()
+            preferences::get(cx).notification_anchor.side()
         } else {
             (0.0, -1.0)
         };

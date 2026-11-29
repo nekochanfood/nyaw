@@ -1,0 +1,40 @@
+---
+title: インストール
+description: nyaw をダウンロードして、Windows か Linux にインストールします。
+icon: DownloadSimple
+---
+
+nyaw は [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) からダウンロードします。
+
+## Windows
+
+`nyaw-<版>-setup.exe` をダウンロードして実行します。
+
+## Linux
+
+Linux の配布物は x86_64 向けで、バージョン2026.0.5（ベータ版を含む）以降に含まれます。いずれの形式も、Vulkan に対応した GPU ドライバが必要です。
+
+| ファイル                       | 対象                       | 動作要件       | 導入と起動の方法                              |
+| ------------------------------ | -------------------------- | -------------- | --------------------------------------------- |
+| `nyaw-<版>-x86_64.AppImage`    | ディストリビューション全般 | glibc 2.36以降 | `chmod +x` で実行権限を付与して起動します     |
+| `nyaw-<版>-x86_64.tar.gz`      | ディストリビューション全般 | glibc 2.36以降 | 展開して `nyaw/nyaw` を起動します             |
+| `nyaw-<版>-amd64.deb`          | Debian、Ubuntu             | Debian 12以降  | `sudo apt install ./nyaw-<版>-amd64.deb`      |
+| `nyaw-<版>-x86_64.rpm`         | Fedora など                | Fedora 44以降  | `sudo dnf install ./nyaw-<版>-x86_64.rpm`     |
+| `nyaw-<版>-x86_64.pkg.tar.zst` | Arch Linux                 | 更新済みの環境 | `sudo pacman -U nyaw-<版>-x86_64.pkg.tar.zst` |
+
+### AppImage と tar.gz に必要なライブラリ
+
+`deb`、`rpm`、`pkg.tar.zst` は、依存するライブラリを自動で導入します。`AppImage` と `tar.gz`
+を利用する場合は、次のライブラリをシステムに導入してください。
+
+- ALSA
+- PipeWire
+- libxkbcommon
+- Vulkan ローダー
+- libX11、libXcursor
+- libwayland-client、libwayland-cursor
+
+<Callout type="info" title="AppImage と FUSE">
+  AppImage の起動には FUSE も必要です。FUSE を利用できない環境では、`--appimage-extract-and-run`
+  オプションを付けて起動してください。
+</Callout>

@@ -120,6 +120,11 @@ impl<'a, V: Render> VrKit<'a, V> {
         self
     }
 
+    /// Runs `f` with the app (to read or write GPUI globals, such as the app's preferences).
+    pub fn app<R>(&mut self, f: impl FnOnce(&mut gpui::App) -> R) -> R {
+        self.cx.update(|_, cx| f(cx))
+    }
+
     /// The bounds in the window of the element tagged with `debug_selector`.
     pub fn bounds(&mut self, selector: &'static str) -> Bounds<Pixels> {
         self.try_bounds(selector)

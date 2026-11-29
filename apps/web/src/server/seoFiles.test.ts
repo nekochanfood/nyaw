@@ -13,11 +13,19 @@ describe("seoFile", () => {
 
   it("sitemap.xml は各ページを言語ごとに載せ、別の言語の版を示す", async () => {
     const xml = (await get("/sitemap.xml")?.text()) ?? "";
-    for (const loc of ["/en", "/ja", "/en/features", "/ja/download"]) {
+    for (const loc of [
+      "/en",
+      "/ja",
+      "/en/features",
+      "/ja/download",
+      "/en/docs",
+      "/ja/docs/updates",
+    ]) {
       expect(xml).toContain(`<loc>https://nyaw.example${loc}</loc>`);
     }
     expect(xml).toContain('hreflang="ja" href="https://nyaw.example/ja/download"');
-    expect(xml.match(/<url>/g)).toHaveLength(6);
+    // 3 ページとドキュメントの 4 ページを、2 言語で載せる
+    expect(xml.match(/<url>/g)).toHaveLength(14);
   });
 
   it("ほかのパスには答えない", () => {

@@ -448,7 +448,7 @@ impl Dashboard {
     /// ダッシュボードの距離・高さ設定が変更されたら、表示中であれば現在の正面に再配置する（非表示中なら次回の [`show`] で反映される）。
     /// フレームループが状態を書き戻すたびに呼ばれるため、変化がなければ何もしない。
     fn follow_placement(&mut self, cx: &mut Context<Self>) {
-        let s = ui::settings(cx);
+        let s = preferences::get(cx);
         let now = (s.dashboard_distance, s.dashboard_height);
         let hidden = cx
             .global::<PanelControl>()

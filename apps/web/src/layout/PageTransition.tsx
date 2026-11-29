@@ -2,6 +2,7 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 import { animate, createTimeline } from "animejs";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
+import { isDocsPath } from "@/docs/path";
 import { isLocale } from "@/i18n/config";
 import { useLoadingDone } from "@/layout/Loading";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -11,8 +12,12 @@ import { scrollToTop } from "@/motion/useSmoothScroll";
 /** ページのフェードアウトとフェードインの時間（ms） */
 const FADE_MS = 400;
 
-/** 言語を除いたパス。言語だけが違う移動は同じページとみなし、フェードしない */
+/**
+ * 言語を除いたパス。言語だけが違う移動は同じページとみなし、フェードしない。ドキュメントの中の移動も
+ * 同じページとみなし、目次を出したまま本文だけを入れ替える
+ */
 const page = (pathname: string) => {
+  if (isDocsPath(pathname)) return "/docs";
   const [, first, ...rest] = pathname.split("/");
   return `/${(isLocale(first) ? rest : [first, ...rest]).filter(Boolean).join("/")}`;
 };

@@ -1305,6 +1305,7 @@ dependencies = [
  "i18n",
  "kernel",
  "logger",
+ "preferences",
  "ui",
  "updater",
 ]
@@ -1379,6 +1380,7 @@ dependencies = [
  "metrics",
  "palette",
  "pulldown-cmark",
+ "requests",
  "resvg",
  "serde_json",
  "svgtypes 0.15.3",
@@ -3760,6 +3762,7 @@ dependencies = [
  "identity",
  "kernel",
  "logger",
+ "preferences",
  "profiler",
  "settings",
  "setup",
@@ -4541,6 +4544,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "preferences"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "gpui",
+ "kernel",
+ "logger",
+ "serde",
+ "serde_json",
+ "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
 name = "presser"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5034,6 +5049,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "requests"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "gpui",
+ "image",
+]
+
+[[package]]
 name = "resvg"
 version = "0.46.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5460,6 +5483,7 @@ dependencies = [
  "gpui",
  "i18n",
  "kernel",
+ "preferences",
  "serde_json",
  "ui",
  "updater",
@@ -5474,6 +5498,7 @@ dependencies = [
  "guide",
  "i18n",
  "kernel",
+ "preferences",
  "ui",
 ]
 
@@ -5905,6 +5930,7 @@ dependencies = [
  "guide",
  "i18n",
  "kernel",
+ "preferences",
  "settings",
  "ui",
 ]
@@ -5920,6 +5946,7 @@ dependencies = [
  "kernel",
  "logger",
  "minifb",
+ "preferences",
  "settings",
  "setup",
  "sysinfo",
@@ -6055,6 +6082,7 @@ dependencies = [
  "i18n",
  "kernel",
  "logger",
+ "preferences",
  "ui",
 ]
 
@@ -6256,6 +6284,7 @@ dependencies = [
  "kernel",
  "logger",
  "png 0.18.1",
+ "preferences",
  "profiler",
  "settings",
  "setup",
@@ -6361,6 +6390,7 @@ dependencies = [
  "gpui",
  "kernel",
  "logger",
+ "preferences",
  "ui",
  "update",
 ]
@@ -7507,6 +7537,7 @@ dependencies = [
  "gpui",
  "i18n",
  "kernel",
+ "preferences",
  "toast",
  "ui",
 ]

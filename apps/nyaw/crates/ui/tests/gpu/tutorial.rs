@@ -52,6 +52,7 @@ pub fn main() -> ExitCode {
     // As in `main`: the wrist (with the dashboard and the toast), the beam, and setup on a first run.
     let mut panels = vec![wrist::spec(
         &kernel.settings(),
+        &preferences::Preferences::load(kernel.app_config()),
         |from, opened| testing::spec(from, opened),
         |from, opened| settings::spec(from, opened),
     )];
@@ -147,7 +148,7 @@ pub fn open_dashboard(emu: &Emu) {
 /// dashboard's settings are the defaults. It sits at the lower right: margin 24 + padding 24, at least 135 px wide, 54 px high.
 pub fn forward(emu: &Emu, spot: CoachSpot) -> Vec2 {
     let size = (dashboard::COACH_PX.0 as f32, dashboard::COACH_PX.1 as f32);
-    let coach = dashboard::coach_pose(spot, kernel::DASHBOARD_DISTANCE, 0.0);
+    let coach = dashboard::coach_pose(spot, preferences::DASHBOARD_DISTANCE, 0.0);
     on_panel(
         emu,
         coach,
@@ -173,7 +174,7 @@ fn scenario(emu: &Emu, remote: &std::sync::mpsc::Sender<ui::Remote>) {
     let size = (dashboard::COACH_PX.0 as f32, dashboard::COACH_PX.1 as f32);
     let card = on_panel(
         emu,
-        dashboard::coach_pose(CoachSpot::Bar, kernel::DASHBOARD_DISTANCE, 0.0),
+        dashboard::coach_pose(CoachSpot::Bar, preferences::DASHBOARD_DISTANCE, 0.0),
         size,
         dashboard::COACH_M.x,
         (size.0 / 2.0, 60.0),

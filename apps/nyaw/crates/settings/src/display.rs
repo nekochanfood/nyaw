@@ -4,7 +4,8 @@
 use design::Theme;
 use design::components;
 use gpui::{App, Context, Div, SharedString, Window};
-use kernel::{LodQuality, NotificationAnchor, Setting};
+use kernel::{LodQuality, Setting};
+use preferences::{NotificationAnchor, Preference};
 
 use crate::{ROW_SLIDER_PX, Settings};
 
@@ -24,6 +25,7 @@ pub(crate) fn page(
     cx: &mut Context<Settings>,
 ) -> Vec<Div> {
     let now = ui::settings(cx);
+    let saved = preferences::get(cx);
     // ダッシュボード: 距離と高さ（頭部基準の相対値）、背景の暗さ。距離と高さは変更するとこの画面自体が移動するため、リリース時に確定する。
     let (distance, height) = (
         i18n::t(cx, "settings.dashboard_distance"),
@@ -40,13 +42,13 @@ pub(crate) fn page(
             ),
             &design::icons::PERSPECTIVE,
             distance,
-            now.dashboard_distance,
+            saved.dashboard_distance,
             (
-                kernel::DASHBOARD_DISTANCE_MIN,
-                kernel::DASHBOARD_DISTANCE_MAX,
+                preferences::DASHBOARD_DISTANCE_MIN,
+                preferences::DASHBOARD_DISTANCE_MAX,
             ),
             |d| format!("{d:.2} m"),
-            Setting::DashboardDistance,
+            Preference::DashboardDistance,
         ),
         placement_slider(
             theme,
@@ -58,10 +60,13 @@ pub(crate) fn page(
             ),
             &design::icons::ARROWS_VERTICAL,
             height,
-            now.dashboard_height,
-            (kernel::DASHBOARD_HEIGHT_MIN, kernel::DASHBOARD_HEIGHT_MAX),
+            saved.dashboard_height,
+            (
+                preferences::DASHBOARD_HEIGHT_MIN,
+                preferences::DASHBOARD_HEIGHT_MAX,
+            ),
             |h| format!("{h:+.2} m"),
-            Setting::DashboardHeight,
+            Preference::DashboardHeight,
         ),
         dim_slider(theme, cx, now.dashboard_dim),
     ];
@@ -73,7 +78,7 @@ pub(crate) fn page(
         "setting-notification-anchor",
         &design::icons::BELL,
         i18n::t(cx, "settings.notification_anchor"),
-        now.notification_anchor,
+        saved.notification_anchor,
         NotificationAnchor::ALL
             .map(|a| {
                 let key = anchor_key(a);
@@ -81,7 +86,7 @@ pub(crate) fn page(
                 (id, i18n::t(cx, &format!("settings.anchor.{key}")), a)
             })
             .to_vec(),
-        Setting::NotificationAnchor,
+        Preference::NotificationAnchor,
     );
     // グラフィックス: 距離 LOD の品質設定。
     let lod = s.select(
@@ -161,7 +166,7 @@ fn dim_slider(theme: &Theme, cx: &mut App, now: f32) -> components::Button {
 }
 
 /// 配置用距離（m）スライダー行（`ids` は行とスライダーの ID）。ドラッグ中はプレビュー値のみ表示し、
-/// リリース時に `set` で確定する（`ui::prefs` の UI スケールと同一方式）。`min..=max` を `kernel::DASHBOARD_STEP` にスナップさせる。
+/// リリース時に `set` で確定する（`ui::prefs` の UI スケールと同一方式）。`min..=max` を `preferences::DASHBOARD_STEP` にスナップさせる。
 #[allow(clippy::too_many_arguments)]
 fn placement_slider(
     theme: &Theme,
@@ -173,9 +178,9 @@ fn placement_slider(
     now: f32,
     (min, max): (f32, f32),
     show: fn(f32) -> String,
-    set: fn(f32) -> Setting,
+    set: fn(f32) -> Preference,
 ) -> components::Button {
-    let step = kernel::DASHBOARD_STEP;
+    let step = preferences::DASHBOARD_STEP;
     // ドラッグ中の仮値とリリース済みフラグ。リリース後は設定が反映されるまで仮値を維持する。
     let key = SharedString::from(format!("{id}-draft"));
     let draft = window.use_keyed_state(key, cx, |_, _| None::<(f32, bool)>);
@@ -208,7 +213,7 @@ fn placement_slider(
             })
         });
         if let Some(to) = to {
-            ui::set(set(to), cx)
+            preferences::set(set(to), cx)
         }
     })
     .length(ROW_SLIDER_PX);

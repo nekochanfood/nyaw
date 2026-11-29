@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_util::*;
+use preferences::Preference;
 
 /// ミラーリング画面の検証: 操作パネルで状態を選択すると、プレビューパネルに再描画が要求され、選択した状態が表示される。
 /// 全状態で表示が行われ、停止状態（最小化・閉じた・失敗）の場合のみアクションボタン（復帰・再試行）が表示される。
@@ -80,22 +81,22 @@ fn theme_button_requests_toggle_and_screen_follows(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let c = cx.debug_bounds("toggle-theme").unwrap().center();
     cx.simulate_click(c, Modifiers::none());
-    let queued = cx.update(|_, cx| cx.global::<PanelControl>().setting_changes.clone());
-    assert_eq!(queued, [Setting::Theme(kernel::ThemeMode::Light)]);
+    let queued = cx.update(|_, cx| cx.global::<preferences::State>().changes.clone());
+    assert_eq!(queued, [Preference::Theme(preferences::ThemeMode::Light)]);
     cx.update(|_, cx| cx.set_global(Mode::Light));
     cx.run_until_parked();
     assert!(cx.update(|_, cx| Theme::current(cx)) == Theme::LIGHT);
 }
 
-/// 言語ボタンは次の言語への切り替え要求をキューイングする（設定ファイルへの永続化はカーネルが担当する）。
+/// 言語ボタンは次の言語への切り替え要求をキューイングする（設定ファイルへの永続化はフレームループの `preferences::sync` が担当する）。
 #[gpui::test]
 fn language_button_requests_the_next_language(cx: &mut TestAppContext) {
     let (_, cx) = cx.add_window_view(|_, _| Testing::default());
     cx.run_until_parked();
     let c = cx.debug_bounds("toggle-language").unwrap().center();
     cx.simulate_click(c, Modifiers::none());
-    let queued = cx.update(|_, cx| cx.global::<PanelControl>().setting_changes.clone());
-    assert_eq!(queued, [Setting::Language(Language::Ja)]);
+    let queued = cx.update(|_, cx| cx.global::<preferences::State>().changes.clone());
+    assert_eq!(queued, [Preference::Language(Language::Ja)]);
 }
 
 /// Profiler ボタンはプロファイリングの有効・無効を切り替える。

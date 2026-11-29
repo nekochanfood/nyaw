@@ -11,6 +11,7 @@
   "nav": {
     "features": "Features",
     "download": "Download",
+    "docs": "Docs",
     "github": "GitHub",
     "skip": "Skip to content",
     "theme": "Toggle theme",
@@ -27,6 +28,17 @@
     "title_product": "Product",
     "title_resources": "Resources",
     "copyright": "© 2026 nekochanfood"
+  },
+  "docs": {
+    "toc": "On this page",
+    "next": "Next page",
+    "previous": "Previous page",
+    "copy_code": "Copy code",
+    "copied_code": "Code copied",
+    "copy_anchor": "Copy link to this section",
+    "copied_anchor": "Link copied",
+    "pages": "Pages",
+    "close_pages": "Close page list"
   },
   "not_found": {
     "title": "Page not found",

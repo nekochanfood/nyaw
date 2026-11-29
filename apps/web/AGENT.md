@@ -5,11 +5,11 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 ## 構成
 
 - TanStack Start（React）を Cloudflare Workers で動かす（`vite.config.ts`、`wrangler.jsonc`）。サーバーの入口は `src/server.ts`。
-- スタイルは Tailwind CSS、UI の部品は Base UI（`@base-ui/react`）、アイコンは Phosphor Icons を使う。
+- スタイルは Tailwind CSS、UI の部品は Base UI（`@base-ui/react`）、アイコンは Phosphor Icons を使う。ドキュメントのページは Fumadocs で作る（「ドキュメント」の節）。
 - 絵文字は `ui/Twemoji` で [jdecked/twemoji](https://github.com/jdecked/twemoji) の画像にして表示する（パーサーは `src/twemoji/parse.ts`）。画像は版を固定して jsDelivr から取得する。グラフィックは CC-BY 4.0。
 - 動きは anime.js で付ける（ポップアップの出入り、ページの出入り、ヘッダーの項目の登場）。スクロールは lenis で滑らかにする。動きを減らす設定（`prefers-reduced-motion`）では、どちらも使わない。
 - フルロゴのイントロ（`assets/animations/logo-full` の Lottie）は、ランディングページだけで lottie-web で再生する（`src/layout/Loading.tsx`、`src/layout/IntroLogo.tsx`）。ランディングページを最初に開いたときは、HTML を読み終えたら読み込み画面で再生し、再生したロゴの DOM をそのままページの置き場所へ移して使い続ける。ほかのページの読み込み画面は、イントロを出さずにフェードして消す。別のページからランディングページへ移ったときは、置き場所でイントロを再生する。再生し終えたロゴは、文字、耳、しっぽを押すと、その部品が反応する（Lottie の中の押せる範囲と反応の区間を使う。イントロの再生中は受け付けない）。動きを減らす設定では再生しない。
-- ページの出入りは `PageTransition` が動かす。読み込み画面 → ページのフェードインの順に進め、遷移のときはフェードアウトしてから次のページの描画が落ち着くのを待つ（`src/motion/stage.ts` の `waitSettled`）。動く要素は動きが始まるまで CSS で隠す（`.motion`）。
+- ページの出入りは `PageTransition` が動かす。読み込み画面 → ページのフェードインの順に進め、遷移のときはフェードアウトしてから次のページの描画が落ち着くのを待つ（`src/motion/stage.ts` の `waitSettled`）。言語だけを替える移動と、ドキュメントの中の移動はフェードしない。動く要素は動きが始まるまで CSS で隠す（`.motion`）。
 - 整形と静的解析は [Oxc](https://oxc.rs/) のツール（oxfmt、oxlint。それぞれ別のパッケージ）を使う。
 - テストは Vitest（`src/**/*.test.ts`）と Playwright（`e2e/`）を使う。
 - インポートは別名で書く（`@/` は `src/`、`@locale/` は `locale/`、`@assets/` はルートの `assets/`）。別名は `alias.ts` と `tsconfig.json` の `paths` で揃える。
@@ -20,12 +20,47 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 - 文言は `locale/{en,ja}.json` に置き、`useT(名前空間)` で引く。英語と日本語のキーと変数が揃っていること、英語がイギリス英語の綴りであること、日本語の和欧文の間隔はテストが確かめる。文言はアプリの翻訳のガイドライン（`apps/nyaw/crates/i18n/locales/*/GUIDELINES.md`）に従う。
 - ページのタイトルは「（ページ名） / nyaw」。`head` は `src/seo.ts` の `seo` で、canonical、言語ごとの hreflang、OGP（画像を除く）を出す。robots.txt と sitemap.xml は `src/server/seoFiles.ts` が返す。
 
+## ドキュメント
+
+`/<言語>/docs/…` のページ。ルートは `src/routes/$locale/docs/$.tsx`、部品は `src/docs/` に置く。
+
+### 書き方
+
+- 本文は `content/docs/<言語>/` の MDX で、目次の並びは同じディレクトリの `meta.json` の `pages` で指定する。
+- カテゴリはディレクトリで作り、その `meta.json` の `title`、`icon`、`defaultOpen`（最初から開くか）、`pages` を指定する。名前を括弧で囲んだディレクトリ（`(setup)` など）は、URL に含まれない。
+- frontmatter の `title`、`description`、`icon` は必須で、ビルド時に検査する（定義は `src/docs/collection.ts`）。
+- `icon`（frontmatter とカテゴリの `meta.json`）は左の目次に並べるアイコンで、`src/docs/iconNames.ts` の名前から選ぶ。種類を増やすときは `src/docs/icons.tsx` にも足す。
+- ページを追加するときは、すべての言語に同じ名前のファイルを作り、それぞれの `meta.json` に追加する。
+- サイト内のリンクは、同じ言語のパス（`/ja/docs/…`）で書く。
+- 本文で `import` せずに使える部品は `src/docs/mdx.tsx` にある。`Callout`、`Cards`、コードのタブ（コードブロックの `tab="…"`）などを使う。
+- 文章はアプリの翻訳のガイドラインに従う。ファイルの一致、リンク先、英語の綴り、日本語の和欧文の間隔と文中の改行は `src/docs/content.test.ts` が確かめる。
+
+### 構成
+
+- fumadocs-core、Fumadocs MDX、fumadocs-ui を使う。`fumadocs-ui` の中身は、サイトの部品と同じ Base UI で作られた版（`@fumadocs/base-ui`）である。
+- コレクションは Fumadocs MDX のマクロ API（`fumadocs-mdx/macro`）で定義するため、型検査の前のコード生成は要らない。Vite と Vitest の両方に `fumadocsMdx` のプラグインが要る。MDX 全体の設定（コードの配色など）は `source.config.ts` に置く。
+- 目次はサーバー関数（`src/docs/getDocsPage.ts`）が組み立て、本文はブラウザがページごとに読み込む。本文はルートの `loader` に加えて `head` でも読み込む。ハイドレーションでは `loader` がブラウザで実行されず、読み込みを待たないと、サーバーが描画した本文がいったん消える。
+- fumadocs-ui からは本文の配置と部品を使う。左の目次（`DocsNav.tsx`）、右の見出しの一覧（`DocsToc.tsx`）、右の一覧が出ない幅で本文の上に固定する帯（`DocsBar.tsx`）、狭い画面のページ一覧（`PageSheet.tsx`）は、サイトの部品である。
+- 目次と見出しの一覧は、項目に点を並べ（`dot.ts`）、現在の位置まで Blue で塗って線でつなぐ。その先には線を引かない。点と線の形は左右でそろえる。
+- 文字と並べるアイコンは、枠の中央ではなく文字のベースラインにそろえる（`ui/variants.ts` の `textIconClass`）。サイトはフォントを配信しないため、中央にそろえると閲覧者のフォントによって上下にずれる。
+- テーマと言語の切り替えはサイトのヘッダーを使い、fumadocs-ui の同じ機能は止めている。検索はまだない。
+- 部品の文言は `locale/{en,ja}.json` の `docs` に置き、`src/docs/translations.ts` で fumadocs-ui のキーに割り当てる。
+- `/jp/…` は `/ja/…` へ転送する（`src/server/localeRedirect.ts`）。
+
+### 見た目
+
+- 色は `src/styles.css` の `@theme static` で、fumadocs-ui の色の役割（`--color-fd-*`）に Catppuccin を割り当てる。左の目次の面は、帯と本文のカードの中間の色（Mantle）にする。
+- サイトの部品の見た目はクラスで指定し、fumadocs-ui の部品への指定は `src/styles.css` の末尾の「ドキュメント」の節に置く。fumadocs-ui の半透明の指定（背景のぼかし、薄く透ける面）は使わない。
+- 左右の余白は本文の左右の余白（`--content-pad-x`）にそろえる。目次が左に出る幅では、題名と右の見出しの一覧をカードの上端から `--docs-pad-top` の位置にする（左の目次は広げない）。カテゴリの名前は題名の上の余白に置き、題名の位置を変えない。本文の箱の角は `--radius-md` にする。
+- fumadocs-ui への指定は要素の id と属性に当てているため、fumadocs-ui を更新したら E2E テストと画面で確かめる。
+- 左右の固定した列（`column.ts`）は、高さの分の負の余白で固定の範囲の高さを 0 にし、本文のカードの下端で切り取らせる。スクロールのたびに JavaScript で高さを変えると、列が揺れる。
+
 ## 見た目
 
 - 色は Catppuccin（ライトは Latte、ダークはロゴと同じ Frappé）。`src/styles.css` の `--ctp-*` に使う色だけを置き、ページの役割（`card`、`frame`、`neutral-text` など）に割り当てる。アクセントは Lavender（`ctp-lavender`）を小さな面積に置く。遷移の進み具合の線は Blue（`ctp-blue`）にする。
 - テーマは保存したもの（`localStorage`）か OS の設定に従う。`src/theme.ts` の `themeScript` が描画の前に `<html data-theme>` を付ける。切り替えは画面全体のクロスフェード（View Transitions API）で見せ、要素ごとの色のトランジションは使わない（継承した色の補間が毎フレーム作り直され、文字やアイコンがチカチカする）。
 - 角はスーパーエリプス（`corner-shape`）。対応するブラウザでは、トークンの角丸に `--corner-scale` を掛けて広げる。中に項目を並べるパネルは、外側の半径を「中の半径＋余白」にして角を同心にする。
-- ページは帯（外枠）で囲み、その内側に本文のカードを置く。ヘッダーは上辺の帯に、フッターはカードの下の帯に載る。帯の寸法（`--frame-*`）、帯の色（`frame`。Catppuccin の Crust）、重なり順（`--layer-*`）は `src/styles.css` の `:root` にまとめ、ほかの場所に数値を書かない。帯の内側に置くものの幅は `frame-x` でそろえる。
+- ページは帯（外枠）で囲み、その内側に本文のカードを置く。ヘッダーは上辺の帯に、フッターはカードの下の帯に載る。帯の寸法（`--frame-*`）、帯の色（`frame`。Catppuccin の Crust）、重なり順（`--layer-*`）は `src/styles.css` の `:root` にまとめ、ほかの場所に数値を書かない。帯の内側に置くものの幅は `frame-x` でそろえる。幅の上限はどのページも `--frame-max`（90rem）にする。
 - 見た目のクラスの組み合わせは `src/ui/variants.ts` にまとめる。同じ組み合わせが 2 か所以上に出てきたら、`variants.ts` に名前を付けて足す。
 - UI の状態の切り替え（ポップアップの出入り、パネルの切り替え）の時間は、トークンの時間（`src/motion/duration.ts` の `duration`）を使う。ページの演出（ページの出入り、ヘッダーの項目の登場）の時間は、それぞれの動きが持つ。
 

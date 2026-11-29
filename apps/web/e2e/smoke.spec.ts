@@ -37,6 +37,20 @@ for (const path of ["/en", "/ja", "/en/features", "/ja/download"]) {
   });
 }
 
+test("どのページも、帯の内側は画面の幅いっぱいで、90rem まで広がる", async ({ page, isMobile }) => {
+  test.skip(isMobile, "狭い画面では、どのページも画面の幅いっぱいになる");
+  const width = () => page.getByRole("banner").evaluate((el) => el.clientWidth);
+  for (const path of ["/en", "/en/features", "/en/docs"]) {
+    // 横に広く縦に短い画面でも、内側の高さには制限しない
+    await page.setViewportSize({ width: 1200, height: 600 });
+    await gotoStill(page, path);
+    // 画面の幅から、左右の帯（12px ずつ）を除く
+    expect(await width(), path).toBe(1176);
+    await page.setViewportSize({ width: 1600, height: 600 });
+    await expect.poll(width, path).toBe(1440);
+  }
+});
+
 test("head に SEO と OGP のタグがある", async ({ page, baseURL }) => {
   await gotoStill(page, "/ja/download");
   await expect(page).toHaveTitle("ダウンロード / nyaw");

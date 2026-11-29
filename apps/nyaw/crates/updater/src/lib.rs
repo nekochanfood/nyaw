@@ -9,8 +9,8 @@ use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use gpui::App;
-use kernel::UpdateChannel;
 use kernel::subsystems::update;
+use preferences::UpdateChannel;
 use ui::PanelControl;
 
 pub use update::{Feed, Installer, Release, start_installer};
@@ -94,7 +94,7 @@ pub fn state(cx: &mut App) -> &Updater {
 /// 現在のチャンネル（設定の `update_channel`）で推奨する新しいリリース（最新版であれば `None`）。
 pub fn latest(cx: &App) -> Option<Release> {
     let u = cx.try_global::<Updater>()?;
-    newest(&u.found, u.build, ui::settings(cx).update_channel)
+    newest(&u.found, u.build, preferences::get(cx).update_channel)
 }
 
 /// 新しいリリースが利用可能か（ダッシュボードのボタン用）。

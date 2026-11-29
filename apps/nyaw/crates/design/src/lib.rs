@@ -26,25 +26,21 @@ pub mod components;
 #[cfg(feature = "gpui")]
 pub mod corner;
 #[cfg(feature = "gpui")]
-pub mod cue;
-#[cfg(feature = "gpui")]
-pub mod drive;
-#[cfg(feature = "gpui")]
 pub mod emoji;
 #[cfg(feature = "gpui")]
 pub mod font;
 #[cfg(feature = "gpui")]
 pub mod icon;
 #[cfg(feature = "gpui")]
-pub mod images;
-#[cfg(feature = "gpui")]
-pub mod link;
-#[cfg(feature = "gpui")]
 pub mod logo;
 #[cfg(feature = "gpui")]
 pub mod lottie;
 #[cfg(feature = "gpui")]
 pub mod spot;
+
+/// 部品からフレームループへの依頼（`requests` クレート）。
+#[cfg(feature = "gpui")]
+pub use requests::{Motion, cue, drive, images, link};
 
 #[cfg(feature = "gpui")]
 pub use emoji::{emoji, emoji_text};
@@ -65,19 +61,6 @@ pub use metrics::{
 };
 const _: () = assert!(radius::XL == metrics::PANEL_RADIUS);
 
-/// 部品のトランジションを有効にする GPUI のグローバル（置いたときだけ動く。テストは置かないので即座に切り替わる）。
-/// 描き直してほしいウィンドウと時刻を `animating` に積む。フレームループ（`ui`）は時刻の来たウィンドウを描き直す（[`drive`]）。
-#[cfg(feature = "gpui")]
-#[derive(Default)]
-pub struct Motion {
-    pub animating: std::collections::HashMap<gpui::WindowId, std::time::Instant>,
-    /// フレームループが描き直しを駆動している場合の、今のフレームの時刻。
-    frame: Option<std::time::Instant>,
-}
-
-#[cfg(feature = "gpui")]
-impl gpui::Global for Motion {}
-
 /// ライトかダークか。`Theme::of(mode)` で役割の色を引く。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Mode {
@@ -95,7 +78,7 @@ impl Mode {
     }
 }
 
-/// 今のテーマ（GPUI のグローバル）。`ui` のフレームループがカーネルの設定から書く。置かれていなければダーク。
+/// 今のテーマ（GPUI のグローバル）。`ui` のフレームループが設定から書く。置かれていなければダーク。
 #[cfg(feature = "gpui")]
 impl gpui::Global for Mode {}
 

@@ -1,0 +1,55 @@
+---
+title: Build from source
+description: Set up the build tools and run nyaw from its source code.
+icon: Hammer
+---
+
+## Prerequisites
+
+- Rust (stable)
+- CMake
+- A C++ compiler
+
+<Callout type="info" title="CMake on Windows">
+  If `cmake` is not on your `PATH`, set the `CMAKE` environment variable to the absolute path of
+  `cmake.exe`.
+</Callout>
+
+### Packages for Linux
+
+Linux also needs a GPU driver with Vulkan support, and these development packages.
+
+```sh tab="Arch Linux"
+sudo pacman -S --needed pkgconf alsa-lib fontconfig libx11 curl unzip pipewire libxkbcommon clang
+```
+
+```sh tab="Debian / Ubuntu"
+sudo apt install pkg-config libasound2-dev libfontconfig1-dev libx11-dev curl unzip libpipewire-0.3-dev libxkbcommon-dev libclang-dev
+```
+
+## Build and run
+
+```sh
+git clone https://github.com/nekochanfood/nyaw.git
+cd nyaw/apps/nyaw
+cargo run --release
+```
+
+### Choose a runtime
+
+nyaw detects the VR runtime automatically. To choose one, pass an option after `--`:
+
+```sh
+cargo run --release -- --novr
+```
+
+| Option     | Behaviour                                |
+| ---------- | ---------------------------------------- |
+| `--openvr` | Starts with SteamVR (OpenVR)             |
+| `--openxr` | Starts with OpenXR                       |
+| `--novr`   | Starts the emulator, without VR hardware |
+
+<Callout type="info" title="OpenXR runtimes">
+  OpenXR needs a runtime that supports `XR_EXTX_overlay`, such as Monado. SteamVR connects through
+  OpenVR even with `--openxr`.
+</Callout>

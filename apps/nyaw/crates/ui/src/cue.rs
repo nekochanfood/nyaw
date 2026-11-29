@@ -3,6 +3,7 @@
 use design::cue::Cue;
 use gpui::{App, Window};
 use kernel::{PanelCommand, PanelId, Vec2, audio::Sound};
+use preferences::Preferences;
 
 use crate::PanelControl;
 
@@ -15,19 +16,21 @@ fn sound(cue: Cue) -> (&'static [u8], f32) {
 }
 
 /// 全体設定（タップ音・ホバー音）に基づく有効判定。
-fn enabled(cue: Cue, settings: &kernel::Settings) -> bool {
+fn enabled(cue: Cue, preferences: &Preferences) -> bool {
     match cue {
-        Cue::Hover => settings.hover_sound,
-        Cue::Click => settings.tap_sound,
+        Cue::Hover => preferences.hover_sound,
+        Cue::Click => preferences.tap_sound,
     }
 }
 
 /// 入力配送直後に呼び出す。`window` 宛ての効果音要求を、ポインタ位置を音源として `panel` の操作要求にキューイングする。
 /// 全体設定で無効化されている種類は破棄する。
 pub(crate) fn flush(panel: PanelId, window: &Window, cx: &mut App) {
-    let settings = crate::settings(cx);
+    let preferences = preferences::get(cx);
     let cues = design::cue::take(window, cx);
-    let cues = cues.into_iter().filter(|(cue, _)| enabled(*cue, &settings));
+    let cues = cues
+        .into_iter()
+        .filter(|(cue, _)| enabled(*cue, &preferences));
     let commands = &mut cx
         .default_global::<PanelControl>()
         .panels
@@ -51,14 +54,14 @@ mod tests {
 
     #[test]
     fn each_cue_follows_its_own_setting() {
-        let on = kernel::Settings::default();
+        let on = Preferences::default();
         assert!(enabled(Cue::Hover, &on) && enabled(Cue::Click, &on));
-        let tap_off = kernel::Settings {
+        let tap_off = Preferences {
             tap_sound: false,
             ..on
         };
         assert!(enabled(Cue::Hover, &tap_off) && !enabled(Cue::Click, &tap_off));
-        let hover_off = kernel::Settings {
+        let hover_off = Preferences {
             hover_sound: false,
             ..on
         };

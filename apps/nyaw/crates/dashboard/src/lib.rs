@@ -69,7 +69,7 @@ const BAR_M: Vec2 = Vec2::new(SIZE_M.x, SIZE_M.x * BAR_PX.1 as f32 / BAR_PX.0 as
 const HEIGHT_ORIGIN: f32 = -0.05;
 /// 画面を開いた直後のドッキング位置（既定の距離・高さにおけるドッキング先。開くと即座にドッキングする）。
 const SCREEN_POSE: Pose = Pose::new(
-    Vec3::new(0.0, HEIGHT_ORIGIN, -kernel::DASHBOARD_DISTANCE),
+    Vec3::new(0.0, HEIGHT_ORIGIN, -preferences::DASHBOARD_DISTANCE),
     Quat::IDENTITY,
 );
 /// タイルの高さ（px）。
@@ -108,7 +108,7 @@ pub fn pose(distance: f32, height: f32) -> Pose {
 
 /// 現在の設定値（距離・高さ）に基づくバーの配置姿勢（[`pose`]）。
 fn placed(cx: &App) -> Pose {
-    let s = ui::settings(cx);
+    let s = preferences::get(cx);
     pose(s.dashboard_distance, s.dashboard_height)
 }
 
@@ -120,7 +120,7 @@ pub fn spec(
     debug: Summon,
     hidden: bool,
 ) -> PanelSpec {
-    let default = pose(kernel::DASHBOARD_DISTANCE, 0.0);
+    let default = pose(preferences::DASHBOARD_DISTANCE, 0.0);
     PanelSpec::root(Pose::IDENTITY, move |id, _, cx: &mut Context<Dashboard>| {
         opened(id, cx);
         // 非表示で開く場合は開始音を再生しない（配置は表示時に行う）。即座に表示する場合は設定の距離・高さに再配置する。

@@ -9,6 +9,9 @@ export const cx = (...classes: (string | false | null | undefined)[]) =>
 /** ホバーの色はゆっくり変える。押したときは波紋（ripple.ts）が広がる */
 const FADE = "transition-colors duration-(--duration-slow) ease-out";
 
+/** 控えめな文字。ホバーで本文色になる */
+export const quietTextClass = "text-neutral-text-low hover:text-neutral-text";
+
 export const BUTTON_VARIANTS = {
   /** 本文色で塗った強調ボタン。文字は面の色で抜く */
   solid: `bg-neutral-text text-card hover:bg-neutral-text/85 ${FADE}`,
@@ -18,7 +21,7 @@ export const BUTTON_VARIANTS = {
    */
   onFrame: `hover:bg-neutral-text/8 data-popup-open:bg-neutral-text/8 ${FADE}`,
   /** 文字だけのリンク。ホバーで本文色になる */
-  text: `text-neutral-text-low hover:text-neutral-text ${FADE}`,
+  text: `${quietTextClass} ${FADE}`,
 } as const;
 
 export const BUTTON_SIZES = {
@@ -71,5 +74,12 @@ export const POPUP_INSET = {
 export const menuItemClass =
   "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm outline-none cursor-pointer transition-colors duration-(--duration-normal) data-highlighted:bg-control-on-background";
 
-/** 本文の左右の余白（styles.css の --content-pad-x）。幅は帯の内側（1:1 まで。styles.css の frame-x）いっぱいに使う */
+/**
+ * 文字と並べるアイコン。親は items-baseline にする。枠の中央にそろえると、フォントによって文字の描かれる
+ * 高さが違い、上下にずれて見える。中心を文字のベースラインの 0.37em 上（漢字と大文字の中央あたり）に置く。
+ * 上の負の余白は、文字より背の高いアイコンがベースラインを押し下げて、中身が下に寄るのを防ぐ
+ */
+export const textIconClass = "-mt-1.5 self-baseline translate-y-[calc(50%-0.37em)]";
+
+/** 本文の左右の余白（styles.css の --content-pad-x）。幅は帯の内側（styles.css の frame-x）いっぱいに使う */
 export const containerClass = "w-full px-(--content-pad-x)";

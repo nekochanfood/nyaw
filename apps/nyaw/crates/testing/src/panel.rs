@@ -1,6 +1,7 @@
 //! Testing パネル本体（[`Testing`]）の描画: VR・GPUI の操作および各テスト画面を開くボタン。
 
 use super::*;
+use preferences::Preference;
 
 /// ピクセル単位のスクロール（トラックパッド等）を行数に換算する際の 1 行の高さ。
 const SCROLL_LINE_PX: f32 = 20.0;
@@ -12,7 +13,7 @@ impl Render for Testing {
             .and_then(|c| c.panels.get(&self.panel))
             .map(|c| c.status.clone())
             .unwrap_or_default();
-        let settings = settings(cx);
+        let saved = preferences::get(cx);
         let on = |d: &Device| st.attached.as_ref() == Some(d);
         let profiling = cx.try_global::<PanelControl>().is_some_and(|c| c.profiling);
         let tracker = st.trackers.first().map(|id| Device::Tracker(id.clone()));
@@ -32,9 +33,9 @@ impl Render for Testing {
                 "theme",
                 &i18n::t(
                     cx,
-                    match settings.theme {
-                        kernel::ThemeMode::Dark => "theme.dark",
-                        kernel::ThemeMode::Light => "theme.light",
+                    match saved.theme {
+                        preferences::ThemeMode::Dark => "theme.dark",
+                        preferences::ThemeMode::Light => "theme.light",
                     },
                 ),
             )],
@@ -42,7 +43,7 @@ impl Render for Testing {
         let language_label = i18n::tf(
             cx,
             "testing.panel.language",
-            &[("language", &ui::lang(settings.language).native_name())],
+            &[("language", &ui::lang(saved.language).native_name())],
         );
         // このパネルの操作（表示・テーマ・言語・ロック・プロファイリング）。
         let panel_row = row()
@@ -56,12 +57,12 @@ impl Render for Testing {
             )
             .child(
                 button!("toggle-theme", theme_label, false)
-                    .on_click(change(Setting::Theme(settings.theme.toggled()))),
+                    .on_click(change(Preference::Theme(saved.theme.toggled()))),
             )
             .child(
                 // 言語名はその言語自体で表示する（どの言語表示中でも読める）。
                 button!("toggle-language", language_label, false)
-                    .on_click(change(Setting::Language(next_language(settings.language)))),
+                    .on_click(change(Preference::Language(next_language(saved.language)))),
             )
             .child(
                 button!("lock", i18n::t(cx, "testing.panel.lock"), st.locked)

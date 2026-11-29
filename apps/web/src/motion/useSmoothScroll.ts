@@ -33,9 +33,10 @@ export function useSmoothScroll() {
     let destroy = () => {};
     void import("lenis").then(({ default: Lenis }) => {
       if (destroyed) return;
-      // ページ内リンクも滑らかに移動する。飛び先は、ブラウザと同じく scroll-padding-top（styles.css）だけ下げる
-      const padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
-      const lenis = new Lenis({ autoRaf: true, anchors: { offset: -padding } });
+      // ページ内リンクも滑らかに移動する。飛び先は、ブラウザと同じく scroll-padding-top（styles.css）と
+      // 見出しの scroll-margin-top だけ下がる（lenis が読む）。中でスクロールする要素（ドキュメントの目次、
+      // 長いコード）の上では、その要素を先にスクロールする
+      const lenis = new Lenis({ autoRaf: true, anchors: true, allowNestedScroll: true });
       current = lenis;
       destroy = () => {
         lenis.destroy();

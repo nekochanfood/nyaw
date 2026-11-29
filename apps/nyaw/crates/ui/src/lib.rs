@@ -28,9 +28,10 @@ use gpui::{
 use kernel::subsystems::input::ClickButton;
 use kernel::vr::{Hand, Quat, Vec3};
 use kernel::{
-    Anchor, Device, Kernel, Language, PanelCommand, PanelId, PanelStatus, Pointer, PointerEvent,
-    PointerMode, Pose, Request, Setting, Settings, ThemeMode, Vec2, VrBackend,
+    Anchor, Device, Kernel, PanelCommand, PanelId, PanelStatus, Pointer, PointerEvent, PointerMode,
+    Pose, Request, Setting, Settings, Vec2, VrBackend,
 };
+use preferences::{Language, ThemeMode};
 use profiler::{Profiler, ProfilerView, Stages};
 
 mod attach;

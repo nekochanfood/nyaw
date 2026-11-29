@@ -1,9 +1,10 @@
 //! ローカライズを検証する画面（[`LocaleTest`]）。
 
 use super::*;
+use preferences::Preference;
 
 /// ローカライズを検証する画面（`locale-test`）。
-/// - `lang-en` / `lang-ja` で言語を切り替える（全パネルに反映され、設定ファイルの `i18n.language` に保存される。`Setting::Language`）。
+/// - `lang-en` / `lang-ja` で言語を切り替える（全パネルに反映され、設定ファイルの `i18n.language` に保存される。`Preference::Language`）。
 ///   ボタンの名前はその言語自体で表示する。現在の言語のボタンがハイライトされる。
 /// - `locale-current` に現在の言語、`locale-missing` に翻訳の欠落（言語ごとにテーブルにないキー）を表示する。
 /// - サンプル（`locale-samples`）: 長文の折り返し、プレースホルダー（`{count}`）、翻訳により長さの変わるボタン。
@@ -23,7 +24,7 @@ impl LocaleTest {
 impl Render for LocaleTest {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let now = settings(cx).language;
+        let now = preferences::get(cx).language;
         let current = ui::lang(now);
         let switch = row().children(i18n::Lang::ALL.map(|l| {
             let id = match l {
@@ -31,7 +32,7 @@ impl Render for LocaleTest {
                 i18n::Lang::Ja => "lang-ja",
             };
             button(&theme, id, l.native_name(), l == current)
-                .on_click(change(Setting::Language(ui::language(l))))
+                .on_click(change(Preference::Language(ui::language(l))))
         }));
         let missing: Vec<(i18n::Lang, Vec<&'static str>)> = i18n::Lang::ALL
             .into_iter()

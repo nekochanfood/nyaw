@@ -14,7 +14,7 @@ use design::{Theme, radius};
 use gpui::{
     App, Div, Pixels, Point, SharedString, Window, canvas, div, point, prelude::*, px, rgba,
 };
-use kernel::WristDesign;
+use preferences::WristDesign;
 
 /// 寸法を決定する基準の直径（実物の文字盤）。デザインはこのサイズを前提に記述し、他のサイズには [`Face`] がスケーリングする。
 pub const BASE: f32 = 400.0;
@@ -247,7 +247,7 @@ mod tests {
     /// 種類・デザインの名前（`wrist.face.*` / `wrist.design.*`）が、すべての言語の文言に存在する。
     #[test]
     fn every_face_and_design_has_a_name() {
-        for &face in kernel::WristFace::ALL {
+        for &face in preferences::WristFace::ALL {
             let mut keys = vec![format!("wrist.face.{}", face.key())];
             let designs = face.designs().iter();
             keys.extend(designs.map(|d| format!("wrist.design.{}", d.key())));

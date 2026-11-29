@@ -2,9 +2,10 @@
 //! テスト用カーネルは出力デバイスを開かないため、`kernel.audio.render` でレンダリングし左右チャンネルの出力を計測する。
 
 use gpui::TestAppContext;
+use kernel::PanelCommand;
 use kernel::audio::{BLOCK, Layout};
 use kernel::subsystems::keyboard::{Database, Layout as KeyLayout};
-use kernel::{PanelCommand, Setting};
+use preferences::Preference;
 use settings::Settings;
 use std::time::{Duration, Instant};
 use testing::AudioTest;
@@ -149,9 +150,9 @@ fn preview_key_sound_is_as_loud_as_the_volume_setting(cx: &mut TestAppContext) {
     });
     kit.click("settings-input").click("settings-keyboard");
     // レーザーをキー上に合わせてホバー音の終了を待ってから押下し、打鍵音のみを計測する。
-    let heard = |kit: &mut VrKit<'_, Settings>, setting: Option<Setting>| {
-        if let Some(setting) = setting {
-            kit.kernel.set(setting);
+    let heard = |kit: &mut VrKit<'_, Settings>, change: Option<Preference>| {
+        if let Some(change) = change {
+            kit.app(|cx| preferences::set(change, cx));
             kit.step();
         }
         kit.hover("key-AC01");
@@ -160,8 +161,8 @@ fn preview_key_sound_is_as_loud_as_the_volume_setting(cx: &mut TestAppContext) {
         drain(kit)
     };
     let full = heard(&mut kit, None);
-    let half = heard(&mut kit, Some(Setting::KeySoundVolume(0.5)));
-    let off = heard(&mut kit, Some(Setting::KeySound(false)));
+    let half = heard(&mut kit, Some(Preference::KeySoundVolume(0.5)));
+    let off = heard(&mut kit, Some(Preference::KeySound(false)));
     assert!(full > 0.0, "既定設定では発音される");
     // 二乗和は音量の二乗に比例する。打鍵ごとにピッチが 1 ± 0.1 で変動し、その分だけ持続時間（二乗和）も変化する。
     let ratio = half / full;

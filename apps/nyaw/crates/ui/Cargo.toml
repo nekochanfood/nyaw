@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 
 # UI 層。パネルを GPUI ウィンドウとして実体化する。
 [dependencies]
+preferences.workspace = true
 # 描画は kernel::rendering が担当する。入力注入とテストには test-support フィーチャーを使用する。
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }

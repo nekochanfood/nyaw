@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use gpui::TestAppContext;
-use kernel::UpdateChannel;
+use preferences::UpdateChannel;
+
 use settings::{Category, Page, Settings};
 use testkit::{Driver, NoVrKit};
 
@@ -180,7 +181,10 @@ fn the_channel_decides_whether_pre_releases_are_offered(cx: &mut TestAppContext)
         .click("update-check")
         .step()
         .step();
-    assert_eq!(kit.kernel.settings().update_channel, UpdateChannel::Stable);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).update_channel,
+        UpdateChannel::Stable
+    );
     assert!(
         kit.try_bounds("update-version").is_none(),
         "Stable: the newer pre-release is not offered"
@@ -189,7 +193,10 @@ fn the_channel_decides_whether_pre_releases_are_offered(cx: &mut TestAppContext)
     kit.click("setting-update-channel")
         .click("setting-channel-nightly")
         .step();
-    assert_eq!(kit.kernel.settings().update_channel, UpdateChannel::Nightly);
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).update_channel,
+        UpdateChannel::Nightly
+    );
     kit.bounds("update-version");
 
     kit.click("setting-update-channel")

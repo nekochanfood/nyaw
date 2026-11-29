@@ -44,11 +44,13 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 2 | [`crates/overlay`](crates/overlay/AGENT.md) | パネル配置、アタッチ処理、光線交差判定、掴み移動、親子関係、暗転演出の制御。 |
 | 3 | [`crates/kernel`](crates/kernel/AGENT.md) | 設定管理、毎フレームの更新サイクル、パネル操作を統合する中核。 |
 | 4 | [`crates/ui`](crates/ui/AGENT.md) | GPUI のオフスクリーンウィンドウによるパネル描画とポインタイベント変換。 |
+| 4 | [`crates/requests`](crates/requests/AGENT.md) | 部品からフレームループへの依頼（描き直し、効果音、ツールチップ、リンク、画像の解放）。 |
 | 4 | [`crates/design`](crates/design/AGENT.md) | デザインシステム（トークン、共通コンポーネント、テーマ管理）。 |
 | 4 | [`crates/profiler`](crates/profiler/AGENT.md) | 計測時のみ動作する軽量プロファイラ。 |
 | 4 | [`crates/i18n`](crates/i18n/AGENT.md) | 画面表示文字列の多言語対応（英語・日本語）。 |
 | 4 | [`crates/guide`](crates/guide/AGENT.md) | コントローラの操作ガイド（レンダリング画像の操作部分を円で囲み、テールで説明と結ぶ）。 |
 | 4 | [`crates/identity`](crates/identity/AGENT.md) | nyaw の識別情報（名前、保存先、SteamVR のアプリキー、更新の取得元）。 |
+| 4 | [`crates/preferences`](crates/preferences/AGENT.md) | カーネルが解釈しない nyaw の設定（画面の見た目と動作）の定義、読み込み、保存。 |
 | 5 | [`crates/testing`](crates/testing/AGENT.md) | 開発時の動作確認・E2E テスト用の各種検証画面。 |
 | 5 | [`crates/wrist`](crates/wrist/AGENT.md) | 手首に常駐する腕時計型パネル。 |
 | 5 | [`crates/toast`](crates/toast/AGENT.md) | OS 通知のトースト表示（HUD、手首、ダッシュボード間を移動）。 |
@@ -178,9 +180,9 @@ UI 層（`crates/ui`）は単一の共通基盤であり、特定の画面の個
 画面からカーネルに対する状態変更の要求は、GPUI のグローバルリソースである `PanelControl` を介して非同期に行う。
 
 1. **個別パネルの操作**: パネル固有の操作（取り付け、取り外し、ロック等）は、PanelId を指定して `PanelControl` に `PanelCommand` を積む。フレームループ内の `sync_panel` がこれをカーネルへ適用し、最新の `PanelStatus` を画面側へ書き戻す。
-2. **全体設定の変更**: テーマや言語などのシステム全体に関わる設定は、`PanelControl::setting_changes` に `Setting` を積む。`sync_settings` がこれをカーネルへ反映し、`PanelControl::settings` を更新する。
+2. **全体設定の変更**: 利き手や UI スケールなど、カーネルが解釈する設定は、`PanelControl::setting_changes` に `Setting` を積む。`sync_settings` がこれをカーネルへ反映し、`PanelControl::settings` を更新する。テーマや言語などの nyaw の設定は `preferences::set` で変更し、同じ `sync_settings` が反映する（[`preferences`](crates/preferences/AGENT.md)）。
 3. **システムへの要求**: メディアの操作や OS の通知の操作など、どのパネルにも属さない要求は、`PanelControl::requests` に `Request` を積む。`sync_settings` がこれをカーネルへ渡す（`Kernel::request`）。
-4. **ヘルパー関数の利用**: 画面側からコマンドを発行する際は、重複コードの作成を避け、`ui::command`・`ui::set`・`ui::request` などの共通入口関数を使用する。
+4. **ヘルパー関数の利用**: 画面側からコマンドを発行する際は、重複コードの作成を避け、`ui::command`・`ui::set`・`preferences::set`・`ui::request` などの共通入口関数を使用する。
 
 ## パフォーマンス設計原則
 

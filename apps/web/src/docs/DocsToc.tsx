@@ -1,0 +1,170 @@
+import { TextAlignLeft } from "@phosphor-icons/react/dist/csr/TextAlignLeft";
+import { useLayoutEffect, useRef, useState } from "react";
+
+import { columnClass } from "@/docs/column";
+import { dotClass, dotState } from "@/docs/dot";
+import {
+  DOT_CENTRE,
+  DOT_OVERLAP,
+  DOT_RADIUS,
+  dotX,
+  type Heading,
+  INDENT,
+  segmentPath,
+} from "@/docs/outline";
+import type { Reading } from "@/docs/useReadingPosition";
+import { useT } from "@/i18n/index";
+import { cx, quietTextClass, textIconClass } from "@/ui/variants";
+
+/**
+ * 点の下の線。上から `progress`（0 から 1）の分だけ引き、先端は丸くする。読んでいない区間には線を
+ * 引かない。角の丸みが歪まないよう、実際の高さを測って px のまま描く
+ */
+function Segment({
+  from,
+  to,
+  width,
+  progress,
+}: {
+  from: number;
+  to: number;
+  width: number;
+  progress: number;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setHeight(el.offsetHeight));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <span
+      ref={ref}
+      aria-hidden
+      className="pointer-events-none absolute left-0"
+      style={{
+        width,
+        // 点の中心ではなく縁から縁までにして、中が空いた点を貫かないようにする
+        top: DOT_CENTRE + DOT_RADIUS - DOT_OVERLAP,
+        bottom: -(DOT_CENTRE - DOT_RADIUS + DOT_OVERLAP),
+      }}
+    >
+      <svg
+        width={width}
+        height={height}
+        className="block overflow-visible fill-none stroke-ctp-blue"
+      >
+        {/* 切り抜くと先端が平らになるので、長さを 1 とした破線の指定で、引く分だけを描く */}
+        {progress > 0 && (
+          <path
+            data-line
+            d={segmentPath(from, to, height)}
+            pathLength={1}
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeDasharray="1 1"
+            strokeDashoffset={1 - progress}
+          />
+        )}
+      </svg>
+    </span>
+  );
+}
+
+/**
+ * 見出しを点として並べ、読み進めた位置まで点を Blue で塗って線でつなぐ。点の形は、読んだ見出しが塗り、
+ * 次の見出しが輪、その先が小さな丸、読んでいる見出しは周りを薄く光らせる
+ */
+export function OutlineList({
+  headings,
+  reading: { position, current, jumpTo },
+  onNavigate,
+}: {
+  headings: Heading[];
+  reading: Reading;
+  onNavigate?: () => void;
+}) {
+  // いちばん浅い見出しの階層を 0 にそろえる
+  const shallowest = Math.min(...headings.map((heading) => heading.depth));
+  const levels = headings.map((heading) => heading.depth - shallowest);
+  const lineWidth = dotX(Math.max(...levels)) + 2;
+  const go = (index: number) => () => {
+    jumpTo(index);
+    onNavigate?.();
+  };
+  return (
+    <ol>
+      {headings.map((heading, i) => (
+        <li key={heading.url} data-lit={position >= i || undefined} className="relative">
+          {i < headings.length - 1 && (
+            <Segment
+              from={dotX(levels[i]!)}
+              to={dotX(levels[i + 1]!)}
+              width={lineWidth}
+              progress={Math.min(1, Math.max(0, position - i))}
+            />
+          )}
+          {/* 点も押せるように、当たり判定を広げたリンクで包む。読み上げとキーボードは右のリンクを使う */}
+          <a
+            href={heading.url}
+            onClick={go(i)}
+            aria-hidden
+            tabIndex={-1}
+            className="absolute flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
+            style={{ left: dotX(levels[i]!), top: DOT_CENTRE }}
+          >
+            <span className={dotClass(dotState(i, current))} />
+          </a>
+          <a
+            href={heading.url}
+            onClick={go(i)}
+            aria-current={i === current ? "location" : undefined}
+            className={cx(
+              "block py-1.5 text-sm leading-5 wrap-anywhere transition-colors duration-(--duration-slow) ease-out",
+              i === current ? "text-neutral-text" : quietTextClass,
+            )}
+            style={{ paddingInlineStart: 24 + levels[i]! * INDENT }}
+          >
+            {heading.title}
+          </a>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** 本文の右に置く見出しの一覧。右に出す幅がないときは、本文の上の帯（DocsBar）が一覧を開く */
+export function DocsToc({ headings, reading }: { headings: Heading[]; reading: Reading }) {
+  const t = useT("docs");
+
+  // 見出しがなくても、列の幅は空けておく
+  if (headings.length === 0) {
+    return <div id="nd-toc-placeholder" className="hidden xl:layout:[--fd-toc-width:268px]" />;
+  }
+
+  return (
+    <div
+      id="nd-toc"
+      // 1 行目は、題名と同じ高さ（--docs-pad-top）にする
+      className={cx(
+        columnClass,
+        "w-(--fd-toc-width) flex-col pe-(--content-pad-x) pt-(--docs-pad-top) pb-(--content-pad-x) [grid-area:toc] max-xl:hidden xl:layout:[--fd-toc-width:268px]",
+      )}
+    >
+      <h3
+        id="toc-title"
+        className="mb-3 inline-flex items-baseline gap-1.5 text-sm text-neutral-text-low"
+      >
+        <TextAlignLeft aria-hidden className={cx(textIconClass, "size-4")} />
+        {t("toc")}
+      </h3>
+      {/* 点の周りの光が切れないよう、左右に余白を持つ箱でスクロールする */}
+      <nav aria-labelledby="toc-title" className="-mx-2 min-h-0 overflow-y-auto px-2 py-1">
+        <OutlineList headings={headings} reading={reading} />
+      </nav>
+    </div>
+  );
+}
