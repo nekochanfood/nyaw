@@ -1,0 +1,301 @@
+//! E2E for the page stack (push transition and swipe back) on the NavTest screen and in the Settings content, with the VR laser.
+//! Pressing an item slides the next page in from the right; holding the trigger and moving from right to left goes back.
+//! The hand that holds (grips) the panel is ignored: only the other hand's laser can swipe.
+
+use gpui::{Render, TestAppContext};
+use kernel::subsystems::keyboard::KeyboardType;
+use kernel::{DominantHand, PointerMode, Setting};
+use preferences::{Language, ThemeMode};
+use settings::{Category, Page, SIDEBAR_BG, SIDEBAR_INDICATOR, SIDEBAR_INDICATOR_INSET, Settings};
+use testing::{BACKGROUND, NavPage, NavTest};
+use testkit::{Action, Driver, Hand, Vec2, VrKit};
+
+/// Holds the trigger near the right end of `selector`'s row and moves left by a bit more than half the page width, then releases.
+fn swipe_back<V: Render>(kit: &mut VrKit<V>, page: &'static str, selector: &'static str) {
+    let b = kit.bounds(page);
+    let width = f32::from(b.size.width);
+    let c = kit.bounds(selector).center();
+    let from = Vec2::new(f32::from(b.origin.x) + width - 30.0, f32::from(c.y));
+    kit.point_at(from).press(Action::Select);
+    for i in 1..=20 {
+        kit.point_at(from - Vec2::new(width * 0.6 * i as f32 / 20.0, 0.0));
+    }
+    kit.release(Action::Select).step();
+}
+
+fn stack(kit: &mut VrKit<NavTest>) -> Vec<NavPage> {
+    kit.read(|v| v.stack.clone())
+}
+
+#[gpui::test]
+fn items_push_pages_and_the_back_button_pops(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| NavTest::new(0));
+    kit.click("nav-item-1");
+    assert_eq!(stack(&mut kit), [NavPage::Root, NavPage::Detail(1)]);
+    kit.click("nav-deeper");
+    assert_eq!(stack(&mut kit).len(), 3);
+    kit.click("nav-back");
+    // The back button vanishes with its page while pointed at, so its tooltip must go too.
+    kit.hover("nav-back").step();
+    let tip =
+        |kit: &mut VrKit<NavTest>| kit.panel_control(|c| c.tooltip.get(&Hand::Right).cloned());
+    assert!(tip(&mut kit).is_some(), "the back button has a tooltip");
+    kit.click("nav-back").step().step();
+    assert_eq!(stack(&mut kit), [NavPage::Root]);
+    assert_eq!(tip(&mut kit), None, "the tooltip left with the button");
+    assert_eq!(kit.read(|v| v.swiped_back), 0);
+}
+
+#[gpui::test]
+fn laser_swipe_goes_back_without_pressing_what_is_under_it(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| NavTest::new(0));
+    kit.click("nav-item-0");
+    swipe_back(&mut kit, "nav", "nav-tap");
+    assert_eq!(stack(&mut kit), [NavPage::Root]);
+    assert_eq!(kit.read(|v| (v.swiped_back, v.taps)), (1, 0));
+}
+
+#[gpui::test]
+fn touch_long_press_then_swipe_goes_back(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| NavTest::new(0));
+    kit.kernel.set(Setting::PointerMode(PointerMode::Touch));
+    kit.step();
+    kit.click("nav-item-0");
+    assert_eq!(stack(&mut kit).len(), 2);
+    // Holding still past the long press turns the touch into a mouse press; then moving left swipes back.
+    let b = kit.bounds("nav");
+    let width = f32::from(b.size.width);
+    let c = kit.bounds("nav-tap").center();
+    let from = Vec2::new(f32::from(b.origin.x) + width - 30.0, f32::from(c.y));
+    kit.point_at(from).press(Action::Select);
+    std::thread::sleep(ui::LONG_PRESS + std::time::Duration::from_millis(50));
+    kit.step().step();
+    for i in 1..=20 {
+        kit.point_at(from - Vec2::new(width * 0.6 * i as f32 / 20.0, 0.0));
+    }
+    kit.release(Action::Select).step();
+    assert_eq!(stack(&mut kit), [NavPage::Root]);
+    assert_eq!(kit.read(|v| (v.swiped_back, v.taps)), (1, 0));
+}
+
+#[gpui::test]
+fn touch_swipe_goes_back(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| NavTest::new(0));
+    kit.kernel.set(Setting::PointerMode(PointerMode::Touch));
+    kit.step();
+    kit.click("nav-item-2").click("nav-deeper");
+    assert_eq!(stack(&mut kit).len(), 3);
+    swipe_back(&mut kit, "nav", "nav");
+    assert_eq!(stack(&mut kit), [NavPage::Root, NavPage::Detail(2)]);
+    // Sliding the slider's handle to the left moves the slider, not the page.
+    let before = kit.read(|v| v.value);
+    let h = kit.bounds("nav-slider-handle").center();
+    let from = Vec2::new(f32::from(h.x), f32::from(h.y));
+    kit.point_at(from).press(Action::Select);
+    for i in 1..=10 {
+        kit.point_at(from - Vec2::new(10.0 * i as f32, 0.0));
+    }
+    kit.release(Action::Select).step();
+    assert_eq!(stack(&mut kit).len(), 2);
+    assert!(kit.read(|v| v.value) < before);
+}
+
+#[gpui::test]
+fn the_hand_holding_the_panel_is_ignored(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| NavTest::new(0));
+    kit.click("nav-item-0");
+    // The left hand grips the panel, then pulls the trigger and sweeps left (that scales the held panel).
+    let tap = kit.bounds("nav-tap").center();
+    kit.hand(Hand::Left)
+        .point_at(Vec2::new(f32::from(tap.x), f32::from(tap.y)))
+        .press(Action::Grab)
+        .press(Action::Select);
+    let mut aim = kit
+        .kernel
+        .subsystems
+        .backend
+        .frame
+        .controllers
+        .iter()
+        .find(|c| c.hand == Hand::Left)
+        .expect("left hand")
+        .aim;
+    for _ in 0..20 {
+        aim.position.x -= 0.02;
+        kit.move_hand(aim);
+    }
+    kit.release(Action::Select).step();
+    assert_eq!(stack(&mut kit).len(), 2, "the holding hand does not swipe");
+    assert!(
+        kit.kernel.panel(0).pose.position.x < -0.1,
+        "it moved the panel"
+    );
+
+    // While the left hand keeps holding, the right hand can still swipe back.
+    kit.hand(Hand::Right);
+    swipe_back(&mut kit, "nav", "nav-tap");
+    assert_eq!(stack(&mut kit), [NavPage::Root]);
+    assert_eq!(kit.read(|v| (v.swiped_back, v.taps)), (1, 0));
+    kit.hand(Hand::Left).release(Action::Grab);
+}
+
+#[gpui::test]
+fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    kit.click("setting-language");
+    assert_eq!(kit.read(|v| v.open), Some("setting-language"));
+    kit.click("setting-lang-ja");
+    assert_eq!(kit.app(|cx| preferences::get(cx)).language, Language::Ja);
+    assert_eq!(kit.read(|v| v.open), None, "choosing closes the popover");
+    kit.click("settings-input")
+        .click("setting-dominant-hand")
+        .click("setting-hand-left");
+    assert_eq!(kit.kernel.settings().dominant_hand, DominantHand::Left);
+    kit.click("settings-appearance")
+        .click("setting-theme")
+        .click("setting-theme-light");
+    assert_eq!(kit.read(|v| v.category), Category::Appearance);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeMode::Light);
+    kit.click("settings-display")
+        .click("setting-mirror-fps")
+        .click("setting-fps-30");
+    assert_eq!(kit.kernel.settings().mirror_frame_rate, 30);
+    kit.click("settings-input")
+        .click("settings-keyboard")
+        .click("setting-keyboard")
+        .click("setting-keyboard-compact");
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).keyboard,
+        KeyboardType::Compact
+    );
+}
+
+#[gpui::test]
+fn settings_popover_closes_on_outside_press(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    // Pressing the open row again closes it (the backdrop takes the press) instead of reopening.
+    kit.click("setting-language").click("setting-language");
+    assert_eq!(kit.read(|v| v.open), None);
+    // A press outside closes it without reaching what is under it.
+    kit.click("setting-language")
+        .click("settings-accessibility");
+    assert_eq!(
+        kit.read(|v| (v.open, v.category)),
+        (None, Category::General)
+    );
+}
+
+fn pages(kit: &mut VrKit<Settings>) -> (Category, Vec<Page>) {
+    kit.read(|v| (v.category, v.pages.clone()))
+}
+
+/// Progressive disclosure: the sidebar has a few categories, and the larger groups of settings are pages opened from
+/// a row of their category. A page slides in on top (its heading has a back button), back or a swipe takes it off, and
+/// choosing a category in the sidebar (even the selected one) goes back to that category.
+#[gpui::test]
+fn settings_pages_open_from_their_category(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    for page in ["settings-watch", "settings-pointer", "settings-keyboard"] {
+        assert!(kit.try_bounds(page).is_none(), "{page} is not a category");
+    }
+    assert!(
+        kit.try_bounds("settings-back").is_none(),
+        "no back on a category"
+    );
+    kit.click("settings-about");
+    assert_eq!(pages(&mut kit), (Category::General, vec![Page::About]));
+    kit.bounds("setting-version");
+    kit.click("setting-licenses");
+    assert_eq!(
+        pages(&mut kit),
+        (Category::General, vec![Page::About, Page::Licenses])
+    );
+    kit.click("settings-back");
+    assert_eq!(pages(&mut kit), (Category::General, vec![Page::About]));
+    swipe_back(&mut kit, "settings-nav", "setting-version");
+    assert_eq!(pages(&mut kit), (Category::General, vec![]));
+    kit.bounds("settings-update");
+
+    kit.click("settings-input").click("settings-pointer");
+    assert_eq!(pages(&mut kit), (Category::Input, vec![Page::Pointer]));
+    kit.click("settings-input");
+    assert_eq!(
+        pages(&mut kit),
+        (Category::Input, vec![]),
+        "the selected category"
+    );
+    kit.click("settings-keyboard").click("settings-appearance");
+    assert_eq!(pages(&mut kit), (Category::Appearance, vec![]));
+}
+
+/// The color 2px in from the left edge of `selector`, halfway down (where the selected row's indicator is).
+fn left_edge(kit: &mut VrKit<Settings>, selector: &'static str) -> u32 {
+    let b = kit.bounds(selector);
+    kit.vr_color_at_px(Vec2::new(
+        f32::from(b.origin.x) + SIDEBAR_INDICATOR_INSET + 2.0,
+        f32::from(b.center().y),
+    ))
+}
+
+#[gpui::test]
+fn settings_sidebar_marks_only_the_selected_category(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    kit.hover("setting-language");
+    assert_ne!(SIDEBAR_BG, BACKGROUND, "two-tone");
+    assert_eq!(
+        kit.color_at("settings-general"),
+        SIDEBAR_BG,
+        "no background"
+    );
+    assert_eq!(kit.color_at("settings-display"), SIDEBAR_BG);
+    assert_eq!(left_edge(&mut kit, "settings-general"), SIDEBAR_INDICATOR);
+    assert_eq!(left_edge(&mut kit, "settings-display"), SIDEBAR_BG);
+    kit.click("settings-display").hover("setting-lod-quality");
+    assert_eq!(left_edge(&mut kit, "settings-display"), SIDEBAR_INDICATOR);
+    assert_eq!(left_edge(&mut kit, "settings-general"), SIDEBAR_BG);
+}
+
+#[gpui::test]
+fn touch_swipe_goes_back_with_the_default_smoothing(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| NavTest::new(0));
+    kit.kernel.set(Setting::PointerMode(PointerMode::Touch));
+    for hold in [false, true] {
+        // Pressing the item without smoothing (the lag would miss it); the swipe runs with the production smoothing.
+        kit.kernel.set(Setting::PointerSmoothing(0.0));
+        kit.click("nav-item-0");
+        kit.kernel.set(Setting::PointerSmoothing(0.998));
+        kit.step().step();
+        assert_eq!(stack(&mut kit).len(), 2, "pushed (hold {hold})");
+        let b = kit.bounds("nav");
+        let width = f32::from(b.size.width);
+        let from = Vec2::new(
+            f32::from(b.origin.x) + width - 30.0,
+            f32::from(b.center().y),
+        );
+        kit.point_at(from).press(Action::Select);
+        if hold {
+            std::thread::sleep(ui::LONG_PRESS + std::time::Duration::from_millis(50));
+            kit.step().step();
+        }
+        for i in 1..=20 {
+            kit.point_at(from - Vec2::new(width * 0.6 * i as f32 / 20.0, 0.0));
+        }
+        kit.release(Action::Select).step().step();
+        assert_eq!(stack(&mut kit), [NavPage::Root], "hold {hold}");
+    }
+}
+
+/// The About screen starts with the full logo, centered, with equal space above and below it.
+#[gpui::test]
+fn settings_about_shows_centered_logo(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    kit.click("settings-about");
+    let logo = kit.bounds("about-logo");
+    let version = kit.bounds("setting-version");
+    assert!(
+        logo.bottom() <= version.top(),
+        "logo sits above the version row"
+    );
+    // The block is 144px of logo plus 24px of padding on both sides.
+    assert_eq!(f32::from(logo.size.height), 144.0 + 48.0);
+}

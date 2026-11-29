@@ -1,0 +1,38 @@
+[package]
+name = "scenarios"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+publish = false
+
+# 開発専用。nyaw の画面を testkit のキットで操作する E2E テストと、nyaw として実ランタイムを導入するコマンド。
+[dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+kernel = { workspace = true, features = ["novr", "openvr", "openxr", "test-support"] }
+testkit.workspace = true
+ui.workspace = true
+# 実ランタイムの導入先と登録を、アプリと揃える（bin、tests/runtimes.rs）
+identity.workspace = true
+
+[dev-dependencies]
+beam.workspace = true
+dashboard.workspace = true
+guide.workspace = true
+logger.workspace = true
+preferences.workspace = true
+settings.workspace = true
+setup.workspace = true
+testing.workspace = true
+updater.workspace = true
+wrist.workspace = true
+# 更新のシナリオが、ループバックの一覧を取得元にする（update::fake）
+update = { workspace = true, features = ["test-support"] }
+
+# runtimes の配信の計測（NYAW_E2E_DESKTOP）で、XWayland のウィンドウを塗り替え続けて画面を動かす。
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = "0.13"
+
+# E2E on real runtimes. The launched runtime reads environment variables, so run it from a single-threaded custom main
+[[test]]
+name = "runtimes"
+harness = false

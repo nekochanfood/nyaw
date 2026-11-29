@@ -1,11 +1,11 @@
 //! A software rasterizer for tests. The test platform has no GPU renderer, so
-//! this paints the scene GPUI drew (rectangles) into RGBA on the CPU, replacing production `ui::capture`.
+//! this paints the scene GPUI drew (rectangles) into RGBA on the CPU, replacing production `panels::capture`.
 //! The rest of the path (`Overlay::submit` -> VR) is the same as production.
 
 use gpui::{App, Rgba, Window};
-use ui::Frame;
+use panels::Frame;
 
-/// Like `ui::capture`, redraws first and then paints the scene into RGBA.
+/// Like `panels::capture`, redraws first and then paints the scene into RGBA.
 // ponytail: only solid rectangles, rounded corners, borders (no edge anti-aliasing) and straight underlines. Wavy lines, shadows, text and images are not painted. Add them when something needs visual verification.
 pub fn capture(window: &mut Window, cx: &mut App) -> Frame {
     window.draw(cx).clear(cx);

@@ -58,8 +58,6 @@ impl<'a, V: Render> VrKit<'a, V> {
         cx: &'a mut TestAppContext,
         build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
     ) -> Self {
-        // The frame loop behaves as in production (`ui::run`).
-        cx.update(ui::install);
         let (view, cx) = cx.add_window_view(build);
         cx.run_until_parked();
         // Turn off hand-jitter smoothing, since it would make pointing miss at the instant of aiming (the smoothing itself is checked in overlay unit tests).
@@ -216,16 +214,16 @@ impl<'a, V: Render> VrKit<'a, V> {
     }
 
     /// Reads what the frame loop handed to the views (tooltips, hold progress, panel status, ...).
-    pub fn panel_control<R>(&mut self, f: impl FnOnce(&ui::PanelControl) -> R) -> R {
+    pub fn panel_control<R>(&mut self, f: impl FnOnce(&panels::PanelControl) -> R) -> R {
         self.cx
-            .update(|_, cx| f(cx.default_global::<ui::PanelControl>()))
+            .update(|_, cx| f(cx.default_global::<panels::PanelControl>()))
     }
 
     pub fn panel_pose(&self) -> Pose {
         self.kernel.panel(self.panel).pose
     }
 
-    /// Feeds the virtual controller state to the VR mock, steps one frame with the same `ui::pump` as production, and dispatches to GPUI.
+    /// Feeds the virtual controller state to the VR mock, steps one frame with the same `panels::pump` as production, and dispatches to GPUI.
     pub fn step(&mut self) -> &mut Self {
         self.kernel.subsystems.backend.frame.controllers =
             self.controllers.iter().map(raw).collect();
