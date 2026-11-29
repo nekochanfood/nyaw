@@ -10,8 +10,6 @@ logger.workspace = true
 desktop.workspace = true
 # アプリのアイコンを読み取る（media と同じ版）。
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-# 通知の元の XML（ボタン・押下時の引数）を読み取る。
-roxmltree = "0.21"
 
 # Linux は D-Bus の監視で通知を取得し、通知サーバーごとの API で操作する（src/linux.rs）。zbus は media と共通。
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -20,6 +18,8 @@ os.workspace = true
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(windows)'.dependencies]
+# 通知の元の XML（ボタン・押下時の引数）を読み取る。
+roxmltree = "0.21"
 windows = { version = "0.61.3", features = [
     "Data_Xml_Dom", "Foundation", "Foundation_Collections", "ApplicationModel", "Storage_Streams",
     "UI_Notifications", "UI_Notifications_Management", "Win32_System_WinRT",
