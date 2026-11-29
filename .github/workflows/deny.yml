@@ -1,0 +1,56 @@
+name: nyaw Dependencies
+
+# 依存の脆弱性、ライセンス、取得元を検査する（cargo-deny。設定は apps/nyaw/deny.toml）。
+# 脆弱性は依存を変えなくても公表されるため、毎週も実行する
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/deny.yml
+      - apps/nyaw/Cargo.lock
+      - apps/nyaw/**/Cargo.toml
+      - apps/nyaw/deny.toml
+  pull_request:
+    paths:
+      - .github/workflows/deny.yml
+      - apps/nyaw/Cargo.lock
+      - apps/nyaw/**/Cargo.toml
+      - apps/nyaw/deny.toml
+  schedule:
+    - cron: "43 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_DENY_VERSION: 0.22.2
+  CARGO_DENY_SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+
+jobs:
+  deny:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/nyaw
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - name: Install cargo-deny
+        run: |
+          name="cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/$name.tar.gz"
+          echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/$name.tar.gz" | sha256sum --check --quiet
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+      - run: cargo-deny --locked check advisories licenses sources

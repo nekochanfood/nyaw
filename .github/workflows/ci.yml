@@ -159,26 +159,19 @@ jobs:
           NYAW_PHONON: ${{ format(runner.os == 'Windows' && '{0}\apps\nyaw\target\debug\phonon.dll' || '{0}/apps/nyaw/target/debug/libphonon.so', github.workspace) }}
         run: env -u NYAW_SKIP_PHONON cargo test --locked -p audio -- --ignored steam_audio
         shell: bash
-      # パネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに含まれないため
-      # 個別に実行する（AGENT.md の「vendor のテスト」）。依存の版をアプリに揃えるため、ワークスペースの Cargo.lock を
-      # 起点にする。gpui_wgpu のテストは並列で実行すると停止することがあり、gpui_windows のテストはクリップボード
-      # などの OS の状態を共有するため、直列に実行する。上のテストが失敗しても実行する
+      # GPUI（vendor/gpui）とパネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに
+      # 含まれないため個別に実行する（apps/nyaw/AGENT.md の「vendor のテスト」）。上のテストが失敗しても実行する
+      - name: Test vendor/gpui
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: bash ../../.github/scripts/vendor-tests.sh gpui
+        shell: bash
       - name: Test vendor/gpui_wgpu
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         timeout-minutes: 20
-        working-directory: apps/nyaw/vendor/gpui_wgpu
-        env:
-          CARGO_TARGET_DIR: ../../target/vendor-tests
-        run: |
-          cp ../../Cargo.lock .
-          cargo test --features test-support --config 'patch."https://github.com/zed-industries/zed".gpui.path="../gpui"' -- --test-threads=1
+        run: bash ../../.github/scripts/vendor-tests.sh gpui_wgpu
       - name: Test vendor/gpui_windows
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 20
-        working-directory: apps/nyaw/vendor/gpui_windows
-        env:
-          CARGO_TARGET_DIR: ../../target/vendor-tests
-        run: |
-          cp ../../Cargo.lock .
-          cargo test --features test-support --config 'patch."https://github.com/zed-industries/zed".gpui.path="../gpui"' -- --test-threads=1
+        run: bash ../../.github/scripts/vendor-tests.sh gpui_windows
         shell: bash
