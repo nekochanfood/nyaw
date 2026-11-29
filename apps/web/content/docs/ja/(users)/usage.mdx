@@ -1,0 +1,38 @@
+---
+title: 使い方
+description: nyaw を起動して、コマンドラインのオプションを指定します。
+icon: Play
+---
+
+初回の起動では、セットアップウィザードを表示します。
+
+## 起動
+
+起動の方法は、OS と配布形式によって異なります。
+
+### Windows
+
+スタートメニューから起動します。コマンドで起動する場合の実行ファイルは、`%LOCALAPPDATA%\Programs\nyaw\nyaw.exe` です。
+
+### Linux
+
+| 配布形式                    | 実行ファイル                           |
+| --------------------------- | -------------------------------------- |
+| `deb`、`rpm`、`pkg.tar.zst` | `nyaw`（アプリの一覧からも起動します） |
+| `AppImage`                  | ダウンロードした `AppImage` ファイル   |
+| `tar.gz`                    | 展開先の `nyaw/nyaw`                   |
+
+## コマンドライン
+
+次の例の `nyaw` は、使用している環境の実行ファイルに置き換えて実行してください。
+
+```sh
+nyaw                          # 利用できる VR ランタイムを自動で選んで起動する
+nyaw --openvr                 # SteamVR（OpenVR）を優先して起動する
+nyaw --openxr                 # OpenXR を優先して起動する
+nyaw --update                 # 更新を確認して適用する
+nyaw --steamvr-autostart=on   # SteamVR と連動した起動を有効にする
+nyaw --steamvr-autostart=off  # SteamVR と連動した起動を無効にする
+```
+
+ランタイムの選び方は [VR ランタイム](/ja/docs/vr-runtimes)、更新と自動起動は[アップデートと自動起動](/ja/docs/updates)を参照してください。

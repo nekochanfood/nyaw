@@ -1,10 +1,10 @@
 // 図の見た目の値を読む。色はウェブサイトと同じ Catppuccin（ライトは Latte、ダークは Frappé）を
-// apps/web/src/styles.css から、寸法はアプリのデザイントークン（tokens.json）から読む。
+// src/styles.css から、寸法はアプリのデザイントークン（tokens.json）から読む。
 
 import { readFileSync } from "node:fs";
 
-export const STYLES_URL = new URL("../../apps/web/src/styles.css", import.meta.url);
-export const TOKENS_URL = new URL("../../apps/nyaw/crates/design/tokens.json", import.meta.url);
+export const STYLES_URL = new URL("../src/styles.css", import.meta.url);
+export const TOKENS_URL = new URL("../../nyaw/crates/design/tokens.json", import.meta.url);
 
 export function loadTokens() {
   return JSON.parse(readFileSync(TOKENS_URL, "utf8"));

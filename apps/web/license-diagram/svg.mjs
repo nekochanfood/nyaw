@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 import { loadFont } from "./font.mjs";
 
-const DESIGN = new URL("../../apps/nyaw/crates/design/", import.meta.url);
+const DESIGN = new URL("../../nyaw/crates/design/", import.meta.url);
 
 // 角丸の形。アプリの既定（design/src/corner.rs の SUPERELLIPSE）に合わせる。
 // CSS の superellipse(k) と同じく、指数 2^k のスーパー楕円とする
@@ -129,12 +129,10 @@ export function canvas(color) {
     },
 
     render(width, height, { language, title, description }) {
-      const defs = [...glyphs]
-        .filter(([, d]) => d)
-        .map(([id, d]) => `<path id="${id}" d="${d}"/>`);
+      const defs = [...glyphs].filter(([, d]) => d).map(([id, d]) => `<path id="${id}" d="${d}"/>`);
       return [
         `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${num(height)}" viewBox="0 0 ${width} ${num(height)}" role="img" aria-labelledby="title desc" xml:lang="${language}">`,
-        "<!-- assets/license-diagram/build.mjs が生成する。編集しない。 -->",
+        "<!-- apps/web/license-diagram/build.mjs が生成する。編集しない。 -->",
         "<!-- Icons: Phosphor Icons (MIT). Text: Gen Interface JP (SIL OFL 1.1). -->",
         `<title id="title">${escape(title)}</title>`,
         `<desc id="desc">${escape(description)}</desc>`,

@@ -7,8 +7,15 @@ export const DOC_ICON_NAMES = [
   "BookOpen",
   "Code",
   "DownloadSimple",
+  "GitPullRequest",
   "Hammer",
-  "RocketLaunch",
+  "Lifebuoy",
+  "ListChecks",
+  "Package",
+  "Play",
+  "Scales",
+  "Users",
+  "VirtualReality",
 ] as const;
 
 export type DocIconName = (typeof DOC_ICON_NAMES)[number];

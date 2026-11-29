@@ -1,0 +1,38 @@
+---
+title: Usage
+description: Start nyaw and pass options on the command line.
+icon: Play
+---
+
+The first time you start nyaw, it shows the setup wizard.
+
+## Start nyaw
+
+How you start nyaw depends on the operating system and the package.
+
+### Windows
+
+Start nyaw from the Start menu. To start it from a command line, the executable is `%LOCALAPPDATA%\Programs\nyaw\nyaw.exe`.
+
+### Linux
+
+| Package                     | Executable                                      |
+| --------------------------- | ----------------------------------------------- |
+| `deb`, `rpm`, `pkg.tar.zst` | `nyaw` (also listed with your applications)     |
+| `AppImage`                  | The `AppImage` file you downloaded              |
+| `tar.gz`                    | `nyaw/nyaw` in the folder you extracted it into |
+
+## Command line
+
+In the examples below, replace `nyaw` with the executable on your system.
+
+```sh
+nyaw                          # Pick an available VR runtime automatically
+nyaw --openvr                 # Prefer SteamVR (OpenVR)
+nyaw --openxr                 # Prefer OpenXR
+nyaw --update                 # Check for an update and apply it
+nyaw --steamvr-autostart=on   # Start nyaw together with SteamVR
+nyaw --steamvr-autostart=off  # Stop starting nyaw with SteamVR
+```
+
+See [VR runtimes](/en/docs/vr-runtimes) for how the runtime is chosen, and [updates and autostart](/en/docs/updates) for updating and autostart.

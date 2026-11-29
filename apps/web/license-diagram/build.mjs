@@ -1,6 +1,6 @@
-// README のライセンス節に載せる図を、locale/ の言語ごとに images/ へ生成する。色はウェブサイトと同じ
+// ウェブサイトのドキュメントのライセンスのページに載せる図を、locale/ の言語ごとに images/ へ生成する。色はウェブサイトと同じ
 // Catppuccin、角丸、余白、文字の大きさはアプリのデザイントークンから読む。
-// 実行: node assets/license-diagram/build.mjs
+// 実行: node license-diagram/build.mjs
 
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
@@ -169,7 +169,14 @@ function rules(view, section, x, y, width) {
 }
 
 // 大きさを測るために、描画を捨てる図
-const measure = (part, section, width) => part(canvas(() => "none"), section, 0, 0, width);
+const measure = (part, section, width) =>
+  part(
+    canvas(() => "none"),
+    section,
+    0,
+    0,
+    width,
+  );
 
 // ---- 構図 ----
 

@@ -27,7 +27,12 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 ### 書き方
 
 - 本文は `content/docs/<言語>/` の MDX で、目次の並びは同じディレクトリの `meta.json` の `pages` で指定する。
-- カテゴリはディレクトリで作り、その `meta.json` の `title`、`icon`、`defaultOpen`（最初から開くか）、`pages` を指定する。名前を括弧で囲んだディレクトリ（`(setup)` など）は、URL に含まれない。
+- カテゴリはディレクトリで作り、その `meta.json` の `title`、`icon`、`defaultOpen`（最初から開くか）、`pages` を指定する。名前を括弧で囲んだディレクトリ（`(users)` など）は、URL に含まれない。
+- カテゴリは、利用者向け（`(users)`）と開発者向け（`(developers)`）の二つである。アプリを使う人に必要な内容は利用者向けに、ソースコードを扱う人に必要な内容は開発者向けに置く。
+- OS や VR ランタイムによって内容が異なる事項は、事項ごとに一つの節を設け、その中で区別して記載する。特定の環境を基準にして、ほかの環境を補足として書き足さない。
+- リポジトリのファイルは、`https://github.com/nekochanfood/nyaw/blob/main/…` の URL で参照する。テストはリンク先を確かめないため、参照するファイルを移動したら URL も直す。
+- 対応状況の表は `(users)/compatibility.mdx` を正本とする。
+- ライセンスのページの図は `license-diagram/` が生成する（手順は [`license-diagram/README.md`](license-diagram/README.md)）。
 - frontmatter の `title`、`description`、`icon` は必須で、ビルド時に検査する（定義は `src/docs/collection.ts`）。
 - `icon`（frontmatter とカテゴリの `meta.json`）は左の目次に並べるアイコンで、`src/docs/iconNames.ts` の名前から選ぶ。種類を増やすときは `src/docs/icons.tsx` にも足す。
 - ページを追加するときは、すべての言語に同じ名前のファイルを作り、それぞれの `meta.json` に追加する。
@@ -52,6 +57,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 - 色は `src/styles.css` の `@theme static` で、fumadocs-ui の色の役割（`--color-fd-*`）に Catppuccin を割り当てる。左の目次の面は、帯と本文のカードの中間の色（Mantle）にする。
 - サイトの部品の見た目はクラスで指定し、fumadocs-ui の部品への指定は `src/styles.css` の末尾の「ドキュメント」の節に置く。fumadocs-ui の半透明の指定（背景のぼかし、薄く透ける面）は使わない。
 - 左右の余白は本文の左右の余白（`--content-pad-x`）にそろえる。目次が左に出る幅では、題名と右の見出しの一覧をカードの上端から `--docs-pad-top` の位置にする（左の目次は広げない）。カテゴリの名前は題名の上の余白に置き、題名の位置を変えない。本文の箱の角は `--radius-md` にする。
+- 機能と状況を並べる表は `<div className="docs-matrix">` で囲み、状況の列を語の途中で折り返さない。
 - fumadocs-ui への指定は要素の id と属性に当てているため、fumadocs-ui を更新したら E2E テストと画面で確かめる。
 - 左右の固定した列（`column.ts`）は、高さの分の負の余白で固定の範囲の高さを 0 にし、本文のカードの下端で切り取らせる。スクロールのたびに JavaScript で高さを変えると、列が揺れる。
 

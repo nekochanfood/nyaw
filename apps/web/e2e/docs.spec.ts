@@ -215,12 +215,27 @@ test("色はサイトのテーマに従う", async ({ page }) => {
   expect(dark.callout).not.toBe(light.callout);
 });
 
+test("ライセンスの図は、テーマに合う 1 枚を表示する", async ({ page }) => {
+  const assertNoErrors = watchErrors(page);
+  await gotoStill(page, "/en/docs/licensing");
+  // 表示しないほうの画像は、役割では見つからない
+  const diagram = article(page).getByRole("img", { name: /Diagram of the licences/ });
+  await expect(diagram).toHaveCount(1);
+  const loaded = () => diagram.evaluate((el: HTMLImageElement) => el.naturalWidth);
+  await expect(diagram).toHaveAttribute("src", /license-en-light/);
+  await expect.poll(loaded).toBe(840);
+  await page.getByRole("button", { name: "Toggle theme" }).click();
+  await expect(diagram).toHaveAttribute("src", /license-en-dark/);
+  await expect.poll(loaded).toBe(840);
+  assertNoErrors();
+});
+
 test("左の目次はカテゴリに分け、折りたためる", async ({ page, isMobile }) => {
   const assertNoErrors = watchErrors(page);
   await gotoStill(page, "/en/docs");
   let list = await openPageList(page, isMobile);
-  const development = list.getByRole("button", { name: "Development" });
-  // 「Setup」は最初から開き、「Development」は閉じている
+  const development = list.getByRole("button", { name: "For developers" });
+  // 「For users」は最初から開き、「For developers」は閉じている
   await expect(list.getByRole("link", { name: "Installation" })).toBeVisible();
   await expect(development).toHaveAttribute("aria-expanded", "false");
   await expect(list.getByRole("link", { name: "Build from source" })).toBeHidden();
@@ -282,9 +297,9 @@ test("カテゴリの線と点は項目のボタンの中に置き、線の上�
     return covered;
   });
   expect(hidden).toEqual([]);
-  // 「Setup」の 2 項目のうち、開いている 2 番目までを塗る
-  expect(layout.states).toEqual(["lit", "current"]);
-  expect(layout.inside).toEqual([true, true]);
+  // 「For users」の 7 項目のうち、開いている 4 番目までを塗る
+  expect(layout.states).toEqual(["lit", "lit", "lit", "current", "next", "ahead", "ahead"]);
+  expect(layout.inside).toEqual(layout.states.map(() => true));
   expect(layout.gap).toBeGreaterThanOrEqual(5);
   expect(layout.radius).toBeGreaterThan(0);
 });
@@ -319,11 +334,11 @@ test("カテゴリの外のページへ移ると、点を下から 1 つずつ�
   await gotoMoving(page, "/en/docs/updates");
   const list = page.locator("#docs-sidebar");
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
-  // 描画のたびに「Setup」の 2 つの点の状態を、変わった順に記録する
+  // 描画のたびに「For users」の先頭の 4 つの点の状態を、変わった順に記録する
   await list.evaluate((el) => {
     const seen: string[] = ((window as unknown as { states: string[] }).states = []);
     const record = () => {
-      const dots = [...el.querySelectorAll("[data-dot]")].slice(0, 2);
+      const dots = [...el.querySelectorAll("[data-dot]")].slice(0, 4);
       const states = dots.map((dot) => dot.getAttribute("data-dot")).join(",");
       if (seen.at(-1) !== states) seen.push(states);
       requestAnimationFrame(record);
@@ -333,7 +348,13 @@ test("カテゴリの外のページへ移ると、点を下から 1 つずつ�
   await list.getByRole("link", { name: "Introduction" }).click();
   await expect(list.locator("[data-category-line]").first()).toHaveCSS("height", "0px");
   const states = await page.evaluate(() => (window as unknown as { states: string[] }).states);
-  expect(states).toEqual(["lit,current", "current,next", "ahead,ahead"]);
+  expect(states).toEqual([
+    "lit,lit,lit,current",
+    "lit,lit,current,next",
+    "lit,current,next,ahead",
+    "current,next,ahead,ahead",
+    "ahead,ahead,ahead,ahead",
+  ]);
 });
 
 test("左の目次の線は、開いているページが変わると長さをなめらかに変える", async ({
@@ -391,13 +412,13 @@ test("左の目次に、題名のリンクを置かない", async ({ page, isMob
 test("左の目次の項目には、アイコンを付ける", async ({ page, isMobile }) => {
   await gotoStill(page, "/ja/docs");
   const list = await openPageList(page, isMobile, "ページ一覧");
-  await openCategory(list, "開発");
+  await openCategory(list, "開発者向け");
   for (const [role, name] of [
     ["link", "はじめに"],
-    ["button", "導入と更新"],
+    ["button", "利用者向け"],
     ["link", "インストール"],
     ["link", "アップデートと自動起動"],
-    ["button", "開発"],
+    ["button", "開発者向け"],
     ["link", "ソースからのビルド"],
   ] as const) {
     const item = list.getByRole(role, { name });
@@ -436,7 +457,7 @@ test("右の見出しの一覧は、読み進めた位置まで点と線を塗�
   const lit = toc.locator("li[data-lit]");
   const current = toc.locator('[aria-current="location"]');
   const lines = toc.locator("li path[data-line]");
-  await expect(toc.locator("li")).toHaveCount(4);
+  await expect(toc.locator("li")).toHaveCount(7);
   // ページの先頭では、どの見出しも読んでいない
   await expect(lit).toHaveCount(0);
   await expect(current).toHaveCount(0);
@@ -472,8 +493,8 @@ test("右の見出しの一覧は、読み進めた位置まで点と線を塗�
     return document.documentElement.scrollHeight - innerHeight - scrollY;
   });
   expect(left).toBeGreaterThan(200);
-  await expect(current).toHaveText("Choose a runtime");
-  await expect(lit).toHaveCount(4);
+  await expect(current).toHaveText("Design documents");
+  await expect(lit).toHaveCount(7);
   assertNoErrors();
 });
 
@@ -630,7 +651,7 @@ test("カテゴリの名前の有無で、題名の位置は変わらない", as
   expect(grouped.y).toBe(plain.y);
   // 名前は題名の上の余白に収まる
   const label = page.locator("#nd-page [data-docs-title] p");
-  await expect(label).toHaveText("Setup");
+  await expect(label).toHaveText("For users");
   const above = (await label.boundingBox())!;
   expect(above.y + above.height).toBeLessThanOrEqual(grouped.y);
   expect(above.y).toBeGreaterThanOrEqual((await boxOf(page, "#nd-page")).y);
@@ -676,7 +697,7 @@ test("動きがあるときも、ドキュメントの中の移動で目次を�
       if (Number(el.style.opacity || 1) < 1) document.documentElement.dataset.faded = "";
     }).observe(el, { attributes: true, attributeFilter: ["style"] });
   });
-  await openCategory(page.locator("#docs-sidebar"), "Development");
+  await openCategory(page.locator("#docs-sidebar"), "For developers");
   await page.locator("#docs-sidebar").getByRole("link", { name: "Build from source" }).click();
   await expect(title(page)).toHaveText("Build from source");
   await expect(page.locator("html")).not.toHaveAttribute("data-faded");
@@ -745,7 +766,7 @@ test("幅の狭い画面では、帯のボタンから見出しの一覧を開�
   await expect(trigger).toHaveText("このページの内容");
   await trigger.click();
   const outline = page.getByRole("dialog", { name: "このページの内容" });
-  await expect(outline.getByRole("listitem")).toHaveCount(4);
+  await expect(outline.getByRole("listitem")).toHaveCount(7);
   // 左の目次に重ねない
   const sidebar = (await page.locator("#docs-sidebar").boundingBox())!;
   await expect

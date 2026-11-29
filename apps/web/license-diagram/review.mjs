@@ -1,6 +1,6 @@
 // 図のレビュー用のページを配信する。生成スクリプト、文面、デザイントークン、ウェブサイトの配色を保存すると、
 // 図を作り直してページを更新する。
-// 実行: node assets/license-diagram/review.mjs [ポート]
+// 実行: node license-diagram/review.mjs [ポート]
 
 import { spawnSync } from "node:child_process";
 import { readdirSync, watch } from "node:fs";
@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 
-import { STYLES_URL, TOKENS_URL } from "./theme.mjs";
+import { STYLES_URL, theme, TOKENS_URL } from "./theme.mjs";
 
 const HERE = new URL("./", import.meta.url);
 const OUT = new URL("images/", HERE);
@@ -27,7 +27,7 @@ function build() {
 // ファイル名や生成のエラーを、HTML の文字や属性値として埋め込める形にする
 const escapeHtml = (text) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-// テーマごとの地の色は、GitHub の README の地の色
+// テーマごとの地の色は、ウェブサイトの本文のカードの色
 function page() {
   const names = error
     ? []
@@ -35,14 +35,17 @@ function page() {
         .filter((file) => file.endsWith("-light.svg"))
         .map((file) => file.slice(0, -"-light.svg".length));
   const version = Date.now();
-  const figures = names.map(escapeHtml).map(
-    (name) => `<section><h2>${name}</h2>${["light", "dark"]
-      .map(
-        (mode) =>
-          `<figure class="${mode}"><img src="/images/${name}-${mode}.svg?${version}" alt="${name}（${mode}）"></figure>`,
-      )
-      .join("")}</section>`,
-  );
+  const figures = names
+    .map(escapeHtml)
+    .map(
+      (name) =>
+        `<section><h2>${name}</h2>${["light", "dark"]
+          .map(
+            (mode) =>
+              `<figure class="${mode}"><img src="/images/${name}-${mode}.svg?${version}" alt="${name}（${mode}）"></figure>`,
+          )
+          .join("")}</section>`,
+    );
   return `<!doctype html>
 <html lang="ja">
 <head>
@@ -55,8 +58,8 @@ function page() {
   section { display: grid; gap: 12px; }
   h2 { margin: 0; font-size: 16px; }
   figure { margin: 0; padding: 16px; width: var(--width); max-width: calc(100vw - 80px); }
-  figure.light { background: #ffffff; }
-  figure.dark { background: #0d1117; }
+  figure.light { background: ${theme("light")("card")}; }
+  figure.dark { background: ${theme("dark")("card")}; }
   img { display: block; width: 100%; }
   pre { white-space: pre-wrap; color: #c62828; }
 </style>

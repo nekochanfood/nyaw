@@ -4,6 +4,8 @@ description: Update nyaw, and start it together with SteamVR.
 icon: ArrowsClockwise
 ---
 
+In the examples below, replace `nyaw` with the executable shown in [usage](/en/docs/usage).
+
 ## Update nyaw
 
 Update from the settings screen in the app, or from the command line:
@@ -12,8 +14,15 @@ Update from the settings screen in the app, or from the command line:
 nyaw --update
 ```
 
-The command updates nyaw without opening its panels. After applying an update, it starts the new
-version with the remaining arguments.
+The command updates nyaw without opening its panels. After applying an update, it starts the new version with the remaining arguments.
+
+### Update channel
+
+To receive pre-releases as well, choose "Nightly (includes pre-releases)" under "Update channel" in the settings.
+
+### How Windows is updated
+
+nyaw downloads the new installer and applies it without showing its windows. Administrator rights are not needed.
 
 ### How Linux packages are updated
 
@@ -27,10 +36,9 @@ version with the remaining arguments.
   name leaves the old path registered for SteamVR autostart.
 </Callout>
 
-## Start with SteamVR
+## Start with SteamVR [#autostart]
 
-Turn autostart on or off in the settings screen. While SteamVR is running, you can also use these
-commands:
+Turn autostart on or off with "Launch with SteamVR" in the settings screen. While SteamVR is running, you can also use these commands:
 
 ```sh
 nyaw --steamvr-autostart=on   # Turn on

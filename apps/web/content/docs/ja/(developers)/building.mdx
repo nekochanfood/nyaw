@@ -1,0 +1,81 @@
+---
+title: ソースからのビルド
+description: ビルドに必要なツールを用意して、ソースコードから nyaw を起動します。
+icon: Hammer
+---
+
+## 必要な環境
+
+- Rust（stable）
+- CMake
+- C++ コンパイラ
+
+<Callout type="info" title="Windows の CMake">
+  `cmake` に `PATH` が通っていない場合は、環境変数 `CMAKE` に `cmake.exe`
+  の絶対パスを指定してください。
+</Callout>
+
+### Linux の開発用パッケージ
+
+Linux では、Vulkan に対応した GPU ドライバと、次の開発用パッケージも用意します。
+
+```sh tab="Arch Linux"
+sudo pacman -S --needed pkgconf alsa-lib fontconfig libx11 curl unzip pipewire libxkbcommon clang
+```
+
+```sh tab="Debian / Ubuntu"
+sudo apt install pkg-config libasound2-dev libfontconfig1-dev libx11-dev curl unzip libpipewire-0.3-dev libxkbcommon-dev libclang-dev
+```
+
+<Callout type="warn" title="Debian 12の PipeWire">
+  Debian 12の `libpipewire-0.3-dev`（0.3.65）ではビルドに失敗します。`bookworm-backports`
+  を追加して、backports 版を導入してください。
+</Callout>
+
+## ビルドと起動
+
+```sh
+git clone https://github.com/nekochanfood/nyaw.git
+cd nyaw/apps/nyaw
+cargo run --release
+```
+
+### ランタイムの指定
+
+nyaw は VR ランタイムを自動で検出します（SteamVR を優先します）。指定する場合は、`--` の後にオプションを渡します。
+
+```sh
+cargo run --release -- --novr
+```
+
+| オプション | 動作                                        |
+| ---------- | ------------------------------------------- |
+| `--openvr` | SteamVR（OpenVR）を優先して起動します       |
+| `--openxr` | OpenXR を優先して起動します                 |
+| `--novr`   | VR 機器を使わず、エミュレーターを起動します |
+
+エミュレーター（novr）は、VR 機器のない環境での開発とテストに使います。デバッグビルドでは、ランタイムを指定せずに起動して VR ランタイムに接続できなかった場合、自動でエミュレーターを起動します。リリースビルドでエミュレーターを使う場合は、`--novr` を指定してください。
+
+<Callout type="info" title="OpenXR ランタイム">
+  OpenXR では、`XR_EXTX_overlay` に対応したランタイム（Monado など）が必要です。SteamVR
+  では、`--openxr` を指定しても OpenVR で接続します。
+</Callout>
+
+## ログ
+
+ログは、標準エラー出力とログファイルに出力します。ログレベルは、環境変数 `NYAW_LOG`（`trace`、`debug`、`info`、`warn`、`error`。既定は `info`）で指定します。
+
+| OS      | ログファイル                                                                       |
+| ------- | ---------------------------------------------------------------------------------- |
+| Windows | `%LOCALAPPDATA%\nyaw\logs\nyaw.log`                                                |
+| Linux   | `$XDG_STATE_HOME/nyaw/logs/nyaw.log`（`XDG_STATE_HOME` の既定は `~/.local/state`） |
+
+Windows のリリースビルドはコンソールを表示しません。標準エラー出力を端末か新しいコンソールで確認する場合は、`--console` を指定します。
+
+## プロファイラ
+
+`--profile` を指定して、プロファイラを有効にします。計測の結果は、ログファイルと同じ場所の `profile.csv` に書き出します。出力先を変える場合は、`--profile=<パス>` を指定します。
+
+## 設計の文書
+
+アーキテクチャ、ログの設計、テストの方法は、リポジトリの [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) に記載しています。`pnpm install` で Cargo の依存を取得する構成と、その場合に必要な Cargo のバージョンは、[ルートの `AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md) を参照してください。

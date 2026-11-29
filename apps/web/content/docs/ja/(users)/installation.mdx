@@ -1,0 +1,76 @@
+---
+title: インストール
+description: nyaw をダウンロードして、Windows か Linux にインストールします。
+icon: DownloadSimple
+---
+
+[GitHub Releases](https://github.com/nekochanfood/nyaw/releases) から、環境に合うファイルをダウンロードします。ファイル名の `<版>` には、バージョン番号が入ります。
+
+## 動作要件
+
+SteamVR か、対応する OpenXR ランタイムが必要です。条件と使える機能の違いは、[VR ランタイム](/ja/docs/vr-runtimes)を参照してください。
+
+| OS      | 要件                                            |
+| ------- | ----------------------------------------------- |
+| Windows | x64 版の Windows                                |
+| Linux   | x86_64 の環境と、Vulkan に対応した GPU ドライバ |
+
+## Windows
+
+`nyaw-<版>-setup.exe` をダウンロードして実行します。現在のユーザーのフォルダ（`%LOCALAPPDATA%\Programs\nyaw`）にインストールするため、管理者権限は不要です。インストール後は、スタートメニューから起動します。
+
+## Linux
+
+Linux の配布物は、バージョン2026.0.5-beta.3以降のリリースに含まれます。
+
+| ファイル                       | 対象                       | 動作要件       |
+| ------------------------------ | -------------------------- | -------------- |
+| `nyaw-<版>-x86_64.AppImage`    | ディストリビューション全般 | glibc 2.36以降 |
+| `nyaw-<版>-x86_64.tar.gz`      | ディストリビューション全般 | glibc 2.36以降 |
+| `nyaw-<版>-amd64.deb`          | Debian、Ubuntu             | Debian 12以降  |
+| `nyaw-<版>-x86_64.rpm`         | Fedora など                | Fedora 44以降  |
+| `nyaw-<版>-x86_64.pkg.tar.zst` | Arch Linux                 | 更新済みの環境 |
+
+配布形式に合わせて、次のコマンドを実行します。`AppImage` は実行権限を付与してから起動し、`tar.gz` は展開してから `nyaw/nyaw` を起動します。
+
+```sh tab="AppImage"
+chmod +x nyaw-<版>-x86_64.AppImage
+./nyaw-<版>-x86_64.AppImage
+```
+
+```sh tab="tar.gz"
+tar -xzf nyaw-<版>-x86_64.tar.gz
+./nyaw/nyaw
+```
+
+```sh tab="Debian / Ubuntu"
+sudo apt install ./nyaw-<版>-amd64.deb
+```
+
+```sh tab="Fedora"
+sudo dnf install ./nyaw-<版>-x86_64.rpm
+```
+
+```sh tab="Arch Linux"
+sudo pacman -U nyaw-<版>-x86_64.pkg.tar.zst
+```
+
+### AppImage と tar.gz に必要なライブラリ
+
+`deb`、`rpm`、`pkg.tar.zst` は、依存するライブラリを自動で導入します。`AppImage` と `tar.gz` を利用する場合は、次のライブラリをシステムに導入してください。
+
+- ALSA
+- PipeWire
+- libxkbcommon
+- Vulkan ローダー
+- libX11、libXcursor
+- libwayland-client、libwayland-cursor
+
+<Callout type="info" title="AppImage と FUSE">
+  AppImage の起動には FUSE も必要です。FUSE を利用できない環境では、`--appimage-extract-and-run`
+  オプションを付けて起動してください。
+</Callout>
+
+## 次の手順
+
+[使い方](/ja/docs/usage)で、起動の方法を確認します。

@@ -1,0 +1,22 @@
+---
+title: Reports and questions
+description: Where to send questions and requests, and which logs to attach to a bug report.
+icon: Lifebuoy
+---
+
+## Questions and requests
+
+Send questions, bug reports and feature requests to [Issues on GitHub](https://github.com/nekochanfood/nyaw/issues).
+
+## Logs for bug reports
+
+When you report a bug, attach the relevant part of this log file.
+
+| Operating system | Log file                            |
+| ---------------- | ----------------------------------- |
+| Windows          | `%LOCALAPPDATA%\nyaw\logs\nyaw.log` |
+| Linux            | `~/.local/state/nyaw/logs/nyaw.log` |
+
+On Linux with `XDG_STATE_HOME` set, the log file is `$XDG_STATE_HOME/nyaw/logs/nyaw.log`.
+
+nyaw starts a new log each time it starts. The log of the previous run stays in `nyaw-prev.log` in the same folder.
