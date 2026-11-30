@@ -1,0 +1,46 @@
+import { expect, test } from "@playwright/test";
+
+import { watchErrors } from "./helpers";
+
+test("ページのハイドレーションが再生より遅れても、イントロのロゴは置き場所へ移る", async ({
+  page,
+}) => {
+  const assertNoErrors = watchErrors(page);
+  // React は処理の続きを MessagePort で予約する。ルートのハイドレーションが終わった時点でこれを止めて、
+  // 後回しにされるページ（置き場所のある Suspense の中）のハイドレーションを遅らせる
+  await page.addInitScript(() => {
+    const post = MessagePort.prototype.postMessage;
+    const held: (() => void)[] = [];
+    let holding = false;
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]) {
+      const send = () => Reflect.apply(post, this, args);
+      if (holding) held.push(send);
+      else send();
+    };
+    const observer = new MutationObserver(() => {
+      if (!("hydrated" in document.documentElement.dataset)) return;
+      observer.disconnect();
+      holding = true;
+    });
+    observer.observe(document, { subtree: true, attributeFilter: ["data-hydrated"] });
+    Object.assign(window, {
+      releaseScheduler: () => {
+        holding = false;
+        for (const send of held.splice(0)) send();
+      },
+    });
+  });
+  await page.goto("/en");
+  await page.locator("[data-intro-ready]").waitFor({ state: "attached" });
+  // 置き場所がまだハイドレーションされていないこと（この状況を作れていること）を確かめる
+  expect(
+    await page
+      .locator("[data-intro-static]")
+      .evaluate((el) => Object.keys(el).some((k) => k.startsWith("__reactFiber"))),
+  ).toBe(false);
+  await page.evaluate(() => (window as unknown as { releaseScheduler(): void }).releaseScheduler());
+
+  await expect(page.locator("[data-page] [data-intro-ready] .intro-hit.tail")).toBeAttached();
+  await expect(page.locator("#loading-screen")).toBeHidden();
+  assertNoErrors();
+});
