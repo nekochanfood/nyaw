@@ -2,14 +2,8 @@
 /* ドキュメントの部品（fumadocs-ui）のスタイル。下の dark の定義と色で上書きするので、先に読み込む */
 @import "fumadocs-ui/css/preset.css";
 @import "./tokens.css";
-
-/* 等幅の書体は、アプリが埋め込むファイルをそのまま配信する */
-@font-face {
-  font-family: "0xProto";
-  font-weight: 400;
-  font-display: swap;
-  src: url("../../nyaw/crates/design/fonts/0xProto-Regular.ttf") format("truetype");
-}
+/* 書体と、言語ごとの文字組み */
+@import "./typography.css";
 
 /* ダークは、保存したテーマか、保存していなければ OS の設定で決まる（src/theme.ts） */
 @custom-variant dark {
@@ -92,9 +86,6 @@
   --color-ctp-blue: var(--ctp-blue);
   --color-ctp-surface2: var(--ctp-surface2);
   --color-ctp-mantle: var(--ctp-mantle);
-
-  /* 本文の書体（--font-sans）は言語で変わるので、<html> の style で指定する（src/i18n/fonts.ts） */
-  --font-mono: "0xProto", ui-monospace, monospace;
 }
 
 /*
@@ -196,7 +187,6 @@
 
   html {
     background: var(--frame);
-    font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
     text-size-adjust: 100%;
   }
@@ -219,10 +209,7 @@
     /* 帯の色（html の背景）が見えるように、body は面を持たない */
     background-color: transparent;
     color: var(--neutral-text);
-    line-break: strict;
     overflow-wrap: anywhere;
-    /* 日本語は文節の切れ目で折り返す（lang="ja" のときだけ効く） */
-    word-break: auto-phrase;
   }
 
   ::selection {

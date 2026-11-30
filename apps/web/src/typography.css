@@ -1,0 +1,49 @@
+/*
+  書体と文字組みの設定。言語ごとの違いは、このファイルの言語のブロックにまとめる。
+
+  言語のブロックは lang 属性を付けた要素（<html> と、言語メニューの言語の名前など）に当たり、指定は中の要素に継承される。
+  言語の標準に合わせる指定（font-family、line-break、word-break、line-height、letter-spacing、font-feature-settings、
+  text-autospace など）は、ブロックにそのまま書く。
+
+  言語を増やすときはブロックを 1 つ足す。指定の種類を増やすときは、すべての言語のブロックに書く（書かないと、別の言語の
+  要素の中に置いたときに、外側の言語の指定を継承する）。ブロックと指定の過不足は src/i18n/typography.test.ts が確かめる
+*/
+
+/* 等幅の書体は、アプリが埋め込むファイルをそのまま配信する */
+@font-face {
+  font-family: "0xProto";
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../nyaw/crates/design/fonts/0xProto-Regular.ttf") format("truetype");
+}
+
+/* 等幅の書体は言語で共通。言語で替えるときは、その言語のブロックで上書きする */
+@theme {
+  --font-mono: "0xProto", ui-monospace, monospace;
+}
+
+@layer base {
+  /* --font-sans は本文の書体。先頭の Inter は言語で共通で、後ろに言語の標準の書体を並べる */
+  [lang|="en"] {
+    --font-sans:
+      Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    line-break: auto;
+    word-break: normal;
+  }
+
+  [lang|="ja"] {
+    --font-sans:
+      Inter, "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP",
+      Meiryo, sans-serif;
+    /* 禁則を厳しくする */
+    line-break: strict;
+    /* 文節の切れ目で折り返す（対応していないブラウザでは文字の単位） */
+    word-break: auto-phrase;
+  }
+
+  /* html は、Tailwind の既定の指定を上書きするために型のセレクターでも指定する */
+  html,
+  [lang] {
+    font-family: var(--font-sans);
+  }
+}

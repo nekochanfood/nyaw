@@ -5,7 +5,6 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { isLocale, LOCALE_COOKIE, type Locale, locales, switchLocale } from "@/i18n/config";
-import { fontStack } from "@/i18n/fonts";
 import { useLocale, useT } from "@/i18n/index";
 import { MenuPopup, Tooltip } from "@/ui/Popup";
 import { Twemoji } from "@/ui/Twemoji";
@@ -49,10 +48,7 @@ export function LanguageMenu() {
               <span aria-hidden className="[&_img]:drop-shadow-[0_0_1px_rgb(0_0_0/0.45)]">
                 <Twemoji text={FLAGS[l]} />
               </span>
-              {/* 言語の名前は、その言語の書体で描く */}
-              <span className="grow" style={{ fontFamily: fontStack(l) }}>
-                {NAMES[l]}
-              </span>
+              <span className="grow">{NAMES[l]}</span>
               <Menu.RadioItemIndicator>
                 <Check size={16} weight="bold" />
               </Menu.RadioItemIndicator>
