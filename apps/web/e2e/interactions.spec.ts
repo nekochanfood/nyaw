@@ -96,8 +96,11 @@ test("動きがあるときは、ヘッダーの点が伸びて次のリンク�
     }).observe(el, { attributeFilter: ["style"] });
   });
   await nav.getByRole("link", { name: "Support" }).click();
+  // 点はページが出ていってから動くので、伸びたことを先に待つ
+  const max = async () => Number(await dot.getAttribute("data-max"));
+  await expect.poll(max).toBeGreaterThan(8);
   await expect(dot).toHaveCSS("width", "4px");
-  await expect.poll(async () => Number(await dot.getAttribute("data-max"))).toBeGreaterThan(40);
+  expect(await max()).toBeLessThanOrEqual(24.1);
 });
 
 test("動きがあるときも、読み込み画面、ページの入れ替えの順に進み、最後はページが見える", async ({

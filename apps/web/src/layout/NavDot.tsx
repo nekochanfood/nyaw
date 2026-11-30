@@ -6,6 +6,8 @@ import { reducedMotion } from "@/motion/reducedMotion";
 
 /** 点の直径（px）。下の h-1 とそろえる */
 const SIZE = 4;
+/** 移る間に伸びる長さの上限（px）。尾はこれより長くしない */
+const MAX_LENGTH = 24;
 
 /**
  * 開いているページ（配下のページを含む）のリンクの下に出す点。1 つの点をリンクの間で使い回し、移るときは
@@ -21,7 +23,11 @@ export function NavDot() {
     let link: HTMLElement | null = null;
     let target: number | undefined;
     let anim: ReturnType<typeof animate> | undefined;
+    let forward = true;
     const draw = () => {
+      // 長さを抑えるときは、後ろの端を先の端に寄せる
+      if (forward) edges.left = Math.max(edges.left, edges.right - MAX_LENGTH);
+      else edges.right = Math.min(edges.right, edges.left + MAX_LENGTH);
       dot.style.translate = `${edges.left}px`;
       dot.style.width = `${edges.right - edges.left}px`;
     };
@@ -42,9 +48,9 @@ export function NavDot() {
         draw();
         return;
       }
-      const lead = { duration: duration("slow"), ease: "out(3)" };
-      const trail = { duration: duration("slow"), delay: duration("fast"), ease: "inOut(3)" };
-      const forward = to.left > edges.left;
+      const lead = { duration: duration("slow"), ease: "inOutCirc" };
+      const trail = { ...lead, delay: duration("fast") / 2 };
+      forward = to.left > edges.left;
       anim = animate(edges, {
         left: { to: to.left, ...(forward ? trail : lead) },
         right: { to: to.right, ...(forward ? lead : trail) },
