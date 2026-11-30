@@ -87,11 +87,11 @@ export function Header() {
     <header ref={ref} className="frame-x sticky top-0 z-(--layer-header) h-(--frame-top)">
       {/*
         上辺の帯（styles.css の --frame-top）に載せる。面は持たず、帯の色がそのまま見える。
-        左右は、本文のカードの角丸の分（--frame-radius-base）を常に空ける。倍率を掛けた --frame-radius は、
-        40px のボタンの中の余白も加わって空きすぎるので使わない。
-        ロゴは、左端に来る幅（md 以上）では自分の左の余白で本文の端にそろえる
+        md 以上では、左右を本文のカードの角丸の分（--frame-radius-base）空ける。倍率を掛けた --frame-radius は、
+        40px のボタンの中の余白も加わって空きすぎるので使わない。ロゴは自分の左の余白で本文の端にそろえる。
+        メニューのボタンを出す幅（md 未満）では、左右の余白を置かない
       */}
-      <div className="flex h-full w-full items-center justify-between gap-2 px-(--frame-radius-base)">
+      <div className="flex h-full w-full items-center justify-between gap-2 md:px-(--frame-radius-base)">
         <div data-header-side="left" className="flex items-center gap-2">
           {/* 狭い画面のメニューのボタン。ロゴの左隣に置く */}
           <div data-header-item className="md:hidden">
