@@ -760,17 +760,17 @@ test("狭い画面のページ一覧は、描画の重いぼかしを使わな�
   test.skip(!isMobile, "ページ一覧のボタンは狭い画面だけに出る");
   await gotoStill(page, "/en/docs/building");
   await openPageList(page, true);
-  const blurred = await page.evaluate(() =>
-    [...document.querySelectorAll("[data-base-ui-portal] *")]
-      .filter((el) => {
-        const style = getComputedStyle(el);
-        return [style.backdropFilter, style.filter, style.boxShadow].some(
-          (value) => value && value !== "none",
-        );
-      })
-      .map((el) => el.outerHTML.slice(0, 120)),
+  // 画面を広く覆って動く面（背景とパネル）を調べる。中の小さな部品の影は対象にしない
+  const effects = await page.locator("[data-base-ui-portal] > *").evaluateAll((surfaces) =>
+    surfaces.map((el) => {
+      const style = getComputedStyle(el);
+      return [style.backdropFilter, style.filter, style.boxShadow]
+        .filter((value) => value && value !== "none")
+        .join(" ");
+    }),
   );
-  expect(blurred).toEqual([]);
+  expect(effects.length).toBeGreaterThanOrEqual(2);
+  expect(effects.filter(Boolean)).toEqual([]);
 });
 
 test("幅の狭い画面では、帯のボタンから見出しの一覧を開き、読んでいる見出しを示す", async ({
