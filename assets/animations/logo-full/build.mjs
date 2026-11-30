@@ -83,7 +83,7 @@ const SWEEP = {
   colors: { Light: ["#ffffff", "#ffffff"], Dark: ["#c0c7e2", "#a9b0cf"] },
 };
 
-// 耳としっぽを、文字の裏に隠れている間に確実に見えなくするマスクの位置（revealMasks を参照）
+// 耳としっぽを、文字の裏に隠れている間に確実に見えなくするマスクの位置（revealMask を参照）
 const REVEAL = { below: 10, inset: 2 };
 
 // ---- SVG の読み取り ----
@@ -341,18 +341,21 @@ const fillItem = (color) => ({ ty: "fl", c: still(hex(color)), o: still(100), r:
 const strokeItem = (color, w, lc = 2) => ({ ty: "st", c: still(hex(color)), o: still(100), w: typeof w === "number" ? still(w) : w, lc, lj: 2 });
 const rectItem = (center, size) => ({ ty: "rc", d: 1, p: still(roundPts([center])[0]), s: still(size), r: still(0) });
 
-// 軸に沿った矩形の、閉じた形
-const rectShape = (x0, y0, x1, y1) => ({
+// 点を直線で結んだ、閉じた形
+const polygonShape = (points) => ({
   c: true,
-  v: roundPts([
+  v: roundPts(points),
+  i: points.map(() => [0, 0]),
+  o: points.map(() => [0, 0]),
+});
+// 軸に沿った矩形の、閉じた形
+const rectShape = (x0, y0, x1, y1) =>
+  polygonShape([
     [x0, y0],
     [x1, y0],
     [x1, y1],
     [x0, y1],
-  ]),
-  i: Array(4).fill([0, 0]),
-  o: Array(4).fill([0, 0]),
-});
+  ]);
 // 形の内側だけを描く、層のマスク（足し合わせ）
 const mask = (nm, shape) => ({ inv: false, mode: "a", pt: still(shape), o: still(100), x: still(0), nm });
 
@@ -556,19 +559,28 @@ function tailLayers(svg, theme) {
   };
 }
 
-// 耳としっぽを、文字の裏に隠れている間に確実に見えなくするマスク。2 つの範囲を足し合わせる。
+// 耳としっぽを、文字の裏に隠れている間に確実に見えなくするマスク。次の 2 つの範囲を合わせた形にする。
 // - 耳の範囲: 文字（n、y、a、w）の上端から REVEAL.below だけ下がった線より上。出始めの耳はこの線より下にあるので、
 //   文字がまだ小さいときや文字の隙間からも見えない。線より下に残る付け根は、完成時には文字に隠れる範囲
 // - しっぽの範囲: w の右端から REVEAL.inset だけ左の線より右。w の裏にある間は見えず、この線を越えたところから現れる
-// マスクは層の座標で固定され、部品の動きとは一緒に動かない
-function revealMasks(svg) {
-  const top = Math.min(...LETTERS.map((n) => bbox(contoursOf(svg, n))[1]));
-  const right = bbox(contoursOf(svg, "w"))[2];
+// マスクは層の座標で固定され、部品の動きとは一緒に動かない。
+// 範囲ごとのマスクに分けず、1 つの形にする。lottie-web の SVG はマスクをパスに持つ clipPath にし、パスが 2 本以上あると、
+// WebKit（Safari、iPad）は線の外側を、太さを含まない外形の箱で切り落とす
+function revealMask(svg) {
+  const top = Math.min(...LETTERS.map((n) => bbox(contoursOf(svg, n))[1])) + REVEAL.below;
+  const left = bbox(contoursOf(svg, "w"))[2] - REVEAL.inset;
   const FAR = 10000;
-  return [
-    mask("耳の範囲", rectShape(-FAR, -FAR, FAR, top + REVEAL.below)),
-    mask("しっぽの範囲", rectShape(right - REVEAL.inset, -FAR, FAR, FAR)),
-  ];
+  return mask(
+    "耳としっぽの範囲",
+    polygonShape([
+      [-FAR, -FAR],
+      [FAR, -FAR],
+      [FAR, FAR],
+      [left, FAR],
+      [left, top],
+      [-FAR, top],
+    ]),
+  );
 }
 
 // 塗りの上に重ねる飾り（斜めの帯と、バブル）の層。直前の層を型（アルファマット）にして切り抜く。
@@ -648,7 +660,7 @@ function build(theme) {
     { id: "back", nm: "耳の塗り", layers: [partsLayer(svg, EARS, "fill")] },
   ];
   const tail = tailLayers(svg, theme);
-  const reveal = revealMasks(svg);
+  const reveal = revealMask(svg);
   const precomp = (nm, refId, props = {}) => ({ ...layer(nm, props), ty: 0, refId, w, h });
   // 塗りの合成を型（アルファマット）にして、直後のバブルと帯をその段の形で切り抜く
   const tier = (id, name, rest) => [
@@ -667,7 +679,7 @@ function build(theme) {
     // しっぽの塗りは耳の塗りと、しっぽの輪郭は耳の輪郭と同じ高さに置く。
     // この段は、見えてよい範囲だけを残すマスクで切り抜く（バブルは型の側で切り抜かれる）
     ...tier("back", "耳としっぽ", [...tail.fills, partsLayer(svg, EARS, "outline"), tail.outline]).map((l) =>
-      l.tt ? l : { ...l, hasMask: true, masksProperties: reveal },
+      l.tt ? l : { ...l, hasMask: true, masksProperties: [reveal] },
     ),
   ];
   // 全体を 1 つのプリコンポにまとめ、その層を左右に動かす。マスクと型も一緒に動く
