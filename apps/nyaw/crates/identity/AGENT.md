@@ -6,7 +6,7 @@
 
 nyaw の識別情報（`os::AppInfo`）を 1 か所で定義する。ブート（`src/main.rs`）と、実際の VR ランタイムを使う `scenarios` の入口（`cargo runtimes`、`tests/runtimes.rs`）が、起動の最初に `os::set_app` へ渡す。識別情報の使い道は [`../subsystems/os/AGENT.md`](../subsystems/os/AGENT.md) を参照する。
 
-nyaw 固有の値であるため、ライセンスは GPL-3.0-or-later とする。
+nyaw 固有の値であるため、ライセンスは MPL-2.0 とする。
 
 ## 主な公開 API
 

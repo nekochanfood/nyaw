@@ -71,8 +71,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 name = "nyaw"
 version.workspace = true
 edition.workspace = true
-# GPL のクレートは license を個別に指定する。追加許可はリポジトリルートの LICENSE-EXCEPTION
-license = "GPL-3.0-or-later"
+# MPL-2.0 のクレートは license を個別に指定する。対象の範囲はリポジトリルートの LICENSE-MPL に記載する
+license = "MPL-2.0"
 
 [dependencies]
 logger.workspace = true

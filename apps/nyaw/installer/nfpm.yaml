@@ -9,8 +9,8 @@ section: utils
 maintainer: nekochanfood
 description: VR overlay application
 homepage: https://github.com/nekochanfood/nyaw
-# 追加許可は LICENSE-EXCEPTION、名前とロゴの利用条件は LICENSE-BRAND
-license: GPL-3.0-or-later
+# 対象の範囲は LICENSE-MPL、名前とロゴの利用条件は LICENSE-BRAND
+license: MPL-2.0
 umask: 0o022
 
 contents:
@@ -30,10 +30,8 @@ contents:
     dst: /usr/share/applications/nyaw.desktop
   - src: ./nyaw.svg
     dst: /usr/share/icons/hicolor/scalable/apps/nyaw.svg
-  - src: ./LICENSE-GPL
-    dst: /usr/share/doc/nyaw/LICENSE-GPL
-  - src: ./LICENSE-EXCEPTION
-    dst: /usr/share/doc/nyaw/LICENSE-EXCEPTION
+  - src: ./LICENSE-MPL
+    dst: /usr/share/doc/nyaw/LICENSE-MPL
   - src: ./LICENSE-BRAND
     dst: /usr/share/doc/nyaw/LICENSE-BRAND
   - src: ./LICENSE-MIT

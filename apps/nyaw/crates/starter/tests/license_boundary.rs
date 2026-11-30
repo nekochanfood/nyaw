@@ -1,5 +1,5 @@
-//! `MIT OR Apache-2.0` のクレートが `GPL-3.0-or-later` のクレートに依存しないことを、ワークスペース全体で検査する。
-//! 依存すると、そのクレートを利用するアプリにも GPL の条件が及ぶ。
+//! `MIT OR Apache-2.0` のクレートが `MPL-2.0` のクレートに依存しないことを、ワークスペース全体で検査する。
+//! 依存すると、そのクレートを利用するアプリにも MPL の条件が及ぶ。
 // cargo metadata を実行するため、プロセスの起動の制限（clippy.toml）を外す。
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
@@ -9,7 +9,7 @@ use std::process::Command;
 use serde_json::Value;
 
 const PERMISSIVE: &str = "MIT OR Apache-2.0";
-const COPYLEFT: &str = "GPL-3.0-or-later";
+const COPYLEFT: &str = "MPL-2.0";
 
 struct Package {
     license: String,

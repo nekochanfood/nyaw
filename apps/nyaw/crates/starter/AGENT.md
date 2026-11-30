@@ -15,7 +15,7 @@
 | パネルの起動仕様（`panels::PanelSpec`） | `spec()`。起動したときの目の前に 1 枚開く。 |
 | アプリの動作（`panels::Shell`） | `Starter`。パネルの背景と文字の色だけを指定する。 |
 
-起動の手順は、`os::set_app`、ロガーの初期化、`Kernel::boot`、`panels::run_shell` の順である。書体、効果音、ナビゲーションバー、設定の保存が必要になれば、`Shell` のメソッドと設定のテーブルを追加する（[`panels`](../panels/AGENT.md)）。nyaw の実装（[`ui`](../ui/AGENT.md)）は GPL-3.0-or-later であり、複製して利用する場合は、その条件に従う。
+起動の手順は、`os::set_app`、ロガーの初期化、`Kernel::boot`、`panels::run_shell` の順である。書体、効果音、ナビゲーションバー、設定の保存が必要になれば、`Shell` のメソッドと設定のテーブルを追加する（[`panels`](../panels/AGENT.md)）。nyaw の実装（[`ui`](../ui/AGENT.md)）は MPL-2.0 であり、複製して利用する場合は、その条件に従う。
 
 ## 実行
 
@@ -27,4 +27,4 @@ cargo run -p starter -- --novr    # デスクトップのエミュレーター�
 ## テスト手法
 
 - **画面の操作 (`tests/app.rs`)**: [`testkit`](../testkit/AGENT.md) のキットでボタンを操作する。
-- **ライセンスの境界 (`tests/license_boundary.rs`)**: ワークスペース全体を対象に、`MIT OR Apache-2.0` のクレートが `GPL-3.0-or-later` のクレートに依存しないこと（開発用の依存を含む）、すべてのクレートがどちらかのライセンスを指定していること、アプリを作るためのクレートが MIT のままであることを検査する。CI の `cargo test` で実行される。
+- **ライセンスの境界 (`tests/license_boundary.rs`)**: ワークスペース全体を対象に、`MIT OR Apache-2.0` のクレートが `MPL-2.0` のクレートに依存しないこと（開発用の依存を含む）、すべてのクレートがどちらかのライセンスを指定していること、アプリを作るためのクレートが MIT のままであることを検査する。CI の `cargo test` で実行される。

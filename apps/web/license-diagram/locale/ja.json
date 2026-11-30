@@ -1,25 +1,24 @@
 {
   "title": "nyaw のライセンス",
   "uses": "基盤を利用",
-  "excluded": "以下は GPL と MIT OR Apache-2.0 の対象外",
+  "excluded": "以下は MPL と MIT OR Apache-2.0 の対象外",
   "more": "{name} など",
   "kind": {
     "allowed": "許可",
     "required": "条件",
-    "restricted": "要許可",
-    "note": "補足"
+    "restricted": "要許可"
   },
   "description": {
     "section": "{licence}（{subject}。{targets}）{rules}",
     "separator": "、",
     "rule": "{kind}: {text}。"
   },
-  "gpl": {
+  "mpl": {
     "subject": "アプリとウェブサイト",
     "app": "apps/nyaw",
     "use": "利用、|改変、|再配布は|自由です",
-    "source": "配布するときは、|ソースコードを|同じライセンスで|提供してください",
-    "permission": "Steam Audio などと|結合するための|追加許可があります"
+    "separate": "別のファイルに|追加するコードは、|非公開にも|できます",
+    "source": "配布するときは、|MPL のファイルの|ソースコードを、|改変を含めて|同じライセンスで|提供してください"
   },
   "permissive": {
     "subject": "再利用できる基盤",

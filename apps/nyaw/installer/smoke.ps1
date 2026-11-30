@@ -29,7 +29,7 @@ Invoke-Checked $setup[0].FullName @(
     "/DIR=`"$app`"", "/LOG=`"$(Join-Path $work 'setup.log')`""
 )
 $files = 'nyaw.exe', 'phonon.dll', 'steamaudio-THIRDPARTY.md',
-    'LICENSE-GPL', 'LICENSE-EXCEPTION', 'LICENSE-BRAND', 'LICENSE-MIT', 'LICENSE-APACHE'
+    'LICENSE-MPL', 'LICENSE-BRAND', 'LICENSE-MIT', 'LICENSE-APACHE'
 foreach ($file in $files) {
     if (-not (Test-Path (Join-Path $app $file))) { throw "$file was not installed" }
 }
