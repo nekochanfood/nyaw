@@ -64,7 +64,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 ## 見た目
 
-- 本文の書体は Inter を指定し（`src/styles.css` の `--font-sans`）、サイトからは配信しない。等幅は 0xProto（OFL）で、アプリの `fonts/` のファイルを配信する（`--font-mono`）。
+- 本文の書体は Inter を優先し、後ろに言語ごとの標準の書体を並べる（`src/styles.css` の `--font-sans`）。サイトからは配信しない。等幅は 0xProto（OFL）で、アプリの `fonts/` のファイルを配信する（`--font-mono`）。
 - 色は Catppuccin（ライトは Latte、ダークはロゴと同じ Frappé）。`src/styles.css` の `--ctp-*` に使う色だけを置き、ページの役割（`card`、`frame`、`neutral-text` など）に割り当てる。アクセントは Lavender（`ctp-lavender`）を小さな面積に置く。遷移の進み具合の線は Blue（`ctp-blue`）にする。
 - テーマは保存したもの（`localStorage`）か OS の設定に従う。`src/theme.ts` の `themeScript` が描画の前に `<html data-theme>` を付ける。切り替えは画面全体のクロスフェード（View Transitions API）で見せ、要素ごとの色のトランジションは使わない（継承した色の補間が毎フレーム作り直され、文字やアイコンがチカチカする）。
 - 角はスーパーエリプス（`corner-shape`）。対応するブラウザでは、トークンの角丸に `--corner-scale` を掛けて広げる。中に項目を並べるパネルは、外側の半径を「中の半径＋余白」にして角を同心にする。
