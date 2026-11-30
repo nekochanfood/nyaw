@@ -133,7 +133,7 @@ function Outline({ headings, reading }: { headings: Heading[]; reading: Reading 
             className={cx(
               panelClass,
               popupRadiusClass,
-              "max-h-(--available-height) w-[min(22rem,var(--available-width))] overflow-y-auto px-4 py-2 outline-none",
+              "max-h-(--available-height) w-max max-w-[min(22rem,var(--available-width))] min-w-48 overflow-y-auto px-4 py-2 outline-none",
             )}
           >
             <Popover.Title className="sr-only">{t("toc")}</Popover.Title>
