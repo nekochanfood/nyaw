@@ -31,21 +31,21 @@ async function openCategory(list: ReturnType<Page["locator"]>, name: string) {
   await expect(category).toHaveAttribute("aria-expanded", "true");
 }
 
-/** 開いたページ一覧は、スクロールしていても画面の右端に、帯の太さの余白を空けて出て、ヘッダーより手前になる */
+/** 開いたページ一覧は、スクロールしていても画面の左端に、帯の太さの余白を空けて出て、ヘッダーより手前になる */
 async function expectSheetOnTop(page: Page) {
   const sheet = page.getByRole("dialog");
-  const { width, height } = page.viewportSize()!;
+  const { height } = page.viewportSize()!;
   // 横からの入場が終わるまで待つ
   await expect
     .poll(async () => {
       const box = await sheet.boundingBox();
-      return box && [box.y, box.y + box.height, box.x + box.width].map(Math.round);
+      return box && [box.y, box.y + box.height, box.x].map(Math.round);
     })
-    .toEqual([8, height - 8, width - 8]);
+    .toEqual([8, height - 8, 8]);
   // ヘッダーの高さにある点で、いちばん手前の要素が一覧の中にある
   const onTop = await sheet.evaluate((el) => {
     const box = el.getBoundingClientRect();
-    return el.contains(document.elementFromPoint(box.right - 32, 32));
+    return el.contains(document.elementFromPoint(box.left + 32, 32));
   });
   expect(onTop).toBe(true);
 }
