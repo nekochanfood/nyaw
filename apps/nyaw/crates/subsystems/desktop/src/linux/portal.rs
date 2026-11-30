@@ -1,5 +1,6 @@
 //! xdg-desktop-portal（KDE Plasma、GNOME など）: ScreenCast と RemoteDesktop を 1 つのセッションで開き、確認画面で
-//! 選ばれたモニターを PipeWire で受け取る。入力は RemoteDesktop の Notify* で送る。
+//! 選ばれたモニターを PipeWire で受け取る。入力は RemoteDesktop の `ConnectToEIS` で得た接続に libei で送る
+//! （[`eis`](super::eis)）。接続できないポータルでは、RemoteDesktop の Notify* で送る。
 //! セッションはプロセスで 1 つを共有し、全モニターを一度に選ばせる（確認画面はモニターの数ではなく 1 回だけ出る）。
 //! 選択は復元用のトークンで保存し、次回からは確認画面を出さずに同じモニターを共有する。
 
@@ -22,9 +23,12 @@ use ashpd::desktop::{
     },
 };
 use ashpd::enumflags2::BitFlags;
+use reis::event::DeviceCapability;
 
 use super::{
-    Button, Error, Frame, ImportFormats, Inject, Pointer, Source, Touch, Wake, pipewire, wayland,
+    Button, Error, Frame, ImportFormats, Inject, Pointer, Source, Touch, Wake,
+    eis::{self, Eis},
+    pipewire, wayland,
 };
 
 impl From<ashpd::Error> for Error {
@@ -46,6 +50,8 @@ enum Kind {
         pointer: bool,
         /// キーボードの操作が許可された（OS キーボード。[`Portal::send_keys`]）。
         keyboard: bool,
+        /// 入力を送る libei の接続。`None` なら Notify* で送る。
+        eis: Option<Eis>,
     },
     Cast(Session<Screencast>),
 }
@@ -188,12 +194,14 @@ impl Portal {
                 let pointer = selected.devices().contains(DeviceType::Pointer);
                 let keyboard = selected.devices().contains(DeviceType::Keyboard);
                 let streams = selected.streams().to_vec();
+                let eis = connect_eis(&portal, &session, pointer, keyboard).await;
                 (
                     Kind::Remote {
                         portal,
                         session,
                         pointer,
                         keyboard,
+                        eis,
                     },
                     streams,
                 )
@@ -268,22 +276,32 @@ impl Portal {
 
     /// キーを evdev のキーコードで送る（コンポジタの配列で解釈される）。
     pub fn keys(&self, keys: &[os::keyboard::KeyEvent]) -> std::io::Result<()> {
-        let (portal, session) = self.keyboard_session()?;
+        let (portal, session, eis) = self.keyboard_session()?;
         for key in keys {
-            pollster::block_on(portal.notify_keyboard_keycode(
-                session,
-                key.code.into(),
-                key_state(key.down),
-                Default::default(),
-            ))
-            .map_err(|e| std::io::Error::other(e.to_string()))?;
+            match eis {
+                Some(eis) => eis
+                    .key(key.code.into(), key.down)
+                    .map_err(|e| std::io::Error::other(e.to_string()))?,
+                None => pollster::block_on(portal.notify_keyboard_keycode(
+                    session,
+                    key.code.into(),
+                    key_state(key.down),
+                    Default::default(),
+                ))
+                .map_err(|e| std::io::Error::other(e.to_string()))?,
+            }
         }
         Ok(())
     }
 
     /// 配列に無い文字を keysym で送る（コンポジタが配列から探す。見つからなければ何も入力されない）。
+    /// libei には keysym を送る手段が無いため、libei で接続している場合は送らない。
     pub fn keysym(&self, keysym: u32) -> std::io::Result<()> {
-        let (portal, session) = self.keyboard_session()?;
+        let (portal, session, eis) = self.keyboard_session()?;
+        if eis.is_some() {
+            logger::warn!("a character is not on the keyboard layout and was not typed");
+            return Ok(());
+        }
         for down in [true, false] {
             pollster::block_on(portal.notify_keyboard_keysym(
                 session,
@@ -296,19 +314,57 @@ impl Portal {
         Ok(())
     }
 
-    fn keyboard_session(&self) -> std::io::Result<(&RemoteDesktop, &Session<RemoteDesktop>)> {
+    fn keyboard_session(
+        &self,
+    ) -> std::io::Result<(&RemoteDesktop, &Session<RemoteDesktop>, Option<&Eis>)> {
         match &self.kind {
             Kind::Remote {
                 portal,
                 session,
                 keyboard: true,
+                eis,
                 ..
-            } => Ok((portal, session)),
+            } => Ok((portal, session, eis.as_ref())),
             _ => Err(std::io::Error::other(
                 "the desktop portal did not allow the keyboard",
             )),
         }
     }
+}
+
+/// 許可された操作の libei の接続。接続できなければ `None`（Notify* で送る）。
+async fn connect_eis(
+    portal: &RemoteDesktop,
+    session: &Session<RemoteDesktop>,
+    pointer: bool,
+    keyboard: bool,
+) -> Option<Eis> {
+    let mut wanted = Vec::new();
+    if pointer {
+        wanted.extend([
+            DeviceCapability::PointerAbsolute,
+            DeviceCapability::Button,
+            DeviceCapability::Scroll,
+        ]);
+    }
+    if keyboard {
+        wanted.push(DeviceCapability::Keyboard);
+    }
+    if wanted.is_empty() {
+        return None;
+    }
+    let connected = match portal.connect_to_eis(session, Default::default()).await {
+        Ok(fd) => Eis::connect(fd, &wanted),
+        Err(e) => Err(e.into()),
+    };
+    connected
+        .inspect_err(|error| {
+            logger::warn!(
+                "cannot connect to libei; input is sent through the portal",
+                error = error
+            )
+        })
+        .ok()
 }
 
 fn key_state(down: bool) -> KeyState {
@@ -334,6 +390,10 @@ impl Drop for Portal {
 pub(super) struct Capture {
     portal: Arc<Portal>,
     node: u32,
+    /// ストリームと libei の領域を対応付ける ID。
+    mapping_id: Option<String>,
+    /// モニターの左上の位置（論理座標）。
+    origin: (i32, i32),
     /// ストリームの論理座標系での大きさ（入力の座標の範囲）。
     size: Option<(i32, i32)>,
     stream: pipewire::Stream,
@@ -353,22 +413,26 @@ impl Capture {
             .ok_or_else(|| Error(crate::failure::NOT_SHARED.into()))?;
         let node = stream.pipe_wire_node_id();
         let size = stream.size();
+        let mapping_id = stream.mapping_id().map(str::to_owned);
         let fd = pollster::block_on(portal.remote())?;
         let stream = pipewire::Stream::open(fd, node, wake, import)?;
         Ok(Self {
             portal,
             node,
+            mapping_id,
+            origin: (output.logical.0, output.logical.1),
             size,
             stream,
             pointer: Pointer::default(),
         })
     }
 
-    fn inject(&self) -> Option<Notify<'_>> {
+    fn inject(&self) -> Option<Box<dyn Inject + '_>> {
         let Kind::Remote {
             portal,
             session,
             pointer: true,
+            eis,
             ..
         } = &self.portal.kind
         else {
@@ -377,11 +441,21 @@ impl Capture {
         let size = self
             .size
             .or_else(|| self.stream.size().map(|(w, h)| (w as i32, h as i32)))?;
-        Some(Notify {
-            portal,
-            session,
-            node: self.node,
-            size,
+        Some(match eis {
+            Some(eis) => Box::new(Libei {
+                eis,
+                target: eis::Target {
+                    mapping_id: self.mapping_id.as_deref(),
+                    origin: self.origin,
+                },
+                size,
+            }),
+            None => Box::new(Notify {
+                portal,
+                session,
+                node: self.node,
+                size,
+            }),
         })
     }
 }
@@ -410,7 +484,7 @@ impl super::Session for Capture {
     fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
         let mut pointer = std::mem::take(&mut self.pointer);
         let result = match self.inject() {
-            Some(mut out) => pointer.send(&mut out, touch, button),
+            Some(mut out) => pointer.send(out.as_mut(), touch, button),
             None => Ok(()),
         };
         self.pointer = pointer;
@@ -420,7 +494,7 @@ impl super::Session for Capture {
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
         let mut pointer = std::mem::take(&mut self.pointer);
         let result = match self.inject() {
-            Some(mut out) => pointer.scroll(&mut out, x, y, dx, dy),
+            Some(mut out) => pointer.scroll(out.as_mut(), x, y, dx, dy),
             None => Ok(()),
         };
         self.pointer = pointer;
@@ -432,9 +506,40 @@ impl Drop for Capture {
     fn drop(&mut self) {
         let mut pointer = std::mem::take(&mut self.pointer);
         if let Some(mut out) = self.inject() {
-            pointer.release(&mut out);
+            pointer.release(out.as_mut());
         }
     }
+}
+
+/// libei で送る。
+struct Libei<'a> {
+    eis: &'a Eis,
+    target: eis::Target<'a>,
+    size: (i32, i32),
+}
+
+impl Inject for Libei<'_> {
+    fn motion(&mut self, x: f32, y: f32) -> Result<(), Error> {
+        let (x, y) = logical_pixel(x, y, self.size);
+        self.eis.motion(&self.target, x, y)
+    }
+
+    fn press(&mut self, button: Button, down: bool) -> Result<(), Error> {
+        self.eis.button(button, down)
+    }
+
+    fn wheel(&mut self, vertical: i32, horizontal: i32) -> Result<(), Error> {
+        self.eis.wheel(vertical, horizontal)
+    }
+}
+
+/// 0〜1 の座標を、ストリームの論理座標の画素の位置にする。他の表示サーバーと同じく画素に丸める
+/// （小数のまま送ると KWin が切り捨て、1 画素手前に置く）。
+fn logical_pixel(x: f32, y: f32, (w, h): (i32, i32)) -> (f32, f32) {
+    (
+        super::pixel(x, w.max(0) as u32) as f32,
+        super::pixel(y, h.max(0) as u32) as f32,
+    )
 }
 
 /// RemoteDesktop の Notify* で送る。座標はストリームの論理座標系（左上原点）。
@@ -446,7 +551,7 @@ struct Notify<'a> {
 }
 
 /// evdev のボタン番号（linux/input-event-codes.h）。
-fn evdev_button(button: Button) -> i32 {
+pub(super) fn evdev_button(button: Button) -> i32 {
     match button {
         Button::Left => 0x110,
         Button::Right => 0x111,
@@ -456,15 +561,12 @@ fn evdev_button(button: Button) -> i32 {
 
 impl Inject for Notify<'_> {
     fn motion(&mut self, x: f32, y: f32) -> Result<(), Error> {
-        // 他の表示サーバーと同じく画素に丸めて送る（小数のまま送ると KWin が切り捨て、1 画素手前に置く）。
-        let (w, h) = self.size;
-        let px = f64::from(super::pixel(x, w.max(0) as u32));
-        let py = f64::from(super::pixel(y, h.max(0) as u32));
+        let (px, py) = logical_pixel(x, y, self.size);
         pollster::block_on(self.portal.notify_pointer_motion_absolute(
             self.session,
             self.node,
-            px,
-            py,
+            px.into(),
+            py.into(),
             Default::default(),
         ))?;
         Ok(())

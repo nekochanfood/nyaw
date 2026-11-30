@@ -46,12 +46,13 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 |---|---|---|---|---|
 | X11 | `WAYLAND_DISPLAY` が無く `DISPLAY` がある | RandR のモニターを MIT-SHM（memfd の共有メモリ）で取り込む。XDamage で変化を待つ | XTest | XTest |
 | wlroots 系（sway、Hyprland、niri、ShojiWM など） | `ext_image_copy_capture_manager_v1` か `zwlr_screencopy_manager_v1` を提供する | 後継の ext-image-copy-capture-v1 を主に使い、無ければ wlr-screencopy（`copy_with_damage`）で wl_shm へ写させる | wlr の仮想ポインタ（出力に結び付け、画素の中心を指す） | zwp_virtual_keyboard_v1 |
-| その他の Wayland（KDE Plasma、GNOME） | 上のどちらでもない | xdg-desktop-portal の ScreenCast と PipeWire | portal の RemoteDesktop | portal の RemoteDesktop |
+| その他の Wayland（KDE Plasma、GNOME） | 上のどちらでもない | xdg-desktop-portal の ScreenCast と PipeWire | portal の RemoteDesktop（libei） | portal の RemoteDesktop（libei） |
 
 - **画像の受け渡し**: `Stream::start_with` にランタイムが取り込める形式（`pixels::ImportFormats`）を渡すと、表示サーバーの画像を CPU で並べ替えずに `Pixels::External`（`pixels::ExternalImage`）として渡す。PipeWire ではランタイムの GPU が取り込める DRM 修飾子で DMA-BUF を交渉し、共有メモリ（XSHM、wl_shm、memfd）はページ境界に揃えて確保する。ランタイムが画像を手放すと、バッファは表示サーバーへ返る。取り込めない場合（novr など）は、従来どおり RGBA に並べ替えて渡す。
 - **取り込みに失敗した場合**: ランタイムが貸し出した画像を取り込めなければ、カーネルは `Stream::reject_external` を呼ぶ。ワーカーは画像を貸し出さない指定で取り込み先を開き直し、以後は RGBA で渡す。PipeWire の DMA-BUF は CPU から読めないため、形式の交渉からやり直す必要があり、どの方式も開き直しで統一する。前の取り込みは次を開いてから閉じるので、portal のセッションは維持される。ランタイム側の取り込みは [`../vr/AGENT.md`](../vr/AGENT.md) を参照する。
 - **portal のセッションの共有**: portal はプロセスで 1 つのセッションを開き、全モニターと、ポインタ・キーボードの操作をまとめて許可させる。そのため、確認画面はモニターの数によらず 1 回だけ表示される。選択は `os::data_dir` の `screencast-token` に保存し、次回からは確認画面を出さずに復元する。モニターと PipeWire のストリームは、Wayland の出力の論理座標で対応付ける。
 - **許可待ちの表示（`Status::Permission`）**: portal の開始の要求が 0.4 秒以内に返らない場合、確認画面が表示されているとみなし、許可待ちを報告する。保存した選択を復元できる場合は数十 ms で返るため、この表示は出ない。同じセッションを待っている他の配信も許可待ちを報告する。開始の要求は確認画面の応答を待つため、許可されれば再試行の操作なしに配信が始まる。拒否された場合は `Reason::Denied` で失敗し、モニターが選ばれなかった場合は `Reason::NotShared` で失敗する。
+- **portal の入力の送信**: RemoteDesktop の `ConnectToEIS` で得た接続に、libei（EI プロトコル。`src/linux/eis.rs`）で送る。KDE Plasma 6.8.3 の `NotifyPointerAxisDiscrete` は、ノッチ数を換算せずに連続スクロールの量として送るため、アプリには 1 ノッチが量 1（ホイールの 1 ノッチは 15）で届く。EI ではノッチを 120 を単位とする値で送る。`ConnectToEIS` を呼んだセッションでは Notify* を呼べないため、ポインタとキーボードも同じ接続で送る。接続できないポータルでは Notify* で送る。ポインタの移動先は、ストリームの `mapping_id` と一致する EI の領域で決め、一致する領域が無ければモニターの論理座標で決める。コンポジタが装置を停止している間の入力は捨てる。
 - **ポインタの座標**: 0〜1 の座標は画素に丸めて送る（KWin は小数の座標を切り捨てるため、丸めずに送ると 1 画素手前に置かれる）。
 - **カーソルと位置**: X11 は XFixes でカーソルの画像を、QueryPointer で位置を読む。portal はカーソルを映像に含めないメタデータモードを選び、PipeWire のメタデータから画像・ホットスポット・位置を読む。wlroots 系では、後継の ext-image-copy-capture のカーソル用セッションから画像・ホットスポット・位置を受け取る。wlr-screencopy にはカーソルの画像を取得する手段がないため、取得せず、パネルには nyaw の通常のポインタを表示する（応急処置。ポインタの画像を無理に取得して置き換えることはしない）。後継でもカーソルの画像が届くまでは同様に nyaw のポインタを表示する。
 - **後継の取り込みの扱い**: 後継で開始してから 2 秒以内に最初の画面が届かず、wlr-screencopy もある場合は、wlr-screencopy に切り替える。`NYAW_SCREENCOPY=wlr` を指定すると、後継があっても wlr-screencopy を使う（検証用）。コンポジタごとに次の違いがあり、いずれも許容している。
@@ -61,7 +62,7 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 - **OS キーボード**: Linux で OS へキーを送るには表示サーバーとの接続（portal では画面の配信と同じセッション）が要る。そのため本サブシステムが `os::keyboard::Host` を実装し、カーネルは `desktop::os_keyboard()` で監視役を作る。キーは evdev のキーコードで送り、文字列は次のように送る。
   - X11: 配列にある文字はそのキーで送り（必要なら Shift を付ける）、配列にない文字は空きのキーコードに割り当てて送る。割り当てはキーボードを閉じるまで残す。
   - wlroots: 文字ごとに 1 キーを割り当てた配列に差し替えて送り、送り終えたらコンポジタの配列に戻す。仮想キーボードは修飾キーを押しても修飾子が変わらないため、修飾子も送る。
-  - portal: KWin の NotifyKeyboardKeysym は Shift などの段を付けずにキーを押す。そのため、コンポジタの配列（wl_keyboard.keymap を xkbcommon で解釈したもの）から文字のキーと段を引き、キーコードで送る。配列にない文字だけを keysym で送るが、コンポジタが配列から見つけられない文字は入力されない。
+  - portal: KWin の NotifyKeyboardKeysym は Shift などの段を付けずにキーを押す。そのため、コンポジタの配列（wl_keyboard.keymap を xkbcommon で解釈したもの）から文字のキーと段を引き、キーコードで送る。libei には keysym を送る手段が無いため、配列にない文字は入力せず、ログに警告を残す。Notify* で送るポータルでは keysym で送るが、コンポジタが配列から見つけられない文字は入力されない。
 
 - **OS キーボードの配列**: カーネルは、仮想キーボードの配列が OS の配列と同じ場合にキーコードを送り、異なる場合は文字列を送る。そのため、報告する配列はキーコードを解釈する側の配列にする。Wayland では、コンポジタの配列（wl_keyboard.keymap）の最初の配列の表示名を、`keyboard` の配列データベースで名前とバリアントに対応付ける。対応する配列が無い場合と X11 では、`os::keyboard::detect_layout` を使う。配列の検出は一度だけ行うため、起動後に配列の設定を変えた場合は nyaw を再起動する。
 - **OS キーボードの接続の失敗**: X11 と wlroots 系では、5 秒以上の間隔を空けて接続し直す。portal では、確認画面を繰り返し表示しないよう、セッションを開くのは最初の 1 回だけにする。失敗した後は、画面の配信が開いたセッションがキーボードを許可されていれば、そのセッションを使う。

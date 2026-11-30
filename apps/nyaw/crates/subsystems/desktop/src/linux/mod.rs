@@ -3,6 +3,7 @@
 //! 取り込んだ画像は、ランタイムが取り込める限り CPU で並べ替えずに GPU へ渡す（`pixels::ExternalImage`）。
 
 pub(super) mod apps;
+mod eis;
 mod keyboard;
 mod pipewire;
 mod portal;
