@@ -455,6 +455,8 @@ pub struct Overlay {
     /// 前 tick の時刻と経過秒数（[`TICK_MIN`]〜[`TICK_MAX`] にクランプ）。
     last_tick: Option<Instant>,
     dt: f32,
+    /// この tick のスティックのスクロール量の倍率。
+    scroll_scale: f32,
     /// ドックスロット: 持ち主と上端に立てる角度（[`Overlay::set_dock_slot`]）。
     dock_slot: Option<(PanelId, f32)>,
     /// アンドック（`false`）・ドック（`true`）されたパネル（[`Overlay::take_dock_changes`] で取得）。

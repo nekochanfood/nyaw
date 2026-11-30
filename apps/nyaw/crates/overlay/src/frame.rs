@@ -14,6 +14,17 @@ pub(crate) const TICK_MIN: f32 = 1.0 / 120.0;
 
 pub(crate) const TICK_MAX: f32 = 1.0 / 30.0;
 
+/// スティックのスクロール量の基準の周期（Hz）。スティックを倒しきると、この回数の行を 1 秒間に送る。
+const SCROLL_RATE: f32 = 90.0;
+
+/// この tick で送るスティックのスクロール量の倍率。tick の回数によらず、1 秒間の量を同じにする。`elapsed` が
+/// `None`（最初の tick と、実時間で進まないランタイム）なら基準の 1 フレーム分。上限は、止まった後に大きく飛ばない
+/// ための [`TICK_MAX`]（30 fps を下回る間は遅くなる）。下限は設けない（[`TICK_MIN`] を使うと、120 Hz を超える画面で
+/// 速くなる）。
+fn scroll_scale(elapsed: Option<f32>) -> f32 {
+    elapsed.map_or(1.0, |s| s.min(TICK_MAX) * SCROLL_RATE)
+}
+
 /// RGBA の画素のバイト数が画像の大きさと一致しなければ panic する。閉じたパネルへの送信でも検査する。
 fn assert_rgba_len(width: u32, height: u32, len: usize) {
     assert_eq!(
@@ -156,10 +167,9 @@ impl Overlay {
         self.animate(vr, now);
         self.present
             .retain(|&id| !self.panels[id].surface.released());
-        self.dt = self
-            .last_tick
-            .map_or(TICK_MIN, |t| (now - t).as_secs_f32())
-            .clamp(TICK_MIN, TICK_MAX);
+        let elapsed = self.last_tick.map(|t| (now - t).as_secs_f32());
+        self.dt = elapsed.unwrap_or(TICK_MIN).clamp(TICK_MIN, TICK_MAX);
+        self.scroll_scale = scroll_scale(elapsed.filter(|_| vr.realtime()));
         self.last_tick = Some(now);
         self.quit = frame.quit;
         self.hmd = frame.hmd;
