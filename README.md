@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/animations/logo-full/logo-full-light.webp" alt="nyaw" width="540">
+  <a href="https://nyaw.chanfoo.net"><img src="assets/animations/logo-full/logo-full-light.webp" alt="nyaw" width="540"></a>
 </div>
 
 <p align="center"><b>シンプルな VR オーバーレイアプリ</b>🐈</p>
