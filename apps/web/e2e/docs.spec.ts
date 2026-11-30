@@ -756,6 +756,23 @@ test("fumadocs-ui の半透明の指定は使わない", async ({ page, isMobile
     await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "rgb(239, 241, 245)");
 });
 
+test("狭い画面のページ一覧は、描画の重いぼかしを使わない", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "ページ一覧のボタンは狭い画面だけに出る");
+  await gotoStill(page, "/en/docs/building");
+  await openPageList(page, true);
+  const blurred = await page.evaluate(() =>
+    [...document.querySelectorAll("[data-base-ui-portal] *")]
+      .filter((el) => {
+        const style = getComputedStyle(el);
+        return [style.backdropFilter, style.filter, style.boxShadow].some(
+          (value) => value && value !== "none",
+        );
+      })
+      .map((el) => el.outerHTML.slice(0, 120)),
+  );
+  expect(blurred).toEqual([]);
+});
+
 test("幅の狭い画面では、帯のボタンから見出しの一覧を開き、読んでいる見出しを示す", async ({
   page,
 }) => {
