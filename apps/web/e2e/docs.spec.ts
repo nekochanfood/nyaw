@@ -146,7 +146,7 @@ test("fumadocs-ui の部品の文言は、ページの言語で出る", async ({
   if (isMobile) {
     await expect(page.getByRole("button", { name: "ページ一覧" })).toBeVisible();
   } else {
-    await expect(page.getByRole("heading", { name: "このページの内容" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "目次" })).toBeVisible();
   }
 });
 
@@ -840,11 +840,11 @@ test("幅の狭い画面では、帯のボタンから見出しの一覧を開�
   await page.setViewportSize({ width: 900, height: 700 });
   await gotoStill(page, "/ja/docs/building");
   const trigger = page.locator("[data-outline-trigger]");
-  await expect(trigger).toHaveText("このページの内容");
+  await expect(trigger).toHaveText("目次");
   const ringX = async () => (await trigger.locator("svg").first().boundingBox())!.x;
   const before = await ringX();
   await trigger.click();
-  const outline = page.getByRole("dialog", { name: "このページの内容" });
+  const outline = page.getByRole("dialog", { name: "目次" });
   await expect(outline.getByRole("listitem")).toHaveCount(7);
   // 帯の一覧は、点を右に置き、見出しを右にそろえる
   const item = outline.getByRole("listitem").first();
@@ -857,22 +857,35 @@ test("幅の狭い画面では、帯のボタンから見出しの一覧を開�
   await expect
     .poll(async () => (await outline.boundingBox())!.x)
     .toBeGreaterThanOrEqual(sidebar.x + sidebar.width);
+  // ボタンの名前と輪は、一覧の見出し（いちばん浅い階層）と点に X 座標をそろえる
+  const centre = (box: { x: number; width: number }) => box.x + box.width / 2;
+  await expect
+    .poll(async () => {
+      const ring = (await trigger.locator("svg").boundingBox())!;
+      const label = (await trigger.getByText("目次").boundingBox())!;
+      const text = await item.getByRole("link").evaluate((el) => {
+        return el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
+      });
+      const point = (await item.locator("a[aria-hidden]").boundingBox())!;
+      return Math.max(
+        Math.abs(centre(ring) - centre(point)),
+        Math.abs(label.x + label.width - text),
+      );
+    })
+    .toBeLessThanOrEqual(0.5);
   await outline.getByRole("link", { name: "ビルドと起動" }).click();
   await expect(page).toHaveURL(/#/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(trigger).toContainText("ビルドと起動");
   // 前の名前は、押し出したら残さない
-  await expect(trigger).toHaveText("このページの内容: ビルドと起動");
-  // 幅が変わる名前を左端に置き、進み具合の輪と矢印はその右に並べる
-  const [name, ring, caret] = await Promise.all(
-    [
-      trigger.getByText("ビルドと起動"),
-      trigger.locator("svg").nth(0),
-      trigger.locator("svg").nth(1),
-    ].map(async (part) => (await part.boundingBox())!),
+  await expect(trigger).toHaveText("目次: ビルドと起動");
+  // 幅が変わる名前を左端に置き、進み具合の輪はその右に置く
+  const [name, ring] = await Promise.all(
+    [trigger.getByText("ビルドと起動"), trigger.locator("svg")].map(
+      async (part) => (await part.boundingBox())!,
+    ),
   );
   expect(ring!.x).toBeGreaterThanOrEqual(name!.x + name!.width);
-  expect(caret!.x).toBeGreaterThanOrEqual(ring!.x + ring!.width);
   // 帯の右端に置くので、名前の幅が変わっても輪は動かない
   expect(Math.abs((await ringX()) - before)).toBeLessThanOrEqual(1);
   assertNoErrors();

@@ -62,12 +62,15 @@ export function textClass(variant: keyof typeof TEXT_VARIANTS, className?: strin
 export const panelClass =
   "bg-card text-neutral-text border border-neutral-border-subtle shadow-[0_0_32px_var(--popup-shadow)]";
 
+/** ポップアップの角丸。項目の半径（lg）に、メニューの余白を足した値 */
+export const popupRadiusClass = "rounded-[calc(var(--radius-lg)+--spacing(1))]";
+
 /**
  * 中に項目を並べるパネルの角丸と余白。外側の半径を「項目の半径（lg）＋余白」にして、内外の角を同心にする。
  * 中の項目は rounded-lg にする。
  */
 export const POPUP_INSET = {
-  menu: "p-1 rounded-[calc(var(--radius-lg)+--spacing(1))]",
+  menu: `p-1 ${popupRadiusClass}`,
 } as const;
 
 /** メニューの項目。ホバーでもキーボードでも data-highlighted で同じ面が出る */
