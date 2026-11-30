@@ -269,3 +269,13 @@ fn veil_darkens_the_space_behind_the_panels_while_its_panel_is_open() {
     assert_eq!(veil(&vr).alpha, 0.0);
     assert!(!veil(&vr).visible);
 }
+
+#[test]
+fn the_stick_scrolls_the_same_amount_per_second_at_any_frame_rate() {
+    for hz in [45, 72, 90, 120, 144] {
+        let total: f32 = (0..hz).map(|_| scroll_scale(Some(1.0 / hz as f32))).sum();
+        assert!((total - SCROLL_RATE).abs() < 0.01, "{hz} Hz: {total}");
+    }
+    assert_eq!(scroll_scale(None), 1.0);
+    assert_eq!(scroll_scale(Some(10.0)), TICK_MAX * SCROLL_RATE);
+}

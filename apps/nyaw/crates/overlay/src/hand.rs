@@ -377,7 +377,7 @@ impl Overlay {
                 id,
                 PointerEvent::Scroll {
                     pos,
-                    delta: c.scroll,
+                    delta: c.scroll * self.scroll_scale,
                 },
             );
         }

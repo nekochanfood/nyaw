@@ -69,6 +69,10 @@ pub struct MockBackend {
 }
 
 impl VrBackend for MockBackend {
+    fn realtime(&self) -> bool {
+        false
+    }
+
     fn runtime(&self) -> Runtime {
         Runtime::OpenXr
     }

@@ -476,6 +476,11 @@ pub trait VrBackend {
     fn frame_interval(&self) -> Option<std::time::Duration> {
         None
     }
+    /// tick が実時間の周期で進むか。`false` なら、オーバーレイは経過時間によらず 1 tick を基準の 1 フレームとして
+    /// 扱う（テスト用の模擬ランタイム）。
+    fn realtime(&self) -> bool {
+        true
+    }
     /// 画面の表示周期。画面の配信は、これより短い間隔で取り込まない。分からなければ `None`。
     fn display_interval(&self) -> Option<std::time::Duration> {
         self.frame_interval()
@@ -571,6 +576,9 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     }
     fn frame_interval(&self) -> Option<std::time::Duration> {
         (**self).frame_interval()
+    }
+    fn realtime(&self) -> bool {
+        (**self).realtime()
     }
     fn display_interval(&self) -> Option<std::time::Duration> {
         (**self).display_interval()

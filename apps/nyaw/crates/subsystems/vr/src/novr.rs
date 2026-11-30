@@ -863,6 +863,11 @@ impl VrBackend for Emulator {
         Some(FRAME)
     }
 
+    /// ウィンドウが無ければ、poll は周期を待たない。
+    fn realtime(&self) -> bool {
+        !self.headless
+    }
+
     fn overlay_seen(&self, id: OverlayId) -> Option<bool> {
         Some(self.quads[id.0 as usize].seen)
     }
