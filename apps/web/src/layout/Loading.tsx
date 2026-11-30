@@ -23,6 +23,8 @@ export const useIntroPending = () => useContext(LoadingContext).intro;
 const SLIDE_MS = 800;
 /** 移り終えてから、ページのフェードインが終わるのを待つ上限（ms） */
 const SETTLE_LIMIT_MS = 2000;
+/** 再生し終えてから、置き場所の登録を待つ上限（ms） */
+const SLOT_LIMIT_MS = 5000;
 
 const easeInOutCubic = (u: number) => (u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2);
 
@@ -92,8 +94,12 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       await logo.play();
       if (cancelled) return;
 
+      // 置き場所は、ページのハイドレーションが終わってから登録される。React はこのハイドレーションを後回しにするので、
+      // 再生より遅れることがある。ここで done を変えると、まだなら React が先に済ませる
+      setDone(true);
+      const target = await waitIntroSlot(() => cancelled);
+      if (cancelled) return;
       // 再生中にほかのページへ移ると、置き場所がなくなる
-      const target = introSlotElement();
       if (!target) {
         await plain();
         logo.destroy();
@@ -101,7 +107,6 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       }
 
       release();
-      setDone(true);
       fade(screen, { backgroundColor: transparent(getComputedStyle(screen).backgroundColor) });
       await slide(logo.node, target, () => cancelled);
       if (!adoptIntroLogo(logo)) logo.destroy();
@@ -122,6 +127,26 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   return <LoadingContext.Provider value={{ done, intro }}>{children}</LoadingContext.Provider>;
+}
+
+/**
+ * ランディングページの置き場所が登録されるのを待って返す。ほかのページにいるとき（HTML に置き場所の静止画がない）と、
+ * SLOT_LIMIT_MS を超えたときは null
+ */
+function waitIntroSlot(cancelled: () => boolean) {
+  const begin = performance.now();
+  return new Promise<HTMLElement | null>((resolve) => {
+    const tick = () => {
+      const slot = introSlotElement();
+      const landing = document.querySelector("[data-intro-static]");
+      if (slot || !landing || cancelled() || performance.now() - begin >= SLOT_LIMIT_MS) {
+        resolve(slot);
+      } else {
+        requestAnimationFrame(tick);
+      }
+    };
+    tick();
+  });
 }
 
 /**
