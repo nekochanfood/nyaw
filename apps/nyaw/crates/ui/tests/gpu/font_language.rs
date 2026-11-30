@@ -74,7 +74,14 @@ pub fn main() {
             .unwrap();
         }
         out.set(true);
-        cx.quit();
+        // Linux drops a quit requested before the event loop runs, so quit from a task.
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(50))
+                .await;
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
     });
     assert!(done.get());
     println!("font_language: ok");
