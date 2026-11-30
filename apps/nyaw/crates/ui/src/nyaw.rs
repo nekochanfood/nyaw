@@ -31,7 +31,6 @@ impl Shell for Nyaw {
         let preferences = preferences::get(cx);
         // 文字サイズと太字化は GPUI 側（スレッド単位）に保持する。不整合があれば、設定未変更でも同期する。
         design::font::set_text(preferences.text_scale, preferences.bold_text, cx);
-        design::font::set_japanese(lang(preferences.language) == i18n::Lang::Ja, cx);
         if !changed {
             return false;
         }

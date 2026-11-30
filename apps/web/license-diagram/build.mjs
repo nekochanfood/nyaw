@@ -4,7 +4,7 @@
 
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
-import { canvas, setLanguage, textWidth, wrap } from "./svg.mjs";
+import { canvas, textWidth, wrap } from "./svg.mjs";
 import { loadTokens, theme } from "./theme.mjs";
 
 // ---- 内容 ----
@@ -241,7 +241,6 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT);
 for (const content of languages.map(locale)) {
   const { language, msg } = content;
-  setLanguage(language);
   for (const mode of ["light", "dark"]) {
     const view = canvas(theme(mode));
     const height = draw(view, content);

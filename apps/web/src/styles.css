@@ -2,29 +2,8 @@
 /* ドキュメントの部品（fumadocs-ui）のスタイル。下の dark の定義と色で上書きするので、先に読み込む */
 @import "fumadocs-ui/css/preset.css";
 @import "./tokens.css";
-/* 和文の書体。文字の範囲ごとに分割されていて、ブラウザはページで使う分だけを読み込む */
-@import "@fontsource/biz-udgothic/400.css";
-@import "@fontsource/biz-udgothic/700.css";
 
-/* 欧文と等幅の書体は、アプリが埋め込むファイルをそのまま配信する */
-@font-face {
-  font-family: "Manrope";
-  font-weight: 400;
-  font-display: swap;
-  src: url("../../nyaw/crates/design/fonts/Manrope-Regular.ttf") format("truetype");
-}
-@font-face {
-  font-family: "Manrope";
-  font-weight: 500;
-  font-display: swap;
-  src: url("../../nyaw/crates/design/fonts/Manrope-Medium.ttf") format("truetype");
-}
-@font-face {
-  font-family: "Manrope";
-  font-weight: 700;
-  font-display: swap;
-  src: url("../../nyaw/crates/design/fonts/Manrope-Bold.ttf") format("truetype");
-}
+/* 等幅の書体は、アプリが埋め込むファイルをそのまま配信する */
 @font-face {
   font-family: "0xProto";
   font-weight: 400;
@@ -113,19 +92,11 @@
   --color-ctp-blue: var(--ctp-blue);
   --color-ctp-surface2: var(--ctp-surface2);
   --color-ctp-mantle: var(--ctp-mantle);
-}
 
-/*
-  書体の優先順はアプリと同じ。英語のページは Manrope を優先して和文だけを BIZ UDGothic で、日本語のページは
-  欧文も BIZ UDGothic で描画する。等幅は言語によらず 0xProto を優先する。言語ごとに変数を上書きするので、
-  inline を付けず、ユーティリティにも変数を読ませる
-*/
-@theme {
-  --font-sans: "Manrope", "BIZ UDGothic", system-ui, sans-serif;
-  --font-mono: "0xProto", "BIZ UDGothic", ui-monospace, monospace;
-}
-:root:lang(ja) {
-  --font-sans: "BIZ UDGothic", "Manrope", system-ui, sans-serif;
+  --font-sans:
+    "Gen Interface JP", Inter, "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui,
+    sans-serif;
+  --font-mono: "0xProto", ui-monospace, monospace;
 }
 
 /*

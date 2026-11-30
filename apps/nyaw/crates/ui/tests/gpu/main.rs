@@ -11,7 +11,6 @@ mod anim_cost;
 mod common;
 mod dock_magnet;
 mod emoji;
-mod font_language;
 mod font_weights;
 mod gpu_capture;
 mod guide;
@@ -48,7 +47,6 @@ const CASES: &[Case] = &[
     ("anim_cost", || report(anim_cost::main)),
     ("dock_magnet", || report(dock_magnet::main)),
     ("emoji", || report(emoji::main)),
-    ("font_language", || report(font_language::main)),
     ("font_weights", || report(font_weights::main)),
     ("gpu_capture", || report(gpu_capture::main)),
     ("guide", || report(guide::main)),

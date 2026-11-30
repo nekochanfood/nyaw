@@ -47,7 +47,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 - 目次はサーバー関数（`src/docs/getDocsPage.ts`）が組み立て、本文はブラウザがページごとに読み込む。本文はルートの `loader` に加えて `head` でも読み込む。ハイドレーションでは `loader` がブラウザで実行されず、読み込みを待たないと、サーバーが描画した本文がいったん消える。
 - fumadocs-ui からは本文の配置と部品を使う。左の目次（`DocsNav.tsx`）、右の見出しの一覧（`DocsToc.tsx`）、右の一覧が出ない幅で本文の上に固定する帯（`DocsBar.tsx`）、狭い画面のページ一覧（`PageSheet.tsx`）は、サイトの部品である。
 - 目次と見出しの一覧は、項目に点を並べ（`dot.ts`）、現在の位置まで Blue で塗って線でつなぐ。その先には線を引かない。点と線の形は左右でそろえる。帯（`DocsBar.tsx`）から開く一覧は、点と線を右に置き、見出しを右にそろえる。
-- 文字と並べるアイコンは、枠の中央ではなく文字のベースラインにそろえる（`ui/variants.ts` の `textIconClass`）。中央にそろえると、書体（言語とフォントの読み込みで替わる）によって上下にずれる。
+- 文字と並べるアイコンは、枠の中央ではなく文字のベースラインにそろえる（`ui/variants.ts` の `textIconClass`）。サイトは本文の書体を配信しないため、中央にそろえると閲覧者のフォントによって上下にずれる。
 - テーマと言語の切り替えはサイトのヘッダーを使い、fumadocs-ui の同じ機能は止めている。検索はまだない。
 - 部品の文言は `locale/{en,ja}.json` の `docs` に置き、`src/docs/translations.ts` で fumadocs-ui のキーに割り当てる。
 - `/jp/…` は `/ja/…` へ転送する（`src/server/localeRedirect.ts`）。
@@ -64,7 +64,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 ## 見た目
 
-- 書体はアプリと同じで、欧文は Manrope、和文は BIZ UDGothic、等幅は 0xProto（いずれも OFL）。英語のページは Manrope を、日本語のページは欧文も BIZ UDGothic を優先し、等幅は言語によらず 0xProto を優先する（`src/styles.css` の `--font-sans`、`--font-mono`）。Manrope と 0xProto はアプリの `fonts/` のファイルを、BIZ UDGothic は分割配信する `@fontsource/biz-udgothic` を使う。
+- 本文の書体は Gen Interface JP（`src/styles.css` の `--font-sans`）で、サイトからは配信しない。等幅は 0xProto（OFL）で、アプリの `fonts/` のファイルを配信する（`--font-mono`）。
 - 色は Catppuccin（ライトは Latte、ダークはロゴと同じ Frappé）。`src/styles.css` の `--ctp-*` に使う色だけを置き、ページの役割（`card`、`frame`、`neutral-text` など）に割り当てる。アクセントは Lavender（`ctp-lavender`）を小さな面積に置く。遷移の進み具合の線は Blue（`ctp-blue`）にする。
 - テーマは保存したもの（`localStorage`）か OS の設定に従う。`src/theme.ts` の `themeScript` が描画の前に `<html data-theme>` を付ける。切り替えは画面全体のクロスフェード（View Transitions API）で見せ、要素ごとの色のトランジションは使わない（継承した色の補間が毎フレーム作り直され、文字やアイコンがチカチカする）。
 - 角はスーパーエリプス（`corner-shape`）。対応するブラウザでは、トークンの角丸に `--corner-scale` を掛けて広げる。中に項目を並べるパネルは、外側の半径を「中の半径＋余白」にして角を同心にする。
