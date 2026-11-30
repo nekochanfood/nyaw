@@ -93,9 +93,7 @@
   --color-ctp-surface2: var(--ctp-surface2);
   --color-ctp-mantle: var(--ctp-mantle);
 
-  --font-sans:
-    "Gen Interface JP", Inter, "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui,
-    sans-serif;
+  --font-sans: Inter, "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
   --font-mono: "0xProto", ui-monospace, monospace;
 }
 
