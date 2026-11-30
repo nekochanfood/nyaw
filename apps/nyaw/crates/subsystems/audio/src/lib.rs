@@ -425,6 +425,7 @@ impl Engine {
 
 mod device {
     use super::*;
+    use cpal::ErrorKind;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use std::sync::mpsc::RecvTimeoutError;
     use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -459,7 +460,7 @@ mod device {
         let mut discard = Vec::new();
         loop {
             let device = host.default_output_device();
-            let name = device.as_ref().map(|d| d.name().unwrap_or_default());
+            let id = device.as_ref().and_then(|d| d.id().ok());
             let stream = device
                 .ok_or_else(|| "no default output device".to_string())
                 .and_then(|d| open(&d, &mixer, lost_tx.clone()));
@@ -483,10 +484,8 @@ mod device {
                     lock(&mixer).render(&mut discard);
                 }
                 let lost = lost.try_iter().count() > 0;
-                let current = host
-                    .default_output_device()
-                    .map(|d| d.name().unwrap_or_default());
-                if lost || current != name {
+                let current = host.default_output_device().and_then(|d| d.id().ok());
+                if lost || current != id {
                     logger::info!("audio output device changed, reopening");
                     break;
                 }
@@ -505,13 +504,13 @@ mod device {
         let supported = device.default_output_config().map_err(|e| e.to_string())?;
         let config = supported.config();
         let channels = config.channels as usize;
-        lock(mixer).set_rate(config.sample_rate.0);
+        lock(mixer).set_rate(config.sample_rate);
         let mixer = mixer.clone();
         let mut stereo = Vec::new();
         // ponytail: f32 出力のみ対応。整数形式のみのデバイスが必要になった場合は cpal::Sample で変換する。
         let stream = device
             .build_output_stream::<f32, _, _>(
-                &config,
+                config,
                 move |out, _| {
                     let frames = out.len() / channels;
                     // 最初の数回のみリサイズが発生する（デバイスのバッファサイズは一定）。
@@ -532,11 +531,19 @@ mod device {
                         }
                     }
                 },
-                move |e| {
-                    if matches!(e, cpal::StreamError::DeviceNotAvailable) {
-                        let _ = lost.send(());
+                move |e| match e.kind() {
+                    // アンダーランはストリームが自力で復帰する。繰り返し通知されるためログに出さない。
+                    ErrorKind::Xrun => {}
+                    kind => {
+                        // 既定デバイスの変更は、WASAPI では StreamInvalidated で通知される。
+                        if matches!(
+                            kind,
+                            ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated
+                        ) {
+                            let _ = lost.send(());
+                        }
+                        logger::warn!("audio output error", error = e);
                     }
-                    logger::warn!("audio output error", error = e);
                 },
                 None,
             )
@@ -544,8 +551,11 @@ mod device {
         stream.play().map_err(|e| e.to_string())?;
         logger::info!(
             "audio output device",
-            device = device.name().unwrap_or_default(),
-            sample_rate = config.sample_rate.0,
+            device = device
+                .description()
+                .map(|d| d.name().to_owned())
+                .unwrap_or_default(),
+            sample_rate = config.sample_rate,
             channels = channels
         );
         Ok(stream)
