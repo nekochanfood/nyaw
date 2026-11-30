@@ -101,6 +101,8 @@ function Entry({ node, url, onNavigate, padding, depth }: EntryProps) {
 const LINE_TOP = 32;
 /** 点の中心の、項目の上端からの位置（px） */
 const DOT_MIDDLE = 18;
+/** カテゴリの行の高さ（px）。ROW の上下の余白と 1 行分の文字の高さ */
+const CATEGORY_ROW = 36;
 
 /**
  * 線の始まりから、中の各項目の点の中心までの距離（px）。行は折り返すことがあるので、実際の配置から測る。
@@ -148,10 +150,13 @@ function Category({
   const current = folder.children.findIndex((child) => contains(child, url));
   const x = lineX(depth);
   const { ref, stops } = useStops(open);
-  // 開いているページが変わったら、点を 1 つずつ点灯、消灯させながら、線を伸び縮みさせる。閉じるときは
-  // 線の始まりまで戻す
+  // 開いているページが変わったら、点を 1 つずつ点灯、消灯させながら、線を伸び縮みさせる。閉じている間は
+  // position を線の始まりまで戻し、次に開くときに線を伸ばし直す
   const position = useSteppedValue(open ? current : -1);
-  const reached = reachedDot(position);
+  // 閉じる動きの間は position を使わない。線と点は開いたときのままにして、線は下の maxHeight でパネルの
+  // 下端に合わせて縮める
+  const shown = open ? position : current;
+  const reached = reachedDot(shown);
   return (
     <Collapsible.Root ref={ref} open={open} onOpenChange={setOpen} className="relative">
       <div>
@@ -213,7 +218,13 @@ function Category({
         aria-hidden
         data-category-line
         className="pointer-events-none absolute w-0.5 rounded-full bg-ctp-blue [corner-shape:round]"
-        style={{ left: x - 1, top: LINE_TOP, height: Math.max(0, lineLength(stops, position)) }}
+        style={{
+          left: x - 1,
+          top: LINE_TOP,
+          height: Math.max(0, lineLength(stops, shown)),
+          // パネルの高さを超えない。開閉の動きの途中も、パネルの下端と一緒に動く
+          maxHeight: `calc(100% - ${CATEGORY_ROW}px)`,
+        }}
       />
     </Collapsible.Root>
   );

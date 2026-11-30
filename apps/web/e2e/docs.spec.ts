@@ -380,6 +380,38 @@ test("カテゴリの外のページへ移ると、点を下から 1 つずつ�
     ]);
 });
 
+test("カテゴリを折りたたむと、線はパネルの下端と一緒に縮む", async ({ page, isMobile }) => {
+  test.skip(isMobile, "左の目次は広い画面だけに出る");
+  await gotoMoving(page, "/en/docs/updates");
+  const list = page.locator("#docs-sidebar");
+  await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
+  // 描画のたびに、線の長さとカテゴリの高さを記録する
+  await list.evaluate((el) => {
+    const line = el.querySelector("[data-category-line]")!;
+    const seen: [number, number][] = ((
+      window as unknown as { heights: [number, number][] }
+    ).heights = []);
+    const record = () => {
+      seen.push([
+        line.getBoundingClientRect().height,
+        line.parentElement!.getBoundingClientRect().height,
+      ]);
+      requestAnimationFrame(record);
+    };
+    record();
+  });
+  await list.getByRole("button", { name: "For users" }).click();
+  await expect(list.locator("[data-category-line]").first()).toHaveCSS("height", "0px");
+  const frames = await page.evaluate(
+    () => (window as unknown as { heights: [number, number][] }).heights,
+  );
+  const full = frames[0]![0];
+  // どの描画でも、線の長さは、開いていたときの長さとパネルの高さ（行の高さ 36px を除いた分）の短いほう
+  for (const [length, category] of frames) {
+    expect(Math.abs(length - Math.min(full, Math.max(0, category - 36)))).toBeLessThanOrEqual(1);
+  }
+});
+
 test("左の目次の線は、開いているページが変わると長さをなめらかに変える", async ({
   page,
   isMobile,
