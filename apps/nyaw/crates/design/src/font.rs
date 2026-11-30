@@ -1,29 +1,58 @@
-//! フォント。Gen Interface JP（Inter + Noto Sans JP 系の欧文・和文を統合した書体）を使用する。
-//! フォントはバイナリに埋め込む（静的フォント、OFL。`fonts/LICENSE-gen-interface-jp`）。
-//! 使用するウェイト（NORMAL / MEDIUM / BOLD）のみを同梱する。他のウェイトが必要なら同一配布物から追加する。
+//! フォント。欧文は Manrope（OFL、`fonts/LICENSE-manrope`）、和文は BIZ UDGothic（OFL、`fonts/LICENSE-biz-udgothic`）。
+//! 優先順は画面の言語で決まる（[`set_japanese`]）: 英語は Manrope を優先して和文だけを BIZ UDGothic で、
+//! 日本語は欧文も BIZ UDGothic で描画する。
+//! フォントはバイナリに埋め込む（静的フォント）。使用するウェイト（NORMAL / MEDIUM / BOLD）のみを同梱する。
+//! BIZ UDGothic に MEDIUM は無いため、MEDIUM は NORMAL の字形になる。
 //! 数字を桁揃えで表示する計測表示には等幅の 0xProto（OFL。`fonts/LICENSE-0xproto`）の Regular のみを使用する。
 //! 装飾用書体（時計の文字盤等）は [`serif`]（Vercel の Geist Serif）と [`segment`]（DSEG7 Classic）。いずれも OFL で、
 //! 画面の本文には使用しない。追加する際も OFL のものに限り、`fonts/` にライセンスを配置する。
 
-use std::borrow::Cow;
+use std::{borrow::Cow, cell::Cell};
 
 use gpui::{
     App, Font, FontFallbacks, FontFeatures, FontStyle, FontWeight, Pixels, SharedString, TextRun,
     Window, px,
 };
 
-pub const FAMILY: &str = "Gen Interface JP";
+pub const LATIN_FAMILY: &str = "Manrope";
+pub const JAPANESE_FAMILY: &str = "BIZ UDGothic";
 pub const MONO_FAMILY: &str = "0xProto";
 pub const SERIF_FAMILY: &str = "Geist Serif";
 pub const SEGMENT_FAMILY: &str = "DSEG7 Classic";
+
+thread_local! {
+    // 文字サイズ等の GPUI の設定と同じく、スレッド単位で保持する。
+    static JAPANESE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// 日本語の画面かどうかで、書体の優先順を切り替える（`ui` が言語の設定から呼び出す）。
+/// 変更があれば全ウィンドウを再描画し、`true` を返す。
+pub fn set_japanese(japanese: bool, cx: &mut App) -> bool {
+    if JAPANESE.replace(japanese) == japanese {
+        return false;
+    }
+    cx.refresh_windows();
+    true
+}
+
+/// 本文の書体を優先順に並べたもの。
+fn families() -> [&'static str; 2] {
+    if JAPANESE.get() {
+        [JAPANESE_FAMILY, LATIN_FAMILY]
+    } else {
+        [LATIN_FAMILY, JAPANESE_FAMILY]
+    }
+}
 
 /// フォントを GPUI に登録する。ウィンドウ作成前に一度呼び出す。
 pub fn install(cx: &mut App) {
     cx.text_system()
         .add_fonts(vec![
-            Cow::Borrowed(include_bytes!("../fonts/GenInterfaceJP-Regular.ttf").as_slice()),
-            Cow::Borrowed(include_bytes!("../fonts/GenInterfaceJP-Medium.ttf").as_slice()),
-            Cow::Borrowed(include_bytes!("../fonts/GenInterfaceJP-Bold.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../fonts/Manrope-Regular.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../fonts/Manrope-Medium.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../fonts/Manrope-Bold.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../fonts/BIZUDGothic-Regular.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../fonts/BIZUDGothic-Bold.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/0xProto-Regular.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/GeistSerif-Regular.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/DSEG7Classic-Bold.ttf").as_slice()),
@@ -74,28 +103,31 @@ pub fn width(
     line.width
 }
 
-/// 既定の書体。
+/// 既定の書体。フォールバックには優先順のすべての書体を並べる。子要素が書体名だけを替えても
+/// （等幅の部分など）、未収録のグリフは同じ優先順で描画される。
 pub fn font() -> Font {
+    let families = families();
     Font {
-        family: FAMILY.into(),
+        family: families[0].into(),
         features: FontFeatures::default(),
-        fallbacks: None,
+        fallbacks: Some(FontFallbacks::from_fonts(
+            families.map(String::from).to_vec(),
+        )),
         weight: FontWeight::NORMAL,
         style: FontStyle::Normal,
     }
 }
 
-/// 既定の書体へフォールバックする書体（未収録のグリフは既定の書体で描画する。Windows はシステム書体からのみフォールバック可能）。
+/// 書体 `family`。未収録のグリフは既定の書体で描画する。
 fn with_fallback(family: &'static str, weight: FontWeight) -> Font {
     Font {
         family: family.into(),
-        fallbacks: Some(FontFallbacks::from_fonts(vec![FAMILY.into()])),
         weight,
         ..font()
     }
 }
 
-/// 等幅書体（計測表示等）。和文グリフは未収録。
+/// 等幅書体（計測表示等）。言語によらず 0xProto を優先する。和文グリフは未収録。
 pub fn mono() -> Font {
     with_fallback(MONO_FAMILY, FontWeight::NORMAL)
 }

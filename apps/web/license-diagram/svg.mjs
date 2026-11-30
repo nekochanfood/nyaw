@@ -10,12 +10,37 @@ const DESIGN = new URL("../../nyaw/crates/design/", import.meta.url);
 // CSS の superellipse(k) と同じく、指数 2^k のスーパー楕円とする
 const SUPERELLIPSE = 1.2;
 
-const fonts = Object.fromEntries(
-  ["Regular", "Medium", "Bold"].map((weight) => [
-    weight,
-    loadFont(new URL(`fonts/GenInterfaceJP-${weight}.ttf`, DESIGN)),
-  ]),
-);
+// 言語ごとの書体とウェイトごとのファイル。優先順はアプリと同じで、日本語は欧文も BIZ UDGothic で描く。
+// BIZ UDGothic に Medium はないため、Regular を使う
+const FAMILIES = {
+  en: {
+    name: "Manrope",
+    files: { Regular: "Manrope-Regular", Medium: "Manrope-Medium", Bold: "Manrope-Bold" },
+  },
+  ja: {
+    name: "BIZ UDGothic",
+    files: {
+      Regular: "BIZUDGothic-Regular",
+      Medium: "BIZUDGothic-Regular",
+      Bold: "BIZUDGothic-Bold",
+    },
+  },
+};
+
+let family;
+let fonts;
+
+// 以後の文字の計測と描画に使う書体を、言語で選ぶ
+export function setLanguage(language) {
+  family = FAMILIES[language];
+  if (!family) throw new Error(`書体を決めていない言語: ${language}`);
+  fonts = Object.fromEntries(
+    Object.entries(family.files).map(([weight, file]) => [
+      weight,
+      loadFont(new URL(`fonts/${file}.ttf`, DESIGN)),
+    ]),
+  );
+}
 
 // Phosphor のアイコン。使うウェイトだけを読む
 const icons = Object.fromEntries(
@@ -133,7 +158,7 @@ export function canvas(color) {
       return [
         `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${num(height)}" viewBox="0 0 ${width} ${num(height)}" role="img" aria-labelledby="title desc" xml:lang="${language}">`,
         "<!-- apps/web/license-diagram/build.mjs が生成する。編集しない。 -->",
-        "<!-- Icons: Phosphor Icons (MIT). Text: Gen Interface JP (SIL OFL 1.1). -->",
+        `<!-- Icons: Phosphor Icons (MIT). Text: ${family.name} (SIL OFL 1.1). -->`,
         `<title id="title">${escape(title)}</title>`,
         `<desc id="desc">${escape(description)}</desc>`,
         `<defs>${defs.join("")}</defs>`,

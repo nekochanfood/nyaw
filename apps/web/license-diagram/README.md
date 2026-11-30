@@ -28,7 +28,7 @@ node license-diagram/review.mjs   # http://localhost:4174/ で確認する
 | `font.mjs`           | フォントの字形をパスにする処理   |
 | `images/`            | 生成した SVG                     |
 
-色はウェブサイトと同じ Catppuccin（ライトは Latte、ダークは Frappé）を `src/styles.css` から読む。角丸、余白、文字の大きさは `apps/nyaw/crates/design/tokens.json` から、書体は同じクレートの `fonts/` の Gen Interface JP（OFL）、アイコンは `icons/` の Phosphor Icons（MIT）から読む。項目の印は fill、矢印は bold を使う。`<img>` で表示する SVG は外部のフォントを読めないため、文字はパスにして埋め込む。
+色はウェブサイトと同じ Catppuccin（ライトは Latte、ダークは Frappé）を `src/styles.css` から読む。角丸、余白、文字の大きさは `apps/nyaw/crates/design/tokens.json` から、書体は同じクレートの `fonts/` の Manrope（英語）と BIZ UDGothic（日本語）（いずれも OFL）、アイコンは `icons/` の Phosphor Icons（MIT）から読む。項目の印は fill、矢印は bold を使う。`<img>` で表示する SVG は外部のフォントを読めないため、文字はパスにして埋め込む。
 
 ## 翻訳
 
@@ -39,6 +39,6 @@ node license-diagram/review.mjs   # http://localhost:4174/ で確認する
 - 改行: `|` を含む文は `|` の位置で、含まない文は空白の位置で改行する。日本語のように空白で区切らない言語では、改行してよい位置に `|` を置く。
 - 差し込み: `{name}` のような波括弧の部分は、生成時に値へ置き換わる。名前を変えずに残す。
 - 翻訳しない語: ライセンス名とクレート名は `build.mjs` に直接書いてある。
-- 文字: アプリの書体（Gen Interface JP）にない文字があると、生成が失敗する。
+- 文字: その言語の書体にない文字があると、生成が失敗する。言語を増やすときは、`svg.mjs` の `FAMILIES` に書体を足す。
 
 ライセンスの内容や対象を変えたら、`build.mjs` の内容と文面を、`LICENSE-*` と各クレートの `Cargo.toml` の `license` に合わせて直す。ライセンスのページの本文と、図の代替テキストも確認する。
