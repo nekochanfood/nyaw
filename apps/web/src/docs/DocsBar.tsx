@@ -1,5 +1,4 @@
 import { Popover } from "@base-ui/react/popover";
-import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import type { Node } from "fumadocs-core/page-tree";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
@@ -11,7 +10,7 @@ import { useT } from "@/i18n/index";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { DROPDOWN_PRESENCE, usePopupPresence } from "@/ui/usePopupPresence";
-import { buttonClass, cx, panelClass, textIconClass } from "@/ui/variants";
+import { buttonClass, cx, panelClass, popupRadiusClass, textIconClass } from "@/ui/variants";
 
 /** 読み進めた割合（0 から 1）を示す輪 */
 function ProgressRing({ value }: { value: number }) {
@@ -101,21 +100,22 @@ function Outline({ headings, reading }: { headings: Heading[]; reading: Reading 
         className={buttonClass({
           variant: "onFrame",
           size: "md",
-          // 名前の幅が変わっても輪と矢印が動かないよう、帯の右端に置く
-          className: "ms-auto min-w-0 px-3",
+          // 名前の幅が変わっても輪が動かないよう、帯の右端に置く
+          className: "ms-auto min-w-0",
         })}
       >
-        <span className="flex min-w-0 items-baseline gap-2">
+        {/* 名前の右端と輪の中心を、開く一覧の見出しと点の X 座標にそろえる。ボタンと一覧の左右の余白は同じで、間隔は
+            見出しと点の距離から決まる */}
+        <span className="flex min-w-0 items-baseline gap-1.75">
           {/* 読み上げには、何の一覧かも伝える */}
           {current >= 0 && <span className="sr-only">{t("toc")}: </span>}
-          {/* 幅が変わる名前を左端に置き、輪と矢印は右にまとめる */}
+          {/* 幅が変わる名前を左端に置き、輪は右に置く */}
           <PushLabel
             id={headings[current]?.id ?? ""}
             order={current}
             text={headings[current]?.title ?? t("toc")}
           />
           <ProgressRing value={(current + 1) / headings.length} />
-          <CaretDown aria-hidden weight="bold" className={cx(textIconClass, "size-3.5 shrink-0")} />
         </span>
       </Popover.Trigger>
       <Popover.Portal>
@@ -132,7 +132,8 @@ function Outline({ headings, reading }: { headings: Heading[]; reading: Reading 
             ref={popup}
             className={cx(
               panelClass,
-              "max-h-(--available-height) w-[min(22rem,var(--available-width))] overflow-y-auto rounded-md px-3 py-2 outline-none",
+              popupRadiusClass,
+              "max-h-(--available-height) w-[min(22rem,var(--available-width))] overflow-y-auto px-4 py-2 outline-none",
             )}
           >
             <Popover.Title className="sr-only">{t("toc")}</Popover.Title>
