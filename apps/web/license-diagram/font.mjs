@@ -1,7 +1,7 @@
 // TrueType フォントを読み、文字列を SVG のパスにする。
 // GitHub の README に貼る SVG は外部のフォントを読めないため、アプリと同じ書体の字形を図に埋め込む。
-// 対応するのは、このリポジトリの Manrope と BIZ UDGothic を描くのに必要な範囲（cmap の format 4 と 12、
-// glyf、GPOS の kern）に限る。
+// 対応するのは、このリポジトリの Gen Interface JP を描くのに必要な範囲（cmap の format 12、glyf、
+// GPOS の kern）に限る。
 
 import { readFileSync } from "node:fs";
 
@@ -24,37 +24,14 @@ export function loadFont(url) {
 
   // ---- 文字から字形 ----
 
-  // format 12 は全面、format 4 は基本多言語面を扱う。両方あれば 12 を使う
-  let groups, segments;
+  let groups;
   for (let i = 0; i < u16(tables.cmap + 2); i++) {
     const subtable = tables.cmap + u32(tables.cmap + 8 + 8 * i);
     if (u16(subtable) === 12) groups = subtable;
-    if (u16(subtable) === 4) segments = subtable;
   }
-  if (!groups && !segments) throw new Error("cmap に format 4 と 12 の表がない");
-
-  const segmentGlyph = (codePoint) => {
-    const size = u16(segments + 6);
-    for (let at = segments + 14; at < segments + 14 + size; at += 2) {
-      if (codePoint > u16(at)) continue;
-      const start = u16(at + size + 2);
-      if (codePoint < start) return 0;
-      const delta = u16(at + 2 * size + 2);
-      const rangeAt = at + 3 * size + 2;
-      const range = u16(rangeAt);
-      if (!range) return (codePoint + delta) & 0xffff;
-      const glyph = u16(rangeAt + range + 2 * (codePoint - start));
-      return glyph && (glyph + delta) & 0xffff;
-    }
-    return 0;
-  };
+  if (!groups) throw new Error("cmap に format 12 の表がない");
 
   const glyphId = (codePoint) => {
-    if (!groups) {
-      const glyph = codePoint <= 0xffff && segmentGlyph(codePoint);
-      if (glyph) return glyph;
-      throw new Error(`フォントにない文字: ${String.fromCodePoint(codePoint)}`);
-    }
     let low = 0;
     let high = u32(groups + 12) - 1;
     while (low <= high) {
