@@ -62,22 +62,42 @@ test("ヘッダーは、開いているページと、その上位のページ�
 }) => {
   test.skip(isMobile, "ナビゲーションのリンクはデスクトップの幅だけに出る");
   const nav = page.getByRole("banner").getByRole("navigation");
-  // 点（::after に色がある）が出ているリンクの名前
+  // 点が中央の下にあるリンクの名前。点が消えているときは null
   const dotted = () =>
-    nav
-      .getByRole("link")
-      .evaluateAll((links) =>
-        links
-          .filter((a) => getComputedStyle(a, "::after").backgroundColor !== "rgba(0, 0, 0, 0)")
-          .map((a) => a.textContent),
-      );
+    nav.evaluate((el) => {
+      const dot = el.querySelector("[data-nav-dot][data-visible]")?.getBoundingClientRect();
+      if (!dot) return null;
+      const center = (r: DOMRect) => r.left + r.width / 2;
+      return [...el.querySelectorAll("a")].find(
+        (a) => Math.abs(center(a.getBoundingClientRect()) - center(dot)) < 1,
+      )?.textContent;
+    });
   await gotoStill(page, "/en");
-  expect(await dotted()).toEqual([]);
+  await expect.poll(dotted).toBe(null);
   await nav.getByRole("link", { name: "Download" }).click();
-  await expect.poll(dotted).toEqual(["Download"]);
+  await expect.poll(dotted).toBe("Download");
   // ドキュメントの配下のページ
   await gotoStill(page, "/en/docs/installation");
-  expect(await dotted()).toEqual(["Docs"]);
+  await expect.poll(dotted).toBe("Docs");
+});
+
+test("動きがあるときは、ヘッダーの点が伸びて次のリンクへ移る", async ({ page, isMobile }) => {
+  test.skip(isMobile, "ナビゲーションのリンクはデスクトップの幅だけに出る");
+  await page.goto("/en/features");
+  await expect(page.locator("#loading-screen")).toBeHidden();
+  const nav = page.getByRole("banner").getByRole("navigation");
+  const dot = nav.locator("[data-nav-dot]");
+  await expect(dot).toHaveCSS("opacity", "1");
+  // 点の幅の最大値を、要素の属性に残す
+  await dot.evaluate((el) => {
+    new MutationObserver(() => {
+      const width = parseFloat((el as HTMLElement).style.width);
+      if (width > Number(el.getAttribute("data-max") ?? 0)) el.setAttribute("data-max", `${width}`);
+    }).observe(el, { attributeFilter: ["style"] });
+  });
+  await nav.getByRole("link", { name: "Support" }).click();
+  await expect(dot).toHaveCSS("width", "4px");
+  await expect.poll(async () => Number(await dot.getAttribute("data-max"))).toBeGreaterThan(40);
 });
 
 test("動きがあるときも、読み込み画面、ページの入れ替えの順に進み、最後はページが見える", async ({

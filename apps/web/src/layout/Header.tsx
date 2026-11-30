@@ -13,6 +13,7 @@ import { Logo } from "@/layout/Logo";
 import { useLoadingDone } from "@/layout/Loading";
 import { MENU_ITEM_SHIFT, MobileMenu } from "@/layout/MobileMenu";
 import { useNavItems } from "@/layout/nav";
+import { NavDot } from "@/layout/NavDot";
 import { ThemeToggle } from "@/layout/ThemeToggle";
 
 /** ロゴをホバーしたときに、首をかしげるように小さく揺らす */
@@ -115,7 +116,7 @@ export function Header() {
               <Logo kind="mini" className="h-8 w-auto" />
             </span>
           </Link>
-          <nav className="hidden items-center gap-1 md:flex">
+          <nav className="relative hidden items-center gap-1 md:flex">
             {items.map((item) => (
               // key は言語で変わらないリンク先にする（文言にすると、言語を替えたときに作り直される）
               <ButtonLink
@@ -126,13 +127,12 @@ export function Header() {
                 hash={item.hash}
                 variant="onFrame"
                 size="md"
-                // 開いているページのリンクの下に点を出す。ルーターは配下のページでも data-status を付ける
-                className="relative after:absolute after:bottom-1 after:left-1/2 after:size-1 after:-translate-x-1/2 after:rounded-full data-[status=active]:after:bg-ctp-blue"
               >
                 {/* 太さは中の span で指定する。ボタンの className では md の font-medium を上書きできない */}
                 <span className="font-bold">{item.label}</span>
               </ButtonLink>
             ))}
+            <NavDot />
           </nav>
         </div>
         <div data-header-side="right" data-menu-hide className="flex items-center gap-1">

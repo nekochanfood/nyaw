@@ -335,7 +335,8 @@
   ページ全体と、ヘッダーの項目。動きは anime.js が不透明度を 1 にして終える
 */
 .motion [data-page],
-.motion:not([data-header-ready]) [data-header-item] {
+.motion:not([data-header-ready]) [data-header-item],
+.motion:not([data-header-ready]) [data-nav-dot] {
   opacity: 0;
 }
 
