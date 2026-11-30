@@ -326,6 +326,25 @@ test("カテゴリの線は 1 本で、開いているページの点で終わ�
   await expect(lines.nth(1)).toHaveCSS("height", "0px");
 });
 
+/**
+ * 以後の描画の時刻を、実際の間隔にかかわらず 1 回につき 16ms ずつ進める。実際の時刻で動かすと、遅い実行環境
+ * ではコマが飛び、途中の状態や長さが現れない
+ */
+const fixFrameTime = (page: Page) =>
+  page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    let time = performance.now();
+    let last = 0;
+    window.requestAnimationFrame = (callback) =>
+      frame((real) => {
+        // 同じ描画で呼ぶ関数には、同じ時刻を渡す
+        if (real !== last) time += 16;
+        last = real;
+        callback(time);
+      });
+    performance.now = () => time;
+  });
+
 test("カテゴリの外のページへ移ると、点を下から 1 つずつ消灯して線を戻す", async ({
   page,
   isMobile,
@@ -334,6 +353,7 @@ test("カテゴリの外のページへ移ると、点を下から 1 つずつ�
   await gotoMoving(page, "/en/docs/updates");
   const list = page.locator("#docs-sidebar");
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
+  await fixFrameTime(page);
   // 描画のたびに「For users」の先頭の 4 つの点の状態を、変わった順に記録する
   await list.evaluate((el) => {
     const seen: string[] = ((window as unknown as { states: string[] }).states = []);
@@ -347,14 +367,17 @@ test("カテゴリの外のページへ移ると、点を下から 1 つずつ�
   });
   await list.getByRole("link", { name: "Introduction" }).click();
   await expect(list.locator("[data-category-line]").first()).toHaveCSS("height", "0px");
-  const states = await page.evaluate(() => (window as unknown as { states: string[] }).states);
-  expect(states).toEqual([
-    "lit,lit,lit,current",
-    "lit,lit,current,next",
-    "lit,current,next,ahead",
-    "current,next,ahead,ahead",
-    "ahead,ahead,ahead,ahead",
-  ]);
+  // 最後の状態は、線が戻った次の描画で記録する
+  const states = () => page.evaluate(() => (window as unknown as { states: string[] }).states);
+  await expect
+    .poll(states)
+    .toEqual([
+      "lit,lit,lit,current",
+      "lit,lit,current,next",
+      "lit,current,next,ahead",
+      "current,next,ahead,ahead",
+      "ahead,ahead,ahead,ahead",
+    ]);
 });
 
 test("左の目次の線は、開いているページが変わると長さをなめらかに変える", async ({
@@ -368,6 +391,7 @@ test("左の目次の線は、開いているページが変わると長さを�
   const height = () => line.evaluate((el) => el.getBoundingClientRect().height);
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
   const before = await height();
+  await fixFrameTime(page);
   // 描画のたびに線の長さを記録する
   await line.evaluate((el) => {
     const seen: [number, number][] = ((
@@ -380,8 +404,12 @@ test("左の目次の線は、開いているページが変わると長さを�
     requestAnimationFrame(record);
   });
   await list.getByRole("link", { name: "Usage" }).click();
-  await expect.poll(height).toBeGreaterThan(before + 30);
-  await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
+  // 伸びきって、変わらない長さを何回か記録するまで待つ。途中で測ると、着いた長さの記録がない
+  await page.waitForFunction((min) => {
+    const seen = (window as unknown as { lengths: [number, number][] }).lengths.slice(-5);
+    return seen.length === 5 && seen.every(([, length]) => length > min && length === seen[0]![1]);
+  }, before + 30);
+  expect(await lineEnd(list)).toBeLessThanOrEqual(1);
   const after = await height();
   const lengths = await page.evaluate(
     () => (window as unknown as { lengths: [number, number][] }).lengths,
