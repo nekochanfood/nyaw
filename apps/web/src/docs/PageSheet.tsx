@@ -15,7 +15,8 @@ const BACKDROP = slideFrom("bottom", 0, "slow", "normal");
 
 /**
  * 狭い画面のページ一覧。右端に帯の色の面を出し、中のカードに左の目次と同じ一覧を置く。角は帯の内側と
- * 同心にする。背景は帯の色を重ねてぼかす
+ * 同心にする。背景は影の色を重ねて暗くする。スマートフォンではぼかし（背景のぼかし、ぼかした影）の描画で
+ * フレームが落ちるので使わない。背景とパネルは will-change で別の層にし、開閉の間に描き直さない
  */
 export function PageSheet({ nodes, url }: { nodes: Node[]; url: string }) {
   const t = useT("docs");
@@ -35,13 +36,13 @@ export function PageSheet({ nodes, url }: { nodes: Node[]; url: string }) {
       <Dialog.Portal>
         <Dialog.Backdrop
           ref={backdrop}
-          className="fixed inset-0 z-(--layer-menu) bg-frame/50 backdrop-blur-md"
+          className="fixed inset-0 z-(--layer-menu) bg-(--popup-shadow) will-change-[opacity]"
         />
         <Dialog.Popup
           ref={panel}
           // タップやクリックで開いたときに、最初の項目にフォーカスの枠を出さない。キーボードのときだけ中へ移す
           initialFocus={(type) => type === "keyboard"}
-          className="fixed inset-y-(--frame-gutter) right-(--frame-gutter) z-(--layer-menu) flex w-[min(20rem,calc(100vw-4rem))] flex-col gap-2 rounded-(--frame-radius) bg-frame p-2 shadow-[0_0_32px_var(--popup-shadow)] outline-none"
+          className="fixed inset-y-(--frame-gutter) right-(--frame-gutter) z-(--layer-menu) flex w-[min(20rem,calc(100vw-4rem))] flex-col gap-2 rounded-(--frame-radius) border border-neutral-border-subtle bg-frame p-2 outline-none will-change-[transform,opacity]"
         >
           <div className="flex items-center justify-between ps-4">
             <Dialog.Title className="text-sm font-bold">{t("pages")}</Dialog.Title>
