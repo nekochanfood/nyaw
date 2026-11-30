@@ -126,7 +126,8 @@ export function Header() {
                 hash={item.hash}
                 variant="onFrame"
                 size="md"
-                className="font-normal"
+                // 開いているページのリンクの下に点を出す。ルーターは配下のページでも data-status を付ける
+                className="relative font-normal after:absolute after:bottom-1 after:left-1/2 after:size-1 after:-translate-x-1/2 after:rounded-full data-[status=active]:after:bg-ctp-blue"
               >
                 {item.label}
               </ButtonLink>

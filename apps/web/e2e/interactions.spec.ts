@@ -56,6 +56,30 @@ test("ヘッダーかメニューと、フッターから、サポートのペ�
   await expect(page).toHaveURL(/\/en\/support$/);
 });
 
+test("ヘッダーは、開いているページと、その上位のページのリンクに点を出す", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "ナビゲーションのリンクはデスクトップの幅だけに出る");
+  const nav = page.getByRole("banner").getByRole("navigation");
+  // 点（::after に色がある）が出ているリンクの名前
+  const dotted = () =>
+    nav
+      .getByRole("link")
+      .evaluateAll((links) =>
+        links
+          .filter((a) => getComputedStyle(a, "::after").backgroundColor !== "rgba(0, 0, 0, 0)")
+          .map((a) => a.textContent),
+      );
+  await gotoStill(page, "/en");
+  expect(await dotted()).toEqual([]);
+  await nav.getByRole("link", { name: "Download" }).click();
+  await expect.poll(dotted).toEqual(["Download"]);
+  // ドキュメントの配下のページ
+  await gotoStill(page, "/en/docs/installation");
+  expect(await dotted()).toEqual(["Docs"]);
+});
+
 test("動きがあるときも、読み込み画面、ページの入れ替えの順に進み、最後はページが見える", async ({
   page,
 }) => {
