@@ -33,25 +33,25 @@ impl Render for TestingFont {
                 "font-latin",
                 24.0,
                 FontWeight::NORMAL,
-                "Gen Interface JP: The quick brown fox jumps over the lazy dog 0123456789",
+                "Manrope: The quick brown fox jumps over the lazy dog 0123456789",
             ))
             .child(sample(
                 "font-latin-bold",
                 24.0,
                 FontWeight::BOLD,
-                "Gen Interface JP Bold: Sphinx of black quartz, judge my vow",
+                "Manrope Bold: Sphinx of black quartz, judge my vow",
             ))
             .child(sample(
                 "font-ja",
                 24.0,
                 FontWeight::NORMAL,
-                "Gen Interface JP 和文: 吾輩は猫である。名前はまだ無い。",
+                "BIZ UDゴシック 和文: 吾輩は猫である。名前はまだ無い。",
             ))
             .child(sample(
                 "font-ja-bold",
                 24.0,
                 FontWeight::BOLD,
-                "Gen Interface JP 太字: いろはにほへと ちりぬるを",
+                "BIZ UDゴシック 太字: いろはにほへと ちりぬるを",
             ))
             .child(sample(
                 "font-mixed",
