@@ -776,6 +776,18 @@ test("幅の狭い画面では、帯のボタンから見出しの一覧を開�
   await expect(page).toHaveURL(/#/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(trigger).toContainText("ビルドと起動");
+  // 前の名前は、押し出したら残さない
+  await expect(trigger).toHaveText("このページの内容: ビルドと起動");
+  // 幅が変わる名前を左端に置き、進み具合の輪と矢印はその右に並べる
+  const [name, ring, caret] = await Promise.all(
+    [
+      trigger.getByText("ビルドと起動"),
+      trigger.locator("svg").nth(0),
+      trigger.locator("svg").nth(1),
+    ].map(async (part) => (await part.boundingBox())!),
+  );
+  expect(ring!.x).toBeGreaterThanOrEqual(name!.x + name!.width);
+  expect(caret!.x).toBeGreaterThanOrEqual(ring!.x + ring!.width);
   assertNoErrors();
 });
 
