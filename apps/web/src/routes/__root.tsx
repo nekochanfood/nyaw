@@ -1,10 +1,11 @@
 /// <reference types="vite/client" />
 import { createRootRoute, HeadContent, Outlet, Scripts, useParams } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import { type CSSProperties, type ReactNode, useEffect } from "react";
 
 import iconDark from "@assets/logos/Logo_Mini_Dark.svg?url";
 import iconLight from "@assets/logos/Logo_Mini_Light.svg?url";
 import { defaultLocale, isLocale } from "@/i18n/config";
+import { fontStack } from "@/i18n/fonts";
 import appCss from "@/styles.css?url";
 import { motionScript } from "@/motion/stage";
 import { themeScript } from "@/theme";
@@ -40,7 +41,8 @@ export const Route = createRootRoute({
 });
 
 function Shell({ children }: { children: ReactNode }) {
-  const { locale } = useParams({ strict: false });
+  const params = useParams({ strict: false });
+  const locale = isLocale(params.locale) ? params.locale : defaultLocale;
   useRipple();
   // 操作を受け付けられるようになった印。E2E テストはこれを待ってから操作する
   useEffect(() => {
@@ -48,7 +50,11 @@ function Shell({ children }: { children: ReactNode }) {
   }, []);
   return (
     // data-theme は描画の前に themeScript が付けるので、サーバーの HTML と食い違う
-    <html lang={isLocale(locale) ? locale : defaultLocale} suppressHydrationWarning>
+    <html
+      lang={locale}
+      style={{ "--font-sans": fontStack(locale) } as CSSProperties}
+      suppressHydrationWarning
+    >
       <head>
         {/* oxlint-disable-next-line react/no-danger -- 保存したテーマを描画の前に反映する。中身は固定の文字列 */}
         <script dangerouslySetInnerHTML={{ __html: themeScript + motionScript }} />
