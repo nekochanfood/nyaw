@@ -92,9 +92,21 @@
   --color-ctp-blue: var(--ctp-blue);
   --color-ctp-surface2: var(--ctp-surface2);
   --color-ctp-mantle: var(--ctp-mantle);
+}
 
-  --font-sans: Inter, "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
+/*
+  本文の書体は Inter を優先し、後ろに言語ごとの標準の書体を並べる。英語は OS の UI の書体、日本語はヒラギノ、
+  Noto Sans JP、メイリオ。言語ごとに変数を上書きするので、inline を付けず、ユーティリティにも変数を読ませる
+*/
+@theme {
+  --font-sans:
+    Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "0xProto", ui-monospace, monospace;
+}
+:root:lang(ja) {
+  --font-sans:
+    Inter, "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP",
+    Meiryo, sans-serif;
 }
 
 /*
