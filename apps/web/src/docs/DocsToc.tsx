@@ -25,11 +25,13 @@ function Segment({
   to,
   width,
   progress,
+  mirrored,
 }: {
   from: number;
   to: number;
   width: number;
   progress: number;
+  mirrored: boolean;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [height, setHeight] = useState(0);
@@ -44,7 +46,8 @@ function Segment({
     <span
       ref={ref}
       aria-hidden
-      className="pointer-events-none absolute left-0"
+      // 右に置くときは、左に置く形をそのまま左右に反転する
+      className={cx("pointer-events-none absolute", mirrored ? "right-0 -scale-x-100" : "left-0")}
       style={{
         width,
         // 点の中心ではなく縁から縁までにして、中が空いた点を貫かないようにする
@@ -76,16 +79,19 @@ function Segment({
 
 /**
  * 見出しを点として並べ、読み進めた位置まで点を Blue で塗って線でつなぐ。点の形は、読んだ見出しが塗り、
- * 次の見出しが輪、その先が小さな丸、読んでいる見出しは周りを薄く光らせる
+ * 次の見出しが輪、その先が小さな丸、読んでいる見出しは周りを薄く光らせる。`mirrored` では点と線を右に
+ * 置き、見出しを右にそろえる
  */
 export function OutlineList({
   headings,
   reading: { position, current, jumpTo },
   onNavigate,
+  mirrored = false,
 }: {
   headings: Heading[];
   reading: Reading;
   onNavigate?: () => void;
+  mirrored?: boolean;
 }) {
   // いちばん浅い見出しの階層を 0 にそろえる
   const shallowest = Math.min(...headings.map((heading) => heading.depth));
@@ -105,6 +111,7 @@ export function OutlineList({
               to={dotX(levels[i + 1]!)}
               width={lineWidth}
               progress={Math.min(1, Math.max(0, position - i))}
+              mirrored={mirrored}
             />
           )}
           {/* 点も押せるように、当たり判定を広げたリンクで包む。読み上げとキーボードは右のリンクを使う */}
@@ -113,8 +120,11 @@ export function OutlineList({
             onClick={go(i)}
             aria-hidden
             tabIndex={-1}
-            className="absolute flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
-            style={{ left: dotX(levels[i]!), top: DOT_CENTRE }}
+            className={cx(
+              "absolute flex size-6 -translate-y-1/2 items-center justify-center",
+              mirrored ? "translate-x-1/2" : "-translate-x-1/2",
+            )}
+            style={{ [mirrored ? "right" : "left"]: dotX(levels[i]!), top: DOT_CENTRE }}
           >
             <span className={dotClass(dotState(i, current))} />
           </a>
@@ -124,9 +134,10 @@ export function OutlineList({
             aria-current={i === current ? "location" : undefined}
             className={cx(
               "block py-1.5 text-sm leading-5 wrap-anywhere transition-colors duration-(--duration-slow) ease-out",
+              mirrored && "text-right",
               i === current ? "text-neutral-text" : quietTextClass,
             )}
-            style={{ paddingInlineStart: 24 + levels[i]! * INDENT }}
+            style={{ [mirrored ? "paddingRight" : "paddingLeft"]: 24 + levels[i]! * INDENT }}
           >
             {heading.title}
           </a>

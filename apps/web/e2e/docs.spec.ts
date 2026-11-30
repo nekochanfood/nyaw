@@ -809,9 +809,17 @@ test("幅の狭い画面では、帯のボタンから見出しの一覧を開�
   await gotoStill(page, "/ja/docs/building");
   const trigger = page.locator("[data-outline-trigger]");
   await expect(trigger).toHaveText("このページの内容");
+  const ringX = async () => (await trigger.locator("svg").first().boundingBox())!.x;
+  const before = await ringX();
   await trigger.click();
   const outline = page.getByRole("dialog", { name: "このページの内容" });
   await expect(outline.getByRole("listitem")).toHaveCount(7);
+  // 帯の一覧は、点を右に置き、見出しを右にそろえる
+  const item = outline.getByRole("listitem").first();
+  await expect(item.getByRole("link")).toHaveCSS("text-align", "right");
+  const row = (await item.boundingBox())!;
+  const dot = (await item.locator("a[aria-hidden]").boundingBox())!;
+  expect(dot.x).toBeGreaterThan(row.x + row.width / 2);
   // 左の目次に重ねない
   const sidebar = (await page.locator("#docs-sidebar").boundingBox())!;
   await expect
@@ -821,6 +829,20 @@ test("幅の狭い画面では、帯のボタンから見出しの一覧を開�
   await expect(page).toHaveURL(/#/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(trigger).toContainText("ビルドと起動");
+  // 前の名前は、押し出したら残さない
+  await expect(trigger).toHaveText("このページの内容: ビルドと起動");
+  // 幅が変わる名前を左端に置き、進み具合の輪と矢印はその右に並べる
+  const [name, ring, caret] = await Promise.all(
+    [
+      trigger.getByText("ビルドと起動"),
+      trigger.locator("svg").nth(0),
+      trigger.locator("svg").nth(1),
+    ].map(async (part) => (await part.boundingBox())!),
+  );
+  expect(ring!.x).toBeGreaterThanOrEqual(name!.x + name!.width);
+  expect(caret!.x).toBeGreaterThanOrEqual(ring!.x + ring!.width);
+  // 帯の右端に置くので、名前の幅が変わっても輪は動かない
+  expect(Math.abs((await ringX()) - before)).toBeLessThanOrEqual(1);
   assertNoErrors();
 });
 
