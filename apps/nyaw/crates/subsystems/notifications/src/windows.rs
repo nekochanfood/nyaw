@@ -56,7 +56,7 @@ impl Listener {
         if access == Access::Unspecified {
             access = listener
                 .RequestAccessAsync()
-                .and_then(|a| a.get())
+                .and_then(|a| a.join())
                 .unwrap_or(access);
         }
         if access != Access::Allowed {
@@ -101,7 +101,7 @@ impl Backend for Listener {
             .listener
             .GetNotificationsAsync(NotificationKinds::Toast)
             .ok()?
-            .get()
+            .join()
             .ok()?;
         let generic = KnownNotificationBindings::ToastGeneric().ok()?;
         self.notes.clear();
@@ -366,10 +366,10 @@ fn start_menu_links() -> Vec<PathBuf> {
 
 /// ストリームの内容を全量読み出す。
 fn read_stream(reference: &IRandomAccessStreamReference) -> Option<Vec<u8>> {
-    let stream = reference.OpenReadAsync().ok()?.get().ok()?;
+    let stream = reference.OpenReadAsync().ok()?.join().ok()?;
     let size = u32::try_from(stream.Size().ok()?).ok()?;
     let reader = DataReader::CreateDataReader(&stream).ok()?;
-    reader.LoadAsync(size).ok()?.get().ok()?;
+    reader.LoadAsync(size).ok()?.join().ok()?;
     let mut bytes = vec![0; size as usize];
     reader.ReadBytes(&mut bytes).ok()?;
     Some(bytes)

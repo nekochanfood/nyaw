@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 logger.workspace = true
 glam.workspace = true
-cpal = "0.16"
+cpal = "0.18"
 hound = "3.5"
 # Steam Audio（phonon）は実行時に動的ロードする。未導入環境では単純なパンニングで再生する
 libloading = "0.8"
