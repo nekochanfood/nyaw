@@ -127,9 +127,10 @@ export function Header() {
                 variant="onFrame"
                 size="md"
                 // 開いているページのリンクの下に点を出す。ルーターは配下のページでも data-status を付ける
-                className="relative font-normal after:absolute after:bottom-1 after:left-1/2 after:size-1 after:-translate-x-1/2 after:rounded-full data-[status=active]:after:bg-ctp-blue"
+                className="relative after:absolute after:bottom-1 after:left-1/2 after:size-1 after:-translate-x-1/2 after:rounded-full data-[status=active]:after:bg-ctp-blue"
               >
-                {item.label}
+                {/* 太さは中の span で指定する。ボタンの className では md の font-medium を上書きできない */}
+                <span className="font-bold">{item.label}</span>
               </ButtonLink>
             ))}
           </nav>
