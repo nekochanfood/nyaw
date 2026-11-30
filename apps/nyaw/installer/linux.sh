@@ -59,9 +59,9 @@ install -Dm755 "$target/release/nyaw" "$files/nyaw"
 # Steam Audio は audio の build.rs が実行ファイルの隣に配置し、実行時も隣から読み込む。ない場合はここで失敗する
 install -m644 -t "$files" \
   "$target/release/libphonon.so" "$target/release/steamaudio-THIRDPARTY.md" \
-  "$root"/LICENSE-{GPL,EXCEPTION,BRAND,MIT,APACHE} "$installer/nyaw.desktop"
+  "$root"/LICENSE-{MPL,BRAND,MIT,APACHE} "$installer/nyaw.desktop"
 install -m644 "$root/assets/logos/Logo_Mini_Light.svg" "$files/nyaw.svg"
-docs=(steamaudio-THIRDPARTY.md LICENSE-{GPL,EXCEPTION,BRAND,MIT,APACHE})
+docs=(steamaudio-THIRDPARTY.md LICENSE-{MPL,BRAND,MIT,APACHE})
 
 # 更新情報の対象とするリリースの範囲。`latest` は正式版だけを対象とするため、プレリリース版は
 # 正式版とプレリリースの新しい方を対象とする `latest-all` にする

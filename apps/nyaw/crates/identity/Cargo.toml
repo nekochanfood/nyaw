@@ -2,7 +2,7 @@
 name = "identity"
 version.workspace = true
 edition.workspace = true
-license = "GPL-3.0-or-later"
+license = "MPL-2.0"
 # 更新の取得元（`AppInfo::repository`）はこのリポジトリとする
 repository.workspace = true
 

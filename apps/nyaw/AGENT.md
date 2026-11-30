@@ -91,7 +91,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 - **横断クレートの例外**: `logger` はすべての層から直接参照できる唯一の横断クレートである。ただし、`logger` 自体はワークスペース内の自前クレートに一切依存しない。
 - **OS キーボードの依存**: Linux の `desktop` は、コンポジタの配列を配列データベースで特定するため `keyboard` を参照する（`keyboard ← desktop`）。
 - **寸法と動きの分離**: `metrics` および `animation` クレートは GPUI に依存しないため、`overlay` がパネルのアニメーションや余白計算に参照できる。`design` は UI 層以上のみで利用する。
-- **ライセンスの境界**: `MIT OR Apache-2.0` のクレートは、`GPL-3.0-or-later` のクレート（`nyaw`・`ui`・`design`・画面など）に依存してはならない（開発用の依存も同様）。依存すると、そのクレートを利用する側にも GPL の条件が及ぶ。新しいクレートは、どちらのライセンスにするかを決めて `Cargo.toml` の `license` に記載する。この境界は `starter` のテスト（`tests/license_boundary.rs`）が検査する。
+- **ライセンスの境界**: `MIT OR Apache-2.0` のクレートは、`MPL-2.0` のクレート（`nyaw`・`ui`・`design`・画面など）に依存してはならない（開発用の依存も同様）。依存すると、そのクレートを利用する側にも MPL の条件が及ぶ。新しいクレートは、どちらのライセンスにするかを決めて `Cargo.toml` の `license` に記載する。この境界は `starter` のテスト（`tests/license_boundary.rs`）が検査する。
 
 ### OS 機能の禁止の仕組み
 

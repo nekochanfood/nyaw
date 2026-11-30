@@ -2,7 +2,7 @@
 name = "scenarios"
 version.workspace = true
 edition.workspace = true
-license = "GPL-3.0-or-later"
+license = "MPL-2.0"
 publish = false
 
 # 開発専用。nyaw の画面を testkit のキットで操作する E2E テストと、nyaw として実ランタイムを導入するコマンド。

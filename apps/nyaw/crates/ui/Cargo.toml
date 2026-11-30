@@ -2,7 +2,7 @@
 name = "ui"
 version.workspace = true
 edition.workspace = true
-license = "GPL-3.0-or-later"
+license = "MPL-2.0"
 
 # nyaw の UI 層。パネルの基盤（panels）に、nyaw の画面で共有する部品と動作を差し込む。
 [dependencies]

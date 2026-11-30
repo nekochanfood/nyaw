@@ -2,7 +2,7 @@
 name = "design"
 version.workspace = true
 edition.workspace = true
-license = "GPL-3.0-or-later"
+license = "MPL-2.0"
 
 # デザイン層。値（Constants）→ 役割とテーマ（Utilities）→ 部品（Components）の 3 層構成。
 # 値は tokens.json を唯一の情報源とし、build.rs が Rust コードへ変換する。

@@ -11,7 +11,7 @@ ignore = [
 ]
 
 [licenses]
-# GPL-3.0-or-later のアプリに結合して配布できる、依存のライセンス
+# アプリ（MPL-2.0）に結合して配布できる、依存のライセンス
 allow = [
     "0BSD",
     "Apache-2.0",
@@ -28,25 +28,6 @@ allow = [
     "Unicode-3.0",
     "Unlicense",
     "Zlib",
-]
-# GPL を許可するのは、このリポジトリのアプリのクレートだけとする。依存や基盤のクレートに GPL が加わると失敗する
-exceptions = [
-    { crate = "beam", allow = ["GPL-3.0-or-later"] },
-    { crate = "dashboard", allow = ["GPL-3.0-or-later"] },
-    { crate = "design", allow = ["GPL-3.0-or-later"] },
-    { crate = "guide", allow = ["GPL-3.0-or-later"] },
-    { crate = "i18n", allow = ["GPL-3.0-or-later"] },
-    { crate = "identity", allow = ["GPL-3.0-or-later"] },
-    { crate = "nyaw", allow = ["GPL-3.0-or-later"] },
-    { crate = "preferences", allow = ["GPL-3.0-or-later"] },
-    { crate = "scenarios", allow = ["GPL-3.0-or-later"] },
-    { crate = "settings", allow = ["GPL-3.0-or-later"] },
-    { crate = "setup", allow = ["GPL-3.0-or-later"] },
-    { crate = "testing", allow = ["GPL-3.0-or-later"] },
-    { crate = "toast", allow = ["GPL-3.0-or-later"] },
-    { crate = "ui", allow = ["GPL-3.0-or-later"] },
-    { crate = "updater", allow = ["GPL-3.0-or-later"] },
-    { crate = "wrist", allow = ["GPL-3.0-or-later"] },
 ]
 
 [sources]

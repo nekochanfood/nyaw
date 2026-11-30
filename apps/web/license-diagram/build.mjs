@@ -13,14 +13,14 @@ import { loadTokens, theme } from "./theme.mjs";
 
 const sections = (msg, more) => [
   {
-    key: "gpl",
-    subject: msg("gpl.subject"),
-    license: "GPL-3.0-or-later",
-    targets: ["apps/web", msg("gpl.app"), "ui", "design", more("dashboard")],
+    key: "mpl",
+    subject: msg("mpl.subject"),
+    license: "MPL-2.0",
+    targets: ["apps/web", msg("mpl.app"), "ui", "design", more("dashboard")],
     rules: [
-      ["allowed", msg("gpl.use")],
-      ["required", msg("gpl.source")],
-      ["note", msg("gpl.permission")],
+      ["allowed", msg("mpl.use")],
+      ["allowed", msg("mpl.separate")],
+      ["required", msg("mpl.source")],
     ],
   },
   {
@@ -100,7 +100,7 @@ const WIDTH = 840;
 // 色の名前は styles.css の変数名。役割の割り当てはウェブサイトに合わせる
 // （外枠が frame、その上の面が card、アクセントは小さな面積に置く）
 const BADGES = {
-  gpl: { fill: "ctp-blue", text: "card" },
+  mpl: { fill: "ctp-blue", text: "card" },
   permissive: { fill: "control-on-background", text: "neutral-text" },
   brand: { stroke: "neutral-border", text: "neutral-text" },
 };
@@ -110,7 +110,6 @@ const RULES = {
   allowed: { icon: "check-circle", fill: "ctp-blue" },
   required: { icon: "warning-circle", fill: "neutral-text" },
   restricted: { icon: "x-circle", fill: "neutral-text" },
-  note: { icon: "info", fill: "neutral-text-low" },
 };
 
 const SUBJECT = { size: font.md, weight: "Bold", fill: "neutral-text" };

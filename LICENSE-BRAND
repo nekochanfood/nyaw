@@ -14,9 +14,10 @@ Copyright (c) 2026 nekochanfood. All rights reserved.
   - copies of the above, including those embedded in a build of nyaw or of its
     website.
 
-The Brand Assets are not licensed under the GPL, the MIT License or the Apache
-License, even where they are distributed together with material that is. The
-scripts and documents in assets/animations/logo-full are not Brand Assets.
+The Brand Assets are not licensed under the Mozilla Public License, the MIT
+License or the Apache License, even where they are distributed together with
+material that is. The scripts and documents in assets/animations/logo-full are
+not Brand Assets.
 
 2. Permitted uses
 
@@ -46,11 +47,11 @@ In particular, you may not, without written permission:
 
 4. Other rights
 
-All rights not expressly granted here are reserved. As permitted by section 7(e)
-of the GNU General Public License, version 3, no rights under trademark law are
-granted for the Brand Assets. Nothing here limits uses that the law allows
-without permission. The Brand Assets are provided "as is", without warranty of
-any kind.
+All rights not expressly granted here are reserved. No rights under trademark
+law are granted for the Brand Assets, and section 2.3 of the Mozilla Public
+License, version 2.0, grants no rights in trademarks, service marks or logos.
+Nothing here limits uses that the law allows without permission. The Brand
+Assets are provided "as is", without warranty of any kind.
 
 Versions of these assets that were published before this file was added remain
 available under the terms they were published with.

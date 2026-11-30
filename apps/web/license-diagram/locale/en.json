@@ -1,25 +1,24 @@
 {
   "title": "nyaw licences",
   "uses": "Builds on the foundation",
-  "excluded": "The following are not under the GPL, MIT or Apache licences",
+  "excluded": "The following are not under the MPL, MIT or Apache licences",
   "more": "{name} and more",
   "kind": {
     "allowed": "Allowed",
     "required": "Condition",
-    "restricted": "Needs permission",
-    "note": "Note"
+    "restricted": "Needs permission"
   },
   "description": {
     "section": "{licence} ({subject}: {targets}). {rules}",
     "separator": ", ",
     "rule": "{kind}: {text}. "
   },
-  "gpl": {
+  "mpl": {
     "subject": "App and website",
     "app": "apps/nyaw app",
     "use": "Use, modify and redistribute freely",
-    "source": "When you distribute it, provide the source code under the same licence",
-    "permission": "Additional permission to combine it with Steam Audio and others"
+    "separate": "Code you add in separate files may stay closed-source",
+    "source": "When you distribute it, provide the source of the MPL files, including your changes, under the same licence"
   },
   "permissive": {
     "subject": "Reusable foundation",

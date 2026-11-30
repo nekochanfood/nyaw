@@ -45,11 +45,15 @@ Source: "..\target\release\nyaw.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Steam Audio。`cargo build` で crates/subsystems/audio/build.rs が配置する。存在しなければ（ダウンロード失敗時）ここでエラーになる
 Source: "..\target\release\phonon.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\steamaudio-THIRDPARTY.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\..\LICENSE-GPL"; DestDir: "{app}"
-Source: "..\..\..\LICENSE-EXCEPTION"; DestDir: "{app}"
+Source: "..\..\..\LICENSE-MPL"; DestDir: "{app}"
 Source: "..\..\..\LICENSE-BRAND"; DestDir: "{app}"
 Source: "..\..\..\LICENSE-MIT"; DestDir: "{app}"
 Source: "..\..\..\LICENSE-APACHE"; DestDir: "{app}"
+
+; 以前の版が配置した GPL のライセンス文。更新先に残さない
+[InstallDelete]
+Type: files; Name: "{app}\LICENSE-GPL"
+Type: files; Name: "{app}\LICENSE-EXCEPTION"
 
 ; SteamVR に登録した vrmanifest（crates/subsystems/vr/AGENT.md の「SteamVR のアプリ登録」）。削除された nyaw を SteamVR が自動起動しないように
 [UninstallDelete]
