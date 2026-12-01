@@ -1,0 +1,1181 @@
+//! nyaw の中で動く Wayland コンポジタ。ランチャーから起動したアプリはここへ接続し、ウィンドウを画面に出さずに
+//! 配信の取得元（[`SourceKind::Window`]）にする。画像は配信が取り込むたびにアプリへ次の描画を許し（フレーム
+//! コールバック）、ポインタとキーは seat から直接送る。表示サーバー（X11、Wayland）の種類によらず動く。
+//!
+//! コンポジタはプロセスに 1 つで、最初に使うときに専用のスレッドで始める。nyaw が終了すると、接続していたアプリは
+//! 表示先を失う。
+
+use std::{
+    collections::HashMap,
+    os::fd::OwnedFd,
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use os::keyboard::{KeyEvent, Output as KeyOutput};
+use smithay::{
+    backend::renderer::utils::{
+        RendererSurfaceStateUserData, on_commit_buffer_handler, with_renderer_surface_state,
+    },
+    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
+    delegate_xdg_shell,
+    desktop::{PopupKind, PopupManager, Window, WindowSurfaceType, find_popup_root_surface},
+    input::{
+        Seat, SeatHandler, SeatState,
+        keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig, xkb},
+        pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle},
+    },
+    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
+    reexports::{
+        calloop::{EventLoop, Interest, Mode as IoMode, PostAction, channel, generic::Generic},
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_server::{
+            Client, Display, DisplayHandle, Resource,
+            backend::{ClientData, ClientId, DisconnectReason},
+            protocol::{wl_buffer, wl_seat, wl_shm, wl_surface::WlSurface},
+        },
+    },
+    utils::{Logical, Point, SERIAL_COUNTER, Serial, Transform},
+    wayland::{
+        buffer::BufferHandler,
+        compositor::{
+            CompositorClientState, CompositorHandler, CompositorState, TraversalAction, get_parent,
+            with_states, with_surface_tree_downward,
+        },
+        output::{OutputHandler, OutputManagerState},
+        selection::{
+            SelectionHandler,
+            data_device::{
+                ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+                set_data_device_focus,
+            },
+        },
+        shell::xdg::{
+            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+            XdgToplevelSurfaceData,
+        },
+        shm::{self, ShmHandler, ShmState},
+        socket::ListeningSocketSource,
+    },
+};
+
+use super::{Inject, Pointer};
+use crate::{Button, Error, Frame, Icon, Session, Source, SourceKind, Touch, Wake};
+
+/// ウィンドウの最初の大きさ（論理画素）。
+pub(crate) const DEFAULT_SIZE: (i32, i32) = (1280, 800);
+/// ウィンドウの ID の始まり。OS キーボードの入力先（`keyboard::FOCUSED` など小さな値）と重ならないようにする。
+const FIRST_ID: u64 = 1 << 32;
+/// アプリへ送るキーの繰り返しの遅延と速さ。キーは押下と解放を続けて送るので、繰り返しは起きない。
+const REPEAT: (i32, i32) = (600, 25);
+
+/// コンポジタへの要求。配信のワーカー、OS キーボード、起動から送る。
+enum Command {
+    /// `window` の画像を受け取る。受け取った時点の画像も描き直して渡す。
+    Subscribe {
+        window: u64,
+        id: u64,
+        wake: Wake,
+    },
+    Unsubscribe {
+        window: u64,
+        id: u64,
+    },
+    /// 配信が画像を取り込んだ。アプリに次の描画を許す。
+    Presented {
+        window: u64,
+    },
+    Pointer {
+        window: u64,
+        event: PointerEvent,
+    },
+    /// `window` にキーボードのフォーカスを移す。
+    Focus {
+        window: u64,
+    },
+    /// フォーカスを外す（ホストの画面を操作した）。
+    Blur,
+    Keys(Vec<KeyEvent>),
+    Text(String),
+}
+
+#[derive(Debug, Clone, Copy)]
+enum PointerEvent {
+    Motion(f32, f32),
+    Press(Button, bool),
+    Wheel(i32, i32),
+}
+
+/// ウィンドウの一覧（取得元の一覧に使う）と、配信のワーカーが読む画像。
+struct Shared {
+    windows: Mutex<Vec<Listed>>,
+    focused: AtomicU64,
+}
+
+#[derive(Clone)]
+struct Listed {
+    id: u64,
+    title: String,
+    app_id: String,
+    view: Arc<View>,
+}
+
+/// 配信のワーカーとコンポジタのスレッドが共有する、1 つのウィンドウの状態。
+#[derive(Default)]
+struct View {
+    /// まだ取り込まれていない最新の画像。
+    frame: Mutex<Option<Frame>>,
+    closed: AtomicBool,
+}
+
+pub(crate) struct Handle {
+    socket: String,
+    commands: channel::Sender<Command>,
+    shared: Arc<Shared>,
+    subscribers: AtomicU64,
+    icons: Mutex<HashMap<String, Option<Icon>>>,
+}
+
+static HANDLE: OnceLock<Result<Handle, String>> = OnceLock::new();
+
+/// コンポジタ（無ければ始める）。
+pub(crate) fn shared() -> Result<&'static Handle, Error> {
+    HANDLE
+        .get_or_init(start)
+        .as_ref()
+        .map_err(|e| Error(format!("cannot start the embedded Wayland compositor: {e}")))
+}
+
+/// 始まっていれば、そのコンポジタ。
+fn running() -> Option<&'static Handle> {
+    HANDLE.get()?.as_ref().ok()
+}
+
+impl Handle {
+    /// アプリの `WAYLAND_DISPLAY` に渡すソケットの名前。
+    pub(crate) fn socket(&self) -> &str {
+        &self.socket
+    }
+
+    fn send(&self, command: Command) -> Result<(), Error> {
+        self.commands
+            .send(command)
+            .map_err(|_| Error("the embedded Wayland compositor stopped".into()))
+    }
+}
+
+/// コンポジタのウィンドウ（始まっていなければ無い）。
+pub(super) fn sources() -> Vec<Source> {
+    let Some(handle) = running() else {
+        return Vec::new();
+    };
+    let windows = handle.shared.windows.lock().unwrap().clone();
+    windows
+        .into_iter()
+        .map(|w| {
+            let icon = (!w.app_id.is_empty())
+                .then(|| {
+                    handle
+                        .icons
+                        .lock()
+                        .unwrap()
+                        .entry(w.app_id.clone())
+                        .or_insert_with(|| super::apps::installed_app(&w.app_id)?.icon)
+                        .clone()
+                })
+                .flatten();
+            Source {
+                name: if w.title.is_empty() {
+                    w.app_id.clone()
+                } else {
+                    w.title
+                },
+                kind: SourceKind::Window,
+                icon,
+                app: (!w.app_id.is_empty()).then_some(w.app_id),
+                target: w.id as isize,
+            }
+        })
+        .collect()
+}
+
+/// キーボードのフォーカスがあるウィンドウ。
+pub(super) fn focused() -> Option<u64> {
+    let id = running()?.shared.focused.load(Ordering::Acquire);
+    (id != 0).then_some(id)
+}
+
+/// ホストの画面を操作したので、コンポジタのウィンドウからフォーカスを外す（キーがホストへ届くようにする）。
+pub(super) fn blur() {
+    if let Some(handle) = running()
+        && handle.shared.focused.swap(0, Ordering::AcqRel) != 0
+    {
+        let _ = handle.send(Command::Blur);
+    }
+}
+
+/// フォーカスのあるウィンドウへキーか文字列を送る。
+pub(super) fn send_keys(output: KeyOutput) -> Result<(), Error> {
+    let handle = running().ok_or_else(|| Error("no embedded window has the focus".into()))?;
+    handle.send(match output {
+        KeyOutput::Keys(keys) => Command::Keys(keys),
+        KeyOutput::Text(text) => Command::Text(text),
+    })
+}
+
+/// 1 つのウィンドウの配信。
+pub(crate) struct Capture {
+    window: u64,
+    id: u64,
+    view: Arc<View>,
+    pointer: Pointer,
+    handle: &'static Handle,
+}
+
+impl Capture {
+    pub(crate) fn new(source: Source, wake: Wake) -> Result<Self, Error> {
+        let handle = shared()?;
+        let window = source.target as u64;
+        let view = handle
+            .shared
+            .windows
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|w| w.id == window)
+            .map(|w| w.view.clone())
+            .ok_or_else(|| Error(crate::failure::WINDOW_HIDDEN.into()))?;
+        let id = handle.subscribers.fetch_add(1, Ordering::Relaxed);
+        handle.send(Command::Subscribe { window, id, wake })?;
+        Ok(Self {
+            window,
+            id,
+            view,
+            pointer: Pointer::default(),
+            handle,
+        })
+    }
+
+    fn inject(&self) -> Injector {
+        Injector {
+            window: self.window,
+            handle: self.handle,
+        }
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        let mut out = self.inject();
+        self.pointer.release(&mut out);
+        let _ = self.handle.send(Command::Unsubscribe {
+            window: self.window,
+            id: self.id,
+        });
+    }
+}
+
+impl Session for Capture {
+    fn frame(&mut self) -> Result<Option<Frame>, Error> {
+        let frame = self.view.frame.lock().unwrap().take();
+        if frame.is_some() {
+            self.handle.send(Command::Presented {
+                window: self.window,
+            })?;
+        }
+        Ok(frame)
+    }
+
+    fn touch(&mut self, touch: Touch) -> Result<(), Error> {
+        self.button(touch, Button::Left)
+    }
+
+    fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
+        let mut out = self.inject();
+        self.pointer.send(&mut out, touch, button)
+    }
+
+    fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
+        let mut out = self.inject();
+        self.pointer.scroll(&mut out, x, y, dx, dy)
+    }
+
+    fn focus(&mut self) -> Result<(), Error> {
+        self.handle.send(Command::Focus {
+            window: self.window,
+        })
+    }
+
+    fn closed(&self) -> bool {
+        self.view.closed.load(Ordering::Acquire)
+    }
+}
+
+struct Injector {
+    window: u64,
+    handle: &'static Handle,
+}
+
+impl Injector {
+    fn send(&self, event: PointerEvent) -> Result<(), Error> {
+        self.handle.send(Command::Pointer {
+            window: self.window,
+            event,
+        })
+    }
+}
+
+impl Inject for Injector {
+    fn motion(&mut self, x: f32, y: f32) -> Result<(), Error> {
+        self.send(PointerEvent::Motion(x, y))
+    }
+    fn press(&mut self, button: Button, down: bool) -> Result<(), Error> {
+        self.send(PointerEvent::Press(button, down))
+    }
+    fn wheel(&mut self, vertical: i32, horizontal: i32) -> Result<(), Error> {
+        self.send(PointerEvent::Wheel(vertical, horizontal))
+    }
+}
+
+/// コンポジタのスレッドを始め、ソケットができるまで待つ。
+fn start() -> Result<Handle, String> {
+    let (ready, started) = mpsc::sync_channel(1);
+    let shared = Arc::new(Shared {
+        windows: Mutex::new(Vec::new()),
+        focused: AtomicU64::new(0),
+    });
+    let state_shared = shared.clone();
+    thread::Builder::new()
+        .name("wayland-compositor".into())
+        .spawn(move || {
+            let mut event_loop = match setup(state_shared) {
+                Ok((event_loop, state, socket, commands)) => {
+                    let _ = ready.send(Ok((socket, commands)));
+                    (event_loop, state)
+                }
+                Err(error) => {
+                    let _ = ready.send(Err(error));
+                    return;
+                }
+            };
+            let (event_loop, state) = &mut event_loop;
+            let result = event_loop.run(None, state, |state| {
+                state.popups.cleanup();
+                let _ = state.display.flush_clients();
+            });
+            if let Err(error) = result {
+                logger::warn!(
+                    "the embedded Wayland compositor stopped",
+                    error = error.to_string()
+                );
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    let (socket, commands) = started
+        .recv_timeout(Duration::from_secs(5))
+        .map_err(|e| e.to_string())??;
+    logger::info!("started the embedded Wayland compositor", socket = socket);
+    Ok(Handle {
+        socket,
+        commands,
+        shared,
+        subscribers: AtomicU64::new(0),
+        icons: Mutex::new(HashMap::new()),
+    })
+}
+
+type Setup = (
+    EventLoop<'static, State>,
+    State,
+    String,
+    channel::Sender<Command>,
+);
+
+fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
+    let err = |e: &dyn std::fmt::Display| e.to_string();
+    let event_loop: EventLoop<State> = EventLoop::try_new().map_err(|e| err(&e))?;
+    let display: Display<State> = Display::new().map_err(|e| err(&e))?;
+    let dh = display.handle();
+    let handle = event_loop.handle();
+
+    let listener = ListeningSocketSource::new_auto().map_err(|e| err(&e))?;
+    let socket = listener.socket_name().to_string_lossy().into_owned();
+    handle
+        .insert_source(listener, |stream, _, state| {
+            if let Err(error) = state
+                .display
+                .insert_client(stream, Arc::new(ClientState::default()))
+            {
+                logger::warn!("cannot accept a Wayland client", error = error.to_string());
+            }
+        })
+        .map_err(|e| err(&e))?;
+    handle
+        .insert_source(
+            Generic::new(display, Interest::READ, IoMode::Level),
+            |_, display, state| {
+                // SAFETY: Display はこの source の外で破棄しない。
+                unsafe { display.get_mut().dispatch_clients(state) }.map(|_| PostAction::Continue)
+            },
+        )
+        .map_err(|e| err(&e))?;
+    let (commands, receiver) = channel::channel();
+    handle
+        .insert_source(receiver, |event, _, state| {
+            if let channel::Event::Msg(command) = event {
+                state.command(command);
+            }
+        })
+        .map_err(|e| err(&e))?;
+
+    let mut seat_state = SeatState::new();
+    let mut seat = seat_state.new_wl_seat(&dh, "nyaw");
+    let pointer = seat.add_pointer();
+    let keyboard = add_keyboard(&mut seat)?;
+    let output = Output::new(
+        "nyaw".into(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "nyaw".into(),
+            model: "VR".into(),
+        },
+    );
+    let _global = output.create_global::<State>(&dh);
+    let mode = Mode {
+        size: DEFAULT_SIZE.into(),
+        refresh: 90_000,
+    };
+    output.change_current_state(
+        Some(mode),
+        Some(Transform::Normal),
+        Some(Scale::Integer(1)),
+        Some((0, 0).into()),
+    );
+    output.set_preferred(mode);
+
+    let state = State {
+        compositor: CompositorState::new::<State>(&dh),
+        xdg_shell: XdgShellState::new::<State>(&dh),
+        shm: ShmState::new::<State>(&dh, vec![]),
+        _outputs: OutputManagerState::new_with_xdg_output::<State>(&dh),
+        data_device: DataDeviceState::new::<State>(&dh),
+        seat_state,
+        _seat: seat,
+        pointer,
+        keyboard,
+        output,
+        popups: PopupManager::default(),
+        windows: Vec::new(),
+        next_id: FIRST_ID,
+        shared,
+        display: dh,
+        started: Instant::now(),
+    };
+    Ok((event_loop, state, socket, commands))
+}
+
+/// キーボードを、OS キーボードとして報告する配列（`keyboard::detect_layout`）で作る。
+fn add_keyboard(seat: &mut Seat<State>) -> Result<KeyboardHandle<State>, String> {
+    let layout = super::keyboard::system_layout();
+    let (name, variant) = layout.unwrap_or_default();
+    seat.add_keyboard(
+        XkbConfig {
+            layout: &name,
+            variant: &variant,
+            ..XkbConfig::default()
+        },
+        REPEAT.0,
+        REPEAT.1,
+    )
+    .or_else(|_| seat.add_keyboard(XkbConfig::default(), REPEAT.0, REPEAT.1))
+    .map_err(|e| e.to_string())
+}
+
+/// コンポジタのウィンドウ。
+struct Managed {
+    id: u64,
+    window: Window,
+    view: Arc<View>,
+    /// 画像を受け取る配信（[`Command::Subscribe`] の ID と起こし方）。
+    subscribers: Vec<(u64, Wake)>,
+    /// アプリが描き直した後、まだ画像にしていない。
+    dirty: bool,
+}
+
+pub(crate) struct State {
+    compositor: CompositorState,
+    xdg_shell: XdgShellState,
+    shm: ShmState,
+    _outputs: OutputManagerState,
+    data_device: DataDeviceState,
+    seat_state: SeatState<State>,
+    _seat: Seat<State>,
+    pointer: PointerHandle<State>,
+    keyboard: KeyboardHandle<State>,
+    output: Output,
+    popups: PopupManager,
+    windows: Vec<Managed>,
+    next_id: u64,
+    shared: Arc<Shared>,
+    display: DisplayHandle,
+    started: Instant,
+}
+
+impl State {
+    fn time(&self) -> u32 {
+        self.started.elapsed().as_millis() as u32
+    }
+
+    fn window(&mut self, id: u64) -> Option<&mut Managed> {
+        self.windows.iter_mut().find(|w| w.id == id)
+    }
+
+    fn command(&mut self, command: Command) {
+        match command {
+            Command::Subscribe { window, id, wake } => {
+                if let Some(w) = self.window(window) {
+                    w.subscribers.push((id, wake));
+                    w.dirty = true;
+                }
+                self.present(window);
+            }
+            Command::Unsubscribe { window, id } => {
+                if let Some(w) = self.window(window) {
+                    w.subscribers.retain(|(s, _)| *s != id);
+                }
+            }
+            Command::Presented { window } => self.present(window),
+            Command::Pointer { window, event } => self.pointer(window, event),
+            Command::Focus { window } => self.focus(Some(window)),
+            Command::Blur => self.focus(None),
+            Command::Keys(keys) => self.keys(&keys),
+            Command::Text(text) => self.text(&text),
+        }
+    }
+
+    /// 配信が画像を取り込んだ（か、配信が始まった）。描き直しがあれば画像にし、アプリに次の描画を許す。
+    fn present(&mut self, id: u64) {
+        let time = Duration::from_millis(self.time().into());
+        let output = self.output.clone();
+        let Some(w) = self.windows.iter_mut().find(|w| w.id == id) else {
+            return;
+        };
+        if w.dirty && !w.subscribers.is_empty() {
+            w.dirty = false;
+            if let Some(frame) = render(&w.window) {
+                *w.view.frame.lock().unwrap() = Some(frame);
+                for (_, wake) in &w.subscribers {
+                    wake.wake();
+                }
+            }
+        }
+        w.window
+            .send_frame(&output, time, Some(Duration::ZERO), |_, _| {
+                Some(output.clone())
+            });
+    }
+
+    /// 描き直した `id` のウィンドウ。配信が画像を待っていれば（前の画像を取り込み済みなら）すぐ画像にする。
+    fn redrawn(&mut self, id: u64) {
+        let Some(w) = self.window(id) else { return };
+        w.dirty = true;
+        if w.subscribers.is_empty() || w.view.frame.lock().unwrap().is_some() {
+            return;
+        }
+        w.dirty = false;
+        if let Some(frame) = render(&w.window) {
+            *w.view.frame.lock().unwrap() = Some(frame);
+            for (_, wake) in &w.subscribers {
+                wake.wake();
+            }
+        }
+    }
+
+    fn pointer(&mut self, id: u64, event: PointerEvent) {
+        let Some(w) = self.windows.iter().find(|w| w.id == id) else {
+            return;
+        };
+        let window = w.window.clone();
+        let serial = SERIAL_COUNTER.next_serial();
+        let time = self.time();
+        let pointer = self.pointer.clone();
+        match event {
+            PointerEvent::Motion(x, y) => {
+                let geometry = window.geometry();
+                let location = geometry.loc.to_f64()
+                    + Point::<f64, Logical>::from((
+                        position(x, geometry.size.w),
+                        position(y, geometry.size.h),
+                    ));
+                let focus = window
+                    .surface_under(location, WindowSurfaceType::ALL)
+                    .map(|(surface, at)| (surface, at.to_f64()));
+                pointer.motion(
+                    self,
+                    focus,
+                    &MotionEvent {
+                        location,
+                        serial,
+                        time,
+                    },
+                );
+            }
+            PointerEvent::Press(button, down) => {
+                if down {
+                    self.focus(Some(id));
+                }
+                pointer.button(
+                    self,
+                    &ButtonEvent {
+                        serial,
+                        time,
+                        button: match button {
+                            Button::Left => 0x110,
+                            Button::Right => 0x111,
+                            Button::Middle => 0x112,
+                        },
+                        state: if down {
+                            smithay::backend::input::ButtonState::Pressed
+                        } else {
+                            smithay::backend::input::ButtonState::Released
+                        },
+                    },
+                );
+            }
+            PointerEvent::Wheel(vertical, horizontal) => {
+                use smithay::backend::input::{Axis, AxisSource};
+                // 上・右が正の値を、Wayland の軸（下・右が正、1 ノッチは 15）にする。
+                let mut frame = AxisFrame::new(time).source(AxisSource::Wheel);
+                if vertical != 0 {
+                    frame = frame
+                        .value(Axis::Vertical, f64::from(-vertical) * 15.0)
+                        .v120(Axis::Vertical, -vertical * 120);
+                }
+                if horizontal != 0 {
+                    frame = frame
+                        .value(Axis::Horizontal, f64::from(horizontal) * 15.0)
+                        .v120(Axis::Horizontal, horizontal * 120);
+                }
+                pointer.axis(self, frame);
+            }
+        }
+        pointer.frame(self);
+    }
+
+    /// キーボードのフォーカスを `id` のウィンドウに移す（`None` で外す）。フォーカスのあるウィンドウを前面にする
+    /// （xdg_toplevel の activated）。
+    fn focus(&mut self, id: Option<u64>) {
+        let surface = id
+            .and_then(|id| self.windows.iter().find(|w| w.id == id))
+            .and_then(|w| w.window.toplevel().map(|t| t.wl_surface().clone()));
+        let id = surface.as_ref().and(id);
+        self.shared
+            .focused
+            .store(id.unwrap_or(0), Ordering::Release);
+        for w in &self.windows {
+            if let Some(toplevel) = w.window.toplevel() {
+                let active = Some(w.id) == id;
+                let changed = toplevel.with_pending_state(|s| {
+                    let was = s.states.contains(xdg_toplevel::State::Activated);
+                    if active {
+                        s.states.set(xdg_toplevel::State::Activated);
+                    } else {
+                        s.states.unset(xdg_toplevel::State::Activated);
+                    }
+                    was != active
+                });
+                if changed && toplevel.is_initial_configure_sent() {
+                    toplevel.send_pending_configure();
+                }
+            }
+        }
+        let keyboard = self.keyboard.clone();
+        keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
+    }
+
+    fn key(&mut self, code: u16, down: bool) {
+        let keyboard = self.keyboard.clone();
+        let time = self.time();
+        keyboard.input::<(), _>(
+            self,
+            Keycode::new(u32::from(code) + 8),
+            if down {
+                smithay::backend::input::KeyState::Pressed
+            } else {
+                smithay::backend::input::KeyState::Released
+            },
+            SERIAL_COUNTER.next_serial(),
+            time,
+            |_, _, _| FilterResult::Forward,
+        );
+    }
+
+    fn keys(&mut self, keys: &[KeyEvent]) {
+        for key in keys {
+            self.key(key.code, key.down);
+        }
+    }
+
+    /// 文字ごとに 1 キーを割り当てた配列に差し替えて文字列を送り、元の配列に戻す（wlroots の仮想キーボードと
+    /// 同じ方法）。
+    fn text(&mut self, text: &str) {
+        let mut chars: Vec<char> = Vec::new();
+        for c in text.chars() {
+            if !chars.contains(&c) {
+                chars.push(c);
+            }
+        }
+        if chars.is_empty() {
+            return;
+        }
+        let keyboard = self.keyboard.clone();
+        let original = keyboard.with_xkb_state(self, |context| {
+            let xkb = context.xkb().lock().unwrap();
+            // SAFETY: 配列を文字列にするだけで、参照を残さない。
+            unsafe { xkb.keymap() }.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1)
+        });
+        if let Err(error) =
+            keyboard.set_keymap_from_string(self, super::keyboard::text_keymap(&chars))
+        {
+            logger::warn!(
+                "cannot send text to an embedded window",
+                error = error.to_string()
+            );
+            return;
+        }
+        for c in text.chars() {
+            let code = chars.iter().position(|x| *x == c).unwrap() as u16 + 1;
+            self.key(code, true);
+            self.key(code, false);
+        }
+        let _ = keyboard.set_keymap_from_string(self, original);
+    }
+
+    /// ウィンドウの一覧を、配信と取得元の一覧が読む形にする。
+    fn publish(&self) {
+        let listed = self
+            .windows
+            .iter()
+            .filter_map(|w| {
+                let toplevel = w.window.toplevel()?;
+                let (title, app_id) = with_states(toplevel.wl_surface(), |states| {
+                    let data = states
+                        .data_map
+                        .get::<XdgToplevelSurfaceData>()
+                        .map(|d| d.lock().unwrap());
+                    data.map(|d| {
+                        (
+                            d.title.clone().unwrap_or_default(),
+                            d.app_id.clone().unwrap_or_default(),
+                        )
+                    })
+                    .unwrap_or_default()
+                });
+                // まだ何も描いていないウィンドウは、配信できないので載せない。
+                mapped(toplevel.wl_surface()).then(|| Listed {
+                    id: w.id,
+                    title,
+                    app_id,
+                    view: w.view.clone(),
+                })
+            })
+            .collect();
+        *self.shared.windows.lock().unwrap() = listed;
+    }
+}
+
+/// 0〜1 の座標を、`size` 画素の範囲の位置にする。1 は範囲の最後の画素の中に置く（範囲の外へ出てポインタが離れない
+/// ように）。範囲の外（取得元の外へはみ出したメニューを指す値）は、そのまま外の位置にする。
+fn position(v: f32, size: i32) -> f64 {
+    let at = f64::from(v) * f64::from(size);
+    if (0.0..=1.0).contains(&v) {
+        at.min(f64::from(size) - 0.5).max(0.0)
+    } else {
+        at
+    }
+}
+
+/// `surface` に画像が付いている。
+fn mapped(surface: &WlSurface) -> bool {
+    with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false)
+}
+
+/// ウィンドウ（と、その手前のポップアップ）を、ウィンドウの範囲（xdg の window geometry）の RGBA の画像にする。
+// ponytail: 共有メモリの画像を CPU で重ねる。DMA-BUF の画像は扱わない（GPU で描くアプリは linux-dmabuf で対応する）。
+fn render(window: &Window) -> Option<Frame> {
+    let geometry = window.geometry();
+    let (width, height) = (geometry.size.w, geometry.size.h);
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let mut canvas = Canvas {
+        width: width as u32,
+        height: height as u32,
+        rgba: vec![0; width as usize * height as usize * 4],
+    };
+    let root = window.toplevel()?.wl_surface().clone();
+    draw_tree(
+        &mut canvas,
+        &root,
+        (-geometry.loc.x, -geometry.loc.y).into(),
+    );
+    for (popup, location) in PopupManager::popups_for_surface(&root) {
+        let offset = location - popup.geometry().loc;
+        draw_tree(&mut canvas, popup.wl_surface(), offset);
+    }
+    Frame::new(canvas.width, canvas.height, canvas.rgba).ok()
+}
+
+/// 事前乗算済みの RGBA の画像。
+struct Canvas {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+/// `surface` とその子（サブサーフェス）を、下から順に `origin` の位置へ重ねる。
+fn draw_tree(canvas: &mut Canvas, surface: &WlSurface, origin: Point<i32, Logical>) {
+    with_surface_tree_downward(
+        surface,
+        origin,
+        |_, states, location| {
+            let view = states
+                .data_map
+                .get::<RendererSurfaceStateUserData>()
+                .and_then(|d| d.lock().unwrap().view());
+            match view {
+                Some(view) => TraversalAction::DoChildren(*location + view.offset),
+                None => TraversalAction::SkipChildren,
+            }
+        },
+        |_, states, location| {
+            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+                return;
+            };
+            let data = data.lock().unwrap();
+            let (Some(view), Some(buffer)) = (data.view(), data.buffer()) else {
+                return;
+            };
+            let at = *location + view.offset;
+            let _ = shm::with_buffer_contents(buffer, |ptr, len, info| {
+                // SAFETY: smithay が `len` バイトの共有メモリを、この呼び出しの間だけ写像している。
+                let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+                blend(canvas, bytes, info, at);
+            });
+        },
+        |_, _, _| true,
+    );
+}
+
+/// 共有メモリの画像を `at` の位置に重ねる（source over）。対応する形式は ARGB8888 と XRGB8888。
+fn blend(canvas: &mut Canvas, bytes: &[u8], info: shm::BufferData, at: Point<i32, Logical>) {
+    let opaque = match info.format {
+        wl_shm::Format::Argb8888 => false,
+        wl_shm::Format::Xrgb8888 => true,
+        _ => return,
+    };
+    let (width, height, stride, offset) = (
+        info.width.max(0) as i64,
+        info.height.max(0) as i64,
+        info.stride.max(0) as i64,
+        info.offset.max(0) as i64,
+    );
+    for y in 0..height {
+        let cy = i64::from(at.y) + y;
+        if cy < 0 || cy >= i64::from(canvas.height) {
+            continue;
+        }
+        let row = offset + y * stride;
+        for x in 0..width {
+            let cx = i64::from(at.x) + x;
+            if cx < 0 || cx >= i64::from(canvas.width) {
+                continue;
+            }
+            let src = (row + x * 4) as usize;
+            let Some(&[b, g, r, a]) = bytes
+                .get(src..src + 4)
+                .map(|s| <&[u8; 4]>::try_from(s).unwrap())
+            else {
+                return;
+            };
+            let a = if opaque { 255 } else { a };
+            let dst = ((cy * i64::from(canvas.width) + cx) * 4) as usize;
+            let d = &mut canvas.rgba[dst..dst + 4];
+            if a == 255 {
+                d.copy_from_slice(&[r, g, b, 255]);
+            } else if a != 0 {
+                let keep = u16::from(255 - a);
+                let over =
+                    |s: u8, d: u8| s.saturating_add(((u16::from(d) * keep + 127) / 255) as u8);
+                d.copy_from_slice(&[over(r, d[0]), over(g, d[1]), over(b, d[2]), over(a, d[3])]);
+            }
+        }
+    }
+}
+
+impl CompositorHandler for State {
+    fn compositor_state(&mut self) -> &mut CompositorState {
+        &mut self.compositor
+    }
+
+    fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        &client.get_data::<ClientState>().unwrap().compositor
+    }
+
+    fn commit(&mut self, surface: &WlSurface) {
+        on_commit_buffer_handler::<Self>(surface);
+        self.popups.commit(surface);
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        if let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(surface) {
+            if !popup.is_initial_configure_sent() {
+                let _ = popup.send_configure();
+            }
+            if let Ok(owner) = find_popup_root_surface(&PopupKind::Xdg(popup)) {
+                root = owner;
+            }
+        }
+        let Some(w) = self
+            .windows
+            .iter()
+            .find(|w| w.window.toplevel().is_some_and(|t| *t.wl_surface() == root))
+        else {
+            return;
+        };
+        let (id, window) = (w.id, w.window.clone());
+        window.on_commit();
+        if let Some(toplevel) = window.toplevel()
+            && !toplevel.is_initial_configure_sent()
+        {
+            toplevel.send_configure();
+        }
+        self.publish();
+        self.redrawn(id);
+    }
+}
+
+impl XdgShellHandler for State {
+    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
+        &mut self.xdg_shell
+    }
+
+    fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        surface.with_pending_state(|state| {
+            state.size = Some(DEFAULT_SIZE.into());
+            state.states.set(xdg_toplevel::State::Maximized);
+        });
+        self.output.enter(surface.wl_surface());
+        let id = self.next_id;
+        self.next_id += 1;
+        self.windows.push(Managed {
+            id,
+            window: Window::new_wayland_window(surface),
+            view: Arc::default(),
+            subscribers: Vec::new(),
+            dirty: false,
+        });
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        let gone = |w: &Managed| w.window.toplevel().is_some_and(|t| t == &surface);
+        for w in self.windows.iter().filter(|w| gone(w)) {
+            w.view.closed.store(true, Ordering::Release);
+            for (_, wake) in &w.subscribers {
+                wake.wake();
+            }
+        }
+        let closed: Vec<u64> = self
+            .windows
+            .iter()
+            .filter(|w| gone(w))
+            .map(|w| w.id)
+            .collect();
+        self.windows.retain(|w| !gone(w));
+        if closed.contains(&self.shared.focused.load(Ordering::Acquire)) {
+            self.focus(None);
+        }
+        self.publish();
+    }
+
+    fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        surface.with_pending_state(|state| {
+            state.geometry = positioner.get_geometry();
+        });
+        self.output.enter(surface.wl_surface());
+        if let Err(error) = self.popups.track_popup(PopupKind::Xdg(surface)) {
+            logger::warn!("cannot track a popup", error = format!("{error:?}"));
+        }
+    }
+
+    fn popup_destroyed(&mut self, surface: PopupSurface) {
+        // 消えたポップアップを画像から除くため、持ち主のウィンドウを描き直す。
+        if let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(surface))
+            && let Some(id) = self
+                .windows
+                .iter()
+                .find(|w| w.window.toplevel().is_some_and(|t| *t.wl_surface() == root))
+                .map(|w| w.id)
+        {
+            self.redrawn(id);
+        }
+    }
+
+    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
+
+    fn reposition_request(
+        &mut self,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
+    ) {
+        surface.with_pending_state(|state| {
+            state.geometry = positioner.get_geometry();
+            state.positioner = positioner;
+        });
+        surface.send_repositioned(token);
+    }
+}
+
+impl SeatHandler for State {
+    type KeyboardFocus = WlSurface;
+    type PointerFocus = WlSurface;
+    type TouchFocus = WlSurface;
+
+    fn seat_state(&mut self) -> &mut SeatState<State> {
+        &mut self.seat_state
+    }
+
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+        let client = focused.and_then(|s| self.display.get_client(s.id()).ok());
+        set_data_device_focus(&self.display, seat, client);
+    }
+
+    fn cursor_image(&mut self, _seat: &Seat<Self>, _image: CursorImageStatus) {}
+}
+
+impl BufferHandler for State {
+    fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
+}
+
+impl ShmHandler for State {
+    fn shm_state(&self) -> &ShmState {
+        &self.shm
+    }
+}
+
+impl OutputHandler for State {}
+
+impl SelectionHandler for State {
+    type SelectionUserData = ();
+}
+
+impl DataDeviceHandler for State {
+    fn data_device_state(&self) -> &DataDeviceState {
+        &self.data_device
+    }
+}
+
+impl ClientDndGrabHandler for State {}
+impl ServerDndGrabHandler for State {
+    fn send(&mut self, _mime_type: String, _fd: OwnedFd, _seat: Seat<Self>) {}
+}
+
+#[derive(Default)]
+struct ClientState {
+    compositor: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}
+
+delegate_compositor!(State);
+delegate_xdg_shell!(State);
+delegate_shm!(State);
+delegate_seat!(State);
+delegate_data_device!(State);
+delegate_output!(State);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn canvas(width: u32, height: u32) -> Canvas {
+        Canvas {
+            width,
+            height,
+            rgba: vec![0; (width * height * 4) as usize],
+        }
+    }
+
+    fn info(width: i32, height: i32, format: wl_shm::Format) -> shm::BufferData {
+        shm::BufferData {
+            offset: 0,
+            width,
+            height,
+            stride: width * 4,
+            format,
+        }
+    }
+
+    /// 共有メモリの BGRA を RGBA にし、範囲の外は切り落とす。透明度の無い形式は不透明にする。
+    #[test]
+    fn buffers_are_placed_and_clipped() {
+        let mut c = canvas(2, 2);
+        // 1×2 の画像を (1, 1) に置くと、下の画素ははみ出す。
+        let bytes = [1, 2, 3, 0, 9, 9, 9, 9];
+        blend(
+            &mut c,
+            &bytes,
+            info(1, 2, wl_shm::Format::Xrgb8888),
+            (1, 1).into(),
+        );
+        assert_eq!(c.rgba[12..16], [3, 2, 1, 255]);
+        assert_eq!(c.rgba[..12], [0; 12]);
+    }
+
+    #[test]
+    fn positions_stay_inside_the_window_unless_they_point_outside() {
+        assert_eq!(position(0.0, 64), 0.0);
+        assert_eq!(position(0.5, 64), 32.0);
+        assert_eq!(position(1.0, 64), 63.5);
+        assert_eq!(position(1.5, 64), 96.0);
+        assert_eq!(position(-0.25, 64), -16.0);
+    }
+
+    /// 事前乗算の画像を source over で重ねる。
+    #[test]
+    fn translucent_pixels_are_blended_over() {
+        let mut c = canvas(1, 1);
+        blend(
+            &mut c,
+            &[0, 0, 200, 255],
+            info(1, 1, wl_shm::Format::Argb8888),
+            (0, 0).into(),
+        );
+        blend(
+            &mut c,
+            &[64, 0, 0, 128],
+            info(1, 1, wl_shm::Format::Argb8888),
+            (0, 0).into(),
+        );
+        assert_eq!(c.rgba, [100, 0, 64, 255]);
+        // 対応しない形式は描かない。
+        blend(
+            &mut c,
+            &[1, 1, 1, 1],
+            info(1, 1, wl_shm::Format::Rgb565),
+            (0, 0).into(),
+        );
+        assert_eq!(c.rgba, [100, 0, 64, 255]);
+    }
+}

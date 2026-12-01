@@ -427,6 +427,10 @@ impl Session for Capture {
     }
 
     fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
+        // ホストの画面を押したら、キーがホストへ届くように、nyaw の中のウィンドウからフォーカスを外す。
+        if touch.phase == crate::TouchPhase::Down {
+            super::compositor::blur();
+        }
         let mut pointer = std::mem::take(&mut self.pointer);
         let result = pointer.send(&mut self.inject()?, touch, button);
         self.pointer = pointer;

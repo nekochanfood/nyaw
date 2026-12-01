@@ -138,6 +138,11 @@ fn detect_layout(backend: Option<Backend>) -> Option<(String, String)> {
     }
 }
 
+/// OS キーボードとして報告する配列（nyaw の中のコンポジタも、この配列でキーコードを解釈する）。
+pub(super) fn system_layout() -> Option<(String, String)> {
+    detect_layout(super::backend().ok())
+}
+
 /// コンポジタの最初の配列の名前とバリアント。配列データベースの読み込みを待つ。
 fn compositor_layout() -> Option<(String, String)> {
     let description = group_name(&compositor_keymap().ok()?)?;
@@ -212,6 +217,13 @@ impl os::keyboard::Host for Keyboard {
             layout,
             ..Settings::default()
         };
+        // nyaw の中のウィンドウにフォーカスがあれば、そこが入力先になる（ホストの表示サーバーには接続しない）。
+        if let Some(window) = super::compositor::focused() {
+            return Settings {
+                foreground: window,
+                ..base
+            };
+        }
         let state = self.sender().map(|sender| match sender {
             Sender::X11(x) => x.state(),
             Sender::Wlr(_) | Sender::Portal(_) => Focus {
@@ -238,6 +250,9 @@ impl os::keyboard::Host for Keyboard {
     }
 
     fn send(&mut self, output: Output) -> io::Result<()> {
+        if super::compositor::focused().is_some() {
+            return super::compositor::send_keys(output).map_err(|e| io::Error::other(e.0));
+        }
         let sender = self.sender().map_err(io::Error::other)?;
         match sender {
             Sender::X11(x) => x.send(output),

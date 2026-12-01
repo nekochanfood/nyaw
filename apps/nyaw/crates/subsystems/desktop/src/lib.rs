@@ -458,7 +458,9 @@ impl InstalledApps {
             .spawn(move || {
                 #[cfg(windows)]
                 let result = windows::installed_apps();
-                #[cfg(not(windows))]
+                #[cfg(target_os = "linux")]
+                let result = linux::apps::installed_apps();
+                #[cfg(not(any(windows, target_os = "linux")))]
                 let result: Result<Vec<InstalledApp>, Error> = Err(Error(
                     "listing apps is not available on this platform yet".into(),
                 ));
@@ -522,16 +524,26 @@ pub fn themed_icon(value: &str) -> Option<Icon> {
 }
 
 /// アプリ（[`InstalledApp::id`] と同じ ID）を起動する（アプリの起動完了は待たない）。どのスレッドからでも呼び出せる。
+/// Linux では、アプリを nyaw の中のコンポジタへ接続させる（ウィンドウは取得元の一覧に [`SourceKind::Window`] で出る）。
 pub fn launch(id: &str) -> Result<(), Error> {
     #[cfg(windows)]
     return windows::launch(id);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return linux::apps::launch(id);
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = id;
         Err(Error(
             "launching apps is not available on this platform yet".into(),
         ))
     }
+}
+
+/// nyaw の中のコンポジタのソケットの名前（アプリの `WAYLAND_DISPLAY` に渡す値）。始まっていなければ始める。
+/// [`launch`] で起動したアプリはここへ接続し、そのウィンドウは取得元の一覧に [`SourceKind::Window`] で出る。
+#[cfg(target_os = "linux")]
+pub fn embedded_display() -> Result<String, Error> {
+    Ok(linux::compositor::shared()?.socket().to_owned())
 }
 
 /// 仮想キーボードから OS の入力先へキーと文字列を送る監視役（`os::keyboard`）。Linux では表示サーバーとの接続
@@ -728,9 +740,15 @@ impl Stream {
         import: Option<ImportFormats>,
     ) -> Result<Self, Error> {
         #[cfg(target_os = "linux")]
-        return Self::spawn_lending(frame_rate, move |_, wake, lend| {
-            linux::open(source.clone(), wake, import.clone().filter(|_| lend))
-        });
+        {
+            let window = (source.kind == SourceKind::Window && source.concrete())
+                .then_some(source.target as u64);
+            let mut stream = Self::spawn_lending(frame_rate, move |_, wake, lend| {
+                linux::open(source.clone(), wake, import.clone().filter(|_| lend))
+            })?;
+            stream.window = window;
+            Ok(stream)
+        }
         // ponytail: Windows は WGC の画像を CPU へ読み戻す。共有テクスチャで渡すなら import を使う。
         #[cfg(windows)]
         {

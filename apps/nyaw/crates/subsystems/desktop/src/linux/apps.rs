@@ -1,13 +1,16 @@
-//! Linux のアプリ情報の解決。`.desktop` ファイル（Desktop Entry Specification）と、アイコンテーマの PNG を読む。
+//! Linux のアプリ情報の解決と起動。`.desktop` ファイル（Desktop Entry Specification）と、アイコンテーマの PNG を
+//! 読む。起動したアプリは nyaw の中のコンポジタ（`compositor`）へ接続させる。
 
 use std::{
     collections::HashSet,
     fs,
     io::Read,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
 };
 
-use crate::{Icon, InstalledApp};
+use crate::{Error, Icon, InstalledApp};
 
 /// アイコンの一辺の上限（px）。
 const ICON_PX: u32 = 64;
@@ -18,6 +21,97 @@ const MAX_BYTES: u64 = 4 << 20;
 
 pub(crate) fn installed_app(id: &str) -> Option<InstalledApp> {
     find(&os::data_search_dirs(), os::ui_language(), id)
+}
+
+/// メニューに表示するアプリの一覧（端末で動くものは除く）。アイコンを読み込むため時間を要する。
+pub(crate) fn installed_apps() -> Result<Vec<InstalledApp>, Error> {
+    Ok(list(&os::data_search_dirs(), os::ui_language()))
+}
+
+/// アプリ（`.desktop` のファイル名）を起動し、nyaw の中のコンポジタへ接続させる。起動の完了は待たない。
+pub(crate) fn launch(id: &str) -> Result<(), Error> {
+    let not_found = || Error(format!("no application named {id}"));
+    if id.is_empty() || id.contains('/') {
+        return Err(not_found());
+    }
+    let dirs = os::data_search_dirs();
+    let (_, entry) = by_file_name(&dirs, None, id).ok_or_else(not_found)?;
+    let args = entry
+        .exec
+        .as_deref()
+        .and_then(exec_args)
+        .filter(|a| !a.is_empty())
+        .ok_or_else(|| Error(format!("{id} has no command to start it")))?;
+    let socket = super::compositor::shared()?.socket().to_owned();
+    let mut command = Command::new(&args[0]);
+    command
+        .args(&args[1..])
+        .stdin(Stdio::null())
+        .env("WAYLAND_DISPLAY", socket)
+        .env("XDG_SESSION_TYPE", "wayland")
+        .env("GDK_BACKEND", "wayland")
+        .env("QT_QPA_PLATFORM", "wayland")
+        .env("SDL_VIDEODRIVER", "wayland")
+        .env("MOZ_ENABLE_WAYLAND", "1")
+        .env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
+        .env_remove("WAYLAND_SOCKET")
+        // ponytail: X11 専用のアプリは表示先が無く起動に失敗する。XWayland（xwayland-satellite）で対応する。
+        .env_remove("DISPLAY");
+    if let Some(dir) = entry.path.as_deref().filter(|d| Path::new(d).is_dir()) {
+        command.current_dir(dir);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|e| Error(format!("cannot start {}: {e}", args[0])))?;
+    // 終了したアプリがゾンビとして残らないよう、終了を待つ。
+    let _ = thread::Builder::new()
+        .name("app-reaper".into())
+        .spawn(move || child.wait());
+    Ok(())
+}
+
+/// `Exec` の値を引数に分ける。引用符と、ファイルや URL を表すフィールドコード（`%f`、`%U` など）を取り除く。
+/// 閉じていない引用符があれば `None`。
+fn exec_args(exec: &str) -> Option<Vec<String>> {
+    let mut args = Vec::new();
+    let mut arg = String::new();
+    let (mut quoted, mut started) = (false, false);
+    let mut chars = exec.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                started = true;
+            }
+            '\\' if quoted => arg.push(chars.next()?),
+            ' ' | '\t' if !quoted => {
+                if started {
+                    args.push(std::mem::take(&mut arg));
+                    started = false;
+                }
+            }
+            '%' => {
+                match chars.next()? {
+                    '%' => arg.push('%'),
+                    // ファイル・URL・アイコン・名前などを差し込むフィールドコード。何も渡さない。
+                    _ => {}
+                }
+                started = true;
+            }
+            c => {
+                arg.push(c);
+                started = true;
+            }
+        }
+    }
+    if quoted {
+        return None;
+    }
+    if started {
+        args.push(arg);
+    }
+    // フィールドコードだけの引数（`%U` など）は、差し込む値が無いので除く。
+    Some(args.into_iter().filter(|a| !a.is_empty()).collect())
 }
 
 pub(crate) fn themed_icon(value: &str) -> Option<Icon> {
@@ -34,6 +128,12 @@ struct Entry {
     wm_class: Option<String>,
     no_display: bool,
     hidden: bool,
+    exec: Option<String>,
+    /// 起動するときの作業ディレクトリ。
+    path: Option<String>,
+    terminal: bool,
+    /// `Type`（`Application` 以外は起動できない）。
+    kind: Option<String>,
 }
 
 fn parse(text: &str, language: Option<&str>) -> Entry {
@@ -55,11 +155,93 @@ fn parse(text: &str, language: Option<&str>) -> Entry {
             "StartupWMClass" => entry.wm_class = Some(value),
             "NoDisplay" => entry.no_display = value == "true",
             "Hidden" => entry.hidden = value == "true",
+            "Exec" => entry.exec = Some(unescape(&value)),
+            "Path" => entry.path = Some(unescape(&value)),
+            "Terminal" => entry.terminal = value == "true",
+            "Type" => entry.kind = Some(value),
             key if Some(key) == localized_key.as_deref() => entry.localized = Some(value),
             _ => {}
         }
     }
     entry
+}
+
+/// 文字列の値のエスケープ（`\s`、`\n`、`\t`、`\r`、`\\`）を戻す。
+fn unescape(value: &str) -> String {
+    let mut out = String::new();
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('s') => out.push(' '),
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('\\') => out.push('\\'),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+/// `entry` を一覧に載せるアプリにする。
+fn app(dirs: &[PathBuf], stem: String, entry: Entry) -> InstalledApp {
+    let icon = entry.icon.as_deref().and_then(|i| icon(dirs, i));
+    InstalledApp {
+        name: entry.localized.unwrap_or(entry.name),
+        // ウィンドウ（xdg_toplevel の app_id）との照合に使う。app_id は、StartupWMClass があればその値、無ければ
+        // `.desktop` のファイル名と一致する。
+        exe: Some(entry.wm_class.unwrap_or_else(|| stem.clone())),
+        id: stem,
+        icon,
+    }
+}
+
+/// 起動できて、メニューに表示するアプリ。優先度の高いディレクトリのファイルが、後のディレクトリの同名のファイルを隠す。
+fn list(dirs: &[PathBuf], language: Option<&str>) -> Vec<InstalledApp> {
+    let mut seen = HashSet::new();
+    let mut apps = Vec::new();
+    for dir in dirs {
+        let Ok(list) = fs::read_dir(dir.join("applications")) else {
+            continue;
+        };
+        let mut paths: Vec<PathBuf> = list.filter_map(|e| Some(e.ok()?.path())).collect();
+        paths.sort();
+        for path in paths {
+            if path.extension().is_none_or(|e| e != "desktop") {
+                continue;
+            }
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if !seen.insert(stem.to_owned()) {
+                continue;
+            }
+            let Some(text) = read(&path) else {
+                continue;
+            };
+            let entry = parse(&String::from_utf8_lossy(&text), language);
+            let launchable = entry.kind.as_deref().is_none_or(|k| k == "Application")
+                && entry.exec.as_deref().is_some_and(|e| !e.trim().is_empty());
+            if entry.hidden
+                || entry.no_display
+                || entry.terminal
+                || entry.name.is_empty()
+                || !launchable
+            {
+                continue;
+            }
+            apps.push(app(dirs, stem.to_owned(), entry));
+        }
+    }
+    apps
 }
 
 fn find(dirs: &[PathBuf], language: Option<&str>, id: &str) -> Option<InstalledApp> {
@@ -68,14 +250,7 @@ fn find(dirs: &[PathBuf], language: Option<&str>, id: &str) -> Option<InstalledA
         return None;
     }
     let (stem, entry) = by_file_name(dirs, language, id).or_else(|| search(dirs, language, id))?;
-    let icon = entry.icon.as_deref().and_then(|i| icon(dirs, i));
-    Some(InstalledApp {
-        name: entry.localized.unwrap_or(entry.name),
-        id: stem,
-        // 起動中のウィンドウとの照合に使う値。Linux では個別のウィンドウを扱わないため、設定しない。
-        exe: None,
-        icon,
-    })
+    Some(app(dirs, stem, entry))
 }
 
 /// `<id>.desktop`。優先度の高いディレクトリのファイルが、後のディレクトリの同名のファイルを隠す。
@@ -249,8 +424,69 @@ mod tests {
                 wm_class: Some("PlayerWindow".into()),
                 no_display: true,
                 hidden: false,
+                ..Entry::default()
             }
         );
+    }
+
+    #[test]
+    fn exec_lines_become_arguments_without_field_codes() {
+        assert_eq!(exec_args("firefox %u").unwrap(), ["firefox"]);
+        assert_eq!(
+            exec_args(r#""/opt/My App/run" --name "say \"hi\"" 100%% %F"#).unwrap(),
+            ["/opt/My App/run", "--name", r#"say "hi""#, "100%"]
+        );
+        assert_eq!(
+            exec_args(r#"sh -c "echo \$HOME""#).unwrap(),
+            ["sh", "-c", "echo $HOME"]
+        );
+        assert_eq!(exec_args(r#"broken "quote"#), None);
+        // 文字列の値のエスケープは、引数に分ける前に戻す。
+        let entry = parse("[Desktop Entry]\nExec=run\\sthis --x\n", None);
+        assert_eq!(
+            exec_args(&entry.exec.unwrap()).unwrap(),
+            ["run", "this", "--x"]
+        );
+    }
+
+    /// 一覧には、メニューに表示し、nyaw から起動できるアプリだけを載せる。ウィンドウとの照合には StartupWMClass を使う。
+    #[test]
+    fn the_list_has_launchable_apps_shown_in_the_menu() {
+        let data = Data::new("list");
+        data.entry(
+            1,
+            "editor",
+            "Name=Editor\nExec=editor %F\nStartupWMClass=Edit",
+        );
+        data.entry(0, "editor", "Name=User editor\nExec=editor");
+        data.entry(1, "player", "Name=Player\nExec=player");
+        data.entry(1, "handler", "Name=Handler\nExec=handler\nNoDisplay=true");
+        data.entry(1, "top", "Name=Top\nExec=top\nTerminal=true");
+        data.entry(1, "nothing", "Name=Nothing");
+        fs::write(
+            data.dirs[1].join("applications/link.desktop"),
+            "[Desktop Entry]\nType=Link\nName=Link\nURL=https://example.com\n",
+        )
+        .unwrap();
+        let apps = list(&data.dirs, None);
+        let names: Vec<_> = apps
+            .iter()
+            .map(|a| (a.id.as_str(), a.name.as_str(), a.exe.as_deref()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("editor", "User editor", Some("editor")),
+                ("player", "Player", Some("player"))
+            ]
+        );
+        assert_eq!(data.find("editor").unwrap().exe.as_deref(), Some("editor"));
+        data.entry(
+            0,
+            "editor",
+            "Name=User editor\nExec=editor\nStartupWMClass=Edit",
+        );
+        assert_eq!(data.find("editor").unwrap().exe.as_deref(), Some("Edit"));
     }
 
     #[test]

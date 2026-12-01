@@ -1,0 +1,559 @@
+//! nyaw の中のコンポジタ（`desktop::embedded_display`）に、テスト内の Wayland クライアントを接続して確かめる。
+//! ウィンドウが取得元の一覧に出ること、配信の画像、ポインタとキーが届くこと、配信が取り込むまで次の描画を待たせること、
+//! ウィンドウを閉じると配信が終わること。ホストの表示サーバーは要らない。
+#![cfg(target_os = "linux")]
+
+use std::{
+    os::{fd::AsFd, unix::net::UnixStream},
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use desktop::{Pixels, Source, SourceKind, Sources, Status, Stream, Touch, TouchPhase};
+use os::keyboard::Output;
+use rustix::{fs, mm};
+use wayland_client::{
+    Connection, Dispatch, QueueHandle, WEnum,
+    protocol::{
+        wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat,
+        wl_shm, wl_shm_pool, wl_surface,
+    },
+};
+use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+
+const WIDTH: i32 = 64;
+const HEIGHT: i32 = 32;
+
+/// (x, y) の画素の色（R, G, B）。`n` は何枚目の画像か。
+fn color(x: i32, y: i32, n: u8) -> [u8; 3] {
+    [x as u8 * 3, y as u8 * 7, n]
+}
+
+#[derive(Default)]
+struct Client {
+    compositor: Option<wl_compositor::WlCompositor>,
+    shm: Option<wl_shm::WlShm>,
+    wm: Option<xdg_wm_base::XdgWmBase>,
+    seat: Option<wl_seat::WlSeat>,
+    configured: Option<u32>,
+    closed: bool,
+    /// 受け取ったポインタとキーの操作。
+    events: Arc<Mutex<Vec<String>>>,
+    /// 届いたフレームコールバックの数。
+    frames: Arc<AtomicU32>,
+}
+
+impl Dispatch<wl_registry::WlRegistry, ()> for Client {
+    fn event(
+        state: &mut Self,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_registry::Event::Global {
+            name, interface, ..
+        } = event
+        {
+            match interface.as_str() {
+                "wl_compositor" => state.compositor = Some(registry.bind(name, 4, qh, ())),
+                "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
+                "xdg_wm_base" => state.wm = Some(registry.bind(name, 1, qh, ())),
+                "wl_seat" => state.seat = Some(registry.bind(name, 9, qh, ())),
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Dispatch<xdg_wm_base::XdgWmBase, ()> for Client {
+    fn event(
+        _: &mut Self,
+        wm: &xdg_wm_base::XdgWmBase,
+        event: xdg_wm_base::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            wm.pong(serial);
+        }
+    }
+}
+
+impl Dispatch<xdg_surface::XdgSurface, ()> for Client {
+    fn event(
+        state: &mut Self,
+        surface: &xdg_surface::XdgSurface,
+        event: xdg_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_surface::Event::Configure { serial } = event {
+            surface.ack_configure(serial);
+            state.configured = Some(serial);
+        }
+    }
+}
+
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &xdg_toplevel::XdgToplevel,
+        event: xdg_toplevel::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_toplevel::Event::Close = event {
+            state.closed = true;
+        }
+    }
+}
+
+impl Dispatch<wl_callback::WlCallback, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            state.frames.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+}
+
+impl Dispatch<wl_seat::WlSeat, ()> for Client {
+    fn event(
+        _: &mut Self,
+        seat: &wl_seat::WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities {
+            capabilities: WEnum::Value(caps),
+        } = event
+        {
+            if caps.contains(wl_seat::Capability::Pointer) {
+                seat.get_pointer(qh, ());
+            }
+            if caps.contains(wl_seat::Capability::Keyboard) {
+                seat.get_keyboard(qh, ());
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_pointer::WlPointer, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &wl_pointer::WlPointer,
+        event: wl_pointer::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let text = match event {
+            wl_pointer::Event::Enter {
+                surface_x,
+                surface_y,
+                ..
+            } => format!("enter {surface_x} {surface_y}"),
+            wl_pointer::Event::Motion {
+                surface_x,
+                surface_y,
+                ..
+            } => format!("motion {surface_x} {surface_y}"),
+            wl_pointer::Event::Button {
+                button,
+                state: WEnum::Value(s),
+                ..
+            } => format!("button {button:#x} {s:?}"),
+            wl_pointer::Event::AxisValue120 { axis, value120 } => {
+                format!("wheel {axis:?} {value120}")
+            }
+            _ => return,
+        };
+        state.events.lock().unwrap().push(text);
+    }
+}
+
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let text = match event {
+            wl_keyboard::Event::Enter { .. } => "keyboard enter".into(),
+            wl_keyboard::Event::Leave { .. } => "keyboard leave".into(),
+            wl_keyboard::Event::Key {
+                key,
+                state: WEnum::Value(s),
+                ..
+            } => format!("key {key} {s:?}"),
+            _ => return,
+        };
+        state.events.lock().unwrap().push(text);
+    }
+}
+
+macro_rules! ignore {
+    ($($proxy:ty),*) => {$(
+        impl Dispatch<$proxy, ()> for Client {
+            fn event(_: &mut Self, _: &$proxy, _: <$proxy as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+        }
+    )*};
+}
+ignore!(
+    wl_compositor::WlCompositor,
+    wl_shm::WlShm,
+    wl_shm_pool::WlShmPool,
+    wl_buffer::WlBuffer,
+    wl_surface::WlSurface
+);
+
+/// テストのクライアントを動かすスレッドとの共有。
+struct App {
+    events: Arc<Mutex<Vec<String>>>,
+    frames: Arc<AtomicU32>,
+    /// 立てると、ウィンドウを閉じてクライアントを終える。
+    quit: Arc<AtomicBool>,
+    /// 立てると、次の画像（`n` を 1 増やした色）を描く。
+    redraw: Arc<AtomicBool>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl App {
+    fn events(&self) -> Vec<String> {
+        self.events.lock().unwrap().clone()
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        self.quit.store(true, Ordering::Release);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// `display` のコンポジタに、`app_id` のウィンドウを開くクライアントを立てる。
+fn open_window(display: &str, app_id: &'static str) -> App {
+    let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR"));
+    let stream = UnixStream::connect(runtime.join(display)).expect("connect to the compositor");
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let frames = Arc::new(AtomicU32::new(0));
+    let quit = Arc::new(AtomicBool::new(false));
+    let redraw = Arc::new(AtomicBool::new(false));
+    let shared = (events.clone(), frames.clone(), quit.clone(), redraw.clone());
+    let thread = thread::spawn(move || {
+        let (events, frames, quit, redraw) = shared;
+        let conn = Connection::from_socket(stream).unwrap();
+        let mut queue = conn.new_event_queue();
+        let qh = queue.handle();
+        conn.display().get_registry(&qh, ());
+        let mut state = Client {
+            events,
+            frames,
+            ..Client::default()
+        };
+        queue.roundtrip(&mut state).unwrap();
+        let surface = state.compositor.as_ref().unwrap().create_surface(&qh, ());
+        let xdg = state
+            .wm
+            .as_ref()
+            .unwrap()
+            .get_xdg_surface(&surface, &qh, ());
+        let toplevel = xdg.get_toplevel(&qh, ());
+        toplevel.set_app_id(app_id.into());
+        toplevel.set_title(format!("{app_id} window"));
+        surface.commit();
+        while state.configured.is_none() {
+            queue.blocking_dispatch(&mut state).unwrap();
+        }
+        // 2 枚の画像を交互に使う。
+        let stride = WIDTH * 4;
+        let size = (stride * HEIGHT) as usize;
+        let fd = fs::memfd_create(c"test-window", fs::MemfdFlags::CLOEXEC).unwrap();
+        fs::ftruncate(&fd, (size * 2) as u64).unwrap();
+        let ptr = unsafe {
+            mm::mmap(
+                std::ptr::null_mut(),
+                size * 2,
+                mm::ProtFlags::READ | mm::ProtFlags::WRITE,
+                mm::MapFlags::SHARED,
+                &fd,
+                0,
+            )
+        }
+        .unwrap() as *mut u8;
+        let pool = state
+            .shm
+            .as_ref()
+            .unwrap()
+            .create_pool(fd.as_fd(), (size * 2) as i32, &qh, ());
+        let buffers: Vec<_> = (0..2)
+            .map(|i| {
+                pool.create_buffer(
+                    (size * i) as i32,
+                    WIDTH,
+                    HEIGHT,
+                    stride,
+                    wl_shm::Format::Xrgb8888,
+                    &qh,
+                    (),
+                )
+            })
+            .collect();
+        let draw = |n: u8| {
+            let slot = n as usize % 2;
+            for y in 0..HEIGHT {
+                for x in 0..WIDTH {
+                    let [r, g, b] = color(x, y, n);
+                    let at = slot * size + (y * stride + x * 4) as usize;
+                    unsafe {
+                        std::ptr::copy_nonoverlapping([b, g, r, 0].as_ptr(), ptr.add(at), 4);
+                    }
+                }
+            }
+            surface.attach(Some(&buffers[slot]), 0, 0);
+            surface.damage_buffer(0, 0, WIDTH, HEIGHT);
+            surface.frame(&qh, ());
+            surface.commit();
+        };
+        let mut n = 0;
+        draw(n);
+        conn.flush().unwrap();
+        while !quit.load(Ordering::Acquire) && !state.closed {
+            if redraw.swap(false, Ordering::AcqRel) {
+                n += 1;
+                draw(n);
+            }
+            conn.flush().unwrap();
+            if let Some(guard) = queue.prepare_read() {
+                let fd = guard.connection_fd();
+                let mut poll = [rustix::event::PollFd::new(
+                    &fd,
+                    rustix::event::PollFlags::IN,
+                )];
+                let timeout = rustix::event::Timespec {
+                    tv_sec: 0,
+                    tv_nsec: 10_000_000,
+                };
+                if rustix::event::poll(&mut poll, Some(&timeout)).unwrap_or(0) > 0 {
+                    let _ = guard.read();
+                }
+            }
+            queue.dispatch_pending(&mut state).unwrap();
+        }
+        toplevel.destroy();
+        xdg.destroy();
+        surface.destroy();
+        let _ = conn.flush();
+        let _ = queue.roundtrip(&mut state);
+        unsafe { mm::munmap(ptr.cast(), size * 2).unwrap() };
+    });
+    App {
+        events,
+        frames,
+        quit,
+        redraw,
+        thread: Some(thread),
+    }
+}
+
+fn wait<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(v) = f() {
+            return v;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// 取得元の一覧。表示サーバーの無い環境（CI）でウィンドウも無ければ、一覧の取得は失敗するので空とみなす。
+fn sources() -> Vec<Source> {
+    let pending = Sources::refresh().unwrap();
+    wait("sources", Duration::from_secs(5), || pending.poll()).unwrap_or_default()
+}
+
+fn window(app_id: &str) -> Source {
+    wait("the window in the sources", Duration::from_secs(5), || {
+        sources()
+            .into_iter()
+            .find(|s| s.kind == SourceKind::Window && s.app.as_deref() == Some(app_id))
+    })
+}
+
+/// 届いた画像の (x, y) の画素（R, G, B）。
+fn rgb(stream: &Stream) -> impl FnMut() -> Option<(u32, u32, Vec<u8>)> + '_ {
+    move || {
+        let update = stream.poll()?;
+        assert!(
+            !matches!(update.status, Status::Failed(_)),
+            "{:?}",
+            update.status
+        );
+        let frame = update.frame?;
+        let Pixels::Rgba(rgba) = &frame.pixels else {
+            panic!("windows are sent as RGBA");
+        };
+        Some((frame.width, frame.height, rgba.clone()))
+    }
+}
+
+fn at(rgba: &[u8], width: u32, x: i32, y: i32) -> [u8; 3] {
+    let i = ((y as u32 * width + x as u32) * 4) as usize;
+    [rgba[i], rgba[i + 1], rgba[i + 2]]
+}
+
+fn touch(phase: TouchPhase, x: f32, y: f32) -> Touch {
+    Touch { id: 0, phase, x, y }
+}
+
+/// 1 つのテストで、コンポジタの一連の動き（一覧、画像、ポインタ、キー、描画の待たせ方、閉じる）を確かめる。
+/// コンポジタはプロセスに 1 つなので、テストを分けると互いのウィンドウとフォーカスが干渉する。
+#[test]
+fn an_app_window_is_streamed_and_operated() {
+    let display = desktop::embedded_display().unwrap();
+    assert_eq!(
+        desktop::embedded_display().unwrap(),
+        display,
+        "同じコンポジタを使う"
+    );
+    let app = open_window(&display, "nyaw-embedded-test");
+    let source = window("nyaw-embedded-test");
+    assert_eq!(source.name, "nyaw-embedded-test window");
+
+    // 画像: ウィンドウの範囲の画素が RGBA で届く。
+    let stream = Stream::start(source.clone()).unwrap();
+    let id = stream.window().expect("a window stream knows its window");
+    let (width, height, rgba) = wait("the first frame", Duration::from_secs(5), rgb(&stream));
+    assert_eq!((width, height), (WIDTH as u32, HEIGHT as u32));
+    assert_eq!(at(&rgba, width, 0, 0), color(0, 0, 0));
+    assert_eq!(at(&rgba, width, 63, 31), color(63, 31, 0));
+
+    // 描き直すと次の画像が届き、そのたびにアプリへ次の描画を許す。
+    let before = app.frames.load(Ordering::Acquire);
+    app.redraw.store(true, Ordering::Release);
+    let (_, _, rgba) = wait("the redrawn frame", Duration::from_secs(5), rgb(&stream));
+    assert_eq!(at(&rgba, width, 10, 5), color(10, 5, 1));
+    wait("a frame callback", Duration::from_secs(5), || {
+        (app.frames.load(Ordering::Acquire) > before).then_some(())
+    });
+
+    // 一時停止中は取り込まないので、アプリは次の描画を許されない。
+    stream.set_paused(true);
+    thread::sleep(Duration::from_millis(100));
+    let paused = app.frames.load(Ordering::Acquire);
+    app.redraw.store(true, Ordering::Release);
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        app.frames.load(Ordering::Acquire),
+        paused,
+        "取り込むまで待たせる"
+    );
+    stream.set_paused(false);
+    let (_, _, rgba) = wait(
+        "the frame after resuming",
+        Duration::from_secs(5),
+        rgb(&stream),
+    );
+    assert_eq!(at(&rgba, width, 10, 5), color(10, 5, 2));
+
+    // ポインタ: 0〜1 の座標がウィンドウの画素の位置で届き、押すとキーボードのフォーカスも移る。
+    stream.touch(touch(TouchPhase::Move, 0.25, 0.5)).unwrap();
+    stream.touch(touch(TouchPhase::Down, 0.5, 0.5)).unwrap();
+    stream.touch(touch(TouchPhase::Up, 1.0, 1.0)).unwrap();
+    stream.scroll(0.5, 0.5, 0.0, 3.0).unwrap();
+    let expected = [
+        "enter 16 16",
+        "motion 32 16",
+        "keyboard enter",
+        "button 0x110 Pressed",
+        "motion 63.5 31.5",
+        "button 0x110 Released",
+        "motion 32 16",
+        "wheel Value(VerticalScroll) -120",
+    ];
+    wait("the pointer events", Duration::from_secs(5), || {
+        let pointer: Vec<_> = app
+            .events()
+            .into_iter()
+            .filter(|e| !e.starts_with("key "))
+            .collect();
+        (pointer.len() >= expected.len()).then_some(())
+    });
+    let pointer: Vec<String> = app.events();
+    assert_eq!(pointer, expected);
+
+    // キー: フォーカスのあるウィンドウが OS キーボードの入力先になり、キーコードと文字列が届く。
+    let keyboard = desktop::os_keyboard();
+    wait(
+        "the window to become the input target",
+        Duration::from_secs(5),
+        || (keyboard.settings().foreground == id).then_some(()),
+    );
+    keyboard
+        .send(id, Output::Keys(os::keyboard::chord(&[], 30)))
+        .unwrap();
+    keyboard.send(id, Output::Text("é".into())).unwrap();
+    wait("the keys", Duration::from_secs(5), || {
+        let keys: Vec<_> = app
+            .events()
+            .into_iter()
+            .filter(|e| e.starts_with("key "))
+            .collect();
+        (keys.len() >= 4).then_some(keys)
+    });
+    let keys: Vec<_> = app
+        .events()
+        .into_iter()
+        .filter(|e| e.starts_with("key "))
+        .collect();
+    // 文字列は、文字ごとに割り当てた配列の最初のキー（evdev の 1）で送る。
+    assert_eq!(
+        keys,
+        [
+            "key 30 Pressed",
+            "key 30 Released",
+            "key 1 Pressed",
+            "key 1 Released"
+        ]
+    );
+
+    // 閉じる: ウィンドウを閉じると配信が終わり、一覧から消える。
+    drop(app);
+    wait("the stream to close", Duration::from_secs(5), || {
+        let update = stream.poll()?;
+        (update.status == Status::Closed).then_some(())
+    });
+    assert!(
+        !sources()
+            .iter()
+            .any(|s| s.app.as_deref() == Some("nyaw-embedded-test")),
+        "閉じたウィンドウは一覧に出ない"
+    );
+    wait("the focus to leave", Duration::from_secs(5), || {
+        (keyboard.settings().foreground != id).then_some(())
+    });
+}

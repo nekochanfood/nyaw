@@ -3,6 +3,7 @@
 //! 取り込んだ画像は、ランタイムが取り込める限り CPU で並べ替えずに GPU へ渡す（`pixels::ExternalImage`）。
 
 pub(super) mod apps;
+pub(super) mod compositor;
 mod eis;
 mod keyboard;
 mod pipewire;
@@ -67,10 +68,20 @@ pub(super) fn keyboard() -> keyboard::Keyboard {
     keyboard::Keyboard::new()
 }
 
+/// 画面と、nyaw の中のコンポジタのウィンドウ。表示サーバーが無くても、ウィンドウがあれば一覧を返す。
 pub(super) fn sources() -> Result<Vec<Source>, Error> {
-    match backend()? {
+    let screens = backend().and_then(|backend| match backend {
         Backend::X11 => x11::sources(),
         Backend::Wlr | Backend::Portal => wayland::sources(),
+    });
+    let windows = compositor::sources();
+    match screens {
+        Ok(mut screens) => {
+            screens.extend(windows);
+            Ok(screens)
+        }
+        Err(_) if !windows.is_empty() => Ok(windows),
+        Err(error) => Err(error),
     }
 }
 
@@ -79,6 +90,10 @@ pub(super) fn open(
     wake: Wake,
     import: Option<ImportFormats>,
 ) -> Result<Box<dyn Session>, Error> {
+    // Linux のウィンドウは、nyaw の中のコンポジタのものだけである。
+    if source.kind == super::SourceKind::Window {
+        return Ok(Box::new(compositor::Capture::new(source, wake)?));
+    }
     Ok(match backend()? {
         Backend::X11 => Box::new(x11::Capture::new(source, wake, import)?),
         Backend::Wlr => Box::new(wlr::Capture::new(source, wake, import)?),
