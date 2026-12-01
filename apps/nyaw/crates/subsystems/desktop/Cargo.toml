@@ -26,7 +26,7 @@ wayland-protocols-misc = { version = "0.3", features = ["client"] }
 keyboard.workspace = true
 # portal の OS キーボードで、コンポジタの配列から文字のキーと段（Shift・AltGr）を引く。
 xkbcommon = { version = "0.9", default-features = false }
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "screencast", "remote_desktop"] }
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "screencast", "remote_desktop"] }
 pollster = "0.4"
 # portal の入力の送信（src/linux/eis.rs）。
 reis = "0.7"

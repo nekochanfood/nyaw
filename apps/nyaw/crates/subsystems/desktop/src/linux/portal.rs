@@ -22,7 +22,6 @@ use ashpd::desktop::{
         Stream as PortalStream,
     },
 };
-use ashpd::enumflags2::BitFlags;
 use reis::event::DeviceCapability;
 
 use super::{
@@ -163,12 +162,12 @@ impl Portal {
             .unwrap_or_default();
         // カーソルは映像に含めず、画像と位置をメタデータで受け取る（VR のポインタの代わりに描く）。
         // メタデータが無ければ隠し、隠せなければ焼き込む。
-        let cursor = [CursorMode::Metadata, CursorMode::Hidden]
+        let cursor = [CursorMode::METADATA, CursorMode::HIDDEN]
             .into_iter()
             .find(|m| modes.contains(*m))
-            .unwrap_or(CursorMode::Embedded);
+            .unwrap_or(CursorMode::EMBEDDED);
         let sources = SelectSourcesOptions::default()
-            .set_sources(BitFlags::from(SourceType::Monitor))
+            .set_sources(SourceType::MONITOR)
             .set_multiple(true)
             .set_cursor_mode(cursor);
         let token = load_token();
@@ -182,7 +181,7 @@ impl Portal {
                 let session = portal.create_session(Default::default()).await?;
                 screencast.select_sources(&session, sources).await?;
                 let devices = SelectDevicesOptions::default()
-                    .set_devices(DeviceType::Pointer | DeviceType::Keyboard)
+                    .set_devices(DeviceType::POINTER | DeviceType::KEYBOARD)
                     .set_persist_mode(PersistMode::ExplicitlyRevoked)
                     .set_restore_token(token.as_deref());
                 portal.select_devices(&session, devices).await?;
@@ -191,8 +190,8 @@ impl Portal {
                     .await?
                     .response()?;
                 save_token(selected.restore_token());
-                let pointer = selected.devices().contains(DeviceType::Pointer);
-                let keyboard = selected.devices().contains(DeviceType::Keyboard);
+                let pointer = selected.devices().contains(DeviceType::POINTER);
+                let keyboard = selected.devices().contains(DeviceType::KEYBOARD);
                 let streams = selected.streams().to_vec();
                 let eis = connect_eis(&portal, &session, pointer, keyboard).await;
                 (
@@ -258,7 +257,7 @@ impl Portal {
         let monitors: Vec<&PortalStream> = self
             .streams
             .iter()
-            .filter(|s| s.source_type().is_none_or(|t| t == SourceType::Monitor))
+            .filter(|s| s.source_type().is_none_or(|t| t == SourceType::MONITOR))
             .collect();
         monitors
             .iter()
