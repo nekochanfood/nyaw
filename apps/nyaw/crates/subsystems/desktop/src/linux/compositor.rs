@@ -23,7 +23,7 @@ use smithay::{
         RendererSurfaceStateUserData, on_commit_buffer_handler, with_renderer_surface_state,
     },
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
-    delegate_xdg_shell,
+    delegate_viewporter, delegate_xdg_shell,
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window,
         WindowSurfaceType, find_popup_root_surface, utils::bbox_from_surface_tree,
@@ -67,6 +67,7 @@ use smithay::{
         },
         shm::{self, ShmHandler, ShmState},
         socket::ListeningSocketSource,
+        viewporter::ViewporterState,
     },
 };
 
@@ -147,6 +148,8 @@ struct View {
 
 pub(crate) struct Handle {
     socket: String,
+    /// X11 のアプリが接続する、xwayland-satellite の X ディスプレイ（`:10` など）。
+    x11: Option<String>,
     commands: channel::Sender<Command>,
     shared: Arc<Shared>,
     subscribers: AtomicU64,
@@ -172,6 +175,11 @@ impl Handle {
     /// アプリの `WAYLAND_DISPLAY` に渡すソケットの名前。
     pub(crate) fn socket(&self) -> &str {
         &self.socket
+    }
+
+    /// アプリの `DISPLAY` に渡す X ディスプレイ（xwayland-satellite が無ければ `None`）。
+    pub(crate) fn x11(&self) -> Option<&str> {
+        self.x11.as_deref()
     }
 
     fn send(&self, command: Command) -> Result<(), Error> {
@@ -404,14 +412,63 @@ fn start() -> Result<Handle, String> {
     let (socket, commands) = started
         .recv_timeout(Duration::from_secs(5))
         .map_err(|e| e.to_string())??;
-    logger::info!("started the embedded Wayland compositor", socket = socket);
+    let x11 = start_xwayland(&socket);
+    logger::info!(
+        "started the embedded Wayland compositor",
+        socket = socket,
+        x11 = x11.as_deref().unwrap_or("none")
+    );
     Ok(Handle {
+        x11,
         socket,
         commands,
         shared,
         subscribers: AtomicU64::new(0),
         icons: Mutex::new(HashMap::new()),
     })
+}
+
+/// X11 のアプリ向けに、xwayland-satellite をコンポジタのクライアントとして始める。Xwayland は、最初の X11 の
+/// アプリが接続したときに xwayland-satellite が始める。導入されていなければ、X11 のアプリは使えない。
+fn start_xwayland(socket: &str) -> Option<String> {
+    let free = |n: &u32| {
+        !std::path::Path::new(&format!("/tmp/.X11-unix/X{n}")).exists()
+            && !std::path::Path::new(&format!("/tmp/.X{n}-lock")).exists()
+    };
+    let display = format!(":{}", (10..100).find(free)?);
+    let spawned = std::process::Command::new("xwayland-satellite")
+        .arg(&display)
+        .env("WAYLAND_DISPLAY", socket)
+        .env_remove("DISPLAY")
+        .stdin(std::process::Stdio::null())
+        .spawn();
+    match spawned {
+        Ok(mut child) => {
+            // X のソケットができるまで待つ（できる前に起動した X11 のアプリは接続に失敗する）。
+            let path = format!("/tmp/.X11-unix/X{}", &display[1..]);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !std::path::Path::new(&path).exists() {
+                if Instant::now() > deadline || child.try_wait().ok().flatten().is_some() {
+                    logger::warn!("xwayland-satellite did not start");
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            let _ = thread::Builder::new()
+                .name("xwayland-reaper".into())
+                .spawn(move || child.wait());
+            Some(display)
+        }
+        Err(error) => {
+            logger::info!(
+                "X11 apps are unavailable without xwayland-satellite",
+                error = error.to_string()
+            );
+            None
+        }
+    }
 }
 
 type Setup = (
@@ -489,6 +546,7 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
         xdg_shell: XdgShellState::new::<State>(&dh),
         shm: ShmState::new::<State>(&dh, vec![]),
         _outputs: OutputManagerState::new_with_xdg_output::<State>(&dh),
+        _viewporter: ViewporterState::new::<State>(&dh),
         data_device: DataDeviceState::new::<State>(&dh),
         seat_state,
         _seat: seat,
@@ -539,6 +597,9 @@ pub(crate) struct State {
     xdg_shell: XdgShellState,
     shm: ShmState,
     _outputs: OutputManagerState,
+    /// xwayland-satellite が要る。
+    // ponytail: 画像を重ねるときに、viewport による拡大縮小と切り抜きは反映しない（倍率 1 の出力では使われない）。
+    _viewporter: ViewporterState,
     data_device: DataDeviceState,
     seat_state: SeatState<State>,
     _seat: Seat<State>,
@@ -746,24 +807,35 @@ impl State {
         }
     }
 
-    /// 文字ごとに 1 キーを割り当てた配列に差し替えて文字列を送り、元の配列に戻す（wlroots の仮想キーボードと
-    /// 同じ方法）。
+    /// 文字列を送る。どの文字も今の配列にあれば、その配列のキーと段（Shift・AltGr）で送る。無い文字があれば、文字ごとに
+    /// 1 キーを割り当てた配列に差し替えて送り、元の配列に戻す（wlroots の仮想キーボードと同じ方法）。
+    // ponytail: 配列の差し替えは、X11 のアプリ（Xwayland）では切り替えが間に合わず別の文字になることがある。
     fn text(&mut self, text: &str) {
-        let mut chars: Vec<char> = Vec::new();
-        for c in text.chars() {
-            if !chars.contains(&c) {
-                chars.push(c);
-            }
-        }
-        if chars.is_empty() {
-            return;
-        }
         let keyboard = self.keyboard.clone();
         let original = keyboard.with_xkb_state(self, |context| {
             let xkb = context.xkb().lock().unwrap();
             // SAFETY: 配列を文字列にするだけで、参照を残さない。
             unsafe { xkb.keymap() }.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1)
         });
+        let layout = super::keyboard::Layout::parse(&original);
+        let taps: Option<Vec<KeyEvent>> = text
+            .chars()
+            .map(|c| {
+                let (code, level) = layout.as_ref()?.find(super::keyboard::keysym(c))?;
+                Some(super::keyboard::level_tap(code, level))
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(|t| t.concat());
+        if let Some(taps) = taps {
+            self.keys(&taps);
+            return;
+        }
+        let mut chars: Vec<char> = Vec::new();
+        for c in text.chars() {
+            if !chars.contains(&c) {
+                chars.push(c);
+            }
+        }
         if let Err(error) =
             keyboard.set_keymap_from_string(self, super::keyboard::text_keymap(&chars))
         {
@@ -1239,6 +1311,7 @@ delegate_shm!(State);
 delegate_seat!(State);
 delegate_data_device!(State);
 delegate_output!(State);
+delegate_viewporter!(State);
 
 #[cfg(test)]
 mod tests {

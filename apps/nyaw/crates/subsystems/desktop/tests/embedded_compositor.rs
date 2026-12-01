@@ -642,27 +642,33 @@ fn an_app_window_is_streamed_and_operated() {
         .send(id, Output::Keys(os::keyboard::chord(&[], 30)))
         .unwrap();
     keyboard.send(id, Output::Text("é".into())).unwrap();
+    keyboard.send(id, Output::Text("A".into())).unwrap();
     wait("the keys", Duration::from_secs(5), || {
         let keys: Vec<_> = app
             .events()
             .into_iter()
             .filter(|e| e.starts_with("key "))
             .collect();
-        (keys.len() >= 4).then_some(keys)
+        (keys.len() >= 8).then_some(keys)
     });
     let keys: Vec<_> = app
         .events()
         .into_iter()
         .filter(|e| e.starts_with("key "))
         .collect();
-    // 文字列は、文字ごとに割り当てた配列の最初のキー（evdev の 1）で送る。
+    // 配列に無い文字（US 配列の é）は、文字ごとに割り当てた配列の最初のキー（evdev の 1）で送る。配列にある文字は、
+    // その配列のキーと段（A は Shift と a）で送る。
     assert_eq!(
         keys,
         [
             "key 30 Pressed",
             "key 30 Released",
             "key 1 Pressed",
-            "key 1 Released"
+            "key 1 Released",
+            "key 42 Pressed",
+            "key 30 Pressed",
+            "key 30 Released",
+            "key 42 Released"
         ]
     );
 

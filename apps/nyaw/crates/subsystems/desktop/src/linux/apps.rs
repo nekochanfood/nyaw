@@ -42,21 +42,24 @@ pub(crate) fn launch(id: &str) -> Result<(), Error> {
         .and_then(exec_args)
         .filter(|a| !a.is_empty())
         .ok_or_else(|| Error(format!("{id} has no command to start it")))?;
-    let socket = super::compositor::shared()?.socket().to_owned();
+    let compositor = super::compositor::shared()?;
     let mut command = Command::new(&args[0]);
     command
         .args(&args[1..])
         .stdin(Stdio::null())
-        .env("WAYLAND_DISPLAY", socket)
+        .env("WAYLAND_DISPLAY", compositor.socket())
         .env("XDG_SESSION_TYPE", "wayland")
         .env("GDK_BACKEND", "wayland")
         .env("QT_QPA_PLATFORM", "wayland")
         .env("SDL_VIDEODRIVER", "wayland")
         .env("MOZ_ENABLE_WAYLAND", "1")
         .env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
-        .env_remove("WAYLAND_SOCKET")
-        // ponytail: X11 専用のアプリは表示先が無く起動に失敗する。XWayland（xwayland-satellite）で対応する。
-        .env_remove("DISPLAY");
+        .env_remove("WAYLAND_SOCKET");
+    // X11 専用のアプリは xwayland-satellite を通して接続させる。無ければホストの X に出ないよう、DISPLAY を外す。
+    match compositor.x11() {
+        Some(display) => command.env("DISPLAY", display),
+        None => command.env_remove("DISPLAY"),
+    };
     if let Some(dir) = entry.path.as_deref().filter(|d| Path::new(d).is_dir()) {
         command.current_dir(dir);
     }

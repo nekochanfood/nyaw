@@ -16,8 +16,8 @@ use desktop::{
 };
 use os::keyboard::{Output, Watcher, chord};
 
-/// 既定の対象。端末、GTK 4、GTK 3、Qt、ブラウザー 2 つ。
-const APPS: &str = "foot,org.gnome.Calculator,org.gnome.TextEditor,org.xfce.mousepad,org.kde.kcalc,firefox,chromium";
+/// 既定の対象。端末、GTK 4、GTK 3、Qt、ブラウザー 2 つ、X11 専用の端末（xwayland-satellite を通す）。
+const APPS: &str = "foot,org.gnome.Calculator,org.gnome.TextEditor,org.xfce.mousepad,org.kde.kcalc,firefox,chromium,xterm";
 
 fn wait<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + timeout;
@@ -151,7 +151,7 @@ fn real_apps_can_be_used_side_by_side() {
     let marker = std::env::temp_dir().join(format!("nyaw-smoke-{}", std::process::id()));
     let _ = std::fs::remove_file(&marker);
     for (app, _, stream) in &open {
-        if app.id == "foot" {
+        if app.id == "foot" || app.id == "xterm" {
             type_into(
                 &keyboard,
                 stream,
