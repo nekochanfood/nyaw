@@ -970,7 +970,8 @@ fn an_app_window_is_streamed_and_operated() {
     let pointer = || -> Vec<String> {
         app.events()
             .into_iter()
-            .filter(|e| !e.starts_with("global "))
+            // 文字入力欄の enter は、IME がつながっているときだけ届く（ホストで fcitx5 が動いている環境など）。
+            .filter(|e| !e.starts_with("global ") && e != "text-input enter")
             .collect()
     };
     wait("the pointer events", Duration::from_secs(5), || {

@@ -127,7 +127,7 @@ Linux の検証の状況は、※1を参照してください。
 - **クリップボード**: テキストはデスクトップと共有します。X11 のデスクトップと、`wlr-data-control` か `ext-data-control` に対応した Wayland のデスクトップ（KDE Plasma、wlroots 系など）で共有できます。対応していない Wayland のデスクトップでは、Xwayland のクリップボードを使います。画像などテキスト以外は、nyaw の中のアプリどうしでだけ共有します。
 - **終了**: nyaw を終了すると（アップデートによる再起動を含みます）、nyaw の中のアプリも表示先を失って終了します。
 
-検証した環境は、Arch Linux の仮想マシンです。foot、GNOME 電卓、GNOME テキストエディター、Mousepad、KCalc、FeatherPad、Firefox、Chromium、xterm を同時に開いて操作できることと、アプリを150個続けて起動・強制終了しても nyaw の動作が止まらないことを確認しています。文字入力とクリップボードは、日本語と絵文字を含む文字列で、X11（Xvfb）と Wayland（sway）のデスクトップで確認しています。IME は fcitx5 で、日本語（mozc）、中国語（ピンイン、注音）、韓国語（ハングル）の変換、候補の選択、文節の区切り直し、読みの修正などを、foot、GNOME テキストエディター、FeatherPad、Firefox、Chromium、xterm（X11）で確認しています。
+検証した環境は、Arch Linux の仮想マシンです。foot、GNOME 電卓、GNOME テキストエディター、Mousepad、KCalc、FeatherPad、Firefox、Chromium、xterm を同時に開いて操作できることと、アプリを150個続けて起動・強制終了しても nyaw の動作が止まらないことを確認しています。文字入力とクリップボードは、日本語と絵文字を含む文字列で、X11（Xvfb）と Wayland（sway）のデスクトップで確認しています。IME は fcitx5 で、日本語（mozc）、中国語（ピンイン、注音）、韓国語（ハングル）の変換、候補の選択、文節の区切り直し、読みの修正などを、foot、GNOME テキストエディター、FeatherPad、Firefox、Chromium、xterm（X11）で確認しています。デスクトップ環境が起動した fcitx5 との組み合わせは、KDE Plasma（Wayland）、GNOME（Wayland）、sway、Xfce（X11）で確認し、その間もデスクトップのアプリで変換できることを確かめています。
 
 ## Linux のメディア連携 [#linux-media]
 

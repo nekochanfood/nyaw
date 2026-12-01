@@ -20,43 +20,66 @@ pub const KEY_C: u16 = 46;
 pub const KEY_L: u16 = 38;
 pub const KEY_V: u16 = 47;
 
-/// ホストのクリップボードのテキスト（ホストの表示サーバーが無ければ `None`）。
+/// ホストのクリップボードを読み書きする道具の候補（先に試すものから）。Wayland のデスクトップでは wl-clipboard
+/// （data-control）を使い、使えなければ（GNOME）Xwayland の X11 のクリップボードを xclip で使う。KDE Plasma は
+/// Wayland のクリップボードを Xwayland へすぐには写さないので、Wayland を先に試す。data-control の無い GNOME では
+/// wl-clipboard が戻らないので、時間を区切る。
+fn clipboard_tools(write: bool) -> Vec<Command> {
+    let mut tools = Vec::new();
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        let mut c = Command::new("timeout");
+        c.arg("3");
+        if write {
+            c.arg("wl-copy");
+        } else {
+            c.args(["wl-paste", "--no-newline"]);
+        }
+        tools.push(c);
+    }
+    if std::env::var_os("DISPLAY").is_some() {
+        let mut c = Command::new("xclip");
+        c.args([if write { "-i" } else { "-o" }, "-selection", "clipboard"]);
+        tools.push(c);
+    }
+    tools
+}
+
+/// ホストのクリップボードのテキスト（ホストの表示サーバーが無ければ `None`）。読めなければ空にする。
 pub fn host_clipboard() -> Option<String> {
-    let output = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-        Command::new("wl-paste").arg("--no-newline").output()
-    } else if std::env::var_os("DISPLAY").is_some() {
-        Command::new("xclip")
-            .args(["-o", "-selection", "clipboard"])
-            .output()
-    } else {
+    let mut tools = clipboard_tools(false);
+    if tools.is_empty() {
         return None;
-    };
-    let output = output.expect("xclip or wl-clipboard is installed");
-    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+    let text = tools
+        .iter_mut()
+        .filter_map(|c| c.stderr(Stdio::null()).output().ok())
+        .find(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    Some(text.unwrap_or_default())
 }
 
 pub fn set_host_clipboard(text: &str) {
-    let mut command = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-        Command::new("wl-copy")
-    } else {
-        let mut c = Command::new("xclip");
-        c.args(["-i", "-selection", "clipboard"]);
-        c
-    };
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(text.as_bytes())
-        .unwrap();
-    // どちらも、クリップボードを持ち続けるプロセスを残して終わる。
-    child.wait().unwrap();
+    // 書けた道具で止める（data-control の無い Wayland では wl-copy が失敗する）。
+    for mut command in clipboard_tools(true) {
+        let Ok(mut child) = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            continue;
+        };
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        // どちらも、クリップボードを持ち続けるプロセスを残して終わる。
+        if child.wait().is_ok_and(|s| s.success()) {
+            break;
+        }
+    }
     wait("the host clipboard", Duration::from_secs(5), || {
         (host_clipboard().as_deref() == Some(text)).then_some(())
     });

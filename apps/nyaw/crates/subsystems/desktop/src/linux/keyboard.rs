@@ -224,6 +224,17 @@ impl os::keyboard::Host for Keyboard {
                 ..base
             };
         }
+        // portal はセッションを開くと確認画面を出し、答えるまで戻らない。ここ（監視のスレッド）で開くと、その間は
+        // nyaw の中のウィンドウへの入力も止まるので、OS へ最初に送るとき（`send`）まで開かない。
+        if matches!(self.backend(), Ok(Backend::Portal))
+            && self.link.open.is_none()
+            && self.link.failed.is_none()
+        {
+            return Settings {
+                foreground: FOCUSED,
+                ..base
+            };
+        }
         let state = self.sender().map(|sender| match sender {
             Sender::X11(x) => x.state(),
             Sender::Wlr(_) | Sender::Portal(_) => Focus {

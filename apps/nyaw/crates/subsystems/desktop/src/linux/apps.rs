@@ -65,8 +65,11 @@ pub(crate) fn launch(id: &str) -> Result<(), Error> {
     if compositor.fcitx() {
         command
             .env("GTK_IM_MODULE", "wayland")
-            .env("QT_IM_MODULE", "wayland")
-            .env("XMODIFIERS", "@im=fcitx");
+            .env("QT_IM_MODULE", "wayland");
+        match compositor.xim() {
+            Some(server) => command.env("XMODIFIERS", format!("@im={server}")),
+            None => command.env_remove("XMODIFIERS"),
+        };
     }
     if let Some(dir) = entry.path.as_deref().filter(|d| Path::new(d).is_dir()) {
         command.current_dir(dir);
