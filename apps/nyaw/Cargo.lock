@@ -1486,7 +1486,7 @@ dependencies = [
  "windows 0.61.3",
  "x11rb",
  "xkbcommon 0.9.0",
- "zbus",
+ "zbus 5.19.0",
 ]
 
 [[package]]
