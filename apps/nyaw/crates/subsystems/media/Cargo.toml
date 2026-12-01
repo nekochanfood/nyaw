@@ -11,7 +11,7 @@ desktop.workspace = true
 # ジャケットおよびアプリアイコンの読み込みと背景用のぼかし処理（gpui と同一バージョン）
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
-# Linux は MPRIS（D-Bus）でプレイヤーを監視・操作する（src/linux.rs）。zbus は desktop が使う ashpd と共通。
+# Linux は MPRIS（D-Bus）でプレイヤーを監視・操作する（src/linux.rs）。zbus は notifications と共通。
 [target.'cfg(target_os = "linux")'.dependencies]
 # file の URI のジャケットのパス
 os.workspace = true

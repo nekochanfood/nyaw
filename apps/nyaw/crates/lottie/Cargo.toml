@@ -9,6 +9,6 @@ license.workspace = true
 [dependencies]
 serde_json = "1"
 kurbo = "0.13"
-tiny-skia = "0.11"
+tiny-skia = "0.12"
 # キーフレームの間のイージング（3 次ベジェ）。animation クレートと同じ版
 animato = { version = "1.7.2", default-features = false }

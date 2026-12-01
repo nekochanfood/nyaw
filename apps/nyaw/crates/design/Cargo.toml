@@ -36,4 +36,4 @@ resvg = "0.46"
 [build-dependencies]
 palette = "0.7"
 serde_json = "1"
-svgtypes = "0.15"
+svgtypes = "0.16"

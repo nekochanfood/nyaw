@@ -352,7 +352,7 @@ impl Gpu {
     /// 背景の上に `draws` を奥から手前の順に描画して表示する。`fov_y` は縦の視野角（ラジアン）。
     pub(crate) fn draw(&mut self, draws: &[Draw], fov_y: f32, near: f32) -> Result<(), String> {
         let (w, h) = (self.config.width as f32, self.config.height as f32);
-        let proj = Mat4::perspective_rh(fov_y, w / h, near, 1000.0);
+        let proj = glam::camera::rh::proj::directx::perspective(fov_y, w / h, near, 1000.0);
         let mut drawn = Vec::new();
         for d in draws {
             let Some(slot) = self.slots.get(d.quad).and_then(|s| s.as_ref()) else {
