@@ -53,15 +53,15 @@ html:not(.motion) [data-loading-bubbles] {
     --from-x: var(--dy);
     --from-y: var(--dx);
   }
+  /* 縦長のカードでは丸が詰まって見えるので、数を減らす（circles.ts） */
+  .bubble[data-wide-only] {
+    display: none;
+  }
 }
 
 /* 回転の向き。1（指定なし）が時計回り */
 :root[data-bubbles-ccw] {
   --bubble-turn: -1;
-}
-/* スクロールに合わせて送る長さ（motion.ts）。層ごと送る。個別の translate は、回転（rotate）の外側に掛かる */
-.bubble-layer {
-  translate: 0 var(--bubble-scroll, 0px);
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -3,7 +3,7 @@ import { type CSSProperties, type Ref, useLayoutEffect, useRef } from "react";
 
 import { BUBBLES, CENTER, fromCenter, INTRO_ORDER } from "@/bubbles/circles";
 import { resetBubbles } from "@/bubbles/intro";
-import { useBubbleInteraction, useBubbleScroll } from "@/bubbles/motion";
+import { useBubbleInteraction } from "@/bubbles/motion";
 
 // 灰色を 2 段階の濃さで透かす。ライトのカードの上では、ロゴの地の円（Latte の Crust と Mantle）とほぼ同じ色になる
 const TONES = { strong: 20, soft: 10 } as const;
@@ -18,13 +18,14 @@ function BubbleField({ ref }: { ref?: Ref<HTMLDivElement> }) {
     <div ref={ref} aria-hidden className="bubbles">
       <div className="bubble-layer absolute inset-0">
         {BUBBLES.map((bubble, i) => {
-          const [x, y, r, tone] = bubble;
+          const [x, y, r, tone, inPortrait] = bubble;
           // 中央から丸へ向かう向き（--dx, --dy）。イントロでは、この向きへカードの外まで離れた位置から集まる
           const length = fromCenter(bubble);
           return (
             <span
               key={`${x},${y}`}
               className="bubble absolute rounded-full"
+              data-wide-only={inPortrait ? undefined : ""}
               style={
                 {
                   "--x": x - CENTER.x,
@@ -45,17 +46,16 @@ function BubbleField({ ref }: { ref?: Ref<HTMLDivElement> }) {
 }
 
 /**
- * ランディングページの本文の後ろの背景の効果。ロゴの地の円をもとにした並びの丸が、全体でゆっくり回り続け、
- * スクロールに合わせて送られ、ポインターとクリックに応える。丸ごとに速さや大きさを変えると奥行きの差（視差）に
- * 見えるので、どの丸も同じように動かす。ロゴのイントロに合わせて、カードの外から集まってくる（丸のイントロ。
- * intro.ts の enterBubbles で始める）。動きを減らす設定では、最初から置いて止める。
+ * ランディングページの本文の後ろの背景の効果。ロゴの地の円をもとにした丸が、全体でゆっくり回り続け、ポインターと
+ * クリックに応える。本文のカードと一緒にスクロールする。丸ごとに速さや大きさを変えると奥行きの差（視差）に見える
+ * ので、どの丸も同じように動かす。ロゴのイントロに合わせて、カードの外から集まってくる（丸のイントロ。intro.ts の
+ * enterBubbles で始める）。動きを減らす設定では、最初から置いて止める。
  *
  * 親（SiteLayout の本文のカード）いっぱいに広がって中身の後ろに描くので、親に `relative isolate` を付ける。
  * ページの中身（PageTransition）はロゴの再生が終わるまで透明なので、その外に置く
  */
 export function Bubbles() {
   const ref = useRef<HTMLDivElement>(null);
-  useBubbleScroll(ref);
   useBubbleInteraction(ref);
   // 外れたら、次に置いたときにイントロからやり直す。開発時の StrictMode は外さずに後始末だけを呼ぶので、
   // 実際に外れたことを確かめる

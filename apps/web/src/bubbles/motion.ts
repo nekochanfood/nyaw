@@ -1,58 +1,18 @@
-/* ページの丸を、スクロール、ポインター、クリックに合わせて動かす */
+/* ページの丸を、ポインターとクリックに合わせて動かす */
 import { type RefObject, useEffect } from "react";
 
 import { type Body, type Point, stepBubbles, wave } from "@/bubbles/field";
 import { bubblesEntered } from "@/bubbles/intro";
 import { reducedMotion } from "@/motion/reducedMotion";
 
-/** スクロールした長さのうち、丸が画面の上で動く割合。丸はカードの中にあるので、残りの分はカードに対して下へ送る */
-const SCROLL_RATIO = 0.25;
-/** スクロールを追いかける速さ（ms）。残りの距離が約 1/3 になるまでの時間 */
-const FOLLOW_MS = 120;
-
-/** スクロールを少し遅れて追いかけ、丸を送る長さを ref の --bubble-scroll に書く */
-export function useBubbleScroll(ref: RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || reducedMotion()) return;
-    let at = window.scrollY;
-    let frame = 0;
-    let last = 0;
-    const apply = () => el.style.setProperty("--bubble-scroll", `${at * (SCROLL_RATIO - 1)}px`);
-    const tick = (now: number) => {
-      at += (window.scrollY - at) * (1 - Math.exp(-Math.max(now - last, 0) / FOLLOW_MS));
-      last = now;
-      if (Math.abs(window.scrollY - at) < 0.5) {
-        at = window.scrollY;
-        frame = 0;
-      } else {
-        frame = requestAnimationFrame(tick);
-      }
-      apply();
-    };
-    const follow = () => {
-      if (frame) return;
-      last = performance.now();
-      frame = requestAnimationFrame(tick);
-    };
-    apply();
-    window.addEventListener("scroll", follow, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", follow);
-      cancelAnimationFrame(frame);
-    };
-  }, [ref]);
-}
-
-/** 画面の位置を、送って回している層の中の位置にする。丸を描く範囲（container）の外なら null */
+/** 画面の位置を、回している層の中の位置にする。丸を描く範囲（container）の外なら null */
 function toLayer(container: Element, layer: Element, at: Point): Point | null {
   const box = container.getBoundingClientRect();
   if (at.x < box.left || at.x > box.right || at.y < box.top || at.y > box.bottom) return null;
   const style = getComputedStyle(layer);
   const angle = ((Number.parseFloat(style.rotate) || 0) * Math.PI) / 180;
-  const shift = Number.parseFloat(style.translate.split(" ")[1] ?? "") || 0;
   const x = at.x - box.left - box.width / 2;
-  const y = at.y - box.top - box.height / 2 - shift;
+  const y = at.y - box.top - box.height / 2;
   return {
     x: x * Math.cos(angle) + y * Math.sin(angle) + box.width / 2,
     y: y * Math.cos(angle) - x * Math.sin(angle) + box.height / 2,
@@ -78,7 +38,8 @@ export function useBubbleInteraction(ref: RefObject<HTMLElement | null>) {
       /** 最後に書いた translate */
       shift: "",
     }));
-    const bodies = items.map((item) => item.body);
+    // 画面に出している丸。縦長の画面では出さない丸があり（大きさが 0）、動きの計算に入れない
+    const shown = () => items.map((item) => item.body).filter((body) => body.r > 0);
     let pointer: Point | null = null;
     let waves: { at: number; body: Body; vx: number; vy: number }[] = [];
     let frame = 0;
@@ -109,7 +70,7 @@ export function useBubbleInteraction(ref: RefObject<HTMLElement | null>) {
         return false;
       });
       const local = pointer && ready() ? toLayer(container, layer, pointer) : null;
-      const moving = stepBubbles(bodies, local, dt);
+      const moving = stepBubbles(shown(), local, dt);
       for (const item of items) {
         const shift = `${item.body.dx.toFixed(1)}px ${item.body.dy.toFixed(1)}px`;
         if (shift !== item.shift) item.node.style.translate = item.shift = shift;
@@ -141,7 +102,7 @@ export function useBubbleInteraction(ref: RefObject<HTMLElement | null>) {
       const from = toLayer(container, layer, { x: e.clientX, y: e.clientY });
       if (!from) return;
       const now = performance.now();
-      for (const body of bodies) {
+      for (const body of shown()) {
         const { delay, vx, vy } = wave(body, from);
         waves.push({ at: now + delay, body, vx, vy });
       }
