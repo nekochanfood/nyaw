@@ -700,6 +700,49 @@ pub(super) fn text_keymap(chars: &[char]) -> String {
     )
 }
 
+/// `base` の配列の、文字の無いキー（X11 で使えるキーコード 255 まで）に `extra` を 1 文字ずつ足した配列。
+/// 空いたキーが足りなければ `None`。ほかのキーは変えないので、差し替えた後もそのまま使える。
+pub(super) fn extend_keymap(base: &str, extra: &[char]) -> Option<String> {
+    use xkbcommon::xkb;
+    let keymap = compile(base)?;
+    let empty = |key: xkb::Keycode| {
+        (0..keymap.num_layouts_for_key(key)).all(|layout| {
+            (0..keymap.num_levels_for_key(key, layout))
+                .all(|level| keymap.key_get_syms_by_level(key, layout, level).is_empty())
+        })
+    };
+    let spare: Vec<u32> = (keymap.min_keycode().raw().max(8)..=keymap.max_keycode().raw().min(255))
+        .filter(|&raw| empty(xkb::Keycode::new(raw)))
+        .take(extra.len())
+        .collect();
+    if spare.len() < extra.len() {
+        return None;
+    }
+    let mut keycodes = String::new();
+    let mut symbols = String::new();
+    for (i, (&raw, &c)) in spare.iter().zip(extra).enumerate() {
+        let name = match keymap.key_get_name(xkb::Keycode::new(raw)) {
+            Some(name) => name.to_owned(),
+            None => {
+                keycodes.push_str(&format!("\n<NY{i}> = {raw};"));
+                format!("NY{i}")
+            }
+        };
+        symbols.push_str(&format!("\nkey <{name}> {{[ {:#x} ]}};", keysym(c)));
+    }
+    // 各節の始まり（`xkb_keycodes "…" {`）の直後に足す。
+    let after = |text: &str, section: &str| {
+        let start = text.find(section)?;
+        Some(start + text[start..].find('{')? + 1)
+    };
+    let mut out = base.to_owned();
+    let at = after(&out, "xkb_symbols")?;
+    out.insert_str(at, &symbols);
+    let at = after(&out, "xkb_keycodes")?;
+    out.insert_str(at, &keycodes);
+    Some(out)
+}
+
 impl Wlr {
     fn new() -> Result<Self, String> {
         let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
@@ -915,5 +958,33 @@ mod tests {
         assert!(keymap.contains("key <K0> {[ U0068 ]};"));
         assert!(keymap.contains("key <K1> {[ U3042 ]};"));
         assert!(keymap.contains("include \"complete\""));
+    }
+
+    #[test]
+    fn extended_keymaps_add_characters_on_spare_keys_only() {
+        use xkbcommon::xkb;
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let Some(us) = xkb::Keymap::new_from_names(&context, "", "", "us", "", None, 0) else {
+            eprintln!("skip: no XKB data");
+            return;
+        };
+        let base = us.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
+        let extra = ['é', 'あ', '日', '😀'];
+        let extended = extend_keymap(&base, &extra).expect("enough spare keys");
+        let before = Layout::parse(&base).unwrap();
+        let after = Layout::parse(&extended).unwrap();
+        for c in extra {
+            assert!(before.find(keysym(c)).is_none());
+            let (code, level) = after.find(keysym(c)).unwrap_or_else(|| panic!("{c}"));
+            assert_eq!(level, 0);
+            assert!(code + 8 <= 255, "X11 can use the key of {c}");
+        }
+        // 配列にあった文字のキーは変わらない。
+        for c in ['a', 'A', '1', '!', ' '] {
+            assert_eq!(before.find(keysym(c)), after.find(keysym(c)), "{c}");
+        }
+        // 空いたキーより多ければ足せない。
+        let many: Vec<char> = (0x3041..0x3041 + 300).filter_map(char::from_u32).collect();
+        assert!(extend_keymap(&base, &many).is_none());
     }
 }

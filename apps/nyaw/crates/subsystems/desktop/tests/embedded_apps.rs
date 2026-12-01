@@ -1,12 +1,15 @@
 //! 実際のアプリを nyaw の中のコンポジタで起動し、利用の流れどおりに使えることを確かめるスモークテスト。
-//! アプリが導入された Linux で `cargo test -p desktop --test embedded_apps -- --ignored --test-threads=1` を実行する
-//! （ホストの表示サーバーは要らない）。対象のアプリは `NYAW_SMOKE_APPS`（`.desktop` のファイル名をカンマで区切る）で
-//! 変えられる。導入されていないアプリは飛ばす。
+//! アプリが導入された Linux で `cargo test -p desktop --test embedded_apps -- --ignored --test-threads=1` を実行する。
+//! 対象のアプリは `NYAW_SMOKE_APPS`（`.desktop` のファイル名をカンマで区切る）で変えられる。導入されていないアプリは
+//! 飛ばす。ホストの表示サーバーは要らないが、あれば（Xvfb、ヘッドレスの sway など）ホストとのクリップボードの共有も
+//! 確かめる（xclip か wl-clipboard が要る）。端末に打つ文字列を確かめるので、UTF-8 のロケール（`LANG=C.UTF-8` など）で
+//! 実行する。
 #![cfg(target_os = "linux")]
 
 use std::{
     collections::HashSet,
-    process::Command,
+    io::Write,
+    process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -16,8 +19,78 @@ use desktop::{
 };
 use os::keyboard::{Output, Watcher, chord};
 
-/// 既定の対象。端末、GTK 4、GTK 3、Qt、ブラウザー 2 つ、X11 専用の端末（xwayland-satellite を通す）。
-const APPS: &str = "foot,org.gnome.Calculator,org.gnome.TextEditor,org.xfce.mousepad,org.kde.kcalc,firefox,chromium,xterm";
+/// 既定の対象。端末、GTK 4、GTK 3、Qt 6（電卓とエディター）、ブラウザー 2 つ、X11 専用の端末（xwayland-satellite を
+/// 通す）。
+const APPS: &str = "foot,org.gnome.Calculator,org.gnome.TextEditor,org.xfce.mousepad,org.kde.kcalc,featherpad,firefox,chromium,xterm";
+
+/// 打つ文字列。US 配列に無い文字（é）、日本語、絵文字（4 バイト）を含む。
+const TEXT: &str = "nyaw é日本語😀";
+
+/// 文字を入力する欄があり、全選択（Ctrl+A）とコピー（Ctrl+C）で打った文字列を取り出せるアプリ。
+const EDITORS: [&str; 5] = [
+    "org.gnome.TextEditor",
+    "org.xfce.mousepad",
+    "featherpad",
+    "firefox",
+    "chromium",
+];
+
+// evdev のキーコード。
+const ENTER: u16 = 28;
+const CTRL: u16 = 29;
+const SHIFT: u16 = 42;
+const KEY_A: u16 = 30;
+const KEY_C: u16 = 46;
+const KEY_L: u16 = 38;
+const KEY_V: u16 = 47;
+
+/// ホストのクリップボードのテキスト（ホストの表示サーバーが無ければ `None`）。
+fn host_clipboard() -> Option<String> {
+    let output = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        Command::new("wl-paste").arg("--no-newline").output()
+    } else if std::env::var_os("DISPLAY").is_some() {
+        Command::new("xclip")
+            .args(["-o", "-selection", "clipboard"])
+            .output()
+    } else {
+        return None;
+    };
+    let output = output.expect("xclip or wl-clipboard is installed");
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn set_host_clipboard(text: &str) {
+    let mut command = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        Command::new("wl-copy")
+    } else {
+        let mut c = Command::new("xclip");
+        c.args(["-i", "-selection", "clipboard"]);
+        c
+    };
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    // どちらも、クリップボードを持ち続けるプロセスを残して終わる。
+    child.wait().unwrap();
+    wait("the host clipboard", Duration::from_secs(5), || {
+        (host_clipboard().as_deref() == Some(text)).then_some(())
+    });
+}
+
+fn press(keyboard: &Watcher, stream: &Stream, held: &[u16], key: u16) {
+    keyboard
+        .send(stream.window().unwrap(), Output::Keys(chord(held, key)))
+        .unwrap();
+}
 
 fn wait<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + timeout;
@@ -150,31 +223,60 @@ fn real_apps_can_be_used_side_by_side() {
         stream.scroll(0.5, 0.5, 0.0, -6.0).unwrap();
         next_frame(stream, &format!("a frame of {} after the pointer", app.id));
     }
+    // 打った文字列（日本語と絵文字を含む）がそのまま届く。端末では打ったコマンドの出力を、エディターではコピーした
+    // 文字列（ホストのクリップボードがあるとき）を確かめる。
     let marker = std::env::temp_dir().join(format!("nyaw-smoke-{}", std::process::id()));
     let _ = std::fs::remove_file(&marker);
+    let host = host_clipboard().is_some();
+    // エディターは前回の内容を後から読み込むことがあるので、今回打った文字列が末尾にあることを確かめる。
+    let typed = format!("{TEXT} {}", std::process::id());
     for (app, _, stream) in &open {
         if app.id == "foot" || app.id == "xterm" {
             type_into(
                 &keyboard,
                 stream,
-                &format!("echo typed > {}", marker.display()),
-                &[28],
+                &format!("echo {TEXT} > {}", marker.display()),
+                &[ENTER],
             );
+            let expected = format!("{TEXT}\n");
             wait(
-                "the command typed into the terminal",
+                &format!("the command typed into {}", app.id),
                 Duration::from_secs(10),
                 || {
                     std::fs::read_to_string(&marker)
                         .ok()
-                        .filter(|t| t == "typed\n")
+                        .filter(|t| *t == expected)
                 },
             );
+            let _ = std::fs::remove_file(&marker);
+        } else if EDITORS.contains(&app.id.as_str()) {
+            // ブラウザーはアドレスバーに打つ。
+            if app.id == "firefox" || app.id == "chromium" {
+                type_into(&keyboard, stream, "", &[]);
+                press(&keyboard, stream, &[CTRL], KEY_L);
+            }
+            type_into(&keyboard, stream, &typed, &[]);
+            next_frame(stream, &format!("a frame of {} after typing", app.id));
+            if host {
+                press(&keyboard, stream, &[CTRL], KEY_A);
+                press(&keyboard, stream, &[CTRL], KEY_C);
+                let mut seen = String::new();
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !seen.ends_with(&typed) {
+                    assert!(
+                        Instant::now() < deadline,
+                        "{}: copied {seen:?}, not ending with {typed:?}",
+                        app.id
+                    );
+                    thread::sleep(Duration::from_millis(100));
+                    seen = host_clipboard().unwrap_or_default();
+                }
+            }
         } else {
-            type_into(&keyboard, stream, "nyaw 123", &[]);
+            type_into(&keyboard, stream, "123", &[]);
             next_frame(stream, &format!("a frame of {} after typing", app.id));
         }
     }
-    let _ = std::fs::remove_file(&marker);
 
     // ほかのウィンドウを操作している間も、それぞれの配信は続く。
     for (app, _, stream) in &open {
@@ -263,6 +365,130 @@ fn launching_a_running_browser_opens_another_window() {
         wait("the browser to exit", Duration::from_secs(30), || {
             (!windows().iter().any(|s| app.owns(s))).then_some(())
         });
+    }
+}
+
+/// nyaw の中のアプリとホストの間で、両方向にコピーと貼り付けができる。Wayland のアプリ（foot、GNOME テキスト
+/// エディター）と X11 のアプリ（xterm の X ディスプレイにつないだ xclip）で確かめる。
+#[test]
+#[ignore = "starts real apps"]
+fn the_clipboard_is_shared_with_the_host() {
+    if host_clipboard().is_none() {
+        eprintln!("skip: no host display server");
+        return;
+    }
+    let keyboard = desktop::os_keyboard();
+    // 起動中のエディターは、もう一度起動しても新しいウィンドウを開かないことがあるので、先に終わらせる。
+    for id in ["foot", "org.gnome.TextEditor", "xterm"] {
+        kill(id);
+    }
+    wait("the old windows to close", Duration::from_secs(30), || {
+        windows().is_empty().then_some(())
+    });
+    let mut known = windows();
+    let mut start = |id: &str| {
+        let app = desktop::installed_app(id).unwrap_or_else(|| panic!("{id} is installed"));
+        let source = launch(&app, &known);
+        known.push(source.clone());
+        let stream = Stream::start(source).unwrap();
+        next_frame(&stream, &format!("the first frame of {id}"));
+        stream
+    };
+    let foot = start("foot");
+    let editor = start("org.gnome.TextEditor");
+    let xterm = start("xterm");
+    let marker = std::env::temp_dir().join(format!("nyaw-clipboard-{}", std::process::id()));
+
+    // ホストでコピーした文字列を、nyaw の中の端末に貼り付ける。
+    let paste_into_foot = |expected: &str| {
+        let _ = std::fs::remove_file(&marker);
+        type_into(&keyboard, &foot, "echo '", &[]);
+        press(&keyboard, &foot, &[CTRL, SHIFT], KEY_V);
+        type_into(
+            &keyboard,
+            &foot,
+            &format!("' > {}", marker.display()),
+            &[ENTER],
+        );
+        let expected = format!("{expected}\n");
+        wait("the pasted text", Duration::from_secs(10), || {
+            std::fs::read_to_string(&marker)
+                .ok()
+                .filter(|t| *t == expected)
+        });
+    };
+    set_host_clipboard("ホストから é😀");
+    paste_into_foot("ホストから é😀");
+
+    // nyaw の中のエディターでコピーした文字列が、ホストのクリップボードに入る。エディターは前回の内容を後から
+    // 読み込むことがあるので、読み込みを待ってから全選択して置き換える。
+    thread::sleep(Duration::from_secs(2));
+    type_into(&keyboard, &editor, "", &[]);
+    press(&keyboard, &editor, &[CTRL], KEY_A);
+    type_into(&keyboard, &editor, "エディターから é😀", &[]);
+    press(&keyboard, &editor, &[CTRL], KEY_A);
+    press(&keyboard, &editor, &[CTRL], KEY_C);
+    let mut seen = None;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while seen.as_deref() != Some("エディターから é😀") {
+        assert!(Instant::now() < deadline, "the host has {seen:?}");
+        thread::sleep(Duration::from_millis(100));
+        seen = host_clipboard();
+    }
+    // nyaw の中のほかのアプリにも貼り付けられる。
+    paste_into_foot("エディターから é😀");
+
+    // X11 のアプリ（xwayland-satellite 経由）も、同じクリップボードを読み書きする。
+    let pid = String::from_utf8(
+        Command::new("pgrep")
+            .args(["-n", "-x", "xterm"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let environ = std::fs::read(format!("/proc/{}/environ", pid.trim())).unwrap();
+    let display = environ
+        .split(|&b| b == 0)
+        .find_map(|v| v.strip_prefix(b"DISPLAY="))
+        .map(|d| String::from_utf8_lossy(d).into_owned())
+        .expect("xterm runs on the X display of xwayland-satellite");
+    let xclip = |args: &[&str]| {
+        let mut c = Command::new("xclip");
+        c.args(args)
+            .args(["-selection", "clipboard"])
+            .env("DISPLAY", &display)
+            .env_remove("WAYLAND_DISPLAY");
+        c
+    };
+    // Wayland では、キーボードのフォーカスがあるアプリだけがクリップボードを読み書きできる。xclip は xterm と同じ
+    // X ディスプレイの X11 のアプリなので、xterm にフォーカスを移しておく。
+    type_into(&keyboard, &xterm, "", &[]);
+    set_host_clipboard("ホストから X11 へ");
+    wait("the text pasted in X11", Duration::from_secs(10), || {
+        let out = xclip(&["-o"]).output().ok()?;
+        (out.stdout == "ホストから X11 へ".as_bytes()).then_some(())
+    });
+    let mut copy = xclip(&["-i"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    copy.stdin
+        .take()
+        .unwrap()
+        .write_all("X11 から é😀".as_bytes())
+        .unwrap();
+    copy.wait().unwrap();
+    wait("the X11 text on the host", Duration::from_secs(10), || {
+        (host_clipboard()? == "X11 から é😀").then_some(())
+    });
+    paste_into_foot("X11 から é😀");
+
+    let _ = std::fs::remove_file(&marker);
+    for id in ["foot", "org.gnome.TextEditor", "xterm"] {
+        kill(id);
     }
 }
 

@@ -24,9 +24,11 @@ use wayland_client::{
         wl_shm, wl_shm_pool, wl_surface,
     },
 };
-use wayland_protocols::xdg::shell::client::{
-    xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
+use wayland_protocols::{
+    wp::text_input::zv3::client::{zwp_text_input_manager_v3, zwp_text_input_v3},
+    xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base},
 };
+use xkbcommon::xkb;
 
 const WIDTH: i32 = 64;
 const HEIGHT: i32 = 32;
@@ -42,6 +44,9 @@ struct Client {
     shm: Option<wl_shm::WlShm>,
     wm: Option<xdg_wm_base::XdgWmBase>,
     seat: Option<wl_seat::WlSeat>,
+    text_inputs: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
+    /// 最後に受け取った配列での、キーの状態（押したキーを文字にする）。
+    xkb: Option<xkb::State>,
     configured: Option<u32>,
     closed: bool,
     pointer: Option<wl_pointer::WlPointer>,
@@ -74,6 +79,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
                 "xdg_wm_base" => state.wm = Some(registry.bind(name, 1, qh, ())),
                 "wl_seat" => state.seat = Some(registry.bind(name, 9, qh, ())),
+                "zwp_text_input_manager_v3" => {
+                    state.text_inputs = Some(registry.bind(name, 1, qh, ()))
+                }
                 _ => {}
             }
         }
@@ -220,11 +228,81 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
         let text = match event {
             wl_keyboard::Event::Enter { .. } => "keyboard enter".into(),
             wl_keyboard::Event::Leave { .. } => "keyboard leave".into(),
+            wl_keyboard::Event::Keymap { fd, size, .. } => {
+                let len = size as usize;
+                let ptr = unsafe {
+                    mm::mmap(
+                        std::ptr::null_mut(),
+                        len,
+                        mm::ProtFlags::READ,
+                        mm::MapFlags::PRIVATE,
+                        &fd,
+                        0,
+                    )
+                }
+                .unwrap();
+                let bytes = unsafe { std::slice::from_raw_parts(ptr as *const u8, len) };
+                let text = bytes.split(|&b| b == 0).next().unwrap();
+                let keymap = xkb::Keymap::new_from_string(
+                    &xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
+                    String::from_utf8_lossy(text).into_owned(),
+                    xkb::KEYMAP_FORMAT_TEXT_V1,
+                    xkb::KEYMAP_COMPILE_NO_FLAGS,
+                )
+                .expect("the keymap compiles");
+                unsafe { mm::munmap(ptr, len).unwrap() };
+                state.xkb = Some(xkb::State::new(&keymap));
+                return;
+            }
+            wl_keyboard::Event::Modifiers {
+                mods_depressed,
+                mods_latched,
+                mods_locked,
+                group,
+                ..
+            } => {
+                if let Some(xkb) = &mut state.xkb {
+                    xkb.update_mask(mods_depressed, mods_latched, mods_locked, 0, 0, group);
+                }
+                return;
+            }
+            // 押したキーを、その時点の配列と修飾キーで文字にする（Shift などの文字の無いキーは記録しない）。
             wl_keyboard::Event::Key {
                 key,
-                state: WEnum::Value(s),
+                state: WEnum::Value(wl_keyboard::KeyState::Pressed),
                 ..
-            } => format!("key {key} {s:?}"),
+            } => {
+                let typed = state
+                    .xkb
+                    .as_ref()
+                    .expect("a keymap before keys")
+                    .key_get_utf8(xkb::Keycode::new(key + 8));
+                if typed.is_empty() {
+                    return;
+                }
+                format!("key {typed}")
+            }
+            _ => return,
+        };
+        state.events.lock().unwrap().push(text);
+    }
+}
+
+impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &zwp_text_input_v3::ZwpTextInputV3,
+        event: zwp_text_input_v3::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let text = match event {
+            zwp_text_input_v3::Event::Enter { .. } => "text-input enter".into(),
+            zwp_text_input_v3::Event::CommitString { text } => {
+                format!("text-input commit {}", text.unwrap_or_default())
+            }
+            zwp_text_input_v3::Event::Done { serial } => format!("text-input done {serial}"),
             _ => return,
         };
         state.events.lock().unwrap().push(text);
@@ -259,7 +337,8 @@ ignore!(
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
     wl_surface::WlSurface,
-    xdg_positioner::XdgPositioner
+    xdg_positioner::XdgPositioner,
+    zwp_text_input_manager_v3::ZwpTextInputManagerV3
 );
 
 /// メニューの大きさと、メニューを出す位置（ウィンドウの座標。右端からはみ出す）。
@@ -280,6 +359,8 @@ struct App {
     redraw: Arc<AtomicBool>,
     /// 立てると、最後に押した位置の操作でメニューを出す（grab する）。
     popup: Arc<AtomicBool>,
+    /// 立てると、文字入力欄を有効にし、コンポジタが受け取ってから "text-input enabled" を記録する。
+    enable_text_input: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
@@ -307,15 +388,17 @@ fn open_window(display: &str, app_id: &'static str) -> App {
     let quit = Arc::new(AtomicBool::new(false));
     let redraw = Arc::new(AtomicBool::new(false));
     let popup = Arc::new(AtomicBool::new(false));
+    let enable_text_input = Arc::new(AtomicBool::new(false));
     let shared = (
         events.clone(),
         frames.clone(),
         quit.clone(),
         redraw.clone(),
         popup.clone(),
+        enable_text_input.clone(),
     );
     let thread = thread::spawn(move || {
-        let (events, frames, quit, redraw, want_popup) = shared;
+        let (events, frames, quit, redraw, want_popup, enable_text_input) = shared;
         let conn = Connection::from_socket(stream).unwrap();
         let mut queue = conn.new_event_queue();
         let qh = queue.handle();
@@ -326,6 +409,11 @@ fn open_window(display: &str, app_id: &'static str) -> App {
             ..Client::default()
         };
         queue.roundtrip(&mut state).unwrap();
+        let text_input = state
+            .text_inputs
+            .as_ref()
+            .expect("the compositor offers text-input-v3")
+            .get_text_input(state.seat.as_ref().unwrap(), &qh, ());
         let surface = state.compositor.as_ref().unwrap().create_surface(&qh, ());
         let xdg = state
             .wm
@@ -435,6 +523,16 @@ fn open_window(display: &str, app_id: &'static str) -> App {
                 n += 1;
                 draw(n);
             }
+            if enable_text_input.swap(false, Ordering::AcqRel) {
+                text_input.enable();
+                text_input.commit();
+                queue.roundtrip(&mut state).unwrap();
+                state
+                    .events
+                    .lock()
+                    .unwrap()
+                    .push("text-input enabled".into());
+            }
             if let (Some(serial), Some(pointer)) = (state.entered.take(), &state.pointer) {
                 pointer.set_cursor(serial, Some(&cursor), HOTSPOT.0, HOTSPOT.1);
             }
@@ -500,6 +598,7 @@ fn open_window(display: &str, app_id: &'static str) -> App {
         quit,
         redraw,
         popup,
+        enable_text_input,
         thread: Some(thread),
     }
 }
@@ -620,16 +719,18 @@ fn an_app_window_is_streamed_and_operated() {
         "motion 32 16",
         "wheel Value(VerticalScroll) -120",
     ];
-    wait("the pointer events", Duration::from_secs(5), || {
-        let pointer: Vec<_> = app
-            .events()
+    let pointer = || -> Vec<String> {
+        app.events()
             .into_iter()
-            .filter(|e| !e.starts_with("key "))
-            .collect();
-        (pointer.len() >= expected.len()).then_some(())
+            .filter(|e| !e.starts_with("text-input "))
+            .collect()
+    };
+    wait("the pointer events", Duration::from_secs(5), || {
+        (pointer().len() >= expected.len()).then_some(())
     });
-    let pointer: Vec<String> = app.events();
-    assert_eq!(pointer, expected);
+    assert_eq!(pointer(), expected);
+    // 文字入力欄にも、キーボードと同時にフォーカスが入る。
+    assert!(app.events().iter().any(|e| e == "text-input enter"));
 
     // キー: フォーカスのあるウィンドウが OS キーボードの入力先になり、キーコードと文字列が届く。
     let keyboard = desktop::os_keyboard();
@@ -638,37 +739,58 @@ fn an_app_window_is_streamed_and_operated() {
         Duration::from_secs(5),
         || (keyboard.settings().foreground == id).then_some(()),
     );
-    keyboard
-        .send(id, Output::Keys(os::keyboard::chord(&[], 30)))
-        .unwrap();
+    // 文字入力欄が無効な間は、文字列もキーで届く。アプリは受け取った配列で、キーを文字にする。
+    let a = || Output::Keys(os::keyboard::chord(&[], 30));
+    keyboard.send(id, a()).unwrap();
     keyboard.send(id, Output::Text("é".into())).unwrap();
     keyboard.send(id, Output::Text("A".into())).unwrap();
-    wait("the keys", Duration::from_secs(5), || {
-        let keys: Vec<_> = app
-            .events()
+    keyboard.send(id, Output::Text("日本語😀".into())).unwrap();
+    keyboard.send(id, a()).unwrap();
+    keyboard.send(id, Output::Text("é1".into())).unwrap();
+    let typed = || -> Vec<String> {
+        app.events()
             .into_iter()
-            .filter(|e| e.starts_with("key "))
-            .collect();
-        (keys.len() >= 8).then_some(keys)
+            .filter_map(|e| Some(e.strip_prefix("key ")?.to_owned()))
+            .collect()
+    };
+    wait("the keys", Duration::from_secs(5), || {
+        (typed().len() >= 10).then_some(())
     });
-    let keys: Vec<_> = app
-        .events()
-        .into_iter()
-        .filter(|e| e.starts_with("key "))
-        .collect();
-    // 配列に無い文字（US 配列の é）は、文字ごとに割り当てた配列の最初のキー（evdev の 1）で送る。配列にある文字は、
-    // その配列のキーと段（A は Shift と a）で送る。
+    // 配列に無い文字（US 配列の é、日本語、絵文字）は、配列の空いたキーに足して送る。足した後も、もとのキー（a）は
+    // そのまま使え、足した文字（é）は同じキーで送る。
     assert_eq!(
-        keys,
+        typed(),
+        ["a", "é", "A", "日", "本", "語", "😀", "a", "é", "1"]
+    );
+
+    // 文字入力欄が有効なら、文字列はキーを介さずに確定した文字列として届く。
+    let seen = app.events().len();
+    app.enable_text_input.store(true, Ordering::Release);
+    wait(
+        "the text input to be enabled",
+        Duration::from_secs(5),
+        || {
+            app.events()[seen..]
+                .iter()
+                .any(|e| e == "text-input enabled")
+                .then_some(())
+        },
+    );
+    keyboard
+        .send(id, Output::Text("日本語 é 😀".into()))
+        .unwrap();
+    wait("the committed text", Duration::from_secs(5), || {
+        app.events()[seen..]
+            .iter()
+            .any(|e| e == "text-input done 1")
+            .then_some(())
+    });
+    assert_eq!(
+        app.events()[seen..],
         [
-            "key 30 Pressed",
-            "key 30 Released",
-            "key 1 Pressed",
-            "key 1 Released",
-            "key 42 Pressed",
-            "key 30 Pressed",
-            "key 30 Released",
-            "key 42 Released"
+            "text-input enabled",
+            "text-input commit 日本語 é 😀",
+            "text-input done 1"
         ]
     );
 

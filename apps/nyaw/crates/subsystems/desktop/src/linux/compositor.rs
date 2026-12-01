@@ -39,9 +39,15 @@ use smithay::{
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
         calloop::{EventLoop, Interest, Mode as IoMode, PostAction, channel, generic::Generic},
-        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_protocols::{
+            wp::text_input::zv3::server::{
+                zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
+                zwp_text_input_v3::{self, ZwpTextInputV3},
+            },
+            xdg::shell::server::xdg_toplevel,
+        },
         wayland_server::{
-            Client, Display, DisplayHandle, Resource,
+            Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource,
             backend::{ClientData, ClientId, DisconnectReason},
             protocol::{wl_buffer, wl_seat, wl_shm, wl_surface::WlSurface},
         },
@@ -55,10 +61,11 @@ use smithay::{
         },
         output::{OutputHandler, OutputManagerState},
         selection::{
-            SelectionHandler,
+            SelectionHandler, SelectionSource, SelectionTarget,
             data_device::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-                set_data_device_focus,
+                request_data_device_client_selection, set_data_device_focus,
+                set_data_device_selection,
             },
         },
         shell::xdg::{
@@ -109,7 +116,20 @@ enum Command {
     Blur,
     Keys(Vec<KeyEvent>),
     Text(String),
+    /// アプリがコピーした（`n` 回目の選択）。中身を読んでホストのクリップボードに置く。
+    CopyToHost(u64),
+    /// `n` 回目の選択の中身をホストに置いた。以後の貼り付けはホストのクリップボードから読む。
+    OfferHost(u64),
 }
+
+/// ホストとやり取りするクリップボードの形式（テキストだけ）。
+const TEXT_TYPES: [&str; 5] = [
+    "text/plain;charset=utf-8",
+    "UTF8_STRING",
+    "text/plain",
+    "STRING",
+    "TEXT",
+];
 
 #[derive(Debug, Clone, Copy)]
 enum PointerEvent {
@@ -510,7 +530,7 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
             },
         )
         .map_err(|e| err(&e))?;
-    let (commands, receiver) = channel::channel();
+    let (commands, receiver) = channel::channel::<Command>();
     handle
         .insert_source(receiver, |event, _, state| {
             if let channel::Event::Msg(command) = event {
@@ -544,6 +564,7 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
         Some((0, 0).into()),
     );
     output.set_preferred(mode);
+    dh.create_global::<State, ZwpTextInputManagerV3, ()>(1, ());
 
     let state = State {
         compositor: CompositorState::new::<State>(&dh),
@@ -553,7 +574,7 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
         _viewporter: ViewporterState::new::<State>(&dh),
         data_device: DataDeviceState::new::<State>(&dh),
         seat_state,
-        _seat: seat,
+        seat,
         pointer,
         keyboard,
         output,
@@ -564,7 +585,15 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
         shared,
         display: dh,
         started: Instant::now(),
+        text_inputs: Vec::new(),
+        text_focus: None,
+        base_keymap: None,
+        extra_chars: Vec::new(),
+        host_clipboard: super::clipboard::available(),
+        selections: Arc::new(AtomicU64::new(0)),
+        commands: commands.clone(),
     };
+    state.offer_host();
     Ok((event_loop, state, socket, commands))
 }
 
@@ -608,7 +637,7 @@ pub(crate) struct State {
     _viewporter: ViewporterState,
     data_device: DataDeviceState,
     seat_state: SeatState<State>,
-    _seat: Seat<State>,
+    seat: Seat<State>,
     pointer: PointerHandle<State>,
     keyboard: KeyboardHandle<State>,
     output: Output,
@@ -620,6 +649,28 @@ pub(crate) struct State {
     shared: Arc<Shared>,
     display: DisplayHandle,
     started: Instant,
+    text_inputs: Vec<TextInput>,
+    /// 文字入力欄に enter を送った面（キーボードのフォーカス）。
+    text_focus: Option<WlSurface>,
+    /// 文字を足す前の配列（最初に文字列を送るときに覚える）。
+    base_keymap: Option<String>,
+    /// 配列の空いたキーに足した文字（[`super::keyboard::extend_keymap`]）。
+    extra_chars: Vec<char>,
+    /// ホストのクリップボードと結ぶ（ホストの表示サーバーがある）。
+    host_clipboard: bool,
+    /// アプリがコピーした回数。古いコピーの中身で、新しいコピーを上書きしないようにする。
+    selections: Arc<AtomicU64>,
+    commands: channel::Sender<Command>,
+}
+
+/// アプリの文字入力欄（text-input-v3）。有効な欄には、文字列をキーを介さずに確定した文字列として送る。
+struct TextInput {
+    object: ZwpTextInputV3,
+    /// 次の commit で反映する有効・無効。
+    pending: Option<bool>,
+    enabled: bool,
+    /// アプリが送った commit の数（done で返す）。
+    commits: u32,
 }
 
 impl State {
@@ -651,7 +702,72 @@ impl State {
             Command::Blur => self.focus(None),
             Command::Keys(keys) => self.keys(&keys),
             Command::Text(text) => self.text(&text),
+            Command::CopyToHost(n) => self.copy_to_host(n),
+            Command::OfferHost(n) => {
+                if self.selections.load(Ordering::Acquire) == n {
+                    self.offer_host();
+                }
+            }
         }
+    }
+
+    /// 貼り付けをホストのクリップボードから読むようにする（[`SelectionHandler::send_selection`]）。
+    fn offer_host(&self) {
+        if self.host_clipboard {
+            let types = TEXT_TYPES.map(String::from).to_vec();
+            set_data_device_selection(&self.display, &self.seat, types, ());
+        }
+    }
+
+    /// アプリがコピーしたテキストを読んでホストに置き、以後の貼り付けをホストから読むようにする。テキストの無い
+    /// コピー（画像など）はホストへ渡さず、nyaw の中のアプリの間でだけ貼り付けられる。
+    fn copy_to_host(&self, n: u64) {
+        let Ok((mut reader, writer)) = std::io::pipe() else {
+            return;
+        };
+        let sent = TEXT_TYPES.iter().any(|mime| {
+            let Ok(fd) = writer.try_clone() else {
+                return false;
+            };
+            request_data_device_client_selection(&self.seat, (*mime).into(), fd.into()).is_ok()
+        });
+        drop(writer);
+        if !sent {
+            return;
+        }
+        let selections = self.selections.clone();
+        let commands = self.commands.clone();
+        let _ = thread::Builder::new()
+            .name("clipboard-copy".into())
+            .spawn(move || {
+                use std::io::Read;
+                let mut text = String::new();
+                let read = (&mut reader)
+                    .take(16 << 20)
+                    .read_to_string(&mut text)
+                    .is_ok();
+                if read && selections.load(Ordering::Acquire) == n {
+                    super::clipboard::write(&text);
+                    let _ = commands.send(Command::OfferHost(n));
+                }
+            });
+    }
+
+    /// 文字列を、有効な文字入力欄（text-input-v3）へ確定した文字列として送る。欄が無ければ `false`。
+    fn commit_text(&mut self, text: &str) -> bool {
+        let Some(focus) = self.text_focus.as_ref().filter(|s| s.is_alive()) else {
+            return false;
+        };
+        let Some(input) = self
+            .text_inputs
+            .iter()
+            .find(|t| t.enabled && t.object.id().same_client_as(&focus.id()))
+        else {
+            return false;
+        };
+        input.object.commit_string(Some(text.into()));
+        input.object.done(input.commits);
+        true
     }
 
     /// 配信が画像を取り込んだ（か、配信が始まった）。描き直しがあれば画像にし、アプリに次の描画を許す。
@@ -813,50 +929,73 @@ impl State {
         }
     }
 
-    /// 文字列を送る。どの文字も今の配列にあれば、その配列のキーと段（Shift・AltGr）で送る。無い文字があれば、文字ごとに
-    /// 1 キーを割り当てた配列に差し替えて送り、元の配列に戻す（wlroots の仮想キーボードと同じ方法）。
-    // ponytail: 配列の差し替えは、X11 のアプリ（Xwayland）では切り替えが間に合わず別の文字になることがある。
+    /// 文字列を送る。フォーカスのあるアプリに有効な文字入力欄（text-input-v3）があれば、確定した文字列として送る。
+    /// 無ければキーで送る。今の配列に無い文字は、配列の空いたキーに足してから、そのキーで送る。足した文字は配列に
+    /// 残す。送った直後に配列を戻すと、X11 のアプリ（Xwayland）はキーを戻した後の配列で読んで別の文字にするため。
     fn text(&mut self, text: &str) {
+        if self.commit_text(text) {
+            return;
+        }
         let keyboard = self.keyboard.clone();
-        let original = keyboard.with_xkb_state(self, |context| {
+        let current = keyboard.with_xkb_state(self, |context| {
             let xkb = context.xkb().lock().unwrap();
             // SAFETY: 配列を文字列にするだけで、参照を残さない。
             unsafe { xkb.keymap() }.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1)
         });
-        let layout = super::keyboard::Layout::parse(&original);
-        let taps: Option<Vec<KeyEvent>> = text
-            .chars()
-            .map(|c| {
-                let (code, level) = layout.as_ref()?.find(super::keyboard::keysym(c))?;
-                Some(super::keyboard::level_tap(code, level))
-            })
-            .collect::<Option<Vec<_>>>()
-            .map(|t| t.concat());
-        if let Some(taps) = taps {
-            self.keys(&taps);
+        let base = self
+            .base_keymap
+            .get_or_insert_with(|| current.clone())
+            .clone();
+        let Some(mut layout) = super::keyboard::Layout::parse(&current) else {
             return;
-        }
-        let mut chars: Vec<char> = Vec::new();
+        };
+        let mut missing: Vec<char> = Vec::new();
         for c in text.chars() {
-            if !chars.contains(&c) {
-                chars.push(c);
+            if layout.find(super::keyboard::keysym(c)).is_none() && !missing.contains(&c) {
+                missing.push(c);
             }
         }
-        if let Err(error) =
-            keyboard.set_keymap_from_string(self, super::keyboard::text_keymap(&chars))
-        {
-            logger::warn!(
-                "cannot send text to an embedded window",
-                error = error.to_string()
-            );
-            return;
+        if !missing.is_empty() {
+            let mut extra = [self.extra_chars.as_slice(), &missing].concat();
+            let keymap = super::keyboard::extend_keymap(&base, &extra).or_else(|| {
+                extra = missing.clone();
+                super::keyboard::extend_keymap(&base, &extra)
+            });
+            let Some(keymap) = keymap else {
+                // 空いたキーより文字の種類が多い。半分ずつ送る。
+                // ponytail: 足した文字を入れ替えるので、X11 のアプリは前半の文字を入れ替えた後の配列で読むことがある。
+                let chars: Vec<char> = text.chars().collect();
+                if chars.len() > 1 {
+                    let (head, tail) = chars.split_at(chars.len() / 2);
+                    self.text(&head.iter().collect::<String>());
+                    self.text(&tail.iter().collect::<String>());
+                } else {
+                    logger::warn!("cannot send text to an embedded window: no spare key");
+                }
+                return;
+            };
+            if let Err(error) = keyboard.set_keymap_from_string(self, keymap.clone()) {
+                logger::warn!(
+                    "cannot send text to an embedded window",
+                    error = error.to_string()
+                );
+                return;
+            }
+            self.extra_chars = extra;
+            let Some(extended) = super::keyboard::Layout::parse(&keymap) else {
+                return;
+            };
+            layout = extended;
         }
-        for c in text.chars() {
-            let code = chars.iter().position(|x| *x == c).unwrap() as u16 + 1;
-            self.key(code, true);
-            self.key(code, false);
-        }
-        let _ = keyboard.set_keymap_from_string(self, original);
+        let taps: Vec<KeyEvent> = text
+            .chars()
+            .filter_map(|c| {
+                let (code, level) = layout.find(super::keyboard::keysym(c))?;
+                Some(super::keyboard::level_tap(code, level))
+            })
+            .flatten()
+            .collect();
+        self.keys(&taps);
     }
 
     /// 配信に渡すカーソルを、アプリの指定に合わせる。名前で指定したカーソル（cursor-shape）は提供していないので、
@@ -1238,7 +1377,7 @@ impl XdgShellHandler for State {
         let Ok(root) = find_popup_root_surface(&kind) else {
             return;
         };
-        let seat = self._seat.clone();
+        let seat = self.seat.clone();
         let Ok(mut grab) = self.popups.grab_popup(root, kind, &seat, serial) else {
             return;
         };
@@ -1282,6 +1421,21 @@ impl SeatHandler for State {
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|s| self.display.get_client(s.id()).ok());
         set_data_device_focus(&self.display, seat, client);
+        // 文字入力欄にも、キーボードと同じ面への出入りを伝える。
+        let old = std::mem::replace(&mut self.text_focus, focused.cloned());
+        for input in &mut self.text_inputs {
+            let id = input.object.id();
+            if let Some(old) = old
+                .as_ref()
+                .filter(|s| s.is_alive() && s.id().same_client_as(&id))
+            {
+                input.object.leave(old);
+                input.enabled = false;
+            }
+            if let Some(new) = focused.filter(|s| s.id().same_client_as(&id)) {
+                input.object.enter(new);
+            }
+        }
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
@@ -1304,6 +1458,115 @@ impl OutputHandler for State {}
 
 impl SelectionHandler for State {
     type SelectionUserData = ();
+
+    /// アプリがコピーした。選択が切り替わった後に、中身を読んでホストに置く（[`Command::CopyToHost`]）。
+    /// 選択を消したら、ホストのクリップボードに戻す。
+    fn new_selection(
+        &mut self,
+        target: SelectionTarget,
+        source: Option<SelectionSource>,
+        _seat: Seat<Self>,
+    ) {
+        if target != SelectionTarget::Clipboard || !self.host_clipboard {
+            return;
+        }
+        let n = self.selections.fetch_add(1, Ordering::AcqRel) + 1;
+        let _ = self.commands.send(match source {
+            Some(_) => Command::CopyToHost(n),
+            None => Command::OfferHost(n),
+        });
+    }
+
+    /// アプリが貼り付ける。ホストのクリップボードのテキストを渡す（読むのに時間がかかることがあるので別のスレッドで）。
+    fn send_selection(
+        &mut self,
+        _target: SelectionTarget,
+        _mime_type: String,
+        fd: OwnedFd,
+        _seat: Seat<Self>,
+        _user_data: &(),
+    ) {
+        let _ = thread::Builder::new()
+            .name("clipboard-paste".into())
+            .spawn(move || {
+                use std::io::Write;
+                let _ = std::fs::File::from(fd).write_all(super::clipboard::read().as_bytes());
+            });
+    }
+}
+
+impl GlobalDispatch<ZwpTextInputManagerV3, ()> for State {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<ZwpTextInputManagerV3>,
+        _: &(),
+        init: &mut DataInit<'_, Self>,
+    ) {
+        init.init(resource, ());
+    }
+}
+
+impl Dispatch<ZwpTextInputManagerV3, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &ZwpTextInputManagerV3,
+        request: zwp_text_input_manager_v3::Request,
+        _: &(),
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, Self>,
+    ) {
+        if let zwp_text_input_manager_v3::Request::GetTextInput { id, .. } = request {
+            let object = init.init(id, ());
+            if let Some(focus) = state
+                .text_focus
+                .as_ref()
+                .filter(|s| s.is_alive() && s.id().same_client_as(&object.id()))
+            {
+                object.enter(focus);
+            }
+            state.text_inputs.push(TextInput {
+                object,
+                pending: None,
+                enabled: false,
+                commits: 0,
+            });
+        }
+    }
+}
+
+impl Dispatch<ZwpTextInputV3, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        resource: &ZwpTextInputV3,
+        request: zwp_text_input_v3::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let Some(input) = state.text_inputs.iter_mut().find(|t| t.object == *resource) else {
+            return;
+        };
+        match request {
+            zwp_text_input_v3::Request::Enable => input.pending = Some(true),
+            zwp_text_input_v3::Request::Disable => input.pending = Some(false),
+            zwp_text_input_v3::Request::Commit => {
+                input.commits = input.commits.wrapping_add(1);
+                if let Some(enabled) = input.pending.take() {
+                    input.enabled = enabled;
+                }
+            }
+            // 周りの文字列、内容の種類、カーソルの位置は使わない（変換は nyaw の仮想キーボードがする）。
+            _ => {}
+        }
+    }
+
+    fn destroyed(state: &mut Self, _: ClientId, resource: &ZwpTextInputV3, _: &()) {
+        state.text_inputs.retain(|t| t.object != *resource);
+    }
 }
 
 impl DataDeviceHandler for State {

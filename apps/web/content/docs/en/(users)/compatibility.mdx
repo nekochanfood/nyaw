@@ -122,10 +122,11 @@ A launched app connects to a Wayland compositor that runs inside nyaw instead of
 - **X11-only apps**: They start only when [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) is installed.
 - **Rendering**: Apps draw with the CPU, not the GPU. Apps with heavy rendering, such as 3D games, run slowly.
 - **More windows**: Launching an app such as a browser again while it runs in nyaw opens a new window, as on the desktop, and that window also appears in nyaw. If the same app already runs on the desktop, the new window may open on the desktop instead.
-- **Clipboard**: Shared only among the apps in nyaw, not with desktop apps.
+- **Typing**: The virtual keyboard can type characters missing from the current keyboard layout, such as Japanese and emoji.
+- **Clipboard**: Text is shared with the desktop. This works on X11 desktops and on Wayland desktops that support `wlr-data-control` or `ext-data-control` (KDE Plasma, wlroots-based compositors and others). Other Wayland desktops share it through the Xwayland clipboard. Non-text content, such as images, is shared only among the apps in nyaw.
 - **Quitting**: When nyaw quits (including restarts for updates), the apps in nyaw lose their display and quit too.
 
-Tested on an Arch Linux virtual machine: foot, GNOME Calculator, GNOME Text Editor, Mousepad, KCalc, Firefox, Chromium and xterm open and work side by side, and launching and killing 150 apps in a row does not stop nyaw.
+Tested on an Arch Linux virtual machine: foot, GNOME Calculator, GNOME Text Editor, Mousepad, KCalc, FeatherPad, Firefox, Chromium and xterm open and work side by side, and launching and killing 150 apps in a row does not stop nyaw. Typing and the clipboard were tested with text that includes Japanese and emoji, on an X11 (Xvfb) and a Wayland (sway) desktop.
 
 ## Media on Linux [#linux-media]
 
