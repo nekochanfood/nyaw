@@ -119,7 +119,8 @@ fn color((w, _, rgba): &(u32, u32, Vec<u8>), at: Vec2) -> [u8; 3] {
 /// Startup, then Next through every page of setup.
 pub fn pass_setup(emu: &Emu) {
     // Startup and the first renders.
-    std::thread::sleep(Duration::from_secs(4));
+    // The first page hides "Next" until its intro (about 4 s after the logo loads) ends.
+    std::thread::sleep(Duration::from_secs(6));
     let wizard = Pose::new(WIZARD, Quat::IDENTITY);
     // "Next" sits at the lower right of every page (margin 24 + padding 24, at least 135 px wide).
     let next = on_panel(
