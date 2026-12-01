@@ -213,7 +213,7 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
   const showIntro = adopted !== null && (theme === null || theme === adopted.theme);
   const waiting = pending || (selfPlay && !failed && !adopted);
   return (
-    <div ref={box} data-logo className={introLogoClass}>
+    <div ref={box} className={introLogoClass}>
       <div
         data-intro-static
         className={cx("absolute inset-0", (waiting || showIntro) && "invisible")}

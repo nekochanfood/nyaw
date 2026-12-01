@@ -100,8 +100,8 @@ function useScrollLink(ref: { current: HTMLElement | null }) {
 /**
  * 丸を、ポインターとクリック（タップ）に応えさせる（動きは bubbleField.ts）。マウスを乗せると近くの丸がそっと避け、
  * 押すとその場所から波が広がって丸が少し押される。本文のカードの中だけで働き、ずれは丸の translate に書く。
- * 丸のイントロの間は働かない。タッチでは、指を置いている間だけ避ける。ロゴ（data-logo）の上の操作はロゴのもので、
- * 丸は応えない
+ * 丸のイントロの間は働かない。タッチでは、指を置いている間だけ避ける。ロゴの押せる範囲（.intro-hit）の上の操作は
+ * ロゴのもので、丸は応えない
  */
 function useInteraction(ref: { current: HTMLElement | null }) {
   useEffect(() => {
@@ -169,7 +169,7 @@ function useInteraction(ref: { current: HTMLElement | null }) {
       frame = requestAnimationFrame(tick);
     };
 
-    const onLogo = (e: Event) => e.target instanceof Element && !!e.target.closest("[data-logo]");
+    const onLogo = (e: Event) => e.target instanceof Element && !!e.target.closest(".intro-hit");
     const track = (e: PointerEvent) => {
       pointer = onLogo(e) ? null : { x: e.clientX, y: e.clientY };
       wake();
