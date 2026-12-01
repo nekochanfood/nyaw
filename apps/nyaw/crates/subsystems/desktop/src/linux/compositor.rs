@@ -7,7 +7,7 @@
 
 use std::{
     collections::HashMap,
-    os::fd::OwnedFd,
+    os::{fd::OwnedFd, unix::net::UnixStream},
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -23,7 +23,8 @@ use smithay::{
         RendererSurfaceStateUserData, on_commit_buffer_handler, with_renderer_surface_state,
     },
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
-    delegate_viewporter, delegate_xdg_shell,
+    delegate_text_input_manager, delegate_viewporter, delegate_virtual_keyboard_manager,
+    delegate_xdg_shell,
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window,
         WindowSurfaceType, find_popup_root_surface, utils::bbox_from_surface_tree,
@@ -39,16 +40,17 @@ use smithay::{
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
         calloop::{EventLoop, Interest, Mode as IoMode, PostAction, channel, generic::Generic},
-        wayland_protocols::{
-            wp::text_input::zv3::server::{
-                zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
-                zwp_text_input_v3::{self, ZwpTextInputV3},
-            },
-            xdg::shell::server::xdg_toplevel,
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_protocols_misc::zwp_input_method_v2::server::{
+            zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2,
+            zwp_input_method_manager_v2::ZwpInputMethodManagerV2,
+            zwp_input_method_v2::{self, ZwpInputMethodV2},
+            zwp_input_popup_surface_v2::ZwpInputPopupSurfaceV2,
         },
         wayland_server::{
-            Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource,
+            Client, DataInit, Dispatch, Display, DisplayHandle, Resource,
             backend::{ClientData, ClientId, DisconnectReason},
+            delegate_dispatch, delegate_global_dispatch,
             protocol::{wl_buffer, wl_seat, wl_shm, wl_surface::WlSurface},
         },
     },
@@ -58,6 +60,11 @@ use smithay::{
         compositor::{
             CompositorClientState, CompositorHandler, CompositorState, TraversalAction, get_parent,
             get_role, with_states, with_surface_tree_downward,
+        },
+        input_method::{
+            INPUT_POPUP_SURFACE_ROLE, InputMethodHandler, InputMethodKeyboardUserData,
+            InputMethodManagerGlobalData, InputMethodManagerState, InputMethodPopupSurfaceUserData,
+            InputMethodUserData, PopupSurface as ImePopup,
         },
         output::{OutputHandler, OutputManagerState},
         selection::{
@@ -74,7 +81,9 @@ use smithay::{
         },
         shm::{self, ShmHandler, ShmState},
         socket::ListeningSocketSource,
+        text_input::{TextInputManagerState, TextInputSeat},
         viewporter::ViewporterState,
+        virtual_keyboard::VirtualKeyboardManagerState,
     },
 };
 
@@ -120,6 +129,8 @@ enum Command {
     CopyToHost(u64),
     /// `n` 回目の選択の中身をホストに置いた。以後の貼り付けはホストのクリップボードから読む。
     OfferHost(u64),
+    /// IME（input-method と仮想キーボードを使えるクライアント）をつなぐ。
+    AddInputMethod(UnixStream),
 }
 
 /// ホストとやり取りするクリップボードの形式（テキストだけ）。
@@ -170,6 +181,8 @@ pub(crate) struct Handle {
     socket: String,
     /// X11 のアプリが接続する、xwayland-satellite の X ディスプレイ（`:10` など）。
     x11: Option<String>,
+    /// fcitx5 をつないだ（アプリには、ホストの IME へ直接つながず、コンポジタを通して使わせる）。
+    fcitx: bool,
     commands: channel::Sender<Command>,
     shared: Arc<Shared>,
     subscribers: AtomicU64,
@@ -200,6 +213,11 @@ impl Handle {
     /// アプリの `DISPLAY` に渡す X ディスプレイ（xwayland-satellite が無ければ `None`）。
     pub(crate) fn x11(&self) -> Option<&str> {
         self.x11.as_deref()
+    }
+
+    /// fcitx5 をコンポジタにつないだ。
+    pub(crate) fn fcitx(&self) -> bool {
+        self.fcitx
     }
 
     fn send(&self, command: Command) -> Result<(), Error> {
@@ -433,19 +451,88 @@ fn start() -> Result<Handle, String> {
         .recv_timeout(Duration::from_secs(5))
         .map_err(|e| e.to_string())??;
     let x11 = start_xwayland(&socket);
+    let fcitx = match connect_fcitx(&commands, x11.as_deref()) {
+        Ok(()) => true,
+        Err(error) => {
+            logger::info!("fcitx5 is not connected", error = error);
+            false
+        }
+    };
     logger::info!(
         "started the embedded Wayland compositor",
         socket = socket,
-        x11 = x11.as_deref().unwrap_or("none")
+        x11 = x11.as_deref().unwrap_or("none"),
+        fcitx = fcitx
     );
     Ok(Handle {
         x11,
+        fcitx,
         socket,
         commands,
         shared,
         subscribers: AtomicU64::new(0),
         icons: Mutex::new(HashMap::new()),
     })
+}
+
+/// IME をつなぐ接続を作る。片方の端をコンポジタのクライアント（input-method と仮想キーボードを使える）にし、もう
+/// 片方を返す。
+fn input_method_stream(commands: &channel::Sender<Command>) -> Result<UnixStream, Error> {
+    let (ours, theirs) = UnixStream::pair().map_err(|e| Error(e.to_string()))?;
+    commands
+        .send(Command::AddInputMethod(ours))
+        .map_err(|_| Error("the embedded Wayland compositor stopped".into()))?;
+    Ok(theirs)
+}
+
+/// IME をコンポジタにつなぐ接続（テストの IME が使う）。
+pub(crate) fn connect_input_method() -> Result<UnixStream, Error> {
+    input_method_stream(&shared()?.commands)
+}
+
+/// ホストで動いている fcitx5 を、コンポジタにもつなぐ（D-Bus で接続を渡す）。fcitx5 はホストの表示サーバーと
+/// 同時に、コンポジタの IME（input-method-v2）として働き、変換候補の窓をコンポジタの中に出す。X11 のアプリ向けに、
+/// xwayland-satellite の X ディスプレイにも XIM を開かせる。ibus は input-method-v2 に対応していないので、つながない。
+fn connect_fcitx(commands: &channel::Sender<Command>, x11: Option<&str>) -> Result<(), String> {
+    const NAME: &str = "org.fcitx.Fcitx5";
+    const CONTROLLER: &str = "org.fcitx.Fcitx.Controller1";
+    let bus = zbus::blocking::Connection::session().map_err(|e| e.to_string())?;
+    // 動いていなければ、D-Bus に起動させない。
+    let running = zbus::blocking::fdo::DBusProxy::new(&bus)
+        .map_err(|e| e.to_string())?
+        .name_has_owner(
+            NAME.try_into()
+                .map_err(|e: zbus::names::Error| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+    if !running {
+        return Err("fcitx5 is not running".into());
+    }
+    let stream = input_method_stream(commands).map_err(|e| e.0)?;
+    let fd = zbus::zvariant::OwnedFd::from(std::os::fd::OwnedFd::from(stream));
+    bus.call_method(
+        Some(NAME),
+        "/controller",
+        Some(CONTROLLER),
+        "OpenWaylandConnectionSocket",
+        &(fd,),
+    )
+    .map_err(|e| e.to_string())?;
+    if let Some(display) = x11
+        && let Err(error) = bus.call_method(
+            Some(NAME),
+            "/controller",
+            Some(CONTROLLER),
+            "OpenX11Connection",
+            &(display,),
+        )
+    {
+        logger::info!(
+            "fcitx5 does not serve X11 apps in nyaw",
+            error = error.to_string()
+        );
+    }
+    Ok(())
 }
 
 /// X11 のアプリ向けに、xwayland-satellite をコンポジタのクライアントとして始める。Xwayland は、最初の X11 の
@@ -564,7 +651,8 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
         Some((0, 0).into()),
     );
     output.set_preferred(mode);
-    dh.create_global::<State, ZwpTextInputManagerV3, ()>(1, ());
+    // IME の入力を受け取り、キーを送れるので、nyaw がつないだ IME（[`connect_input_method`]）だけに見せる。
+    let ime = |client: &Client| client.get_data::<ClientState>().is_some_and(|c| c.ime);
 
     let state = State {
         compositor: CompositorState::new::<State>(&dh),
@@ -583,10 +671,13 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
         windows: Vec::new(),
         next_id: FIRST_ID,
         shared,
-        display: dh,
+        display: dh.clone(),
         started: Instant::now(),
-        text_inputs: Vec::new(),
-        text_focus: None,
+        _text_input: TextInputManagerState::new::<State>(&dh),
+        _input_method: InputMethodManagerState::new::<State, _>(&dh, ime),
+        _virtual_keyboard: VirtualKeyboardManagerState::new::<State, _>(&dh, ime),
+        ime_popup: None,
+        preedit: (false, None),
         base_keymap: None,
         extra_chars: Vec::new(),
         host_clipboard: super::clipboard::available(),
@@ -649,9 +740,14 @@ pub(crate) struct State {
     shared: Arc<Shared>,
     display: DisplayHandle,
     started: Instant,
-    text_inputs: Vec<TextInput>,
-    /// 文字入力欄に enter を送った面（キーボードのフォーカス）。
-    text_focus: Option<WlSurface>,
+    _text_input: TextInputManagerState,
+    _input_method: InputMethodManagerState,
+    /// IME が、処理しなかったキーをアプリへ返すのに使う。
+    _virtual_keyboard: VirtualKeyboardManagerState,
+    /// IME の変換候補の窓。フォーカスのあるウィンドウのメニューとして配信に渡す。
+    ime_popup: Option<ImePopup>,
+    /// IME が変換中の文字列を出している（確定済みの値と、次の確定で反映する値）。
+    preedit: (bool, Option<bool>),
     /// 文字を足す前の配列（最初に文字列を送るときに覚える）。
     base_keymap: Option<String>,
     /// 配列の空いたキーに足した文字（[`super::keyboard::extend_keymap`]）。
@@ -661,16 +757,6 @@ pub(crate) struct State {
     /// アプリがコピーした回数。古いコピーの中身で、新しいコピーを上書きしないようにする。
     selections: Arc<AtomicU64>,
     commands: channel::Sender<Command>,
-}
-
-/// アプリの文字入力欄（text-input-v3）。有効な欄には、文字列をキーを介さずに確定した文字列として送る。
-struct TextInput {
-    object: ZwpTextInputV3,
-    /// 次の commit で反映する有効・無効。
-    pending: Option<bool>,
-    enabled: bool,
-    /// アプリが送った commit の数（done で返す）。
-    commits: u32,
 }
 
 impl State {
@@ -706,6 +792,15 @@ impl State {
             Command::OfferHost(n) => {
                 if self.selections.load(Ordering::Acquire) == n {
                     self.offer_host();
+                }
+            }
+            Command::AddInputMethod(stream) => {
+                let client = Arc::new(ClientState {
+                    ime: true,
+                    ..ClientState::default()
+                });
+                if let Err(error) = self.display.insert_client(stream, client) {
+                    logger::warn!("cannot connect the input method", error = error.to_string());
                 }
             }
         }
@@ -753,21 +848,44 @@ impl State {
             });
     }
 
-    /// 文字列を、有効な文字入力欄（text-input-v3）へ確定した文字列として送る。欄が無ければ `false`。
+    /// 文字列を、IME が受け持っている文字入力欄（text-input-v3）へ確定した文字列として送る。欄が無ければ `false`。
+    /// IME が無いときは、アプリが欄を有効にしてもコンポジタには伝わらない（smithay は IME へ中継するだけ）ので、
+    /// キーで送る。
     fn commit_text(&mut self, text: &str) -> bool {
-        let Some(focus) = self.text_focus.as_ref().filter(|s| s.is_alive()) else {
+        // IME が変換中なら、IME より先に文字列が届いて順が入れ替わらないよう、キーで送って IME に順に処理させる
+        // （IME は変換中の文字列を確定してから、IME を切っていればキーをそのままアプリへ返す）。
+        if self.preedit.0 {
             return false;
+        }
+        let input = self.seat.text_input().clone();
+        let mut sent = false;
+        input.with_active_text_input(|t, _| {
+            t.commit_string(Some(text.into()));
+            sent = true;
+        });
+        if sent {
+            input.done(false);
+        }
+        sent
+    }
+
+    /// IME の変換候補の窓を出している、フォーカスのあるウィンドウを描き直す。
+    fn redraw_ime_parent(&mut self, popup: &ImePopup) {
+        let Some(parent) = popup.get_parent() else {
+            return;
         };
-        let Some(input) = self
-            .text_inputs
+        let mut root = parent.surface.clone();
+        while let Some(p) = get_parent(&root) {
+            root = p;
+        }
+        if let Some(id) = self
+            .windows
             .iter()
-            .find(|t| t.enabled && t.object.id().same_client_as(&focus.id()))
-        else {
-            return false;
-        };
-        input.object.commit_string(Some(text.into()));
-        input.object.done(input.commits);
-        true
+            .find(|w| w.window.toplevel().is_some_and(|t| *t.wl_surface() == root))
+            .map(|w| w.id)
+        {
+            self.redrawn(id);
+        }
     }
 
     /// 配信が画像を取り込んだ（か、配信が始まった）。描き直しがあれば画像にし、アプリに次の描画を許す。
@@ -779,7 +897,7 @@ impl State {
         };
         if w.dirty && !w.subscribers.is_empty() {
             w.dirty = false;
-            w.publish_frame();
+            w.publish_frame(self.ime_popup.as_ref());
         }
         w.window
             .send_frame(&output, time, Some(Duration::ZERO), |_, _| {
@@ -789,18 +907,21 @@ impl State {
 
     /// 描き直した `id` のウィンドウ。配信が画像を待っていれば（前の画像を取り込み済みなら）すぐ画像にする。
     fn redrawn(&mut self, id: u64) {
-        let Some(w) = self.window(id) else { return };
+        let ime = self.ime_popup.as_ref();
+        let Some(w) = self.windows.iter_mut().find(|w| w.id == id) else {
+            return;
+        };
         w.dirty = true;
         if w.subscribers.is_empty() {
             return;
         }
         // メニューは小さいので、映像の取り込みを待たずに描き直す。
-        *w.view.popups.lock().unwrap() = render_popups(&w.window);
+        *w.view.popups.lock().unwrap() = render_popups(&w.window, ime);
         if w.view.frame.lock().unwrap().is_some() {
             return;
         }
         w.dirty = false;
-        w.publish_frame();
+        w.publish_frame(ime);
     }
 
     fn pointer(&mut self, id: u64, event: PointerEvent) {
@@ -1070,10 +1191,10 @@ fn mapped(surface: &WlSurface) -> bool {
 
 impl Managed {
     /// 画像を作って配信に渡す。
-    fn publish_frame(&self) {
+    fn publish_frame(&self, ime: Option<&ImePopup>) {
         if let Some(frame) = render(&self.window) {
             *self.view.frame.lock().unwrap() = Some(frame);
-            *self.view.popups.lock().unwrap() = render_popups(&self.window);
+            *self.view.popups.lock().unwrap() = render_popups(&self.window, ime);
             for (_, wake) in &self.subscribers {
                 wake.wake();
             }
@@ -1088,9 +1209,9 @@ fn render(window: &Window) -> Option<Frame> {
     Frame::new(canvas.width, canvas.height, canvas.rgba).ok()
 }
 
-/// ウィンドウの手前に出ているメニュー（xdg_popup）を、1 つずつ画像にする（手前のものから順に）。位置と大きさは、
-/// ウィンドウの範囲の幅・高さを 1 とした値。
-fn render_popups(window: &Window) -> Vec<Popup> {
+/// ウィンドウの手前に出ているメニュー（xdg_popup）と IME の変換候補の窓を、1 つずつ画像にする（手前のものから
+/// 順に）。位置と大きさは、ウィンドウの範囲の幅・高さを 1 とした値。
+fn render_popups(window: &Window, ime: Option<&ImePopup>) -> Vec<Popup> {
     let Some(root) = window.toplevel().map(|t| t.wl_surface().clone()) else {
         return Vec::new();
     };
@@ -1098,17 +1219,35 @@ fn render_popups(window: &Window) -> Vec<Popup> {
     if size.w <= 0 || size.h <= 0 {
         return Vec::new();
     }
-    let mut popups: Vec<Popup> = PopupManager::popups_for_surface(&root)
+    // 変換候補の窓は、文字のカーソル（アプリが伝えた矩形）の真下に出す。
+    // ponytail: 文字入力欄がサブサーフェスにある場合、その位置のずれは足さない（GTK、Qt、ブラウザーは最上位の面に描く）。
+    let ime = ime
+        .filter(|p| p.alive() && mapped(p.wl_surface()))
+        .filter(|p| p.get_parent().is_some_and(|parent| parent.surface == root))
+        .map(|p| {
+            let rect = p.text_input_rectangle();
+            let at = rect.loc + Point::from((0, rect.size.h)) - window.geometry().loc;
+            (p.wl_surface().clone(), at)
+        });
+    let xdg = PopupManager::popups_for_surface(&root)
         .filter(|(popup, _)| popup.alive() && mapped(popup.wl_surface()))
-        .filter_map(|(popup, location)| {
+        .map(|(popup, location)| {
             // window geometry を指定しないメニューは、サーフェスの外接矩形をメニューの範囲とする。
             let geometry = Some(popup.geometry())
                 .filter(|g| !g.is_empty())
                 .unwrap_or_else(|| bbox_from_surface_tree(popup.wl_surface(), (0, 0)));
-            let canvas = draw(popup.wl_surface(), geometry)?;
+            (popup.wl_surface().clone(), location, geometry)
+        });
+    let mut popups: Vec<Popup> = xdg
+        .chain(ime.map(|(surface, at)| {
+            let geometry = bbox_from_surface_tree(&surface, (0, 0));
+            (surface, at, geometry)
+        }))
+        .filter_map(|(surface, location, geometry)| {
+            let canvas = draw(&surface, geometry)?;
             let (w, h) = (f64::from(size.w), f64::from(size.h));
             Some(Popup {
-                id: u64::from(popup.wl_surface().id().protocol_id()),
+                id: u64::from(surface.id().protocol_id()),
                 area: [
                     (f64::from(location.x) / w) as f32,
                     (f64::from(location.y) / h) as f32,
@@ -1263,6 +1402,12 @@ impl CompositorHandler for State {
         on_commit_buffer_handler::<Self>(surface);
         if get_role(surface) == Some(smithay::wayland::seat::CURSOR_IMAGE_ROLE) {
             self.update_cursor();
+            return;
+        }
+        if get_role(surface) == Some(INPUT_POPUP_SURFACE_ROLE) {
+            if let Some(popup) = self.ime_popup.clone() {
+                self.redraw_ime_parent(&popup);
+            }
             return;
         }
         self.popups.commit(surface);
@@ -1421,21 +1566,6 @@ impl SeatHandler for State {
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|s| self.display.get_client(s.id()).ok());
         set_data_device_focus(&self.display, seat, client);
-        // 文字入力欄にも、キーボードと同じ面への出入りを伝える。
-        let old = std::mem::replace(&mut self.text_focus, focused.cloned());
-        for input in &mut self.text_inputs {
-            let id = input.object.id();
-            if let Some(old) = old
-                .as_ref()
-                .filter(|s| s.is_alive() && s.id().same_client_as(&id))
-            {
-                input.object.leave(old);
-                input.enabled = false;
-            }
-            if let Some(new) = focused.filter(|s| s.id().same_client_as(&id)) {
-                input.object.enter(new);
-            }
-        }
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
@@ -1495,77 +1625,33 @@ impl SelectionHandler for State {
     }
 }
 
-impl GlobalDispatch<ZwpTextInputManagerV3, ()> for State {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        resource: New<ZwpTextInputManagerV3>,
-        _: &(),
-        init: &mut DataInit<'_, Self>,
-    ) {
-        init.init(resource, ());
-    }
-}
-
-impl Dispatch<ZwpTextInputManagerV3, ()> for State {
-    fn request(
-        state: &mut Self,
-        _: &Client,
-        _: &ZwpTextInputManagerV3,
-        request: zwp_text_input_manager_v3::Request,
-        _: &(),
-        _: &DisplayHandle,
-        init: &mut DataInit<'_, Self>,
-    ) {
-        if let zwp_text_input_manager_v3::Request::GetTextInput { id, .. } = request {
-            let object = init.init(id, ());
-            if let Some(focus) = state
-                .text_focus
-                .as_ref()
-                .filter(|s| s.is_alive() && s.id().same_client_as(&object.id()))
-            {
-                object.enter(focus);
-            }
-            state.text_inputs.push(TextInput {
-                object,
-                pending: None,
-                enabled: false,
-                commits: 0,
-            });
-        }
-    }
-}
-
-impl Dispatch<ZwpTextInputV3, ()> for State {
-    fn request(
-        state: &mut Self,
-        _: &Client,
-        resource: &ZwpTextInputV3,
-        request: zwp_text_input_v3::Request,
-        _: &(),
-        _: &DisplayHandle,
-        _: &mut DataInit<'_, Self>,
-    ) {
-        let Some(input) = state.text_inputs.iter_mut().find(|t| t.object == *resource) else {
-            return;
-        };
-        match request {
-            zwp_text_input_v3::Request::Enable => input.pending = Some(true),
-            zwp_text_input_v3::Request::Disable => input.pending = Some(false),
-            zwp_text_input_v3::Request::Commit => {
-                input.commits = input.commits.wrapping_add(1);
-                if let Some(enabled) = input.pending.take() {
-                    input.enabled = enabled;
-                }
-            }
-            // 周りの文字列、内容の種類、カーソルの位置は使わない（変換は nyaw の仮想キーボードがする）。
-            _ => {}
-        }
+impl InputMethodHandler for State {
+    fn new_popup(&mut self, surface: ImePopup) {
+        self.ime_popup = Some(surface.clone());
+        self.redraw_ime_parent(&surface);
     }
 
-    fn destroyed(state: &mut Self, _: ClientId, resource: &ZwpTextInputV3, _: &()) {
-        state.text_inputs.retain(|t| t.object != *resource);
+    fn dismiss_popup(&mut self, surface: ImePopup) {
+        self.ime_popup = None;
+        self.redraw_ime_parent(&surface);
+    }
+
+    fn popup_repositioned(&mut self, surface: ImePopup) {
+        self.ime_popup = Some(surface.clone());
+        self.redraw_ime_parent(&surface);
+    }
+
+    /// 変換候補の窓の位置は、描くときにウィンドウの範囲から求める（[`render_popups`]）。
+    fn parent_geometry(&self, parent: &WlSurface) -> Rectangle<i32, Logical> {
+        self.windows
+            .iter()
+            .find(|w| {
+                w.window
+                    .toplevel()
+                    .is_some_and(|t| t.wl_surface() == parent)
+            })
+            .map(|w| w.window.geometry())
+            .unwrap_or_default()
     }
 }
 
@@ -1583,6 +1669,8 @@ impl ServerDndGrabHandler for State {
 #[derive(Default)]
 struct ClientState {
     compositor: CompositorClientState,
+    /// nyaw がつないだ IME。input-method と仮想キーボードを使える。
+    ime: bool,
 }
 
 impl ClientData for ClientState {
@@ -1597,6 +1685,61 @@ delegate_seat!(State);
 delegate_data_device!(State);
 delegate_output!(State);
 delegate_viewporter!(State);
+delegate_text_input_manager!(State);
+// IME（input-method-v2）は smithay に任せ、確定（commit）だけを自前で扱う（[`Dispatch<ZwpInputMethodV2>`]）。
+delegate_global_dispatch!(State: [ZwpInputMethodManagerV2: InputMethodManagerGlobalData] => InputMethodManagerState);
+delegate_dispatch!(State: [ZwpInputMethodManagerV2: ()] => InputMethodManagerState);
+delegate_dispatch!(State: [ZwpInputMethodKeyboardGrabV2: InputMethodKeyboardUserData<State>] => InputMethodManagerState);
+delegate_dispatch!(State: [ZwpInputPopupSurfaceV2: InputMethodPopupSurfaceUserData] => InputMethodManagerState);
+
+/// IME の確定（commit）では、アプリの文字入力欄に今の serial の done を送る。smithay は、IME の commit の serial が
+/// IME へ送った done の数と違うと done(0) を送るが、foot などはそれを古い状態とみなして、確定した文字列を捨てる。
+/// アプリが変換中にカーソルの位置を伝えるたびに IME へ done が送られるので、serial はすぐにずれる（韓国語の入力では、
+/// 次の音節を打つと前の音節が確定するため、前の音節が消えていた）。sway も IME の serial を見ずに done を送る。
+impl Dispatch<ZwpInputMethodV2, InputMethodUserData<State>> for State {
+    fn request(
+        state: &mut Self,
+        client: &Client,
+        resource: &ZwpInputMethodV2,
+        request: zwp_input_method_v2::Request,
+        data: &InputMethodUserData<State>,
+        dh: &DisplayHandle,
+        init: &mut DataInit<'_, Self>,
+    ) {
+        match &request {
+            zwp_input_method_v2::Request::Commit { .. } => {
+                // 確定までに変換中の文字列が送られなければ、変換中の文字列は消える（input-method-v2 の決まり）。
+                state.preedit = (state.preedit.1.take().unwrap_or(false), None);
+                state.seat.text_input().done(false);
+                return;
+            }
+            zwp_input_method_v2::Request::SetPreeditString { text, .. } => {
+                state.preedit.1 = Some(!text.is_empty());
+            }
+            _ => {}
+        }
+        <InputMethodManagerState as Dispatch<
+            ZwpInputMethodV2,
+            InputMethodUserData<State>,
+            State,
+        >>::request(state, client, resource, request, data, dh, init);
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        client: ClientId,
+        resource: &ZwpInputMethodV2,
+        data: &InputMethodUserData<State>,
+    ) {
+        state.preedit = (false, None);
+        <InputMethodManagerState as Dispatch<
+            ZwpInputMethodV2,
+            InputMethodUserData<State>,
+            State,
+        >>::destroyed(state, client, resource, data);
+    }
+}
+delegate_virtual_keyboard_manager!(State);
 
 #[cfg(test)]
 mod tests {

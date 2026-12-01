@@ -60,6 +60,14 @@ pub(crate) fn launch(id: &str) -> Result<(), Error> {
         Some(display) => command.env("DISPLAY", display),
         None => command.env_remove("DISPLAY"),
     };
+    // fcitx5 をコンポジタにつないだら、アプリには text-input-v3（X11 のアプリは xwayland-satellite の X での XIM）
+    // で使わせる。ホストの IME へ D-Bus で直接つなぐと、変換候補の窓がホストの画面に出て、VR では見えない。
+    if compositor.fcitx() {
+        command
+            .env("GTK_IM_MODULE", "wayland")
+            .env("QT_IM_MODULE", "wayland")
+            .env("XMODIFIERS", "@im=fcitx");
+    }
     if let Some(dir) = entry.path.as_deref().filter(|d| Path::new(d).is_dir()) {
         command.current_dir(dir);
     }

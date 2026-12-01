@@ -546,6 +546,13 @@ pub fn embedded_display() -> Result<String, Error> {
     Ok(linux::compositor::shared()?.socket().to_owned())
 }
 
+/// nyaw の中のコンポジタに IME をつなぐ接続。この接続のクライアントだけが、input-method-v2 と仮想キーボードを
+/// 使える。ホストで動いている fcitx5 は、コンポジタが始まるときに自動でつなぐ。
+#[cfg(target_os = "linux")]
+pub fn embedded_input_method() -> Result<std::os::unix::net::UnixStream, Error> {
+    linux::compositor::connect_input_method()
+}
+
 /// 仮想キーボードから OS の入力先へキーと文字列を送る監視役（`os::keyboard`）。Linux では表示サーバーとの接続
 /// （portal では画面の配信と同じセッション）を使って送るため、ここで作る。接続は監視のスレッドで最初に行う。
 pub fn os_keyboard() -> os::keyboard::Watcher {

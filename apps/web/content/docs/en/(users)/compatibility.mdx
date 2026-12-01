@@ -123,10 +123,11 @@ A launched app connects to a Wayland compositor that runs inside nyaw instead of
 - **Rendering**: Apps draw with the CPU, not the GPU. Apps with heavy rendering, such as 3D games, run slowly.
 - **More windows**: Launching an app such as a browser again while it runs in nyaw opens a new window, as on the desktop, and that window also appears in nyaw. If the same app already runs on the desktop, the new window may open on the desktop instead.
 - **Typing**: The virtual keyboard can type characters missing from the current keyboard layout, such as Japanese and emoji.
+- **Input methods**: When fcitx5 runs on the desktop, apps in nyaw can use its input methods (mozc, Pinyin, Zhuyin, Hangul and others). The candidate window appears on the same panel as the app. ibus is not supported.
 - **Clipboard**: Text is shared with the desktop. This works on X11 desktops and on Wayland desktops that support `wlr-data-control` or `ext-data-control` (KDE Plasma, wlroots-based compositors and others). Other Wayland desktops share it through the Xwayland clipboard. Non-text content, such as images, is shared only among the apps in nyaw.
 - **Quitting**: When nyaw quits (including restarts for updates), the apps in nyaw lose their display and quit too.
 
-Tested on an Arch Linux virtual machine: foot, GNOME Calculator, GNOME Text Editor, Mousepad, KCalc, FeatherPad, Firefox, Chromium and xterm open and work side by side, and launching and killing 150 apps in a row does not stop nyaw. Typing and the clipboard were tested with text that includes Japanese and emoji, on an X11 (Xvfb) and a Wayland (sway) desktop.
+Tested on an Arch Linux virtual machine: foot, GNOME Calculator, GNOME Text Editor, Mousepad, KCalc, FeatherPad, Firefox, Chromium and xterm open and work side by side, and launching and killing 150 apps in a row does not stop nyaw. Typing and the clipboard were tested with text that includes Japanese and emoji, on an X11 (Xvfb) and a Wayland (sway) desktop. Input methods were tested with fcitx5: Japanese (mozc), Chinese (Pinyin, Zhuyin) and Korean (Hangul) conversion, candidate selection, segment resizing and editing the reading, in foot, GNOME Text Editor, FeatherPad, Firefox, Chromium and xterm (X11).
 
 ## Media on Linux [#linux-media]
 

@@ -28,6 +28,10 @@ use wayland_protocols::{
     wp::text_input::zv3::client::{zwp_text_input_manager_v3, zwp_text_input_v3},
     xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base},
 };
+use wayland_protocols_misc::zwp_input_method_v2::client::{
+    zwp_input_method_keyboard_grab_v2, zwp_input_method_manager_v2, zwp_input_method_v2,
+    zwp_input_popup_surface_v2,
+};
 use xkbcommon::xkb;
 
 const WIDTH: i32 = 64;
@@ -45,6 +49,8 @@ struct Client {
     wm: Option<xdg_wm_base::XdgWmBase>,
     seat: Option<wl_seat::WlSeat>,
     text_inputs: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
+    /// コンポジタが見せたグローバルの名前。
+    globals: Vec<String>,
     /// 最後に受け取った配列での、キーの状態（押したキーを文字にする）。
     xkb: Option<xkb::State>,
     configured: Option<u32>,
@@ -74,6 +80,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
             name, interface, ..
         } = event
         {
+            state.globals.push(interface.clone());
             match interface.as_str() {
                 "wl_compositor" => state.compositor = Some(registry.bind(name, 4, qh, ())),
                 "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
@@ -299,6 +306,9 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for Client {
     ) {
         let text = match event {
             zwp_text_input_v3::Event::Enter { .. } => "text-input enter".into(),
+            zwp_text_input_v3::Event::PreeditString {
+                text: Some(text), ..
+            } => format!("text-input preedit {text}"),
             zwp_text_input_v3::Event::CommitString { text } => {
                 format!("text-input commit {}", text.unwrap_or_default())
             }
@@ -409,6 +419,11 @@ fn open_window(display: &str, app_id: &'static str) -> App {
             ..Client::default()
         };
         queue.roundtrip(&mut state).unwrap();
+        state
+            .events
+            .lock()
+            .unwrap()
+            .extend(state.globals.iter().map(|g| format!("global {g}")));
         let text_input = state
             .text_inputs
             .as_ref()
@@ -603,6 +618,239 @@ fn open_window(display: &str, app_id: &'static str) -> App {
     }
 }
 
+/// 変換候補の窓の大きさ。
+const IME_POPUP: (i32, i32) = (30, 12);
+
+/// テストの IME（input-method-v2 のクライアント）への指示。
+enum Act {
+    Grab,
+    Preedit(String),
+    Commit(String),
+    /// 変換候補の窓を出す。
+    Popup,
+    HidePopup,
+}
+
+/// テストの IME。`desktop::embedded_input_method` の接続を使う。
+struct InputMethod {
+    events: Arc<Mutex<Vec<String>>>,
+    acts: Option<std::sync::mpsc::Sender<Act>>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+#[derive(Default)]
+struct Ime {
+    compositor: Option<wl_compositor::WlCompositor>,
+    shm: Option<wl_shm::WlShm>,
+    seat: Option<wl_seat::WlSeat>,
+    manager: Option<zwp_input_method_manager_v2::ZwpInputMethodManagerV2>,
+    /// 受け取った done の数（commit で返す serial）。
+    done: u32,
+    events: Arc<Mutex<Vec<String>>>,
+}
+
+impl InputMethod {
+    fn connect() -> Self {
+        let stream = desktop::embedded_input_method().unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let (acts, received) = std::sync::mpsc::channel::<Act>();
+        let log = events.clone();
+        let thread = thread::spawn(move || {
+            let conn = Connection::from_socket(stream).unwrap();
+            let mut queue = conn.new_event_queue();
+            let qh = queue.handle();
+            conn.display().get_registry(&qh, ());
+            let mut state = Ime {
+                events: log,
+                ..Ime::default()
+            };
+            queue.roundtrip(&mut state).unwrap();
+            let im = state
+                .manager
+                .as_ref()
+                .expect("the IME connection sees input-method-v2")
+                .get_input_method(state.seat.as_ref().unwrap(), &qh, ());
+            queue.roundtrip(&mut state).unwrap();
+            state.events.lock().unwrap().push("ready".into());
+            // 変換候補の窓の画像。
+            let size = (IME_POPUP.0 * IME_POPUP.1 * 4) as usize;
+            let fd = fs::memfd_create(c"test-ime", fs::MemfdFlags::CLOEXEC).unwrap();
+            let bgra: Vec<u8> = [50u8, 100, 200, 255].repeat(size / 4);
+            rustix::io::write(&fd, &bgra).unwrap();
+            let pool = state
+                .shm
+                .as_ref()
+                .unwrap()
+                .create_pool(fd.as_fd(), size as i32, &qh, ());
+            let buffer = pool.create_buffer(
+                0,
+                IME_POPUP.0,
+                IME_POPUP.1,
+                IME_POPUP.0 * 4,
+                wl_shm::Format::Argb8888,
+                &qh,
+                (),
+            );
+            let popup = state.compositor.as_ref().unwrap().create_surface(&qh, ());
+            let _role = im.get_input_popup_surface(&popup, &qh, ());
+            loop {
+                match received.recv_timeout(Duration::from_millis(10)) {
+                    Ok(Act::Grab) => {
+                        im.grab_keyboard(&qh, ());
+                        queue.roundtrip(&mut state).unwrap();
+                        state.events.lock().unwrap().push("grabbed".into());
+                    }
+                    Ok(Act::Preedit(text)) => {
+                        im.set_preedit_string(text, 0, 0);
+                        im.commit(state.done);
+                    }
+                    Ok(Act::Commit(text)) => {
+                        im.commit_string(text);
+                        im.commit(state.done);
+                    }
+                    Ok(Act::Popup) => {
+                        popup.attach(Some(&buffer), 0, 0);
+                        popup.damage_buffer(0, 0, IME_POPUP.0, IME_POPUP.1);
+                        popup.commit();
+                    }
+                    Ok(Act::HidePopup) => {
+                        popup.attach(None, 0, 0);
+                        popup.commit();
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+                conn.flush().unwrap();
+                if let Some(guard) = queue.prepare_read() {
+                    let fd = guard.connection_fd();
+                    let mut poll = [rustix::event::PollFd::new(
+                        &fd,
+                        rustix::event::PollFlags::IN,
+                    )];
+                    let timeout = rustix::event::Timespec {
+                        tv_sec: 0,
+                        tv_nsec: 1_000_000,
+                    };
+                    if rustix::event::poll(&mut poll, Some(&timeout)).unwrap_or(0) > 0 {
+                        let _ = guard.read();
+                    }
+                }
+                queue.dispatch_pending(&mut state).unwrap();
+            }
+            im.destroy();
+            let _ = conn.flush();
+        });
+        Self {
+            events,
+            acts: Some(acts),
+            thread: Some(thread),
+        }
+    }
+
+    fn events(&self) -> Vec<String> {
+        self.events.lock().unwrap().clone()
+    }
+
+    fn act(&self, act: Act) {
+        self.acts.as_ref().unwrap().send(act).unwrap();
+    }
+}
+
+impl Drop for InputMethod {
+    fn drop(&mut self) {
+        self.acts.take();
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Dispatch<wl_registry::WlRegistry, ()> for Ime {
+    fn event(
+        state: &mut Self,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_registry::Event::Global {
+            name, interface, ..
+        } = event
+        {
+            match interface.as_str() {
+                "wl_compositor" => state.compositor = Some(registry.bind(name, 4, qh, ())),
+                "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
+                "wl_seat" => state.seat = Some(registry.bind(name, 1, qh, ())),
+                "zwp_input_method_manager_v2" => {
+                    state.manager = Some(registry.bind(name, 1, qh, ()))
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Dispatch<zwp_input_method_v2::ZwpInputMethodV2, ()> for Ime {
+    fn event(
+        state: &mut Self,
+        _: &zwp_input_method_v2::ZwpInputMethodV2,
+        event: zwp_input_method_v2::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let text = match event {
+            zwp_input_method_v2::Event::Activate => "activate",
+            zwp_input_method_v2::Event::Deactivate => "deactivate",
+            zwp_input_method_v2::Event::Done => {
+                state.done += 1;
+                return;
+            }
+            _ => return,
+        };
+        state.events.lock().unwrap().push(text.into());
+    }
+}
+
+impl Dispatch<zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2, ()> for Ime {
+    fn event(
+        state: &mut Self,
+        _: &zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2,
+        event: zwp_input_method_keyboard_grab_v2::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwp_input_method_keyboard_grab_v2::Event::Key {
+            key,
+            state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+            ..
+        } = event
+        {
+            state.events.lock().unwrap().push(format!("key {key}"));
+        }
+    }
+}
+
+macro_rules! ime_ignores {
+    ($($proxy:ty),*) => {$(
+        impl Dispatch<$proxy, ()> for Ime {
+            fn event(_: &mut Self, _: &$proxy, _: <$proxy as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+        }
+    )*};
+}
+ime_ignores!(
+    wl_compositor::WlCompositor,
+    wl_shm::WlShm,
+    wl_shm_pool::WlShmPool,
+    wl_buffer::WlBuffer,
+    wl_surface::WlSurface,
+    wl_seat::WlSeat,
+    zwp_input_method_manager_v2::ZwpInputMethodManagerV2,
+    zwp_input_popup_surface_v2::ZwpInputPopupSurfaceV2
+);
+
 fn wait<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + timeout;
     loop {
@@ -722,15 +970,26 @@ fn an_app_window_is_streamed_and_operated() {
     let pointer = || -> Vec<String> {
         app.events()
             .into_iter()
-            .filter(|e| !e.starts_with("text-input "))
+            .filter(|e| !e.starts_with("global "))
             .collect()
     };
     wait("the pointer events", Duration::from_secs(5), || {
         (pointer().len() >= expected.len()).then_some(())
     });
     assert_eq!(pointer(), expected);
-    // 文字入力欄にも、キーボードと同時にフォーカスが入る。
-    assert!(app.events().iter().any(|e| e == "text-input enter"));
+    // アプリには、IME 用のグローバル（キーを読み、送れる）は見えない。
+    let globals: Vec<_> = app
+        .events()
+        .into_iter()
+        .filter_map(|e| Some(e.strip_prefix("global ")?.to_owned()))
+        .collect();
+    assert!(globals.iter().any(|g| g == "zwp_text_input_manager_v3"));
+    for hidden in [
+        "zwp_input_method_manager_v2",
+        "zwp_virtual_keyboard_manager_v1",
+    ] {
+        assert!(!globals.iter().any(|g| g == hidden), "{hidden}");
+    }
 
     // キー: フォーカスのあるウィンドウが OS キーボードの入力先になり、キーコードと文字列が届く。
     let keyboard = desktop::os_keyboard();
@@ -763,36 +1022,113 @@ fn an_app_window_is_streamed_and_operated() {
         ["a", "é", "A", "日", "本", "語", "😀", "a", "é", "1"]
     );
 
-    // 文字入力欄が有効なら、文字列はキーを介さずに確定した文字列として届く。
+    // IME: nyaw がつないだ IME（fcitx5 など）は、文字入力欄を有効にしたアプリのキーを受け取り、変換した文字列と
+    // 変換候補の窓をアプリに出す。
     let seen = app.events().len();
+    let ime = InputMethod::connect();
+    let ime_saw = |what: &str| {
+        let what = what.to_owned();
+        let ime = &ime;
+        move || ime.events().contains(&what).then_some(())
+    };
+    wait(
+        "the IME to connect",
+        Duration::from_secs(5),
+        ime_saw("ready"),
+    );
+    // IME がつながると、フォーカスのあるアプリの文字入力欄に enter が届く。
+    let app_saw = |what: &'static str| {
+        let app = &app;
+        move || app.events()[seen..].iter().any(|e| e == what).then_some(())
+    };
+    wait(
+        "text-input enter",
+        Duration::from_secs(5),
+        app_saw("text-input enter"),
+    );
     app.enable_text_input.store(true, Ordering::Release);
     wait(
-        "the text input to be enabled",
+        "the IME to activate",
         Duration::from_secs(5),
-        || {
-            app.events()[seen..]
-                .iter()
-                .any(|e| e == "text-input enabled")
-                .then_some(())
-        },
+        ime_saw("activate"),
     );
-    keyboard
-        .send(id, Output::Text("日本語 é 😀".into()))
-        .unwrap();
-    wait("the committed text", Duration::from_secs(5), || {
-        app.events()[seen..]
-            .iter()
-            .any(|e| e == "text-input done 1")
-            .then_some(())
+    // IME がキーボードを取ると、キーはアプリではなく IME に届く。
+    ime.act(Act::Grab);
+    wait("the grab", Duration::from_secs(5), ime_saw("grabbed"));
+    let typed_before = typed().len();
+    keyboard.send(id, a()).unwrap();
+    wait(
+        "the key in the IME",
+        Duration::from_secs(5),
+        ime_saw("key 30"),
+    );
+    // IME が確定した文字列と、変換中の文字列（preedit）がアプリに届く。
+    ime.act(Act::Preedit("にほんご".into()));
+    wait(
+        "the preedit",
+        Duration::from_secs(5),
+        app_saw("text-input preedit にほんご"),
+    );
+    ime.act(Act::Commit("日本語".into()));
+    wait(
+        "the committed text",
+        Duration::from_secs(5),
+        app_saw("text-input commit 日本語"),
+    );
+    assert_eq!(
+        typed().len(),
+        typed_before,
+        "IME が取ったキーはアプリに届かない"
+    );
+    // 変換候補の窓は、フォーカスのあるウィンドウのメニューとして配信に届く。
+    ime.act(Act::Popup);
+    let popups = wait("the candidate window", Duration::from_secs(5), || {
+        Some(stream.popups()).filter(|p| !p.is_empty())
     });
     assert_eq!(
-        app.events()[seen..],
+        popups[0].area,
         [
-            "text-input enabled",
-            "text-input commit 日本語 é 😀",
-            "text-input done 1"
+            0.0,
+            0.0,
+            IME_POPUP.0 as f32 / WIDTH as f32,
+            IME_POPUP.1 as f32 / HEIGHT as f32
         ]
     );
+    assert_eq!(popups[0].image.rgba[..4], [200, 100, 50, 255]);
+    ime.act(Act::HidePopup);
+    wait(
+        "the candidate window to hide",
+        Duration::from_secs(5),
+        || stream.popups().is_empty().then_some(()),
+    );
+    // nyaw の仮想キーボードの文字列（OS と配列が違うときなど）は、IME を介さずに確定した文字列として届く。
+    keyboard.send(id, Output::Text("é😀".into())).unwrap();
+    wait(
+        "the text from nyaw",
+        Duration::from_secs(5),
+        app_saw("text-input commit é😀"),
+    );
+    // IME が変換中のときは、IME より先に届かないよう、キーとして IME に渡す（IME が順に処理する）。
+    ime.act(Act::Preedit("かな".into()));
+    wait(
+        "the second preedit",
+        Duration::from_secs(5),
+        app_saw("text-input preedit かな"),
+    );
+    let keys_before = ime.events().iter().filter(|e| *e == "key 30").count();
+    keyboard.send(id, Output::Text("a".into())).unwrap();
+    wait(
+        "the text as a key in the IME",
+        Duration::from_secs(5),
+        || (ime.events().iter().filter(|e| *e == "key 30").count() > keys_before).then_some(()),
+    );
+    assert!(
+        !app.events()[seen..]
+            .iter()
+            .any(|e| e == "text-input commit a"),
+        "変換中は IME を追い越さない"
+    );
+    drop(ime);
 
     // カーソル: アプリが指定した画像とホットスポットが、ストレートアルファで届く。
     let cursor = wait("the cursor", Duration::from_secs(5), || stream.cursor());
