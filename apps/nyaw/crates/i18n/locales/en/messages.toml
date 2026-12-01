@@ -137,7 +137,7 @@ right = "Hold in right hand"
 detach = "Let go"
 
 [dashboard]
-running_on_desktop = "This app is open on the desktop, so it can't open in nyaw. Close it on the desktop first."
+running_on_desktop = "Open on the desktop"
 update = "Update available"
 title = "Dashboard"
 now_playing = "Now playing"
