@@ -44,6 +44,17 @@ fn clipboard_tools(write: bool) -> Vec<Command> {
     tools
 }
 
+/// 道具（wl-clipboard、xclip）が導入されていないときに使う、このプロセスのクリップボード（arboard）。Linux では、
+/// 置いた文字列はクリップボードを手放すまでしか残らないので、プロセスの終わりまで持つ。
+fn arboard() -> Option<std::sync::MutexGuard<'static, arboard::Clipboard>> {
+    static CLIPBOARD: std::sync::OnceLock<Option<std::sync::Mutex<arboard::Clipboard>>> =
+        std::sync::OnceLock::new();
+    CLIPBOARD
+        .get_or_init(|| arboard::Clipboard::new().ok().map(std::sync::Mutex::new))
+        .as_ref()
+        .map(|c| c.lock().unwrap())
+}
+
 /// ホストのクリップボードのテキスト（ホストの表示サーバーが無ければ `None`）。読めなければ空にする。
 pub fn host_clipboard() -> Option<String> {
     let mut tools = clipboard_tools(false);
@@ -54,11 +65,13 @@ pub fn host_clipboard() -> Option<String> {
         .iter_mut()
         .filter_map(|c| c.stderr(Stdio::null()).output().ok())
         .find(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .or_else(|| arboard()?.get_text().ok());
     Some(text.unwrap_or_default())
 }
 
 pub fn set_host_clipboard(text: &str) {
+    let mut written = false;
     // 書けた道具で止める（data-control の無い Wayland では wl-copy が失敗する）。
     for mut command in clipboard_tools(true) {
         let Ok(mut child) = command
@@ -77,8 +90,12 @@ pub fn set_host_clipboard(text: &str) {
             .unwrap();
         // どちらも、クリップボードを持ち続けるプロセスを残して終わる。
         if child.wait().is_ok_and(|s| s.success()) {
+            written = true;
             break;
         }
+    }
+    if !written && let Some(mut clipboard) = arboard() {
+        clipboard.set_text(text).unwrap();
     }
     wait("the host clipboard", Duration::from_secs(5), || {
         (host_clipboard().as_deref() == Some(text)).then_some(())
@@ -165,6 +182,7 @@ pub fn kill(id: &str) {
         "org.kde.kcalc" => "kcalc",
         "org.kde.kate" => "kate",
         "org.kde.kwrite" => "kwrite",
+        "org.kde.konsole" => "konsole",
         other => other,
     };
     // プロセス名（15 文字までに切られる）で完全一致させる。コマンドラインで照合すると、名前を含む別のコマンドも終わる。
