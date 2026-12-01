@@ -2,6 +2,7 @@
   ランディングページを最初に開いたとき、イントロの後で読み込み画面からページへ移る動き（Loading.tsx が進める）。
   ロゴを置き場所へ移しながら、読み込み画面を画面全体から本文のカードの形へ変える
 */
+
 /** ロゴが置き場所へ移る時間（ms） */
 const SLIDE_MS = 800;
 /** 移り終えてから、ページのフェードインが終わるのを待つ上限（ms） */
@@ -61,12 +62,9 @@ export function slide(
 export function shapeTo(screen: HTMLElement, card: Element, k: number) {
   const to = card.getBoundingClientRect();
   const radius = CSS.supports("corner-shape", "superellipse(1.4)") ? 28 : 24;
-  const inset = (length: number) => Math.max(length, 0) * k;
-  const [top, right, bottom, left] = [
-    inset(to.top),
-    inset(screen.clientWidth - to.right),
-    inset(screen.clientHeight - to.bottom),
-    inset(to.left),
-  ];
-  screen.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px round ${radius * k}px)`;
+  // 上、右、下、左の順に、画面の端からカードの端までの長さ
+  const insets = [to.top, screen.clientWidth - to.right, screen.clientHeight - to.bottom, to.left]
+    .map((length) => `${Math.max(length, 0) * k}px`)
+    .join(" ");
+  screen.style.clipPath = `inset(${insets} round ${radius * k}px)`;
 }

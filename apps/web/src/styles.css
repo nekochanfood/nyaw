@@ -68,6 +68,14 @@
     color-mix(in srgb, var(--ctp-subtext1), var(--ctp-text)),
     var(--ctp-subtext0)
   );
+  /*
+    帯の色の面に引く線（狭い画面のメニュー、ドキュメントのページ一覧）。ライトの Surface0 は帯と同じ色なので、本文の
+    色を薄く重ねる
+  */
+  --frame-line: light-dark(
+    color-mix(in oklab, var(--ctp-text) 10%, transparent),
+    var(--ctp-surface0)
+  );
   /* 本文の文字。塗りのボタンの面にも使う */
   --neutral-text: var(--ctp-text);
   /* 控えめな文字 */
@@ -90,6 +98,7 @@
   --color-*: initial;
   --color-card: var(--card);
   --color-frame: var(--frame);
+  --color-frame-line: var(--frame-line);
   --color-neutral-text: var(--neutral-text);
   --color-neutral-text-low: var(--neutral-text-low);
   --color-neutral-border-subtle: var(--neutral-border-subtle);
