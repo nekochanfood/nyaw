@@ -2,7 +2,7 @@
 //! CPU 合成（novr.rs の `rasterize`）と同一の見た目（無彩色の市松模様背景、描画順は遠い順に奥から重ねる、ストレートアルファ）。
 //! 透視投影の割り当てと奥行きクリッピングは GPU が処理する。テクスチャは更新時のみ GPU へアップロードする。
 
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use minifb::Window;
 
 use crate::{Pose, Vec2};
