@@ -72,7 +72,7 @@ export function Bubbles() {
 /**
  * 読み込み画面に描く丸。ページの丸は読み込み画面の下になるので、ランディングページではここにも本文のカードと同じ
  * 位置と大きさで描き、カードの外まで見せる。同じ CSS で同時に動くので、位置はそろう。読み込み画面
- * （layout/Loading.tsx）が、背景と一緒に消す
+ * （layout/Loading.tsx）が、本文のカードの形に切り抜いてから、ページの丸と入れ替える
  */
 export function LoadingBubbles() {
   const show = useBubblesPage();

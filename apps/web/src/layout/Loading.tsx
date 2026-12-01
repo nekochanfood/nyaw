@@ -30,9 +30,29 @@ const SLOT_LIMIT_MS = 5000;
 
 const easeInOutCubic = (u: number) => (u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2);
 
-/** CSS の色（rgb() か rgba()）を、同じ色の透明にする */
-const transparent = (color: string) =>
-  color.replace(/rgba?\(([^,]+),([^,]+),([^,)]+).*\)/, "rgba($1,$2,$3,0)");
+/**
+ * 読み込み画面の形を、画面全体（k が 0）から本文のカードの形（1）へ近づける。切り抜くだけなので、中の丸は動かない。
+ * 丸を端で薄める枠（bubbles.css の --shape-*）も、切り抜きの縁に合わせて動かす。clip-path はスーパーエリプスの角を
+ * 描けないので、対応するブラウザでは、対角線上の位置が合う半径にする
+ */
+function shapeTo(screen: HTMLElement, card: Element, k: number) {
+  const to = card.getBoundingClientRect();
+  const radius = CSS.supports("corner-shape", "superellipse(1.4)") ? 28 : 24;
+  const sides = {
+    top: to.top,
+    right: screen.clientWidth - to.right,
+    bottom: screen.clientHeight - to.bottom,
+    left: to.left,
+  };
+  const bubbles = screen.querySelector<HTMLElement>("[data-loading-bubbles]");
+  const insets = Object.entries(sides).map(([side, length]) => {
+    const inset = `${Math.max(length, 0) * k}px`;
+    bubbles?.style.setProperty(`--shape-${side}`, inset);
+    return inset;
+  });
+  bubbles?.style.setProperty("--shape-amount", String(k));
+  screen.style.clipPath = `inset(${insets.join(" ")} round ${radius * k}px)`;
+}
 
 /**
  * 読み込み画面を進める。ランディングページ（イントロの置き場所があるページ）では、HTML を読み終えた時点
@@ -40,8 +60,8 @@ const transparent = (color: string) =>
  * 描いた背景の丸のイントロも始める。背景は、ロゴの再生と丸のイントロの両方が終わるまで残す。
  * 画像やフォントの読み込みは待たない。
  *
- * 両方が終わったら、背景をフェードアウトしながら、再生したロゴをそのまま置き場所へ滑らかに移す。画面いっぱいに見せて
- * いた丸は、背景と一緒にその場で消す。
+ * 両方が終わったら、再生したロゴをそのまま置き場所へ滑らかに移しながら、読み込み画面を画面全体から本文のカードの
+ * 形へ変える（背景は透かさず、丸は動かさない）。重なると下のページと同じ見た目になるので、そのまま入れ替える。
  * ほかのページのとき、動きを減らす設定のとき、イントロを読み込めないときは、再生せずに読み込み画面をフェードして消す
  */
 export function LoadingProvider({ children }: { children: ReactNode }) {
@@ -116,13 +136,14 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       }
 
       release();
-      const backgroundColor = transparent(getComputedStyle(screen).backgroundColor);
-      const reveal = { duration: SLIDE_MS, ease: "inOut(2)" } as const;
-      fade(screen, { backgroundColor, ...reveal });
-      // 画面いっぱいの丸は、背景と同じ緩急で消す。下のページの丸が同じ位置にあるので、カードの中は変わらない
-      const copy = screen.querySelector<HTMLElement>("[data-loading-bubbles]");
-      if (copy) fade(copy, { opacity: 0, ...reveal });
-      await slide(logo.node, target, () => cancelled);
+      // 背景は透かさず、ロゴが移るのと同じ動きで、読み込み画面を画面全体から本文のカードの形へ変える
+      const card = document.getElementById("main")?.parentElement;
+      await slide(
+        logo.node,
+        target,
+        () => cancelled,
+        (k) => card && shapeTo(screen, card, k),
+      );
       // 再生中にほかのページへ移って戻ったときは、丸がやり直しを待っている
       enterBubbles();
       if (!adoptIntroLogo(logo)) logo.destroy();
@@ -171,7 +192,13 @@ function waitIntroSlot(cancelled: () => boolean) {
  * 位置と大きさは最初に一度だけ決め、あとは transform で動かす。配置からやり直さずに済み、移動量をデバイスのピクセルに
  * そろえられる（端数のピクセル位置で描くと、箱の端に古い画素が残ることがある）
  */
-function slide(node: HTMLElement, target: HTMLElement, cancelled: () => boolean) {
+function slide(
+  node: HTMLElement,
+  target: HTMLElement,
+  cancelled: () => boolean,
+  /** 移動の進み具合（0〜1）を毎フレーム受け取る */
+  onProgress: (k: number) => void,
+) {
   const from = node.getBoundingClientRect();
   const page = target.closest<HTMLElement>("[data-page]");
   const snap = (v: number) => Math.round(v * devicePixelRatio) / devicePixelRatio;
@@ -193,6 +220,7 @@ function slide(node: HTMLElement, target: HTMLElement, cancelled: () => boolean)
       const sx = 1 + (to.width / from.width - 1) * k;
       const sy = 1 + (to.height / from.height - 1) * k;
       node.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+      onProgress(k);
       const elapsed = now - begin;
       const settled = elapsed >= SLIDE_MS && (!page || getComputedStyle(page).opacity === "1");
       if (cancelled() || settled || elapsed >= SLIDE_MS + SETTLE_LIMIT_MS) resolve();
