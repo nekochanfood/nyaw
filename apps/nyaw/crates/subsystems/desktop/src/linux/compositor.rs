@@ -24,11 +24,17 @@ use smithay::{
     },
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
     delegate_xdg_shell,
-    desktop::{PopupKind, PopupManager, Window, WindowSurfaceType, find_popup_root_surface},
+    desktop::{
+        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window,
+        WindowSurfaceType, find_popup_root_surface, utils::bbox_from_surface_tree,
+    },
     input::{
         Seat, SeatHandler, SeatState,
         keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig, xkb},
-        pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle},
+        pointer::{
+            AxisFrame, ButtonEvent, CursorImageStatus, CursorImageSurfaceData, Focus, MotionEvent,
+            PointerHandle,
+        },
     },
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
@@ -40,12 +46,12 @@ use smithay::{
             protocol::{wl_buffer, wl_seat, wl_shm, wl_surface::WlSurface},
         },
     },
-    utils::{Logical, Point, SERIAL_COUNTER, Serial, Transform},
+    utils::{IsAlive, Logical, Point, Rectangle, SERIAL_COUNTER, Serial, Transform},
     wayland::{
         buffer::BufferHandler,
         compositor::{
             CompositorClientState, CompositorHandler, CompositorState, TraversalAction, get_parent,
-            with_states, with_surface_tree_downward,
+            get_role, with_states, with_surface_tree_downward,
         },
         output::{OutputHandler, OutputManagerState},
         selection::{
@@ -65,7 +71,7 @@ use smithay::{
 };
 
 use super::{Inject, Pointer};
-use crate::{Button, Error, Frame, Icon, Session, Source, SourceKind, Touch, Wake};
+use crate::{Button, Cursor, Error, Frame, Icon, Popup, Session, Source, SourceKind, Touch, Wake};
 
 /// ウィンドウの最初の大きさ（論理画素）。
 pub(crate) const DEFAULT_SIZE: (i32, i32) = (1280, 800);
@@ -115,6 +121,10 @@ enum PointerEvent {
 struct Shared {
     windows: Mutex<Vec<Listed>>,
     focused: AtomicU64,
+    /// ポインタが最後に指したウィンドウ。カーソルはこのウィンドウの配信にだけ渡す。
+    pointed: AtomicU64,
+    /// アプリが指定したカーソル（隠していれば `None`）。
+    cursor: Mutex<Option<Arc<Cursor>>>,
 }
 
 #[derive(Clone)]
@@ -130,6 +140,8 @@ struct Listed {
 struct View {
     /// まだ取り込まれていない最新の画像。
     frame: Mutex<Option<Frame>>,
+    /// 手前に出ているメニュー（手前のものから順に）。
+    popups: Mutex<Vec<Popup>>,
     closed: AtomicBool,
 }
 
@@ -314,6 +326,17 @@ impl Session for Capture {
     fn closed(&self) -> bool {
         self.view.closed.load(Ordering::Acquire)
     }
+
+    fn cursor(&mut self) -> Option<Arc<Cursor>> {
+        let shared = &self.handle.shared;
+        (shared.pointed.load(Ordering::Acquire) == self.window)
+            .then(|| shared.cursor.lock().unwrap().clone())
+            .flatten()
+    }
+
+    fn popups(&mut self) -> Vec<Popup> {
+        self.view.popups.lock().unwrap().clone()
+    }
 }
 
 struct Injector {
@@ -348,6 +371,8 @@ fn start() -> Result<Handle, String> {
     let shared = Arc::new(Shared {
         windows: Mutex::new(Vec::new()),
         focused: AtomicU64::new(0),
+        pointed: AtomicU64::new(0),
+        cursor: Mutex::new(None),
     });
     let state_shared = shared.clone();
     thread::Builder::new()
@@ -470,6 +495,7 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
         pointer,
         keyboard,
         output,
+        cursor: CursorImageStatus::default_named(),
         popups: PopupManager::default(),
         windows: Vec::new(),
         next_id: FIRST_ID,
@@ -519,6 +545,8 @@ pub(crate) struct State {
     pointer: PointerHandle<State>,
     keyboard: KeyboardHandle<State>,
     output: Output,
+    /// アプリが指定したカーソル。
+    cursor: CursorImageStatus,
     popups: PopupManager,
     windows: Vec<Managed>,
     next_id: u64,
@@ -568,12 +596,7 @@ impl State {
         };
         if w.dirty && !w.subscribers.is_empty() {
             w.dirty = false;
-            if let Some(frame) = render(&w.window) {
-                *w.view.frame.lock().unwrap() = Some(frame);
-                for (_, wake) in &w.subscribers {
-                    wake.wake();
-                }
-            }
+            w.publish_frame();
         }
         w.window
             .send_frame(&output, time, Some(Duration::ZERO), |_, _| {
@@ -585,16 +608,16 @@ impl State {
     fn redrawn(&mut self, id: u64) {
         let Some(w) = self.window(id) else { return };
         w.dirty = true;
-        if w.subscribers.is_empty() || w.view.frame.lock().unwrap().is_some() {
+        if w.subscribers.is_empty() {
+            return;
+        }
+        // メニューは小さいので、映像の取り込みを待たずに描き直す。
+        *w.view.popups.lock().unwrap() = render_popups(&w.window);
+        if w.view.frame.lock().unwrap().is_some() {
             return;
         }
         w.dirty = false;
-        if let Some(frame) = render(&w.window) {
-            *w.view.frame.lock().unwrap() = Some(frame);
-            for (_, wake) in &w.subscribers {
-                wake.wake();
-            }
-        }
+        w.publish_frame();
     }
 
     fn pointer(&mut self, id: u64, event: PointerEvent) {
@@ -607,6 +630,7 @@ impl State {
         let pointer = self.pointer.clone();
         match event {
             PointerEvent::Motion(x, y) => {
+                self.shared.pointed.store(id, Ordering::Release);
                 let geometry = window.geometry();
                 let location = geometry.loc.to_f64()
                     + Point::<f64, Logical>::from((
@@ -757,6 +781,20 @@ impl State {
         let _ = keyboard.set_keymap_from_string(self, original);
     }
 
+    /// 配信に渡すカーソルを、アプリの指定に合わせる。名前で指定したカーソル（cursor-shape）は提供していないので、
+    /// 届くのは画像か、隠す指定だけである。
+    fn update_cursor(&self) {
+        let cursor = match &self.cursor {
+            CursorImageStatus::Surface(surface) => render_cursor(surface).map(Arc::new),
+            CursorImageStatus::Hidden | CursorImageStatus::Named(_) => None,
+        };
+        let mut shared = self.shared.cursor.lock().unwrap();
+        // 変わっていなければ同じ Arc のまま残す（配信のワーカーは変化を比べて伝える）。
+        if shared.as_deref() != cursor.as_deref() {
+            *shared = cursor;
+        }
+    }
+
     /// ウィンドウの一覧を、配信と取得元の一覧が読む形にする。
     fn publish(&self) {
         let listed = self
@@ -806,12 +844,69 @@ fn mapped(surface: &WlSurface) -> bool {
     with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false)
 }
 
-/// ウィンドウ（と、その手前のポップアップ）を、ウィンドウの範囲（xdg の window geometry）の RGBA の画像にする。
+impl Managed {
+    /// 画像を作って配信に渡す。
+    fn publish_frame(&self) {
+        if let Some(frame) = render(&self.window) {
+            *self.view.frame.lock().unwrap() = Some(frame);
+            *self.view.popups.lock().unwrap() = render_popups(&self.window);
+            for (_, wake) in &self.subscribers {
+                wake.wake();
+            }
+        }
+    }
+}
+
+/// ウィンドウを、ウィンドウの範囲（xdg の window geometry）の RGBA の画像にする。メニューは含めない（[`render_popups`]）。
 // ponytail: 共有メモリの画像を CPU で重ねる。DMA-BUF の画像は扱わない（GPU で描くアプリは linux-dmabuf で対応する）。
 fn render(window: &Window) -> Option<Frame> {
-    let geometry = window.geometry();
-    let (width, height) = (geometry.size.w, geometry.size.h);
-    if width <= 0 || height <= 0 {
+    let canvas = draw(window.toplevel()?.wl_surface(), window.geometry())?;
+    Frame::new(canvas.width, canvas.height, canvas.rgba).ok()
+}
+
+/// ウィンドウの手前に出ているメニュー（xdg_popup）を、1 つずつ画像にする（手前のものから順に）。位置と大きさは、
+/// ウィンドウの範囲の幅・高さを 1 とした値。
+fn render_popups(window: &Window) -> Vec<Popup> {
+    let Some(root) = window.toplevel().map(|t| t.wl_surface().clone()) else {
+        return Vec::new();
+    };
+    let size = window.geometry().size;
+    if size.w <= 0 || size.h <= 0 {
+        return Vec::new();
+    }
+    let mut popups: Vec<Popup> = PopupManager::popups_for_surface(&root)
+        .filter(|(popup, _)| popup.alive() && mapped(popup.wl_surface()))
+        .filter_map(|(popup, location)| {
+            // window geometry を指定しないメニューは、サーフェスの外接矩形をメニューの範囲とする。
+            let geometry = Some(popup.geometry())
+                .filter(|g| !g.is_empty())
+                .unwrap_or_else(|| bbox_from_surface_tree(popup.wl_surface(), (0, 0)));
+            let canvas = draw(popup.wl_surface(), geometry)?;
+            let (w, h) = (f64::from(size.w), f64::from(size.h));
+            Some(Popup {
+                id: u64::from(popup.wl_surface().id().protocol_id()),
+                area: [
+                    (f64::from(location.x) / w) as f32,
+                    (f64::from(location.y) / h) as f32,
+                    (f64::from(geometry.size.w) / w) as f32,
+                    (f64::from(geometry.size.h) / h) as f32,
+                ],
+                image: Icon {
+                    width: canvas.width,
+                    height: canvas.height,
+                    rgba: canvas.rgba.into(),
+                },
+            })
+        })
+        .collect();
+    popups.reverse();
+    popups
+}
+
+/// `surface` とその子を、`area`（`surface` の座標）の範囲の画像にする。
+fn draw(surface: &WlSurface, area: Rectangle<i32, Logical>) -> Option<Canvas> {
+    let (width, height) = (area.size.w, area.size.h);
+    if width <= 0 || height <= 0 || width > 16384 || height > 16384 {
         return None;
     }
     let mut canvas = Canvas {
@@ -819,17 +914,28 @@ fn render(window: &Window) -> Option<Frame> {
         height: height as u32,
         rgba: vec![0; width as usize * height as usize * 4],
     };
-    let root = window.toplevel()?.wl_surface().clone();
-    draw_tree(
-        &mut canvas,
-        &root,
-        (-geometry.loc.x, -geometry.loc.y).into(),
-    );
-    for (popup, location) in PopupManager::popups_for_surface(&root) {
-        let offset = location - popup.geometry().loc;
-        draw_tree(&mut canvas, popup.wl_surface(), offset);
-    }
-    Frame::new(canvas.width, canvas.height, canvas.rgba).ok()
+    draw_tree(&mut canvas, surface, (-area.loc.x, -area.loc.y).into());
+    Some(canvas)
+}
+
+/// カーソルの画像（ストレートアルファ）とホットスポット。
+fn render_cursor(surface: &WlSurface) -> Option<Cursor> {
+    let size = with_renderer_surface_state(surface, |s| s.surface_size())??;
+    let canvas = draw(surface, Rectangle::from_size(size))?;
+    let hotspot = with_states(surface, |states| {
+        states
+            .data_map
+            .get::<CursorImageSurfaceData>()
+            .map(|d| d.lock().unwrap().hotspot)
+    })
+    .unwrap_or_default();
+    let argb = canvas.rgba.chunks_exact(4).map(|p| {
+        u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])
+    });
+    Some(Cursor {
+        image: super::unpremultiply_argb(canvas.width, canvas.height, argb),
+        hotspot: (hotspot.x.max(0) as u32, hotspot.y.max(0) as u32),
+    })
 }
 
 /// 事前乗算済みの RGBA の画像。
@@ -930,6 +1036,10 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        if get_role(surface) == Some(smithay::wayland::seat::CURSOR_IMAGE_ROLE) {
+            self.update_cursor();
+            return;
+        }
         self.popups.commit(surface);
         let mut root = surface.clone();
         while let Some(parent) = get_parent(&root) {
@@ -1028,7 +1138,29 @@ impl XdgShellHandler for State {
         }
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
+    /// メニューの外を押したら閉じるよう、メニューにポインタとキーボードを預ける（xdg_popup.grab）。
+    fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
+        let kind = PopupKind::Xdg(surface);
+        let Ok(root) = find_popup_root_surface(&kind) else {
+            return;
+        };
+        let seat = self._seat.clone();
+        let Ok(mut grab) = self.popups.grab_popup(root, kind, &seat, serial) else {
+            return;
+        };
+        let keyboard = self.keyboard.clone();
+        let pointer = self.pointer.clone();
+        let previous = grab.previous_serial().unwrap_or(serial);
+        if keyboard.is_grabbed() && !(keyboard.has_grab(serial) || keyboard.has_grab(previous))
+            || pointer.is_grabbed() && !(pointer.has_grab(serial) || pointer.has_grab(previous))
+        {
+            grab.ungrab(PopupUngrabStrategy::All);
+            return;
+        }
+        keyboard.set_focus(self, grab.current_grab(), serial);
+        keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+        pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+    }
 
     fn reposition_request(
         &mut self,
@@ -1058,7 +1190,10 @@ impl SeatHandler for State {
         set_data_device_focus(&self.display, seat, client);
     }
 
-    fn cursor_image(&mut self, _seat: &Seat<Self>, _image: CursorImageStatus) {}
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        self.cursor = image;
+        self.update_cursor();
+    }
 }
 
 impl BufferHandler for State {

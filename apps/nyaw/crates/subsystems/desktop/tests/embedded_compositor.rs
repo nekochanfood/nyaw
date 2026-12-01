@@ -24,7 +24,9 @@ use wayland_client::{
         wl_shm, wl_shm_pool, wl_surface,
     },
 };
-use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::shell::client::{
+    xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
+};
 
 const WIDTH: i32 = 64;
 const HEIGHT: i32 = 32;
@@ -42,6 +44,12 @@ struct Client {
     seat: Option<wl_seat::WlSeat>,
     configured: Option<u32>,
     closed: bool,
+    pointer: Option<wl_pointer::WlPointer>,
+    /// 最後に入ったときの serial（カーソルの指定に使う）。
+    entered: Option<u32>,
+    /// 最後に押したときの serial（メニューの grab に使う）。
+    pressed: Option<u32>,
+    popup_done: bool,
     /// 受け取ったポインタとキーの操作。
     events: Arc<Mutex<Vec<String>>>,
     /// 届いたフレームコールバックの数。
@@ -135,7 +143,7 @@ impl Dispatch<wl_callback::WlCallback, ()> for Client {
 
 impl Dispatch<wl_seat::WlSeat, ()> for Client {
     fn event(
-        _: &mut Self,
+        state: &mut Self,
         seat: &wl_seat::WlSeat,
         event: wl_seat::Event,
         _: &(),
@@ -147,7 +155,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for Client {
         } = event
         {
             if caps.contains(wl_seat::Capability::Pointer) {
-                seat.get_pointer(qh, ());
+                state.pointer = Some(seat.get_pointer(qh, ()));
             }
             if caps.contains(wl_seat::Capability::Keyboard) {
                 seat.get_keyboard(qh, ());
@@ -167,20 +175,30 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
     ) {
         let text = match event {
             wl_pointer::Event::Enter {
+                serial,
                 surface_x,
                 surface_y,
                 ..
-            } => format!("enter {surface_x} {surface_y}"),
+            } => {
+                state.entered = Some(serial);
+                format!("enter {surface_x} {surface_y}")
+            }
             wl_pointer::Event::Motion {
                 surface_x,
                 surface_y,
                 ..
             } => format!("motion {surface_x} {surface_y}"),
             wl_pointer::Event::Button {
+                serial,
                 button,
                 state: WEnum::Value(s),
                 ..
-            } => format!("button {button:#x} {s:?}"),
+            } => {
+                if s == wl_pointer::ButtonState::Pressed {
+                    state.pressed = Some(serial);
+                }
+                format!("button {button:#x} {s:?}")
+            }
             wl_pointer::Event::AxisValue120 { axis, value120 } => {
                 format!("wheel {axis:?} {value120}")
             }
@@ -213,6 +231,21 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
     }
 }
 
+impl Dispatch<xdg_popup::XdgPopup, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &xdg_popup::XdgPopup,
+        event: xdg_popup::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_popup::Event::PopupDone = event {
+            state.popup_done = true;
+        }
+    }
+}
+
 macro_rules! ignore {
     ($($proxy:ty),*) => {$(
         impl Dispatch<$proxy, ()> for Client {
@@ -225,8 +258,17 @@ ignore!(
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
-    wl_surface::WlSurface
+    wl_surface::WlSurface,
+    xdg_positioner::XdgPositioner
 );
+
+/// メニューの大きさと、メニューを出す位置（ウィンドウの座標。右端からはみ出す）。
+const POPUP: (i32, i32) = (20, 10);
+const POPUP_AT: (i32, i32) = (51, 21);
+const POPUP_COLOR: [u8; 3] = [10, 20, 30];
+/// カーソルの大きさとホットスポット。
+const CURSOR: i32 = 4;
+const HOTSPOT: (i32, i32) = (1, 2);
 
 /// テストのクライアントを動かすスレッドとの共有。
 struct App {
@@ -236,6 +278,8 @@ struct App {
     quit: Arc<AtomicBool>,
     /// 立てると、次の画像（`n` を 1 増やした色）を描く。
     redraw: Arc<AtomicBool>,
+    /// 立てると、最後に押した位置の操作でメニューを出す（grab する）。
+    popup: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
@@ -262,9 +306,16 @@ fn open_window(display: &str, app_id: &'static str) -> App {
     let frames = Arc::new(AtomicU32::new(0));
     let quit = Arc::new(AtomicBool::new(false));
     let redraw = Arc::new(AtomicBool::new(false));
-    let shared = (events.clone(), frames.clone(), quit.clone(), redraw.clone());
+    let popup = Arc::new(AtomicBool::new(false));
+    let shared = (
+        events.clone(),
+        frames.clone(),
+        quit.clone(),
+        redraw.clone(),
+        popup.clone(),
+    );
     let thread = thread::spawn(move || {
-        let (events, frames, quit, redraw) = shared;
+        let (events, frames, quit, redraw, want_popup) = shared;
         let conn = Connection::from_socket(stream).unwrap();
         let mut queue = conn.new_event_queue();
         let qh = queue.handle();
@@ -288,15 +339,18 @@ fn open_window(display: &str, app_id: &'static str) -> App {
         while state.configured.is_none() {
             queue.blocking_dispatch(&mut state).unwrap();
         }
-        // 2 枚の画像を交互に使う。
+        // ウィンドウの 2 枚の画像を交互に使う。その後ろにメニューとカーソルの画像を置く。
         let stride = WIDTH * 4;
         let size = (stride * HEIGHT) as usize;
+        let popup_at = size * 2;
+        let cursor_at = popup_at + (POPUP.0 * POPUP.1 * 4) as usize;
+        let total = cursor_at + (CURSOR * CURSOR * 4) as usize;
         let fd = fs::memfd_create(c"test-window", fs::MemfdFlags::CLOEXEC).unwrap();
-        fs::ftruncate(&fd, (size * 2) as u64).unwrap();
+        fs::ftruncate(&fd, total as u64).unwrap();
         let ptr = unsafe {
             mm::mmap(
                 std::ptr::null_mut(),
-                size * 2,
+                total,
                 mm::ProtFlags::READ | mm::ProtFlags::WRITE,
                 mm::MapFlags::SHARED,
                 &fd,
@@ -308,7 +362,42 @@ fn open_window(display: &str, app_id: &'static str) -> App {
             .shm
             .as_ref()
             .unwrap()
-            .create_pool(fd.as_fd(), (size * 2) as i32, &qh, ());
+            .create_pool(fd.as_fd(), total as i32, &qh, ());
+        let fill = |at: usize, count: i32, bgra: [u8; 4]| {
+            for i in 0..count as usize {
+                unsafe { std::ptr::copy_nonoverlapping(bgra.as_ptr(), ptr.add(at + i * 4), 4) };
+            }
+        };
+        let [r, g, b] = POPUP_COLOR;
+        fill(popup_at, POPUP.0 * POPUP.1, [b, g, r, 255]);
+        // カーソルは半透明（事前乗算で 50% の白）。
+        fill(cursor_at, CURSOR * CURSOR, [128, 128, 128, 128]);
+        let popup_buffer = pool.create_buffer(
+            popup_at as i32,
+            POPUP.0,
+            POPUP.1,
+            POPUP.0 * 4,
+            wl_shm::Format::Argb8888,
+            &qh,
+            (),
+        );
+        let cursor_buffer = pool.create_buffer(
+            cursor_at as i32,
+            CURSOR,
+            CURSOR,
+            CURSOR * 4,
+            wl_shm::Format::Argb8888,
+            &qh,
+            (),
+        );
+        let cursor = state.compositor.as_ref().unwrap().create_surface(&qh, ());
+        cursor.attach(Some(&cursor_buffer), 0, 0);
+        cursor.commit();
+        let mut popup: Option<(
+            wl_surface::WlSurface,
+            xdg_surface::XdgSurface,
+            xdg_popup::XdgPopup,
+        )> = None;
         let buffers: Vec<_> = (0..2)
             .map(|i| {
                 pool.create_buffer(
@@ -346,6 +435,41 @@ fn open_window(display: &str, app_id: &'static str) -> App {
                 n += 1;
                 draw(n);
             }
+            if let (Some(serial), Some(pointer)) = (state.entered.take(), &state.pointer) {
+                pointer.set_cursor(serial, Some(&cursor), HOTSPOT.0, HOTSPOT.1);
+            }
+            if let Some(serial) = state
+                .pressed
+                .filter(|_| want_popup.swap(false, Ordering::AcqRel))
+            {
+                let wm = state.wm.as_ref().unwrap();
+                let positioner = wm.create_positioner(&qh, ());
+                positioner.set_size(POPUP.0, POPUP.1);
+                positioner.set_anchor_rect(POPUP_AT.0 - 1, POPUP_AT.1 - 1, 1, 1);
+                positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
+                positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
+                let menu = state.compositor.as_ref().unwrap().create_surface(&qh, ());
+                let menu_xdg = wm.get_xdg_surface(&menu, &qh, ());
+                let menu_popup = menu_xdg.get_popup(Some(&xdg), &positioner, &qh, ());
+                menu_popup.grab(state.seat.as_ref().unwrap(), serial);
+                state.configured = None;
+                menu.commit();
+                while state.configured.is_none() {
+                    queue.blocking_dispatch(&mut state).unwrap();
+                }
+                menu.attach(Some(&popup_buffer), 0, 0);
+                menu.damage_buffer(0, 0, POPUP.0, POPUP.1);
+                menu.commit();
+                popup = Some((menu, menu_xdg, menu_popup));
+            }
+            if std::mem::take(&mut state.popup_done)
+                && let Some((menu, menu_xdg, menu_popup)) = popup.take()
+            {
+                state.events.lock().unwrap().push("popup done".into());
+                menu_popup.destroy();
+                menu_xdg.destroy();
+                menu.destroy();
+            }
             conn.flush().unwrap();
             if let Some(guard) = queue.prepare_read() {
                 let fd = guard.connection_fd();
@@ -368,13 +492,14 @@ fn open_window(display: &str, app_id: &'static str) -> App {
         surface.destroy();
         let _ = conn.flush();
         let _ = queue.roundtrip(&mut state);
-        unsafe { mm::munmap(ptr.cast(), size * 2).unwrap() };
+        unsafe { mm::munmap(ptr.cast(), total).unwrap() };
     });
     App {
         events,
         frames,
         quit,
         redraw,
+        popup,
         thread: Some(thread),
     }
 }
@@ -540,6 +665,57 @@ fn an_app_window_is_streamed_and_operated() {
             "key 1 Released"
         ]
     );
+
+    // カーソル: アプリが指定した画像とホットスポットが、ストレートアルファで届く。
+    let cursor = wait("the cursor", Duration::from_secs(5), || stream.cursor());
+    assert_eq!(cursor.hotspot, (HOTSPOT.0 as u32, HOTSPOT.1 as u32));
+    assert_eq!(
+        (cursor.image.width, cursor.image.height),
+        (CURSOR as u32, CURSOR as u32)
+    );
+    assert_eq!(cursor.image.rgba[..4], [255, 255, 255, 128]);
+
+    // メニュー: 押した操作で出したメニューは、ウィンドウの外へはみ出した位置ごと別の画像で届く。
+    app.popup.store(true, Ordering::Release);
+    let popups = wait("the popup", Duration::from_secs(5), || {
+        Some(stream.popups()).filter(|p| !p.is_empty())
+    });
+    assert_eq!(popups.len(), 1);
+    let w = WIDTH as f32;
+    let h = HEIGHT as f32;
+    assert_eq!(
+        popups[0].area,
+        [
+            POPUP_AT.0 as f32 / w,
+            POPUP_AT.1 as f32 / h,
+            POPUP.0 as f32 / w,
+            POPUP.1 as f32 / h
+        ]
+    );
+    let image = &popups[0].image;
+    assert_eq!(
+        (image.width, image.height),
+        (POPUP.0 as u32, POPUP.1 as u32)
+    );
+    assert_eq!(image.rgba[..4], [10, 20, 30, 255]);
+    // メニューのウィンドウの外の部分も指せる。
+    let seen = app.events().len();
+    stream
+        .touch(touch(TouchPhase::Move, 68.0 / w, 25.0 / h))
+        .unwrap();
+    wait("the pointer on the popup", Duration::from_secs(5), || {
+        app.events()[seen..]
+            .iter()
+            .any(|e| e == "enter 17 4")
+            .then_some(())
+    });
+    // 何も無い所を押すと、メニューは閉じる。
+    stream.touch(touch(TouchPhase::Down, -0.5, -0.5)).unwrap();
+    stream.touch(touch(TouchPhase::Up, -0.5, -0.5)).unwrap();
+    wait("the popup to close", Duration::from_secs(5), || {
+        stream.popups().is_empty().then_some(())
+    });
+    assert!(app.events().iter().any(|e| e == "popup done"));
 
     // 閉じる: ウィンドウを閉じると配信が終わり、一覧から消える。
     drop(app);
