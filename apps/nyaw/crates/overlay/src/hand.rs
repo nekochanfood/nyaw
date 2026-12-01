@@ -13,11 +13,11 @@ const GRAB_MIN: f32 = 0.15;
 const GRAB_MAX: f32 = 10.0;
 /// 掴み中にトリガーを押しながら手を 1m 前へ出したときの拡大率の指数（e^SCALE_RATE 倍）。後ろへ引くと縮む。
 const SCALE_RATE: f32 = 3.0;
-/// パネルの幅の範囲（m）。
 /// 掴み中の拡大縮小の入力（`ControllerState::resize`）を倒し切ったときの、1 tick あたりの拡大率の指数。
 // ponytail: tick 単位なので速さはフレームレート次第（90Hz で毎秒約 2.5 倍）。テスト用の入力なので時間では割らない。
 const RESIZE_STEP: f32 = 0.01;
-const SCALE_MIN: f32 = 0.05;
+/// パネルの幅の範囲（m。等倍の空間の値。手の空間では縮尺を掛ける）。
+pub(crate) const SCALE_MIN: f32 = 0.05;
 const SCALE_MAX: f32 = 10.0;
 
 impl Overlay {
@@ -108,7 +108,7 @@ impl Overlay {
                     width *= (c.resize * RESIZE_STEP).exp();
                 }
                 let (mut offset, mut pivot) = (offset, pivot);
-                let width = width.clamp(SCALE_MIN, SCALE_MAX);
+                let width = width.clamp(SCALE_MIN * p.space, SCALE_MAX * p.space);
                 if width != p.size.x {
                     // 基準は中身の決まった点（キーボードのホームポジション）なので、大きさに合わせて動かす。
                     if let Some(anchor) = &mut p.grab_anchor {

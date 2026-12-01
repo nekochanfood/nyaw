@@ -82,6 +82,9 @@ fn nav_bar_puts_a_panel_in_the_left_hand(cx: &mut TestAppContext) {
     assert_eq!(kit.kernel.panel(OWNER).attached, None);
     assert!(kit.kernel.panel(OWNER).pose.position.abs_diff_eq(q, 1e-4));
     assert!(!kit.kernel.panel(OWNER).locked);
+    // Out of the hand it is back at its own size: the hand is a smaller space, not a smaller panel.
+    let size = kit.kernel.panel(OWNER).size;
+    assert!(size.abs_diff_eq(before, 1e-4), "{size} {before}");
 }
 
 #[gpui::test]

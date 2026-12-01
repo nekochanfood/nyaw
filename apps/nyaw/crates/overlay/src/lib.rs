@@ -69,6 +69,13 @@ pub struct Parent {
 }
 
 impl Parent {
+    /// ポップオーバー（メニュー等）か: 固定していて、外側を押すと閉じる子。
+    // ponytail: 今のポップオーバーはナビゲーションバーかダッシュボードのバーに出るものだけ。パネルの中身に合わせた
+    // 大きさのポップオーバーを手に持つパネルに出すようになったら、バーに合わせるものを区別する印を持たせる。
+    fn popover(&self) -> bool {
+        self.docked && self.dismiss
+    }
+
     /// 親を暗転させ入力を止める子か（ダイアログ等）。表示専用の子・固定子・面に重ねる子は止めない。
     fn blocks(&self) -> bool {
         !self.hud && !self.docked && self.over.is_none()
@@ -127,6 +134,8 @@ pub struct Panel {
     pub nav_bar_of: Option<PanelId>,
     /// ナビバーの頭から 1m 先での基準サイズ（`size` は毎 tick これ × 距離で算出）。
     nav_bar_size: Vec2,
+    /// いる空間の縮尺（[`Overlay::attach_to_hand`] で手の中、それ以外は 1）。`size` と `grab_anchor` はこれを掛けた後の実寸。
+    space: f32,
     /// ナビバーの大きさを固定している度合い（1 = 基準サイズ固定、0 = 距離に比例）。次に置くときに合わせ直すなら `None`。
     pinned: Option<Transition>,
     /// ナビバーの覚醒度（1 = 表示中、0 = フェードアウト完了。不透明度に乗算）と遷移先。

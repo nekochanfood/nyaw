@@ -218,7 +218,7 @@ fn child_follows_its_parent() {
             .abs_diff_eq(Vec3::new(1.0, 2.0, -0.9), 1e-5)
     );
     // デバイスアタッチした親にも追従する。
-    ov.attach(0, Device::Hmd, at(0.0, 0.0, -1.0));
+    ov.attach(&mut vr.backend, 0, Device::Hmd, at(0.0, 0.0, -1.0));
     vr.backend.frame.hmd = at(3.0, 0.0, 0.0);
     ov.tick(&mut vr);
     assert!(
@@ -1000,7 +1000,7 @@ fn nav_bar_and_children_follow_the_device_their_root_rides_on() {
     assert_eq!(ov.panels[bar].follow, None);
     assert_eq!(ov.panels[1].follow, None);
     let device = Device::Controller(Hand::Right);
-    ov.attach(0, device.clone(), at(0.0, 0.2, -0.5));
+    ov.attach(&mut vr.backend, 0, device.clone(), at(0.0, 0.2, -0.5));
     let hand = Pose::new(Vec3::new(0.3, -0.2, -0.4), Quat::from_rotation_y(0.5));
     controller(&mut vr, hand, &[]);
     ov.tick(&mut vr);

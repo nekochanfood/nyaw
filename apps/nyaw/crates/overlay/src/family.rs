@@ -55,6 +55,14 @@ impl Overlay {
             // 独立したら、今の位置がそのまま要望になる。
             q.lift = 0.0;
         }
+        // 子は親のいる空間に入る。独立したら、取り付けた（手に持った）ままでなければ等倍の空間に戻る。
+        let space = match parent {
+            Some(p) => (!p.popover()).then(|| self.panels[p.panel].space),
+            None => self.panels[id].attached.is_none().then_some(1.0),
+        };
+        if let Some(space) = space {
+            self.set_space(vr, id, space);
+        }
         self.cover(vr, id);
     }
 
@@ -334,6 +342,7 @@ impl Overlay {
 }
 
 /// 親 `parent` の上端に立てる子 `id`（[`Parent::slot`]）の、親から見た姿勢。子のナビゲーションバーの分を空ける。
+/// 子の大きさは等倍の空間（はめる場所がある所）で数える。手に持ったまま掴んで運んでいる画面も、はめた後の中心になる。
 /// 隙間は UI スケール `scale` に合わせる。積む子（[`Parent::stack`]）は、ほかに立てた子があればその上端の上に置く。
 pub(crate) fn slot_offset_in(
     panels: &[Panel],
@@ -353,7 +362,7 @@ pub(crate) fn slot_offset_in(
         .find(|&&b| panels[b].nav_bar_of == Some(id))
         .map_or(0.0, |&b| panels[b].nav_bar_size.y);
     // 隙間も UI スケールに合わせ、組を相似に保つ。
-    let lift = SLOT_GAP * scale + bar + inner.size.y / 2.0 - face_margin(inner);
+    let lift = SLOT_GAP * scale + bar + (inner.size.y / 2.0 - face_margin(inner)) / inner.space;
     let below = inner.parent.filter(|p| p.stack).and_then(|_| {
         present.iter().copied().find(|&c| {
             let q = &panels[c];

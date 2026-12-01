@@ -6,10 +6,11 @@ use super::*;
 /// （腕の先端で約 2cm）がコントローラに重ならず収まる距離。
 // ponytail: 目分量。バーがコントローラに重なる・離れすぎて見えればこの値で調整。
 const HAND_GAP: f32 = 0.03;
-/// ハンドアタッチパネルの長辺上限（m。等倍設計値で UI スケールが適用される）。これより大きければ
-/// アスペクト比を維持して縮小する（腕の先端では、据え置きサイズのままだと視界からはみ出す）。
-// ponytail: 目分量。大きすぎる・小さすぎればこの値で調整。
-const HAND_SIZE: f32 = 0.4;
+/// 手の空間の縮尺。ダッシュボードや切り離した空間を 1 とした、手に持ったパネルがいる世界の大きさ
+/// （[`Overlay::attach_to_hand`]。腕の先端では、等倍のままだと視界からはみ出す）。どのパネルも同じ比率なので、
+/// パネル同士の大きさの比は変わらず、手の中で変えた大きさは外へ出ても比率のまま残る。
+// ponytail: 目分量（ダッシュボードの画面（幅 1.024m）が手の中で約 0.41m になる）。大きすぎる・小さすぎればこの値で調整。
+pub(crate) const HAND_SCALE: f32 = 0.4;
 /// ハンドアタッチパネルをコントローラ面から手前（天面側）へ起こす角度。手首を完全に起こさなくても表面が見える。
 const HAND_TILT: f32 = std::f32::consts::FRAC_PI_4;
 
@@ -54,6 +55,7 @@ impl Overlay {
             parent: None,
             nav_bar_of: None,
             nav_bar_size: size,
+            space: 1.0,
             pinned: None,
             awake: 1.0,
             wake: Transition::rest(1.0),
@@ -98,12 +100,12 @@ impl Overlay {
         }
     }
 
-    /// 現在のアスペクト比のまま高さを `height`（m。等倍設計値で UI スケールが適用される）に揃える。
+    /// 現在のアスペクト比のまま高さを `height`（m。等倍設計値で UI スケールと今いる空間の縮尺が適用される）に揃える。
     pub fn fit_height(&mut self, vr: &mut dyn VrBackend, id: PanelId, height: f32) {
         if !height.is_finite() || height <= 0.0 {
             return;
         }
-        let height = height * self.scale();
+        let height = height * self.length_scale(id);
         let p = &mut self.panels[id];
         p.size = Vec2::new(
             height * p.resolution.0 as f32 / p.resolution.1 as f32,
@@ -117,11 +119,65 @@ impl Overlay {
         self.hands.entry(hand).or_default().free = true;
     }
 
+    /// 等倍設計の長さを `id` の実寸にする倍率（UI スケール × 今いる空間の縮尺）。
+    fn length_scale(&self, id: PanelId) -> f32 {
+        self.scale() * self.panels[id].space
+    }
+
+    /// `id` とその子を、縮尺 `space` の空間へ移す（1 = ダッシュボードや切り離した空間、[`HAND_SCALE`] = 手の中）。
+    /// 大きさと、その空間の中の長さ（グラブ基準・親からの位置）に縮尺の比を掛ける。中心は動かさない。
+    /// ポップオーバー（[`Parent::popover`]）は持ち主ではなくナビゲーションバーに合わせた大きさなので移さない。
+    pub(crate) fn set_space(&mut self, vr: &mut dyn VrBackend, id: PanelId, space: f32) {
+        let p = &mut self.panels[id];
+        let ratio = space / p.space;
+        if ratio == 1.0 {
+            return;
+        }
+        p.space = space;
+        p.size *= ratio;
+        p.offset.position *= ratio;
+        if let Some(anchor) = &mut p.grab_anchor {
+            anchor.position *= ratio;
+        }
+        p.surface.set_width(vr, p.displayed_size().x);
+        // 掴んでいる手が覚えている長さ（基準から見た位置と、取り消しで戻す大きさ）も同じ空間にする。
+        for h in self.hands.values_mut() {
+            if let Some((_, _, _, pivot, _)) = h.dragging.as_mut().filter(|d| d.0 == id) {
+                pivot.position *= ratio;
+                h.before.0 *= ratio;
+                if let Some(anchor) = &mut h.before.1 {
+                    anchor.position *= ratio;
+                }
+            }
+        }
+        let kids: Vec<PanelId> = self
+            .present
+            .iter()
+            .copied()
+            .filter(|&c| {
+                self.panels[c]
+                    .parent
+                    .is_some_and(|q| q.panel == id && !q.popover())
+            })
+            .collect();
+        for c in kids {
+            self.set_space(vr, c, space);
+        }
+    }
+
     /// パネルを `device` にアタッチする。以降の tick で `device` の姿勢 * `offset` に追従する。
     /// アタッチ中のパネルをグラブして移動するとリリース位置でオフセットが再計算される。
+    /// 大きさと `offset` は等倍の空間の値（手の空間に入るのは [`Self::attach_to_hand`] だけ）。
     // 追従はランタイムに委譲可能なら委譲する（`VrBackend::set_overlay_pose_relative`）。
     // ponytail: 委譲不可（OpenXR）の場合は tick の姿勢を送るため 1 フレーム遅延する。
-    pub fn attach(&mut self, id: PanelId, device: Device, offset: Pose) {
+    pub fn attach(&mut self, vr: &mut dyn VrBackend, id: PanelId, device: Device, offset: Pose) {
+        if self.panels[id].parent.is_none() {
+            self.set_space(vr, id, 1.0);
+        }
+        self.follow_device(id, device, offset);
+    }
+
+    fn follow_device(&mut self, id: PanelId, device: Device, offset: Pose) {
         self.panels[id].attached = Some((device, offset));
         // ドック解除時のトランジションが残っていれば中止し、即座にアタッチ先に配置する。
         self.glides.remove(&id);
@@ -129,29 +185,24 @@ impl Overlay {
 
     /// パネルを `hand` のコントローラにアタッチする。レーザー発射点を根元に前方へ伸ばし（上から見るとコントローラ先端に
     /// 面がある）、手前へ [`HAND_TILT`] 起こす。手を起こすと直立して表面が見える。面下端の左右中央が面に沿って
-    /// 根元から [`HAND_GAP`] の位置に来る。長辺が [`HAND_SIZE`] を超える場合はアスペクト比を維持して縮小する。
+    /// 根元から [`HAND_GAP`] の位置に来る。パネルは手の空間（[`HAND_SCALE`]）に入り、手から出る（[`Self::detach`]・
+    /// 親へはめる）と等倍の空間の大きさに戻る。
     pub fn attach_to_hand(&mut self, vr: &mut dyn VrBackend, id: PanelId, hand: Hand) {
-        let limit = HAND_SIZE * self.scale();
-        let p = &mut self.panels[id];
-        let fit = (limit / p.size.max_element()).min(1.0);
-        if fit < 1.0 {
-            p.size *= fit;
-            // グラブ基準はコンテンツの固定点のためサイズに合わせて移動する。
-            if let Some(anchor) = &mut p.grab_anchor {
-                anchor.position *= fit;
-            }
-            p.surface.set_width(vr, p.displayed_size().x);
-        }
+        self.set_space(vr, id, HAND_SCALE);
+        let p = &self.panels[id];
         // 表面（+Z）をコントローラ天面（+Y）へ、上（+Y）を前方（-Z）へ向けてから上を天面側へ起こす。
         let lay = Quat::from_rotation_x(HAND_TILT - std::f32::consts::FRAC_PI_2);
         let reach = p.size.y / 2.0 - face_margin(p) + HAND_GAP;
         let offset = Pose::new(lay * Vec3::Y * reach, lay);
-        self.attach(id, Device::Controller(hand), offset);
+        self.follow_device(id, Device::Controller(hand), offset);
     }
 
-    /// アタッチを解除する。パネルはその場（最終姿勢）に残る。
-    pub fn detach(&mut self, id: PanelId) {
+    /// アタッチを解除する。パネルはその場（最終姿勢の中心）に残り、手に持っていたなら等倍の空間の大きさに戻る。
+    pub fn detach(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
         self.panels[id].attached = None;
+        if self.panels[id].parent.is_none() {
+            self.set_space(vr, id, 1.0);
+        }
     }
 
     /// `id` を `owner` のナビバーにする。以降は毎 tick 持ち主の下端左右中央にバーの上端左右中央を
@@ -184,10 +235,10 @@ impl Overlay {
     /// 等倍設計の姿勢 `pose` にパネルを配置する。グラブ基準（[`Self::set_grab_anchor`]）があれば基準が等倍時と
     /// 同じ位置に来るよう配置する（[`anchored`]）。無ければ [`Self::set_pose`] と同じ。
     pub fn place(&mut self, id: PanelId, pose: Pose) {
-        let scale = self.scale();
+        let scale = self.length_scale(id);
         let p = &mut self.panels[id];
         p.pose = match p.grab_anchor {
-            // 保持している基準は UI スケール適用後の値。
+            // 保持している基準は UI スケールと空間の縮尺を適用した後の値。
             Some(a) => anchored(pose, Pose::new(a.position / scale, a.orientation), scale),
             None => pose,
         };
@@ -220,7 +271,7 @@ impl Overlay {
     /// ダッシュボードのバーはドック画面がなくても画面の立ち位置を基準に移動する。`anchor` の位置は等倍設計値で
     /// UI スケールが適用される。
     pub fn set_grab_anchor(&mut self, id: PanelId, anchor: Option<Pose>) {
-        let scale = self.scale();
+        let scale = self.length_scale(id);
         self.panels[id].grab_anchor = anchor.map(|a| Pose::new(a.position * scale, a.orientation));
     }
 
@@ -228,7 +279,7 @@ impl Overlay {
     /// レイアウト再構築で基準点が移動しても（キーボード種別変更時のホームポジション）空間上ではその点を維持する。
     /// 向きは不変。位置は等倍設計（[`Self::set_grab_anchor`]）。親・持ち主追従中のパネルは基準のみ変更。
     pub fn move_grab_anchor(&mut self, id: PanelId, anchor: Pose) {
-        let anchor = Pose::new(anchor.position * self.scale(), anchor.orientation);
+        let anchor = Pose::new(anchor.position * self.length_scale(id), anchor.orientation);
         let p = &mut self.panels[id];
         let fixed = p.pose * p.grab_anchor.unwrap_or(Pose::IDENTITY);
         if p.parent.is_none() && p.nav_bar_of.is_none() {
