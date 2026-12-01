@@ -116,6 +116,9 @@ pub enum PanelCommand {
     FocusSource,
     /// 配信中のウィンドウを OS 上で最小化する。
     MinimizeSource,
+    /// 配信中のウィンドウを閉じるようアプリに頼み、閉じたらパネルも閉じる（ナビゲーションバーの閉じるボタン）。頼めない
+    /// 配信（[`desktop::Capabilities::close`] が無い、配信していない、前に頼んでも閉じなかった）は、パネルだけを閉じる。
+    CloseSource,
     /// このパネルのスピーカーで音声を再生する（`true` でループ再生）。読み込みは別スレッドで行い、複数同時に再生できる。
     Play(audio::Sound, bool),
     /// このパネルの中の点（パネルのピクセル、左上原点）から一度だけ音声を再生する。キーボードのキーのように、押した位置から聞こえる。
@@ -277,6 +280,9 @@ pub struct PanelStatus {
     /// 見ている（`Overlay::gazed`。頭の正面に近く、面がこちらを向いている。腕時計を見る構え）。
     pub gazed: bool,
     pub desktop: Option<desktop::Status>,
+    /// 配信しているウィンドウが、文字を入力する欄にフォーカスを置いている（[`desktop::Stream::typing`]）。画面は仮想
+    /// キーボードを出す。
+    pub desktop_typing: bool,
     /// 配信中なら、直近一秒の統計（最初の一秒は `None`）。
     pub desktop_stats: Option<DesktopStats>,
     /// このパネルのスピーカー。
@@ -1031,6 +1037,11 @@ impl<B: VrBackend> Kernel<B> {
             }
             PanelCommand::FocusSource => self.focus_desktop(panel),
             PanelCommand::MinimizeSource => self.minimize_desktop(panel),
+            PanelCommand::CloseSource => {
+                if !self.close_desktop(panel) {
+                    self.apply(panel, PanelCommand::Close);
+                }
+            }
             PanelCommand::Play(sound, looping) => self.play_audio(panel, sound, looping),
             PanelCommand::PlayAt {
                 sound,
@@ -1073,6 +1084,7 @@ impl<B: VrBackend> Kernel<B> {
             pointed: self.overlay.pointed(panel),
             gazed: self.overlay.gazed(panel),
             desktop: self.desktop_panels.get(&panel).map(|p| p.status.clone()),
+            desktop_typing: self.desktop_typing(panel),
             desktop_stats: self.desktop_panels.get(&panel).and_then(|p| p.stats),
             audio: self.audio_status(panel),
             dock_hint: p

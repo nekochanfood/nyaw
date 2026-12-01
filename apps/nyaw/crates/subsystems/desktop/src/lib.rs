@@ -20,6 +20,13 @@ pub const MAX_FRAME_RATE: u32 = 240;
 pub struct Capabilities {
     pub hover: bool,
     pub minimize: bool,
+    /// 映しているウィンドウを閉じるようアプリに頼める（[`Stream::close`]）。
+    pub close: bool,
+    /// 映しているウィンドウの大きさを変えられる（[`Stream::resize`]）。
+    pub resize: bool,
+    /// 映しているウィンドウが閉じたとき、同じアプリの後継のウィンドウ（[`Source::successor`]）を探す価値がある。
+    /// 起動の途中で別のウィンドウへ移るアプリ（スプラッシュの後の本体など）があるデスクトップのウィンドウ（Windows）。
+    pub successor: bool,
 }
 
 pub fn capabilities() -> Capabilities {
@@ -431,14 +438,15 @@ pub struct InstalledApp {
 
 impl InstalledApp {
     /// `source` がこのアプリのウィンドウか。実行ファイル名で判定し、判定不可のアプリ（ストアのアプリなど）は
-    /// ウィンドウの名前にアプリの名前を含むかで判定する。
+    /// ウィンドウの名前にアプリの名前を含むかで判定する。Linux では、ウィンドウの app_id が ID（`.desktop` の
+    /// ファイル名）と一致するものも含める。Qt は app_id を `.desktop` のファイル名にするので、`StartupWMClass` と
+    /// 違うことがある（Kate は `StartupWMClass=kate` で、app_id は `org.kde.kate`）。
     pub fn owns(&self, source: &Source) -> bool {
         source.kind == SourceKind::Window
             && match &self.exe {
-                Some(exe) => source
-                    .app
-                    .as_deref()
-                    .is_some_and(|a| a.eq_ignore_ascii_case(exe)),
+                Some(exe) => source.app.as_deref().is_some_and(|a| {
+                    a.eq_ignore_ascii_case(exe) || a.eq_ignore_ascii_case(&self.id)
+                }),
                 None => {
                     let name = self.name.to_lowercase();
                     !name.is_empty() && source.name.to_lowercase().contains(&name)
@@ -539,6 +547,23 @@ pub fn launch(id: &str) -> Result<(), Error> {
     }
 }
 
+/// nyaw が起動したアプリのウィンドウ（Linux の nyaw の中のコンポジタのもの。ダイアログは含まない）。取得元の一覧
+/// （[`Sources::refresh`]）と違い、画面を調べないので速い。他の OS では空。
+pub fn embedded_windows() -> Vec<Source> {
+    #[cfg(target_os = "linux")]
+    return linux::embedded_windows();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
+/// [`embedded_windows`] が変わった回数（ウィンドウの出入りとタイトルの変化）。変わったときだけ取り直せばよい。
+pub fn embedded_windows_changed() -> u64 {
+    #[cfg(target_os = "linux")]
+    return linux::embedded_windows_changed();
+    #[cfg(not(target_os = "linux"))]
+    0
+}
+
 /// nyaw の中のコンポジタのソケットの名前（アプリの `WAYLAND_DISPLAY` に渡す値）。始まっていなければ始める。
 /// [`launch`] で起動したアプリはここへ接続し、そのウィンドウは取得元の一覧に [`SourceKind::Window`] で出る。
 #[cfg(target_os = "linux")]
@@ -584,6 +609,10 @@ enum Input {
     /// 取得元のウィンドウを前に出してフォーカスする（[`Stream::focus`]）。
     Focus,
     Minimize,
+    /// 取得元のウィンドウを閉じるようアプリに頼む（[`Stream::close`]）。
+    Close,
+    /// 取得元のウィンドウの大きさを変える（[`Stream::resize`]）。
+    Resize(u32, u32),
     Frame,
 }
 
@@ -641,10 +670,22 @@ trait Session {
     fn minimize(&mut self) -> Result<(), Error> {
         Ok(())
     }
+    /// 取得元のウィンドウを閉じるようアプリに頼む（[`Capabilities::close`]）。
+    fn close(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+    /// 取得元のウィンドウの大きさ（画素）を変える（[`Capabilities::resize`]）。
+    fn resize(&mut self, _width: u32, _height: u32) -> Result<(), Error> {
+        Ok(())
+    }
     fn minimized(&self) -> bool {
         false
     }
     fn closed(&self) -> bool {
+        false
+    }
+    /// 取得元のウィンドウが、文字を入力する欄にフォーカスを置いている（分かる場合だけ）。
+    fn typing(&self) -> bool {
         false
     }
     /// 今の OS のカーソル（隠れていれば `None`）。変わっていなければ同じ `Arc` を返す。
@@ -689,11 +730,20 @@ impl<S: Session + ?Sized> Session for Box<S> {
     fn minimize(&mut self) -> Result<(), Error> {
         (**self).minimize()
     }
+    fn close(&mut self) -> Result<(), Error> {
+        (**self).close()
+    }
+    fn resize(&mut self, width: u32, height: u32) -> Result<(), Error> {
+        (**self).resize(width, height)
+    }
     fn minimized(&self) -> bool {
         (**self).minimized()
     }
     fn closed(&self) -> bool {
         (**self).closed()
+    }
+    fn typing(&self) -> bool {
+        (**self).typing()
     }
     fn cursor(&mut self) -> Option<Arc<Cursor>> {
         (**self).cursor()
@@ -720,6 +770,8 @@ pub struct Stream {
     cursor: Arc<Mutex<Option<Arc<Cursor>>>>,
     pointer: Arc<Mutex<Option<(f32, f32)>>>,
     popups: Arc<Mutex<Arc<[Popup]>>>,
+    /// 取得元のウィンドウが文字を入力する欄にフォーカスを置いている（[`Self::typing`]）。
+    typing: Arc<AtomicBool>,
     /// ウィンドウを映しているとき、そのウィンドウ（OS のウィンドウ識別子）。画面や特定できないものは `None`。
     window: Option<u64>,
 }
@@ -830,6 +882,8 @@ impl Stream {
         let pointer_out = pointer.clone();
         let popups = Arc::new(Mutex::new(Arc::from([])));
         let popups_out = popups.clone();
+        let typing = Arc::new(AtomicBool::new(false));
+        let typing_out = typing.clone();
         let (input, rx) = mpsc::sync_channel(64);
         let wake = Wake {
             tx: input.clone(),
@@ -908,6 +962,8 @@ impl Stream {
                                     let _ = session.focus();
                                 }
                                 Input::Minimize => session.minimize()?,
+                                Input::Close => session.close()?,
+                                Input::Resize(width, height) => session.resize(width, height)?,
                                 Input::Frame => {}
                             }
                         }
@@ -918,6 +974,7 @@ impl Stream {
                             *cursor_out.lock().unwrap() = shown.clone();
                         }
                         *pointer_out.lock().unwrap() = session.pointer();
+                        typing_out.store(session.typing(), Ordering::Release);
                         if session.minimized() {
                             minimized = true;
                             break;
@@ -960,6 +1017,7 @@ impl Stream {
                 })();
                 *cursor_out.lock().unwrap() = None;
                 *pointer_out.lock().unwrap() = None;
+                typing_out.store(false, Ordering::Release);
                 *popups_out.lock().unwrap() = Arc::from([]);
                 *output.lock().unwrap() = Some(Update {
                     status: match result {
@@ -981,6 +1039,7 @@ impl Stream {
             cursor,
             pointer,
             popups,
+            typing,
             window: None,
         })
     }
@@ -1058,6 +1117,24 @@ impl Stream {
 
     pub fn minimize(&self) -> Result<(), Error> {
         self.send(Input::Minimize)
+    }
+
+    /// 映しているウィンドウを閉じるようアプリに頼む（[`Capabilities::close`] が無ければ何もしない）。保存の確認などで
+    /// 閉じないこともある。閉じれば [`Status::Closed`] になる。
+    pub fn close(&self) -> Result<(), Error> {
+        self.send(Input::Close)
+    }
+
+    /// 映しているウィンドウの大きさを `width`×`height` 画素にするようアプリに頼む（[`Capabilities::resize`] が
+    /// 無ければ何もしない）。変われば、その大きさの画像が届く。
+    pub fn resize(&self, width: u32, height: u32) -> Result<(), Error> {
+        self.send(Input::Resize(width, height))
+    }
+
+    /// 映しているウィンドウが、文字を入力する欄にフォーカスを置いている（分かる場合だけ。Linux の nyaw の中の
+    /// コンポジタで、text-input-v3 に対応したアプリ）。
+    pub fn typing(&self) -> bool {
+        self.typing.load(Ordering::Acquire)
     }
 
     fn send(&self, input: Input) -> Result<(), Error> {
@@ -1138,6 +1215,16 @@ mod tests {
         assert!(!app(Some("spotify.exe")).owns(&window("Spotify", "chrome.exe", 1)));
         assert!(app(None).owns(&window("Spotify Premium", "store.exe", 1)));
         assert!(!app(None).owns(&mock::source("Spotify", SourceKind::Screen)));
+        // Linux の app_id が `.desktop` のファイル名（ID）で、`StartupWMClass` と違うアプリ。
+        let kate = InstalledApp {
+            name: "Kate".into(),
+            id: "org.kde.kate".into(),
+            exe: Some("kate".into()),
+            icon: None,
+        };
+        assert!(kate.owns(&window("Untitled", "org.kde.kate", 1)));
+        assert!(kate.owns(&window("Untitled", "kate", 1)));
+        assert!(!kate.owns(&window("Kate", "org.kde.kwrite", 1)));
     }
 
     #[test]

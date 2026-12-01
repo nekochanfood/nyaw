@@ -6,6 +6,11 @@ use super::*;
 const LAUNCH_WAIT: Duration = Duration::from_secs(20);
 /// 起動済みアプリのウィンドウをポーリングする間隔。
 const LAUNCH_POLL: Duration = Duration::from_millis(500);
+/// 映していたウィンドウが閉じてから、同じアプリが出し直したウィンドウを待つ時間。過ぎたらパネルを閉じる。X11 のアプリは
+/// ウィンドウを作り直すことがあり、作り直したウィンドウは同じパネルで映し直す。
+const REOPEN_WAIT: Duration = Duration::from_secs(2);
+/// 文字入力欄からフォーカスが外れてから、自動で出した仮想キーボードを閉じるまでの時間（欄を移る間に閉じないように）。
+const KEYBOARD_LINGER: Duration = Duration::from_millis(600);
 
 /// 配信を映すパネル。画像はカーネルが直接送るため、描画するのは開始前・終了後の状態と、起動済みアプリのウィンドウ
 /// 待機中（[`launch_spec`]）のみ。配信元ウィンドウがクローズされるとパネルもクローズする。
@@ -20,6 +25,12 @@ pub(crate) struct Mirror {
     /// 配信の再接続先を探索中（状態書き戻しごとの重複実行を防止）。
     ending: bool,
     watch_generation: u64,
+    /// ウィンドウの最小化でバーにしまった（`true` は、隠れたのを見た）。隠れたのを見てから出したら、配信を始め直す
+    /// （ウィンドウを戻す）。隠す指示が反映される前に出たとみなさないよう、隠れたのを見るまで待つ。
+    minimized: Option<bool>,
+    /// 映しているウィンドウが文字入力欄にフォーカスを置いている（最後に見た値）と、それで仮想キーボードを出したか。
+    typing: bool,
+    auto_keyboard: bool,
 }
 
 /// 起動済みアプリのウィンドウ待機状態。
@@ -47,8 +58,18 @@ impl Mirror {
             dashboard,
             ending: false,
             watch_generation: 0,
+            minimized: None,
+            typing: false,
+            auto_keyboard: false,
         };
-        if this.waiting.is_some() {
+        if let Some(waiting) = &this.waiting {
+            // nyaw の中のコンポジタに出たウィンドウは、ダッシュボードの見張り（[`windows_opened`]）が渡す。
+            expect_window(
+                panel,
+                Expected::App(waiting.app.clone()),
+                cx.weak_entity(),
+                cx,
+            );
             this.wait_for_window(cx);
         } else {
             this.watch_successor(cx);
@@ -56,13 +77,34 @@ impl Mirror {
         this
     }
 
-    /// ソースが変更されたら配信を再接続する。OS 側の最小化はダッシュボードの格納動作と連動しない。
+    /// 配信の状態に合わせる。映していたウィンドウが閉じたらパネルを閉じ（同じアプリがすぐ出し直したウィンドウは映し
+    /// 直す）、最小化されたらバーにしまう（出したら配信を始め直してウィンドウを戻す）。文字入力欄にフォーカスが来たら
+    /// 仮想キーボードを出す。
     fn follow_status(&mut self, cx: &mut Context<Self>) {
-        let status = cx
+        let Some((status, hidden, typing)) = cx
             .global::<PanelControl>()
             .panels
             .get(&self.panel)
-            .and_then(|p| p.status.desktop.clone());
+            .filter(|p| !p.status.closed)
+            .map(|p| {
+                (
+                    p.status.desktop.clone(),
+                    p.status.hidden,
+                    p.status.desktop_typing,
+                )
+            })
+        else {
+            return;
+        };
+        self.follow_typing(typing && !hidden, cx);
+        match self.minimized {
+            Some(false) if hidden => self.minimized = Some(true),
+            Some(true) if !hidden && status == Some(Status::Minimized) => {
+                self.retry(cx);
+                return;
+            }
+            _ => {}
+        }
         if matches!(
             status,
             Some(Status::Starting | Status::Permission | Status::Streaming)
@@ -73,27 +115,96 @@ impl Mirror {
         if self.ending {
             return;
         }
+        let window = self
+            .source
+            .as_ref()
+            .is_some_and(|s| s.kind == SourceKind::Window);
         match status {
             Some(Status::Minimized) => {
                 self.ending = true;
                 self.watch_generation += 1;
+                // デスクトップのタスクバーと同じく、ダッシュボードのバーにしまう。
+                if let Some(dashboard) = self.dashboard.clone() {
+                    self.minimized = Some(false);
+                    let panel = self.panel;
+                    let _ = dashboard.update(cx, |d, cx| d.minimize(panel, cx));
+                }
                 ui::notify(self.panel, cx);
             }
-            Some(Status::Closed | Status::Failed(_))
-                if self
-                    .source
-                    .as_ref()
-                    .is_some_and(|s| s.kind == SourceKind::Window) =>
-            {
+            Some(Status::Closed | Status::Failed(_)) if window => {
                 self.ending = true;
                 ui::notify(self.panel, cx);
+                let gone = match &status {
+                    Some(Status::Failed(error)) => {
+                        error.reason() == kernel::desktop::Reason::WindowUnavailable
+                    }
+                    _ => true,
+                };
+                if gone && self.source.as_ref().is_some_and(Source::concrete) {
+                    self.close_unless_reopened(cx);
+                }
                 self.watch_successor(cx);
             }
             _ => {}
         }
     }
 
-    fn restart(&mut self, source: Source, cx: &mut Context<Self>) {
+    /// 文字入力欄にフォーカスが来たら仮想キーボードを出し、外れたら（自動で出したものだけ）閉じる。利用者が閉じた
+    /// キーボードは、次にフォーカスが来るまで出さない。
+    fn follow_typing(&mut self, typing: bool, cx: &mut Context<Self>) {
+        if typing == self.typing {
+            return;
+        }
+        self.typing = typing;
+        let panel = self.panel;
+        if typing {
+            if !ui::keyboard::keyboard_visible(panel, cx) {
+                self.auto_keyboard = true;
+                cx.defer(move |cx| {
+                    ui::keyboard::toggle_os_keyboard(panel, cx);
+                });
+            }
+            return;
+        }
+        if !std::mem::take(&mut self.auto_keyboard) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(KEYBOARD_LINGER).await;
+            let _ = this.update(cx, |m, cx| {
+                if !m.typing && ui::keyboard::keyboard_visible(panel, cx) {
+                    ui::keyboard::toggle_os_keyboard(panel, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// 映していたウィンドウが閉じた。同じアプリが [`REOPEN_WAIT`] の間にウィンドウを出し直せば、それを映す
+    /// （[`windows_opened`]）。出さなければパネルを閉じる。
+    fn close_unless_reopened(&mut self, cx: &mut Context<Self>) {
+        let Some(old) = self.source.clone() else {
+            return;
+        };
+        self.watch_generation += 1;
+        let generation = self.watch_generation;
+        expect_window(self.panel, Expected::Reopen(old), cx.weak_entity(), cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REOPEN_WAIT).await;
+            let _ = this.update(cx, |m, cx| {
+                if m.ending && m.watch_generation == generation {
+                    forget_expected(m.panel, cx);
+                    commands(m.panel, [PanelCommand::Close], cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn restart(&mut self, source: Source, cx: &mut Context<Self>) {
+        self.watch_generation += 1;
+        self.minimized = None;
+        forget_expected(self.panel, cx);
         self.source = Some(source.clone());
         if let Some(mirrors) = cx.try_global::<Mirrors>() {
             let mut mirrors = mirrors.0.clone();
@@ -116,7 +227,12 @@ impl Mirror {
     }
 
     /// 起動直後にメインウィンドウが別ウィンドウへ遷移するアプリを追跡する。既存の他ウィンドウは候補としない。
+    /// 後継を探す価値のないウィンドウ（[`kernel::desktop::Capabilities::successor`]。nyaw の中のコンポジタのもの）は
+    /// 追わない（同じアプリの別のウィンドウを後継と取り違える）。
     fn watch_successor(&mut self, cx: &mut Context<Self>) {
+        if !kernel::desktop::capabilities().successor {
+            return;
+        }
         let Some(source) = self
             .source
             .clone()
@@ -222,7 +338,12 @@ impl Mirror {
 
     /// 待機中のウィンドウ `source` が出現した: このパネルで配信を開始し、ダッシュボードに配信ボタンを追加する。
     pub(crate) fn found(&mut self, source: Source, cx: &mut Context<Self>) {
-        let icon = self.waiting.take().and_then(|w| w.icon);
+        // ダッシュボードの見張りとポーリングの両方が見つけることがある。先に見つけたほうだけを使う。
+        let Some(waiting) = self.waiting.take() else {
+            return;
+        };
+        forget_expected(self.panel, cx);
+        let icon = waiting.icon;
         self.source = Some(source.clone());
         start_mirror(self.panel, source, icon, self.dashboard.clone(), false, cx);
         ui::notify(self.panel, cx);
@@ -306,6 +427,14 @@ pub(crate) fn launch_spec(
         if docked {
             ui::dock(panel, cx);
         }
+        // 起動を押した時点でバーにボタンを出す（ウィンドウが出るまで待たない）。
+        if let Some(dashboard) = &dashboard {
+            let name = SharedString::from(app.name.clone());
+            let icon = icon.clone();
+            let _ = dashboard.update(cx, |d, cx| {
+                d.add_stream(panel, SourceKind::Window, name, icon, false, cx)
+            });
+        }
         let waiting = Waiting {
             app,
             icon,
@@ -319,8 +448,7 @@ pub(crate) fn launch_spec(
     } else {
         spec
     };
-    let spec = spec
-        .sized(SIZE_M, RES_PX)
+    let spec = window_controls(spec.sized(SIZE_M, RES_PX))
         .titled_text(title)
         .dockable()
         .with_os_keyboard();
@@ -349,6 +477,21 @@ pub(crate) fn mirror_of(source: &Source, cx: &App) -> Option<(PanelId, bool)> {
             s.same_target(source) && !panels.get(id).is_some_and(|p| p.status.closed)
         })
         .map(|&(_, id, resident)| (id, resident))
+}
+
+/// `source` と同じアプリのウィンドウを配信している、閉じていないパネル。
+pub(crate) fn mirror_of_app(source: &Source, cx: &App) -> Option<PanelId> {
+    let panels = &cx.try_global::<PanelControl>()?.panels;
+    cx.try_global::<Mirrors>()?
+        .0
+        .iter()
+        .rev()
+        .find(|(s, id, _)| {
+            source.app.is_some()
+                && s.app == source.app
+                && !panels.get(id).is_some_and(|p| p.status.closed)
+        })
+        .map(|&(_, id, _)| id)
 }
 
 /// `source` を配信するパネルの起動仕様。`docked` ならランチャーと入れ替わりにドッキングし、
@@ -402,12 +545,95 @@ pub(crate) fn mirror_spec(
         // 配信中のデスクトップ・ウィンドウへ入力できるよう、ナビゲーションバーの左端に OS キーボードのトグルを表示する。
         .with_os_keyboard();
     match stash {
-        Some(dashboard) if source_kind == SourceKind::Window => {
-            spec.source_minimizable(move |id, cx| {
+        Some(dashboard) if source_kind == SourceKind::Window => window_controls(spec)
+            .source_minimizable(move |id, cx| {
                 let _ = dashboard.update(cx, |d, cx| d.minimize(id, cx));
-            })
-        }
+            }),
         _ => spec,
+    }
+}
+
+/// ウィンドウの配信の操作: 閉じるボタンでウィンドウを閉じ（[`PanelSpec::closes_source`]）、角でパネルの大きさを
+/// 変えるとウィンドウの大きさも変える（[`PanelCommand::CornerResize`]）。OS が対応している場合だけ。
+fn window_controls(spec: PanelSpec) -> PanelSpec {
+    let capabilities = kernel::desktop::capabilities();
+    let spec = if capabilities.close {
+        spec.closes_source()
+    } else {
+        spec
+    };
+    if capabilities.resize {
+        spec.corner_resize(WINDOW_MIN_PX, WINDOW_MAX_PX)
+    } else {
+        spec
+    }
+}
+
+/// 角で変えられるウィンドウの大きさ（画素）。
+const WINDOW_MIN_PX: (u32, u32) = (320, 240);
+const WINDOW_MAX_PX: (u32, u32) = (3840, 2160);
+
+/// ウィンドウを待っている配信パネル（[`expect_window`]）。nyaw の中のコンポジタに出たウィンドウを、ダッシュボードの
+/// 見張りが新しいパネルより先に渡す。
+#[derive(Default)]
+pub(crate) struct Expecting(Vec<(PanelId, Expected, WeakEntity<Mirror>)>);
+
+impl gpui::Global for Expecting {}
+
+/// 待っているウィンドウ。
+#[derive(Clone)]
+pub(crate) enum Expected {
+    /// 起動したアプリの最初のウィンドウ（[`launch_spec`]）。
+    App(InstalledApp),
+    /// 閉じたウィンドウ（これ）と同じアプリが出し直したウィンドウ（[`Mirror::close_unless_reopened`]）。
+    Reopen(Source),
+}
+
+impl Expected {
+    fn matches(&self, source: &Source) -> bool {
+        match self {
+            Self::App(app) => app.owns(source),
+            Self::Reopen(old) => {
+                source.kind == SourceKind::Window && old.app.is_some() && old.app == source.app
+            }
+        }
+    }
+}
+
+fn expect_window(panel: PanelId, expected: Expected, mirror: WeakEntity<Mirror>, cx: &mut App) {
+    let list = &mut cx.default_global::<Expecting>().0;
+    list.retain(|(p, _, _)| *p != panel);
+    list.push((panel, expected, mirror));
+}
+
+fn forget_expected(panel: PanelId, cx: &mut App) {
+    if let Some(list) = cx.try_global::<Expecting>()
+        && list.0.iter().any(|(p, _, _)| *p == panel)
+    {
+        cx.global_mut::<Expecting>()
+            .0
+            .retain(|(p, _, _)| *p != panel);
+    }
+}
+
+/// `source` を待っているパネルがあれば、そこで映す（渡したら `true`）。先に待ち始めたパネルから順に渡す。
+pub(crate) fn hand_to_expecting(source: &Source, cx: &mut App) -> bool {
+    loop {
+        let Some(at) = cx
+            .try_global::<Expecting>()
+            .and_then(|e| e.0.iter().position(|(_, x, _)| x.matches(source)))
+        else {
+            return false;
+        };
+        let (_, expected, mirror) = cx.global_mut::<Expecting>().0.remove(at);
+        let source = source.clone();
+        let handed = mirror.update(cx, |m, cx| match expected {
+            Expected::App(_) => m.found(source, cx),
+            Expected::Reopen(_) => m.restart(source, cx),
+        });
+        if handed.is_ok() {
+            return true;
+        }
     }
 }
 

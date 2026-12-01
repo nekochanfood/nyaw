@@ -25,6 +25,7 @@ pub struct Controller {
     min_interval: Arc<AtomicU64>,
     cursor: Arc<Mutex<Option<Arc<Cursor>>>>,
     popups: Arc<Mutex<Arc<[Popup]>>>,
+    typing: Arc<AtomicBool>,
 }
 
 pub fn stream() -> (Stream, Controller) {
@@ -44,6 +45,7 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
     let min_interval = Arc::new(AtomicU64::new(0));
     let cursor = Arc::new(Mutex::new(None));
     let popups = Arc::new(Mutex::new(Arc::from([])));
+    let typing = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::sync_channel(64);
     (
         Stream {
@@ -56,6 +58,7 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
             cursor: cursor.clone(),
             pointer: Arc::new(Mutex::new(None)),
             popups: popups.clone(),
+            typing: typing.clone(),
             window,
         },
         Controller {
@@ -67,6 +70,7 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
             min_interval,
             cursor,
             popups,
+            typing,
         },
     )
 }
@@ -120,6 +124,27 @@ impl Controller {
             .try_iter()
             .filter(|input| matches!(input, Input::Focus))
             .count()
+    }
+    /// 文字を入力する欄にフォーカスが移った・外れたことを通知する（[`Stream::typing`]）。
+    pub fn set_typing(&self, typing: bool) {
+        self.typing.store(typing, Ordering::Release);
+    }
+    /// 閉じるよう頼まれた回数（[`Stream::close`]）。
+    pub fn closes(&self) -> usize {
+        self.input
+            .try_iter()
+            .filter(|input| matches!(input, Input::Close))
+            .count()
+    }
+    /// 頼まれた大きさ（[`Stream::resize`]）。
+    pub fn resizes(&self) -> Vec<(u32, u32)> {
+        self.input
+            .try_iter()
+            .filter_map(|input| match input {
+                Input::Resize(w, h) => Some((w, h)),
+                _ => None,
+            })
+            .collect()
     }
     pub fn minimizes(&self) -> usize {
         self.input

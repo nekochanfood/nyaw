@@ -23,7 +23,7 @@ use smithay::{
         RendererSurfaceStateUserData, on_commit_buffer_handler, with_renderer_surface_state,
     },
     delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
-    delegate_text_input_manager, delegate_viewporter, delegate_virtual_keyboard_manager,
+    delegate_viewporter, delegate_virtual_keyboard_manager, delegate_xdg_decoration,
     delegate_xdg_shell,
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window,
@@ -40,7 +40,14 @@ use smithay::{
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
         calloop::{EventLoop, Interest, Mode as IoMode, PostAction, channel, generic::Generic},
-        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_protocols::wp::text_input::zv3::server::{
+            zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+            zwp_text_input_v3::{self, ZwpTextInputV3},
+        },
+        wayland_protocols::xdg::{
+            decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode,
+            shell::server::xdg_toplevel,
+        },
         wayland_protocols_misc::zwp_input_method_v2::server::{
             zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2,
             zwp_input_method_manager_v2::ZwpInputMethodManagerV2,
@@ -64,7 +71,7 @@ use smithay::{
         input_method::{
             INPUT_POPUP_SURFACE_ROLE, InputMethodHandler, InputMethodKeyboardUserData,
             InputMethodManagerGlobalData, InputMethodManagerState, InputMethodPopupSurfaceUserData,
-            InputMethodUserData, PopupSurface as ImePopup,
+            InputMethodSeat, InputMethodUserData, PopupSurface as ImePopup,
         },
         output::{OutputHandler, OutputManagerState},
         selection::{
@@ -78,10 +85,11 @@ use smithay::{
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
             XdgToplevelSurfaceData,
+            decoration::{XdgDecorationHandler, XdgDecorationState},
         },
         shm::{self, ShmHandler, ShmState},
         socket::ListeningSocketSource,
-        text_input::{TextInputManagerState, TextInputSeat},
+        text_input::{TextInputManagerState, TextInputSeat, TextInputUserData},
         viewporter::ViewporterState,
         virtual_keyboard::VirtualKeyboardManagerState,
     },
@@ -123,6 +131,20 @@ enum Command {
     },
     /// フォーカスを外す（ホストの画面を操作した）。
     Blur,
+    /// 最小化を頼んだ `window` を戻す（[`State::restore`]）。
+    Restore {
+        window: u64,
+    },
+    /// `window` を閉じるようアプリに頼む（xdg_toplevel.close）。保存の確認などで閉じないこともある。
+    Close {
+        window: u64,
+    },
+    /// `window` の大きさ（論理画素）を変えるようアプリに頼む。
+    Resize {
+        window: u64,
+        width: i32,
+        height: i32,
+    },
     Keys(Vec<KeyEvent>),
     Text(String),
     /// アプリがコピーした（`n` 回目の選択）。中身を読んでホストのクリップボードに置く。
@@ -157,6 +179,10 @@ struct Shared {
     pointed: AtomicU64,
     /// アプリが指定したカーソル（隠していれば `None`）。
     cursor: Mutex<Option<Arc<Cursor>>>,
+    /// 文字入力欄（text-input-v3）を有効にしている、フォーカスのあるウィンドウ（無ければ 0）。
+    typing: AtomicU64,
+    /// 取得元の一覧が変わった回数（[`generation`]）。
+    generation: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -175,6 +201,8 @@ struct View {
     /// 手前に出ているメニュー（手前のものから順に）。
     popups: Mutex<Vec<Popup>>,
     closed: AtomicBool,
+    /// アプリが最小化を頼んだ（xdg_toplevel.set_minimized）。配信を始め直すと戻す。
+    minimized: AtomicBool,
 }
 
 pub(crate) struct Handle {
@@ -269,6 +297,12 @@ pub(super) fn sources() -> Vec<Source> {
         .collect()
 }
 
+/// 取得元の一覧（ウィンドウの出入り、タイトル）が変わった回数。始まっていなければ 0。上位層は、これが変わったときだけ
+/// 一覧を取り直す。
+pub(super) fn generation() -> u64 {
+    running().map_or(0, |h| h.shared.generation.load(Ordering::Acquire))
+}
+
 /// キーボードのフォーカスがあるウィンドウ。
 pub(super) fn focused() -> Option<u64> {
     let id = running()?.shared.focused.load(Ordering::Acquire);
@@ -315,6 +349,11 @@ impl Capture {
             .find(|w| w.id == window)
             .map(|w| w.view.clone())
             .ok_or_else(|| Error(crate::failure::WINDOW_HIDDEN.into()))?;
+        // 最小化したウィンドウは、配信を始め直すと戻す（[`Session::minimized`]）。フラグはここで下ろし、ワーカーが
+        // 始めてすぐ最小化を報告しないようにする。
+        if view.minimized.swap(false, Ordering::AcqRel) {
+            handle.send(Command::Restore { window })?;
+        }
         let id = handle.subscribers.fetch_add(1, Ordering::Relaxed);
         handle.send(Command::Subscribe { window, id, wake })?;
         Ok(Self {
@@ -376,8 +415,31 @@ impl Session for Capture {
         })
     }
 
+    fn close(&mut self) -> Result<(), Error> {
+        self.handle.send(Command::Close {
+            window: self.window,
+        })
+    }
+
+    fn resize(&mut self, width: u32, height: u32) -> Result<(), Error> {
+        let size = |v: u32| i32::try_from(v.clamp(1, 16384)).unwrap_or(1);
+        self.handle.send(Command::Resize {
+            window: self.window,
+            width: size(width),
+            height: size(height),
+        })
+    }
+
+    fn minimized(&self) -> bool {
+        self.view.minimized.load(Ordering::Acquire)
+    }
+
     fn closed(&self) -> bool {
         self.view.closed.load(Ordering::Acquire)
+    }
+
+    fn typing(&self) -> bool {
+        self.handle.shared.typing.load(Ordering::Acquire) == self.window
     }
 
     fn cursor(&mut self) -> Option<Arc<Cursor>> {
@@ -426,6 +488,8 @@ fn start() -> Result<Handle, String> {
         focused: AtomicU64::new(0),
         pointed: AtomicU64::new(0),
         cursor: Mutex::new(None),
+        typing: AtomicU64::new(0),
+        generation: AtomicU64::new(0),
     });
     let state_shared = shared.clone();
     thread::Builder::new()
@@ -444,6 +508,7 @@ fn start() -> Result<Handle, String> {
             let (event_loop, state) = &mut event_loop;
             let result = event_loop.run(None, state, |state| {
                 state.popups.cleanup();
+                state.update_typing();
                 let _ = state.display.flush_clients();
             });
             if let Err(error) = result {
@@ -708,6 +773,7 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
     let state = State {
         compositor: CompositorState::new::<State>(&dh),
         xdg_shell: XdgShellState::new::<State>(&dh),
+        _decoration: XdgDecorationState::new::<State>(&dh),
         shm: ShmState::new::<State>(&dh, vec![]),
         _outputs: OutputManagerState::new_with_xdg_output::<State>(&dh),
         _viewporter: ViewporterState::new::<State>(&dh),
@@ -721,6 +787,7 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
         popups: PopupManager::default(),
         windows: Vec::new(),
         next_id: FIRST_ID,
+        pointed: None,
         shared,
         display: dh.clone(),
         started: Instant::now(),
@@ -729,6 +796,7 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
         _virtual_keyboard: VirtualKeyboardManagerState::new::<State, _>(&dh, ime),
         ime_popup: None,
         preedit: (false, None),
+        text_fields: Vec::new(),
         base_keymap: None,
         extra_chars: Vec::new(),
         host_clipboard: super::clipboard::available(),
@@ -767,11 +835,15 @@ struct Managed {
     dirty: bool,
     /// 取得元の一覧に載せたタイトルと app_id（[`listing`]）。
     listed: Option<(String, String)>,
+    /// 親のウィンドウ（xdg_toplevel.set_parent。ダイアログなど）。親のあるウィンドウは一覧に載せず、親の配信に
+    /// メニューと同じく重ねて映す（[`State::dialogs`]）。
+    parent: Option<u64>,
 }
 
 pub(crate) struct State {
     compositor: CompositorState,
     xdg_shell: XdgShellState,
+    _decoration: XdgDecorationState,
     shm: ShmState,
     _outputs: OutputManagerState,
     /// xwayland-satellite が要る。
@@ -788,6 +860,8 @@ pub(crate) struct State {
     popups: PopupManager,
     windows: Vec<Managed>,
     next_id: u64,
+    /// ポインタが指しているウィンドウ（ダイアログを含む）と、指しているのがメニューか。
+    pointed: Option<(u64, bool)>,
     shared: Arc<Shared>,
     display: DisplayHandle,
     started: Instant,
@@ -799,6 +873,9 @@ pub(crate) struct State {
     ime_popup: Option<ImePopup>,
     /// IME が変換中の文字列を出している（確定済みの値と、次の確定で反映する値）。
     preedit: (bool, Option<bool>),
+    /// アプリの文字入力欄（text-input-v3）と、有効にしたか（次の commit で反映する値と、反映した値）。smithay は
+    /// IME がつながっていないと有効化を捨てるので、仮想キーボードを出すために自前でも記録する（[`State::update_typing`]）。
+    text_fields: Vec<(ZwpTextInputV3, Option<bool>, bool)>,
     /// 文字を足す前の配列（最初に文字列を送るときに覚える）。
     base_keymap: Option<String>,
     /// 配列の空いたキーに足した文字（[`super::keyboard::extend_keymap`]）。
@@ -819,6 +896,99 @@ impl State {
         self.windows.iter_mut().find(|w| w.id == id)
     }
 
+    /// `id` の親をたどった、親の無いウィンドウ（親が閉じていれば、そこで止める）。
+    fn root_of(&self, mut id: u64) -> u64 {
+        // 親子が輪になっていても止まるよう、ウィンドウの数だけたどる。
+        for _ in 0..self.windows.len() {
+            match self
+                .windows
+                .iter()
+                .find(|w| w.id == id)
+                .and_then(|w| w.parent)
+                .filter(|p| self.windows.iter().any(|w| w.id == *p))
+            {
+                Some(parent) => id = parent,
+                None => break,
+            }
+        }
+        id
+    }
+
+    /// `root` の上に重ねて映すダイアログ（`root` を親にたどれるウィンドウ。開いた順）と、`root` の範囲の左上からの
+    /// 位置。ダイアログは `root` の範囲の中央に置く（Wayland のアプリは自分の位置を決められない）。
+    fn dialogs(&self, root: u64) -> Vec<(Window, Point<i32, Logical>)> {
+        let Some(size) = self
+            .windows
+            .iter()
+            .find(|w| w.id == root)
+            .map(|w| w.window.geometry().size)
+        else {
+            return Vec::new();
+        };
+        self.windows
+            .iter()
+            .filter(|w| w.id != root && w.parent.is_some() && self.root_of(w.id) == root)
+            .filter(|w| w.window.toplevel().is_some_and(|t| mapped(t.wl_surface())))
+            .map(|w| {
+                let own = w.window.geometry().size;
+                let at = Point::from(((size.w - own.w) / 2, (size.h - own.h) / 2));
+                (w.window.clone(), at)
+            })
+            .collect()
+    }
+
+    /// `root` を操作するときに入力を受けるウィンドウ（いちばん手前のダイアログ。無ければ `root`）。
+    fn front(&self, root: u64) -> u64 {
+        self.windows
+            .iter()
+            .rev()
+            .find(|w| {
+                w.id != root
+                    && w.parent.is_some()
+                    && self.root_of(w.id) == root
+                    && w.window.toplevel().is_some_and(|t| mapped(t.wl_surface()))
+            })
+            .map_or(root, |w| w.id)
+    }
+
+    /// 最小化を頼んだウィンドウを戻す。xdg-shell には最小化の状態が無いので、アプリは自分で最小化したつもりのまま
+    /// 描画を止めていることがある（Qt）。configure を送ると、アプリは送った状態（最小化を含まない）に合わせ直す。
+    fn restore(&mut self, id: u64) {
+        let Some(w) = self.window(id) else {
+            return;
+        };
+        if let Some(toplevel) = w.window.toplevel()
+            && toplevel.is_initial_configure_sent()
+        {
+            toplevel.send_configure();
+        }
+    }
+
+    /// 文字入力欄（text-input-v3）を有効にしている、キーボードのフォーカスのあるウィンドウを、配信が読めるように
+    /// する（仮想キーボードを出す）。
+    fn update_typing(&self) {
+        let surface = self.keyboard.current_focus().filter(|focus| {
+            self.text_fields
+                .iter()
+                .any(|(field, _, on)| *on && field.id().same_client_as(&focus.id()))
+        });
+        let id = surface
+            .map(|s| {
+                let mut root = s;
+                while let Some(parent) = get_parent(&root) {
+                    root = parent;
+                }
+                root
+            })
+            .and_then(|root| {
+                self.windows
+                    .iter()
+                    .find(|w| w.window.toplevel().is_some_and(|t| *t.wl_surface() == root))
+            })
+            .map_or(0, |w| self.root_of(w.id));
+        self.shared.typing.store(id, Ordering::Release);
+    }
+
     fn command(&mut self, command: Command) {
         match command {
             Command::Subscribe { window, id, wake } => {
@@ -835,8 +1005,32 @@ impl State {
             }
             Command::Presented { window } => self.present(window),
             Command::Pointer { window, event } => self.pointer(window, event),
-            Command::Focus { window } => self.focus(Some(window)),
+            Command::Focus { window } => self.focus(Some(self.front(window))),
+            Command::Restore { window } => self.restore(window),
             Command::Blur => self.focus(None),
+            Command::Close { window } => {
+                if let Some(toplevel) = self
+                    .window(window)
+                    .and_then(|w| w.window.toplevel().cloned())
+                {
+                    toplevel.send_close();
+                }
+            }
+            Command::Resize {
+                window,
+                width,
+                height,
+            } => {
+                if let Some(toplevel) = self
+                    .window(window)
+                    .and_then(|w| w.window.toplevel().cloned())
+                {
+                    toplevel.with_pending_state(|s| s.size = Some((width, height).into()));
+                    if toplevel.is_initial_configure_sent() {
+                        toplevel.send_pending_configure();
+                    }
+                }
+            }
             Command::Keys(keys) => self.keys(&keys),
             Command::Text(text) => self.text(&text),
             Command::CopyToHost(n) => self.copy_to_host(n),
@@ -929,36 +1123,47 @@ impl State {
         while let Some(p) = get_parent(&root) {
             root = p;
         }
-        if let Some(id) = self
-            .windows
-            .iter()
-            .find(|w| w.window.toplevel().is_some_and(|t| *t.wl_surface() == root))
-            .map(|w| w.id)
-        {
+        if let Some(id) = self.managed_by_surface(&root) {
             self.redrawn(id);
         }
     }
 
-    /// 配信が画像を取り込んだ（か、配信が始まった）。描き直しがあれば画像にし、アプリに次の描画を許す。
+    /// 最上位の面が `root` のウィンドウ。
+    fn managed_by_surface(&self, root: &WlSurface) -> Option<u64> {
+        self.windows
+            .iter()
+            .find(|w| w.window.toplevel().is_some_and(|t| t.wl_surface() == root))
+            .map(|w| w.id)
+    }
+
+    /// 配信が画像を取り込んだ（か、配信が始まった）。描き直しがあれば画像にし、アプリに次の描画を許す（重ねて
+    /// 映すダイアログにも）。
     fn present(&mut self, id: u64) {
         let time = Duration::from_millis(self.time().into());
         let output = self.output.clone();
+        let dialogs = self.dialogs(id);
+        let ime = self.ime_popup.clone();
         let Some(w) = self.windows.iter_mut().find(|w| w.id == id) else {
             return;
         };
         if w.dirty && !w.subscribers.is_empty() {
             w.dirty = false;
-            w.publish_frame(self.ime_popup.as_ref());
+            w.publish_frame(&dialogs, ime.as_ref());
         }
-        w.window
-            .send_frame(&output, time, Some(Duration::ZERO), |_, _| {
+        let windows = std::iter::once(&w.window).chain(dialogs.iter().map(|(d, _)| d));
+        for window in windows {
+            window.send_frame(&output, time, Some(Duration::ZERO), |_, _| {
                 Some(output.clone())
             });
+        }
     }
 
-    /// 描き直した `id` のウィンドウ。配信が画像を待っていれば（前の画像を取り込み済みなら）すぐ画像にする。
+    /// 描き直した `id` のウィンドウ（ダイアログなら、重ねて映す親）。配信が画像を待っていれば（前の画像を取り込み
+    /// 済みなら）すぐ画像にする。
     fn redrawn(&mut self, id: u64) {
-        let ime = self.ime_popup.as_ref();
+        let id = self.root_of(id);
+        let dialogs = self.dialogs(id);
+        let ime = self.ime_popup.clone();
         let Some(w) = self.windows.iter_mut().find(|w| w.id == id) else {
             return;
         };
@@ -967,12 +1172,45 @@ impl State {
             return;
         }
         // メニューは小さいので、映像の取り込みを待たずに描き直す。
-        *w.view.popups.lock().unwrap() = render_popups(&w.window, ime);
+        *w.view.popups.lock().unwrap() = render_popups(&w.window, &dialogs, ime.as_ref());
         if w.view.frame.lock().unwrap().is_some() {
             return;
         }
         w.dirty = false;
-        w.publish_frame(ime);
+        w.publish_frame(&dialogs, ime.as_ref());
+    }
+
+    /// 配信の `id` のウィンドウの、範囲の左上からの位置 `at` にある面。手前のダイアログから順に探す。返すのは、面を
+    /// 持つウィンドウ、面とその左上の位置（`id` の面の座標）、面がメニュー（xdg_popup）か。
+    fn surface_at(
+        &self,
+        id: u64,
+        at: Point<f64, Logical>,
+    ) -> Option<(u64, WlSurface, Point<f64, Logical>, bool)> {
+        let root = self.windows.iter().find(|w| w.id == id)?;
+        let origin = root.window.geometry().loc;
+        let dialogs = self.dialogs(id);
+        let layers = dialogs
+            .iter()
+            .rev()
+            .map(|(d, offset)| (d, origin + *offset - d.geometry().loc))
+            .chain(std::iter::once((&root.window, Point::from((0, 0)))));
+        for (window, base) in layers {
+            let local = at + origin.to_f64() - base.to_f64();
+            if let Some((surface, place)) = window.surface_under(local, WindowSurfaceType::ALL) {
+                let owner = window
+                    .toplevel()
+                    .and_then(|t| self.managed_by_surface(t.wl_surface()))
+                    .unwrap_or(id);
+                let mut top = surface.clone();
+                while let Some(parent) = get_parent(&top) {
+                    top = parent;
+                }
+                let menu = get_role(&top) == Some(smithay::wayland::shell::xdg::XDG_POPUP_ROLE);
+                return Some((owner, surface, (base + place).to_f64(), menu));
+            }
+        }
+        None
     }
 
     fn pointer(&mut self, id: u64, event: PointerEvent) {
@@ -987,14 +1225,14 @@ impl State {
             PointerEvent::Motion(x, y) => {
                 self.shared.pointed.store(id, Ordering::Release);
                 let geometry = window.geometry();
-                let location = geometry.loc.to_f64()
-                    + Point::<f64, Logical>::from((
-                        position(x, geometry.size.w),
-                        position(y, geometry.size.h),
-                    ));
-                let focus = window
-                    .surface_under(location, WindowSurfaceType::ALL)
-                    .map(|(surface, at)| (surface, at.to_f64()));
+                let at = Point::<f64, Logical>::from((
+                    position(x, geometry.size.w),
+                    position(y, geometry.size.h),
+                ));
+                let location = geometry.loc.to_f64() + at;
+                let under = self.surface_at(id, at);
+                self.pointed = under.as_ref().map(|(owner, _, _, menu)| (*owner, *menu));
+                let focus = under.map(|(_, surface, place, _)| (surface, place));
                 pointer.motion(
                     self,
                     focus,
@@ -1006,8 +1244,13 @@ impl State {
                 );
             }
             PointerEvent::Press(button, down) => {
-                if down {
-                    self.focus(Some(id));
+                // 押した所のウィンドウ（ダイアログを含む）にフォーカスを移す。メニューを押したときは移さない
+                // （メニューのフォーカスを外すと、アプリはメニューを閉じることがある）。
+                match self.pointed {
+                    Some((_, true)) => {}
+                    Some((owner, false)) if down => self.focus(Some(owner)),
+                    _ if down => self.focus(Some(self.front(id))),
+                    _ => {}
                 }
                 pointer.button(
                     self,
@@ -1049,6 +1292,7 @@ impl State {
 
     /// キーボードのフォーカスを `id` のウィンドウに移す（`None` で外す）。フォーカスのあるウィンドウを前面にする
     /// （xdg_toplevel の activated）。
+    /// ダイアログにフォーカスがある間も、OS キーボードの入力先としては親（配信しているウィンドウ）を報告する。
     fn focus(&mut self, id: Option<u64>) {
         let surface = id
             .and_then(|id| self.windows.iter().find(|w| w.id == id))
@@ -1056,7 +1300,7 @@ impl State {
         let id = surface.as_ref().and(id);
         self.shared
             .focused
-            .store(id.unwrap_or(0), Ordering::Release);
+            .store(id.map_or(0, |id| self.root_of(id)), Ordering::Release);
         for w in &self.windows {
             if let Some(toplevel) = w.window.toplevel() {
                 let active = Some(w.id) == id;
@@ -1184,11 +1428,13 @@ impl State {
         }
     }
 
-    /// ウィンドウの一覧を、配信と取得元の一覧が読む形にする。
+    /// ウィンドウの一覧を、配信と取得元の一覧が読む形にする。ダイアログ（親のあるウィンドウ）は親の配信に重ねて
+    /// 映すので、載せない。
     fn publish(&self) {
-        let listed = self
+        let listed: Vec<Listed> = self
             .windows
             .iter()
+            .filter(|w| self.root_of(w.id) == w.id)
             .filter_map(|w| {
                 let (title, app_id) = w.listed.clone()?;
                 Some(Listed {
@@ -1199,7 +1445,16 @@ impl State {
                 })
             })
             .collect();
-        *self.shared.windows.lock().unwrap() = listed;
+        let mut shared = self.shared.windows.lock().unwrap();
+        let same = shared.len() == listed.len()
+            && shared
+                .iter()
+                .zip(&listed)
+                .all(|(a, b)| a.id == b.id && a.title == b.title && a.app_id == b.app_id);
+        *shared = listed;
+        if !same {
+            self.shared.generation.fetch_add(1, Ordering::AcqRel);
+        }
     }
 }
 
@@ -1241,11 +1496,11 @@ fn mapped(surface: &WlSurface) -> bool {
 }
 
 impl Managed {
-    /// 画像を作って配信に渡す。
-    fn publish_frame(&self, ime: Option<&ImePopup>) {
+    /// 画像を作って配信に渡す。`dialogs` は重ねて映すダイアログ（[`State::dialogs`]）。
+    fn publish_frame(&self, dialogs: &[(Window, Point<i32, Logical>)], ime: Option<&ImePopup>) {
         if let Some(frame) = render(&self.window) {
             *self.view.frame.lock().unwrap() = Some(frame);
-            *self.view.popups.lock().unwrap() = render_popups(&self.window, ime);
+            *self.view.popups.lock().unwrap() = render_popups(&self.window, dialogs, ime);
             for (_, wake) in &self.subscribers {
                 wake.wake();
             }
@@ -1260,9 +1515,17 @@ fn render(window: &Window) -> Option<Frame> {
     Frame::new(canvas.width, canvas.height, canvas.rgba).ok()
 }
 
-/// ウィンドウの手前に出ているメニュー（xdg_popup）と IME の変換候補の窓を、1 つずつ画像にする（手前のものから
-/// 順に）。位置と大きさは、ウィンドウの範囲の幅・高さを 1 とした値。
-fn render_popups(window: &Window, ime: Option<&ImePopup>) -> Vec<Popup> {
+/// 重ねて映す面と、その範囲（面の座標）を置く位置（ウィンドウの範囲の左上から）。
+type Part = (WlSurface, Point<i32, Logical>, Rectangle<i32, Logical>);
+
+/// ウィンドウの手前に出ているメニュー（xdg_popup）、ダイアログ（`dialogs`。[`State::dialogs`]）とそのメニュー、
+/// IME の変換候補の窓を、1 つずつ画像にする（手前のものから順に）。位置と大きさは、ウィンドウの範囲の幅・高さを 1 と
+/// した値。
+fn render_popups(
+    window: &Window,
+    dialogs: &[(Window, Point<i32, Logical>)],
+    ime: Option<&ImePopup>,
+) -> Vec<Popup> {
     let Some(root) = window.toplevel().map(|t| t.wl_surface().clone()) else {
         return Vec::new();
     };
@@ -1270,30 +1533,46 @@ fn render_popups(window: &Window, ime: Option<&ImePopup>) -> Vec<Popup> {
     if size.w <= 0 || size.h <= 0 {
         return Vec::new();
     }
+    // 重ねる面: ウィンドウ自身（左上は範囲の左上）と、ダイアログ（範囲の中の位置）。奥から順に。
+    let layers: Vec<(&Window, WlSurface, Point<i32, Logical>)> =
+        std::iter::once((window, root, Point::from((0, 0))))
+            .chain(
+                dialogs
+                    .iter()
+                    .filter_map(|(d, at)| Some((d, d.toplevel()?.wl_surface().clone(), *at))),
+            )
+            .collect();
+    let mut parts: Vec<Part> = Vec::new();
+    for (i, (layer, surface, at)) in layers.iter().enumerate() {
+        if i > 0 {
+            // ダイアログ自身。範囲（window geometry）を描く。
+            parts.push((surface.clone(), *at, layer.geometry()));
+        }
+        parts.extend(
+            PopupManager::popups_for_surface(surface)
+                .filter(|(popup, _)| popup.alive() && mapped(popup.wl_surface()))
+                .map(|(popup, location)| {
+                    // window geometry を指定しないメニューは、サーフェスの外接矩形をメニューの範囲とする。
+                    let geometry = Some(popup.geometry())
+                        .filter(|g| !g.is_empty())
+                        .unwrap_or_else(|| bbox_from_surface_tree(popup.wl_surface(), (0, 0)));
+                    (popup.wl_surface().clone(), *at + location, geometry)
+                }),
+        );
+    }
     // 変換候補の窓は、文字のカーソル（アプリが伝えた矩形）の真下に出す。
     // ponytail: 文字入力欄がサブサーフェスにある場合、その位置のずれは足さない（GTK、Qt、ブラウザーは最上位の面に描く）。
-    let ime = ime
-        .filter(|p| p.alive() && mapped(p.wl_surface()))
-        .filter(|p| p.get_parent().is_some_and(|parent| parent.surface == root))
-        .map(|p| {
-            let rect = p.text_input_rectangle();
-            let at = rect.loc + Point::from((0, rect.size.h)) - window.geometry().loc;
-            (p.wl_surface().clone(), at)
-        });
-    let xdg = PopupManager::popups_for_surface(&root)
-        .filter(|(popup, _)| popup.alive() && mapped(popup.wl_surface()))
-        .map(|(popup, location)| {
-            // window geometry を指定しないメニューは、サーフェスの外接矩形をメニューの範囲とする。
-            let geometry = Some(popup.geometry())
-                .filter(|g| !g.is_empty())
-                .unwrap_or_else(|| bbox_from_surface_tree(popup.wl_surface(), (0, 0)));
-            (popup.wl_surface().clone(), location, geometry)
-        });
-    let mut popups: Vec<Popup> = xdg
-        .chain(ime.map(|(surface, at)| {
-            let geometry = bbox_from_surface_tree(&surface, (0, 0));
-            (surface, at, geometry)
-        }))
+    if let Some(p) = ime.filter(|p| p.alive() && mapped(p.wl_surface()))
+        && let Some(parent) = p.get_parent()
+        && let Some((layer, _, at)) = layers.iter().find(|(_, s, _)| *s == parent.surface)
+    {
+        let rect = p.text_input_rectangle();
+        let place = *at + rect.loc + Point::from((0, rect.size.h)) - layer.geometry().loc;
+        let geometry = bbox_from_surface_tree(p.wl_surface(), (0, 0));
+        parts.push((p.wl_surface().clone(), place, geometry));
+    }
+    let mut popups: Vec<Popup> = parts
+        .into_iter()
         .filter_map(|(surface, location, geometry)| {
             let canvas = draw(&surface, geometry)?;
             let (w, h) = (f64::from(size.w), f64::from(size.h));
@@ -1490,11 +1769,18 @@ impl CompositorHandler for State {
         }
         // 一覧に載せる内容（描いたか、タイトル、app_id）が変わったときだけ、一覧を作り直す。
         let listed = listing(&window);
+        let focused = self.shared.focused.load(Ordering::Acquire);
         if let Some(w) = self.window(id)
             && w.listed != listed
         {
+            let shown = w.listed.is_none() && listed.is_some();
+            let dialog = w.parent.is_some();
             w.listed = listed;
             self.publish();
+            // 出たダイアログには、親にフォーカスがあればフォーカスを移す（デスクトップと同じく、すぐ操作できる）。
+            if shown && dialog && focused != 0 && self.root_of(id) == focused {
+                self.focus(Some(id));
+            }
         }
         self.redrawn(id);
     }
@@ -1505,10 +1791,14 @@ impl XdgShellHandler for State {
         &mut self.xdg_shell
     }
 
+    /// 新しいウィンドウは、配信の大きさの既定（[`DEFAULT_SIZE`]）で最大化した状態にする。ダイアログ（親を
+    /// 指定したウィンドウ）は、アプリが決めた大きさのままにする（[`Self::parent_changed`]）。
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         surface.with_pending_state(|state| {
             state.size = Some(DEFAULT_SIZE.into());
             state.states.set(xdg_toplevel::State::Maximized);
+            // 装飾は nyaw のナビゲーションバーが担う（[`XdgDecorationHandler`]）。
+            state.decoration_mode = Some(DecorationMode::ServerSide);
         });
         self.output.enter(surface.wl_surface());
         let id = self.next_id;
@@ -1520,11 +1810,78 @@ impl XdgShellHandler for State {
             subscribers: Vec::new(),
             dirty: false,
             listed: None,
+            parent: None,
         });
+    }
+
+    /// ダイアログ（親のあるウィンドウ）は一覧から外し、親の配信に重ねて映す。最大化をやめ、アプリが決めた大きさに
+    /// させる。親を外したウィンドウは、一覧に戻して最大化する。
+    fn parent_changed(&mut self, surface: ToplevelSurface) {
+        let parent = surface.parent().and_then(|p| self.managed_by_surface(&p));
+        let Some(id) = self.managed_by_surface(surface.wl_surface()) else {
+            return;
+        };
+        let old = self
+            .window(id)
+            .map(|w| std::mem::replace(&mut w.parent, parent));
+        if old == Some(parent) {
+            return;
+        }
+        surface.with_pending_state(|state| {
+            if parent.is_some() {
+                state.size = None;
+                state.states.unset(xdg_toplevel::State::Maximized);
+            } else {
+                state.size = Some(DEFAULT_SIZE.into());
+                state.states.set(xdg_toplevel::State::Maximized);
+            }
+        });
+        if surface.is_initial_configure_sent() {
+            surface.send_pending_configure();
+        }
+        self.publish();
+        for id in [old.flatten(), parent, Some(id)].into_iter().flatten() {
+            self.redrawn(id);
+        }
+    }
+
+    /// 最小化は nyaw が担う。配信に伝え（[`Session::minimized`]）、上位層がパネルをしまう。ダイアログの最小化は、
+    /// 重ねて映している親の最小化にする。
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        let Some(id) = self.managed_by_surface(surface.wl_surface()) else {
+            return;
+        };
+        let root = self.root_of(id);
+        if let Some(w) = self.windows.iter().find(|w| w.id == root) {
+            w.view.minimized.store(true, Ordering::Release);
+            for (_, wake) in &w.subscribers {
+                wake.wake();
+            }
+        }
+    }
+
+    /// ウィンドウの大きさはパネルの大きさで決める（最大化のまま）。configure で今の状態を伝え直す。
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         let gone = |w: &Managed| w.window.toplevel().is_some_and(|t| t == &surface);
+        // 閉じたダイアログの親（重ねて映していたもの）。
+        let owner = self
+            .windows
+            .iter()
+            .find(|w| gone(w))
+            .filter(|w| w.parent.is_some())
+            .map(|w| self.root_of(w.id));
         for w in self.windows.iter().filter(|w| gone(w)) {
             w.view.closed.store(true, Ordering::Release);
             for (_, wake) in &w.subscribers {
@@ -1540,6 +1897,13 @@ impl XdgShellHandler for State {
         self.windows.retain(|w| !gone(w));
         if closed.contains(&self.shared.focused.load(Ordering::Acquire)) {
             self.focus(None);
+        }
+        if let Some(owner) = owner {
+            // ダイアログを閉じたら、親（か、残っている手前のダイアログ）にフォーカスを戻す。
+            if self.shared.focused.load(Ordering::Acquire) == owner {
+                self.focus(Some(self.front(owner)));
+            }
+            self.redrawn(owner);
         }
         self.publish();
     }
@@ -1557,17 +1921,18 @@ impl XdgShellHandler for State {
     fn popup_destroyed(&mut self, surface: PopupSurface) {
         // 消えたポップアップを画像から除くため、持ち主のウィンドウを描き直す。
         if let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(surface))
-            && let Some(id) = self
-                .windows
-                .iter()
-                .find(|w| w.window.toplevel().is_some_and(|t| *t.wl_surface() == root))
-                .map(|w| w.id)
+            && let Some(id) = self.managed_by_surface(&root)
         {
             self.redrawn(id);
         }
     }
 
-    /// メニューの外を押したら閉じるよう、メニューにポインタとキーボードを預ける（xdg_popup.grab）。
+    /// メニューの外を押したら閉じるよう、メニューにポインタとキーボードを預ける（xdg_popup.grab）。メニューを開いた
+    /// 押下（`serial`）でポインタを押さえていなければ断る。キーボードは、IME が押さえていれば（文字入力欄に
+    /// フォーカスがある間、fcitx5 はキーボードを押さえ続ける）フォーカスだけをメニューへ移す。IME の grab は
+    /// フォーカスの移動を通すので、キーはメニューへ届く。IME の grab を置き換えると、IME にキーが届かなくなる。
+    /// それ以外の grab は置き換える。キーボードの grab が残っていることを理由に断ると、IME が押さえている間は
+    /// メニューを開けない（Kate や cmake-gui で、2 回目からメニューが出なかった）。
     fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
         let kind = PopupKind::Xdg(surface);
         let Ok(root) = find_popup_root_surface(&kind) else {
@@ -1580,14 +1945,14 @@ impl XdgShellHandler for State {
         let keyboard = self.keyboard.clone();
         let pointer = self.pointer.clone();
         let previous = grab.previous_serial().unwrap_or(serial);
-        if keyboard.is_grabbed() && !(keyboard.has_grab(serial) || keyboard.has_grab(previous))
-            || pointer.is_grabbed() && !(pointer.has_grab(serial) || pointer.has_grab(previous))
-        {
+        if pointer.is_grabbed() && !(pointer.has_grab(serial) || pointer.has_grab(previous)) {
             grab.ungrab(PopupUngrabStrategy::All);
             return;
         }
         keyboard.set_focus(self, grab.current_grab(), serial);
-        keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+        if !self.seat.input_method().keyboard_grabbed() {
+            keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+        }
         pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
     }
 
@@ -1602,6 +1967,30 @@ impl XdgShellHandler for State {
             state.positioner = positioner;
         });
         surface.send_repositioned(token);
+    }
+}
+
+/// 装飾（タイトルバーと、閉じる・最小化のボタン）は nyaw のナビゲーションバーが担うので、アプリには描かせない
+/// （xdg-decoration のサーバー側）。対応していないアプリ（GTK 4 など）は、これまでどおり自分で描く。そのボタンの
+/// 閉じる・最小化も、nyaw のパネルに反映する（[`XdgShellHandler::minimize_request`]）。
+impl XdgDecorationHandler for State {
+    fn new_decoration(&mut self, toplevel: ToplevelSurface) {
+        server_side(&toplevel);
+    }
+
+    fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
+        server_side(&toplevel);
+    }
+
+    fn unset_mode(&mut self, toplevel: ToplevelSurface) {
+        server_side(&toplevel);
+    }
+}
+
+fn server_side(toplevel: &ToplevelSurface) {
+    toplevel.with_pending_state(|s| s.decoration_mode = Some(DecorationMode::ServerSide));
+    if toplevel.is_initial_configure_sent() {
+        toplevel.send_pending_configure();
     }
 }
 
@@ -1726,17 +2115,35 @@ struct ClientState {
 
 impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
-    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+    /// プロトコルの誤りで切ったアプリは、ウィンドウが突然消える。原因を追えるよう記録する。
+    fn disconnected(&self, client_id: ClientId, reason: DisconnectReason) {
+        match reason {
+            DisconnectReason::ProtocolError(error) => logger::warn!(
+                "disconnected a Wayland client for a protocol error",
+                client = ?client_id,
+                interface = error.object_interface,
+                object = error.object_id,
+                code = error.code,
+                message = error.message
+            ),
+            DisconnectReason::ConnectionClosed => {
+                logger::info!("a Wayland client disconnected", client = ?client_id)
+            }
+        }
+    }
 }
 
 delegate_compositor!(State);
 delegate_xdg_shell!(State);
+delegate_xdg_decoration!(State);
 delegate_shm!(State);
 delegate_seat!(State);
 delegate_data_device!(State);
 delegate_output!(State);
 delegate_viewporter!(State);
-delegate_text_input_manager!(State);
+// 文字入力欄（text-input-v3）は smithay に任せ、有効・無効だけを自前でも記録する（[`Dispatch<ZwpTextInputV3>`]）。
+delegate_global_dispatch!(State: [ZwpTextInputManagerV3: ()] => TextInputManagerState);
+delegate_dispatch!(State: [ZwpTextInputManagerV3: ()] => TextInputManagerState);
 // IME（input-method-v2）は smithay に任せ、確定（commit）だけを自前で扱う（[`Dispatch<ZwpInputMethodV2>`]）。
 delegate_global_dispatch!(State: [ZwpInputMethodManagerV2: InputMethodManagerGlobalData] => InputMethodManagerState);
 delegate_dispatch!(State: [ZwpInputMethodManagerV2: ()] => InputMethodManagerState);
@@ -1791,6 +2198,53 @@ impl Dispatch<ZwpInputMethodV2, InputMethodUserData<State>> for State {
     }
 }
 delegate_virtual_keyboard_manager!(State);
+
+/// 文字入力欄の有効・無効を記録してから、smithay に渡す（[`State::text_fields`]）。
+impl Dispatch<ZwpTextInputV3, TextInputUserData> for State {
+    fn request(
+        state: &mut Self,
+        client: &Client,
+        resource: &ZwpTextInputV3,
+        request: zwp_text_input_v3::Request,
+        data: &TextInputUserData,
+        dh: &DisplayHandle,
+        init: &mut DataInit<'_, Self>,
+    ) {
+        let at = match state.text_fields.iter().position(|(f, _, _)| f == resource) {
+            Some(at) => at,
+            None => {
+                state.text_fields.push((resource.clone(), None, false));
+                state.text_fields.len() - 1
+            }
+        };
+        let field = &mut state.text_fields[at];
+        match &request {
+            zwp_text_input_v3::Request::Enable => field.1 = Some(true),
+            zwp_text_input_v3::Request::Disable => field.1 = Some(false),
+            zwp_text_input_v3::Request::Commit => {
+                if let Some(on) = field.1.take() {
+                    field.2 = on;
+                }
+            }
+            _ => {}
+        }
+        <TextInputManagerState as Dispatch<ZwpTextInputV3, TextInputUserData, State>>::request(
+            state, client, resource, request, data, dh, init,
+        );
+    }
+
+    fn destroyed(
+        state: &mut Self,
+        client: ClientId,
+        resource: &ZwpTextInputV3,
+        data: &TextInputUserData,
+    ) {
+        state.text_fields.retain(|(f, _, _)| f != resource);
+        <TextInputManagerState as Dispatch<ZwpTextInputV3, TextInputUserData, State>>::destroyed(
+            state, client, resource, data,
+        );
+    }
+}
 
 #[cfg(test)]
 mod tests {

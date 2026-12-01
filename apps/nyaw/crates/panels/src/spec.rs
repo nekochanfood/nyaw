@@ -86,6 +86,8 @@ pub struct PanelSpec {
     minimize: Option<Minimize>,
     /// 閉じるボタンの隣に最小化ボタンを表示する（[`Self::source_minimizable`]）。
     source_minimize: Option<Minimize>,
+    /// 閉じるボタンで、配信しているウィンドウを閉じるようアプリに頼む（[`Self::closes_source`]）。
+    close_source: bool,
     build: Box<PanelBuilder>,
 }
 
@@ -129,6 +131,7 @@ impl PanelSpec {
             dockable: false,
             minimize: None,
             source_minimize: None,
+            close_source: false,
             build: Box::new(move |panel, window, cx| cx.new(|cx| build(panel, window, cx)).into()),
         }
     }
@@ -447,6 +450,13 @@ impl PanelSpec {
         self
     }
 
+    /// 閉じるボタンで、配信しているウィンドウを閉じるようアプリに頼む（[`PanelCommand::CloseSource`]）。ウィンドウが
+    /// 閉じると、画面がパネルを閉じる。頼めない配信は、これまでどおりパネルだけを閉じる。
+    pub fn closes_source(mut self) -> Self {
+        self.close_source = true;
+        self
+    }
+
     /// [`Self::sized`] で指定した解像度（px）。
     pub fn resolution(&self) -> (u32, u32) {
         self.resolution
@@ -479,6 +489,7 @@ impl PanelSpec {
             dockable: self.dockable,
             minimize: self.minimize.clone(),
             source_minimize: self.source_minimize.clone(),
+            close_source: self.close_source,
         };
         let spec = shell(cx).nav_bar(owner, bar)?;
         Some(PanelSpec {

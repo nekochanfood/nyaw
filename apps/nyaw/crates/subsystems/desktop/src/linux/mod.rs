@@ -31,6 +31,10 @@ use super::{
 pub(super) const CAPABILITIES: Capabilities = Capabilities {
     hover: true,
     minimize: false,
+    // 映すウィンドウは nyaw の中のコンポジタのものだけなので、閉じる・大きさを変えるを頼める。
+    close: true,
+    resize: true,
+    successor: false,
 };
 
 /// 取り込みに使う表示サーバーの仕組み。
@@ -67,6 +71,16 @@ fn backend() -> Result<Backend, Error> {
 /// OS キーボードの送信先（[`crate::os_keyboard`]）。
 pub(super) fn keyboard() -> keyboard::Keyboard {
     keyboard::Keyboard::new()
+}
+
+/// nyaw の中のコンポジタのウィンドウ（[`crate::embedded_windows`]）。
+pub(super) fn embedded_windows() -> Vec<Source> {
+    compositor::sources()
+}
+
+/// nyaw の中のコンポジタのウィンドウの一覧が変わった回数（[`crate::embedded_windows_changed`]）。
+pub(super) fn embedded_windows_changed() -> u64 {
+    compositor::generation()
 }
 
 /// 画面と、nyaw の中のコンポジタのウィンドウ。表示サーバーが無くても、ウィンドウがあれば一覧を返す。

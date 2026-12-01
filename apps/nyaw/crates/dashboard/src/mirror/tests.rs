@@ -101,9 +101,10 @@ fn reconnecting_updates_the_mirrored_window_and_stream(cx: &mut TestAppContext) 
     );
 }
 
-/// OS 側でウィンドウが最小化されても、ダッシュボード側では格納しない（双方は連動しない）。
+/// アプリがウィンドウを最小化すると（OS の操作やウィンドウの最小化ボタン）、デスクトップのタスクバーと同じくバーに
+/// しまう。隠れてからバーのボタンで出すと、配信を始め直してウィンドウを戻す。隠す指示が反映される前には始め直さない。
 #[gpui::test]
-fn os_minimizing_a_window_does_not_stash_it(cx: &mut TestAppContext) {
+fn minimizing_a_window_stashes_it_and_showing_it_restores_the_window(cx: &mut TestAppContext) {
     let source = kernel::desktop::mock::source("Editor", SourceKind::Window);
     let bar = cx
         .add_window(|_, cx| {
@@ -117,15 +118,170 @@ fn os_minimizing_a_window_does_not_stash_it(cx: &mut TestAppContext) {
         Waiter(spec.build(4, window, cx).downcast::<Mirror>().unwrap())
     });
     take_commands(cx, 4);
+    let status = |cx: &mut gpui::VisualTestContext, f: &dyn Fn(&mut kernel::PanelStatus)| {
+        cx.update(|_, cx| {
+            f(&mut cx
+                .default_global::<PanelControl>()
+                .panels
+                .entry(4)
+                .or_default()
+                .status)
+        });
+        cx.run_until_parked();
+    };
+    status(cx, &|s| s.desktop = Some(Status::Minimized));
+    assert!(take_commands(cx, 4).contains(&PanelCommand::Hide(true)));
+    assert!(bar.read_with(cx, |d, _| d.streams[0].stashed));
+    // まだ隠れていない間の通知では、始め直さない。
+    status(cx, &|s| s.lod = 1);
+    assert!(take_commands(cx, 4).is_empty());
+    status(cx, &|s| s.hidden = true);
+    assert!(take_commands(cx, 4).is_empty());
+    status(cx, &|s| s.hidden = false);
+    assert_eq!(
+        take_commands(cx, 4),
+        [PanelCommand::Stream(Some(source), DEFAULT_FRAME_RATE)]
+    );
+}
+
+/// nyaw の中のコンポジタのようなウィンドウ（特定のウィンドウで、アプリの ID を持つ）。
+fn window(name: &str, app: &str, target: isize) -> Source {
+    let mut source = kernel::desktop::mock::with_target(
+        kernel::desktop::mock::source(name, SourceKind::Window),
+        target,
+    );
+    source.app = Some(app.into());
+    source
+}
+
+fn set_status(
+    cx: &mut VisualTestContext,
+    panel: PanelId,
+    f: impl FnOnce(&mut kernel::PanelStatus),
+) {
     cx.update(|_, cx| {
-        cx.default_global::<PanelControl>()
+        f(&mut cx
+            .default_global::<PanelControl>()
             .panels
-            .entry(4)
+            .entry(panel)
             .or_default()
-            .status
-            .desktop = Some(Status::Minimized);
+            .status)
     });
     cx.run_until_parked();
-    assert!(!take_commands(cx, 4).contains(&PanelCommand::Hide(true)));
-    assert!(!bar.read_with(cx, |d, _| d.streams[0].stashed));
+}
+
+/// 映していたウィンドウが閉じたら、パネルも閉じる。ただし、同じアプリが少しの間にウィンドウを出し直したら（X11 の
+/// アプリはウィンドウを作り直すことがある）、閉じずにそれを映す。別のアプリのウィンドウは映さない。
+#[gpui::test]
+fn a_closed_window_closes_its_panel_unless_the_app_reopens_it(cx: &mut TestAppContext) {
+    let old = window("Doc", "editor", 1);
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        cx.set_global(Mirrors(vec![(old.clone(), 4, false)]));
+        Mirror::new(4, Some(old.clone()), None, None, cx)
+    });
+    take_commands(cx, 4);
+    set_status(cx, 4, |s| s.desktop = Some(Status::Closed));
+    assert!(take_commands(cx, 4).is_empty());
+    assert!(!cx.update(|_, cx| hand_to_expecting(&window("Other", "viewer", 2), cx)));
+    let next = window("Doc", "editor", 3);
+    assert!(cx.update(|_, cx| hand_to_expecting(&next, cx)));
+    assert_eq!(
+        take_commands(cx, 4),
+        [PanelCommand::Stream(Some(next.clone()), DEFAULT_FRAME_RATE)]
+    );
+    cx.executor().advance_clock(REOPEN_WAIT * 2);
+    cx.run_until_parked();
+    assert!(take_commands(cx, 4).is_empty());
+
+    // 出し直さなければ、待ってから閉じる。
+    set_status(cx, 4, |s| s.desktop = Some(Status::Streaming));
+    set_status(cx, 4, |s| s.desktop = Some(Status::Closed));
+    cx.executor().advance_clock(REOPEN_WAIT / 2);
+    cx.run_until_parked();
+    assert!(take_commands(cx, 4).is_empty());
+    cx.executor().advance_clock(REOPEN_WAIT);
+    cx.run_until_parked();
+    assert_eq!(take_commands(cx, 4), [PanelCommand::Close]);
+    // 閉じたパネルは、もう待たない。
+    assert!(!cx.update(|_, cx| hand_to_expecting(&window("Doc", "editor", 5), cx)));
+}
+
+/// 起動を押した時点でバーにボタンを出し、ウィンドウが出たら同じボタンの名前を替えて映す。
+#[gpui::test]
+fn launching_adds_the_button_before_the_window_appears(cx: &mut TestAppContext) {
+    let bar = cx
+        .add_window(|_, cx| {
+            cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+            Dashboard::new(1, summon, summon, cx)
+        })
+        .root(cx)
+        .unwrap();
+    let app = InstalledApp {
+        name: "Editor".into(),
+        id: "editor".into(),
+        exe: Some("editor".into()),
+        icon: None,
+    };
+    let spec = launch_spec(app, None, Some(bar.downgrade()), 2, false);
+    let (_mirror, cx) = cx.add_window_view(|window, cx| {
+        Waiter(spec.build(4, window, cx).downcast::<Mirror>().unwrap())
+    });
+    let names = |cx: &mut VisualTestContext| {
+        bar.read_with(cx, |d, _| {
+            d.streams
+                .iter()
+                .map(|s| (s.panel(), s.name.to_string()))
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(names(cx), [(Some(4), "Editor".to_owned())]);
+    let opened = window("Doc — Editor", "editor", 7);
+    assert!(cx.update(|_, cx| hand_to_expecting(&opened, cx)));
+    assert_eq!(names(cx), [(Some(4), "Doc — Editor".to_owned())]);
+    assert!(take_commands(cx, 4).contains(&PanelCommand::Stream(Some(opened), DEFAULT_FRAME_RATE)));
+}
+
+/// 起動したアプリが新しいウィンドウを開くと、新しいパネルで開く（ダッシュボードが出ていれば、はめる）。映している
+/// ウィンドウは開き直さない。
+#[gpui::test]
+fn a_new_window_opens_a_new_panel(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+        Dashboard::new(1, summon, summon, cx)
+    });
+    let opened = window("New window", "editor", 9);
+    let weak = bar.downgrade();
+    cx.update(|_, cx| windows_opened(vec![opened.clone()], &weak, cx));
+    assert_eq!(
+        cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
+        1
+    );
+    open_spawned(cx, 5);
+    let sent = take_commands(cx, 5);
+    assert!(sent.contains(&PanelCommand::Stream(
+        Some(opened.clone()),
+        DEFAULT_FRAME_RATE
+    )));
+    assert!(sent.iter().any(docked_to_bar));
+    assert!(bar.read_with(cx, |d, _| d.streams.iter().any(|s| s.panel() == Some(5))));
+    cx.update(|_, cx| windows_opened(vec![opened], &weak, cx));
+    assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
+}
+
+/// 映しているウィンドウが文字入力欄にフォーカスを置くと仮想キーボードを出し、外すと（少し待ってから）閉じる。
+#[gpui::test]
+fn the_keyboard_follows_the_text_field(cx: &mut TestAppContext) {
+    let source = window("Browser", "browser", 1);
+    let (_, cx) = cx.add_window_view(|_, cx| Mirror::new(4, Some(source), None, None, cx));
+    let visible =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| ui::keyboard::keyboard_visible(4, cx));
+    set_status(cx, 4, |s| s.desktop = Some(Status::Streaming));
+    assert!(!visible(cx));
+    set_status(cx, 4, |s| s.desktop_typing = true);
+    assert!(visible(cx));
+    set_status(cx, 4, |s| s.desktop_typing = false);
+    assert!(visible(cx), "フォーカスが欄を移る間は閉じない");
+    cx.executor().advance_clock(KEYBOARD_LINGER);
+    cx.run_until_parked();
+    assert!(!visible(cx));
 }

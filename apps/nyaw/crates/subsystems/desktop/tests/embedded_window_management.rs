@@ -1,0 +1,638 @@
+//! nyaw の中のコンポジタ（`desktop::embedded_display`）が、アプリのウィンドウを管理することを、テスト内の Wayland
+//! クライアントで確かめる。装飾をサーバー側にすること、配信からの大きさの変更、文字入力欄の検知、ダイアログを親の配信に
+//! 重ねて映して入力を届けること、アプリの最小化の要求と戻し方、閉じる要求。ホストの表示サーバーは要らない。
+//! コンポジタはプロセスに 1 つなので、他のテストと混ざらないよう、別のファイル（別のプロセス）にしてある。
+#![cfg(target_os = "linux")]
+
+use std::{
+    os::{fd::AsFd, unix::net::UnixStream},
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver, Sender},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use desktop::{Pixels, Source, SourceKind, Sources, Status, Stream, Touch, TouchPhase};
+use rustix::{fs, mm};
+use wayland_client::{
+    Connection, Dispatch, QueueHandle, WEnum,
+    protocol::{
+        wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat,
+        wl_shm, wl_shm_pool, wl_surface,
+    },
+};
+use wayland_protocols::{
+    wp::text_input::zv3::client::{zwp_text_input_manager_v3, zwp_text_input_v3},
+    xdg::{
+        decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1},
+        shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
+    },
+};
+
+const APP_ID: &str = "nyaw-window-management-test";
+/// 共有メモリの大きさ（親のウィンドウの画像 2048×2048 まで）。
+const POOL: usize = 2048 * 2048 * 4 + DIALOG.0 as usize * DIALOG.1 as usize * 4;
+/// ダイアログの大きさと色。
+const DIALOG: (i32, i32) = (200, 100);
+const DIALOG_COLOR: [u8; 3] = [200, 30, 40];
+const WINDOW_COLOR: [u8; 3] = [20, 90, 160];
+
+/// テストからクライアントへの頼み。
+enum Ask {
+    EnableTextInput(bool),
+    OpenDialog,
+    CloseDialog,
+    Minimize,
+}
+
+/// クライアントの面（ポインタとキーボードがどちらに入ったか）。
+fn name(surface: &wl_surface::WlSurface, main: &Option<wl_surface::WlSurface>) -> &'static str {
+    if main.as_ref() == Some(surface) {
+        "main"
+    } else {
+        "dialog"
+    }
+}
+
+#[derive(Default)]
+struct Client {
+    compositor: Option<wl_compositor::WlCompositor>,
+    shm: Option<wl_shm::WlShm>,
+    wm: Option<xdg_wm_base::XdgWmBase>,
+    seat: Option<wl_seat::WlSeat>,
+    text_inputs: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
+    decorations: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
+    main: Option<wl_surface::WlSurface>,
+    /// 親のウィンドウの、最後の configure の大きさ（0 はアプリが決める）。
+    size: (i32, i32),
+    /// configure を受け取り、まだ描き直していない。
+    configured: bool,
+    closed: bool,
+    events: Arc<Mutex<Vec<String>>>,
+}
+
+impl Client {
+    fn log(&self, text: impl Into<String>) {
+        self.events.lock().unwrap().push(text.into());
+    }
+}
+
+impl Dispatch<wl_registry::WlRegistry, ()> for Client {
+    fn event(
+        state: &mut Self,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_registry::Event::Global {
+            name, interface, ..
+        } = event
+        {
+            match interface.as_str() {
+                "wl_compositor" => state.compositor = Some(registry.bind(name, 4, qh, ())),
+                "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
+                "xdg_wm_base" => state.wm = Some(registry.bind(name, 1, qh, ())),
+                "wl_seat" => state.seat = Some(registry.bind(name, 9, qh, ())),
+                "zwp_text_input_manager_v3" => {
+                    state.text_inputs = Some(registry.bind(name, 1, qh, ()))
+                }
+                "zxdg_decoration_manager_v1" => {
+                    state.decorations = Some(registry.bind(name, 1, qh, ()))
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Dispatch<xdg_wm_base::XdgWmBase, ()> for Client {
+    fn event(
+        _: &mut Self,
+        wm: &xdg_wm_base::XdgWmBase,
+        event: xdg_wm_base::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            wm.pong(serial);
+        }
+    }
+}
+
+/// `&'static str` は、どのウィンドウの xdg_surface か（"main" か "dialog"）。
+impl Dispatch<xdg_surface::XdgSurface, &'static str> for Client {
+    fn event(
+        state: &mut Self,
+        surface: &xdg_surface::XdgSurface,
+        event: xdg_surface::Event,
+        which: &&'static str,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_surface::Event::Configure { serial } = event {
+            surface.ack_configure(serial);
+            if *which == "main" {
+                state.configured = true;
+            }
+        }
+    }
+}
+
+impl Dispatch<xdg_toplevel::XdgToplevel, &'static str> for Client {
+    fn event(
+        state: &mut Self,
+        _: &xdg_toplevel::XdgToplevel,
+        event: xdg_toplevel::Event,
+        which: &&'static str,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            xdg_toplevel::Event::Configure {
+                width,
+                height,
+                states,
+            } => {
+                let maximized = states
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|c| u32::from_ne_bytes(*c))
+                    .any(|s| s == xdg_toplevel::State::Maximized as u32);
+                if *which == "main" {
+                    state.size = (width, height);
+                }
+                state.log(format!("configure {which} {width} {height} {maximized}"));
+            }
+            xdg_toplevel::Event::Close if *which == "main" => {
+                state.closed = true;
+                state.log("close main");
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1,
+        event: zxdg_toplevel_decoration_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zxdg_toplevel_decoration_v1::Event::Configure {
+            mode: WEnum::Value(mode),
+        } = event
+        {
+            state.log(format!("decoration {mode:?}"));
+        }
+    }
+}
+
+impl Dispatch<wl_seat::WlSeat, ()> for Client {
+    fn event(
+        _: &mut Self,
+        seat: &wl_seat::WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities {
+            capabilities: WEnum::Value(caps),
+        } = event
+        {
+            if caps.contains(wl_seat::Capability::Pointer) {
+                seat.get_pointer(qh, ());
+            }
+            if caps.contains(wl_seat::Capability::Keyboard) {
+                seat.get_keyboard(qh, ());
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_pointer::WlPointer, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &wl_pointer::WlPointer,
+        event: wl_pointer::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_pointer::Event::Enter {
+                surface,
+                surface_x,
+                surface_y,
+                ..
+            } => {
+                let which = name(&surface, &state.main);
+                state.log(format!("enter {which} {surface_x} {surface_y}"));
+            }
+            wl_pointer::Event::Button {
+                state: WEnum::Value(wl_pointer::ButtonState::Pressed),
+                ..
+            } => state.log("press"),
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_keyboard::Event::Enter { surface, .. } = event {
+            let which = name(&surface, &state.main);
+            state.log(format!("keyboard {which}"));
+        }
+    }
+}
+
+macro_rules! ignore {
+    ($($proxy:ty),*) => {$(
+        impl Dispatch<$proxy, ()> for Client {
+            fn event(_: &mut Self, _: &$proxy, _: <$proxy as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+        }
+    )*};
+}
+ignore!(
+    wl_compositor::WlCompositor,
+    wl_shm::WlShm,
+    wl_shm_pool::WlShmPool,
+    wl_buffer::WlBuffer,
+    wl_surface::WlSurface,
+    wl_callback::WlCallback,
+    zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+    zwp_text_input_v3::ZwpTextInputV3,
+    zxdg_decoration_manager_v1::ZxdgDecorationManagerV1
+);
+
+/// テストのクライアントを動かすスレッドとの共有。
+struct App {
+    events: Arc<Mutex<Vec<String>>>,
+    asks: Sender<Ask>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl App {
+    fn events(&self) -> Vec<String> {
+        self.events.lock().unwrap().clone()
+    }
+
+    fn ask(&self, ask: Ask) {
+        self.asks.send(ask).unwrap();
+    }
+
+    /// `text` を記録するまで待つ（`from` 番目より後に）。
+    fn saw(&self, from: usize, text: &str) {
+        wait(text, Duration::from_secs(5), || {
+            self.events()[from..]
+                .iter()
+                .any(|e| e == text)
+                .then_some(())
+        });
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        // 頼みの口を閉じると、クライアントは終わる。
+        let (dead, _) = mpsc::channel();
+        self.asks = dead;
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// 親のウィンドウを開くクライアントを立てる。configure の大きさで、一色で描き直す。
+fn open_window(display: &str) -> App {
+    let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR"));
+    let stream = UnixStream::connect(runtime.join(display)).expect("connect to the compositor");
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let (asks, received) = mpsc::channel();
+    let client_events = events.clone();
+    let thread = thread::spawn(move || run(stream, client_events, received));
+    App {
+        events,
+        asks,
+        thread: Some(thread),
+    }
+}
+
+fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>) {
+    let conn = Connection::from_socket(stream).unwrap();
+    let mut queue = conn.new_event_queue();
+    let qh = queue.handle();
+    conn.display().get_registry(&qh, ());
+    let mut state = Client {
+        events,
+        ..Client::default()
+    };
+    queue.roundtrip(&mut state).unwrap();
+    let compositor = state.compositor.clone().unwrap();
+    let wm = state.wm.clone().unwrap();
+    let text_input =
+        state
+            .text_inputs
+            .as_ref()
+            .unwrap()
+            .get_text_input(state.seat.as_ref().unwrap(), &qh, ());
+    let surface = compositor.create_surface(&qh, ());
+    state.main = Some(surface.clone());
+    let xdg = wm.get_xdg_surface(&surface, &qh, "main");
+    let toplevel = xdg.get_toplevel(&qh, "main");
+    toplevel.set_app_id(APP_ID.into());
+    toplevel.set_title("main window".into());
+    let decoration = state
+        .decorations
+        .as_ref()
+        .expect("the compositor offers xdg-decoration")
+        .get_toplevel_decoration(&toplevel, &qh, ());
+    // アプリ自身で描きたいと頼んでも、サーバー側にされる。
+    decoration.set_mode(zxdg_toplevel_decoration_v1::Mode::ClientSide);
+    surface.commit();
+
+    let fd = fs::memfd_create(c"test-window", fs::MemfdFlags::CLOEXEC).unwrap();
+    fs::ftruncate(&fd, POOL as u64).unwrap();
+    let ptr = unsafe {
+        mm::mmap(
+            std::ptr::null_mut(),
+            POOL,
+            mm::ProtFlags::READ | mm::ProtFlags::WRITE,
+            mm::MapFlags::SHARED,
+            &fd,
+            0,
+        )
+    }
+    .unwrap() as *mut u8;
+    let pool = state
+        .shm
+        .as_ref()
+        .unwrap()
+        .create_pool(fd.as_fd(), POOL as i32, &qh, ());
+    let fill = |at: usize, count: usize, [r, g, b]: [u8; 3]| {
+        for i in 0..count {
+            unsafe {
+                std::ptr::copy_nonoverlapping([b, g, r, 255].as_ptr(), ptr.add(at + i * 4), 4)
+            };
+        }
+    };
+    let dialog_at = 2048 * 2048 * 4;
+    fill(dialog_at, (DIALOG.0 * DIALOG.1) as usize, DIALOG_COLOR);
+    let dialog_buffer = pool.create_buffer(
+        dialog_at as i32,
+        DIALOG.0,
+        DIALOG.1,
+        DIALOG.0 * 4,
+        wl_shm::Format::Argb8888,
+        &qh,
+        (),
+    );
+    let mut buffer: Option<wl_buffer::WlBuffer> = None;
+    let mut dialog: Option<(
+        wl_surface::WlSurface,
+        xdg_surface::XdgSurface,
+        xdg_toplevel::XdgToplevel,
+    )> = None;
+    loop {
+        if state.configured {
+            state.configured = false;
+            let (w, h) = match state.size {
+                (w, h) if w > 0 && h > 0 => (w.min(2048), h.min(2048)),
+                _ => (64, 32),
+            };
+            fill(0, (w * h) as usize, WINDOW_COLOR);
+            if let Some(old) = buffer.take() {
+                old.destroy();
+            }
+            let b = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Xrgb8888, &qh, ());
+            surface.attach(Some(&b), 0, 0);
+            surface.damage_buffer(0, 0, w, h);
+            surface.frame(&qh, ());
+            surface.commit();
+            buffer = Some(b);
+        }
+        loop {
+            match asks.try_recv() {
+                Ok(Ask::EnableTextInput(on)) => {
+                    if on {
+                        text_input.enable();
+                    } else {
+                        text_input.disable();
+                    }
+                    text_input.commit();
+                }
+                Ok(Ask::OpenDialog) => {
+                    let s = compositor.create_surface(&qh, ());
+                    let x = wm.get_xdg_surface(&s, &qh, "dialog");
+                    let t = x.get_toplevel(&qh, "dialog");
+                    t.set_parent(Some(&toplevel));
+                    t.set_title("dialog".into());
+                    s.commit();
+                    queue.roundtrip(&mut state).unwrap();
+                    s.attach(Some(&dialog_buffer), 0, 0);
+                    s.damage_buffer(0, 0, DIALOG.0, DIALOG.1);
+                    s.commit();
+                    dialog = Some((s, x, t));
+                }
+                Ok(Ask::CloseDialog) => {
+                    if let Some((s, x, t)) = dialog.take() {
+                        t.destroy();
+                        x.destroy();
+                        s.destroy();
+                    }
+                }
+                Ok(Ask::Minimize) => toplevel.set_minimized(),
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => return,
+            }
+        }
+        conn.flush().unwrap();
+        if state.closed {
+            // 閉じるよう頼まれたら、ウィンドウを閉じる。
+            toplevel.destroy();
+            xdg.destroy();
+            surface.destroy();
+            conn.flush().unwrap();
+            queue.roundtrip(&mut state).unwrap();
+            return;
+        }
+        // 届いた分だけ処理する（頼みを待つため、止まらない）。
+        if let Some(guard) = queue.prepare_read() {
+            let _ = guard.read();
+        }
+        queue.dispatch_pending(&mut state).unwrap();
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn wait<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(v) = f() {
+            return v;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// このテストのアプリのウィンドウ（取得元の一覧から）。
+fn windows() -> Vec<Source> {
+    let pending = Sources::refresh().unwrap();
+    wait("sources", Duration::from_secs(5), || pending.poll())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| s.kind == SourceKind::Window && s.app.as_deref() == Some(APP_ID))
+        .collect()
+}
+
+/// 次の画像の大きさと RGBA。
+fn next_frame(stream: &Stream, what: &str) -> (u32, u32, Vec<u8>) {
+    wait(what, Duration::from_secs(5), || {
+        let update = stream.poll()?;
+        let frame = update.frame?;
+        let Pixels::Rgba(rgba) = &frame.pixels else {
+            panic!("windows are sent as RGBA")
+        };
+        Some((frame.width, frame.height, rgba.clone()))
+    })
+}
+
+fn tap(stream: &Stream, x: f32, y: f32) {
+    for phase in [TouchPhase::Move, TouchPhase::Down, TouchPhase::Up] {
+        stream.touch(Touch { id: 0, phase, x, y }).unwrap();
+    }
+}
+
+#[test]
+fn windows_are_managed_like_a_desktop() {
+    let display = desktop::embedded_display().unwrap();
+    let changed = desktop::embedded_windows_changed();
+    let app = open_window(&display);
+    // 装飾: アプリが自分で描きたいと頼んでも、nyaw のナビゲーションバーが担うので、サーバー側にする。新しいウィンドウは
+    // 既定の大きさで最大化する。
+    app.saw(0, "decoration ServerSide");
+    app.saw(0, "configure main 1280 800 true");
+    let source = wait("the window", Duration::from_secs(5), || {
+        windows().into_iter().next()
+    });
+    // 一覧の変化は、画面を調べずに分かる。
+    assert!(desktop::embedded_windows_changed() > changed);
+    assert!(
+        desktop::embedded_windows()
+            .iter()
+            .any(|s| s.same_target(&source))
+    );
+    let stream = Stream::start(source.clone()).unwrap();
+    let (w, h, _) = next_frame(&stream, "the first frame");
+    assert_eq!((w, h), (1280, 800));
+
+    // 大きさ: 配信から頼むと、アプリはその大きさ（最大化のまま）で描き直す。
+    let seen = app.events().len();
+    stream.resize(640, 400).unwrap();
+    app.saw(seen, "configure main 640 400 true");
+    wait("the resized frame", Duration::from_secs(5), || {
+        let (w, h, _) = next_frame(&stream, "a frame");
+        ((w, h) == (640, 400)).then_some(())
+    });
+
+    // 文字入力欄: フォーカスのあるウィンドウが欄を有効にしている間だけ、配信がそれを伝える（仮想キーボードを出す）。
+    stream.focus().unwrap();
+    app.saw(0, "keyboard main");
+    assert!(!stream.typing());
+    app.ask(Ask::EnableTextInput(true));
+    wait("the text field", Duration::from_secs(5), || {
+        stream.typing().then_some(())
+    });
+    app.ask(Ask::EnableTextInput(false));
+    wait("the text field to go", Duration::from_secs(5), || {
+        (!stream.typing()).then_some(())
+    });
+
+    // ダイアログ: 親のあるウィンドウは一覧に載せず、親の配信の中央に重ねて映す。出たダイアログにフォーカスが移り、
+    // 押すとダイアログに届く。
+    let seen = app.events().len();
+    app.ask(Ask::OpenDialog);
+    let popups = wait("the dialog", Duration::from_secs(5), || {
+        let _ = stream.poll();
+        let popups = stream.popups();
+        (!popups.is_empty()).then(|| popups.to_vec())
+    });
+    assert_eq!(popups.len(), 1);
+    let area = popups[0].area;
+    let expected = [
+        (640.0 - DIALOG.0 as f32) / 2.0 / 640.0,
+        (400.0 - DIALOG.1 as f32) / 2.0 / 400.0,
+        DIALOG.0 as f32 / 640.0,
+        DIALOG.1 as f32 / 400.0,
+    ];
+    for (a, e) in area.iter().zip(expected) {
+        assert!((a - e).abs() < 1e-4, "{area:?} != {expected:?}");
+    }
+    let [r, g, b] = DIALOG_COLOR;
+    assert_eq!(popups[0].image.rgba[..4], [r, g, b, 255]);
+    assert_eq!(windows().len(), 1, "ダイアログは一覧に出ない");
+    app.saw(seen, "keyboard dialog");
+    let seen = app.events().len();
+    tap(&stream, 0.5, 0.5);
+    app.saw(seen, "enter dialog 100 50");
+    app.saw(seen, "press");
+    // ダイアログの外は、親に届く。
+    let seen = app.events().len();
+    tap(&stream, 0.1, 0.1);
+    wait("the pointer on the window", Duration::from_secs(5), || {
+        app.events()[seen..]
+            .iter()
+            .any(|e| e.starts_with("enter main"))
+            .then_some(())
+    });
+    // 配信を前に出すと、手前のダイアログにフォーカスが移る。閉じると重ねるのをやめ、フォーカスは親に戻る。
+    let seen = app.events().len();
+    stream.focus().unwrap();
+    app.saw(seen, "keyboard dialog");
+    let seen = app.events().len();
+    app.ask(Ask::CloseDialog);
+    wait("the dialog to go", Duration::from_secs(5), || {
+        let _ = stream.poll();
+        stream.popups().is_empty().then_some(())
+    });
+    app.saw(seen, "keyboard main");
+
+    // 最小化: アプリが頼むと配信が最小化を伝えて止まる（nyaw がパネルをしまう）。配信を始め直すと、アプリに
+    // configure を送り直して戻す（Qt は、送り直すまで描画を止める）。
+    app.ask(Ask::Minimize);
+    wait("the minimized status", Duration::from_secs(5), || {
+        (stream.poll()?.status == Status::Minimized).then_some(())
+    });
+    drop(stream);
+    let seen = app.events().len();
+    let stream = Stream::start(source.clone()).unwrap();
+    app.saw(seen, "configure main 640 400 true");
+    next_frame(&stream, "a frame after the restore");
+
+    // 閉じる: 配信から頼むとアプリに close が届き、アプリが閉じると配信が終わる。
+    stream.close().unwrap();
+    app.saw(0, "close main");
+    wait("the stream to close", Duration::from_secs(5), || {
+        (stream.poll()?.status == Status::Closed).then_some(())
+    });
+    assert!(windows().is_empty());
+}

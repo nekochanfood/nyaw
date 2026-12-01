@@ -34,6 +34,7 @@ pub(crate) fn spec(owner: PanelId, bar: Bar) -> PanelSpec {
             dockable: bar.dockable,
             minimize: bar.minimize,
             source_minimize: bar.source_minimize,
+            close_source: bar.close_source,
             open: design::animation::Transition::rest(0.0),
             held: false,
         }
@@ -54,6 +55,8 @@ pub(crate) struct NavBar {
     /// 右端の閉じるボタンを最小化ボタンに置き換える。
     pub(crate) minimize: Option<Minimize>,
     pub(crate) source_minimize: Option<Minimize>,
+    /// 閉じるボタンで、配信しているウィンドウを閉じるようアプリに頼む（[`PanelCommand::CloseSource`]）。
+    pub(crate) close_source: bool,
     /// 展開度（0 = 線、1 = 帯）と、目標値・アニメーション状態。
     pub(crate) open: design::animation::Transition,
     /// 手に保持中の持ち主をダッシュボード非表示時にグラブロックしている状態（[`attach::hold`]）。
@@ -127,6 +130,11 @@ impl Render for NavBar {
             cx.default_global::<PanelControl>().spawns.push(spec);
         });
         let minimize = self.minimize.clone();
+        let close = if self.close_source {
+            PanelCommand::CloseSource
+        } else {
+            PanelCommand::Close
+        };
         // ボタンはすべて右寄せ。閉じるボタンの左に、左から「…」・OS キーボードトグル・配信元最小化ボタンの順に配置。
         let beside_close = self.source_minimize.clone().map(|minimize| {
             design::components::icon_button(
@@ -153,7 +161,7 @@ impl Render for NavBar {
             ),
             move |_, _, cx| match &minimize {
                 Some(minimize) => minimize(owner, cx),
-                None => command(owner, PanelCommand::Close, cx),
+                None => command(owner, close.clone(), cx),
             },
             std::iter::once(more)
                 .chain(os_keyboard)

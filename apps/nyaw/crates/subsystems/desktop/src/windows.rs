@@ -6,6 +6,10 @@ use super::{
 pub(super) const CAPABILITIES: Capabilities = Capabilities {
     hover: true,
     minimize: true,
+    // デスクトップのアプリのウィンドウは、利用者がデスクトップでも使っているので、パネルを閉じても閉じない。
+    close: false,
+    resize: false,
+    successor: true,
 };
 use ::windows::{
     Foundation::{TimeSpan, TypedEventHandler},

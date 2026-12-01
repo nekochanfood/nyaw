@@ -82,6 +82,11 @@ impl Dashboard {
             })
             .detach();
         }
+        // nyaw の中のコンポジタに出たウィンドウ（起動したアプリが開いた新しいウィンドウ）を、パネルで開く。
+        // テストでは見張らない（[`windows_opened`] を直接呼ぶ）。
+        if !cfg!(test) {
+            watch_windows(cx);
+        }
         Self {
             panel,
             settings,
@@ -213,6 +218,15 @@ impl Dashboard {
         resident: bool,
         cx: &mut Context<Self>,
     ) {
+        // 起動を押した時点でボタンを出したパネル（[`launch_spec`]）は、ウィンドウが出たら名前とアイコンを替える。
+        if let Some(stream) = self.streams.iter_mut().find(|s| s.panel() == Some(panel)) {
+            stream.name = name;
+            if icon.is_some() {
+                stream.icon = icon;
+            }
+            ui::notify(self.panel, cx);
+            return;
+        }
         // 先にボタンを並べたモニターは、同じ項目にパネルを割り当てる。
         let listed = self.streams.iter_mut().find(|s| {
             matches!(&s.target, Target::Screen(source)
@@ -460,12 +474,97 @@ impl Dashboard {
         }
     }
 
+    /// 新しいウィンドウ `opened` を、新しいパネルで開く（[`windows_opened`] が、待っているパネルに渡さなかったもの）。
+    /// ダッシュボードが出ていればはめ（はめていた配信はしまう）、隠れていれば同じアプリのパネルの手前（無ければ正面）
+    /// に浮かべる。ロックダウン中は開かない。
+    pub(crate) fn open_windows(&mut self, opened: Vec<Source>, cx: &mut Context<Self>) {
+        for source in opened {
+            if mirror_of(&source, cx).is_some() {
+                continue;
+            }
+            if cx.global::<PanelControl>().settings.lockdown {
+                continue;
+            }
+            let icon = source.icon.as_ref().and_then(render_image);
+            let docked = !self.hidden(cx);
+            if docked {
+                self.stash_docked(cx);
+            }
+            let sibling = mirror_of_app(&source, cx);
+            let spec = mirror_spec(
+                source,
+                icon,
+                Some(cx.weak_entity()),
+                sibling.unwrap_or(self.panel),
+                false,
+                docked,
+            );
+            let spec = if docked || sibling.is_some() {
+                spec
+            } else {
+                spec.in_view(SCREEN_POSE)
+            };
+            cx.default_global::<PanelControl>().spawns.push(spec);
+        }
+        ui::notify(self.panel, cx);
+    }
+
     /// `panel` に `page` をドッキングした記録を保持する。
     fn track(&mut self, page: Page, panel: PanelId, cx: &mut Context<Self>) {
         self.pages.retain(|&(p, _)| p != page);
         self.pages.push((page, panel));
         ui::notify(self.panel, cx);
     }
+}
+
+/// nyaw の中のコンポジタに新しいウィンドウ `opened` が出た。待っているパネル（起動したアプリの最初のウィンドウ、
+/// ウィンドウを作り直したアプリ）があればそこで映し、無ければ新しいパネルで開く（[`Dashboard::open_windows`]）。
+/// 待っているパネルはダッシュボードを更新するので、ダッシュボードを更新する前に渡す。ダイアログは親の配信に重ねて
+/// 映るので、ここには来ない。
+pub(crate) fn windows_opened(opened: Vec<Source>, dashboard: &WeakEntity<Dashboard>, cx: &mut App) {
+    let opened: Vec<Source> = opened
+        .into_iter()
+        .filter(|s| mirror_of(s, cx).is_none() && !hand_to_expecting(s, cx))
+        .collect();
+    if !opened.is_empty() {
+        let _ = dashboard.update(cx, |d, cx| d.open_windows(opened, cx));
+    }
+}
+
+/// nyaw の中のコンポジタのウィンドウの出入りを見張り、新しく出たウィンドウを [`windows_opened`] に渡す。
+/// 一覧は変わったときだけ（[`kernel::desktop::embedded_windows_changed`]）、別のスレッドで取り直す（アイコンを読む
+/// ことがある）。
+fn watch_windows(cx: &mut Context<Dashboard>) {
+    const POLL: Duration = Duration::from_millis(200);
+    cx.spawn(async move |this, cx| {
+        let background = cx.background_executor().clone();
+        let mut seen = 0;
+        let mut known: Vec<Source> = Vec::new();
+        loop {
+            background.timer(POLL).await;
+            let changed = kernel::desktop::embedded_windows_changed();
+            if changed == seen {
+                continue;
+            }
+            seen = changed;
+            let now = background
+                .spawn(async { kernel::desktop::embedded_windows() })
+                .await;
+            let opened: Vec<Source> = now
+                .iter()
+                .filter(|s| !known.iter().any(|k| k.same_target(s)))
+                .cloned()
+                .collect();
+            known = now;
+            if this.upgrade().is_none() {
+                return;
+            }
+            if !opened.is_empty() {
+                cx.update(|cx| windows_opened(opened, &this, cx));
+            }
+        }
+    })
+    .detach();
 }
 
 /// バーに並べる配信ボタンの最大数（あふれる場合は最後の 1 つを、残りを一覧表示するボタンに充てる）。

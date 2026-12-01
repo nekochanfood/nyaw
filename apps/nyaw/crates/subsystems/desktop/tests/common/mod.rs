@@ -163,6 +163,8 @@ pub fn kill(id: &str) {
         "org.gnome.TextEditor" => "gnome-text-editor",
         "org.xfce.mousepad" => "mousepad",
         "org.kde.kcalc" => "kcalc",
+        "org.kde.kate" => "kate",
+        "org.kde.kwrite" => "kwrite",
         other => other,
     };
     // プロセス名（15 文字までに切られる）で完全一致させる。コマンドラインで照合すると、名前を含む別のコマンドも終わる。

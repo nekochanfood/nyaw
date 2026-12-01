@@ -121,6 +121,14 @@ A launched app connects to a Wayland compositor that runs inside nyaw instead of
 
 - **X11-only apps**: They start only when [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) is installed.
 - **Rendering**: Apps draw with the CPU, not the GPU. Apps with heavy rendering, such as 3D games, run slowly.
+- **Managing windows**: The dashboard's bar works like a desktop taskbar.
+  - A launched app gets a button on the bar before its window appears.
+  - When an app opens a new window, it appears on a new panel. Dialogs, such as file pickers and save prompts, appear centred over the panel of the window they belong to.
+  - The panel's close button closes the app's window, and when the app's window closes, its panel closes too. If the app does not close (for example, it asks to save), pressing the close button again closes only the panel.
+  - Minimising an app's window puts its panel away on the bar. The bar's button brings it back.
+  - Resizing a panel by its corner resizes the app's window as well.
+  - The panel's navigation bar takes the place of the title bar, so many apps (such as KDE and Qt apps) do not show one. Apps that draw their own title bar, such as GTK4 apps, keep it, and its close and minimise buttons work too.
+  - Selecting a text field in an app shows the virtual keyboard.
 - **More windows**: Launching an app such as a browser again while it runs in nyaw opens a new window, as on the desktop, and that window also appears in nyaw. If the same app already runs on the desktop, the new window may open on the desktop instead.
 - **Typing**: The virtual keyboard can type characters missing from the current keyboard layout, such as Japanese and emoji.
 - **Input methods**: When fcitx5 runs on the desktop, apps in nyaw can use its input methods (mozc, Pinyin, Zhuyin, Hangul and others). The candidate window appears on the same panel as the app. ibus is not supported.
