@@ -1,0 +1,113 @@
+/*
+  ランディングページの本文の後ろの丸（Bubbles.tsx）。styles.css が読み込む。
+  <html> の data-bubbles-in と data-bubbles-ccw は intro.ts を参照
+*/
+
+/* 丸を描く範囲。本文のカードいっぱいに広げ、カードの地の色と中身の間に描く */
+.bubbles {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: size;
+}
+
+/*
+  読み込み画面の丸は、本文のカードと同じ位置と大きさで並べ、はみ出す分も切らずに画面いっぱいに見せる。読み込み画面を
+  消すときは、丸を動かさず、読み込み画面を本文のカードの形に切り抜く（layout/loadingTransition.ts）。終わりには、
+  下のページの丸と同じ見た目になる
+*/
+[data-loading-bubbles] .bubbles {
+  overflow: visible;
+}
+/* 丸のイントロがないとき（動きを減らす設定）は、読み込み画面には描かない。スピナーに重なるため */
+html:not(.motion) [data-loading-bubbles] {
+  display: none;
+}
+
+/*
+  丸の並べ方。ロゴの座標（352.49 × 150.19）の 1 を --u の長さにして、カードを覆うまで拡大し、中央を合わせる
+  （はみ出した分は切れる）。縦長のカードでは x と y を入れ替え、間隔を保ったまま縦に並べる。--x と --y は中央からの
+  位置
+*/
+.bubble {
+  --u: max(100cqw / 352.49, 100cqh / 150.19);
+  --across: var(--x);
+  --down: var(--y);
+  --from-x: var(--dx);
+  --from-y: var(--dy);
+  width: calc(var(--r) * 2 * var(--u));
+  aspect-ratio: 1;
+  left: calc(50cqw + (var(--across) - var(--r)) * var(--u));
+  top: calc(50cqh + (var(--down) - var(--r)) * var(--u));
+  /* イントロで回り込む軸。箱の左上から見たカードの中央 */
+  transform-origin: calc((var(--r) - var(--across)) * var(--u))
+    calc((var(--r) - var(--down)) * var(--u));
+}
+@container (orientation: portrait) {
+  .bubble {
+    --u: max(100cqw / 150.19, 100cqh / 352.49);
+    --across: var(--y);
+    --down: var(--x);
+    --from-x: var(--dy);
+    --from-y: var(--dx);
+  }
+  /* 縦長のカードでは丸が詰まって見えるので、数を減らす（circles.ts） */
+  .bubble[data-wide-only] {
+    display: none;
+  }
+}
+
+/* 回転の向き。1（指定なし）が時計回り */
+:root[data-bubbles-ccw] {
+  --bubble-turn: -1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /*
+    常にゆっくり回す。丸ごとではなく層にまとめて掛けるので、丸どうしの位置と大きさは変わらない。イントロの
+    回り込み（減速して止まる）がこの回転に重なるので、勢いのある回転が、この速さまで余韻を残して落ち着く。
+
+    常に動くので、GPU は更新のたびに画面を合成し直す。更新は毎秒 30 回（120 秒の 1 周を 3600 段）に間引く。毎秒
+    60 回と比べて、GPU の負荷がおよそ半分になる（Intel Iris Xe、1440x900 で計測）。1 段は 0.1 度で、外側の丸でも
+    1px ほどしか動かない
+  */
+  .bubble-layer {
+    animation: bubble-spin 120s steps(3600) infinite;
+  }
+  :root[data-bubbles-ccw] .bubble-layer {
+    animation-direction: reverse;
+  }
+
+  /*
+    丸のイントロ。最初に開いたランディングページでは、ロゴの斜めの帯が動き出すときに始める。
+
+    移動: 中央から外向きに同じ距離（ロゴの座標で 300）だけ離れたカードの外から、中央に近い丸から順に 50ms ずつ
+    遅れて集まる。内側の丸が先に動けば、外側の丸は常にそれより外にいるので、途中で間隔が置いた位置より狭くなる
+    ことはない（順番は circles.test.ts が確かめる）。緩急は帯（assets/animations/logo-full/build.mjs の SWEEP）と
+    同じ circ の in-out で、帯がロゴを横切る間に丸が見えてくる。
+
+    回り込み: 丸はそれぞれカードの中央を軸に（transform-origin）、常時の回転と同じ向きに 90 度回り込む。丸ごとに
+    自分の順番で始める。緩急は行き過ぎない circ の out で、出だしが速いので、カードに入ってからも回って見えるように
+    2.25 秒かける。回る時刻が丸ごとに違うので、カードの外では重なることがあるが、カードの中では重ならない（時間や
+    順番の間隔を変えたら確かめ直す）
+  */
+  .motion:not([data-bubbles-in]) .bubble {
+    rotate: calc(var(--bubble-turn, 1) * -90deg);
+    transform: translate(
+      calc(var(--from-x) * 300 * var(--u)),
+      calc(var(--from-y) * 300 * var(--u))
+    );
+  }
+  .motion[data-bubbles-in] .bubble {
+    transition:
+      transform 1.6s cubic-bezier(0.85, 0, 0.15, 1) calc(var(--order) * 50ms),
+      rotate 2.25s cubic-bezier(0, 0.55, 0.45, 1) calc(var(--order) * 50ms);
+  }
+}
+@keyframes bubble-spin {
+  to {
+    rotate: 1turn;
+  }
+}

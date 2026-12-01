@@ -1,12 +1,15 @@
 import { animate } from "animejs";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 
+import { LoadingBubbles } from "@/bubbles/Bubbles";
+import { enterBubbles } from "@/bubbles/intro";
 import {
   adoptIntroLogo,
   type IntroLogo,
   introSlotElement,
   loadIntroLogo,
 } from "@/layout/IntroLogo";
+import { shapeTo, slide } from "@/layout/loadingTransition";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { currentTheme } from "@/theme";
@@ -19,25 +22,17 @@ export const useLoadingDone = () => useContext(LoadingContext).done;
 /** イントロのロゴを再生中で、これからランディングページの置き場所へ渡すか（その間、置き場所は空けておく） */
 export const useIntroPending = () => useContext(LoadingContext).intro;
 
-/** ランディングページで、イントロのロゴが置き場所へ移る時間（ms） */
-const SLIDE_MS = 800;
-/** 移り終えてから、ページのフェードインが終わるのを待つ上限（ms） */
-const SETTLE_LIMIT_MS = 2000;
 /** 再生し終えてから、置き場所の登録を待つ上限（ms） */
 const SLOT_LIMIT_MS = 5000;
 
-const easeInOutCubic = (u: number) => (u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2);
-
-/** CSS の色（rgb() か rgba()）を、同じ色の透明にする */
-const transparent = (color: string) =>
-  color.replace(/rgba?\(([^,]+),([^,]+),([^,)]+).*\)/, "rgba($1,$2,$3,0)");
-
 /**
  * 読み込み画面を進める。ランディングページ（イントロの置き場所があるページ）では、HTML を読み終えた時点
- * （DOMContentLoaded）で、スピナーをフルロゴのイントロに替えて再生する。背景は再生が終わるまで残す。
+ * （DOMContentLoaded）で、スピナーをフルロゴのイントロに替えて再生する。ロゴの斜めの帯が動き出したら、読み込み画面に
+ * 描いた背景の丸のイントロも始める。背景は、ロゴの再生と丸のイントロの両方が終わるまで残す。
  * 画像やフォントの読み込みは待たない。
  *
- * 再生が終わったら、背景をフェードアウトしながら、再生したロゴをそのまま置き場所へ滑らかに移す。
+ * 両方が終わったら、再生したロゴをそのまま置き場所へ滑らかに移しながら、読み込み画面を画面全体から本文のカードの
+ * 形へ変える（背景は透かさず、丸は動かさない）。重なると下のページと同じ見た目になるので、そのまま入れ替える。
  * ほかのページのとき、動きを減らす設定のとき、イントロを読み込めないときは、再生せずに読み込み画面をフェードして消す
  */
 export function LoadingProvider({ children }: { children: ReactNode }) {
@@ -46,19 +41,11 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const screen = document.getElementById("loading-screen");
     let cancelled = false;
-    const anims: ReturnType<typeof animate>[] = [];
-    const fade = (el: HTMLElement, props: Parameters<typeof animate>[1]) => {
-      const anim = animate(el, {
-        duration: reducedMotion() ? 0 : duration("normal"),
-        ease: "out(2)",
-        ...props,
-      });
-      anims.push(anim);
-      return anim;
-    };
+    let fading: ReturnType<typeof animate> | undefined;
 
     const run = async () => {
       if (!screen) {
+        enterBubbles();
         setIntro(false);
         setDone(true);
         return;
@@ -72,10 +59,17 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       };
       // ページの最初の動きは、読み込み画面のフェードと同時に始める（終わってからだと、一瞬だけ本文が見える）
       const plain = async () => {
+        // ランディングページでロゴのイントロを出せないときは、丸のイントロだけをここで始める
+        if (document.querySelector("[data-intro-static]")) enterBubbles();
         setIntro(false);
         release();
         setDone(true);
-        await fade(screen, { opacity: 0 });
+        fading = animate(screen, {
+          opacity: 0,
+          duration: reducedMotion() ? 0 : duration("normal"),
+          ease: "out(2)",
+        });
+        await fading;
         hide();
       };
 
@@ -91,7 +85,9 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       screen.querySelector<SVGElement>(":scope > svg")?.style.setProperty("display", "none");
       screen.append(logo.node);
-      await logo.play();
+      await logo.play(enterBubbles);
+      // イントロは、ロゴの再生と丸のイントロの両方が終わるまで
+      await enterBubbles();
       if (cancelled) return;
 
       // 置き場所は、ページのハイドレーションが終わってから登録される。React はこのハイドレーションを後回しにするので、
@@ -107,8 +103,16 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       }
 
       release();
-      fade(screen, { backgroundColor: transparent(getComputedStyle(screen).backgroundColor) });
-      await slide(logo.node, target, () => cancelled);
+      // 背景は透かさず、ロゴが移るのと同じ動きで、読み込み画面を画面全体から本文のカードの形へ変える
+      const card = document.getElementById("main")?.parentElement;
+      await slide(
+        logo.node,
+        target,
+        () => cancelled,
+        (k) => card && shapeTo(screen, card, k),
+      );
+      // 再生中にほかのページへ移って戻ったときは、丸がやり直しを待っている
+      enterBubbles();
       if (!adoptIntroLogo(logo)) logo.destroy();
       hide();
       setIntro(false);
@@ -123,7 +127,7 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
       document.removeEventListener("DOMContentLoaded", start);
-      for (const anim of anims) anim.cancel();
+      fading?.cancel();
     };
   }, []);
   return <LoadingContext.Provider value={{ done, intro }}>{children}</LoadingContext.Provider>;
@@ -146,43 +150,6 @@ function waitIntroSlot(cancelled: () => boolean) {
       }
     };
     tick();
-  });
-}
-
-/**
- * node を、今の位置から target の位置と大きさへ滑らかに移す。target はページのフェードインで動くので、毎フレーム測り直して追う。
- * 移り終えたあとも、ページのフェードインが終わるまで追い続ける（途中で渡すと、ページと一緒に半透明になる）。
- * 位置と大きさは最初に一度だけ決め、あとは transform で動かす。配置からやり直さずに済み、移動量をデバイスのピクセルに
- * そろえられる（端数のピクセル位置で描くと、箱の端に古い画素が残ることがある）
- */
-function slide(node: HTMLElement, target: HTMLElement, cancelled: () => boolean) {
-  const from = node.getBoundingClientRect();
-  const page = target.closest<HTMLElement>("[data-page]");
-  const snap = (v: number) => Math.round(v * devicePixelRatio) / devicePixelRatio;
-  Object.assign(node.style, {
-    position: "fixed",
-    left: `${from.left}px`,
-    top: `${from.top}px`,
-    width: `${from.width}px`,
-    height: `${from.height}px`,
-    transformOrigin: "0 0",
-  });
-  return new Promise<void>((resolve) => {
-    const begin = performance.now();
-    const tick = (now: number) => {
-      const k = easeInOutCubic(Math.min((now - begin) / SLIDE_MS, 1));
-      const to = target.getBoundingClientRect();
-      const dx = snap((to.left - from.left) * k);
-      const dy = snap((to.top - from.top) * k);
-      const sx = 1 + (to.width / from.width - 1) * k;
-      const sy = 1 + (to.height / from.height - 1) * k;
-      node.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
-      const elapsed = now - begin;
-      const settled = elapsed >= SLIDE_MS && (!page || getComputedStyle(page).opacity === "1");
-      if (cancelled() || settled || elapsed >= SLIDE_MS + SETTLE_LIMIT_MS) resolve();
-      else requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
   });
 }
 
@@ -231,6 +198,7 @@ export function LoadingScreen() {
             transform="rotate(-90 25 25)"
           />
         </svg>
+        <LoadingBubbles />
         <span className="sr-only">Loading / 読み込み中</span>
       </output>
     </>

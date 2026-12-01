@@ -4,6 +4,8 @@
 @import "./tokens.css";
 /* 書体と、言語ごとの文字組み */
 @import "./typography.css";
+/* ランディングページの背景の丸 */
+@import "./bubbles/bubbles.css";
 
 /* ダークは、保存したテーマか、保存していなければ OS の設定で決まる（src/theme.ts） */
 @custom-variant dark {
@@ -40,6 +42,7 @@
   --ctp-surface2: light-dark(#acb0be, #626880);
   --ctp-overlay0: light-dark(#9ca0b0, #737994);
   --ctp-subtext0: light-dark(#6c6f85, #a5adce);
+  --ctp-subtext1: light-dark(#5c5f77, #b5bfe2);
   --ctp-text: light-dark(#4c4f69, #c6d0f5);
   --ctp-lavender: light-dark(#7287fd, #babbf1);
   --ctp-blue: light-dark(#1e66f5, #8caaee);
@@ -52,8 +55,27 @@
 
   /* 本文のカード、ポップアップの面 */
   --card: var(--ctp-base);
-  /* ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする */
-  --frame: var(--ctp-crust);
+  /*
+    ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする。ライトは Crust より一段階濃い
+    Surface0 にする。Crust は、ランディングページの背景の丸の色に近く、本文のカードの端で紛れる
+  */
+  --frame: light-dark(var(--ctp-surface0), var(--ctp-crust));
+  /*
+    帯の上の控えめな文字（フッター）。ライトの帯は濃く、Subtext0 では読みにくいので、Subtext1 と Text の中間にする
+    （帯との比が 4.5:1 以上）。ダークは本文の控えめな文字と同じ
+  */
+  --frame-text-low: light-dark(
+    color-mix(in srgb, var(--ctp-subtext1), var(--ctp-text)),
+    var(--ctp-subtext0)
+  );
+  /*
+    帯の色の面に引く線（狭い画面のメニュー、ドキュメントのページ一覧）。ライトの Surface0 は帯と同じ色なので、本文の
+    色を薄く重ねる
+  */
+  --frame-line: light-dark(
+    color-mix(in oklab, var(--ctp-text) 10%, transparent),
+    var(--ctp-surface0)
+  );
   /* 本文の文字。塗りのボタンの面にも使う */
   --neutral-text: var(--ctp-text);
   /* 控えめな文字 */
@@ -76,6 +98,7 @@
   --color-*: initial;
   --color-card: var(--card);
   --color-frame: var(--frame);
+  --color-frame-line: var(--frame-line);
   --color-neutral-text: var(--neutral-text);
   --color-neutral-text-low: var(--neutral-text-low);
   --color-neutral-border-subtle: var(--neutral-border-subtle);
@@ -146,11 +169,10 @@
   scroll-padding-top: var(--frame-top);
 
   /*
-    重なり順。ページ（__root の isolate の中）では、本文 < 本文の上下の端のぼかし < 遷移の進み具合の線 < 帯
+    重なり順。ページ（__root の isolate の中）では、本文 < 遷移の進み具合の線 < 帯
     < ヘッダー < 最前面（スキップリンク）。進み具合の線は帯の下に置き、帯の内側の角丸で切り取らせる。ページの外（body の直下）に出すものは、ページの上に
     狭い画面のメニュー < ポップアップの順で重ねる。読み込み画面は CSS を読む前から描くので、自分で最前面に置く
   */
-  --layer-edge-fade: 1;
   --layer-progress: 2;
   --layer-frame: 3;
   --layer-header: 4;
@@ -236,54 +258,6 @@
 ::view-transition-new(root) {
   animation-duration: 300ms;
   animation-timing-function: ease;
-}
-
-/*
-  本文のカードの上下の端のぼかし。カードの中に高さ 0 の sticky な要素を置き、帯の内側の上端（下端）に張り付かせる。
-  そこから 4rem だけ、背後をカードの色でぼかしたうえで、帯から離れる向きへ段階的に透明にする
-  （直線のグラデーションだと、ぼかしの端に境目が見える）。カードの中に置くので、カードの外のフッターにはかからない
-*/
-.edge-fade {
-  position: sticky;
-  z-index: var(--layer-edge-fade);
-  height: 0;
-  pointer-events: none;
-}
-.edge-fade::before {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  height: 4rem;
-  background-color: var(--card);
-  backdrop-filter: blur(16px);
-  mask-image: linear-gradient(
-    var(--edge-fade-direction),
-    black,
-    rgb(0 0 0 / 0.95) 10%,
-    rgb(0 0 0 / 0.87) 20%,
-    rgb(0 0 0 / 0.75) 30%,
-    rgb(0 0 0 / 0.58) 40%,
-    rgb(0 0 0 / 0.4) 50%,
-    rgb(0 0 0 / 0.25) 60%,
-    rgb(0 0 0 / 0.14) 70%,
-    rgb(0 0 0 / 0.07) 80%,
-    rgb(0 0 0 / 0.02) 90%,
-    transparent
-  );
-}
-.edge-fade-top {
-  top: var(--frame-top);
-  --edge-fade-direction: to bottom;
-}
-.edge-fade-top::before {
-  top: 0;
-}
-.edge-fade-bottom {
-  bottom: var(--frame-gutter);
-  --edge-fade-direction: to top;
-}
-.edge-fade-bottom::before {
-  bottom: 0;
 }
 
 /*

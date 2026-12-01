@@ -42,7 +42,7 @@ export function PageSheet({ nodes, url }: { nodes: Node[]; url: string }) {
           ref={panel}
           // タップやクリックで開いたときに、最初の項目にフォーカスの枠を出さない。キーボードのときだけ中へ移す
           initialFocus={(type) => type === "keyboard"}
-          className="fixed inset-y-(--frame-gutter) left-(--frame-gutter) z-(--layer-menu) flex w-[min(20rem,calc(100vw-4rem))] flex-col gap-2 rounded-(--frame-radius) border border-neutral-border-subtle bg-frame p-2 outline-none will-change-[transform,opacity]"
+          className="fixed inset-y-(--frame-gutter) left-(--frame-gutter) z-(--layer-menu) flex w-[min(20rem,calc(100vw-4rem))] flex-col gap-2 rounded-(--frame-radius) border border-frame-line bg-frame p-2 outline-none will-change-[transform,opacity]"
         >
           <div className="flex items-center justify-between ps-4">
             <Dialog.Title className="text-sm font-bold">{t("pages")}</Dialog.Title>
