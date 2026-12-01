@@ -236,6 +236,36 @@ fn many_launches_and_kills_do_not_break_the_compositor() {
     kill("foot");
 }
 
+/// 起動中のブラウザーをもう一度起動すると、デスクトップと同じく、起動中のブラウザーが新しいウィンドウを開く。
+/// そのウィンドウも nyaw の中に出て、どちらのウィンドウも配信できる。
+#[test]
+#[ignore = "starts real apps"]
+fn launching_a_running_browser_opens_another_window() {
+    for app in apps()
+        .into_iter()
+        .filter(|a| ["firefox", "chromium"].contains(&a.id.as_str()))
+    {
+        let first = launch(&app, &windows());
+        let second = launch(&app, &windows());
+        assert!(!first.same_target(&second));
+        let both: Vec<_> = windows().into_iter().filter(|s| app.owns(s)).collect();
+        eprintln!(
+            "{}: {:?}",
+            app.id,
+            both.iter().map(|s| &s.name).collect::<Vec<_>>()
+        );
+        assert_eq!(both.len(), 2, "{}", app.id);
+        for source in [first, second] {
+            let stream = Stream::start(source).unwrap();
+            next_frame(&stream, &format!("a frame of a {} window", app.id));
+        }
+        kill(&app.id);
+        wait("the browser to exit", Duration::from_secs(30), || {
+            (!windows().iter().any(|s| app.owns(s))).then_some(())
+        });
+    }
+}
+
 /// `id` のアプリ（`.desktop` の Exec の最初の語のプロセス）を終了させる。
 fn kill(id: &str) {
     let name = match id {
@@ -245,5 +275,7 @@ fn kill(id: &str) {
         "org.kde.kcalc" => "kcalc",
         other => other,
     };
-    let _ = Command::new("pkill").args(["-KILL", "-f", name]).status();
+    // プロセス名（15 文字までに切られる）で完全一致させる。コマンドラインで照合すると、名前を含む別のコマンドも終わる。
+    let name: String = name.chars().take(15).collect();
+    let _ = Command::new("pkill").args(["-KILL", "-x", &name]).status();
 }
