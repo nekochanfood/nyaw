@@ -475,9 +475,14 @@ impl Dashboard {
     }
 
     /// 新しいウィンドウ `opened` を、新しいパネルで開く（[`windows_opened`] が、待っているパネルに渡さなかったもの）。
-    /// はめずに独立したパネルとして、同じアプリの見えているパネル（無ければ、はめている画面）の手前に浮かべる。どれも
-    /// 見えていなければ正面に浮かべる。デスクトップで新しいウィンドウが今のウィンドウの手前に開くのと同じにする。
-    /// ロックダウン中は開かない。
+    /// 開き方は、ウィンドウを開いたのが映しているアプリかで分ける。
+    /// - 同じアプリの新しいウィンドウ（ブラウザーの新しいウィンドウなど）: はめずに独立したパネルとして、同じアプリの
+    ///   見えているパネル（無ければ、はめている画面）の手前に浮かべる。デスクトップで新しいウィンドウが今のウィンドウの
+    ///   手前に開くのと同じにする。
+    /// - 別のアプリのウィンドウ（ALCOM から Unity を開くなど）: アプリを起動したときと同じく、ダッシュボードが出ていれば
+    ///   はめる（はめていた配信はしまう）。
+    ///
+    /// どれも見えていなければ正面に浮かべる。ロックダウン中は開かない。
     pub(crate) fn open_windows(&mut self, opened: Vec<Source>, cx: &mut Context<Self>) {
         for source in opened {
             if mirror_of(&source, cx).is_some() {
@@ -487,24 +492,33 @@ impl Dashboard {
                 continue;
             }
             let icon = source.icon.as_ref().and_then(render_image);
+            let same_app = mirror_of_app(&source, cx);
+            let docked = same_app.is_none() && !self.hidden(cx);
+            if docked {
+                self.stash_docked(cx);
+            }
             let shown = |id: &PanelId| {
                 cx.global::<PanelControl>()
                     .panels
                     .get(id)
                     .is_some_and(|p| !p.status.hidden && !p.status.closed)
             };
-            let anchor = mirror_of_app(&source, cx)
-                .filter(shown)
-                .or_else(|| ui::docked(cx).filter(|_| !self.hidden(cx)));
+            let anchor = if docked {
+                None
+            } else {
+                same_app
+                    .filter(shown)
+                    .or_else(|| ui::docked(cx).filter(|_| !self.hidden(cx)))
+            };
             let spec = mirror_spec(
                 source,
                 icon,
                 Some(cx.weak_entity()),
                 anchor.unwrap_or(self.panel),
                 false,
-                false,
+                docked,
             );
-            let spec = if anchor.is_some() {
+            let spec = if docked || anchor.is_some() {
                 spec
             } else {
                 spec.in_view(SCREEN_POSE)

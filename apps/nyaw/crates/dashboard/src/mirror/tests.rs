@@ -245,17 +245,19 @@ fn launching_adds_the_button_before_the_window_appears(cx: &mut TestAppContext) 
     assert!(take_commands(cx, 4).contains(&PanelCommand::Stream(Some(opened), DEFAULT_FRAME_RATE)));
 }
 
-/// 起動したアプリが新しいウィンドウを開くと、新しいパネルで開く。はめずに、今のパネルの手前に独立して浮かべる。
-/// 映しているウィンドウは開き直さない。
+/// 新しいウィンドウは新しいパネルで開く。別のアプリのウィンドウ（ALCOM から Unity を開くなど）は、アプリを起動した
+/// ときと同じくはめる。映しているアプリの新しいウィンドウ（ブラウザーの新しいウィンドウなど）は、はめずに今のパネルの
+/// 手前に独立して浮かべる。映しているウィンドウは開き直さない。
 #[gpui::test]
 fn a_new_window_opens_a_new_panel(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {
         cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
         Dashboard::new(1, summon, summon, cx)
     });
-    let opened = window("New window", "editor", 9);
     let weak = bar.downgrade();
-    cx.update(|_, cx| windows_opened(vec![opened.clone()], &weak, cx));
+    // 別のアプリが開いたウィンドウは、はめる。
+    let launched = window("Unity", "unity", 9);
+    cx.update(|_, cx| windows_opened(vec![launched.clone()], &weak, cx));
     assert_eq!(
         cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
         1
@@ -263,13 +265,21 @@ fn a_new_window_opens_a_new_panel(cx: &mut TestAppContext) {
     open_spawned(cx, 5);
     let sent = take_commands(cx, 5);
     assert!(sent.contains(&PanelCommand::Stream(
-        Some(opened.clone()),
+        Some(launched.clone()),
         DEFAULT_FRAME_RATE
     )));
-    assert!(!sent.iter().any(docked_to_bar));
+    assert!(sent.iter().any(docked_to_bar));
     assert!(bar.read_with(cx, |d, _| d.streams.iter().any(|s| s.panel() == Some(5))));
-    cx.update(|_, cx| windows_opened(vec![opened], &weak, cx));
+    // 映しているウィンドウは開き直さない。
+    cx.update(|_, cx| windows_opened(vec![launched], &weak, cx));
     assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
+    // 同じアプリの新しいウィンドウは、はめずに浮かべる。
+    let another = window("Unity 2", "unity", 10);
+    cx.update(|_, cx| windows_opened(vec![another.clone()], &weak, cx));
+    open_spawned(cx, 6);
+    let sent = take_commands(cx, 6);
+    assert!(sent.contains(&PanelCommand::Stream(Some(another), DEFAULT_FRAME_RATE)));
+    assert!(!sent.iter().any(docked_to_bar));
 }
 
 /// 映しているウィンドウが文字入力欄にフォーカスを置くと仮想キーボードを出し、外すと（少し待ってから）閉じる。
