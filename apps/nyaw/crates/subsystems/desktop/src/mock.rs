@@ -26,6 +26,7 @@ pub struct Controller {
     cursor: Arc<Mutex<Option<Arc<Cursor>>>>,
     popups: Arc<Mutex<Arc<[Popup]>>>,
     typing: Arc<AtomicBool>,
+    size_limits: Arc<Mutex<Option<SizeLimits>>>,
 }
 
 pub fn stream() -> (Stream, Controller) {
@@ -46,6 +47,7 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
     let cursor = Arc::new(Mutex::new(None));
     let popups = Arc::new(Mutex::new(Arc::from([])));
     let typing = Arc::new(AtomicBool::new(false));
+    let size_limits = Arc::new(Mutex::new(None));
     let (tx, rx) = mpsc::sync_channel(64);
     (
         Stream {
@@ -59,6 +61,7 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
             pointer: Arc::new(Mutex::new(None)),
             popups: popups.clone(),
             typing: typing.clone(),
+            size_limits: size_limits.clone(),
             window,
         },
         Controller {
@@ -71,6 +74,7 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
             cursor,
             popups,
             typing,
+            size_limits,
         },
     )
 }
@@ -128,6 +132,10 @@ impl Controller {
     /// 文字を入力する欄にフォーカスが移った・外れたことを通知する（[`Stream::typing`]）。
     pub fn set_typing(&self, typing: bool) {
         self.typing.store(typing, Ordering::Release);
+    }
+    /// ウィンドウの大きさの範囲が変わったことを通知する（[`Stream::size_limits`]）。
+    pub fn set_size_limits(&self, limits: Option<SizeLimits>) {
+        *self.size_limits.lock().unwrap() = limits;
     }
     /// 閉じるよう頼まれた回数（[`Stream::close`]）。
     pub fn closes(&self) -> usize {

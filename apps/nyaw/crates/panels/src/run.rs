@@ -301,7 +301,7 @@ pub fn run_shell(
                     // 配信中のパネルは GPUI で描画せず描画時刻が進まないため、1 枚の枠を毎フレーム消費させない。
                     let idle_due = !forced
                         && visible
-                        && !kernel.desktop_streaming(panel)
+                        && !kernel.desktop_showing(panel)
                         && due
                         && idle_slot
                         && slots.drawn[panel].is_some_and(|t| t.elapsed() >= slots.idle[panel]);
@@ -365,7 +365,7 @@ pub fn run_shell(
                         }
                         let resolution = kernel.panel(panel).resolution;
                         let lod = kernel.panel_lod(panel);
-                        if !kernel.desktop_streaming(panel)
+                        if !kernel.desktop_showing(panel)
                             && render_sizes.insert(panel, (resolution, lod))
                                 != Some((resolution, lod))
                         {
@@ -386,7 +386,8 @@ pub fn run_shell(
                             return None;
                         }
                         // 配信画像はカーネルが直接送出する。GPUI の描画・読み戻しで毎フレーム GPU を待機しない。
-                        if kernel.desktop_streaming(panel) {
+                        // 配信が止まった後も最後の画像を出し続けている間は、画面の描画（「閉じました」など）を送らない。
+                        if kernel.desktop_showing(panel) {
                             return None;
                         }
                         if redraw && !due {

@@ -87,6 +87,85 @@ pub(crate) fn launch(id: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// `apps` のうち、nyaw の外（デスクトップ）で動いているアプリの ID。ブラウザーや Kate のように、すでに動いている
+/// プロセスに新しいウィンドウを開かせるアプリは、nyaw から起動してもデスクトップ側に開く。そのため、ランチャーは
+/// 押せなくする。プロセスは、表示サーバーにつながっていて（`WAYLAND_DISPLAY` か `DISPLAY` がある）、nyaw の中の
+/// コンポジタのものでないものを数える。アプリとは、`Exec` の最初の語、`StartupWMClass`、ID の最後の語の名前で
+/// 照合する（`/proc/<pid>/comm` は 15 文字に切られている）。
+pub(crate) fn running_outside(apps: &[InstalledApp]) -> HashSet<String> {
+    // 起動の前置き（`env` など）は、アプリの名前にならない。
+    const WRAPPERS: [&str; 9] = [
+        "env", "sh", "bash", "flatpak", "snap", "python", "python3", "java", "electron",
+    ];
+    let ours = super::compositor::running_displays();
+    let mut names: HashSet<String> = HashSet::new();
+    let Ok(procs) = std::fs::read_dir("/proc") else {
+        return HashSet::new();
+    };
+    for entry in procs.flatten() {
+        let dir = entry.path();
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        {
+            continue;
+        }
+        let Ok(environ) = std::fs::read(dir.join("environ")) else {
+            continue;
+        };
+        let var = |name: &[u8]| {
+            environ
+                .split(|&b| b == 0)
+                .find_map(|v| v.strip_prefix(name)?.strip_prefix(b"="))
+                .map(|v| String::from_utf8_lossy(v).into_owned())
+        };
+        let (wayland, x11) = (var(b"WAYLAND_DISPLAY"), var(b"DISPLAY"));
+        if wayland.is_none() && x11.is_none() {
+            continue;
+        }
+        if let Some((socket, display)) = &ours
+            && (wayland.as_deref() == Some(socket.as_str())
+                || display.is_some() && x11.as_deref() == display.as_deref())
+        {
+            continue;
+        }
+        if let Ok(comm) = std::fs::read_to_string(dir.join("comm")) {
+            names.insert(comm.trim().to_lowercase());
+        }
+        if let Some(exe) = std::fs::read_link(dir.join("exe"))
+            .ok()
+            .and_then(|e| e.file_name().map(|n| n.to_string_lossy().to_lowercase()))
+        {
+            names.insert(exe);
+        }
+    }
+    let dirs = os::data_search_dirs();
+    apps.iter()
+        .filter(|app| {
+            let exec = by_file_name(&dirs, None, &app.id)
+                .and_then(|(_, e)| e.exec.as_deref().and_then(exec_args))
+                .and_then(|args| args.into_iter().next())
+                .map(|a| {
+                    Path::new(&a)
+                        .file_name()
+                        .map_or(a.clone(), |n| n.to_string_lossy().into_owned())
+                        .to_lowercase()
+                })
+                .filter(|a| !WRAPPERS.contains(&a.as_str()));
+            let keys = exec
+                .into_iter()
+                .chain(app.exe.as_deref().map(str::to_lowercase))
+                .chain(app.id.rsplit('.').next().map(str::to_lowercase));
+            keys.into_iter().any(|key| {
+                let short: String = key.chars().take(15).collect();
+                names.contains(&key) || names.contains(&short)
+            })
+        })
+        .map(|app| app.id.clone())
+        .collect()
+}
+
 /// `Exec` の値を引数に分ける。引用符と、ファイルや URL を表すフィールドコード（`%f`、`%U` など）を取り除く。
 /// 閉じていない引用符があれば `None`。
 fn exec_args(exec: &str) -> Option<Vec<String>> {

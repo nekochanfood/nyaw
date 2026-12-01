@@ -83,8 +83,8 @@ use smithay::{
             },
         },
         shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
-            XdgToplevelSurfaceData,
+            PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
+            XdgShellState, XdgToplevelSurfaceData,
             decoration::{XdgDecorationHandler, XdgDecorationState},
         },
         shm::{self, ShmHandler, ShmState},
@@ -96,7 +96,9 @@ use smithay::{
 };
 
 use super::{Inject, Pointer};
-use crate::{Button, Cursor, Error, Frame, Icon, Popup, Session, Source, SourceKind, Touch, Wake};
+use crate::{
+    Button, Cursor, Error, Frame, Icon, Popup, Session, SizeLimits, Source, SourceKind, Touch, Wake,
+};
 
 /// ウィンドウの最初の大きさ（論理画素）。
 pub(crate) const DEFAULT_SIZE: (i32, i32) = (1280, 800);
@@ -203,6 +205,8 @@ struct View {
     closed: AtomicBool,
     /// アプリが最小化を頼んだ（xdg_toplevel.set_minimized）。配信を始め直すと戻す。
     minimized: AtomicBool,
+    /// アプリが申告した大きさの範囲（xdg_toplevel.set_min_size・set_max_size）。
+    limits: Mutex<SizeLimits>,
 }
 
 pub(crate) struct Handle {
@@ -301,6 +305,12 @@ pub(super) fn sources() -> Vec<Source> {
 /// 一覧を取り直す。
 pub(super) fn generation() -> u64 {
     running().map_or(0, |h| h.shared.generation.load(Ordering::Acquire))
+}
+
+/// 始まっていれば、アプリに渡す `WAYLAND_DISPLAY` と `DISPLAY`（xwayland-satellite が無ければ `None`）。
+pub(super) fn running_displays() -> Option<(String, Option<String>)> {
+    let handle = running()?;
+    Some((handle.socket.clone(), handle.x11.clone()))
 }
 
 /// キーボードのフォーカスがあるウィンドウ。
@@ -440,6 +450,10 @@ impl Session for Capture {
 
     fn typing(&self) -> bool {
         self.handle.shared.typing.load(Ordering::Acquire) == self.window
+    }
+
+    fn size_limits(&self) -> Option<SizeLimits> {
+        Some(*self.view.limits.lock().unwrap())
     }
 
     fn cursor(&mut self) -> Option<Arc<Cursor>> {
@@ -1025,6 +1039,16 @@ impl State {
                     .window(window)
                     .and_then(|w| w.window.toplevel().cloned())
                 {
+                    // アプリが申告した範囲に収める（範囲の外の大きさを伝えても、アプリはその大きさにしない）。
+                    let limits = size_limits(toplevel.wl_surface());
+                    let fit = |v: i32, lo: u32, hi: u32| {
+                        let v = v.max(lo as i32);
+                        if hi > 0 { v.min(hi as i32) } else { v }
+                    };
+                    let (width, height) = (
+                        fit(width, limits.min.0, limits.max.0),
+                        fit(height, limits.min.1, limits.max.1),
+                    );
                     toplevel.with_pending_state(|s| s.size = Some((width, height).into()));
                     if toplevel.is_initial_configure_sent() {
                         toplevel.send_pending_configure();
@@ -1490,6 +1514,19 @@ fn position(v: f32, size: i32) -> f64 {
     }
 }
 
+/// アプリが申告した大きさの範囲（xdg_toplevel.set_min_size・set_max_size。0 は制限が無い）。
+fn size_limits(surface: &WlSurface) -> SizeLimits {
+    with_states(surface, |states| {
+        let mut cached = states.cached_state.get::<SurfaceCachedState>();
+        let current = cached.current();
+        let px = |v: i32| v.max(0) as u32;
+        SizeLimits {
+            min: (px(current.min_size.w), px(current.min_size.h)),
+            max: (px(current.max_size.w), px(current.max_size.h)),
+        }
+    })
+}
+
 /// `surface` に画像が付いている。
 fn mapped(surface: &WlSurface) -> bool {
     with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false)
@@ -1761,6 +1798,9 @@ impl CompositorHandler for State {
             return;
         };
         let (id, window) = (w.id, w.window.clone());
+        if let Some(toplevel) = window.toplevel() {
+            *w.view.limits.lock().unwrap() = size_limits(toplevel.wl_surface());
+        }
         window.on_commit();
         if let Some(toplevel) = window.toplevel()
             && !toplevel.is_initial_configure_sent()

@@ -131,6 +131,13 @@ pub struct Cursor {
     pub hotspot: (u32, u32),
 }
 
+/// 映しているウィンドウの大きさの範囲（画素）。アプリが申告した最小と最大で、0 はその軸に制限が無い。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SizeLimits {
+    pub min: (u32, u32),
+    pub max: (u32, u32),
+}
+
 /// 取得元のウィンドウの手前に出ている、同じアプリの小さなウィンドウ（右クリックやタイトルバーのメニュー、ツールチップなど）。
 /// ウィンドウの取り込みは取得元のウィンドウしか映さないため、メニューのウィンドウを別に取り込んで渡す。上位層が映像の上に重ねて描く。
 #[derive(Debug, Clone, PartialEq)]
@@ -547,6 +554,19 @@ pub fn launch(id: &str) -> Result<(), Error> {
     }
 }
 
+/// `apps` のうち、nyaw の外（デスクトップ）ですでに動いているアプリの ID。Linux では、すでに動いているアプリを
+/// nyaw から起動すると、新しいウィンドウがデスクトップ側に開く（ブラウザー、Kate など）。プロセスを調べるので、
+/// フレームループでは呼び出さない。他の OS では空（デスクトップのウィンドウをそのまま映す）。
+pub fn apps_running_outside(apps: &[InstalledApp]) -> std::collections::HashSet<String> {
+    #[cfg(target_os = "linux")]
+    return linux::apps::running_outside(apps);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = apps;
+        std::collections::HashSet::new()
+    }
+}
+
 /// nyaw が起動したアプリのウィンドウ（Linux の nyaw の中のコンポジタのもの。ダイアログは含まない）。取得元の一覧
 /// （[`Sources::refresh`]）と違い、画面を調べないので速い。他の OS では空。
 pub fn embedded_windows() -> Vec<Source> {
@@ -688,6 +708,10 @@ trait Session {
     fn typing(&self) -> bool {
         false
     }
+    /// 取得元のウィンドウの大きさの範囲（分かる場合だけ）。
+    fn size_limits(&self) -> Option<SizeLimits> {
+        None
+    }
     /// 今の OS のカーソル（隠れていれば `None`）。変わっていなければ同じ `Arc` を返す。
     fn cursor(&mut self) -> Option<Arc<Cursor>> {
         None
@@ -745,6 +769,9 @@ impl<S: Session + ?Sized> Session for Box<S> {
     fn typing(&self) -> bool {
         (**self).typing()
     }
+    fn size_limits(&self) -> Option<SizeLimits> {
+        (**self).size_limits()
+    }
     fn cursor(&mut self) -> Option<Arc<Cursor>> {
         (**self).cursor()
     }
@@ -772,6 +799,8 @@ pub struct Stream {
     popups: Arc<Mutex<Arc<[Popup]>>>,
     /// 取得元のウィンドウが文字を入力する欄にフォーカスを置いている（[`Self::typing`]）。
     typing: Arc<AtomicBool>,
+    /// 取得元のウィンドウの大きさの範囲（[`Self::size_limits`]）。
+    size_limits: Arc<Mutex<Option<SizeLimits>>>,
     /// ウィンドウを映しているとき、そのウィンドウ（OS のウィンドウ識別子）。画面や特定できないものは `None`。
     window: Option<u64>,
 }
@@ -884,6 +913,8 @@ impl Stream {
         let popups_out = popups.clone();
         let typing = Arc::new(AtomicBool::new(false));
         let typing_out = typing.clone();
+        let size_limits = Arc::new(Mutex::new(None));
+        let size_limits_out = size_limits.clone();
         let (input, rx) = mpsc::sync_channel(64);
         let wake = Wake {
             tx: input.clone(),
@@ -975,6 +1006,7 @@ impl Stream {
                         }
                         *pointer_out.lock().unwrap() = session.pointer();
                         typing_out.store(session.typing(), Ordering::Release);
+                        *size_limits_out.lock().unwrap() = session.size_limits();
                         if session.minimized() {
                             minimized = true;
                             break;
@@ -1040,6 +1072,7 @@ impl Stream {
             pointer,
             popups,
             typing,
+            size_limits,
             window: None,
         })
     }
@@ -1135,6 +1168,11 @@ impl Stream {
     /// コンポジタで、text-input-v3 に対応したアプリ）。
     pub fn typing(&self) -> bool {
         self.typing.load(Ordering::Acquire)
+    }
+
+    /// 映しているウィンドウの大きさの範囲（分かる場合だけ。Linux の nyaw の中のコンポジタ）。
+    pub fn size_limits(&self) -> Option<SizeLimits> {
+        *self.size_limits.lock().ok()?
     }
 
     fn send(&self, input: Input) -> Result<(), Error> {

@@ -475,8 +475,9 @@ impl Dashboard {
     }
 
     /// 新しいウィンドウ `opened` を、新しいパネルで開く（[`windows_opened`] が、待っているパネルに渡さなかったもの）。
-    /// ダッシュボードが出ていればはめ（はめていた配信はしまう）、隠れていれば同じアプリのパネルの手前（無ければ正面）
-    /// に浮かべる。ロックダウン中は開かない。
+    /// はめずに独立したパネルとして、同じアプリの見えているパネル（無ければ、はめている画面）の手前に浮かべる。どれも
+    /// 見えていなければ正面に浮かべる。デスクトップで新しいウィンドウが今のウィンドウの手前に開くのと同じにする。
+    /// ロックダウン中は開かない。
     pub(crate) fn open_windows(&mut self, opened: Vec<Source>, cx: &mut Context<Self>) {
         for source in opened {
             if mirror_of(&source, cx).is_some() {
@@ -486,20 +487,24 @@ impl Dashboard {
                 continue;
             }
             let icon = source.icon.as_ref().and_then(render_image);
-            let docked = !self.hidden(cx);
-            if docked {
-                self.stash_docked(cx);
-            }
-            let sibling = mirror_of_app(&source, cx);
+            let shown = |id: &PanelId| {
+                cx.global::<PanelControl>()
+                    .panels
+                    .get(id)
+                    .is_some_and(|p| !p.status.hidden && !p.status.closed)
+            };
+            let anchor = mirror_of_app(&source, cx)
+                .filter(shown)
+                .or_else(|| ui::docked(cx).filter(|_| !self.hidden(cx)));
             let spec = mirror_spec(
                 source,
                 icon,
                 Some(cx.weak_entity()),
-                sibling.unwrap_or(self.panel),
+                anchor.unwrap_or(self.panel),
                 false,
-                docked,
+                false,
             );
-            let spec = if docked || sibling.is_some() {
+            let spec = if anchor.is_some() {
                 spec
             } else {
                 spec.in_view(SCREEN_POSE)

@@ -28,6 +28,8 @@ pub(crate) struct Mirror {
     /// 閉じたウィンドウを待つ回（[`Self::close_unless_reopened`]）。映し直すと進め、待っていたパネルを閉じない。
     /// 後継のウィンドウの追跡（`watch_generation`）とは別に数える（追跡を始めるたびに、待つのを取り消さないように）。
     close_generation: u64,
+    /// 閉じたウィンドウを待つ間、パネルを隠した（映し直すときに出す）。
+    hidden_for_close: bool,
     /// ウィンドウの最小化でバーにしまった（`true` は、隠れたのを見た）。隠れたのを見てから出したら、配信を始め直す
     /// （ウィンドウを戻す）。隠す指示が反映される前に出たとみなさないよう、隠れたのを見るまで待つ。
     minimized: Option<bool>,
@@ -62,6 +64,7 @@ impl Mirror {
             ending: false,
             watch_generation: 0,
             close_generation: 0,
+            hidden_for_close: false,
             minimized: None,
             typing: false,
             auto_keyboard: false,
@@ -184,12 +187,17 @@ impl Mirror {
         .detach();
     }
 
-    /// 映していたウィンドウが閉じた。同じアプリが [`REOPEN_WAIT`] の間にウィンドウを出し直せば、それを映す
-    /// （[`windows_opened`]）。出さなければパネルを閉じる。
+    /// 映していたウィンドウが閉じた。待つ間はパネルを隠し（デスクトップでウィンドウが閉じたのと同じく、すぐ消える）、
+    /// 同じアプリが [`REOPEN_WAIT`] の間にウィンドウを出し直せば、出してそれを映す（[`windows_opened`]）。出さなければ
+    /// パネルを閉じる。
     fn close_unless_reopened(&mut self, cx: &mut Context<Self>) {
         let Some(old) = self.source.clone() else {
             return;
         };
+        if !self.hidden_for_close {
+            self.hidden_for_close = true;
+            commands(self.panel, [PanelCommand::Hide(true)], cx);
+        }
         self.close_generation += 1;
         let generation = self.close_generation;
         expect_window(self.panel, Expected::Reopen(old), cx.weak_entity(), cx);
@@ -209,6 +217,9 @@ impl Mirror {
         self.watch_generation += 1;
         self.close_generation += 1;
         self.minimized = None;
+        if std::mem::take(&mut self.hidden_for_close) {
+            commands(self.panel, [PanelCommand::Hide(false)], cx);
+        }
         forget_expected(self.panel, cx);
         self.source = Some(source.clone());
         if let Some(mirrors) = cx.try_global::<Mirrors>() {

@@ -28,6 +28,36 @@ pub(super) struct DesktopPanel {
     /// ウィンドウに頼んだ大きさと、頼んだ時刻。その大きさの画像が届くまで（長くても [`RESIZE_WAIT`]）、前の大きさの
     /// 画像でパネルの大きさを戻さない。
     resizing: Option<((u32, u32), Instant)>,
+    /// 画面が指定した、角で変えられる解像度の範囲（配信を始める前の値）。ウィンドウの大きさの範囲（アプリの申告）と
+    /// 重ねた範囲をパネルに設定する。配信を差し替えても引き継ぐ。
+    base_limits: Option<ResizeLimits>,
+    /// 配信が止まった後も、最後の画像を出し続ける（[`Kernel::desktop_showing`]）。特定のウィンドウの配信が、閉じた・
+    /// 最小化された・ウィンドウが無いで止まったとき。画面はパネルを隠すか閉じるか映し直すので、その間に画面の描画
+    /// （「閉じました」などの表示）を一瞬見せない。始め直した配信の最初の画像が届くまで引き継ぐ。
+    hold: bool,
+}
+
+/// 画面が指定した範囲 `base` を、アプリが申告したウィンドウの大きさの範囲 `client`（0 は制限が無い）と重ねる。
+/// 重ならなければ、アプリの申告を優先する（アプリはその範囲の外の大きさにならない）。
+fn fit_limits(base: ResizeLimits, client: desktop::SizeLimits) -> ResizeLimits {
+    let axis = |lo: u32, hi: u32, c_lo: u32, c_hi: u32| {
+        let lo = lo.max(c_lo);
+        let hi = if c_hi > 0 { hi.min(c_hi) } else { hi };
+        if hi >= lo {
+            (lo, hi)
+        } else if c_hi > 0 {
+            (c_lo.min(c_hi), c_hi)
+        } else {
+            (lo, lo)
+        }
+    };
+    let (min_w, max_w) = axis(base.min.0, base.max.0, client.min.0, client.max.0);
+    let (min_h, max_h) = axis(base.min.1, base.max.1, client.min.1, client.max.1);
+    ResizeLimits {
+        min: (min_w, min_h),
+        max: (max_w, max_h),
+        keep_aspect: base.keep_aspect,
+    }
 }
 
 /// ウィンドウに大きさを変えるよう頼んでから、その大きさの画像を待つ上限。
@@ -198,12 +228,19 @@ impl<B: VrBackend> Kernel<B> {
 
     /// `panel` の配信を `stream` に差し替える。配信を始める前の解像度と、映しているメニューは引き継ぐ。
     fn replace_desktop(&mut self, panel: PanelId, stream: Option<Stream>, status: Status) {
-        let (original_resolution, popups) = self
-            .desktop_panels
-            .remove(&panel)
-            .map_or((self.overlay.panel(panel).resolution, Vec::new()), |p| {
-                (p.original_resolution, p.popups)
-            });
+        let (original_resolution, popups, base_limits, hold) =
+            self.desktop_panels.remove(&panel).map_or(
+                (
+                    self.overlay.panel(panel).resolution,
+                    Vec::new(),
+                    self.overlay.panel(panel).corner_resize,
+                    false,
+                ),
+                |p| {
+                    let base = p.base_limits.or(self.overlay.panel(panel).corner_resize);
+                    (p.original_resolution, p.popups, base, p.hold)
+                },
+            );
         self.desktop_panels.insert(
             panel,
             DesktopPanel {
@@ -221,6 +258,8 @@ impl<B: VrBackend> Kernel<B> {
                 close_asked: false,
                 frame_size: None,
                 resizing: None,
+                base_limits,
+                hold,
             },
         );
     }
@@ -253,6 +292,12 @@ impl<B: VrBackend> Kernel<B> {
         self.desktop_panels.get(&panel).is_some_and(|p| {
             p.status == Status::Streaming && p.stream.as_ref().is_some_and(Stream::typing)
         })
+    }
+
+    /// パネルに配信の画像を出している（配信中か、止まった後も最後の画像を出し続けている）。出している間、画面の描画は
+    /// パネルに送らない。
+    pub fn desktop_showing(&self, panel: PanelId) -> bool {
+        self.desktop_streaming(panel) || self.desktop_panels.get(&panel).is_some_and(|p| p.hold)
     }
 
     pub fn desktop_streaming(&self, panel: PanelId) -> bool {
@@ -386,6 +431,16 @@ impl<B: VrBackend> Kernel<B> {
             if panel.stream.is_some() && panel.status == Status::Streaming {
                 let size = self.overlay.panel(id).resolution;
                 panel.stats = panel.meter.roll(now, panel.stats, size);
+                // 角で変えられる範囲を、アプリが申告したウィンドウの大きさの範囲に合わせる。
+                if let (Some(base), Some(client)) = (
+                    panel.base_limits,
+                    panel.stream.as_ref().and_then(Stream::size_limits),
+                ) {
+                    let fit = fit_limits(base, client);
+                    if self.overlay.panel(id).corner_resize != Some(fit) {
+                        self.overlay.set_corner_resize(id, Some(fit));
+                    }
+                }
                 // 角でパネルの大きさを変えた（解像度が画像の大きさと違う）。ウィンドウをその大きさにする。
                 if let Some(stream) = panel
                     .stream
@@ -413,6 +468,18 @@ impl<B: VrBackend> Kernel<B> {
             if let Status::Failed(error) = &panel.status {
                 logger::warn!("desktop capture stopped", panel = id, error = error);
             }
+            let window = panel
+                .source
+                .as_ref()
+                .is_some_and(|s| s.kind == desktop::SourceKind::Window && s.concrete());
+            panel.hold = match &panel.status {
+                Status::Streaming => false,
+                Status::Closed | Status::Minimized => window || panel.hold,
+                Status::Failed(error) => {
+                    error.reason() == desktop::Reason::WindowUnavailable && (window || panel.hold)
+                }
+                Status::Starting | Status::Permission => panel.hold,
+            };
             if let Some(frame) = update.frame {
                 let size = (frame.width, frame.height);
                 panel.frame_size = Some(size);
@@ -786,6 +853,84 @@ mod tests {
         kernel.apply(screen, PanelCommand::Resize(8, 4));
         kernel.tick();
         assert!(control.resizes().is_empty());
+    }
+
+    /// 特定のウィンドウの配信が閉じた・最小化されたで止まっても、最後の画像を出し続ける（画面の描画を送らない）。
+    /// 始め直した配信は、最初の画像が届くまで出し続ける。ほかの理由で止まった配信と、特定のウィンドウを指さない配信は
+    /// 出し続けない（画面が理由と再試行のボタンを描く）。
+    #[test]
+    fn a_stopped_window_keeps_its_last_picture() {
+        let (mut kernel, panel, mut control) = window_setup();
+        let window = mock::with_target(mock::source("Editor", desktop::SourceKind::Window), 7);
+        kernel.desktop_panels.get_mut(&panel).unwrap().source = Some(window.clone());
+        for status in [Status::Minimized, Status::Closed] {
+            control.publish(Update {
+                status: Status::Streaming,
+                frame: None,
+            });
+            kernel.tick();
+            control.publish(Update {
+                status,
+                frame: None,
+            });
+            kernel.tick();
+            assert!(!kernel.desktop_streaming(panel));
+            assert!(kernel.desktop_showing(panel));
+            let (stream, next) = mock::window_stream(7);
+            kernel.set_desktop_stream(panel, stream).unwrap();
+            kernel.desktop_panels.get_mut(&panel).unwrap().source = Some(window.clone());
+            kernel.tick();
+            assert!(kernel.desktop_showing(panel), "until the first picture");
+            frame(&next, 4, 2);
+            kernel.tick();
+            assert!(kernel.desktop_streaming(panel));
+            // 次の周回は、始め直した配信で確かめる。
+            control = next;
+        }
+        let (mut kernel, panel, control) = window_setup();
+        control.publish(Update {
+            status: Status::Closed,
+            frame: None,
+        });
+        kernel.tick();
+        assert!(!kernel.desktop_showing(panel), "not a particular window");
+    }
+
+    /// 角で変えられる範囲は、画面が指定した範囲と、アプリが申告したウィンドウの大きさの範囲を重ねたものになる。
+    #[test]
+    fn corner_limits_follow_the_window() {
+        let (mut kernel, panel, control) = window_setup();
+        let base = ResizeLimits {
+            min: (320, 240),
+            max: (3840, 2160),
+            keep_aspect: false,
+        };
+        kernel.apply(panel, PanelCommand::CornerResize(Some(base)));
+        // 範囲を指定してから配信を始め直したことにする（画面は範囲を指定してから配信を始める）。
+        let (stream, control) = {
+            drop(control);
+            mock::window_stream(7)
+        };
+        kernel.set_desktop_stream(panel, stream).unwrap();
+        frame(&control, 4, 2);
+        control.set_size_limits(Some(desktop::SizeLimits {
+            min: (500, 100),
+            max: (1200, 0),
+        }));
+        kernel.tick();
+        kernel.tick();
+        assert_eq!(
+            kernel.panel(panel).corner_resize,
+            Some(ResizeLimits {
+                min: (500, 240),
+                max: (1200, 2160),
+                keep_aspect: false,
+            })
+        );
+        // 申告が無くなれば、画面の範囲に戻る。
+        control.set_size_limits(Some(desktop::SizeLimits::default()));
+        kernel.tick();
+        assert_eq!(kernel.panel(panel).corner_resize, Some(base));
     }
 
     /// ウィンドウが文字を入力する欄にフォーカスを置いている間だけ、パネルの状態でそれを伝える。

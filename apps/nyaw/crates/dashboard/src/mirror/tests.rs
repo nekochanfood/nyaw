@@ -180,14 +180,18 @@ fn a_closed_window_closes_its_panel_unless_the_app_reopens_it(cx: &mut TestAppCo
         Mirror::new(4, Some(old.clone()), None, None, cx)
     });
     take_commands(cx, 4);
+    // 待つ間は隠す（「閉じました」を見せず、デスクトップと同じくすぐ消える）。
     set_status(cx, 4, |s| s.desktop = Some(Status::Closed));
-    assert!(take_commands(cx, 4).is_empty());
+    assert_eq!(take_commands(cx, 4), [PanelCommand::Hide(true)]);
     assert!(!cx.update(|_, cx| hand_to_expecting(&window("Other", "viewer", 2), cx)));
     let next = window("Doc", "editor", 3);
     assert!(cx.update(|_, cx| hand_to_expecting(&next, cx)));
     assert_eq!(
         take_commands(cx, 4),
-        [PanelCommand::Stream(Some(next.clone()), DEFAULT_FRAME_RATE)]
+        [
+            PanelCommand::Hide(false),
+            PanelCommand::Stream(Some(next.clone()), DEFAULT_FRAME_RATE)
+        ]
     );
     cx.executor().advance_clock(REOPEN_WAIT * 2);
     cx.run_until_parked();
@@ -198,7 +202,7 @@ fn a_closed_window_closes_its_panel_unless_the_app_reopens_it(cx: &mut TestAppCo
     set_status(cx, 4, |s| s.desktop = Some(Status::Closed));
     cx.executor().advance_clock(REOPEN_WAIT / 2);
     cx.run_until_parked();
-    assert!(take_commands(cx, 4).is_empty());
+    assert_eq!(take_commands(cx, 4), [PanelCommand::Hide(true)]);
     cx.executor().advance_clock(REOPEN_WAIT);
     cx.run_until_parked();
     assert_eq!(take_commands(cx, 4), [PanelCommand::Close]);
@@ -241,8 +245,8 @@ fn launching_adds_the_button_before_the_window_appears(cx: &mut TestAppContext) 
     assert!(take_commands(cx, 4).contains(&PanelCommand::Stream(Some(opened), DEFAULT_FRAME_RATE)));
 }
 
-/// 起動したアプリが新しいウィンドウを開くと、新しいパネルで開く（ダッシュボードが出ていれば、はめる）。映している
-/// ウィンドウは開き直さない。
+/// 起動したアプリが新しいウィンドウを開くと、新しいパネルで開く。はめずに、今のパネルの手前に独立して浮かべる。
+/// 映しているウィンドウは開き直さない。
 #[gpui::test]
 fn a_new_window_opens_a_new_panel(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {
@@ -262,7 +266,7 @@ fn a_new_window_opens_a_new_panel(cx: &mut TestAppContext) {
         Some(opened.clone()),
         DEFAULT_FRAME_RATE
     )));
-    assert!(sent.iter().any(docked_to_bar));
+    assert!(!sent.iter().any(docked_to_bar));
     assert!(bar.read_with(cx, |d, _| d.streams.iter().any(|s| s.panel() == Some(5))));
     cx.update(|_, cx| windows_opened(vec![opened], &weak, cx));
     assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
