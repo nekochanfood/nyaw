@@ -248,6 +248,8 @@ pub struct Screen {
     apps: Vec<(InstalledApp, Option<Arc<RenderImage>>)>,
     /// アプリ一覧を取り直している最中か。
     apps_pending: bool,
+    /// デスクトップ（nyaw の外）ですでに動いているアプリの ID。押せなくする（[`Screen::check_outside`]）。
+    outside: HashSet<String>,
     /// アプリ一覧の検索欄に打った文字。
     query: String,
     search: FocusHandle,

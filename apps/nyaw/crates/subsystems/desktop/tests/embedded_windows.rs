@@ -178,6 +178,104 @@ fn text_fields_are_detected() {
     assert!(typing, "the editor's text field was not detected");
 }
 
+/// デスクトップで動いているアプリは「nyaw の外で動いている」に入り、nyaw の中で起動したものだけなら入らない
+/// （ランチャーはデスクトップで動いているアプリを押せなくする）。xterm をホストの表示サーバーと nyaw の中で起動して
+/// 確かめる。ホストの表示サーバーが要る。
+#[test]
+#[ignore = "starts real apps"]
+fn apps_running_on_the_desktop_are_found() {
+    let id = "xterm";
+    let Some(app) = desktop::installed_app(id) else {
+        eprintln!("skip {id}: not installed");
+        return;
+    };
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("skip: no host X display");
+        return;
+    }
+    assert!(
+        Command::new("pgrep")
+            .args(["-x", "xterm"])
+            .status()
+            .is_ok_and(|s| !s.success()),
+        "xterm is not running yet"
+    );
+    let outside =
+        |app: &desktop::InstalledApp| desktop::apps_running_outside(std::slice::from_ref(app));
+    // nyaw の中で起動したものは数えない。
+    let source = launch(&app, &windows());
+    assert!(outside(&app).is_empty(), "the xterm in nyaw is not outside");
+    // ホストで起動したものは数える。
+    let mut host = Command::new("xterm")
+        .env_remove("WAYLAND_DISPLAY")
+        .spawn()
+        .unwrap();
+    wait("the host xterm", Duration::from_secs(10), || {
+        outside(&app).contains(id).then_some(())
+    });
+    let _ = host.kill();
+    let _ = host.wait();
+    wait("the host xterm to exit", Duration::from_secs(10), || {
+        outside(&app).is_empty().then_some(())
+    });
+    assert!(windows().iter().any(|s| s.same_target(&source)));
+    kill(id);
+}
+
+/// 閉じるよう頼んでも（ナビゲーションバーの閉じるボタン）、未保存の内容があるアプリは保存の確認のダイアログを出して
+/// 閉じない。ダイアログは配信に重なり、取り消せばウィンドウは残る。Kate で確かめる。
+#[test]
+#[ignore = "starts real apps"]
+fn closing_an_app_with_unsaved_changes_asks_first() {
+    const KEY_N: u16 = 49;
+    const ESC: u16 = 1;
+    let id = "org.kde.kate";
+    let Some(app) = desktop::installed_app(id) else {
+        eprintln!("skip {id}: not installed");
+        return;
+    };
+    let keyboard = desktop::os_keyboard();
+    let source = launch(&app, &windows());
+    let stream = Stream::start(source.clone()).unwrap();
+    next_frame(&stream, "the first frame");
+    thread::sleep(Duration::from_secs(2));
+    // 新しい文書に打って、未保存にする。
+    type_into(&keyboard, &stream, "", &[]);
+    press(&keyboard, &stream, &[CTRL], KEY_N);
+    thread::sleep(Duration::from_secs(1));
+    type_into(&keyboard, &stream, "unsaved", &[]);
+    thread::sleep(Duration::from_secs(1));
+    stream.close().unwrap();
+    let shown = popups(&stream, "the dialog asking to save");
+    let dialog = shown
+        .iter()
+        .max_by(|a, b| (a.area[2] * a.area[3]).total_cmp(&(b.area[2] * b.area[3])))
+        .unwrap();
+    shot(
+        "kate-save-dialog",
+        dialog.image.width,
+        dialog.image.height,
+        &dialog.image.rgba,
+    );
+    // 取り消すと、ダイアログは消え、ウィンドウは残る。
+    press(&keyboard, &stream, &[], ESC);
+    no_popups(&stream, "the dialog to close");
+    thread::sleep(Duration::from_secs(1));
+    while let Some(update) = stream.poll() {
+        assert!(
+            !matches!(update.status, Status::Closed | Status::Failed(_)),
+            "the window closed: {:?}",
+            update.status
+        );
+    }
+    assert!(
+        windows().iter().any(|s| s.same_target(&source)),
+        "the window is still open"
+    );
+    drop(stream);
+    kill(id);
+}
+
 /// GTK のアプリは、IM モジュールを指定しなくても（ホストから引き継いだ指定は消す）、Wayland では text-input-v3 を
 /// 使う（仮想キーボードと IME に要る）。文字入力欄だけの GTK 3 と GTK 4 のアプリ（`tests/data/gtk_entry.py`。
 /// Python の GTK のバインディングが要る）を、一時的な `.desktop` から起動して確かめる。

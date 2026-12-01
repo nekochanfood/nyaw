@@ -171,6 +171,15 @@ impl Button {
         self
     }
 
+    /// 押せないボタンにする。ホバー・押下で色は変わらず、波紋も効果音も出ない。中身を薄く表示する。押せない理由は
+    /// ツールチップ（[`Self::tooltip`]）で伝える。押下時の処理は付与しない。
+    pub fn disabled(self) -> Self {
+        let mut b = inert(self);
+        b.disabled = true;
+        b.base = b.base.opacity(DISABLED_OPACITY);
+        b
+    }
+
     /// ホバー時にカーソル付近にツールチップを表示する。アイコンのみのボタン等、外観だけでは意味が伝わりにくいものに付与する。
     pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
         self.tooltip = Some(text.into());
@@ -236,6 +245,9 @@ pub fn button(
     b.base = b.base.px(px(BUTTON_PADDING)).child(label.into());
     b
 }
+
+/// 押せないボタン（[`Button::disabled`]）の中身の不透明度。
+pub const DISABLED_OPACITY: f32 = 0.4;
 
 /// 無効化ボタン: 現在の状態（「設定中」等）をボタンの位置に表示する。塗りのない枠線のみのカプセルに、
 /// チェックマークと文字（`neutral-text-low`）を配置する。ホバー・押下で色は変わらず、波紋も効果音も出ない。地・カードのどちらにも配置可能。

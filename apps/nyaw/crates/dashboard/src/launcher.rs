@@ -78,8 +78,13 @@ enum LauncherRow {
 enum Tile {
     /// [`Launcher::running`] のインデックス。
     Running { at: usize, n: usize },
-    /// [`Screen::apps`] のインデックスと起動中フラグ。
-    App { at: usize, n: usize, running: bool },
+    /// [`Screen::apps`] のインデックスと起動中フラグ。`outside` はデスクトップで動いている（押せない）。
+    App {
+        at: usize,
+        n: usize,
+        running: bool,
+        outside: bool,
+    },
     /// チュートリアルの練習用のウィンドウ（案内の最中だけ、起動中のアプリの先頭に置く）。
     Practice,
 }
@@ -106,6 +111,27 @@ impl Screen {
             false,
             docked,
         ));
+    }
+
+    /// デスクトップ（nyaw の外）ですでに動いているアプリを調べ直す（プロセスを調べるので別のスレッドで）。
+    pub(crate) fn check_outside(&mut self, cx: &mut Context<Self>) {
+        let apps: Vec<InstalledApp> = self.apps.iter().map(|(a, _)| a.clone()).collect();
+        if apps.is_empty() {
+            return;
+        }
+        let task = cx
+            .background_executor()
+            .spawn(async move { kernel::desktop::apps_running_outside(&apps) });
+        cx.spawn(async move |this, cx| {
+            let outside = task.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.outside != outside {
+                    s.outside = outside;
+                    ui::notify(s.panel, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// アプリを開く: 起動済みならそのウィンドウを配信する。未起動なら起動し、即座にアプリ画面を開いて待機する
@@ -236,7 +262,12 @@ impl Screen {
                         !name.is_empty() && window_names.iter().any(|w| w.contains(&name))
                     }
                 };
-                Tile::App { at, n, running }
+                Tile::App {
+                    at,
+                    n,
+                    running,
+                    outside: self.outside.contains(&a.id),
+                }
             })
             .collect();
         if apps.is_empty() {
@@ -320,6 +351,7 @@ impl Screen {
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.refresh();
+                        this.check_outside(cx);
                         ui::notify(this.panel, cx);
                     })),
                 )
@@ -406,18 +438,30 @@ impl Screen {
                 let _ = this.dashboard.update(cx, |d, cx| d.open_practice(cx));
             }))
             .into_any_element(),
-            Tile::App { at, n, running } => {
+            Tile::App {
+                at,
+                n,
+                running,
+                outside,
+            } => {
                 let (app, icon) = &self.apps[at];
                 let app = app.clone();
-                app_tile(
+                let tile = app_tile(
                     theme,
                     format!("dashboard-app-{n}"),
                     tile_image(icon.clone(), &icons::APP_WINDOW),
                     &app.name,
                     running,
                     window,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
+                );
+                // デスクトップで動いているアプリは、nyaw から起動してもデスクトップ側に開くので押せなくする。
+                if outside {
+                    return tile
+                        .disabled()
+                        .tooltip(i18n::t(cx, "dashboard.running_on_desktop"))
+                        .into_any_element();
+                }
+                tile.on_click(cx.listener(move |this, _, _, cx| {
                     this.launch_app(app.clone(), cx);
                     ui::notify(this.panel, cx);
                 }))

@@ -137,6 +137,7 @@ right = "右手に持つ"
 detach = "手から離す"
 
 [dashboard]
+running_on_desktop = "デスクトップで起動しているため、nyaw の中では開けません。デスクトップで閉じてから開いてください。"
 update = "アップデートがあります"
 title = "ダッシュボード"
 now_playing = "再生中"
