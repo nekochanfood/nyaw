@@ -10,6 +10,7 @@ mod dashboard;
 mod dashboard_menu;
 mod desktop_stream;
 mod dialog;
+mod embedded_apps;
 mod emoji;
 mod guide;
 mod hold_in_hand;

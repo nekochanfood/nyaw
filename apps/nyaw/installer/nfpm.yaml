@@ -41,6 +41,10 @@ contents:
   - src: ./steamaudio-THIRDPARTY.md
     dst: /usr/share/doc/nyaw/steamaudio-THIRDPARTY.md
 
+# nyaw から X11 専用のアプリを起動するときに使う（無くても nyaw は動き、Wayland のアプリは起動できる）
+suggests:
+  - xwayland-satellite
+
 # 直接リンクするライブラリ（PipeWire、libxkbcommon、ALSA）と、実行時に読み込むライブラリ（Vulkan のローダーと、
 # エミュレーターのウィンドウが使う X11 と Wayland のライブラリ）。GPU ドライバは含めない
 overrides:

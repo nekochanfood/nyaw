@@ -502,7 +502,11 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
             Generic::new(display, Interest::READ, IoMode::Level),
             |_, display, state| {
                 // SAFETY: Display はこの source の外で破棄しない。
-                unsafe { display.get_mut().dispatch_clients(state) }.map(|_| PostAction::Continue)
+                // 失敗してもイベントループは止めない（止めると、すべてのアプリが表示先を失う）。
+                if let Err(error) = unsafe { display.get_mut().dispatch_clients(state) } {
+                    logger::warn!("cannot dispatch Wayland clients", error = error.to_string());
+                }
+                Ok(PostAction::Continue)
             },
         )
         .map_err(|e| err(&e))?;
@@ -590,6 +594,8 @@ struct Managed {
     subscribers: Vec<(u64, Wake)>,
     /// アプリが描き直した後、まだ画像にしていない。
     dirty: bool,
+    /// 取得元の一覧に載せたタイトルと app_id（[`listing`]）。
+    listed: Option<(String, String)>,
 }
 
 pub(crate) struct State {
@@ -873,22 +879,8 @@ impl State {
             .windows
             .iter()
             .filter_map(|w| {
-                let toplevel = w.window.toplevel()?;
-                let (title, app_id) = with_states(toplevel.wl_surface(), |states| {
-                    let data = states
-                        .data_map
-                        .get::<XdgToplevelSurfaceData>()
-                        .map(|d| d.lock().unwrap());
-                    data.map(|d| {
-                        (
-                            d.title.clone().unwrap_or_default(),
-                            d.app_id.clone().unwrap_or_default(),
-                        )
-                    })
-                    .unwrap_or_default()
-                });
-                // まだ何も描いていないウィンドウは、配信できないので載せない。
-                mapped(toplevel.wl_surface()).then(|| Listed {
+                let (title, app_id) = w.listed.clone()?;
+                Some(Listed {
                     id: w.id,
                     title,
                     app_id,
@@ -898,6 +890,27 @@ impl State {
             .collect();
         *self.shared.windows.lock().unwrap() = listed;
     }
+}
+
+/// 一覧に載せるタイトルと app_id。まだ何も描いていないウィンドウは、配信できないので載せない（`None`）。
+fn listing(window: &Window) -> Option<(String, String)> {
+    let surface = window.toplevel()?.wl_surface();
+    if !mapped(surface) {
+        return None;
+    }
+    Some(with_states(surface, |states| {
+        states
+            .data_map
+            .get::<XdgToplevelSurfaceData>()
+            .map(|d| {
+                let d = d.lock().unwrap();
+                (
+                    d.title.clone().unwrap_or_default(),
+                    d.app_id.clone().unwrap_or_default(),
+                )
+            })
+            .unwrap_or_default()
+    }))
 }
 
 /// 0〜1 の座標を、`size` 画素の範囲の位置にする。1 は範囲の最後の画素の中に置く（範囲の外へ出てポインタが離れない
@@ -978,7 +991,8 @@ fn render_popups(window: &Window) -> Vec<Popup> {
 /// `surface` とその子を、`area`（`surface` の座標）の範囲の画像にする。
 fn draw(surface: &WlSurface, area: Rectangle<i32, Logical>) -> Option<Canvas> {
     let (width, height) = (area.size.w, area.size.h);
-    if width <= 0 || height <= 0 || width > 16384 || height > 16384 {
+    // 配信の画像の上限（`Frame::new` の 256MB）を超える大きさは描かない。
+    if width <= 0 || height <= 0 || i64::from(width) * i64::from(height) > 64 << 20 {
         return None;
     }
     let mut canvas = Canvas {
@@ -1139,7 +1153,14 @@ impl CompositorHandler for State {
         {
             toplevel.send_configure();
         }
-        self.publish();
+        // 一覧に載せる内容（描いたか、タイトル、app_id）が変わったときだけ、一覧を作り直す。
+        let listed = listing(&window);
+        if let Some(w) = self.window(id)
+            && w.listed != listed
+        {
+            w.listed = listed;
+            self.publish();
+        }
         self.redrawn(id);
     }
 }
@@ -1163,6 +1184,7 @@ impl XdgShellHandler for State {
             view: Arc::default(),
             subscribers: Vec::new(),
             dirty: false,
+            listed: None,
         });
     }
 

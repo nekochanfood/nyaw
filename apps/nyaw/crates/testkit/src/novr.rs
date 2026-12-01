@@ -67,6 +67,12 @@ impl<'a, V: Render> NoVrKit<'a, V> {
         self
     }
 
+    /// Advances the test clock by `by` (fires GPUI timers, such as the launcher's polling) and steps one frame.
+    pub fn advance(&mut self, by: std::time::Duration) -> &mut Self {
+        self.cx.executor().advance_clock(by);
+        self.step()
+    }
+
     /// Number of panels opened so far, closed ones included (the next PanelId).
     pub fn panel_count(&self) -> usize {
         self.panels.windows.len()

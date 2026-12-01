@@ -138,7 +138,7 @@ nyaw は Windows と Linux で動作する。OS の差異は Subsystems 層で�
 
 - **保存先・ランタイム検出・タイマーなど**: `crates/subsystems/os` が OS ごとのバックエンドを持つ（[`crates/subsystems/os/AGENT.md`](crates/subsystems/os/AGENT.md)）。
 - **パネルの描画**: Windows では GPUI 標準の非表示ウィンドウ（Direct3D）、Linux では表示サーバーに接続しないオフスクリーンのウィンドウ（wgpu）で描画する。差異は `crates/subsystems/rendering` が吸収する（[`crates/subsystems/rendering/AGENT.md`](crates/subsystems/rendering/AGENT.md)）。
-- **OS との連携機能**: 画面の配信と入力注入、および OS へのキー入力の送信は、Windows と Linux の両方で実装している（`desktop`。Linux は X11・wlroots・xdg-desktop-portal を使い分ける。詳細は [`crates/subsystems/desktop/AGENT.md`](crates/subsystems/desktop/AGENT.md)）。再生中のメディアの取得と操作（`media`。Windows は GSMTC、Linux は MPRIS）、OS 通知の取得（`notifications`。Linux は D-Bus の監視。押下と削除の対応範囲は通知サーバーによる。[`crates/subsystems/notifications/AGENT.md`](crates/subsystems/notifications/AGENT.md)）、アプリ ID からの名前とアイコンの解決（`desktop`）も、Windows と Linux の両方で実装している。個別のウィンドウの配信と、アプリの一覧と起動（`desktop`）は、現在 Windows でのみ実装している。Linux ではこれらのサブシステムが「利用できない」ことを返し、上位層はその状態で動作を続ける（たとえばランチャーは、利用できない旨を表示する）。
+- **OS との連携機能**: 画面の配信と入力注入、および OS へのキー入力の送信は、Windows と Linux の両方で実装している（`desktop`。Linux は X11・wlroots・xdg-desktop-portal を使い分ける。詳細は [`crates/subsystems/desktop/AGENT.md`](crates/subsystems/desktop/AGENT.md)）。再生中のメディアの取得と操作（`media`。Windows は GSMTC、Linux は MPRIS）、OS 通知の取得（`notifications`。Linux は D-Bus の監視。押下と削除の対応範囲は通知サーバーによる。[`crates/subsystems/notifications/AGENT.md`](crates/subsystems/notifications/AGENT.md)）、アプリ ID からの名前とアイコンの解決（`desktop`）も、Windows と Linux の両方で実装している。アプリの一覧と起動、個別のウィンドウの配信（`desktop`）も両方で実装している。ただし Linux のウィンドウは、nyaw の中の Wayland コンポジタで起動したアプリのものに限る（デスクトップのアプリのウィンドウは扱わない）。
 
 ## フレームサイクルの処理手順
 

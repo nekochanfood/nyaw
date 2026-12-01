@@ -4,7 +4,7 @@
 
 ディスプレイ画面および個別アプリケーションウィンドウの列挙、キャプチャ画像の取得、および OS に対する直接的なタッチ入力の注入を担当する。また、インストール済みアプリの一覧、アプリ ID からの名前・実行ファイル名・アイコンの解決、およびアプリの起動を担当する。Linux では OS キーボード（仮想キーボードから OS の入力先への送信）も担う。
 
-Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer API を使用する。Linux 環境の方式は「Linux の配信と操作」の節で述べる。Linux で扱うのはディスプレイ（画面）だけであり、個別のウィンドウとアプリの一覧・起動は Windows でのみ実装している。アプリ ID から情報を引く `installed_app` は、Linux でも実装している。
+Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer API を使用する。Linux 環境の方式は「Linux の配信と操作」の節で述べる。Linux で扱うウィンドウは、nyaw の中の Wayland コンポジタで起動したアプリのものだけであり（「Linux の nyaw の中のコンポジタ」の節）、デスクトップのアプリの個別のウィンドウは扱わない。アプリの一覧と起動、アプリ ID から情報を引く `installed_app` は、Linux でも実装している。
 
 ## ウィンドウとアプリケーション情報の突合
 
@@ -22,6 +22,7 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 - `installed_app(id)` / `app_icon(id)`: 1 つのアプリの情報、またはアイコンだけを引く。
 - Linux の `installed_app`（`src/linux/apps.rs`）: `.desktop` ファイルを `os::data_search_dirs` の優先順に探す。`<id>.desktop` が無ければ、ファイル名、`StartupWMClass`、名前の順に、大文字と小文字を区別せずに照合する。メディアプレイヤーが申告する名前は、ファイル名と一致するとは限らないためである（`spotify-launcher` で導入した Spotify のファイル名は `spotify-launcher.desktop` である）。ID は他のプロセスが申告する値であるため、`/` を含むものは受け付けない。アイコンは、`Icon` が絶対パスならそのファイルを、名前なら hicolor テーマと pixmaps の PNG を読む。利用者が選んだアイコンテーマと SVG は読まない。`exe` は設定しない。
 - `launch(id)`: アプリを起動する。シェルの API は STA を前提とするものがあるため、Windows では STA の専用スレッドで `ShellExecuteExW` を呼ぶ。呼び出し元のスレッド（通知のワーカーは MTA）の COM の初期化状態には依存しない。失敗は呼び出し側に返し、OS のエラーダイアログは出さない（VR から見えないため）。
+- Linux の一覧と起動（`src/linux/apps.rs`）: 一覧には、メニューに表示し（`NoDisplay`・`Hidden` でない）、端末の中で動かない（`Terminal=true` でない）アプリケーションの `.desktop` を載せる。`exe` には `StartupWMClass`（無ければファイル名）を入れ、ウィンドウの app_id（`Source::app`）と照合する。起動は `Exec` を引数に分け（引用符を外し、`%f` などのフィールドコードは何も渡さない）、nyaw の中のコンポジタへ接続させる環境変数を付けて実行する。
 
 ## 画面・ウィンドウのキャプチャと配信
 
@@ -67,6 +68,20 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 - **OS キーボードの配列**: カーネルは、仮想キーボードの配列が OS の配列と同じ場合にキーコードを送り、異なる場合は文字列を送る。そのため、報告する配列はキーコードを解釈する側の配列にする。Wayland では、コンポジタの配列（wl_keyboard.keymap）の最初の配列の表示名を、`keyboard` の配列データベースで名前とバリアントに対応付ける。対応する配列が無い場合と X11 では、`os::keyboard::detect_layout` を使う。配列の検出は一度だけ行うため、起動後に配列の設定を変えた場合は nyaw を再起動する。
 - **OS キーボードの接続の失敗**: X11 と wlroots 系では、5 秒以上の間隔を空けて接続し直す。portal では、確認画面を繰り返し表示しないよう、セッションを開くのは最初の 1 回だけにする。失敗した後は、画面の配信が開いたセッションがキーボードを許可されていれば、そのセッションを使う。
 
+## Linux の nyaw の中のコンポジタ
+
+Linux で起動するアプリは、nyaw の中で動く Wayland コンポジタ（smithay。`src/linux/compositor.rs`）に接続させる。画面出力・入力機器・描画のバックエンドは持たず、プロトコルの処理だけを使う。ホストの表示サーバーの種類によらず動き、デスクトップの共有の許可画面も出ない。
+
+- **始まり方**: プロセスに 1 つで、最初の起動（`launch`）か `embedded_display` で専用のスレッドに始める。ソケットは `$XDG_RUNTIME_DIR` の空いている `wayland-N` に作る。起動するアプリには `WAYLAND_DISPLAY` を渡し、`GDK_BACKEND`・`QT_QPA_PLATFORM` などで Wayland を選ばせる。nyaw を終了すると、接続していたアプリは表示先を失う。
+- **取得元**: 何かを描いた xdg_toplevel を、`SourceKind::Window` として取得元の一覧に加える（ID は `1 << 32` から数える）。名前はタイトル、`app` は app_id、アイコンは app_id の `.desktop` から引く。表示サーバーが無い環境でも、ウィンドウがあれば一覧を返す。
+- **画像**: 共有メモリ（wl_shm）の画像を CPU で重ね（サブサーフェスを含む）、xdg の window geometry の範囲の RGBA にして渡す。メニュー（xdg_popup）はウィンドウと別の画像（`Popup`）で渡すので、ウィンドウの外へはみ出しても映る。window geometry を指定しないメニューは、サーフェスの外接矩形をメニューの範囲とする。
+- **描画の待たせ方**: フレームコールバックは、配信が画像を取り込んだときに返す。アプリの描画は配信の取り込みの速さに揃い、配信の一時停止中（パネルが見えない間）はアプリも描画を止める。
+- **入力**: 0〜1 の座標をウィンドウの範囲の位置にし（1 は最後の画素の中に置く）、その位置のサーフェス（メニューを含む）へ wl_pointer で送る。押すとそのウィンドウにキーボードのフォーカスを移し、activated にする。メニューの grab に対応し、メニューの外を押すとメニューは閉じる。アプリが指定したカーソルの画像（`Cursor`）は、ポインタが最後に指したウィンドウの配信にだけ渡す。
+- **OS キーボード**: コンポジタのウィンドウにフォーカスがある間は、そのウィンドウを OS キーボードの入力先（`Settings::foreground`）として報告し、キーを seat のキーボードへ送る。配列は OS キーボードとして報告する配列（`keyboard::system_layout`）で作る。文字列は、今の配列にある文字ならそのキーと段で送り、無い文字があれば文字ごとに 1 キーを割り当てた配列に差し替えて送る（Xwayland では差し替えが間に合わず、別の文字になることがある）。ホストの画面の配信を押すと、フォーカスを外してキーをホストへ戻す。
+- **X11 のアプリ**: `xwayland-satellite` が導入されていれば、コンポジタのクライアントとして始め、X のソケットができるのを待ってから、起動するアプリの `DISPLAY` に渡す。無ければ `DISPLAY` を外す（ホストの X に出さない）。xwayland-satellite が wp_viewporter を必要とするため、これも提供する（画像を重ねるときに viewport は反映しない）。
+- **DMA-BUF を提供しない理由**: GPU で描いた画像（linux-dmabuf）を CPU で読む方式は、ドライバによって mmap できない（vmwgfx と NVIDIA の公式ドライバ）。そのため linux-dmabuf は提供せず、アプリには共有メモリで描かせる（Mesa は CPU での描画に切り替わる）。GPU のまま扱うには、ランタイムの GPU へ取り込んで重ねる必要がある。
+- **複数のウィンドウ**: nyaw の中で動いているアプリをもう一度起動すると、アプリが新しいウィンドウを開き、それも取得元の一覧に出る（Firefox と Chromium で確認した）。同じアプリがデスクトップで動いていると、新しいウィンドウはデスクトップ側に開くことがある。
+
 ## 主な公開 API
 
 ```rust
@@ -86,6 +101,7 @@ installed_app(id);       // アプリ ID からのアプリ情報の取得
 app_icon(id);            // アプリ ID からのアイコンの取得
 launch(id);              // アプリの起動
 os_keyboard();           // OS キーボードの監視役（Linux は表示サーバー経由で送信する）
+embedded_display();      // nyaw の中のコンポジタのソケットの名前（Linux のみ。始まっていなければ始める）
 ```
 
 ## テスト手法
@@ -95,5 +111,7 @@ os_keyboard();           // OS キーボードの監視役（Linux は表示サ�
 - **実機キャプチャテスト**: `crates/subsystems/desktop/tests/windows_capture.rs` および `scenarios/tests/scenarios/desktop_stream.rs`（いずれも `#[ignore]` 指定）を用いて実デスクトップ環境での動作を検証する。
 - **Linux の実機テスト**: `tests/linux_capture.rs`（`#[ignore]` 指定。`-- --ignored --test-threads=1` で実行する）は、X11 の項目を rootful の Xwayland を別に起動して検証する（取り込みの画素、ポインタの位置とクリック、カーソルの画像、OS キーボード）。portal の項目は実際のセッションで検証する（許可待ちから配信の開始まで、ポインタの位置、カーソル、テスト用の XWayland ウィンドウへの OS キーボード）。許可待ちの項目は保存した選択を消して確認画面を出させるため、許可の操作が要る。`NYAW_KEEP_CHOICE=1` を指定すると選択を残し、許可待ちの確認を省く。
 - **実際のコンポジタでのテスト**: `NYAW_TEST_WAYLAND=<ソケット名> cargo test -p desktop --test wayland_compositor -- --ignored` は、入れ子で起動したコンポジタ（利用者のデスクトップではないもの）に、位置を色で表す全画面のウィンドウを開き、取り込んだ画面で見えている画素を指したときにウィンドウがその画素でポインタを受け取ること、クリック、OS キーボードを検証する。niri 26.04、Hyprland 0.57.2（倍率 2）、ShojiWM で通ることを確認した。`NYAW_TEST_CURSOR=1` でカーソルの画像が届くことを必須にする。
+- **nyaw の中のコンポジタのテスト**: `tests/embedded_compositor.rs` は、テスト内の Wayland クライアントをコンポジタに接続し、取得元の一覧、画像、描画の待たせ方、ポインタ、キー（キーコードと文字列）、カーソル、メニュー（はみ出した位置、押して閉じる）、閉じたときの配信の終了を確かめる。ホストの表示サーバーは要らないので CI でも実行する。
+- **実際のアプリのスモークテスト**: `cargo test -p desktop --test embedded_apps -- --ignored --test-threads=1` は、導入されたアプリ（既定は foot、GNOME 電卓、GNOME テキストエディター、Mousepad、KCalc、Firefox、Chromium、xterm。`NYAW_SMOKE_APPS` で変えられる）を同時に開いたまま配信し、押す・スクロールする・文字を打つ。端末では打ったコマンドが実行されるまで確かめる。ほかに、アプリを大量に起動して配信してから強制終了する検証（`NYAW_SMOKE_COUNT`、既定は 30）と、起動中のブラウザーをもう一度起動したときの検証がある。ランチャーからの起動とパネルでの操作は、`scenarios` の `embedded_apps::` のシナリオ（`#[ignore]`）で確かめる。
 - **wlroots のテスト**: wlroots 系のコンポジタが無い環境でも検証できるよう、`tests/wlr_protocol.rs` はテスト内に最小限のコンポジタ（wl_output、wl_shm、wl_seat、wlr-screencopy、wlr の仮想ポインタ、仮想キーボード）を立て、取り込み・ポインタ・キーボードの手順を検証する。
 - **ランタイムまでの検証**: `NYAW_E2E_DESKTOP=1 cargo test -p scenarios --test runtimes -- --ignored steamvr` は、このセッションの画面を SteamVR（null ドライバ）へ配信し、取り込んだ画像が届くことを読み戻して確かめる（[`../../scenarios/AGENT.md`](../../scenarios/AGENT.md)）。
