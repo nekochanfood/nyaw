@@ -1,5 +1,5 @@
 /*
-  丸のイントロの状態と、読み込み画面の丸の指定。サーバーの HTML にある丸を、ハイドレーションを待たずに <html> の
+  丸のイントロの状態。サーバーの HTML にある丸を、ハイドレーションを待たずに <html> の
   属性で直接動かす（bubbles.css）。ロゴの再生中に React の状態を変えると、ハイドレーションが割り込んで再生が
   カクつくことがある。
   - data-bubbles-in: あれば、丸はイントロを始めている（始め終えている）
@@ -24,23 +24,6 @@ export function enterBubbles() {
   // 丸に掛かる動きはイントロのトランジションだけ（常時の回転は層に掛ける）
   const moving = [...document.querySelectorAll(".bubble")].flatMap((el) => el.getAnimations());
   return Promise.allSettled(moving.map((animation) => animation.finished));
-}
-
-/**
- * 読み込み画面の丸を端で薄める枠（bubbles.css の --shape-*）を指定する。insets は枠の四辺の内側への長さ（px）、
- * amount は薄める強さ（0〜1）
- */
-export function shapeLoadingBubbles(
-  screen: Element,
-  insets: Record<"top" | "right" | "bottom" | "left", number>,
-  amount: number,
-) {
-  const bubbles = screen.querySelector<HTMLElement>("[data-loading-bubbles]");
-  if (!bubbles) return;
-  for (const [side, length] of Object.entries(insets)) {
-    bubbles.style.setProperty(`--shape-${side}`, `${length}px`);
-  }
-  bubbles.style.setProperty("--shape-amount", String(amount));
 }
 
 /** 次に丸を出すときに、イントロからやり直す。回転の向きも決め直す */

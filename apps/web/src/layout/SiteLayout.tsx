@@ -6,7 +6,6 @@ import { useLocale, useT } from "@/i18n/index";
 import { Footer } from "@/layout/Footer";
 import { Header } from "@/layout/Header";
 import { PageTransition } from "@/layout/PageTransition";
-import { useScrollEdges } from "@/layout/useScrollEdges";
 import { useSmoothScroll } from "@/motion/useSmoothScroll";
 import { TooltipProvider } from "@/ui/Popup";
 
@@ -15,7 +14,6 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const t = useT("nav");
   const locale = useLocale();
   useSmoothScroll();
-  useScrollEdges();
   // ドキュメントのページは、本文の <main> と本文の位置（#nd-page）を fumadocs-ui が持つ。本文の上下の端の
   // グラデーションは、固定した目次にかかるので置かない。存在しないページは含めない
   const docsPage = useRouterState({

@@ -2,8 +2,6 @@
   ランディングページを最初に開いたとき、イントロの後で読み込み画面からページへ移る動き（Loading.tsx が進める）。
   ロゴを置き場所へ移しながら、読み込み画面を画面全体から本文のカードの形へ変える
 */
-import { shapeLoadingBubbles } from "@/bubbles/intro";
-
 /** ロゴが置き場所へ移る時間（ms） */
 const SLIDE_MS = 800;
 /** 移り終えてから、ページのフェードインが終わるのを待つ上限（ms） */
@@ -57,20 +55,18 @@ export function slide(
 
 /**
  * 読み込み画面の形を、画面全体（k が 0）から本文のカードの形（1）へ近づける。切り抜くだけなので、中の丸は動かない。
- * 丸を端で薄める枠も、切り抜きの縁に合わせて動かすので、k が 1 になると下のページと同じ見た目になる。
+ * k が 1 になると、下のページと同じ見た目になる。
  * clip-path はスーパーエリプスの角を描けないので、対応するブラウザでは、対角線上の位置が合う半径にする
  */
 export function shapeTo(screen: HTMLElement, card: Element, k: number) {
   const to = card.getBoundingClientRect();
   const radius = CSS.supports("corner-shape", "superellipse(1.4)") ? 28 : 24;
   const inset = (length: number) => Math.max(length, 0) * k;
-  const insets = {
-    top: inset(to.top),
-    right: inset(screen.clientWidth - to.right),
-    bottom: inset(screen.clientHeight - to.bottom),
-    left: inset(to.left),
-  };
-  const { top, right, bottom, left } = insets;
+  const [top, right, bottom, left] = [
+    inset(to.top),
+    inset(screen.clientWidth - to.right),
+    inset(screen.clientHeight - to.bottom),
+    inset(to.left),
+  ];
   screen.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px round ${radius * k}px)`;
-  shapeLoadingBubbles(screen, insets, k);
 }

@@ -54,8 +54,11 @@
 
   /* 本文のカード、ポップアップの面 */
   --card: var(--ctp-base);
-  /* ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする */
-  --frame: var(--ctp-crust);
+  /*
+    ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする。ライトは Crust より一段階濃い
+    Surface0 にする。Crust は、ランディングページの背景の丸の色に近く、本文のカードの端で紛れる
+  */
+  --frame: light-dark(var(--ctp-surface0), var(--ctp-crust));
   /* 本文の文字。塗りのボタンの面にも使う */
   --neutral-text: var(--ctp-text);
   /* 控えめな文字 */
@@ -253,8 +256,6 @@
   pointer-events: none;
 }
 .edge-fade::before {
-  /* その向きにスクロールできるときだけ出す（src/layout/useScrollEdges.ts） */
-  opacity: 0;
   transition: opacity var(--duration-slow) ease-out;
   content: "";
   position: absolute;
@@ -276,13 +277,13 @@
     transparent
   );
 }
-/* 読み込み画面の下では出さない。丸を読み込み画面のものと入れ替えた瞬間に、端の見え方が変わらないように */
-body:has(> #loading-screen:not([style*="display: none"])) .edge-fade::before {
-  opacity: 0 !important;
-}
-:root[data-scroll-up] .edge-fade-top::before,
-:root[data-scroll-down] .edge-fade-bottom::before {
-  opacity: 1;
+/*
+  ランディングページのイントロの間だけは出さず、読み込み画面を閉じた後にフェードインする。読み込み画面にはこの
+  グラデーションがないので、入れ替えた瞬間に急に現れないように
+*/
+body:has(> #loading-screen:not([style*="display: none"]) [data-loading-bubbles])
+  .edge-fade::before {
+  opacity: 0;
 }
 .edge-fade-top {
   top: var(--frame-top);

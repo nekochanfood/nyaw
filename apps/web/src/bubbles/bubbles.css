@@ -14,44 +14,12 @@
 }
 
 /*
-  四辺で丸を地の色へ薄める。丸の色は外枠の色に近いので、端まで描くとカードの輪郭が紛れる。ページの丸と読み込み画面の
-  丸で同じ定義を使う。薄める枠は、要素の四辺から --shape-top などだけ内側で、--shape-amount は薄める強さ（0 で
-  薄めない）。指定がなければ、要素の四辺でそのまま薄める
-*/
-.bubbles,
-[data-loading-bubbles] {
-  --bubble-fade: clamp(2.5rem, 10vmin, 6rem);
-  --rim: calc(0.5rem * var(--shape-amount, 1));
-  --ramp: calc(var(--bubble-fade) * var(--shape-amount, 1));
-  mask-image:
-    linear-gradient(
-      to right,
-      transparent calc(var(--shape-left, 0px) + var(--rim)),
-      #000 calc(var(--shape-left, 0px) + var(--ramp))
-        calc(100% - var(--shape-right, 0px) - var(--ramp)),
-      transparent calc(100% - var(--shape-right, 0px) - var(--rim))
-    ),
-    linear-gradient(
-      to bottom,
-      transparent calc(var(--shape-top, 0px) + var(--rim)),
-      #000 calc(var(--shape-top, 0px) + var(--ramp))
-        calc(100% - var(--shape-bottom, 0px) - var(--ramp)),
-      transparent calc(100% - var(--shape-bottom, 0px) - var(--rim))
-    );
-  mask-composite: intersect;
-}
-
-/*
   読み込み画面の丸は、本文のカードと同じ位置と大きさで並べ、はみ出す分も切らずに画面いっぱいに見せる。読み込み画面を
-  消すときは、丸を動かさず、読み込み画面を本文のカードの形に切り抜きながら、薄める枠もその縁に合わせて動かす
-  （layout/loadingTransition.ts）。終わりには、下のページの丸と同じ見た目になる
+  消すときは、丸を動かさず、読み込み画面を本文のカードの形に切り抜く（layout/loadingTransition.ts）。終わりには、
+  下のページの丸と同じ見た目になる
 */
-[data-loading-bubbles] {
-  --shape-amount: 0;
-}
 [data-loading-bubbles] .bubbles {
   overflow: visible;
-  mask-image: none;
 }
 /* 丸のイントロがないとき（動きを減らす設定）は、読み込み画面には描かない。スピナーに重なるため */
 html:not(.motion) [data-loading-bubbles] {
