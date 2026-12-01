@@ -99,10 +99,14 @@ html:not(.motion) [data-loading-bubbles] {
 @media (prefers-reduced-motion: no-preference) {
   /*
     常にゆっくり回す。丸ごとではなく層にまとめて掛けるので、丸どうしの位置と大きさは変わらない。イントロの
-    回り込み（減速して止まる）がこの回転に重なるので、勢いのある回転が、この速さまで余韻を残して落ち着く
+    回り込み（減速して止まる）がこの回転に重なるので、勢いのある回転が、この速さまで余韻を残して落ち着く。
+
+    常に動くので、GPU は更新のたびに画面を合成し直す。更新は毎秒 30 回（120 秒の 1 周を 3600 段）に間引く。毎秒
+    60 回と比べて、GPU の負荷がおよそ半分になる（Intel Iris Xe、1440x900 で計測）。1 段は 0.1 度で、外側の丸でも
+    1px ほどしか動かない
   */
   .bubble-layer {
-    animation: bubble-spin 120s linear infinite;
+    animation: bubble-spin 120s steps(3600) infinite;
   }
   :root[data-bubbles-ccw] .bubble-layer {
     animation-direction: reverse;

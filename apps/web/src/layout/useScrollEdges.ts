@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 /**
  * ページが上と下にスクロールできるかを、<html> の data-scroll-up と data-scroll-down で示す。本文の上下の端の
- * ぼかし（styles.css の .edge-fade）は、その向きにスクロールできるときだけ出す
+ * グラデーション（styles.css の .edge-fade）は、その向きにスクロールできるときだけ出す
  */
 export function useScrollEdges() {
   useEffect(() => {

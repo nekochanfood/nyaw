@@ -75,6 +75,8 @@ export function useBubbleInteraction(ref: RefObject<HTMLElement | null>) {
     const items = [...layer.querySelectorAll<HTMLElement>(".bubble")].map((node) => ({
       node,
       body: { x: 0, y: 0, r: 0, dx: 0, dy: 0, vx: 0, vy: 0 } as Body,
+      /** 最後に書いた translate */
+      shift: "",
     }));
     const bodies = items.map((item) => item.body);
     let pointer: Point | null = null;
@@ -108,9 +110,13 @@ export function useBubbleInteraction(ref: RefObject<HTMLElement | null>) {
       });
       const local = pointer && ready() ? toLayer(container, layer, pointer) : null;
       const moving = stepBubbles(bodies, local, dt);
-      for (const { node, body } of items) node.style.translate = `${body.dx}px ${body.dy}px`;
-      // 丸は回り続けるので、ポインターがある間は止まっていても追う
-      frame = moving || waves.length || pointer ? requestAnimationFrame(tick) : 0;
+      for (const item of items) {
+        const shift = `${item.body.dx.toFixed(1)}px ${item.body.dy.toFixed(1)}px`;
+        if (shift !== item.shift) item.node.style.translate = item.shift = shift;
+      }
+      // 丸は回り続けるので、ポインターが丸の範囲の中にある間は、丸が止まっていても追う。外にあれば、次に
+      // ポインターが動くまで止まる
+      frame = moving || waves.length || local ? requestAnimationFrame(tick) : 0;
     };
     const wake = () => {
       if (frame) return;
