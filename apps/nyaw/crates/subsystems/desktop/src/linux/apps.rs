@@ -94,10 +94,9 @@ fn exec_args(exec: &str) -> Option<Vec<String>> {
                 }
             }
             '%' => {
-                match chars.next()? {
-                    '%' => arg.push('%'),
-                    // ファイル・URL・アイコン・名前などを差し込むフィールドコード。何も渡さない。
-                    _ => {}
+                // `%%` は % そのもの。それ以外はファイル・URL・アイコン・名前などを差し込むフィールドコードで、何も渡さない。
+                if chars.next()? == '%' {
+                    arg.push('%');
                 }
                 started = true;
             }

@@ -1001,7 +1001,7 @@ fn render_cursor(surface: &WlSurface) -> Option<Cursor> {
             .map(|d| d.lock().unwrap().hotspot)
     })
     .unwrap_or_default();
-    let argb = canvas.rgba.chunks_exact(4).map(|p| {
+    let argb = canvas.rgba.as_chunks::<4>().0.iter().map(|p| {
         u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])
     });
     Some(Cursor {

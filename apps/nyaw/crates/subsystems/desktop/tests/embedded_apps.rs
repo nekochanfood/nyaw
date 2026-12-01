@@ -85,9 +85,11 @@ fn next_frame(stream: &Stream, what: &str) -> (u32, u32, Vec<u8>) {
 }
 
 fn colors(rgba: &[u8]) -> usize {
-    rgba.chunks_exact(4)
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
         .step_by(7)
-        .map(|p| u32::from_le_bytes(p.try_into().unwrap()))
+        .map(|p| u32::from_le_bytes(*p))
         .collect::<HashSet<_>>()
         .len()
 }
