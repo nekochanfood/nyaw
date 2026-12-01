@@ -2,9 +2,11 @@ import { useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 
 import { useLocale, useT } from "@/i18n/index";
+import { Bubbles, useBubblesPage } from "@/layout/Bubbles";
 import { Footer } from "@/layout/Footer";
 import { Header } from "@/layout/Header";
 import { PageTransition } from "@/layout/PageTransition";
+import { useScrollEdges } from "@/layout/useScrollEdges";
 import { useSmoothScroll } from "@/motion/useSmoothScroll";
 import { TooltipProvider } from "@/ui/Popup";
 
@@ -13,12 +15,15 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const t = useT("nav");
   const locale = useLocale();
   useSmoothScroll();
+  useScrollEdges();
   // ドキュメントのページは、本文の <main> と本文の位置（#nd-page）を fumadocs-ui が持つ。本文の上下の端の
   // ぼかしは、固定した目次にかかるので置かない。存在しないページは含めない
   const docsPage = useRouterState({
     select: (s) => s.matches.some((m) => m.routeId === "/$locale/docs/$" && m.status === "success"),
   });
   const Main = docsPage ? "div" : "main";
+  // 背景の丸は、ランディングページの本文の後ろにだけ出す
+  const landing = useBubblesPage();
   // ページを移っても <html> は描き直されないので、言語を切り替えたら合わせる
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -41,7 +46,8 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         切り取った箱の内側にあると、ぼかしの層（backdrop-filter と mask-image）のマスクが効かなくなり、
         層が不透明のパネルになる
       */}
-      <div className="frame-x flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]">
+      <div className="frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]">
+        {landing && <Bubbles />}
         {!docsPage && <div aria-hidden className="edge-fade edge-fade-top" />}
         <Main id="main" className="flex grow flex-col">
           <PageTransition>{children}</PageTransition>

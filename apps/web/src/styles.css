@@ -250,6 +250,9 @@
   pointer-events: none;
 }
 .edge-fade::before {
+  /* その向きにスクロールできるときだけ出す（src/layout/useScrollEdges.ts） */
+  opacity: 0;
+  transition: opacity var(--duration-slow) ease-out;
   content: "";
   position: absolute;
   inset-inline: 0;
@@ -270,6 +273,14 @@
     rgb(0 0 0 / 0.02) 90%,
     transparent
   );
+}
+/* 読み込み画面の下では出さない。丸を読み込み画面のものと入れ替えた瞬間に、端の見え方が変わらないように */
+body:has(> #loading-screen:not([style*="display: none"])) .edge-fade::before {
+  opacity: 0 !important;
+}
+:root[data-scroll-up] .edge-fade-top::before,
+:root[data-scroll-down] .edge-fade-bottom::before {
+  opacity: 1;
 }
 .edge-fade-top {
   top: var(--frame-top);
@@ -318,6 +329,123 @@ html.lenis body {
 }
 .lenis:not(.lenis-autoToggle).lenis-stopped {
   overflow: clip;
+}
+
+/*
+  ランディングページの本文の後ろの丸（src/layout/Bubbles.tsx）。本文のカードいっぱいに広げ、カードの地の色と中身の
+  間に描く
+*/
+.bubbles {
+  /* 四辺で丸を地の色へ薄める幅。丸の色は外枠の色に近いので、端まで描くとカードの輪郭が紛れる */
+  --bubble-fade: clamp(2.5rem, 10vmin, 6rem);
+  mask-composite: intersect;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent 0.5rem,
+      #000 var(--bubble-fade) calc(100% - var(--bubble-fade)),
+      transparent calc(100% - 0.5rem)
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0.5rem,
+      #000 var(--bubble-fade) calc(100% - var(--bubble-fade)),
+      transparent calc(100% - 0.5rem)
+    );
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: size;
+}
+/*
+  丸の並べ方。ロゴの座標（352.49 × 150.19）の 1 を --u の長さにして、カードを覆うまで拡大し、中央を合わせる
+  （はみ出した分は切れる）。縦長のカードでは x と y を入れ替え、間隔を保ったまま縦に並べる。--x と --y は中央からの位置
+*/
+.bubble {
+  --u: max(100cqw / 352.49, 100cqh / 150.19);
+  --across: var(--x);
+  --down: var(--y);
+  --from-x: var(--dx);
+  --from-y: var(--dy);
+  width: calc(var(--r) * 2 * var(--u));
+  aspect-ratio: 1;
+  left: calc(50cqw + (var(--across) - var(--r)) * var(--u));
+  top: calc(50cqh + (var(--down) - var(--r)) * var(--u));
+  /* イントロで回り込む軸。箱の左上から見たカードの中央 */
+  transform-origin: calc((var(--r) - var(--across)) * var(--u))
+    calc((var(--r) - var(--down)) * var(--u));
+}
+@container (orientation: portrait) {
+  .bubble {
+    --u: max(100cqw / 150.19, 100cqh / 352.49);
+    --across: var(--y);
+    --down: var(--x);
+    --from-x: var(--dy);
+    --from-y: var(--dx);
+  }
+}
+/* 回転の向き。1 が時計回り */
+:root[data-bubbles-ccw] {
+  --bubble-turn: -1;
+}
+/* スクロールに合わせて送る長さ（Bubbles.tsx）。層ごと送る。個別の translate は、下の回転（rotate）の外側に掛かる */
+.bubble-layer {
+  translate: 0 var(--bubble-scroll, 0px);
+}
+/*
+  読み込み画面の丸は、本文のカードと同じ位置と大きさで並べ、はみ出す分も切らず、薄めずに画面いっぱいに見せる。
+  背景を消すときは、丸も切り抜く範囲も動かさず、不透明度だけを下げる（Loading.tsx）。下のページの丸が同じ位置にあるので、
+  カードの中はそのまま残り、外の分だけが消える
+*/
+[data-loading-bubbles] .bubbles {
+  overflow: visible;
+  mask-image: none;
+}
+/* 丸のイントロがないとき（動きを減らす設定）は、読み込み画面には描かない。スピナーに重なるため */
+html:not(.motion) [data-loading-bubbles] {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /*
+    常にゆっくり回す。向きは時計回りか反時計回りで、ランダムに決める（Bubbles.tsx の bubbleTurnScript）。丸ごとではなく層にまとめて掛けるので、丸どうしの位置と大きさは変わらない。イントロの
+    回り込み（減速して止まる）がこの回転に重なるので、勢いのある回転が、この速さまで余韻を残して落ち着く
+  */
+  .bubble-layer {
+    animation: bubble-spin 120s linear infinite;
+  }
+  :root[data-bubbles-ccw] .bubble-layer {
+    animation-direction: reverse;
+  }
+  /*
+    丸のイントロ。中央から外向きに同じ距離（ロゴの座標で 300）だけ離れたカードの外から、中央に近い丸から順に 50ms ずつ
+    遅れて集まる。内側の丸が先に動けば、外側の丸は常にそれより外にいるので、途中で間隔が置いた位置より狭くなることは
+    ない（順番は bubbles.test.ts が確かめる）。始まりは <html> の data-bubbles-in（Bubbles.tsx の enterBubbles）で、ロゴの斜めの帯が動き出すとき。緩急は帯（build.mjs の SWEEP）と同じ circ の in-out で、
+    帯がロゴを横切る間に丸が見えてくる。
+
+    集まる間、丸はそれぞれカードの中央を軸に（transform-origin）、常時の回転と同じ向きに 90 度回り込む。回り込みは丸ごとに自分の順番で
+    始める。緩急は行き過ぎない circ の out で、出だしが速いので、カードに入ってからも回って見えるように 2.25 秒かける。
+    回る時刻が丸ごとに違うのでカードの外では重なることがあるが、カードの中では重ならない（時間や順番の間隔を変えたら
+    確かめ直す）
+  */
+  .motion:not([data-bubbles-in]) .bubble {
+    rotate: calc(var(--bubble-turn, 1) * -90deg);
+    transform: translate(
+      calc(var(--from-x) * 300 * var(--u)),
+      calc(var(--from-y) * 300 * var(--u))
+    );
+  }
+  .motion[data-bubbles-in] .bubble {
+    transition:
+      transform 1.6s cubic-bezier(0.85, 0, 0.15, 1) calc(var(--order) * 50ms),
+      rotate 2.25s cubic-bezier(0, 0.55, 0.45, 1) calc(var(--order) * 50ms);
+  }
+}
+@keyframes bubble-spin {
+  to {
+    rotate: 1turn;
+  }
 }
 
 /* イントロのフルロゴ（src/layout/IntroLogo.tsx）。再生し終えたら、耳やしっぽの押せる範囲で指の形にする */

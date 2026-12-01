@@ -1,6 +1,7 @@
 import { animate } from "animejs";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 
+import { BubbleField, enterBubbles, useBubblesPage } from "@/layout/Bubbles";
 import {
   adoptIntroLogo,
   type IntroLogo,
@@ -34,10 +35,12 @@ const transparent = (color: string) =>
 
 /**
  * 読み込み画面を進める。ランディングページ（イントロの置き場所があるページ）では、HTML を読み終えた時点
- * （DOMContentLoaded）で、スピナーをフルロゴのイントロに替えて再生する。背景は再生が終わるまで残す。
+ * （DOMContentLoaded）で、スピナーをフルロゴのイントロに替えて再生する。ロゴの斜めの帯が動き出したら、読み込み画面に
+ * 描いた背景の丸のイントロも始める。背景は、ロゴの再生と丸のイントロの両方が終わるまで残す。
  * 画像やフォントの読み込みは待たない。
  *
- * 再生が終わったら、背景をフェードアウトしながら、再生したロゴをそのまま置き場所へ滑らかに移す。
+ * 両方が終わったら、背景をフェードアウトしながら、再生したロゴをそのまま置き場所へ滑らかに移す。画面いっぱいに見せて
+ * いた丸は、背景と一緒にその場で消す。
  * ほかのページのとき、動きを減らす設定のとき、イントロを読み込めないときは、再生せずに読み込み画面をフェードして消す
  */
 export function LoadingProvider({ children }: { children: ReactNode }) {
@@ -59,6 +62,7 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
 
     const run = async () => {
       if (!screen) {
+        enterBubbles();
         setIntro(false);
         setDone(true);
         return;
@@ -72,6 +76,8 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       };
       // ページの最初の動きは、読み込み画面のフェードと同時に始める（終わってからだと、一瞬だけ本文が見える）
       const plain = async () => {
+        // ランディングページでロゴのイントロを出せないときは、丸のイントロだけをここで始める
+        if (document.querySelector("[data-intro-static]")) enterBubbles();
         setIntro(false);
         release();
         setDone(true);
@@ -91,7 +97,12 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       screen.querySelector<SVGElement>(":scope > svg")?.style.setProperty("display", "none");
       screen.append(logo.node);
-      await logo.play();
+      let bubbles: Promise<unknown> | undefined;
+      await logo.play(() => {
+        bubbles = enterBubbles();
+      });
+      // イントロは、ロゴの再生と丸のイントロの両方が終わるまで
+      await (bubbles ?? enterBubbles());
       if (cancelled) return;
 
       // 置き場所は、ページのハイドレーションが終わってから登録される。React はこのハイドレーションを後回しにするので、
@@ -107,8 +118,15 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       }
 
       release();
-      fade(screen, { backgroundColor: transparent(getComputedStyle(screen).backgroundColor) });
+      const backgroundColor = transparent(getComputedStyle(screen).backgroundColor);
+      const reveal = { duration: SLIDE_MS, ease: "inOut(2)" } as const;
+      fade(screen, { backgroundColor, ...reveal });
+      // 画面いっぱいの丸は、背景と同じ緩急で消す。下のページの丸が同じ位置にあるので、カードの中は変わらない
+      const copy = screen.querySelector<HTMLElement>("[data-loading-bubbles]");
+      if (copy) fade(copy, { opacity: 0, ...reveal });
       await slide(logo.node, target, () => cancelled);
+      // 再生中にほかのページへ移って戻ったときは、丸がやり直しを待っている
+      enterBubbles();
       if (!adoptIntroLogo(logo)) logo.destroy();
       hide();
       setIntro(false);
@@ -208,6 +226,7 @@ const STYLE = `
 
 /** アクセスした直後に、ページの上に重ねる読み込み画面。ランディングページでは、読み込みを終えると中央でフルロゴのイントロを再生する */
 export function LoadingScreen() {
+  const bubbles = useBubblesPage();
   return (
     <>
       <style>{STYLE}</style>
@@ -231,6 +250,21 @@ export function LoadingScreen() {
             transform="rotate(-90 25 25)"
           />
         </svg>
+        {/*
+          ランディングページの背景の丸。ページの丸は読み込み画面の下になるので、ここにも本文のカードと同じ位置と大きさで
+          描き、カードの外まで見せる。同じ CSS で同時に動くので、位置はそろう（styles.css の [data-loading-bubbles]）
+        */}
+        {bubbles && (
+          <div
+            aria-hidden
+            data-loading-bubbles
+            className="pointer-events-none absolute inset-0 overflow-hidden"
+          >
+            <div className="frame-x absolute inset-x-0 top-(--frame-top) h-(--frame-height)">
+              <BubbleField />
+            </div>
+          </div>
+        )}
         <span className="sr-only">Loading / 読み込み中</span>
       </output>
     </>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { enterBubbles } from "@/layout/Bubbles";
 import { Logo } from "@/layout/Logo";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { currentTheme, type Theme, useTheme } from "@/theme";
@@ -11,6 +12,11 @@ import { cx } from "@/ui/variants";
   別のページからランディングページへ移ってきたときは、置き場所が自分でイントロを再生する。
 */
 
+/**
+ * 斜めの帯が動き出すフレーム（assets/animations/logo-full/build.mjs の SWEEP.from。introLogo.test.ts が確かめる）。
+ * 背景の丸のイントロは、ここから帯と同じ長さと緩急で動かす（styles.css の .bubble）
+ */
+export const SWEEP_FRAME = 64;
 /** フルロゴの viewBox の大きさ（assets/logos の SVG） */
 const VIEW_BOX = { w: 352.49, h: 150.19 };
 /** Lottie の合成の四辺にある余白（assets/animations/logo-full/build.mjs の MARGIN） */
@@ -31,7 +37,7 @@ export interface IntroLogo {
    * イントロの区間を再生する。再生し終えたら、耳やしっぽを押すと、その部品がぴくっとするようになる
    * （押せる範囲と反応の区間は、Lottie の中にある。assets/animations/logo-full/README.md を参照）
    */
-  play: () => Promise<void>;
+  play: (onSweep?: () => void) => Promise<void>;
   /** イントロを再生し終えた状態（完成形）にし、部品を押せるようにする */
   finish: () => void;
   destroy: () => void;
@@ -79,9 +85,17 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
   return {
     node,
     theme,
-    play: () =>
+    play: (onSweep) =>
       new Promise((resolve) => {
+        let swept = false;
+        const watch = () => {
+          if (swept || anim.currentFrame < SWEEP_FRAME) return;
+          swept = true;
+          onSweep?.();
+        };
+        anim.addEventListener("enterFrame", watch);
         const done = () => {
+          anim.removeEventListener("enterFrame", watch);
           anim.removeEventListener("complete", done);
           node.dataset.introReady = "";
           resolve();
@@ -159,9 +173,12 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
           if (cancelled) return logo.destroy();
           adopt(logo);
           await pageVisible(box.current);
-          if (!cancelled) await logo.play();
+          if (!cancelled) await logo.play(enterBubbles);
         },
-        () => setFailed(true),
+        () => {
+          enterBubbles();
+          setFailed(true);
+        },
       );
     } else {
       slotHost = box.current;
@@ -196,7 +213,7 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
   const showIntro = adopted !== null && (theme === null || theme === adopted.theme);
   const waiting = pending || (selfPlay && !failed && !adopted);
   return (
-    <div ref={box} className={introLogoClass}>
+    <div ref={box} data-logo className={introLogoClass}>
       <div
         data-intro-static
         className={cx("absolute inset-0", (waiting || showIntro) && "invisible")}
