@@ -1,12 +1,20 @@
 //! Layer 5 画面: セットアップウィザード。初回起動およびデバッグからの再実行時に、必要な設定を順に決定する。
 //! 外観と遷移は `design::components` のウィザード（`wizard_*` + `navigation`）。パネルの地は設定画面のコンテンツ側と同じ背景色で、
 //! アクセシビリティ・外観・文字盤は設定画面と同一の部品（`ui::prefs`）をそのまま配置する。選択内容は即座に全体設定へ反映する。
+//! 最初の画面はウェブサイトのランディングページを再現し、ブランド化されたテーマ（[`design::Theme::branded`]）で、
+//! ロゴと背景の丸のイントロ（[`Intro`]）を出す。
 
-use design::components::{self, Button, Variant, WIZARD_CONTENT, WIZARD_MARGIN, Wizard};
-use design::{Icon, Theme, font_size, icons, spacing};
+mod bubbles;
+mod intro;
+
+use std::{cell::Cell, rc::Rc};
+
+use design::animation::{Motion as Ease, Transition};
+use design::components::{self, Button, Reveal, Variant, WIZARD_CONTENT, WIZARD_MARGIN, Wizard};
+use design::{Icon, Mode, Motion, Theme, drive, font_size, icons, spacing};
 use gpui::{
     App, ClickEvent, Context, Div, Entity, FontWeight, IntoElement, MouseDownEvent, Render,
-    SharedString, Window, div, prelude::*, px,
+    SharedString, Window, canvas, div, prelude::*, px,
 };
 use guide::{Control, Controller, Model};
 use kernel::vr::{Pose, Quat, Vec2, Vec3};
@@ -14,12 +22,16 @@ use kernel::{DominantHand, Hand, LazyFollow, PanelCommand, PanelId, Setting, Set
 use preferences::Preference;
 use ui::{PanelControl, PanelSpec};
 
+use intro::{Intro, Stage};
+
 /// パネルサイズ（1px = 1mm）。オーバーレイの既定と同じ 4:3 で、最も高さのある文字盤ステップ（見出し・設定画面と同一の
 /// 部品・フッター）が収まるよう、既定（0.8m × 0.6m）より拡大する。
 const SIZE: Vec2 = Vec2::new(1.152, 0.864);
 const PX: (u32, u32) = (1152, 864);
 /// 一枚目のロゴの高さ。
 const LOGO_HEIGHT: f32 = 176.0;
+/// イントロの後でほかの要素が現れるときに、下から上がる距離（サイトのページのフェードインと同じ）。
+const REVEAL_RISE: f32 = 40.0;
 /// 選択カードに配置するアイコンのサイズ。
 const CHOICE_ICON: f32 = 48.0;
 /// 頭部から水平にこの距離（m）を保って追従する。パネルが大きいため、近すぎると視界が覆われ、UI スケール（面サイズ最大
@@ -113,6 +125,12 @@ pub struct SetupWizard {
     unlocked: bool,
     /// 完了画面に入った時刻（コントローラが下から現れる動きの起点。`design::drive::now` の時計）。
     pub done_at: Option<std::time::Instant>,
+    /// 最初の画面のイントロ。
+    intro: Intro,
+    /// 画面のテーマの、ブランド化されたテーマの割合（1 で全部）。最初の画面から始めるので、はじめから 1。
+    brand: Transition,
+    /// ロゴの置き場所の中心から、画面の中央までの下向きの距離（直前の描画で測った値）。
+    logo_drop: Rc<Cell<f32>>,
 }
 
 impl SetupWizard {
@@ -128,6 +146,9 @@ impl SetupWizard {
             presses: 0,
             unlocked: false,
             done_at: None,
+            intro: Intro::default(),
+            brand: Transition::rest(1.0),
+            logo_drop: Default::default(),
         }
     }
 
@@ -171,6 +192,9 @@ impl SetupWizard {
             }
             if shown(STEPS[w.step()], now) {
                 self.wizard = w;
+                if self.step() == Step::Welcome {
+                    self.intro.replay();
+                }
                 return;
             }
         }
@@ -251,9 +275,24 @@ fn text_choice(
     components::choice(theme, id, selected, content).py(px(spacing::XL))
 }
 
+/// 1 回の描画の見た目。画面の遷移の間に並ぶ 2 枚は、同じ値で描く。
+#[derive(Clone, Copy)]
+struct Look {
+    /// ウィザード全体のテーマ（ブランド化されたテーマと通常のテーマの間）。
+    theme: Theme,
+    /// 最初の画面のイントロの進み具合。
+    stage: Stage,
+}
+
 /// ステップ `step` の画面 1 枚。現在の設定（[`PanelControl::settings`]）から選択中の項目を示す。
-fn page(step: Step, wizard: &Entity<SetupWizard>, window: &mut Window, cx: &mut App) -> Div {
-    let theme = Theme::current(cx);
+fn page(
+    step: Step,
+    look: Look,
+    wizard: &Entity<SetupWizard>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let Look { theme, stage } = look;
     let now = ui::settings(cx);
     let (panel, language_open, appearance, watch, preview, preview_open, done_at) = {
         let v = wizard.read(cx);
@@ -354,16 +393,45 @@ fn page(step: Step, wizard: &Entity<SetupWizard>, window: &mut Window, cx: &mut 
                 .child(languages);
             let start = components::wizard_next(&theme, "setup-next", i18n::t(cx, "setup.next"))
                 .on_click(go(true));
-            components::wizard_welcome(
+            let (logo, logo_drop) = {
+                let v = wizard.read(cx);
+                (v.intro.logo.clone(), v.logo_drop.clone())
+            };
+            let welcome = components::wizard_welcome_revealing(
                 &theme,
                 "setup",
-                // イントロを再生し、再生し終えたら文字や耳やしっぽを押すと反応する
-                design::intro_logo("setup-logo").height(px(LOGO_HEIGHT)),
+                hero(logo.clone(), logo_drop.clone(), stage.settle),
                 i18n::t(cx, "setup.welcome_title"),
                 i18n::t(cx, "setup.welcome_description"),
                 Some(others),
                 start,
-            )
+                Reveal {
+                    opacity: stage.reveal,
+                    // ロゴは現れる要素より遅く上がるので、ロゴがまだ下にいる間は、その分だけ下に付いて上がる（重ねない）
+                    rise: (REVEAL_RISE * (1.0 - stage.reveal))
+                        .max(logo_drop.get() * (1.0 - stage.settle)),
+                },
+            );
+            div()
+                .relative()
+                .size_full()
+                .child(bubbles::Bubbles {
+                    color: theme.neutral_border,
+                    start: stage.bubbles,
+                    interactive: !stage.hidden,
+                    logo,
+                })
+                .child(welcome)
+                // 隠している要素は見えなくても押せるので、現れ始めるまで画面を覆う
+                .when(stage.hidden, |d| {
+                    d.child(
+                        div()
+                            .debug_selector(|| "setup-intro-cover".into())
+                            .absolute()
+                            .inset_0()
+                            .occlude(),
+                    )
+                })
         }
         Step::Hand => {
             let hands = [
@@ -525,6 +593,32 @@ fn page(step: Step, wizard: &Entity<SetupWizard>, window: &mut Window, cx: &mut 
     }
 }
 
+/// 最初の画面のロゴ。イントロを再生し、再生し終えたら文字や耳やしっぽを押すと反応する。`settle` が 0 の間は画面の
+/// 中央に出し、1 で置き場所に収める。置き場所は変えずに描く位置だけをずらすので、中央までの距離は置き場所を測って
+/// `drop` に覚える（次の描画で使う。イントロの間は背景の丸が描き直し続け、最初のフレームのロゴは空なので、1 回目の
+/// ずれがなくても見えない）。
+fn hero(logo: design::IntroWatch, drop: Rc<Cell<f32>>, settle: f32) -> Div {
+    let offset = drop.get() * (1.0 - settle);
+    let measure = canvas(
+        move |bounds, window, _| {
+            drop.set(f32::from(
+                window.viewport_size().height / 2.0 - bounds.center().y,
+            ));
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+    .size_full();
+    div().relative().child(measure).child(
+        div().relative().top(px(offset)).child(
+            design::intro_logo("setup-logo")
+                .height(px(LOGO_HEIGHT))
+                .watch(logo),
+        ),
+    )
+}
+
 /// 完了画面に映すコントローラを選ぶドロップダウン（`setup-controller`。開発ビルドのみ）。先頭は使用中の機種、続いて全機種。
 fn controller_picker(
     wizard: &Entity<SetupWizard>,
@@ -577,16 +671,37 @@ fn controller_picker(
     .child(popover)
 }
 
+impl SetupWizard {
+    /// この描画の見た目を決め、動いていれば描き直しを頼む。
+    fn look(&mut self, window: &mut Window, cx: &mut App) -> Look {
+        let now = drive::now();
+        let animated = cx.has_global::<Motion>();
+        // 最初の画面はブランド化されたテーマ、ほかの画面は通常のテーマ。画面を移るときは、色を滑らかに混ぜる
+        let branded = self.step() == Step::Welcome;
+        self.brand
+            .go(f32::from(u8::from(branded)), Ease::Morph, now, animated);
+        let (brand, fading) = self.brand.at(now);
+        let mode = cx.try_global::<Mode>().copied().unwrap_or_default();
+        let theme = Theme::current(cx).blend(Theme::branded(mode), brand);
+        let stage = self.intro.stage(now, animated);
+        if fading || stage.moving {
+            drive::keep_drawing(window, cx);
+        }
+        Look { theme, stage }
+    }
+}
+
 impl Render for SetupWizard {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::current(cx);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let look = self.look(window, cx);
+        let theme = look.theme;
         let this = cx.entity();
         let now = ui::settings(cx);
         let stack: Vec<usize> = (0..=self.wizard.step())
             .filter(|&i| shown(STEPS[i], &now))
             .collect();
         let draw = move |&index: &usize, window: &mut Window, cx: &mut App| {
-            page(STEPS[index], &this, window, cx).into_any_element()
+            page(STEPS[index], look, &this, window, cx).into_any_element()
         };
         // 戻る操作は「戻る」ボタンのみ。ページ自体はスワイプで移動しない（色や文字盤の選択中に横スワイプで戻るのを防止する）。
         components::wizard_panel(&theme).child(
