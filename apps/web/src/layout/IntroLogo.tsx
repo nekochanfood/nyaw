@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { enterBubbles } from "@/layout/Bubbles";
+import { enterBubbles } from "@/bubbles/intro";
 import { Logo } from "@/layout/Logo";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { currentTheme, type Theme, useTheme } from "@/theme";
@@ -14,7 +14,7 @@ import { cx } from "@/ui/variants";
 
 /**
  * 斜めの帯が動き出すフレーム（assets/animations/logo-full/build.mjs の SWEEP.from。introLogo.test.ts が確かめる）。
- * 背景の丸のイントロは、ここから帯と同じ長さと緩急で動かす（styles.css の .bubble）
+ * 背景の丸のイントロは、ここで始める（bubbles/bubbles.css）
  */
 export const SWEEP_FRAME = 64;
 /** フルロゴの viewBox の大きさ（assets/logos の SVG） */

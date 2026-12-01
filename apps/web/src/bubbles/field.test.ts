@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { type Body, type Point, stepBubbles, wave } from "@/layout/bubbleField";
-import { BUBBLES } from "@/layout/Bubbles";
+import { BUBBLES } from "@/bubbles/circles";
+import { type Body, type Point, stepBubbles, wave } from "@/bubbles/field";
 
 /** ロゴの座標の 1 を u px にして並べる */
 const layout = (u: number): Body[] =>

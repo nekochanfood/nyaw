@@ -4,12 +4,12 @@ import { type ReactNode, useEffect } from "react";
 
 import iconDark from "@assets/logos/Logo_Mini_Dark.svg?url";
 import iconLight from "@assets/logos/Logo_Mini_Light.svg?url";
+import { bubbleTurnScript } from "@/bubbles/intro";
 import { defaultLocale, isLocale } from "@/i18n/config";
 import appCss from "@/styles.css?url";
 import { motionScript } from "@/motion/stage";
 import { themeScript } from "@/theme";
 import { useRipple } from "@/ui/ripple";
-import { bubbleTurnScript } from "@/layout/Bubbles";
 import { LoadingProvider, LoadingScreen } from "@/layout/Loading";
 import { NotFound } from "@/layout/NotFound";
 import { SiteLayout } from "@/layout/SiteLayout";

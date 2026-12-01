@@ -1,7 +1,8 @@
 import { animate } from "animejs";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 
-import { BubbleField, enterBubbles, useBubblesPage } from "@/layout/Bubbles";
+import { LoadingBubbles } from "@/bubbles/Bubbles";
+import { enterBubbles } from "@/bubbles/intro";
 import {
   adoptIntroLogo,
   type IntroLogo,
@@ -97,12 +98,9 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       screen.querySelector<SVGElement>(":scope > svg")?.style.setProperty("display", "none");
       screen.append(logo.node);
-      let bubbles: Promise<unknown> | undefined;
-      await logo.play(() => {
-        bubbles = enterBubbles();
-      });
+      await logo.play(enterBubbles);
       // イントロは、ロゴの再生と丸のイントロの両方が終わるまで
-      await (bubbles ?? enterBubbles());
+      await enterBubbles();
       if (cancelled) return;
 
       // 置き場所は、ページのハイドレーションが終わってから登録される。React はこのハイドレーションを後回しにするので、
@@ -226,7 +224,6 @@ const STYLE = `
 
 /** アクセスした直後に、ページの上に重ねる読み込み画面。ランディングページでは、読み込みを終えると中央でフルロゴのイントロを再生する */
 export function LoadingScreen() {
-  const bubbles = useBubblesPage();
   return (
     <>
       <style>{STYLE}</style>
@@ -250,21 +247,7 @@ export function LoadingScreen() {
             transform="rotate(-90 25 25)"
           />
         </svg>
-        {/*
-          ランディングページの背景の丸。ページの丸は読み込み画面の下になるので、ここにも本文のカードと同じ位置と大きさで
-          描き、カードの外まで見せる。同じ CSS で同時に動くので、位置はそろう（styles.css の [data-loading-bubbles]）
-        */}
-        {bubbles && (
-          <div
-            aria-hidden
-            data-loading-bubbles
-            className="pointer-events-none absolute inset-0 overflow-hidden"
-          >
-            <div className="frame-x absolute inset-x-0 top-(--frame-top) h-(--frame-height)">
-              <BubbleField />
-            </div>
-          </div>
-        )}
+        <LoadingBubbles />
         <span className="sr-only">Loading / 読み込み中</span>
       </output>
     </>

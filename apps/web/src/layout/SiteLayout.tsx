@@ -1,8 +1,8 @@
 import { useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 
+import { Bubbles, useBubblesPage } from "@/bubbles/Bubbles";
 import { useLocale, useT } from "@/i18n/index";
-import { Bubbles, useBubblesPage } from "@/layout/Bubbles";
 import { Footer } from "@/layout/Footer";
 import { Header } from "@/layout/Header";
 import { PageTransition } from "@/layout/PageTransition";
