@@ -62,9 +62,12 @@ pub(crate) fn launch(id: &str) -> Result<(), Error> {
     };
     // fcitx5 をコンポジタにつないだら、アプリには text-input-v3（X11 のアプリは xwayland-satellite の X での XIM）
     // で使わせる。ホストの IME へ D-Bus で直接つなぐと、変換候補の窓がホストの画面に出て、VR では見えない。
+    // GTK には IM モジュールを指定せず、ホストから引き継いだ指定（fcitx など）だけを消す。GTK は、指定が無ければ
+    // Wayland では text-input-v3 のモジュールを選ぶ。`wayland` を指定すると、GTK 3 は X11 で動くアプリにも Wayland の
+    // モジュールを読み込み、右クリックのメニューなどで IM を使った時点で落ちる（X11 で動く Spotify）。
     if compositor.fcitx() {
         command
-            .env("GTK_IM_MODULE", "wayland")
+            .env_remove("GTK_IM_MODULE")
             .env("QT_IM_MODULE", "wayland");
         match compositor.xim() {
             Some(server) => command.env("XMODIFIERS", format!("@im={server}")),

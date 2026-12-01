@@ -7,6 +7,7 @@
 mod common;
 
 use std::{
+    process::Command,
     thread,
     time::{Duration, Instant},
 };
@@ -177,61 +178,136 @@ fn text_fields_are_detected() {
     assert!(typing, "the editor's text field was not detected");
 }
 
-/// 調査用: `NYAW_SMOKE_APP` のアプリを起動して配信し続け、状態の変化を記録する。
+/// GTK のアプリは、IM モジュールを指定しなくても（ホストから引き継いだ指定は消す）、Wayland では text-input-v3 を
+/// 使う（仮想キーボードと IME に要る）。文字入力欄だけの GTK 3 と GTK 4 のアプリ（`tests/data/gtk_entry.py`。
+/// Python の GTK のバインディングが要る）を、一時的な `.desktop` から起動して確かめる。
 #[test]
-#[ignore = "investigation"]
-fn watch_an_app() {
+#[ignore = "starts real apps"]
+fn gtk_apps_use_the_text_input() {
+    let data = std::env::temp_dir().join(format!("nyaw-gtk-{}", std::process::id()));
+    let apps = data.join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/gtk_entry.py");
+    // `.desktop` を探す場所の先頭に置く。テストのプロセスはほかに XDG_DATA_HOME を使わない。
+    // SAFETY: 他のスレッドが環境変数を読む前（コンポジタを始める前）に設定する。
+    unsafe { std::env::set_var("XDG_DATA_HOME", &data) };
+    // ホストの指定を引き継がないことも確かめる。
+    unsafe { std::env::set_var("GTK_IM_MODULE", "fcitx") };
+    for version in ["3", "4"] {
+        let id = format!("nyaw-gtk{version}-entry");
+        std::fs::write(
+            apps.join(format!("{id}.desktop")),
+            format!(
+                "[Desktop Entry]\nType=Application\nName=GTK {version} entry\nExec=python3 -I {} {version}\n",
+                script.display()
+            ),
+        )
+        .unwrap();
+        let app = desktop::installed_app(&id).expect("the test app");
+        desktop::launch(&app.id).unwrap();
+        let source = wait(
+            &format!("the GTK {version} window"),
+            Duration::from_secs(30),
+            || windows().into_iter().find(|s| s.name == "GTK entry"),
+        );
+        let stream = Stream::start(source).unwrap();
+        next_frame(&stream, "the first frame");
+        stream.focus().unwrap();
+        tap(&stream, 0.5, 0.5);
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(10) && !stream.typing() {
+            let _ = stream.poll();
+            thread::sleep(Duration::from_millis(20));
+        }
+        let typing = stream.typing();
+        drop(stream);
+        // テストのアプリだけを終わらせる（コマンドラインの先頭で照合し、同じ文字列を含む別のコマンドは終わらせない）。
+        let _ = Command::new("pkill")
+            .args(["-f", "^python3 -I [^ ]*/tests/data/gtk_entry[.]py"])
+            .status();
+        wait("the window to close", Duration::from_secs(10), || {
+            (!windows().iter().any(|s| s.name == "GTK entry")).then_some(())
+        });
+        assert!(typing, "GTK {version} does not use text-input-v3");
+    }
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// VR での使い方をなぞっても、アプリのウィンドウが閉じない（落ちない）。パネルが見えない間の一時停止、バーにしまって
+/// 配信を止める、始め直す、ポインタを動かしてスクロールする、右クリックのメニューを出す（項目は押さない）。
+/// 対象は `NYAW_SMOKE_APP`（既定は spotify-launcher。Spotify は X11 で動き、右クリックで落ちていた）。
+/// `NYAW_SMOKE_SIMPLE` を指定すると、一時停止と停止を飛ばして、すぐ右クリックする。
+#[test]
+#[ignore = "starts real apps"]
+fn an_app_survives_vr_use() {
     let id = std::env::var("NYAW_SMOKE_APP").unwrap_or_else(|_| "spotify-launcher".into());
-    let app = desktop::installed_app(&id).expect("installed");
+    let Some(app) = desktop::installed_app(&id) else {
+        eprintln!("skip {id}: not installed");
+        return;
+    };
+    let simple = std::env::var_os("NYAW_SMOKE_SIMPLE").is_some();
     let source = launch(&app, &windows());
     eprintln!("window: {:?} {:?}", source.name, source.app);
-    let mut stream = Stream::start(source.clone()).unwrap();
+    let mut stream = Some(Stream::start(source.clone()).unwrap());
     let started = Instant::now();
-    let mut frames = 0;
-    while started.elapsed() < Duration::from_secs(90) {
+    // 秒ごとの段階: 一時停止（パネルが見えない）、停止（バーにしまう）、右クリック。
+    let (pause, stop, menus) = if simple {
+        (0..0, 0..0, 10..40)
+    } else {
+        (20..50, 50..65, 70..100)
+    };
+    while started.elapsed() < Duration::from_secs(menus.end) {
+        let secs = started.elapsed().as_secs();
+        if stop.contains(&secs) {
+            if stream.take().is_some() {
+                eprintln!("{:?}: stop streaming", started.elapsed());
+            }
+            thread::sleep(Duration::from_millis(100));
+            continue;
+        }
+        let stream = stream.get_or_insert_with(|| {
+            eprintln!("{:?}: start streaming", started.elapsed());
+            Stream::start(source.clone()).unwrap()
+        });
+        stream.set_paused(pause.contains(&secs));
         if let Some(update) = stream.poll() {
-            if update.frame.is_some() {
-                frames += 1;
+            assert!(
+                !matches!(update.status, Status::Closed | Status::Failed(_)),
+                "{id}: the window closed after {:?} ({:?})",
+                started.elapsed(),
+                update.status
+            );
+        }
+        let t = started.elapsed().as_secs_f32();
+        let (x, y) = ((t * 0.37).sin() * 0.3 + 0.5, (t * 0.23).cos() * 0.3 + 0.5);
+        if menus.contains(&secs) && started.elapsed().as_millis() % 3000 < 60 {
+            for phase in [TouchPhase::Move, TouchPhase::Down, TouchPhase::Up] {
+                stream
+                    .button(Touch { id: 0, phase, x, y }, desktop::Button::Right)
+                    .unwrap();
             }
-            if update.status != Status::Streaming {
-                eprintln!(
-                    "{:?}: {:?} (frames {frames})",
-                    started.elapsed(),
-                    update.status
-                );
-            }
-            if matches!(update.status, Status::Closed | Status::Failed(_)) {
-                let list: Vec<_> = windows().into_iter().filter(|s| app.owns(s)).collect();
-                eprintln!(
-                    "windows now: {:?}",
-                    list.iter().map(|s| (&s.name, &s.app)).collect::<Vec<_>>()
-                );
-                match list.into_iter().next() {
-                    Some(next) => stream = Stream::start(next).unwrap(),
-                    None => thread::sleep(Duration::from_secs(1)),
-                }
-            }
+            thread::sleep(Duration::from_millis(100));
+            continue;
         }
         // クリックはせず、ポインタを動かして（ツールチップなどが出る）スクロールする。
-        let t = started.elapsed().as_secs_f32();
-        let (x, y) = ((t * 0.37).sin() * 0.45 + 0.5, (t * 0.23).cos() * 0.45 + 0.5);
         let _ = stream.touch(Touch {
             id: 0,
             phase: TouchPhase::Move,
             x,
             y,
         });
-        if started.elapsed().as_millis() % 2000 < 100 {
+        if started.elapsed().as_millis() % 2000 < 60 {
             let _ = stream.scroll(x, y, 0.0, if t as u32 % 4 < 2 { -1.0 } else { 1.0 });
-        }
-        if !stream.popups().is_empty() && frames % 50 == 0 {
-            eprintln!(
-                "{:?}: popups {:?}",
-                started.elapsed(),
-                stream.popups().iter().map(|p| p.area).collect::<Vec<_>>()
-            );
         }
         thread::sleep(Duration::from_millis(50));
     }
-    eprintln!("frames: {frames}");
+    drop(stream);
+    assert!(
+        windows().iter().any(|s| app.owns(s)),
+        "{id}: the window is gone"
+    );
+    kill(&id);
+    if id == "spotify-launcher" {
+        kill("spotify");
+    }
 }
