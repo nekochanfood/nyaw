@@ -154,8 +154,10 @@ impl GlobalDispatch<wl_seat::WlSeat, ()> for State {
         _: &(),
         init: &mut DataInit<'_, Self>,
     ) {
+        // キーボードのあるホスト（nyaw はコンポジタの配列を読む。キーボードの無い席では、配列の名前を OS の設定から
+        // 求める）。
         init.init(resource, ())
-            .capabilities(wl_seat::Capability::Pointer);
+            .capabilities(wl_seat::Capability::Pointer | wl_seat::Capability::Keyboard);
     }
 }
 

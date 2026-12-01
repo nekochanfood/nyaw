@@ -55,8 +55,23 @@ fn arboard() -> Option<std::sync::MutexGuard<'static, arboard::Clipboard>> {
         .map(|c| c.lock().unwrap())
 }
 
+/// `NYAW_SMOKE_CLIPBOARD` に指定した、ホストのクリップボードを読み書きするコマンド。`<コマンド> read` は
+/// テキストを標準出力に書き、`<コマンド> write <テキスト>` はテキストを置いて、置いたままにする（終わらなくてよい）。
+/// ホストの Wayland のアプリとして読み書きしたいとき（GNOME など data-control の無いデスクトップ）に使う。
+fn custom_tool() -> Option<String> {
+    std::env::var("NYAW_SMOKE_CLIPBOARD").ok()
+}
+
 /// ホストのクリップボードのテキスト（ホストの表示サーバーが無ければ `None`）。読めなければ空にする。
 pub fn host_clipboard() -> Option<String> {
+    if let Some(tool) = custom_tool() {
+        let out = Command::new("sh")
+            .args(["-c", &format!("{tool} read")])
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        return Some(String::from_utf8_lossy(&out.stdout).into_owned());
+    }
     let mut tools = clipboard_tools(false);
     if tools.is_empty() {
         return None;
@@ -71,6 +86,20 @@ pub fn host_clipboard() -> Option<String> {
 }
 
 pub fn set_host_clipboard(text: &str) {
+    if let Some(tool) = custom_tool() {
+        let mut child = Command::new("sh")
+            .args(["-c", &format!("{tool} write \"$0\""), text])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        // 置いたまま残るので、終わるのを別のスレッドで待つ。
+        thread::spawn(move || child.wait());
+        wait("the host clipboard", Duration::from_secs(15), || {
+            (host_clipboard().as_deref() == Some(text)).then_some(())
+        });
+        return;
+    }
     let mut written = false;
     // 書けた道具で止める（data-control の無い Wayland では wl-copy が失敗する）。
     for mut command in clipboard_tools(true) {

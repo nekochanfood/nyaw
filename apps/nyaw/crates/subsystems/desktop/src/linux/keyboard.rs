@@ -145,7 +145,7 @@ pub(super) fn system_layout() -> Option<(String, String)> {
 
 /// コンポジタの最初の配列の名前とバリアント。配列データベースの読み込みを待つ。
 fn compositor_layout() -> Option<(String, String)> {
-    let description = group_name(&compositor_keymap().ok()?)?;
+    let description = group_name(&compositor_keymap(false).ok()?)?;
     let database = keyboard::shared().as_ref().ok()?;
     find_layout(&database.layouts, &description)
 }
@@ -273,7 +273,9 @@ impl os::keyboard::Host for Keyboard {
                 // NotifyKeyboardKeysym は Shift などの段を付けない（KDE で「H」が「h」になった）。配列でキーと段を引いて
                 // キーコードで送り、配列に無い文字だけ keysym で送る。
                 Output::Text(text) => {
-                    let layout = compositor_keymap().ok().and_then(|k| Layout::parse(&k));
+                    let layout = compositor_keymap(false)
+                        .ok()
+                        .and_then(|k| Layout::parse(&k));
                     for c in text.chars() {
                         let sym = keysym(c);
                         match layout.as_ref().and_then(|l| l.find(sym)) {
@@ -349,8 +351,12 @@ pub(super) fn level_tap(code: u16, level: u32) -> Vec<KeyEvent> {
     os::keyboard::chord(&held, code)
 }
 
-/// コンポジタの配列（wl_keyboard.keymap）。フォーカスが無くても、wl_keyboard を作ると届く。
-fn compositor_keymap() -> Result<String, String> {
+/// コンポジタの配列（wl_keyboard.keymap）。フォーカスが無くても、wl_keyboard を作ると届く。`keyboardless` が偽なら、
+/// 席がキーボードを持たないとき（キーボードの無いホスト）は wl_keyboard を作らない。プロトコルでは作ってよいが、
+/// GNOME 51 の mutter はキーボードの無い席で作ると、配列を送ろうとして落ちる。配列が無くても困らない所（配列の名前の
+/// 検出、portal の文字列の送信）は偽にする。wlroots の仮想キーボードは配列が要り、wlroots はキーボードの無い席でも
+/// 配列を送るので、真にする。
+fn compositor_keymap(keyboardless: bool) -> Result<String, String> {
     let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
     let mut queue = conn.new_event_queue();
     let qh = queue.handle();
@@ -358,6 +364,13 @@ fn compositor_keymap() -> Result<String, String> {
     let mut state = WlrState::default();
     queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
     let seat = state.seat.clone().ok_or("the compositor has no seat")?;
+    // 席を結んだ後の往復で、席の能力が届く。
+    if state.seat_keyboard.is_none() {
+        queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
+    }
+    if !keyboardless && state.seat_keyboard == Some(false) {
+        return Err("the compositor's seat has no keyboard".into());
+    }
     let keyboard = seat.get_keyboard(&qh, ());
     queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
     keyboard.release();
@@ -591,6 +604,8 @@ const CAPS_LOCK: (u16, u32) = (58, 1 << 1);
 #[derive(Default)]
 struct WlrState {
     seat: Option<wl_seat::WlSeat>,
+    /// 席がキーボードを持つ（wl_seat.capabilities。届くまでは `None`）。
+    seat_keyboard: Option<bool>,
     manager: Option<manager::ZwpVirtualKeyboardManagerV1>,
     /// コンポジタの配列（wl_keyboard.keymap）。
     keymap: Option<String>,
@@ -679,8 +694,25 @@ macro_rules! no_events {
         }
     )*};
 }
+impl Dispatch<wl_seat::WlSeat, ()> for WlrState {
+    fn event(
+        state: &mut Self,
+        _: &wl_seat::WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities {
+            capabilities: wayland_client::WEnum::Value(caps),
+        } = event
+        {
+            state.seat_keyboard = Some(caps.contains(wl_seat::Capability::Keyboard));
+        }
+    }
+}
+
 no_events!(
-    wl_seat::WlSeat,
     manager::ZwpVirtualKeyboardManagerV1,
     virtual_keyboard::ZwpVirtualKeyboardV1
 );
@@ -765,7 +797,7 @@ impl Wlr {
         let (Some(seat), Some(manager)) = (state.seat.clone(), state.manager.clone()) else {
             return Err("this compositor has no virtual keyboard".into());
         };
-        let system = compositor_keymap()?;
+        let system = compositor_keymap(true)?;
         let virtual_keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
         let wlr = Self {
             conn,
