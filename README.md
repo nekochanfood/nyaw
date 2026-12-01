@@ -5,6 +5,7 @@
 <p align="center"><b>シンプルな VR オーバーレイアプリ</b>🐈</p>
 
 <p align="center">
+  <a href="https://www.codefactor.io/repository/github/nekochanfood/nyaw"><img src="https://www.codefactor.io/repository/github/nekochanfood/nyaw/badge" alt="CodeFactor"/></a>
   <a href="https://github.com/nekochanfood/nyaw/releases/latest"><img src="https://img.shields.io/github/v/release/nekochanfood/nyaw?labelColor=414559&color=babbf1" alt="最新のリリースのバージョン"></a>
   <a href="https://github.com/nekochanfood/nyaw/releases"><img src="https://img.shields.io/github/downloads/nekochanfood/nyaw/total?labelColor=414559&color=babbf1" alt="ダウンロード数の合計"></a>
   <a href="LICENSE-MPL"><img src="https://img.shields.io/badge/license-MPL--2.0-babbf1?labelColor=414559" alt="アプリのライセンス: MPL-2.0"></a>
