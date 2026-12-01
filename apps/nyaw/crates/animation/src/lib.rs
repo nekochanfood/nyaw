@@ -127,6 +127,16 @@ pub enum Motion {
     Fade,
     /// 画面のドッキング・切り離し（磁石での吸着・離脱を含む）。即座に動き出し、わずかにオーバーシュートしてから収まる（ease-out-back）。
     Pop,
+    /// イントロの背景の丸が、外から置き場所へ集まる（帯がロゴを横切るのと同じ circ の in-out に近い曲線）。
+    /// ここから下の 4 つはウェブサイトのランディングページの演出（apps/web の bubbles.css、loadingTransition.ts、
+    /// PageTransition.tsx）の写しで、長さと曲線をそろえる。
+    Gather,
+    /// イントロの背景の丸が、中央を軸に回り込む（行き過ぎない circ の out に近い曲線）。
+    Orbit,
+    /// イントロを終えたロゴが、置き場所へ移る。
+    Settle,
+    /// イントロの間に隠していた要素が、下から浮かび上がる。
+    Rise,
 }
 
 impl Motion {
@@ -140,6 +150,10 @@ impl Motion {
             Motion::Fade => FADE_MS,
             Motion::Hop | Motion::HopIn | Motion::Toggle => HOP_MS,
             Motion::Pop => POP_MS,
+            Motion::Gather => 1600,
+            Motion::Orbit => 2250,
+            Motion::Settle => 800,
+            Motion::Rise => 400,
         }
     }
 
@@ -160,6 +174,10 @@ impl Motion {
             Motion::SlideIn | Motion::Pop => Easing::EaseOutBack,
             // SlideIn の逆再生（ease-in-back = 1 - ease-out-back(1 - t)）。
             Motion::SlideOut => Easing::EaseInBack,
+            Motion::Gather => Easing::CubicBezier(0.85, 0.0, 0.15, 1.0),
+            Motion::Orbit => Easing::CubicBezier(0.0, 0.55, 0.45, 1.0),
+            Motion::Settle => Easing::EaseInOutCubic,
+            Motion::Rise => Easing::EaseOutQuad,
         }
     }
 }

@@ -20,6 +20,8 @@ pub use animation::duration_ms;
 mod accent;
 pub use accent::{Accent, Fill, fill};
 #[cfg(feature = "gpui")]
+mod brand;
+#[cfg(feature = "gpui")]
 pub mod catalog;
 #[cfg(feature = "gpui")]
 pub mod components;
@@ -51,7 +53,7 @@ pub use icon::{Icon, Weight, icon};
 #[cfg(feature = "gpui")]
 pub use logo::{Logo, logo};
 #[cfg(feature = "gpui")]
-pub use lottie::intro_logo;
+pub use lottie::{IntroStatus, IntroWatch, SWEEP_FRAME, intro_logo};
 
 #[cfg(feature = "gpui")]
 include!(concat!(env!("OUT_DIR"), "/icons.rs"));

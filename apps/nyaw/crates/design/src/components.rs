@@ -32,7 +32,7 @@ pub use slider::{Slider, slider};
 pub use tooltip::*;
 pub use wizard::{
     WIZARD_CONTENT, WIZARD_MARGIN, Wizard, wizard_back, wizard_icon, wizard_next,
-    wizard_next_muted, wizard_panel, wizard_step, wizard_welcome,
+    wizard_next_muted, wizard_panel, wizard_step, wizard_welcome, wizard_welcome_revealing,
 };
 
 use crate::{Motion, Theme, duration_ms, font_size, radius, spacing};
@@ -1590,6 +1590,39 @@ pub fn heading(
     title: SharedString,
     description: Option<impl IntoElement>,
 ) -> Div {
+    heading_revealing(theme, id, hero, title, description, Reveal::SHOWN)
+}
+
+/// 隠している要素が現れる途中の見え方。配置は変えない（場所は現れる前から取っておく）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reveal {
+    /// 不透明度（0..=1）。0 でも押せるので、押させたくない間は呼び出し側が覆う。
+    pub opacity: f32,
+    /// 置く位置から下へのずれ（px）。
+    pub rise: f32,
+}
+
+impl Reveal {
+    /// 現れ終えた見え方。
+    pub const SHOWN: Self = Self {
+        opacity: 1.0,
+        rise: 0.0,
+    };
+
+    pub(crate) fn apply<E: Styled>(self, element: E) -> E {
+        element.relative().top(px(self.rise)).opacity(self.opacity)
+    }
+}
+
+/// [`heading`] の、タイトルと説明を `reveal` の見え方にするもの（`hero` はそのまま）。
+pub(crate) fn heading_revealing(
+    theme: &Theme,
+    id: &str,
+    hero: impl IntoElement,
+    title: SharedString,
+    description: Option<impl IntoElement>,
+    reveal: Reveal,
+) -> Div {
     let (hero_id, title_id, description_id) = (
         format!("{id}-hero"),
         format!("{id}-title"),
@@ -1608,7 +1641,8 @@ pub fn heading(
                 .child(hero),
         )
         .children(has_title.then(|| {
-            div()
+            reveal
+                .apply(div())
                 .id(SharedString::from(title_id.clone()))
                 .debug_selector(move || title_id)
                 .flex_none()
@@ -1618,7 +1652,8 @@ pub fn heading(
                 .child(title)
         }))
         .children(description.map(|description| {
-            div()
+            reveal
+                .apply(div())
                 .id(SharedString::from(description_id.clone()))
                 .debug_selector(move || description_id)
                 .when(has_title, |d| d.mt(px(HEADING_GAP)))
