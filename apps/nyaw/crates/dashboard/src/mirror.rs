@@ -25,6 +25,9 @@ pub(crate) struct Mirror {
     /// 配信の再接続先を探索中（状態書き戻しごとの重複実行を防止）。
     ending: bool,
     watch_generation: u64,
+    /// 閉じたウィンドウを待つ回（[`Self::close_unless_reopened`]）。映し直すと進め、待っていたパネルを閉じない。
+    /// 後継のウィンドウの追跡（`watch_generation`）とは別に数える（追跡を始めるたびに、待つのを取り消さないように）。
+    close_generation: u64,
     /// ウィンドウの最小化でバーにしまった（`true` は、隠れたのを見た）。隠れたのを見てから出したら、配信を始め直す
     /// （ウィンドウを戻す）。隠す指示が反映される前に出たとみなさないよう、隠れたのを見るまで待つ。
     minimized: Option<bool>,
@@ -58,6 +61,7 @@ impl Mirror {
             dashboard,
             ending: false,
             watch_generation: 0,
+            close_generation: 0,
             minimized: None,
             typing: false,
             auto_keyboard: false,
@@ -186,13 +190,13 @@ impl Mirror {
         let Some(old) = self.source.clone() else {
             return;
         };
-        self.watch_generation += 1;
-        let generation = self.watch_generation;
+        self.close_generation += 1;
+        let generation = self.close_generation;
         expect_window(self.panel, Expected::Reopen(old), cx.weak_entity(), cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(REOPEN_WAIT).await;
             let _ = this.update(cx, |m, cx| {
-                if m.ending && m.watch_generation == generation {
+                if m.ending && m.close_generation == generation {
                     forget_expected(m.panel, cx);
                     commands(m.panel, [PanelCommand::Close], cx);
                 }
@@ -203,6 +207,7 @@ impl Mirror {
 
     pub(crate) fn restart(&mut self, source: Source, cx: &mut Context<Self>) {
         self.watch_generation += 1;
+        self.close_generation += 1;
         self.minimized = None;
         forget_expected(self.panel, cx);
         self.source = Some(source.clone());
