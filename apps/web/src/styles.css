@@ -169,11 +169,10 @@
   scroll-padding-top: var(--frame-top);
 
   /*
-    重なり順。ページ（__root の isolate の中）では、本文 < 本文の上下の端のグラデーション < 遷移の進み具合の線 < 帯
+    重なり順。ページ（__root の isolate の中）では、本文 < 遷移の進み具合の線 < 帯
     < ヘッダー < 最前面（スキップリンク）。進み具合の線は帯の下に置き、帯の内側の角丸で切り取らせる。ページの外（body の直下）に出すものは、ページの上に
     狭い画面のメニュー < ポップアップの順で重ねる。読み込み画面は CSS を読む前から描くので、自分で最前面に置く
   */
-  --layer-edge-fade: 1;
   --layer-progress: 2;
   --layer-frame: 3;
   --layer-header: 4;
@@ -259,63 +258,6 @@
 ::view-transition-new(root) {
   animation-duration: 300ms;
   animation-timing-function: ease;
-}
-
-/*
-  本文のカードの上下の端のグラデーション。カードの中に高さ 0 の sticky な要素を置き、帯の内側の上端（下端）に
-  張り付かせる。そこから 4rem だけカードの色を重ね、帯から離れる向きへ段階的に透明にする（直線のグラデーションだと、
-  端に境目が見える）。背後のぼかし（backdrop-filter）は使わない。丸が動き続けるので、毎フレーム計算し直すことになる。
-  カードの中に置くので、カードの外のフッターにはかからない
-*/
-.edge-fade {
-  position: sticky;
-  z-index: var(--layer-edge-fade);
-  height: 0;
-  pointer-events: none;
-}
-.edge-fade::before {
-  transition: opacity var(--duration-slow) ease-out;
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  height: 4rem;
-  background-color: var(--card);
-  mask-image: linear-gradient(
-    var(--edge-fade-direction),
-    black,
-    rgb(0 0 0 / 0.95) 10%,
-    rgb(0 0 0 / 0.87) 20%,
-    rgb(0 0 0 / 0.75) 30%,
-    rgb(0 0 0 / 0.58) 40%,
-    rgb(0 0 0 / 0.4) 50%,
-    rgb(0 0 0 / 0.25) 60%,
-    rgb(0 0 0 / 0.14) 70%,
-    rgb(0 0 0 / 0.07) 80%,
-    rgb(0 0 0 / 0.02) 90%,
-    transparent
-  );
-}
-/*
-  ランディングページのイントロの間だけは出さず、読み込み画面を閉じた後にフェードインする。読み込み画面にはこの
-  グラデーションがないので、入れ替えた瞬間に急に現れないように
-*/
-body:has(> #loading-screen:not([style*="display: none"]) [data-loading-bubbles])
-  .edge-fade::before {
-  opacity: 0;
-}
-.edge-fade-top {
-  top: var(--frame-top);
-  --edge-fade-direction: to bottom;
-}
-.edge-fade-top::before {
-  top: 0;
-}
-.edge-fade-bottom {
-  bottom: var(--frame-gutter);
-  --edge-fade-direction: to top;
-}
-.edge-fade-bottom::before {
-  bottom: 0;
 }
 
 /*

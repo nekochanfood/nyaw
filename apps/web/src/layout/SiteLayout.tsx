@@ -14,8 +14,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const t = useT("nav");
   const locale = useLocale();
   useSmoothScroll();
-  // ドキュメントのページは、本文の <main> と本文の位置（#nd-page）を fumadocs-ui が持つ。本文の上下の端の
-  // グラデーションは、固定した目次にかかるので置かない。存在しないページは含めない
+  // ドキュメントのページは、本文の <main> と本文の位置（#nd-page）を fumadocs-ui が持つ。存在しないページは含めない
   const docsPage = useRouterState({
     select: (s) => s.matches.some((m) => m.routeId === "/$locale/docs/$" && m.status === "success"),
   });
@@ -38,17 +37,14 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       <Header />
       {/*
         帯の内側に載る本文のカード。下端だけを丸め、その先の帯の色にフッターが続く。上端の角は、画面に固定した
-        帯（__root）が丸める。上下の端には、帯にかかる本文を薄めるグラデーション（styles.css の .edge-fade）を置く。
-        clip は hidden と違いスクロールの箱を作らないので、その層の sticky が効いたまま角で切り取れる。
+        帯（__root）が丸める。clip は hidden と違いスクロールの箱を作らないので、中の sticky が効いたまま角で切り取れる。
         角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする
       */}
       <div className="frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]">
         {landing && <Bubbles />}
-        {!docsPage && <div aria-hidden className="edge-fade edge-fade-top" />}
         <Main id="main" className="flex grow flex-col">
           <PageTransition>{children}</PageTransition>
         </Main>
-        {!docsPage && <div aria-hidden className="edge-fade edge-fade-bottom" />}
       </div>
       <Footer />
     </TooltipProvider>
