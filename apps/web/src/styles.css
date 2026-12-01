@@ -42,6 +42,7 @@
   --ctp-surface2: light-dark(#acb0be, #626880);
   --ctp-overlay0: light-dark(#9ca0b0, #737994);
   --ctp-subtext0: light-dark(#6c6f85, #a5adce);
+  --ctp-subtext1: light-dark(#5c5f77, #b5bfe2);
   --ctp-text: light-dark(#4c4f69, #c6d0f5);
   --ctp-lavender: light-dark(#7287fd, #babbf1);
   --ctp-blue: light-dark(#1e66f5, #8caaee);
@@ -59,6 +60,14 @@
     Surface0 にする。Crust は、ランディングページの背景の丸の色に近く、本文のカードの端で紛れる
   */
   --frame: light-dark(var(--ctp-surface0), var(--ctp-crust));
+  /*
+    帯の上の控えめな文字（フッター）。ライトの帯は濃く、Subtext0 では読みにくいので、Subtext1 と Text の中間にする
+    （帯との比が 4.5:1 以上）。ダークは本文の控えめな文字と同じ
+  */
+  --frame-text-low: light-dark(
+    color-mix(in srgb, var(--ctp-subtext1), var(--ctp-text)),
+    var(--ctp-subtext0)
+  );
   /* 本文の文字。塗りのボタンの面にも使う */
   --neutral-text: var(--ctp-text);
   /* 控えめな文字 */
