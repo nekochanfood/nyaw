@@ -46,7 +46,7 @@ stop_apps() {
 for app in "$@"; do
     log=/tmp/ime-$im-$app.log
     test="cd '$here' && cargo test -p desktop --test embedded_ime -- --ignored --nocapture > '$log' 2>&1; echo \$? > '$log.status'"
-    export LANG=C.UTF-8 NYAW_SMOKE_IME=$im NYAW_SMOKE_APP=$app XKB_DEFAULT_LAYOUT=$layout MOZ_DISABLE_AUTO_SAFE_MODE=1
+    export LANG=C.UTF-8 NYAW_SMOKE_IME="$im" NYAW_SMOKE_APP="$app" XKB_DEFAULT_LAYOUT="$layout" MOZ_DISABLE_AUTO_SAFE_MODE=1
     stop_apps
     if [ -n "${NYAW_IME_START:-}" ]; then
         sh -c "$NYAW_IME_STOP"
