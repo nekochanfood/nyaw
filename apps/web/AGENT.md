@@ -23,7 +23,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 ## 背景の丸（Bubbles）
 
-`src/bubbles/` に置く。丸の並び（`circles.ts`）、描画（`Bubbles.tsx`）、見た目と CSS の動き（`bubbles.css`）、イントロの開始（`intro.ts`）、操作への反応（`motion.ts`、計算は `field.ts`）に分ける。
+`src/bubbles/` に置く。丸の並び（`circles.ts`）、描画（`Bubbles.tsx`）、見た目と CSS の動き（`bubbles.css`）、イントロの開始（`intro.ts`）、操作への反応（`interaction.ts`、計算は `field.ts`）に分ける。
 
 - 使うのはランディングページの本文のカードの中だけ（`SiteLayout` が置く）。丸はカードの端まで描き、丸そのものは薄めたり切り抜いたりしない。端で丸が外枠に紛れないように、ライトの外枠の色（styles.css の `--frame`）は丸より濃くする。
 - 丸の大きさと濃さはフルロゴの地の円をもとにし、位置は固定の値（`circles.ts`）。丸どうしは重ねない。丸は多いと不快に見えるので増やさず、縦長の画面では小さい丸を出さない。

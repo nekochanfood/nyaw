@@ -1,4 +1,4 @@
-/* ページの丸を、ポインターとクリックに合わせて動かす */
+/* ページの丸を、ポインターとクリック（タップ）に応えさせる */
 import { type RefObject, useEffect } from "react";
 
 import { type Body, type Point, stepBubbles, wave } from "@/bubbles/field";
@@ -35,8 +35,8 @@ export function useBubbleInteraction(ref: RefObject<HTMLElement | null>) {
     const items = [...layer.querySelectorAll<HTMLElement>(".bubble")].map((node) => ({
       node,
       body: { x: 0, y: 0, r: 0, dx: 0, dy: 0, vx: 0, vy: 0 } as Body,
-      /** 最後に書いた translate */
-      shift: "",
+      /** 丸に最後に書いた translate */
+      written: "",
     }));
     // 画面に出している丸。縦長の画面では出さない丸があり（大きさが 0）、動きの計算に入れない
     const shown = () => items.map((item) => item.body).filter((body) => body.r > 0);
@@ -72,8 +72,8 @@ export function useBubbleInteraction(ref: RefObject<HTMLElement | null>) {
       const local = pointer && ready() ? toLayer(container, layer, pointer) : null;
       const moving = stepBubbles(shown(), local, dt);
       for (const item of items) {
-        const shift = `${item.body.dx.toFixed(1)}px ${item.body.dy.toFixed(1)}px`;
-        if (shift !== item.shift) item.node.style.translate = item.shift = shift;
+        const translate = `${item.body.dx.toFixed(1)}px ${item.body.dy.toFixed(1)}px`;
+        if (translate !== item.written) item.node.style.translate = item.written = translate;
       }
       // 丸は回り続けるので、ポインターが丸の範囲の中にある間は、丸が止まっていても追う。外にあれば、次に
       // ポインターが動くまで止まる

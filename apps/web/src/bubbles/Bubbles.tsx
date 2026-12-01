@@ -2,8 +2,8 @@ import { useRouterState } from "@tanstack/react-router";
 import { type CSSProperties, type Ref, useLayoutEffect, useRef } from "react";
 
 import { BUBBLES, CENTER, fromCenter, INTRO_ORDER } from "@/bubbles/circles";
+import { useBubbleInteraction } from "@/bubbles/interaction";
 import { resetBubbles } from "@/bubbles/intro";
-import { useBubbleInteraction } from "@/bubbles/motion";
 
 // 灰色を 2 段階の濃さで透かす。ライトのカードの上では、ロゴの地の円（Latte の Crust と Mantle）とほぼ同じ色になる
 const TONES = { strong: 20, soft: 10 } as const;
