@@ -187,7 +187,7 @@ impl Render for ChipPreview {
 /// クリック可能なボタン（`design` のコンポーネント）。`active` はトグルが有効な場合に true。
 fn button(
     theme: &Theme,
-    id: &'static str,
+    id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     active: bool,
 ) -> components::Button {
@@ -196,7 +196,7 @@ fn button(
 
 fn themed_button(
     theme: &Theme,
-    id: &'static str,
+    id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     active: bool,
 ) -> components::Button {
@@ -284,7 +284,7 @@ fn spawn_catalog(panel: PanelId) -> impl Fn(&ClickEvent, &mut Window, &mut App) 
 
 /// 言語切り替えボタンが次に選択する言語（i18n の対応言語をサイクルする）。
 fn next_language(l: Language) -> Language {
-    ui::language(ui::lang(l).next())
+    l.next()
 }
 
 fn attach_offset(panel: PanelId, base: Pose) -> Pose {

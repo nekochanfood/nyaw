@@ -15,11 +15,11 @@ fn locale_screen_switches_language_and_text_follows(cx: &mut TestAppContext) {
     let c = cx.debug_bounds("lang-ja").unwrap().center();
     cx.simulate_click(c, Modifiers::none());
     let queued = cx.update(|_, cx| cx.global::<preferences::State>().changes.clone());
-    assert_eq!(queued, [Preference::Language(Language::Ja)]);
+    assert_eq!(queued, [Preference::Language(Language::JA)]);
     // フレームループ（ui::sync_settings）の代わりに、設定とグローバル言語を直接反映する。
     cx.update(|window, cx| {
-        cx.default_global::<preferences::State>().current.language = Language::Ja;
-        cx.set_global(i18n::Lang::Ja);
+        cx.default_global::<preferences::State>().current.language = Language::JA;
+        i18n::set_current(cx, i18n::Lang::JA);
         window.refresh();
     });
     cx.run_until_parked();

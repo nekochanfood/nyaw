@@ -23,17 +23,14 @@ pub(crate) fn page(
         "setting-language",
         &design::icons::TRANSLATE,
         i18n::t(cx, "settings.language"),
-        ui::lang(preferences::get(cx).language),
+        preferences::get(cx).language,
         i18n::Lang::ALL
             .map(|l| {
-                let id = match l {
-                    i18n::Lang::En => "setting-lang-en",
-                    i18n::Lang::Ja => "setting-lang-ja",
-                };
+                let id = format!("setting-lang-{}", l.code());
                 (id, SharedString::from(l.native_name()), l)
             })
             .to_vec(),
-        |l| Preference::Language(ui::language(l)),
+        Preference::Language,
     );
     let auto_launch = now.auto_launch.map(|on| {
         components::switch_item(

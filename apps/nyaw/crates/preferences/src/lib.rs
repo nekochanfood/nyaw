@@ -349,7 +349,7 @@ pub fn sync(app: &toml::Table, path: Option<&Path>, cx: &mut App) -> bool {
         // テストは実行環境の言語に左右されないようにする。
         if path.is_some() && undecided {
             current.language = os::ui_language()
-                .and_then(Language::from_code)
+                .and_then(|code| Language::from_code(&code))
                 .unwrap_or_default();
         }
         state.current = current;

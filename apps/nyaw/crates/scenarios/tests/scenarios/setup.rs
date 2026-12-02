@@ -23,7 +23,7 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     kit.click("setup-language");
     assert!(kit.read(|v| v.language_open));
     kit.click("setup-lang-ja");
-    assert_eq!(kit.app(|cx| preferences::get(cx)).language, Language::Ja);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).language, Language::JA);
     assert!(
         !kit.read(|v| v.language_open),
         "選択後にドロップダウンが閉じる"

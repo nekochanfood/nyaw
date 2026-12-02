@@ -151,16 +151,19 @@ pub fn main() {
                     cx.set_global(mode);
                     cx.set_global(accent);
                     let japanese = mode == Mode::Light;
-                    cx.set_global(if japanese {
-                        i18n::Lang::Ja
-                    } else {
-                        i18n::Lang::En
-                    });
+                    i18n::set_current(
+                        cx,
+                        if japanese {
+                            i18n::Lang::JA
+                        } else {
+                            i18n::Lang::EN
+                        },
+                    );
                     let current = &mut cx.default_global::<preferences::State>().current;
                     current.language = if japanese {
-                        preferences::Language::Ja
+                        preferences::Language::JA
                     } else {
-                        preferences::Language::En
+                        preferences::Language::EN
                     };
                     // キーボードのプレビューは状態ごとに種類も切り替えて全種類を描画する。
                     current.keyboard = kernel::subsystems::keyboard::KeyboardType::ALL[i % 3];

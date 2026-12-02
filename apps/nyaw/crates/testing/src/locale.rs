@@ -25,14 +25,11 @@ impl Render for LocaleTest {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
         let now = preferences::get(cx).language;
-        let current = ui::lang(now);
+        let current = now;
         let switch = row().children(i18n::Lang::ALL.map(|l| {
-            let id = match l {
-                i18n::Lang::En => "lang-en",
-                i18n::Lang::Ja => "lang-ja",
-            };
+            let id = format!("lang-{}", l.code());
             button(&theme, id, l.native_name(), l == current)
-                .on_click(change(Preference::Language(ui::language(l))))
+                .on_click(change(Preference::Language(l)))
         }));
         let missing: Vec<(i18n::Lang, Vec<&'static str>)> = i18n::Lang::ALL
             .into_iter()
