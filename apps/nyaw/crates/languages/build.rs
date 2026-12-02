@@ -16,7 +16,12 @@ fn main() {
     let mut out = String::new();
     let mut consts = String::new();
     let mut source_index = None;
-    writeln!(out, "const ENTRIES: [(&str, &str); {}] = [", languages.len()).unwrap();
+    writeln!(
+        out,
+        "const ENTRIES: [(&str, &str); {}] = [",
+        languages.len()
+    )
+    .unwrap();
     for (i, language) in languages.iter().enumerate() {
         let code = language["code"].as_str().expect("code がない");
         let name = language["name"].as_str().expect("name がない");

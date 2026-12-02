@@ -19,14 +19,14 @@ node license-diagram/review.mjs   # http://localhost:4174/ で確認する
 
 ## 構成
 
-| ファイル             | 内容                             |
-| -------------------- | -------------------------------- |
-| `build.mjs`          | 図の内容と構図                   |
-| `locales/<言語>/license-diagram.json`（ルート） | 翻訳する文面 |
-| `svg.mjs`            | 角丸、文字、アイコンの描画部品   |
-| `theme.mjs`          | 配色とデザイントークンの読み込み |
-| `font.mjs`           | フォントの字形をパスにする処理   |
-| `images/`            | 生成した SVG                     |
+| ファイル                                        | 内容                             |
+| ----------------------------------------------- | -------------------------------- |
+| `build.mjs`                                     | 図の内容と構図                   |
+| `locales/<言語>/license-diagram.json`（ルート） | 翻訳する文面                     |
+| `svg.mjs`                                       | 角丸、文字、アイコンの描画部品   |
+| `theme.mjs`                                     | 配色とデザイントークンの読み込み |
+| `font.mjs`                                      | フォントの字形をパスにする処理   |
+| `images/`                                       | 生成した SVG                     |
 
 色はウェブサイトと同じ Catppuccin（ライトは Latte、ダークは Frappé）を `src/styles.css` から読む。角丸、余白、文字の大きさは `apps/nyaw/crates/design/tokens.json` から、書体は同じクレートの `fonts/` の Gen Interface JP（OFL）、アイコンは `icons/` の Phosphor Icons（MIT）から読む。項目の印は fill、矢印は bold を使う。`<img>` で表示する SVG は外部のフォントを読めないため、文字はパスにして埋め込む。
 

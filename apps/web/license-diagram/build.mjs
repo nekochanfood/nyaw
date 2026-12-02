@@ -56,10 +56,13 @@ const fill = (template, values) => template.replace(/\{(\w+)\}/g, (_, name) => v
 
 // 1 つの言語の文面。キーがなければ、言語とキーを示して失敗する
 function locale(language) {
-  const messages = JSON.parse(readFileSync(new URL(`${language}/license-diagram.json`, LOCALES), "utf8"));
+  const messages = JSON.parse(
+    readFileSync(new URL(`${language}/license-diagram.json`, LOCALES), "utf8"),
+  );
   const msg = (key) => {
     const value = key.split(".").reduce((node, part) => node?.[part], messages);
-    if (typeof value !== "string") throw new Error(`locales/${language}/license-diagram.json にキーがない: ${key}`);
+    if (typeof value !== "string")
+      throw new Error(`locales/${language}/license-diagram.json にキーがない: ${key}`);
     return value;
   };
   const more = (name) => fill(msg("more"), { name });
@@ -232,9 +235,9 @@ function draw(view, { sections, msg }) {
 
 // ---- 出力 ----
 
-const languages = JSON.parse(readFileSync(new URL("languages.json", LOCALES), "utf8")).languages.map(
-  (language) => language.code,
-);
+const languages = JSON.parse(
+  readFileSync(new URL("languages.json", LOCALES), "utf8"),
+).languages.map((language) => language.code);
 
 const OUT = new URL("images/", import.meta.url);
 rmSync(OUT, { recursive: true, force: true });

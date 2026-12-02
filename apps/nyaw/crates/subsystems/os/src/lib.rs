@@ -29,7 +29,10 @@ compile_error!("no OS backend is implemented for this target");
 /// ロケール名（`ja_JP.UTF-8`、`fr-FR` など）の言語部分（`ja`、`fr`。小文字）。地域と文字コードは参照しない。
 /// 言語を指さない名前（`C`、`POSIX`）や空は `None`。
 fn primary_language(locale: &str) -> Option<String> {
-    let language = locale.split(['_', '.', '@', '-']).next()?.to_ascii_lowercase();
+    let language = locale
+        .split(['_', '.', '@', '-'])
+        .next()?
+        .to_ascii_lowercase();
     (!language.is_empty() && language != "c" && language != "posix").then_some(language)
 }
 
@@ -51,7 +54,11 @@ mod tests {
     #[test]
     fn locale_name_gives_its_language() {
         assert_eq!(primary_language("ja_JP.UTF-8").as_deref(), Some("ja"));
-        assert_eq!(primary_language("en-GB").as_deref(), Some("en"), "地域は参照しない");
+        assert_eq!(
+            primary_language("en-GB").as_deref(),
+            Some("en"),
+            "地域は参照しない"
+        );
         assert_eq!(primary_language("FR").as_deref(), Some("fr"));
         assert_eq!(primary_language("C"), None);
         assert_eq!(primary_language("C.UTF-8"), None);

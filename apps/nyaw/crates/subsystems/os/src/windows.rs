@@ -155,7 +155,10 @@ mod tests {
     fn the_ui_language_is_a_language_code() {
         // 実行環境に左右されるため、値は確かめず、形だけを確かめる。
         if let Some(language) = ui_language() {
-            assert!(language.chars().all(|c| c.is_ascii_lowercase()), "{language}");
+            assert!(
+                language.chars().all(|c| c.is_ascii_lowercase()),
+                "{language}"
+            );
         }
     }
 
