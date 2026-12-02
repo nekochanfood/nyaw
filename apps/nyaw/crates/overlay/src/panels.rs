@@ -56,6 +56,7 @@ impl Overlay {
             nav_bar_of: None,
             nav_bar_size: size,
             space: 1.0,
+            zoom: 1.0,
             pinned: None,
             awake: 1.0,
             wake: Transition::rest(1.0),
@@ -127,7 +128,14 @@ impl Overlay {
     /// `id` とその子を、縮尺 `space` の空間へ移す（1 = ダッシュボードや切り離した空間、[`HAND_SCALE`] = 手の中）。
     /// 大きさと、その空間の中の長さ（グラブ基準・親からの位置）に縮尺の比を掛ける。中心は動かさない。
     /// ポップオーバー（[`Parent::popover`]）は持ち主ではなくナビゲーションバーに合わせた大きさなので移さない。
-    pub(crate) fn set_space(&mut self, vr: &mut dyn VrBackend, id: PanelId, space: f32) {
+    /// 大きさの変化は見た目だけ `motion` で移動に合わせて移す（[`Panel::zoom`]）。目の前で急に大きく・小さくならない。
+    pub(crate) fn set_space(
+        &mut self,
+        vr: &mut dyn VrBackend,
+        id: PanelId,
+        space: f32,
+        motion: Motion,
+    ) {
         let p = &mut self.panels[id];
         let ratio = space / p.space;
         if ratio == 1.0 {
@@ -135,6 +143,17 @@ impl Overlay {
         }
         p.space = space;
         p.size *= ratio;
+        // 見た目は今の大きさのまま、実寸に向かって移す。見えていなければその場で切り替える。
+        if p.animated && p.surface.has_texture() && !p.hidden {
+            p.zoom /= ratio;
+            let from = p.zoom;
+            self.zooms
+                .insert(id, (from, Animation::new(0.0, 1.0, motion), Instant::now()));
+        } else {
+            p.zoom = 1.0;
+            self.zooms.remove(&id);
+        }
+        let p = &mut self.panels[id];
         p.offset.position *= ratio;
         if let Some(anchor) = &mut p.grab_anchor {
             anchor.position *= ratio;
@@ -161,7 +180,7 @@ impl Overlay {
             })
             .collect();
         for c in kids {
-            self.set_space(vr, c, space);
+            self.set_space(vr, c, space, motion);
         }
     }
 
@@ -172,7 +191,7 @@ impl Overlay {
     // ponytail: 委譲不可（OpenXR）の場合は tick の姿勢を送るため 1 フレーム遅延する。
     pub fn attach(&mut self, vr: &mut dyn VrBackend, id: PanelId, device: Device, offset: Pose) {
         if self.panels[id].parent.is_none() {
-            self.set_space(vr, id, 1.0);
+            self.set_space(vr, id, 1.0, Motion::Move);
         }
         self.follow_device(id, device, offset);
     }
@@ -188,21 +207,36 @@ impl Overlay {
     /// 根元から [`HAND_GAP`] の位置に来る。パネルは手の空間（[`HAND_SCALE`]）に入り、手から出る（[`Self::detach`]・
     /// 親へはめる）と等倍の空間の大きさに戻る。
     pub fn attach_to_hand(&mut self, vr: &mut dyn VrBackend, id: PanelId, hand: Hand) {
-        self.set_space(vr, id, HAND_SCALE);
+        self.set_space(vr, id, HAND_SCALE, Motion::Move);
         let p = &self.panels[id];
         // 表面（+Z）をコントローラ天面（+Y）へ、上（+Y）を前方（-Z）へ向けてから上を天面側へ起こす。
         let lay = Quat::from_rotation_x(HAND_TILT - std::f32::consts::FRAC_PI_2);
         let reach = p.size.y / 2.0 - face_margin(p) + HAND_GAP;
         let offset = Pose::new(lay * Vec3::Y * reach, lay);
         self.follow_device(id, Device::Controller(hand), offset);
+        // 手へは、いる所からなめらかに移る（大きさもその間に移す）。他の手から持ち替えるときも同じ。
+        if self.panels[id].parent.is_none() {
+            self.glide_to(id, None, Motion::Move);
+        }
     }
 
-    /// アタッチを解除する。パネルはその場（最終姿勢の中心）に残り、手に持っていたなら等倍の空間の大きさに戻る。
+    /// アタッチを解除する。手に持っていたなら等倍の空間の大きさに戻るが、手元で大きくならないよう、頭から見た
+    /// 見かけの大きさを保つ距離まで遠ざけながら（その間に大きさを移す）離す。手以外に付けていたパネルはその場に残る。
     pub fn detach(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
-        self.panels[id].attached = None;
-        if self.panels[id].parent.is_none() {
-            self.set_space(vr, id, 1.0);
+        let p = &mut self.panels[id];
+        p.attached = None;
+        if p.parent.is_some() {
+            return;
         }
+        let ratio = 1.0 / p.space;
+        let held = self.grabbed(id);
+        let p = &self.panels[id];
+        if ratio > 1.0 && !held {
+            let eye = self.hmd.position;
+            let to = Pose::new(eye + (p.pose.position - eye) * ratio, p.pose.orientation);
+            self.glide_to(id, Some(to), Motion::Move);
+        }
+        self.set_space(vr, id, 1.0, Motion::Move);
     }
 
     /// `id` を `owner` のナビバーにする。以降は毎 tick 持ち主の下端左右中央にバーの上端左右中央を

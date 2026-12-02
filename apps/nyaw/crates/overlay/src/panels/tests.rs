@@ -465,3 +465,85 @@ fn a_fade_only_panel_keeps_its_size_and_place_while_it_fades() {
     );
     assert_eq!(p.displayed_size(), size);
 }
+
+/// 見えているパネル（アニメーションあり）にして、空間を移る動きを見られるようにする。
+fn visible(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay) {
+    ov.set_animated(&mut vr.backend, 0, true);
+    ov.submit(&mut vr.backend, 0, 1, 1, &[200, 100, 50, 255]);
+    ov.panels[0].opacity = 1.0;
+    ov.animations.clear();
+}
+
+/// 手から外すとき、大きさは移動しながら変わる。外した瞬間に目の前で大きくならず、終わると等倍の大きさになる。
+#[test]
+fn leaving_the_hand_grows_while_moving_not_at_once() {
+    let (mut vr, mut ov) = setup();
+    visible(&mut vr, &mut ov);
+    ov.attach_to_hand(&mut vr.backend, 0, Hand::Left);
+    advance(&mut ov, &mut vr, 10.0);
+    let held = ov.panel(0).displayed_size();
+    ov.detach(&mut vr.backend, 0);
+    assert!(ov.panel(0).size.x > held.x, "実寸は等倍に戻る");
+    assert!(
+        ov.panel(0).displayed_size().abs_diff_eq(held, 1e-4),
+        "見た目は手の中の大きさのまま始まる"
+    );
+    advance(&mut ov, &mut vr, 0.1);
+    let mid = ov.panel(0).displayed_size().x;
+    assert!(mid > held.x && mid < ov.panel(0).size.x, "{mid}");
+    advance(&mut ov, &mut vr, 10.0);
+    assert!(
+        ov.panel(0)
+            .displayed_size()
+            .abs_diff_eq(ov.panel(0).size, 1e-4)
+    );
+}
+
+/// 手から空中へ放すと、頭から見た見かけの大きさを保つ距離まで遠ざかる。手元で大きくならない。
+#[test]
+fn releasing_into_the_air_keeps_the_distance_from_the_head() {
+    let (mut vr, mut ov) = setup();
+    visible(&mut vr, &mut ov);
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    ov.attach_to_hand(&mut vr.backend, 0, Hand::Right);
+    for _ in 0..3 {
+        finish_glide(&mut ov);
+        ov.tick(&mut vr);
+    }
+    let eye = ov.hmd.position;
+    let near = ov.panel(0).pose.position.distance(eye);
+    assert!(near > 0.0 && near < 0.6, "{near}");
+    ov.detach(&mut vr.backend, 0);
+    for _ in 0..3 {
+        finish_glide(&mut ov);
+        ov.tick(&mut vr);
+    }
+    let far = ov.panel(0).pose.position.distance(eye);
+    assert!(
+        (far / near - 1.0 / HAND_SCALE).abs() < 0.05,
+        "{near} -> {far}"
+    );
+}
+
+/// 移動のトランジションを完了させる。
+fn finish_glide(ov: &mut Overlay) {
+    let now = Instant::now();
+    for g in ov.glides.values_mut() {
+        g.last = now - std::time::Duration::from_secs(10);
+    }
+}
+
+/// 手に持つときも、いる所からなめらかに移る。その間、大きさもいきなり縮まない。
+#[test]
+fn taking_it_in_hand_moves_smoothly() {
+    let (mut vr, mut ov) = setup();
+    visible(&mut vr, &mut ov);
+    let before = ov.panel(0).pose;
+    let size = ov.panel(0).displayed_size();
+    ov.attach_to_hand(&mut vr.backend, 0, Hand::Left);
+    assert!(ov.glides.contains_key(&0));
+    assert!(ov.panel(0).displayed_size().abs_diff_eq(size, 1e-4));
+    ov.tick(&mut vr);
+    assert!(ov.panel(0).pose.position.distance(before.position) < 0.5);
+    assert!(ov.panel(0).follow.is_none(), "移っている間は手に任せない");
+}

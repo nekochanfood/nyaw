@@ -33,6 +33,7 @@ impl Overlay {
             q.parent.is_some_and(|p| p.slot.is_some()),
             parent.is_some_and(|p| p.slot.is_some()),
         );
+        let motion = if to_slot { Motion::Pop } else { Motion::Move };
         let to = match (was_slot, to_slot) {
             _ if held => None,
             (true, false) if parent.is_none() && !q.hidden => Some((
@@ -61,7 +62,7 @@ impl Overlay {
             None => self.panels[id].attached.is_none().then_some(1.0),
         };
         if let Some(space) = space {
-            self.set_space(vr, id, space);
+            self.set_space(vr, id, space, motion);
         }
         self.cover(vr, id);
     }
@@ -238,6 +239,8 @@ impl Overlay {
             if dragged.contains(&id) {
                 return false;
             }
+            // 手に付けたまま移っている間は、ランタイムに任せず移動の途中の姿勢を置く。
+            p.follow = None;
             let t = g
                 .tween
                 .advance(now.saturating_duration_since(g.last).as_secs_f32());

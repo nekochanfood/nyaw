@@ -146,6 +146,14 @@ impl Overlay {
             Self::present(vr, p, false);
             !tween.is_done()
         });
+        self.zooms.retain(|id, (from, tween, last)| {
+            let v = tween.advance((now - *last).as_secs_f32());
+            *last = now;
+            let p = &mut self.panels[*id];
+            p.zoom = *from + (1.0 - *from) * v;
+            Self::present(vr, p, false);
+            !tween.is_done()
+        });
         self.dims.retain(|id, (tween, last)| {
             let v = tween.advance((now - *last).as_secs_f32());
             *last = now;
