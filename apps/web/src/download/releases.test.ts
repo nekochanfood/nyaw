@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+
+import { detectOs, type GitHubRelease, packagesFor, pickReleases } from "@/download/releases";
+
+const release = (tag: string, build: number | null, extra: Partial<GitHubRelease> = {}) =>
+  ({
+    tag_name: tag,
+    html_url: `https://github.com/nekochanfood/nyaw/releases/tag/${tag}`,
+    published_at: "2026-11-30T05:29:41Z",
+    draft: false,
+    prerelease: tag.includes("-"),
+    body: build === null ? "notes" : `notes\n\n<!-- nyaw-build: ${build} -->`,
+    assets: [],
+    ...extra,
+  }) satisfies GitHubRelease;
+
+describe("pickReleases", () => {
+  it("安定版はプレリリースを除き、ナイトリーは含めて、ビルド番号が最大のものを選ぶ", () => {
+    // API の並び（作成順）とビルド番号の順が食い違っても、ビルド番号で決める
+    const picked = pickReleases([
+      release("v2026.0.4", 900),
+      release("v2026.0.5-beta.2", 1000),
+      release("v2026.0.5-beta.3", 1010),
+      release("v2026.0.3", 800),
+    ]);
+    expect(picked.stable?.tag).toBe("v2026.0.4");
+    expect(picked.nightly?.tag).toBe("v2026.0.5-beta.3");
+  });
+
+  it("ナイトリーは、安定版が新しければ安定版になる", () => {
+    const picked = pickReleases([release("v2026.0.5", 1100), release("v2026.0.5-beta.3", 1010)]);
+    expect(picked.nightly?.tag).toBe("v2026.0.5");
+  });
+
+  it("下書きと未公開を除き、ビルド番号がなければ API の並びで先のものを選ぶ", () => {
+    const picked = pickReleases([
+      release("v2026.0.6", 1200, { draft: true }),
+      release("v2026.0.5", null),
+      release("v2026.0.4", null),
+    ]);
+    expect(picked.stable?.tag).toBe("v2026.0.5");
+    expect(pickReleases([]).stable).toBeNull();
+  });
+});
+
+describe("packagesFor", () => {
+  it("OS の配布物を表示の順に並べ、ないものは除く", () => {
+    const names = [
+      "nyaw-2026.0.4-setup.exe",
+      "nyaw-2026.0.4-x86_64.tar.gz",
+      "nyaw-2026.0.4-amd64.deb",
+      "nyaw-2026.0.4-x86_64.AppImage",
+      "nyaw-2026.0.4-x86_64.AppImage.zsync",
+    ];
+    const r = pickReleases([
+      release("v2026.0.4", 900, {
+        assets: names.map((name) => ({ name, browser_download_url: name, size: 1 })),
+      }),
+    ]).stable!;
+    expect(packagesFor(r, "windows").map((p) => p.asset.name)).toEqual([names[0]]);
+    expect(packagesFor(r, "linux").map((p) => p.key)).toEqual([
+      "linux_appimage",
+      "linux_deb",
+      "linux_tar",
+    ]);
+  });
+});
+
+describe("detectOs", () => {
+  it("Linux だけを Linux とし、Android やほかの OS は Windows にする", () => {
+    expect(detectOs("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")).toBe(
+      "linux",
+    );
+    expect(detectOs("Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36")).toBe("windows");
+    expect(detectOs("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")).toBe(
+      "windows",
+    );
+    expect(detectOs("")).toBe("windows");
+  });
+});
