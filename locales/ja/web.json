@@ -44,17 +44,7 @@
     "no_package": "{os} 向けの配布物は、このリリースにはありません。",
     "unavailable": "リリースの情報を取得できませんでした。GitHub Releases からダウンロードしてください。",
     "install_guide": "インストールの手順",
-    "all_releases": "すべてのリリース",
-    "linux_appimage": "AppImage",
-    "linux_appimage_for": "ディストリビューション全般（glibc 2.36以降）",
-    "linux_deb": ".deb",
-    "linux_deb_for": "Debian 12以降、Ubuntu",
-    "linux_rpm": ".rpm",
-    "linux_rpm_for": "Fedora 44以降",
-    "linux_pacman": ".pkg.tar.zst",
-    "linux_pacman_for": "Arch Linux",
-    "linux_tar": ".tar.gz",
-    "linux_tar_for": "ディストリビューション全般（glibc 2.36以降）"
+    "all_releases": "すべてのリリース"
   },
   "docs": {
     "toc": "目次",

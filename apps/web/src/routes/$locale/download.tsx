@@ -81,13 +81,7 @@ function External({ href, children }: { href: string; children: ReactNode }) {
 const OS_NAMES = { windows: "Windows", linux: "Linux" } as const;
 
 /** 「Linux」のボタンと、押すと開く形式の一覧。形式ごとにボタンを並べると、どれを押せばよいか迷う */
-function LinuxMenu({
-  packages,
-  mb,
-}: {
-  packages: ReturnType<typeof linuxPackages>;
-  mb: (bytes: number) => string;
-}) {
+function LinuxMenu({ packages }: { packages: ReturnType<typeof linuxPackages> }) {
   const t = useT("download");
   const [open, setOpen] = useState(false);
   return (
@@ -101,15 +95,10 @@ function LinuxMenu({
         Linux
         <CaretDown aria-hidden className="size-3.5" />
       </Menu.Trigger>
-      <MenuPopup open={open} align="start" className="w-96 max-w-[calc(100vw-24px)]">
-        {packages.map(({ key, asset }) => (
-          <Menu.LinkItem key={key} href={asset.url} closeOnClick className={menuItemClass}>
-            <span className="min-w-0">
-              <span className="block font-medium">{t(key)}</span>
-              <span className="block text-xs text-neutral-text-low">
-                {t(`${key}_for`)} · {mb(asset.size)}
-              </span>
-            </span>
+      <MenuPopup open={open} align="start">
+        {packages.map(({ name, asset }) => (
+          <Menu.LinkItem key={name} href={asset.url} closeOnClick className={menuItemClass}>
+            {name}
           </Menu.LinkItem>
         ))}
       </MenuPopup>
@@ -124,12 +113,6 @@ function ReleaseCard({ release, os, channel }: { release: Release; os: Os; chann
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(
     new Date(release.date),
   );
-  const size = new Intl.NumberFormat(locale, {
-    style: "unit",
-    unit: "megabyte",
-    maximumFractionDigits: 1,
-  });
-  const mb = (bytes: number) => size.format(bytes / 1e6);
   const installer = windowsInstaller(release);
   const packages = linuxPackages(release);
   const buttons = {
@@ -146,7 +129,7 @@ function ReleaseCard({ release, os, channel }: { release: Release; os: Os; chann
         <DownloadSimple aria-hidden className="size-4" />
       </ButtonAnchor>
     ),
-    linux: packages.length > 0 && <LinuxMenu key="linux" packages={packages} mb={mb} />,
+    linux: packages.length > 0 && <LinuxMenu key="linux" packages={packages} />,
   };
   // 閲覧者の OS のボタンを先に置く
   const order: Os[] = os === "linux" ? ["linux", "windows"] : ["windows", "linux"];

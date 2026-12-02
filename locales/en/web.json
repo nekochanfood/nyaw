@@ -44,17 +44,7 @@
     "no_package": "This release has no packages for {os}.",
     "unavailable": "Couldn't load the release information. Download nyaw from GitHub Releases instead.",
     "install_guide": "Installation guide",
-    "all_releases": "All releases",
-    "linux_appimage": "AppImage",
-    "linux_appimage_for": "Most distributions (glibc 2.36 or later)",
-    "linux_deb": ".deb",
-    "linux_deb_for": "Debian 12 or later, Ubuntu",
-    "linux_rpm": ".rpm",
-    "linux_rpm_for": "Fedora 44 or later",
-    "linux_pacman": ".pkg.tar.zst",
-    "linux_pacman_for": "Arch Linux",
-    "linux_tar": ".tar.gz",
-    "linux_tar_for": "Most distributions (glibc 2.36 or later)"
+    "all_releases": "All releases"
   },
   "docs": {
     "toc": "On this page",

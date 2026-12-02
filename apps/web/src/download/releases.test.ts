@@ -60,15 +60,11 @@ describe("windowsInstaller と linuxPackages", () => {
     ];
     const r = pickReleases([
       release("v2026.0.4", 900, {
-        assets: names.map((name) => ({ name, browser_download_url: name, size: 1 })),
+        assets: names.map((name) => ({ name, browser_download_url: name })),
       }),
     ]).stable!;
     expect(windowsInstaller(r)?.name).toBe(names[0]);
-    expect(linuxPackages(r).map((p) => p.key)).toEqual([
-      "linux_appimage",
-      "linux_deb",
-      "linux_tar",
-    ]);
+    expect(linuxPackages(r).map((p) => p.name)).toEqual(["AppImage", ".deb", ".tar.gz"]);
   });
 });
 

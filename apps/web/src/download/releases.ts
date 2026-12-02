@@ -6,10 +6,10 @@ export type GitHubRelease = {
   draft: boolean;
   prerelease: boolean;
   body: string | null;
-  assets: { name: string; browser_download_url: string; size: number }[];
+  assets: { name: string; browser_download_url: string }[];
 };
 
-export type Asset = { name: string; url: string; size: number };
+export type Asset = { name: string; url: string };
 
 export type Release = {
   tag: string;
@@ -37,7 +37,7 @@ const toRelease = (r: GitHubRelease | undefined): Release | null =>
         tag: r.tag_name,
         url: r.html_url,
         date: r.published_at!,
-        assets: r.assets.map((a) => ({ name: a.name, url: a.browser_download_url, size: a.size })),
+        assets: r.assets.map((a) => ({ name: a.name, url: a.browser_download_url })),
       }
     : null;
 
@@ -63,18 +63,18 @@ export const detectOs = (userAgent: string): Os =>
 export const windowsInstaller = (release: Release) =>
   release.assets.find((a) => a.name.endsWith("-setup.exe"));
 
-/** Linux の配布物の形式と、その文言のキー（locales の download）。並びはメニューの順 */
+/** Linux の配布物の形式。名前はメニューにそのまま出す（どの言語でも同じ）。並びはメニューの順 */
 const LINUX_PACKAGES = [
-  { suffix: ".AppImage", key: "linux_appimage" },
-  { suffix: ".deb", key: "linux_deb" },
-  { suffix: ".rpm", key: "linux_rpm" },
-  { suffix: ".pkg.tar.zst", key: "linux_pacman" },
-  { suffix: ".tar.gz", key: "linux_tar" },
+  { suffix: ".AppImage", name: "AppImage" },
+  { suffix: ".deb", name: ".deb" },
+  { suffix: ".rpm", name: ".rpm" },
+  { suffix: ".pkg.tar.zst", name: ".pkg.tar.zst" },
+  { suffix: ".tar.gz", name: ".tar.gz" },
 ] as const;
 
 /** Linux の配布物のうち、`release` にあるもの */
 export const linuxPackages = (release: Release) =>
-  LINUX_PACKAGES.flatMap(({ suffix, key }) => {
+  LINUX_PACKAGES.flatMap(({ suffix, name }) => {
     const asset = release.assets.find((a) => a.name.endsWith(suffix));
-    return asset ? [{ key, asset }] : [];
+    return asset ? [{ name, asset }] : [];
   });
