@@ -143,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "animation"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "animato",
  "serde_json",
@@ -449,7 +449,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "audio"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "cpal",
  "glam",
@@ -536,7 +536,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "beam"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "design",
  "gpui",
@@ -1307,7 +1307,7 @@ dependencies = [
 
 [[package]]
 name = "dashboard"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "chrono",
  "design",
@@ -1379,7 +1379,7 @@ dependencies = [
 
 [[package]]
 name = "design"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "animation",
  "gpui",
@@ -1400,7 +1400,7 @@ dependencies = [
 
 [[package]]
 name = "desktop"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "ashpd 0.14.3",
  "image",
@@ -2440,7 +2440,7 @@ dependencies = [
 
 [[package]]
 name = "guide"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "design",
  "gpui",
@@ -2632,7 +2632,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "chrono",
  "gpui",
@@ -2750,7 +2750,7 @@ dependencies = [
 
 [[package]]
 name = "identity"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "kernel",
 ]
@@ -2845,7 +2845,7 @@ dependencies = [
 
 [[package]]
 name = "input"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "serde",
  "vr",
@@ -3019,7 +3019,7 @@ dependencies = [
 
 [[package]]
 name = "kernel"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "hound",
  "logger",
@@ -3032,7 +3032,7 @@ dependencies = [
 
 [[package]]
 name = "keyboard"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "kbvm",
  "logger",
@@ -3071,7 +3071,7 @@ dependencies = [
 
 [[package]]
 name = "languages"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3239,7 +3239,7 @@ dependencies = [
 
 [[package]]
 name = "logger"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "chrono",
  "log",
@@ -3256,7 +3256,7 @@ dependencies = [
 
 [[package]]
 name = "lottie"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "animato",
  "kurbo",
@@ -3367,7 +3367,7 @@ dependencies = [
 
 [[package]]
 name = "media"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "desktop",
  "image",
@@ -3419,7 +3419,7 @@ dependencies = [
 
 [[package]]
 name = "metrics"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 
 [[package]]
 name = "minifb"
@@ -3595,7 +3595,7 @@ checksum = "0676bb32a98c1a483ce53e500a81ad9c3d5b3f7c920c28c24e9cb0980d0b5bc8"
 
 [[package]]
 name = "notifications"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "desktop",
  "image",
@@ -3772,7 +3772,7 @@ dependencies = [
 
 [[package]]
 name = "nyaw"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "beam",
  "identity",
@@ -4225,7 +4225,7 @@ dependencies = [
 
 [[package]]
 name = "os"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "logger",
  "windows 0.62.2",
@@ -4233,7 +4233,7 @@ dependencies = [
 
 [[package]]
 name = "overlay"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "animation",
  "logger",
@@ -4273,7 +4273,7 @@ checksum = "6e6eb142958d64335fb0e345c5b9ead2ecd6fc438c307e9d7d3c4fd428dbaf12"
 
 [[package]]
 name = "panels"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "gpui",
  "kernel",
@@ -4451,7 +4451,7 @@ dependencies = [
 
 [[package]]
 name = "pixels"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 
 [[package]]
 name = "pkg-config"
@@ -4588,7 +4588,7 @@ dependencies = [
 
 [[package]]
 name = "preferences"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "gpui",
  "kernel",
@@ -4625,7 +4625,7 @@ dependencies = [
 
 [[package]]
 name = "profiler"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "gpui",
 ]
@@ -5089,7 +5089,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "rendering"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "anyhow",
  "futures",
@@ -5105,7 +5105,7 @@ dependencies = [
 
 [[package]]
 name = "requests"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "gpui",
  "image",
@@ -5294,7 +5294,7 @@ dependencies = [
 
 [[package]]
 name = "scenarios"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "beam",
  "dashboard",
@@ -5555,7 +5555,7 @@ dependencies = [
 
 [[package]]
 name = "settings"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "design",
  "gpui",
@@ -5569,7 +5569,7 @@ dependencies = [
 
 [[package]]
 name = "setup"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "design",
  "gpui",
@@ -5788,7 +5788,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "starter"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "gpui",
  "kernel",
@@ -5836,7 +5836,7 @@ dependencies = [
 
 [[package]]
 name = "subsystems"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "audio",
  "desktop",
@@ -6029,7 +6029,7 @@ dependencies = [
 
 [[package]]
 name = "testing"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "design",
  "gpui",
@@ -6043,7 +6043,7 @@ dependencies = [
 
 [[package]]
 name = "testkit"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "gpui",
  "kernel",
@@ -6196,7 +6196,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "toast"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "design",
  "gpui",
@@ -6392,7 +6392,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "beam",
  "dashboard",
@@ -6497,7 +6497,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "update"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "os",
  "serde",
@@ -6508,7 +6508,7 @@ dependencies = [
 
 [[package]]
 name = "updater"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "gpui",
  "kernel",
@@ -6641,7 +6641,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vr"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "ash",
  "glam",
@@ -7566,7 +7566,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "wrist"
-version = "2026.0.5-beta.5"
+version = "2026.0.5-dev.0"
 dependencies = [
  "chrono",
  "dashboard",
