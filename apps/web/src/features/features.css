@@ -1,0 +1,138 @@
+/*
+  機能のページ（routes/$locale/features.tsx）。区画ごとに舞台を画面に留め、そのあいだのスクロールの量で絵を組み立てる
+  （CSS のスクロール駆動アニメーション）。対応しないブラウザと、動きを減らす設定では、留めずに組み上がった姿を並べる
+*/
+
+/* 留めないときも、絵が画面の高さに収まるようにする */
+.feature-fit {
+  width: min(100%, var(--max), 70svh * var(--ratio));
+}
+
+/* 留めないときは、文字盤を横に並べる */
+.feature-faces {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  width: min(100%, 48rem);
+}
+
+.feature {
+  padding-block: 4rem;
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* 区画が画面を通り過ぎるあいだの進み具合。画面の上下の帯の分は除く */
+    .feature {
+      height: 240svh;
+      padding-block: 0;
+      view-timeline: --feature;
+      view-timeline-inset: var(--frame-top) var(--frame-gutter);
+    }
+    .feature-long {
+      height: 320svh;
+    }
+    .feature-stage {
+      position: sticky;
+      top: var(--frame-top);
+      height: var(--frame-height);
+      animation: feature-leave linear both;
+      animation-timeline: --feature;
+      animation-range: exit 0% exit 40%;
+    }
+    /* 最後の区画は、続くダウンロードのボタンまで残す */
+    .feature:last-of-type .feature-stage {
+      animation: none;
+    }
+    /* 絵は、置き場所の幅と高さの両方に収める */
+    .feature-room {
+      container-type: size;
+    }
+    .feature-fit {
+      width: min(100cqw, 100cqh * var(--ratio), var(--max));
+    }
+
+    .feature-text,
+    .feature-bar,
+    .feature-dock,
+    .feature-face {
+      animation: feature-rise linear both;
+      animation-timeline: --feature;
+    }
+    .feature-text {
+      animation-range: entry 40% contain 0%;
+    }
+    /* バーが出てから、画面がバーの上に付く */
+    .feature-bar {
+      animation-range: contain 0% contain 15%;
+    }
+    .feature-dock {
+      animation-name: feature-dock;
+      animation-range: contain 15% contain 45%;
+      transform-origin: 50% 100%;
+    }
+
+    /* 文字盤は 1 枚ずつ重ねて置き、順に入れ替える */
+    .feature-faces {
+      grid-template-columns: none;
+      width: min(100cqw, (100cqh - 2rem) * var(--ratio), var(--max));
+    }
+    .feature-face {
+      grid-area: 1 / 1;
+      animation-name: feature-swap-in, feature-swap-out;
+    }
+    .feature-face:nth-child(1) {
+      animation-name: feature-rise, feature-swap-out;
+      animation-range:
+        contain 0% contain 12%,
+        contain 30% contain 40%;
+    }
+    .feature-face:nth-child(2) {
+      animation-range:
+        contain 30% contain 40%,
+        contain 60% contain 70%;
+    }
+    .feature-face:nth-child(3) {
+      animation-name: feature-swap-in;
+      animation-range: contain 60% contain 70%;
+    }
+  }
+}
+
+@keyframes feature-rise {
+  from {
+    opacity: 0;
+    translate: 0 2rem;
+  }
+}
+
+/* 少し上で縮んだ姿から、バーの上の位置へ下りてくる */
+@keyframes feature-dock {
+  from {
+    opacity: 0;
+    translate: 0 -6%;
+    scale: 0.92;
+  }
+}
+
+/* 後ろの区画へ移るとき、少し沈みながら薄れる */
+@keyframes feature-leave {
+  to {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+@keyframes feature-swap-in {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+}
+
+/* 下に重なる効果（feature-rise、feature-swap-in）の値から薄れる */
+@keyframes feature-swap-out {
+  to {
+    opacity: 0;
+    scale: 1.06;
+  }
+}

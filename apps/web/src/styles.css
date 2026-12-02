@@ -6,6 +6,8 @@
 @import "./typography.css";
 /* ランディングページの背景の丸 */
 @import "./bubbles/bubbles.css";
+/* 機能のページ */
+@import "./features/features.css";
 
 /* ダークは、保存したテーマか、保存していなければ OS の設定で決まる（src/theme.ts） */
 @custom-variant dark {

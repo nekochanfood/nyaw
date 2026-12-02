@@ -32,6 +32,20 @@
     "title_resources": "リソース",
     "copyright": "© 2026 nekochanfood"
   },
+  "features": {
+    "title": "ヘッドセットを着けたまま、PC を使う",
+    "lead": "nyaw は、SteamVR と OpenXR のゲームの上に、ダッシュボードと腕時計を表示します。",
+    "mirroring_title": "ウィンドウを、目の前に",
+    "mirroring_body": "左手のボタンを2回押して、ダッシュボードを開きます。ミラーリングするウィンドウを選んで、バーの上に表示します。",
+    "notifications_title": "PC の通知を VR の中で",
+    "notifications_body": "PC に届いた通知を、視界の端に表示します。バーの時計を押して、届いた通知をまとめて確認します。",
+    "wrist_title": "手首に、腕時計を",
+    "wrist_body": "利き手と反対の手首に、腕時計を表示します。文字盤は9つのデザインから選びます。",
+    "standard": "スタンダード",
+    "digital": "デジタル",
+    "analog": "アナログ",
+    "download": "nyaw をダウンロード"
+  },
   "docs": {
     "toc": "目次",
     "next": "次のページ",

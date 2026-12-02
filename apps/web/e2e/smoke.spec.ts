@@ -2,6 +2,17 @@ import { expect, test } from "@playwright/test";
 
 import { gotoStill, watchErrors } from "./helpers";
 
+test("機能のページの絵は、どの言語でもすべて配信されている", async ({ page, request }) => {
+  for (const path of ["/en/features", "/ja/features"]) {
+    await gotoStill(page, path);
+    const srcs = await page
+      .locator("main img")
+      .evaluateAll((imgs) => imgs.map((img) => img.getAttribute("src") ?? ""));
+    expect(srcs.length, path).toBeGreaterThan(0);
+    for (const src of srcs) expect((await request.get(src)).ok(), src).toBe(true);
+  }
+});
+
 test.describe("言語の振り分け", () => {
   test("ルートは Accept-Language の言語へ転送する", async ({ request }) => {
     const res = await request.get("/", {

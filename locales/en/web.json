@@ -32,6 +32,20 @@
     "title_resources": "Resources",
     "copyright": "© 2026 nekochanfood"
   },
+  "features": {
+    "title": "Use your PC without taking off your headset",
+    "lead": "nyaw shows a dashboard and a watch on top of your SteamVR and OpenXR games.",
+    "mirroring_title": "Any window, right in front of you",
+    "mirroring_body": "Double-press a button on your left controller to open the dashboard. Pick a window to mirror, and it appears above the bar.",
+    "notifications_title": "Your PC's notifications, in VR",
+    "notifications_body": "Notifications that reach your PC appear at the edge of your view. Press the clock on the bar to read them all.",
+    "wrist_title": "A watch on your wrist",
+    "wrist_body": "The watch sits on the wrist of your other hand. Pick its face from nine designs.",
+    "standard": "Standard",
+    "digital": "Digital",
+    "analog": "Analogue",
+    "download": "Download nyaw"
+  },
   "docs": {
     "toc": "On this page",
     "next": "Next page",
