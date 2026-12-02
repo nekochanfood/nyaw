@@ -135,18 +135,16 @@ function ReleaseCard({ release, os, channel }: { release: Release; os: Os; chann
   const order: Os[] = os === "linux" ? ["linux", "windows"] : ["windows", "linux"];
   const missing = order.filter((o) => !buttons[o]);
   return (
-    <section className="flex flex-col gap-6 rounded-2xl bg-ctp-mantle p-6">
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+    <section className="flex flex-col items-center gap-6 self-stretch rounded-2xl bg-ctp-mantle p-6">
+      <div className="flex flex-wrap items-baseline justify-center gap-x-4 gap-y-1">
         <h2 className="font-mono text-xl font-bold">{release.tag}</h2>
         <p className="text-sm text-neutral-text-low">{t("released", { date })}</p>
         {/* 変更履歴は GitHub のリリースのページに載せ、このサイトには置かない */}
-        <span className="ml-auto">
-          <External href={release.url}>{t("changelog")}</External>
-        </span>
+        <External href={release.url}>{t("changelog")}</External>
       </div>
       {channel === "nightly" && <p className={textClass("muted")}>{t("nightly_note")}</p>}
       {missing.length < order.length && (
-        <div className="flex flex-wrap gap-3">{order.map((o) => buttons[o])}</div>
+        <div className="flex flex-wrap justify-center gap-3">{order.map((o) => buttons[o])}</div>
       )}
       {missing.map((o) => (
         <p key={o} className={textClass("muted")}>
@@ -165,8 +163,13 @@ function Download() {
   const [channel, setChannel] = useState<Channel>("stable");
   const release = data.releases?.[channel];
   return (
-    <div className={cx(containerClass, "mx-auto flex max-w-3xl flex-col gap-8 py-16")}>
-      <div className="flex flex-col gap-3">
+    <div
+      className={cx(
+        containerClass,
+        "mx-auto flex max-w-3xl flex-col items-center gap-8 py-16 text-center",
+      )}
+    >
+      <div className="flex flex-col items-center gap-3">
         <h1 className={textClass("section")}>{translate(locale, "meta", "download_title")}</h1>
         <p className={textClass("muted", "text-base")}>{t("lead")}</p>
       </div>
@@ -186,7 +189,7 @@ function Download() {
       ) : (
         <p className={textClass("muted")}>{t("unavailable")}</p>
       )}
-      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
+      <div className="flex flex-wrap items-baseline justify-center gap-x-6 gap-y-2">
         <Link
           to="/$locale/docs/$"
           params={{ locale, _splat: "installation" }}
