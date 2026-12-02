@@ -287,7 +287,7 @@ fn open_dashboard(
 
 impl Render for Wrist {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let now = chrono::Local::now();
+        let now = ui::clock::now();
         let theme = Theme::current(cx);
         let design = preferences::get(cx).wrist_design;
         // 腕時計の文字盤: 丸いカード 1 枚がパネル全体（地は敷かない）。中身は選んだデザイン。

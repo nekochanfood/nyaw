@@ -105,7 +105,7 @@ impl Screen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let now = chrono::Local::now();
+        let now = ui::clock::now();
         let tick = design::drive::now();
         // スワイプで完全に折り畳まれた通知は OS 通知センターから削除する（一覧から除去されるまで非表示）。
         for id in self.swipes.take_gone(tick) {
@@ -298,7 +298,7 @@ impl Screen {
         let note = n.clone();
         let detail = Detail {
             expand,
-            stamp: Some(stamp(cx, n.arrived, chrono::Local::now())),
+            stamp: Some(stamp(cx, n.arrived, ui::clock::now())),
             extra: open.into_iter().collect(),
         };
         let card = ui::notification::card(

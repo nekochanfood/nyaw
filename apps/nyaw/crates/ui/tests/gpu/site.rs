@@ -1,5 +1,7 @@
-//! ウェブサイトの機能のページの絵: チュートリアルと同じ手順で画面を進め、パネルの画素をテーマと言語ごとに
-//! `apps/web/public/features/<テーマ>-<言語>/<名前>.png` へ書き出す（背景は透明）。
+//! ウェブサイトの機能のページの絵: アプリを操作して画面を進め、パネルの画素をテーマと言語ごとに
+//! `apps/web/public/features/<テーマ>-<言語>/<名前>.png` へ書き出す（背景は透明）。時計は止め、通知は見本を渡し、
+//! バーには実在のアプリのウィンドウを並べる（アプリが入っていなければ失敗する）。手順は `apps/web/AGENT.md` の
+//! 「アプリのキャプチャ」。
 //! `cargo test -p ui --test gpu -- --ignored site` で実行する。
 
 use crate::common;
@@ -9,9 +11,11 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
+use chrono::{DateTime, Local, TimeZone};
 use common::Driven;
+use kernel::desktop::{self, InstalledApp, InstalledApps, Source, Sources};
 use kernel::subsystems::notifications::{App as NotificationApp, Notification, Notifications};
 use kernel::vr::{Device, Frame, OverlayId};
 use kernel::{Config, Kernel, LodQuality, Pose, Runtime, VrBackend, VrError};
@@ -111,19 +115,48 @@ impl VrBackend for Recorder {
     }
 }
 
-pub fn en() -> ExitCode {
-    main(Language::EN)
+/// 書き出す絵の組。GPUI のアプリは 1 プロセスで 1 回しか起動できず、配信や通知はやり直せないので、組と言語ごとに
+/// 別のケースにする（`main.rs`）。
+#[derive(Clone, Copy, PartialEq)]
+pub enum Shot {
+    /// Chrome のゲストのウィンドウを配信してバーに付けた姿と、そのときのバー。
+    Mirroring,
+    /// 通知センターをバーに付けた姿と、そのときのバー。
+    Notifications,
+    /// 腕時計の文字盤。
+    Wrist,
 }
 
-pub fn ja() -> ExitCode {
-    main(Language::JA)
+/// 時計を止める日時（土曜日の 10:09:36。アナログの文字盤で針が数字に重ならない）。
+fn fixed_time() -> DateTime<Local> {
+    Local.with_ymd_and_hms(2026, 12, 5, 10, 9, 36).unwrap()
 }
 
-/// GPUI のアプリは 1 プロセスで 1 回しか起動できず、見本の通知は起動の前に渡すので、言語ごとに別のケースにする。
-fn main(language: Language) -> ExitCode {
+/// バーに並べるアプリ: 開き方（URL か、インストールされているアプリの名前の先頭）と、ウィンドウの実行ファイル名。
+/// 絵ごとに替える。
+const BAR_APPS: [(Shot, &[(&str, &str)]); 2] = [
+    (
+        Shot::Mirroring,
+        &[("spotify:", "Spotify.exe"), ("discord://", "Discord.exe")],
+    ),
+    (
+        Shot::Notifications,
+        &[
+            ("steam://open/main", "steamwebhelper.exe"),
+            ("OBS Studio", "obs64.exe"),
+        ],
+    ),
+];
+
+/// Chrome のゲストのウィンドウで開くページと、ウィンドウの大きさ（配信の画面と同じ 4:3）。
+const CHROME_PAGE: &str = "https://nyaw.chanfoo.net/en/docs/installation";
+const CHROME_SIZE: (u32, u32) = (1280, 960);
+
+pub fn main(language: Language, shot: Shot) -> ExitCode {
     if !common::should_run("site") {
         return ExitCode::SUCCESS;
     }
+    ui::clock::fix(fixed_time());
     let (inner, emu) = Driven::headless(SCREEN.0, SCREEN.1);
     let quads = Quads::default();
     let backend = Recorder {
@@ -148,7 +181,7 @@ fn main(language: Language) -> ExitCode {
     let done = result.clone();
     std::thread::spawn(move || {
         let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            scenario(&emu, &remote, &quads, language)
+            scenario(&emu, &remote, &quads, language, shot)
         }))
         .is_ok();
         println!("site: {}", if ok { "ok" } else { "FAILED" });
@@ -163,47 +196,172 @@ fn main(language: Language) -> ExitCode {
     common::exit_code("site", &result)
 }
 
-/// 通知センターに並べる見本の通知（届いた順）。アプリのアイコンはない。
+/// 通知センターに並べる見本の通知（届いた順）。アプリの名前とアイコンは、インストールされているアプリのもの。人の名前は
+/// nekochanfood にする。
 fn samples(language: Language) -> Vec<Notification> {
     let ja = language == Language::JA;
-    let list = if ja {
-        [
-            ("カレンダー", "定例ミーティング", "15:00〜15:30", 12),
-            ("メッセージ", "みけ", "今夜のワールド、21 時からでどう？", 4),
-            (
-                "ダウンロード",
-                "ダウンロードが完了しました",
-                "nyaw-setup.exe",
-                1,
-            ),
-        ]
-    } else {
-        [
-            ("Calendar", "Weekly sync", "3:00 – 3:30 PM", 12),
-            ("Messages", "Mike", "World hopping at 9 tonight?", 4),
-            ("Downloads", "Download complete", "nyaw-setup.exe", 1),
-        ]
-    };
-    let now = SystemTime::now();
+    let list = [
+        // Chrome が中継するサイトの通知（動画の公開）。2 行目はサイト。
+        (
+            "Google Chrome",
+            if ja {
+                "nekochanfood さんが動画を公開しました"
+            } else {
+                "nekochanfood uploaded a video"
+            },
+            if ja {
+                "VR デスクツアー 2026
+youtube.com"
+            } else {
+                "VR desk tour 2026
+youtube.com"
+            },
+            25,
+        ),
+        // メールの着信。題名は差出人、本文は件名。
+        (
+            "Thunderbird",
+            "nekochanfood",
+            if ja {
+                "週末の写真を共有します"
+            } else {
+                "Photos from the weekend"
+            },
+            9,
+        ),
+        (
+            "Discord",
+            "nekochanfood",
+            if ja {
+                "今夜のワールド、21時からだけど来る？"
+            } else {
+                "Joining the world tonight? We start at 9."
+            },
+            2,
+        ),
+    ];
+    let apps = installed_apps();
     (1..)
         .zip(list)
-        .map(|(id, (app, title, body, minutes))| Notification {
-            id,
-            app: NotificationApp {
-                id: app.into(),
-                name: app.into(),
-                icon: None,
-            },
-            title: title.into(),
-            body: body.into(),
-            arrived: now - Duration::from_secs(minutes * 60),
-            url: None,
-            actions: Vec::new(),
+        .map(|(id, (app, title, body, minutes))| {
+            let app = find_app(&apps, app);
+            Notification {
+                id,
+                app: NotificationApp {
+                    icon: desktop::app_icon(&app.id),
+                    id: app.id,
+                    name: app.name,
+                },
+                title: title.into(),
+                body: body.into(),
+                arrived: (fixed_time() - chrono::Duration::minutes(minutes)).into(),
+                url: None,
+                actions: Vec::new(),
+            }
         })
         .collect()
 }
 
-fn scenario(emu: &common::Emu, remote: &Sender<ui::Remote>, quads: &Quads, language: Language) {
+fn installed_apps() -> Vec<InstalledApp> {
+    let pending = InstalledApps::refresh().expect("cannot list installed apps");
+    loop {
+        if let Some(apps) = pending.poll() {
+            return apps.expect("cannot list installed apps");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// 名前が `name` で始まるアプリ。絵に出すアプリが入っていなければ書き出せない。
+fn find_app(apps: &[InstalledApp], name: &str) -> InstalledApp {
+    apps.iter()
+        .find(|a| a.name.starts_with(name))
+        .unwrap_or_else(|| panic!("install {name} to write the website's pictures"))
+        .clone()
+}
+
+/// `found` に当たるウィンドウが出るまで待つ。
+fn wait_window(what: &str, found: impl Fn(&Source) -> bool) -> Source {
+    for _ in 0..120 {
+        let pending = Sources::refresh().expect("cannot list windows");
+        let sources = loop {
+            if let Some(sources) = pending.poll() {
+                break sources.expect("cannot list windows");
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        if let Some(source) = sources.into_iter().find(|s| found(s)) {
+            return source;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    panic!("no window of {what}");
+}
+
+/// ダッシュボードで `source` を配信する（`docked` ならバーに付ける）。
+fn mirror(remote: &Sender<ui::Remote>, source: Source, docked: bool) {
+    let _ = remote.send(Box::new(move |cx| {
+        let dashboard = cx.windows().into_iter().find_map(|handle| {
+            let root = handle.downcast::<ui::PanelRoot>()?;
+            let view = root.read(cx).ok()?.view();
+            view.downcast::<dashboard::Dashboard>().ok()
+        });
+        let dashboard = dashboard.expect("the dashboard is open");
+        dashboard.update(cx, |d, cx| d.mirror(source, docked, cx));
+    }));
+    std::thread::sleep(Duration::from_secs(2));
+}
+
+/// バーに付いた配信が、ウィンドウの絵を送り始めるまで待つ。画面がロックされていると、キャプチャは始まらない。
+fn wait_streaming(remote: &Sender<ui::Remote>) {
+    for _ in 0..30 {
+        let (tx, rx) = channel();
+        let _ = remote.send(Box::new(move |cx| {
+            let streaming = ui::docked(cx).is_some_and(|id| {
+                cx.global::<ui::PanelControl>()
+                    .panels
+                    .get(&id)
+                    .is_some_and(|p| matches!(p.status.desktop, Some(desktop::Status::Streaming)))
+            });
+            let _ = tx.send(streaming);
+        }));
+        if rx.recv_timeout(common::TIMEOUT).expect("no answer") {
+            // 最初の絵が届くのを待つ。
+            std::thread::sleep(Duration::from_secs(2));
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    panic!("the window is not mirrored: unlock the desktop to write the website's pictures");
+}
+
+/// Chrome をゲストで、英語の表示で開く。ユーザーの Chrome とは別のプロファイルの場所を使い、別のプロセスにする。
+fn open_chrome() -> std::process::Child {
+    let program = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
+    let profile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/site-chrome");
+    let _ = std::fs::remove_dir_all(&profile);
+    std::process::Command::new(Path::new(&program).join(r"Google\Chrome\Application\chrome.exe"))
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .args([
+            "--guest",
+            "--lang=en-US",
+            "--accept-lang=en-US",
+            "--no-first-run",
+        ])
+        .args(["--no-default-browser-check", "--window-position=0,0"])
+        .arg(format!("--window-size={},{}", CHROME_SIZE.0, CHROME_SIZE.1))
+        .arg(CHROME_PAGE)
+        .spawn()
+        .expect("install Google Chrome to write the website's pictures")
+}
+
+fn scenario(
+    emu: &common::Emu,
+    remote: &Sender<ui::Remote>,
+    quads: &Quads,
+    language: Language,
+    shot: Shot,
+) {
     let looks = [ThemeMode::Dark, ThemeMode::Light].map(|theme| {
         let name = format!(
             "{}-{}",
@@ -230,39 +388,70 @@ fn scenario(emu: &common::Emu, remote: &Sender<ui::Remote>, quads: &Quads, langu
             write(&recorded, &sharp(remote), look, moment, files);
         }
     };
+    // 案内を最後まで進めて閉じる（案内の間は、バーのボタンが囲まれる）。
     crate::tutorial::pass_setup(emu);
     crate::tutorial::open_dashboard(emu);
-    let mut step = 0;
-    let mut advance = |to: usize| {
-        while step < to {
-            let spot = crate::tutorial::STEPS[step].1;
-            crate::tutorial::click(emu, crate::tutorial::forward(emu, spot));
-            step += 1;
-        }
-        emu.point(None);
-    };
-    // 練習用のウィンドウがバーに付いている。
-    advance(10);
-    shoot(
-        "mirroring",
-        &[("dashboard", "mirroring-bar"), ("mirroring", "mirroring")],
-    );
-    for design in WRIST_DESIGNS {
-        let _ = remote.send(Box::new(move |cx| {
-            preferences::set(Preference::WristDesign(design), cx);
-        }));
-        shoot("wrist", &[("wrist", &format!("wrist-{}", design.key()))]);
+    for (_, spot) in crate::tutorial::STEPS {
+        crate::tutorial::click(emu, crate::tutorial::forward(emu, spot));
     }
-    // 案内の間はバーの時計が囲まれるので、案内を終えてから開く。
-    advance(crate::tutorial::STEPS.len());
-    press_clock(emu, quads);
-    shoot(
-        "quick-settings",
-        &[
-            ("dashboard", "notifications-bar"),
-            ("quick-settings", "notifications"),
-        ],
-    );
+    emu.point(None);
+    if shot == Shot::Wrist {
+        for design in WRIST_DESIGNS {
+            let _ = remote.send(Box::new(move |cx| {
+                preferences::set(Preference::WristDesign(design), cx);
+            }));
+            shoot("wrist", &[("wrist", &format!("wrist-{}", design.key()))]);
+        }
+        return;
+    }
+    let apps = installed_apps();
+    let bar = BAR_APPS.iter().find(|(s, _)| *s == shot).unwrap().1;
+    for (open, exe) in bar {
+        if open.contains(':') {
+            // URL はシェルに開かせる（常駐しているアプリも、ウィンドウを出す）。
+            let _ = std::process::Command::new("explorer").arg(open).status();
+        } else {
+            desktop::launch(&find_app(&apps, open).id).expect("cannot open the app");
+        }
+        let window = wait_window(exe, |s| {
+            s.app
+                .as_deref()
+                .is_some_and(|a| a.eq_ignore_ascii_case(exe))
+        });
+        mirror(remote, window, false);
+    }
+    match shot {
+        Shot::Mirroring => {
+            let mut chrome = open_chrome();
+            let page = wait_window("Chrome", |s| {
+                s.app
+                    .as_deref()
+                    .is_some_and(|a| a.eq_ignore_ascii_case("chrome.exe"))
+                    && s.name.contains("nyaw")
+            });
+            // ページを読み終えるのを待つ。
+            std::thread::sleep(Duration::from_secs(5));
+            mirror(remote, page, true);
+            wait_streaming(remote);
+            shoot(
+                "mirroring",
+                &[("dashboard", "mirroring-bar"), ("mirroring", "mirroring")],
+            );
+            let _ = chrome.kill();
+            let _ = chrome.wait();
+        }
+        Shot::Notifications => {
+            press_clock(emu, quads);
+            shoot(
+                "quick-settings",
+                &[
+                    ("dashboard", "notifications-bar"),
+                    ("quick-settings", "notifications"),
+                ],
+            );
+        }
+        Shot::Wrist => unreachable!(),
+    }
 }
 
 /// ダッシュボードのバーの時計（左から 2 つ目のボタン）を押して、クイック設定を開閉する。
@@ -396,12 +585,29 @@ fn write(
         let quad = found
             .next()
             .unwrap_or_else(|| panic!("{look}/{moment}: no {want}"));
-        assert!(
-            found.next().is_none(),
-            "{look}/{moment}: two panels are {want}"
-        );
+        if let Some(other) = found.next() {
+            let size = |q: &Quad| q.texture.as_ref().map(|t| (t.0, t.1));
+            panic!(
+                "{look}/{moment}: two panels are {want} ({} {:?}, {} {:?})",
+                quad.key,
+                size(quad),
+                other.key,
+                size(other)
+            );
+        }
         let texture = quad.texture.as_ref().unwrap();
-        let frame = sharp_of(frames, texture).unwrap_or_else(|| panic!("{want}: no window"));
+        // 配信の絵はウィンドウの画素をそのまま送っている（GPUI のウィンドウはない）。
+        let streamed;
+        let frame = if *want == "mirroring" {
+            streamed = ui::Frame {
+                width: texture.0,
+                height: texture.1,
+                rgba: texture.2.clone(),
+            };
+            &streamed
+        } else {
+            sharp_of(frames, texture).unwrap_or_else(|| panic!("{want}: no window"))
+        };
         let out = std::io::BufWriter::new(
             std::fs::File::create(dir.join(format!("{name}.png"))).unwrap(),
         );

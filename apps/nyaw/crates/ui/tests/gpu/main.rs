@@ -34,6 +34,12 @@ mod tutorial;
 
 use std::process::{Command, ExitCode, Termination};
 
+use preferences::Language;
+use site::Shot;
+
+const EN: Language = Language::EN;
+const JA: Language = Language::JA;
+
 const CASE: &str = "NYAW_GPU_CASE";
 
 /// ケースの main（`()` または `ExitCode` を返す）を終了コードに変換する。
@@ -62,8 +68,20 @@ const CASES: &[Case] = &[
     ("rotation", || report(rotation::main)),
     ("round_clip", || report(round_clip::main)),
     ("setup_intro", || report(setup_intro::main)),
-    ("site_en", || report(site::en)),
-    ("site_ja", || report(site::ja)),
+    ("site_en_mirroring", || {
+        report(|| site::main(EN, Shot::Mirroring))
+    }),
+    ("site_en_notifications", || {
+        report(|| site::main(EN, Shot::Notifications))
+    }),
+    ("site_en_wrist", || report(|| site::main(EN, Shot::Wrist))),
+    ("site_ja_mirroring", || {
+        report(|| site::main(JA, Shot::Mirroring))
+    }),
+    ("site_ja_notifications", || {
+        report(|| site::main(JA, Shot::Notifications))
+    }),
+    ("site_ja_wrist", || report(|| site::main(JA, Shot::Wrist))),
     ("stress", || report(stress::main)),
     ("stroke_caps", || report(stroke_caps::main)),
     ("superellipse", || report(superellipse::main)),

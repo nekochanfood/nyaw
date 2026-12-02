@@ -259,6 +259,15 @@ impl Dashboard {
             .any(|s| matches!(&s.target, Target::Screen(listed) if listed.same_target(source)))
     }
 
+    /// `source` を常駐配信として開き、バーにボタンを並べる。`docked` ならバーの上に表示する。見本用（ウェブサイトの絵を
+    /// 書き出すテスト）で、利用者は画面の一覧かランチャーから選ぶ。
+    pub fn mirror(&mut self, source: Source, docked: bool, cx: &mut Context<Self>) {
+        let icon = source.icon.as_ref().and_then(render_image);
+        let dashboard = Some(cx.weak_entity());
+        let spec = mirror_spec(source, icon, dashboard, self.panel, true, docked);
+        cx.default_global::<PanelControl>().spawns.push(spec);
+    }
+
     /// バーの配信ボタン `key` を押した。パネルがあればドッキングと格納を切り替え、まだなければ常駐配信を作ってドッキングする。
     pub(crate) fn activate(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(stream) = self.streams.iter().find(|s| s.key.as_ref() == key) else {

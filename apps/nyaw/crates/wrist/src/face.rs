@@ -50,7 +50,7 @@ pub fn dial(
 /// 選択画面に表示するプレビュー: 直径 `d` の丸いカードに、固定時刻（10:09:36）の文字盤。カードと区別可能な背景上に配置する。
 pub fn preview(design: WristDesign, d: f32, cx: &App) -> Div {
     let theme = Theme::current(cx);
-    let now = Local::now();
+    let now = ui::clock::now();
     let sample = now.with_hour(10).and_then(|t| t.with_minute(9));
     let sample = sample.and_then(|t| t.with_second(36)).unwrap_or(now);
     div()

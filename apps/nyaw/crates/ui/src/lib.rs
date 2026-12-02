@@ -3,6 +3,7 @@
 
 pub use panels::*;
 mod attach;
+pub mod clock;
 mod cue;
 pub mod keyboard;
 mod link;
