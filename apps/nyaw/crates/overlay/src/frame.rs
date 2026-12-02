@@ -132,8 +132,12 @@ impl Overlay {
             p.surface.release(vr);
             Ok(())
         } else {
-            p.surface
-                .try_present(vr, p.opacity * p.awake * (1.0 - p.stand_in), p.dim, upload)
+            p.surface.try_present(
+                vr,
+                p.opacity * p.awake * (1.0 - p.stand_in) * p.portal_alpha,
+                p.dim,
+                upload,
+            )
         }
     }
 
@@ -143,6 +147,14 @@ impl Overlay {
             *last = now;
             let p = &mut self.panels[*id];
             p.opacity = v;
+            Self::present(vr, p, false);
+            !tween.is_done()
+        });
+        self.zooms.retain(|id, (from, tween, last)| {
+            let v = tween.advance((now - *last).as_secs_f32());
+            *last = now;
+            let p = &mut self.panels[*id];
+            p.zoom = *from + (1.0 - *from) * v;
             Self::present(vr, p, false);
             !tween.is_done()
         });
@@ -299,9 +311,18 @@ impl Overlay {
         self.place_stand_ins(vr, now);
         self.place_corners(vr, now);
         self.follow_roots();
+        self.step_portals(vr, now);
         for &id in &self.present {
             let p = &mut self.panels[id];
-            p.surface.place(vr, p.pose, p.follow.as_ref());
+            match p.portal_view {
+                // ポータル中は、ランタイムの追従に任せず見せる姿勢を置く。
+                Some((pose, shift)) => {
+                    let mut pose = pose.unwrap_or(p.pose);
+                    pose.position += shift;
+                    p.surface.place(vr, pose, None);
+                }
+                None => p.surface.place(vr, p.pose, p.follow.as_ref()),
+            }
         }
         self.place_veil(vr, now);
         events

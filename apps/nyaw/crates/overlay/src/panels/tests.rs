@@ -465,3 +465,117 @@ fn a_fade_only_panel_keeps_its_size_and_place_while_it_fades() {
     );
     assert_eq!(p.displayed_size(), size);
 }
+
+/// 見えているパネル（アニメーションあり）にして、空間を移る動きを見られるようにする。
+fn visible(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay) {
+    ov.set_animated(&mut vr.backend, 0, true);
+    ov.submit(&mut vr.backend, 0, 1, 1, &[200, 100, 50, 255]);
+    ov.panels[0].opacity = 1.0;
+    ov.animations.clear();
+}
+
+/// 手から外すとき、大きさは移動しながら変わる。外した瞬間に目の前で大きくならず、終わると等倍の大きさになる。
+#[test]
+fn leaving_the_hand_grows_while_moving_not_at_once() {
+    let (mut vr, mut ov) = setup();
+    visible(&mut vr, &mut ov);
+    ov.attach_to_hand(&mut vr.backend, 0, Hand::Left);
+    finish_portals(&mut vr, &mut ov);
+    let held = ov.panel(0).displayed_size();
+    ov.detach(&mut vr.backend, 0);
+    assert!(ov.panel(0).size.x > held.x, "実寸は等倍に戻る");
+    assert!(
+        ov.panel(0).displayed_size().abs_diff_eq(held, 1e-4),
+        "見た目は手の中の大きさのまま始まる"
+    );
+    advance(&mut ov, &mut vr, 0.1);
+    let mid = ov.panel(0).displayed_size().x;
+    assert!(mid > held.x && mid < ov.panel(0).size.x, "{mid}");
+    advance(&mut ov, &mut vr, 10.0);
+    assert!(
+        ov.panel(0)
+            .displayed_size()
+            .abs_diff_eq(ov.panel(0).size, 1e-4)
+    );
+}
+
+/// 手から空中へ放すと、頭から見た見かけの大きさを保つ距離まで遠ざかる。手元で大きくならない。
+#[test]
+fn releasing_into_the_air_keeps_the_distance_from_the_head() {
+    let (mut vr, mut ov) = setup();
+    visible(&mut vr, &mut ov);
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    ov.attach_to_hand(&mut vr.backend, 0, Hand::Right);
+    finish_portals(&mut vr, &mut ov);
+    for _ in 0..3 {
+        finish_glide(&mut ov);
+        ov.tick(&mut vr);
+    }
+    let eye = ov.hmd.position;
+    let near = ov.panel(0).pose.position.distance(eye);
+    assert!(near > 0.0 && near < 0.6, "{near}");
+    ov.detach(&mut vr.backend, 0);
+    for _ in 0..3 {
+        finish_glide(&mut ov);
+        ov.tick(&mut vr);
+    }
+    let far = ov.panel(0).pose.position.distance(eye);
+    assert!(
+        (far / near - 1.0 / HAND_SCALE).abs() < 0.05,
+        "{near} -> {far}"
+    );
+}
+
+/// ポータルを終わらせる。
+fn finish_portals(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay) {
+    for g in ov.portals.values_mut() {
+        g.elapsed = 1.0;
+    }
+    ov.tick(vr);
+}
+
+/// 移動のトランジションを完了させる。
+fn finish_glide(ov: &mut Overlay) {
+    let now = Instant::now();
+    for g in ov.glides.values_mut() {
+        g.last = now - std::time::Duration::from_secs(10);
+    }
+}
+
+/// 手に持つときは、元の所で下へ抜けながら消え、手に移って下から現れる（ポータル）。途中の移動は見せない。
+#[test]
+fn taking_it_in_hand_goes_through_the_portal() {
+    let (mut vr, mut ov) = setup();
+    visible(&mut vr, &mut ov);
+    controller(
+        &mut vr,
+        Pose::new(Vec3::new(0.3, -0.5, -0.3), Quat::IDENTITY),
+        &[],
+    );
+    let before = ov.panel(0).pose;
+    let size = ov.panel(0).displayed_size();
+    ov.attach_to_hand(&mut vr.backend, 0, Hand::Right);
+    assert!(ov.portals.contains_key(&0));
+    assert!(!ov.glides.contains_key(&0));
+    ov.tick(&mut vr);
+    // 消える側: 元の姿勢と大きさのまま、下へ動いて薄れる。
+    let p = ov.panel(0);
+    let (pose, shift) = p.portal_view.expect("portal");
+    assert_eq!(pose, Some(before));
+    let _ = shift;
+    assert!(p.displayed_size().abs_diff_eq(size, 1e-4));
+    assert!(p.portal_alpha <= 1.0 && p.portal_bar == 0.0);
+    // 現れる側: 手の所へ一瞬で移り、元の所には戻らない。
+    let half = std::time::Duration::from_millis(280);
+    ov.portals.get_mut(&0).unwrap().last = Instant::now() - half;
+    ov.tick(&mut vr);
+    let p = ov.panel(0);
+    let (pose, _) = p.portal_view.expect("portal");
+    assert!(pose.is_none() && p.pose.position.distance(before.position) > 0.5);
+    assert!(p.zoom == 1.0 && p.portal_alpha < 1.0);
+    // 終わると通常に戻る。
+    ov.portals.get_mut(&0).unwrap().elapsed = 1.0;
+    ov.tick(&mut vr);
+    let p = ov.panel(0);
+    assert!(p.portal_view.is_none() && p.portal_alpha == 1.0 && p.portal_bar == 1.0);
+}

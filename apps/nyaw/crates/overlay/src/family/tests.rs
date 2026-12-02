@@ -1013,3 +1013,26 @@ fn nav_bar_and_children_follow_the_device_their_root_rides_on() {
         assert!(pose.orientation.abs_diff_eq(p.orientation, 1e-5), "{id}");
     }
 }
+
+/// 手に持った画面をダッシュボードにはめるとき（逆に手へ持つときも）は、移動せずポータルで移る。
+#[test]
+fn docking_from_the_hand_goes_through_the_portal() {
+    let (mut vr, mut ov) = with_child(true);
+    ov.set_animated(&mut vr.backend, 1, true);
+    ov.submit(&mut vr.backend, 1, 1, 1, &[200, 100, 50, 255]);
+    ov.panels[1].opacity = 1.0;
+    ov.set_parent(&mut vr.backend, 1, None);
+    ov.attach_to_hand(&mut vr.backend, 1, Hand::Right);
+    assert!(ov.portals.contains_key(&1), "手へ持つときもポータル");
+    ov.portals.clear();
+    let slot = Parent {
+        panel: 0,
+        carry: true,
+        docked: true,
+        slot: Some(0.0),
+        ..Default::default()
+    };
+    ov.set_parent(&mut vr.backend, 1, Some(slot));
+    assert!(ov.portals.contains_key(&1));
+    assert!(!ov.glides.contains_key(&1));
+}

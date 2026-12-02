@@ -136,6 +136,14 @@ pub struct Panel {
     nav_bar_size: Vec2,
     /// いる空間の縮尺（[`Overlay::attach_to_hand`] で手の中、それ以外は 1）。`size` と `grab_anchor` はこれを掛けた後の実寸。
     space: f32,
+    /// 空間を移った（[`Overlay::set_space`]）ときの大きさの変化を、移動に合わせて見せるための表示の倍率（1 = 実寸）。
+    /// 実寸（`size`）はすぐ切り替わるが、見た目はこれで元の大きさから移っていく。
+    zoom: f32,
+    /// ポータル（[`Overlay::start_portal`]）中の見せ方（置く姿勢と、そこからのずれ）。`None` なら実際の姿勢のまま。
+    portal_view: Option<(Option<Pose>, Vec3)>,
+    /// ポータル中の不透明度の倍率と、ナビゲーションバーに掛ける倍率（バーは現れる側だけ出す）。
+    portal_alpha: f32,
+    portal_bar: f32,
     /// ナビバーの大きさを固定している度合い（1 = 基準サイズ固定、0 = 距離に比例）。次に置くときに合わせ直すなら `None`。
     pinned: Option<Transition>,
     /// ナビバーの覚醒度（1 = 表示中、0 = フェードアウト完了。不透明度に乗算）と遷移先。
@@ -296,9 +304,9 @@ impl Panel {
     /// アニメーション反映後の表示サイズ。中心の位置・姿勢は不変。
     pub fn displayed_size(&self) -> Vec2 {
         if self.fade_only {
-            return self.size;
+            return self.size * self.zoom;
         }
-        self.size * (0.75 + 0.25 * self.opacity)
+        self.size * self.zoom * (0.75 + 0.25 * self.opacity)
     }
 
     /// パネル上のピクセル座標（左上原点）をトラッキング空間の点に変換する。ヒット判定の逆変換。
@@ -414,6 +422,20 @@ struct Glide {
     last: Instant,
 }
 
+/// ポータル: 手とダッシュボードの切り替えで、元の所で下へ抜けながら消え（[`Motion::PortalOut`]）、
+/// 新しい所へ一瞬で移って下から現れる（[`Motion::PortalIn`]）。移動の途中は見せない。
+#[derive(Debug)]
+struct Portal {
+    /// 始めた時の姿勢（消える側はここで見せる）。
+    from: Pose,
+    /// 消える側の間の表示倍率（元の大きさのまま見せる）。
+    zoom: f32,
+    /// 消える側のずれの大きさ（m）。
+    slide: f32,
+    elapsed: f32,
+    last: Instant,
+}
+
 #[derive(Debug, Default)]
 pub struct Overlay {
     // shortcut: 閉じた ID の記録は終了まで残す。メモリが問題になれば世代付き ID に移行する。
@@ -449,6 +471,10 @@ pub struct Overlay {
     /// 今 tick で手ブレ抑制が有効（ポインタをデバイス追従ではなくワールド配置にする）。
     steadied: bool,
     animations: HashMap<PanelId, (Animation, Instant)>,
+    /// 空間を移ったパネルの表示倍率のトランジション（[`Panel::zoom`]。始めの倍率・進行・時計）。
+    zooms: HashMap<PanelId, (f32, Animation, Instant)>,
+    /// ポータル中のパネル（[`Overlay::start_portal`]）。
+    portals: HashMap<PanelId, Portal>,
     /// 今 tick で外側プレスにより閉じる子パネル。
     dismissed: Vec<PanelId>,
     /// 親パネルの暗転アニメーション。

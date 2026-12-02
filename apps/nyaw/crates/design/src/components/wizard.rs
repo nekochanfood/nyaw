@@ -17,7 +17,9 @@ pub const WIZARD_MARGIN: f32 = spacing::XL;
 /// 「step」画面の内容（見出しと中身）の最大の幅。横長のパネルでは、この幅の列を左右中央に置く（行が間延びしない）。
 pub const WIZARD_CONTENT: f32 = 704.0;
 // 見出し（アイコン・タイトル・説明）はダイアログと同じ部品（画面の種類で見た目を揃える）。
-use crate::components::{BUTTON_HEIGHT, BUTTON_PADDING, HEADING_ICON, heading};
+use crate::components::{
+    BUTTON_HEIGHT, BUTTON_PADDING, HEADING_ICON, Reveal, heading, heading_revealing,
+};
 /// 「次へ」「戻る」のアイコンの大きさ。
 const ARROW: f32 = font_size::LG;
 /// 「次へ」「戻る」の最小の幅。文字が短くても、押しやすい幅を保つ。
@@ -189,6 +191,31 @@ pub fn wizard_welcome(
     other: Option<impl IntoElement>,
     next: Button,
 ) -> Div {
+    wizard_welcome_revealing(
+        theme,
+        id,
+        hero,
+        title,
+        description,
+        other,
+        next,
+        Reveal::SHOWN,
+    )
+}
+
+/// [`wizard_welcome`] の、`hero` のほか（タイトル・説明・下の帯）を `reveal` の見え方にするもの。`hero` の演出の間は
+/// ほかを隠し、あとから浮かび上がらせる画面に使う。
+#[allow(clippy::too_many_arguments)]
+pub fn wizard_welcome_revealing(
+    theme: &Theme,
+    id: &str,
+    hero: impl IntoElement,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    other: Option<impl IntoElement>,
+    next: Button,
+    reveal: Reveal,
+) -> Div {
     div()
         .size_full()
         .flex()
@@ -198,9 +225,16 @@ pub fn wizard_welcome(
         // 上の空きと下の帯の枠が同じだけ伸びるので、内容は画面の上下中央に来る。
         .child(div().flex_1())
         .child(
-            heading(theme, id, hero, title.into(), text(description.into()))
-                .items_center()
-                .text_center(),
+            heading_revealing(
+                theme,
+                id,
+                hero,
+                title.into(),
+                text(description.into()),
+                reveal,
+            )
+            .items_center()
+            .text_center(),
         )
         .child(
             div()
@@ -209,7 +243,7 @@ pub fn wizard_welcome(
                 .flex()
                 .flex_col()
                 .justify_end()
-                .child(footer(id, other, next)),
+                .child(reveal.apply(footer(id, other, next))),
         )
 }
 
