@@ -1,0 +1,12 @@
+[package]
+name = "languages"
+version.workspace = true
+edition.workspace = true
+license = "MPL-2.0"
+
+# 対応する言語。一覧はリポジトリのルートの locales/languages.json にあり、ビルド時に取り込む。
+[dependencies]
+serde = "1"
+
+[build-dependencies]
+serde_json = "1"

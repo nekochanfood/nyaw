@@ -4,7 +4,7 @@ import type { Locale } from "@/i18n/config";
 import { translate } from "@/i18n/index";
 
 /**
- * fumadocs-ui の部品の文言。キーは fumadocs-ui が定める名前で、訳は locale/ に置く。
+ * fumadocs-ui の部品の文言。キーは fumadocs-ui が定める名前で、訳は locales/<言語>/web.json に置く。
  * このサイトが使う部品の分だけを渡す（検索とテーマの切り替えは使わない）
  */
 export function docsTranslations(locale: Locale): Partial<Translations> {

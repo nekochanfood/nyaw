@@ -66,7 +66,7 @@ fn defaults_match_an_empty_file() {
     assert_eq!((d.keyboard_scale, d.key_gap), (1.0, 1.0));
     assert_eq!((d.key_sound, d.key_sound_volume), (true, 1.0));
     assert_eq!((d.tooltips, d.tap_sound, d.hover_sound), (true, true, true));
-    assert_eq!((d.theme, d.language), (ThemeMode::Dark, Language::En));
+    assert_eq!((d.theme, d.language), (ThemeMode::Dark, Language::EN));
     assert_eq!(
         (d.personal_color, d.text_scale, d.bold_text),
         (None, 1.0, false)
@@ -94,10 +94,10 @@ fn values_parse_and_reject_unknown_names() {
     assert_eq!(load("design.theme = \"light\"").theme, ThemeMode::Light);
     assert!(rejects("design.theme = \"blue\""));
     assert_eq!(parse("").i18n.language, None);
-    assert_eq!(load("i18n.language = \"ja\"").language, Language::Ja);
-    assert_eq!(Language::from_code("ja"), Some(Language::Ja));
-    assert_eq!(Language::from_code("fr"), None);
-    assert!(rejects("i18n.language = \"fr\""));
+    assert_eq!(load("i18n.language = \"ja\"").language, Language::JA);
+    assert_eq!(Language::from_code("ja"), Some(Language::JA));
+    assert_eq!(Language::from_code("no-such-language"), None);
+    assert!(rejects("i18n.language = \"xx\""));
     assert_eq!(ThemeMode::Dark.toggled(), ThemeMode::Light);
     for anchor in NotificationAnchor::ALL {
         let text = format!("toast.anchor = {}", kernel::config::value(anchor));
@@ -337,10 +337,10 @@ fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
         assert!(sync(&app, None, cx), "初回の読み込み");
         assert_eq!(get(cx).theme, ThemeMode::Light);
         assert!(!sync(&app, None, cx), "変更がなければ false");
-        set(Preference::Language(Language::Ja), cx);
-        assert_eq!(get(cx).language, Language::En, "反映は次の sync");
+        set(Preference::Language(Language::JA), cx);
+        assert_eq!(get(cx).language, Language::EN, "反映は次の sync");
         assert!(sync(&app, Some(&path), cx));
-        assert_eq!(get(cx).language, Language::Ja);
+        assert_eq!(get(cx).language, Language::JA);
         set(
             Preference::CustomColor(PersonalColor {
                 lightness: 0.6493,
@@ -353,7 +353,7 @@ fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
         assert!(sync(&app, Some(&path), cx));
     });
     let back = saved(&path);
-    assert_eq!(back.i18n.language, Some(Language::Ja));
+    assert_eq!(back.i18n.language, Some(Language::JA));
     assert_eq!(back.design.color_history.len(), 1);
     assert_eq!(
         back.design.personal_color,
@@ -371,6 +371,6 @@ fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
 fn without_a_config_file_the_language_stays_english(cx: &mut TestAppContext) {
     cx.update(|cx| {
         sync(&toml::Table::new(), None, cx);
-        assert_eq!(get(cx).language, Language::En);
+        assert_eq!(get(cx).language, Language::EN);
     });
 }

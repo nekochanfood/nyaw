@@ -96,7 +96,7 @@ fn language_button_requests_the_next_language(cx: &mut TestAppContext) {
     let c = cx.debug_bounds("toggle-language").unwrap().center();
     cx.simulate_click(c, Modifiers::none());
     let queued = cx.update(|_, cx| cx.global::<preferences::State>().changes.clone());
-    assert_eq!(queued, [Preference::Language(Language::Ja)]);
+    assert_eq!(queued, [Preference::Language(Language::JA)]);
 }
 
 /// Profiler ボタンはプロファイリングの有効・無効を切り替える。

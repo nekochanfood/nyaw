@@ -145,7 +145,7 @@ fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
     kit.click("setting-language");
     assert_eq!(kit.read(|v| v.open), Some("setting-language"));
     kit.click("setting-lang-ja");
-    assert_eq!(kit.app(|cx| preferences::get(cx)).language, Language::Ja);
+    assert_eq!(kit.app(|cx| preferences::get(cx)).language, Language::JA);
     assert_eq!(kit.read(|v| v.open), None, "choosing closes the popover");
     kit.click("settings-input")
         .click("setting-dominant-hand")

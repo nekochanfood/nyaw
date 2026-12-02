@@ -58,25 +58,8 @@ impl ThemeMode {
     }
 }
 
-/// 画面の言語（`en` / `ja`）。`i18n::Lang` に対応する。
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Language {
-    #[default]
-    En,
-    Ja,
-}
-
-impl Language {
-    /// ISO 639-1 の 2 文字（`os::ui_language`）から。対応していない言語は `None`。
-    pub fn from_code(code: &str) -> Option<Self> {
-        match code {
-            "en" => Some(Self::En),
-            "ja" => Some(Self::Ja),
-            _ => None,
-        }
-    }
-}
+/// 画面の言語。対応する言語は `locales/languages.json` にあり、`i18n::Lang` と同じ型である。
+pub use languages::Language;
 
 /// パーソナルカラー: ボタンなどの塗りに使用するユーザー定義の色（OKLCH）。`design::Accent` に対応する。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

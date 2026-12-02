@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use preferences::{Language, ThemeMode};
+use preferences::ThemeMode;
 
 use super::*;
 
@@ -45,7 +45,7 @@ impl Shell for Nyaw {
             .personal_color
             .map(|c| design::Accent::new(c.lightness, c.chroma, c.hue));
         design::Theme::set_accent(accent.unwrap_or_default(), cx);
-        cx.set_global(lang(preferences.language));
+        i18n::set_current(cx, preferences.language);
         true
     }
 
@@ -154,22 +154,6 @@ pub(crate) fn dock_sound(panel: PanelId, docked: bool, cx: &mut App) {
     let wav = if docked { DOCK_SOUND } else { UNDOCK_SOUND };
     let sound = kernel::audio::Sound::Wav(wav);
     command(panel, PanelCommand::Play(sound, false), cx);
-}
-
-/// 言語の設定を i18n の言語に変換する。
-pub fn lang(l: Language) -> i18n::Lang {
-    match l {
-        Language::En => i18n::Lang::En,
-        Language::Ja => i18n::Lang::Ja,
-    }
-}
-
-/// i18n の言語を言語の設定に変換する（[`lang`] の逆変換）。
-pub fn language(l: i18n::Lang) -> Language {
-    match l {
-        i18n::Lang::En => Language::En,
-        i18n::Lang::Ja => Language::Ja,
-    }
 }
 
 #[cfg(test)]

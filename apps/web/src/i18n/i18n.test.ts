@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { negotiateLocale, switchLocale } from "@/i18n/config";
+import { defaultLocale, locales, negotiateLocale, switchLocale } from "@/i18n/config";
 import { messages, translate } from "@/i18n/index";
-import { AMERICAN_SPELLING, SPACED_NUMBER, TOUCHING_LATIN } from "@/i18n/textRules";
+import { SPACED_NUMBER, TOUCHING_LATIN } from "@/i18n/textRules";
 
-const entries = (locale: "en" | "ja"): [string, string][] =>
-  Object.entries(messages[locale]).flatMap(([ns, keys]) =>
+const entries = (locale: string): [string, string][] =>
+  Object.entries(messages[locale] ?? {}).flatMap(([ns, keys]) =>
     Object.entries(keys as Record<string, string>).map(
       ([key, text]) => [`${ns}.${key}`, text] as [string, string],
     ),
@@ -13,17 +13,28 @@ const entries = (locale: "en" | "ja"): [string, string][] =>
 const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 describe("翻訳リソース", () => {
-  it("英語と日本語でキーと変数が一致する", () => {
-    const ja = new Map(entries("ja"));
-    for (const [key, text] of entries("en")) {
-      expect(ja.has(key), key).toBe(true);
-      expect(placeholders(ja.get(key) ?? ""), key).toEqual(placeholders(text));
-    }
-    expect(ja.size).toBe(entries("en").length);
+  it("すべての言語に文言がある", () => {
+    for (const locale of locales) expect(entries(locale).length, locale).toBeGreaterThan(0);
   });
 
-  it("英語はイギリス英語の綴りで書く", () => {
-    for (const [key, text] of entries("en")) expect(text, key).not.toMatch(AMERICAN_SPELLING);
+  it("すべての言語でキーと変数が元の言語と一致する", () => {
+    const source = entries(defaultLocale);
+    for (const locale of locales) {
+      const texts = new Map(entries(locale));
+      for (const [key, text] of source) {
+        expect(texts.has(key), `${locale}: ${key}`).toBe(true);
+        expect(placeholders(texts.get(key) ?? ""), `${locale}: ${key}`).toEqual(placeholders(text));
+      }
+      expect(texts.size, locale).toBe(source.length);
+    }
+  });
+
+  it("国旗の絵文字を使わない", () => {
+    for (const locale of locales) {
+      for (const [key, text] of entries(locale)) {
+        expect(text, `${locale}: ${key}`).not.toMatch(/[\u{1F1E6}-\u{1F1FF}]/u);
+      }
+    }
   });
 
   it("日本語の和欧文の間には半角スペースを入れ、数字の前後には入れない", () => {

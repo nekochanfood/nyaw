@@ -7,23 +7,13 @@ use std::path::{Path, PathBuf};
 /// Linux の `sleep` は hrtimer によりナノ秒単位の精度を持つため、タイマーの精度は変更しない。
 pub fn precise_timers() {}
 
-/// OS の表示言語（ISO 639-1 の 2 文字）。対応する言語（`ja` / `en`）以外は `None`。
+/// OS の表示言語（ISO 639-1 の 2 文字など。`ja`、`fr`）。決まっていなければ `None`。
 /// 環境変数を glibc と同じ優先順位（`LC_ALL` > `LC_MESSAGES` > `LANG`）で参照し、最初に設定されている値を用いる。
-pub fn ui_language() -> Option<&'static str> {
+pub fn ui_language() -> Option<String> {
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .find_map(|key| std::env::var(key).ok().filter(|v| !v.is_empty()))?;
-    primary_language(&locale)
-}
-
-/// ロケール名（`ja_JP.UTF-8` など）の言語部分。地域と文字コードは参照しない。
-fn primary_language(locale: &str) -> Option<&'static str> {
-    let language = locale.split(['_', '.', '@', '-']).next()?;
-    match language.to_ascii_lowercase().as_str() {
-        "ja" => Some("ja"),
-        "en" => Some("en"),
-        _ => None,
-    }
+    crate::primary_language(&locale)
 }
 
 /// Linux には GPU のスケジューリング優先度をプロセス単位で引き上げる汎用の API がない（Vulkan のキューの優先度は
@@ -214,17 +204,6 @@ mod tests {
         ] {
             assert_eq!(file_uri_path(other), None, "{other}");
         }
-    }
-
-    #[test]
-    fn locale_maps_to_the_known_languages() {
-        assert_eq!(primary_language("ja_JP.UTF-8"), Some("ja"));
-        assert_eq!(primary_language("en_US.UTF-8"), Some("en"));
-        assert_eq!(primary_language("en_GB"), Some("en"), "地域は参照しない");
-        assert_eq!(primary_language("ja"), Some("ja"));
-        assert_eq!(primary_language("fr_FR.UTF-8"), None, "非対応の言語");
-        assert_eq!(primary_language("C"), None);
-        assert_eq!(primary_language("C.UTF-8"), None);
     }
 
     #[test]

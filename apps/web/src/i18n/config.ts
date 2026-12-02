@@ -1,14 +1,23 @@
-export const locales = ["en", "ja"] as const;
+import languages from "@locale/languages.json";
 
-export type Locale = (typeof locales)[number];
+/** 対応している言語。一覧は locales/languages.json にあり、ここには書かない */
+export const locales: readonly string[] = languages.languages.map((language) => language.code);
 
-export const defaultLocale: Locale = "en";
+export type Locale = string;
+
+/** 翻訳の元になる言語。ほかの言語に訳がないときは、この言語を使う */
+export const defaultLocale: Locale = languages.source;
+
+/** 言語を、その言語自身での名前にする。言語メニューに並べる */
+export const nativeNames: Record<Locale, string> = Object.fromEntries(
+  languages.languages.map((language) => [language.code, language.name]),
+);
 
 /** 言語メニューで選んだ言語。次にルート（`/`）を開いたときの振り分けに使う */
 export const LOCALE_COOKIE = "locale";
 
 export function isLocale(value: string | undefined | null): value is Locale {
-  return !!value && (locales as readonly string[]).includes(value);
+  return !!value && locales.includes(value);
 }
 
 /** cookie、次に Accept-Language の順に、対応している言語を選ぶ */

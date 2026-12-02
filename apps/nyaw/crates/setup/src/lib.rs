@@ -303,10 +303,10 @@ fn page(step: Step, wizard: &Entity<SetupWizard>, window: &mut Window, cx: &mut 
             let options = i18n::Lang::ALL.map(|l| {
                 let close = open.clone();
                 let id = format!("setup-lang-{}", l.code());
-                let selected = ui::language(l) == language;
+                let selected = l == language;
                 components::select_option(&theme, id, l.native_name(), selected).on_click(
                     move |_, window, cx| {
-                        preferences::set(Preference::Language(ui::language(l)), cx);
+                        preferences::set(Preference::Language(l), cx);
                         close(false, window, cx)
                     },
                 )
@@ -323,7 +323,7 @@ fn page(step: Step, wizard: &Entity<SetupWizard>, window: &mut Window, cx: &mut 
                 move |_: &MouseDownEvent, window, cx| dismiss(false, window, cx),
             );
             let mut langs = i18n::Lang::ALL.into_iter();
-            let current = langs.find(|&l| ui::language(l) == language);
+            let current = langs.find(|&l| l == language);
             let languages = components::dropdown(
                 &theme,
                 "setup-language",

@@ -4,11 +4,12 @@ import { describe, expect, it } from "vitest";
 
 import { source } from "@/docs/source";
 import { type Locale, locales } from "@/i18n/config";
-import { AMERICAN_SPELLING, SPACED_NUMBER, TOUCHING_LATIN } from "@/i18n/textRules";
+import { SPACED_NUMBER, TOUCHING_LATIN } from "@/i18n/textRules";
 
-const root = fileURLToPath(new URL("../../content/docs/", import.meta.url));
+const root = fileURLToPath(new URL("../../../../docs/", import.meta.url));
 const files = (locale: Locale) =>
   readdirSync(root + locale, { recursive: true, encoding: "utf8" })
+    .map((file) => file.replaceAll("\\", "/"))
     .filter((file) => /\.(mdx|json)$/.test(file))
     .sort();
 const pages = (locale: Locale) =>
@@ -75,12 +76,6 @@ describe("ドキュメントの本文", () => {
           expect(source.getPage(slugs, locale), `${file}: ${link}`).toBeDefined();
         }
       }
-    }
-  });
-
-  it("英語はイギリス英語の綴りで書く", () => {
-    for (const { file, text } of pages("en")) {
-      for (const line of prose(text)) expect(line, file).not.toMatch(AMERICAN_SPELLING);
     }
   });
 

@@ -103,7 +103,7 @@ fn pull(emu: &Emu, from: Vec3, to: Vec3) {
 fn scenario(emu: &Emu, remote: &Sender<ui::Remote>) {
     std::thread::sleep(Duration::from_secs(2));
     on_app(remote, |cx| {
-        preferences::set(Preference::Language(Language::Ja), cx);
+        preferences::set(Preference::Language(Language::JA), cx);
         let bar = cx
             .windows()
             .into_iter()

@@ -20,23 +20,22 @@ pub fn precise_timers() {
     }
 }
 
-/// OS の表示言語（ISO 639-1 の 2 文字）。知っている言語（`ja` / `en`）でなければ `None`。
-pub fn ui_language() -> Option<&'static str> {
+/// OS の表示言語（ISO 639-1 の 2 文字など。`ja`、`fr`）。決まっていなければ `None`。
+pub fn ui_language() -> Option<String> {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetUserDefaultUILanguage() -> u16;
+        fn LCIDToLocaleName(locale: u32, name: *mut u16, len: i32, flags: u32) -> i32;
     }
-    // SAFETY: 引数の無い Win32 API。
-    primary_language(unsafe { GetUserDefaultUILanguage() })
-}
-
-/// 言語 ID（LANGID）の下位 10 ビットが言語（LANG_JAPANESE = 0x11、LANG_ENGLISH = 0x09）。地域は参照しない。
-fn primary_language(langid: u16) -> Option<&'static str> {
-    match langid & 0x3ff {
-        0x11 => Some("ja"),
-        0x09 => Some("en"),
-        _ => None,
-    }
+    let mut name = [0u16; 85];
+    // SAFETY: 引数の無い Win32 API と、長さを渡したバッファへの書き込み。
+    let len = unsafe {
+        let langid = GetUserDefaultUILanguage();
+        LCIDToLocaleName(u32::from(langid), name.as_mut_ptr(), name.len() as i32, 0)
+    };
+    // 戻り値は終端の NUL を含む長さ。失敗は 0。
+    let len = usize::try_from(len).ok()?.checked_sub(1)?;
+    crate::primary_language(&String::from_utf16_lossy(&name[..len]))
 }
 
 /// このプロセスの GPU スケジューリングの優先度を引き上げる（プロセス終了まで有効。D3D11 も Vulkan も対象）。
@@ -153,15 +152,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn language_id_maps_to_the_known_languages() {
-        assert_eq!(primary_language(0x0411), Some("ja"));
-        assert_eq!(primary_language(0x0409), Some("en"));
-        assert_eq!(
-            primary_language(0x0809),
-            Some("en"),
-            "地域（en-GB）は見ない"
-        );
-        assert_eq!(primary_language(0x040c), None, "知らない言語（fr）");
+    fn the_ui_language_is_a_language_code() {
+        // 実行環境に左右されるため、値は確かめず、形だけを確かめる。
+        if let Some(language) = ui_language() {
+            assert!(language.chars().all(|c| c.is_ascii_lowercase()), "{language}");
+        }
     }
 
     #[test]

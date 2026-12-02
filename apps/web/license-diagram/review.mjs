@@ -115,7 +115,7 @@ const changed = () => {
   }, 150);
 };
 watch(HERE, (_, file) => file?.endsWith(".mjs") && file !== "review.mjs" && changed());
-watch(new URL("locale/", HERE), (_, file) => file?.endsWith(".json") && changed());
+watch(new URL("../../../locales/", HERE), { recursive: true }, (_, file) => file?.endsWith("license-diagram.json") && changed());
 watch(new URL("./", TOKENS_URL), (_, file) => file === "tokens.json" && changed());
 watch(new URL("./", STYLES_URL), (_, file) => file === "styles.css" && changed());
 

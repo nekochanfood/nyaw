@@ -1,8 +1,8 @@
-//! 画面の文言の多言語対応。対応言語は [`Lang`]（英語・日本語）。
+//! 画面の文言の多言語対応。対応言語は [`Lang`]（一覧は `locales/languages.json`）。
 //!
-//! 文言は言語ごとの定義表 `locales/<code>/messages.toml` に配置し、キー（`testing.title` のような `.` 区切り。TOML のテーブルがそのまま区切りとなる）で参照する。
+//! 文言は言語ごとの定義表（ルートの `locales/<言語>/app.toml`）に配置し、キー（`testing.title` のような `.` 区切り。TOML のテーブルがそのまま区切りとなる）で参照する。
 //! 画面は `render` で [`t`] / [`tf`] を呼び出す。言語は GPUI のグローバル [`Lang`] で、切り替えると全ウィンドウが再描画される
-//! （`ui::sync_panel` が設定から反映する）。定義表に存在しないキーは英語にフォールバックし、英語にも存在しなければキーそのものを返す。
+//! （`ui::sync_panel` が設定から反映する）。定義表に存在しないキーは翻訳の元の言語にフォールバックし、そこにも存在しなければキーそのものを返す。
 //!
 //! キーは `i18n::t(cx, "…")` / `i18n::tf(cx, "…", …)` の第 2 引数に文字列リテラルで直接記述する。テストがソースを走査して、
 //! 使用されているキーがすべての言語の定義表に存在するかを検証する。
@@ -13,68 +13,40 @@ use std::sync::OnceLock;
 
 use gpui::{App, SharedString};
 
-/// 画面の言語。設定の言語（`preferences::Language`）に対応する。
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Lang {
-    #[default]
-    En,
-    Ja,
+/// 画面の言語。一覧は `locales/languages.json`（[`languages`] クレート）にある。
+pub use languages::Language as Lang;
+
+/// 現在の言語のグローバル。
+#[derive(Clone, Copy)]
+struct Current(Lang);
+
+impl gpui::Global for Current {}
+
+/// 現在の言語（グローバルが未設定なら翻訳の元の言語）。
+pub fn current(cx: &App) -> Lang {
+    cx.try_global::<Current>().map(|c| c.0).unwrap_or_default()
 }
 
-impl gpui::Global for Lang {}
-
-impl Lang {
-    pub const ALL: [Lang; 2] = [Lang::En, Lang::Ja];
-
-    /// 表のファイル名・設定の値（`en` / `ja`）。
-    pub const fn code(self) -> &'static str {
-        match self {
-            Lang::En => "en",
-            Lang::Ja => "ja",
-        }
-    }
-
-    /// その言語自身での名前（切り替えボタンに表示する。どの言語で表示中でも読めるようにする）。
-    pub const fn native_name(self) -> &'static str {
-        match self {
-            Lang::En => "English",
-            Lang::Ja => "日本語",
-        }
-    }
-
-    /// 次の言語（切り替えボタン用）。
-    pub fn next(self) -> Lang {
-        let i = Lang::ALL.iter().position(|&l| l == self).unwrap_or(0);
-        Lang::ALL[(i + 1) % Lang::ALL.len()]
-    }
-
-    /// 現在の言語（グローバルが未設定なら英語）。
-    pub fn current(cx: &App) -> Lang {
-        cx.try_global::<Lang>().copied().unwrap_or_default()
-    }
-
-    fn source(self) -> &'static str {
-        match self {
-            Lang::En => include_str!("../locales/en/messages.toml"),
-            Lang::Ja => include_str!("../locales/ja/messages.toml"),
-        }
-    }
+/// 現在の言語を切り替える（全ウィンドウが再描画される）。
+pub fn set_current(cx: &mut App, lang: Lang) {
+    cx.set_global(Current(lang));
 }
+
+include!(concat!(env!("OUT_DIR"), "/sources.rs"));
 
 type Table = HashMap<String, &'static str>;
 
 /// 言語の定義表（キー → 文言）。初回参照時に埋め込みの TOML をパースする。
 fn table(lang: Lang) -> &'static Table {
-    static TABLES: OnceLock<[Table; 2]> = OnceLock::new();
-    let tables = TABLES.get_or_init(|| Lang::ALL.map(parse));
-    &tables[Lang::ALL.iter().position(|&l| l == lang).unwrap()]
+    static TABLES: OnceLock<Vec<Table>> = OnceLock::new();
+    &TABLES.get_or_init(|| Lang::ALL.into_iter().map(parse).collect())[lang.index()]
 }
 
 /// TOML のネストされたテーブルを `.` 区切りのキーにフラット化する。文言は解放しない（プロセスの存続期間中使用する）。
 fn parse(lang: Lang) -> Table {
-    let root: toml::Table = lang.source().parse().unwrap_or_else(|e| {
+    let root: toml::Table = SOURCES[lang.index()].parse().unwrap_or_else(|e| {
         panic!(
-            "locales/{}/messages.toml is not valid TOML: {e}",
+            "locales/{}/app.toml is not valid TOML: {e}",
             lang.code()
         )
     });
@@ -104,9 +76,9 @@ pub fn get(lang: Lang, key: &str) -> Option<&'static str> {
     table(lang).get(key).copied()
 }
 
-/// `lang` で `key` を参照する。存在しなければ英語にフォールバックし、それも存在しなければキーそのものを返す。
+/// `lang` で `key` を参照する。存在しなければ翻訳の元の言語にフォールバックし、それも存在しなければキーそのものを返す。
 pub fn translate(lang: Lang, key: &str) -> SharedString {
-    match get(lang, key).or_else(|| get(Lang::En, key)) {
+    match get(lang, key).or_else(|| get(Lang::SOURCE, key)) {
         Some(s) => SharedString::new_static(s),
         None => SharedString::from(key.to_owned()),
     }
@@ -114,7 +86,7 @@ pub fn translate(lang: Lang, key: &str) -> SharedString {
 
 /// 現在の言語で `key` を参照する。
 pub fn t(cx: &App, key: &str) -> SharedString {
-    translate(Lang::current(cx), key)
+    translate(current(cx), key)
 }
 
 /// 現在の言語で `key` を参照し、`{name}` を `args` の値で置換する。
@@ -192,11 +164,11 @@ mod tests {
     #[test]
     fn placeholders_match_across_languages() {
         for key in keys() {
-            let en = placeholders(get(Lang::En, key).unwrap());
+            let source = placeholders(get(Lang::SOURCE, key).unwrap());
             for lang in Lang::ALL {
                 assert_eq!(
                     placeholders(get(lang, key).unwrap()),
-                    en,
+                    source,
                     "{key}: {{…}} differ in {}",
                     lang.code()
                 );
@@ -206,9 +178,9 @@ mod tests {
 
     #[test]
     fn falls_back_to_english_then_to_the_key() {
-        assert_eq!(translate(Lang::Ja, "common.close"), "閉じる");
-        assert_eq!(translate(Lang::En, "common.close"), "Close");
-        assert_eq!(translate(Lang::Ja, "no.such.key"), "no.such.key");
+        assert_eq!(translate(Lang::JA, "common.close"), "閉じる");
+        assert_eq!(translate(Lang::EN, "common.close"), "Close");
+        assert_eq!(translate(Lang::JA, "no.such.key"), "no.such.key");
     }
 
     #[test]
@@ -223,7 +195,7 @@ mod tests {
     fn follows_the_global_language(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {
             assert_eq!(t(cx, "common.close"), "Close", "English until set");
-            cx.set_global(Lang::Ja);
+            set_current(cx, Lang::JA);
             assert_eq!(t(cx, "common.close"), "閉じる");
             assert_eq!(tf(cx, "testing.clicked", &[("count", &2)]), "クリック 2回");
         });
@@ -238,7 +210,7 @@ mod tests {
             .unwrap();
         cx.update(|cx| {
             assert_eq!(date(cx, thursday), "Thu 12 Nov");
-            cx.set_global(Lang::Ja);
+            set_current(cx, Lang::JA);
             assert_eq!(date(cx, thursday), "11月12日（木）");
         });
     }
@@ -272,7 +244,7 @@ mod tests {
             for lang in Lang::ALL {
                 assert!(
                     get(lang, &key).is_some(),
-                    "{}: {key} is not in locales/{}/messages.toml",
+                    "{}: {key} is not in locales/{}/app.toml",
                     path.display(),
                     lang.code()
                 );
