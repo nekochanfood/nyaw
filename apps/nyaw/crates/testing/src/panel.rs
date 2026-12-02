@@ -43,7 +43,7 @@ impl Render for Testing {
         let language_label = i18n::tf(
             cx,
             "testing.panel.language",
-            &[("language", &ui::lang(saved.language).native_name())],
+            &[("language", &saved.language.native_name())],
         );
         // このパネルの操作（表示・テーマ・言語・ロック・プロファイリング）。
         let panel_row = row()

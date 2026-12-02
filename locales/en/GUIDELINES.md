@@ -1,4 +1,4 @@
-# English Localization Guidelines
+# English Translation Guidelines
 
 This document establishes the copywriting, tone, and terminology standards for nyaw's English UI strings, tutorials, and system messages. It inherits the core user-centric principles from our Japanese guidelines and adapts them for natural, professional English interface design.
 

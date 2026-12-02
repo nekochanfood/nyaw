@@ -19,6 +19,8 @@ check true true apps/nyaw/crates/design/tokens.json
 check true true apps/nyaw/crates/animation/durations.json
 check true true apps/nyaw/crates/design/fonts/0xProto-Regular.ttf
 check true true assets/logos/Logo_Full_Dark.svg
+check true true locales/ja/web.json locales/languages.json
+check false true docs/en/index.mdx
 check true true .github/workflows/changes.yml
 # CI の補助スクリプトは、それぞれのテストで確かめる（判定の規則は changes ジョブが毎回テストする）
 check false false .github/scripts/triage.sh .github/scripts/triage.test.sh .github/workflows/triage.yml
