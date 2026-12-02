@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { detectOs, type GitHubRelease, packagesFor, pickReleases } from "@/download/releases";
+import {
+  detectOs,
+  type GitHubRelease,
+  linuxPackages,
+  pickReleases,
+  windowsInstaller,
+} from "@/download/releases";
 
 const release = (tag: string, build: number | null, extra: Partial<GitHubRelease> = {}) =>
   ({
@@ -43,8 +49,8 @@ describe("pickReleases", () => {
   });
 });
 
-describe("packagesFor", () => {
-  it("OS の配布物を表示の順に並べ、ないものは除く", () => {
+describe("windowsInstaller と linuxPackages", () => {
+  it("名前の末尾で見分け、Linux はメニューの順に並べて、ないものは除く", () => {
     const names = [
       "nyaw-2026.0.4-setup.exe",
       "nyaw-2026.0.4-x86_64.tar.gz",
@@ -57,8 +63,8 @@ describe("packagesFor", () => {
         assets: names.map((name) => ({ name, browser_download_url: name, size: 1 })),
       }),
     ]).stable!;
-    expect(packagesFor(r, "windows").map((p) => p.asset.name)).toEqual([names[0]]);
-    expect(packagesFor(r, "linux").map((p) => p.key)).toEqual([
+    expect(windowsInstaller(r)?.name).toBe(names[0]);
+    expect(linuxPackages(r).map((p) => p.key)).toEqual([
       "linux_appimage",
       "linux_deb",
       "linux_tar",

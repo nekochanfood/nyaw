@@ -10,7 +10,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 
 import { getDownloads } from "@/download/getDownloads";
-import { type Os, packagesFor, type Release } from "@/download/releases";
+import { linuxPackages, type Os, type Release, windowsInstaller } from "@/download/releases";
 import { translate, useLocale, useT } from "@/i18n/index";
 import { RELEASES_URL } from "@/links";
 import { pageTitle, seo } from "@/seo";
@@ -78,24 +78,14 @@ function External({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-function Row({ title, detail, children }: { title: string; detail: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <div className="min-w-0">
-        <p className="font-medium">{title}</p>
-        <p className={textClass("muted")}>{detail}</p>
-      </div>
-      {children}
-    </div>
-  );
-}
+const OS_NAMES = { windows: "Windows", linux: "Linux" } as const;
 
-/** 「ダウンロード…」のボタンと、押すと開く形式の一覧 */
-function PackageMenu({
+/** 「Linux」のボタンと、押すと開く形式の一覧。形式ごとにボタンを並べると、どれを押せばよいか迷う */
+function LinuxMenu({
   packages,
   mb,
 }: {
-  packages: ReturnType<typeof packagesFor>;
+  packages: ReturnType<typeof linuxPackages>;
   mb: (bytes: number) => string;
 }) {
   const t = useT("download");
@@ -104,13 +94,14 @@ function PackageMenu({
     <Menu.Root open={open} onOpenChange={setOpen} modal={false}>
       <Menu.Trigger
         data-ripple
-        className={buttonClass({ variant: "solid", size: "md", className: "shrink-0" })}
+        aria-label={t("download_for", { os: OS_NAMES.linux })}
+        className={buttonClass({ variant: "solid", size: "md" })}
       >
-        <DownloadSimple aria-hidden className="size-4" />
-        {t("download_menu")}
+        <LinuxLogo aria-hidden className="size-5" />
+        Linux
         <CaretDown aria-hidden className="size-3.5" />
       </Menu.Trigger>
-      <MenuPopup open={open} className="w-96 max-w-[calc(100vw-24px)]">
+      <MenuPopup open={open} align="start" className="w-96 max-w-[calc(100vw-24px)]">
         {packages.map(({ key, asset }) => (
           <Menu.LinkItem key={key} href={asset.url} closeOnClick className={menuItemClass}>
             <span className="min-w-0">
@@ -139,7 +130,27 @@ function ReleaseCard({ release, os, channel }: { release: Release; os: Os; chann
     maximumFractionDigits: 1,
   });
   const mb = (bytes: number) => size.format(bytes / 1e6);
-  const packages = packagesFor(release, os);
+  const installer = windowsInstaller(release);
+  const packages = linuxPackages(release);
+  const buttons = {
+    windows: installer && (
+      <ButtonAnchor
+        key="windows"
+        href={installer.url}
+        variant="solid"
+        size="md"
+        aria-label={t("download_for", { os: OS_NAMES.windows })}
+      >
+        <WindowsLogo aria-hidden className="size-5" />
+        Windows
+        <DownloadSimple aria-hidden className="size-4" />
+      </ButtonAnchor>
+    ),
+    linux: packages.length > 0 && <LinuxMenu key="linux" packages={packages} mb={mb} />,
+  };
+  // 閲覧者の OS のボタンを先に置く
+  const order: Os[] = os === "linux" ? ["linux", "windows"] : ["windows", "linux"];
+  const missing = order.filter((o) => !buttons[o]);
   return (
     <section className="flex flex-col gap-6 rounded-2xl bg-ctp-mantle p-6">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -151,35 +162,24 @@ function ReleaseCard({ release, os, channel }: { release: Release; os: Os; chann
         </span>
       </div>
       {channel === "nightly" && <p className={textClass("muted")}>{t("nightly_note")}</p>}
-      {packages.length === 0 ? (
-        <p className={textClass("muted")}>{t("no_package")}</p>
-      ) : packages.length === 1 ? (
-        <Row
-          title={t(packages[0].key)}
-          detail={`${t(`${packages[0].key}_for`)} · ${mb(packages[0].asset.size)}`}
-        >
-          <ButtonAnchor href={packages[0].asset.url} variant="solid" size="md" className="shrink-0">
-            <DownloadSimple aria-hidden className="size-4" />
-            {t("download")}
-          </ButtonAnchor>
-        </Row>
-      ) : (
-        // 形式ごとにボタンを並べると、どれを押せばよいか迷う。ボタンは一つにして、形式はメニューで選ぶ
-        <Row title={t("packages")} detail={t("packages_for")}>
-          <PackageMenu packages={packages} mb={mb} />
-        </Row>
+      {missing.length < order.length && (
+        <div className="flex flex-wrap gap-3">{order.map((o) => buttons[o])}</div>
       )}
+      {missing.map((o) => (
+        <p key={o} className={textClass("muted")}>
+          {t("no_package", { os: OS_NAMES[o] })}
+        </p>
+      ))}
     </section>
   );
 }
 
-/** ダウンロードのページ。安定版とナイトリー、Windows と Linux を切り替える。OS の初期値は閲覧者の OS */
+/** ダウンロードのページ。安定版とナイトリーを切り替える。閲覧者の OS のボタンを先に置く */
 function Download() {
   const data = Route.useLoaderData();
   const t = useT("download");
   const locale = useLocale();
   const [channel, setChannel] = useState<Channel>("stable");
-  const [os, setOs] = useState<Os>(data.os);
   const release = data.releases?.[channel];
   return (
     <div className={cx(containerClass, "mx-auto flex max-w-3xl flex-col gap-8 py-16")}>
@@ -187,7 +187,7 @@ function Download() {
         <h1 className={textClass("section")}>{translate(locale, "meta", "download_title")}</h1>
         <p className={textClass("muted", "text-base")}>{t("lead")}</p>
       </div>
-      <div className="flex flex-wrap gap-3">
+      <div>
         <Switch
           label={t("channel")}
           value={channel}
@@ -197,34 +197,9 @@ function Download() {
             { value: "nightly", label: t("nightly") },
           ]}
         />
-        <Switch
-          label={t("os")}
-          value={os}
-          onChange={setOs}
-          items={[
-            {
-              value: "windows",
-              label: (
-                <>
-                  <WindowsLogo aria-hidden className="size-4" />
-                  Windows
-                </>
-              ),
-            },
-            {
-              value: "linux",
-              label: (
-                <>
-                  <LinuxLogo aria-hidden className="size-4" />
-                  Linux
-                </>
-              ),
-            },
-          ]}
-        />
       </div>
       {release ? (
-        <ReleaseCard release={release} os={os} channel={channel} />
+        <ReleaseCard release={release} os={data.os} channel={channel} />
       ) : (
         <p className={textClass("muted")}>{t("unavailable")}</p>
       )}

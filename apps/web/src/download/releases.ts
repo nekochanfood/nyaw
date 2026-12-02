@@ -59,24 +59,22 @@ export type Releases = ReturnType<typeof pickReleases>;
 export const detectOs = (userAgent: string): Os =>
   /Linux/.test(userAgent) && !/Android/.test(userAgent) ? "linux" : "windows";
 
-/**
- * OS ごとに出す配布物と、その文言のキー（locales の download）。並びは表示の順。
- * 名前の末尾で見分ける（release.yml の publish が付ける名前）
- */
-export const PACKAGES = {
-  windows: [{ suffix: "-setup.exe", key: "windows_installer" }],
-  linux: [
-    { suffix: ".AppImage", key: "linux_appimage" },
-    { suffix: ".deb", key: "linux_deb" },
-    { suffix: ".rpm", key: "linux_rpm" },
-    { suffix: ".pkg.tar.zst", key: "linux_pacman" },
-    { suffix: ".tar.gz", key: "linux_tar" },
-  ],
-} as const;
+/** Windows のインストーラー。名前の末尾で見分ける（release.yml の publish が付ける名前） */
+export const windowsInstaller = (release: Release) =>
+  release.assets.find((a) => a.name.endsWith("-setup.exe"));
 
-/** `os` の配布物のうち、`release` にあるもの */
-export const packagesFor = (release: Release, os: Os) =>
-  PACKAGES[os].flatMap(({ suffix, key }) => {
+/** Linux の配布物の形式と、その文言のキー（locales の download）。並びはメニューの順 */
+const LINUX_PACKAGES = [
+  { suffix: ".AppImage", key: "linux_appimage" },
+  { suffix: ".deb", key: "linux_deb" },
+  { suffix: ".rpm", key: "linux_rpm" },
+  { suffix: ".pkg.tar.zst", key: "linux_pacman" },
+  { suffix: ".tar.gz", key: "linux_tar" },
+] as const;
+
+/** Linux の配布物のうち、`release` にあるもの */
+export const linuxPackages = (release: Release) =>
+  LINUX_PACKAGES.flatMap(({ suffix, key }) => {
     const asset = release.assets.find((a) => a.name.endsWith(suffix));
     return asset ? [{ key, asset }] : [];
   });
