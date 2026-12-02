@@ -95,7 +95,7 @@ function LinuxMenu({ packages }: { packages: ReturnType<typeof linuxPackages> })
         Linux
         <CaretDown aria-hidden className="size-3.5" />
       </Menu.Trigger>
-      <MenuPopup open={open} align="start">
+      <MenuPopup open={open} align="center">
         {packages.map(({ name, asset }) => (
           <Menu.LinkItem key={name} href={asset.url} closeOnClick className={menuItemClass}>
             {name}

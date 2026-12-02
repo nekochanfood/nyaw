@@ -8,8 +8,8 @@ import { cx, panelClass, POPUP_INSET } from "@/ui/variants";
 type PopupProps = {
   /** Root に渡している open。出入りのアニメーションに使う */
   open: boolean;
-  /** トリガーとそろえる端。既定は右端 */
-  align?: "start" | "end";
+  /** トリガーとのそろえ方。既定は右端 */
+  align?: "start" | "center" | "end";
   className?: string;
   children: ReactNode;
 };
