@@ -75,12 +75,17 @@ fn nav_bar_puts_a_panel_in_the_left_hand(cx: &mut TestAppContext) {
     // The other hand still operates it.
     kit.panel(OWNER).click("click-me");
     assert_eq!(kit.read(|t| t.clicks), 1);
-    // Letting go leaves it where it is.
+    // Letting go restores its size and backs it away from the head by the same factor, so it looks no bigger.
     kit.panel(BAR).click("nav-more").step();
     let menu = MENU + 1;
     kit.panel(menu).click("hand-detach").step().step();
     assert_eq!(kit.kernel.panel(OWNER).attached, None);
-    assert!(kit.kernel.panel(OWNER).pose.position.abs_diff_eq(q, 1e-4));
+    assert!(kit.kernel.panel(OWNER).size.abs_diff_eq(before, 1e-4));
+    let back = kit.kernel.panel(OWNER).pose.position;
+    assert!(
+        back.abs_diff_eq(q * (before.x / size.x), 1e-3),
+        "{back} {q}"
+    );
     assert!(!kit.kernel.panel(OWNER).locked);
     // Out of the hand it is back at its own size: the hand is a smaller space, not a smaller panel.
     let size = kit.kernel.panel(OWNER).size;
