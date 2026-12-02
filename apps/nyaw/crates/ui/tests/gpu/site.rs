@@ -1,56 +1,35 @@
-//! ウェブサイト用のキャプチャ: チュートリアルと同じ手順で画面を進め、各オーバーレイの姿勢・大きさ・画素をテーマと言語ごとに
-//! `apps/web/public/scene/<テーマ>-<言語>/<場面>/` へ PNG と `scene.json` で書き出す（ウェブサイトが three.js で組み立てる）。
+//! ウェブサイトの機能のページの絵: チュートリアルと同じ手順で画面を進め、パネルの画素をテーマと言語ごとに
+//! `apps/web/public/features/<テーマ>-<言語>/<名前>.png` へ書き出す（背景は透明）。
 //! `cargo test -p ui --test gpu -- --ignored site` で実行する。
 
 use crate::common;
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use common::Driven;
-use dashboard::CoachSpot;
+use kernel::subsystems::notifications::{App as NotificationApp, Notification, Notifications};
 use kernel::vr::{Device, Frame, OverlayId};
 use kernel::{Config, Kernel, LodQuality, Pose, Runtime, VrBackend, VrError};
-use preferences::{Language, Preference, ThemeMode};
+use preferences::{Language, Preference, ThemeMode, WristDesign};
 
 const SCREEN: (u32, u32) = (1280, 720);
 /// 書き出す画素の倍率。論理サイズは変えずに画素だけを増やす。
 const DENSITY: f32 = 2.0;
-/// 書き出す場面と、そこまでに押す「次へ」の回数（チュートリアルの手順の番号）と、その場面でのコーチの位置。
-const MOMENTS: [(&str, usize); 2] = [("quick-settings", 4), ("mirroring", 10)];
-const COACH_SPOTS: [CoachSpot; 10] = [
-    CoachSpot::Docked,
-    CoachSpot::Bar,
-    CoachSpot::Bar,
-    CoachSpot::Bar,
-    CoachSpot::Bar,
-    CoachSpot::Beside,
-    CoachSpot::Beside,
-    CoachSpot::Below,
-    CoachSpot::Bar,
-    CoachSpot::Beside,
-];
-const LOOKS: [(&str, ThemeMode, Language); 4] = [
-    ("dark-en", ThemeMode::Dark, Language::EN),
-    ("dark-ja", ThemeMode::Dark, Language::JA),
-    ("light-ja", ThemeMode::Light, Language::JA),
-    ("light-en", ThemeMode::Light, Language::EN),
-];
+/// 書き出す文字盤。種類（スタンダード、デジタル、アナログ）ごとに 1 つ。
+const WRIST_DESIGNS: [WristDesign; 3] = [WristDesign::Dots, WristDesign::Flip, WristDesign::Dress];
 
 #[derive(Clone, Default)]
 struct Quad {
     key: String,
     width_m: f32,
-    height_m: Option<f32>,
     pose: Pose,
     visible: bool,
     alpha: f32,
-    sort: u32,
     texture: Option<(u32, u32, Vec<u8>)>,
 }
 
@@ -109,7 +88,6 @@ impl VrBackend for Recorder {
         self.inner.set_overlay_width(id, width_m)
     }
     fn set_overlay_height(&mut self, id: OverlayId, height_m: f32) {
-        self.with(id, |q| q.height_m = Some(height_m));
         self.inner.set_overlay_height(id, height_m)
     }
     fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) {
@@ -121,7 +99,6 @@ impl VrBackend for Recorder {
         self.inner.set_overlay_alpha(id, alpha)
     }
     fn set_overlay_sort(&mut self, id: OverlayId, order: u32) {
-        self.with(id, |q| q.sort = order);
         self.inner.set_overlay_sort(id, order)
     }
     fn destroy_overlay(&mut self, id: OverlayId) {
@@ -134,7 +111,16 @@ impl VrBackend for Recorder {
     }
 }
 
-pub fn main() -> ExitCode {
+pub fn en() -> ExitCode {
+    main(Language::EN)
+}
+
+pub fn ja() -> ExitCode {
+    main(Language::JA)
+}
+
+/// GPUI のアプリは 1 プロセスで 1 回しか起動できず、見本の通知は起動の前に渡すので、言語ごとに別のケースにする。
+fn main(language: Language) -> ExitCode {
     if !common::should_run("site") {
         return ExitCode::SUCCESS;
     }
@@ -147,7 +133,8 @@ pub fn main() -> ExitCode {
     // 遠いパネルの解像度を下げない。
     let mut config = Config::default();
     config.kernel.lod_quality = LodQuality::Off;
-    let kernel = Kernel::with_backend(Box::new(backend) as Box<dyn VrBackend>, config);
+    let mut kernel = Kernel::with_backend(Box::new(backend) as Box<dyn VrBackend>, config);
+    kernel.set_notifications(Notifications::fixed(samples(language)).0);
     let mut panels = vec![wrist::spec(
         &kernel.settings(),
         &preferences::Preferences::load(kernel.app_config()),
@@ -161,7 +148,7 @@ pub fn main() -> ExitCode {
     let done = result.clone();
     std::thread::spawn(move || {
         let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            scenario(&emu, &remote, &quads)
+            scenario(&emu, &remote, &quads, language)
         }))
         .is_ok();
         println!("site: {}", if ok { "ok" } else { "FAILED" });
@@ -176,30 +163,106 @@ pub fn main() -> ExitCode {
     common::exit_code("site", &result)
 }
 
-fn scenario(emu: &common::Emu, remote: &Sender<ui::Remote>, quads: &Quads) {
+/// 通知センターに並べる見本の通知（届いた順）。アプリのアイコンはない。
+fn samples(language: Language) -> Vec<Notification> {
+    let ja = language == Language::JA;
+    let list = if ja {
+        [
+            ("カレンダー", "定例ミーティング", "15:00〜15:30", 12),
+            ("メッセージ", "みけ", "今夜のワールド、21 時からでどう？", 4),
+            (
+                "ダウンロード",
+                "ダウンロードが完了しました",
+                "nyaw-setup.exe",
+                1,
+            ),
+        ]
+    } else {
+        [
+            ("Calendar", "Weekly sync", "3:00 – 3:30 PM", 12),
+            ("Messages", "Mike", "World hopping at 9 tonight?", 4),
+            ("Downloads", "Download complete", "nyaw-setup.exe", 1),
+        ]
+    };
+    let now = SystemTime::now();
+    (1..)
+        .zip(list)
+        .map(|(id, (app, title, body, minutes))| Notification {
+            id,
+            app: NotificationApp {
+                id: app.into(),
+                name: app.into(),
+                icon: None,
+            },
+            title: title.into(),
+            body: body.into(),
+            arrived: now - Duration::from_secs(minutes * 60),
+            url: None,
+            actions: Vec::new(),
+        })
+        .collect()
+}
+
+fn scenario(emu: &common::Emu, remote: &Sender<ui::Remote>, quads: &Quads, language: Language) {
+    let looks = [ThemeMode::Dark, ThemeMode::Light].map(|theme| {
+        let name = format!(
+            "{}-{}",
+            if theme == ThemeMode::Dark {
+                "dark"
+            } else {
+                "light"
+            },
+            if language == Language::JA { "ja" } else { "en" }
+        );
+        (name, theme)
+    });
+    // 次の見た目と必ず違う状態にしてから切り替え、すべてのパネルを描き直させる。
+    let shoot = |moment: &str, files: &[(&str, &str)]| {
+        let other = if language == Language::JA {
+            Language::EN
+        } else {
+            Language::JA
+        };
+        apply(remote, ThemeMode::Light, other);
+        for (look, theme) in &looks {
+            apply(remote, *theme, language);
+            let recorded = quads.lock().unwrap().clone();
+            write(&recorded, &sharp(remote), look, moment, files);
+        }
+    };
     crate::tutorial::pass_setup(emu);
     crate::tutorial::open_dashboard(emu);
     let mut step = 0;
-    for (moment, at) in MOMENTS {
-        while step < at {
-            crate::tutorial::click(emu, crate::tutorial::forward(emu, COACH_SPOTS[step]));
+    let mut advance = |to: usize| {
+        while step < to {
+            let spot = crate::tutorial::STEPS[step].1;
+            crate::tutorial::click(emu, crate::tutorial::forward(emu, spot));
             step += 1;
         }
         emu.point(None);
-        if moment == "quick-settings" {
-            press_clock(emu, quads);
-        }
-        // 次の見た目と必ず違う状態にしてから切り替え、すべてのパネルを描き直させる。
-        apply(remote, ThemeMode::Light, Language::EN);
-        for (look, theme, language) in LOOKS {
-            apply(remote, theme, language);
-            let recorded = quads.lock().unwrap().clone();
-            write(&recorded, &sharp(remote), look, moment);
-        }
-        if moment == "quick-settings" {
-            press_clock(emu, quads);
-        }
+    };
+    // 練習用のウィンドウがバーに付いている。
+    advance(10);
+    shoot(
+        "mirroring",
+        &[("dashboard", "mirroring-bar"), ("mirroring", "mirroring")],
+    );
+    for design in WRIST_DESIGNS {
+        let _ = remote.send(Box::new(move |cx| {
+            preferences::set(Preference::WristDesign(design), cx);
+        }));
+        shoot("wrist", &[("wrist", &format!("wrist-{}", design.key()))]);
     }
+    // 案内の間はバーの時計が囲まれるので、案内を終えてから開く。
+    advance(crate::tutorial::STEPS.len());
+    press_clock(emu, quads);
+    shoot(
+        "quick-settings",
+        &[
+            ("dashboard", "notifications-bar"),
+            ("quick-settings", "notifications"),
+        ],
+    );
 }
 
 /// ダッシュボードのバーの時計（左から 2 つ目のボタン）を押して、クイック設定を開閉する。
@@ -314,28 +377,33 @@ fn sharp_of<'a>(
     })
 }
 
-/// 見えているパネルを `<look>/<moment>/` に書き出す。
-fn write(quads: &BTreeMap<u64, Quad>, frames: &[ui::Frame], look: &str, moment: &str) {
+/// 見えているパネルのうち `files`（呼び名と書き出す名前）に挙げたものを `features/<look>/<名前>.png` に書き出す。
+fn write(
+    quads: &BTreeMap<u64, Quad>,
+    frames: &[ui::Frame],
+    look: &str,
+    moment: &str,
+    files: &[(&str, &str)],
+) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../web/public/scene")
-        .join(look)
-        .join(moment);
-    let _ = std::fs::remove_dir_all(&dir);
+        .join("../../../web/public/features")
+        .join(look);
     std::fs::create_dir_all(&dir).unwrap();
-    let mut json = String::from("[\n");
-    let mut roles = Vec::new();
-    for quad in quads.values().filter(|q| q.visible && q.alpha > 0.0) {
-        let (Some(role), Some(texture)) = (role(quad, moment), &quad.texture) else {
-            continue;
-        };
+    for (want, name) in files {
+        let mut found = quads
+            .values()
+            .filter(|q| q.visible && q.alpha > 0.0 && role(q, moment) == Some(*want));
+        let quad = found
+            .next()
+            .unwrap_or_else(|| panic!("{look}/{moment}: no {want}"));
         assert!(
-            !roles.contains(&role),
-            "{look}/{moment}: two panels are {role}"
+            found.next().is_none(),
+            "{look}/{moment}: two panels are {want}"
         );
-        roles.push(role);
-        let frame = sharp_of(frames, texture).unwrap_or_else(|| panic!("{role}: no window"));
+        let texture = quad.texture.as_ref().unwrap();
+        let frame = sharp_of(frames, texture).unwrap_or_else(|| panic!("{want}: no window"));
         let out = std::io::BufWriter::new(
-            std::fs::File::create(dir.join(format!("{role}.png"))).unwrap(),
+            std::fs::File::create(dir.join(format!("{name}.png"))).unwrap(),
         );
         let mut png = png::Encoder::new(out, frame.width, frame.height);
         png.set_color(png::ColorType::Rgba);
@@ -344,18 +412,6 @@ fn write(quads: &BTreeMap<u64, Quad>, frames: &[ui::Frame], look: &str, moment: 
             .unwrap()
             .write_image_data(&frame.rgba)
             .unwrap();
-        let (p, o) = (quad.pose.position, quad.pose.orientation);
-        let height = quad
-            .height_m
-            .unwrap_or(quad.width_m * texture.1 as f32 / texture.0 as f32);
-        let _ = writeln!(
-            json,
-            "  {{\"role\": \"{role}\", \"width\": {}, \"height\": {height}, \"position\": [{}, {}, {}], \
-             \"orientation\": [{}, {}, {}, {}], \"sort\": {}}},",
-            quad.width_m, p.x, p.y, p.z, o.x, o.y, o.z, o.w, quad.sort
-        );
+        println!("site: {look}/{name} written");
     }
-    let json = json.trim_end_matches(",\n").to_string() + "\n]\n";
-    std::fs::write(dir.join("scene.json"), json).unwrap();
-    println!("site: {look}/{moment} written ({})", roles.join(", "));
 }

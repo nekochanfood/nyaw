@@ -24,7 +24,7 @@ const WIZARD_PX: (f32, f32) = (1152.0, 864.0);
 const SETUP_PAGES: usize = 5;
 /// Steps of the tour from the first screen up to Done, and where the coach stands at each when only Next is pressed:
 /// docked at first, above the bar while nothing is docked, beside the docked screen (lower by the screen's bar).
-const STEPS: [(&str, CoachSpot); 14] = [
+pub const STEPS: [(&str, CoachSpot); 14] = [
     ("intro", CoachSpot::Docked),
     ("bar", CoachSpot::Bar),
     ("toggle", CoachSpot::Bar),
