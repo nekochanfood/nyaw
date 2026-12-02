@@ -18,6 +18,8 @@ const PAGE_MS: u64 = 300;
 
 /// 画面のドッキング・切り離し時の長さ（ms）。
 const POP_MS: u64 = 300;
+/// ポータル（手とダッシュボードの切り替え）の消える側・現れる側それぞれの長さ（ms）。合わせて 0.5 秒。
+pub const PORTAL_MS: u64 = 250;
 
 /// 非アクティブ要素のフェードアウトの長さ（ms）。知覚されにくい程度に緩やか。
 // ponytail: 固定値。体感が合わなければここを調整する。
@@ -125,6 +127,10 @@ pub enum Motion {
     Page,
     /// 非アクティブ要素の緩やかなフェードアウト（ease-in-out。最長の duration）。
     Fade,
+    /// ポータルで消える側。後ろへわずかに引いてから下へ抜ける（ease-in-back）。
+    PortalOut,
+    /// ポータルで現れる側。下から行き過ぎてから収まる（ease-out-back。PortalOut と同じ長さ）。
+    PortalIn,
     /// 画面のドッキング・切り離し（磁石での吸着・離脱を含む）。即座に動き出し、わずかにオーバーシュートしてから収まる（ease-out-back）。
     Pop,
     /// イントロの背景の丸が、外から置き場所へ集まる（帯がロゴを横切るのと同じ circ の in-out に近い曲線）。
@@ -150,6 +156,7 @@ impl Motion {
             Motion::Fade => FADE_MS,
             Motion::Hop | Motion::HopIn | Motion::Toggle => HOP_MS,
             Motion::Pop => POP_MS,
+            Motion::PortalOut | Motion::PortalIn => PORTAL_MS,
             Motion::Gather => 1600,
             Motion::Orbit => 2250,
             Motion::Settle => 800,
@@ -171,9 +178,9 @@ impl Motion {
             Motion::Move | Motion::Morph | Motion::HopIn | Motion::Fade => Easing::EaseInOutCubic,
             // 始点・終点ともに緩やかで、中間が速い強い緩急。
             Motion::Page => Easing::EaseInOutQuint,
-            Motion::SlideIn | Motion::Pop => Easing::EaseOutBack,
+            Motion::SlideIn | Motion::Pop | Motion::PortalIn => Easing::EaseOutBack,
             // SlideIn の逆再生（ease-in-back = 1 - ease-out-back(1 - t)）。
-            Motion::SlideOut => Easing::EaseInBack,
+            Motion::SlideOut | Motion::PortalOut => Easing::EaseInBack,
             Motion::Gather => Easing::CubicBezier(0.85, 0.0, 0.15, 1.0),
             Motion::Orbit => Easing::CubicBezier(0.0, 0.55, 0.45, 1.0),
             Motion::Settle => Easing::EaseInOutCubic,

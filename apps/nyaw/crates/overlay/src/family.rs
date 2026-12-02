@@ -34,7 +34,14 @@ impl Overlay {
             parent.is_some_and(|p| p.slot.is_some()),
         );
         let motion = if to_slot { Motion::Pop } else { Motion::Move };
+        // 手からダッシュボードへは、ポータルで移る（移動はしない）。
+        let from_hand = q.parent.is_none()
+            && q.attached
+                .as_ref()
+                .is_some_and(|(d, _)| matches!(d, Device::Controller(_)));
+        let portal = to_slot && !was_slot && from_hand && !held;
         let to = match (was_slot, to_slot) {
+            _ if portal => None,
             _ if held => None,
             (true, false) if parent.is_none() && !q.hidden => Some((
                 Some(q.pose * Pose::new(Vec3::Z * UNDOCK_PULL, Quat::IDENTITY)),
@@ -63,6 +70,9 @@ impl Overlay {
         };
         if let Some(space) = space {
             self.set_space(vr, id, space, motion);
+        }
+        if portal {
+            self.start_portal(id);
         }
         self.cover(vr, id);
     }
@@ -239,8 +249,6 @@ impl Overlay {
             if dragged.contains(&id) {
                 return false;
             }
-            // 手に付けたまま移っている間は、ランタイムに任せず移動の途中の姿勢を置く。
-            p.follow = None;
             let t = g
                 .tween
                 .advance(now.saturating_duration_since(g.last).as_secs_f32());
@@ -272,7 +280,7 @@ impl Overlay {
             };
             let pointed = self.pointed(id) || self.panels[id].stay_awake;
             let o = &self.panels[owner];
-            let (opacity, dim) = (o.opacity, o.dim);
+            let (opacity, dim) = (o.opacity * o.portal_bar, o.dim);
             let up = o.pose.orientation * Vec3::Y;
             // キャプチャ中のパネルはシャドウマージンなし。マージンありとして内側に配置するとバーが描画に食い込む（face_margin）。
             // 角を掴んで大きさを変えている間は、代わりの板の下端に付ける。
