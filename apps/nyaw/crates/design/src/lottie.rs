@@ -3,13 +3,16 @@
 //! 読み込みと描画はバックグラウンドスレッドで行う。進め方（[`Playback`]）は GPUI に依存しない。詳しくは AGENT.md。
 
 use std::{
+    cell::Cell,
+    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use gpui::{
-    App, Bounds, ElementId, IntoElement, MouseButton, MouseDownEvent, Pixels, RenderImage,
-    RenderOnce, Window, WindowId, canvas, div, img, prelude::*, px,
+    App, Bounds, DispatchPhase, ElementId, IntoElement, MouseButton, MouseDownEvent,
+    MouseExitEvent, MouseMoveEvent, Pixels, RenderImage, RenderOnce, Window, WindowId, canvas, div,
+    img, prelude::*, px,
 };
 use lottie::Animation;
 
@@ -27,6 +30,30 @@ fn source(mode: Mode) -> &'static str {
     }
 }
 
+/// 斜めの帯が動き出すフレーム（`assets/animations/logo-full/build.mjs` の SWEEP.from）。ロゴのイントロに合わせる
+/// 画面の演出（セットアップウィザードの背景の丸）は、ここで始める。
+pub const SWEEP_FRAME: f64 = 64.0;
+
+/// イントロのロゴの今の状況。画面が、ほかの演出をロゴに合わせるのに読む（[`IntroLogo::watch`]）。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct IntroStatus {
+    /// イントロを始めた時刻（[`drive::now`] の時計）。読み込み中は `None`。
+    pub started: Option<Instant>,
+    /// 読み込めず、静止画のロゴを出している。
+    pub failed: bool,
+    /// ポインターが、押すと反応する部品の上にある。
+    pub over_part: bool,
+}
+
+/// [`IntroStatus`] を画面と部品で分け合う入れ物。ロゴを置き直すときは、画面が既定の値に戻す。
+pub type IntroWatch = Rc<Cell<IntroStatus>>;
+
+fn report(watch: &IntroWatch, change: impl FnOnce(&mut IntroStatus)) {
+    let mut status = watch.get();
+    change(&mut status);
+    watch.set(status);
+}
+
 /// 合成の四辺の余白（`assets/animations/logo-full/build.mjs` の MARGIN）と、ロゴの外形の幅。
 const MARGIN: f32 = 24.0;
 const VIEW_BOX_WIDTH: f32 = 352.49;
@@ -35,7 +62,8 @@ const VIEW_BOX_WIDTH: f32 = 352.49;
 #[derive(Debug, Default)]
 pub struct Playback {
     segment: Option<Segment>,
-    started: bool,
+    /// イントロを始めた時刻。
+    started: Option<Instant>,
     ready: bool,
     /// 表示するフレーム。
     frame: f64,
@@ -52,10 +80,10 @@ struct Segment {
 impl Playback {
     /// イントロを始める。`animated` でなければ（動きのないテストなど）、再生し終えた状態から始める。
     pub fn start(&mut self, anim: &Animation, animated: bool, now: Instant) {
-        if self.started {
+        if self.started.is_some() {
             return;
         }
-        self.started = true;
+        self.started = Some(now);
         let Some(intro) = anim.marker("intro") else {
             self.ready = true;
             self.frame = anim.in_point;
@@ -129,6 +157,11 @@ impl Playback {
 
     pub fn ready(&self) -> bool {
         self.ready
+    }
+
+    /// イントロを始めた時刻。
+    pub fn started(&self) -> Option<Instant> {
+        self.started
     }
 
     pub fn frame(&self) -> f64 {
@@ -252,10 +285,14 @@ impl Player {
         .detach();
     }
 
-    /// ウィンドウの座標 `position` が押された。反応を始めたら `true`。
-    fn press(&mut self, mode: Mode, position: gpui::Point<Pixels>) -> bool {
+    /// ウィンドウの座標 `position` を、合成の座標にする。まだ読めていなければ `None`。
+    fn locate(
+        &mut self,
+        mode: Mode,
+        position: gpui::Point<Pixels>,
+    ) -> Option<(Arc<Animation>, f64, f64)> {
         let Load::Ready(anim) = self.load(mode) else {
-            return false;
+            return None;
         };
         let anim = anim.clone();
         let (w, h) = (
@@ -263,11 +300,27 @@ impl Player {
             f32::from(self.stage.size.height),
         );
         if w <= 0. || h <= 0. {
-            return false;
+            return None;
         }
         let x = f32::from(position.x - self.stage.origin.x) / w * anim.width as f32;
         let y = f32::from(position.y - self.stage.origin.y) / h * anim.height as f32;
-        self.playback.press(&anim, x as f64, y as f64, drive::now())
+        Some((anim, x as f64, y as f64))
+    }
+
+    /// ウィンドウの座標 `position` が押された。反応を始めたら `true`。
+    fn press(&mut self, mode: Mode, position: gpui::Point<Pixels>) -> bool {
+        self.locate(mode, position)
+            .is_some_and(|(anim, x, y)| self.playback.press(&anim, x, y, drive::now()))
+    }
+
+    /// ウィンドウの座標 `position` が、押すと反応する部品の上か（イントロの再生中でも、見えている部品なら `true`）。
+    fn over_part(&mut self, mode: Mode, position: gpui::Point<Pixels>) -> bool {
+        if !self.stage.contains(&position) {
+            return false;
+        }
+        let frame = self.playback.frame();
+        self.locate(mode, position)
+            .is_some_and(|(anim, x, y)| anim.hit(frame, x, y).is_some())
     }
 }
 
@@ -291,18 +344,26 @@ fn to_image(pixmap: lottie::Pixmap) -> Option<Arc<RenderImage>> {
 pub struct IntroLogo {
     id: ElementId,
     height: Pixels,
+    watch: Option<IntroWatch>,
 }
 
 pub fn intro_logo(id: impl Into<ElementId>) -> IntroLogo {
     IntroLogo {
         id: id.into(),
         height: px(crate::font_size::LG),
+        watch: None,
     }
 }
 
 impl IntroLogo {
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = height;
+        self
+    }
+
+    /// 状況を `watch` に書き込む。
+    pub fn watch(mut self, watch: IntroWatch) -> Self {
+        self.watch = Some(watch);
         self
     }
 }
@@ -325,7 +386,7 @@ impl RenderOnce for IntroLogo {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| Player::default());
         let id = window.window_handle().window_id();
         state.update(cx, |p, cx| p.tick(mode, size, animated, id, cx));
-        let (failed, image) = state.read_with(cx, |p, _| {
+        let (failed, started, image) = state.read_with(cx, |p, _| {
             let load = match mode {
                 Mode::Light => &p.light,
                 Mode::Dark => &p.dark,
@@ -333,9 +394,13 @@ impl RenderOnce for IntroLogo {
             // テーマを切り替えた直後は、新しいテーマの画像を描き終えるまで前の画像を出す（消えるよりちらつかない）
             (
                 matches!(load, Load::Failed),
+                p.playback.started(),
                 p.image.as_ref().map(|(i, _)| i.clone()),
             )
         });
+        if let Some(watch) = &self.watch {
+            report(watch, |s| (s.started, s.failed) = (started, failed));
+        }
         if failed {
             // 読めなければ静止画のロゴを出す
             return crate::logo(Logo::Full)
@@ -343,11 +408,28 @@ impl RenderOnce for IntroLogo {
                 .into_any_element();
         }
 
-        let watch = {
-            let state = state.clone();
+        let stage_bounds = {
+            let (state, hover) = (state.clone(), self.watch.map(|w| (w, state.clone())));
             canvas(
                 move |bounds, _, cx| state.update(cx, |p, _| p.stage = bounds),
-                |_, _, _, _| {},
+                move |_, _, window, _| {
+                    let Some((watch, state)) = hover else {
+                        return;
+                    };
+                    // ロゴより下に描いた部品（背景の丸）は、同じイベントをこの後で受け取る
+                    let moved = watch.clone();
+                    window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Bubble {
+                            let over = state.update(cx, |p, _| p.over_part(mode, e.position));
+                            report(&moved, |s| s.over_part = over);
+                        }
+                    });
+                    window.on_mouse_event(move |_: &MouseExitEvent, phase, _, _| {
+                        if phase == DispatchPhase::Bubble {
+                            report(&watch, |s| s.over_part = false);
+                        }
+                    });
+                },
             )
             .absolute()
             .size_full()
@@ -359,7 +441,7 @@ impl RenderOnce for IntroLogo {
             .top(-margin)
             .w(stage_w)
             .h(stage_h)
-            .child(watch)
+            .child(stage_bounds)
             .children(image.map(|i| img(i).size_full()))
             .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, window, cx| {
                 if state.update(cx, |p, _| p.press(mode, e.position)) {
@@ -382,6 +464,19 @@ mod tests {
 
     fn anim() -> Animation {
         Animation::from_json(source(Mode::Light)).unwrap()
+    }
+
+    /// 画面の演出は、斜めの帯が動き出すフレームで始める（ウェブサイトの introLogo.test.ts と同じ検査）。
+    #[test]
+    fn the_sweep_frame_is_where_the_band_starts_moving() {
+        for mode in [Mode::Light, Mode::Dark] {
+            let json = source(mode);
+            let band = &json[json.find("\"帯 太\"").expect("band")..];
+            let key = "\"p\":{\"a\":1,\"k\":[{\"t\":";
+            let t = &band[band.find(key).expect("keyframes") + key.len()..];
+            let digits: String = t.chars().take_while(char::is_ascii_digit).collect();
+            assert_eq!(digits.parse::<f64>(), Ok(SWEEP_FRAME));
+        }
     }
 
     /// 合成の座標で、左の耳の上の点。

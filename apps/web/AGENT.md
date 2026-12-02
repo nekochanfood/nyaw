@@ -23,6 +23,8 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 ## 背景の丸（Bubbles）
 
+アプリのセットアップウィザードの最初の画面（[`apps/nyaw/crates/setup`](../nyaw/crates/setup/AGENT.md)）が、イントロを含むこの演出を移植している。並び、動き、数値、配色を変えたら、アプリも合わせる。
+
 `src/bubbles/` に置く。丸の並び（`circles.ts`）、描画（`Bubbles.tsx`）、見た目と CSS の動き（`bubbles.css`）、イントロの開始（`intro.ts`）、操作への反応（`interaction.ts`、計算は `field.ts`）に分ける。
 
 - 使うのはランディングページの本文のカードの中だけ（`SiteLayout` が置く）。丸はカードの端まで描き、丸そのものは薄めたり切り抜いたりしない。端で丸が外枠に紛れないように、ライトの外枠の色（styles.css の `--frame`）は丸より濃くする。
@@ -126,7 +128,7 @@ CI（`.github/workflows/web.yml`）は整形の確認、静的解析、型検査
 
 `scripts/tokens.mjs` がアプリの `tokens.json`（`design`）から角丸を、`durations.json`（`animation`）から時間を読み、`src/tokens.css` に書き出す（`dev`・`build`・`typecheck` が実行する。コミットしない）。
 
-- 色はアプリと共有しない。色は `src/styles.css` が Catppuccin の値で持ち、役割の名前で Tailwind に登録する（`bg-card`、`text-neutral-text` など）。Tailwind の既定の色は使わない。ライトとダークは `light-dark()` で、`color-scheme`（テーマ）に従う。
+- 色はアプリと共有しない（例外として、アプリはセットアップウィザードの最初の画面にこのサイトの色を写して使う。`apps/nyaw/crates/design/src/brand.rs`。色を変えたら合わせる）。色は `src/styles.css` が Catppuccin の値で持ち、役割の名前で Tailwind に登録する（`bg-card`、`text-neutral-text` など）。Tailwind の既定の色は使わない。ライトとダークは `light-dark()` で、`color-scheme`（テーマ）に従う。
 - 余白は Tailwind の既定（4px の倍数）を使う。文字の大きさなど、アプリの画面向けの値は共有しない。
 - ウェブサイトの色の組み合わせは、コントラストの検査を受けない（アプリのビルドが検査するのは `tokens.json` の色だけ）。
 
