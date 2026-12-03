@@ -113,8 +113,8 @@
 .brand-wipe {
   background-image: linear-gradient(
     118deg,
-    var(--brand-card) calc(var(--wipe) * 160% - 30%),
-    var(--std-card) calc(var(--wipe) * 160%)
+    var(--brand-card) calc(var(--wipe) * 100%),
+    var(--std-card) calc(var(--wipe) * 100%)
   );
 }
 .motion .brand-wipe {
