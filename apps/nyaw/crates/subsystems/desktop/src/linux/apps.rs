@@ -43,15 +43,17 @@ pub(crate) fn launch(id: &str) -> Result<(), Error> {
         .filter(|a| !a.is_empty())
         .ok_or_else(|| Error(format!("{id} has no command to start it")))?;
     let compositor = super::compositor::shared()?;
+    // xwayland-satellite がある場合に限り、Wayland に対応しないビルド（xcb だけの Qt など）を X11 へ退避させる。
+    let x11 = compositor.x11().is_some();
     let mut command = Command::new(&args[0]);
     command
         .args(&args[1..])
         .stdin(Stdio::null())
         .env("WAYLAND_DISPLAY", compositor.socket())
         .env("XDG_SESSION_TYPE", "wayland")
-        .env("GDK_BACKEND", "wayland")
-        .env("QT_QPA_PLATFORM", "wayland")
-        .env("SDL_VIDEODRIVER", "wayland")
+        .env("GDK_BACKEND", if x11 { "wayland,x11" } else { "wayland" })
+        .env("QT_QPA_PLATFORM", if x11 { "wayland;xcb" } else { "wayland" })
+        .env("SDL_VIDEODRIVER", if x11 { "wayland,x11" } else { "wayland" })
         .env("MOZ_ENABLE_WAYLAND", "1")
         .env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
         .env_remove("WAYLAND_SOCKET");
