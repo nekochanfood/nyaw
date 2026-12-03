@@ -17,7 +17,9 @@ impl XdgShellHandler for State {
             // 装飾は nyaw のナビゲーションバーが担う（[`XdgDecorationHandler`]）。
             state.decoration_mode = Some(DecorationMode::ServerSide);
         });
-        self.output.enter(surface.wl_surface());
+        // 出力に入ったことは、最初のバッファが付くまで伝えない（[`CompositorHandler::commit`]）。最初のコミットの前に
+        // 伝えると、mpv は初期化の途中で画面の大きさが変わったと見て、まだ決まっていない 0×0 のウィンドウの大きさを
+        // `wp_viewport` に指定し、プロトコルエラーで切断される。
         let id = self.next_id;
         self.next_id += 1;
         self.windows.push(Managed {
@@ -28,6 +30,7 @@ impl XdgShellHandler for State {
             dirty: false,
             listed: None,
             parent: None,
+            entered: false,
         });
     }
 

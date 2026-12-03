@@ -84,6 +84,7 @@ use smithay::{
             CompositorClientState, CompositorHandler, CompositorState, TraversalAction, get_parent,
             get_role, with_states, with_surface_tree_downward,
         },
+        dmabuf::{DmabufGlobal, DmabufState},
         input_method::{
             INPUT_POPUP_SURFACE_ROLE, InputMethodHandler, InputMethodKeyboardUserData,
             InputMethodManagerGlobalData, InputMethodManagerState, InputMethodPopupSurfaceUserData,
@@ -440,6 +441,7 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         xdg_shell: XdgShellState::new::<State>(&dh),
         _decoration: XdgDecorationState::new::<State>(&dh),
         shm: ShmState::new::<State>(&dh, vec![]),
+        dmabuf: render::dmabuf_state(&dh),
         _outputs: OutputManagerState::new_with_xdg_output::<State>(&dh),
         _viewporter: ViewporterState::new::<State>(&dh),
         data_device: DataDeviceState::new::<State>(&dh),
@@ -505,6 +507,8 @@ struct Managed {
     /// 親のウィンドウ（xdg_toplevel.set_parent。ダイアログなど）。親のあるウィンドウは一覧に載せず、親の配信に
     /// メニューと同じく重ねて映す（[`State::dialogs`]）。
     parent: Option<u64>,
+    /// 出力に入ったことを伝えた（`wl_surface.enter`）。最初のバッファが付いて、画面に出るときに伝える。
+    entered: bool,
 }
 
 struct State {
@@ -512,6 +516,9 @@ struct State {
     xdg_shell: XdgShellState,
     _decoration: XdgDecorationState,
     shm: ShmState,
+    /// `zwp_linux_dmabuf_v1`（[`render::dmabuf_state`]）。GPU で描くアプリは、これが無いと表示先の形式を得られず
+    /// 起動できない。
+    dmabuf: Option<(DmabufState, DmabufGlobal)>,
     _outputs: OutputManagerState,
     /// xwayland-satellite が要る。
     // ponytail: 画像を重ねるときに、viewport による拡大縮小と切り抜きは反映しない（倍率 1 の出力では使われない）。
@@ -1246,6 +1253,14 @@ impl CompositorHandler for State {
             && !toplevel.is_initial_configure_sent()
         {
             toplevel.send_configure();
+        }
+        if let Some(toplevel) = window.toplevel()
+            && mapped(toplevel.wl_surface())
+            && let Some(w) = self.windows.iter_mut().find(|w| w.id == id)
+            && !w.entered
+        {
+            w.entered = true;
+            self.output.enter(toplevel.wl_surface());
         }
         // 一覧に載せる内容（描いたか、タイトル、app_id）が変わったときだけ、一覧を作り直す。
         let listed = listing(&window);

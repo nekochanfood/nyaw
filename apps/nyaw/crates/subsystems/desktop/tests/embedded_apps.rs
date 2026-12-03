@@ -20,8 +20,11 @@ use common::*;
 use desktop::{InstalledApp, Status, Stream, Touch, TouchPhase};
 
 /// 既定の対象。端末、GTK 4、GTK 3、Qt 6（電卓とエディター）、ブラウザー 2 つ、X11 専用の端末（xwayland-satellite を
-/// 通す）。
-const APPS: &str = "foot,org.gnome.Calculator,org.gnome.TextEditor,org.xfce.mousepad,org.kde.kcalc,featherpad,firefox,chromium,xterm";
+/// 通す）、Vulkan で描く Blender（dmabuf のバッファで画面を渡す）。
+const APPS: &str = "foot,org.gnome.Calculator,org.gnome.TextEditor,org.xfce.mousepad,org.kde.kcalc,featherpad,firefox,chromium,xterm,blender";
+
+/// GPU で描き、dmabuf で画面を渡すアプリ。
+const GPU_APPS: [&str; 1] = ["blender"];
 
 /// 打つ文字列。US 配列に無い文字（é）、日本語、絵文字（4 バイト）を含む。
 const TEXT: &str = "nyaw é日本語😀";
@@ -106,7 +109,7 @@ fn real_apps_can_be_used_side_by_side() {
         let source = launch(app, &known);
         known.push(source.clone());
         let stream = Stream::start(source.clone()).unwrap();
-        let (w, h, rgba) = next_frame(&stream, &format!("the first frame of {}", app.id));
+        let (w, h, mut rgba) = next_frame(&stream, &format!("the first frame of {}", app.id));
         eprintln!(
             "{}: {}x{} with {} colors after {:?} ({:?})",
             app.id,
@@ -117,6 +120,19 @@ fn real_apps_can_be_used_side_by_side() {
             source.name
         );
         assert!(w >= 100 && h >= 100, "{}: {w}x{h}", app.id);
+        if GPU_APPS.contains(&app.id.as_str()) {
+            // GPU で描くアプリは、起動の直後は何も描いていない（単色）ことがある。dmabuf のバッファから、画面の内容が
+            // 正しく読めること（色が増えること）を確かめる。
+            let started = Instant::now();
+            while colors(&rgba) < 8 {
+                assert!(
+                    started.elapsed() < Duration::from_secs(60),
+                    "{}: the window stays blank",
+                    app.id
+                );
+                (_, _, rgba) = next_frame(&stream, &format!("a frame of {}", app.id));
+            }
+        }
         open.push((app, source, stream));
     }
 

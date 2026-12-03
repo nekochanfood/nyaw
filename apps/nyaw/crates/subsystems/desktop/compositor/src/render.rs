@@ -1,6 +1,15 @@
 //! ウィンドウ、メニュー、カーソルの画像を作る。共有メモリの画像を CPU で重ねる。
 
 use super::*;
+use smithay::{
+    backend::allocator::{
+        Buffer as _, Format, Fourcc, Modifier,
+        dmabuf::{Dmabuf, DmabufMappingMode, DmabufSyncFlags},
+    },
+    wayland::dmabuf::{
+        DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier, get_dmabuf,
+    },
+};
 
 impl Managed {
     /// 画像を作って配信に渡す。`dialogs` は重ねて映すダイアログ（[`State::dialogs`]）。
@@ -208,14 +217,147 @@ fn draw_tree(canvas: &mut Canvas, surface: &WlSurface, origin: Point<i32, Logica
                 return;
             };
             let at = *location + view.offset;
-            let _ = shm::with_buffer_contents(buffer, |ptr, len, info| {
+            let shared = shm::with_buffer_contents(buffer, |ptr, len, info| {
                 // SAFETY: smithay が `len` バイトの共有メモリを、この呼び出しの間だけ写像している。
                 let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
                 blend(canvas, bytes, info, at);
             });
+            if shared.is_err()
+                && let Ok(dmabuf) = get_dmabuf(buffer)
+            {
+                blend_dmabuf(canvas, dmabuf, at);
+            }
         },
         |_, _, _| true,
     );
+}
+
+/// NVIDIA のブロックリニア（`DRM_FORMAT_MOD_NVIDIA_BLOCK_LINEAR_2D(c = 0, s = 1, g = 2, k = 6, h)`）の modifier。
+/// Turing 以降の GPU が、圧縮の無い 32 ビットの画像に使う。`h` はブロックの高さの GOB 数の 2 を底とする対数
+/// （0〜5）。
+fn nvidia_block_linear(h: u32) -> Modifier {
+    Modifier::from(0x03 << 56 | 1 << 22 | 2 << 20 | 6 << 12 | 0x10 | u64::from(h))
+}
+
+/// `modifier` が NVIDIA のブロックリニアなら、`h`（[`nvidia_block_linear`]）。
+fn block_height(modifier: Modifier) -> Option<u32> {
+    let value = u64::from(modifier);
+    (0..=5).find(|&h| value == u64::from(nvidia_block_linear(h)))
+}
+
+/// 主デバイスが NVIDIA の GPU か。NVIDIA のドライバは、LINEAR を示してもブロックリニアで描くので、見せる modifier を
+/// 分ける（[`dmabuf_formats`]）。
+static NVIDIA: AtomicBool = AtomicBool::new(false);
+
+/// dmabuf で渡せる形式。CPU で読める、4 バイトの形式だけにする。NVIDIA ではブロックリニア、それ以外では LINEAR。
+fn dmabuf_formats() -> Vec<Format> {
+    let modifiers: Vec<_> = if NVIDIA.load(Ordering::Relaxed) {
+        (0..=5).map(nvidia_block_linear).collect()
+    } else {
+        vec![Modifier::Linear]
+    };
+    modifiers
+        .into_iter()
+        .flat_map(|modifier| {
+            [
+                Fourcc::Argb8888,
+                Fourcc::Xrgb8888,
+                Fourcc::Abgr8888,
+                Fourcc::Xbgr8888,
+            ]
+            .map(|code| Format { code, modifier })
+        })
+        .collect()
+}
+
+/// ブロックリニア（GOB は 64 バイト × 8 行、ブロックは縦に `1 << h` 個の GOB）の画像で、行 `y` の `x` バイト目の
+/// 位置。GOB の中は、x の下位 4 ビット、y の下位 2 ビット、x の 4 ビット目、y の 2 ビット目、x の 5 ビット目の順。
+fn block_linear_offset(x: i64, y: i64, pitch: i64, h: u32) -> i64 {
+    let rows = 1_i64 << h;
+    let gobs = pitch / 64;
+    let (gob_row, y) = (y / 8, y % 8);
+    let in_gob =
+        (x & 0xf) | (y & 3) << 4 | (x >> 4 & 1) << 6 | (y >> 2 & 1) << 7 | (x >> 5 & 1) << 8;
+    ((gob_row / rows * gobs + x / 64) * rows + gob_row % rows) * 512 + in_gob
+}
+
+/// `zwp_linux_dmabuf_v1` を公開する。NVIDIA の Vulkan などは、これが無いと Wayland の表示先の形式を得られず、
+/// Blender のように Vulkan で描くアプリが起動できない。主デバイスには、最初の描画ノードを示す。描画ノードが
+/// 無い（GPU が無い）ときは公開しない。
+pub(super) fn dmabuf_state(dh: &DisplayHandle) -> Option<(DmabufState, DmabufGlobal)> {
+    use std::os::unix::fs::MetadataExt;
+    let mut nodes: Vec<_> = std::fs::read_dir("/dev/dri")
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("renderD"))
+        .collect();
+    nodes.sort_by_key(|e| e.file_name());
+    let node = nodes.first()?;
+    let device = node.metadata().ok()?.rdev();
+    let vendor = std::fs::read_to_string(
+        std::path::Path::new("/sys/class/drm")
+            .join(node.file_name())
+            .join("device/vendor"),
+    );
+    NVIDIA.store(
+        vendor.is_ok_and(|v| v.trim() == "0x10de"),
+        Ordering::Relaxed,
+    );
+    let feedback = DmabufFeedbackBuilder::new(device, dmabuf_formats())
+        .build()
+        .ok()?;
+    let mut state = DmabufState::new();
+    let global = state.create_global_with_default_feedback::<State>(dh, &feedback);
+    Some((state, global))
+}
+
+/// dmabuf の画像を `at` の位置に重ねる。GPU が書き込み中の内容を読むので、読む間は同期を取る。
+fn blend_dmabuf(canvas: &mut Canvas, dmabuf: &Dmabuf, at: Point<i32, Logical>) {
+    let swapped = match dmabuf.format().code {
+        Fourcc::Argb8888 | Fourcc::Xrgb8888 => false,
+        Fourcc::Abgr8888 | Fourcc::Xbgr8888 => true,
+        _ => return,
+    };
+    let opaque = matches!(dmabuf.format().code, Fourcc::Xrgb8888 | Fourcc::Xbgr8888);
+    let Some(stride) = dmabuf.strides().next() else {
+        return;
+    };
+    let Ok(mapping) = dmabuf.map_plane(0, DmabufMappingMode::READ) else {
+        return;
+    };
+    let size = dmabuf.size();
+    let layout = Layout {
+        width: size.w.max(0) as i64,
+        height: size.h.max(0) as i64,
+        stride: i64::from(stride),
+        // `map_plane` が、平面の始まりから写像している。
+        offset: 0,
+        opaque,
+        swapped,
+        block: block_height(dmabuf.format().modifier),
+    };
+    let _ = dmabuf.sync_plane(0, DmabufSyncFlags::START | DmabufSyncFlags::READ);
+    // SAFETY: `map_plane` が `length` バイトを、`mapping` が生きている間だけ写像している。
+    let mapped =
+        unsafe { std::slice::from_raw_parts(mapping.ptr().cast::<u8>(), mapping.length()) };
+    // GPU のメモリは、画素ごとに読むと遅く（4 MB で数秒かかり、コンポジタのスレッドが止まる）、一括で読んでから処理する。
+    let bytes = mapped.to_vec();
+    let _ = dmabuf.sync_plane(0, DmabufSyncFlags::END | DmabufSyncFlags::READ);
+    blend_layout(canvas, &bytes, layout, at);
+}
+
+/// 4 バイトの画素の並び。
+struct Layout {
+    width: i64,
+    height: i64,
+    stride: i64,
+    offset: i64,
+    /// 透明度の無い形式（X を含む）。
+    opaque: bool,
+    /// バイト順が R, G, B, A（既定は B, G, R, A）。
+    swapped: bool,
+    /// NVIDIA のブロックリニアのとき、ブロックの高さの対数（[`block_linear_offset`]）。
+    block: Option<u32>,
 }
 
 /// 共有メモリの画像を `at` の位置に重ねる（source over）。対応する形式は ARGB8888 と XRGB8888。
@@ -225,12 +367,28 @@ fn blend(canvas: &mut Canvas, bytes: &[u8], info: shm::BufferData, at: Point<i32
         wl_shm::Format::Xrgb8888 => true,
         _ => return,
     };
-    let (width, height, stride, offset) = (
-        info.width.max(0) as i64,
-        info.height.max(0) as i64,
-        info.stride.max(0) as i64,
-        info.offset.max(0) as i64,
-    );
+    let layout = Layout {
+        width: info.width.max(0) as i64,
+        height: info.height.max(0) as i64,
+        stride: info.stride.max(0) as i64,
+        offset: info.offset.max(0) as i64,
+        opaque,
+        swapped: false,
+        block: None,
+    };
+    blend_layout(canvas, bytes, layout, at);
+}
+
+fn blend_layout(canvas: &mut Canvas, bytes: &[u8], layout: Layout, at: Point<i32, Logical>) {
+    let Layout {
+        width,
+        height,
+        stride,
+        offset,
+        opaque,
+        swapped,
+        block,
+    } = layout;
     for y in 0..height {
         let cy = i64::from(at.y) + y;
         if cy < 0 || cy >= i64::from(canvas.height) {
@@ -242,13 +400,17 @@ fn blend(canvas: &mut Canvas, bytes: &[u8], info: shm::BufferData, at: Point<i32
             if cx < 0 || cx >= i64::from(canvas.width) {
                 continue;
             }
-            let src = (row + x * 4) as usize;
+            let src = match block {
+                Some(h) => offset + block_linear_offset(x * 4, y, stride, h),
+                None => row + x * 4,
+            } as usize;
             let Some(&[b, g, r, a]) = bytes
                 .get(src..src + 4)
                 .map(|s| <&[u8; 4]>::try_from(s).unwrap())
             else {
                 return;
             };
+            let (r, b) = if swapped { (b, r) } else { (r, b) };
             let a = if opaque { 255 } else { a };
             let dst = ((cy * i64::from(canvas.width) + cx) * 4) as usize;
             let d = &mut canvas.rgba[dst..dst + 4];
@@ -263,6 +425,25 @@ fn blend(canvas: &mut Canvas, bytes: &[u8], info: shm::BufferData, at: Point<i32
         }
     }
 }
+
+impl DmabufHandler for State {
+    fn dmabuf_state(&mut self) -> &mut DmabufState {
+        // グローバルを作らなかった（描画ノードが無い）ときは、クライアントがこの要求を送れない。
+        &mut self.dmabuf.as_mut().expect("the dmabuf global exists").0
+    }
+
+    fn dmabuf_imported(&mut self, _: &DmabufGlobal, dmabuf: Dmabuf, notifier: ImportNotifier) {
+        // 取り込みは、描画のたびに CPU で読む（[`blend_dmabuf`]）ので、ここでは読める形かだけを確かめる。
+        if dmabuf.num_planes() == 1 && dmabuf_formats().contains(&dmabuf.format()) {
+            // クライアントが既に切断していれば失敗するが、見せる相手がいないので何もしない。
+            let _ = notifier.successful::<State>();
+        } else {
+            notifier.failed();
+        }
+    }
+}
+
+smithay::delegate_dmabuf!(State);
 
 #[cfg(test)]
 mod tests {
@@ -284,6 +465,43 @@ mod tests {
             stride: width * 4,
             format,
         }
+    }
+
+    /// R, G, B, A の順の画素（ABGR8888 と XBGR8888）は、赤と青を入れ替えて RGBA にする。
+    #[test]
+    fn swapped_pixels_are_reordered() {
+        let mut c = canvas(1, 1);
+        let layout = Layout {
+            width: 1,
+            height: 1,
+            stride: 4,
+            offset: 0,
+            opaque: false,
+            swapped: true,
+            block: None,
+        };
+        blend_layout(&mut c, &[10, 20, 30, 255], layout, (0, 0).into());
+        assert_eq!(c.rgba, [10, 20, 30, 255]);
+    }
+
+    /// ブロックリニアの位置は、GOB（64 バイト × 8 行）の中で重ならず、ブロックの高さの分だけ縦に並ぶ。
+    #[test]
+    fn block_linear_offsets_cover_the_surface_once() {
+        // 幅 128 バイト（GOB 2 つ）、高さ 32 行、ブロックは 2 GOB。
+        let mut seen = std::collections::HashSet::new();
+        for y in 0..32 {
+            for x in 0..128 {
+                assert!(seen.insert(block_linear_offset(x, y, 128, 1)));
+            }
+        }
+        assert_eq!(seen.len(), 128 * 32);
+        assert_eq!(seen.iter().max(), Some(&(128 * 32 - 1)));
+        // 同じ GOB の行は 16 バイトずつ、次の GOB 行は 512 バイト先に並ぶ。
+        assert_eq!(block_linear_offset(0, 1, 128, 1), 16);
+        assert_eq!(block_linear_offset(0, 8, 128, 1), 512);
+        // ブロックを越えると、右の GOB（ブロックの高さ 2 × 512 バイト先）に移る。
+        assert_eq!(block_linear_offset(64, 0, 128, 1), 1024);
+        assert_eq!(block_linear_offset(0, 16, 128, 1), 2048);
     }
 
     /// 共有メモリの BGRA を RGBA にし、範囲の外は切り落とす。透明度の無い形式は不透明にする。
