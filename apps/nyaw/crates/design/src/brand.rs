@@ -2,7 +2,7 @@
 //! 当てはめたもの。セットアップウィザードの最初の画面だけが使う。設定や [`Theme::current`] には関わらないので、
 //! 使う画面が [`Theme::branded`] を引いて部品に渡し、通常のテーマとの間は [`Theme::blend`] でつなぐ。
 //!
-//! 値は `apps/web/src/styles.css` の写し（役割の割り当ても同じ）。サイトの色を変えたら合わせる。tokens.json に
+//! 値は `apps/web/src/styles.css` の `[data-brand]` の写し（役割の割り当ても同じ）。サイトの色を変えたら合わせる。tokens.json に
 //! 置かないのは、アプリの 12 段のスケールではなく、コントラストの検査も受けないため。
 
 use crate::{Mode, Theme, components::mix};

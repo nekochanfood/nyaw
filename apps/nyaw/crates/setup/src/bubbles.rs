@@ -13,7 +13,7 @@ use std::{
 };
 
 use design::animation::Motion as Ease;
-use design::{IntroWatch, Motion, drive};
+use design::{IntroWatch, drive};
 use gpui::{
     App, Bounds, ContentMask, DispatchPhase, IntoElement, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderOnce, Window, canvas, fill,
@@ -82,7 +82,7 @@ fn order(b: &Bubble) -> u32 {
 /// イントロを始めてから、全部の丸が入り終えるまでの時間。
 pub(crate) fn entrance() -> Duration {
     let last = BUBBLES.len() as u32 - 1;
-    STAGGER * last
+    design::animation::scaled_duration(STAGGER) * last
         + Duration::from_millis(Ease::Gather.duration_ms().max(Ease::Orbit.duration_ms()))
 }
 
@@ -178,7 +178,8 @@ impl Layer {
         let spin = if still { 0.0 } else { self.spin(now) };
         let pointer = self
             .pointer
-            .filter(|_| self.ready)
+            // 動きを止めている間は、ポインタに押されて丸が動くこともない。
+            .filter(|_| self.ready && !design::animation::reduced())
             .map(|p| self.to_layer(p, spin));
         let moving = field::step(&mut self.bodies, pointer, dt);
 
@@ -190,8 +191,8 @@ impl Layer {
                 let progress = |motion: Ease| {
                     let waited = entered
                         .unwrap_or_default()
-                        .saturating_sub(STAGGER * order(b));
-                    let p = waited.as_secs_f32() * 1000.0 / motion.duration_ms() as f32;
+                        .saturating_sub(design::animation::scaled_duration(STAGGER) * order(b));
+                    let p = motion.progress(waited);
                     motion.ease(p.min(1.0))
                 };
                 let far = TRAVEL * u * (1.0 - progress(Ease::Gather)) / from_center(b);
@@ -207,8 +208,9 @@ impl Layer {
     }
 
     /// 描く範囲の位置 `at` を押した。そこから波が広がって、丸が少し押される。
+    /// 動きを止めている間は、波を起こさない。
     fn press(&mut self, at: (f32, f32), now: Instant) {
-        if !self.ready {
+        if !self.ready || design::animation::reduced() {
             return;
         }
         let from = self.to_layer(at, self.spin(now));
@@ -249,7 +251,7 @@ impl RenderOnce for Bubbles {
             |_, _, _| (),
             move |bounds: Bounds<Pixels>, _, window, cx| {
                 // 動きのないとき（テスト）は、置き場所で止める
-                let still = !cx.has_global::<Motion>();
+                let still = !drive::animated(cx);
                 let now = drive::now();
                 let entered = start
                     .filter(|&at| at <= now)
@@ -396,6 +398,20 @@ mod tests {
                 assert!((a.0 - s.0).hypot(a.1 - s.1) < 0.5, "{a:?} {s:?}");
             }
         }
+    }
+
+    /// 動きを止めている間は、押しても波は起きない。
+    #[test]
+    fn reduced_motion_stops_the_wave() {
+        let t0 = Instant::now();
+        let mut layer = Layer::new(t0, 1.0);
+        layer.advance(AREA, t0, Some(entrance()), true, false);
+        design::animation::set_reduced(true);
+        layer.press((100.0, 100.0), t0);
+        assert!(layer.waves.is_empty());
+        design::animation::set_reduced(false);
+        layer.press((100.0, 100.0), t0);
+        assert_eq!(layer.waves.len(), BUBBLES.len());
     }
 
     /// 丸のイントロの間と、画面が許さない間は、押しても波は起きない。

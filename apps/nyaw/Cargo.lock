@@ -5221,6 +5221,7 @@ dependencies = [
 name = "requests"
 version = "2026.0.5-dev.0"
 dependencies = [
+ "animation",
  "gpui",
  "image",
 ]
@@ -5412,6 +5413,7 @@ version = "2026.0.5-dev.0"
 dependencies = [
  "beam",
  "dashboard",
+ "design",
  "gpui",
  "guide",
  "identity",

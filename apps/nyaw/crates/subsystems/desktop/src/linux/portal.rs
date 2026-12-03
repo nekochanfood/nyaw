@@ -549,6 +549,11 @@ struct Notify<'a> {
     size: (i32, i32),
 }
 
+/// ノッチ数（上・右が正）を、ポータルの軸ごとのステップ数にする。ポータルの軸は下・右が正。
+fn axis_steps(vertical: i32, horizontal: i32) -> [(Axis, i32); 2] {
+    [(Axis::Vertical, -vertical), (Axis::Horizontal, horizontal)]
+}
+
 /// evdev のボタン番号（linux/input-event-codes.h）。
 pub(super) fn evdev_button(button: Button) -> i32 {
     match button {
@@ -587,8 +592,7 @@ impl Inject for Notify<'_> {
     }
 
     fn wheel(&mut self, vertical: i32, horizontal: i32) -> Result<(), Error> {
-        // ポータルの軸は下・右が正。
-        for (axis, steps) in [(Axis::Vertical, -vertical), (Axis::Horizontal, horizontal)] {
+        for (axis, steps) in axis_steps(vertical, horizontal) {
             if steps != 0 {
                 pollster::block_on(self.portal.notify_pointer_axis_discrete(
                     self.session,
@@ -629,5 +633,16 @@ mod tests {
     fn key_states_follow_the_press() {
         assert!(matches!(key_state(true), KeyState::Pressed));
         assert!(matches!(key_state(false), KeyState::Released));
+    }
+
+    #[test]
+    fn the_portal_axes_are_positive_down_and_right() {
+        let steps = |v, h| axis_steps(v, h).map(|(_, n)| n);
+        assert_eq!(steps(1, 0), [-1, 0]);
+        assert_eq!(steps(-2, 3), [2, 3]);
+        assert!(matches!(
+            axis_steps(0, 0),
+            [(Axis::Vertical, 0), (Axis::Horizontal, 0)]
+        ));
     }
 }

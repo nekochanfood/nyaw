@@ -94,7 +94,7 @@ impl Overlay {
             return Ok(());
         }
         // ナビゲーションバーは持ち主の出入りに乗る（place_nav_bars）。
-        let entering = !p.surface.has_texture() && p.animated && p.nav_bar_of.is_none();
+        let entering = !p.surface.has_texture() && p.animates() && p.nav_bar_of.is_none();
         // 隠したまま最初の描画が届いたら、出し直すまで見せない。
         if !p.surface.has_texture() && p.hidden {
             p.opacity = 0.0;
@@ -132,8 +132,12 @@ impl Overlay {
             p.surface.release(vr);
             Ok(())
         } else {
-            p.surface
-                .try_present(vr, p.opacity * p.awake * (1.0 - p.stand_in), p.dim, upload)
+            p.surface.try_present(
+                vr,
+                p.opacity * p.awake * (1.0 - p.stand_in) * p.portal_alpha,
+                p.dim,
+                upload,
+            )
         }
     }
 
@@ -143,6 +147,14 @@ impl Overlay {
             *last = now;
             let p = &mut self.panels[*id];
             p.opacity = v;
+            Self::present(vr, p, false);
+            !tween.is_done()
+        });
+        self.zooms.retain(|id, (from, tween, last)| {
+            let v = tween.advance((now - *last).as_secs_f32());
+            *last = now;
+            let p = &mut self.panels[*id];
+            p.zoom = *from + (1.0 - *from) * v;
             Self::present(vr, p, false);
             !tween.is_done()
         });
@@ -274,7 +286,7 @@ impl Overlay {
                 continue;
             }
             p.dim_to = to;
-            if p.animated && !p.closed {
+            if p.animates() && !p.closed {
                 // 戻るときも ease-out: 終わり際に急に明るくなると、子が消える瞬間と重なってちらつく。
                 let tween = Animation::new(
                     p.dim,
@@ -292,6 +304,8 @@ impl Overlay {
                 Self::present(vr, p, false);
             }
         }
+        // バーはポータルの進み具合（`portal_bar`）に従うので、先に進める（後だと 1 フレーム遅れ、始まりの 1 フレームだけバーが現れる）。
+        self.step_portals(vr, now);
         self.place_nav_bars(vr, now);
         self.place_layers(vr, &dragged);
         self.place_pointers(vr);
@@ -300,8 +314,30 @@ impl Overlay {
         self.place_corners(vr, now);
         self.follow_roots();
         for &id in &self.present {
+            // ポータルの対象でないもののうち、ナビゲーションバーとポップオーバーは、持ち主の見た目の動きに合わせる。
+            // 消える側は持ち主が元いた姿勢から、現れる側は実際の姿勢から、同じだけずらす（先に新しい所へ移らない）。
+            let q = &self.panels[id];
+            let owner = q
+                .nav_bar_of
+                .or(q.parent.filter(Parent::popover).map(|p| p.panel));
+            let inherited = owner
+                .and_then(|o| self.panels[o].portal_view)
+                .map(|(from, shift)| {
+                    let pose = from
+                        .filter(|_| q.nav_bar_of.is_none())
+                        .map(|f| f * q.offset);
+                    (pose, shift)
+                });
             let p = &mut self.panels[id];
-            p.surface.place(vr, p.pose, p.follow.as_ref());
+            match p.portal_view.or(inherited) {
+                // ポータル中は、ランタイムの追従に任せず見せる姿勢を置く。
+                Some((pose, shift)) => {
+                    let mut pose = pose.unwrap_or(p.pose);
+                    pose.position += shift;
+                    p.surface.place(vr, pose, None);
+                }
+                None => p.surface.place(vr, p.pose, p.follow.as_ref()),
+            }
         }
         self.place_veil(vr, now);
         events
@@ -318,6 +354,7 @@ impl Overlay {
         let to = if on { self.veil_opacity() } else { 0.0 };
         // 暗転している間（ダッシュボードが出ている間）は、ゲームへの入力も止める（設定で通せる）。
         let block = on && !self.pass_input;
+        let still = self.reduced_motion;
         let v = &mut self.veil;
         if v.blocked != block {
             v.blocked = block;
@@ -340,6 +377,12 @@ impl Overlay {
             let motion = if on { Motion::Enter } else { Motion::Exit };
             v.fade = Some((Animation::new(v.opacity, to, motion), now));
         }
+        // 動きを止めているときは、フェードせずに遷移先の濃さにする（途中で止めた場合も、その場で終わらせる）。
+        // 濃さが変わったこの tick だけ、幕へ送る。
+        let mut changed = still && v.fade.take().is_some();
+        if changed {
+            v.opacity = v.to;
+        }
         let Some(surface) = &mut v.surface else {
             return;
         };
@@ -349,6 +392,9 @@ impl Overlay {
             if tween.is_done() {
                 v.fade = None;
             }
+            changed = true;
+        }
+        if changed {
             surface.show(vr, v.opacity > 0.0, None, VEIL_SIZE);
             surface.present(vr, v.opacity, 0.0, false);
         }

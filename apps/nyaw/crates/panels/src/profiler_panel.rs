@@ -98,3 +98,6 @@ impl Render for ProfilerPanel {
         div().size_full().bg(rgb(0x17181c)).child(self.view.clone())
     }
 }
+
+#[cfg(test)]
+mod tests;

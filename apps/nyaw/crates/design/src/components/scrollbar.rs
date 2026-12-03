@@ -33,7 +33,7 @@ use gpui::{
 
 use super::{Fade, keep_drawing};
 use crate::animation::{Motion as Kind, Transition};
-use crate::{Motion, Theme, radius, scrollbar as spec};
+use crate::{Theme, radius, scrollbar as spec};
 
 /// 中身がこれだけ（px）引っ張られると、棒の押しつぶしが最大になる。
 const SQUASH_RANGE: f32 = 48.0;
@@ -471,7 +471,7 @@ impl RenderOnce for Elastic {
         // 子はホイールを中身より先に受け取る（スクロールする前の状態で見られる）。
         let on_wheel = Rc::new(
             move |e: &ScrollWheelEvent, window: &mut Window, cx: &mut App| {
-                if !cx.has_global::<Motion>() {
+                if !crate::drive::animated(cx) {
                     return;
                 }
                 let now = crate::drive::now();
@@ -633,7 +633,7 @@ impl RenderOnce for Scrollbars {
             shown: [false; 2],
         });
         let now = crate::drive::now();
-        let animated = cx.has_global::<Motion>();
+        let animated = crate::drive::animated(cx);
         let reads = AXES.map(|a| read(&handle, a));
         let pulled = pull
             .and_then(|p| cx.try_global::<Pulls>()?.0.get(p).copied())

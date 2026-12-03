@@ -73,7 +73,7 @@ export function NavDot() {
       ref={ref}
       aria-hidden
       data-nav-dot
-      className="pointer-events-none absolute bottom-1 left-0 h-1 w-1 scale-0 rounded-full bg-ctp-blue transition-[scale,opacity] duration-(--duration-normal) data-visible:scale-100 motion-reduce:transition-none"
+      className="pointer-events-none absolute bottom-1 left-0 h-1 w-1 scale-0 rounded-full bg-progress transition-[scale,opacity] duration-(--duration-normal) data-visible:scale-100 motion-reduce:transition-none"
     />
   );
 }

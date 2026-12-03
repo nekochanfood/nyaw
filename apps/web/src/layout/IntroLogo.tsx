@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { enterBubbles } from "@/bubbles/intro";
+import { finishBrand, SWEEP, sweepBrand } from "@/layout/brandWipe";
 import { Logo } from "@/layout/Logo";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { currentTheme, type Theme, useTheme } from "@/theme";
@@ -12,11 +13,6 @@ import { cx } from "@/ui/variants";
   別のページからランディングページへ移ってきたときは、置き場所が自分でイントロを再生する。
 */
 
-/**
- * 斜めの帯が動き出すフレーム（assets/animations/logo-full/build.mjs の SWEEP.from。introLogo.test.ts が確かめる）。
- * 背景の丸のイントロは、ここで始める（bubbles/bubbles.css）
- */
-export const SWEEP_FRAME = 64;
 /** フルロゴの viewBox の大きさ（assets/logos の SVG） */
 const VIEW_BOX = { w: 352.49, h: 150.19 };
 /** Lottie の合成の四辺にある余白（assets/animations/logo-full/build.mjs の MARGIN） */
@@ -89,7 +85,10 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
       new Promise((resolve) => {
         let swept = false;
         const watch = () => {
-          if (swept || anim.currentFrame < SWEEP_FRAME) return;
+          // 斜めの帯が動き出すフレーム（SWEEP.from）で、背景の丸のイントロを始める。地の色の塗り替えは、帯と同じ時間と
+          // 緩急で、フレームごとに進める
+          sweepBrand(anim.currentFrame);
+          if (swept || anim.currentFrame < SWEEP.from) return;
           swept = true;
           onSweep?.();
         };
@@ -97,6 +96,7 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
         const done = () => {
           anim.removeEventListener("enterFrame", watch);
           anim.removeEventListener("complete", done);
+          if ("brandWiping" in document.documentElement.dataset) finishBrand();
           node.dataset.introReady = "";
           resolve();
         };
@@ -164,6 +164,11 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
     current.current = logo;
     setAdopted(logo);
   }, []);
+
+  // 別のページから移ってきたときは、塗り替えを見せない。描く前に、はじめからブランドの色にする
+  useLayoutEffect(() => {
+    if (selfPlay) finishBrand();
+  }, [selfPlay]);
 
   useEffect(() => {
     let cancelled = false;

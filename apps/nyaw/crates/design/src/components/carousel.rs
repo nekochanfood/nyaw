@@ -15,7 +15,6 @@ use gpui::{
 };
 
 use super::keep_drawing;
-use crate::Motion;
 use crate::animation::{Motion as Kind, Transition};
 
 /// 動かすと決めるまでのマウスの動き（px）。タッチは UI 層が同じだけ待ってから送ってくる。
@@ -181,7 +180,7 @@ impl RenderOnce for Carousel {
             render,
             on_select,
         } = self;
-        let animated = cx.has_global::<Motion>();
+        let animated = crate::drive::animated(cx);
         let now = crate::drive::now();
         let step = shape.step.max(1.0);
         let state = window.use_keyed_state(id, cx, move |_, _| State {
@@ -231,7 +230,7 @@ impl RenderOnce for Carousel {
                     let release = {
                         let (st, on_select) = (state.clone(), on_select.clone());
                         move |window: &mut Window, cx: &mut App| {
-                            let animated = cx.has_global::<Motion>();
+                            let animated = crate::drive::animated(cx);
                             let now = crate::drive::now();
                             let settled = st.update(cx, |s, _| s.release(step, now, animated));
                             if let Some(i) = settled.filter(|&i| i != selected) {

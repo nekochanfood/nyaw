@@ -75,7 +75,7 @@ pub struct Look {
 pub struct Swipes(Rc<RefCell<State>>);
 
 fn progress(since: Instant, motion: Motion, now: Instant) -> f32 {
-    now.saturating_duration_since(since).as_secs_f32() * 1000.0 / motion.duration_ms() as f32
+    motion.progress(now.saturating_duration_since(since))
 }
 
 impl State {

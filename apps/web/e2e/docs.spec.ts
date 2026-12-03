@@ -204,12 +204,12 @@ test("色はサイトのテーマに従う", async ({ page }) => {
   // body は面を持たず、帯の色（html の背景）が見える
   expect(light.body).toBe("rgba(0, 0, 0, 0)");
   expect(light.callout).not.toBe("rgba(0, 0, 0, 0)");
-  // 本文の色は Catppuccin Latte の Text
+  // 本文の色はブランドのライトの neutral-text
   expect(light.text).toBe("rgb(76, 79, 105)");
   await page.getByRole("button", { name: "Toggle theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const dark = await colours();
-  // 本文の色は Catppuccin Frappé の Text。コードと Callout の色も切り替わる
+  // 本文の色はブランドのダークの neutral-text。コードと Callout の色も切り替わる
   expect(dark.text).toBe("rgb(198, 208, 245)");
   expect(dark.code).not.toBe(light.code);
   expect(dark.callout).not.toBe(light.callout);
@@ -502,7 +502,7 @@ test("左の目次は、帯と本文の中間の色の面にする", async ({ pa
   test.skip(isMobile, "左の目次は広い画面だけに出る");
   await gotoStill(page, "/en/docs");
   const list = await openPageList(page, isMobile);
-  // Catppuccin の Mantle（ライトは Latte、ダークは Frappé）
+  // ブランドのテーマの panel（帯と本文のカードの中間）
   await expect(list).toHaveCSS("background-color", "rgb(230, 233, 239)");
   await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
   await expect(list).toHaveCSS("background-color", "rgb(41, 44, 60)");

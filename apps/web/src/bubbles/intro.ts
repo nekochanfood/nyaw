@@ -1,6 +1,9 @@
+import { resetBrand } from "@/layout/brandWipe";
+
 /*
   丸のイントロの状態。サーバーの HTML にある丸を、ハイドレーションを待たずに <html> の属性で直接動かす
   （bubbles.css）。ロゴの再生中に React の状態を変えると、ハイドレーションが割り込んで再生がカクつくことがある。
+  - data-brand-in: あれば、地の色の塗り替えを終えている（layout/brandWipe.ts。styles.css の .brand-wipe）
   - data-bubbles-in: あれば、丸はイントロを始めている（始め終えている）
   - data-bubbles-ccw: あれば、回転（イントロの回り込みと、常時の回転）は反時計回り。向きは丸を出すたびに
     ランダムに決める
@@ -16,10 +19,14 @@ export const bubblesEntered = () => "bubblesIn" in document.documentElement.data
 
 /**
  * 丸のイントロを始める。返す Promise は、全部の丸が入り終えたら解決する（丸がないときや、動きを減らす設定の
- * ときはすぐ）。何度呼んでもよく、始めた後に呼ぶと、残りの動きを待つ
+ * ときはすぐ）。何度呼んでもよく、始めた後に呼ぶと、残りの動きを待つ。
+ * 丸は、地の色の塗り替え（layout/brandWipe.ts）でブランドの色になった側にだけ見える。ロゴが塗り替えを進めていない
+ * （ロゴを出さない、動きを減らす設定）ときは、はじめからブランドの色にする
  */
 export function enterBubbles() {
-  document.documentElement.dataset.bubblesIn = "";
+  const root = document.documentElement;
+  root.dataset.bubblesIn = "";
+  if (!("brandWiping" in root.dataset)) root.dataset.brandIn = "";
   // 丸に掛かる動きはイントロのトランジションだけ（常時の回転は層に掛ける）
   const moving = [...document.querySelectorAll(".bubble")].flatMap((el) => el.getAnimations());
   return Promise.allSettled(moving.map((animation) => animation.finished));
@@ -27,6 +34,7 @@ export function enterBubbles() {
 
 /** 次に丸を出すときに、イントロからやり直す。回転の向きも決め直す */
 export function resetBubbles() {
+  resetBrand();
   delete document.documentElement.dataset.bubblesIn;
   document.documentElement.toggleAttribute("data-bubbles-ccw", Math.random() < 0.5);
 }

@@ -80,7 +80,7 @@ impl Render for NavBar {
             0.0
         };
         // 展開・収縮ともに ease-in-out で遷移する。
-        let animated = cx.has_global::<design::Motion>();
+        let animated = design::drive::animated(cx);
         self.open
             .go(to, design::animation::Motion::Morph, now, animated);
         let (open, moving) = self.open.at(now);

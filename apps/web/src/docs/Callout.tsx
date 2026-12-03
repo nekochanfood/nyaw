@@ -5,16 +5,16 @@ import { Warning } from "@phosphor-icons/react/dist/csr/Warning";
 import { XCircle } from "@phosphor-icons/react/dist/csr/XCircle";
 import type { CSSProperties, ReactNode } from "react";
 
-const INFO = { Icon: Info, color: "var(--ctp-blue)" };
-const WARNING = { Icon: Warning, color: "var(--ctp-yellow)" };
+const INFO = { Icon: Info, color: "var(--progress)" };
+const WARNING = { Icon: Warning, color: "var(--warning)" };
 
 const TYPES = {
   info: INFO,
   warn: WARNING,
   warning: WARNING,
-  error: { Icon: XCircle, color: "var(--ctp-red)" },
-  success: { Icon: CheckCircle, color: "var(--ctp-green)" },
-  idea: { Icon: Lightbulb, color: "var(--ctp-peach)" },
+  error: { Icon: XCircle, color: "var(--danger)" },
+  success: { Icon: CheckCircle, color: "var(--success)" },
+  idea: { Icon: Lightbulb, color: "var(--idea)" },
 };
 
 /**

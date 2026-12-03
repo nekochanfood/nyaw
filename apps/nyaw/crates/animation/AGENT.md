@@ -13,6 +13,7 @@ GPUI や UI 部品、デザインシステムのコード実装に依存しな�
 - **イージングと継続時間 (`Motion`)**: `durations.json` の `duration-ms` に基づく所要時間と、各種イージング曲線（Ease-in, Ease-out, Ease-in-out, Morph 等）の数学的定義。
 - **フレーム更新型アニメーション (`Animation`)**: 毎フレームの経過時間を加算して状態を進め、現在値（0.0〜1.0）および完了判定を提供する。
 - **時刻参照型アニメーション (`Transition`)**: 開始時刻と現在時刻から直接補間値を算出するステートレスな遷移モデル。
+- **動きを止める設定 (`set_reduced` / `reduced`)**: スレッド単位の値。真の間、`Motion::duration_ms` と `scaled` が 0 を返し、`Animation`・`Transition`・`Pair` は始めた時点で終わった状態になる。動きの長さは必ずこのクレートから受け取る（`Motion::duration_ms`、`Motion::progress`、`progress`、`scaled`、`lag`）。長さを定数で持って自分で割ると、設定を無視する（`tests/boundaries.rs` が、長さを自分で割る書き方、`Transition::go` への `true` の直書き、部品での `Motion` の直接判定を検出する）。値の設定はフレームループのスレッドで、設定に合わせて行う（`design::drive::set_reduced`、`Overlay::set_reduced_motion`）。
 - **スライド遷移 (`Pair` / `Slide`)**: ボタンやパネル要素の入退出に伴う相対スライドアニメーションの計算。
 
 ## 主な公開 API
@@ -34,5 +35,7 @@ Transition::{
     at,           // 指定時刻における補間値の取得
 };
 Pair;             // 2要素間のスライド補間
+set_reduced; reduced; // 動きを止める設定（スレッド単位）
+scaled; progress; lag; // 設定を反映した長さ・進行度・遅れ
 Slide;            // スライド方向および移動量の定義
 ```

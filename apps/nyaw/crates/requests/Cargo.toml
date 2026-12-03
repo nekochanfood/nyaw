@@ -6,6 +6,7 @@ license.workspace = true
 
 # 部品からフレームループへの依頼（描き直し、効果音、ツールチップ、リンクを開く処理、画像の解放）。見た目と素材は持たない。
 [dependencies]
+animation.workspace = true
 gpui.workspace = true
 
 [dev-dependencies]
