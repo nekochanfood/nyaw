@@ -197,6 +197,11 @@ impl Mirror {
         if !self.hidden_for_close {
             self.hidden_for_close = true;
             commands(self.panel, [PanelCommand::Hide(true)], cx);
+            // ボタンも、パネルと同じくすぐ消す（出し直されたら戻す）。
+            if let Some(dashboard) = &self.dashboard {
+                let panel = self.panel;
+                let _ = dashboard.update(cx, |d, cx| d.hold_stream(panel, cx));
+            }
         }
         self.close_generation += 1;
         let generation = self.close_generation;
@@ -219,6 +224,10 @@ impl Mirror {
         self.minimized = None;
         if std::mem::take(&mut self.hidden_for_close) {
             commands(self.panel, [PanelCommand::Hide(false)], cx);
+            if let Some(dashboard) = &self.dashboard {
+                let panel = self.panel;
+                let _ = dashboard.update(cx, |d, cx| d.release_stream(panel, cx));
+            }
         }
         forget_expected(self.panel, cx);
         self.source = Some(source.clone());

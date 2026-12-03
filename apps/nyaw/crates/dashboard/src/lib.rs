@@ -197,6 +197,8 @@ pub struct Dashboard {
     debug: Summon,
     /// ダッシュボードで開いた配信（画面・ウィンドウ）。押下でドッキングし、他を選択すると閉じずに非表示になる。
     streams: Vec<Stream>,
+    /// ウィンドウが閉じて、再び開くのを待つ間だけバーから外している配信と、もとの位置（[`Self::hold_stream`]）。
+    held: Vec<(usize, Stream)>,
     /// 開いているメニューのポップオーバー（[`Menu`]）。
     menu: Option<PanelId>,
     /// 開いた画面（画面種別ごとに 1 つ。取り外して独立させたものも含む。閉じたものは [`Self::page_panel`] で除外される）。
