@@ -191,7 +191,7 @@ impl Layer {
                     let waited = entered
                         .unwrap_or_default()
                         .saturating_sub(STAGGER * order(b));
-                    let p = waited.as_secs_f32() * 1000.0 / motion.duration_ms() as f32;
+                    let p = motion.progress(waited);
                     motion.ease(p.min(1.0))
                 };
                 let far = TRAVEL * u * (1.0 - progress(Ease::Gather)) / from_center(b);

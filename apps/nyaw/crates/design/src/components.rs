@@ -63,8 +63,8 @@ impl Fade {
         let Some(start) = self.start else {
             return (self.to, false);
         };
-        let t = now.saturating_duration_since(start).as_secs_f32() * 1000.0
-            / duration_ms::NORMAL as f32;
+        let t =
+            crate::animation::progress(now.saturating_duration_since(start), duration_ms::NORMAL);
         if t >= 1.0 {
             return (self.to, false);
         }
@@ -104,7 +104,10 @@ struct State {
 /// 波紋の `elapsed_ms` 時点の（半径, 不透明度 0..=255）。`reach` は起点から最遠の角までの距離。完了していれば `None`。
 /// 半径は ease-out で拡大し、不透明度は線形に減衰する。
 fn ripple_frame(elapsed_ms: f32, reach: f32) -> Option<(f32, u8)> {
-    let t = elapsed_ms / duration_ms::SLOW as f32;
+    let t = crate::animation::progress(
+        std::time::Duration::from_secs_f32(elapsed_ms / 1000.0),
+        duration_ms::SLOW,
+    );
     if !(0.0..1.0).contains(&t) {
         return None;
     }

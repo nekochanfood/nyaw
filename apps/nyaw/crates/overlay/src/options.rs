@@ -16,6 +16,8 @@ impl Overlay {
     /// 動きを止める（全体設定 `design.reduce_motion`）。全パネルのイン・アウトやグライド、暗転の幕のフェード、マグネットの
     /// 行き過ぎる動きとはまる所の見本のフェードをやめ、動いている途中のものは最終状態にする。パネルごとの [`Self::set_animated`] とは独立で、解除すると各パネルの `animated` に戻る。
     pub fn set_reduced_motion(&mut self, vr: &mut dyn VrBackend, on: bool) {
+        // 長さを `animation` から受け取る動きも止める（フレームループのスレッドの値。どちらから設定しても同じ）。
+        animation::set_reduced(on);
         if self.reduced_motion == on {
             return;
         }
