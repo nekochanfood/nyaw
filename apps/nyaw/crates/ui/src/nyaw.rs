@@ -31,6 +31,8 @@ impl Shell for Nyaw {
         let preferences = preferences::get(cx);
         // 文字サイズと太字化は GPUI 側（スレッド単位）に保持する。不整合があれば、設定未変更でも同期する。
         design::font::set_text(preferences.text_scale, preferences.bold_text, cx);
+        // 動きを止める設定も GPUI 側（グローバル）に保持する。部品の遷移は `design::drive::animated` が参照する。
+        design::drive::set_reduced(preferences.reduce_motion, cx);
         if !changed {
             return false;
         }
@@ -47,6 +49,10 @@ impl Shell for Nyaw {
         design::Theme::set_accent(accent.unwrap_or_default(), cx);
         i18n::set_current(cx, preferences.language);
         true
+    }
+
+    fn reduced_motion(&self, cx: &App) -> bool {
+        preferences::get(cx).reduce_motion
     }
 
     fn tooltips_shown(&self, cx: &App) -> bool {

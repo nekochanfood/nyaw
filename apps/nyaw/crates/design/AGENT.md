@@ -88,3 +88,7 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 
 - **単体・統合テスト**: テーマ補間計算（`accent::tests`）、テキストレイアウト（`tests/text.rs`）、カルーセル挙動（`tests/carousel.rs`）、Markdown 解析（`tests/markdown.rs`）を網羅する。
 - **実描画検証**: `cargo test -p ui --test gpu -- --ignored look` を通じて、各種テーマやパーソナルカラーを適用したコンポーネントの描画結果画像（`target/tmp/look-*.bmp`）を出力し、視覚的な整合性を確認する。
+
+## 動きを減らす設定
+
+部品の遷移を動かすかは `drive::animated(cx)` で判定する。`Motion` があり、設定 `reduce_motion`（`drive::set_reduced`）が無効のときだけ動かす。偽なら `Transition::go` は即座に終わり、`keep_drawing_decor` は描き直しを頼まない。部品は遷移の可否を `cx.has_global::<Motion>()` で直接判定しない（再描画の要求の窓口としての `Motion` の参照は除く）。

@@ -290,7 +290,7 @@ impl Screen {
         };
         let expand = self
             .expanding
-            .look(id, expanded, now, cx.has_global::<design::Motion>());
+            .look(id, expanded, now, design::drive::animated(cx));
         let open = expand
             .open
             .then(|| self.open_app_button(theme, n, cx))

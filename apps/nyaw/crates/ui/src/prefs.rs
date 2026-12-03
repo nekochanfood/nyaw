@@ -297,9 +297,9 @@ fn text_sample(theme: &Theme, zoom: f32, cx: &App) -> Div {
         )
 }
 
-/// アクセシビリティ: 上にテキストサンプル（`a11y-preview` コンテナ内に `a11y-sample`）、下に 3 つの対等な項目。テキストサイズ
+/// アクセシビリティ: 上にテキストサンプル（`a11y-preview` コンテナ内に `a11y-sample`）、下に 4 つの対等な項目。テキストサイズ
 /// （`setting-text-size`）は操作時に即座に反映する。UI スケール（`setting-ui-scale`）は確定時にパネル自体のサイズが変わるため、
-/// 操作中はサンプルのみを拡縮して表示し、解放時に確定する。太字（`setting-bold-text`）はスイッチ。
+/// 操作中はサンプルのみを拡縮して表示し、解放時に確定する。太字（`setting-bold-text`）と動きを減らす（`setting-reduce-motion`）はスイッチ。
 /// 倍率は刻み（[`SCALE_STEP`]）にスナップする。操作中の値はこの部品が内部に保持する（呼び出し側に状態は不要）。
 pub fn accessibility(window: &mut Window, cx: &mut App) -> Div {
     let theme = Theme::current(cx);
@@ -382,6 +382,15 @@ pub fn accessibility(window: &mut Window, cx: &mut App) -> Div {
     )
     .on_click(move |_, _, cx| preferences::set(Preference::BoldText(!saved.bold_text), cx));
 
+    let reduce_motion = components::switch_item(
+        &theme,
+        "setting-reduce-motion",
+        &icons::WAVE_SINE,
+        i18n::t(cx, "accessibility.reduce_motion"),
+        saved.reduce_motion,
+    )
+    .on_click(move |_, _, cx| preferences::set(Preference::ReduceMotion(!saved.reduce_motion), cx));
+
     div()
         .flex()
         .flex_col()
@@ -399,7 +408,10 @@ pub fn accessibility(window: &mut Window, cx: &mut App) -> Div {
                 .overflow_hidden()
                 .child(text_sample(&theme, ui / now.ui_scale, cx)),
         )
-        .child(components::list(&theme, [text, ui_scale, bold]))
+        .child(components::list(
+            &theme,
+            [text, ui_scale, bold, reduce_motion],
+        ))
 }
 
 /// キーボードプレビューコンテナの高さ（px）。設定画面幅ではフルサイズは幅一杯、他の種類は高さ一杯に収まる。

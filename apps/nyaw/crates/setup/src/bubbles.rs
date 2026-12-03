@@ -13,7 +13,7 @@ use std::{
 };
 
 use design::animation::Motion as Ease;
-use design::{IntroWatch, Motion, drive};
+use design::{IntroWatch, drive};
 use gpui::{
     App, Bounds, ContentMask, DispatchPhase, IntoElement, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderOnce, Window, canvas, fill,
@@ -249,7 +249,7 @@ impl RenderOnce for Bubbles {
             |_, _, _| (),
             move |bounds: Bounds<Pixels>, _, window, cx| {
                 // 動きのないとき（テスト）は、置き場所で止める
-                let still = !cx.has_global::<Motion>();
+                let still = !drive::animated(cx);
                 let now = drive::now();
                 let entered = start
                     .filter(|&at| at <= now)

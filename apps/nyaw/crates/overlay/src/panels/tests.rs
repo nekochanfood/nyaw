@@ -294,3 +294,41 @@ fn a_fade_only_panel_keeps_its_size_and_place_while_it_fades() {
     );
     assert_eq!(p.displayed_size(), size);
 }
+
+/// 動きを止める設定は、動いている途中のものを最終状態にし、新しいパネルにも効く。解除すると各パネルの `animated` に戻る。
+#[test]
+fn reduced_motion_ends_a_running_fade_and_covers_new_panels() {
+    let (mut vr, mut ov) = with_slot_child();
+    ov.set_animated(&mut vr.backend, 1, true);
+    ov.submit(&mut vr.backend, 1, 1, 1, &[200, 100, 50, 255]);
+    ov.panels[1].opacity = 1.0;
+    ov.animations.clear();
+    ov.set_fade_only(1, true);
+    ov.set_hidden(&mut vr.backend, 1, true);
+    advance(&mut ov, &mut vr, 0.05);
+    assert!(ov.panel(1).opacity > 0.0, "フェードの途中");
+
+    ov.set_reduced_motion(&mut vr.backend, true);
+    assert_eq!(ov.panel(1).opacity, 0.0, "最終状態");
+    assert!(!ov.panel(1).animates());
+    let added = ov
+        .add_panel(
+            &mut vr.backend,
+            "added",
+            Pose::IDENTITY,
+            Vec2::ONE,
+            (100, 100),
+        )
+        .unwrap();
+    assert!(!ov.panel(added).animates(), "新しいパネルも動かさない");
+
+    ov.set_reduced_motion(&mut vr.backend, false);
+    assert!(ov.panel(1).animates() && ov.panel(added).animates());
+    ov.set_animated(&mut vr.backend, added, false);
+    ov.set_reduced_motion(&mut vr.backend, true);
+    ov.set_reduced_motion(&mut vr.backend, false);
+    assert!(
+        !ov.panel(added).animates(),
+        "個別に無効にしたものは戻らない"
+    );
+}

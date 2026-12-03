@@ -27,6 +27,32 @@ pub struct Motion {
 
 impl gpui::Global for Motion {}
 
+/// 動きを止める設定（`design.reduce_motion`）。[`animated`] が参照する。
+#[derive(Default)]
+struct Reduced(bool);
+
+impl gpui::Global for Reduced {}
+
+/// 動きを止める設定を反映する。変わったときは全ウィンドウを描き直し、`true` を返す。
+pub fn set_reduced(on: bool, cx: &mut App) -> bool {
+    if reduced(cx) == on {
+        return false;
+    }
+    cx.set_global(Reduced(on));
+    cx.refresh_windows();
+    true
+}
+
+/// 動きを止める設定が有効か。
+pub fn reduced(cx: &App) -> bool {
+    cx.try_global::<Reduced>().is_some_and(|r| r.0)
+}
+
+/// 部品の遷移を動かすか。[`Motion`] があり、動きを止める設定（[`set_reduced`]）が無効のときだけ動かす。偽なら遷移は即座に終わる。
+pub fn animated(cx: &App) -> bool {
+    cx.has_global::<Motion>() && !reduced(cx)
+}
+
 thread_local! {
     static SKEW: Cell<Duration> = const { Cell::new(Duration::ZERO) };
     static HELD: Cell<Option<Instant>> = const { Cell::new(None) };
@@ -107,6 +133,10 @@ pub fn keep_drawing(window: &mut Window, cx: &mut App) {
 
 /// 装飾のくり返し（スピナーなど）の描き直し。頻度に上限がある（[`DECOR_INTERVAL`]）。
 pub fn keep_drawing_decor(window: &mut Window, cx: &mut App) {
+    // 動きを止めているときは、くり返しの装飾は描き直さない（その場の見た目のまま止まる）。
+    if reduced(cx) {
+        return;
+    }
     request(window, cx, |frame| frame + DECOR_INTERVAL);
 }
 
@@ -247,5 +277,50 @@ mod tests {
     #[gpui::test]
     fn without_a_frame_loop_gpui_draws_the_next_frame(cx: &mut TestAppContext) {
         assert!(next_frame_callbacks(Motion::default(), cx) > 0);
+    }
+
+    struct DecorOnly;
+    impl Render for DecorOnly {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            canvas(
+                |_, _, _| (),
+                |_, _, window, cx| keep_drawing_decor(window, cx),
+            )
+        }
+    }
+
+    /// `reduced` のもとで装飾のくり返しを描いたあと、描き直しの要求が積まれているか。
+    fn decor_requests_a_redraw(reduced: bool, cx: &mut TestAppContext) -> bool {
+        cx.update(|cx| {
+            cx.set_global(Motion::driven());
+            set_reduced(reduced, cx);
+        });
+        let (_, cx) = cx.add_window_view(|_, _| DecorOnly);
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            !cx.global::<Motion>().animating.is_empty()
+        })
+    }
+
+    #[gpui::test]
+    fn reduced_motion_turns_transitions_off_and_is_reversible(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            assert!(!animated(cx), "Motion が無ければ動かさない");
+            cx.set_global(Motion::default());
+            assert!(animated(cx));
+            assert!(set_reduced(true, cx));
+            assert!(reduced(cx) && !animated(cx));
+            assert!(!set_reduced(true, cx), "変わらなければ false");
+            assert!(set_reduced(false, cx));
+            assert!(animated(cx));
+        });
+    }
+
+    #[gpui::test]
+    fn reduced_motion_stops_the_decor_loop(cx: &mut TestAppContext) {
+        assert!(decor_requests_a_redraw(false, cx));
+        assert!(!decor_requests_a_redraw(true, cx));
     }
 }

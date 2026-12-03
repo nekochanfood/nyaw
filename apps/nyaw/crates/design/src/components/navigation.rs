@@ -23,7 +23,7 @@ use gpui::{
 };
 
 use super::keep_drawing;
-use crate::{Motion, Theme};
+use crate::Theme;
 
 /// スワイプと決めるまでのマウスの動き（px）。タッチは UI 層が同じだけ待ってから送ってくる。
 const SLOP: f32 = 12.0;
@@ -188,7 +188,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
             fade_shift,
             swipe,
         } = self;
-        let animated = cx.has_global::<Motion>();
+        let animated = crate::drive::animated(cx);
         let now = crate::drive::now();
         let state = window.use_keyed_state(id, cx, {
             let stack = stack.clone();
@@ -276,7 +276,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                         // スワイプ中・離した後の慣性は中身へ流さない。
                         (DispatchPhase::Capture, Gesture::Swiping { .. }, TouchPhase::Ended) => {
                             cx.stop_propagation();
-                            let animated = cx.has_global::<Motion>();
+                            let animated = crate::drive::animated(cx);
                             let go = s.update(cx, |s, _| {
                                 let go = s.release(now, animated);
                                 s.gesture = Gesture::Coasting;
@@ -402,7 +402,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                         match s.gesture {
                             Gesture::Pressed(_) => st.update(cx, |s, _| s.gesture = Gesture::Idle),
                             Gesture::Swiping { start: Some(_), .. } => {
-                                let animated = cx.has_global::<Motion>();
+                                let animated = crate::drive::animated(cx);
                                 let now = crate::drive::now();
                                 if st.update(cx, |s, _| s.release(now, animated)) {
                                     back(window, cx);

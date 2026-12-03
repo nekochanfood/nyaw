@@ -215,7 +215,7 @@ impl Overlay {
             } else {
                 (0.0, Motion::Enter)
             };
-            si.shown.go(to, motion, now, p.animated);
+            si.shown.go(to, motion, now, p.animates());
             let shown = si.shown.at(now).0;
             if shown != p.stand_in {
                 p.stand_in = shown;

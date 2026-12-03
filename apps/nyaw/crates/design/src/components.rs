@@ -35,7 +35,7 @@ pub use wizard::{
     wizard_next_muted, wizard_panel, wizard_step, wizard_welcome, wizard_welcome_revealing,
 };
 
-use crate::{Motion, Theme, duration_ms, font_size, radius, spacing};
+use crate::{Theme, duration_ms, font_size, radius, spacing};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Variant {
@@ -426,7 +426,7 @@ impl RenderOnce for Button {
                 keep_drawing(window, cx);
             }
             c
-        } else if cx.has_global::<Motion>() {
+        } else if crate::drive::animated(cx) {
             // 目標色が変化した。現在の色から新しい目標へ遷移を再開する。
             let (from, _) = f.at(now);
             state.update(cx, |s, _| {
@@ -471,7 +471,7 @@ impl RenderOnce for Button {
                 window.refresh();
             }
         };
-        let animated = cx.has_global::<Motion>();
+        let animated = crate::drive::animated(cx);
         let (ink, enabled) = (self.ink, self.ripple && animated);
         let (over, leave) = (set(Some(true), None), set(Some(false), None));
         let (id, tip, quiet) = (self.id, self.tooltip.clone(), self.quiet);
@@ -819,7 +819,7 @@ impl RenderOnce for SwitchKnob {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use crate::animation::{Motion as Kind, Transition};
         let now = crate::drive::now();
-        let animated = cx.has_global::<Motion>();
+        let animated = crate::drive::animated(cx);
         let to = if self.on { 1.0 } else { 0.0 };
         let state = window.use_keyed_state(self.id, cx, move |_, _| Transition::rest(to));
         state.update(cx, |t, _| t.go(to, Kind::Toggle, now, animated));
@@ -1201,7 +1201,7 @@ pub fn sidebar(
     let items: Vec<Button> = items.into_iter().collect();
     let shown = |i: usize| if i == selected { 1.0 } else { 0.0 };
     let now = crate::drive::now();
-    let animated = cx.has_global::<Motion>();
+    let animated = crate::drive::animated(cx);
     // 行ごとのインジケーター出現度（0 = 非表示、1 = 完全表示）。
     let state = window.use_keyed_state(id, cx, |_, _| Vec::<Transition>::new());
     let shapes: Vec<(f32, bool)> = state.update(cx, |ts, _| {
@@ -1487,7 +1487,7 @@ fn popover(
 ) -> Div {
     use crate::animation::{Motion as Kind, Transition};
     let now = crate::drive::now();
-    let animated = cx.has_global::<Motion>();
+    let animated = crate::drive::animated(cx);
     let state = window.use_keyed_state(SharedString::from(format!("{id}-popover")), cx, |_, _| {
         Transition::rest(0.0)
     });

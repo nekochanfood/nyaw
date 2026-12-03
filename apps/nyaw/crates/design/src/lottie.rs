@@ -16,7 +16,7 @@ use gpui::{
 };
 use lottie::Animation;
 
-use crate::{Logo, Mode, Motion, drive};
+use crate::{Logo, Mode, drive};
 
 /// フルロゴのイントロ。合成は、ロゴの外形（[`Logo::Full`] の viewBox）の四辺に [`MARGIN`] を足した大きさ。
 fn source(mode: Mode) -> &'static str {
@@ -371,7 +371,7 @@ impl IntroLogo {
 impl RenderOnce for IntroLogo {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let mode = cx.try_global::<Mode>().copied().unwrap_or_default();
-        let animated = cx.has_global::<Motion>();
+        let animated = crate::drive::animated(cx);
         let width = self.height * Logo::Full.aspect();
         // 合成の大きさ（ロゴの外形に余白を足したもの）と、外形からのはみ出し
         let k = f32::from(width) / VIEW_BOX_WIDTH;
