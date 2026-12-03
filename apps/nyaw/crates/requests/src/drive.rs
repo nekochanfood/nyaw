@@ -27,30 +27,25 @@ pub struct Motion {
 
 impl gpui::Global for Motion {}
 
-/// 動きを止める設定（`design.reduce_motion`）。[`animated`] が参照する。
-#[derive(Default)]
-struct Reduced(bool);
-
-impl gpui::Global for Reduced {}
-
-/// 動きを止める設定を反映する。変わったときは全ウィンドウを描き直し、`true` を返す。
+/// 動きを止める設定（`design.reduce_motion`）を反映する。実体は `animation` クレートのスレッド単位の値で、長さを
+/// そこから受け取る動きは、呼び出し側が何も知らなくても止まる。変わったときは全ウィンドウを描き直し、`true` を返す。
 pub fn set_reduced(on: bool, cx: &mut App) -> bool {
-    if reduced(cx) == on {
+    if animation::reduced() == on {
         return false;
     }
-    cx.set_global(Reduced(on));
+    animation::set_reduced(on);
     cx.refresh_windows();
     true
 }
 
 /// 動きを止める設定が有効か。
-pub fn reduced(cx: &App) -> bool {
-    cx.try_global::<Reduced>().is_some_and(|r| r.0)
+pub fn reduced() -> bool {
+    animation::reduced()
 }
 
-/// 部品の遷移を動かすか。[`Motion`] があり、動きを止める設定（[`set_reduced`]）が無効のときだけ動かす。偽なら遷移は即座に終わる。
+/// 部品の遷移を動かすか。[`Motion`] があり、動きを止める設定（[`set_reduced`]）が無効のときだけ動かす。
 pub fn animated(cx: &App) -> bool {
-    cx.has_global::<Motion>() && !reduced(cx)
+    cx.has_global::<Motion>() && !reduced()
 }
 
 thread_local! {
@@ -134,7 +129,7 @@ pub fn keep_drawing(window: &mut Window, cx: &mut App) {
 /// 装飾のくり返し（スピナーなど）の描き直し。頻度に上限がある（[`DECOR_INTERVAL`]）。
 pub fn keep_drawing_decor(window: &mut Window, cx: &mut App) {
     // 動きを止めているときは、くり返しの装飾は描き直さない（その場の見た目のまま止まる）。
-    if reduced(cx) {
+    if reduced() {
         return;
     }
     request(window, cx, |frame| frame + DECOR_INTERVAL);
@@ -311,7 +306,7 @@ mod tests {
             cx.set_global(Motion::default());
             assert!(animated(cx));
             assert!(set_reduced(true, cx));
-            assert!(reduced(cx) && !animated(cx));
+            assert!(reduced() && !animated(cx));
             assert!(!set_reduced(true, cx), "変わらなければ false");
             assert!(set_reduced(false, cx));
             assert!(animated(cx));

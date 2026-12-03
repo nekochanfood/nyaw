@@ -91,4 +91,4 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 
 ## 動きを減らす設定
 
-部品の遷移を動かすかは `drive::animated(cx)` で判定する。`Motion` があり、設定 `reduce_motion`（`drive::set_reduced`）が無効のときだけ動かす。偽なら `Transition::go` は即座に終わり、`keep_drawing_decor` は描き直しを頼まない。部品は遷移の可否を `cx.has_global::<Motion>()` で直接判定しない（再描画の要求の窓口としての `Motion` の参照は除く）。
+設定 `reduce_motion`（`drive::set_reduced`）は `animation` クレートのスレッド単位の値になり、動きの長さを `animation` から受け取るもの（`Animation`、`Transition`、`Pair`、`Motion::progress`、`animation::progress`）は、部品が何も知らなくても止まる。`keep_drawing_decor` は描き直しを頼まない。`drive::animated(cx)` は、`Motion` があり設定が無効のときだけ真を返す（`animated` 引数を持つ API に渡す。部品は `cx.has_global::<Motion>()` で直接判定しない。再描画の要求の窓口としての `Motion` の参照は除く）。長さを定数で持って自分で割らない。

@@ -329,7 +329,7 @@ fn accessibility_is_a_sample_then_text_size_ui_scale_and_bold(cx: &mut TestAppCo
     kit.click("setting-reduce-motion");
     kit.step();
     assert!(kit.app(|cx| preferences::get(cx)).reduce_motion);
-    assert!(kit.app(|cx| design::drive::reduced(cx)));
+    assert!(design::drive::reduced());
     assert!(
         !kit.app(|cx| preferences::get(cx)).bold_text,
         "the others stay"
@@ -337,7 +337,7 @@ fn accessibility_is_a_sample_then_text_size_ui_scale_and_bold(cx: &mut TestAppCo
     kit.click("setting-reduce-motion");
     kit.step();
     assert!(!kit.app(|cx| preferences::get(cx)).reduce_motion);
-    assert!(!kit.app(|cx| design::drive::reduced(cx)));
+    assert!(!design::drive::reduced());
 
     // UI scale: the panel would move under the laser, so while the handle is held only the sample is zoomed to the
     // size it will have. Letting go applies it: the panel itself grows, and the sample is back at its own size.

@@ -165,7 +165,7 @@ impl Magnet {
         let pose = match &mut self.jump {
             Some((from, t)) => {
                 *t += dt;
-                let p = *t * 1000.0 / Motion::Pop.duration_ms() as f32;
+                let p = Motion::Pop.progress(std::time::Duration::from_secs_f32(*t));
                 if p >= 1.0 {
                     self.jump = None;
                     want

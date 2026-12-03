@@ -85,7 +85,7 @@ impl Intro {
             };
         };
         let progress = |motion: Motion| {
-            let p = since.as_secs_f32() * 1000.0 / motion.duration_ms() as f32;
+            let p = motion.progress(since);
             motion.ease(p.min(1.0))
         };
         let settled = since.as_millis() >= u128::from(Motion::Settle.duration_ms());
