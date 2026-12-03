@@ -72,4 +72,39 @@ mod tests {
             Some(("us".into(), "dvorak".into()))
         );
     }
+
+    #[test]
+    fn the_first_layout_pairs_with_the_variant_at_the_same_position() {
+        assert_eq!(
+            first_layout("jp,us", "OADG109A,dvorak"),
+            Some(("jp".into(), "OADG109A".into()))
+        );
+        // バリアントが先頭だけ空なら、2 番目の配列のバリアントを使わない。
+        assert_eq!(
+            first_layout("jp,us", ",dvorak"),
+            Some(("jp".into(), String::new()))
+        );
+        assert_eq!(first_layout(" us ", ""), Some(("us".into(), String::new())));
+        assert_eq!(first_layout("", "dvorak"), None);
+        assert_eq!(first_layout(",us", ""), None);
+    }
+
+    #[test]
+    fn a_missing_variant_is_empty_and_a_missing_layout_is_none() {
+        let out = "rules: evdev\nlayout: de\n";
+        assert_eq!(
+            parse_fields(out, "layout", "variant"),
+            Some(("de".into(), String::new()))
+        );
+        assert_eq!(
+            parse_fields("variant: nodeadkeys\n", "layout", "variant"),
+            None
+        );
+        // 変数が `(unset)` のバリアントは空になる。
+        let out = "layout: de\nvariant: (unset)\n";
+        assert_eq!(
+            parse_fields(out, "layout", "variant"),
+            Some(("de".into(), String::new()))
+        );
+    }
 }

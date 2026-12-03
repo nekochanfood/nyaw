@@ -645,4 +645,14 @@ mod tests {
         data.entry(0, "svg", "Name=S\nIcon=missing");
         assert_eq!(data.find("svg").unwrap().icon, None);
     }
+
+    /// 起動の対象は `.desktop` のファイル名だけで、パスは受け付けない（検索先の外のファイルを起動させない）。
+    #[test]
+    fn launching_rejects_paths_and_unknown_apps() {
+        for id in ["", "../evil", "/usr/share/applications/x.desktop", "a/b"] {
+            let error = launch(id).unwrap_err();
+            assert_eq!(error.0, format!("no application named {id}"));
+        }
+        assert!(launch("nyaw-no-such-application-for-this-test").is_err());
+    }
 }
