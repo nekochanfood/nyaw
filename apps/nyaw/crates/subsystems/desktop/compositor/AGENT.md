@@ -23,6 +23,20 @@ connect_input_method(host);     // IME をつなぐ接続（テスト用）
 running_displays();             // アプリに渡す WAYLAND_DISPLAY と DISPLAY
 ```
 
+## モジュール
+
+| ファイル | 役割 |
+|---|---|
+| `lib.rs` | コンポジタの状態（`State`）、起動、イベントの処理、seat・surface の共通部分 |
+| `capture.rs` | クレートの外へ公開する操作（ウィンドウの一覧、フォーカス、キーの送信、1 つのウィンドウの配信 `Capture`） |
+| `shell.rs` | アプリのウィンドウの方針（xdg-shell、xdg-decoration。大きさ、ダイアログ、メニュー、装飾、最小化と閉じる） |
+| `render.rs` | ウィンドウ、メニュー、カーソルの画像を作る（共有メモリの画像を CPU で重ねる） |
+| `ime.rs` | IME の中継（text-input-v3、input-method-v2、仮想キーボード） |
+| `fcitx.rs` | ホストの fcitx5 を IME につなぐ（D-Bus）と、XIM のサーバー名の取得 |
+| `selection.rs`、`clipboard.rs` | クリップボードの選択と、ホストのクリップボード（arboard） |
+| `xwayland.rs` | X11 のアプリ向けの xwayland-satellite |
+| `types.rs` | クレートの外へ渡す型 |
+
 ## 動作
 
 Linux で起動するアプリは、nyaw の中で動く Wayland コンポジタに接続させる。画面出力・入力機器・描画のバックエンドは持たず、プロトコルの処理だけを使う。ホストの表示サーバーの種類によらず動き、デスクトップの共有の許可画面も出ない。
