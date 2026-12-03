@@ -13,8 +13,8 @@ impl Overlay {
         self.smoothing.unwrap_or(POINTER_SMOOTHING)
     }
 
-    /// 動きを止める（全体設定 `design.reduce_motion`）。全パネルのイン・アウトやグライドをやめ、動いている途中のものは
-    /// 最終状態にする。パネルごとの [`Self::set_animated`] とは独立で、解除すると各パネルの `animated` に戻る。
+    /// 動きを止める（全体設定 `design.reduce_motion`）。全パネルのイン・アウトやグライド、暗転の幕のフェード、マグネットの
+    /// 行き過ぎる動きとはまる所の見本のフェードをやめ、動いている途中のものは最終状態にする。パネルごとの [`Self::set_animated`] とは独立で、解除すると各パネルの `animated` に戻る。
     pub fn set_reduced_motion(&mut self, vr: &mut dyn VrBackend, on: bool) {
         if self.reduced_motion == on {
             return;

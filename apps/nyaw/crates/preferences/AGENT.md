@@ -41,7 +41,7 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 | `[design]` | `color_history` | 色の配列（最大 8 件）<br>`Preference::CustomColor` | 空 | ユーザーが作成したカスタムカラーの履歴。新規作成時に先頭へ追加され、重複は除外される。 |
 | `[design]` | `text_scale` | 浮動小数点数 (`0.8`〜`1.5`)<br>`Preference::TextScale` | `1.0` | 文字の大きさの倍率（[アクセシビリティ設定](../kernel/AGENT.md#アクセシビリティ設定)）。 |
 | `[design]` | `bold_text` | 真偽値<br>`Preference::BoldText` | `false` | すべての文字を太字にするかどうか（[アクセシビリティ設定](../kernel/AGENT.md#アクセシビリティ設定)）。 |
-| `[design]` | `reduce_motion` | 真偽値<br>`Preference::ReduceMotion` | `false` | 画面の動き（遷移・フェード・波紋・パネルの出入り）を止め、終わりの状態へ即座に切り替えるかどうか。`ui::sync_settings` を通じて `design::set_reduce_motion` とパネルの `PanelCommand::Animated` に反映される。 |
+| `[design]` | `reduce_motion` | 真偽値<br>`Preference::ReduceMotion` | `false` | 画面の動き（遷移・フェード・波紋・パネルの出入り・暗転の幕・マグネット）を止め、終わりの状態へ即座に切り替えるかどうか。`ui::sync_settings` を通じて `design::set_reduce_motion` とパネルの `PanelCommand::Animated` に反映される。 |
 | `[i18n]` | `language` | 言語のコード（`locales/languages.json`）<br>`Preference::Language` | 自動検出 | 表示言語。未設定時は `os::ui_language` から取得し、未対応言語の場合は翻訳の元の言語とする。 |
 | `[wrist]` | `design` | 文字列（`WristDesign`）<br>`Preference::WristDesign` | `"dots"` | 腕時計パネルの文字盤デザイン。 |
 | `[wrist]` | `offset` | `{ position, orientation }`<br>`Preference::WristOffset` | 未設定 (`None`) | 左手コントローラ先端から見た腕時計パネルの相対姿勢。掴み操作で調整された値が保存される。 |
