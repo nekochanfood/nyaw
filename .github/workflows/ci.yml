@@ -161,12 +161,12 @@ jobs:
         shell: bash
       # 実際の描画を、lavapipe（上の mesa-vulkan-drivers）で確かめる（Linux のみ）。画面の配信の画像（共有メモリと
       # DMA-BUF）の取り込みと、パネルの描画（ui/tests/gpu のうち、表示サーバーなしで通るケース）。
-      # keyboard、look、site は表示サーバーなしの Linux で失敗するため含めない。上のテストが失敗しても実行する
+      # keyboard と site は Linux で失敗するため含めない。上のテストが失敗しても実行する
       - name: Test GPU rendering
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
           cargo test --locked -p vr --lib -- --ignored import
-          cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo look_toast nav_swipe novr_cursor panel_lod rotation setup_intro test_panels tutorial round_clip stroke_caps superellipse
+          cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo look look_toast nav_swipe novr_cursor panel_lod rotation setup_intro test_panels tutorial round_clip stroke_caps superellipse
         shell: bash
       # GPUI（vendor/gpui）とパネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに
       # 含まれないため個別に実行する（apps/nyaw/AGENT.md の「vendor のテスト」）。上のテストが失敗しても実行する

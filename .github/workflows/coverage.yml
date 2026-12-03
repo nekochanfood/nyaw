@@ -96,7 +96,7 @@ jobs:
       - if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
           cargo llvm-cov --locked -p vr --lib --no-fail-fast --no-report -- --ignored import
-          cargo llvm-cov --locked -p ui --test gpu --no-fail-fast --no-report -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo look_toast nav_swipe novr_cursor panel_lod rotation setup_intro test_panels tutorial round_clip stroke_caps superellipse
+          cargo llvm-cov --locked -p ui --test gpu --no-fail-fast --no-report -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo look look_toast nav_swipe novr_cursor panel_lod rotation setup_intro test_panels tutorial round_clip stroke_caps superellipse
       # テストが失敗しても、実行できた範囲の結果を残す
       - name: Report
         if: ${{ !cancelled() }}
