@@ -6,19 +6,34 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 - TanStack Start（React）を Cloudflare Workers で動かす（`vite.config.ts`、`wrangler.jsonc`）。サーバーの入口は `src/server.ts`。
 - スタイルは Tailwind CSS、UI の部品は Base UI（`@base-ui/react`）、アイコンは Phosphor Icons を使う。ドキュメントのページは Fumadocs で作る（「ドキュメント」の節）。
-- 絵文字は `ui/Twemoji` で [jdecked/twemoji](https://github.com/jdecked/twemoji) の画像にして表示する（パーサーは `src/twemoji/parse.ts`）。画像は版を固定して jsDelivr から取得する。グラフィックは CC-BY 4.0。
 - 動きは anime.js で付ける（ポップアップの出入り、ページの出入り、ヘッダーの項目の登場）。スクロールは lenis で滑らかにする。動きを減らす設定（`prefers-reduced-motion`）では、どちらも使わない。
-- フルロゴのイントロ（`assets/animations/logo-full` の Lottie）は、ランディングページだけで lottie-web で再生する（`src/layout/Loading.tsx`、`src/layout/IntroLogo.tsx`）。ランディングページを最初に開いたときは、HTML を読み終えたら読み込み画面で再生し、再生したロゴの DOM をそのままページの置き場所へ移して使い続ける。置き場所はページのハイドレーションの後に登録され、再生より遅れることがあるので、再生し終えたら登録を待ってから移す。ほかのページの読み込み画面は、イントロを出さずにフェードして消す。別のページからランディングページへ移ったときは、置き場所でイントロを再生する。再生し終えたロゴは、文字、耳、しっぽを押すと、その部品が反応する（Lottie の中の押せる範囲と反応の区間を使う。イントロの再生中は受け付けない）。動きを減らす設定では再生しない。
+- フルロゴのイントロ（`assets/animations/logo-full` の Lottie）は、ランディングページだけで lottie-web で再生する（`src/layout/Loading.tsx`、`src/layout/IntroLogo.tsx`。ページへ移る動きは `src/layout/loadingTransition.ts`）。ランディングページを最初に開いたときは、HTML を読み終えたら読み込み画面で再生し、再生したロゴの DOM をそのままページの置き場所へ移して使い続ける。置き場所はページのハイドレーションの後に登録され、再生より遅れることがあるので、再生し終えたら登録を待ってから移す。ほかのページの読み込み画面は、イントロを出さずにフェードして消す。別のページからランディングページへ移ったときは、置き場所でイントロを再生する。再生し終えたロゴは、文字、耳、しっぽを押すと、その部品が反応する（Lottie の中の押せる範囲と反応の区間を使う。イントロの再生中は受け付けない）。動きを減らす設定では再生しない。
+- ランディングページの本文の後ろには、背景の効果「Bubbles」を出す（「背景の丸（Bubbles）」の節）。
 - ページの出入りは `PageTransition` が動かす。読み込み画面 → ページのフェードインの順に進め、遷移のときはフェードアウトしてから次のページの描画が落ち着くのを待つ（`src/motion/stage.ts` の `waitSettled`）。言語だけを替える移動と、ドキュメントの中の移動はフェードしない。動く要素は動きが始まるまで CSS で隠す（`.motion`）。
 - 整形と静的解析は [Oxc](https://oxc.rs/) のツール（oxfmt、oxlint。それぞれ別のパッケージ）を使う。
 - テストは Vitest（`src/**/*.test.ts`）と Playwright（`e2e/`）を使う。
-- インポートは別名で書く（`@/` は `src/`、`@locale/` は `locale/`、`@assets/` はルートの `assets/`）。別名は `alias.ts` と `tsconfig.json` の `paths` で揃える。
+- インポートは別名で書く（`@/` は `src/`、`@locale/` はルートの `locales/`、`@assets/` はルートの `assets/`）。別名は `alias.ts` と `tsconfig.json` の `paths` で揃える。
 
 ## ページと言語
 
 - ページは言語ごとのパス（`/en/…`、`/ja/…`）に置く。言語のないパス（`/`、`/download` など）は、`src/server/localeRedirect.ts` が cookie（言語メニューで選んだ言語）か Accept-Language で選んだ言語へ 308 で転送する。
-- 文言は `locale/{en,ja}.json` に置き、`useT(名前空間)` で引く。英語と日本語のキーと変数が揃っていること、英語がイギリス英語の綴りであること、日本語の和欧文の間隔はテストが確かめる。文言はアプリの翻訳のガイドライン（`apps/nyaw/crates/i18n/locales/*/GUIDELINES.md`）に従う。
+- 対応する言語は、ルートの `locales/languages.json` が一覧を持つ。コードに言語の一覧は書かず、言語を足すときは `locales/<言語>/web.json` を置く（文字組みは `src/typography.css` に言語のブロックを足す）。
+- 文言は `locales/<言語>/web.json` に置き、`useT(名前空間)` で引く。すべての言語でキーと変数が元の言語と揃っていること、国旗の絵文字がないこと、日本語の和欧文の間隔はテストが確かめる。文言は翻訳の方針（ルートの `locales/GUIDELINES.md`）と、言語ごとのガイドライン（`locales/<言語>/GUIDELINES.md`）に従う。
 - ページのタイトルは「（ページ名） / nyaw」。`head` は `src/seo.ts` の `seo` で、canonical、言語ごとの hreflang、OGP（画像を除く）を出す。robots.txt と sitemap.xml は `src/server/seoFiles.ts` が返す。
+
+## 背景の丸（Bubbles）
+
+アプリのセットアップウィザードの最初の画面（[`apps/nyaw/crates/setup`](../nyaw/crates/setup/AGENT.md)）が、イントロを含むこの演出を移植している。並び、動き、数値、配色を変えたら、アプリも合わせる。
+
+`src/bubbles/` に置く。丸の並び（`circles.ts`）、描画（`Bubbles.tsx`）、見た目と CSS の動き（`bubbles.css`）、イントロの開始（`intro.ts`）、操作への反応（`interaction.ts`、計算は `field.ts`）に分ける。
+
+- 使うのはランディングページの本文のカードの中だけ（`SiteLayout` が置く）。丸はカードの端まで描き、丸そのものは薄めたり切り抜いたりしない。端で丸が外枠に紛れないように、ライトの外枠の色（styles.css の `--frame`）は丸より濃くする。
+- 丸の大きさと濃さはフルロゴの地の円をもとにし、位置は固定の値（`circles.ts`）。丸どうしは重ねない。丸は多いと不快に見えるので増やさず、縦長の画面では小さい丸を出さない。
+- 常に動くので描画の負荷に注意する。常時の回転は毎秒 30 回の更新に間引き、丸の上に `backdrop-filter` を重ねない。
+- 視差に見えないように、丸ごとに速さや大きさを変えない。常時のゆっくりした回転は、全体をまとめて回す。スクロールに合わせた動きは付けず、カードと一緒に流れる。回転の向きは、イントロとともに、出すたびにランダムに決める。
+- イントロは、中央に近い丸から順に、カードの中央を軸に 90 度回り込みながら外から集まる。ロゴの斜めの帯と同時に始め、読み込み画面は、ロゴの再生と丸のイントロの両方が終わるまで残す。その間の丸は読み込み画面にも描き、画面いっぱいに見せる。終わったら、ロゴが置き場所へ移るのと一緒に、読み込み画面を画面全体から本文のカードの形に変える（背景は透かさず、丸は動かさない）。
+- マウスを乗せると近くの丸が避け、クリックやタップで波が広がる。ロゴの押せる範囲の上の操作には応えない。
+- 動きを減らす設定では、丸を止めて表示し、操作にも応えない。
 
 ## ドキュメント
 
@@ -26,7 +41,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 ### 書き方
 
-- 本文は `content/docs/<言語>/` の MDX で、目次の並びは同じディレクトリの `meta.json` の `pages` で指定する。
+- 本文はルートの `docs/<言語>/` の MDX で、目次の並びは同じディレクトリの `meta.json` の `pages` で指定する。
 - カテゴリはディレクトリで作り、その `meta.json` の `title`、`icon`、`defaultOpen`（最初から開くか）、`pages` を指定する。名前を括弧で囲んだディレクトリ（`(users)` など）は、URL に含まれない。
 - カテゴリは、利用者向け（`(users)`）と開発者向け（`(developers)`）の二つである。アプリを使う人に必要な内容は利用者向けに、ソースコードを扱う人に必要な内容は開発者向けに置く。
 - OS や VR ランタイムによって内容が異なる事項は、事項ごとに一つの節を設け、その中で区別して記載する。特定の環境を基準にして、ほかの環境を補足として書き足さない。
@@ -38,7 +53,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 - ページを追加するときは、すべての言語に同じ名前のファイルを作り、それぞれの `meta.json` に追加する。
 - サイト内のリンクは、同じ言語のパス（`/ja/docs/…`）で書く。
 - 本文で `import` せずに使える部品は `src/docs/mdx.tsx` にある。`Callout`、`Cards`、コードのタブ（コードブロックの `tab="…"`）などを使う。
-- 文章はアプリの翻訳のガイドラインに従う。ファイルの一致、リンク先、英語の綴り、日本語の和欧文の間隔と文中の改行は `src/docs/content.test.ts` が確かめる。
+- 文章は翻訳の方針とガイドラインに従う。ファイルの一致、リンク先、日本語の和欧文の間隔と文中の改行は `src/docs/content.test.ts` が確かめる。
 
 ### 構成
 
@@ -49,7 +64,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 - 目次と見出しの一覧は、項目に点を並べ（`dot.ts`）、現在の位置まで Blue で塗って線でつなぐ。その先には線を引かない。点と線の形は左右でそろえる。帯（`DocsBar.tsx`）から開く一覧は、点と線を右に置き、見出しを右にそろえる。
 - 文字と並べるアイコンは、枠の中央ではなく文字のベースラインにそろえる（`ui/variants.ts` の `textIconClass`）。サイトは本文の書体を配信しないため、中央にそろえると閲覧者のフォントによって上下にずれる。
 - テーマと言語の切り替えはサイトのヘッダーを使い、fumadocs-ui の同じ機能は止めている。検索はまだない。
-- 部品の文言は `locale/{en,ja}.json` の `docs` に置き、`src/docs/translations.ts` で fumadocs-ui のキーに割り当てる。
+- 部品の文言は `locales/<言語>/web.json` の `docs` に置き、`src/docs/translations.ts` で fumadocs-ui のキーに割り当てる。
 - `/jp/…` は `/ja/…` へ転送する（`src/server/localeRedirect.ts`）。
 
 ### 見た目
@@ -113,7 +128,7 @@ CI（`.github/workflows/web.yml`）は整形の確認、静的解析、型検査
 
 `scripts/tokens.mjs` がアプリの `tokens.json`（`design`）から角丸を、`durations.json`（`animation`）から時間を読み、`src/tokens.css` に書き出す（`dev`・`build`・`typecheck` が実行する。コミットしない）。
 
-- 色はアプリと共有しない。色は `src/styles.css` が Catppuccin の値で持ち、役割の名前で Tailwind に登録する（`bg-card`、`text-neutral-text` など）。Tailwind の既定の色は使わない。ライトとダークは `light-dark()` で、`color-scheme`（テーマ）に従う。
+- 色はアプリと共有しない（例外として、アプリはセットアップウィザードの最初の画面にこのサイトの色を写して使う。`apps/nyaw/crates/design/src/brand.rs`。色を変えたら合わせる）。色は `src/styles.css` が Catppuccin の値で持ち、役割の名前で Tailwind に登録する（`bg-card`、`text-neutral-text` など）。Tailwind の既定の色は使わない。ライトとダークは `light-dark()` で、`color-scheme`（テーマ）に従う。
 - 余白は Tailwind の既定（4px の倍数）を使う。文字の大きさなど、アプリの画面向けの値は共有しない。
 - ウェブサイトの色の組み合わせは、コントラストの検査を受けない（アプリのビルドが検査するのは `tokens.json` の色だけ）。
 

@@ -9,8 +9,6 @@ export const getOrigin = createServerFn().handler(() => new URL(getRequest().url
 /** ページのタイトル。「（ページ名） / nyaw」 */
 export const pageTitle = (page: string) => `${page} / nyaw`;
 
-const OG_LOCALE: Record<Locale, string> = { en: "en_GB", ja: "ja_JP" };
-
 /** ページの head。`path` は言語を除いたパス（`/`、`/download`） */
 export function seo({
   origin,
@@ -35,7 +33,7 @@ export function seo({
       { property: "og:title", content: title },
       { property: "og:description", content: description },
       { property: "og:url", content: url(locale) },
-      { property: "og:locale", content: OG_LOCALE[locale] },
+      { property: "og:locale", content: locale },
       // OGP の画像はまだない。用意したら og:image と twitter:image を足し、カードを summary_large_image にする
       { name: "twitter:card", content: "summary" },
       { name: "twitter:title", content: title },

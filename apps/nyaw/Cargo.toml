@@ -52,6 +52,7 @@ panels = { path = "crates/panels" }
 ui = { path = "crates/ui" }
 design = { path = "crates/design" }
 i18n = { path = "crates/i18n" }
+languages = { path = "crates/languages" }
 profiler = { path = "crates/profiler" }
 testing = { path = "crates/testing" }
 settings = { path = "crates/settings" }

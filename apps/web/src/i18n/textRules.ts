@@ -1,10 +1,6 @@
 /*
-  文言と本文の表記の規則。テスト（locale/ の文言、content/docs/ の本文）が使う
+  文言と本文の表記の規則。テスト（locales/ の文言、docs/ の本文）が使う
 */
-
-/** 米国式の綴り。英語はイギリス英語で書く */
-export const AMERICAN_SPELLING =
-  /\b(colors?|favorites?|behaviors?|centers?|minimiz\w*|localiz\w*|analyz\w*|catalog|license|canceled|toward|gray)\b/i;
 
 /** 日本語の文字（ひらがな、カタカナ、漢字） */
 const KANA = String.raw`\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}`;

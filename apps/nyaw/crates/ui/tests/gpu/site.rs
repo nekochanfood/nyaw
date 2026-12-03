@@ -36,10 +36,10 @@ const COACH_SPOTS: [CoachSpot; 10] = [
     CoachSpot::Beside,
 ];
 const LOOKS: [(&str, ThemeMode, Language); 4] = [
-    ("dark-en", ThemeMode::Dark, Language::En),
-    ("dark-ja", ThemeMode::Dark, Language::Ja),
-    ("light-ja", ThemeMode::Light, Language::Ja),
-    ("light-en", ThemeMode::Light, Language::En),
+    ("dark-en", ThemeMode::Dark, Language::EN),
+    ("dark-ja", ThemeMode::Dark, Language::JA),
+    ("light-ja", ThemeMode::Light, Language::JA),
+    ("light-en", ThemeMode::Light, Language::EN),
 ];
 
 #[derive(Clone, Default)]
@@ -190,7 +190,7 @@ fn scenario(emu: &common::Emu, remote: &Sender<ui::Remote>, quads: &Quads) {
             press_clock(emu, quads);
         }
         // 次の見た目と必ず違う状態にしてから切り替え、すべてのパネルを描き直させる。
-        apply(remote, ThemeMode::Light, Language::En);
+        apply(remote, ThemeMode::Light, Language::EN);
         for (look, theme, language) in LOOKS {
             apply(remote, theme, language);
             let recorded = quads.lock().unwrap().clone();

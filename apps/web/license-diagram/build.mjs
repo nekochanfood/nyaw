@@ -1,14 +1,14 @@
-// ウェブサイトのドキュメントのライセンスのページに載せる図を、locale/ の言語ごとに images/ へ生成する。色はウェブサイトと同じ
+// ウェブサイトのドキュメントのライセンスのページに載せる図を、locales/ の言語ごとに images/ へ生成する。色はウェブサイトと同じ
 // Catppuccin、角丸、余白、文字の大きさはアプリのデザイントークンから読む。
 // 実行: node license-diagram/build.mjs
 
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 import { canvas, textWidth, wrap } from "./svg.mjs";
 import { loadTokens, theme } from "./theme.mjs";
 
 // ---- 内容 ----
-// 内容は LICENSE-* と、各クレートの Cargo.toml の license に合わせる。翻訳する文面は locale/<言語>.json に置き、
+// 内容は LICENSE-* と、各クレートの Cargo.toml の license に合わせる。翻訳する文面は locales/<言語>/license-diagram.json に置き、
 // `msg` はそのキーを指定して引く。ライセンス名やクレート名のように翻訳しないものは、ここに直接書く。
 
 const sections = (msg, more) => [
@@ -50,16 +50,19 @@ const sections = (msg, more) => [
 
 // ---- 言語 ----
 
-const LOCALES = new URL("locale/", import.meta.url);
+const LOCALES = new URL("../../../locales/", import.meta.url);
 
 const fill = (template, values) => template.replace(/\{(\w+)\}/g, (_, name) => values[name]);
 
 // 1 つの言語の文面。キーがなければ、言語とキーを示して失敗する
 function locale(language) {
-  const messages = JSON.parse(readFileSync(new URL(`${language}.json`, LOCALES), "utf8"));
+  const messages = JSON.parse(
+    readFileSync(new URL(`${language}/license-diagram.json`, LOCALES), "utf8"),
+  );
   const msg = (key) => {
     const value = key.split(".").reduce((node, part) => node?.[part], messages);
-    if (typeof value !== "string") throw new Error(`locale/${language}.json にキーがない: ${key}`);
+    if (typeof value !== "string")
+      throw new Error(`locales/${language}/license-diagram.json にキーがない: ${key}`);
     return value;
   };
   const more = (name) => fill(msg("more"), { name });
@@ -232,9 +235,9 @@ function draw(view, { sections, msg }) {
 
 // ---- 出力 ----
 
-const languages = readdirSync(LOCALES)
-  .filter((file) => file.endsWith(".json"))
-  .map((file) => file.slice(0, -".json".length));
+const languages = JSON.parse(
+  readFileSync(new URL("languages.json", LOCALES), "utf8"),
+).languages.map((language) => language.code);
 
 const OUT = new URL("images/", import.meta.url);
 rmSync(OUT, { recursive: true, force: true });

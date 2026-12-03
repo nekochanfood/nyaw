@@ -86,11 +86,14 @@ pub fn main() {
             for (state, mode) in [("dark", Mode::Dark), ("light", Mode::Light)] {
                 cx.update(|cx| {
                     cx.set_global(mode);
-                    cx.set_global(if mode == Mode::Light {
-                        i18n::Lang::Ja
-                    } else {
-                        i18n::Lang::En
-                    });
+                    i18n::set_current(
+                        cx,
+                        if mode == Mode::Light {
+                            i18n::Lang::JA
+                        } else {
+                            i18n::Lang::EN
+                        },
+                    );
                 });
                 for (name, window) in windows {
                     let mut last = None;

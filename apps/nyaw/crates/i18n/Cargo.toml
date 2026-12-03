@@ -4,9 +4,13 @@ version.workspace = true
 edition.workspace = true
 license = "MPL-2.0"
 
-# 画面の文言の多言語対応。言語ごとの定義表（locales/*.toml）を埋め込み、GPUI のグローバルの言語で参照する。
+# 画面の文言の多言語対応。言語ごとの定義表（ルートの locales/<言語>/app.toml）を埋め込み、GPUI のグローバルの言語で参照する。
 [dependencies]
 # 日付の書式（`date`）。
 chrono.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
+languages.workspace = true
 toml = "0.9"
+
+[build-dependencies]
+serde_json = "1"

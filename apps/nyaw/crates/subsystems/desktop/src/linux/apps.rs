@@ -20,7 +20,7 @@ const SIZES: [u32; 11] = [64, 96, 128, 192, 256, 512, 48, 32, 24, 22, 16];
 const MAX_BYTES: u64 = 4 << 20;
 
 pub(crate) fn installed_app(id: &str) -> Option<InstalledApp> {
-    find(&os::data_search_dirs(), os::ui_language(), id)
+    find(&os::data_search_dirs(), os::ui_language().as_deref(), id)
 }
 
 /// メニューに表示するアプリの一覧（端末で動くものは除く）。アイコンを読み込むため時間を要する。

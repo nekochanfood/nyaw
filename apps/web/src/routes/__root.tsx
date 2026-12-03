@@ -4,6 +4,7 @@ import { type ReactNode, useEffect } from "react";
 
 import iconDark from "@assets/logos/Logo_Mini_Dark.svg?url";
 import iconLight from "@assets/logos/Logo_Mini_Light.svg?url";
+import { bubbleTurnScript } from "@/bubbles/intro";
 import { defaultLocale, isLocale } from "@/i18n/config";
 import appCss from "@/styles.css?url";
 import { motionScript } from "@/motion/stage";
@@ -50,8 +51,12 @@ function Shell({ children }: { children: ReactNode }) {
     // data-theme は描画の前に themeScript が付けるので、サーバーの HTML と食い違う
     <html lang={isLocale(locale) ? locale : defaultLocale} suppressHydrationWarning>
       <head>
-        {/* oxlint-disable-next-line react/no-danger -- 保存したテーマを描画の前に反映する。中身は固定の文字列 */}
-        <script dangerouslySetInnerHTML={{ __html: themeScript + motionScript }} />
+        {/* oxlint-disable-next-line react/no-danger -- 保存したテーマなどを描画の前に反映する。中身は固定の文字列 */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: [themeScript, motionScript, bubbleTurnScript].join(";"),
+          }}
+        />
         <HeadContent />
       </head>
       <body>

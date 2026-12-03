@@ -52,4 +52,4 @@ watch_offset(hand);                   // 既定の装着姿勢
 1. `crates/kernel/src/config.rs` のマクロ `wrist_designs!` に、該当種類の行へ `名前 = "キー"` を追加する。
 2. `crates/wrist/src/face/<種類>.rs` に描画関数 `pub fn キー(f: &Face) -> Div` を実装する。
 3. `crates/wrist/src/face.rs` の `dial` 関数内の `match` 式へ分岐を追加する。
-4. `crates/i18n/locales/*.toml` の `[wrist.design]` テーブルへ表示名を追加する。
+4. ルートの `locales/<言語>/app.toml` の `[wrist.design]` テーブルへ表示名を追加する。

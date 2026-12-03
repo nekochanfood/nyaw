@@ -16,10 +16,11 @@ fn files(dir: &Path, output: &mut String) {
                 .to_str()
                 .unwrap()
                 .replace('\\', "/");
-            let absolute = fs::canonicalize(&path).unwrap();
+            // 絶対パスを書き込まない。ワークツリー間で target を共有すると、別のワークツリーで生成した出力が最新とみなされ、
+            // そのワークツリーのファイルを埋め込むことになる（ワークツリーを消すとビルドが失敗する）
             output.push_str(&format!(
-                "({name:?}, include_bytes!({:?})),\n",
-                absolute.to_str().unwrap()
+                "({name:?}, include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), {:?}))),\n",
+                format!("/data/{name}")
             ));
         }
     }

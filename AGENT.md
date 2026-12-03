@@ -9,13 +9,15 @@
 | `apps/nyaw/` | VR オーバーレイアプリ（Cargo ワークスペース） | [`apps/nyaw/AGENT.md`](apps/nyaw/AGENT.md) |
 | `apps/web/` | ウェブサイト（TanStack Start、Cloudflare Workers） | [`apps/web/AGENT.md`](apps/web/AGENT.md) |
 | `assets/` | ロゴとアイコン（パッケージ間で共有する） | — |
+| `locales/` | アプリとウェブサイトの翻訳。言語の一覧（`languages.json`）と、言語ごとの文言 | [`locales/GUIDELINES.md`](locales/GUIDELINES.md) |
+| `docs/` | 利用者と開発者向けの文書（MDX。言語ごとのディレクトリ） | [`apps/web/AGENT.md`](apps/web/AGENT.md) |
 | `.github/` | CI、リリース、Issue テンプレート | — |
 
 パッケージは `apps/` に置き、固有の話題はそのパッケージの中に閉じる。
 
 ## 文書の配置
 
-- **利用者と開発者向けの文書**: ウェブサイトのドキュメント（`apps/web/content/docs/`）に集約し、利用者向けと開発者向けのカテゴリに分ける。書き方は [`apps/web/AGENT.md`](apps/web/AGENT.md) の「ドキュメント」の節に記載する。アプリの手順、動作の条件、対応状況、ライセンスを変えたら、対応するページを更新する。
+- **利用者と開発者向けの文書**: ルートの `docs/` に集約し（ウェブサイトが読む）、利用者向けと開発者向けのカテゴリに分ける。書き方は [`apps/web/AGENT.md`](apps/web/AGENT.md) の「ドキュメント」の節に記載する。アプリの手順、動作の条件、対応状況、ライセンスを変えたら、対応するページを更新する。
 - **ルートの `README.md`**: ロゴ、アプリを説明する一文、バッジ、ウェブサイトへのリンク、コントリビューター、Star History だけを掲載し、手順や説明は追加しない。
 - **各 `AGENT.md`**: 設計と規約を記載する。ドキュメントには複製せず、リンクで参照する。
 

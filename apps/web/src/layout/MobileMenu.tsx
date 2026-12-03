@@ -116,7 +116,7 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
                 params={item.params}
                 hash={item.hash}
                 onClick={close}
-                className="border-b border-neutral-border-subtle py-4 text-3xl font-bold"
+                className="border-b border-frame-line py-4 text-3xl font-bold"
               >
                 {item.label}
               </Link>

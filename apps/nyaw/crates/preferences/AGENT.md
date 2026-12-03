@@ -20,7 +20,7 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 
 型が合わないテーブルは、警告を記録したうえで、そのテーブルだけを既定値にする。ほかのテーブルとカーネルの設定は、ファイルの値のまま読み込む。
 
-`i18n.language` が未設定で、設定ファイルを使う起動の場合は、OS の表示言語（`os::ui_language`）を採用し、未対応の言語では `"en"` とする。この値は、利用者が言語を選ぶまで書き戻さない。
+`i18n.language` が未設定で、設定ファイルを使う起動の場合は、OS の表示言語（`os::ui_language`）を採用し、未対応の言語では翻訳の元の言語（`"en"`）とする。この値は、利用者が言語を選ぶまで書き戻さない。
 
 起動時の判断（初回セットアップの表示、wrist の取り付け位置、`--update` の配信チャンネル）はフレームループより前に行うため、`src/main.rs` が `Preferences::load` で直接読み込む。
 
@@ -41,7 +41,7 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 | `[design]` | `color_history` | 色の配列（最大 8 件）<br>`Preference::CustomColor` | 空 | ユーザーが作成したカスタムカラーの履歴。新規作成時に先頭へ追加され、重複は除外される。 |
 | `[design]` | `text_scale` | 浮動小数点数 (`0.8`〜`1.5`)<br>`Preference::TextScale` | `1.0` | 文字の大きさの倍率（[アクセシビリティ設定](../kernel/AGENT.md#アクセシビリティ設定)）。 |
 | `[design]` | `bold_text` | 真偽値<br>`Preference::BoldText` | `false` | すべての文字を太字にするかどうか（[アクセシビリティ設定](../kernel/AGENT.md#アクセシビリティ設定)）。 |
-| `[i18n]` | `language` | `"en" \| "ja"`<br>`Preference::Language` | 自動検出 | 表示言語。未設定時は `os::ui_language` から取得し、未対応言語の場合は `"en"` とする。 |
+| `[i18n]` | `language` | 言語のコード（`locales/languages.json`）<br>`Preference::Language` | 自動検出 | 表示言語。未設定時は `os::ui_language` から取得し、未対応言語の場合は翻訳の元の言語とする。 |
 | `[wrist]` | `design` | 文字列（`WristDesign`）<br>`Preference::WristDesign` | `"dots"` | 腕時計パネルの文字盤デザイン。 |
 | `[wrist]` | `offset` | `{ position, orientation }`<br>`Preference::WristOffset` | 未設定 (`None`) | 左手コントローラ先端から見た腕時計パネルの相対姿勢。掴み操作で調整された値が保存される。 |
 | `[wrist]` | `scale` | 浮動小数点数 (`0.5`〜`3.0`)<br>`Preference::WristScale` | `1.0` | 腕時計パネルの表示倍率。 |

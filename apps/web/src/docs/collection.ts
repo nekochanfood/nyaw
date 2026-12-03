@@ -5,11 +5,11 @@ import { z } from "zod";
 import { DOC_ICON_NAMES } from "@/docs/iconNames";
 
 /**
- * ドキュメント（content/docs/<言語>/）の定義。frontmatter と meta.json はビルド時に検査し、
+ * ドキュメント（ルートの docs/<言語>/）の定義。frontmatter と meta.json はビルド時に検査し、
  * 型はこの定義から決まる
  */
 export const docs = defineDocs({
-  dir: "content/docs",
+  dir: "../../docs",
   docs: {
     // 本文はページを開くときに読み込む
     async: true,

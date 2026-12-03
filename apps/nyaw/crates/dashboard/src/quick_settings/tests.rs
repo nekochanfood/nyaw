@@ -320,7 +320,7 @@ fn the_arrival_time_is_relative_then_absolute(cx: &mut TestAppContext) {
         .unwrap();
     let ago = |secs: u64| std::time::SystemTime::from(now) - Duration::from_secs(secs);
     cx.update(|cx| {
-        cx.set_global(i18n::Lang::En);
+        i18n::set_current(cx, i18n::Lang::EN);
         let s = |secs| stamp(cx, ago(secs), now).to_string();
         assert_eq!(s(20), "now");
         assert_eq!(s(5 * 60 + 20), "5 min ago");

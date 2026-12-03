@@ -8,6 +8,7 @@ license = "MPL-2.0"
 [dependencies]
 gpui.workspace = true
 kernel.workspace = true
+languages.workspace = true
 logger.workspace = true
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
