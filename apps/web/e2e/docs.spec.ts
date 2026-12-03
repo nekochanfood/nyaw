@@ -813,7 +813,7 @@ test("fumadocs-ui の半透明の指定は使わない", async ({ page, isMobile
   );
   expect(blurred).toEqual([]);
   if (isMobile)
-    await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "oklch(1 0 0)");
+    await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "oklch(0.9551 0 0)");
 });
 
 test("狭い画面のページ一覧は、描画の重いぼかしを使わない", async ({ page, isMobile }) => {
