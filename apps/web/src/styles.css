@@ -107,6 +107,36 @@
   --danger: light-dark(#d20f39, #e78284);
   --frame-text-low: var(--neutral-text-low);
   --frame-line: var(--neutral-border-subtle);
+  /*
+    fumadocs-ui の色の割り当て（下の @theme static）は :root で解決されるので、[data-brand] の中では標準の色のまま残る。
+    同じ割り当てをここにも置いて、中の色の変数から解決し直す。下を変えたら合わせる
+  */
+  --color-fd-background: var(--card);
+  --color-fd-foreground: var(--neutral-text);
+  --color-fd-card: var(--panel);
+  --color-fd-card-foreground: var(--neutral-text);
+  --color-fd-popover: var(--card);
+  --color-fd-popover-foreground: var(--neutral-text);
+  --color-fd-muted: var(--panel);
+  --color-fd-muted-foreground: var(--neutral-text-low);
+  --color-fd-secondary: var(--panel);
+  --color-fd-secondary-foreground: var(--neutral-text);
+  --color-fd-accent: var(--control-on-background);
+  --color-fd-accent-foreground: var(--neutral-text);
+  --color-fd-border: var(--neutral-border-subtle);
+  --color-fd-primary: var(--accent);
+  --color-fd-primary-foreground: var(--card);
+  --color-fd-ring: var(--accent);
+  --color-fd-overlay: color-mix(in oklab, var(--popup-shadow) 60%, transparent);
+  --color-fd-info: var(--progress);
+  --color-fd-warning: var(--warning);
+  --color-fd-error: var(--danger);
+  --color-fd-success: var(--success);
+  --color-fd-idea: var(--idea);
+  --color-fd-diff-add: color-mix(in oklab, var(--success) 15%, transparent);
+  --color-fd-diff-add-symbol: var(--success);
+  --color-fd-diff-remove: color-mix(in oklab, var(--danger) 15%, transparent);
+  --color-fd-diff-remove-symbol: var(--danger);
 }
 
 /*
@@ -166,39 +196,6 @@
   static を付けて、ユーティリティで使わない色も変数として書き出す。上の --color-*: initial より後に置く
 */
 @theme static {
-  --color-fd-background: var(--card);
-  --color-fd-foreground: var(--neutral-text);
-  --color-fd-card: var(--panel);
-  --color-fd-card-foreground: var(--neutral-text);
-  --color-fd-popover: var(--card);
-  --color-fd-popover-foreground: var(--neutral-text);
-  --color-fd-muted: var(--panel);
-  --color-fd-muted-foreground: var(--neutral-text-low);
-  --color-fd-secondary: var(--panel);
-  --color-fd-secondary-foreground: var(--neutral-text);
-  --color-fd-accent: var(--control-on-background);
-  --color-fd-accent-foreground: var(--neutral-text);
-  --color-fd-border: var(--neutral-border-subtle);
-  --color-fd-primary: var(--accent);
-  --color-fd-primary-foreground: var(--card);
-  --color-fd-ring: var(--accent);
-  --color-fd-overlay: color-mix(in oklab, var(--popup-shadow) 60%, transparent);
-  --color-fd-info: var(--progress);
-  --color-fd-warning: var(--warning);
-  --color-fd-error: var(--danger);
-  --color-fd-success: var(--success);
-  --color-fd-idea: var(--idea);
-  --color-fd-diff-add: color-mix(in oklab, var(--success) 15%, transparent);
-  --color-fd-diff-add-symbol: var(--success);
-  --color-fd-diff-remove: color-mix(in oklab, var(--danger) 15%, transparent);
-  --color-fd-diff-remove-symbol: var(--danger);
-}
-
-/*
-  上の変数は :root で解決されるので、ブランドのテーマ（[data-brand]）の中では標準の色のまま残る。同じ割り当てを
-  [data-brand] にも置いて、中の色の変数から解決し直す。上を変えたら合わせる
-*/
-[data-brand] {
   --color-fd-background: var(--card);
   --color-fd-foreground: var(--neutral-text);
   --color-fd-card: var(--panel);
