@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { enterBubbles } from "@/bubbles/intro";
+import { finishBrand, SWEEP, sweepBrand } from "@/layout/brandWipe";
 import { Logo } from "@/layout/Logo";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { currentTheme, type Theme, useTheme } from "@/theme";
@@ -14,9 +15,9 @@ import { cx } from "@/ui/variants";
 
 /**
  * 斜めの帯が動き出すフレーム（assets/animations/logo-full/build.mjs の SWEEP.from。introLogo.test.ts が確かめる）。
- * カードの地の色の塗り替えは、ここで始める。丸のイントロは、塗り替えが終わってから始める（bubbles/intro.ts）
+ * 背景の丸のイントロと、カードの地の色の塗り替え（layout/brandWipe.ts）は、ここで始める
  */
-export const SWEEP_FRAME = 64;
+export const SWEEP_FRAME = SWEEP.from;
 /** フルロゴの viewBox の大きさ（assets/logos の SVG） */
 const VIEW_BOX = { w: 352.49, h: 150.19 };
 /** Lottie の合成の四辺にある余白（assets/animations/logo-full/build.mjs の MARGIN） */
@@ -89,6 +90,8 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
       new Promise((resolve) => {
         let swept = false;
         const watch = () => {
+          // 地の色の塗り替えは、帯と同じ時間と緩急で、フレームごとに進める
+          sweepBrand(anim.currentFrame);
           if (swept || anim.currentFrame < SWEEP_FRAME) return;
           swept = true;
           onSweep?.();
@@ -97,6 +100,7 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
         const done = () => {
           anim.removeEventListener("enterFrame", watch);
           anim.removeEventListener("complete", done);
+          if ("brandWiping" in document.documentElement.dataset) finishBrand();
           node.dataset.introReady = "";
           resolve();
         };

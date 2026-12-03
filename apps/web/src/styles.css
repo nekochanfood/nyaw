@@ -78,8 +78,8 @@
 
 /*
   ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる。帯は Crust。ランディングページでは、ロゴのイントロの
-  斜めの帯が動き出すのと同時に、カードの地の色だけが標準の色から左から右へ塗り替わり（下の .brand-wipe）、塗り替わった
-  後で丸が入ってくる（bubbles/intro.ts）。丸はあとから見えるので、中身の色ははじめからこのテーマにしてある
+  斜めの帯が動き出すのと同時に、カードの地の色だけが標準の色から、中央から広がる丸でブランドの色へ塗り替わる（下の
+  .brand-wipe）。丸は塗り替わった丸の内側にだけ見えるので、中身の色ははじめからこのテーマにしてある
 */
 [data-brand] {
   --card: var(--brand-card);
@@ -102,8 +102,9 @@
 }
 
 /*
-  カードの地の色の塗り替え。帯と同じ向き（斜めに左から右）の境目が、帯と同じ緩急で動く。--wipe が 0 のとき全体が標準の色、
-  1 のとき全体がブランドの色。読み込み画面にも付けて、同じ時刻に同じ動きにする
+  カードの地の色の塗り替え。中央から丸が広がり、丸の内側がブランドの色になる。layout/brandWipe.ts がロゴの再生
+  フレームごとに --wipe（丸の大きさ。0 のとき全体が標準の色、1 のとき四隅まで届いて全体がブランドの色）を置く。
+  読み込み画面にも付ける。丸（.brand-mask）は、ブランドの色になった丸の内側にだけ見せる
 */
 @property --wipe {
   syntax: "<number>";
@@ -111,19 +112,27 @@
   initial-value: 0;
 }
 .brand-wipe {
-  background-image: linear-gradient(
-    118deg,
+  background-image: radial-gradient(
+    circle farthest-corner at 50% 50%,
     var(--brand-card) calc(var(--wipe) * 100%),
     var(--std-card) calc(var(--wipe) * 100%)
   );
 }
-.motion .brand-wipe {
-  transition: --wipe 1.6s cubic-bezier(0.85, 0, 0.15, 1);
+.brand-mask {
+  mask-image: radial-gradient(
+    circle farthest-corner at 50% 50%,
+    #000 calc(var(--wipe) * 100%),
+    transparent calc(var(--wipe) * 100%)
+  );
 }
-/* 動きを減らす設定（.motion がない）では、塗り替えずに、はじめからブランドの色 */
-:root:not(.motion) .brand-wipe,
-:root[data-brand-in] .brand-wipe {
+/* 塗り替えを終えたら、全部ブランドの色。動きを減らす設定（.motion がない）では、塗り替えずにはじめから */
+:root[data-brand-in] .brand-wipe,
+:root:not(.motion) .brand-wipe {
   --wipe: 1;
+}
+:root[data-brand-in] .brand-mask,
+:root:not(.motion) .brand-mask {
+  mask-image: none;
 }
 
 /* Tailwind の色は、上の役割とアクセントだけにする */

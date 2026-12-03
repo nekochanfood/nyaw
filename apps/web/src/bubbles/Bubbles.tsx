@@ -4,6 +4,7 @@ import { type CSSProperties, type Ref, useLayoutEffect, useRef } from "react";
 import { BUBBLES, CENTER, fromCenter, INTRO_ORDER } from "@/bubbles/circles";
 import { useBubbleInteraction } from "@/bubbles/interaction";
 import { resetBubbles } from "@/bubbles/intro";
+import { cx } from "@/ui/variants";
 
 // 灰色を 2 段階の濃さで透かす。ライトのカードの上では、ロゴの地の円（Latte の Crust と Mantle）とほぼ同じ色になる
 const TONES = { strong: 20, soft: 10 } as const;
@@ -13,9 +14,9 @@ export const useBubblesPage = () =>
   useRouterState({ select: (s) => s.matches.some((m) => m.routeId === "/$locale/") });
 
 /** 丸を並べて描くだけの部品。親いっぱいに広がる。並べ方と動かし方は bubbles.css */
-function BubbleField({ ref }: { ref?: Ref<HTMLDivElement> }) {
+function BubbleField({ ref, masked }: { ref?: Ref<HTMLDivElement>; masked?: boolean }) {
   return (
-    <div ref={ref} aria-hidden className="bubbles">
+    <div ref={ref} aria-hidden className={cx("bubbles", masked && "brand-mask")}>
       <div className="bubble-layer absolute inset-0">
         {BUBBLES.map((bubble, i) => {
           const [x, y, r, tone, inPortrait] = bubble;
@@ -66,7 +67,8 @@ export function Bubbles() {
         if (!el?.isConnected) resetBubbles();
       });
   }, []);
-  return <BubbleField ref={ref} />;
+  // 地の色の塗り替えでブランドの色になった側にだけ見せる（layout/brandWipe.ts）
+  return <BubbleField ref={ref} masked />;
 }
 
 /**
@@ -82,7 +84,7 @@ export function LoadingBubbles() {
       aria-hidden
       data-loading-bubbles
       data-brand
-      className="pointer-events-none absolute inset-0 overflow-hidden"
+      className="brand-mask pointer-events-none absolute inset-0 overflow-hidden"
     >
       <div className="frame-x absolute inset-x-0 top-(--frame-top) h-(--frame-height)">
         <BubbleField />
