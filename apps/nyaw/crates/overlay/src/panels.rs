@@ -151,7 +151,7 @@ impl Overlay {
         p.space = space;
         p.size *= ratio;
         // 見た目は今の大きさのまま、実寸に向かって移す。見えていなければその場で切り替える。
-        if p.animated && p.surface.has_texture() && !p.hidden {
+        if p.animates() && p.surface.has_texture() && !p.hidden {
             p.zoom /= ratio;
             let from = p.zoom;
             self.zooms
@@ -237,7 +237,7 @@ impl Overlay {
     /// 見えていないパネルは、その場で切り替える。
     pub(crate) fn start_portal(&mut self, id: PanelId) {
         let p = &self.panels[id];
-        if p.animated && p.surface.has_texture() && !p.hidden {
+        if p.animates() && p.surface.has_texture() && !p.hidden {
             let from = p.portal_view.and_then(|v| v.0).unwrap_or(p.pose);
             let (zoom, slide) = (p.zoom, p.displayed_size().y * PORTAL_SLIDE);
             self.glides.remove(&id);

@@ -73,6 +73,10 @@ impl Overlay {
         }
         if portal {
             self.start_portal(id);
+            // 演出が無ければ現れ始めを待たず、すぐ装着音を鳴らさせる（[`Self::step_portals`]）。
+            if !self.portals.contains_key(&id) {
+                self.dock_snaps.push((id, true));
+            }
         }
         self.cover(vr, id);
     }

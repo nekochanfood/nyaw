@@ -320,10 +320,14 @@ impl Overlay {
             let owner = q
                 .nav_bar_of
                 .or(q.parent.filter(Parent::popover).map(|p| p.panel));
-            let inherited = owner.and_then(|o| self.panels[o].portal_view).map(|(from, shift)| {
-                let pose = from.filter(|_| q.nav_bar_of.is_none()).map(|f| f * q.offset);
-                (pose, shift)
-            });
+            let inherited = owner
+                .and_then(|o| self.panels[o].portal_view)
+                .map(|(from, shift)| {
+                    let pose = from
+                        .filter(|_| q.nav_bar_of.is_none())
+                        .map(|f| f * q.offset);
+                    (pose, shift)
+                });
             let p = &mut self.panels[id];
             match p.portal_view.or(inherited) {
                 // ポータル中は、ランタイムの追従に任せず見せる姿勢を置く。
