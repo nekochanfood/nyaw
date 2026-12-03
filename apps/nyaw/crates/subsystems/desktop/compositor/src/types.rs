@@ -82,3 +82,26 @@ pub struct Host {
     /// OS キーボードとして報告する配列（名前, バリアント）。アプリのキーコードをこの配列で解釈する。
     pub system_layout: fn() -> Option<(String, String)>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_are_reported_with_their_message() {
+        assert_eq!(Error::NoWindow.to_string(), "the embedded window is gone");
+        assert_eq!(Error::Failed("no socket".into()).to_string(), "no socket");
+    }
+
+    #[test]
+    fn size_limits_default_to_unspecified() {
+        // 0 は指定なしを表す。既定値が 0 でなくなると、申告のないアプリの大きさが制限される。
+        assert_eq!(
+            SizeLimits::default(),
+            SizeLimits {
+                min: (0, 0),
+                max: (0, 0)
+            }
+        );
+    }
+}
