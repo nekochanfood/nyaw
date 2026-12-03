@@ -16,7 +16,7 @@ use gpui::{
 };
 use lottie::Animation;
 
-use crate::{Logo, Mode, Motion, drive};
+use crate::{Logo, Mode, drive};
 
 /// フルロゴのイントロ。合成は、ロゴの外形（[`Logo::Full`] の viewBox）の四辺に [`MARGIN`] を足した大きさ。
 fn source(mode: Mode) -> &'static str {
@@ -103,11 +103,18 @@ impl Playback {
         }
     }
 
-    /// 時計を `now` まで進める。区間を再生中なら `true`。
+    /// 時計を `now` まで進める。区間を再生中なら `true`。動きを止めている間は、再生の途中でも区間の終端
+    /// （イントロなら完成形のロゴ）へ移り、再生し終えた状態にする。
     pub fn advance(&mut self, frame_rate: f64, now: Instant) -> bool {
         let Some(seg) = self.segment else {
             return false;
         };
+        if crate::animation::reduced() {
+            self.frame = seg.to;
+            self.segment = None;
+            self.ready |= seg.intro;
+            return false;
+        }
         let frame = seg.from + now.saturating_duration_since(seg.since).as_secs_f64() * frame_rate;
         if frame >= seg.to {
             self.frame = seg.to;
@@ -131,7 +138,8 @@ impl Playback {
     /// 合成の座標 `(x, y)` が押された。イントロを再生し終えていて、部品（`cl` が `intro-hit <部品>`）に当たれば、
     /// その部品の反応の区間（`twitch-<部品>`）を始めて `true` を返す。
     pub fn press(&mut self, anim: &Animation, x: f64, y: f64, now: Instant) -> bool {
-        if !self.ready {
+        // 動きを止めている間は、押しても反応の動きを始めない。
+        if !self.ready || crate::animation::reduced() {
             return false;
         }
         let Some(class) = anim.hit(self.frame, x, y) else {
@@ -371,7 +379,7 @@ impl IntroLogo {
 impl RenderOnce for IntroLogo {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let mode = cx.try_global::<Mode>().copied().unwrap_or_default();
-        let animated = cx.has_global::<Motion>();
+        let animated = crate::drive::animated(cx);
         let width = self.height * Logo::Full.aspect();
         // 合成の大きさ（ロゴの外形に余白を足したもの）と、外形からのはみ出し
         let k = f32::from(width) / VIEW_BOX_WIDTH;
@@ -505,6 +513,26 @@ mod tests {
         // 反応の区間を再生し終えると、そこで止まる
         assert!(!p.advance(anim.frame_rate, end + Duration::from_secs(1)));
         assert_eq!(p.frame(), twitch.end());
+    }
+
+    /// 動きを止めている間は、イントロの再生中でも完成形のロゴへ移り、押しても反応の動きを始めない。
+    #[test]
+    fn reduced_motion_shows_the_finished_logo_at_once() {
+        let anim = anim();
+        let (t0, end) = (Instant::now(), anim.marker("intro").unwrap().end());
+        let mut p = Playback::default();
+        p.start(&anim, true, t0);
+        assert!(p.advance(anim.frame_rate, t0 + Duration::from_secs(1)));
+        crate::animation::set_reduced(true);
+        assert!(!p.advance(anim.frame_rate, t0 + Duration::from_secs(1)));
+        assert!((p.ready(), p.frame()) == (true, end));
+        assert!(!p.press(&anim, EAR.0, EAR.1, t0), "反応の動きは始めない");
+        // 始めから止めているなら、再生を始めない。
+        let mut q = Playback::default();
+        q.start(&anim, false, t0);
+        assert!((q.ready(), q.frame()) == (true, end));
+        crate::animation::set_reduced(false);
+        assert!(p.press(&anim, EAR.0, EAR.1, t0), "解除すれば反応する");
     }
 
     /// 待つ時間のとおりに進めると、イントロの全フレームを 1 枚ずつ飛ばさず通り、合成の長さで終わる。

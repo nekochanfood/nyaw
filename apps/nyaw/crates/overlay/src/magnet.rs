@@ -134,12 +134,14 @@ impl Magnet {
     /// 手が置きたい所 `target` と、はまる所 `slot` から、この tick の画面の姿勢（今は `cur`）。
     /// はまる所に付いている間ははまる所から動かず、抜けると手へ飛び出す。外れている間は近づくほどはまる所へ引き寄せ、
     /// 吸い付くとはまる所へ飛び込む。どちらも少し行き過ぎてから収まる（[`Motion::Pop`]）。抜けた・吸い付いたら `Some(stuck)`。
+    /// `animated` が偽なら、行き過ぎる動きを付けずに、その場で `want` へ移る。
     pub(crate) fn follow(
         &mut self,
         cur: Pose,
         slot: Pose,
         target: Pose,
         dt: f32,
+        animated: bool,
     ) -> (Pose, Option<bool>) {
         let x = target.position.distance(slot.position);
         let flipped = match self.stuck {
@@ -149,7 +151,7 @@ impl Magnet {
         };
         if let Some(stuck) = flipped {
             self.stuck = stuck;
-            self.jump = Some((cur, 0.0));
+            self.jump = animated.then_some((cur, 0.0));
         }
         let want = if self.stuck {
             slot
@@ -163,7 +165,7 @@ impl Magnet {
         let pose = match &mut self.jump {
             Some((from, t)) => {
                 *t += dt;
-                let p = *t * 1000.0 / Motion::Pop.duration_ms() as f32;
+                let p = Motion::Pop.progress(std::time::Duration::from_secs_f32(*t));
                 if p >= 1.0 {
                     self.jump = None;
                     want
@@ -175,7 +177,7 @@ impl Magnet {
                     )
                 }
             }
-            None if self.stuck => want,
+            None if self.stuck || !animated => want,
             None => approach(cur, want, dt),
         };
         (pose, flipped)
@@ -307,6 +309,7 @@ impl Overlay {
     /// 見本の大きさが変わったときは、新しい大きさで描いた絵が届いてからフェードインする。
     pub(crate) fn place_ghosts(&mut self, vr: &mut dyn VrBackend, now: Instant) {
         let scale = self.scale();
+        let animated = !self.reduced_motion;
         for &id in &self.present {
             let Some((hand, Pointer::Dock)) =
                 self.panels[id].pointer.filter(|_| !self.panels[id].closed)
@@ -349,7 +352,7 @@ impl Overlay {
             } else {
                 (0.0, Motion::Exit)
             };
-            h.ghost.shown.go(to, motion, now, true);
+            h.ghost.shown.go(to, motion, now, animated);
             let alpha = h.ghost.shown.at(now).0;
             let Some((pose, width, _)) = h.ghost.at.filter(|_| alpha > 0.0) else {
                 p.surface.show(vr, false, None, p.size.x);

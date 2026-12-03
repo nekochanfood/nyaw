@@ -101,7 +101,7 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 
 - **外観設定 (`prefs::appearance`)**: テーマのプレビュー、テーマ選択、およびアクセントカラーのパレット。カラー作成ダイアログ（`prefs::ColorDialog`）の表示とカスタムカラー追加を内包する。
 - **文字盤設定 (`prefs::watch_faces`)**: 腕時計パネルの文字盤カルーセル。種類別絞り込みとデザイン選択を提供する。
-- **アクセシビリティ設定 (`prefs::accessibility`)**: テキストサイズ（`setting-text-size`）、UI スケール（`setting-ui-scale`）、太字切り替え（`setting-bold-text`）のスライダーおよびプレビュー表示。
+- **アクセシビリティ設定 (`prefs::accessibility`)**: テキストサイズ（`setting-text-size`）、UI スケール（`setting-ui-scale`）、太字切り替え（`setting-bold-text`）、動きを減らす切り替え（`setting-reduce-motion`）のスライダー・スイッチおよびプレビュー表示。
 - **キーボード見本 (`prefs::keyboard_preview`)**: 現在の配列とスケールを反映した仮想キーボードの打鍵可能なプレビュー表示。
 
 ## テストと検証手法

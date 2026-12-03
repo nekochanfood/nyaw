@@ -35,7 +35,7 @@ pub use wizard::{
     wizard_next_muted, wizard_panel, wizard_step, wizard_welcome, wizard_welcome_revealing,
 };
 
-use crate::{Motion, Theme, duration_ms, font_size, radius, spacing};
+use crate::{Theme, duration_ms, font_size, radius, spacing};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Variant {
@@ -63,8 +63,8 @@ impl Fade {
         let Some(start) = self.start else {
             return (self.to, false);
         };
-        let t = now.saturating_duration_since(start).as_secs_f32() * 1000.0
-            / duration_ms::NORMAL as f32;
+        let t =
+            crate::animation::progress(now.saturating_duration_since(start), duration_ms::NORMAL);
         if t >= 1.0 {
             return (self.to, false);
         }
@@ -104,7 +104,10 @@ struct State {
 /// 波紋の `elapsed_ms` 時点の（半径, 不透明度 0..=255）。`reach` は起点から最遠の角までの距離。完了していれば `None`。
 /// 半径は ease-out で拡大し、不透明度は線形に減衰する。
 fn ripple_frame(elapsed_ms: f32, reach: f32) -> Option<(f32, u8)> {
-    let t = elapsed_ms / duration_ms::SLOW as f32;
+    let t = crate::animation::progress(
+        std::time::Duration::from_secs_f32(elapsed_ms / 1000.0),
+        duration_ms::SLOW,
+    );
     if !(0.0..1.0).contains(&t) {
         return None;
     }
@@ -426,7 +429,7 @@ impl RenderOnce for Button {
                 keep_drawing(window, cx);
             }
             c
-        } else if cx.has_global::<Motion>() {
+        } else if crate::drive::animated(cx) {
             // 目標色が変化した。現在の色から新しい目標へ遷移を再開する。
             let (from, _) = f.at(now);
             state.update(cx, |s, _| {
@@ -471,7 +474,7 @@ impl RenderOnce for Button {
                 window.refresh();
             }
         };
-        let animated = cx.has_global::<Motion>();
+        let animated = crate::drive::animated(cx);
         let (ink, enabled) = (self.ink, self.ripple && animated);
         let (over, leave) = (set(Some(true), None), set(Some(false), None));
         let (id, tip, quiet) = (self.id, self.tooltip.clone(), self.quiet);
@@ -819,7 +822,7 @@ impl RenderOnce for SwitchKnob {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use crate::animation::{Motion as Kind, Transition};
         let now = crate::drive::now();
-        let animated = cx.has_global::<Motion>();
+        let animated = crate::drive::animated(cx);
         let to = if self.on { 1.0 } else { 0.0 };
         let state = window.use_keyed_state(self.id, cx, move |_, _| Transition::rest(to));
         state.update(cx, |t, _| t.go(to, Kind::Toggle, now, animated));
@@ -1201,7 +1204,7 @@ pub fn sidebar(
     let items: Vec<Button> = items.into_iter().collect();
     let shown = |i: usize| if i == selected { 1.0 } else { 0.0 };
     let now = crate::drive::now();
-    let animated = cx.has_global::<Motion>();
+    let animated = crate::drive::animated(cx);
     // 行ごとのインジケーター出現度（0 = 非表示、1 = 完全表示）。
     let state = window.use_keyed_state(id, cx, |_, _| Vec::<Transition>::new());
     let shapes: Vec<(f32, bool)> = state.update(cx, |ts, _| {
@@ -1487,7 +1490,7 @@ fn popover(
 ) -> Div {
     use crate::animation::{Motion as Kind, Transition};
     let now = crate::drive::now();
-    let animated = cx.has_global::<Motion>();
+    let animated = crate::drive::animated(cx);
     let state = window.use_keyed_state(SharedString::from(format!("{id}-popover")), cx, |_, _| {
         Transition::rest(0.0)
     });

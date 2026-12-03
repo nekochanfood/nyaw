@@ -13,7 +13,7 @@ const CLEAR_STAGGER: Duration = Duration::from_millis(60);
 const CLEAR_SPAN: Duration = Duration::from_millis(600);
 
 fn clear_stagger(count: usize) -> Duration {
-    CLEAR_STAGGER.min(CLEAR_SPAN / count.max(1) as u32)
+    design::animation::scaled_duration(CLEAR_STAGGER.min(CLEAR_SPAN / count.max(1) as u32))
 }
 
 /// 時刻・日付と見出しの、背景余白からさらに下げる幅（パネル角に近づきすぎないようにする）。
@@ -290,7 +290,7 @@ impl Screen {
         };
         let expand = self
             .expanding
-            .look(id, expanded, now, cx.has_global::<design::Motion>());
+            .look(id, expanded, now, design::drive::animated(cx));
         let open = expand
             .open
             .then(|| self.open_app_button(theme, n, cx))

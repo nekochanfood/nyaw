@@ -139,7 +139,7 @@ impl Overlay {
                     // スタック子は配置先が出入りしてもジャンプせず追従する。フェードイン完了まではそのまま合わせる
                     // （再表示時に前の位置からスライドしてくるのを防止）。
                     self.panels[id].offset =
-                        if parent.stack && p.animated && !p.hidden && p.opacity >= 1.0 {
+                        if parent.stack && p.animates() && !p.hidden && p.opacity >= 1.0 {
                             let k = 1.0 - (-self.dt / STACK_FOLLOW).exp();
                             Pose::new(
                                 p.offset.position.lerp(to.position, k),
@@ -205,7 +205,7 @@ impl Overlay {
     /// `id` を現在位置から `to`（`None` なら毎 tick 算出のドック位置）へ `motion` で移動する（[`Glide`]）。非表示ならその場で移動。
     pub(crate) fn glide_to(&mut self, id: PanelId, to: Option<Pose>, motion: Motion) {
         let q = &mut self.panels[id];
-        if q.animated && q.surface.has_texture() && !q.hidden {
+        if q.animates() && q.surface.has_texture() && !q.hidden {
             let tween = Animation::new(0.0, 1.0, motion);
             let (from, last) = (q.pose, Instant::now());
             self.glides.insert(
@@ -283,7 +283,7 @@ impl Overlay {
                 // 固定（1）と距離に比例（0）の混ぜ具合。切り離し・はめ込みで一瞬で大きさが飛ばないように移す。
                 // 見えていないバーはその場で切り替える。
                 let to = if docked { 1.0 } else { 0.0 };
-                let animated = p.animated && p.surface.has_texture();
+                let animated = p.animates() && p.surface.has_texture();
                 let pinned = p.pinned.get_or_insert(Transition::rest(to));
                 pinned.go(to, Motion::Morph, now, animated);
                 let k = pinned.at(now).0;
@@ -300,7 +300,7 @@ impl Overlay {
             let to = if asleep { 0.0 } else { 1.0 };
             let woke = p.wake.target() != to && !asleep;
             let motion = if asleep { Motion::Fade } else { Motion::Enter };
-            p.wake.go(to, motion, now, p.animated);
+            p.wake.go(to, motion, now, p.animates());
             let (awake, _) = p.wake.at(now);
             // 出入りと暗転度は持ち主と同期（バーは close されても持ち主が消えきるまで残存する）。
             let faded = p.opacity != opacity

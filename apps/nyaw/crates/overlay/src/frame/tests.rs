@@ -270,6 +270,35 @@ fn veil_darkens_the_space_behind_the_panels_while_its_panel_is_open() {
     assert!(!veil(&vr).visible);
 }
 
+/// 動きを止めている間は、暗転の幕もフェードせずに濃さが切り替わる。フェードの途中で止めた場合は、その場で遷移先になる。
+#[test]
+fn reduced_motion_switches_the_veil_without_a_fade() {
+    let (mut vr, mut ov) = setup();
+    ov.set_veil(0, true);
+    ov.tick(&mut vr);
+    ov.submit(&mut vr.backend, 0, 1, 1, &[200, 100, 50, 255]);
+    ov.tick(&mut vr);
+    if let Some((_, last)) = &mut ov.veil.fade {
+        *last -= std::time::Duration::from_secs_f32(0.1);
+    }
+    ov.tick(&mut vr);
+    let alpha = vr.backend.overlays[1].alpha;
+    assert!(0.0 < alpha && alpha < VEIL, "フェードの途中: {alpha}");
+    ov.set_reduced_motion(&mut vr.backend, true);
+    ov.tick(&mut vr);
+    assert_eq!(vr.backend.overlays[1].alpha, VEIL, "その場で遷移先になる");
+    ov.set_veil_opacity(0.8);
+    ov.tick(&mut vr);
+    assert_eq!(
+        vr.backend.overlays[1].alpha, 0.8,
+        "濃さの変更もフェードしない"
+    );
+    ov.close(&mut vr.backend, 0);
+    ov.tick(&mut vr);
+    assert_eq!(vr.backend.overlays[1].alpha, 0.0);
+    assert!(!vr.backend.overlays[1].visible);
+}
+
 #[test]
 fn the_stick_scrolls_the_same_amount_per_second_at_any_frame_rate() {
     for hz in [45, 72, 90, 120, 144] {

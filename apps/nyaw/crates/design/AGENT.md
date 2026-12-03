@@ -88,3 +88,9 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 
 - **単体・統合テスト**: テーマ補間計算（`accent::tests`）、テキストレイアウト（`tests/text.rs`）、カルーセル挙動（`tests/carousel.rs`）、Markdown 解析（`tests/markdown.rs`）を網羅する。
 - **実描画検証**: `cargo test -p ui --test gpu -- --ignored look` を通じて、各種テーマやパーソナルカラーを適用したコンポーネントの描画結果画像（`target/tmp/look-*.bmp`）を出力し、視覚的な整合性を確認する。
+
+## 動きを減らす設定
+
+設定 `reduce_motion`（`drive::set_reduced`）は `animation` クレートのスレッド単位の値になり、動きの長さを `animation` から受け取るもの（`Animation`、`Transition`、`Pair`、`Motion::progress`、`animation::progress`）は、部品が何も知らなくても止まる。`keep_drawing_decor` は描き直しを頼まない。`drive::animated(cx)` は、`Motion` があり設定が無効のときだけ真を返す（`animated` 引数を持つ API に渡す。部品は `cx.has_global::<Motion>()` で直接判定しない。再描画の要求の窓口としての `Motion` の参照は除く）。長さを定数で持って自分で割らない。
+
+ロゴ（Lottie）とイントロは、設定が有効なら再生せず、完成した状態を表示する（再生の途中で有効にした場合も、その場で完成した状態へ移り、押したときの反応も始めない）。波紋（ボタン、ガイドのタップ、セットアップの丸、案内の光の輪）は、設定が有効なら出さない。

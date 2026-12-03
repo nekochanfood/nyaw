@@ -248,7 +248,7 @@ const ZOOM_EDGE_PX: f32 = 56.0;
 const TITLE_ICON_PX: f32 = 40.0;
 const PROGRESS_PX: f32 = 44.0;
 /// 手順を移ったとき、進み具合の番号を滑らせる時間（秒）。
-const PROGRESS_SLIDE: f32 = 0.3;
+const PROGRESS_SLIDE_MS: u64 = 300;
 /// 開き方だけを出すときの、寄って映すコントローラの枠の高さ（px）。
 const HINT_ZOOM_PX: f32 = 440.0;
 
@@ -1013,7 +1013,7 @@ impl Render for Coach {
             .filter(|f| ![Step::Intro, Step::Done].contains(f) && *f != step)
             .map(|f| {
                 let elapsed = design::drive::now().saturating_duration_since(entered);
-                let k = (elapsed.as_secs_f32() / PROGRESS_SLIDE).min(1.0);
+                let k = design::animation::progress(elapsed, PROGRESS_SLIDE_MS).min(1.0);
                 let up = f.number() < step.number();
                 (f, design::animation::Motion::Enter.ease(k), up)
             })
