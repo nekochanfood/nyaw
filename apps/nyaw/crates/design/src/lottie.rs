@@ -194,6 +194,8 @@ struct Player {
     playback: Playback,
     image: Option<(Arc<RenderImage>, Key)>,
     rendering: Option<Key>,
+    /// 直近の `tick` の引数。画像が出来たとき、描き直しを待たずに続きを作るのに使う。
+    last: Option<(Mode, (u32, u32), bool)>,
     /// 合成の画像を置いた範囲（ウィンドウの座標）。押した位置を合成の座標にするのに使う。
     stage: Bounds<Pixels>,
 }
@@ -251,6 +253,7 @@ impl Player {
                 return;
             }
         };
+        self.last = Some((mode, size, animated));
         let now = drive::now();
         self.playback.start(&anim, animated, now);
         let playing = self.playback.advance(anim.frame_rate, now);
@@ -264,12 +267,13 @@ impl Player {
             height: size.1,
         };
         let mut wait = Duration::ZERO;
-        if self.image.as_ref().is_some_and(|(_, shown)| *shown == key) {
-            if !playing {
-                return;
-            }
+        if playing && self.image.is_some() {
+            // 表示中の画像が今のフレームと同じかどうかによらず、次のフレームを先に作る。今のフレームを作ると、画像が
+            // 出来て表示される頃には次のフレームの時刻になっていて、常に 1 フレーム遅れ、作り直しが続いてしまう。
             key.frame += 1;
             wait = self.playback.until(key.frame as f64, anim.frame_rate, now);
+        } else if self.image.as_ref().is_some_and(|(_, shown)| *shown == key) {
+            return;
         }
         self.rendering = Some(key);
         let render = drive::not_before(wait, move || {
@@ -288,6 +292,12 @@ impl Player {
                 }
                 cx.notify();
                 drive::redraw(window, cx);
+                // 次のフレームは、画面が描き直されるのを待たずに、ここから作り始める。描き直しを待つと、画像が出来て
+                // から次の描き直しまでの待ちの分だけ周期が延び、表示周期の整数倍に切り上がって半分ほどの
+                // フレームレートになる。
+                if let Some((mode, size, animated)) = p.last {
+                    p.tick(mode, size, animated, window, cx);
+                }
             });
         })
         .detach();
