@@ -4,6 +4,7 @@ import { type CSSProperties, type Ref, useLayoutEffect, useRef } from "react";
 import { BUBBLES, CENTER, fromCenter, INTRO_ORDER } from "@/bubbles/circles";
 import { useBubbleInteraction } from "@/bubbles/interaction";
 import { resetBubbles } from "@/bubbles/intro";
+import { cx } from "@/ui/variants";
 
 // 灰色を 2 段階の濃さで透かす。ライトのカードの上では、ロゴの地の円（Latte の Crust と Mantle）とほぼ同じ色になる
 const TONES = { strong: 20, soft: 10 } as const;
@@ -13,9 +14,9 @@ export const useBubblesPage = () =>
   useRouterState({ select: (s) => s.matches.some((m) => m.routeId === "/$locale/") });
 
 /** 丸を並べて描くだけの部品。親いっぱいに広がる。並べ方と動かし方は bubbles.css */
-function BubbleField({ ref }: { ref?: Ref<HTMLDivElement> }) {
+function BubbleField({ ref, masked }: { ref?: Ref<HTMLDivElement>; masked?: boolean }) {
   return (
-    <div ref={ref} aria-hidden className="bubbles">
+    <div ref={ref} aria-hidden className={cx("bubbles", masked && "brand-mask")}>
       <div className="bubble-layer absolute inset-0">
         {BUBBLES.map((bubble, i) => {
           const [x, y, r, tone, inPortrait] = bubble;
@@ -34,7 +35,7 @@ function BubbleField({ ref }: { ref?: Ref<HTMLDivElement> }) {
                   "--dx": (x - CENTER.x) / length,
                   "--dy": (y - CENTER.y) / length,
                   "--order": INTRO_ORDER[i],
-                  background: `color-mix(in srgb, var(--ctp-overlay0) ${TONES[tone]}%, transparent)`,
+                  background: `color-mix(in srgb, var(--neutral-border) ${TONES[tone]}%, transparent)`,
                 } as CSSProperties
               }
             />
@@ -66,12 +67,13 @@ export function Bubbles() {
         if (!el?.isConnected) resetBubbles();
       });
   }, []);
-  return <BubbleField ref={ref} />;
+  // 地の色の塗り替えでブランドの色になった側にだけ見せる（layout/brandWipe.ts）
+  return <BubbleField ref={ref} masked />;
 }
 
 /**
  * 読み込み画面に描く丸。ページの丸は読み込み画面の下になるので、ランディングページではここにも本文のカードと同じ
- * 位置と大きさで描き、カードの外まで見せる。同じ CSS で同時に動くので、位置はそろう。読み込み画面
+ * 位置と大きさ（とブランドのテーマ）で描き、カードの外まで見せる。同じ CSS で同時に動くので、位置はそろう。読み込み画面
  * （layout/Loading.tsx）が、本文のカードの形に切り抜いてから、ページの丸と入れ替える
  */
 export function LoadingBubbles() {
@@ -81,7 +83,8 @@ export function LoadingBubbles() {
     <div
       aria-hidden
       data-loading-bubbles
-      className="pointer-events-none absolute inset-0 overflow-hidden"
+      data-brand
+      className="brand-mask pointer-events-none absolute inset-0 overflow-hidden"
     >
       <div className="frame-x absolute inset-x-0 top-(--frame-top) h-(--frame-height)">
         <BubbleField />

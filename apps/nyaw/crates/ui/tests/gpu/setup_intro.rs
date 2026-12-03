@@ -91,6 +91,8 @@ pub fn main() {
                 let next = (SIZE.0 as f32 - 110.0, SIZE.1 as f32 - 75.0);
 
                 shoot("1-logo", 800, cx).await;
+                // The background is repainted by a circle that grows from the center (the corners are last).
+                shoot("1b-wiping", 1900, cx).await;
                 shoot("2-bubbles", 2400, cx).await;
                 // Pressing "Next" while it is hidden does nothing.
                 send(click(next.0, next.1), cx);
@@ -142,11 +144,68 @@ pub fn main() {
             })
             .count()
     };
+    // Pixels whose every channel lies between the two colors (a mix of them, within a small margin).
+    let in_footer_between = |frame: &ui::Frame, a: u32, b: u32| {
+        let (a, b) = (a.to_be_bytes(), b.to_be_bytes());
+        let rows = (frame.height - 130)..(frame.height - 20);
+        rows.flat_map(|y| (frame.width / 2..frame.width - 20).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let i = ((y * frame.width + x) * 4) as usize;
+                (0..3).all(|c| {
+                    let v = frame.rgba[i + c];
+                    v.saturating_add(3) >= a[c].min(b[c]) && v <= a[c].max(b[c]).saturating_add(3)
+                })
+            })
+            .count()
+    };
+    // The share of the pixels of `color` in the whole frame.
+    let share = |frame: &ui::Frame, color: u32| {
+        let want = color.to_be_bytes();
+        let n = frame
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| (0..3).all(|c| p[c].abs_diff(want[c]) <= 2))
+            .count();
+        n as f32 / (frame.width * frame.height) as f32
+    };
     for mode in [Mode::Dark, Mode::Light] {
         let get = |name: &str| {
             let found = shots.iter().find(|(n, m, _)| n == name && *m == mode);
             &found.expect(name).2
         };
+        // The background is repainted by a circle from the card of the normal theme to the branded one, and stays
+        // branded afterwards (the bubbles and the content cover the rest, so a quarter is enough).
+        let (card, branded) = (Theme::of(mode).card, Theme::branded(mode).background);
+        let start = share(get("1-logo"), card);
+        assert!(start > 0.5, "{mode:?}: starts in the normal card ({start})");
+        // The circle may still be reaching the corners at "2-bubbles" (a slow GPU is behind the clock).
+        let kept = share(get("2-bubbles"), branded);
+        assert!(
+            kept > 0.25,
+            "2-bubbles: the branded background is there ({kept})"
+        );
+        for name in [
+            "3-hidden",
+            "4-revealing",
+            "5-done",
+            "6-wave",
+            "7-settled",
+            "10-replaying",
+            "11-replayed",
+        ] {
+            let kept = share(get(name), branded);
+            assert!(
+                kept > 0.25,
+                "{mode:?} {name}: the branded background is kept ({kept})"
+            );
+            let leaked = share(get(name), card);
+            assert!(
+                leaked < 0.02,
+                "{mode:?} {name}: the normal card is gone ({leaked})"
+            );
+        }
         // The branded "Next" is filled with the text color of the site.
         let fill = Theme::branded(mode).accent_solid;
         for name in ["1-logo", "2-bubbles", "3-hidden"] {
@@ -155,10 +214,11 @@ pub fn main() {
         }
         let shown = in_footer(get("5-done"), fill);
         assert!(shown > 4000, "{mode:?}: \"Next\" appears ({shown})");
-        let replaying = in_footer(get("10-replaying"), fill);
+        // Coming back replays the move to the branded theme too, so "Next" is somewhere between the two fills.
+        let between = in_footer_between(get("10-replaying"), Theme::of(mode).accent_solid, fill);
         assert!(
-            replaying > 4000,
-            "{mode:?}: coming back keeps the rest shown ({replaying})"
+            between > 4000,
+            "{mode:?}: coming back keeps the rest shown ({between})"
         );
         // The next page is in the normal theme.
         let accent = Theme::of(mode).accent_solid;

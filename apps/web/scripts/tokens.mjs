@@ -1,5 +1,5 @@
 // アプリのデザイントークンから、角丸（tokens.json）と時間（durations.json）を src/tokens.css に書き出す。
-// 色はアプリと共有しない（ウェブサイトは Catppuccin の色を styles.css で持つ）。
+// 色は書き出さない（標準のテーマの色は、tokens.json の値を styles.css に写して持つ）。
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 

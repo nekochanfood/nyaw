@@ -69,7 +69,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 ### 見た目
 
-- 色は `src/styles.css` の `@theme static` で、fumadocs-ui の色の役割（`--color-fd-*`）に Catppuccin を割り当てる。左の目次の面は、帯と本文のカードの中間の色（Mantle）にする。
+- 色は `src/styles.css` の `@theme static` で、fumadocs-ui の色の役割（`--color-fd-*`）に標準のテーマの色の役割を割り当てる。左の目次の面は、帯と本文のカードの中間の色（`--panel`）にする。
 - サイトの部品の見た目はクラスで指定し、fumadocs-ui の部品への指定は `src/styles.css` の末尾の「ドキュメント」の節に置く。fumadocs-ui の半透明の指定（背景のぼかし、薄く透ける面）は使わない。
 - 狭い画面のページ一覧（`PageSheet.tsx`）には、背景のぼかしとぼかした影を使わない。スマートフォンでフレームが落ちる。
 - 左右の余白は本文の左右の余白（`--content-pad-x`）にそろえる。目次が左に出る幅では、題名と右の見出しの一覧をカードの上端から `--docs-pad-top` の位置にする（左の目次は広げない）。カテゴリの名前は題名の上の余白に置き、題名の位置を変えない。本文の箱の角は `--radius-md` にする。
@@ -81,10 +81,10 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 - 書体と文字組みは `src/typography.css` で指定する。言語ごとの違い（書体、禁則、折り返しなど）は、言語のブロック（`[lang|="ja"]` など）にまとめ、ほかのファイルに言語ごとの指定を書かない。言語や指定の種類を増やすときの手順は、ファイルの先頭に書く。
 - 本文の書体は Inter を優先し、後ろに言語の標準の書体を並べる。サイトからは配信しない。等幅は 0xProto（OFL）で、アプリの `fonts/` のファイルを配信する（`--font-mono`）。
-- 色は Catppuccin（ライトは Latte、ダークはロゴと同じ Frappé）。`src/styles.css` の `--ctp-*` に使う色だけを置き、ページの役割（`card`、`frame`、`neutral-text` など）に割り当てる。アクセントは Lavender（`ctp-lavender`）を小さな面積に置く。遷移の進み具合の線は Blue（`ctp-blue`）にする。
+- 色は、アプリのデザイントークン（`tokens.json`）のライトとダークを標準にする。`src/styles.css` の `:root` に役割（`card`、`frame`、`neutral-text`、`accent`、`progress` など）の変数を置き、Tailwind にも同じ名前で登録する。ブランドのテーマ（Catppuccin。ライトは Latte、ダークはロゴと同じ Frappé。帯は Crust）は `[data-brand]` で同じ変数を上書きする。要素に `data-brand` を付けるとその中だけに当たり、全ページの本文のカード（`SiteLayout.tsx`）と、ランディングページ以外の読み込み画面に付けている。ランディングページでは、ロゴのイントロの斜めの帯が動き出すのと同時に、カードと読み込み画面の地の色だけが外枠と同じ色から斜めに中央から広がる丸で塗り替わり（`.brand-wipe`）、塗り替わった後で丸が入ってくる（`bubbles/intro.ts` の `enterBubbles`）。別のページから移ってきたときは塗り替えを見せず、再生の始めからブランドの色にする（`IntroLogoSlot`）。テーマの切り替え（ライトとダーク）はブランドの有無に関わらず効く。
 - テーマは保存したもの（`localStorage`）か OS の設定に従う。`src/theme.ts` の `themeScript` が描画の前に `<html data-theme>` を付ける。切り替えは画面全体のクロスフェード（View Transitions API）で見せ、要素ごとの色のトランジションは使わない（継承した色の補間が毎フレーム作り直され、文字やアイコンがチカチカする）。
 - 角はスーパーエリプス（`corner-shape`）。対応するブラウザでは、トークンの角丸に `--corner-scale` を掛けて広げる。中に項目を並べるパネルは、外側の半径を「中の半径＋余白」にして角を同心にする。
-- ページは帯（外枠）で囲み、その内側に本文のカードを置く。ヘッダーは上辺の帯に、フッターはカードの下の帯に載る。帯の寸法（`--frame-*`）、帯の色（`frame`。Catppuccin の Crust）、重なり順（`--layer-*`）は `src/styles.css` の `:root` にまとめ、ほかの場所に数値を書かない。帯の内側に置くものの幅は `frame-x` でそろえる。幅の上限はどのページも `--frame-max`（90rem）にする。
+- ページは帯（外枠）で囲み、その内側に本文のカードを置く。ヘッダーは上辺の帯に、フッターはカードの下の帯に載る。帯の寸法（`--frame-*`）、帯の色（`frame`。ライトは白。本文のカードはブランドの色ダークはアプリの background）、重なり順（`--layer-*`）は `src/styles.css` の `:root` にまとめ、ほかの場所に数値を書かない。帯の内側に置くものの幅は `frame-x` でそろえる。幅の上限はどのページも `--frame-max`（90rem）にする。
 - ヘッダーのページへのリンクは、開いているページと、その上位のページのものの下に Blue の点を出す。点は 1 つで、移るときは伸びてから縮む（`src/layout/NavDot.tsx`）。判定はルーターが付ける `data-status` を使う。
 - 見た目のクラスの組み合わせは `src/ui/variants.ts` にまとめる。同じ組み合わせが 2 か所以上に出てきたら、`variants.ts` に名前を付けて足す。
 - UI の状態の切り替え（ポップアップの出入り、パネルの切り替え）の時間は、トークンの時間（`src/motion/duration.ts` の `duration`）を使う。ページの演出（ページの出入り、ヘッダーの項目の登場）の時間は、それぞれの動きが持つ。
@@ -128,7 +128,7 @@ CI（`.github/workflows/web.yml`）は整形の確認、静的解析、型検査
 
 `scripts/tokens.mjs` がアプリの `tokens.json`（`design`）から角丸を、`durations.json`（`animation`）から時間を読み、`src/tokens.css` に書き出す（`dev`・`build`・`typecheck` が実行する。コミットしない）。
 
-- 色はアプリと共有しない（例外として、アプリはセットアップウィザードの最初の画面にこのサイトの色を写して使う。`apps/nyaw/crates/design/src/brand.rs`。色を変えたら合わせる）。色は `src/styles.css` が Catppuccin の値で持ち、役割の名前で Tailwind に登録する（`bg-card`、`text-neutral-text` など）。Tailwind の既定の色は使わない。ライトとダークは `light-dark()` で、`color-scheme`（テーマ）に従う。
+- 色は、標準のテーマの色以外はアプリと共有しない（例外として、アプリはセットアップウィザードの最初の画面にブランドのテーマの色を写して使う。`apps/nyaw/crates/design/src/brand.rs`。`[data-brand]` の色を変えたら合わせる）。色は `src/styles.css` が標準のテーマとブランドのテーマの値で持ち、役割の名前で Tailwind に登録する（`bg-card`、`text-neutral-text` など）。Tailwind の既定の色は使わない。ライトとダークは `light-dark()` で、`color-scheme`（テーマ）に従う。
 - 余白は Tailwind の既定（4px の倍数）を使う。文字の大きさなど、アプリの画面向けの値は共有しない。
 - ウェブサイトの色の組み合わせは、コントラストの検査を受けない（アプリのビルドが検査するのは `tokens.json` の色だけ）。
 

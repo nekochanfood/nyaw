@@ -23,7 +23,7 @@ function ProgressRing({ value }: { value: number }) {
       viewBox="0 0 18 18"
       className={cx(textIconClass, "shrink-0 -rotate-90")}
     >
-      <circle cx="9" cy="9" r="7" fill="none" strokeWidth="2.5" className="stroke-ctp-surface2" />
+      <circle cx="9" cy="9" r="7" fill="none" strokeWidth="2.5" className="stroke-dim" />
       <circle
         cx="9"
         cy="9"
@@ -36,7 +36,7 @@ function ProgressRing({ value }: { value: number }) {
         // 長さ 0 の線も端の丸みが見えるので、読み始める前は隠す。visibility も遷移させて、空に戻るときは
         // 線が縮みきってから隠す
         className={cx(
-          "stroke-ctp-blue transition-[stroke-dashoffset,visibility] duration-(--duration-normal) motion-reduce:transition-none",
+          "stroke-progress transition-[stroke-dashoffset,visibility] duration-(--duration-normal) motion-reduce:transition-none",
           value > 0 ? "visible" : "invisible",
         )}
       />
