@@ -683,3 +683,26 @@ fn dashboard_dimming_applies_while_dragging(cx: &mut TestAppContext) {
         "the placement stays"
     );
 }
+
+/// 動きを止めている間は、カテゴリの切り替えやスイッチの操作のような画面の変化が、描き直しを要求しない。
+/// 止めていなければ要求する（比較のため）。新しい動きが設定を迂回すると、このテストが失敗する。
+#[gpui::test]
+fn reduced_motion_makes_screen_changes_ask_for_no_redraws(cx: &mut TestAppContext) {
+    fn asked(reduced: bool, cx: &mut TestAppContext) -> u32 {
+        let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+        kit.app(|cx| {
+            cx.set_global(design::Motion::default());
+            preferences::set(preferences::Preference::ReduceMotion(reduced), cx);
+        });
+        kit.step();
+        kit.click("settings-accessibility");
+        kit.click("setting-bold-text");
+        kit.click("settings-display");
+        kit.app(|cx| cx.global::<design::Motion>().asked)
+    }
+    assert!(
+        asked(false, cx) > 0,
+        "止めていなければ、動きが描き直しを要求する"
+    );
+    assert_eq!(asked(true, cx), 0);
+}

@@ -21,6 +21,9 @@ pub const DECOR_INTERVAL: Duration = Duration::from_micros(21_700);
 #[derive(Default)]
 pub struct Motion {
     pub animating: std::collections::HashMap<WindowId, Instant>,
+    /// 動きのための描き直しの要求（[`keep_drawing`]・[`keep_drawing_decor`]・[`draw_at`]）の回数。動きを止めている間は
+    /// 増えないことを、テストが確かめる。
+    pub asked: u32,
     /// フレームループが描き直しを駆動している場合の、今のフレームの時刻。
     frame: Option<Instant>,
 }
@@ -153,6 +156,7 @@ fn request(window: &mut Window, cx: &mut App, due: impl FnOnce(Instant) -> Insta
     if cx.has_global::<Motion>() {
         let id = window.window_handle().window_id();
         let motion = cx.global_mut::<Motion>();
+        motion.asked += 1;
         let at = due(motion.frame());
         motion.wake(id, at);
         if motion.frame.is_some() {
