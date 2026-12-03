@@ -138,6 +138,11 @@ pub fn main() -> ExitCode {
     if !common::should_run("site") {
         return ExitCode::SUCCESS;
     }
+    // 描画の倍率を変えられるのは Windows の GPUI だけ（`rescale`）。Linux では 2 倍の画素のフレームが得られない。
+    if cfg!(not(windows)) {
+        println!("site: skipped (the render scale can be changed only on Windows)");
+        return ExitCode::SUCCESS;
+    }
     let (inner, emu) = Driven::headless(SCREEN.0, SCREEN.1);
     let quads = Quads::default();
     let backend = Recorder {
