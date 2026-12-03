@@ -70,7 +70,7 @@ export function Bubbles() {
 }
 
 /**
- * 読み込み画面に描く丸。ページの丸は読み込み画面の下になるので、ランディングページではここにも本文のカードと同じ
+ * 読み込み画面に描く丸。ページの丸は読み込み画面の下になるので、ランディングページではここにも（ブランドのテーマで）本文のカードと同じ
  * 位置と大きさで描き、カードの外まで見せる。同じ CSS で同時に動くので、位置はそろう。読み込み画面
  * （layout/Loading.tsx）が、本文のカードの形に切り抜いてから、ページの丸と入れ替える
  */
@@ -81,6 +81,7 @@ export function LoadingBubbles() {
     <div
       aria-hidden
       data-loading-bubbles
+      data-brand
       className="pointer-events-none absolute inset-0 overflow-hidden"
     >
       <div className="frame-x absolute inset-x-0 top-(--frame-top) h-(--frame-height)">
