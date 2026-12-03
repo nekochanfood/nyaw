@@ -162,7 +162,7 @@ function waitIntroSlot(cancelled: () => boolean) {
 */
 const STYLE = `
 #loading-screen{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background-color:var(--card,oklch(0.9551 0 0))}
-#loading-screen>svg circle{stroke:var(--neutral-border,oklch(0.6434 0 0))}
+#loading-screen>svg circle{stroke:var(--neutral-border-subtle,oklch(0.8853 0 0))}
 #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.5558 0.1622 252.19))}
 #loading-screen>svg{animation:loading-spin .8s linear infinite}
 @keyframes loading-spin{to{transform:rotate(360deg)}}
