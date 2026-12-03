@@ -15,7 +15,7 @@ use kernel::Hand;
 pub use kernel::subsystems::input::{Control, Controller, Model};
 
 /// 画像の一辺（px）。ボタンの座標はこの大きさの画像の上の値。
-pub const IMAGE_PX: f32 = 2048.0;
+pub const IMAGE_PX: f32 = 1024.0;
 
 /// ボタン 1 つ（`assets/renders/buttons/<手>/<名前>.json` の `buttons`）。座標は画像の px。
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
@@ -277,7 +277,7 @@ const RING_W: f32 = 3.0;
 /// 小さく写るボタンでも、円の内側に収める最小の半径（表示の px）。
 const RING_MIN: f32 = 7.0;
 /// 握り全体のような大きな部品でも画像を覆わないよう、ボタンの半径をこれ（画像の px）で打ち切る。
-const RING_MAX: f32 = 220.0;
+const RING_MAX: f32 = 110.0;
 
 /// 円 1 つ（表示の px。部品が見えないときは無い）。
 #[derive(Debug, Clone, Copy, PartialEq)]
