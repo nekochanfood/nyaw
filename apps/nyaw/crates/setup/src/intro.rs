@@ -70,8 +70,7 @@ impl Intro {
             bubbles
                 .and_then(|at| now.checked_duration_since(at))
                 .map_or(0.0, |since| {
-                    let p = since.as_secs_f32() * 1000.0 / Motion::Gather.duration_ms() as f32;
-                    Motion::Gather.ease(p.min(1.0))
+                    Motion::Gather.ease(Motion::Gather.progress(since).min(1.0))
                 })
         } else {
             1.0

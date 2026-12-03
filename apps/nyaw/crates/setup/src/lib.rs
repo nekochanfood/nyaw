@@ -445,7 +445,8 @@ fn page(
                         .left_0()
                         .w_full()
                         .h(px(WIZARD_MARGIN * 2.0 + components::BUTTON_HEIGHT))
-                        .opacity(stage.brand)
+                        // 塗り替えが四隅に届くころに現れる（地が塗り替わる前に、ブランドの色の帯が見えないように）
+                        .opacity(((stage.brand - 0.9) * 10.0).clamp(0.0, 1.0))
                         .bg(linear_gradient(
                             0.0,
                             linear_color_stop(rgba(to), 0.0),
