@@ -149,11 +149,16 @@ impl Overlay {
                 // 掴んだ点も毎 tick 画面の今の位置に合わせ直すので、抜けるまでの距離は大きさを変え終えた時点から測る
                 // （トリガーを離した直後には抜けない）。
                 let hold = resizing && st.magnet.is_some_and(|m| m.stuck);
+                let animated = !self.reduced_motion;
                 let p = &mut self.panels[id];
                 let (pose, flipped) = match (st.magnet.as_mut(), slot) {
-                    (Some(m), Some(slot)) => {
-                        m.follow(p.pose, slot, if hold { slot } else { target }, self.dt)
-                    }
+                    (Some(m), Some(slot)) => m.follow(
+                        p.pose,
+                        slot,
+                        if hold { slot } else { target },
+                        self.dt,
+                        animated,
+                    ),
                     _ => (approach(p.pose, target, self.dt), None),
                 };
                 p.pose = pose;
