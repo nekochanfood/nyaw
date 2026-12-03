@@ -304,6 +304,8 @@ impl Overlay {
                 Self::present(vr, p, false);
             }
         }
+        // バーはポータルの進み具合（`portal_bar`）に従うので、先に進める（後だと 1 フレーム遅れ、始まりの 1 フレームだけバーが現れる）。
+        self.step_portals(vr, now);
         self.place_nav_bars(vr, now);
         self.place_layers(vr, &dragged);
         self.place_pointers(vr);
@@ -311,10 +313,19 @@ impl Overlay {
         self.place_stand_ins(vr, now);
         self.place_corners(vr, now);
         self.follow_roots();
-        self.step_portals(vr, now);
         for &id in &self.present {
+            // ポータルの対象でないもののうち、ナビゲーションバーとポップオーバーは、持ち主の見た目の動きに合わせる。
+            // 消える側は持ち主が元いた姿勢から、現れる側は実際の姿勢から、同じだけずらす（先に新しい所へ移らない）。
+            let q = &self.panels[id];
+            let owner = q
+                .nav_bar_of
+                .or(q.parent.filter(Parent::popover).map(|p| p.panel));
+            let inherited = owner.and_then(|o| self.panels[o].portal_view).map(|(from, shift)| {
+                let pose = from.filter(|_| q.nav_bar_of.is_none()).map(|f| f * q.offset);
+                (pose, shift)
+            });
             let p = &mut self.panels[id];
-            match p.portal_view {
+            match p.portal_view.or(inherited) {
                 // ポータル中は、ランタイムの追従に任せず見せる姿勢を置く。
                 Some((pose, shift)) => {
                     let mut pose = pose.unwrap_or(p.pose);

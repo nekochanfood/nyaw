@@ -275,9 +275,18 @@ impl Overlay {
         for id in ids {
             let held = self.grabbed(id);
             let g = self.portals.get_mut(&id).expect("listed above");
+            let before = g.elapsed;
             g.elapsed += now.saturating_duration_since(g.last).as_secs_f32();
             g.last = now;
             let p = &mut self.panels[id];
+            // ダッシュボードの上に現れ始める瞬間に、装着音を鳴らさせる（手から装着したときは、クリックでは鳴らさない）。
+            if before < half
+                && g.elapsed >= half
+                && p.parent.is_some_and(|q| q.slot.is_some())
+                && !(held || p.closed || p.hidden)
+            {
+                self.dock_snaps.push((id, true));
+            }
             let over = g.elapsed >= 2.0 * half;
             if over || held || p.closed || p.hidden {
                 self.portals.remove(&id);
