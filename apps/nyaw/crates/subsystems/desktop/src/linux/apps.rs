@@ -25,6 +25,8 @@ pub(crate) fn installed_app(id: &str) -> Option<InstalledApp> {
 
 /// メニューに表示するアプリの一覧（端末で動くものは除く）。アイコンを読み込むため時間を要する。
 pub(crate) fn installed_apps() -> Result<Vec<InstalledApp>, Error> {
+    // 一覧を開いた利用者が最初のアプリを押すまでに、コンポジタを起動しておく。
+    super::compositor::warm_up();
     Ok(list(&os::data_search_dirs(), os::ui_language().as_deref()))
 }
 

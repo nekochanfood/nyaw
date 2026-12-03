@@ -223,19 +223,45 @@ pub(crate) struct Handle {
     icons: Mutex<HashMap<String, Option<Icon>>>,
 }
 
-static HANDLE: OnceLock<Result<Handle, String>> = OnceLock::new();
+static HANDLE: OnceLock<Handle> = OnceLock::new();
+/// 起動を一つのスレッドに限る。
+static STARTING: Mutex<()> = Mutex::new(());
 
-/// コンポジタ（無ければ始める）。
+/// コンポジタ（無ければ始める）。起動に失敗した場合は、次の呼び出しで起動をやり直す（一時的な失敗でプロセスの寿命の
+/// あいだ使えなくならないようにする）。
 pub(crate) fn shared() -> Result<&'static Handle, Error> {
-    HANDLE
-        .get_or_init(start)
-        .as_ref()
-        .map_err(|e| Error(format!("cannot start the embedded Wayland compositor: {e}")))
+    if let Some(handle) = HANDLE.get() {
+        return Ok(handle);
+    }
+    let _starting = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(handle) = HANDLE.get() {
+        return Ok(handle);
+    }
+    let handle = start()
+        .map_err(|e| Error(format!("cannot start the embedded Wayland compositor: {e}")))?;
+    Ok(HANDLE.get_or_init(|| handle))
 }
 
 /// 始まっていれば、そのコンポジタ。
 fn running() -> Option<&'static Handle> {
-    HANDLE.get()?.as_ref().ok()
+    HANDLE.get()
+}
+
+/// コンポジタをバックグラウンドで始める。アプリの起動を押した時点で UI のスレッドが起動を待たないようにする。
+pub(crate) fn warm_up() {
+    if HANDLE.get().is_some() {
+        return;
+    }
+    let _ = thread::Builder::new()
+        .name("compositor-warm-up".into())
+        .spawn(|| {
+            if let Err(error) = shared() {
+                logger::info!(
+                    "the embedded Wayland compositor did not start in advance",
+                    error = error.to_string()
+                );
+            }
+        });
 }
 
 impl Handle {
@@ -511,7 +537,10 @@ fn start() -> Result<Handle, String> {
         .spawn(move || {
             let mut event_loop = match setup(state_shared) {
                 Ok((event_loop, state, socket, commands)) => {
-                    let _ = ready.send(Ok((socket, commands)));
+                    // 待つ側が時間切れで離れていたら、誰にも使われないコンポジタを動かし続けない。
+                    if ready.send(Ok((socket, commands))).is_err() {
+                        return;
+                    }
                     (event_loop, state)
                 }
                 Err(error) => {
@@ -534,7 +563,7 @@ fn start() -> Result<Handle, String> {
         })
         .map_err(|e| e.to_string())?;
     let (socket, commands) = started
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(15))
         .map_err(|e| e.to_string())??;
     let x11 = start_xwayland(&socket);
     let (fcitx, xim) = match connect_fcitx(&commands, x11.as_deref()) {
