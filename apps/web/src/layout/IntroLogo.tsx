@@ -13,11 +13,6 @@ import { cx } from "@/ui/variants";
   別のページからランディングページへ移ってきたときは、置き場所が自分でイントロを再生する。
 */
 
-/**
- * 斜めの帯が動き出すフレーム（assets/animations/logo-full/build.mjs の SWEEP.from。introLogo.test.ts が確かめる）。
- * 背景の丸のイントロと、カードの地の色の塗り替え（layout/brandWipe.ts）は、ここで始める
- */
-export const SWEEP_FRAME = SWEEP.from;
 /** フルロゴの viewBox の大きさ（assets/logos の SVG） */
 const VIEW_BOX = { w: 352.49, h: 150.19 };
 /** Lottie の合成の四辺にある余白（assets/animations/logo-full/build.mjs の MARGIN） */
@@ -90,9 +85,10 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
       new Promise((resolve) => {
         let swept = false;
         const watch = () => {
-          // 地の色の塗り替えは、帯と同じ時間と緩急で、フレームごとに進める
+          // 斜めの帯が動き出すフレーム（SWEEP.from）で、背景の丸のイントロを始める。地の色の塗り替えは、帯と同じ時間と
+          // 緩急で、フレームごとに進める
           sweepBrand(anim.currentFrame);
-          if (swept || anim.currentFrame < SWEEP_FRAME) return;
+          if (swept || anim.currentFrame < SWEEP.from) return;
           swept = true;
           onSweep?.();
         };

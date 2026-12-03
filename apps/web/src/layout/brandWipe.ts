@@ -28,7 +28,7 @@ export function sweepBrand(frame: number) {
   const root = document.documentElement.dataset;
   // 塗り替えを見せずに、はじめからブランドの色にしているとき（別のページから移ってきたとき）は進めない
   if (frame < SWEEP.from || ("brandIn" in root && !("brandWiping" in root))) return;
-  document.documentElement.dataset.brandWiping = "";
+  root.brandWiping = "";
   if (frame >= SWEEP.to) return finishBrand();
   const e = circInOut((frame - SWEEP.from) / (SWEEP.to - SWEEP.from));
   for (const el of targets()) el.style.setProperty("--wipe", String(e));
@@ -36,13 +36,17 @@ export function sweepBrand(frame: number) {
 
 /** 塗り替えを終える（全部ブランドの色。マスクも外す） */
 export function finishBrand() {
-  for (const el of targets()) el.style.removeProperty("--wipe");
+  clearWipe();
   document.documentElement.dataset.brandIn = "";
 }
 
 /** 塗り替えをやり直せるように戻す */
 export function resetBrand() {
-  for (const el of targets()) el.style.removeProperty("--wipe");
+  clearWipe();
   delete document.documentElement.dataset.brandIn;
   delete document.documentElement.dataset.brandWiping;
+}
+
+function clearWipe() {
+  for (const el of targets()) el.style.removeProperty("--wipe");
 }
