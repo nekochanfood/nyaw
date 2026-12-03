@@ -19,7 +19,10 @@ impl Handle {
         command
             .env("WAYLAND_DISPLAY", &self.socket)
             .env("XDG_SESSION_TYPE", "wayland")
-            .env("GDK_BACKEND", if fallback { "wayland,x11" } else { "wayland" })
+            .env(
+                "GDK_BACKEND",
+                if fallback { "wayland,x11" } else { "wayland" },
+            )
             .env(
                 "QT_QPA_PLATFORM",
                 if fallback { "wayland;xcb" } else { "wayland" },
