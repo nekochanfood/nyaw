@@ -3,6 +3,8 @@
 //!
 //! 1. ロゴのイントロを画面の中央で再生する。ほかの要素は隠し、操作も受け付けない。
 //! 2. ロゴの斜めの帯が動き出したら、背景の丸のイントロを始める。
+//!    同時に、画面の色が通常のテーマからブランド化されたテーマへ、丸と同じ時間と曲線で移る
+//!    （サイトの `apps/web/src/styles.css` の `[data-brand]`）。
 //! 3. 丸が全部入ったら（ロゴの再生はそれより先に終わる）、ロゴを置き場所へ移しながら、ほかの要素を浮かび上がらせる。
 //!
 //! 隠すのは最初の 1 回だけ。ほかの画面から戻ったときは、サイトで別のページから戻ったときと同じく、ロゴと丸だけが
@@ -23,6 +25,9 @@ const LOGO_FRAME_RATE: f64 = 60.0;
 pub struct Stage {
     /// 背景の丸のイントロを始める時刻。ロゴを読み込む間は `None`。
     pub bubbles: Option<Instant>,
+    /// 画面の色の、ブランド化されたテーマの割合（0 が通常のテーマ）。丸のイントロと一緒に 0 から 1 へ進む。
+    /// イントロを始める前は 0。
+    pub brand: f32,
     /// ロゴが画面の中央から置き場所へ移った割合（1 が置き場所）。
     pub settle: f32,
     /// ほかの要素の現れ具合（1 で現れ終えている）。
@@ -61,8 +66,19 @@ impl Intro {
             .fallback
             .or_else(|| status.started.map(|at| at + sweep()));
         self.shown |= !animated;
+        let brand = if animated {
+            bubbles
+                .and_then(|at| now.checked_duration_since(at))
+                .map_or(0.0, |since| {
+                    let p = since.as_secs_f32() * 1000.0 / Motion::Gather.duration_ms() as f32;
+                    Motion::Gather.ease(p.min(1.0))
+                })
+        } else {
+            1.0
+        };
         let done = Stage {
             bubbles,
+            brand,
             settle: 1.0,
             reveal: 1.0,
             hidden: false,
@@ -147,6 +163,27 @@ mod tests {
         let done = intro.stage(end + Duration::from_secs(1), true);
         assert!(!done.hidden && !done.moving);
         assert_eq!((done.settle, done.reveal), (1.0, 1.0));
+    }
+
+    #[test]
+    fn the_brand_comes_in_with_the_bubbles() {
+        let t0 = Instant::now();
+        let mut intro = Intro::default();
+        assert_eq!(intro.stage(t0, true).brand, 0.0);
+        started(&intro, t0);
+        let sweep_at = t0 + sweep();
+        assert_eq!(
+            intro.stage(sweep_at - Duration::from_millis(1), true).brand,
+            0.0
+        );
+        let mid = intro
+            .stage(sweep_at + Duration::from_millis(800), true)
+            .brand;
+        assert!(mid > 0.0 && mid < 1.0);
+        let end = sweep_at + Duration::from_millis(Motion::Gather.duration_ms());
+        assert_eq!(intro.stage(end, true).brand, 1.0);
+        // 動きのないときは、はじめからブランド化されたテーマ
+        assert_eq!(Intro::default().stage(t0, false).brand, 1.0);
     }
 
     #[test]

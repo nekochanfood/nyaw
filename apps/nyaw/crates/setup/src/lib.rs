@@ -128,6 +128,7 @@ pub struct SetupWizard {
     /// 最初の画面のイントロ。
     intro: Intro,
     /// 画面のテーマの、ブランド化されたテーマの割合（1 で全部）。最初の画面から始めるので、はじめから 1。
+    /// 最初の画面では、これにイントロの進み（[`Stage::brand`]）を掛ける。
     brand: Transition,
     /// ロゴの置き場所の中心から、画面の中央までの下向きの距離（直前の描画で測った値）。
     logo_drop: Rc<Cell<f32>>,
@@ -682,9 +683,11 @@ impl SetupWizard {
             .go(f32::from(u8::from(branded)), Ease::Morph, now, animated);
         let (brand, fading) = self.brand.at(now);
         let mode = cx.try_global::<Mode>().copied().unwrap_or_default();
-        let theme = Theme::current(cx).blend(Theme::branded(mode), brand);
         let stage = self.intro.stage(now, animated);
-        if fading || stage.moving {
+        // 最初の画面では、ブランド化されたテーマへ、ロゴのイントロの帯が動き出すのと一緒に移る
+        let theme = Theme::current(cx).blend(Theme::branded(mode), brand * stage.brand);
+        let blending = branded && stage.brand < 1.0 && animated;
+        if fading || stage.moving || blending {
             drive::keep_drawing(window, cx);
         }
         Look { theme, stage }
