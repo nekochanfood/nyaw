@@ -14,7 +14,7 @@ import { cx } from "@/ui/variants";
 
 /**
  * 斜めの帯が動き出すフレーム（assets/animations/logo-full/build.mjs の SWEEP.from。introLogo.test.ts が確かめる）。
- * 背景の丸のイントロは、ここで始める（bubbles/bubbles.css）
+ * カードの地の色の塗り替えは、ここで始める。丸のイントロは、塗り替えが終わってから始める（bubbles/intro.ts）
  */
 export const SWEEP_FRAME = 64;
 /** フルロゴの viewBox の大きさ（assets/logos の SVG） */

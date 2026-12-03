@@ -8,6 +8,7 @@ import { Header } from "@/layout/Header";
 import { PageTransition } from "@/layout/PageTransition";
 import { useSmoothScroll } from "@/motion/useSmoothScroll";
 import { TooltipProvider } from "@/ui/Popup";
+import { cx } from "@/ui/variants";
 
 /** ヘッダー、本文のカード、フッターを並べる、ページ共通の枠 */
 export function SiteLayout({ children }: { children: ReactNode }) {
@@ -42,7 +43,10 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       */}
       <div
         data-brand={landing ? "" : undefined}
-        className="frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]"
+        className={cx(
+          "frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]",
+          landing && "brand-wipe",
+        )}
       >
         {landing && <Bubbles />}
         <Main id="main" className="flex grow flex-col">

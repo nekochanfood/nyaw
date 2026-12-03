@@ -71,91 +71,18 @@
   /* 帯の上の控えめな文字（フッター）、帯の色の面に引く線（狭い画面のメニュー、ドキュメントのページ一覧） */
   --frame-text-low: var(--neutral-text-low);
   --frame-line: var(--neutral-border-subtle);
+  /* カードの地の、標準とブランドの色（塗り替えに使う） */
+  --std-card: var(--card);
+  --brand-card: light-dark(#eff1f5, #303446);
 }
 
 /*
-  ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる。帯は Crust。ランディングページのロゴのイントロで、
-  斜めの帯が動き出して丸が入ってくる（<html> に data-bubbles-in が付く。bubbles/intro.ts）のと一緒に、標準の色から
-  切り替わる。色を補間できるよう、変数を色として登録する
+  ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる。帯は Crust。ランディングページでは、ロゴのイントロの
+  斜めの帯が動き出すのと同時に、カードの地の色だけが標準の色から左から右へ塗り替わり（下の .brand-wipe）、塗り替わった
+  後で丸が入ってくる（bubbles/intro.ts）。丸はあとから見えるので、中身の色ははじめからこのテーマにしてある
 */
-@property --card {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --frame {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --neutral-text {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --neutral-text-low {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --neutral-border-subtle {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --neutral-border {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --control-on-background {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --popup-shadow {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --tooltip {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --on-tooltip {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --panel {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --dim {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --accent {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --progress {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-@property --danger {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-
-:root[data-bubbles-in] [data-brand] {
-  --card: light-dark(#eff1f5, #303446);
+[data-brand] {
+  --card: var(--brand-card);
   --frame: light-dark(#dce0e8, #232634);
   --neutral-text: light-dark(#4c4f69, #c6d0f5);
   --neutral-text-low: light-dark(#6c6f85, #a5adce);
@@ -174,14 +101,29 @@
   --frame-line: var(--neutral-border-subtle);
 }
 
-/* 切り替えは、帯と丸（bubbles.css）と同じ時間と緩急。動きを減らす設定では一度に変える */
-.motion [data-brand] {
-  transition-property:
-    --card, --frame, --neutral-text, --neutral-text-low, --neutral-border-subtle, --neutral-border,
-    --control-on-background, --popup-shadow, --tooltip, --on-tooltip, --panel, --dim, --accent,
-    --progress, --danger;
-  transition-duration: 1.6s;
-  transition-timing-function: cubic-bezier(0.85, 0, 0.15, 1);
+/*
+  カードの地の色の塗り替え。帯と同じ向き（斜めに左から右）の境目が、帯と同じ緩急で動く。--wipe が 0 のとき全体が標準の色、
+  1 のとき全体がブランドの色。読み込み画面にも付けて、同じ時刻に同じ動きにする
+*/
+@property --wipe {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+.brand-wipe {
+  background-image: linear-gradient(
+    118deg,
+    var(--brand-card) calc(var(--wipe) * 160% - 30%),
+    var(--std-card) calc(var(--wipe) * 160%)
+  );
+}
+.motion .brand-wipe {
+  transition: --wipe 1.6s cubic-bezier(0.85, 0, 0.15, 1);
+}
+/* 動きを減らす設定（.motion がない）では、塗り替えずに、はじめからブランドの色 */
+:root:not(.motion) .brand-wipe,
+:root[data-brand-in] .brand-wipe {
+  --wipe: 1;
 }
 
 /* Tailwind の色は、上の役割とアクセントだけにする */
