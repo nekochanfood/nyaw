@@ -142,6 +142,20 @@ pub fn main() {
             })
             .count()
     };
+    // Pixels whose every channel lies between the two colors (a mix of them, within a small margin).
+    let in_footer_between = |frame: &ui::Frame, a: u32, b: u32| {
+        let (a, b) = (a.to_be_bytes(), b.to_be_bytes());
+        let rows = (frame.height - 130)..(frame.height - 20);
+        rows.flat_map(|y| (frame.width / 2..frame.width - 20).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let i = ((y * frame.width + x) * 4) as usize;
+                (0..3).all(|c| {
+                    let v = frame.rgba[i + c];
+                    v.saturating_add(3) >= a[c].min(b[c]) && v <= a[c].max(b[c]).saturating_add(3)
+                })
+            })
+            .count()
+    };
     for mode in [Mode::Dark, Mode::Light] {
         let get = |name: &str| {
             let found = shots.iter().find(|(n, m, _)| n == name && *m == mode);
@@ -155,10 +169,11 @@ pub fn main() {
         }
         let shown = in_footer(get("5-done"), fill);
         assert!(shown > 4000, "{mode:?}: \"Next\" appears ({shown})");
-        let replaying = in_footer(get("10-replaying"), fill);
+        // Coming back replays the move to the branded theme too, so "Next" is somewhere between the two fills.
+        let between = in_footer_between(get("10-replaying"), Theme::of(mode).accent_solid, fill);
         assert!(
-            replaying > 4000,
-            "{mode:?}: coming back keeps the rest shown ({replaying})"
+            between > 4000,
+            "{mode:?}: coming back keeps the rest shown ({between})"
         );
         // The next page is in the normal theme.
         let accent = Theme::of(mode).accent_solid;
