@@ -91,6 +91,8 @@ pub fn main() {
                 let next = (SIZE.0 as f32 - 110.0, SIZE.1 as f32 - 75.0);
 
                 shoot("1-logo", 800, cx).await;
+                // The background is repainted by a circle that grows from the center (the corners are last).
+                shoot("1b-wiping", 1900, cx).await;
                 shoot("2-bubbles", 2400, cx).await;
                 // Pressing "Next" while it is hidden does nothing.
                 send(click(next.0, next.1), cx);

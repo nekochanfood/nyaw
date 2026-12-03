@@ -3,8 +3,8 @@
 //!
 //! 1. ロゴのイントロを画面の中央で再生する。ほかの要素は隠し、操作も受け付けない。
 //! 2. ロゴの斜めの帯が動き出したら、背景の丸のイントロを始める。
-//!    同時に、画面の色が通常のテーマからブランド化されたテーマへ、丸と同じ時間と曲線で移る
-//!    （サイトの `apps/web/src/styles.css` の `[data-brand]`）。
+//!    同時に、地の色が通常のテーマのカードの色から、中央から広がる丸でブランド化されたテーマの色へ、丸と同じ時間と曲線で
+//!    塗り替わる（サイトの `apps/web/src/styles.css` の `.brand-wipe`。`wipe.rs`）。丸は、ブランドの色になった側にだけ見える。
 //! 3. 丸が全部入ったら（ロゴの再生はそれより先に終わる）、ロゴを置き場所へ移しながら、ほかの要素を浮かび上がらせる。
 //!
 //! 隠すのは最初の 1 回だけ。ほかの画面から戻ったときは、サイトで別のページから戻ったときと同じく、ロゴと丸だけが
@@ -25,8 +25,8 @@ const LOGO_FRAME_RATE: f64 = 60.0;
 pub struct Stage {
     /// 背景の丸のイントロを始める時刻。ロゴを読み込む間は `None`。
     pub bubbles: Option<Instant>,
-    /// 画面の色の、ブランド化されたテーマの割合（0 が通常のテーマ）。丸のイントロと一緒に 0 から 1 へ進む。
-    /// イントロを始める前は 0。
+    /// 地の色の塗り替えで広がった丸の大きさ（0 は通常のテーマのカードの色のまま、1 は四隅まで届いて全部ブランドの色）。
+    /// 丸のイントロと一緒に 0 から 1 へ進む。イントロを始める前は 0。最初のイントロを終えたあとは 1。
     pub brand: f32,
     /// ロゴが画面の中央から置き場所へ移った割合（1 が置き場所）。
     pub settle: f32,
@@ -65,8 +65,8 @@ impl Intro {
         let bubbles = self
             .fallback
             .or_else(|| status.started.map(|at| at + sweep()));
-        self.shown |= !animated;
-        let brand = if animated {
+        // 塗り替えを見せるのは最初のイントロだけ。ほかの画面から戻ったときは、はじめからブランドの色にする
+        let brand = if animated && !self.shown {
             bubbles
                 .and_then(|at| now.checked_duration_since(at))
                 .map_or(0.0, |since| {
@@ -76,6 +76,7 @@ impl Intro {
         } else {
             1.0
         };
+        self.shown |= !animated;
         let done = Stage {
             bubbles,
             brand,
@@ -184,6 +185,19 @@ mod tests {
         assert_eq!(intro.stage(end, true).brand, 1.0);
         // 動きのないときは、はじめからブランド化されたテーマ
         assert_eq!(Intro::default().stage(t0, false).brand, 1.0);
+    }
+
+    /// 塗り替えを見せるのは最初のイントロだけ。戻ったときは、はじめからブランドの色。
+    #[test]
+    fn coming_back_does_not_wipe_again() {
+        let t0 = Instant::now();
+        let mut intro = Intro::default();
+        started(&intro, t0);
+        intro.stage(t0 + Duration::from_secs(10), true);
+        intro.replay();
+        assert_eq!(intro.stage(t0 + Duration::from_secs(20), true).brand, 1.0);
+        started(&intro, t0 + Duration::from_secs(20));
+        assert_eq!(intro.stage(t0 + Duration::from_secs(21), true).brand, 1.0);
     }
 
     #[test]
