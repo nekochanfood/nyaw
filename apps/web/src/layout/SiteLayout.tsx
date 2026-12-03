@@ -42,7 +42,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする
       */}
       <div
-        data-brand={landing ? "" : undefined}
+        data-brand
         className={cx(
           "frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]",
           landing && "brand-wipe",
