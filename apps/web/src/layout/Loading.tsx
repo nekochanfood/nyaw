@@ -166,9 +166,9 @@ const STYLE = `
 #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.5558 0.1622 252.19))}
 #loading-screen>svg{animation:loading-spin .8s linear infinite}
 @keyframes loading-spin{to{transform:rotate(360deg)}}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #loading-screen{background-color:var(--card,oklch(0.285 0 0))}:root:not([data-theme=light]) #loading-screen>svg circle{stroke:var(--neutral-border,oklch(0.5382 0 0))}:root:not([data-theme=light]) #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.6884 0.1693 251.4))}}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #loading-screen{background-color:var(--card,oklch(0.285 0 0))}:root:not([data-theme=light]) #loading-screen>svg circle{stroke:var(--neutral-border-subtle,oklch(0.3743 0 0))}:root:not([data-theme=light]) #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.6884 0.1693 251.4))}}
 :root[data-theme=dark] #loading-screen{background-color:var(--card,oklch(0.285 0 0))}
-:root[data-theme=dark] #loading-screen>svg circle{stroke:var(--neutral-border,oklch(0.5382 0 0))}
+:root[data-theme=dark] #loading-screen>svg circle{stroke:var(--neutral-border-subtle,oklch(0.3743 0 0))}
 :root[data-theme=dark] #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.6884 0.1693 251.4))}
 @media (prefers-reduced-motion:reduce){#loading-screen>svg{animation-duration:2.4s}}
 #loading-screen .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
