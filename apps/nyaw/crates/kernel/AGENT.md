@@ -139,12 +139,13 @@ Kernel::{
 
 ## アクセシビリティ設定
 
-視覚補助のための 3 つの独立した設定項目。互いに干渉せず、それぞれ指定範囲内で独立して反映される。
+視覚補助のための 4 つの独立した設定項目。互いに干渉せず、それぞれ指定範囲内で独立して反映される。
 
 | 設定ファイルキー | 設定列挙型 | 範囲（既定値） | 反映経路と影響範囲 |
 |---|---|---|---|
 | `design.text_scale` | `preferences::Preference::TextScale(f32)` | `0.8`〜`1.5` (`1.0`) | `ui::sync_settings` を経由して `design::font::set_text` へ渡され、システム全体のフォント描画サイズを一括調整する。 |
 | `overlay.ui_scale` | `Setting::UiScale(f32)` | `0.7`〜`1.5` (`1.0`) | `Overlay::set_scale` に渡され、配置済みおよび新規生成される全パネルの空間寸法を一括拡大縮小する。 |
 | `design.bold_text` | `preferences::Preference::BoldText(bool)` | `true` / `false` (`false`) | `text_scale` と同様にフォントシステムへ渡され、全テキストの太字ウェイトを有効化する。 |
+| `design.reduce_motion` | `preferences::Preference::ReduceMotion(bool)` | `true` / `false` (`false`) | GPUI 側は `ui::sync_settings` から `design::drive::set_reduced` へ渡され、部品の遷移・波紋・テーマのフェード・Lottie が即座に最終状態になり、スピナーなどくり返しの装飾は描き直しを止める。パネル側は `Shell::reduced_motion` を経由して `Kernel::set_reduced_motion`（`Overlay::set_reduced_motion`）へ渡され、全パネルの出入りやグライドが即座に終わる。カーネルの設定ファイルには書かない。 |
 
 倍率の入力値は 0.1 刻み（`SCALE_STEP`）に丸められる（不正値は等倍）。テキストスケールはレイアウト崩れを防ぐため 1.5 倍を上限とし、UI スケールは視界への収まりを考慮して 1.5 倍を上限とする。

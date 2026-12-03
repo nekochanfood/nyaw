@@ -94,7 +94,7 @@ impl Overlay {
             return Ok(());
         }
         // ナビゲーションバーは持ち主の出入りに乗る（place_nav_bars）。
-        let entering = !p.surface.has_texture() && p.animated && p.nav_bar_of.is_none();
+        let entering = !p.surface.has_texture() && p.animates() && p.nav_bar_of.is_none();
         // 隠したまま最初の描画が届いたら、出し直すまで見せない。
         if !p.surface.has_texture() && p.hidden {
             p.opacity = 0.0;
@@ -274,7 +274,7 @@ impl Overlay {
                 continue;
             }
             p.dim_to = to;
-            if p.animated && !p.closed {
+            if p.animates() && !p.closed {
                 // 戻るときも ease-out: 終わり際に急に明るくなると、子が消える瞬間と重なってちらつく。
                 let tween = Animation::new(
                     p.dim,
