@@ -950,3 +950,38 @@ impl Inject for VirtualPointer<'_> {
         self.flush()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// wl_shm の形式名は 32 ビット整数としての並びで、メモリ上のバイト順は逆になる（Argb8888 は B, G, R, A の順）。
+    #[test]
+    fn shm_formats_map_to_their_byte_order() {
+        assert_eq!(
+            pixel_format(wl_shm::Format::Argb8888),
+            Some(PixelFormat::Bgra)
+        );
+        assert_eq!(
+            pixel_format(wl_shm::Format::Xrgb8888),
+            Some(PixelFormat::Bgrx)
+        );
+        assert_eq!(
+            pixel_format(wl_shm::Format::Abgr8888),
+            Some(PixelFormat::Rgba)
+        );
+        assert_eq!(
+            pixel_format(wl_shm::Format::Xbgr8888),
+            Some(PixelFormat::Rgbx)
+        );
+        // 取り込めない形式は選ばない（誤った色で表示しない）。
+        assert_eq!(pixel_format(wl_shm::Format::Rgb565), None);
+    }
+
+    #[test]
+    fn buttons_use_their_evdev_codes() {
+        assert_eq!(evdev_button(Button::Left), 0x110);
+        assert_eq!(evdev_button(Button::Right), 0x111);
+        assert_eq!(evdev_button(Button::Middle), 0x112);
+    }
+}
