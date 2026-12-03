@@ -50,9 +50,12 @@ test("別のページからランディングページへ移ったときは、�
 }) => {
   await page.goto("/en/docs");
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
-  await page.getByRole("banner").locator('a[href="/en"]').first().click();
   const root = page.locator("html");
-  await expect(page).toHaveURL(/\/en\/?$/);
+  // ヘッダーの登場が終わる前は押しても受け付けないので、移るまで押し直す
+  await expect(async () => {
+    await page.getByRole("banner").locator('a[href="/en"]').first().click({ timeout: 2000 });
+    await expect(page).toHaveURL(/\/en\/?$/, { timeout: 1000 });
+  }).toPass();
   // 再生の始めから、地の色はブランドの色で、塗り替えは進めない
   await expect(root).toHaveAttribute("data-brand-in", "");
   await expect(root).not.toHaveAttribute("data-brand-wiping", "");
