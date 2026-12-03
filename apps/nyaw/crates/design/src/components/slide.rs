@@ -109,7 +109,7 @@ impl Entering {
         self.leaving.remove(key);
         if self.seen.insert(key.clone()) {
             let start = if self.revealing {
-                now + STAGGER * slot as u32
+                now + crate::animation::scaled_duration(STAGGER) * slot as u32
             } else {
                 now
             };
@@ -211,7 +211,7 @@ impl Entering {
             return true;
         };
         let cur = f32::from(scroll.offset().x);
-        let next = if self.off || (target - cur).abs() < 0.5 {
+        let next = if self.off || crate::animation::reduced() || (target - cur).abs() < 0.5 {
             self.scroll_to = None;
             target
         } else {
@@ -414,6 +414,18 @@ mod tests {
         assert_eq!(e.progress(&a, 0, end).rise, 1.0);
         assert_eq!(e.progress(&b, 3, end).rise, 1.0);
         assert!(!e.finish(), "出きったら次のフレームは要らない");
+    }
+
+    /// 動きを止めている間は、出した瞬間に全部のボタンが出きる（段階的な遅れも付けない）。
+    #[test]
+    fn reduced_motion_shows_every_button_at_once() {
+        crate::animation::set_reduced(true);
+        let (mut e, t0) = (Entering::default(), Instant::now());
+        e.begin(false, t0);
+        for (slot, name) in ["a", "b", "c", "d"].into_iter().enumerate() {
+            assert_eq!(e.progress(&key(name), slot, t0).rise, 1.0, "{name}");
+        }
+        assert!(!e.finish());
     }
 
     /// 足されたボタンだけが滑り込む。消えて戻ってくればもう一度。

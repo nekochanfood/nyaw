@@ -59,6 +59,11 @@ pub fn progress(elapsed: Duration, ms: u64) -> f32 {
     }
 }
 
+/// 動きの間の待ち時間 `d`（段階的に出すときの間隔など）。動きを止めている間は 0。
+pub fn scaled_duration(d: Duration) -> Duration {
+    if reduced() { Duration::ZERO } else { d }
+}
+
 /// [`LAG`]。動きを止めている間は 0。
 pub fn lag() -> Duration {
     if reduced() { Duration::ZERO } else { LAG }
@@ -457,6 +462,7 @@ mod tests {
         assert_eq!(Motion::Enter.duration_ms(), 0);
         assert_eq!(Motion::Enter.nominal_ms(), duration_ms::NORMAL);
         assert_eq!((scaled(300), lag()), (0, Duration::ZERO));
+        assert_eq!(scaled_duration(Duration::from_millis(30)), Duration::ZERO);
         assert_eq!(progress(Duration::ZERO, 300), 1.0);
         assert_eq!(Motion::Pop.progress(Duration::ZERO), 1.0);
 
