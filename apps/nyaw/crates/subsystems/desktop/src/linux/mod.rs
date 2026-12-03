@@ -5,6 +5,7 @@
 pub(super) mod apps;
 mod eis;
 pub(super) mod embedded;
+mod focus;
 mod keyboard;
 mod pipewire;
 mod portal;
@@ -254,6 +255,10 @@ trait Inject {
     fn press(&mut self, button: Button, down: bool) -> Result<(), Error>;
     /// ホイールのノッチ数（上・右が正）。
     fn wheel(&mut self, vertical: i32, horizontal: i32) -> Result<(), Error>;
+    /// ホストの画面への操作（既定）。nyaw の中のウィンドウへの操作は偽にする（[`focus`]）。
+    fn host(&self) -> bool {
+        true
+    }
 }
 
 /// 左右の手の接点を、OS のマウス 1 台の操作に変換する（Windows の `MouseDevice` と同じ規則）。先に押した手だけが
@@ -274,6 +279,9 @@ impl Pointer {
                 out.motion(touch.x, touch.y)?;
             }
             TouchPhase::Down if self.pressed_by.is_none() => {
+                if out.host() {
+                    focus::host_pressed();
+                }
                 out.motion(touch.x, touch.y)?;
                 out.press(button, true)?;
                 self.pressed_by = Some(id);

@@ -122,6 +122,9 @@ impl Inject for Injector<'_> {
     fn wheel(&mut self, vertical: i32, horizontal: i32) -> Result<(), Error> {
         self.0.wheel(vertical, horizontal).map_err(error)
     }
+    fn host(&self) -> bool {
+        false
+    }
 }
 
 impl Session for Capture {

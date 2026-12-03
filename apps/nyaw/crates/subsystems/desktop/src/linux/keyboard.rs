@@ -211,7 +211,7 @@ impl os::keyboard::Host for Keyboard {
             ..Settings::default()
         };
         // nyaw の中のウィンドウにフォーカスがあれば、そこが入力先になる（ホストの表示サーバーには接続しない）。
-        if let Some(window) = compositor::focused() {
+        if let Some(window) = super::focus::target() {
             return Settings {
                 foreground: window,
                 ..base
@@ -254,8 +254,8 @@ impl os::keyboard::Host for Keyboard {
     }
 
     fn send(&mut self, output: Output) -> io::Result<()> {
-        if compositor::focused().is_some() {
-            return compositor::send_keys(output).map_err(|e| io::Error::other(e.to_string()));
+        if super::focus::target().is_some() {
+            return super::focus::send(output);
         }
         let sender = self.sender().map_err(io::Error::other)?;
         match sender {
