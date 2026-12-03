@@ -1643,7 +1643,7 @@ fn render_popups(
             let canvas = draw(&surface, geometry)?;
             let (w, h) = (f64::from(size.w), f64::from(size.h));
             Some(Popup {
-                id: u64::from(surface.id().protocol_id()),
+                id: popup_id(&surface),
                 area: [
                     (f64::from(location.x) / w) as f32,
                     (f64::from(location.y) / h) as f32,
@@ -1660,6 +1660,15 @@ fn render_popups(
         .collect();
     popups.reverse();
     popups
+}
+
+/// ポップアップの識別子。プロトコルの ID（`protocol_id`）はクライアントごとにしか一意でなく、変換候補の窓（IME の
+/// クライアント）とアプリのメニューが同じ値を持ちうる。クライアントも含むオブジェクトの ID から作る。
+fn popup_id(surface: &WlSurface) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    surface.id().hash(&mut hasher);
+    hasher.finish()
 }
 
 /// `surface` とその子を、`area`（`surface` の座標）の範囲の画像にする。
