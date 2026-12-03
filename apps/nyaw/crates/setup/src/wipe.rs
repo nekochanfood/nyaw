@@ -65,7 +65,10 @@ impl RenderOnce for Wipe {
             .rounded(px(radius::XL))
             .overflow_hidden()
             .clip_rounded();
-        if veil {
+        // 塗り替えを終えたら何も置かない（ブランド化されたテーマの地が見える）
+        if progress >= 1.0 {
+            clip
+        } else if veil {
             clip.child(layer)
         } else {
             clip.bg(rgba(from)).child(layer)
