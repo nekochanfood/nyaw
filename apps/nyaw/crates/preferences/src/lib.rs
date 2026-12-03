@@ -43,6 +43,8 @@ pub struct Preferences {
     pub text_scale: f32,
     /// すべての文字を太字にする。
     pub bold_text: bool,
+    /// 画面の動き（遷移・フェード・波紋・パネルの出入り）を止め、終わりの状態へ即座に切り替える。
+    pub reduce_motion: bool,
     // `[i18n]`
     pub language: Language,
     // `[wrist]`
@@ -100,6 +102,8 @@ pub enum Preference {
     TextScale(f32),
     /// すべての文字を太字にするか（`design.bold_text`）。
     BoldText(bool),
+    /// 画面の動きを止めるか（`design.reduce_motion`）。
+    ReduceMotion(bool),
     /// 画面の言語（`i18n.language`）。
     Language(Language),
     /// wrist の文字盤のデザイン（`wrist.design`）。
@@ -184,6 +188,7 @@ impl Preferences {
             }),
             text_scale: t.design.text_scale.map_or(1.0, text_scale),
             bold_text: t.design.bold_text,
+            reduce_motion: t.design.reduce_motion,
             language: t.i18n.language.unwrap_or_default(),
             wrist_design: t.wrist.design,
             wrist_offset: t.wrist.offset.and_then(WristOffset::pose),
@@ -263,6 +268,10 @@ impl Preferences {
             Preference::BoldText(b) => {
                 self.bold_text = b;
                 ("design", "bold_text", config::value(b))
+            }
+            Preference::ReduceMotion(b) => {
+                self.reduce_motion = b;
+                ("design", "reduce_motion", config::value(b))
             }
             Preference::Language(l) => {
                 self.language = l;
