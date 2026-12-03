@@ -25,7 +25,9 @@ const targets = () => document.querySelectorAll<HTMLElement>(".brand-wipe, .bran
 
 /** ロゴの再生が `frame` のときの塗り替えを置く。帯が動き出す前は何もしない。帯が動き終えたら、塗り替えを終える */
 export function sweepBrand(frame: number) {
-  if (frame < SWEEP.from) return;
+  const root = document.documentElement.dataset;
+  // 塗り替えを見せずに、はじめからブランドの色にしているとき（別のページから移ってきたとき）は進めない
+  if (frame < SWEEP.from || ("brandIn" in root && !("brandWiping" in root))) return;
   document.documentElement.dataset.brandWiping = "";
   if (frame >= SWEEP.to) return finishBrand();
   const e = circInOut((frame - SWEEP.from) / (SWEEP.to - SWEEP.from));

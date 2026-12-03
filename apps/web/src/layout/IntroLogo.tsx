@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { enterBubbles } from "@/bubbles/intro";
 import { finishBrand, SWEEP, sweepBrand } from "@/layout/brandWipe";
@@ -168,6 +168,11 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
     current.current = logo;
     setAdopted(logo);
   }, []);
+
+  // 別のページから移ってきたときは、塗り替えを見せない。描く前に、はじめからブランドの色にする
+  useLayoutEffect(() => {
+    if (selfPlay) finishBrand();
+  }, [selfPlay]);
 
   useEffect(() => {
     let cancelled = false;

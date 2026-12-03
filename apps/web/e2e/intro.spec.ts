@@ -44,3 +44,16 @@ test("ページのハイドレーションが再生より遅れても、イン�
   await expect(page.locator("#loading-screen")).toBeHidden();
   assertNoErrors();
 });
+
+test("別のページからランディングページへ移ったときは、塗り替えを見せず、はじめからブランドの色にする", async ({
+  page,
+}) => {
+  await page.goto("/en/docs");
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+  await page.getByRole("banner").locator('a[href="/en"]').first().click();
+  const root = page.locator("html");
+  await expect(page.locator("[data-intro-static]")).toBeAttached();
+  // 再生の始めから、地の色はブランドの色で、塗り替えは進めない
+  await expect(root).toHaveAttribute("data-brand-in", "");
+  await expect(root).not.toHaveAttribute("data-brand-wiping", "");
+});

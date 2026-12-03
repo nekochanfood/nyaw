@@ -77,17 +77,19 @@
   /* 帯の上の控えめな文字（フッター）、帯の色の面に引く線（狭い画面のメニュー、ドキュメントのページ一覧） */
   --frame-text-low: var(--neutral-text-low);
   --frame-line: var(--neutral-border-subtle);
-  /* カードの地の、標準とブランドの色（塗り替えに使う） */
-  --std-card: var(--card);
+  /* ランディングページのイントロの地の、はじめの色（外枠と同じ）とブランドの色（塗り替えに使う） */
+  --std-card: var(--frame);
   --brand-card: light-dark(#eff1f5, #303446);
 }
 
 /*
   ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる（本文のカードと、ランディングページ以外の読み込み画面）。帯は Crust。ランディングページでは、ロゴのイントロの
-  斜めの帯が動き出すのと同時に、カードの地の色だけが標準の色から、中央から広がる丸でブランドの色へ塗り替わる（下の
+  斜めの帯が動き出すのと同時に、カードの地の色だけが外枠と同じ色から、中央から広がる丸でブランドの色へ塗り替わる（下の
   .brand-wipe）。丸は塗り替わった丸の内側にだけ見えるので、中身の色ははじめからこのテーマにしてある
 */
 [data-brand] {
+  /* 文字の色は継承するので、body の標準の色のままにならないように、ここで置き直す */
+  color: var(--neutral-text);
   --card: var(--brand-card);
   --frame: light-dark(#dce0e8, #232634);
   --neutral-text: light-dark(#4c4f69, #c6d0f5);
@@ -108,8 +110,8 @@
 }
 
 /*
-  カードの地の色の塗り替え。中央から丸が広がり、丸の内側がブランドの色になる。layout/brandWipe.ts がロゴの再生
-  フレームごとに --wipe（丸の大きさ。0 のとき全体が標準の色、1 のとき四隅まで届いて全体がブランドの色）を置く。
+  カードの地の色の塗り替え。中央から丸が広がり、丸の内側がブランドの色になる（外側は外枠と同じ色）。layout/brandWipe.ts がロゴの再生
+  フレームごとに --wipe（丸の大きさ。0 のとき全体が外枠と同じ色、1 のとき四隅まで届いて全体がブランドの色）を置く。
   読み込み画面にも付ける。丸（.brand-mask）は、ブランドの色になった丸の内側にだけ見せる
 */
 @property --wipe {
@@ -164,6 +166,39 @@
   static を付けて、ユーティリティで使わない色も変数として書き出す。上の --color-*: initial より後に置く
 */
 @theme static {
+  --color-fd-background: var(--card);
+  --color-fd-foreground: var(--neutral-text);
+  --color-fd-card: var(--panel);
+  --color-fd-card-foreground: var(--neutral-text);
+  --color-fd-popover: var(--card);
+  --color-fd-popover-foreground: var(--neutral-text);
+  --color-fd-muted: var(--panel);
+  --color-fd-muted-foreground: var(--neutral-text-low);
+  --color-fd-secondary: var(--panel);
+  --color-fd-secondary-foreground: var(--neutral-text);
+  --color-fd-accent: var(--control-on-background);
+  --color-fd-accent-foreground: var(--neutral-text);
+  --color-fd-border: var(--neutral-border-subtle);
+  --color-fd-primary: var(--accent);
+  --color-fd-primary-foreground: var(--card);
+  --color-fd-ring: var(--accent);
+  --color-fd-overlay: color-mix(in oklab, var(--popup-shadow) 60%, transparent);
+  --color-fd-info: var(--progress);
+  --color-fd-warning: var(--warning);
+  --color-fd-error: var(--danger);
+  --color-fd-success: var(--success);
+  --color-fd-idea: var(--idea);
+  --color-fd-diff-add: color-mix(in oklab, var(--success) 15%, transparent);
+  --color-fd-diff-add-symbol: var(--success);
+  --color-fd-diff-remove: color-mix(in oklab, var(--danger) 15%, transparent);
+  --color-fd-diff-remove-symbol: var(--danger);
+}
+
+/*
+  上の変数は :root で解決されるので、ブランドのテーマ（[data-brand]）の中では標準の色のまま残る。同じ割り当てを
+  [data-brand] にも置いて、中の色の変数から解決し直す。上を変えたら合わせる
+*/
+[data-brand] {
   --color-fd-background: var(--card);
   --color-fd-foreground: var(--neutral-text);
   --color-fd-card: var(--panel);
