@@ -94,7 +94,7 @@ jobs:
       - run: cargo llvm-cov --locked --workspace --no-fail-fast --no-report
       # CI の test ジョブが `#[ignore]` を付けて実行する GPU の取り込みのテスト（lavapipe）も計測に含める
       - if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: cargo llvm-cov --locked -p vr --lib --no-fail-fast --no-report --no-clean -- --ignored import
+        run: cargo llvm-cov --locked -p vr --lib --no-fail-fast --no-report -- --ignored import
       # テストが失敗しても、実行できた範囲の結果を残す
       - name: Report
         if: ${{ !cancelled() }}
