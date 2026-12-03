@@ -819,4 +819,92 @@ mod tests {
         assert!(!property.flags.contains(PropertyFlags::DONT_FIXATE));
         assert_eq!(unfixed_modifier(Pod::from_bytes(&fixed).unwrap()), None);
     }
+
+    fn property(object: &Object, key: u32) -> &Value {
+        &object
+            .properties
+            .iter()
+            .find(|p| p.key == key)
+            .unwrap_or_else(|| panic!("no property {key}"))
+            .value
+    }
+
+    fn object(pod: &[u8]) -> Object {
+        let (_, Value::Object(object)) =
+            spa::pod::deserialize::PodDeserializer::deserialize_any_from(pod).unwrap()
+        else {
+            panic!("not an object");
+        };
+        object
+    }
+
+    /// 交渉した形式は、PipeWire の形式と画素の並びが 1 対 1 で結ばれていなければならない。
+    #[test]
+    fn every_offered_format_maps_back_to_its_pixel_format() {
+        for (pixel, format) in FORMATS {
+            assert_eq!(pixel_format(format), Some(pixel));
+        }
+        assert_eq!(pixel_format(VideoFormat::NV12), None);
+    }
+
+    /// DMA-BUF を交渉したときは DMA-BUF だけを、そうでなければ CPU から読めるバッファだけを求める。
+    #[test]
+    fn buffer_types_follow_the_negotiated_transport() {
+        let types = |dmabuf| {
+            let object = object(&buffers_pod(dmabuf));
+            match property(&object, spa::sys::SPA_PARAM_BUFFERS_dataType) {
+                Value::Choice(ChoiceValue::Int(Choice(_, ChoiceEnum::Flags { default, .. }))) => {
+                    *default
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        };
+        assert_eq!(types(true), 1 << spa::buffer::DataType::DmaBuf.as_raw());
+        let cpu = types(false);
+        assert_eq!(cpu & (1 << spa::buffer::DataType::DmaBuf.as_raw()), 0);
+        assert_ne!(cpu & (1 << spa::buffer::DataType::MemFd.as_raw()), 0);
+        assert_ne!(cpu & (1 << spa::buffer::DataType::MemPtr.as_raw()), 0);
+    }
+
+    /// カーソルのメタデータの大きさは、256×256 の画像まで載せられる範囲を申告する。
+    #[test]
+    fn the_cursor_metadata_range_covers_the_largest_accepted_cursor() {
+        assert!(cursor_meta_size(256) > cursor_meta_size(64));
+        assert!(cursor_meta_size(64) > cursor_meta_size(1));
+        assert_eq!(
+            cursor_meta_size(256) - cursor_meta_size(255),
+            (256 * 256 - 255 * 255) * 4
+        );
+        let object = object(&cursor_meta_pod());
+        match property(&object, spa::sys::SPA_PARAM_META_size) {
+            Value::Choice(ChoiceValue::Int(Choice(_, ChoiceEnum::Range { default, min, max }))) => {
+                assert_eq!(
+                    (*default, *min, *max),
+                    (
+                        cursor_meta_size(64),
+                        cursor_meta_size(1),
+                        cursor_meta_size(256)
+                    )
+                );
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// ARGB・ABGR の並びも RGBA に直し、大きすぎる画像、行が短い画像、データが足りない画像は読まない。
+    #[test]
+    fn cursor_bitmaps_are_reordered_and_bounded() {
+        // 色が透明度以下なので事前乗算とみなされないよう、赤を 200、透明度を 100 にする。
+        let argb = cursor_icon(VideoFormat::ARGB, 1, 1, 4, &[100, 200, 10, 20]).unwrap();
+        assert_eq!(&*argb.rgba, [200, 10, 20, 100]);
+        let abgr = cursor_icon(VideoFormat::ABGR, 1, 1, 4, &[100, 20, 10, 200]).unwrap();
+        assert_eq!(&*abgr.rgba, [200, 10, 20, 100]);
+        assert!(cursor_icon(VideoFormat::RGBA, 0, 1, 4, &[]).is_none());
+        assert!(cursor_icon(VideoFormat::RGBA, 257, 1, 1028, &[0; 1028]).is_none());
+        // 行（4 画素 = 16 バイト）より短い stride。
+        assert!(cursor_icon(VideoFormat::RGBA, 4, 1, 12, &[0; 16]).is_none());
+        // 最後の行は stride の余白を含まなくてよい。
+        assert!(cursor_icon(VideoFormat::RGBA, 1, 2, 8, &[0; 12]).is_some());
+        assert!(cursor_icon(VideoFormat::RGBA, 1, 2, 8, &[0; 11]).is_none());
+    }
 }

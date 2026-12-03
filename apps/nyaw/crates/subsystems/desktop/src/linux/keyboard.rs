@@ -841,4 +841,30 @@ mod tests {
         );
         assert_eq!(find_layout(&layouts, "Klingon"), None);
     }
+
+    /// 表示サーバーに接続できないときも、配列の表示は出し、送信先は 0（送信不可）にして原因を伝える。
+    #[test]
+    fn settings_report_the_layout_and_the_reason_input_is_unavailable() {
+        use os::keyboard::Host as _;
+        let settings = |layout: Option<(&str, &str)>| {
+            let mut keyboard = Keyboard {
+                backend: Some(Err("no display server".into())),
+                layout: Some(layout.map(|(n, v)| (n.to_owned(), v.to_owned()))),
+                link: Link::default(),
+            };
+            keyboard.settings()
+        };
+        let plain = settings(Some(("us", "")));
+        assert_eq!(plain.input_method, "XKB us");
+        assert_eq!(plain.layout, Some(("us".into(), String::new())));
+        assert_eq!(plain.foreground, 0);
+        assert_eq!(plain.error.as_deref(), Some("no display server"));
+        assert_eq!(
+            settings(Some(("jp", "OADG109A"))).input_method,
+            "XKB jp(OADG109A)"
+        );
+        let unknown = settings(None);
+        assert_eq!(unknown.input_method, "XKB unknown");
+        assert_eq!(unknown.layout, None);
+    }
 }
