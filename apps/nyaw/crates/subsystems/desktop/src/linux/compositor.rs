@@ -223,6 +223,8 @@ pub(crate) struct Handle {
     icons: Mutex<HashMap<String, Option<Icon>>>,
 }
 
+/// xwayland-satellite が動いている間だけ真。
+static XWAYLAND_RUNNING: AtomicBool = AtomicBool::new(false);
 static HANDLE: OnceLock<Handle> = OnceLock::new();
 /// 起動を一つのスレッドに限る。
 static STARTING: Mutex<()> = Mutex::new(());
@@ -270,9 +272,11 @@ impl Handle {
         &self.socket
     }
 
-    /// アプリの `DISPLAY` に渡す X ディスプレイ（xwayland-satellite が無ければ `None`）。
+    /// アプリの `DISPLAY` に渡す X ディスプレイ（xwayland-satellite が無いか、終了していれば `None`）。
     pub(crate) fn x11(&self) -> Option<&str> {
-        self.x11.as_deref()
+        self.x11
+            .as_deref()
+            .filter(|_| XWAYLAND_RUNNING.load(Ordering::Acquire))
     }
 
     /// fcitx5 をコンポジタにつないだ。
@@ -722,9 +726,23 @@ fn start_xwayland(socket: &str) -> Option<String> {
                 }
                 thread::sleep(Duration::from_millis(10));
             }
-            let _ = thread::Builder::new()
+            XWAYLAND_RUNNING.store(true, Ordering::Release);
+            let name = display.clone();
+            let reaper = thread::Builder::new()
                 .name("xwayland-reaper".into())
-                .spawn(move || child.wait());
+                .spawn(move || {
+                    let status = child.wait();
+                    // 終了した X のディスプレイを、以後に起動するアプリへ渡さない。
+                    XWAYLAND_RUNNING.store(false, Ordering::Release);
+                    logger::warn!(
+                        "xwayland-satellite exited",
+                        display = name,
+                        status = format!("{status:?}")
+                    );
+                });
+            if reaper.is_err() {
+                XWAYLAND_RUNNING.store(false, Ordering::Release);
+            }
             Some(display)
         }
         Err(error) => {
@@ -1203,17 +1221,14 @@ impl State {
             w.dirty = false;
             w.publish_frame(&dialogs, ime.as_ref());
         }
-        let windows = std::iter::once(&w.window).chain(dialogs.iter().map(|(d, _)| d));
-        for window in windows {
-            window.send_frame(&output, time, Some(Duration::ZERO), |_, _| {
-                Some(output.clone())
-            });
-        }
+        send_frames(&w.window, &dialogs, &output, time);
     }
 
     /// 描き直した `id` のウィンドウ（ダイアログなら、重ねて映す親）。配信が画像を待っていれば（前の画像を取り込み
     /// 済みなら）すぐ画像にする。
     fn redrawn(&mut self, id: u64) {
+        let time = Duration::from_millis(self.time().into());
+        let output = self.output.clone();
         let id = self.root_of(id);
         let dialogs = self.dialogs(id);
         let ime = self.ime_popup.clone();
@@ -1230,7 +1245,10 @@ impl State {
             return;
         }
         w.dirty = false;
-        w.publish_frame(&dialogs, ime.as_ref());
+        if !w.publish_frame(&dialogs, ime.as_ref()) {
+            // 画像にできなければ、配信が画像を取り込む通知（`Presented`）は来ない。アプリの描画の許可を止めない。
+            send_frames(&w.window, &dialogs, &output, time);
+        }
     }
 
     /// 配信の `id` のウィンドウの、範囲の左上からの位置 `at` にある面。手前のダイアログから順に探す。返すのは、面を
@@ -1563,14 +1581,31 @@ fn mapped(surface: &WlSurface) -> bool {
 
 impl Managed {
     /// 画像を作って配信に渡す。`dialogs` は重ねて映すダイアログ（[`State::dialogs`]）。
-    fn publish_frame(&self, dialogs: &[(Window, Point<i32, Logical>)], ime: Option<&ImePopup>) {
-        if let Some(frame) = render(&self.window) {
-            *self.view.frame.lock().unwrap() = Some(frame);
-            *self.view.popups.lock().unwrap() = render_popups(&self.window, dialogs, ime);
-            for (_, wake) in &self.subscribers {
-                wake.wake();
-            }
+    /// 画像にして配信へ渡す。画像にできなければ（範囲が空か大きすぎる）、何もせず偽を返す。
+    fn publish_frame(&self, dialogs: &[(Window, Point<i32, Logical>)], ime: Option<&ImePopup>) -> bool {
+        let Some(frame) = render(&self.window) else {
+            return false;
+        };
+        *self.view.frame.lock().unwrap() = Some(frame);
+        *self.view.popups.lock().unwrap() = render_popups(&self.window, dialogs, ime);
+        for (_, wake) in &self.subscribers {
+            wake.wake();
         }
+        true
+    }
+}
+
+/// ウィンドウと重ねて映すダイアログのアプリに、次の描画を許す（フレームコールバックを返す）。
+fn send_frames(
+    window: &Window,
+    dialogs: &[(Window, Point<i32, Logical>)],
+    output: &Output,
+    time: Duration,
+) {
+    for window in std::iter::once(window).chain(dialogs.iter().map(|(d, _)| d)) {
+        window.send_frame(output, time, Some(Duration::ZERO), |_, _| {
+            Some(output.clone())
+        });
     }
 }
 
