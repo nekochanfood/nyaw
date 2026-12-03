@@ -60,7 +60,10 @@ install -Dm755 "$target/release/nyaw" "$files/nyaw"
 install -m644 -t "$files" \
   "$target/release/libphonon.so" "$target/release/steamaudio-THIRDPARTY.md" \
   "$root"/LICENSE-{MPL,BRAND,MIT,APACHE} "$installer/nyaw.desktop"
-install -m644 "$root/assets/logos/Logo_Mini_Light.svg" "$files/nyaw.svg"
+# アイコンは Logo_Mini_Light.svg の clipPath を、切り抜き済みのパスに置き換えたもの。KDE などのアイコンを描く
+# Qt SVG は clipPath に対応しないので、元のロゴのままでは背景の丸がロゴの外へはみ出す
+# ponytail: 一度だけ手で変換した。ロゴを変えたら作り直す。頻繁に変わるなら、パッケージングの時に生成する
+install -m644 "$root/assets/icons/nyaw.svg" "$files/nyaw.svg"
 docs=(steamaudio-THIRDPARTY.md LICENSE-{MPL,BRAND,MIT,APACHE})
 
 # 更新情報の対象とするリリースの範囲。`latest` は正式版だけを対象とするため、プレリリース版は
