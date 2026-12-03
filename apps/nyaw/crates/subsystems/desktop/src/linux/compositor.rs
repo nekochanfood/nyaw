@@ -239,8 +239,8 @@ pub(crate) fn shared() -> Result<&'static Handle, Error> {
     if let Some(handle) = HANDLE.get() {
         return Ok(handle);
     }
-    let handle = start()
-        .map_err(|e| Error(format!("cannot start the embedded Wayland compositor: {e}")))?;
+    let handle =
+        start().map_err(|e| Error(format!("cannot start the embedded Wayland compositor: {e}")))?;
     Ok(HANDLE.get_or_init(|| handle))
 }
 
@@ -849,6 +849,8 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
         windows: Vec::new(),
         next_id: FIRST_ID,
         pointed: None,
+        pointer_window: None,
+        last_motion: HashMap::new(),
         shared,
         display: dh.clone(),
         started: Instant::now(),
@@ -923,6 +925,11 @@ pub(crate) struct State {
     next_id: u64,
     /// ポインタが指しているウィンドウ（ダイアログを含む）と、指しているのがメニューか。
     pointed: Option<(u64, bool)>,
+    /// シートのポインタが最後に動いた配信のウィンドウ。
+    pointer_window: Option<u64>,
+    /// 配信のウィンドウごとの、最後のポインタの位置。両手が別のウィンドウを指すとき、押す前にシートのポインタを
+    /// そのウィンドウへ戻すために使う。
+    last_motion: HashMap<u64, (f32, f32)>,
     shared: Arc<Shared>,
     display: DisplayHandle,
     started: Instant,
@@ -1151,13 +1158,10 @@ impl State {
         let _ = thread::Builder::new()
             .name("clipboard-copy".into())
             .spawn(move || {
-                use std::io::Read;
-                let mut text = String::new();
-                let read = (&mut reader)
-                    .take(16 << 20)
-                    .read_to_string(&mut text)
-                    .is_ok();
-                if read && selections.load(Ordering::Acquire) == n {
+                let read = read_with_deadline(&mut reader, COPY_TIMEOUT, 16 << 20);
+                if let Some(text) = read
+                    && selections.load(Ordering::Acquire) == n
+                {
                     super::clipboard::write(&text);
                     let _ = commands.send(Command::OfferHost(n));
                 }
@@ -1295,6 +1299,8 @@ impl State {
         match event {
             PointerEvent::Motion(x, y) => {
                 self.shared.pointed.store(id, Ordering::Release);
+                self.pointer_window = Some(id);
+                self.last_motion.insert(id, (x, y));
                 let geometry = window.geometry();
                 let at = Point::<f64, Logical>::from((
                     position(x, geometry.size.w),
@@ -1315,6 +1321,13 @@ impl State {
                 );
             }
             PointerEvent::Press(button, down) => {
+                // シートのポインタは一つなので、別の手が別のウィンドウの上で動かしたあとは、そのウィンドウを指して
+                // いる。押す手のウィンドウへ戻してから押す（戻さないと、他方のウィンドウが押される）。
+                if self.pointer_window != Some(id)
+                    && let Some((x, y)) = self.last_motion.get(&id).copied()
+                {
+                    self.pointer(id, PointerEvent::Motion(x, y));
+                }
                 // 押した所のウィンドウ（ダイアログを含む）にフォーカスを移す。メニューを押したときは移さない
                 // （メニューのフォーカスを外すと、アプリはメニューを閉じることがある）。
                 match self.pointed {
@@ -1582,7 +1595,11 @@ fn mapped(surface: &WlSurface) -> bool {
 impl Managed {
     /// 画像を作って配信に渡す。`dialogs` は重ねて映すダイアログ（[`State::dialogs`]）。
     /// 画像にして配信へ渡す。画像にできなければ（範囲が空か大きすぎる）、何もせず偽を返す。
-    fn publish_frame(&self, dialogs: &[(Window, Point<i32, Logical>)], ime: Option<&ImePopup>) -> bool {
+    fn publish_frame(
+        &self,
+        dialogs: &[(Window, Point<i32, Logical>)],
+        ime: Option<&ImePopup>,
+    ) -> bool {
         let Some(frame) = render(&self.window) else {
             return false;
         };
@@ -1695,6 +1712,44 @@ fn render_popups(
         .collect();
     popups.reverse();
     popups
+}
+
+/// アプリがコピーしたテキストを読み終える（書き込み側を閉じる）までの待ちの上限。閉じないアプリのために、読む
+/// スレッドが残り続けないようにする。
+const COPY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// `reader` を、書き込み側が閉じるまで UTF-8 の文字列として読む。`limit` バイトを超えるか、`timeout` までに閉じない
+/// か、UTF-8 でなければ `None`。
+fn read_with_deadline(
+    reader: &mut std::io::PipeReader,
+    timeout: Duration,
+    limit: usize,
+) -> Option<String> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use std::io::Read;
+    let deadline = Instant::now() + timeout;
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        let wait = Timespec {
+            tv_sec: left.as_secs() as _,
+            tv_nsec: left.subsec_nanos().into(),
+        };
+        let mut fds = [PollFd::new(&*reader, PollFlags::IN)];
+        if poll(&mut fds, Some(&wait)).ok()? == 0 {
+            return None;
+        }
+        // 読める（か書き込み側が閉じた）ので、読みは待たずに戻る。
+        let n = reader.read(&mut chunk).ok()?;
+        if n == 0 {
+            return String::from_utf8(bytes).ok();
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+        if bytes.len() > limit {
+            return None;
+        }
+    }
 }
 
 /// ポップアップの識別子。プロトコルの ID（`protocol_id`）はクライアントごとにしか一意でなく、変換候補の窓（IME の
@@ -2431,5 +2486,44 @@ mod tests {
             (0, 0).into(),
         );
         assert_eq!(c.rgba, [100, 0, 64, 255]);
+    }
+
+    #[test]
+    fn a_copy_is_read_until_the_writer_closes() {
+        use std::io::Write;
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all("こんにちは".as_bytes()).unwrap();
+        drop(writer);
+        assert_eq!(
+            read_with_deadline(&mut reader, Duration::from_secs(5), 1 << 10).as_deref(),
+            Some("こんにちは")
+        );
+    }
+
+    #[test]
+    fn a_copy_that_never_closes_is_given_up_on() {
+        use std::io::Write;
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"partial").unwrap();
+        let started = Instant::now();
+        // 書き込み側を開いたままにする。
+        assert_eq!(
+            read_with_deadline(&mut reader, Duration::from_millis(200), 1 << 10),
+            None
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+        drop(writer);
+    }
+
+    #[test]
+    fn a_copy_over_the_limit_is_rejected() {
+        use std::io::Write;
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(&[b'a'; 64]).unwrap();
+        drop(writer);
+        assert_eq!(
+            read_with_deadline(&mut reader, Duration::from_secs(5), 16),
+            None
+        );
     }
 }

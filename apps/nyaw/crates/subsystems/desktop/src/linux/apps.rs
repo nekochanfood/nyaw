@@ -54,8 +54,14 @@ pub(crate) fn launch(id: &str) -> Result<(), Error> {
         .env("WAYLAND_DISPLAY", compositor.socket())
         .env("XDG_SESSION_TYPE", "wayland")
         .env("GDK_BACKEND", if x11 { "wayland,x11" } else { "wayland" })
-        .env("QT_QPA_PLATFORM", if x11 { "wayland;xcb" } else { "wayland" })
-        .env("SDL_VIDEODRIVER", if x11 { "wayland,x11" } else { "wayland" })
+        .env(
+            "QT_QPA_PLATFORM",
+            if x11 { "wayland;xcb" } else { "wayland" },
+        )
+        .env(
+            "SDL_VIDEODRIVER",
+            if x11 { "wayland,x11" } else { "wayland" },
+        )
         .env("MOZ_ENABLE_WAYLAND", "1")
         .env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
         .env_remove("WAYLAND_SOCKET");
