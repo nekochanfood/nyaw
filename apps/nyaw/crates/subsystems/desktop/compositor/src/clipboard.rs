@@ -49,3 +49,21 @@ pub(super) fn write(text: &str) {
         logger::warn!("cannot set the host clipboard", error = error.to_string());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 表示サーバーが無い環境（CI など）では、ホストのクリップボードを使わず、読み書きで失敗も停止もしない。
+    /// 表示サーバーがある環境では、利用者のクリップボードに触れないよう、確かめない。
+    #[test]
+    fn without_a_display_server_the_host_clipboard_is_absent_and_harmless() {
+        if std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            return;
+        }
+        assert!(!available());
+        assert_eq!(read(), "");
+        write("ignored");
+        assert_eq!(read(), "");
+    }
+}
