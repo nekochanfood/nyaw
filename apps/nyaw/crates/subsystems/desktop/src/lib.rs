@@ -74,6 +74,12 @@ impl Source {
         self.concrete() && self.kind == other.kind && self.target == other.target
     }
 
+    /// 同じアプリのウィンドウか（app_id が一致する。大文字小文字は区別しない。[`InstalledApp::owns`] と同じ規則）。
+    /// どちらかにアプリが分からなければ偽。
+    pub fn same_app(&self, other: &Source) -> bool {
+        matches!((&self.app, &other.app), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b))
+    }
+
     /// このウィンドウが消失した後に表示する、同じアプリの後継ウィンドウを `sources` から選択する。
     // ponytail: タイトルと実行ファイル名が結び付かない後継ウィンドウは追跡不可。実例で外れたらプロセスの親子関係も調査する。
     pub fn replacement(&self, sources: &[Source]) -> Option<Source> {
@@ -574,6 +580,12 @@ pub fn embedded_windows() -> Vec<Source> {
     return linux::embedded_windows();
     #[cfg(not(target_os = "linux"))]
     Vec::new()
+}
+
+/// [`embedded_windows`] を持つ OS か（nyaw の中でアプリのウィンドウを動かせる OS。今は Linux）。持たない OS では、
+/// ウィンドウの出入りを見張る必要がない。
+pub fn embedded_windows_supported() -> bool {
+    cfg!(target_os = "linux")
 }
 
 /// [`embedded_windows`] が変わった回数（ウィンドウの出入りとタイトルの変化）。変わったときだけ取り直せばよい。
@@ -1232,6 +1244,18 @@ mod tests {
         let mut source = mock::with_target(mock::source(name, SourceKind::Window), target);
         source.app = Some(app.into());
         source
+    }
+
+    /// 同じアプリかは app_id の大文字小文字を区別せずに見る。アプリが分からないウィンドウは、どれとも同じにならない。
+    #[test]
+    fn windows_of_the_same_app_match_regardless_of_case() {
+        let kate = window("a", "org.kde.kate", 1);
+        assert!(kate.same_app(&window("b", "org.kde.Kate", 2)));
+        assert!(!kate.same_app(&window("c", "org.kde.kwrite", 3)));
+        let mut unknown = window("d", "x", 4);
+        unknown.app = None;
+        assert!(!unknown.same_app(&unknown.clone()));
+        assert!(!kate.same_app(&unknown));
     }
 
     #[test]

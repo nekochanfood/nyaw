@@ -23,7 +23,7 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 - Linux の `installed_app`（`src/linux/apps.rs`）: `.desktop` ファイルを `os::data_search_dirs` の優先順に探す。`<id>.desktop` が無ければ、ファイル名、`StartupWMClass`、名前の順に、大文字と小文字を区別せずに照合する。メディアプレイヤーが申告する名前は、ファイル名と一致するとは限らないためである（`spotify-launcher` で導入した Spotify のファイル名は `spotify-launcher.desktop` である）。ID は他のプロセスが申告する値であるため、`/` を含むものは受け付けない。アイコンは、`Icon` が絶対パスならそのファイルを、名前なら hicolor テーマと pixmaps の PNG を読む。利用者が選んだアイコンテーマと SVG は読まない。`exe` は設定しない。
 - `apps_running_outside(apps)`: 渡したアプリのうち、nyaw の外（デスクトップ）ですでに動いているものの ID。Linux では、ブラウザーや Kate のようにすでに動いているプロセスに新しいウィンドウを開かせるアプリは、nyaw から起動してもデスクトップ側に開く。`/proc` のプロセスのうち、表示サーバーにつながっていて（`WAYLAND_DISPLAY` か `DISPLAY` がある）、nyaw の中のコンポジタのものでないものを数え、`Exec` の最初の語（`env` などの前置きは除く）、`StartupWMClass`、ID の最後の語の名前と照合する。他の OS では空。
 - `launch(id)`: アプリを起動する。シェルの API は STA を前提とするものがあるため、Windows では STA の専用スレッドで `ShellExecuteExW` を呼ぶ。呼び出し元のスレッド（通知のワーカーは MTA）の COM の初期化状態には依存しない。失敗は呼び出し側に返し、OS のエラーダイアログは出さない（VR から見えないため）。
-- Linux の一覧と起動（`src/linux/apps.rs`）: 一覧には、メニューに表示し（`NoDisplay`・`Hidden` でない）、端末の中で動かない（`Terminal=true` でない）アプリケーションの `.desktop` を載せる。`exe` には `StartupWMClass`（無ければファイル名）を入れ、ウィンドウの app_id（`Source::app`）と照合する。起動は `Exec` を引数に分け（引用符を外し、`%f` などのフィールドコードは何も渡さない）、nyaw の中のコンポジタへ接続させる環境変数を付けて実行する。
+- Linux の一覧と起動（`src/linux/apps.rs`）: 一覧には、メニューに表示し（`NoDisplay`・`Hidden` でない）、端末の中で動かない（`Terminal=true` でない）アプリケーションの `.desktop` を載せる。`exe` には `StartupWMClass`（無ければファイル名）を入れ、ウィンドウの app_id（`Source::app`）と照合する。起動は `Exec` を引数に分け（引用符を外し、`%f` などのフィールドコードは何も渡さない）、nyaw の中のコンポジタへ接続させる環境変数（表示先、ツールキットの選択、IME。コンポジタが決める `Handle::configure_app`）を付けて実行する。
 
 ## 画面・ウィンドウのキャプチャと配信
 
@@ -100,6 +100,8 @@ os_keyboard();           // OS キーボードの監視役（Linux は表示サ�
 embedded_display();      // nyaw の中のコンポジタのソケットの名前（Linux のみ。始まっていなければ始める）
 embedded_input_method(); // nyaw の中のコンポジタに IME をつなぐ接続（Linux のみ）
 embedded_windows();      // nyaw の中のコンポジタのウィンドウ（画面を調べない。他の OS では空）
+embedded_windows_supported(); // nyaw の中でアプリのウィンドウを動かせる OS か（今は Linux。出入りを見張る必要があるかの判断に使う）
+Source::same_app();      // 同じアプリのウィンドウか（app_id の大文字小文字を区別しない。アプリの同一性の規則はここにだけ置く）
 embedded_windows_changed(); // その一覧が変わった回数
 ```
 

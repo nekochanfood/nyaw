@@ -148,7 +148,7 @@ pub(super) fn system_layout() -> Option<(String, String)> {
 
 /// コンポジタの最初の配列の名前とバリアント。配列データベースの読み込みを待つ。
 fn compositor_layout() -> Option<(String, String)> {
-    let description = group_name(&compositor_keymap(false).ok()?)?;
+    let description = group_name(&compositor_keymap(SeatKeyboard::Required).ok()?)?;
     let database = keyboard::shared().as_ref().ok()?;
     find_layout(&database.layouts, &description)
 }
@@ -266,7 +266,7 @@ impl os::keyboard::Host for Keyboard {
                 // NotifyKeyboardKeysym は Shift などの段を付けない（KDE で「H」が「h」になった）。配列でキーと段を引いて
                 // キーコードで送り、配列に無い文字だけ keysym で送る。
                 Output::Text(text) => {
-                    let layout = compositor_keymap(false)
+                    let layout = compositor_keymap(SeatKeyboard::Required)
                         .ok()
                         .and_then(|k| Layout::parse(&k));
                     for c in text.chars() {
@@ -291,12 +291,21 @@ struct Focus {
     num_lock: bool,
 }
 
-/// コンポジタの配列（wl_keyboard.keymap）。フォーカスが無くても、wl_keyboard を作ると届く。`keyboardless` が偽なら、
-/// 席がキーボードを持たないとき（キーボードの無いホスト）は wl_keyboard を作らない。プロトコルでは作ってよいが、
-/// GNOME 51 の mutter はキーボードの無い席で作ると、配列を送ろうとして落ちる。配列が無くても困らない所（配列の名前の
-/// 検出、portal の文字列の送信）は偽にする。wlroots の仮想キーボードは配列が要り、wlroots はキーボードの無い席でも
-/// 配列を送るので、真にする。
-fn compositor_keymap(keyboardless: bool) -> Result<String, String> {
+/// [`compositor_keymap`] が、席にキーボードがあることを求めるか。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SeatKeyboard {
+    /// 席がキーボードを持たなければ、wl_keyboard を作らずに失敗する。配列が無くても困らない所（配列の名前の検出、
+    /// portal の文字列の送信）で使う。GNOME 51 の mutter は、キーボードの無い席で wl_keyboard を作ると、配列を
+    /// 送ろうとして落ちる。
+    Required,
+    /// 席がキーボードを持たなくても、wl_keyboard を作って配列を読む。wlroots の仮想キーボードは配列が要り、
+    /// wlroots はキーボードの無い席でも配列を送る。
+    Optional,
+}
+
+/// コンポジタの配列（wl_keyboard.keymap）。フォーカスが無くても、wl_keyboard を作ると届く。席がキーボードを持たない
+/// ときの扱いは `keyboard`（[`SeatKeyboard`]）で決める。
+fn compositor_keymap(keyboard: SeatKeyboard) -> Result<String, String> {
     let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
     let mut queue = conn.new_event_queue();
     let qh = queue.handle();
@@ -308,7 +317,7 @@ fn compositor_keymap(keyboardless: bool) -> Result<String, String> {
     if state.seat_keyboard.is_none() {
         queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
     }
-    if !keyboardless && state.seat_keyboard == Some(false) {
+    if keyboard == SeatKeyboard::Required && state.seat_keyboard == Some(false) {
         return Err("the compositor's seat has no keyboard".into());
     }
     let keyboard = seat.get_keyboard(&qh, ());
@@ -677,7 +686,7 @@ impl Wlr {
         let (Some(seat), Some(manager)) = (state.seat.clone(), state.manager.clone()) else {
             return Err("this compositor has no virtual keyboard".into());
         };
-        let system = compositor_keymap(true)?;
+        let system = compositor_keymap(SeatKeyboard::Optional)?;
         let virtual_keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
         let wlr = Self {
             conn,

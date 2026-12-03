@@ -11,6 +11,7 @@ mod capture;
 mod clipboard;
 mod fcitx;
 mod ime;
+mod launch;
 mod render;
 mod selection;
 mod shell;
@@ -231,40 +232,37 @@ pub struct Handle {
     subscribers: AtomicU64,
 }
 
-static HANDLE: OnceLock<Result<Handle, String>> = OnceLock::new();
+/// 始まっているコンポジタ。始めるのに失敗したときは入れず、次に使うときにもう一度始める（一時的な失敗、たとえば
+/// `XDG_RUNTIME_DIR` がまだ使えない場合に、nyaw を再起動するまで使えなくならないようにする）。コンポジタは
+/// プロセスの終わりまで動くので、ハンドルは解放しない。
+static HANDLE: OnceLock<&'static Handle> = OnceLock::new();
+/// 始めている間だけ持つ（コンポジタを 2 つ始めない）。始まっているかの確認（[`running`]）は、これを待たない。
+static STARTING: Mutex<()> = Mutex::new(());
 
 /// コンポジタ（無ければ始める）。`host` は、始めるときだけ使う。
 pub fn shared(host: Host) -> Result<&'static Handle, Error> {
-    HANDLE
-        .get_or_init(|| start(host))
-        .as_ref()
-        .map_err(|e| Error::Failed(format!("cannot start the embedded Wayland compositor: {e}")))
+    if let Some(handle) = HANDLE.get() {
+        return Ok(handle);
+    }
+    let _starting = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+    // 待っている間に、ほかの呼び出しが始めた。
+    if let Some(handle) = HANDLE.get() {
+        return Ok(handle);
+    }
+    let started = start(host)
+        .map_err(|e| Error::Failed(format!("cannot start the embedded Wayland compositor: {e}")))?;
+    Ok(HANDLE.get_or_init(|| Box::leak(Box::new(started))))
 }
 
 /// 始まっていれば、そのコンポジタ。
 fn running() -> Option<&'static Handle> {
-    HANDLE.get()?.as_ref().ok()
+    HANDLE.get().copied()
 }
 
 impl Handle {
     /// アプリの `WAYLAND_DISPLAY` に渡すソケットの名前。
     pub fn socket(&self) -> &str {
         &self.socket
-    }
-
-    /// アプリの `DISPLAY` に渡す X ディスプレイ（xwayland-satellite が無ければ `None`）。
-    pub fn x11(&self) -> Option<&str> {
-        self.x11.as_deref()
-    }
-
-    /// fcitx5 をコンポジタにつないだ。
-    pub fn fcitx(&self) -> bool {
-        self.fcitx
-    }
-
-    /// X11 のアプリが使う XIM のサーバー名（アプリの `XMODIFIERS` の `@im=` に渡す）。
-    pub fn xim(&self) -> Option<&str> {
-        self.xim.as_deref()
     }
 
     fn send(&self, command: Command) -> Result<(), Error> {
