@@ -158,11 +158,47 @@ pub fn main() {
             })
             .count()
     };
+    // The share of the pixels of `color` in the whole frame.
+    let share = |frame: &ui::Frame, color: u32| {
+        let want = color.to_be_bytes();
+        let n = frame
+            .rgba
+            .chunks_exact(4)
+            .filter(|p| (0..3).all(|c| p[c].abs_diff(want[c]) <= 2))
+            .count();
+        n as f32 / (frame.width * frame.height) as f32
+    };
     for mode in [Mode::Dark, Mode::Light] {
         let get = |name: &str| {
             let found = shots.iter().find(|(n, m, _)| n == name && *m == mode);
             &found.expect(name).2
         };
+        // The background is repainted by a circle from the card of the normal theme to the branded one, and stays
+        // branded afterwards (the bubbles and the content cover the rest, so a quarter is enough).
+        let (card, branded) = (Theme::of(mode).card, Theme::branded(mode).background);
+        let start = share(get("1-logo"), card);
+        assert!(start > 0.5, "{mode:?}: starts in the normal card ({start})");
+        for name in [
+            "2-bubbles",
+            "3-hidden",
+            "4-revealing",
+            "5-done",
+            "6-wave",
+            "7-settled",
+            "10-replaying",
+            "11-replayed",
+        ] {
+            let kept = share(get(name), branded);
+            assert!(
+                kept > 0.25,
+                "{mode:?} {name}: the branded background is kept ({kept})"
+            );
+            let leaked = share(get(name), card);
+            assert!(
+                leaked < 0.02,
+                "{mode:?} {name}: the normal card is gone ({leaked})"
+            );
+        }
         // The branded "Next" is filled with the text color of the site.
         let fill = Theme::branded(mode).accent_solid;
         for name in ["1-logo", "2-bubbles", "3-hidden"] {
