@@ -68,6 +68,9 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
     autoplay: false,
     animationData,
   });
+  // lottie-web は既定で、画面の更新ごとに小数のフレームでも描き直す。Lottie は 60fps なので、90Hz や 120Hz の画面（Android に多い）では
+  // 同じ絵を描き直すだけになり、SVG の更新が無駄に増えてフレームレートが落ちる。整数のフレームだけを描く
+  anim.setSubframe(false);
   // 押せる範囲（class が "intro-hit <部品>" の path）を押したら、その部品の反応の区間（"twitch-<部品>"）を再生する。
   // イントロの再生中は受け付けない
   node.addEventListener("click", (e) => {

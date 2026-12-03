@@ -33,6 +33,9 @@ export function slide(
     width: `${from.width}px`,
     height: `${from.height}px`,
     transformOrigin: "0 0",
+    // 読み込み画面の切り抜き（shapeTo）が毎フレーム変わっても、ロゴの SVG を描き直さず、描いた絵を動かすだけにする。
+    // 大きさは置き場所と同じなので、拡大による粗さは出ない
+    willChange: "transform",
   });
   return new Promise<void>((resolve) => {
     const begin = performance.now();
