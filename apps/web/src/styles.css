@@ -43,10 +43,10 @@
   */
   --card: light-dark(oklch(0.9551 0 0), oklch(0.285 0 0));
   /*
-    ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする。ライトはブランドのカード
-    （Latte の Base）と同じ色にして、本文のカードだけが暗く見えないようにする。ダークはアプリの background
+    ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする。ライトは白、ダークは
+    アプリの background。本文のカードはブランドのテーマ（Latte の Base、Frappé の Base）
   */
-  --frame: light-dark(#eff1f5, oklch(0.1776 0 0));
+  --frame: light-dark(oklch(1 0 0), oklch(0.1776 0 0));
   /* 本文の文字。塗りのボタンの面にも使う */
   --neutral-text: light-dark(oklch(0.2435 0 0), oklch(0.9491 0 0));
   /* 控えめな文字 */
