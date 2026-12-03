@@ -25,7 +25,7 @@ pub(crate) fn installed_app(id: &str) -> Option<InstalledApp> {
 
 /// メニューに表示するアプリの一覧（端末で動くものは除く）。アイコンを読み込むため時間を要する。
 pub(crate) fn installed_apps() -> Result<Vec<InstalledApp>, Error> {
-    Ok(list(&os::data_search_dirs(), os::ui_language()))
+    Ok(list(&os::data_search_dirs(), os::ui_language().as_deref()))
 }
 
 /// アプリ（`.desktop` のファイル名）を起動し、nyaw の中のコンポジタへ接続させる。起動の完了は待たない。
