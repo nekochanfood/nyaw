@@ -299,3 +299,26 @@ fn the_keyboard_follows_the_text_field(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!visible(cx));
 }
+
+/// ウィンドウが閉じたらボタンもすぐ外し、同じアプリが出し直したら（映し直すので）もとの位置に戻す。
+#[gpui::test]
+fn the_button_goes_with_a_closed_window_and_returns_if_the_app_reopens_it(cx: &mut TestAppContext) {
+    let old = window("Doc", "editor", 1);
+    let bar = cx
+        .add_window(|_, cx| {
+            cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+            Dashboard::new(1, summon, summon, cx)
+        })
+        .root(cx)
+        .unwrap();
+    let spec = mirror_spec(old.clone(), None, Some(bar.downgrade()), 2, false, false);
+    let (_mirror, cx) = cx.add_window_view(|window, cx| {
+        Waiter(spec.build(4, window, cx).downcast::<Mirror>().unwrap())
+    });
+    assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 1);
+    set_status(cx, 4, |s| s.desktop = Some(Status::Closed));
+    assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 0);
+    let next = window("Doc", "editor", 3);
+    assert!(cx.update(|_, cx| hand_to_expecting(&next, cx)));
+    assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 1);
+}

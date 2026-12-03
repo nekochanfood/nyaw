@@ -24,6 +24,16 @@ impl Dashboard {
         // トーストのカードを押下すると通知センター（クイック設定の一覧）を開く（非表示なら表示する）。
         cx.observe_global::<ui::notification::Center>(Self::open_center)
             .detach();
+        // 配信パネルがクローズされたら、1 秒の定期更新を待たずにすぐボタンを除去する。
+        cx.observe_global::<PanelControl>(|this, cx| {
+            // 除去してから描き直しを要求する（除去前に要求すると、要求自体がこの監視を呼び続ける）。
+            let before = this.streams.len();
+            this.prune_streams(cx);
+            if this.streams.len() != before {
+                ui::notify(this.panel, cx);
+            }
+        })
+        .detach();
         cx.observe_global::<PanelControl>(|this, cx| {
             if this.center_waiting && !this.hidden(cx) {
                 this.center_waiting = false;
@@ -92,6 +102,7 @@ impl Dashboard {
             settings,
             debug,
             streams: Vec::new(),
+            held: Vec::new(),
             menu: None,
             pages: Vec::new(),
             outside: None,
@@ -361,9 +372,30 @@ impl Dashboard {
         }
     }
 
+    /// 配信 `id` のウィンドウが閉じた。再び開くのを待つ間（[`super::mirror`]）、ボタンだけ先にバーから外す。
+    pub(crate) fn hold_stream(&mut self, id: PanelId, cx: &mut Context<Self>) {
+        if let Some(at) = self.streams.iter().position(|s| s.panel() == Some(id)) {
+            self.held.push((at, self.streams.remove(at)));
+            ui::notify(self.panel, cx);
+        }
+    }
+
+    /// 待っていた配信 `id` のウィンドウが再び開いた。外していたボタンをもとの位置に戻す。
+    pub(crate) fn release_stream(&mut self, id: PanelId, cx: &mut Context<Self>) {
+        if let Some(held) = self.held.iter().position(|(_, s)| s.panel() == Some(id)) {
+            let (at, stream) = self.held.remove(held);
+            self.streams.insert(at.min(self.streams.len()), stream);
+            ui::notify(self.panel, cx);
+        }
+    }
+
     /// クローズ済み配信のボタンを除去する。独立状態のものは残す（ボタンで復帰可能）。
     fn prune_streams(&mut self, cx: &App) {
         let ctl = cx.global::<PanelControl>();
+        self.held.retain(|(_, s)| {
+            !s.panel()
+                .is_some_and(|id| ctl.panels.get(&id).is_some_and(|p| p.status.closed))
+        });
         self.streams.retain(|s| {
             !s.panel()
                 .is_some_and(|id| ctl.panels.get(&id).is_some_and(|p| p.status.closed))
