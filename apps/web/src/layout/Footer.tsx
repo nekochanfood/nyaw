@@ -20,7 +20,10 @@ const linkClass = buttonClass({
 function Column({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <h2 className="py-1 text-sm font-bold">{title}</h2>
+      {/* リンクと色が近いので、小さく字間を広げた見出しにして、大きさと字間でも区別する */}
+      <h2 className="py-1 text-xs font-bold tracking-widest text-neutral-text uppercase">
+        {title}
+      </h2>
       {children}
     </div>
   );
