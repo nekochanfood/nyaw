@@ -1040,6 +1040,7 @@ dependencies = [
  "arboard",
  "logger",
  "os",
+ "rustix",
  "smithay",
  "x11rb",
  "zbus 5.19.0",

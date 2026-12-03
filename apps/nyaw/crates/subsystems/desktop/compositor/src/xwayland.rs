@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// xwayland-satellite が動いている間だけ真。
+pub(super) static XWAYLAND_RUNNING: AtomicBool = AtomicBool::new(false);
+
 /// X11 のアプリ向けに、xwayland-satellite をコンポジタのクライアントとして始める。Xwayland は、最初の X11 の
 /// アプリが接続したときに xwayland-satellite が始める。導入されていなければ、X11 のアプリは使えない。
 pub(super) fn start_xwayland(socket: &str) -> Option<String> {
@@ -30,9 +33,23 @@ pub(super) fn start_xwayland(socket: &str) -> Option<String> {
                 }
                 thread::sleep(Duration::from_millis(10));
             }
-            let _ = thread::Builder::new()
+            XWAYLAND_RUNNING.store(true, Ordering::Release);
+            let name = display.clone();
+            let reaper = thread::Builder::new()
                 .name("xwayland-reaper".into())
-                .spawn(move || child.wait());
+                .spawn(move || {
+                    let status = child.wait();
+                    // 終了した X のディスプレイを、以後に起動するアプリへ渡さない。
+                    XWAYLAND_RUNNING.store(false, Ordering::Release);
+                    logger::warn!(
+                        "xwayland-satellite exited",
+                        display = name,
+                        status = format!("{status:?}")
+                    );
+                });
+            if reaper.is_err() {
+                XWAYLAND_RUNNING.store(false, Ordering::Release);
+            }
             Some(display)
         }
         Err(error) => {

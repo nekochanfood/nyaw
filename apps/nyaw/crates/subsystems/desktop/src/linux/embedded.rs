@@ -38,6 +38,20 @@ pub(crate) fn shared() -> Result<&'static compositor::Handle, Error> {
     compositor::shared(HOST).map_err(error)
 }
 
+/// コンポジタをバックグラウンドで始める。アプリの起動を押した時点で UI のスレッドが起動を待たないようにする。
+pub(crate) fn warm_up() {
+    let _ = std::thread::Builder::new()
+        .name("compositor-warm-up".into())
+        .spawn(|| {
+            if let Err(error) = shared() {
+                logger::info!(
+                    "the embedded Wayland compositor did not start in advance",
+                    error = error.to_string()
+                );
+            }
+        });
+}
+
 /// IME をコンポジタにつなぐ接続（テストの IME が使う）。
 pub(crate) fn connect_input_method() -> Result<UnixStream, Error> {
     compositor::connect_input_method(HOST).map_err(error)

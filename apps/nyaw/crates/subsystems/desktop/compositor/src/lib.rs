@@ -22,6 +22,7 @@ pub use capture::{Capture, blur, focused, generation, running_displays, send_key
 pub use types::{Button, Cursor, Error, Frame, Host, Image, Popup, SizeLimits, Wake, WindowInfo};
 
 use std::{
+    collections::HashMap,
     os::{fd::OwnedFd, unix::net::UnixStream},
     sync::{
         Arc, Mutex, OnceLock,
@@ -289,7 +290,10 @@ fn start(host: Host) -> Result<Handle, String> {
         .spawn(move || {
             let mut event_loop = match setup(state_shared, host) {
                 Ok((event_loop, state, socket, commands)) => {
-                    let _ = ready.send(Ok((socket, commands)));
+                    // 待つ側が時間切れで離れていたら、誰にも使われないコンポジタを動かし続けない。
+                    if ready.send(Ok((socket, commands))).is_err() {
+                        return;
+                    }
                     (event_loop, state)
                 }
                 Err(error) => {
@@ -312,7 +316,7 @@ fn start(host: Host) -> Result<Handle, String> {
         })
         .map_err(|e| e.to_string())?;
     let (socket, commands) = started
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(15))
         .map_err(|e| e.to_string())??;
     let x11 = xwayland::start_xwayland(&socket);
     let (fcitx, xim) = match fcitx::connect_fcitx(&commands, x11.as_deref()) {
@@ -449,6 +453,8 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         windows: Vec::new(),
         next_id: FIRST_ID,
         pointed: None,
+        pointer_window: None,
+        last_motion: HashMap::new(),
         shared,
         display: dh.clone(),
         started: Instant::now(),
@@ -523,6 +529,11 @@ struct State {
     next_id: u64,
     /// ポインタが指しているウィンドウ（ダイアログを含む）と、指しているのがメニューか。
     pointed: Option<(u64, bool)>,
+    /// シートのポインタが最後に動いた配信のウィンドウ。
+    pointer_window: Option<u64>,
+    /// 配信のウィンドウごとの、最後のポインタの位置。両手が別のウィンドウを指すとき、押す前にシートのポインタを
+    /// そのウィンドウへ戻すために使う。
+    last_motion: HashMap<u64, (f32, f32)>,
     shared: Arc<Shared>,
     display: DisplayHandle,
     started: Instant,
@@ -751,13 +762,10 @@ impl State {
         let _ = thread::Builder::new()
             .name("clipboard-copy".into())
             .spawn(move || {
-                use std::io::Read;
-                let mut text = String::new();
-                let read = (&mut reader)
-                    .take(16 << 20)
-                    .read_to_string(&mut text)
-                    .is_ok();
-                if read && selections.load(Ordering::Acquire) == n {
+                let read = read_with_deadline(&mut reader, COPY_TIMEOUT, 16 << 20);
+                if let Some(text) = read
+                    && selections.load(Ordering::Acquire) == n
+                {
                     clipboard::write(&text);
                     let _ = commands.send(Command::OfferHost(n));
                 }
@@ -821,17 +829,14 @@ impl State {
             w.dirty = false;
             w.publish_frame(&dialogs, ime.as_ref());
         }
-        let windows = std::iter::once(&w.window).chain(dialogs.iter().map(|(d, _)| d));
-        for window in windows {
-            window.send_frame(&output, time, Some(Duration::ZERO), |_, _| {
-                Some(output.clone())
-            });
-        }
+        send_frames(&w.window, &dialogs, &output, time);
     }
 
     /// 描き直した `id` のウィンドウ（ダイアログなら、重ねて映す親）。配信が画像を待っていれば（前の画像を取り込み
     /// 済みなら）すぐ画像にする。
     fn redrawn(&mut self, id: u64) {
+        let time = Duration::from_millis(self.time().into());
+        let output = self.output.clone();
         let id = self.root_of(id);
         let dialogs = self.dialogs(id);
         let ime = self.ime_popup.clone();
@@ -848,7 +853,10 @@ impl State {
             return;
         }
         w.dirty = false;
-        w.publish_frame(&dialogs, ime.as_ref());
+        if !w.publish_frame(&dialogs, ime.as_ref()) {
+            // 画像にできなければ、配信が画像を取り込む通知（`Presented`）は来ない。アプリの描画の許可を止めない。
+            send_frames(&w.window, &dialogs, &output, time);
+        }
     }
 
     /// 配信の `id` のウィンドウの、範囲の左上からの位置 `at` にある面。手前のダイアログから順に探す。返すのは、面を
@@ -895,6 +903,8 @@ impl State {
         match event {
             PointerEvent::Motion(x, y) => {
                 self.shared.pointed.store(id, Ordering::Release);
+                self.pointer_window = Some(id);
+                self.last_motion.insert(id, (x, y));
                 let geometry = window.geometry();
                 let at = Point::<f64, Logical>::from((
                     position(x, geometry.size.w),
@@ -915,6 +925,13 @@ impl State {
                 );
             }
             PointerEvent::Press(button, down) => {
+                // シートのポインタは一つなので、別の手が別のウィンドウの上で動かしたあとは、そのウィンドウを指して
+                // いる。押す手のウィンドウへ戻してから押す（戻さないと、他方のウィンドウが押される）。
+                if self.pointer_window != Some(id)
+                    && let Some((x, y)) = self.last_motion.get(&id).copied()
+                {
+                    self.pointer(id, PointerEvent::Motion(x, y));
+                }
                 // 押した所のウィンドウ（ダイアログを含む）にフォーカスを移す。メニューを押したときは移さない
                 // （メニューのフォーカスを外すと、アプリはメニューを閉じることがある）。
                 match self.pointed {
@@ -1308,6 +1325,58 @@ impl ClientData for ClientState {
     }
 }
 
+/// ウィンドウと重ねて映すダイアログのアプリに、次の描画を許す（フレームコールバックを返す）。
+fn send_frames(
+    window: &Window,
+    dialogs: &[(Window, Point<i32, Logical>)],
+    output: &Output,
+    time: Duration,
+) {
+    for window in std::iter::once(window).chain(dialogs.iter().map(|(d, _)| d)) {
+        window.send_frame(output, time, Some(Duration::ZERO), |_, _| {
+            Some(output.clone())
+        });
+    }
+}
+
+/// アプリがコピーしたテキストを読み終える（書き込み側を閉じる）までの待ちの上限。閉じないアプリのために、読む
+/// スレッドが残り続けないようにする。
+const COPY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// `reader` を、書き込み側が閉じるまで UTF-8 の文字列として読む。`limit` バイトを超えるか、`timeout` までに閉じない
+/// か、UTF-8 でなければ `None`。
+fn read_with_deadline(
+    reader: &mut std::io::PipeReader,
+    timeout: Duration,
+    limit: usize,
+) -> Option<String> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use std::io::Read;
+    let deadline = Instant::now() + timeout;
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        let wait = Timespec {
+            tv_sec: left.as_secs() as _,
+            tv_nsec: left.subsec_nanos().into(),
+        };
+        let mut fds = [PollFd::new(&*reader, PollFlags::IN)];
+        if poll(&mut fds, Some(&wait)).ok()? == 0 {
+            return None;
+        }
+        // 読める（か書き込み側が閉じた）ので、読みは待たずに戻る。
+        let n = reader.read(&mut chunk).ok()?;
+        if n == 0 {
+            return String::from_utf8(bytes).ok();
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+        if bytes.len() > limit {
+            return None;
+        }
+    }
+}
+
 delegate_compositor!(State);
 delegate_shm!(State);
 delegate_seat!(State);
@@ -1324,5 +1393,44 @@ mod tests {
         assert_eq!(position(1.0, 64), 63.5);
         assert_eq!(position(1.5, 64), 96.0);
         assert_eq!(position(-0.25, 64), -16.0);
+    }
+
+    #[test]
+    fn a_copy_is_read_until_the_writer_closes() {
+        use std::io::Write;
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all("こんにちは".as_bytes()).unwrap();
+        drop(writer);
+        assert_eq!(
+            read_with_deadline(&mut reader, Duration::from_secs(5), 1 << 10).as_deref(),
+            Some("こんにちは")
+        );
+    }
+
+    #[test]
+    fn a_copy_that_never_closes_is_given_up_on() {
+        use std::io::Write;
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"partial").unwrap();
+        let started = Instant::now();
+        // 書き込み側を開いたままにする。
+        assert_eq!(
+            read_with_deadline(&mut reader, Duration::from_millis(200), 1 << 10),
+            None
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+        drop(writer);
+    }
+
+    #[test]
+    fn a_copy_over_the_limit_is_rejected() {
+        use std::io::Write;
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(&[b'a'; 64]).unwrap();
+        drop(writer);
+        assert_eq!(
+            read_with_deadline(&mut reader, Duration::from_secs(5), 16),
+            None
+        );
     }
 }

@@ -3,22 +3,39 @@
 
 use std::process::Command;
 
-use super::Handle;
+use std::sync::atomic::Ordering;
+
+use super::{Handle, xwayland};
 
 impl Handle {
     /// `command` に、このコンポジタへ接続させる環境変数を設定する。
     pub fn configure_app(&self, command: &mut Command) {
+        let x11 = self
+            .x11
+            .as_deref()
+            .filter(|_| xwayland::XWAYLAND_RUNNING.load(Ordering::Acquire));
+        // xwayland-satellite がある場合に限り、Wayland に対応しないビルド（xcb だけの Qt など）を X11 へ退避させる。
+        let fallback = x11.is_some();
         command
             .env("WAYLAND_DISPLAY", &self.socket)
             .env("XDG_SESSION_TYPE", "wayland")
-            .env("GDK_BACKEND", "wayland")
-            .env("QT_QPA_PLATFORM", "wayland")
-            .env("SDL_VIDEODRIVER", "wayland")
+            .env(
+                "GDK_BACKEND",
+                if fallback { "wayland,x11" } else { "wayland" },
+            )
+            .env(
+                "QT_QPA_PLATFORM",
+                if fallback { "wayland;xcb" } else { "wayland" },
+            )
+            .env(
+                "SDL_VIDEODRIVER",
+                if fallback { "wayland,x11" } else { "wayland" },
+            )
             .env("MOZ_ENABLE_WAYLAND", "1")
             .env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
             .env_remove("WAYLAND_SOCKET");
         // X11 専用のアプリは xwayland-satellite を通して接続させる。無ければホストの X に出ないよう、DISPLAY を外す。
-        match &self.x11 {
+        match x11 {
             Some(display) => command.env("DISPLAY", display),
             None => command.env_remove("DISPLAY"),
         };

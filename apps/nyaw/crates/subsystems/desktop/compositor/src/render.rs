@@ -8,15 +8,26 @@ impl Managed {
         &self,
         dialogs: &[(Window, Point<i32, Logical>)],
         ime: Option<&ImePopup>,
-    ) {
-        if let Some(frame) = render(&self.window) {
-            *self.view.frame.lock().unwrap() = Some(frame);
-            *self.view.popups.lock().unwrap() = render_popups(&self.window, dialogs, ime);
-            for (_, wake) in &self.subscribers {
-                wake();
-            }
+    ) -> bool {
+        let Some(frame) = render(&self.window) else {
+            return false;
+        };
+        *self.view.frame.lock().unwrap() = Some(frame);
+        *self.view.popups.lock().unwrap() = render_popups(&self.window, dialogs, ime);
+        for (_, wake) in &self.subscribers {
+            wake();
         }
+        true
     }
+}
+
+/// ポップアップの識別子。プロトコルの ID（`protocol_id`）はクライアントごとにしか一意でなく、変換候補の窓（IME の
+/// クライアント）とアプリのメニューが同じ値を持ちうる。クライアントも含むオブジェクトの ID から作る。
+fn popup_id(surface: &WlSurface) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    surface.id().hash(&mut hasher);
+    hasher.finish()
 }
 
 /// ウィンドウを、ウィンドウの範囲（xdg の window geometry）の RGBA の画像にする。メニューは含めない（[`render_popups`]）。
@@ -92,7 +103,7 @@ pub(super) fn render_popups(
             let canvas = draw(&surface, geometry)?;
             let (w, h) = (f64::from(size.w), f64::from(size.h));
             Some(Popup {
-                id: u64::from(surface.id().protocol_id()),
+                id: popup_id(&surface),
                 area: [
                     (f64::from(location.x) / w) as f32,
                     (f64::from(location.y) / h) as f32,
