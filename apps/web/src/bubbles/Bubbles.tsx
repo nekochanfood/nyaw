@@ -34,7 +34,7 @@ function BubbleField({ ref }: { ref?: Ref<HTMLDivElement> }) {
                   "--dx": (x - CENTER.x) / length,
                   "--dy": (y - CENTER.y) / length,
                   "--order": INTRO_ORDER[i],
-                  background: `color-mix(in srgb, var(--ctp-overlay0) ${TONES[tone]}%, transparent)`,
+                  background: `color-mix(in srgb, var(--neutral-border) ${TONES[tone]}%, transparent)`,
                 } as CSSProperties
               }
             />

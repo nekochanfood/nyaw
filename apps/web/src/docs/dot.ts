@@ -9,10 +9,10 @@ type DotState = "current" | "lit" | "next" | "ahead";
 const SHAPES: Record<DotState, string> = {
   // ほかの点と同じ大きさのまま、周りを薄く光らせる
   current:
-    "border-ctp-blue bg-ctp-blue shadow-[0_0_0_3px_color-mix(in_oklab,var(--ctp-blue)_25%,transparent)]",
-  lit: "border-ctp-blue bg-ctp-blue",
-  next: "border-ctp-surface2",
-  ahead: "scale-60 border-ctp-surface2 bg-ctp-surface2",
+    "border-progress bg-progress shadow-[0_0_0_3px_color-mix(in_oklab,var(--progress)_25%,transparent)]",
+  lit: "border-progress bg-progress",
+  next: "border-dim",
+  ahead: "scale-60 border-dim bg-dim",
 };
 
 /** 線の先が点の縁に届いたとみなす、点の手前の距離（点の間隔を 1 とする） */

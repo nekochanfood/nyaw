@@ -1,5 +1,5 @@
 @import "tailwindcss";
-/* ドキュメントの部品（fumadocs-ui）のスタイル。下の dark の定義と色で上書きするので、先に読み込む */
+/* ドキュメントの部品（fumadocs-ui）のスタイル。下の色の定義で上書きするので、先に読み込む */
 @import "fumadocs-ui/css/preset.css";
 @import "./tokens.css";
 /* 書体と、言語ごとの文字組み */
@@ -31,66 +31,157 @@
 }
 
 /*
-  色は Catppuccin。ライトは Latte、ダークはロゴと同じ Frappé の値を使う。使う色だけを --ctp-* に置き、ページの役割
-  （カード、帯、本文の文字など）に割り当てる。アクセントの Lavender は、選択範囲、フォーカスの枠など
-  小さな面積に置く。遷移の進み具合の線は Blue にする
+  色は、アプリのデザイントークン（apps/nyaw/crates/design/tokens.json）のライトとダークを標準にする。
+  ブランドのテーマ（Catppuccin。ライトは Latte、ダークはロゴと同じ Frappé）は、`data-brand` を付けた要素の中（ランディングページの本文）に、
+  イントロの始まりから下で重ねる。同じ変数をテーマごとに定義し、ページの役割（カード、帯、本文の文字など）はテーマを知らない。
+  アクセントは、選択範囲、フォーカスの枠など小さな面積に置く。遷移の進み具合の線は --progress にする
 */
 :root {
-  --ctp-base: light-dark(#eff1f5, #303446);
-  --ctp-crust: light-dark(#dce0e8, #232634);
-  --ctp-surface0: light-dark(#ccd0da, #414559);
-  --ctp-surface2: light-dark(#acb0be, #626880);
-  --ctp-overlay0: light-dark(#9ca0b0, #737994);
-  --ctp-subtext0: light-dark(#6c6f85, #a5adce);
-  --ctp-subtext1: light-dark(#5c5f77, #b5bfe2);
-  --ctp-text: light-dark(#4c4f69, #c6d0f5);
-  --ctp-lavender: light-dark(#7287fd, #babbf1);
-  --ctp-blue: light-dark(#1e66f5, #8caaee);
-  /* ドキュメントの目次とコードの面と、注意書き（Callout）の色 */
-  --ctp-mantle: light-dark(#e6e9ef, #292c3c);
-  --ctp-red: light-dark(#d20f39, #e78284);
-  --ctp-peach: light-dark(#fe640b, #ef9f76);
-  --ctp-yellow: light-dark(#df8e1d, #e5c890);
-  --ctp-green: light-dark(#40a02b, #a6d189);
-
   /* 本文のカード、ポップアップの面 */
-  --card: var(--ctp-base);
-  /*
-    ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする。ライトは Crust より一段階濃い
-    Surface0 にする。Crust は、ランディングページの背景の丸の色に近く、本文のカードの端で紛れる
-  */
-  --frame: light-dark(var(--ctp-surface0), var(--ctp-crust));
-  /*
-    帯の上の控えめな文字（フッター）。ライトの帯は濃く、Subtext0 では読みにくいので、Subtext1 と Text の中間にする
-    （帯との比が 4.5:1 以上）。ダークは本文の控えめな文字と同じ
-  */
-  --frame-text-low: light-dark(
-    color-mix(in srgb, var(--ctp-subtext1), var(--ctp-text)),
-    var(--ctp-subtext0)
-  );
-  /*
-    帯の色の面に引く線（狭い画面のメニュー、ドキュメントのページ一覧）。ライトの Surface0 は帯と同じ色なので、本文の
-    色を薄く重ねる
-  */
-  --frame-line: light-dark(
-    color-mix(in oklab, var(--ctp-text) 10%, transparent),
-    var(--ctp-surface0)
-  );
+  --card: light-dark(oklch(1 0 0), oklch(0.285 0 0));
+  /* ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする（アプリの background） */
+  --frame: light-dark(oklch(0.9551 0 0), oklch(0.1776 0 0));
   /* 本文の文字。塗りのボタンの面にも使う */
-  --neutral-text: var(--ctp-text);
+  --neutral-text: light-dark(oklch(0.2435 0 0), oklch(0.9491 0 0));
   /* 控えめな文字 */
-  --neutral-text-low: var(--ctp-subtext0);
+  --neutral-text-low: light-dark(oklch(0.4997 0 0), oklch(0.78 0 0));
   /* 細い区切り線、ポップアップの枠 */
-  --neutral-border-subtle: var(--ctp-surface0);
-  /* 読み込み画面の輪の地 */
-  --neutral-border: var(--ctp-overlay0);
+  --neutral-border-subtle: light-dark(oklch(0.8853 0 0), oklch(0.3743 0 0));
+  /* 読み込み画面の輪の地、ランディングページの背景の丸 */
+  --neutral-border: light-dark(oklch(0.6434 0 0), oklch(0.5382 0 0));
   /* カードの上の項目をホバー・選択したときの面 */
-  --control-on-background: var(--ctp-surface0);
-  /* ポップアップの影。ライトは Latte の Text、ダークは Frappé の Crust を薄くする */
-  --popup-shadow: light-dark(rgb(76 79 105 / 0.25), rgb(35 38 52 / 0.7));
+  --control-on-background: light-dark(oklch(0.9067 0 0), oklch(0.3132 0 0));
+  /* ポップアップの影 */
+  --popup-shadow: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.6));
   /* ツールチップの面と文字 */
-  --tooltip: var(--ctp-text);
-  --on-tooltip: var(--ctp-base);
+  --tooltip: oklch(0 0 0);
+  --on-tooltip: oklch(1 0 0);
+  /* ドキュメントの目次とコードの面（帯とカードの中間） */
+  --panel: light-dark(oklch(0.9821 0 0), oklch(0.252 0 0));
+  /* 目次の点と輪のまだ進んでいない部分 */
+  --dim: light-dark(oklch(0.7921 0 0), oklch(0.4285 0 0));
+  /* アクセント（選択範囲、フォーカスの枠）と、遷移・目次の進み具合の線 */
+  --accent: light-dark(oklch(0.5558 0.1622 252.19), oklch(0.6884 0.1693 251.4));
+  --progress: var(--accent);
+  /* 注意書き（Callout）の色。info は進み具合と同じ。アプリの色にない黄、緑、橙は Catppuccin の値 */
+  --danger: light-dark(oklch(0.557 0.1974 25.17), oklch(0.7804 0.1281 22.14));
+  --warning: light-dark(#df8e1d, #e5c890);
+  --success: light-dark(#40a02b, #a6d189);
+  --idea: light-dark(#fe640b, #ef9f76);
+  /* 帯の上の控えめな文字（フッター）、帯の色の面に引く線（狭い画面のメニュー、ドキュメントのページ一覧） */
+  --frame-text-low: var(--neutral-text-low);
+  --frame-line: var(--neutral-border-subtle);
+}
+
+/*
+  ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる。帯は Crust。ランディングページのロゴのイントロで、
+  斜めの帯が動き出して丸が入ってくる（<html> に data-bubbles-in が付く。bubbles/intro.ts）のと一緒に、標準の色から
+  切り替わる。色を補間できるよう、変数を色として登録する
+*/
+@property --card {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --frame {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --neutral-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --neutral-text-low {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --neutral-border-subtle {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --neutral-border {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --control-on-background {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --popup-shadow {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --tooltip {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --on-tooltip {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --panel {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --dim {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --progress {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --danger {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+:root[data-bubbles-in] [data-brand] {
+  --card: light-dark(#eff1f5, #303446);
+  --frame: light-dark(#dce0e8, #232634);
+  --neutral-text: light-dark(#4c4f69, #c6d0f5);
+  --neutral-text-low: light-dark(#6c6f85, #a5adce);
+  --neutral-border-subtle: light-dark(#ccd0da, #414559);
+  --neutral-border: light-dark(#9ca0b0, #737994);
+  --control-on-background: light-dark(#ccd0da, #414559);
+  --popup-shadow: light-dark(rgb(76 79 105 / 0.25), rgb(35 38 52 / 0.7));
+  --tooltip: light-dark(#4c4f69, #c6d0f5);
+  --on-tooltip: light-dark(#eff1f5, #303446);
+  --panel: light-dark(#e6e9ef, #292c3c);
+  --dim: light-dark(#acb0be, #626880);
+  --accent: light-dark(#7287fd, #babbf1);
+  --progress: light-dark(#1e66f5, #8caaee);
+  --danger: light-dark(#d20f39, #e78284);
+  --frame-text-low: var(--neutral-text-low);
+  --frame-line: var(--neutral-border-subtle);
+}
+
+/* 切り替えは、帯と丸（bubbles.css）と同じ時間と緩急。動きを減らす設定では一度に変える */
+.motion [data-brand] {
+  transition-property:
+    --card, --frame, --neutral-text, --neutral-text-low, --neutral-border-subtle, --neutral-border,
+    --control-on-background, --popup-shadow, --tooltip, --on-tooltip, --panel, --dim, --accent,
+    --progress, --danger;
+  transition-duration: 1.6s;
+  transition-timing-function: cubic-bezier(0.85, 0, 0.15, 1);
 }
 
 /* Tailwind の色は、上の役割とアクセントだけにする */
@@ -105,10 +196,10 @@
   --color-control-on-background: var(--control-on-background);
   --color-tooltip: var(--tooltip);
   --color-on-tooltip: var(--on-tooltip);
-  --color-ctp-lavender: var(--ctp-lavender);
-  --color-ctp-blue: var(--ctp-blue);
-  --color-ctp-surface2: var(--ctp-surface2);
-  --color-ctp-mantle: var(--ctp-mantle);
+  --color-accent: var(--accent);
+  --color-progress: var(--progress);
+  --color-dim: var(--dim);
+  --color-panel: var(--panel);
 }
 
 /*
@@ -118,30 +209,30 @@
 @theme static {
   --color-fd-background: var(--card);
   --color-fd-foreground: var(--neutral-text);
-  --color-fd-card: var(--ctp-mantle);
+  --color-fd-card: var(--panel);
   --color-fd-card-foreground: var(--neutral-text);
   --color-fd-popover: var(--card);
   --color-fd-popover-foreground: var(--neutral-text);
-  --color-fd-muted: var(--ctp-mantle);
+  --color-fd-muted: var(--panel);
   --color-fd-muted-foreground: var(--neutral-text-low);
-  --color-fd-secondary: var(--ctp-mantle);
+  --color-fd-secondary: var(--panel);
   --color-fd-secondary-foreground: var(--neutral-text);
   --color-fd-accent: var(--control-on-background);
   --color-fd-accent-foreground: var(--neutral-text);
   --color-fd-border: var(--neutral-border-subtle);
-  --color-fd-primary: var(--ctp-lavender);
+  --color-fd-primary: var(--accent);
   --color-fd-primary-foreground: var(--card);
-  --color-fd-ring: var(--ctp-lavender);
+  --color-fd-ring: var(--accent);
   --color-fd-overlay: color-mix(in oklab, var(--popup-shadow) 60%, transparent);
-  --color-fd-info: var(--ctp-blue);
-  --color-fd-warning: var(--ctp-yellow);
-  --color-fd-error: var(--ctp-red);
-  --color-fd-success: var(--ctp-green);
-  --color-fd-idea: var(--ctp-peach);
-  --color-fd-diff-add: color-mix(in oklab, var(--ctp-green) 15%, transparent);
-  --color-fd-diff-add-symbol: var(--ctp-green);
-  --color-fd-diff-remove: color-mix(in oklab, var(--ctp-red) 15%, transparent);
-  --color-fd-diff-remove-symbol: var(--ctp-red);
+  --color-fd-info: var(--progress);
+  --color-fd-warning: var(--warning);
+  --color-fd-error: var(--danger);
+  --color-fd-success: var(--success);
+  --color-fd-idea: var(--idea);
+  --color-fd-diff-add: color-mix(in oklab, var(--success) 15%, transparent);
+  --color-fd-diff-add-symbol: var(--success);
+  --color-fd-diff-remove: color-mix(in oklab, var(--danger) 15%, transparent);
+  --color-fd-diff-remove-symbol: var(--danger);
 }
 
 :root {
@@ -235,11 +326,11 @@
   }
 
   ::selection {
-    background: color-mix(in oklch, var(--ctp-lavender) 35%, transparent);
+    background: color-mix(in oklch, var(--accent) 35%, transparent);
   }
 
   :focus-visible {
-    outline: 2px solid var(--ctp-lavender);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 }
@@ -326,7 +417,7 @@ html.lenis body {
   background-color: var(--control-on-background);
 }
 #nd-page figure.shiki > div:first-child {
-  background-color: var(--ctp-mantle);
+  background-color: var(--panel);
 }
 /*
   本文のホバーの色は、サイトのボタンと同じ時間と緩急で変える（ui/variants.ts の FADE）。fumadocs-ui の
@@ -414,7 +505,7 @@ html.lenis body {
   background-color: var(--card);
 }
 #nd-page .prose th {
-  background-color: color-mix(in oklab, var(--ctp-lavender) 18%, var(--card));
+  background-color: color-mix(in oklab, var(--accent) 18%, var(--card));
   color: var(--neutral-text);
   font-weight: 700;
 }
@@ -436,7 +527,7 @@ html.lenis body {
   cursor: pointer;
 }
 #nd-page [role="tab"]:hover {
-  background-color: color-mix(in oklab, var(--neutral-text) 8%, var(--ctp-mantle));
+  background-color: color-mix(in oklab, var(--neutral-text) 8%, var(--panel));
 }
 #nd-page [role="tab"][data-active] {
   background-color: var(--control-on-background);

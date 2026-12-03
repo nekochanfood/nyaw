@@ -58,7 +58,7 @@ function Segment({
       <svg
         width={width}
         height={height}
-        className="block overflow-visible fill-none stroke-ctp-blue"
+        className="block overflow-visible fill-none stroke-progress"
       >
         {/* 切り抜くと先端が平らになるので、長さを 1 とした破線の指定で、引く分だけを描く */}
         {progress > 0 && (

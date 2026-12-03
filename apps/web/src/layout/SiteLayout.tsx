@@ -40,7 +40,10 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         帯（__root）が丸める。clip は hidden と違いスクロールの箱を作らないので、中の sticky が効いたまま角で切り取れる。
         角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする
       */}
-      <div className="frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]">
+      <div
+        data-brand={landing ? "" : undefined}
+        className="frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]"
+      >
         {landing && <Bubbles />}
         <Main id="main" className="flex grow flex-col">
           <PageTransition>{children}</PageTransition>

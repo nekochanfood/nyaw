@@ -204,13 +204,13 @@ test("色はサイトのテーマに従う", async ({ page }) => {
   // body は面を持たず、帯の色（html の背景）が見える
   expect(light.body).toBe("rgba(0, 0, 0, 0)");
   expect(light.callout).not.toBe("rgba(0, 0, 0, 0)");
-  // 本文の色は Catppuccin Latte の Text
-  expect(light.text).toBe("rgb(76, 79, 105)");
+  // 本文の色は標準のライトの neutral-text
+  expect(light.text).toBe("oklch(0.2435 0 0)");
   await page.getByRole("button", { name: "Toggle theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const dark = await colours();
-  // 本文の色は Catppuccin Frappé の Text。コードと Callout の色も切り替わる
-  expect(dark.text).toBe("rgb(198, 208, 245)");
+  // 本文の色は標準のダークの neutral-text。コードと Callout の色も切り替わる
+  expect(dark.text).toBe("oklch(0.9491 0 0)");
   expect(dark.code).not.toBe(light.code);
   expect(dark.callout).not.toBe(light.callout);
 });
