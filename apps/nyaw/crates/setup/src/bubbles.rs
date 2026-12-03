@@ -82,7 +82,7 @@ fn order(b: &Bubble) -> u32 {
 /// イントロを始めてから、全部の丸が入り終えるまでの時間。
 pub(crate) fn entrance() -> Duration {
     let last = BUBBLES.len() as u32 - 1;
-    STAGGER * last
+    design::animation::scaled_duration(STAGGER) * last
         + Duration::from_millis(Ease::Gather.duration_ms().max(Ease::Orbit.duration_ms()))
 }
 
@@ -190,7 +190,7 @@ impl Layer {
                 let progress = |motion: Ease| {
                     let waited = entered
                         .unwrap_or_default()
-                        .saturating_sub(STAGGER * order(b));
+                        .saturating_sub(design::animation::scaled_duration(STAGGER) * order(b));
                     let p = motion.progress(waited);
                     motion.ease(p.min(1.0))
                 };

@@ -268,7 +268,7 @@ impl Overlay {
             } else {
                 (0.0, Motion::Exit)
             };
-            h.line.shown.go(to, motion, now, true);
+            h.line.shown.go(to, motion, now, !animation::reduced());
             let alpha = h.line.shown.at(now).0;
             let at = h
                 .line

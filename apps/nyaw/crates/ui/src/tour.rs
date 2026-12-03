@@ -112,11 +112,16 @@ pub(crate) fn mask(panel: PanelId, window: &mut Window, cx: &mut App) -> Option<
     if lit {
         design::drive::keep_drawing_decor(window, cx);
     }
-    let pulse = (design::drive::now()
-        .duration_since(*EPOCH.get_or_init(Instant::now))
-        .as_secs_f32()
-        / PULSE)
-        .fract();
+    // 動きを止めているときは、輪を広げずに一定にする。
+    let pulse = if design::animation::reduced() {
+        0.0
+    } else {
+        (design::drive::now()
+            .duration_since(*EPOCH.get_or_init(Instant::now))
+            .as_secs_f32()
+            / PULSE)
+            .fract()
+    };
     Some(
         canvas(
             move |bounds, window, cx| {

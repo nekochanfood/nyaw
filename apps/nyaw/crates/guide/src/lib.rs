@@ -617,6 +617,14 @@ const RIPPLE_W: f32 = 5.0;
 /// 登場: 待つ時間（秒。ページの遷移を待つ）、下から上がってくる時間（秒）と距離（枠の高さに対する割合）。
 const ENTER_DELAY: f32 = 0.15;
 const ENTER: f32 = 0.6;
+
+/// 動きを止めている間は 0 になる、待つ時間と上がってくる時間（秒）。
+fn enter_delay() -> f32 {
+    design::animation::scaled((ENTER_DELAY * 1000.0) as u64) as f32 / 1000.0
+}
+fn enter_len() -> f32 {
+    design::animation::scaled((ENTER * 1000.0) as u64) as f32 / 1000.0
+}
 const ENTER_RISE: f32 = 0.12;
 
 /// 時刻 `t`（秒）が、周期の中で波紋の出ていない合間なら、次の周期の波紋が始まるまでの秒。
@@ -651,7 +659,8 @@ pub fn double_tap(t: f32) -> [(f32, f32); 2] {
 
 /// 登場の進み具合（0〜1）。`elapsed` は [`Zoom::enter`] からの秒。待ってから減速しつつ上がる（`Motion::Enter`）。
 pub fn entrance(elapsed: f32) -> f32 {
-    Motion::Enter.ease(((elapsed - ENTER_DELAY) / ENTER).clamp(0.0, 1.0))
+    let rise = Duration::from_secs_f32((elapsed - enter_delay()).max(0.0));
+    Motion::Enter.ease(design::animation::progress(rise, (ENTER * 1000.0) as u64).clamp(0.0, 1.0))
 }
 
 /// コントローラを寄って映し、部品 `parts` をダブルタップの波紋（2 つずつ、押すと沈み、離すと広がって消える）で示す。
@@ -728,7 +737,7 @@ impl RenderOnce for Zoom {
         let (shown, t) = match self.enter {
             Some(at) => {
                 let elapsed = now.saturating_duration_since(at).as_secs_f32();
-                (entrance(elapsed), elapsed - ENTER_DELAY - ENTER)
+                (entrance(elapsed), elapsed - enter_delay() - enter_len())
             }
             None => (
                 1.0,
@@ -1035,6 +1044,14 @@ mod tests {
     }
 
     /// 登場: 少し待ってから、減速しつつ現れきる。
+    /// 動きを止めている間は、待たずに上がりきった状態から始まり、波紋もすぐに始まる。
+    #[test]
+    fn reduced_motion_enters_at_once() {
+        design::animation::set_reduced(true);
+        assert_eq!(entrance(0.0), 1.0);
+        assert_eq!((enter_delay(), enter_len()), (0.0, 0.0));
+    }
+
     #[test]
     fn entrance_waits_then_eases_in() {
         assert_eq!(entrance(0.0), 0.0);
