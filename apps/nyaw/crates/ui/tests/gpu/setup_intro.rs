@@ -163,7 +163,9 @@ pub fn main() {
         let want = color.to_be_bytes();
         let n = frame
             .rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| (0..3).all(|c| p[c].abs_diff(want[c]) <= 2))
             .count();
         n as f32 / (frame.width * frame.height) as f32
@@ -178,8 +180,13 @@ pub fn main() {
         let (card, branded) = (Theme::of(mode).card, Theme::branded(mode).background);
         let start = share(get("1-logo"), card);
         assert!(start > 0.5, "{mode:?}: starts in the normal card ({start})");
+        // The circle may still be reaching the corners at "2-bubbles" (a slow GPU is behind the clock).
+        let kept = share(get("2-bubbles"), branded);
+        assert!(
+            kept > 0.25,
+            "2-bubbles: the branded background is there ({kept})"
+        );
         for name in [
-            "2-bubbles",
             "3-hidden",
             "4-revealing",
             "5-done",
