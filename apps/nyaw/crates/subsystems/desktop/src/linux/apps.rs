@@ -26,7 +26,7 @@ pub(crate) fn installed_app(id: &str) -> Option<InstalledApp> {
 /// メニューに表示するアプリの一覧（端末で動くものは除く）。アイコンを読み込むため時間を要する。
 pub(crate) fn installed_apps() -> Result<Vec<InstalledApp>, Error> {
     // 一覧を開いた利用者が最初のアプリを押すまでに、コンポジタを起動しておく。
-    super::compositor::warm_up();
+    super::embedded::warm_up();
     Ok(list(&os::data_search_dirs(), os::ui_language().as_deref()))
 }
 
@@ -44,46 +44,11 @@ pub(crate) fn launch(id: &str) -> Result<(), Error> {
         .and_then(exec_args)
         .filter(|a| !a.is_empty())
         .ok_or_else(|| Error(format!("{id} has no command to start it")))?;
-    let compositor = super::compositor::shared()?;
-    // xwayland-satellite がある場合に限り、Wayland に対応しないビルド（xcb だけの Qt など）を X11 へ退避させる。
-    let x11 = compositor.x11().is_some();
+    let compositor = super::embedded::shared()?;
     let mut command = Command::new(&args[0]);
-    command
-        .args(&args[1..])
-        .stdin(Stdio::null())
-        .env("WAYLAND_DISPLAY", compositor.socket())
-        .env("XDG_SESSION_TYPE", "wayland")
-        .env("GDK_BACKEND", if x11 { "wayland,x11" } else { "wayland" })
-        .env(
-            "QT_QPA_PLATFORM",
-            if x11 { "wayland;xcb" } else { "wayland" },
-        )
-        .env(
-            "SDL_VIDEODRIVER",
-            if x11 { "wayland,x11" } else { "wayland" },
-        )
-        .env("MOZ_ENABLE_WAYLAND", "1")
-        .env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
-        .env_remove("WAYLAND_SOCKET");
-    // X11 専用のアプリは xwayland-satellite を通して接続させる。無ければホストの X に出ないよう、DISPLAY を外す。
-    match compositor.x11() {
-        Some(display) => command.env("DISPLAY", display),
-        None => command.env_remove("DISPLAY"),
-    };
-    // fcitx5 をコンポジタにつないだら、アプリには text-input-v3（X11 のアプリは xwayland-satellite の X での XIM）
-    // で使わせる。ホストの IME へ D-Bus で直接つなぐと、変換候補の窓がホストの画面に出て、VR では見えない。
-    // GTK には IM モジュールを指定せず、ホストから引き継いだ指定（fcitx など）だけを消す。GTK は、指定が無ければ
-    // Wayland では text-input-v3 のモジュールを選ぶ。`wayland` を指定すると、GTK 3 は X11 で動くアプリにも Wayland の
-    // モジュールを読み込み、右クリックのメニューなどで IM を使った時点で落ちる（X11 で動く Spotify）。
-    if compositor.fcitx() {
-        command
-            .env_remove("GTK_IM_MODULE")
-            .env("QT_IM_MODULE", "wayland");
-        match compositor.xim() {
-            Some(server) => command.env("XMODIFIERS", format!("@im={server}")),
-            None => command.env_remove("XMODIFIERS"),
-        };
-    }
+    command.args(&args[1..]).stdin(Stdio::null());
+    // nyaw の中のコンポジタへ接続させる環境変数（表示先、ツールキットの選択、IME）は、コンポジタが決める。
+    compositor.configure_app(&mut command);
     if let Some(dir) = entry.path.as_deref().filter(|d| Path::new(d).is_dir()) {
         command.current_dir(dir);
     }
@@ -107,7 +72,7 @@ pub(crate) fn running_outside(apps: &[InstalledApp]) -> HashSet<String> {
     const WRAPPERS: [&str; 9] = [
         "env", "sh", "bash", "flatpak", "snap", "python", "python3", "java", "electron",
     ];
-    let ours = super::compositor::running_displays();
+    let ours = compositor::running_displays();
     let mut names: HashSet<String> = HashSet::new();
     let Ok(procs) = std::fs::read_dir("/proc") else {
         return HashSet::new();

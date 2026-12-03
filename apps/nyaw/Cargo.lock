@@ -1034,6 +1034,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "compositor"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "arboard",
+ "logger",
+ "os",
+ "rustix",
+ "smithay",
+ "x11rb",
+ "zbus 5.19.0",
+]
+
+[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1468,6 +1481,7 @@ version = "2026.0.5-dev.0"
 dependencies = [
  "arboard",
  "ashpd 0.14.3",
+ "compositor",
  "image",
  "keyboard",
  "logger",
@@ -1477,7 +1491,6 @@ dependencies = [
  "pollster 0.4.0",
  "reis",
  "rustix",
- "smithay",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-misc",
@@ -1486,7 +1499,6 @@ dependencies = [
  "windows 0.61.3",
  "x11rb",
  "xkbcommon 0.9.0",
- "zbus 5.19.0",
 ]
 
 [[package]]
@@ -4309,6 +4321,7 @@ version = "2026.0.5-dev.0"
 dependencies = [
  "logger",
  "windows 0.62.2",
+ "xkbcommon 0.9.0",
 ]
 
 [[package]]

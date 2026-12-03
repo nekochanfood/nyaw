@@ -502,11 +502,7 @@ pub(crate) fn mirror_of_app(source: &Source, cx: &App) -> Option<PanelId> {
         .0
         .iter()
         .rev()
-        .find(|(s, id, _)| {
-            source.app.is_some()
-                && s.app == source.app
-                && !panels.get(id).is_some_and(|p| p.status.closed)
-        })
+        .find(|(s, id, _)| s.same_app(source) && !panels.get(id).is_some_and(|p| p.status.closed))
         .map(|&(_, id, _)| id)
 }
 
@@ -609,9 +605,7 @@ impl Expected {
     fn matches(&self, source: &Source) -> bool {
         match self {
             Self::App(app) => app.owns(source),
-            Self::Reopen(old) => {
-                source.kind == SourceKind::Window && old.app.is_some() && old.app == source.app
-            }
+            Self::Reopen(old) => source.kind == SourceKind::Window && old.same_app(source),
         }
     }
 }

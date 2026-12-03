@@ -1,0 +1,187 @@
+//! コンポジタの外へ公開する操作（ウィンドウの一覧、フォーカス、キーの送信、1 つのウィンドウの配信 [`Capture`]）。
+
+use super::*;
+
+/// コンポジタのウィンドウ（始まっていなければ無い）。
+pub fn windows() -> Vec<WindowInfo> {
+    let Some(handle) = running() else {
+        return Vec::new();
+    };
+    let windows = handle.shared.windows.lock().unwrap();
+    windows
+        .iter()
+        .map(|w| WindowInfo {
+            id: w.id,
+            title: w.title.clone(),
+            app_id: w.app_id.clone(),
+        })
+        .collect()
+}
+
+/// ウィンドウの一覧（ウィンドウの出入り、タイトル）が変わった回数。始まっていなければ 0。上位層は、これが変わった
+/// ときだけ一覧を取り直す。
+pub fn generation() -> u64 {
+    running().map_or(0, |h| h.shared.generation.load(Ordering::Acquire))
+}
+
+/// 始まっていれば、アプリに渡す `WAYLAND_DISPLAY` と `DISPLAY`（xwayland-satellite が無ければ `None`）。
+pub fn running_displays() -> Option<(String, Option<String>)> {
+    let handle = running()?;
+    Some((handle.socket.clone(), handle.x11.clone()))
+}
+
+/// キーボードのフォーカスがあるウィンドウ。
+pub fn focused() -> Option<u64> {
+    let id = running()?.shared.focused.load(Ordering::Acquire);
+    (id != 0).then_some(id)
+}
+
+/// ホストの画面を操作したので、コンポジタのウィンドウからフォーカスを外す（キーがホストへ届くようにする）。
+pub fn blur() {
+    if let Some(handle) = running()
+        && handle.shared.focused.swap(0, Ordering::AcqRel) != 0
+    {
+        let _ = handle.send(Command::Blur);
+    }
+}
+
+/// フォーカスのあるウィンドウへキーか文字列を送る。
+pub fn send_keys(output: KeyOutput) -> Result<(), Error> {
+    let handle =
+        running().ok_or_else(|| Error::Failed("no embedded window has the focus".into()))?;
+    handle.send(match output {
+        KeyOutput::Keys(keys) => Command::Keys(keys),
+        KeyOutput::Text(text) => Command::Text(text),
+    })
+}
+
+/// 1 つのウィンドウの配信。ポインタの規則（左右の手の接点をマウス 1 台にまとめる）は持たず、押下と移動をそのまま送る。
+pub struct Capture {
+    window: u64,
+    id: u64,
+    view: Arc<View>,
+    handle: &'static Handle,
+}
+
+impl Capture {
+    /// `window` の配信を始める。画像が出るたびに `wake` を呼ぶ。
+    pub fn new(host: Host, window: u64, wake: Wake) -> Result<Self, Error> {
+        let handle = shared(host)?;
+        let view = handle
+            .shared
+            .windows
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|w| w.id == window)
+            .map(|w| w.view.clone())
+            .ok_or(Error::NoWindow)?;
+        // 最小化したウィンドウは、配信を始め直すと戻す（[`Self::minimized`]）。フラグはここで下ろし、ワーカーが
+        // 始めてすぐ最小化を報告しないようにする。
+        if view.minimized.swap(false, Ordering::AcqRel) {
+            handle.send(Command::Restore { window })?;
+        }
+        let id = handle.subscribers.fetch_add(1, Ordering::Relaxed);
+        handle.send(Command::Subscribe { window, id, wake })?;
+        Ok(Self {
+            window,
+            id,
+            view,
+            handle,
+        })
+    }
+
+    /// 取り込まれていない最新の画像を取り出す。取り出すと、アプリに次の描画を許す。
+    pub fn frame(&mut self) -> Result<Option<Frame>, Error> {
+        let frame = self.view.frame.lock().unwrap().take();
+        if frame.is_some() {
+            self.handle.send(Command::Presented {
+                window: self.window,
+            })?;
+        }
+        Ok(frame)
+    }
+
+    /// ポインタを動かす。座標は、ウィンドウの左上を原点、幅・高さを 1 とする。
+    pub fn motion(&self, x: f32, y: f32) -> Result<(), Error> {
+        self.pointer(PointerEvent::Motion(x, y))
+    }
+
+    pub fn press(&self, button: Button, down: bool) -> Result<(), Error> {
+        self.pointer(PointerEvent::Press(button, down))
+    }
+
+    /// ホイールのノッチ数（上・右が正）。
+    pub fn wheel(&self, vertical: i32, horizontal: i32) -> Result<(), Error> {
+        self.pointer(PointerEvent::Wheel(vertical, horizontal))
+    }
+
+    fn pointer(&self, event: PointerEvent) -> Result<(), Error> {
+        self.handle.send(Command::Pointer {
+            window: self.window,
+            event,
+        })
+    }
+
+    pub fn focus(&self) -> Result<(), Error> {
+        self.handle.send(Command::Focus {
+            window: self.window,
+        })
+    }
+
+    /// ウィンドウを閉じるようアプリに頼む。保存の確認などで閉じないこともある。
+    pub fn close(&self) -> Result<(), Error> {
+        self.handle.send(Command::Close {
+            window: self.window,
+        })
+    }
+
+    /// ウィンドウの大きさ（論理画素）を変えるようアプリに頼む。
+    pub fn resize(&self, width: u32, height: u32) -> Result<(), Error> {
+        let size = |v: u32| i32::try_from(v.clamp(1, 16384)).unwrap_or(1);
+        self.handle.send(Command::Resize {
+            window: self.window,
+            width: size(width),
+            height: size(height),
+        })
+    }
+
+    pub fn minimized(&self) -> bool {
+        self.view.minimized.load(Ordering::Acquire)
+    }
+
+    pub fn closed(&self) -> bool {
+        self.view.closed.load(Ordering::Acquire)
+    }
+
+    /// ウィンドウが、文字を入力する欄にフォーカスを置いている。
+    pub fn typing(&self) -> bool {
+        self.handle.shared.typing.load(Ordering::Acquire) == self.window
+    }
+
+    pub fn size_limits(&self) -> SizeLimits {
+        *self.view.limits.lock().unwrap()
+    }
+
+    /// アプリが指定したカーソル（隠していれば `None`）。ポインタがこのウィンドウを指しているときだけ返す。
+    pub fn cursor(&self) -> Option<Arc<Cursor>> {
+        let shared = &self.handle.shared;
+        (shared.pointed.load(Ordering::Acquire) == self.window)
+            .then(|| shared.cursor.lock().unwrap().clone())
+            .flatten()
+    }
+
+    /// 手前に出ているメニュー（手前のものから順に）。
+    pub fn popups(&self) -> Vec<Popup> {
+        self.view.popups.lock().unwrap().clone()
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        let _ = self.handle.send(Command::Unsubscribe {
+            window: self.window,
+            id: self.id,
+        });
+    }
+}

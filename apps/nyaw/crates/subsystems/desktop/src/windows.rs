@@ -6,7 +6,8 @@ use super::{
 pub(super) const CAPABILITIES: Capabilities = Capabilities {
     hover: true,
     minimize: true,
-    // デスクトップのアプリのウィンドウは、利用者がデスクトップでも使っているので、パネルを閉じても閉じない。
+    // Windows のバックエンドは、ウィンドウを閉じる操作を持たない。デスクトップのアプリのウィンドウは、利用者が
+    // デスクトップでも使っているので、閉じる操作をあえて実装していない（パネルの閉じるボタンの扱いはカーネルが決める）。
     close: false,
     resize: false,
     successor: true,
