@@ -168,14 +168,10 @@ jobs:
           cargo test --locked -p vr --lib -- --ignored import
           cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo look look_toast nav_swipe novr_cursor panel_lod rotation setup_intro test_panels tutorial round_clip stroke_caps superellipse
         shell: bash
-      # 調査用: Linux のランナーで、novr の GPU 描画のテスト（minifb のウィンドウが要る）が Xvfb で通るかを採取する
-      - name: Probe novr GPU test (Linux)
+      # novr の GPU 描画（minifb のウィンドウが要る）を、Xvfb と lavapipe で確かめる（Linux のみ）。上のテストが失敗しても実行する
+      - name: Test novr GPU
         if: ${{ !cancelled() && runner.os == 'Linux' }}
-        continue-on-error: true
-        run: |
-          Xvfb :99 -screen 0 1280x720x24 -nolisten tcp &
-          sleep 1
-          DISPLAY=:99 cargo test --locked -p vr --lib -- --ignored hidden_panel --nocapture; echo "PROBE hidden_panel exit=$?"
+        run: xvfb-run -a cargo test --locked -p vr --lib -- --ignored hidden_panel
         shell: bash
       # X11 の画面の取り込みと XTest の入力注入を、Xvfb（表示を持たない X サーバー）で確かめる（Linux のみ）。
       # 上のテストが失敗しても実行する
