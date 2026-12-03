@@ -51,9 +51,9 @@
   --neutral-text: light-dark(oklch(0.2435 0 0), oklch(0.9491 0 0));
   /* 控えめな文字 */
   --neutral-text-low: light-dark(oklch(0.4997 0 0), oklch(0.78 0 0));
-  /* 細い区切り線、ポップアップの枠 */
+  /* 細い区切り線、ポップアップの枠、読み込み画面の輪の地 */
   --neutral-border-subtle: light-dark(oklch(0.8853 0 0), oklch(0.3743 0 0));
-  /* 読み込み画面の輪の地、ランディングページの背景の丸 */
+  /* ランディングページの背景の丸 */
   --neutral-border: light-dark(oklch(0.6434 0 0), oklch(0.5382 0 0));
   /* カードの上の項目をホバー・選択したときの面 */
   --control-on-background: light-dark(oklch(0.9067 0 0), oklch(0.3132 0 0));
