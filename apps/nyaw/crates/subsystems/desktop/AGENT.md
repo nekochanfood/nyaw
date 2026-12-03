@@ -23,7 +23,7 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 - Linux の `installed_app`（`src/linux/apps.rs`）: `.desktop` ファイルを `os::data_search_dirs` の優先順に探す。`<id>.desktop` が無ければ、ファイル名、`StartupWMClass`、名前の順に、大文字と小文字を区別せずに照合する。メディアプレイヤーが申告する名前は、ファイル名と一致するとは限らないためである（`spotify-launcher` で導入した Spotify のファイル名は `spotify-launcher.desktop` である）。ID は他のプロセスが申告する値であるため、`/` を含むものは受け付けない。アイコンは、`Icon` が絶対パスならそのファイルを、名前なら hicolor テーマと pixmaps の PNG を読む。利用者が選んだアイコンテーマと SVG は読まない。`exe` は設定しない。
 - `apps_running_outside(apps)`: 渡したアプリのうち、nyaw の外（デスクトップ）ですでに動いているものの ID。Linux では、ブラウザーや Kate のようにすでに動いているプロセスに新しいウィンドウを開かせるアプリは、nyaw から起動してもデスクトップ側に開く。`/proc` のプロセスのうち、表示サーバーにつながっていて（`WAYLAND_DISPLAY` か `DISPLAY` がある）、nyaw の中のコンポジタのものでないものを数え、`Exec` の最初の語（`env` などの前置きは除く）、`StartupWMClass`、ID の最後の語の名前と照合する。他の OS では空。
 - `launch(id)`: アプリを起動する。シェルの API は STA を前提とするものがあるため、Windows では STA の専用スレッドで `ShellExecuteExW` を呼ぶ。呼び出し元のスレッド（通知のワーカーは MTA）の COM の初期化状態には依存しない。失敗は呼び出し側に返し、OS のエラーダイアログは出さない（VR から見えないため）。
-- Linux の一覧と起動（`src/linux/apps.rs`）: 一覧には、メニューに表示し（`NoDisplay`・`Hidden` でない）、端末の中で動かない（`Terminal=true` でない）アプリケーションの `.desktop` を載せる。`exe` には `StartupWMClass`（無ければファイル名）を入れ、ウィンドウの app_id（`Source::app`）と照合する。起動は `Exec` を引数に分け（引用符を外し、`%f` などのフィールドコードは何も渡さない）、nyaw の中のコンポジタへ接続させる環境変数を付けて実行する。
+- Linux の一覧と起動（`src/linux/apps.rs`）: 一覧には、メニューに表示し（`NoDisplay`・`Hidden` でない）、端末の中で動かない（`Terminal=true` でない）アプリケーションの `.desktop` を載せる。`exe` には `StartupWMClass`（無ければファイル名）を入れ、ウィンドウの app_id（`Source::app`）と照合する。起動は `Exec` を引数に分け（引用符を外し、`%f` などのフィールドコードは何も渡さない）、nyaw の中のコンポジタへ接続させる環境変数（表示先、ツールキットの選択、IME。コンポジタが決める `Handle::configure_app`）を付けて実行する。
 
 ## 画面・ウィンドウのキャプチャと配信
 
@@ -71,28 +71,7 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 
 ## Linux の nyaw の中のコンポジタ
 
-Linux で起動するアプリは、nyaw の中で動く Wayland コンポジタ（smithay。`src/linux/compositor.rs`）に接続させる。画面出力・入力機器・描画のバックエンドは持たず、プロトコルの処理だけを使う。ホストの表示サーバーの種類によらず動き、デスクトップの共有の許可画面も出ない。
-
-- **始まり方**: プロセスに 1 つで、最初の起動（`launch`）か `embedded_display` で専用のスレッドに始める。ソケットは `$XDG_RUNTIME_DIR` の空いている `wayland-N` に作る。起動するアプリには `WAYLAND_DISPLAY` を渡し、`GDK_BACKEND`・`QT_QPA_PLATFORM` などで Wayland を選ばせる。nyaw を終了すると、接続していたアプリは表示先を失う。
-- **取得元**: 何かを描いた xdg_toplevel を、`SourceKind::Window` として取得元の一覧に加える（ID は `1 << 32` から数える）。名前はタイトル、`app` は app_id、アイコンは app_id の `.desktop` から引く。表示サーバーが無い環境でも、ウィンドウがあれば一覧を返す。ダイアログ（親のあるウィンドウ）は載せない。`embedded_windows` は、画面を調べずにこの一覧だけを返し、`embedded_windows_changed` は一覧（ウィンドウの出入りとタイトル）が変わった回数を返す。上位層は回数が変わったときだけ一覧を取り直し、新しいウィンドウをパネルで開く。
-- **ウィンドウとアプリの照合**: `InstalledApp::owns` は、ウィンドウの app_id を `StartupWMClass`（`exe`）に加えて ID（`.desktop` のファイル名）とも照合する。Qt は app_id を `.desktop` のファイル名にするので、`StartupWMClass` と違うことがある（Kate は `StartupWMClass=kate` で、app_id は `org.kde.kate`）。照合しないと、ランチャーの起動待ちがウィンドウを見つけられない。
-- **画像**: 共有メモリ（wl_shm）の画像を CPU で重ね（サブサーフェスを含む）、xdg の window geometry の範囲の RGBA にして渡す。メニュー（xdg_popup）はウィンドウと別の画像（`Popup`）で渡すので、ウィンドウの外へはみ出しても映る。window geometry を指定しないメニューは、サーフェスの外接矩形をメニューの範囲とする。
-- **装飾**: タイトルバーと、閉じる・最小化のボタンは nyaw のナビゲーションバーが担う。xdg-decoration で、どのアプリにもサーバー側の装飾を指定し、アプリに描かせない（KDE と Qt のアプリは、タイトルバーを描かなくなる）。xdg-decoration に対応していないアプリ（GTK 4 など）は、これまでどおり自分で描く。そのボタンの最小化と閉じるも、nyaw のパネルに反映する（下の最小化と閉じる）。
-- **ダイアログ**: 親を指定したウィンドウ（xdg_toplevel.set_parent。ファイルの選択や保存の確認など）は、一覧に載せず、親（親をたどった最上位のウィンドウ）の配信にメニューと同じく `Popup` として重ねる。Wayland のアプリは自分の位置を決められないので、親の範囲の中央に置く。最大化はせず、アプリが決めた大きさのままにする。ダイアログのメニューも、ダイアログの位置からずらして重ねる。親にフォーカスがある間に出たダイアログには、フォーカスを移す。閉じたら、親（か、残っている手前のダイアログ）にフォーカスを戻す。描画を許すフレームコールバックは、親を取り込んだときにダイアログにも返す。
-- **最小化**: アプリが最小化を頼むと（xdg_toplevel.set_minimized。ダイアログなら親の最小化にする）、配信が `Status::Minimized` で止まる。上位層がパネルをバーにしまう。配信を始め直すと、アプリに configure を送り直して戻す。xdg-shell には最小化の状態が無いので、アプリ（Qt）は自分で最小化したつもりのまま描画を止めていることがあり、送り直すまで映像が止まる。
-- **閉じる・大きさ**: `Stream::close` は xdg_toplevel.close を送る（アプリは保存の確認などで閉じないことがある）。`Stream::resize` は、最大化のまま configure で大きさを伝える。大きさは、アプリが申告した最小と最大（xdg_toplevel.set_min_size・set_max_size）に収める。その範囲は `Stream::size_limits` で渡し、カーネルが角で変えられる範囲に反映する。アプリの最大化・解除の要求には、今の状態の configure を返す（大きさはパネルで決める）。
-- **文字入力欄**: キーボードのフォーカスのあるウィンドウが文字入力欄（text-input-v3）を有効にしている間、`Stream::typing` が真になる（上位層は仮想キーボードを出す）。smithay は IME がつながっていないと有効化を捨てるので、text-input-v3 の要求を smithay に渡す前に、有効・無効を自前でも記録する。
-- **切断の記録**: プロトコルの誤りでアプリを切断すると、ウィンドウが突然消える。原因を追えるよう、誤りのあったインターフェースと内容をログに残す。
-- **描画の待たせ方**: フレームコールバックは、配信が画像を取り込んだときに返す。アプリの描画は配信の取り込みの速さに揃い、配信の一時停止中（パネルが見えない間）はアプリも描画を止める。
-- **入力**: 0〜1 の座標をウィンドウの範囲の位置にし（1 は最後の画素の中に置く）、その位置のサーフェス（手前のダイアログ、メニューを含む）へ wl_pointer で送る。押すとそのウィンドウ（ダイアログを含む）にキーボードのフォーカスを移し、activated にする。メニューを押したときは移さない（メニューのフォーカスを外すと、アプリはメニューを閉じることがある）。OS キーボードの入力先としては、ダイアログにフォーカスがある間も親を報告する。アプリが指定したカーソルの画像（`Cursor`）は、ポインタが最後に指したウィンドウの配信にだけ渡す。
-- **メニューの grab**: メニュー（xdg_popup.grab）にポインタとキーボードを預け、メニューの外を押すとメニューは閉じる。メニューを開いた押下でポインタを押さえていなければ断る。キーボードの grab が残っていることは断る理由にしない。文字入力欄にフォーカスがある間、fcitx5 はキーボードを押さえ続けるので、それを理由に断ると 2 回目からメニューを開けない（Kate、cmake-gui）。また、Qt はメニューを閉じても wl_surface を使い回すので、smithay は前のメニューの grab を終わったとみなさない。IME が押さえていればフォーカスだけをメニューへ移し（IME の grab はフォーカスの移動を通す）、それ以外の grab は置き換える。
-- **OS キーボード**: コンポジタのウィンドウにフォーカスがある間は、そのウィンドウを OS キーボードの入力先（`Settings::foreground`）として報告し、キーを seat のキーボードへ送る。配列は OS キーボードとして報告する配列（`keyboard::system_layout`）で作る。ホストの画面の配信を押すと、フォーカスを外してキーをホストへ戻す。
-- **文字列の送り方**: IME が受け持っている文字入力欄（text-input-v3）があれば、確定した文字列として送る。ただし IME が変換中の文字列を出している間は、IME より先にアプリへ届いて順が入れ替わらないよう、キーで送って IME に順に処理させる。無ければキーで送る。今の配列にある文字はそのキーと段で送り、無い文字は配列の文字の無いキー（X11 で使えるキーコード 255 まで）に足してから送る（`keyboard::extend_keymap`）。足した文字は配列に残し、次からは同じキーで送る。送った直後に配列を戻すと、X11 のアプリは Xwayland から配列を後で読み直すので、戻した後の配列でキーを読んで別の文字にしてしまう。空いたキーが足りないときは、足した文字を入れ替える。
-- **IME**: text-input-v3（アプリ）と input-method-v2・仮想キーボード（IME）を、smithay で中継する。コンポジタが始まるとき、ホストの D-Bus で fcitx5 が動いていれば、`OpenWaylandConnectionSocket` で接続を渡してコンポジタの IME にし、xwayland-satellite の X ディスプレイにも `OpenX11Connection` で XIM を開かせる。fcitx5 の XIM の名前は fcitx5 の `XMODIFIERS` に合わせて変わる（GNOME では `ibus`）ので、その X ディスプレイの `XIM_SERVERS` から読む。fcitx5 をつないだら、起動するアプリには `QT_IM_MODULE=wayland` と、読んだ名前の `XMODIFIERS` を渡し、ホストから引き継いだ `GTK_IM_MODULE` は消す（ホストの IME へ D-Bus で直接つなぐと、変換候補の窓がホストの画面に出る）。GTK には IM モジュールを指定しない。GTK は、指定が無ければ Wayland では text-input-v3 のモジュールを選ぶ。`GTK_IM_MODULE=wayland` を渡すと、GTK 3 は X11 で動くアプリ（CEF を使う Spotify）にも Wayland のモジュールを読み込み、右クリックのメニューなどで IM を使った時点で、Wayland の接続が無いまま初期化して落ちる（利用者の環境で、Spotify が度々落ちていた原因）。ibus は input-method-v2 に対応していないので、つながない。input-method と仮想キーボードはキーを読み書きできるので、nyaw がつないだ接続（`embedded_input_method`）にだけ見せる。変換候補の窓（input popup）は、文字のカーソルの真下に置き、フォーカスのあるウィンドウのメニュー（`Popup`）として渡す。IME の確定（commit）は自前で扱い、アプリに今の serial の done を送る。smithay は IME の serial がずれると done(0) を送るが、foot などはそれを古い状態とみなして確定した文字列を捨てる（韓国語では、前の音節が消えていた）。
-- **クリップボード**: ホストの表示サーバーがあれば、テキストをホストのクリップボード（arboard。X11 と data-control のある Wayland）と結ぶ（`src/linux/clipboard.rs`）。アプリがコピーすると、選択が切り替わった後に中身を読んでホストに置き、コンポジタの選択をホストの代わりの選択に替える。アプリが貼り付けると、そのときのホストのテキストを別のスレッドで読んで渡す。テキストの無いコピー（画像など）はホストへ渡さず、nyaw の中のアプリの間でだけ貼り付けられる。Wayland では、キーボードのフォーカスのあるアプリだけが選択を読み書きできる（X11 のアプリは xwayland-satellite のウィンドウにフォーカスがあるとき）。
-- **X11 のアプリ**: `xwayland-satellite` が導入されていれば、コンポジタのクライアントとして始め、X のソケットができるのを待ってから、起動するアプリの `DISPLAY` に渡す。無ければ `DISPLAY` を外す（ホストの X に出さない）。xwayland-satellite が wp_viewporter を必要とするため、これも提供する（画像を重ねるときに viewport は反映しない）。
-- **DMA-BUF を提供しない理由**: GPU で描いた画像（linux-dmabuf）を CPU で読む方式は、ドライバによって mmap できない（vmwgfx と NVIDIA の公式ドライバ）。そのため linux-dmabuf は提供せず、アプリには共有メモリで描かせる（Mesa は CPU での描画に切り替わる）。GPU のまま扱うには、ランタイムの GPU へ取り込んで重ねる必要がある。
-- **複数のウィンドウ**: nyaw の中で動いているアプリをもう一度起動すると、アプリが新しいウィンドウを開き、それも取得元の一覧に出る（Firefox と Chromium で確認した）。上位層は新しいウィンドウを新しいパネルで開く（[`../../dashboard/AGENT.md`](../../dashboard/AGENT.md)）。同じアプリがデスクトップで動いていると、新しいウィンドウはデスクトップ側に開くことがある。
+Linux で起動したアプリが接続する Wayland コンポジタは、`desktop` の内部部品として `compositor/` のクレートに分けてある（仕様は [`compositor/AGENT.md`](compositor/AGENT.md)）。`desktop` はコンポジタの型を自分の型に変換し（`src/linux/embedded.rs`）、取得元の一覧、配信のセッション、アプリの起動、OS キーボードの入力先から使う。アプリの一覧とアイコン、左右の手の接点をマウス 1 台の操作にまとめる規則、配信の方式の選択は `desktop` が持ち、コンポジタには持たせない。
 
 ## 主な公開 API
 
@@ -121,6 +100,8 @@ os_keyboard();           // OS キーボードの監視役（Linux は表示サ�
 embedded_display();      // nyaw の中のコンポジタのソケットの名前（Linux のみ。始まっていなければ始める）
 embedded_input_method(); // nyaw の中のコンポジタに IME をつなぐ接続（Linux のみ）
 embedded_windows();      // nyaw の中のコンポジタのウィンドウ（画面を調べない。他の OS では空）
+embedded_windows_supported(); // nyaw の中でアプリのウィンドウを動かせる OS か（今は Linux。出入りを見張る必要があるかの判断に使う）
+Source::same_app();      // 同じアプリのウィンドウか（app_id の大文字小文字を区別しない。アプリの同一性の規則はここにだけ置く）
 embedded_windows_changed(); // その一覧が変わった回数
 ```
 

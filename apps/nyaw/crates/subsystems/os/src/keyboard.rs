@@ -14,6 +14,8 @@ mod linux;
 mod platform;
 #[cfg(target_os = "linux")]
 pub use linux::detect_layout;
+#[cfg(target_os = "linux")]
+pub mod xkb;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settings {

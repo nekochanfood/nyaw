@@ -70,3 +70,5 @@ error_dialog(title, msg);   // 致命的エラー時のネイティブダイア�
 | エラーのダイアログ | `MessageBoxW` | zenity または kdialog。どちらもなければログに記録する |
 
 キーボード（`keyboard`）の Linux 側は、システムの設定が示すキー配列の検出（`keyboard::detect_layout`）だけを持つ。配列は `XKB_DEFAULT_LAYOUT` > `setxkbmap -query` > `localectl status` の順に探索する。OS への入力送信（Windows の `SendInput` に相当）には表示サーバーとの接続が要るため、Linux では `desktop` が `Host` を実装し、接続、配列の選択、送信を担う（[`../desktop/AGENT.md`](../desktop/AGENT.md)）。OS の API を直接使う監視役（`Watcher::new`）は Windows にだけある。
+
+Linux には、XKB の配列（テキスト）の読み取りと加工（`keyboard::xkb`。文字から keysym、配列での文字のキーと段、文字の無いキーへの文字の追加、段を押すキー列）もある。表示サーバーへの接続を持たない純粋な処理で、OS キーボードの送信（`desktop`）と、nyaw の中のコンポジタ（`desktop/compositor`）が共有する。

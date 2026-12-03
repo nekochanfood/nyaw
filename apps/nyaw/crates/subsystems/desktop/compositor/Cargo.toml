@@ -1,0 +1,22 @@
+[package]
+name = "compositor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# nyaw の中で動く Wayland コンポジタ。`desktop` の内部部品で、`desktop` 以外のクレートは依存しない。
+# 表示サーバーの種類によらず、起動したアプリのウィンドウを画面に出さずに配信の取得元にする。Linux だけで動く。
+
+[dependencies]
+os.workspace = true
+logger.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# プロトコルの処理だけを使い、画面出力・入力機器・描画のバックエンドは入れない。
+smithay = { version = "0.7", default-features = false, features = ["wayland_frontend", "desktop"] }
+# コンポジタのクリップボードとホストのクリップボード（X11、data-control のある Wayland）を結ぶ（src/clipboard.rs）。
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+# X11 のアプリ向けの XIM のサーバー名を、xwayland-satellite の X ディスプレイから引く。
+x11rb = "0.13"
+# ホストの fcitx5 に、コンポジタへの接続を渡す（D-Bus）。media・notifications と共通。
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }

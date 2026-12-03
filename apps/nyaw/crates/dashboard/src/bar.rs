@@ -84,7 +84,7 @@ impl Dashboard {
         }
         // nyaw の中のコンポジタに出たウィンドウ（起動したアプリが開いた新しいウィンドウ）を、パネルで開く。
         // テストでは見張らない（[`windows_opened`] を直接呼ぶ）。
-        if !cfg!(test) {
+        if !cfg!(test) && kernel::desktop::embedded_windows_supported() {
             watch_windows(cx);
         }
         Self {
