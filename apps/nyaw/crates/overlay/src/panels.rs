@@ -271,36 +271,39 @@ impl Overlay {
     /// ポータル（[`Self::start_portal`]）を進める。消える側は元の姿勢で下へ抜けながら（不透明度は in-out）、現れる側は
     /// 実際の姿勢で下から上がりながら（行き過ぎてから収まる）。掴まれたり隠れたりしたら、その場で終える。
     pub(crate) fn step_portals(&mut self, vr: &mut dyn VrBackend, now: Instant) {
-        let half = Motion::PortalOut.duration_ms() as f32 / 1000.0;
+        // 消える側の長さを 1 とした進行度（現れる側は 1〜2）。
+        let progress =
+            |elapsed: f32| Motion::PortalOut.progress(std::time::Duration::from_secs_f32(elapsed));
         let ids: Vec<PanelId> = self.portals.keys().copied().collect();
         for id in ids {
             let held = self.grabbed(id);
             let g = self.portals.get_mut(&id).expect("listed above");
-            let before = g.elapsed;
+            let before = progress(g.elapsed);
             g.elapsed += now.saturating_duration_since(g.last).as_secs_f32();
             g.last = now;
+            let t = progress(g.elapsed);
             let p = &mut self.panels[id];
             // ダッシュボードの上に現れ始める瞬間に、装着音を鳴らさせる（手から装着したときは、クリックでは鳴らさない）。
-            if before < half
-                && g.elapsed >= half
+            if before < 1.0
+                && t >= 1.0
                 && p.parent.is_some_and(|q| q.slot.is_some())
                 && !(held || p.closed || p.hidden)
             {
                 self.dock_snaps.push((id, true));
             }
-            let over = g.elapsed >= 2.0 * half;
+            let over = t >= 2.0;
             if over || held || p.closed || p.hidden {
                 self.portals.remove(&id);
                 (p.portal_view, p.portal_alpha, p.portal_bar, p.zoom) = (None, 1.0, 1.0, 1.0);
-            } else if g.elapsed < half {
-                let u = g.elapsed / half;
+            } else if t < 1.0 {
+                let u = t;
                 let shift = Motion::PortalOut.ease(u) * g.slide;
                 p.portal_view = Some((Some(g.from), g.from.orientation * Vec3::NEG_Y * shift));
                 p.portal_alpha = 1.0 - Motion::Move.ease(u);
                 p.portal_bar = 0.0;
                 p.zoom = g.zoom;
             } else {
-                let u = (g.elapsed - half) / half;
+                let u = t - 1.0;
                 let rise = (1.0 - Motion::PortalIn.ease(u)) * p.size.y * PORTAL_SLIDE;
                 p.portal_view = Some((None, p.pose.orientation * Vec3::NEG_Y * rise));
                 p.portal_alpha = Motion::Move.ease(u);
