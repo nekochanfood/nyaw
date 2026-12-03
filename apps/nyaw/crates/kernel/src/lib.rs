@@ -942,8 +942,11 @@ impl<B: VrBackend> Kernel<B> {
 
     pub fn apply(&mut self, panel: PanelId, cmd: PanelCommand) {
         match cmd {
-            PanelCommand::Attach(device, offset) => self.overlay.attach(panel, device, offset),
-            PanelCommand::Detach => self.overlay.detach(panel),
+            PanelCommand::Attach(device, offset) => {
+                self.overlay
+                    .attach(&mut self.subsystems.backend, panel, device, offset)
+            }
+            PanelCommand::Detach => self.overlay.detach(&mut self.subsystems.backend, panel),
             PanelCommand::AttachToHand(hand) => {
                 self.overlay
                     .attach_to_hand(&mut self.subsystems.backend, panel, hand)
@@ -1029,7 +1032,7 @@ impl<B: VrBackend> Kernel<B> {
                     .set_nav_bar(&mut self.subsystems.backend, panel, owner)
             }
             PanelCommand::Place(offset) => {
-                self.overlay.detach(panel);
+                self.overlay.detach(&mut self.subsystems.backend, panel);
                 self.overlay.place(panel, self.hmd().leveled() * offset);
             }
             PanelCommand::Stream(source, frame_rate) => {

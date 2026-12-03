@@ -324,9 +324,11 @@ impl Overlay {
             if let Some(((t, ..), m)) = held {
                 let target = &self.panels[t];
                 let slot = m.slot(&self.panels, &self.present, scale, t);
-                let face = target.size - Vec2::splat(2.0 * face_margin(target));
-                let density = (target.resolution.0 as f32 / target.size.x)
-                    .min(GHOST_MAX_PX / face.max_element());
+                // 見本は離した後の大きさ。手に持ったまま運んでいる画面は、はまると等倍の空間の大きさになる。
+                let size = target.size / target.space;
+                let face = size - Vec2::splat(2.0 * face_margin(target) / target.space);
+                let density =
+                    (target.resolution.0 as f32 / size.x).min(GHOST_MAX_PX / face.max_element());
                 let rect = face + Vec2::splat(2.0 * BRACKET_PAD_PX / density);
                 let res = (
                     (rect.x * density).round().max(1.0) as u32,
