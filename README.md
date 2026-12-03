@@ -10,7 +10,7 @@
   <a href="https://github.com/nekochanfood/nyaw/releases"><img src="https://img.shields.io/github/downloads/nekochanfood/nyaw/total?labelColor=414559&color=babbf1" alt="ダウンロード数の合計"></a>
   <a href="LICENSE-MPL"><img src="https://img.shields.io/badge/license-MPL--2.0-babbf1?labelColor=414559" alt="アプリのライセンス: MPL-2.0"></a>
   <a href="https://github.com/nekochanfood/nyaw/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/nekochanfood/nyaw/ci.yml?branch=main&label=CI&labelColor=414559" alt="アプリの CI の状態"></a>
-  <a href="https://github.com/nekochanfood/nyaw/actions/workflows/coverage.yml?query=branch%3Amain"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fnekochanfood%2Fnyaw%2Fbadges%2Fcoverage.json" alt="アプリのテストのカバレッジ（行）"></a>
+  <a href="https://codecov.io/gh/nekochanfood/nyaw"><img src="https://codecov.io/gh/nekochanfood/nyaw/graph/badge.svg" alt="アプリのテストのカバレッジ"></a>
 </p>
 
 <p align="center">

@@ -122,38 +122,12 @@ jobs:
           path: apps/nyaw/target/coverage/
           if-no-files-found: error
           overwrite: true
-
-  # README のバッジ用に、Linux のラインカバレッジを badges ブランチの JSON へ書き出す（shields.io の endpoint が読む）。
-  # ビルドを行う上のジョブには書き込み権限を与えず、成果物だけを受け取るこのジョブに限って contents: write を与える
-  badge:
-    needs: coverage
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.coverage.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    defaults:
-      run:
-        working-directory: .
-    steps:
-      - uses: actions/download-artifact@v8
+      # README のバッジ用に、Linux の結果を Codecov へ送る。トークンは、リポジトリのシークレット CODECOV_TOKEN に置く。
+      # 計測だけの位置付けなので、送信に失敗してもジョブは失敗させない
+      - if: ${{ !cancelled() && runner.os == 'Linux' && github.event_name == 'push' }}
+        uses: codecov/codecov-action@v7
         with:
-          name: coverage-Linux
-          path: coverage
-      - name: Publish badge
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # lcov の LF（総行数）と LH（実行された行数）から求める
-          percent=$(awk -F: '/^LF:/ { lf += $2 } /^LH:/ { lh += $2 } END { if (lf == 0) exit 1; printf "%.1f", lh * 100 / lf }' coverage/lcov.info)
-          mkdir badges
-          cd badges
-          printf '{"schemaVersion":1,"label":"coverage","message":"%s%%","color":"babbf1","labelColor":"414559"}\n' "$percent" > coverage.json
-          cat coverage.json
-          git init -q -b badges
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add coverage.json
-          git commit -q -m "chore: update coverage badge"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
-            push -f "https://github.com/$GITHUB_REPOSITORY.git" badges
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: apps/nyaw/target/coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: false
