@@ -83,10 +83,12 @@ html:not(.motion) [data-loading-bubbles] {
   /*
     丸のイントロ。最初に開いたランディングページでは、ロゴの斜めの帯が動き出すときに始める。
 
-    移動: 中央から外向きに同じ距離（ロゴの座標で 300）だけ離れたカードの外から、中央に近い丸から順に 50ms ずつ
+    移動: 中央から外向きに同じ距離（ロゴの座標で 300）だけ離れたカードの外から、中央に近い丸から順に 17ms ずつ
     遅れて集まる。内側の丸が先に動けば、外側の丸は常にそれより外にいるので、途中で間隔が置いた位置より狭くなる
     ことはない（順番は circles.test.ts が確かめる）。緩急は帯（assets/animations/logo-full/build.mjs の SWEEP）と
     同じ circ の in-out で、帯がロゴを横切る間に丸が見えてくる。
+    全部の丸は、地の色の塗り替え（帯と同じ 110 フレーム = 約 1.83 秒。layout/brandWipe.ts）が終わるまでに
+    置き場所へ着き終える（最後の丸の順番 × 間隔 + 1.6 秒。回り込みの余韻は含めない。circles.test.ts が確かめる）。
 
     回り込み: 丸はそれぞれカードの中央を軸に（transform-origin）、常時の回転と同じ向きに 90 度回り込む。丸ごとに
     自分の順番で始める。緩急は行き過ぎない circ の out で、出だしが速いので、カードに入ってからも回って見えるように
@@ -102,8 +104,8 @@ html:not(.motion) [data-loading-bubbles] {
   }
   .motion[data-bubbles-in] .bubble {
     transition:
-      transform 1.6s cubic-bezier(0.85, 0, 0.15, 1) calc(var(--order) * 50ms),
-      rotate 2.25s cubic-bezier(0, 0.55, 0.45, 1) calc(var(--order) * 50ms);
+      transform 1.6s cubic-bezier(0.85, 0, 0.15, 1) calc(var(--order) * 17ms),
+      rotate 2.25s cubic-bezier(0, 0.55, 0.45, 1) calc(var(--order) * 17ms);
   }
 }
 @keyframes bubble-spin {
