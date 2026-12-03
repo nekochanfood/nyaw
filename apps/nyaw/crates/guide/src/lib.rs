@@ -744,7 +744,9 @@ impl RenderOnce for Zoom {
                 now.duration_since(*EPOCH.get_or_init(|| now)).as_secs_f32(),
             ),
         };
-        let ripples = double_tap(t).map(|(g, a)| (g, if t < 0.0 { 0.0 } else { a }));
+        // 動きを止めている間は、波紋は出さない。
+        let still = design::animation::reduced();
+        let ripples = double_tap(t).map(|(g, a)| (g, if t < 0.0 || still { 0.0 } else { a }));
         let found: Vec<Part> = self
             .parts
             .iter()
@@ -754,7 +756,7 @@ impl RenderOnce for Zoom {
         // 登場の間は毎フレーム、波紋は装飾の頻度で描き、波紋の出ない合間は次の波紋まで描かない。
         if shown < 1.0 {
             design::drive::keep_drawing(window, cx);
-        } else if !found.is_empty() {
+        } else if !found.is_empty() && !still {
             match rest(t) {
                 Some(rest) => {
                     design::drive::draw_at(now + Duration::from_secs_f32(rest), window, cx)

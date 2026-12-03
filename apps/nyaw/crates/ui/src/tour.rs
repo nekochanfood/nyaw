@@ -112,16 +112,13 @@ pub(crate) fn mask(panel: PanelId, window: &mut Window, cx: &mut App) -> Option<
     if lit {
         design::drive::keep_drawing_decor(window, cx);
     }
-    // 動きを止めているときは、輪を広げずに一定にする。
-    let pulse = if design::animation::reduced() {
-        0.0
-    } else {
-        (design::drive::now()
-            .duration_since(*EPOCH.get_or_init(Instant::now))
-            .as_secs_f32()
-            / PULSE)
-            .fract()
-    };
+    let pulse = (design::drive::now()
+        .duration_since(*EPOCH.get_or_init(Instant::now))
+        .as_secs_f32()
+        / PULSE)
+        .fract();
+    // 動きを止めているときは、押せる要素の輪から広がる光は出さない（輪そのものは出す）。
+    let still = design::animation::reduced();
     Some(
         canvas(
             move |bounds, window, cx| {
@@ -161,7 +158,7 @@ pub(crate) fn mask(panel: PanelId, window: &mut Window, cx: &mut App) -> Option<
                         )
                         .superellipse(design::corner::SUPERELLIPSE)
                     };
-                    if press {
+                    if press && !still {
                         let halo = accent.opacity(0.6 * (1.0 - pulse));
                         window.paint_quad(ring(PULSE_GROW * pulse, halo));
                     }
