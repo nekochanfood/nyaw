@@ -37,15 +37,17 @@
   アクセントは、選択範囲、フォーカスの枠など小さな面積に置く。遷移の進み具合の線は --progress にする
 */
 :root {
-  /* 本文のカード、ポップアップの面 */
-  --card: light-dark(oklch(1 0 0), oklch(0.285 0 0));
   /*
-    ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする。ライトはアプリの background
-    （neutral-3）より 2 段階濃い neutral-5 にする。ブランドのカード（Latte の Base）との比が 1.17、標準のカード（白）との
-    比が 1.32 で、カードの縁が見える（background のままだと、ブランドのカードとの比は 1.01 で縁が見えない）。
-    ダークはアプリの background のまま（ブランドのカードとの比は 1.53）
+    本文のカード、ポップアップの面。ライトはアプリの background（neutral-3）で、白い外枠より少し暗い
+    （枠との比 1.14）。ダークはアプリの card
   */
-  --frame: light-dark(oklch(0.9067 0 0), oklch(0.1776 0 0));
+  --card: light-dark(oklch(0.9551 0 0), oklch(0.285 0 0));
+  /*
+    ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする。ライトは白にして、カードを
+    暗くする。ブランドのカード（Latte の Base。比 1.13）の上の背景の丸が、枠と同じ明るさに見えないようにする。
+    ダークはアプリの background（標準のカードとの比 1.32、ブランドのカードとの比 1.53）
+  */
+  --frame: light-dark(oklch(1 0 0), oklch(0.1776 0 0));
   /* 本文の文字。塗りのボタンの面にも使う */
   --neutral-text: light-dark(oklch(0.2435 0 0), oklch(0.9491 0 0));
   /* 控えめな文字 */
@@ -73,13 +75,9 @@
   --warning: light-dark(#df8e1d, #e5c890);
   --success: light-dark(#40a02b, #a6d189);
   --idea: light-dark(#fe640b, #ef9f76);
-  /*
-    帯の上の控えめな文字（フッター）は neutral-text-low のまま（ライトの帯との比 4.55）。帯の色の面に引く線（狭い
-    画面のメニュー、ドキュメントのページ一覧）は、ライトでは neutral-border-subtle が帯と同じくらいの明るさなので、
-    neutral-7 にする
-  */
+  /* 帯の上の控えめな文字（フッター）、帯の色の面に引く線（狭い画面のメニュー、ドキュメントのページ一覧） */
   --frame-text-low: var(--neutral-text-low);
-  --frame-line: light-dark(oklch(0.8514 0 0), var(--neutral-border-subtle));
+  --frame-line: var(--neutral-border-subtle);
   /* カードの地の、標準とブランドの色（塗り替えに使う） */
   --std-card: var(--card);
   --brand-card: light-dark(#eff1f5, #303446);
