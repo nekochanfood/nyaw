@@ -122,3 +122,12 @@ jobs:
           path: apps/nyaw/target/coverage/
           if-no-files-found: error
           overwrite: true
+      # README のバッジ用に、Linux の結果を Codecov へ送る。トークンは、リポジトリのシークレット CODECOV_TOKEN に置く。
+      # 計測だけの位置付けなので、送信に失敗してもジョブは失敗させない
+      - if: ${{ !cancelled() && runner.os == 'Linux' && github.event_name == 'push' }}
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: apps/nyaw/target/coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: false
