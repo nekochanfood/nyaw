@@ -1,7 +1,10 @@
 //! アニメーション基盤。animato をラップし、呼び出し側は [`Motion`] と [`Animation`] のみを参照する。
 //! 長さは `duration_ms`（durations.json 由来）、イージングは用途ごとに固定。
 
-use std::time::{Duration, Instant};
+use std::{
+    cell::Cell,
+    time::{Duration, Instant},
+};
 
 use animato::{Easing, Tween, Update};
 
@@ -25,8 +28,48 @@ pub const PORTAL_MS: u64 = 250;
 // ponytail: 固定値。体感が合わなければここを調整する。
 const FADE_MS: u64 = 1000;
 
-/// 幅と中身の動きの時間差（表示時は幅が先行、非表示時は中身が先行）。
+/// 幅と中身の動きの時間差（表示時は幅が先行、非表示時は中身が先行）。動きを止めている間は [`lag`] が 0 を返す。
 pub const LAG: Duration = Duration::from_millis(80);
+
+thread_local! {
+    static REDUCED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// 動きを止める（このスレッドのみ）。真の間、すべての長さ（[`Motion::duration_ms`]、[`scaled`]）が 0 になり、
+/// [`Animation`]・[`Transition`]・[`Pair`] は始めた時点で終わった状態になる。長さをこのクレートから受け取る動きは、
+/// 呼び出し側が設定を見なくても止まる。フレームループのスレッドで、設定の値に合わせて呼ぶ。
+pub fn set_reduced(on: bool) {
+    REDUCED.set(on);
+}
+
+/// 動きを止めているか（[`set_reduced`]）。
+pub fn reduced() -> bool {
+    REDUCED.get()
+}
+
+/// 長さ `ms`（ミリ秒）を、動きを止めているなら 0 にして返す。[`Motion`] を通さない長さは、これを通す。
+pub fn scaled(ms: u64) -> u64 {
+    if reduced() { 0 } else { ms }
+}
+
+/// 開始から `elapsed` 経った時点の、長さ `ms`（ミリ秒）に対する進行度（0 以上。1 以上で終了）。動きを止めているなら、
+/// 長さが 0 なので常に 1。長さを割る計算を自分で書かず、これを使う。
+pub fn progress(elapsed: Duration, ms: u64) -> f32 {
+    match scaled(ms) {
+        0 => 1.0,
+        ms => elapsed.as_secs_f32() * 1000.0 / ms as f32,
+    }
+}
+
+/// 動きの間の待ち時間 `d`（段階的に出すときの間隔など）。動きを止めている間は 0。
+pub fn scaled_duration(d: Duration) -> Duration {
+    if reduced() { Duration::ZERO } else { d }
+}
+
+/// [`LAG`]。動きを止めている間は 0。
+pub fn lag() -> Duration {
+    if reduced() { Duration::ZERO } else { LAG }
+}
 
 /// ボタンの表示度合い。`rise`（縦方向のオフセットと透明度。オーバーシュートあり）と `grow`（幅。オーバーシュートなし）が独立に遷移する。1.0 で完全表示。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,7 +115,7 @@ impl Pair {
         Self {
             rise: Animation::new(from, to, rise),
             grow: Animation::new(from, to, grow),
-            wait: LAG.as_secs_f32(),
+            wait: lag().as_secs_f32(),
             rise_waits: entering,
         }
     }
@@ -146,7 +189,18 @@ pub enum Motion {
 }
 
 impl Motion {
-    pub const fn duration_ms(self) -> u64 {
+    /// この動きの長さ（ms）。動きを止めている間（[`set_reduced`]）は 0。
+    pub fn duration_ms(self) -> u64 {
+        scaled(self.nominal_ms())
+    }
+
+    /// 開始から `elapsed` 経った時点の進行度（[`progress`]）。
+    pub fn progress(self, elapsed: Duration) -> f32 {
+        progress(elapsed, self.nominal_ms())
+    }
+
+    /// 設定によらない、この動きの本来の長さ（ms）。
+    pub const fn nominal_ms(self) -> u64 {
         match self {
             Motion::Return => duration_ms::QUICK,
             Motion::Enter | Motion::Exit | Motion::Move => duration_ms::NORMAL,
@@ -195,12 +249,16 @@ pub struct Animation(Tween<f32>);
 
 impl Animation {
     pub fn new(from: f32, to: f32, motion: Motion) -> Self {
-        Self(
-            Tween::new(from, to)
-                .duration(motion.duration_ms() as f32 / 1000.0)
-                .easing(motion.easing())
-                .build(),
-        )
+        let ms = motion.duration_ms();
+        let mut tween = Tween::new(from, to)
+            .duration((ms as f32 / 1000.0).max(f32::EPSILON))
+            .easing(motion.easing())
+            .build();
+        if ms == 0 {
+            // 動きを止めているときは、始めた時点で終わらせる。
+            tween.update(1.0);
+        }
+        Self(tween)
     }
 
     /// `dt` 秒分進め、現在の値を返す。
@@ -241,8 +299,7 @@ impl Transition {
         let Some((start, motion)) = self.start else {
             return (self.to, false);
         };
-        let p = now.saturating_duration_since(start).as_secs_f32() * 1000.0
-            / motion.duration_ms() as f32;
+        let p = motion.progress(now.saturating_duration_since(start));
         if p >= 1.0 {
             return (self.to, false);
         }
@@ -260,7 +317,7 @@ impl Transition {
             return;
         }
         let (cur, _) = self.at(now);
-        *self = if animated && cur != to {
+        *self = if animated && !reduced() && cur != to {
             Self {
                 from: cur,
                 to,
@@ -402,5 +459,42 @@ mod tests {
         let mut leave = Pair::new(1.0, 0.0, Motion::SlideOut, false);
         let s = leave.advance(early);
         assert!(s.grow == 1.0 && s.rise != 1.0, "{s:?}");
+    }
+
+    /// 動きを止めると、長さを `animation` から受け取るものは、呼び出し側が何も知らなくても終わった状態になる。
+    #[test]
+    fn reduced_motion_ends_everything_that_takes_its_length_from_here() {
+        assert_eq!(Motion::Enter.duration_ms(), duration_ms::NORMAL);
+        set_reduced(true);
+        assert_eq!(Motion::Enter.duration_ms(), 0);
+        assert_eq!(Motion::Enter.nominal_ms(), duration_ms::NORMAL);
+        assert_eq!((scaled(300), lag()), (0, Duration::ZERO));
+        assert_eq!(scaled_duration(Duration::from_millis(30)), Duration::ZERO);
+        assert_eq!(progress(Duration::ZERO, 300), 1.0);
+        assert_eq!(Motion::Pop.progress(Duration::ZERO), 1.0);
+
+        let a = Animation::new(0.0, 1.0, Motion::Morph);
+        assert!(a.is_done() && a.value() == 1.0);
+        let mut pair = Pair::new(0.0, 1.0, Motion::SlideIn, true);
+        assert_eq!(pair.advance(0.0), Slide::SHOWN);
+        assert!(pair.is_done());
+
+        // `animated` が真でも、始まらない。動いている途中のものも、止めた時点で終わる。
+        let now = Instant::now();
+        let mut t = Transition::rest(0.0);
+        t.go(1.0, Motion::Enter, now, true);
+        assert_eq!(t.at(now), (1.0, false));
+        set_reduced(false);
+        t.go(0.0, Motion::Enter, now, true);
+        assert!(t.at(now + Duration::from_millis(50)).1);
+        set_reduced(true);
+        assert_eq!(t.at(now + Duration::from_millis(50)), (0.0, false));
+
+        // 解除すれば、また動く。
+        set_reduced(false);
+        let mut t = Transition::rest(0.0);
+        t.go(1.0, Motion::Enter, now, true);
+        assert!(t.at(now + Duration::from_millis(50)).1);
+        assert!(progress(Duration::from_millis(150), 300) < 1.0);
     }
 }

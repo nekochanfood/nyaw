@@ -99,6 +99,8 @@ pub struct DesignTable {
     pub text_scale: Option<f32>,
     /// すべての文字を太字にするか。省略で `false`。画面での切り替えはここへ書き戻される。
     pub bold_text: bool,
+    /// 画面の動きを止めるか。省略で `false`。画面での切り替えはここへ書き戻される。
+    pub reduce_motion: bool,
 }
 
 /// `[i18n]`: 画面の言語。

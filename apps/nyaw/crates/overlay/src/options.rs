@@ -13,6 +13,23 @@ impl Overlay {
         self.smoothing.unwrap_or(POINTER_SMOOTHING)
     }
 
+    /// 動きを止める（全体設定 `design.reduce_motion`）。全パネルのイン・アウトやグライド、暗転の幕のフェード、マグネットの
+    /// 行き過ぎる動きとはまる所の見本のフェードをやめ、動いている途中のものは最終状態にする。パネルごとの [`Self::set_animated`] とは独立で、解除すると各パネルの `animated` に戻る。
+    pub fn set_reduced_motion(&mut self, vr: &mut dyn VrBackend, on: bool) {
+        // 長さを `animation` から受け取る動きも止める（フレームループのスレッドの値。どちらから設定しても同じ）。
+        animation::set_reduced(on);
+        if self.reduced_motion == on {
+            return;
+        }
+        self.reduced_motion = on;
+        for id in self.present.clone() {
+            self.panels[id].still = on;
+            if on {
+                self.settle(vr, id);
+            }
+        }
+    }
+
     /// UI スケール: 全パネルの VR 上のサイズに掛ける倍率（等倍 = 1。非数・0 以下は等倍）。解像度は不変のため
     /// レイアウトは変わらない。[`Self::add_panel`]・[`Self::fit_height`]・[`Self::set_grab_anchor`] に渡す長さは等倍設計で
     /// 記述し、この倍率が適用される（[`Panel::size`] は適用後の実寸）。変更時は既存パネルも中心を維持したまま

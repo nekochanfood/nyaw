@@ -586,6 +586,12 @@ impl<B: VrBackend> Kernel<B> {
         self.config_path.as_deref()
     }
 
+    /// 全パネルの動きを止める（アプリの設定 `design.reduce_motion` による。カーネルの設定ファイルには書かない）。
+    pub fn set_reduced_motion(&mut self, on: bool) {
+        self.overlay
+            .set_reduced_motion(&mut self.subsystems.backend, on);
+    }
+
     /// アプリ全体の設定を変更する。
     pub fn set(&mut self, setting: Setting) {
         let (table, key, value) = match setting {

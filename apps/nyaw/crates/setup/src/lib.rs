@@ -11,7 +11,7 @@ use std::{cell::Cell, rc::Rc};
 
 use design::animation::{Motion as Ease, Transition};
 use design::components::{self, Button, Reveal, Variant, WIZARD_CONTENT, WIZARD_MARGIN, Wizard};
-use design::{Icon, Mode, Motion, Theme, drive, font_size, icons, spacing};
+use design::{Icon, Mode, Theme, drive, font_size, icons, spacing};
 use gpui::{
     App, ClickEvent, Context, Div, Entity, FontWeight, IntoElement, MouseDownEvent, Render,
     SharedString, Window, canvas, div, prelude::*, px,
@@ -675,7 +675,7 @@ impl SetupWizard {
     /// この描画の見た目を決め、動いていれば描き直しを頼む。
     fn look(&mut self, window: &mut Window, cx: &mut App) -> Look {
         let now = drive::now();
-        let animated = cx.has_global::<Motion>();
+        let animated = drive::animated(cx);
         // 最初の画面はブランド化されたテーマ、ほかの画面は通常のテーマ。画面を移るときは、色を滑らかに混ぜる
         let branded = self.step() == Step::Welcome;
         self.brand

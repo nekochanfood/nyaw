@@ -94,7 +94,7 @@ impl Overlay {
             return Ok(());
         }
         // ナビゲーションバーは持ち主の出入りに乗る（place_nav_bars）。
-        let entering = !p.surface.has_texture() && p.animated && p.nav_bar_of.is_none();
+        let entering = !p.surface.has_texture() && p.animates() && p.nav_bar_of.is_none();
         // 隠したまま最初の描画が届いたら、出し直すまで見せない。
         if !p.surface.has_texture() && p.hidden {
             p.opacity = 0.0;
@@ -286,7 +286,7 @@ impl Overlay {
                 continue;
             }
             p.dim_to = to;
-            if p.animated && !p.closed {
+            if p.animates() && !p.closed {
                 // 戻るときも ease-out: 終わり際に急に明るくなると、子が消える瞬間と重なってちらつく。
                 let tween = Animation::new(
                     p.dim,
@@ -350,6 +350,7 @@ impl Overlay {
         let to = if on { self.veil_opacity() } else { 0.0 };
         // 暗転している間（ダッシュボードが出ている間）は、ゲームへの入力も止める（設定で通せる）。
         let block = on && !self.pass_input;
+        let still = self.reduced_motion;
         let v = &mut self.veil;
         if v.blocked != block {
             v.blocked = block;
@@ -372,6 +373,12 @@ impl Overlay {
             let motion = if on { Motion::Enter } else { Motion::Exit };
             v.fade = Some((Animation::new(v.opacity, to, motion), now));
         }
+        // 動きを止めているときは、フェードせずに遷移先の濃さにする（途中で止めた場合も、その場で終わらせる）。
+        // 濃さが変わったこの tick だけ、幕へ送る。
+        let mut changed = still && v.fade.take().is_some();
+        if changed {
+            v.opacity = v.to;
+        }
         let Some(surface) = &mut v.surface else {
             return;
         };
@@ -381,6 +388,9 @@ impl Overlay {
             if tween.is_done() {
                 v.fade = None;
             }
+            changed = true;
+        }
+        if changed {
             surface.show(vr, v.opacity > 0.0, None, VEIL_SIZE);
             surface.present(vr, v.opacity, 0.0, false);
         }

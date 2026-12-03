@@ -192,7 +192,7 @@ impl RenderOnce for ShapedButton {
         }];
         let outline = self.outline.clone();
         let radius = self.radius;
-        let animated = cx.has_global::<crate::Motion>();
+        let animated = crate::drive::animated(cx);
         let ripple = current.ripple.filter(|_| animated).filter(|(_, start)| {
             super::ripple_frame(start.elapsed().as_secs_f32() * 1000., 0.).is_some()
         });

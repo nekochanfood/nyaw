@@ -28,8 +28,8 @@ Model, Controller, Control;             // 入力層（input）の再エクス�
 
 ## 画像と表
 
-- **正本**: リポジトリルートの `assets/renders/<left|right>/<レンダーモデル名>.png`（2048 × 2048、背景透過。寄って映しても粗くならない大きさ）と `assets/renders/buttons/<left|right>/<名前>.json`（ボタンの中心・画像上の半径 `radius`・正面から見えるか。丸いボタンは写った輪郭（上面と側面。スティックは頭）を囲む円なので、印の円がボタンにぴったり重なる。上面の中心が隠れた丸いボタン（PICO 4 の system）は見えない部品として扱う）。どちらも `assets/renders/tools` が Blender と SteamVR の部品から作る。手で座標を打たない。
-- **埋め込み**: 全 22 枚と表を `include_bytes!` / `include_str!` で埋め込む（約 45MB）。表の座標の大きさ（`coordinates.width`）は `IMAGE_PX` と一致しなければならない（読むときに確かめる）。表は初めて使うときに 1 度だけ読み、PNG のデコードは GPUI のアセット（バックグラウンド）が行う。
+- **正本**: リポジトリルートの `assets/renders/<left|right>/<レンダーモデル名>.png`（1024 × 1024、背景透過。インストーラーを大きくしないための大きさ）と `assets/renders/buttons/<left|right>/<名前>.json`（ボタンの中心・画像上の半径 `radius`・正面から見えるか。丸いボタンは写った輪郭（上面と側面。スティックは頭）を囲む円なので、印の円がボタンにぴったり重なる。上面の中心が隠れた丸いボタン（PICO 4 の system）は見えない部品として扱う）。どちらも `assets/renders/tools` が Blender と SteamVR の部品から作る。手で座標を打たない。
+- **埋め込み**: 全 22 枚と表を `include_bytes!` / `include_str!` で埋め込む（約 7MB）。表の座標の大きさ（`coordinates.width`）は `IMAGE_PX` と一致しなければならない（読むときに確かめる）。表は初めて使うときに 1 度だけ読み、PNG のデコードは GPUI のアセット（バックグラウンド）が行う。
 - 機種を足すときは、`assets/renders` に画像と表を作り、入力層の `MODELS` と、この crate の `ASSETS` に 1 行ずつ足す（`every_model_has_a_render` が漏れを検出する）。
 
 ## 描き方

@@ -490,3 +490,49 @@ fn a_held_screen_previews_and_lands_at_its_dock_size() {
     let got = ov.panel(1).pose.position;
     assert!(got.abs_diff_eq(slot.position, 1e-3), "{got}");
 }
+
+/// 動きを止めている間は、吸い付いても行き過ぎる動きを付けず、その場ではまる所へ移る。
+#[test]
+fn reduced_motion_catches_a_screen_in_one_tick() {
+    // 手を近づけていき、吸い付いた tick で画面がはまる所からどれだけ離れているか。
+    let at_the_catch = |reduced: bool| {
+        let (mut vr, mut ov) = docked(false);
+        ov.set_reduced_motion(&mut vr.backend, reduced);
+        let slot = ov.panel(1).pose;
+        let away = undock_aside(&mut vr, &mut ov);
+        controller(&mut vr, aim_at(away), GRAB);
+        ov.tick(&mut vr);
+        controller(&mut vr, aim_at(slot.position + Vec3::X * 0.05), GRAB);
+        for _ in 0..60 {
+            ov.tick(&mut vr);
+            if !ov.take_dock_snaps().is_empty() {
+                return ov.panel(1).pose.position.distance(slot.position);
+            }
+        }
+        panic!("吸い付かなかった");
+    };
+    assert!(at_the_catch(true) < 1e-4, "{}", at_the_catch(true));
+    assert!(at_the_catch(false) > 0.01, "{}", at_the_catch(false));
+}
+
+/// 動きを止めている間は、はまる所の見本もフェードインせず、すぐに出る。
+#[test]
+fn reduced_motion_shows_the_ghost_without_a_fade() {
+    let alpha = |reduced: bool| {
+        let (mut vr, mut ov) = docked(true);
+        ov.set_reduced_motion(&mut vr.backend, reduced);
+        let ghost = add_ghost(&mut vr, &mut ov);
+        draw_ghost(&mut vr, &mut ov, ghost);
+        ov.tick(&mut vr);
+        let slot = ov.panel(1).pose;
+        controller(&mut vr, aim_at(slot.position), GRAB);
+        ov.tick(&mut vr);
+        ov.tick(&mut vr);
+        draw_ghost(&mut vr, &mut ov, ghost);
+        ov.tick(&mut vr);
+        ov.tick(&mut vr);
+        vr.backend.overlays[ghost].alpha
+    };
+    assert_eq!(alpha(true), 1.0);
+    assert!(alpha(false) < 1.0, "{}", alpha(false));
+}

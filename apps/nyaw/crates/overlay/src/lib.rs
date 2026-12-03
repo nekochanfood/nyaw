@@ -111,6 +111,8 @@ pub struct Panel {
     pub pointer: Option<(Hand, Pointer)>,
     /// イン・アウトアニメーション有効。`Overlay::set_animated` で個別に無効化可能。
     pub animated: bool,
+    /// 全体設定で動きを止めている（[`Overlay::set_reduced_motion`]）。`animated` とは独立で、どちらかが偽なら動かさない（[`Panel::animates`]）。
+    pub(crate) still: bool,
     /// 表示中に空間全体を暗転させる（[`Overlay::set_veil`]）。
     pub veil: bool,
     /// 子がいなくても暗くする（[`Overlay::set_dimmed`]。案内中に、案内の対象でないパネルを暗くする）。
@@ -177,6 +179,11 @@ pub struct Panel {
 }
 
 impl Panel {
+    /// イン・アウトなどの動きを付けるか（`animated` が真で、全体設定で動きを止めていないとき）。
+    pub fn animates(&self) -> bool {
+        self.animated && !self.still
+    }
+
     /// グラブ可能か（ロックされておらず LazyFollow も無効）。LazyFollow は毎 tick 位置を決定するためグラブ移動は無意味。
     pub fn grabbable(&self) -> bool {
         !self.locked && self.lazy_follow.is_none()
@@ -468,6 +475,8 @@ pub struct Overlay {
     veil_opacity: Option<f32>,
     /// UI スケール（[`Overlay::set_scale`]）。`None` で等倍。
     scale: Option<f32>,
+    /// 動きを止める（[`Overlay::set_reduced_motion`]）。新しく開くパネルにも適用する。
+    reduced_motion: bool,
     /// 今 tick で手ブレ抑制が有効（ポインタをデバイス追従ではなくワールド配置にする）。
     steadied: bool,
     animations: HashMap<PanelId, (Animation, Instant)>,

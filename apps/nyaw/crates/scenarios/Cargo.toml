@@ -17,6 +17,7 @@ identity.workspace = true
 [dev-dependencies]
 beam.workspace = true
 dashboard.workspace = true
+design.workspace = true
 guide.workspace = true
 logger.workspace = true
 preferences.workspace = true

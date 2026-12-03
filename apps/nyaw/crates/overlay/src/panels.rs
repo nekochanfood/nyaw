@@ -48,6 +48,7 @@ impl Overlay {
             hidden: false,
             pointer: None,
             animated: true,
+            still: self.reduced_motion,
             veil: false,
             dimmed: false,
             stay_awake: false,
@@ -439,13 +440,18 @@ impl Overlay {
     pub fn set_animated(&mut self, vr: &mut dyn VrBackend, id: PanelId, animated: bool) {
         self.panels[id].animated = animated;
         if !animated {
-            self.animations.remove(&id);
-            self.dims.remove(&id);
-            let p = &mut self.panels[id];
-            p.dim = p.dim_to;
-            p.opacity = if p.closed || p.hidden { 0.0 } else { 1.0 };
-            Self::present(vr, p, false);
+            self.settle(vr, id);
         }
+    }
+
+    /// 動いている途中のものを止め、最終状態にする。
+    pub(crate) fn settle(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
+        self.animations.remove(&id);
+        self.dims.remove(&id);
+        let p = &mut self.panels[id];
+        p.dim = p.dim_to;
+        p.opacity = if p.closed || p.hidden { 0.0 } else { 1.0 };
+        Self::present(vr, p, false);
     }
 
     /// `id` が表示中（初回描画到着からクローズまで）空間全体を暗転する。暗転・復帰はパネルの出入りと同じ動きで進む。
@@ -530,7 +536,7 @@ impl Overlay {
         let p = &mut self.panels[id];
         if p.nav_bar_of.is_some() {
             // 持ち主と一緒にフェードアウトし、持ち主が消えたら解放される（place_nav_bars）。
-        } else if p.animated && p.surface.has_texture() && p.opacity > 0.0 {
+        } else if p.animates() && p.surface.has_texture() && p.opacity > 0.0 {
             self.animations.insert(
                 id,
                 (Animation::new(p.opacity, 0.0, Motion::Exit), Instant::now()),
@@ -555,7 +561,7 @@ impl Overlay {
     fn retreat(&mut self, id: PanelId) {
         let p = &self.panels[id];
         if !p.parent.is_some_and(|q| q.slot.is_some())
-            || !p.animated
+            || !p.animates()
             || p.fade_only
             || p.opacity == 0.0
         {
@@ -597,7 +603,7 @@ impl Overlay {
         }
         let p = &mut self.panels[id];
         let to = if hidden { 0.0 } else { 1.0 };
-        if p.animated && p.surface.has_texture() {
+        if p.animates() && p.surface.has_texture() {
             let motion = if hidden { Motion::Exit } else { Motion::Enter };
             self.animations
                 .insert(id, (Animation::new(p.opacity, to, motion), Instant::now()));

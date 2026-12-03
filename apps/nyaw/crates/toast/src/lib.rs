@@ -336,8 +336,7 @@ impl Toast {
     fn slide(&mut self, now: Instant, cx: &gpui::App) -> (Vec2, bool) {
         let side = self.hidden_side(cx) * SLIDE_PX;
         let progress = |since: Instant, motion: Motion| {
-            let t = now.saturating_duration_since(since).as_secs_f32() * 1000.0
-                / motion.duration_ms() as f32;
+            let t = motion.progress(now.saturating_duration_since(since));
             (motion.ease(t.min(1.0)), t < 1.0)
         };
         match self.phase {

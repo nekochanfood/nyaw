@@ -62,7 +62,7 @@ jobs:
         working-directory: .
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES mesa-vulkan-drivers dbus
+          sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES mesa-vulkan-drivers dbus xvfb
           install -d -m 700 "$RUNNER_TEMP/xdg-runtime"
           echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg-runtime" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@master
@@ -92,6 +92,12 @@ jobs:
             echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           fi
       - run: cargo llvm-cov --locked --workspace --no-fail-fast --no-report
+      # CI の test ジョブが `#[ignore]` を付けて実行する GPU のテスト（lavapipe）も計測に含める（ケースは ci.yml と揃える。tutorial は計測付きの遅い実行で開始が間に合わず失敗するため除く）
+      - if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          cargo llvm-cov --locked -p vr --lib --no-fail-fast --no-report -- --ignored import
+          NYAW_X11_SERVER=xvfb cargo llvm-cov --locked -p desktop --test linux_capture --no-fail-fast --no-report -- --ignored --test-threads=1 x11_
+          cargo llvm-cov --locked -p ui --test gpu --no-fail-fast --no-report -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo look look_toast nav_swipe novr_cursor panel_lod rotation setup_intro test_panels round_clip stroke_caps superellipse
       # テストが失敗しても、実行できた範囲の結果を残す
       - name: Report
         if: ${{ !cancelled() }}
@@ -122,3 +128,12 @@ jobs:
           path: apps/nyaw/target/coverage/
           if-no-files-found: error
           overwrite: true
+      # README のバッジ用に、Linux の結果を Codecov へ送る。トークンは、リポジトリのシークレット CODECOV_TOKEN に置く。
+      # 計測だけの位置付けなので、送信に失敗してもジョブは失敗させない
+      - if: ${{ !cancelled() && runner.os == 'Linux' && github.event_name == 'push' }}
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: apps/nyaw/target/coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: false
