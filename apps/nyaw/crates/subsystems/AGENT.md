@@ -24,6 +24,7 @@ OS やハードウェアの差異を本クレートおよび配下のサブシ�
         ├ rendering/     GPUI オフスクリーン描画・ピクセル転送
         ├ audio/         音声出力・空間音響処理
         ├ desktop/       画面・ウィンドウキャプチャと OS 入力注入
+        │  └ compositor/ desktop の内部部品（Linux の nyaw の中の Wayland コンポジタ。desktop だけが依存する）
         ├ media/         再生中メディアの取得・制御
         ├ notifications/ OS 通知の監視と起動連携
         ├ update/        リリースの取得・インストーラーの検証と起動

@@ -3,9 +3,8 @@
 //! 取り込んだ画像は、ランタイムが取り込める限り CPU で並べ替えずに GPU へ渡す（`pixels::ExternalImage`）。
 
 pub(super) mod apps;
-mod clipboard;
-pub(super) mod compositor;
 mod eis;
+pub(super) mod embedded;
 mod keyboard;
 mod pipewire;
 mod portal;
@@ -75,12 +74,12 @@ pub(super) fn keyboard() -> keyboard::Keyboard {
 
 /// nyaw の中のコンポジタのウィンドウ（[`crate::embedded_windows`]）。
 pub(super) fn embedded_windows() -> Vec<Source> {
-    compositor::sources()
+    embedded::sources()
 }
 
 /// nyaw の中のコンポジタのウィンドウの一覧が変わった回数（[`crate::embedded_windows_changed`]）。
 pub(super) fn embedded_windows_changed() -> u64 {
-    compositor::generation()
+    embedded::generation()
 }
 
 /// 画面と、nyaw の中のコンポジタのウィンドウ。表示サーバーが無くても、ウィンドウがあれば一覧を返す。
@@ -89,7 +88,7 @@ pub(super) fn sources() -> Result<Vec<Source>, Error> {
         Backend::X11 => x11::sources(),
         Backend::Wlr | Backend::Portal => wayland::sources(),
     });
-    let windows = compositor::sources();
+    let windows = embedded::sources();
     match screens {
         Ok(mut screens) => {
             screens.extend(windows);
@@ -107,7 +106,7 @@ pub(super) fn open(
 ) -> Result<Box<dyn Session>, Error> {
     // Linux のウィンドウは、nyaw の中のコンポジタのものだけである。
     if source.kind == super::SourceKind::Window {
-        return Ok(Box::new(compositor::Capture::new(source, wake)?));
+        return Ok(Box::new(embedded::Capture::new(source, wake)?));
     }
     Ok(match backend()? {
         Backend::X11 => Box::new(x11::Capture::new(source, wake, import)?),

@@ -1,12 +1,18 @@
 //! nyaw の中で動く Wayland コンポジタ。ランチャーから起動したアプリはここへ接続し、ウィンドウを画面に出さずに
-//! 配信の取得元（[`SourceKind::Window`]）にする。画像は配信が取り込むたびにアプリへ次の描画を許し（フレーム
+//! 配信の取得元にする（`desktop` が [`Capture`] を配信のセッションとして包む）。画像は配信が取り込むたびにアプリへ次の描画を許し（フレーム
 //! コールバック）、ポインタとキーは seat から直接送る。表示サーバー（X11、Wayland）の種類によらず動く。
 //!
 //! コンポジタはプロセスに 1 つで、最初に使うときに専用のスレッドで始める。nyaw が終了すると、接続していたアプリは
 //! 表示先を失う。
 
+#![cfg(target_os = "linux")]
+
+mod clipboard;
+mod types;
+
+pub use types::{Button, Cursor, Error, Frame, Host, Image, Popup, SizeLimits, Wake, WindowInfo};
+
 use std::{
-    collections::HashMap,
     os::{fd::OwnedFd, unix::net::UnixStream},
     sync::{
         Arc, Mutex, OnceLock,
@@ -17,7 +23,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use os::keyboard::{KeyEvent, Output as KeyOutput};
+use os::keyboard::{KeyEvent, Output as KeyOutput, xkb as xkbmap};
 use smithay::{
     backend::renderer::utils::{
         RendererSurfaceStateUserData, on_commit_buffer_handler, with_renderer_surface_state,
@@ -95,13 +101,8 @@ use smithay::{
     },
 };
 
-use super::{Inject, Pointer};
-use crate::{
-    Button, Cursor, Error, Frame, Icon, Popup, Session, SizeLimits, Source, SourceKind, Touch, Wake,
-};
-
 /// ウィンドウの最初の大きさ（論理画素）。
-pub(crate) const DEFAULT_SIZE: (i32, i32) = (1280, 800);
+pub const DEFAULT_SIZE: (i32, i32) = (1280, 800);
 /// ウィンドウの ID の始まり。OS キーボードの入力先（`keyboard::FOCUSED` など小さな値）と重ならないようにする。
 const FIRST_ID: u64 = 1 << 32;
 /// アプリへ送るキーの繰り返しの遅延と速さ。キーは押下と解放を続けて送るので、繰り返しは起きない。
@@ -209,7 +210,7 @@ struct View {
     limits: Mutex<SizeLimits>,
 }
 
-pub(crate) struct Handle {
+pub struct Handle {
     socket: String,
     /// X11 のアプリが接続する、xwayland-satellite の X ディスプレイ（`:10` など）。
     x11: Option<String>,
@@ -220,17 +221,16 @@ pub(crate) struct Handle {
     commands: channel::Sender<Command>,
     shared: Arc<Shared>,
     subscribers: AtomicU64,
-    icons: Mutex<HashMap<String, Option<Icon>>>,
 }
 
 static HANDLE: OnceLock<Result<Handle, String>> = OnceLock::new();
 
-/// コンポジタ（無ければ始める）。
-pub(crate) fn shared() -> Result<&'static Handle, Error> {
+/// コンポジタ（無ければ始める）。`host` は、始めるときだけ使う。
+pub fn shared(host: Host) -> Result<&'static Handle, Error> {
     HANDLE
-        .get_or_init(start)
+        .get_or_init(|| start(host))
         .as_ref()
-        .map_err(|e| Error(format!("cannot start the embedded Wayland compositor: {e}")))
+        .map_err(|e| Error::Failed(format!("cannot start the embedded Wayland compositor: {e}")))
 }
 
 /// 始まっていれば、そのコンポジタ。
@@ -240,87 +240,68 @@ fn running() -> Option<&'static Handle> {
 
 impl Handle {
     /// アプリの `WAYLAND_DISPLAY` に渡すソケットの名前。
-    pub(crate) fn socket(&self) -> &str {
+    pub fn socket(&self) -> &str {
         &self.socket
     }
 
     /// アプリの `DISPLAY` に渡す X ディスプレイ（xwayland-satellite が無ければ `None`）。
-    pub(crate) fn x11(&self) -> Option<&str> {
+    pub fn x11(&self) -> Option<&str> {
         self.x11.as_deref()
     }
 
     /// fcitx5 をコンポジタにつないだ。
-    pub(crate) fn fcitx(&self) -> bool {
+    pub fn fcitx(&self) -> bool {
         self.fcitx
     }
 
     /// X11 のアプリが使う XIM のサーバー名（アプリの `XMODIFIERS` の `@im=` に渡す）。
-    pub(crate) fn xim(&self) -> Option<&str> {
+    pub fn xim(&self) -> Option<&str> {
         self.xim.as_deref()
     }
 
     fn send(&self, command: Command) -> Result<(), Error> {
         self.commands
             .send(command)
-            .map_err(|_| Error("the embedded Wayland compositor stopped".into()))
+            .map_err(|_| Error::Failed("the embedded Wayland compositor stopped".into()))
     }
 }
 
 /// コンポジタのウィンドウ（始まっていなければ無い）。
-pub(super) fn sources() -> Vec<Source> {
+pub fn windows() -> Vec<WindowInfo> {
     let Some(handle) = running() else {
         return Vec::new();
     };
-    let windows = handle.shared.windows.lock().unwrap().clone();
+    let windows = handle.shared.windows.lock().unwrap();
     windows
-        .into_iter()
-        .map(|w| {
-            let icon = (!w.app_id.is_empty())
-                .then(|| {
-                    handle
-                        .icons
-                        .lock()
-                        .unwrap()
-                        .entry(w.app_id.clone())
-                        .or_insert_with(|| super::apps::installed_app(&w.app_id)?.icon)
-                        .clone()
-                })
-                .flatten();
-            Source {
-                name: if w.title.is_empty() {
-                    w.app_id.clone()
-                } else {
-                    w.title
-                },
-                kind: SourceKind::Window,
-                icon,
-                app: (!w.app_id.is_empty()).then_some(w.app_id),
-                target: w.id as isize,
-            }
+        .iter()
+        .map(|w| WindowInfo {
+            id: w.id,
+            title: w.title.clone(),
+            app_id: w.app_id.clone(),
         })
         .collect()
 }
 
-/// 取得元の一覧（ウィンドウの出入り、タイトル）が変わった回数。始まっていなければ 0。上位層は、これが変わったときだけ
-/// 一覧を取り直す。
-pub(super) fn generation() -> u64 {
+/// ウィンドウの一覧（ウィンドウの出入り、タイトル）が変わった回数。始まっていなければ 0。上位層は、これが変わった
+/// ときだけ一覧を取り直す。
+pub fn generation() -> u64 {
     running().map_or(0, |h| h.shared.generation.load(Ordering::Acquire))
 }
 
 /// 始まっていれば、アプリに渡す `WAYLAND_DISPLAY` と `DISPLAY`（xwayland-satellite が無ければ `None`）。
-pub(super) fn running_displays() -> Option<(String, Option<String>)> {
+pub fn running_displays() -> Option<(String, Option<String>)> {
     let handle = running()?;
     Some((handle.socket.clone(), handle.x11.clone()))
 }
 
 /// キーボードのフォーカスがあるウィンドウ。
-pub(super) fn focused() -> Option<u64> {
+pub fn focused() -> Option<u64> {
     let id = running()?.shared.focused.load(Ordering::Acquire);
     (id != 0).then_some(id)
 }
 
 /// ホストの画面を操作したので、コンポジタのウィンドウからフォーカスを外す（キーがホストへ届くようにする）。
-pub(super) fn blur() {
+pub fn blur() {
     if let Some(handle) = running()
         && handle.shared.focused.swap(0, Ordering::AcqRel) != 0
     {
@@ -329,27 +310,27 @@ pub(super) fn blur() {
 }
 
 /// フォーカスのあるウィンドウへキーか文字列を送る。
-pub(super) fn send_keys(output: KeyOutput) -> Result<(), Error> {
-    let handle = running().ok_or_else(|| Error("no embedded window has the focus".into()))?;
+pub fn send_keys(output: KeyOutput) -> Result<(), Error> {
+    let handle =
+        running().ok_or_else(|| Error::Failed("no embedded window has the focus".into()))?;
     handle.send(match output {
         KeyOutput::Keys(keys) => Command::Keys(keys),
         KeyOutput::Text(text) => Command::Text(text),
     })
 }
 
-/// 1 つのウィンドウの配信。
-pub(crate) struct Capture {
+/// 1 つのウィンドウの配信。ポインタの規則（左右の手の接点をマウス 1 台にまとめる）は持たず、押下と移動をそのまま送る。
+pub struct Capture {
     window: u64,
     id: u64,
     view: Arc<View>,
-    pointer: Pointer,
     handle: &'static Handle,
 }
 
 impl Capture {
-    pub(crate) fn new(source: Source, wake: Wake) -> Result<Self, Error> {
-        let handle = shared()?;
-        let window = source.target as u64;
+    /// `window` の配信を始める。画像が出るたびに `wake` を呼ぶ。
+    pub fn new(host: Host, window: u64, wake: Wake) -> Result<Self, Error> {
+        let handle = shared(host)?;
         let view = handle
             .shared
             .windows
@@ -358,8 +339,8 @@ impl Capture {
             .iter()
             .find(|w| w.id == window)
             .map(|w| w.view.clone())
-            .ok_or_else(|| Error(crate::failure::WINDOW_HIDDEN.into()))?;
-        // 最小化したウィンドウは、配信を始め直すと戻す（[`Session::minimized`]）。フラグはここで下ろし、ワーカーが
+            .ok_or(Error::NoWindow)?;
+        // 最小化したウィンドウは、配信を始め直すと戻す（[`Self::minimized`]）。フラグはここで下ろし、ワーカーが
         // 始めてすぐ最小化を報告しないようにする。
         if view.minimized.swap(false, Ordering::AcqRel) {
             handle.send(Command::Restore { window })?;
@@ -370,32 +351,12 @@ impl Capture {
             window,
             id,
             view,
-            pointer: Pointer::default(),
             handle,
         })
     }
 
-    fn inject(&self) -> Injector {
-        Injector {
-            window: self.window,
-            handle: self.handle,
-        }
-    }
-}
-
-impl Drop for Capture {
-    fn drop(&mut self) {
-        let mut out = self.inject();
-        self.pointer.release(&mut out);
-        let _ = self.handle.send(Command::Unsubscribe {
-            window: self.window,
-            id: self.id,
-        });
-    }
-}
-
-impl Session for Capture {
-    fn frame(&mut self) -> Result<Option<Frame>, Error> {
+    /// 取り込まれていない最新の画像を取り出す。取り出すと、アプリに次の描画を許す。
+    pub fn frame(&mut self) -> Result<Option<Frame>, Error> {
         let frame = self.view.frame.lock().unwrap().take();
         if frame.is_some() {
             self.handle.send(Command::Presented {
@@ -405,33 +366,42 @@ impl Session for Capture {
         Ok(frame)
     }
 
-    fn touch(&mut self, touch: Touch) -> Result<(), Error> {
-        self.button(touch, Button::Left)
+    /// ポインタを動かす。座標は、ウィンドウの左上を原点、幅・高さを 1 とする。
+    pub fn motion(&self, x: f32, y: f32) -> Result<(), Error> {
+        self.pointer(PointerEvent::Motion(x, y))
     }
 
-    fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
-        let mut out = self.inject();
-        self.pointer.send(&mut out, touch, button)
+    pub fn press(&self, button: Button, down: bool) -> Result<(), Error> {
+        self.pointer(PointerEvent::Press(button, down))
     }
 
-    fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
-        let mut out = self.inject();
-        self.pointer.scroll(&mut out, x, y, dx, dy)
+    /// ホイールのノッチ数（上・右が正）。
+    pub fn wheel(&self, vertical: i32, horizontal: i32) -> Result<(), Error> {
+        self.pointer(PointerEvent::Wheel(vertical, horizontal))
     }
 
-    fn focus(&mut self) -> Result<(), Error> {
+    fn pointer(&self, event: PointerEvent) -> Result<(), Error> {
+        self.handle.send(Command::Pointer {
+            window: self.window,
+            event,
+        })
+    }
+
+    pub fn focus(&self) -> Result<(), Error> {
         self.handle.send(Command::Focus {
             window: self.window,
         })
     }
 
-    fn close(&mut self) -> Result<(), Error> {
+    /// ウィンドウを閉じるようアプリに頼む。保存の確認などで閉じないこともある。
+    pub fn close(&self) -> Result<(), Error> {
         self.handle.send(Command::Close {
             window: self.window,
         })
     }
 
-    fn resize(&mut self, width: u32, height: u32) -> Result<(), Error> {
+    /// ウィンドウの大きさ（論理画素）を変えるようアプリに頼む。
+    pub fn resize(&self, width: u32, height: u32) -> Result<(), Error> {
         let size = |v: u32| i32::try_from(v.clamp(1, 16384)).unwrap_or(1);
         self.handle.send(Command::Resize {
             window: self.window,
@@ -440,62 +410,48 @@ impl Session for Capture {
         })
     }
 
-    fn minimized(&self) -> bool {
+    pub fn minimized(&self) -> bool {
         self.view.minimized.load(Ordering::Acquire)
     }
 
-    fn closed(&self) -> bool {
+    pub fn closed(&self) -> bool {
         self.view.closed.load(Ordering::Acquire)
     }
 
-    fn typing(&self) -> bool {
+    /// ウィンドウが、文字を入力する欄にフォーカスを置いている。
+    pub fn typing(&self) -> bool {
         self.handle.shared.typing.load(Ordering::Acquire) == self.window
     }
 
-    fn size_limits(&self) -> Option<SizeLimits> {
-        Some(*self.view.limits.lock().unwrap())
+    pub fn size_limits(&self) -> SizeLimits {
+        *self.view.limits.lock().unwrap()
     }
 
-    fn cursor(&mut self) -> Option<Arc<Cursor>> {
+    /// アプリが指定したカーソル（隠していれば `None`）。ポインタがこのウィンドウを指しているときだけ返す。
+    pub fn cursor(&self) -> Option<Arc<Cursor>> {
         let shared = &self.handle.shared;
         (shared.pointed.load(Ordering::Acquire) == self.window)
             .then(|| shared.cursor.lock().unwrap().clone())
             .flatten()
     }
 
-    fn popups(&mut self) -> Vec<Popup> {
+    /// 手前に出ているメニュー（手前のものから順に）。
+    pub fn popups(&self) -> Vec<Popup> {
         self.view.popups.lock().unwrap().clone()
     }
 }
 
-struct Injector {
-    window: u64,
-    handle: &'static Handle,
-}
-
-impl Injector {
-    fn send(&self, event: PointerEvent) -> Result<(), Error> {
-        self.handle.send(Command::Pointer {
+impl Drop for Capture {
+    fn drop(&mut self) {
+        let _ = self.handle.send(Command::Unsubscribe {
             window: self.window,
-            event,
-        })
-    }
-}
-
-impl Inject for Injector {
-    fn motion(&mut self, x: f32, y: f32) -> Result<(), Error> {
-        self.send(PointerEvent::Motion(x, y))
-    }
-    fn press(&mut self, button: Button, down: bool) -> Result<(), Error> {
-        self.send(PointerEvent::Press(button, down))
-    }
-    fn wheel(&mut self, vertical: i32, horizontal: i32) -> Result<(), Error> {
-        self.send(PointerEvent::Wheel(vertical, horizontal))
+            id: self.id,
+        });
     }
 }
 
 /// コンポジタのスレッドを始め、ソケットができるまで待つ。
-fn start() -> Result<Handle, String> {
+fn start(host: Host) -> Result<Handle, String> {
     let (ready, started) = mpsc::sync_channel(1);
     let shared = Arc::new(Shared {
         windows: Mutex::new(Vec::new()),
@@ -509,7 +465,7 @@ fn start() -> Result<Handle, String> {
     thread::Builder::new()
         .name("wayland-compositor".into())
         .spawn(move || {
-            let mut event_loop = match setup(state_shared) {
+            let mut event_loop = match setup(state_shared, host) {
                 Ok((event_loop, state, socket, commands)) => {
                     let _ = ready.send(Ok((socket, commands)));
                     (event_loop, state)
@@ -559,23 +515,22 @@ fn start() -> Result<Handle, String> {
         commands,
         shared,
         subscribers: AtomicU64::new(0),
-        icons: Mutex::new(HashMap::new()),
     })
 }
 
 /// IME をつなぐ接続を作る。片方の端をコンポジタのクライアント（input-method と仮想キーボードを使える）にし、もう
 /// 片方を返す。
 fn input_method_stream(commands: &channel::Sender<Command>) -> Result<UnixStream, Error> {
-    let (ours, theirs) = UnixStream::pair().map_err(|e| Error(e.to_string()))?;
+    let (ours, theirs) = UnixStream::pair().map_err(|e| Error::Failed(e.to_string()))?;
     commands
         .send(Command::AddInputMethod(ours))
-        .map_err(|_| Error("the embedded Wayland compositor stopped".into()))?;
+        .map_err(|_| Error::Failed("the embedded Wayland compositor stopped".into()))?;
     Ok(theirs)
 }
 
 /// IME をコンポジタにつなぐ接続（テストの IME が使う）。
-pub(crate) fn connect_input_method() -> Result<UnixStream, Error> {
-    input_method_stream(&shared()?.commands)
+pub fn connect_input_method(host: Host) -> Result<UnixStream, Error> {
+    input_method_stream(&shared(host)?.commands)
 }
 
 /// ホストで動いている fcitx5 を、コンポジタにもつなぐ（D-Bus で接続を渡す）。fcitx5 はホストの表示サーバーと
@@ -600,7 +555,7 @@ fn connect_fcitx(
     if !running {
         return Err("fcitx5 is not running".into());
     }
-    let stream = input_method_stream(commands).map_err(|e| e.0)?;
+    let stream = input_method_stream(commands).map_err(|e| e.to_string())?;
     let fd = zbus::zvariant::OwnedFd::from(std::os::fd::OwnedFd::from(stream));
     bus.call_method(
         Some(NAME),
@@ -715,7 +670,7 @@ type Setup = (
     channel::Sender<Command>,
 );
 
-fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
+fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
     let err = |e: &dyn std::fmt::Display| e.to_string();
     let event_loop: EventLoop<State> = EventLoop::try_new().map_err(|e| err(&e))?;
     let display: Display<State> = Display::new().map_err(|e| err(&e))?;
@@ -759,7 +714,7 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
     let mut seat_state = SeatState::new();
     let mut seat = seat_state.new_wl_seat(&dh, "nyaw");
     let pointer = seat.add_pointer();
-    let keyboard = add_keyboard(&mut seat)?;
+    let keyboard = add_keyboard(&mut seat, host)?;
     let output = Output::new(
         "nyaw".into(),
         PhysicalProperties {
@@ -813,7 +768,7 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
         text_fields: Vec::new(),
         base_keymap: None,
         extra_chars: Vec::new(),
-        host_clipboard: super::clipboard::available(),
+        host_clipboard: clipboard::available(),
         selections: Arc::new(AtomicU64::new(0)),
         commands: commands.clone(),
     };
@@ -822,8 +777,8 @@ fn setup(shared: Arc<Shared>) -> Result<Setup, String> {
 }
 
 /// キーボードを、OS キーボードとして報告する配列（`keyboard::detect_layout`）で作る。
-fn add_keyboard(seat: &mut Seat<State>) -> Result<KeyboardHandle<State>, String> {
-    let layout = super::keyboard::system_layout();
+fn add_keyboard(seat: &mut Seat<State>, host: Host) -> Result<KeyboardHandle<State>, String> {
+    let layout = (host.system_layout)();
     let (name, variant) = layout.unwrap_or_default();
     seat.add_keyboard(
         XkbConfig {
@@ -854,7 +809,7 @@ struct Managed {
     parent: Option<u64>,
 }
 
-pub(crate) struct State {
+struct State {
     compositor: CompositorState,
     xdg_shell: XdgShellState,
     _decoration: XdgDecorationState,
@@ -892,7 +847,7 @@ pub(crate) struct State {
     text_fields: Vec<(ZwpTextInputV3, Option<bool>, bool)>,
     /// 文字を足す前の配列（最初に文字列を送るときに覚える）。
     base_keymap: Option<String>,
-    /// 配列の空いたキーに足した文字（[`super::keyboard::extend_keymap`]）。
+    /// 配列の空いたキーに足した文字（[`os::keyboard::xkb::extend_keymap`]）。
     extra_chars: Vec<char>,
     /// ホストのクリップボードと結ぶ（ホストの表示サーバーがある）。
     host_clipboard: bool,
@@ -1111,7 +1066,7 @@ impl State {
                     .read_to_string(&mut text)
                     .is_ok();
                 if read && selections.load(Ordering::Acquire) == n {
-                    super::clipboard::write(&text);
+                    clipboard::write(&text);
                     let _ = commands.send(Command::OfferHost(n));
                 }
             });
@@ -1386,20 +1341,20 @@ impl State {
             .base_keymap
             .get_or_insert_with(|| current.clone())
             .clone();
-        let Some(mut layout) = super::keyboard::Layout::parse(&current) else {
+        let Some(mut layout) = xkbmap::Layout::parse(&current) else {
             return;
         };
         let mut missing: Vec<char> = Vec::new();
         for c in text.chars() {
-            if layout.find(super::keyboard::keysym(c)).is_none() && !missing.contains(&c) {
+            if layout.find(xkbmap::keysym(c)).is_none() && !missing.contains(&c) {
                 missing.push(c);
             }
         }
         if !missing.is_empty() {
             let mut extra = [self.extra_chars.as_slice(), &missing].concat();
-            let keymap = super::keyboard::extend_keymap(&base, &extra).or_else(|| {
+            let keymap = xkbmap::extend_keymap(&base, &extra).or_else(|| {
                 extra = missing.clone();
-                super::keyboard::extend_keymap(&base, &extra)
+                xkbmap::extend_keymap(&base, &extra)
             });
             let Some(keymap) = keymap else {
                 // 空いたキーより文字の種類が多い。半分ずつ送る。
@@ -1422,7 +1377,7 @@ impl State {
                 return;
             }
             self.extra_chars = extra;
-            let Some(extended) = super::keyboard::Layout::parse(&keymap) else {
+            let Some(extended) = xkbmap::Layout::parse(&keymap) else {
                 return;
             };
             layout = extended;
@@ -1430,8 +1385,8 @@ impl State {
         let taps: Vec<KeyEvent> = text
             .chars()
             .filter_map(|c| {
-                let (code, level) = layout.find(super::keyboard::keysym(c))?;
-                Some(super::keyboard::level_tap(code, level))
+                let (code, level) = layout.find(xkbmap::keysym(c))?;
+                Some(xkbmap::level_tap(code, level))
             })
             .flatten()
             .collect();
@@ -1539,7 +1494,7 @@ impl Managed {
             *self.view.frame.lock().unwrap() = Some(frame);
             *self.view.popups.lock().unwrap() = render_popups(&self.window, dialogs, ime);
             for (_, wake) in &self.subscribers {
-                wake.wake();
+                wake();
             }
         }
     }
@@ -1549,7 +1504,11 @@ impl Managed {
 // ponytail: 共有メモリの画像を CPU で重ねる。DMA-BUF の画像は扱わない（GPU で描くアプリは linux-dmabuf で対応する）。
 fn render(window: &Window) -> Option<Frame> {
     let canvas = draw(window.toplevel()?.wl_surface(), window.geometry())?;
-    Frame::new(canvas.width, canvas.height, canvas.rgba).ok()
+    Some(Frame {
+        width: canvas.width,
+        height: canvas.height,
+        rgba: canvas.rgba,
+    })
 }
 
 /// 重ねて映す面と、その範囲（面の座標）を置く位置（ウィンドウの範囲の左上から）。
@@ -1621,7 +1580,7 @@ fn render_popups(
                     (f64::from(geometry.size.w) / w) as f32,
                     (f64::from(geometry.size.h) / h) as f32,
                 ],
-                image: Icon {
+                image: Image {
                     width: canvas.width,
                     height: canvas.height,
                     rgba: canvas.rgba.into(),
@@ -1636,7 +1595,7 @@ fn render_popups(
 /// `surface` とその子を、`area`（`surface` の座標）の範囲の画像にする。
 fn draw(surface: &WlSurface, area: Rectangle<i32, Logical>) -> Option<Canvas> {
     let (width, height) = (area.size.w, area.size.h);
-    // 配信の画像の上限（`Frame::new` の 256MB）を超える大きさは描かない。
+    // 配信の画像の上限（`desktop` の `Frame::new` の 256MB）を超える大きさは描かない。
     if width <= 0 || height <= 0 || i64::from(width) * i64::from(height) > 64 << 20 {
         return None;
     }
@@ -1664,9 +1623,28 @@ fn render_cursor(surface: &WlSurface) -> Option<Cursor> {
         u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])
     });
     Some(Cursor {
-        image: super::unpremultiply_argb(canvas.width, canvas.height, argb),
+        image: unpremultiply_argb(canvas.width, canvas.height, argb),
         hotspot: (hotspot.x.max(0) as u32, hotspot.y.max(0) as u32),
     })
+}
+
+/// 事前乗算済みの ARGB（カーソル）を、ストレートアルファの RGBA にする。
+fn unpremultiply_argb(width: u32, height: u32, argb: impl Iterator<Item = u32>) -> Image {
+    let rgba: Vec<u8> = argb
+        .flat_map(|p| {
+            let a = p >> 24;
+            let c = |shift: u32| {
+                let v = (p >> shift) & 0xff;
+                (v * 255).checked_div(a).map_or(0, |v| v.min(255) as u8)
+            };
+            [c(16), c(8), c(0), a as u8]
+        })
+        .collect();
+    Image {
+        width,
+        height,
+        rgba: rgba.into(),
+    }
 }
 
 /// 事前乗算済みの RGBA の画像。
@@ -1895,7 +1873,7 @@ impl XdgShellHandler for State {
         if let Some(w) = self.windows.iter().find(|w| w.id == root) {
             w.view.minimized.store(true, Ordering::Release);
             for (_, wake) in &w.subscribers {
-                wake.wake();
+                wake();
             }
         }
     }
@@ -1925,7 +1903,7 @@ impl XdgShellHandler for State {
         for w in self.windows.iter().filter(|w| gone(w)) {
             w.view.closed.store(true, Ordering::Release);
             for (_, wake) in &w.subscribers {
-                wake.wake();
+                wake();
             }
         }
         let closed: Vec<u64> = self
@@ -2100,7 +2078,7 @@ impl SelectionHandler for State {
             .name("clipboard-paste".into())
             .spawn(move || {
                 use std::io::Write;
-                let _ = std::fs::File::from(fd).write_all(super::clipboard::read().as_bytes());
+                let _ = std::fs::File::from(fd).write_all(clipboard::read().as_bytes());
             });
     }
 }

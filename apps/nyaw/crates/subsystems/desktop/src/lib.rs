@@ -588,14 +588,14 @@ pub fn embedded_windows_changed() -> u64 {
 /// [`launch`] で起動したアプリはここへ接続し、そのウィンドウは取得元の一覧に [`SourceKind::Window`] で出る。
 #[cfg(target_os = "linux")]
 pub fn embedded_display() -> Result<String, Error> {
-    Ok(linux::compositor::shared()?.socket().to_owned())
+    Ok(linux::embedded::shared()?.socket().to_owned())
 }
 
 /// nyaw の中のコンポジタに IME をつなぐ接続。この接続のクライアントだけが、input-method-v2 と仮想キーボードを
 /// 使える。ホストで動いている fcitx5 は、コンポジタが始まるときに自動でつなぐ。
 #[cfg(target_os = "linux")]
 pub fn embedded_input_method() -> Result<std::os::unix::net::UnixStream, Error> {
-    linux::compositor::connect_input_method()
+    linux::embedded::connect_input_method()
 }
 
 /// 仮想キーボードから OS の入力先へキーと文字列を送る監視役（`os::keyboard`）。Linux では表示サーバーとの接続

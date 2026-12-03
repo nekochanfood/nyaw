@@ -25,7 +25,7 @@ pub(crate) fn installed_app(id: &str) -> Option<InstalledApp> {
 
 /// メニューに表示するアプリの一覧（端末で動くものは除く）。アイコンを読み込むため時間を要する。
 pub(crate) fn installed_apps() -> Result<Vec<InstalledApp>, Error> {
-    Ok(list(&os::data_search_dirs(), os::ui_language()))
+    Ok(list(&os::data_search_dirs(), os::ui_language().as_deref()))
 }
 
 /// アプリ（`.desktop` のファイル名）を起動し、nyaw の中のコンポジタへ接続させる。起動の完了は待たない。
@@ -42,7 +42,7 @@ pub(crate) fn launch(id: &str) -> Result<(), Error> {
         .and_then(exec_args)
         .filter(|a| !a.is_empty())
         .ok_or_else(|| Error(format!("{id} has no command to start it")))?;
-    let compositor = super::compositor::shared()?;
+    let compositor = super::embedded::shared()?;
     let mut command = Command::new(&args[0]);
     command
         .args(&args[1..])
@@ -97,7 +97,7 @@ pub(crate) fn running_outside(apps: &[InstalledApp]) -> HashSet<String> {
     const WRAPPERS: [&str; 9] = [
         "env", "sh", "bash", "flatpak", "snap", "python", "python3", "java", "electron",
     ];
-    let ours = super::compositor::running_displays();
+    let ours = compositor::running_displays();
     let mut names: HashSet<String> = HashSet::new();
     let Ok(procs) = std::fs::read_dir("/proc") else {
         return HashSet::new();
