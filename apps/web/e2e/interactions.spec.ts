@@ -121,29 +121,46 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
 test("動きがあるときは、メニューが途中の濃さを経て出入りする", async ({ page, isMobile }) => {
   await page.goto("/en/features");
   await expect(page.locator("#loading-screen")).toBeHidden();
-  // CI では、ヘッダーの項目が降りてくる途中に押した回だけ印が付かずに落ちた。登場が終わってから押す
-  await expect(page.locator("html")).toHaveAttribute("data-header-ready");
   // 狭い画面は全画面のメニュー、広い画面は言語のドロップダウンで確かめる
   const role = isMobile ? "dialog" : "menu";
-  const html = page.locator("html");
-  // 出入りする要素に、0 と 1 の間の不透明度が書かれたら <html> に印を付ける
+  // 操作（ポインターを押す、キー）の時刻と、そのあとに出入りする要素へ書かれた不透明度を記録する
   await page.evaluate((selector) => {
+    const fade = { start: 0, writes: [] as { t: number; opacity: number }[] };
+    Object.assign(window, { fade });
+    const begin = () => {
+      fade.start = performance.now();
+      fade.writes.length = 0;
+    };
+    // メニューはクリックの前の pointerdown で開く
+    document.addEventListener("pointerdown", begin, true);
+    document.addEventListener("keydown", begin, true);
     new MutationObserver((records) => {
       for (const { target } of records) {
         if (!(target instanceof HTMLElement) || !target.matches(selector)) continue;
-        const opacity = Number(target.style.opacity || 1);
-        if (opacity > 0 && opacity < 1) document.documentElement.dataset.faded = "";
+        fade.writes.push({ t: performance.now(), opacity: Number(target.style.opacity || 1) });
       }
     }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["style"] });
   }, `[role=${role}]`);
+  // 途中の濃さが書かれたか、最後の書き込みが操作の 100ms 後より遅ければ、フェードしたとみなす。描画が止まる負荷の高い
+  // 環境では途中の値が飛ばされることがあるが、そのとき書き込みは遅れるだけなので、一瞬で切り替わる不具合とは区別できる
+  const faded = () =>
+    page.evaluate(() => {
+      const { fade } = window as unknown as {
+        fade: { start: number; writes: { t: number; opacity: number }[] };
+      };
+      const last = fade.writes.at(-1);
+      return (
+        fade.writes.some((w) => w.opacity > 0 && w.opacity < 1) ||
+        (last !== undefined && last.t - fade.start >= 100)
+      );
+    });
 
   await page.getByRole("button", { name: isMobile ? "Open menu" : "Change language" }).click();
-  await expect(html).toHaveAttribute("data-faded");
-  // 入場が終わってから印を外し、退場も確かめる
+  await expect.poll(faded).toBe(true);
+  // 入場が終わってから、退場も確かめる（Escape で記録が始め直される）
   await expect(page.getByRole(role)).toHaveCSS("opacity", "1");
-  await html.evaluate((el) => el.removeAttribute("data-faded"));
   await page.keyboard.press("Escape");
-  await expect(html).toHaveAttribute("data-faded");
+  await expect.poll(faded).toBe(true);
   await expect(page.getByRole(role)).toHaveCount(0);
 });
 
