@@ -121,6 +121,8 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
 test("動きがあるときは、メニューが途中の濃さを経て出入りする", async ({ page, isMobile }) => {
   await page.goto("/en/features");
   await expect(page.locator("#loading-screen")).toBeHidden();
+  // CI では、ヘッダーの項目が降りてくる途中に押した回だけ印が付かずに落ちた。登場が終わってから押す
+  await expect(page.locator("html")).toHaveAttribute("data-header-ready");
   // 狭い画面は全画面のメニュー、広い画面は言語のドロップダウンで確かめる
   const role = isMobile ? "dialog" : "menu";
   const html = page.locator("html");
