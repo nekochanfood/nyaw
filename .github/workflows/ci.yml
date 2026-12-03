@@ -159,6 +159,18 @@ jobs:
           NYAW_PHONON: ${{ format(runner.os == 'Windows' && '{0}\apps\nyaw\target\debug\phonon.dll' || '{0}/apps/nyaw/target/debug/libphonon.so', github.workspace) }}
         run: env -u NYAW_SKIP_PHONON cargo test --locked -p audio -- --ignored steam_audio
         shell: bash
+      # 調査用: Windows のランナーで ui/tests/gpu の各ケースが通るかを採取する（失敗してもジョブは失敗にしない）
+      - name: Probe GPU cases (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        continue-on-error: true
+        run: |
+          for c in a11y dock_magnet emoji font_weights gpu_capture guide intro_logo keyboard look look_toast nav_swipe novr_cursor novr_keys panel_lod rotation round_clip setup_intro site stroke_caps superellipse test_panels tutorial; do
+            s=$(date +%s)
+            if cargo test --locked -p ui --test gpu -- --ignored $c > "probe-$c.log" 2>&1; then r=PASS; else r=FAIL; fi
+            echo "PROBE $c $r $(( $(date +%s) - s ))s"
+            tail -3 "probe-$c.log" | sed 's/^/    /'
+          done
+        shell: bash
       # 実際の描画を、lavapipe（上の mesa-vulkan-drivers）で確かめる（Linux のみ）。画面の配信の画像（共有メモリと
       # DMA-BUF）の取り込みと、パネルの描画（ui/tests/gpu のうち、表示サーバーなしで通るケース）。
       # keyboard は lavapipe では終わらず、site は Windows 専用のため含めない。上のテストが失敗しても実行する
