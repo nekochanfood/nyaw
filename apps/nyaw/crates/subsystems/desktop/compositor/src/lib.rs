@@ -2,8 +2,8 @@
 //! 配信の取得元にする（`desktop` が [`Capture`] を配信のセッションとして包む）。画像は配信が取り込むたびにアプリへ次の描画を許し（フレーム
 //! コールバック）、ポインタとキーは seat から直接送る。表示サーバー（X11、Wayland）の種類によらず動く。
 //!
-//! コンポジタはプロセスに 1 つで、最初に使うときに専用のスレッドで始める。nyaw が終了すると、接続していたアプリは
-//! 表示先を失う。
+//! コンポジタはプロセスに 1 つで、最初に使うときに専用のスレッドで始める。nyaw は終了する前に、接続しているアプリを
+//! 終了させる（[`shutdown`]）。
 
 #![cfg(target_os = "linux")]
 
@@ -12,13 +12,17 @@ mod clipboard;
 mod fcitx;
 mod ime;
 mod launch;
+mod process;
 mod render;
 mod selection;
 mod shell;
 mod types;
 mod xwayland;
 
-pub use capture::{Capture, blur, focused, generation, running_displays, send_keys, windows};
+pub use capture::{
+    Capture, blur, close, focused, generation, running_displays, send_keys, windows,
+};
+pub use process::{dependents, launched, shutdown, spawn, terminate};
 pub use types::{Button, Cursor, Error, Frame, Host, Image, Popup, SizeLimits, Wake, WindowInfo};
 
 use std::{
@@ -204,6 +208,8 @@ struct Listed {
     id: u64,
     title: String,
     app_id: String,
+    pid: Option<u32>,
+    dialogs: usize,
     view: Arc<View>,
 }
 
@@ -507,6 +513,8 @@ struct Managed {
     /// 親のウィンドウ（xdg_toplevel.set_parent。ダイアログなど）。親のあるウィンドウは一覧に載せず、親の配信に
     /// メニューと同じく重ねて映す（[`State::dialogs`]）。
     parent: Option<u64>,
+    /// アプリのプロセス（[`WindowInfo::pid`]）。
+    pid: Option<u32>,
     /// 出力に入ったことを伝えた（`wl_surface.enter`）。最初のバッファが付いて、画面に出るときに伝える。
     entered: bool,
 }
@@ -1136,16 +1144,21 @@ impl State {
                     id: w.id,
                     title,
                     app_id,
+                    pid: w.pid,
+                    dialogs: self
+                        .windows
+                        .iter()
+                        .filter(|d| d.id != w.id && self.root_of(d.id) == w.id)
+                        .count(),
                     view: w.view.clone(),
                 })
             })
             .collect();
         let mut shared = self.shared.windows.lock().unwrap();
         let same = shared.len() == listed.len()
-            && shared
-                .iter()
-                .zip(&listed)
-                .all(|(a, b)| a.id == b.id && a.title == b.title && a.app_id == b.app_id);
+            && shared.iter().zip(&listed).all(|(a, b)| {
+                a.id == b.id && a.title == b.title && a.app_id == b.app_id && a.dialogs == b.dialogs
+            });
         *shared = listed;
         if !same {
             self.shared.generation.fetch_add(1, Ordering::AcqRel);

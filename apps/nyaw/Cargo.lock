@@ -1484,6 +1484,7 @@ dependencies = [
  "compositor",
  "image",
  "keyboard",
+ "libc",
  "logger",
  "os",
  "pipewire",

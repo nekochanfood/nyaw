@@ -7,7 +7,6 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    thread,
 };
 
 use crate::{Error, Icon, InstalledApp};
@@ -52,14 +51,8 @@ pub(crate) fn launch(id: &str) -> Result<(), Error> {
     if let Some(dir) = entry.path.as_deref().filter(|d| Path::new(d).is_dir()) {
         command.current_dir(dir);
     }
-    let mut child = command
-        .spawn()
-        .map_err(|e| Error(format!("cannot start {}: {e}", args[0])))?;
-    // 終了したアプリがゾンビとして残らないよう、終了を待つ。
-    let _ = thread::Builder::new()
-        .name("app-reaper".into())
-        .spawn(move || child.wait());
-    Ok(())
+    // コンポジタが起動したプロセスを記録し、nyaw が終了する前に終了させる。
+    compositor::spawn(&mut command, id).map_err(|e| Error(format!("cannot start {}: {e}", args[0])))
 }
 
 /// `apps` のうち、nyaw の外（デスクトップ）で動いているアプリの ID。ブラウザーや Kate のように、すでに動いている

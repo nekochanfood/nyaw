@@ -22,6 +22,13 @@ impl XdgShellHandler for State {
         // `wp_viewport` に指定し、プロトコルエラーで切断される。
         let id = self.next_id;
         self.next_id += 1;
+        let satellite = process::SATELLITE.load(Ordering::Relaxed);
+        let pid = surface
+            .wl_surface()
+            .client()
+            .and_then(|c| c.get_credentials(&self.display).ok())
+            .and_then(|c| u32::try_from(c.pid).ok())
+            .filter(|&pid| pid != std::process::id() && pid != satellite);
         self.windows.push(Managed {
             id,
             window: Window::new_wayland_window(surface),
@@ -30,6 +37,7 @@ impl XdgShellHandler for State {
             dirty: false,
             listed: None,
             parent: None,
+            pid,
             entered: false,
         });
     }

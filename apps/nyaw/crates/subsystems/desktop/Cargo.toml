@@ -30,6 +30,8 @@ pollster = "0.4"
 reis = "0.7"
 pipewire = { version = "0.9", features = ["v0_3_65"] }
 rustix = { version = "1", features = ["fs", "mm", "event", "param", "time"] }
+# 終了のシグナル（SIGINT など）の受け取り（src/linux/embedded.rs）。
+libc = "0.2"
 # nyaw の中の Wayland コンポジタ（compositor/）。`desktop` の内部部品で、起動したアプリのウィンドウを画面に出さずに
 # 配信の取得元にする（src/linux/embedded.rs が `desktop` の取得元と配信のセッションに変換する）。
 compositor.workspace = true

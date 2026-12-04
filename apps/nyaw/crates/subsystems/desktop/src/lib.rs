@@ -610,6 +610,66 @@ pub fn embedded_input_method() -> Result<std::os::unix::net::UnixStream, Error> 
     linux::embedded::connect_input_method()
 }
 
+/// nyaw の中のコンポジタで、ウィンドウを出しているアプリ。nyaw に画面の出力を頼るので、nyaw が終了する前に終了
+/// させる。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmbeddedApp {
+    /// 終了の操作（[`close_embedded_app`] など）に使う識別子。
+    pub id: String,
+    pub name: String,
+    pub icon: Option<Icon>,
+    /// アプリが出しているダイアログの数。閉じるよう頼んだ後に増えたら、保存の確認などで閉じるのを拒んでいる。
+    pub dialogs: usize,
+}
+
+/// [`EmbeddedApp`] の一覧（最初のウィンドウが出た順）。コンポジタが始まっていないときと、他の OS では空。
+pub fn embedded_apps() -> Vec<EmbeddedApp> {
+    #[cfg(target_os = "linux")]
+    return linux::embedded::apps();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
+/// アプリ（[`EmbeddedApp::id`]）の全ウィンドウを閉じるよう頼む。保存の確認などで閉じないことがある。
+pub fn close_embedded_app(id: &str) {
+    #[cfg(target_os = "linux")]
+    linux::embedded::close_app(id);
+    #[cfg(not(target_os = "linux"))]
+    let _ = id;
+}
+
+/// アプリ（[`EmbeddedApp::id`]）のプロセスに終了を求める（SIGTERM）。`force` なら強制的に終了させる（SIGKILL）。
+/// 保存していない内容は失われる。
+pub fn terminate_embedded_app(id: &str, force: bool) {
+    #[cfg(target_os = "linux")]
+    linux::embedded::terminate_app(id, force);
+    #[cfg(not(target_os = "linux"))]
+    let _ = (id, force);
+}
+
+/// nyaw が終了する前に、コンポジタに依存するアプリを終了させる。閉じるよう頼み、残ったプロセスには SIGTERM を送る
+/// （強制終了はしない）。アプリが終了するまで最大 8 秒、呼び出し元のスレッドを止める。依存するアプリが無ければ
+/// すぐ戻る。
+pub fn shutdown_embedded_apps() {
+    #[cfg(target_os = "linux")]
+    linux::embedded::shutdown();
+}
+
+/// 終了のシグナル（SIGINT、SIGTERM、SIGHUP）を受けても直ちに終了せず、[`termination_requested`] で知らせる。
+/// 呼び出し側は [`shutdown_embedded_apps`] を呼んでから終了する。Linux 以外では何もしない。
+pub fn handle_termination_signals() {
+    #[cfg(target_os = "linux")]
+    linux::embedded::handle_termination_signals();
+}
+
+/// 終了のシグナルを受けた（[`handle_termination_signals`]）。
+pub fn termination_requested() -> bool {
+    #[cfg(target_os = "linux")]
+    return linux::embedded::termination_requested();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
 /// 仮想キーボードから OS の入力先へキーと文字列を送る監視役（`os::keyboard`）。Linux では表示サーバーとの接続
 /// （portal では画面の配信と同じセッション）を使って送るため、ここで作る。接続は監視のスレッドで最初に行う。
 pub fn os_keyboard() -> os::keyboard::Watcher {

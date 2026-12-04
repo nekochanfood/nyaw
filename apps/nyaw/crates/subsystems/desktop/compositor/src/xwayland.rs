@@ -1,5 +1,7 @@
 //! X11 のアプリ向けの xwayland-satellite。
 
+use std::os::unix::process::CommandExt;
+
 use super::*;
 
 /// xwayland-satellite が動いている間だけ真。
@@ -18,9 +20,12 @@ pub(super) fn start_xwayland(socket: &str) -> Option<String> {
         .env("WAYLAND_DISPLAY", socket)
         .env_remove("DISPLAY")
         .stdin(std::process::Stdio::null())
+        // nyaw の端末の Ctrl+C で、アプリより先に終了しないようにする。
+        .process_group(0)
         .spawn();
     match spawned {
         Ok(mut child) => {
+            process::SATELLITE.store(child.id(), Ordering::Relaxed);
             // X のソケットができるまで待つ（できる前に起動した X11 のアプリは接続に失敗する）。
             let path = format!("/tmp/.X11-unix/X{}", &display[1..]);
             let deadline = Instant::now() + Duration::from_secs(5);

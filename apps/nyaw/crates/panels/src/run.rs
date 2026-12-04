@@ -123,6 +123,7 @@ pub fn application() -> gpui::Application {
 
 /// メインスレッドを占有する。GPUI のイベントループがランタイムのフレームループも駆動する。
 /// どのランタイム（OpenVR / OpenXR / novr）でも同一の経路を通る（周期は `poll` が vsync まで待機して生成する）。
+/// 終了するときは、nyaw の中のコンポジタで動くアプリを終了させてから戻る。
 /// アプリの動作は `shell`、パネルに載せる画面は `panels` で受け取る。基盤はどの画面かを関知しない。
 /// `profiler` を指定すると起動時から計測を開始し（`PanelControl::profiling`）、段階ごとの所要時間をプロファイラパネルにグラフ表示する。
 pub fn run_shell(
@@ -140,6 +141,8 @@ pub fn run_shell(
         Some(b) => p.with_budget(b),
         None => p,
     };
+    // シグナルで終了するときも、nyaw の中のアプリを終了させてから終わる。
+    kernel::desktop::handle_termination_signals();
     application().run(move |cx: &mut App| {
         set_shell(shell, cx);
         // 画面生成時から実際の設定を参照可能にするため、パネルを開く前に一度反映する。
@@ -251,7 +254,7 @@ pub fn run_shell(
                     compositor: timing.compositor,
                     ..Default::default()
                 };
-                if kernel.quit_requested() {
+                if kernel.quit_requested() || kernel::desktop::termination_requested() {
                     cx.update(quit);
                     return;
                 }
@@ -530,6 +533,8 @@ pub fn run_shell(
         })
         .detach();
     });
+    // どの経路で終了しても、nyaw の中のアプリは表示先を失う前に終了させる。
+    kernel::desktop::shutdown_embedded_apps();
 }
 
 /// フレームループがパネルごとに保持する状態。`windows` 以外の添字は PanelId（カーネルが開いた順に 0 から割り当てる）。

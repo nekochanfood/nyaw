@@ -309,3 +309,149 @@ fn windows_of_a_launched_app_are_managed_like_a_desktop(cx: &mut TestAppContext)
         kit.kernel.panel(first).closed && kate_windows().is_empty()
     });
 }
+
+/// The ids of the apps nyaw would have to close before quitting.
+fn embedded_ids() -> Vec<String> {
+    let mut ids: Vec<String> = desktop::embedded_apps().into_iter().map(|a| a.id).collect();
+    ids.sort();
+    ids
+}
+
+/// Writes the emulator screen to `$NYAW_SHOT_DIR/<name>.ppm` (for looking at the dialog), when the variable is set.
+#[allow(clippy::disallowed_methods)] // a test writing its own picture
+fn shot(kit: &mut NoVrKit<Wrist>, name: &str) {
+    let Some(dir) = std::env::var_os("NYAW_SHOT_DIR") else {
+        return;
+    };
+    settle(kit);
+    let frame = kit.screenshot();
+    let mut ppm = format!(
+        "P6 {} {} 255
+",
+        frame.width, frame.height
+    )
+    .into_bytes();
+    for pixel in frame.rgba.chunks_exact(4) {
+        ppm.extend_from_slice(&pixel[..3]);
+    }
+    std::fs::write(std::path::Path::new(&dir).join(format!("{name}.ppm")), ppm).unwrap();
+}
+
+/// Opens the quit dialog from the dashboard's menu.
+fn open_quit_dialog(kit: &mut NoVrKit<Wrist>) {
+    wait_for(kit, "the dashboard menu", |kit| {
+        let open = kit.find("menu-quit").is_some();
+        if !open {
+            click(kit, "dashboard-menu");
+        }
+        open
+    });
+    click(kit, "menu-quit");
+    wait_for(kit, "the quit dialog", |kit| {
+        kit.find("quit-cancel").is_some()
+    });
+}
+
+/// Linux: quitting lists the apps running in nyaw, closes them one at a time, labels the ones that keep unsaved
+/// changes, and force quits those only after a second press. Run explicitly on Linux with Mousepad, FeatherPad,
+/// foot and xterm (through xwayland-satellite) installed:
+/// `cargo test -p scenarios --test scenarios -- --ignored embedded_apps::quitting`.
+#[gpui::test]
+#[ignore = "starts real apps; run explicitly on Linux"]
+fn quitting_closes_the_apps_one_at_a_time(cx: &mut TestAppContext) {
+    // The editors keep their unsaved text in the window; the others close when asked.
+    let editors = ["org.xfce.mousepad", "featherpad"];
+    let others = ["foot", "xterm"];
+    let mut kit = scenarios::novr(cx, |_, cx| {
+        Wrist::new(
+            0,
+            |f, o| testing::spec(f, o),
+            |f, o| settings::spec(f, o),
+            cx,
+        )
+    });
+    kit.step().step();
+    for held in [true, false, true, false] {
+        kit.kernel.subsystems.backend.set_button(Button::X, held);
+        kit.kernel.tick();
+    }
+    settle(&mut kit);
+
+    for (opened, id) in editors.iter().chain(&others).enumerate() {
+        desktop::launch(id).unwrap_or_else(|e| panic!("{id}: {e}"));
+        wait_for(&mut kit, id, |_| {
+            desktop::embedded_apps().len() == opened + 1
+        });
+    }
+    println!("apps: {:?}", embedded_ids());
+    // Type into the editors, so that they ask before closing.
+    let keyboard = desktop::os_keyboard();
+    for id in editors {
+        let source = desktop::embedded_windows()
+            .into_iter()
+            .find(|s| s.app.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(id)))
+            .unwrap_or_else(|| panic!("no window of {id}"));
+        let stream = desktop::Stream::start(source).unwrap();
+        let window = stream.window().unwrap();
+        // The dashboard focuses the windows it shows, so ask until this one has the keyboard.
+        wait_for(&mut kit, "the focus", |_| {
+            let _ = stream.poll();
+            stream.focus().unwrap();
+            keyboard.settings().foreground == window
+        });
+        keyboard
+            .send(window, Output::Text("unsaved text".into()))
+            .unwrap();
+        // The app draws the text only while its picture is being taken.
+        let until = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < until {
+            let _ = stream.poll();
+            kit.advance(Duration::from_millis(50));
+        }
+    }
+
+    open_quit_dialog(&mut kit);
+    assert!(
+        kit.find("quit-app-featherpad").is_some(),
+        "the apps are listed"
+    );
+    shot(&mut kit, "1-ask");
+    click(&mut kit, "quit-confirm");
+    wait_for(&mut kit, "the force quit button", |kit| {
+        kit.find("quit-force").is_some()
+    });
+    shot(&mut kit, "2-unsaved");
+    assert_eq!(
+        embedded_ids(),
+        ["featherpad", "org.xfce.mousepad"],
+        "only the editors with unsaved text are left"
+    );
+    for id in editors {
+        assert!(
+            kit.find(selector(format!("quit-unsaved-{id}"))).is_some(),
+            "{id} is labelled"
+        );
+    }
+    assert!(!kit.app(|cx| cx.default_global::<ui::PanelControl>().quit));
+
+    // Cancelling keeps nyaw and the apps; asking again finds the same apps refusing.
+    click(&mut kit, "quit-cancel");
+    assert!(kit.find("quit-force").is_none());
+    assert_eq!(embedded_ids().len(), 2);
+    open_quit_dialog(&mut kit);
+    click(&mut kit, "quit-confirm");
+    wait_for(&mut kit, "the force quit button again", |kit| {
+        kit.find("quit-force").is_some()
+    });
+
+    // The first press only arms the button.
+    click(&mut kit, "quit-force");
+    shot(&mut kit, "3-armed");
+    assert_eq!(embedded_ids().len(), 2);
+    click(&mut kit, "quit-force");
+    wait_for(&mut kit, "nyaw to quit", |kit| {
+        kit.app(|cx| cx.default_global::<ui::PanelControl>().quit)
+    });
+    assert!(desktop::embedded_apps().is_empty());
+    desktop::shutdown_embedded_apps();
+}

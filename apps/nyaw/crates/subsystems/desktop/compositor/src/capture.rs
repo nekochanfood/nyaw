@@ -14,8 +14,17 @@ pub fn windows() -> Vec<WindowInfo> {
             id: w.id,
             title: w.title.clone(),
             app_id: w.app_id.clone(),
+            pid: w.pid,
+            dialogs: w.dialogs,
         })
         .collect()
+}
+
+/// `window` を閉じるようアプリに頼む（[`Capture::close`] の、配信していないウィンドウ向け）。
+pub fn close(window: u64) {
+    if let Some(handle) = running() {
+        let _ = handle.send(Command::Close { window });
+    }
 }
 
 /// ウィンドウの一覧（ウィンドウの出入り、タイトル）が変わった回数。始まっていなければ 0。上位層は、これが変わった

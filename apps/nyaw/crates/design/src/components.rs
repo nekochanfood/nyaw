@@ -1752,10 +1752,18 @@ pub struct Dialog {
     weight: crate::Weight,
     title: SharedString,
     description: SharedString,
+    content: Option<gpui::AnyElement>,
     actions: Vec<Button>,
 }
 
 impl Dialog {
+    /// 説明とボタンの間に置く内容（一覧など）。高さは呼び出し側が [`dialog_height`] に加える（間隔の `spacing::XL`
+    /// を含める）。
+    pub fn content(mut self, content: impl IntoElement) -> Self {
+        self.content = Some(content.into_any_element());
+        self
+    }
+
     /// アイコンのウェイトを変更する（既定は Fill）。Fill では強すぎる、または形状が判別しにくいアイコン（電源等）に使用する。
     pub fn weight(mut self, weight: crate::Weight) -> Self {
         self.weight = weight;
@@ -1784,6 +1792,7 @@ pub fn dialog(
         weight: crate::Weight::Fill,
         title: title.into(),
         description: description.into(),
+        content: None,
         actions: actions.into_iter().collect(),
     }
 }
@@ -1797,6 +1806,7 @@ impl RenderOnce for Dialog {
             weight,
             title,
             description,
+            content,
             actions,
         } = self;
         let scroll = window
@@ -1837,6 +1847,7 @@ impl RenderOnce for Dialog {
             .justify_center()
             .p(px(spacing::XL))
             .child(heading(&theme, id, icon, title, Some(description)).min_h_0())
+            .children(content.map(|content| div().mt(px(spacing::XL)).flex_none().child(content)))
             .child(
                 div()
                     .mt(px(spacing::XL))

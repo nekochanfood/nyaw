@@ -5,12 +5,17 @@
 use std::{
     collections::HashMap,
     os::unix::net::UnixStream,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
 use super::{Inject, Pointer};
 use crate::{
-    Button, Cursor, Error, Frame, Icon, Popup, Session, SizeLimits, Source, SourceKind, Touch, Wake,
+    Button, Cursor, EmbeddedApp, Error, Frame, Icon, InstalledApp, Popup, Session, SizeLimits,
+    Source, SourceKind, Touch, Wake,
 };
 
 /// コンポジタが `desktop` に頼る処理。
@@ -57,36 +62,153 @@ pub(crate) fn connect_input_method() -> Result<UnixStream, Error> {
     compositor::connect_input_method(HOST).map_err(error)
 }
 
+/// `app_id` の `.desktop`（アプリの名前とアイコン）。ファイルを読むので、一度引いた結果を覚える。
+fn installed(app_id: &str) -> Option<InstalledApp> {
+    static APPS: Mutex<Option<HashMap<String, Option<InstalledApp>>>> = Mutex::new(None);
+    if app_id.is_empty() {
+        return None;
+    }
+    APPS.lock()
+        .unwrap()
+        .get_or_insert_default()
+        .entry(app_id.to_owned())
+        .or_insert_with(|| super::apps::installed_app(app_id))
+        .clone()
+}
+
+fn source(w: compositor::WindowInfo) -> Source {
+    Source {
+        name: if w.title.is_empty() {
+            w.app_id.clone()
+        } else {
+            w.title
+        },
+        kind: SourceKind::Window,
+        icon: installed(&w.app_id).and_then(|app| app.icon),
+        app: (!w.app_id.is_empty()).then_some(w.app_id),
+        target: w.id as isize,
+    }
+}
+
 /// コンポジタのウィンドウ（始まっていなければ無い）。
 pub(super) fn sources() -> Vec<Source> {
-    static ICONS: Mutex<Option<HashMap<String, Option<Icon>>>> = Mutex::new(None);
+    compositor::windows().into_iter().map(source).collect()
+}
+
+/// ウィンドウをまとめるアプリの識別子。app_id の無いウィンドウは、1 つずつを別のアプリにする。
+fn key(w: &compositor::WindowInfo) -> String {
+    if w.app_id.is_empty() {
+        format!("window-{}", w.id)
+    } else {
+        w.app_id.to_ascii_lowercase()
+    }
+}
+
+/// ウィンドウをアプリごとにまとめる（最初のウィンドウが出た順）。`app` はアプリの名前とアイコンを引く。
+fn group(
+    windows: &[compositor::WindowInfo],
+    app: impl Fn(&str) -> Option<InstalledApp>,
+) -> Vec<EmbeddedApp> {
+    let mut apps: Vec<EmbeddedApp> = Vec::new();
+    for w in windows {
+        let id = key(w);
+        if let Some(known) = apps.iter_mut().find(|a| a.id == id) {
+            known.dialogs += w.dialogs;
+            continue;
+        }
+        let installed = app(&w.app_id);
+        let name = installed
+            .as_ref()
+            .map(|a| a.name.clone())
+            .or_else(|| {
+                [&w.title, &w.app_id]
+                    .into_iter()
+                    .find(|n| !n.is_empty())
+                    .cloned()
+            })
+            .unwrap_or_default();
+        apps.push(EmbeddedApp {
+            id,
+            name,
+            icon: installed.and_then(|a| a.icon),
+            dialogs: w.dialogs,
+        });
+    }
+    apps
+}
+
+pub(crate) fn apps() -> Vec<EmbeddedApp> {
+    group(&compositor::windows(), installed)
+}
+
+fn windows_of(id: &str) -> impl Iterator<Item = compositor::WindowInfo> {
     compositor::windows()
         .into_iter()
-        .map(|w| {
-            let icon = (!w.app_id.is_empty())
-                .then(|| {
-                    ICONS
-                        .lock()
-                        .unwrap()
-                        .get_or_insert_default()
-                        .entry(w.app_id.clone())
-                        .or_insert_with(|| super::apps::installed_app(&w.app_id)?.icon)
-                        .clone()
-                })
-                .flatten();
-            Source {
-                name: if w.title.is_empty() {
-                    w.app_id.clone()
-                } else {
-                    w.title
-                },
-                kind: SourceKind::Window,
-                icon,
-                app: (!w.app_id.is_empty()).then_some(w.app_id),
-                target: w.id as isize,
+        .filter(move |w| key(w) == id)
+}
+
+pub(crate) fn close_app(id: &str) {
+    for w in windows_of(id) {
+        compositor::close(w.id);
+    }
+}
+
+/// アプリ `id` のプロセスを終了させる。X11 のアプリのウィンドウはプロセスを指せないので、起動した `.desktop` が
+/// このウィンドウのものであるプロセスを加える。
+pub(crate) fn terminate_app(id: &str, force: bool) {
+    let windows: Vec<_> = windows_of(id).collect();
+    let mut pids: Vec<u32> = windows.iter().filter_map(|w| w.pid).collect();
+    for (desktop_id, members) in compositor::launched() {
+        if let Some(app) = installed(&desktop_id)
+            && windows.iter().any(|w| app.owns(&source(w.clone())))
+        {
+            pids.extend(members);
+        }
+    }
+    pids.sort_unstable();
+    pids.dedup();
+    logger::info!("terminating an app", app = id, force = force, pids = ?pids);
+    compositor::terminate(&pids, force);
+}
+
+/// nyaw が終了する前に、アプリが閉じるのを待つ時間と、SIGTERM の後に終了を待つ時間。
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
+const TERM_WAIT: Duration = Duration::from_secs(3);
+
+pub(crate) fn shutdown() {
+    compositor::shutdown(CLOSE_WAIT, TERM_WAIT);
+}
+
+static TERMINATION: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn request_termination(_: libc::c_int) {
+    TERMINATION.store(true, Ordering::Release);
+}
+
+/// SIGINT、SIGTERM、SIGHUP を受けても直ちに終了せず、[`termination_requested`] を真にする。呼び出し側は、アプリを
+/// 終了させてから終わる。同じシグナルをもう一度受けると、既定の動作（終了）になる。
+pub(crate) fn handle_termination_signals() {
+    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        // SAFETY: ハンドラーは、シグナルの中で使えるアトミックの書き込みだけをする。
+        unsafe {
+            let mut previous: libc::sigaction = std::mem::zeroed();
+            // 無視されているシグナル（nohup の SIGHUP など）は、そのままにする。
+            if libc::sigaction(signal, std::ptr::null(), &mut previous) != 0
+                || previous.sa_sigaction == libc::SIG_IGN
+            {
+                continue;
             }
-        })
-        .collect()
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = request_termination as extern "C" fn(libc::c_int) as usize;
+            action.sa_flags = libc::SA_RESETHAND | libc::SA_RESTART;
+            libc::sigemptyset(&mut action.sa_mask);
+            libc::sigaction(signal, &action, std::ptr::null_mut());
+        }
+    }
+}
+
+pub(crate) fn termination_requested() -> bool {
+    TERMINATION.load(Ordering::Acquire)
 }
 
 /// ウィンドウの一覧が変わった回数。
@@ -213,5 +335,51 @@ impl Session for Capture {
                 image: icon(p.image),
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window(id: u64, app_id: &str, title: &str, dialogs: usize) -> compositor::WindowInfo {
+        compositor::WindowInfo {
+            id,
+            title: title.into(),
+            app_id: app_id.into(),
+            pid: None,
+            dialogs,
+        }
+    }
+
+    /// 同じアプリのウィンドウは 1 件にまとめ、ダイアログを合算する。app_id の無いウィンドウは別々に扱う。
+    #[test]
+    fn windows_are_grouped_by_app() {
+        let windows = [
+            window(1, "org.kde.Kate", "a.txt", 0),
+            window(2, "", "untitled", 0),
+            window(3, "org.kde.kate", "b.txt", 2),
+            window(4, "", "", 0),
+        ];
+        let apps = group(&windows, |id| {
+            (id == "org.kde.Kate").then(|| InstalledApp {
+                name: "Kate".into(),
+                id: id.into(),
+                exe: None,
+                icon: None,
+            })
+        });
+        let found: Vec<_> = apps
+            .iter()
+            .map(|a| (a.id.as_str(), a.name.as_str(), a.dialogs))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("org.kde.kate", "Kate", 2),
+                ("window-2", "untitled", 0),
+                ("window-4", "", 0)
+            ]
+        );
     }
 }

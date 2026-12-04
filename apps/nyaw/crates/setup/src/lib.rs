@@ -384,8 +384,9 @@ fn page(
                 Variant::OnBackground,
             )
             .on_click(move |_, window, cx| {
-                let spec =
-                    ui::quit_dialog(window, cx, |build| PanelSpec::child(panel, true, build));
+                let spec = ui::quit_dialog(window, cx, ui::quit_app, |build| {
+                    PanelSpec::child(panel, true, build)
+                });
                 cx.default_global::<PanelControl>().spawns.push(spec);
             });
             let others = div()

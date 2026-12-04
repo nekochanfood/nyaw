@@ -8,6 +8,10 @@ pub struct WindowInfo {
     pub id: u64,
     pub title: String,
     pub app_id: String,
+    /// アプリのプロセス。xwayland-satellite を経由する X11 のアプリと、このプロセスの中のクライアントは `None`。
+    pub pid: Option<u32>,
+    /// このウィンドウに重ねて出ているダイアログの数。
+    pub dialogs: usize,
 }
 
 /// ウィンドウの画像（ストレートアルファの RGBA）。
