@@ -1,4 +1,4 @@
-import { ArrowDownIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, HandshakeIcon } from "@phosphor-icons/react";
 import { createFileRoute } from "@tanstack/react-router";
 import { animate } from "animejs";
 import { Fragment, type ReactNode, useLayoutEffect, useRef, useState } from "react";
@@ -96,6 +96,15 @@ function FeaturesPage() {
           label={t("mission_label")}
           heading={t("mission_heading")}
           body={t("mission_body")}
+          // 飾り。ビジョンのロゴと同じ高さと色にする（描く範囲を形に合わせる）
+          aside={
+            <HandshakeIcon
+              aria-hidden
+              weight="fill"
+              viewBox="0 48 256 176"
+              className="block aspect-16/11 h-6 w-auto text-neutral-text-low md:h-8"
+            />
+          }
         />
         <Statement
           id="vision"
