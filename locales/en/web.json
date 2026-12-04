@@ -23,6 +23,9 @@
     "close_menu": "Close menu",
     "home": "nyaw home"
   },
+  "landing": {
+    "what_is": "What is nyaw?"
+  },
   "footer": {
     "licence": "Licensed under MPL-2.0",
     "issues": "Report an issue",

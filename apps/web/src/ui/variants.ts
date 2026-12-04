@@ -15,6 +15,11 @@ export const quietTextClass = "text-neutral-text-low hover:text-neutral-text";
 export const BUTTON_VARIANTS = {
   /** 本文色で塗った強調ボタン。文字は面の色で抜く */
   solid: `bg-neutral-text text-card hover:bg-neutral-text/85 ${FADE}`,
+  /**
+   * 本文の上に置く、通常の色のボタン。本文色を重ねて塗る。背景の丸（neutral-border の薄い色）より、ライトでは暗く、
+   * ダークでは明るくなるので、丸の上でも紛れない
+   */
+  tonal: `bg-neutral-text/25 hover:bg-neutral-text/35 ${FADE}`,
   /** プライマリカラー（--accent）で塗った強調ボタン。文字は面の色で抜く */
   primary: `bg-accent text-card hover:bg-accent/85 ${FADE}`,
   /**
@@ -34,6 +39,8 @@ export const BUTTON_SIZES = {
   md: "h-10 px-4 text-sm font-medium inline-flex items-center gap-2",
   /** 本文の上に置く大きなボタン */
   lg: "h-12 px-6 text-base font-medium inline-flex items-center gap-2",
+  /** lg より一段大きい。ランディングページの主役のボタン */
+  xl: "h-14 px-8 text-lg font-medium inline-flex items-center gap-2",
 } as const;
 
 export type ButtonStyle = {

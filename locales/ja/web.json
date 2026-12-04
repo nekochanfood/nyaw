@@ -23,6 +23,9 @@
     "close_menu": "メニューを閉じる",
     "home": "nyaw のホーム"
   },
+  "landing": {
+    "what_is": "nyaw とは？"
+  },
   "footer": {
     "licence": "MPL-2.0 ライセンス",
     "issues": "問題を報告",

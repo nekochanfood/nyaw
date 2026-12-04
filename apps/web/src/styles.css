@@ -254,6 +254,23 @@
   --content-pad-x: 1.25rem;
   /* 帯の内側の高さ。ツールバーの出し入れで変わらない svh で測る */
   --frame-height: calc(100svh - var(--frame-top) - var(--frame-gutter));
+  /*
+    帯の内側の幅の上限は、高さから 3:2 を作ったときの幅（高さの 1.5 倍。frame-x）。この幅が画面の幅（と --frame-max）に収まれば、
+    帯の内側は 3:2 になる。収まらないとき（高さはよくても、横幅が足りないとき）は、3:2 を解いて画面の幅いっぱいに広げる。
+    高さに対して幅が足りるかは、これの符号で見る
+  */
+  --frame-room: calc(
+    min(100vw - 2 * var(--frame-gutter), var(--frame-max)) - var(--frame-height) * 1.5
+  );
+  /*
+    カードの角に置くボタンの左右の余白。3:2 になる（--frame-room が 0 以上）ときは、下の余白（--content-pad-x）の 1.5 倍にして、
+    横と縦を 3:2 にする。解いたときは、下と同じにする。符号で切り替えるために、差を大きく掛けて 1 倍から 1.5 倍の間に収める
+  */
+  --corner-margin-x: clamp(
+    var(--content-pad-x),
+    calc(var(--content-pad-x) + 1000 * var(--frame-room)),
+    calc(var(--content-pad-x) * 1.5)
+  );
   /* 帯の内側の角丸。--frame-radius-base は倍率を掛ける前の値で、通常の角丸（corner-shape: round）に使う */
   --frame-radius-base: 24px;
   --frame-radius: calc(var(--frame-radius-base) * var(--corner-scale));
@@ -367,13 +384,17 @@
 }
 
 /*
-  帯の内側の幅。横幅は --frame-max までに限り、
-  中央に置く。はみ出した左右は帯の色になる。
+  帯の内側の幅。横幅は --frame-max と、高さから作る 3:2 の幅（帯の内側の高さの 1.5 倍）までに限り、
+  中央に置く。はみ出した左右は帯の色になる。画面の幅が 3:2 の幅に届かないときは、3:2 を解いて幅いっぱいに広げる。
   ヘッダー、枠、本文のカード、フッター、メニューなど、帯の内側に置くものはこれで幅をそろえる
 */
 @utility frame-x {
   margin-inline: auto;
-  width: min(calc(100% - 2 * var(--frame-gutter)), var(--frame-max));
+  width: min(
+    calc(100% - 2 * var(--frame-gutter)),
+    var(--frame-max),
+    calc(var(--frame-height) * 1.5)
+  );
 }
 
 /* 真円とピルは潰さない */

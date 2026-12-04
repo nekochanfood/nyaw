@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { createTimeline } from "animejs";
-import { useLayoutEffect, useRef } from "react";
+import { createTimeline, stagger } from "animejs";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
-import { translate } from "@/i18n/index";
+import { translate, useLocale, useT } from "@/i18n/index";
 import { IntroLogoSlot, pageVisible } from "@/layout/IntroLogo";
 import { useIntroPending, useLoadingDone } from "@/layout/Loading";
-import { useNavItems } from "@/layout/nav";
 import { reducedMotion } from "@/motion/reducedMotion";
+import { isSupportedOS } from "@/platform";
 import { pageTitle, seo } from "@/seo";
 import { ButtonLink } from "@/ui/Button";
 
@@ -24,9 +24,19 @@ export const Route = createFileRoute("/$locale/")({
   component: Landing,
 });
 
+/** nyaw が動く OS か。サーバーとハイドレーションでは対応する側として描き、そのあと実際の User-Agent に合わせる */
+const useSupportedOS = () =>
+  useSyncExternalStore(
+    () => () => {},
+    () => isSupportedOS(navigator.userAgent),
+    () => true,
+  );
+
 /**
- * ランディングページ。フルロゴを上下左右の中央に置き、下の右にダウンロードを置く（プライマリカラー）。
- * ボタンの後ろには、丸を弱めるグラデーションを敷く。下の余白は本文の左右の余白（--content-pad-x）、右の余白はその 1.5 倍で、横と縦は 3:2。
+ * ランディングページ。フルロゴを上下左右の中央に置き、下の右にボタンを置く（プライマリカラー）。ボタンは、nyaw が動く OS
+ * （User-Agent で見る）ではダウンロード（左に、通常の色の「nyaw とは？」を添える）、動かない OS では「nyaw とは？」だけを置き、機能紹介へ移る。
+ * sm 以上ではカードの右下に置き、sm 未満ではロゴの下に縦に並べる（ダウンロードを上にする）。
+ * ボタンの後ろ（sm 以上）には、丸を弱めるグラデーションを敷く。下の余白は本文の左右の余白（--content-pad-x）、右の余白は、カードが 3:2 になるとき（styles.css の --frame-room が 0 以上）にその 1.5 倍（横と縦が 3:2。--corner-margin-x）。
  * ボタンは、読み込み画面が消えたら、下から上へ出てくる（styles.css の .motion が、動きが始まるまで隠す）。
  * 最初に開いたときは、読み込み画面のイントロがロゴの置き場所へ移る
  */
@@ -34,8 +44,10 @@ function Landing() {
   const pending = useIntroPending();
   const loaded = useLoadingDone();
   const ref = useRef<HTMLDivElement>(null);
-  const items = useNavItems();
-  const download = items.find((item) => item.to === "/$locale/download");
+  const t = useT("landing");
+  const nav = useT("nav");
+  const locale = useLocale();
+  const supported = useSupportedOS();
   useLayoutEffect(() => {
     const el = ref.current;
     if (!loaded || !el || reducedMotion()) return;
@@ -47,7 +59,7 @@ function Landing() {
       if (cancelled) return;
       timeline = createTimeline().add(
         el.querySelectorAll("[data-landing-item]"),
-        { ...rise, delay: 300 },
+        { ...rise, delay: stagger(50, { start: 300 }) },
         0,
       );
     });
@@ -57,28 +69,40 @@ function Landing() {
     };
   }, [loaded]);
   return (
-    <div className="relative flex grow items-center justify-center p-(--content-pad-x)">
+    <div className="relative flex grow flex-col items-center justify-center gap-10 p-(--content-pad-x)">
       <IntroLogoSlot pending={pending} />
       {/* 下の帯のボタンの後ろは、丸と色が紛れるので、カードの地の色へ溶かして丸を弱める（アプリのセットアップと同じ） */}
       <div
         aria-hidden
-        className="brand-fade pointer-events-none absolute inset-x-0 bottom-0 h-[calc(var(--content-pad-x)*2+3rem)] bg-linear-to-t from-card to-transparent"
+        className="brand-fade pointer-events-none max-sm:hidden absolute inset-x-0 bottom-0 h-[calc(var(--content-pad-x)*2+3.5rem)] bg-linear-to-t from-card to-transparent"
       />
       <div
         ref={ref}
-        className="absolute inset-x-0 bottom-0 flex items-end justify-end gap-4 px-[calc(var(--content-pad-x)*1.5)] pb-(--content-pad-x)"
+        className="flex w-full max-w-xs flex-col-reverse gap-4 sm:absolute sm:inset-x-0 sm:bottom-0 sm:max-w-none sm:flex-row sm:items-end sm:justify-end sm:px-(--corner-margin-x) sm:pb-(--content-pad-x)"
       >
-        {download && (
+        {/* ダウンロードを出せるときは、その左に「nyaw とは？」を通常の色のボタンで添える */}
+        {supported && (
           <ButtonLink
             data-landing-item
-            to={download.to}
-            params={download.params}
-            variant="primary"
-            size="lg"
+            to="/$locale/features"
+            params={{ locale }}
+            variant="tonal"
+            size="xl"
+            className="max-sm:justify-center"
           >
-            {download.label}
+            {t("what_is")}
           </ButtonLink>
         )}
+        <ButtonLink
+          data-landing-item
+          to={supported ? "/$locale/download" : "/$locale/features"}
+          params={{ locale }}
+          className="max-sm:justify-center"
+          variant="primary"
+          size="xl"
+        >
+          {supported ? nav("download") : t("what_is")}
+        </ButtonLink>
       </div>
     </div>
   );
