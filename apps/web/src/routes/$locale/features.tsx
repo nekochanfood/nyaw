@@ -44,7 +44,6 @@ const asideIconClass = "block h-6 w-auto text-neutral-text-low md:h-8";
  */
 function FeaturesPage() {
   const t = useT("features");
-  const nav = useT("nav");
   const locale = useLocale();
   // ランディングページからの受け渡し。描き直しても同じものを使う
   const [handoff] = useState(peekHandoff);
@@ -137,8 +136,8 @@ function FeaturesPage() {
             />
           }
           action={
-            <ButtonLink to="/$locale/support" params={{ locale }} variant="tonal" size="md">
-              {nav("support")}
+            <ButtonLink to="/$locale/support" params={{ locale }} variant="card" size="xl">
+              {t("support_more")}
             </ButtonLink>
           }
         />

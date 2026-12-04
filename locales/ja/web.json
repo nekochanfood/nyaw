@@ -39,7 +39,8 @@
     "platforms": "対応する環境",
     "support_label": "Support",
     "support_heading": "Help us create an application, usable and high-quality.",
-    "support_body": "nyaw の開発は個人的なものであり、今後も継続して開発できるようにするためには皆さんの支援が不可欠です。もし nyaw を使用して気に入っていただけたら、寄付による金銭的な支援や、不具合の報告、改善の提案、開発への参加などで支えていただけるとうれしいです。"
+    "support_body": "nyaw は個人で開発しており、今後も開発を続けられるようにするには皆さんの支援が不可欠です。もし nyaw を使用して気に入っていただけたら、寄付による金銭的な支援や、不具合の報告、改善の提案、開発への参加などで支えていただけるとうれしいです。",
+    "support_more": "くわしくみる"
   },
   "footer": {
     "licence": "MPL-2.0 ライセンス",

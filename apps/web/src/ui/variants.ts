@@ -27,6 +27,11 @@ export const BUTTON_VARIANTS = {
    * ライトでは帯より暗く、ダークでは帯より明るくなる
    */
   onFrame: `hover:bg-neutral-text/8 data-popup-open:bg-neutral-text/8 ${FADE}`,
+  /**
+   * 帯と同じ色の地（機能ページ）に置く、通常の色のボタン。本文のカードの色で塗り、地から一段だけ浮かせる。ホバーで本文色を
+   * 少し混ぜる
+   */
+  card: `bg-card hover:bg-[color-mix(in_oklab,var(--card),var(--neutral-text)_8%)] ${FADE}`,
   /** 文字だけのリンク。ホバーで本文色になる */
   text: `${quietTextClass} ${FADE}`,
 } as const;
@@ -36,9 +41,10 @@ export const BUTTON_SIZES = {
   none: "",
   /** 20px のアイコン */
   icon: "size-10 inline-flex items-center justify-center",
-  md: "h-10 px-4 text-sm font-medium inline-flex items-center gap-2",
+  /** 文字のボタン（md、xl）のラベルは太字にする */
+  md: "h-10 px-4 text-sm font-bold inline-flex items-center gap-2",
   /** ランディングページの主役のボタン。md 未満は 1 段小さい（狭い画面で、2 つを横に並べるため） */
-  xl: "h-12 px-6 text-base font-medium inline-flex items-center gap-2 md:h-14 md:px-8 md:text-lg",
+  xl: "h-12 px-6 text-base font-bold inline-flex items-center gap-2 md:h-14 md:px-8 md:text-lg",
 } as const;
 
 export type ButtonStyle = {
