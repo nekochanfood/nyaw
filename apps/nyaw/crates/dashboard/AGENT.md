@@ -27,7 +27,7 @@
 1. **メニュー (`dashboard-menu`)**: バー左端の上に固定されたポップオーバー（`PanelSpec::popover`）を開く。
    - デバッグ (`menu-debug`): 検証用画面（Testing）を表示する。リリースビルドでは項目自体を除外する。
    - 設定 (`menu-settings`): 設定画面（[`crates/settings`](../settings/AGENT.md)）を開く。
-   - 終了 (`menu-quit`): 視界中央に終了確認ダイアログ（`ui::quit_dialog`）を表示し、承認時にアプリケーションを終了する。
+   - 終了 (`menu-quit`): 視界中央に終了確認ダイアログ（`ui::quit_dialog`）を表示し、承認時にアプリケーションを終了する。nyaw の中で他のアプリが動いていれば、先にそれらを終了させる（[`../ui/AGENT.md`](../ui/AGENT.md)）。
 2. **時刻と通知件数**: 固定幅の時刻表示と、未読通知が存在する場合のベルアイコンおよび未読件数バッジ（`dashboard-quick-settings`、`dashboard-notification-count`）。
 3. **再生中インジケーター (`dashboard-now-playing`)**: システム内で音声や動画が再生されている場合のみプレイリストアイコンを表示する。
 4. **ミラーリング追加ボタン (`dashboard-mirror`)**: 「+」アイコンのボタン。押下すると画面・ウィンドウの一覧を表示する。

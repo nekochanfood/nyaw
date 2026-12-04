@@ -21,6 +21,11 @@ Capture::new(host, id, wake);   // 1 つのウィンドウの配信（画像、�
 focused(); blur(); send_keys(); // キーボードのフォーカスとキーの送信（OS キーボードと連携する）
 connect_input_method(host);     // IME をつなぐ接続（テスト用）
 running_displays();             // アプリに渡す WAYLAND_DISPLAY と DISPLAY
+close(id);                      // ウィンドウを閉じるようアプリに頼む（配信していないウィンドウ向け）
+spawn(command, label);          // アプリを自分のプロセスグループで起動し、終了させる対象として記録する
+launched(); dependents();       // 起動したアプリのうち動いているプロセスと、このコンポジタに依存するプロセス
+terminate(pids, force);         // SIGTERM（`force` なら SIGKILL）を送る
+shutdown(close_wait, term_wait); // nyaw が終了する前の後始末
 ```
 
 ## モジュール
@@ -36,13 +41,17 @@ running_displays();             // アプリに渡す WAYLAND_DISPLAY と DISPLA
 | `selection.rs`、`clipboard.rs` | クリップボードの選択と、ホストのクリップボード（arboard） |
 | `xwayland.rs` | X11 のアプリ向けの xwayland-satellite |
 | `launch.rs` | アプリの起動の環境変数（`Handle::configure_app`。表示先、ツールキットの選択、IME） |
+| `process.rs` | 起動したアプリのプロセスの記録と、終了させる処理 |
 | `types.rs` | クレートの外へ渡す型 |
 
 ## 動作
 
 Linux で起動するアプリは、nyaw の中で動く Wayland コンポジタに接続させる。画面出力・入力機器・描画のバックエンドは持たず、プロトコルの処理だけを使う。ホストの表示サーバーの種類によらず動き、デスクトップの共有の許可画面も出ない。
 
-- **始まり方**: プロセスに 1 つで、最初の使用（`desktop` の `launch`、`embedded_display`、配信の開始）で専用のスレッドに始める。始めるのに失敗した場合（`XDG_RUNTIME_DIR` が一時的に使えないなど）は結果を覚えず、次に使うときにもう一度始める。始めている間も、始まっているかの確認（フォーカスの問い合わせなど）は待たされない。ソケットは `$XDG_RUNTIME_DIR` の空いている `wayland-N` に作る。起動するアプリの環境変数（`WAYLAND_DISPLAY`、`GDK_BACKEND`・`QT_QPA_PLATFORM` などの Wayland の選択、IME）は、コンポジタが決める（`Handle::configure_app`）。nyaw を終了すると、接続していたアプリは表示先を失う。
+- **始まり方**: プロセスに 1 つで、最初の使用（`desktop` の `launch`、`embedded_display`、配信の開始）で専用のスレッドに始める。始めるのに失敗した場合（`XDG_RUNTIME_DIR` が一時的に使えないなど）は結果を覚えず、次に使うときにもう一度始める。始めている間も、始まっているかの確認（フォーカスの問い合わせなど）は待たされない。ソケットは `$XDG_RUNTIME_DIR` の空いている `wayland-N` に作る。起動するアプリの環境変数（`WAYLAND_DISPLAY`、`GDK_BACKEND`・`QT_QPA_PLATFORM` などの Wayland の選択、IME）は、コンポジタが決める（`Handle::configure_app`）。nyaw は終了する前に、接続しているアプリを終了させる（下の「終了の後始末」）。
+- **依存するプロセス**: 対象は、ウィンドウを出しているクライアント（ソケットの相手のプロセス ID）と、`spawn` で起動したプロセスグループのうち、環境変数の表示先がこのコンポジタのままのプロセスである。ウィンドウの無いアプリ（起動の途中、常駐）は後者で拾う。表示先を確かめるのは、終了したアプリのグループ ID が無関係なプロセスに再利用される場合があるためである。新しいセッションを作る常駐プロセス（tmux のサーバーなど）はグループから外れるので、終了させない。xwayland-satellite と nyaw 自身は対象にしない。アプリと xwayland-satellite は別のプロセスグループで起動するので、nyaw の端末の Ctrl+C は直接届かない。
+- **終了の後始末**: `shutdown` は、全ウィンドウに閉じるよう頼んで待ち、残ったプロセスに SIGTERM を送ってもう一度待つ。保存していない内容を失わせないよう、SIGKILL は送らない。依存するアプリが無ければすぐ戻る。
+- **ダイアログの数**: `WindowInfo::dialogs` は、そのウィンドウに重ねて出ているダイアログの数である。上位層は、閉じるよう頼んだ後に増えたことから、アプリが閉じるのを拒んでいると判断する。
 - **取得元**: 何かを描いた xdg_toplevel を、`SourceKind::Window` として取得元の一覧に加える（ID は `1 << 32` から数える）。名前はタイトル、`app` は app_id、アイコンは app_id の `.desktop` から引く。表示サーバーが無い環境でも、ウィンドウがあれば一覧を返す。ダイアログ（親のあるウィンドウ）は載せない。`embedded_windows` は、画面を調べずにこの一覧だけを返し、`embedded_windows_changed` は一覧（ウィンドウの出入りとタイトル）が変わった回数を返す。上位層は回数が変わったときだけ一覧を取り直し、新しいウィンドウをパネルで開く。
 - **ウィンドウとアプリの照合**: `InstalledApp::owns` は、ウィンドウの app_id を `StartupWMClass`（`exe`）に加えて ID（`.desktop` のファイル名）とも照合する。Qt は app_id を `.desktop` のファイル名にするので、`StartupWMClass` と違うことがある（Kate は `StartupWMClass=kate` で、app_id は `org.kde.kate`）。照合しないと、ランチャーの起動待ちがウィンドウを見つけられない。
 - **画像**: 共有メモリ（wl_shm）の画像を CPU で重ね（サブサーフェスを含む）、xdg の window geometry の範囲の RGBA にして渡す。メニュー（xdg_popup）はウィンドウと別の画像（`Popup`）で渡すので、ウィンドウの外へはみ出しても映る。window geometry を指定しないメニューは、サーフェスの外接矩形をメニューの範囲とする。

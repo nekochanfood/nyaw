@@ -73,6 +73,8 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 
 Linux で起動したアプリが接続する Wayland コンポジタは、`desktop` の内部部品として `compositor/` のクレートに分けてある（仕様は [`compositor/AGENT.md`](compositor/AGENT.md)）。`desktop` はコンポジタの型を自分の型に変換し（`src/linux/embedded.rs`）、取得元の一覧、配信のセッション、アプリの起動、OS キーボードの入力先から使う。アプリの一覧とアイコン、左右の手の接点をマウス 1 台の操作にまとめる規則、配信の方式の選択は `desktop` が持ち、コンポジタには持たせない。
 
+nyaw が終了すると、コンポジタのアプリは表示先を失う。そのため `panels::run_shell` は、イベントループを抜けた後に `shutdown_embedded_apps` を呼ぶ。終了ダイアログ、アップデートの再起動、ランタイムの終了要求、終了のシグナルは、すべてこの経路を通る。シグナルの受け取りは `run_shell` が始めるときに登録し、同じシグナルをもう一度受けた場合は既定の動作（終了）になる。無視されているシグナル（nohup の SIGHUP など）は変えない。利用者に確認してから終了させる流れは終了ダイアログが持つ（[`../../ui/AGENT.md`](../../ui/AGENT.md)）。
+
 ## 主な公開 API
 
 ```rust
@@ -103,6 +105,11 @@ embedded_windows();      // nyaw の中のコンポジタのウィンドウ（�
 embedded_windows_supported(); // nyaw の中でアプリのウィンドウを動かせる OS か（今は Linux。出入りを見張る必要があるかの判断に使う）
 Source::same_app();      // 同じアプリのウィンドウか（app_id の大文字小文字を区別しない。アプリの同一性の規則はここにだけ置く）
 embedded_windows_changed(); // その一覧が変わった回数
+embedded_apps();         // nyaw の中でウィンドウを出しているアプリ（アプリごと。他の OS では空）
+close_embedded_app(id);  // そのアプリの全ウィンドウを閉じるよう頼む
+terminate_embedded_app(id, force); // そのアプリのプロセスに SIGTERM（`force` なら SIGKILL）を送る
+shutdown_embedded_apps(); // nyaw が終了する前に、依存するアプリを終了させる（最大 8 秒止まる）
+handle_termination_signals(); termination_requested(); // SIGINT・SIGTERM・SIGHUP を終了の要求にする（Linux のみ）
 ```
 
 ## テスト手法
@@ -113,6 +120,7 @@ embedded_windows_changed(); // その一覧が変わった回数
 - **Linux の実機テスト**: `tests/linux_capture.rs`（`#[ignore]` 指定。`-- --ignored --test-threads=1` で実行する）は、X11 の項目を rootful の Xwayland を別に起動して検証する（取り込みの画素、ポインタの位置とクリック、カーソルの画像、OS キーボード）。portal の項目は実際のセッションで検証する（許可待ちから配信の開始まで、ポインタの位置、カーソル、テスト用の XWayland ウィンドウへの OS キーボード）。許可待ちの項目は保存した選択を消して確認画面を出させるため、許可の操作が要る。`NYAW_KEEP_CHOICE=1` を指定すると選択を残し、許可待ちの確認を省く。
 - **実際のコンポジタでのテスト**: `NYAW_TEST_WAYLAND=<ソケット名> cargo test -p desktop --test wayland_compositor -- --ignored` は、入れ子で起動したコンポジタ（利用者のデスクトップではないもの）に、位置を色で表す全画面のウィンドウを開き、取り込んだ画面で見えている画素を指したときにウィンドウがその画素でポインタを受け取ること、クリック、OS キーボードを検証する。niri 26.04、Hyprland 0.57.2（倍率 2）、ShojiWM で通ることを確認した。`NYAW_TEST_CURSOR=1` でカーソルの画像が届くことを必須にする。
 - **nyaw の中のコンポジタのテスト**: `tests/embedded_compositor.rs` は、テスト内の Wayland クライアントをコンポジタに接続し、取得元の一覧、画像、描画の待たせ方、ポインタ、キー（キーコードと、配列に無い文字・日本語・絵文字を含む文字列。テストのクライアントは受け取った配列でキーを文字にする）、テストの IME（`embedded_input_method` の接続）によるキーの横取り、変換中と確定した文字列、変換候補の窓、アプリから IME 用のグローバルが見えないこと、カーソル、メニュー（はみ出した位置、押して閉じる）、閉じたときの配信の終了を確かめる。ホストの表示サーバーは要らないので CI でも実行する。
+- **終了の後始末のテスト**: `tests/embedded_quit.rs` は、テストのバイナリ自身を Wayland のクライアントとして `launch` で起動し、一覧、閉じる要求、ダイアログを出して閉じないアプリ、強制終了、`shutdown_embedded_apps`（ウィンドウの無いプロセスを含む）、終了のシグナルを確かめる。ホストの表示サーバーは要らないので CI でも実行する。実際のアプリで終了ダイアログを操作するシナリオは `scenarios` の `embedded_apps::quitting`（`#[ignore]`）。
 - **ウィンドウの管理のテスト**: `tests/embedded_window_management.rs` は、テスト内の Wayland クライアントで、サーバー側の装飾、配信からの大きさの変更、文字入力欄の検知（IME がつながっていない状態）、ダイアログ（一覧に出ないこと、親の中央に重なること、フォーカスと入力の宛先、閉じたらフォーカスが親に戻ること）、最小化の要求と配信の始め直しでの戻し方、閉じる要求を確かめる。ホストの表示サーバーは要らないので CI でも実行する。コンポジタはプロセスに 1 つなので、`embedded_compositor.rs` と別のファイルにしてある。
 - **実際のアプリのウィンドウのスモークテスト**: `cargo test -p desktop --test embedded_windows -- --ignored --test-threads=1` は、cmake-gui と Kate のメニューバーのメニューを 4 回続けて開けること、cmake-gui のファイルの選択（ダイアログ）が親の中央に重なって映り Esc で閉じること、Kate で新しい文書を開くと文字入力欄が検知されること、未保存の Kate を閉じるよう頼むと保存の確認のダイアログが配信に重なり、取り消せばウィンドウが残ること、ホストの表示サーバーで起動した xterm だけが「nyaw の外で動いている」に入ることを確かめる。`NYAW_SMOKE_SHOTS` のディレクトリには、ウィンドウ、メニュー、ダイアログの画像を残す。`gtk_apps_use_the_text_input` は、GTK 3 と GTK 4 の文字入力欄だけのアプリ（`tests/data/gtk_entry.py`。Python の GTK のバインディングが要る）が、IM モジュールを指定しなくても text-input-v3 を使うことを確かめる。`watch_an_app`（`NYAW_SMOKE_APP` のアプリ。既定は spotify-launcher）は調査用のテストで、VR での使い方（パネルが見えない間の一時停止、バーにしまって配信を止める、始め直す、右クリックのメニュー）をなぞりながら配信し、状態の変化を記録する。`NYAW_SMOKE_SIMPLE` で一時停止と停止を飛ばし、10 秒から右クリックする。
 - **実際のアプリのスモークテスト**: `cargo test -p desktop --test embedded_apps -- --ignored --test-threads=1` は、導入されたアプリ（既定は foot、GNOME 電卓、GNOME テキストエディター、Mousepad、KCalc、FeatherPad、Firefox、Chromium、xterm。`NYAW_SMOKE_APPS` で変えられる）を同時に開いたまま配信し、押す・スクロールする・文字を打つ。打つ文字列は日本語と絵文字を含み、端末では打ったコマンドの出力を、エディターではコピーした文字列を確かめる。UTF-8 のロケールで実行する。ホストの表示サーバー（Xvfb、ヘッドレスの sway など）があれば、ホストとのクリップボードの共有も両方向に確かめる（端末は foot か Konsole、エディターは GNOME テキストエディターか Kate。ホストのクリップボードは wl-clipboard か xclip で読み書きし、どちらも無ければ arboard を使う。X11 のアプリは、xclip と xterm があるときだけ確かめる）。ホストのクリップボードを、ホストの Wayland のアプリとして読み書きしたいとき（data-control の無い GNOME など）は、`NYAW_SMOKE_CLIPBOARD` に読み書きのコマンドを渡す（`<コマンド> read` で標準出力に書き、`<コマンド> write <テキスト>` で置いたままにする）。端末はクリップボードを非同期に読むので、貼り付けた後に待ってから続きを打つ。`WAYLAND_DISPLAY` と `DISPLAY` を外して実行すると、ホストが無いときの nyaw の中のアプリどうしのコピーと貼り付けを確かめる（`the_clipboard_works_inside_nyaw_without_a_host`）。ほかに、アプリを大量に起動して配信してから強制終了する検証（`NYAW_SMOKE_COUNT`、既定は 30）と、起動中のブラウザーをもう一度起動したときの検証がある。ランチャーからの起動とパネルでの操作は、`scenarios` の `embedded_apps::` のシナリオ（`#[ignore]`）で確かめる。そのうち Kate を使うもの（`embedded_apps::windows`）は、起動を押した直後にバーへボタンが出ること、文字入力欄で仮想キーボードが出ること、新しいウィンドウ（Ctrl+Shift+N）が新しいパネルで開くこと、パネルの解像度を変えるとウィンドウの大きさが変わること、閉じるボタンでウィンドウとパネルが閉じ、最後のウィンドウを閉じると Kate が終了することを確かめる。
