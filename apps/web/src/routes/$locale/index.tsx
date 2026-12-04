@@ -33,7 +33,7 @@ const useSupportedOS = () =>
   );
 
 /**
- * ボタン（[data-landing-item]）を、右（狭い画面では上）のボタンから順に、上から下へ、その後ろのグラデーション（[data-landing-fade]）を滑らかに出す。動きが始まるまでは styles.css の .motion が隠す。
+ * 見出しとボタン（[data-landing-item]）を、後ろ（sm 以上では右）から順に、上から下へ、その後ろのグラデーション（[data-landing-fade]）を滑らかに出す。動きが始まるまでは styles.css の .motion が隠す。
  * 読み込み画面が消えて（loaded、pending が外れる）、ページ全体のフェードイン（PageTransition）が始まってから動かす。
  * それより前だと、読み込み画面かページの透明な間に動いて、見えないうちに終わる
  */
@@ -73,13 +73,13 @@ function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
 }
 
 /**
- * ランディングページ。フルロゴを上下左右の中央に置き、ボタンを下に置く。最初に開いたときは、読み込み画面のイントロが
+ * ランディングページ。フルロゴを上下左右の中央に置き、左下に見出し、右下にボタンを置く。最初に開いたときは、読み込み画面のイントロが
  * ロゴの置き場所へ移る。
  * - nyaw が動く OS（User-Agent で見る）では、ダウンロード（プライマリカラー）の左に、通常の色の「nyaw とは？」を置く。
  *   動かない OS では、「nyaw とは？」だけをプライマリカラーで置く。どちらも機能紹介へ移る。
- * - sm 以上ではカードの右下に置く。下の余白は --content-pad-x の 1.5 倍、右の余白はカードが 3:2 のときだけさらにその 1.5 倍
+ * - sm 以上ではカードの下に置く（見出しは左、ボタンは右）。下の余白は --content-pad-x の 1.5 倍、左右の余白はカードが 3:2 のときだけさらにその 1.5 倍
  *   （横と縦が 3:2。styles.css の --corner-margin-x、-y）。後ろには、丸を弱めるグラデーションを敷く。
- *   sm 未満ではロゴの下に縦に並べる（ダウンロードを上にする）。
+ *   sm 未満ではロゴの下に、見出し、ボタンの順に縦に並べる（ダウンロードを上にする）。
  */
 function Landing() {
   const pending = useIntroPending();
@@ -87,8 +87,8 @@ function Landing() {
   const nav = useT("nav");
   const locale = useLocale();
   const supported = useSupportedOS();
-  const buttons = useRef<HTMLDivElement>(null);
-  useRiseIn(buttons, pending);
+  const bottom = useRef<HTMLDivElement>(null);
+  useRiseIn(bottom, pending);
   // 2 つのボタンで共通の指定。狭い画面では、縦に並べて幅をそろえるので、文字を中央に置く
   const common = {
     "data-landing-item": true,
@@ -100,27 +100,35 @@ function Landing() {
     <div className="relative flex grow flex-col items-center justify-center gap-10 p-(--content-pad-x)">
       <IntroLogoSlot pending={pending} />
       <div
-        ref={buttons}
-        className="isolate flex w-full max-w-xs flex-col-reverse gap-4 sm:absolute sm:inset-x-0 sm:bottom-0 sm:max-w-none sm:flex-row sm:items-end sm:justify-end sm:px-(--corner-margin-x) sm:pb-(--corner-margin-y)"
+        ref={bottom}
+        className="isolate flex w-full flex-col items-center gap-8 sm:absolute sm:inset-x-0 sm:bottom-0 sm:flex-row sm:items-end sm:justify-between sm:gap-6 sm:px-(--corner-margin-x) sm:pb-(--corner-margin-y)"
       >
-        {/* ボタンの後ろは、丸と色が紛れるので、カードの地の色へ溶かして丸を弱める（アプリのセットアップと同じ）。高さは、ボタン（xl の 3.5rem）と上下の余白 */}
+        {/* 後ろは、丸と色が紛れるので、カードの地の色へ溶かして丸を弱める（アプリのセットアップと同じ）。高さは、見出し（2 行）と上下の余白 */}
         <div
           aria-hidden
           data-landing-fade
-          className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[calc(var(--corner-margin-y)*2+3.5rem)] bg-linear-to-t from-card to-transparent max-sm:hidden"
+          className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[calc(var(--corner-margin-y)*2+5rem)] bg-linear-to-t from-card to-transparent max-sm:hidden"
         />
-        {supported && (
-          <ButtonLink {...common} to="/$locale/features" variant="tonal">
-            {t("what_is")}
-          </ButtonLink>
-        )}
-        <ButtonLink
-          {...common}
-          to={supported ? "/$locale/download" : "/$locale/features"}
-          variant="primary"
+        <h1
+          data-landing-item
+          className="text-2xl leading-tight font-bold tracking-tight text-balance max-sm:text-center sm:max-w-md lg:text-3xl"
         >
-          {supported ? nav("download") : t("what_is")}
-        </ButtonLink>
+          {t("heading")}
+        </h1>
+        <div className="flex w-full max-w-xs flex-col-reverse gap-4 sm:w-auto sm:max-w-none sm:flex-row">
+          {supported && (
+            <ButtonLink {...common} to="/$locale/features" variant="tonal">
+              {t("what_is")}
+            </ButtonLink>
+          )}
+          <ButtonLink
+            {...common}
+            to={supported ? "/$locale/download" : "/$locale/features"}
+            variant="primary"
+          >
+            {supported ? nav("download") : t("what_is")}
+          </ButtonLink>
+        </div>
       </div>
     </div>
   );
