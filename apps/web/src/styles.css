@@ -163,18 +163,6 @@
     transparent calc(var(--wipe) * 100%)
   );
 }
-/*
-  ブランドの色のカードの上に重ねる面（ボタンの後ろのグラデーションなど）。塗り替えが終わるまでは、まだ塗り替わっていない
-  地の上に浮かないよう隠しておく
-*/
-.brand-fade {
-  opacity: 0;
-  transition: opacity var(--duration-slow) ease-out;
-}
-:root[data-brand-in] .brand-fade,
-:root:not(.motion) .brand-fade {
-  opacity: 1;
-}
 /* 塗り替えを終えたら、全部ブランドの色。動きを減らす設定（.motion がない）では、塗り替えずにはじめから */
 :root[data-brand-in] .brand-wipe,
 :root:not(.motion) .brand-wipe {
@@ -259,13 +247,15 @@
   */
   --frame-room: calc(100vw - 2 * var(--frame-gutter) - var(--frame-height) * 1.5);
   /*
-    カードの角に置くボタンの左右の余白。3:2 になる（--frame-room が 0 以上）ときは、下の余白（--content-pad-x）の 1.5 倍にして、
-    横と縦を 3:2 にする。解いたときは、下と同じにする。符号で切り替えるために、差を大きく掛けて 1 倍から 1.5 倍の間に収める
+    カードの角に置くボタンの余白。下は本文の余白（--content-pad-x）の 1.5 倍。右は、3:2 になる（--frame-room が 0 以上）ときは
+    下のさらに 1.5 倍にして、横と縦を 3:2 にする。解いたときは、下と同じにする。符号で切り替えるために、差を大きく掛けて
+    1 倍から 1.5 倍の間に収める
   */
+  --corner-margin-y: calc(var(--content-pad-x) * 1.5);
   --corner-margin-x: clamp(
-    var(--content-pad-x),
-    calc(var(--content-pad-x) + 1000 * var(--frame-room)),
-    calc(var(--content-pad-x) * 1.5)
+    var(--corner-margin-y),
+    calc(var(--corner-margin-y) + 1000 * var(--frame-room)),
+    calc(var(--corner-margin-y) * 1.5)
   );
   /* 帯の内側の角丸。--frame-radius-base は倍率を掛ける前の値で、通常の角丸（corner-shape: round）に使う */
   --frame-radius-base: 24px;
@@ -374,8 +364,8 @@
 .motion:not([data-header-ready]) [data-nav-dot] {
   opacity: 0;
 }
-/* ランディングページのボタン。出るたびに動くので、ヘッダーのような「済んだ」印は持たない */
-.motion [data-landing-item] {
+/* ランディングページのボタンと、その後ろのグラデーション。出るたびに動くので、ヘッダーのような「済んだ」印は持たない */
+.motion :is([data-landing-item], [data-landing-fade]) {
   opacity: 0;
 }
 

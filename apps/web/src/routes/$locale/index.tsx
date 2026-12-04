@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createTimeline, stagger } from "animejs";
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { type RefObject, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import { translate, useLocale, useT } from "@/i18n/index";
 import { IntroLogoSlot, pageVisible } from "@/layout/IntroLogo";
@@ -33,75 +33,91 @@ const useSupportedOS = () =>
   );
 
 /**
- * ランディングページ。フルロゴを上下左右の中央に置き、下の右にボタンを置く（プライマリカラー）。ボタンは、nyaw が動く OS
- * （User-Agent で見る）ではダウンロード（左に、通常の色の「nyaw とは？」を添える）、動かない OS では「nyaw とは？」だけを置き、機能紹介へ移る。
- * sm 以上ではカードの右下に置き、sm 未満ではロゴの下に縦に並べる（ダウンロードを上にする）。
- * ボタンの後ろ（sm 以上）には、丸を弱めるグラデーションを敷く。下の余白は本文の左右の余白（--content-pad-x）、右の余白は、カードが 3:2 になるとき（styles.css の --frame-room が 0 以上）にその 1.5 倍（横と縦が 3:2。--corner-margin-x）。
- * ボタンは、読み込み画面が消えたら、下から上へ出てくる（styles.css の .motion が、動きが始まるまで隠す）。
- * 最初に開いたときは、読み込み画面のイントロがロゴの置き場所へ移る
+ * ボタン（[data-landing-item]）を、右（狭い画面では上）のボタンから順に、上から下へ、その後ろのグラデーション（[data-landing-fade]）を滑らかに出す。動きが始まるまでは styles.css の .motion が隠す。
+ * 読み込み画面が消えて（loaded、pending が外れる）、ページ全体のフェードイン（PageTransition）が始まってから動かす。
+ * それより前だと、読み込み画面かページの透明な間に動いて、見えないうちに終わる
  */
-function Landing() {
-  const pending = useIntroPending();
+function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
   const loaded = useLoadingDone();
-  const ref = useRef<HTMLDivElement>(null);
-  const t = useT("landing");
-  const nav = useT("nav");
-  const locale = useLocale();
-  const supported = useSupportedOS();
   useLayoutEffect(() => {
     const el = ref.current;
-    // イントロから開いたときは、読み込み画面がページに入れ替わって消える（pending が外れる）まで待つ。それまでは、
-    // ページが透けて見える前の読み込み画面の下で動いてしまい、見えないうちに終わる
     if (!loaded || pending || !el || reducedMotion()) return;
-    const rise = { opacity: [0, 1], y: [32, 0], duration: 800, ease: "out(3)" };
-    let timeline: ReturnType<typeof createTimeline> | undefined;
     let cancelled = false;
-    // ページ全体のフェードイン（PageTransition）が始まってから動かす。その前に動かすと、見えないうちに終わってしまう
+    let timeline: ReturnType<typeof createTimeline> | undefined;
     void pageVisible(el).then(() => {
       if (cancelled) return;
-      timeline = createTimeline().add(
-        el.querySelectorAll("[data-landing-item]"),
-        { ...rise, delay: stagger(50, { start: 300 }) },
-        0,
-      );
+      timeline = createTimeline()
+        .add(
+          el.querySelectorAll("[data-landing-item]"),
+          {
+            opacity: [0, 1],
+            y: [-32, 0],
+            duration: 800,
+            ease: "out(3)",
+            delay: stagger(50, { start: 300, from: "last" }),
+          },
+          0,
+        )
+        // ボタンの後ろのグラデーションは、場所を動かさず、ボタンと同じ時間をかけて滑らかに現れる
+        .add(
+          el.querySelectorAll("[data-landing-fade]"),
+          { opacity: [0, 1], duration: 800, delay: 300, ease: "out(2)" },
+          0,
+        );
     });
     return () => {
       cancelled = true;
       timeline?.cancel();
     };
-  }, [loaded, pending]);
+  }, [ref, loaded, pending]);
+}
+
+/**
+ * ランディングページ。フルロゴを上下左右の中央に置き、ボタンを下に置く。最初に開いたときは、読み込み画面のイントロが
+ * ロゴの置き場所へ移る。
+ * - nyaw が動く OS（User-Agent で見る）では、ダウンロード（プライマリカラー）の左に、通常の色の「nyaw とは？」を置く。
+ *   動かない OS では、「nyaw とは？」だけをプライマリカラーで置く。どちらも機能紹介へ移る。
+ * - sm 以上ではカードの右下に置く。下の余白は --content-pad-x の 1.5 倍、右の余白はカードが 3:2 のときだけさらにその 1.5 倍
+ *   （横と縦が 3:2。styles.css の --corner-margin-x、-y）。後ろには、丸を弱めるグラデーションを敷く。
+ *   sm 未満ではロゴの下に縦に並べる（ダウンロードを上にする）。
+ */
+function Landing() {
+  const pending = useIntroPending();
+  const t = useT("landing");
+  const nav = useT("nav");
+  const locale = useLocale();
+  const supported = useSupportedOS();
+  const buttons = useRef<HTMLDivElement>(null);
+  useRiseIn(buttons, pending);
+  // 2 つのボタンで共通の指定。狭い画面では、縦に並べて幅をそろえるので、文字を中央に置く
+  const common = {
+    "data-landing-item": true,
+    params: { locale },
+    size: "xl",
+    className: "max-sm:justify-center",
+  } as const;
   return (
     <div className="relative flex grow flex-col items-center justify-center gap-10 p-(--content-pad-x)">
       <IntroLogoSlot pending={pending} />
-      {/* 下の帯のボタンの後ろは、丸と色が紛れるので、カードの地の色へ溶かして丸を弱める（アプリのセットアップと同じ） */}
       <div
-        aria-hidden
-        className="brand-fade pointer-events-none max-sm:hidden absolute inset-x-0 bottom-0 h-[calc(var(--content-pad-x)*2+3.5rem)] bg-linear-to-t from-card to-transparent"
-      />
-      <div
-        ref={ref}
-        className="flex w-full max-w-xs flex-col-reverse gap-4 sm:absolute sm:inset-x-0 sm:bottom-0 sm:max-w-none sm:flex-row sm:items-end sm:justify-end sm:px-(--corner-margin-x) sm:pb-(--content-pad-x)"
+        ref={buttons}
+        className="isolate flex w-full max-w-xs flex-col-reverse gap-4 sm:absolute sm:inset-x-0 sm:bottom-0 sm:max-w-none sm:flex-row sm:items-end sm:justify-end sm:px-(--corner-margin-x) sm:pb-(--corner-margin-y)"
       >
-        {/* ダウンロードを出せるときは、その左に「nyaw とは？」を通常の色のボタンで添える */}
+        {/* ボタンの後ろは、丸と色が紛れるので、カードの地の色へ溶かして丸を弱める（アプリのセットアップと同じ）。高さは、ボタン（xl の 3.5rem）と上下の余白 */}
+        <div
+          aria-hidden
+          data-landing-fade
+          className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[calc(var(--corner-margin-y)*2+3.5rem)] bg-linear-to-t from-card to-transparent max-sm:hidden"
+        />
         {supported && (
-          <ButtonLink
-            data-landing-item
-            to="/$locale/features"
-            params={{ locale }}
-            variant="tonal"
-            size="xl"
-            className="max-sm:justify-center"
-          >
+          <ButtonLink {...common} to="/$locale/features" variant="tonal">
             {t("what_is")}
           </ButtonLink>
         )}
         <ButtonLink
-          data-landing-item
+          {...common}
           to={supported ? "/$locale/download" : "/$locale/features"}
-          params={{ locale }}
-          className="max-sm:justify-center"
           variant="primary"
-          size="xl"
         >
           {supported ? nav("download") : t("what_is")}
         </ButtonLink>
