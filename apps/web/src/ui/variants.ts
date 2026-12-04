@@ -15,11 +15,6 @@ export const quietTextClass = "text-neutral-text-low hover:text-neutral-text";
 export const BUTTON_VARIANTS = {
   /** 本文色で塗った強調ボタン。文字は面の色で抜く */
   solid: `bg-neutral-text text-card hover:bg-neutral-text/85 ${FADE}`,
-  /**
-   * 本文の上に置く、通常の色のボタン。本文色を重ねて塗る。背景の丸（neutral-border の薄い色）より、ライトでは暗く、
-   * ダークでは明るくなるので、丸の上でも紛れない
-   */
-  tonal: `bg-neutral-text/25 hover:bg-neutral-text/35 ${FADE}`,
   /** プライマリカラー（--accent）で塗った強調ボタン。文字は面の色で抜く */
   primary: `bg-accent text-card hover:bg-accent/85 ${FADE}`,
   /**
