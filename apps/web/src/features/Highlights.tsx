@@ -1,5 +1,6 @@
 import { CaretLeftIcon, CaretRightIcon, StarIcon } from "@phosphor-icons/react";
 import useEmblaCarousel from "embla-carousel-react";
+import { WheelGesturesPlugin } from "embla-carousel-wheel-gestures";
 import { useCallback, useEffect, useState } from "react";
 
 import { useT } from "@/i18n/index";
@@ -10,18 +11,19 @@ import { buttonClass } from "@/ui/variants";
 const SLIDES = 5;
 
 /**
- * 機能ページの特徴のカルーセル。見出しの下に、絵（3:2）、アイコン、題名、説明のスライドを横に並べる。スワイプとドラッグは
- * Embla Carousel が受け持ち、スライドごとにぴったり止める（途中で止めず、飛ばさない）。幅に余裕があれば、スライドの列は
+ * 機能ページの特徴のカルーセル。見出しの下に、絵（3:2）、アイコン、題名、説明のスライドを横に並べる。スワイプ、ドラッグ、
+ * タッチパッドの横のスワイプは Embla Carousel が受け持ち、スライドごとにぴったり止める（途中で止めず、飛ばさない）。幅に余裕があれば、スライドの列は
  * 見出しより一段右から始める。列は帯の右端まで伸ばし、次のスライドを覗かせて、両端を地の色へ溶かす（styles.css の
  * .highlights-fade）。キーボードでは見出しの横の前後のボタンで動かす
  */
 export function Highlights() {
   const t = useT("features");
-  const [viewport, api] = useEmblaCarousel({
-    align: "start",
-    containScroll: false,
-    skipSnaps: false,
-  });
+  // タッチパッドの横のスワイプ（ホイールの横の動き）でも、ドラッグと同じく動かして止める
+  const [plugins] = useState(() => [WheelGesturesPlugin({ forceWheelAxis: "x" })]);
+  const [viewport, api] = useEmblaCarousel(
+    { align: "start", containScroll: false, skipSnaps: false },
+    plugins,
+  );
   const [edges, setEdges] = useState({ prev: false, next: true });
   useEffect(() => {
     if (!api) return;
