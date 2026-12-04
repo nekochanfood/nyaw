@@ -50,6 +50,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       */}
       <div
         data-card
+        data-features={features ? "" : undefined}
         data-brand={landing ? "" : undefined}
         className={cx(
           "frame-x relative isolate flex min-h-(--frame-height) flex-col rounded-b-(--frame-radius-base) [corner-shape:round]",

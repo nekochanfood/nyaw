@@ -125,13 +125,13 @@ export function PageTransition({ children }: { children: ReactNode }) {
   return (
     <>
       {/*
-        線の場所。左へずらした棒や先端の光は帯の内側の外へはみ出すが、線は帯の下の重なりにあるので、
-        はみ出した部分は帯に覆われる（styles.css の --layer-progress）
+        線の場所。左へずらした棒や先端の光は帯の内側の外へはみ出すので、横は線の場所で切る（機能ページは帯が上辺だけで、
+        左右を覆わない）。縦にはみ出す先端の光は、帯の下の重なりにあるので帯に覆われる（styles.css の --layer-progress）
       */}
       <div
         ref={lineRef}
         aria-hidden
-        className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) z-(--layer-progress) h-0.5 opacity-0"
+        className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) z-(--layer-progress) h-0.5 overflow-x-clip opacity-0"
       >
         <div
           ref={barRef}

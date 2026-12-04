@@ -390,6 +390,17 @@
 }
 
 /*
+  機能ページは地が帯と同じ色で、帯の左右と下の辺は見えない。画面の端まで広げた特徴のカルーセルを左右の帯が隠さないよう、
+  帯は上辺（ヘッダーの下）だけにする。角は丸めない
+*/
+:root:has([data-card][data-features]) [data-frame-band] {
+  width: auto;
+  margin-inline: 0;
+  bottom: -100vmax;
+  border-radius: 0;
+}
+
+/*
   特徴のカルーセル（機能ページ、features/Highlights.tsx）。画面の左右の端まで見せるスライドを、端から
   --corner-margin-x の幅で地の色へ溶かす。不透明度は .scroll-fade と同じく緩急のカーブ（ease-in-out の正弦）で変える
 */
