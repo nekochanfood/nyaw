@@ -467,6 +467,14 @@ mod tests {
         }
     }
 
+    /// 画素ごとの合成は、最適化なしでは 1920x1080 の 1 フレームに 70 ms 以上かかる。失敗した場合は、ワークスペースの
+    /// `Cargo.toml` の `[profile.dev.package.compositor]` を確かめる。合成を別のクレートへ移す場合は、そのクレートにも
+    /// 指定とこの検査が要る。
+    #[test]
+    fn built_with_optimization() {
+        assert_ne!(env!("NYAW_OPT_LEVEL"), "0");
+    }
+
     /// R, G, B, A の順の画素（ABGR8888 と XBGR8888）は、赤と青を入れ替えて RGBA にする。
     #[test]
     fn swapped_pixels_are_reordered() {
