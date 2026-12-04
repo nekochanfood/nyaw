@@ -5,6 +5,7 @@ import { type RefObject, useLayoutEffect, useRef, useSyncExternalStore } from "r
 import { translate, useLocale, useT } from "@/i18n/index";
 import { IntroLogoSlot, pageVisible } from "@/layout/IntroLogo";
 import { useIntroPending, useLoadingDone } from "@/layout/Loading";
+import { SLIDE_MS } from "@/layout/loadingTransition";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { isSupportedOS } from "@/platform";
 import { pageTitle, seo } from "@/seo";
@@ -34,7 +35,7 @@ const useSupportedOS = () =>
 
 /**
  * 見出しとボタン（[data-landing-item]）を、後ろ（sm 以上では右）から順に、上から下へ、その後ろのグラデーション（[data-landing-fade]）を滑らかに出す。動きが始まるまでは styles.css の .motion が隠す。
- * 読み込み画面が消えて（loaded、pending が外れる）、ページ全体のフェードイン（PageTransition）が始まってから動かす。
+ * 読み込み画面が内枠に収まって消える（pending が外れる）のと同じ時に、ロゴが置き場所へ移る動きと同じ時間（SLIDE_MS）と緩急で動かす。ページ全体のフェードイン（PageTransition）が始まるのは待つ。
  * それより前だと、読み込み画面かページの透明な間に動いて、見えないうちに終わる
  */
 function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
@@ -52,16 +53,16 @@ function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
           {
             opacity: [0, 1],
             y: [-32, 0],
-            duration: 800,
-            ease: "out(3)",
-            delay: stagger(50, { start: 300, from: "last" }),
+            duration: SLIDE_MS,
+            ease: "inOut(3)",
+            delay: stagger(50, { from: "last" }),
           },
           0,
         )
         // ボタンの後ろのグラデーションは、場所を動かさず、ボタンと同じ時間をかけて滑らかに現れる
         .add(
           el.querySelectorAll("[data-landing-fade]"),
-          { opacity: [0, 1], duration: 800, delay: 300, ease: "out(2)" },
+          { opacity: [0, 1], duration: SLIDE_MS, ease: "inOut(3)" },
           0,
         );
     });

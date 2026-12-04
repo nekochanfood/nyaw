@@ -4,7 +4,7 @@
 */
 
 /** ロゴが置き場所へ移る時間（ms） */
-const SLIDE_MS = 800;
+export const SLIDE_MS = 800;
 /** 移り終えてから、ページのフェードインが終わるのを待つ上限（ms） */
 const SETTLE_LIMIT_MS = 2000;
 
