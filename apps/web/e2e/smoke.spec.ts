@@ -78,3 +78,13 @@ test("robots.txt と sitemap.xml を返す", async ({ request, baseURL }) => {
     `<loc>${baseURL}/ja/features</loc>`,
   );
 });
+
+test("リンクに乗せると、移る前にドキュメントを先に読み込む", async ({ page, isMobile }) => {
+  test.skip(!!isMobile, "ヘッダーのリンクは、狭い画面では出ない");
+  await gotoStill(page, "/en");
+  // 目次を返すサーバー関数（getDocsPage）の応答
+  const preloaded = page.waitForResponse((r) => r.url().includes("/_serverFn/") && r.ok());
+  await page.locator("header nav").getByRole("link", { name: "Docs" }).hover();
+  await preloaded;
+  await expect(page).toHaveURL(/\/en$/);
+});
