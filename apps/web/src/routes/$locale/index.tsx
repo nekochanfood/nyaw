@@ -50,7 +50,9 @@ function Landing() {
   const supported = useSupportedOS();
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!loaded || !el || reducedMotion()) return;
+    // イントロから開いたときは、読み込み画面がページに入れ替わって消える（pending が外れる）まで待つ。それまでは、
+    // ページが透けて見える前の読み込み画面の下で動いてしまい、見えないうちに終わる
+    if (!loaded || pending || !el || reducedMotion()) return;
     const rise = { opacity: [0, 1], y: [32, 0], duration: 800, ease: "out(3)" };
     let timeline: ReturnType<typeof createTimeline> | undefined;
     let cancelled = false;
@@ -67,7 +69,7 @@ function Landing() {
       cancelled = true;
       timeline?.cancel();
     };
-  }, [loaded]);
+  }, [loaded, pending]);
   return (
     <div className="relative flex grow flex-col items-center justify-center gap-10 p-(--content-pad-x)">
       <IntroLogoSlot pending={pending} />
