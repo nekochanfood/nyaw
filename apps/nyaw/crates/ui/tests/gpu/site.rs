@@ -194,17 +194,48 @@ fn scenario(emu: &common::Emu, remote: &Sender<ui::Remote>, quads: &Quads) {
         if moment == "quick-settings" {
             press_clock(emu, quads);
         }
+        // 指す前から見えているもの。指すと出るレーザーとカーソルは書き出さない（外してから消えるまで待つ）。
+        std::thread::sleep(Duration::from_millis(500));
+        let shown: Vec<u64> = quads
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, q)| q.visible && q.alpha > 0.0)
+            .map(|(id, _)| *id)
+            .collect();
+        if moment == "mirroring" {
+            point_mirroring(emu, quads);
+        }
         // 次の見た目と必ず違う状態にしてから切り替え、すべてのパネルを描き直させる。
         apply(remote, ThemeMode::Light, Language::EN);
         for (look, theme, language) in LOOKS {
             apply(remote, theme, language);
-            let recorded = quads.lock().unwrap().clone();
+            let mut recorded = quads.lock().unwrap().clone();
+            recorded.retain(|id, _| shown.contains(id));
             write(&recorded, &sharp(remote), look, moment);
         }
         if moment == "quick-settings" {
             press_clock(emu, quads);
         }
+        emu.point(None);
     }
+}
+
+/// はめた画面の中央を指して、そのナビゲーションバーを線から帯に広げる（指していない間は線に畳まれる）。
+fn point_mirroring(emu: &common::Emu, quads: &Quads) {
+    let (pose, width_m, (w, h)) = {
+        let quads = quads.lock().unwrap();
+        let screen = quads
+            .values()
+            .find(|q| q.visible && q.alpha > 0.0 && role(q, "mirroring") == Some("mirroring"))
+            .expect("the practice window is docked");
+        let (w, h, _) = screen.texture.as_ref().unwrap();
+        (screen.pose, screen.width_m, (*w as f32, *h as f32))
+    };
+    let point = crate::tutorial::on_panel(emu, pose, (w, h), width_m, (w / 2.0, h / 2.0));
+    emu.point(Some(point));
+    // 帯に広がる動きを待つ。
+    std::thread::sleep(Duration::from_millis(800));
 }
 
 /// ダッシュボードのバーの時計（左から 2 つ目のボタン）を押して、クイック設定を開閉する。
@@ -284,9 +315,13 @@ fn role(quad: &Quad, moment: &str) -> Option<&'static str> {
     if quad.key == veil || (*w, *h) == dashboard::COACH_PX {
         return None;
     }
+    // 横長の帯は 2 つ。ダッシュボードのバーは、はめた画面と同じ幅（1.024m）。はめた画面のナビゲーションバーは
+    // それより狭い（広げても 528×118 ほど）。
     Some(if quad.width_m < 0.2 {
         "wrist"
-    } else if *w > *h * 5 {
+    } else if *w > *h * 3 && quad.width_m < 1.0 {
+        "nav-bar"
+    } else if *w > *h * 3 {
         "dashboard"
     } else if moment == "mirroring" {
         "mirroring"
