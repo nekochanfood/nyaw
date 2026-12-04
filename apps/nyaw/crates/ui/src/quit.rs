@@ -1,8 +1,8 @@
 //! アプリ終了確認ダイアログ（[`QuitDialog`]）。ダッシュボードのメニュー、セットアップの初期画面、アップデートから起動する。
 //!
 //! nyaw の中のコンポジタで他のアプリが動いていれば（`desktop::embedded_apps`。Linux だけ）、それらを一覧にして、一緒に
-//! 終了するかを確認する。了承されたら 1 つずつ閉じるよう頼む。閉じないアプリには「未保存の変更があります」と表示し、
-//! ボタンを強制終了に替える。強制終了は 2 回押して初めて実行する。
+//! 終了するかを確認する。了承されたら 1 つずつ閉じるよう頼む。閉じないアプリが残ったら、ボタンを強制終了に替える。
+//! 強制終了は 2 回押して初めて実行する。閉じない理由（未保存の内容など）は nyaw からは分からないので、表示しない。
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -305,16 +305,10 @@ impl QuitDialog {
         crate::notify(self.panel, cx);
     }
 
-    /// アプリの一覧。閉じないアプリには、名前の下にその理由を表示する。
+    /// アプリの一覧。閉じるのを待っているアプリには、名前の下にそのことを表示する。
     fn list(&self, theme: &Theme, height: f32, cx: &App) -> impl IntoElement {
         let rows = self.apps.iter().map(|app| {
-            let status = if self.sequence.refused.contains(&app.id) {
-                Some(("quit-unsaved", "quit.unsaved", theme.danger_text))
-            } else if self.current() == Some(app.id.as_str()) {
-                Some(("quit-closing", "quit.closing", theme.neutral_text_low))
-            } else {
-                None
-            };
+            let closing = self.current() == Some(app.id.as_str());
             let icon = match self.icons.get(&app.id).cloned().flatten() {
                 Some(image) => img(image).size(px(font_size::LG)).into_any_element(),
                 None => design::icon(&icons::APP_WINDOW)
@@ -339,14 +333,14 @@ impl QuitDialog {
                         .flex()
                         .flex_col()
                         .child(name)
-                        .children(status.map(|(selector, key, color)| {
-                            let selector = format!("{selector}-{}", app.id);
+                        .children(closing.then(|| {
+                            let selector = format!("quit-closing-{}", app.id);
                             div()
                                 .debug_selector(move || selector)
                                 .truncate()
                                 .text_size(px(font_size::SM))
-                                .text_color(rgba(color))
-                                .child(i18n::t(cx, key))
+                                .text_color(rgba(theme.neutral_text_low))
+                                .child(i18n::t(cx, "quit.closing"))
                         })),
                 )
         });

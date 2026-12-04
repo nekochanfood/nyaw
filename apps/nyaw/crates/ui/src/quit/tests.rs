@@ -101,15 +101,13 @@ fn forced_apps_are_terminated_then_killed() {
     assert_eq!(sequence.step(&[app("a", 1)], at(7)), Step::Done);
 }
 
-/// アプリがあるときは、名前の一覧を出して確認する。閉じないアプリには「未保存の変更があります」を表示し、強制終了は
-/// 2 回押して初めて始める。
+/// アプリがあるときは、名前の一覧を出して確認する。閉じないアプリが残ったら強制終了を出し、2 回押して初めて始める。
 #[gpui::test]
 fn refusing_apps_need_a_confirmed_force_quit(cx: &mut TestAppContext) {
     let (dialog, cx) =
         cx.add_window_view(|_, _| QuitDialog::new(7, quit_app, vec![app("editor", 0)]));
     cx.run_until_parked();
     assert!(cx.debug_bounds("quit-app-editor").is_some());
-    assert!(cx.debug_bounds("quit-unsaved-editor").is_none());
 
     click(cx, "quit-confirm");
     assert!(!quit_requested(cx), "アプリが閉じるまで nyaw は終了しない");
@@ -124,7 +122,7 @@ fn refusing_apps_need_a_confirmed_force_quit(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("quit-closing-editor").is_some());
     advance(cx, vec![app("editor", 1)], 2);
     advance(cx, vec![app("editor", 1)], 3);
-    assert!(cx.debug_bounds("quit-unsaved-editor").is_some());
+    assert!(cx.debug_bounds("quit-force").is_some());
     assert!(cx.debug_bounds("quit-confirm").is_none());
 
     click(cx, "quit-force");

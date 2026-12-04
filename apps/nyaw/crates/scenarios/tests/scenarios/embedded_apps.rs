@@ -352,8 +352,8 @@ fn open_quit_dialog(kit: &mut NoVrKit<Wrist>) {
     });
 }
 
-/// Linux: quitting lists the apps running in nyaw, closes them one at a time, labels the ones that keep unsaved
-/// changes, and force quits those only after a second press. Run explicitly on Linux with Mousepad, FeatherPad,
+/// Linux: quitting lists the apps running in nyaw, closes them one at a time, keeps the ones that do not close
+/// (here because of unsaved text), and force quits those only after a second press. Run explicitly on Linux with Mousepad, FeatherPad,
 /// foot and xterm (through xwayland-satellite) installed:
 /// `cargo test -p scenarios --test scenarios -- --ignored embedded_apps::quitting`.
 #[gpui::test]
@@ -420,7 +420,7 @@ fn quitting_closes_the_apps_one_at_a_time(cx: &mut TestAppContext) {
     wait_for(&mut kit, "the force quit button", |kit| {
         kit.find("quit-force").is_some()
     });
-    shot(&mut kit, "2-unsaved");
+    shot(&mut kit, "2-refused");
     assert_eq!(
         embedded_ids(),
         ["featherpad", "org.xfce.mousepad"],
@@ -428,8 +428,8 @@ fn quitting_closes_the_apps_one_at_a_time(cx: &mut TestAppContext) {
     );
     for id in editors {
         assert!(
-            kit.find(selector(format!("quit-unsaved-{id}"))).is_some(),
-            "{id} is labelled"
+            kit.find(selector(format!("quit-app-{id}"))).is_some(),
+            "{id} is still listed"
         );
     }
     assert!(!kit.app(|cx| cx.default_global::<ui::PanelControl>().quit));
