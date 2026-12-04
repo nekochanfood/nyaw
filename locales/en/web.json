@@ -44,7 +44,7 @@
     "highlights_heading": "Here's what it offers.",
     "highlights_prev": "Previous feature",
     "highlights_next": "Next feature",
-    "highlight_title": "Feature name goes here.",
+    "highlight_title": "Feature {n} name goes here.",
     "highlight_body": "Placeholder text. This will describe the feature. Lorem ipsum dolor sit amet, consectetur adipiscing elit."
   },
   "footer": {

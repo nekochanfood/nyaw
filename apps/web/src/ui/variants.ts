@@ -99,5 +99,11 @@ export const menuItemClass =
  */
 export const textIconClass = "-mt-1.5 self-baseline translate-y-[calc(50%-0.37em)]";
 
+/**
+ * 段落の飾りのアイコン（機能ページ）。ビジョンのロゴ（features/Platforms.tsx）と同じ高さと色にする。Phosphor の
+ * アイコンは 256 の枠に余白を持つので、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で決める
+ */
+export const decorIconClass = "block h-6 w-auto text-neutral-text-low md:h-8";
+
 /** 本文の左右の余白（styles.css の --content-pad-x）。幅は帯の内側（styles.css の frame-x）いっぱいに使う */
 export const containerClass = "w-full px-(--content-pad-x)";

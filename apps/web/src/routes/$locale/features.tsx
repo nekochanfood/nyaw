@@ -12,7 +12,7 @@ import { pageVisible } from "@/layout/IntroLogo";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { pageTitle, seo } from "@/seo";
 import { ButtonLink } from "@/ui/Button";
-import { cx } from "@/ui/variants";
+import { cx, decorIconClass } from "@/ui/variants";
 
 export const Route = createFileRoute("/$locale/features")({
   head: ({ match }) => {
@@ -30,12 +30,6 @@ export const Route = createFileRoute("/$locale/features")({
 
 /** 見出しと下へのボタンが下から出てくる時間（ms） */
 const RISE_MS = 600;
-
-/**
- * 説明の段落の飾りのアイコン。ビジョンのロゴ（Platforms）と同じ高さと色にする。Phosphor のアイコンは 256 の枠に余白を
- * 持つので、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で決める
- */
-const asideIconClass = "block h-6 w-auto text-neutral-text-low md:h-8";
 
 /**
  * 機能のページ。最初の画面は、帯と同じ色の地の前に three.js で組んだダッシュボード（DashboardStage）を置き、下に
@@ -115,7 +109,7 @@ function FeaturesPage() {
               aria-hidden
               weight="fill"
               viewBox="0 48 256 176"
-              className={cx(asideIconClass, "aspect-16/11")}
+              className={cx(decorIconClass, "aspect-16/11")}
             />
           }
         />
@@ -137,7 +131,7 @@ function FeaturesPage() {
               aria-hidden
               weight="fill"
               viewBox="16 40 224 192"
-              className={cx(asideIconClass, "aspect-7/6")}
+              className={cx(decorIconClass, "aspect-7/6")}
             />
           }
           action={
