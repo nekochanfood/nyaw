@@ -1,10 +1,11 @@
 import { ArrowDownIcon } from "@phosphor-icons/react";
 import { createFileRoute } from "@tanstack/react-router";
 import { animate } from "animejs";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { DashboardStage } from "@/features/DashboardStage";
 import { clearHandoff, ease, MORPH_MS, peekHandoff } from "@/features/handoff";
+import { Platforms } from "@/features/Platforms";
 import { translate, useT } from "@/i18n/index";
 import { pageVisible } from "@/layout/IntroLogo";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -86,37 +87,67 @@ function FeaturesPage() {
         </div>
       </section>
       {/* 説明。最初の画面の下の見出しと同じ左右の余白で始める。跳んだときに上の帯に隠れないよう、帯の分だけ空ける */}
-      <section
+      <div
         id="details"
-        aria-labelledby="mission"
-        className="scroll-mt-(--frame-top) px-(--corner-margin-x) py-24 md:py-32"
+        className="flex scroll-mt-(--frame-top) flex-col gap-24 px-(--corner-margin-x) py-24 md:gap-32 md:py-32"
       >
-        {/* 幅に余裕があれば、文章を右の列に置き、見出しの下端から 1 段下げて始める */}
-        <div className="grid gap-x-16 gap-y-6 lg:grid-cols-2">
-          <div>
-            <p className="text-sm font-bold tracking-widest text-neutral-text-low uppercase">
-              {t("mission_label")}
-            </p>
-            <h2
-              id="mission"
-              className="mt-3 text-3xl leading-tight font-bold tracking-tight md:text-4xl xl:text-5xl"
-            >
-              {/* 読点の後で必ず改行する（「Any environment,」と「one application.」の 2 行） */}
-              {t("mission_heading")
-                .split(/(?<=[,、])\s*/)
-                .map((phrase, i) => (
-                  <Fragment key={i}>
-                    {i > 0 && <br />}
-                    {phrase}
-                  </Fragment>
-                ))}
-            </h2>
-          </div>
-          <p className="text-base leading-8 text-pretty text-neutral-text-low md:text-lg md:leading-9 lg:col-start-2 lg:row-start-2">
-            {t("mission_body")}
-          </p>
-        </div>
-      </section>
+        <Statement
+          id="mission"
+          label={t("mission_label")}
+          heading={t("mission_heading")}
+          body={t("mission_body")}
+        />
+        <Statement
+          id="vision"
+          label={t("vision_label")}
+          heading={t("vision_heading")}
+          body={t("vision_body")}
+          // 動く環境のロゴ
+          aside={<Platforms label={t("platforms")} />}
+        />
+      </div>
     </>
+  );
+}
+
+/**
+ * 説明の段落（ミッション、ビジョン）。小見出し、見出し、文章。幅に余裕があれば、文章を右の列に置き、見出しの下端から
+ * 1 段下げて始める。aside は文章の上の枠に、見出しの下端とそろえて置く（狭い画面では見出しと文章の間）
+ */
+function Statement({
+  id,
+  label,
+  heading,
+  body,
+  aside,
+}: {
+  id: string;
+  label: string;
+  heading: string;
+  body: string;
+  aside?: ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} className="grid gap-x-16 gap-y-6 lg:grid-cols-2">
+      <div>
+        <p className="text-sm font-bold tracking-widest text-neutral-text-low uppercase">{label}</p>
+        <h2
+          id={id}
+          className="mt-3 text-3xl leading-tight font-bold tracking-tight md:text-4xl xl:text-5xl"
+        >
+          {/* 読点の後で必ず改行する（「Any environment,」と「one application.」の 2 行） */}
+          {heading.split(/(?<=[,、])\s*/).map((phrase, i) => (
+            <Fragment key={i}>
+              {i > 0 && <br />}
+              {phrase}
+            </Fragment>
+          ))}
+        </h2>
+      </div>
+      {aside && <div className="lg:col-start-2 lg:row-start-1 lg:self-end">{aside}</div>}
+      <p className="text-base leading-8 text-pretty text-neutral-text-low md:text-lg md:leading-9 lg:col-start-2 lg:row-start-2">
+        {body}
+      </p>
+    </section>
   );
 }

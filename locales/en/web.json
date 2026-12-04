@@ -31,8 +31,12 @@
     "heading": "This is nyaw.",
     "more": "See what it does",
     "mission_label": "Mission",
-    "mission_heading": "Any environment, one application.",
-    "mission_body": "Placeholder text. This paragraph will explain why nyaw exists and what it aims for. Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat."
+    "mission_heading": "A free software, now and always.",
+    "mission_body": "Placeholder text. This paragraph will describe what nyaw sets out to do. Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.",
+    "vision_label": "Vision",
+    "vision_heading": "Any environment, one application.",
+    "vision_body": "We build nyaw to offer an overlay application that isn't limited by your operating system, runtime, or window manager, and to advance the freedom to choose your environment for comfortable PC VR.",
+    "platforms": "Supported environments"
   },
   "footer": {
     "licence": "Licensed under MPL-2.0",
