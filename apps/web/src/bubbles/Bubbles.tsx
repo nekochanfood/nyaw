@@ -86,7 +86,7 @@ export function LoadingBubbles() {
       data-brand
       className="brand-mask pointer-events-none absolute inset-0 overflow-hidden"
     >
-      <div className="frame-x absolute inset-x-0 top-(--frame-top) h-(--frame-height)">
+      <div className="frame-x absolute inset-x-0 top-(--frame-top) aspect-3/2">
         <BubbleField />
       </div>
     </div>

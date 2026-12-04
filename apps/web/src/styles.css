@@ -163,6 +163,18 @@
     transparent calc(var(--wipe) * 100%)
   );
 }
+/*
+  ブランドの色のカードの上に重ねる面（ボタンの後ろのグラデーションなど）。塗り替えが終わるまでは、まだ塗り替わっていない
+  地の上に浮かないよう隠しておく
+*/
+.brand-fade {
+  opacity: 0;
+  transition: opacity var(--duration-slow) ease-out;
+}
+:root[data-brand-in] .brand-fade,
+:root:not(.motion) .brand-fade {
+  opacity: 1;
+}
 /* 塗り替えを終えたら、全部ブランドの色。動きを減らす設定（.motion がない）では、塗り替えずにはじめから */
 :root[data-brand-in] .brand-wipe,
 :root:not(.motion) .brand-wipe {
@@ -347,6 +359,10 @@
 .motion [data-page],
 .motion:not([data-header-ready]) [data-header-item],
 .motion:not([data-header-ready]) [data-nav-dot] {
+  opacity: 0;
+}
+/* ランディングページのボタン。出るたびに動くので、ヘッダーのような「済んだ」印は持たない */
+.motion [data-landing-item] {
   opacity: 0;
 }
 
