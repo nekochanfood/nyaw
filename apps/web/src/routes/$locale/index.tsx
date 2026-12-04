@@ -3,7 +3,7 @@ import { createTimeline } from "animejs";
 import { useLayoutEffect, useRef } from "react";
 
 import { translate } from "@/i18n/index";
-import { IntroLogoSlot } from "@/layout/IntroLogo";
+import { IntroLogoSlot, pageVisible } from "@/layout/IntroLogo";
 import { useIntroPending, useLoadingDone } from "@/layout/Loading";
 import { useNavItems } from "@/layout/nav";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -40,13 +40,20 @@ function Landing() {
     const el = ref.current;
     if (!loaded || !el || reducedMotion()) return;
     const rise = { opacity: [0, 1], y: [32, 0], duration: 800, ease: "out(3)" };
-    const timeline = createTimeline().add(
-      el.querySelectorAll("[data-landing-item]"),
-      { ...rise, delay: 300 },
-      0,
-    );
+    let timeline: ReturnType<typeof createTimeline> | undefined;
+    let cancelled = false;
+    // ページ全体のフェードイン（PageTransition）が始まってから動かす。その前に動かすと、見えないうちに終わってしまう
+    void pageVisible(el).then(() => {
+      if (cancelled) return;
+      timeline = createTimeline().add(
+        el.querySelectorAll("[data-landing-item]"),
+        { ...rise, delay: 300 },
+        0,
+      );
+    });
     return () => {
-      timeline.cancel();
+      cancelled = true;
+      timeline?.cancel();
     };
   }, [loaded]);
   return (

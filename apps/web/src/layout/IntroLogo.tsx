@@ -235,7 +235,7 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
 }
 
 /** el を含むページ（PageTransition の [data-page]）のフェードインが始まるまで待つ */
-function pageVisible(el: HTMLElement | null) {
+export function pageVisible(el: HTMLElement | null) {
   const page = el?.closest<HTMLElement>("[data-page]");
   return new Promise<void>((resolve) => {
     const tick = () => {
