@@ -350,6 +350,13 @@ impl QuitDialog {
                         })),
                 )
         });
+        let bars = components::scrollbars(theme, "quit-apps-bars", &self.scroll);
+        // 続きがあることが分かるよう、はみ出すときはスクロールバーを出したままにする。
+        let bars = if self.apps.len() > self.rows {
+            bars.always_visible()
+        } else {
+            bars
+        };
         div()
             .relative()
             .h(px(height))
@@ -360,17 +367,15 @@ impl QuitDialog {
                     .flex()
                     .flex_col()
                     .rounded(px(radius::LG))
-                    .bg(rgba(theme.card))
+                    // 一覧の地はダイアログと同じ色なので、薄い線で範囲を示す。
+                    .border_1()
+                    .border_color(rgba(theme.neutral_border_subtle))
                     .text_color(rgba(theme.neutral_text))
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .children(rows),
             )
-            .child(components::scrollbars(
-                theme,
-                "quit-apps-bars",
-                &self.scroll,
-            ))
+            .child(bars)
     }
 }
 
