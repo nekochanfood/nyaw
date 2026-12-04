@@ -34,10 +34,11 @@ const useSupportedOS = () =>
   );
 
 /**
- * 見出しとボタン（[data-landing-item]）を、後ろ（sm 以上では右）から順に、下から上へ、その後ろのグラデーション（[data-landing-fade]）を滑らかに出す。動きが始まるまでは styles.css の .motion が隠す。
- * ページ全体のフェードイン（PageTransition）が始まってから、ロゴが置き場所へ移る動きと同じ時間（SLIDE_MS）と緩急で動かす。
- * イントロから開いたときは、読み込み画面が本文のカードの形に縮む間に、写し（introGhosts.ts）が同じ時間で出して済ませるので、ここでは動かさない。
- * それより前だと、読み込み画面かページの透明な間に動いて、見えないうちに終わる
+ * 見出しとボタン（[data-landing-item]）を後ろ（md 以上では右）から順に下から上へ、その後ろのグラデーション
+ * （[data-landing-fade]）を滑らかに出す。動きが始まるまでは styles.css の .motion が隠す。
+ * ページ全体のフェードイン（PageTransition）が始まってから、ロゴが置き場所へ移る動きと同じ時間（SLIDE_MS）と緩急で動かす
+ * （ページが透明な間に動くと、見えないうちに終わる）。
+ * イントロから開いたときは、読み込み画面が本文のカードの形に縮む間に、写し（introGhosts.ts）が出して済ませるので動かさない
  */
 function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
   const loaded = useLoadingDone();
@@ -76,14 +77,13 @@ function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
 }
 
 /**
- * ランディングページ。フルロゴを上下左右の中央に置き、左下に見出し、右下にボタンを置く。最初に開いたときは、読み込み画面のイントロが
- * ロゴの置き場所へ移る。
+ * ランディングページ。フルロゴをカードの中央に置き、その下の領域に見出しとボタンを置く。最初に開いたときは、読み込み画面の
+ * イントロがロゴの置き場所へ移る。
  * - nyaw が動く OS（User-Agent で見る）では、ダウンロード（プライマリカラー）の左に、通常の色の「nyaw とは？」を置く。
  *   動かない OS では、「nyaw とは？」だけをプライマリカラーで置く。どちらも機能紹介へ移る。
- * - sm 以上ではカードの下に置く（見出しは左、ボタンは右）。下の余白は --content-pad-x の 1.5 倍、左右の余白はカードが 3:2 のときだけさらにその 1.5 倍
- *   （横と縦が 3:2。styles.css の --corner-margin-x、-y）。後ろには、丸を弱めるグラデーションを敷く。
- *   sm 未満では、カードの下の左端にそろえ、見出し、ボタンの順に縦に並べる（ダウンロードを上にする）。ロゴはカードの中央のままで、
- *   下の領域がロゴの下に収まらなければ、カードが縦に伸びる（ロゴには食い込まない）。
+ * - md 以上では、見出しを左、ボタンを右に並べる。余白は styles.css の --corner-margin-x、-y（カードが 3:2 のときは横と縦が 3:2）。
+ *   md 未満では、左端にそろえ、見出しの下にボタンを横に並べる。
+ * - 後ろには、丸を弱めるグラデーションを敷く。
  */
 function Landing() {
   const pending = useIntroPending();
@@ -102,30 +102,32 @@ function Landing() {
   return (
     <div className="relative grid grow grid-rows-[1fr_auto_1fr]">
       {/*
-        ロゴはカードの中央に置く。上下の行は同じ高さなので、狭い画面で下の見出しとボタンを流れの中に置いても、ロゴは動かない。
-        下の領域がロゴの下に収まらないときは、上下の行がそろって伸び、カードが縦に伸びる（ロゴには食い込まない）
+        ロゴはカードの中央に置く。上下の行は同じ高さなので、下の見出しとボタンを流れの中に置いても、ロゴは動かない。
+        下の領域がロゴの下に収まらないときは、上下の行がそろって伸び、カードが縦に伸びる（ロゴには食い込まない。
+        後ろのグラデーションも、ロゴには重ならない）
       */}
-      <div className="row-start-2 flex items-center justify-center p-(--content-pad-x)">
+      <div className="relative z-10 row-start-2 flex items-center justify-center p-(--content-pad-x)">
         <IntroLogoSlot pending={pending} />
       </div>
       <div
         ref={bottom}
         data-landing-bottom
-        className="isolate row-start-3 flex flex-col items-start gap-6 self-end px-(--corner-margin-x) pt-8 pb-(--corner-margin-y) sm:absolute sm:inset-x-0 sm:bottom-0 sm:flex-row sm:items-end sm:justify-between sm:pt-0"
+        className="isolate row-start-3 flex flex-col items-start gap-6 self-end px-(--corner-margin-x) pt-8 pb-(--corner-margin-y) md:flex-row md:items-end md:justify-between md:pt-16"
       >
-        {/* 後ろは、丸と色が紛れるので、カードの地の色へ溶かして丸を弱める（アプリのセットアップと同じ）。狭い画面では入れ物いっぱい、sm 以上では見出し（2 行）と上下の余白の高さ */}
+        {/* 後ろは、丸と色が紛れるので、カードの地の色へ溶かして丸を弱める（アプリのセットアップと同じ）。入れ物の下から、ボタンと下の余白の高さだけ敷く。ロゴは前に置く（z-10）ので、重なっても隠れない */}
         <div
           aria-hidden
           data-landing-fade
-          className="pointer-events-none absolute inset-x-0 top-0 bottom-0 -z-10 bg-linear-to-t from-card to-transparent sm:top-auto sm:h-[calc(var(--corner-margin-y)*2+5rem)]"
+          className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[calc(var(--corner-margin-y)+4.5rem)] bg-linear-to-t from-card to-transparent"
         />
         <h1
           data-landing-item
-          className="text-2xl leading-tight font-bold tracking-tight text-balance sm:max-w-md lg:text-3xl"
+          className="min-w-0 text-2xl leading-tight font-bold tracking-tight text-balance [word-break:auto-phrase] md:text-3xl xl:text-4xl"
         >
           {t("heading")}
         </h1>
-        <div className="flex flex-col-reverse gap-4 sm:flex-row">
+        {/* 幅が足りないときは、見出しを折り返し、ボタンの文字は折り返さない */}
+        <div className="flex shrink-0 gap-3 whitespace-nowrap md:gap-4">
           {supported && (
             <ButtonLink {...common} to="/$locale/features" variant="tonal">
               {t("what_is")}

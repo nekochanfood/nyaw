@@ -37,10 +37,8 @@ export const BUTTON_SIZES = {
   /** 20px のアイコン */
   icon: "size-10 inline-flex items-center justify-center",
   md: "h-10 px-4 text-sm font-medium inline-flex items-center gap-2",
-  /** 本文の上に置く大きなボタン */
-  lg: "h-12 px-6 text-base font-medium inline-flex items-center gap-2",
-  /** lg より一段大きい。ランディングページの主役のボタン */
-  xl: "h-14 px-8 text-lg font-medium inline-flex items-center gap-2",
+  /** ランディングページの主役のボタン。md 未満は 1 段小さい（狭い画面で、2 つを横に並べるため） */
+  xl: "h-12 px-6 text-base font-medium inline-flex items-center gap-2 md:h-14 md:px-8 md:text-lg",
 } as const;
 
 export type ButtonStyle = {
