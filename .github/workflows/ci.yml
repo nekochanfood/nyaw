@@ -161,12 +161,12 @@ jobs:
         shell: bash
       # 実際の描画を、lavapipe（上の mesa-vulkan-drivers）で確かめる（Linux のみ）。画面の配信の画像（共有メモリと
       # DMA-BUF）の取り込みと、パネルの描画（ui/tests/gpu のうち、表示サーバーなしで通るケース）。
-      # keyboard は lavapipe では終わらず、site は Windows 専用のため含めない。上のテストが失敗しても実行する
+      # site は Windows 専用のため含めない。上のテストが失敗しても実行する
       - name: Test GPU rendering
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
           cargo test --locked -p vr --lib -- --ignored import
-          cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo look look_toast nav_swipe novr_cursor panel_lod test_panels tutorial
+          cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod test_panels tutorial
         shell: bash
       # novr の GPU 描画（minifb のウィンドウが要る）を、Xvfb と lavapipe で確かめる（Linux のみ）。上のテストが失敗しても実行する
       - name: Test novr GPU
