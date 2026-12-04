@@ -12,8 +12,8 @@ os.workspace = true
 logger.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# プロトコルの処理だけを使い、画面出力・入力機器・描画のバックエンドは入れない。
-smithay = { version = "0.7", default-features = false, features = ["wayland_frontend", "desktop"] }
+# 画面出力と入力機器のバックエンドは入れない。renderer_gl は、dmabuf の画像を GPU で読み戻すために使う（src/render.rs）。
+smithay = { version = "0.7", default-features = false, features = ["wayland_frontend", "desktop", "renderer_gl"] }
 # コンポジタのクリップボードとホストのクリップボード（X11、data-control のある Wayland）を結ぶ（src/clipboard.rs）。
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 # X11 のアプリ向けの XIM のサーバー名を、xwayland-satellite の X ディスプレイから引く。

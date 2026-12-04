@@ -1,10 +1,14 @@
-//! ウィンドウ、メニュー、カーソルの画像を作る。共有メモリの画像を CPU で重ねる。
+//! ウィンドウ、メニュー、カーソルの画像を作る。共有メモリと DMA-BUF の画像を CPU で重ねる。
 
 use super::*;
 use smithay::{
-    backend::allocator::{
-        Buffer as _, Format, Fourcc, Modifier,
-        dmabuf::{Dmabuf, DmabufMappingMode, DmabufSyncFlags},
+    backend::{
+        allocator::{
+            Buffer as _, Format, Fourcc, Modifier,
+            dmabuf::{Dmabuf, DmabufMappingMode, DmabufSyncFlags},
+        },
+        egl::{EGLContext, EGLDevice, EGLDisplay},
+        renderer::{ExportMem, ImportDma, Renderer, gles::GlesRenderer},
     },
     wayland::dmabuf::{
         DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier, get_dmabuf,
@@ -40,7 +44,7 @@ fn popup_id(surface: &WlSurface) -> u64 {
 }
 
 /// ウィンドウを、ウィンドウの範囲（xdg の window geometry）の RGBA の画像にする。メニューは含めない（[`render_popups`]）。
-// ponytail: 共有メモリの画像を CPU で重ねる。DMA-BUF の画像は扱わない（GPU で描くアプリは linux-dmabuf で対応する）。
+// ponytail: 重ね合わせは CPU で行う。DMA-BUF は GPU から読み戻す（[`blend_dmabuf`]）。
 fn render(window: &Window) -> Option<Frame> {
     let canvas = draw(window.toplevel()?.wl_surface(), window.geometry())?;
     Some(Frame {
@@ -281,22 +285,26 @@ fn block_linear_offset(x: i64, y: i64, pitch: i64, h: u32) -> i64 {
     ((gob_row / rows * gobs + x / 64) * rows + gob_row % rows) * 512 + in_gob
 }
 
+/// 最初の描画ノード。
+fn render_node() -> Option<std::path::PathBuf> {
+    std::fs::read_dir("/dev/dri")
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("renderD"))
+        .map(|e| e.path())
+        .min()
+}
+
 /// `zwp_linux_dmabuf_v1` を公開する。NVIDIA の Vulkan などは、これが無いと Wayland の表示先の形式を得られず、
 /// Blender のように Vulkan で描くアプリが起動できない。主デバイスには、最初の描画ノードを示す。描画ノードが
 /// 無い（GPU が無い）ときは公開しない。
 pub(super) fn dmabuf_state(dh: &DisplayHandle) -> Option<(DmabufState, DmabufGlobal)> {
     use std::os::unix::fs::MetadataExt;
-    let mut nodes: Vec<_> = std::fs::read_dir("/dev/dri")
-        .ok()?
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with("renderD"))
-        .collect();
-    nodes.sort_by_key(|e| e.file_name());
-    let node = nodes.first()?;
+    let node = render_node()?;
     let device = node.metadata().ok()?.rdev();
     let vendor = std::fs::read_to_string(
         std::path::Path::new("/sys/class/drm")
-            .join(node.file_name())
+            .join(node.file_name()?)
             .join("device/vendor"),
     );
     NVIDIA.store(
@@ -311,8 +319,74 @@ pub(super) fn dmabuf_state(dh: &DisplayHandle) -> Option<(DmabufState, DmabufGlo
     Some((state, global))
 }
 
-/// dmabuf の画像を `at` の位置に重ねる。GPU が書き込み中の内容を読むので、読む間は同期を取る。
+/// dmabuf の画像を `at` の位置に重ねる。GPU で読み戻し、できなければメモリへの写像を CPU で読む。
 fn blend_dmabuf(canvas: &mut Canvas, dmabuf: &Dmabuf, at: Point<i32, Logical>) {
+    if !read_back(canvas, dmabuf, at) {
+        blend_mapped(canvas, dmabuf, at);
+    }
+}
+
+thread_local! {
+    /// 読み戻しに使うレンダラー（コンポジタのスレッドで、最初の dmabuf のときに作る）。作れなければ `None`。
+    static READER: std::cell::RefCell<Option<Option<GlesRenderer>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 最初の描画ノード（[`dmabuf_state`] が主デバイスに示すもの）の GPU に、描画先を持たないレンダラーを作る。
+fn reader() -> Option<GlesRenderer> {
+    let node = render_node()?;
+    let device = EGLDevice::enumerate()
+        .ok()?
+        .find(|d| d.render_device_path().is_ok_and(|p| p == node))?;
+    // SAFETY: EGLDevice のディスプレイは、ほかの EGL の利用者（ホストの表示サーバー）のものを引き継がない。
+    let display = unsafe { EGLDisplay::new(device) }.ok()?;
+    let context = EGLContext::new(&display).ok()?;
+    // SAFETY: コンテキストは作ったばかりで、このスレッドだけが使う。
+    unsafe { GlesRenderer::new(context) }.ok()
+}
+
+/// dmabuf を GPU のテクスチャとして取り込み、ホストのメモリへ読み戻して重ねる。失敗したら `false`。
+fn read_back(canvas: &mut Canvas, dmabuf: &Dmabuf, at: Point<i32, Logical>) -> bool {
+    READER.with_borrow_mut(|slot| {
+        let Some(renderer) = slot.get_or_insert_with(|| {
+            let renderer = reader();
+            if renderer.is_none() {
+                logger::warn!("cannot read dmabuf images on the GPU; reading them on the CPU");
+            }
+            renderer
+        }) else {
+            return false;
+        };
+        // 破棄されたバッファのテクスチャと、前の読み戻しのバッファを解放する。
+        let _ = renderer.cleanup_texture_cache();
+        let size = dmabuf.size();
+        let Ok(texture) = renderer.import_dmabuf(dmabuf, None) else {
+            return false;
+        };
+        let region = Rectangle::from_size(size);
+        let Ok(mapping) = renderer.copy_texture(&texture, region, Fourcc::Abgr8888) else {
+            return false;
+        };
+        let Ok(bytes) = renderer.map_texture(&mapping) else {
+            return false;
+        };
+        let layout = Layout {
+            width: size.w.max(0) as i64,
+            height: size.h.max(0) as i64,
+            stride: i64::from(size.w.max(0)) * 4,
+            offset: 0,
+            opaque: matches!(dmabuf.format().code, Fourcc::Xrgb8888 | Fourcc::Xbgr8888),
+            // 読み戻した画素は、元の形式によらず R, G, B, A の順になる。
+            swapped: true,
+            block: None,
+        };
+        blend_layout(canvas, bytes, layout, at);
+        true
+    })
+}
+
+/// dmabuf をメモリに写像して読む。GPU が書き込み中の内容を読むので、読む間は同期を取る。
+// ponytail: 専用 GPU のメモリは CPU からの読み出しが非常に遅い（NVIDIA では 1 フレームに数百 ms）。GPU で読めない場合だけ使う。
+fn blend_mapped(canvas: &mut Canvas, dmabuf: &Dmabuf, at: Point<i32, Logical>) {
     let swapped = match dmabuf.format().code {
         Fourcc::Argb8888 | Fourcc::Xrgb8888 => false,
         Fourcc::Abgr8888 | Fourcc::Xbgr8888 => true,
@@ -395,6 +469,29 @@ fn blend_layout(canvas: &mut Canvas, bytes: &[u8], layout: Layout, at: Point<i32
             continue;
         }
         let row = offset + y * stride;
+        // 不透明で線形の画像は、はみ出さない範囲を行ごとにまとめて並べ替える（画素ごとの計算より大幅に速い）。
+        if opaque && block.is_none() {
+            let left = i64::from(at.x);
+            let from = (-left).max(0);
+            let to = width.min(i64::from(canvas.width) - left);
+            if from >= to {
+                continue;
+            }
+            let Some(src) = bytes.get((row + from * 4) as usize..(row + to * 4) as usize) else {
+                return;
+            };
+            let dst = ((cy * i64::from(canvas.width) + left + from) * 4) as usize;
+            let dst = &mut canvas.rgba[dst..dst + src.len()];
+            let pixels = dst.as_chunks_mut::<4>().0.iter_mut();
+            for (d, &[b, g, r, _]) in pixels.zip(src.as_chunks::<4>().0) {
+                *d = if swapped {
+                    [b, g, r, 255]
+                } else {
+                    [r, g, b, 255]
+                };
+            }
+            continue;
+        }
         for x in 0..width {
             let cx = i64::from(at.x) + x;
             if cx < 0 || cx >= i64::from(canvas.width) {
@@ -473,6 +570,35 @@ mod tests {
     #[test]
     fn built_with_optimization() {
         assert_ne!(env!("NYAW_OPT_LEVEL"), "0");
+    }
+
+    /// 不透明な画像を行ごとにまとめて並べ替える経路でも、左右と上下のはみ出しを切り落とし、画素の順を保つ。
+    #[test]
+    fn opaque_rows_are_clipped_on_both_sides() {
+        // 4×2 の画像の画素 n は [n, 100 + n, 200, 0]。
+        let bytes: Vec<u8> = (0..8).flat_map(|n| [n, 100 + n, 200, 0]).collect();
+        for swapped in [false, true] {
+            let mut c = canvas(2, 2);
+            let layout = Layout {
+                width: 4,
+                height: 2,
+                stride: 16,
+                offset: 0,
+                opaque: true,
+                swapped,
+                block: None,
+            };
+            blend_layout(&mut c, &bytes, layout, (-1, 1).into());
+            let pixel = |n: u8| {
+                if swapped {
+                    [n, 100 + n, 200, 255]
+                } else {
+                    [200, 100 + n, n, 255]
+                }
+            };
+            assert_eq!(c.rgba[..8], [0; 8]);
+            assert_eq!(c.rgba[8..], [pixel(1), pixel(2)].concat());
+        }
     }
 
     /// R, G, B, A の順の画素（ABGR8888 と XBGR8888）は、赤と青を入れ替えて RGBA にする。
