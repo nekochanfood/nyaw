@@ -135,8 +135,11 @@ echo "== emulator"
 export HOME=$work/home XDG_RUNTIME_DIR=$work/runtime
 install -d -m 700 "$HOME" "$XDG_RUNTIME_DIR"
 printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$HOME/.asoundrc"
-status=0
-xvfb-run -a timeout 30 "$nyaw" "${args[@]}" --novr > "$work/novr.log" 2>&1 || status=$?
+# 展開して実行する AppImage では、timeout が親プロセスの終了だけで戻る。nyaw の終了より先に仮想ディスプレイが
+# 閉じると nyaw がパニックするため、出力を cat に渡し、出力先を持つプロセスがすべて終わるまで待つ
+xvfb-run -a bash -c '{ timeout 30 "$@"; echo $? > "$0"; } 2>&1 | cat' "$work/status" "$nyaw" "${args[@]}" --novr \
+  > "$work/novr.log" 2>&1
+status=$(cat "$work/status")
 cat "$work/novr.log"
 [ "$status" = 124 ]
 # `! grep` は失敗しても errexit の対象にならないため、条件として判定する
