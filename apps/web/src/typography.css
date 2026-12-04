@@ -23,18 +23,22 @@
 }
 
 @layer base {
-  /* --font-sans は本文の書体。先頭の Inter は言語で共通で、後ろに言語の標準の書体を並べる */
+  /*
+    --font-sans は本文の書体。先頭は Adobe Fonts のヘルベチカ LT Pro（言語で共通。キットは VITE_ADOBE_FONTS_KIT_ID で渡し、
+    src/fonts.ts が読み込む）で、後ろに言語の標準の書体を並べる。キットがないときは後ろの書体になる
+  */
   [lang|="en"] {
     --font-sans:
-      Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      "helvetica-lt-pro", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+      sans-serif;
     line-break: auto;
     word-break: normal;
   }
 
   [lang|="ja"] {
     --font-sans:
-      Inter, "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP",
-      Meiryo, sans-serif;
+      "helvetica-lt-pro", "hiragino-kaku-gothic-pron", "Hiragino Kaku Gothic ProN", "Hiragino Sans",
+      "Noto Sans JP", "Noto Sans CJK JP", Meiryo, sans-serif;
     /* 禁則を厳しくする */
     line-break: strict;
     /* 文節の切れ目で折り返す（対応していないブラウザでは文字の単位） */

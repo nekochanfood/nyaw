@@ -6,3 +6,5 @@ src/tokens.css
 test-results/
 playwright-report/
 coverage/
+.env
+.env.local

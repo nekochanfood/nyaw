@@ -6,6 +6,7 @@ import iconDark from "@assets/logos/Logo_Mini_Dark.svg?url";
 import iconLight from "@assets/logos/Logo_Mini_Light.svg?url";
 import { bubbleTurnScript } from "@/bubbles/intro";
 import { defaultLocale, isLocale } from "@/i18n/config";
+import { adobeFontsLinks } from "@/fonts";
 import appCss from "@/styles.css?url";
 import { motionScript } from "@/motion/stage";
 import { themeScript } from "@/theme";
@@ -22,6 +23,7 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: appCss },
+      ...adobeFontsLinks(import.meta.env.VITE_ADOBE_FONTS_KIT_ID),
       {
         rel: "icon",
         href: iconLight,
