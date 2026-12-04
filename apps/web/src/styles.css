@@ -384,7 +384,28 @@
   }
 }
 
-/* 特徴のカルーセル（機能ページ、features/Highlights.tsx）で選んだスライドの説明。切り替わるたびに下から出す */
+/*
+  特徴のカルーセル（機能ページ、features/Highlights.tsx）。帯の左右の端まで見せるスライドを、左右の余白
+  （--corner-margin-x）の中で地の色へ溶かす。列の中の選んだスライドには掛からない。不透明度は .scroll-fade と同じく
+  緩急のカーブ（ease-in-out の正弦）で変える
+*/
+.highlights-fade {
+  --w: var(--corner-margin-x);
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    rgb(0 0 0 / 0.146) calc(var(--w) * 0.25),
+    rgb(0 0 0 / 0.5) calc(var(--w) * 0.5),
+    rgb(0 0 0 / 0.854) calc(var(--w) * 0.75),
+    #000 var(--w),
+    #000 calc(100% - var(--w)),
+    rgb(0 0 0 / 0.854) calc(100% - var(--w) * 0.75),
+    rgb(0 0 0 / 0.5) calc(100% - var(--w) * 0.5),
+    rgb(0 0 0 / 0.146) calc(100% - var(--w) * 0.25),
+    transparent 100%
+  );
+}
+/* 選んだスライドの説明。切り替わるたびに下から出す */
 .motion .highlights-text {
   animation: highlights-text var(--duration-slow) ease-out;
 }

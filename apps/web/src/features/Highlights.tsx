@@ -26,9 +26,9 @@ const gapOffset = "-ml-6 md:-ml-8";
 /**
  * 機能ページの特徴のカルーセル。見出しの下に、特徴の絵（16:9）を横に並べ、選んだものを列の左端に止める。最後のほうの
  * スライドは、右に空きを出さず、最後のスライドを列の右端にくっつける。スワイプ、ドラッグ、タッチパッドの横のスワイプは
- * Embla Carousel が受け持ち、スライドごとにぴったり止める（途中で止めず、飛ばさない）。列の外へはみ出したスライドは、
- * 絵と同じ角丸の枠で切り取る。アイコン、題名、説明は絵の下の左に 1 組だけ置き、選んだスライドのものに替える。キーボード
- * では見出しの横の前後のボタンで動かす
+ * Embla Carousel が受け持ち、スライドごとにぴったり止める（途中で止めず、飛ばさない）。列の外のスライドも帯の左右の端まで
+ * 見せ、端は地の色へ溶かす（styles.css の .highlights-fade）。選んでいないスライドは薄くし、押すと選ぶ。アイコン、題名、説明は絵の下の左に
+ * 1 組だけ置き、選んだスライドのものに替える。キーボードでは見出しの横の前後のボタンで動かす
  */
 export function Highlights() {
   const t = useT("features");
@@ -55,6 +55,8 @@ export function Highlights() {
   // 動きを減らす設定では、滑らせずに切り替える
   const prev = useCallback(() => api?.scrollPrev(reducedMotion()), [api]);
   const next = useCallback(() => api?.scrollNext(reducedMotion()), [api]);
+  // ドラッグの終わりの押し上げは、Embla が押したことにしない
+  const pick = (i: number) => api?.scrollTo(i, reducedMotion());
 
   return (
     <section aria-labelledby="highlights" aria-roledescription="carousel">
@@ -83,33 +85,49 @@ export function Highlights() {
           </button>
         </div>
       </div>
-      <div className="mt-10 md:mt-14">
-        {/* ponytail: 絵はまだ仮なので読み上げない。絵を入れたら、それぞれに代わりの文を付けて読ませる */}
-        <div ref={viewport} aria-hidden className="overflow-hidden rounded-(--radius-xl)">
+      {/*
+        並びは列の幅で止め、はみ出した分は帯の左右の端（説明の左右の余白の外側）まで見せる。押せる所も端まで広がる
+        ponytail: 絵はまだ仮なので読み上げない。絵を入れたら、それぞれに代わりの文を付けて読ませる
+      */}
+      <div
+        aria-hidden
+        className="highlights-fade mt-10 -mx-(--corner-margin-x) overflow-hidden px-(--corner-margin-x) md:mt-14"
+      >
+        <div ref={viewport}>
           <ul className={`flex touch-pan-y ${gapOffset}`}>
             {Array.from({ length: SLIDES }, (_, i) => (
               <li key={i} className={`min-w-0 shrink-0 grow-0 ${slideWidth}`}>
-                {/* 絵のプレースホルダー */}
-                <div className="aspect-video rounded-(--radius-xl) bg-card" />
+                {/* 絵のプレースホルダー。キーボードでは前後のボタンで選ぶので、フォーカスは受けない */}
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={t("highlight_title", { n: i + 1 })}
+                  onClick={() => pick(i)}
+                  className={cx(
+                    "block aspect-video w-full rounded-(--radius-xl) bg-card transition-opacity duration-(--duration-slow)",
+                    // 選んでいないスライドは薄くして目立たせない
+                    i !== selected && "cursor-pointer opacity-40 hover:opacity-60",
+                  )}
+                />
               </li>
             ))}
           </ul>
         </div>
-        {/* 選んだスライドの説明。切り替わったら読み上げる。幅はスライドの並びと同じ組で測る */}
-        <div aria-live="polite" className={gapOffset}>
-          <div key={selected} className={`highlights-text ${slideWidth}`}>
-            {/* アイコンと文章の大きさは信条の段落（ミッションなど）とそろえる */}
-            <StarIcon
-              aria-hidden
-              weight="fill"
-              viewBox="16 16 224 216"
-              className={cx(decorIconClass, "mt-10 aspect-28/27 md:mt-12")}
-            />
-            <h3 className="mt-5 text-2xl leading-tight font-bold tracking-tight md:text-3xl">
-              {t("highlight_title", { n: selected + 1 })}
-            </h3>
-            <p className={cx("mt-4", sectionBodyClass)}>{t("highlight_body")}</p>
-          </div>
+      </div>
+      {/* 選んだスライドの説明。切り替わったら読み上げる。幅はスライドの並びと同じ組で測る */}
+      <div aria-live="polite" className={gapOffset}>
+        <div key={selected} className={`highlights-text ${slideWidth}`}>
+          {/* アイコンと文章の大きさは信条の段落（ミッションなど）とそろえる */}
+          <StarIcon
+            aria-hidden
+            weight="fill"
+            viewBox="16 16 224 216"
+            className={cx(decorIconClass, "mt-10 aspect-28/27 md:mt-12")}
+          />
+          <h3 className="mt-5 text-2xl leading-tight font-bold tracking-tight md:text-3xl">
+            {t("highlight_title", { n: selected + 1 })}
+          </h3>
+          <p className={cx("mt-4", sectionBodyClass)}>{t("highlight_body")}</p>
         </div>
       </div>
     </section>
