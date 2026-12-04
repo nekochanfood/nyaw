@@ -180,11 +180,13 @@ pub fn main() {
         let (card, branded) = (Theme::of(mode).card, Theme::branded(mode).background);
         let start = share(get("1-logo"), card);
         assert!(start > 0.5, "{mode:?}: starts in the normal card ({start})");
-        // The circle may still be reaching the corners at "2-bubbles" (a slow GPU is behind the clock).
+        // The circle starts when the logo has loaded and the readback is a frame or more behind the clock, so at
+        // "2-bubbles" a slow GPU may still be far from the corners. Only the circle having started is required here;
+        // every later shot has to be fully branded (below).
         let kept = share(get("2-bubbles"), branded);
         assert!(
-            kept > 0.25,
-            "2-bubbles: the branded background is there ({kept})"
+            kept > 0.01,
+            "{mode:?} 2-bubbles: the branded background has started ({kept})"
         );
         for name in [
             "3-hidden",
