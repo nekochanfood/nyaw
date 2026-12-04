@@ -101,13 +101,13 @@ function FeaturesPage() {
               id="mission"
               className="mt-3 text-3xl leading-tight font-bold tracking-tight md:text-4xl xl:text-5xl"
             >
-              {/* 折り返すなら読点の後で。句ごとにまとめ、句の中では折り返さない */}
+              {/* 読点の後で必ず改行する（「Any environment,」と「one client.」の 2 行） */}
               {t("mission_heading")
                 .split(/(?<=[,、])\s*/)
                 .map((phrase, i) => (
                   <Fragment key={i}>
-                    {i > 0 && " "}
-                    <span className="inline-block">{phrase}</span>
+                    {i > 0 && <br />}
+                    {phrase}
                   </Fragment>
                 ))}
             </h2>
