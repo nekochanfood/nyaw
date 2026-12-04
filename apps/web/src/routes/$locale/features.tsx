@@ -4,6 +4,7 @@ import { animate } from "animejs";
 import { Fragment, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { DashboardStage } from "@/features/DashboardStage";
+import { Highlights } from "@/features/Highlights";
 import { clearHandoff, ease, MORPH_MS, peekHandoff } from "@/features/handoff";
 import { Platforms } from "@/features/Platforms";
 import { translate, useLocale, useT } from "@/i18n/index";
@@ -95,11 +96,15 @@ function FeaturesPage() {
           </a>
         </div>
       </section>
-      {/* 説明。最初の画面の下の見出しと同じ左右の余白で始める。跳んだときに上の帯に隠れないよう、帯の分だけ空ける */}
+      {/*
+        説明。特徴のカルーセルと、信条の段落（ミッション、ビジョン、サポート）。最初の画面の下の見出しと同じ左右の余白で
+        始める。跳んだときに上の帯に隠れないよう、帯の分だけ空ける
+      */}
       <div
         id="details"
         className="flex scroll-mt-(--frame-top) flex-col gap-24 px-(--corner-margin-x) py-24 md:gap-32 md:py-32"
       >
+        <Highlights />
         <Statement
           id="mission"
           label={t("mission_label")}

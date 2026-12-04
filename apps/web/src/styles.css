@@ -385,6 +385,35 @@
 }
 
 /*
+  特徴のカルーセル（機能ページ、features/Highlights.tsx）の両端を地の色へ溶かす。右端は覗かせた次のスライドを、左端は
+  一段右から始める列の手前の余白（--highlights-indent）に流れた前のスライドを消す。不透明度は .scroll-fade と同じく
+  緩急のカーブ（ease-in-out の正弦）で変える
+*/
+.highlights-fade {
+  --highlights-indent: 0px;
+  --highlights-fade: 6rem;
+  mask-image: linear-gradient(
+    to right,
+    rgb(0 0 0 / 0) 0,
+    rgb(0 0 0 / 0.146) calc(var(--highlights-indent) * 0.25),
+    rgb(0 0 0 / 0.5) calc(var(--highlights-indent) * 0.5),
+    rgb(0 0 0 / 0.854) calc(var(--highlights-indent) * 0.75),
+    #000 var(--highlights-indent),
+    #000 calc(100% - var(--highlights-fade)),
+    rgb(0 0 0 / 0.854) calc(100% - var(--highlights-fade) * 0.75),
+    rgb(0 0 0 / 0.5) calc(100% - var(--highlights-fade) * 0.5),
+    rgb(0 0 0 / 0.146) calc(100% - var(--highlights-fade) * 0.25),
+    rgb(0 0 0 / 0) 100%
+  );
+}
+@media (width >= 64rem) {
+  .highlights-fade {
+    --highlights-indent: 16%;
+    --highlights-fade: 12rem;
+  }
+}
+
+/*
   下へ読み進められることを示すアイコン（機能ページ）。下へだけ動く。上から降りてきて、下へ抜けながら消え、また上から
   次が降りてくる。動きを減らす設定では止める
 */
