@@ -73,8 +73,24 @@ pub fn get(lang: Lang, key: &str) -> Option<&'static str> {
     table(lang).get(key).copied()
 }
 
+#[cfg(feature = "test-support")]
+fn overrides() -> &'static std::sync::RwLock<HashMap<String, &'static str>> {
+    static OVERRIDES: OnceLock<std::sync::RwLock<HashMap<String, &'static str>>> = OnceLock::new();
+    OVERRIDES.get_or_init(Default::default)
+}
+
+/// どの言語でも `key` を `text` として返す（テスト用。次に描き直したときから反映される）。
+#[cfg(feature = "test-support")]
+pub fn set_override(key: &str, text: &'static str) {
+    overrides().write().unwrap().insert(key.to_owned(), text);
+}
+
 /// `lang` で `key` を参照する。存在しなければ翻訳の元の言語にフォールバックし、それも存在しなければキーそのものを返す。
 pub fn translate(lang: Lang, key: &str) -> SharedString {
+    #[cfg(feature = "test-support")]
+    if let Some(text) = overrides().read().unwrap().get(key) {
+        return SharedString::new_static(text);
+    }
     match get(lang, key).or_else(|| get(Lang::SOURCE, key)) {
         Some(s) => SharedString::new_static(s),
         None => SharedString::from(key.to_owned()),

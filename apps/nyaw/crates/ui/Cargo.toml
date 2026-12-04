@@ -29,8 +29,9 @@ wrist.workspace = true
 setup.workspace = true
 dashboard.workspace = true
 toast.workspace = true
-# ウェブサイト用のキャプチャ（tests/gpu/site.rs）が PNG で書き出す
+# ウェブサイト用のキャプチャ（tests/gpu/site.rs）が PNG で書き出し、練習用のウィンドウのタイトルを差し替える
 png = "0.18"
+i18n = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 # ウェブサイト用のキャプチャがパネルを高い密度で描画する（tests/gpu/site.rs）

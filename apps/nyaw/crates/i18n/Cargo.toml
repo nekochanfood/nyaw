@@ -12,5 +12,9 @@ gpui = { workspace = true, features = ["test-support"] }
 languages.workspace = true
 toml = "0.9"
 
+[features]
+# テストが文言を差し替える（`set_override`）。ウェブサイト用のキャプチャ（ui の tests/gpu/site.rs）が使う
+test-support = []
+
 [build-dependencies]
 serde_json = "1"

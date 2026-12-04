@@ -204,6 +204,8 @@ fn scenario(emu: &common::Emu, remote: &Sender<ui::Remote>, quads: &Quads) {
             .map(|(id, _)| *id)
             .collect();
         if moment == "mirroring" {
+            // サイトでは、はめた画面を nyaw そのものとして見せる（ナビゲーションバーのタイトル）。
+            i18n::set_override("tutorial.practice_title", "nyaw");
             point_mirroring(emu, quads);
         }
         // 次の見た目と必ず違う状態にしてから切り替え、すべてのパネルを描き直させる。
