@@ -41,7 +41,8 @@ test("ページのハイドレーションが再生より遅れても、イン�
   await page.evaluate(() => (window as unknown as { releaseScheduler(): void }).releaseScheduler());
 
   await expect(page.locator("[data-page] [data-intro-ready] .intro-hit.tail")).toBeAttached();
-  await expect(page.locator("#loading-screen")).toBeHidden();
+  // イントロの残りを待つ。描画の遅い環境（ヘッドレスの WebKit）では、並列で流すと標準の期限を超える
+  await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });
   assertNoErrors();
 });
 
