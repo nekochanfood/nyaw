@@ -137,6 +137,8 @@ install -d -m 700 "$HOME" "$XDG_RUNTIME_DIR"
 printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$HOME/.asoundrc"
 # 展開して実行する AppImage では、timeout が親プロセスの終了だけで戻る。nyaw の終了より先に仮想ディスプレイが
 # 閉じると nyaw がパニックするため、出力を cat に渡し、出力先を持つプロセスがすべて終わるまで待つ
+# 引用符の中の変数は、内側の bash が展開する
+# shellcheck disable=SC2016
 xvfb-run -a bash -c '{ timeout 30 "$@"; echo $? > "$0"; } 2>&1 | cat' "$work/status" "$nyaw" "${args[@]}" --novr \
   > "$work/novr.log" 2>&1
 status=$(cat "$work/status")
