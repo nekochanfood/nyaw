@@ -55,7 +55,7 @@ fn apps_are_closed_before_nyaw_quits() {
     let started = Instant::now();
     desktop::shutdown_embedded_apps();
     assert!(started.elapsed() < Duration::from_secs(1));
-    desktop::embedded_display().expect("start the compositor");
+    let socket = desktop::embedded_display().expect("start the compositor");
 
     for id in ["closes", "stubborn", "sleeper"] {
         desktop::launch(id).expect(id);
@@ -85,6 +85,8 @@ fn apps_are_closed_before_nyaw_quits() {
     wait_apps(|apps| apps.len() == 2);
     assert!(!processes(&["sleep", SLEEP]).is_empty());
     desktop::shutdown_embedded_apps();
+    // xwayland-satellite（導入されていれば）も、コンポジタより先に終了する。
+    assert_eq!(satellites(&socket), Vec::<u32>::new());
     assert_eq!(desktop::embedded_apps(), []);
     assert_eq!(processes(&["sleep", SLEEP]), Vec::<u32>::new());
     assert_eq!(
@@ -111,6 +113,24 @@ fn wait_apps(done: impl Fn(&[EmbeddedApp]) -> bool) -> Vec<EmbeddedApp> {
         assert!(Instant::now() < deadline, "timed out: {apps:?}");
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// 表示先が `socket` の、生きている xwayland-satellite。
+fn satellites(socket: &str) -> Vec<u32> {
+    let display = format!("WAYLAND_DISPLAY={socket}");
+    fs::read_dir("/proc")
+        .unwrap()
+        .flatten()
+        .filter_map(|entry| {
+            let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+            // `comm` は 15 文字に切られる。
+            let comm = fs::read_to_string(entry.path().join("comm")).ok()?;
+            let environ = fs::read(entry.path().join("environ")).ok()?;
+            (comm.trim() == "xwayland-satell"
+                && environ.split(|&b| b == 0).any(|v| v == display.as_bytes()))
+            .then_some(pid)
+        })
+        .collect()
 }
 
 /// 引数の末尾が `tail` の、生きているプロセス。

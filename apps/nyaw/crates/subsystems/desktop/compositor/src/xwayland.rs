@@ -6,6 +6,8 @@ use super::*;
 
 /// xwayland-satellite が動いている間だけ真。
 pub(super) static XWAYLAND_RUNNING: AtomicBool = AtomicBool::new(false);
+/// nyaw が終了するために xwayland-satellite を止めている（終了を異常として記録しない）。
+pub(super) static STOPPING: AtomicBool = AtomicBool::new(false);
 
 /// X11 のアプリ向けに、xwayland-satellite をコンポジタのクライアントとして始める。Xwayland は、最初の X11 の
 /// アプリが接続したときに xwayland-satellite が始める。導入されていなければ、X11 のアプリは使えない。
@@ -46,11 +48,15 @@ pub(super) fn start_xwayland(socket: &str) -> Option<String> {
                     let status = child.wait();
                     // 終了した X のディスプレイを、以後に起動するアプリへ渡さない。
                     XWAYLAND_RUNNING.store(false, Ordering::Release);
-                    logger::warn!(
-                        "xwayland-satellite exited",
-                        display = name,
-                        status = format!("{status:?}")
-                    );
+                    if STOPPING.load(Ordering::Acquire) {
+                        logger::info!("stopped xwayland-satellite", display = name);
+                    } else {
+                        logger::warn!(
+                            "xwayland-satellite exited",
+                            display = name,
+                            status = format!("{status:?}")
+                        );
+                    }
                 });
             if reaper.is_err() {
                 XWAYLAND_RUNNING.store(false, Ordering::Release);

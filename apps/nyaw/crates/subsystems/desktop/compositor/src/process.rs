@@ -13,14 +13,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rustix::process::{Pid, Signal, getpgid, kill_process};
+use rustix::process::{Pid, Signal, getpgid, kill_process, kill_process_group};
 
 use super::*;
 
 /// 起動したアプリのプロセスグループ（先頭のプロセスの ID）と、起動に使った名前。
 static LAUNCHED: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
-/// xwayland-satellite のプロセス ID。X11 のアプリのウィンドウはこのプロセスのクライアントになるので、終了の対象に
-/// しない（終了させると、すべての X11 のアプリが表示先を失う）。
+/// xwayland-satellite のプロセス ID。X11 のアプリのウィンドウはこのプロセスのクライアントになるので、アプリとしては
+/// 終了させない（終了させると、すべての X11 のアプリが表示先を失う）。[`shutdown`] が最後に止める。
 pub(super) static SATELLITE: AtomicU32 = AtomicU32::new(0);
 
 /// アプリを自分のプロセスグループで起動し、終了させる対象として記録する。`label` は [`launched`] で返す名前。
@@ -98,13 +98,19 @@ fn process(pid: u32) -> Option<Pid> {
         .flatten()
 }
 
-/// nyaw が終了する前に、コンポジタに依存するアプリを終了させる。まず全ウィンドウを閉じるようアプリに頼んで
-/// `close_wait` まで待ち、残ったプロセスには SIGTERM を送って `term_wait` まで待つ。強制終了はしない。呼び出し元の
-/// スレッドを止める。
+/// nyaw が終了する前に、コンポジタに依存するアプリを終了させ、続けて xwayland-satellite を止める。アプリは、まず全
+/// ウィンドウを閉じるよう頼んで `close_wait` まで待ち、残ったプロセスには SIGTERM を送って `term_wait` まで待つ。
+/// 強制終了はしない。呼び出し元のスレッドを止める。
 pub fn shutdown(close_wait: Duration, term_wait: Duration) {
     if running().is_none() {
         return;
     }
+    close_apps(close_wait, term_wait);
+    // X11 のアプリは satellite を表示先にしているので、アプリの後に止める。
+    stop_satellite();
+}
+
+fn close_apps(close_wait: Duration, term_wait: Duration) {
     let gone = || windows().is_empty() && dependents().is_empty();
     if gone() {
         return;
@@ -122,6 +128,28 @@ pub fn shutdown(close_wait: Duration, term_wait: Duration) {
     terminate(&rest, false);
     if !wait_until(term_wait, gone) {
         logger::warn!("some apps are still running", pids = ?dependents());
+    }
+}
+
+/// xwayland-satellite の終了を待つ時間。
+const SATELLITE_WAIT: Duration = Duration::from_secs(2);
+
+/// xwayland-satellite を、Xwayland を含むプロセスグループごと終了させる。コンポジタの接続が先に切れると、satellite は
+/// パニックする。Xwayland は SIGTERM を受けると、X のソケットとロックファイルを消して終わる。
+fn stop_satellite() {
+    if !xwayland::XWAYLAND_RUNNING.load(Ordering::Acquire) {
+        return;
+    }
+    let Some(group) = process(SATELLITE.load(Ordering::Relaxed)) else {
+        return;
+    };
+    xwayland::STOPPING.store(true, Ordering::Release);
+    // すでに終了していれば失敗するだけである。
+    let _ = kill_process_group(group, Signal::TERM);
+    if !wait_until(SATELLITE_WAIT, || {
+        !xwayland::XWAYLAND_RUNNING.load(Ordering::Acquire)
+    }) {
+        logger::warn!("xwayland-satellite is still running");
     }
 }
 
