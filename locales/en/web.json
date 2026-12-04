@@ -36,7 +36,10 @@
     "vision_label": "Vision",
     "vision_heading": "Any environment, one application.",
     "vision_body": "Our reason for developing nyaw is to provide an overlay application free from the limits of operating systems, runtimes, and window managers, and to advance the freedom to use any environment for comfortable PC VR.",
-    "platforms": "Supported environments"
+    "platforms": "Supported environments",
+    "support_label": "Support",
+    "support_heading": "Placeholder heading, second line.",
+    "support_body": "Placeholder text. This paragraph will describe support for nyaw. Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua."
   },
   "footer": {
     "licence": "Licensed under MPL-2.0",

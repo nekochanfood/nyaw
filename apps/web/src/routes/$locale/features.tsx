@@ -1,4 +1,4 @@
-import { ArrowDownIcon, HandshakeIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, HandshakeIcon, HeartIcon } from "@phosphor-icons/react";
 import { createFileRoute } from "@tanstack/react-router";
 import { animate } from "animejs";
 import { Fragment, type ReactNode, useLayoutEffect, useRef, useState } from "react";
@@ -6,10 +6,12 @@ import { Fragment, type ReactNode, useLayoutEffect, useRef, useState } from "rea
 import { DashboardStage } from "@/features/DashboardStage";
 import { clearHandoff, ease, MORPH_MS, peekHandoff } from "@/features/handoff";
 import { Platforms } from "@/features/Platforms";
-import { translate, useT } from "@/i18n/index";
+import { translate, useLocale, useT } from "@/i18n/index";
 import { pageVisible } from "@/layout/IntroLogo";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { pageTitle, seo } from "@/seo";
+import { ButtonLink } from "@/ui/Button";
+import { cx } from "@/ui/variants";
 
 export const Route = createFileRoute("/$locale/features")({
   head: ({ match }) => {
@@ -29,6 +31,12 @@ export const Route = createFileRoute("/$locale/features")({
 const RISE_MS = 600;
 
 /**
+ * 説明の段落の飾りのアイコン。ビジョンのロゴ（Platforms）と同じ高さと色にする。Phosphor のアイコンは 256 の枠に余白を
+ * 持つので、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で決める
+ */
+const asideIconClass = "block h-6 w-auto text-neutral-text-low md:h-8";
+
+/**
  * 機能のページ。最初の画面は、帯と同じ色の地の前に three.js で組んだダッシュボード（DashboardStage）を置き、下に
  * 「これが nyaw です。」と、その下の説明へ移るボタンを置く。余白はランディングページの下の見出しとボタンと同じ
  * （--corner-margin-x、-y）。ランディングページから移ってきたときは、本文のカードがパネルに変わり、それが落ち着く頃に
@@ -36,6 +44,8 @@ const RISE_MS = 600;
  */
 function FeaturesPage() {
   const t = useT("features");
+  const nav = useT("nav");
+  const locale = useLocale();
   // ランディングページからの受け渡し。描き直しても同じものを使う
   const [handoff] = useState(peekHandoff);
   useLayoutEffect(clearHandoff, []);
@@ -96,13 +106,12 @@ function FeaturesPage() {
           label={t("mission_label")}
           heading={t("mission_heading")}
           body={t("mission_body")}
-          // 飾り。ビジョンのロゴと同じ高さと色にする（描く範囲を形に合わせる）
           aside={
             <HandshakeIcon
               aria-hidden
               weight="fill"
               viewBox="0 48 256 176"
-              className="block aspect-16/11 h-6 w-auto text-neutral-text-low md:h-8"
+              className={cx(asideIconClass, "aspect-16/11")}
             />
           }
         />
@@ -114,14 +123,34 @@ function FeaturesPage() {
           // 動く OS のロゴ
           aside={<Platforms label={t("platforms")} />}
         />
+        <Statement
+          id="support"
+          label={t("support_label")}
+          heading={t("support_heading")}
+          body={t("support_body")}
+          aside={
+            <HeartIcon
+              aria-hidden
+              weight="fill"
+              viewBox="16 40 224 192"
+              className={cx(asideIconClass, "aspect-7/6")}
+            />
+          }
+          action={
+            <ButtonLink to="/$locale/support" params={{ locale }} variant="tonal" size="md">
+              {nav("support")}
+            </ButtonLink>
+          }
+        />
       </div>
     </>
   );
 }
 
 /**
- * 説明の段落（ミッション、ビジョン）。小見出し、見出し、文章。幅に余裕があれば、文章を右の列に置き、見出しの下端から
- * 1 段下げて始める。aside は文章の上の枠に、見出しの下端とそろえて置く（狭い画面では見出しと文章の間）
+ * 説明の段落（ミッション、ビジョン、サポート）。小見出し、見出し、文章。幅に余裕があれば、文章を右の列に置き、見出しの
+ * 下端から 1 段下げて始める。aside は文章の上の枠に、見出しの下端とそろえて置く（狭い画面では見出しと文章の間）。
+ * action は見出しの下に置く（幅に余裕があれば、文章の左に、文章の 1 行目とそろえる）
  */
 function Statement({
   id,
@@ -129,12 +158,14 @@ function Statement({
   heading,
   body,
   aside,
+  action,
 }: {
   id: string;
   label: string;
   heading: string;
   body: string;
   aside?: ReactNode;
+  action?: ReactNode;
 }) {
   return (
     <section aria-labelledby={id} className="grid gap-x-16 gap-y-6 lg:grid-cols-2">
@@ -153,6 +184,7 @@ function Statement({
           ))}
         </h2>
       </div>
+      {action && <div className="lg:col-start-1 lg:row-start-2 lg:self-start">{action}</div>}
       {aside && <div className="lg:col-start-2 lg:row-start-1 lg:self-end">{aside}</div>}
       <p className="text-base leading-8 text-pretty text-neutral-text-low md:text-lg md:leading-9 lg:col-start-2 lg:row-start-2">
         {body}

@@ -36,7 +36,10 @@
     "vision_label": "Vision",
     "vision_heading": "Any environment, one application.",
     "vision_body": "私たちが nyaw を開発する意味は、オペレーティングシステムやランタイム、ウィンドウマネージャーに制限されない自由なオーバーレイアプリケーションを提供し、快適な PCVR における環境の自由を推進することにあります。",
-    "platforms": "対応する環境"
+    "platforms": "対応する環境",
+    "support_label": "Support",
+    "support_heading": "Placeholder heading, second line.",
+    "support_body": "ここには仮の文章が入ります。サポートについて説明する段落です。文章の長さや折り返しを確かめるための仮の文章です。"
   },
   "footer": {
     "licence": "MPL-2.0 ライセンス",
