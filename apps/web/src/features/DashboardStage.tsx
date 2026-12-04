@@ -65,12 +65,21 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
   useLayoutEffect(() => {
     const el = host.current!;
     const panel = document.createElement("div");
-    const renderer = new CSS3DRenderer();
-    // 移ってきた直後のパネルは、カードの大きさのまま舞台の外へはみ出す（はみ出した分は本文のカードが切る）
-    renderer.domElement.style.overflow = "visible";
-    el.append(renderer.domElement);
+    // バーとナビゲーションバー、パネルの順に別々に描いて重ねる。場面ではバーとナビゲーションバーのほうが少し手前に
+    // あり、同じ 3D の中で描くと、カードの大きさから動き出したパネルに重なったとき、パネルの前に出てしまう
+    const [plates, front] = [0, 0].map(() => {
+      const renderer = new CSS3DRenderer();
+      // 移ってきた直後のパネルは、カードの大きさのまま舞台の外へはみ出す（はみ出した分は本文のカードが切る）
+      Object.assign(renderer.domElement.style, {
+        position: "absolute",
+        inset: "0",
+        overflow: "visible",
+      });
+      el.append(renderer.domElement);
+      return renderer;
+    });
     const camera = new OrthographicCamera(-1, 1, 1, -1, 1, DISTANCE * 2);
-    const world = new World();
+    const [world, panelWorld] = [new World(), new World()];
     const panelObject = new CSS3DObject(panel);
     panel.className = "overflow-hidden";
     panel.style.pointerEvents = "none";
@@ -84,7 +93,8 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
       img.alt = "";
       return new CSS3DObject(img);
     });
-    world.add(panelObject, bar, nav);
+    world.add(bar, nav);
+    panelWorld.add(panelObject);
 
     const begin = performance.now();
     const animated = handoff !== null && !reducedMotion();
@@ -93,7 +103,7 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
       const { panel: to } = latest.current;
       const box = el.getBoundingClientRect();
       if (box.width === 0 || box.height === 0) return;
-      renderer.setSize(box.width, box.height);
+      for (const renderer of [plates, front]) renderer.setSize(box.width, box.height);
       // 1px あたりの長さ（mm）。平行投影なので、奥行きによらない
       const k0 = aim(camera, latest.current, box.width, box.height);
 
@@ -141,7 +151,8 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
           opacity: `${u}`,
         });
       }
-      renderer.render(world, camera);
+      plates.render(world, camera);
+      front.render(panelWorld, camera);
     };
 
     let frame = 0;
@@ -159,7 +170,7 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
-      renderer.domElement.remove();
+      for (const renderer of [plates, front]) renderer.domElement.remove();
       redraw.current = () => {};
     };
   }, [handoff]);
