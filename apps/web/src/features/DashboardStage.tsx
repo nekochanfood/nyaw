@@ -176,7 +176,8 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
   }, [handoff]);
 
   return (
-    <div ref={host} aria-hidden className="pointer-events-none absolute inset-0">
+    // 横は舞台で切る（three.js の要素の箱は舞台より広い。機能ページの本文のカードは横を切らない）
+    <div ref={host} aria-hidden className="pointer-events-none absolute inset-0 overflow-x-clip">
       {panel && createPortal(<LandingFace handoff={handoff} />, panel)}
     </div>
   );

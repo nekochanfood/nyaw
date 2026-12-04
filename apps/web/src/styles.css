@@ -298,6 +298,11 @@
     background-color: transparent;
     color: var(--neutral-text);
     overflow-wrap: anywhere;
+    /*
+      画面の幅いっぱいに広げた要素（機能ページの特徴のカルーセル。幅は 100vw）が、縦のスクロールバーの分だけはみ出して
+      横にスクロールできるようにならないよう、横は切る（clip はスクロールの箱を作らないので、sticky は効いたまま）
+    */
+    overflow-x: clip;
   }
 
   ::selection {
@@ -385,9 +390,8 @@
 }
 
 /*
-  特徴のカルーセル（機能ページ、features/Highlights.tsx）。帯の左右の端まで見せるスライドを、左右の余白
-  （--corner-margin-x）の中で地の色へ溶かす。列の中の選んだスライドには掛からない。不透明度は .scroll-fade と同じく
-  緩急のカーブ（ease-in-out の正弦）で変える
+  特徴のカルーセル（機能ページ、features/Highlights.tsx）。画面の左右の端まで見せるスライドを、端から
+  --corner-margin-x の幅で地の色へ溶かす。不透明度は .scroll-fade と同じく緩急のカーブ（ease-in-out の正弦）で変える
 */
 .highlights-fade {
   --w: var(--corner-margin-x);

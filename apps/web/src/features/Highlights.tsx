@@ -26,7 +26,7 @@ const gapOffset = "-ml-6 md:-ml-8";
 /**
  * 機能ページの特徴のカルーセル。見出しの下に、特徴の絵（16:9）を横に並べ、選んだものを列の左端に止める。最後のほうの
  * スライドは、右に空きを出さず、最後のスライドを列の右端にくっつける。スワイプ、ドラッグ、タッチパッドの横のスワイプは
- * Embla Carousel が受け持ち、スライドごとにぴったり止める（途中で止めず、飛ばさない）。列の外のスライドも帯の左右の端まで
+ * Embla Carousel が受け持ち、スライドごとにぴったり止める（途中で止めず、飛ばさない）。列の外のスライドも画面の左右の端まで
  * 見せ、端は地の色へ溶かす（styles.css の .highlights-fade）。選んでいないスライドは薄くし、押すと選ぶ。アイコン、題名、説明は絵の下の左に
  * 1 組だけ置き、選んだスライドのものに替える。キーボードでは見出しの横の前後のボタンで動かす
  */
@@ -86,12 +86,15 @@ export function Highlights() {
         </div>
       </div>
       {/*
-        並びは列の幅で止め、はみ出した分は帯の左右の端（説明の左右の余白の外側）まで見せる。押せる所も端まで広がる
+        並びは列の幅で止め、はみ出した分は画面の左右の端まで見せる。押せる所も端まで広がる。列は画面の中央にあるので、
+        列の幅（%）と画面の幅（vw）の差の半分だけ左右に広げる
         ponytail: 絵はまだ仮なので読み上げない。絵を入れたら、それぞれに代わりの文を付けて読ませる
       */}
+      {/* スライドは押せるが、ボタンの波紋は出さない */}
       <div
         aria-hidden
-        className="highlights-fade mt-10 -mx-(--corner-margin-x) overflow-hidden px-(--corner-margin-x) md:mt-14"
+        data-no-ripple
+        className="highlights-fade mt-10 ml-[calc(50%-50vw)] w-screen overflow-hidden px-[calc(50vw-50%)] md:mt-14"
       >
         <div ref={viewport}>
           <ul className={`flex touch-pan-y ${gapOffset}`}>

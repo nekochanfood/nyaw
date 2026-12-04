@@ -45,14 +45,15 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         高さは帯の内側の高さを下限にして、中身が収まらないときは縦に伸びる。下端だけを丸め、その先の帯の色にフッターが続く。
         上端の角は、画面に固定した
         帯（__root）が丸める。clip は hidden と違いスクロールの箱を作らないので、中の sticky が効いたまま角で切り取れる。
-        角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする
+        角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする。機能ページは地が帯と同じ色で角が見えないので、横は
+        切らない（特徴のカルーセルを画面の左右の端まで広げる）
       */}
       <div
         data-card
         data-brand={landing ? "" : undefined}
         className={cx(
-          "frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) [corner-shape:round]",
-          features ? "bg-frame" : "bg-card",
+          "frame-x relative isolate flex min-h-(--frame-height) flex-col rounded-b-(--frame-radius-base) [corner-shape:round]",
+          features ? "bg-frame overflow-y-clip" : "bg-card overflow-clip",
           landing && "brand-wipe",
         )}
       >
