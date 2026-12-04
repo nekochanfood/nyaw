@@ -5,7 +5,13 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useT } from "@/i18n/index";
 import { reducedMotion } from "@/motion/reducedMotion";
-import { buttonClass, cx, decorIconClass } from "@/ui/variants";
+import {
+  buttonClass,
+  cx,
+  decorIconClass,
+  sectionBodyClass,
+  sectionHeadingClass,
+} from "@/ui/variants";
 
 // ponytail: 中身はまだ仮。機能が決まったら、スライドごとに絵、アイコン、文言のキーを持たせる
 const SLIDES = 5;
@@ -53,10 +59,7 @@ export function Highlights() {
   return (
     <section aria-labelledby="highlights" aria-roledescription="carousel">
       <div className="flex items-end justify-between gap-6">
-        <h2
-          id="highlights"
-          className="text-3xl leading-tight font-bold tracking-tight md:text-4xl xl:text-5xl"
-        >
+        <h2 id="highlights" className={sectionHeadingClass}>
           {t("highlights_heading")}
         </h2>
         <div className="flex shrink-0 gap-2">
@@ -105,9 +108,7 @@ export function Highlights() {
             <h3 className="mt-5 text-2xl leading-tight font-bold tracking-tight md:text-3xl">
               {t("highlight_title", { n: selected + 1 })}
             </h3>
-            <p className="mt-4 text-base leading-8 text-pretty text-neutral-text-low md:text-lg md:leading-9">
-              {t("highlight_body")}
-            </p>
+            <p className={cx("mt-4", sectionBodyClass)}>{t("highlight_body")}</p>
           </div>
         </div>
       </div>

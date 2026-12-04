@@ -12,7 +12,7 @@ import { pageVisible } from "@/layout/IntroLogo";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { pageTitle, seo } from "@/seo";
 import { ButtonLink } from "@/ui/Button";
-import { cx, decorIconClass } from "@/ui/variants";
+import { cx, decorIconClass, sectionBodyClass, sectionHeadingClass } from "@/ui/variants";
 
 export const Route = createFileRoute("/$locale/features")({
   head: ({ match }) => {
@@ -169,10 +169,7 @@ function Statement({
     <section aria-labelledby={id} className="grid gap-x-16 gap-y-6 lg:grid-cols-2">
       <div>
         <p className="text-sm font-bold tracking-widest text-neutral-text-low uppercase">{label}</p>
-        <h2
-          id={id}
-          className="mt-3 text-3xl leading-tight font-bold tracking-tight md:text-4xl xl:text-5xl"
-        >
+        <h2 id={id} className={cx("mt-3", sectionHeadingClass)}>
           {/* 読点の後で必ず改行する（「A free & open application,」と「now and always.」の 2 行など） */}
           {heading.split(/(?<=[,、])\s*/).map((phrase, i) => (
             <Fragment key={i}>
@@ -184,9 +181,7 @@ function Statement({
       </div>
       {action && <div className="lg:col-start-1 lg:row-start-2 lg:self-start">{action}</div>}
       {aside && <div className="lg:col-start-2 lg:row-start-1 lg:self-end">{aside}</div>}
-      <p className="text-base leading-8 text-pretty text-neutral-text-low md:text-lg md:leading-9 lg:col-start-2 lg:row-start-2">
-        {body}
-      </p>
+      <p className={cx(sectionBodyClass, "lg:col-start-2 lg:row-start-2")}>{body}</p>
     </section>
   );
 }
