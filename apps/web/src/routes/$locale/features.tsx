@@ -111,7 +111,7 @@ function FeaturesPage() {
           label={t("vision_label")}
           heading={t("vision_heading")}
           body={t("vision_body")}
-          // 動く環境のロゴ
+          // 動く OS のロゴ
           aside={<Platforms label={t("platforms")} />}
         />
       </div>
@@ -144,7 +144,7 @@ function Statement({
           id={id}
           className="mt-3 text-3xl leading-tight font-bold tracking-tight md:text-4xl xl:text-5xl"
         >
-          {/* 読点の後で必ず改行する（「Any environment,」と「one application.」の 2 行） */}
+          {/* 読点の後で必ず改行する（「A free & open application,」と「now and always.」の 2 行など） */}
           {heading.split(/(?<=[,、])\s*/).map((phrase, i) => (
             <Fragment key={i}>
               {i > 0 && <br />}

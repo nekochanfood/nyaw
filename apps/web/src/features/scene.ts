@@ -40,15 +40,14 @@ const SHADOW_MM = 24;
 /** ナビゲーションバーの下端とバーの上端の隙間（mm。アプリの overlay の SLOT_GAP） */
 const GAP_MM = 20;
 
-interface Quad {
+/** scene.json の 1 枚。長さはメートル */
+interface Quad extends Pose {
   role: string;
   width: number;
   height: number;
-  position: [number, number, number];
-  orientation: [number, number, number, number];
 }
 
-const mm = (v: [number, number, number]) => v.map((x) => x * 1000) as [number, number, number];
+const mm = (v: Pose["position"]) => v.map((x) => x * 1000) as Pose["position"];
 
 /**
  * キャプチャの並び（scene.json）を舞台にする。パネルは下端をそろえたまま 3:2 に縦を縮める。ナビゲーションバーは
