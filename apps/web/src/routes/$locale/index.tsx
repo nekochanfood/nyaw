@@ -35,14 +35,16 @@ const useSupportedOS = () =>
 
 /**
  * 見出しとボタン（[data-landing-item]）を、後ろ（sm 以上では右）から順に、上から下へ、その後ろのグラデーション（[data-landing-fade]）を滑らかに出す。動きが始まるまでは styles.css の .motion が隠す。
- * 読み込み画面が内枠に収まって消える（pending が外れる）のと同じ時に、ロゴが置き場所へ移る動きと同じ時間（SLIDE_MS）と緩急で動かす。ページ全体のフェードイン（PageTransition）が始まるのは待つ。
+ * ページ全体のフェードイン（PageTransition）が始まってから、ロゴが置き場所へ移る動きと同じ時間（SLIDE_MS）と緩急で動かす。
+ * イントロから開いたときは、読み込み画面が本文のカードの形に縮む間に、写し（introGhosts.ts）が同じ時間で出して済ませるので、ここでは動かさない。
  * それより前だと、読み込み画面かページの透明な間に動いて、見えないうちに終わる
  */
 function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
   const loaded = useLoadingDone();
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!loaded || pending || !el || reducedMotion()) return;
+    // 写し（introGhosts.ts）が読み込み画面の上で出したときは、もう済んでいる
+    if (!loaded || pending || !el || reducedMotion() || "ghosted" in el.dataset) return;
     let cancelled = false;
     let timeline: ReturnType<typeof createTimeline> | undefined;
     void pageVisible(el).then(() => {
@@ -102,6 +104,7 @@ function Landing() {
       <IntroLogoSlot pending={pending} />
       <div
         ref={bottom}
+        data-landing-bottom
         className="isolate flex w-full flex-col items-center gap-8 sm:absolute sm:inset-x-0 sm:bottom-0 sm:flex-row sm:items-end sm:justify-between sm:gap-6 sm:px-(--corner-margin-x) sm:pb-(--corner-margin-y)"
       >
         {/* 後ろは、丸と色が紛れるので、カードの地の色へ溶かして丸を弱める（アプリのセットアップと同じ）。高さは、見出し（2 行）と上下の余白 */}

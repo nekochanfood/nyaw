@@ -8,7 +8,7 @@ export const SLIDE_MS = 800;
 /** 移り終えてから、ページのフェードインが終わるのを待つ上限（ms） */
 const SETTLE_LIMIT_MS = 2000;
 
-const easeInOutCubic = (u: number) => (u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2);
+export const easeInOutCubic = (u: number) => (u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2);
 
 /**
  * node を、今の位置から target の位置と大きさへ滑らかに移す。target はページのフェードインで動くので、毎フレーム測り直して追う。
@@ -20,8 +20,8 @@ export function slide(
   node: HTMLElement,
   target: HTMLElement,
   cancelled: () => boolean,
-  /** 移動の進み具合（0〜1）を毎フレーム受け取る */
-  onProgress: (k: number) => void,
+  /** 移動の進み具合（0〜1）と、動き出してからの時間（ms）を毎フレーム受け取る */
+  onProgress: (k: number, elapsed: number) => void,
 ) {
   const from = node.getBoundingClientRect();
   const page = target.closest<HTMLElement>("[data-page]");
@@ -44,8 +44,8 @@ export function slide(
       const sx = 1 + (to.width / from.width - 1) * k;
       const sy = 1 + (to.height / from.height - 1) * k;
       node.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
-      onProgress(k);
       const elapsed = now - begin;
+      onProgress(k, elapsed);
       const settled = elapsed >= SLIDE_MS && (!page || getComputedStyle(page).opacity === "1");
       if (cancelled() || settled || elapsed >= SLIDE_MS + SETTLE_LIMIT_MS) resolve();
       else requestAnimationFrame(tick);
