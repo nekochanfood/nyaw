@@ -331,7 +331,7 @@ fn shot(kit: &mut NoVrKit<Wrist>, name: &str) {
         frame.width, frame.height
     )
     .into_bytes();
-    for pixel in frame.rgba.chunks_exact(4) {
+    for pixel in frame.rgba.as_chunks::<4>().0 {
         ppm.extend_from_slice(&pixel[..3]);
     }
     std::fs::write(std::path::Path::new(&dir).join(format!("{name}.ppm")), ppm).unwrap();
