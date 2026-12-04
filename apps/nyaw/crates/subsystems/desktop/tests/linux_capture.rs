@@ -1,5 +1,6 @@
 //! Linux の実機の取り込みと入力注入（表示サーバーが要る。`cargo test -p desktop --test linux_capture -- --ignored --test-threads=1`）。
 //! X11 は rootful の Xwayland を別に起動して検証する（デスクトップに小さなウィンドウが一時的に開く）。
+//! `NYAW_X11_SERVER=xvfb` を付けると、Xwayland の代わりに Xvfb を使い、デスクトップを要らなくする。
 //! portal は確認画面で画面の共有を許可する操作が要る（復元のトークンが保存されていれば出ない）。
 #![cfg(target_os = "linux")]
 
@@ -64,7 +65,32 @@ fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
     frame.rgba().unwrap()[i..i + 4].try_into().unwrap()
 }
 
+/// 検証用の X サーバー。既定ではデスクトップに小さなウィンドウを開く rootful の Xwayland で、
+/// `NYAW_X11_SERVER=xvfb` なら表示を持たない Xvfb（CI 用）。
 struct Server(Child);
+impl Server {
+    fn start(display: &str) -> Self {
+        let xvfb = std::env::var("NYAW_X11_SERVER").is_ok_and(|v| v == "xvfb");
+        let mut command = if xvfb {
+            let mut c = Command::new("Xvfb");
+            c.args([
+                display,
+                "-screen",
+                "0",
+                "320x240x24",
+                "-noreset",
+                "-nolisten",
+                "tcp",
+            ]);
+            c
+        } else {
+            let mut c = Command::new("Xwayland");
+            c.args([display, "-geometry", "320x240", "-noreset"]);
+            c
+        };
+        Self(command.spawn().expect("X server (Xwayland or Xvfb)"))
+    }
+}
 impl Drop for Server {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -77,13 +103,8 @@ impl Drop for Server {
 #[ignore = "starts a rootful Xwayland on the desktop"]
 fn x11_captures_the_screen_and_clicks_through_xtest() {
     let display = ":57";
-    let _server = Server(
-        Command::new("Xwayland")
-            .args([display, "-geometry", "320x240", "-noreset"])
-            .spawn()
-            .expect("Xwayland"),
-    );
-    let (conn, screen) = until("Xwayland", Duration::from_secs(10), || {
+    let _server = Server::start(display);
+    let (conn, screen) = until("the X server", Duration::from_secs(10), || {
         x11rb::connect(Some(display)).ok()
     });
     // SAFETY: このテストは単独で実行する（--test-threads=1）。
@@ -346,13 +367,8 @@ fn typed(conn: &impl Connection, events: &[Event]) -> Vec<u32> {
 fn x11_types_keys_and_text_into_the_focused_window() {
     use os::keyboard::{Output, chord};
     let display = ":58";
-    let _server = Server(
-        Command::new("Xwayland")
-            .args([display, "-geometry", "320x240", "-noreset"])
-            .spawn()
-            .expect("Xwayland"),
-    );
-    let (conn, screen) = until("Xwayland", Duration::from_secs(10), || {
+    let _server = Server::start(display);
+    let (conn, screen) = until("the X server", Duration::from_secs(10), || {
         x11rb::connect(Some(display)).ok()
     });
     // SAFETY: このテストは単独で実行する（--test-threads=1）。

@@ -1,4 +1,5 @@
 use super::*;
+use crate::panels::HAND_SCALE;
 use crate::test_util::*;
 
 const GRAB: &[(&str, f32)] = &[("squeeze/value", 1.0)];
@@ -438,6 +439,56 @@ fn regrabbing_shows_the_ghost_again_without_a_new_picture() {
         ov.tick(&mut vr);
         assert_eq!(ov.dock_hint(Hand::Right), Some(DockHint::Pull));
     }
+}
+
+/// 手に持った画面を掴んでダッシュボードへ運ぶ間、はまる所と見本ははめた後の大きさ（等倍の空間）で決まる: 吸い付いた位置の
+/// まま、離すと見本どおりの大きさではまる。
+#[test]
+fn a_held_screen_previews_and_lands_at_its_dock_size() {
+    let (mut vr, mut ov) = docked(false);
+    let (slot, size) = (ov.panel(1).pose, ov.panel(1).size);
+    let ghost = ov
+        .add_panel(
+            &mut vr.backend,
+            "ghost",
+            Pose::IDENTITY,
+            Vec2::new(0.1, 0.1),
+            (8, 8),
+        )
+        .unwrap();
+    ov.set_pointer(&mut vr.backend, ghost, Hand::Right, Pointer::Dock);
+    ov.set_parent(&mut vr.backend, 1, None);
+    ov.attach_to_hand(&mut vr.backend, 1, Hand::Left);
+    // 左手は見えないので、画面は置いた所に留まる。はまる所の横に置き直す。
+    let away = Vec3::new(0.6f32.sin(), 0.0, -0.6f32.cos());
+    ov.set_pose(1, Pose::new(away, Quat::IDENTITY));
+    ov.tick(&mut vr);
+    controller(&mut vr, aim_at(away), GRAB);
+    ov.tick(&mut vr);
+    assert!(ov.grabbed(1));
+    pull_to(&mut vr, &mut ov, slot.position);
+    assert_eq!(ov.dock_hint(Hand::Right), Some(DockHint::Release));
+    // 掴んでいる間はまだ手の空間の大きさ。はまる所の中心は、はめた後の中心。
+    assert!(ov.panel(1).size.abs_diff_eq(size * HAND_SCALE, 1e-5));
+    let held = ov.panel(1).pose.position;
+    assert!(
+        held.abs_diff_eq(slot.position, 1e-3),
+        "{held} {}",
+        slot.position
+    );
+    // 見本ははめた後の面より大きい。
+    let (_, width, _) = ov.hands[&Hand::Right].ghost.at.unwrap();
+    assert!(width > size.x * 0.9, "{width} {size}");
+    release(&mut vr, &mut ov, slot.position);
+    assert!(ov.panel(1).parent.is_some());
+    assert!(ov.panel(1).attached.is_none());
+    assert!(
+        ov.panel(1).size.abs_diff_eq(size, 1e-5),
+        "{}",
+        ov.panel(1).size
+    );
+    let got = ov.panel(1).pose.position;
+    assert!(got.abs_diff_eq(slot.position, 1e-3), "{got}");
 }
 
 /// 動きを止めている間は、吸い付いても行き過ぎる動きを付けず、その場ではまる所へ移る。

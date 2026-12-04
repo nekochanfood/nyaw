@@ -139,8 +139,9 @@ pub fn main() {
             let step = format!("{:?}", setup::STEPS[i]).to_lowercase();
             let open = if languages { "-languages" } else { "" };
             let name = format!("setup-{i}-{step}{open}-");
-            // 展開した選択肢は「はじめる」（塗りの色）に重なるため、塗りの色が見えなくてよい。
-            let min = if languages { 0 } else { 100 };
+            // 1 枚目は、ロゴのイントロの間は「はじめる」（塗りの色）を隠す（イントロは `setup_intro` が確かめる）。
+            // 展開した選択肢も「はじめる」に重なるため、塗りの色が見えなくてよい。
+            let min = if languages || i == 0 { 0 } else { 100 };
             windows.push((name, page.into(), SETUP_PX.0, min));
         }
 

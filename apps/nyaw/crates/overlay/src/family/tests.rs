@@ -218,7 +218,7 @@ fn child_follows_its_parent() {
             .abs_diff_eq(Vec3::new(1.0, 2.0, -0.9), 1e-5)
     );
     // デバイスアタッチした親にも追従する。
-    ov.attach(0, Device::Hmd, at(0.0, 0.0, -1.0));
+    ov.attach(&mut vr.backend, 0, Device::Hmd, at(0.0, 0.0, -1.0));
     vr.backend.frame.hmd = at(3.0, 0.0, 0.0);
     ov.tick(&mut vr);
     assert!(
@@ -1000,7 +1000,7 @@ fn nav_bar_and_children_follow_the_device_their_root_rides_on() {
     assert_eq!(ov.panels[bar].follow, None);
     assert_eq!(ov.panels[1].follow, None);
     let device = Device::Controller(Hand::Right);
-    ov.attach(0, device.clone(), at(0.0, 0.2, -0.5));
+    ov.attach(&mut vr.backend, 0, device.clone(), at(0.0, 0.2, -0.5));
     let hand = Pose::new(Vec3::new(0.3, -0.2, -0.4), Quat::from_rotation_y(0.5));
     controller(&mut vr, hand, &[]);
     ov.tick(&mut vr);
@@ -1012,4 +1012,27 @@ fn nav_bar_and_children_follow_the_device_their_root_rides_on() {
         assert!(pose.position.abs_diff_eq(p.position, 1e-5), "{id}");
         assert!(pose.orientation.abs_diff_eq(p.orientation, 1e-5), "{id}");
     }
+}
+
+/// 手に持った画面をダッシュボードにはめるとき（逆に手へ持つときも）は、移動せずポータルで移る。
+#[test]
+fn docking_from_the_hand_goes_through_the_portal() {
+    let (mut vr, mut ov) = with_child(true);
+    ov.set_animated(&mut vr.backend, 1, true);
+    ov.submit(&mut vr.backend, 1, 1, 1, &[200, 100, 50, 255]);
+    ov.panels[1].opacity = 1.0;
+    ov.set_parent(&mut vr.backend, 1, None);
+    ov.attach_to_hand(&mut vr.backend, 1, Hand::Right);
+    assert!(ov.portals.contains_key(&1), "手へ持つときもポータル");
+    ov.portals.clear();
+    let slot = Parent {
+        panel: 0,
+        carry: true,
+        docked: true,
+        slot: Some(0.0),
+        ..Default::default()
+    };
+    ov.set_parent(&mut vr.backend, 1, Some(slot));
+    assert!(ov.portals.contains_key(&1));
+    assert!(!ov.glides.contains_key(&1));
 }
