@@ -31,8 +31,8 @@
     "heading": "これが nyaw です。",
     "more": "機能を見る",
     "mission_label": "Mission",
-    "mission_heading": "Any environment, one client.",
-    "mission_body": "ここには仮の文章が入ります。nyaw がなぜあるのか、何を目指しているのかを説明する段落です。文章の長さや折り返しを確かめるための仮の文章です。ここには仮の文章が入ります。nyaw がなぜあるのか、何を目指しているのかを説明する段落です。文章の長さや折り返しを確かめるための仮の文章です。"
+    "mission_heading": "Any environment, one application.",
+    "mission_body": "オペレーティングシステムやウィンドウマネージャーに制限されることのない、自由なオーバーレイアプリケーションを提供し、快適な PCVR における環境の自由を推進させることが、私たちが nyaw を開発する意味です。"
   },
   "footer": {
     "licence": "MPL-2.0 ライセンス",

@@ -91,7 +91,7 @@ function FeaturesPage() {
         aria-labelledby="mission"
         className="scroll-mt-(--frame-top) px-(--corner-margin-x) py-24 md:py-32"
       >
-        {/* 幅に余裕があれば、文章を見出しの右に並べる */}
+        {/* 幅に余裕があれば、文章を右の列に置き、見出しの下端から 1 段下げて始める */}
         <div className="grid gap-x-16 gap-y-6 lg:grid-cols-2">
           <div>
             <p className="text-sm font-bold tracking-widest text-neutral-text-low uppercase">
@@ -101,7 +101,7 @@ function FeaturesPage() {
               id="mission"
               className="mt-3 text-3xl leading-tight font-bold tracking-tight md:text-4xl xl:text-5xl"
             >
-              {/* 読点の後で必ず改行する（「Any environment,」と「one client.」の 2 行） */}
+              {/* 読点の後で必ず改行する（「Any environment,」と「one application.」の 2 行） */}
               {t("mission_heading")
                 .split(/(?<=[,、])\s*/)
                 .map((phrase, i) => (
@@ -112,7 +112,7 @@ function FeaturesPage() {
                 ))}
             </h2>
           </div>
-          <p className="text-base leading-8 text-pretty text-neutral-text-low md:text-lg md:leading-9">
+          <p className="text-base leading-8 text-pretty text-neutral-text-low md:text-lg md:leading-9 lg:col-start-2 lg:row-start-2">
             {t("mission_body")}
           </p>
         </div>
