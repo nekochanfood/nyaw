@@ -31,8 +31,9 @@ export function createGhosts(screen: HTMLElement) {
     layer.append(copy);
     return { real, copy };
   };
-  const pairs = items.map(ghost);
+  // 後ろのグラデーションを先に置く（あとから置いた写しほど手前に描かれ、見出しとボタンを覆ってしまう）
   const fadePairs = fades.map(ghost);
+  const pairs = items.map(ghost);
   screen.append(layer);
 
   /** 写しを、本物の今の位置と大きさに合わせる。本物はページのフェードインで動くので、毎フレーム合わせる */

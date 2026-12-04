@@ -82,8 +82,8 @@ function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
  *   動かない OS では、「nyaw とは？」だけをプライマリカラーで置く。どちらも機能紹介へ移る。
  * - sm 以上ではカードの下に置く（見出しは左、ボタンは右）。下の余白は --content-pad-x の 1.5 倍、左右の余白はカードが 3:2 のときだけさらにその 1.5 倍
  *   （横と縦が 3:2。styles.css の --corner-margin-x、-y）。後ろには、丸を弱めるグラデーションを敷く。
- *   sm 未満では、カードの下の左端にそろえ、見出し、ボタンの順に縦に並べる（ダウンロードを上にする）。ロゴはその上の残りの
- *   領域の中央に置き、下の領域には食い込まない。
+ *   sm 未満では、カードの下の左端にそろえ、見出し、ボタンの順に縦に並べる（ダウンロードを上にする）。ロゴはカードの中央のままで、
+ *   下の領域がロゴの下に収まらなければ、カードが縦に伸びる（ロゴには食い込まない）。
  */
 function Landing() {
   const pending = useIntroPending();
@@ -100,15 +100,18 @@ function Landing() {
     size: "xl",
   } as const;
   return (
-    <div className="relative flex grow flex-col">
-      {/* ロゴは、下の見出しとボタンの上の残りの領域の中央に置く（狭い画面では、下の領域に食い込まない） */}
-      <div className="flex grow items-center justify-center p-(--content-pad-x)">
+    <div className="relative grid grow grid-rows-[1fr_auto_1fr]">
+      {/*
+        ロゴはカードの中央に置く。上下の行は同じ高さなので、狭い画面で下の見出しとボタンを流れの中に置いても、ロゴは動かない。
+        下の領域がロゴの下に収まらないときは、上下の行がそろって伸び、カードが縦に伸びる（ロゴには食い込まない）
+      */}
+      <div className="row-start-2 flex items-center justify-center p-(--content-pad-x)">
         <IntroLogoSlot pending={pending} />
       </div>
       <div
         ref={bottom}
         data-landing-bottom
-        className="isolate flex flex-col items-start gap-6 px-(--corner-margin-x) pt-8 pb-(--corner-margin-y) sm:absolute sm:inset-x-0 sm:bottom-0 sm:flex-row sm:items-end sm:justify-between sm:pt-0"
+        className="isolate row-start-3 flex flex-col items-start gap-6 self-end px-(--corner-margin-x) pt-8 pb-(--corner-margin-y) sm:absolute sm:inset-x-0 sm:bottom-0 sm:flex-row sm:items-end sm:justify-between sm:pt-0"
       >
         {/* 後ろは、丸と色が紛れるので、カードの地の色へ溶かして丸を弱める（アプリのセットアップと同じ）。狭い画面では入れ物いっぱい、sm 以上では見出し（2 行）と上下の余白の高さ */}
         <div
