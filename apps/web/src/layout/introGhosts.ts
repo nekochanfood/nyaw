@@ -9,7 +9,7 @@ import { easeInOutCubic, SLIDE_MS } from "@/layout/loadingTransition";
 
 /** 見出しとボタンが動き出す間隔（ms）。後ろ（右）から順に出す */
 const STAGGER_MS = 50;
-/** 出てくる前の、上へのずれ（px） */
+/** 出てくる前の、下へのずれ（px）。ここから上へ上がって出る */
 const RISE = 32;
 
 /** 写しを置く。出すものがなければ null */
@@ -55,7 +55,7 @@ export function createGhosts(screen: HTMLElement) {
         const delay = (last - i) * STAGGER_MS;
         const e = easeInOutCubic(Math.min(Math.max((elapsed - delay) / (SLIDE_MS - delay), 0), 1));
         pair.copy.style.opacity = `${e}`;
-        place(pair, -RISE * (1 - e));
+        place(pair, RISE * (1 - e));
       });
       const e = easeInOutCubic(Math.min(elapsed / SLIDE_MS, 1));
       for (const pair of fadePairs) {

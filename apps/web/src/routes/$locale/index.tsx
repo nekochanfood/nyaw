@@ -34,7 +34,7 @@ const useSupportedOS = () =>
   );
 
 /**
- * 見出しとボタン（[data-landing-item]）を、後ろ（sm 以上では右）から順に、上から下へ、その後ろのグラデーション（[data-landing-fade]）を滑らかに出す。動きが始まるまでは styles.css の .motion が隠す。
+ * 見出しとボタン（[data-landing-item]）を、後ろ（sm 以上では右）から順に、下から上へ、その後ろのグラデーション（[data-landing-fade]）を滑らかに出す。動きが始まるまでは styles.css の .motion が隠す。
  * ページ全体のフェードイン（PageTransition）が始まってから、ロゴが置き場所へ移る動きと同じ時間（SLIDE_MS）と緩急で動かす。
  * イントロから開いたときは、読み込み画面が本文のカードの形に縮む間に、写し（introGhosts.ts）が同じ時間で出して済ませるので、ここでは動かさない。
  * それより前だと、読み込み画面かページの透明な間に動いて、見えないうちに終わる
@@ -54,7 +54,7 @@ function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
           el.querySelectorAll("[data-landing-item]"),
           {
             opacity: [0, 1],
-            y: [-32, 0],
+            y: [32, 0],
             duration: SLIDE_MS,
             ease: "inOut(3)",
             delay: stagger(50, { from: "last" }),
@@ -82,7 +82,8 @@ function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
  *   動かない OS では、「nyaw とは？」だけをプライマリカラーで置く。どちらも機能紹介へ移る。
  * - sm 以上ではカードの下に置く（見出しは左、ボタンは右）。下の余白は --content-pad-x の 1.5 倍、左右の余白はカードが 3:2 のときだけさらにその 1.5 倍
  *   （横と縦が 3:2。styles.css の --corner-margin-x、-y）。後ろには、丸を弱めるグラデーションを敷く。
- *   sm 未満ではロゴの下に、見出し、ボタンの順に縦に並べる（ダウンロードを上にする）。
+ *   sm 未満では、カードの下の左端にそろえ、見出し、ボタンの順に縦に並べる（ダウンロードを上にする）。ロゴはその上の残りの
+ *   領域の中央に置き、下の領域には食い込まない。
  */
 function Landing() {
   const pending = useIntroPending();
@@ -92,34 +93,36 @@ function Landing() {
   const supported = useSupportedOS();
   const bottom = useRef<HTMLDivElement>(null);
   useRiseIn(bottom, pending);
-  // 2 つのボタンで共通の指定。狭い画面では、縦に並べて幅をそろえるので、文字を中央に置く
+  // 2 つのボタンで共通の指定
   const common = {
     "data-landing-item": true,
     params: { locale },
     size: "xl",
-    className: "max-sm:justify-center",
   } as const;
   return (
-    <div className="relative flex grow flex-col items-center justify-center gap-10 p-(--content-pad-x)">
-      <IntroLogoSlot pending={pending} />
+    <div className="relative flex grow flex-col">
+      {/* ロゴは、下の見出しとボタンの上の残りの領域の中央に置く（狭い画面では、下の領域に食い込まない） */}
+      <div className="flex grow items-center justify-center p-(--content-pad-x)">
+        <IntroLogoSlot pending={pending} />
+      </div>
       <div
         ref={bottom}
         data-landing-bottom
-        className="isolate flex w-full flex-col items-center gap-8 sm:absolute sm:inset-x-0 sm:bottom-0 sm:flex-row sm:items-end sm:justify-between sm:gap-6 sm:px-(--corner-margin-x) sm:pb-(--corner-margin-y)"
+        className="isolate flex flex-col items-start gap-6 px-(--corner-margin-x) pt-8 pb-(--corner-margin-y) sm:absolute sm:inset-x-0 sm:bottom-0 sm:flex-row sm:items-end sm:justify-between sm:pt-0"
       >
-        {/* 後ろは、丸と色が紛れるので、カードの地の色へ溶かして丸を弱める（アプリのセットアップと同じ）。高さは、見出し（2 行）と上下の余白 */}
+        {/* 後ろは、丸と色が紛れるので、カードの地の色へ溶かして丸を弱める（アプリのセットアップと同じ）。狭い画面では入れ物いっぱい、sm 以上では見出し（2 行）と上下の余白の高さ */}
         <div
           aria-hidden
           data-landing-fade
-          className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[calc(var(--corner-margin-y)*2+5rem)] bg-linear-to-t from-card to-transparent max-sm:hidden"
+          className="pointer-events-none absolute inset-x-0 top-0 bottom-0 -z-10 bg-linear-to-t from-card to-transparent sm:top-auto sm:h-[calc(var(--corner-margin-y)*2+5rem)]"
         />
         <h1
           data-landing-item
-          className="text-2xl leading-tight font-bold tracking-tight text-balance max-sm:text-center sm:max-w-md lg:text-3xl"
+          className="text-2xl leading-tight font-bold tracking-tight text-balance sm:max-w-md lg:text-3xl"
         >
           {t("heading")}
         </h1>
-        <div className="flex w-full max-w-xs flex-col-reverse gap-4 sm:w-auto sm:max-w-none sm:flex-row">
+        <div className="flex flex-col-reverse gap-4 sm:flex-row">
           {supported && (
             <ButtonLink {...common} to="/$locale/features" variant="tonal">
               {t("what_is")}
