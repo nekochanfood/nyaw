@@ -29,13 +29,13 @@
   },
   "features": {
     "heading": "This is nyaw.",
-    "more": "See what it does",
+    "more": "See the features",
     "mission_label": "Mission",
     "mission_heading": "A free & open application, now and always.",
     "mission_body": "nyaw is an open-source application. Anyone can use it for free, read its source code, and modify or redistribute it under the terms of its licence.",
     "vision_label": "Vision",
     "vision_heading": "Any environment, one application.",
-    "vision_body": "We build nyaw to offer an overlay application that isn't limited by your operating system, runtime, or window manager, and to advance the freedom to choose your environment for comfortable PC VR.",
+    "vision_body": "Our reason for developing nyaw is to provide an overlay application free from the limits of operating systems, runtimes, and window managers, and to advance the freedom to use any environment for comfortable PC VR.",
     "platforms": "Supported environments"
   },
   "footer": {
