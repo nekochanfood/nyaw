@@ -78,7 +78,10 @@ jobs:
           sed -i '/^cargo:/,/enabled:/s/enabled: true/enabled: false/' pnpm-workspace.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter web exec playwright install --with-deps chromium firefox webkit
-      - run: pnpm --filter web run e2e
+      # Adobe Fonts のキットが読み込めることも確かめる（e2e/fonts.spec.ts）
+      - env:
+          VITE_ADOBE_FONTS_KIT_ID: ${{ vars.VITE_ADOBE_FONTS_KIT_ID }}
+        run: pnpm --filter web run e2e
       # 失敗したテストのスクリーンショットとトレースを残す
       - if: failure()
         uses: actions/upload-artifact@v7
@@ -120,7 +123,7 @@ jobs:
       - env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          # Adobe Fonts のキットの ID（ビルドに埋め込む）。検査のビルドと E2E は外部の通信を避けるため渡さない
+          # Adobe Fonts のキットの ID（ビルドに埋め込む）。検査のビルドには渡さない（E2E が渡して読み込みを確かめる）
           VITE_ADOBE_FONTS_KIT_ID: ${{ vars.VITE_ADOBE_FONTS_KIT_ID }}
         run: |
           set -euo pipefail
