@@ -17,7 +17,7 @@ for (const [path, family] of [
   test(`${path} で ${family} を読み込む`, async ({ page }) => {
     const kit = page.waitForResponse((r) => r.url().includes("use.typekit.net/"));
     await page.goto(path);
-    // 200 以外は、キットに公開するドメイン（localhost、127.0.0.1、nyaw.chanfoo.net）が登録されていない
+    // 200 以外は、キットの ID が違うか、キットが公開されていない
     expect((await kit).status()).toBe(200);
     await expect
       .poll(async () => (await loadedFamilies(page)).map((f) => f.replaceAll('"', "")))
