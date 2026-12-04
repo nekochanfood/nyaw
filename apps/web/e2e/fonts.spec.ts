@@ -15,7 +15,13 @@ for (const [path, family] of [
   ["/ja", "hiragino-kaku-gothic-pron"],
 ] as const) {
   test(`${path} で ${family} を読み込む`, async ({ page }) => {
-    const kit = page.waitForResponse((r) => r.url().includes("use.typekit.net/"));
+    const kit = page.waitForResponse((r) => {
+      try {
+        return new URL(r.url()).hostname === "use.typekit.net";
+      } catch {
+        return false;
+      }
+    });
     await page.goto(path);
     // 200 以外は、キットの ID が違うか、キットが公開されていない
     expect((await kit).status()).toBe(200);
