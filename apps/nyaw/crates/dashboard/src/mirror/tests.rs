@@ -282,24 +282,6 @@ fn a_new_window_opens_a_new_panel(cx: &mut TestAppContext) {
     assert!(!sent.iter().any(docked_to_bar));
 }
 
-/// 映しているウィンドウが文字入力欄にフォーカスを置くと仮想キーボードを出し、外すと（少し待ってから）閉じる。
-#[gpui::test]
-fn the_keyboard_follows_the_text_field(cx: &mut TestAppContext) {
-    let source = window("Browser", "browser", 1);
-    let (_, cx) = cx.add_window_view(|_, cx| Mirror::new(4, Some(source), None, None, cx));
-    let visible =
-        |cx: &mut VisualTestContext| cx.update(|_, cx| ui::keyboard::keyboard_visible(4, cx));
-    set_status(cx, 4, |s| s.desktop = Some(Status::Streaming));
-    assert!(!visible(cx));
-    set_status(cx, 4, |s| s.desktop_typing = true);
-    assert!(visible(cx));
-    set_status(cx, 4, |s| s.desktop_typing = false);
-    assert!(visible(cx), "フォーカスが欄を移る間は閉じない");
-    cx.executor().advance_clock(KEYBOARD_LINGER);
-    cx.run_until_parked();
-    assert!(!visible(cx));
-}
-
 /// ウィンドウが閉じたらボタンもすぐ外し、同じアプリが出し直したら（映し直すので）もとの位置に戻す。
 #[gpui::test]
 fn the_button_goes_with_a_closed_window_and_returns_if_the_app_reopens_it(cx: &mut TestAppContext) {

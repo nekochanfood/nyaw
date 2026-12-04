@@ -304,10 +304,6 @@ impl Session for Capture {
         self.inner.closed()
     }
 
-    fn typing(&self) -> bool {
-        self.inner.typing()
-    }
-
     fn size_limits(&self) -> Option<SizeLimits> {
         let limits = self.inner.size_limits();
         Some(SizeLimits {

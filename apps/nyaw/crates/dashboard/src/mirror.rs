@@ -9,9 +9,6 @@ const LAUNCH_POLL: Duration = Duration::from_millis(500);
 /// 映していたウィンドウが閉じてから、同じアプリが出し直したウィンドウを待つ時間。過ぎたらパネルを閉じる。X11 のアプリは
 /// ウィンドウを作り直すことがあり、作り直したウィンドウは同じパネルで映し直す。
 const REOPEN_WAIT: Duration = Duration::from_secs(2);
-/// 文字入力欄からフォーカスが外れてから、自動で出した仮想キーボードを閉じるまでの時間（欄を移る間に閉じないように）。
-const KEYBOARD_LINGER: Duration = Duration::from_millis(600);
-
 /// 配信を映すパネル。画像はカーネルが直接送るため、描画するのは開始前・終了後の状態と、起動済みアプリのウィンドウ
 /// 待機中（[`launch_spec`]）のみ。配信元ウィンドウがクローズされるとパネルもクローズする。
 pub(crate) struct Mirror {
@@ -33,9 +30,6 @@ pub(crate) struct Mirror {
     /// ウィンドウの最小化でバーにしまった（`true` は、隠れたのを見た）。隠れたのを見てから出したら、配信を始め直す
     /// （ウィンドウを戻す）。隠す指示が反映される前に出たとみなさないよう、隠れたのを見るまで待つ。
     minimized: Option<bool>,
-    /// 映しているウィンドウが文字入力欄にフォーカスを置いている（最後に見た値）と、それで仮想キーボードを出したか。
-    typing: bool,
-    auto_keyboard: bool,
 }
 
 /// 起動済みアプリのウィンドウ待機状態。
@@ -66,8 +60,6 @@ impl Mirror {
             close_generation: 0,
             hidden_for_close: false,
             minimized: None,
-            typing: false,
-            auto_keyboard: false,
         };
         if let Some(waiting) = &this.waiting {
             // nyaw の中のコンポジタに出たウィンドウは、ダッシュボードの見張り（[`windows_opened`]）が渡す。
@@ -85,25 +77,17 @@ impl Mirror {
     }
 
     /// 配信の状態に合わせる。映していたウィンドウが閉じたらパネルを閉じ（同じアプリがすぐ出し直したウィンドウは映し
-    /// 直す）、最小化されたらバーにしまう（出したら配信を始め直してウィンドウを戻す）。文字入力欄にフォーカスが来たら
-    /// 仮想キーボードを出す。
+    /// 直す）、最小化されたらバーにしまう（出したら配信を始め直してウィンドウを戻す）。
     fn follow_status(&mut self, cx: &mut Context<Self>) {
-        let Some((status, hidden, typing)) = cx
+        let Some((status, hidden)) = cx
             .global::<PanelControl>()
             .panels
             .get(&self.panel)
             .filter(|p| !p.status.closed)
-            .map(|p| {
-                (
-                    p.status.desktop.clone(),
-                    p.status.hidden,
-                    p.status.desktop_typing,
-                )
-            })
+            .map(|p| (p.status.desktop.clone(), p.status.hidden))
         else {
             return;
         };
-        self.follow_typing(typing && !hidden, cx);
         match self.minimized {
             Some(false) if hidden => self.minimized = Some(true),
             Some(true) if !hidden && status == Some(Status::Minimized) => {
@@ -154,37 +138,6 @@ impl Mirror {
             }
             _ => {}
         }
-    }
-
-    /// 文字入力欄にフォーカスが来たら仮想キーボードを出し、外れたら（自動で出したものだけ）閉じる。利用者が閉じた
-    /// キーボードは、次にフォーカスが来るまで出さない。
-    fn follow_typing(&mut self, typing: bool, cx: &mut Context<Self>) {
-        if typing == self.typing {
-            return;
-        }
-        self.typing = typing;
-        let panel = self.panel;
-        if typing {
-            if !ui::keyboard::keyboard_visible(panel, cx) {
-                self.auto_keyboard = true;
-                cx.defer(move |cx| {
-                    ui::keyboard::toggle_os_keyboard(panel, cx);
-                });
-            }
-            return;
-        }
-        if !std::mem::take(&mut self.auto_keyboard) {
-            return;
-        }
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(KEYBOARD_LINGER).await;
-            let _ = this.update(cx, |m, cx| {
-                if !m.typing && ui::keyboard::keyboard_visible(panel, cx) {
-                    ui::keyboard::toggle_os_keyboard(panel, cx);
-                }
-            });
-        })
-        .detach();
     }
 
     /// 映していたウィンドウが閉じた。待つ間はパネルを隠し（デスクトップでウィンドウが閉じたのと同じく、すぐ消える）、

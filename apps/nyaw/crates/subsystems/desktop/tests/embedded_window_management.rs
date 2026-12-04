@@ -24,12 +24,9 @@ use wayland_client::{
         wl_shm, wl_shm_pool, wl_surface,
     },
 };
-use wayland_protocols::{
-    wp::text_input::zv3::client::{zwp_text_input_manager_v3, zwp_text_input_v3},
-    xdg::{
-        decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1},
-        shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
-    },
+use wayland_protocols::xdg::{
+    decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1},
+    shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
 };
 
 const APP_ID: &str = "nyaw-window-management-test";
@@ -42,7 +39,6 @@ const WINDOW_COLOR: [u8; 3] = [20, 90, 160];
 
 /// テストからクライアントへの頼み。
 enum Ask {
-    EnableTextInput(bool),
     OpenDialog,
     CloseDialog,
     Minimize,
@@ -63,7 +59,6 @@ struct Client {
     shm: Option<wl_shm::WlShm>,
     wm: Option<xdg_wm_base::XdgWmBase>,
     seat: Option<wl_seat::WlSeat>,
-    text_inputs: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
     decorations: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
     main: Option<wl_surface::WlSurface>,
     /// 親のウィンドウの、最後の configure の大きさ（0 はアプリが決める）。
@@ -98,9 +93,6 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
                 "xdg_wm_base" => state.wm = Some(registry.bind(name, 1, qh, ())),
                 "wl_seat" => state.seat = Some(registry.bind(name, 9, qh, ())),
-                "zwp_text_input_manager_v3" => {
-                    state.text_inputs = Some(registry.bind(name, 1, qh, ()))
-                }
                 "zxdg_decoration_manager_v1" => {
                     state.decorations = Some(registry.bind(name, 1, qh, ()))
                 }
@@ -278,8 +270,6 @@ ignore!(
     wl_buffer::WlBuffer,
     wl_surface::WlSurface,
     wl_callback::WlCallback,
-    zwp_text_input_manager_v3::ZwpTextInputManagerV3,
-    zwp_text_input_v3::ZwpTextInputV3,
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1
 );
 
@@ -348,12 +338,6 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
     queue.roundtrip(&mut state).unwrap();
     let compositor = state.compositor.clone().unwrap();
     let wm = state.wm.clone().unwrap();
-    let text_input =
-        state
-            .text_inputs
-            .as_ref()
-            .unwrap()
-            .get_text_input(state.seat.as_ref().unwrap(), &qh, ());
     let surface = compositor.create_surface(&qh, ());
     state.main = Some(surface.clone());
     let xdg = wm.get_xdg_surface(&surface, &qh, "main");
@@ -431,14 +415,6 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
         }
         loop {
             match asks.try_recv() {
-                Ok(Ask::EnableTextInput(on)) => {
-                    if on {
-                        text_input.enable();
-                    } else {
-                        text_input.disable();
-                    }
-                    text_input.commit();
-                }
                 Ok(Ask::OpenDialog) => {
                     let s = compositor.create_surface(&qh, ());
                     let x = wm.get_xdg_surface(&s, &qh, "dialog");
@@ -554,18 +530,8 @@ fn windows_are_managed_like_a_desktop() {
         ((w, h) == (640, 400)).then_some(())
     });
 
-    // 文字入力欄: フォーカスのあるウィンドウが欄を有効にしている間だけ、配信がそれを伝える（仮想キーボードを出す）。
     stream.focus().unwrap();
     app.saw(0, "keyboard main");
-    assert!(!stream.typing());
-    app.ask(Ask::EnableTextInput(true));
-    wait("the text field", Duration::from_secs(5), || {
-        stream.typing().then_some(())
-    });
-    app.ask(Ask::EnableTextInput(false));
-    wait("the text field to go", Duration::from_secs(5), || {
-        (!stream.typing()).then_some(())
-    });
 
     // ダイアログ: 親のあるウィンドウは一覧に載せず、親の配信の中央に重ねて映す。出たダイアログにフォーカスが移り、
     // 押すとダイアログに届く。

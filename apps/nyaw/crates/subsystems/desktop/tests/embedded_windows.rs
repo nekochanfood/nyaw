@@ -144,40 +144,6 @@ fn dialogs_show_over_their_window() {
     kill(id);
 }
 
-/// 文字を入力する欄にフォーカスが来ると、配信がそれを伝える（nyaw は仮想キーボードを出す）。Kate で新しい文書を
-/// 開き（Ctrl+N）、エディターで確かめる（起動した直後はウェルカム画面で、文字を入力する欄が無い）。
-#[test]
-#[ignore = "starts real apps"]
-fn text_fields_are_detected() {
-    const KEY_N: u16 = 49;
-    let id = "org.kde.kate";
-    let Some(app) = desktop::installed_app(id) else {
-        eprintln!("skip {id}: not installed");
-        return;
-    };
-    let keyboard = desktop::os_keyboard();
-    let source = launch(&app, &windows());
-    let stream = Stream::start(source).unwrap();
-    next_frame(&stream, "the first frame");
-    let settle = Instant::now();
-    while settle.elapsed() < Duration::from_secs(2) {
-        let _ = stream.poll();
-        thread::sleep(Duration::from_millis(50));
-    }
-    assert!(!stream.typing(), "the welcome screen has no text field");
-    type_into(&keyboard, &stream, "", &[]);
-    press(&keyboard, &stream, &[CTRL], KEY_N);
-    let started = Instant::now();
-    while started.elapsed() < Duration::from_secs(10) && !stream.typing() {
-        let _ = stream.poll();
-        thread::sleep(Duration::from_millis(20));
-    }
-    let typing = stream.typing();
-    drop(stream);
-    kill(id);
-    assert!(typing, "the editor's text field was not detected");
-}
-
 /// デスクトップで動いているアプリは「nyaw の外で動いている」に入り、nyaw の中で起動したものだけなら入らない
 /// （ランチャーはデスクトップで動いているアプリを押せなくする）。xterm をホストの表示サーバーと nyaw の中で起動して
 /// 確かめる。ホストの表示サーバーが要る。
@@ -274,61 +240,6 @@ fn closing_an_app_with_unsaved_changes_asks_first() {
     );
     drop(stream);
     kill(id);
-}
-
-/// GTK のアプリは、IM モジュールを指定しなくても（ホストから引き継いだ指定は消す）、Wayland では text-input-v3 を
-/// 使う（仮想キーボードと IME に要る）。文字入力欄だけの GTK 3 と GTK 4 のアプリ（`tests/data/gtk_entry.py`。
-/// Python の GTK のバインディングが要る）を、一時的な `.desktop` から起動して確かめる。
-#[test]
-#[ignore = "starts real apps"]
-fn gtk_apps_use_the_text_input() {
-    let data = std::env::temp_dir().join(format!("nyaw-gtk-{}", std::process::id()));
-    let apps = data.join("applications");
-    std::fs::create_dir_all(&apps).unwrap();
-    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/gtk_entry.py");
-    // `.desktop` を探す場所の先頭に置く。テストのプロセスはほかに XDG_DATA_HOME を使わない。
-    // SAFETY: 他のスレッドが環境変数を読む前（コンポジタを始める前）に設定する。
-    unsafe { std::env::set_var("XDG_DATA_HOME", &data) };
-    // ホストの指定を引き継がないことも確かめる。
-    unsafe { std::env::set_var("GTK_IM_MODULE", "fcitx") };
-    for version in ["3", "4"] {
-        let id = format!("nyaw-gtk{version}-entry");
-        std::fs::write(
-            apps.join(format!("{id}.desktop")),
-            format!(
-                "[Desktop Entry]\nType=Application\nName=GTK {version} entry\nExec=python3 -I {} {version}\n",
-                script.display()
-            ),
-        )
-        .unwrap();
-        let app = desktop::installed_app(&id).expect("the test app");
-        desktop::launch(&app.id).unwrap();
-        let source = wait(
-            &format!("the GTK {version} window"),
-            Duration::from_secs(30),
-            || windows().into_iter().find(|s| s.name == "GTK entry"),
-        );
-        let stream = Stream::start(source).unwrap();
-        next_frame(&stream, "the first frame");
-        stream.focus().unwrap();
-        tap(&stream, 0.5, 0.5);
-        let started = Instant::now();
-        while started.elapsed() < Duration::from_secs(10) && !stream.typing() {
-            let _ = stream.poll();
-            thread::sleep(Duration::from_millis(20));
-        }
-        let typing = stream.typing();
-        drop(stream);
-        // テストのアプリだけを終わらせる（コマンドラインの先頭で照合し、同じ文字列を含む別のコマンドは終わらせない）。
-        let _ = Command::new("pkill")
-            .args(["-f", "^python3 -I [^ ]*/tests/data/gtk_entry[.]py"])
-            .status();
-        wait("the window to close", Duration::from_secs(10), || {
-            (!windows().iter().any(|s| s.name == "GTK entry")).then_some(())
-        });
-        assert!(typing, "GTK {version} does not use text-input-v3");
-    }
-    let _ = std::fs::remove_dir_all(&data);
 }
 
 /// VR での使い方をなぞっても、アプリのウィンドウが閉じない（落ちない）。パネルが見えない間の一時停止、バーにしまって

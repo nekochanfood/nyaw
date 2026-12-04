@@ -25,7 +25,6 @@ pub struct Controller {
     min_interval: Arc<AtomicU64>,
     cursor: Arc<Mutex<Option<Arc<Cursor>>>>,
     popups: Arc<Mutex<Arc<[Popup]>>>,
-    typing: Arc<AtomicBool>,
     size_limits: Arc<Mutex<Option<SizeLimits>>>,
 }
 
@@ -46,7 +45,6 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
     let min_interval = Arc::new(AtomicU64::new(0));
     let cursor = Arc::new(Mutex::new(None));
     let popups = Arc::new(Mutex::new(Arc::from([])));
-    let typing = Arc::new(AtomicBool::new(false));
     let size_limits = Arc::new(Mutex::new(None));
     let (tx, rx) = mpsc::sync_channel(64);
     (
@@ -60,7 +58,6 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
             cursor: cursor.clone(),
             pointer: Arc::new(Mutex::new(None)),
             popups: popups.clone(),
-            typing: typing.clone(),
             size_limits: size_limits.clone(),
             window,
         },
@@ -73,7 +70,6 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
             min_interval,
             cursor,
             popups,
-            typing,
             size_limits,
         },
     )
@@ -128,10 +124,6 @@ impl Controller {
             .try_iter()
             .filter(|input| matches!(input, Input::Focus))
             .count()
-    }
-    /// 文字を入力する欄にフォーカスが移った・外れたことを通知する（[`Stream::typing`]）。
-    pub fn set_typing(&self, typing: bool) {
-        self.typing.store(typing, Ordering::Release);
     }
     /// ウィンドウの大きさの範囲が変わったことを通知する（[`Stream::size_limits`]）。
     pub fn set_size_limits(&self, limits: Option<SizeLimits>) {
@@ -247,10 +239,7 @@ mod tests {
 
         assert!(stream.cursor().is_none());
         assert!(stream.popups().is_empty());
-        assert!(!stream.typing());
         assert_eq!(stream.size_limits(), None);
-        controller.set_typing(true);
-        assert!(stream.typing());
         let limits = SizeLimits {
             min: (10, 20),
             max: (0, 0),
