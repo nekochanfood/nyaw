@@ -1,7 +1,7 @@
 import { ArrowDownIcon } from "@phosphor-icons/react";
 import { createFileRoute } from "@tanstack/react-router";
 import { animate } from "animejs";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
 import { DashboardStage } from "@/features/DashboardStage";
 import { clearHandoff, ease, MORPH_MS, peekHandoff } from "@/features/handoff";
@@ -31,7 +31,7 @@ const RISE_MS = 600;
  * 機能のページ。最初の画面は、帯と同じ色の地の前に three.js で組んだダッシュボード（DashboardStage）を置き、下に
  * 「これが nyaw です。」と、その下の説明へ移るボタンを置く。余白はランディングページの下の見出しとボタンと同じ
  * （--corner-margin-x、-y）。ランディングページから移ってきたときは、本文のカードがパネルに変わり、それが落ち着く頃に
- * 見出しとボタンが下から出てくる。説明（#details）はまだない
+ * 見出しとボタンが下から出てくる。その下に説明（#details）が続く
  */
 function FeaturesPage() {
   const t = useT("features");
@@ -85,7 +85,38 @@ function FeaturesPage() {
           </a>
         </div>
       </section>
-      <div id="details" />
+      {/* 説明。最初の画面の下の見出しと同じ左右の余白で始める。跳んだときに上の帯に隠れないよう、帯の分だけ空ける */}
+      <section
+        id="details"
+        aria-labelledby="mission"
+        className="scroll-mt-(--frame-top) px-(--corner-margin-x) py-24 md:py-32"
+      >
+        {/* 幅に余裕があれば、文章を見出しの右に並べる */}
+        <div className="grid gap-x-16 gap-y-6 lg:grid-cols-2">
+          <div>
+            <p className="text-sm font-bold tracking-widest text-neutral-text-low uppercase">
+              {t("mission_label")}
+            </p>
+            <h2
+              id="mission"
+              className="mt-3 text-3xl leading-tight font-bold tracking-tight md:text-4xl xl:text-5xl"
+            >
+              {/* 折り返すなら読点の後で。句ごとにまとめ、句の中では折り返さない */}
+              {t("mission_heading")
+                .split(/(?<=[,、])\s*/)
+                .map((phrase, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && " "}
+                    <span className="inline-block">{phrase}</span>
+                  </Fragment>
+                ))}
+            </h2>
+          </div>
+          <p className="text-base leading-8 text-pretty text-neutral-text-low md:text-lg md:leading-9">
+            {t("mission_body")}
+          </p>
+        </div>
+      </section>
     </>
   );
 }

@@ -29,7 +29,10 @@
   },
   "features": {
     "heading": "This is nyaw.",
-    "more": "See what it does"
+    "more": "See what it does",
+    "mission_label": "Mission",
+    "mission_heading": "Any environment, one client.",
+    "mission_body": "Placeholder text. This paragraph will explain why nyaw exists and what it aims for. Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat."
   },
   "footer": {
     "licence": "Licensed under MPL-2.0",
