@@ -27,6 +27,10 @@
     "heading": "Building the \"new standard\".",
     "what_is": "What is nyaw?"
   },
+  "features": {
+    "heading": "This is nyaw.",
+    "more": "See what it does"
+  },
   "footer": {
     "licence": "Licensed under MPL-2.0",
     "issues": "Report an issue",

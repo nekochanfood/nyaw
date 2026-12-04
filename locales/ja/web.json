@@ -27,6 +27,10 @@
     "heading": "「あたりまえ」を再定義する。",
     "what_is": "nyaw とは？"
   },
+  "features": {
+    "heading": "これが nyaw です。",
+    "more": "機能を見る"
+  },
   "footer": {
     "licence": "MPL-2.0 ライセンス",
     "issues": "問題を報告",

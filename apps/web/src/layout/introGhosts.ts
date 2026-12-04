@@ -68,7 +68,9 @@ export function createGhosts(screen: HTMLElement, logo: HTMLElement) {
     /** 本物を出して（写しと同じ最後の見た目）、ページ側の登場の動き（useRiseIn）はしないようにする */
     finish() {
       for (const { real } of [...pairs, ...fadePairs]) real.style.opacity = "1";
-      document.querySelector<HTMLElement>("[data-landing-bottom]")!.dataset.ghosted = "";
+      // 動き終える前にランディングページを離れていたら、印を付ける先はない
+      const bottom = document.querySelector<HTMLElement>("[data-landing-bottom]");
+      if (bottom) bottom.dataset.ghosted = "";
       layer.remove();
     },
     destroy: () => layer.remove(),

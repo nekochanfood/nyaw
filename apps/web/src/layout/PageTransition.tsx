@@ -3,6 +3,7 @@ import { animate, createTimeline } from "animejs";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
 import { isDocsPath } from "@/docs/path";
+import { handOffLanding } from "@/features/handoff";
 import { isLocale } from "@/i18n/config";
 import { useLoadingDone } from "@/layout/Loading";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -70,6 +71,21 @@ export function PageTransition({ children }: { children: ReactNode }) {
           if (el && !reducedMotion()) {
             // フェードアウトと同じ時間をかけて、ページの先頭へ滑らかに戻る。次のページは先頭から始まる
             scrollToTop(FADE_MS);
+            // ランディングページから機能ページへは、本文のカードを残したまま下の見出しとボタンだけを下へフェードし、
+            // 機能ページがカードをパネルに変えて引き継ぐ（features/handoff.ts）
+            if (
+              page(currentLocation.pathname) === "/" &&
+              page(nextLocation.pathname) === "/features"
+            ) {
+              const locale = nextLocation.pathname.split("/")[1];
+              // 移る先のページ（three.js を含む）も、フェードの間に読み込んでおき、移ってすぐ動き出せるようにする
+              const preload = { to: "/$locale/features", params: { locale } } as const;
+              await Promise.all([
+                handOffLanding(locale),
+                router.preloadRoute(preload).catch(() => {}),
+              ]);
+              return false;
+            }
             // 背景の丸は本文の外にあるので、本文と一緒に消す（移った先にはない）
             const bubbles = document.querySelector<HTMLElement>(".isolate .bubbles");
             if (bubbles) animate(bubbles, { opacity: 0, duration: FADE_MS, ease: "in(2)" });
@@ -88,7 +104,8 @@ export function PageTransition({ children }: { children: ReactNode }) {
     const isFirst = first.current;
     first.current = false;
     if (!isFirst) scrollToTop();
-    if (reducedMotion()) {
+    // 引き継いだページ（[data-handoff]）は、フェードせずに自分で出てくる
+    if (reducedMotion() || (!isFirst && el.querySelector("[data-handoff]"))) {
       finishProgress.current();
       return;
     }

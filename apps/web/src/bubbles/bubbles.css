@@ -106,6 +106,15 @@ html:not(.motion) [data-loading-bubbles] {
       rotate 2.25s cubic-bezier(0, 0.55, 0.45, 1) calc(var(--order) * 50ms);
   }
 }
+/*
+  機能ページのパネルに映す丸（features/DashboardStage.tsx）。ランディングページを出ると丸のイントロは戻る（data-bubbles-in が
+  外れる）が、パネルの丸はイントロを済ませた並びのまま置く。上のイントロの指定と同じ詳細度で、後に書いて勝たせる
+*/
+.motion .bubbles-settled .bubble {
+  rotate: none;
+  transform: none;
+  transition: none;
+}
 @keyframes bubble-spin {
   to {
     rotate: 1turn;

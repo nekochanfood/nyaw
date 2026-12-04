@@ -22,6 +22,10 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const Main = docsPage ? "div" : "main";
   // ブランディングページ（ランディングページ）だけ、本文のカードにブランドのテーマを当て、後ろに丸を出す
   const landing = useBubblesPage();
+  // 機能ページは、本文のカードを帯と同じ色にして、帯の内側と外側を一続きに見せる
+  const features = useRouterState({
+    select: (s) => s.matches.some((m) => m.routeId === "/$locale/features"),
+  });
   // ページを移っても <html> は描き直されないので、言語を切り替えたら合わせる
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -44,9 +48,11 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする
       */}
       <div
+        data-card
         data-brand={landing ? "" : undefined}
         className={cx(
-          "frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]",
+          "frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) [corner-shape:round]",
+          features ? "bg-frame" : "bg-card",
           landing && "brand-wipe",
         )}
       >
