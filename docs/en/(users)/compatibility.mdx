@@ -124,6 +124,7 @@ A launched app connects to a Wayland compositor that runs inside nyaw instead of
 - **Managing windows**: The dashboard's bar works like a desktop taskbar.
   - A launched app gets a button on the bar before its window appears.
   - When an app opens a new window (such as a new browser window), it appears on a new panel in front of the current one. When an app opens another app (such as ALCOM opening Unity), its window is docked on the dashboard, as when launching an app. Dialogs, such as file pickers and save prompts, appear centred over the panel of the window they belong to.
+  - When an X11 app opens an extra window that is not a dialog, such as a window detached in the Unity Editor, it appears on its own panel. You cannot drag across panels (for example, to dock a tab back into another window).
   - The panel's close button closes the app's window, and when the app's window closes, its panel closes too. If the app does not close (for example, it asks to save), pressing the close button again closes only the panel.
   - Minimising an app's window puts its panel away on the bar. The bar's button brings it back.
   - Resizing a panel by its corner resizes the app's window as well, within the minimum and maximum sizes the app sets. A panel on the dashboard keeps its bottom edge in place while resizing.

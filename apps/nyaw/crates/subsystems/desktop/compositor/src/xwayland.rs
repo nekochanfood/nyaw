@@ -72,3 +72,109 @@ pub(super) fn start_xwayland(socket: &str) -> Option<String> {
         }
     }
 }
+
+/// X11 の親（`WM_TRANSIENT_FOR`）を持つウィンドウの、ダイアログかどうかの判定に使う属性。
+struct Transient {
+    title: String,
+    /// `_NET_WM_WINDOW_TYPE_NORMAL` を指定し、モーダルではない。
+    independent: bool,
+}
+
+/// タイトルが `title` の親のあるウィンドウが、ダイアログではなく独立したウィンドウか。同じタイトルにダイアログが
+/// 混じる場合は、ダイアログとみなす。
+fn independent(windows: &[Transient], title: &str) -> bool {
+    let mut same = windows.iter().filter(|w| w.title == title).peekable();
+    same.peek().is_some() && same.all(|w| w.independent)
+}
+
+/// xwayland-satellite を通したウィンドウは、xdg-shell では親の有無しか分からないので、X ディスプレイの属性で確かめる。
+pub(super) fn is_independent(display: &str, title: &str) -> bool {
+    transients(display).is_some_and(|windows| independent(&windows, title))
+}
+
+fn transients(display: &str) -> Option<Vec<Transient>> {
+    use x11rb::{
+        connection::Connection as _,
+        protocol::xproto::{AtomEnum, ConnectionExt as _, MapState},
+    };
+    let (conn, screen) = x11rb::connect(Some(display)).ok()?;
+    let root = conn.setup().roots.get(screen)?.root;
+    let atom = |name: &str| {
+        Some(
+            conn.intern_atom(false, name.as_bytes())
+                .ok()?
+                .reply()
+                .ok()?
+                .atom,
+        )
+    };
+    let (net_name, kind, normal, state, modal) = (
+        atom("_NET_WM_NAME")?,
+        atom("_NET_WM_WINDOW_TYPE")?,
+        atom("_NET_WM_WINDOW_TYPE_NORMAL")?,
+        atom("_NET_WM_STATE")?,
+        atom("_NET_WM_STATE_MODAL")?,
+    );
+    let mut found = Vec::new();
+    for window in conn.query_tree(root).ok()?.reply().ok()?.children {
+        // 途中で消えたウィンドウは飛ばす。
+        let property = |name: u32| {
+            conn.get_property(false, window, name, AtomEnum::ANY, 0, 1024)
+                .ok()?
+                .reply()
+                .ok()
+        };
+        let atoms = |name: u32| -> Vec<u32> {
+            property(name)
+                .and_then(|p| Some(p.value32()?.collect()))
+                .unwrap_or_default()
+        };
+        let viewable = conn
+            .get_window_attributes(window)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .is_some_and(|a| a.map_state == MapState::VIEWABLE);
+        if !viewable || atoms(AtomEnum::WM_TRANSIENT_FOR.into()).is_empty() {
+            continue;
+        }
+        let title = [net_name, AtomEnum::WM_NAME.into()]
+            .into_iter()
+            .filter_map(property)
+            .find(|p| !p.value.is_empty())
+            .map(|p| String::from_utf8_lossy(&p.value).into_owned())
+            .unwrap_or_default();
+        found.push(Transient {
+            title,
+            independent: atoms(kind).first() == Some(&normal) && !atoms(state).contains(&modal),
+        });
+    }
+    Some(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 通常の種類の親のあるウィンドウ（Unity の切り離したウィンドウ）だけを独立させる。同じタイトルにダイアログが
+    /// あるときと、該当するウィンドウが無いときは、ダイアログのままにする。
+    #[test]
+    fn only_normal_transient_windows_are_independent() {
+        let window = |title: &str, independent| Transient {
+            title: title.into(),
+            independent,
+        };
+        let windows = [
+            window("", true),
+            window("", true),
+            window("Inspector", true),
+            window("Open", false),
+            window("Save", true),
+            window("Save", false),
+        ];
+        assert!(independent(&windows, ""));
+        assert!(independent(&windows, "Inspector"));
+        assert!(!independent(&windows, "Open"));
+        assert!(!independent(&windows, "Save"));
+        assert!(!independent(&windows, "missing"));
+    }
+}

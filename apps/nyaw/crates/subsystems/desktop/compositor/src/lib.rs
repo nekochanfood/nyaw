@@ -149,6 +149,10 @@ enum Command {
     },
     /// フォーカスを外す（ホストの画面を操作した）。
     Blur,
+    /// 親のある `window` はダイアログではないので、独立したウィンドウにする（[`State::float`]）。
+    Float {
+        window: u64,
+    },
     /// 最小化を頼んだ `window` を戻す（[`State::restore`]）。
     Restore {
         window: u64,
@@ -676,6 +680,40 @@ impl State {
         self.shared.typing.store(id, Ordering::Release);
     }
 
+    /// 親のあるウィンドウを一覧に載せ、親の配信に重ねるのをやめる。大きさはアプリが決めたままにする。
+    fn float(&mut self, id: u64) {
+        let Some(old) = self.window(id).and_then(|w| w.parent.take()) else {
+            return;
+        };
+        self.publish();
+        self.redrawn(self.root_of(old));
+        self.redrawn(id);
+    }
+
+    /// 出たダイアログが xwayland-satellite を通した X11 のウィンドウなら、独立したウィンドウかを別のスレッドで
+    /// 確かめる（X サーバーの応答をコンポジタのスレッドで待つと、Xwayland と待ち合いになりうる）。
+    fn check_independent(&self, id: u64, window: &Window, title: String) {
+        let satellite = process::SATELLITE.load(Ordering::Relaxed);
+        let from_satellite = window
+            .toplevel()
+            .and_then(|t| t.wl_surface().client())
+            .and_then(|c| c.get_credentials(&self.display).ok())
+            .is_some_and(|c| u32::try_from(c.pid) == Ok(satellite));
+        let Some(handle) = running().filter(|_| from_satellite) else {
+            return;
+        };
+        let Some(display) = handle.x11.clone() else {
+            return;
+        };
+        let _ = thread::Builder::new()
+            .name("x11-window-type".into())
+            .spawn(move || {
+                if xwayland::is_independent(&display, &title) {
+                    let _ = handle.send(Command::Float { window: id });
+                }
+            });
+    }
+
     fn command(&mut self, command: Command) {
         match command {
             Command::Subscribe { window, id, wake } => {
@@ -695,6 +733,7 @@ impl State {
             Command::Focus { window } => self.focus(Some(self.front(window))),
             Command::Restore { window } => self.restore(window),
             Command::Blur => self.focus(None),
+            Command::Float { window } => self.float(window),
             Command::Close { window } => {
                 if let Some(toplevel) = self
                     .window(window)
@@ -1283,11 +1322,15 @@ impl CompositorHandler for State {
         {
             let shown = w.listed.is_none() && listed.is_some();
             let dialog = w.parent.is_some();
+            let title = listed.as_ref().map(|l| l.0.clone()).unwrap_or_default();
             w.listed = listed;
             self.publish();
             // 出たダイアログには、親にフォーカスがあればフォーカスを移す（デスクトップと同じく、すぐ操作できる）。
             if shown && dialog && focused != 0 && self.root_of(id) == focused {
                 self.focus(Some(id));
+            }
+            if shown && dialog {
+                self.check_independent(id, &window, title);
             }
         }
         self.redrawn(id);
