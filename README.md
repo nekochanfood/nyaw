@@ -2,8 +2,6 @@
   <a href="https://nyaw.chanfoo.net"><img src="assets/animations/logo-full/logo-full-light.webp" alt="nyaw" width="540"></a>
 </div>
 
-<p align="center"><b>シンプルな VR オーバーレイアプリ</b>🐈</p>
-
 <p align="center">
   <a href="https://github.com/nekochanfood/nyaw/releases/latest"><img src="https://img.shields.io/github/v/release/nekochanfood/nyaw?labelColor=414559&color=babbf1" alt="最新のリリースのバージョン"></a>
   <a href="https://github.com/nekochanfood/nyaw/releases"><img src="https://img.shields.io/github/downloads/nekochanfood/nyaw/total?labelColor=414559&color=babbf1" alt="ダウンロード数の合計"></a>
