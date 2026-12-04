@@ -9,6 +9,7 @@ import {
   introSlotElement,
   loadIntroLogo,
 } from "@/layout/IntroLogo";
+import { createGhosts } from "@/layout/introGhosts";
 import { shapeTo, slide } from "@/layout/loadingTransition";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -106,12 +107,19 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       release();
       // 背景は透かさず、ロゴが移るのと同じ動きで、読み込み画面を画面全体から本文のカードの形へ変える
       const card = document.getElementById("main")?.parentElement;
+      // 下の見出しとボタンは、本文のカードの形に縮む間も見えるよう、写しを読み込み画面の上に出す（introGhosts.ts）
+      const ghosts = createGhosts(screen, logo.node);
       await slide(
         logo.node,
         target,
         () => cancelled,
-        (k) => card && shapeTo(screen, card, k),
+        (k, elapsed) => {
+          if (card) shapeTo(screen, card, k);
+          ghosts?.update(elapsed);
+        },
       );
+      if (cancelled) ghosts?.destroy();
+      else ghosts?.finish();
       // 再生中にほかのページへ移って戻ったときは、丸がやり直しを待っている
       enterBubbles();
       if (!adoptIntroLogo(logo)) logo.destroy();
