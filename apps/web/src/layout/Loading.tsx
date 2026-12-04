@@ -185,7 +185,7 @@ const STYLE = `
 /** アクセスした直後に、ページの上に重ねる読み込み画面。ランディングページでは、読み込みを終えると中央でフルロゴのイントロを再生する */
 export function LoadingScreen() {
   // ランディングページでは、地の色もカードと同じ塗り替えをする（styles.css の .brand-wipe）。
-  // ほかのページは、はじめから本文のカードと同じブランドの色
+  // ほかのページは、本文のカードと同じ標準の色
   const landing = useBubblesPage();
   return (
     <>
@@ -196,12 +196,7 @@ export function LoadingScreen() {
           {"#loading-screen{display:none}[data-intro-static]{visibility:visible!important}"}
         </style>
       </noscript>
-      <output
-        id="loading-screen"
-        aria-busy="true"
-        data-brand={landing ? undefined : ""}
-        className={landing ? "brand-wipe" : undefined}
-      >
+      <output id="loading-screen" aria-busy="true" className={landing ? "brand-wipe" : undefined}>
         <svg aria-hidden width="48" height="48" viewBox="0 0 50 50">
           <circle cx="25" cy="25" r="20" fill="none" strokeWidth="6" />
           <circle

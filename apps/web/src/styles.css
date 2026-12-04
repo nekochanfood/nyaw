@@ -32,8 +32,8 @@
 
 /*
   色は、アプリのデザイントークン（apps/nyaw/crates/design/tokens.json）のライトとダークを標準にする。
-  ブランドのテーマ（Catppuccin。ライトは Latte、ダークはロゴと同じ Frappé）は、`data-brand` を付けた要素の中（本文のカード）に、
-  イントロの始まりから下で重ねる。同じ変数をテーマごとに定義し、ページの役割（カード、帯、本文の文字など）はテーマを知らない。
+  ブランドのテーマ（Catppuccin。ライトは Latte、ダークはロゴと同じ Frappé）はオプトインで、`data-brand` を付けた要素の中にだけ
+  重ねる（付けるのはブランディングページだけ）。同じ変数をテーマごとに定義し、ページの役割（カード、帯、本文の文字など）はテーマを知らない。
   アクセントは、選択範囲、フォーカスの枠など小さな面積に置く。遷移の進み具合の線は --progress にする
 */
 :root {
@@ -44,7 +44,7 @@
   --card: light-dark(oklch(0.9551 0 0), oklch(0.285 0 0));
   /*
     ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする。ライトは白、ダークは
-    アプリの background。本文のカードはブランドのテーマ（Latte の Base、Frappé の Base）
+    アプリの background
   */
   --frame: light-dark(oklch(1 0 0), oklch(0.1776 0 0));
   /* 本文の文字。塗りのボタンの面にも使う */
@@ -83,7 +83,8 @@
 }
 
 /*
-  ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる（本文のカードと、ランディングページ以外の読み込み画面）。帯は Crust。ランディングページでは、ロゴのイントロの
+  ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる（ブランディングページであるランディングページの本文のカードなど）。
+  帯は Crust。ランディングページでは、ロゴのイントロの
   斜めの帯が動き出すのと同時に、カードの地の色だけが外枠と同じ色から、中央から広がる丸でブランドの色へ塗り替わる（下の
   .brand-wipe）。丸は塗り替わった丸の内側にだけ見えるので、中身の色ははじめからこのテーマにしてある
 */
@@ -107,36 +108,6 @@
   --danger: light-dark(#d20f39, #e78284);
   --frame-text-low: var(--neutral-text-low);
   --frame-line: var(--neutral-border-subtle);
-  /*
-    fumadocs-ui の色の割り当て（下の @theme static）は :root で解決されるので、[data-brand] の中では標準の色のまま残る。
-    同じ割り当てをここにも置いて、中の色の変数から解決し直す。下を変えたら合わせる
-  */
-  --color-fd-background: var(--card);
-  --color-fd-foreground: var(--neutral-text);
-  --color-fd-card: var(--panel);
-  --color-fd-card-foreground: var(--neutral-text);
-  --color-fd-popover: var(--card);
-  --color-fd-popover-foreground: var(--neutral-text);
-  --color-fd-muted: var(--panel);
-  --color-fd-muted-foreground: var(--neutral-text-low);
-  --color-fd-secondary: var(--panel);
-  --color-fd-secondary-foreground: var(--neutral-text);
-  --color-fd-accent: var(--control-on-background);
-  --color-fd-accent-foreground: var(--neutral-text);
-  --color-fd-border: var(--neutral-border-subtle);
-  --color-fd-primary: var(--accent);
-  --color-fd-primary-foreground: var(--card);
-  --color-fd-ring: var(--accent);
-  --color-fd-overlay: color-mix(in oklab, var(--popup-shadow) 60%, transparent);
-  --color-fd-info: var(--progress);
-  --color-fd-warning: var(--warning);
-  --color-fd-error: var(--danger);
-  --color-fd-success: var(--success);
-  --color-fd-idea: var(--idea);
-  --color-fd-diff-add: color-mix(in oklab, var(--success) 15%, transparent);
-  --color-fd-diff-add-symbol: var(--success);
-  --color-fd-diff-remove: color-mix(in oklab, var(--danger) 15%, transparent);
-  --color-fd-diff-remove-symbol: var(--danger);
 }
 
 /*
