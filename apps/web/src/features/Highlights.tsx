@@ -1,9 +1,10 @@
-import { CaretLeftIcon, CaretRightIcon, StarIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CaretRightIcon, CodeIcon, StarIcon } from "@phosphor-icons/react";
 import { animate, utils } from "animejs";
 import useEmblaCarousel from "embla-carousel-react";
 import { WheelGesturesPlugin } from "embla-carousel-wheel-gestures";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { RustLogo } from "@/features/RustLogo";
 import { useT } from "@/i18n/index";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -16,8 +17,43 @@ import {
   sectionHeadingClass,
 } from "@/ui/variants";
 
-// ponytail: 中身はまだ仮。機能が決まったら、スライドごとに絵、アイコン、文言のキーを持たせる
-const SLIDES = 5;
+/**
+ * 特徴。アイコンは段落の飾りのアイコン（decorIconClass）と同じく、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で
+ * 決める。絵（art）は枠の中央に置く
+ */
+type Slide = { icon: ReactNode; art?: ReactNode; title: string; body: string };
+
+function useSlides(): Slide[] {
+  const t = useT("features");
+  return [
+    {
+      icon: (
+        <CodeIcon
+          aria-hidden
+          weight="fill"
+          viewBox="24 40 208 176"
+          className={cx(decorIconClass, "aspect-13/11")}
+        />
+      ),
+      art: <RustLogo className="h-2/5 w-auto" />,
+      title: t("highlight_rust_title"),
+      body: t("highlight_rust_body"),
+    },
+    // ponytail: 残りはまだ仮。機能が決まったら、ここに足す
+    ...Array.from({ length: 4 }, (_, i) => ({
+      icon: (
+        <StarIcon
+          aria-hidden
+          weight="fill"
+          viewBox="16 16 224 216"
+          className={cx(decorIconClass, "aspect-28/27")}
+        />
+      ),
+      title: t("highlight_title", { n: i + 2 }),
+      body: t("highlight_body"),
+    })),
+  ];
+}
 
 /**
  * スライドの幅（列に対する割合）と、前のスライドとの隙間（左の余白）。隙間の分は並びを左へずらして打ち消し、端のスライドの
@@ -52,6 +88,7 @@ const SHIFT = 64;
  */
 export function Highlights() {
   const t = useT("features");
+  const slides = useSlides();
   // タッチパッドの横のスワイプ（ホイールの横の動き）でも、ドラッグと同じく動かして止める
   const [plugins] = useState(() => [WheelGesturesPlugin({ forceWheelAxis: "x" })]);
   const [viewport, api] = useEmblaCarousel(
@@ -135,16 +172,11 @@ export function Highlights() {
   // アイコンと文章の大きさは信条の段落（ミッションなど）とそろえる
   const description = (i: number) => (
     <>
-      <StarIcon
-        aria-hidden
-        weight="fill"
-        viewBox="16 16 224 216"
-        className={cx(decorIconClass, "mt-10 aspect-28/27 md:mt-12")}
-      />
+      <div className="mt-10 md:mt-12">{slides[i].icon}</div>
       <h3 className="mt-5 text-2xl leading-tight font-bold tracking-tight md:text-3xl">
-        {t("highlight_title", { n: i + 1 })}
+        {slides[i].title}
       </h3>
-      <p className={cx("mt-4", sectionBodyClass)}>{t("highlight_body")}</p>
+      <p className={cx("mt-4", sectionBodyClass)}>{slides[i].body}</p>
     </>
   );
 
@@ -161,8 +193,8 @@ export function Highlights() {
       <div className="relative mt-10 md:mt-14">
         {/*
           並びは列の幅で止め、はみ出した分は画面の左右の端まで見せる。押せる所も端まで広がる。列は画面の中央にあるので、
-          列の幅（%）と画面の幅（vw）の差の半分だけ左右に広げる。スライドは押せるが、ボタンの波紋は出さない
-          ponytail: 絵はまだ仮なので読み上げない。絵を入れたら、それぞれに代わりの文を付けて読ませる
+          列の幅（%）と画面の幅（vw）の差の半分だけ左右に広げる。スライドは押せるが、ボタンの波紋は出さない。絵は飾りで、
+          中身は下の説明が読み上げるので、並びは読み上げない
         */}
         <div
           aria-hidden
@@ -171,21 +203,23 @@ export function Highlights() {
         >
           <div ref={viewport}>
             <ul className={`flex touch-pan-y ${gapOffset}`}>
-              {Array.from({ length: SLIDES }, (_, i) => (
+              {slides.map((slide, i) => (
                 <li key={i} className={`@container min-w-0 shrink-0 grow-0 ${slideWidth}`}>
-                  {/* 絵のプレースホルダー。キーボードでは前後のボタンで選ぶので、フォーカスは受けない */}
+                  {/* キーボードでは前後のボタンで選ぶので、フォーカスは受けない */}
                   <button
                     type="button"
                     tabIndex={-1}
-                    aria-label={t("highlight_title", { n: i + 1 })}
+                    aria-label={slide.title}
                     onClick={() => pick(i)}
                     className={cx(
-                      "block w-full rounded-(--radius-xl) bg-card transition-opacity duration-(--duration-slow)",
+                      "flex w-full items-center justify-center rounded-(--radius-xl) bg-card text-neutral-text transition-opacity duration-(--duration-slow)",
                       imageSize,
                       // 選んでいないスライドは薄くして目立たせない
                       i !== selected && "cursor-pointer opacity-40 hover:opacity-60",
                     )}
-                  />
+                  >
+                    {slide.art}
+                  </button>
                 </li>
               ))}
             </ul>

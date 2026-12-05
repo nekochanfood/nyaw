@@ -44,6 +44,8 @@
     "highlights_heading": "Here's what it offers.",
     "highlights_prev": "Previous feature",
     "highlights_next": "Next feature",
+    "highlight_rust_title": "built with Rust",
+    "highlight_rust_body": "This application is built with Rust, giving it fast performance and a high level of safety.",
     "highlight_title": "Feature {n} name goes here.",
     "highlight_body": "Placeholder text. This will describe the feature. Lorem ipsum dolor sit amet, consectetur adipiscing elit."
   },
