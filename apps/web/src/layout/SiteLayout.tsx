@@ -22,9 +22,9 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const Main = docsPage ? "div" : "main";
   // ブランディングページ（ランディングページ）だけ、本文のカードにブランドのテーマを当て、後ろに丸を出す
   const landing = useBubblesPage();
-  // 機能ページは、本文のカードを帯と同じ色にして、帯の内側と外側を一続きに見せる
-  const features = useRouterState({
-    select: (s) => s.matches.some((m) => m.routeId === "/$locale/features"),
+  // About ページは、本文のカードを帯と同じ色にして、帯の内側と外側を一続きに見せる
+  const about = useRouterState({
+    select: (s) => s.matches.some((m) => m.routeId === "/$locale/about"),
   });
   // ページを移っても <html> は描き直されないので、言語を切り替えたら合わせる
   useEffect(() => {
@@ -45,16 +45,16 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         高さは帯の内側の高さを下限にして、中身が収まらないときは縦に伸びる。下端だけを丸め、その先の帯の色にフッターが続く。
         上端の角は、画面に固定した
         帯（__root）が丸める。clip は hidden と違いスクロールの箱を作らないので、中の sticky が効いたまま角で切り取れる。
-        角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする。機能ページは地が帯と同じ色で角が見えないので、横は
+        角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする。About ページは地が帯と同じ色で角が見えないので、横は
         切らない（特徴のカルーセルを画面の左右の端まで広げる）
       */}
       <div
         data-card
-        data-features={features ? "" : undefined}
+        data-about={about ? "" : undefined}
         data-brand={landing ? "" : undefined}
         className={cx(
           "frame-x relative isolate flex min-h-(--frame-height) flex-col rounded-b-(--frame-radius-base) [corner-shape:round]",
-          features ? "bg-frame overflow-y-clip" : "bg-card overflow-clip",
+          about ? "bg-frame overflow-y-clip" : "bg-card overflow-clip",
           landing && "brand-wipe",
         )}
       >

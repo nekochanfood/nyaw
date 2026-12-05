@@ -16,7 +16,7 @@ describe("seoFile", () => {
     for (const loc of [
       "/en",
       "/ja",
-      "/en/features",
+      "/en/about",
       "/ja/download",
       "/en/support",
       "/en/docs",

@@ -41,13 +41,13 @@ pub fn describe(panels: &Panels, roles: &Roles) -> String {
     out
 }
 
-/// 見えているパネルを `dir` に書き出す: 並び（`scene.json`。長さはメートル）と、`png` の役割の絵（PNG。`frames` の
+/// 見えているパネルを `dir` に書き出す: 並び（`scene.json`。長さはメートル）と、`images` の役割の絵（可逆の WebP。`frames` の
 /// うち、パネルの絵を `density` 倍で描いたもの）。書き出した役割を返す。
 pub fn write(
     dir: &Path,
     panels: &Panels,
     roles: &Roles,
-    png: &[String],
+    images: &[String],
     frames: &[Image],
     density: u32,
 ) -> Result<Vec<String>, String> {
@@ -66,10 +66,10 @@ pub fn write(
             return Err(fail(&format!("two panels are {role}")));
         }
         written.push(role.into());
-        if png.iter().any(|p| p == role) {
+        if images.iter().any(|p| p == role) {
             let sharp = crate::image::sharp_of(frames, texture, density)
                 .ok_or_else(|| fail(&format!("{role}: no window was drawn at {density}x")))?;
-            sharp.write_png(&dir.join(format!("{role}.png")))?;
+            crate::media::lossless(sharp, &dir.join(format!("{role}.webp")))?;
         }
         let (p, o) = (panel.position, panel.orientation);
         // ウェブサイトの整形（oxfmt）と同じ形: 鍵を 1 行ずつ、配列は 1 行に
@@ -79,7 +79,7 @@ pub fn write(
             panel.width_m, p.x, p.y, p.z, o.x, o.y, o.z, o.w, panel.sort
         ));
     }
-    if let Some(missing) = png.iter().find(|r| !written.contains(r)) {
+    if let Some(missing) = images.iter().find(|r| !written.contains(r)) {
         return Err(fail(&format!("no {missing} is shown")));
     }
     let json = format!("[\n{}\n]\n", entries.join(",\n"));
@@ -138,7 +138,15 @@ mod tests {
     }
 
     #[test]
-    fn scenes_are_written_with_sharp_pngs() {
+    fn scenes_are_written_with_sharp_images() {
+        if std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_err()
+        {
+            eprintln!("skipped: no ffmpeg");
+            return;
+        }
         let dir = std::env::temp_dir().join(format!("studio-scene-{}", std::process::id()));
         let roles = Roles::new(&[]);
         let frames = [Image::filled(2048, 236, [9, 9, 9, 255])];
@@ -153,9 +161,9 @@ mod tests {
             "    \"position\": [0, -0.5, -1],\n    \"orientation\": [0, 0, 0, 1],\n    \"sort\": 0\n  },\n  {\n"
         ));
         assert!(json.ends_with("    \"sort\": 0\n  }\n]\n"));
-        let bar = Image::read_png(&std::fs::read(dir.join("dashboard.png")).unwrap()).unwrap();
+        let bar = crate::media::decode(&dir.join("dashboard.webp")).unwrap();
         assert_eq!((bar.width, bar.height), (2048, 236));
-        assert!(!dir.join("screen.png").exists());
+        assert!(!dir.join("screen.webp").exists());
 
         // 欲しい役割がない、2 倍の絵がない、同じ役割が 2 つ
         let e = write(&dir, &app(), &roles, &["nav-bar".into()], &frames, 2).unwrap_err();

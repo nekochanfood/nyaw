@@ -5,13 +5,13 @@
     "download_title": "Download",
     "download_description": "Install nyaw on your Windows PC and start it with SteamVR or an OpenXR runtime.",
     "not_found_title": "Page not found",
-    "features_title": "Features",
-    "features_description": "Everything nyaw brings into VR, from mirrored windows to notifications on your wrist.",
+    "about_title": "About",
+    "about_description": "Everything nyaw brings into VR, from mirrored windows to notifications on your wrist.",
     "support_title": "Support",
     "support_description": "Help with nyaw, and where to send bug reports and questions."
   },
   "nav": {
-    "features": "Features",
+    "about": "About",
     "download": "Download",
     "docs": "Docs",
     "support": "Support",
@@ -27,7 +27,7 @@
     "heading": "Building the \"new standard\".",
     "what_is": "What is nyaw?"
   },
-  "features": {
+  "about": {
     "heading": "This is nyaw.",
     "more": "See the features",
     "mission_label": "Mission",

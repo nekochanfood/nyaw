@@ -6,11 +6,11 @@
 
 ## 撮る
 
-`apps/nyaw/` で次を実行する。Windows と GPU が要る。動画と WebP の読み書きに ffmpeg を使う（PATH に置く）。
+`apps/nyaw/` で次を実行する。Windows と GPU が要る。動画と WebP の読み書きに ffmpeg を使う（PATH に置く）。撮影の間の画面（モニター）は、撮る PC の台数と製品名によらず「Display 1」の 1 台になる。
 
 ```sh
 cargo run -p studio                      # すべての台本のすべての撮影を撮る
-cargo run -p studio -- features/desktop  # <台本の名前>/<撮影の名前> の頭で絞る
+cargo run -p studio -- about/desktop  # <台本の名前>/<撮影の名前> の頭で絞る
 cargo run -p studio -- --list            # 撮る回を並べる（撮らない）
 cargo run -p studio -- --check           # 台本を調べるだけ（nyaw を起動しない）
 ```
@@ -48,7 +48,7 @@ name = "desktop"
 config = { setup = { done = true } } # nyaw の設定ファイルに書く値。省くと初めての起動（セットアップから始まる）
 looks = [{ theme = "dark", lang = "en" }] # この撮影だけの見た目（省くと上の looks）
 each_look = false # 見た目ごとに起動し直すか
-steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{look}.png" } }]
+steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{look}.webp" } }]
 ```
 
 `config` には、nyaw の設定ファイル（`apps/nyaw/crates/preferences` の表）と同じ形で何でも書ける。たとえば `design = { reduce_motion = true }` で動きを止め、`wrist = { design = "ring" }` で文字盤を決める。
@@ -57,32 +57,32 @@ steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{loo
 
 何もない操作は文字列、値のある操作は 1 つの鍵の表で書く。
 
-| 手順                                                                                                    | すること                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `"setup"`                                                                                               | セットアップの画面を「次へ」で最後まで進める（次に開くダッシュボードがチュートリアルを始める）                                                                                                                 |
-| `"dashboard"`                                                                                           | X の二回押しでダッシュボードを開く（開いていれば閉じる）                                                                                                                                                       |
-| `{ tutorial = 10 }`                                                                                     | チュートリアルの案内の「次へ」を 10 回押す                                                                                                                                                                     |
-| `{ press = "monitor" }`                                                                                 | ダッシュボードのバーのボタンを押す（`clock`、`monitor`）                                                                                                                                                       |
-| `{ point = "screen" }`                                                                                  | パネルの中央を指す。`{ point = { on = "dashboard", at = [0.2, 0.5] } }` は、パネルの左上を 0、右下を 1 とした位置                                                                                              |
-| `{ click = ... }`                                                                                       | `point` と同じ所をトリガーで押す                                                                                                                                                                               |
-| `"release"`                                                                                             | 指すのをやめる                                                                                                                                                                                                 |
-| `{ tap = "x" }`                                                                                         | コントローラーのボタンを押して離す（`trigger`、`grab`、`x`）                                                                                                                                                   |
-| `{ hold = "grab" }`                                                                                     | ボタンを押したままにする。`{ hold = { button = "grab", down = false } }` で離す                                                                                                                                |
-| `{ stick = [0.0, 1.0] }`                                                                                | 右手のスティックを倒す（`[0.0, 0.0]` で戻す）                                                                                                                                                                  |
-| `{ wait = 500 }`                                                                                        | 待つ（ミリ秒）                                                                                                                                                                                                 |
-| `{ until = "nav-bar" }`                                                                                 | その役割のパネルが見えるまで待つ（15 秒まで）                                                                                                                                                                  |
-| `{ hide = "dashboard" }`                                                                                | その役割のパネルを隠し、消えるまで待つ（チュートリアルの最中のように X で開け閉めできないときにも使える）                                                                                                      |
-| `{ show = "dashboard" }`                                                                                | `hide` で隠したパネルを出し、動き終わるまで待つ                                                                                                                                                                |
-| `{ set = { theme = "light", lang = "ja", wrist_design = "ring", color = "pink", clock = "06:26:13" } }` | 設定と時計を変える（どれも省ける。`color` は `design::Accent::PRESETS` の名前）                                                                                                                                |
-| `{ text = { "tutorial.practice_title" = "nyaw" } }`                                                     | 文言を差し替える                                                                                                                                                                                               |
-| `"panels"`                                                                                              | 見えているパネル（鍵、役割、幅、画素数）を表示する。役割の決まりを書く手がかり                                                                                                                                 |
-| `{ run = "open_desktop" }`                                                                              | `[sequences]` の手順を差し込む                                                                                                                                                                                 |
-| `{ scene = { out = "scene/{look}/mirroring", hover = "screen", png = ["dashboard", "nav-bar"] } }`      | 見えているパネルの並び（`scene.json`。長さはメートル）と、`png` の役割の絵（2 倍の画素）を書き出す。`hover` を指してから書き出し、指して初めて出たパネル（はめたばかりの画面のナビゲーションバーなど）も含める |
-| `{ panel = { role = "wrist", out = "wrist/{look}/0.png", size = 256 } }`                                | 1 枚のパネルの絵を書き出す（`size` は長いほうの辺の画素数。省くと描いた大きさのまま）                                                                                                                          |
-| `{ still = { ... } }`                                                                                   | 目から見た 1 枚の絵を書き出す（`.png` か `.webp`。下の「目から見た絵」）                                                                                                                                       |
-| `{ record = { ... } }`                                                                                  | 録画を始める（下の「目から見た絵」）                                                                                                                                                                           |
-| `{ strip = { role = "dashboard", out = "motion/{look}.webp" } }`                                        | 1 枚のパネルの絵の移り変わりを写し始める（下の「絵の移り変わり」）                                                                                                                                             |
-| `"stop"`                                                                                                | 録画か `strip` を終えて書き出す                                                                                                                                                                                |
+| 手順                                                                                                    | すること                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"setup"`                                                                                               | セットアップの画面を「次へ」で最後まで進める（次に開くダッシュボードがチュートリアルを始める）                                                                                                                                 |
+| `"dashboard"`                                                                                           | X の二回押しでダッシュボードを開く（開いていれば閉じる）                                                                                                                                                                       |
+| `{ tutorial = 10 }`                                                                                     | チュートリアルの案内の「次へ」を 10 回押す                                                                                                                                                                                     |
+| `{ press = "monitor" }`                                                                                 | ダッシュボードのバーのボタンを押す（`clock`、`monitor`）                                                                                                                                                                       |
+| `{ point = "screen" }`                                                                                  | パネルの中央を指す。`{ point = { on = "dashboard", at = [0.2, 0.5] } }` は、パネルの左上を 0、右下を 1 とした位置                                                                                                              |
+| `{ click = ... }`                                                                                       | `point` と同じ所をトリガーで押す                                                                                                                                                                                               |
+| `"release"`                                                                                             | 指すのをやめる                                                                                                                                                                                                                 |
+| `{ tap = "x" }`                                                                                         | コントローラーのボタンを押して離す（`trigger`、`grab`、`x`）                                                                                                                                                                   |
+| `{ hold = "grab" }`                                                                                     | ボタンを押したままにする。`{ hold = { button = "grab", down = false } }` で離す                                                                                                                                                |
+| `{ stick = [0.0, 1.0] }`                                                                                | 右手のスティックを倒す（`[0.0, 0.0]` で戻す）                                                                                                                                                                                  |
+| `{ wait = 500 }`                                                                                        | 待つ（ミリ秒）                                                                                                                                                                                                                 |
+| `{ until = "nav-bar" }`                                                                                 | その役割のパネルが見えるまで待つ（15 秒まで）                                                                                                                                                                                  |
+| `{ hide = "dashboard" }`                                                                                | その役割のパネルを隠し、消えるまで待つ（チュートリアルの最中のように X で開け閉めできないときにも使える）                                                                                                                      |
+| `{ show = "dashboard" }`                                                                                | `hide` で隠したパネルを出し、動き終わるまで待つ                                                                                                                                                                                |
+| `{ set = { theme = "light", lang = "ja", wrist_design = "ring", color = "pink", clock = "06:26:13" } }` | 設定と時計を変える（どれも省ける。`color` は `design::Accent::PRESETS` の名前）                                                                                                                                                |
+| `{ text = { "tutorial.practice_title" = "nyaw" } }`                                                     | 文言を差し替える                                                                                                                                                                                                               |
+| `"panels"`                                                                                              | 見えているパネル（鍵、役割、幅、画素数）を表示する。役割の決まりを書く手がかり                                                                                                                                                 |
+| `{ run = "open_desktop" }`                                                                              | `[sequences]` の手順を差し込む                                                                                                                                                                                                 |
+| `{ scene = { out = "scene/{look}/mirroring", hover = "screen", images = ["dashboard", "nav-bar"] } }`   | 見えているパネルの並び（`scene.json`。長さはメートル）と、`images` の役割の絵（2 倍の画素の可逆の WebP）を書き出す。`hover` を指してから書き出し、指して初めて出たパネル（はめたばかりの画面のナビゲーションバーなど）も含める |
+| `{ panel = { role = "wrist", out = "wrist/{look}/0.webp", size = 256 } }`                               | 1 枚のパネルの絵を可逆の WebP で書き出す（`size` は長いほうの辺の画素数。省くと描いた大きさのまま）                                                                                                                            |
+| `{ still = { ... } }`                                                                                   | 目から見た 1 枚の絵を書き出す（`.webp`。下の「目から見た絵」）                                                                                                                                                                 |
+| `{ record = { ... } }`                                                                                  | 録画を始める（下の「目から見た絵」）                                                                                                                                                                                           |
+| `{ strip = { role = "dashboard", out = "motion/{look}.webp" } }`                                        | 1 枚のパネルの絵の移り変わりを写し始める（下の「絵の移り変わり」）                                                                                                                                                             |
+| `"stop"`                                                                                                | 録画か `strip` を終えて書き出す                                                                                                                                                                                                |
 
 指す、押す、書き出す手順は、そのパネルが動き終わるのを待ってから行う。
 
@@ -109,8 +109,8 @@ skip = false # true なら写さない（決まった役割を写さないこと
 
 ```toml
 { record = {
-  out = "features/desktop-{theme}.mp4", # record は H.264 の MP4、still は .png か .webp
-  poster = "features/desktop-{theme}.webp", # 最後のコマ（動画の前に見せる絵）。record だけ。省ける
+  out = "about/desktop-{theme}.webm", # record は VP9 の WebM、still は .webp
+  poster = "about/desktop-{theme}.webp", # 最後のコマ（動画の前に見せる絵）。record だけ。省ける
   fps = 60, # record だけ。省くと 30
   size = [1280, 920], # 画素の幅と高さ（偶数）
   view = "front", # [views] の名前か、{ center = [x, y, z], width = 1.6 }

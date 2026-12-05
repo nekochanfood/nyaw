@@ -93,8 +93,8 @@ export function Footer() {
         <div className="flex justify-between gap-10">
           <div className="flex flex-wrap gap-x-12 gap-y-8">
             <Column title={t("title_product")}>
-              <Link to="/$locale/features" params={{ locale }} className={linkClass}>
-                {nav("features")}
+              <Link to="/$locale/about" params={{ locale }} className={linkClass}>
+                {nav("about")}
               </Link>
               <Link to="/$locale/download" params={{ locale }} className={linkClass}>
                 {nav("download")}

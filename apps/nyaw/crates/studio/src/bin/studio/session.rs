@@ -351,22 +351,28 @@ impl<'a> Session<'a> {
 
     /// トリガーで押し、画面が変わり終わるのを待つ。
     fn click(&self, target: &Target) {
+        self.pull(target);
+        std::thread::sleep(Duration::from_millis(900));
+    }
+
+    /// 指してトリガーを引き、離す。
+    fn pull(&self, target: &Target) {
         let at = self.locate(target);
         self.emu.point(Some(at));
         std::thread::sleep(Duration::from_millis(150));
         self.emu.button(Button::Trigger, true);
         std::thread::sleep(Duration::from_millis(80));
         self.emu.button(Button::Trigger, false);
-        std::thread::sleep(Duration::from_millis(900));
     }
 
-    /// ダッシュボードのバーの、描かれた範囲の左端から `from_left`（px）の所を押す。
+    /// ダッシュボードのバーの、描かれた範囲の左端から `from_left`（px）の所を押す。押した後は待たない（次の指す手順が
+    /// パネルの動き終わりを待つ。録画では、待った分だけ、はめた画面を指してナビゲーションバーを開くのが遅れる）。
     fn press_bar(&self, from_left: u32) {
         let bar = self.settled("dashboard");
         let texture = bar.texture.clone().unwrap();
         let left = texture.drawn_left().expect("the bar is drawn");
         let at = [(left + from_left) as f32 / texture.width as f32, 0.5];
-        self.click(&Target::At {
+        self.pull(&Target::At {
             on: "dashboard".into(),
             at,
         });
@@ -395,13 +401,13 @@ impl<'a> Session<'a> {
         self.each_look(|s, look| {
             let mut panels = s.snapshot();
             panels.retain(|id, _| shown.contains(id));
-            let frames = if scene.png.is_empty() {
+            let frames = if scene.images.is_empty() {
                 Vec::new()
             } else {
                 sharp(s.remote)
             };
             let dir = s.out(look, &scene.out);
-            scene::write(&dir, &panels, &s.roles, &scene.png, &frames, DENSITY)
+            scene::write(&dir, &panels, &s.roles, &scene.images, &frames, DENSITY)
                 .unwrap_or_else(|e| panic!("{e}"));
             println!("studio: {} written", look.fill(&scene.out));
         });
@@ -416,7 +422,7 @@ impl<'a> Session<'a> {
                 Some(side) => image.fit(side),
                 None => (*image).clone(),
             };
-            image.write_png(&s.out(look, &shot.out)).unwrap();
+            media::lossless(&image, &s.out(look, &shot.out)).unwrap();
         });
     }
 }
@@ -582,7 +588,7 @@ impl<'a> Recording<'a> {
         let composer = session.composer(picture, look);
         let size = composer.size();
         let out = session.out(look, &picture.out);
-        media::mp4(
+        media::webm(
             size,
             picture.fps(),
             frames.iter().map(|f| composer.draw(f)),

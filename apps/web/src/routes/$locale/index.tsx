@@ -129,13 +129,13 @@ function Landing() {
         {/* 幅が足りないときは、見出しを折り返し、ボタンの文字は折り返さない */}
         <div className="flex shrink-0 gap-3 whitespace-nowrap md:gap-4">
           {supported && (
-            <ButtonLink {...common} to="/$locale/features" variant="tonal">
+            <ButtonLink {...common} to="/$locale/about" variant="tonal">
               {t("what_is")}
             </ButtonLink>
           )}
           <ButtonLink
             {...common}
-            to={supported ? "/$locale/download" : "/$locale/features"}
+            to={supported ? "/$locale/download" : "/$locale/about"}
             variant="primary"
           >
             {supported ? nav("download") : t("what_is")}

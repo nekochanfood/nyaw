@@ -26,7 +26,7 @@ test.describe("言語の振り分け", () => {
   });
 });
 
-for (const path of ["/en", "/ja", "/en/features", "/ja/download", "/en/support"]) {
+for (const path of ["/en", "/ja", "/en/about", "/ja/download", "/en/support"]) {
   test(`${path} がエラーなく開く`, async ({ page }) => {
     const assertNoErrors = watchErrors(page);
     await gotoStill(page, path);
@@ -43,7 +43,7 @@ test("どのページも、帯の内側は高さから作る 3:2 になり、幅
 }) => {
   test.skip(isMobile, "狭い画面では、どのページも画面の幅いっぱいになる");
   const width = () => page.getByRole("banner").evaluate((el) => el.clientWidth);
-  for (const path of ["/en", "/en/features", "/en/docs"]) {
+  for (const path of ["/en", "/en/about", "/en/docs"]) {
     // 内側の高さは、画面の高さから、上の帯（4rem）と下の帯（12px）を除いた値
     await page.setViewportSize({ width: 1200, height: 900 });
     await gotoStill(page, path);
@@ -75,7 +75,7 @@ test("robots.txt と sitemap.xml を返す", async ({ request, baseURL }) => {
     `Sitemap: ${baseURL}/sitemap.xml`,
   );
   expect(await (await request.get("/sitemap.xml")).text()).toContain(
-    `<loc>${baseURL}/ja/features</loc>`,
+    `<loc>${baseURL}/ja/about</loc>`,
   );
 });
 

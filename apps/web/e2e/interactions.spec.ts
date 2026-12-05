@@ -22,12 +22,12 @@ test("言語メニューで言語を替え、cookie に残し、メニューは�
   isMobile,
 }) => {
   test.skip(isMobile, "言語メニューの操作はデスクトップで確かめる");
-  await gotoStill(page, "/en/features");
+  await gotoStill(page, "/en/about");
   await page.getByRole("button", { name: "Change language" }).click();
   const menu = page.getByRole("menu");
   await expect(menu).toBeVisible();
   await page.getByRole("menuitemradio", { name: "日本語" }).click();
-  await expect(page).toHaveURL(/\/ja\/features$/);
+  await expect(page).toHaveURL(/\/ja\/about$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "ja");
   // 退場の動きのために引き止めたポップアップが、終わったあとに外れる
   await expect(menu).toHaveCount(0);
@@ -83,7 +83,7 @@ test("ヘッダーは、開いているページと、その上位のページ�
 
 test("動きがあるときは、ヘッダーの点が伸びて次のリンクへ移る", async ({ page, isMobile }) => {
   test.skip(isMobile, "ナビゲーションのリンクはデスクトップの幅だけに出る");
-  await page.goto("/en/features");
+  await page.goto("/en/about");
   await expect(page.locator("#loading-screen")).toBeHidden();
   const nav = page.getByRole("banner").getByRole("navigation");
   const dot = nav.locator("[data-nav-dot]");
@@ -120,7 +120,7 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
 
 // 開発サーバーでは動くのに、ビルドしたサイトでは時間が 0 に近くなって一瞬で切り替わる、という不具合を拾う
 test("動きがあるときは、メニューが途中の濃さを経て出入りする", async ({ page, isMobile }) => {
-  await page.goto("/en/features");
+  await page.goto("/en/about");
   await expect(page.locator("#loading-screen")).toBeHidden();
   // 狭い画面は全画面のメニュー、広い画面は言語のドロップダウンで確かめる
   const role = isMobile ? "dialog" : "menu";
@@ -168,12 +168,12 @@ test("動きがあるときは、メニューが途中の濃さを経て出入�
 test("動きがあるときに言語を替えても、ヘッダーのリンクは見えたまま", async ({ page, isMobile }) => {
   test.skip(isMobile, "ナビゲーションのリンクはデスクトップの幅だけに出る");
   await page.goto("/en");
-  const features = page.getByRole("banner").getByRole("link", { name: "Features" });
-  await expect(features).toHaveCSS("opacity", "1");
+  const about = page.getByRole("banner").getByRole("link", { name: "About" });
+  await expect(about).toHaveCSS("opacity", "1");
   await page.getByRole("button", { name: "Change language" }).click();
   await page.getByRole("menuitemradio", { name: "日本語" }).click();
   await expect(page).toHaveURL(/\/ja$/);
-  await expect(page.getByRole("banner").getByRole("link", { name: "機能" })).toHaveCSS(
+  await expect(page.getByRole("banner").getByRole("link", { name: "概要" })).toHaveCSS(
     "opacity",
     "1",
   );
