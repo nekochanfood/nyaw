@@ -50,6 +50,8 @@ fn sync_panel_applies_commands_and_reports_status(cx: &mut TestAppContext) {
                 attached: Some(Device::Hmd),
                 locked: true,
                 animated: true,
+                // 音声出力の準備は別のスレッドで進むので、値は実行のたびに変わりうる。
+                spatializer: ctl.status.spatializer,
                 ..Default::default()
             }
         );
