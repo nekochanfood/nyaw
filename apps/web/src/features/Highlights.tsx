@@ -21,7 +21,7 @@ const SLIDES = 5;
  * 絵を列の左右の端にそろえる（gapOffset）。下の説明も同じ組で置き、列の左端に止めたスライドと幅をそろえる。狭い画面では
  * 絵を列の幅いっぱいにし、次のスライドは隙間の先から画面の端までだけ見せる
  */
-const slideWidth = "w-full pl-4 md:w-[90%] md:pl-8 lg:w-[75%]";
+const slideWidth = "w-full pl-4 md:w-[90%] md:pl-8 lg:w-[70%]";
 const gapOffset = "-ml-4 md:-ml-8";
 
 /**
