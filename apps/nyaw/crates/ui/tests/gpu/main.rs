@@ -76,6 +76,10 @@ const CASES: &[Case] = &[
     ("tutorial", || report(tutorial::main)),
 ];
 
+/// 描画した画像を調べるだけのケース。他のケースと同時に実行できる。ここにないケースは、決まった時間を待って
+/// 結果を確かめるなど、負荷で失敗し得るため、1 つずつ実行する。
+const PARALLEL: &[&str] = &["a11y", "emoji", "font_weights", "gpu_capture", "look"];
+
 fn main() -> ExitCode {
     if let Ok(name) = std::env::var(CASE) {
         let (_, run) = CASES
@@ -96,42 +100,48 @@ fn main() -> ExitCode {
         .map(|(name, _)| *name)
         .filter(|name| filters.is_empty() || filters.iter().any(|f| name.contains(f.as_str())))
         .collect();
-    // 同時に実行するケースの数。既定は 1（直列で、出力はそのまま流す）。2 以上では、出力をケースごとにまとめて終了時に出す
+    // [`PARALLEL`] のケースを同時に実行する数。既定は 1（直列で、出力はそのまま流す）。2 以上では、出力をケースごとにまとめて終了時に出す
     let jobs = std::env::var("NYAW_GPU_JOBS")
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or(1)
         .max(1);
-    let next = AtomicUsize::new(0);
     let failed = Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..jobs {
-            scope.spawn(|| {
-                while let Some(name) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let mut command = Command::new(&exe);
-                    command.args(std::env::args_os().skip(1)).env(CASE, name);
-                    let start = Instant::now();
-                    let (status, output) = if jobs == 1 {
-                        (command.status().expect("cannot start the test case"), None)
-                    } else {
-                        let output = command.output().expect("cannot start the test case");
-                        (output.status, Some(output))
-                    };
-                    // 出力が他のケースと混ざらないように、標準出力のロックを取ったまま書き出す
-                    let mut stdout = std::io::stdout().lock();
-                    if let Some(output) = output {
-                        let _ = stdout.write_all(&output.stdout);
-                        let _ = stdout.write_all(&output.stderr);
+    let run = |cases: &[&str], jobs: usize| {
+        let next = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..jobs {
+                scope.spawn(|| {
+                    while let Some(name) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let mut command = Command::new(&exe);
+                        command.args(std::env::args_os().skip(1)).env(CASE, name);
+                        let start = Instant::now();
+                        let (status, output) = if jobs == 1 {
+                            (command.status().expect("cannot start the test case"), None)
+                        } else {
+                            let output = command.output().expect("cannot start the test case");
+                            (output.status, Some(output))
+                        };
+                        // 出力が他のケースと混ざらないように、標準出力のロックを取ったまま書き出す
+                        let mut stdout = std::io::stdout().lock();
+                        if let Some(output) = output {
+                            let _ = stdout.write_all(&output.stdout);
+                            let _ = stdout.write_all(&output.stderr);
+                        }
+                        let seconds = start.elapsed().as_secs_f32();
+                        let _ = writeln!(stdout, "gpu: {name} {status} in {seconds:.1}s");
+                        if !status.success() {
+                            failed.lock().expect("not poisoned").push(name.to_string());
+                        }
                     }
-                    let seconds = start.elapsed().as_secs_f32();
-                    let _ = writeln!(stdout, "gpu: {name} {status} in {seconds:.1}s");
-                    if !status.success() {
-                        failed.lock().expect("not poisoned").push(*name);
-                    }
-                }
-            });
-        }
-    });
+                });
+            }
+        });
+    };
+    let (parallel, serial): (Vec<&str>, Vec<&str>) =
+        cases.into_iter().partition(|name| PARALLEL.contains(name));
+    run(&parallel, jobs);
+    run(&serial, 1);
     let failed = failed.into_inner().expect("not poisoned");
     if failed.is_empty() {
         ExitCode::SUCCESS
