@@ -16,6 +16,13 @@ export const BUTTON_VARIANTS = {
   /** 本文色で塗った強調ボタン。文字は面の色で抜く */
   solid: `bg-neutral-text text-card hover:bg-neutral-text/85 ${FADE}`,
   /**
+   * 本文の上に置く、通常の色のボタン。本文色を重ねて塗る。背景の丸（neutral-border の薄い色）より、ライトでは暗く、
+   * ダークでは明るくなるので、丸の上でも紛れない
+   */
+  tonal: `bg-neutral-text/25 hover:bg-neutral-text/35 ${FADE}`,
+  /** プライマリカラー（--accent）で塗った強調ボタン。文字は面の色で抜く */
+  primary: `bg-accent text-card hover:bg-accent/85 ${FADE}`,
+  /**
    * 帯（ヘッダー、フッター）の上に置くボタン。ホバーの間だけ面が出る。面は本文の色を薄く重ねたもので、
    * ライトでは帯より暗く、ダークでは帯より明るくなる
    */
@@ -30,6 +37,8 @@ export const BUTTON_SIZES = {
   /** 20px のアイコン */
   icon: "size-10 inline-flex items-center justify-center",
   md: "h-10 px-4 text-sm font-medium inline-flex items-center gap-2",
+  /** ランディングページの主役のボタン。md 未満は 1 段小さい（狭い画面で、2 つを横に並べるため） */
+  xl: "h-12 px-6 text-base font-medium inline-flex items-center gap-2 md:h-14 md:px-8 md:text-lg",
 } as const;
 
 export type ButtonStyle = {

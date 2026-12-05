@@ -21,7 +21,12 @@ function circInOut(t: number) {
   return at((lo + hi) / 2, 0, 1);
 }
 
-const targets = () => document.querySelectorAll<HTMLElement>(".brand-wipe, .brand-mask");
+/**
+ * 塗り替えを進めるのは、読み込み画面の中だけ。下のページのカードと丸は隠れていて、塗り替えを終えると
+ * data-brand-in でまとめてブランドの色になる。毎フレーム描き直すと、見えない分の負荷でフレームレートが落ちる
+ */
+const targets = () =>
+  document.querySelectorAll<HTMLElement>("#loading-screen.brand-wipe, #loading-screen .brand-mask");
 
 /** ロゴの再生が `frame` のときの塗り替えを置く。帯が動き出す前は何もしない。帯が動き終えたら、塗り替えを終える */
 export function sweepBrand(frame: number) {
