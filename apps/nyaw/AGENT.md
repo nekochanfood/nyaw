@@ -65,6 +65,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 6 | [`crates/starter`](crates/starter/AGENT.md) | MIT のクレートだけで作る最小の VR アプリ。ライセンスの境界の検査を持つ。 |
 | 7 | [`crates/testkit`](crates/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
 | 7 | [`crates/scenarios`](crates/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
+| 7 | [`crates/studio`](crates/studio/AGENT.md) | nyaw を起動して台本のとおりに操作し、ウェブサイトなどに載せる UI の絵と動画を撮る（開発専用）。 |
 
 ## ドキュメントの配置方針
 
@@ -87,7 +88,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 ```
 
 - **カーネルとサブシステムの関係**: カーネルは設定およびフレーム進行の目的で `subsystems` を参照する。Subsystems 内部の依存順序は `os ← vr ← input / rendering`、`os ← keyboard`、`os ← desktop / update / media / notifications`、`desktop ← media / notifications`（アプリ情報の解決と起動を `desktop` にまとめるため）とし、上位層への逆参照は行わない。`audio` は他サブシステムに依存せず、位置計算には `glam` を用いる。`desktop` は `vr` に依存せず、画像の型は基盤の `pixels` を `vr` と共有する。
-- **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル・`logger`・`testkit`・`scenarios` だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
+- **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル・`logger`・`testkit`・`scenarios`・`studio` だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
 - **型の共通語彙**: UI 層、画面、`testkit` が参照する下位の型は、`kernel` の再エクスポート経由で取得する。`overlay` は `vr` の型（`Pose` など）を共通語彙として直接利用してよい。
 - **横断クレートの例外**: `logger` はすべての層から直接参照できる唯一の横断クレートである。ただし、`logger` 自体はワークスペース内の自前クレートに一切依存しない。
 - **OS キーボードの依存**: Linux の `desktop` は、コンポジタの配列を配列データベースで特定するため `keyboard` を参照する（`keyboard ← desktop`）。
@@ -98,7 +99,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 
 ルートの `clippy.toml` は、標準ライブラリのプロセス・ファイル・通信の API（`std::process::Command`、`std::fs::*`、`std::net::*`）と、`ureq`・gpui の OS 機能（`App::open_url` など）の使用を禁止する。CI の `cargo clippy --workspace --all-targets -- -D warnings` が違反を検出する。上位層は `windows` クレートに依存していないため、その API を呼ぶコードはコンパイルできない。
 
-- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `crates/kernel`・`crates/logger`・`crates/subsystems`・`crates/testkit`・`crates/scenarios` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。
+- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `crates/kernel`・`crates/logger`・`crates/subsystems`・`crates/testkit`・`crates/scenarios`・`crates/studio` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。
 - **ビルドスクリプトとテスト**: 上位層のビルドスクリプト（コード生成）と、ファイルやプロセスを使うテスト（`ui/tests/gpu` の画像出力など）は、ファイルや関数の先頭に `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]` と理由のコメントを置く。アプリ本体のコードには置かない。
 
 ### フィーチャーによる依存の制御
@@ -245,12 +246,12 @@ panels::run_shell
 - **vendor のテスト**: `vendor/` はワークスペースに含まれないため、CI の `test` ジョブが `.github/scripts/vendor-tests.sh <クレート名>` で個別に実行する。対象は、両方の OS では `vendor/gpui`、Linux では `vendor/gpui_wgpu`、Windows では `vendor/gpui_windows` であり、いずれも直列（`--test-threads=1`）で実行する。`vendor/gpui` のテストが読み込む上流の素材は複製せず、スクリプトが cargo の取得先から一時的に配置する。Zed を更新する際は、`vendor/gpui` の開発用の依存の版も合わせる。
 - **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` と、Linux の `vr` の `gpu/import.rs` と novr の `hidden_panel_upload_replaces_gpu_texture`（Xvfb）、`desktop` の `tests/linux_capture.rs` の X11 のテスト（Xvfb。`NYAW_X11_SERVER=xvfb`）、`ui/tests/gpu` の一部のケース（lavapipe。`.github/workflows/ci.yml` の「Test GPU rendering」）だけである。
   - 実際の VR ランタイムを起動する: `scenarios/tests/runtimes.rs`、`overlay/tests/animation_runtime.rs`
-  - 実際の描画先（GPU）を使う: `ui/tests/gpu` のうち CI で実行しないケース（`keyboard`（Linux の lavapipe と Windows のランナーのソフトウェア描画のどちらでも、キーボードのパネルの最初のフレームが出ずにタイムアウトする。実 GPU では未確認）、`shoot`（ウェブサイトの絵と動画の撮影。台本は `apps/web/shots/`。描画の倍率を変えられるのは Windows だけで、Linux ではスキップする。ffmpeg が要る）、`stress`、`anim_cost`、Windows でしか動かない `guide` と `novr_keys`）
+  - 実際の描画先（GPU）を使う: `ui/tests/gpu` のうち CI で実行しないケース（`keyboard`（Linux の lavapipe と Windows のランナーのソフトウェア描画のどちらでも、キーボードのパネルの最初のフレームが出ずにタイムアウトする。実 GPU では未確認）、`stress`、`anim_cost`、Windows でしか動かない `guide` と `novr_keys`）
   - 対話中のデスクトップ、表示サーバー、OS の状態を使う: `desktop` の `tests/windows_capture.rs`、`tests/linux_capture.rs` の portal のテスト、`tests/wayland_compositor.rs` の `#[ignore]` のテストと起動のテスト、`scenarios` の `desktop_stream`、`os` のキーボード、`notifications` の実機検証
   - 音声の出力デバイスを使う: `audio` の `output_device_plays_to_the_end`
   - GitHub と通信して nyaw を実際にインストールする: `scenarios` の `update`
   - 性能の計測: `dashboard` の `launcher_redraw_cost`
-- **単体テスト**: 各クレート内の `#[cfg(test)]` に記述し、自層の範囲内で完結させる。外部ランタイムとの通信は `vr::mock::MockBackend` を使用する。循環依存を防ぐため、単体テストから `testkit` と `scenarios` を参照してはならない。
+- **単体テスト**: 各クレート内の `#[cfg(test)]` に記述し、自層の範囲内で完結させる。外部ランタイムとの通信は `vr::mock::MockBackend` を使用する。循環依存を防ぐため、単体テストから `testkit`、`scenarios`、`studio` を参照してはならない（`studio` は nyaw を操作する側で、nyaw のクレートからは参照しない）。
 - **シナリオテスト**: nyaw の画面を操作するものは `crates/scenarios/tests/` に配置し、キットは `scenarios::vr` などで作る。GPUI の `.debug_selector(|| "識別名".into())` を指定して要素を探索・操作し、プロファイル名や生の座標計算をテストコードに直接書かない。
   - **全ランタイム共通テスト**: クリックやホバーなどの基本操作は `Driver` インターフェースに対して 1 回記述し、`on_every_runtime!` マクロを用いて novr および VR の両環境で網羅実行する。
   - **novr 専用テスト**: UI のレイアウトや表示ロジックの検証は `NoVrKit` を使用する。エミュレーターをヘッドレスで起動し、マウスやキー入力を注入して `screenshot()` で結果を検証する。
