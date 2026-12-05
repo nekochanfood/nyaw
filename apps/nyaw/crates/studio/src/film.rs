@@ -228,29 +228,81 @@ impl Composer {
     }
 
     /// 見えているパネルのうち、写す役割のものを描く（RGBA）。
+    /// 代わりの画像は、パネルの高さのまま、画像の縦横比の幅で写す（アプリが中身の縦横比に合わせてパネルの幅を変えても、
+    /// 写す絵は跳ねない）。
     pub fn draw(&self, panels: &Panels) -> Vec<u8> {
-        let mut layers: Vec<Layer> = panels
+        let shapes: Vec<(Panel, &Image, bool)> = panels
             .values()
             .filter(|p| p.shown())
             .filter_map(|panel| {
                 let role = self.roles.of(panel)?;
                 self.panels.iter().any(|p| p == role).then_some(())?;
                 Some(match self.replaced.get(role) {
-                    Some(image) => Layer {
-                        panel,
-                        image,
-                        framed: true,
-                    },
-                    None => Layer {
-                        panel,
-                        image: panel.texture.as_ref()?,
-                        framed: false,
-                    },
+                    Some(image) => {
+                        let height = panel.height()?;
+                        let shaped = Panel {
+                            width_m: height * image.width as f32 / image.height as f32,
+                            height_m: Some(height),
+                            ..panel.clone()
+                        };
+                        (shaped, image, true)
+                    }
+                    None => (panel.clone(), panel.texture.as_deref()?, false),
                 })
+            })
+            .collect();
+        let mut layers: Vec<Layer> = shapes
+            .iter()
+            .map(|(panel, image, framed)| Layer {
+                panel,
+                image,
+                framed: *framed,
             })
             .collect();
         draw(&self.camera, &mut layers, self.background)
     }
+}
+
+/// アプリのフレームごとに写し取ったパネル（始まりからの秒と、そのときの状態）を、1 秒に `fps` コマの等間隔に並べ直す。
+/// コマの時刻の前後のフレームから、位置、向き、大きさ、不透明度を補う（アプリのフレームの間隔がばらついても、動きが
+/// 滑らかになる）。絵と、見えているかどうかは、近いほうのフレームのものにする。
+pub fn resample(samples: &[(f64, Panels)], fps: u32) -> Vec<Panels> {
+    let (Some((start, _)), Some((end, _))) = (samples.first(), samples.last()) else {
+        return Vec::new();
+    };
+    // 割り切れる長さが浮動小数点で少し短くなっても、最後のコマを落とさない
+    let count = ((end - start) * f64::from(fps) + 1e-6).floor() as usize + 1;
+    (0..count)
+        .map(|i| {
+            let t = start + i as f64 / f64::from(fps);
+            let after = samples
+                .partition_point(|(at, _)| *at < t)
+                .min(samples.len() - 1);
+            let before = after.saturating_sub(1);
+            let ((ta, a), (tb, b)) = (&samples[before], &samples[after]);
+            let f = if tb > ta {
+                ((t - ta) / (tb - ta)) as f32
+            } else {
+                1.0
+            };
+            let mut frame = if f < 0.5 { a.clone() } else { b.clone() };
+            for (id, panel) in &mut frame {
+                if let (Some(pa), Some(pb)) = (a.get(id), b.get(id))
+                    && pa.shown()
+                    && pb.shown()
+                {
+                    panel.position = pa.position.lerp(pb.position, f);
+                    panel.orientation = pa.orientation.slerp(pb.orientation, f);
+                    panel.width_m = pa.width_m + (pb.width_m - pa.width_m) * f;
+                    panel.alpha = pa.alpha + (pb.alpha - pa.alpha) * f;
+                    if let (Some(ha), Some(hb)) = (pa.height_m, pb.height_m) {
+                        panel.height_m = Some(ha + (hb - ha) * f);
+                    }
+                }
+            }
+            frame
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -464,6 +516,57 @@ steps = [{ still = { out = "a.png", size = [10, 10], view = "front", panels = ["
             },
         );
         assert_eq!(at(&composer.draw(&panels), (10, 10), 5, 5), [9, 9, 9, 255]);
+        // 代わりの画像（横長 2:1）は、パネルの高さ（正方形の絵で 0.3m）のまま、画像の縦横比の幅（0.6m）で写す
+        let wide = |_: &Path| Ok(Image::filled(4, 2, [0, 255, 0, 255]));
+        let composer = Composer::new(&script, picture, "dark", wide).unwrap();
+        let square = Panels::from([(0, panel(0.3, -1.0, Image::filled(4, 4, [255, 0, 0, 255])))]);
+        let frame = composer.draw(&square);
+        assert_eq!(at(&frame, (10, 10), 2, 5), [0, 255, 0, 255]);
+        assert_eq!(at(&frame, (10, 10), 5, 2), [0, 0, 0, 255]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn resampling_interpolates_between_app_frames() {
+        let at = |x: f32, alpha: f32, texture: u8| {
+            Panels::from([(
+                1,
+                Panel {
+                    position: Vec3::new(x, 0.0, -1.0),
+                    width_m: 1.0 + x,
+                    height_m: Some(x),
+                    alpha,
+                    texture: Some(Arc::new(Image::filled(1, 1, [texture; 4]))),
+                    ..Panel::default()
+                },
+            )])
+        };
+        // アプリのフレームの間隔はばらつく（0.1 秒と 0.3 秒）
+        let samples = [
+            (2.0, at(0.0, 0.0, 1)),
+            (2.1, at(1.0, 1.0, 2)),
+            (2.4, at(4.0, 1.0, 3)),
+        ];
+        let frames = resample(&samples, 10);
+        assert_eq!(frames.len(), 5);
+        let x = |i: usize| frames[i][&1].position.x;
+        for (i, want) in [0.0, 1.0, 2.0, 3.0, 4.0].into_iter().enumerate() {
+            assert!((x(i) - want).abs() < 1e-4, "{i}: {}", x(i));
+        }
+        assert!((frames[2][&1].width_m - 3.0).abs() < 1e-4);
+        assert_eq!(
+            frames[2][&1].height_m.map(|h| (h * 1e3).round()),
+            Some(2000.0)
+        );
+        // 絵は近いほうのフレームのもの
+        assert_eq!(frames[2][&1].texture.as_ref().unwrap().pixel(0, 0)[0], 2);
+        assert_eq!(frames[3][&1].texture.as_ref().unwrap().pixel(0, 0)[0], 3);
+        // 見えていなかったパネルは補わない（現れたら、その位置から）
+        let hidden = [(0.0, at(0.0, 0.0, 1)), (1.0, at(8.0, 1.0, 1))];
+        let frames = resample(&hidden, 4);
+        assert_eq!(frames[1][&1].position.x, 0.0);
+        assert_eq!(frames[3][&1].position.x, 8.0);
+        assert!(resample(&[], 30).is_empty());
+        assert_eq!(resample(&samples[..1], 30).len(), 1);
     }
 }

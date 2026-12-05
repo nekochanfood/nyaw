@@ -2,9 +2,7 @@
 //! 手順を足すときは、`studio::script::Step` に足して、[`Session::step`] に実行を書く。
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use kernel::Vec2;
@@ -83,12 +81,22 @@ impl<'a> Session<'a> {
                 }
             }
             Step::Dashboard => {
+                let open = self.find("dashboard").is_none();
                 self.emu.point(None);
                 for down in [true, false, true, false] {
                     self.emu.button(Button::X, down);
                     std::thread::sleep(Duration::from_millis(40));
                 }
-                std::thread::sleep(Duration::from_secs(2));
+                // 開くなら、バーが出て動き終わるまで。閉じるなら、消えるまで待つ。
+                if open {
+                    self.settled("dashboard");
+                } else {
+                    let deadline = Instant::now() + TIMEOUT;
+                    while self.find("dashboard").is_some() {
+                        assert!(Instant::now() < deadline, "the dashboard did not close");
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                }
             }
             Step::Tutorial(steps) => {
                 for _ in 0..*steps {
@@ -157,7 +165,7 @@ impl<'a> Session<'a> {
     }
 
     fn snapshot(&self) -> Panels {
-        self.panels.lock().unwrap().clone()
+        self.panels.lock().unwrap().panels.clone()
     }
 
     fn out(&self, look: &Look, pattern: &str) -> PathBuf {
@@ -239,32 +247,43 @@ impl<'a> Session<'a> {
 
     /// 見えているパネルのうち、役割が `role` のもの。
     fn find(&self, role: &str) -> Option<Panel> {
-        let panels = self.panels.lock().unwrap();
-        let found = panels
+        let board = self.panels.lock().unwrap();
+        let found = board
+            .panels
             .values()
             .find(|p| p.shown() && self.roles.of(p) == Some(role));
         found.cloned()
     }
 
-    /// 役割が `role` のパネルを、動き終わるのを待って返す。見つからなければ、見えているパネルを並べて止める。
+    /// 役割が `role` のパネルを、動き終わる（姿勢、幅、不透明度が変わらなくなる）のを待って返す。見つからなければ、見えているパネルを並べて止める。
     fn settled(&self, role: &str) -> Panel {
+        // アプリのフレームは遅いと 50ms ほど空くので、その 2 つ分変わらなければ動き終わったとする
+        const STILL: Duration = Duration::from_millis(100);
         let deadline = Instant::now() + TIMEOUT;
-        let mut last: Option<Panel> = None;
+        let mut last: Option<(Panel, Instant)> = None;
         loop {
             let now = self.find(role);
-            if let (Some(a), Some(b)) = (&last, &now)
-                && a.position == b.position
-                && a.orientation == b.orientation
-                && a.width_m == b.width_m
-            {
-                return b.clone();
+            match (&last, &now) {
+                (Some((a, since)), Some(b))
+                    if a.position == b.position
+                        && a.orientation == b.orientation
+                        && a.width_m == b.width_m
+                        && a.alpha == b.alpha =>
+                {
+                    if since.elapsed() >= STILL {
+                        return b.clone();
+                    }
+                }
+                _ => last = now.map(|p| (p, Instant::now())),
             }
             if Instant::now() > deadline {
                 let shown = scene::describe(&self.snapshot(), &self.roles);
-                panic!("no {role} stays still. shown:\n{shown}");
+                panic!(
+                    "no {role} stays still. shown:
+{shown}"
+                );
             }
-            last = now;
-            std::thread::sleep(Duration::from_millis(150));
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -368,39 +387,34 @@ fn parse<T: DeserializeOwned>(name: &str) -> T {
         .unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-/// 録画の途中: 別のスレッドが、コマの間隔でオーバーレイの状態を写し取る。
+/// 録画の途中: 舞台が、アプリのフレームごとにオーバーレイの状態を写し取る（[`crate::stage::Board::tape`]）。
 struct Recording<'a> {
     picture: &'a Picture,
-    stop: std::sync::Arc<AtomicBool>,
-    thread: JoinHandle<Vec<Panels>>,
+    board: Shared,
 }
 
 impl<'a> Recording<'a> {
-    fn start(picture: &'a Picture, panels: Shared) -> Self {
-        let stop = std::sync::Arc::new(AtomicBool::new(false));
-        let stopped = stop.clone();
-        let interval = Duration::from_secs_f64(1.0 / f64::from(picture.fps()));
-        let thread = std::thread::spawn(move || {
-            let mut frames = Vec::new();
-            let mut next = Instant::now();
-            while !stopped.load(Ordering::Relaxed) {
-                frames.push(panels.lock().unwrap().clone());
-                next += interval;
-                std::thread::sleep(next.saturating_duration_since(Instant::now()));
-            }
-            frames
-        });
-        Self {
-            picture,
-            stop,
-            thread,
-        }
+    fn start(picture: &'a Picture, board: Shared) -> Self {
+        board.lock().unwrap().tape = Some(Vec::new());
+        Self { picture, board }
     }
 
-    /// 写し取ったコマを描いて、動画（と最後のコマの画像）に書き出す。
+    /// 写し取った状態を 1 秒に fps コマに並べ直して描き、動画（と最後のコマの画像）に書き出す。
     fn finish(self, session: &Session, look: &Look) {
-        self.stop.store(true, Ordering::Relaxed);
-        let frames = self.thread.join().unwrap();
+        let tape = self.board.lock().unwrap().tape.take().expect("recording");
+        let start = tape.first().expect("nothing was recorded").0;
+        let longest = tape
+            .windows(2)
+            .map(|w| w[1].0 - w[0].0)
+            .max()
+            .unwrap_or_default();
+        let samples: Vec<(f64, Panels)> = tape
+            .into_iter()
+            .map(|(at, panels)| ((at - start).as_secs_f64(), panels))
+            .collect();
+        let app_frames = samples.len();
+        let frames = studio::film::resample(&samples, self.picture.fps());
+        drop(samples);
         let picture = self.picture;
         let composer = session.composer(picture, look);
         let size = composer.size();
@@ -417,7 +431,7 @@ impl<'a> Recording<'a> {
             media::still(size, composer.draw(last), &session.out(look, poster)).unwrap();
         }
         println!(
-            "studio: {} ({} frames)",
+            "studio: {} ({} frames from {app_frames} app frames, the longest app frame {longest:?})",
             look.fill(&picture.out),
             frames.len()
         );

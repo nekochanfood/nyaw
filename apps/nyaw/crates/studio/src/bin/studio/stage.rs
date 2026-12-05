@@ -21,8 +21,16 @@ const SCREEN: (u32, u32) = (1280, 720);
 pub const TIMEOUT: Duration = Duration::from_secs(15);
 
 pub type Job = Box<dyn FnOnce(&mut Emulator) + Send>;
-/// オーバーレイの ID ごとの最新の状態（舞台と台本のスレッドで共有する）。
-pub type Shared = Arc<Mutex<Panels>>;
+/// 舞台と台本のスレッドで共有する状態。
+#[derive(Default)]
+pub struct Board {
+    /// オーバーレイの ID ごとの最新の状態
+    pub panels: Panels,
+    /// 録画中なら、アプリのフレームごとに写し取った状態（そのフレームが始まった時刻と）
+    pub tape: Option<Vec<(Instant, Panels)>>,
+}
+
+pub type Shared = Arc<Mutex<Board>>;
 
 /// エミュレーターを持つ VR のバックエンド。台本のスレッドからの操作は、メインスレッドのポーリングで実行する。
 /// nyaw の操作をエミュレーターへそのまま渡しつつ、オーバーレイの状態を [`Shared`] に写す。
@@ -31,12 +39,12 @@ struct Stage {
     jobs: Receiver<Job>,
     /// 次のフレームの始まり（窓のあるエミュレーターと同じく、ここまで待つ）
     next: Option<Instant>,
-    panels: Shared,
+    board: Shared,
 }
 
 impl Stage {
     fn with(&self, id: OverlayId, f: impl FnOnce(&mut Panel)) {
-        f(self.panels.lock().unwrap().entry(id.0).or_default());
+        f(self.board.lock().unwrap().panels.entry(id.0).or_default());
     }
 }
 
@@ -45,6 +53,13 @@ impl VrBackend for Stage {
         self.emu.runtime()
     }
     fn poll(&mut self) -> Frame {
+        // 前のフレームでアプリが送った状態を、録画中なら写し取る。
+        let mut board = self.board.lock().unwrap();
+        if board.tape.is_some() {
+            let panels = board.panels.clone();
+            board.tape.as_mut().unwrap().push((Instant::now(), panels));
+        }
+        drop(board);
         // 窓のあるエミュレーターと同じ周期（約 90Hz）。遅れたフレームは取り戻さない。
         let frame = Duration::from_nanos(1_000_000_000 / 90);
         let now = Instant::now();
@@ -183,7 +198,7 @@ pub fn run(run: &str) -> ExitCode {
         emu: Emulator::headless(SCREEN.0, SCREEN.1),
         jobs,
         next: None,
-        panels: panels.clone(),
+        board: panels.clone(),
     };
     // 遠いパネルの解像度を下げない。
     let mut config = Config::default();
