@@ -338,7 +338,9 @@ pub fn resample(samples: &[(f64, Panels)], fps: u32) -> Vec<Panels> {
                     panel.orientation = pa.orientation.slerp(pb.orientation, f);
                     panel.width_m = pa.width_m + (pb.width_m - pa.width_m) * f;
                     panel.alpha = pa.alpha + (pb.alpha - pa.alpha) * f;
-                    if let (Some(ha), Some(hb)) = (pa.height_m, pb.height_m) {
+                    // 高さも補う。決めていなければ絵の縦横比から出すので、絵の縦横比が変わる間（ミラーリングの画面が仮の絵から
+                    // 映した絵に替わるときなど）に、幅と近いほうの絵の縦横比から出すと高さが跳ねる
+                    if let (Some(ha), Some(hb)) = (pa.height(), pb.height()) {
                         panel.height_m = Some(ha + (hb - ha) * f);
                     }
                 }
@@ -611,6 +613,30 @@ steps = [{ still = { out = "a.png", size = [10, 10], view = "front", panels = ["
         assert_eq!(frames[3][&1].position.x, 8.0);
         assert!(resample(&[], 30).is_empty());
         assert_eq!(resample(&samples[..1], 30).len(), 1);
+
+        // 絵の縦横比が替わっても、高さは前後のフレームの間をなめらかに動く（4:3 で高さ 0.75 から、16:9 で 0.8 へ）
+        let shaped = |width_m: f32, (w, h): (u32, u32)| {
+            Panels::from([(
+                1,
+                Panel {
+                    width_m,
+                    alpha: 1.0,
+                    visible: true,
+                    texture: Some(Arc::new(Image::filled(w, h, [0; 4]))),
+                    ..Panel::default()
+                },
+            )])
+        };
+        let swap = [
+            (0.0, shaped(1.0, (4, 3))),
+            (1.0, shaped(0.8 * 16.0 / 9.0, (16, 9))),
+        ];
+        let frames = resample(&swap, 4);
+        for (i, frame) in frames.iter().enumerate() {
+            let h = frame[&1].height().unwrap();
+            let want = 0.75 + 0.05 * i as f32 / 4.0;
+            assert!((h - want).abs() < 1e-4, "{i}: {h}");
+        }
     }
 
     #[test]
