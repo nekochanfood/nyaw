@@ -4282,6 +4282,25 @@ impl Window {
         result
     }
 
+    /// NYAW: applies an element's opacity while painting it. With `group`, what `f` paints keeps its own
+    /// alpha and the whole is blended with `opacity` ([`crate::Scene::push_group`]).
+    pub(crate) fn with_style_opacity<R>(
+        &mut self,
+        opacity: Option<f32>,
+        group: bool,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        match opacity {
+            Some(opacity) if group && opacity < 1.0 => {
+                self.next_frame.scene.push_group(opacity);
+                let result = f(self);
+                self.next_frame.scene.pop_group();
+                result
+            }
+            _ => self.with_element_opacity(opacity, f),
+        }
+    }
+
     /// NYAW: paint everything in `f` rotated clockwise by `angle` around `center` (window pixels), on top of
     /// any outer rotation. Quads, shadows, paths, text and SVGs are rotated; underlines, strikethroughs and
     /// images are not. Content masks stay in window space (a mask set inside `f` is not rotated), and hit
@@ -4932,9 +4951,10 @@ impl Window {
             (quantized_origin.y.fract() * SUBPIXEL_VARIANTS_Y as f32) as u8,
         );
         let integer_origin = quantized_origin.map(|c| ScaledPixels(c.trunc()));
-        // Subpixel antialiasing assumes upright glyphs.
+        // Subpixel antialiasing assumes upright glyphs (NYAW: and an opaque target, which a group is not).
         let subpixel_rendering = self.should_use_subpixel_rendering(font_id, font_size)
-            && self.element_transformation == TransformationMatrix::unit();
+            && self.element_transformation == TransformationMatrix::unit()
+            && !self.next_frame.scene.in_group();
         let dilation = self.text_system().glyph_dilation_for_color(color);
         let params = RenderGlyphParams {
             font_id,
@@ -9669,6 +9689,28 @@ mod tests {
             cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
                 .unwrap();
         }
+    }
+
+    // NYAW: a group keeps its primitives' own alpha; without one each primitive is faded.
+    #[gpui::test]
+    fn test_opacity_group_fades_the_group_not_its_primitives(cx: &mut TestAppContext) {
+        test_underline_paint_at_scales(cx, |window| {
+            window.next_frame.scene.clear();
+            let quad = crate::fill(
+                Bounds::new(point(px(0.), px(0.)), crate::size(px(8.), px(8.))),
+                crate::red(),
+            );
+            for group in [true, false] {
+                window
+                    .with_style_opacity(Some(0.5), group, |window| window.paint_quad(quad.clone()));
+            }
+            let scene = &window.next_frame.scene;
+            assert_eq!(scene.groups.len(), 1);
+            assert_eq!(scene.groups[0].opacity, 0.5);
+            assert_eq!(scene.groups[0].scene.quads[0].background, crate::red().into());
+            assert_eq!(scene.quads.len(), 1);
+            assert_eq!(scene.quads[0].background, crate::red().opacity(0.5).into());
+        });
     }
 
     fn paint_test_underlines(window: &mut Window, paint: impl FnOnce(&mut Window)) -> &[Underline] {

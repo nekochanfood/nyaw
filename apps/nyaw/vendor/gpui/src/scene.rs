@@ -50,6 +50,25 @@ pub struct Scene {
     pub subpixel_sprites: Vec<SubpixelSprite>,
     pub polychrome_sprites: Vec<PolychromeSprite>,
     pub surfaces: Vec<PaintSurface>,
+    /// NYAW: subtrees blended as one image. See [`Self::push_group`].
+    pub groups: Vec<SceneGroup>,
+    /// NYAW: while a group is open (`self` collects it), the scene it goes into and its opacity.
+    outer: Option<Box<(Scene, f32)>>,
+    /// NYAW: the box around everything drawn so far (the area a group is blended over).
+    drawn: Option<Bounds<ScaledPixels>>,
+}
+
+/// NYAW: primitives drawn into a transparent image of their own, which is then blended once with
+/// `opacity` (CSS `opacity`). Without it each primitive is faded alone and shows through the ones above.
+pub struct SceneGroup {
+    /// Draw order in the scene the group is part of.
+    pub order: DrawOrder,
+    /// The opacity the image is blended with.
+    pub opacity: f32,
+    /// The pixels the image covers.
+    pub bounds: Bounds<ScaledPixels>,
+    /// What the image is made of (finished).
+    pub scene: Box<Scene>,
 }
 
 #[expect(missing_docs)]
@@ -66,6 +85,72 @@ impl Scene {
         self.subpixel_sprites.clear();
         self.polychrome_sprites.clear();
         self.surfaces.clear();
+        self.groups.clear();
+        self.outer = None;
+        self.drawn = None;
+    }
+
+    /// NYAW: everything inserted until [`Self::pop_group`] becomes one [`SceneGroup`].
+    pub fn push_group(&mut self, opacity: f32) {
+        // The operations stay with the scene being painted, so replay ranges keep their indices.
+        let mut paint_operations = std::mem::take(&mut self.paint_operations);
+        paint_operations.push(PaintOperation::StartGroup(opacity));
+        let outer = std::mem::replace(
+            self,
+            Scene {
+                paint_operations,
+                ..Scene::default()
+            },
+        );
+        self.outer = Some(Box::new((outer, opacity)));
+    }
+
+    /// NYAW: closes the group opened by [`Self::push_group`].
+    pub fn pop_group(&mut self) {
+        let Some(outer) = self.outer.take() else {
+            debug_assert!(false, "pop_group without push_group");
+            return;
+        };
+        let (outer, opacity) = *outer;
+        let mut group = std::mem::replace(self, outer);
+        self.paint_operations = std::mem::take(&mut group.paint_operations);
+        self.paint_operations.push(PaintOperation::EndGroup);
+        let Some(drawn) = group.drawn else {
+            return;
+        };
+        if opacity <= 0.0 {
+            return;
+        }
+        // Whole pixels, so antialiased edges are not cut.
+        let bounds = Bounds::from_corners(
+            drawn.origin.map(|v| ScaledPixels(v.0.floor())),
+            drawn.bottom_right().map(|v| ScaledPixels(v.0.ceil())),
+        );
+        group.finish();
+        let order = self.next_order(bounds);
+        self.include(bounds);
+        self.groups.push(SceneGroup {
+            order,
+            opacity,
+            bounds,
+            scene: Box::new(group),
+        });
+    }
+
+    /// NYAW: whether primitives are going into a group.
+    pub fn in_group(&self) -> bool {
+        self.outer.is_some()
+    }
+
+    fn next_order(&mut self, bounds: Bounds<ScaledPixels>) -> DrawOrder {
+        self.layer_stack
+            .last()
+            .copied()
+            .unwrap_or_else(|| self.primitive_bounds.insert(bounds))
+    }
+
+    fn include(&mut self, bounds: Bounds<ScaledPixels>) {
+        self.drawn = Some(self.drawn.map_or(bounds, |drawn| drawn.union(&bounds)));
     }
 
     pub fn len(&self) -> usize {
@@ -94,11 +179,15 @@ impl Scene {
             return;
         }
 
-        let order = self
-            .layer_stack
-            .last()
-            .copied()
-            .unwrap_or_else(|| self.primitive_bounds.insert(clipped_bounds));
+        let order = self.next_order(clipped_bounds);
+        // NYAW: a drop shadow's blur is drawn up to three radii outside its bounds.
+        self.include(match &primitive {
+            Primitive::Shadow(shadow) if shadow.inset == 0 => primitive
+                .bounds()
+                .dilate(ScaledPixels(3.0 * shadow.blur_radius.0))
+                .intersect(&shadow.content_mask.bounds),
+            _ => clipped_bounds,
+        });
         match &mut primitive {
             Primitive::Shadow(shadow) => {
                 shadow.order = order;
@@ -144,6 +233,8 @@ impl Scene {
                 PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
+                PaintOperation::StartGroup(opacity) => self.push_group(*opacity),
+                PaintOperation::EndGroup => self.pop_group(),
             }
         }
     }
@@ -160,6 +251,7 @@ impl Scene {
         self.polychrome_sprites
             .sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
         self.surfaces.sort_by_key(|surface| surface.order);
+        self.groups.sort_by_key(|group| group.order);
     }
 
     #[cfg_attr(
@@ -187,6 +279,8 @@ impl Scene {
             polychrome_sprites_iter: self.polychrome_sprites.iter().peekable(),
             surfaces_start: 0,
             surfaces_iter: self.surfaces.iter().peekable(),
+            groups_start: 0,
+            groups_iter: self.groups.iter().peekable(),
         }
     }
 }
@@ -209,12 +303,15 @@ pub(crate) enum PrimitiveKind {
     SubpixelSprite,
     PolychromeSprite,
     Surface,
+    Group,
 }
 
 pub(crate) enum PaintOperation {
     Primitive(Primitive),
     StartLayer(Bounds<ScaledPixels>),
     EndLayer,
+    StartGroup(f32),
+    EndGroup,
 }
 
 #[derive(Clone)]
@@ -284,6 +381,8 @@ struct BatchIterator<'a> {
     polychrome_sprites_iter: Peekable<slice::Iter<'a, PolychromeSprite>>,
     surfaces_start: usize,
     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
+    groups_start: usize,
+    groups_iter: Peekable<slice::Iter<'a, SceneGroup>>,
 }
 
 impl<'a> Iterator for BatchIterator<'a> {
@@ -316,6 +415,10 @@ impl<'a> Iterator for BatchIterator<'a> {
             (
                 self.surfaces_iter.peek().map(|s| s.order),
                 PrimitiveKind::Surface,
+            ),
+            (
+                self.groups_iter.peek().map(|g| g.order),
+                PrimitiveKind::Group,
             ),
         ];
         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
@@ -462,6 +565,12 @@ impl<'a> Iterator for BatchIterator<'a> {
                 self.surfaces_start = surfaces_end;
                 Some(PrimitiveBatch::Surfaces(surfaces_start..surfaces_end))
             }
+            PrimitiveKind::Group => {
+                let group = self.groups_start;
+                self.groups_start += 1;
+                self.groups_iter.next();
+                Some(PrimitiveBatch::Group(group))
+            }
         }
     }
 }
@@ -494,6 +603,8 @@ pub enum PrimitiveBatch {
         range: Range<usize>,
     },
     Surfaces(Range<usize>),
+    /// NYAW: index into [`Scene::groups`].
+    Group(usize),
 }
 
 impl PrimitiveBatch {
@@ -526,6 +637,7 @@ impl PrimitiveBatch {
                 )
             }
             Self::Surfaces(range) => format!("surfaces ({})", range.len()),
+            Self::Group(index) => format!("group {index}"),
         }
     }
 }
@@ -990,5 +1102,85 @@ impl PathVertex<Pixels> {
             st_position: self.st_position,
             content_mask: self.content_mask.scale(factor),
         }
+    }
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+
+    fn quad(x: f32, width: f32) -> Quad {
+        let bounds = Bounds {
+            origin: point(ScaledPixels(x), ScaledPixels(0.0)),
+            size: Size {
+                width: ScaledPixels(width),
+                height: ScaledPixels(10.0),
+            },
+        };
+        Quad {
+            bounds,
+            content_mask: ContentMask::from_bounds(bounds),
+            ..Quad::default()
+        }
+    }
+
+    fn kinds(scene: &Scene) -> Vec<String> {
+        scene.batches().map(|batch| batch.label()).collect()
+    }
+
+    #[test]
+    fn a_group_collects_its_primitives_and_is_drawn_in_order() {
+        let mut scene = Scene::default();
+        scene.insert_primitive(quad(0.0, 40.0));
+        scene.push_group(0.5);
+        assert!(scene.in_group());
+        scene.insert_primitive(quad(10.5, 10.0));
+        scene.insert_primitive(quad(12.0, 10.0));
+        scene.pop_group();
+        assert!(!scene.in_group());
+        scene.insert_primitive(quad(15.0, 2.0));
+        scene.finish();
+
+        assert_eq!(scene.quads.len(), 2);
+        let group = &scene.groups[0];
+        assert_eq!(group.opacity, 0.5);
+        assert_eq!(group.scene.quads.len(), 2);
+        assert_eq!(group.bounds.origin.x, ScaledPixels(10.0));
+        assert_eq!(group.bounds.size.width, ScaledPixels(12.0));
+        assert_eq!(kinds(&scene), ["quads (1)", "group 0", "quads (1)"]);
+    }
+
+    #[test]
+    fn replaying_the_operations_rebuilds_nested_groups() {
+        let mut scene = Scene::default();
+        scene.push_group(0.5);
+        scene.insert_primitive(quad(0.0, 10.0));
+        scene.push_group(0.25);
+        scene.insert_primitive(quad(0.0, 10.0));
+        scene.pop_group();
+        scene.pop_group();
+        scene.finish();
+
+        let mut next = Scene::default();
+        next.replay(0..scene.len(), &scene);
+        next.finish();
+
+        assert_eq!(next.len(), scene.len());
+        let outer = &next.groups[0];
+        assert_eq!((outer.opacity, outer.scene.quads.len()), (0.5, 1));
+        assert_eq!(outer.scene.groups[0].opacity, 0.25);
+        assert_eq!(outer.scene.groups[0].scene.quads.len(), 1);
+    }
+
+    #[test]
+    fn a_group_that_draws_nothing_is_dropped() {
+        let mut scene = Scene::default();
+        scene.push_group(0.5);
+        scene.pop_group();
+        scene.push_group(0.0);
+        scene.insert_primitive(quad(0.0, 10.0));
+        scene.pop_group();
+        scene.finish();
+        assert!(scene.groups.is_empty() && scene.quads.is_empty());
     }
 }

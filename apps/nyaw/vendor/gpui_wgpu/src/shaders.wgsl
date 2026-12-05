@@ -1200,12 +1200,15 @@ fn fs_path_rasterization(input: PathRasterizationVarying) -> @location(0) vec4<f
 
 struct PathSprite {
     bounds: Bounds,
+    // NYAW: 1 for paths; a group's opacity when its image is blended.
+    opacity: f32,
 }
 
 
 struct PathVarying {
     @builtin(position) position: vec4<f32>,
     @location(0) texture_coords: vec2<f32>,
+    @location(1) @interpolate(flat) opacity: f32,
 }
 
 @vertex
@@ -1221,6 +1224,7 @@ fn vs_path(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
     var out = PathVarying();
     out.position = device_position;
     out.texture_coords = texture_coords;
+    out.opacity = sprite.opacity;
 
     return out;
 }
@@ -1228,7 +1232,8 @@ fn vs_path(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
 @fragment
 fn fs_path(input: PathVarying) -> @location(0) vec4<f32> {
     let sample = textureSample(t_sprite, s_sprite, input.texture_coords);
-    return sample;
+    // Premultiplied, so every channel is scaled.
+    return sample * input.opacity;
 }
 
 // --- underlines --- //

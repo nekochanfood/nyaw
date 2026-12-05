@@ -7,7 +7,7 @@
 const QUAD_WORDS: u32 = 56u;
 const SHADOW_WORDS: u32 = 43u;
 const PATH_VERTEX_WORDS: u32 = 26u;
-const PATH_SPRITE_WORDS: u32 = 4u;
+const PATH_SPRITE_WORDS: u32 = 5u;
 const UNDERLINE_WORDS: u32 = 25u;
 const MONO_SPRITE_WORDS: u32 = 37u;
 const POLY_SPRITE_WORDS: u32 = 33u;
@@ -157,7 +157,8 @@ fn load_path_vertex(vertex_id: u32) -> PathRasterizationVertex {
 
 fn load_path_sprite(instance_id: u32) -> PathSprite {
     var cursor = instance_cursor(instance_id * PATH_SPRITE_WORDS);
-    return PathSprite(read_bounds(&cursor));
+    let bounds = read_bounds(&cursor);
+    return PathSprite(bounds, read_f32(&cursor));
 }
 
 fn load_underline(instance_id: u32) -> Underline {
