@@ -29,6 +29,7 @@ check false false .github/scripts/triage.sh .github/scripts/triage.test.sh .gith
 check false false .github/scripts/changes.sh .github/scripts/changes.test.sh
 # vendor のテストの手順は、アプリのテストで確かめる
 check true false .github/scripts/vendor-tests.sh
+check true false .github/scripts/linux-deps.sh
 check true true apps/web/package.json apps/nyaw/src/main.rs
 check false false README.md AGENT.md .github/workflows/release.yml
 # 文書だけの変更は、アプリやウェブサイトのディレクトリの中でも検査しない
