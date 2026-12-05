@@ -110,7 +110,7 @@ pub fn main() {
             ("watch-".into(), watch.into(), settings::PX.0, 100),
             // 塗りはスライダーの充填部分とスイッチ。
             ("pointer-".into(), pointer.into(), settings::PX.0, 100),
-            // キーボードのプレビューはレイアウトをバックグラウンドで読み込んでから表示する（前のウィンドウの描画中に読み込み完了する）。塗りはスイッチとスライダー。
+            // キーボードのプレビューはレイアウトをバックグラウンドで読み込んでから表示する（描画を繰り返す間に読み込み完了する）。塗りはスイッチとスライダー。
             ("keyboard-".into(), keyboard.into(), settings::PX.0, 100),
             (
                 "color-".into(),
@@ -180,21 +180,24 @@ pub fn main() {
                     // ウィザードの SteamVR 手順は OpenVR 使用時のみ表示されるため、OpenVR として描画する。
                     cx.default_global::<PanelControl>().settings.auto_launch = Some(false);
                 });
-                for (prefix, window, width, min) in windows.clone() {
-                    // 読み戻しは 1 フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
-                    let mut last = None;
-                    for _ in 0..6 {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(100))
-                            .await;
+                // 読み戻しは 1 フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
+                // 待ちがウィンドウの数だけ重ならないように、1 回の間隔で全ウィンドウを描画する。
+                let mut last: Vec<_> = windows.iter().map(|_| None).collect();
+                for _ in 0..6 {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+                    for (&(_, window, width, _), last) in windows.iter().zip(&mut last) {
                         let frame = cx
                             .update_window(window, |_, window, cx| capture(window, cx))
                             .expect("window is closed");
-                        last = frame.ok().filter(|f| f.width == width);
+                        *last = frame.ok().filter(|f| f.width == width);
                     }
+                }
+                for ((prefix, _, _, min), last) in windows.iter().zip(last) {
                     let name = format!("{prefix}{name}");
                     out.borrow_mut()
-                        .push((name, accent, min, last.expect("captured")));
+                        .push((name, accent, *min, last.expect("captured")));
                 }
             }
             cx.update(|cx| cx.quit());

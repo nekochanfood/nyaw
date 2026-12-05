@@ -191,21 +191,24 @@ pub fn main() {
                     settings.auto_launch = Some(false);
                     design::font::set_text(scale, bold, cx);
                 });
-                for (name, window, width) in &windows {
-                    // 読み戻しは 1 フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
-                    let mut last = None;
-                    for _ in 0..6 {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(100))
-                            .await;
+                // 読み戻しは 1 フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
+                // 待ちがウィンドウの数だけ重ならないように、1 回の間隔で全ウィンドウを描画する。
+                let mut last: Vec<_> = windows.iter().map(|_| None).collect();
+                for _ in 0..6 {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+                    for ((_, window, width), last) in windows.iter().zip(&mut last) {
                         let frame = cx
                             .update_window(*window, |_, window, cx| {
                                 window.refresh();
                                 capture(window, cx)
                             })
                             .expect("window is closed");
-                        last = frame.ok().filter(|f| f.width == *width);
+                        *last = frame.ok().filter(|f| f.width == *width);
                     }
+                }
+                for ((name, ..), last) in windows.iter().zip(last) {
                     out.borrow_mut()
                         .push((state, name.clone(), last.expect("captured")));
                 }
