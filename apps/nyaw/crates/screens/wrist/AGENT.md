@@ -1,4 +1,4 @@
-# crates/wrist
+# crates/screens/wrist
 
 層: 5 画面
 
@@ -18,7 +18,7 @@
 ## システム制御と連携
 
 - **ダッシュボードの開閉**: 左手 X ボタンの二回連続押し（`PanelStatus::double_press`）を検知し、ダッシュボードの表示と非表示を切り替える。チュートリアルの案内中は、案内が開閉を許す手順（`ui::tour::may_toggle`）でだけ切り替える。
-- **通知トーストの生成**: 起動時に OS 通知用のトーストパネル（[`crates/toast`](../toast/AGENT.md)）を非表示状態で生成する。
+- **通知トーストの生成**: 起動時に OS 通知用のトーストパネル（[`crates/screens/toast`](../toast/AGENT.md)）を非表示状態で生成する。
 - **ロックダウン時の挙動**: システムがロックダウン状態（`Settings::lockdown`）へ入った瞬間、腕時計パネル自身および開いているダッシュボードを即座に隠し、二回押し入力を無視する。ロックダウンが解除されると、腕時計パネルのみが元の位置へ自動復帰する。
 
 ## 文字盤のデザインシステム
@@ -50,6 +50,6 @@ watch_offset(hand);                   // 既定の装着姿勢
 ## 新規デザインの追加手順（デザインを足す）
 
 1. `crates/kernel/src/config.rs` のマクロ `wrist_designs!` に、該当種類の行へ `名前 = "キー"` を追加する。
-2. `crates/wrist/src/face/<種類>.rs` に描画関数 `pub fn キー(f: &Face) -> Div` を実装する。
-3. `crates/wrist/src/face.rs` の `dial` 関数内の `match` 式へ分岐を追加する。
+2. `crates/screens/wrist/src/face/<種類>.rs` に描画関数 `pub fn キー(f: &Face) -> Div` を実装する。
+3. `crates/screens/wrist/src/face.rs` の `dial` 関数内の `match` 式へ分岐を追加する。
 4. ルートの `locales/<言語>/app.toml` の `[wrist.design]` テーブルへ表示名を追加する。

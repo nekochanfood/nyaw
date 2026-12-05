@@ -1,4 +1,4 @@
-# crates/testkit
+# crates/dev/testkit
 
 層: 7 テスト
 
@@ -6,7 +6,7 @@ Playwright の設計思想を取り入れた宣言的な E2E テスト基盤を�
 
 特定のアプリの画面は参照しない。別のアプリのテストでも利用できるように、ライセンスは `MIT OR Apache-2.0` とする。nyaw の画面を操作するシナリオは [`scenarios`](../scenarios/AGENT.md) に置く。
 
-キットは本番と同じフレーム処理（[`panels`](../panels/AGENT.md)）を実行し、`App` に差し込まれた `panels::Shell` を使う。アプリの動作を確認するテストは、キットを作る前に `panels::set_shell` で差し込む。差し込まなければ、すべて既定の動作になる。
+キットは本番と同じフレーム処理（[`panels`](../../panels/AGENT.md)）を実行し、`App` に差し込まれた `panels::Shell` を使う。アプリの動作を確認するテストは、キットを作る前に `panels::set_shell` で差し込む。差し込まなければ、すべて既定の動作になる。
 
 各 VR ランタイム（novr、OpenVR、OpenXR）に対して均一な抽象化キットを提供する。
 

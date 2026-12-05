@@ -26,5 +26,5 @@ cargo run -p starter -- --novr    # デスクトップのエミュレーター�
 
 ## テスト手法
 
-- **画面の操作 (`tests/app.rs`)**: [`testkit`](../testkit/AGENT.md) のキットでボタンを操作する。
+- **画面の操作 (`tests/app.rs`)**: [`testkit`](../dev/testkit/AGENT.md) のキットでボタンを操作する。
 - **ライセンスの境界 (`tests/license_boundary.rs`)**: ワークスペース全体を対象に、`MIT OR Apache-2.0` のクレートが `MPL-2.0` のクレートに依存しないこと（開発用の依存を含む）、すべてのクレートがどちらかのライセンスを指定していること、アプリを作るためのクレートが MIT のままであることを検査する。CI の `cargo test` で実行される。

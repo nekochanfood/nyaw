@@ -1,4 +1,4 @@
-# crates/settings
+# crates/screens/settings
 
 層: 5 画面
 

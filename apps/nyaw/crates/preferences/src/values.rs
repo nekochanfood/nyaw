@@ -114,7 +114,7 @@ impl From<vr::Pose> for WristOffset {
 }
 
 /// wrist（腕時計）の文字盤の種類と、種類ごとのデザインの定義表。ここに 1 行追加すると、選択画面の一覧にも表示される
-/// （描画は `wrist` クレート。追加方法は `crates/wrist/AGENT.md`）。名前は設定ファイルの値と文言のキーに使用する。
+/// （描画は `wrist` クレート。追加方法は `crates/screens/wrist/AGENT.md`）。名前は設定ファイルの値と文言のキーに使用する。
 macro_rules! wrist_designs {
     ($($face:ident = $face_key:literal { $($design:ident = $key:literal),+ $(,)? })+) => {
         /// wrist の文字盤の種類。

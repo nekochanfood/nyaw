@@ -906,7 +906,7 @@ steps = [{ strip = { role = "nav-bar", out = "n/{look}.webp" } }, "stop"]
     /// 実際の台本（apps/web/studio）が読めて、誤りがない。
     #[test]
     fn the_site_scripts_are_valid() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/studio");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../web/studio");
         let paths = scripts(&dir).unwrap();
         assert!(!paths.is_empty());
         for path in paths {
