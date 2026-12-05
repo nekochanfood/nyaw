@@ -24,9 +24,6 @@ env:
   # ワークスペースのテストは空間音響（phonon）を使用しない
   NYAW_SKIP_PHONON: "1"
   CARGO_LLVM_COV_VERSION: 0.9.2
-  # Linux のビルドに必要な開発パッケージ（ci.yml の LINUX_PACKAGES と揃える）
-  LINUX_PACKAGES: >-
-    libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev libpipewire-0.3-dev libx11-dev libxkbcommon-dev
 
 defaults:
   run:
@@ -56,11 +53,7 @@ jobs:
       # テストが必要とするもの（ci.yml の test ジョブと同じ）
       - if: runner.os == 'Linux'
         working-directory: .
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES mesa-vulkan-drivers dbus xvfb
-          install -d -m 700 "$RUNNER_TEMP/xdg-runtime"
-          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg-runtime" >> "$GITHUB_ENV"
+        run: bash .github/scripts/linux-deps.sh test
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1

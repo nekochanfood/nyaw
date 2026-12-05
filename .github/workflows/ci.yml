@@ -30,10 +30,6 @@ env:
   # Clippy とワークスペースのテストは空間音響（phonon）を使用しないため、Steam Audio SDK（約180MB）のダウンロードを抑止する。
   # Steam Audio を読み込むテストは、test ジョブの専用のステップで指定を外して実行する
   NYAW_SKIP_PHONON: "1"
-  # Linux のビルドに必要な開発パッケージ（ランナーに含まれる cmake、C++ コンパイラ、pkg-config は除く）。
-  # libx11-dev は OpenXR ローダーの cmake 構成、libclang-dev は PipeWire のバインディング生成に使用する
-  LINUX_PACKAGES: >-
-    libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev libpipewire-0.3-dev libx11-dev libxkbcommon-dev
 
 # Rust のバージョンは各ワークフローの dtolnay/rust-toolchain で固定する（prepare-release.yml と release.yml も同じ値にする）。
 # rust-cache のキーには Rust のバージョンが含まれ、キャッシュは main でしか保存しない。stable を指定すると、
@@ -91,7 +87,8 @@ jobs:
         with:
           persist-credentials: false
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES
+        working-directory: .
+        run: bash .github/scripts/linux-deps.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -161,15 +158,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # mesa-vulkan-drivers は GPU のないランナーで描画テストを動かすソフトウェア実装（lavapipe）。
-      # dbus は media のテストが起動する dbus-daemon。
-      # XDG_RUNTIME_DIR は wlroots のテストが Wayland のソケットを置く場所（ランナーでの設定に依存しないよう指定する）
       - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES mesa-vulkan-drivers dbus xvfb
-          install -d -m 700 "$RUNNER_TEMP/xdg-runtime"
-          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg-runtime" >> "$GITHUB_ENV"
+        working-directory: .
+        run: bash .github/scripts/linux-deps.sh test
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
