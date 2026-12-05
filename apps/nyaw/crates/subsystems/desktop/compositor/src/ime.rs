@@ -32,9 +32,7 @@ impl InputMethodHandler for State {
     }
 }
 
-// 文字入力欄（text-input-v3）は smithay に任せ、有効・無効だけを自前でも記録する（[`Dispatch<ZwpTextInputV3>`]）。
-delegate_global_dispatch!(State: [ZwpTextInputManagerV3: ()] => TextInputManagerState);
-delegate_dispatch!(State: [ZwpTextInputManagerV3: ()] => TextInputManagerState);
+smithay::delegate_text_input_manager!(State);
 // IME（input-method-v2）は smithay に任せ、確定（commit）だけを自前で扱う（[`Dispatch<ZwpInputMethodV2>`]）。
 delegate_global_dispatch!(State: [ZwpInputMethodManagerV2: InputMethodManagerGlobalData] => InputMethodManagerState);
 delegate_dispatch!(State: [ZwpInputMethodManagerV2: ()] => InputMethodManagerState);
@@ -89,50 +87,3 @@ impl Dispatch<ZwpInputMethodV2, InputMethodUserData<State>> for State {
     }
 }
 delegate_virtual_keyboard_manager!(State);
-
-/// 文字入力欄の有効・無効を記録してから、smithay に渡す（[`State::text_fields`]）。
-impl Dispatch<ZwpTextInputV3, TextInputUserData> for State {
-    fn request(
-        state: &mut Self,
-        client: &Client,
-        resource: &ZwpTextInputV3,
-        request: zwp_text_input_v3::Request,
-        data: &TextInputUserData,
-        dh: &DisplayHandle,
-        init: &mut DataInit<'_, Self>,
-    ) {
-        let at = match state.text_fields.iter().position(|(f, _, _)| f == resource) {
-            Some(at) => at,
-            None => {
-                state.text_fields.push((resource.clone(), None, false));
-                state.text_fields.len() - 1
-            }
-        };
-        let field = &mut state.text_fields[at];
-        match &request {
-            zwp_text_input_v3::Request::Enable => field.1 = Some(true),
-            zwp_text_input_v3::Request::Disable => field.1 = Some(false),
-            zwp_text_input_v3::Request::Commit => {
-                if let Some(on) = field.1.take() {
-                    field.2 = on;
-                }
-            }
-            _ => {}
-        }
-        <TextInputManagerState as Dispatch<ZwpTextInputV3, TextInputUserData, State>>::request(
-            state, client, resource, request, data, dh, init,
-        );
-    }
-
-    fn destroyed(
-        state: &mut Self,
-        client: ClientId,
-        resource: &ZwpTextInputV3,
-        data: &TextInputUserData,
-    ) {
-        state.text_fields.retain(|(f, _, _)| f != resource);
-        <TextInputManagerState as Dispatch<ZwpTextInputV3, TextInputUserData, State>>::destroyed(
-            state, client, resource, data,
-        );
-    }
-}

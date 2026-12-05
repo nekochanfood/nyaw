@@ -163,11 +163,6 @@ impl Capture {
         self.view.closed.load(Ordering::Acquire)
     }
 
-    /// ウィンドウが、文字を入力する欄にフォーカスを置いている。
-    pub fn typing(&self) -> bool {
-        self.handle.shared.typing.load(Ordering::Acquire) == self.window
-    }
-
     pub fn size_limits(&self) -> SizeLimits {
         *self.view.limits.lock().unwrap()
     }

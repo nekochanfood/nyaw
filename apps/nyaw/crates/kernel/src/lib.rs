@@ -280,9 +280,6 @@ pub struct PanelStatus {
     /// 見ている（`Overlay::gazed`。頭の正面に近く、面がこちらを向いている。腕時計を見る構え）。
     pub gazed: bool,
     pub desktop: Option<desktop::Status>,
-    /// 配信しているウィンドウが、文字を入力する欄にフォーカスを置いている（[`desktop::Stream::typing`]）。画面は仮想
-    /// キーボードを出す。
-    pub desktop_typing: bool,
     /// 配信中なら、直近一秒の統計（最初の一秒は `None`）。
     pub desktop_stats: Option<DesktopStats>,
     /// このパネルのスピーカー。
@@ -1093,7 +1090,6 @@ impl<B: VrBackend> Kernel<B> {
             pointed: self.overlay.pointed(panel),
             gazed: self.overlay.gazed(panel),
             desktop: self.desktop_panels.get(&panel).map(|p| p.status.clone()),
-            desktop_typing: self.desktop_typing(panel),
             desktop_stats: self.desktop_panels.get(&panel).and_then(|p| p.stats),
             audio: self.audio_status(panel),
             dock_hint: p

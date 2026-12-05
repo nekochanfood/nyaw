@@ -776,10 +776,6 @@ trait Session {
     fn closed(&self) -> bool {
         false
     }
-    /// 取得元のウィンドウが、文字を入力する欄にフォーカスを置いている（分かる場合だけ）。
-    fn typing(&self) -> bool {
-        false
-    }
     /// 取得元のウィンドウの大きさの範囲（分かる場合だけ）。
     fn size_limits(&self) -> Option<SizeLimits> {
         None
@@ -838,9 +834,6 @@ impl<S: Session + ?Sized> Session for Box<S> {
     fn closed(&self) -> bool {
         (**self).closed()
     }
-    fn typing(&self) -> bool {
-        (**self).typing()
-    }
     fn size_limits(&self) -> Option<SizeLimits> {
         (**self).size_limits()
     }
@@ -869,8 +862,6 @@ pub struct Stream {
     cursor: Arc<Mutex<Option<Arc<Cursor>>>>,
     pointer: Arc<Mutex<Option<(f32, f32)>>>,
     popups: Arc<Mutex<Arc<[Popup]>>>,
-    /// 取得元のウィンドウが文字を入力する欄にフォーカスを置いている（[`Self::typing`]）。
-    typing: Arc<AtomicBool>,
     /// 取得元のウィンドウの大きさの範囲（[`Self::size_limits`]）。
     size_limits: Arc<Mutex<Option<SizeLimits>>>,
     /// ウィンドウを映しているとき、そのウィンドウ（OS のウィンドウ識別子）。画面や特定できないものは `None`。
@@ -983,8 +974,6 @@ impl Stream {
         let pointer_out = pointer.clone();
         let popups = Arc::new(Mutex::new(Arc::from([])));
         let popups_out = popups.clone();
-        let typing = Arc::new(AtomicBool::new(false));
-        let typing_out = typing.clone();
         let size_limits = Arc::new(Mutex::new(None));
         let size_limits_out = size_limits.clone();
         let (input, rx) = mpsc::sync_channel(64);
@@ -1077,7 +1066,6 @@ impl Stream {
                             *cursor_out.lock().unwrap() = shown.clone();
                         }
                         *pointer_out.lock().unwrap() = session.pointer();
-                        typing_out.store(session.typing(), Ordering::Release);
                         *size_limits_out.lock().unwrap() = session.size_limits();
                         if session.minimized() {
                             minimized = true;
@@ -1121,7 +1109,6 @@ impl Stream {
                 })();
                 *cursor_out.lock().unwrap() = None;
                 *pointer_out.lock().unwrap() = None;
-                typing_out.store(false, Ordering::Release);
                 *popups_out.lock().unwrap() = Arc::from([]);
                 *output.lock().unwrap() = Some(Update {
                     status: match result {
@@ -1143,7 +1130,6 @@ impl Stream {
             cursor,
             pointer,
             popups,
-            typing,
             size_limits,
             window: None,
         })
@@ -1234,12 +1220,6 @@ impl Stream {
     /// 無ければ何もしない）。変われば、その大きさの画像が届く。
     pub fn resize(&self, width: u32, height: u32) -> Result<(), Error> {
         self.send(Input::Resize(width, height))
-    }
-
-    /// 映しているウィンドウが、文字を入力する欄にフォーカスを置いている（分かる場合だけ。Linux の nyaw の中の
-    /// コンポジタで、text-input-v3 に対応したアプリ）。
-    pub fn typing(&self) -> bool {
-        self.typing.load(Ordering::Acquire)
     }
 
     /// 映しているウィンドウの大きさの範囲（分かる場合だけ。Linux の nyaw の中のコンポジタ）。
