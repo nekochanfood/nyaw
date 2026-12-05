@@ -125,10 +125,7 @@ impl XdgShellHandler for State {
             .map(|w| w.id)
             .collect();
         self.windows.retain(|w| !gone(w));
-        for id in &closed {
-            self.last_motion.remove(id);
-        }
-        self.pointer_window = self.pointer_window.filter(|id| !closed.contains(id));
+        self.pointing.forget_windows(&closed);
         if closed.contains(&self.shared.focused.load(Ordering::Acquire)) {
             self.focus(None);
         }

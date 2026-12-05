@@ -13,6 +13,7 @@ mod fcitx;
 mod ime;
 mod launch;
 mod lock;
+mod pointer;
 mod process;
 mod render;
 mod selection;
@@ -452,7 +453,7 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         _viewporter: ViewporterState::new::<State>(&dh),
         _relative_pointer: RelativePointerManagerState::new::<State>(&dh),
         _pointer_constraints: PointerConstraintsState::new::<State>(&dh),
-        positions: lock::Positions::default(),
+        pointing: pointer::Pointing::default(),
         data_device: DataDeviceState::new::<State>(&dh),
         seat_state,
         seat,
@@ -463,9 +464,6 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         popups: PopupManager::default(),
         windows: Vec::new(),
         next_id: FIRST_ID,
-        pointed: None,
-        pointer_window: None,
-        last_motion: HashMap::new(),
         shared,
         display: dh.clone(),
         started: Instant::now(),
@@ -539,7 +537,7 @@ struct State {
     /// `zwp_relative_pointer_manager_v1` と `zwp_pointer_constraints_v1`（[`lock`]）。
     _relative_pointer: RelativePointerManagerState,
     _pointer_constraints: PointerConstraintsState,
-    positions: lock::Positions,
+    pointing: pointer::Pointing,
     seat_state: SeatState<State>,
     seat: Seat<State>,
     pointer: PointerHandle<State>,
@@ -550,13 +548,6 @@ struct State {
     popups: PopupManager,
     windows: Vec<Managed>,
     next_id: u64,
-    /// ポインタが指しているウィンドウ（ダイアログを含む）と、指しているのがメニューか。
-    pointed: Option<(u64, bool)>,
-    /// シートのポインタが最後に動いた配信のウィンドウ。
-    pointer_window: Option<u64>,
-    /// 配信のウィンドウごとの、最後のポインタの位置。両手が別のウィンドウを指すとき、押す前にシートのポインタを
-    /// そのウィンドウへ戻すために使う。
-    last_motion: HashMap<u64, (f32, f32)>,
     shared: Arc<Shared>,
     display: DisplayHandle,
     started: Instant,
@@ -926,93 +917,6 @@ impl State {
         None
     }
 
-    fn pointer(&mut self, id: u64, event: PointerEvent) {
-        let Some(w) = self.windows.iter().find(|w| w.id == id) else {
-            return;
-        };
-        let window = w.window.clone();
-        let serial = SERIAL_COUNTER.next_serial();
-        let time = self.time();
-        let pointer = self.pointer.clone();
-        match event {
-            PointerEvent::Motion(x, y) => {
-                self.shared.pointed.store(id, Ordering::Release);
-                self.pointer_window = Some(id);
-                let previous = self.last_motion.insert(id, (x, y));
-                let geometry = window.geometry();
-                let at = Point::<f64, Logical>::from((
-                    position(x, geometry.size.w),
-                    position(y, geometry.size.h),
-                ));
-                let location = geometry.loc.to_f64() + at;
-                let under = self.surface_at(id, at);
-                self.pointed = under.as_ref().map(|(owner, _, _, menu)| (*owner, *menu));
-                let focus = under.map(|(_, surface, place, _)| (surface, place));
-                // 移動量は、このウィンドウで直前に指した位置との差にする（[`lock`]）。
-                let delta = previous.map_or_else(Point::default, |(px, py)| {
-                    at - Point::from((position(px, geometry.size.w), position(py, geometry.size.h)))
-                });
-                let motion = MotionEvent {
-                    location,
-                    serial,
-                    time,
-                };
-                self.move_pointer(focus, &motion, delta);
-            }
-            PointerEvent::Press(button, down) => {
-                // シートのポインタは一つなので、別の手が別のウィンドウの上で動かしたあとは、そのウィンドウを指して
-                // いる。押す手のウィンドウへ戻してから押す（戻さないと、他方のウィンドウが押される）。
-                if self.pointer_window != Some(id)
-                    && let Some((x, y)) = self.last_motion.get(&id).copied()
-                {
-                    self.pointer(id, PointerEvent::Motion(x, y));
-                }
-                // 押した所のウィンドウ（ダイアログを含む）にフォーカスを移す。メニューを押したときは移さない
-                // （メニューのフォーカスを外すと、アプリはメニューを閉じることがある）。
-                match self.pointed {
-                    Some((_, true)) => {}
-                    Some((owner, false)) if down => self.focus(Some(owner)),
-                    _ if down => self.focus(Some(self.front(id))),
-                    _ => {}
-                }
-                pointer.button(
-                    self,
-                    &ButtonEvent {
-                        serial,
-                        time,
-                        button: match button {
-                            Button::Left => 0x110,
-                            Button::Right => 0x111,
-                            Button::Middle => 0x112,
-                        },
-                        state: if down {
-                            smithay::backend::input::ButtonState::Pressed
-                        } else {
-                            smithay::backend::input::ButtonState::Released
-                        },
-                    },
-                );
-            }
-            PointerEvent::Wheel(vertical, horizontal) => {
-                use smithay::backend::input::{Axis, AxisSource};
-                // 上・右が正の値を、Wayland の軸（下・右が正、1 ノッチは 15）にする。
-                let mut frame = AxisFrame::new(time).source(AxisSource::Wheel);
-                if vertical != 0 {
-                    frame = frame
-                        .value(Axis::Vertical, f64::from(-vertical) * 15.0)
-                        .v120(Axis::Vertical, -vertical * 120);
-                }
-                if horizontal != 0 {
-                    frame = frame
-                        .value(Axis::Horizontal, f64::from(horizontal) * 15.0)
-                        .v120(Axis::Horizontal, horizontal * 120);
-                }
-                pointer.axis(self, frame);
-            }
-        }
-        pointer.frame(self);
-    }
-
     /// キーボードのフォーカスを `id` のウィンドウに移す（`None` で外す）。フォーカスのあるウィンドウを前面にする
     /// （xdg_toplevel の activated）。
     /// ダイアログにフォーカスがある間も、OS キーボードの入力先としては親（配信しているウィンドウ）を報告する。
@@ -1206,17 +1110,6 @@ fn listing(window: &Window) -> Option<(String, String)> {
             })
             .unwrap_or_default()
     }))
-}
-
-/// 0〜1 の座標を、`size` 画素の範囲の位置にする。1 は範囲の最後の画素の中に置く（範囲の外へ出てポインタが離れない
-/// ように）。範囲の外（取得元の外へはみ出したメニューを指す値）は、そのまま外の位置にする。
-fn position(v: f32, size: i32) -> f64 {
-    let at = f64::from(v) * f64::from(size);
-    if (0.0..=1.0).contains(&v) {
-        at.min(f64::from(size) - 0.5).max(0.0)
-    } else {
-        at
-    }
 }
 
 /// アプリが申告した大きさの範囲（xdg_toplevel.set_min_size・set_max_size。0 は制限が無い）。
@@ -1438,15 +1331,6 @@ delegate_viewporter!(State);
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn positions_stay_inside_the_window_unless_they_point_outside() {
-        assert_eq!(position(0.0, 64), 0.0);
-        assert_eq!(position(0.5, 64), 32.0);
-        assert_eq!(position(1.0, 64), 63.5);
-        assert_eq!(position(1.5, 64), 96.0);
-        assert_eq!(position(-0.25, 64), -16.0);
-    }
 
     #[test]
     fn a_copy_is_read_until_the_writer_closes() {
