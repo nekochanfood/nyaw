@@ -187,6 +187,9 @@ jobs:
       # site は Windows 専用のため含めない。上のテストが失敗しても実行する
       - name: Test GPU rendering
         if: ${{ !cancelled() && runner.os == 'Linux' }}
+        env:
+          # ui の GPU テストのケースを、ランナーのコア数まで同時に実行する
+          NYAW_GPU_JOBS: 4
         run: |
           cargo test --locked -p vr --lib -- --ignored import
           cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod test_panels tutorial
