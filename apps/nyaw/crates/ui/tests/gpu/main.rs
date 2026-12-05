@@ -13,6 +13,7 @@ mod dock_magnet;
 mod emoji;
 mod font_weights;
 mod gpu_capture;
+mod group_opacity;
 mod guide;
 mod intro_logo;
 mod keyboard;
@@ -57,6 +58,7 @@ const CASES: &[Case] = &[
     ("emoji", || report(emoji::main)),
     ("font_weights", || report(font_weights::main)),
     ("gpu_capture", || report(gpu_capture::main)),
+    ("group_opacity", || report(group_opacity::main)),
     ("guide", || report(guide::main)),
     ("intro_logo", || report(intro_logo::main)),
     ("keyboard", || report(keyboard::main)),

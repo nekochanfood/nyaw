@@ -297,6 +297,8 @@ fn reveal(s: Slide, width: f32, rise: bool, child: impl IntoElement) -> Div {
                 // 隣との隙間。出きったら自然な幅の一部になり、開く間は枠が狭くて切られる。
                 .mr(px(spacing::SM))
                 .when(rise, |d| d.top(px(BUTTON_HEIGHT * (1.0 - s.rise))))
+                // 中身ごと 1 枚にして薄くする（部品ごとに薄くすると、アイコンの下の地が透けて色が崩れる）。
+                .opacity_group()
                 // 透明度は縦のずれと同じ動き（入りは幅より [`crate::animation::LAG`] 遅れて、出は幅より [`crate::animation::LAG`] 先に）。
                 // 枠がまだ狭いうちは、ボタンの地が細い四角（円の端の切れ端）に見えるので出さない。
                 .opacity(s.rise.clamp(0.0, 1.0) * ((w - 0.4) / 0.6).clamp(0.0, 1.0))
