@@ -3,7 +3,7 @@
     "title": "VR overlay for SteamVR and OpenXR",
     "description": "Mirror windows, read notifications and control media without taking off your headset.",
     "download_title": "Download",
-    "download_description": "Install nyaw on your Windows PC and start it with SteamVR or an OpenXR runtime.",
+    "download_description": "Download nyaw for Windows or Linux, and start it with SteamVR or an OpenXR runtime.",
     "not_found_title": "Page not found",
     "features_title": "Features",
     "features_description": "Everything nyaw brings into VR, from mirrored windows to notifications on your wrist.",
@@ -61,6 +61,20 @@
     "title_product": "Product",
     "title_resources": "Resources",
     "copyright": "© 2026 nekochanfood"
+  },
+  "download": {
+    "lead": "Download nyaw for Windows or Linux. To try new features before they reach a stable release, pick Nightly.",
+    "channel": "Release channel",
+    "stable": "Stable",
+    "nightly": "Nightly",
+    "released": "Released {date}",
+    "changelog": "Changelog",
+    "nightly_note": "Nightly includes pre-releases. You get new features sooner, but they may still have bugs.",
+    "download_for": "Download for {os}",
+    "no_package": "This release has no packages for {os}.",
+    "unavailable": "Couldn't load the release information. Download nyaw from GitHub Releases instead.",
+    "install_guide": "Installation guide",
+    "all_releases": "All releases"
   },
   "docs": {
     "toc": "On this page",

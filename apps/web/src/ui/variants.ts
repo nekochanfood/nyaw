@@ -28,7 +28,7 @@ export const BUTTON_VARIANTS = {
    */
   onFrame: `hover:bg-neutral-text/8 data-popup-open:bg-neutral-text/8 ${FADE}`,
   /**
-   * 帯と同じ色の地（機能ページ）に置く、通常の色のボタン。本文のカードの色で塗り、地から一段だけ浮かせる。ホバーで本文色を
+   * 帯と同じ色の地（機能、ダウンロードのページ）に置く、通常の色のボタン。本文のカードの色で塗り、地から一段だけ浮かせる。ホバーで本文色を
    * 少し混ぜる
    */
   card: `bg-card hover:bg-[color-mix(in_oklab,var(--card),var(--neutral-text)_8%)] ${FADE}`,
@@ -109,7 +109,7 @@ export const textIconClass = "-mt-1.5 self-baseline translate-y-[calc(50%-0.37em
  * アイコンは 256 の枠に余白を持つので、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で決める
  */
 export const decorIconClass = "block h-6 w-auto text-neutral-text-low md:h-8";
-/** 機能ページの説明の見出し（特徴、信条の段落）と文章 */
+/** 機能ページの説明（特徴、信条の段落）とダウンロードのページの、見出しと文章 */
 export const sectionHeadingClass =
   "text-3xl leading-tight font-bold tracking-tight md:text-4xl xl:text-5xl";
 export const sectionBodyClass =

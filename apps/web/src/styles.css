@@ -390,10 +390,10 @@
 }
 
 /*
-  機能ページは地が帯と同じ色で、帯の左右と下の辺は見えない。画面の端まで広げた特徴のカルーセルを左右の帯が隠さないよう、
+  機能とダウンロードのページは地が帯と同じ色で、帯の左右と下の辺は見えない。画面の端まで広げた特徴のカルーセルを左右の帯が隠さないよう、
   帯は上辺（ヘッダーの下）だけにする。角は丸めない
 */
-:root:has([data-card][data-features]) [data-frame-band] {
+:root:has([data-card][data-flat]) [data-frame-band] {
   width: auto;
   margin-inline: 0;
   bottom: -100vmax;

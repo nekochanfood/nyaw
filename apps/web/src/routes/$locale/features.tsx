@@ -22,6 +22,7 @@ import { pageVisible } from "@/layout/IntroLogo";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { pageTitle, seo } from "@/seo";
 import { ButtonLink } from "@/ui/Button";
+import { ScrollFade } from "@/ui/ScrollFade";
 import { cx, decorIconClass, sectionBodyClass, sectionHeadingClass } from "@/ui/variants";
 
 export const Route = createFileRoute("/$locale/features")({
@@ -84,14 +85,7 @@ function FeaturesPage() {
 
   return (
     <>
-      {/* スクロールした中身が帯の内側の上端で急に切れないよう、帯の色へ溶かす（styles.css の .scroll-fade） */}
-      {/* 帯は上辺だけになる（styles.css の [data-frame-band]）ので、画面の幅いっぱいに掛ける */}
-      <div
-        aria-hidden
-        className="pointer-events-none sticky top-(--frame-top) z-10 ml-[calc(50%-50vw)] h-0 w-screen"
-      >
-        <div className="scroll-fade h-16 md:h-24" />
-      </div>
+      <ScrollFade />
       <section data-handoff={handoff ? "" : undefined} className="relative h-(--frame-height)">
         <DashboardStage handoff={handoff} />
         <div
