@@ -23,7 +23,7 @@ use studio::script;
 /// 撮る 1 回（台本のファイル、撮影の番号、見た目の番号か `all`）を子プロセスに渡す環境変数。
 const RUN: &str = "NYAW_STUDIO_RUN";
 /// 台本のフォルダ。
-const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../web/studio");
+const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../web/studio");
 
 fn main() -> ExitCode {
     if let Ok(run) = std::env::var(RUN) {

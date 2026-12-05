@@ -1,4 +1,4 @@
-# crates/studio
+# crates/dev/studio
 
 層: 7 テスト
 
@@ -8,7 +8,7 @@
 
 関係は一方向にする。studio が nyaw のクレートに依存して nyaw を操作し、nyaw のクレートは studio を参照しない。nyaw の側にあるのは、どのテストからも使える差し込み口だけである（`i18n` の `test-support` の `set_override` と `set_now`、`desktop` の `test-support` の `show_one_screen`、`ui::run_with` の `Hooks`）。
 
-台本の書き方と撮り方は [`apps/web/studio/README.md`](../../../web/studio/README.md) にある。
+台本の書き方と撮り方は [`apps/web/studio/README.md`](../../../../web/studio/README.md) にある。
 
 ## 構成
 

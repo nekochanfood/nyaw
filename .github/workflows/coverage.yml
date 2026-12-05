@@ -102,7 +102,7 @@ jobs:
           packages=()
           for name in $names; do packages+=(-p "$name"); done
           # 検証用の画面（testing）とテストの支援コード（testkit、scenarios）は、集計の対象にしない。テストは実行する
-          ignore=(--ignore-filename-regex 'crates[\\/](testing|testkit|scenarios)[\\/]')
+          ignore=(--ignore-filename-regex 'crates[\\/](screens[\\/]testing|dev[\\/](testkit|scenarios))[\\/]')
           cargo llvm-cov report "${packages[@]}" "${ignore[@]}" --lcov --output-path target/coverage/lcov.info
           cargo llvm-cov report "${packages[@]}" "${ignore[@]}" --summary-only | tee target/coverage/summary.txt
           # 対象が一部のパッケージに限られた結果を、全体の値として残さない

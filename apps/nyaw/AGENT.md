@@ -54,19 +54,19 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 4 | [`crates/guide`](crates/guide/AGENT.md) | コントローラの操作ガイド（レンダリング画像の操作部分を円で囲み、テールで説明と結ぶ）。 |
 | 4 | [`crates/identity`](crates/identity/AGENT.md) | nyaw の識別情報（名前、保存先、SteamVR のアプリキー、更新の取得元）。 |
 | 4 | [`crates/preferences`](crates/preferences/AGENT.md) | カーネルが解釈しない nyaw の設定（画面の見た目と動作）の定義、読み込み、保存。 |
-| 5 | [`crates/testing`](crates/testing/AGENT.md) | 開発時の動作確認・E2E テスト用の各種検証画面。 |
-| 5 | [`crates/wrist`](crates/wrist/AGENT.md) | 手首に常駐する腕時計型パネル。 |
-| 5 | [`crates/toast`](crates/toast/AGENT.md) | OS 通知のトースト表示（HUD、手首、ダッシュボード間を移動）。 |
-| 5 | [`crates/dashboard`](crates/dashboard/AGENT.md) | ランチャー、画面配信、再生制御、クイック設定を統合したダッシュボード。 |
-| 5 | [`crates/settings`](crates/settings/AGENT.md) | カテゴリ別に整理されたアプリケーション詳細設定画面。 |
-| 5 | [`crates/setup`](crates/setup/AGENT.md) | 初回起動時や設定リセット時に表示するセットアップウィザード。 |
-| 5 | [`crates/beam`](crates/beam/AGENT.md) | コントローラのレーザー光線、カーソル表示、ドラッグ挙動、ツールチップ。 |
+| 5 | [`crates/screens/testing`](crates/screens/testing/AGENT.md) | 開発時の動作確認・E2E テスト用の各種検証画面。 |
+| 5 | [`crates/screens/wrist`](crates/screens/wrist/AGENT.md) | 手首に常駐する腕時計型パネル。 |
+| 5 | [`crates/screens/toast`](crates/screens/toast/AGENT.md) | OS 通知のトースト表示（HUD、手首、ダッシュボード間を移動）。 |
+| 5 | [`crates/screens/dashboard`](crates/screens/dashboard/AGENT.md) | ランチャー、画面配信、再生制御、クイック設定を統合したダッシュボード。 |
+| 5 | [`crates/screens/settings`](crates/screens/settings/AGENT.md) | カテゴリ別に整理されたアプリケーション詳細設定画面。 |
+| 5 | [`crates/screens/setup`](crates/screens/setup/AGENT.md) | 初回起動時や設定リセット時に表示するセットアップウィザード。 |
+| 5 | [`crates/screens/beam`](crates/screens/beam/AGENT.md) | コントローラのレーザー光線、カーソル表示、ドラッグ挙動、ツールチップ。 |
 | 5 | [`crates/updater`](crates/updater/AGENT.md) | 更新の状態と、更新確認・インストールの操作（ダッシュボードと設定画面が共有する。画面ではない）。 |
 | 6 | `src/main.rs` | アプリケーション起動処理。ロガー初期化、設定読み込み、初期パネル生成を担う。 |
 | 6 | [`crates/starter`](crates/starter/AGENT.md) | MIT のクレートだけで作る最小の VR アプリ。ライセンスの境界の検査を持つ。 |
-| 7 | [`crates/testkit`](crates/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
-| 7 | [`crates/scenarios`](crates/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
-| 7 | [`crates/studio`](crates/studio/AGENT.md) | nyaw を起動して台本のとおりに操作し、ウェブサイトなどに載せる UI の絵と動画を撮る（開発専用）。 |
+| 7 | [`crates/dev/testkit`](crates/dev/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
+| 7 | [`crates/dev/scenarios`](crates/dev/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
+| 7 | [`crates/dev/studio`](crates/dev/studio/AGENT.md) | nyaw を起動して台本のとおりに操作し、ウェブサイトなどに載せる UI の絵と動画を撮る（開発専用）。 |
 
 ## ドキュメントの配置方針
 
@@ -100,7 +100,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 
 ルートの `clippy.toml` は、標準ライブラリのプロセス・ファイル・通信の API（`std::process::Command`、`std::fs::*`、`std::net::*`）と、`ureq`・gpui の OS 機能（`App::open_url` など）の使用を禁止する。CI の `cargo clippy --workspace --all-targets -- -D warnings` が違反を検出する。上位層は `windows` クレートに依存していないため、その API を呼ぶコードはコンパイルできない。
 
-- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `crates/kernel`・`crates/logger`・`crates/subsystems`・`crates/testkit`・`crates/scenarios`・`crates/studio` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`crates/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
+- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `crates/kernel`・`crates/logger`・`crates/subsystems`・`crates/dev/testkit`・`crates/dev/scenarios`・`crates/dev/studio` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`crates/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
 - **ビルドスクリプトとテスト**: 上位層のビルドスクリプト（コード生成）と、ファイルやプロセスを使うテスト（`ui/tests/gpu` の画像出力など）は、ファイルや関数の先頭に `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]` と理由のコメントを置く。アプリ本体のコードには置かない。
 
 ### フィーチャーによる依存の制御
@@ -174,7 +174,7 @@ panels::run_shell
 
 ## 画面の分離と制御
 
-パネルの基盤（`crates/panels`）と、nyaw の画面で共有する部品（`crates/ui`）は、特定の画面の個別仕様を知らない。基盤は nyaw の見た目、素材、画面も参照せず、`ui` が実装する `Shell` を通して呼び出す。各画面は独立したクレート（`crates/dashboard`、`crates/wrist` など）として実装され、実行時に `PanelSpec` の集合として渡される。
+パネルの基盤（`crates/panels`）と、nyaw の画面で共有する部品（`crates/ui`）は、特定の画面の個別仕様を知らない。基盤は nyaw の見た目、素材、画面も参照せず、`ui` が実装する `Shell` を通して呼び出す。各画面は独立したクレート（`crates/screens/dashboard`、`crates/screens/wrist` など）として実装され、実行時に `PanelSpec` の集合として渡される。
 
 画面どうしは原則として依存しない。複数の画面が使う部品は UI 層に置く（トーストとダッシュボードが使う `ui::notification` など）。例外は次の 2 つである。
 
@@ -253,7 +253,7 @@ panels::run_shell
   - GitHub と通信して nyaw を実際にインストールする: `scenarios` の `update`
   - 性能の計測: `dashboard` の `launcher_redraw_cost`
 - **単体テスト**: 各クレート内の `#[cfg(test)]` に記述し、自層の範囲内で完結させる。外部ランタイムとの通信は `vr::mock::MockBackend` を使用する。循環依存を防ぐため、単体テストから `testkit`、`scenarios`、`studio` を参照してはならない（`studio` は nyaw を操作する側で、nyaw のクレートからは参照しない）。
-- **シナリオテスト**: nyaw の画面を操作するものは `crates/scenarios/tests/` に配置し、キットは `scenarios::vr` などで作る。GPUI の `.debug_selector(|| "識別名".into())` を指定して要素を探索・操作し、プロファイル名や生の座標計算をテストコードに直接書かない。
+- **シナリオテスト**: nyaw の画面を操作するものは `crates/dev/scenarios/tests/` に配置し、キットは `scenarios::vr` などで作る。GPUI の `.debug_selector(|| "識別名".into())` を指定して要素を探索・操作し、プロファイル名や生の座標計算をテストコードに直接書かない。
   - **全ランタイム共通テスト**: クリックやホバーなどの基本操作は `Driver` インターフェースに対して 1 回記述し、`on_every_runtime!` マクロを用いて novr および VR の両環境で網羅実行する。
   - **novr 専用テスト**: UI のレイアウトや表示ロジックの検証は `NoVrKit` を使用する。エミュレーターをヘッドレスで起動し、マウスやキー入力を注入して `screenshot()` で結果を検証する。
   - **VR 固有機能のテスト**: コントローラ把持、レーザーポインタ、空間配置の検証は `VrKit` を使用して記述する。

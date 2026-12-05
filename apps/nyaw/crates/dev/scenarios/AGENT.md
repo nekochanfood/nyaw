@@ -1,4 +1,4 @@
-# crates/scenarios
+# crates/dev/scenarios
 
 層: 7 テスト
 

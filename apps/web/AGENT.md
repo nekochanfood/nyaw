@@ -24,7 +24,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 ## 背景の丸（Bubbles）
 
-アプリのセットアップウィザードの最初の画面（[`apps/nyaw/crates/setup`](../nyaw/crates/setup/AGENT.md)）が、イントロを含むこの演出を移植している。並び、動き、数値、配色を変えたら、アプリも合わせる。
+アプリのセットアップウィザードの最初の画面（[`apps/nyaw/crates/screens/setup`](../nyaw/crates/screens/setup/AGENT.md)）が、イントロを含むこの演出を移植している。並び、動き、数値、配色を変えたら、アプリも合わせる。
 
 `src/bubbles/` に置く。丸の並び（`circles.ts`）、描画（`Bubbles.tsx`）、見た目と CSS の動き（`bubbles.css`）、イントロの開始（`intro.ts`）、操作への反応（`interaction.ts`、計算は `field.ts`）に分ける。
 
@@ -107,7 +107,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 ## アプリの撮影
 
-サイトに載せる UI の絵と動画は、開発専用のコマンド studio（`apps/nyaw/crates/studio`）が nyaw を起動して操作して撮る。台本は `studio/*.toml`（書き方と撮り方は `studio/README.md`）で、設定（テーマ、言語、時計の時刻、文字盤、色）と操作と書き出しを順に書く。書き出したもの（`public/scene/`、`public/wrist/`、`public/about/`）はコミットしておく。アプリの見た目（ダッシュボード、ナビゲーションバー、文字盤、文言）を変えたら、`apps/nyaw/` で次を実行して撮り直す（Windows、GPU、ffmpeg が要る）。
+サイトに載せる UI の絵と動画は、開発専用のコマンド studio（`apps/nyaw/crates/dev/studio`）が nyaw を起動して操作して撮る。台本は `studio/*.toml`（書き方と撮り方は `studio/README.md`）で、設定（テーマ、言語、時計の時刻、文字盤、色）と操作と書き出しを順に書く。書き出したもの（`public/scene/`、`public/wrist/`、`public/about/`）はコミットしておく。アプリの見た目（ダッシュボード、ナビゲーションバー、文字盤、文言）を変えたら、`apps/nyaw/` で次を実行して撮り直す（Windows、GPU、ffmpeg が要る）。
 
 ```sh
 cargo run -p studio

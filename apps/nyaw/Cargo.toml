@@ -1,7 +1,27 @@
 [workspace]
 members = [
-    "crates/*",
+    "crates/animation",
+    "crates/design",
+    "crates/guide",
+    "crates/i18n",
+    "crates/identity",
+    "crates/kernel",
     "crates/kernel/overlay",
+    "crates/languages",
+    "crates/logger",
+    "crates/lottie",
+    "crates/metrics",
+    "crates/panels",
+    "crates/pixels",
+    "crates/preferences",
+    "crates/profiler",
+    "crates/requests",
+    "crates/starter",
+    "crates/ui",
+    "crates/updater",
+    "crates/subsystems",
+    "crates/screens/*",
+    "crates/dev/*",
     "crates/subsystems/os",
     "crates/subsystems/vr",
     "crates/subsystems/input",
@@ -57,14 +77,14 @@ design = { path = "crates/design" }
 i18n = { path = "crates/i18n" }
 languages = { path = "crates/languages" }
 profiler = { path = "crates/profiler" }
-testing = { path = "crates/testing" }
-settings = { path = "crates/settings" }
-wrist = { path = "crates/wrist" }
-testkit = { path = "crates/testkit" }
-toast = { path = "crates/toast" }
-setup = { path = "crates/setup" }
-dashboard = { path = "crates/dashboard" }
-beam = { path = "crates/beam" }
+testing = { path = "crates/screens/testing" }
+settings = { path = "crates/screens/settings" }
+wrist = { path = "crates/screens/wrist" }
+testkit = { path = "crates/dev/testkit" }
+toast = { path = "crates/screens/toast" }
+setup = { path = "crates/screens/setup" }
+dashboard = { path = "crates/screens/dashboard" }
+beam = { path = "crates/screens/beam" }
 updater = { path = "crates/updater" }
 preferences = { path = "crates/preferences" }
 identity = { path = "crates/identity" }

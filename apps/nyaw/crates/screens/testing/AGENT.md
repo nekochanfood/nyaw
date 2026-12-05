@@ -1,4 +1,4 @@
-# crates/testing
+# crates/screens/testing
 
 層: 5 画面
 
@@ -36,7 +36,7 @@ GuideTest;           // コントローラガイド（機種の判定と、操�
 | `scrollbar.rs` | `TestingScrollbar` | GPUI リストおよびコンテナのスクロール挙動検証。 |
 | `resize.rs` | `ResizeTest` | 角を掴んだサイズ変更（表示領域の変化と組み直し、範囲、縦横比の固定）の検証。 |
 | `layers.rs` | `LayerTest` | パネルの重なりの検証。見本ごとに確定した描画順と、手前にずらした距離（mm）を表示する。 |
-| `guide.rs` | `GuideTest` | 使用中のコントローラの判定（手ごと）と、[`guide`](../guide/AGENT.md) の表示。左に機種の一覧（`guide-in-use`・`guide-model-*`）と手（`guide-hand-*`）、右にガイドと割り当ての一覧（`guide-bind-<操作>`。ホバーで強調）。`guide-all-parts` で画像のすべてのボタンを囲む。 |
+| `guide.rs` | `GuideTest` | 使用中のコントローラの判定（手ごと）と、[`guide`](../../guide/AGENT.md) の表示。左に機種の一覧（`guide-in-use`・`guide-model-*`）と手（`guide-hand-*`）、右にガイドと割り当ての一覧（`guide-bind-<操作>`。ホバーで強調）。`guide-all-parts` で画像のすべてのボタンを囲む。 |
 | `stress.rs` | `StressTest` | パネルの大量生成と破棄による負荷・スタッター検証。 |
 
 ## Testing パネルの要素一覧
@@ -51,7 +51,7 @@ GuideTest;           // コントローラガイド（機種の判定と、操�
 - `tooltip-test`: ツールチップ検証画面（`TooltipTest`）の展開。短文、長文（マーキー自動スクロール）、アイコンボタンのツールチップ挙動。
 - `pointer-test`: 入力方式検証画面（`PointerTest`）の展開。タッチスワイプとマウスドラッグの挙動差確認。
 - `dialog-test`: 子パネル検証画面（`DialogTest`）の展開。親パネルの暗転、入力遮断、および連動把持の確認。
-- `settings-test`: 設定画面（[`crates/settings`](../settings/AGENT.md)）の呼び出し。
+- `settings-test`: 設定画面（[`crates/screens/settings`](../settings/AGENT.md)）の呼び出し。
 - `layer-test`: レイヤー検証画面（`LayerTest`）の展開。`layer-over`（面に重ねる子。押すたびに右下へずらして重ねる）・`layer-popover`・`layer-dialog`・`layer-hud`・`layer-far`（30cm 奥の独立パネル）で見本を出し、`layer-clear` でまとめて閉じる。各見本の `layer-readout` に確定した描画順とずらした距離が出る。
 - `guide-test`: コントローラガイドの検証画面（`GuideTest`）の展開。
 - `tutorial`: ダッシュボードのチュートリアルを始める（`ui::tour::start`。はめていたこの画面は閉じる）。

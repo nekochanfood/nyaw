@@ -44,7 +44,7 @@ fn every_table_is_a_crate_table() {
     assert!(!top.is_empty());
     for (name, value) in top {
         assert!(value.is_object(), "{name}: 値はテーブルの構造体に入れる");
-        let is_crate = ["", "subsystems", "kernel"]
+        let is_crate = ["", "subsystems", "kernel", "screens"]
             .iter()
             .any(|dir| crates.join(dir).join(&name).join("Cargo.toml").is_file());
         assert!(is_crate, "{name}: テーブルの名前はクレートの名前にする");

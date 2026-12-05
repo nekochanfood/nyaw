@@ -13,12 +13,12 @@ use std::{
 use serde_json::Value;
 
 fn main() {
-    println!("cargo:rerun-if-changed=../../Cargo.lock");
-    println!("cargo:rerun-if-changed=../../Cargo.toml");
+    println!("cargo:rerun-if-changed=../../../Cargo.lock");
+    println!("cargo:rerun-if-changed=../../../Cargo.toml");
     let out = Command::new(env::var("CARGO").unwrap())
         .args(["metadata", "--format-version", "1", "--locked", "--offline"])
         .args(["--filter-platform", &env::var("TARGET").unwrap()])
-        .current_dir("../..")
+        .current_dir("../../..")
         .output()
         .expect("cargo metadata");
     assert!(
