@@ -287,13 +287,6 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// `panel` の配信しているウィンドウが、文字を入力する欄にフォーカスを置いている。
-    pub(super) fn desktop_typing(&self, panel: PanelId) -> bool {
-        self.desktop_panels.get(&panel).is_some_and(|p| {
-            p.status == Status::Streaming && p.stream.as_ref().is_some_and(Stream::typing)
-        })
-    }
-
     /// パネルに配信の画像を出している（配信中か、止まった後も最後の画像を出し続けている）。出している間、画面の描画は
     /// パネルに送らない。
     pub fn desktop_showing(&self, panel: PanelId) -> bool {
@@ -931,22 +924,6 @@ mod tests {
         control.set_size_limits(Some(desktop::SizeLimits::default()));
         kernel.tick();
         assert_eq!(kernel.panel(panel).corner_resize, Some(base));
-    }
-
-    /// ウィンドウが文字を入力する欄にフォーカスを置いている間だけ、パネルの状態でそれを伝える。
-    #[test]
-    fn typing_is_reported_while_streaming() {
-        let (mut kernel, panel, control) = window_setup();
-        assert!(!kernel.status(panel).desktop_typing);
-        control.set_typing(true);
-        kernel.tick();
-        assert!(kernel.status(panel).desktop_typing);
-        control.publish(Update {
-            status: Status::Closed,
-            frame: None,
-        });
-        kernel.tick();
-        assert!(!kernel.status(panel).desktop_typing);
     }
 
     fn hand(kernel: &mut Kernel<MockBackend>, x: f32, select: bool) {

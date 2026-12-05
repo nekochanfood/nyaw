@@ -60,10 +60,6 @@ use smithay::{
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
         calloop::{EventLoop, Interest, Mode as IoMode, PostAction, channel, generic::Generic},
-        wayland_protocols::wp::text_input::zv3::server::{
-            zwp_text_input_manager_v3::ZwpTextInputManagerV3,
-            zwp_text_input_v3::{self, ZwpTextInputV3},
-        },
         wayland_protocols::xdg::{
             decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode,
             shell::server::xdg_toplevel,
@@ -110,7 +106,7 @@ use smithay::{
         },
         shm::{self, ShmHandler, ShmState},
         socket::ListeningSocketSource,
-        text_input::{TextInputManagerState, TextInputSeat, TextInputUserData},
+        text_input::{TextInputManagerState, TextInputSeat},
         viewporter::ViewporterState,
         virtual_keyboard::VirtualKeyboardManagerState,
     },
@@ -201,8 +197,6 @@ struct Shared {
     pointed: AtomicU64,
     /// アプリが指定したカーソル（隠していれば `None`）。
     cursor: Mutex<Option<Arc<Cursor>>>,
-    /// 文字入力欄（text-input-v3）を有効にしている、フォーカスのあるウィンドウ（無ければ 0）。
-    typing: AtomicU64,
     /// 取得元の一覧が変わった回数（[`generation`]）。
     generation: AtomicU64,
 }
@@ -292,7 +286,6 @@ fn start(host: Host) -> Result<Handle, String> {
         focused: AtomicU64::new(0),
         pointed: AtomicU64::new(0),
         cursor: Mutex::new(None),
-        typing: AtomicU64::new(0),
         generation: AtomicU64::new(0),
     });
     let state_shared = shared.clone();
@@ -315,7 +308,6 @@ fn start(host: Host) -> Result<Handle, String> {
             let (event_loop, state) = &mut event_loop;
             let result = event_loop.run(None, state, |state| {
                 state.popups.cleanup();
-                state.update_typing();
                 let _ = state.display.flush_clients();
             });
             if let Err(error) = result {
@@ -475,7 +467,6 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         _virtual_keyboard: VirtualKeyboardManagerState::new::<State, _>(&dh, ime),
         ime_popup: None,
         preedit: (false, None),
-        text_fields: Vec::new(),
         base_keymap: None,
         extra_chars: Vec::new(),
         host_clipboard: clipboard::available(),
@@ -564,9 +555,6 @@ struct State {
     ime_popup: Option<ImePopup>,
     /// IME が変換中の文字列を出している（確定済みの値と、次の確定で反映する値）。
     preedit: (bool, Option<bool>),
-    /// アプリの文字入力欄（text-input-v3）と、有効にしたか（次の commit で反映する値と、反映した値）。smithay は
-    /// IME がつながっていないと有効化を捨てるので、仮想キーボードを出すために自前でも記録する（[`State::update_typing`]）。
-    text_fields: Vec<(ZwpTextInputV3, Option<bool>, bool)>,
     /// 文字を足す前の配列（最初に文字列を送るときに覚える）。
     base_keymap: Option<String>,
     /// 配列の空いたキーに足した文字（[`os::keyboard::xkb::extend_keymap`]）。
@@ -653,31 +641,6 @@ impl State {
         {
             toplevel.send_configure();
         }
-    }
-
-    /// 文字入力欄（text-input-v3）を有効にしている、キーボードのフォーカスのあるウィンドウを、配信が読めるように
-    /// する（仮想キーボードを出す）。
-    fn update_typing(&self) {
-        let surface = self.keyboard.current_focus().filter(|focus| {
-            self.text_fields
-                .iter()
-                .any(|(field, _, on)| *on && field.id().same_client_as(&focus.id()))
-        });
-        let id = surface
-            .map(|s| {
-                let mut root = s;
-                while let Some(parent) = get_parent(&root) {
-                    root = parent;
-                }
-                root
-            })
-            .and_then(|root| {
-                self.windows
-                    .iter()
-                    .find(|w| w.window.toplevel().is_some_and(|t| *t.wl_surface() == root))
-            })
-            .map_or(0, |w| self.root_of(w.id));
-        self.shared.typing.store(id, Ordering::Release);
     }
 
     /// 親のあるウィンドウを一覧に載せ、親の配信に重ねるのをやめる。大きさはアプリが決めたままにする。

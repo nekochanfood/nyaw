@@ -81,7 +81,6 @@ mod tests {
                 focused: Default::default(),
                 pointed: Default::default(),
                 cursor: Mutex::new(None),
-                typing: Default::default(),
                 generation: Default::default(),
             }),
             subscribers: Default::default(),

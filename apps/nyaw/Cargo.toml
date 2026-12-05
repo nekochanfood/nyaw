@@ -106,6 +106,10 @@ opt-level = 2
 [profile.dev.package.desktop]
 opt-level = 2
 
+# nyaw の中のコンポジタはアプリの画像を CPU で重ねるため、デバッグビルドでも最適化する
+[profile.dev.package.compositor]
+opt-level = 2
+
 # プロファイラは計測を担うため、自身の描画が計測結果に影響しないよう最適化する
 [profile.dev.package.profiler]
 opt-level = 2
