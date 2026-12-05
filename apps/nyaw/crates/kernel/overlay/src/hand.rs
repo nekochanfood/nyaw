@@ -141,8 +141,14 @@ impl Overlay {
                     facing(at, frame.hmd.position, frame.hmd.panel_up())
                         .unwrap_or(reference.orientation),
                 ) * pivot;
-                // はめられる画面は、はまる所との間に磁石が効く（引っこ抜く・吸い付く）。はめる場所は掴んだ後に出る
-                // こともある（掴んだままダッシュボードを開く）ので、磁石が無い間は毎 tick 作り直す。
+                // はめられる画面は、はまる所との間に磁石が効く（引っこ抜く・吸い付く）。はめる場所は掴んだ後に出入りする
+                // （掴んだままダッシュボードを開閉する）ので、消えたら磁石を外し、磁石が無い間は毎 tick 作り直す。
+                if st.magnet.is_some_and(|m| {
+                    let o = &self.panels[m.owner()];
+                    o.closed || o.hidden
+                }) {
+                    st.magnet = None;
+                }
                 if st.direct && st.magnet.is_none() {
                     st.magnet = Magnet::grab(&self.panels, &self.present, self.dock_slot, id);
                 }
