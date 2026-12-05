@@ -46,7 +46,7 @@ steps = [
   { wait = 200 },
   "dashboard",
   { press = "monitor" },
-  { wait = 1500 },
+  # 指す手順は、はめた画面が動き終わるのを待ってから指す
   { point = "screen" },
   { wait = 1200 },
   "stop",
