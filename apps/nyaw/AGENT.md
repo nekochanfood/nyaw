@@ -211,7 +211,7 @@ panels::run_shell
 
 ### バージョン管理とリリース手順
 
-本プロジェクトは Calendar Versioning（CalVer（現在 `2026.0.5-beta.7`、形式: `YYYY.MINOR.MICRO[-dev.PATCH]`））を採用しており、`Cargo.toml` の `[workspace.package]` で一括管理する。
+本プロジェクトは Calendar Versioning（CalVer（現在 `2026.0.5-dev.0`、形式: `YYYY.MINOR.MICRO[-dev.PATCH]`））を採用しており、`Cargo.toml` の `[workspace.package]` で一括管理する。
 
 - **タグ命名規則**: リリースタグは `v<CalVer>`（安定版）または `v<CalVer>-<チャネル名>.<番号>`（プレリリース版）とする。チャネル名は英数字に限る（`release.yml` と `prepare-release.yml` が検査する）。Linux のパッケージのバージョンは非 ASCII 文字を使えず、ハイフンは区切りになるためである。パッケージのバージョンは、deb と rpm では `2026.0.4~beta.1`、pacman では `2026.0.4beta.1` となる。どちらも正式版 `2026.0.4` より古いと判定される。`patch` のように正式版より後に発行するチャネルも同じ扱いになるため、パッケージマネージャーで手動で導入する場合はダウングレードの指定が必要になることがある（アプリの更新はこの指定を含む）。
 - **正式リリースの流れ**: GitHub Actions の `prepare-release.yml` ワークフローにバージョン番号を指定して実行すると、バージョン更新の Pull Request が自動生成される。この PR をマージすると、`release.yml` が Windows のインストーラーと Linux の各形式のパッケージ（AppImage と差分更新の索引、tar.gz、deb、rpm、pkg.tar.zst）を用意し、すべてが揃った場合に限り GitHub Releases に正式版を発行する。PR のブランチでビルドした成果物が同じ内容のコミットのものであれば、再ビルドせずに添付する。発行完了後、`main` ブランチのバージョン番号は自動的に次の版の `-dev.0` へ進む。
