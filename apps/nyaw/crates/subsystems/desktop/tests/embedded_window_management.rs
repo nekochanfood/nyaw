@@ -21,7 +21,7 @@ use rustix::{fs, mm};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum,
     protocol::{
-        wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat,
+        wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_pointer, wl_region, wl_registry, wl_seat,
         wl_shm, wl_shm_pool, wl_surface,
     },
 };
@@ -51,6 +51,8 @@ enum Ask {
     Minimize,
     /// 親のウィンドウの面にポインタを固定し、相対移動を受け取る。
     Lock,
+    /// 左上の 100x100 だけを範囲にして固定を頼む。
+    LockRegion,
     Unlock,
 }
 
@@ -324,6 +326,7 @@ ignore!(
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
     wl_surface::WlSurface,
+    wl_region::WlRegion,
     wl_callback::WlCallback,
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
     zwp_pointer_constraints_v1::ZwpPointerConstraintsV1,
@@ -494,13 +497,18 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
                     }
                 }
                 Ok(Ask::Minimize) => toplevel.set_minimized(),
-                Ok(Ask::Lock) => {
+                Ok(ask @ (Ask::Lock | Ask::LockRegion)) => {
                     let pointer = state.pointer.clone().unwrap();
                     let relative = state
                         .relative
                         .as_ref()
                         .expect("the compositor offers relative pointers")
                         .get_relative_pointer(&pointer, &qh, ());
+                    let region = matches!(ask, Ask::LockRegion).then(|| {
+                        let region = compositor.create_region(&qh, ());
+                        region.add(0, 0, 100, 100);
+                        region
+                    });
                     let locked = state
                         .constraints
                         .as_ref()
@@ -508,7 +516,7 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
                         .lock_pointer(
                             &surface,
                             &pointer,
-                            None,
+                            region.as_ref(),
                             zwp_pointer_constraints_v1::Lifetime::Persistent,
                             &qh,
                             (),
@@ -784,6 +792,20 @@ fn windows_are_managed_like_a_desktop() {
     point(0.5, 0.5);
     app.saw(seen, "relative -640 0");
     button(TouchPhase::Up, 0.5);
+    unlock();
+    // 範囲を指定した固定は、ポインタが範囲に入るまで有効にしない。
+    let seen = app.events().len();
+    point(0.25, 0.25);
+    app.saw(seen, "motion 160 100");
+    let seen = app.events().len();
+    app.ask(Ask::LockRegion);
+    point(0.5, 0.25);
+    app.saw(seen, "motion 320 100");
+    assert!(!app.events()[seen..].iter().any(|e| e == "locked"));
+    let seen = app.events().len();
+    point(0.0625, 0.125);
+    app.saw(seen, "motion 40 50");
+    app.saw(seen, "locked");
     unlock();
 
     // 最小化: アプリが頼むと配信が最小化を伝えて止まる（nyaw がパネルをしまう）。配信を始め直すと、アプリに

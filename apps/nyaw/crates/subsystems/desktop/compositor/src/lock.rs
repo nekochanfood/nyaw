@@ -141,8 +141,19 @@ impl State {
         let Some(surface) = self.pointer.current_focus() else {
             return false;
         };
+        // 範囲を指定した固定や閉じ込めは、ポインタが範囲に入るまで有効にしない。
+        let at = self
+            .positions
+            .current
+            .as_ref()
+            .filter(|(s, ..)| *s == surface)
+            .map(|(_, _, at)| at.to_i32_floor::<i32>());
         let activated = with_pointer_constraint(&surface, &self.pointer, |c| {
-            c.filter(|c| !c.is_active()).is_some_and(|c| {
+            let inside = |c: &PointerConstraint| {
+                c.region()
+                    .is_none_or(|region| at.is_some_and(|at| region.contains(at)))
+            };
+            c.filter(|c| !c.is_active() && inside(c)).is_some_and(|c| {
                 c.activate();
                 matches!(*c, PointerConstraint::Locked(_))
             })
