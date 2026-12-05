@@ -101,6 +101,7 @@ pub(super) fn sources() -> Result<Vec<Source>, Error> {
                 kind: SourceKind::Screen,
                 icon: None,
                 app: None,
+                floating: false,
                 target: monitor.0 as isize,
             });
         }
@@ -121,6 +122,7 @@ pub(super) fn sources() -> Result<Vec<Source>, Error> {
                     let p = String::from_utf16_lossy(&p);
                     p.rsplit('\\').next().map(str::to_owned)
                 }),
+                floating: false,
                 target: hwnd.0 as isize,
             });
         }

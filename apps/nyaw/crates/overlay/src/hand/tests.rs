@@ -667,3 +667,205 @@ fn a_pass_through_panel_lets_the_laser_reach_what_is_behind() {
     );
     assert!(events.iter().any(|e| e.panel == 0), "{events:?}");
 }
+
+/// 親の面に吸い付く子は、面の近くで掴むと面に沿って動き、手前へ引くか面の外へ出すと離れる。着脱の通知は出さない。
+#[test]
+fn a_surface_child_sticks_to_its_parent_until_pulled_away() {
+    let (mut vr, mut ov) = setup();
+    ov.set_pointer_smoothing(0.0);
+    let child = ov
+        .add_panel(
+            &mut vr.backend,
+            "child",
+            Pose::new(Vec3::new(0.0, 0.0, -0.95), Quat::IDENTITY),
+            Vec2::new(0.2, 0.2),
+            (20, 20),
+        )
+        .unwrap();
+    ov.set_parent(
+        &mut vr.backend,
+        child,
+        Some(Parent {
+            panel: 0,
+            docked: true,
+            surface: true,
+            ..Default::default()
+        }),
+    );
+    let grab = [("squeeze/value", 1.0)];
+    let hold = |vr: &mut Subsystems<MockBackend>, ov: &mut Overlay, x: f32, z: f32| {
+        controller(vr, at(x, 0.0, z), &grab);
+        settle(vr, ov);
+        ov.panel(child).pose.position
+    };
+    let on = hold(&mut vr, &mut ov, 0.0, 0.0);
+    assert!((on.z + 0.985).abs() < 1e-3, "{on}");
+    // 横へ動かしても面に沿う。
+    let moved = hold(&mut vr, &mut ov, 0.3, 0.0);
+    assert!(
+        (moved.x - 0.3).abs() < 1e-2 && (moved.z + 0.985).abs() < 1e-3,
+        "{moved}"
+    );
+    // 手前へ引くと離れる。
+    let pulled = hold(&mut vr, &mut ov, 0.3, 0.2);
+    assert!(pulled.z > -0.9, "{pulled}");
+    // 戻すと吸い付き、面の外まで運ぶと離れる。
+    let back = hold(&mut vr, &mut ov, 0.3, 0.0);
+    assert!((back.z + 0.985).abs() < 1e-3, "{back}");
+    hold(&mut vr, &mut ov, 0.9, 0.0);
+    // 外では面に沿わず、手の奥行きにそのまま付いてくる（引き量が離れる距離に満たなくても）。
+    let outside = hold(&mut vr, &mut ov, 0.9, 0.05);
+    assert!(outside.z > -0.96, "{outside}");
+    assert!(ov.take_dock_snaps().is_empty());
+}
+
+/// 親の裏側から掴んだ子は、面に吸い付かない。
+#[test]
+fn a_hand_behind_the_parent_does_not_stick() {
+    let (_, ov) = setup();
+    let parent = ov.panel(0);
+    let behind = Vec3::new(0.0, 0.0, -2.0);
+    let on_face = Vec3::new(0.0, 0.0, -0.99);
+    let mut state = Some((1.0, 1.0));
+    assert_eq!(
+        surface::on_surface(parent, behind, on_face, 1.0, &mut state),
+        None
+    );
+    assert_eq!(state, None);
+}
+
+/// 面に付いて出た子は、最初に掴んだときから面に沿う。レーザーの向きを変えて運んでも、面から浮かず、傾きは親と同じ。
+#[test]
+fn a_child_spawned_on_the_surface_follows_it_from_the_first_grab() {
+    let (mut vr, mut ov) = setup();
+    ov.set_pointer_smoothing(0.0);
+    let child = ov
+        .add_panel(
+            &mut vr.backend,
+            "child",
+            Pose::new(Vec3::new(0.0, 0.0, -1.0 + SURFACE_LIFT), Quat::IDENTITY),
+            Vec2::new(0.2, 0.2),
+            (20, 20),
+        )
+        .unwrap();
+    ov.set_parent(
+        &mut vr.backend,
+        child,
+        Some(Parent {
+            panel: 0,
+            docked: true,
+            surface: true,
+            ..Default::default()
+        }),
+    );
+    let grab = [("squeeze/value", 1.0)];
+    controller(&mut vr, Pose::IDENTITY, &grab);
+    settle(&mut vr, &mut ov);
+    let right = Pose::new(Vec3::ZERO, Quat::from_rotation_y(-0.35));
+    controller(&mut vr, right, &grab);
+    settle(&mut vr, &mut ov);
+    let pose = ov.panel(child).pose;
+    assert!(pose.position.x > 0.3, "{}", pose.position);
+    assert!(
+        (pose.position.z + 1.0 - SURFACE_LIFT).abs() < 2e-3,
+        "{}",
+        pose.position
+    );
+    assert!(pose.orientation.angle_between(Quat::IDENTITY) < 1e-3);
+}
+
+/// 親の面に吸い付く兄弟は、後に付けたものが手前になる。後ろのパネルを押すと、そのパネルが手前に出る。
+#[test]
+fn pressing_a_surface_child_brings_it_to_the_front() {
+    let (mut vr, mut ov) = setup();
+    ov.set_pointer_smoothing(0.0);
+    let [first, second] = [0.0, 0.1].map(|x| {
+        let child = ov
+            .add_panel(
+                &mut vr.backend,
+                "child",
+                Pose::new(Vec3::new(x, 0.0, -1.0 + SURFACE_LIFT), Quat::IDENTITY),
+                Vec2::new(0.2, 0.2),
+                (20, 20),
+            )
+            .unwrap();
+        ov.set_parent(
+            &mut vr.backend,
+            child,
+            Some(Parent {
+                panel: 0,
+                docked: true,
+                surface: true,
+                ..Default::default()
+            }),
+        );
+        child
+    });
+    let sorts = |ov: &Overlay| {
+        (
+            ov.panels[first].surface.sort(),
+            ov.panels[second].surface.sort(),
+        )
+    };
+    controller(&mut vr, at(-0.05, 0.0, 0.0), &[]);
+    settle(&mut vr, &mut ov);
+    let (a, b) = sorts(&ov);
+    assert!(a < b, "{a} {b}");
+    // 重なっていない左の部分で、先のパネルを押す。
+    controller(&mut vr, at(-0.05, 0.0, 0.0), &[("trigger/value", 1.0)]);
+    settle(&mut vr, &mut ov);
+    let (a, b) = sorts(&ov);
+    assert!(a > b, "{a} {b}");
+    // 重なる所を指すと、手前に出たパネルに当たる。
+    controller(&mut vr, at(0.05, 0.0, 0.0), &[]);
+    settle(&mut vr, &mut ov);
+    assert_eq!(ov.hands[&Hand::Right].hover, Some(first));
+}
+
+/// 取得元のメニュー（[`Parent::over`]）は、同じ面に付くパネル（[`Parent::surface`]）に覆われない。本体のメニューも、
+/// 下になった兄弟のメニューも、指せばメニューに当たる。
+#[test]
+fn menus_are_in_front_of_the_surface_children() {
+    let (mut vr, mut ov) = setup();
+    ov.set_pointer_smoothing(0.0);
+    let add = |vr: &mut Subsystems<MockBackend>, ov: &mut Overlay, parent: Parent| {
+        let id = ov
+            .add_panel(
+                &mut vr.backend,
+                "child",
+                Pose::new(Vec3::new(0.0, 0.0, -1.0 + SURFACE_LIFT), Quat::IDENTITY),
+                Vec2::new(0.4, 0.4),
+                (200, 200),
+            )
+            .unwrap();
+        ov.set_parent(&mut vr.backend, id, Some(parent));
+        id
+    };
+    let surface = Parent {
+        panel: 0,
+        docked: true,
+        surface: true,
+        ..Default::default()
+    };
+    let menu = |panel| Parent {
+        panel,
+        over: Some([0.25, 0.25, 0.5, 0.5]),
+        ..Default::default()
+    };
+    let lower = add(&mut vr, &mut ov, surface);
+    let upper = add(&mut vr, &mut ov, surface);
+    let hover = |vr: &mut Subsystems<MockBackend>, ov: &mut Overlay| {
+        controller(vr, Pose::IDENTITY, &[]);
+        settle(vr, ov);
+        ov.hands[&Hand::Right].hover
+    };
+    assert_eq!(hover(&mut vr, &mut ov), Some(upper));
+
+    let main_menu = add(&mut vr, &mut ov, menu(0));
+    assert_eq!(hover(&mut vr, &mut ov), Some(main_menu), "main menu");
+    ov.close(&mut vr.backend, main_menu);
+
+    let lower_menu = add(&mut vr, &mut ov, menu(lower));
+    assert_eq!(hover(&mut vr, &mut ov), Some(lower_menu), "lower menu");
+    assert!(ov.panels[lower_menu].surface.sort() > ov.panels[upper].surface.sort());
+}

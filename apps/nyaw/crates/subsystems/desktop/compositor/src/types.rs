@@ -5,6 +5,8 @@ use std::{fmt, sync::Arc};
 /// ウィンドウの一覧の 1 件。アイコンなどアプリの情報は、`app_id` から利用する側が引く。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowInfo {
+    /// ほかのウィンドウを親にしたまま、独立して一覧に載せたウィンドウ（Unity の切り離したウィンドウ）。
+    pub floating: bool,
     pub id: u64,
     pub title: String,
     pub app_id: String,

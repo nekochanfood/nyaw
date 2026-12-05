@@ -444,10 +444,7 @@ fn quitting_closes_the_apps_one_at_a_time(cx: &mut TestAppContext) {
         kit.find("quit-force").is_some()
     });
 
-    // The first press only arms the button.
-    click(&mut kit, "quit-force");
-    shot(&mut kit, "3-armed");
-    assert_eq!(embedded_ids().len(), 2);
+    // One press force quits the apps.
     click(&mut kit, "quit-force");
     wait_for(&mut kit, "nyaw to quit", |kit| {
         kit.app(|cx| cx.default_global::<ui::PanelControl>().quit)

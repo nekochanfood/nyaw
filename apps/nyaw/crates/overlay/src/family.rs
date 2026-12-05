@@ -71,6 +71,8 @@ impl Overlay {
         if let Some(space) = space {
             self.set_space(vr, id, space, motion);
         }
+        // 付けたばかりの子は、ほかの兄弟より手前に出す。
+        layers::raise(&mut self.panels, &mut self.raises, id);
         if portal {
             self.start_portal(id);
             // 演出が無ければ現れ始めを待たず、すぐ装着音を鳴らさせる（[`Self::step_portals`]）。

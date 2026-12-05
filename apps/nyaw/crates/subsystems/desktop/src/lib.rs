@@ -59,6 +59,8 @@ pub struct Source {
     pub icon: Option<Icon>,
     /// ウィンドウのアプリの実行ファイル名（"Spotify.exe" など。Windows のみ。再生中メディアのアプリと照合する）。
     pub app: Option<String>,
+    /// アプリの本体のウィンドウに付属する、独立して操作するウィンドウ（Linux の nyaw の中のコンポジタ）。
+    pub floating: bool,
     target: isize,
 }
 
@@ -72,6 +74,15 @@ impl Source {
     /// 特定のものを指さない一覧（[`Self::concrete`]）は、どれとも一致しない。
     pub fn same_target(&self, other: &Source) -> bool {
         self.concrete() && self.kind == other.kind && self.target == other.target
+    }
+
+    /// nyaw の中のアプリ `id`（[`EmbeddedApp::id`]）のウィンドウか。app_id の無いウィンドウは、ウィンドウごとの識別子で照合する。
+    pub fn belongs_to(&self, id: &str) -> bool {
+        self.kind == SourceKind::Window
+            && match &self.app {
+                Some(app) => app.eq_ignore_ascii_case(id),
+                None => id == format!("window-{}", self.target),
+            }
     }
 
     /// 同じアプリのウィンドウか（app_id が一致する。大文字小文字は区別しない。[`InstalledApp::owns`] と同じ規則）。
@@ -866,6 +877,9 @@ pub struct Stream {
     size_limits: Arc<Mutex<Option<SizeLimits>>>,
     /// ウィンドウを映しているとき、そのウィンドウ（OS のウィンドウ識別子）。画面や特定できないものは `None`。
     window: Option<u64>,
+    /// ウィンドウの標準の幅（画素）。これより狭いウィンドウは、パネルも同じ割合で狭くする（Linux の nyaw の中の
+    /// コンポジタ。ほかは `None`）。
+    standard_width: Option<u32>,
 }
 
 /// 接点の維持と停止要求の処理のため、待ちはこれより長くしない。
@@ -898,6 +912,7 @@ impl Stream {
                 linux::open(source.clone(), wake, import.clone().filter(|_| lend))
             })?;
             stream.window = window;
+            stream.standard_width = window.map(|_| compositor::DEFAULT_SIZE.0 as u32);
             Ok(stream)
         }
         // ponytail: Windows は WGC の画像を CPU へ読み戻す。共有テクスチャで渡すなら import を使う。
@@ -1132,6 +1147,7 @@ impl Stream {
             popups,
             size_limits,
             window: None,
+            standard_width: None,
         })
     }
 
@@ -1222,6 +1238,11 @@ impl Stream {
         self.send(Input::Resize(width, height))
     }
 
+    /// ウィンドウの標準の幅（画素。分かる場合だけ）。
+    pub fn standard_width(&self) -> Option<u32> {
+        self.standard_width
+    }
+
     /// 映しているウィンドウの大きさの範囲（分かる場合だけ。Linux の nyaw の中のコンポジタ）。
     pub fn size_limits(&self) -> Option<SizeLimits> {
         *self.size_limits.lock().ok()?
@@ -1284,6 +1305,17 @@ mod tests {
         let mut source = mock::with_target(mock::source(name, SourceKind::Window), target);
         source.app = Some(app.into());
         source
+    }
+
+    /// 終了の一覧の識別子は app_id（大文字小文字を区別しない）で、app_id の無いウィンドウはウィンドウごとの識別子で照合する。
+    #[test]
+    fn windows_belong_to_an_embedded_app_id() {
+        assert!(window("a", "Editor", 3).belongs_to("editor"));
+        assert!(!window("a", "Editor", 3).belongs_to("window-3"));
+        let mut unnamed = window("a", "x", 3);
+        unnamed.app = None;
+        assert!(unnamed.belongs_to("window-3"));
+        assert!(!unnamed.belongs_to("window-4"));
     }
 
     /// 同じアプリかは app_id の大文字小文字を区別せずに見る。アプリが分からないウィンドウは、どれとも同じにならない。

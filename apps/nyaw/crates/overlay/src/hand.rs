@@ -150,6 +150,45 @@ impl Overlay {
                 // （トリガーを離した直後には抜けない）。
                 let hold = resizing && st.magnet.is_some_and(|m| m.stuck);
                 let animated = !self.reduced_motion;
+                // 親の面に吸い付く子は、面の近くでは面に沿って動かす。大きさを変えている間は変えない。
+                let parent = self.panels[id].parent.filter(|q| q.surface && !resizing);
+                let attached = parent.and_then(|q| {
+                    surface::on_surface(
+                        &self.panels[q.panel],
+                        aim.position,
+                        at,
+                        new_len,
+                        &mut st.surface,
+                    )
+                });
+                if let Some(want) = attached {
+                    let p = &mut self.panels[id];
+                    p.pose = if animated {
+                        approach(p.pose, want, self.dt)
+                    } else {
+                        want
+                    };
+                    // 吸い付いた時点で、掴んでいる点を面の上に合わせ直す（手前へ引いた量をここから測る）。
+                    if st.surface.is_none() {
+                        let len = aim.position.distance(want.position);
+                        let offset = aim.inverse().transform_point(want.position);
+                        let depth = self.panels[parent.map_or(id, |q| q.panel)]
+                            .pose
+                            .inverse()
+                            .transform_point(aim.position)
+                            .z;
+                        st.surface = Some((depth, len));
+                        st.dragging = Some((id, offset, len, pivot, resize));
+                    }
+                    st.ray = Some(Ray {
+                        hand: c.aim,
+                        aim,
+                        len: new_len,
+                        hit: None,
+                    });
+                    st.drawn = Some(aim.orientation);
+                    return;
+                }
                 let p = &mut self.panels[id];
                 let (pose, flipped) = match (st.magnet.as_mut(), slot) {
                     (Some(m), Some(slot)) => m.follow(
@@ -194,6 +233,7 @@ impl Overlay {
             }
             st.dragging = None;
             st.scaling = None;
+            st.surface = None;
             // はまる所に付けたまま離したら、はめる（はまっていれば戻す）。この tick の終わりに（Overlay::land）。
             if st.magnet.take().is_some_and(|m| m.stuck) {
                 self.landed.push(id);
@@ -284,6 +324,13 @@ impl Overlay {
                     .all(|q| self.panels[q].grabbable())
             });
 
+        // 押した・掴んだパネルを手前へ出す（親の面に吸い付く子は、同じ面で重なる）。
+        if (press || grab_started)
+            && let Some((id, ..)) = hit
+        {
+            layers::raise(&mut self.panels, &mut self.raises, id);
+        }
+
         let mut emit = |panel, event| {
             out.push(UiEvent {
                 panel,
@@ -330,6 +377,7 @@ impl Overlay {
             let reference = self.panels[id].pose * pivot.inverse();
             let offset = aim.inverse().transform_point(reference.position);
             st.dragging = Some((id, offset, t, pivot, resize));
+            st.surface = None;
             st.before = (self.panels[id].size, self.panels[id].grab_anchor);
             // はめられる画面そのものを掴んだら、磁石で引っこ抜く・はめる（バーを掴めばダッシュボードごと動く）。
             st.magnet = Magnet::grab(&self.panels, &self.present, self.dock_slot, id)

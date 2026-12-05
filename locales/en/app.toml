@@ -102,17 +102,16 @@ none = "none"
 back = "Back"
 
 [quit]
-label = "Quit the app"
-title = "Quit the app?"
+label = "Quit nyaw"
+title = "Quit nyaw?"
 body = "All open screens and mirroring will also close."
 confirm = "Quit"
 apps_body = "These apps running in nyaw will also close."
-closing_body = "Closing the apps one at a time."
-refused_body = "Some apps did not close. Press Cancel and check the app's window."
-force_body = "Press again to force quit. Unsaved changes will be lost."
+closing_body = "Closing the apps."
+refused_body = "Some apps did not close. Force quitting them loses unsaved changes."
+open = "Open"
 closing = "Closing…"
 force = "Force quit"
-force_confirm = "Really force quit"
 
 [link]
 title = "Open this link in your browser?"

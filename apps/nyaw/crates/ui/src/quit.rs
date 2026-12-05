@@ -2,7 +2,7 @@
 //!
 //! nyaw の中のコンポジタで他のアプリが動いていれば（`desktop::embedded_apps`。Linux だけ）、それらを一覧にして、一緒に
 //! 終了するかを確認する。了承されたら 1 つずつ閉じるよう頼む。閉じないアプリが残ったら、ボタンを強制終了に替える。
-//! 強制終了は 2 回押して初めて実行する。閉じない理由（未保存の内容など）は nyaw からは分からないので、表示しない。
+//! 「強制終了」は 1 回押すと実行する（失う内容は説明に出す）。閉じない理由（未保存の内容など）は nyaw からは分からないので、表示しない。
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -31,6 +31,17 @@ const TICK: Duration = Duration::from_millis(100);
 const ROWS: usize = 4;
 /// 一覧の 1 行の高さ（px。文字の倍率が 1 のとき）。
 const ROW_HEIGHT: f32 = 56.0;
+/// 一覧の「開く」ボタンの高さ（px。ダイアログの下のボタンより小さくする）。
+const OPEN_HEIGHT: f32 = 32.0;
+
+/// [`ShowEmbeddedApp`] の処理。
+pub type ShowApp = std::rc::Rc<dyn Fn(String, &mut App)>;
+
+/// 終了ダイアログの一覧の「開く」で、nyaw の中のアプリ（識別子は [`EmbeddedApp::id`]）のウィンドウを独立したパネルで
+/// 開く処理（ダッシュボードが登録する）。利用者はそのパネルで保存したり閉じたりする。
+pub struct ShowEmbeddedApp(pub ShowApp);
+
+impl gpui::Global for ShowEmbeddedApp {}
 
 /// 終了の手順で次にすること。
 #[derive(Debug, PartialEq, Eq)]
@@ -143,25 +154,13 @@ pub fn quit_dialog(
 ) -> PanelSpec {
     let apps = desktop::embedded_apps();
     let width = components::DIALOG_WIDTH;
-    let bodies: &[&str] = if apps.is_empty() {
-        &["quit.body"]
+    let body = if apps.is_empty() {
+        "quit.body"
     } else {
-        &[
-            "quit.apps_body",
-            "quit.closing_body",
-            "quit.refused_body",
-            "quit.force_body",
-        ]
+        "quit.apps_body"
     };
-    // 手順が進むと説明が変わるので、いちばん長い説明に合わせる。
-    let height = bodies
-        .iter()
-        .map(|&body| {
-            components::dialog_height(window, &i18n::t(cx, "quit.title"), &i18n::t(cx, body))
-        })
-        .max()
-        .unwrap_or_default()
-        + list_height(apps.len()).map_or(0, |h| (h + spacing::XL).ceil() as u32);
+    // 開いた後は、表示する説明と一覧に合わせて大きさを変える（[`QuitDialog::render`]）。
+    let height = height(window, cx, body, apps.len());
     open(Box::new(move |panel, _, cx: &mut Context<QuitDialog>| {
         cx.spawn(async move |dialog, cx| {
             loop {
@@ -184,25 +183,29 @@ pub fn quit_dialog(
     .without_nav_bar()
 }
 
+/// 説明 `body` と `apps` 件の一覧を出すダイアログの高さ（px）。
+fn height(window: &Window, cx: &App, body: &str, apps: usize) -> u32 {
+    components::dialog_height(window, &i18n::t(cx, "quit.title"), &i18n::t(cx, body))
+        + list_height(apps.min(ROWS)).map_or(0, |h| (h + spacing::XL).ceil() as u32)
+}
+
 /// `apps` 件の一覧の高さ（無ければ一覧を出さない。[`ROWS`] 件を超える分はスクロールする）。
 fn list_height(apps: usize) -> Option<f32> {
     (apps > 0).then(|| apps.min(ROWS) as f32 * ROW_HEIGHT * gpui::text_scale())
 }
 
 /// アプリ終了確認ダイアログ。`quit-confirm` で終了し、`quit-cancel` ならダイアログのみ閉じる。閉じないアプリがあると
-/// `quit-confirm` の代わりに `quit-force`（2 回押すと強制終了）を出す。
+/// `quit-confirm` の代わりに `quit-force`を出す。
 pub struct QuitDialog {
     panel: PanelId,
     then: fn(&mut App),
     apps: Vec<EmbeddedApp>,
     /// アプリのアイコンの画像（一覧に出たときに 1 回だけ変換する）。
     icons: HashMap<String, Option<Arc<RenderImage>>>,
-    /// 一覧に出す行数の上限。パネルの高さは開いた時点の件数で決めているので、それより高くしない。
-    rows: usize,
+    /// パネルに頼んだ高さ（px。まだ頼んでいなければ `None`）。
+    height: Option<u32>,
     sequence: Sequence,
     phase: Phase,
-    /// 強制終了のボタンを 1 回押した。
-    armed: bool,
     scroll: ScrollHandle,
 }
 
@@ -211,12 +214,11 @@ impl QuitDialog {
         let mut dialog = Self {
             panel,
             then,
-            rows: apps.len().clamp(1, ROWS),
+            height: None,
             apps: Vec::new(),
             icons: HashMap::new(),
             sequence: Sequence::default(),
             phase: Phase::Ask,
-            armed: false,
             scroll: ScrollHandle::new(),
         };
         dialog.show(apps);
@@ -256,16 +258,13 @@ impl QuitDialog {
                 }
             },
             Phase::Refused => {
-                // 一覧が変わったら、了承をもう一度求める。
-                self.armed &= !changed;
                 let apps = &self.apps;
                 self.sequence
                     .refused
                     .retain(|id| apps.iter().any(|a| a.id == *id));
                 // 利用者がアプリの画面で保存して閉じたら、普通の確認に戻る。
                 if self.sequence.refused.is_empty() {
-                    (self.sequence, self.phase, self.armed) =
-                        (Sequence::default(), Phase::Ask, false);
+                    (self.sequence, self.phase) = (Sequence::default(), Phase::Ask);
                 }
             }
             Phase::Ask | Phase::Done => {}
@@ -295,13 +294,8 @@ impl QuitDialog {
     }
 
     fn force(&mut self, cx: &mut Context<Self>) {
-        if self.armed {
-            self.armed = false;
-            self.sequence.forced = self.sequence.refused.clone();
-            self.phase = Phase::Closing;
-        } else {
-            self.armed = true;
-        }
+        self.sequence.forced = self.sequence.refused.clone();
+        self.phase = Phase::Closing;
         crate::notify(self.panel, cx);
     }
 
@@ -343,10 +337,29 @@ impl QuitDialog {
                                 .child(i18n::t(cx, "quit.closing"))
                         })),
                 )
+                .child({
+                    let id = app.id.clone();
+                    components::button(
+                        theme,
+                        format!("quit-open-{}", app.id),
+                        i18n::t(cx, "quit.open"),
+                        Variant::Default,
+                    )
+                    .h(px(OPEN_HEIGHT * gpui::text_scale()))
+                    .px(px(spacing::MD))
+                    .flex_none()
+                    .text_size(px(font_size::SM))
+                    .on_click(move |_, _, cx| {
+                        let show = cx.try_global::<ShowEmbeddedApp>().map(|s| s.0.clone());
+                        if let Some(show) = show {
+                            show(id.clone(), cx);
+                        }
+                    })
+                })
         });
         let bars = components::scrollbars(theme, "quit-apps-bars", &self.scroll);
         // 続きがあることが分かるよう、はみ出すときはスクロールバーを出したままにする。
-        let bars = if self.apps.len() > self.rows {
+        let bars = if self.apps.len() > ROWS {
             bars.always_visible()
         } else {
             bars
@@ -374,16 +387,25 @@ impl QuitDialog {
 }
 
 impl Render for QuitDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
         let panel = self.panel;
         let body = match self.phase {
             _ if self.apps.is_empty() => "quit.body",
             Phase::Ask => "quit.apps_body",
             Phase::Closing | Phase::Done => "quit.closing_body",
-            Phase::Refused if self.armed => "quit.force_body",
             Phase::Refused => "quit.refused_body",
         };
+        // 説明と一覧の増減に合わせて、パネルの高さを変える（下のボタンが常に下端に来る）。
+        let height = height(window, cx, body, self.apps.len());
+        if self.height != Some(height) {
+            self.height = Some(height);
+            crate::command(
+                panel,
+                PanelCommand::Resize(components::DIALOG_WIDTH, height),
+                cx,
+            );
+        }
         let cancel = components::button(
             &theme,
             "quit-cancel",
@@ -409,14 +431,7 @@ impl Render for QuitDialog {
             Phase::Refused => components::button(
                 &theme,
                 "quit-force",
-                i18n::t(
-                    cx,
-                    if self.armed {
-                        "quit.force_confirm"
-                    } else {
-                        "quit.force"
-                    },
-                ),
+                i18n::t(cx, "quit.force"),
                 Variant::Danger,
             )
             .on_click(cx.listener(|dialog, _, _, cx| dialog.force(cx))),
@@ -431,7 +446,7 @@ impl Render for QuitDialog {
         )
         // 電源アイコンは塗りでは形が潰れて判別しにくいため、線描画にする。
         .weight(design::Weight::Regular);
-        match list_height(self.apps.len().min(self.rows)) {
+        match list_height(self.apps.len().min(ROWS)) {
             Some(height) => dialog.content(self.list(&theme, height, cx)),
             None => dialog,
         }

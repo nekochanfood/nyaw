@@ -69,7 +69,10 @@ fn lift(panels: &mut [Panel], order: &[PanelId], held: &[PanelId]) {
             .reduce(f32::max);
         let Some(by) = floor
             .map(|floor| floor - at.z)
-            .filter(|&by| by > 0.0 && by <= LIFT_REACH)
+            // メニューは、面に付くパネルが何枚重なっていても手前にする。
+            .filter(|&by| {
+                by > 0.0 && (by <= LIFT_REACH || p.parent.is_some_and(|q| q.over.is_some()))
+            })
         else {
             continue;
         };
@@ -92,7 +95,7 @@ fn lies_on(p: &Panel) -> Option<(PanelId, Layer)> {
         Layer::Over
     } else if q.hud {
         Layer::Hud
-    } else if !q.docked {
+    } else if !q.docked || q.surface {
         Layer::Dialog
     } else if q.dismiss {
         Layer::Popover
@@ -102,17 +105,20 @@ fn lies_on(p: &Panel) -> Option<(PanelId, Layer)> {
     Some((q.panel, layer))
 }
 
-/// 描くパネルを下から上の順に並べる。相手に重ねるパネル（[`lies_on`]）は相手と一まとまりにして、層・開いた順に積む
+/// 描くパネルを下から上の順に並べる。相手に重ねるパネル（[`lies_on`]）は相手と一まとまりにして、層・手前へ出した順（[`raise`]。親の面に吸い付く子）・開いた順に積む
 /// （子の子は子のすぐ上）。まとまりどうしは、根元の中心が `eye` から遠い順。同じ親にはめた画面と積む子（[`Parent::slot`]）は
 /// 移動中に重なるので一つのまとまりにし、退くもの・画面・積む子の順に重ねる。画面をはめた親が開くダイアログ・
 /// ポップオーバー・面に重ねる子は、親から立ち上がって画面にも重なるので、親と画面の両方を積んだ後に積む
 /// （親と画面の前後は距離のまま）。
 fn stacking(panels: &mut [Panel], present: &[PanelId], eye: Vec3) -> Vec<PanelId> {
     let mut roots = Vec::new();
-    let mut above: HashMap<PanelId, Vec<(Layer, PanelId)>> = HashMap::new();
+    let mut above: HashMap<PanelId, Vec<(Layer, u64, PanelId)>> = HashMap::new();
     for &id in present.iter().filter(|&&id| panels[id].pointer.is_none()) {
         match lies_on(&panels[id]).filter(|(on, _)| present.contains(on)) {
-            Some((on, layer)) => above.entry(on).or_default().push((layer, id)),
+            Some((on, layer)) => {
+                let raised = panels[id].raised;
+                above.entry(on).or_default().push((layer, raised, id));
+            }
             None => roots.push(id),
         }
     }
@@ -128,7 +134,7 @@ fn stacking(panels: &mut [Panel], present: &[PanelId], eye: Vec3) -> Vec<PanelId
                 .is_some_and(|q| q.panel == on && q.slot.is_some())
         };
         if roots.iter().any(docked) {
-            let from = v.partition_point(|&(layer, _)| layer < Layer::Dialog);
+            let from = v.partition_point(|&(layer, ..)| layer < Layer::Dialog);
             raised.push((on, v.split_off(from)));
         }
     }
@@ -183,26 +189,77 @@ fn stacking(panels: &mut [Panel], present: &[PanelId], eye: Vec3) -> Vec<PanelId
             .iter()
             .position(|(on, _)| screens.contains(on) && order.contains(on))
         {
-            for (_, id) in raised.remove(i).1 {
+            for (.., id) in raised.remove(i).1 {
                 pile(id, &mut above, &mut order);
             }
         }
     }
+    raise_menus(panels, &mut order);
     order
+}
+
+/// 本体のパネルと、その面に付くパネル（[`Parent::surface`]）の一式の本体。ナビゲーションバーと面に重ねる子は、持ち主の
+/// 一式に数える。
+fn surface_family(panels: &[Panel], mut id: PanelId) -> PanelId {
+    loop {
+        let p = &panels[id];
+        let up = p.nav_bar_of.or(p
+            .parent
+            .filter(|q| q.surface || q.over.is_some())
+            .map(|q| q.panel));
+        match up {
+            Some(up) => id = up,
+            None => return id,
+        }
+    }
+}
+
+/// 面に付くパネルのある一式では、メニュー（[`Parent::over`]）を一式のどれよりも後（手前）に積む。付くパネルは本体と
+/// 同じ面の手前にあるので、そのままではメニューを覆う。
+fn raise_menus(panels: &[Panel], order: &mut Vec<PanelId>) {
+    let families: Vec<PanelId> = order
+        .iter()
+        .filter(|&&id| panels[id].parent.is_some_and(|q| q.surface))
+        .map(|&id| surface_family(panels, id))
+        .collect();
+    for (i, &family) in families.iter().enumerate() {
+        if families[..i].contains(&family) {
+            continue;
+        }
+        let member = |id: PanelId| surface_family(panels, id) == family;
+        let menu = |id: PanelId| member(id) && panels[id].parent.is_some_and(|q| q.over.is_some());
+        let menus: Vec<PanelId> = order.iter().copied().filter(|&id| menu(id)).collect();
+        order.retain(|&id| !menu(id));
+        let end = order
+            .iter()
+            .rposition(|&id| member(id))
+            .map_or(order.len(), |at| at + 1);
+        order.splice(end..end, menus);
+    }
 }
 
 /// `id` と、その上に重ねるもの（子の子は子のすぐ上）を `order` に積む。
 fn pile(
     id: PanelId,
-    above: &mut HashMap<PanelId, Vec<(Layer, PanelId)>>,
+    above: &mut HashMap<PanelId, Vec<(Layer, u64, PanelId)>>,
     order: &mut Vec<PanelId>,
 ) {
     let mut next = vec![id];
     while let Some(id) = next.pop() {
         order.push(id);
         if let Some(v) = above.remove(&id) {
-            next.extend(v.into_iter().rev().map(|(_, c)| c));
+            next.extend(v.into_iter().rev().map(|(.., c)| c));
         }
+    }
+}
+
+/// `id`（ナビゲーションバーなら持ち主）が親の面に吸い付く子なら、兄弟の中でいちばん手前にする。`raises` は手前へ出した
+/// 回数。
+pub(crate) fn raise(panels: &mut [Panel], raises: &mut u64, id: PanelId) {
+    let id = panels[id].nav_bar_of.unwrap_or(id);
+    if panels[id].parent.is_some_and(|q| q.surface) {
+        *raises += 1;
+        panels[id].raised = *raises;
     }
 }
 
