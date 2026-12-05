@@ -53,7 +53,7 @@
 
 ## トリアージ
 
-`triage.yml` が Issue と PR にラベルを付ける。判定の規則は `.github/scripts/triage.sh` にあり、変えたら `bash .github/scripts/triage.test.sh` で確かめる。
+`triage.yml` が Issue と PR にラベルを付ける。PR では、`triage-pr.yml` の完了を受けて起動する（GitHub は公開リポジトリの `pull_request_target` を既定でブロックする）。そのため、`triage.yml` の変更は `main` へのマージ後に反映される。判定の規則は `.github/scripts/triage.sh` にあり、変えたら `bash .github/scripts/triage.test.sh` で確かめる。
 
 | ラベル | 付け方 |
 |---|---|
