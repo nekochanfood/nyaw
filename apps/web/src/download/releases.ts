@@ -55,6 +55,21 @@ export function pickReleases(list: GitHubRelease[]) {
 
 export type Releases = ReturnType<typeof pickReleases>;
 
+/**
+ * GitHub への問い合わせに失敗したあと、次に問い合わせるまで待つ秒数。応答が指定する時刻（`Retry-After`、
+ * 回数を使い切った場合は `x-ratelimit-reset`）に従い、指定がなければ 1 分とする。認証の失敗は、トークンを
+ * 直すまで解消しないので 10 分とする。1 分以上、1 時間以下に収める
+ */
+export function backoffSeconds(res: Pick<Response, "status" | "headers"> | null, now: number) {
+  const header = (name: string) => Number(res?.headers.get(name) ?? NaN);
+  let seconds = header("retry-after");
+  if (Number.isNaN(seconds) && header("x-ratelimit-remaining") === 0) {
+    seconds = header("x-ratelimit-reset") - now / 1000;
+  }
+  if (Number.isNaN(seconds)) seconds = res?.status === 401 ? 600 : 60;
+  return Math.min(Math.max(Math.ceil(seconds), 60), 3600);
+}
+
 /** 閲覧者の OS。Linux 以外（macOS やスマートフォンを含む）は Windows を出す */
 export const detectOs = (userAgent: string): Os =>
   /Linux/.test(userAgent) && !/Android/.test(userAgent) ? "linux" : "windows";

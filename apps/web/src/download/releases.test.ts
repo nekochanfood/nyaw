@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  backoffSeconds,
   detectOs,
-  type GitHubRelease,
   linuxPackages,
   pickReleases,
+  type GitHubRelease,
   windowsInstaller,
 } from "@/download/releases";
 
@@ -78,5 +79,28 @@ describe("detectOs", () => {
       "windows",
     );
     expect(detectOs("")).toBe("windows");
+  });
+});
+
+describe("backoffSeconds", () => {
+  const now = 1_000_000_000;
+  const wait = (status: number, headers: Record<string, string> = {}) =>
+    backoffSeconds({ status, headers: new Headers(headers) }, now);
+
+  it("応答が指定する時刻まで待つ", () => {
+    expect(wait(429, { "retry-after": "120" })).toBe(120);
+    const reset = String(now / 1000 + 900);
+    expect(wait(403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset })).toBe(900);
+  });
+
+  it("指定がなければ 1 分、認証の失敗は 10 分待つ", () => {
+    expect(backoffSeconds(null, now)).toBe(60);
+    expect(wait(500, { "x-ratelimit-remaining": "10" })).toBe(60);
+    expect(wait(401)).toBe(600);
+  });
+
+  it("1 分以上、1 時間以下に収める", () => {
+    expect(wait(429, { "retry-after": "1" })).toBe(60);
+    expect(wait(429, { "retry-after": "86400" })).toBe(3600);
   });
 });

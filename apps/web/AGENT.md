@@ -51,7 +51,8 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 `/<言語>/download` のページ。ルートは `src/routes/$locale/download.tsx`、リリースの取得と選び方は `src/download/` に置く。
 
-- リリースの情報は、サーバー関数（`getDownloads.ts`）が GitHub の API から取得し、選んだ結果を Workers のキャッシュ（Cache API）に 10 分保つ。GitHub の API は、認証なしでは 1 時間に 60 回までしか応答しない。取得できない場合は、GitHub Releases へのリンクだけを出す。
+- リリースの情報は、サーバー関数（`getDownloads.ts`）が GitHub の API から取得し、選んだ結果を Workers のキャッシュ（Cache API）に 10 分保つ。取得できない場合は、GitHub Releases へのリンクだけを出す。
+- GitHub の API は、Workers のシークレット `GITHUB_TOKEN`（公開リポジトリの読み取りだけを許可した fine-grained トークン）があれば認証して呼ぶ（上限は 1 時間に 5000 回。なければ 60 回）。手元で使う場合は、`apps/web/.env.local` に書く。失敗もキャッシュし、応答が指定する時刻まで（指定がなければ 1 分、認証の失敗は 10 分）は問い合わせない（`releases.ts` の `backoffSeconds`）。
 - 安定版はプレリリースを除いた最新のリリース、ナイトリーはプレリリースを含めた最新のリリースである。新旧は、アプリの更新確認と同じく、リリースノートのビルド番号で比べる（`releases.ts`）。
 - 変更履歴はこのサイトに置かず、GitHub のリリースのページへリンクする。
 - 安定版とナイトリーは、ページの中で切り替える。OS は切り替えず、「Windows」と「Linux」のボタンを並べる。閲覧者の OS（リクエストの User-Agent で決め、Linux 以外は Windows とする）のボタンを先に置く。
