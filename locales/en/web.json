@@ -47,7 +47,7 @@
     "highlight_rust_title": "built with Rust",
     "highlight_rust_body": "This application is built with Rust, giving it fast performance and a high level of safety.",
     "highlight_desktop_title": "your desktop, in VR",
-    "highlight_desktop_body": "Mirror your desktop into VR and use it with the controllers, without taking off your headset.",
+    "highlight_desktop_body": "Mirror your desktop into VR and use your apps with the controllers, without taking off your headset.",
     "highlight_title": "Feature {n} name goes here.",
     "highlight_body": "Placeholder text. This will describe the feature. Lorem ipsum dolor sit amet, consectetur adipiscing elit."
   },
