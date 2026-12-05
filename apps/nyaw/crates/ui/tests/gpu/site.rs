@@ -22,8 +22,9 @@ const SCREEN: (u32, u32) = (1280, 720);
 /// 書き出す画素の倍率。論理サイズは変えずに画素だけを増やす。
 const DENSITY: f32 = 2.0;
 /// 書き出す場面と、そこまでに押す「次へ」の回数（チュートリアルの手順の番号）と、その場面でのコーチの位置。
-const MOMENTS: [(&str, usize); 2] = [("quick-settings", 4), ("mirroring", 10)];
-const COACH_SPOTS: [CoachSpot; 10] = [
+/// `desktop` はチュートリアルを終えて（最後の「完了」まで押して）から、バーのモニターのボタンで画面を映した所。
+const MOMENTS: [(&str, usize); 3] = [("quick-settings", 4), ("mirroring", 10), ("desktop", 14)];
+const COACH_SPOTS: [CoachSpot; 14] = [
     CoachSpot::Docked,
     CoachSpot::Bar,
     CoachSpot::Bar,
@@ -34,6 +35,10 @@ const COACH_SPOTS: [CoachSpot; 10] = [
     CoachSpot::Below,
     CoachSpot::Bar,
     CoachSpot::Beside,
+    CoachSpot::Beside,
+    CoachSpot::Below,
+    CoachSpot::Bar,
+    CoachSpot::Bar,
 ];
 const LOOKS: [(&str, ThemeMode, Language); 4] = [
     ("dark-en", ThemeMode::Dark, Language::EN),
@@ -194,9 +199,12 @@ fn scenario(emu: &common::Emu, remote: &Sender<ui::Remote>, quads: &Quads) {
         if moment == "quick-settings" {
             press_clock(emu, quads);
         }
+        if moment == "desktop" {
+            press_monitor(emu, quads);
+        }
         // 指す前から見えているもの。指すと出るレーザーとカーソルは書き出さない（外してから消えるまで待つ）。
         std::thread::sleep(Duration::from_millis(500));
-        let shown: Vec<u64> = quads
+        let mut shown: Vec<u64> = quads
             .lock()
             .unwrap()
             .iter()
@@ -206,7 +214,17 @@ fn scenario(emu: &common::Emu, remote: &Sender<ui::Remote>, quads: &Quads) {
         if moment == "mirroring" {
             // サイトでは、はめた画面を nyaw そのものとして見せる（ナビゲーションバーのタイトル）。
             i18n::set_override("tutorial.practice_title", "nyaw");
+        }
+        if moment != "quick-settings" {
             point_mirroring(emu, quads);
+            // 映したばかりの画面のナビゲーションバーは、指して初めて出る。指す前になければ、指して出たものを書き出す。
+            let quads = quads.lock().unwrap();
+            let is_nav =
+                |q: &Quad| q.visible && q.alpha > 0.0 && role(q, moment) == Some("nav-bar");
+            if !shown.iter().any(|id| quads.get(id).is_some_and(is_nav)) {
+                let nav = quads.iter().find(|(_, q)| is_nav(q));
+                shown.extend(nav.map(|(id, _)| *id));
+            }
         }
         // 次の見た目と必ず違う状態にしてから切り替え、すべてのパネルを描き直させる。
         apply(remote, ThemeMode::Light, Language::EN);
@@ -230,7 +248,7 @@ fn point_mirroring(emu: &common::Emu, quads: &Quads) {
         let screen = quads
             .values()
             .find(|q| q.visible && q.alpha > 0.0 && role(q, "mirroring") == Some("mirroring"))
-            .expect("the practice window is docked");
+            .expect("a screen is docked");
         let (w, h, _) = screen.texture.as_ref().unwrap();
         (screen.pose, screen.width_m, (*w as f32, *h as f32))
     };
@@ -242,6 +260,20 @@ fn point_mirroring(emu: &common::Emu, quads: &Quads) {
 
 /// ダッシュボードのバーの時計（左から 2 つ目のボタン）を押して、クイック設定を開閉する。
 fn press_clock(emu: &common::Emu, quads: &Quads) {
+    // バーは横幅の中央に寄せて描かれる。描かれた範囲の左端から、時計の中心までの距離（px）。
+    const CLOCK_FROM_LEFT: u32 = 143;
+    press_bar(emu, quads, CLOCK_FROM_LEFT);
+}
+
+/// ダッシュボードのバーの、区切りの右の最初のボタン（モニター）を押して、画面を映す。映した画面がはまるのを待つ。
+fn press_monitor(emu: &common::Emu, quads: &Quads) {
+    const MONITOR_FROM_LEFT: u32 = 310;
+    press_bar(emu, quads, MONITOR_FROM_LEFT);
+    std::thread::sleep(Duration::from_millis(1500));
+}
+
+/// ダッシュボードのバーの、描かれた範囲の左端から `from_left`（px）の所を押す。
+fn press_bar(emu: &common::Emu, quads: &Quads, from_left: u32) {
     let (pose, width_m, (w, h, rgba)) = {
         let quads = quads.lock().unwrap();
         let bar = quads
@@ -250,12 +282,10 @@ fn press_clock(emu: &common::Emu, quads: &Quads) {
             .expect("the dashboard is shown");
         (bar.pose, bar.width_m, bar.texture.clone().unwrap())
     };
-    // バーは横幅の中央に寄せて描かれる。描かれた範囲の左端から、時計の中心までの距離（px）。
-    const CLOCK_FROM_LEFT: u32 = 143;
     let left = (0..w)
         .find(|&x| (0..h).any(|y| rgba[((y * w + x) * 4 + 3) as usize] > 0))
         .expect("the bar is drawn");
-    let at = ((left + CLOCK_FROM_LEFT) as f32, h as f32 / 2.0);
+    let at = ((left + from_left) as f32, h as f32 / 2.0);
     let point = crate::tutorial::on_panel(emu, pose, (w as f32, h as f32), width_m, at);
     crate::tutorial::click(emu, point);
     emu.point(None);
@@ -310,11 +340,12 @@ fn sharp(remote: &Sender<ui::Remote>) -> Vec<ui::Frame> {
     frames
 }
 
-/// ウェブサイトでの呼び名。チュートリアルの案内と暗転の幕は書き出さない。
+/// ウェブサイトでの呼び名。チュートリアルの案内、暗転の幕、指したときのレーザー（厚さ数 mm の帯）は書き出さない。
 fn role(quad: &Quad, moment: &str) -> Option<&'static str> {
     let (w, h, _) = quad.texture.as_ref()?;
     let veil = format!("{}.veil", kernel::subsystems::os::app().id);
-    if quad.key == veil || (*w, *h) == dashboard::COACH_PX {
+    let laser = quad.height_m.is_some_and(|h| h < 0.01);
+    if quad.key == veil || laser || (*w, *h) == dashboard::COACH_PX {
         return None;
     }
     // 横長の帯は 2 つ。ダッシュボードのバーは、はめた画面と同じ幅（1.024m）。はめた画面のナビゲーションバーは
@@ -325,10 +356,10 @@ fn role(quad: &Quad, moment: &str) -> Option<&'static str> {
         "nav-bar"
     } else if *w > *h * 3 {
         "dashboard"
-    } else if moment == "mirroring" {
-        "mirroring"
-    } else {
+    } else if moment == "quick-settings" {
         "quick-settings"
+    } else {
+        "mirroring"
     })
 }
 
@@ -356,6 +387,19 @@ fn sharp_of<'a>(
     })
 }
 
+/// 等倍の画素 `texture` と同じ絵を [`DENSITY`] 倍で描いたものを、PNG で `path` に書き出す。
+fn write_png(frames: &[ui::Frame], texture: &(u32, u32, Vec<u8>), path: &Path, role: &str) {
+    let frame = sharp_of(frames, texture).unwrap_or_else(|| panic!("{role}: no window"));
+    let out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+    let mut png = png::Encoder::new(out, frame.width, frame.height);
+    png.set_color(png::ColorType::Rgba);
+    png.set_compression(png::Compression::High);
+    png.write_header()
+        .unwrap()
+        .write_image_data(&frame.rgba)
+        .unwrap();
+}
+
 /// 見えているパネルを `<look>/<moment>/` に書き出す。
 fn write(quads: &BTreeMap<u64, Quad>, frames: &[ui::Frame], look: &str, moment: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -375,17 +419,10 @@ fn write(quads: &BTreeMap<u64, Quad>, frames: &[ui::Frame], look: &str, moment: 
             "{look}/{moment}: two panels are {role}"
         );
         roles.push(role);
-        let frame = sharp_of(frames, texture).unwrap_or_else(|| panic!("{role}: no window"));
-        let out = std::io::BufWriter::new(
-            std::fs::File::create(dir.join(format!("{role}.png"))).unwrap(),
-        );
-        let mut png = png::Encoder::new(out, frame.width, frame.height);
-        png.set_color(png::ColorType::Rgba);
-        png.set_compression(png::Compression::High);
-        png.write_header()
-            .unwrap()
-            .write_image_data(&frame.rgba)
-            .unwrap();
+        // 映した画面は、この PC のデスクトップそのものなので書き出さない（サイトは姿勢だけを使い、絵は自前で映す）。
+        if !(moment == "desktop" && role == "mirroring") {
+            write_png(frames, texture, &dir.join(format!("{role}.png")), role);
+        }
         let (p, o) = (quad.pose.position, quad.pose.orientation);
         let height = quad
             .height_m

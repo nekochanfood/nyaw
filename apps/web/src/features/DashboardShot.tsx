@@ -6,13 +6,13 @@ import { PANEL_RADIUS_MM, PANEL_SHADOW_MM, useScene } from "@/features/scene";
 const FIT = 0.86;
 
 /**
- * アプリのダッシュボードを正面から見た 1 枚の絵（機能ページの特徴のカルーセル）。機能ページの舞台（DashboardStage）と同じ
- * キャプチャ（scene.ts）から、ミラーリングのパネル、ナビゲーションバー、バーを並べ、パネルに screen の画像を映す。
+ * アプリのダッシュボードを正面から見た 1 枚の絵（機能ページの特徴のカルーセル）。デスクトップの画面をはめた場面の
+ * キャプチャ（scene.ts の desktop）から、ミラーリングのパネル、ナビゲーションバー、バーを並べ、パネルに screen の画像を映す。
  * パネルは下端をそろえたまま screen の縦横比にする。three.js は使わず、平行投影の正面の並びを、場面の外枠に対する割合で
  * 置く。親いっぱいに広がり、その中央に収まる大きさで置く（親の大きさを container query で測る）
  */
 export function DashboardShot({ screen, aspect }: { screen: string; aspect: number }) {
-  const scene = useScene();
+  const scene = useScene(null, "desktop");
   if (!scene) return null;
   const { panel, nav, bar } = scene;
   const height = panel.width / aspect;

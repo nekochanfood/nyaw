@@ -5,7 +5,7 @@ import { type Theme, useTheme } from "@/theme";
 
 /*
   機能ページの舞台。アプリの GPU テスト（apps/nyaw/crates/ui/tests/gpu/site.rs）が書き出したダッシュボードの場面
-  （public/scene/<テーマ>-<言語>/mirroring/）から、バーの絵と、バーとパネルの姿勢を読む。パネルには、アプリの
+  （public/scene/<テーマ>-<言語>/<場面>/）から、バーの絵と、バーとパネルの姿勢を読む。パネルには、アプリの
   ミラーリングの画面の代わりにランディングページを映す。長さは mm（アプリはメートル。CSS3DRenderer では
   1 単位が 1px として描かれるので、パネルの画素と近い大きさの単位にして、ぼやけないようにする）
 */
@@ -104,30 +104,36 @@ export function toScene(
 export const PANEL_RADIUS_MM = 24;
 export const PANEL_SHADOW_MM = 16;
 
+/**
+ * キャプチャした場面: mirroring はチュートリアルの練習の画面をはめた所、desktop はデスクトップの画面をはめた所
+ * （ナビゲーションバーとバーがデスクトップのミラーリングの表示になる）
+ */
+export type Moment = "mirroring" | "desktop";
+
 /** テーマと言語に合う舞台。読み込むまでは initial（なければ null） */
-export function useScene(initial: Scene | null = null) {
+export function useScene(initial: Scene | null = null, moment: Moment = "mirroring") {
   const theme = useTheme();
   const locale = useLocale();
   const [scene, setScene] = useState(initial);
   useLayoutEffect(() => {
     if (!theme) return;
     let cancelled = false;
-    loadScene(theme, locale).then(
+    loadScene(theme, locale, moment).then(
       (next) => !cancelled && setScene(next),
       () => {},
     );
     return () => {
       cancelled = true;
     };
-  }, [theme, locale]);
+  }, [theme, locale, moment]);
   return scene;
 }
 
 const cache = new Map<string, Promise<Scene>>();
 
 /** テーマと言語に合う舞台を読み込む。バーとナビゲーションバーの絵は、描けるところまで読んでおく */
-export function loadScene(theme: Theme, locale: string) {
-  const dir = `/scene/${theme}-${locale}/mirroring`;
+export function loadScene(theme: Theme, locale: string, moment: Moment = "mirroring") {
+  const dir = `/scene/${theme}-${locale}/${moment}`;
   let scene = cache.get(dir);
   if (!scene) {
     const [bar, nav] = ["dashboard", "nav-bar"].map((role) => {
