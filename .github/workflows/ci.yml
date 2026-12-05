@@ -173,6 +173,12 @@ jobs:
           prefix-key: v1-rust
           # 途中キャンセルやテスト失敗時の不完全な target 保存を防ぐため、正常終了した main のみキャッシュを保存
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # gpui（vendor/gpui）は毎回コンパイルし直すため、最適化せずにビルドの時間を減らす（テストの実行の時間は変わらない）。
+      # 手元のビルドは変えないよう、ここで設定を足す。rust-cache のキーを変えないよう、キャッシュの復元の後に置く
+      - run: |
+          echo '[profile.dev.package.gpui]' >> .cargo/config.toml
+          echo 'opt-level = 0' >> .cargo/config.toml
+        shell: bash
       - run: cargo test --locked --workspace --no-fail-fast
       # 実際の Steam Audio で空間音響を確かめる。SDK の取得に失敗すると build.rs は警告だけを出すため、テストが失敗する。
       # 上のテストが失敗しても実行する
