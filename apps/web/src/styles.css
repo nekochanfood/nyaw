@@ -32,8 +32,8 @@
 
 /*
   色は、アプリのデザイントークン（apps/nyaw/crates/design/tokens.json）のライトとダークを標準にする。
-  ブランドのテーマ（Catppuccin。ライトは Latte、ダークはロゴと同じ Frappé）は、`data-brand` を付けた要素の中（本文のカード）に、
-  イントロの始まりから下で重ねる。同じ変数をテーマごとに定義し、ページの役割（カード、帯、本文の文字など）はテーマを知らない。
+  ブランドのテーマ（Catppuccin。ライトは Latte、ダークはロゴと同じ Frappé）はオプトインで、`data-brand` を付けた要素の中にだけ
+  重ねる（付けるのはブランディングページだけ）。同じ変数をテーマごとに定義し、ページの役割（カード、帯、本文の文字など）はテーマを知らない。
   アクセントは、選択範囲、フォーカスの枠など小さな面積に置く。遷移の進み具合の線は --progress にする
 */
 :root {
@@ -44,7 +44,7 @@
   --card: light-dark(oklch(0.9551 0 0), oklch(0.285 0 0));
   /*
     ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする。ライトは白、ダークは
-    アプリの background。本文のカードはブランドのテーマ（Latte の Base、Frappé の Base）
+    アプリの background
   */
   --frame: light-dark(oklch(1 0 0), oklch(0.1776 0 0));
   /* 本文の文字。塗りのボタンの面にも使う */
@@ -83,7 +83,8 @@
 }
 
 /*
-  ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる（本文のカードと、ランディングページ以外の読み込み画面）。帯は Crust。ランディングページでは、ロゴのイントロの
+  ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる（ブランディングページであるランディングページの本文のカードなど）。
+  帯は Crust。ランディングページでは、ロゴのイントロの
   斜めの帯が動き出すのと同時に、カードの地の色だけが外枠と同じ色から、中央から広がる丸でブランドの色へ塗り替わる（下の
   .brand-wipe）。丸は塗り替わった丸の内側にだけ見えるので、中身の色ははじめからこのテーマにしてある
 */
@@ -107,42 +108,12 @@
   --danger: light-dark(#d20f39, #e78284);
   --frame-text-low: var(--neutral-text-low);
   --frame-line: var(--neutral-border-subtle);
-  /*
-    fumadocs-ui の色の割り当て（下の @theme static）は :root で解決されるので、[data-brand] の中では標準の色のまま残る。
-    同じ割り当てをここにも置いて、中の色の変数から解決し直す。下を変えたら合わせる
-  */
-  --color-fd-background: var(--card);
-  --color-fd-foreground: var(--neutral-text);
-  --color-fd-card: var(--panel);
-  --color-fd-card-foreground: var(--neutral-text);
-  --color-fd-popover: var(--card);
-  --color-fd-popover-foreground: var(--neutral-text);
-  --color-fd-muted: var(--panel);
-  --color-fd-muted-foreground: var(--neutral-text-low);
-  --color-fd-secondary: var(--panel);
-  --color-fd-secondary-foreground: var(--neutral-text);
-  --color-fd-accent: var(--control-on-background);
-  --color-fd-accent-foreground: var(--neutral-text);
-  --color-fd-border: var(--neutral-border-subtle);
-  --color-fd-primary: var(--accent);
-  --color-fd-primary-foreground: var(--card);
-  --color-fd-ring: var(--accent);
-  --color-fd-overlay: color-mix(in oklab, var(--popup-shadow) 60%, transparent);
-  --color-fd-info: var(--progress);
-  --color-fd-warning: var(--warning);
-  --color-fd-error: var(--danger);
-  --color-fd-success: var(--success);
-  --color-fd-idea: var(--idea);
-  --color-fd-diff-add: color-mix(in oklab, var(--success) 15%, transparent);
-  --color-fd-diff-add-symbol: var(--success);
-  --color-fd-diff-remove: color-mix(in oklab, var(--danger) 15%, transparent);
-  --color-fd-diff-remove-symbol: var(--danger);
 }
 
 /*
   カードの地の色の塗り替え。中央から丸が広がり、丸の内側がブランドの色になる（外側は外枠と同じ色）。layout/brandWipe.ts がロゴの再生
   フレームごとに --wipe（丸の大きさ。0 のとき全体が外枠と同じ色、1 のとき四隅まで届いて全体がブランドの色）を置く。
-  読み込み画面にも付ける。丸（.brand-mask）は、ブランドの色になった丸の内側にだけ見せる
+  フレームごとに置くのは読み込み画面の中だけで、下のページのカードは塗り替えを終えるときにまとめて変わる。丸（.brand-mask）は、ブランドの色になった丸の内側にだけ見せる
 */
 @property --wipe {
   syntax: "<number>";
@@ -236,12 +207,27 @@
   */
   --frame-gutter: 8px;
   --frame-top: 4rem;
-  /* 帯の内側の幅の上限。これより広い画面では、左右にはみ出した分が帯の色になる */
-  --frame-max: 90rem;
   /* 本文の左右の余白（containerClass）。sm 以上で広げる */
   --content-pad-x: 1.25rem;
   /* 帯の内側の高さ。ツールバーの出し入れで変わらない svh で測る */
   --frame-height: calc(100svh - var(--frame-top) - var(--frame-gutter));
+  /*
+    帯の内側の幅は、高さから 3:2 を作ったときの幅（帯の内側の高さの 1.5 倍。frame-x）までにする。画面の幅が足りない
+    （高さはよくても、横幅が足りない）ときは、3:2 を解いて画面の幅いっぱいにする。足りるかは、画面の幅だけで見る
+    （大きな画面でも、幅を上限では切らない）。--frame-room は、足りた分（負なら足りない）
+  */
+  --frame-room: calc(100vw - 2 * var(--frame-gutter) - var(--frame-height) * 1.5);
+  /*
+    カードの角に置くボタンの余白。下は本文の余白（--content-pad-x）の 1.5 倍。右は、3:2 になる（--frame-room が 0 以上）ときは
+    下のさらに 1.5 倍にして、横と縦を 3:2 にする。解いたときは、下と同じにする。符号で切り替えるために、差を大きく掛けて
+    1 倍から 1.5 倍の間に収める
+  */
+  --corner-margin-y: calc(var(--content-pad-x) * 1.5);
+  --corner-margin-x: clamp(
+    var(--corner-margin-y),
+    calc(var(--corner-margin-y) + 1000 * var(--frame-room)),
+    calc(var(--corner-margin-y) * 1.5)
+  );
   /* 帯の内側の角丸。--frame-radius-base は倍率を掛ける前の値で、通常の角丸（corner-shape: round）に使う */
   --frame-radius-base: 24px;
   --frame-radius: calc(var(--frame-radius-base) * var(--corner-scale));
@@ -349,15 +335,19 @@
 .motion:not([data-header-ready]) [data-nav-dot] {
   opacity: 0;
 }
+/* ランディングページのボタンと、その後ろのグラデーション。出るたびに動くので、ヘッダーのような「済んだ」印は持たない */
+.motion :is([data-landing-item], [data-landing-fade]) {
+  opacity: 0;
+}
 
 /*
-  帯の内側の幅。横幅は --frame-max までに限り、
-  中央に置く。はみ出した左右は帯の色になる。
+  帯の内側の幅。横幅は、高さから作る 3:2 の幅（帯の内側の高さの 1.5 倍）までに限り、
+  中央に置く。はみ出した左右は帯の色になる。画面の幅が 3:2 の幅に届かないときは、3:2 を解いて幅いっぱいに広げる。
   ヘッダー、枠、本文のカード、フッター、メニューなど、帯の内側に置くものはこれで幅をそろえる
 */
 @utility frame-x {
   margin-inline: auto;
-  width: min(calc(100% - 2 * var(--frame-gutter)), var(--frame-max));
+  width: min(calc(100% - 2 * var(--frame-gutter)), calc(var(--frame-height) * 1.5));
 }
 
 /* 真円とピルは潰さない */

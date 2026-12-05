@@ -137,12 +137,20 @@ pub fn main() -> ExitCode {
                 kernel::vr::Vec3::NEG_Z,
                 (key - hand.aim.position).normalize(),
             );
-            hand.set("trigger/value", 1.);
-            wait(|| {
+            // キー「a」の中の、押す位置の近くの画素の明るさ。
+            let shade = || {
                 let m = observer.lock().unwrap();
-                let frame = m.overlays[2].texture.as_ref().unwrap();
-                frame.pixel(174, 284)[0] > frame.pixel(160, 284)[0].saturating_add(5)
-            });
+                m.overlays[2].texture.as_ref().unwrap().pixel(174, 284)[0]
+            };
+            let idle = shade();
+            hand.send();
+            wait(|| shade() > idle);
+            // ホバーの明るさがフェードし終えてから、押す前の値にする。
+            std::thread::sleep(Duration::from_millis(500));
+            let hovered = shade();
+            hand.set("trigger/value", 1.);
+            // 波紋はホバーより明るい。広がる途中の形（1 フレームで過ぎる）には依存しない。
+            wait(|| shade() > hovered.saturating_add(5));
             save(
                 observer.lock().unwrap().overlays[2]
                     .texture

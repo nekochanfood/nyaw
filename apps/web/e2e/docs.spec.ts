@@ -204,13 +204,13 @@ test("色はサイトのテーマに従う", async ({ page }) => {
   // body は面を持たず、帯の色（html の背景）が見える
   expect(light.body).toBe("rgba(0, 0, 0, 0)");
   expect(light.callout).not.toBe("rgba(0, 0, 0, 0)");
-  // 本文の色はブランドのライトの neutral-text
-  expect(light.text).toBe("rgb(76, 79, 105)");
+  // 本文の色は標準のライトの neutral-text
+  expect(light.text).toBe("oklch(0.2435 0 0)");
   await page.getByRole("button", { name: "Toggle theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const dark = await colours();
-  // 本文の色はブランドのダークの neutral-text。コードと Callout の色も切り替わる
-  expect(dark.text).toBe("rgb(198, 208, 245)");
+  // 本文の色は標準のダークの neutral-text。コードと Callout の色も切り替わる
+  expect(dark.text).toBe("oklch(0.9491 0 0)");
   expect(dark.code).not.toBe(light.code);
   expect(dark.callout).not.toBe(light.callout);
 });
@@ -502,10 +502,10 @@ test("左の目次は、帯と本文の中間の色の面にする", async ({ pa
   test.skip(isMobile, "左の目次は広い画面だけに出る");
   await gotoStill(page, "/en/docs");
   const list = await openPageList(page, isMobile);
-  // ブランドのテーマの panel（帯と本文のカードの中間）
-  await expect(list).toHaveCSS("background-color", "rgb(230, 233, 239)");
+  // 標準の panel（帯と本文のカードの中間）
+  await expect(list).toHaveCSS("background-color", "oklch(0.9821 0 0)");
   await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
-  await expect(list).toHaveCSS("background-color", "rgb(41, 44, 60)");
+  await expect(list).toHaveCSS("background-color", "oklch(0.252 0 0)");
 });
 
 test("右の見出しの一覧は、読み進めた位置まで点と線を塗る", async ({ page, isMobile }) => {
@@ -813,7 +813,7 @@ test("fumadocs-ui の半透明の指定は使わない", async ({ page, isMobile
   );
   expect(blurred).toEqual([]);
   if (isMobile)
-    await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "rgb(239, 241, 245)");
+    await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "oklch(0.9551 0 0)");
 });
 
 test("狭い画面のページ一覧は、描画の重いぼかしを使わない", async ({ page, isMobile }) => {

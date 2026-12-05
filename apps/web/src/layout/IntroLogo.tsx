@@ -68,6 +68,9 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
     autoplay: false,
     animationData,
   });
+  // lottie-web は既定で、画面の更新ごとに小数のフレームでも描き直す。Lottie は 60fps なので、90Hz や 120Hz の画面（Android に多い）では
+  // 同じ絵を描き直すだけになり、SVG の更新が無駄に増えてフレームレートが落ちる。整数のフレームだけを描く
+  anim.setSubframe(false);
   // 押せる範囲（class が "intro-hit <部品>" の path）を押したら、その部品の反応の区間（"twitch-<部品>"）を再生する。
   // イントロの再生中は受け付けない
   node.addEventListener("click", (e) => {
@@ -78,6 +81,10 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
   // lottie-web は SVG に translate3d を付けて、独立した描画の層にする。外側の要素の位置が変わると、この層が端数のピクセル位置で
   // 描き直され、箱の端に古い画素が残る。層を分けず、外側の要素と一緒に描かせる
   stage.querySelector("svg")?.style.setProperty("transform", "none");
+  // 代わりに、ロゴの外形の箱（node）を独立した層にする。層を分けないと、再生中に毎フレーム塗り替わる背景（brandWipe.ts）や丸と
+  // 同じ層にロゴの SVG が描かれ、塗り替えのたびに SVG ごと描き直される。Android ではこの描き直しが間に合わず、ロゴが点滅して
+  // フレームレートが落ちる。箱ごと動かすので、SVG の層だけが端数の位置にずれることはない。置き場所へ渡すときに外れる（IntroLogoSlot）
+  node.style.willChange = "transform";
   return {
     node,
     theme,
@@ -235,7 +242,7 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
 }
 
 /** el を含むページ（PageTransition の [data-page]）のフェードインが始まるまで待つ */
-function pageVisible(el: HTMLElement | null) {
+export function pageVisible(el: HTMLElement | null) {
   const page = el?.closest<HTMLElement>("[data-page]");
   return new Promise<void>((resolve) => {
     const tick = () => {

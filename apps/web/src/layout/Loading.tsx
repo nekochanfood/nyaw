@@ -9,6 +9,7 @@ import {
   introSlotElement,
   loadIntroLogo,
 } from "@/layout/IntroLogo";
+import { createGhosts } from "@/layout/introGhosts";
 import { shapeTo, slide } from "@/layout/loadingTransition";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -106,16 +107,31 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       release();
       // 背景は透かさず、ロゴが移るのと同じ動きで、読み込み画面を画面全体から本文のカードの形へ変える
       const card = document.getElementById("main")?.parentElement;
+      // 下の見出しとボタンは、本文のカードの形に縮む間も見えるよう、写しを読み込み画面の上に出す（introGhosts.ts）
+      const ghosts = createGhosts(screen, logo.node);
       await slide(
         logo.node,
         target,
         () => cancelled,
-        (k) => card && shapeTo(screen, card, k),
+        (k, elapsed) => {
+          if (card) shapeTo(screen, card, k);
+          ghosts?.update(elapsed);
+        },
       );
       // 再生中にほかのページへ移って戻ったときは、丸がやり直しを待っている
       enterBubbles();
+      // 置き場所へ移したロゴが描かれるまでの 1 フレームは、ロゴが消える。移す間は、同じ位置の写しを読み込み画面に残し、
+      // 下で本物が描かれてから画面を消す。写しも、描かれてから本物と入れ替える
+      const cover = logo.node.cloneNode(true) as HTMLElement;
+      screen.append(cover);
+      await frames(2);
       if (!adoptIntroLogo(logo)) logo.destroy();
+      await frames(2);
+      // 写し（introGhosts.ts）は、画面を消すのと同じフレームで外す。先に外すと、見出しとボタンが消える
+      if (cancelled) ghosts?.destroy();
+      else ghosts?.finish();
       hide();
+      cover.remove();
       setIntro(false);
     };
 
@@ -132,6 +148,11 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   return <LoadingContext.Provider value={{ done, intro }}>{children}</LoadingContext.Provider>;
+}
+
+/** 画面を count 回更新するまで待つ */
+async function frames(count: number) {
+  for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
 }
 
 /**
@@ -177,7 +198,7 @@ const STYLE = `
 /** アクセスした直後に、ページの上に重ねる読み込み画面。ランディングページでは、読み込みを終えると中央でフルロゴのイントロを再生する */
 export function LoadingScreen() {
   // ランディングページでは、地の色もカードと同じ塗り替えをする（styles.css の .brand-wipe）。
-  // ほかのページは、はじめから本文のカードと同じブランドの色
+  // ほかのページは、本文のカードと同じ標準の色
   const landing = useBubblesPage();
   return (
     <>
@@ -188,12 +209,7 @@ export function LoadingScreen() {
           {"#loading-screen{display:none}[data-intro-static]{visibility:visible!important}"}
         </style>
       </noscript>
-      <output
-        id="loading-screen"
-        aria-busy="true"
-        data-brand={landing ? undefined : ""}
-        className={landing ? "brand-wipe" : undefined}
-      >
+      <output id="loading-screen" aria-busy="true" className={landing ? "brand-wipe" : undefined}>
         <svg aria-hidden width="48" height="48" viewBox="0 0 50 50">
           <circle cx="25" cy="25" r="20" fill="none" strokeWidth="6" />
           <circle

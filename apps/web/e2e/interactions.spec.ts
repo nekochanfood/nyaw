@@ -108,7 +108,8 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
 }) => {
   const assertNoErrors = watchErrors(page);
   await page.goto("/en");
-  await expect(page.locator("#loading-screen")).toBeHidden();
+  // イントロを通しで待つ。描画の遅い環境（ヘッドレスの WebKit）では、並列で流すと標準の期限を超える
+  await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
   // フッターのリンクはどの幅でも出る
   await page.getByRole("contentinfo").getByRole("link", { name: "Download" }).click();

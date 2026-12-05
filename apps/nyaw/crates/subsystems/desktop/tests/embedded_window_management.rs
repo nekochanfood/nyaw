@@ -1,6 +1,7 @@
 //! nyaw の中のコンポジタ（`desktop::embedded_display`）が、アプリのウィンドウを管理することを、テスト内の Wayland
 //! クライアントで確かめる。装飾をサーバー側にすること、配信からの大きさの変更、文字入力欄の検知、ダイアログを親の配信に
-//! 重ねて映して入力を届けること、アプリの最小化の要求と戻し方、閉じる要求。ホストの表示サーバーは要らない。
+//! 重ねて映して入力を届けること、ポインタの固定と相対移動、
+//! アプリの最小化の要求と戻し方、閉じる要求。ホストの表示サーバーは要らない。
 //! コンポジタはプロセスに 1 つなので、他のテストと混ざらないよう、別のファイル（別のプロセス）にしてある。
 #![cfg(target_os = "linux")]
 
@@ -24,9 +25,15 @@ use wayland_client::{
         wl_shm, wl_shm_pool, wl_surface,
     },
 };
-use wayland_protocols::xdg::{
-    decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1},
-    shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
+use wayland_protocols::{
+    wp::{
+        pointer_constraints::zv1::client::{zwp_locked_pointer_v1, zwp_pointer_constraints_v1},
+        relative_pointer::zv1::client::{zwp_relative_pointer_manager_v1, zwp_relative_pointer_v1},
+    },
+    xdg::{
+        decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1},
+        shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
+    },
 };
 
 const APP_ID: &str = "nyaw-window-management-test";
@@ -42,6 +49,9 @@ enum Ask {
     OpenDialog,
     CloseDialog,
     Minimize,
+    /// 親のウィンドウの面にポインタを固定し、相対移動を受け取る。
+    Lock,
+    Unlock,
 }
 
 /// クライアントの面（ポインタとキーボードがどちらに入ったか）。
@@ -61,6 +71,9 @@ struct Client {
     seat: Option<wl_seat::WlSeat>,
     decorations: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
     main: Option<wl_surface::WlSurface>,
+    pointer: Option<wl_pointer::WlPointer>,
+    constraints: Option<zwp_pointer_constraints_v1::ZwpPointerConstraintsV1>,
+    relative: Option<zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1>,
     /// 親のウィンドウの、最後の configure の大きさ（0 はアプリが決める）。
     size: (i32, i32),
     /// configure を受け取り、まだ描き直していない。
@@ -93,6 +106,12 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
                 "xdg_wm_base" => state.wm = Some(registry.bind(name, 1, qh, ())),
                 "wl_seat" => state.seat = Some(registry.bind(name, 9, qh, ())),
+                "zwp_pointer_constraints_v1" => {
+                    state.constraints = Some(registry.bind(name, 1, qh, ()))
+                }
+                "zwp_relative_pointer_manager_v1" => {
+                    state.relative = Some(registry.bind(name, 1, qh, ()))
+                }
                 "zxdg_decoration_manager_v1" => {
                     state.decorations = Some(registry.bind(name, 1, qh, ()))
                 }
@@ -191,7 +210,7 @@ impl Dispatch<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1, ()> for Cli
 
 impl Dispatch<wl_seat::WlSeat, ()> for Client {
     fn event(
-        _: &mut Self,
+        state: &mut Self,
         seat: &wl_seat::WlSeat,
         event: wl_seat::Event,
         _: &(),
@@ -203,7 +222,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for Client {
         } = event
         {
             if caps.contains(wl_seat::Capability::Pointer) {
-                seat.get_pointer(qh, ());
+                state.pointer = Some(seat.get_pointer(qh, ()));
             }
             if caps.contains(wl_seat::Capability::Keyboard) {
                 seat.get_keyboard(qh, ());
@@ -231,11 +250,47 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
                 let which = name(&surface, &state.main);
                 state.log(format!("enter {which} {surface_x} {surface_y}"));
             }
+            wl_pointer::Event::Leave { .. } => state.log("leave"),
+            wl_pointer::Event::Motion {
+                surface_x,
+                surface_y,
+                ..
+            } => state.log(format!("motion {surface_x} {surface_y}")),
             wl_pointer::Event::Button {
                 state: WEnum::Value(wl_pointer::ButtonState::Pressed),
                 ..
             } => state.log("press"),
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<zwp_locked_pointer_v1::ZwpLockedPointerV1, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &zwp_locked_pointer_v1::ZwpLockedPointerV1,
+        event: zwp_locked_pointer_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwp_locked_pointer_v1::Event::Locked = event {
+            state.log("locked");
+        }
+    }
+}
+
+impl Dispatch<zwp_relative_pointer_v1::ZwpRelativePointerV1, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &zwp_relative_pointer_v1::ZwpRelativePointerV1,
+        event: zwp_relative_pointer_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwp_relative_pointer_v1::Event::RelativeMotion { dx, dy, .. } = event {
+            state.log(format!("relative {dx} {dy}"));
         }
     }
 }
@@ -270,7 +325,9 @@ ignore!(
     wl_buffer::WlBuffer,
     wl_surface::WlSurface,
     wl_callback::WlCallback,
-    zxdg_decoration_manager_v1::ZxdgDecorationManagerV1
+    zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
+    zwp_pointer_constraints_v1::ZwpPointerConstraintsV1,
+    zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1
 );
 
 /// テストのクライアントを動かすスレッドとの共有。
@@ -395,6 +452,7 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
         xdg_surface::XdgSurface,
         xdg_toplevel::XdgToplevel,
     )> = None;
+    let mut lock = None;
     loop {
         if state.configured {
             state.configured = false;
@@ -436,6 +494,33 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
                     }
                 }
                 Ok(Ask::Minimize) => toplevel.set_minimized(),
+                Ok(Ask::Lock) => {
+                    let pointer = state.pointer.clone().unwrap();
+                    let relative = state
+                        .relative
+                        .as_ref()
+                        .expect("the compositor offers relative pointers")
+                        .get_relative_pointer(&pointer, &qh, ());
+                    let locked = state
+                        .constraints
+                        .as_ref()
+                        .expect("the compositor offers pointer constraints")
+                        .lock_pointer(
+                            &surface,
+                            &pointer,
+                            None,
+                            zwp_pointer_constraints_v1::Lifetime::Persistent,
+                            &qh,
+                            (),
+                        );
+                    lock = Some((relative, locked));
+                }
+                Ok(Ask::Unlock) => {
+                    if let Some((relative, locked)) = lock.take() {
+                        locked.destroy();
+                        relative.destroy();
+                    }
+                }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => return,
             }
@@ -581,6 +666,50 @@ fn windows_are_managed_like_a_desktop() {
         stream.popups().is_empty().then_some(())
     });
     app.saw(seen, "keyboard main");
+
+    // 固定: 固定したアプリには、位置ではなく指した位置の差を送る。
+    let point = |x: f32, y: f32| {
+        stream
+            .touch(Touch {
+                id: 0,
+                phase: TouchPhase::Move,
+                x,
+                y,
+            })
+            .unwrap();
+    };
+    let seen = app.events().len();
+    point(0.25, 0.25);
+    app.saw(seen, "motion 160 100");
+    let seen = app.events().len();
+    app.ask(Ask::Lock);
+    app.saw(seen, "locked");
+    let seen = app.events().len();
+    point(0.5, 0.5);
+    app.saw(seen, "relative 160 100");
+    assert!(!app.events()[seen..].iter().any(|e| e.starts_with("motion")));
+    // SDL は、別の所へ移るときに固定をやめ、ポインタが戻った後に頼み直す（osu!lazer の高精度マウス）。固定を有効に
+    // したときに、前の固定の間に伝えた位置との差を受け取る。
+    app.ask(Ask::Unlock);
+    let seen = app.events().len();
+    // 配信は続く移動を最新の 1 件にまとめるので、離れたのを確かめてから戻る。
+    point(1.5, 0.5);
+    app.saw(seen, "leave");
+    point(0.125, 0.25);
+    app.saw(seen, "enter main 80 100");
+    let seen = app.events().len();
+    app.ask(Ask::Lock);
+    app.saw(seen, "locked");
+    app.saw(seen, "relative -240 -100");
+    // 固定を残したまま移って戻ったときも、同じく差を受け取る。
+    let seen = app.events().len();
+    // 配信は続く移動を最新の 1 件にまとめるので、離れたのを確かめてから戻る。
+    point(1.5, 0.5);
+    app.saw(seen, "leave");
+    point(0.5, 0.25);
+    app.saw(seen, "locked");
+    app.saw(seen, "relative 240 0");
+    app.ask(Ask::Unlock);
 
     // 最小化: アプリが頼むと配信が最小化を伝えて止まる（nyaw がパネルをしまう）。配信を始め直すと、アプリに
     // configure を送り直して戻す（Qt は、送り直すまで描画を止める）。

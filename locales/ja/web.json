@@ -23,6 +23,10 @@
     "close_menu": "メニューを閉じる",
     "home": "nyaw のホーム"
   },
+  "landing": {
+    "heading": "「あたりまえ」を再定義する。",
+    "what_is": "nyaw とは？"
+  },
   "footer": {
     "licence": "MPL-2.0 ライセンス",
     "issues": "問題を報告",
