@@ -29,7 +29,7 @@ import {
 
 /**
  * 特徴。アイコンは段落の飾りのアイコン（decorIconClass）と同じく、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で
- * 決める。絵（art）は枠の中央に置く
+ * 決める。絵（art）は枠の中央に置く。枠の地はダークでは黒にする（文字盤やバーの地がカードの色と同じで、紛れるので）
  */
 type Slide = { icon: ReactNode; art?: ReactNode; title: string; body: string };
 
@@ -250,7 +250,7 @@ export function Highlights() {
                     aria-label={slide.title}
                     onClick={() => pick(i)}
                     className={cx(
-                      "relative flex w-full items-center justify-center rounded-(--radius-xl) bg-card text-neutral-text transition-opacity duration-(--duration-slow)",
+                      "relative flex w-full items-center justify-center rounded-(--radius-xl) bg-card text-neutral-text transition-opacity dark:bg-[black] duration-(--duration-slow)",
                       imageSize,
                       // 選んでいないスライドは薄くして目立たせない
                       i !== selected && "cursor-pointer opacity-40 hover:opacity-60",

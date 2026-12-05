@@ -6,12 +6,11 @@ import { useTheme } from "@/theme";
  * の枚数。デザイン、時刻、パーソナルカラーは 1 枚ずつ違う
  */
 const COUNT = 18;
-/** 文字盤の直径と、隣どうしの隙間（px）。どれも同じ大きさで、同じ隙間に並べる */
-const SIZE = 120;
-const GAP = 20;
-/** 並べる行と列の数。枠より広く並べ、はみ出した分は枠で切る */
-const ROWS = 9;
-const COLS = 12;
+/** 文字盤の直径に対する、隣どうしの隙間と、枠の上下の余白の割合 */
+const GAP = 1 / 6;
+/** 並べる行の数（枠の高さに収める）と列の数（いちばん横長の 2:1 の枠より広く並べ、はみ出した分は枠で切る） */
+const ROWS = 3;
+const COLS = 9;
 
 /** 決まった種から作る乱数（mulberry32）。サーバーとブラウザで同じ並びにする */
 function random(seed: number) {
@@ -41,47 +40,45 @@ const CELLS = (() => {
 
 /**
  * wrist の文字盤を水玉のように並べた絵（機能ページの特徴のカルーセル）。行ごとに半分ずらし、行の間を詰めて、どの隣とも同じ
- * 隙間にする（六角形の並び）。文字盤は行ごとに 45° と -45° に交互に傾ける。テーマと言語はサイトのものに合わせる。親いっぱいに
- * 広がり、横は中央から、縦は枠の上端から並べる（見えている 1 行目が 45° になる）
+ * 隙間にする（六角形の並び）。文字盤は行ごとに 45° と -45° に交互に傾ける。大きさは 3 行が枠の高さに収まるように決め
+ * （枠を container にして cqh で測る）、真ん中の行と列を枠の上下左右の中央に置く。テーマと言語はサイトのものに合わせる
  */
 export function WristDots() {
   const theme = useTheme();
   const locale = useLocale();
   if (!theme) return null;
-  const pitch = SIZE + GAP;
-  const rowPitch = (pitch * Math.sqrt(3)) / 2;
+  // 直径を 1 とした高さ: 行の間（ROWS - 1 回）、最後の行の直径、上下の余白
+  const rowStep = ((1 + GAP) * Math.sqrt(3)) / 2;
+  const size = 100 / ((ROWS - 1) * rowStep + 1 + 2 * GAP);
+  const pitch = size * (1 + GAP);
+  const cqh = (v: number) => `${v}cqh`;
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
-      <div
-        className="absolute left-1/2"
-        style={{
-          width: COLS * pitch + pitch / 2,
-          height: (ROWS - 1) * rowPitch + SIZE,
-          top: GAP,
-          translate: "-50% 0",
-        }}
-      >
-        {CELLS.map((n, i) => {
-          const row = Math.floor(i / COLS);
-          const col = i % COLS;
-          return (
-            <img
-              key={i}
-              src={`/wrist/${theme}-${locale}/${n}.png`}
-              alt=""
-              draggable={false}
-              className="absolute max-w-none"
-              style={{
-                width: SIZE,
-                height: SIZE,
-                left: col * pitch + (row % 2) * (pitch / 2),
-                top: row * rowPitch,
-                rotate: row % 2 ? "-45deg" : "45deg",
-              }}
-            />
-          );
-        })}
-      </div>
+    <div
+      className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+      style={{ containerType: "size" }}
+    >
+      {CELLS.map((n, i) => {
+        const row = Math.floor(i / COLS);
+        // 真ん中の行と列からの数。半分ずらすのは、真ん中の行から 1 つおきの行（真ん中の文字盤が枠の中央に来る）
+        const fromMiddle = row - (ROWS - 1) / 2;
+        const col = (i % COLS) - (COLS - 1) / 2 + (Math.abs(fromMiddle) % 2) / 2;
+        return (
+          <img
+            key={i}
+            src={`/wrist/${theme}-${locale}/${n}.png`}
+            alt=""
+            draggable={false}
+            className="absolute max-w-none"
+            style={{
+              width: cqh(size),
+              height: cqh(size),
+              left: `calc(50cqw + ${cqh(col * pitch - size / 2)})`,
+              top: `calc(50cqh + ${cqh(fromMiddle * rowStep * size - size / 2)})`,
+              rotate: row % 2 ? "-45deg" : "45deg",
+            }}
+          />
+        );
+      })}
     </div>
   );
 }
