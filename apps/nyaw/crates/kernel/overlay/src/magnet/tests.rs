@@ -309,6 +309,28 @@ fn no_magnet_when_another_screen_is_docked_or_the_panel_cannot_dock() {
     assert_eq!(ov.dock_hint(Hand::Right), None);
 }
 
+#[test]
+fn a_slot_that_appears_while_the_screen_is_held_still_docks_it() {
+    let (mut vr, mut ov) = docked(false);
+    let slot = ov.panel(1).pose;
+    let away = undock_aside(&mut vr, &mut ov);
+    // ダッシュボードを閉じた状態で掴み、掴んだまま開く。
+    ov.set_hidden(&mut vr.backend, 0, true);
+    controller(&mut vr, aim_at(away), GRAB);
+    ov.tick(&mut vr);
+    assert!(ov.grabbed(1));
+    assert_eq!(ov.dock_hint(Hand::Right), None);
+    ov.set_hidden(&mut vr.backend, 0, false);
+    ov.tick(&mut vr);
+    assert_eq!(ov.dock_hint(Hand::Right), Some(DockHint::Attach));
+    let close = slot.position + Vec3::X * 0.05;
+    pull_to(&mut vr, &mut ov, close);
+    assert_eq!(ov.dock_hint(Hand::Right), Some(DockHint::Release));
+    release(&mut vr, &mut ov, close);
+    assert_eq!(ov.panel(1).parent, Some(slot_parent()));
+    assert_eq!(ov.take_dock_changes(), vec![(1, true)]);
+}
+
 /// 見本のパネル（右手）を足す。
 fn add_ghost(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay) -> PanelId {
     let ghost = ov

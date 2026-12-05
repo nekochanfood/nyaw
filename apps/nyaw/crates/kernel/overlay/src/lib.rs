@@ -399,6 +399,8 @@ struct HandState {
     /// グラブ移動中のパネル・手基準の位置・レーザー沿い距離・基準から見たパネル姿勢・リサイズ可否。
     /// 基準（頭方向へ手で移動する対象）は通常パネル自体（`Pose::IDENTITY`）。[`grab_target`] が決定する。
     dragging: Option<(PanelId, Vec3, f32, Pose, bool)>,
+    /// 指したパネルそのものを掴んでいる（バーや子を掴んで持ち主・親が動くのではない）。[`Self::magnet`] を作る条件。
+    direct: bool,
     /// グラブ開始時のサイズとグラブ基準（グラブ取り消し時の復帰用。[`Overlay::set_locked`]）。
     before: (Vec2, Option<Pose>),
     /// ドラッグ表示の幅（m）。ドラッグ中のみ有効。
