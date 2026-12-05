@@ -9,7 +9,7 @@ pub mod config;
 mod desktop_panels;
 mod os_keyboard;
 pub use audio_panels::AudioStatus;
-pub use desktop_panels::DesktopStats;
+pub use desktop_panels::{DesktopStats, DropTarget, Forwarding};
 pub use subsystems::{self, Subsystems};
 pub use subsystems::{audio, desktop, rendering, vr};
 
@@ -305,6 +305,8 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     /// パネルごとの LOD（[`Self::panel_lod`]）。tick ごとに前の値から決める。
     lods: Vec<u8>,
     desktop_panels: std::collections::HashMap<PanelId, desktop_panels::DesktopPanel>,
+    /// 文字のドラッグの表示を出している手（`desktop_panels::forward`）。
+    forward_shown: [bool; 2],
     /// 音声出力。テスト用のカーネルはデバイスを開かず（`audio::Engine::offline`）、テストが `render` で駆動する。
     pub audio: audio::Engine,
     /// 音声を再生・設定したパネルのスピーカー。
@@ -496,6 +498,7 @@ impl<B: VrBackend> Kernel<B> {
             frame: 0,
             lods: Vec::new(),
             desktop_panels: Default::default(),
+            forward_shown: [false; 2],
             audio: audio::Engine::offline(48_000, false),
             speakers: Default::default(),
             point_slots: Default::default(),

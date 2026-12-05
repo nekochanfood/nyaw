@@ -494,11 +494,16 @@ pub trait VrBackend {
     /// シーンのアプリ（ゲーム）への入力をブロック・解除する（ダッシュボード表示中）。ブロック可能なのは OpenVR のみ
     /// （SteamVR Input のアクションセットをオーバーレイの全体優先度で更新し、使用する入力を占有する）。他は何もしない。
     fn block_app_input(&mut self, _block: bool) {}
-    /// 実行中のゲーム（主アプリ）の候補のプロセス ID。OpenXR は、ランタイムが主アプリを知らせないので、ランタイムのライブラリを
-    /// 読み込んでいるプロセスから推定する（ほかのオーバーレイも含む。主アプリの名前が分かれば絞る）。呼び出し側が、
-    /// ウィンドウを持つものなどにさらに絞る。知る手段が無ければ空。
+    /// 実行中のシーンのアプリ（ゲーム）のプロセス ID。ゲームが無い場合と、ランタイムが知らせない場合は `None`
+    /// （知らせるのは OpenVR だけ。OpenXR と novr には知る手段が無い）。
+    fn scene_app(&mut self) -> Option<u32> {
+        None
+    }
+    /// 実行中のゲーム（主アプリ）の候補のプロセス ID。ランタイムが 1 つに決めて知らせる場合は [`Self::scene_app`] だけ。
+    /// OpenXR は知らせないので、ランタイムのライブラリを読み込んでいるプロセスから推定する（ほかのオーバーレイも含む。
+    /// 主アプリの名前が分かれば絞る）。呼び出し側が、ウィンドウを持つものなどにさらに絞る。
     fn scene_apps(&mut self) -> Vec<u32> {
-        Vec::new()
+        self.scene_app().into_iter().collect()
     }
     /// 両目に映る範囲（両目の視野の重なり）。ランタイムが提供しなければ `None`（呼び出し側は [`Fov::NARROW`] を想定する）。
     fn fov(&self) -> Option<Fov> {
@@ -591,6 +596,9 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     }
     fn block_app_input(&mut self, block: bool) {
         (**self).block_app_input(block)
+    }
+    fn scene_app(&mut self) -> Option<u32> {
+        (**self).scene_app()
     }
     fn scene_apps(&mut self) -> Vec<u32> {
         (**self).scene_apps()

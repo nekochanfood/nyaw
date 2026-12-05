@@ -1,4 +1,5 @@
-//! クリップボードの選択（data-device）。アプリのコピーと貼り付けを、ホストのクリップボードと結ぶ。
+//! クリップボードの選択（data-device）と、選択した文字（primary selection）。アプリのコピーと貼り付けは、ホストの
+//! クリップボードと結ぶ。選択した文字は、ゲームへのドラッグで読む（[`primary_selection`]）。
 
 use super::*;
 
@@ -13,6 +14,13 @@ impl SelectionHandler for State {
         source: Option<SelectionSource>,
         _seat: Seat<Self>,
     ) {
+        if target == SelectionTarget::Primary {
+            // 選択できるのはキーボードのフォーカスを持つアプリだけなので、そのウィンドウの選択として覚える。
+            self.primary_owner = match source {
+                Some(_) => self.shared.focused.load(Ordering::Acquire),
+                None => 0,
+            };
+        }
         if target != SelectionTarget::Clipboard || !self.host_clipboard {
             return;
         }
@@ -47,7 +55,28 @@ impl DataDeviceHandler for State {
     }
 }
 
-impl ClientDndGrabHandler for State {}
+impl PrimarySelectionHandler for State {
+    fn primary_selection_state(&self) -> &PrimarySelectionState {
+        &self.primary_selection
+    }
+}
+
+impl ClientDndGrabHandler for State {
+    fn started(
+        &mut self,
+        _source: Option<WlDataSource>,
+        icon: Option<WlSurface>,
+        _seat: Seat<Self>,
+    ) {
+        self.drag_surface = icon;
+        self.update_drag_icon();
+    }
+
+    fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {
+        self.drag_surface = None;
+        self.update_drag_icon();
+    }
+}
 impl ServerDndGrabHandler for State {
     fn send(&mut self, _mime_type: String, _fd: OwnedFd, _seat: Seat<Self>) {}
 }

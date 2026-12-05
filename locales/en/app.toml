@@ -137,6 +137,10 @@ pull = "Pull to detach"
 release = "Let go to attach"
 attach = "Bring close to attach"
 
+[forward]
+send = "Send to the game"
+cancel = "Let go to cancel"
+
 [hand]
 left = "Hold in left hand"
 right = "Hold in right hand"
