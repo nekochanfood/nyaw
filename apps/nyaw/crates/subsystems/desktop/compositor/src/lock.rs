@@ -51,7 +51,14 @@ impl State {
         let locked = focus
             .as_ref()
             .is_some_and(|(s, _)| pointer.current_focus().as_ref() == Some(s) && self.locked(s));
+        let mut delta = delta;
         if locked {
+            // ウィンドウの大きさが変わっても、アプリに伝えた位置との差を送る。
+            if let Some((surface, _, at)) = &self.positions.current
+                && let Some(told) = self.positions.locked.iter().find(|t| t.surface == *surface)
+            {
+                delta = *at - told.at;
+            }
             self.remember_locked();
         } else {
             pointer.motion(self, focus.clone(), motion);

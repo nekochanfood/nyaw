@@ -741,6 +741,24 @@ fn windows_are_managed_like_a_desktop() {
     point(0.5, 0.5);
     app.saw(seen, "relative -160 0");
     assert_eq!(relatives(&app, seen), ["relative -160 0"]);
+    // 固定中に大きさが変わっても、移動量はアプリに伝えた位置（画素）との差にする。
+    let resize = |width: u32, height: u32| {
+        let seen = app.events().len();
+        stream.resize(width, height).unwrap();
+        app.saw(seen, &format!("configure main {width} {height} true"));
+        wait("the resized frame", Duration::from_secs(5), || {
+            let (w, h, _) = next_frame(&stream, "a frame");
+            ((w, h) == (width, height)).then_some(())
+        });
+    };
+    resize(1280, 800);
+    let seen = app.events().len();
+    point(0.5, 0.5);
+    app.saw(seen, "relative 320 200");
+    resize(640, 400);
+    let seen = app.events().len();
+    point(0.5, 0.5);
+    app.saw(seen, "relative -320 -200");
     unlock();
 
     // 最小化: アプリが頼むと配信が最小化を伝えて止まる（nyaw がパネルをしまう）。配信を始め直すと、アプリに
