@@ -33,7 +33,15 @@ impl Overlay {
             q.parent.is_some_and(|p| p.slot.is_some()),
             parent.is_some_and(|p| p.slot.is_some()),
         );
+        let motion = if to_slot { Motion::Pop } else { Motion::Move };
+        // 手からダッシュボードへは、ポータルで移る（移動はしない）。
+        let from_hand = q.parent.is_none()
+            && q.attached
+                .as_ref()
+                .is_some_and(|(d, _)| matches!(d, Device::Controller(_)));
+        let portal = to_slot && !was_slot && from_hand && !held;
         let to = match (was_slot, to_slot) {
+            _ if portal => None,
             _ if held => None,
             (true, false) if parent.is_none() && !q.hidden => Some((
                 Some(q.pose * Pose::new(Vec3::Z * UNDOCK_PULL, Quat::IDENTITY)),
@@ -54,6 +62,21 @@ impl Overlay {
         } else {
             // 独立したら、今の位置がそのまま要望になる。
             q.lift = 0.0;
+        }
+        // 子は親のいる空間に入る。独立したら、取り付けた（手に持った）ままでなければ等倍の空間に戻る。
+        let space = match parent {
+            Some(p) => (!p.popover()).then(|| self.panels[p.panel].space),
+            None => self.panels[id].attached.is_none().then_some(1.0),
+        };
+        if let Some(space) = space {
+            self.set_space(vr, id, space, motion);
+        }
+        if portal {
+            self.start_portal(id);
+            // 演出が無ければ現れ始めを待たず、すぐ装着音を鳴らさせる（[`Self::step_portals`]）。
+            if !self.portals.contains_key(&id) {
+                self.dock_snaps.push((id, true));
+            }
         }
         self.cover(vr, id);
     }
@@ -139,7 +162,7 @@ impl Overlay {
                     // スタック子は配置先が出入りしてもジャンプせず追従する。フェードイン完了まではそのまま合わせる
                     // （再表示時に前の位置からスライドしてくるのを防止）。
                     self.panels[id].offset =
-                        if parent.stack && p.animated && !p.hidden && p.opacity >= 1.0 {
+                        if parent.stack && p.animates() && !p.hidden && p.opacity >= 1.0 {
                             let k = 1.0 - (-self.dt / STACK_FOLLOW).exp();
                             Pose::new(
                                 p.offset.position.lerp(to.position, k),
@@ -205,7 +228,7 @@ impl Overlay {
     /// `id` を現在位置から `to`（`None` なら毎 tick 算出のドック位置）へ `motion` で移動する（[`Glide`]）。非表示ならその場で移動。
     pub(crate) fn glide_to(&mut self, id: PanelId, to: Option<Pose>, motion: Motion) {
         let q = &mut self.panels[id];
-        if q.animated && q.surface.has_texture() && !q.hidden {
+        if q.animates() && q.surface.has_texture() && !q.hidden {
             let tween = Animation::new(0.0, 1.0, motion);
             let (from, last) = (q.pose, Instant::now());
             self.glides.insert(
@@ -261,7 +284,7 @@ impl Overlay {
             };
             let pointed = self.pointed(id) || self.panels[id].stay_awake;
             let o = &self.panels[owner];
-            let (opacity, dim) = (o.opacity, o.dim);
+            let (opacity, dim) = (o.opacity * o.portal_bar, o.dim);
             let up = o.pose.orientation * Vec3::Y;
             // キャプチャ中のパネルはシャドウマージンなし。マージンありとして内側に配置するとバーが描画に食い込む（face_margin）。
             // 角を掴んで大きさを変えている間は、代わりの板の下端に付ける。
@@ -283,7 +306,7 @@ impl Overlay {
                 // 固定（1）と距離に比例（0）の混ぜ具合。切り離し・はめ込みで一瞬で大きさが飛ばないように移す。
                 // 見えていないバーはその場で切り替える。
                 let to = if docked { 1.0 } else { 0.0 };
-                let animated = p.animated && p.surface.has_texture();
+                let animated = p.animates() && p.surface.has_texture();
                 let pinned = p.pinned.get_or_insert(Transition::rest(to));
                 pinned.go(to, Motion::Morph, now, animated);
                 let k = pinned.at(now).0;
@@ -300,7 +323,7 @@ impl Overlay {
             let to = if asleep { 0.0 } else { 1.0 };
             let woke = p.wake.target() != to && !asleep;
             let motion = if asleep { Motion::Fade } else { Motion::Enter };
-            p.wake.go(to, motion, now, p.animated);
+            p.wake.go(to, motion, now, p.animates());
             let (awake, _) = p.wake.at(now);
             // 出入りと暗転度は持ち主と同期（バーは close されても持ち主が消えきるまで残存する）。
             let faded = p.opacity != opacity
@@ -334,6 +357,7 @@ impl Overlay {
 }
 
 /// 親 `parent` の上端に立てる子 `id`（[`Parent::slot`]）の、親から見た姿勢。子のナビゲーションバーの分を空ける。
+/// 子の大きさは等倍の空間（はめる場所がある所）で数える。手に持ったまま掴んで運んでいる画面も、はめた後の中心になる。
 /// 隙間は UI スケール `scale` に合わせる。積む子（[`Parent::stack`]）は、ほかに立てた子があればその上端の上に置く。
 pub(crate) fn slot_offset_in(
     panels: &[Panel],
@@ -353,7 +377,7 @@ pub(crate) fn slot_offset_in(
         .find(|&&b| panels[b].nav_bar_of == Some(id))
         .map_or(0.0, |&b| panels[b].nav_bar_size.y);
     // 隙間も UI スケールに合わせ、組を相似に保つ。
-    let lift = SLOT_GAP * scale + bar + inner.size.y / 2.0 - face_margin(inner);
+    let lift = SLOT_GAP * scale + bar + (inner.size.y / 2.0 - face_margin(inner)) / inner.space;
     let below = inner.parent.filter(|p| p.stack).and_then(|_| {
         present.iter().copied().find(|&c| {
             let q = &panels[c];

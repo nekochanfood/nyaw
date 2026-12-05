@@ -374,7 +374,7 @@ impl Render for Settings {
                     // 選択したカテゴリの本体に戻る（現在のカテゴリでも、積まれた詳細画面をすべてポップする）。
                     if category != this.category {
                         let mut t = design::animation::Transition::rest(0.0);
-                        let animated = cx.has_global::<design::Motion>();
+                        let animated = design::drive::animated(cx);
                         let now = design::drive::now();
                         t.go(1.0, design::animation::Motion::Page, now, animated);
                         this.swap = Some((this.category, t));

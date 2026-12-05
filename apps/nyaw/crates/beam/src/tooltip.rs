@@ -173,7 +173,7 @@ impl Render for Tooltip {
             .and_then(|c| c.anchor.get(&self.hand))
             .copied()
             .unwrap_or_default();
-        let animated = cx.has_global::<design::Motion>();
+        let animated = design::drive::animated(cx);
         let max = super::TOOLTIP_PX.0 as f32;
         let now = Instant::now();
         let busy = self

@@ -3,6 +3,7 @@ import { animate, createTimeline } from "animejs";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
 import { isDocsPath } from "@/docs/path";
+import { handOffLanding } from "@/features/handoff";
 import { isLocale } from "@/i18n/config";
 import { useLoadingDone } from "@/layout/Loading";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -70,6 +71,21 @@ export function PageTransition({ children }: { children: ReactNode }) {
           if (el && !reducedMotion()) {
             // フェードアウトと同じ時間をかけて、ページの先頭へ滑らかに戻る。次のページは先頭から始まる
             scrollToTop(FADE_MS);
+            // ランディングページから機能ページへは、本文のカードを残したまま下の見出しとボタンだけを下へフェードし、
+            // 機能ページがカードをパネルに変えて引き継ぐ（features/handoff.ts）
+            if (
+              page(currentLocation.pathname) === "/" &&
+              page(nextLocation.pathname) === "/features"
+            ) {
+              const locale = nextLocation.pathname.split("/")[1];
+              // 移る先のページ（three.js を含む）も、フェードの間に読み込んでおき、移ってすぐ動き出せるようにする
+              const preload = { to: "/$locale/features", params: { locale } } as const;
+              await Promise.all([
+                handOffLanding(locale),
+                router.preloadRoute(preload).catch(() => {}),
+              ]);
+              return false;
+            }
             // 背景の丸は本文の外にあるので、本文と一緒に消す（移った先にはない）
             const bubbles = document.querySelector<HTMLElement>(".isolate .bubbles");
             if (bubbles) animate(bubbles, { opacity: 0, duration: FADE_MS, ease: "in(2)" });
@@ -88,7 +104,8 @@ export function PageTransition({ children }: { children: ReactNode }) {
     const isFirst = first.current;
     first.current = false;
     if (!isFirst) scrollToTop();
-    if (reducedMotion()) {
+    // 引き継いだページ（[data-handoff]）は、フェードせずに自分で出てくる
+    if (reducedMotion() || (!isFirst && el.querySelector("[data-handoff]"))) {
       finishProgress.current();
       return;
     }
@@ -108,17 +125,17 @@ export function PageTransition({ children }: { children: ReactNode }) {
   return (
     <>
       {/*
-        線の場所。左へずらした棒や先端の光は帯の内側の外へはみ出すが、線は帯の下の重なりにあるので、
-        はみ出した部分は帯に覆われる（styles.css の --layer-progress）
+        線の場所。左へずらした棒や先端の光は帯の内側の外へはみ出すので、横は線の場所で切る（機能ページは帯が上辺だけで、
+        左右を覆わない）。縦にはみ出す先端の光は、帯の下の重なりにあるので帯に覆われる（styles.css の --layer-progress）
       */}
       <div
         ref={lineRef}
         aria-hidden
-        className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) z-(--layer-progress) h-0.5 opacity-0"
+        className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) z-(--layer-progress) h-0.5 overflow-x-clip opacity-0"
       >
         <div
           ref={barRef}
-          className="relative h-full w-full rounded-full bg-ctp-blue text-ctp-blue"
+          className="relative h-full w-full rounded-full bg-progress text-progress"
           style={{ transform: "translateX(-100%)" }}
         >
           {/* 先端の光。線の色のぼかした帯を、棒の右端に重ねる */}

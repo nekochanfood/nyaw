@@ -23,6 +23,36 @@
     "close_menu": "メニューを閉じる",
     "home": "nyaw のホーム"
   },
+  "landing": {
+    "heading": "「あたりまえ」を再定義する。",
+    "what_is": "nyaw とは？"
+  },
+  "features": {
+    "heading": "これが nyaw です。",
+    "more": "機能を見る",
+    "mission_label": "Mission",
+    "mission_heading": "A free & open application, now and always.",
+    "mission_body": "nyaw はオープンソースのアプリケーションです。誰でも無料で使用でき、ソースコードを読んだり、ライセンスに従って改変や再配布をしたりすることもできます。",
+    "vision_label": "Vision",
+    "vision_heading": "Any environment, one application.",
+    "vision_body": "私たちが nyaw を開発する意味は、オペレーティングシステムやランタイム、ウィンドウマネージャーに制限されない自由なオーバーレイアプリケーションを提供し、快適な PCVR における環境の自由を推進することにあります。",
+    "platforms": "対応する環境",
+    "support_label": "Support",
+    "support_heading": "Help us create an application, usable and high-quality.",
+    "support_body": "nyaw は個人で開発しており、今後も開発を続けられるようにするには皆さんの支援が不可欠です。もし nyaw を使用して気に入っていただけたら、寄付による金銭的な支援や、不具合の報告、改善の提案、開発への参加などで支えていただけるとうれしいです。",
+    "support_more": "くわしく見る",
+    "highlights_heading": "こんな特徴があります。",
+    "highlights_prev": "前の特徴",
+    "highlights_next": "次の特徴",
+    "highlight_rust_title": "built with Rust",
+    "highlight_rust_body": "このアプリケーションは Rust で開発されており、高速な動作と高い安全性を備えています。",
+    "highlight_desktop_title": "your desktop, in VR",
+    "highlight_desktop_body": "デスクトップの画面を VR に映して、ヘッドセットを着けたまま、コントローラでアプリを操作できます。",
+    "highlight_wrist_title": "time on your wrist",
+    "highlight_wrist_body": "手首を見るだけで、ヘッドセットを着けたまま時刻を確認できます。文字盤のデザインや色は、好みに合わせて選べます。",
+    "highlight_title": "機能{n}の名前が入ります。",
+    "highlight_body": "ここには機能の説明が入ります。文章の長さや折り返しを確かめるための仮の文章です。"
+  },
   "footer": {
     "licence": "MPL-2.0 ライセンス",
     "issues": "問題を報告",

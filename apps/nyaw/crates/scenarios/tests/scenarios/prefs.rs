@@ -258,26 +258,33 @@ const TEXT_SLIDER: (&str, &str) = (
 );
 const UI_SLIDER: (&str, &str) = ("setting-ui-scale-slider", "setting-ui-scale-slider-handle");
 
-/// The accessibility category: a text sample on top, then three equal rows. Text size applies while dragging, UI scale
-/// only previews while dragging and applies on release, bold is a switch. None of them changes another.
+/// The accessibility category: a text sample on top, then four equal rows. Text size applies while dragging, UI scale
+/// only previews while dragging and applies on release, bold and reduce motion are switches. None of them changes another.
 #[gpui::test]
 fn accessibility_is_a_sample_then_text_size_ui_scale_and_bold(cx: &mut TestAppContext) {
     use kernel::{UI_SCALE_MAX, UI_SCALE_MIN};
     let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
     kit.click("settings-accessibility");
     assert_eq!(at(&mut kit), (Category::Accessibility, vec![]));
-    let [preview, sample, text, ui, bold] = [
+    let [preview, sample, text, ui, bold, motion] = [
         "a11y-preview",
         "a11y-sample",
         "setting-text-size",
         "setting-ui-scale",
         "setting-bold-text",
+        "setting-reduce-motion",
     ]
     .map(|s| kit.bounds(s));
     assert!(preview.bottom() <= text.top(), "the sample is on top");
     assert!(sample.top() >= preview.top() && sample.bottom() <= preview.bottom());
-    assert!(text.bottom() <= ui.top() && ui.bottom() <= bold.top());
-    assert_eq!((text.size, ui.size), (ui.size, bold.size), "equal rows");
+    assert!(
+        text.bottom() <= ui.top() && ui.bottom() <= bold.top() && bold.bottom() <= motion.top()
+    );
+    assert_eq!(
+        (text.size, ui.size, bold.size),
+        (ui.size, bold.size, motion.size),
+        "equal rows"
+    );
 
     // Text size: applies while the handle is held, snapped to the steps. The sample grows inside its box, and
     // neither the box nor the slider under the laser moves.
@@ -316,6 +323,21 @@ fn accessibility_is_a_sample_then_text_size_ui_scale_and_bold(cx: &mut TestAppCo
     );
     kit.click("setting-bold-text");
     assert!(!kit.app(|cx| preferences::get(cx)).bold_text);
+
+    // Reduce motion: a switch, off by default. It reaches both the components (GPUI) and the panels (kernel).
+    assert!(!kit.app(|cx| preferences::get(cx)).reduce_motion);
+    kit.click("setting-reduce-motion");
+    kit.step();
+    assert!(kit.app(|cx| preferences::get(cx)).reduce_motion);
+    assert!(design::drive::reduced());
+    assert!(
+        !kit.app(|cx| preferences::get(cx)).bold_text,
+        "the others stay"
+    );
+    kit.click("setting-reduce-motion");
+    kit.step();
+    assert!(!kit.app(|cx| preferences::get(cx)).reduce_motion);
+    assert!(!design::drive::reduced());
 
     // UI scale: the panel would move under the laser, so while the handle is held only the sample is zoomed to the
     // size it will have. Letting go applies it: the panel itself grows, and the sample is back at its own size.
@@ -356,7 +378,12 @@ fn accessibility_is_a_sample_then_text_size_ui_scale_and_bold(cx: &mut TestAppCo
         assert!((p.text_scale - want_text).abs() < 1e-5, "{text_at} {ui_at}");
         assert!((s.ui_scale - want_ui).abs() < 1e-5, "{text_at} {ui_at}");
         let content = kit.bounds("settings-content");
-        for row in ["setting-text-size", "setting-ui-scale", "setting-bold-text"] {
+        for row in [
+            "setting-text-size",
+            "setting-ui-scale",
+            "setting-bold-text",
+            "setting-reduce-motion",
+        ] {
             let b = kit.bounds(row);
             assert!(b.left() >= content.left() && b.right() <= content.right());
             assert_eq!(b.size, text.size, "{row}: {text_at} {ui_at}");
@@ -655,4 +682,27 @@ fn dashboard_dimming_applies_while_dragging(cx: &mut TestAppContext) {
         preferences::DASHBOARD_DISTANCE,
         "the placement stays"
     );
+}
+
+/// 動きを止めている間は、カテゴリの切り替えやスイッチの操作のような画面の変化が、描き直しを要求しない。
+/// 止めていなければ要求する（比較のため）。新しい動きが設定を迂回すると、このテストが失敗する。
+#[gpui::test]
+fn reduced_motion_makes_screen_changes_ask_for_no_redraws(cx: &mut TestAppContext) {
+    fn asked(reduced: bool, cx: &mut TestAppContext) -> u32 {
+        let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+        kit.app(|cx| {
+            cx.set_global(design::Motion::default());
+            preferences::set(preferences::Preference::ReduceMotion(reduced), cx);
+        });
+        kit.step();
+        kit.click("settings-accessibility");
+        kit.click("setting-bold-text");
+        kit.click("settings-display");
+        kit.app(|cx| cx.global::<design::Motion>().asked)
+    }
+    assert!(
+        asked(false, cx) > 0,
+        "止めていなければ、動きが描き直しを要求する"
+    );
+    assert_eq!(asked(true, cx), 0);
 }

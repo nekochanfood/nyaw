@@ -110,6 +110,46 @@ jobs:
       # --locked: Cargo.lock の更新漏れを失敗にする
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
+  # 撮影の studio（開発専用）のライブラリ（台本、パネルの見分け、目から見た絵、画像）のテストと、行のカバレッジの下限。
+  # nyaw を起動するコマンド（app フィーチャー）は含めず、nyaw をビルドしない。動画と WebP の読み書きを確かめるため ffmpeg を入れる
+  studio:
+    needs: changes
+    timeout-minutes: 20
+    if: >-
+      needs.changes.outputs.nyaw == 'true' &&
+      (github.event_name != 'pull_request' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true'))
+    runs-on: ubuntu-latest
+    env:
+      CARGO_LLVM_COV_VERSION: 0.9.2
+      # 下回ったら失敗にする行のカバレッジ（%）
+      STUDIO_MIN_LINES: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: llvm-tools-preview
+      - run: rustup toolchain uninstall stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/nyaw
+          prefix-key: v0-studio
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # coverage.yml と同じ版と検証
+      - name: Install cargo-llvm-cov
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz
+          curl -fsSL --retry 3 -o "$archive"             "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v$CARGO_LLVM_COV_VERSION/$archive"
+          echo "8d863ab2df1fb53d4f41052b3fa4627ac003d00c46a6388ce037d17472c504ef  $archive" | sha256sum --check --quiet
+          tar -xzf "$archive"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: cargo llvm-cov --locked -p studio --no-default-features --lib --summary-only --fail-under-lines "$STUDIO_MIN_LINES"
+
   test:
     needs: changes
     timeout-minutes: 60
@@ -135,7 +175,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES mesa-vulkan-drivers dbus
+          sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES mesa-vulkan-drivers dbus xvfb
           install -d -m 700 "$RUNNER_TEMP/xdg-runtime"
           echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg-runtime" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@master
@@ -158,6 +198,28 @@ jobs:
         env:
           NYAW_PHONON: ${{ format(runner.os == 'Windows' && '{0}\apps\nyaw\target\debug\phonon.dll' || '{0}/apps/nyaw/target/debug/libphonon.so', github.workspace) }}
         run: env -u NYAW_SKIP_PHONON cargo test --locked -p audio -- --ignored steam_audio
+        shell: bash
+      # 実際の描画を、lavapipe（上の mesa-vulkan-drivers）で確かめる（Linux のみ）。画面の配信の画像（共有メモリと
+      # DMA-BUF）の取り込みと、パネルの描画（ui/tests/gpu のうち、表示サーバーなしで通るケース）。
+      # site は Windows 専用のため含めない。上のテストが失敗しても実行する
+      - name: Test GPU rendering
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          cargo test --locked -p vr --lib -- --ignored import
+          cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod test_panels tutorial
+        shell: bash
+      # novr の GPU 描画（minifb のウィンドウが要る）を、Xvfb と lavapipe で確かめる（Linux のみ）。上のテストが失敗しても実行する
+      - name: Test novr GPU
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: xvfb-run -a cargo test --locked -p vr --lib -- --ignored hidden_panel
+        shell: bash
+      # X11 の画面の取り込みと XTest の入力注入を、Xvfb（表示を持たない X サーバー）で確かめる（Linux のみ）。
+      # 上のテストが失敗しても実行する
+      - name: Test X11 capture
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        env:
+          NYAW_X11_SERVER: xvfb
+        run: cargo test --locked -p desktop --test linux_capture -- --ignored --test-threads=1 x11_
         shell: bash
       # GPUI（vendor/gpui）とパネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに
       # 含まれないため個別に実行する（apps/nyaw/AGENT.md の「vendor のテスト」）。上のテストが失敗しても実行する

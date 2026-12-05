@@ -15,7 +15,7 @@ use kernel::Hand;
 pub use kernel::subsystems::input::{Control, Controller, Model};
 
 /// 画像の一辺（px）。ボタンの座標はこの大きさの画像の上の値。
-pub const IMAGE_PX: f32 = 2048.0;
+pub const IMAGE_PX: f32 = 1024.0;
 
 /// ボタン 1 つ（`assets/renders/buttons/<手>/<名前>.json` の `buttons`）。座標は画像の px。
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
@@ -277,7 +277,7 @@ const RING_W: f32 = 3.0;
 /// 小さく写るボタンでも、円の内側に収める最小の半径（表示の px）。
 const RING_MIN: f32 = 7.0;
 /// 握り全体のような大きな部品でも画像を覆わないよう、ボタンの半径をこれ（画像の px）で打ち切る。
-const RING_MAX: f32 = 220.0;
+const RING_MAX: f32 = 110.0;
 
 /// 円 1 つ（表示の px。部品が見えないときは無い）。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -617,6 +617,14 @@ const RIPPLE_W: f32 = 5.0;
 /// 登場: 待つ時間（秒。ページの遷移を待つ）、下から上がってくる時間（秒）と距離（枠の高さに対する割合）。
 const ENTER_DELAY: f32 = 0.15;
 const ENTER: f32 = 0.6;
+
+/// 動きを止めている間は 0 になる、待つ時間と上がってくる時間（秒）。
+fn enter_delay() -> f32 {
+    design::animation::scaled((ENTER_DELAY * 1000.0) as u64) as f32 / 1000.0
+}
+fn enter_len() -> f32 {
+    design::animation::scaled((ENTER * 1000.0) as u64) as f32 / 1000.0
+}
 const ENTER_RISE: f32 = 0.12;
 
 /// 時刻 `t`（秒）が、周期の中で波紋の出ていない合間なら、次の周期の波紋が始まるまでの秒。
@@ -651,7 +659,8 @@ pub fn double_tap(t: f32) -> [(f32, f32); 2] {
 
 /// 登場の進み具合（0〜1）。`elapsed` は [`Zoom::enter`] からの秒。待ってから減速しつつ上がる（`Motion::Enter`）。
 pub fn entrance(elapsed: f32) -> f32 {
-    Motion::Enter.ease(((elapsed - ENTER_DELAY) / ENTER).clamp(0.0, 1.0))
+    let rise = Duration::from_secs_f32((elapsed - enter_delay()).max(0.0));
+    Motion::Enter.ease(design::animation::progress(rise, (ENTER * 1000.0) as u64).clamp(0.0, 1.0))
 }
 
 /// コントローラを寄って映し、部品 `parts` をダブルタップの波紋（2 つずつ、押すと沈み、離すと広がって消える）で示す。
@@ -728,14 +737,16 @@ impl RenderOnce for Zoom {
         let (shown, t) = match self.enter {
             Some(at) => {
                 let elapsed = now.saturating_duration_since(at).as_secs_f32();
-                (entrance(elapsed), elapsed - ENTER_DELAY - ENTER)
+                (entrance(elapsed), elapsed - enter_delay() - enter_len())
             }
             None => (
                 1.0,
                 now.duration_since(*EPOCH.get_or_init(|| now)).as_secs_f32(),
             ),
         };
-        let ripples = double_tap(t).map(|(g, a)| (g, if t < 0.0 { 0.0 } else { a }));
+        // 動きを止めている間は、波紋は出さない。
+        let still = design::animation::reduced();
+        let ripples = double_tap(t).map(|(g, a)| (g, if t < 0.0 || still { 0.0 } else { a }));
         let found: Vec<Part> = self
             .parts
             .iter()
@@ -745,7 +756,7 @@ impl RenderOnce for Zoom {
         // 登場の間は毎フレーム、波紋は装飾の頻度で描き、波紋の出ない合間は次の波紋まで描かない。
         if shown < 1.0 {
             design::drive::keep_drawing(window, cx);
-        } else if !found.is_empty() {
+        } else if !found.is_empty() && !still {
             match rest(t) {
                 Some(rest) => {
                     design::drive::draw_at(now + Duration::from_secs_f32(rest), window, cx)
@@ -1035,6 +1046,14 @@ mod tests {
     }
 
     /// 登場: 少し待ってから、減速しつつ現れきる。
+    /// 動きを止めている間は、待たずに上がりきった状態から始まり、波紋もすぐに始まる。
+    #[test]
+    fn reduced_motion_enters_at_once() {
+        design::animation::set_reduced(true);
+        assert_eq!(entrance(0.0), 1.0);
+        assert_eq!((enter_delay(), enter_len()), (0.0, 0.0));
+    }
+
     #[test]
     fn entrance_waits_then_eases_in() {
         assert_eq!(entrance(0.0), 0.0);

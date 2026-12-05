@@ -13,7 +13,7 @@ const CLEAR_STAGGER: Duration = Duration::from_millis(60);
 const CLEAR_SPAN: Duration = Duration::from_millis(600);
 
 fn clear_stagger(count: usize) -> Duration {
-    CLEAR_STAGGER.min(CLEAR_SPAN / count.max(1) as u32)
+    design::animation::scaled_duration(CLEAR_STAGGER.min(CLEAR_SPAN / count.max(1) as u32))
 }
 
 /// 時刻・日付と見出しの、背景余白からさらに下げる幅（パネル角に近づきすぎないようにする）。
@@ -105,7 +105,7 @@ impl Screen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let now = chrono::Local::now();
+        let now = i18n::now();
         let tick = design::drive::now();
         // スワイプで完全に折り畳まれた通知は OS 通知センターから削除する（一覧から除去されるまで非表示）。
         for id in self.swipes.take_gone(tick) {
@@ -290,7 +290,7 @@ impl Screen {
         };
         let expand = self
             .expanding
-            .look(id, expanded, now, cx.has_global::<design::Motion>());
+            .look(id, expanded, now, design::drive::animated(cx));
         let open = expand
             .open
             .then(|| self.open_app_button(theme, n, cx))
@@ -298,7 +298,7 @@ impl Screen {
         let note = n.clone();
         let detail = Detail {
             expand,
-            stamp: Some(stamp(cx, n.arrived, chrono::Local::now())),
+            stamp: Some(stamp(cx, n.arrived, i18n::now())),
             extra: open.into_iter().collect(),
         };
         let card = ui::notification::card(

@@ -292,6 +292,7 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     if app_changed {
         cx.default_global::<PanelControl>().app_revision += 1;
     }
+    kernel.set_reduced_motion(shell(cx).reduced_motion(cx));
     changed || app_changed
 }
 

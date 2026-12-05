@@ -5107,6 +5107,7 @@ dependencies = [
 name = "requests"
 version = "2026.0.5-dev.0"
 dependencies = [
+ "animation",
  "gpui",
  "image",
 ]
@@ -5298,6 +5299,7 @@ version = "2026.0.5-dev.0"
 dependencies = [
  "beam",
  "dashboard",
+ "design",
  "gpui",
  "guide",
  "identity",
@@ -5832,6 +5834,30 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "studio"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "beam",
+ "dashboard",
+ "design",
+ "glam",
+ "gpui",
+ "gpui_windows",
+ "i18n",
+ "kernel",
+ "logger",
+ "png 0.18.1",
+ "preferences",
+ "serde",
+ "settings",
+ "setup",
+ "testing",
+ "toml 0.9.12+spec-1.1.0",
+ "ui",
+ "wrist",
 ]
 
 [[package]]
@@ -6399,13 +6425,11 @@ dependencies = [
  "design",
  "gpui",
  "gpui_platform",
- "gpui_windows",
  "guide",
  "i18n",
  "kernel",
  "logger",
  "panels",
- "png 0.18.1",
  "preferences",
  "profiler",
  "settings",

@@ -8,6 +8,7 @@ import { Header } from "@/layout/Header";
 import { PageTransition } from "@/layout/PageTransition";
 import { useSmoothScroll } from "@/motion/useSmoothScroll";
 import { TooltipProvider } from "@/ui/Popup";
+import { cx } from "@/ui/variants";
 
 /** ヘッダー、本文のカード、フッターを並べる、ページ共通の枠 */
 export function SiteLayout({ children }: { children: ReactNode }) {
@@ -19,8 +20,12 @@ export function SiteLayout({ children }: { children: ReactNode }) {
     select: (s) => s.matches.some((m) => m.routeId === "/$locale/docs/$" && m.status === "success"),
   });
   const Main = docsPage ? "div" : "main";
-  // 背景の丸は、ランディングページの本文の後ろにだけ出す
+  // ブランディングページ（ランディングページ）だけ、本文のカードにブランドのテーマを当て、後ろに丸を出す
   const landing = useBubblesPage();
+  // 機能ページは、本文のカードを帯と同じ色にして、帯の内側と外側を一続きに見せる
+  const features = useRouterState({
+    select: (s) => s.matches.some((m) => m.routeId === "/$locale/features"),
+  });
   // ページを移っても <html> は描き直されないので、言語を切り替えたら合わせる
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -36,11 +41,23 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       {/* ヘッダーは上辺の帯に載せる。本文のカードの外に置き、フッターと同じく帯の色の上に並ぶ */}
       <Header />
       {/*
-        帯の内側に載る本文のカード。下端だけを丸め、その先の帯の色にフッターが続く。上端の角は、画面に固定した
+        帯の内側に載る本文のカード。幅は frame-x が決め（高さから 3:2 を作れるときは 3:2、幅が足りないときは画面の幅いっぱい）、
+        高さは帯の内側の高さを下限にして、中身が収まらないときは縦に伸びる。下端だけを丸め、その先の帯の色にフッターが続く。
+        上端の角は、画面に固定した
         帯（__root）が丸める。clip は hidden と違いスクロールの箱を作らないので、中の sticky が効いたまま角で切り取れる。
-        角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする
+        角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする。機能ページは地が帯と同じ色で角が見えないので、横は
+        切らない（特徴のカルーセルを画面の左右の端まで広げる）
       */}
-      <div className="frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]">
+      <div
+        data-card
+        data-features={features ? "" : undefined}
+        data-brand={landing ? "" : undefined}
+        className={cx(
+          "frame-x relative isolate flex min-h-(--frame-height) flex-col rounded-b-(--frame-radius-base) [corner-shape:round]",
+          features ? "bg-frame overflow-y-clip" : "bg-card overflow-clip",
+          landing && "brand-wipe",
+        )}
+      >
         {landing && <Bubbles />}
         <Main id="main" className="flex grow flex-col">
           <PageTransition>{children}</PageTransition>

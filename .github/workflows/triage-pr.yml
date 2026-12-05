@@ -1,0 +1,16 @@
+name: Triage PR
+
+# PR の作成と更新を triage.yml に伝える。triage.yml はこのワークフローの完了（workflow_run）で起動する。
+# このワークフローは PR 側の内容で実行されるため、権限を与えず、ラベルも操作しない
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: "true"

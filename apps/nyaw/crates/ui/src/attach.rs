@@ -130,6 +130,7 @@ impl Render for NavMenu {
                 command(panel, PanelCommand::Close, cx);
             })
         });
+        let from_hand = self.hand.is_some();
         let docking = self.docked.map(|inside| {
             let (id, glyph, key) = if inside {
                 ("nav-undock", &icons::ARROW_SQUARE_OUT, "dock.undock")
@@ -142,7 +143,10 @@ impl Render for NavMenu {
                 } else {
                     dock(owner, cx)
                 }
-                dock_sound(owner, !inside, cx);
+                // 手から装着するときは、ダッシュボードの上に現れ始める瞬間にオーバーレイが知らせる（[`Shell::dock_snapped`]）。
+                if inside || !from_hand {
+                    dock_sound(owner, !inside, cx);
+                }
                 command(panel, PanelCommand::Close, cx);
             })
         });

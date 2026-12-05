@@ -41,6 +41,23 @@ test("ページのハイドレーションが再生より遅れても、イン�
   await page.evaluate(() => (window as unknown as { releaseScheduler(): void }).releaseScheduler());
 
   await expect(page.locator("[data-page] [data-intro-ready] .intro-hit.tail")).toBeAttached();
-  await expect(page.locator("#loading-screen")).toBeHidden();
+  // イントロの残りを待つ。描画の遅い環境（ヘッドレスの WebKit）では、並列で流すと標準の期限を超える
+  await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });
   assertNoErrors();
+});
+
+test("別のページからランディングページへ移ったときは、塗り替えを見せず、はじめからブランドの色にする", async ({
+  page,
+}) => {
+  await page.goto("/en/docs");
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+  const root = page.locator("html");
+  // ヘッダーの登場が終わる前は押しても受け付けないので、移るまで押し直す
+  await expect(async () => {
+    await page.getByRole("banner").locator('a[href="/en"]').first().click({ timeout: 2000 });
+    await expect(page).toHaveURL(/\/en\/?$/, { timeout: 1000 });
+  }).toPass();
+  // 再生の始めから、地の色はブランドの色で、塗り替えは進めない
+  await expect(root).toHaveAttribute("data-brand-in", "");
+  await expect(root).not.toHaveAttribute("data-brand-wiping", "");
 });

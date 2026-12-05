@@ -20,6 +20,12 @@ pub trait Shell: 'static {
         false
     }
 
+    /// 画面の動きを止めるか（全体設定）。真の間、カーネルは全パネルのイン・アウトなどの動きをやめる。
+    fn reduced_motion(&self, cx: &App) -> bool {
+        let _ = cx;
+        false
+    }
+
     /// ツールチップを表示するか。
     fn tooltips_shown(&self, cx: &App) -> bool {
         let _ = cx;

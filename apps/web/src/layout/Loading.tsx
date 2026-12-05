@@ -1,7 +1,7 @@
 import { animate } from "animejs";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 
-import { LoadingBubbles } from "@/bubbles/Bubbles";
+import { LoadingBubbles, useBubblesPage } from "@/bubbles/Bubbles";
 import { enterBubbles } from "@/bubbles/intro";
 import {
   adoptIntroLogo,
@@ -9,6 +9,7 @@ import {
   introSlotElement,
   loadIntroLogo,
 } from "@/layout/IntroLogo";
+import { createGhosts } from "@/layout/introGhosts";
 import { shapeTo, slide } from "@/layout/loadingTransition";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -27,8 +28,9 @@ const SLOT_LIMIT_MS = 5000;
 
 /**
  * 読み込み画面を進める。ランディングページ（イントロの置き場所があるページ）では、HTML を読み終えた時点
- * （DOMContentLoaded）で、スピナーをフルロゴのイントロに替えて再生する。ロゴの斜めの帯が動き出したら、読み込み画面に
- * 描いた背景の丸のイントロも始める。背景は、ロゴの再生と丸のイントロの両方が終わるまで残す。
+ * （DOMContentLoaded）で、スピナーをフルロゴのイントロに替えて再生する。ロゴの斜めの帯が動き出したら、読み込み画面の地の色を
+ * 外枠と同じ色から、中央から広がる丸でブランドの色に塗り替える（layout/brandWipe.ts）。丸のイントロは、塗り替えの後に始まる。
+ * 背景は、ロゴの再生と丸のイントロの両方が終わるまで残す。
  * 画像やフォントの読み込みは待たない。
  *
  * 両方が終わったら、再生したロゴをそのまま置き場所へ滑らかに移しながら、読み込み画面を画面全体から本文のカードの
@@ -105,16 +107,31 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       release();
       // 背景は透かさず、ロゴが移るのと同じ動きで、読み込み画面を画面全体から本文のカードの形へ変える
       const card = document.getElementById("main")?.parentElement;
+      // 下の見出しとボタンは、本文のカードの形に縮む間も見えるよう、写しを読み込み画面の上に出す（introGhosts.ts）
+      const ghosts = createGhosts(screen, logo.node);
       await slide(
         logo.node,
         target,
         () => cancelled,
-        (k) => card && shapeTo(screen, card, k),
+        (k, elapsed) => {
+          if (card) shapeTo(screen, card, k);
+          ghosts?.update(elapsed);
+        },
       );
       // 再生中にほかのページへ移って戻ったときは、丸がやり直しを待っている
       enterBubbles();
+      // 置き場所へ移したロゴが描かれるまでの 1 フレームは、ロゴが消える。移す間は、同じ位置の写しを読み込み画面に残し、
+      // 下で本物が描かれてから画面を消す。写しも、描かれてから本物と入れ替える
+      const cover = logo.node.cloneNode(true) as HTMLElement;
+      screen.append(cover);
+      await frames(2);
       if (!adoptIntroLogo(logo)) logo.destroy();
+      await frames(2);
+      // 写し（introGhosts.ts）は、画面を消すのと同じフレームで外す。先に外すと、見出しとボタンが消える
+      if (cancelled) ghosts?.destroy();
+      else ghosts?.finish();
       hide();
+      cover.remove();
       setIntro(false);
     };
 
@@ -131,6 +148,11 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   return <LoadingContext.Provider value={{ done, intro }}>{children}</LoadingContext.Provider>;
+}
+
+/** 画面を count 回更新するまで待つ */
+async function frames(count: number) {
+  for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
 }
 
 /**
@@ -155,26 +177,29 @@ function waitIntroSlot(cancelled: () => boolean) {
 
 /*
   CSS を読み込む前から描けるよう、読み込み画面の見た目はここに直接書く。色は styles.css の役割（--card など）が
-  読み込まれていればそれを、まだなら Catppuccin の値（ライトは Latte、ダークは Frappé）を直接使う。
+  読み込まれていればそれを、まだなら標準のテーマの値を直接使う。
   ダークは保存したテーマか OS の設定で決まる。スピナーの指定は直下の SVG に限る（読み込み画面に置くイントロの SVG に
   当てると、回転してしまう）。
 */
 const STYLE = `
-#loading-screen{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:var(--card,#eff1f5)}
-#loading-screen>svg circle{stroke:var(--neutral-border,#9ca0b0)}
-#loading-screen>svg circle+circle{stroke:var(--neutral-text,#4c4f69)}
+#loading-screen{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background-color:var(--card,oklch(0.9551 0 0))}
+#loading-screen>svg circle{stroke:var(--neutral-border-subtle,oklch(0.8853 0 0))}
+#loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.5558 0.1622 252.19))}
 #loading-screen>svg{animation:loading-spin .8s linear infinite}
 @keyframes loading-spin{to{transform:rotate(360deg)}}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #loading-screen{background:var(--card,#303446)}:root:not([data-theme=light]) #loading-screen>svg circle{stroke:var(--neutral-border,#737994)}:root:not([data-theme=light]) #loading-screen>svg circle+circle{stroke:var(--neutral-text,#c6d0f5)}}
-:root[data-theme=dark] #loading-screen{background:var(--card,#303446)}
-:root[data-theme=dark] #loading-screen>svg circle{stroke:var(--neutral-border,#737994)}
-:root[data-theme=dark] #loading-screen>svg circle+circle{stroke:var(--neutral-text,#c6d0f5)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #loading-screen{background-color:var(--card,oklch(0.285 0 0))}:root:not([data-theme=light]) #loading-screen>svg circle{stroke:var(--neutral-border-subtle,oklch(0.3743 0 0))}:root:not([data-theme=light]) #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.6884 0.1693 251.4))}}
+:root[data-theme=dark] #loading-screen{background-color:var(--card,oklch(0.285 0 0))}
+:root[data-theme=dark] #loading-screen>svg circle{stroke:var(--neutral-border-subtle,oklch(0.3743 0 0))}
+:root[data-theme=dark] #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.6884 0.1693 251.4))}
 @media (prefers-reduced-motion:reduce){#loading-screen>svg{animation-duration:2.4s}}
 #loading-screen .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 `;
 
 /** アクセスした直後に、ページの上に重ねる読み込み画面。ランディングページでは、読み込みを終えると中央でフルロゴのイントロを再生する */
 export function LoadingScreen() {
+  // ランディングページでは、地の色もカードと同じ塗り替えをする（styles.css の .brand-wipe）。
+  // ほかのページは、本文のカードと同じ標準の色
+  const landing = useBubblesPage();
   return (
     <>
       <style>{STYLE}</style>
@@ -184,7 +209,7 @@ export function LoadingScreen() {
           {"#loading-screen{display:none}[data-intro-static]{visibility:visible!important}"}
         </style>
       </noscript>
-      <output id="loading-screen" aria-busy="true">
+      <output id="loading-screen" aria-busy="true" className={landing ? "brand-wipe" : undefined}>
         <svg aria-hidden width="48" height="48" viewBox="0 0 50 50">
           <circle cx="25" cy="25" r="20" fill="none" strokeWidth="6" />
           <circle

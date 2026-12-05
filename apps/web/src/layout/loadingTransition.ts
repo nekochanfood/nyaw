@@ -4,11 +4,11 @@
 */
 
 /** ロゴが置き場所へ移る時間（ms） */
-const SLIDE_MS = 800;
+export const SLIDE_MS = 800;
 /** 移り終えてから、ページのフェードインが終わるのを待つ上限（ms） */
 const SETTLE_LIMIT_MS = 2000;
 
-const easeInOutCubic = (u: number) => (u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2);
+export const easeInOutCubic = (u: number) => (u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2);
 
 /**
  * node を、今の位置から target の位置と大きさへ滑らかに移す。target はページのフェードインで動くので、毎フレーム測り直して追う。
@@ -20,8 +20,8 @@ export function slide(
   node: HTMLElement,
   target: HTMLElement,
   cancelled: () => boolean,
-  /** 移動の進み具合（0〜1）を毎フレーム受け取る */
-  onProgress: (k: number) => void,
+  /** 移動の進み具合（0〜1）と、動き出してからの時間（ms）を毎フレーム受け取る */
+  onProgress: (k: number, elapsed: number) => void,
 ) {
   const from = node.getBoundingClientRect();
   const page = target.closest<HTMLElement>("[data-page]");
@@ -44,8 +44,8 @@ export function slide(
       const sx = 1 + (to.width / from.width - 1) * k;
       const sy = 1 + (to.height / from.height - 1) * k;
       node.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
-      onProgress(k);
       const elapsed = now - begin;
+      onProgress(k, elapsed);
       const settled = elapsed >= SLIDE_MS && (!page || getComputedStyle(page).opacity === "1");
       if (cancelled() || settled || elapsed >= SLIDE_MS + SETTLE_LIMIT_MS) resolve();
       else requestAnimationFrame(tick);
@@ -54,17 +54,50 @@ export function slide(
   });
 }
 
+/** 角の丸みを描く 4 枚。上下の端、左右の端と、拡大縮小の起点（画面の端の側の角） */
+const CORNERS = [
+  ["top", "left", "0 0", "100% 100%"],
+  ["top", "right", "100% 0", "0 100%"],
+  ["bottom", "right", "100% 100%", "0 0"],
+  ["bottom", "left", "0 100%", "100% 0"],
+] as const;
+
 /**
  * 読み込み画面の形を、画面全体（k が 0）から本文のカードの形（1）へ近づける。切り抜くだけなので、中の丸は動かない。
  * k が 1 になると、下のページと同じ見た目になる。
- * clip-path はスーパーエリプスの角を描けないので、対応するブラウザでは、対角線上の位置が合う半径にする
+ * 切り抜きは角丸なしの矩形にし、角の丸みは、外枠の色の小さな 4 枚を角に重ねて描く。角丸の切り抜き（clip-path の round）は、
+ * 中に独立した描画の層があると毎フレーム描き直すマスクが要り、Android ではそれが間に合わないフレームで読み込み画面が丸ごと
+ * 消えて点滅する。
+ * 角はスーパーエリプスで描けないので、対応するブラウザでは、対角線上の位置が合う半径にする
  */
 export function shapeTo(screen: HTMLElement, card: Element, k: number) {
   const to = card.getBoundingClientRect();
   const radius = CSS.supports("corner-shape", "superellipse(1.4)") ? 28 : 24;
-  // 上、右、下、左の順に、画面の端からカードの端までの長さ
-  const insets = [to.top, screen.clientWidth - to.right, screen.clientHeight - to.bottom, to.left]
-    .map((length) => `${Math.max(length, 0) * k}px`)
-    .join(" ");
-  screen.style.clipPath = `inset(${insets} round ${radius * k}px)`;
+  // 画面の端からカードの端までの長さ
+  const inset = (length: number) => `${Math.max(length, 0) * k}px`;
+  const insets = {
+    top: inset(to.top),
+    right: inset(screen.clientWidth - to.right),
+    bottom: inset(screen.clientHeight - to.bottom),
+    left: inset(to.left),
+  };
+  screen.style.clipPath = `inset(${insets.top} ${insets.right} ${insets.bottom} ${insets.left})`;
+  CORNERS.forEach(([y, x, origin, center], i) => {
+    let corner = screen.querySelector<HTMLElement>(`:scope > [data-corner="${i}"]`);
+    if (!corner) {
+      corner = document.createElement("div");
+      corner.dataset.corner = `${i}`;
+      Object.assign(corner.style, {
+        position: "absolute",
+        width: `${radius}px`,
+        height: `${radius}px`,
+        transformOrigin: origin,
+        background: `radial-gradient(circle at ${center}, transparent ${radius - 0.5}px, var(--frame) ${radius}px)`,
+      });
+      screen.append(corner);
+    }
+    corner.style[y] = insets[y];
+    corner.style[x] = insets[x];
+    corner.style.transform = `scale(${k})`;
+  });
 }

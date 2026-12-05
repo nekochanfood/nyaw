@@ -74,7 +74,7 @@ pub(crate) fn fixed_clock(width: gpui::Pixels) -> Div {
         .flex()
         .justify_center()
         .font_weight(FontWeight::BOLD)
-        .child(chrono::Local::now().format("%H:%M").to_string())
+        .child(i18n::now().format("%H:%M").to_string())
 }
 
 /// 再生位置・長さを `分:秒` 形式で返す（1 時間以上の場合は `時:分:秒`）。

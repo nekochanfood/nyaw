@@ -6,15 +6,16 @@
 
 mod bubbles;
 mod intro;
+mod wipe;
 
 use std::{cell::Cell, rc::Rc};
 
 use design::animation::{Motion as Ease, Transition};
 use design::components::{self, Button, Reveal, Variant, WIZARD_CONTENT, WIZARD_MARGIN, Wizard};
-use design::{Icon, Mode, Motion, Theme, drive, font_size, icons, spacing};
+use design::{Icon, Mode, Theme, drive, font_size, icons, spacing};
 use gpui::{
     App, ClickEvent, Context, Div, Entity, FontWeight, IntoElement, MouseDownEvent, Render,
-    SharedString, Window, canvas, div, prelude::*, px,
+    SharedString, Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, rgba,
 };
 use guide::{Control, Controller, Model};
 use kernel::vr::{Pose, Quat, Vec2, Vec3};
@@ -128,6 +129,7 @@ pub struct SetupWizard {
     /// 最初の画面のイントロ。
     intro: Intro,
     /// 画面のテーマの、ブランド化されたテーマの割合（1 で全部）。最初の画面から始めるので、はじめから 1。
+    /// 最初の画面では、これにイントロの進み（[`Stage::brand`]）を掛ける。
     brand: Transition,
     /// ロゴの置き場所の中心から、画面の中央までの下向きの距離（直前の描画で測った値）。
     logo_drop: Rc<Cell<f32>>,
@@ -412,15 +414,45 @@ fn page(
                         .max(logo_drop.get() * (1.0 - stage.settle)),
                 },
             );
+            // 地の色は、通常のテーマのカードの色から、中央から広がる丸でブランドの色へ塗り替わる。丸はブランドの色の側にだけ見せる
+            let (from, to) = (Theme::current(cx).card, theme.background);
             div()
                 .relative()
                 .size_full()
+                .child(wipe::Wipe {
+                    from,
+                    to,
+                    progress: stage.brand,
+                    veil: false,
+                })
                 .child(bubbles::Bubbles {
                     color: theme.neutral_border,
                     start: stage.bubbles,
                     interactive: !stage.hidden,
                     logo,
                 })
+                .child(wipe::Wipe {
+                    from,
+                    to,
+                    progress: stage.brand,
+                    veil: true,
+                })
+                // 下の帯（電源、言語の選択、「次へ」）の後ろは、丸と色が紛れるので、パネルの地の色へ溶かして丸を弱める
+                .child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .w_full()
+                        .h(px(WIZARD_MARGIN * 2.0 + components::BUTTON_HEIGHT))
+                        // 塗り替えが四隅に届くころに現れる（地が塗り替わる前に、ブランドの色の帯が見えないように）
+                        .opacity(((stage.brand - 0.9) * 10.0).clamp(0.0, 1.0))
+                        .bg(linear_gradient(
+                            0.0,
+                            linear_color_stop(rgba(to), 0.0),
+                            linear_color_stop(rgba(to & !0xff), 1.0),
+                        )),
+                )
                 .child(welcome)
                 // 隠している要素は見えなくても押せるので、現れ始めるまで画面を覆う
                 .when(stage.hidden, |d| {
@@ -675,16 +707,19 @@ impl SetupWizard {
     /// この描画の見た目を決め、動いていれば描き直しを頼む。
     fn look(&mut self, window: &mut Window, cx: &mut App) -> Look {
         let now = drive::now();
-        let animated = cx.has_global::<Motion>();
+        let animated = drive::animated(cx);
         // 最初の画面はブランド化されたテーマ、ほかの画面は通常のテーマ。画面を移るときは、色を滑らかに混ぜる
         let branded = self.step() == Step::Welcome;
         self.brand
             .go(f32::from(u8::from(branded)), Ease::Morph, now, animated);
         let (brand, fading) = self.brand.at(now);
         let mode = cx.try_global::<Mode>().copied().unwrap_or_default();
-        let theme = Theme::current(cx).blend(Theme::branded(mode), brand);
         let stage = self.intro.stage(now, animated);
-        if fading || stage.moving {
+        // 最初の画面では、ブランド化されたテーマへ、ロゴのイントロの帯が動き出すのと一緒に移る
+        let theme = Theme::current(cx).blend(Theme::branded(mode), brand);
+        // 地の色は、ブランド化されたテーマのまま、丸が広がって塗り替わる（`wipe::Wipe`）
+        let blending = branded && stage.brand < 1.0 && animated;
+        if fading || stage.moving || blending {
             drive::keep_drawing(window, cx);
         }
         Look { theme, stage }

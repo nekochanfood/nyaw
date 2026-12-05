@@ -73,8 +73,24 @@ pub fn get(lang: Lang, key: &str) -> Option<&'static str> {
     table(lang).get(key).copied()
 }
 
+#[cfg(feature = "test-support")]
+fn overrides() -> &'static std::sync::RwLock<HashMap<String, &'static str>> {
+    static OVERRIDES: OnceLock<std::sync::RwLock<HashMap<String, &'static str>>> = OnceLock::new();
+    OVERRIDES.get_or_init(Default::default)
+}
+
+/// どの言語でも `key` を `text` として返す（テスト用。次に描き直したときから反映される）。
+#[cfg(feature = "test-support")]
+pub fn set_override(key: &str, text: &'static str) {
+    overrides().write().unwrap().insert(key.to_owned(), text);
+}
+
 /// `lang` で `key` を参照する。存在しなければ翻訳の元の言語にフォールバックし、それも存在しなければキーそのものを返す。
 pub fn translate(lang: Lang, key: &str) -> SharedString {
+    #[cfg(feature = "test-support")]
+    if let Some(text) = overrides().read().unwrap().get(key) {
+        return SharedString::new_static(text);
+    }
     match get(lang, key).or_else(|| get(Lang::SOURCE, key)) {
         Some(s) => SharedString::new_static(s),
         None => SharedString::from(key.to_owned()),
@@ -89,6 +105,34 @@ pub fn t(cx: &App, key: &str) -> SharedString {
 /// 現在の言語で `key` を参照し、`{name}` を `args` の値で置換する。
 pub fn tf(cx: &App, key: &str, args: &[(&str, &dyn Display)]) -> SharedString {
     fill(&t(cx, key), args).into()
+}
+
+/// 時計に出す今の時刻。時計はどれもこれで時刻を得る（[`set_now`] で決まった時刻に固定できる）。
+pub fn now() -> chrono::DateTime<chrono::Local> {
+    #[cfg(feature = "test-support")]
+    if let Some(at) = *fixed_now().read().unwrap() {
+        return at;
+    }
+    chrono::Local::now()
+}
+
+#[cfg(feature = "test-support")]
+fn fixed_now() -> &'static std::sync::RwLock<Option<chrono::DateTime<chrono::Local>>> {
+    static NOW: OnceLock<std::sync::RwLock<Option<chrono::DateTime<chrono::Local>>>> =
+        OnceLock::new();
+    NOW.get_or_init(Default::default)
+}
+
+/// [`now`] を今日の `(時, 分, 秒)` に固定する。`None` で実際の時刻に戻す（テスト用。次に描き直したときから反映される）。
+#[cfg(feature = "test-support")]
+pub fn set_now(at: Option<(u32, u32, u32)>) {
+    use chrono::Timelike;
+    let fixed = at.and_then(|(h, m, s)| {
+        let now = chrono::Local::now().with_nanosecond(0)?;
+        now.with_hour(h)?.with_minute(m)?.with_second(s)
+    });
+    assert!(at.is_none() || fixed.is_some(), "not a time of day: {at:?}");
+    *fixed_now().write().unwrap() = fixed;
 }
 
 /// 現在の言語での日付（書式は文言の `common.date`。chrono の書式で、曜日のみ `{weekday}` で翻訳する）。

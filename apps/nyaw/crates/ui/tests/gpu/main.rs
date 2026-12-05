@@ -25,7 +25,6 @@ mod panel_lod;
 mod rotation;
 mod round_clip;
 mod setup_intro;
-mod site;
 mod stress;
 mod stroke_caps;
 mod superellipse;
@@ -62,7 +61,6 @@ const CASES: &[Case] = &[
     ("rotation", || report(rotation::main)),
     ("round_clip", || report(round_clip::main)),
     ("setup_intro", || report(setup_intro::main)),
-    ("site", || report(site::main)),
     ("stress", || report(stress::main)),
     ("stroke_caps", || report(stroke_caps::main)),
     ("superellipse", || report(superellipse::main)),

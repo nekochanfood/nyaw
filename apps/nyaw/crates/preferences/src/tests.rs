@@ -68,8 +68,8 @@ fn defaults_match_an_empty_file() {
     assert_eq!((d.tooltips, d.tap_sound, d.hover_sound), (true, true, true));
     assert_eq!((d.theme, d.language), (ThemeMode::Dark, Language::EN));
     assert_eq!(
-        (d.personal_color, d.text_scale, d.bold_text),
-        (None, 1.0, false)
+        (d.personal_color, d.text_scale, d.bold_text, d.reduce_motion),
+        (None, 1.0, false, false)
     );
     assert_eq!((d.wrist_offset, d.wrist_scale), (None, 1.0));
     assert_eq!((d.dashboard_distance, d.dashboard_height), (1.3, 0.0));
@@ -117,6 +117,7 @@ fn values_parse_and_reject_unknown_names() {
     assert!(rejects("keyboard.kind = \"split\""));
     assert!(rejects("keyboard.key_sound = \"off\""));
     assert!(rejects("design.bold_text = \"yes\""));
+    assert!(rejects("design.reduce_motion = \"yes\""));
     assert!(rejects("settings.pointer_tuning = \"expert\""));
     assert!(load("[setup]\ndone = true").setup_done);
 }
@@ -126,7 +127,7 @@ fn values_parse_and_reject_unknown_names() {
 fn file_values_are_clamped_on_load() {
     let p = load(
         "[keyboard]\nscale = 7.0\nkey_gap = -3.0\nkey_sound = false\nkey_sound_volume = 3.0\n\
-         [design]\ntext_scale = 7.0\nbold_text = true\n\
+         [design]\ntext_scale = 7.0\nbold_text = true\nreduce_motion = true\n\
          [dashboard]\ndistance = -1.0\nheight = 3.0\n[ui]\nhover_sound = false",
     );
     assert_eq!(
@@ -135,6 +136,7 @@ fn file_values_are_clamped_on_load() {
     );
     assert_eq!((p.key_sound, p.key_sound_volume), (false, 1.0));
     assert_eq!((p.text_scale, p.bold_text), (TEXT_SCALE_MAX, true));
+    assert!(p.reduce_motion);
     assert_eq!(
         (p.dashboard_distance, p.dashboard_height),
         (DASHBOARD_DISTANCE_MIN, DASHBOARD_HEIGHT_MAX)

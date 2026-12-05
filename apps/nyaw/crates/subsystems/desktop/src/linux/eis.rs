@@ -128,38 +128,32 @@ impl Eis {
         let Some(connection) = &state.connection else {
             return Ok(());
         };
-        let absolute = || {
-            state
-                .devices
-                .iter()
-                .filter(|d| d.has_capability(DeviceCapability::PointerAbsolute))
-        };
-        // 対応する ID の領域があれば、その領域の位置を使う。無ければ、モニターの位置を含む装置に送る。
-        let mapped = target.mapping_id.and_then(|id| {
-            absolute().find_map(|d| {
-                let r = d.regions().iter();
-                r.into_iter()
-                    .find(|r| r.mapping_id.as_deref() == Some(id))
-                    .map(|r| (d, (r.x as f32 + x, r.y as f32 + y)))
-            })
-        });
-        let found = mapped.or_else(|| {
-            let (px, py) = (target.origin.0 as f32 + x, target.origin.1 as f32 + y);
-            absolute()
-                .find(|d| {
-                    d.regions().iter().any(|r| {
-                        let inside = |v: f32, start: u32, len: u32| {
-                            v >= start as f32 && v < (start + len) as f32
-                        };
-                        inside(px, r.x, r.width) && inside(py, r.y, r.height)
+        let absolute: Vec<&Device> = state
+            .devices
+            .iter()
+            .filter(|d| d.has_capability(DeviceCapability::PointerAbsolute))
+            .collect();
+        let areas: Vec<Vec<Area>> = absolute
+            .iter()
+            .map(|d| {
+                d.regions()
+                    .iter()
+                    .map(|r| Area {
+                        mapping_id: r.mapping_id.clone(),
+                        x: r.x,
+                        y: r.y,
+                        width: r.width,
+                        height: r.height,
                     })
+                    .collect()
+            })
+            .collect();
+        match locate(&areas, target, x, y) {
+            Some((index, (x, y))) => {
+                send(connection, absolute[index], |p: &ei::PointerAbsolute| {
+                    p.motion_absolute(x, y)
                 })
-                .map(|d| (d, (px, py)))
-        });
-        match found {
-            Some((device, (x, y))) => send(connection, device, |p: &ei::PointerAbsolute| {
-                p.motion_absolute(x, y)
-            }),
+            }
             None => Ok(()),
         }
     }
@@ -177,9 +171,9 @@ impl Eis {
 
     /// ホイールをノッチ数で送る（上・右が正）。
     pub fn wheel(&self, vertical: i32, horizontal: i32) -> Result<(), Error> {
-        // EI の軸は下・右が正で、1 ノッチは 120。
+        let (x, y) = scroll_amounts(vertical, horizontal);
         self.emit(DeviceCapability::Scroll, |s: &ei::Scroll| {
-            s.scroll_discrete(horizontal * 120, -vertical * 120)
+            s.scroll_discrete(x, y)
         })
     }
 
@@ -194,6 +188,46 @@ impl Eis {
             k.key(code, state)
         })
     }
+}
+
+/// 装置の領域（EI の座標系の矩形）。
+struct Area {
+    mapping_id: Option<String>,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+/// `target` のモニターの左上を原点とする位置 (`x`, `y`) を、装置（`devices[i]` はその領域の一覧）と、
+/// その装置の座標系の位置にする。対応する ID の領域があれば、その領域の位置を使う。無ければ、
+/// モニターの位置を含む領域を持つ装置に送る。どれにも当たらなければ `None`。
+fn locate(devices: &[Vec<Area>], target: &Target, x: f32, y: f32) -> Option<(usize, (f32, f32))> {
+    let mapped = target.mapping_id.and_then(|id| {
+        devices.iter().enumerate().find_map(|(i, areas)| {
+            areas
+                .iter()
+                .find(|r| r.mapping_id.as_deref() == Some(id))
+                .map(|r| (i, (r.x as f32 + x, r.y as f32 + y)))
+        })
+    });
+    mapped.or_else(|| {
+        let (px, py) = (target.origin.0 as f32 + x, target.origin.1 as f32 + y);
+        let inside = |v: f32, start: u32, len: u32| v >= start as f32 && v < (start + len) as f32;
+        devices
+            .iter()
+            .position(|areas| {
+                areas
+                    .iter()
+                    .any(|r| inside(px, r.x, r.width) && inside(py, r.y, r.height))
+            })
+            .map(|i| (i, (px, py)))
+    })
+}
+
+/// ノッチ数（上・右が正）を、EI の離散スクロールの量（水平, 垂直）にする。EI の軸は下・右が正で、1 ノッチは 120。
+fn scroll_amounts(vertical: i32, horizontal: i32) -> (i32, i32) {
+    (horizontal * 120, -vertical * 120)
 }
 
 impl Drop for Eis {
@@ -281,3 +315,6 @@ fn receive(context: &ei::Context, shared: &Shared) -> String {
     }
     "disconnected".into()
 }
+
+#[cfg(test)]
+mod tests;

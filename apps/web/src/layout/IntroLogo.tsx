@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { enterBubbles } from "@/bubbles/intro";
+import { finishBrand, SWEEP, sweepBrand } from "@/layout/brandWipe";
 import { Logo } from "@/layout/Logo";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { currentTheme, type Theme, useTheme } from "@/theme";
@@ -12,11 +13,6 @@ import { cx } from "@/ui/variants";
   別のページからランディングページへ移ってきたときは、置き場所が自分でイントロを再生する。
 */
 
-/**
- * 斜めの帯が動き出すフレーム（assets/animations/logo-full/build.mjs の SWEEP.from。introLogo.test.ts が確かめる）。
- * 背景の丸のイントロは、ここで始める（bubbles/bubbles.css）
- */
-export const SWEEP_FRAME = 64;
 /** フルロゴの viewBox の大きさ（assets/logos の SVG） */
 const VIEW_BOX = { w: 352.49, h: 150.19 };
 /** Lottie の合成の四辺にある余白（assets/animations/logo-full/build.mjs の MARGIN） */
@@ -72,6 +68,9 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
     autoplay: false,
     animationData,
   });
+  // lottie-web は既定で、画面の更新ごとに小数のフレームでも描き直す。Lottie は 60fps なので、90Hz や 120Hz の画面（Android に多い）では
+  // 同じ絵を描き直すだけになり、SVG の更新が無駄に増えてフレームレートが落ちる。整数のフレームだけを描く
+  anim.setSubframe(false);
   // 押せる範囲（class が "intro-hit <部品>" の path）を押したら、その部品の反応の区間（"twitch-<部品>"）を再生する。
   // イントロの再生中は受け付けない
   node.addEventListener("click", (e) => {
@@ -82,6 +81,10 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
   // lottie-web は SVG に translate3d を付けて、独立した描画の層にする。外側の要素の位置が変わると、この層が端数のピクセル位置で
   // 描き直され、箱の端に古い画素が残る。層を分けず、外側の要素と一緒に描かせる
   stage.querySelector("svg")?.style.setProperty("transform", "none");
+  // 代わりに、ロゴの外形の箱（node）を独立した層にする。層を分けないと、再生中に毎フレーム塗り替わる背景（brandWipe.ts）や丸と
+  // 同じ層にロゴの SVG が描かれ、塗り替えのたびに SVG ごと描き直される。Android ではこの描き直しが間に合わず、ロゴが点滅して
+  // フレームレートが落ちる。箱ごと動かすので、SVG の層だけが端数の位置にずれることはない。置き場所へ渡すときに外れる（IntroLogoSlot）
+  node.style.willChange = "transform";
   return {
     node,
     theme,
@@ -89,7 +92,10 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
       new Promise((resolve) => {
         let swept = false;
         const watch = () => {
-          if (swept || anim.currentFrame < SWEEP_FRAME) return;
+          // 斜めの帯が動き出すフレーム（SWEEP.from）で、背景の丸のイントロを始める。地の色の塗り替えは、帯と同じ時間と
+          // 緩急で、フレームごとに進める
+          sweepBrand(anim.currentFrame);
+          if (swept || anim.currentFrame < SWEEP.from) return;
           swept = true;
           onSweep?.();
         };
@@ -97,6 +103,7 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
         const done = () => {
           anim.removeEventListener("enterFrame", watch);
           anim.removeEventListener("complete", done);
+          if ("brandWiping" in document.documentElement.dataset) finishBrand();
           node.dataset.introReady = "";
           resolve();
         };
@@ -127,6 +134,19 @@ let slotHost: HTMLElement | null = null;
 
 /** 今のページにイントロの置き場所があれば、その要素（ロゴの外形の箱）を返す */
 export const introSlotElement = () => slotHost;
+
+/** 置き場所に今あるイントロのロゴ。置き場所が外れるときに片付ける。持ち出されたら（takeIntroLogo）片付けない */
+let placed: IntroLogo | null = null;
+
+/**
+ * 置き場所のイントロのロゴを、再生中のまま持ち出す（機能ページのパネルへ移す。features/handoff.ts）。持ち出したロゴは、
+ * 持ち出した側が置き直して片付ける
+ */
+export function takeIntroLogo() {
+  const logo = placed;
+  placed = null;
+  return logo;
+}
 
 /** 置き場所へイントロのロゴを渡す。置き場所がなければ false を返す */
 export function adoptIntroLogo(logo: IntroLogo) {
@@ -162,18 +182,26 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
     current.current?.node.remove();
     current.current?.destroy();
     current.current = logo;
+    placed = logo;
     setAdopted(logo);
   }, []);
 
+  // 別のページから移ってきたときは、塗り替えを見せない。描く前に、はじめからブランドの色にする
+  useLayoutEffect(() => {
+    if (selfPlay) finishBrand();
+  }, [selfPlay]);
+
   useEffect(() => {
     let cancelled = false;
+    let destroyed = false;
     if (selfPlay) {
       loadIntroLogo(currentTheme()).then(
         async (logo) => {
           if (cancelled) return logo.destroy();
           adopt(logo);
           await pageVisible(box.current);
-          if (!cancelled) await logo.play(enterBubbles);
+          // 持ち出されたロゴは、移った先で再生を続ける
+          if (!destroyed) await logo.play(enterBubbles);
         },
         () => {
           enterBubbles();
@@ -188,7 +216,12 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
       cancelled = true;
       slot = null;
       slotHost = null;
-      current.current?.destroy();
+      // 持ち出されていなければ片付ける
+      if (current.current === placed) {
+        current.current?.destroy();
+        destroyed = true;
+        placed = null;
+      }
       current.current = null;
     };
   }, [selfPlay, adopt]);
@@ -230,7 +263,7 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
 }
 
 /** el を含むページ（PageTransition の [data-page]）のフェードインが始まるまで待つ */
-function pageVisible(el: HTMLElement | null) {
+export function pageVisible(el: HTMLElement | null) {
   const page = el?.closest<HTMLElement>("[data-page]");
   return new Promise<void>((resolve) => {
     const tick = () => {

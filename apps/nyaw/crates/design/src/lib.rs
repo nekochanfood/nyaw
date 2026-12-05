@@ -134,7 +134,7 @@ impl Theme {
 
     /// 今の色を起点に、移り変わりを始める（[`Motion`] が無ければ即座に切り替わる）。
     fn begin_fade(cx: &mut gpui::App) {
-        if cx.has_global::<Motion>() {
+        if crate::drive::animated(cx) {
             let from = Theme::current(cx);
             cx.set_global(ThemeFade {
                 from,
@@ -151,11 +151,10 @@ impl Theme {
     /// 切り替えの進み具合（0..1）。落ち着いていれば `None`。
     fn fade_progress(cx: &gpui::App) -> Option<f32> {
         let fade = cx.try_global::<ThemeFade>()?;
-        let t = drive::now()
-            .saturating_duration_since(fade.start)
-            .as_secs_f32()
-            * 1000.0
-            / duration_ms::SLOW as f32;
+        let t = animation::progress(
+            drive::now().saturating_duration_since(fade.start),
+            duration_ms::SLOW,
+        );
         (t < 1.0).then_some(t)
     }
 }
@@ -289,5 +288,20 @@ mod tests {
         assert_eq!(scale::WHITE, 0xffffffff);
         assert_eq!(radius::MD, 8.0);
         assert_eq!(duration_ms::NORMAL, 200);
+    }
+
+    #[cfg(feature = "gpui")]
+    #[gpui::test]
+    fn reduced_motion_switches_the_theme_without_a_fade(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Motion::default());
+            drive::set_reduced(true, cx);
+            Theme::set_mode(Mode::Light, cx);
+            assert!(!Theme::fading(cx));
+            assert_eq!(Theme::current(cx), Theme::LIGHT);
+            drive::set_reduced(false, cx);
+            Theme::set_mode(Mode::Dark, cx);
+            assert!(Theme::fading(cx), "解除すれば移り変わる");
+        });
     }
 }

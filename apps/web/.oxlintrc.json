@@ -1,5 +1,19 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "react", "jsx-a11y", "unicorn", "oxc"],
-  "ignorePatterns": ["src/routeTree.gen.ts"]
+  "ignorePatterns": ["src/routeTree.gen.ts"],
+  "rules": {
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "@phosphor-icons/react",
+            "message": "アイコンは @phosphor-icons/react/dist/csr/<名前> から 1 つずつ読み込む（まとめて読み込むと、開発中にすべてのアイコンを読み込んで展開する）。型は import type で読み込める",
+            "allowTypeImports": true
+          }
+        ]
+      }
+    ]
+  }
 }

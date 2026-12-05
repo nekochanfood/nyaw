@@ -586,6 +586,12 @@ impl<B: VrBackend> Kernel<B> {
         self.config_path.as_deref()
     }
 
+    /// 全パネルの動きを止める（アプリの設定 `design.reduce_motion` による。カーネルの設定ファイルには書かない）。
+    pub fn set_reduced_motion(&mut self, on: bool) {
+        self.overlay
+            .set_reduced_motion(&mut self.subsystems.backend, on);
+    }
+
     /// アプリ全体の設定を変更する。
     pub fn set(&mut self, setting: Setting) {
         let (table, key, value) = match setting {
@@ -936,8 +942,11 @@ impl<B: VrBackend> Kernel<B> {
 
     pub fn apply(&mut self, panel: PanelId, cmd: PanelCommand) {
         match cmd {
-            PanelCommand::Attach(device, offset) => self.overlay.attach(panel, device, offset),
-            PanelCommand::Detach => self.overlay.detach(panel),
+            PanelCommand::Attach(device, offset) => {
+                self.overlay
+                    .attach(&mut self.subsystems.backend, panel, device, offset)
+            }
+            PanelCommand::Detach => self.overlay.detach(&mut self.subsystems.backend, panel),
             PanelCommand::AttachToHand(hand) => {
                 self.overlay
                     .attach_to_hand(&mut self.subsystems.backend, panel, hand)
@@ -1023,7 +1032,7 @@ impl<B: VrBackend> Kernel<B> {
                     .set_nav_bar(&mut self.subsystems.backend, panel, owner)
             }
             PanelCommand::Place(offset) => {
-                self.overlay.detach(panel);
+                self.overlay.detach(&mut self.subsystems.backend, panel);
                 self.overlay.place(panel, self.hmd().leveled() * offset);
             }
             PanelCommand::Stream(source, frame_rate) => {

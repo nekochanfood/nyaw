@@ -1,5 +1,5 @@
 @import "tailwindcss";
-/* ドキュメントの部品（fumadocs-ui）のスタイル。下の dark の定義と色で上書きするので、先に読み込む */
+/* ドキュメントの部品（fumadocs-ui）のスタイル。下の色の定義で上書きするので、先に読み込む */
 @import "fumadocs-ui/css/preset.css";
 @import "./tokens.css";
 /* 書体と、言語ごとの文字組み */
@@ -31,66 +31,117 @@
 }
 
 /*
-  色は Catppuccin。ライトは Latte、ダークはロゴと同じ Frappé の値を使う。使う色だけを --ctp-* に置き、ページの役割
-  （カード、帯、本文の文字など）に割り当てる。アクセントの Lavender は、選択範囲、フォーカスの枠など
-  小さな面積に置く。遷移の進み具合の線は Blue にする
+  色は、アプリのデザイントークン（apps/nyaw/crates/design/tokens.json）のライトとダークを標準にする。
+  ブランドのテーマ（Catppuccin。ライトは Latte、ダークはロゴと同じ Frappé）はオプトインで、`data-brand` を付けた要素の中にだけ
+  重ねる（付けるのはブランディングページだけ）。同じ変数をテーマごとに定義し、ページの役割（カード、帯、本文の文字など）はテーマを知らない。
+  アクセントは、選択範囲、フォーカスの枠など小さな面積に置く。遷移の進み具合の線は --progress にする
 */
 :root {
-  --ctp-base: light-dark(#eff1f5, #303446);
-  --ctp-crust: light-dark(#dce0e8, #232634);
-  --ctp-surface0: light-dark(#ccd0da, #414559);
-  --ctp-surface2: light-dark(#acb0be, #626880);
-  --ctp-overlay0: light-dark(#9ca0b0, #737994);
-  --ctp-subtext0: light-dark(#6c6f85, #a5adce);
-  --ctp-subtext1: light-dark(#5c5f77, #b5bfe2);
-  --ctp-text: light-dark(#4c4f69, #c6d0f5);
-  --ctp-lavender: light-dark(#7287fd, #babbf1);
-  --ctp-blue: light-dark(#1e66f5, #8caaee);
-  /* ドキュメントの目次とコードの面と、注意書き（Callout）の色 */
-  --ctp-mantle: light-dark(#e6e9ef, #292c3c);
-  --ctp-red: light-dark(#d20f39, #e78284);
-  --ctp-peach: light-dark(#fe640b, #ef9f76);
-  --ctp-yellow: light-dark(#df8e1d, #e5c890);
-  --ctp-green: light-dark(#40a02b, #a6d189);
-
-  /* 本文のカード、ポップアップの面 */
-  --card: var(--ctp-base);
   /*
-    ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする。ライトは Crust より一段階濃い
-    Surface0 にする。Crust は、ランディングページの背景の丸の色に近く、本文のカードの端で紛れる
+    本文のカード、ポップアップの面。ライトはアプリの background（neutral-3）で、白い外枠より少し暗い
+    （枠との比 1.14）。ダークはアプリの card
   */
-  --frame: light-dark(var(--ctp-surface0), var(--ctp-crust));
+  --card: light-dark(oklch(0.9551 0 0), oklch(0.285 0 0));
   /*
-    帯の上の控えめな文字（フッター）。ライトの帯は濃く、Subtext0 では読みにくいので、Subtext1 と Text の中間にする
-    （帯との比が 4.5:1 以上）。ダークは本文の控えめな文字と同じ
+    ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする。ライトは白、ダークは
+    アプリの background
   */
-  --frame-text-low: light-dark(
-    color-mix(in srgb, var(--ctp-subtext1), var(--ctp-text)),
-    var(--ctp-subtext0)
-  );
-  /*
-    帯の色の面に引く線（狭い画面のメニュー、ドキュメントのページ一覧）。ライトの Surface0 は帯と同じ色なので、本文の
-    色を薄く重ねる
-  */
-  --frame-line: light-dark(
-    color-mix(in oklab, var(--ctp-text) 10%, transparent),
-    var(--ctp-surface0)
-  );
+  --frame: light-dark(oklch(1 0 0), oklch(0.1776 0 0));
   /* 本文の文字。塗りのボタンの面にも使う */
-  --neutral-text: var(--ctp-text);
+  --neutral-text: light-dark(oklch(0.2435 0 0), oklch(0.9491 0 0));
   /* 控えめな文字 */
-  --neutral-text-low: var(--ctp-subtext0);
-  /* 細い区切り線、ポップアップの枠 */
-  --neutral-border-subtle: var(--ctp-surface0);
-  /* 読み込み画面の輪の地 */
-  --neutral-border: var(--ctp-overlay0);
+  --neutral-text-low: light-dark(oklch(0.4997 0 0), oklch(0.78 0 0));
+  /* 細い区切り線、ポップアップの枠、読み込み画面の輪の地 */
+  --neutral-border-subtle: light-dark(oklch(0.8853 0 0), oklch(0.3743 0 0));
+  /* ランディングページの背景の丸 */
+  --neutral-border: light-dark(oklch(0.6434 0 0), oklch(0.5382 0 0));
   /* カードの上の項目をホバー・選択したときの面 */
-  --control-on-background: var(--ctp-surface0);
-  /* ポップアップの影。ライトは Latte の Text、ダークは Frappé の Crust を薄くする */
-  --popup-shadow: light-dark(rgb(76 79 105 / 0.25), rgb(35 38 52 / 0.7));
+  --control-on-background: light-dark(oklch(0.9067 0 0), oklch(0.3132 0 0));
+  /* ポップアップの影 */
+  --popup-shadow: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.6));
   /* ツールチップの面と文字 */
-  --tooltip: var(--ctp-text);
-  --on-tooltip: var(--ctp-base);
+  --tooltip: oklch(0 0 0);
+  --on-tooltip: oklch(1 0 0);
+  /* ドキュメントの目次とコードの面（帯とカードの中間） */
+  --panel: light-dark(oklch(0.9821 0 0), oklch(0.252 0 0));
+  /* 目次の点と輪のまだ進んでいない部分 */
+  --dim: light-dark(oklch(0.7921 0 0), oklch(0.4285 0 0));
+  /* アクセント（選択範囲、フォーカスの枠）と、遷移・目次の進み具合の線 */
+  --accent: light-dark(oklch(0.5558 0.1622 252.19), oklch(0.6884 0.1693 251.4));
+  --progress: var(--accent);
+  /* 注意書き（Callout）の色。info は進み具合と同じ。アプリの色にない黄、緑、橙は Catppuccin の値 */
+  --danger: light-dark(oklch(0.557 0.1974 25.17), oklch(0.7804 0.1281 22.14));
+  --warning: light-dark(#df8e1d, #e5c890);
+  --success: light-dark(#40a02b, #a6d189);
+  --idea: light-dark(#fe640b, #ef9f76);
+  /* 帯の上の控えめな文字（フッター）、帯の色の面に引く線（狭い画面のメニュー、ドキュメントのページ一覧） */
+  --frame-text-low: var(--neutral-text-low);
+  --frame-line: var(--neutral-border-subtle);
+  /* ランディングページのイントロの地の、はじめの色（外枠と同じ）とブランドの色（塗り替えに使う） */
+  --std-card: var(--frame);
+  --brand-card: light-dark(#eff1f5, #303446);
+}
+
+/*
+  ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる（ブランディングページであるランディングページの本文のカードなど）。
+  帯は Crust。ランディングページでは、ロゴのイントロの
+  斜めの帯が動き出すのと同時に、カードの地の色だけが外枠と同じ色から、中央から広がる丸でブランドの色へ塗り替わる（下の
+  .brand-wipe）。丸は塗り替わった丸の内側にだけ見えるので、中身の色ははじめからこのテーマにしてある
+*/
+[data-brand] {
+  /* 文字の色は継承するので、body の標準の色のままにならないように、ここで置き直す */
+  color: var(--neutral-text);
+  --card: var(--brand-card);
+  --frame: light-dark(#dce0e8, #232634);
+  --neutral-text: light-dark(#4c4f69, #c6d0f5);
+  --neutral-text-low: light-dark(#6c6f85, #a5adce);
+  --neutral-border-subtle: light-dark(#ccd0da, #414559);
+  --neutral-border: light-dark(#9ca0b0, #737994);
+  --control-on-background: light-dark(#ccd0da, #414559);
+  --popup-shadow: light-dark(rgb(76 79 105 / 0.25), rgb(35 38 52 / 0.7));
+  --tooltip: light-dark(#4c4f69, #c6d0f5);
+  --on-tooltip: light-dark(#eff1f5, #303446);
+  --panel: light-dark(#e6e9ef, #292c3c);
+  --dim: light-dark(#acb0be, #626880);
+  --accent: light-dark(#7287fd, #babbf1);
+  --progress: light-dark(#1e66f5, #8caaee);
+  --danger: light-dark(#d20f39, #e78284);
+  --frame-text-low: var(--neutral-text-low);
+  --frame-line: var(--neutral-border-subtle);
+}
+
+/*
+  カードの地の色の塗り替え。中央から丸が広がり、丸の内側がブランドの色になる（外側は外枠と同じ色）。layout/brandWipe.ts がロゴの再生
+  フレームごとに --wipe（丸の大きさ。0 のとき全体が外枠と同じ色、1 のとき四隅まで届いて全体がブランドの色）を置く。
+  フレームごとに置くのは読み込み画面の中だけで、下のページのカードは塗り替えを終えるときにまとめて変わる。丸（.brand-mask）は、ブランドの色になった丸の内側にだけ見せる
+*/
+@property --wipe {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+.brand-wipe {
+  background-image: radial-gradient(
+    circle farthest-corner at 50% 50%,
+    var(--brand-card) calc(var(--wipe) * 100%),
+    var(--std-card) calc(var(--wipe) * 100%)
+  );
+}
+.brand-mask {
+  mask-image: radial-gradient(
+    circle farthest-corner at 50% 50%,
+    #000 calc(var(--wipe) * 100%),
+    transparent calc(var(--wipe) * 100%)
+  );
+}
+/* 塗り替えを終えたら、全部ブランドの色。動きを減らす設定（.motion がない）では、塗り替えずにはじめから */
+:root[data-brand-in] .brand-wipe,
+:root:not(.motion) .brand-wipe {
+  --wipe: 1;
+}
+:root[data-brand-in] .brand-mask,
+:root:not(.motion) .brand-mask {
+  mask-image: none;
 }
 
 /* Tailwind の色は、上の役割とアクセントだけにする */
@@ -105,10 +156,10 @@
   --color-control-on-background: var(--control-on-background);
   --color-tooltip: var(--tooltip);
   --color-on-tooltip: var(--on-tooltip);
-  --color-ctp-lavender: var(--ctp-lavender);
-  --color-ctp-blue: var(--ctp-blue);
-  --color-ctp-surface2: var(--ctp-surface2);
-  --color-ctp-mantle: var(--ctp-mantle);
+  --color-accent: var(--accent);
+  --color-progress: var(--progress);
+  --color-dim: var(--dim);
+  --color-panel: var(--panel);
 }
 
 /*
@@ -118,30 +169,30 @@
 @theme static {
   --color-fd-background: var(--card);
   --color-fd-foreground: var(--neutral-text);
-  --color-fd-card: var(--ctp-mantle);
+  --color-fd-card: var(--panel);
   --color-fd-card-foreground: var(--neutral-text);
   --color-fd-popover: var(--card);
   --color-fd-popover-foreground: var(--neutral-text);
-  --color-fd-muted: var(--ctp-mantle);
+  --color-fd-muted: var(--panel);
   --color-fd-muted-foreground: var(--neutral-text-low);
-  --color-fd-secondary: var(--ctp-mantle);
+  --color-fd-secondary: var(--panel);
   --color-fd-secondary-foreground: var(--neutral-text);
   --color-fd-accent: var(--control-on-background);
   --color-fd-accent-foreground: var(--neutral-text);
   --color-fd-border: var(--neutral-border-subtle);
-  --color-fd-primary: var(--ctp-lavender);
+  --color-fd-primary: var(--accent);
   --color-fd-primary-foreground: var(--card);
-  --color-fd-ring: var(--ctp-lavender);
+  --color-fd-ring: var(--accent);
   --color-fd-overlay: color-mix(in oklab, var(--popup-shadow) 60%, transparent);
-  --color-fd-info: var(--ctp-blue);
-  --color-fd-warning: var(--ctp-yellow);
-  --color-fd-error: var(--ctp-red);
-  --color-fd-success: var(--ctp-green);
-  --color-fd-idea: var(--ctp-peach);
-  --color-fd-diff-add: color-mix(in oklab, var(--ctp-green) 15%, transparent);
-  --color-fd-diff-add-symbol: var(--ctp-green);
-  --color-fd-diff-remove: color-mix(in oklab, var(--ctp-red) 15%, transparent);
-  --color-fd-diff-remove-symbol: var(--ctp-red);
+  --color-fd-info: var(--progress);
+  --color-fd-warning: var(--warning);
+  --color-fd-error: var(--danger);
+  --color-fd-success: var(--success);
+  --color-fd-idea: var(--idea);
+  --color-fd-diff-add: color-mix(in oklab, var(--success) 15%, transparent);
+  --color-fd-diff-add-symbol: var(--success);
+  --color-fd-diff-remove: color-mix(in oklab, var(--danger) 15%, transparent);
+  --color-fd-diff-remove-symbol: var(--danger);
 }
 
 :root {
@@ -156,12 +207,27 @@
   */
   --frame-gutter: 8px;
   --frame-top: 4rem;
-  /* 帯の内側の幅の上限。これより広い画面では、左右にはみ出した分が帯の色になる */
-  --frame-max: 90rem;
   /* 本文の左右の余白（containerClass）。sm 以上で広げる */
   --content-pad-x: 1.25rem;
   /* 帯の内側の高さ。ツールバーの出し入れで変わらない svh で測る */
   --frame-height: calc(100svh - var(--frame-top) - var(--frame-gutter));
+  /*
+    帯の内側の幅は、高さから 3:2 を作ったときの幅（帯の内側の高さの 1.5 倍。frame-x）までにする。画面の幅が足りない
+    （高さはよくても、横幅が足りない）ときは、3:2 を解いて画面の幅いっぱいにする。足りるかは、画面の幅だけで見る
+    （大きな画面でも、幅を上限では切らない）。--frame-room は、足りた分（負なら足りない）
+  */
+  --frame-room: calc(100vw - 2 * var(--frame-gutter) - var(--frame-height) * 1.5);
+  /*
+    カードの角に置くボタンの余白。下は本文の余白（--content-pad-x）の 1.5 倍。右は、3:2 になる（--frame-room が 0 以上）ときは
+    下のさらに 1.5 倍にして、横と縦を 3:2 にする。解いたときは、下と同じにする。符号で切り替えるために、差を大きく掛けて
+    1 倍から 1.5 倍の間に収める
+  */
+  --corner-margin-y: calc(var(--content-pad-x) * 1.5);
+  --corner-margin-x: clamp(
+    var(--corner-margin-y),
+    calc(var(--corner-margin-y) + 1000 * var(--frame-room)),
+    calc(var(--corner-margin-y) * 1.5)
+  );
   /* 帯の内側の角丸。--frame-radius-base は倍率を掛ける前の値で、通常の角丸（corner-shape: round）に使う */
   --frame-radius-base: 24px;
   --frame-radius: calc(var(--frame-radius-base) * var(--corner-scale));
@@ -232,14 +298,19 @@
     background-color: transparent;
     color: var(--neutral-text);
     overflow-wrap: anywhere;
+    /*
+      画面の幅いっぱいに広げた要素（機能ページの特徴のカルーセル。幅は 100vw）が、縦のスクロールバーの分だけはみ出して
+      横にスクロールできるようにならないよう、横は切る（clip はスクロールの箱を作らないので、sticky は効いたまま）
+    */
+    overflow-x: clip;
   }
 
   ::selection {
-    background: color-mix(in oklch, var(--ctp-lavender) 35%, transparent);
+    background: color-mix(in oklch, var(--accent) 35%, transparent);
   }
 
   :focus-visible {
-    outline: 2px solid var(--ctp-lavender);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 }
@@ -269,15 +340,123 @@
 .motion:not([data-header-ready]) [data-nav-dot] {
   opacity: 0;
 }
+/*
+  ランディングページのボタンと、その後ろのグラデーション。機能ページの下の見出しとボタン。出るたびに動くので、ヘッダーの
+  ような「済んだ」印は持たない
+*/
+.motion :is([data-landing-item], [data-landing-fade], [data-features-item]) {
+  opacity: 0;
+}
 
 /*
-  帯の内側の幅。横幅は --frame-max までに限り、
-  中央に置く。はみ出した左右は帯の色になる。
+  帯の内側の上端に掛けるグラデーション（機能ページ）。スクロールしていない間は消し、スクロールした分だけ出す
+  （ランディングページから移るとき、パネルはカードと同じく上端に接した所から動き出すので、そこを溶かさない）。
+  スクロールに合わせた動きを使えないブラウザーでは出さない
+*/
+.scroll-fade {
+  opacity: 0;
+  /* 帯の色から透明へ。直線で変えると両端に境目が見えるので、不透明度を緩急のカーブ（ease-in-out の正弦）に沿って変える */
+  background: linear-gradient(
+    to bottom,
+    var(--frame) 0%,
+    color-mix(in oklab, var(--frame) 98.7%, transparent) 6.67%,
+    color-mix(in oklab, var(--frame) 95.1%, transparent) 13.33%,
+    color-mix(in oklab, var(--frame) 89.6%, transparent) 20%,
+    color-mix(in oklab, var(--frame) 82.5%, transparent) 26.67%,
+    color-mix(in oklab, var(--frame) 74.1%, transparent) 33.33%,
+    color-mix(in oklab, var(--frame) 64.8%, transparent) 40%,
+    color-mix(in oklab, var(--frame) 55%, transparent) 46.67%,
+    color-mix(in oklab, var(--frame) 45%, transparent) 53.33%,
+    color-mix(in oklab, var(--frame) 35.2%, transparent) 60%,
+    color-mix(in oklab, var(--frame) 25.9%, transparent) 66.67%,
+    color-mix(in oklab, var(--frame) 17.5%, transparent) 73.33%,
+    color-mix(in oklab, var(--frame) 10.4%, transparent) 80%,
+    color-mix(in oklab, var(--frame) 4.9%, transparent) 86.67%,
+    color-mix(in oklab, var(--frame) 1.3%, transparent) 93.33%,
+    transparent 100%
+  );
+}
+@supports (animation-timeline: scroll()) {
+  .scroll-fade {
+    animation: scroll-fade linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 48px;
+  }
+}
+@keyframes scroll-fade {
+  to {
+    opacity: 1;
+  }
+}
+
+/*
+  機能ページは地が帯と同じ色で、帯の左右と下の辺は見えない。画面の端まで広げた特徴のカルーセルを左右の帯が隠さないよう、
+  帯は上辺（ヘッダーの下）だけにする。角は丸めない
+*/
+:root:has([data-card][data-features]) [data-frame-band] {
+  width: auto;
+  margin-inline: 0;
+  bottom: -100vmax;
+  border-radius: 0;
+}
+
+/*
+  特徴のカルーセル（機能ページ、features/Highlights.tsx）。画面の左右の端まで見せるスライドを、端から
+  --corner-margin-x の幅で地の色へ溶かす。不透明度は .scroll-fade と同じく緩急のカーブ（ease-in-out の正弦）で変える
+*/
+.highlights-fade {
+  --w: var(--corner-margin-x);
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    rgb(0 0 0 / 0.146) calc(var(--w) * 0.25),
+    rgb(0 0 0 / 0.5) calc(var(--w) * 0.5),
+    rgb(0 0 0 / 0.854) calc(var(--w) * 0.75),
+    #000 var(--w),
+    #000 calc(100% - var(--w)),
+    rgb(0 0 0 / 0.854) calc(100% - var(--w) * 0.75),
+    rgb(0 0 0 / 0.5) calc(100% - var(--w) * 0.5),
+    rgb(0 0 0 / 0.146) calc(100% - var(--w) * 0.25),
+    transparent 100%
+  );
+}
+
+/*
+  下へ読み進められることを示すアイコン（機能ページ）。下へだけ動く。上から降りてきて、下へ抜けながら消え、また上から
+  次が降りてくる。動きを減らす設定では止める
+*/
+.motion .scroll-hint {
+  animation: scroll-hint 1.8s linear infinite;
+}
+@keyframes scroll-hint {
+  0% {
+    translate: 0 -14px;
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+  35% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  65% {
+    translate: 0 0;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+  100% {
+    translate: 0 14px;
+    opacity: 0;
+  }
+}
+
+/*
+  帯の内側の幅。横幅は、高さから作る 3:2 の幅（帯の内側の高さの 1.5 倍）までに限り、
+  中央に置く。はみ出した左右は帯の色になる。画面の幅が 3:2 の幅に届かないときは、3:2 を解いて幅いっぱいに広げる。
   ヘッダー、枠、本文のカード、フッター、メニューなど、帯の内側に置くものはこれで幅をそろえる
 */
 @utility frame-x {
   margin-inline: auto;
-  width: min(calc(100% - 2 * var(--frame-gutter)), var(--frame-max));
+  width: min(calc(100% - 2 * var(--frame-gutter)), calc(var(--frame-height) * 1.5));
 }
 
 /* 真円とピルは潰さない */
@@ -326,7 +505,7 @@ html.lenis body {
   background-color: var(--control-on-background);
 }
 #nd-page figure.shiki > div:first-child {
-  background-color: var(--ctp-mantle);
+  background-color: var(--panel);
 }
 /*
   本文のホバーの色は、サイトのボタンと同じ時間と緩急で変える（ui/variants.ts の FADE）。fumadocs-ui の
@@ -414,7 +593,7 @@ html.lenis body {
   background-color: var(--card);
 }
 #nd-page .prose th {
-  background-color: color-mix(in oklab, var(--ctp-lavender) 18%, var(--card));
+  background-color: color-mix(in oklab, var(--accent) 18%, var(--card));
   color: var(--neutral-text);
   font-weight: 700;
 }
@@ -436,7 +615,7 @@ html.lenis body {
   cursor: pointer;
 }
 #nd-page [role="tab"]:hover {
-  background-color: color-mix(in oklab, var(--neutral-text) 8%, var(--ctp-mantle));
+  background-color: color-mix(in oklab, var(--neutral-text) 8%, var(--panel));
 }
 #nd-page [role="tab"][data-active] {
   background-color: var(--control-on-background);

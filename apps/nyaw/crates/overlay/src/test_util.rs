@@ -8,6 +8,9 @@ pub(crate) fn advance(ov: &mut Overlay, vr: &mut Subsystems<MockBackend>, second
     for (_, last) in ov.animations.values_mut() {
         *last = now - std::time::Duration::from_secs_f32(seconds);
     }
+    for (.., last) in ov.zooms.values_mut() {
+        *last = now - std::time::Duration::from_secs_f32(seconds);
+    }
     ov.animate(&mut vr.backend, now);
 }
 

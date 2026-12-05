@@ -468,6 +468,17 @@ struct XTest<'a> {
     monitor: Monitor,
 }
 
+/// ホイールはボタン 4（上）・5（下）・6（左）・7（右）の押下と解放として送る。ノッチ数（上・右が正）を、
+/// 縦・横の順に（ボタン, 回数）にする。1 回に送るのは 20 回まで。
+fn wheel_clicks(vertical: i32, horizontal: i32) -> [(u8, u32); 2] {
+    [(vertical, 4, 5), (horizontal, 7, 6)].map(|(count, positive, negative)| {
+        (
+            if count > 0 { positive } else { negative },
+            count.unsigned_abs().min(20),
+        )
+    })
+}
+
 impl XTest<'_> {
     fn send(&self, kind: u8, detail: u8, x: i16, y: i16) -> Result<(), Error> {
         self.conn
@@ -507,15 +518,32 @@ impl Inject for XTest<'_> {
     }
 
     fn wheel(&mut self, vertical: i32, horizontal: i32) -> Result<(), Error> {
-        // ホイールはボタン 4（上）・5（下）・6（左）・7（右）の押下と解放として送る。
-        for (count, positive, negative) in [(vertical, 4, 5), (horizontal, 7, 6)] {
-            let detail = if count > 0 { positive } else { negative };
-            for _ in 0..count.unsigned_abs().min(20) {
+        for (detail, clicks) in wheel_clicks(vertical, horizontal) {
+            for _ in 0..clicks {
                 self.click(detail, true)?;
                 self.click(detail, false)?;
             }
         }
         self.conn.flush()?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wheel_uses_buttons_4_to_7() {
+        assert_eq!(wheel_clicks(1, 0), [(4, 1), (6, 0)]);
+        assert_eq!(wheel_clicks(-3, 0), [(5, 3), (6, 0)]);
+        assert_eq!(wheel_clicks(0, 2), [(5, 0), (7, 2)]);
+        assert_eq!(wheel_clicks(0, -1), [(5, 0), (6, 1)]);
+    }
+
+    #[test]
+    fn a_large_wheel_burst_is_capped() {
+        assert_eq!(wheel_clicks(500, -500), [(4, 20), (6, 20)]);
+        assert_eq!(wheel_clicks(i32::MIN, 0)[0], (5, 20));
     }
 }
