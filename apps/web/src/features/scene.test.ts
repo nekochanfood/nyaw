@@ -24,7 +24,7 @@ describe("toScene", () => {
         position: [0, -0.5, -1],
         orientation: [0, 0, 0, 1],
       },
-      { role: "mirroring", width: 1, height: 0.8, position: [0, 0, -1], orientation: [0, 0, 0, 1] },
+      { role: "screen", width: 1, height: 0.8, position: [0, 0, -1], orientation: [0, 0, 0, 1] },
       {
         role: "nav-bar",
         width: 0.3,

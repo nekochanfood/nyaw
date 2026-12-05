@@ -2,7 +2,7 @@ import { useLocale } from "@/i18n/index";
 import { useTheme } from "@/theme";
 
 /**
- * アプリのテスト（apps/nyaw/crates/ui/tests/gpu/wrist_faces.rs）が書き出した wrist の文字盤（public/wrist/<テーマ>-<言語>/）
+ * アプリを動かして撮った wrist の文字盤（apps/web/shots/features.toml の wrist。public/wrist/<テーマ>-<言語>/）
  * の枚数。デザイン、時刻、パーソナルカラーは 1 枚ずつ違う
  */
 const COUNT = 18;

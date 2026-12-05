@@ -1,4 +1,3 @@
-import kdeDesktop from "@assets/features/kde-desktop.webp?url";
 import {
   CaretLeftIcon,
   CaretRightIcon,
@@ -12,7 +11,7 @@ import useEmblaCarousel from "embla-carousel-react";
 import { WheelGesturesPlugin } from "embla-carousel-wheel-gestures";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { DashboardShot } from "@/features/DashboardShot";
+import { DesktopFilm } from "@/features/DesktopFilm";
 import { RustLogo } from "@/features/RustLogo";
 import { WristDots } from "@/features/WristDots";
 import { useT } from "@/i18n/index";
@@ -29,9 +28,9 @@ import {
 
 /**
  * 特徴。アイコンは段落の飾りのアイコン（decorIconClass）と同じく、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で
- * 決める。絵（art）は枠の中央に置く。枠の地はダークでは黒にする（文字盤やバーの地がカードの色と同じで、紛れるので）
+ * 決める。絵（art）は枠の中央に置き、選ばれているか（active）で動きを変えられる。枠の地はダークでは黒にする（文字盤やバーの地がカードの色と同じで、紛れるので）
  */
-type Slide = { icon: ReactNode; art?: ReactNode; title: string; body: string };
+type Slide = { icon: ReactNode; art?: (active: boolean) => ReactNode; title: string; body: string };
 
 function useSlides(): Slide[] {
   const t = useT("features");
@@ -45,7 +44,7 @@ function useSlides(): Slide[] {
           className={cx(decorIconClass, "aspect-13/11")}
         />
       ),
-      art: <RustLogo className="h-2/5 w-auto" />,
+      art: () => <RustLogo className="h-2/5 w-auto" />,
       title: t("highlight_rust_title"),
       body: t("highlight_rust_body"),
     },
@@ -58,8 +57,8 @@ function useSlides(): Slide[] {
           className={cx(decorIconClass, "aspect-13/12")}
         />
       ),
-      // アプリのダッシュボードで、デスクトップ（KDE Plasma。16:9 のスクリーンショット）をミラーリングしている所
-      art: <DashboardShot screen={kdeDesktop} aspect={16 / 9} />,
+      // ダッシュボードを開き、デスクトップ（KDE Plasma のスクリーンショット）を映す動き
+      art: (active) => <DesktopFilm active={active} />,
       title: t("highlight_desktop_title"),
       body: t("highlight_desktop_body"),
     },
@@ -73,7 +72,7 @@ function useSlides(): Slide[] {
         />
       ),
       // デザイン、時刻、色の違う wrist の文字盤を水玉のように並べる
-      art: <WristDots />,
+      art: () => <WristDots />,
       title: t("highlight_wrist_title"),
       body: t("highlight_wrist_body"),
     },
@@ -256,7 +255,7 @@ export function Highlights() {
                       i !== selected && "cursor-pointer opacity-40 hover:opacity-60",
                     )}
                   >
-                    {slide.art}
+                    {slide.art?.(i === selected)}
                   </button>
                 </li>
               ))}
