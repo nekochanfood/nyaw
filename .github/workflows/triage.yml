@@ -1,16 +1,20 @@
 name: Triage
 
 # Issue と PR に、対象と規模のラベルを付ける（判定の規則は .github/scripts/triage.sh）。
-# フォークからの PR にもラベルを付けるため、書き込み権限を持つ pull_request_target を使う。
-# 安全のため、PR のコードは取り出さず実行もしない（checkout は base のブランチ）。PR と Issue の内容はデータとしてだけ扱う
+# フォークからの PR にもラベルを付けるには書き込み権限が必要である。GitHub は公開リポジトリの pull_request_target を
+# 既定でブロックするため、triage-pr.yml の完了（workflow_run）で起動する。このワークフローは main の内容で実行される。
+# 安全のため、PR のコードは取り出さず実行もしない（checkout は main）。PR と Issue の内容はデータとしてだけ扱う
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: [Triage PR]
+    types: [completed]
   issues:
     types: [opened, edited, reopened]
 
 concurrency:
-  group: triage-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: >-
+    triage-${{ github.event.issue.number ||
+    format('{0}:{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}
   cancel-in-progress: true
 
 permissions:
@@ -29,35 +33,51 @@ jobs:
           persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          # ブランチ名は PR の作成者が決められるため、環境変数で渡す
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           # 本文は利用者が自由に書けるため、スクリプトに埋め込まず環境変数で渡す
           BODY: ${{ github.event.issue.body }}
         run: |
           set -euo pipefail
-          issue="repos/$GITHUB_REPOSITORY/issues/$NUMBER"
           # managed は、このワークフローが付け外しするラベル。ほかのラベル（手で付けたもの）は変えない
-          if [ "$GITHUB_EVENT_NAME" = pull_request_target ]; then
-            want=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" \
-              -q '.[] | "\(.filename)\t\(.changes)"' | bash .github/scripts/triage.sh pr)
-            managed='^(app: |size: |repo$|skip-changelog$)'
-          else
-            want=$(printf '%s' "$BODY" | bash .github/scripts/triage.sh issue)
+          apply() {
             have=$(gh api "$issue/labels" -q '.[].name')
+            while IFS= read -r label; do
+              if [[ $label =~ $managed ]] && ! grep -qxF -- "$label" <<< "$want"; then
+                gh api -X DELETE "$issue/labels/$(jq -rn --arg l "$label" '$l | @uri')" > /dev/null
+              fi
+            done <<< "$have"
+            while IFS= read -r label; do
+              gh api "$issue/labels" -f "labels[]=$label" > /dev/null
+            done <<< "$want"
+          }
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            # フォークの PR は workflow_run の pull_requests に含まれないため、head のブランチから探す。
+            # head がさらに更新されていた場合は一致せず、後の実行がラベルを付ける
+            numbers=$(gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/pulls" \
+              -f state=open -f "head=$HEAD_OWNER:$HEAD_BRANCH" \
+              -q '.[] | select(.head.sha == env.HEAD_SHA) | .number')
+            managed='^(app: |size: |repo$|skip-changelog$)'
+            for number in $numbers; do
+              issue="repos/$GITHUB_REPOSITORY/issues/$number"
+              want=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$number/files" \
+                -q '.[] | "\(.filename)\t\(.changes)"' | bash .github/scripts/triage.sh pr)
+              apply
+            done
+          else
+            issue="repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER"
+            want=$(printf '%s' "$BODY" | bash .github/scripts/triage.sh issue)
             if [ -z "$want" ]; then
               # 対象が選ばれていない。手で対象を付けた Issue はそのままにする
+              have=$(gh api "$issue/labels" -q '.[].name')
               if ! grep -q '^app: ' <<< "$have"; then
                 gh api "$issue/labels" -f 'labels[]=needs-triage' > /dev/null
               fi
               exit 0
             fi
             managed='^(app: |needs-triage$)'
+            apply
           fi
-          have=$(gh api "$issue/labels" -q '.[].name')
-          while IFS= read -r label; do
-            if [[ $label =~ $managed ]] && ! grep -qxF -- "$label" <<< "$want"; then
-              gh api -X DELETE "$issue/labels/$(jq -rn --arg l "$label" '$l | @uri')" > /dev/null
-            fi
-          done <<< "$have"
-          while IFS= read -r label; do
-            gh api "$issue/labels" -f "labels[]=$label" > /dev/null
-          done <<< "$want"
