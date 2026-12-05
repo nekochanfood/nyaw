@@ -1,4 +1,4 @@
-import kdeDesktop from "@assets/features/kde-desktop.png?url";
+import kdeDesktop from "@assets/features/kde-desktop.webp?url";
 import {
   CaretLeftIcon,
   CaretRightIcon,
@@ -56,8 +56,7 @@ function useSlides(): Slide[] {
           className={cx(decorIconClass, "aspect-13/12")}
         />
       ),
-      // アプリのダッシュボードで、デスクトップをミラーリングしている所
-      // ponytail: スクリーンショットは仮。KDE のスクリーンショット（16:9）に差し替える
+      // アプリのダッシュボードで、デスクトップ（KDE Plasma。16:9 のスクリーンショット）をミラーリングしている所
       art: <DashboardShot screen={kdeDesktop} aspect={16 / 9} />,
       title: t("highlight_desktop_title"),
       body: t("highlight_desktop_body"),
