@@ -6,7 +6,7 @@
 //! OS 通知のトースト（[`toast`]）も起動時に開く。
 
 mod face;
-pub use face::{preview, preview_at};
+pub use face::preview;
 
 use std::f32::consts::FRAC_1_SQRT_2;
 use std::time::Duration;
@@ -287,7 +287,7 @@ fn open_dashboard(
 
 impl Render for Wrist {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let now = chrono::Local::now();
+        let now = i18n::now();
         let theme = Theme::current(cx);
         let design = preferences::get(cx).wrist_design;
         // 腕時計の文字盤: 丸いカード 1 枚がパネル全体（地は敷かない）。中身は選んだデザイン。

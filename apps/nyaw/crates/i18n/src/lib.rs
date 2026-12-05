@@ -107,6 +107,34 @@ pub fn tf(cx: &App, key: &str, args: &[(&str, &dyn Display)]) -> SharedString {
     fill(&t(cx, key), args).into()
 }
 
+/// 時計に出す今の時刻。時計はどれもこれで時刻を得る（[`set_now`] で決まった時刻に固定できる）。
+pub fn now() -> chrono::DateTime<chrono::Local> {
+    #[cfg(feature = "test-support")]
+    if let Some(at) = *fixed_now().read().unwrap() {
+        return at;
+    }
+    chrono::Local::now()
+}
+
+#[cfg(feature = "test-support")]
+fn fixed_now() -> &'static std::sync::RwLock<Option<chrono::DateTime<chrono::Local>>> {
+    static NOW: OnceLock<std::sync::RwLock<Option<chrono::DateTime<chrono::Local>>>> =
+        OnceLock::new();
+    NOW.get_or_init(Default::default)
+}
+
+/// [`now`] を今日の `(時, 分, 秒)` に固定する。`None` で実際の時刻に戻す（テスト用。次に描き直したときから反映される）。
+#[cfg(feature = "test-support")]
+pub fn set_now(at: Option<(u32, u32, u32)>) {
+    use chrono::Timelike;
+    let fixed = at.and_then(|(h, m, s)| {
+        let now = chrono::Local::now().with_nanosecond(0)?;
+        now.with_hour(h)?.with_minute(m)?.with_second(s)
+    });
+    assert!(at.is_none() || fixed.is_some(), "not a time of day: {at:?}");
+    *fixed_now().write().unwrap() = fixed;
+}
+
 /// 現在の言語での日付（書式は文言の `common.date`。chrono の書式で、曜日のみ `{weekday}` で翻訳する）。
 pub fn date(cx: &App, now: chrono::DateTime<chrono::Local>) -> String {
     use chrono::{Datelike, Weekday};
