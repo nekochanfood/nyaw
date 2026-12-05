@@ -9,16 +9,49 @@ looks = [
 ]
 clock = "10:09"
 
-# 舞台（DashboardStage）: チュートリアルの練習の画面をはめたダッシュボード。バーとナビゲーションバーの絵と、並び
-[[shot]]
-name = "hero"
-steps = [
+[sequences]
+# チュートリアルの練習の画面をはめたダッシュボード。はめた画面を nyaw そのものとして見せる（ナビゲーションバーのタイトル）
+nyaw_docked = [
   "setup",
   "dashboard",
   { tutorial = 10 },
-  # はめた画面を nyaw そのものとして見せる（ナビゲーションバーのタイトル）
   { text = { "tutorial.practice_title" = "nyaw" } },
-  { scene = { out = "scene/{look}/mirroring", hover = "screen", png = ["dashboard", "nav-bar"] } },
+]
+
+# 舞台（DashboardStage）: バーとナビゲーションバーの絵と、並び
+[[shot]]
+name = "hero"
+steps = [
+  { run = "nyaw_docked" },
+  { scene = { out = "scene/{look}/mirroring", hover = "screen", png = [
+    "dashboard",
+    "nav-bar",
+  ] } },
+]
+
+# 舞台の動き（DashboardStage）: ナビゲーションバーが開く動きと、バーが出る動き（どちらも 2 倍の画素の絵を縦に並べた 1 枚）
+[[shot]]
+name = "hero-motion"
+each_look = true
+steps = [
+  { run = "nyaw_docked" },
+  # 指すのをやめてナビゲーションバーを閉じてから、指して開く
+  "release",
+  { wait = 2000 },
+  { strip = { role = "nav-bar", out = "scene/{look}/motion/nav-bar.webp" } },
+  { point = "screen" },
+  { wait = 700 },
+  "stop",
+  "release",
+  # 案内の最後の手順では、画面がしまわれ（バーの画面のボタンが灰色になり）、強調の輪もない。案内の最中は X で
+  # 開閉できないので、パネルを直接隠して出す。隠れたと分かるまで 3 秒ほど待つ
+  { tutorial = 3 },
+  { hide = "dashboard" },
+  { wait = 3500 },
+  { strip = { role = "dashboard", out = "scene/{look}/motion/dashboard.webp" } },
+  { show = "dashboard" },
+  { wait = 900 },
+  "stop",
 ]
 
 # 特徴の 2 つ目の見え方: バー、ナビゲーションバー、はめた画面が収まる正面
