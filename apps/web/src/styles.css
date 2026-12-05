@@ -421,11 +421,12 @@
   );
 }
 /*
-  選んだスライドの説明。--dir は進んだ向き（次へ 1、前へ -1）。新しい説明は進んだ向きの側から入り、前の説明は逆の側へ
-  抜けながら消える。動きを減らす設定では、前の説明は出さずに替える
+  選んだスライドの説明。--dir は進んだ向き（次へ 1、前へ -1）。前の説明が進んだ向きと逆の側へ抜けて消えてから、新しい説明が
+  進んだ向きの側から入る（重ならないように、入りは抜けの長さだけ遅らせ、それまでは隠す）。動きを減らす設定では、前の説明は
+  出さずに替える
 */
 .motion .highlights-text {
-  animation: highlights-text-in var(--duration-slow) ease-out;
+  animation: highlights-text-in var(--duration-slow) ease-out var(--duration-normal) backwards;
 }
 .highlights-text-out {
   display: none;
@@ -438,13 +439,13 @@
 @keyframes highlights-text-in {
   from {
     opacity: 0;
-    translate: calc(var(--dir) * 2rem) 0;
+    translate: calc(var(--dir) * 4rem) 0;
   }
 }
 @keyframes highlights-text-out {
   to {
     opacity: 0;
-    translate: calc(var(--dir) * -2rem) 0;
+    translate: calc(var(--dir) * -4rem) 0;
   }
 }
 
