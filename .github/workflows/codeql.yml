@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   changes:
+    permissions: {}
     uses: ./.github/workflows/changes.yml
 
   analyze:
