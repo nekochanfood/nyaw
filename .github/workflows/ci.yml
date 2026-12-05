@@ -173,7 +173,12 @@ jobs:
           prefix-key: v1-rust
           # 途中キャンセルやテスト失敗時の不完全な target 保存を防ぐため、正常終了した main のみキャッシュを保存
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --locked --workspace --no-fail-fast
+      - run: cargo test --locked --workspace --no-fail-fast --timings
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: timings-${{ runner.os }}
+          path: apps/nyaw/target/cargo-timings/cargo-timing.html
       # 実際の Steam Audio で空間音響を確かめる。SDK の取得に失敗すると build.rs は警告だけを出すため、テストが失敗する。
       # 上のテストが失敗しても実行する
       - name: Test Steam Audio
