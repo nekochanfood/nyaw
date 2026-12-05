@@ -86,7 +86,11 @@ impl Shot {
     }
 
     pub fn each_look(&self) -> bool {
-        self.each_look || self.steps.iter().any(|s| matches!(s, Step::Record(_)))
+        self.each_look
+            || self
+                .steps
+                .iter()
+                .any(|s| matches!(s, Step::Record(_) | Step::Strip(_)))
     }
 }
 
@@ -118,6 +122,10 @@ pub enum Step {
     Wait(u64),
     /// その役割のパネルが見えるまで待つ
     Until(String),
+    /// その役割のパネルを隠す（アプリの操作を通さないので、案内の最中でも隠せる）
+    Hide(String),
+    /// 隠したパネルを出し、動き終わるまで待つ
+    Show(String),
     /// 設定と時計を変える
     Set(Settings),
     /// 文言を差し替える（鍵と文言の表）
@@ -134,7 +142,9 @@ pub enum Step {
     Still(Picture),
     /// 録画を始める（`stop` までを動画にする）
     Record(Picture),
-    /// 録画を終えて、動画に書き出す
+    /// 1 枚のパネルの絵の移り変わりを写し始める（`stop` までの、絵が変わっている間を、縦に並べた 1 枚にする）
+    Strip(Strip),
+    /// 録画か `strip` を終えて書き出す
     Stop,
 }
 
@@ -218,6 +228,26 @@ pub struct PanelShot {
     pub out: String,
     /// 長いほうの辺の画素数（縦横比は保つ）。省くと描いた大きさのまま
     pub size: Option<u32>,
+}
+
+/// 1 枚のパネルの絵の移り変わり（[`crate::film::strip`]）。パネルのウィンドウを 2 倍の画素で描いて読み戻し続け
+/// （案内が暗くしたオーバーレイの絵は使わない）、見えている間の、絵が変わっている所を縦に並べる。ウェブで 1 コマずつ
+/// 見せて、アプリの中の動きを再現する。
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Strip {
+    /// パネルの役割
+    pub role: String,
+    /// 書き出す先（`.png` か `.webp`。`{look}` などを埋める）
+    pub out: String,
+    /// 1 秒あたりのコマ数（省くと 60）
+    pub fps: Option<u32>,
+}
+
+impl Strip {
+    pub fn fps(&self) -> u32 {
+        self.fps.unwrap_or(60)
+    }
 }
 
 /// 目から見た絵（`still` の 1 枚と、`record` の動画）。
@@ -372,7 +402,7 @@ impl Script {
                         e(format!("no button {name} on the bar"));
                     }
                     Step::Point(target) | Step::Click(target) => role(target.role(), &mut e),
-                    Step::Until(name) => role(name, &mut e),
+                    Step::Until(name) | Step::Hide(name) | Step::Show(name) => role(name, &mut e),
                     Step::Tap(button)
                     | Step::Hold(Hold::Down(button) | Hold::Set { button, .. })
                         if !BUTTONS.contains(&button.as_str()) =>
@@ -410,6 +440,14 @@ impl Script {
                         self.check_picture(picture, looks, &roles, &mut e);
                         written(&picture.out, &mut e);
                         picture.poster.iter().for_each(|p| written(p, &mut e));
+                    }
+                    Step::Strip(strip) => {
+                        if recording {
+                            e("strip while recording".into());
+                        }
+                        recording = true;
+                        role(&strip.role, &mut e);
+                        written(&strip.out, &mut e);
                     }
                     Step::Stop if !recording => e("stop without record".into()),
                     Step::Stop => recording = false,
@@ -805,6 +843,48 @@ steps = [
         ] {
             assert!(e.contains(wanted), "{wanted} in\n{e}");
         }
+    }
+
+    #[test]
+    fn strips_are_checked() {
+        let e = errors(
+            r##"
+[[shot]]
+name = "a"
+steps = [
+  { hide = "ghost" },
+  { show = "phantom" },
+  { strip = { role = "spook", out = "s/{look}.webp" } },
+  { strip = { role = "dashboard", out = "t/{look}.webp", fps = 30 } },
+  "stop",
+]
+"##,
+        );
+        for wanted in [
+            "no role ghost",
+            "no role phantom",
+            "no role spook",
+            "a: strip while recording",
+        ] {
+            assert!(
+                e.contains(wanted),
+                "{wanted} in
+{e}"
+            );
+        }
+        let script = script(
+            r#"
+[[shot]]
+name = "a"
+steps = [{ strip = { role = "nav-bar", out = "n/{look}.webp" } }, "stop"]
+"#,
+        )
+        .unwrap();
+        assert!(script.shots[0].each_look());
+        let Step::Strip(strip) = &script.shots[0].steps[0] else {
+            panic!("not a strip");
+        };
+        assert_eq!(strip.fps(), 60);
     }
 
     #[test]

@@ -63,7 +63,12 @@ pixels = [[1152, 864]]
 name = "wrist"
 width = [0.0, 0.2]
 
-# 横長の帯は 2 つ。ダッシュボードのバーは、はめた画面と同じ幅（1.024m）。はめた画面のナビゲーションバーはそれより狭い
+# 横長の帯は 2 つ。ダッシュボードのバーは、絵が 1024x118 で、はめた画面と同じ幅（1.024m）。出る間は幅が縮むので、
+# まず絵の画素数で見分ける。はめた画面のナビゲーションバーはバーより狭い
+[[role]]
+name = "dashboard"
+pixels = [[1024, 118]]
+
 [[role]]
 name = "nav-bar"
 wide = true
@@ -158,6 +163,9 @@ mod tests {
             (panel("app.panel.7", 0.3, (1024, 64)), None),
             (panel("app.panel.10", 0.47, (640, 256)), None),
             (panel("app.panel.13", 1.024, (1024, 118)), Some("dashboard")),
+            // 出ている途中のバーは幅が縮む
+            (panel("app.panel.13", 0.8, (1024, 118)), Some("dashboard")),
+            (panel("app.panel.13", 1.024, (1100, 118)), Some("dashboard")),
             (panel("app.veil", 5000.0, (1, 1)), None),
             (panel("app.panel.15", 1.365, (1920, 1080)), Some("screen")),
             (panel("app.panel.16", 0.362, (528, 118)), Some("nav-bar")),

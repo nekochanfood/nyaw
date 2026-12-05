@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use glam::Vec3;
 
@@ -261,6 +262,48 @@ impl Composer {
             .collect();
         draw(&self.camera, &mut layers, self.background)
     }
+}
+
+/// 1 枚のパネルの絵の移り変わりを、縦に並べた 1 枚にする。`frames` はアプリのフレームごとの、始まりからの秒と、その
+/// ときのパネルの絵（見えていなければ `None`）。パネルが見えてからの、1 秒に `fps` コマの等間隔の時刻ごとに、その時刻
+/// までに届いた最後の絵を並べ、始めと終わりの変わらないコマは 1 つにする（絵が変わり始めた所から、変わり終えた所まで）。
+pub fn strip(frames: &[(f64, Option<Arc<Image>>)], fps: u32) -> Result<Image, String> {
+    let shown: Vec<(f64, &Image)> = frames
+        .iter()
+        .skip_while(|(_, image)| image.is_none())
+        .filter_map(|(at, image)| Some((*at, image.as_deref()?)))
+        .collect();
+    let (Some((start, first)), Some((end, _))) = (shown.first(), shown.last()) else {
+        return Err("the panel was not shown".into());
+    };
+    if let Some((_, other)) = shown
+        .iter()
+        .find(|(_, i)| (i.width, i.height) != (first.width, first.height))
+    {
+        return Err(format!(
+            "the picture changed its size from {}x{} to {}x{}",
+            first.width, first.height, other.width, other.height
+        ));
+    }
+    let count = ((end - start) * f64::from(fps) + 1e-6).floor() as usize + 1;
+    let mut picked: Vec<&Image> = (0..count)
+        .map(|i| {
+            let t = start + i as f64 / f64::from(fps);
+            let at = shown.partition_point(|(at, _)| *at <= t + 1e-9);
+            shown[at.max(1) - 1].1
+        })
+        .collect();
+    let same = |a: &Image, b: &Image| a.rgba == b.rgba;
+    while picked.len() > 1 && same(picked[picked.len() - 1], picked[picked.len() - 2]) {
+        picked.pop();
+    }
+    let lead = picked.windows(2).take_while(|w| same(w[0], w[1])).count();
+    picked.drain(..lead);
+    Ok(Image {
+        width: first.width,
+        height: first.height * picked.len() as u32,
+        rgba: picked.iter().flat_map(|i| i.rgba.iter().copied()).collect(),
+    })
 }
 
 /// アプリのフレームごとに写し取ったパネル（始まりからの秒と、そのときの状態）を、1 秒に `fps` コマの等間隔に並べ直す。
@@ -568,5 +611,28 @@ steps = [{ still = { out = "a.png", size = [10, 10], view = "front", panels = ["
         assert_eq!(frames[3][&1].position.x, 8.0);
         assert!(resample(&[], 30).is_empty());
         assert_eq!(resample(&samples[..1], 30).len(), 1);
+    }
+
+    #[test]
+    fn strips_keep_only_the_changing_frames() {
+        let px = |v: u8| Some(Arc::new(Image::filled(2, 1, [v, 0, 0, 255])));
+        // 見えるまでと、変わり始めるまでと、変わり終えてからは 1 コマに縮める。アプリのフレームの間は前の絵のまま
+        let frames = [
+            (0.0, None),
+            (0.5, px(1)),
+            (0.6, px(1)),
+            (0.7, px(2)),
+            (0.9, px(3)),
+            (1.0, px(3)),
+            (1.2, px(3)),
+        ];
+        let sheet = strip(&frames, 10).unwrap();
+        assert_eq!((sheet.width, sheet.height), (2, 4));
+        let column: Vec<u8> = (0..4).map(|y| sheet.pixel(0, y)[0]).collect();
+        assert_eq!(column, [1, 2, 2, 3]);
+        // 1 度も見えない、途中で大きさが変わる
+        assert!(strip(&[(0.0, None)], 10).is_err());
+        let resized = [(0.0, px(1)), (0.1, Some(Arc::new(Image::new(3, 1))))];
+        assert!(strip(&resized, 10).unwrap_err().contains("2x1 to 3x1"));
     }
 }

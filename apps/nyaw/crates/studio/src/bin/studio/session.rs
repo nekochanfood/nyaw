@@ -2,18 +2,21 @@
 //! 手順を足すときは、`studio::script::Step` に足して、[`Session::step`] に実行を書く。
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use kernel::Vec2;
 use kernel::vr::Vec3;
 use kernel::vr::novr::Button;
+use kernel::{PanelCommand, Vec2};
 use preferences::Preference;
 use serde::de::DeserializeOwned;
 use studio::film::Composer;
 use studio::roles::Roles;
 use studio::script::{
-    BAR_BUTTONS, Look, PanelShot, Picture, SceneShot, Script, Settings, Step, Target,
+    BAR_BUTTONS, Look, PanelShot, Picture, SceneShot, Script, Settings, Step, Strip, Target,
 };
 use studio::{Image, Panel, Panels, media, scene};
 
@@ -134,6 +137,18 @@ impl<'a> Session<'a> {
                     std::thread::sleep(Duration::from_millis(100));
                 }
             }
+            Step::Hide(role) => {
+                self.command(role, true);
+                let deadline = Instant::now() + TIMEOUT;
+                while self.find(role).is_some() {
+                    assert!(Instant::now() < deadline, "{role} was not hidden");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+            Step::Show(role) => {
+                self.command(role, false);
+                self.settled(role);
+            }
             Step::Set(settings) => self.set(settings),
             Step::Text(texts) => {
                 for (key, text) in texts {
@@ -150,9 +165,10 @@ impl<'a> Session<'a> {
                 let frame = composer.draw(&s.snapshot());
                 media::still(composer.size(), frame, &s.out(look, &picture.out)).unwrap();
             }),
-            Step::Record(picture) => {
-                assert!(self.film.is_none(), "already recording");
-                self.film = Some(Recording::start(picture, self.panels.clone()));
+            Step::Record(picture) => self.start(Film::Picture(picture)),
+            Step::Strip(strip) => {
+                let capture = Capture::start(self, &strip.role);
+                self.start(Film::Strip(strip, capture));
             }
             Step::Stop => {
                 let recording = self.film.take().expect("stop without record");
@@ -162,6 +178,40 @@ impl<'a> Session<'a> {
                 recording.finish(self, look);
             }
         }
+    }
+
+    /// 役割が `role` のパネルを隠す（`hide`）か、隠したパネルを出す。見えている（出すなら最後に隠れた）パネルと重なり順
+    /// （[`Panel::sort`]）が同じで、閉じておらず、今は隠れていない（出すなら隠れている）パネルを、アプリのパネルの一覧
+    /// （[`ui::PanelControl`]）から探して命令を送る。
+    fn command(&self, role: &str, hide: bool) {
+        let sort = (self.panels.lock().unwrap().panels.values())
+            .rfind(|p| self.roles.of(p) == Some(role) && p.shown() == hide)
+            .map(|p| p.sort);
+        let sort =
+            sort.unwrap_or_else(|| panic!("no {role} to {}", if hide { "hide" } else { "show" }));
+        let (tx, rx) = channel();
+        let _ = self.remote.send(Box::new(move |cx| {
+            let ctl = cx.default_global::<ui::PanelControl>();
+            let ids: Vec<_> = ctl
+                .panels
+                .iter()
+                .filter(|(_, s)| {
+                    s.layer.order == sort && !s.status.closed && s.status.hidden != hide
+                })
+                .map(|(&id, _)| id)
+                .collect();
+            if let [id] = ids[..] {
+                ui::command(id, PanelCommand::Hide(hide), cx);
+            }
+            let _ = tx.send(ids.len());
+        }));
+        let found = rx.recv_timeout(TIMEOUT).expect("nyaw is not responding");
+        assert_eq!(found, 1, "{role}: {found} panels are drawn in order {sort}");
+    }
+
+    fn start(&mut self, film: Film<'a>) {
+        assert!(self.film.is_none(), "already recording");
+        self.film = Some(Recording::start(film, self.panels.clone()));
     }
 
     fn snapshot(&self) -> Panels {
@@ -387,20 +437,134 @@ fn parse<T: DeserializeOwned>(name: &str) -> T {
         .unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-/// 録画の途中: 舞台が、アプリのフレームごとにオーバーレイの状態を写し取る（[`crate::stage::Board::tape`]）。
+/// 録画で書き出すもの: 目から見た動画（`record`）か、1 枚のパネルの絵の移り変わり（`strip`）。
+enum Film<'a> {
+    Picture(&'a Picture),
+    Strip(&'a Strip, Capture),
+}
+
+/// 録画の途中。`record` は、舞台がアプリのフレームごとにオーバーレイの状態を写し取る（[`crate::stage::Board::tape`]）。
+/// `strip` は、別のスレッドがパネルのウィンドウを読み戻し続ける（[`Capture`]）。
 struct Recording<'a> {
-    picture: &'a Picture,
+    film: Film<'a>,
     board: Shared,
 }
 
-impl<'a> Recording<'a> {
-    fn start(picture: &'a Picture, board: Shared) -> Self {
-        board.lock().unwrap().tape = Some(Vec::new());
-        Self { picture, board }
+/// パネルの絵: 見えているかと、ウィンドウを [`DENSITY`] 倍で読み戻した絵。
+type Frames = Vec<(Instant, Option<Arc<Image>>)>;
+
+/// `strip` の読み戻し。オーバーレイの絵は、案内が暗くしたものなので使わず、ウィンドウを直接、[`DENSITY`] 倍で描いて
+/// 読み戻す。パネルが見えていない間は描かない（隠れている間に描くと、出し直したことにならず、出る動きが無くなる）。
+struct Capture {
+    stop: Arc<AtomicBool>,
+    thread: JoinHandle<Frames>,
+}
+
+impl Capture {
+    /// 役割が `role` のパネルのウィンドウ（絵と同じ大きさのもの）を読み戻し始める。
+    fn start(session: &Session, role: &str) -> Self {
+        let size = (session.panels.lock().unwrap().panels.values())
+            .rfind(|p| session.roles.of(p) == Some(role))
+            .and_then(|p| p.texture.as_ref().map(|t| (t.width, t.height)));
+        let (width, height) = size.unwrap_or_else(|| panic!("no {role} was ever drawn"));
+        rescale(session.remote, DENSITY as f32);
+        let stop = Arc::new(AtomicBool::new(false));
+        let (remote, board, roles) = (
+            session.remote.clone(),
+            session.panels.clone(),
+            session.roles.clone(),
+        );
+        let role = role.to_string();
+        let flag = stop.clone();
+        let thread = std::thread::spawn(move || {
+            let mut frames = Frames::new();
+            while !flag.load(Ordering::Relaxed) {
+                let shown = (board.lock().unwrap().panels.values())
+                    .any(|p| p.shown() && roles.of(p) == Some(role.as_str()));
+                if !shown {
+                    frames.push((Instant::now(), None));
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                let (tx, rx) = channel();
+                let _ = remote.send(Box::new(move |cx| {
+                    use gpui::AppContext as _;
+                    for handle in cx.windows() {
+                        let frame = cx.update_window(handle, |_, window, cx| {
+                            let size = window.viewport_size();
+                            if (f32::from(size.width), f32::from(size.height))
+                                != (width as f32, height as f32)
+                            {
+                                return None;
+                            }
+                            // 読み戻しは 1 回遅れのため、2 回描いて今の絵を受け取る。
+                            let _ = ui::capture(window, cx);
+                            ui::capture(window, cx).ok()
+                        });
+                        if let Ok(Some(f)) = frame {
+                            let image = Image {
+                                width: f.width,
+                                height: f.height,
+                                rgba: f.rgba,
+                            };
+                            let _ = tx.send(Some((Instant::now(), image)));
+                            return;
+                        }
+                    }
+                    let _ = tx.send(None);
+                }));
+                match rx.recv_timeout(TIMEOUT).expect("nyaw is not responding") {
+                    Some((at, image)) => frames.push((at, Some(Arc::new(image)))),
+                    None => panic!("no window is {width}x{height}"),
+                }
+            }
+            frames
+        });
+        Self { stop, thread }
     }
 
-    /// 写し取った状態を 1 秒に fps コマに並べ直して描き、動画（と最後のコマの画像）に書き出す。
+    fn finish(self, remote: &Sender<ui::Remote>) -> Frames {
+        self.stop.store(true, Ordering::Relaxed);
+        let frames = self.thread.join().expect("the capture failed");
+        rescale(remote, 1.0);
+        frames
+    }
+}
+
+impl<'a> Recording<'a> {
+    fn start(film: Film<'a>, board: Shared) -> Self {
+        if let Film::Picture(_) = film {
+            board.lock().unwrap().tape = Some(Vec::new());
+        }
+        Self { film, board }
+    }
+
+    /// `record`: 写し取った状態を 1 秒に fps コマに並べ直して描き、動画（と最後のコマの画像）に書き出す。
+    /// `strip`: 読み戻した絵の、変わっている間を縦に並べて書き出す。
     fn finish(self, session: &Session, look: &Look) {
+        let picture = match self.film {
+            Film::Picture(picture) => picture,
+            Film::Strip(strip, capture) => {
+                let frames = capture.finish(session.remote);
+                let start = frames.first().expect("nothing was captured").0;
+                let captured = frames.iter().filter(|f| f.1.is_some()).count();
+                let frames: Vec<_> = frames
+                    .into_iter()
+                    .map(|(at, image)| ((at - start).as_secs_f64(), image))
+                    .collect();
+                let image = studio::film::strip(&frames, strip.fps())
+                    .unwrap_or_else(|e| panic!("{}: {e}", strip.role));
+                let height = frames.iter().find_map(|f| f.1.as_ref()).unwrap().height;
+                let out = session.out(look, &strip.out);
+                media::still((image.width, image.height), image.rgba, &out).unwrap();
+                println!(
+                    "studio: {} ({} frames from {captured} captures)",
+                    look.fill(&strip.out),
+                    image.height / height
+                );
+                return;
+            }
+        };
         let tape = self.board.lock().unwrap().tape.take().expect("recording");
         let start = tape.first().expect("nothing was recorded").0;
         let longest = tape
@@ -413,9 +577,8 @@ impl<'a> Recording<'a> {
             .map(|(at, panels)| ((at - start).as_secs_f64(), panels))
             .collect();
         let app_frames = samples.len();
-        let frames = studio::film::resample(&samples, self.picture.fps());
+        let frames = studio::film::resample(&samples, picture.fps());
         drop(samples);
-        let picture = self.picture;
         let composer = session.composer(picture, look);
         let size = composer.size();
         let out = session.out(look, &picture.out);
