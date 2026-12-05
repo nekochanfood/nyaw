@@ -31,6 +31,7 @@ mod stroke_caps;
 mod superellipse;
 mod test_panels;
 mod tutorial;
+mod wrist_faces;
 
 use std::process::{Command, ExitCode, Termination};
 
@@ -68,6 +69,7 @@ const CASES: &[Case] = &[
     ("superellipse", || report(superellipse::main)),
     ("test_panels", || report(test_panels::main)),
     ("tutorial", || report(tutorial::main)),
+    ("wrist_faces", || report(wrist_faces::main)),
 ];
 
 fn main() -> ExitCode {

@@ -48,6 +48,8 @@
     "highlight_rust_body": "このアプリケーションは Rust で開発されており、高速な動作と高い安全性を備えています。",
     "highlight_desktop_title": "your desktop, in VR",
     "highlight_desktop_body": "デスクトップの画面を VR に映して、ヘッドセットを着けたまま、コントローラでアプリを操作できます。",
+    "highlight_wrist_title": "time on your wrist",
+    "highlight_wrist_body": "手首を見るだけで、ヘッドセットを着けたまま時刻を確認できます。文字盤のデザインや色は、好みに合わせて選べます。",
     "highlight_title": "機能{n}の名前が入ります。",
     "highlight_body": "ここには機能の説明が入ります。文章の長さや折り返しを確かめるための仮の文章です。"
   },

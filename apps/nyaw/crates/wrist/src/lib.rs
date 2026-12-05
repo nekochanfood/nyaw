@@ -6,7 +6,7 @@
 //! OS 通知のトースト（[`toast`]）も起動時に開く。
 
 mod face;
-pub use face::preview;
+pub use face::{preview, preview_at};
 
 use std::f32::consts::FRAC_1_SQRT_2;
 use std::time::Duration;

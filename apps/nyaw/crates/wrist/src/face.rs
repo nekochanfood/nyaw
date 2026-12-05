@@ -49,10 +49,15 @@ pub fn dial(
 
 /// 選択画面に表示するプレビュー: 直径 `d` の丸いカードに、固定時刻（10:09:36）の文字盤。カードと区別可能な背景上に配置する。
 pub fn preview(design: WristDesign, d: f32, cx: &App) -> Div {
+    preview_at(design, d, (10, 9, 36), cx)
+}
+
+/// [`preview`] の時刻を `(時, 分, 秒)` にしたもの（ウェブサイトに載せる文字盤の書き出し）。
+pub fn preview_at(design: WristDesign, d: f32, (h, m, s): (u32, u32, u32), cx: &App) -> Div {
     let theme = Theme::current(cx);
     let now = Local::now();
-    let sample = now.with_hour(10).and_then(|t| t.with_minute(9));
-    let sample = sample.and_then(|t| t.with_second(36)).unwrap_or(now);
+    let sample = now.with_hour(h).and_then(|t| t.with_minute(m));
+    let sample = sample.and_then(|t| t.with_second(s)).unwrap_or(now);
     div()
         .flex_none()
         .size(px(d))

@@ -5,6 +5,7 @@ import {
   CodeIcon,
   DesktopIcon,
   StarIcon,
+  WatchIcon,
 } from "@phosphor-icons/react";
 import { animate, utils } from "animejs";
 import useEmblaCarousel from "embla-carousel-react";
@@ -13,6 +14,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 
 import { DashboardShot } from "@/features/DashboardShot";
 import { RustLogo } from "@/features/RustLogo";
+import { WristDots } from "@/features/WristDots";
 import { useT } from "@/i18n/index";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -61,8 +63,22 @@ function useSlides(): Slide[] {
       title: t("highlight_desktop_title"),
       body: t("highlight_desktop_body"),
     },
+    {
+      icon: (
+        <WatchIcon
+          aria-hidden
+          weight="fill"
+          viewBox="48 16 160 224"
+          className={cx(decorIconClass, "aspect-5/7")}
+        />
+      ),
+      // デザイン、時刻、色の違う wrist の文字盤を水玉のように並べる
+      art: <WristDots />,
+      title: t("highlight_wrist_title"),
+      body: t("highlight_wrist_body"),
+    },
     // ponytail: 残りはまだ仮。機能が決まったら、ここに足す
-    ...Array.from({ length: 3 }, (_, i) => ({
+    ...Array.from({ length: 2 }, (_, i) => ({
       icon: (
         <StarIcon
           aria-hidden
@@ -71,7 +87,7 @@ function useSlides(): Slide[] {
           className={cx(decorIconClass, "aspect-28/27")}
         />
       ),
-      title: t("highlight_title", { n: i + 3 }),
+      title: t("highlight_title", { n: i + 4 }),
       body: t("highlight_body"),
     })),
   ];
