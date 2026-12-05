@@ -137,6 +137,10 @@ pull = "引き離して外す"
 release = "離して固定"
 attach = "近づけて固定"
 
+[forward]
+send = "ゲームへ送る"
+cancel = "離して取り消し"
+
 [hand]
 left = "左手に持つ"
 right = "右手に持つ"
