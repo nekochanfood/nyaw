@@ -48,6 +48,18 @@ describe("toScene", () => {
     expect(y + 100 / 2 - 24).toBeCloseTo(-426 - 20);
   });
 
+  it("移り変わりの絵のコマ数は、縦に並んだパネルの縦横比の絵の数", () => {
+    const quads = capture("dark-en");
+    const strips = {
+      bar: { src: "b.webp", width: 2048, height: 236 * 31 },
+      nav: { src: "n.webp", width: 1056, height: 236 * 15 },
+    };
+    const { bar, nav } = toScene(quads, { ...files, strips });
+    expect(bar.strip).toEqual({ src: "b.webp", frames: 31 });
+    expect(nav.strip).toEqual({ src: "n.webp", frames: 15 });
+    expect(toScene(quads, files).bar.strip).toBeUndefined();
+  });
+
   it("書き出したどの見た目にも、バーとナビゲーションバーとパネルがある", () => {
     for (const look of ["light-en", "light-ja", "dark-en", "dark-ja"]) {
       expect(() => toScene(capture(look), files)).not.toThrow();

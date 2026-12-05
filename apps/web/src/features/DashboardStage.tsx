@@ -5,9 +5,17 @@ import { CSS3DObject, CSS3DRenderer } from "three/addons/renderers/CSS3DRenderer
 
 import { BubbleField, useResetOnLeave } from "@/bubbles/Bubbles";
 import { ease, type Handoff, MORPH_MS, resume } from "@/features/handoff";
-import { PANEL_RADIUS_MM, PANEL_SHADOW_MM, type Scene, useScene } from "@/features/scene";
+import {
+  PANEL_RADIUS_MM,
+  PANEL_SHADOW_MM,
+  type Plate,
+  type Scene,
+  STRIP_FPS,
+  useScene,
+} from "@/features/scene";
 import { introLogoClass } from "@/layout/IntroLogo";
 import { Logo } from "@/layout/Logo";
+import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { useTheme } from "@/theme";
 import { cx } from "@/ui/variants";
@@ -22,11 +30,68 @@ const RAISE = 0.05;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
 
+/*
+  アプリの動き（animation クレートの Motion）の写し。パネルが出る（Enter）ときは、不透明度をトークンの normal の長さの
+  ease-out（cubic）で上げ、大きさを不透明度に合わせて 0.75 倍から 1 倍にする（overlay の displayed_size）。画面がはまる
+  （Pop）ときは、行き過ぎてから収まる（ease-out-back、300ms）。磁石は、はまる所から CATCH_MM まで近づくと吸い付く
+*/
+const POP_MS = 300;
+const CATCH_MM = 100;
+const outCubic = (x: number) => 1 - (1 - x) ** 3;
+const outBack = (x: number) => 1 + 2.70158 * (x - 1) ** 3 + 1.70158 * (x - 1) ** 2;
+const enterScale = (e: number) => 0.75 + 0.25 * e;
+/** バーのボタンが、画面の灰色から押した色へ変わる時間（ms） */
+const CHIP_MS = 150;
+
+/** 移り変わりの絵を流す長さ（ms）。無ければ 0 */
+const stripMs = (plate: Plate) => ((plate.strip?.frames ?? 1) - 1) * (1000 / STRIP_FPS);
+
+/**
+ * 動きの段取り（始まりからの ms）。ランディングページから移ってきたとき: パネルがカードから、はまる所の上まで動く間に、
+ * バーが出て（ボタンが順に滑り込む）並んで動き、パネルが磁石で吸い付いてはまる。はまるとバーの画面のボタンが押した色に
+ * なり、ナビゲーションバーが開く。直接開いたとき: バーが出て、画面のボタンを押し、画面が出て、ナビゲーションバーが開く
+ */
+function timeline(scene: Scene, handoff: boolean, enter: number) {
+  if (handoff) {
+    const dock = MORPH_MS;
+    const nav = dock + POP_MS + 150;
+    return {
+      bar: MORPH_MS * 0.25,
+      chip: dock + 100,
+      panel: 0,
+      dock,
+      nav,
+      end: nav + stripMs(scene.nav),
+    };
+  }
+  const chip = stripMs(scene.bar) + 200;
+  const panel = chip + CHIP_MS;
+  const nav = panel + enter + 250;
+  return { bar: 0, chip, panel, dock: 0, nav, end: nav + stripMs(scene.nav) };
+}
+
+/** バーとナビゲーションバーの絵: 移り変わりの絵（1 コマずつ見せる）と、2 倍の画素の静止画を重ねる */
+function makePlate() {
+  const root = document.createElement("div");
+  root.style.pointerEvents = "none";
+  const sprite = document.createElement("div");
+  const still = document.createElement("img");
+  // 画像の幅を親の幅までにする基本のスタイル（Tailwind）を外す。狭い画面で舞台より広いバーが横に縮む
+  still.style.maxWidth = "none";
+  still.draggable = false;
+  still.alt = "";
+  for (const el of [sprite, still]) {
+    Object.assign(el.style, { position: "absolute", inset: "0", width: "100%", height: "100%" });
+  }
+  sprite.style.backgroundRepeat = "no-repeat";
+  root.append(sprite, still);
+  return { object: new CSS3DObject(root), root, sprite, still };
+}
+
 /**
  * 機能ページの舞台。three.js（CSS3DRenderer）でアプリのダッシュボードを組み、パネルにランディングページの本文のカードを
- * 映す。ナビゲーションバーとバーはアプリのキャプチャ（scene.ts）の絵。ランディングページから移ってきたとき（handoff）は、
- * パネルをカードと同じ位置と大きさから、3:2 にしながらダッシュボードの位置まで動かし、ナビゲーションバーとバーを出す。
- * 親いっぱいに広がる
+ * 映す。ナビゲーションバーとバーはアプリのキャプチャ（scene.ts）の絵。動き（timeline）は、ランディングページから移って
+ * きたとき（handoff）と、直接開いたときで違う。動きを減らす設定では、動かさずに出す。親いっぱいに広がる
  */
 export function DashboardStage({ handoff }: { handoff: Handoff | null }) {
   const scene = useScene(handoff?.scene);
@@ -66,74 +131,85 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
     const panelObject = new CSS3DObject(panel);
     panel.className = "overflow-hidden";
     panel.style.pointerEvents = "none";
-    // バーとナビゲーションバーの絵
-    const [bar, nav] = [0, 0].map(() => {
-      const img = document.createElement("img");
-      img.style.pointerEvents = "none";
-      // 画像の幅を親の幅までにする基本のスタイル（Tailwind）を外す。狭い画面で舞台より広いバーが横に縮む
-      img.style.maxWidth = "none";
-      img.draggable = false;
-      img.alt = "";
-      return new CSS3DObject(img);
-    });
-    world.add(bar, nav);
+    const [bar, nav] = [makePlate(), makePlate()];
+    world.add(bar.object, nav.object);
     panelWorld.add(panelObject);
 
     const begin = performance.now();
-    const animated = handoff !== null && !reducedMotion();
+    const animated = !reducedMotion();
+    const enter = duration("normal");
+    const up = new Vector3(0, 1, 0);
 
     const draw = (now: number) => {
-      const { panel: to } = latest.current;
+      const scene = latest.current;
+      const { panel: to } = scene;
       const box = el.getBoundingClientRect();
       if (box.width === 0 || box.height === 0) return;
       for (const renderer of [plates, front]) renderer.setSize(box.width, box.height);
       // 1px あたりの長さ（mm）。平行投影なので、奥行きによらない
-      const k0 = aim(camera, latest.current, box.width, box.height);
+      const k0 = aim(camera, scene, box.width, box.height);
+      const tl = timeline(scene, handoff !== null, enter);
+      const elapsed = animated ? now - begin : Infinity;
+      const since = (at: number, ms: number) => clamp01((elapsed - at) / ms);
 
       // 3:2 にしたときの、パネルの要素の大きさ（px）。中のロゴの大きさは px で決まるので、もとのカードに収まる 3:2 にする
       const from = handoff?.card ?? box;
       const width = Math.min(from.width, from.height * 1.5);
       const end = { k: to.width / width, w: width, h: width / 1.5 };
-      const t = animated ? ease(clamp01((now - begin) / MORPH_MS)) : 1;
-
+      const final = new Vector3(...to.position);
+      // 移ってきたときは、カードからはまる所の上（approach）まで動き、磁石で吸い付く
+      const approach = final.clone().addScaledVector(up, CATCH_MM);
+      const t = handoff ? ease(clamp01(elapsed / MORPH_MS)) : 1;
       // 動き出しは、カメラに正対し、パネルと同じ奥行きで、カードとちょうど重なる面
       const dx = from.left + from.width / 2 - (box.left + box.width / 2);
       const dy = from.top + from.height / 2 - (box.top + box.height / 2);
       const start = new Vector3(dx * k0, -dy * k0, -DISTANCE)
         .applyQuaternion(camera.quaternion)
         .add(camera.position);
-
-      panelObject.position.lerpVectors(start, new Vector3(...to.position), t);
+      const moved = new Vector3().lerpVectors(start, approach, t);
+      // 直接開いたときは、画面のボタンを押すと出る
+      const e = handoff ? 1 : outCubic(since(tl.panel, enter));
+      const pop = handoff ? outBack(since(tl.dock, POP_MS)) : 1;
+      panelObject.position.copy(handoff ? moved : final);
+      if (handoff && elapsed >= tl.dock) panelObject.position.lerpVectors(approach, final, pop);
       panelObject.quaternion.slerpQuaternions(
         camera.quaternion,
         new Quaternion(...to.orientation),
         t,
       );
-      const k = lerp(k0, end.k, t);
+      const k = lerp(k0, end.k, t) * enterScale(e);
       panelObject.scale.setScalar(k);
+      const h = lerp(from.height, end.h, t);
       Object.assign(panel.style, {
         width: `${lerp(from.width, end.w, t)}px`,
-        height: `${lerp(from.height, end.h, t)}px`,
+        height: `${h}px`,
+        opacity: `${e}`,
         // 帯の内側の角丸から、アプリのパネルの角丸へ
         borderRadius: `calc(var(--frame-radius) * ${1 - t} + ${(PANEL_RADIUS_MM / k) * t}px)`,
         boxShadow: `0 0 ${PANEL_SHADOW_MM / k}px rgb(0 0 0 / ${0.25 * t})`,
       });
 
-      // ナビゲーションバーとバーは、パネルが近づいてから下から出る
-      const u = clamp01((t - 0.4) / 0.6);
-      for (const [object, plate] of [
-        [bar, latest.current.bar],
-        [nav, latest.current.nav],
-      ] as const) {
-        const img = object.element as HTMLImageElement;
-        if (img.getAttribute("src") !== plate.src) img.src = plate.src;
-        object.position.set(...plate.position).y -= 60 * (1 - u);
-        Object.assign(img.style, {
-          width: `${plate.width}px`,
-          height: `${plate.height}px`,
-          opacity: `${u}`,
-        });
-      }
+      // バー: 出ながら（ボタンが順に滑り込む）、移ってきたときはパネルと並んで動く
+      const b = outCubic(since(tl.bar, enter));
+      bar.object.position.set(...scene.bar.position);
+      if (handoff) bar.object.position.add(moved.clone().sub(approach));
+      bar.object.scale.setScalar(enterScale(b));
+      const chip = scene.bar.strip ? since(tl.chip, CHIP_MS) : 1;
+      show(bar, scene.bar, b, elapsed - tl.bar, chip < 1, chip);
+
+      // ナビゲーションバー: 閉じた形でパネルの下端に付いて動き、はまってから開く
+      const bottom = new Vector3(0, -(h * k) / 2, 0)
+        .applyQuaternion(panelObject.quaternion)
+        .add(panelObject.position);
+      const offset = new Vector3(...scene.nav.position)
+        .sub(final)
+        .addScaledVector(up, to.height / 2);
+      nav.object.position.copy(bottom).addScaledVector(offset, enterScale(e));
+      nav.object.scale.setScalar(enterScale(e));
+      const navIn = handoff ? since(MORPH_MS * 0.15, MORPH_MS * 0.3) : e;
+      const opening = scene.nav.strip !== undefined && elapsed < tl.nav + stripMs(scene.nav);
+      show(nav, scene.nav, navIn, elapsed - tl.nav, opening, opening ? 0 : 1);
+
       plates.render(world, camera);
       front.render(panelWorld, camera);
     };
@@ -141,7 +217,9 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
     let frame = 0;
     const tick = (now: number) => {
       draw(now);
-      if (now - begin < MORPH_MS) frame = requestAnimationFrame(tick);
+      if (now - begin < timeline(latest.current, handoff !== null, enter).end + 100) {
+        frame = requestAnimationFrame(tick);
+      }
     };
     draw(begin);
     redraw.current = () => draw(performance.now());
@@ -164,6 +242,36 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
       {panel && createPortal(<LandingFace handoff={handoff} />, panel)}
     </div>
   );
+}
+
+/**
+ * 絵を描く。`opacity` で出し、移り変わりの絵は `played` ms 進んだコマを見せる（始まる前は最初のコマ）。`sprite` が偽なら
+ * 移り変わりの絵を隠す。静止画は `still` の不透明度で重ねる（移り変わりの絵が無ければ、いつも静止画）
+ */
+function show(
+  { root, sprite, still }: ReturnType<typeof makePlate>,
+  plate: Plate,
+  opacity: number,
+  played: number,
+  showSprite: boolean,
+  stillOpacity: number,
+) {
+  Object.assign(root.style, {
+    width: `${plate.width}px`,
+    height: `${plate.height}px`,
+    opacity: `${opacity}`,
+  });
+  if (still.getAttribute("src") !== plate.src) still.src = plate.src;
+  const { strip } = plate;
+  still.style.opacity = `${strip ? stillOpacity : 1}`;
+  sprite.style.visibility = strip && showSprite ? "visible" : "hidden";
+  if (!strip) return;
+  const i = Math.min(Math.max(Math.floor((played / 1000) * STRIP_FPS), 0), strip.frames - 1);
+  Object.assign(sprite.style, {
+    backgroundImage: `url("${strip.src}")`,
+    backgroundSize: `100% ${strip.frames * 100}%`,
+    backgroundPosition: `0 ${strip.frames > 1 ? (i / (strip.frames - 1)) * 100 : 0}%`,
+  });
 }
 
 /**
