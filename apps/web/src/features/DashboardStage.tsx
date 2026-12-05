@@ -1,3 +1,4 @@
+import { cubicBezier, spring } from "animejs";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { OrthographicCamera, Quaternion, Scene as World, Vector3 } from "three";
@@ -32,14 +33,29 @@ const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
 
 /*
   アプリの動き（animation クレートの Motion）の写し。パネルが出る（Enter）ときは、不透明度をトークンの normal の長さの
-  ease-out（cubic）で上げ、大きさを不透明度に合わせて 0.75 倍から 1 倍にする（overlay の displayed_size）。画面がはまる
-  （Pop）ときは、行き過ぎてから収まる（ease-out-back、300ms）。磁石は、はまる所から CATCH_MM まで近づくと吸い付く
+  ease-out（cubic）で上げ、大きさを不透明度に合わせて 0.75 倍から 1 倍にする（overlay の displayed_size）
 */
-const POP_MS = 300;
-const CATCH_MM = 100;
 const outCubic = (x: number) => 1 - (1 - x) ** 3;
-const outBack = (x: number) => 1 + 2.70158 * (x - 1) ** 3 + 1.70158 * (x - 1) ** 2;
 const enterScale = (e: number) => 0.75 + 0.25 * e;
+/*
+  移ってきたパネルの縦の動き: カードからパネルになり始めは高さをほぼ保ち（DIP_MM だけ沈む）、途中から、はまる所の
+  LIFT_MM 上まで RISE_MS かけて滑らかに上がる（ease-in-out）。頂からはばねで引かれるように落ちて吸い付き、勢いで少し
+  行き過ぎて（バーも押し下げて）から揺れ戻って収まる
+*/
+const DIP_MM = 20;
+const LIFT_MM = 120;
+const RISE_MS = 650;
+const rising = cubicBezier(0.76, 0, 0.24, 1);
+const magnet = spring({ bounce: 0.4, duration: 380 });
+/** 落ち始めてから、はまる所に初めて届くまで（ms）。ばねの動きから読む */
+const REACH_MS = (() => {
+  for (let ms = 0; ms < magnet.settlingDuration; ms += 5) {
+    if (magnet.ease(ms / magnet.settlingDuration) >= 1) return ms;
+  }
+  return magnet.settlingDuration;
+})();
+const dropping = (ms: number) => magnet.ease(clamp01(ms / magnet.settlingDuration));
+
 /** バーのボタンが、画面の灰色から押した色へ変わる時間（ms） */
 const CHIP_MS = 150;
 
@@ -47,27 +63,30 @@ const CHIP_MS = 150;
 const stripMs = (plate: Plate) => ((plate.strip?.frames ?? 1) - 1) * (1000 / STRIP_FPS);
 
 /**
- * 動きの段取り（始まりからの ms）。ランディングページから移ってきたとき: パネルがカードから、はまる所の上まで動く間に、
- * バーが出て（ボタンが順に滑り込む）並んで動き、パネルが磁石で吸い付いてはまる。はまるとバーの画面のボタンが押した色に
- * なり、ナビゲーションバーが開く。直接開いたとき: バーが出て、画面のボタンを押し、画面が出て、ナビゲーションバーが開く
+ * 動きの段取り（始まりからの ms）。ランディングページから移ってきたとき: カードがその高さのままパネルになり、パネルが
+ * はまる所の上まで上がる間にバーが出て（ボタンが順に滑り込む）、パネルが落ちて吸い付く。はまるとバーの画面のボタンが
+ * 押した色になり、ナビゲーションバーが開く。直接開いたとき: バーが出て、画面のボタンを押し、画面が出て、ナビゲーション
+ * バーが開く
  */
 function timeline(scene: Scene, handoff: boolean, enter: number) {
   if (handoff) {
-    const dock = MORPH_MS;
-    const nav = dock + POP_MS + 150;
+    const rise = MORPH_MS * 0.5;
+    const docked = rise + RISE_MS + REACH_MS;
+    const nav = docked + 250;
     return {
-      bar: MORPH_MS * 0.25,
-      chip: dock + 100,
+      bar: rise - 150,
+      chip: docked,
       panel: 0,
-      dock,
+      rise,
+      docked,
       nav,
-      end: nav + stripMs(scene.nav),
+      end: Math.max(nav + stripMs(scene.nav), rise + RISE_MS + magnet.settlingDuration),
     };
   }
   const chip = stripMs(scene.bar) + 200;
   const panel = chip + CHIP_MS;
   const nav = panel + enter + 250;
-  return { bar: 0, chip, panel, dock: 0, nav, end: nav + stripMs(scene.nav) };
+  return { bar: 0, chip, panel, rise: 0, docked: 0, nav, end: nav + stripMs(scene.nav) };
 }
 
 /** バーとナビゲーションバーの絵: 移り変わりの絵（1 コマずつ見せる）と、2 倍の画素の静止画を重ねる */
@@ -157,8 +176,6 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
       const width = Math.min(from.width, from.height * 1.5);
       const end = { k: to.width / width, w: width, h: width / 1.5 };
       const final = new Vector3(...to.position);
-      // 移ってきたときは、カードからはまる所の上（approach）まで動き、磁石で吸い付く
-      const approach = final.clone().addScaledVector(up, CATCH_MM);
       const t = handoff ? ease(clamp01(elapsed / MORPH_MS)) : 1;
       // 動き出しは、カメラに正対し、パネルと同じ奥行きで、カードとちょうど重なる面
       const dx = from.left + from.width / 2 - (box.left + box.width / 2);
@@ -166,12 +183,20 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
       const start = new Vector3(dx * k0, -dy * k0, -DISTANCE)
         .applyQuaternion(camera.quaternion)
         .add(camera.position);
-      const moved = new Vector3().lerpVectors(start, approach, t);
+      // 移ってきたときは、横と奥行きはパネルになる間に動き、縦は上の段取り（DIP_MM の説明）で動く
+      const moved = new Vector3().lerpVectors(start, final, t);
+      const rise = rising(since(tl.rise, RISE_MS));
+      const drop = dropping(elapsed - tl.rise - RISE_MS);
+      const peak = final.y + LIFT_MM;
+      moved.y =
+        elapsed < tl.rise + RISE_MS
+          ? lerp(start.y - DIP_MM * Math.sin(Math.PI * t), peak, rise)
+          : lerp(peak, final.y, drop);
+      // はまる所を行き過ぎた分だけ、バーも押し下げる（ナビゲーションバーはパネルに付いて動く）
+      const push = handoff ? Math.min(moved.y - final.y, 0) : 0;
       // 直接開いたときは、画面のボタンを押すと出る
       const e = handoff ? 1 : outCubic(since(tl.panel, enter));
-      const pop = handoff ? outBack(since(tl.dock, POP_MS)) : 1;
       panelObject.position.copy(handoff ? moved : final);
-      if (handoff && elapsed >= tl.dock) panelObject.position.lerpVectors(approach, final, pop);
       panelObject.quaternion.slerpQuaternions(
         camera.quaternion,
         new Quaternion(...to.orientation),
@@ -189,10 +214,10 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
         boxShadow: `0 0 ${PANEL_SHADOW_MM / k}px rgb(0 0 0 / ${0.25 * t})`,
       });
 
-      // バー: 出ながら（ボタンが順に滑り込む）、移ってきたときはパネルと並んで動く
+      // バー: 出ながら（ボタンが順に滑り込む）。移ってきたときは、パネルが上がる間に出る
       const b = outCubic(since(tl.bar, enter));
       bar.object.position.set(...scene.bar.position);
-      if (handoff) bar.object.position.add(moved.clone().sub(approach));
+      bar.object.position.y += push;
       bar.object.scale.setScalar(enterScale(b));
       const chip = scene.bar.strip ? since(tl.chip, CHIP_MS) : 1;
       show(bar, scene.bar, b, elapsed - tl.bar, chip < 1, chip);
