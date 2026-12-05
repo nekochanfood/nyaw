@@ -1,4 +1,11 @@
-import { CaretLeftIcon, CaretRightIcon, CodeIcon, StarIcon } from "@phosphor-icons/react";
+import kdeDesktop from "@assets/features/kde-desktop.png?url";
+import {
+  CaretLeftIcon,
+  CaretRightIcon,
+  CodeIcon,
+  DesktopIcon,
+  StarIcon,
+} from "@phosphor-icons/react";
 import { animate, utils } from "animejs";
 import useEmblaCarousel from "embla-carousel-react";
 import { WheelGesturesPlugin } from "embla-carousel-wheel-gestures";
@@ -39,8 +46,30 @@ function useSlides(): Slide[] {
       title: t("highlight_rust_title"),
       body: t("highlight_rust_body"),
     },
+    {
+      icon: (
+        <DesktopIcon
+          aria-hidden
+          weight="fill"
+          viewBox="24 40 208 192"
+          className={cx(decorIconClass, "aspect-13/12")}
+        />
+      ),
+      // VR に映したデスクトップのウィンドウ。浮いたパネルと同じ縁と影で浮かせ、枠に収まる大きさで縦横比を保つ
+      // ponytail: スクリーンショットは仮。KDE のスクリーンショットに差し替える
+      art: (
+        <img
+          src={kdeDesktop}
+          alt=""
+          draggable={false}
+          className={cx("max-h-[70%] max-w-[80%] rounded-lg", floatingClass)}
+        />
+      ),
+      title: t("highlight_desktop_title"),
+      body: t("highlight_desktop_body"),
+    },
     // ponytail: 残りはまだ仮。機能が決まったら、ここに足す
-    ...Array.from({ length: 4 }, (_, i) => ({
+    ...Array.from({ length: 3 }, (_, i) => ({
       icon: (
         <StarIcon
           aria-hidden
@@ -49,7 +78,7 @@ function useSlides(): Slide[] {
           className={cx(decorIconClass, "aspect-28/27")}
         />
       ),
-      title: t("highlight_title", { n: i + 2 }),
+      title: t("highlight_title", { n: i + 3 }),
       body: t("highlight_body"),
     })),
   ];
