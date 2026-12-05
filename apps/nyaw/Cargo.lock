@@ -5992,6 +5992,7 @@ dependencies = [
  "beam",
  "dashboard",
  "design",
+ "desktop",
  "glam",
  "gpui",
  "gpui_windows",

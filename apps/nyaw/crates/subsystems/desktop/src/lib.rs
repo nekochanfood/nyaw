@@ -415,6 +415,32 @@ pub struct Update {
     pub frame: Option<Arc<Frame>>,
 }
 
+#[cfg(any(test, feature = "test-support"))]
+static ONE_SCREEN: AtomicBool = AtomicBool::new(false);
+
+/// これ以降の [`Sources`] の画面を 1 台（名前は「Display 1」）にする。撮影（studio）の結果が、撮る PC のモニターの台数と
+/// 製品名で変わらないようにする。
+#[cfg(any(test, feature = "test-support"))]
+pub fn show_one_screen() {
+    ONE_SCREEN.store(true, Ordering::Relaxed);
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn one_screen(mut sources: Vec<Source>) -> Vec<Source> {
+    let mut seen = false;
+    sources.retain_mut(|source| {
+        if source.kind != SourceKind::Screen {
+            return true;
+        }
+        let first = !std::mem::replace(&mut seen, true);
+        if first {
+            source.name = "Display 1".into();
+        }
+        first
+    });
+    sources
+}
+
 /// 一覧の取得もフレームループで OS を待機しない。
 pub struct Sources(Receiver<Result<Vec<Source>, Error>>);
 
@@ -432,6 +458,12 @@ impl Sources {
                 let result = Err(Error(
                     "desktop capture is not available on this platform yet".into(),
                 ));
+                #[cfg(any(test, feature = "test-support"))]
+                let result = if ONE_SCREEN.load(Ordering::Relaxed) {
+                    result.map(one_screen)
+                } else {
+                    result
+                };
                 let _ = tx.send(result);
             })
             .map_err(|e| Error(e.to_string()))?;
@@ -1266,6 +1298,21 @@ impl Drop for Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_screen_keeps_windows_and_the_first_screen() {
+        let sources = [
+            ("LG", SourceKind::Screen),
+            ("Notes", SourceKind::Window),
+            ("DELL", SourceKind::Screen),
+        ]
+        .map(|(name, kind)| mock::source(name, kind));
+        let names: Vec<_> = one_screen(sources.into())
+            .into_iter()
+            .map(|s| s.name)
+            .collect();
+        assert_eq!(names, ["Display 1", "Notes"]);
+    }
     use std::time::Instant;
 
     /// 取り込みの失敗メッセージは理由に分類され、知らないものは `Other`。

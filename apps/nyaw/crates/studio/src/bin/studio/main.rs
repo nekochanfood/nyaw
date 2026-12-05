@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run -p studio                    # すべての台本のすべての撮影を撮る
-//! cargo run -p studio -- features/hero   # <台本の名前>/<撮影の名前> の頭で絞る
+//! cargo run -p studio -- about/hero   # <台本の名前>/<撮影の名前> の頭で絞る
 //! cargo run -p studio -- --list          # 撮る回を並べる（撮らない）
 //! cargo run -p studio -- --check         # 台本を調べるだけ（撮らない。nyaw も起動しない）
 //! ```

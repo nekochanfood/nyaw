@@ -16,7 +16,7 @@ check false true apps/web/package.json pnpm-lock.yaml pnpm-workspace.yaml packag
 check true false apps/nyaw/crates/ui/src/lib.rs
 check true false apps/nyaw/Cargo.lock .github/workflows/ci.yml
 # 撮影の台本はアプリのテスト（studio）が調べ、書き出したものはウェブサイトが読む
-check true true apps/web/studio/features.toml
+check true true apps/web/studio/about.toml
 check true true apps/nyaw/crates/design/tokens.json
 check true true apps/nyaw/crates/animation/durations.json
 check true true apps/nyaw/crates/design/fonts/0xProto-Regular.ttf

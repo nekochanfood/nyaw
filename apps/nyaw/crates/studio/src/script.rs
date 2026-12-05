@@ -214,9 +214,9 @@ pub struct SceneShot {
     pub out: String,
     /// 書き出す前に指すもの。指して初めて出たパネル（はめた画面のナビゲーションバーなど）も書き出す
     pub hover: Option<String>,
-    /// PNG を書き出すパネル（役割の名前）。`scene.json` には、見えているパネルをすべて書く
+    /// 絵（可逆の WebP）を書き出すパネル（役割の名前）。`scene.json` には、見えているパネルをすべて書く
     #[serde(default)]
-    pub png: Vec<String>,
+    pub images: Vec<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -224,7 +224,7 @@ pub struct SceneShot {
 pub struct PanelShot {
     /// パネルの役割（`wrist` など）
     pub role: String,
-    /// 書き出す PNG（`{look}` などを埋める）
+    /// 書き出す WebP（可逆。`{look}` などを埋める）
     pub out: String,
     /// 長いほうの辺の画素数（縦横比は保つ）。省くと描いた大きさのまま
     pub size: Option<u32>,
@@ -238,7 +238,7 @@ pub struct PanelShot {
 pub struct Strip {
     /// パネルの役割
     pub role: String,
-    /// 書き出す先（`.png` か `.webp`。`{look}` などを埋める）
+    /// 書き出す先（`.webp`。`{look}` などを埋める）
     pub out: String,
     /// 1 秒あたりのコマ数（省くと 60）
     pub fps: Option<u32>,
@@ -254,7 +254,7 @@ impl Strip {
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Picture {
-    /// 書き出す先（`{look}` などを埋める）。`still` は `.png` か `.webp`、`record` は `.mp4`
+    /// 書き出す先（`{look}` などを埋める）。`still` は `.png` か `.webp`、`record` は `.webm`
     pub out: String,
     /// 最後のコマを書き出す画像（WebP。動画の前に見せる絵）。`record` だけ
     pub poster: Option<String>,
@@ -421,7 +421,7 @@ impl Script {
                     }
                     Step::Scene(scene) => {
                         scene.hover.iter().for_each(|r| role(r, &mut e));
-                        scene.png.iter().for_each(|r| role(r, &mut e));
+                        scene.images.iter().for_each(|r| role(r, &mut e));
                         written(&scene.out, &mut e);
                     }
                     Step::Panel(panel) => {
@@ -641,10 +641,10 @@ steps = [
   { wait = 10 }, { until = "keyboard" },
   { set = { theme = "light", lang = "ja", wrist_design = "ring", color = "pink", clock = "06:26:13" } },
   { text = { "a.b" = "c" } }, "panels",
-  { scene = { out = "scene/{look}", hover = "screen", png = ["dashboard"] } },
+  { scene = { out = "scene/{look}", hover = "screen", images = ["dashboard"] } },
   { panel = { role = "wrist", out = "w/{look}.png", size = 64 } },
   { still = { out = "s/{look}.webp", size = [8, 8], view = "desk", panels = ["screen"], background = { dark = "#000000" } } },
-  { record = { out = "r/{theme}.mp4", poster = "r/{theme}.webp", fps = 60, size = [8, 8], view = { center = [0.0, 0.0, -1.0], width = 1.0 }, panels = ["screen"], background = { dark = "#000000" } } },
+  { record = { out = "r/{theme}.webm", poster = "r/{theme}.webp", fps = 60, size = [8, 8], view = { center = [0.0, 0.0, -1.0], width = 1.0 }, panels = ["screen"], background = { dark = "#000000" } } },
   "stop",
 ]
 "##,
@@ -741,7 +741,7 @@ steps = []
 [[shot]]
 name = "film"
 looks = [{ theme = "light", lang = "en" }]
-steps = [{ record = { out = "f.mp4", size = [2, 2], view = { center = [0.0, 0.0, -1.0], width = 1.0 }, panels = [], background = { light = "#ffffff" } } }, "stop"]
+steps = [{ record = { out = "f.webm", size = [2, 2], view = { center = [0.0, 0.0, -1.0], width = 1.0 }, panels = [], background = { light = "#ffffff" } } }, "stop"]
 "##,
         )
         .unwrap();
@@ -778,7 +778,7 @@ steps = [
   { tap = "y" }, { hold = { button = "z", down = true } },
   { set = { theme = "blue", clock = "25:00" } },
   { panel = { role = "ghost4", out = "p.png" } },
-  { scene = { out = "s/{look}", hover = "ghost5", png = ["ghost6"] } },
+  { scene = { out = "s/{look}", hover = "ghost5", images = ["ghost6"] } },
 ]
 
 [[shot]]
@@ -823,8 +823,8 @@ name = "a"
 steps = [
   { still = { out = "s/{look}.png", poster = "p.webp", size = [3, 0], view = "nope", panels = ["ghost"], replace = { screen = "missing.webp" }, background = { dark = "#000" } } },
   "stop",
-  { record = { out = "r/{look}.mp4", size = [4, 4], view = { center = [0.0, 0.0, -1.0], width = 1.0 }, panels = [], background = {} } },
-  { record = { out = "q/{look}.mp4", size = [4, 4], view = { center = [0.0, 0.0, -1.0], width = 1.0 }, panels = [], background = {} } },
+  { record = { out = "r/{look}.webm", size = [4, 4], view = { center = [0.0, 0.0, -1.0], width = 1.0 }, panels = [], background = {} } },
+  { record = { out = "q/{look}.webm", size = [4, 4], view = { center = [0.0, 0.0, -1.0], width = 1.0 }, panels = [], background = {} } },
 ]
 "##,
         );
@@ -839,7 +839,7 @@ steps = [
             "a: stop without record",
             "a: record while recording",
             "a: record without stop",
-            "r/{look}.mp4: no background for dark",
+            "r/{look}.webm: no background for dark",
         ] {
             assert!(e.contains(wanted), "{wanted} in\n{e}");
         }

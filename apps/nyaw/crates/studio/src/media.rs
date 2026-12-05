@@ -43,8 +43,8 @@ fn ffmpeg(
     Ok(())
 }
 
-/// コマを H.264 の MP4 にする（どのブラウザでも再生でき、ページを読み込みながら再生を始められる形）。
-pub fn mp4(
+/// コマを VP9 の WebM にする。
+pub fn webm(
     size: (u32, u32),
     fps: u32,
     frames: impl Iterator<Item = Vec<u8>>,
@@ -52,10 +52,10 @@ pub fn mp4(
 ) -> Result<(), String> {
     #[rustfmt::skip]
     let args = [
-        "-c:v", "libx264", "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:v", "libvpx-vp9", "-crf", "28", "-b:v", "0", "-cpu-used", "1", "-row-mt", "1",
+        "-pix_fmt", "yuv420p",
         "-vf", "scale=out_color_matrix=bt709:out_range=tv",
         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-        "-movflags", "+faststart",
     ];
     ffmpeg(size, fps, frames, &args, out)
 }
@@ -75,6 +75,14 @@ pub fn still(size: (u32, u32), frame: Vec<u8>, out: &Path) -> Result<(), String>
         }
         _ => Err(format!("{}: write .png or .webp", out.display())),
     }
+}
+
+/// 絵を可逆の WebP にする（透明度も保つ）。
+pub fn lossless(image: &Image, out: &Path) -> Result<(), String> {
+    #[rustfmt::skip]
+    let args = ["-frames:v", "1", "-c:v", "libwebp", "-lossless", "1", "-compression_level", "6"];
+    let frame = std::iter::once(image.rgba.clone());
+    ffmpeg((image.width, image.height), 1, frame, &args, out)
 }
 
 /// 画像を読む。PNG はそのまま、ほかの形式（WebP、JPEG など）は ffmpeg で読む。
@@ -134,13 +142,15 @@ mod tests {
         let p = back.pixel(8, 4);
         assert!(p[0].abs_diff(200) < 8 && p[1].abs_diff(100) < 8, "{p:?}");
         let frames = (0..3).map(|_| frame.rgba.clone());
-        mp4((16, 8), 30, frames, &dir.join("v/a.mp4")).unwrap();
-        assert!(std::fs::metadata(dir.join("v/a.mp4")).unwrap().len() > 0);
+        webm((16, 8), 30, frames, &dir.join("v/a.webm")).unwrap();
+        assert!(std::fs::metadata(dir.join("v/a.webm")).unwrap().len() > 0);
+        lossless(&frame, &dir.join("l.webp")).unwrap();
+        assert_eq!(decode(&dir.join("l.webp")).unwrap(), frame);
         // 読めない画像と、大きさの合わないコマは誤りとして返す
         std::fs::write(dir.join("bad.webp"), b"nope").unwrap();
         assert!(decode(&dir.join("bad.webp")).is_err());
         let wrong = std::iter::once(vec![0u8; 3]);
-        assert!(mp4((16, 8), 30, wrong, &dir.join("b.mp4")).is_err());
+        assert!(webm((16, 8), 30, wrong, &dir.join("b.webm")).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

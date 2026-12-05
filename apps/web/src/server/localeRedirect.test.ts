@@ -34,6 +34,15 @@ describe("localeRedirect", () => {
     expect(get("/download", { cookie: "locale=ja" })?.headers.get("location")).toBe("/ja/download");
   });
 
+  it("名前を変えたページの古いパスは、新しいパスへ転送する", () => {
+    for (const [from, to] of [
+      ["/en/features", "/en/about"],
+      ["/ja/features?ref=x", "/ja/about?ref=x"],
+    ] as const) {
+      expect(get(from)?.headers.get("location"), from).toBe(to);
+    }
+  });
+
   it("言語のあるページ・ファイル・内部のパスは転送しない", () => {
     for (const path of [
       "/en",

@@ -10,7 +10,7 @@ describe("isDocsPath", () => {
   });
 
   it("ほかのパスは認めない", () => {
-    for (const path of ["/", "/en", "/docs", "/fr/docs", "/en/docsify", "/en/features/docs"]) {
+    for (const path of ["/", "/en", "/docs", "/fr/docs", "/en/docsify", "/en/about/docs"]) {
       expect(isDocsPath(path), path).toBe(false);
     }
   });

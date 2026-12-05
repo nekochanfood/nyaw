@@ -1,9 +1,10 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { animate, createTimeline } from "animejs";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 
 import { isDocsPath } from "@/docs/path";
-import { handOffLanding } from "@/features/handoff";
+import { handOffLanding } from "@/about/handoff";
 import { isLocale } from "@/i18n/config";
 import { useLoadingDone } from "@/layout/Loading";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -24,7 +25,7 @@ const page = (pathname: string) => {
 };
 
 /**
- * 遷移の進み具合を示す線。本文のカードの上端に出す。`line` は線の場所で、出入りのときに不透明度だけを変える。
+ * 遷移の進み具合を示す線。画面の上端に、画面の幅いっぱいに出す。`line` は線の場所で、出入りのときに不透明度だけを変える。
  * `bar` は線の幅いっぱいの棒で、左へずらしておき、右へ送って進み具合を見せる。始めは素早く 18% まで出し、
  * そのあとは読み込みが終わるまで 85% へゆっくり近づける。終わったら端まで送り、少し置いて消す
  */
@@ -71,15 +72,15 @@ export function PageTransition({ children }: { children: ReactNode }) {
           if (el && !reducedMotion()) {
             // フェードアウトと同じ時間をかけて、ページの先頭へ滑らかに戻る。次のページは先頭から始まる
             scrollToTop(FADE_MS);
-            // ランディングページから機能ページへは、本文のカードを残したまま下の見出しとボタンだけを下へフェードし、
-            // 機能ページがカードをパネルに変えて引き継ぐ（features/handoff.ts）
+            // ランディングページから About ページへは、本文のカードを残したまま下の見出しとボタンだけを下へフェードし、
+            // About ページがカードをパネルに変えて引き継ぐ（about/handoff.ts）
             if (
               page(currentLocation.pathname) === "/" &&
-              page(nextLocation.pathname) === "/features"
+              page(nextLocation.pathname) === "/about"
             ) {
               const locale = nextLocation.pathname.split("/")[1];
               // 移る先のページ（three.js を含む）も、フェードの間に読み込んでおき、移ってすぐ動き出せるようにする
-              const preload = { to: "/$locale/features", params: { locale } } as const;
+              const preload = { to: "/$locale/about", params: { locale } } as const;
               await Promise.all([
                 handOffLanding(locale),
                 router.preloadRoute(preload).catch(() => {}),
@@ -125,23 +126,27 @@ export function PageTransition({ children }: { children: ReactNode }) {
   return (
     <>
       {/*
-        線の場所。左へずらした棒や先端の光は帯の内側の外へはみ出すので、横は線の場所で切る（機能ページは帯が上辺だけで、
-        左右を覆わない）。縦にはみ出す先端の光は、帯の下の重なりにあるので帯に覆われる（styles.css の --layer-progress）
+        線の場所。左へずらした棒や先端の光は画面の外へはみ出すので、横は線の場所で切る。本文のカードは重なりを分ける（isolate）ので、
+        中に置くと帯の下に隠れる。body の直下に出す（読み込み画面が消えるまでは出さない。サーバーでは描けない）
       */}
-      <div
-        ref={lineRef}
-        aria-hidden
-        className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) z-(--layer-progress) h-0.5 overflow-x-clip opacity-0"
-      >
-        <div
-          ref={barRef}
-          className="relative h-full w-full rounded-full bg-progress text-progress"
-          style={{ transform: "translateX(-100%)" }}
-        >
-          {/* 先端の光。線の色のぼかした帯を、棒の右端に重ねる */}
-          <span className="absolute top-1/2 -right-4 h-3 w-32 -translate-y-1/2 rounded-full bg-[linear-gradient(90deg,transparent_0%,currentColor_82%,transparent_100%)] opacity-80 blur-[4px]" />
-        </div>
-      </div>
+      {loaded &&
+        createPortal(
+          <div
+            ref={lineRef}
+            aria-hidden
+            className="pointer-events-none fixed inset-x-0 top-0 z-(--layer-progress) h-0.5 overflow-x-clip opacity-0"
+          >
+            <div
+              ref={barRef}
+              className="relative h-full w-full rounded-full bg-progress text-progress"
+              style={{ transform: "translateX(-100%)" }}
+            >
+              {/* 先端の光。線の色のぼかした帯を、棒の右端に重ねる */}
+              <span className="absolute top-1/2 -right-4 h-3 w-32 -translate-y-1/2 rounded-full bg-[linear-gradient(90deg,transparent_0%,currentColor_82%,transparent_100%)] opacity-80 blur-[4px]" />
+            </div>
+          </div>,
+          document.body,
+        )}
       <div ref={ref} data-page className="flex grow flex-col">
         {children}
       </div>

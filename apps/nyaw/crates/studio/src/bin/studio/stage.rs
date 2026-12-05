@@ -200,6 +200,7 @@ pub fn run(run: &str) -> ExitCode {
         next: None,
         board: panels.clone(),
     };
+    desktop::show_one_screen();
     // 遠いパネルの解像度を下げない。
     let mut config = Config::default();
     config.kernel.lod_quality = LodQuality::Off;
