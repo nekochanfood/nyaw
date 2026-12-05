@@ -6,11 +6,44 @@ import { useTheme } from "@/theme";
  * の枚数。デザイン、時刻、パーソナルカラーは 1 枚ずつ違う
  */
 const COUNT = 18;
+/** 文字盤の番号ごとのデザイン（features.toml の撮る順）。同じデザインは色と時刻を変えて 2 枚ずつある */
+export const DESIGNS = [
+  "terminal",
+  "gauge",
+  "dots",
+  "dress",
+  "dress",
+  "minimal",
+  "gauge",
+  "lcd",
+  "flip",
+  "terminal",
+  "minimal",
+  "railway",
+  "ring",
+  "dots",
+  "railway",
+  "lcd",
+  "flip",
+  "ring",
+];
 /** 文字盤の直径に対する、隣どうしの隙間と、枠の上下の余白の割合 */
 const GAP = 1 / 6;
 /** 並べる行の数（枠の高さに収める）と列の数（いちばん横長の 2:1 の枠より広く並べ、はみ出した分は枠で切る） */
-const ROWS = 3;
-const COLS = 9;
+export const ROWS = 3;
+export const COLS = 9;
+
+/** 升の位置（真ん中の升を 0 とし、隣どうしの間隔を 1 とする）。行ごとに半分ずらし、行の間を詰める */
+export function place(i: number) {
+  const row = Math.floor(i / COLS);
+  // 半分ずらすのは、真ん中の行から 1 つおきの行（真ん中の文字盤が枠の中央に来る）
+  const fromMiddle = row - (ROWS - 1) / 2;
+  return {
+    row,
+    x: (i % COLS) - (COLS - 1) / 2 + (Math.abs(fromMiddle) % 2) / 2,
+    y: (fromMiddle * Math.sqrt(3)) / 2,
+  };
+}
 
 /** 決まった種から作る乱数（mulberry32）。サーバーとブラウザで同じ並びにする */
 function random(seed: number) {
@@ -23,16 +56,18 @@ function random(seed: number) {
 }
 
 /**
- * 升ごとの文字盤の番号。隣（左と、上の行の 2 つ）と同じ番号が続かないようにする。上の行の 2 つは行のずれで変わるので、
- * 両側を含めた 3 つを避ける
+ * 升ごとの文字盤の番号。隣（左と、上の行の 2 つ）と同じデザインが並ばないようにする（色と時刻が違っても同じ時計に見える）。
+ * 上の行の 2 つは行のずれで変わるので、両側を含めた 3 つを避ける
  */
-const CELLS = (() => {
+export const CELLS = (() => {
   const next = random(0x6e796177);
   const cells: number[] = [];
   for (let i = 0; i < ROWS * COLS; i++) {
-    const near = [cells[i - 1], cells[i - COLS - 1], cells[i - COLS], cells[i - COLS + 1]];
+    const near = [cells[i - 1], cells[i - COLS - 1], cells[i - COLS], cells[i - COLS + 1]].map(
+      (n) => n !== undefined && DESIGNS[n],
+    );
     let n = Math.floor(next() * COUNT);
-    while (near.includes(n)) n = (n + 1) % COUNT;
+    while (near.includes(DESIGNS[n])) n = (n + 1) % COUNT;
     cells.push(n);
   }
   return cells;
@@ -48,8 +83,7 @@ export function WristDots() {
   const locale = useLocale();
   if (!theme) return null;
   // 直径を 1 とした高さ: 行の間（ROWS - 1 回）、最後の行の直径、上下の余白
-  const rowStep = ((1 + GAP) * Math.sqrt(3)) / 2;
-  const size = 100 / ((ROWS - 1) * rowStep + 1 + 2 * GAP);
+  const size = 100 / (((ROWS - 1) * (1 + GAP) * Math.sqrt(3)) / 2 + 1 + 2 * GAP);
   const pitch = size * (1 + GAP);
   const cqh = (v: number) => `${v}cqh`;
   return (
@@ -58,10 +92,7 @@ export function WristDots() {
       style={{ containerType: "size" }}
     >
       {CELLS.map((n, i) => {
-        const row = Math.floor(i / COLS);
-        // 真ん中の行と列からの数。半分ずらすのは、真ん中の行から 1 つおきの行（真ん中の文字盤が枠の中央に来る）
-        const fromMiddle = row - (ROWS - 1) / 2;
-        const col = (i % COLS) - (COLS - 1) / 2 + (Math.abs(fromMiddle) % 2) / 2;
+        const { row, x, y } = place(i);
         return (
           <img
             key={i}
@@ -72,8 +103,8 @@ export function WristDots() {
             style={{
               width: cqh(size),
               height: cqh(size),
-              left: `calc(50cqw + ${cqh(col * pitch - size / 2)})`,
-              top: `calc(50cqh + ${cqh(fromMiddle * rowStep * size - size / 2)})`,
+              left: `calc(50cqw + ${cqh(x * pitch - size / 2)})`,
+              top: `calc(50cqh + ${cqh(y * pitch - size / 2)})`,
               rotate: row % 2 ? "-45deg" : "45deg",
             }}
           />
