@@ -188,7 +188,7 @@ jobs:
       - name: Test GPU rendering
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         env:
-          # ui の GPU テストのケースを、ランナーのコア数まで同時に実行する
+          # ui の GPU テストのうち同時に実行できるケース（tests/gpu/main.rs の PARALLEL）を、ランナーのコア数まで同時に実行する
           NYAW_GPU_JOBS: 4
         run: |
           cargo test --locked -p vr --lib -- --ignored import
