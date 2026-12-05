@@ -280,6 +280,27 @@ fn a_new_window_opens_a_new_panel(cx: &mut TestAppContext) {
     let sent = take_commands(cx, 6);
     assert!(sent.contains(&PanelCommand::Stream(Some(another), DEFAULT_FRAME_RATE)));
     assert!(!sent.iter().any(docked_to_bar));
+    // 本体に付属するウィンドウは、何枚開いても本体のパネルに付け、閉じられるようにナビゲーションバーは持たせ、
+    // バーのボタンは持たせない。
+    cx.update(|_, cx| ui::install(cx));
+    let buttons = bar.read_with(cx, |d, _| d.streams.len());
+    for (panel, target) in [(7, 11), (8, 12)] {
+        let mut floating = window("Inspector", "unity", target);
+        floating.floating = true;
+        cx.update(|_, cx| windows_opened(vec![floating], &weak, cx));
+        let (parent, nav_bar) = cx.update(|_, cx| {
+            let spec = &cx.global::<PanelControl>().spawns[0];
+            (spec.parent(), spec.nav_bar_spec(panel, cx).is_some())
+        });
+        let parent = parent.unwrap();
+        assert_eq!(
+            (parent.panel, parent.docked, parent.dismiss),
+            (5, true, false)
+        );
+        assert!(nav_bar);
+        open_spawned(cx, panel);
+    }
+    assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), buttons);
 }
 
 /// ウィンドウが閉じたらボタンもすぐ外し、同じアプリが出し直したら（映し直すので）もとの位置に戻す。
@@ -303,4 +324,56 @@ fn the_button_goes_with_a_closed_window_and_returns_if_the_app_reopens_it(cx: &m
     let next = window("Doc", "editor", 3);
     assert!(cx.update(|_, cx| hand_to_expecting(&next, cx)));
     assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 1);
+}
+
+/// 終了ダイアログの「開く」は、そのアプリの本体のウィンドウだけを、ドックにはめずに開く。
+#[gpui::test]
+fn the_quit_dialog_opens_an_app_apart(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+        Dashboard::new(1, summon, summon, cx)
+    });
+    let mut floating = window("Inspector", "unity", 11);
+    floating.floating = true;
+    let sources = vec![
+        window("Unity", "unity", 9),
+        floating,
+        window("Paint", "paint", 12),
+    ];
+    bar.update(cx, |d, cx| d.open_app_apart("unity", sources, cx));
+    assert_eq!(
+        cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
+        1
+    );
+    open_spawned(cx, 5);
+    let sent = take_commands(cx, 5);
+    assert!(!sent.iter().any(docked_to_bar));
+}
+
+/// すでに映しているアプリの「開く」は、新しいパネルを作らず、そのパネルをドックから出して表示し直す。
+/// 登録した処理（[`ui::ShowEmbeddedApp`]）は、ウィンドウの一覧を取り直してから開く。
+#[gpui::test]
+fn opening_a_mirrored_app_apart_moves_its_panel(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+        Dashboard::new(1, summon, summon, cx)
+    });
+    let weak = bar.downgrade();
+    let source = window("Editor", "editor", 9);
+    cx.update(|_, cx| windows_opened(vec![source.clone()], &weak, cx));
+    open_spawned(cx, 5);
+    take_commands(cx, 5);
+    bar.update(cx, |d, cx| d.open_app_apart("editor", vec![source], cx));
+    assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
+    let sent = take_commands(cx, 5);
+    assert!(sent.contains(&PanelCommand::Parent(None)));
+    assert!(sent.contains(&PanelCommand::Hide(false)));
+
+    cx.update(|_, cx| {
+        let show = cx.global::<ui::ShowEmbeddedApp>().0.clone();
+        show("missing".into(), cx);
+    });
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
 }

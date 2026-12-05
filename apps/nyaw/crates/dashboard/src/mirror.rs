@@ -468,6 +468,48 @@ pub(crate) fn mirror_of_app(source: &Source, cx: &App) -> Option<PanelId> {
         .map(|&(_, id, _)| id)
 }
 
+/// 付属するウィンドウ `source`（[`Source::floating`]）を付ける本体のパネル（同じアプリの、付属ではないウィンドウを映して
+/// 表示しているもののうち最初に開いたもの）と、そのアプリの付属するウィンドウを映しているパネルの数。
+pub(crate) fn main_mirror_of(source: &Source, cx: &App) -> Option<(PanelId, usize)> {
+    let panels = &cx.try_global::<PanelControl>()?.panels;
+    let open = |id: &PanelId| !panels.get(id).is_some_and(|p| p.status.closed);
+    let same: Vec<_> = cx
+        .try_global::<Mirrors>()?
+        .0
+        .iter()
+        .filter(|(s, id, _)| s.same_app(source) && open(id))
+        .collect();
+    let main = same
+        .iter()
+        .find(|(s, id, _)| !s.floating && !panels.get(id).is_some_and(|p| p.status.hidden))?;
+    Some((main.1, same.iter().filter(|(s, ..)| s.floating).count()))
+}
+
+/// 付属するウィンドウ `source` を映すパネル。本体のパネル `main` の面に付き（[`PanelSpec::attached_to`]）、
+/// ナビゲーションバーには閉じるボタン（ウィンドウに無いことがある）と OS キーボードのトグルだけを出し、最小化と
+/// ドックのボタン、ダッシュボードのバーのボタンは持たない。`n` 枚目（0 が最初）は右下へずらす。
+pub(crate) fn attached_spec(
+    source: Source,
+    icon: Option<Arc<RenderImage>>,
+    main: PanelId,
+    n: usize,
+) -> PanelSpec {
+    let n = n as f32;
+    // 奥行きは [`PanelSpec::attached_to`] が面に合わせる。
+    let offset = Pose::new(Vec3::new(0.15 * n, -0.1 * n, 0.0), Quat::IDENTITY);
+    let title = source.name.clone();
+    let spec = PanelSpec::spawn(main, move |panel, _, cx: &mut Context<Mirror>| {
+        start_mirror(panel, source.clone(), icon, None, false, cx);
+        Mirror::new(panel, Some(source), None, None, cx)
+    })
+    .sized(SIZE_M, RES_PX)
+    .offset(offset)
+    .attached_to(main)
+    .titled_text(title)
+    .with_os_keyboard();
+    window_controls(spec)
+}
+
 /// `source` を配信するパネルの起動仕様。`docked` ならランチャーと入れ替わりにドッキングし、
 /// そうでなければ起動元画面 `from` の手前に重ねて開く。
 /// `resident`（`dashboard` がある場合）は常駐配信: 非表示で開き、`docked` なら続けてドッキングして表示する。
@@ -566,8 +608,12 @@ pub(crate) enum Expected {
 impl Expected {
     fn matches(&self, source: &Source) -> bool {
         match self {
-            Self::App(app) => app.owns(source),
-            Self::Reopen(old) => source.kind == SourceKind::Window && old.same_app(source),
+            Self::App(app) => !source.floating && app.owns(source),
+            Self::Reopen(old) => {
+                source.kind == SourceKind::Window
+                    && old.floating == source.floating
+                    && old.same_app(source)
+            }
         }
     }
 }

@@ -824,6 +824,7 @@ fn pressing_a_nested_child_keeps_its_parent_dialog() {
             slot: None,
             stack: false,
             over: None,
+            surface: false,
         }),
     );
     controller(&mut vr, at(0.0, 0.0, 0.0), &[("trigger/value", 1.0)]);
@@ -852,6 +853,7 @@ fn closing_the_parent_closes_its_children_and_cycles_are_refused() {
             slot: None,
             stack: false,
             over: None,
+            surface: false,
         }),
     );
     assert_eq!(

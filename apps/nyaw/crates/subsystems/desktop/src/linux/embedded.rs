@@ -86,6 +86,7 @@ fn source(w: compositor::WindowInfo) -> Source {
         kind: SourceKind::Window,
         icon: installed(&w.app_id).and_then(|app| app.icon),
         app: (!w.app_id.is_empty()).then_some(w.app_id),
+        floating: w.floating,
         target: w.id as isize,
     }
 }
@@ -340,6 +341,7 @@ mod tests {
 
     fn window(id: u64, app_id: &str, title: &str, dialogs: usize) -> compositor::WindowInfo {
         compositor::WindowInfo {
+            floating: false,
             id,
             title: title.into(),
             app_id: app_id.into(),

@@ -11,6 +11,7 @@ pub fn windows() -> Vec<WindowInfo> {
     windows
         .iter()
         .map(|w| WindowInfo {
+            floating: w.floating,
             id: w.id,
             title: w.title.clone(),
             app_id: w.app_id.clone(),

@@ -28,6 +28,8 @@ mod options;
 mod panels;
 mod pointers;
 mod status;
+mod surface;
+pub use surface::SURFACE_LIFT;
 
 pub use corner::ResizeLimits;
 use corner::*;
@@ -66,6 +68,9 @@ pub struct Parent {
     /// はみ出してよい）。子の面（影の余白を除く）を、子の解像度の縦横比のままこの範囲に収まる最大の大きさで中央に置く。
     /// 位置と大きさは毎 tick 範囲に合わせ直すので、子だけを動かすことはできない。子を掴むと親を掴む。親を暗転させず入力も止めない。
     pub over: Option<[f32; 4]>,
+    /// 親の面に吸い付く子（本体に付属するウィンドウ）。掴んで親の面の近くへ寄せると面に沿って動き、面の外へ出すか
+    /// 手前へ引くと離れる。面に重なっても隠れないよう、ダイアログと同じく親の上に重ねる。
+    pub surface: bool,
 }
 
 impl Parent {
@@ -134,6 +139,8 @@ pub struct Panel {
     /// 頭からの見かけサイズが一定になるよう距離に比例して拡大する。自身のアニメーションは持たず、
     /// 出入り（不透明度・75%〜100% サイズ）と暗さは毎 tick 持ち主から複製する。持ち主と同時に閉じ、持ち主暗転中は押下不可。
     pub nav_bar_of: Option<PanelId>,
+    /// 親の面に吸い付く子（[`Parent::surface`]）どうしの前後。大きいほど手前（付けた・押した・掴んだ順）。
+    raised: u64,
     /// ナビバーの頭から 1m 先での基準サイズ（`size` は毎 tick これ × 距離で算出）。
     nav_bar_size: Vec2,
     /// いる空間の縮尺（[`Overlay::attach_to_hand`] で手の中、それ以外は 1）。`size` と `grab_anchor` はこれを掛けた後の実寸。
@@ -410,6 +417,9 @@ struct HandState {
     anchor: Anchor,
     /// グラブ中画面のドック引き抜き・はめ込み磁石（ドッカブルパネル自体のグラブ中のみ有効）。
     magnet: Option<Magnet>,
+    /// 掴んでいる子が親の面に吸い付いている（[`Parent::surface`]）。吸い付いた時点の、親から見た手の奥行きと
+    /// レーザー沿いの距離。
+    surface: Option<(f32, f32)>,
     /// この手のドックヒント（[`Pointer::Dock`]）の表示進行度。
     ghost: Ghost,
     /// 指している角（パネルと角の向き。[`corner_at`]）。毎 tick 更新する。
@@ -445,6 +455,8 @@ struct Portal {
 
 #[derive(Debug, Default)]
 pub struct Overlay {
+    /// 最後に手前へ出した順番（`layers::raise`）。
+    raises: u64,
     // shortcut: 閉じた ID の記録は終了まで残す。メモリが問題になれば世代付き ID に移行する。
     panels: Vec<Panel>,
     /// 未解放パネルのみ。ID 履歴は `panels` に残すが、毎 tick の走査対象はこちらのみ。

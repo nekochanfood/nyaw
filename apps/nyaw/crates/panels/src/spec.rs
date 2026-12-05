@@ -226,6 +226,23 @@ impl PanelSpec {
         }
     }
 
+    /// `parent` の面に付けて一緒に動かす（面の上の位置は、先に指定した [`Self::offset`] の x・y）。親を暗転せず入力も止めず、子はそれだけを掴んで動かせる。親を閉じる・
+    /// 隠すと一緒に閉じる・隠れる。掴むと親の面に吸い付く（[`kernel::Parent::surface`]）。
+    pub fn attached_to(mut self, parent: PanelId) -> Self {
+        self.from = Some(parent);
+        // 出た時点から面に付ける（離して出すと、掴んでも吸い付かない）。重なりは描く順で決まる。
+        let mut offset = self.offset.unwrap_or(Pose::IDENTITY);
+        offset.position.z = kernel::overlay::SURFACE_LIFT;
+        self.offset = Some(offset);
+        self.parent = Some(kernel::Parent {
+            panel: parent,
+            docked: true,
+            surface: true,
+            ..Default::default()
+        });
+        self
+    }
+
     /// 子の外側をクリックしても閉じないようにする（既定は閉じる）。親がなければ何もしない。
     pub fn without_dismiss(mut self) -> Self {
         if let Some(p) = &mut self.parent {

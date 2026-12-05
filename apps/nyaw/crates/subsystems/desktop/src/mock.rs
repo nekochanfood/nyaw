@@ -7,6 +7,7 @@ pub fn source(name: &str, kind: SourceKind) -> Source {
         kind,
         icon: None,
         app: None,
+        floating: false,
         target: 0,
     }
 }
@@ -37,6 +38,13 @@ pub fn window_stream(window: u64) -> (Stream, Controller) {
     stream_of(Some(window))
 }
 
+/// ウィンドウの標準の幅（[`Stream::standard_width`]）を指定した [`window_stream`]。
+pub fn sized_window_stream(window: u64, standard_width: u32) -> (Stream, Controller) {
+    let (mut stream, controller) = window_stream(window);
+    stream.standard_width = Some(standard_width);
+    (stream, controller)
+}
+
 fn stream_of(window: Option<u64>) -> (Stream, Controller) {
     let update = Arc::new(Mutex::new(None));
     let stop = Arc::new(AtomicBool::new(false));
@@ -60,6 +68,7 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
             popups: popups.clone(),
             size_limits: size_limits.clone(),
             window,
+            standard_width: None,
         },
         Controller {
             update,

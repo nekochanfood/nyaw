@@ -37,6 +37,7 @@ impl XdgShellHandler for State {
             dirty: false,
             listed: None,
             parent: None,
+            floating: false,
             pid,
             entered: false,
         });
@@ -79,8 +80,9 @@ impl XdgShellHandler for State {
         let Some(id) = self.managed_by_surface(surface.wl_surface()) else {
             return;
         };
+        // 独立させたウィンドウは、戻す操作が無いので最小化しない（本体のウィンドウと一緒に隠れる）。
         let root = self.root_of(id);
-        if let Some(w) = self.windows.iter().find(|w| w.id == root) {
+        if let Some(w) = self.windows.iter().find(|w| w.id == root && !w.floating) {
             w.view.minimized.store(true, Ordering::Release);
             for (_, wake) in &w.subscribers {
                 wake();

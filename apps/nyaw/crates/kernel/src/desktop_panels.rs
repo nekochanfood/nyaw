@@ -482,6 +482,19 @@ impl<B: VrBackend> Kernel<B> {
                 });
                 if !waiting {
                     panel.resizing = None;
+                    // 標準より狭いウィンドウは引き伸ばさず、画素の密度を保つ幅にする。角で変えた大きさは、解像度が
+                    // 先に同じになっているので、二重には変えない。配信の最初の画像は、標準の幅からの変化とする。
+                    if let Some(standard) = panel.stream.as_ref().and_then(Stream::standard_width) {
+                        let shown = self.overlay.panel(id).resolution;
+                        let from = if shown == panel.original_resolution {
+                            standard
+                        } else {
+                            shown.0.min(standard)
+                        };
+                        let factor = size.0.min(standard) as f32 / from as f32;
+                        self.overlay
+                            .scale_width(&mut self.subsystems.backend, id, factor);
+                    }
                     self.overlay.set_content_resolution(id, size);
                 }
                 let started = Instant::now();
@@ -819,6 +832,41 @@ mod tests {
         kernel.apply(screen, PanelCommand::CloseSource);
         assert_eq!(control.closes(), 0);
         assert!(kernel.panel(screen).closed);
+    }
+
+    /// 標準の幅より狭いウィンドウのパネルは、画素の密度を保つ幅にする。標準の幅以上のウィンドウは、幅を変えない。
+    #[test]
+    fn narrow_windows_get_narrow_panels() {
+        let (mut kernel, ..) = setup();
+        // 配信をまだ始めていないパネル（幅が標準の幅に当たる）。
+        let panel = kernel
+            .add_panel(
+                "window",
+                Pose::new(Vec3::new(0.0, 0.0, -1.0), Quat::IDENTITY),
+                Vec2::new(1.0, 0.5),
+                (100, 50),
+            )
+            .unwrap();
+        kernel.apply(panel, PanelCommand::Animated(false));
+        let width = kernel.panel(panel).size.x;
+        let (stream, control) = mock::sized_window_stream(7, 8);
+        kernel.set_desktop_stream(panel, stream).unwrap();
+        let mut widths = Vec::new();
+        for (w, h) in [(4, 8), (4, 8), (8, 4), (16, 4), (2, 2)] {
+            frame(&control, w, h);
+            kernel.tick();
+            widths.push(kernel.panel(panel).size.x / width);
+            let size = kernel.panel(panel).size;
+            assert!((size.y / size.x - h as f32 / w as f32).abs() < 1e-5);
+        }
+        assert_eq!(widths, [0.5, 0.5, 1.0, 1.0, 0.25]);
+        // 角で変えた大きさ（解像度が先に変わる）は、届いた画像でさらに縮めない。
+        kernel.apply(panel, PanelCommand::Resize(4, 2));
+        let resized = kernel.panel(panel).size.x;
+        kernel.tick();
+        frame(&control, 4, 2);
+        kernel.tick();
+        assert_eq!(kernel.panel(panel).size.x, resized);
     }
 
     /// 角でパネルの大きさ（解像度）を変えると、ウィンドウをその大きさにする。前の大きさの画像が届いても、頼んだ大きさの

@@ -208,6 +208,7 @@ struct Listed {
     app_id: String,
     pid: Option<u32>,
     dialogs: usize,
+    floating: bool,
     view: Arc<View>,
 }
 
@@ -508,6 +509,8 @@ struct Managed {
     /// 親のウィンドウ（xdg_toplevel.set_parent。ダイアログなど）。親のあるウィンドウは一覧に載せず、親の配信に
     /// メニューと同じく重ねて映す（[`State::dialogs`]）。
     parent: Option<u64>,
+    /// 親があるが、独立したウィンドウとして一覧に載せた（[`State::float`]）。
+    floating: bool,
     /// アプリのプロセス（[`WindowInfo::pid`]）。
     pid: Option<u32>,
     /// 出力に入ったことを伝えた（`wl_surface.enter`）。最初のバッファが付いて、画面に出るときに伝える。
@@ -645,9 +648,13 @@ impl State {
 
     /// 親のあるウィンドウを一覧に載せ、親の配信に重ねるのをやめる。大きさはアプリが決めたままにする。
     fn float(&mut self, id: u64) {
-        let Some(old) = self.window(id).and_then(|w| w.parent.take()) else {
+        let Some(w) = self.window(id) else {
             return;
         };
+        let Some(old) = w.parent.take() else {
+            return;
+        };
+        w.floating = true;
         self.publish();
         self.redrawn(self.root_of(old));
         self.redrawn(id);
@@ -1147,6 +1154,7 @@ impl State {
                     title,
                     app_id,
                     pid: w.pid,
+                    floating: w.floating,
                     dialogs: self
                         .windows
                         .iter()

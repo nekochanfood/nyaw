@@ -92,6 +92,11 @@ impl Dashboard {
             })
             .detach();
         }
+        // 終了ダイアログの「開く」。
+        let dashboard = cx.weak_entity();
+        cx.set_global(ui::ShowEmbeddedApp(std::rc::Rc::new(move |id, cx| {
+            show_app(id, dashboard.clone(), cx);
+        })));
         // nyaw の中のコンポジタに出たウィンドウ（起動したアプリが開いた新しいウィンドウ）を、パネルで開く。
         // テストでは見張らない（[`windows_opened`] を直接呼ぶ）。
         if !cfg!(test) && kernel::desktop::embedded_windows_supported() {
@@ -514,6 +519,8 @@ impl Dashboard {
     /// - 別のアプリのウィンドウ（ALCOM から Unity を開くなど）: アプリを起動したときと同じく、ダッシュボードが出ていれば
     ///   はめる（はめていた配信はしまう）。
     ///
+    /// 本体に付属するウィンドウ（Unity の切り離したウィンドウ）は、本体のパネルに付ける（[`attached_spec`]）。
+    ///
     /// どれも見えていなければ正面に浮かべる。ロックダウン中は開かない。
     pub(crate) fn open_windows(&mut self, opened: Vec<Source>, cx: &mut Context<Self>) {
         for source in opened {
@@ -524,6 +531,13 @@ impl Dashboard {
                 continue;
             }
             let icon = source.icon.as_ref().and_then(render_image);
+            if source.floating
+                && let Some((main, n)) = main_mirror_of(&source, cx)
+            {
+                let spec = attached_spec(source, icon, main, n);
+                cx.default_global::<PanelControl>().spawns.push(spec);
+                continue;
+            }
             let same_app = mirror_of_app(&source, cx);
             let docked = same_app.is_none() && !self.hidden(cx);
             if docked {
@@ -560,6 +574,51 @@ impl Dashboard {
         ui::notify(self.panel, cx);
     }
 
+    /// アプリ `id` のウィンドウ（`sources` のうち本体のもの）を、終了ダイアログの右側に独立したパネルで開く。映している
+    /// パネルがあれば、そのパネルをドックやバーから出して同じ所に置く。
+    pub(crate) fn open_app_apart(
+        &mut self,
+        id: &str,
+        sources: Vec<Source>,
+        cx: &mut Context<Self>,
+    ) {
+        let windows = sources
+            .into_iter()
+            .filter(|s| s.belongs_to(id) && !s.floating);
+        for (n, source) in windows.enumerate() {
+            let pose = apart(n);
+            if let Some((panel, _)) = mirror_of(&source, cx) {
+                if let Some(stream) = self.streams.iter_mut().find(|s| s.panel() == Some(panel)) {
+                    stream.stashed = false;
+                }
+                ui::undock(panel, cx);
+                commands(
+                    panel,
+                    [
+                        PanelCommand::Parent(None),
+                        PanelCommand::Place(pose),
+                        PanelCommand::Hide(false),
+                        PanelCommand::FocusSource,
+                    ],
+                    cx,
+                );
+                continue;
+            }
+            let icon = source.icon.as_ref().and_then(render_image);
+            let spec = mirror_spec(
+                source,
+                icon,
+                Some(cx.weak_entity()),
+                self.panel,
+                false,
+                false,
+            )
+            .in_view(pose);
+            cx.default_global::<PanelControl>().spawns.push(spec);
+        }
+        ui::notify(self.panel, cx);
+    }
+
     /// `panel` に `page` をドッキングした記録を保持する。
     fn track(&mut self, page: Page, panel: PanelId, cx: &mut Context<Self>) {
         self.pages.retain(|&(p, _)| p != page);
@@ -580,6 +639,39 @@ pub(crate) fn windows_opened(opened: Vec<Source>, dashboard: &WeakEntity<Dashboa
     if !opened.is_empty() {
         let _ = dashboard.update(cx, |d, cx| d.open_windows(opened, cx));
     }
+}
+
+/// 終了ダイアログ（視界の中央の 1m 先）の右側の、`n` 枚目（0 が最初）の位置。
+fn apart(n: usize) -> Pose {
+    let n = n as f32;
+    Pose::new(
+        Vec3::new(0.85 + 0.15 * n, -0.1 * n, -1.0 + 0.03 * n),
+        Quat::IDENTITY,
+    )
+}
+
+/// [`Dashboard::open_app_apart`] を、取り直したウィンドウの一覧で呼ぶ。
+fn show_app(id: String, dashboard: WeakEntity<Dashboard>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let Ok(pending) = Sources::refresh() else {
+            return;
+        };
+        let sources = loop {
+            if let Some(result) = pending.poll() {
+                break result;
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+        };
+        match sources {
+            Ok(sources) => {
+                let _ = dashboard.update(cx, |d, cx| d.open_app_apart(&id, sources, cx));
+            }
+            Err(e) => logger::warn!("cannot list windows to show", error = e),
+        }
+    })
+    .detach();
 }
 
 /// nyaw の中のコンポジタのウィンドウの出入りを見張り、新しく出たウィンドウを [`windows_opened`] に渡す。
