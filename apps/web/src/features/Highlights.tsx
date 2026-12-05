@@ -27,6 +27,15 @@ const SLIDES = 5;
 const slideWidth = "w-full pl-4 md:w-[90%] md:pl-8 lg:w-[70%]";
 const gapOffset = "-ml-4 md:-ml-8";
 
+/**
+ * 絵の大きさ。縦横比は md 未満で縦長の 4:5、md から lg までは 1:1、lg 以上は 16:9 にする。ただし、見出し、絵、説明が帯の内側
+ * （--frame-height）に収まるように、高さは帯の内側から見出しと説明の分と、上下の空き（合わせて 24rem）を引いた
+ * 高さまでにし、縦横比のほうを横長へ崩す。崩すのは 2:1（スライドの幅の 50cqw）まで
+ * ponytail: 絵を入れたら、崩れた枠に object-cover で合わせる
+ */
+const imageSize =
+  "aspect-4/5 max-h-[calc(var(--frame-height)-24rem)] min-h-[50cqw] md:aspect-square lg:aspect-video";
+
 type Dir = "prev" | "next";
 const DIRS: readonly Dir[] = ["prev", "next"];
 const CARETS = { prev: CaretLeftIcon, next: CaretRightIcon };
@@ -34,7 +43,7 @@ const CARETS = { prev: CaretLeftIcon, next: CaretRightIcon };
 const SHIFT = 64;
 
 /**
- * 機能ページの特徴のカルーセル。見出しの下に、特徴の絵（md 未満は縦長の 4:5、md から lg までは 1:1、lg 以上は 16:9）を横に並べ、選んだものを
+ * 機能ページの特徴のカルーセル。見出しの下に、特徴の絵（大きさは imageSize）を横に並べ、選んだものを
  * 列の左端に止める。説明が左にそろうので、最後のスライドも右に空きを出して列の左端に止める（containScroll を切る）。
  * スワイプ、ドラッグ、タッチパッドの横のスワイプは Embla Carousel が受け持ち、スライドごとにぴったり止める（途中で止めず、
  * 飛ばさない）。列の外のスライドも画面の左右の端まで見せ、端は地の色へ溶かす（styles.css の .highlights-fade）。選んでいない
@@ -163,7 +172,7 @@ export function Highlights() {
           <div ref={viewport}>
             <ul className={`flex touch-pan-y ${gapOffset}`}>
               {Array.from({ length: SLIDES }, (_, i) => (
-                <li key={i} className={`min-w-0 shrink-0 grow-0 ${slideWidth}`}>
+                <li key={i} className={`@container min-w-0 shrink-0 grow-0 ${slideWidth}`}>
                   {/* 絵のプレースホルダー。キーボードでは前後のボタンで選ぶので、フォーカスは受けない */}
                   <button
                     type="button"
@@ -171,7 +180,8 @@ export function Highlights() {
                     aria-label={t("highlight_title", { n: i + 1 })}
                     onClick={() => pick(i)}
                     className={cx(
-                      "block aspect-4/5 w-full rounded-(--radius-xl) bg-card transition-opacity duration-(--duration-slow) md:aspect-square lg:aspect-video",
+                      "block w-full rounded-(--radius-xl) bg-card transition-opacity duration-(--duration-slow)",
+                      imageSize,
                       // 選んでいないスライドは薄くして目立たせない
                       i !== selected && "cursor-pointer opacity-40 hover:opacity-60",
                     )}
