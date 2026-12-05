@@ -43,7 +43,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 1 | [`crates/subsystems/media`](crates/subsystems/media/AGENT.md) | システム内で再生中のメディア情報の取得と再生制御。 |
 | 1 | [`crates/subsystems/notifications`](crates/subsystems/notifications/AGENT.md) | OS 通知の取得と、通知クリック時の対象アプリ起動連携。 |
 | 1 | [`crates/subsystems/update`](crates/subsystems/update/AGENT.md) | リリース一覧の取得、インストーラーのダウンロードと検証、インストーラーの起動。 |
-| 2 | [`crates/overlay`](crates/overlay/AGENT.md) | パネル配置、アタッチ処理、光線交差判定、掴み移動、親子関係、暗転演出の制御。 |
+| 2 | [`crates/kernel/overlay`](crates/kernel/overlay/AGENT.md) | パネル配置、アタッチ処理、光線交差判定、掴み移動、親子関係、暗転演出の制御（`kernel` の内部部品。`kernel` だけが依存する）。 |
 | 3 | [`crates/kernel`](crates/kernel/AGENT.md) | 設定管理、毎フレームの更新サイクル、パネル操作を統合する中核。 |
 | 4 | [`crates/panels`](crates/panels/AGENT.md) | パネルの基盤。GPUI のオフスクリーンウィンドウによる描画、ポインタイベント変換、フレームループ。 |
 | 4 | [`crates/ui`](crates/ui/AGENT.md) | nyaw の画面で共有する部品と、パネルの基盤に差し込む nyaw の動作。 |
@@ -73,7 +73,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 本リポジトリでは、情報の重複と散逸を防ぐためにドキュメントの記載範囲を厳密に分離する。
 
 - **ルート `AGENT.md` の役割**: システム全体の目次、アーキテクチャ境界、層間の依存関係、共通の設計思想および規約のみを記載する。特定のクレート単体に閉じた話題はここに含めない。
-- **クレート別 `AGENT.md` の役割**: 各クレートの責務、公開 API、内部設計、テスト手順は `crates/<クレート名>/AGENT.md`（サブシステムは `crates/subsystems/<名前>/AGENT.md`）に記載する。他のクレートの仕様を複製せず、`../kernel/AGENT.md` のように相対リンクで参照する。
+- **クレート別 `AGENT.md` の役割**: 各クレートの責務、公開 API、内部設計、テスト手順は `crates/<クレート名>/AGENT.md`（サブシステムは `crates/subsystems/<名前>/AGENT.md`、入れ子のクレートはそのディレクトリ）に記載する。他のクレートの仕様を複製せず、`../kernel/AGENT.md` のように相対リンクで参照する。
 - **構成の統一**: 各クレートの `AGENT.md` は、冒頭に「層」と「責務」を明記し、続いて「主な公開 API」、その後に設計思想や固有の仕様を記述する構成とする。
 
 ## 依存関係とフィーチャー設計
@@ -89,7 +89,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 ```
 
 - **カーネルとサブシステムの関係**: カーネルは設定およびフレーム進行の目的で `subsystems` を参照する。Subsystems 内部の依存順序は `os ← vr ← input / rendering`、`os ← keyboard`、`os ← desktop / update / media / notifications`、`desktop ← media / notifications`（アプリ情報の解決と起動を `desktop` にまとめるため）とし、上位層への逆参照は行わない。`audio` は他サブシステムに依存せず、位置計算には `glam` を用いる。`desktop` は `vr` に依存せず、画像の型は基盤の `pixels` を `vr` と共有する。
-- **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル・`logger`・`testkit`・`scenarios`・`studio` だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
+- **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル（内部部品の `kernel/overlay` を除く）・`logger`・`testkit`・`scenarios`・`studio` だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
 - **型の共通語彙**: UI 層、画面、`testkit` が参照する下位の型は、`kernel` の再エクスポート経由で取得する。`overlay` は `vr` の型（`Pose` など）を共通語彙として直接利用してよい。
 - **横断クレートの例外**: `logger` はすべての層から直接参照できる唯一の横断クレートである。ただし、`logger` 自体はワークスペース内の自前クレートに一切依存しない。
 - **OS キーボードの依存**: Linux の `desktop` は、コンポジタの配列を配列データベースで特定するため `keyboard` を参照する（`keyboard ← desktop`）。
@@ -100,7 +100,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 
 ルートの `clippy.toml` は、標準ライブラリのプロセス・ファイル・通信の API（`std::process::Command`、`std::fs::*`、`std::net::*`）と、`ureq`・gpui の OS 機能（`App::open_url` など）の使用を禁止する。CI の `cargo clippy --workspace --all-targets -- -D warnings` が違反を検出する。上位層は `windows` クレートに依存していないため、その API を呼ぶコードはコンパイルできない。
 
-- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `crates/kernel`・`crates/logger`・`crates/subsystems`・`crates/testkit`・`crates/scenarios`・`crates/studio` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。
+- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `crates/kernel`・`crates/logger`・`crates/subsystems`・`crates/testkit`・`crates/scenarios`・`crates/studio` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`crates/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
 - **ビルドスクリプトとテスト**: 上位層のビルドスクリプト（コード生成）と、ファイルやプロセスを使うテスト（`ui/tests/gpu` の画像出力など）は、ファイルや関数の先頭に `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]` と理由のコメントを置く。アプリ本体のコードには置かない。
 
 ### フィーチャーによる依存の制御
@@ -246,7 +246,7 @@ panels::run_shell
 - **ワークスペース全体のテスト実行**: `cargo test --workspace` を実行する。ビルドには cmake および C++ コンパイラが必要となる。CI 環境では `cargo fmt --check`、`cargo clippy`、`cargo test` が並列ジョブとして実行される。`cargo clippy` と `cargo test` は Windows と Linux の両方で実行する。OS ごとの実装はその OS でしかコンパイルされないためである。
 - **vendor のテスト**: `vendor/` はワークスペースに含まれないため、CI の `test` ジョブが `.github/scripts/vendor-tests.sh <クレート名>` で個別に実行する。対象は、両方の OS では `vendor/gpui`、Linux では `vendor/gpui_wgpu`、Windows では `vendor/gpui_windows` であり、いずれも直列（`--test-threads=1`）で実行する。`vendor/gpui` のテストが読み込む上流の素材は複製せず、スクリプトが cargo の取得先から一時的に配置する。Zed を更新する際は、`vendor/gpui` の開発用の依存の版も合わせる。
 - **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` と、Linux の `vr` の `gpu/import.rs` と novr の `hidden_panel_upload_replaces_gpu_texture`（Xvfb）、`desktop` の `tests/linux_capture.rs` の X11 のテスト（Xvfb。`NYAW_X11_SERVER=xvfb`）、`ui/tests/gpu` の一部のケース（lavapipe。`.github/workflows/ci.yml` の「Test GPU rendering」）だけである。
-  - 実際の VR ランタイムを起動する: `scenarios/tests/runtimes.rs`、`overlay/tests/animation_runtime.rs`
+  - 実際の VR ランタイムを起動する: `scenarios/tests/runtimes.rs`、`kernel/overlay/tests/animation_runtime.rs`
   - 実際の描画先（GPU）を使う: `ui/tests/gpu` のうち CI で実行しないケース（`site`（描画の倍率を変えられるのは Windows だけで、Linux ではスキップする）、`stress`、`anim_cost`、Windows でしか動かない `guide` と `novr_keys`）
   - 対話中のデスクトップ、表示サーバー、OS の状態を使う: `desktop` の `tests/windows_capture.rs`、`tests/linux_capture.rs` の portal のテスト、`tests/wayland_compositor.rs` の `#[ignore]` のテストと起動のテスト、`scenarios` の `desktop_stream`、`os` のキーボード、`notifications` の実機検証
   - 音声の出力デバイスを使う: `audio` の `output_device_plays_to_the_end`

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/*",
+    "crates/kernel/overlay",
     "crates/subsystems/os",
     "crates/subsystems/vr",
     "crates/subsystems/input",
@@ -49,7 +50,7 @@ kernel = { path = "crates/kernel", default-features = false }
 subsystems = { path = "crates/subsystems", default-features = false }
 vr = { path = "crates/subsystems/vr", default-features = false }
 input = { path = "crates/subsystems/input" }
-overlay = { path = "crates/overlay" }
+overlay = { path = "crates/kernel/overlay" }
 panels = { path = "crates/panels" }
 ui = { path = "crates/ui" }
 design = { path = "crates/design" }

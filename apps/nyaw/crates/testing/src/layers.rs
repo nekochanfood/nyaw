@@ -1,4 +1,4 @@
-//! パネルのレイヤー（描画順と重なりの奥行き。`crates/overlay` の `layers.rs`）を確かめる画面（[`LayerTest`]）。
+//! パネルのレイヤー（描画順と重なりの奥行き。`crates/kernel/overlay` の `layers.rs`）を確かめる画面（[`LayerTest`]）。
 
 use super::*;
 
