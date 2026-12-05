@@ -392,6 +392,10 @@ pub struct Style {
     /// The opacity of this element
     pub opacity: Option<f32>,
 
+    /// NYAW: apply `opacity` to the element and its children as one image, like CSS, instead of fading
+    /// each primitive alone.
+    pub opacity_group: bool,
+
     /// The grid columns of this element
     /// Roughly equivalent to the Tailwind `grid-cols-<number>`
     pub grid_cols: Option<GridTemplate>,
@@ -933,6 +937,7 @@ impl Default for Style {
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,
+            opacity_group: false,
             grid_rows: None,
             grid_cols: None,
             grid_location: None,

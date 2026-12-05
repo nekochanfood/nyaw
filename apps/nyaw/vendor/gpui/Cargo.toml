@@ -7,6 +7,8 @@
 #   上流の素材は複製せず、.github/scripts/vendor-tests.sh が実行時に cargo の取得先から配置する。
 # - バネのアニメーション（`SpringAnimationElement`）の時刻を実行器の時計にした（テスト以外では `Instant::now` と同じ値）。
 #   実時間を読むと、テストが時計を進めても経過時間が実行の速さで決まり、直後のフレームでは位置が変わらずに失敗した。
+# - 要素と子を 1 枚の画像にしてから不透明度を掛ける `Styled::opacity_group()`（CSS の `opacity` と同じ）を追加。
+#   `Scene::push_group` が集めた描画を、vendor/gpui_windows と vendor/gpui_wgpu が別の透明な描画先に描いて合成する。
 # Zed を更新する際は、新リビジョンを複製し直して NYAW: の箇所を再適用する。
 [package]
 name = "gpui"

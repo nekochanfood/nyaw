@@ -1111,11 +1111,14 @@ float4 path_rasterization_fragment(PathFragmentInput input): SV_Target {
 
 struct PathSprite {
     Bounds bounds;
+    // NYAW: 1 for paths; a group's opacity when its image is blended.
+    float opacity;
 };
 
 struct PathSpriteVertexOutput {
     float4 position: SV_Position;
     float2 texture_coords: TEXCOORD0;
+    nointerpolation float opacity: TEXCOORD1;
 };
 
 StructuredBuffer<PathSprite> path_sprites: register(t1);
@@ -1133,11 +1136,13 @@ PathSpriteVertexOutput path_sprite_vertex(uint vertex_id: SV_VertexID, uint spri
     PathSpriteVertexOutput output;
     output.position = device_position;
     output.texture_coords = texture_coords;
+    output.opacity = sprite.opacity;
     return output;
 }
 
 float4 path_sprite_fragment(PathSpriteVertexOutput input): SV_Target {
-    return t_sprite.Sample(s_sprite, input.texture_coords);
+    // Premultiplied, so every channel is scaled.
+    return t_sprite.Sample(s_sprite, input.texture_coords) * input.opacity;
 }
 
 /*
