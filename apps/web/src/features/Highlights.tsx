@@ -18,17 +18,19 @@ const SLIDES = 5;
 
 /**
  * スライドの幅（列に対する割合）と、前のスライドとの隙間（左の余白）。隙間の分は並びを左へずらして打ち消し、端のスライドの
- * 絵を列の左右の端にそろえる（gapOffset）。下の説明も同じ組で置き、列の左端に止めたスライドと幅をそろえる
+ * 絵を列の左右の端にそろえる（gapOffset）。下の説明も同じ組で置き、列の左端に止めたスライドと幅をそろえる。狭い画面では
+ * 絵を列の幅いっぱいにし、次のスライドは隙間の先から画面の端までだけ見せる
  */
-const slideWidth = "w-[90%] pl-6 md:pl-8 lg:w-[75%]";
-const gapOffset = "-ml-6 md:-ml-8";
+const slideWidth = "w-full pl-4 md:w-[90%] md:pl-8 lg:w-[75%]";
+const gapOffset = "-ml-4 md:-ml-8";
 
 /**
- * 機能ページの特徴のカルーセル。見出しの下に、特徴の絵（16:9）を横に並べ、選んだものを列の左端に止める。最後のほうの
+ * 機能ページの特徴のカルーセル。見出しの下に、特徴の絵（狭い画面では縦長の 2:3、md 以上では 16:9）を横に並べ、選んだものを列の左端に止める。最後のほうの
  * スライドは、右に空きを出さず、最後のスライドを列の右端にくっつける。スワイプ、ドラッグ、タッチパッドの横のスワイプは
  * Embla Carousel が受け持ち、スライドごとにぴったり止める（途中で止めず、飛ばさない）。列の外のスライドも画面の左右の端まで
  * 見せ、端は地の色へ溶かす（styles.css の .highlights-fade）。選んでいないスライドは薄くし、押すと選ぶ。アイコン、題名、説明は絵の下の左に
- * 1 組だけ置き、選んだスライドのものに替える。キーボードでは見出しの横の前後のボタンで動かす
+ * 1 組だけ置き、選んだスライドのものに替える。キーボードとマウスでは見出しの横の前後のボタンで動かす。主にタッチで操作する
+ * 端末（pointer: coarse）ではスワイプで足りるので、ボタンを出さない
  */
 export function Highlights() {
   const t = useT("features");
@@ -64,7 +66,7 @@ export function Highlights() {
         <h2 id="highlights" className={sectionHeadingClass}>
           {t("highlights_heading")}
         </h2>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 gap-2 pointer-coarse:hidden">
           <button
             type="button"
             aria-label={t("highlights_prev")}
@@ -107,7 +109,7 @@ export function Highlights() {
                   aria-label={t("highlight_title", { n: i + 1 })}
                   onClick={() => pick(i)}
                   className={cx(
-                    "block aspect-video w-full rounded-(--radius-xl) bg-card transition-opacity duration-(--duration-slow)",
+                    "block aspect-2/3 w-full rounded-(--radius-xl) bg-card transition-opacity duration-(--duration-slow) md:aspect-video",
                     // 選んでいないスライドは薄くして目立たせない
                     i !== selected && "cursor-pointer opacity-40 hover:opacity-60",
                   )}
