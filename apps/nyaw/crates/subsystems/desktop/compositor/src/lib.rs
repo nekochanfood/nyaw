@@ -12,6 +12,7 @@ mod clipboard;
 mod fcitx;
 mod ime;
 mod launch;
+mod lock;
 mod process;
 mod render;
 mod selection;
@@ -54,7 +55,7 @@ use smithay::{
         keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig, xkb},
         pointer::{
             AxisFrame, ButtonEvent, CursorImageStatus, CursorImageSurfaceData, Focus, MotionEvent,
-            PointerHandle,
+            PointerHandle, RelativeMotionEvent,
         },
     },
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
@@ -91,6 +92,8 @@ use smithay::{
             InputMethodSeat, InputMethodUserData, PopupSurface as ImePopup,
         },
         output::{OutputHandler, OutputManagerState},
+        pointer_constraints::PointerConstraintsState,
+        relative_pointer::RelativePointerManagerState,
         selection::{
             SelectionHandler, SelectionSource, SelectionTarget,
             data_device::{
@@ -447,6 +450,9 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         dmabuf: render::dmabuf_state(&dh),
         _outputs: OutputManagerState::new_with_xdg_output::<State>(&dh),
         _viewporter: ViewporterState::new::<State>(&dh),
+        _relative_pointer: RelativePointerManagerState::new::<State>(&dh),
+        _pointer_constraints: PointerConstraintsState::new::<State>(&dh),
+        positions: lock::Positions::default(),
         data_device: DataDeviceState::new::<State>(&dh),
         seat_state,
         seat,
@@ -530,6 +536,10 @@ struct State {
     // ponytail: 画像を重ねるときに、viewport による拡大縮小と切り抜きは反映しない（倍率 1 の出力では使われない）。
     _viewporter: ViewporterState,
     data_device: DataDeviceState,
+    /// `zwp_relative_pointer_manager_v1` と `zwp_pointer_constraints_v1`（[`lock`]）。
+    _relative_pointer: RelativePointerManagerState,
+    _pointer_constraints: PointerConstraintsState,
+    positions: lock::Positions,
     seat_state: SeatState<State>,
     seat: Seat<State>,
     pointer: PointerHandle<State>,
@@ -928,7 +938,7 @@ impl State {
             PointerEvent::Motion(x, y) => {
                 self.shared.pointed.store(id, Ordering::Release);
                 self.pointer_window = Some(id);
-                self.last_motion.insert(id, (x, y));
+                let previous = self.last_motion.insert(id, (x, y));
                 let geometry = window.geometry();
                 let at = Point::<f64, Logical>::from((
                     position(x, geometry.size.w),
@@ -938,15 +948,16 @@ impl State {
                 let under = self.surface_at(id, at);
                 self.pointed = under.as_ref().map(|(owner, _, _, menu)| (*owner, *menu));
                 let focus = under.map(|(_, surface, place, _)| (surface, place));
-                pointer.motion(
-                    self,
-                    focus,
-                    &MotionEvent {
-                        location,
-                        serial,
-                        time,
-                    },
-                );
+                // 移動量は、このウィンドウで直前に指した位置との差にする（[`lock`]）。
+                let delta = previous.map_or_else(Point::default, |(px, py)| {
+                    at - Point::from((position(px, geometry.size.w), position(py, geometry.size.h)))
+                });
+                let motion = MotionEvent {
+                    location,
+                    serial,
+                    time,
+                };
+                self.move_pointer(focus, &motion, delta);
             }
             PointerEvent::Press(button, down) => {
                 // シートのポインタは一つなので、別の手が別のウィンドウの上で動かしたあとは、そのウィンドウを指して

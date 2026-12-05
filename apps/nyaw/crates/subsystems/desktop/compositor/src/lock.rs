@@ -1,0 +1,148 @@
+//! ポインタの固定（`zwp_pointer_constraints_v1`）と相対移動（`zwp_relative_pointer_v1`）。
+//!
+//! この 2 つが無いと、SDL のアプリは相対モードを有効にできない。osu!lazer（高精度マウス）は、その後に別のウィンドウ
+//! へ移って戻ると、ポインタの移動を反映しなくなる。
+//!
+//! nyaw のポインタは画面上の位置を直接指すので、移動量は指した位置の差にする。固定したアプリが移動量を足していく
+//! カーソルは、指した位置と一致する。SDL はポインタが面に入った後に固定を頼むので、固定を有効にするときに、前の固定の
+//! 間に伝えた位置との差を移動量として送る。送らないと、別のウィンドウへ移って戻ったときに、アプリのカーソルがずれる。
+
+use smithay::{
+    delegate_pointer_constraints, delegate_relative_pointer,
+    wayland::pointer_constraints::{
+        PointerConstraint, PointerConstraintsHandler, with_pointer_constraint,
+    },
+};
+
+use super::*;
+
+/// 面、その左上（`MotionEvent::location` の座標）、面の中の位置。
+type Current = (WlSurface, Point<f64, Logical>, Point<f64, Logical>);
+
+/// ポインタの位置の記録（面の左上からの位置）。
+#[derive(Default)]
+pub(super) struct Positions {
+    /// 今のポインタの位置。
+    current: Option<Current>,
+    /// 固定している面ごとの、移動量で最後に伝えた位置。
+    locked: Vec<(WlSurface, Point<f64, Logical>)>,
+}
+
+impl State {
+    /// ポインタを動かす。面を固定しているアプリには移動量だけを、ほかのアプリには位置と移動量を送る。
+    pub(super) fn move_pointer(
+        &mut self,
+        focus: Option<(WlSurface, Point<f64, Logical>)>,
+        motion: &MotionEvent,
+        delta: Point<f64, Logical>,
+    ) {
+        let pointer = self.pointer.clone();
+        self.positions.current = focus
+            .as_ref()
+            .map(|(surface, origin)| (surface.clone(), *origin, motion.location - *origin));
+        // 固定は、固定した面にポインタがある間だけ続く（面を移ると smithay が解除する）。
+        let locked = focus
+            .as_ref()
+            .is_some_and(|(s, _)| pointer.current_focus().as_ref() == Some(s) && self.locked(s));
+        if locked {
+            self.remember_locked();
+        } else {
+            pointer.motion(self, focus.clone(), motion);
+            // ここで固定を有効にしたときは、差を送り済み。
+            if self.activate_constraint() {
+                return;
+            }
+        }
+        self.send_delta(focus, delta);
+    }
+
+    fn locked(&self, surface: &WlSurface) -> bool {
+        with_pointer_constraint(surface, &self.pointer, |c| {
+            c.is_some_and(|c| c.is_active() && matches!(*c, PointerConstraint::Locked(_)))
+        })
+    }
+
+    fn send_delta(
+        &mut self,
+        focus: Option<(WlSurface, Point<f64, Logical>)>,
+        delta: Point<f64, Logical>,
+    ) {
+        if delta == Point::default() {
+            return;
+        }
+        let pointer = self.pointer.clone();
+        let utime = self.started.elapsed().as_micros() as u64;
+        pointer.relative_motion(
+            self,
+            focus,
+            &RelativeMotionEvent {
+                delta,
+                delta_unaccel: delta,
+                utime,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    /// 固定中の面に伝えた位置を覚える。
+    fn remember_locked(&mut self) {
+        let Some((surface, _, at)) = self.positions.current.clone() else {
+            return;
+        };
+        self.positions
+            .locked
+            .retain(|(s, _)| s.alive() && *s != surface);
+        self.positions.locked.push((surface, at));
+    }
+
+    /// ポインタのある面が固定か閉じ込めを頼んでいれば、有効にする。固定を有効にしたら `true`。閉じ込めは、nyaw の
+    /// ポインタがウィンドウの外へ出ないので、追加の処理は要らない。
+    fn activate_constraint(&mut self) -> bool {
+        let Some(surface) = self.pointer.current_focus() else {
+            return false;
+        };
+        let activated = with_pointer_constraint(&surface, &self.pointer, |c| {
+            c.filter(|c| !c.is_active()).is_some_and(|c| {
+                c.activate();
+                matches!(*c, PointerConstraint::Locked(_))
+            })
+        });
+        let Some((current, origin, at)) = self.positions.current.clone() else {
+            return activated;
+        };
+        if !activated || current != surface {
+            return activated;
+        }
+        let previous = self
+            .positions
+            .locked
+            .iter()
+            .find(|(s, _)| *s == surface)
+            .map(|(_, at)| *at);
+        self.remember_locked();
+        if let Some(previous) = previous {
+            self.send_delta(Some((surface, origin)), at - previous);
+        }
+        true
+    }
+}
+
+impl PointerConstraintsHandler for State {
+    fn new_constraint(&mut self, surface: &WlSurface, pointer: &PointerHandle<Self>) {
+        if pointer.current_focus().as_ref() == Some(surface) {
+            self.activate_constraint();
+        }
+    }
+
+    /// nyaw のポインタの位置はアプリが指定できない。
+    fn cursor_position_hint(
+        &mut self,
+        _surface: &WlSurface,
+        _pointer: &PointerHandle<Self>,
+        _location: Point<f64, Logical>,
+    ) {
+    }
+}
+
+delegate_relative_pointer!(State);
+delegate_pointer_constraints!(State);
