@@ -12,6 +12,6 @@ match() { if grep -qE "$1" <<< "$files"; then echo true; else echo false; fi; }
 # .github/scripts/ は含めない（それぞれのテストで確かめる。このスクリプトは changes ジョブが毎回テストする）。
 # ただし vendor-tests.sh は、アプリのテストの手順であるためアプリの変更とする
 shared='\.gitattributes$|\.github/workflows/changes\.yml$'
-echo "nyaw=$(match "^(apps/nyaw/|apps/web/studio/|assets/|locales/|\.github/workflows/(ci|codeql)\.yml$|\.github/scripts/vendor-tests\.sh$|$shared)")"
+echo "nyaw=$(match "^(apps/nyaw/|apps/web/studio/|assets/|locales/|\.github/workflows/ci\.yml$|\.github/scripts/vendor-tests\.sh$|$shared)")"
 # ウェブサイトはアプリのデザイントークンとフォントも読む。翻訳（locales/）は両方が読み、文書（docs/）はウェブサイトが読む
 echo "web=$(match "^(apps/web/|assets/|locales/|docs/|apps/nyaw/crates/(design/tokens|animation/durations)\.json$|apps/nyaw/crates/design/fonts/|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/workflows/web\.yml$|$shared)")"

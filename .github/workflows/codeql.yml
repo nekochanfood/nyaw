@@ -14,13 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  changes:
-    permissions:
-      contents: read
-    uses: ./.github/workflows/changes.yml
-
   analyze:
-    needs: changes
     # 停止した場合に、既定の 6 時間を待たずに失敗にする（以下の各ジョブも同じ）
     timeout-minutes: 60
     # ドラフト状態の PR では実行をスキップ（ready_for_review 時に自動実行）
@@ -32,8 +26,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Rust の解析は時間がかかるため、PR ではアプリに関係する変更があるときだけ行う（main と定期実行では常に行う）
-        language: ${{ fromJSON((github.event_name != 'pull_request' || needs.changes.outputs.nyaw == 'true') && '["rust","actions","javascript-typescript"]' || '["actions","javascript-typescript"]') }}
+        # Rust の解析は時間がかかるため、PR では行わない（main と定期実行で行う）
+        language: ${{ fromJSON(github.event_name != 'pull_request' && '["rust","actions","javascript-typescript"]' || '["actions","javascript-typescript"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: github/codeql-action/init@v4
