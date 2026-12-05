@@ -102,10 +102,10 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 ## アプリの撮影
 
-サイトに載せる UI の絵と動画は、アプリを実際に動かして撮る。台本は `shots/*.toml`（書き方と撮り方は `shots/README.md`）で、設定（テーマ、言語、時計の時刻、文字盤、色）と操作と書き出しを順に書く。書き出したもの（`public/scene/`、`public/wrist/`、`public/features/`）はコミットしておく。アプリの見た目（ダッシュボード、ナビゲーションバー、文字盤、文言）を変えたら、`apps/nyaw/` で次を実行して撮り直す（Windows、GPU、ffmpeg が要る）。
+サイトに載せる UI の絵と動画は、開発専用のコマンド studio（`apps/nyaw/crates/studio`）が nyaw を起動して操作して撮る。台本は `studio/*.toml`（書き方と撮り方は `studio/README.md`）で、設定（テーマ、言語、時計の時刻、文字盤、色）と操作と書き出しを順に書く。書き出したもの（`public/scene/`、`public/wrist/`、`public/features/`）はコミットしておく。アプリの見た目（ダッシュボード、ナビゲーションバー、文字盤、文言）を変えたら、`apps/nyaw/` で次を実行して撮り直す（Windows、GPU、ffmpeg が要る）。
 
 ```sh
-cargo test -p ui --test gpu -- --ignored shoot
+cargo run -p studio
 ```
 
 UI の新しい絵や動画が要るときも、画像を手で作らず、台本に撮影を足して撮る。

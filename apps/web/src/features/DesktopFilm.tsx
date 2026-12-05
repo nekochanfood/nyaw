@@ -5,7 +5,7 @@ import { useTheme } from "@/theme";
 
 /**
  * ダッシュボードを開き、モニターのボタンでデスクトップを映す動き（機能ページの特徴のカルーセル）。アプリを動かして撮った
- * 動画（apps/web/shots/features.toml の desktop。public/features/desktop-<テーマ>.mp4）で、地の色はカードと同じ。
+ * 動画（apps/web/studio/features.toml の desktop。public/features/desktop-<テーマ>.mp4）で、地の色はカードと同じ。
  * 選ばれるたびに始めから 1 回だけ流し、最後の絵（poster と同じ）で止める。選ばれていない間と、動きを減らす設定では
  * 最後の絵を見せる。親いっぱいに広がり、縦横比を保って中央に収まる
  */
