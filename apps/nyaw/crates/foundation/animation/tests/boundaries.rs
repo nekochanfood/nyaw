@@ -54,7 +54,7 @@ fn other_sources() -> Vec<PathBuf> {
         }
     }
     let mut found = Vec::new();
-    walk(&Path::new(ROOT).join(".."), &mut found);
+    walk(&Path::new(ROOT).join("../.."), &mut found);
     // 入れ子のクレートを辿れていること
     assert!(found.iter().any(|p| p.ends_with("vr/src")), "{found:?}");
     found

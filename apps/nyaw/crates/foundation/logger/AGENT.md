@@ -1,4 +1,4 @@
-# crates/logger
+# crates/foundation/logger
 
 層: 0 基盤
 

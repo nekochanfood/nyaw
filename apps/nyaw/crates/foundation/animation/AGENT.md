@@ -1,4 +1,4 @@
-# crates/animation
+# crates/foundation/animation
 
 層: 0 基盤
 

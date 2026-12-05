@@ -18,7 +18,7 @@ check true false apps/nyaw/Cargo.lock .github/workflows/ci.yml
 # 撮影の台本はアプリのテスト（studio）が調べ、書き出したものはウェブサイトが読む
 check true true apps/web/studio/about.toml
 check true true apps/nyaw/crates/design/tokens.json
-check true true apps/nyaw/crates/animation/durations.json
+check true true apps/nyaw/crates/foundation/animation/durations.json
 check true true apps/nyaw/crates/design/fonts/0xProto-Regular.ttf
 check true true assets/logos/Logo_Full_Dark.svg
 check true true locales/ja/web.json locales/languages.json
