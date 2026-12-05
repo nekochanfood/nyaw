@@ -5,8 +5,7 @@ import { CSS3DObject, CSS3DRenderer } from "three/addons/renderers/CSS3DRenderer
 
 import { BubbleField, useResetOnLeave } from "@/bubbles/Bubbles";
 import { ease, type Handoff, MORPH_MS, resume } from "@/features/handoff";
-import { loadScene, type Scene } from "@/features/scene";
-import { useLocale } from "@/i18n/index";
+import { PANEL_RADIUS_MM, PANEL_SHADOW_MM, type Scene, useScene } from "@/features/scene";
 import { introLogoClass } from "@/layout/IntroLogo";
 import { Logo } from "@/layout/Logo";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -19,9 +18,6 @@ const DISTANCE = 5000;
 const FIT = { x: 0.86, y: 0.72 };
 /** パネルとバーの中心を、舞台の中心から上へずらす割合（舞台の高さに対して）。下の見出しとボタンから離す */
 const RAISE = 0.05;
-/** パネルの角の半径と、影のぼかし（mm）。アプリのパネルに合わせる */
-const PANEL_RADIUS_MM = 24;
-const PANEL_SHADOW_MM = 16;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
@@ -33,20 +29,7 @@ const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
  * 親いっぱいに広がる
  */
 export function DashboardStage({ handoff }: { handoff: Handoff | null }) {
-  const theme = useTheme();
-  const locale = useLocale();
-  const [scene, setScene] = useState<Scene | null>(handoff?.scene ?? null);
-  useLayoutEffect(() => {
-    if (!theme) return;
-    let cancelled = false;
-    loadScene(theme, locale).then(
-      (next) => !cancelled && setScene(next),
-      () => {},
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [theme, locale]);
+  const scene = useScene(handoff?.scene);
   return scene && <Stage scene={scene} handoff={handoff} />;
 }
 

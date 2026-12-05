@@ -11,6 +11,7 @@ import useEmblaCarousel from "embla-carousel-react";
 import { WheelGesturesPlugin } from "embla-carousel-wheel-gestures";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { DashboardShot } from "@/features/DashboardShot";
 import { RustLogo } from "@/features/RustLogo";
 import { useT } from "@/i18n/index";
 import { duration } from "@/motion/duration";
@@ -55,16 +56,9 @@ function useSlides(): Slide[] {
           className={cx(decorIconClass, "aspect-13/12")}
         />
       ),
-      // VR に映したデスクトップのウィンドウ。浮いたパネルと同じ縁と影で浮かせ、枠に収まる大きさで縦横比を保つ
-      // ponytail: スクリーンショットは仮。KDE のスクリーンショットに差し替える
-      art: (
-        <img
-          src={kdeDesktop}
-          alt=""
-          draggable={false}
-          className={cx("max-h-[70%] max-w-[80%] rounded-lg", floatingClass)}
-        />
-      ),
+      // アプリのダッシュボードで、デスクトップをミラーリングしている所
+      // ponytail: スクリーンショットは仮。KDE のスクリーンショット（16:9）に差し替える
+      art: <DashboardShot screen={kdeDesktop} aspect={16 / 9} />,
       title: t("highlight_desktop_title"),
       body: t("highlight_desktop_body"),
     },
@@ -241,7 +235,7 @@ export function Highlights() {
                     aria-label={slide.title}
                     onClick={() => pick(i)}
                     className={cx(
-                      "flex w-full items-center justify-center rounded-(--radius-xl) bg-card text-neutral-text transition-opacity duration-(--duration-slow)",
+                      "relative flex w-full items-center justify-center rounded-(--radius-xl) bg-card text-neutral-text transition-opacity duration-(--duration-slow)",
                       imageSize,
                       // 選んでいないスライドは薄くして目立たせない
                       i !== selected && "cursor-pointer opacity-40 hover:opacity-60",

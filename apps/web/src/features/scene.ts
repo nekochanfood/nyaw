@@ -1,4 +1,7 @@
-import type { Theme } from "@/theme";
+import { useLayoutEffect, useState } from "react";
+
+import { useLocale } from "@/i18n/index";
+import { type Theme, useTheme } from "@/theme";
 
 /*
   機能ページの舞台。アプリの GPU テスト（apps/nyaw/crates/ui/tests/gpu/site.rs）が書き出したダッシュボードの場面
@@ -95,6 +98,29 @@ export function toScene(
       orientation: mirror.orientation,
     },
   };
+}
+
+/** パネルの角の半径と、影のぼかし（mm）。アプリのパネルに合わせる */
+export const PANEL_RADIUS_MM = 24;
+export const PANEL_SHADOW_MM = 16;
+
+/** テーマと言語に合う舞台。読み込むまでは initial（なければ null） */
+export function useScene(initial: Scene | null = null) {
+  const theme = useTheme();
+  const locale = useLocale();
+  const [scene, setScene] = useState(initial);
+  useLayoutEffect(() => {
+    if (!theme) return;
+    let cancelled = false;
+    loadScene(theme, locale).then(
+      (next) => !cancelled && setScene(next),
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [theme, locale]);
+  return scene;
 }
 
 const cache = new Map<string, Promise<Scene>>();
