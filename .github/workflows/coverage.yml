@@ -1,15 +1,11 @@
 name: nyaw Coverage
 
 # アプリのテストのカバレッジを計測し、実行の概要とアーティファクトに残す（cargo-llvm-cov）。
-# 計測だけで下限は設けず、公開の条件にもしない。計測付きのビルドは時間がかかるため、main への push、
+# 計測だけで下限は設けず、公開の条件にもしない。計測付きのビルドは時間がかかるため、毎日の定期実行、
 # このファイルを変える PR、手動の実行に限る。ウェブサイトのカバレッジは web.yml の test が計測する
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/coverage.yml
-      - apps/nyaw/**
-      - "!**/*.md"
+  schedule:
+    - cron: "23 18 * * *"
   pull_request:
     paths:
       - .github/workflows/coverage.yml
@@ -136,7 +132,7 @@ jobs:
           overwrite: true
       # README のバッジ用に、Linux の結果を Codecov へ送る。トークンは、リポジトリのシークレット CODECOV_TOKEN に置く。
       # 計測だけの位置付けなので、送信に失敗してもジョブは失敗させない
-      - if: ${{ !cancelled() && runner.os == 'Linux' && github.event_name == 'push' }}
+      - if: ${{ !cancelled() && runner.os == 'Linux' && github.event_name != 'pull_request' }}
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
