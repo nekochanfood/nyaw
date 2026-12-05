@@ -331,6 +331,29 @@ fn a_slot_that_appears_while_the_screen_is_held_still_docks_it() {
     assert_eq!(ov.take_dock_changes(), vec![(1, true)]);
 }
 
+#[test]
+fn a_slot_that_disappears_while_the_screen_is_held_stops_pulling_it() {
+    let (mut vr, mut ov) = docked(false);
+    let slot = ov.panel(1).pose;
+    let away = undock_aside(&mut vr, &mut ov);
+    controller(&mut vr, aim_at(away), GRAB);
+    ov.tick(&mut vr);
+    // はまる所に吸い付かせてから、掴んだままダッシュボードを閉じる。
+    let close = slot.position + Vec3::X * 0.05;
+    pull_to(&mut vr, &mut ov, close);
+    assert_eq!(ov.dock_hint(Hand::Right), Some(DockHint::Release));
+    ov.set_hidden(&mut vr.backend, 0, true);
+    settle(&mut vr, &mut ov);
+    assert!(ov.grabbed(1));
+    assert_eq!(ov.dock_hint(Hand::Right), None);
+    let got = ov.panel(1).pose.position;
+    assert!(got.abs_diff_eq(close.normalize(), 0.01), "{got}");
+    // 開き直すと、また吸い付く。
+    ov.set_hidden(&mut vr.backend, 0, false);
+    settle(&mut vr, &mut ov);
+    assert_eq!(ov.dock_hint(Hand::Right), Some(DockHint::Release));
+}
+
 /// 見本のパネル（右手）を足す。
 fn add_ghost(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay) -> PanelId {
     let ghost = ov
