@@ -2,7 +2,7 @@ name: nyaw Linux packages
 
 # Linux の配布物（AppImage、tar.gz、deb、rpm、pkg.tar.zst）をビルドし、各ディストリビューションで起動を確認する。
 # release.yml が呼び出す。配布物の構成（このファイルと apps/nyaw/installer/）、依存、音声、更新時のインストール処理を
-# 変更したブランチでは、push でも実行する。フォークの PR は push の実行がないため、PR の更新で実行する。
+# 変更する PR でも実行する。
 on:
   workflow_call:
     inputs:
@@ -14,17 +14,6 @@ on:
         description: 配布物を作成せず、リリースビルドの確認とキャッシュの作成だけを行う
         type: boolean
         default: false
-  push:
-    branches-ignore: [main]
-    paths:
-      - .github/workflows/linux.yml
-      - apps/nyaw/installer/**
-      - apps/nyaw/Cargo.lock
-      - apps/nyaw/vendor/**
-      - apps/nyaw/crates/subsystems/audio/**
-      - apps/nyaw/crates/subsystems/update/**
-      - apps/nyaw/crates/updater/**
-      - apps/nyaw/src/**
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -36,6 +25,12 @@ on:
       - apps/nyaw/crates/subsystems/update/**
       - apps/nyaw/crates/updater/**
       - apps/nyaw/src/**
+  workflow_dispatch:
+
+concurrency:
+  # release.yml からの呼び出しは、実行ごとに独立したグループにしてキャンセルしない
+  group: linux-packages-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   CARGO_INCREMENTAL: '0'
@@ -44,10 +39,10 @@ jobs:
   # 各ディストリビューションの形式は、そのディストリビューションのコンテナでビルドする。ビルドした環境より古い glibc では
   # 起動できないため、AppImage、tar.gz、deb は配布先の下限とする Debian 12（glibc 2.36）でビルドする
   build:
-    # このリポジトリのブランチの PR は、push の実行が確認する
+    # リリースの PR の配布物は、そのブランチの release.yml の実行が確認する
     if: >-
       github.event_name != 'pull_request' ||
-      (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name != github.repository)
+      (!github.event.pull_request.draft && !startsWith(github.head_ref, 'release/'))
     # 停止した場合に、既定の 6 時間を待たずに失敗にする（smoke も同じ）
     timeout-minutes: 60
     strategy:
