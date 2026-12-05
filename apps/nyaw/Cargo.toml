@@ -1,18 +1,12 @@
 [workspace]
 members = [
-    "crates/animation",
     "crates/design",
     "crates/guide",
     "crates/i18n",
     "crates/identity",
     "crates/kernel",
     "crates/kernel/overlay",
-    "crates/languages",
-    "crates/logger",
-    "crates/lottie",
-    "crates/metrics",
     "crates/panels",
-    "crates/pixels",
     "crates/preferences",
     "crates/profiler",
     "crates/requests",
@@ -20,6 +14,7 @@ members = [
     "crates/ui",
     "crates/updater",
     "crates/subsystems",
+    "crates/foundation/*",
     "crates/screens/*",
     "crates/dev/*",
     "crates/subsystems/os",
@@ -51,12 +46,12 @@ gpui = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c01
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
 gpui_windows = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
 gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
-animation = { path = "crates/animation" }
-metrics = { path = "crates/metrics" }
-pixels = { path = "crates/pixels" }
+animation = { path = "crates/foundation/animation" }
+metrics = { path = "crates/foundation/metrics" }
+pixels = { path = "crates/foundation/pixels" }
 requests = { path = "crates/requests" }
-lottie = { path = "crates/lottie" }
-logger = { path = "crates/logger" }
+lottie = { path = "crates/foundation/lottie" }
+logger = { path = "crates/foundation/logger" }
 os = { path = "crates/subsystems/os" }
 rendering = { path = "crates/subsystems/rendering" }
 keyboard = { path = "crates/subsystems/keyboard" }
@@ -75,7 +70,7 @@ panels = { path = "crates/panels" }
 ui = { path = "crates/ui" }
 design = { path = "crates/design" }
 i18n = { path = "crates/i18n" }
-languages = { path = "crates/languages" }
+languages = { path = "crates/foundation/languages" }
 profiler = { path = "crates/profiler" }
 testing = { path = "crates/screens/testing" }
 settings = { path = "crates/screens/settings" }

@@ -25,12 +25,12 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 
 | 層 | クレート | 概要 |
 |---|---|---|
-| 0 | [`crates/logger`](crates/logger/AGENT.md) | logfmt 形式に対応した横断的構造化ロガー。 |
-| 0 | [`crates/animation`](crates/animation/AGENT.md) | アニメーション計算と遷移状態の管理。GPUI や UI 部品には依存しない。 |
-| 0 | [`crates/lottie`](crates/lottie/AGENT.md) | Lottie の再生（指定フレームの描画、押した位置の部品の判定、区間の名前）。GPUI には依存しない。 |
-| 0 | [`crates/languages`](crates/languages/AGENT.md) | 対応する言語（コードと自称名）。一覧はルートの `locales/languages.json` から生成する。 |
-| 0 | `crates/metrics` | オーバーレイ層とデザイン層が共有するパネルの寸法。 |
-| 0 | [`crates/pixels`](crates/pixels/AGENT.md) | 画面を取り込む側と VR ランタイムが受け渡す、画素の並びと画像の型。 |
+| 0 | [`crates/foundation/logger`](crates/foundation/logger/AGENT.md) | logfmt 形式に対応した横断的構造化ロガー。 |
+| 0 | [`crates/foundation/animation`](crates/foundation/animation/AGENT.md) | アニメーション計算と遷移状態の管理。GPUI や UI 部品には依存しない。 |
+| 0 | [`crates/foundation/lottie`](crates/foundation/lottie/AGENT.md) | Lottie の再生（指定フレームの描画、押した位置の部品の判定、区間の名前）。GPUI には依存しない。 |
+| 0 | [`crates/foundation/languages`](crates/foundation/languages/AGENT.md) | 対応する言語（コードと自称名）。一覧はルートの `locales/languages.json` から生成する。 |
+| 0 | `crates/foundation/metrics` | オーバーレイ層とデザイン層が共有するパネルの寸法。 |
+| 0 | [`crates/foundation/pixels`](crates/foundation/pixels/AGENT.md) | 画面を取り込む側と VR ランタイムが受け渡す、画素の並びと画像の型。 |
 | 1 | [`crates/subsystems`](crates/subsystems/AGENT.md) | 各サブシステムの再エクスポートと、VR ランタイムの入力から共通フレーム情報を作る処理。 |
 | 1 | [`crates/subsystems/os`](crates/subsystems/os/AGENT.md) | データ保存先パス、ランタイム検出、高精度タイマーなどの OS 差異の吸収。 |
 | 1 | [`crates/subsystems/vr`](crates/subsystems/vr/AGENT.md) | OpenVR、OpenXR、および非 VR 用エミュレーター（novr）のランタイム抽象化。 |
@@ -100,7 +100,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 
 ルートの `clippy.toml` は、標準ライブラリのプロセス・ファイル・通信の API（`std::process::Command`、`std::fs::*`、`std::net::*`）と、`ureq`・gpui の OS 機能（`App::open_url` など）の使用を禁止する。CI の `cargo clippy --workspace --all-targets -- -D warnings` が違反を検出する。上位層は `windows` クレートに依存していないため、その API を呼ぶコードはコンパイルできない。
 
-- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `crates/kernel`・`crates/logger`・`crates/subsystems`・`crates/dev/testkit`・`crates/dev/scenarios`・`crates/dev/studio` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`crates/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
+- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `crates/kernel`・`crates/foundation/logger`・`crates/subsystems`・`crates/dev/testkit`・`crates/dev/scenarios`・`crates/dev/studio` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`crates/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
 - **ビルドスクリプトとテスト**: 上位層のビルドスクリプト（コード生成）と、ファイルやプロセスを使うテスト（`ui/tests/gpu` の画像出力など）は、ファイルや関数の先頭に `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]` と理由のコメントを置く。アプリ本体のコードには置かない。
 
 ### フィーチャーによる依存の制御

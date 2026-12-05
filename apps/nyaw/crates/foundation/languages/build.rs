@@ -7,7 +7,7 @@ use std::{env, fmt::Write, fs, path::Path};
 fn main() {
     // env! ではビルドスクリプトのコンパイル時のパスが焼き込まれ、target を共有する別の worktree の残存パスを参照してしまう
     let source = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap())
-        .join("../../../../locales/languages.json");
+        .join("../../../../../locales/languages.json");
     println!("cargo:rerun-if-changed={}", source.display());
     let root: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&source).expect("languages.json")).unwrap();

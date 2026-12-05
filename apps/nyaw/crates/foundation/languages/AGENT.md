@@ -1,4 +1,4 @@
-# crates/languages
+# crates/foundation/languages
 
 層: 0 基盤
 

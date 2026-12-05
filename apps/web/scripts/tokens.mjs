@@ -22,7 +22,7 @@ export function tokensCss({ radius, "duration-ms": durations }) {
   ].join("\n");
 }
 
-const sources = ["design/tokens.json", "animation/durations.json"];
+const sources = ["design/tokens.json", "foundation/animation/durations.json"];
 
 export function readTokens() {
   const read = (path) =>

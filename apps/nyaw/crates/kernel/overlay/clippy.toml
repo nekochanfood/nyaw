@@ -1,6 +1,6 @@
 # OS の機能（プロセス・ファイル・通信）を使えるのは、サブシステム（crates/subsystems）・カーネル・ロガー・testkit・scenarios だけ。
 # それ以外のクレート（UI・画面など）は、サブシステムかカーネルの関数を通して使う（AGENT.md の「OS 機能へのアクセス」）。
-# clippy は設定ファイルを継承・結合しないため、許可する側（crates/kernel・crates/logger・crates/subsystems・crates/dev/testkit・crates/dev/scenarios）は
+# clippy は設定ファイルを継承・結合しないため、許可する側（crates/kernel・crates/foundation/logger・crates/subsystems・crates/dev/testkit・crates/dev/scenarios）は
 # 自分の clippy.toml を持ち、下の URL の規則だけを複製する。規則を変えたら複製も揃える。
 # crates/kernel/overlay は許可しない側のため、このファイル全体を複製して持つ（tests/clippy_config.rs が一致を検査する）。
 # allow-invalid: そのパスを解決できないクレート（gpui や ureq に依存しないもの）でエラーにしないため。

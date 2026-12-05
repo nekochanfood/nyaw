@@ -1,8 +1,8 @@
-# crates/pixels
+# crates/foundation/pixels
 
 層: 0 基盤
 
-表示サーバーが書き込んだ画像を、CPU で並べ替えずに GPU へ取り込むための型を定義する。画面を取り込む [`desktop`](../subsystems/desktop/AGENT.md) が作り、VR ランタイムへ送る [`vr`](../subsystems/vr/AGENT.md) が読み出す。両者の一方が他方に依存しないよう、依存を持たないクレートに分ける。
+表示サーバーが書き込んだ画像を、CPU で並べ替えずに GPU へ取り込むための型を定義する。画面を取り込む [`desktop`](../../subsystems/desktop/AGENT.md) が作り、VR ランタイムへ送る [`vr`](../../subsystems/vr/AGENT.md) が読み出す。両者の一方が他方に依存しないよう、依存を持たないクレートに分ける。
 
 ## 主な公開 API
 
