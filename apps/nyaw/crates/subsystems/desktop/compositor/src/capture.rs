@@ -21,6 +21,21 @@ pub fn windows() -> Vec<WindowInfo> {
         .collect()
 }
 
+/// `window` のアプリが選択している文字（primary selection）。選択が無い・読めなければ `None`。応答を待つので、UI の
+/// スレッドから呼ばない。
+pub fn primary_selection(window: u64) -> Option<String> {
+    let (reply, text) = std::sync::mpsc::channel();
+    running()?
+        .send(Command::PrimarySelection { window, reply })
+        .ok()?;
+    text.recv_timeout(Duration::from_secs(2)).ok()?
+}
+
+/// ドラッグ＆ドロップ中のアプリが、指先に出すために用意した絵。
+pub fn drag_icon() -> Option<Image> {
+    running()?.shared.drag_icon.lock().unwrap().clone()
+}
+
 /// `window` を閉じるようアプリに頼む（[`Capture::close`] の、配信していないウィンドウ向け）。
 pub fn close(window: u64) {
     if let Some(handle) = running() {
@@ -112,13 +127,25 @@ impl Capture {
         Ok(frame)
     }
 
-    /// ポインタを動かす。座標は、ウィンドウの左上を原点、幅・高さを 1 とする。
-    pub fn motion(&self, x: f32, y: f32) -> Result<(), Error> {
-        self.pointer(PointerEvent::Motion(x, y))
+    /// 配信しているウィンドウ。
+    pub fn window(&self) -> u64 {
+        self.window
     }
 
-    pub fn press(&self, button: Button, down: bool) -> Result<(), Error> {
-        self.pointer(PointerEvent::Press(button, down))
+    /// `window`（ドラッグ中は、配信しているウィンドウと別でもよい）の上でポインタを動かす。座標は、ウィンドウの左上を
+    /// 原点、幅・高さを 1 とする。
+    pub fn motion(&self, window: u64, x: f32, y: f32) -> Result<(), Error> {
+        self.handle.send(Command::Pointer {
+            window,
+            event: PointerEvent::Motion(x, y),
+        })
+    }
+
+    pub fn press(&self, window: u64, button: Button, down: bool) -> Result<(), Error> {
+        self.handle.send(Command::Pointer {
+            window,
+            event: PointerEvent::Press(button, down),
+        })
     }
 
     /// ホイールのノッチ数（上・右が正）。

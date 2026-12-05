@@ -237,16 +237,17 @@ impl Capture {
 impl Drop for Capture {
     fn drop(&mut self) {
         // 押したまま終わる場合に離す（`inner` の解放より前に送る）。
-        self.pointer.release(&mut Injector(&self.inner));
+        self.pointer
+            .release(&mut Injector(&self.inner, self.inner.window()));
     }
 }
 
 /// 左右の手の接点をまとめた操作を、コンポジタのポインタへ送る。
-struct Injector<'a>(&'a compositor::Capture);
+struct Injector<'a>(&'a compositor::Capture, u64);
 
 impl Inject for Injector<'_> {
     fn motion(&mut self, x: f32, y: f32) -> Result<(), Error> {
-        self.0.motion(x, y).map_err(error)
+        self.0.motion(self.1, x, y).map_err(error)
     }
     fn press(&mut self, button: Button, down: bool) -> Result<(), Error> {
         let button = match button {
@@ -254,7 +255,7 @@ impl Inject for Injector<'_> {
             Button::Middle => compositor::Button::Middle,
             Button::Right => compositor::Button::Right,
         };
-        self.0.press(button, down).map_err(error)
+        self.0.press(self.1, button, down).map_err(error)
     }
     fn wheel(&mut self, vertical: i32, horizontal: i32) -> Result<(), Error> {
         self.0.wheel(vertical, horizontal).map_err(error)
@@ -277,12 +278,32 @@ impl Session for Capture {
     }
 
     fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
-        self.pointer.send(&mut Injector(&self.inner), touch, button)
+        let window = self.inner.window();
+        self.pointer
+            .send(&mut Injector(&self.inner, window), touch, button)
+    }
+
+    // コンポジタのウィンドウどうしは、押したまま別のウィンドウの座標へ送れば、Wayland のドラッグ＆ドロップになる。
+    // ponytail: ホストの画面とのあいだは渡せない。要るなら、コンポジタとホストのドラッグを橋渡しする。
+    fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
+        if onto.kind != SourceKind::Window {
+            return Ok(());
+        }
+        self.pointer.send(
+            &mut Injector(&self.inner, onto.target as u64),
+            touch,
+            Button::Left,
+        )
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
-        self.pointer
-            .scroll(&mut Injector(&self.inner), x, y, dx, dy)
+        self.pointer.scroll(
+            &mut Injector(&self.inner, self.inner.window()),
+            x,
+            y,
+            dx,
+            dy,
+        )
     }
 
     fn focus(&mut self) -> Result<(), Error> {

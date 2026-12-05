@@ -1,3 +1,7 @@
+mod forward;
+
+pub use forward::{DropTarget, Forwarding};
+
 use super::*;
 use desktop::{Button, Pixels, Status, Stream, Touch, TouchPhase};
 use std::time::{Duration, Instant};
@@ -35,6 +39,16 @@ pub(super) struct DesktopPanel {
     /// 最小化された・ウィンドウが無いで止まったとき。画面はパネルを隠すか閉じるか映し直すので、その間に画面の描画
     /// （「閉じました」などの表示）を一瞬見せない。始め直した配信の最初の画像が届くまで引き継ぐ。
     hold: bool,
+    /// 押している手の、文字のドラッグ（[`forward`]）。
+    forward: Option<forward::Forward>,
+}
+
+/// 手の添字（[`DesktopPanel::contacts`]）。
+fn index(hand: Hand) -> usize {
+    match hand {
+        Hand::Left => 0,
+        Hand::Right => 1,
+    }
 }
 
 /// 画面が指定した範囲 `base` を、アプリが申告したウィンドウの大きさの範囲 `client`（0 は制限が無い）と重ねる。
@@ -260,6 +274,7 @@ impl<B: VrBackend> Kernel<B> {
                 resizing: None,
                 base_limits,
                 hold,
+                forward: None,
             },
         );
     }
@@ -405,6 +420,7 @@ impl<B: VrBackend> Kernel<B> {
     pub(super) fn poll_desktop(&mut self) {
         self.desktop_panels
             .retain(|id, _| !self.overlay.panel(*id).closed);
+        self.poll_forward();
         // 非表示の配信は取得を一時停止する。再表示すると停止中の最新の画像から再開する。
         // 表示周期より速くは取り込まない。離れた配信は、ほかのパネルの描き直し（[`Kernel::panel_frame_due`]）と
         // 同じく、LOD n で 2^n フレームに 1 回にする。
@@ -566,12 +582,19 @@ impl<B: VrBackend> Kernel<B> {
                 _ => {}
             }
         }
-        // OS のカーソルは映像に含めず、指している手のカーソルを差し替えて描画する。
+        // OS のカーソルは映像に含めず、指している手のカーソルを差し替えて描画する。文字をドラッグしている間は
+        // 差し替えない。
         for (&id, panel) in &self.desktop_panels {
             let cursor = panel
                 .stream
                 .as_ref()
                 .filter(|_| panel.status == Status::Streaming)
+                .filter(|_| {
+                    !panel
+                        .forward
+                        .as_ref()
+                        .is_some_and(forward::Forward::carrying)
+                })
                 .and_then(Stream::cursor)
                 .map(|c| (panel.active, c));
             for p in std::iter::once(id).chain(panel.popups.iter().map(|(_, p)| *p)) {
@@ -584,6 +607,7 @@ impl<B: VrBackend> Kernel<B> {
         // 親の閉鎖や外側クリックによって、この tick 内で閉じられた配信も止める。
         self.desktop_panels
             .retain(|id, _| !self.overlay.panel(*id).closed);
+        events.retain(|event| !self.route_forward(event));
         // メニューの子パネルへの入力は、配信パネルの画素に移して配信パネルへの入力にする（はみ出したメニューは面の外）。
         // 配信パネルへの入力は面の中に留める（押したまま外へ出たら端を指す）。
         for event in events.iter_mut() {
@@ -630,10 +654,6 @@ impl<B: VrBackend> Kernel<B> {
             if panel.status != Status::Streaming {
                 return true;
             }
-            let index = |hand| match hand {
-                Hand::Left => 0,
-                Hand::Right => 1,
-            };
             let id = index(event.hand);
             let resolution = self.overlay.panel(event.panel).resolution;
             if event.hand != panel.active {
@@ -644,6 +664,7 @@ impl<B: VrBackend> Kernel<B> {
                 ) {
                     let old = index(panel.active);
                     panel.active = event.hand;
+                    panel.forward = None;
                     panel.hovered[old] = None;
                     if let Some(pos) = panel.contacts[old].take()
                         && let Err(error) = stream.touch(Touch {
@@ -742,6 +763,7 @@ impl<B: VrBackend> Kernel<B> {
             }
             false
         });
+        self.show_forward();
     }
 }
 
@@ -1247,6 +1269,173 @@ mod tests {
         });
         kernel.tick();
         assert!(kernel.panel(child).closed);
+    }
+
+    /// 右手のトリガーを押したまま (`x`, 0) を指す。
+    fn drag_to(kernel: &mut Kernel<MockBackend>, x: f32, held: bool) {
+        hand(kernel, x, held);
+        kernel.tick();
+    }
+
+    fn phases(control: &mock::Controller) -> Vec<TouchPhase> {
+        control.touches().iter().map(|t| t.phase).collect()
+    }
+
+    fn text(text: &str) -> desktop::Selection {
+        desktop::Selection {
+            text: Some(text.into()),
+            image: None,
+        }
+    }
+
+    fn target(kernel: &Kernel<MockBackend>) -> Option<DropTarget> {
+        kernel.forwarding(Hand::Right).map(|f| f.target)
+    }
+
+    /// 選択した文字を何も無い所で離すと、取得元の操作を取り消してゲームへ貼り付ける。取得元の面へ戻って離すと、
+    /// 操作がそのまま続く。
+    #[test]
+    fn selected_text_released_off_the_panel_is_pasted_into_the_game() {
+        let (mut kernel, _, control) = setup();
+        kernel.subsystems.backend.scene_app = Some(42);
+        for (release_at, pasted) in [(0.9, true), (0.2, false)] {
+            drag_to(&mut kernel, 0.0, false);
+            drag_to(&mut kernel, 0.0, true);
+            control.touches();
+            drag_to(&mut kernel, 0.9, true);
+            assert_eq!(phases(&control), [], "moves wait for the selection");
+            assert_eq!(control.answer_selection(&text("hello")), 1);
+            drag_to(&mut kernel, 0.9, true);
+            assert_eq!(phases(&control), [], "the drag stays where it was");
+            assert_eq!(target(&kernel), Some(DropTarget::Game));
+            drag_to(&mut kernel, release_at, true);
+            let expected = if pasted {
+                DropTarget::Game
+            } else {
+                DropTarget::Cancel
+            };
+            assert_eq!(target(&kernel), Some(expected));
+            control.touches();
+            drag_to(&mut kernel, release_at, false);
+            assert_eq!(target(&kernel), None);
+            if pasted {
+                // 押した点へ戻してから取り消す。
+                assert_eq!(phases(&control), [TouchPhase::Move, TouchPhase::Cancel]);
+                assert_eq!(control.pasted(), [(42, "hello".to_owned())]);
+            } else {
+                assert_eq!(phases(&control), [TouchPhase::Up]);
+                assert_eq!(control.pasted(), []);
+            }
+            drag_to(&mut kernel, 0.9, false);
+        }
+    }
+
+    /// 読み終える前に離しても、選択があれば貼り付ける。
+    #[test]
+    fn releasing_before_the_selection_arrives_still_pastes() {
+        let (mut kernel, _, control) = setup();
+        kernel.subsystems.backend.scene_app = Some(42);
+        drag_to(&mut kernel, 0.0, true);
+        drag_to(&mut kernel, 0.9, true);
+        drag_to(&mut kernel, 0.9, false);
+        drag_to(&mut kernel, 0.9, false);
+        control.touches();
+        control.answer_selection(&text("hello"));
+        kernel.tick();
+        assert_eq!(phases(&control), [TouchPhase::Move, TouchPhase::Cancel]);
+        assert_eq!(control.pasted(), [(42, "hello".to_owned())]);
+    }
+
+    /// 送るものが無ければ、面の外へのドラッグはこれまでどおり取得元へ送る。ゲームが無ければ、選択部分の複製だけを出す。
+    #[test]
+    fn dragging_off_with_nothing_to_send_keeps_the_drag() {
+        let (mut kernel, _, control) = setup();
+        for (selection, shown) in [
+            (text("hello"), Some(DropTarget::Window)),
+            (desktop::Selection::default(), None),
+        ] {
+            drag_to(&mut kernel, 0.0, false);
+            drag_to(&mut kernel, 0.0, true);
+            control.touches();
+            drag_to(&mut kernel, 0.9, true);
+            assert_eq!(control.answer_selection(&selection), 1);
+            drag_to(&mut kernel, 0.9, true);
+            assert_eq!(phases(&control).first(), Some(&TouchPhase::Move));
+            assert_eq!(target(&kernel), shown);
+            drag_to(&mut kernel, 0.9, false);
+            assert!(phases(&control).contains(&TouchPhase::Up));
+            assert_eq!(control.pasted(), []);
+            drag_to(&mut kernel, 0.9, false);
+        }
+    }
+
+    /// 別の配信の面へ運んで離すと、取得元の接点をその取得元の座標で動かして離す。ゲームへは送らない。
+    #[test]
+    fn dragging_onto_another_mirror_drops_there() {
+        let (mut kernel, _, control) = setup();
+        kernel.subsystems.backend.scene_app = Some(42);
+        let other = kernel
+            .add_panel(
+                "other",
+                Pose::new(Vec3::new(1.5, 0.0, -1.0), Quat::IDENTITY),
+                Vec2::new(1.0, 0.5),
+                (100, 50),
+            )
+            .unwrap();
+        kernel.apply(other, PanelCommand::Animated(false));
+        let (stream, onto) = mock::window_stream(9);
+        kernel.set_desktop_stream(other, stream).unwrap();
+        onto.publish(Update {
+            status: Status::Streaming,
+            frame: Some(Arc::new(Frame::new(4, 2, vec![128; 32]).unwrap())),
+        });
+        kernel.tick();
+        drag_to(&mut kernel, 0.0, true);
+        control.touches();
+        drag_to(&mut kernel, 1.5, true);
+        control.answer_selection(&text("hello"));
+        drag_to(&mut kernel, 1.5, true);
+        assert_eq!(target(&kernel), Some(DropTarget::Window));
+        drag_to(&mut kernel, 1.5, false);
+        drag_to(&mut kernel, 1.5, false);
+        let drags = control.drags();
+        let over: Vec<_> = drags
+            .iter()
+            .filter(|(_, onto)| *onto == Some(9))
+            .map(|(t, _)| t.phase)
+            .collect();
+        assert_eq!(over.first(), Some(&TouchPhase::Move));
+        assert_eq!(over.last(), Some(&TouchPhase::Up));
+        // 取得元の座標へは、離した後の操作を送らない。
+        assert!(
+            drags
+                .iter()
+                .all(|(t, onto)| onto.is_some() || t.phase == TouchPhase::Move)
+        );
+        let at = drags.iter().rfind(|(_, onto)| *onto == Some(9)).unwrap().0;
+        assert!(
+            (at.x - 0.5).abs() < 0.01 && (at.y - 0.5).abs() < 0.01,
+            "{at:?}"
+        );
+        assert_eq!(control.pasted(), []);
+        assert_eq!(target(&kernel), None);
+    }
+
+    /// 押した時点では何も出さず、面を出たら、アプリのドラッグの絵（Linux の nyaw の中のコンポジタ）を運ぶ。
+    #[test]
+    fn the_app_drag_image_is_carried_once_off_the_panel() {
+        let (mut kernel, _, control) = setup();
+        drag_to(&mut kernel, 0.0, true);
+        control.answer_selection(&desktop::Selection::default());
+        control.set_drag_image(Some(popup(1, [0.0; 4]).image));
+        drag_to(&mut kernel, 0.1, true);
+        assert_eq!(target(&kernel), None);
+        drag_to(&mut kernel, 0.9, true);
+        let carried = kernel.forwarding(Hand::Right).unwrap();
+        assert_eq!(carried.target, DropTarget::Window);
+        assert_eq!(carried.image.unwrap().width, 100);
+        drag_to(&mut kernel, 0.9, false);
+        assert_eq!(target(&kernel), None);
     }
 
     #[test]

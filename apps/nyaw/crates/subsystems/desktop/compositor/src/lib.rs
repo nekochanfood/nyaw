@@ -22,7 +22,8 @@ mod types;
 mod xwayland;
 
 pub use capture::{
-    Capture, blur, close, focused, generation, running_displays, send_keys, windows,
+    Capture, blur, close, drag_icon, focused, generation, primary_selection, running_displays,
+    send_keys, windows,
 };
 pub use process::{dependents, launched, shutdown, spawn, terminate};
 pub use types::{Button, Cursor, Error, Frame, Host, Image, Popup, SizeLimits, Wake, WindowInfo};
@@ -44,9 +45,9 @@ use smithay::{
     backend::renderer::utils::{
         RendererSurfaceStateUserData, on_commit_buffer_handler, with_renderer_surface_state,
     },
-    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
-    delegate_viewporter, delegate_virtual_keyboard_manager, delegate_xdg_decoration,
-    delegate_xdg_shell,
+    delegate_compositor, delegate_data_device, delegate_output, delegate_primary_selection,
+    delegate_seat, delegate_shm, delegate_viewporter, delegate_virtual_keyboard_manager,
+    delegate_xdg_decoration, delegate_xdg_shell,
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window,
         WindowSurfaceType, find_popup_root_surface, utils::bbox_from_surface_tree,
@@ -76,7 +77,9 @@ use smithay::{
             Client, DataInit, Dispatch, Display, DisplayHandle, Resource,
             backend::{ClientData, ClientId, DisconnectReason},
             delegate_dispatch, delegate_global_dispatch,
-            protocol::{wl_buffer, wl_seat, wl_shm, wl_surface::WlSurface},
+            protocol::{
+                wl_buffer, wl_data_source::WlDataSource, wl_seat, wl_shm, wl_surface::WlSurface,
+            },
         },
     },
     utils::{IsAlive, Logical, Point, Rectangle, SERIAL_COUNTER, Serial, Transform},
@@ -101,6 +104,10 @@ use smithay::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
                 request_data_device_client_selection, set_data_device_focus,
                 set_data_device_selection,
+            },
+            primary_selection::{
+                PrimarySelectionHandler, PrimarySelectionState, request_primary_client_selection,
+                set_primary_focus,
             },
         },
         shell::xdg::{
@@ -175,6 +182,11 @@ enum Command {
     OfferHost(u64),
     /// IME（input-method と仮想キーボードを使えるクライアント）をつなぐ。
     AddInputMethod(UnixStream),
+    /// `window` のアプリが選択している文字（primary selection）を返す。
+    PrimarySelection {
+        window: u64,
+        reply: mpsc::Sender<Option<String>>,
+    },
 }
 
 /// ホストとやり取りするクリップボードの形式（テキストだけ）。
@@ -197,6 +209,8 @@ enum PointerEvent {
 struct Shared {
     windows: Mutex<Vec<Listed>>,
     focused: AtomicU64,
+    /// ドラッグ＆ドロップ中のアプリの絵（[`drag_icon`]）。
+    drag_icon: Mutex<Option<Image>>,
     /// ポインタが最後に指したウィンドウ。カーソルはこのウィンドウの配信にだけ渡す。
     pointed: AtomicU64,
     /// アプリが指定したカーソル（隠していれば `None`）。
@@ -289,6 +303,7 @@ fn start(host: Host) -> Result<Handle, String> {
     let shared = Arc::new(Shared {
         windows: Mutex::new(Vec::new()),
         focused: AtomicU64::new(0),
+        drag_icon: Mutex::default(),
         pointed: AtomicU64::new(0),
         cursor: Mutex::new(None),
         generation: AtomicU64::new(0),
@@ -455,6 +470,9 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         _pointer_constraints: PointerConstraintsState::new::<State>(&dh),
         pointing: pointer::Pointing::default(),
         data_device: DataDeviceState::new::<State>(&dh),
+        primary_selection: PrimarySelectionState::new::<State>(&dh),
+        primary_owner: 0,
+        drag_surface: None,
         seat_state,
         seat,
         pointer,
@@ -534,6 +552,11 @@ struct State {
     // ponytail: 画像を重ねるときに、viewport による拡大縮小と切り抜きは反映しない（倍率 1 の出力では使われない）。
     _viewporter: ViewporterState,
     data_device: DataDeviceState,
+    primary_selection: PrimarySelectionState,
+    /// 最後に文字を選択（primary selection）したウィンドウ（親をたどった最上位。無ければ 0）。
+    primary_owner: u64,
+    /// ドラッグ＆ドロップ中のアプリが指定した絵のサーフェス。
+    drag_surface: Option<WlSurface>,
     /// `zwp_relative_pointer_manager_v1` と `zwp_pointer_constraints_v1`（[`lock`]）。
     _relative_pointer: RelativePointerManagerState,
     _pointer_constraints: PointerConstraintsState,
@@ -746,6 +769,7 @@ impl State {
                     self.offer_host();
                 }
             }
+            Command::PrimarySelection { window, reply } => self.read_primary(window, reply),
             Command::AddInputMethod(stream) => {
                 let client = Arc::new(ClientState {
                     ime: true,
@@ -794,6 +818,30 @@ impl State {
                     clipboard::write(&text);
                     let _ = commands.send(Command::OfferHost(n));
                 }
+            });
+    }
+
+    /// `window` のアプリが最後に選択した文字を読んで返す。ほかのウィンドウの選択や、読めなければ `None`。
+    fn read_primary(&self, window: u64, reply: mpsc::Sender<Option<String>>) {
+        let Ok((mut reader, writer)) = std::io::pipe() else {
+            return;
+        };
+        let sent = self.primary_owner == self.root_of(window)
+            && TEXT_TYPES.iter().any(|mime| {
+                let Ok(fd) = writer.try_clone() else {
+                    return false;
+                };
+                request_primary_client_selection(&self.seat, (*mime).into(), fd.into()).is_ok()
+            });
+        drop(writer);
+        if !sent {
+            let _ = reply.send(None);
+            return;
+        }
+        let _ = thread::Builder::new()
+            .name("selection-read".into())
+            .spawn(move || {
+                let _ = reply.send(read_with_deadline(&mut reader, COPY_TIMEOUT, 16 << 20));
             });
     }
 
@@ -1043,6 +1091,15 @@ impl State {
 
     /// 配信に渡すカーソルを、アプリの指定に合わせる。名前で指定したカーソル（cursor-shape）は提供していないので、
     /// 届くのは画像か、隠す指定だけである。
+    fn update_drag_icon(&self) {
+        let image = self
+            .drag_surface
+            .as_ref()
+            .and_then(render::render_cursor)
+            .map(|cursor| cursor.image);
+        *self.shared.drag_icon.lock().unwrap() = image;
+    }
+
     fn update_cursor(&self) {
         let cursor = match &self.cursor {
             CursorImageStatus::Surface(surface) => render::render_cursor(surface).map(Arc::new),
@@ -1141,6 +1198,10 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        if self.drag_surface.as_ref() == Some(surface) {
+            self.update_drag_icon();
+            return;
+        }
         if get_role(surface) == Some(smithay::wayland::seat::CURSOR_IMAGE_ROLE) {
             self.update_cursor();
             return;
@@ -1223,7 +1284,8 @@ impl SeatHandler for State {
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|s| self.display.get_client(s.id()).ok());
-        set_data_device_focus(&self.display, seat, client);
+        set_data_device_focus(&self.display, seat, client.clone());
+        set_primary_focus(&self.display, seat, client);
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
@@ -1328,6 +1390,7 @@ delegate_shm!(State);
 delegate_seat!(State);
 delegate_output!(State);
 delegate_viewporter!(State);
+delegate_primary_selection!(State);
 #[cfg(test)]
 mod tests {
     use super::*;

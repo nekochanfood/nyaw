@@ -36,3 +36,18 @@ nyaw --steamvr-autostart=off  # Stop starting nyaw with SteamVR
 ```
 
 See [VR runtimes](/en/docs/vr-runtimes) for how the runtime is chosen, and [updates and autostart](/en/docs/updates) for updating and autostart.
+
+## Drag a selection out of a mirrored view [#drag]
+
+Select text in a mirrored screen or window, press the trigger on the selection, and keep holding it while you move off the panel. A copy of the selection follows your pointer. What happens depends on where you let go.
+
+| Where you let go          | Result                                              |
+| ------------------------- | --------------------------------------------------- |
+| Another mirrored panel    | The selection is dragged and dropped on that window. |
+| Empty space               | The selected text is pasted into the running game.  |
+| The panel you started on  | Sending to the game is cancelled.                   |
+
+- Sending to a game works while a game is running on SteamVR (OpenVR). It is not available with OpenXR.
+- nyaw sends the text with the clipboard and Ctrl+V, so the clipboard contents are replaced. Open a text field in the game first.
+- On Linux, you cannot drag and drop between a window of an app started from nyaw and a mirrored display.
+- On Linux, when you mirror a whole display, nyaw sends the text you selected last, which may remain after you clear the selection.

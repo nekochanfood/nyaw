@@ -40,6 +40,16 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 - **対象ウィンドウの前面化 (`FocusSource`)**: ウィンドウの配信開始時やダッシュボードでの切り替え時、対象ウィンドウを最小化から復帰させ、`SetForegroundWindow` を通じて OS の入力フォーカスを取得する。この処理も非同期ワーカー側で実行される。
 - **未起動アプリの起動ハンドリング**: ランチャーから未起動のアプリを選択した場合、起動プロセスを要求すると同時に起動待機画面（`launch_spec`）を展開する。0.5 秒間隔で新規ウィンドウの出現を監視し、検出された段階で即座に配信へ移行する（20 秒間検出されない場合はタイムアウト表示）。
 
+## 配信で選択した内容のドラッグ
+
+配信を押したまま面の外へ運ぶ操作（[`../../kernel/AGENT.md`](../../kernel/AGENT.md)）のために、選択の読み取り、別の取得元への操作、ゲームへの貼り付けを持つ。読み取りと貼り付けは `text.rs` の `TextHost` が別スレッドで行う（実装は `windows/text.rs` と `linux/text.rs`）。
+
+- **読む時点（Windows）**: `Stream::selection` は押した直後に呼ぶ。アプリはドラッグを始めると UI Automation の問い合わせに応答しないことがあり、実機のテスト（RichEdit）ではドラッグを終えるまで返らなかった。
+- **選択の読み取り（Windows）**: 入力フォーカスのある要素（か親）の TextPattern から、選択した文字と矩形を読む。押した点が矩形の外なら、その選択は返さない。文字が無ければ、押した点の項目（一覧の行、画像、リンク）を使う。見た目は矩形の範囲を画面から写し取る（640×360 画素まで）。Chromium は最初の問い合わせでは空を返すので（Edge で確認した）、見つからなければ 150ms 後に一度だけ読み直す。
+- **選択の読み取り（Linux）**: nyaw の中のコンポジタのウィンドウは、そのアプリの primary selection を読む。ホストの画面は、画面の primary selection を読む。押した点が選択の中かは調べない。見た目は読み取りでは返さず、アプリがドラッグを始めた後に `Stream::drag_image` でアプリのドラッグアイコンを返す（コンポジタのウィンドウだけ）。
+- **別の取得元への操作 (`Stream::drag_to`)**: 押した取得元のセッションが、移動先の座標へ接点を送る。ドラッグ＆ドロップそのものはアプリと OS が行う。Windows は実際のマウスを移動先へ動かし、移動先がほかのウィンドウに隠れていれば、フォーカスを移さずに前へ出す。Linux の nyaw の中のコンポジタは、移動先のウィンドウへポインタを送る。ホストの画面とコンポジタのウィンドウのあいだでは渡せない。
+- **貼り付け (`Stream::paste_into`)**: 文字をクリップボードに置き（利用者のクリップボードは上書きする）、指定したプロセスのウィンドウを前に出して Ctrl+V を送る。ウィンドウを前に出せなければ、ほかのアプリに貼り付けないようにキーを送らない。キーは、フレームごとに入力を調べるゲームが見落とさないように 50ms 押す。Linux は X11 で送る（SteamVR のゲームは Wayland のセッションでも Xwayland のウィンドウを持つ）。
+
 ## Linux の配信と操作
 
 表示サーバーに応じて、取り込みと入力の方式を次のように使い分ける（`src/linux/`）。環境変数 `NYAW_CAPTURE`（`x11` / `wlr` / `portal`）を指定すると、判定を省いてその方式を使う。
@@ -85,6 +95,10 @@ Stream::reject_external(); // 貸し出した画像を取り込めなかった�
 Stream::pointer();       // OS のポインタの位置（表示サーバーが知らせる場合）
 Stream::close();         // 映しているウィンドウを閉じるようアプリに頼む（Capabilities::close）
 Stream::resize(w, h);    // 映しているウィンドウの大きさを変える（Capabilities::resize）
+Stream::selection(press); // 押した所で選択されている文字と見た目を読む（受信側に届く）
+Stream::drag_to(touch, onto); // この取得元で押した接点を、別の取得元の上へ操作する
+Stream::drag_image();    // ドラッグ中のアプリが出している絵（Linux の nyaw の中のコンポジタ）
+Stream::paste_into(pid, text); // プロセスのウィンドウへ文字を貼り付ける
 Stream::size_limits();   // 映しているウィンドウの大きさの範囲（アプリの申告。分かる場合だけ）
 Status::Permission;      // OS の確認画面で許可を待っている
 Frame / Pixels;          // 取得した画像（RGBA か、ランタイムへ直接渡す表示サーバーの画像）
@@ -114,6 +128,7 @@ handle_termination_signals(); termination_requested(); // SIGINT・SIGTERM・SIG
 ## テスト手法
 
 - **単体・モックテスト**: `desktop/test-support` フィーチャーを有効化し、モックを用いて最新画像の更新、タッチイベントの配送、およびセッション終了処理を検証する。
+- **ドラッグの実機テスト（Windows）**: `cargo test -p desktop --features test-support --test windows_drag -- --ignored` は、テストのバイナリ自身を子プロセスにして 2 つのウィンドウを開き、選択の読み取り、取り消しで文字が動かないこと、ウィンドウ間のドロップ、貼り付けを確かめる。実際のマウス、キーボード、クリップボードを数秒間使う。
 - **アプリの解決と起動の実機検証**: `cargo run -p desktop --example apps` で一覧を出力し、各アプリを ID から引き直した結果が一覧と一致するかを確認する。`cargo test -p desktop -- --ignored launches_an_app_from_an_mta_thread` は電卓を MTA のスレッドから起動する。
 - **実機キャプチャテスト**: `crates/subsystems/desktop/tests/windows_capture.rs` および `scenarios/tests/scenarios/desktop_stream.rs`（いずれも `#[ignore]` 指定）を用いて実デスクトップ環境での動作を検証する。
 - **Linux の実機テスト**: `tests/linux_capture.rs`（`#[ignore]` 指定。`-- --ignored --test-threads=1` で実行する）は、X11 の項目を rootful の Xwayland を別に起動して検証する（取り込みの画素、ポインタの位置とクリック、カーソルの画像、OS キーボード）。portal の項目は実際のセッションで検証する（許可待ちから配信の開始まで、ポインタの位置、カーソル、テスト用の XWayland ウィンドウへの OS キーボード）。許可待ちの項目は保存した選択を消して確認画面を出させるため、許可の操作が要る。`NYAW_KEEP_CHOICE=1` を指定すると選択を残し、許可待ちの確認を省く。
