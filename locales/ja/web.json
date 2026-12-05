@@ -47,7 +47,7 @@
     "highlight_rust_title": "built with Rust",
     "highlight_rust_body": "このアプリケーションは Rust で開発されており、高速な動作と高い安全性を備えています。",
     "highlight_desktop_title": "your desktop, in VR",
-    "highlight_desktop_body": "デスクトップの画面を VR に映して、ヘッドセットを着けたまま、コントローラでアプリを操作できます。",
+    "highlight_desktop_body": "デスクトップの画面を VR に映して、ヘッドセットを着けたまま、コントローラで操作できます。",
     "highlight_title": "機能{n}の名前が入ります。",
     "highlight_body": "ここには機能の説明が入ります。文章の長さや折り返しを確かめるための仮の文章です。"
   },
