@@ -62,6 +62,7 @@ impl Screen {
                 .map(|c| c.0.clone())
                 .unwrap_or_default(),
             apps_pending: false,
+            outside: HashSet::new(),
             query: String::new(),
             search: cx.focus_handle(),
             notification_hover: None,
@@ -80,6 +81,7 @@ impl Screen {
             this.refresh();
         }
         if page == Page::Launcher {
+            this.check_outside(cx);
             this.apps_pending = true;
             let fetch = fetch_apps(cx);
             cx.spawn(async move |this, cx| {
@@ -89,6 +91,7 @@ impl Screen {
                         Ok(apps) => {
                             cx.set_global(AppCatalog(apps.clone()));
                             s.apps = apps;
+                            s.check_outside(cx);
                         }
                         Err(e) => s.error = Some(e),
                     }

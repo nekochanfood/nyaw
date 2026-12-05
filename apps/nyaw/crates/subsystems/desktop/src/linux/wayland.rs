@@ -192,6 +192,7 @@ pub(super) fn sources() -> Result<Vec<Source>, Error> {
             kind: SourceKind::Screen,
             icon: None,
             app: None,
+            floating: false,
             target: o.global as isize,
         })
         .collect())

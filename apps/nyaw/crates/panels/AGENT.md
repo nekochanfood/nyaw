@@ -52,6 +52,7 @@ panels::capture(window, cx);
 - `titled`, `titled_text`, `with_title`, `without_nav_bar`: ナビゲーションバーのタイトルおよび表示制御。バーはアプリが作成する（`Shell::nav_bar`）。
 - `dockable`, `docked_to`: ドックへの着脱の可否および初期ドッキング先。
 - `with_os_keyboard`, `typing`: 仮想キーボード連携の指定。
+- `minimizable`, `source_minimizable`, `closes_source`: ナビゲーションバーの最小化ボタンと閉じるボタンの動作。`closes_source` の閉じるボタンは `PanelCommand::CloseSource` を送り、配信しているウィンドウを閉じるようアプリに頼む（[`../kernel/AGENT.md`](../kernel/AGENT.md)）。
 - `with_veil`: 開いている間の空間暗転演出の付与。
 - `full_detail`: 距離によらず最高の精細さ（LOD0）で描く（いつも読ませたいパネル）。
 - `fit_height`, `without_resize`, `reach`: パネル寸法およびリサイズ制約の設定。

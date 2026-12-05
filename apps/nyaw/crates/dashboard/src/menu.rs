@@ -88,7 +88,7 @@ impl Render for Menu {
         .on_click(move |_, window, cx| {
             close(panel, cx);
             // 起動元のメニューは即座にクローズするため、その子ではなく視界の中央に配置する。
-            let spec = ui::quit_dialog(window, cx, |build| {
+            let spec = ui::quit_dialog(window, cx, ui::quit_app, |build| {
                 PanelSpec::spawn(panel, build).in_view(QUIT_DIALOG_POSE)
             });
             cx.default_global::<PanelControl>().spawns.push(spec);

@@ -660,3 +660,24 @@ fn the_count_is_of_unread_notifications(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("dashboard-notification-count").is_none());
 }
+
+/// 配信パネルがクローズされたら、定期更新（1 秒）を待たずにボタンが除去される。
+#[gpui::test]
+fn stream_button_goes_as_soon_as_its_panel_closes(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+        Dashboard::new(1, summon, summon, cx)
+    });
+    bar.update(cx, |d, cx| {
+        d.add_stream(4, SourceKind::Window, "Editor".into(), None, false, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 1);
+    cx.update(|_, cx| {
+        cx.update_global::<PanelControl, _>(|c, _| {
+            c.panels.entry(4).or_default().status.closed = true
+        })
+    });
+    cx.run_until_parked();
+    assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 0);
+}

@@ -20,6 +20,13 @@ pub const MAX_FRAME_RATE: u32 = 240;
 pub struct Capabilities {
     pub hover: bool,
     pub minimize: bool,
+    /// 映しているウィンドウを閉じるようアプリに頼める（[`Stream::close`]）。
+    pub close: bool,
+    /// 映しているウィンドウの大きさを変えられる（[`Stream::resize`]）。
+    pub resize: bool,
+    /// 映しているウィンドウが閉じたとき、同じアプリの後継のウィンドウ（[`Source::successor`]）を探す価値がある。
+    /// 起動の途中で別のウィンドウへ移るアプリ（スプラッシュの後の本体など）があるデスクトップのウィンドウ（Windows）。
+    pub successor: bool,
 }
 
 pub fn capabilities() -> Capabilities {
@@ -52,6 +59,8 @@ pub struct Source {
     pub icon: Option<Icon>,
     /// ウィンドウのアプリの実行ファイル名（"Spotify.exe" など。Windows のみ。再生中メディアのアプリと照合する）。
     pub app: Option<String>,
+    /// アプリの本体のウィンドウに付属する、独立して操作するウィンドウ（Linux の nyaw の中のコンポジタ）。
+    pub floating: bool,
     target: isize,
 }
 
@@ -65,6 +74,21 @@ impl Source {
     /// 特定のものを指さない一覧（[`Self::concrete`]）は、どれとも一致しない。
     pub fn same_target(&self, other: &Source) -> bool {
         self.concrete() && self.kind == other.kind && self.target == other.target
+    }
+
+    /// nyaw の中のアプリ `id`（[`EmbeddedApp::id`]）のウィンドウか。app_id の無いウィンドウは、ウィンドウごとの識別子で照合する。
+    pub fn belongs_to(&self, id: &str) -> bool {
+        self.kind == SourceKind::Window
+            && match &self.app {
+                Some(app) => app.eq_ignore_ascii_case(id),
+                None => id == format!("window-{}", self.target),
+            }
+    }
+
+    /// 同じアプリのウィンドウか（app_id が一致する。大文字小文字は区別しない。[`InstalledApp::owns`] と同じ規則）。
+    /// どちらかにアプリが分からなければ偽。
+    pub fn same_app(&self, other: &Source) -> bool {
+        matches!((&self.app, &other.app), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b))
     }
 
     /// このウィンドウが消失した後に表示する、同じアプリの後継ウィンドウを `sources` から選択する。
@@ -122,6 +146,13 @@ pub struct Cursor {
     pub image: Icon,
     /// 指している点（画像の左上からの画素）。
     pub hotspot: (u32, u32),
+}
+
+/// 映しているウィンドウの大きさの範囲（画素）。アプリが申告した最小と最大で、0 はその軸に制限が無い。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SizeLimits {
+    pub min: (u32, u32),
+    pub max: (u32, u32),
 }
 
 /// 取得元のウィンドウの手前に出ている、同じアプリの小さなウィンドウ（右クリックやタイトルバーのメニュー、ツールチップなど）。
@@ -431,14 +462,15 @@ pub struct InstalledApp {
 
 impl InstalledApp {
     /// `source` がこのアプリのウィンドウか。実行ファイル名で判定し、判定不可のアプリ（ストアのアプリなど）は
-    /// ウィンドウの名前にアプリの名前を含むかで判定する。
+    /// ウィンドウの名前にアプリの名前を含むかで判定する。Linux では、ウィンドウの app_id が ID（`.desktop` の
+    /// ファイル名）と一致するものも含める。Qt は app_id を `.desktop` のファイル名にするので、`StartupWMClass` と
+    /// 違うことがある（Kate は `StartupWMClass=kate` で、app_id は `org.kde.kate`）。
     pub fn owns(&self, source: &Source) -> bool {
         source.kind == SourceKind::Window
             && match &self.exe {
-                Some(exe) => source
-                    .app
-                    .as_deref()
-                    .is_some_and(|a| a.eq_ignore_ascii_case(exe)),
+                Some(exe) => source.app.as_deref().is_some_and(|a| {
+                    a.eq_ignore_ascii_case(exe) || a.eq_ignore_ascii_case(&self.id)
+                }),
                 None => {
                     let name = self.name.to_lowercase();
                     !name.is_empty() && source.name.to_lowercase().contains(&name)
@@ -458,7 +490,9 @@ impl InstalledApps {
             .spawn(move || {
                 #[cfg(windows)]
                 let result = windows::installed_apps();
-                #[cfg(not(windows))]
+                #[cfg(target_os = "linux")]
+                let result = linux::apps::installed_apps();
+                #[cfg(not(any(windows, target_os = "linux")))]
                 let result: Result<Vec<InstalledApp>, Error> = Err(Error(
                     "listing apps is not available on this platform yet".into(),
                 ));
@@ -522,16 +556,129 @@ pub fn themed_icon(value: &str) -> Option<Icon> {
 }
 
 /// アプリ（[`InstalledApp::id`] と同じ ID）を起動する（アプリの起動完了は待たない）。どのスレッドからでも呼び出せる。
+/// Linux では、アプリを nyaw の中のコンポジタへ接続させる（ウィンドウは取得元の一覧に [`SourceKind::Window`] で出る）。
 pub fn launch(id: &str) -> Result<(), Error> {
     #[cfg(windows)]
     return windows::launch(id);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return linux::apps::launch(id);
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = id;
         Err(Error(
             "launching apps is not available on this platform yet".into(),
         ))
     }
+}
+
+/// `apps` のうち、nyaw の外（デスクトップ）ですでに動いているアプリの ID。Linux では、すでに動いているアプリを
+/// nyaw から起動すると、新しいウィンドウがデスクトップ側に開く（ブラウザー、Kate など）。プロセスを調べるので、
+/// フレームループでは呼び出さない。他の OS では空（デスクトップのウィンドウをそのまま映す）。
+pub fn apps_running_outside(apps: &[InstalledApp]) -> std::collections::HashSet<String> {
+    #[cfg(target_os = "linux")]
+    return linux::apps::running_outside(apps);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = apps;
+        std::collections::HashSet::new()
+    }
+}
+
+/// nyaw が起動したアプリのウィンドウ（Linux の nyaw の中のコンポジタのもの。ダイアログは含まない）。取得元の一覧
+/// （[`Sources::refresh`]）と違い、画面を調べないので速い。他の OS では空。
+pub fn embedded_windows() -> Vec<Source> {
+    #[cfg(target_os = "linux")]
+    return linux::embedded_windows();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
+/// [`embedded_windows`] を持つ OS か（nyaw の中でアプリのウィンドウを動かせる OS。今は Linux）。持たない OS では、
+/// ウィンドウの出入りを見張る必要がない。
+pub fn embedded_windows_supported() -> bool {
+    cfg!(target_os = "linux")
+}
+
+/// [`embedded_windows`] が変わった回数（ウィンドウの出入りとタイトルの変化）。変わったときだけ取り直せばよい。
+pub fn embedded_windows_changed() -> u64 {
+    #[cfg(target_os = "linux")]
+    return linux::embedded_windows_changed();
+    #[cfg(not(target_os = "linux"))]
+    0
+}
+
+/// nyaw の中のコンポジタのソケットの名前（アプリの `WAYLAND_DISPLAY` に渡す値）。始まっていなければ始める。
+/// [`launch`] で起動したアプリはここへ接続し、そのウィンドウは取得元の一覧に [`SourceKind::Window`] で出る。
+#[cfg(target_os = "linux")]
+pub fn embedded_display() -> Result<String, Error> {
+    Ok(linux::embedded::shared()?.socket().to_owned())
+}
+
+/// nyaw の中のコンポジタに IME をつなぐ接続。この接続のクライアントだけが、input-method-v2 と仮想キーボードを
+/// 使える。ホストで動いている fcitx5 は、コンポジタが始まるときに自動でつなぐ。
+#[cfg(target_os = "linux")]
+pub fn embedded_input_method() -> Result<std::os::unix::net::UnixStream, Error> {
+    linux::embedded::connect_input_method()
+}
+
+/// nyaw の中のコンポジタで、ウィンドウを出しているアプリ。nyaw に画面の出力を頼るので、nyaw が終了する前に終了
+/// させる。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmbeddedApp {
+    /// 終了の操作（[`close_embedded_app`] など）に使う識別子。
+    pub id: String,
+    pub name: String,
+    pub icon: Option<Icon>,
+    /// アプリが出しているダイアログの数。閉じるよう頼んだ後に増えたら、保存の確認などで閉じるのを拒んでいる。
+    pub dialogs: usize,
+}
+
+/// [`EmbeddedApp`] の一覧（最初のウィンドウが出た順）。コンポジタが始まっていないときと、他の OS では空。
+pub fn embedded_apps() -> Vec<EmbeddedApp> {
+    #[cfg(target_os = "linux")]
+    return linux::embedded::apps();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
+/// アプリ（[`EmbeddedApp::id`]）の全ウィンドウを閉じるよう頼む。保存の確認などで閉じないことがある。
+pub fn close_embedded_app(id: &str) {
+    #[cfg(target_os = "linux")]
+    linux::embedded::close_app(id);
+    #[cfg(not(target_os = "linux"))]
+    let _ = id;
+}
+
+/// アプリ（[`EmbeddedApp::id`]）のプロセスに終了を求める（SIGTERM）。`force` なら強制的に終了させる（SIGKILL）。
+/// 保存していない内容は失われる。
+pub fn terminate_embedded_app(id: &str, force: bool) {
+    #[cfg(target_os = "linux")]
+    linux::embedded::terminate_app(id, force);
+    #[cfg(not(target_os = "linux"))]
+    let _ = (id, force);
+}
+
+/// nyaw が終了する前に、コンポジタに依存するアプリを終了させる。閉じるよう頼み、残ったプロセスには SIGTERM を送る
+/// （強制終了はしない）。アプリが終了するまで最大 8 秒、呼び出し元のスレッドを止める。依存するアプリが無ければ
+/// すぐ戻る。
+pub fn shutdown_embedded_apps() {
+    #[cfg(target_os = "linux")]
+    linux::embedded::shutdown();
+}
+
+/// 終了のシグナル（SIGINT、SIGTERM、SIGHUP）を受けても直ちに終了せず、[`termination_requested`] で知らせる。
+/// 呼び出し側は [`shutdown_embedded_apps`] を呼んでから終了する。Linux 以外では何もしない。
+pub fn handle_termination_signals() {
+    #[cfg(target_os = "linux")]
+    linux::embedded::handle_termination_signals();
+}
+
+/// 終了のシグナルを受けた（[`handle_termination_signals`]）。
+pub fn termination_requested() -> bool {
+    #[cfg(target_os = "linux")]
+    return linux::embedded::termination_requested();
+    #[cfg(not(target_os = "linux"))]
+    false
 }
 
 /// 仮想キーボードから OS の入力先へキーと文字列を送る監視役（`os::keyboard`）。Linux では表示サーバーとの接続
@@ -565,6 +712,10 @@ enum Input {
     /// 取得元のウィンドウを前に出してフォーカスする（[`Stream::focus`]）。
     Focus,
     Minimize,
+    /// 取得元のウィンドウを閉じるようアプリに頼む（[`Stream::close`]）。
+    Close,
+    /// 取得元のウィンドウの大きさを変える（[`Stream::resize`]）。
+    Resize(u32, u32),
     Frame,
 }
 
@@ -622,11 +773,23 @@ trait Session {
     fn minimize(&mut self) -> Result<(), Error> {
         Ok(())
     }
+    /// 取得元のウィンドウを閉じるようアプリに頼む（[`Capabilities::close`]）。
+    fn close(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+    /// 取得元のウィンドウの大きさ（画素）を変える（[`Capabilities::resize`]）。
+    fn resize(&mut self, _width: u32, _height: u32) -> Result<(), Error> {
+        Ok(())
+    }
     fn minimized(&self) -> bool {
         false
     }
     fn closed(&self) -> bool {
         false
+    }
+    /// 取得元のウィンドウの大きさの範囲（分かる場合だけ）。
+    fn size_limits(&self) -> Option<SizeLimits> {
+        None
     }
     /// 今の OS のカーソル（隠れていれば `None`）。変わっていなければ同じ `Arc` を返す。
     fn cursor(&mut self) -> Option<Arc<Cursor>> {
@@ -670,11 +833,20 @@ impl<S: Session + ?Sized> Session for Box<S> {
     fn minimize(&mut self) -> Result<(), Error> {
         (**self).minimize()
     }
+    fn close(&mut self) -> Result<(), Error> {
+        (**self).close()
+    }
+    fn resize(&mut self, width: u32, height: u32) -> Result<(), Error> {
+        (**self).resize(width, height)
+    }
     fn minimized(&self) -> bool {
         (**self).minimized()
     }
     fn closed(&self) -> bool {
         (**self).closed()
+    }
+    fn size_limits(&self) -> Option<SizeLimits> {
+        (**self).size_limits()
     }
     fn cursor(&mut self) -> Option<Arc<Cursor>> {
         (**self).cursor()
@@ -701,8 +873,13 @@ pub struct Stream {
     cursor: Arc<Mutex<Option<Arc<Cursor>>>>,
     pointer: Arc<Mutex<Option<(f32, f32)>>>,
     popups: Arc<Mutex<Arc<[Popup]>>>,
+    /// 取得元のウィンドウの大きさの範囲（[`Self::size_limits`]）。
+    size_limits: Arc<Mutex<Option<SizeLimits>>>,
     /// ウィンドウを映しているとき、そのウィンドウ（OS のウィンドウ識別子）。画面や特定できないものは `None`。
     window: Option<u64>,
+    /// ウィンドウの標準の幅（画素）。これより狭いウィンドウは、パネルも同じ割合で狭くする（Linux の nyaw の中の
+    /// コンポジタ。ほかは `None`）。
+    standard_width: Option<u32>,
 }
 
 /// 接点の維持と停止要求の処理のため、待ちはこれより長くしない。
@@ -728,9 +905,16 @@ impl Stream {
         import: Option<ImportFormats>,
     ) -> Result<Self, Error> {
         #[cfg(target_os = "linux")]
-        return Self::spawn_lending(frame_rate, move |_, wake, lend| {
-            linux::open(source.clone(), wake, import.clone().filter(|_| lend))
-        });
+        {
+            let window = (source.kind == SourceKind::Window && source.concrete())
+                .then_some(source.target as u64);
+            let mut stream = Self::spawn_lending(frame_rate, move |_, wake, lend| {
+                linux::open(source.clone(), wake, import.clone().filter(|_| lend))
+            })?;
+            stream.window = window;
+            stream.standard_width = window.map(|_| compositor::DEFAULT_SIZE.0 as u32);
+            Ok(stream)
+        }
         // ponytail: Windows は WGC の画像を CPU へ読み戻す。共有テクスチャで渡すなら import を使う。
         #[cfg(windows)]
         {
@@ -805,6 +989,8 @@ impl Stream {
         let pointer_out = pointer.clone();
         let popups = Arc::new(Mutex::new(Arc::from([])));
         let popups_out = popups.clone();
+        let size_limits = Arc::new(Mutex::new(None));
+        let size_limits_out = size_limits.clone();
         let (input, rx) = mpsc::sync_channel(64);
         let wake = Wake {
             tx: input.clone(),
@@ -883,6 +1069,8 @@ impl Stream {
                                     let _ = session.focus();
                                 }
                                 Input::Minimize => session.minimize()?,
+                                Input::Close => session.close()?,
+                                Input::Resize(width, height) => session.resize(width, height)?,
                                 Input::Frame => {}
                             }
                         }
@@ -893,6 +1081,7 @@ impl Stream {
                             *cursor_out.lock().unwrap() = shown.clone();
                         }
                         *pointer_out.lock().unwrap() = session.pointer();
+                        *size_limits_out.lock().unwrap() = session.size_limits();
                         if session.minimized() {
                             minimized = true;
                             break;
@@ -956,7 +1145,9 @@ impl Stream {
             cursor,
             pointer,
             popups,
+            size_limits,
             window: None,
+            standard_width: None,
         })
     }
 
@@ -1035,6 +1226,28 @@ impl Stream {
         self.send(Input::Minimize)
     }
 
+    /// 映しているウィンドウを閉じるようアプリに頼む（[`Capabilities::close`] が無ければ何もしない）。保存の確認などで
+    /// 閉じないこともある。閉じれば [`Status::Closed`] になる。
+    pub fn close(&self) -> Result<(), Error> {
+        self.send(Input::Close)
+    }
+
+    /// 映しているウィンドウの大きさを `width`×`height` 画素にするようアプリに頼む（[`Capabilities::resize`] が
+    /// 無ければ何もしない）。変われば、その大きさの画像が届く。
+    pub fn resize(&self, width: u32, height: u32) -> Result<(), Error> {
+        self.send(Input::Resize(width, height))
+    }
+
+    /// ウィンドウの標準の幅（画素。分かる場合だけ）。
+    pub fn standard_width(&self) -> Option<u32> {
+        self.standard_width
+    }
+
+    /// 映しているウィンドウの大きさの範囲（分かる場合だけ。Linux の nyaw の中のコンポジタ）。
+    pub fn size_limits(&self) -> Option<SizeLimits> {
+        *self.size_limits.lock().ok()?
+    }
+
     fn send(&self, input: Input) -> Result<(), Error> {
         self.input.try_send(input).map_err(|e| {
             // 押下・解放を落として操作を続けると接点が残るため、入力詰まりはセッションごと停止する。
@@ -1094,6 +1307,29 @@ mod tests {
         source
     }
 
+    /// 終了の一覧の識別子は app_id（大文字小文字を区別しない）で、app_id の無いウィンドウはウィンドウごとの識別子で照合する。
+    #[test]
+    fn windows_belong_to_an_embedded_app_id() {
+        assert!(window("a", "Editor", 3).belongs_to("editor"));
+        assert!(!window("a", "Editor", 3).belongs_to("window-3"));
+        let mut unnamed = window("a", "x", 3);
+        unnamed.app = None;
+        assert!(unnamed.belongs_to("window-3"));
+        assert!(!unnamed.belongs_to("window-4"));
+    }
+
+    /// 同じアプリかは app_id の大文字小文字を区別せずに見る。アプリが分からないウィンドウは、どれとも同じにならない。
+    #[test]
+    fn windows_of_the_same_app_match_regardless_of_case() {
+        let kate = window("a", "org.kde.kate", 1);
+        assert!(kate.same_app(&window("b", "org.kde.Kate", 2)));
+        assert!(!kate.same_app(&window("c", "org.kde.kwrite", 3)));
+        let mut unknown = window("d", "x", 4);
+        unknown.app = None;
+        assert!(!unknown.same_app(&unknown.clone()));
+        assert!(!kate.same_app(&unknown));
+    }
+
     #[test]
     fn app_key_ignores_case_and_the_exe_suffix() {
         assert_eq!(app_key("Chrome.EXE"), "chrome");
@@ -1113,6 +1349,16 @@ mod tests {
         assert!(!app(Some("spotify.exe")).owns(&window("Spotify", "chrome.exe", 1)));
         assert!(app(None).owns(&window("Spotify Premium", "store.exe", 1)));
         assert!(!app(None).owns(&mock::source("Spotify", SourceKind::Screen)));
+        // Linux の app_id が `.desktop` のファイル名（ID）で、`StartupWMClass` と違うアプリ。
+        let kate = InstalledApp {
+            name: "Kate".into(),
+            id: "org.kde.kate".into(),
+            exe: Some("kate".into()),
+            icon: None,
+        };
+        assert!(kate.owns(&window("Untitled", "org.kde.kate", 1)));
+        assert!(kate.owns(&window("Untitled", "kate", 1)));
+        assert!(!kate.owns(&window("Kate", "org.kde.kwrite", 1)));
     }
 
     #[test]

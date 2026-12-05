@@ -86,6 +86,8 @@ pub struct PanelSpec {
     minimize: Option<Minimize>,
     /// 閉じるボタンの隣に最小化ボタンを表示する（[`Self::source_minimizable`]）。
     source_minimize: Option<Minimize>,
+    /// 閉じるボタンで、配信しているウィンドウを閉じるようアプリに頼む（[`Self::closes_source`]）。
+    close_source: bool,
     build: Box<PanelBuilder>,
 }
 
@@ -129,6 +131,7 @@ impl PanelSpec {
             dockable: false,
             minimize: None,
             source_minimize: None,
+            close_source: false,
             build: Box::new(move |panel, window, cx| cx.new(|cx| build(panel, window, cx)).into()),
         }
     }
@@ -221,6 +224,23 @@ impl PanelSpec {
             }),
             ..Self::spawn(from, build)
         }
+    }
+
+    /// `parent` の面に付けて一緒に動かす（面の上の位置は、先に指定した [`Self::offset`] の x・y）。親を暗転せず入力も止めず、子はそれだけを掴んで動かせる。親を閉じる・
+    /// 隠すと一緒に閉じる・隠れる。掴むと親の面に吸い付く（[`kernel::Parent::surface`]）。
+    pub fn attached_to(mut self, parent: PanelId) -> Self {
+        self.from = Some(parent);
+        // 出た時点から面に付ける（離して出すと、掴んでも吸い付かない）。重なりは描く順で決まる。
+        let mut offset = self.offset.unwrap_or(Pose::IDENTITY);
+        offset.position.z = kernel::overlay::SURFACE_LIFT;
+        self.offset = Some(offset);
+        self.parent = Some(kernel::Parent {
+            panel: parent,
+            docked: true,
+            surface: true,
+            ..Default::default()
+        });
+        self
     }
 
     /// 子の外側をクリックしても閉じないようにする（既定は閉じる）。親がなければ何もしない。
@@ -447,6 +467,13 @@ impl PanelSpec {
         self
     }
 
+    /// 閉じるボタンで、配信しているウィンドウを閉じるようアプリに頼む（[`PanelCommand::CloseSource`]）。ウィンドウが
+    /// 閉じると、画面がパネルを閉じる。頼めない配信は、これまでどおりパネルだけを閉じる。
+    pub fn closes_source(mut self) -> Self {
+        self.close_source = true;
+        self
+    }
+
     /// [`Self::sized`] で指定した解像度（px）。
     pub fn resolution(&self) -> (u32, u32) {
         self.resolution
@@ -479,6 +506,7 @@ impl PanelSpec {
             dockable: self.dockable,
             minimize: self.minimize.clone(),
             source_minimize: self.source_minimize.clone(),
+            close_source: self.close_source,
         };
         let spec = shell(cx).nav_bar(owner, bar)?;
         Some(PanelSpec {

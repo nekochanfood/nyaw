@@ -358,3 +358,53 @@ fn the_stand_in_is_a_rounded_rect_of_translucent_black() {
     assert!(alpha(1, 1) < 128);
     assert!(rgba.chunks(4).all(|p| p[..3] == [0, 0, 0]));
 }
+
+/// はめた画面（ダッシュボードのバーに下端が付いている）は、下端を動かさずに大きさを変える。上の角を上へ動かすと、
+/// 代わりの板は動かした分だけ上へ伸び、下端とナビゲーションバーの位置は変わらない。離すと、その高さになる。
+#[test]
+fn docked_panels_resize_from_the_bottom_edge() {
+    let (mut vr, mut ov) = with_slot_child();
+    ov.set_pointer_smoothing(0.0);
+    // バーを小さくし、画面の右上と重ならないようにする。
+    ov.fit_height(&mut vr.backend, 0, 0.1);
+    ov.tick(&mut vr);
+    ov.set_corner_resize(
+        1,
+        Some(ResizeLimits {
+            min: (10, 10),
+            max: (200, 200),
+            keep_aspect: false,
+        }),
+    );
+    let p = ov.panel(1).clone();
+    let world = |pose: Pose, v: Vec3| pose.position + pose.orientation * v;
+    let point = |x: f32, y: f32| world(p.pose, Vec3::new(x, y, 0.0));
+    let aim_at = |v: Vec3| {
+        Pose::new(
+            Vec3::ZERO,
+            Quat::from_rotation_arc(Vec3::NEG_Z, v.normalize()),
+        )
+    };
+    let bottom = world(p.pose, Vec3::new(0.0, -p.size.y / 2.0, 0.0));
+    // 右上の角の側（バーに重ならない所）を掴んで、上へ 10cm（このパネルは 1m あたり 100px と粗く、角とみなす範囲が
+    // 面のほぼ全体に及ぶ）。
+    let corner = (0.1, 0.1);
+    controller(&mut vr, aim_at(point(corner.0, corner.1)), &GRAB);
+    ov.tick(&mut vr);
+    controller(&mut vr, aim_at(point(corner.0, corner.1 + 0.1)), &GRAB);
+    settle(&mut vr, &mut ov);
+    let board = stand_in(&vr).unwrap();
+    let shift = p.pose.orientation.inverse() * (board.pose.position - p.pose.position);
+    assert!((shift.y - 0.05).abs() < 0.01, "{shift}");
+    assert!(shift.x.abs() < 1e-3, "{shift}");
+    controller(&mut vr, aim_at(point(corner.0, corner.1 + 0.1)), &[]);
+    ov.tick(&mut vr);
+    ov.tick(&mut vr);
+    let q = ov.panel(1);
+    assert!((q.size.y - (p.size.y + 0.1)).abs() < 0.02, "{}", q.size);
+    let now_bottom = world(q.pose, Vec3::new(0.0, -q.size.y / 2.0, 0.0));
+    assert!(
+        now_bottom.abs_diff_eq(bottom, 0.01),
+        "{now_bottom} {bottom}"
+    );
+}

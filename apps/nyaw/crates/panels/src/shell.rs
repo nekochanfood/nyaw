@@ -112,6 +112,8 @@ pub struct Bar {
     pub minimize: Option<Minimize>,
     /// 閉じる操作に加えて最小化する（[`PanelSpec::source_minimizable`]）。
     pub source_minimize: Option<Minimize>,
+    /// 閉じる操作で、配信しているウィンドウを閉じるようアプリに頼む（[`PanelSpec::closes_source`]）。
+    pub close_source: bool,
 }
 
 /// すべて既定の動作の [`Shell`]。

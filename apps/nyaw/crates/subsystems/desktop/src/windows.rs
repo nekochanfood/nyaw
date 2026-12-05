@@ -6,6 +6,11 @@ use super::{
 pub(super) const CAPABILITIES: Capabilities = Capabilities {
     hover: true,
     minimize: true,
+    // Windows のバックエンドは、ウィンドウを閉じる操作を持たない。デスクトップのアプリのウィンドウは、利用者が
+    // デスクトップでも使っているので、閉じる操作をあえて実装していない（パネルの閉じるボタンの扱いはカーネルが決める）。
+    close: false,
+    resize: false,
+    successor: true,
 };
 use ::windows::{
     Foundation::{TimeSpan, TypedEventHandler},
@@ -96,6 +101,7 @@ pub(super) fn sources() -> Result<Vec<Source>, Error> {
                 kind: SourceKind::Screen,
                 icon: None,
                 app: None,
+                floating: false,
                 target: monitor.0 as isize,
             });
         }
@@ -116,6 +122,7 @@ pub(super) fn sources() -> Result<Vec<Source>, Error> {
                     let p = String::from_utf16_lossy(&p);
                     p.rsplit('\\').next().map(str::to_owned)
                 }),
+                floating: false,
                 target: hwnd.0 as isize,
             });
         }

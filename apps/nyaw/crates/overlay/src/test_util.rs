@@ -74,6 +74,7 @@ pub(crate) fn with_child(carry: bool) -> (Subsystems<MockBackend>, Overlay) {
             slot: None,
             stack: false,
             over: None,
+            surface: false,
         }),
     );
     (vr, ov)

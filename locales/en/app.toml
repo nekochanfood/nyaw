@@ -102,10 +102,16 @@ none = "none"
 back = "Back"
 
 [quit]
-label = "Quit the app"
-title = "Quit the app?"
+label = "Quit nyaw"
+title = "Quit nyaw?"
 body = "All open screens and mirroring will also close."
 confirm = "Quit"
+apps_body = "These apps running in nyaw will also close."
+closing_body = "Closing the apps."
+refused_body = "Some apps did not close. Force quitting them loses unsaved changes."
+open = "Open"
+closing = "Closing…"
+force = "Force quit"
 
 [link]
 title = "Open this link in your browser?"
@@ -137,6 +143,7 @@ right = "Hold in right hand"
 detach = "Let go"
 
 [dashboard]
+running_on_desktop = "Open on the desktop"
 update = "Update available"
 title = "Dashboard"
 now_playing = "Now playing"

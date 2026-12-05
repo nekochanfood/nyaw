@@ -45,6 +45,9 @@ pub(crate) struct Stretch {
     pub(crate) size: Vec2,
     /// 掴んだときの大きさ（m。縦横比を保つときの比率）。
     start: Vec2,
+    /// 下端を動かさない（はめた画面。下端はダッシュボードのバーに付いている）。縦は上の角だけが動き、横は両側へ
+    /// 対称に広がる。それ以外のパネルは中心を動かさない。
+    anchored: bool,
     /// 離したときに使う解像度（`size` を丸めて範囲に収めたもの）。
     res: (u32, u32),
 }
@@ -60,6 +63,7 @@ impl Stretch {
             size: p.size,
             start: p.size,
             res: p.resolution,
+            anchored: p.parent.is_some_and(|q| q.slot.is_some()),
         })
     }
 
@@ -72,7 +76,13 @@ impl Stretch {
         // 範囲の外へは目標ごと止める（範囲の外で手を動かしても、戻すときに遅れない）。
         let (lo_px, hi_px) = limits.bounds();
         let (lo, hi) = (lo_px / density, hi_px / density);
-        let goal = (local.truncate() * self.corner + self.grip) * 2.0;
+        let reach = local.truncate() * self.corner + self.grip;
+        let goal = if self.anchored {
+            // 下端から掴んだ角までの高さ（上へ動かした分だけ伸びる）。
+            Vec2::new(reach.x * 2.0, reach.y + self.start.y / 2.0)
+        } else {
+            reach * 2.0
+        };
         let goal = if limits.keep_aspect {
             // 掴んだときの縦横比の大きさのうち、レーザーの当たる点から決まる大きさに最も近いもの。
             let s = goal.dot(self.start) / self.start.length_squared();
@@ -158,6 +168,17 @@ impl Overlay {
         self.panels[id].corner_resize = limits;
     }
 
+    /// 角を掴んでいる `id` の代わりの板の中心の、パネルの中心からのずれ（m。パネルのローカル座標。出入りの縮みの前）。
+    /// 下端を動かさないパネル（[`Stretch::anchored`]）は、伸ばした高さの半分だけ上にずれる。
+    pub(crate) fn stretch_shift(&self, id: PanelId) -> Vec2 {
+        self.hands
+            .values()
+            .find_map(|h| h.stretch.filter(|s| s.panel == id && s.anchored))
+            .map_or(Vec2::ZERO, |s| {
+                Vec2::new(0.0, (s.size.y - self.panels[id].size.y) / 2.0)
+            })
+    }
+
     /// いずれかの手が `id` の角を掴んで大きさを変えているなら、その大きさ（代わりの板の大きさ。[`Stretch::size`]）。
     /// ナビゲーションバーと角の線は、パネルの大きさの代わりにこれに合わせる。
     pub(crate) fn stretched(&self, id: PanelId) -> Option<Vec2> {
@@ -195,8 +216,17 @@ impl Overlay {
                 Err(e) => logger::warn!("代わりの板を作れない", error = ?e),
             }
         }
+        let shifts: Vec<(PanelId, Vec2)> = self
+            .stand_ins
+            .keys()
+            .map(|&id| (id, self.stretch_shift(id)))
+            .collect();
         let panels = &mut self.panels;
         self.stand_ins.retain(|&id, si| {
+            let shift = shifts
+                .iter()
+                .find(|(p, _)| *p == id)
+                .map_or(Vec2::ZERO, |(_, s)| *s);
             let p = &mut panels[id];
             let stretch = held.iter().find(|s| s.panel == id);
             if stretch.is_some() {
@@ -244,7 +274,7 @@ impl Overlay {
             si.surface.show(vr, true, Some(face.x), face.x);
             si.surface.present(vr, shown * p.opacity, 0.0, upload);
             // 中身と同じ面に重ねると、深度で並べるランタイムで中身とちらつくので少し手前に置く。
-            let lift = Pose::new(Vec3::Z * LIFT_STEP / 2.0, Quat::IDENTITY);
+            let lift = Pose::new(shift.extend(LIFT_STEP / 2.0), Quat::IDENTITY);
             si.surface.place(vr, p.pose * lift, None);
             true
         });
@@ -279,13 +309,14 @@ impl Overlay {
                 // 出入りのアニメーションの縮み。掴んでいる間は代わりの板の大きさに合わせる。
                 let k = t.displayed_size().x / t.size.x;
                 let size = self.stretched(target).unwrap_or(t.size) * k;
+                let shift = self.stretch_shift(target) * k;
                 // 線の窓の中心をパネル面の角（丸める前の角）に合わせ、窓 1px をパネル 1px にする。
                 // ナビゲーションバーと重なっても前に出ないよう、はまる所の見本と同じだけ奥に置く（描画順もパネルの下）。
                 let face = size / 2.0 - Vec2::splat(face_margin(t) * k);
                 let roll = corner.y.atan2(corner.x) + std::f32::consts::FRAC_PI_4;
                 let pose = t.pose
                     * Pose::new(
-                        (face * corner).extend(-GHOST_SINK),
+                        (face * corner + shift).extend(-GHOST_SINK),
                         Quat::from_rotation_z(roll),
                     );
                 let width = CORNER_HANDLE_PX as f32 * t.size.x / t.resolution.0 as f32 * k;

@@ -116,6 +116,9 @@ pub enum PanelCommand {
     FocusSource,
     /// 配信中のウィンドウを OS 上で最小化する。
     MinimizeSource,
+    /// 配信中のウィンドウを閉じるようアプリに頼み、閉じたらパネルも閉じる（ナビゲーションバーの閉じるボタン）。頼めない
+    /// 配信（[`desktop::Capabilities::close`] が無い、配信していない、前に頼んでも閉じなかった）は、パネルだけを閉じる。
+    CloseSource,
     /// このパネルのスピーカーで音声を再生する（`true` でループ再生）。読み込みは別スレッドで行い、複数同時に再生できる。
     Play(audio::Sound, bool),
     /// このパネルの中の点（パネルのピクセル、左上原点）から一度だけ音声を再生する。キーボードのキーのように、押した位置から聞こえる。
@@ -1040,6 +1043,11 @@ impl<B: VrBackend> Kernel<B> {
             }
             PanelCommand::FocusSource => self.focus_desktop(panel),
             PanelCommand::MinimizeSource => self.minimize_desktop(panel),
+            PanelCommand::CloseSource => {
+                if !self.close_desktop(panel) {
+                    self.apply(panel, PanelCommand::Close);
+                }
+            }
             PanelCommand::Play(sound, looping) => self.play_audio(panel, sound, looping),
             PanelCommand::PlayAt {
                 sound,

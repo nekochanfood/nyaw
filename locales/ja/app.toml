@@ -102,10 +102,16 @@ none = "なし"
 back = "戻る"
 
 [quit]
-label = "アプリを終了"
-title = "アプリを終了しますか？"
+label = "nyaw を終了"
+title = "nyaw を終了しますか？"
 body = "開いている画面やミラーリングもすべて閉じます。"
 confirm = "終了"
+apps_body = "nyaw で開いている次のアプリも終了します。"
+closing_body = "アプリを終了しています。"
+refused_body = "閉じないアプリがあります。強制終了すると、保存していない内容は失われます。"
+open = "開く"
+closing = "終了しています…"
+force = "強制終了"
 
 [link]
 title = "ブラウザでこのリンクを開きますか？"
@@ -137,6 +143,7 @@ right = "右手に持つ"
 detach = "手から離す"
 
 [dashboard]
+running_on_desktop = "デスクトップで開いています"
 update = "アップデートがあります"
 title = "ダッシュボード"
 now_playing = "再生中"

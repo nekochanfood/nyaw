@@ -7,7 +7,9 @@ use std::sync::atomic::Ordering;
 use design::components::{self, Variant};
 use design::{Theme, font_size, spacing};
 use gpui::{App, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgba};
+use kernel::PanelId;
 use preferences::{Preference, UpdateChannel};
+use ui::{PanelControl, PanelSpec};
 use updater::Step;
 
 use crate::Settings;
@@ -41,12 +43,32 @@ pub(crate) fn page(
         ],
         Preference::UpdateChannel,
     );
-    body(theme, channel, window, cx)
+    body(theme, s.panel, channel, window, cx)
+}
+
+/// アップデートする。適用すると nyaw は再起動するので、nyaw の中のコンポジタで他のアプリが動いていれば、先に終了
+/// ダイアログで確認し、すべて終了してから始める。
+// ponytail: ダウンロードの間に起動したアプリは、確認せずに nyaw の終了の処理（閉じるよう頼み、SIGTERM）で終わる。
+fn install(panel: PanelId, window: &mut Window, cx: &mut App) {
+    if kernel::desktop::embedded_apps().is_empty() {
+        updater::install(cx);
+        return;
+    }
+    let spec = ui::quit_dialog(window, cx, updater::install, |build| {
+        PanelSpec::child(panel, true, build)
+    });
+    cx.default_global::<PanelControl>().spawns.push(spec);
 }
 
 /// ページ本体（グループの並び）。`channel` はチャンネル選択行。
 /// 確認中・ダウンロード中は描画を継続し、完了と進捗を検出する。
-fn body(theme: &Theme, channel: components::Button, window: &mut Window, cx: &mut App) -> Vec<Div> {
+fn body(
+    theme: &Theme,
+    panel: PanelId,
+    channel: components::Button,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<Div> {
     // 推奨リリースはチャンネルにより異なる（切替時に即時反映、再確認不要）。
     let latest = updater::latest(cx);
     let u = updater::state(cx);
@@ -138,7 +160,7 @@ fn body(theme: &Theme, channel: components::Button, window: &mut Window, cx: &mu
                 i18n::t(cx, "update.install"),
                 Variant::Primary,
             )
-            .on_click(|_, _, cx| updater::install(cx)),
+            .on_click(move |_, window, cx| install(panel, window, cx)),
         ),
     };
     let date = release

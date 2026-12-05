@@ -35,6 +35,7 @@ impl Overlay {
         let mut surface = Surface::new(vr, key, size.x, pose)?;
         surface.set_sort(vr, WORLD_SORT);
         self.panels.push(Panel {
+            raised: 0,
             pose,
             size,
             resolution,
@@ -106,6 +107,17 @@ impl Overlay {
         } else {
             p.size.y = p.size.x * aspect;
         }
+    }
+
+    /// 解像度を変えずに、幅を `factor` 倍にする。高さは次の [`Overlay::set_content_resolution`] で縦横比に合わせる。
+    /// はめ込み画面は、高さを揃えるので変えない。
+    pub fn scale_width(&mut self, vr: &mut dyn VrBackend, id: PanelId, factor: f32) {
+        let p = &mut self.panels[id];
+        if factor == 1.0 || p.parent.is_some_and(|q| q.slot.is_some()) || p.surface.released() {
+            return;
+        }
+        p.size.x *= factor;
+        p.surface.set_width(vr, p.displayed_size().x);
     }
 
     /// 現在のアスペクト比のまま高さを `height`（m。等倍設計値で UI スケールと今いる空間の縮尺が適用される）に揃える。

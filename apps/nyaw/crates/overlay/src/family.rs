@@ -71,6 +71,8 @@ impl Overlay {
         if let Some(space) = space {
             self.set_space(vr, id, space, motion);
         }
+        // 付けたばかりの子は、ほかの兄弟より手前に出す。
+        layers::raise(&mut self.panels, &mut self.raises, id);
         if portal {
             self.start_portal(id);
             // 演出が無ければ現れ始めを待たず、すぐ装着音を鳴らさせる（[`Self::step_portals`]）。
@@ -290,7 +292,8 @@ impl Overlay {
             // 角を掴んで大きさを変えている間は、代わりの板の下端に付ける。
             let k = o.displayed_size().y / o.size.y;
             let height = self.stretched(owner).map_or(o.size.y, |s| s.y) * k;
-            let anchor = o.pose.position - up * (height / 2.0 - face_margin(o) * k);
+            let shift = self.stretch_shift(owner).y * k;
+            let anchor = o.pose.position + up * (shift - (height / 2.0 - face_margin(o) * k));
             let rotation = o.pose.orientation;
             let eye = self.hmd.position;
             // ドック子（ダッシュボードにはめた画面）のバーは頭からの距離でサイズ変更しない（1m 先でのサイズ固定。

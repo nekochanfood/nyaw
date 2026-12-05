@@ -336,3 +336,35 @@ fn launcher_lists_each_window_of_the_same_app(cx: &mut TestAppContext) {
         ]
     );
 }
+
+/// デスクトップで動いているアプリ（nyaw から起動してもデスクトップ側に開く）は、薄く表示して押せなくする。
+#[gpui::test]
+fn apps_running_on_the_desktop_cannot_be_launched(cx: &mut TestAppContext) {
+    let (list, cx) = cx.add_window_view(|_, cx| {
+        let mut list = Screen::new(2, Page::Launcher, WeakEntity::new_invalid(), cx);
+        (list.pending, list.apps_pending) = (None, false);
+        list.apps = ["Editor", "Paint"]
+            .map(|name| {
+                let app = InstalledApp {
+                    name: name.into(),
+                    id: name.into(),
+                    exe: None,
+                    icon: None,
+                };
+                (app, None)
+            })
+            .into();
+        list.outside = ["Paint".to_owned()].into();
+        list
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("dashboard-app-1").is_some());
+    // 押しても起動しない（起動すれば、存在しないアプリなので失敗を表示する）。
+    click(cx, "dashboard-app-1");
+    cx.run_until_parked();
+    list.read_with(cx, |l, _| assert_eq!(l.error, None));
+    assert!(cx.update(|_, cx| {
+        cx.try_global::<PanelControl>()
+            .is_none_or(|c| c.spawns.is_empty())
+    }));
+}
