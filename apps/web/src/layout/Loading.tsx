@@ -118,12 +118,20 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
           ghosts?.update(elapsed);
         },
       );
-      if (cancelled) ghosts?.destroy();
-      else ghosts?.finish();
       // 再生中にほかのページへ移って戻ったときは、丸がやり直しを待っている
       enterBubbles();
+      // 置き場所へ移したロゴが描かれるまでの 1 フレームは、ロゴが消える。移す間は、同じ位置の写しを読み込み画面に残し、
+      // 下で本物が描かれてから画面を消す。写しも、描かれてから本物と入れ替える
+      const cover = logo.node.cloneNode(true) as HTMLElement;
+      screen.append(cover);
+      await frames(2);
       if (!adoptIntroLogo(logo)) logo.destroy();
+      await frames(2);
+      // 写し（introGhosts.ts）は、画面を消すのと同じフレームで外す。先に外すと、見出しとボタンが消える
+      if (cancelled) ghosts?.destroy();
+      else ghosts?.finish();
       hide();
+      cover.remove();
       setIntro(false);
     };
 
@@ -140,6 +148,11 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   return <LoadingContext.Provider value={{ done, intro }}>{children}</LoadingContext.Provider>;
+}
+
+/** 画面を count 回更新するまで待つ */
+async function frames(count: number) {
+  for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
 }
 
 /**

@@ -101,7 +101,7 @@ jobs:
           cargo llvm-cov --locked -p vr --lib --no-fail-fast --no-report -- --ignored import || true
           xvfb-run -a cargo llvm-cov --locked -p vr --lib --no-fail-fast --no-report -- --ignored hidden_panel || true
           NYAW_X11_SERVER=xvfb cargo llvm-cov --locked -p desktop --test linux_capture --no-fail-fast --no-report -- --ignored --test-threads=1 x11_ || true
-          cargo llvm-cov --locked -p ui --test gpu --no-fail-fast --no-report -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo look look_toast nav_swipe novr_cursor panel_lod test_panels || true
+          cargo llvm-cov --locked -p ui --test gpu --no-fail-fast --no-report -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod test_panels || true
       # テストが失敗しても、実行できた範囲の結果を残す
       - name: Report
         if: ${{ !cancelled() }}
@@ -112,8 +112,10 @@ jobs:
           names=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[].name' | tr -d '\r')
           packages=()
           for name in $names; do packages+=(-p "$name"); done
-          cargo llvm-cov report "${packages[@]}" --lcov --output-path target/coverage/lcov.info
-          cargo llvm-cov report "${packages[@]}" --summary-only | tee target/coverage/summary.txt
+          # 検証用の画面（testing）とテストの支援コード（testkit、scenarios）は、集計の対象にしない。テストは実行する
+          ignore=(--ignore-filename-regex 'crates[\\/](testing|testkit|scenarios)[\\/]')
+          cargo llvm-cov report "${packages[@]}" "${ignore[@]}" --lcov --output-path target/coverage/lcov.info
+          cargo llvm-cov report "${packages[@]}" "${ignore[@]}" --summary-only | tee target/coverage/summary.txt
           # 対象が一部のパッケージに限られた結果を、全体の値として残さない
           if ! grep -qE 'crates[\\/]' target/coverage/summary.txt; then
             echo "::error::the report does not cover the workspace crates"
