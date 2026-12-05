@@ -37,7 +37,7 @@ type Channel = "stable" | "nightly";
 
 const linkClass = buttonClass({ variant: "text", size: "none", className: "text-sm" });
 
-/** 一つだけを選ぶ切り替え。選んでいるものを押しても外さない */
+/** 一つだけを選ぶ切り替え。選んでいるものを押しても外さない。選択を示す丸い地は、選んだ項目へ滑って移る。波紋は出さない */
 function Switch<T extends string>({
   label,
   value,
@@ -51,16 +51,26 @@ function Switch<T extends string>({
 }) {
   return (
     <ToggleGroup
+      data-no-ripple
       aria-label={label}
       value={[value]}
       onValueChange={([v]) => v && onChange(v as T)}
-      className="inline-flex rounded-full bg-control-on-background p-1"
+      className="relative inline-grid auto-cols-fr grid-flow-col rounded-full bg-control-on-background p-1"
     >
+      {/* 項目の幅はすべて同じなので、自分の幅の整数倍だけずらせば選んだ項目に重なる */}
+      <span
+        aria-hidden
+        className="absolute inset-y-1 left-1 rounded-full bg-card transition-transform duration-(--duration-slow) ease-in-out motion-reduce:transition-none"
+        style={{
+          width: `calc((100% - 0.5rem) / ${items.length})`,
+          transform: `translateX(${items.findIndex((item) => item.value === value) * 100}%)`,
+        }}
+      />
       {items.map((item) => (
         <Toggle
           key={item.value}
           value={item.value}
-          className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-full px-4 text-sm font-medium text-neutral-text-low transition-colors duration-(--duration-normal) hover:text-neutral-text data-pressed:bg-card data-pressed:text-neutral-text"
+          className="relative inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-full px-4 text-sm font-medium text-neutral-text-low transition-colors duration-(--duration-normal) hover:text-neutral-text data-pressed:text-neutral-text"
         >
           {item.label}
         </Toggle>
