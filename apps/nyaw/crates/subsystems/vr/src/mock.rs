@@ -56,6 +56,8 @@ pub struct MockBackend {
     pub app_input_blocked: bool,
     /// 自動起動（[`VrBackend::auto_launch`]）。`None` は切り替え不可のランタイム。
     pub auto_launch: Option<bool>,
+    /// 実行中のゲームのプロセス ID（[`VrBackend::scene_app`]）。
+    pub scene_app: Option<u32>,
     /// 両目に映る範囲（[`VrBackend::fov`]）。
     pub fov: Option<crate::Fov>,
     /// 取り込める外部の画像（[`VrBackend::import_formats`]）。`None` なら RGBA だけを受け付ける。
@@ -75,6 +77,10 @@ impl VrBackend for MockBackend {
 
     fn runtime(&self) -> Runtime {
         Runtime::OpenXr
+    }
+
+    fn scene_app(&mut self) -> Option<u32> {
+        self.scene_app
     }
 
     fn poll(&mut self) -> Frame {

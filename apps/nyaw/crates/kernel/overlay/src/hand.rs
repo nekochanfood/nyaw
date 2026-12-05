@@ -308,8 +308,30 @@ impl Overlay {
                 }
             }
         }
+        // キャプチャするパネルを押したまま、別のキャプチャするパネルを指しているか。取得元の面より手前か、取得元の面を
+        // 外れていれば、レーザーとカーソルはそちらに出す（入力は押したパネルへ送り続ける）。
+        let over = captured
+            .filter(|&(from, ..)| self.panels[from].capture)
+            .and_then(|(from, pos, t)| {
+                let (w, h) = self.panels[from].resolution;
+                let inside =
+                    pos.cmpge(Vec2::ZERO).all() && pos.cmple(Vec2::new(w as f32, h as f32)).all();
+                self.present
+                    .iter()
+                    .filter(|&&id| id != from)
+                    .filter_map(|&id| {
+                        let p = &self.panels[id];
+                        (p.capture && !p.closed && !p.hidden)
+                            .then(|| hit_test(p, &aim))
+                            .flatten()
+                            .map(|(pos, t)| (id, pos, t))
+                    })
+                    .min_by(|a, b| a.2.total_cmp(&b.2))
+                    .filter(|over| !inside || over.2 < t)
+            });
+        st.over = over.map(|(id, pos, _)| (id, pos));
         // 何も指していなければレーザーは出さない。
-        st.ray = hit.map(|(id, _, t)| Ray {
+        st.ray = over.or(hit).map(|(id, _, t)| Ray {
             hand: c.aim,
             aim,
             len: t,

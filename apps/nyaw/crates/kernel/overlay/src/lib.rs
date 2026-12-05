@@ -413,6 +413,8 @@ struct HandState {
     ray: Option<Ray>,
     /// プレス中のキャプチャを解除した状態（リリースまで）。
     free: bool,
+    /// キャプチャしたパネルを押したまま指している、別のキャプチャするパネル（[`Overlay::drag_over`]）。
+    over: Option<(PanelId, Vec2)>,
     /// プレス位置（ピクセル）とトラッキング空間での点。[`CLICK_SLOP`] を超過するかリリースするまで保持。
     press: Option<(Vec2, Vec3)>,
     /// ツールチップの配置方向（毎 tick 更新）。

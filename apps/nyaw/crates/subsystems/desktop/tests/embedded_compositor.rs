@@ -3,6 +3,9 @@
 //! ウィンドウを閉じると配信が終わること。ホストの表示サーバーは要らない。
 #![cfg(target_os = "linux")]
 
+#[path = "embedded_compositor/drag.rs"]
+mod drag;
+
 use std::{
     os::{fd::AsFd, unix::net::UnixStream},
     path::PathBuf,
@@ -1183,6 +1186,8 @@ fn an_app_window_is_streamed_and_operated() {
     assert!(app.events().iter().any(|e| e == "popup done"));
 
     // 閉じる: ウィンドウを閉じると配信が終わり、一覧から消える。
+    drag::between_windows(&display);
+
     drop(app);
     wait("the stream to close", Duration::from_secs(5), || {
         let update = stream.poll()?;

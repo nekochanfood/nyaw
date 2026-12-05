@@ -9,6 +9,7 @@ mod focus;
 mod keyboard;
 mod pipewire;
 mod portal;
+pub(super) mod text;
 mod wayland;
 mod wlr;
 mod x11;

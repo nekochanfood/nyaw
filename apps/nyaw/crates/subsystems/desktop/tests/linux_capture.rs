@@ -16,10 +16,11 @@ use x11rb::{
     protocol::{
         Event,
         xproto::{
-            ChangeWindowAttributesAux, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask,
-            InputFocus, Rectangle, WindowClass,
+            AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, CreateGCAux, CreateWindowAux,
+            EventMask, InputFocus, PropMode, Rectangle, WindowClass,
         },
     },
+    wrapper::ConnectionExt as _,
 };
 
 fn until<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) -> T {
@@ -434,6 +435,71 @@ fn x11_types_keys_and_text_into_the_focused_window() {
     let got = events(8);
     assert_eq!(typed(&conn, &got), [u32::from(b'H'), 0xe9, 0x0100_8a9e]);
     assert!(keyboard.settings().error.is_none());
+}
+
+/// X11: ゲームへの貼り付けは、文字をクリップボードに置き、指定したプロセスのウィンドウにフォーカスして Ctrl+V を送る。
+#[test]
+#[ignore = "starts a rootful Xwayland on the desktop"]
+fn x11_pastes_into_the_window_of_a_process() {
+    let display = ":59";
+    let _server = Server::start(display);
+    let (conn, screen) = until("the X server", Duration::from_secs(10), || {
+        x11rb::connect(Some(display)).ok()
+    });
+    // SAFETY: このテストは単独で実行する（--test-threads=1）。
+    unsafe {
+        std::env::set_var("DISPLAY", display);
+        std::env::set_var("NYAW_CAPTURE", "x11");
+        std::env::remove_var("WAYLAND_DISPLAY");
+    }
+    let root = conn.setup().roots[screen].root;
+    let window = conn.generate_id().unwrap();
+    conn.create_window(
+        x11rb::COPY_DEPTH_FROM_PARENT,
+        window,
+        root,
+        0,
+        0,
+        100,
+        80,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        x11rb::COPY_FROM_PARENT,
+        &CreateWindowAux::new().event_mask(EventMask::KEY_PRESS | EventMask::KEY_RELEASE),
+    )
+    .unwrap();
+    let pid = conn
+        .intern_atom(false, b"_NET_WM_PID")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    conn.change_property32(
+        PropMode::REPLACE,
+        window,
+        pid,
+        AtomEnum::CARDINAL,
+        &[std::process::id()],
+    )
+    .unwrap();
+    conn.map_window(window).unwrap();
+    conn.get_input_focus().unwrap().reply().unwrap();
+
+    let stream = Stream::start(sources().remove(0)).unwrap();
+    stream.paste_into(std::process::id(), "pasted 語");
+    let mut got = Vec::new();
+    until("Ctrl+V", Duration::from_secs(5), || {
+        while let Some(e) = conn.poll_for_event().unwrap() {
+            if matches!(e, Event::KeyPress(_) | Event::KeyRelease(_)) {
+                got.push(e);
+            }
+        }
+        (got.len() >= 4).then_some(())
+    });
+    // Control_L と v
+    assert_eq!(typed(&conn, &got), [0xffe3, u32::from(b'v')]);
+    let mut clipboard = arboard::Clipboard::new().unwrap();
+    assert_eq!(clipboard.get_text().unwrap(), "pasted 語");
 }
 
 /// portal（KDE など）の一連の流れ: 保存した選択を消して確認画面を出させ、許可待ちが報告されることと、許可したら
