@@ -16,7 +16,15 @@ import { RELEASES_URL } from "@/links";
 import { pageTitle, seo } from "@/seo";
 import { ButtonAnchor } from "@/ui/Button";
 import { MenuPopup } from "@/ui/Popup";
-import { buttonClass, containerClass, cx, menuItemClass, textClass } from "@/ui/variants";
+import { ScrollFade } from "@/ui/ScrollFade";
+import {
+  buttonClass,
+  containerClass,
+  cx,
+  menuItemClass,
+  sectionBodyClass,
+  sectionHeadingClass,
+} from "@/ui/variants";
 
 export const Route = createFileRoute("/$locale/download")({
   head: ({ match }) => {
@@ -35,7 +43,7 @@ export const Route = createFileRoute("/$locale/download")({
 
 type Channel = "stable" | "nightly";
 
-const linkClass = buttonClass({ variant: "text", size: "none", className: "text-sm" });
+const linkClass = buttonClass({ variant: "text", size: "none", className: "text-base md:text-lg" });
 
 /** 一つだけを選ぶ切り替え。選んでいるものを押しても外さない。選択を示す丸い地は、選んだ項目へ滑って移る。波紋は出さない */
 function Switch<T extends string>({
@@ -70,7 +78,7 @@ function Switch<T extends string>({
         <Toggle
           key={item.value}
           value={item.value}
-          className="relative inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-full px-4 text-sm font-medium text-neutral-text-low transition-colors duration-(--duration-normal) hover:text-neutral-text data-pressed:text-neutral-text"
+          className="relative inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-base font-medium text-neutral-text-low transition-colors duration-(--duration-normal) hover:text-neutral-text data-pressed:text-neutral-text"
         >
           {item.label}
         </Toggle>
@@ -99,11 +107,11 @@ function LinuxMenu({ packages }: { packages: ReturnType<typeof linuxPackages> })
       <Menu.Trigger
         data-ripple
         aria-label={t("download_for", { os: OS_NAMES.linux })}
-        className={buttonClass({ variant: "solid", size: "md" })}
+        className={buttonClass({ variant: "solid", size: "xl" })}
       >
-        <LinuxLogo aria-hidden className="size-5" />
+        <LinuxLogo aria-hidden className="size-6" />
         Linux
-        <CaretDown aria-hidden className="size-3.5" />
+        <CaretDown aria-hidden className="size-4" />
       </Menu.Trigger>
       <MenuPopup open={open} align="center">
         {packages.map(({ name, asset }) => (
@@ -131,12 +139,12 @@ function ReleaseCard({ release, os, channel }: { release: Release; os: Os; chann
         key="windows"
         href={installer.url}
         variant="solid"
-        size="md"
+        size="xl"
         aria-label={t("download_for", { os: OS_NAMES.windows })}
       >
-        <WindowsLogo aria-hidden className="size-5" />
+        <WindowsLogo aria-hidden className="size-6" />
         Windows
-        <DownloadSimple aria-hidden className="size-4" />
+        <DownloadSimple aria-hidden className="size-5" />
       </ButtonAnchor>
     ),
     linux: packages.length > 0 && <LinuxMenu key="linux" packages={packages} />,
@@ -145,19 +153,19 @@ function ReleaseCard({ release, os, channel }: { release: Release; os: Os; chann
   const order: Os[] = os === "linux" ? ["linux", "windows"] : ["windows", "linux"];
   const missing = order.filter((o) => !buttons[o]);
   return (
-    <section className="flex flex-col items-center gap-6 self-stretch rounded-2xl bg-ctp-mantle p-6">
+    <section className="flex flex-col items-center gap-6 self-stretch rounded-2xl bg-card p-6 md:p-8">
       <div className="flex flex-wrap items-baseline justify-center gap-x-4 gap-y-1">
-        <h2 className="font-mono text-xl font-bold">{release.tag}</h2>
-        <p className="text-sm text-neutral-text-low">{t("released", { date })}</p>
+        <h2 className="font-mono text-2xl font-bold md:text-3xl">{release.tag}</h2>
+        <p className={sectionBodyClass}>{t("released", { date })}</p>
         {/* 変更履歴は GitHub のリリースのページに載せ、このサイトには置かない */}
         <External href={release.url}>{t("changelog")}</External>
       </div>
-      {channel === "nightly" && <p className={textClass("muted")}>{t("nightly_note")}</p>}
+      {channel === "nightly" && <p className={sectionBodyClass}>{t("nightly_note")}</p>}
       {missing.length < order.length && (
         <div className="flex flex-wrap justify-center gap-3">{order.map((o) => buttons[o])}</div>
       )}
       {missing.map((o) => (
-        <p key={o} className={textClass("muted")}>
+        <p key={o} className={sectionBodyClass}>
           {t("no_package", { os: OS_NAMES[o] })}
         </p>
       ))}
@@ -173,42 +181,45 @@ function Download() {
   const [channel, setChannel] = useState<Channel>("stable");
   const release = data.releases?.[channel];
   return (
-    <div
-      className={cx(
-        containerClass,
-        "mx-auto flex max-w-3xl flex-col items-center gap-8 py-16 text-center",
-      )}
-    >
-      <div className="flex flex-col items-center gap-3">
-        <h1 className={textClass("section")}>{translate(locale, "meta", "download_title")}</h1>
-        <p className={textClass("muted", "text-base")}>{t("lead")}</p>
+    <>
+      <ScrollFade />
+      <div
+        className={cx(
+          containerClass,
+          "mx-auto flex max-w-3xl flex-col items-center gap-8 py-16 text-center",
+        )}
+      >
+        <div className="flex flex-col items-center gap-3">
+          <h1 className={sectionHeadingClass}>{translate(locale, "meta", "download_title")}</h1>
+          <p className={sectionBodyClass}>{t("lead")}</p>
+        </div>
+        <div>
+          <Switch
+            label={t("channel")}
+            value={channel}
+            onChange={setChannel}
+            items={[
+              { value: "stable", label: t("stable") },
+              { value: "nightly", label: t("nightly") },
+            ]}
+          />
+        </div>
+        {release ? (
+          <ReleaseCard release={release} os={data.os} channel={channel} />
+        ) : (
+          <p className={sectionBodyClass}>{t("unavailable")}</p>
+        )}
+        <div className="flex flex-wrap items-baseline justify-center gap-x-6 gap-y-2">
+          <Link
+            to="/$locale/docs/$"
+            params={{ locale, _splat: "installation" }}
+            className={linkClass}
+          >
+            {t("install_guide")}
+          </Link>
+          <External href={RELEASES_URL}>{t("all_releases")}</External>
+        </div>
       </div>
-      <div>
-        <Switch
-          label={t("channel")}
-          value={channel}
-          onChange={setChannel}
-          items={[
-            { value: "stable", label: t("stable") },
-            { value: "nightly", label: t("nightly") },
-          ]}
-        />
-      </div>
-      {release ? (
-        <ReleaseCard release={release} os={data.os} channel={channel} />
-      ) : (
-        <p className={textClass("muted")}>{t("unavailable")}</p>
-      )}
-      <div className="flex flex-wrap items-baseline justify-center gap-x-6 gap-y-2">
-        <Link
-          to="/$locale/docs/$"
-          params={{ locale, _splat: "installation" }}
-          className={linkClass}
-        >
-          {t("install_guide")}
-        </Link>
-        <External href={RELEASES_URL}>{t("all_releases")}</External>
-      </div>
-    </div>
+    </>
   );
 }
