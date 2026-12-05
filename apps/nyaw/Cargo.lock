@@ -6410,6 +6410,7 @@ dependencies = [
  "png 0.18.1",
  "preferences",
  "profiler",
+ "serde",
  "settings",
  "setup",
  "testing",

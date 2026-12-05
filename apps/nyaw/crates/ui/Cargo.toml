@@ -29,12 +29,14 @@ wrist.workspace = true
 setup.workspace = true
 dashboard.workspace = true
 toast.workspace = true
-# ウェブサイト用のキャプチャ（tests/gpu/site.rs）が PNG で書き出し、練習用のウィンドウのタイトルを差し替える
+# 撮影（tests/gpu/shoot）: 台本（apps/web/shots/*.toml）を読み、絵を PNG で書き出し、文言の差し替えと時計を止めるのに使う
 png = "0.18"
+toml = "0.9"
+serde = { version = "1", features = ["derive"] }
 i18n = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(windows)'.dev-dependencies]
-# ウェブサイト用のキャプチャがパネルを高い密度で描画する（tests/gpu/site.rs）
+# 撮影がパネルを高い密度で描画する（tests/gpu/shoot）
 gpui_windows = { workspace = true, features = ["test-support"] }
 
 # 実プラットフォーム + GPU を使用する E2E テスト（tests/gpu）。GUI はメインスレッド上で動作するため独自の main を持つ。
