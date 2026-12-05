@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { gotoStill, watchErrors } from "./helpers";
+import { gotoStill, waitForShown, watchErrors } from "./helpers";
 
 test("テーマの切り替えを保存し、読み込み直しても保つ", async ({ page }) => {
   const assertNoErrors = watchErrors(page);
@@ -51,6 +51,7 @@ test("ヘッダーかメニューと、フッターから、サポートのペ�
   const nav = isMobile ? page.getByRole("dialog") : page.getByRole("banner");
   await nav.getByRole("link", { name: "Support" }).click();
   await expect(page).toHaveURL(/\/en\/support$/);
+  await waitForShown(page, "/support");
   await gotoStill(page, "/en");
   await page.getByRole("contentinfo").getByRole("link", { name: "Support" }).click();
   await expect(page).toHaveURL(/\/en\/support$/);
@@ -76,6 +77,7 @@ test("ヘッダーは、開いているページと、その上位のページ�
   await expect.poll(dotted).toBe(null);
   await nav.getByRole("link", { name: "Download" }).click();
   await expect.poll(dotted).toBe("Download");
+  await waitForShown(page, "/download");
   // ドキュメントの配下のページ
   await gotoStill(page, "/en/docs/installation");
   await expect.poll(dotted).toBe("Docs");
