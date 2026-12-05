@@ -3,6 +3,7 @@ name: nyaw CI
 on:
   # アプリに関係する変更があるときだけ各ジョブを実行する（changes ジョブが判定する）
   push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   # release.yml が公開の前に呼び出す
@@ -54,16 +55,12 @@ jobs:
   changes:
     uses: ./.github/workflows/changes.yml
 
-  # fmt と test は push で実行する。PR では、push の実行が検査しない内容（フォークの PR、base との
-  # マージで変わる PR）の場合にだけ実行する（changes.yml の tested-by-push）。ドラフトの PR では実行しない
+  # 以下の各ジョブは、ドラフトでない PR の更新と main への push で実行する
   fmt:
     needs: changes
     # 停止した場合に、既定の 6 時間を待たずに失敗にする（以下の各ジョブも同じ）
     timeout-minutes: 10
-    if: >-
-      needs.changes.outputs.nyaw == 'true' &&
-      (github.event_name != 'pull_request' ||
-      (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true'))
+    if: needs.changes.outputs.nyaw == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -77,13 +74,12 @@ jobs:
         # コードフォーマットの検証
       - run: cargo fmt --all --check
 
-  # Clippy による静的解析。PR 作成・更新時および main への push 時のみ実行
+  # Clippy による静的解析
   # OS ごとの実装（#[cfg] で分岐するコード）はその OS でしかコンパイルされないため、Windows と Linux の両方で実行する
   clippy:
-    # ドラフト状態の PR では実行をスキップ（ready_for_review 時に自動実行）
     needs: changes
     timeout-minutes: 45
-    if: needs.changes.outputs.nyaw == 'true' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.ref == 'refs/heads/main')
+    if: needs.changes.outputs.nyaw == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     strategy:
       # 片方の OS が失敗しても、もう片方の結果は出す
       fail-fast: false
@@ -115,10 +111,7 @@ jobs:
   studio:
     needs: changes
     timeout-minutes: 20
-    if: >-
-      needs.changes.outputs.nyaw == 'true' &&
-      (github.event_name != 'pull_request' ||
-      (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true'))
+    if: needs.changes.outputs.nyaw == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     env:
       CARGO_LLVM_COV_VERSION: 0.9.2
@@ -155,8 +148,7 @@ jobs:
     timeout-minutes: 60
     if: >-
       inputs.release || (needs.changes.outputs.nyaw == 'true' &&
-      (github.event_name != 'pull_request' ||
-      (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true')))
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft))
     strategy:
       fail-fast: false
       matrix:
