@@ -520,6 +520,9 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
                         locked.destroy();
                         relative.destroy();
                     }
+                    // 解除がコンポジタに届いてから記録する。
+                    queue.roundtrip(&mut state).unwrap();
+                    state.log("unlocked");
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => return,
@@ -553,6 +556,15 @@ fn wait<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) -> T
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// `from` 番目より後に受け取った移動量。
+fn relatives(app: &App, from: usize) -> Vec<String> {
+    let events = app.events().split_off(from);
+    events
+        .into_iter()
+        .filter(|e| e.starts_with("relative"))
+        .collect()
 }
 
 /// このテストのアプリのウィンドウ（取得元の一覧から）。
@@ -709,7 +721,27 @@ fn windows_are_managed_like_a_desktop() {
     point(0.5, 0.25);
     app.saw(seen, "locked");
     app.saw(seen, "relative 240 0");
-    app.ask(Ask::Unlock);
+    let unlock = || {
+        let seen = app.events().len();
+        app.ask(Ask::Unlock);
+        app.saw(seen, "unlocked");
+    };
+    let lock = || {
+        let seen = app.events().len();
+        app.ask(Ask::Lock);
+        app.saw(seen, "locked");
+    };
+    unlock();
+    // 面を離れずに固定をやめて動かした後は、固定し直しても差を送らない（ドラッグの間だけ固定するアプリ）。
+    let seen = app.events().len();
+    point(0.75, 0.5);
+    app.saw(seen, "motion 480 200");
+    let seen = app.events().len();
+    lock();
+    point(0.5, 0.5);
+    app.saw(seen, "relative -160 0");
+    assert_eq!(relatives(&app, seen), ["relative -160 0"]);
+    unlock();
 
     // 最小化: アプリが頼むと配信が最小化を伝えて止まる（nyaw がパネルをしまう）。配信を始め直すと、アプリに
     // configure を送り直して戻す（Qt は、送り直すまで描画を止める）。

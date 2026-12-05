@@ -25,7 +25,14 @@ pub(super) struct Positions {
     /// 今のポインタの位置。
     current: Option<Current>,
     /// 固定している面ごとの、移動量で最後に伝えた位置。
-    locked: Vec<(WlSurface, Point<f64, Logical>)>,
+    locked: Vec<Told>,
+}
+
+struct Told {
+    surface: WlSurface,
+    at: Point<f64, Logical>,
+    /// 記録の後で、ポインタが面を離れた。
+    left: bool,
 }
 
 impl State {
@@ -48,6 +55,7 @@ impl State {
             self.remember_locked();
         } else {
             pointer.motion(self, focus.clone(), motion);
+            self.forget_locked();
             // ここで固定を有効にしたときは、差を送り済み。
             if self.activate_constraint() {
                 return;
@@ -91,8 +99,24 @@ impl State {
         };
         self.positions
             .locked
-            .retain(|(s, _)| s.alive() && *s != surface);
-        self.positions.locked.push((surface, at));
+            .retain(|t| t.surface.alive() && t.surface != surface);
+        self.positions.locked.push(Told {
+            surface,
+            at,
+            left: false,
+        });
+    }
+
+    /// 位置を送った後に、使えなくなった記録を捨てる。面を離れずに固定をやめたアプリは、送った位置を使うので、記録との
+    /// 差を送らない。面を離れたアプリは固定の間のカーソルを残していることがあるので、記録を残す（osu!lazer）。
+    fn forget_locked(&mut self) {
+        let focus = self.pointer.current_focus();
+        self.positions.locked.retain_mut(|t| {
+            if focus.as_ref() != Some(&t.surface) {
+                t.left = true;
+            }
+            t.left
+        });
     }
 
     /// ポインタのある面が固定か閉じ込めを頼んでいれば、有効にする。固定を有効にしたら `true`。閉じ込めは、nyaw の
@@ -117,8 +141,8 @@ impl State {
             .positions
             .locked
             .iter()
-            .find(|(s, _)| *s == surface)
-            .map(|(_, at)| *at);
+            .find(|t| t.surface == surface)
+            .map(|t| t.at);
         self.remember_locked();
         if let Some(previous) = previous {
             self.send_delta(Some((surface, origin)), at - previous);
