@@ -1,11 +1,9 @@
-import {
-  CaretLeftIcon,
-  CaretRightIcon,
-  CodeIcon,
-  DesktopIcon,
-  StarIcon,
-  WatchIcon,
-} from "@phosphor-icons/react";
+import { CaretLeftIcon } from "@phosphor-icons/react/dist/csr/CaretLeft";
+import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { CodeIcon } from "@phosphor-icons/react/dist/csr/Code";
+import { DesktopIcon } from "@phosphor-icons/react/dist/csr/Desktop";
+import { StarIcon } from "@phosphor-icons/react/dist/csr/Star";
+import { WatchIcon } from "@phosphor-icons/react/dist/csr/Watch";
 import { animate, utils } from "animejs";
 import useEmblaCarousel from "embla-carousel-react";
 import { WheelGesturesPlugin } from "embla-carousel-wheel-gestures";

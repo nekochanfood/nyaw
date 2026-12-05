@@ -1,7 +1,17 @@
-import { ArrowDownIcon, HandshakeIcon, HeartIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon } from "@phosphor-icons/react/dist/csr/ArrowDown";
+import { HandshakeIcon } from "@phosphor-icons/react/dist/csr/Handshake";
+import { HeartIcon } from "@phosphor-icons/react/dist/csr/Heart";
 import { createFileRoute } from "@tanstack/react-router";
 import { animate } from "animejs";
-import { Fragment, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  startTransition,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { DashboardStage } from "@/features/DashboardStage";
 import { Highlights } from "@/features/Highlights";
@@ -39,10 +49,16 @@ const RISE_MS = 600;
  */
 function FeaturesPage() {
   const t = useT("features");
-  const locale = useLocale();
   // ランディングページからの受け渡し。描き直しても同じものを使う
   const [handoff] = useState(peekHandoff);
   useLayoutEffect(clearHandoff, []);
+  // ランディングページから移ってきたときは、最初の画面の下の説明を、舞台が動き出してから途切れ途切れに描く（同じ
+  // フレームで描くと、カードが動き出す所で止まる）。説明は画面の外にあり、ページは最初の画面と下の帯だけで画面より
+  // 高いので、後から描いても見た目は変わらない。直接開いたときは、サーバーが描いたものをそのまま使う
+  const [details, setDetails] = useState(handoff === null);
+  useEffect(() => {
+    if (!details) startTransition(() => setDetails(true));
+  }, [details]);
   const bottom = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = bottom.current;
@@ -102,49 +118,60 @@ function FeaturesPage() {
         id="details"
         className="flex scroll-mt-(--frame-top) flex-col gap-24 px-(--corner-margin-x) py-24 md:gap-32 md:py-32"
       >
-        <Highlights />
-        <Statement
-          id="mission"
-          label={t("mission_label")}
-          heading={t("mission_heading")}
-          body={t("mission_body")}
-          aside={
-            <HandshakeIcon
-              aria-hidden
-              weight="fill"
-              viewBox="0 48 256 176"
-              className={cx(decorIconClass, "aspect-16/11")}
-            />
-          }
-        />
-        <Statement
-          id="vision"
-          label={t("vision_label")}
-          heading={t("vision_heading")}
-          body={t("vision_body")}
-          // 動く OS のロゴ
-          aside={<Platforms label={t("platforms")} />}
-        />
-        <Statement
-          id="support"
-          label={t("support_label")}
-          heading={t("support_heading")}
-          body={t("support_body")}
-          aside={
-            <HeartIcon
-              aria-hidden
-              weight="fill"
-              viewBox="16 40 224 192"
-              className={cx(decorIconClass, "aspect-7/6")}
-            />
-          }
-          action={
-            <ButtonLink to="/$locale/support" params={{ locale }} variant="card" size="xl">
-              {t("support_more")}
-            </ButtonLink>
-          }
-        />
+        {details && <Details />}
       </div>
+    </>
+  );
+}
+
+/** 最初の画面の下の説明: 特徴のカルーセルと、信条の段落 */
+function Details() {
+  const t = useT("features");
+  const locale = useLocale();
+  return (
+    <>
+      <Highlights />
+      <Statement
+        id="mission"
+        label={t("mission_label")}
+        heading={t("mission_heading")}
+        body={t("mission_body")}
+        aside={
+          <HandshakeIcon
+            aria-hidden
+            weight="fill"
+            viewBox="0 48 256 176"
+            className={cx(decorIconClass, "aspect-16/11")}
+          />
+        }
+      />
+      <Statement
+        id="vision"
+        label={t("vision_label")}
+        heading={t("vision_heading")}
+        body={t("vision_body")}
+        // 動く OS のロゴ
+        aside={<Platforms label={t("platforms")} />}
+      />
+      <Statement
+        id="support"
+        label={t("support_label")}
+        heading={t("support_heading")}
+        body={t("support_body")}
+        aside={
+          <HeartIcon
+            aria-hidden
+            weight="fill"
+            viewBox="16 40 224 192"
+            className={cx(decorIconClass, "aspect-7/6")}
+          />
+        }
+        action={
+          <ButtonLink to="/$locale/support" params={{ locale }} variant="card" size="xl">
+            {t("support_more")}
+          </ButtonLink>
+        }
+      />
     </>
   );
 }

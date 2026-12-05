@@ -7,9 +7,17 @@ export type Duration = "fast" | "quick" | "normal" | "slow";
  * 連動する動き）の時間は、それぞれの動きが持つ。
  */
 export function duration(name: Duration) {
-  const value = getComputedStyle(document.documentElement).getPropertyValue(`--duration-${name}`);
-  return toMs(value);
+  // トークンは :root に 1 度だけ決まり、変わらないので、読めた値を覚えておく。毎回読むと、描き直しを待つスタイルを
+  // その場で計算させて、動きの途中のフレームが遅れる。読めない（スタイルシートがまだない）うちは覚えない
+  let ms = read.get(name);
+  if (ms === undefined) {
+    ms = toMs(getComputedStyle(document.documentElement).getPropertyValue(`--duration-${name}`));
+    if (ms > 0) read.set(name, ms);
+  }
+  return ms;
 }
+
+const read = new Map<Duration, number>();
 
 /**
  * CSS の時間の値（`200ms`、`.2s`）を ms にする。読めない値は 0。本番のビルドは CSS を圧縮して `200ms` を `.2s` に
