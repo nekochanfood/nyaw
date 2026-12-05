@@ -10,3 +10,8 @@ cargo:
 allowBuilds:
   esbuild: true
   workerd: true
+
+# 間接の依存の脆弱性を避けるための版の指定。依存元が修正版を指定したら削除する
+overrides:
+  # GHSA-37g9-w4hg-h9qr（miniflare と @cloudflare/vite-plugin が古い版を固定している）
+  'ws@>=8.0.0 <8.23.0': ^8.23.0
