@@ -141,7 +141,11 @@ impl Overlay {
                     facing(at, frame.hmd.position, frame.hmd.panel_up())
                         .unwrap_or(reference.orientation),
                 ) * pivot;
-                // はめられる画面は、はまる所との間に磁石が効く（引っこ抜く・吸い付く）。
+                // はめられる画面は、はまる所との間に磁石が効く（引っこ抜く・吸い付く）。はめる場所は掴んだ後に出る
+                // こともある（掴んだままダッシュボードを開く）ので、磁石が無い間は毎 tick 作り直す。
+                if st.direct && st.magnet.is_none() {
+                    st.magnet = Magnet::grab(&self.panels, &self.present, self.dock_slot, id);
+                }
                 let slot = st
                     .magnet
                     .map(|m| m.slot(&self.panels, &self.present, scale, id));
@@ -380,8 +384,9 @@ impl Overlay {
             st.surface = None;
             st.before = (self.panels[id].size, self.panels[id].grab_anchor);
             // はめられる画面そのものを掴んだら、磁石で引っこ抜く・はめる（バーを掴めばダッシュボードごと動く）。
-            st.magnet = Magnet::grab(&self.panels, &self.present, self.dock_slot, id)
-                .filter(|_| id == grabbed);
+            st.direct = id == grabbed;
+            st.magnet =
+                Magnet::grab(&self.panels, &self.present, self.dock_slot, id).filter(|_| st.direct);
             st.hover = None;
             st.select = false;
             return;
