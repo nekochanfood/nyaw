@@ -39,14 +39,15 @@ const outCubic = (x: number) => 1 - (1 - x) ** 3;
 const enterScale = (e: number) => 0.75 + 0.25 * e;
 /*
   移ってきたパネルの縦の動き: カードからパネルになり始めは高さをほぼ保ち（DIP_MM だけ沈む）、途中から、はまる所の
-  LIFT_MM 上まで RISE_MS かけて滑らかに上がる（ease-in-out）。頂からはばねで引かれるように落ちて吸い付き、勢いで少し
+  LIFT_MM 上まで RISE_MS かけて滑らかに上がる（ease-in-out）。頂に HANG_MS とどまり、ばねで引かれるように落ちて吸い付き、勢いで少し
   行き過ぎて（バーも押し下げて）から揺れ戻って収まる
 */
 const DIP_MM = 20;
 const LIFT_MM = 120;
 const RISE_MS = 650;
+const HANG_MS = 150;
 const rising = cubicBezier(0.76, 0, 0.24, 1);
-const magnet = spring({ bounce: 0.4, duration: 380 });
+const magnet = spring({ bounce: 0.4, duration: 280 });
 /** 落ち始めてから、はまる所に初めて届くまで（ms）。ばねの動きから読む */
 const REACH_MS = (() => {
   for (let ms = 0; ms < magnet.settlingDuration; ms += 5) {
@@ -71,7 +72,7 @@ const stripMs = (plate: Plate) => ((plate.strip?.frames ?? 1) - 1) * (1000 / STR
 function timeline(scene: Scene, handoff: boolean, enter: number) {
   if (handoff) {
     const rise = MORPH_MS * 0.5;
-    const docked = rise + RISE_MS + REACH_MS;
+    const docked = rise + RISE_MS + HANG_MS + REACH_MS;
     const nav = docked + 250;
     return {
       bar: rise - 150,
@@ -80,7 +81,7 @@ function timeline(scene: Scene, handoff: boolean, enter: number) {
       rise,
       docked,
       nav,
-      end: Math.max(nav + stripMs(scene.nav), rise + RISE_MS + magnet.settlingDuration),
+      end: Math.max(nav + stripMs(scene.nav), rise + RISE_MS + HANG_MS + magnet.settlingDuration),
     };
   }
   const chip = stripMs(scene.bar) + 200;
@@ -186,10 +187,10 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
       // 移ってきたときは、横と奥行きはパネルになる間に動き、縦は上の段取り（DIP_MM の説明）で動く
       const moved = new Vector3().lerpVectors(start, final, t);
       const rise = rising(since(tl.rise, RISE_MS));
-      const drop = dropping(elapsed - tl.rise - RISE_MS);
+      const drop = dropping(elapsed - tl.rise - RISE_MS - HANG_MS);
       const peak = final.y + LIFT_MM;
       moved.y =
-        elapsed < tl.rise + RISE_MS
+        elapsed < tl.rise + RISE_MS + HANG_MS
           ? lerp(start.y - DIP_MM * Math.sin(Math.PI * t), peak, rise)
           : lerp(peak, final.y, drop);
       // はまる所を行き過ぎた分だけ、バーも押し下げる（ナビゲーションバーはパネルに付いて動く）
@@ -300,11 +301,13 @@ function show(
 }
 
 /**
- * 平行投影のカメラを、パネルの正面（頭と同じ向き）に置き、パネルの上端からバーの下端までが舞台（width × height px）に
+ * 平行投影のカメラを、パネルの正面（頭と同じ向き）に置き、パネルの上端の LIFT_MM 上からバーの下端までが舞台（width × height px）に
  * 大きく収まる範囲を写す。1px あたりの長さ（mm）を返す
  */
 function aim(camera: OrthographicCamera, { panel, bar }: Scene, width: number, height: number) {
-  const top = panel.position[1] + panel.height / 2;
+  // ランディングページから移ってきたパネルが、はまる前に上がる所（LIFT_MM）まで舞台に収める。どちらから開いても同じ
+  // 構図にする
+  const top = panel.position[1] + panel.height / 2 + LIFT_MM;
   const bottom = bar.position[1] - bar.height / 2;
   const aspect = width / height;
   const half = Math.max((top - bottom) / 2 / FIT.y, panel.width / 2 / FIT.x / aspect);
