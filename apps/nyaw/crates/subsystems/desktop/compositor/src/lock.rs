@@ -44,13 +44,23 @@ impl State {
         delta: Point<f64, Logical>,
     ) {
         let pointer = self.pointer.clone();
-        self.positions.current = focus
-            .as_ref()
+        // ボタンを押している間、smithay はフォーカスを押した面に保つ。
+        let held = pointer.grab_start_data().and_then(|g| g.focus);
+        // 固定は、固定した面にポインタがあるか、その面で押している間は続く（面を移ると smithay が解除する）。
+        let locked = pointer.current_focus().is_some_and(|s| {
+            let on = |f: &Option<(WlSurface, _)>| f.as_ref().is_some_and(|(f, _)| *f == s);
+            (on(&focus) || on(&held)) && self.locked(&s)
+        });
+        if !locked {
+            pointer.motion(self, focus.clone(), motion);
+        }
+        // 位置は、受け取っている面の座標で覚える（指している面とは限らない）。
+        let receiver = pointer.current_focus();
+        self.positions.current = [&focus, &held]
+            .into_iter()
+            .flatten()
+            .find(|(s, _)| receiver.as_ref() == Some(s))
             .map(|(surface, origin)| (surface.clone(), *origin, motion.location - *origin));
-        // 固定は、固定した面にポインタがある間だけ続く（面を移ると smithay が解除する）。
-        let locked = focus
-            .as_ref()
-            .is_some_and(|(s, _)| pointer.current_focus().as_ref() == Some(s) && self.locked(s));
         let mut delta = delta;
         if locked {
             // ウィンドウの大きさが変わっても、アプリに伝えた位置との差を送る。
@@ -61,7 +71,6 @@ impl State {
             }
             self.remember_locked();
         } else {
-            pointer.motion(self, focus.clone(), motion);
             self.forget_locked();
             // ここで固定を有効にしたときは、差を送り済み。
             if self.activate_constraint() {

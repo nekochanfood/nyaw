@@ -759,6 +759,31 @@ fn windows_are_managed_like_a_desktop() {
     let seen = app.events().len();
     point(0.5, 0.5);
     app.saw(seen, "relative -320 -200");
+    // ボタンを押している間は、面の外を指しても固定を続け、位置は送らない。
+    let button = |phase, x| {
+        stream
+            .touch(Touch {
+                id: 0,
+                phase,
+                x,
+                y: 0.5,
+            })
+            .unwrap();
+    };
+    let seen = app.events().len();
+    button(TouchPhase::Down, 0.5);
+    app.saw(seen, "press");
+    point(1.5, 0.5);
+    app.saw(seen, "relative 640 0");
+    assert!(
+        !app.events()[seen..]
+            .iter()
+            .any(|e| e.starts_with("motion") || e == "leave")
+    );
+    let seen = app.events().len();
+    point(0.5, 0.5);
+    app.saw(seen, "relative -640 0");
+    button(TouchPhase::Up, 0.5);
     unlock();
 
     // 最小化: アプリが頼むと配信が最小化を伝えて止まる（nyaw がパネルをしまう）。配信を始め直すと、アプリに
