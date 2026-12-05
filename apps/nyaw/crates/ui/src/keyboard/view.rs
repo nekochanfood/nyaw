@@ -971,6 +971,9 @@ mod tests {
         cx.run_until_parked();
         let a = cx.debug_bounds("key-AC01").unwrap();
         let s = cx.debug_bounds("key-AC02").unwrap();
+        // 開いた直後のポインタ（左上）が指すボタンの要求を捨て、最短間隔を過ぎさせる。残すと、実行の速さで数が変わる。
+        cx.update(|window, cx| design::cue::take(window, cx));
+        design::drive::advance(Duration::from_millis(100));
         let mut hovers = |at| {
             cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
             design::drive::advance(Duration::from_millis(100));
