@@ -192,7 +192,9 @@ jobs:
           NYAW_GPU_JOBS: 4
         run: |
           cargo test --locked -p vr --lib -- --ignored import
-          cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod test_panels tutorial
+          cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod test_panels
+          # tutorial は決まった時間を待って操作するため、他のケースの負荷がかからないように単独で実行する
+          NYAW_GPU_JOBS=1 cargo test --locked -p ui --test gpu -- --ignored tutorial
         shell: bash
       # novr の GPU 描画（minifb のウィンドウが要る）を、Xvfb と lavapipe で確かめる（Linux のみ）。上のテストが失敗しても実行する
       - name: Test novr GPU
