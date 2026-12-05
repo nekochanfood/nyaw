@@ -70,18 +70,18 @@ export function Highlights() {
             aria-label={t("highlights_prev")}
             disabled={!edges.prev}
             onClick={prev}
-            className={buttonClass({ variant: "card" })}
+            className={buttonClass({ variant: "card", size: "iconXl" })}
           >
-            <CaretLeftIcon className="size-5" weight="bold" />
+            <CaretLeftIcon className="size-5 md:size-6" weight="bold" />
           </button>
           <button
             type="button"
             aria-label={t("highlights_next")}
             disabled={!edges.next}
             onClick={next}
-            className={buttonClass({ variant: "card" })}
+            className={buttonClass({ variant: "card", size: "iconXl" })}
           >
-            <CaretRightIcon className="size-5" weight="bold" />
+            <CaretRightIcon className="size-5 md:size-6" weight="bold" />
           </button>
         </div>
       </div>
