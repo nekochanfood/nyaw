@@ -1,9 +1,9 @@
 import { useRouterState } from "@tanstack/react-router";
-import { type CSSProperties, type Ref, useLayoutEffect, useRef } from "react";
+import { type CSSProperties, type Ref, type RefObject, useLayoutEffect, useRef } from "react";
 
 import { BUBBLES, CENTER, fromCenter, INTRO_ORDER } from "@/bubbles/circles";
 import { useBubbleInteraction } from "@/bubbles/interaction";
-import { resetBubbles } from "@/bubbles/intro";
+import { leaveBubbles } from "@/bubbles/intro";
 import { cx } from "@/ui/variants";
 
 // 灰色を 2 段階の濃さで透かす。ライトのカードの上では、ロゴの地の円（Latte の Crust と Mantle）とほぼ同じ色になる
@@ -13,10 +13,25 @@ const TONES = { strong: 20, soft: 10 } as const;
 export const useBubblesPage = () =>
   useRouterState({ select: (s) => s.matches.some((m) => m.routeId === "/$locale/") });
 
-/** 丸を並べて描くだけの部品。親いっぱいに広がる。並べ方と動かし方は bubbles.css */
-function BubbleField({ ref, masked }: { ref?: Ref<HTMLDivElement>; masked?: boolean }) {
+/**
+ * 丸を並べて描くだけの部品。親いっぱいに広がる。並べ方と動かし方は bubbles.css。`settled` は、イントロを済ませた並びで
+ * 置く（ページの丸のイントロの状態に従わない）
+ */
+export function BubbleField({
+  ref,
+  masked,
+  settled,
+}: {
+  ref?: Ref<HTMLDivElement>;
+  masked?: boolean;
+  settled?: boolean;
+}) {
   return (
-    <div ref={ref} aria-hidden className={cx("bubbles", masked && "brand-mask")}>
+    <div
+      ref={ref}
+      aria-hidden
+      className={cx("bubbles", masked && "brand-mask", settled && "bubbles-settled")}
+    >
       <div className="bubble-layer absolute inset-0">
         {BUBBLES.map((bubble, i) => {
           const [x, y, r, tone, inPortrait] = bubble;
@@ -58,17 +73,23 @@ function BubbleField({ ref, masked }: { ref?: Ref<HTMLDivElement>; masked?: bool
 export function Bubbles() {
   const ref = useRef<HTMLDivElement>(null);
   useBubbleInteraction(ref);
-  // 外れたら、次に置いたときにイントロからやり直す。開発時の StrictMode は外さずに後始末だけを呼ぶので、
-  // 実際に外れたことを確かめる
+  useResetOnLeave(ref);
+  // 地の色の塗り替えでブランドの色になった側にだけ見せる（layout/brandWipe.ts）
+  return <BubbleField ref={ref} masked />;
+}
+
+/**
+ * 丸（ref）が外れたら、次に置いたときにイントロからやり直す（機能ページのパネルへ引き継ぐときは除く。intro.ts の
+ * leaveBubbles）。開発時の StrictMode は外さずに後始末だけを呼ぶので、実際に外れたことを確かめる
+ */
+export function useResetOnLeave(ref: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const el = ref.current;
     return () =>
       queueMicrotask(() => {
-        if (!el?.isConnected) resetBubbles();
+        if (!el?.isConnected) leaveBubbles();
       });
-  }, []);
-  // 地の色の塗り替えでブランドの色になった側にだけ見せる（layout/brandWipe.ts）
-  return <BubbleField ref={ref} masked />;
+  }, [ref]);
 }
 
 /**

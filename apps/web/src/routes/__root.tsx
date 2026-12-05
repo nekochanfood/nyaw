@@ -73,6 +73,7 @@ function Shell({ children }: { children: ReactNode }) {
             */}
             <div
               aria-hidden
+              data-frame-band
               className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter) z-(--layer-frame) rounded-(--frame-radius) shadow-[0_0_0_100vmax_var(--frame)]"
             />
           </div>

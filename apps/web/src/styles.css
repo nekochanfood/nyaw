@@ -298,6 +298,11 @@
     background-color: transparent;
     color: var(--neutral-text);
     overflow-wrap: anywhere;
+    /*
+      画面の幅いっぱいに広げた要素（機能ページの特徴のカルーセル。幅は 100vw）が、縦のスクロールバーの分だけはみ出して
+      横にスクロールできるようにならないよう、横は切る（clip はスクロールの箱を作らないので、sticky は効いたまま）
+    */
+    overflow-x: clip;
   }
 
   ::selection {
@@ -335,9 +340,113 @@
 .motion:not([data-header-ready]) [data-nav-dot] {
   opacity: 0;
 }
-/* ランディングページのボタンと、その後ろのグラデーション。出るたびに動くので、ヘッダーのような「済んだ」印は持たない */
-.motion :is([data-landing-item], [data-landing-fade]) {
+/*
+  ランディングページのボタンと、その後ろのグラデーション。機能ページの下の見出しとボタン。出るたびに動くので、ヘッダーの
+  ような「済んだ」印は持たない
+*/
+.motion :is([data-landing-item], [data-landing-fade], [data-features-item]) {
   opacity: 0;
+}
+
+/*
+  帯の内側の上端に掛けるグラデーション（機能ページ）。スクロールしていない間は消し、スクロールした分だけ出す
+  （ランディングページから移るとき、パネルはカードと同じく上端に接した所から動き出すので、そこを溶かさない）。
+  スクロールに合わせた動きを使えないブラウザーでは出さない
+*/
+.scroll-fade {
+  opacity: 0;
+  /* 帯の色から透明へ。直線で変えると両端に境目が見えるので、不透明度を緩急のカーブ（ease-in-out の正弦）に沿って変える */
+  background: linear-gradient(
+    to bottom,
+    var(--frame) 0%,
+    color-mix(in oklab, var(--frame) 98.7%, transparent) 6.67%,
+    color-mix(in oklab, var(--frame) 95.1%, transparent) 13.33%,
+    color-mix(in oklab, var(--frame) 89.6%, transparent) 20%,
+    color-mix(in oklab, var(--frame) 82.5%, transparent) 26.67%,
+    color-mix(in oklab, var(--frame) 74.1%, transparent) 33.33%,
+    color-mix(in oklab, var(--frame) 64.8%, transparent) 40%,
+    color-mix(in oklab, var(--frame) 55%, transparent) 46.67%,
+    color-mix(in oklab, var(--frame) 45%, transparent) 53.33%,
+    color-mix(in oklab, var(--frame) 35.2%, transparent) 60%,
+    color-mix(in oklab, var(--frame) 25.9%, transparent) 66.67%,
+    color-mix(in oklab, var(--frame) 17.5%, transparent) 73.33%,
+    color-mix(in oklab, var(--frame) 10.4%, transparent) 80%,
+    color-mix(in oklab, var(--frame) 4.9%, transparent) 86.67%,
+    color-mix(in oklab, var(--frame) 1.3%, transparent) 93.33%,
+    transparent 100%
+  );
+}
+@supports (animation-timeline: scroll()) {
+  .scroll-fade {
+    animation: scroll-fade linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 48px;
+  }
+}
+@keyframes scroll-fade {
+  to {
+    opacity: 1;
+  }
+}
+
+/*
+  機能ページは地が帯と同じ色で、帯の左右と下の辺は見えない。画面の端まで広げた特徴のカルーセルを左右の帯が隠さないよう、
+  帯は上辺（ヘッダーの下）だけにする。角は丸めない
+*/
+:root:has([data-card][data-features]) [data-frame-band] {
+  width: auto;
+  margin-inline: 0;
+  bottom: -100vmax;
+  border-radius: 0;
+}
+
+/*
+  特徴のカルーセル（機能ページ、features/Highlights.tsx）。画面の左右の端まで見せるスライドを、端から
+  --corner-margin-x の幅で地の色へ溶かす。不透明度は .scroll-fade と同じく緩急のカーブ（ease-in-out の正弦）で変える
+*/
+.highlights-fade {
+  --w: var(--corner-margin-x);
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    rgb(0 0 0 / 0.146) calc(var(--w) * 0.25),
+    rgb(0 0 0 / 0.5) calc(var(--w) * 0.5),
+    rgb(0 0 0 / 0.854) calc(var(--w) * 0.75),
+    #000 var(--w),
+    #000 calc(100% - var(--w)),
+    rgb(0 0 0 / 0.854) calc(100% - var(--w) * 0.75),
+    rgb(0 0 0 / 0.5) calc(100% - var(--w) * 0.5),
+    rgb(0 0 0 / 0.146) calc(100% - var(--w) * 0.25),
+    transparent 100%
+  );
+}
+
+/*
+  下へ読み進められることを示すアイコン（機能ページ）。下へだけ動く。上から降りてきて、下へ抜けながら消え、また上から
+  次が降りてくる。動きを減らす設定では止める
+*/
+.motion .scroll-hint {
+  animation: scroll-hint 1.8s linear infinite;
+}
+@keyframes scroll-hint {
+  0% {
+    translate: 0 -14px;
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+  35% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  65% {
+    translate: 0 0;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+  100% {
+    translate: 0 14px;
+    opacity: 0;
+  }
 }
 
 /*

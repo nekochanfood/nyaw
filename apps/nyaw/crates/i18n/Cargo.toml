@@ -12,5 +12,9 @@ gpui = { workspace = true, features = ["test-support"] }
 languages.workspace = true
 toml = "0.9"
 
+[features]
+# 文言を差し替え（`set_override`）、時計を止める（`set_now`）。開発専用の studio（UI の撮影）が使う
+test-support = []
+
 [build-dependencies]
 serde_json = "1"

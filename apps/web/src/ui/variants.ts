@@ -27,6 +27,11 @@ export const BUTTON_VARIANTS = {
    * ライトでは帯より暗く、ダークでは帯より明るくなる
    */
   onFrame: `hover:bg-neutral-text/8 data-popup-open:bg-neutral-text/8 ${FADE}`,
+  /**
+   * 帯と同じ色の地（機能ページ）に置く、通常の色のボタン。本文のカードの色で塗り、地から一段だけ浮かせる。ホバーで本文色を
+   * 少し混ぜる
+   */
+  card: `bg-card hover:bg-[color-mix(in_oklab,var(--card),var(--neutral-text)_8%)] ${FADE}`,
   /** 文字だけのリンク。ホバーで本文色になる */
   text: `${quietTextClass} ${FADE}`,
 } as const;
@@ -36,9 +41,12 @@ export const BUTTON_SIZES = {
   none: "",
   /** 20px のアイコン */
   icon: "size-10 inline-flex items-center justify-center",
-  md: "h-10 px-4 text-sm font-medium inline-flex items-center gap-2",
+  /** xl と同じ高さの正方形のアイコンボタン。アイコンは md 未満で 20px、md 以上で 24px */
+  iconXl: "size-12 md:size-14 inline-flex items-center justify-center",
+  /** 文字のボタン（md、xl）のラベルは太字にする */
+  md: "h-10 px-4 text-sm font-bold inline-flex items-center gap-2",
   /** ランディングページの主役のボタン。md 未満は 1 段小さい（狭い画面で、2 つを横に並べるため） */
-  xl: "h-12 px-6 text-base font-medium inline-flex items-center gap-2 md:h-14 md:px-8 md:text-lg",
+  xl: "h-12 px-6 text-base font-bold inline-flex items-center gap-2 md:h-14 md:px-8 md:text-lg",
 } as const;
 
 export type ButtonStyle = {
@@ -67,9 +75,12 @@ export function textClass(variant: keyof typeof TEXT_VARIANTS, className?: strin
   return cx(TEXT_VARIANTS[variant], className);
 }
 
-/** 浮いたパネル。ドロップダウンのメニュー。影はずらさず、四方へ柔らかく広げる */
-export const panelClass =
-  "bg-card text-neutral-text border border-neutral-border-subtle shadow-[0_0_32px_var(--popup-shadow)]";
+/** 面の上に浮かせる縁と影。影はずらさず、四方へ柔らかく広げる */
+export const floatingClass =
+  "border border-neutral-border-subtle shadow-[0_0_32px_var(--popup-shadow)]";
+
+/** 浮いたパネル。ドロップダウンのメニュー */
+export const panelClass = `bg-card text-neutral-text ${floatingClass}`;
 
 /** ポップアップの角丸。項目の半径（lg）に、メニューの余白を足した値 */
 export const popupRadiusClass = "rounded-[calc(var(--radius-lg)+--spacing(1))]";
@@ -92,6 +103,17 @@ export const menuItemClass =
  * 上の負の余白は、文字より背の高いアイコンがベースラインを押し下げて、中身が下に寄るのを防ぐ
  */
 export const textIconClass = "-mt-1.5 self-baseline translate-y-[calc(50%-0.37em)]";
+
+/**
+ * 段落の飾りのアイコン（機能ページ）。ビジョンのロゴ（features/Platforms.tsx）と同じ高さと色にする。Phosphor の
+ * アイコンは 256 の枠に余白を持つので、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で決める
+ */
+export const decorIconClass = "block h-6 w-auto text-neutral-text-low md:h-8";
+/** 機能ページの説明の見出し（特徴、信条の段落）と文章 */
+export const sectionHeadingClass =
+  "text-3xl leading-tight font-bold tracking-tight md:text-4xl xl:text-5xl";
+export const sectionBodyClass =
+  "text-base leading-8 text-pretty text-neutral-text-low md:text-lg md:leading-9";
 
 /** 本文の左右の余白（styles.css の --content-pad-x）。幅は帯の内側（styles.css の frame-x）いっぱいに使う */
 export const containerClass = "w-full px-(--content-pad-x)";

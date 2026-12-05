@@ -32,9 +32,31 @@ export function enterBubbles() {
   return Promise.allSettled(moving.map((animation) => animation.finished));
 }
 
+let kept = false;
+
+/** 次に丸が外れるときは、イントロの状態を残す（機能ページのパネルへ丸を引き継ぐとき。features/handoff.ts） */
+export const keepBubbles = () => {
+  kept = true;
+};
+
+/**
+ * 丸が外れたときに呼ぶ（外れた後に遅れて呼ばれる）。引き継ぐとき（keepBubbles）のほかは、次に出すときにイントロから
+ * やり直す。移った先がもうランディングページ（機能ページのパネルから移ったとき）なら、地の色はそのページが決めた
+ * （IntroLogo）ので戻さず、丸だけやり直す
+ */
+export function leaveBubbles() {
+  if (kept) kept = false;
+  else if (document.querySelector(".brand-wipe")) restartBubbles();
+  else resetBubbles();
+}
+
 /** 次に丸を出すときに、イントロからやり直す。回転の向きも決め直す */
 export function resetBubbles() {
   resetBrand();
+  restartBubbles();
+}
+
+function restartBubbles() {
   delete document.documentElement.dataset.bubblesIn;
   document.documentElement.toggleAttribute("data-bubbles-ccw", Math.random() < 0.5);
 }

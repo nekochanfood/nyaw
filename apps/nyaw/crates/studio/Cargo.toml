@@ -1,0 +1,61 @@
+[package]
+name = "studio"
+version.workspace = true
+edition.workspace = true
+# nyaw の画面を起動して操作するため、ライセンスは scenarios と同じ MPL-2.0
+license = "MPL-2.0"
+publish = false
+
+# 開発専用。ウェブサイトなどに載せる UI の絵と動画を、nyaw を起動して台本（apps/web/studio/*.toml）のとおりに操作して
+# 撮る。studio が nyaw を操作し、nyaw のクレートは studio を参照しない。本番のバイナリには含まれない。
+#
+# ライブラリ（台本、パネルの見分け、目から見た絵、画像）は nyaw に依存しない。nyaw を起動するコマンド（src/bin/studio）
+# と、それが使う nyaw のクレートは app フィーチャー（既定で有効）にまとめる。ライブラリのテストとカバレッジの計測は
+# `--no-default-features` で、nyaw をビルドせずに行う
+[features]
+default = ["app"]
+app = [
+    "dep:beam",
+    "dep:dashboard",
+    "dep:design",
+    "dep:gpui",
+    "dep:gpui_windows",
+    "dep:i18n",
+    "dep:kernel",
+    "dep:logger",
+    "dep:preferences",
+    "dep:settings",
+    "dep:setup",
+    "dep:testing",
+    "dep:ui",
+    "dep:wrist",
+]
+
+[dependencies]
+glam.workspace = true
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+
+beam = { workspace = true, optional = true }
+dashboard = { workspace = true, optional = true }
+design = { workspace = true, optional = true }
+gpui = { workspace = true, optional = true }
+# 文言の差し替え（set_override）と、時計を止める（set_now）
+i18n = { workspace = true, optional = true, features = ["test-support"] }
+kernel = { workspace = true, optional = true, features = ["novr"] }
+logger = { workspace = true, optional = true }
+preferences = { workspace = true, optional = true }
+settings = { workspace = true, optional = true }
+setup = { workspace = true, optional = true }
+testing = { workspace = true, optional = true }
+ui = { workspace = true, optional = true }
+wrist = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+# パネルを高い密度で描画する（描画の倍率を変えられるのは Windows の GPUI だけ）
+gpui_windows = { workspace = true, optional = true }
+
+[[bin]]
+name = "studio"
+required-features = ["app"]

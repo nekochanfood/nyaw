@@ -9,4 +9,19 @@ describe("Adobe Fonts", () => {
     expect(adobeFontsScripts(undefined)).toEqual([]);
     expect(adobeFontsScripts("")).toEqual([]);
   });
+
+  it("ページを移ってスクリプトがまた実行されても、キットは 1 回だけ読み込む", () => {
+    const [script] = adobeFontsScripts("abc1234");
+    // head に足したスクリプトだけを持つ document
+    const head: { src: string }[] = [];
+    const document = {
+      createElement: () => ({ src: "" }),
+      querySelector: (selector: string) => head.find((s) => selector === `script[src="${s.src}"]`),
+      head: { appendChild: (s: { src: string }) => head.push(s) },
+    };
+    const run = () => new Function("document", script.children)(document);
+    run();
+    run();
+    expect(head.map((s) => s.src)).toEqual(["https://use.typekit.net/abc1234.js"]);
+  });
 });

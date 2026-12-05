@@ -135,6 +135,19 @@ let slotHost: HTMLElement | null = null;
 /** 今のページにイントロの置き場所があれば、その要素（ロゴの外形の箱）を返す */
 export const introSlotElement = () => slotHost;
 
+/** 置き場所に今あるイントロのロゴ。置き場所が外れるときに片付ける。持ち出されたら（takeIntroLogo）片付けない */
+let placed: IntroLogo | null = null;
+
+/**
+ * 置き場所のイントロのロゴを、再生中のまま持ち出す（機能ページのパネルへ移す。features/handoff.ts）。持ち出したロゴは、
+ * 持ち出した側が置き直して片付ける
+ */
+export function takeIntroLogo() {
+  const logo = placed;
+  placed = null;
+  return logo;
+}
+
 /** 置き場所へイントロのロゴを渡す。置き場所がなければ false を返す */
 export function adoptIntroLogo(logo: IntroLogo) {
   if (!slot) return false;
@@ -169,6 +182,7 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
     current.current?.node.remove();
     current.current?.destroy();
     current.current = logo;
+    placed = logo;
     setAdopted(logo);
   }, []);
 
@@ -179,13 +193,15 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
 
   useEffect(() => {
     let cancelled = false;
+    let destroyed = false;
     if (selfPlay) {
       loadIntroLogo(currentTheme()).then(
         async (logo) => {
           if (cancelled) return logo.destroy();
           adopt(logo);
           await pageVisible(box.current);
-          if (!cancelled) await logo.play(enterBubbles);
+          // 持ち出されたロゴは、移った先で再生を続ける
+          if (!destroyed) await logo.play(enterBubbles);
         },
         () => {
           enterBubbles();
@@ -200,7 +216,12 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
       cancelled = true;
       slot = null;
       slotHost = null;
-      current.current?.destroy();
+      // 持ち出されていなければ片付ける
+      if (current.current === placed) {
+        current.current?.destroy();
+        destroyed = true;
+        placed = null;
+      }
       current.current = null;
     };
   }, [selfPlay, adopt]);
