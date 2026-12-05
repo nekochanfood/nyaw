@@ -75,9 +75,12 @@ export function textClass(variant: keyof typeof TEXT_VARIANTS, className?: strin
   return cx(TEXT_VARIANTS[variant], className);
 }
 
-/** 浮いたパネル。ドロップダウンのメニュー。影はずらさず、四方へ柔らかく広げる */
-export const panelClass =
-  "bg-card text-neutral-text border border-neutral-border-subtle shadow-[0_0_32px_var(--popup-shadow)]";
+/** 面の上に浮かせる縁と影。影はずらさず、四方へ柔らかく広げる */
+export const floatingClass =
+  "border border-neutral-border-subtle shadow-[0_0_32px_var(--popup-shadow)]";
+
+/** 浮いたパネル。ドロップダウンのメニュー */
+export const panelClass = `bg-card text-neutral-text ${floatingClass}`;
 
 /** ポップアップの角丸。項目の半径（lg）に、メニューの余白を足した値 */
 export const popupRadiusClass = "rounded-[calc(var(--radius-lg)+--spacing(1))]";
