@@ -21,8 +21,8 @@ use rustix::{fs, mm};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum,
     protocol::{
-        wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat,
-        wl_shm, wl_shm_pool, wl_surface,
+        wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_pointer, wl_region, wl_registry,
+        wl_seat, wl_shm, wl_shm_pool, wl_surface,
     },
 };
 use wayland_protocols::{
@@ -51,6 +51,8 @@ enum Ask {
     Minimize,
     /// 親のウィンドウの面にポインタを固定し、相対移動を受け取る。
     Lock,
+    /// 左上の 100x100 だけを範囲にして固定を頼む。
+    LockRegion,
     Unlock,
 }
 
@@ -324,6 +326,7 @@ ignore!(
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
     wl_surface::WlSurface,
+    wl_region::WlRegion,
     wl_callback::WlCallback,
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
     zwp_pointer_constraints_v1::ZwpPointerConstraintsV1,
@@ -494,13 +497,18 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
                     }
                 }
                 Ok(Ask::Minimize) => toplevel.set_minimized(),
-                Ok(Ask::Lock) => {
+                Ok(ask @ (Ask::Lock | Ask::LockRegion)) => {
                     let pointer = state.pointer.clone().unwrap();
                     let relative = state
                         .relative
                         .as_ref()
                         .expect("the compositor offers relative pointers")
                         .get_relative_pointer(&pointer, &qh, ());
+                    let region = matches!(ask, Ask::LockRegion).then(|| {
+                        let region = compositor.create_region(&qh, ());
+                        region.add(0, 0, 100, 100);
+                        region
+                    });
                     let locked = state
                         .constraints
                         .as_ref()
@@ -508,7 +516,7 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
                         .lock_pointer(
                             &surface,
                             &pointer,
-                            None,
+                            region.as_ref(),
                             zwp_pointer_constraints_v1::Lifetime::Persistent,
                             &qh,
                             (),
@@ -520,6 +528,9 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
                         locked.destroy();
                         relative.destroy();
                     }
+                    // 解除がコンポジタに届いてから記録する。
+                    queue.roundtrip(&mut state).unwrap();
+                    state.log("unlocked");
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => return,
@@ -553,6 +564,15 @@ fn wait<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) -> T
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// `from` 番目より後に受け取った移動量。
+fn relatives(app: &App, from: usize) -> Vec<String> {
+    let events = app.events().split_off(from);
+    events
+        .into_iter()
+        .filter(|e| e.starts_with("relative"))
+        .collect()
 }
 
 /// このテストのアプリのウィンドウ（取得元の一覧から）。
@@ -709,7 +729,84 @@ fn windows_are_managed_like_a_desktop() {
     point(0.5, 0.25);
     app.saw(seen, "locked");
     app.saw(seen, "relative 240 0");
-    app.ask(Ask::Unlock);
+    let unlock = || {
+        let seen = app.events().len();
+        app.ask(Ask::Unlock);
+        app.saw(seen, "unlocked");
+    };
+    let lock = || {
+        let seen = app.events().len();
+        app.ask(Ask::Lock);
+        app.saw(seen, "locked");
+    };
+    unlock();
+    // 面を離れずに固定をやめて動かした後は、固定し直しても差を送らない（ドラッグの間だけ固定するアプリ）。
+    let seen = app.events().len();
+    point(0.75, 0.5);
+    app.saw(seen, "motion 480 200");
+    let seen = app.events().len();
+    lock();
+    point(0.5, 0.5);
+    app.saw(seen, "relative -160 0");
+    assert_eq!(relatives(&app, seen), ["relative -160 0"]);
+    // 固定中に大きさが変わっても、移動量はアプリに伝えた位置（画素）との差にする。
+    let resize = |width: u32, height: u32| {
+        let seen = app.events().len();
+        stream.resize(width, height).unwrap();
+        app.saw(seen, &format!("configure main {width} {height} true"));
+        wait("the resized frame", Duration::from_secs(5), || {
+            let (w, h, _) = next_frame(&stream, "a frame");
+            ((w, h) == (width, height)).then_some(())
+        });
+    };
+    resize(1280, 800);
+    let seen = app.events().len();
+    point(0.5, 0.5);
+    app.saw(seen, "relative 320 200");
+    resize(640, 400);
+    let seen = app.events().len();
+    point(0.5, 0.5);
+    app.saw(seen, "relative -320 -200");
+    // ボタンを押している間は、面の外を指しても固定を続け、位置は送らない。
+    let button = |phase, x| {
+        stream
+            .touch(Touch {
+                id: 0,
+                phase,
+                x,
+                y: 0.5,
+            })
+            .unwrap();
+    };
+    let seen = app.events().len();
+    button(TouchPhase::Down, 0.5);
+    app.saw(seen, "press");
+    point(1.5, 0.5);
+    app.saw(seen, "relative 640 0");
+    assert!(
+        !app.events()[seen..]
+            .iter()
+            .any(|e| e.starts_with("motion") || e == "leave")
+    );
+    let seen = app.events().len();
+    point(0.5, 0.5);
+    app.saw(seen, "relative -640 0");
+    button(TouchPhase::Up, 0.5);
+    unlock();
+    // 範囲を指定した固定は、ポインタが範囲に入るまで有効にしない。
+    let seen = app.events().len();
+    point(0.25, 0.25);
+    app.saw(seen, "motion 160 100");
+    let seen = app.events().len();
+    app.ask(Ask::LockRegion);
+    point(0.5, 0.25);
+    app.saw(seen, "motion 320 100");
+    assert!(!app.events()[seen..].iter().any(|e| e == "locked"));
+    let seen = app.events().len();
+    point(0.0625, 0.125);
+    app.saw(seen, "motion 40 50");
+    app.saw(seen, "locked");
+    unlock();
 
     // 最小化: アプリが頼むと配信が最小化を伝えて止まる（nyaw がパネルをしまう）。配信を始め直すと、アプリに
     // configure を送り直して戻す（Qt は、送り直すまで描画を止める）。
