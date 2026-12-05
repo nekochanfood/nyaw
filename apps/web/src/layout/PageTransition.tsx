@@ -147,7 +147,8 @@ export function PageTransition({ children }: { children: ReactNode }) {
           </div>,
           document.body,
         )}
-      <div ref={ref} data-page className="flex grow flex-col">
+      {/* data-page の値は表示しているページ（移る先のコードを読み込んだ後に変わる）。E2E テストが待つ */}
+      <div ref={ref} data-page={key} className="flex grow flex-col">
         {children}
       </div>
     </>
