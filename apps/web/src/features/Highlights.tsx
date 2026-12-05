@@ -25,8 +25,8 @@ const slideWidth = "w-full pl-4 md:w-[90%] md:pl-8 lg:w-[75%]";
 const gapOffset = "-ml-4 md:-ml-8";
 
 /**
- * 機能ページの特徴のカルーセル。見出しの下に、特徴の絵（狭い画面では縦長の 4:5、md 以上では 16:9）を横に並べ、選んだものを列の左端に止める。最後のほうの
- * スライドは、右に空きを出さず、最後のスライドを列の右端にくっつける。スワイプ、ドラッグ、タッチパッドの横のスワイプは
+ * 機能ページの特徴のカルーセル。見出しの下に、特徴の絵（狭い画面では縦長の 4:5、md 以上では 16:9）を横に並べ、選んだものを列の左端に止める。説明が左に
+ * そろうので、最後のスライドも右に空きを出して列の左端に止める（containScroll を切る）。スワイプ、ドラッグ、タッチパッドの横のスワイプは
  * Embla Carousel が受け持ち、スライドごとにぴったり止める（途中で止めず、飛ばさない）。列の外のスライドも画面の左右の端まで
  * 見せ、端は地の色へ溶かす（styles.css の .highlights-fade）。選んでいないスライドは薄くし、押すと選ぶ。アイコン、題名、説明は絵の下の左に
  * 1 組だけ置き、選んだスライドのものに替える。キーボードとマウスでは見出しの横の前後のボタンで動かす。主にタッチで操作する
@@ -37,7 +37,7 @@ export function Highlights() {
   // タッチパッドの横のスワイプ（ホイールの横の動き）でも、ドラッグと同じく動かして止める
   const [plugins] = useState(() => [WheelGesturesPlugin({ forceWheelAxis: "x" })]);
   const [viewport, api] = useEmblaCarousel(
-    { align: "start", containScroll: "keepSnaps", skipSnaps: false },
+    { align: "start", containScroll: false, skipSnaps: false },
     plugins,
   );
   const [selected, setSelected] = useState(0);
