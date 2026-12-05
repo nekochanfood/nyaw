@@ -1,4 +1,4 @@
-# crates/overlay
+# crates/kernel/overlay
 
 層: 2 オーバーレイ
 

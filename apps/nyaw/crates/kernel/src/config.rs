@@ -282,12 +282,9 @@ mod tests {
                 value.is_object(),
                 "{name}: 値はトップレベルに置かず、クレートのテーブルの構造体に入れる"
             );
-            let is_crate = crates.join(&name).join("Cargo.toml").is_file()
-                || crates
-                    .join("subsystems")
-                    .join(&name)
-                    .join("Cargo.toml")
-                    .is_file();
+            let is_crate = ["", "subsystems", "kernel"]
+                .iter()
+                .any(|dir| crates.join(dir).join(&name).join("Cargo.toml").is_file());
             assert!(is_crate, "{name}: テーブルの名前はクレートの名前にする");
         }
     }
