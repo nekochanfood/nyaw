@@ -1,15 +1,20 @@
 //! 候補を探し続ける背景のスレッド（Linux）。
 
-use crate::{Opener, PrimaryProbe, Processes, Shared};
+use crate::{BlockControl, Opener, Primary, PrimaryProbe, Processes, Shared};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// 探し直しの間隔。`/proc` を読むため重く、ゲームの起動と終了には 2 秒の遅れで足りる。
 const REFRESH: Duration = Duration::from_secs(2);
 
-pub(crate) fn spawn(shared: &Arc<Mutex<Shared>>, openers: Vec<Opener>) {
-    let weak = Arc::downgrade(shared);
+pub(crate) fn spawn(
+    shared: &Arc<Mutex<Shared>>,
+    block: &Arc<BlockControl>,
+    openers: Vec<Opener>,
+) -> Option<std::thread::JoinHandle<()>> {
+    let shared = Arc::clone(shared);
+    let block = Arc::clone(block);
     let me = std::process::id();
     let spawned = std::thread::Builder::new()
         .name("openxr-clients".into())
@@ -27,21 +32,51 @@ pub(crate) fn spawn(shared: &Arc<Mutex<Shared>>, openers: Vec<Opener>) {
             if probe.is_none() {
                 logger::info!("the runtime has no way to tell the primary app");
             }
-            while let Some(shared) = weak.upgrade() {
+            clear_leftover(&mut probe);
+            let mut last_primary = Primary::Unknown;
+            loop {
                 let processes = clients(&library, me);
                 let primary = probe.as_mut().map(|p| p.primary()).unwrap_or_default();
                 if let Ok(mut now) = shared.lock() {
                     if now.processes != processes || now.primary != primary {
                         logger::info!("OpenXR clients changed", processes = ?processes, primary = ?primary);
                     }
-                    *now = Shared { processes, primary };
+                    *now = Shared {
+                        processes,
+                        primary: primary.clone(),
+                    };
                 }
-                drop(shared);
-                std::thread::sleep(REFRESH);
+                let changed = primary != last_primary;
+                last_primary = primary;
+                if let Some(blocked) = block.tick(Instant::now(), changed) {
+                    if let Some(probe) = probe.as_mut() {
+                        logger::info!("setting the primary app input block", blocked = blocked);
+                        probe.set_primary_input_blocked(blocked);
+                    }
+                }
+                if block.stopping() {
+                    break;
+                }
+                block.wait(REFRESH);
             }
         });
-    if let Err(error) = spawned {
-        logger::warn!("cannot watch OpenXR clients", error = error);
+    match spawned {
+        Ok(thread) => Some(thread),
+        Err(error) => {
+            logger::warn!("cannot watch OpenXR clients", error = error);
+            None
+        }
+    }
+}
+
+/// 起動時に主アプリへ入力の遮断が残っていれば解除する（前回の異常終了への備え。詳細は `monado` の `AGENT.md`）。
+fn clear_leftover(probe: &mut Option<Box<dyn PrimaryProbe>>) {
+    let Some(probe) = probe.as_mut() else {
+        return;
+    };
+    if probe.primary_input_blocked() {
+        logger::warn!("the primary app input is blocked at startup, releasing the left-over block");
+        probe.clear_leftover_input_block();
     }
 }
 
