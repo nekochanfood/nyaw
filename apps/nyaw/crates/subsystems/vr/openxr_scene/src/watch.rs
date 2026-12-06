@@ -48,11 +48,11 @@ pub(crate) fn spawn(
                 }
                 let changed = primary != last_primary;
                 last_primary = primary;
-                if let Some(blocked) = block.tick(Instant::now(), changed) {
-                    if let Some(probe) = probe.as_mut() {
-                        logger::info!("setting the primary app input block", blocked = blocked);
-                        probe.set_primary_input_blocked(blocked);
-                    }
+                if let Some(blocked) = block.tick(Instant::now(), changed)
+                    && let Some(probe) = probe.as_mut()
+                {
+                    logger::info!("setting the primary app input block", blocked = blocked);
+                    probe.set_primary_input_blocked(blocked);
                 }
                 if block.stopping() {
                     break;
