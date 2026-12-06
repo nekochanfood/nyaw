@@ -35,6 +35,11 @@ pub(crate) fn spawn(
             clear_leftover(&mut probe);
             let mut last_primary = Primary::Unknown;
             loop {
+                // 要求の適用を先に行う（プロセス一覧の走査より前に遮断する。設定側が主アプリを調べる）。
+                apply_block(&block, &mut probe, false);
+                if block.stopping() {
+                    break;
+                }
                 let processes = clients(&library, me);
                 let primary = probe.as_mut().map(|p| p.primary()).unwrap_or_default();
                 if let Ok(mut now) = shared.lock() {
@@ -48,12 +53,7 @@ pub(crate) fn spawn(
                 }
                 let changed = primary != last_primary;
                 last_primary = primary;
-                if let Some(blocked) = block.tick(changed)
-                    && let Some(probe) = probe.as_mut()
-                {
-                    logger::info!("setting the primary app input block", blocked = blocked);
-                    probe.set_primary_input_blocked(blocked);
-                }
+                apply_block(&block, &mut probe, changed);
                 if block.stopping() {
                     break;
                 }
@@ -66,6 +66,16 @@ pub(crate) fn spawn(
             logger::warn!("cannot watch OpenXR clients", error = error);
             None
         }
+    }
+}
+
+/// 遮断の要求があれば、ランタイムへ設定する。
+fn apply_block(block: &BlockControl, probe: &mut Option<Box<dyn PrimaryProbe>>, changed: bool) {
+    if let Some(blocked) = block.tick(changed)
+        && let Some(probe) = probe.as_mut()
+    {
+        logger::info!("setting the primary app input block", blocked = blocked);
+        probe.set_primary_input_blocked(blocked);
     }
 }
 
@@ -146,11 +156,16 @@ mod tests {
     struct CountingProbe {
         blocked: bool,
         counts: Arc<Mutex<(u32, u32)>>,
+        applied: Arc<Mutex<Vec<bool>>>,
     }
 
     impl PrimaryProbe for CountingProbe {
         fn primary(&mut self) -> crate::Primary {
             crate::Primary::Named("Game".into())
+        }
+
+        fn set_primary_input_blocked(&mut self, blocked: bool) {
+            self.applied.lock().unwrap().push(blocked);
         }
 
         fn primary_input_blocked(&mut self) -> bool {
@@ -174,6 +189,7 @@ mod tests {
         let mut probe: Option<Box<dyn PrimaryProbe>> = Some(Box::new(CountingProbe {
             blocked: false,
             counts: Arc::clone(&counts),
+            applied: Arc::new(Mutex::new(Vec::new())),
         }));
         clear_leftover(&mut probe);
         assert_eq!(*counts.lock().unwrap(), (1, 0));
@@ -183,8 +199,35 @@ mod tests {
         let mut probe: Option<Box<dyn PrimaryProbe>> = Some(Box::new(CountingProbe {
             blocked: true,
             counts: Arc::clone(&counts),
+            applied: Arc::new(Mutex::new(Vec::new())),
         }));
         clear_leftover(&mut probe);
         assert_eq!(*counts.lock().unwrap(), (1, 1));
+    }
+
+    #[test]
+    fn apply_block_only_calls_on_transitions() {
+        let applied = Arc::new(Mutex::new(Vec::new()));
+        let mut probe: Option<Box<dyn PrimaryProbe>> = Some(Box::new(CountingProbe {
+            blocked: false,
+            counts: Arc::new(Mutex::new((0, 0))),
+            applied: Arc::clone(&applied),
+        }));
+        let block = BlockControl::default();
+        // 要求が無ければ呼ばない。探手段が無くても呼ばない。
+        apply_block(&block, &mut probe, false);
+        apply_block(&block, &mut None, false);
+        assert!(applied.lock().unwrap().is_empty());
+
+        block.set_desired(true);
+        apply_block(&block, &mut probe, false);
+        apply_block(&block, &mut probe, false);
+        assert_eq!(*applied.lock().unwrap(), vec![true]);
+
+        // 主アプリが入れ替わったら設定し直し、解除の要求で戻す。
+        apply_block(&block, &mut probe, true);
+        block.set_desired(false);
+        apply_block(&block, &mut probe, false);
+        assert_eq!(*applied.lock().unwrap(), vec![true, true, false]);
     }
 }
