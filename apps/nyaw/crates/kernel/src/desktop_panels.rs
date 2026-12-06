@@ -553,8 +553,25 @@ impl<B: VrBackend> Kernel<B> {
                 panel.status,
                 Status::Closed | Status::Minimized | Status::Failed(_)
             ) {
+                // 配信が止まる前に、押したままの接点を取り消す（消す前に送る。送らずに消すと、取得元に接点が残る）。
+                if let Some(stream) = &panel.stream {
+                    let (width, height) = self.overlay.panel(id).resolution;
+                    for (index, contact) in panel.contacts.iter_mut().enumerate() {
+                        if let Some(at) = contact.take()
+                            && let Err(error) = stream.touch(Touch {
+                                id: index as u32,
+                                phase: TouchPhase::Cancel,
+                                x: at.x / width as f32,
+                                y: at.y / height as f32,
+                            })
+                        {
+                            logger::warn!("desktop input failed", panel = id, error = error);
+                        }
+                    }
+                }
                 panel.stream = None;
                 panel.stats = None;
+                panel.forward = None;
                 panel.contacts = [None; 2];
                 panel.hovered = [None; 2];
                 self.overlay.set_panel_capture(id, false);
@@ -1474,6 +1491,43 @@ mod tests {
         drag_to(&mut kernel, 0.9, false);
         assert_eq!(control.drops(), [(1, 42)]);
         assert_eq!(control.typed(), []);
+    }
+
+    /// 最後の Move のあとに項目と分かった中身も、離すときに拾ってゲームへ落とす。
+    #[test]
+    fn releasing_after_the_contents_turn_into_a_file_still_drops_it() {
+        let (mut kernel, _, control) = setup();
+        kernel.subsystems.backend.scene_app = Some(42);
+        drag_to(&mut kernel, 0.0, true);
+        control.answer_selection(&text("leftover"));
+        drag_to(&mut kernel, 0.9, true);
+        assert_eq!(target(&kernel), Some(DropTarget::Game));
+        control.touches();
+        // Move はもう来ない。離す直前に、ファイルのドラッグだと分かる。
+        control.set_dragging_item(true);
+        control.set_drag_image(Some(popup(1, [0.0; 4]).image));
+        drag_to(&mut kernel, 0.9, false);
+        assert_eq!(control.drops(), [(1, 42)]);
+        assert_eq!(control.typed(), []);
+    }
+
+    /// 面の外で運んでいる間に配信が止まったら、取得元へ残した接点を取り消す。
+    #[test]
+    fn stopping_the_stream_cancels_the_held_contact() {
+        let (mut kernel, _, control) = setup();
+        kernel.subsystems.backend.scene_app = Some(42);
+        drag_to(&mut kernel, 0.0, true);
+        control.answer_selection(&text("hello"));
+        drag_to(&mut kernel, 0.9, true);
+        assert_eq!(target(&kernel), Some(DropTarget::Game));
+        control.touches();
+        control.publish(Update {
+            status: Status::Minimized,
+            frame: None,
+        });
+        kernel.tick();
+        assert_eq!(phases(&control), [TouchPhase::Cancel]);
+        assert_eq!(target(&kernel), None);
     }
 
     #[test]
