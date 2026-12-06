@@ -337,6 +337,16 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     media: Option<subsystems::media::Media>,
     /// OS の通知の監視（[`Kernel::notifications`]）。`boot` のみが初期化する。
     notifications: Option<subsystems::notifications::Notifications>,
+    /// 破棄するときに、nyaw の中のコンポジタで動くアプリを終了させるか（[`Drop`]）。`boot` のみが立てる。
+    stop_embedded_on_drop: bool,
+}
+
+impl<B: VrBackend> Drop for Kernel<B> {
+    fn drop(&mut self) {
+        if self.stop_embedded_on_drop {
+            desktop::shutdown_embedded_apps();
+        }
+    }
 }
 
 /// 二回続けて押したと見なす、押下と次の押下の間隔の上限。
@@ -439,6 +449,9 @@ impl Kernel {
         kernel.audio = audio::Engine::open();
         kernel.media = Some(subsystems::media::Media::start());
         kernel.set_notifications(subsystems::notifications::Notifications::start());
+        kernel.stop_embedded_on_drop = true;
+        // 終了シグナルは終了要求に変える（[`Self::quit_requested`] が拾う）。テスト用のカーネルは登録しない。
+        desktop::handle_termination_signals();
         Ok(kernel)
     }
 }
@@ -512,6 +525,7 @@ impl<B: VrBackend> Kernel<B> {
             batteries: Vec::new(),
             media: None,
             notifications: None,
+            stop_embedded_on_drop: false,
         }
     }
 
@@ -903,9 +917,9 @@ impl<B: VrBackend> Kernel<B> {
         self.overlay.set_drag(hand, width_m)
     }
 
-    /// ランタイムが終了を求めている（SteamVR の終了など）。呼び出し側はループを抜ける。
+    /// ランタイムが終了を求めている（SteamVR の終了など）か、終了シグナルを受けた。呼び出し側はループを抜ける。
     pub fn quit_requested(&self) -> bool {
-        self.overlay.quit_requested()
+        self.overlay.quit_requested() || desktop::termination_requested()
     }
 
     /// パネルの描画結果（RGBA8）をランタイムへ送る。
@@ -1695,5 +1709,16 @@ mod tests {
                 .pixel(0, 0),
             [255; 4]
         );
+    }
+
+    /// テスト用のカーネルは終了シグナルを登録しないため終了要求は来ない。
+    /// 破棄時の終了は `boot` のカーネルだけが行う。ここでは旗を立てて、始まっていないコンポジタへの終了要求が無事に返ることも見る。
+    #[test]
+    fn termination_and_drop_stay_inert_for_test_kernels() {
+        let (mut k, _) = kernel();
+        assert!(!k.quit_requested());
+        desktop::shutdown_embedded_apps();
+        k.stop_embedded_on_drop = true;
+        drop(k);
     }
 }
