@@ -962,6 +962,8 @@ mod tests {
     /// キーへの進入時にホバー音を要求する。同一キーの隙間への手ブレでは再発音せず、隣のキーへ移動すると発音する。
     #[gpui::test]
     fn hovering_a_key_requests_the_hover_sound_once_per_key(cx: &mut TestAppContext) {
+        // 同じ移動で重ねて届く要求は最小間隔でまとめるため、描画の所要時間で時計が進まないように止める。
+        design::drive::hold();
         let db = Database::load().unwrap();
         let view = ready(&db, "us", KeyboardType::Compact);
         let (_, cx) = cx.add_window_view(|_, _| view);
