@@ -141,4 +141,50 @@ mod tests {
         let maps = "7f00-7f10 r-xp 0 00:2b 1 /usr/lib/libopenxr_loader.so.1\n";
         assert_eq!(runtime_library(maps), None);
     }
+
+    /// 呼び出しを数えるだけの [`PrimaryProbe`]。
+    struct CountingProbe {
+        blocked: bool,
+        counts: Arc<Mutex<(u32, u32)>>,
+    }
+
+    impl PrimaryProbe for CountingProbe {
+        fn primary(&mut self) -> crate::Primary {
+            crate::Primary::Named("Game".into())
+        }
+
+        fn primary_input_blocked(&mut self) -> bool {
+            self.counts.lock().unwrap().0 += 1;
+            self.blocked
+        }
+
+        fn clear_leftover_input_block(&mut self) {
+            self.counts.lock().unwrap().1 += 1;
+        }
+    }
+
+    #[test]
+    fn a_left_over_block_is_cleared_only_when_one_is_present() {
+        // 探手段が無いときは何もしない。
+        let mut absent: Option<Box<dyn PrimaryProbe>> = None;
+        clear_leftover(&mut absent);
+
+        // 遮断が残っていないときは解除しない。
+        let counts = Arc::new(Mutex::new((0, 0)));
+        let mut probe: Option<Box<dyn PrimaryProbe>> = Some(Box::new(CountingProbe {
+            blocked: false,
+            counts: Arc::clone(&counts),
+        }));
+        clear_leftover(&mut probe);
+        assert_eq!(*counts.lock().unwrap(), (1, 0));
+
+        // 残っているときだけ解除する。
+        let counts = Arc::new(Mutex::new((0, 0)));
+        let mut probe: Option<Box<dyn PrimaryProbe>> = Some(Box::new(CountingProbe {
+            blocked: true,
+            counts: Arc::clone(&counts),
+        }));
+        clear_leftover(&mut probe);
+        assert_eq!(*counts.lock().unwrap(), (1, 1));
+    }
 }

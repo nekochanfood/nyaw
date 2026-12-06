@@ -20,6 +20,9 @@ static const int client_overlay[3] = {0, 1, 1};
 static unsigned int primary_id = 11;
 static unsigned int focused_id = 11;
 static int recenter_count = 0;
+static unsigned int io_masks[3] = {0, 0, 0};
+static int gone[3] = {0, 0, 0};
+static int fail_update = 0;
 
 struct pose { float orientation[4]; float position[3]; };
 static struct pose ref_offsets[5];
@@ -29,11 +32,24 @@ static int ref_set_count = 0;
 
 int mnd_root_create(void **out_root) { *out_root = malloc(1); return *out_root ? 0 : -3; }
 void mnd_root_destroy(void **root_ptr) { free(*root_ptr); *root_ptr = 0; }
-int mnd_root_update_client_list(void *root) { (void)root; return 0; }
-int mnd_root_get_number_clients(void *root, unsigned int *out_num) { (void)root; *out_num = 3; return 0; }
-int mnd_root_get_client_id_at_index(void *root, unsigned int index, unsigned int *out_id) {
-    (void)root; if (index >= 3) return -2; *out_id = client_ids[index]; return 0;
+int mnd_root_update_client_list(void *root) { (void)root; return fail_update ? -4 : 0; }
+int mnd_root_get_number_clients(void *root, unsigned int *out_num) {
+    (void)root; int n = 0; for (int i = 0; i < 3; i++) if (!gone[i]) n++;
+    *out_num = (unsigned int)n; return 0;
 }
+int mnd_root_get_client_id_at_index(void *root, unsigned int index, unsigned int *out_id) {
+    (void)root;
+    for (int i = 0; i < 3; i++) {
+        if (gone[i]) continue;
+        if (index == 0) { *out_id = client_ids[i]; return 0; }
+        index--;
+    }
+    return -2;
+}
+void fake_remove(unsigned int id) {
+    for (int i = 0; i < 3; i++) if (client_ids[i] == id) gone[i] = 1;
+}
+void fake_fail_update(int fail) { fail_update = fail; }
 static int client_index(unsigned int id) {
     for (int i = 0; i < 3; i++) if (client_ids[i] == id) return i;
     return -1;
@@ -47,8 +63,21 @@ int mnd_root_get_client_state(void *root, unsigned int id, unsigned int *out_fla
     if (id == primary_id) flags |= 1u;
     if (id == focused_id) flags |= 1u << 3;
     if (client_overlay[i]) flags |= 1u << 4;
+    unsigned int mask = io_masks[i];
+    if (mask & 1u) flags |= 1u << 6;
+    if (mask & 2u) flags |= 1u << 7;
+    if (mask & 4u) flags |= 1u << 8;
+    if (mask & 8u) flags |= 1u << 9;
     *out_flags = flags; return 0;
 }
+int mnd_root_set_client_io_blocks(void *root, unsigned int id, unsigned int mask) {
+    (void)root; int i = client_index(id); if (i < 0) return -2;
+    io_masks[i] = mask; return 0;
+}
+unsigned int fake_io_mask(unsigned int id) {
+    int i = client_index(id); return i < 0 ? 0 : io_masks[i];
+}
+void fake_set_primary(unsigned int id) { primary_id = id; }
 int mnd_root_set_client_primary(void *root, unsigned int id) {
     (void)root; if (client_index(id) < 0) return -2; primary_id = id; return 0;
 }
@@ -244,6 +273,30 @@ where
     }
 }
 
+/// 偽の側の遮断の種類を直接設定する（ほかのソフトの設定を再現する）。
+fn fake_set_blocks(library: &libloading::Library, id: u32, mask: u32) {
+    // SAFETY: 偽のライブラリの記号で、形は mnd_root_set_client_io_blocks と一致する。
+    unsafe {
+        let set = library
+            .get::<unsafe extern "C" fn(*mut std::ffi::c_void, u32, u32) -> i32>(
+                b"mnd_root_set_client_io_blocks\0",
+            )
+            .expect("fake io blocks");
+        assert_eq!(set(std::ptr::null_mut(), id, mask), 0);
+    }
+}
+
+/// 偽の側で覚えている、クライアント `id` の遮断の種類。
+fn fake_mask(library: &libloading::Library, id: u32) -> u32 {
+    // SAFETY: 偽のライブラリの検証専用の記号は、名前と型がここで決めた形と一致する。
+    unsafe {
+        let symbol = library
+            .get::<unsafe extern "C" fn(u32) -> u32>(b"fake_io_mask\0")
+            .expect("fake io mask");
+        symbol(id)
+    }
+}
+
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-6
 }
@@ -343,6 +396,87 @@ fn the_connection_talks_to_the_fake_libmonado() {
     };
     assert!(!conn.set_chroma_key(bad));
 
+    // 入力の遮断。姿勢の遮断（1）を先に置き、設定と解除でそれが残ることを確かめる。
+    assert!(conn.set_client_primary(11));
+    // SAFETY: 偽のライブラリであり、読み込み時の初期化は検証用の記録だけである。
+    let fake = unsafe { libloading::Library::new(&library_path) }.expect("load the fake again");
+    fake_set_blocks(&fake, 11, 1);
+    assert_eq!(fake_mask(&fake, 11), 1);
+    assert_eq!(conn.clients().expect("clients")[0].blocked, 1);
+    conn.set_primary_input_blocked(true);
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    assert!(conn.primary_input_blocked());
+
+    // 主アプリが入れ替わったら、古い側を解除して新しい側へ設定し直す。
+    assert!(conn.set_client_primary(22));
+    assert_eq!(conn.primary(), Primary::Named("nyaw".into()));
+    assert_eq!(fake_mask(&fake, 11), 1);
+    assert_eq!(fake_mask(&fake, 22), 4);
+
+    // 主アプリが無くなったら遮断を解除し、主アプリが無いまま設定しても何も起きない。
+    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    unsafe {
+        let set_primary = fake
+            .get::<unsafe extern "C" fn(u32)>(b"fake_set_primary\0")
+            .expect("fake set primary");
+        set_primary(0);
+        assert_eq!(conn.primary(), Primary::Absent);
+        assert_eq!(fake_mask(&fake, 22), 0);
+        conn.set_primary_input_blocked(true);
+        assert_eq!(fake_mask(&fake, 22), 0);
+        set_primary(11);
+    }
+    conn.set_primary_input_blocked(true);
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    conn.set_primary_input_blocked(false);
+    assert_eq!(fake_mask(&fake, 11), 1);
+
+    // 接続を閉じるときに、自分が設定した遮断を解除する。
+    let mut conn2 = monado::connect_runtime(&runtime).expect("second connection");
+    conn2.set_primary_input_blocked(true);
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    drop(conn2);
+    assert_eq!(fake_mask(&fake, 11), 1);
+
+    // 異常終了の残存。設定した接続を解除せずに捨て、次で残存を解除する。
+    let mut conn3 = monado::connect_runtime(&runtime).expect("third connection");
+    conn3.set_primary_input_blocked(true);
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    std::mem::forget(conn3);
+    let mut conn4 = monado::connect_runtime(&runtime).expect("fourth connection");
+    conn4.clear_leftover_input_block();
+    assert_eq!(fake_mask(&fake, 11), 1);
+
+    // ほかのソフトが遮断だけを解除していたら、主アプリの判別で設定し直す。
+    conn.set_primary_input_blocked(true);
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    fake_set_blocks(&fake, 11, 1);
+    assert_eq!(conn.primary(), Primary::Named("VRChat".into()));
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+
+    // 切断された主アプリへの遮断は戻せない。主アプリの判別は不在になる。
+    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    unsafe {
+        let remove = fake
+            .get::<unsafe extern "C" fn(u32)>(b"fake_remove\0")
+            .expect("fake remove");
+        remove(11);
+    }
+    assert_eq!(conn.primary(), Primary::Absent);
+
+    // 一覧の取得に失敗したら判別は不明になり、遮断の設定も行わない。
+    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    unsafe {
+        let fail = fake
+            .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
+            .expect("fake fail update");
+        fail(1);
+        assert_eq!(conn.primary(), Primary::Unknown);
+        conn.set_primary_input_blocked(true);
+        assert!(!conn.primary_input_blocked());
+        fail(0);
+    }
+
     // 偽の側に残った記録で、実際に送られた値を確かめる。
     // SAFETY: 偽のライブラリであり、読み込み時の初期化は検証用の記録だけである。
     let fake = unsafe { libloading::Library::new(&library_path) }.expect("load the fake again");
@@ -431,4 +565,123 @@ fn a_failing_libmonado_answers_no_client_device_or_origin() {
     assert_eq!(conn.primary(), Primary::Unknown);
     assert!(!conn.set_primary_by_name("nyaw"));
     assert!(!conn.set_focused_by_name("nyaw"));
+}
+
+/// Linux 用: 共有ライブラリをビルドする。
+#[cfg(target_os = "linux")]
+fn build_shared(
+    dir: &std::path::Path,
+    out_name: &str,
+    source: &str,
+    defines: &[&str],
+) -> PathBuf {
+    let src = dir.join(format!("{out_name}.c"));
+    let out = dir.join(out_name);
+    std::fs::write(&src, source).unwrap();
+    for compiler in ["cc", "gcc", "clang"] {
+        let mut cmd = Command::new(compiler);
+        cmd.arg("-shared").arg("-fPIC");
+        for define in defines {
+            cmd.arg(format!("-D{define}"));
+        }
+        cmd.arg("-o").arg(&out).arg(&src);
+        match cmd.output() {
+            Ok(output) if output.status.success() => return out,
+            Ok(output) => panic!(
+                "{compiler} failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ),
+            Err(_) => continue,
+        }
+    }
+    panic!("no C compiler (cc/gcc/clang) found to build {out_name}")
+}
+
+/// Linux 用: 偽の側の遮断の種類が望む値になるまで待つ。
+#[cfg(target_os = "linux")]
+fn wait_mask(library: &libloading::Library, id: u32, want: u32) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        let got = fake_mask(library, id);
+        if got == want {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "id {id}: mask {got} != {want}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Linux 用: 背景のスレッド（`openxr_scene::Clients`）を通して、遮断の設定・解除・
+/// 主アプリの入れ替わり・破棄時の解除・起動時の残存の解除を確かめる。
+#[test]
+#[ignore = "builds fake libraries with a C compiler and drives the watch thread (Linux)"]
+#[cfg(target_os = "linux")]
+fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
+    use openxr_scene::{Clients, PrimaryProbe};
+
+    let dir = std::env::temp_dir().join(format!("nyaw-fake-monado-watch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let monado_lib = build_shared(&dir, "libmonado_wivrn.so", FAKE, &[]);
+    let xr_lib = build_shared(
+        &dir,
+        "libopenxr_wivrn.so",
+        "int fake_openxr_dummy(void) { return 0; }\n",
+        &[],
+    );
+    // ランタイムのライブラリを読み込んだ状態にする（openxr_scene が /proc/self/maps から探す）。
+    // SAFETY: 偽のライブラリであり、読み込み時の初期化は何もしない。
+    let _xr = unsafe { libloading::Library::new(&xr_lib) }.expect("load the fake OpenXR runtime");
+    // SAFETY: 偽のライブラリであり、読み込み時の初期化は検証用の記録だけである。
+    let fake = unsafe { libloading::Library::new(&monado_lib) }.expect("load the fake again");
+
+    let clients = Clients::watch(&[monado::open]);
+    clients.set_blocked(true);
+    wait_mask(&fake, 11, 4);
+    clients.set_blocked(false);
+    wait_mask(&fake, 11, 0);
+
+    // 主アプリが入れ替わったら、背景のスレッドが設定し直す。
+    clients.set_blocked(true);
+    wait_mask(&fake, 11, 4);
+    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    unsafe {
+        let set_primary = fake
+            .get::<unsafe extern "C" fn(u32)>(b"fake_set_primary\0")
+            .expect("fake set primary");
+        set_primary(22);
+    }
+    wait_mask(&fake, 22, 4);
+    wait_mask(&fake, 11, 0);
+
+    // 破棄すると、自分が設定した遮断を解除してから終わる。
+    drop(clients);
+    assert_eq!(fake_mask(&fake, 22), 0);
+
+    // 異常終了の残存。設定した接続を解除せずに捨て、次に起動したとき背景のスレッドが解除する。
+    let mut crashed = monado::connect_runtime(&xr_lib).expect("connect to the fake libmonado");
+    crashed.set_primary_input_blocked(true);
+    wait_mask(&fake, 22, 4);
+    std::mem::forget(crashed);
+    let clients = Clients::watch(&[monado::open]);
+    wait_mask(&fake, 22, 0);
+    drop(clients);
+}
+
+/// 遮断の記号が無い libmonado では、遮断の設定も残存の解除も行わない。
+#[test]
+#[ignore = "builds a fake libmonado with a C compiler and exercises every FFI entry point"]
+fn blocking_is_a_no_op_without_the_symbol_in_libmonado() {
+    use openxr_scene::{Primary, PrimaryProbe};
+
+    let source = FAKE.replace("mnd_root_set_client_io_blocks", "fake_io_blocks_unused");
+    let mut conn = connect_fake(&build_fake("noblocks", &source));
+    conn.set_primary_input_blocked(true);
+    assert!(!conn.primary_input_blocked());
+    conn.clear_leftover_input_block();
+    assert!(!conn.primary_input_blocked());
+    assert_eq!(conn.primary(), Primary::Named("VRChat".into()));
 }

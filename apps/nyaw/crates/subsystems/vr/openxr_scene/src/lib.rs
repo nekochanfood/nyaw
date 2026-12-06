@@ -324,6 +324,30 @@ mod tests {
     }
 
     #[test]
+    fn block_control_wait_wakes_on_a_new_request() {
+        let control = Arc::new(BlockControl::default());
+        let setter = Arc::clone(&control);
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            setter.set_desired(true);
+        });
+        let start = Instant::now();
+        control.wait(Duration::from_secs(5));
+        // 制限時間まで待たず、新しい要求で起きる。
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert_eq!(control.tick(Instant::now(), false), Some(true));
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn clients_accepts_block_requests_without_a_runtime() {
+        let clients = Clients::watch(&[]);
+        clients.set_blocked(true);
+        clients.set_blocked(false);
+        assert!(clients.pids().is_empty());
+    }
+
+    #[test]
     fn block_control_records_the_request() {
         let control = BlockControl::default();
         control.set_desired(true);

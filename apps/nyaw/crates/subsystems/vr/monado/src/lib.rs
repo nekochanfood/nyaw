@@ -30,8 +30,7 @@ type IdAt = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
 type ClientName = unsafe extern "C" fn(*mut c_void, u32, *mut *const c_char) -> i32;
 type ClientState = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
 type SetClient = unsafe extern "C" fn(*mut c_void, u32) -> i32;
-type SetBlocks =
-    unsafe extern "C" fn(*mut c_void, u32, u32) -> i32;
+type SetBlocks = unsafe extern "C" fn(*mut c_void, u32, u32) -> i32;
 type DeviceCount = unsafe extern "C" fn(*mut c_void, *mut u32) -> i32;
 type DeviceName = unsafe extern "C" fn(*mut c_void, u32, u32, *mut *const c_char) -> i32;
 type DeviceInfoOld = unsafe extern "C" fn(*mut c_void, u32, *mut u32, *mut *const c_char) -> i32;
@@ -768,10 +767,7 @@ mod tests {
         assert_eq!(io_blocks(0x10f), IO_BLOCK_INPUTS);
         // 姿勢・ハンドトラッキング・出力の遮断もそれぞれに対応する。
         assert_eq!(io_blocks((1 << 6) | (1 << 7) | (1 << 9)), 0b1011);
-        assert_eq!(
-            io_blocks((1 << 6) | (1 << 7) | (1 << 8) | (1 << 9)),
-            0b1111
-        );
+        assert_eq!(io_blocks((1 << 6) | (1 << 7) | (1 << 8) | (1 << 9)), 0b1111);
         // 主アプリなどの種別ビットは遮断の種類に含めない。
         assert_eq!(io_blocks(PRIMARY_APP | (1 << 4)), 0);
     }
