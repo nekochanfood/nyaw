@@ -8,9 +8,25 @@
 
 アプリケーションの設定は `subsystems::os::config_dir()/config.toml` に保存される。実行時の設定値はパネル操作（`PanelCommand`）から分離されており、`Kernel::set(Setting)` で更新し、`Kernel::settings()` で参照する。
 
-設定の保存は同じディレクトリの一時ファイルに書き込み、完了後に置き換える。書き込み失敗時は元の設定を残す。既存ファイルの権限とシンボリックリンクの参照先も保持する。
+<!-- coderabbit-ai-generated:v1 -->
 
-カーネルが扱うのは、`MIT OR Apache-2.0` のクレートが値を読んで動作を変える設定だけである。画面の見た目や動作の設定など、それ以外の設定はアプリが定義する（nyaw では [`preferences`](../preferences/AGENT.md)）。カーネルはアプリのテーブルを解釈せずに保持し、`Kernel::app_config()` で渡す。書き込み先は `Kernel::config_path()` で取得し、`config::save_at` でキーを 1 つずつ書き戻す。テスト用のカーネル（`with_backend`）は設定ファイルを持たないため、`config_path()` は `None` を返す。
+<!-- coderabbit-ai-generated-section:v1:212de863e76014d7523bf117e3c3d9fd11e46fefa3a49b973ca273316cc2ce27 -->
+
+設定の保存は単一のバックグラウンドスレッドで受け付けた順に行い、通常終了時に完了を待つ。同じディレクトリの一時ファイルに書き込み、完了後に置き換える。書き込み失敗時は元の設定を残す。既存ファイルの権限とシンボリックリンクの参照先も保持する。置き換えにはディレクトリへの書き込み権限が必要で、所有者や ACL は保持されない場合がある。
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+カーネルが扱うのは、`MIT OR Apache-2.0` のクレートが値を読んで動作を変える設定だけである。画面の見た目や動作の設定など、それ以外の設定はアプリが定義する（nyaw では [`preferences`](../preferences/AGENT.md)）。カーネルはアプリのテーブルを解釈せずに保持し、`Kernel::app_config()` で渡す。
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b5363d5fa55e7312066ed51167d5b4c760db64ec077e26c442e9f6820b261e84 -->
+
+`Kernel::config_writer()` を通して、キーを 1 つずつ保存キューへ渡す。
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+テスト用のカーネル（`with_backend`）は設定ファイルを持たないため、`config_path()` は `None` を返す。
 
 設定の優先順位は「コマンドライン引数 > 設定ファイル」である（ログレベルに関しては環境変数 `NYAW_LOG` > 設定ファイル）。使用する VR ランタイムはコマンドライン引数でのみ指定し、設定ファイルには置かない。
 

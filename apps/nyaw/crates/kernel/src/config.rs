@@ -263,17 +263,89 @@ pub fn save_at(
     write_atomic(path, |file| file.write_all(doc.to_string().as_bytes())).map_err(Error::Io)
 }
 
+/// 設定の変更を一つのスレッドで順番に保存する。破棄時にはキューを処理し終わるまで待つ。
+pub struct Writer {
+    sender: Option<std::sync::mpsc::Sender<(&'static str, &'static str, toml::Value)>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Writer {
+    pub fn start(path: PathBuf) -> io::Result<Self> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("config-writer".into())
+            .spawn(move || {
+                for (table, key, value) in receiver {
+                    if let Err(e) = save_at(&path, table, key, value) {
+                        logger::warn!(
+                            "failed to save to config file",
+                            table = table,
+                            key = key,
+                            path = path.display(),
+                            error = e
+                        );
+                    }
+                }
+            })?;
+        Ok(Self {
+            sender: Some(sender),
+            thread: Some(thread),
+        })
+    }
+
+    pub fn save(&self, table: &'static str, key: &'static str, value: toml::Value) {
+        if self
+            .sender
+            .as_ref()
+            .is_none_or(|sender| sender.send((table, key, value)).is_err())
+        {
+            logger::warn!("failed to queue config save", table = table, key = key);
+        }
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        drop(self.sender.take());
+        if let Some(thread) = self.thread.take()
+            && thread.join().is_err()
+        {
+            logger::warn!("config writer stopped unexpectedly");
+        }
+    }
+}
+
+/// 最後の構成要素のリンクをたどる。未作成のリンク先も最後のパスとして返す。
+fn resolve_target(path: &Path) -> io::Result<PathBuf> {
+    let mut target = path.to_path_buf();
+    for depth in 0..=40 {
+        match fs::symlink_metadata(&target) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                if depth == 40 {
+                    break;
+                }
+                let next = fs::read_link(&target)?;
+                target = if next.is_absolute() {
+                    next
+                } else {
+                    target.parent().unwrap_or(Path::new(".")).join(next)
+                };
+            }
+            Ok(_) => return Ok(target),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(target),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("too many config symlinks"))
+}
+
 /// 元の設定を残したまま同じファイルシステムに書き、書き込みが完了してから置き換える。
 fn write_atomic(
     path: &Path,
     write: impl FnOnce(&mut fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
     // シンボリックリンクを使った設定も、従来どおりリンク先を更新する。
-    let target = if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
-        fs::canonicalize(path)?
-    } else {
-        path.to_path_buf()
-    };
+    let target = resolve_target(path)?;
     let dir = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -551,6 +623,45 @@ bold_text = true
             parse(&fs::read_to_string(target).unwrap()).unwrap().app["ui"]["tooltips"].as_bool(),
             Some(false)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_follows_dangling_relative_link_chain() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("other")).unwrap();
+        let link = dir.path().join("config.toml");
+        let middle = dir.path().join("other/middle.toml");
+        let target = dir.path().join("other/target.toml");
+        symlink("other/middle.toml", &link).unwrap();
+        symlink("target.toml", &middle).unwrap();
+        save_at(&link, "ui", "tooltips", true).unwrap();
+        assert!(fs::symlink_metadata(link).unwrap().file_type().is_symlink());
+        assert!(
+            fs::symlink_metadata(middle)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            parse(&fs::read_to_string(target).unwrap()).unwrap().app["ui"]["tooltips"].as_bool(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn writer_drains_in_order_and_keeps_other_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let writer = Writer::start(path.clone()).unwrap();
+        writer.save("ui", "tooltips", value(true));
+        writer.save("overlay", "block_input", value(false));
+        writer.save("ui", "tooltips", value(false));
+        drop(writer);
+        let saved = parse(&fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(saved.app["ui"]["tooltips"].as_bool(), Some(false));
+        assert_eq!(saved.overlay.block_input, Some(false));
     }
 
     #[cfg(unix)]

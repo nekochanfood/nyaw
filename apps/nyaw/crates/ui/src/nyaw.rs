@@ -1,7 +1,5 @@
 //! nyaw の [`Shell`]: フレームループに、nyaw の書体、テーマと言語、ナビゲーションバー、効果音、仮想キーボード、案内を差し込む。
 
-use std::path::Path;
-
 use preferences::ThemeMode;
 
 use super::*;
@@ -26,8 +24,13 @@ impl Shell for Nyaw {
     }
 
     /// テーマと言語は GPUI グローバルにも設定する（画面は `design::Theme::current` / `i18n::t` で参照する）。
-    fn sync_settings(&self, app: &toml::Table, path: Option<&Path>, cx: &mut App) -> bool {
-        let changed = preferences::sync(app, path, cx);
+    fn sync_settings(
+        &self,
+        app: &toml::Table,
+        writer: Option<&kernel::config::Writer>,
+        cx: &mut App,
+    ) -> bool {
+        let changed = preferences::sync(app, writer, cx);
         let preferences = preferences::get(cx);
         // 文字サイズと太字化は GPUI 側（スレッド単位）に保持する。不整合があれば、設定未変更でも同期する。
         design::font::set_text(preferences.text_scale, preferences.bold_text, cx);
