@@ -1,6 +1,6 @@
 //! 配信しながらのドラッグ＆ドロップの受け渡しを、本物のウィンドウ（RichEdit、シェルのファイルのドラッグ、
-//! `WM_DROPFILES` の受け手）で確かめる。テストの名前は、受け渡しの組み合わせを表す。ディスプレイの配信どうしは、
-//! 同じ画面の中だけを確かめる（CI のランナーは画面が 1 つ）。実デスクトップのマウスとキーを使うので、`--ignored` を
+//! `WM_DROPFILES` の受け手）で確かめる。テストの名前は、受け渡しの組み合わせを表す。2 つの画面をまたぐ
+//! `case1` は画面が 2 つ要るので、画面が 1 つの CI のランナーでは飛ばす（`--skip case1`）。実デスクトップのマウスとキーを使うので、`--ignored` を
 //! 指定した場合にだけ実行する: `cargo test -p desktop --test windows_drag -- --ignored --test-threads=1`
 #![cfg(windows)]
 
@@ -18,10 +18,7 @@ use windows::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
-            Gdi::{
-                ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
-                MonitorFromPoint,
-            },
+            Gdi::{ClientToScreen, EnumDisplayMonitors, HDC, HMONITOR},
         },
         System::{
             Com::IDataObject,
@@ -32,8 +29,8 @@ use windows::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
             Input::KeyboardAndMouse::SetFocus,
             Shell::{
-                Common::ITEMIDLIST, DragFinish, DragQueryFileW, HDROP, ILCreateFromPathW,
-                SHCreateDataObject, SHDoDragDrop,
+                BHID_DataObject, DragFinish, DragQueryFileW, HDROP, IShellItem,
+                SHCreateItemFromParsingName, SHDoDragDrop,
             },
             WindowsAndMessaging::*,
         },
@@ -66,8 +63,9 @@ unsafe extern "system" fn procedure(
     if message == WM_LBUTTONDOWN && unsafe { GetWindowLongW(hwnd, GWL_USERDATA) } == 1 {
         let path: Vec<u16> = file().as_os_str().encode_wide().chain([0]).collect();
         unsafe {
-            let item: *const ITEMIDLIST = ILCreateFromPathW(PCWSTR(path.as_ptr()));
-            let data: IDataObject = SHCreateDataObject(None, Some(&[item]), None).unwrap();
+            let item: IShellItem =
+                SHCreateItemFromParsingName(PCWSTR(path.as_ptr()), None).unwrap();
+            let data: IDataObject = item.BindToHandler(None, &BHID_DataObject).unwrap();
             let _ = SHDoDragDrop(Some(hwnd), &data, None::<&IDropSource>, DROPEFFECT_COPY);
         }
         return LRESULT(0);
@@ -152,7 +150,44 @@ unsafe fn normalized(window: HWND, point: POINT) -> (f32, f32) {
     )
 }
 
-/// ウィンドウを持つ子プロセスにする指定（`text` か `files`）。
+/// 画面の範囲（`EnumDisplayMonitors` の順。取得元の一覧の画面と同じ順）。
+fn monitors() -> Vec<RECT> {
+    unsafe extern "system" fn push(
+        _: HMONITOR,
+        _: HDC,
+        area: *mut RECT,
+        list: LPARAM,
+    ) -> windows::core::BOOL {
+        // SAFETY: `list` は呼び出し元の Vec で、`area` は呼び出しの間有効。
+        unsafe { (*(list.0 as *mut Vec<RECT>)).push(*area) };
+        true.into()
+    }
+    let mut list: Vec<RECT> = Vec::new();
+    // SAFETY: コールバックは呼び出しの間だけ `list` を使う。
+    unsafe {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let _ = EnumDisplayMonitors(None, None, Some(push), LPARAM(&raw mut list as isize));
+    }
+    list
+}
+
+/// 主ディスプレイの番号（左上が原点の画面）。
+fn primary(monitors: &[RECT]) -> usize {
+    monitors
+        .iter()
+        .position(|m| (m.left, m.top) == (0, 0))
+        .expect("the primary monitor")
+}
+
+/// 画面 `area` の中の位置（0〜1）。
+fn on_screen(area: RECT, point: POINT) -> (f32, f32) {
+    (
+        (point.x - area.left) as f32 / (area.right - area.left - 1) as f32,
+        (point.y - area.top) as f32 / (area.bottom - area.top - 1) as f32,
+    )
+}
+
+/// ウィンドウを持つ子プロセスにする指定（`text`、`two`（移動先を 2 つ目の画面に置く）、`files`）。
 const HOST: &str = "NYAW_DRAG_HOST";
 
 struct Windows {
@@ -161,17 +196,17 @@ struct Windows {
     /// 選択した文字の上の位置と、移動先の入力欄の中の位置。
     from: (f32, f32),
     to: (f32, f32),
-    /// 主ディスプレイの中の、同じ 2 つの位置。
+    /// 画面の中の、同じ 2 つの位置（取得元は主ディスプレイ、移動先は `two` なら 2 つ目の画面）。
     screen: [(f32, f32); 2],
 }
 
 /// 文字の入力欄を 2 つ開く。返すのは [`Windows`] の中身。
-unsafe fn text_windows() -> ([HWND; 2], POINT, POINT) {
+unsafe fn text_windows(target_x: i32) -> ([HWND; 2], POINT, POINT) {
     let none = WINDOW_EX_STYLE(0);
     unsafe {
         let (from, source) = open(none, w!("nyaw drag source"), w!("nyawdrag"), 100, 400);
         // 入力は、プロセスのいちばん大きいウィンドウに届くので、移動先を大きくする。
-        let (_, target) = open(none, w!("nyaw drag target"), w!(""), 600, 480);
+        let (_, target) = open(none, w!("nyaw drag target"), w!(""), target_x, 480);
         let _ = SetForegroundWindow(from);
         let _ = SetFocus(Some(source));
         SendMessageW(
@@ -234,26 +269,21 @@ fn host() {
             ..Default::default()
         };
         assert_ne!(RegisterClassW(&class), 0);
-        let ([source, target], at, inside) = if kind == "files" {
-            file_windows()
+        let areas = monitors();
+        let near = primary(&areas);
+        // 移動先を置く画面。2 つ目の画面のテストでなければ、主ディスプレイ。
+        let far = if kind == "two" {
+            (0..areas.len()).find(|&i| i != near).expect("two monitors")
         } else {
-            text_windows()
+            near
+        };
+        let ([source, target], at, inside) = match kind.as_str() {
+            "files" => file_windows(),
+            "two" => text_windows(areas[far].left + 100),
+            _ => text_windows(600),
         };
         // 画面の中の位置（0〜1）も書き出す。ディスプレイの配信で使う。
-        let mut monitor = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        let primary = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-        let _ = GetMonitorInfoW(primary, &mut monitor);
-        let area = monitor.rcMonitor;
-        let on_screen = |p: POINT| {
-            (
-                (p.x - area.left) as f32 / (area.right - area.left - 1) as f32,
-                (p.y - area.top) as f32 / (area.bottom - area.top - 1) as f32,
-            )
-        };
-        let screen = [on_screen(at), on_screen(inside)];
+        let screen = [on_screen(areas[near], at), on_screen(areas[far], inside)];
         let root = |edit| GetAncestor(edit, GA_ROOT);
         let from_window = if kind == "files" {
             GetParent(source).unwrap()
@@ -319,16 +349,21 @@ fn windows(kind: &str) -> (Host, Windows) {
     (Host(child), windows)
 }
 
-/// 主ディスプレイの取得元（`EnumDisplayMonitors` の順に並ぶ画面のうち、主ディスプレイのもの）。
-fn screen() -> Source {
+/// `index` 番目の画面の取得元。
+fn screen_at(index: usize) -> Source {
     let sources = Sources::refresh().unwrap();
     let mut screens: Vec<Source> = wait("sources", || sources.poll())
         .unwrap()
         .into_iter()
         .filter(|s| s.kind == SourceKind::Screen)
         .collect();
-    assert!(!screens.is_empty(), "a screen source");
-    screens.swap_remove(0)
+    assert!(index < screens.len(), "a screen source");
+    screens.swap_remove(index)
+}
+
+/// 主ディスプレイの取得元。
+fn screen() -> Source {
+    screen_at(primary(&monitors()))
 }
 
 fn stream(source: Source) -> Stream {
@@ -513,22 +548,30 @@ fn case2_screen_to_screen_case4_window_to_screen_case5_screen_to_game() {
     contains(windows.edits[1], "fromwindow");
 
     println!("case5: a screen to a game");
+    // テストの RichEdit は、ほかのウィンドウから前面になる最初の押下ではドラッグを始めないので、先にクリックする。
+    screen.touch(touch(TouchPhase::Down, from)).unwrap();
+    screen.touch(touch(TouchPhase::Up, from)).unwrap();
+    thread::sleep(Duration::from_millis(600));
     set_text(windows.edits[0], "fromscreen");
     set_text(windows.edits[1], "");
+    // 押したまま選択を読み、同じ押下のまま運ぶ（離すと、選択が解除される）。
     thread::sleep(Duration::from_millis(600));
+    screen.touch(touch(TouchPhase::Down, from)).unwrap();
     let selection = screen
         .selection([from.0, from.1])
         .recv_timeout(Duration::from_secs(5))
         .unwrap();
     assert_eq!(selection.text.as_deref(), Some("fromscreen"));
-    screen.type_into(host.0.id(), "typed from the screen");
-    contains(windows.edits[1], "typed from the screen");
-    set_text(windows.edits[1], "");
-    start_drag(&screen, from, 0.02);
+    screen
+        .touch(touch(TouchPhase::Move, (from.0 + 0.02, from.1)))
+        .unwrap();
+    thread::sleep(Duration::from_millis(200));
     screen
         .drop_into(touch(TouchPhase::Up, from), host.0.id())
         .unwrap();
     contains(windows.edits[1], "fromscreen");
+    screen.type_into(host.0.id(), "typed from the screen");
+    contains(windows.edits[1], "typed from the screen");
 }
 
 #[test]
@@ -552,4 +595,21 @@ fn case5_and_case6_files_into_a_game_that_takes_wm_dropfiles() {
             .unwrap();
         contains(windows.edits[1], name);
     }
+}
+
+#[test]
+#[ignore = "needs two monitors, and drives the real mouse"]
+fn case1_screen_a_to_screen_b() {
+    let areas = monitors();
+    assert!(areas.len() >= 2, "needs two monitors");
+    let near = primary(&areas);
+    let far = (0..areas.len()).find(|&i| i != near).unwrap();
+    let (_host, windows) = windows("two");
+    let (from, onto) = (stream(screen_at(near)), stream(screen_at(far)));
+    let [at, to] = windows.screen;
+
+    set_text(windows.edits[0], "acrossscreens");
+    start_drag(&from, at, 0.02);
+    carry(&from, &onto, to);
+    contains(windows.edits[1], "acrossscreens");
 }
