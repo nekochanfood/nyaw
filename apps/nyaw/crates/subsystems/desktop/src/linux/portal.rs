@@ -317,23 +317,33 @@ impl Portal {
         Ok(())
     }
 
-    /// evdev の `Ctrl+V` を、押して `hold` の間押したままにして送る。
+    /// コンポジタの配列で `Ctrl+V` を出す `codes` を、押して `hold` の間押したままにして送る。
+    /// 途中で送信が失敗しても、解放を試みてからエラーを返す。
+    fn send_chord(&self, codes: [u16; 2], hold: Duration) -> std::io::Result<()> {
+        let chord = |down: bool| codes.map(|code| os::keyboard::KeyEvent { code, down });
+        let pressed = self.keys(&chord(true));
+        if pressed.is_ok() {
+            std::thread::sleep(hold);
+        }
+        let released = self.keys(&chord(false));
+        if let Err(error) = &released {
+            logger::warn!("cannot release the paste shortcut keys", error = error);
+        }
+        pressed.and(released)
+    }
+
+    /// フォーカスのある所へ `Ctrl+V` を送る。キーコードはコンポジタの配列から引くため、
+    /// 配列に `Ctrl` か `v` が段なしで無ければ、何も送らず `false`。
     pub fn ctrl_v(&self, hold: Duration) -> std::io::Result<bool> {
         if !self.keyboard() {
             return Err(std::io::Error::other(
                 "the desktop portal did not allow the keyboard",
             ));
         }
-        // evdev のキーコード: 左 Ctrl と V。
-        let chord = |down: bool| {
-            [
-                os::keyboard::KeyEvent { code: 29, down },
-                os::keyboard::KeyEvent { code: 47, down },
-            ]
+        let Some(codes) = super::keyboard::compositor_ctrl_v_codes() else {
+            return Ok(false);
         };
-        self.keys(&chord(true))?;
-        std::thread::sleep(hold);
-        self.keys(&chord(false))?;
+        self.send_chord(codes, hold)?;
         Ok(true)
     }
 
@@ -355,11 +365,18 @@ impl Portal {
     }
 }
 
-/// evdev の `Ctrl+V` を、押して `hold` の間押したままにして送る。
-/// data-control の無い環境（GNOME）では XTest のキーが Xwayland のウィンドウに届かないため、
-/// X11 のクリップボードを借りて貼り付けるときは、こちらで送る。
-pub(super) fn ctrl_v(hold: Duration) -> std::io::Result<bool> {
-    shared(None).map_err(std::io::Error::other)?.ctrl_v(hold)
+/// portal のキーボードの許可を先に確認し、セッションを返す（セッションが無ければ開く。確認画面が出ることがある）。
+/// クリップボードを借りる前に呼び、許可されなければ借りずに失敗させる。
+/// 返したセッションは、貼り付けの間保持して使う。
+pub(super) fn prepare_keys() -> std::io::Result<Arc<Portal>> {
+    let portal = shared(None).map_err(std::io::Error::other)?;
+    if portal.keyboard() {
+        Ok(portal)
+    } else {
+        Err(std::io::Error::other(
+            "the desktop portal did not allow the keyboard",
+        ))
+    }
 }
 
 /// 許可された操作の libei の接続。接続できなければ `None`（Notify* で送る）。

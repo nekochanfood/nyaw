@@ -52,21 +52,69 @@ pub(super) fn window_center(pid: u32) -> Option<(i32, i32)> {
     center(&clients, pid)
 }
 
-fn center(clients: &Value, pid: u32) -> Option<(i32, i32)> {
-    fn at(window: &Value) -> Option<(i64, (i64, i64))> {
-        let at = window["at"].as_array()?;
-        let size = window["size"].as_array()?;
-        let (x, y) = (at.first()?.as_i64()?, at.get(1)?.as_i64()?);
-        let (width, height) = (size.first()?.as_i64()?, size.get(1)?.as_i64()?);
-        Some((width * height, (x + width / 2, y + height / 2)))
-    }
+/// ウィンドウの矩形 (x, y, 幅, 高さ)。
+fn rect_of(window: &Value) -> Option<(i64, i64, i64, i64)> {
+    let at = window["at"].as_array()?;
+    let size = window["size"].as_array()?;
+    Some((
+        at.first()?.as_i64()?,
+        at.get(1)?.as_i64()?,
+        size.first()?.as_i64()?,
+        size.get(1)?.as_i64()?,
+    ))
+}
+
+/// 画面に出ているウィンドウ (表示されていて、覆われていない候補)。
+fn visible(clients: &[Value]) -> Vec<&Value> {
     clients
-        .as_array()?
         .iter()
-        .filter(|window| window["pid"] == pid && window["mapped"] != false)
-        .filter_map(at)
+        .filter(|window| window["mapped"] != false && window["visible"] != false)
+        .collect()
+}
+
+fn center(clients: &Value, pid: u32) -> Option<(i32, i32)> {
+    visible(clients.as_array()?)
+        .into_iter()
+        .filter(|window| window["pid"] == pid)
+        .filter_map(|window| {
+            rect_of(window).map(|(x, y, w, h)| (w * h, ((x + w / 2) as i32, (y + h / 2) as i32)))
+        })
         .max_by_key(|(area, _)| *area)
-        .map(|(_, center)| (center.0 as i32, center.1 as i32))
+        .map(|(_, center)| center)
+}
+
+/// プロセス `pid` の最も大きい可視のウィンドウの中央。中央が別の可視のウィンドウに
+/// 覆われていれば、ドロップがそちらに届くため `None`。
+pub(super) fn drop_point(pid: u32) -> Option<(i32, i32)> {
+    let clients = serde_json::from_str::<Value>(&run(&["-j", "clients"])?).ok()?;
+    drop_point_in(&clients, pid)
+}
+
+fn drop_point_in(clients: &Value, pid: u32) -> Option<(i32, i32)> {
+    let wins = visible(clients.as_array()?);
+    let target = wins
+        .iter()
+        .filter(|window| window["pid"] == pid)
+        .filter_map(|window| rect_of(window).map(|rect| (window, rect, rect.2 * rect.3)))
+        .max_by_key(|(_, _, area)| *area)?;
+    let (x, y, w, h) = target.1;
+    let center = (x + w / 2, y + h / 2);
+    // 浮動のウィンドウが通常より上。その中では最近フォーカスされたものが上にある。
+    let rank = |window: &Value| {
+        (
+            window["floating"] == true,
+            window["focusHistoryID"].as_i64().unwrap_or(0),
+        )
+    };
+    let top = wins
+        .iter()
+        .filter(|window| {
+            rect_of(window).is_some_and(|(wx, wy, ww, wh)| {
+                center.0 >= wx && center.0 < wx + ww && center.1 >= wy && center.1 < wy + wh
+            })
+        })
+        .max_by_key(|window| rank(window))?;
+    (top["pid"] == pid).then_some((center.0 as i32, center.1 as i32))
 }
 
 /// プロセス `pid` のウィンドウにフォーカスを移す。
@@ -99,10 +147,31 @@ mod tests {
             {"pid": 7, "mapped": true, "at": [0, 0], "size": [10, 10]},
             {"pid": 7, "mapped": true, "at": [800, 100], "size": [400, 300]},
             {"pid": 7, "mapped": false, "at": [0, 0], "size": [2000, 2000]},
+            {"pid": 7, "mapped": true, "visible": false, "at": [0, 0], "size": [3000, 3000]},
             {"pid": 8, "mapped": true, "at": [0, 0], "size": [3000, 3000]},
         ]);
         assert_eq!(center(&clients, 7), Some((1000, 250)));
         assert_eq!(center(&clients, 9), None);
+    }
+
+    #[test]
+    fn a_drop_point_covered_by_another_window_is_refused() {
+        let clients = |extra: serde_json::Value| {
+            serde_json::json!([
+                {"pid": 7, "mapped": true, "floating": false, "focusHistoryID": 1, "at": [0, 0], "size": [800, 600]},
+                extra,
+            ])
+        };
+        // 別のプロセスの浮動ウィンドウが中央を覆うときは、そこへ落とさない。
+        let covered = clients(serde_json::json!(
+            {"pid": 8, "mapped": true, "floating": true, "focusHistoryID": 2, "at": [300, 200], "size": [400, 400]}
+        ));
+        assert_eq!(drop_point_in(&covered, 7), None);
+        // 覆わないウィンドウがあるときは、中心へ落とせる。
+        let clear = clients(serde_json::json!(
+            {"pid": 8, "mapped": true, "floating": true, "focusHistoryID": 2, "at": [0, 0], "size": [100, 100]}
+        ));
+        assert_eq!(drop_point_in(&clear, 7), Some((400, 300)));
     }
 
     #[test]

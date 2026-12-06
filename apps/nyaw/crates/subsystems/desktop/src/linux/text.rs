@@ -336,8 +336,9 @@ pub(crate) fn drop_uris(pid: u32, uris: &[String]) -> Result<(), Error> {
     super::xdnd::drop_data(&conn, root, window, None, &[URI_LIST], &uri_list(uris))
 }
 
-/// XTest の送信先。文字を割り当てたキーはアプリが後から読むので、入力した後も割り当てを残す。
-static KEYBOARD: Mutex<Option<X11>> = Mutex::new(None);
+/// 文字入力を直列化する排他制御。フォーカスの移動とクリップボードの借用が要求同士で重ならないようにする。
+/// 中身の `X11` は XTest の送信先。文字を割り当てたキーはアプリが後から読むので、入力した後も割り当てを残す。
+static TYPE_LOCK: Mutex<Option<X11>> = Mutex::new(None);
 
 /// 左 Shift の evdev のキー番号。
 const SHIFT: u16 = 42;
@@ -352,6 +353,8 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
             let window = window_of(&conn, root, pid)?;
             Ok(window.map(|window| (conn, root, window)))
         });
+    // フォーカスの移動から貼り付けと復元の終わりまで、ほかの要求と重ねない。
+    let mut typing = TYPE_LOCK.lock().unwrap();
     // Wayland では、コンポジタのフォーカスも移す（Xwayland は、コンポジタのフォーカスが無いウィンドウに入力を渡さない）。
     let sway = sway::window_center(pid).is_some() && sway::focus(pid);
     let hyprland = hyprland::window_center(pid).is_some() && hyprland::focus(pid);
@@ -370,11 +373,10 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
         });
     };
     activate(&conn, root, window)?;
-    let mut keyboard = KEYBOARD.lock().unwrap();
-    if keyboard.is_none() {
-        *keyboard = Some(X11::new().map_err(Error)?);
+    if typing.is_none() {
+        *typing = Some(X11::new().map_err(Error)?);
     }
-    let Some(keyboard) = keyboard.as_mut() else {
+    let Some(keyboard) = typing.as_mut() else {
         return Ok(());
     };
     // Xwayland は、フォーカスが移った後の最初の入力を落とす。害の無いキーを先に打つ。
@@ -397,6 +399,9 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     if !super::paste::portal_keys() {
         super::paste::paste(text, || keyboard.chord(CONTROL_L, u32::from('v'), KEY_HOLD))
     } else {
+        // クリップボードを借りる前に、portal の許可を確認する (確認画面が出る間はまだ借りない)。
+        // セッションは貼り付けの間保持する (閉じると許可の確認からやり直しになる)。
+        let portal = super::portal::prepare_keys().map_err(|e| Error(format!("portal: {e}")))?;
         // portal のキーは Wayland のフォーカス先へ届く。X のフォーカスが合っても、
         // コンポジタ側で前面になる前に送ると別のアプリに入力してしまうため、状態が付くのを待つ。
         let since = Instant::now();
@@ -406,7 +411,17 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
             }
             thread::sleep(Duration::from_millis(10));
         }
-        super::paste::paste(text, || super::portal::ctrl_v(KEY_HOLD))
+        super::paste::paste(text, || -> std::io::Result<bool> {
+            // 借りている間にフォーカスが移っていたら、送らない。
+            let on_x =
+                focused(&conn, root, window).map_err(|e| std::io::Error::other(e.to_string()))?;
+            let on_wm =
+                wm_focused(&conn, window).map_err(|e| std::io::Error::other(e.to_string()))?;
+            if !on_x || !on_wm {
+                return Err(std::io::Error::other("the game window lost the focus"));
+            }
+            portal.ctrl_v(KEY_HOLD)
+        })
     }
 }
 
@@ -614,11 +629,28 @@ x"
         } else {
             "x11"
         };
-        let log = std::env::temp_dir().join(format!(
-            "nyaw-text-forward-{backend}-{}.log",
+        // 受け手のログは、自分だけが入れるディレクトリに置く (共有 /tmp でのすり替えを防ぐ)。
+        let dir = std::env::temp_dir().join(format!(
+            "nyaw-text-forward-{backend}-{}",
             std::process::id()
         ));
-        let _ = std::fs::remove_file(&log);
+        {
+            use std::os::unix::{fs::DirBuilderExt, fs::MetadataExt};
+            match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let uid = std::fs::metadata(&dir).unwrap().uid();
+                    assert_eq!(
+                        uid,
+                        unsafe { libc::geteuid() },
+                        "the test directory is owned by another user: {}",
+                        dir.display()
+                    );
+                }
+                Err(e) => panic!("cannot create {}: {e}", dir.display()),
+            }
+        }
+        let log = dir.join("game.log");
         let mut game = Command::new("python3")
             .env("GDK_BACKEND", backend)
             .args(["app.py", "target", "nyaw-game", "100", "100"])

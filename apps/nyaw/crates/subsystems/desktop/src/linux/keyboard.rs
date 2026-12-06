@@ -582,6 +582,21 @@ struct WlrState {
     keymap: Option<String>,
 }
 
+/// 配列で `Ctrl+V` を出すキーコード (evdev、左 Ctrl と v、段なし) の組。どちらかが段なしで出せなければ `None`。
+pub(super) fn ctrl_v_codes(layout: &Layout) -> Option<[u16; 2]> {
+    let (Some((ctrl, 0)), Some((v, 0))) = (layout.find(CONTROL_L), layout.find(u32::from('v')))
+    else {
+        return None;
+    };
+    Some([ctrl, v])
+}
+
+/// コンポジタの配列 (wl_keyboard.keymap) から `Ctrl+V` のキーコードを得る。配列が読めなければ `None`。
+pub(super) fn compositor_ctrl_v_codes() -> Option<[u16; 2]> {
+    let layout = Layout::parse(&compositor_keymap(SeatKeyboard::Required).ok()?)?;
+    ctrl_v_codes(&layout)
+}
+
 /// wlroots 系の仮想キーボードで、フォーカスのある所へ `Ctrl+V` を `hold` のあいだ押す。コンポジタの配列に（修飾キー無しで）
 /// 出せる `Ctrl` か `v` が無ければ、何も送らず `false`。
 pub(super) fn ctrl_v_wayland(hold: Duration) -> Result<bool, String> {
@@ -589,8 +604,7 @@ pub(super) fn ctrl_v_wayland(hold: Duration) -> Result<bool, String> {
     let Some(layout) = Layout::parse(&wlr.system) else {
         return Ok(false);
     };
-    let (Some((ctrl, 0)), Some((v, 0))) = (layout.find(CONTROL_L), layout.find(u32::from('v')))
-    else {
+    let Some([ctrl, v]) = ctrl_v_codes(&layout) else {
         return Ok(false);
     };
     let keys = |down| [ctrl, v].map(|code| KeyEvent { code, down });
@@ -908,5 +922,48 @@ mod tests {
         let unknown = settings(None);
         assert_eq!(unknown.input_method, "XKB unknown");
         assert_eq!(unknown.layout, None);
+    }
+
+    /// Ctrl+V のコードは配列から引く。v の位置が配列で変われば、コードも変わる。
+    #[test]
+    fn ctrl_v_codes_come_from_the_layout() {
+        let keymap = |symbols: &str| {
+            format!(
+                r#"xkb_keymap {{
+                    xkb_keycodes "t" {{ minimum = 8; maximum = 255; <LCTL> = 37; <AB01> = 52; <AB04> = 55; }};
+                    xkb_types "t" {{ type "ONE_LEVEL" {{ modifiers = none; level_name[Level1] = "Any"; }}; }};
+                    xkb_compatibility "t" {{ }};
+                    xkb_symbols "t" {{ {symbols} }};
+                }};"#
+            )
+        };
+        let layout = |symbols: &str| Layout::parse(&keymap(symbols)).unwrap();
+        // 標準の配列 (evdev の左 Ctrl は 29、V の位置は 47)。
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <AB04> { [ v ] };"
+            )),
+            Some([29, 47])
+        );
+        // v が別の位置にある配列では、その位置のコードになる。
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <AB01> { [ v ] };"
+            )),
+            Some([29, 44])
+        );
+        // 段なしで出せない v (大文字だけ) や、v が無い配列では送れない。
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <AB04> { [ V ] };"
+            )),
+            None
+        );
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <AB04> { [ x ] };"
+            )),
+            None
+        );
     }
 }

@@ -56,6 +56,10 @@ gnome)
   NYAW_TEXT_TARGET=x11 "${text_run[@]}"
   ;;
 hyprland)
+  command -v Hyprland >/dev/null || {
+    echo "Hyprland が見つかりません。インストールするか (pacman -S hyprland)、Wayland セッションの中でネストして実行してください。" >&2
+    exit 2
+  }
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   cat >"$work/test.sh" <<SCRIPT
@@ -78,7 +82,19 @@ hl.on("hyprland.start", function()
 end)
 CONFIG
   env -u DISPLAY AQ_BACKEND=headless \
-    timeout 600 Hyprland -c "$work/hyprland.lua" >"$work/hyprland.log" 2>&1 || true
+    timeout 600 Hyprland -c "$work/hyprland.lua" >"$work/hyprland.log" 2>&1 &
+  hypr_pid=$!
+  # 起動直後に死ぬ環境では、600 秒待たずに前提条件を案内して終わる。
+  for _ in $(seq 1 30); do
+    [ -f "$work/wayland.status" ] && break
+    kill -0 $hypr_pid 2>/dev/null || {
+      echo "Hyprland が起動直後に終了しました。ログは $work/hyprland.log です。" >&2
+      echo "画面の無い起動 (AQ_BACKEND=headless) ができない環境では、Wayland セッションの中でネストして実行してください。" >&2
+      exit 2
+    }
+    sleep 1
+  done
+  wait $hypr_pid || true
   cat "$work/x11.log" "$work/wayland.log" 2>/dev/null || cat "$work/hyprland.log"
   test "$(cat "$work/x11.status" 2>/dev/null)" = 0 && test "$(cat "$work/wayland.status" 2>/dev/null)" = 0
   ;;

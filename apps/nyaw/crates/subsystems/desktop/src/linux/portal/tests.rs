@@ -665,7 +665,20 @@ fn the_portal_axes_are_positive_down_and_right() {
     ));
 }
 
-/// evdev の 左 Ctrl (29) と V (47) を、押す順と離す順で送る。
+/// `Ctrl+V` のコードを引くための配列 (左 Ctrl と v)。
+const KEYMAP: &str = r#"xkb_keymap {
+    xkb_keycodes "t" { minimum = 8; maximum = 255; <LCTL> = 37; <AB04> = 55; };
+    xkb_types "t" { type "ONE_LEVEL" { modifiers = none; level_name[Level1] = "Any"; }; };
+    xkb_compatibility "t" { };
+    xkb_symbols "t" { key <LCTL> { [ Control_L ] }; key <AB04> { [ v ] }; };
+};"#;
+
+fn ctrl_v_codes() -> [u16; 2] {
+    let layout = os::keyboard::xkb::Layout::parse(KEYMAP).unwrap();
+    super::super::keyboard::ctrl_v_codes(&layout).unwrap()
+}
+
+/// evdev の 左 Ctrl (29) と V (47) を、配列から引いたコードで送る。
 #[test]
 fn ctrl_v_sends_the_chord_through_the_portal() {
     let desktop = Desktop::open(Setup {
@@ -674,7 +687,9 @@ fn ctrl_v_sends_the_chord_through_the_portal() {
     });
     let portal = desktop.portal();
     desktop.calls();
-    assert!(portal.ctrl_v(Duration::ZERO).unwrap());
+    let codes = ctrl_v_codes();
+    assert_eq!(codes, [29, 47]);
+    portal.send_chord(codes, Duration::ZERO).unwrap();
     assert_eq!(
         desktop.calls(),
         [
@@ -691,7 +706,10 @@ fn ctrl_v_sends_the_chord_over_libei() {
     let desktop = Desktop::open(SETUP);
     let mut server = desktop.eis();
     desktop.calls();
-    assert!(desktop.portal().ctrl_v(Duration::ZERO).unwrap());
+    desktop
+        .portal()
+        .send_chord(ctrl_v_codes(), Duration::ZERO)
+        .unwrap();
     for (code, down) in [(29, true), (47, true), (29, false), (47, false)] {
         assert!(matches!(
             server.input(),

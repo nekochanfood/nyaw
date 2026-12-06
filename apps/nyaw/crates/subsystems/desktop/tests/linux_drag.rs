@@ -38,9 +38,31 @@ fn pause() {
 }
 
 fn dir() -> PathBuf {
-    // 共有の /tmp で、別の利用者の実行と衝突しないようプロセスごとに分ける。
+    // 共有の /tmp で、別の利用者の実行と衝突しないようプロセスごとに分け、自分だけが入れるディレクトリにする。
     let dir = std::env::temp_dir().join(format!("nyaw-linux-drag-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                // 別の利用者が作ったディレクトリでは書けない。試しにファイルを作って確かめる。
+                let probe = dir.join(".nyaw-owner-probe");
+                let _ = std::fs::remove_file(&probe);
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&probe)
+                    .unwrap_or_else(|e| {
+                        panic!(
+                            "the drag test directory {} is not usable by this user: {e}",
+                            dir.display()
+                        )
+                    });
+                let _ = std::fs::remove_file(&probe);
+            }
+            Err(e) => panic!("cannot create {}: {e}", dir.display()),
+        }
+    }
     std::fs::write(dir.join(FILE), "dropped").unwrap();
     dir
 }
