@@ -13,6 +13,8 @@ nyaw は起動時に、利用できる VR ランタイムを自動で選びま�
 | `--openvr` | SteamVR（OpenVR）  |
 | `--openxr` | OpenXR             |
 
+`--openxr-standalone` を指定すると、OpenXR のオーバーレイではなく主アプリとして起動します。ほかのアプリが動いていなくても、ランタイムのパススルーの上に描画できます。ランタイムが主アプリを一つしか持てない場合（WiVRn など）は、あとから起動したゲームと入れ替わります。
+
 利用できる機能と検証の状況は、[対応状況](/ja/docs/compatibility)を参照してください。
 
 ## SteamVR（OpenVR）
@@ -23,4 +25,5 @@ SteamVR と一緒に nyaw を起動する場合は、[自動起動](/ja/docs/upd
 
 - `XR_EXTX_overlay` に対応したランタイム（Monado など）が必要です。
 - SteamVR では、`--openxr` を指定しても OpenVR で接続します。
+- WiVRn のアプリの一覧には、インストーラが登録する nyaw が載ります。一覧に載るのは、`Categories` に `X-WiVRn-VR` を含む `.desktop` だけです。
 - OpenXR には標準の API がないため、電池残量の表示、ランタイムと連動した自動起動、ダッシュボード表示中のゲームへの入力遮断は利用できません。
