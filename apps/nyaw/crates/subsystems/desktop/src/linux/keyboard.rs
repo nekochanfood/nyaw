@@ -481,6 +481,49 @@ impl X11 {
         Ok(keycode)
     }
 
+    /// `text` を 1 文字ずつ送り、送り終えるまで待つ。キーは `hold` のあいだ押す（0 なら、押してすぐ離す）。
+    pub(super) fn type_held(&mut self, text: &str, hold: Duration) -> io::Result<()> {
+        self.type_chars(text, hold)?;
+        self.sync()
+    }
+
+    fn type_chars(&mut self, text: &str, hold: Duration) -> io::Result<()> {
+        self.read_mapping().map_err(io::Error::other)?;
+        let shift = self.find(SHIFT_L).map(|(k, _)| k);
+        for c in text.chars() {
+            let sym = keysym(c);
+            let (keycode, shifted) = match self.find(sym) {
+                Some(found) => found,
+                None => (self.assign(sym)?, false),
+            };
+            let shift = shifted.then_some(shift).flatten();
+            if let Some(s) = shift {
+                self.key(s, true)?;
+            }
+            self.key(keycode, true)?;
+            if !hold.is_zero() {
+                // 押したことを先に届ける。
+                self.conn.flush().map_err(io::Error::other)?;
+                std::thread::sleep(hold);
+            }
+            self.key(keycode, false)?;
+            if let Some(s) = shift {
+                self.key(s, false)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 送り終えるまで待ち、続く操作（次のフレームの判定）が送った後の状態を見るようにする。
+    fn sync(&self) -> io::Result<()> {
+        self.conn
+            .get_input_focus()
+            .map_err(io::Error::other)?
+            .reply()
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
     pub(super) fn send(&mut self, output: Output) -> io::Result<()> {
         match output {
             Output::Keys(keys) => {
@@ -490,34 +533,9 @@ impl X11 {
                     self.key(keycode, down)?;
                 }
             }
-            Output::Text(text) => {
-                self.read_mapping().map_err(io::Error::other)?;
-                let shift = self.find(SHIFT_L).map(|(k, _)| k);
-                for c in text.chars() {
-                    let sym = keysym(c);
-                    let (keycode, shifted) = match self.find(sym) {
-                        Some(found) => found,
-                        None => (self.assign(sym)?, false),
-                    };
-                    let shift = shifted.then_some(shift).flatten();
-                    if let Some(s) = shift {
-                        self.key(s, true)?;
-                    }
-                    self.key(keycode, true)?;
-                    self.key(keycode, false)?;
-                    if let Some(s) = shift {
-                        self.key(s, false)?;
-                    }
-                }
-            }
+            Output::Text(text) => self.type_chars(&text, Duration::ZERO)?,
         }
-        // 送り終えるまで待ち、続く操作（次のフレームの判定）が送った後の状態を見るようにする。
-        self.conn
-            .get_input_focus()
-            .map_err(io::Error::other)?
-            .reply()
-            .map_err(io::Error::other)?;
-        Ok(())
+        self.sync()
     }
 }
 

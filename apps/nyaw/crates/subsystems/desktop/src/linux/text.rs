@@ -28,6 +28,9 @@ use crate::{Error, Icon, Selection, Source, SourceKind};
 
 /// 前面化を待つ時間。
 const FOREGROUND_WAIT: Duration = Duration::from_secs(1);
+/// 文字のキーを押している時間。押してすぐ離すと、フレームごとにキーを読むゲーム（VRChat など）は、押されたことに
+/// 気付かない。60ms で、VRChat（Proton）の入力欄に入ることを確かめた。
+const KEY_HOLD: Duration = Duration::from_millis(60);
 /// 次の文字を入力するまで待つ時間。
 // ponytail: 配列に無い文字は空きのキーコードに割り当てて送り、尽きたら使い回す。アプリが配列を読む前に使い回さない
 // よう間隔を空ける。文字化けするなら延ばす。CapsLock が入っていると、英字の大小が逆になる。
@@ -63,7 +66,7 @@ pub(crate) fn drag_image() -> Option<Icon> {
 }
 
 use super::xdnd::{TEXT, URI_LIST};
-use super::{sway, wlr_drag};
+use super::{kwin, sway, wlr_drag};
 
 /// 中身を持つ形式の名前（ブラウザーが、ドラッグした画像などに付ける）。
 fn file_name(mime: &str) -> Option<&str> {
@@ -353,9 +356,10 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
             let window = window_of(&conn, root, pid)?;
             Ok(window.map(|window| (conn, root, window)))
         });
-    // sway の上では、コンポジタのフォーカスも移す。
+    // Wayland では、コンポジタのフォーカスも移す（Xwayland は、コンポジタのフォーカスが無いウィンドウに入力を渡さない）。
     let sway = sway::window_center(pid).is_some() && sway::focus(pid);
-    if sway {
+    let moved = sway || kwin::focus(pid);
+    if moved {
         thread::sleep(Duration::from_millis(100));
     }
     let Ok(Some((conn, root, window))) = x11 else {
@@ -374,7 +378,7 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
         return Ok(());
     };
     // Xwayland は、フォーカスが移った後の最初の入力を落とす。害の無いキーを先に打つ。
-    if sway {
+    if moved {
         keyboard
             .send(Output::Keys(
                 [true, false]
@@ -389,7 +393,7 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
             return Err(Error("the game window lost the focus".into()));
         }
         keyboard
-            .send(Output::Text(c.into()))
+            .type_held(c.encode_utf8(&mut [0; 4]), KEY_HOLD)
             .map_err(|e| Error(format!("XTest: {e}")))?;
         thread::sleep(CHAR_WAIT);
     }

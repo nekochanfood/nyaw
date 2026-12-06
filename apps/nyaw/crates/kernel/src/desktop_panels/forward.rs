@@ -475,7 +475,7 @@ fn route(
 }
 
 #[cfg(test)]
-mod pick_game_tests {
+mod tests {
     use super::pick_game;
 
     #[test]
