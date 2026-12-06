@@ -10,8 +10,8 @@ use openxr as xr;
 
 use crate::gpu::{self, Gpu};
 use crate::{
-    Frame, Hand, HandSkeleton, OpenXrMode, OverlayId, Pose, Quat, RawController, Runtime, Vec3,
-    VrBackend, VrError,
+    Battery, Device, DeviceInfo, Frame, Hand, HandSkeleton, OpenXrMode, OverlayId, Pose, Quat,
+    RawController, ReferenceSpace, Runtime, TrackingOrigin, Vec3, VrBackend, VrError,
 };
 
 static MODE: AtomicU8 = AtomicU8::new(OpenXrMode::Auto as u8);
@@ -36,6 +36,9 @@ const MAIN_SESSION_WAIT: std::time::Duration = std::time::Duration::from_millis(
 /// 自動の判定で、主アプリが無いときに単独で起動してよいランタイム。主アプリが有るときにこのイベントを送ることを、
 /// 実機で確かめたものに限る。送らないランタイムで単独の起動に切り替えると、起動中のゲームを置き換えてしまう。
 const STANDALONE_RUNTIMES: &[&str] = &["WiVRn"];
+
+/// libmonado からデバイスと電池を読み直す間隔（OpenVR の電池と同じ 5 秒）。
+const MONADO_REFRESH: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// 主アプリとして起動するか。`main_seen` は、主セッションの通知が届いたか。
 fn standalone_needed(mode: OpenXrMode, runtime: &str, main_seen: bool) -> bool {
@@ -243,6 +246,11 @@ pub(crate) struct OpenXrBackend {
     main_seen: bool,
     /// ランタイムのライブラリを読み込んでいるプロセス（実行中のゲームの候補）。
     clients: openxr_scene::Clients,
+    /// libmonado への接続（Monado 系のときだけ。デバイス・電池・各種操作に使う）。
+    /// 主アプリの判別は `clients` の背景スレッドの接続で行い、こちらは操作と読み取り用に別に持つ。
+    monado: Option<monado::Connection>,
+    /// 最後に libmonado から読んだ時刻と、デバイス一覧・電池（[`MONADO_REFRESH`] ごとに読み直す）。
+    monado_snapshot: (Option<std::time::Instant>, Vec<DeviceInfo>, Vec<Battery>),
     runtime_name: String,
     /// 両目に映る範囲（最初に目の位置が取得できたフレームで読み取る）。
     fov: Option<crate::Fov>,
@@ -487,6 +495,8 @@ impl OpenXrBackend {
             main_seen: false,
             // ランタイムごとの判別は、ここに並べる（Monado 系は `monado`）。
             clients: openxr_scene::Clients::watch(&[monado::open]),
+            monado: monado::connect_loaded(),
+            monado_snapshot: (None, Vec::new(), Vec::new()),
             runtime_name,
             gpu,
             instance,
@@ -724,6 +734,26 @@ impl OpenXrBackend {
         out
     }
 
+    /// libmonado からデバイスの一覧と電池を読み直す（間隔が過ぎたときだけ）。
+    fn refresh_monado_devices(&mut self) {
+        if self
+            .monado_snapshot
+            .0
+            .is_some_and(|t| t.elapsed() < MONADO_REFRESH)
+        {
+            return;
+        }
+        let mapped: Vec<(DeviceInfo, Option<Battery>)> = self
+            .monado
+            .as_mut()
+            .and_then(|c| c.devices())
+            .map(|devices| devices.iter().map(monado_device).collect())
+            .unwrap_or_default();
+        let batteries = mapped.iter().filter_map(|(_, b)| b.clone()).collect();
+        let devices = mapped.into_iter().map(|(d, _)| d).collect();
+        self.monado_snapshot = (Some(std::time::Instant::now()), devices, batteries);
+    }
+
     fn submit(&mut self, id: u64, width: u32, height: u32, rgba: &[u8]) -> Result<(), VrError> {
         // OpenXR はカラー用のスワップチェーンを COLOR_ATTACHMENT_OPTIMAL で返してもらう決まり。
         self.submit_with(id, width, height, false, |gpu, image| {
@@ -927,6 +957,79 @@ fn layer_scale(alpha: f32, brightness: f32) -> [f32; 4] {
     [rgb, rgb, rgb, alpha]
 }
 
+/// libmonado のデバイスを、この層のデバイス分類と電池へ写す。役目の分かるものは対応する
+/// デバイスに、そうでないものは名前を ID とするトラッカーにする。
+fn monado_device(info: &monado::DeviceInfo) -> (DeviceInfo, Option<Battery>) {
+    let device = match info.role {
+        Some(monado::Role::Head) => Device::Hmd,
+        Some(monado::Role::Left) => Device::Controller(Hand::Left),
+        Some(monado::Role::Right) => Device::Controller(Hand::Right),
+        _ => Device::Tracker(info.name.clone()),
+    };
+    let battery = info.battery.map(|b| Battery {
+        device: device.clone(),
+        level: b.charge,
+        charging: b.charging,
+    });
+    (
+        DeviceInfo {
+            name: info.name.clone(),
+            device,
+        },
+        battery,
+    )
+}
+
+fn from_monado_pose(p: monado::Pose) -> Pose {
+    Pose::new(
+        Vec3::new(p.position[0], p.position[1], p.position[2]),
+        Quat::from_xyzw(
+            p.orientation[0],
+            p.orientation[1],
+            p.orientation[2],
+            p.orientation[3],
+        ),
+    )
+}
+
+fn to_monado_pose(p: Pose) -> monado::Pose {
+    monado::Pose {
+        orientation: [
+            p.orientation.x,
+            p.orientation.y,
+            p.orientation.z,
+            p.orientation.w,
+        ],
+        position: [p.position.x, p.position.y, p.position.z],
+    }
+}
+
+fn to_monado_space(space: ReferenceSpace) -> monado::ReferenceSpace {
+    match space {
+        ReferenceSpace::View => monado::ReferenceSpace::View,
+        ReferenceSpace::Local => monado::ReferenceSpace::Local,
+        ReferenceSpace::LocalFloor => monado::ReferenceSpace::LocalFloor,
+        ReferenceSpace::Stage => monado::ReferenceSpace::Stage,
+        ReferenceSpace::Unbounded => monado::ReferenceSpace::Unbounded,
+    }
+}
+
+/// プロセスの名前（`/proc/<pid>/comm`）。Linux 以外では分からない。
+fn comm_of(pid: u32) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string(format!("/proc/{pid}/comm"))
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 fn apply_scale(o: &mut Overlay) {
     let [r, g, b, a] = layer_scale(o.alpha, o.brightness);
     o.color_scale.color_scale = xr::Color4f { r, g, b, a };
@@ -964,6 +1067,72 @@ impl VrBackend for OpenXrBackend {
 
     fn scene_apps(&mut self) -> Vec<u32> {
         self.clients.pids()
+    }
+
+    fn devices(&mut self) -> Vec<DeviceInfo> {
+        self.refresh_monado_devices();
+        self.monado_snapshot.1.clone()
+    }
+
+    fn recenter(&mut self) -> bool {
+        self.monado.as_mut().is_some_and(|c| c.recenter())
+    }
+
+    fn reference_space_offset(&mut self, space: ReferenceSpace) -> Option<Pose> {
+        self.monado
+            .as_mut()
+            .and_then(|c| c.reference_space_offset(to_monado_space(space)))
+            .map(from_monado_pose)
+    }
+
+    fn set_reference_space_offset(&mut self, space: ReferenceSpace, offset: Pose) -> bool {
+        self.monado.as_mut().is_some_and(|c| {
+            c.set_reference_space_offset(to_monado_space(space), to_monado_pose(offset))
+        })
+    }
+
+    fn tracking_origins(&mut self) -> Vec<TrackingOrigin> {
+        self.monado
+            .as_mut()
+            .and_then(|c| c.tracking_origins())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|o| TrackingOrigin {
+                name: o.name,
+                offset: o.offset.map(from_monado_pose),
+            })
+            .collect()
+    }
+
+    fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool {
+        self.monado
+            .as_mut()
+            .is_some_and(|c| c.set_tracking_origin_offset(index, to_monado_pose(offset)))
+    }
+
+    fn set_primary_app(&mut self, pid: u32) -> bool {
+        match (self.monado.as_mut(), comm_of(pid)) {
+            (Some(conn), Some(comm)) => conn.set_primary_by_name(&comm),
+            _ => false,
+        }
+    }
+
+    fn set_focused_app(&mut self, pid: u32) -> bool {
+        match (self.monado.as_mut(), comm_of(pid)) {
+            (Some(conn), Some(comm)) => conn.set_focused_by_name(&comm),
+            _ => false,
+        }
+    }
+
+    fn set_chroma_key(&mut self, key: crate::ChromaKey) -> bool {
+        self.monado.as_mut().is_some_and(|c| {
+            c.set_chroma_key(monado::ChromaKey {
+                min: key.min,
+                max: key.max,
+                curve: key.curve,
+                despill: key.despill,
+            })
+        })
     }
 
     fn max_overlays(&self) -> Option<usize> {
@@ -1023,6 +1192,7 @@ impl VrBackend for OpenXrBackend {
         if self.fov.is_none() {
             self.fov = self.locate_fov(time);
         }
+        self.refresh_monado_devices();
         Frame {
             hmd,
             controllers: self.controllers(time),
@@ -1030,7 +1200,7 @@ impl VrBackend for OpenXrBackend {
             // OpenXR はオーバーレイの相対配置をランタイムに任せられないので、骨格の手は骨格から置く。
             hand_devices: Vec::new(),
             trackers: self.trackers(time),
-            batteries: Vec::new(),
+            batteries: self.monado_snapshot.2.clone(),
             quit: self.quit,
             emulated: false,
         }
@@ -1237,6 +1407,94 @@ mod tests {
         );
         assert_eq!(pick_blend(&[M::OPAQUE]), M::OPAQUE);
         assert_eq!(pick_blend(&[]), M::OPAQUE);
+    }
+
+    #[test]
+    fn monado_devices_map_to_devices_and_batteries() {
+        use monado::{BatteryStatus, DeviceInfo as MonadoDevice, Role};
+        let info = |name: &str, role, battery| MonadoDevice {
+            name: name.into(),
+            role,
+            battery,
+        };
+        let (device, battery) = monado_device(&info(
+            "HMD",
+            Some(Role::Head),
+            Some(BatteryStatus {
+                charge: 1.0,
+                charging: true,
+            }),
+        ));
+        assert_eq!(
+            device,
+            DeviceInfo {
+                name: "HMD".into(),
+                device: Device::Hmd,
+            }
+        );
+        assert_eq!(
+            battery,
+            Some(Battery {
+                device: Device::Hmd,
+                level: 1.0,
+                charging: true,
+            })
+        );
+
+        let (device, battery) = monado_device(&info(
+            "Controller L",
+            Some(Role::Left),
+            Some(BatteryStatus {
+                charge: 0.42,
+                charging: false,
+            }),
+        ));
+        assert_eq!(device.device, Device::Controller(Hand::Left));
+        assert_eq!(battery.map(|b| b.level), Some(0.42));
+
+        // 役目の無いデバイスと、電池を申告しないデバイス。
+        let (device, battery) = monado_device(&info("Hand", Some(Role::HandLeft), None));
+        assert_eq!(device.device, Device::Tracker("Hand".into()));
+        assert_eq!(battery, None);
+        let (device, _) = monado_device(&info("Mystery", None, None));
+        assert_eq!(device.device, Device::Tracker("Mystery".into()));
+
+        let (device, battery) = monado_device(&info(
+            "Controller R",
+            Some(Role::Right),
+            Some(BatteryStatus {
+                charge: 0.0,
+                charging: false,
+            }),
+        ));
+        assert_eq!(device.device, Device::Controller(Hand::Right));
+        assert_eq!(battery.map(|b| b.level), Some(0.0));
+    }
+
+    #[test]
+    fn monado_reference_spaces_keep_the_openxr_numbering() {
+        use monado::ReferenceSpace as M;
+        assert_eq!(to_monado_space(ReferenceSpace::View), M::View);
+        assert_eq!(to_monado_space(ReferenceSpace::Local), M::Local);
+        assert_eq!(to_monado_space(ReferenceSpace::LocalFloor), M::LocalFloor);
+        assert_eq!(to_monado_space(ReferenceSpace::Stage), M::Stage);
+        assert_eq!(to_monado_space(ReferenceSpace::Unbounded), M::Unbounded);
+    }
+
+    #[test]
+    fn comm_of_reads_the_process_name() {
+        // 存在しないプロセスの名前は分からない（Linux では `/proc/<pid>/comm` が無い）。
+        assert_eq!(comm_of(0), None);
+        #[cfg(target_os = "linux")]
+        assert!(comm_of(std::process::id()).is_some_and(|comm| !comm.is_empty()));
+    }
+
+    #[test]
+    fn monado_pose_roundtrips() {
+        let p = Pose::new(Vec3::new(0.1, -0.2, 0.3), Quat::from_rotation_y(0.7));
+        let back = from_monado_pose(to_monado_pose(p));
+        assert!(back.position.abs_diff_eq(p.position, 1e-6));
+        assert!(back.orientation.abs_diff_eq(p.orientation, 1e-6));
     }
 
     #[test]

@@ -14,10 +14,7 @@ pub(crate) fn spawn(shared: &Arc<Mutex<Shared>>, openers: Vec<Opener>) {
     let spawned = std::thread::Builder::new()
         .name("openxr-clients".into())
         .spawn(move || {
-            let Some(runtime) = std::fs::read_to_string("/proc/self/maps")
-                .ok()
-                .and_then(|maps| runtime_library(&maps))
-            else {
+            let Some(runtime) = crate::loaded_runtime_library() else {
                 logger::warn!("cannot find the OpenXR runtime library, so the running game is unknown");
                 return;
             };
@@ -49,7 +46,7 @@ pub(crate) fn spawn(shared: &Arc<Mutex<Shared>>, openers: Vec<Opener>) {
 }
 
 /// `/proc/<pid>/maps` の本文のうち、ランタイムのライブラリ（`libopenxr_*.so`。ローダーは除く）のパス。
-fn runtime_library(maps: &str) -> Option<PathBuf> {
+pub(crate) fn runtime_library(maps: &str) -> Option<PathBuf> {
     maps.lines().find_map(|line| {
         let path = line.split_whitespace().nth(5)?;
         let name = path.rsplit('/').next()?;
