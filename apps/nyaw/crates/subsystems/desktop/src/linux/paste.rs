@@ -8,7 +8,7 @@
 //! - **X11**（`arboard`）: 元の中身が文字なら、文字を戻す。文字でなければ、空として扱う（画像などは戻せない）。
 //!   Wayland でも、data-control が無い環境（GNOME）ではこちらを使い、Xwayland のウィンドウへ貼り付ける。
 
-use std::{collections::HashSet, io::Read, thread, time::Duration};
+use std::{collections::HashSet, io::Read, sync::Mutex, thread, time::Duration};
 
 use arboard::{Clipboard, SetExtLinux};
 use wl_clipboard_rs::{
@@ -29,6 +29,9 @@ const HINT: &[u8] = b"secret";
 /// `text` を貼り付ける。`send` は、貼り付けを起こすキー（`Ctrl+V`）を送り、送れたかを返す。送れなかったとき、
 /// クリップボードを借りられなかったときは、エラーを返す（クリップボードは、元の中身に戻してある）。
 pub(super) fn paste(text: &str, send: impl FnOnce() -> std::io::Result<bool>) -> Result<(), Error> {
+    // いずれの入力経路も、保存から復元までを一つの操作として扱う。
+    static LOAN: Mutex<()> = Mutex::new(());
+    let _loan = LOAN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if wayland() && wayland_clipboard()? {
         let saved = save()?;
         let result = wayland_set(text).and_then(|()| send_and_wait(send));

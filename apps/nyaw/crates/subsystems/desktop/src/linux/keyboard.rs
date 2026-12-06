@@ -583,11 +583,17 @@ struct WlrState {
 }
 
 /// 配列で `Ctrl+V` を出すキーコード (evdev、左 Ctrl と v、段なし) の組。どちらかが段なしで出せなければ `None`。
+/// 左 Ctrl は evdev 29 のキーにあり、v は Caps Lock や修飾キーの位置にはないものに限る
+/// (別のキーに割り当てられた Ctrl や、修飾キーの位置にある v では、送る側の修飾子の扱いと合わないため)。
 pub(super) fn ctrl_v_codes(layout: &Layout) -> Option<[u16; 2]> {
-    let (Some((ctrl, 0)), Some((v, 0))) = (layout.find(CONTROL_L), layout.find(u32::from('v')))
+    let (Some((ctrl @ 29, 0)), Some((v, 0))) =
+        (layout.find(CONTROL_L), layout.find(u32::from('v')))
     else {
         return None;
     };
+    if v == CAPS_LOCK.0 || MODIFIERS.iter().any(|(key, _)| *key == v) {
+        return None;
+    }
     Some([ctrl, v])
 }
 
@@ -966,7 +972,7 @@ mod tests {
         let keymap = |symbols: &str| {
             format!(
                 r#"xkb_keymap {{
-                    xkb_keycodes "t" {{ minimum = 8; maximum = 255; <LCTL> = 37; <AB01> = 52; <AB04> = 55; }};
+                    xkb_keycodes "t" {{ minimum = 8; maximum = 255; <LCTL> = 37; <AB01> = 52; <AB04> = 55; <RCTL> = 105; }};
                     xkb_types "t" {{ type "ONE_LEVEL" {{ modifiers = none; level_name[Level1] = "Any"; }}; }};
                     xkb_compatibility "t" {{ }};
                     xkb_symbols "t" {{ {symbols} }};
@@ -998,6 +1004,13 @@ mod tests {
         assert_eq!(
             ctrl_v_codes(&layout(
                 "key <LCTL> { [ Control_L ] }; key <AB04> { [ x ] };"
+            )),
+            None
+        );
+        // v が修飾キーの位置にある配列では使わない。
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <RCTL> { [ v ] };"
             )),
             None
         );

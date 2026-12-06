@@ -333,10 +333,16 @@ impl Overlay {
                     .filter(|&&id| id != from)
                     .filter_map(|&id| {
                         let p = &self.panels[id];
-                        (p.capture && !p.closed && !p.hidden)
-                            .then(|| hit_test(p, &aim))
-                            .flatten()
-                            .map(|(pos, t)| (id, pos, t))
+                        (p.capture
+                            && !p.closed
+                            && !p.hidden
+                            && !self.panels[root(&self.panels, id)]
+                                .attached
+                                .as_ref()
+                                .is_some_and(|(d, _)| *d == own))
+                        .then(|| hit_test(p, &aim))
+                        .flatten()
+                        .map(|(pos, t)| (id, pos, t))
                     })
                     .min_by(|a, b| a.2.total_cmp(&b.2))
                     .filter(|over| !inside || over.2 < t)
