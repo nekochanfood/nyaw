@@ -16,7 +16,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+
+/// コマンドキューの上限。出力スレッドが止まっても、メインスレッド側の送信が無制限に積み上がらない。
+/// 満杯のときは、位置の更新（次のフレームに送り直される）を落とし、再生は終了として処理する。
+const COMMAND_QUEUE: usize = 512;
 
 pub type SpeakerId = u64;
 
@@ -240,7 +244,7 @@ impl Spatializer {
 
 /// メインスレッドから使用するエントリポイント。コマンドはチャンネル経由で出力スレッドへ送信し、待機しない。
 pub struct Engine {
-    commands: Sender<Command>,
+    commands: SyncSender<Command>,
     done_tx: Sender<Done>,
     done: Receiver<Done>,
     /// 再生中（読み込み中を含む）の音とその音源スピーカー。
@@ -256,7 +260,7 @@ pub struct Engine {
 impl Engine {
     /// 既定の出力デバイスで再生する。デバイスのオープンおよび Steam Audio の読み込みは別スレッドで実行し、即座に返る。
     pub fn open() -> Self {
-        let (commands, rx) = mpsc::channel();
+        let (commands, rx) = mpsc::sync_channel(COMMAND_QUEUE);
         let (done_tx, done) = mpsc::channel();
         let (stop, stopped) = mpsc::channel::<()>();
         let spatializer = Arc::new(AtomicU8::new(0));
@@ -284,7 +288,7 @@ impl Engine {
     /// デバイスを開かず、[`Self::render`] で呼び出し側が駆動するエンジン（テスト・書き出し用）。
     /// `steam_audio` が true の場合は Steam Audio を読み込む（失敗時はパンニングにフォールバック）。
     pub fn offline(sample_rate: u32, steam_audio: bool) -> Self {
-        let (commands, rx) = mpsc::channel();
+        let (commands, rx) = mpsc::sync_channel(COMMAND_QUEUE);
         let (done_tx, done) = mpsc::channel();
         let mixer = Mixer::new(sample_rate, steam_audio, rx, done_tx.clone());
         let spatializer = Arc::new(AtomicU8::new(mixer.spatializer().to_u8()));
@@ -311,33 +315,37 @@ impl Engine {
         Spatializer::from_u8(self.spatializer.load(Ordering::Relaxed))
     }
 
-    /// リスナー（頭部）の位置と向きを設定する。
+    /// リスナー（頭部）の位置と向きを設定する。キューが満杯のときは落とす（次のフレームで送り直される）。
     pub fn set_listener(&self, position: Vec3, rotation: Quat) {
-        let _ = self.commands.send(Command::Listener(position, rotation));
+        let _ = self
+            .commands
+            .try_send(Command::Listener(position, rotation));
     }
 
     pub fn set_speaker(&self, id: SpeakerId, speaker: Speaker) {
-        let _ = self.commands.send(Command::Speaker(id, speaker));
+        let _ = self.commands.try_send(Command::Speaker(id, speaker));
     }
 
     /// スピーカーを除去し、再生中（読み込み中を含む）の音を停止する。
     pub fn remove_speaker(&self, id: SpeakerId) {
         self.stop_speaker(id);
-        let _ = self.commands.send(Command::RemoveSpeaker(id));
+        let _ = self.commands.try_send(Command::RemoveSpeaker(id));
     }
 
     /// デコード済みの音声をスピーカーで再生する。同一スピーカーに複数の音声を重ねて再生可能。
     pub fn play(&mut self, speaker: SpeakerId, clip: Clip, looping: bool) -> VoiceId {
         let id = self.reserve(speaker);
-        if let Err(mpsc::SendError(Command::Play { clip, .. })) =
-            self.commands.send(Command::Play {
-                id,
-                speaker,
-                clip,
-                looping,
-            })
+        let result = self.commands.try_send(Command::Play {
+            id,
+            speaker,
+            clip,
+            looping,
+        });
+        if let Err(mpsc::TrySendError::Full(command) | mpsc::TrySendError::Disconnected(command)) =
+            result
+            && let Command::Play { clip, .. } = command
         {
-            // 出力スレッドが存在しない（デバイスなし）。再生せず終了として処理する。
+            // 出力スレッドが存在しない（デバイスなし）か、キューが満杯。再生せず終了として処理する。
             let _ = self.done_tx.send((id, Some(clip)));
         }
         id
@@ -364,13 +372,17 @@ impl Engine {
             .spawn(move || match Clip::load(&sound) {
                 Ok(clip) => {
                     let clip = clip.pitched(pitch);
-                    if let Err(mpsc::SendError(Command::Play { clip, .. })) =
-                        commands.send(Command::Play {
-                            id,
-                            speaker,
-                            clip,
-                            looping,
-                        })
+                    let result = commands.try_send(Command::Play {
+                        id,
+                        speaker,
+                        clip,
+                        looping,
+                    });
+                    if let Err(
+                        mpsc::TrySendError::Full(command)
+                        | mpsc::TrySendError::Disconnected(command),
+                    ) = result
+                        && let Command::Play { clip, .. } = command
                     {
                         let _ = done.send((id, Some(clip)));
                     }
@@ -396,7 +408,7 @@ impl Engine {
 
     /// 音声を停止する。読み込み中の場合、読み込み完了後も再生しない。
     pub fn stop(&self, voice: VoiceId) {
-        let _ = self.commands.send(Command::Stop(voice));
+        let _ = self.commands.try_send(Command::Stop(voice));
     }
 
     /// 指定スピーカーの再生中の音声をすべて停止する（スピーカー自体は保持）。

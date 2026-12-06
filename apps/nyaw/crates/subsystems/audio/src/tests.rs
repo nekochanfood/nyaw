@@ -213,6 +213,23 @@ fn removing_speaker_stops_its_voices_only() {
     assert_eq!(e.playing(2), 0);
 }
 
+/// 描き出しを待たずに位置更新を大量送信しても積み上がらず、キューを吐いた後の再生は完了する。
+#[test]
+fn flooding_position_updates_does_not_stall_playback() {
+    let mut e = Engine::offline(RATE, false);
+    for _ in 0..10_000 {
+        e.set_listener(Vec3::ZERO, Quat::IDENTITY);
+        e.set_speaker(1, speaker(Vec3::NEG_Z));
+    }
+    energy(&mut e, BLOCK);
+    e.set_speaker(1, speaker(Vec3::NEG_Z));
+    let id = e.play(1, tone(0.1, 0.1, 1, 100), false);
+    let (l, _) = energy(&mut e, BLOCK * 2);
+    assert!(l > 0.0, "再生される");
+    e.poll();
+    assert!(!e.is_playing(id), "終了する");
+}
+
 #[test]
 fn resamples_to_the_output_rate() {
     // 24kHz の 240 フレーム = 10ms は、48kHz の出力で 480 フレーム鳴る。
