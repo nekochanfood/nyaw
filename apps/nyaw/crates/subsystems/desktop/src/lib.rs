@@ -1314,6 +1314,14 @@ impl Stream {
         self.text.drag_image(self.source.as_ref()?)
     }
 
+    /// アプリがドラッグしている中身が、文字ではなくファイルや画像か。nyaw から起動した Linux のアプリだけが分かる
+    /// （Windows は押した時点の [`Selection::item`] で分かる）。
+    pub fn dragging_item(&self) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(|source| self.text.drag_is_item(source))
+    }
+
     /// この取得元で押した接点を、`onto` の取得元の上の位置 `touch` で動かす・離す。ウィンドウをまたぐドラッグ
     /// ＆ドロップは、アプリと OS（Linux の nyaw の中のウィンドウはコンポジタ）がそのまま行う。
     pub fn drag_to(&self, touch: Touch, onto: &Stream) -> Result<(), Error> {

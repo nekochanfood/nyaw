@@ -1458,6 +1458,23 @@ mod tests {
         assert_eq!(target(&kernel), None);
     }
 
+    /// 運んでいる中身がファイルと分かったら（Linux）、残っていた選択の文字は入力せず、ファイルをドロップする。
+    #[test]
+    fn a_file_drag_wins_over_a_leftover_selection() {
+        let (mut kernel, _, control) = setup();
+        kernel.subsystems.backend.scene_app = Some(42);
+        drag_to(&mut kernel, 0.0, true);
+        control.answer_selection(&text("leftover"));
+        drag_to(&mut kernel, 0.1, true);
+        control.set_dragging_item(true);
+        control.set_drag_image(Some(popup(1, [0.0; 4]).image));
+        drag_to(&mut kernel, 0.9, true);
+        assert_eq!(kernel.forwarding(Hand::Right).unwrap().text, None);
+        drag_to(&mut kernel, 0.9, false);
+        assert_eq!(control.drops(), [(1, 42)]);
+        assert_eq!(control.typed(), []);
+    }
+
     #[test]
     fn mirror_receives_stick_scroll() {
         let (mut kernel, _, control) = setup();

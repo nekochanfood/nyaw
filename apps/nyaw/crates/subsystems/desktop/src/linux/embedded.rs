@@ -15,7 +15,7 @@ use std::{
 use super::{Inject, Pointer};
 use crate::{
     Button, Cursor, EmbeddedApp, Error, Frame, Icon, InstalledApp, Popup, Session, SizeLimits,
-    Source, SourceKind, Touch, Wake,
+    Source, SourceKind, Touch, TouchPhase, Wake,
 };
 
 /// コンポジタが `desktop` に頼る処理。
@@ -294,6 +294,22 @@ impl Session for Capture {
             touch,
             Button::Left,
         )
+    }
+
+    // アプリのドラッグは nyaw の中だけのもので、ゲームのウィンドウへは持ち出せない。中身を読んで取り消し、XDND で渡す。
+    fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
+        // 離すとドラッグが終わるので、先に読む。
+        let uris = super::text::dragged_uris();
+        for phase in [TouchPhase::Move, TouchPhase::Cancel] {
+            self.touch(Touch { phase, ..touch })?;
+        }
+        // 渡せなくても、配信は続ける。
+        if uris.is_empty() {
+            logger::warn!("the dragged item has no file to hand over", pid = pid);
+        } else if let Err(error) = super::text::drop_uris(pid, &uris) {
+            logger::warn!("cannot drop onto the game window", pid = pid, error = error);
+        }
+        Ok(())
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {

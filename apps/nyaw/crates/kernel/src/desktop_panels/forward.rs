@@ -5,7 +5,8 @@
 //! 入力する。ファイルや画像などの項目は、ドラッグしたままゲームのウィンドウへ運んで離す。取得元のドラッグは離すまで
 //! 保つので、行き先は離した所で決まる。
 //!
-//! アプリはドラッグ中には問い合わせに応答しないことがあるので、選択は押した時点で読んでおく。
+//! アプリはドラッグ中には問い合わせに応答しないことがあるので、選択は押した時点で読んでおく。Linux では、項目かは
+//! 押した時点では分からないので、面の外へ運んでいる間に、アプリのドラッグの中身で確かめる。
 
 use super::*;
 use desktop::{Icon, Selection};
@@ -83,6 +84,18 @@ impl Carried {
     }
 }
 
+/// ドラッグを始めたアプリの絵と、運んでいる中身がファイルかを取り込む。
+fn observe(carried: &mut Carried, stream: &Stream) {
+    if carried.image.is_none() {
+        carried.image = stream.drag_image().map(Arc::new);
+    }
+    // ファイルのドラッグなら、残っていた選択の文字は送らない。
+    if !carried.item && stream.dragging_item() {
+        carried.item = true;
+        carried.text = None;
+    }
+}
+
 impl Forward {
     /// 面の外への移動を取得元へ送らずに保つ。
     fn holds(&self) -> bool {
@@ -137,7 +150,7 @@ fn send_to_game(
     }
     let held = contact.take().is_some();
     let origin = f.origin / size;
-    if carried.text.is_none()
+    if carried.item
         && let Some(game) = game
         && held
     {
@@ -247,12 +260,15 @@ impl<B: VrBackend> Kernel<B> {
                 Err(_) => Selection::default(),
             };
             let released = *released;
-            let carried = Carried {
+            let mut carried = Carried {
                 game: *game,
                 text: selection.text.map(Into::into),
                 image: selection.image.map(Arc::new),
                 item: selection.item,
             };
+            if f.crossed {
+                observe(&mut carried, stream);
+            }
             let (w, h) = self.overlay.panel(id).resolution;
             let size = Vec2::new(w as f32, h as f32);
             let contact = &mut panel.contacts[index(f.hand)];
@@ -357,9 +373,8 @@ fn route(
             f.crossed |= over.is_some() || outside(pos, size, margin);
             if f.crossed
                 && let State::Read(carried) = &mut f.state
-                && carried.image.is_none()
             {
-                carried.image = stream.drag_image().map(Arc::new);
+                observe(carried, stream);
             }
             if let Some(((_, at), onto)) = over {
                 check(stream.drag_to(touch(f.hand, TouchPhase::Move, at), onto));

@@ -36,6 +36,23 @@ pub fn drag_icon() -> Option<Image> {
     running()?.shared.drag_icon.lock().unwrap().clone()
 }
 
+/// ドラッグ＆ドロップ中のアプリが渡せる形式。ドラッグしていなければ空。
+pub fn drag_types() -> Vec<String> {
+    running().map_or_else(Vec::new, |h| h.shared.drag_types.lock().unwrap().clone())
+}
+
+/// ドラッグ中のアプリから、`mime` の中身を読む。ドラッグの間だけ読める。応答を待つので、UI のスレッドから呼ばない。
+pub fn read_drag(mime: &str) -> Option<Vec<u8>> {
+    let (reply, bytes) = std::sync::mpsc::channel();
+    running()?
+        .send(Command::ReadDrag {
+            mime: mime.into(),
+            reply,
+        })
+        .ok()?;
+    bytes.recv_timeout(Duration::from_secs(5)).ok()?
+}
+
 /// `window` を閉じるようアプリに頼む（[`Capture::close`] の、配信していないウィンドウ向け）。
 pub fn close(window: u64) {
     if let Some(handle) = running() {

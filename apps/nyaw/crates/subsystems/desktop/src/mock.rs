@@ -36,10 +36,15 @@ pub struct Controller {
 struct Text {
     asked: Mutex<Vec<Sender<Selection>>>,
     drag_image: Mutex<Option<Icon>>,
+    dragging_item: Mutex<bool>,
     typed: Mutex<Vec<(u32, String)>>,
 }
 
 impl crate::text::TextHost for Text {
+    fn drag_is_item(&self, _source: &Source) -> bool {
+        *self.dragging_item.lock().unwrap()
+    }
+
     fn drag_image(&self, _source: &Source) -> Option<Icon> {
         self.drag_image.lock().unwrap().clone()
     }
@@ -171,6 +176,11 @@ impl Controller {
         }
         asked.len()
     }
+    /// ドラッグ中の中身がファイルか（[`Stream::dragging_item`]）を差し替える。
+    pub fn set_dragging_item(&self, item: bool) {
+        *self.text.dragging_item.lock().unwrap() = item;
+    }
+
     /// ドラッグ中のアプリが出す絵（[`Stream::drag_image`]）を差し替える。
     pub fn set_drag_image(&self, image: Option<Icon>) {
         *self.text.drag_image.lock().unwrap() = image;

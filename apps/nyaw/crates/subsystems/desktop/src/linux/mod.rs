@@ -13,6 +13,7 @@ pub(super) mod text;
 mod wayland;
 mod wlr;
 mod x11;
+mod xdnd;
 
 use std::{
     os::fd::{AsFd, OwnedFd},

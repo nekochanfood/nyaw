@@ -38,8 +38,8 @@ use std::{
     os::windows::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     sync::{
-        Arc, Once,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        Arc,
+        atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender, channel},
     },
     thread::JoinHandle,
@@ -281,7 +281,7 @@ fn files_of(data: &IDataObject) -> Vec<PathBuf> {
         ReleaseStgMedium(&mut medium);
         descriptors
     };
-    let Some(folder) = new_folder() else {
+    let Some(folder) = crate::text::drop_folder() else {
         return Vec::new();
     };
     descriptors
@@ -344,19 +344,6 @@ fn contents(data: &IDataObject, index: i32, size: Option<usize>) -> Option<Vec<u
         ReleaseStgMedium(&mut medium);
         bytes
     }
-}
-
-/// 仮想ファイルを書き出すフォルダ。受け取った側が後で読むので消さず、次に起動して最初に使うときにまとめて消す。
-fn new_folder() -> Option<PathBuf> {
-    static CLEAR: Once = Once::new();
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let root = std::env::temp_dir().join("nyaw-drop");
-    CLEAR.call_once(|| {
-        let _ = std::fs::remove_dir_all(&root);
-    });
-    let folder = root.join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
-    std::fs::create_dir_all(&folder).ok()?;
-    Some(folder)
 }
 
 /// `WM_DROPFILES` をウィンドウの中央へのドロップとして送る。メモリは受け取った側が `DragFinish` で解放する。
