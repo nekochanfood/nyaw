@@ -46,7 +46,7 @@ fn main() -> ExitCode {
     }
     let saved = Preferences::load(kernel.app_config());
     // ダッシュボードのデバッグボタンで開く画面は Testing、設定ボタンで開く画面は Testing の設定画面（内容はプレースホルダー）。
-    let mut panels = vec![wrist::spec(
+    let mut panels = vec![app_shell::spec(
         &kernel.settings(),
         &saved,
         |from, opened| {
@@ -188,7 +188,10 @@ fn start_profiler(path: Option<PathBuf>) -> profiler::Profiler {
 
 /// 標準エラー出力と `os::log_dir()/nyaw.log` に出力するロガーを初期化する。レベルの優先順位は `NYAW_LOG` > 設定ファイルの `logger.level`（既定 info）。
 fn init_logger(from_config: Option<String>) {
-    let requested = config::log_level().or(from_config);
+    let requested = std::env::var("NYAW_LOG")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .or(from_config);
     let level = requested.as_deref().and_then(|s| s.parse().ok());
     let path = os::log_dir().map(|d| d.join("nyaw.log"));
     let file = path.as_ref().map(logger::FileSink::create);

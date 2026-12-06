@@ -200,6 +200,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "app_shell"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "dashboard",
+ "gpui",
+ "kernel",
+ "preferences",
+ "toast",
+ "ui",
+ "wrist",
+]
+
+[[package]]
 name = "appendlist"
 version = "1.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3876,6 +3889,7 @@ dependencies = [
 name = "nyaw"
 version = "2026.0.5-dev.0"
 dependencies = [
+ "app_shell",
  "beam",
  "identity",
  "kernel",
@@ -3888,7 +3902,6 @@ dependencies = [
  "ui",
  "updater",
  "winresource",
- "wrist",
 ]
 
 [[package]]
@@ -5429,6 +5442,7 @@ dependencies = [
 name = "scenarios"
 version = "2026.0.5-dev.0"
 dependencies = [
+ "app_shell",
  "beam",
  "dashboard",
  "design",
@@ -6006,6 +6020,7 @@ dependencies = [
 name = "studio"
 version = "2026.0.5-dev.0"
 dependencies = [
+ "app_shell",
  "beam",
  "dashboard",
  "design",
@@ -6024,7 +6039,6 @@ dependencies = [
  "testing",
  "toml 0.9.12+spec-1.1.0",
  "ui",
- "wrist",
 ]
 
 [[package]]
@@ -6598,6 +6612,7 @@ dependencies = [
 name = "ui"
 version = "2026.0.5-dev.0"
 dependencies = [
+ "app_shell",
  "beam",
  "dashboard",
  "design",
@@ -7791,13 +7806,11 @@ name = "wrist"
 version = "2026.0.5-dev.0"
 dependencies = [
  "chrono",
- "dashboard",
  "design",
  "gpui",
  "i18n",
  "kernel",
  "preferences",
- "toast",
  "ui",
 ]
 
