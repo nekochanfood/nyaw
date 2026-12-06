@@ -133,6 +133,9 @@ struct Overlay {
     pose: Pose,
     visible: bool,
     color_scale: xr::sys::CompositionLayerColorScaleBiasKHR,
+    /// `color_scale` の元になる不透明度と明るさ（どちらを変えても両方から求め直す）。
+    alpha: f32,
+    brightness: f32,
     sort: u32,
     swapchain: Option<Swapchain>,
 }
@@ -877,6 +880,19 @@ fn create_session(
     Ok(unsafe { xr::Session::from_raw(instance.clone(), raw, Box::new(())) })
 }
 
+/// 不透明度と明るさから、レイヤーの色の拡大率 `[r, g, b, a]` を求める。
+/// 描画は事前乗算アルファなので、RGB も alpha と同じ割合で減らす。alpha だけを減らすと、半透明の間は
+/// RGB が alpha より明るくなり、閉じるフェードの途中で縁や中身が白く乱れる（WiVRn で確認した）。
+fn layer_scale(alpha: f32, brightness: f32) -> [f32; 4] {
+    let rgb = brightness * alpha;
+    [rgb, rgb, rgb, alpha]
+}
+
+fn apply_scale(o: &mut Overlay) {
+    let [r, g, b, a] = layer_scale(o.alpha, o.brightness);
+    o.color_scale.color_scale = xr::Color4f { r, g, b, a };
+}
+
 fn to_posef(p: Pose) -> xr::Posef {
     let q = p.orientation;
     xr::Posef {
@@ -1009,6 +1025,8 @@ impl VrBackend for OpenXrBackend {
                         a: 0.0,
                     },
                 },
+                alpha: 1.0,
+                brightness: 1.0,
                 sort: 0,
                 swapchain: None,
             },
@@ -1050,8 +1068,8 @@ impl VrBackend for OpenXrBackend {
             return false;
         }
         if let Some(o) = self.overlays.get_mut(&id.0) {
-            // 拡張は事前乗算を外してから適用するので、RGB は保ち alpha だけを減らす。
-            o.color_scale.color_scale.a = alpha.clamp(0.0, 1.0);
+            o.alpha = alpha.clamp(0.0, 1.0);
+            apply_scale(o);
         }
         true
     }
@@ -1066,12 +1084,8 @@ impl VrBackend for OpenXrBackend {
             return false;
         }
         if let Some(o) = self.overlays.get_mut(&id.0) {
-            let b = brightness.clamp(0.0, 1.0);
-            (
-                o.color_scale.color_scale.r,
-                o.color_scale.color_scale.g,
-                o.color_scale.color_scale.b,
-            ) = (b, b, b);
+            o.brightness = brightness.clamp(0.0, 1.0);
+            apply_scale(o);
         }
         true
     }
@@ -1171,6 +1185,18 @@ mod tests {
         retired.advance();
         assert_eq!(retired.len(), 0);
         assert_eq!(Rc::strong_count(&alive), 1, "never dropped");
+    }
+
+    /// 事前乗算の画像を薄めるとき、RGB が alpha を超えない（超えると半透明の間に明るく乱れる）。
+    #[test]
+    fn fading_scales_color_with_alpha() {
+        let [r, g, b, a] = layer_scale(0.4, 1.0);
+        assert!(r <= a && g <= a && b <= a, "{r} {g} {b} {a}");
+        assert_eq!([r, g, b, a], [0.4; 4]);
+        // 明るさは色だけを下げ、不透明度は変えない。
+        let [r, _, _, a] = layer_scale(0.5, 0.5);
+        assert_eq!((r, a), (0.25, 0.5));
+        assert_eq!(layer_scale(1.0, 1.0), [1.0; 4]);
     }
 
     #[test]
