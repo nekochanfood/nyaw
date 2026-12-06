@@ -41,7 +41,11 @@ fn jittered_pitch() -> f32 {
         .build_hasher()
         .finish();
     let unit = (bits >> 40) as f32 / (1u64 << 24) as f32;
-    1. + PITCH_JITTER * (2. * unit - 1.)
+    // 端点では 1.1 のように範囲の外へ丸められるため、1ulp 内側で止める。
+    (1. + PITCH_JITTER * (2. * unit - 1.)).clamp(
+        (1. - PITCH_JITTER).next_up(),
+        (1. + PITCH_JITTER).next_down(),
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
