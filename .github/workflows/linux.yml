@@ -11,7 +11,7 @@ on:
         type: string
         default: ''
       cache-only:
-        description: 配布物を作成せず、リリースビルドの確認とキャッシュの作成だけを行う
+        description: 配布物を作成せず、リリースビルドの確認だけを行う
         type: boolean
         default: false
   pull_request:
@@ -108,13 +108,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/nyaw
-          # ci.yml の ubuntu のジョブとはシステムのライブラリが異なるため、キャッシュを分ける
-          prefix-key: v0-linux-packages-${{ matrix.distro }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # 配布物を作らない場合もビルドする。リリースビルドの失敗を main へのマージの時点で検出し、キャッシュも作成する。
+      # ビルドキャッシュは使わない。3 つのディストリビューションで約 3.5GB になり、リポジトリの上限（10GB）を超えると、
+      # PR の検査が使うキャッシュが追い出される
+      # 配布物を作らない場合もビルドする。リリースビルドの失敗を main へのマージの時点で検出する。
       # ライセンス一覧生成のため、開発用依存パッケージを含む全ソースをオフラインビルド前に先行フェッチする
       - run: |
           cargo fetch --locked

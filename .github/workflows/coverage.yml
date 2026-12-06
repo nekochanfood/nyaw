@@ -58,13 +58,8 @@ jobs:
         with:
           toolchain: 1.100.1
           components: llvm-tools-preview
-      # rust-cache はインストール済みの全バージョンをキーに含める。runner の stable を残すと、runner の更新でキーが変わる
-      - run: rustup toolchain uninstall stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/nyaw
-          prefix-key: v0-coverage
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # ビルドキャッシュは使わない。大きく（両方の OS で約 3GB）、リポジトリの上限（10GB）を超えると、PR の検査が使う
+      # キャッシュが追い出される。定期実行のため、所要時間が延びても待つ人はいない
       - name: Install cargo-llvm-cov
         env:
           ARCHIVE: ${{ matrix.archive }}
