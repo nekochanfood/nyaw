@@ -87,7 +87,7 @@ impl Parent {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Panel {
     /// クアッドの中心（トラッキング空間）。表面はローカル +Z 方向。
     /// 取り付け中は毎 tick「取り付け先姿勢 × オフセット」で更新される。

@@ -137,15 +137,18 @@ fn hud_corners(kit: &mut VrKit<Wrist>, toast: PanelId) -> Vec<(f32, f32)> {
         f32::from(b.right()),
         f32::from(b.bottom()),
     );
-    let panel = kit.kernel.panel(toast).clone();
+    let corners = {
+        let panel = kit.kernel.panel(toast);
+        [(l, t), (r, t), (l, bo), (r, bo)]
+            .into_iter()
+            .map(|(x, y)| {
+                let q = panel.pixel_to_world(Vec2::new(x, y));
+                (q.x.atan2(-q.z), q.y.atan2(-q.z))
+            })
+            .collect()
+    };
     kit.panel(0);
-    [(l, t), (r, t), (l, bo), (r, bo)]
-        .into_iter()
-        .map(|(x, y)| {
-            let q = panel.pixel_to_world(Vec2::new(x, y));
-            (q.x.atan2(-q.z), q.y.atan2(-q.z))
-        })
-        .collect()
+    corners
 }
 
 /// The HUD toast is attached to the head, lets the laser through, and its visible pill is inside both eyes' view of
@@ -269,12 +272,19 @@ fn a_notification_flows_from_the_hud_to_the_wrist_to_the_dashboard(cx: &mut Test
         kit.step();
     }
     settle(&mut kit);
-    let (watch, card) = (kit.kernel.panel(0).clone(), kit.kernel.panel(toast).clone());
+    let (watch_pose, watch_size) = {
+        let p = kit.kernel.panel(0);
+        (p.pose, p.size)
+    };
+    let (card_pose, card_size, card_pass_through) = {
+        let p = kit.kernel.panel(toast);
+        (p.pose, p.size, p.pass_through)
+    };
     assert_eq!(kit.kernel.status(toast).parent, Some(0));
-    assert!(!card.pass_through && !kit.kernel.status(toast).hidden);
-    let above = watch.pose.inverse().transform_point(card.pose.position);
+    assert!(!card_pass_through && !kit.kernel.status(toast).hidden);
+    let above = watch_pose.inverse().transform_point(card_pose.position);
     assert!(above.y > 0.0, "stands on top of the watch: {above}");
-    assert!(card.pose.position.distance(watch.pose.position) < watch.size.y + card.size.y);
+    assert!(card_pose.position.distance(watch_pose.position) < watch_size.y + card_size.y);
     assert!(
         kit.panel(toast).try_bounds("toast-7").is_some(),
         "a card on the wrist"
@@ -287,13 +297,14 @@ fn a_notification_flows_from_the_hud_to_the_wrist_to_the_dashboard(cx: &mut Test
     let dashboard = kit.read(|w| w.dashboard).expect("dashboard opened");
     assert!(!kit.kernel.status(dashboard).hidden);
     assert_eq!(kit.kernel.status(toast).parent, Some(dashboard));
-    let (bar, card) = (
-        kit.kernel.panel(dashboard).clone(),
-        kit.kernel.panel(toast).clone(),
-    );
-    let above = bar.pose.inverse().transform_point(card.pose.position);
+    let (bar_pose, bar_size) = {
+        let p = kit.kernel.panel(dashboard);
+        (p.pose, p.size)
+    };
+    let card_pose = kit.kernel.panel(toast).pose;
+    let above = bar_pose.inverse().transform_point(card_pose.position);
     assert!(
-        above.y > bar.size.y / 2.0,
+        above.y > bar_size.y / 2.0,
         "stands on top of the dashboard: {above}"
     );
 
