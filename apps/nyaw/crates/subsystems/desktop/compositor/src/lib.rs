@@ -873,13 +873,18 @@ impl State {
         if w.subscribers.is_empty() {
             return;
         }
-        // メニューは小さいので、映像の取り込みを待たずに描き直す。
-        *w.view.popups.lock().unwrap() = render::render_popups(&w.window, &dialogs, ime.as_ref());
-        if w.view.frame.lock().unwrap().is_some() {
+        let frame_waiting = w.view.frame.lock().unwrap().is_some();
+        if frame_waiting {
+            // 映像の取り込みを待つ間も、メニューは描き直す。
+            *w.view.popups.lock().unwrap() =
+                render::render_popups(&w.window, &dialogs, ime.as_ref());
             return;
         }
         w.dirty = false;
         if !w.publish_frame(&dialogs, ime.as_ref()) {
+            // 映像を作れなくても、メニューは更新する。
+            *w.view.popups.lock().unwrap() =
+                render::render_popups(&w.window, &dialogs, ime.as_ref());
             // 画像にできなければ、配信が画像を取り込む通知（`Presented`）は来ない。アプリの描画の許可を止めない。
             send_frames(&w.window, &dialogs, &output, time);
         }
