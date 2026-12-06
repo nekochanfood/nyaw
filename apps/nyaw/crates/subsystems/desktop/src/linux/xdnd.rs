@@ -220,8 +220,10 @@ fn convert_inner(
 pub(super) fn offered(conn: &RustConnection, root: Window) -> Result<Vec<String>, Error> {
     let targets: Vec<u32> = convert(conn, root, |atoms| atoms.TARGETS)?
         .unwrap_or_default()
-        .chunks_exact(4)
-        .map(|bytes| u32::from_le_bytes(bytes.try_into().expect("4 bytes")))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|bytes| u32::from_le_bytes(*bytes))
         .collect();
     targets
         .into_iter()

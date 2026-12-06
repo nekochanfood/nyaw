@@ -365,14 +365,13 @@ impl Roam {
         let mut result = None;
         if step.is_ok()
             && let Some((_, offer)) = &entered
+            && self.dispatch(REPLY_WAIT, |s| s.dropped).unwrap_or(false)
         {
-            if self.dispatch(REPLY_WAIT, |s| s.dropped).unwrap_or(false) {
-                let conn = &self.conn;
-                result = Some(read(&self.state.offered, &|mime| {
-                    receive(conn, &offer, mime)
-                }));
-                offer.finish();
-            }
+            let conn = &self.conn;
+            result = Some(read(&self.state.offered, &|mime| {
+                receive(conn, offer, mime)
+            }));
+            offer.finish();
         }
         if let Some((_, offer)) = entered {
             offer.destroy();
