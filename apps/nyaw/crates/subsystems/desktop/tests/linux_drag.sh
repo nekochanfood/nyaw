@@ -89,6 +89,7 @@ CONFIG
     [ -f "$work/wayland.status" ] && break
     kill -0 $hypr_pid 2>/dev/null || {
       echo "Hyprland が起動直後に終了しました。ログは $work/hyprland.log です。" >&2
+      cat "$work/hyprland.log" >&2
       echo "画面の無い起動 (AQ_BACKEND=headless) ができない環境では、Wayland セッションの中でネストして実行してください。" >&2
       exit 2
     }

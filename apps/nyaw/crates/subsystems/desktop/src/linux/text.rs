@@ -396,12 +396,13 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     }
     // data-control が無い Wayland の環境（GNOME）では、XTest のキーが Xwayland のウィンドウに届かない。
     // クリップボードも X11 側を借り（paste.rs）、`Ctrl+V` は portal の仮想キーボードで送る。
-    if !super::paste::portal_keys() {
+    if !super::paste::portal_keys()? {
         super::paste::paste(text, || keyboard.chord(CONTROL_L, u32::from('v'), KEY_HOLD))
     } else {
         // クリップボードを借りる前に、portal の許可を確認する (確認画面が出る間はまだ借りない)。
-        // セッションは貼り付けの間保持する (閉じると許可の確認からやり直しになる)。
-        let portal = super::portal::prepare_keys().map_err(|e| Error(format!("portal: {e}")))?;
+        // セッションとキーコードは貼り付けの間保持する (閉じると許可の確認からやり直しになる)。
+        let (portal, codes) =
+            super::portal::prepare_keys().map_err(|e| Error(format!("portal: {e}")))?;
         // portal のキーは Wayland のフォーカス先へ届く。X のフォーカスが合っても、
         // コンポジタ側で前面になる前に送ると別のアプリに入力してしまうため、状態が付くのを待つ。
         let since = Instant::now();
@@ -420,7 +421,7 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
             if !on_x || !on_wm {
                 return Err(std::io::Error::other("the game window lost the focus"));
             }
-            portal.ctrl_v(KEY_HOLD)
+            portal.ctrl_v_with(codes, KEY_HOLD)
         })
     }
 }

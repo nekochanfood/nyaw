@@ -100,10 +100,12 @@ fn drop_point_in(clients: &Value, pid: u32) -> Option<(i32, i32)> {
     let (x, y, w, h) = target.1;
     let center = (x + w / 2, y + h / 2);
     // 浮動のウィンドウが通常より上。その中では最近フォーカスされたものが上にある。
+    // focusHistoryID は小さいほど新しい (0 が直近)。履歴に無い -1 は一番古いものとして扱う。
     let rank = |window: &Value| {
+        let history = window["focusHistoryID"].as_i64().unwrap_or(-1);
         (
             window["floating"] == true,
-            window["focusHistoryID"].as_i64().unwrap_or(0),
+            std::cmp::Reverse(if history < 0 { i64::MAX } else { history }),
         )
     };
     let top = wins
@@ -172,6 +174,17 @@ mod tests {
             {"pid": 8, "mapped": true, "floating": true, "focusHistoryID": 2, "at": [0, 0], "size": [100, 100]}
         ));
         assert_eq!(drop_point_in(&clear, 7), Some((400, 300)));
+        // 浮動同士では、直近にフォーカスされた方 (ID が小さい方) が上にある。
+        let both_floating = |target_history: i64, other_history: i64| {
+            serde_json::json!([
+                {"pid": 7, "mapped": true, "floating": true, "focusHistoryID": target_history, "at": [300, 200], "size": [400, 400]},
+                {"pid": 8, "mapped": true, "floating": true, "focusHistoryID": other_history, "at": [300, 200], "size": [400, 400]},
+            ])
+        };
+        // 対象より新しい別の浮動ウィンドウが覆うときは落とさない。
+        assert_eq!(drop_point_in(&both_floating(1, 0), 7), None);
+        // 対象が一番新しいときは、その中心へ落とせる。
+        assert_eq!(drop_point_in(&both_floating(0, 1), 7), Some((500, 400)));
     }
 
     #[test]

@@ -730,6 +730,11 @@ fn ctrl_v_is_not_sent_when_the_keyboard_is_not_allowed() {
         ..SETUP
     });
     desktop.calls();
-    assert!(desktop.portal().ctrl_v(Duration::ZERO).is_err());
+    assert!(
+        desktop
+            .portal()
+            .ctrl_v_with([29, 47], Duration::ZERO)
+            .is_err()
+    );
     assert!(desktop.calls().is_empty());
 }

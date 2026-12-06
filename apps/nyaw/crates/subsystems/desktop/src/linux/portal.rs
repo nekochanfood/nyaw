@@ -332,17 +332,13 @@ impl Portal {
         pressed.and(released)
     }
 
-    /// フォーカスのある所へ `Ctrl+V` を送る。キーコードはコンポジタの配列から引くため、
-    /// 配列に `Ctrl` か `v` が段なしで無ければ、何も送らず `false`。
-    pub fn ctrl_v(&self, hold: Duration) -> std::io::Result<bool> {
+    /// `codes` の `Ctrl+V` をフォーカスのある所へ送る。
+    pub(super) fn ctrl_v_with(&self, codes: [u16; 2], hold: Duration) -> std::io::Result<bool> {
         if !self.keyboard() {
             return Err(std::io::Error::other(
                 "the desktop portal did not allow the keyboard",
             ));
         }
-        let Some(codes) = super::keyboard::compositor_ctrl_v_codes() else {
-            return Ok(false);
-        };
         self.send_chord(codes, hold)?;
         Ok(true)
     }
@@ -365,18 +361,22 @@ impl Portal {
     }
 }
 
-/// portal のキーボードの許可を先に確認し、セッションを返す（セッションが無ければ開く。確認画面が出ることがある）。
+/// portal のキーボードの許可を先に確認し、セッションと `Ctrl+V` のキーコードを返す
+/// （セッションが無ければ開く。確認画面が出ることがある）。
 /// クリップボードを借りる前に呼び、許可されなければ借りずに失敗させる。
-/// 返したセッションは、貼り付けの間保持して使う。
-pub(super) fn prepare_keys() -> std::io::Result<Arc<Portal>> {
+/// キーコードもここで引く。フォーカスを確認してから引くと、その間にフォーカスが移る可能性があるため。
+/// 返したセッションとコードは、貼り付けの間保持して使う。
+pub(super) fn prepare_keys() -> std::io::Result<(Arc<Portal>, [u16; 2])> {
     let portal = shared(None).map_err(std::io::Error::other)?;
-    if portal.keyboard() {
-        Ok(portal)
-    } else {
-        Err(std::io::Error::other(
+    if !portal.keyboard() {
+        return Err(std::io::Error::other(
             "the desktop portal did not allow the keyboard",
-        ))
+        ));
     }
+    let Some(codes) = super::keyboard::compositor_ctrl_v_codes() else {
+        return Err(std::io::Error::other("the keyboard has no Ctrl+V"));
+    };
+    Ok((portal, codes))
 }
 
 /// 許可された操作の libei の接続。接続できなければ `None`（Notify* で送る）。

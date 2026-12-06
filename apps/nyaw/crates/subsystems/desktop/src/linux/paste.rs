@@ -102,10 +102,10 @@ pub(super) fn wayland_clipboard() -> Result<bool, Error> {
 }
 
 /// 貼り付けのキーを portal で送る環境か。Wayland だが data-control が無い環境（GNOME）に限る。
-/// X11 の環境では従来どおり XTest で送る。確認に失敗したときは XTest の側を選ぶが、
-/// 貼り付け自体は `paste` の確認で中止される。
-pub(super) fn portal_keys() -> bool {
-    wayland() && matches!(wayland_clipboard(), Ok(false))
+/// X11 の環境では従来どおり XTest で送る。確認に失敗したときはそのエラーを返し、
+/// 経路を選ぶ前に貼り付けを中止する (確認のやり直しで経路が入れ替わらないように)。
+pub(super) fn portal_keys() -> Result<bool, Error> {
+    Ok(wayland() && !wayland_clipboard()?)
 }
 
 fn clipboard_available(
