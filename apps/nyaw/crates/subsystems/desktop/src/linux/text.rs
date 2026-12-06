@@ -1,7 +1,8 @@
-//! 選択した文字の読み取り（primary selection）と、プロセスのウィンドウへの文字の入力（X11。SteamVR のゲームは、
-//! Wayland のセッションでも Xwayland のウィンドウを持つ）。
+//! 選択した文字の読み取り（primary selection）と、プロセスのウィンドウへの文字の入力とファイルのドロップ（X11。
+//! SteamVR のゲームは、Wayland のセッションでも Xwayland のウィンドウを持つ）。
 
 use std::{
+    path::Path,
     sync::Mutex,
     thread,
     time::{Duration, Instant},
@@ -50,6 +51,95 @@ pub(crate) fn drag_image() -> Option<Icon> {
         height: i.height,
         rgba: i.rgba,
     })
+}
+
+const URI_LIST: &str = "text/uri-list";
+
+/// 中身を持つ形式の名前（ブラウザーが、ドラッグした画像などに付ける）。
+fn file_name(mime: &str) -> Option<&str> {
+    mime.strip_prefix("application/octet-stream;name=")
+        .map(|name| name.trim_matches('"'))
+}
+
+fn is_item(mime: &str) -> bool {
+    mime == URI_LIST || file_name(mime).is_some() || mime.starts_with("image/")
+}
+
+/// nyaw の中のコンポジタで、ドラッグ中の中身がファイルや画像か。
+pub(crate) fn drag_is_item() -> bool {
+    compositor::drag_types().iter().any(|t| is_item(t))
+}
+
+/// nyaw の中のコンポジタで、ドラッグ中の中身を、渡せる URI にする。ドラッグの間に呼ぶ。
+pub(crate) fn dragged_uris() -> Vec<String> {
+    uris_of(&compositor::drag_types(), compositor::read_drag)
+}
+
+/// 実ファイルがあればその URI。無ければ、中身を一時ファイルに書き出した URI。どちらも無ければ、ほかの URI（Web の
+/// アドレスなど）をそのまま渡す。
+fn uris_of(types: &[String], read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
+    let list: Vec<String> = types
+        .iter()
+        .any(|t| t == URI_LIST)
+        .then(|| read(URI_LIST))
+        .flatten()
+        .map(|bytes| {
+            String::from_utf8_lossy(&bytes)
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty() && !line.starts_with('#'))
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default();
+    let files: Vec<String> = list
+        .iter()
+        .filter(|u| u.starts_with("file:"))
+        .cloned()
+        .collect();
+    if !files.is_empty() {
+        return files;
+    }
+    let named = types
+        .iter()
+        .find_map(|t| Some((t, file_name(t)?.to_owned())));
+    let image = || {
+        let mime = types
+            .iter()
+            .find(|t| *t == "image/png")
+            .or_else(|| types.iter().find(|t| t.starts_with("image/")))?;
+        let extension = mime["image/".len()..].split(['+', ';']).next()?;
+        Some((mime, format!("image.{extension}")))
+    };
+    let written = named.or_else(image).and_then(|(mime, name)| {
+        let bytes = read(mime).filter(|b| !b.is_empty())?;
+        // 名前は取得元（Web ページなど）が決めるので、フォルダの指定を落とす。
+        let path = crate::text::drop_folder()?.join(Path::new(&name).file_name()?);
+        std::fs::write(&path, bytes).ok()?;
+        Some(file_uri(&path))
+    });
+    written.map_or(list, |uri| vec![uri])
+}
+
+fn file_uri(path: &Path) -> String {
+    let mut uri = String::from("file://");
+    for &byte in path.as_os_str().as_encoded_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
+            uri.push(byte.into());
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri
+}
+
+/// プロセス `pid` のウィンドウへ、`uris` をドロップする。
+pub(crate) fn drop_uris(pid: u32, uris: &[String]) -> Result<(), Error> {
+    let (conn, screen) = x11rb::connect(None)?;
+    let root = conn.setup().roots[screen].root;
+    let window =
+        window_of(&conn, root, pid)?.ok_or_else(|| Error("the game has no X11 window".into()))?;
+    super::xdnd::drop_uris(&conn, root, window, uris)
 }
 
 /// XTest の送信先。文字を割り当てたキーはアプリが後から読むので、入力した後も割り当てを残す。
@@ -165,4 +255,44 @@ fn focused(conn: &RustConnection, root: Window, window: Window) -> Result<bool, 
         .value32()
         .and_then(|mut v| v.next());
     Ok(focus == window || named == Some(window))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_becomes_file_uris_or_a_temporary_file() {
+        let types = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        // 実ファイルがあれば、中身を読まずにそのまま渡す。
+        let uris = uris_of(&types(&["text/uri-list", "image/png"]), |mime| {
+            assert_eq!(mime, "text/uri-list");
+            Some(b"# comment\r\nfile:///tmp/a%20b.png\r\n".to_vec())
+        });
+        assert_eq!(uris, ["file:///tmp/a%20b.png"]);
+        // ブラウザーの画像は、Web のアドレスと中身を渡すので、中身を書き出す。名前のフォルダの指定は落とす。
+        let offered = types(&[
+            "text/uri-list",
+            "application/octet-stream;name=\"../絵.png\"",
+        ]);
+        let uris = uris_of(&offered, |mime| {
+            Some(match mime {
+                "text/uri-list" => b"http://example.com/x.png".to_vec(),
+                _ => b"png".to_vec(),
+            })
+        });
+        let [uri] = uris.as_slice() else {
+            panic!("{uris:?}");
+        };
+        assert!(
+            uri.starts_with("file://") && uri.ends_with("/%E7%B5%B5.png"),
+            "{uri}"
+        );
+        // 中身が無ければ、アドレスを渡す。
+        let uris = uris_of(&types(&["text/uri-list"]), |_| {
+            Some(b"http://example.com/".to_vec())
+        });
+        assert_eq!(uris, ["http://example.com/"]);
+        assert!(!is_item("text/plain;charset=utf-8"));
+    }
 }

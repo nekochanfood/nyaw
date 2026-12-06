@@ -22,15 +22,18 @@ mod types;
 mod xwayland;
 
 pub use capture::{
-    Capture, blur, close, drag_icon, focused, generation, primary_selection, running_displays,
-    send_keys, windows,
+    Capture, blur, close, drag_icon, drag_types, focused, generation, primary_selection, read_drag,
+    running_displays, send_keys, windows,
 };
 pub use process::{dependents, launched, shutdown, spawn, terminate};
 pub use types::{Button, Cursor, Error, Frame, Host, Image, Popup, SizeLimits, Wake, WindowInfo};
 
 use std::{
     collections::HashMap,
-    os::{fd::OwnedFd, unix::net::UnixStream},
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::net::UnixStream,
+    },
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -187,6 +190,11 @@ enum Command {
         window: u64,
         reply: mpsc::Sender<Option<String>>,
     },
+    /// ドラッグ中のアプリから、`mime` の中身を読んで返す。
+    ReadDrag {
+        mime: String,
+        reply: mpsc::Sender<Option<Vec<u8>>>,
+    },
 }
 
 /// ホストとやり取りするクリップボードの形式（テキストだけ）。
@@ -211,6 +219,8 @@ struct Shared {
     focused: AtomicU64,
     /// ドラッグ＆ドロップ中のアプリの絵（[`drag_icon`]）。
     drag_icon: Mutex<Option<Image>>,
+    /// ドラッグ＆ドロップ中のアプリが渡せる形式（[`drag_types`]）。
+    drag_types: Mutex<Vec<String>>,
     /// ポインタが最後に指したウィンドウ。カーソルはこのウィンドウの配信にだけ渡す。
     pointed: AtomicU64,
     /// アプリが指定したカーソル（隠していれば `None`）。
@@ -304,6 +314,7 @@ fn start(host: Host) -> Result<Handle, String> {
         windows: Mutex::new(Vec::new()),
         focused: AtomicU64::new(0),
         drag_icon: Mutex::default(),
+        drag_types: Mutex::default(),
         pointed: AtomicU64::new(0),
         cursor: Mutex::new(None),
         generation: AtomicU64::new(0),
@@ -473,6 +484,7 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         primary_selection: PrimarySelectionState::new::<State>(&dh),
         primary_owner: 0,
         drag_surface: None,
+        drag_source: None,
         seat_state,
         seat,
         pointer,
@@ -557,6 +569,8 @@ struct State {
     primary_owner: u64,
     /// ドラッグ＆ドロップ中のアプリが指定した絵のサーフェス。
     drag_surface: Option<WlSurface>,
+    /// ドラッグ＆ドロップ中のアプリのデータの送り元。
+    drag_source: Option<WlDataSource>,
     /// `zwp_relative_pointer_manager_v1` と `zwp_pointer_constraints_v1`（[`lock`]）。
     _relative_pointer: RelativePointerManagerState,
     _pointer_constraints: PointerConstraintsState,
@@ -770,6 +784,7 @@ impl State {
                 }
             }
             Command::PrimarySelection { window, reply } => self.read_primary(window, reply),
+            Command::ReadDrag { mime, reply } => self.read_drag(mime, reply),
             Command::AddInputMethod(stream) => {
                 let client = Arc::new(ClientState {
                     ime: true,
@@ -812,7 +827,7 @@ impl State {
             .name("clipboard-copy".into())
             .spawn(move || {
                 let read = read_with_deadline(&mut reader, COPY_TIMEOUT, 16 << 20);
-                if let Some(text) = read
+                if let Some(text) = read.and_then(|b| String::from_utf8(b).ok())
                     && selections.load(Ordering::Acquire) == n
                 {
                     clipboard::write(&text);
@@ -841,7 +856,22 @@ impl State {
         let _ = thread::Builder::new()
             .name("selection-read".into())
             .spawn(move || {
-                let _ = reply.send(read_with_deadline(&mut reader, COPY_TIMEOUT, 16 << 20));
+                let read = read_with_deadline(&mut reader, COPY_TIMEOUT, 16 << 20);
+                let _ = reply.send(read.and_then(|b| String::from_utf8(b).ok()));
+            });
+    }
+
+    fn read_drag(&mut self, mime: String, reply: mpsc::Sender<Option<Vec<u8>>>) {
+        let (Some(source), Ok((mut reader, writer))) = (&self.drag_source, std::io::pipe()) else {
+            return;
+        };
+        // 送り元には複製が届くので、こちらの書き込み側は閉じる（閉じないと、読み終わりが分からない）。
+        source.send(mime, writer.as_fd());
+        drop(writer);
+        let _ = thread::Builder::new()
+            .name("drag-read".into())
+            .spawn(move || {
+                let _ = reply.send(read_with_deadline(&mut reader, COPY_TIMEOUT, 256 << 20));
             });
     }
 
@@ -1357,7 +1387,7 @@ fn read_with_deadline(
     reader: &mut std::io::PipeReader,
     timeout: Duration,
     limit: usize,
-) -> Option<String> {
+) -> Option<Vec<u8>> {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use std::io::Read;
     let deadline = Instant::now() + timeout;
@@ -1376,7 +1406,7 @@ fn read_with_deadline(
         // 読める（か書き込み側が閉じた）ので、読みは待たずに戻る。
         let n = reader.read(&mut chunk).ok()?;
         if n == 0 {
-            return String::from_utf8(bytes).ok();
+            return Some(bytes);
         }
         bytes.extend_from_slice(&chunk[..n]);
         if bytes.len() > limit {
@@ -1403,7 +1433,7 @@ mod tests {
         drop(writer);
         assert_eq!(
             read_with_deadline(&mut reader, Duration::from_secs(5), 1 << 10).as_deref(),
-            Some("こんにちは")
+            Some("こんにちは".as_bytes())
         );
     }
 

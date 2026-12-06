@@ -3,6 +3,15 @@
 
 use std::sync::mpsc::Sender;
 
+#[cfg(any(windows, target_os = "linux"))]
+use std::{
+    path::PathBuf,
+    sync::{
+        Once,
+        atomic::{AtomicU32, Ordering},
+    },
+};
+
 use super::*;
 
 /// 読み取る文字数の上限。
@@ -16,11 +25,21 @@ pub(crate) trait TextHost: Send + Sync {
     fn selection(&self, source: Option<Source>, press: [f32; 2], reply: Sender<Selection>);
     fn type_text(&self, pid: u32, text: String);
     fn drag_image(&self, source: &Source) -> Option<Icon>;
+    fn drag_is_item(&self, source: &Source) -> bool;
 }
 
 pub(crate) struct Os;
 
 impl TextHost for Os {
+    fn drag_is_item(&self, source: &Source) -> bool {
+        #[cfg(target_os = "linux")]
+        if source.kind == SourceKind::Window {
+            return linux::text::drag_is_item();
+        }
+        let _ = source;
+        false
+    }
+
     fn drag_image(&self, source: &Source) -> Option<Icon> {
         #[cfg(target_os = "linux")]
         if source.kind == SourceKind::Window {
@@ -52,6 +71,21 @@ impl TextHost for Os {
                 }
             });
     }
+}
+
+/// 中身をファイルにして渡すときに書き出すフォルダ。受け取った側が後で読むので消さず、次に起動して最初に使うときに
+/// まとめて消す。
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn drop_folder() -> Option<PathBuf> {
+    static CLEAR: Once = Once::new();
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let root = std::env::temp_dir().join("nyaw-drop");
+    CLEAR.call_once(|| {
+        let _ = std::fs::remove_dir_all(&root);
+    });
+    let folder = root.join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
+    std::fs::create_dir_all(&folder).ok()?;
+    Some(folder)
 }
 
 /// ゲームへ入力する形にする。改行は Enter になり、書きかけの文章が送信されるので、改行などの制御文字は空白にする。

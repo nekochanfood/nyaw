@@ -1195,7 +1195,11 @@ impl Session for Capture {
                 logger::warn!("the dragged item has no file to hand over", pid = pid);
                 return Ok(());
             }
-            return drop::post(window, &files);
+            // 渡せなくても、配信は続ける。
+            if let Err(error) = drop::post(window, &files) {
+                logger::warn!("cannot drop onto the game window", pid = pid, error = error);
+            }
+            return Ok(());
         }
         let point = target.and_then(|window| {
             // SAFETY: 最小化していれば、フォーカスを移さずに戻す。

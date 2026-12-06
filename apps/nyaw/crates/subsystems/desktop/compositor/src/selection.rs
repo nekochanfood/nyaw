@@ -2,6 +2,7 @@
 //! クリップボードと結ぶ。選択した文字は、ゲームへのドラッグで読む（[`primary_selection`]）。
 
 use super::*;
+use smithay::wayland::selection::data_device::with_source_metadata;
 
 impl SelectionHandler for State {
     type SelectionUserData = ();
@@ -64,15 +65,22 @@ impl PrimarySelectionHandler for State {
 impl ClientDndGrabHandler for State {
     fn started(
         &mut self,
-        _source: Option<WlDataSource>,
+        source: Option<WlDataSource>,
         icon: Option<WlSurface>,
         _seat: Seat<Self>,
     ) {
+        *self.shared.drag_types.lock().unwrap() = source
+            .as_ref()
+            .and_then(|s| with_source_metadata(s, |meta| meta.mime_types.clone()).ok())
+            .unwrap_or_default();
+        self.drag_source = source;
         self.drag_surface = icon;
         self.update_drag_icon();
     }
 
     fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {
+        self.shared.drag_types.lock().unwrap().clear();
+        self.drag_source = None;
         self.drag_surface = None;
         self.update_drag_icon();
     }
