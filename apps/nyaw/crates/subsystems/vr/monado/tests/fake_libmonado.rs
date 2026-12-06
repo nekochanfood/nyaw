@@ -11,6 +11,7 @@ use std::process::Command;
 const FAKE: &str = r#"
 #include <stdlib.h>
 #include <string.h>
+#include <stdbool.h>
 
 static const unsigned int client_ids[3] = {11, 22, 33};
 static const char *client_names[3] = {"VRChat", "nyaw", "wayvr"};
@@ -74,12 +75,12 @@ int mnd_root_get_device_from_role(void *root, const char *name, int *out_index) 
     else return -2;
     return 0;
 }
-int mnd_root_get_device_battery_status(void *root, unsigned int index, int *present, int *charging, float *charge) {
+int mnd_root_get_device_battery_status(void *root, unsigned int index, bool *present, bool *charging, float *charge) {
     (void)root;
     switch (index) {
-        case 0: *present = 1; *charging = 1; *charge = 1.0f; return 0;
-        case 1: *present = 1; *charging = 0; *charge = 0.42f; return 0;
-        case 2: *present = 0; *charging = 0; *charge = 0.0f; return 0;
+        case 0: *present = true; *charging = true; *charge = 1.0f; return 0;
+        case 1: *present = true; *charging = false; *charge = 0.42f; return 0;
+        case 2: *present = false; *charging = false; *charge = 0.0f; return 0;
         default: return -4;
     }
 }
