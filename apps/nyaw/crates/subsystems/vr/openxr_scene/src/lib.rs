@@ -90,12 +90,13 @@ impl BlockState {
     }
 
     /// いま処理すべき要求があるか（待機せずに次へ進むかの判定）。
+    /// 停止中でも、保留中の操作の再試行期限前は真にしない（期限まで待機し、空回りしないため）。
     fn due(&self, now: Instant) -> bool {
-        if self.stopping {
-            return true;
-        }
         if let Some(want) = self.pending {
             return want != self.desired || self.retry_in(now).is_some_and(|d| d.is_zero());
+        }
+        if self.stopping {
+            return true;
         }
         self.desired != self.applied
     }
@@ -202,6 +203,7 @@ impl BlockControl {
 
     /// 処理すべき要求があれば待たずに戻り、再試行が残っていればその時刻まで待つ
     /// （通知が待機開始より先に届いても取りこぼさず、失敗時も空回りしないため）。
+    /// 停止中で解除の再試行が残っているときも、その期限まで待ってから再試行する。
     fn wait(&self, timeout: Duration) {
         let Ok(state) = self.state.lock() else {
             return;
@@ -464,6 +466,47 @@ mod tests {
         control.request_stop();
         let start = Instant::now();
         control.wait(Duration::from_secs(5));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert_eq!(control.tick(false), Some(false));
+    }
+
+    #[test]
+    fn a_pending_retry_is_not_due_before_its_deadline_even_when_stopping() {
+        let now = Instant::now();
+        let mut state = BlockState {
+            applied: true,
+            pending: Some(false),
+            retry_at: Some(now + RETRY_DELAY),
+            stopping: true,
+            ..Default::default()
+        };
+        // 停止要求が出ていても、解除の再試行期限前は処理すべきではない（待機せずに空回りする）。
+        assert!(!state.due(now));
+        assert!(state.due(now + RETRY_DELAY));
+        // 現在の要求が保留中の操作と変わったら、期限を待たずに処理する。
+        state.desired = true;
+        assert!(state.due(now));
+        // 保留が無ければ、停止中は直ちに解除を処理する。
+        state.desired = false;
+        state.pending = None;
+        state.retry_at = None;
+        assert!(state.due(now));
+    }
+
+    #[test]
+    fn block_control_waits_for_the_retry_deadline_even_when_stopping() {
+        let control = BlockControl::default();
+        control.set_desired(true);
+        assert_eq!(control.tick(false), Some(true));
+        control.confirm(true, BlockOutcome::Done);
+        control.set_desired(false);
+        assert_eq!(control.tick(false), Some(false));
+        control.confirm(false, BlockOutcome::Retry);
+        control.request_stop();
+        // 停止中でも再試行期限までは待機し（即座に戻らない）、期限後に解除を配送する。
+        let start = Instant::now();
+        control.wait(Duration::from_secs(5));
+        assert!(start.elapsed() >= Duration::from_millis(100));
         assert!(start.elapsed() < Duration::from_secs(2));
         assert_eq!(control.tick(false), Some(false));
     }
