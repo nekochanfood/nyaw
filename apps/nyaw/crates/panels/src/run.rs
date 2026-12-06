@@ -260,6 +260,7 @@ pub fn run_shell(
                 // ビューを更新すると二重借用でパニックする。AnyWindowHandle 経由で借用を回避する。
                 // アイドル状態のパネルの再描画は 1 フレームに 1 枚まで（同一フレームに重なると読み戻しの待機が積み上がる）。
                 let mut idle_slot = true;
+                let mut closed_panels: Vec<PanelId> = Vec::new();
                 for panel in slots.open.iter().copied() {
                     let window = slots.window(panel);
                     let inputs = inputs.remove(&panel).unwrap_or_default();
@@ -269,6 +270,7 @@ pub fn run_shell(
                             let _ = cx.update_window(window, |_, window, _| window.remove_window());
                         });
                         slots.last[panel] = None;
+                        closed_panels.push(panel);
                         continue;
                     }
                     // 描画と読み戻し（GPU 完了待ちを含む）は高コストのため、入力・状態の変化があった場合と、
@@ -484,12 +486,15 @@ pub fn run_shell(
                         _ => {}
                     }
                 }
+                for panel in closed_panels {
+                    slots.forget(panel);
+                }
                 // 終了が要求されたか、全ウィンドウが（OS の閉じるボタン等で）閉じられた場合に終了する。
                 slots.open.retain(|&p| !kernel.panel(p).closed);
                 hover_pending.retain(|p| !kernel.panel(*p).closed);
                 collecting.retain(|p| !kernel.panel(*p).closed);
                 if cx.update(|cx| cx.default_global::<PanelControl>().quit)
-                    || !slots.windows.is_empty() && slots.open.is_empty()
+                    || slots.opened > 0 && slots.open.is_empty()
                 {
                     cx.update(quit);
                     return;
@@ -505,7 +510,7 @@ pub fn run_shell(
                         logger::error!("too many open panels", max = limit);
                         break;
                     }
-                    let i = slots.windows.len();
+                    let i = slots.opened;
                     let Some(opened) = cx.update(|cx| open_panel(&mut kernel, spec, i, cx)) else {
                         break;
                     };
@@ -549,6 +554,8 @@ pub(crate) struct Slots {
     idle: Vec<Duration>,
     /// 前フレームで表示されていたか（遮蔽・視野外だったパネルは表示された瞬間に再描画する）。
     seen: Vec<bool>,
+    /// 今まで開いたウィンドウの数。閉じても戻さない（オーバーレイのキーの連番に使うため、再利用しない）。
+    opened: usize,
 }
 
 impl Slots {
@@ -558,12 +565,18 @@ impl Slots {
         assert!(panel >= self.last.len(), "PanelId must grow");
         self.windows.push((panel, window));
         self.open.push(panel);
+        self.opened += 1;
         // 間のウィンドウの無いパネルの分も空けておく。
         let n = panel + 1;
         self.last.resize_with(n, || None);
         self.drawn.resize(n, None);
         self.idle.resize(n, IDLE_REDRAW);
         self.seen.resize(n, false);
+    }
+
+    /// 閉じたパネルのウィンドウを取り除く（識別子を残し続けると、開くたびに積み上がる）。
+    pub(crate) fn forget(&mut self, panel: PanelId) {
+        self.windows.retain(|&(id, _)| id != panel);
     }
 
     /// `panel` のウィンドウ。

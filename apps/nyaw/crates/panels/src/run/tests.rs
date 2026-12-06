@@ -26,6 +26,21 @@ fn laser_click_reaches_gpui_view(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn slots_forget_removes_closed_windows_without_reusing_indexes(cx: &mut TestAppContext) {
+    let (_probe, _cx) = cx.add_window_view(|_, _| Probe::default());
+    let handle = cx.windows()[0];
+    let mut slots = Slots::default();
+    slots.push((0, handle));
+    // ウィンドウを持たないパネル（1）が欠番になる。
+    slots.push((2, handle));
+    assert_eq!(slots.opened, 2);
+    slots.forget(0);
+    assert!(slots.windows.iter().all(|&(id, _)| id != 0));
+    assert_eq!(slots.opened, 2, "オーバーレイのキーの連番は再利用しない");
+    assert_eq!(slots.window(2), handle);
+}
+
+#[gpui::test]
 fn sync_panel_applies_commands_and_reports_status(cx: &mut TestAppContext) {
     let mut kernel = Kernel::boot(Some("novr"), Default::default(), false).unwrap();
     let panel = kernel
