@@ -792,7 +792,14 @@ impl PrimaryProbe for Connection {
             };
             clients = fresh;
         }
-        self.retry_leftover(&clients);
+        if self.leftover_unknown || self.leftover.is_some() {
+            self.retry_leftover(&clients);
+            // 残存解除で変わった一覧で次の判定をしないよう、読み直す。
+            let Some(fresh) = self.clients() else {
+                return Primary::Unknown;
+            };
+            clients = fresh;
+        }
         let primary = clients.iter().find(|c| c.primary).cloned();
         // 遮断中に主アプリが入れ替わったら、古い側の遮断を解除してから新しい側へ設定し直す。
         if let Some(old) = self.target {

@@ -188,6 +188,17 @@ int mnd_root_get_device_count(void *root, unsigned int *out_count) { (void)root;
 int mnd_root_get_tracking_origin_count(void *root, unsigned int *out_count) { (void)root; (void)out_count; return -1; }
 "#;
 
+/// 検証用のディレクトリを、最初から他者に見えない権限で作る。
+fn create_private_dir(dir: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(dir).unwrap();
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir(dir).unwrap();
+}
+
 /// 偽の libmonado をビルドする（`FAKE_LIBMONADO` があればそれを使う）。
 fn fake_library() -> PathBuf {
     if let Ok(path) = std::env::var("FAKE_LIBMONADO") {
@@ -205,9 +216,7 @@ fn build_fake(tag: &str, source: &str) -> PathBuf {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => panic!("cannot remove {}: {e}", dir.display()),
     }
-    std::fs::create_dir(&dir).unwrap();
-    #[cfg(unix)]
-    std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    create_private_dir(&dir);
     let source_path = dir.join(format!("fake_monado_{tag}.c"));
     std::fs::write(&source_path, source).unwrap();
     let (name, shared_arg) = if cfg!(windows) {
@@ -698,9 +707,7 @@ fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => panic!("cannot remove {}: {e}", dir.display()),
     }
-    std::fs::create_dir(&dir).unwrap();
-    #[cfg(unix)]
-    std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    create_private_dir(&dir);
     let monado_lib = build_shared(&dir, "libmonado_wivrn.so", FAKE, &[]);
     let xr_lib = build_shared(
         &dir,
