@@ -23,8 +23,7 @@ use ::windows::{
         System::{
             DataExchange::{
                 CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-                GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW,
-                SetClipboardData,
+                OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
             },
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
             Ole::CF_UNICODETEXT,
@@ -52,8 +51,6 @@ static SERIAL: Mutex<()> = Mutex::new(());
 struct Borrowed {
     saved: Option<Saved>,
     excluded: [(u32, u32); 3],
-    /// 借用した直後のクリップボードの世代番号。借用後に変わっていたら戻さない。
-    sequence: u32,
     text: Vec<u8>,
 }
 
@@ -62,7 +59,7 @@ impl Borrowed {
         let Some(saved) = self.saved.take() else {
             return;
         };
-        restore_if_still(&self.text, self.sequence, &saved, &self.excluded);
+        restore_if_still(&self.text, &saved, &self.excluded);
     }
 }
 
@@ -86,7 +83,7 @@ pub(super) fn paste(text: &str, send: impl FnOnce() -> Result<(), Error>) -> Res
             .collect::<Vec<u8>>(),
     )];
     // 保存と借用は、クリップボードを 1 回だけ開く間に行う（開き直しの間に別のコピーを取り込まない）。
-    let (saved, sequence) = {
+    let saved = {
         let _open = open()?;
         // SAFETY: 開いたクリップボードの中身を保存する。
         let saved = unsafe { save(&excluded_ids) }?;
@@ -96,13 +93,11 @@ pub(super) fn paste(text: &str, send: impl FnOnce() -> Result<(), Error>) -> Res
             unsafe { restore_open(&saved, &excluded) };
             return Err(error);
         }
-        // SAFETY: 世代番号を読むだけである。
-        (saved, unsafe { GetClipboardSequenceNumber() })
+        saved
     };
     let mut borrowed = Borrowed {
         saved: Some(saved),
         excluded,
-        sequence,
         text: borrowed[0].1.clone(),
     };
     let result = catch_unwind(AssertUnwindSafe(|| {
@@ -192,11 +187,20 @@ unsafe fn save(excluded: &[u32]) -> Result<Saved, Error> {
         if excluded.contains(&format) {
             continue;
         }
+        // ハンドル形式（`CF_BITMAP` など）は HGLOBAL ではない。合成されて列挙されることもあるため、数えずに省く
+        // （変換元の `CF_DIB` などを保存し、戻すときに Windows が作り直す）。
+        if [2, 9, 14].contains(&format) {
+            continue;
+        }
         formats += 1;
         // SAFETY: 開いているクリップボードから形式のデータを得る。遅延描画の形式は、この呼び出しで描画される。
-        // 読めない形式が 1 つでもあれば、借用せずにやめる（読めなかった形式だけが復元時に失われるため）。
-        let handle = (unsafe { GetClipboardData(format) })
-            .map_err(|_| Error("the clipboard cannot be saved".into()))?;
+        // 標準形式（`CF_DIBV5` など）は変換元から合成されるため、読めなくても省く（変換元を保存していれば戻るときに作り直される）。
+        // アプリケーション形式が読めないときは、借用せずにやめる（その形式だけが復元時に失われるため）。
+        let handle = match unsafe { GetClipboardData(format) } {
+            Ok(handle) => handle,
+            Err(_) if format < 0xC000 => continue,
+            Err(_) => return Err(Error("the clipboard cannot be saved".into())),
+        };
         let memory = HGLOBAL(handle.0);
         // SAFETY: `handle` はクリップボードのデータである。ハンドル形式は大きさ 0 になり、この判定で省く。
         let size = unsafe { GlobalSize(memory) };
@@ -315,13 +319,13 @@ unsafe fn restore_open(saved: &Saved, excluded: &[(u32, u32)]) {
 
 /// 借用中にほかのアプリがクリップボードを差し替えていないか。確認と復元は同じオープンで行う
 /// （開いている間はほかのアプリがクリップボードを開けないため、確認の後に差し替えられない）。
-fn restore_if_still(text: &[u8], sequence: u32, saved: &Saved, excluded: &[(u32, u32)]) {
+fn restore_if_still(text: &[u8], saved: &Saved, excluded: &[(u32, u32)]) {
     let Ok(_open) = open() else {
         logger::warn!("cannot restore the clipboard");
         return;
     };
-    // SAFETY: 開いているクリップボードの世代と文字を見るだけである。
-    if unsafe { still_borrowed_open(text, sequence) } {
+    // SAFETY: 開いているクリップボードの文字を見るだけである。
+    if unsafe { still_borrowed_open(text) } {
         // SAFETY: 開いているクリップボードに、保存した中身を戻す。
         unsafe { restore_open(saved, excluded) };
     } else {
@@ -330,14 +334,11 @@ fn restore_if_still(text: &[u8], sequence: u32, saved: &Saved, excluded: &[(u32,
 }
 
 /// クリップボードの文字が、まだ借りている間の文字か。形式の列挙で変換形式が付くことがあるため、
-/// 番号ではなく文字そのものを比べ、あわせて世代番号（`sequence`。0 は取れなかった）も比べる。
+/// 番号ではなく文字そのものを比べる（世代番号は、変換形式が追加されるだけでも増えるため、判定には使わない）。
 ///
 /// # Safety
 /// 呼び出し側はクリップボードを開いておくこと。
-unsafe fn still_borrowed_open(text: &[u8], sequence: u32) -> bool {
-    if sequence != 0 && unsafe { GetClipboardSequenceNumber() } != sequence {
-        return false;
-    }
+unsafe fn still_borrowed_open(text: &[u8]) -> bool {
     // SAFETY: 開いているクリップボードから文字を得る。
     let Ok(handle) = (unsafe { GetClipboardData(u32::from(CF_UNICODETEXT.0)) }) else {
         return false;
