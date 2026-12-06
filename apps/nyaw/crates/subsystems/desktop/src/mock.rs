@@ -36,7 +36,7 @@ pub struct Controller {
 struct Text {
     asked: Mutex<Vec<Sender<Selection>>>,
     drag_image: Mutex<Option<Icon>>,
-    pasted: Mutex<Vec<(u32, String)>>,
+    typed: Mutex<Vec<(u32, String)>>,
 }
 
 impl crate::text::TextHost for Text {
@@ -48,8 +48,8 @@ impl crate::text::TextHost for Text {
         self.asked.lock().unwrap().push(reply);
     }
 
-    fn paste(&self, pid: u32, text: String) {
-        self.pasted.lock().unwrap().push((pid, text));
+    fn type_text(&self, pid: u32, text: String) {
+        self.typed.lock().unwrap().push((pid, text));
     }
 }
 
@@ -176,6 +176,16 @@ impl Controller {
         *self.text.drag_image.lock().unwrap() = image;
     }
     /// 届いた接点と、別の取得元の上へ操作した場合（[`Stream::drag_to`]）はその取得元の識別子。
+    /// 届いた、プロセスのウィンドウへのドロップ（[`Stream::drop_into`]）の（接点, プロセス）。
+    pub fn drops(&self) -> Vec<(u32, u32)> {
+        self.input
+            .try_iter()
+            .filter_map(|input| match input {
+                Input::DropInto(touch, pid) => Some((touch.id, pid)),
+                _ => None,
+            })
+            .collect()
+    }
     pub fn drags(&self) -> Vec<(Touch, Option<isize>)> {
         self.input
             .try_iter()
@@ -186,9 +196,9 @@ impl Controller {
             })
             .collect()
     }
-    /// 貼り付けた（[`Stream::paste_into`]）プロセスと文字。
-    pub fn pasted(&self) -> Vec<(u32, String)> {
-        std::mem::take(&mut *self.text.pasted.lock().unwrap())
+    /// 入力した（[`Stream::type_into`]）プロセスと文字。
+    pub fn typed(&self) -> Vec<(u32, String)> {
+        std::mem::take(&mut *self.text.typed.lock().unwrap())
     }
     /// フォーカス要求を受けた回数（[`Stream::focus`]）。
     pub fn focuses(&self) -> usize {

@@ -334,7 +334,7 @@ fn compositor_keymap(keyboard: SeatKeyboard) -> Result<String, String> {
 
 const SHIFT_L: u32 = 0xffe1;
 
-struct X11 {
+pub(super) struct X11 {
     conn: RustConnection,
     root: xproto::Window,
     min: u8,
@@ -349,7 +349,7 @@ struct X11 {
 }
 
 impl X11 {
-    fn new() -> Result<Self, String> {
+    pub(super) fn new() -> Result<Self, String> {
         let (conn, screen) = x11rb::connect(None).map_err(|e| e.to_string())?;
         let root = conn.setup().roots[screen].root;
         conn.xtest_get_version(2, 2)
@@ -481,7 +481,7 @@ impl X11 {
         Ok(keycode)
     }
 
-    fn send(&mut self, output: Output) -> io::Result<()> {
+    pub(super) fn send(&mut self, output: Output) -> io::Result<()> {
         match output {
             Output::Keys(keys) => {
                 for KeyEvent { code, down } in keys {

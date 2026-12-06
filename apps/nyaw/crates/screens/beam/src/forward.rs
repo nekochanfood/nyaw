@@ -1,6 +1,6 @@
 //! ドラッグの表示。GPUI のドラッグ中は空のコンテナで、GPUI がプレビューをマウス位置（= 中心）に重ねて描く。配信の
-//! ドラッグを面の外へ運んでいる間（`ui::PanelControl::forwarding`）は、指先に選択部分の複製を出す。ゲームへ送る文字を
-//! 持っていれば、指先を囲む円のグラデーションに、アイコン、見出し、文字を縦に並べる。中心はカーソルのために空ける。
+//! ドラッグを面の外へ運んでいる間（`ui::PanelControl::forwarding`）は、指先に選択部分の複製を出す。ゲームへ送るものを
+//! 持っていれば、指先を囲む円のグラデーションに、アイコン、見出し、文字（項目なら絵）を縦に並べる。中心はカーソルのために空ける。
 
 use std::sync::Arc;
 
@@ -24,6 +24,8 @@ const ICON_PX: f32 = 80.0;
 /// 持っている文字を表示する幅（px）と、表示する文字数の上限。
 const TEXT_WIDTH: f32 = 240.0;
 const TEXT_CHARS: usize = 40;
+/// 運んでいる項目の絵の高さの上限（px）。
+const ITEM_HEIGHT: f32 = 56.0;
 
 pub struct DragLayer {
     hand: Hand,
@@ -149,6 +151,16 @@ impl Render for DragLayer {
                 theme.on_accent,
             )
         };
+        let item = forwarding
+            .image
+            .as_ref()
+            .filter(|_| forwarding.text.is_none())
+            .and_then(|icon| {
+                let image = self.copy(icon)?;
+                let (w, h) = (icon.width as f32, icon.height as f32);
+                let fit = (TEXT_WIDTH / w).min(ITEM_HEIGHT / h).min(1.0);
+                Some(img(image).w(px(w * fit)).h(px(h * fit)))
+            });
         let half = px(DRAG_PX.1 as f32 / 2.0);
         let above = div()
             .h(half)
@@ -172,14 +184,17 @@ impl Render for DragLayer {
                     .whitespace_nowrap()
                     .child(i18n::t(cx, key)),
             )
-            .child(
-                div()
+            // 文字が無ければ、運んでいる項目の絵。
+            .child(match &forwarding.text {
+                Some(text) => div()
                     .w(px(TEXT_WIDTH))
                     .text_size(px(font_size::SM))
                     .text_center()
                     .line_clamp(2)
-                    .children(forwarding.text.as_ref().map(|text| snippet(text))),
-            );
+                    .child(snippet(text))
+                    .into_any_element(),
+                None => div().children(item).into_any_element(),
+            });
         div()
             .size_full()
             .relative()

@@ -140,6 +140,9 @@ pub struct Selection {
     pub text: Option<String>,
     /// 選択部分の見た目。取れなければ `None`（ホストの画面の配信では、OS の描くドラッグの絵が映像に入る）。
     pub image: Option<Icon>,
+    /// 文字の選択ではなく、ファイルや画像などの項目を運ぶ（Windows だけが分かる）。ゲームへは [`Stream::drop_into`]
+    /// で落とす。
+    pub item: bool,
 }
 
 /// アイコンの画像（RGBA、ストレートアルファ）。
@@ -753,6 +756,8 @@ enum Input {
     },
     /// 押したまま、別の取得元の上へ操作する（[`Stream::drag_to`]）。
     Over(Touch, Source),
+    /// 押したまま、プロセスのウィンドウへ運んで離す（[`Stream::drop_into`]）。
+    DropInto(Touch, u32),
     /// 取得元のウィンドウを前に出してフォーカスする（[`Stream::focus`]）。
     Focus,
     Minimize,
@@ -809,6 +814,11 @@ trait Session {
     }
     /// この取得元で押した接点を、取得元 `onto` の上の位置で動かす・離す。届けられない組み合わせでは何もしない。
     fn touch_over(&mut self, _touch: Touch, _onto: &Source) -> Result<(), Error> {
+        Ok(())
+    }
+    /// この取得元で押した接点を、プロセス `pid` のウィンドウの上へ運んで離す。項目を運べる（[`Selection::item`]）
+    /// バックエンドだけが実装する。
+    fn drop_into(&mut self, _touch: Touch, _pid: u32) -> Result<(), Error> {
         Ok(())
     }
     fn heartbeat(&mut self) -> Result<(), Error> {
@@ -874,6 +884,9 @@ impl<S: Session + ?Sized> Session for Box<S> {
     }
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
         (**self).touch_over(touch, onto)
+    }
+    fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
+        (**self).drop_into(touch, pid)
     }
     fn heartbeat(&mut self) -> Result<(), Error> {
         (**self).heartbeat()
@@ -1132,6 +1145,7 @@ impl Stream {
                                 Input::Button(touch, button) => session.button(touch, button)?,
                                 Input::Scroll { x, y, dx, dy } => session.scroll(x, y, dx, dy)?,
                                 Input::Over(touch, onto) => session.touch_over(touch, &onto)?,
+                                Input::DropInto(touch, pid) => session.drop_into(touch, pid)?,
                                 // 前に出せなくても配信は続ける（操作のときにもう一度前に出す）。
                                 Input::Focus => {
                                     let _ = session.focus();
@@ -1309,10 +1323,16 @@ impl Stream {
         }
     }
 
-    /// `text` をクリップボードに置き、プロセス `pid` のウィンドウを前に出して Ctrl+V を送る。待たない。クリップボードの
-    /// 前の中身は戻さない。
-    pub fn paste_into(&self, pid: u32, text: &str) {
-        self.text.paste(pid, text.to_owned());
+    /// この取得元で押した接点を、プロセス `pid` のウィンドウへ運んで離す。アプリが始めたドラッグ＆ドロップ（ファイル
+    /// など）が、そのウィンドウに落ちる。クリップボードは使わない。
+    pub fn drop_into(&self, touch: Touch, pid: u32) -> Result<(), Error> {
+        self.send(Input::DropInto(touch.validated()?, pid))
+    }
+
+    /// プロセス `pid` のウィンドウを前に出して、`text` を文字の入力として送る。待たない。クリップボードは使わない。
+    /// 改行は空白にする。
+    pub fn type_into(&self, pid: u32, text: &str) {
+        self.text.type_text(pid, text.to_owned());
     }
 
     /// 映しているウィンドウ（画面や特定できないものは `None`）。
@@ -1732,6 +1752,10 @@ mod tests {
                 self.called("touch_over");
                 Ok(())
             }
+            fn drop_into(&mut self, _: Touch, _: u32) -> Result<(), Error> {
+                self.called("drop_into");
+                Ok(())
+            }
             fn heartbeat(&mut self) -> Result<(), Error> {
                 self.called("heartbeat");
                 Ok(())
@@ -1786,6 +1810,7 @@ mod tests {
                 target: 1,
             };
             s.touch_over(touch, &onto).unwrap();
+            s.drop_into(touch, 1).unwrap();
             s.heartbeat().unwrap();
             s.focus().unwrap();
             s.minimize().unwrap();
@@ -1807,6 +1832,7 @@ mod tests {
                 "button",
                 "scroll",
                 "touch_over",
+                "drop_into",
                 "heartbeat",
                 "focus",
                 "minimize",

@@ -1284,7 +1284,7 @@ mod tests {
     fn text(text: &str) -> desktop::Selection {
         desktop::Selection {
             text: Some(text.into()),
-            image: None,
+            ..Default::default()
         }
     }
 
@@ -1292,13 +1292,13 @@ mod tests {
         kernel.forwarding(Hand::Right).map(|f| f.target)
     }
 
-    /// 選択した文字を何も無い所で離すと、取得元の操作を取り消してゲームへ貼り付ける。取得元の面へ戻って離すと、
+    /// 選択した文字を何も無い所で離すと、取得元の操作を取り消してゲームへ入力する。取得元の面へ戻って離すと、
     /// 操作がそのまま続く。
     #[test]
-    fn selected_text_released_off_the_panel_is_pasted_into_the_game() {
+    fn selected_text_released_off_the_panel_is_typed_into_the_game() {
         let (mut kernel, _, control) = setup();
         kernel.subsystems.backend.scene_app = Some(42);
-        for (release_at, pasted) in [(0.9, true), (0.2, false)] {
+        for (release_at, sent) in [(0.9, true), (0.2, false)] {
             drag_to(&mut kernel, 0.0, false);
             drag_to(&mut kernel, 0.0, true);
             control.touches();
@@ -1309,7 +1309,7 @@ mod tests {
             assert_eq!(phases(&control), [], "the drag stays where it was");
             assert_eq!(target(&kernel), Some(DropTarget::Game));
             drag_to(&mut kernel, release_at, true);
-            let expected = if pasted {
+            let expected = if sent {
                 DropTarget::Game
             } else {
                 DropTarget::Cancel
@@ -1318,21 +1318,21 @@ mod tests {
             control.touches();
             drag_to(&mut kernel, release_at, false);
             assert_eq!(target(&kernel), None);
-            if pasted {
+            if sent {
                 // 押した点へ戻してから取り消す。
                 assert_eq!(phases(&control), [TouchPhase::Move, TouchPhase::Cancel]);
-                assert_eq!(control.pasted(), [(42, "hello".to_owned())]);
+                assert_eq!(control.typed(), [(42, "hello".to_owned())]);
             } else {
                 assert_eq!(phases(&control), [TouchPhase::Up]);
-                assert_eq!(control.pasted(), []);
+                assert_eq!(control.typed(), []);
             }
             drag_to(&mut kernel, 0.9, false);
         }
     }
 
-    /// 読み終える前に離しても、選択があれば貼り付ける。
+    /// 読み終える前に離しても、選択があれば入力する。
     #[test]
-    fn releasing_before_the_selection_arrives_still_pastes() {
+    fn releasing_before_the_selection_arrives_still_types() {
         let (mut kernel, _, control) = setup();
         kernel.subsystems.backend.scene_app = Some(42);
         drag_to(&mut kernel, 0.0, true);
@@ -1343,7 +1343,7 @@ mod tests {
         control.answer_selection(&text("hello"));
         kernel.tick();
         assert_eq!(phases(&control), [TouchPhase::Move, TouchPhase::Cancel]);
-        assert_eq!(control.pasted(), [(42, "hello".to_owned())]);
+        assert_eq!(control.typed(), [(42, "hello".to_owned())]);
     }
 
     /// 送るものが無ければ、面の外へのドラッグはこれまでどおり取得元へ送る。ゲームが無ければ、選択部分の複製だけを出す。
@@ -1364,7 +1364,7 @@ mod tests {
             assert_eq!(target(&kernel), shown);
             drag_to(&mut kernel, 0.9, false);
             assert!(phases(&control).contains(&TouchPhase::Up));
-            assert_eq!(control.pasted(), []);
+            assert_eq!(control.typed(), []);
             drag_to(&mut kernel, 0.9, false);
         }
     }
@@ -1417,7 +1417,7 @@ mod tests {
             (at.x - 0.5).abs() < 0.01 && (at.y - 0.5).abs() < 0.01,
             "{at:?}"
         );
-        assert_eq!(control.pasted(), []);
+        assert_eq!(control.typed(), []);
         assert_eq!(target(&kernel), None);
     }
 
@@ -1435,6 +1435,26 @@ mod tests {
         assert_eq!(carried.target, DropTarget::Window);
         assert_eq!(carried.image.unwrap().width, 100);
         drag_to(&mut kernel, 0.9, false);
+        assert_eq!(target(&kernel), None);
+    }
+
+    /// 項目（ファイルなど）を何も無い所で離すと、ドラッグしたままゲームのウィンドウへ落とす。文字は入力しない。
+    #[test]
+    fn an_item_released_off_the_panel_is_dropped_into_the_game() {
+        let (mut kernel, _, control) = setup();
+        kernel.subsystems.backend.scene_app = Some(42);
+        drag_to(&mut kernel, 0.0, true);
+        control.answer_selection(&desktop::Selection {
+            item: true,
+            image: Some(popup(1, [0.0; 4]).image),
+            ..Default::default()
+        });
+        drag_to(&mut kernel, 0.1, true);
+        drag_to(&mut kernel, 0.9, true);
+        assert_eq!(target(&kernel), Some(DropTarget::Game));
+        drag_to(&mut kernel, 0.9, false);
+        assert_eq!(control.drops(), [(1, 42)]);
+        assert_eq!(control.typed(), []);
         assert_eq!(target(&kernel), None);
     }
 

@@ -1,4 +1,4 @@
-//! 選択している部分の読み取り（UI Automation と画面の写し取り）と、プロセスのウィンドウへの貼り付け。
+//! 選択している部分の読み取り（UI Automation と画面の写し取り）と、プロセスのウィンドウへの文字の入力。
 
 use std::{
     mem::size_of,
@@ -31,8 +31,9 @@ use crate::{Error, Icon, Selection, Source};
 
 /// 前面化を待つ時間。
 const FOREGROUND_WAIT: Duration = Duration::from_secs(1);
-/// キーを押している時間。ゲームはフレームごとに入力を調べるので、押してすぐ離すと見落とすことがある。
-const KEY_HOLD: Duration = Duration::from_millis(50);
+/// 一度に入力する文字数と、次を入力するまで待つ時間。一度に全部送ると、OS の入力の待ち行列があふれることがある。
+const CHUNK: usize = 32;
+const CHUNK_WAIT: Duration = Duration::from_millis(10);
 /// フォーカスのある要素から、文字を扱える親をさかのぼる回数の上限。
 const ANCESTORS: usize = 16;
 
@@ -67,10 +68,11 @@ pub(crate) fn selected(source: &Source, press: [f32; 2], max_chars: usize) -> Se
             text_selection(&uia, max_chars, at)
         });
         let (text, area) = found.unwrap_or_default();
-        let area = area.or_else(|| item_at(&uia, at));
+        let item = text.is_none().then(|| item_at(&uia, at)).flatten();
         Selection {
+            item: item.is_some(),
+            image: area.or(item).and_then(screen_image),
             text,
-            image: area.and_then(screen_image),
         }
     }
 }
@@ -228,12 +230,9 @@ fn screen_image(area: RECT) -> Option<Icon> {
     }
 }
 
-/// `text` をクリップボードに置き、プロセス `pid` のウィンドウを前に出して Ctrl+V を送る。前に出せなければ、ほかの
-/// アプリに貼り付けないよう、キーは送らない。
-pub(crate) fn paste(pid: u32, text: &str) -> Result<(), Error> {
-    arboard::Clipboard::new()
-        .and_then(|mut clipboard| clipboard.set_text(text))
-        .map_err(|e| Error(format!("clipboard: {e}")))?;
+/// プロセス `pid` のウィンドウを前に出して、`text` を文字の入力（`KEYEVENTF_UNICODE`）として送る。前に出せない
+/// か、途中でほかのウィンドウが前に出たら、ほかのアプリに入力しないようにやめる。
+pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     let window = main_window(pid).ok_or_else(|| Error("the game has no window".into()))?;
     super::bring_to_front(window);
     let since = Instant::now();
@@ -244,43 +243,39 @@ pub(crate) fn paste(pid: u32, text: &str) -> Result<(), Error> {
         }
         thread::sleep(Duration::from_millis(10));
     }
-    send(&[(VK_CONTROL, false), (VK_V, false)])?;
-    thread::sleep(KEY_HOLD);
-    send(&[(VK_V, true), (VK_CONTROL, true)])
-}
-
-/// キーを送る（`(キー, 離す)`）。ゲームはスキャンコードを読むことがあるので、あわせて渡す。
-fn send(keys: &[(VIRTUAL_KEY, bool)]) -> Result<(), Error> {
-    let inputs: Vec<INPUT> = keys
-        .iter()
-        .map(|&(vk, up)| INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: vk,
-                    // SAFETY: 現在の配列で仮想キーを引くだけ。
-                    wScan: unsafe { MapVirtualKeyW(u32::from(vk.0), MAPVK_VK_TO_VSC) } as u16,
-                    dwFlags: if up {
-                        KEYEVENTF_KEYUP
-                    } else {
-                        KEYBD_EVENT_FLAGS(0)
+    for chunk in text.chars().collect::<Vec<_>>().chunks(CHUNK) {
+        // SAFETY: 状態を調べるだけ。
+        if unsafe { GetForegroundWindow() } != window {
+            return Err(Error("the game window lost the focus".into()));
+        }
+        let inputs: Vec<INPUT> = String::from_iter(chunk)
+            .encode_utf16()
+            .flat_map(|unit| {
+                [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|up| INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wScan: unit,
+                            dwFlags: KEYEVENTF_UNICODE | up,
+                            ..Default::default()
+                        },
                     },
-                    ..Default::default()
-                },
-            },
-        })
-        .collect();
-    // SAFETY: INPUT の配列と、その正しい構造体の大きさを渡す。
-    if unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) } as usize != inputs.len() {
-        return Err(Error(
-            "SendInput failed (the game may have a higher integrity level)".into(),
-        ));
+                })
+            })
+            .collect();
+        // SAFETY: INPUT の配列と、その正しい構造体の大きさを渡す。
+        if unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) } as usize != inputs.len() {
+            return Err(Error(
+                "SendInput failed (the game may have a higher integrity level)".into(),
+            ));
+        }
+        thread::sleep(CHUNK_WAIT);
     }
     Ok(())
 }
 
 /// プロセス `pid` の、画面に出ている持ち主の無いウィンドウのうち、最も大きいもの。
-fn main_window(pid: u32) -> Option<HWND> {
+pub(super) fn main_window(pid: u32) -> Option<HWND> {
     struct Search {
         pid: u32,
         best: Option<(i64, HWND)>,

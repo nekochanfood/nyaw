@@ -1,4 +1,4 @@
-//! 選択した文字の読み取り（primary selection）と、プロセスのウィンドウへの貼り付け（X11。SteamVR のゲームは、
+//! 選択した文字の読み取り（primary selection）と、プロセスのウィンドウへの文字の入力（X11。SteamVR のゲームは、
 //! Wayland のセッションでも Xwayland のウィンドウを持つ）。
 
 use std::{
@@ -8,27 +8,24 @@ use std::{
 };
 
 use arboard::{Clipboard, GetExtLinux, LinuxClipboardKind};
+use os::keyboard::Output;
 use x11rb::{
     connection::Connection,
-    protocol::{
-        xproto::{
-            AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, InputFocus,
-            KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MapState, Window,
-        },
-        xtest::ConnectionExt as _,
+    protocol::xproto::{
+        AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, InputFocus, MapState, Window,
     },
     rust_connection::RustConnection,
-    wrapper::ConnectionExt as _,
 };
 
+use super::keyboard::X11;
 use crate::{Error, Icon, Selection, Source, SourceKind};
 
 /// 前面化を待つ時間。
 const FOREGROUND_WAIT: Duration = Duration::from_secs(1);
-/// キーを押している時間。ゲームはフレームごとに入力を調べるので、押してすぐ離すと見落とすことがある。
-const KEY_HOLD: Duration = Duration::from_millis(50);
-const XK_CONTROL_L: u32 = 0xffe3;
-const XK_V: u32 = 0x76;
+/// 次の文字を入力するまで待つ時間。
+// ponytail: 配列に無い文字は空きのキーコードに割り当てて送り、尽きたら使い回す。アプリが配列を読む前に使い回さない
+// よう間隔を空ける。文字化けするなら延ばす。CapsLock が入っていると、英字の大小が逆になる。
+const CHAR_WAIT: Duration = Duration::from_millis(5);
 
 /// 選択している文字。nyaw の中のコンポジタのウィンドウは、そのウィンドウの選択を読み、ホストの画面は画面の選択を
 /// 読む。押した所が選択の中かは分からず、ホストの選択はアプリが解除しても残ることがある。
@@ -40,7 +37,10 @@ pub(crate) fn selected(source: &Source) -> Selection {
             .ok()
             .and_then(|mut c| c.get().clipboard(LinuxClipboardKind::Primary).text().ok())
     };
-    Selection { text, image: None }
+    Selection {
+        text,
+        ..Selection::default()
+    }
 }
 
 /// nyaw の中のコンポジタで、ドラッグ中のアプリが指先に出している絵。
@@ -52,40 +52,33 @@ pub(crate) fn drag_image() -> Option<Icon> {
     })
 }
 
-/// X11 のクリップボードは、置いたプロセスが貼り付けに応答するので、置いた後も保持する。
-static CLIPBOARD: Mutex<Option<Clipboard>> = Mutex::new(None);
+/// XTest の送信先。文字を割り当てたキーはアプリが後から読むので、入力した後も割り当てを残す。
+static KEYBOARD: Mutex<Option<X11>> = Mutex::new(None);
 
-/// `text` をクリップボードに置き、プロセス `pid` のウィンドウを前に出して Ctrl+V を送る。ウィンドウが見つからない
-/// か前に出せなければ、ほかのアプリに貼り付けないよう、キーは送らない。
-pub(crate) fn paste(pid: u32, text: &str) -> Result<(), Error> {
-    {
-        let mut clipboard = CLIPBOARD.lock().unwrap();
-        let error = |e: arboard::Error| Error(format!("clipboard: {e}"));
-        if clipboard.is_none() {
-            *clipboard = Some(Clipboard::new().map_err(error)?);
-        }
-        if let Some(clipboard) = clipboard.as_mut() {
-            clipboard.set_text(text).map_err(error)?;
-        }
-    }
+/// プロセス `pid` のウィンドウを前に出して、`text` を入力する。ウィンドウが見つからないか前に出せない、または途中で
+/// フォーカスが移ったら、ほかのアプリに入力しないようにやめる。
+pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     let (conn, screen) = x11rb::connect(None)?;
     let root = conn.setup().roots[screen].root;
     let window =
         window_of(&conn, root, pid)?.ok_or_else(|| Error("the game has no X11 window".into()))?;
     activate(&conn, root, window)?;
-    let control = keycode(&conn, XK_CONTROL_L)?;
-    let v = keycode(&conn, XK_V)?;
-    let key = |kind, code| -> Result<(), Error> {
-        conn.xtest_fake_input(kind, code, x11rb::CURRENT_TIME, root, 0, 0, 0)?;
-        conn.flush()?;
-        Ok(())
+    let mut keyboard = KEYBOARD.lock().unwrap();
+    if keyboard.is_none() {
+        *keyboard = Some(X11::new().map_err(Error)?);
+    }
+    let Some(keyboard) = keyboard.as_mut() else {
+        return Ok(());
     };
-    key(KEY_PRESS_EVENT, control)?;
-    key(KEY_PRESS_EVENT, v)?;
-    thread::sleep(KEY_HOLD);
-    key(KEY_RELEASE_EVENT, v)?;
-    key(KEY_RELEASE_EVENT, control)?;
-    conn.sync()?;
+    for c in text.chars() {
+        if !focused(&conn, root, window)? {
+            return Err(Error("the game window lost the focus".into()));
+        }
+        keyboard
+            .send(Output::Text(c.into()))
+            .map_err(|e| Error(format!("XTest: {e}")))?;
+        thread::sleep(CHAR_WAIT);
+    }
     Ok(())
 }
 
@@ -153,31 +146,23 @@ fn activate(conn: &RustConnection, root: Window, window: Window) -> Result<(), E
     conn.set_input_focus(InputFocus::PARENT, window, x11rb::CURRENT_TIME)?;
     conn.flush()?;
     let since = Instant::now();
-    loop {
-        let focused = conn.get_input_focus()?.reply()?.focus;
-        let named = conn
-            .get_property(false, root, active, AtomEnum::WINDOW, 0, 1)?
-            .reply()?
-            .value32()
-            .and_then(|mut v| v.next());
-        if focused == window || named == Some(window) {
-            return Ok(());
-        }
+    while !focused(conn, root, window)? {
         if since.elapsed() > FOREGROUND_WAIT {
             return Err(Error("the game window did not get the focus".into()));
         }
         thread::sleep(Duration::from_millis(10));
     }
+    Ok(())
 }
 
-/// `keysym` を出すキー。
-fn keycode(conn: &RustConnection, keysym: u32) -> Result<u8, Error> {
-    let (min, max) = (conn.setup().min_keycode, conn.setup().max_keycode);
-    let mapping = conn.get_keyboard_mapping(min, max - min + 1)?.reply()?;
-    mapping
-        .keysyms
-        .chunks(usize::from(mapping.keysyms_per_keycode).max(1))
-        .position(|syms| syms.first() == Some(&keysym))
-        .map(|i| min + i as u8)
-        .ok_or_else(|| Error(format!("no key for keysym {keysym:#x}")))
+/// `window` が入力を受ける状態か。
+fn focused(conn: &RustConnection, root: Window, window: Window) -> Result<bool, Error> {
+    let active = atom(conn, "_NET_ACTIVE_WINDOW")?;
+    let focus = conn.get_input_focus()?.reply()?.focus;
+    let named = conn
+        .get_property(false, root, active, AtomEnum::WINDOW, 0, 1)?
+        .reply()?
+        .value32()
+        .and_then(|mut v| v.next());
+    Ok(focus == window || named == Some(window))
 }

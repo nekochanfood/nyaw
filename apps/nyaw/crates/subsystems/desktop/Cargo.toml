@@ -16,6 +16,8 @@ logger.workspace = true
 # Linux の取り込みと入力注入。表示サーバーごとに X11（XSHM / XTest）、wlroots（wlr-screencopy / 仮想ポインタ）、
 # その他の Wayland（xdg-desktop-portal の ScreenCast・RemoteDesktop と PipeWire）を使い分ける（src/linux/）。
 [target.'cfg(target_os = "linux")'.dependencies]
+# ホストの画面で選択されている文字（primary selection）の読み取り（src/linux/text.rs）。
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 x11rb = { version = "0.13", features = ["shm", "randr", "xfixes", "xtest", "damage"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "unstable", "staging"] }
@@ -38,18 +40,16 @@ compositor.workspace = true
 # アプリのアイコン（アイコンテーマと .desktop が指す PNG）の読み込み（src/linux/apps.rs）。
 image = { version = "0.25", default-features = false, features = ["png"] }
 
-[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
-# 選択した文字をゲームへ貼り付けるクリップボードと、Linux のホストの画面の選択（primary selection）の読み取り（src/text.rs）。
-arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
-
 [target.'cfg(windows)'.dependencies]
+# `#[implement]`（src/windows/drop.rs）が直接のクレートを必要とする（windows と同じ版）。
+windows-core = "0.61"
 windows = { version = "0.61.3", features = [
     # 取得元で選択されている文字の読み取り（UI Automation）
     "Win32_UI_Accessibility",
     "Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Devices_Display",
     "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi",
-    "Win32_System_Com", "Win32_System_Ole", "Win32_System_Performance", "Win32_System_Threading", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
+    "Win32_System_Com", "Win32_System_Ole", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemServices", "Win32_System_Performance", "Win32_System_Threading", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
     "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
     "Win32_UI_HiDpi",
     # インストール済みアプリ（shell:AppsFolder）の名前・ID・実行ファイル・アイコンの取得に使用
@@ -58,9 +58,10 @@ windows = { version = "0.61.3", features = [
     "Win32_System_Registry",
 ] }
 
-# 実機テスト（tests/windows_drag.rs）が RichEdit を読み込む。
+# 実機テスト（tests/windows_drag.rs）が RichEdit を読み込み、仮想ファイルのテスト（src/windows/drop.rs）がシェルの
+# データオブジェクトを作る。
 [target.'cfg(windows)'.dev-dependencies]
-windows = { version = "0.61.3", features = ["Win32_System_LibraryLoader"] }
+windows = { version = "0.61.3", features = ["Win32_System_LibraryLoader", "Win32_UI_Shell_Common"] }
 
 # wlroots の取り込みと入力注入を、テスト内の最小限のコンポジタ（tests/wlr_protocol.rs）で検証する。
 [target.'cfg(target_os = "linux")'.dev-dependencies]

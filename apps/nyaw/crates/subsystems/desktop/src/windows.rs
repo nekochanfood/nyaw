@@ -1,3 +1,4 @@
+mod drop;
 pub(super) mod text;
 
 use super::{
@@ -663,6 +664,8 @@ pub(super) struct Capture {
     mouse: MouseDevice,
     /// 押したまま別の取得元の上へ操作した（戻ったら、このウィンドウを前に出し直す）。
     away: bool,
+    /// 最後に押した位置（[`Capture::drop_into`] をやめるときに戻る）。
+    pressed_at: POINT,
     /// 最後に取得したカーソルのハンドルと画像（同一ハンドルであれば再取得を省略する）。
     cursor: Option<(isize, Option<Arc<Cursor>>)>,
     /// 取得元の手前に出ているメニュー（手前から順）。押した所がメニューなら、取得元でなくても入力を送る。
@@ -760,6 +763,7 @@ impl Capture {
             source,
             mouse: MouseDevice::default(),
             away: false,
+            pressed_at: POINT::default(),
             cursor: None,
             menus: Vec::new(),
             _apartment: apartment,
@@ -991,6 +995,23 @@ impl Drop for Grab {
     }
 }
 
+impl Capture {
+    /// 押したままのマウスを `at` へ運んで離す。ドロップ先がドラッグの通知を受けてから離す。
+    fn release_at(&mut self, touch: Touch, at: POINT) -> Result<(), Error> {
+        self.away = true;
+        for dx in [0, 1] {
+            let at = POINT {
+                x: at.x + dx,
+                y: at.y,
+            };
+            self.mouse
+                .send(touch.id, TouchPhase::Move, at, Button::Left)?;
+            std::thread::sleep(DRAG_OVER_WAIT);
+        }
+        self.mouse.send(touch.id, TouchPhase::Up, at, Button::Left)
+    }
+}
+
 impl Session for Capture {
     fn focus(&mut self) -> Result<(), Error> {
         self.bring_to_front();
@@ -1135,6 +1156,9 @@ impl Session for Capture {
         } else {
             normalized_point(self.bounds()?, touch.x, touch.y)
         };
+        if touch.phase == TouchPhase::Down {
+            self.pressed_at = point;
+        }
         self.mouse.send(touch.id, touch.phase, point, button)
     }
 
@@ -1154,6 +1178,50 @@ impl Session for Capture {
         }
         self.away = true;
         self.mouse.send(touch.id, touch.phase, point, Button::Left)
+    }
+
+    /// `WM_DROPFILES` で受け取るウィンドウには、受け取り用のウィンドウで離してから、ファイルのパスを送る。
+    /// ほかのウィンドウには、実際のマウスを中央へ運んで離すので、アプリが始めた OS のドラッグ＆ドロップがそのまま
+    /// 落ちる。ドラッグが取り消されないように、フォーカスは移さない。ウィンドウを前に出せなければ、押した位置へ
+    /// 戻して離す（ほかのアプリに落とさない）。
+    fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
+        let target = text::main_window(pid);
+        if let Some(window) = target.filter(|&w| drop::accepts_files(w)) {
+            let catcher = drop::Catcher::open(self.pressed_at);
+            let at = catcher.as_ref().map_or(self.pressed_at, |c| c.point);
+            self.release_at(touch, at)?;
+            let files = catcher.map(|c| c.files()).unwrap_or_default();
+            if files.is_empty() {
+                logger::warn!("the dragged item has no file to hand over", pid = pid);
+                return Ok(());
+            }
+            return drop::post(window, &files);
+        }
+        let point = target.and_then(|window| {
+            // SAFETY: 最小化していれば、フォーカスを移さずに戻す。
+            if unsafe { IsIconic(window) }.as_bool() {
+                let _ = unsafe { ShowWindowAsync(window, SW_SHOWNOACTIVATE) };
+            }
+            raise(window);
+            let mut rect = RECT::default();
+            // SAFETY: 出力先は呼び出しの間有効。
+            unsafe { GetWindowRect(window, &mut rect) }.ok()?;
+            let point = normalized_point(rect, 0.5, 0.5);
+            let deadline = Instant::now() + DROP_WAIT;
+            // SAFETY: 点の下のウィンドウを調べるだけ。
+            while unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) } != window {
+                if Instant::now() >= deadline {
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Some(point)
+        });
+        self.release_at(touch, point.unwrap_or(self.pressed_at))?;
+        if point.is_none() {
+            logger::warn!("cannot drop onto the game window", pid = pid);
+        }
+        Ok(())
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
@@ -1336,6 +1404,10 @@ impl Drop for MouseDevice {
         }
     }
 }
+
+/// ドロップ先のウィンドウが前に出るのを待つ時間と、ドラッグの通知が届くのを待つ時間。
+const DROP_WAIT: Duration = Duration::from_secs(1);
+const DRAG_OVER_WAIT: Duration = Duration::from_millis(100);
 
 /// 取得元の、仮想デスクトップ上の範囲。
 fn bounds_of(source: &Source) -> Result<RECT, Error> {
