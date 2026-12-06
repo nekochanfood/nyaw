@@ -99,24 +99,16 @@ fn drop_point_in(clients: &Value, pid: u32) -> Option<(i32, i32)> {
         .max_by_key(|(_, _, area)| *area)?;
     let (x, y, w, h) = target.1;
     let center = (x + w / 2, y + h / 2);
-    // 浮動のウィンドウが通常より上。その中では最近フォーカスされたものが上にある。
-    // focusHistoryID は小さいほど新しい (0 が直近)。履歴に無い -1 は一番古いものとして扱う。
-    let rank = |window: &Value| {
-        let history = window["focusHistoryID"].as_i64().unwrap_or(-1);
-        (
-            window["floating"] == true,
-            std::cmp::Reverse(if history < 0 { i64::MAX } else { history }),
-        )
-    };
-    let top = wins
-        .iter()
-        .filter(|window| {
-            rect_of(window).is_some_and(|(wx, wy, ww, wh)| {
+    // 中心を含む別の可視ウィンドウがあるときは落とさない。重なり順は API からは分からず、
+    // focusHistoryID はフォーカス履歴であって重なり順ではない (alterZOrder で履歴と無関係に変わる) ため、
+    // 履歴から推測せず、重なりがあること自体で中止する。
+    let covered = wins.iter().any(|window| {
+        window["pid"] != pid
+            && rect_of(window).is_some_and(|(wx, wy, ww, wh)| {
                 center.0 >= wx && center.0 < wx + ww && center.1 >= wy && center.1 < wy + wh
             })
-        })
-        .max_by_key(|window| rank(window))?;
-    (top["pid"] == pid).then_some((center.0 as i32, center.1 as i32))
+    });
+    (!covered).then_some((center.0 as i32, center.1 as i32))
 }
 
 /// プロセス `pid` のウィンドウにフォーカスを移す。
@@ -174,17 +166,15 @@ mod tests {
             {"pid": 8, "mapped": true, "floating": true, "focusHistoryID": 2, "at": [0, 0], "size": [100, 100]}
         ));
         assert_eq!(drop_point_in(&clear, 7), Some((400, 300)));
-        // 浮動同士では、直近にフォーカスされた方 (ID が小さい方) が上にある。
+        // 浮動同士で重なるときは、フォーカス履歴によらず落とさない (重なり順は履歴から決められない)。
         let both_floating = |target_history: i64, other_history: i64| {
             serde_json::json!([
                 {"pid": 7, "mapped": true, "floating": true, "focusHistoryID": target_history, "at": [300, 200], "size": [400, 400]},
                 {"pid": 8, "mapped": true, "floating": true, "focusHistoryID": other_history, "at": [300, 200], "size": [400, 400]},
             ])
         };
-        // 対象より新しい別の浮動ウィンドウが覆うときは落とさない。
         assert_eq!(drop_point_in(&both_floating(1, 0), 7), None);
-        // 対象が一番新しいときは、その中心へ落とせる。
-        assert_eq!(drop_point_in(&both_floating(0, 1), 7), Some((500, 400)));
+        assert_eq!(drop_point_in(&both_floating(0, 1), 7), None);
     }
 
     #[test]
