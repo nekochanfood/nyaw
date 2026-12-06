@@ -1038,6 +1038,7 @@ name = "compositor"
 version = "2026.0.5-dev.0"
 dependencies = [
  "arboard",
+ "libc",
  "logger",
  "os",
  "rustix",

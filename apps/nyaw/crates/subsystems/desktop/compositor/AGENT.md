@@ -70,10 +70,24 @@ Linux で起動するアプリは、nyaw の中で動く Wayland コンポジタ
 - **OS キーボード**: コンポジタのウィンドウにフォーカスがある間は、そのウィンドウを OS キーボードの入力先（`Settings::foreground`）として報告し、キーを seat のキーボードへ送る。配列は OS キーボードとして報告する配列（`Host::system_layout`）で作る。ホストの画面の配信を押すと、フォーカスを外してキーをホストへ戻す。キーの宛先がコンポジタのウィンドウかホストかの調停は、`desktop` の `src/linux/focus.rs` にだけ置く。ポインタを送る共通の処理（`Pointer`）が呼ぶので、取り込みの方式（X11、wlroots、portal）は意識しない。
 - **文字列の送り方**: IME が受け持っている文字入力欄（text-input-v3）があれば、確定した文字列として送る。ただし IME が変換中の文字列を出している間は、IME より先にアプリへ届いて順が入れ替わらないよう、キーで送って IME に順に処理させる。無ければキーで送る。今の配列にある文字はそのキーと段で送り、無い文字は配列の文字の無いキー（X11 で使えるキーコード 255 まで）に足してから送る（`os::keyboard::xkb::extend_keymap`）。足した文字は配列に残し、次からは同じキーで送る。送った直後に配列を戻すと、X11 のアプリは Xwayland から配列を後で読み直すので、戻した後の配列でキーを読んで別の文字にしてしまう。空いたキーが足りないときは、足した文字を入れ替える。
 - **IME**: text-input-v3（アプリ）と input-method-v2・仮想キーボード（IME）を、smithay で中継する。コンポジタが始まるとき、ホストの D-Bus で fcitx5 が動いていれば、`OpenWaylandConnectionSocket` で接続を渡してコンポジタの IME にし、xwayland-satellite の X ディスプレイにも `OpenX11Connection` で XIM を開かせる。fcitx5 の XIM の名前は fcitx5 の `XMODIFIERS` に合わせて変わる（GNOME では `ibus`）ので、その X ディスプレイの `XIM_SERVERS` から読む。fcitx5 をつないだら、起動するアプリには `QT_IM_MODULE=wayland` と、読んだ名前の `XMODIFIERS` を渡し、ホストから引き継いだ `GTK_IM_MODULE` は消す（ホストの IME へ D-Bus で直接つなぐと、変換候補の窓がホストの画面に出る）。GTK には IM モジュールを指定しない。GTK は、指定が無ければ Wayland では text-input-v3 のモジュールを選ぶ。`GTK_IM_MODULE=wayland` を渡すと、GTK 3 は X11 で動くアプリ（CEF を使う Spotify）にも Wayland のモジュールを読み込み、右クリックのメニューなどで IM を使った時点で、Wayland の接続が無いまま初期化して落ちる（利用者の環境で、Spotify が度々落ちていた原因）。ibus は input-method-v2 に対応していないので、つながない。input-method と仮想キーボードはキーを読み書きできるので、nyaw がつないだ接続（`embedded_input_method`）にだけ見せる。変換候補の窓（input popup）は、文字のカーソルの真下に置き、フォーカスのあるウィンドウのメニュー（`Popup`）として渡す。IME の確定（commit）は自前で扱い、アプリに今の serial の done を送る。smithay は IME の serial がずれると done(0) を送るが、foot などはそれを古い状態とみなして確定した文字列を捨てる（韓国語では、前の音節が消えていた）。
-- **クリップボード**: ホストの表示サーバーがあれば、テキストをホストのクリップボード（arboard。X11 と data-control のある Wayland）と結ぶ（`src/clipboard.rs`）。アプリがコピーすると、選択が切り替わった後に中身を読んでホストに置き、コンポジタの選択をホストの代わりの選択に替える。アプリが貼り付けると、そのときのホストのテキストを別のスレッドで読んで渡す。テキストの無いコピー（画像など）はホストへ渡さず、nyaw の中のアプリの間でだけ貼り付けられる。Wayland では、キーボードのフォーカスのあるアプリだけが選択を読み書きできる（X11 のアプリは xwayland-satellite のウィンドウにフォーカスがあるとき）。
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1aac05b105ab7a3f11483a09bbd009f2cb82406b0f5a637ad8c6c94cd798e105 -->
+
+- **クリップボード**: ホストの表示サーバーがあれば、テキストをホストのクリップボード（arboard。X11 と data-control のある Wayland）と結ぶ（`src/clipboard.rs`）。アプリがコピーすると、選択が切り替わった後に中身を読んでホストに置き、書き込みに成功した場合に限ってコンポジタの選択をホストの代わりの選択に替える。アプリが貼り付けると、そのときのホストのテキストを別のスレッドで読んで渡す。テキストの無いコピー（画像など）はホストへ渡さず、nyaw の中のアプリの間でだけ貼り付けられる。Wayland では、キーボードのフォーカスのあるアプリだけが選択を読み書きできる（X11 のアプリは xwayland-satellite のウィンドウにフォーカスがあるとき）。
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 - **選択した文字（primary selection）**: アプリが選択した文字を `primary_selection(window)` で読める。選択したクライアントがそのウィンドウのクライアントでなければ返さない。
 - **ドラッグ＆ドロップ**: 押したまま別のウィンドウへポインタを送れば（`Capture::motion` の `window`）、Wayland のドラッグ＆ドロップがウィンドウをまたいで行われる。アプリがドラッグ中に出すアイコンのサーフェスは、配信の映像に入らないので、`drag_icon` で画像を返す。
-- **X11 のアプリ**: `xwayland-satellite` が導入されていれば、コンポジタのクライアントとして始め、X のソケットができるのを待ってから、起動するアプリの `DISPLAY` に渡す。無ければ `DISPLAY` を外す（ホストの X に出さない）。xwayland-satellite が wp_viewporter を必要とするため、これも提供する（画像を重ねるときに viewport は反映しない）。
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ddcefbbebb47362433ec45b8f200a8160820aa4a9b0aae52eeb92d016fd79da7 -->
+
+- **X11 のアプリ**: `xwayland-satellite` が導入されていれば、コンポジタのクライアントとして始め、X のソケットができるのを待ってから、起動するアプリの `DISPLAY` に渡す。無ければ `DISPLAY` を外す（ホストの X に出さない）。xwayland-satellite が wp_viewporter を必要とするため、これも提供する（画像の切り抜きと拡縮を合成に反映する）。
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **DMA-BUF**: Vulkan で描くアプリ（Blender）が起動できるように、linux-dmabuf を公開する。画像は、描画先を持たない GLES のレンダラー（EGL のデバイス）に取り込み、GPU でホストのメモリへ読み戻してから重ねる。専用 GPU のメモリを CPU から直接読むと、NVIDIA では 1920x1080 の 1 フレームに約 350 ms かかり、コンポジタのスレッドが止まるためである。GPU で読み戻せない場合に限り、mmap して CPU で読む。
 - **複数のウィンドウ**: nyaw の中で動いているアプリをもう一度起動すると、アプリが新しいウィンドウを開き、それも取得元の一覧に出る（Firefox と Chromium で確認した）。上位層は新しいウィンドウを新しいパネルで開く（[`../../dashboard/AGENT.md`](../../../screens/dashboard/AGENT.md)）。同じアプリがデスクトップで動いていると、新しいウィンドウはデスクトップ側に開くことがある。
 
