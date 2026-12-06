@@ -4,6 +4,8 @@
 
 表示サーバーが書き込んだ画像を、CPU で並べ替えずに GPU へ取り込むための型を定義する。画面を取り込む [`desktop`](../../subsystems/desktop/AGENT.md) が作り、VR ランタイムへ送る [`vr`](../../subsystems/vr/AGENT.md) が読み出す。両者の一方が他方に依存しないよう、依存を持たないクレートに分ける。
 
+層 0 のクレートの中で OS 限定の型を持つのはこのクレートだけである。`Memory::DmaBuf` は Linux の DMA-BUF を表し、`#[cfg(target_os = "linux")]` で切り替える。共有する型に fd を含める必要があるため、基盤層の例外とする。
+
 ## 主な公開 API
 
 ```rust
