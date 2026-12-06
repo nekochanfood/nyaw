@@ -5,11 +5,12 @@
 
 use std::process::ExitCode;
 
+use appinfo::AppInfo;
 use kernel::{Kernel, config::Config, subsystems::os};
 use logger::{Level, Logger, StderrSink};
 
 /// アプリの識別情報。保存先やランタイムへの登録に使うため、自分のアプリの値に置き換える。
-const APP: os::AppInfo = os::AppInfo {
+const APP: AppInfo = AppInfo {
     name: "starter",
     id: "starter",
     key: "example.starter",

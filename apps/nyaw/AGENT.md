@@ -27,6 +27,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 |---|---|---|
 | 0 | [`crates/foundation/logger`](crates/foundation/logger/AGENT.md) | logfmt 形式に対応した横断的構造化ロガー。 |
 | 0 | [`crates/foundation/animation`](crates/foundation/animation/AGENT.md) | アニメーション計算と遷移状態の管理。GPUI や UI 部品には依存しない。 |
+| 0 | [`crates/foundation/appinfo`](crates/foundation/appinfo/AGENT.md) | アプリの識別情報の定義（名前、識別子、登録キー、バージョン、取得元）。保持は `os` が行う。 |
 | 0 | [`crates/foundation/lottie`](crates/foundation/lottie/AGENT.md) | Lottie の再生（指定フレームの描画、押した位置の部品の判定、区間の名前）。GPUI には依存しない。 |
 | 0 | [`crates/foundation/languages`](crates/foundation/languages/AGENT.md) | 対応する言語（コードと自称名）。一覧はルートの `locales/languages.json` から生成する。 |
 | 0 | `crates/foundation/metrics` | オーバーレイ層とデザイン層が共有するパネルの寸法。 |
