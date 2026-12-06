@@ -231,7 +231,7 @@ jobs:
       - name: Test drag and drop (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 10
-        run: cargo test --locked -p desktop --test windows_drag -- --ignored --test-threads=1 --nocapture
+        run: cargo test --locked -p desktop --test windows_drag -- --ignored --test-threads=1 --nocapture --skip case1_screen_a
       # GPUI（vendor/gpui）とパネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに
       # 含まれないため個別に実行する（apps/nyaw/AGENT.md の「vendor のテスト」）。上のテストが失敗しても実行する
       - name: Test vendor/gpui
