@@ -16,6 +16,15 @@ pub fn compile(keymap: &str) -> Option<xkbcommon::xkb::Keymap> {
     )
 }
 
+/// 標準の US 配列の文字列。コンポジタの配列に `Ctrl` や `v` が無いときに一時的に上げる用
+/// （キーが数個だけの配列では、GTK の入力欄が `Ctrl+V` の割り当てに気付けないことがある）。
+pub fn us_keymap() -> Option<String> {
+    use xkbcommon::xkb;
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let keymap = xkb::Keymap::new_from_names(&context, "evdev", "pc105", "us", "", None, 0)?;
+    Some(keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1))
+}
+
 /// 文字の keysym（X11 の `keysymdef.h`）。Latin-1 はそのままの値、それ以外は Unicode の keysym。
 pub fn keysym(c: char) -> u32 {
     match c as u32 {
@@ -173,6 +182,17 @@ mod tests {
         assert_eq!(shifted, [(42, true), (30, true), (30, false), (42, false)]);
         let altgr: Vec<_> = level_tap(2, 3).iter().map(|k| k.code).collect();
         assert_eq!(altgr, [42, 100, 2, 2, 100, 42]);
+    }
+
+    #[test]
+    fn the_us_keymap_has_ctrl_and_v_at_the_standard_positions() {
+        let Some(us) = us_keymap() else {
+            eprintln!("skip: no XKB data");
+            return;
+        };
+        let layout = Layout::parse(&us).unwrap();
+        assert_eq!(layout.find(0xffe3), Some((29, 0)));
+        assert_eq!(layout.find(u32::from('v')), Some((47, 0)));
     }
 
     #[test]
