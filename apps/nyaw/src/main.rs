@@ -34,7 +34,7 @@ fn main() -> ExitCode {
     }
     // ランタイムはコマンドラインでのみ指定する（novr は明示的な指定を必要とするため、設定ファイルには置かない）。
     let requested = args.runtime;
-    kernel::vr::set_openxr_standalone(args.openxr_standalone);
+    kernel::vr::set_openxr_mode(args.openxr_mode.unwrap_or_default());
     // novr はテスト用。リリースビルドでは VR ランタイムが見つからなくても自動的に novr へフォールバックせず、明示的な指定を必要とする。
     let Ok(kernel) = Kernel::boot(requested.as_deref(), config, cfg!(debug_assertions)) else {
         // コンソール非接続時にもユーザーへ通知するためダイアログを使用する。回避策は表示しない（novr を一般ユーザーに案内しない）。
@@ -115,8 +115,8 @@ fn steamvr_autostart(mut kernel: Kernel, on: bool) -> ExitCode {
 struct Args {
     /// `--novr` / `--openxr` / `--openvr`（`--profile` 以外の最初の引数）。
     runtime: Option<String>,
-    /// `--openxr-standalone`: OpenXR のオーバーレイではなく主アプリとして起動する（パススルーの上に描く）。
-    openxr_standalone: bool,
+    /// `--openxr-standalone` / `--openxr-overlay`: OpenXR のセッションの種類（既定は主アプリの有無で自動判定）。
+    openxr_mode: Option<kernel::vr::OpenXrMode>,
     /// `--update`: 画面を起動せずに更新する。
     update: bool,
     /// `--steamvr-autostart=on|off`: SteamVR の自動起動を切り替える。
@@ -132,8 +132,12 @@ impl Args {
             if a == "--console" {
                 continue; // main の先頭で処理済み
             }
-            if a == "--openxr-standalone" {
-                out.openxr_standalone = true;
+            if let Some(mode) = match a.as_str() {
+                "--openxr-standalone" => Some(kernel::vr::OpenXrMode::Standalone),
+                "--openxr-overlay" => Some(kernel::vr::OpenXrMode::Overlay),
+                _ => None,
+            } {
+                out.openxr_mode = Some(mode);
                 out.runtime.get_or_insert_with(|| "--openxr".into());
                 continue;
             }
@@ -264,10 +268,20 @@ mod tests {
             parse(&["--openxr-standalone"]),
             Args {
                 runtime: Some("--openxr".into()),
-                openxr_standalone: true,
+                openxr_mode: Some(kernel::vr::OpenXrMode::Standalone),
                 ..Args::default()
             }
         );
+        assert_eq!(
+            parse(&["--openxr-overlay"]),
+            Args {
+                runtime: Some("--openxr".into()),
+                openxr_mode: Some(kernel::vr::OpenXrMode::Overlay),
+                ..Args::default()
+            }
+        );
+        // 指定がなければ自動（`None`）。
+        assert_eq!(parse(&["--openxr"]).openxr_mode, None);
         assert_eq!(parse(&["--console"]), Args::default());
         assert_eq!(
             parse(&["--steamvr-autostart=off", "--openvr"]),

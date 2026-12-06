@@ -597,13 +597,26 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     }
 }
 
-/// OpenXR をオーバーレイではなく主アプリとして接続する（`--openxr-standalone`）。パススルーなどの背景の上に描ける
-/// 代わりに、ランタイムが主アプリを一つしか持てない場合は、ほかのアプリと同時には動かせない。[`connect`] より前に呼ぶ。
-pub fn set_openxr_standalone(on: bool) {
+/// OpenXR のセッションの種類。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OpenXrMode {
+    /// 主アプリが有ればオーバーレイ、無ければ主アプリとして接続する（主アプリの有無を通知するランタイムのみ。
+    /// ほかのランタイムはオーバーレイ）。起動時に一度だけ判定する。
+    #[default]
+    Auto = 0,
+    /// 常にオーバーレイ（`XR_EXTX_overlay`）。主アプリの上に重ねる。
+    Overlay = 1,
+    /// 常に主アプリ。ほかのアプリが無くても、ランタイムのパススルーや背景の上に描ける代わりに、ランタイムが
+    /// 主アプリを一つしか持てない場合は、ほかのアプリと同時には動かせない。
+    Standalone = 2,
+}
+
+/// OpenXR のセッションの種類を指定する（`--openxr-overlay`、`--openxr-standalone`）。[`connect`] より前に呼ぶ。
+pub fn set_openxr_mode(mode: OpenXrMode) {
     #[cfg(feature = "openxr")]
-    openxr::set_standalone(on);
+    openxr::set_mode(mode);
     #[cfg(not(feature = "openxr"))]
-    let _ = on;
+    let _ = mode;
 }
 
 /// 希望のランタイムに接続する。VR ランタイムを希望した（または指定なしの）場合は、

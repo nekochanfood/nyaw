@@ -52,6 +52,8 @@ cargo run --release -- --novr
 | ---------- | ---------------------------------------- |
 | `--openvr` | Prefers SteamVR (OpenVR)                 |
 | `--openxr` | Prefers OpenXR                           |
+| `--openxr-overlay`    | Starts as an OpenXR overlay           |
+| `--openxr-standalone` | Starts as the OpenXR main application |
 | `--novr`   | Starts the emulator, without VR hardware |
 
 The emulator (novr) is for development and testing without VR hardware. A debug build started without a runtime option falls back to the emulator when it cannot connect to a VR runtime. A release build needs `--novr` to use the emulator.
