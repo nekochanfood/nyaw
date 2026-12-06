@@ -226,6 +226,12 @@ jobs:
         timeout-minutes: 15
         run: bash crates/subsystems/desktop/tests/linux_drag.sh sway
         shell: bash
+      # 同じ受け渡しを、本物のウィンドウと実際のマウス、キーで確かめる（Windows のみ。ランナーの画面は 1 つなので、
+      # 画面をまたぐ組み合わせは含まない）。上のテストが失敗しても実行する
+      - name: Test drag and drop (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: cargo test --locked -p desktop --test windows_drag -- --ignored --test-threads=1 --nocapture
       # GPUI（vendor/gpui）とパネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに
       # 含まれないため個別に実行する（apps/nyaw/AGENT.md の「vendor のテスト」）。上のテストが失敗しても実行する
       - name: Test vendor/gpui
