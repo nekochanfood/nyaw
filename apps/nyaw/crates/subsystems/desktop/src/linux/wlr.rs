@@ -898,31 +898,28 @@ impl Session for Capture {
             self.lift();
             return Ok(());
         };
-        let x11 = super::text::has_x11_window(pid);
         let mut roam = match self.roam.take() {
             Some(roam) => roam,
             None => wlr_drag::Roam::new()?,
         };
-        let result = if x11 {
-            roam.take(
+        // ブラウザーは画像をファイルの一覧として渡さないので、ドラッグの中身を受け取ってから、ファイルにして落とす。
+        let result = roam
+            .take(
                 at,
                 || self.lift(),
                 |types, read| super::text::uris_of(types, read),
             )
             .and_then(|uris| match uris {
-                Some(uris) if !uris.is_empty() => super::text::drop_uris(pid, &uris),
+                Some(uris) if !uris.is_empty() => {
+                    if super::text::has_x11_window(pid) {
+                        super::text::drop_uris(pid, &uris)
+                    } else {
+                        let list = super::text::uri_list(&uris);
+                        roam.drop_data(at, &[super::xdnd::URI_LIST], &list)
+                    }
+                }
                 _ => Ok(()),
-            })
-        } else {
-            // ドロップ先がドラッグの通知に応えてから離すように、間を置いて 2 回動かす。
-            let moved = (0..2).try_for_each(|_| {
-                roam.motion(at)?;
-                thread::sleep(Duration::from_millis(100));
-                Ok(())
             });
-            self.lift();
-            moved
-        };
         self.roam = Some(roam);
         // 渡せなくても、配信は続ける。
         if let Err(error) = result {
