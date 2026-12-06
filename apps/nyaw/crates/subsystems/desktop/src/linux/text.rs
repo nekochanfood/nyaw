@@ -3,7 +3,7 @@
 
 use std::{
     path::Path,
-    sync::Mutex,
+    sync::{Mutex, Once},
     thread,
     time::{Duration, Instant},
 };
@@ -12,8 +12,13 @@ use arboard::{Clipboard, GetExtLinux, LinuxClipboardKind};
 use os::keyboard::Output;
 use x11rb::{
     connection::Connection,
-    protocol::xproto::{
-        AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, InputFocus, MapState, Window,
+    protocol::{
+        Event,
+        xfixes::{ConnectionExt as _, SelectionEventMask},
+        xproto::{
+            AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, InputFocus, MapState,
+            Window,
+        },
     },
     rust_connection::RustConnection,
 };
@@ -31,6 +36,10 @@ const CHAR_WAIT: Duration = Duration::from_millis(5);
 /// 選択している文字。nyaw の中のコンポジタのウィンドウは、そのウィンドウの選択を読み、ホストの画面は画面の選択を
 /// 読む。押した所が選択の中かは分からず、ホストの選択はアプリが解除しても残ることがある。
 pub(crate) fn selected(source: &Source) -> Selection {
+    if source.kind == SourceKind::Screen {
+        watch_host_drags();
+        *PRESSED.lock().unwrap() = Some(Instant::now());
+    }
     let text = if source.kind == SourceKind::Window {
         compositor::primary_selection(source.target as u64)
     } else {
@@ -53,7 +62,7 @@ pub(crate) fn drag_image() -> Option<Icon> {
     })
 }
 
-const URI_LIST: &str = "text/uri-list";
+use super::xdnd::{TEXT, URI_LIST};
 
 /// 中身を持つ形式の名前（ブラウザーが、ドラッグした画像などに付ける）。
 fn file_name(mime: &str) -> Option<&str> {
@@ -65,9 +74,72 @@ fn is_item(mime: &str) -> bool {
     mime == URI_LIST || file_name(mime).is_some() || mime.starts_with("image/")
 }
 
-/// nyaw の中のコンポジタで、ドラッグ中の中身がファイルや画像か。
-pub(crate) fn drag_is_item() -> bool {
-    compositor::drag_types().iter().any(|t| is_item(t))
+/// ドラッグ中の中身がファイルや画像か。nyaw の中のウィンドウはコンポジタに、X11 の画面は XdndSelection に聞く。
+pub(crate) fn drag_is_item(source: &Source) -> bool {
+    if source.kind == SourceKind::Window {
+        return compositor::drag_types().iter().any(|t| is_item(t));
+    }
+    let pressed = *PRESSED.lock().unwrap();
+    let drag = HOST_DRAG.lock().unwrap();
+    // 押した後に始まったドラッグだけ（前のドラッグの所有は残る）。
+    pressed.is_some_and(|pressed| {
+        drag.as_ref()
+            .is_some_and(|(at, types)| *at > pressed && types.iter().any(|t| is_item(t)))
+    })
+}
+
+/// 画面の配信で最後に押した時刻と、ホストのアプリが最後に始めたドラッグの時刻と形式。
+static PRESSED: Mutex<Option<Instant>> = Mutex::new(None);
+static HOST_DRAG: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+
+/// ホストの X11 のアプリがドラッグを始める（XdndSelection を所有する）のを見張る。X11 が無ければ何もしない。
+fn watch_host_drags() {
+    static WATCH: Once = Once::new();
+    WATCH.call_once(|| {
+        let _ = thread::Builder::new()
+            .name("host-drag-watch".into())
+            .spawn(|| {
+                if let Err(error) = host_drags() {
+                    logger::info!("cannot watch host drags", error = error);
+                }
+            });
+    });
+}
+
+fn host_drags() -> Result<(), Error> {
+    let (conn, screen) = x11rb::connect(None)?;
+    let root = conn.setup().roots[screen].root;
+    conn.xfixes_query_version(5, 0)?.reply()?;
+    let selection = atom(&conn, "XdndSelection")?;
+    conn.xfixes_select_selection_input(root, selection, SelectionEventMask::SET_SELECTION_OWNER)?;
+    conn.flush()?;
+    // 中身を調べる接続は分ける（応答を待つ間に、通知を読み捨てないように）。
+    let (asking, _) = x11rb::connect(None)?;
+    loop {
+        if let Event::XfixesSelectionNotify(_) = conn.wait_for_event()? {
+            let at = Instant::now();
+            let types = super::xdnd::offered(&asking, root)?;
+            *HOST_DRAG.lock().unwrap() = Some((at, types));
+        }
+    }
+}
+
+/// ドラッグ中の中身。ファイルがあればその URI の一覧、無ければ文字。
+pub(crate) fn dragged_data() -> Option<(&'static [&'static str], Vec<u8>)> {
+    let types = compositor::drag_types();
+    if types.iter().any(|t| is_item(t)) {
+        let uris = dragged_uris();
+        return (!uris.is_empty()).then(|| (&[URI_LIST][..], uri_list(&uris)));
+    }
+    let text = TEXT.iter().find(|t| types.iter().any(|o| o == *t))?;
+    compositor::read_drag(text).map(|bytes| (&TEXT[..], bytes))
+}
+
+fn uri_list(uris: &[String]) -> Vec<u8> {
+    uris.iter()
+        .map(|u| format!("{u}\r\n"))
+        .collect::<String>()
+        .into_bytes()
 }
 
 /// nyaw の中のコンポジタで、ドラッグ中の中身を、渡せる URI にする。ドラッグの間に呼ぶ。
@@ -139,7 +211,7 @@ pub(crate) fn drop_uris(pid: u32, uris: &[String]) -> Result<(), Error> {
     let root = conn.setup().roots[screen].root;
     let window =
         window_of(&conn, root, pid)?.ok_or_else(|| Error("the game has no X11 window".into()))?;
-    super::xdnd::drop_uris(&conn, root, window, uris)
+    super::xdnd::drop_data(&conn, root, window, None, &[URI_LIST], &uri_list(uris))
 }
 
 /// XTest の送信先。文字を割り当てたキーはアプリが後から読むので、入力した後も割り当てを残す。
@@ -178,7 +250,11 @@ fn atom(conn: &RustConnection, name: &str) -> Result<u32, Error> {
 
 /// `_NET_WM_PID` が `pid` の、画面に出ているウィンドウのうち、最も大きいもの。ウィンドウマネージャーが一覧
 /// （`_NET_CLIENT_LIST`）を出さなければ、ルートの子と孫を調べる。
-fn window_of(conn: &RustConnection, root: Window, pid: u32) -> Result<Option<Window>, Error> {
+pub(super) fn window_of(
+    conn: &RustConnection,
+    root: Window,
+    pid: u32,
+) -> Result<Option<Window>, Error> {
     let list = atom(conn, "_NET_CLIENT_LIST")?;
     let mut windows: Vec<Window> = conn
         .get_property(false, root, list, AtomEnum::WINDOW, 0, u32::MAX)?

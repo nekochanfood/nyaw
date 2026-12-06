@@ -108,7 +108,10 @@ impl Forward {
 
     pub(super) fn carrying(&self) -> bool {
         self.crossed
-            && matches!(&self.state, State::Read(c) if c.text.is_some() || c.image.is_some())
+            && matches!(
+                &self.state,
+                State::Read(c) if c.text.is_some() || c.image.is_some() || c.item
+            )
     }
 }
 

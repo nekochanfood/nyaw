@@ -464,7 +464,8 @@ fn x11_types_into_the_window_of_a_process() {
         0,
         WindowClass::INPUT_OUTPUT,
         x11rb::COPY_FROM_PARENT,
-        &CreateWindowAux::new().event_mask(EventMask::KEY_PRESS | EventMask::KEY_RELEASE),
+        &CreateWindowAux::new()
+            .event_mask(EventMask::KEY_PRESS | EventMask::KEY_RELEASE | EventMask::BUTTON_RELEASE),
     )
     .unwrap();
     let pid = conn
@@ -504,6 +505,25 @@ fn x11_types_into_the_window_of_a_process() {
             0x0100_8a9e
         ]
     );
+
+    // ファイルなどのドロップは、ポインタをウィンドウの中央へ運んで離す。
+    let touch = |phase| Touch {
+        id: 0,
+        phase,
+        x: 0.9,
+        y: 0.9,
+    };
+    stream.touch(touch(TouchPhase::Down)).unwrap();
+    stream
+        .drop_into(touch(TouchPhase::Up), std::process::id())
+        .unwrap();
+    let released = until("the release", Duration::from_secs(5), || {
+        match conn.poll_for_event().unwrap() {
+            Some(Event::ButtonRelease(e)) => Some((e.event_x, e.event_y)),
+            _ => None,
+        }
+    });
+    assert_eq!(released, (50, 40));
 }
 
 /// portal（KDE など）の一連の流れ: 保存した選択を消して確認画面を出させ、許可待ちが報告されることと、許可したら

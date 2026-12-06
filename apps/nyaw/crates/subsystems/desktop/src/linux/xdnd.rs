@@ -1,5 +1,6 @@
-//! X11（Xwayland を含む）のウィンドウへのファイルのドロップ。XDND の送り手になり、`text/uri-list` を渡す。XDND は
-//! ウィンドウ宛てのメッセージでやり取りするので、ポインターは動かさず、ウィンドウの位置の操作もしない。
+//! X11（Xwayland を含む）のウィンドウへのドロップ。XDND の送り手になり、ファイルの URI や文字を渡す。XDND は
+//! ウィンドウ宛てのメッセージでやり取りするので、ポインターは動かさず、ウィンドウの位置の操作もしない。ホストの
+//! アプリがドラッグしている形式も、ここで調べる。
 
 use std::{
     thread,
@@ -32,21 +33,56 @@ x11rb::atom_manager! {
         XdndDrop,
         XdndFinished,
         XdndActionCopy,
+        XdndTypeList,
         TARGETS,
-        URI_LIST: b"text/uri-list",
+        NYAW_TARGETS,
     }
 }
+
+pub(super) const URI_LIST: &str = "text/uri-list";
+pub(super) const TEXT: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 
 /// 相手の返事を待つ上限。
 const REPLY_WAIT: Duration = Duration::from_secs(3);
 const VERSION: u32 = 5;
 
-/// `uris`（`file://` の URI）を、`target` の中央へのドロップとして渡す。
-pub(super) fn drop_uris(
+fn atom(conn: &RustConnection, name: &str) -> Result<u32, Error> {
+    Ok(conn.intern_atom(false, name.as_bytes())?.reply()?.atom)
+}
+
+/// ルートの座標 `(x, y)` にある、ドロップを受け付けるウィンドウ。
+pub(super) fn window_at(
+    conn: &RustConnection,
+    root: Window,
+    (x, y): (i16, i16),
+) -> Result<Option<Window>, Error> {
+    let aware = atom(conn, "XdndAware")?;
+    let mut window = root;
+    loop {
+        window = conn
+            .translate_coordinates(root, window, x, y)?
+            .reply()?
+            .child;
+        if window == x11rb::NONE {
+            return Ok(None);
+        }
+        let property = conn
+            .get_property(false, window, aware, AtomEnum::ANY, 0, 1)?
+            .reply()?;
+        if property.value_len > 0 {
+            return Ok(Some(window));
+        }
+    }
+}
+
+/// `data` を `types` の形式として、`target` の `at`（ルートの座標。`None` は中央）へのドロップとして渡す。
+pub(super) fn drop_data(
     conn: &RustConnection,
     root: Window,
     target: Window,
-    uris: &[String],
+    at: Option<(i16, i16)>,
+    types: &[&str],
+    data: &[u8],
 ) -> Result<(), Error> {
     let atoms = Atoms::new(conn)?.reply()?;
     let version = conn
@@ -54,12 +90,41 @@ pub(super) fn drop_uris(
         .reply()?
         .value32()
         .and_then(|mut v| v.next())
-        .ok_or_else(|| Error("the game window does not accept drops".into()))?
+        .ok_or_else(|| Error("the window does not accept drops".into()))?
         .min(VERSION);
-    let source = conn.generate_id()?;
+    let types = types
+        .iter()
+        .map(|t| atom(conn, t))
+        .collect::<Result<Vec<_>, _>>()?;
+    let source = window(conn, root)?;
+    conn.change_property32(
+        PropMode::REPLACE,
+        source,
+        atoms.XdndTypeList,
+        AtomEnum::ATOM,
+        &types,
+    )?;
+    conn.set_selection_owner(source, atoms.XdndSelection, x11rb::CURRENT_TIME)?;
+    let result = Drag {
+        conn,
+        atoms,
+        source,
+        target,
+        types,
+        data,
+    }
+    .run(root, version, at);
+    conn.destroy_window(source)?;
+    conn.flush()?;
+    result
+}
+
+/// メッセージと選択のやり取りに使う、画面に出ないウィンドウ。
+fn window(conn: &RustConnection, root: Window) -> Result<Window, Error> {
+    let window = conn.generate_id()?;
     conn.create_window(
         0,
-        source,
+        window,
         root,
         0,
         0,
@@ -70,18 +135,47 @@ pub(super) fn drop_uris(
         0,
         &CreateWindowAux::new(),
     )?;
-    conn.set_selection_owner(source, atoms.XdndSelection, x11rb::CURRENT_TIME)?;
-    let result = Drag {
-        conn,
-        atoms,
-        source,
-        target,
-        data: uris.iter().map(|u| format!("{u}\r\n")).collect(),
-    }
-    .run(root, version);
-    conn.destroy_window(source)?;
+    Ok(window)
+}
+
+/// ホストのアプリがドラッグで渡している形式（XdndSelection の TARGETS）。分からなければ空。
+pub(super) fn offered(conn: &RustConnection, root: Window) -> Result<Vec<String>, Error> {
+    let atoms = Atoms::new(conn)?.reply()?;
+    let requestor = window(conn, root)?;
+    conn.convert_selection(
+        requestor,
+        atoms.XdndSelection,
+        atoms.TARGETS,
+        atoms.NYAW_TARGETS,
+        x11rb::CURRENT_TIME,
+    )?;
     conn.flush()?;
-    result
+    let deadline = Instant::now() + REPLY_WAIT;
+    let mut names = Vec::new();
+    while Instant::now() < deadline {
+        match conn.poll_for_event()? {
+            Some(Event::SelectionNotify(n)) if n.requestor == requestor => {
+                if n.property != x11rb::NONE {
+                    let targets: Vec<u32> = conn
+                        .get_property(true, requestor, n.property, AtomEnum::ANY, 0, 1024)?
+                        .reply()?
+                        .value32()
+                        .map(Iterator::collect)
+                        .unwrap_or_default();
+                    for target in targets {
+                        let name = conn.get_atom_name(target)?.reply()?.name;
+                        names.push(String::from_utf8_lossy(&name).into_owned());
+                    }
+                }
+                break;
+            }
+            Some(_) => {}
+            None => thread::sleep(Duration::from_millis(2)),
+        }
+    }
+    conn.destroy_window(requestor)?;
+    conn.flush()?;
+    Ok(names)
 }
 
 struct Drag<'a> {
@@ -89,7 +183,8 @@ struct Drag<'a> {
     atoms: Atoms,
     source: Window,
     target: Window,
-    data: String,
+    types: Vec<u32>,
+    data: &'a [u8],
 }
 
 impl Drag<'_> {
@@ -102,17 +197,29 @@ impl Drag<'_> {
         Ok(())
     }
 
-    fn run(&self, root: Window, version: u32) -> Result<(), Error> {
-        let size = self.conn.get_geometry(self.target)?.reply()?;
-        let (x, y) = (size.width as i16 / 2, size.height as i16 / 2);
-        let at = self
-            .conn
-            .translate_coordinates(self.target, root, x, y)?
-            .reply()?;
-        let at = (u32::from(at.dst_x as u16) << 16) | u32::from(at.dst_y as u16);
+    fn run(&self, root: Window, version: u32, at: Option<(i16, i16)>) -> Result<(), Error> {
+        let (x, y) = match at {
+            Some(at) => at,
+            None => {
+                let size = self.conn.get_geometry(self.target)?.reply()?;
+                let (x, y) = (size.width as i16 / 2, size.height as i16 / 2);
+                let center = self
+                    .conn
+                    .translate_coordinates(self.target, root, x, y)?
+                    .reply()?;
+                (center.dst_x, center.dst_y)
+            }
+        };
+        let at = (u32::from(x as u16) << 16) | u32::from(y as u16);
+        let mut first = [0; 3];
+        for (slot, t) in first.iter_mut().zip(&self.types) {
+            *slot = *t;
+        }
+        // 3 つを超える形式は、XdndTypeList を読ませる。
+        let more = u32::from(self.types.len() > 3);
         self.send(
             self.atoms.XdndEnter,
-            [version << 24, self.atoms.URI_LIST, 0, 0],
+            [version << 24 | more, first[0], first[1], first[2]],
         )?;
         // 受け手は、受け付けるかを決めるためにデータを読むことがある。返事が来るまで位置を送り直す。
         let position = [0, at, x11rb::CURRENT_TIME, self.atoms.XdndActionCopy];
@@ -152,13 +259,13 @@ impl Drag<'_> {
                     } else {
                         request.property
                     };
-                    let written = if request.target == self.atoms.URI_LIST {
+                    let written = if self.types.contains(&request.target) {
                         self.conn.change_property8(
                             PropMode::REPLACE,
                             request.requestor,
                             property,
                             request.target,
-                            self.data.as_bytes(),
+                            self.data,
                         )?;
                         property
                     } else if request.target == self.atoms.TARGETS {
@@ -167,7 +274,7 @@ impl Drag<'_> {
                             request.requestor,
                             property,
                             AtomEnum::ATOM,
-                            &[self.atoms.URI_LIST],
+                            &self.types,
                         )?;
                         property
                     } else {
