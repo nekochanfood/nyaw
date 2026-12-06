@@ -827,8 +827,14 @@ trait Session {
     fn scroll(&mut self, _x: f32, _y: f32, _dx: f32, _dy: f32) -> Result<(), Error> {
         Ok(())
     }
-    /// この取得元で押した接点を、取得元 `onto` の上の位置で動かす・離す。届けられない組み合わせでは何もしない。
-    fn touch_over(&mut self, _touch: Touch, _onto: &Source) -> Result<(), Error> {
+    /// この取得元で押した接点を、取得元 `onto` の上の位置で動かす・離す。届けられない場合は解放時に取り消す。
+    fn touch_over(&mut self, touch: Touch, _onto: &Source) -> Result<(), Error> {
+        if touch.phase == TouchPhase::Up {
+            return self.touch(Touch {
+                phase: TouchPhase::Cancel,
+                ..touch
+            });
+        }
         Ok(())
     }
     /// この取得元で押した接点を、プロセス `pid` のウィンドウの上へ運んで離す。項目を運べる（[`Selection::item`]）
@@ -1640,6 +1646,48 @@ mod tests {
             self.input.send(touch).unwrap();
             Ok(())
         }
+    }
+
+    #[test]
+    fn unsupported_drag_releases_the_source_contact() {
+        let (tx, rx) = mpsc::sync_channel(4);
+        let mut session = Fake {
+            dropped: Arc::new(AtomicBool::new(false)),
+            input: tx,
+            frame: 0,
+        };
+        let onto = Source {
+            name: "destination".into(),
+            kind: SourceKind::Window,
+            icon: None,
+            app: None,
+            floating: false,
+            target: 1,
+        };
+        let touch = Touch {
+            id: 0,
+            phase: TouchPhase::Move,
+            x: 0.5,
+            y: 0.5,
+        };
+        session.touch_over(touch, &onto).unwrap();
+        assert!(rx.try_recv().is_err());
+        session
+            .touch_over(
+                Touch {
+                    phase: TouchPhase::Up,
+                    ..touch
+                },
+                &onto,
+            )
+            .unwrap();
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Touch {
+                phase: TouchPhase::Cancel,
+                ..touch
+            }
+        );
     }
 
     fn until(mut predicate: impl FnMut() -> bool) {

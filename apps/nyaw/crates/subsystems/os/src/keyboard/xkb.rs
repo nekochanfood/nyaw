@@ -21,7 +21,9 @@ pub fn compile(keymap: &str) -> Option<xkbcommon::xkb::Keymap> {
 pub fn us_keymap() -> Option<String> {
     use xkbcommon::xkb;
     let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-    let keymap = xkb::Keymap::new_from_names(&context, "evdev", "pc105", "us", "", None, 0)?;
+    // None は XKB_DEFAULT_OPTIONS を継承するため、明示的に空のオプションを指定する。
+    let keymap =
+        xkb::Keymap::new_from_names(&context, "evdev", "pc105", "us", "", Some(String::new()), 0)?;
     Some(keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1))
 }
 

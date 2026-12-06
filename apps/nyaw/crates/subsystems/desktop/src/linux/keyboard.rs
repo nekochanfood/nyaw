@@ -606,7 +606,11 @@ pub(super) fn ctrl_v_wayland(hold: Duration) -> Result<bool, String> {
     let layout = Layout::parse(&wlr.system);
     let chord = layout.as_ref().and_then(|layout| {
         match (layout.find(CONTROL_L), layout.find(u32::from('v'))) {
-            (Some((ctrl, 0)), Some((v, 0))) => Some((ctrl, v)),
+            (Some((ctrl @ 29, 0)), Some((v, 0)))
+                if v != CAPS_LOCK.0 && !MODIFIERS.iter().any(|(key, _)| *key == v) =>
+            {
+                Some((ctrl, v))
+            }
             _ => None,
         }
     });
