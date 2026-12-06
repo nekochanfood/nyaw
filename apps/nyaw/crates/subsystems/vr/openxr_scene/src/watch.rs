@@ -3,10 +3,13 @@
 use crate::{BlockControl, BlockOutcome, Opener, Primary, PrimaryProbe, Processes, Shared};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// 探し直しの間隔。`/proc` を読むため重く、ゲームの起動と終了には 2 秒の遅れで足りる。
 const REFRESH: Duration = Duration::from_secs(2);
+
+/// 停止時に解除を再試行する上限時間。過ぎたら諦めて終わる（次の起動時の残存解除で戻す）。
+const STOP_RELEASE_LIMIT: Duration = Duration::from_secs(5);
 
 pub(crate) fn spawn(
     shared: &Arc<Mutex<Shared>>,
@@ -38,13 +41,19 @@ pub(crate) fn spawn(
                 clear_leftover(&mut probe);
             }
             let mut last_primary = Primary::Unknown;
+            let mut stop_since: Option<Instant> = None;
             loop {
                 // 要求の適用を先に行う（プロセス一覧の走査より前に遮断する。設定側が主アプリを調べる）。
                 if handle_block {
                     apply_block(&block, &mut probe, false);
                 }
                 if block.stopping() {
-                    break;
+                    if should_stop(&block, handle_block, &mut stop_since) {
+                        break;
+                    }
+                    // 解除の再試行中は、走査を飛ばして再試行の時刻まで待つ。
+                    block.wait(REFRESH);
+                    continue;
                 }
                 let processes = clients(&library, me);
                 let primary = probe.as_mut().map(|p| p.primary()).unwrap_or_default();
@@ -63,7 +72,11 @@ pub(crate) fn spawn(
                     apply_block(&block, &mut probe, changed);
                 }
                 if block.stopping() {
-                    break;
+                    if should_stop(&block, handle_block, &mut stop_since) {
+                        break;
+                    }
+                    block.wait(REFRESH);
+                    continue;
                 }
                 block.wait(REFRESH);
             }
@@ -91,15 +104,32 @@ fn apply_block(block: &BlockControl, probe: &mut Option<Box<dyn PrimaryProbe>>, 
     }
 }
 
+/// 停止要求が出ていても、解除が確定するまでは終われない。上限時間を過ぎたら諦める。
+fn should_stop(block: &BlockControl, handle_block: bool, since: &mut Option<Instant>) -> bool {
+    if !handle_block || !block.release_pending() {
+        return true;
+    }
+    let since = since.get_or_insert_with(Instant::now);
+    if since.elapsed() > STOP_RELEASE_LIMIT {
+        logger::warn!(
+            "giving up releasing the primary app input block at shutdown; it will be cleared at the next startup"
+        );
+        true
+    } else {
+        false
+    }
+}
+
 /// 起動時に主アプリへ入力の遮断が残っていれば解除する（前回の異常終了への備え。詳細は `monado` の `AGENT.md`）。
+/// 確認に失敗した場合も含め、解除の判断は探手段に委ねる（失敗したら次回以降に再試行させるため）。
 fn clear_leftover(probe: &mut Option<Box<dyn PrimaryProbe>>) {
     let Some(probe) = probe.as_mut() else {
         return;
     };
     if probe.primary_input_blocked() {
         logger::warn!("the primary app input is blocked at startup, releasing the left-over block");
-        probe.clear_leftover_input_block();
     }
+    probe.clear_leftover_input_block();
 }
 
 /// `/proc/<pid>/maps` の本文のうち、ランタイムのライブラリ（`libopenxr_*.so`。ローダーは除く）のパス。
@@ -192,12 +222,12 @@ mod tests {
     }
 
     #[test]
-    fn a_left_over_block_is_cleared_only_when_one_is_present() {
+    fn leftover_clearing_is_delegated_to_the_probe() {
         // 探手段が無いときは何もしない。
         let mut absent: Option<Box<dyn PrimaryProbe>> = None;
         clear_leftover(&mut absent);
 
-        // 遮断が残っていないときは解除しない。
+        // 確認の結果にかかわらず、解除の判断は探手段に委ねる。
         let counts = Arc::new(Mutex::new((0, 0)));
         let mut probe: Option<Box<dyn PrimaryProbe>> = Some(Box::new(CountingProbe {
             blocked: false,
@@ -205,9 +235,9 @@ mod tests {
             applied: Arc::new(Mutex::new(Vec::new())),
         }));
         clear_leftover(&mut probe);
-        assert_eq!(*counts.lock().unwrap(), (1, 0));
+        assert_eq!(*counts.lock().unwrap(), (1, 1));
 
-        // 残っているときだけ解除する。
+        // 残っているときも同じく委ねる。
         let counts = Arc::new(Mutex::new((0, 0)));
         let mut probe: Option<Box<dyn PrimaryProbe>> = Some(Box::new(CountingProbe {
             blocked: true,
@@ -216,6 +246,26 @@ mod tests {
         }));
         clear_leftover(&mut probe);
         assert_eq!(*counts.lock().unwrap(), (1, 1));
+    }
+
+    #[test]
+    fn stopping_waits_for_the_release_until_the_limit() {
+        let block = BlockControl::default();
+        let mut since: Option<Instant> = None;
+        // 遮断を扱わないときと、解除が済んでいるときはすぐ終われる。
+        assert!(should_stop(&block, false, &mut since));
+        assert!(should_stop(&block, true, &mut since));
+
+        // 解除が確定していない間は終われず、上限を過ぎたら諦める。
+        block.set_desired(true);
+        assert_eq!(block.tick(false), Some(true));
+        block.confirm(true, BlockOutcome::Done);
+        block.request_stop();
+        assert!(!should_stop(&block, true, &mut since));
+        let old = Instant::now()
+            .checked_sub(STOP_RELEASE_LIMIT + Duration::from_secs(1))
+            .expect("instant arithmetic");
+        assert!(should_stop(&block, true, &mut Some(old)));
     }
 
     #[test]

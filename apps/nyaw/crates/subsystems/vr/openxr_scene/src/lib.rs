@@ -12,7 +12,7 @@ mod watch;
 
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// ランタイムが知らせる、主アプリの状態。
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -66,28 +66,42 @@ pub(crate) struct Shared {
     pub(crate) primary: Primary,
 }
 
+/// 設定・解除に失敗したときの再試行の間隔。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) const RETRY_DELAY: Duration = Duration::from_millis(500);
+
 /// 主アプリへの入力遮断の要求と適用の状態。背景のスレッドだけが [`BlockState::tick`] で進める。
 #[derive(Default)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) struct BlockState {
     desired: bool,
     applied: bool,
-    /// 前回の設定が失敗したので、要求のまま再試行する。
-    retry: bool,
+    /// 前回の設定が失敗したときの次回再試行の時刻。
+    retry_at: Option<Instant>,
     stopping: bool,
 }
 
 impl BlockState {
-    /// 未処理の要求があるか（待機せずに次へ進むかの判定）。
-    fn pending(&self) -> bool {
-        self.stopping || self.retry || self.desired != self.applied
+    /// 再試行まであとどれだけか。
+    fn retry_in(&self, now: Instant) -> Option<Duration> {
+        self.retry_at.map(|at| at.saturating_duration_since(now))
+    }
+
+    /// いま処理すべき要求があるか（待機せずに次へ進むかの判定）。
+    fn due(&self, now: Instant) -> bool {
+        self.stopping
+            || self.retry_in(now).is_some_and(|d| d.is_zero())
+            || (self.retry_at.is_none() && self.desired != self.applied)
     }
 
     /// 遮断の付け外しが必要なら `Some(遮断する)` / `Some(解除する)` を返す。
     /// 適用済みにはせず、結果は [`BlockState::confirm`] で確定させる。
-    pub(crate) fn tick(&mut self, primary_changed: bool) -> Option<bool> {
-        if self.retry {
-            self.retry = false;
+    pub(crate) fn tick(&mut self, now: Instant, primary_changed: bool) -> Option<bool> {
+        if let Some(at) = self.retry_at {
+            if now < at {
+                return None;
+            }
+            self.retry_at = None;
             return Some(self.desired);
         }
         match (self.desired, self.applied) {
@@ -99,12 +113,12 @@ impl BlockState {
         }
     }
 
-    /// 設定の結果で状態を確定させる。一時的な失敗は再試行を残し、非対応は確定として扱う。
-    pub(crate) fn confirm(&mut self, blocked: bool, outcome: BlockOutcome) {
+    /// 設定の結果で状態を確定させる。一時的な失敗は間隔を置いて再試行し、非対応は確定として扱う。
+    pub(crate) fn confirm(&mut self, blocked: bool, outcome: BlockOutcome, now: Instant) {
         match outcome {
-            BlockOutcome::Retry => self.retry = true,
+            BlockOutcome::Retry => self.retry_at = Some(now + RETRY_DELAY),
             BlockOutcome::Done | BlockOutcome::Unsupported => {
-                self.retry = false;
+                self.retry_at = None;
                 self.applied = blocked;
             }
         }
@@ -127,6 +141,7 @@ impl BlockControl {
     }
 
     /// 要求を記録して背景のスレッドを起こす（ランタイムへの呼び出しは背景のスレッドが行う）。
+    /// 新しい要求は再試行の間隔を待たずに処理する。
     fn set_desired(&self, blocked: bool) {
         let Ok(mut state) = self.state.lock() else {
             return;
@@ -135,6 +150,7 @@ impl BlockControl {
             return;
         }
         state.desired = blocked;
+        state.retry_at = None;
         drop(state);
         self.wake.notify_all();
     }
@@ -143,17 +159,22 @@ impl BlockControl {
         self.state
             .lock()
             .ok()
-            .and_then(|mut s| s.tick(primary_changed))
+            .and_then(|mut s| s.tick(Instant::now(), primary_changed))
     }
 
     fn confirm(&self, blocked: bool, outcome: BlockOutcome) {
         if let Ok(mut state) = self.state.lock() {
-            state.confirm(blocked, outcome);
+            state.confirm(blocked, outcome, Instant::now());
         }
     }
 
     fn stopping(&self) -> bool {
         self.state.lock().is_ok_and(|s| s.stopping)
+    }
+
+    /// 遮断中で、解除がまだ確定していないか（停止時も解除を試みるかの判定）。
+    fn release_pending(&self) -> bool {
+        self.state.lock().is_ok_and(|s| s.applied && !s.desired)
     }
 
     fn request_stop(&self) {
@@ -162,19 +183,23 @@ impl BlockControl {
         };
         state.stopping = true;
         state.desired = false;
+        state.retry_at = None;
         drop(state);
         self.wake.notify_all();
     }
 
-    /// 未処理の要求があれば待たずに戻る（通知が待機開始より先に届いても取りこぼさないため）。
+    /// 処理すべき要求があれば待たずに戻り、再試行が残っていればその時刻まで待つ
+    /// （通知が待機開始より先に届いても取りこぼさず、失敗時も空回りしないため）。
     fn wait(&self, timeout: Duration) {
         let Ok(state) = self.state.lock() else {
             return;
         };
-        if state.pending() {
+        let now = Instant::now();
+        if state.due(now) {
             return;
         }
-        let _ = self.wake.wait_timeout(state, timeout);
+        let wait_for = timeout.min(state.retry_in(now).unwrap_or(timeout));
+        let _ = self.wake.wait_timeout(state, wait_for);
     }
 }
 
@@ -323,21 +348,22 @@ mod tests {
     #[test]
     fn block_state_applies_releases_and_reapplies_on_primary_change() {
         let mut state = BlockState::default();
+        let now = Instant::now();
         // 要求が無ければ何もしない。
-        assert_eq!(state.tick(false), None);
+        assert_eq!(state.tick(now, false), None);
         state.desired = true;
-        assert_eq!(state.tick(false), Some(true));
+        assert_eq!(state.tick(now, false), Some(true));
         // 確定するまでは再試行する。
-        assert_eq!(state.tick(false), Some(true));
-        state.confirm(true, BlockOutcome::Done);
-        assert_eq!(state.tick(false), None);
+        assert_eq!(state.tick(now, false), Some(true));
+        state.confirm(true, BlockOutcome::Done, now);
+        assert_eq!(state.tick(now, false), None);
         // 主アプリが入れ替わったら設定し直す。
-        assert_eq!(state.tick(true), Some(true));
-        state.confirm(true, BlockOutcome::Done);
+        assert_eq!(state.tick(now, true), Some(true));
+        state.confirm(true, BlockOutcome::Done, now);
         state.desired = false;
-        assert_eq!(state.tick(true), Some(false));
-        state.confirm(false, BlockOutcome::Done);
-        assert_eq!(state.tick(true), None);
+        assert_eq!(state.tick(now, true), Some(false));
+        state.confirm(false, BlockOutcome::Done, now);
+        assert_eq!(state.tick(now, true), None);
     }
 
     #[test]
@@ -346,26 +372,30 @@ mod tests {
             desired: true,
             ..Default::default()
         };
-        assert_eq!(state.tick(false), Some(true));
-        // 一時的な失敗では、主アプリの変化が無くても次で再試行する。
-        state.confirm(true, BlockOutcome::Retry);
-        assert_eq!(state.tick(false), Some(true));
-        state.confirm(true, BlockOutcome::Done);
-        assert_eq!(state.tick(false), None);
+        let now = Instant::now();
+        let due = now + RETRY_DELAY;
+        assert_eq!(state.tick(now, false), Some(true));
+        // 一時的な失敗では間隔を置いて再試行し、時刻が来るまでは何もしない。
+        state.confirm(true, BlockOutcome::Retry, now);
+        assert_eq!(state.tick(now, false), None);
+        assert_eq!(state.tick(due, false), Some(true));
+        state.confirm(true, BlockOutcome::Done, due);
+        assert_eq!(state.tick(due, false), None);
 
         // 解除の失敗も、成功するまで再試行する。
         state.desired = false;
-        assert_eq!(state.tick(false), Some(false));
-        state.confirm(false, BlockOutcome::Retry);
-        assert_eq!(state.tick(false), Some(false));
-        state.confirm(false, BlockOutcome::Done);
-        assert_eq!(state.tick(false), None);
+        assert_eq!(state.tick(due, false), Some(false));
+        state.confirm(false, BlockOutcome::Retry, due);
+        assert_eq!(state.tick(due, false), None);
+        assert_eq!(state.tick(due + RETRY_DELAY, false), Some(false));
+        state.confirm(false, BlockOutcome::Done, due + RETRY_DELAY);
+        assert_eq!(state.tick(due + RETRY_DELAY, false), None);
 
         // 非対応は確定として扱い、再試行しない。
         state.desired = true;
-        assert_eq!(state.tick(false), Some(true));
-        state.confirm(true, BlockOutcome::Unsupported);
-        assert_eq!(state.tick(false), None);
+        assert_eq!(state.tick(due, false), Some(true));
+        state.confirm(true, BlockOutcome::Unsupported, due);
+        assert_eq!(state.tick(due, false), None);
     }
 
     #[test]
@@ -401,6 +431,28 @@ mod tests {
         control.wait(Duration::from_secs(5));
         assert!(start.elapsed() < Duration::from_secs(2));
         assert_eq!(control.tick(false), Some(false));
+    }
+
+    #[test]
+    fn block_control_waits_until_the_retry_is_due_and_new_requests_skip_it() {
+        let control = BlockControl::default();
+        control.set_desired(true);
+        assert_eq!(control.tick(false), Some(true));
+        control.confirm(true, BlockOutcome::Retry);
+        // 期限までは待機し、空回りしない。
+        let start = Instant::now();
+        control.wait(Duration::from_secs(5));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert_eq!(control.tick(false), Some(true));
+        control.confirm(true, BlockOutcome::Done);
+
+        // 解除の再試行が残っていても、新しい要求（再び遮断）で間隔を待たずに処理できる。
+        control.set_desired(false);
+        assert_eq!(control.tick(false), Some(false));
+        control.confirm(false, BlockOutcome::Retry);
+        control.set_desired(true);
+        // 適用済みと要求が揃うため、古い解除の再試行は起きない。
+        assert_eq!(control.tick(false), None);
     }
 
     #[test]
