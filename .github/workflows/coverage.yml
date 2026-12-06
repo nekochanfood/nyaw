@@ -81,12 +81,14 @@ jobs:
             echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           fi
       - run: cargo llvm-cov --locked --workspace --no-fail-fast --no-report
-      # CI の test ジョブが `#[ignore]` を付けて実行する GPU のテスト（lavapipe）も計測に含める（ケースは ci.yml と揃える。tutorial は計測付きの遅い実行で開始が間に合わず失敗するため除く）
+      # CI の test ジョブが `#[ignore]` を付けて実行する GPU のテスト（lavapipe）と偽の libmonado の検証も計測に含める
+      # （ケースは ci.yml と揃える。tutorial は計測付きの遅い実行で開始が間に合わず失敗するため除く）
       # 計測だけの位置付けなので、ここでの失敗（計測付きの遅い実行で時間の判定が間に合わない場合など）はジョブを失敗にしない。
       # 同じケースは ci.yml の test ジョブが検証する
       - if: ${{ !cancelled() && runner.os == 'Linux' }}
         continue-on-error: true
         run: |
+          cargo llvm-cov --locked -p monado --test fake_libmonado --no-fail-fast --no-report -- --ignored || true
           cargo llvm-cov --locked -p vr --lib --no-fail-fast --no-report -- --ignored import || true
           xvfb-run -a cargo llvm-cov --locked -p vr --lib --no-fail-fast --no-report -- --ignored hidden_panel || true
           NYAW_X11_SERVER=xvfb cargo llvm-cov --locked -p desktop --test linux_capture --no-fail-fast --no-report -- --ignored --test-threads=1 x11_ || true
