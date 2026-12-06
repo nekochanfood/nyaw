@@ -526,10 +526,10 @@ impl Overlay {
         self.hands.entry(hand).or_default().drag = width_m;
     }
 
-    /// `hand` が運んでいるものを、幅と、コントローラからの距離（`placed` の順。m）で表示する（[`Pointer::Drag`] パネル）。`None` で非表示。ドラッグ表示と違って
+    /// `hand` が運んでいるものを `carry` で表示する（[`Pointer::Drag`] パネル）。`None` で非表示。ドラッグ表示と違って
     /// 面には付かず、コントローラの前で頭を向く。表示のあいだ、その手のカーソルとツールチップは隠す。
-    pub fn set_carry(&mut self, hand: Hand, placed: Option<(f32, f32)>) {
-        self.hands.entry(hand).or_default().carry = placed;
+    pub fn set_carry(&mut self, hand: Hand, carry: Option<Carry>) {
+        self.hands.entry(hand).or_default().carry = carry;
     }
 
     /// `hand` がキャプチャするパネルを押したまま指している、別のキャプチャするパネルと、その上の位置（画素）。離した

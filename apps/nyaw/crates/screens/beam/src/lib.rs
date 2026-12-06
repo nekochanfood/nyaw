@@ -70,7 +70,9 @@ pub fn specs() -> Vec<PanelSpec> {
                     DragLayer::new(hand, panel)
                 })
                 .sized(Vec2::splat(0.4), DRAG_PX)
-                .pointer(hand, Pointer::Drag),
+                .pointer(hand, Pointer::Drag)
+                // 運んでいるものは、距離によらず精細に描く（LOD0）。
+                .full_detail(),
                 tooltip::spec(hand),
                 dock::spec(hand),
                 corner::spec(hand),
