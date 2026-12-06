@@ -4,7 +4,7 @@
 
 OS、VR ランタイム、コントローラ入力機器、および描画環境の差異を吸収するサブシステム群の入口となるクレート。配下のサブシステムを再エクスポートし、VR ランタイムの生入力を機種別に変換して入力履歴を保持し、上位層に対して生入力を含まない正規化された共通フレーム（`Frame`）を供給する。
 
-本クレートの `Subsystems` 構造体が所有するのは VR ランタイムと入力の状態だけである。音声（`audio::Engine`）、再生中のメディア（`media::Media`）、OS の通知（`notifications::Notifications`）、OS キーボード（`os::keyboard::Watcher`）、デスクトップ配信（`desktop::Stream`）のワーカーは、カーネルが起動して保持する（`Kernel::boot` など）。
+本クレートの `Subsystems` 構造体が所有するのは VR ランタイムと入力の状態に加え、音声（`audio::Engine`）、再生中のメディア（`media::Media`）、OS の通知（`notifications::Notifications`）である。これらのワーカーは `Subsystems::start_workers` が起動し、カーネルは起動時にそれを呼び、操作はフィールドへの委譲で行う（テスト用のカーネルは起動しない）。OS キーボード（`os::keyboard::Watcher`）とデスクトップ配信（`desktop::Stream`）は、使用開始時にカーネルが起動して保持する。
 
 上位の設定管理、パネル管理、UI ロジックには一切依存しない。
 
