@@ -134,6 +134,24 @@ fn touch(hand: Hand, phase: TouchPhase, at: Vec2) -> Touch {
     }
 }
 
+/// 実行中のゲームのプロセス ID。ランタイムが 1 つに決めて知らせる（OpenVR）か、候補が 1 つだけのときはそれ。OpenXR は
+/// ほかのオーバーレイも候補に入るので、複数のときは、ウィンドウを持つものがちょうど 1 つの場合だけ決める。
+/// 決められない場合は送らない（別のアプリへ文字を入力しないため）。
+fn game(vr: &mut dyn VrBackend) -> Option<u32> {
+    pick_game(&vr.scene_apps(), desktop::has_window)
+}
+
+fn pick_game(candidates: &[u32], has_window: impl Fn(u32) -> bool) -> Option<u32> {
+    match candidates {
+        [] => None,
+        [only] => Some(*only),
+        many => {
+            let mut windowed = many.iter().copied().filter(|&pid| has_window(pid));
+            windowed.next().filter(|_| windowed.next().is_none())
+        }
+    }
+}
+
 fn check(result: Result<(), desktop::Error>) {
     if let Err(error) = result {
         logger::warn!("desktop input failed", error = error);
@@ -150,7 +168,7 @@ fn send_to_game(
     carried: &Carried,
     size: Vec2,
 ) {
-    let game = vr.scene_app();
+    let game = game(vr);
     if game.is_none() {
         logger::warn!("the game closed before it was sent");
     }
@@ -383,7 +401,7 @@ fn route(
             state: State::Reading {
                 selection: stream.selection((pos / size).into()),
                 since: Instant::now(),
-                game: vr.scene_app().is_some(),
+                game: game(vr).is_some(),
                 released: false,
             },
         });
@@ -453,5 +471,23 @@ fn route(
         }
         // 別の配信の上と、ゲームへ送る文字を持って面の外にいる間の、ほかのボタンとスクロールは送らない。
         _ => over.is_some() || (f.holds() && outside(f.pos, size, margin)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pick_game;
+
+    #[test]
+    fn the_game_is_the_only_candidate_with_a_window() {
+        let windows = |pid: u32| pid == 30;
+        assert_eq!(pick_game(&[], windows), None);
+        // ランタイムが 1 つに決めて知らせたもの（OpenVR）は、そのまま使う。
+        assert_eq!(pick_game(&[10], |_| false), Some(10));
+        // ほかのオーバーレイ（ウィンドウなし）が混ざっても、ウィンドウを持つ 1 つに決まる。
+        assert_eq!(pick_game(&[10, 20, 30], windows), Some(30));
+        // 決められないときは送らない（別のアプリへ文字を入力しないため）。
+        assert_eq!(pick_game(&[10, 20], windows), None);
+        assert_eq!(pick_game(&[30, 40], |_| true), None);
     }
 }

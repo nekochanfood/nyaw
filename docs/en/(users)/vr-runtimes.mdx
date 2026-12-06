@@ -13,6 +13,13 @@ On startup, nyaw picks an available VR runtime automatically, preferring SteamVR
 | `--openvr` | SteamVR (OpenVR)  |
 | `--openxr` | OpenXR            |
 
+The OpenXR session type is set with the following options. Without them, nyaw decides once at startup (see below).
+
+| Option                | Behavior                                                                      |
+| --------------------- | ----------------------------------------------------------------------------- |
+| `--openxr-overlay`    | Always starts as an overlay on top of other applications                      |
+| `--openxr-standalone` | Always starts as the main application, drawing over the passthrough or scene  |
+
 See [compatibility](/en/docs/compatibility) for the available features and how they were verified.
 
 ## SteamVR (OpenVR)
@@ -21,6 +28,9 @@ To start nyaw together with SteamVR, turn on [autostart](/en/docs/updates#autost
 
 ## OpenXR
 
-- A runtime that supports `XR_EXTX_overlay`, such as Monado, is required.
+- A runtime that supports `XR_EXTX_overlay`, such as WiVRn or Monado, is required.
+- With WiVRn, nyaw checks once at startup whether another OpenXR application (such as a game) is running. If one is, nyaw overlays it; if not, nyaw starts as the main application and shows the passthrough in the background. Other runtimes always start as an overlay.
+- Because WiVRn allows only one main application, a game started after a nyaw that runs as the main application replaces nyaw. To use nyaw with a game, start the game first or pass `--openxr-overlay`.
 - SteamVR connects through OpenVR even with `--openxr`.
+- WiVRn lists only `.desktop` files whose `Categories` include `X-WiVRn-VR`, and the installer registers nyaw that way.
 - OpenXR has no standard API for these, so battery levels, autostart with the runtime and blocking game input while the dashboard is open are not available.

@@ -499,6 +499,12 @@ pub trait VrBackend {
     fn scene_app(&mut self) -> Option<u32> {
         None
     }
+    /// 実行中のゲーム（主アプリ）の候補のプロセス ID。ランタイムが 1 つに決めて知らせる場合は [`Self::scene_app`] だけ。
+    /// OpenXR は知らせないので、ランタイムのライブラリを読み込んでいるプロセスから推定する（ほかのオーバーレイも含む。
+    /// 主アプリの名前が分かれば絞る）。呼び出し側が、ウィンドウを持つものなどにさらに絞る。
+    fn scene_apps(&mut self) -> Vec<u32> {
+        self.scene_app().into_iter().collect()
+    }
     /// 両目に映る範囲（両目の視野の重なり）。ランタイムが提供しなければ `None`（呼び出し側は [`Fov::NARROW`] を想定する）。
     fn fov(&self) -> Option<Fov> {
         None
@@ -594,6 +600,9 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     fn scene_app(&mut self) -> Option<u32> {
         (**self).scene_app()
     }
+    fn scene_apps(&mut self) -> Vec<u32> {
+        (**self).scene_apps()
+    }
     fn fov(&self) -> Option<Fov> {
         (**self).fov()
     }
@@ -603,6 +612,28 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     fn set_auto_launch(&mut self, on: bool) {
         (**self).set_auto_launch(on)
     }
+}
+
+/// OpenXR のセッションの種類。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OpenXrMode {
+    /// 主アプリが有ればオーバーレイ、無ければ主アプリとして接続する（主アプリの有無を通知するランタイムのみ。
+    /// ほかのランタイムはオーバーレイ）。起動時に一度だけ判定する。
+    #[default]
+    Auto = 0,
+    /// 常にオーバーレイ（`XR_EXTX_overlay`）。主アプリの上に重ねる。
+    Overlay = 1,
+    /// 常に主アプリ。ほかのアプリが無くても、ランタイムのパススルーや背景の上に描ける代わりに、ランタイムが
+    /// 主アプリを一つしか持てない場合は、ほかのアプリと同時には動かせない。
+    Standalone = 2,
+}
+
+/// OpenXR のセッションの種類を指定する（`--openxr-overlay`、`--openxr-standalone`）。[`connect`] より前に呼ぶ。
+pub fn set_openxr_mode(mode: OpenXrMode) {
+    #[cfg(feature = "openxr")]
+    openxr::set_mode(mode);
+    #[cfg(not(feature = "openxr"))]
+    let _ = mode;
 }
 
 /// 希望のランタイムに接続する。VR ランタイムを希望した（または指定なしの）場合は、

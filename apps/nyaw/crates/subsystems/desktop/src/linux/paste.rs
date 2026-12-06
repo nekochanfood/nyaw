@@ -1,0 +1,146 @@
+//! 貼り付けでの入力。クリップボードを一時的に借りて、`Ctrl+V` を送り、元の中身へ戻す。
+//!
+//! キーボードの配列に無い文字（日本語など）も送れる。借りている間も、クリップボードの履歴（KDE の Klipper、CopyQ など、
+//! `x-kde-passwordManagerHint` を見る管理ソフト）には残さない。
+//!
+//! - **Wayland**（`wl-clipboard-rs`。data-control が要る）: 元の中身を、形式ごと（HTML つきの文字、画像、空を含む）に保存して、
+//!   同じ形式で戻す。
+//! - **X11**（`arboard`）: 元の中身が文字なら、文字を戻す。文字でなければ、空として扱う（画像などは戻せない）。
+
+use std::{collections::HashSet, io::Read, thread, time::Duration};
+
+use arboard::{Clipboard, SetExtLinux};
+use wl_clipboard_rs::{
+    copy::{self, MimeSource, MimeType, Options, Source},
+    paste::{self, ClipboardType, Seat},
+};
+
+use crate::Error;
+
+/// `Ctrl+V` を送ってから、ゲームがクリップボードを読み終えるのを待つ時間。読む前に戻すと、元の中身が貼り付いてしまう。
+const WAIT: Duration = Duration::from_millis(500);
+/// 保存する中身の合計の上限。超えるときは、戻せなくなるのを避けて、貼り付けない。
+const MAX_SAVED: u64 = 64 * 1024 * 1024;
+/// 履歴に残さないことを、クリップボードの管理ソフトに伝える形式（KDE の Klipper、CopyQ など）。
+const HINT_MIME: &str = "x-kde-passwordManagerHint";
+const HINT: &[u8] = b"secret";
+
+/// `text` を貼り付ける。`send` は、貼り付けを起こすキー（`Ctrl+V`）を送り、送れたかを返す。送れなかったとき、
+/// クリップボードを借りられなかったときは、エラーを返す（クリップボードは、元の中身に戻してある）。
+pub(super) fn paste(text: &str, send: impl FnOnce() -> std::io::Result<bool>) -> Result<(), Error> {
+    if wayland() {
+        let saved = save()?;
+        let result = wayland_set(text).and_then(|()| send_and_wait(send));
+        restore(saved);
+        result
+    } else {
+        let mut clipboard = Clipboard::new().map_err(|e| Error(format!("clipboard: {e}")))?;
+        let previous = clipboard.get_text().ok();
+        clipboard
+            .set()
+            .exclude_from_history()
+            .text(text)
+            .map_err(|e| Error(format!("clipboard: {e}")))?;
+        let result = send_and_wait(send);
+        let restored = match previous {
+            Some(previous) => clipboard.set().exclude_from_history().text(previous),
+            None => clipboard.clear(),
+        };
+        if let Err(error) = restored {
+            logger::warn!("cannot restore the clipboard", error = error);
+        }
+        result
+    }
+}
+
+fn send_and_wait(send: impl FnOnce() -> std::io::Result<bool>) -> Result<(), Error> {
+    match send() {
+        Ok(true) => {
+            thread::sleep(WAIT);
+            Ok(())
+        }
+        Ok(false) => Err(Error("the keyboard has no Ctrl+V".into())),
+        Err(error) => Err(Error(format!("XTest: {error}"))),
+    }
+}
+
+fn wayland() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+}
+
+fn clipboard_error(error: impl std::fmt::Display) -> Error {
+    Error(format!("clipboard: {error}"))
+}
+
+/// 形式（MIME タイプ）と、その中身。履歴に残さない指定は含めない。
+type Saved = Vec<(String, Vec<u8>)>;
+
+/// 今のクリップボードの中身を、すべて保存する。空なら空の一覧。
+fn save() -> Result<Saved, Error> {
+    let mimes: HashSet<String> =
+        match paste::get_mime_types(ClipboardType::Regular, Seat::Unspecified) {
+            Ok(mimes) => mimes,
+            Err(paste::Error::ClipboardEmpty | paste::Error::NoMimeType) => return Ok(Vec::new()),
+            Err(error) => return Err(clipboard_error(error)),
+        };
+    let mut budget = MAX_SAVED;
+    let mut saved = Vec::new();
+    for mime in mimes.into_iter().filter(|m| m != HINT_MIME) {
+        // 読めない形式（所有者が応答しない、など）は、戻せないので飛ばす。
+        let Ok((pipe, _)) = paste::get_contents(
+            ClipboardType::Regular,
+            Seat::Unspecified,
+            paste::MimeType::Specific(&mime),
+        ) else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        let read = pipe
+            .take(budget + 1)
+            .read_to_end(&mut bytes)
+            .map_err(clipboard_error)?;
+        if read as u64 > budget {
+            return Err(Error("the clipboard is too large to hold".into()));
+        }
+        budget -= read as u64;
+        saved.push((mime, bytes));
+    }
+    Ok(saved)
+}
+
+fn sources(contents: Vec<(MimeType, Vec<u8>)>) -> Vec<MimeSource> {
+    contents
+        .into_iter()
+        .chain([(MimeType::Specific(HINT_MIME.into()), HINT.to_vec())])
+        .map(|(mime_type, bytes)| MimeSource {
+            source: Source::Bytes(bytes.into_boxed_slice()),
+            mime_type,
+        })
+        .collect()
+}
+
+fn wayland_set(text: &str) -> Result<(), Error> {
+    let mut options = Options::new();
+    options.clipboard(copy::ClipboardType::Regular);
+    options
+        .copy_multi(sources(vec![(MimeType::Text, text.as_bytes().to_vec())]))
+        .map_err(clipboard_error)
+}
+
+/// 保存した中身を、同じ形式で戻す。戻せなくても、貼り付けた結果は変わらないので、記録だけする。
+/// 空だった場合は、空の文字にする。クリップボードを消しても、Xwayland が、送った文字を提示し続けることがあるため。
+fn restore(saved: Saved) {
+    let contents = if saved.is_empty() {
+        vec![(MimeType::Text, Vec::new())]
+    } else {
+        saved
+            .into_iter()
+            .map(|(mime, bytes)| (MimeType::Specific(mime), bytes))
+            .collect()
+    };
+    let mut options = Options::new();
+    options.clipboard(copy::ClipboardType::Regular);
+    if let Err(error) = options.copy_multi(sources(contents)) {
+        logger::warn!("cannot restore the clipboard", error = error);
+    }
+}

@@ -333,6 +333,7 @@ fn compositor_keymap(keyboard: SeatKeyboard) -> Result<String, String> {
 // ---- X11 ----
 
 const SHIFT_L: u32 = 0xffe1;
+pub(super) const CONTROL_L: u32 = 0xffe3;
 
 pub(super) struct X11 {
     conn: RustConnection,
@@ -481,6 +482,33 @@ impl X11 {
         Ok(keycode)
     }
 
+    /// 修飾キー `modifier` を押したまま `key`（どちらも keysym）を `hold` のあいだ押して離し、送り終えるまで待つ。配列に
+    /// 無いキーがあれば、何も送らず `false`。
+    pub(super) fn chord(&mut self, modifier: u32, key: u32, hold: Duration) -> io::Result<bool> {
+        self.read_mapping().map_err(io::Error::other)?;
+        let (Some((modifier, _)), Some((key, _))) = (self.find(modifier), self.find(key)) else {
+            return Ok(false);
+        };
+        self.key(modifier, true)?;
+        self.key(key, true)?;
+        self.conn.flush().map_err(io::Error::other)?;
+        std::thread::sleep(hold);
+        self.key(key, false)?;
+        self.key(modifier, false)?;
+        self.sync()?;
+        Ok(true)
+    }
+
+    /// 送り終えるまで待ち、続く操作（次のフレームの判定）が送った後の状態を見るようにする。
+    fn sync(&self) -> io::Result<()> {
+        self.conn
+            .get_input_focus()
+            .map_err(io::Error::other)?
+            .reply()
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
     pub(super) fn send(&mut self, output: Output) -> io::Result<()> {
         match output {
             Output::Keys(keys) => {
@@ -511,13 +539,7 @@ impl X11 {
                 }
             }
         }
-        // 送り終えるまで待ち、続く操作（次のフレームの判定）が送った後の状態を見るようにする。
-        self.conn
-            .get_input_focus()
-            .map_err(io::Error::other)?
-            .reply()
-            .map_err(io::Error::other)?;
-        Ok(())
+        self.sync()
     }
 }
 
@@ -560,11 +582,24 @@ struct WlrState {
     keymap: Option<String>,
 }
 
-/// wlroots 系の仮想キーボードで、フォーカスのある所へ `text` を入力する。
-pub(super) fn type_wayland(text: &str) -> Result<(), String> {
-    Wlr::new()?
-        .send(Output::Text(text.into()))
-        .map_err(|e| e.to_string())
+/// wlroots 系の仮想キーボードで、フォーカスのある所へ `Ctrl+V` を `hold` のあいだ押す。コンポジタの配列に（修飾キー無しで）
+/// 出せる `Ctrl` か `v` が無ければ、何も送らず `false`。
+pub(super) fn ctrl_v_wayland(hold: Duration) -> Result<bool, String> {
+    let mut wlr = Wlr::new()?;
+    let Some(layout) = Layout::parse(&wlr.system) else {
+        return Ok(false);
+    };
+    let (Some((ctrl, 0)), Some((v, 0))) = (layout.find(CONTROL_L), layout.find(u32::from('v')))
+    else {
+        return Ok(false);
+    };
+    let keys = |down| [ctrl, v].map(|code| KeyEvent { code, down });
+    wlr.send(Output::Keys(keys(true).into()))
+        .map_err(|e| e.to_string())?;
+    std::thread::sleep(hold);
+    wlr.send(Output::Keys(keys(false).into()))
+        .map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 struct Wlr {

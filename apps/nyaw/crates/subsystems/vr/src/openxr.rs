@@ -3,22 +3,93 @@
 //! 描画は Vulkan（XR_KHR_vulkan_enable2）のスワップチェーンへ書き込む。
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use ash::vk::{self, Handle};
 use openxr as xr;
 
 use crate::gpu::{self, Gpu};
 use crate::{
-    Frame, Hand, HandSkeleton, OverlayId, Pose, Quat, RawController, Runtime, Vec3, VrBackend,
-    VrError,
+    Frame, Hand, HandSkeleton, OpenXrMode, OverlayId, Pose, Quat, RawController, Runtime, Vec3,
+    VrBackend, VrError,
 };
+
+static MODE: AtomicU8 = AtomicU8::new(OpenXrMode::Auto as u8);
+
+/// セッションの種類の指定（`--openxr-standalone`、`--openxr-overlay`）。`connect` より前に呼ぶ。
+pub(crate) fn set_mode(mode: OpenXrMode) {
+    MODE.store(mode as u8, Ordering::Relaxed);
+}
+
+fn mode() -> OpenXrMode {
+    match MODE.load(Ordering::Relaxed) {
+        m if m == OpenXrMode::Overlay as u8 => OpenXrMode::Overlay,
+        m if m == OpenXrMode::Standalone as u8 => OpenXrMode::Standalone,
+        _ => OpenXrMode::Auto,
+    }
+}
+
+/// 主アプリが無いことを、起動時に確かめる時間。主アプリがあれば、`XR_EXTX_overlay` のセッションが同期した直後
+/// （WiVRn で約 40ms）に、`MainSessionVisibilityChangedEXTX` が届く。
+const MAIN_SESSION_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// 自動の判定で、主アプリが無いときに単独で起動してよいランタイム。主アプリが有るときにこのイベントを送ることを、
+/// 実機で確かめたものに限る。送らないランタイムで単独の起動に切り替えると、起動中のゲームを置き換えてしまう。
+const STANDALONE_RUNTIMES: &[&str] = &["WiVRn"];
+
+/// 主アプリとして起動するか。`main_seen` は、主セッションの通知が届いたか。
+fn standalone_needed(mode: OpenXrMode, runtime: &str, main_seen: bool) -> bool {
+    match mode {
+        OpenXrMode::Standalone => true,
+        OpenXrMode::Overlay => false,
+        OpenXrMode::Auto => STANDALONE_RUNTIMES.contains(&runtime) && !main_seen,
+    }
+}
+
+/// 描画の下に見せる背景の合成方式。パススルー（`ALPHA_BLEND`、なければ `ADDITIVE`）を優先し、無ければ `OPAQUE`。
+fn pick_blend(available: &[xr::EnvironmentBlendMode]) -> xr::EnvironmentBlendMode {
+    [
+        xr::EnvironmentBlendMode::ALPHA_BLEND,
+        xr::EnvironmentBlendMode::ADDITIVE,
+    ]
+    .into_iter()
+    .find(|m| available.contains(m))
+    .unwrap_or(xr::EnvironmentBlendMode::OPAQUE)
+}
 
 pub(crate) fn available() -> bool {
     os::openxr_runtime_manifest().is_some()
 }
 
 pub(crate) fn connect() -> Result<Box<dyn VrBackend>, VrError> {
-    Ok(Box::new(OpenXrBackend::new()?))
+    let mode = mode();
+    if mode == OpenXrMode::Standalone {
+        return Ok(Box::new(OpenXrBackend::new(true)?));
+    }
+    let mut backend = OpenXrBackend::new(false)?;
+    if mode == OpenXrMode::Auto && STANDALONE_RUNTIMES.contains(&backend.runtime_name.as_str()) {
+        backend.wait_for_main_session(MAIN_SESSION_WAIT);
+        if standalone_needed(mode, &backend.runtime_name, backend.main_seen) {
+            logger::info!("no main OpenXR application, starting as the main application");
+            // オーバーレイのセッションを閉じてから作り直す。ランタイムが片付けるまで、作成に失敗することがある。
+            drop(backend);
+            return connect_standalone();
+        }
+    }
+    Ok(Box::new(backend))
+}
+
+/// 主アプリとして接続する。直前のセッションをランタイムが片付けるまでの失敗は、少し待って繰り返す。
+fn connect_standalone() -> Result<Box<dyn VrBackend>, VrError> {
+    let mut last = None;
+    for _ in 0..10 {
+        match OpenXrBackend::new(true) {
+            Ok(b) => return Ok(Box::new(b)),
+            Err(e) => last = Some(e),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    Err(last.unwrap_or(VrError::NoRuntime))
 }
 
 fn xr_err(what: &str) -> impl FnOnce(xr::sys::Result) -> VrError + '_ {
@@ -113,6 +184,9 @@ struct Overlay {
     pose: Pose,
     visible: bool,
     color_scale: xr::sys::CompositionLayerColorScaleBiasKHR,
+    /// `color_scale` の元になる不透明度と明るさ（どちらを変えても両方から求め直す）。
+    alpha: f32,
+    brightness: f32,
     sort: u32,
     swapchain: Option<Swapchain>,
 }
@@ -131,6 +205,8 @@ struct Swapchain {
 pub(crate) struct OpenXrBackend {
     // フィールドは宣言順に破棄される。セッション由来のものを先に、Vulkan、インスタンスの順に。
     overlays: HashMap<u64, Overlay>,
+    /// xrEndFrame に渡す背景の合成方式。
+    blend: xr::EnvironmentBlendMode,
     next_id: u64,
     /// 1 フレームに出力可能なレイヤー数（`maxLayerCount`）。超過すると xrEndFrame が失敗して何も出力されなくなる。
     max_layers: usize,
@@ -163,6 +239,11 @@ pub(crate) struct OpenXrBackend {
     immutable_swapchains: bool,
     /// セッションが EXITING / LOSS_PENDING になった。`Frame::quit` で上位へ通知する。
     quit: bool,
+    /// 主セッションの通知（`MainSessionVisibilityChangedEXTX`）が届いた。主アプリが有ることを示す。
+    main_seen: bool,
+    /// ランタイムのライブラリを読み込んでいるプロセス（実行中のゲームの候補）。
+    clients: openxr_scene::Clients,
+    runtime_name: String,
     /// 両目に映る範囲（最初に目の位置が取得できたフレームで読み取る）。
     fov: Option<crate::Fov>,
     gpu: Gpu,
@@ -170,13 +251,13 @@ pub(crate) struct OpenXrBackend {
 }
 
 impl OpenXrBackend {
-    fn new() -> Result<Self, VrError> {
+    fn new(standalone: bool) -> Result<Self, VrError> {
         let entry = xr::Entry::linked(&()).map_err(xr_err("OpenXR loader"))?;
         let available = entry
             .enumerate_extensions()
             .map_err(xr_err("xrEnumerateInstanceExtensionProperties"))?;
         for (ok, name) in [
-            (available.extx_overlay, "XR_EXTX_overlay"),
+            (standalone || available.extx_overlay, "XR_EXTX_overlay"),
             (available.khr_vulkan_enable2, "XR_KHR_vulkan_enable2"),
         ] {
             if !ok {
@@ -186,7 +267,7 @@ impl OpenXrBackend {
             }
         }
         let mut extensions = xr::ExtensionSet::default();
-        extensions.extx_overlay = true;
+        extensions.extx_overlay = !standalone;
         extensions.khr_vulkan_enable2 = true;
         extensions.khr_composition_layer_color_scale_bias =
             available.khr_composition_layer_color_scale_bias;
@@ -208,6 +289,10 @@ impl OpenXrBackend {
                 &(),
             )
             .map_err(xr_err("xrCreateInstance"))?;
+        let runtime_name = instance
+            .properties()
+            .map_err(xr_err("xrGetInstanceProperties"))?
+            .runtime_name;
         let system = instance
             .system(xr::FormFactor::HEAD_MOUNTED_DISPLAY)
             .map_err(xr_err("xrGetSystem"))?;
@@ -218,8 +303,22 @@ impl OpenXrBackend {
             .graphics_properties
             .max_layer_count as usize;
         let gpu = create_gpu(&instance, system)?;
-        let session = create_overlay_session(&instance, system, &gpu)?;
+        let session = create_session(&instance, system, &gpu, standalone)?;
         let (session, waiter, stream) = session;
+        let blend = if standalone {
+            let modes = instance
+                .enumerate_environment_blend_modes(
+                    system,
+                    xr::ViewConfigurationType::PRIMARY_STEREO,
+                )
+                .map_err(xr_err("xrEnumerateEnvironmentBlendModes"))?;
+            let blend = pick_blend(&modes);
+            logger::info!("OpenXR standalone session", blend = ?blend, available = ?modes);
+            blend
+        } else {
+            // オーバーレイは主アプリの合成方式に従う。
+            xr::EnvironmentBlendMode::OPAQUE
+        };
 
         let stage_type = if session
             .enumerate_reference_spaces()
@@ -361,6 +460,7 @@ impl OpenXrBackend {
 
         Ok(Self {
             overlays: HashMap::new(),
+            blend,
             next_id: 0,
             max_layers,
             stage,
@@ -384,9 +484,22 @@ impl OpenXrBackend {
             lost: false,
             immutable_swapchains: false,
             quit: false,
+            main_seen: false,
+            // ランタイムごとの判別は、ここに並べる（Monado 系は `monado`）。
+            clients: openxr_scene::Clients::watch(&[monado::open]),
+            runtime_name,
             gpu,
             instance,
         })
+    }
+
+    /// 主セッションの通知が届くか、`wait` が過ぎるまで、イベントを処理して待つ。
+    fn wait_for_main_session(&mut self, wait: std::time::Duration) {
+        let end = std::time::Instant::now() + wait;
+        while !self.main_seen && std::time::Instant::now() < end {
+            self.handle_events();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 
     /// セッションやインスタンスが失われたら、以後のフレームと送信を止める（エラーを出し続けないため）。
@@ -414,6 +527,10 @@ impl OpenXrBackend {
     fn handle_events(&mut self) {
         let mut buf = xr::EventDataBuffer::new();
         while let Ok(Some(event)) = self.instance.poll_event(&mut buf) {
+            if matches!(event, xr::Event::MainSessionVisibilityChangedEXTX(_)) {
+                self.main_seen = true;
+                continue;
+            }
             let xr::Event::SessionStateChanged(e) = event else {
                 continue;
             };
@@ -517,10 +634,7 @@ impl OpenXrBackend {
             .collect();
         let layers: Vec<&xr::CompositionLayerBase<xr::Vulkan>> =
             quads.iter().map(|q| &**q).collect();
-        if let Err(e) = self
-            .stream
-            .end(time, xr::EnvironmentBlendMode::OPAQUE, &layers)
-        {
+        if let Err(e) = self.stream.end(time, self.blend, &layers) {
             eprintln!("OpenXR: xrEndFrame: {e}");
         }
     }
@@ -763,12 +877,13 @@ type SessionParts = (
     xr::FrameStream<xr::Vulkan>,
 );
 
-/// `SessionCreateInfoOverlayEXTX` を繋いでセッションを作る。openxr クレートの `create_session` は
+/// セッションを作る。オーバーレイなら `SessionCreateInfoOverlayEXTX` を繋ぐ。openxr クレートの `create_session` は
 /// `next` を繋げないので、生の関数を呼んでから包む。
-fn create_overlay_session(
+fn create_session(
     instance: &xr::Instance,
     system: xr::SystemId,
     gpu: &Gpu,
+    standalone: bool,
 ) -> Result<SessionParts, VrError> {
     let overlay = xr::sys::SessionCreateInfoOverlayEXTX {
         ty: xr::sys::SessionCreateInfoOverlayEXTX::TYPE,
@@ -779,7 +894,11 @@ fn create_overlay_session(
     };
     let binding = xr::sys::GraphicsBindingVulkanKHR {
         ty: xr::sys::GraphicsBindingVulkanKHR::TYPE,
-        next: &overlay as *const _ as *const _,
+        next: if standalone {
+            std::ptr::null()
+        } else {
+            &overlay as *const _ as *const _
+        },
         instance: gpu.instance.handle().as_raw() as _,
         physical_device: gpu.physical.as_raw() as _,
         device: gpu.device.handle().as_raw() as _,
@@ -798,6 +917,19 @@ fn create_overlay_session(
         return Err(VrError::Runtime(format!("xrCreateSession: {r}")));
     }
     Ok(unsafe { xr::Session::from_raw(instance.clone(), raw, Box::new(())) })
+}
+
+/// 不透明度と明るさから、レイヤーの色の拡大率 `[r, g, b, a]` を求める。
+/// 描画は事前乗算アルファなので、RGB も alpha と同じ割合で減らす。alpha だけを減らすと、半透明の間は
+/// RGB が alpha より明るくなり、閉じるフェードの途中で縁や中身が白く乱れる（WiVRn で確認した）。
+fn layer_scale(alpha: f32, brightness: f32) -> [f32; 4] {
+    let rgb = brightness * alpha;
+    [rgb, rgb, rgb, alpha]
+}
+
+fn apply_scale(o: &mut Overlay) {
+    let [r, g, b, a] = layer_scale(o.alpha, o.brightness);
+    o.color_scale.color_scale = xr::Color4f { r, g, b, a };
 }
 
 fn to_posef(p: Pose) -> xr::Posef {
@@ -828,6 +960,10 @@ fn from_posef(p: xr::Posef) -> Pose {
 impl VrBackend for OpenXrBackend {
     fn fov(&self) -> Option<crate::Fov> {
         self.fov
+    }
+
+    fn scene_apps(&mut self) -> Vec<u32> {
+        self.clients.pids()
     }
 
     fn max_overlays(&self) -> Option<usize> {
@@ -932,6 +1068,8 @@ impl VrBackend for OpenXrBackend {
                         a: 0.0,
                     },
                 },
+                alpha: 1.0,
+                brightness: 1.0,
                 sort: 0,
                 swapchain: None,
             },
@@ -973,8 +1111,8 @@ impl VrBackend for OpenXrBackend {
             return false;
         }
         if let Some(o) = self.overlays.get_mut(&id.0) {
-            // 拡張は事前乗算を外してから適用するので、RGB は保ち alpha だけを減らす。
-            o.color_scale.color_scale.a = alpha.clamp(0.0, 1.0);
+            o.alpha = alpha.clamp(0.0, 1.0);
+            apply_scale(o);
         }
         true
     }
@@ -989,12 +1127,8 @@ impl VrBackend for OpenXrBackend {
             return false;
         }
         if let Some(o) = self.overlays.get_mut(&id.0) {
-            let b = brightness.clamp(0.0, 1.0);
-            (
-                o.color_scale.color_scale.r,
-                o.color_scale.color_scale.g,
-                o.color_scale.color_scale.b,
-            ) = (b, b, b);
+            o.brightness = brightness.clamp(0.0, 1.0);
+            apply_scale(o);
         }
         true
     }
@@ -1077,6 +1211,33 @@ impl Drop for OpenXrBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 自動の判定は、通知を確かめたランタイムで主アプリが無いときだけ、単独で起動する。
+    /// 通知を確かめていないランタイムでは、主アプリが有っても通知が届かないかもしれず、ゲームを置き換えてしまう。
+    #[test]
+    fn auto_starts_standalone_only_without_a_main_app_on_a_verified_runtime() {
+        use OpenXrMode::*;
+        assert!(standalone_needed(Auto, "WiVRn", false));
+        assert!(!standalone_needed(Auto, "WiVRn", true));
+        assert!(!standalone_needed(Auto, "Monado", false));
+        assert!(!standalone_needed(Auto, "SteamVR/OpenXR", false));
+        // 指定は判定より優先する。
+        assert!(standalone_needed(Standalone, "Monado", true));
+        assert!(!standalone_needed(Overlay, "WiVRn", false));
+    }
+
+    #[test]
+    fn passthrough_is_preferred_over_an_opaque_background() {
+        use xr::EnvironmentBlendMode as M;
+        assert_eq!(pick_blend(&[M::OPAQUE, M::ALPHA_BLEND]), M::ALPHA_BLEND);
+        assert_eq!(pick_blend(&[M::ADDITIVE, M::OPAQUE]), M::ADDITIVE);
+        assert_eq!(
+            pick_blend(&[M::OPAQUE, M::ADDITIVE, M::ALPHA_BLEND]),
+            M::ALPHA_BLEND
+        );
+        assert_eq!(pick_blend(&[M::OPAQUE]), M::OPAQUE);
+        assert_eq!(pick_blend(&[]), M::OPAQUE);
+    }
 
     #[test]
     fn posef_roundtrip() {

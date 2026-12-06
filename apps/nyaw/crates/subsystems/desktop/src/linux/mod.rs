@@ -7,6 +7,8 @@ mod eis;
 pub(super) mod embedded;
 mod focus;
 mod keyboard;
+mod kwin;
+mod paste;
 mod pipewire;
 mod portal;
 mod sway;

@@ -42,7 +42,9 @@ SteamVR の OpenXR ランタイムは `XR_EXTX_overlay` を提供しない。そ
 
 ### 実行中のゲーム
 
-`VrBackend::scene_app` は、実行中のゲーム（シーンアプリ）のプロセス ID を返す。OpenVR は `GetCurrentSceneProcessId` で調べる。OpenXR と novr には調べる手段が無いので `None` を返し、配信からゲームへ文字を送る操作は出ない。
+`VrBackend::scene_app` は、ランタイムが 1 つに決めて知らせる、実行中のゲーム（シーンアプリ）のプロセス ID を返す。OpenVR は `GetCurrentSceneProcessId` で調べる。OpenXR と novr には知らせる手段が無いので `None` を返す。
+
+`VrBackend::scene_apps` は、ゲームの候補のプロセス ID を返す。既定は `scene_app` の 1 件で、OpenXR だけは推定する（推定の方法は「OpenXR のセッションの種類」と並ぶ「実行中のゲームの候補」の項）。呼び出し側（`kernel` の `desktop_panels/forward.rs` の `game`）は、候補が 1 つならそれを使い、複数なら、ウィンドウを持つものがちょうど 1 つの場合だけ決める。決められなければ送らない。
 
 ### アクションバインディング
 
@@ -77,4 +79,11 @@ OpenVR 環境における操作は、SteamVR Input システム（`openvr/action
   - 表示サーバーは少数のバッファを順に使うため、取り込んだ DMA-BUF は inode と配置で引いて使い回し、使うたびに外部のキューから所有を移す。2 秒使われないもの、または 16 を超えたものは手放す。
   - 取り込みの資源と画像は自分の送信が完了したら手放し、バッファを表示サーバーへ返す。完了は毎フレームの `poll` で待たずに確かめる。次の転送を待ってから手放す方式では、配信の画像しか送らない間に PipeWire のバッファ（4 枚）がすべて手元に残り、配信が止まった。
   - SteamVR（null ドライバ）で 1920×1080 の KDE の画面を portal 経由で配信したとき、1 フレームの送信にかかるメインスレッドの時間は、RGBA の転送で平均 0.97ms、取り込みで平均 0.16ms（使い回しが効いた後は約 0.08ms。各バッファの初回の取り込みは 3〜7ms）だった。
+- **OpenXR のセッションの種類**（`OpenXrMode`）: `--openxr-overlay` は `XR_EXTX_overlay` のセッション、`--openxr-standalone` はオーバーレイ拡張を使わない通常のセッション（主アプリ）を作る（`openxr.rs` の `connect`）。指定がなければ自動で決める。オーバーレイのセッションを作って約 1.5 秒のあいだイベントを処理し、`MainSessionVisibilityChangedEXTX` が届けば主アプリが有るのでそのまま使い、届かなければセッションを閉じて主アプリとして作り直す。このイベントは、主アプリが有るときだけ WiVRn が送ることを実機で確かめた。送らないランタイムで切り替えると起動中のゲームを置き換えるため、自動で主アプリとして起動するのは確かめたランタイム（`STANDALONE_RUNTIMES`、WiVRn）だけで、ほかはオーバーレイになる。判定は起動時に一度だけで、実行中には切り替えない。
+- **背景の合成方式**: 主アプリのセッションでは、`xrEndFrame` の合成方式をランタイムが返す一覧から `ALPHA_BLEND`、`ADDITIVE`、`OPAQUE` の順に選ぶ（`pick_blend`）。オーバーレイのセッションの背景は主アプリが決めるため、主アプリがないと黒になる。
+- **フェードの色の拡大率**: 描画は事前乗算アルファである。不透明度（`set_overlay_alpha`）で薄めるときは、RGB も alpha と同じ割合で減らす（`layer_scale`）。alpha だけを減らすと、半透明の間は RGB が alpha より明るくなり、パネルを閉じるフェードの途中で表示が乱れる（WiVRn で確認した）。
+- **実行中のゲームの候補**（`VrBackend::scene_apps`。OpenXR のみ。実装は `openxr_scene` と `monado`）: OpenXR にはランタイムが主アプリのプロセスを知らせる API が無いので、次の 2 つから推定する。呼び出し側は、候補をウィンドウを持つものなどに絞って使う。
+  - **ランタイムのライブラリを読み込んでいるプロセス**（`openxr_scene`。どのランタイムにも共通。Linux のみ）: `/proc/<pid>/maps` に使用中のランタイムのライブラリ（`libopenxr_wivrn.so` など）があるプロセスから、自分を除く。主アプリのほか、ほかのオーバーレイも含む。2 秒ごとに背景のスレッドが探し直す。
+  - **主アプリの有無と名前**（ランタイム固有。`openxr_scene::PrimaryProbe`）: 主アプリが無ければ候補は空になる。名前が分かり、プロセス名（`/proc/<pid>/comm`）がちょうど 1 つに一致すれば、そのプロセスだけにする。Monado 系（Monado 本体と WiVRn）は、`monado` クレートが libmonado（WiVRn は `libmonado_wivrn.so`）から調べる。libmonado のクライアントの識別子はプロセス ID ではないので、分かるのは名前までである。判別の手段を持たないランタイムは、この絞り込みを行わない。
+  - **ランタイム固有の処理は `openxr_scene` に入れず、ランタイムごとのクレートに分ける**。新しい派閥に対応するときは、`PrimaryProbe` を実装して `openxr_scene::Opener` を作り、`openxr.rs` の `Clients::watch` の引数へ足す。
 - **実機検証の範囲**: OpenVR は null ドライバ環境での接続および Vulkan オーバーレイ送信まで、Windows と Linux の両方で検証済み（Linux では SteamVR のコンポジタに nyaw のパネルが合成されることも確認した）。OpenXR は Monado 環境（Windows）でのオーバーレイ表示まで検証済みで、Linux では未検証である。実機コントローラの完全な挙動検証は継続課題である。

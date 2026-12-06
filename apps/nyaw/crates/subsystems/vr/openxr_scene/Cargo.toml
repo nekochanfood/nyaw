@@ -1,0 +1,8 @@
+[package]
+name = "openxr_scene"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+logger.workspace = true
