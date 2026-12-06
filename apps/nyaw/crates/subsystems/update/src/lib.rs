@@ -172,7 +172,7 @@ fn repository_releases(url: &str) -> String {
 }
 
 fn github_releases(repository: &str) -> String {
-    format!("https://api.github.com/repos/{repository}/releases?per_page=30")
+    format!("https://api.github.com/repos/{repository}/releases?per_page=100")
 }
 
 /// `feed` のすべてのページを取得する（どれを推奨するかは呼び出し側が決める）。別スレッドで呼び出す。

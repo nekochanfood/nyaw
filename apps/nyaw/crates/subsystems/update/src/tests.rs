@@ -165,7 +165,7 @@ fn incomplete_and_draft_releases_are_dropped() {
 fn the_api_url_comes_from_the_repository() {
     assert_eq!(
         repository_releases("https://github.com/example/app/"),
-        "https://api.github.com/repos/example/app/releases?per_page=30"
+        "https://api.github.com/repos/example/app/releases?per_page=100"
     );
     // 識別情報を指定していないテストのバイナリには、取得元がない。
     assert_eq!(releases_url(), None);
@@ -187,13 +187,13 @@ fn only_a_loopback_server_can_stand_in_for_github() {
     }
 }
 
-/// 30 件のプレリリースの後に正式版を返す。2 ページ目の失敗も再現する。
+/// 100 件のプレリリースの後に正式版を返す。2 ページ目の失敗も再現する。
 fn paged_feed(fail_second: bool) -> (Feed, std::sync::mpsc::Receiver<String>) {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let first: Vec<_> = (0..30)
+    let first: Vec<_> = (0..100)
         .map(|i| {
             fake::release(
                 &format!("v2026.0.2-beta.{i}"),
@@ -246,14 +246,20 @@ fn paged_feed(fail_second: bool) -> (Feed, std::sync::mpsc::Receiver<String>) {
             stream.write_all(&body).unwrap();
         }
     });
-    (fake::feed(&base), received)
+    (
+        Feed {
+            url: format!("{base}/releases?per_page=100"),
+            ..fake::feed(&base)
+        },
+        received,
+    )
 }
 
 #[test]
 fn checks_later_pages_for_stable_releases() {
     let (feed, requests) = paged_feed(false);
     let releases = check(&feed).unwrap();
-    assert_eq!(releases.len(), 31);
+    assert_eq!(releases.len(), 101);
     assert_eq!(
         releases
             .iter()
@@ -262,16 +268,16 @@ fn checks_later_pages_for_stable_releases() {
             .collect::<Vec<_>>(),
         [99]
     );
-    assert_eq!(requests.recv().unwrap(), "/releases");
-    assert_eq!(requests.recv().unwrap(), "/releases?page=2");
+    assert_eq!(requests.recv().unwrap(), "/releases?per_page=100");
+    assert_eq!(requests.recv().unwrap(), "/releases?per_page=100&page=2");
 }
 
 #[test]
 fn a_later_page_failure_does_not_report_an_incomplete_list() {
     let (feed, requests) = paged_feed(true);
     assert!(check(&feed).is_err());
-    assert_eq!(requests.recv().unwrap(), "/releases");
-    assert_eq!(requests.recv().unwrap(), "/releases?page=2");
+    assert_eq!(requests.recv().unwrap(), "/releases?per_page=100");
+    assert_eq!(requests.recv().unwrap(), "/releases?per_page=100&page=2");
 }
 
 #[test]

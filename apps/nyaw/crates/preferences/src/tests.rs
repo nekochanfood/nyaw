@@ -332,13 +332,14 @@ fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
     kernel::config::save_at(&path, "logger", "level", "debug").unwrap();
     kernel::config::save_at(&path, "design", "bold_text", true).unwrap();
     let app = kernel::config::parse(text).unwrap().app;
+    let writer = kernel::config::Writer::start(path.clone()).unwrap();
     cx.update(|cx| {
         assert!(sync(&app, None, cx), "初回の読み込み");
         assert_eq!(get(cx).theme, ThemeMode::Light);
         assert!(!sync(&app, None, cx), "変更がなければ false");
         set(Preference::Language(Language::JA), cx);
         assert_eq!(get(cx).language, Language::EN, "反映は次の sync");
-        assert!(sync(&app, Some(&path), cx));
+        assert!(sync(&app, Some(&writer), cx));
         assert_eq!(get(cx).language, Language::JA);
         set(
             Preference::CustomColor(PersonalColor {
@@ -349,8 +350,9 @@ fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
             cx,
         );
         set(Preference::DashboardDistance(0.8), cx);
-        assert!(sync(&app, Some(&path), cx));
+        assert!(sync(&app, Some(&writer), cx));
     });
+    drop(writer);
     let back = saved(&path);
     assert_eq!(back.i18n.language, Some(Language::JA));
     assert_eq!(back.design.color_history.len(), 1);
