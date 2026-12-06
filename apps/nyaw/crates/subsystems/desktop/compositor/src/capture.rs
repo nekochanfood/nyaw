@@ -15,7 +15,7 @@ pub fn windows() -> Vec<WindowInfo> {
             id: w.id,
             title: w.title.clone(),
             app_id: w.app_id.clone(),
-            pid: w.pid,
+            process: w.process.clone(),
             dialogs: w.dialogs,
         })
         .collect()

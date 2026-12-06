@@ -221,15 +221,26 @@ fn draw_tree(canvas: &mut Canvas, surface: &WlSurface, origin: Point<i32, Logica
                 return;
             };
             let at = *location + view.offset;
+            let Some(size) = data.buffer_size() else {
+                return;
+            };
+            let sample = Sample {
+                src: view.src,
+                dst: view.dst,
+                size,
+                scale: f64::from(data.buffer_scale()),
+                transform: data.buffer_transform(),
+            };
+            let sample = (!sample.identity()).then_some(&sample);
             let shared = shm::with_buffer_contents(buffer, |ptr, len, info| {
                 // SAFETY: smithay が `len` バイトの共有メモリを、この呼び出しの間だけ写像している。
                 let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
-                blend(canvas, bytes, info, at);
+                blend(canvas, bytes, info, at, sample);
             });
             if shared.is_err()
                 && let Ok(dmabuf) = get_dmabuf(buffer)
             {
-                blend_dmabuf(canvas, dmabuf, at);
+                blend_dmabuf(canvas, dmabuf, at, sample);
             }
         },
         |_, _, _| true,
@@ -320,9 +331,14 @@ pub(super) fn dmabuf_state(dh: &DisplayHandle) -> Option<(DmabufState, DmabufGlo
 }
 
 /// dmabuf の画像を `at` の位置に重ねる。GPU で読み戻し、できなければメモリへの写像を CPU で読む。
-fn blend_dmabuf(canvas: &mut Canvas, dmabuf: &Dmabuf, at: Point<i32, Logical>) {
-    if !read_back(canvas, dmabuf, at) {
-        blend_mapped(canvas, dmabuf, at);
+fn blend_dmabuf(
+    canvas: &mut Canvas,
+    dmabuf: &Dmabuf,
+    at: Point<i32, Logical>,
+    sample: Option<&Sample>,
+) {
+    if !read_back(canvas, dmabuf, at, sample) {
+        blend_mapped(canvas, dmabuf, at, sample);
     }
 }
 
@@ -345,7 +361,12 @@ fn reader() -> Option<GlesRenderer> {
 }
 
 /// dmabuf を GPU のテクスチャとして取り込み、ホストのメモリへ読み戻して重ねる。失敗したら `false`。
-fn read_back(canvas: &mut Canvas, dmabuf: &Dmabuf, at: Point<i32, Logical>) -> bool {
+fn read_back(
+    canvas: &mut Canvas,
+    dmabuf: &Dmabuf,
+    at: Point<i32, Logical>,
+    sample: Option<&Sample>,
+) -> bool {
     READER.with_borrow_mut(|slot| {
         let Some(renderer) = slot.get_or_insert_with(|| {
             let renderer = reader();
@@ -379,14 +400,19 @@ fn read_back(canvas: &mut Canvas, dmabuf: &Dmabuf, at: Point<i32, Logical>) -> b
             swapped: true,
             block: None,
         };
-        blend_layout(canvas, bytes, layout, at);
+        blend_layout(canvas, bytes, layout, at, sample);
         true
     })
 }
 
 /// dmabuf をメモリに写像して読む。GPU が書き込み中の内容を読むので、読む間は同期を取る。
 // ponytail: 専用 GPU のメモリは CPU からの読み出しが非常に遅い（NVIDIA では 1 フレームに数百 ms）。GPU で読めない場合だけ使う。
-fn blend_mapped(canvas: &mut Canvas, dmabuf: &Dmabuf, at: Point<i32, Logical>) {
+fn blend_mapped(
+    canvas: &mut Canvas,
+    dmabuf: &Dmabuf,
+    at: Point<i32, Logical>,
+    sample: Option<&Sample>,
+) {
     let swapped = match dmabuf.format().code {
         Fourcc::Argb8888 | Fourcc::Xrgb8888 => false,
         Fourcc::Abgr8888 | Fourcc::Xbgr8888 => true,
@@ -417,7 +443,36 @@ fn blend_mapped(canvas: &mut Canvas, dmabuf: &Dmabuf, at: Point<i32, Logical>) {
     // GPU のメモリは、画素ごとに読むと遅く（4 MB で数秒かかり、コンポジタのスレッドが止まる）、一括で読んでから処理する。
     let bytes = mapped.to_vec();
     let _ = dmabuf.sync_plane(0, DmabufSyncFlags::END | DmabufSyncFlags::READ);
-    blend_layout(canvas, &bytes, layout, at);
+    blend_layout(canvas, &bytes, layout, at, sample);
+}
+
+/// ウィンドウの論理座標から、共有メモリまたは DMA-BUF 内の画素を引く。
+struct Sample {
+    src: Rectangle<f64, Logical>,
+    dst: smithay::utils::Size<i32, Logical>,
+    size: smithay::utils::Size<i32, Logical>,
+    scale: f64,
+    transform: Transform,
+}
+
+impl Sample {
+    fn identity(&self) -> bool {
+        self.scale == 1.0
+            && self.transform == Transform::Normal
+            && self.src == Rectangle::from_size(self.size.to_f64())
+            && self.dst == self.size
+    }
+
+    fn pixel(&self, x: i64, y: i64) -> (i64, i64) {
+        // 出力画素の中心でサンプルする。回転や反転では画素の境界ではなく中心を変換する。
+        let point = self.src.loc
+            + Point::from((
+                (x as f64 + 0.5) * self.src.size.w / f64::from(self.dst.w),
+                (y as f64 + 0.5) * self.src.size.h / f64::from(self.dst.h),
+            ));
+        let pixel = point.to_buffer(self.scale, self.transform, &self.size.to_f64());
+        (pixel.x.floor() as i64, pixel.y.floor() as i64)
+    }
 }
 
 /// 4 バイトの画素の並び。
@@ -435,7 +490,13 @@ struct Layout {
 }
 
 /// 共有メモリの画像を `at` の位置に重ねる（source over）。対応する形式は ARGB8888 と XRGB8888。
-fn blend(canvas: &mut Canvas, bytes: &[u8], info: shm::BufferData, at: Point<i32, Logical>) {
+fn blend(
+    canvas: &mut Canvas,
+    bytes: &[u8],
+    info: shm::BufferData,
+    at: Point<i32, Logical>,
+    sample: Option<&Sample>,
+) {
     let opaque = match info.format {
         wl_shm::Format::Argb8888 => false,
         wl_shm::Format::Xrgb8888 => true,
@@ -450,10 +511,16 @@ fn blend(canvas: &mut Canvas, bytes: &[u8], info: shm::BufferData, at: Point<i32
         swapped: false,
         block: None,
     };
-    blend_layout(canvas, bytes, layout, at);
+    blend_layout(canvas, bytes, layout, at, sample);
 }
 
-fn blend_layout(canvas: &mut Canvas, bytes: &[u8], layout: Layout, at: Point<i32, Logical>) {
+fn blend_layout(
+    canvas: &mut Canvas,
+    bytes: &[u8],
+    layout: Layout,
+    at: Point<i32, Logical>,
+    sample: Option<&Sample>,
+) {
     let Layout {
         width,
         height,
@@ -463,20 +530,21 @@ fn blend_layout(canvas: &mut Canvas, bytes: &[u8], layout: Layout, at: Point<i32
         swapped,
         block,
     } = layout;
-    for y in 0..height {
-        let cy = i64::from(at.y) + y;
-        if cy < 0 || cy >= i64::from(canvas.height) {
-            continue;
-        }
+    let (dst_width, dst_height) = sample.map_or((width, height), |sample| {
+        (i64::from(sample.dst.w), i64::from(sample.dst.h))
+    });
+    let left = i64::from(at.x);
+    let top = i64::from(at.y);
+    let from = (-left).max(0);
+    let to = dst_width.min(i64::from(canvas.width) - left);
+    if from >= to {
+        return;
+    }
+    for y in (-top).max(0)..dst_height.min(i64::from(canvas.height) - top) {
+        let cy = top + y;
         let row = offset + y * stride;
         // 不透明で線形の画像は、はみ出さない範囲を行ごとにまとめて並べ替える（画素ごとの計算より大幅に速い）。
-        if opaque && block.is_none() {
-            let left = i64::from(at.x);
-            let from = (-left).max(0);
-            let to = width.min(i64::from(canvas.width) - left);
-            if from >= to {
-                continue;
-            }
+        if sample.is_none() && opaque && block.is_none() {
             let Some(src) = bytes.get((row + from * 4) as usize..(row + to * 4) as usize) else {
                 return;
             };
@@ -492,14 +560,15 @@ fn blend_layout(canvas: &mut Canvas, bytes: &[u8], layout: Layout, at: Point<i32
             }
             continue;
         }
-        for x in 0..width {
-            let cx = i64::from(at.x) + x;
-            if cx < 0 || cx >= i64::from(canvas.width) {
+        for x in from..to {
+            let cx = left + x;
+            let (sx, sy) = sample.map_or((x, y), |sample| sample.pixel(x, y));
+            if sx < 0 || sy < 0 || sx >= width || sy >= height {
                 continue;
             }
             let src = match block {
-                Some(h) => offset + block_linear_offset(x * 4, y, stride, h),
-                None => row + x * 4,
+                Some(h) => offset + block_linear_offset(sx * 4, sy, stride, h),
+                None => offset + sy * stride + sx * 4,
             } as usize;
             let Some(&[b, g, r, a]) = bytes
                 .get(src..src + 4)
@@ -588,7 +657,7 @@ mod tests {
                 swapped,
                 block: None,
             };
-            blend_layout(&mut c, &bytes, layout, (-1, 1).into());
+            blend_layout(&mut c, &bytes, layout, (-1, 1).into(), None);
             let pixel = |n: u8| {
                 if swapped {
                     [n, 100 + n, 200, 255]
@@ -614,7 +683,7 @@ mod tests {
             swapped: true,
             block: None,
         };
-        blend_layout(&mut c, &[10, 20, 30, 255], layout, (0, 0).into());
+        blend_layout(&mut c, &[10, 20, 30, 255], layout, (0, 0).into(), None);
         assert_eq!(c.rgba, [10, 20, 30, 255]);
     }
 
@@ -649,9 +718,32 @@ mod tests {
             &bytes,
             info(1, 2, wl_shm::Format::Xrgb8888),
             (1, 1).into(),
+            None,
         );
         assert_eq!(c.rgba[12..16], [3, 2, 1, 255]);
         assert_eq!(c.rgba[..12], [0; 12]);
+    }
+
+    #[test]
+    fn cropped_and_rotated_pixels_fill_the_logical_viewport() {
+        let mut c = canvas(2, 1);
+        let sample = Sample {
+            src: Rectangle::new((1.0, 0.0).into(), (1.0, 1.0).into()),
+            dst: (2, 1).into(),
+            size: (2, 1).into(),
+            scale: 2.0,
+            transform: Transform::_90,
+        };
+        // 論理座標の右半分は、回転したバッファの下半分に当たる。
+        let bytes: Vec<u8> = (1..=8).flat_map(|r| [0, 0, r, 0]).collect();
+        blend(
+            &mut c,
+            &bytes,
+            info(2, 4, wl_shm::Format::Xrgb8888),
+            (0, 0).into(),
+            Some(&sample),
+        );
+        assert_eq!(c.rgba, [6, 0, 0, 255, 8, 0, 0, 255]);
     }
 
     /// 事前乗算の画像を source over で重ねる。
@@ -663,12 +755,14 @@ mod tests {
             &[0, 0, 200, 255],
             info(1, 1, wl_shm::Format::Argb8888),
             (0, 0).into(),
+            None,
         );
         blend(
             &mut c,
             &[64, 0, 0, 128],
             info(1, 1, wl_shm::Format::Argb8888),
             (0, 0).into(),
+            None,
         );
         assert_eq!(c.rgba, [100, 0, 64, 255]);
         // 対応しない形式は描かない。
@@ -677,6 +771,7 @@ mod tests {
             &[1, 1, 1, 1],
             info(1, 1, wl_shm::Format::Rgb565),
             (0, 0).into(),
+            None,
         );
         assert_eq!(c.rgba, [100, 0, 64, 255]);
     }
