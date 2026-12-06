@@ -13,16 +13,17 @@ const FAKE: &str = r#"
 #include <string.h>
 #include <stdbool.h>
 #include <math.h>
+#include <stdatomic.h>
 
 static const unsigned int client_ids[3] = {11, 22, 33};
 static const char *client_names[3] = {"VRChat", "nyaw", "wayvr"};
 static const int client_overlay[3] = {0, 1, 1};
-static unsigned int primary_id = 11;
-static unsigned int focused_id = 11;
+static _Atomic unsigned int primary_id = 11;
+static _Atomic unsigned int focused_id = 11;
 static int recenter_count = 0;
-static unsigned int io_masks[3] = {0, 0, 0};
-static int gone[3] = {0, 0, 0};
-static int fail_update = 0;
+static _Atomic unsigned int io_masks[3] = {0, 0, 0};
+static _Atomic int gone[3] = {0, 0, 0};
+static _Atomic int fail_update = 0;
 
 struct pose { float orientation[4]; float position[3]; };
 static struct pose ref_offsets[5];
@@ -32,24 +33,24 @@ static int ref_set_count = 0;
 
 int mnd_root_create(void **out_root) { *out_root = malloc(1); return *out_root ? 0 : -3; }
 void mnd_root_destroy(void **root_ptr) { free(*root_ptr); *root_ptr = 0; }
-int mnd_root_update_client_list(void *root) { (void)root; return fail_update ? -4 : 0; }
+int mnd_root_update_client_list(void *root) { (void)root; return atomic_load(&fail_update) ? -4 : 0; }
 int mnd_root_get_number_clients(void *root, unsigned int *out_num) {
-    (void)root; int n = 0; for (int i = 0; i < 3; i++) if (!gone[i]) n++;
+    (void)root; int n = 0; for (int i = 0; i < 3; i++) if (!atomic_load(&gone[i])) n++;
     *out_num = (unsigned int)n; return 0;
 }
 int mnd_root_get_client_id_at_index(void *root, unsigned int index, unsigned int *out_id) {
     (void)root;
     for (int i = 0; i < 3; i++) {
-        if (gone[i]) continue;
+        if (atomic_load(&gone[i])) continue;
         if (index == 0) { *out_id = client_ids[i]; return 0; }
         index--;
     }
     return -2;
 }
 void fake_remove(unsigned int id) {
-    for (int i = 0; i < 3; i++) if (client_ids[i] == id) gone[i] = 1;
+    for (int i = 0; i < 3; i++) if (client_ids[i] == id) atomic_store(&gone[i], 1);
 }
-void fake_fail_update(int fail) { fail_update = fail; }
+void fake_fail_update(int fail) { atomic_store(&fail_update, fail); }
 static int client_index(unsigned int id) {
     for (int i = 0; i < 3; i++) if (client_ids[i] == id) return i;
     return -1;
@@ -60,10 +61,10 @@ int mnd_root_get_client_name(void *root, unsigned int id, const char **out_name)
 int mnd_root_get_client_state(void *root, unsigned int id, unsigned int *out_flags) {
     (void)root; int i = client_index(id); if (i < 0) return -2;
     unsigned int flags = 0;
-    if (id == primary_id) flags |= 1u;
-    if (id == focused_id) flags |= 1u << 3;
+    if (id == atomic_load(&primary_id)) flags |= 1u;
+    if (id == atomic_load(&focused_id)) flags |= 1u << 3;
     if (client_overlay[i]) flags |= 1u << 4;
-    unsigned int mask = io_masks[i];
+    unsigned int mask = atomic_load(&io_masks[i]);
     if (mask & 1u) flags |= 1u << 6;
     if (mask & 2u) flags |= 1u << 7;
     if (mask & 4u) flags |= 1u << 8;
@@ -72,17 +73,17 @@ int mnd_root_get_client_state(void *root, unsigned int id, unsigned int *out_fla
 }
 int mnd_root_set_client_io_blocks(void *root, unsigned int id, unsigned int mask) {
     (void)root; int i = client_index(id); if (i < 0) return -2;
-    io_masks[i] = mask; return 0;
+    atomic_store(&io_masks[i], mask); return 0;
 }
 unsigned int fake_io_mask(unsigned int id) {
-    int i = client_index(id); return i < 0 ? 0 : io_masks[i];
+    int i = client_index(id); return i < 0 ? 0 : atomic_load(&io_masks[i]);
 }
-void fake_set_primary(unsigned int id) { primary_id = id; }
+void fake_set_primary(unsigned int id) { atomic_store(&primary_id, id); }
 int mnd_root_set_client_primary(void *root, unsigned int id) {
-    (void)root; if (client_index(id) < 0) return -2; primary_id = id; return 0;
+    (void)root; if (client_index(id) < 0) return -2; atomic_store(&primary_id, id); return 0;
 }
 int mnd_root_set_client_focused(void *root, unsigned int id) {
-    (void)root; if (client_index(id) < 0) return -2; focused_id = id; return 0;
+    (void)root; if (client_index(id) < 0) return -2; atomic_store(&focused_id, id); return 0;
 }
 int mnd_root_recenter_local_spaces(void *root) { (void)root; recenter_count++; return 0; }
 int fake_recenter_count(void) { return recenter_count; }
@@ -305,7 +306,7 @@ fn near(a: f32, b: f32) -> bool {
 #[ignore = "builds a fake libmonado with a C compiler and exercises every FFI entry point"]
 fn the_connection_talks_to_the_fake_libmonado() {
     use monado::{ChromaKey, Pose, ReferenceSpace, Role};
-    use openxr_scene::{Primary, PrimaryProbe};
+    use openxr_scene::{BlockOutcome, Primary, PrimaryProbe};
 
     let library_path = fake_library();
     // ランタイムのライブラリの隣にある libmonado として探させる（名前の置き換えも確かめる）。
@@ -400,6 +401,23 @@ fn the_connection_talks_to_the_fake_libmonado() {
     assert!(conn.set_client_primary(11));
     // SAFETY: 偽のライブラリであり、読み込み時の初期化は検証用の記録だけである。
     let fake = unsafe { libloading::Library::new(&library_path) }.expect("load the fake again");
+
+    // ほかのソフトが先に同じビットを立てていたら、解除してもそのビットは残す。
+    fake_set_blocks(&fake, 11, 1 | 4);
+    assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    assert_eq!(conn.set_primary_input_blocked(false), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    // 遮断したまま外部で解除されたら、判別で設定し直し、今度は所有する。
+    fake_set_blocks(&fake, 11, 1 | 4);
+    assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Done);
+    fake_set_blocks(&fake, 11, 1);
+    assert_eq!(conn.primary(), Primary::Named("VRChat".into()));
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    assert_eq!(conn.set_primary_input_blocked(false), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 11), 1);
+
+    // 所有権を失ったあとで設定し直すと、再び所有する。
     fake_set_blocks(&fake, 11, 1);
     assert_eq!(fake_mask(&fake, 11), 1);
     assert_eq!(conn.clients().expect("clients")[0].blocked, 1);
@@ -454,6 +472,33 @@ fn the_connection_talks_to_the_fake_libmonado() {
     assert_eq!(conn.primary(), Primary::Named("VRChat".into()));
     assert_eq!(fake_mask(&fake, 11), 1 | 4);
 
+    // 一覧が読めない間は設定も解除もできず、戻ったら再試行で進められる。
+    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    unsafe {
+        let fail = fake
+            .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
+            .expect("fake fail update");
+        fail(1);
+        assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Retry);
+        fail(0);
+    }
+    assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    unsafe {
+        let fail = fake
+            .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
+            .expect("fake fail update");
+        fail(1);
+        assert_eq!(conn.set_primary_input_blocked(false), BlockOutcome::Retry);
+        fail(0);
+    }
+    assert_eq!(conn.set_primary_input_blocked(false), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 11), 1);
+    // 再設定してから切断のケースへ進む。
+    assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+
     // 切断された主アプリへの遮断は戻せない。主アプリの判別は不在になる。
     // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
     unsafe {
@@ -472,7 +517,7 @@ fn the_connection_talks_to_the_fake_libmonado() {
             .expect("fake fail update");
         fail(1);
         assert_eq!(conn.primary(), Primary::Unknown);
-        conn.set_primary_input_blocked(true);
+        assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Retry);
         assert!(!conn.primary_input_blocked());
         fail(0);
     }
@@ -618,8 +663,15 @@ fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
     use openxr_scene::{Clients, PrimaryProbe};
 
     let dir = std::env::temp_dir().join(format!("nyaw-fake-monado-watch-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    // 既存のディレクトリを流用しない（予測できる一時パスに他者のファイルを置かせないため）。
+    match std::fs::remove_dir_all(&dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => panic!("cannot remove {}: {e}", dir.display()),
+    }
+    std::fs::create_dir(&dir).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     let monado_lib = build_shared(&dir, "libmonado_wivrn.so", FAKE, &[]);
     let xr_lib = build_shared(
         &dir,
@@ -633,7 +685,7 @@ fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
     // SAFETY: 偽のライブラリであり、読み込み時の初期化は検証用の記録だけである。
     let fake = unsafe { libloading::Library::new(&monado_lib) }.expect("load the fake again");
 
-    let clients = Clients::watch(&[monado::open]);
+    let clients = Clients::watch(&[monado::open], true);
     clients.set_blocked(true);
     wait_mask(&fake, 11, 4);
     clients.set_blocked(false);
@@ -661,7 +713,7 @@ fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
     crashed.set_primary_input_blocked(true);
     wait_mask(&fake, 22, 4);
     std::mem::forget(crashed);
-    let clients = Clients::watch(&[monado::open]);
+    let clients = Clients::watch(&[monado::open], true);
     wait_mask(&fake, 22, 0);
     drop(clients);
 }
@@ -670,11 +722,14 @@ fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
 #[test]
 #[ignore = "builds a fake libmonado with a C compiler and exercises every FFI entry point"]
 fn blocking_is_a_no_op_without_the_symbol_in_libmonado() {
-    use openxr_scene::{Primary, PrimaryProbe};
+    use openxr_scene::{BlockOutcome, Primary, PrimaryProbe};
 
     let source = FAKE.replace("mnd_root_set_client_io_blocks", "fake_io_blocks_unused");
     let mut conn = connect_fake(&build_fake("noblocks", &source));
-    conn.set_primary_input_blocked(true);
+    assert_eq!(
+        conn.set_primary_input_blocked(true),
+        BlockOutcome::Unsupported
+    );
     assert!(!conn.primary_input_blocked());
     conn.clear_leftover_input_block();
     assert!(!conn.primary_input_blocked());

@@ -7,7 +7,7 @@
 //! 呼び出し側（`openxr_scene`）が行う。
 
 use libloading::{Library, Symbol};
-use openxr_scene::{Primary, PrimaryProbe};
+use openxr_scene::{BlockOutcome, Primary, PrimaryProbe};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
 
@@ -249,18 +249,23 @@ pub fn open(runtime_library: &Path) -> Option<Box<dyn PrimaryProbe>> {
 }
 
 /// 使用中のランタイムのライブラリのそばの libmonado か、システムの `libmonado` に接続する。
+/// システムの `libmonado` は Monado 系のランタイムのときだけ使う（別のランタイムで Monado サービスへ書き込まないため）。
 pub fn connect_runtime(runtime_library: &Path) -> Option<Connection> {
-    let sibling = runtime_library
-        .file_name()?
-        .to_str()?
-        .replace("libopenxr_", "libmonado_");
+    let file_name = runtime_library.file_name()?.to_str()?;
+    let sibling = file_name.replace("libopenxr_", "libmonado_");
     let near = runtime_library.with_file_name(sibling);
-    let candidates = [
-        near.to_string_lossy().into_owned(),
-        "libmonado.so.1".to_owned(),
-        "libmonado.so".to_owned(),
-    ];
+    let mut candidates = vec![near.to_string_lossy().into_owned()];
+    if system_libmonado_allowed(file_name) {
+        candidates.push("libmonado.so.1".to_owned());
+        candidates.push("libmonado.so".to_owned());
+    }
     candidates.iter().find_map(|path| Connection::connect(path))
+}
+
+/// システムの `libmonado` を探してよいランタイムか（Monado 本体と WiVRn のライブラリ名から判定する）。
+fn system_libmonado_allowed(runtime_library_name: &str) -> bool {
+    let lower = runtime_library_name.to_lowercase();
+    lower.contains("monado") || lower.contains("wivrn")
 }
 
 /// このプロセスが読み込んだランタイムから libmonado に接続する（Linux のみ。
@@ -272,8 +277,12 @@ pub fn connect_loaded() -> Option<Connection> {
 /// libmonado への接続。主アプリの判別（背景のスレッド）と、バックエンドからの操作の両方に使う。
 pub struct Connection {
     root: *mut c_void,
-    /// 自分が入力の遮断を設定したクライアントの識別子。解除はこのクライアントにだけ行う。
-    blocked: Option<u32>,
+    /// 入力の遮断の対象にしているクライアント。設定に失敗した場合もここに残し、再試行する。
+    target: Option<u32>,
+    /// 対象の入力遮断ビットを自分が追加したか（解除は所有するときだけ行う）。
+    owned: bool,
+    /// 主アプリの入れ替わりで解除しきれず、再試行を残しているクライアント。
+    pending_clears: Vec<u32>,
     /// 遮断を設定できないことを一度だけ知らせるための印。
     blocks_warned: bool,
     // `root` を使う関数の持ち主。解放されないよう保持する。
@@ -295,7 +304,9 @@ impl Connection {
         };
         (created == 0 && !root.is_null()).then_some(Self {
             root,
-            blocked: None,
+            target: None,
+            owned: false,
+            pending_clears: Vec::new(),
             blocks_warned: false,
             library,
         })
@@ -568,18 +579,21 @@ impl Connection {
         }
     }
 
-    /// クライアント `id` へ遮断の種類 `mask` を設定する。古い libmonado（API 1.6 未満）では何もしない。
-    fn set_blocks(&mut self, id: u32, mask: u32) -> bool {
+    /// クライアント `id` へ遮断の種類 `mask` を設定する。記号が無い古い libmonado（API 1.6 未満）では非対応を返す。
+    fn set_blocks(&mut self, id: u32, mask: u32) -> BlockOutcome {
         let root = self.root;
         // SAFETY: 宣言は monado.h と同じ。
-        let ok = unsafe {
-            self.symbol::<SetBlocks>(b"mnd_root_set_client_io_blocks\0")
-                .is_some_and(|f| f(root, id, mask) == 0)
+        let outcome = unsafe {
+            match self.symbol::<SetBlocks>(b"mnd_root_set_client_io_blocks\0") {
+                Some(f) if f(root, id, mask) == 0 => BlockOutcome::Done,
+                Some(_) => BlockOutcome::Retry,
+                None => BlockOutcome::Unsupported,
+            }
         };
-        if !ok {
+        if outcome != BlockOutcome::Done {
             self.warn_blocks();
         }
-        ok
+        outcome
     }
 
     fn warn_blocks(&mut self) {
@@ -589,30 +603,99 @@ impl Connection {
         }
     }
 
-    /// 主アプリへの入力の遮断を設定する。他の種類の遮断は残す。
-    fn block_primary(&mut self) {
-        let Some(clients) = self.clients() else {
-            return;
-        };
-        let Some(primary) = clients.iter().find(|c| c.primary) else {
-            self.release();
-            return;
-        };
-        self.blocked = self
-            .set_blocks(primary.id, primary.blocked | IO_BLOCK_INPUTS)
-            .then_some(primary.id);
+    /// クライアントへ入力の遮断を設定する。すでに立っていれば所有せず、設定したら所有する。
+    /// 失敗しても対象は覚えておき、次に設定し直せるようにする。
+    fn apply_to(&mut self, client: &ClientInfo) -> BlockOutcome {
+        if client.blocked & IO_BLOCK_INPUTS != 0 {
+            let mine = self.target == Some(client.id) && self.owned;
+            self.target = Some(client.id);
+            self.owned = mine;
+            return BlockOutcome::Done;
+        }
+        match self.set_blocks(client.id, client.blocked | IO_BLOCK_INPUTS) {
+            BlockOutcome::Done => {
+                self.target = Some(client.id);
+                self.owned = true;
+                BlockOutcome::Done
+            }
+            other => {
+                self.target = Some(client.id);
+                self.owned = false;
+                other
+            }
+        }
     }
 
-    /// 自分が設定した主アプリへの入力の遮断だけを解除する。
-    fn release(&mut self) {
-        let Some(id) = self.blocked.take() else {
-            return;
+    /// 所有しているクライアントの入力遮断を解除する。相手が消えていれば完了とする。
+    fn clear_owned(&mut self, id: u32, clients: &[ClientInfo]) -> BlockOutcome {
+        let Some(client) = clients.iter().find(|c| c.id == id) else {
+            return BlockOutcome::Done;
         };
+        if client.blocked & IO_BLOCK_INPUTS == 0 {
+            return BlockOutcome::Done;
+        }
+        self.set_blocks(id, client.blocked & !IO_BLOCK_INPUTS)
+    }
+
+    /// 前の主アプリで解除しきれなかった分を再試行する。
+    fn retry_pending_clears(&mut self, clients: &[ClientInfo]) -> BlockOutcome {
+        let pending = std::mem::take(&mut self.pending_clears);
+        let mut outcome = BlockOutcome::Done;
+        for id in pending {
+            match self.clear_owned(id, clients) {
+                BlockOutcome::Done => {}
+                BlockOutcome::Retry => {
+                    self.pending_clears.push(id);
+                    outcome = BlockOutcome::Retry;
+                }
+                BlockOutcome::Unsupported => outcome = combine(outcome, BlockOutcome::Unsupported),
+            }
+        }
+        outcome
+    }
+
+    /// 主アプリへの入力の遮断を設定する。他の種類の遮断は残す。
+    fn block_primary(&mut self) -> BlockOutcome {
         let Some(clients) = self.clients() else {
-            return;
+            return BlockOutcome::Retry;
         };
-        if let Some(client) = clients.iter().find(|c| c.id == id) {
-            self.set_blocks(id, client.blocked & !IO_BLOCK_INPUTS);
+        let Some(primary) = clients.iter().find(|c| c.primary).cloned() else {
+            return self.release();
+        };
+        self.apply_to(&primary)
+    }
+
+    /// 自分が追加した主アプリへの入力の遮断だけを解除する。失敗したら対象を保持し、再試行できるようにする。
+    fn release(&mut self) -> BlockOutcome {
+        let mut outcome = BlockOutcome::Done;
+        if !self.pending_clears.is_empty() {
+            let Some(clients) = self.clients() else {
+                return BlockOutcome::Retry;
+            };
+            outcome = self.retry_pending_clears(&clients);
+        }
+        let Some(id) = self.target else {
+            return outcome;
+        };
+        if !self.owned {
+            self.target = None;
+            return outcome;
+        }
+        let Some(clients) = self.clients() else {
+            return BlockOutcome::Retry;
+        };
+        match self.clear_owned(id, &clients) {
+            BlockOutcome::Done => {
+                self.target = None;
+                self.owned = false;
+                outcome
+            }
+            BlockOutcome::Retry => BlockOutcome::Retry,
+            BlockOutcome::Unsupported => {
+                self.target = None;
+                self.owned = false;
+                combine(outcome, BlockOutcome::Unsupported)
+            }
         }
     }
 
@@ -643,29 +726,45 @@ impl Connection {
     }
 }
 
+/// 二つの結果のうち、再試行が要る方を優先する。
+fn combine(a: BlockOutcome, b: BlockOutcome) -> BlockOutcome {
+    match (a, b) {
+        (BlockOutcome::Retry, _) | (_, BlockOutcome::Retry) => BlockOutcome::Retry,
+        (BlockOutcome::Unsupported, _) | (_, BlockOutcome::Unsupported) => {
+            BlockOutcome::Unsupported
+        }
+        _ => BlockOutcome::Done,
+    }
+}
+
 impl PrimaryProbe for Connection {
     fn primary(&mut self) -> Primary {
         let Some(clients) = self.clients() else {
             return Primary::Unknown;
         };
-        let primary = clients.iter().find(|c| c.primary);
+        if !self.pending_clears.is_empty() {
+            self.retry_pending_clears(&clients);
+        }
+        let primary = clients.iter().find(|c| c.primary).cloned();
         // 遮断中に主アプリが入れ替わったら、古い側の遮断を解除してから新しい側へ設定し直す。
-        if let Some(old) = self.blocked {
-            match primary {
+        if let Some(old) = self.target {
+            match &primary {
                 Some(p) if p.id == old => {
+                    // ビットが消えていたら（外部の解除、または前回の設定の失敗）設定し直す。
                     if p.blocked & IO_BLOCK_INPUTS == 0 {
-                        self.set_blocks(old, p.blocked | IO_BLOCK_INPUTS);
+                        self.apply_to(p);
                     }
                 }
                 _ => {
-                    self.blocked = None;
-                    if let Some(c) = clients.iter().find(|c| c.id == old) {
-                        self.set_blocks(old, c.blocked & !IO_BLOCK_INPUTS);
+                    self.target = None;
+                    if self.owned {
+                        self.owned = false;
+                        if self.clear_owned(old, &clients) == BlockOutcome::Retry {
+                            self.pending_clears.push(old);
+                        }
                     }
-                    if let Some(p) = primary
-                        && self.set_blocks(p.id, p.blocked | IO_BLOCK_INPUTS)
-                    {
-                        self.blocked = Some(p.id);
+                    if let Some(p) = &primary {
+                        self.apply_to(p);
                     }
                 }
             }
@@ -673,11 +772,11 @@ impl PrimaryProbe for Connection {
         primary_of(&clients)
     }
 
-    fn set_primary_input_blocked(&mut self, blocked: bool) {
+    fn set_primary_input_blocked(&mut self, blocked: bool) -> BlockOutcome {
         if blocked {
-            self.block_primary();
+            self.block_primary()
         } else {
-            self.release();
+            self.release()
         }
     }
 
@@ -757,6 +856,26 @@ mod tests {
             focused: false,
             blocked: 0,
         }
+    }
+
+    #[test]
+    fn the_system_libmonado_is_only_for_monado_family_runtimes() {
+        assert!(system_libmonado_allowed("libopenxr_monado.so"));
+        assert!(system_libmonado_allowed("libopenxr_wivrn.so"));
+        assert!(system_libmonado_allowed("LIBOPENXR_MONADO.DLL"));
+        assert!(!system_libmonado_allowed("libopenxr_steamvr.so"));
+        assert!(!system_libmonado_allowed("libopenxr_loader.so"));
+    }
+
+    #[test]
+    fn combine_prefers_retry_then_unsupported() {
+        use BlockOutcome::*;
+        assert_eq!(combine(Done, Done), Done);
+        assert_eq!(combine(Done, Unsupported), Unsupported);
+        assert_eq!(combine(Unsupported, Done), Unsupported);
+        assert_eq!(combine(Retry, Unsupported), Retry);
+        assert_eq!(combine(Unsupported, Retry), Retry);
+        assert_eq!(combine(Retry, Done), Retry);
     }
 
     #[test]
