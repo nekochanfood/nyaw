@@ -314,12 +314,21 @@ impl Session for Capture {
     // アプリのドラッグは nyaw の中だけのもので、ゲームのウィンドウへは持ち出せない。中身を読んで取り消し、XDND で渡す。
     fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
         // 離すとドラッグが終わるので、先に読む。
-        let uris = super::text::dragged_uris();
+        let link = super::text::dragged_link();
+        let uris = if link.is_some() {
+            Vec::new()
+        } else {
+            super::text::dragged_uris()
+        };
         for phase in [TouchPhase::Move, TouchPhase::Cancel] {
             self.touch(Touch { phase, ..touch })?;
         }
         // 渡せなくても、配信は続ける。
-        if uris.is_empty() {
+        if let Some(url) = link {
+            if let Err(error) = super::text::type_text(pid, &url) {
+                logger::warn!("cannot type into the game", pid = pid, error = error);
+            }
+        } else if uris.is_empty() {
             logger::warn!("the dragged item has no file to hand over", pid = pid);
         } else if let Err(error) = super::drop_on_window(pid, &uris) {
             logger::warn!("cannot drop onto the game window", pid = pid, error = error);

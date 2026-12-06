@@ -482,6 +482,14 @@ impl Session for Capture {
 
     // ホストのアプリが始めたドラッグは、ポインタをゲームのウィンドウの中央へ運んで離せば、そこに落ちる。
     fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
+        // リンクは、URL を文字として入力する。ドラッグは、押した位置で離して終える。
+        if let Some(url) = super::text::host_link() {
+            self.button(touch, Button::Left)?;
+            if let Err(error) = super::text::type_text(pid, &url) {
+                logger::warn!("cannot type into the game", pid = pid, error = error);
+            }
+            return Ok(());
+        }
         let center = match super::text::window_of(&self.conn, self.root, pid)? {
             Some(window) => {
                 let above = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);

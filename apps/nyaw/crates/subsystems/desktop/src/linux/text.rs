@@ -71,8 +71,11 @@ fn file_name(mime: &str) -> Option<&str> {
         .map(|name| name.trim_matches('"'))
 }
 
+/// ブラウザーが、リンクの URL を渡す形式。
+const MOZ_URL: &str = "text/x-moz-url";
+
 fn is_item(mime: &str) -> bool {
-    mime == URI_LIST || file_name(mime).is_some() || mime.starts_with("image/")
+    mime == URI_LIST || mime == MOZ_URL || file_name(mime).is_some() || mime.starts_with("image/")
 }
 
 /// ドラッグ中の中身がファイルや画像か。nyaw の中のウィンドウはコンポジタに、X11 の画面は XdndSelection に聞く。
@@ -84,15 +87,28 @@ pub(crate) fn drag_is_item(source: &Source) -> bool {
         return false;
     };
     // 押した後に始まったドラッグだけ（前のドラッグの所有は残る）。
-    let found = HOST_DRAG
-        .lock()
-        .unwrap()
-        .as_ref()
-        .is_some_and(|(at, types)| *at > pressed && types.iter().any(|t| is_item(t)));
+    let found = host_types(pressed).is_some_and(|types| types.iter().any(|t| is_item(t)));
     if !found {
         probe_wayland_drag(pressed);
     }
     found
+}
+
+/// `pressed` の後に、ホストのアプリが始めたドラッグの形式（前のドラッグの所有は残る）。
+fn host_types(pressed: Instant) -> Option<Vec<String>> {
+    let drag = HOST_DRAG.lock().unwrap();
+    let (at, types) = drag.as_ref()?;
+    (*at > pressed).then(|| types.clone())
+}
+
+/// ホストの X11 のアプリが運んでいるドラッグが、リンクの URL か。
+pub(super) fn host_link() -> Option<String> {
+    let types = host_types((*PRESSED.lock().unwrap())?)?;
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    link_of(&types, |mime| {
+        super::xdnd::read(&conn, root, mime).ok().flatten()
+    })
 }
 
 /// wlroots の画面で最後にポインタを置いた所（出力, x, y）。
@@ -173,10 +189,66 @@ pub(crate) fn dragged_data() -> Option<(&'static [&'static str], Vec<u8>)> {
     let types = compositor::drag_types();
     if types.iter().any(|t| is_item(t)) {
         let uris = dragged_uris();
-        return (!uris.is_empty()).then(|| (&[URI_LIST][..], uri_list(&uris)));
+        if !uris.is_empty() {
+            return Some((&[URI_LIST][..], uri_list(&uris)));
+        }
     }
     let text = TEXT.iter().find(|t| types.iter().any(|o| o == *t))?;
     compositor::read_drag(text).map(|bytes| (&TEXT[..], bytes))
+}
+
+/// nyaw の中のコンポジタで、ドラッグ中のアプリが運んでいるリンクの URL。ドラッグの間に呼ぶ。
+pub(crate) fn dragged_link() -> Option<String> {
+    link_of(&compositor::drag_types(), compositor::read_drag)
+}
+
+/// X11 のブラウザーは、HTML や URL を UTF-16 で渡すことがある。
+fn decode(bytes: &[u8]) -> String {
+    if bytes.get(1) == Some(&0) {
+        let units: Vec<u16> = bytes
+            .windows(2)
+            .step_by(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units)
+            .trim_start_matches('\u{feff}')
+            .to_owned();
+    }
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// ブラウザーのドラッグが運んでいる、リンクの URL（リンクで囲んだ画像も含む）。画像そのもののドラッグは、画像の
+/// アドレスを URL として渡すので、HTML の画像のアドレスと同じなら画像として扱う。
+pub(super) fn link_of(types: &[String], read: impl Fn(&str) -> Option<Vec<u8>>) -> Option<String> {
+    let text = |mime: &str| {
+        types
+            .iter()
+            .any(|t| t == mime)
+            .then(|| read(mime))
+            .flatten()
+            .map(|bytes| decode(&bytes))
+    };
+    // 先頭の行が URL の形式のもの。
+    let url = [URI_LIST, MOZ_URL, "text/plain"].iter().find_map(|mime| {
+        let line = text(mime)?
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with('#'))?
+            .to_owned();
+        let (scheme, _) = line.split_once("://")?;
+        let web = !scheme.is_empty()
+            && scheme != "file"
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c));
+        web.then_some(line)
+    })?;
+    let html = text("text/html").unwrap_or_default();
+    let image = html.split("src=").nth(1).and_then(|rest| {
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        rest[1..].split(quote).next().map(str::to_owned)
+    });
+    (image.as_deref() != Some(&url)).then_some(url)
 }
 
 pub(super) fn uri_list(uris: &[String]) -> Vec<u8> {
@@ -450,5 +522,56 @@ mod tests {
         });
         assert_eq!(uris, ["http://example.com/"]);
         assert!(!is_item("text/plain;charset=utf-8"));
+    }
+
+    #[test]
+    fn a_link_is_told_from_an_image_by_its_address() {
+        let types: Vec<String> = ["text/x-moz-url", "text/html", "text/plain"]
+            .map(String::from)
+            .into();
+        let drag = |html: &'static str, url: &'static str| {
+            link_of(&types, move |mime| {
+                Some(
+                    match mime {
+                        "text/html" => html,
+                        _ => url,
+                    }
+                    .as_bytes()
+                    .to_vec(),
+                )
+            })
+        };
+        // 画像そのもの。アドレスは、HTML の画像のアドレスと同じ。
+        assert_eq!(drag("<img src=\"http://a/p.png\">", "http://a/p.png"), None);
+        // リンクで囲んだ画像と、文字のリンク。
+        assert_eq!(
+            drag("<img src=\"http://a/p.png\">", "http://a/x.html").as_deref(),
+            Some("http://a/x.html")
+        );
+        assert_eq!(
+            drag(
+                "<a href=\"http://a/x.html\">x</a>",
+                "http://a/x.html
+x"
+            )
+            .as_deref(),
+            Some("http://a/x.html")
+        );
+        // X11 の Chromium は、HTML を UTF-16 で渡す。
+        let utf16 = |text: &str| {
+            text.encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<u8>>()
+        };
+        let html = utf16("<img src=\"http://a/p.png\">");
+        assert_eq!(
+            link_of(&types, |mime| Some(match mime {
+                "text/html" => html.clone(),
+                _ => b"http://a/p.png".to_vec(),
+            })),
+            None
+        );
+        // ファイルのアドレスは、リンクではない。
+        assert_eq!(drag("", "file:///tmp/a.png"), None);
     }
 }

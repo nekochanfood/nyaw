@@ -825,6 +825,12 @@ impl Capture {
     }
 }
 
+/// ホストのドラッグから受け取った中身。
+enum Dropped {
+    Link(String),
+    Files(Vec<String>),
+}
+
 impl Session for Capture {
     fn frame(&mut self) -> Result<Option<Frame>, Error> {
         let Some(done) = self.shared.latest.lock().unwrap().take() else {
@@ -903,14 +909,19 @@ impl Session for Capture {
             None => wlr_drag::Roam::new()?,
         };
         // ブラウザーは画像をファイルの一覧として渡さないので、ドラッグの中身を受け取ってから、ファイルにして落とす。
+        // リンクは、URL を文字として入力する。
         let result = roam
             .take(
                 at,
                 || self.lift(),
-                |types, read| super::text::uris_of(types, read),
+                |types, read| match super::text::link_of(types, read) {
+                    Some(url) => Dropped::Link(url),
+                    None => Dropped::Files(super::text::uris_of(types, read)),
+                },
             )
-            .and_then(|uris| match uris {
-                Some(uris) if !uris.is_empty() => {
+            .and_then(|dropped| match dropped {
+                Some(Dropped::Link(url)) => super::text::type_text(pid, &url),
+                Some(Dropped::Files(uris)) if !uris.is_empty() => {
                     if super::text::has_x11_window(pid) {
                         super::text::drop_uris(pid, &uris)
                     } else {

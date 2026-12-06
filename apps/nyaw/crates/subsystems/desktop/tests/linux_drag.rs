@@ -166,7 +166,12 @@ impl Desk {
     }
 
     fn source(&self) -> App {
-        let source = app("source", backends()[0], "nyaw-source", SOURCE);
+        self.source_of("source")
+    }
+
+    /// `role` の送り手（`source` はファイル、`link` はブラウザーのリンク）。
+    fn source_of(&self, role: &str) -> App {
+        let source = app(role, backends()[0], "nyaw-source", SOURCE);
         thread::sleep(Duration::from_secs(1));
         source
     }
@@ -336,4 +341,50 @@ fn text_is_typed_into_a_game() {
             typed.contains("ab語").then_some(())
         });
     }
+}
+
+// ブラウザーのリンクのドラッグ（`app.py` の `link`）が、ゲームに文字として入力される。
+// ゲームは X11 だけにする。同じ sway で 2 回目の Wayland のゲームへの入力は、キーマップが届かず失敗する。
+const LINK: &str = "http://example.test/link";
+
+#[track_caller]
+fn typed_link(game: &App) {
+    wait("the typed link", || {
+        let typed: String = game
+            .read()
+            .lines()
+            .filter_map(|l| l.strip_prefix("key "))
+            .collect();
+        typed.contains(LINK).then_some(())
+    });
+}
+
+#[test]
+#[ignore = "needs a headless display (linux_drag.sh)"]
+fn a_link_from_the_screen_is_typed_into_a_game() {
+    let desk = Desk::new();
+    let _source = desk.source_of("link");
+    let from = &desk.screens[0];
+    let (game, _) = desk.target("x11");
+    thread::sleep(Duration::from_secs(1));
+    start_drag(from, desk.center(SOURCE));
+    wait("the item", || from.dragging_item().then_some(()));
+    let up = touch(TouchPhase::Up, desk.center(SOURCE));
+    from.drop_into(up, game.child.id()).unwrap();
+    typed_link(&game);
+}
+
+#[test]
+#[ignore = "needs a headless display (linux_drag.sh)"]
+fn a_link_from_an_app_is_typed_into_a_game() {
+    let desk = Desk::new();
+    let _source = app("link", "nyaw", "nyaw-source", (0, 0));
+    let from = window("nyaw-source");
+    let (game, _) = desk.target("x11");
+    thread::sleep(Duration::from_secs(1));
+    start_drag(&from, (0.5, 0.5));
+    wait("the item", || from.dragging_item().then_some(()));
+    let up = touch(TouchPhase::Up, (0.5, 0.5));
+    from.drop_into(up, game.child.id()).unwrap();
+    typed_link(&game);
 }

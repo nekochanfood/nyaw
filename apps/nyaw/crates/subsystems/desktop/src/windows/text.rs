@@ -34,6 +34,10 @@ const FOREGROUND_WAIT: Duration = Duration::from_secs(1);
 /// 一度に入力する文字数と、次を入力するまで待つ時間。一度に全部送ると、OS の入力の待ち行列があふれることがある。
 const CHUNK: usize = 32;
 const CHUNK_WAIT: Duration = Duration::from_millis(10);
+/// リンクで囲まれた要素から、リンクの要素をさかのぼる回数の上限。
+const LINK_ANCESTORS: usize = 6;
+/// ブラウザーが要素を作るのを、読み直して待つ回数の上限。
+const WARM_TRIES: usize = 4;
 /// フォーカスのある要素から、文字を扱える親をさかのぼる回数の上限。
 const ANCESTORS: usize = 16;
 
@@ -68,16 +72,39 @@ pub(crate) fn selected(source: &Source, press: [f32; 2], max_chars: usize) -> Se
             text_selection(&uia, max_chars, at)
         });
         let (text, area) = found.unwrap_or_default();
-        let item = text
-            .is_none()
-            .then(|| {
-                // Firefox は、最初の問い合わせの後で要素を作る。
-                item_at(&uia, at).or_else(|| {
-                    thread::sleep(WARM_UP);
-                    item_at(&uia, at)
-                })
-            })
-            .flatten();
+        // ブラウザーは、問い合わせの後で要素と値を作る（Firefox は数回かかる）ので、揃うまで読み直す。
+        let (mut link, mut item) = (None, None);
+        if text.is_none() {
+            for _ in 0..=WARM_TRIES {
+                link = link_at(&uia, at);
+                item = item_at(&uia, at);
+                let settled = match (&link, &item) {
+                    (Some(link), _) => link.url.is_some(),
+                    // ファイルや一覧の項目は、読み直しても変わらない。
+                    (None, Some((_, kind))) => {
+                        ![UIA_ImageControlTypeId, UIA_HyperlinkControlTypeId].contains(kind)
+                    }
+                    (None, None) => false,
+                };
+                if settled {
+                    break;
+                }
+                thread::sleep(WARM_UP);
+            }
+        }
+        // リンクは、URL を文字として運ぶ（リンクで囲んだ画像も同じ）。見た目はリンクの範囲。
+        if let Some(Link {
+            url: Some(url),
+            area,
+        }) = link
+        {
+            return Selection {
+                text: Some(url.chars().take(max_chars).collect()),
+                image: screen_image(area),
+                item: false,
+            };
+        }
+        let item = item.map(|(area, _)| area).or(link.map(|l| l.area));
         Selection {
             item: item.is_some(),
             image: area.or(item).and_then(screen_image),
@@ -150,8 +177,38 @@ unsafe fn range_rects(uia: &IUIAutomation, range: &IUIAutomationTextRange) -> Ve
     }
 }
 
+/// `point` にあるリンク（かそれで囲まれた要素）。URL は、ブラウザーがリンクの要素の値に入れる。
+struct Link {
+    url: Option<String>,
+    area: RECT,
+}
+
+unsafe fn link_at(uia: &IUIAutomation, point: POINT) -> Option<Link> {
+    // SAFETY: 呼び出し側が COM を初期化している。
+    unsafe {
+        let walker = uia.ControlViewWalker().ok()?;
+        let mut element = uia.ElementFromPoint(point).ok()?;
+        for _ in 0..LINK_ANCESTORS {
+            if element.CurrentControlType().ok()? == UIA_HyperlinkControlTypeId {
+                let url = element
+                    .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                    .and_then(|pattern| pattern.CurrentValue())
+                    .map(|url| url.to_string())
+                    .ok()
+                    .filter(|url| !url.is_empty());
+                return Some(Link {
+                    url,
+                    area: element.CurrentBoundingRectangle().ok()?,
+                });
+            }
+            element = walker.GetParentElement(&element).ok()?;
+        }
+        None
+    }
+}
+
 /// `point` にある、ドラッグして運ぶ項目（ファイルや一覧の項目、画像、リンク）の範囲。
-unsafe fn item_at(uia: &IUIAutomation, point: POINT) -> Option<RECT> {
+unsafe fn item_at(uia: &IUIAutomation, point: POINT) -> Option<(RECT, UIA_CONTROLTYPE_ID)> {
     // SAFETY: 呼び出し側が COM を初期化している。
     unsafe {
         let walker = uia.ControlViewWalker().ok()?;
@@ -168,7 +225,7 @@ unsafe fn item_at(uia: &IUIAutomation, point: POINT) -> Option<RECT> {
             ]
             .contains(&kind)
             {
-                return element.CurrentBoundingRectangle().ok();
+                return Some((element.CurrentBoundingRectangle().ok()?, kind));
             }
             element = walker.GetParentElement(&element).ok()?;
         }
