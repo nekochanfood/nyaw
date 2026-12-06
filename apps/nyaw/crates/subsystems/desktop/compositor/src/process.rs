@@ -27,14 +27,18 @@ pub(super) static SATELLITE: AtomicU32 = AtomicU32::new(0);
 /// 別のグループにするので、nyaw の端末の Ctrl+C はアプリに届かず、nyaw が順に終了させられる。
 pub fn spawn(command: &mut Command, label: &str) -> std::io::Result<()> {
     let mut child = command.process_group(0).spawn()?;
-    LAUNCHED
-        .lock()
-        .unwrap()
-        .push((child.id(), label.to_owned()));
-    // 終了したアプリがゾンビとして残らないよう、終了を待つ。
+    let pid = child.id();
+    LAUNCHED.lock().unwrap().push((pid, label.to_owned()));
+    // 終了したアプリがゾンビとして残らないよう終了を待ち、記録からも取り除く（起動のたびに積み上げない）。
     let _ = thread::Builder::new()
         .name("app-reaper".into())
-        .spawn(move || child.wait());
+        .spawn(move || {
+            let _ = child.wait();
+            LAUNCHED
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|&(id, _)| id != pid);
+        });
     Ok(())
 }
 

@@ -62,15 +62,22 @@ pub(crate) fn connect_input_method() -> Result<UnixStream, Error> {
     compositor::connect_input_method(HOST).map_err(error)
 }
 
+/// キャッシュに残すアプリの上限。`app_id` はクライアントの申告であり、種類が際限なく増えても積み上がらないよう、
+/// 超えたらまとめて捨てる（次に引いたときに読み直す）。
+const MAX_CACHED_APPS: usize = 128;
+
 /// `app_id` の `.desktop`（アプリの名前とアイコン）。ファイルを読むので、一度引いた結果を覚える。
 fn installed(app_id: &str) -> Option<InstalledApp> {
     static APPS: Mutex<Option<HashMap<String, Option<InstalledApp>>>> = Mutex::new(None);
     if app_id.is_empty() {
         return None;
     }
-    APPS.lock()
-        .unwrap()
-        .get_or_insert_default()
+    let mut cache = APPS.lock().unwrap();
+    let cache = cache.get_or_insert_default();
+    if !cache.contains_key(app_id) && cache.len() >= MAX_CACHED_APPS {
+        cache.clear();
+    }
+    cache
         .entry(app_id.to_owned())
         .or_insert_with(|| super::apps::installed_app(app_id))
         .clone()
