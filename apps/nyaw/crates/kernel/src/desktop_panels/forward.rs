@@ -22,7 +22,7 @@ pub(crate) type CarryHold = Option<(Carry, Option<Instant>)>;
 /// 表示をやめてから幅を保つ時間（ms）。表示のフェードアウト（`Motion::Exit`）より長くする。
 const FADE_OUT_MS: u64 = 400;
 /// 指先に出す表示の、頭から 1m 先での幅（m）。頭からの距離に比例して大きくする（ナビゲーションバーと同じ）。
-const CARD_WIDTH: f32 = 0.25;
+const CARD_WIDTH: f32 = 0.375;
 /// 表示を描くパネルの画素数（`Pointer::Drag` のパネル）。選択部分の絵は、取得元の面と同じ縮尺で出す。
 const CARD_PX: f32 = 400.0;
 
