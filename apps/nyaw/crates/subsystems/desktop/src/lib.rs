@@ -605,9 +605,9 @@ pub fn themed_icon(value: &str) -> Option<Icon> {
 /// フレームループで毎フレームは呼び出さない。
 pub fn has_window(pid: u32) -> bool {
     #[cfg(windows)]
-    return windows::text::main_window(pid).is_some();
+    return windows::main_window(pid).is_some();
     #[cfg(target_os = "linux")]
-    return linux::text::has_x11_window(pid);
+    return linux::text::has_window(pid);
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = pid;
@@ -748,6 +748,49 @@ pub fn os_keyboard() -> os::keyboard::Watcher {
     return os::keyboard::Watcher::with_host(linux::keyboard());
     #[cfg(not(target_os = "linux"))]
     os::keyboard::Watcher::new()
+}
+
+/// 中身をファイルにして渡すときに書き出すフォルダ。受け取った側が後で読むので消さず、最近のフォルダーだけを残す。
+/// Linux では利用者専用の実行時ディレクトリを使い、共有の一時ディレクトリに予測可能な名前で置かない。
+pub(crate) fn drop_folder() -> Option<std::path::PathBuf> {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    #[cfg(target_os = "linux")]
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    #[cfg(not(target_os = "linux"))]
+    let base = std::env::temp_dir();
+    let root = base.join("nyaw-drop");
+    std::fs::create_dir_all(&root).ok()?;
+    let folder = root.join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
+    std::fs::create_dir_all(&folder).ok()?;
+    sweep_drop_folders(&root, &folder);
+    Some(folder)
+}
+
+/// 書き出し用フォルダーのうち、最近の数件より古いものを消す（セッション中にも積み上げない）。
+fn sweep_drop_folders(root: &std::path::Path, keep: &std::path::Path) {
+    const KEEP: usize = 32;
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let mut folders: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            // 連番のフォルダーだけを対象にする（ほかのファイルには触らない）。
+            path.file_name()?.to_str()?.parse::<u32>().ok()?;
+            if path == keep {
+                return None;
+            }
+            let modified = entry.metadata().ok()?.modified().ok()?;
+            Some((modified, path))
+        })
+        .collect();
+    folders.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
+    for (_, path) in folders.into_iter().skip(KEEP) {
+        let _ = std::fs::remove_dir_all(path);
+    }
 }
 
 /// `items` を、名前に `query` を含むもの（大文字小文字を区別しない）に絞る。空なら全部。
@@ -1619,6 +1662,33 @@ mod tests {
             .validated()
             .is_err()
         );
+    }
+
+    #[test]
+    fn sweeping_drop_folders_keeps_only_the_recent_numbered_ones() {
+        let root =
+            std::env::temp_dir().join(format!("nyaw-drop-sweep-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        for n in 0..40 {
+            std::fs::create_dir_all(root.join(n.to_string())).unwrap();
+        }
+        std::fs::create_dir_all(root.join("keep-me")).unwrap();
+        std::fs::write(root.join("a-file"), b"x").unwrap();
+        sweep_drop_folders(&root, &root.join("not-there"));
+        let remaining: Vec<String> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        let numbered = remaining
+            .iter()
+            .filter(|n| n.parse::<u32>().is_ok())
+            .count();
+        assert_eq!(numbered, 32, "{remaining:?}");
+        assert!(remaining.iter().any(|n| n == "keep-me"), "{remaining:?}");
+        assert!(remaining.iter().any(|n| n == "a-file"), "{remaining:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     struct Fake {

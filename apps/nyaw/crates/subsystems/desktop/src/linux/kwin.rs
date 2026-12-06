@@ -2,10 +2,17 @@
 //! コンポジタに頼む。KWin の D-Bus（`org.kde.KWin` の `/Scripting`）でスクリプトを実行し、プロセスのウィンドウを前面にする。
 // ponytail: KWin だけ。Hyprland や GNOME で要れば、同じ関数をそのコンポジタの手段で足す。
 
-use std::process::Command;
+use std::{
+    io::Write as _,
+    sync::atomic::{AtomicU32, Ordering},
+    time::Duration,
+};
 
-/// 読み込むスクリプトの名前。
-const NAME: &str = "nyaw-focus";
+/// `busctl` の応答を待つ上限。
+const WAIT: Duration = Duration::from_secs(5);
+
+/// 一時ファイルとスクリプトの名前に付ける連番。呼び出しごとに別名にする（パスと KWin 側の名前を共有しない）。
+static NEXT: AtomicU32 = AtomicU32::new(0);
 
 /// KWin の Wayland のセッションか。
 pub(super) fn available() -> bool {
@@ -19,51 +26,49 @@ pub(super) fn focus(pid: u32) -> bool {
     if !available() {
         return false;
     }
-    let path = std::env::temp_dir().join(format!("nyaw-kwin-focus-{}.js", std::process::id()));
-    if std::fs::write(&path, script(pid)).is_err() {
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    // 実行時ディレクトリ（利用者専用）を優先し、排他作成でシンボリックリンクをたどらないようにする。
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let path = dir.join(format!("nyaw-kwin-focus-{}-{n}.js", std::process::id()));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .and_then(|mut file| file.write_all(script(pid).as_bytes()));
+    if written.is_err() {
         return false;
     }
-    let ok = run(&path);
+    let ok = run(&path, &format!("nyaw-focus-{n}"));
     let _ = std::fs::remove_file(&path);
     ok
 }
 
 fn script(pid: u32) -> String {
     format!(
-        "for (const w of workspace.windowList()) {{\n\
-         \tif (w.pid === {pid} && w.normalWindow) {{ workspace.activeWindow = w; break; }}\n\
-         }}\n"
+        "let best = null;\n\
+         for (const w of workspace.windowList()) {{\n\
+         \tif (w.pid === {pid} && w.normalWindow && (!best || w.width * w.height > best.width * best.height)) best = w;\n\
+         }}\n\
+         if (best) workspace.activeWindow = best;\n"
     )
 }
 
-fn run(path: &std::path::Path) -> bool {
+fn run(path: &std::path::Path, name: &str) -> bool {
     let busctl = |args: &[&str]| {
-        let output = Command::new("busctl")
-            .arg("--user")
-            .args(["call", "org.kde.KWin"])
-            .args(args)
-            .output()
-            .ok()?;
-        output
-            .status
-            .success()
-            .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+        let mut call: Vec<&str> = vec!["--user", "call", "org.kde.KWin"];
+        call.extend(args);
+        super::run_timed("busctl", &call, WAIT)
+            .map(|out| String::from_utf8_lossy(&out).into_owned())
     };
-    // 前回の異常終了で残ったものを外してから読み込む。
-    let _ = busctl(&[
-        "/Scripting",
-        "org.kde.kwin.Scripting",
-        "unloadScript",
-        "s",
-        NAME,
-    ]);
     let Some(id) = busctl(&[
         "/Scripting",
         "org.kde.kwin.Scripting",
         "loadScript",
         "ss",
         &path.to_string_lossy(),
-        NAME,
+        name,
     ])
     .and_then(|reply| loaded_id(&reply)) else {
         return false;
@@ -79,7 +84,7 @@ fn run(path: &std::path::Path) -> bool {
         "org.kde.kwin.Scripting",
         "unloadScript",
         "s",
-        NAME,
+        name,
     ]);
     started
 }
@@ -98,6 +103,8 @@ mod tests {
         let s = script(42);
         assert!(s.contains("w.pid === 42"));
         assert!(s.contains("w.normalWindow"));
+        // 複数の窓から最大のものを選ぶ（ほかの経路の窓の選び方に合わせる）。
+        assert!(s.contains("best"));
     }
 
     #[test]

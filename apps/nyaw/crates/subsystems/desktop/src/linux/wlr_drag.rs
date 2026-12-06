@@ -4,6 +4,7 @@
 use std::{
     io::{Read as _, Write as _},
     os::fd::AsFd,
+    sync::atomic::{AtomicUsize, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -31,6 +32,39 @@ const REPLY_WAIT: Duration = Duration::from_secs(2);
 /// ドロップ先がドラッグの通知を処理するのを待つ時間。
 const SETTLE: Duration = Duration::from_millis(100);
 const BTN_LEFT: u32 = 0x110;
+/// 同時に走らせる送信スレッドの上限と、1 回の送信を待つ上限。受け手が読まなければ、期限で打ち切る。
+const MAX_SENDS: usize = 4;
+const SEND_WAIT: Duration = Duration::from_secs(10);
+
+/// 走っている送信スレッドの数。
+static SENDS: AtomicUsize = AtomicUsize::new(0);
+
+struct SendSlot;
+
+impl Drop for SendSlot {
+    fn drop(&mut self) {
+        SENDS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// ドラッグの中身を、受け手が読むのを待ちながら書き切る。期限を過ぎたら打ち切る。
+fn write_payload(mut file: std::fs::File, data: &[u8]) {
+    let deadline = Instant::now() + SEND_WAIT;
+    let step = Timespec {
+        tv_sec: 0,
+        tv_nsec: 50_000_000,
+    };
+    let mut sent = 0;
+    while sent < data.len() && Instant::now() < deadline {
+        if poll(&mut [PollFd::new(&file, PollFlags::OUT)], Some(&step)).unwrap_or(0) == 0 {
+            continue;
+        }
+        match file.write(&data[sent..]) {
+            Ok(0) | Err(_) => return,
+            Ok(written) => sent += written,
+        }
+    }
+}
 
 /// 出力の配置の論理座標で指すポインタ（出力に結び付けない仮想ポインタ）。
 pub(super) struct Roam {
@@ -116,11 +150,14 @@ impl Roam {
     /// `at` へ動かす。直前に 1 画素ずれた所を通り、下の面に出入りが届くようにする。
     pub(super) fn motion(&mut self, (x, y): (i32, i32)) -> Result<(), Error> {
         let (left, top, w, h) = self.layout;
+        if w <= 0 || h <= 0 {
+            return Err(Error("Wayland: no output to point at".into()));
+        }
         for dx in [1, 0] {
             self.pointer.motion_absolute(
                 self.time(),
                 (x - left + dx).clamp(0, w - 1) as u32,
-                (y - top) as u32,
+                (y - top).clamp(0, h - 1) as u32,
                 w as u32,
                 h as u32,
             );
@@ -170,11 +207,19 @@ impl Roam {
         }
     }
 
-    /// `at` のある出力を覆う透明な面を出す。
+    /// `at` のある出力を覆う透明な面を出す。返した面・レイヤー・バッファは、使い終わったら破棄する
+    /// （バッファは代理オブジェクトを落とすだけでは破棄要求が送られない）。
     fn cover(
         &mut self,
         (x, y): (i32, i32),
-    ) -> Result<(wl_surface::WlSurface, layer::ZwlrLayerSurfaceV1), Error> {
+    ) -> Result<
+        (
+            wl_surface::WlSurface,
+            layer::ZwlrLayerSurfaceV1,
+            wl_buffer::WlBuffer,
+        ),
+        Error,
+    > {
         let missing = || Error("this compositor cannot start a drag".into());
         let global = self
             .outputs
@@ -186,48 +231,68 @@ impl Roam {
             .map(|o| o.global)
             .ok_or_else(missing)?;
         let qh = self.queue.handle();
-        let output = self.state.outputs.iter().find(|(g, _)| *g == global);
-        let compositor = self.state.compositor.as_ref().ok_or_else(missing)?;
-        let surface = compositor.create_surface(&qh, ());
-        let layer = self
+        let output = self
             .state
-            .shell
-            .as_ref()
-            .ok_or_else(missing)?
-            .get_layer_surface(
-                &surface,
-                output.map(|(_, o)| o),
-                shell::Layer::Overlay,
-                "nyaw-drag".into(),
-                &qh,
-                (),
-            );
-        layer.set_anchor(layer::Anchor::all());
-        layer.set_exclusive_zone(-1);
-        self.state.configured = None;
-        surface.commit();
-        self.dispatch(REPLY_WAIT, |s| s.configured.is_some())?;
-        let (w, h) = self.state.configured.ok_or_else(missing)?;
-        let size = w as usize * h as usize * 4;
-        let fd = rustix::fs::memfd_create(c"nyaw-drag", rustix::fs::MemfdFlags::CLOEXEC)
-            .and_then(|fd| rustix::fs::ftruncate(&fd, size as u64).map(|()| fd))
-            .map_err(|e| Error(e.to_string()))?;
-        let shm = self.state.shm.as_ref().ok_or_else(missing)?;
-        let pool = shm.create_pool(fd.as_fd(), size as i32, &qh, ());
-        let buffer = pool.create_buffer(
-            0,
-            w as i32,
-            h as i32,
-            w as i32 * 4,
-            wl_shm::Format::Argb8888,
+            .outputs
+            .iter()
+            .find(|(g, _)| *g == global)
+            .map(|(_, o)| o.clone());
+        let Some(compositor) = self.state.compositor.clone() else {
+            return Err(missing());
+        };
+        let Some(shell) = self.state.shell.clone() else {
+            return Err(missing());
+        };
+        let surface = compositor.create_surface(&qh, ());
+        let layer = shell.get_layer_surface(
+            &surface,
+            output.as_ref(),
+            shell::Layer::Overlay,
+            "nyaw-drag".into(),
             &qh,
             (),
         );
-        pool.destroy();
-        surface.attach(Some(&buffer), 0, 0);
-        surface.commit();
-        self.queue.roundtrip(&mut self.state)?;
-        Ok((surface, layer))
+        // 途中で失敗しても、作った面とレイヤーは必ず破棄する。
+        let setup = (|| {
+            layer.set_anchor(layer::Anchor::all());
+            layer.set_exclusive_zone(-1);
+            self.state.configured = None;
+            surface.commit();
+            self.dispatch(REPLY_WAIT, |s| s.configured.is_some())?;
+            let (w, h) = self.state.configured.ok_or_else(missing)?;
+            let size = w as usize * h as usize * 4;
+            let fd = rustix::fs::memfd_create(c"nyaw-drag", rustix::fs::MemfdFlags::CLOEXEC)
+                .and_then(|fd| rustix::fs::ftruncate(&fd, size as u64).map(|()| fd))
+                .map_err(|e| Error(e.to_string()))?;
+            let shm = self.state.shm.clone().ok_or_else(missing)?;
+            let pool = shm.create_pool(fd.as_fd(), size as i32, &qh, ());
+            let buffer = pool.create_buffer(
+                0,
+                w as i32,
+                h as i32,
+                w as i32 * 4,
+                wl_shm::Format::Argb8888,
+                &qh,
+                (),
+            );
+            pool.destroy();
+            surface.attach(Some(&buffer), 0, 0);
+            surface.commit();
+            Ok(buffer)
+        })();
+        match setup.and_then(|buffer| {
+            self.queue
+                .roundtrip(&mut self.state)
+                .map(|()| buffer)
+                .map_err(Error::from)
+        }) {
+            Ok(buffer) => Ok((surface, layer, buffer)),
+            Err(error) => {
+                layer.destroy();
+                surface.destroy();
+                Err(error)
+            }
+        }
     }
 
     /// `at` の上でドラッグ中の、ホストのアプリの中身の形式。ドラッグしていなければ空。
@@ -239,15 +304,19 @@ impl Roam {
         let device = data.get_data_device(seat, &qh, ());
         self.state.entered = None;
         self.state.offered.clear();
-        let (surface, layer) = self.cover(at)?;
-        self.motion(at)?;
-        self.dispatch(SETTLE, |s| s.entered.is_some())?;
-        let entered = self.state.entered.take();
+        let (surface, layer, buffer) = self.cover(at)?;
+        let probed = (|| {
+            self.motion(at)?;
+            self.dispatch(SETTLE, |s| s.entered.is_some())?;
+            Ok(self.state.entered.take())
+        })();
         layer.destroy();
         surface.destroy();
+        buffer.destroy();
         device.release();
         // 下の面に、ドラッグが戻ったことを届ける。
-        self.motion(at)?;
+        let _ = self.motion(at);
+        let entered = probed?;
         // 面を出たことが届く前に受け取りの口を捨てると、ドラッグが取り消される。
         Ok(match entered {
             Some((_, offer)) => {
@@ -275,35 +344,45 @@ impl Roam {
         self.state.entered = None;
         self.state.offered.clear();
         self.state.dropped = false;
-        let (surface, layer) = self.cover(at)?;
-        self.motion(at)?;
-        self.dispatch(SETTLE, |s| s.entered.is_some())?;
-        let entered = self.state.entered.take();
-        if let Some((serial, offer)) = &entered {
-            for mime in &self.state.offered {
-                offer.accept(*serial, Some(mime.clone()));
-            }
-            let copy = wl_data_device_manager::DndAction::Copy;
-            offer.set_actions(copy, copy);
+        let (surface, layer, buffer) = self.cover(at)?;
+        // 失敗しても、面・レイヤー・バッファ・装置は必ず破棄し、`release` は必ず呼ぶ。
+        let mut entered = None;
+        let step = (|| {
             self.motion(at)?;
-        }
+            self.dispatch(SETTLE, |s| s.entered.is_some())?;
+            entered = self.state.entered.take();
+            if let Some((serial, offer)) = &entered {
+                for mime in &self.state.offered {
+                    offer.accept(*serial, Some(mime.clone()));
+                }
+                let copy = wl_data_device_manager::DndAction::Copy;
+                offer.set_actions(copy, copy);
+                self.motion(at)?;
+            }
+            Ok::<(), Error>(())
+        })();
         release();
         let mut result = None;
-        if let Some((_, offer)) = entered {
-            if self.dispatch(REPLY_WAIT, |s| s.dropped)? {
+        if step.is_ok()
+            && let Some((_, offer)) = &entered
+        {
+            if self.dispatch(REPLY_WAIT, |s| s.dropped).unwrap_or(false) {
                 let conn = &self.conn;
                 result = Some(read(&self.state.offered, &|mime| {
                     receive(conn, &offer, mime)
                 }));
                 offer.finish();
             }
+        }
+        if let Some((_, offer)) = entered {
             offer.destroy();
         }
         layer.destroy();
         surface.destroy();
+        buffer.destroy();
         device.release();
         self.queue.roundtrip(&mut self.state)?;
-        Ok(result)
+        step.map(|()| result)
     }
 
     /// `at` へ、`data` を `types` の形式のドラッグ＆ドロップとして渡す。
@@ -319,12 +398,14 @@ impl Roam {
         let seat = self.state.seat.clone().ok_or_else(missing)?;
         let device = manager.get_data_device(&seat, &qh, ());
         let pointer = seat.get_pointer(&qh, ());
-        let (surface, layer) = self.cover(at)?;
-        self.motion(at)?;
-        self.state.pressed = None;
-        self.button(true)?;
-        self.dispatch(REPLY_WAIT, |s| s.pressed.is_some())?;
-        let result = self.state.pressed.ok_or_else(missing).and_then(|serial| {
+        let (surface, layer, buffer) = self.cover(at)?;
+        // 失敗しても、面・レイヤー・バッファ・ポインタ・装置は必ず破棄し、ボタンは必ず離す。
+        let result = (|| {
+            self.motion(at)?;
+            self.state.pressed = None;
+            self.button(true)?;
+            self.dispatch(REPLY_WAIT, |s| s.pressed.is_some())?;
+            let serial = self.state.pressed.ok_or_else(missing)?;
             let source = manager.create_data_source(&qh, ());
             for mime in types {
                 source.offer((*mime).into());
@@ -337,32 +418,37 @@ impl Roam {
             let region = self
                 .state
                 .compositor
-                .as_ref()
+                .clone()
                 .ok_or_else(missing)?
                 .create_region(&qh, ());
             surface.set_input_region(Some(&region));
             surface.commit();
             region.destroy();
-            self.motion(at)?;
-            self.dispatch(SETTLE, |_| false)?;
-            self.motion(at)?;
-            self.button(false)?;
-            self.dispatch(REPLY_WAIT, |s| s.done.is_some())?;
+            let outcome = (|| {
+                self.motion(at)?;
+                self.dispatch(SETTLE, |_| false)?;
+                self.motion(at)?;
+                self.button(false)?;
+                self.dispatch(REPLY_WAIT, |s| s.done.is_some())?;
+                Ok::<(), Error>(())
+            })();
             source.destroy();
+            outcome?;
             if self.state.done == Some(true) {
                 Ok(())
             } else {
                 Err(Error("nothing there accepted the drop".into()))
             }
-        });
+        })();
         if result.is_err() {
-            self.button(false)?;
+            let _ = self.button(false);
         }
         layer.destroy();
         surface.destroy();
+        buffer.destroy();
         pointer.release();
         device.release();
-        self.queue.roundtrip(&mut self.state)?;
+        let _ = self.queue.roundtrip(&mut self.state);
         result
     }
 }
@@ -527,11 +613,24 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for State {
     ) {
         match event {
             wl_data_source::Event::Send { fd, .. } => {
-                let data = state.payload.clone();
-                // 受け手が読むのが遅くても、イベントの処理を止めない。
-                thread::spawn(move || {
-                    let _ = std::fs::File::from(fd).write_all(&data);
-                });
+                // 受け手が読むのが遅くても、イベントの処理を止めない。スレッドの数と待ち時間には上限を付ける。
+                if SENDS.fetch_add(1, Ordering::AcqRel) >= MAX_SENDS {
+                    SENDS.fetch_sub(1, Ordering::AcqRel);
+                    drop(fd);
+                } else {
+                    let data = state.payload.clone();
+                    if let Err(error) =
+                        thread::Builder::new()
+                            .name("drag-send".into())
+                            .spawn(move || {
+                                let _slot = SendSlot;
+                                write_payload(std::fs::File::from(fd), &data);
+                            })
+                    {
+                        SENDS.fetch_sub(1, Ordering::AcqRel);
+                        logger::debug!("cannot start the drag sender", error = error.to_string());
+                    }
+                }
             }
             wl_data_source::Event::DndFinished => state.done = Some(true),
             // 完了の後にも届くコンポジタがある。

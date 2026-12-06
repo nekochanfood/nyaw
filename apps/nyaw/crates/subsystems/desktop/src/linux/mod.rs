@@ -43,6 +43,50 @@ pub(super) const CAPABILITIES: Capabilities = Capabilities {
     successor: false,
 };
 
+/// 外部コマンドを `wait` まで実行する。応答しない道具で、呼び出し側のスレッドが滞留しないようにする。
+/// 成功したときだけ標準出力を返す。
+pub(super) fn run_timed(
+    program: &str,
+    args: &[&str],
+    wait: std::time::Duration,
+) -> Option<Vec<u8>> {
+    use std::{
+        io::Read as _,
+        process::{Command, Stdio},
+        thread,
+        time::{Duration, Instant},
+    };
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
+    });
+    let deadline = Instant::now() + wait;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let out = reader.join().unwrap_or_default();
+                return status.success().then_some(out);
+            }
+            Ok(None) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
 /// 取り込みに使う表示サーバーの仕組み。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Backend {

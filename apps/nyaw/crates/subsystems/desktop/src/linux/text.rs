@@ -160,8 +160,12 @@ fn watch_host_drags() {
         let _ = thread::Builder::new()
             .name("host-drag-watch".into())
             .spawn(|| {
-                if let Err(error) = host_drags() {
-                    logger::info!("cannot watch host drags", error = error);
+                // 一時的なエラーで終わらせず、少し待って見張り直す。
+                loop {
+                    if let Err(error) = host_drags() {
+                        logger::info!("cannot watch host drags", error = error);
+                    }
+                    thread::sleep(Duration::from_secs(5));
                 }
             });
     });
@@ -301,7 +305,7 @@ pub(super) fn uris_of(types: &[String], read: impl Fn(&str) -> Option<Vec<u8>>) 
     let written = named.or_else(image).and_then(|(mime, name)| {
         let bytes = read(mime).filter(|b| !b.is_empty())?;
         // 名前は取得元（Web ページなど）が決めるので、フォルダの指定を落とす。
-        let path = crate::text::drop_folder()?.join(Path::new(&name).file_name()?);
+        let path = crate::drop_folder()?.join(Path::new(&name).file_name()?);
         std::fs::write(&path, bytes).ok()?;
         Some(file_uri(&path))
     });
@@ -327,6 +331,13 @@ pub(crate) fn has_x11_window(pid: u32) -> bool {
     })
 }
 
+/// プロセス `pid` が、文字や項目を送れるウィンドウを持つか。X11 のウィンドウに加えて、
+/// sway の Wayland のウィンドウも数える（`type_text` がそちらへも送れるため）。
+/// 数えなければ、候補が複数あるときに、送れない候補（X11 のウィンドウを持つ別のプロセス）を選びかねない。
+pub(crate) fn has_window(pid: u32) -> bool {
+    has_x11_window(pid) || sway::window_center(pid).is_some()
+}
+
 /// プロセス `pid` のウィンドウへ、`uris` をドロップする。
 pub(crate) fn drop_uris(pid: u32, uris: &[String]) -> Result<(), Error> {
     let (conn, screen) = x11rb::connect(None)?;
@@ -345,6 +356,9 @@ const SHIFT: u16 = 42;
 /// プロセス `pid` のウィンドウを前に出して、`text` を入力する。ウィンドウが見つからないか前に出せない、または途中で
 /// フォーカスが移ったら、ほかのアプリに入力しないようにやめる。
 pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
+    // ドラッグのリンクの入力は、共通の入口（`Stream::type_into`）を通らないため、ここでも整形する
+    // （共通側でも同じ整形をする。二重に通しても結果は変わらない）。
+    let text = &crate::text::one_line(text);
     let x11 = x11rb::connect(None)
         .map_err(Error::from)
         .and_then(|(conn, screen)| {
@@ -357,18 +371,25 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     let moved = sway || kwin::focus(pid);
     if moved {
         thread::sleep(Duration::from_millis(100));
+        // ホスト側へフォーカスを移したら、nyaw の中のコンポジタ側のフォーカス調停も外す。
+        super::focus::host_pressed();
     }
     let Ok(Some((conn, root, window))) = x11 else {
         // Wayland のウィンドウは、仮想キーボードで `Ctrl+V` を送って貼り付ける。
+        // 送る直前に、目的のウィンドウがフォーカスを持っているか確かめる（クリップボードの保存の間に移ることがある）。
         if !sway {
             return Err(Error("cannot find the game window".into()));
         }
         return super::paste::paste(text, || {
+            if !sway::focused(pid) {
+                return Err(std::io::Error::other("the game window lost the focus"));
+            }
             super::keyboard::ctrl_v_wayland(KEY_HOLD).map_err(std::io::Error::other)
         });
     };
     activate(&conn, root, window)?;
-    let mut keyboard = KEYBOARD.lock().unwrap();
+    super::focus::host_pressed();
+    let mut keyboard = KEYBOARD.lock().unwrap_or_else(|e| e.into_inner());
     if keyboard.is_none() {
         *keyboard = Some(X11::new().map_err(Error)?);
     }
@@ -387,10 +408,12 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
         thread::sleep(Duration::from_millis(100));
     }
     // クリップボードを借りて貼り付ける。キーボードの配列に無い文字（日本語など）も送れる。
-    if !focused(&conn, root, window)? {
-        return Err(Error("the game window lost the focus".into()));
-    }
-    super::paste::paste(text, || keyboard.chord(CONTROL_L, u32::from('v'), KEY_HOLD))
+    // フォーカスの確認は、クリップボードを借りたあと、キーを送る直前に行う。
+    super::paste::paste(text, || match focused(&conn, root, window) {
+        Ok(true) => keyboard.chord(CONTROL_L, u32::from('v'), KEY_HOLD),
+        Ok(false) => Err(std::io::Error::other("the game window lost the focus")),
+        Err(error) => Err(std::io::Error::other(error.0)),
+    })
 }
 
 fn atom(conn: &RustConnection, name: &str) -> Result<u32, Error> {
