@@ -3,6 +3,7 @@
 //! 描画は Vulkan（XR_KHR_vulkan_enable2）のスワップチェーンへ書き込む。
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ash::vk::{self, Handle};
 use openxr as xr;
@@ -12,6 +13,25 @@ use crate::{
     Frame, Hand, HandSkeleton, OverlayId, Pose, Quat, RawController, Runtime, Vec3, VrBackend,
     VrError,
 };
+
+static STANDALONE: AtomicBool = AtomicBool::new(false);
+
+/// オーバーレイではなく主アプリとしてセッションを作る（`--openxr-standalone`）。ほかのアプリが無くても、
+/// ランタイムのパススルーや背景の上に描ける。`connect` より前に呼ぶ。
+pub(crate) fn set_standalone(on: bool) {
+    STANDALONE.store(on, Ordering::Relaxed);
+}
+
+/// 描画の下に見せる背景の合成方式。パススルー（`ALPHA_BLEND`、なければ `ADDITIVE`）を優先し、無ければ `OPAQUE`。
+fn pick_blend(available: &[xr::EnvironmentBlendMode]) -> xr::EnvironmentBlendMode {
+    [
+        xr::EnvironmentBlendMode::ALPHA_BLEND,
+        xr::EnvironmentBlendMode::ADDITIVE,
+    ]
+    .into_iter()
+    .find(|m| available.contains(m))
+    .unwrap_or(xr::EnvironmentBlendMode::OPAQUE)
+}
 
 pub(crate) fn available() -> bool {
     os::openxr_runtime_manifest().is_some()
@@ -163,6 +183,8 @@ struct Swapchain {
 pub(crate) struct OpenXrBackend {
     // フィールドは宣言順に破棄される。セッション由来のものを先に、Vulkan、インスタンスの順に。
     overlays: HashMap<u64, Overlay>,
+    /// xrEndFrame に渡す背景の合成方式。
+    blend: xr::EnvironmentBlendMode,
     /// 使い終えたスワップチェーン。数フレーム後に破棄する（[`Retired`]）。
     retired: Retired<Swapchain>,
     next_id: u64,
@@ -209,8 +231,9 @@ impl OpenXrBackend {
         let available = entry
             .enumerate_extensions()
             .map_err(xr_err("xrEnumerateInstanceExtensionProperties"))?;
+        let standalone = STANDALONE.load(Ordering::Relaxed);
         for (ok, name) in [
-            (available.extx_overlay, "XR_EXTX_overlay"),
+            (standalone || available.extx_overlay, "XR_EXTX_overlay"),
             (available.khr_vulkan_enable2, "XR_KHR_vulkan_enable2"),
         ] {
             if !ok {
@@ -220,7 +243,7 @@ impl OpenXrBackend {
             }
         }
         let mut extensions = xr::ExtensionSet::default();
-        extensions.extx_overlay = true;
+        extensions.extx_overlay = !standalone;
         extensions.khr_vulkan_enable2 = true;
         extensions.khr_composition_layer_color_scale_bias =
             available.khr_composition_layer_color_scale_bias;
@@ -252,8 +275,22 @@ impl OpenXrBackend {
             .graphics_properties
             .max_layer_count as usize;
         let gpu = create_gpu(&instance, system)?;
-        let session = create_overlay_session(&instance, system, &gpu)?;
+        let session = create_session(&instance, system, &gpu, standalone)?;
         let (session, waiter, stream) = session;
+        let blend = if standalone {
+            let modes = instance
+                .enumerate_environment_blend_modes(
+                    system,
+                    xr::ViewConfigurationType::PRIMARY_STEREO,
+                )
+                .map_err(xr_err("xrEnumerateEnvironmentBlendModes"))?;
+            let blend = pick_blend(&modes);
+            logger::info!("OpenXR standalone session", blend = ?blend, available = ?modes);
+            blend
+        } else {
+            // オーバーレイは主アプリの合成方式に従う。
+            xr::EnvironmentBlendMode::OPAQUE
+        };
 
         let stage_type = if session
             .enumerate_reference_spaces()
@@ -395,6 +432,7 @@ impl OpenXrBackend {
 
         Ok(Self {
             overlays: HashMap::new(),
+            blend,
             retired: Retired::new(),
             next_id: 0,
             max_layers,
@@ -553,10 +591,7 @@ impl OpenXrBackend {
             .collect();
         let layers: Vec<&xr::CompositionLayerBase<xr::Vulkan>> =
             quads.iter().map(|q| &**q).collect();
-        if let Err(e) = self
-            .stream
-            .end(time, xr::EnvironmentBlendMode::OPAQUE, &layers)
-        {
+        if let Err(e) = self.stream.end(time, self.blend, &layers) {
             eprintln!("OpenXR: xrEndFrame: {e}");
         }
     }
@@ -800,12 +835,13 @@ type SessionParts = (
     xr::FrameStream<xr::Vulkan>,
 );
 
-/// `SessionCreateInfoOverlayEXTX` を繋いでセッションを作る。openxr クレートの `create_session` は
+/// セッションを作る。オーバーレイなら `SessionCreateInfoOverlayEXTX` を繋ぐ。openxr クレートの `create_session` は
 /// `next` を繋げないので、生の関数を呼んでから包む。
-fn create_overlay_session(
+fn create_session(
     instance: &xr::Instance,
     system: xr::SystemId,
     gpu: &Gpu,
+    standalone: bool,
 ) -> Result<SessionParts, VrError> {
     let overlay = xr::sys::SessionCreateInfoOverlayEXTX {
         ty: xr::sys::SessionCreateInfoOverlayEXTX::TYPE,
@@ -816,7 +852,11 @@ fn create_overlay_session(
     };
     let binding = xr::sys::GraphicsBindingVulkanKHR {
         ty: xr::sys::GraphicsBindingVulkanKHR::TYPE,
-        next: &overlay as *const _ as *const _,
+        next: if standalone {
+            std::ptr::null()
+        } else {
+            &overlay as *const _ as *const _
+        },
         instance: gpu.instance.handle().as_raw() as _,
         physical_device: gpu.physical.as_raw() as _,
         device: gpu.device.handle().as_raw() as _,
@@ -1131,6 +1171,19 @@ mod tests {
         retired.advance();
         assert_eq!(retired.len(), 0);
         assert_eq!(Rc::strong_count(&alive), 1, "never dropped");
+    }
+
+    #[test]
+    fn passthrough_is_preferred_over_an_opaque_background() {
+        use xr::EnvironmentBlendMode as M;
+        assert_eq!(pick_blend(&[M::OPAQUE, M::ALPHA_BLEND]), M::ALPHA_BLEND);
+        assert_eq!(pick_blend(&[M::ADDITIVE, M::OPAQUE]), M::ADDITIVE);
+        assert_eq!(
+            pick_blend(&[M::OPAQUE, M::ADDITIVE, M::ALPHA_BLEND]),
+            M::ALPHA_BLEND
+        );
+        assert_eq!(pick_blend(&[M::OPAQUE]), M::OPAQUE);
+        assert_eq!(pick_blend(&[]), M::OPAQUE);
     }
 
     #[test]

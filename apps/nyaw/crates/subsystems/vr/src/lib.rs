@@ -597,6 +597,15 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     }
 }
 
+/// OpenXR をオーバーレイではなく主アプリとして接続する（`--openxr-standalone`）。パススルーなどの背景の上に描ける
+/// 代わりに、ランタイムが主アプリを一つしか持てない場合は、ほかのアプリと同時には動かせない。[`connect`] より前に呼ぶ。
+pub fn set_openxr_standalone(on: bool) {
+    #[cfg(feature = "openxr")]
+    openxr::set_standalone(on);
+    #[cfg(not(feature = "openxr"))]
+    let _ = on;
+}
+
 /// 希望のランタイムに接続する。VR ランタイムを希望した（または指定なしの）場合は、
 /// インストール済みのもの（OpenVR 優先）にフォールバックする。novr へのフォールバックは呼び出し側が決める。
 /// `emulator_gpu` は novr のエミュレーターが GPU で合成するか（`false` なら CPU）。

@@ -34,6 +34,7 @@ fn main() -> ExitCode {
     }
     // ランタイムはコマンドラインでのみ指定する（novr は明示的な指定を必要とするため、設定ファイルには置かない）。
     let requested = args.runtime;
+    kernel::vr::set_openxr_standalone(args.openxr_standalone);
     // novr はテスト用。リリースビルドでは VR ランタイムが見つからなくても自動的に novr へフォールバックせず、明示的な指定を必要とする。
     let Ok(kernel) = Kernel::boot(requested.as_deref(), config, cfg!(debug_assertions)) else {
         // コンソール非接続時にもユーザーへ通知するためダイアログを使用する。回避策は表示しない（novr を一般ユーザーに案内しない）。
@@ -114,6 +115,8 @@ fn steamvr_autostart(mut kernel: Kernel, on: bool) -> ExitCode {
 struct Args {
     /// `--novr` / `--openxr` / `--openvr`（`--profile` 以外の最初の引数）。
     runtime: Option<String>,
+    /// `--openxr-standalone`: OpenXR のオーバーレイではなく主アプリとして起動する（パススルーの上に描く）。
+    openxr_standalone: bool,
     /// `--update`: 画面を起動せずに更新する。
     update: bool,
     /// `--steamvr-autostart=on|off`: SteamVR の自動起動を切り替える。
@@ -128,6 +131,11 @@ impl Args {
         for a in args {
             if a == "--console" {
                 continue; // main の先頭で処理済み
+            }
+            if a == "--openxr-standalone" {
+                out.openxr_standalone = true;
+                out.runtime.get_or_insert_with(|| "--openxr".into());
+                continue;
             }
             if a == "--update" {
                 out.update = true;
@@ -249,6 +257,14 @@ mod tests {
             Args {
                 runtime: Some("--openvr".into()),
                 profile: Some(Some(PathBuf::from("out/p.csv"))),
+                ..Args::default()
+            }
+        );
+        assert_eq!(
+            parse(&["--openxr-standalone"]),
+            Args {
+                runtime: Some("--openxr".into()),
+                openxr_standalone: true,
                 ..Args::default()
             }
         );
