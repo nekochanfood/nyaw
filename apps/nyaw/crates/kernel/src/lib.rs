@@ -22,8 +22,8 @@ pub use config::{
     UI_SCALE_MAX, UI_SCALE_MIN,
 };
 pub use overlay::{
-    self, Anchor, DockHint, LazyFollow, Overlay, Panel, PanelId, Parent, Pointer, PointerEvent,
-    ResizeLimits, UiEvent,
+    self, Anchor, Carry, DockHint, LazyFollow, Overlay, Panel, PanelId, Parent, Pointer,
+    PointerEvent, ResizeLimits, UiEvent,
 };
 pub use subsystems::ControllerState;
 pub use vr::{Device, Fov, Hand, Pose, Runtime, Vec2, VrBackend, VrError};

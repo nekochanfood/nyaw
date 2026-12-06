@@ -18,12 +18,11 @@ const MARGIN: f32 = 0.04;
 /// アプリで長く止めない。
 const READ_WAIT: Duration = Duration::from_secs(1);
 /// 運んでいるものの表示の（幅, 距離）と、表示をやめた時刻。
-pub(crate) type CarryHold = Option<((f32, f32), Option<Instant>)>;
+pub(crate) type CarryHold = Option<(Carry, Option<Instant>)>;
 /// 表示をやめてから幅を保つ時間（ms）。表示のフェードアウト（`Motion::Exit`）より長くする。
 const FADE_OUT_MS: u64 = 400;
-/// 指先に出す表示の、頭から [`CARD_DISTANCE`] 離れた面での幅（m）。
-const CARD_WIDTH: f32 = 0.3;
-const CARD_DISTANCE: f32 = 1.2;
+/// 指先に出す表示の、頭から 1m 先での幅（m）。頭からの距離に比例して大きくする（ナビゲーションバーと同じ）。
+const CARD_WIDTH: f32 = 0.25;
 /// 表示を描くパネルの画素数（`Pointer::Drag` のパネル）。選択部分の絵は、取得元の面と同じ縮尺で出す。
 const CARD_PX: f32 = 400.0;
 
@@ -313,14 +312,20 @@ impl<B: VrBackend> Kernel<B> {
                 let panel = self.overlay.panel(source);
                 // 表示は、取得元の面と同じ距離に置く（頭から面までの距離）。
                 let distance = (panel.pose.position - self.overlay.hmd().position).length();
-                let scale = (distance / CARD_DISTANCE).clamp(0.5, 2.0);
-                let width = match (forwarding.target, &forwarding.image) {
-                    (DropTarget::Window, Some(_)) => {
-                        CARD_PX * panel.size.x / panel.resolution.0 as f32
-                    }
-                    _ => CARD_WIDTH * scale,
-                };
-                Some((width, CARD_DISTANCE * scale))
+                let distance = distance.clamp(0.5, 3.0);
+                // 別の配信へ運ぶ選択部分の絵は、取得元の面と同じ縮尺のまま（距離に比例させない）。
+                Some(match (forwarding.target, &forwarding.image) {
+                    (DropTarget::Window, Some(_)) => Carry {
+                        width: CARD_PX * panel.size.x / panel.resolution.0 as f32,
+                        distance,
+                        relative: false,
+                    },
+                    _ => Carry {
+                        width: CARD_WIDTH,
+                        distance,
+                        relative: true,
+                    },
+                })
             });
             let before = self.forward_shown[slot];
             let placed = match (shown, before) {

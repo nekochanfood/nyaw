@@ -45,8 +45,8 @@ impl Overlay {
             }),
         );
         // 運んでいるものの表示は、掴んだパネルと同じく、コントローラの少し前に置いて頭を向け、なめらかに追う。
-        st.drag_pose = st.carry.map(|(_, distance)| {
-            let at = aim.transform_point(Vec3::NEG_Z * distance);
+        st.drag_pose = st.carry.map(|carry| {
+            let at = aim.transform_point(Vec3::NEG_Z * carry.distance);
             let target = Pose::new(
                 at,
                 facing(at, frame.hmd.position, frame.hmd.panel_up()).unwrap_or(aim.orientation),
