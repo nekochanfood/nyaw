@@ -45,8 +45,11 @@ impl Overlay {
             };
             let ray = self.hands.get(&hand).and_then(|h| h.ray);
             let drag = self.hands.get(&hand).and_then(|h| h.drag);
+            let carry = self.hands.get(&hand).and_then(|h| h.carry.zip(h.drag_pose));
             let drawn = ray.map(|r| (r, r.aim, r.len));
             let placed = match (part, drawn) {
+                // 運んでいるものを表示している間は、カーソルとツールチップを隠す。
+                (Pointer::Cursor | Pointer::Tooltip, _) if carry.is_some() => None,
                 (Pointer::Laser, Some((r, aim, len))) => {
                     // 横から見て面が消えないよう、レーザー軸回りで面を頭方向へ回転させる。
                     let h = aim.inverse().transform_point(self.hmd.position);
@@ -87,6 +90,16 @@ impl Overlay {
                         (r, pose, width * scale)
                     })
                 }
+                // 運んでいるものの表示は面に付かず、コントローラに従う（[`Overlay::update_hand`]）。カーソルは隠す。
+                (Pointer::Drag, _) if carry.is_some() => carry.map(|(width, (hand, pose))| {
+                    let ray = Ray {
+                        hand,
+                        aim: hand,
+                        len: 0.0,
+                        hit: None,
+                    };
+                    (ray, pose, width)
+                }),
                 (Pointer::Drag, Some((r, aim, len))) => r.hit.zip(drag).map(|((target, _), w)| {
                     (
                         r,

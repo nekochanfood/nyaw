@@ -227,6 +227,38 @@ fn drag_visual_shows_only_while_dragging_at_given_width() {
 }
 
 #[test]
+fn carry_visual_follows_the_controller_and_hides_the_cursor() {
+    let (mut vr, mut ov, _, cursor) = with_pointers();
+    let carry = ov
+        .add_panel(
+            &mut vr.backend,
+            "c",
+            Pose::IDENTITY,
+            Vec2::splat(0.4),
+            (400, 400),
+        )
+        .unwrap();
+    ov.set_pointer(&mut vr.backend, carry, Hand::Right, Pointer::Drag);
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    ov.tick(&mut vr);
+    assert!(vr.backend.overlays[cursor].visible);
+    ov.set_carry(Hand::Right, Some(0.25));
+    ov.tick(&mut vr);
+    let c = &vr.backend.overlays[carry];
+    assert!(c.visible && (c.width_m - 0.25).abs() < 1e-6);
+    // パネルの面ではなく、コントローラの前（`DRAG_DISTANCE`）にある。
+    assert!(
+        c.pose
+            .position
+            .abs_diff_eq(Vec3::new(0.0, 0.0, -crate::hand::DRAG_DISTANCE), 1e-5)
+    );
+    assert!(!vr.backend.overlays[cursor].visible);
+    ov.set_carry(Hand::Right, None);
+    ov.tick(&mut vr);
+    assert!(!vr.backend.overlays[carry].visible && vr.backend.overlays[cursor].visible);
+}
+
+#[test]
 fn missing_panel_hides_laser_and_cursor() {
     let (mut vr, mut ov, laser, cursor) = with_pointers();
     controller(&mut vr, Pose::IDENTITY, &[]);
