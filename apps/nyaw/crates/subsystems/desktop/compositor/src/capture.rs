@@ -70,7 +70,7 @@ pub struct Capture {
     window: u64,
     id: u64,
     view: Arc<View>,
-    handle: &'static Handle,
+    handle: Arc<Handle>,
 }
 
 impl Capture {

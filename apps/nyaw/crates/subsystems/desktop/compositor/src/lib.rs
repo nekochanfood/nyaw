@@ -31,7 +31,7 @@ use std::{
     collections::HashMap,
     os::{fd::OwnedFd, unix::net::UnixStream},
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
@@ -203,6 +203,8 @@ struct Shared {
     cursor: Mutex<Option<Arc<Cursor>>>,
     /// 取得元の一覧が変わった回数（[`generation`]）。
     generation: AtomicU64,
+    /// イベントループが終了した。真の間は死んだコンポジタとして扱い、次に使うときに作り直す。
+    stopped: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -244,30 +246,39 @@ pub struct Handle {
 }
 
 /// 始まっているコンポジタ。始めるのに失敗したときは入れず、次に使うときにもう一度始める（一時的な失敗、たとえば
-/// `XDG_RUNTIME_DIR` がまだ使えない場合に、nyaw を再起動するまで使えなくならないようにする）。コンポジタは
-/// プロセスの終わりまで動くので、ハンドルは解放しない。
-static HANDLE: OnceLock<&'static Handle> = OnceLock::new();
+/// `XDG_RUNTIME_DIR` がまだ使えない場合に、nyaw を再起動するまで使えなくならないようにする）。
+/// イベントループが死んだら取り除き、次に使うときに作り直す（プロセスの再起動を待たない）。
+static HANDLE: Mutex<Option<Arc<Handle>>> = Mutex::new(None);
 /// 始めている間だけ持つ（コンポジタを 2 つ始めない）。始まっているかの確認（[`running`]）は、これを待たない。
 static STARTING: Mutex<()> = Mutex::new(());
 
 /// コンポジタ（無ければ始める）。`host` は、始めるときだけ使う。
-pub fn shared(host: Host) -> Result<&'static Handle, Error> {
-    if let Some(handle) = HANDLE.get() {
+pub fn shared(host: Host) -> Result<Arc<Handle>, Error> {
+    if let Some(handle) = running() {
         return Ok(handle);
     }
     let _starting = STARTING.lock().unwrap_or_else(|e| e.into_inner());
     // 待っている間に、ほかの呼び出しが始めた。
-    if let Some(handle) = HANDLE.get() {
+    if let Some(handle) = running() {
         return Ok(handle);
     }
     let started = start(host)
         .map_err(|e| Error::Failed(format!("cannot start the embedded Wayland compositor: {e}")))?;
-    Ok(HANDLE.get_or_init(|| Box::leak(Box::new(started))))
+    let handle = Arc::new(started);
+    *HANDLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&handle));
+    Ok(handle)
 }
 
-/// 始まっていれば、そのコンポジタ。
-fn running() -> Option<&'static Handle> {
-    HANDLE.get().copied()
+/// 始まっていれば、そのコンポジタ。イベントループが終了したものは取り除いてなしとして返す。
+fn running() -> Option<Arc<Handle>> {
+    let mut slot = HANDLE.lock().unwrap_or_else(|e| e.into_inner());
+    if slot
+        .as_ref()
+        .is_some_and(|h| h.shared.stopped.load(Ordering::Acquire))
+    {
+        *slot = None;
+    }
+    slot.clone()
 }
 
 impl Handle {
@@ -292,8 +303,10 @@ fn start(host: Host) -> Result<Handle, String> {
         pointed: AtomicU64::new(0),
         cursor: Mutex::new(None),
         generation: AtomicU64::new(0),
+        stopped: AtomicBool::new(false),
     });
     let state_shared = shared.clone();
+    let mark_stopped = Arc::clone(&state_shared);
     thread::Builder::new()
         .name("wayland-compositor".into())
         .spawn(move || {
@@ -301,12 +314,14 @@ fn start(host: Host) -> Result<Handle, String> {
                 Ok((event_loop, state, socket, commands)) => {
                     // 待つ側が時間切れで離れていたら、誰にも使われないコンポジタを動かし続けない。
                     if ready.send(Ok((socket, commands))).is_err() {
+                        mark_stopped.stopped.store(true, Ordering::Release);
                         return;
                     }
                     (event_loop, state)
                 }
                 Err(error) => {
                     let _ = ready.send(Err(error));
+                    mark_stopped.stopped.store(true, Ordering::Release);
                     return;
                 }
             };
@@ -321,6 +336,7 @@ fn start(host: Host) -> Result<Handle, String> {
                     error = error.to_string()
                 );
             }
+            mark_stopped.stopped.store(true, Ordering::Release);
         })
         .map_err(|e| e.to_string())?;
     let (socket, commands) = started
@@ -1331,6 +1347,31 @@ delegate_viewporter!(State);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// イベントループが終了したコンポジタは取り除く（次に使うときに作り直す）。
+    #[test]
+    fn a_stopped_compositor_is_forgotten() {
+        let (tx, _rx) = channel::channel::<Command>();
+        let handle = Arc::new(Handle {
+            socket: String::new(),
+            x11: None,
+            fcitx: false,
+            xim: None,
+            commands: tx,
+            shared: Arc::new(Shared {
+                windows: Mutex::new(Vec::new()),
+                focused: AtomicU64::new(0),
+                pointed: AtomicU64::new(0),
+                cursor: Mutex::new(None),
+                generation: AtomicU64::new(0),
+                stopped: AtomicBool::new(true),
+            }),
+            subscribers: AtomicU64::new(0),
+        });
+        *HANDLE.lock().unwrap() = Some(Arc::clone(&handle));
+        assert!(running().is_none());
+        assert!(HANDLE.lock().unwrap().is_none());
+    }
 
     #[test]
     fn a_copy_is_read_until_the_writer_closes() {

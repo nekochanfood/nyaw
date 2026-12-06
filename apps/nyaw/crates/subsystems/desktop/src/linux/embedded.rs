@@ -39,7 +39,7 @@ fn icon(image: compositor::Image) -> Icon {
 }
 
 /// コンポジタ（無ければ始める）。
-pub(crate) fn shared() -> Result<&'static compositor::Handle, Error> {
+pub(crate) fn shared() -> Result<Arc<compositor::Handle>, Error> {
     compositor::shared(HOST).map_err(error)
 }
 
