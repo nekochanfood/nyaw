@@ -82,8 +82,23 @@ pub(crate) fn narrow(processes: &[(u32, String)], primary: &Primary) -> Vec<u32>
     }
 }
 
+/// このプロセスが読み込んだランタイムのライブラリ（`libopenxr_*.so`）のパス。Linux 以外では `None`。
+/// ランタイム専用のクレートが、そばの管理用ライブラリ（libmonado など）を探すために使う。
+pub fn loaded_runtime_library() -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string("/proc/self/maps")
+            .ok()
+            .and_then(|maps| watch::runtime_library(&maps))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
 /// アプリ名とプロセス名（`comm`。15 文字で切られる）が同じアプリを指すか。大文字小文字と、末尾の `.exe` は区別しない。
-fn same_app(name: &str, comm: &str) -> bool {
+pub fn same_app(name: &str, comm: &str) -> bool {
     let name = normalize(name);
     let comm = normalize(comm);
     !comm.is_empty() && (name == comm || (comm.len() >= 15 && name.starts_with(&comm)))
@@ -112,6 +127,19 @@ mod tests {
             narrow(&procs(), &Primary::Named("Other".into())),
             vec![10, 20]
         );
+    }
+
+    #[test]
+    fn watching_without_a_runtime_finds_no_candidates() {
+        // ランタイムが読み込まれていないため、候補は空のまま終わる（背景スレッドの入口も通る）。
+        let clients = Clients::watch(&[]);
+        assert!(clients.pids().is_empty());
+    }
+
+    #[test]
+    fn no_runtime_library_is_loaded_in_the_test_binary() {
+        // テストバイナリは libopenxr_* を読み込んでいない（Linux では自分の maps に無い、ほかでは常に None）。
+        assert_eq!(loaded_runtime_library(), None);
     }
 
     #[test]

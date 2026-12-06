@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use crate::{ExternalImage, Frame, ImportFormats, OverlayId, Pose, Runtime, VrBackend, VrError};
+use crate::{
+    ChromaKey, DeviceInfo, ExternalImage, Frame, ImportFormats, OverlayId, Pose, ReferenceSpace,
+    Runtime, TrackingOrigin, VrBackend, VrError,
+};
 
 /// モックが記録するオーバーレイ1枚分の状態。
 #[derive(Debug)]
@@ -68,6 +71,22 @@ pub struct MockBackend {
     pub held: Option<Arc<ExternalImage>>,
     /// 画面の表示周期（[`VrBackend::display_interval`]）。
     pub display_interval: Option<std::time::Duration>,
+    /// `devices` が返すデバイスの一覧。
+    pub devices: Vec<DeviceInfo>,
+    /// `recenter` を呼ばれた回数。
+    pub recenter_calls: usize,
+    /// 最後に設定された位置の基準の補正（基準, 補正）。
+    pub reference_offset: Option<(ReferenceSpace, Pose)>,
+    /// `tracking_origins` が返すトラッキング原点の一覧。
+    pub tracking_origins: Vec<TrackingOrigin>,
+    /// 最後に設定されたトラッキング原点の補正（番号, 補正）。
+    pub tracking_offset: Option<(u32, Pose)>,
+    /// 最後に主アプリにしたプロセス（[`VrBackend::set_primary_app`]）。
+    pub primary_app: Option<u32>,
+    /// 最後にフォーカスしたプロセス（[`VrBackend::set_focused_app`]）。
+    pub focused_app: Option<u32>,
+    /// 最後に設定されたクロマキー。
+    pub chroma_key: Option<ChromaKey>,
 }
 
 impl VrBackend for MockBackend {
@@ -107,6 +126,48 @@ impl VrBackend for MockBackend {
 
     fn block_app_input(&mut self, block: bool) {
         self.app_input_blocked = block;
+    }
+
+    fn devices(&mut self) -> Vec<DeviceInfo> {
+        self.devices.clone()
+    }
+
+    fn recenter(&mut self) -> bool {
+        self.recenter_calls += 1;
+        true
+    }
+
+    fn reference_space_offset(&mut self, _space: ReferenceSpace) -> Option<Pose> {
+        self.reference_offset.map(|(_, offset)| offset)
+    }
+
+    fn set_reference_space_offset(&mut self, space: ReferenceSpace, offset: Pose) -> bool {
+        self.reference_offset = Some((space, offset));
+        true
+    }
+
+    fn tracking_origins(&mut self) -> Vec<TrackingOrigin> {
+        self.tracking_origins.clone()
+    }
+
+    fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool {
+        self.tracking_offset = Some((index, offset));
+        true
+    }
+
+    fn set_primary_app(&mut self, pid: u32) -> bool {
+        self.primary_app = Some(pid);
+        true
+    }
+
+    fn set_focused_app(&mut self, pid: u32) -> bool {
+        self.focused_app = Some(pid);
+        true
+    }
+
+    fn set_chroma_key(&mut self, key: ChromaKey) -> bool {
+        self.chroma_key = Some(key);
+        true
     }
 
     fn create_overlay(&mut self, key: &str, width_m: f32) -> Result<OverlayId, VrError> {

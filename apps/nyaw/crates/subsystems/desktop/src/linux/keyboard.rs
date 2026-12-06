@@ -12,7 +12,7 @@ use std::{
 
 use os::keyboard::{
     KeyEvent, Output, Settings,
-    xkb::{Layout, compile, keysym, level_tap, text_keymap},
+    xkb::{Layout, compile, keysym, level_tap, text_keymap, us_keymap},
 };
 use rustix::{fs, mm};
 use wayland_client::{
@@ -597,22 +597,50 @@ pub(super) fn compositor_ctrl_v_codes() -> Option<[u16; 2]> {
     ctrl_v_codes(&layout)
 }
 
-/// wlroots 系の仮想キーボードで、フォーカスのある所へ `Ctrl+V` を `hold` のあいだ押す。コンポジタの配列に（修飾キー無しで）
-/// 出せる `Ctrl` か `v` が無ければ、何も送らず `false`。
+/// `Ctrl+V` だけを持つ最小の配列。標準の US 配列が作れないときの最後の手段として上げる。
+const CHORD_KEYMAP: &str = "xkb_keymap {\n\
+xkb_keycodes \"(unnamed)\" {\n\
+minimum = 8;\n\
+maximum = 255;\n\
+<LCTL> = 37;\n\
+<AB08> = 55;\n\
+};\n\
+xkb_types \"(unnamed)\" { include \"complete\" };\n\
+xkb_compatibility \"(unnamed)\" { include \"complete\" };\n\
+xkb_symbols \"(unnamed)\" {\n\
+key <LCTL> {[ Control_L ]};\n\
+key <AB08> {[ v ]};\n\
+};\n\
+};\n";
+
+/// wlroots 系の仮想キーボードで、フォーカスのある所へ `Ctrl+V` を `hold` のあいだ押す。コンポジタの配列に
+/// （修飾キー無しで）出せる `Ctrl` と `v` があればそのキーを使い、無ければ標準の US 配列に上げ替えて
+/// そのキーを送り、終わったら元の配列に戻す。
 pub(super) fn ctrl_v_wayland(hold: Duration) -> Result<bool, String> {
     let mut wlr = Wlr::new()?;
-    let Some(layout) = Layout::parse(&wlr.system) else {
-        return Ok(false);
+    let layout = Layout::parse(&wlr.system);
+    let chord = layout.as_ref().and_then(ctrl_v_codes);
+    // 配列に無いときは、evdev の 29（左 Ctrl）と 47（v のキー）を出す配列に上げ替える。
+    // キーが数個だけの配列では GTK の入力欄が Ctrl+V に気付けないことがあるので、標準の US 配列を上げる。
+    let (ctrl, v) = match chord {
+        Some([ctrl, v]) => (ctrl, v),
+        None => {
+            let keymap = us_keymap().unwrap_or_else(|| CHORD_KEYMAP.to_owned());
+            wlr.upload(&keymap).map_err(|e| e.to_string())?;
+            (29, 47)
+        }
     };
-    let Some([ctrl, v]) = ctrl_v_codes(&layout) else {
-        return Ok(false);
-    };
+
     let keys = |down| [ctrl, v].map(|code| KeyEvent { code, down });
     wlr.send(Output::Keys(keys(true).into()))
         .map_err(|e| e.to_string())?;
     std::thread::sleep(hold);
     wlr.send(Output::Keys(keys(false).into()))
         .map_err(|e| e.to_string())?;
+    if chord.is_none() {
+        wlr.upload(&wlr.system.clone()).map_err(|e| e.to_string())?;
+        wlr.conn.flush().map_err(|e| e.to_string())?;
+    }
     Ok(true)
 }
 
@@ -896,6 +924,14 @@ mod tests {
             Some(("jp".into(), String::new()))
         );
         assert_eq!(find_layout(&layouts, "Klingon"), None);
+    }
+
+    /// 貼り付け用の配列には、左 Ctrl と v が修飾キー無しで出せる位置にある。
+    #[test]
+    fn the_chord_keymap_puts_ctrl_and_v_at_level_zero() {
+        let layout = Layout::parse(CHORD_KEYMAP).expect("a valid keymap");
+        assert_eq!(layout.find(CONTROL_L), Some((29, 0)));
+        assert_eq!(layout.find(u32::from('v')), Some((47, 0)));
     }
 
     /// 表示サーバーに接続できないときも、配列の表示は出し、送信先は 0（送信不可）にして原因を伝える。
