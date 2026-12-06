@@ -1,8 +1,9 @@
 //! 配信で押したまま、取得元の面の外へ運ぶドラッグ（[`Kernel::forwarding`]）。
 //!
 //! 別の配信の面を指している間は、その取得元の座標へ操作を送る。離せば、アプリと OS のドラッグ＆ドロップがそのまま
-//! 行われる。何も無い所で離すと、実行中のゲーム（OpenVR だけが分かる）があって文字を選択していれば、取得元の操作を
-//! 取り消して文字をゲームへ貼り付ける。取得元のドラッグは離すまで保つので、行き先は離した所で決まる。
+//! 行われる。何も無い所で離すと、実行中のゲーム（OpenVR だけが分かる）へ送る。選択した文字は、取得元の操作を取り消して
+//! 入力する。ファイルや画像などの項目は、ドラッグしたままゲームのウィンドウへ運んで離す。取得元のドラッグは離すまで
+//! 保つので、行き先は離した所で決まる。
 //!
 //! アプリはドラッグ中には問い合わせに応答しないことがあるので、選択は押した時点で読んでおく。
 
@@ -35,7 +36,7 @@ pub struct Forwarding {
 pub enum DropTarget {
     /// ウィンドウの操作がそのまま続く（別の配信へのドロップを含む）。選択部分の複製だけを出す。
     Window,
-    /// 文字をゲームへ送る。
+    /// ゲームへ送る。
     Game,
     /// ゲームへ送るのを取り消す（取得元の面の中）。
     Cancel,
@@ -69,6 +70,8 @@ enum State {
 struct Carried {
     text: Option<Arc<str>>,
     image: Option<Arc<Icon>>,
+    /// 運んでいるのは文字の選択ではなく、ファイルや画像などの項目。
+    item: bool,
     /// 押したときに、ゲームが動いていた。
     game: bool,
 }
@@ -76,7 +79,7 @@ struct Carried {
 impl Carried {
     /// 何も無い所で離すと、ゲームへ送る。
     fn sends(&self) -> bool {
-        self.game && self.text.is_some()
+        self.game && (self.item || self.text.is_some())
     }
 }
 
@@ -118,24 +121,35 @@ fn check(result: Result<(), desktop::Error>) {
     }
 }
 
-/// 取得元の操作を取り消して、文字をゲームへ貼り付ける。押した点へ戻してから取り消すのは、選択した文字をドラッグして
-/// いるアプリが、端へ移動させないようにするため。
+/// ゲームへ送る。文字は、取得元の操作を取り消して入力する。押した点へ戻してから取り消すのは、選択した文字をドラッグ
+/// しているアプリが、端へ移動させないようにするため。項目は、取得元の操作をゲームのウィンドウへ運んで離す。
 fn send_to_game(
     vr: &mut dyn VrBackend,
     stream: &Stream,
     contact: &mut Option<Vec2>,
     f: &Forward,
-    text: &str,
+    carried: &Carried,
     size: Vec2,
 ) {
-    if contact.take().is_some() {
-        let origin = f.origin / size;
+    let game = vr.scene_app();
+    if game.is_none() {
+        logger::warn!("the game closed before it was sent");
+    }
+    let held = contact.take().is_some();
+    let origin = f.origin / size;
+    if carried.text.is_none()
+        && let Some(game) = game
+        && held
+    {
+        check(stream.drop_into(touch(f.hand, TouchPhase::Up, origin), game));
+        return;
+    }
+    if held {
         check(stream.touch(touch(f.hand, TouchPhase::Move, origin)));
         check(stream.touch(touch(f.hand, TouchPhase::Cancel, origin)));
     }
-    match vr.scene_app() {
-        Some(game) => stream.paste_into(game, text),
-        None => logger::warn!("the game closed before the text was sent"),
+    if let (Some(text), Some(game)) = (&carried.text, game) {
+        stream.type_into(game, text);
     }
 }
 
@@ -237,21 +251,17 @@ impl<B: VrBackend> Kernel<B> {
                 game: *game,
                 text: selection.text.map(Into::into),
                 image: selection.image.map(Arc::new),
+                item: selection.item,
             };
             let (w, h) = self.overlay.panel(id).resolution;
             let size = Vec2::new(w as f32, h as f32);
             let contact = &mut panel.contacts[index(f.hand)];
             if released {
-                match &carried.text {
-                    Some(text) if carried.sends() => {
-                        send_to_game(vr, stream, contact, f, text, size);
-                    }
+                if carried.sends() {
+                    send_to_game(vr, stream, contact, f, &carried, size);
+                } else if contact.take().is_some() {
                     // 送るものが無いので、離した操作を届ける。
-                    _ => {
-                        if contact.take().is_some() {
-                            check(stream.touch(touch(f.hand, TouchPhase::Up, f.pos / size)));
-                        }
-                    }
+                    check(stream.touch(touch(f.hand, TouchPhase::Up, f.pos / size)));
                 }
                 panel.forward = None;
                 continue;
@@ -376,12 +386,14 @@ fn route(
                         *released = true;
                         return true;
                     }
-                    State::Read(carried) if carried.sends() => {
-                        if let Some(text) = carried.text.clone() {
-                            send_to_game(vr, stream, contact, f, &text, size);
+                    State::Read(_) => {
+                        if let State::Read(carried) = &f.state
+                            && carried.sends()
+                        {
+                            send_to_game(vr, stream, contact, f, carried, size);
+                            panel.forward = None;
+                            return true;
                         }
-                        panel.forward = None;
-                        return true;
                     }
                     _ => {}
                 }

@@ -1,5 +1,5 @@
 //! 配信したウィンドウ（本物の RichEdit）のあいだの、選択した文字のドラッグ＆ドロップと、プロセスのウィンドウへの
-//! 貼り付け。実デスクトップのマウス、キー、クリップボードを使うので、`--ignored` を指定した場合にだけ実行する。
+//! 入力。実デスクトップのマウス、キー、クリップボードを使うので、`--ignored` を指定した場合にだけ実行する。
 #![cfg(windows)]
 
 use desktop::{Source, Sources, Stream, Touch, TouchPhase};
@@ -29,7 +29,7 @@ use windows::{
 const EM_SETSEL: u32 = 0x00b1;
 const EM_POSFROMCHAR: u32 = 0x00d6;
 const TEXT: &str = "nyawdrag";
-const NAME: &str = "selected_text_is_dragged_between_windows_and_pasted";
+const NAME: &str = "selected_text_is_dragged_between_windows_and_typed";
 
 unsafe extern "system" fn procedure(
     hwnd: HWND,
@@ -130,7 +130,7 @@ unsafe fn host_windows() {
         };
         assert_ne!(RegisterClassW(&class), 0);
         let (from, source) = open(w!("nyaw drag source"), w!("nyawdrag"), 100, 400);
-        // 貼り付けは、プロセスのいちばん大きいウィンドウに届くので、移動先を大きくする。
+        // 入力は、プロセスのいちばん大きいウィンドウに届くので、移動先を大きくする。
         let (to, target) = open(w!("nyaw drag target"), w!(""), 600, 480);
         let _ = SetForegroundWindow(from);
         let _ = SetFocus(Some(source));
@@ -230,13 +230,24 @@ fn text(edit: isize) -> String {
     String::from_utf16_lossy(&buffer[..len.0 as usize])
 }
 
+/// 入力欄の文字を置き換えて、全体を選択する。
+fn set_text(edit: isize, value: &str) {
+    let wide: Vec<u16> = value.encode_utf16().chain([0]).collect();
+    let edit = HWND(edit as _);
+    // SAFETY: システムのメッセージなので、文字列はプロセスをまたいで渡る。
+    unsafe {
+        SendMessageW(edit, WM_SETTEXT, None, Some(LPARAM(wide.as_ptr() as isize)));
+        SendMessageW(edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+    }
+}
+
 fn touch(phase: TouchPhase, (x, y): (f32, f32)) -> Touch {
     Touch { id: 0, phase, x, y }
 }
 
 #[test]
-#[ignore = "opens real windows and drives the real mouse, keyboard and clipboard"]
-fn selected_text_is_dragged_between_windows_and_pasted() {
+#[ignore = "opens real windows and drives the real mouse and keyboard"]
+fn selected_text_is_dragged_between_windows_and_typed() {
     if std::env::var_os(HOST).is_some() {
         // SAFETY: このプロセスは、ウィンドウを動かすためだけに起動した。
         unsafe { host_windows() };
@@ -293,15 +304,26 @@ fn selected_text_is_dragged_between_windows_and_pasted() {
         text(windows.edits[1]).contains(TEXT).then_some(())
     });
 
-    let mut clipboard = arboard::Clipboard::new().unwrap();
-    let before = clipboard.get_text().ok();
-    from.paste_into(host.0.id(), "pasted");
-    let pasted = (0..300).any(|_| {
+    // クリップボードを使わず、文字の入力として届く（日本語と、サロゲートペアの絵文字を含む）。
+    from.type_into(host.0.id(), "typed 語🐈");
+    let typed = (0..300).any(|_| {
         thread::sleep(Duration::from_millis(10));
-        text(windows.edits[1]).contains("pasted")
+        text(windows.edits[1]).contains("typed 語🐈")
     });
-    if let Some(before) = before {
-        clipboard.set_text(before).unwrap();
-    }
-    assert!(pasted, "{:?}", windows.edits.map(text));
+    assert!(typed, "{:?}", windows.edits.map(text));
+
+    // 項目（ファイルなど）の送信と同じ操作: 押したままプロセスのウィンドウへ運んで離すと、OS のドロップになる。
+    set_text(windows.edits[0], "dropme");
+    set_text(windows.edits[1], "");
+    thread::sleep(Duration::from_millis(600));
+    from.touch(touch(TouchPhase::Down, windows.from)).unwrap();
+    pause();
+    from.touch(touch(TouchPhase::Move, moved(windows.from, 0.05)))
+        .unwrap();
+    pause();
+    from.drop_into(touch(TouchPhase::Up, windows.from), host.0.id())
+        .unwrap();
+    wait("the text dropped into the process window", || {
+        text(windows.edits[1]).contains("dropme").then_some(())
+    });
 }

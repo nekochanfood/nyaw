@@ -437,10 +437,10 @@ fn x11_types_keys_and_text_into_the_focused_window() {
     assert!(keyboard.settings().error.is_none());
 }
 
-/// X11: ゲームへの貼り付けは、文字をクリップボードに置き、指定したプロセスのウィンドウにフォーカスして Ctrl+V を送る。
+/// X11: ゲームへの入力は、指定したプロセスのウィンドウにフォーカスして文字を打つ。改行は空白にする。
 #[test]
 #[ignore = "starts a rootful Xwayland on the desktop"]
-fn x11_pastes_into_the_window_of_a_process() {
+fn x11_types_into_the_window_of_a_process() {
     let display = ":59";
     let _server = Server::start(display);
     let (conn, screen) = until("the X server", Duration::from_secs(10), || {
@@ -450,7 +450,6 @@ fn x11_pastes_into_the_window_of_a_process() {
     unsafe {
         std::env::set_var("DISPLAY", display);
         std::env::set_var("NYAW_CAPTURE", "x11");
-        std::env::remove_var("WAYLAND_DISPLAY");
     }
     let root = conn.setup().roots[screen].root;
     let window = conn.generate_id().unwrap();
@@ -486,20 +485,25 @@ fn x11_pastes_into_the_window_of_a_process() {
     conn.get_input_focus().unwrap().reply().unwrap();
 
     let stream = Stream::start(sources().remove(0)).unwrap();
-    stream.paste_into(std::process::id(), "pasted 語");
+    stream.type_into(std::process::id(), "ab\n語");
     let mut got = Vec::new();
-    until("Ctrl+V", Duration::from_secs(5), || {
+    until("the typed text", Duration::from_secs(5), || {
         while let Some(e) = conn.poll_for_event().unwrap() {
             if matches!(e, Event::KeyPress(_) | Event::KeyRelease(_)) {
                 got.push(e);
             }
         }
-        (got.len() >= 4).then_some(())
+        (got.len() >= 8).then_some(())
     });
-    // Control_L と v
-    assert_eq!(typed(&conn, &got), [0xffe3, u32::from(b'v')]);
-    let mut clipboard = arboard::Clipboard::new().unwrap();
-    assert_eq!(clipboard.get_text().unwrap(), "pasted 語");
+    assert_eq!(
+        typed(&conn, &got),
+        [
+            u32::from(b'a'),
+            u32::from(b'b'),
+            u32::from(b' '),
+            0x0100_8a9e
+        ]
+    );
 }
 
 /// portal（KDE など）の一連の流れ: 保存した選択を消して確認画面を出させ、許可待ちが報告されることと、許可したら

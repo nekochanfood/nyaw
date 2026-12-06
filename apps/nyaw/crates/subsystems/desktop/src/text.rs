@@ -1,5 +1,5 @@
-//! 取得元で選択されている部分の読み取り（[`Stream::selection`]）と、ゲームのウィンドウへの貼り付け
-//! （[`Stream::paste_into`]）。どちらも OS の呼び出しが長引くことがあるので、別のスレッドで行う。
+//! 取得元で選択されている部分の読み取り（[`Stream::selection`]）と、ゲームのウィンドウへの入力
+//! （[`Stream::type_into`]）。どちらも OS の呼び出しが長引くことがあるので、別のスレッドで行う。
 
 use std::sync::mpsc::Sender;
 
@@ -7,11 +7,14 @@ use super::*;
 
 /// 読み取る文字数の上限。
 const MAX_CHARS: usize = 10_000;
+/// ゲームへ入力する文字数の上限。
+// ponytail: 1 文字ずつ入力するので、長い文章は時間がかかる。ゲームの入力欄に足りなければ上げる。
+const MAX_TYPED: usize = 1_000;
 
 /// OS の呼び出し。テストは [`mock`] が差し替える。
 pub(crate) trait TextHost: Send + Sync {
     fn selection(&self, source: Option<Source>, press: [f32; 2], reply: Sender<Selection>);
-    fn paste(&self, pid: u32, text: String);
+    fn type_text(&self, pid: u32, text: String);
     fn drag_image(&self, source: &Source) -> Option<Icon>;
 }
 
@@ -40,15 +43,24 @@ impl TextHost for Os {
             });
     }
 
-    fn paste(&self, pid: u32, text: String) {
+    fn type_text(&self, pid: u32, text: String) {
         let _ = std::thread::Builder::new()
-            .name("desktop-paste".into())
+            .name("desktop-typing".into())
             .spawn(move || {
-                if let Err(error) = paste(pid, &text) {
-                    logger::warn!("cannot paste into the game", pid = pid, error = error);
+                if let Err(error) = type_text(pid, &one_line(&text)) {
+                    logger::warn!("cannot type into the game", pid = pid, error = error);
                 }
             });
     }
+}
+
+/// ゲームへ入力する形にする。改行は Enter になり、書きかけの文章が送信されるので、改行などの制御文字は空白にする。
+fn one_line(text: &str) -> String {
+    text.replace("\r\n", " ")
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(MAX_TYPED)
+        .collect()
 }
 
 /// 選択した文字を整える。末尾の改行は落とす（ゲームのチャット欄では、改行が送信になる）。空白だけなら選択なし。
@@ -73,21 +85,30 @@ fn selected(source: &Source, press: [f32; 2]) -> Selection {
     }
 }
 
-fn paste(pid: u32, text: &str) -> Result<(), Error> {
+fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     #[cfg(windows)]
-    return windows::text::paste(pid, text);
+    return windows::text::type_text(pid, text);
     #[cfg(target_os = "linux")]
-    return linux::text::paste(pid, text);
+    return linux::text::type_text(pid, text);
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (pid, text);
-        Err(Error("pasting is not available on this platform".into()))
+        Err(Error("typing is not available on this platform".into()))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_text_has_no_newlines_that_would_submit_it() {
+        assert_eq!(one_line("a\r\nb\nc\td"), "a b c d");
+        assert_eq!(
+            one_line(&"あ".repeat(MAX_TYPED + 5)).chars().count(),
+            MAX_TYPED
+        );
+    }
 
     #[test]
     fn a_selection_loses_trailing_newlines_and_blank_ones_are_ignored() {
