@@ -33,11 +33,12 @@ pub(crate) struct Os;
 impl TextHost for Os {
     fn drag_is_item(&self, source: &Source) -> bool {
         #[cfg(target_os = "linux")]
-        if source.kind == SourceKind::Window {
-            return linux::text::drag_is_item();
+        return linux::text::drag_is_item(source);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = source;
+            false
         }
-        let _ = source;
-        false
     }
 
     fn drag_image(&self, source: &Source) -> Option<Icon> {

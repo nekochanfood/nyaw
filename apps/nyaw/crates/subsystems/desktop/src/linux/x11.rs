@@ -19,7 +19,7 @@ use x11rb::{
         randr::ConnectionExt as _,
         shm::{self, ConnectionExt as _},
         xfixes::{self, ConnectionExt as _},
-        xproto::{self, AtomEnum, ConnectionExt as _, ImageFormat},
+        xproto::{self, AtomEnum, ConfigureWindowAux, ConnectionExt as _, ImageFormat, StackMode},
         xtest::ConnectionExt as _,
     },
     rust_connection::RustConnection,
@@ -110,6 +110,35 @@ fn monitors(
         found.push((monitor, name, product));
     }
     Ok(found)
+}
+
+/// 画面の取得元 `source` のモニター。
+fn monitor_of(
+    conn: &RustConnection,
+    root: xproto::Window,
+    source: &Source,
+) -> Result<Option<Monitor>, Error> {
+    Ok(monitors(conn, root)?
+        .into_iter()
+        .map(|(m, ..)| m)
+        .find(|m| m.target == source.target as u32))
+}
+
+/// 接続と、ルートのウィンドウと、その座標。
+pub(super) type RootPoint = (RustConnection, xproto::Window, (i16, i16));
+
+/// X11 の画面 `onto` の上の位置（0〜1）の、ルートの座標。
+pub(super) fn point_on(onto: &Source, x: f32, y: f32) -> Result<Option<RootPoint>, Error> {
+    let (conn, screen) = x11rb::connect(None)?;
+    let root = conn.setup().roots[screen].root;
+    let Some(m) = monitor_of(&conn, root, onto)? else {
+        return Ok(None);
+    };
+    let at = (
+        (m.x as i32 + super::pixel(x, m.width.into())) as i16,
+        (m.y as i32 + super::pixel(y, m.height.into())) as i16,
+    );
+    Ok(Some((conn, root, at)))
 }
 
 pub(super) fn sources() -> Result<Vec<Source>, Error> {
@@ -430,6 +459,64 @@ impl Session for Capture {
     fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
         let mut pointer = std::mem::take(&mut self.pointer);
         let result = pointer.send(&mut self.inject()?, touch, button);
+        self.pointer = pointer;
+        result
+    }
+
+    // ポインタは 1 つなので、移動先の画面の座標へ動かせば、ドラッグ＆ドロップは X サーバーとアプリがそのまま行う。
+    fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
+        if onto.kind != SourceKind::Screen {
+            return Ok(());
+        }
+        let Some(monitor) = monitor_of(&self.conn, self.root, onto)? else {
+            return Ok(());
+        };
+        let mut pointer = std::mem::take(&mut self.pointer);
+        let result = self.inject().and_then(|out| {
+            let mut out = XTest { monitor, ..out };
+            pointer.send(&mut out, touch, Button::Left)
+        });
+        self.pointer = pointer;
+        result
+    }
+
+    // ホストのアプリが始めたドラッグは、ポインタをゲームのウィンドウの中央へ運んで離せば、そこに落ちる。
+    fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
+        let center = match super::text::window_of(&self.conn, self.root, pid)? {
+            Some(window) => {
+                let above = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
+                self.conn.configure_window(window, &above)?;
+                let size = self.conn.get_geometry(window)?.reply()?;
+                let at = self
+                    .conn
+                    .translate_coordinates(
+                        window,
+                        self.root,
+                        size.width as i16 / 2,
+                        size.height as i16 / 2,
+                    )?
+                    .reply()?;
+                Some((at.dst_x, at.dst_y))
+            }
+            None => None,
+        };
+        let Some((x, y)) = center else {
+            // 落とす先が無ければ、押した位置で離す（ほかのウィンドウに落とさない）。
+            logger::warn!("the game has no X11 window", pid = pid);
+            return self.button(touch, Button::Left);
+        };
+        // ドロップ先がドラッグの通知を受けてから離す。
+        for dx in [1, 0] {
+            self.inject()?
+                .send(xproto::MOTION_NOTIFY_EVENT, 0, x + dx, y)?;
+            self.conn.flush()?;
+            thread::sleep(Duration::from_millis(100));
+        }
+        let mut pointer = std::mem::take(&mut self.pointer);
+        let result = self.inject().and_then(|mut out| {
+            pointer.release(&mut out);
+            out.conn.flush().map_err(Error::from)
+        });
         self.pointer = pointer;
         result
     }

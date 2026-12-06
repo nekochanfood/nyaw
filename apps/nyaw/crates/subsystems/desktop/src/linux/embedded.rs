@@ -284,9 +284,24 @@ impl Session for Capture {
     }
 
     // コンポジタのウィンドウどうしは、押したまま別のウィンドウの座標へ送れば、Wayland のドラッグ＆ドロップになる。
-    // ponytail: ホストの画面とのあいだは渡せない。要るなら、コンポジタとホストのドラッグを橋渡しする。
+    // ホストの画面へは、離すときにドラッグの中身を読んで渡す（X11 の画面だけ）。
+    // ponytail: ホストの画面からは受け取れない。要るなら、ホストのドラッグをコンポジタのドラッグに橋渡しする。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
         if onto.kind != SourceKind::Window {
+            if touch.phase != TouchPhase::Up {
+                return Ok(());
+            }
+            let data = super::text::dragged_data();
+            self.touch(Touch {
+                phase: TouchPhase::Cancel,
+                ..touch
+            })?;
+            // 渡せなくても、配信は続ける。
+            if let Some((types, data)) = data
+                && let Err(error) = super::drop_on_screen(onto, touch.x, touch.y, types, &data)
+            {
+                logger::warn!("cannot drop onto the screen", error = error);
+            }
             return Ok(());
         }
         self.pointer.send(
