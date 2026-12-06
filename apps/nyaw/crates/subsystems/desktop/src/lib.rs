@@ -912,6 +912,8 @@ pub struct Stream {
     /// ウィンドウの標準の幅（画素）。これより狭いウィンドウは、パネルも同じ割合で狭くする（Linux の nyaw の中の
     /// コンポジタ。ほかは `None`）。
     standard_width: Option<u32>,
+    /// 配信ワーカー。破棄するときに終了を待つ（待たなければ、ブロックされたワーカーがセッションごと残る）。
+    thread: Option<thread::JoinHandle<()>>,
 }
 
 /// 接点の維持と停止要求の処理のため、待ちはこれより長くしない。
@@ -1032,7 +1034,7 @@ impl Stream {
         };
         let output = update.clone();
         let stopping = stop.clone();
-        thread::Builder::new()
+        let joined = thread::Builder::new()
             .name("desktop-stream".into())
             .spawn(move || {
                 let result = (|| {
@@ -1180,6 +1182,7 @@ impl Stream {
             size_limits,
             window: None,
             standard_width: None,
+            thread: Some(joined),
         })
     }
 
@@ -1292,6 +1295,11 @@ impl Stream {
 impl Drop for Stream {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        // ワーカーがセッション（D3D 装置、PipeWire、portal セッション）を保持したまま残らないよう、終了を待つ。
+        // バックエンドの呼び出しが返らない間は待つ。ワーカーは POLL 間隔で停止を確認する。
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -1564,6 +1572,46 @@ mod tests {
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), touch);
         drop(stream);
         until(|| observer.load(Ordering::Acquire));
+    }
+
+    /// 配信の破棄は、ブロック中のワーカーが返るまで待つ（セッションを保持したまま残さない）。
+    #[test]
+    fn dropping_the_stream_waits_for_the_blocked_worker() {
+        struct Blocking {
+            gate: Arc<AtomicBool>,
+            dropped: Arc<AtomicBool>,
+        }
+        impl Drop for Blocking {
+            fn drop(&mut self) {
+                self.dropped.store(true, Ordering::Release);
+            }
+        }
+        impl Session for Blocking {
+            fn frame(&mut self) -> Result<Option<Frame>, Error> {
+                while !self.gate.load(Ordering::Acquire) {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Ok(None)
+            }
+            fn touch(&mut self, _touch: Touch) -> Result<(), Error> {
+                Ok(())
+            }
+        }
+        let gate = Arc::new(AtomicBool::new(false));
+        let dropped = Arc::new(AtomicBool::new(false));
+        let stream = Stream::spawn(DEFAULT_FRAME_RATE, {
+            let gate = gate.clone();
+            let dropped = dropped.clone();
+            move |_, _| Ok(Blocking { gate, dropped })
+        })
+        .unwrap();
+        let dropping = thread::spawn(move || drop(stream));
+        thread::sleep(Duration::from_millis(100));
+        assert!(!dropping.is_finished(), "drop must wait for the worker");
+        assert!(!dropped.load(Ordering::Acquire));
+        gate.store(true, Ordering::Release);
+        dropping.join().unwrap();
+        assert!(dropped.load(Ordering::Acquire));
     }
 
     #[test]
