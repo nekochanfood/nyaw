@@ -303,7 +303,7 @@ mod tests {
         let image = ImageData {
             width: 2,
             height: 1,
-            bytes: [255, 0, 0, 255, 0, 255, 0, 128].into(),
+            bytes: [255, 0, 0, 255, 0, 255, 0, 128].as_slice().into(),
         };
         let mut clipboard = Clipboard::new().unwrap();
         clipboard.set_image(image.clone()).unwrap();
