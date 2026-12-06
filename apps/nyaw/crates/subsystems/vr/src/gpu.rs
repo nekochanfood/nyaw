@@ -693,4 +693,145 @@ mod tests {
         let v = extension_names("VK_KHR_a  VK_KHR_b\n");
         assert_eq!(v, [c"VK_KHR_a".to_owned(), c"VK_KHR_b".to_owned()]);
     }
+
+    fn gpu() -> Gpu {
+        let entry = entry().expect("Vulkan loader");
+        let instance = create_instance(&entry, &[], |info| {
+            unsafe { entry.create_instance(info, None) }
+                .map(|i| i.handle())
+                .map_err(vk_err("vkCreateInstance"))
+        })
+        .unwrap();
+        let physical = unsafe { instance.enumerate_physical_devices() }.unwrap()[0];
+        create_device(entry, instance, physical, &[], |instance, info| {
+            unsafe { instance.create_device(physical, info, None) }
+                .map(|d| d.handle())
+                .map_err(vk_err("vkCreateDevice"))
+        })
+        .unwrap()
+    }
+
+    fn image(gpu: &Gpu, width: u32, height: u32) -> Image {
+        gpu.create_image(
+            width,
+            height,
+            vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST
+                | vk::ImageUsageFlags::SAMPLED,
+        )
+        .unwrap()
+    }
+
+    fn pattern(width: u32, height: u32, seed: u8) -> Vec<u8> {
+        (0..width * height * 4)
+            .map(|i| (i as u8).wrapping_add(seed))
+            .collect()
+    }
+
+    /// 書き込んだ RGBA がそのまま読み戻せる（大きさが変わるたびにステージングを作り直す場合を含む）。
+    #[test]
+    #[ignore = "needs a Vulkan GPU"]
+    fn uploaded_pixels_read_back_unchanged() {
+        let mut gpu = gpu();
+        for (width, height) in [(4, 2), (3, 5), (1, 1)] {
+            let image = image(&gpu, width, height);
+            let rgba = pattern(width, height, width as u8);
+            gpu.upload(
+                image.image,
+                width,
+                height,
+                &rgba,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            )
+            .unwrap();
+            assert_eq!(
+                gpu.download(
+                    image.image,
+                    width,
+                    height,
+                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL
+                )
+                .unwrap(),
+                rgba
+            );
+            gpu.destroy_image(image);
+        }
+    }
+
+    /// スロット数を超えて転送しても、前の転送の完了を待ってからスロットを再利用し、内容が混ざらない。
+    #[test]
+    #[ignore = "needs a Vulkan GPU"]
+    fn slot_reuse_past_the_ring_keeps_every_upload() {
+        let mut gpu = gpu();
+        let mut images = Vec::new();
+        for i in 0..SLOTS + 2 {
+            // 最後の 1 枚だけ大きくし、スロット再利用時のステージング拡張を通す。
+            let (width, height) = if i + 1 == SLOTS + 2 { (8, 4) } else { (2, 2) };
+            let image = image(&gpu, width, height);
+            let rgba = pattern(width, height, i as u8);
+            gpu.upload(
+                image.image,
+                width,
+                height,
+                &rgba,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            )
+            .unwrap();
+            images.push((image, width, height, rgba));
+        }
+        for (image, width, height, rgba) in images {
+            assert_eq!(
+                gpu.download(
+                    image.image,
+                    width,
+                    height,
+                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL
+                )
+                .unwrap(),
+                rgba
+            );
+            gpu.destroy_image(image);
+        }
+    }
+
+    /// 退避したイメージは、後続の転送が完了してから解放される（その転送より前の完了では解放されない）。
+    #[test]
+    #[ignore = "needs a Vulkan GPU"]
+    fn retired_image_is_freed_once_a_later_transfer_completes() {
+        let mut gpu = gpu();
+        let old = image(&gpu, 2, 2);
+        gpu.upload(
+            old.image,
+            2,
+            2,
+            &pattern(2, 2, 0),
+            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+        )
+        .unwrap();
+        gpu.retire(old);
+        assert_eq!(gpu.retired.len(), 1);
+        // 自分の転送が完了しただけでは解放されない（ランタイムが次に読むため）。
+        gpu.wait_idle();
+        gpu.collect();
+        assert_eq!(gpu.retired.len(), 1);
+        let other = image(&gpu, 2, 2);
+        let rgba = pattern(2, 2, 7);
+        gpu.upload(
+            other.image,
+            2,
+            2,
+            &rgba,
+            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+        )
+        .unwrap();
+        gpu.wait_idle();
+        gpu.collect();
+        assert!(gpu.retired.is_empty());
+        assert_eq!(
+            gpu.download(other.image, 2, 2, vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+                .unwrap(),
+            rgba
+        );
+        gpu.destroy_image(other);
+    }
 }
