@@ -298,4 +298,47 @@ mod tests {
         let long = snippet(&"あ".repeat(TEXT_CHARS + 1));
         assert_eq!(long, format!("{}…", "あ".repeat(TEXT_CHARS)));
     }
+
+    #[test]
+    fn a_drag_that_reappears_during_fade_out_replaces_the_preview() {
+        let mut layer = DragLayer::new(Hand::Right, 0);
+        let now = Instant::now();
+        let ms = std::time::Duration::from_millis;
+        let game = Forwarding {
+            text: Some("game".into()),
+            image: None,
+            target: DropTarget::Game,
+        };
+        let window = Forwarding {
+            text: Some("window".into()),
+            image: None,
+            target: DropTarget::Window,
+        };
+
+        assert!(!layer.step(now, Some(game), false));
+        assert_eq!(layer.vis, 1.0);
+        assert!(layer.step(now, None, true));
+        assert!(layer.step(now + ms(50), Some(window.clone()), true));
+        assert_eq!(layer.shown.as_ref(), Some(&window));
+        assert!(layer.vis > 0.0 && layer.vis < 1.0);
+        assert!(!layer.step(now + ms(2000), Some(window.clone()), true));
+        assert_eq!(layer.shown, Some(window));
+        assert_eq!(layer.vis, 1.0);
+    }
+
+    #[test]
+    fn without_animation_the_preview_hides_on_the_same_frame() {
+        let mut layer = DragLayer::new(Hand::Right, 0);
+        let now = Instant::now();
+        let forwarding = Forwarding {
+            text: Some("hello".into()),
+            image: None,
+            target: DropTarget::Game,
+        };
+        layer.step(now, Some(forwarding), false);
+
+        assert!(!layer.step(now, None, false));
+        assert_eq!(layer.vis, 0.0);
+        assert!(layer.shown.is_none());
+    }
 }
