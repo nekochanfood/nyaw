@@ -19,6 +19,8 @@ members = [
     "crates/dev/*",
     "crates/subsystems/os",
     "crates/subsystems/vr",
+    "crates/subsystems/vr/openxr_scene",
+    "crates/subsystems/vr/monado",
     "crates/subsystems/input",
     "crates/subsystems/rendering",
     "crates/subsystems/keyboard",
@@ -64,6 +66,8 @@ update = { path = "crates/subsystems/update" }
 kernel = { path = "crates/kernel", default-features = false }
 subsystems = { path = "crates/subsystems", default-features = false }
 vr = { path = "crates/subsystems/vr", default-features = false }
+openxr_scene = { path = "crates/subsystems/vr/openxr_scene" }
+monado = { path = "crates/subsystems/vr/monado" }
 input = { path = "crates/subsystems/input" }
 overlay = { path = "crates/kernel/overlay" }
 panels = { path = "crates/panels" }
