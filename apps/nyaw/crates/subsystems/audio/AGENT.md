@@ -46,5 +46,5 @@ Spatializer;         // 空間音響バックエンド（Hrtf または Panning�
 ## テスト手法
 
 - **オフライン波形検証 (`cargo test -p audio -p kernel --lib`)**: `Engine::offline` を使用してデバイスを開かずにミキシングを実行し、左右チャンネルの出力波形と音量バランスを検証する。
-- **実機再生テスト (`cargo test -p audio -- --ignored`)**: 実際に音声を出力して Steam Audio の HRTF 処理を検査する（環境変数 `NYAW_PHONON` で DLL を指定可能）。
+- **実機再生テスト (`cargo test -p audio -- --ignored steam_audio`)**: 実際に音声を出力して Steam Audio の HRTF 処理を検査する（環境変数 `NYAW_PHONON` で DLL を指定可能）。出力デバイスの確認は `output_device` を名前で指定して実行する。
 - **偽の phonon の検証 (`cargo test -p audio --lib -- --ignored fake_phonon`)**: C で書いた偽の phonon をビルドして `Phonon` ラッパー（`src/phonon.rs` のテスト）を通し、設定の受け渡し、`apply` のバッファ配線、解放の順序、作成失敗時の後始末、記号の欠落を確かめる。HRTF の音響結果は検証せず、そちらは実 SDK の `steam_audio_spatializes_with_hrtf` が担当する。C コンパイラが要るため既定では無効にし、CI の Linux の `test` ジョブとカバレッジの計測で実行する。偽物のパスを `FAKE_PHONON_<VARIANT>`（`NORMAL`、`FAIL_CONTEXT`、`FAIL_HRTF`、`FAIL_BINAURAL`、`OMIT_APPLY`）で指定することもできる。

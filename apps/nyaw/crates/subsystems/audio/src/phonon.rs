@@ -149,9 +149,21 @@ unsafe extern "system" fn log(level: i32, message: *const c_char) {
 impl Phonon {
     /// Steam Audio を読み込み、既定の HRTF を作成する。`frame_size` は [`Self::apply`] に渡す 1 回分のサンプル数。
     pub(crate) fn load(sampling_rate: u32, frame_size: usize) -> Result<Self, String> {
-        let name = library_name();
+        Self::load_from(
+            std::path::Path::new(&library_name()),
+            sampling_rate,
+            frame_size,
+        )
+    }
+
+    /// `name` の Steam Audio を読み込む。テストが偽のライブラリを直接指定するために使う。
+    fn load_from(
+        name: &std::path::Path,
+        sampling_rate: u32,
+        frame_size: usize,
+    ) -> Result<Self, String> {
         // SAFETY: Steam Audio ライブラリの読み込みのみ（初期化時に副作用のある処理は実行されない）。
-        let lib = unsafe { Library::new(&name) }
+        let lib = unsafe { Library::new(name) }
             .map_err(|e| format!("{}: {e}", name.to_string_lossy()))?;
         // SAFETY: シンボルの型は phonon.h の宣言と一致する。
         unsafe {
@@ -454,6 +466,34 @@ EXPORT int fake_release_len(void) { return release_seq_len; }
 EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_seq_len) ? release_seq[index] : -1; }
 "#;
 
+    /// 検証専用の一時ディレクトリを排他的に作る。既存のディレクトリには書き込まない。
+    fn fresh_dir(variant: &str) -> PathBuf {
+        for attempt in 0..100u32 {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos())
+                .unwrap_or(0);
+            let dir = std::env::temp_dir().join(format!(
+                "nyaw-fake-phonon-{}-{variant}-{nanos}-{attempt}",
+                std::process::id()
+            ));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ =
+                            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+                    }
+                    return dir;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot create {dir:?}: {e}"),
+            }
+        }
+        panic!("cannot create a fresh directory for the fake phonon")
+    }
+
     /// 偽の phonon をビルドして読み込む（`FAKE_PHONON_<VARIANT>` があればそれを使う）。
     /// 返した `Library` は検証の間保持する。保持しないと `Phonon` の解放でライブラリが
     /// アンロードされ、偽の側に記録された状態が読めなくなる。
@@ -462,9 +502,7 @@ EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_se
         let path = match std::env::var_os(&env_name) {
             Some(path) => PathBuf::from(path),
             None => {
-                let dir = std::env::temp_dir()
-                    .join(format!("nyaw-fake-phonon-{}-{variant}", std::process::id()));
-                std::fs::create_dir_all(&dir).unwrap();
+                let dir = fresh_dir(variant);
                 let source = dir.join("fake_phonon.c");
                 std::fs::write(&source, FAKE).unwrap();
                 let name = if cfg!(windows) {
@@ -542,18 +580,12 @@ EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_se
         (a - b).abs() < 1e-6
     }
 
-    fn use_fake(path: &PathBuf) {
-        // SAFETY: 検証プロセス内でのみ使い、他のテストとは競合しない単一テスト内での設定である。
-        unsafe { std::env::set_var("NYAW_PHONON", path) };
-    }
-
     #[test]
     #[ignore = "builds a fake phonon with a C compiler and exercises Phonon load/apply/release"]
     fn fake_phonon_load_apply_release_and_failures() {
         // 正常系: 設定の受け渡し、apply のバッファ配線、解放の順序。
         let (path, fake) = fake_library("normal", &[]);
-        use_fake(&path);
-        let phonon = Phonon::load(48_000, 256).expect("load the fake phonon");
+        let phonon = Phonon::load_from(&path, 48_000, 256).expect("load the fake phonon");
         assert_eq!(fake_value::<u32>(&fake, b"fake_context_version\0"), VERSION);
         assert_eq!(count(&fake, b"fake_simd_level\0"), SIMD_AVX2);
         assert_eq!(count(&fake, b"fake_flags\0"), 0);
@@ -618,8 +650,7 @@ EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_se
 
         // コンテキスト作成の失敗: 後続は呼ばれず、解放もされない。
         let (path, fake) = fake_library("fail_context", &["FAKE_FAIL_CONTEXT=7"]);
-        use_fake(&path);
-        let err = match Phonon::load(48_000, 256) {
+        let err = match Phonon::load_from(&path, 48_000, 256) {
             Ok(_) => panic!("context creation must fail"),
             Err(e) => e,
         };
@@ -630,8 +661,7 @@ EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_se
 
         // HRTF 作成の失敗: コンテキストだけが解放される。
         let (path, fake) = fake_library("fail_hrtf", &["FAKE_FAIL_HRTF=3"]);
-        use_fake(&path);
-        let err = match Phonon::load(48_000, 256) {
+        let err = match Phonon::load_from(&path, 48_000, 256) {
             Ok(_) => panic!("HRTF creation must fail"),
             Err(e) => e,
         };
@@ -644,8 +674,8 @@ EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_se
 
         // エフェクト作成の失敗: 読み込みは成功し、エフェクトだけが作れない。
         let (path, fake) = fake_library("fail_binaural", &["FAKE_FAIL_BINAURAL=5"]);
-        use_fake(&path);
-        let phonon = Phonon::load(48_000, 256).expect("load with a failing binaural create");
+        let phonon =
+            Phonon::load_from(&path, 48_000, 256).expect("load with a failing binaural create");
         assert!(phonon.binaural().is_none());
         assert_eq!(count(&fake, b"fake_binaural_create_count\0"), 1);
         drop(phonon);
@@ -655,14 +685,10 @@ EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_se
 
         // 記号の欠落: 読み込みエラーに欠けた記号名が含まれる。
         let (path, _fake) = fake_library("omit_apply", &["FAKE_OMIT_APPLY=1"]);
-        use_fake(&path);
-        let err = match Phonon::load(48_000, 256) {
+        let err = match Phonon::load_from(&path, 48_000, 256) {
             Ok(_) => panic!("a missing symbol must fail"),
             Err(e) => e,
         };
         assert!(err.contains("iplBinauralEffectApply"), "{err}");
-
-        // SAFETY: 単一テスト内での設定であり、終了時に元に戻す。
-        unsafe { std::env::remove_var("NYAW_PHONON") };
     }
 }
