@@ -283,7 +283,7 @@ impl Roam {
         match setup.and_then(|buffer| {
             self.queue
                 .roundtrip(&mut self.state)
-                .map(|()| buffer)
+                .map(|_| buffer)
                 .map_err(Error::from)
         }) {
             Ok(buffer) => Ok((surface, layer, buffer)),
@@ -305,7 +305,7 @@ impl Roam {
         self.state.entered = None;
         self.state.offered.clear();
         let (surface, layer, buffer) = self.cover(at)?;
-        let probed = (|| {
+        let probed = (|| -> Result<Option<(u32, wl_data_offer::WlDataOffer)>, Error> {
             self.motion(at)?;
             self.dispatch(SETTLE, |s| s.entered.is_some())?;
             Ok(self.state.entered.take())
