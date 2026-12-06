@@ -44,7 +44,9 @@ else:
             print(line, file=log)
 
     # 貼り付けの受け手（ゲームの入力欄）。中身が変わるたびに、全文を記録する。
+    # 入力欄は上端に寄せる。全面に広がると、その下への落下を入力欄が受けて URI を拒否し、ウィンドウまで届かない。
     entry = Gtk.Entry()
+    entry.set_valign(Gtk.Align.START)
     entry.connect("changed", lambda e: put("text " + e.get_text()))
     window.add(entry)
     window.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
