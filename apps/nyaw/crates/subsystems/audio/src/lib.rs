@@ -21,6 +21,70 @@ use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 /// コマンドキューの上限。出力スレッドが止まっても、メインスレッド側の送信が無制限に積み上がらない。
 /// 満杯のときは、位置の更新（次のフレームに送り直される）を落とし、再生は終了として処理する。
 const COMMAND_QUEUE: usize = 512;
+/// デコードワーカーの数とキュー上限。1 音ごとにスレッドを作らない（連打してもスレッド数が増えない）。
+const DECODE_WORKERS: usize = 2;
+const DECODE_QUEUE: usize = 64;
+
+/// デコードワーカーへの依頼。完了は出力スレッドへの再生コマンドか、終了通知で返す。
+struct DecodeJob {
+    sound: Sound,
+    pitch: f32,
+    id: VoiceId,
+    speaker: SpeakerId,
+    looping: bool,
+    commands: SyncSender<Command>,
+    done: Sender<Done>,
+}
+
+/// デコードワーカーを起動する。1 つも起動できなければ `None`。
+fn spawn_decode_workers() -> Option<SyncSender<DecodeJob>> {
+    let (tx, rx): (SyncSender<DecodeJob>, Receiver<DecodeJob>) = mpsc::sync_channel(DECODE_QUEUE);
+    let rx = Arc::new(std::sync::Mutex::new(rx));
+    let mut spawned = 0;
+    for _ in 0..DECODE_WORKERS {
+        let rx = Arc::clone(&rx);
+        match std::thread::Builder::new()
+            .name("audio-decode".into())
+            .spawn(move || {
+                loop {
+                    let job = {
+                        let lock = rx.lock().unwrap_or_else(|e| e.into_inner());
+                        match lock.recv() {
+                            Ok(job) => job,
+                            Err(_) => return,
+                        }
+                    };
+                    match Clip::load(&job.sound) {
+                        Ok(clip) => {
+                            let clip = clip.pitched(job.pitch);
+                            let result = job.commands.try_send(Command::Play {
+                                id: job.id,
+                                speaker: job.speaker,
+                                clip,
+                                looping: job.looping,
+                            });
+                            if let Err(
+                                mpsc::TrySendError::Full(command)
+                                | mpsc::TrySendError::Disconnected(command),
+                            ) = result
+                                && let Command::Play { clip, .. } = command
+                            {
+                                let _ = job.done.send((job.id, Some(clip)));
+                            }
+                        }
+                        Err(e) => {
+                            logger::warn!("failed to load sound", sound = ?job.sound, error = e);
+                            let _ = job.done.send((job.id, None));
+                        }
+                    }
+                }
+            }) {
+            Ok(_) => spawned += 1,
+            Err(e) => logger::warn!("failed to spawn audio decoder", error = e),
+        }
+    }
+    (spawned > 0).then_some(tx)
+}
 
 pub type SpeakerId = u64;
 
@@ -255,6 +319,8 @@ pub struct Engine {
     offline: Option<Mixer>,
     /// ドロップすると出力スレッドが停止する。
     _stop: Option<Sender<()>>,
+    /// デコードワーカーへの依頼口。ドロップすると、キューを処理し終えてからワーカーが停止する。
+    decode: Option<SyncSender<DecodeJob>>,
 }
 
 impl Engine {
@@ -282,6 +348,7 @@ impl Engine {
             spatializer,
             offline: None,
             _stop: Some(stop),
+            decode: spawn_decode_workers(),
         }
     }
 
@@ -301,6 +368,7 @@ impl Engine {
             spatializer,
             offline: Some(mixer),
             _stop: None,
+            decode: spawn_decode_workers(),
         }
     }
 
@@ -365,36 +433,21 @@ impl Engine {
         pitch: f32,
     ) -> VoiceId {
         let id = self.reserve(speaker);
-        let commands = self.commands.clone();
-        let done = self.done_tx.clone();
-        let spawned = std::thread::Builder::new()
-            .name("audio-decode".into())
-            .spawn(move || match Clip::load(&sound) {
-                Ok(clip) => {
-                    let clip = clip.pitched(pitch);
-                    let result = commands.try_send(Command::Play {
-                        id,
-                        speaker,
-                        clip,
-                        looping,
-                    });
-                    if let Err(
-                        mpsc::TrySendError::Full(command)
-                        | mpsc::TrySendError::Disconnected(command),
-                    ) = result
-                        && let Command::Play { clip, .. } = command
-                    {
-                        let _ = done.send((id, Some(clip)));
-                    }
-                }
-                Err(e) => {
-                    logger::warn!("failed to load sound", sound = ?sound, error = e);
-                    let _ = done.send((id, None));
-                }
-            });
-        if let Err(e) = spawned {
-            logger::warn!("failed to spawn audio decoder", error = e);
-            let _ = self.done_tx.send((id, None));
+        let job = DecodeJob {
+            sound,
+            pitch,
+            id,
+            speaker,
+            looping,
+            commands: self.commands.clone(),
+            done: self.done_tx.clone(),
+        };
+        match &self.decode {
+            Some(decode) if decode.try_send(job).is_ok() => {}
+            _ => {
+                // ワーカーが無いか、キューが満杯。再生せず終了として処理する。
+                let _ = self.done_tx.send((id, None));
+            }
         }
         id
     }

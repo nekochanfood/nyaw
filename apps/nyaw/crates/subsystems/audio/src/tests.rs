@@ -268,6 +268,22 @@ fn sound_is_decoded_off_thread_and_failures_finish() {
     assert!(!e.is_playing(v));
 }
 
+/// 大量のデコード依頼でも、ワーカーは固定数で処理され、全て終了として返る。
+#[test]
+fn flooding_decode_requests_all_finish() {
+    let mut e = Engine::offline(RATE, false);
+    let mut ids = Vec::new();
+    for _ in 0..200 {
+        ids.push(e.play_sound(1, Sound::File("does/not/exist.wav".into()), false));
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ids.iter().any(|v| e.is_playing(*v)) && std::time::Instant::now() < deadline {
+        e.poll();
+        std::thread::yield_now();
+    }
+    assert!(ids.iter().all(|v| !e.is_playing(*v)));
+}
+
 #[test]
 fn stopping_while_loading_never_sounds() {
     let mut bytes = std::io::Cursor::new(Vec::new());
