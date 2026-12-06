@@ -569,12 +569,7 @@ fn a_failing_libmonado_answers_no_client_device_or_origin() {
 
 /// Linux 用: 共有ライブラリをビルドする。
 #[cfg(target_os = "linux")]
-fn build_shared(
-    dir: &std::path::Path,
-    out_name: &str,
-    source: &str,
-    defines: &[&str],
-) -> PathBuf {
+fn build_shared(dir: &std::path::Path, out_name: &str, source: &str, defines: &[&str]) -> PathBuf {
     let src = dir.join(format!("{out_name}.c"));
     let out = dir.join(out_name);
     std::fs::write(&src, source).unwrap();
