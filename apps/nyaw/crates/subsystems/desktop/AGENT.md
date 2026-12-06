@@ -73,7 +73,13 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 
 Linux で起動したアプリが接続する Wayland コンポジタは、`desktop` の内部部品として `compositor/` のクレートに分けてある（仕様は [`compositor/AGENT.md`](compositor/AGENT.md)）。`desktop` はコンポジタの型を自分の型に変換し（`src/linux/embedded.rs`）、取得元の一覧、配信のセッション、アプリの起動、OS キーボードの入力先から使う。アプリの一覧とアイコン、左右の手の接点をマウス 1 台の操作にまとめる規則、配信の方式の選択は `desktop` が持ち、コンポジタには持たせない。
 
-nyaw が終了すると、コンポジタのアプリは表示先を失う。そのため `panels::run_shell` は、イベントループを抜けた後に `shutdown_embedded_apps` を呼ぶ。終了ダイアログ、アップデートの再起動、ランタイムの終了要求、終了のシグナルは、すべてこの経路を通る。シグナルの受け取りは `run_shell` が始めるときに登録し、同じシグナルをもう一度受けた場合は既定の動作（終了）になる。無視されているシグナル（nohup の SIGHUP など）は変えない。利用者に確認してから終了させる流れは終了ダイアログが持つ（[`../../ui/AGENT.md`](../../ui/AGENT.md)）。
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3a9854fa451d25c78b718a5e76ea3cb82e5d4192e178bc7208eac87af7c4bd65 -->
+
+nyaw が終了すると、コンポジタのアプリは表示先を失う。そのため `panels::run_shell` は、イベントループを抜けた後に `shutdown_embedded_apps` を呼ぶ。終了ダイアログ、アップデートの再起動、ランタイムの終了要求、終了のシグナルは、すべてこの経路を通る。シグナルの受け取りは `run_shell` が始めるときに登録し、同じシグナルをもう一度受けた場合は既定の動作（終了）になる。無視されているシグナル（nohup の SIGHUP など）は変えない。利用者に確認してから終了させる流れは終了ダイアログが持つ（[`../../ui/AGENT.md`](../../ui/AGENT.md)）。 プロセスへシグナルを送るときは、識別済みの pidfd を使う。接続相手の pidfd を取得できない環境（Linux 6.5 より前など）では、起動時に記録したプロセスグループから確認できたアプリだけをシグナルの対象にする。
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## 主な公開 API
 

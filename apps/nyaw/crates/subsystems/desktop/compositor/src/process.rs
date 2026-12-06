@@ -6,6 +6,7 @@
 
 use std::{
     collections::BTreeSet,
+    os::fd::{AsRawFd, FromRawFd},
     os::unix::process::CommandExt,
     process::Command,
     sync::{Mutex, atomic::AtomicU32},
@@ -13,9 +14,69 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rustix::process::{Pid, Signal, getpgid, kill_process, kill_process_group};
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    process::{
+        Pid, PidfdFlags, Signal, getpgid, kill_process_group, pidfd_open, pidfd_send_signal,
+    },
+};
 
 use super::*;
+
+/// 終了対象を数値の PID の再利用と切り離して保持する。
+#[derive(Clone, Debug)]
+pub struct Process {
+    pid: u32,
+    fd: Arc<OwnedFd>,
+}
+
+impl PartialEq for Process {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.fd, &other.fd)
+    }
+}
+impl Eq for Process {}
+
+impl Process {
+    pub(super) fn from_peer(pid: u32, fd: Arc<OwnedFd>) -> Self {
+        Self { pid, fd }
+    }
+
+    fn open(pid: u32) -> Option<Self> {
+        let fd = pidfd_open(process(pid)?, PidfdFlags::empty()).ok()?;
+        Some(Self::from_peer(pid, Arc::new(fd)))
+    }
+
+    fn alive(&self) -> bool {
+        let mut fds = [PollFd::new(self.fd.as_ref(), PollFlags::IN)];
+        let timeout = Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        poll(&mut fds, Some(&timeout)) == Ok(0)
+    }
+}
+
+/// 接続相手そのものの pidfd を得る。終了済みの相手の PID を開き直さない。
+pub(super) fn peer_pidfd(stream: &UnixStream) -> Option<OwnedFd> {
+    let mut fd: libc::c_int = -1;
+    let mut len = std::mem::size_of_val(&fd) as libc::socklen_t;
+    // SAFETY: fd と len は書き込み可能で、カーネルは成功時に所有権付きの fd を返す。
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERPIDFD,
+            (&mut fd as *mut libc::c_int).cast(),
+            &mut len,
+        )
+    };
+    if result != 0 || fd < 0 {
+        return None;
+    }
+    // SAFETY: getsockopt が新しい fd を返した。
+    Some(unsafe { OwnedFd::from_raw_fd(fd) })
+}
 
 /// 起動したアプリのプロセスグループ（先頭のプロセスの ID）と、起動に使った名前。
 static LAUNCHED: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
@@ -39,7 +100,7 @@ pub fn spawn(command: &mut Command, label: &str) -> std::io::Result<()> {
 }
 
 /// [`spawn`] で起動したアプリのうち、まだ動いているプロセス（起動した名前ごと）。
-pub fn launched() -> Vec<(String, Vec<u32>)> {
+pub fn launched() -> Vec<(String, Vec<Process>)> {
     let Some(handle) = running() else {
         return Vec::new();
     };
@@ -47,7 +108,7 @@ pub fn launched() -> Vec<(String, Vec<u32>)> {
     if groups.is_empty() {
         return Vec::new();
     }
-    let members: Vec<(u32, u32)> = std::fs::read_dir("/proc")
+    let members: Vec<(u32, Process)> = std::fs::read_dir("/proc")
         .into_iter()
         .flatten()
         .flatten()
@@ -55,20 +116,26 @@ pub fn launched() -> Vec<(String, Vec<u32>)> {
         // 終了したアプリのグループ ID は、後で別のプロセスに再利用されることがある。表示先を確かめて、無関係な
         // プロセスを終了させない。カーネルのスレッドはグループ ID が 0 で `getpgid` がパニックするので、環境変数の
         // 無いこれらを先に除く。
-        .filter(|&pid| handle.displays_to(pid))
         .filter_map(|pid| {
+            let member = Process::open(pid)?;
+            if !handle.displays_to(pid) {
+                return None;
+            }
             let group = getpgid(Some(process(pid)?)).ok()?;
-            Some((group.as_raw_nonzero().get() as u32, pid))
+            // /proc と group の検査中に PID が変わっていれば採用しない。
+            member
+                .alive()
+                .then_some((group.as_raw_nonzero().get() as u32, member))
         })
         .filter(|(group, _)| groups.iter().any(|(g, _)| g == group))
         .collect();
     groups
         .into_iter()
         .filter_map(|(group, label)| {
-            let pids: Vec<u32> = members
+            let pids: Vec<Process> = members
                 .iter()
                 .filter(|(g, _)| *g == group)
-                .map(|(_, pid)| *pid)
+                .map(|(_, member)| member.clone())
                 .collect();
             (!pids.is_empty()).then_some((label, pids))
         })
@@ -76,18 +143,23 @@ pub fn launched() -> Vec<(String, Vec<u32>)> {
 }
 
 /// このコンポジタに依存して動いているプロセス。
-pub fn dependents() -> Vec<u32> {
-    let mut pids: BTreeSet<u32> = windows().into_iter().filter_map(|w| w.pid).collect();
-    pids.extend(launched().into_iter().flat_map(|(_, pids)| pids));
-    pids.into_iter().collect()
+fn dependents() -> Vec<Process> {
+    windows()
+        .into_iter()
+        .filter_map(|w| w.process)
+        .chain(launched().into_iter().flat_map(|(_, members)| members))
+        .filter(Process::alive)
+        .collect()
 }
 
-/// `pids` に終了を求める（SIGTERM）。`force` なら強制的に終了させる（SIGKILL）。
-pub fn terminate(pids: &[u32], force: bool) {
+/// `processes` に終了を求める（SIGTERM）。`force` なら強制的に終了させる（SIGKILL）。
+pub fn terminate(processes: &[Process], force: bool) {
     let signal = if force { Signal::KILL } else { Signal::TERM };
-    for pid in pids.iter().copied().filter_map(process) {
-        // すでに終了していれば失敗するだけである。
-        let _ = kill_process(pid, signal);
+    let mut sent = BTreeSet::new();
+    for process in processes.iter().filter(|p| p.alive()) {
+        if !sent.contains(&process.pid) && pidfd_send_signal(process.fd.as_ref(), signal).is_ok() {
+            sent.insert(process.pid);
+        }
     }
 }
 

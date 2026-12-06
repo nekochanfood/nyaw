@@ -23,12 +23,12 @@ impl XdgShellHandler for State {
         let id = self.next_id;
         self.next_id += 1;
         let satellite = process::SATELLITE.load(Ordering::Relaxed);
-        let pid = surface
-            .wl_surface()
-            .client()
-            .and_then(|c| c.get_credentials(&self.display).ok())
-            .and_then(|c| u32::try_from(c.pid).ok())
-            .filter(|&pid| pid != std::process::id() && pid != satellite);
+        let process = surface.wl_surface().client().and_then(|client| {
+            let pid = u32::try_from(client.get_credentials(&self.display).ok()?.pid).ok()?;
+            let fd = client.get_data::<ClientState>()?.pidfd.clone()?;
+            (pid > 1 && pid != std::process::id() && pid != satellite)
+                .then(|| Process::from_peer(pid, fd))
+        });
         self.windows.push(Managed {
             id,
             window: Window::new_wayland_window(surface),
@@ -38,7 +38,7 @@ impl XdgShellHandler for State {
             listed: None,
             parent: None,
             floating: false,
-            pid,
+            process,
             entered: false,
         });
     }
@@ -46,32 +46,28 @@ impl XdgShellHandler for State {
     /// ダイアログ（親のあるウィンドウ）は一覧から外し、親の配信に重ねて映す。最大化をやめ、アプリが決めた大きさに
     /// させる。親を外したウィンドウは、一覧に戻して最大化する。
     fn parent_changed(&mut self, surface: ToplevelSurface) {
-        let parent = surface.parent().and_then(|p| self.managed_by_surface(&p));
+        let parent = surface
+            .parent()
+            .filter(mapped)
+            .and_then(|p| self.managed_by_surface(&p));
         let Some(id) = self.managed_by_surface(surface.wl_surface()) else {
             return;
         };
-        let old = self
-            .window(id)
-            .map(|w| std::mem::replace(&mut w.parent, parent));
-        if old == Some(parent) {
-            return;
-        }
-        surface.with_pending_state(|state| {
-            if parent.is_some() {
-                state.size = None;
-                state.states.unset(xdg_toplevel::State::Maximized);
-            } else {
-                state.size = Some(DEFAULT_SIZE.into());
-                state.states.set(xdg_toplevel::State::Maximized);
+        let old = self.window(id).and_then(|w| w.parent);
+        if self.set_parent(id, parent) {
+            self.publish();
+            for id in [old, parent, Some(id)].into_iter().flatten() {
+                self.redrawn(id);
             }
-        });
-        if surface.is_initial_configure_sent() {
-            surface.send_pending_configure();
         }
-        self.publish();
-        for id in [old.flatten(), parent, Some(id)].into_iter().flatten() {
-            self.redrawn(id);
-        }
+    }
+
+    fn title_changed(&mut self, surface: ToplevelSurface) {
+        self.refresh_metadata(surface.wl_surface());
+    }
+
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        self.refresh_metadata(surface.wl_surface());
     }
 
     /// 最小化は nyaw が担う。配信に伝え（[`Session::minimized`]）、上位層がパネルをしまう。ダイアログの最小化は、
@@ -104,39 +100,10 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
-        let gone = |w: &Managed| w.window.toplevel().is_some_and(|t| t == &surface);
-        // 閉じたダイアログの親（重ねて映していたもの）。
-        let owner = self
-            .windows
-            .iter()
-            .find(|w| gone(w))
-            .filter(|w| w.parent.is_some())
-            .map(|w| self.root_of(w.id));
-        for w in self.windows.iter().filter(|w| gone(w)) {
-            w.view.closed.store(true, Ordering::Release);
-            for (_, wake) in &w.subscribers {
-                wake();
-            }
-        }
-        let closed: Vec<u64> = self
-            .windows
-            .iter()
-            .filter(|w| gone(w))
-            .map(|w| w.id)
-            .collect();
-        self.windows.retain(|w| !gone(w));
-        self.pointing.forget_windows(&closed);
-        if closed.contains(&self.shared.focused.load(Ordering::Acquire)) {
-            self.focus(None);
-        }
-        if let Some(owner) = owner {
-            // ダイアログを閉じたら、親（か、残っている手前のダイアログ）にフォーカスを戻す。
-            if self.shared.focused.load(Ordering::Acquire) == owner {
-                self.focus(Some(self.front(owner)));
-            }
-            self.redrawn(owner);
-        }
-        self.publish();
+        let Some(id) = self.managed_by_surface(surface.wl_surface()) else {
+            return;
+        };
+        self.remove_from_scene(id, true);
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
@@ -199,6 +166,116 @@ impl XdgShellHandler for State {
         });
         surface.send_repositioned(token);
     }
+}
+
+impl State {
+    fn set_parent(&mut self, id: u64, parent: Option<u64>) -> bool {
+        let parent_surface = parent
+            .and_then(|id| self.window(id))
+            .and_then(|w| w.window.toplevel())
+            .map(|t| t.wl_surface().clone());
+        let Some(w) = self.window(id) else {
+            return false;
+        };
+        if let Some(surface) = w.window.toplevel() {
+            set_role_parent(surface, parent_surface);
+        }
+        if w.parent == parent {
+            return false;
+        }
+        w.parent = parent;
+        if let Some(surface) = w.window.toplevel() {
+            surface.with_pending_state(|state| {
+                if parent.is_some() {
+                    state.size = None;
+                    state.states.unset(xdg_toplevel::State::Maximized);
+                } else {
+                    state.size = Some(DEFAULT_SIZE.into());
+                    state.states.set(xdg_toplevel::State::Maximized);
+                }
+            });
+            if surface.is_initial_configure_sent() {
+                surface.send_pending_configure();
+            }
+        }
+        true
+    }
+
+    fn refresh_metadata(&mut self, surface: &WlSurface) {
+        let Some(id) = self.managed_by_surface(surface) else {
+            return;
+        };
+        if let Some(w) = self.window(id)
+            && w.listed.is_some()
+        {
+            w.listed = listing(&w.window);
+            self.publish();
+        }
+    }
+
+    /// 非表示と破棄の両方で、場面から外れたウィンドウの親子関係と入力先を更新する。
+    pub(super) fn remove_from_scene(&mut self, id: u64, destroyed: bool) {
+        let old_root = self.root_of(id);
+        let focused_root = self.shared.focused.load(Ordering::Acquire);
+        let focused = self.keyboard.current_focus().and_then(|surface| {
+            let root = self
+                .popups
+                .find_popup(&surface)
+                .and_then(|popup| find_popup_root_surface(&popup).ok())
+                .unwrap_or(surface);
+            self.managed_by_surface(&root)
+        });
+        let Some(w) = self.window(id) else {
+            return;
+        };
+        let parent = w.parent.take();
+        w.listed = None;
+        // 非表示のときは、同じオブジェクトが再表示されたら配信を再開できるようにする。
+        if destroyed {
+            w.view.closed.store(true, Ordering::Release);
+            for (_, wake) in &w.subscribers {
+                wake();
+            }
+            self.windows.retain(|w| w.id != id);
+        } else if let Some(surface) = w.window.toplevel() {
+            set_role_parent(surface, None);
+        }
+        let children: Vec<_> = self
+            .windows
+            .iter()
+            .filter(|w| w.parent == Some(id))
+            .map(|w| w.id)
+            .collect();
+        for &child in &children {
+            self.set_parent(child, parent);
+        }
+        self.pointing.forget_windows(&[id]);
+        if focused_root != 0 {
+            if focused == Some(id) || (focused.is_none() && focused_root == id) {
+                self.focus(parent.map(|parent| self.front(self.root_of(parent))));
+            } else if let Some(active) = focused
+                && self.root_of(active) != focused_root
+            {
+                self.focus(Some(active));
+            }
+        }
+        self.publish();
+        if old_root != id {
+            self.redrawn(old_root);
+        }
+        for child in children {
+            self.redrawn(child);
+        }
+    }
+}
+
+/// Smithay の親も更新し、クライアントが同じ親を指定し直したときに変更を検出できるようにする。
+fn set_role_parent(toplevel: &ToplevelSurface, parent: Option<WlSurface>) {
+    with_states(toplevel.wl_surface(), |states| {
+        if let Some(role) = states.data_map.get::<XdgToplevelSurfaceData>() {
+            role.lock().unwrap().parent = parent;
+        }
+    });
 }
 
 /// 装飾（タイトルバーと、閉じる・最小化のボタン）は nyaw のナビゲーションバーが担うので、アプリには描かせない
