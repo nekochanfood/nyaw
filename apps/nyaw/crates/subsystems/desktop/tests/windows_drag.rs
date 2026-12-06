@@ -15,15 +15,19 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Gdi::{ClientToScreen, EnumDisplayMonitors, HDC, HMONITOR},
         },
         System::{
             Com::IDataObject,
+            DataExchange::{
+                CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+            },
             LibraryLoader::LoadLibraryW,
-            Ole::{DROPEFFECT_COPY, IDropSource, OleInitialize},
+            Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
+            Ole::{CF_UNICODETEXT, DROPEFFECT_COPY, IDropSource, OleInitialize},
         },
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
@@ -449,6 +453,73 @@ fn touch(phase: TouchPhase, (x, y): (f32, f32)) -> Touch {
     Touch { id: 0, phase, x, y }
 }
 
+/// クリップボードを開く。ほかのアプリが開いている間は、開き直す。
+fn open_clipboard() {
+    for _ in 0..100 {
+        // SAFETY: 所有者のウィンドウは指定しない。
+        if unsafe { OpenClipboard(None) }.is_ok() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("cannot open the clipboard");
+}
+
+/// クリップボードの文字。
+fn clipboard_text() -> Option<String> {
+    open_clipboard();
+    // SAFETY: 開いたクリップボードから文字を得る。
+    let read = unsafe { GetClipboardData(u32::from(CF_UNICODETEXT.0)) }
+        .ok()
+        .and_then(|handle| {
+            let memory = HGLOBAL(handle.0);
+            // SAFETY: 得た `HGLOBAL` を、大きさの範囲で読む。
+            let size = unsafe { GlobalSize(memory) };
+            // SAFETY: 得たメモリをロックする。
+            let locked = unsafe { GlobalLock(memory) };
+            if locked.is_null() {
+                return None;
+            }
+            let units: Vec<u16> =
+            // SAFETY: ロックの間、`size` バイトが有効である。
+            unsafe { std::slice::from_raw_parts(locked.cast::<u16>(), size / 2) }.to_vec();
+            // SAFETY: ロックを解く。
+            let _ = unsafe { GlobalUnlock(memory) };
+            let end = units.iter().position(|u| *u == 0).unwrap_or(units.len());
+            Some(String::from_utf16_lossy(&units[..end]))
+        });
+    // SAFETY: 開いたクリップボードを閉じる。
+    let _ = unsafe { CloseClipboard() };
+    read
+}
+
+/// クリップボードの文字を置き換える。
+fn set_clipboard_text(text: &str) {
+    let wide: Vec<u8> = text
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    open_clipboard();
+    // SAFETY: 開いたクリップボードを空にする。
+    unsafe { EmptyClipboard() }.unwrap();
+    // SAFETY: 移せるメモリを確保して、文字を写す。
+    let memory = unsafe { GlobalAlloc(GMEM_MOVEABLE, wide.len()) }.unwrap();
+    // SAFETY: 得たメモリをロックし、文字の長さだけ写す。
+    let locked = unsafe { GlobalLock(memory) };
+    unsafe { std::ptr::copy_nonoverlapping(wide.as_ptr(), locked.cast::<u8>(), wide.len()) };
+    // SAFETY: ロックを解く。
+    let _ = unsafe { GlobalUnlock(memory) };
+    // SAFETY: 開いたクリップボードに置く。成功したら所有権はシステムに移る。
+    if unsafe { SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(memory.0))) }.is_err() {
+        // SAFETY: 置けなかったメモリは、まだ自分のものである。
+        let _ = unsafe { GlobalFree(Some(memory)) };
+        panic!("cannot set the clipboard text");
+    }
+    // SAFETY: 開いたクリップボードを閉じる。
+    let _ = unsafe { CloseClipboard() };
+}
+
 #[test]
 #[ignore = "opens real windows and drives the real mouse and keyboard"]
 fn case3_window_to_window_then_text_and_a_drop_into_a_game() {
@@ -503,13 +574,19 @@ fn case3_window_to_window_then_text_and_a_drop_into_a_game() {
         text(windows.edits[1]).contains(TEXT).then_some(())
     });
 
-    // クリップボードを使わず、文字の入力として届く（日本語と、サロゲートペアの絵文字を含む）。
+    // クリップボードを借りて貼り付けで届く（日本語と、サロゲートペアの絵文字を含む）。
+    // 貼り付けた文字はクリップボードに残らず、元の文字に戻る。
+    let before = format!("clipboard-before-{}", std::process::id());
+    set_clipboard_text(&before);
     from.type_into(host.0.id(), "typed 語🐈");
     let typed = (0..300).any(|_| {
         thread::sleep(Duration::from_millis(10));
         text(windows.edits[1]).contains("typed 語🐈")
     });
     assert!(typed, "{:?}", windows.edits.map(text));
+    wait("the clipboard restored", || {
+        (clipboard_text().as_deref() == Some(before.as_str())).then_some(())
+    });
 
     // 項目（ファイルなど）の送信と同じ操作: 押したままプロセスのウィンドウへ運んで離すと、OS のドロップになる。
     set_text(windows.edits[0], "dropme");

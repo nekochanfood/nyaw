@@ -31,9 +31,9 @@ use crate::{Error, Icon, Selection, Source};
 
 /// 前面化を待つ時間。
 const FOREGROUND_WAIT: Duration = Duration::from_secs(1);
-/// 一度に入力する文字数と、次を入力するまで待つ時間。一度に全部送ると、OS の入力の待ち行列があふれることがある。
-const CHUNK: usize = 32;
-const CHUNK_WAIT: Duration = Duration::from_millis(10);
+/// `Ctrl+V` のキーを押している時間。押してすぐ離すと、フレームごとにキーを読むゲームは、押されたことに
+/// 気付かないことがある。Linux の貼り付けと同じ時間にする。
+const KEY_HOLD: Duration = Duration::from_millis(60);
 /// リンクで囲まれた要素から、リンクの要素をさかのぼる回数の上限。
 const LINK_ANCESTORS: usize = 6;
 /// ブラウザーが要素を作るのを、読み直して待つ回数の上限。
@@ -296,8 +296,9 @@ fn screen_image(area: RECT) -> Option<Icon> {
     }
 }
 
-/// プロセス `pid` のウィンドウを前に出して、`text` を文字の入力（`KEYEVENTF_UNICODE`）として送る。前に出せない
-/// か、途中でほかのウィンドウが前に出たら、ほかのアプリに入力しないようにやめる。
+/// プロセス `pid` のウィンドウを前に出して、`text` を貼り付けで入力する。クリップボードを一時的に借りて
+/// 文字を入れ、`Ctrl+V` を送り、元の中身へ戻す（[`super::paste`]）。前に出せないか、貼り付けの直前に
+/// ほかのウィンドウが前に出ていたら、ほかのアプリに入力しないようにやめる。
 pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     let window = main_window(pid).ok_or_else(|| Error("the game has no window".into()))?;
     super::bring_to_front(window);
@@ -309,35 +310,43 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
         }
         thread::sleep(Duration::from_millis(10));
     }
-    for chunk in text.chars().collect::<Vec<_>>().chunks(CHUNK) {
+    super::paste::paste(text, || {
         // SAFETY: 状態を調べるだけ。
         if unsafe { GetForegroundWindow() } != window {
             return Err(Error("the game window lost the focus".into()));
         }
-        let inputs: Vec<INPUT> = String::from_iter(chunk)
-            .encode_utf16()
-            .flat_map(|unit| {
-                [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|up| INPUT {
-                    r#type: INPUT_KEYBOARD,
-                    Anonymous: INPUT_0 {
-                        ki: KEYBDINPUT {
-                            wScan: unit,
-                            dwFlags: KEYEVENTF_UNICODE | up,
-                            ..Default::default()
-                        },
-                    },
-                })
-            })
-            .collect();
+        ctrl_v()
+    })
+}
+
+/// `Ctrl+V` を押して `KEY_HOLD` のあいだ押したままにし、離す。
+fn ctrl_v() -> Result<(), Error> {
+    let key = |virtual_key: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: virtual_key,
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    KEYBD_EVENT_FLAGS(0)
+                },
+                ..Default::default()
+            },
+        },
+    };
+    let send = |inputs: &[INPUT]| -> Result<(), Error> {
         // SAFETY: INPUT の配列と、その正しい構造体の大きさを渡す。
-        if unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) } as usize != inputs.len() {
+        if unsafe { SendInput(inputs, size_of::<INPUT>() as i32) } as usize != inputs.len() {
             return Err(Error(
                 "SendInput failed (the game may have a higher integrity level)".into(),
             ));
         }
-        thread::sleep(CHUNK_WAIT);
-    }
-    Ok(())
+        Ok(())
+    };
+    send(&[key(VK_CONTROL, false), key(VK_V, false)])?;
+    thread::sleep(KEY_HOLD);
+    send(&[key(VK_V, true), key(VK_CONTROL, true)])
 }
 
 /// プロセス `pid` の、画面に出ている持ち主の無いウィンドウのうち、最も大きいもの。

@@ -1352,7 +1352,8 @@ impl Stream {
         self.send(Input::DropInto(touch.validated()?, pid))
     }
 
-    /// プロセス `pid` のウィンドウを前に出して、`text` を文字の入力として送る。待たない。クリップボードは使わない。
+    /// プロセス `pid` のウィンドウを前に出して、`text` を文字の入力として送る。待たない。一時的に
+    /// クリップボードを借りて貼り付け、元の中身へ戻す（借りた文字は履歴に残らない）。
     /// 改行は空白にする。
     pub fn type_into(&self, pid: u32, text: &str) {
         self.text.type_text(pid, text.to_owned());

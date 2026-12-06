@@ -1,4 +1,5 @@
 mod drop;
+mod paste;
 pub(super) mod text;
 
 use super::{
