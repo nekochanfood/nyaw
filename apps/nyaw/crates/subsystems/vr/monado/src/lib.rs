@@ -1,28 +1,231 @@
 //! Monado 系の OpenXR ランタイム専用の処理。Monado 本体と、管理用ライブラリ（libmonado の API）を持つ派生（WiVRn など）が
-//! 対象で、libmonado から主アプリの有無と名前を調べる。ほかのランタイムの処理は入れない。
+//! 対象で、libmonado から主アプリの有無と名前、クライアントとデバイスの一覧、電池の残量を調べ、位置の基準や
+//! 主アプリの切り替え、パススルーのクロマキーといった操作も行う。ほかのランタイムの処理は入れない。
 //!
 //! libmonado のクライアントの識別子はプロセス ID ではないので、分かるのはアプリ名までである。プロセスへの対応づけは、
 //! 呼び出し側（`openxr_scene`）が行う。
 
 use libloading::{Library, Symbol};
 use openxr_scene::{Primary, PrimaryProbe};
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
 
 /// クライアントの状態のうち、主アプリを示すビット（`MND_CLIENT_PRIMARY_APP`）。
 const PRIMARY_APP: u32 = 1;
+/// 同じく、オーバーレイのセッションを示すビット（`MND_CLIENT_SESSION_OVERLAY`）。
+const SESSION_OVERLAY: u32 = 1 << 4;
+/// 同じく、フォーカス中を示すビット（`MND_CLIENT_SESSION_FOCUSED`）。
+const SESSION_FOCUSED: u32 = 1 << 3;
+/// デバイス情報のプロパティのうち、名前を示すもの（`MND_PROPERTY_NAME_STRING`）。
+const PROPERTY_NAME: u32 = 0;
 
 type Create = unsafe extern "C" fn(*mut *mut c_void) -> i32;
 type Destroy = unsafe extern "C" fn(*mut *mut c_void);
 type Update = unsafe extern "C" fn(*mut c_void) -> i32;
 type Count = unsafe extern "C" fn(*mut c_void, *mut u32) -> i32;
 type IdAt = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
-type Name = unsafe extern "C" fn(*mut c_void, u32, *mut *const c_char) -> i32;
-type State = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
+type ClientName = unsafe extern "C" fn(*mut c_void, u32, *mut *const c_char) -> i32;
+type ClientState = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
+type SetClient = unsafe extern "C" fn(*mut c_void, u32) -> i32;
+type DeviceCount = unsafe extern "C" fn(*mut c_void, *mut u32) -> i32;
+type DeviceName = unsafe extern "C" fn(*mut c_void, u32, u32, *mut *const c_char) -> i32;
+type DeviceInfoOld = unsafe extern "C" fn(*mut c_void, u32, *mut u32, *mut *const c_char) -> i32;
+type DeviceFromRole = unsafe extern "C" fn(*mut c_void, *const c_char, *mut i32) -> i32;
+type GetBattery = unsafe extern "C" fn(*mut c_void, u32, *mut bool, *mut bool, *mut f32) -> i32;
+type Recenter = unsafe extern "C" fn(*mut c_void) -> i32;
+type GetOffset = unsafe extern "C" fn(*mut c_void, u32, *mut FfiPose) -> i32;
+type SetOffset = unsafe extern "C" fn(*mut c_void, u32, *const FfiPose) -> i32;
+type OriginName = unsafe extern "C" fn(*mut c_void, u32, *mut *const c_char) -> i32;
+type ChromaKeyFn = unsafe extern "C" fn(*mut c_void, FfiHsv, FfiHsv, f32, f32) -> i32;
+
+/// `mnd_pose_t` と同じ並び（向きの四元数、位置）。
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct FfiPose {
+    orientation: [f32; 4],
+    position: [f32; 3],
+}
+
+/// `mnd_colour_hsv` と同じ並び。
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct FfiHsv {
+    h: f32,
+    s: f32,
+    v: f32,
+}
+
+/// ランタイムが知らせるクライアント（実行中のアプリ）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientInfo {
+    /// ランタイム内部の識別子。プロセス ID ではない。
+    pub id: u32,
+    pub name: String,
+    /// 主アプリとして選ばれている。
+    pub primary: bool,
+    /// オーバーレイのセッション。
+    pub overlay: bool,
+    /// フォーカスされている。
+    pub focused: bool,
+}
+
+/// デバイスの役目（libmonado のロール名から決める）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Head,
+    Eyes,
+    Left,
+    Right,
+    Gamepad,
+    /// ハンドトラッキング（左）。
+    HandLeft,
+    /// ハンドトラッキング（右）。
+    HandRight,
+}
+
+impl Role {
+    /// その役目のデバイス番号を調べるときのロール名。ハンドトラッキングは非閉塞側を先に試す
+    /// （閉塞側の名前も同じ役目に数える）。
+    const QUERIES: [(&str, Role); 9] = [
+        ("head", Role::Head),
+        ("eyes", Role::Eyes),
+        ("left", Role::Left),
+        ("right", Role::Right),
+        ("gamepad", Role::Gamepad),
+        ("hand-tracking-unobstructed-left", Role::HandLeft),
+        ("hand-tracking-unobstructed-right", Role::HandRight),
+        ("hand-tracking-conforming-left", Role::HandLeft),
+        ("hand-tracking-conforming-right", Role::HandRight),
+    ];
+}
+
+/// デバイスの電池の残量。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BatteryStatus {
+    /// 残量（0〜1）。
+    pub charge: f32,
+    pub charging: bool,
+}
+
+/// ランタイムが認識しているデバイス。
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceInfo {
+    pub name: String,
+    /// 役目が割り当てられていればその役目（ランタイムによっては分からない）。
+    pub role: Option<Role>,
+    /// 電池の残量を申告していればその残量。
+    pub battery: Option<BatteryStatus>,
+}
+
+/// 姿勢（向きの四元数 xyzw と位置）。
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Pose {
+    pub orientation: [f32; 4],
+    pub position: [f32; 3],
+}
+
+impl Pose {
+    fn finite(&self) -> bool {
+        self.orientation
+            .iter()
+            .chain(&self.position)
+            .all(|v| v.is_finite())
+    }
+
+    /// libmonado の並びへの写し。
+    fn to_ffi(self) -> FfiPose {
+        FfiPose {
+            orientation: self.orientation,
+            position: self.position,
+        }
+    }
+}
+
+impl From<FfiPose> for Pose {
+    fn from(p: FfiPose) -> Self {
+        Self {
+            orientation: p.orientation,
+            position: p.position,
+        }
+    }
+}
+
+/// 位置の基準の種類（`mnd_reference_space_type_t`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReferenceSpace {
+    View,
+    Local,
+    LocalFloor,
+    Stage,
+    Unbounded,
+}
+
+impl ReferenceSpace {
+    fn code(self) -> u32 {
+        match self {
+            Self::View => 0,
+            Self::Local => 1,
+            Self::LocalFloor => 2,
+            Self::Stage => 3,
+            Self::Unbounded => 4,
+        }
+    }
+}
+
+/// トラッキング原点。
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackingOrigin {
+    pub name: String,
+    /// 現在の補正（読めなければ `None`）。
+    pub offset: Option<Pose>,
+}
+
+/// パススルーのクロマキー。HSV はどれも 0〜1 で、色相は 1 で一周する。
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ChromaKey {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    /// 透明度への落とし方の強さ。0 で無効。
+    pub curve: f32,
+    /// こぼれ色の除去の強さ（0〜1）。
+    pub despill: f32,
+}
+
+impl ChromaKey {
+    /// 範囲に収めたパラメータ。数値でないものがあれば `None`（送らない）。
+    fn sanitized(&self) -> Option<Self> {
+        let all = self
+            .min
+            .iter()
+            .chain(&self.max)
+            .chain([&self.curve, &self.despill]);
+        if !all.into_iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let hsv = |v: [f32; 3]| {
+            [
+                v[0].rem_euclid(1.0),
+                v[1].clamp(0.0, 1.0),
+                v[2].clamp(0.0, 1.0),
+            ]
+        };
+        Some(Self {
+            min: hsv(self.min),
+            max: hsv(self.max),
+            curve: self.curve.max(0.0),
+            despill: self.despill.clamp(0.0, 1.0),
+        })
+    }
+}
 
 /// `openxr_scene::Opener`。Monado 系のランタイムなら、libmonado に接続した [`PrimaryProbe`] を返す。
 /// ランタイムのライブラリのそばの libmonado（WiVRn は `libmonado_wivrn.so`）か、システムの `libmonado` を読み込む。
 pub fn open(runtime_library: &Path) -> Option<Box<dyn PrimaryProbe>> {
+    connect_runtime(runtime_library).map(|c| Box::new(c) as Box<dyn PrimaryProbe>)
+}
+
+/// 使用中のランタイムのライブラリのそばの libmonado か、システムの `libmonado` に接続する。
+pub fn connect_runtime(runtime_library: &Path) -> Option<Connection> {
     let sibling = runtime_library
         .file_name()?
         .to_str()?
@@ -33,23 +236,26 @@ pub fn open(runtime_library: &Path) -> Option<Box<dyn PrimaryProbe>> {
         "libmonado.so.1".to_owned(),
         "libmonado.so".to_owned(),
     ];
-    candidates
-        .iter()
-        .find_map(|path| Monado::connect(path))
-        .map(|m| Box::new(m) as Box<dyn PrimaryProbe>)
+    candidates.iter().find_map(|path| Connection::connect(path))
 }
 
-/// libmonado への接続。
-struct Monado {
+/// このプロセスが読み込んだランタイムから libmonado に接続する（Linux のみ。
+/// ほかの環境では、`open` のようにランタイムのライブラリのパスを渡す側で接続する）。
+pub fn connect_loaded() -> Option<Connection> {
+    connect_runtime(&openxr_scene::loaded_runtime_library()?)
+}
+
+/// libmonado への接続。主アプリの判別（背景のスレッド）と、バックエンドからの操作の両方に使う。
+pub struct Connection {
     root: *mut c_void,
     // `root` を使う関数の持ち主。解放されないよう保持する。
     library: Library,
 }
 
-// SAFETY: `root` は libmonado の接続の持ち主で、`Monado` を持つスレッドだけが使う（共有しない）。
-unsafe impl Send for Monado {}
+// SAFETY: `root` は libmonado の接続の持ち主で、`Connection` を持つスレッドだけが使う（共有しない）。
+unsafe impl Send for Connection {}
 
-impl Monado {
+impl Connection {
     fn connect(path: &str) -> Option<Self> {
         // SAFETY: 管理用ライブラリで、読み込み時に実行する初期化処理は、ランタイムの管理用の処理だけである。
         let library = unsafe { Library::new(path) }.ok()?;
@@ -62,19 +268,27 @@ impl Monado {
         (created == 0 && !root.is_null()).then_some(Self { root, library })
     }
 
-    fn query(&mut self) -> Option<Primary> {
+    /// 記号を取り出す。無い古い libmonado では `None` になり、その操作は行わない。
+    ///
+    /// # Safety
+    ///
+    /// 呼び出し側は、記号名と型 `F` の組が monado.h の宣言と一致することを確かめる。
+    unsafe fn symbol<F>(&self, name: &[u8]) -> Option<Symbol<'_, F>> {
+        // SAFETY: 呼び出し側の保証により、記号名と型が一致する。
+        unsafe { self.library.get(name).ok() }
+    }
+
+    /// クライアントの一覧。読めなければ `None`。名前の文字列は、次の呼び出しまでしか有効ではないので複製する。
+    pub fn clients(&mut self) -> Option<Vec<ClientInfo>> {
         let root = self.root;
-        // SAFETY: 各関数の宣言は monado.h と同じ。`root` は `mnd_root_create` が返したもので、`self` が破棄するまで有効。
-        // 名前の文字列は、次の呼び出しまで有効なので、すぐに複製する。
+        // SAFETY: 各関数の宣言は monado.h と同じ。`root` は `mnd_root_create` が返したもので、
+        // `self` が破棄するまで有効。
         unsafe {
-            let update: Symbol<Update> = self.library.get(b"mnd_root_update_client_list\0").ok()?;
-            let count: Symbol<Count> = self.library.get(b"mnd_root_get_number_clients\0").ok()?;
-            let id_at: Symbol<IdAt> = self
-                .library
-                .get(b"mnd_root_get_client_id_at_index\0")
-                .ok()?;
-            let name: Symbol<Name> = self.library.get(b"mnd_root_get_client_name\0").ok()?;
-            let state: Symbol<State> = self.library.get(b"mnd_root_get_client_state\0").ok()?;
+            let update: Symbol<Update> = self.symbol(b"mnd_root_update_client_list\0")?;
+            let count: Symbol<Count> = self.symbol(b"mnd_root_get_number_clients\0")?;
+            let id_at: Symbol<IdAt> = self.symbol(b"mnd_root_get_client_id_at_index\0")?;
+            let name: Symbol<ClientName> = self.symbol(b"mnd_root_get_client_name\0")?;
+            let state: Symbol<ClientState> = self.symbol(b"mnd_root_get_client_state\0")?;
             if update(root) != 0 {
                 return None;
             }
@@ -82,34 +296,283 @@ impl Monado {
             if count(root, &mut n) != 0 {
                 return None;
             }
+            let mut clients = Vec::with_capacity(n as usize);
             for index in 0..n {
                 let mut id = 0;
                 let mut flags = 0;
                 if id_at(root, index, &mut id) != 0 || state(root, id, &mut flags) != 0 {
                     continue;
                 }
-                if flags & PRIMARY_APP == 0 {
-                    continue;
-                }
                 let mut text = std::ptr::null();
                 let named = name(root, id, &mut text) == 0 && !text.is_null();
-                return Some(match named {
-                    true => Primary::Named(CStr::from_ptr(text).to_string_lossy().into_owned()),
-                    false => Primary::Unknown,
+                clients.push(ClientInfo {
+                    id,
+                    name: match named {
+                        true => CStr::from_ptr(text).to_string_lossy().into_owned(),
+                        false => String::new(),
+                    },
+                    primary: flags & PRIMARY_APP != 0,
+                    overlay: flags & SESSION_OVERLAY != 0,
+                    focused: flags & SESSION_FOCUSED != 0,
                 });
             }
-            Some(Primary::Absent)
+            Some(clients)
+        }
+    }
+
+    /// デバイスの一覧。名前と役目、電池の残量をまとめて読む。読めなければ `None`。
+    /// デバイスの一覧自体は接続時に固定される（ランタイムの仕様）ため、役目と電池だけが新しくなる。
+    pub fn devices(&mut self) -> Option<Vec<DeviceInfo>> {
+        let root = self.root;
+        // SAFETY: 各関数の宣言は monado.h と同じ。`root` は有効で、文字列はすぐに複製する。
+        unsafe {
+            let count: Symbol<DeviceCount> = self.symbol(b"mnd_root_get_device_count\0")?;
+            let mut n = 0;
+            if count(root, &mut n) != 0 {
+                return None;
+            }
+            let roles = self.roles();
+            let mut devices = Vec::with_capacity(n as usize);
+            for index in 0..n {
+                let Some(name) = self.device_name(index) else {
+                    continue;
+                };
+                devices.push(DeviceInfo {
+                    name,
+                    role: role_at(&roles, index),
+                    battery: self.battery(index),
+                });
+            }
+            Some(devices)
+        }
+    }
+
+    /// デバイスの名前。新しいプロパティの取得を先に試し、無ければ非推奨の取得に替える。
+    fn device_name(&self, index: u32) -> Option<String> {
+        let root = self.root;
+        // SAFETY: 宣言は monado.h と同じ。戻りの文字列は次の呼び出しまで有効なので複製する。
+        unsafe {
+            if let Some(get) = self.symbol::<DeviceName>(b"mnd_root_get_device_info_string\0") {
+                let mut text = std::ptr::null();
+                if get(root, index, PROPERTY_NAME, &mut text) == 0 && !text.is_null() {
+                    return Some(CStr::from_ptr(text).to_string_lossy().into_owned());
+                }
+            }
+            let old: Symbol<DeviceInfoOld> = self.symbol(b"mnd_root_get_device_info\0")?;
+            let mut id = 0;
+            let mut text = std::ptr::null();
+            (old(root, index, &mut id, &mut text) == 0 && !text.is_null())
+                .then(|| CStr::from_ptr(text).to_string_lossy().into_owned())
+        }
+    }
+
+    /// 電池の残量。申告していないデバイスや、取得に失敗したデバイスは `None`。
+    fn battery(&self, index: u32) -> Option<BatteryStatus> {
+        let root = self.root;
+        // SAFETY: 宣言は monado.h と同じ。`bool` は C の `_Bool` と同じ大きさである。
+        unsafe {
+            let get: Symbol<GetBattery> = self.symbol(b"mnd_root_get_device_battery_status\0")?;
+            let (mut present, mut charging, mut charge) = (false, false, 0.0f32);
+            if get(root, index, &mut present, &mut charging, &mut charge) != 0 || !present {
+                return None;
+            }
+            charge.is_finite().then_some(BatteryStatus {
+                charge: charge.clamp(0.0, 1.0),
+                charging,
+            })
+        }
+    }
+
+    /// すべての役目について、割り当てられたデバイス番号（-1 は未割り当て。取得できなければ項目を落とす）。
+    fn roles(&self) -> Vec<(Role, i32)> {
+        let root = self.root;
+        // SAFETY: 宣言は monado.h と同じ。ロール名は呼び出しの間だけ使われる。
+        unsafe {
+            let Some(get): Option<Symbol<DeviceFromRole>> =
+                self.symbol(b"mnd_root_get_device_from_role\0")
+            else {
+                return Vec::new();
+            };
+            Role::QUERIES
+                .iter()
+                .filter_map(|(name, role)| {
+                    let c_name = CString::new(*name).ok()?;
+                    let mut index = -1;
+                    (get(root, c_name.as_ptr(), &mut index) == 0).then_some((*role, index))
+                })
+                .collect()
+        }
+    }
+
+    /// クライアントを主アプリにする。成功したら `true`。
+    pub fn set_client_primary(&mut self, id: u32) -> bool {
+        self.set_client(b"mnd_root_set_client_primary\0", id)
+    }
+
+    /// クライアントをフォーカスする。成功したら `true`。
+    pub fn set_client_focused(&mut self, id: u32) -> bool {
+        self.set_client(b"mnd_root_set_client_focused\0", id)
+    }
+
+    fn set_client(&mut self, symbol: &[u8], id: u32) -> bool {
+        let root = self.root;
+        // SAFETY: 宣言は monado.h と同じ。
+        unsafe {
+            self.symbol::<SetClient>(symbol)
+                .is_some_and(|f| f(root, id) == 0)
+        }
+    }
+
+    /// プロセス名（`comm`。15 文字で切られることがある）からクライアントを選び、主アプリにする。
+    /// ちょうど 1 つに一致するときだけ行う（複数に一致する名前では切り替え先を決められないため）。
+    pub fn set_primary_by_name(&mut self, comm: &str) -> bool {
+        self.set_by_name(comm, Connection::set_client_primary)
+    }
+
+    /// プロセス名からクライアントを選び、フォーカスする。挙動は [`Connection::set_primary_by_name`] と同じ。
+    pub fn set_focused_by_name(&mut self, comm: &str) -> bool {
+        self.set_by_name(comm, Connection::set_client_focused)
+    }
+
+    fn set_by_name(&mut self, comm: &str, set: fn(&mut Connection, u32) -> bool) -> bool {
+        let Some(clients) = self.clients() else {
+            return false;
+        };
+        find_client(&clients, comm).is_some_and(|id| set(self, id))
+    }
+
+    /// ローカル空間の位置の基準を、いまの向きで取り直す。成功したら `true`。
+    pub fn recenter(&mut self) -> bool {
+        let root = self.root;
+        // SAFETY: 宣言は monado.h と同じ。
+        unsafe {
+            self.symbol::<Recenter>(b"mnd_root_recenter_local_spaces\0")
+                .is_some_and(|f| f(root) == 0)
+        }
+    }
+
+    /// 位置の基準の現在の補正。
+    pub fn reference_space_offset(&mut self, space: ReferenceSpace) -> Option<Pose> {
+        let root = self.root;
+        // SAFETY: 宣言は monado.h と同じ。`out` は書き込み先として有効。
+        unsafe {
+            let get: Symbol<GetOffset> = self.symbol(b"mnd_root_get_reference_space_offset\0")?;
+            let mut out = FfiPose {
+                orientation: [0.0, 0.0, 0.0, 1.0],
+                ..FfiPose::default()
+            };
+            (get(root, space.code(), &mut out) == 0).then(|| Pose::from(out))
+        }
+    }
+
+    /// 位置の基準に補正を掛ける。成功したら `true`。
+    pub fn set_reference_space_offset(&mut self, space: ReferenceSpace, offset: Pose) -> bool {
+        if !offset.finite() {
+            return false;
+        }
+        let root = self.root;
+        let ffi = offset.to_ffi();
+        // SAFETY: 宣言は monado.h と同じ。`ffi` は呼び出しの間だけ使われる。
+        unsafe {
+            self.symbol::<SetOffset>(b"mnd_root_set_reference_space_offset\0")
+                .is_some_and(|f| f(root, space.code(), &ffi) == 0)
+        }
+    }
+
+    /// トラッキング原点の一覧と、それぞれの現在の補正。記号が無ければ `None`。
+    pub fn tracking_origins(&mut self) -> Option<Vec<TrackingOrigin>> {
+        let root = self.root;
+        // SAFETY: 宣言は monado.h と同じ。名前はすぐに複製する。
+        unsafe {
+            let count: Symbol<Count> = self.symbol(b"mnd_root_get_tracking_origin_count\0")?;
+            let mut n = 0;
+            if count(root, &mut n) != 0 {
+                return None;
+            }
+            let name: Option<Symbol<OriginName>> =
+                self.symbol(b"mnd_root_get_tracking_origin_name\0");
+            let mut origins = Vec::with_capacity(n as usize);
+            for index in 0..n {
+                let named = name.as_ref().and_then(|get| {
+                    let mut text = std::ptr::null();
+                    (get(root, index, &mut text) == 0 && !text.is_null())
+                        .then(|| CStr::from_ptr(text).to_string_lossy().into_owned())
+                });
+                origins.push(TrackingOrigin {
+                    name: named.unwrap_or_default(),
+                    offset: self.tracking_origin_offset(index),
+                });
+            }
+            Some(origins)
+        }
+    }
+
+    fn tracking_origin_offset(&self, index: u32) -> Option<Pose> {
+        let root = self.root;
+        // SAFETY: 宣言は monado.h と同じ。`out` は書き込み先として有効。
+        unsafe {
+            let get: Symbol<GetOffset> = self.symbol(b"mnd_root_get_tracking_origin_offset\0")?;
+            let mut out = FfiPose {
+                orientation: [0.0, 0.0, 0.0, 1.0],
+                ..FfiPose::default()
+            };
+            (get(root, index, &mut out) == 0).then(|| Pose::from(out))
+        }
+    }
+
+    /// トラッキング原点 `index` に補正を掛ける。成功したら `true`。
+    pub fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool {
+        if !offset.finite() {
+            return false;
+        }
+        let root = self.root;
+        let ffi = offset.to_ffi();
+        // SAFETY: 宣言は monado.h と同じ。`ffi` は呼び出しの間だけ使われる。
+        unsafe {
+            self.symbol::<SetOffset>(b"mnd_root_set_tracking_origin_offset\0")
+                .is_some_and(|f| f(root, index, &ffi) == 0)
+        }
+    }
+
+    /// 主アプリ（あればその名前、無ければ不在）への入力の遮断は含まない。主アプリの判別に使う。
+    fn query(&mut self) -> Option<Primary> {
+        self.clients().map(|clients| primary_of(&clients))
+    }
+
+    /// パススルーにクロマキーを掛ける（主アプリに適用される）。成功したら `true`。
+    /// `curve` を 0 にすると無効化できる。
+    pub fn set_chroma_key(&mut self, key: ChromaKey) -> bool {
+        let Some(key) = key.sanitized() else {
+            return false;
+        };
+        let root = self.root;
+        let (min, max) = (
+            FfiHsv {
+                h: key.min[0],
+                s: key.min[1],
+                v: key.min[2],
+            },
+            FfiHsv {
+                h: key.max[0],
+                s: key.max[1],
+                v: key.max[2],
+            },
+        );
+        // SAFETY: 宣言は monado.h と同じ。HSV の構造体は値で渡す。
+        unsafe {
+            self.symbol::<ChromaKeyFn>(b"mnd_root_set_chroma_key_params\0")
+                .is_some_and(|f| f(root, min, max, key.curve, key.despill) == 0)
         }
     }
 }
 
-impl PrimaryProbe for Monado {
+impl PrimaryProbe for Connection {
     fn primary(&mut self) -> Primary {
         self.query().unwrap_or(Primary::Unknown)
     }
 }
 
-impl Drop for Monado {
+impl Drop for Connection {
     fn drop(&mut self) {
         // SAFETY: `root` は 1 度だけ解放する。`library` はこの後に破棄される。
         unsafe {
@@ -117,5 +580,112 @@ impl Drop for Monado {
                 destroy(&mut self.root);
             }
         }
+    }
+}
+
+/// クライアントの一覧から、主アプリの状態を求める。
+fn primary_of(clients: &[ClientInfo]) -> Primary {
+    match clients.iter().find(|c| c.primary) {
+        None => Primary::Absent,
+        Some(c) if c.name.is_empty() => Primary::Unknown,
+        Some(c) => Primary::Named(c.name.clone()),
+    }
+}
+
+/// プロセス名に一致するクライアントがちょうど 1 つあれば、その識別子を返す。
+fn find_client(clients: &[ClientInfo], comm: &str) -> Option<u32> {
+    let mut matching = clients
+        .iter()
+        .filter(|c| openxr_scene::same_app(&c.name, comm));
+    match (matching.next(), matching.next()) {
+        (Some(client), None) => Some(client.id),
+        _ => None,
+    }
+}
+
+/// デバイス番号を持つ役目。未割り当て（-1）の項目は数えない。
+fn role_at(roles: &[(Role, i32)], index: u32) -> Option<Role> {
+    roles
+        .iter()
+        .find(|(_, at)| *at >= 0 && *at as u32 == index)
+        .map(|(role, _)| *role)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn client(id: u32, name: &str, primary: bool) -> ClientInfo {
+        ClientInfo {
+            id,
+            name: name.into(),
+            primary,
+            overlay: false,
+            focused: false,
+        }
+    }
+
+    #[test]
+    fn primary_of_reads_the_primary_client() {
+        assert_eq!(primary_of(&[]), Primary::Absent);
+        assert_eq!(primary_of(&[client(1, "wayvr", false)]), Primary::Absent);
+        assert_eq!(
+            primary_of(&[client(1, "wayvr", false), client(2, "VRChat", true)]),
+            Primary::Named("VRChat".into())
+        );
+        // 名前が読めなければ、分けようがないので Unknown のままにする。
+        assert_eq!(primary_of(&[client(1, "", true)]), Primary::Unknown);
+    }
+
+    #[test]
+    fn a_client_is_picked_only_when_the_name_matches_one_client() {
+        let clients = vec![client(11, "VRChat", true), client(22, "nyaw", false)];
+        assert_eq!(find_client(&clients, "VRChat.exe"), Some(11));
+        assert_eq!(find_client(&clients, "vrchat"), Some(11));
+        assert_eq!(find_client(&clients, "missing"), None);
+        // 同じ名前のクライアントが複数あるときは選ばない。
+        let clients = vec![client(11, "Game", true), client(22, "Game", false)];
+        assert_eq!(find_client(&clients, "Game"), None);
+        // プロセス名は 15 文字で切られる。長いアプリ名にも先頭一致で合わせる。
+        let clients = vec![client(11, "Resonite Platform", true)];
+        assert_eq!(find_client(&clients, "resonite platfo"), Some(11));
+    }
+
+    #[test]
+    fn roles_match_by_device_index() {
+        let roles = [(Role::Head, 0), (Role::Left, 1), (Role::Gamepad, -1)];
+        assert_eq!(role_at(&roles, 0), Some(Role::Head));
+        assert_eq!(role_at(&roles, 1), Some(Role::Left));
+        assert_eq!(role_at(&roles, 2), None);
+    }
+
+    #[test]
+    fn chroma_key_is_sanitized_to_the_valid_range() {
+        let key = ChromaKey {
+            min: [-0.25, 1.4, -0.2],
+            max: [1.25, 0.5, 0.9],
+            curve: -1.0,
+            despill: 2.0,
+        }
+        .sanitized()
+        .unwrap();
+        assert_eq!(key.min, [0.75, 1.0, 0.0]);
+        assert_eq!(key.max, [0.25, 0.5, 0.9]);
+        assert_eq!(key.curve, 0.0);
+        assert_eq!(key.despill, 1.0);
+        let bad = ChromaKey {
+            min: [f32::NAN, 0.0, 0.0],
+            ..ChromaKey::default()
+        };
+        assert_eq!(bad.sanitized(), None);
+    }
+
+    #[test]
+    fn reference_spaces_use_the_monado_numbering() {
+        assert_eq!(ReferenceSpace::View.code(), 0);
+        assert_eq!(ReferenceSpace::Local.code(), 1);
+        assert_eq!(ReferenceSpace::LocalFloor.code(), 2);
+        assert_eq!(ReferenceSpace::Stage.code(), 3);
+        assert_eq!(ReferenceSpace::Unbounded.code(), 4);
     }
 }
