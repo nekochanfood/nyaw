@@ -3570,6 +3570,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "monado"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "libloading",
+ "openxr_scene",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4279,6 +4287,13 @@ checksum = "febb5d50cee7b964b69d5b7a810ed9620fc64f41382ffefe05434754c7a48877"
 dependencies = [
  "cmake",
  "libc",
+]
+
+[[package]]
+name = "openxr_scene"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "logger",
 ]
 
 [[package]]
@@ -6834,8 +6849,10 @@ dependencies = [
  "libloading",
  "logger",
  "minifb",
+ "monado",
  "openvr_bindings",
  "openxr",
+ "openxr_scene",
  "os",
  "pixels",
  "pollster 1.0.3",

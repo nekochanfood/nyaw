@@ -241,6 +241,8 @@ pub(crate) struct OpenXrBackend {
     quit: bool,
     /// 主セッションの通知（`MainSessionVisibilityChangedEXTX`）が届いた。主アプリが有ることを示す。
     main_seen: bool,
+    /// ランタイムのライブラリを読み込んでいるプロセス（実行中のゲームの候補）。
+    clients: openxr_scene::Clients,
     runtime_name: String,
     /// 両目に映る範囲（最初に目の位置が取得できたフレームで読み取る）。
     fov: Option<crate::Fov>,
@@ -483,6 +485,8 @@ impl OpenXrBackend {
             immutable_swapchains: false,
             quit: false,
             main_seen: false,
+            // ランタイムごとの判別は、ここに並べる（Monado 系は `monado`）。
+            clients: openxr_scene::Clients::watch(&[monado::open]),
             runtime_name,
             gpu,
             instance,
@@ -956,6 +960,10 @@ fn from_posef(p: xr::Posef) -> Pose {
 impl VrBackend for OpenXrBackend {
     fn fov(&self) -> Option<crate::Fov> {
         self.fov
+    }
+
+    fn scene_apps(&mut self) -> Vec<u32> {
+        self.clients.pids()
     }
 
     fn max_overlays(&self) -> Option<usize> {
