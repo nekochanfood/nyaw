@@ -149,9 +149,21 @@ unsafe extern "system" fn log(level: i32, message: *const c_char) {
 impl Phonon {
     /// Steam Audio を読み込み、既定の HRTF を作成する。`frame_size` は [`Self::apply`] に渡す 1 回分のサンプル数。
     pub(crate) fn load(sampling_rate: u32, frame_size: usize) -> Result<Self, String> {
-        let name = library_name();
+        Self::load_from(
+            std::path::Path::new(&library_name()),
+            sampling_rate,
+            frame_size,
+        )
+    }
+
+    /// `name` の Steam Audio を読み込む。テストが偽のライブラリを直接指定するために使う。
+    fn load_from(
+        name: &std::path::Path,
+        sampling_rate: u32,
+        frame_size: usize,
+    ) -> Result<Self, String> {
         // SAFETY: Steam Audio ライブラリの読み込みのみ（初期化時に副作用のある処理は実行されない）。
-        let lib = unsafe { Library::new(&name) }
+        let lib = unsafe { Library::new(name) }
             .map_err(|e| format!("{}: {e}", name.to_string_lossy()))?;
         // SAFETY: シンボルの型は phonon.h の宣言と一致する。
         unsafe {
@@ -292,5 +304,391 @@ impl Drop for Phonon {
             (self.hrtf_release)(&mut self.hrtf);
             (self.context_release)(&mut self.context);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    /// 偽の phonon。`ipl*` の 8 記号を実装し、受け取った設定と呼び出しを検証用の記号で読めるようにする。
+    /// variant は `-D` で切り替える（`FAKE_FAIL_CONTEXT` / `FAKE_FAIL_HRTF` / `FAKE_FAIL_BINAURAL` は
+    /// 失敗ステータス、`FAKE_OMIT_APPLY` は `iplBinauralEffectApply` を欠く）。
+    const FAKE: &str = r#"
+#include <stddef.h>
+#ifdef _WIN32
+#define EXPORT __declspec(dllexport)
+#else
+#define EXPORT __attribute__((visibility("default")))
+#endif
+
+typedef void *Handle;
+typedef void (*LogFn)(int, const char*);
+struct ContextSettings { unsigned int version; LogFn log_callback; void *allocate_callback; void *free_callback; int simd_level; int flags; };
+struct AudioSettings { int sampling_rate; int frame_size; };
+struct HrtfSettings { int kind; const char *sofa_file_name; const unsigned char *sofa_data; int sofa_data_size; float volume; int norm_type; };
+struct BinauralEffectSettings { Handle hrtf; };
+struct Vector3 { float x, y, z; };
+struct BinauralEffectParams { struct Vector3 direction; int interpolation; float spatial_blend; Handle hrtf; float *peak_delays; };
+struct AudioBuffer { int num_channels; int num_samples; float **data; };
+
+static int fake_context_obj;
+static int fake_hrtf_obj;
+static int fake_effect_objs[16];
+static int fake_effect_next;
+
+static unsigned int rec_version;
+static int rec_simd_level, rec_flags, rec_log_callback_set;
+static int rec_sampling_rate, rec_frame_size;
+static int rec_hrtf_kind, rec_sofa_file_null, rec_sofa_data_null, rec_sofa_size, rec_norm;
+static float rec_hrtf_volume;
+static int rec_context_matches, rec_binaural_hrtf_matches, rec_params_hrtf_matches;
+static int rec_interpolation, rec_peak_delays_null;
+static float rec_dir_x, rec_dir_y, rec_dir_z, rec_spatial_blend;
+static int rec_in_channels, rec_in_samples, rec_out_channels, rec_out_samples;
+static int count_context_create, count_context_release, count_hrtf_create, count_hrtf_release;
+static int count_binaural_create, count_binaural_reset, count_binaural_release, count_apply;
+static int release_seq[16];
+static int release_seq_len;
+
+static void release_common(Handle *handle, int code) {
+    if (handle && *handle) {
+        if (release_seq_len < 16) release_seq[release_seq_len++] = code;
+        *handle = NULL;
+    }
+}
+
+EXPORT int iplContextCreate(struct ContextSettings *settings, Handle *out) {
+    rec_version = settings->version;
+    rec_simd_level = settings->simd_level;
+    rec_flags = settings->flags;
+    rec_log_callback_set = settings->log_callback != NULL;
+    count_context_create++;
+#ifdef FAKE_FAIL_CONTEXT
+    return FAKE_FAIL_CONTEXT;
+#endif
+    *out = &fake_context_obj;
+    return 0;
+}
+EXPORT void iplContextRelease(Handle *handle) { count_context_release++; release_common(handle, 1); }
+EXPORT int iplHRTFCreate(Handle context, struct AudioSettings *audio, struct HrtfSettings *settings, Handle *out) {
+    rec_context_matches = context == &fake_context_obj;
+    rec_sampling_rate = audio->sampling_rate;
+    rec_frame_size = audio->frame_size;
+    rec_hrtf_kind = settings->kind;
+    rec_sofa_file_null = settings->sofa_file_name == NULL;
+    rec_sofa_data_null = settings->sofa_data == NULL;
+    rec_sofa_size = settings->sofa_data_size;
+    rec_hrtf_volume = settings->volume;
+    rec_norm = settings->norm_type;
+    count_hrtf_create++;
+#ifdef FAKE_FAIL_HRTF
+    return FAKE_FAIL_HRTF;
+#endif
+    *out = &fake_hrtf_obj;
+    return 0;
+}
+EXPORT void iplHRTFRelease(Handle *handle) { count_hrtf_release++; release_common(handle, 2); }
+EXPORT int iplBinauralEffectCreate(Handle context, struct AudioSettings *audio, struct BinauralEffectSettings *settings, Handle *out) {
+    (void)context;
+    rec_sampling_rate = audio->sampling_rate;
+    rec_frame_size = audio->frame_size;
+    rec_binaural_hrtf_matches = settings->hrtf == &fake_hrtf_obj;
+    count_binaural_create++;
+#ifdef FAKE_FAIL_BINAURAL
+    return FAKE_FAIL_BINAURAL;
+#endif
+    *out = &fake_effect_objs[fake_effect_next++ % 16];
+    return 0;
+}
+EXPORT void iplBinauralEffectReset(Handle effect) { (void)effect; count_binaural_reset++; }
+EXPORT void iplBinauralEffectRelease(Handle *handle) { count_binaural_release++; release_common(handle, 3); }
+#ifndef FAKE_OMIT_APPLY
+EXPORT int iplBinauralEffectApply(Handle effect, struct BinauralEffectParams *params, struct AudioBuffer *input, struct AudioBuffer *output) {
+    (void)effect;
+    rec_dir_x = params->direction.x;
+    rec_dir_y = params->direction.y;
+    rec_dir_z = params->direction.z;
+    rec_interpolation = params->interpolation;
+    rec_spatial_blend = params->spatial_blend;
+    rec_params_hrtf_matches = params->hrtf == &fake_hrtf_obj;
+    rec_peak_delays_null = params->peak_delays == NULL;
+    rec_in_channels = input->num_channels;
+    rec_in_samples = input->num_samples;
+    rec_out_channels = output->num_channels;
+    rec_out_samples = output->num_samples;
+    count_apply++;
+    for (int i = 0; i < input->num_samples; i++) {
+        float v = input->data[0][i];
+        output->data[0][i] = v;
+        if (output->num_channels > 1) output->data[1][i] = v;
+    }
+    return 0;
+}
+#endif
+
+EXPORT unsigned int fake_context_version(void) { return rec_version; }
+EXPORT int fake_simd_level(void) { return rec_simd_level; }
+EXPORT int fake_flags(void) { return rec_flags; }
+EXPORT int fake_log_callback_set(void) { return rec_log_callback_set; }
+EXPORT int fake_sampling_rate(void) { return rec_sampling_rate; }
+EXPORT int fake_frame_size(void) { return rec_frame_size; }
+EXPORT int fake_hrtf_kind(void) { return rec_hrtf_kind; }
+EXPORT int fake_sofa_file_null(void) { return rec_sofa_file_null; }
+EXPORT int fake_sofa_data_null(void) { return rec_sofa_data_null; }
+EXPORT int fake_sofa_size(void) { return rec_sofa_size; }
+EXPORT float fake_hrtf_volume(void) { return rec_hrtf_volume; }
+EXPORT int fake_hrtf_norm(void) { return rec_norm; }
+EXPORT int fake_context_matches(void) { return rec_context_matches; }
+EXPORT int fake_binaural_hrtf_matches(void) { return rec_binaural_hrtf_matches; }
+EXPORT int fake_params_hrtf_matches(void) { return rec_params_hrtf_matches; }
+EXPORT float fake_dir_x(void) { return rec_dir_x; }
+EXPORT float fake_dir_y(void) { return rec_dir_y; }
+EXPORT float fake_dir_z(void) { return rec_dir_z; }
+EXPORT int fake_interpolation(void) { return rec_interpolation; }
+EXPORT float fake_spatial_blend(void) { return rec_spatial_blend; }
+EXPORT int fake_peak_delays_null(void) { return rec_peak_delays_null; }
+EXPORT int fake_in_channels(void) { return rec_in_channels; }
+EXPORT int fake_in_samples(void) { return rec_in_samples; }
+EXPORT int fake_out_channels(void) { return rec_out_channels; }
+EXPORT int fake_out_samples(void) { return rec_out_samples; }
+EXPORT int fake_context_create_count(void) { return count_context_create; }
+EXPORT int fake_context_release_count(void) { return count_context_release; }
+EXPORT int fake_hrtf_create_count(void) { return count_hrtf_create; }
+EXPORT int fake_hrtf_release_count(void) { return count_hrtf_release; }
+EXPORT int fake_binaural_create_count(void) { return count_binaural_create; }
+EXPORT int fake_binaural_reset_count(void) { return count_binaural_reset; }
+EXPORT int fake_binaural_release_count(void) { return count_binaural_release; }
+EXPORT int fake_apply_count(void) { return count_apply; }
+EXPORT int fake_release_len(void) { return release_seq_len; }
+EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_seq_len) ? release_seq[index] : -1; }
+"#;
+
+    /// 検証専用の一時ディレクトリを排他的に作る。既存のディレクトリには書き込まない。
+    fn fresh_dir(variant: &str) -> PathBuf {
+        for attempt in 0..100u32 {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos())
+                .unwrap_or(0);
+            let dir = std::env::temp_dir().join(format!(
+                "nyaw-fake-phonon-{}-{variant}-{nanos}-{attempt}",
+                std::process::id()
+            ));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ =
+                            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+                    }
+                    return dir;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot create {dir:?}: {e}"),
+            }
+        }
+        panic!("cannot create a fresh directory for the fake phonon")
+    }
+
+    /// 偽の phonon をビルドして読み込む（`FAKE_PHONON_<VARIANT>` があればそれを使う）。
+    /// 返した `Library` は検証の間保持する。保持しないと `Phonon` の解放でライブラリが
+    /// アンロードされ、偽の側に記録された状態が読めなくなる。
+    fn fake_library(variant: &str, defines: &[&str]) -> (PathBuf, Library) {
+        let env_name = format!("FAKE_PHONON_{}", variant.to_uppercase());
+        let path = match std::env::var_os(&env_name) {
+            Some(path) => PathBuf::from(path),
+            None => {
+                let dir = fresh_dir(variant);
+                let source = dir.join("fake_phonon.c");
+                std::fs::write(&source, FAKE).unwrap();
+                let name = if cfg!(windows) {
+                    "phonon_fake.dll"
+                } else {
+                    "libphonon_fake.so"
+                };
+                let out = dir.join(name);
+                let compilers: &[&str] = if cfg!(windows) {
+                    &["gcc", "cc", "clang"]
+                } else {
+                    &["cc", "gcc", "clang"]
+                };
+                let mut built = None;
+                for compiler in compilers {
+                    let mut cmd = Command::new(compiler);
+                    cmd.arg("-shared");
+                    if !cfg!(windows) {
+                        cmd.arg("-fPIC");
+                    }
+                    for define in defines {
+                        cmd.arg(format!("-D{define}"));
+                    }
+                    cmd.arg("-o").arg(&out).arg(&source);
+                    match cmd.output() {
+                        Ok(output) if output.status.success() => {
+                            built = Some(out.clone());
+                            break;
+                        }
+                        Ok(output) => panic!(
+                            "{compiler} failed: {}",
+                            String::from_utf8_lossy(&output.stderr)
+                        ),
+                        Err(_) => continue,
+                    }
+                }
+                built.expect("no C compiler (cc/gcc/clang) found to build the fake phonon")
+            }
+        };
+        // SAFETY: 偽のライブラリであり、読み込み時の初期化は検証用の記録だけである。
+        let library = unsafe { Library::new(&path) }.expect("load the fake phonon");
+        (path, library)
+    }
+
+    /// 偽のライブラリにある検証専用の記号を呼ぶ。
+    fn fake_value<T>(library: &Library, name: &[u8]) -> T
+    where
+        T: Copy,
+    {
+        // SAFETY: 検証専用の記号は、名前と型がここで決めた形と一致する。
+        unsafe {
+            let symbol = library
+                .get::<unsafe extern "C" fn() -> T>(name)
+                .expect("fake symbol");
+            symbol()
+        }
+    }
+
+    fn count(library: &Library, name: &[u8]) -> i32 {
+        fake_value::<i32>(library, name)
+    }
+
+    /// 解放順序の記録を読む（1=コンテキスト、2=HRTF、3=エフェクト）。
+    fn release_at(library: &Library, index: i32) -> i32 {
+        // SAFETY: `fake_release_at` は決まった形で順序の記録を読む。
+        unsafe {
+            let symbol = library
+                .get::<unsafe extern "C" fn(i32) -> i32>(b"fake_release_at\0")
+                .expect("fake symbol");
+            symbol(index)
+        }
+    }
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
+    #[test]
+    #[ignore = "builds a fake phonon with a C compiler and exercises Phonon load/apply/release"]
+    fn fake_phonon_load_apply_release_and_failures() {
+        // 正常系: 設定の受け渡し、apply のバッファ配線、解放の順序。
+        let (path, fake) = fake_library("normal", &[]);
+        let phonon = Phonon::load_from(&path, 48_000, 256).expect("load the fake phonon");
+        assert_eq!(fake_value::<u32>(&fake, b"fake_context_version\0"), VERSION);
+        assert_eq!(count(&fake, b"fake_simd_level\0"), SIMD_AVX2);
+        assert_eq!(count(&fake, b"fake_flags\0"), 0);
+        assert_eq!(count(&fake, b"fake_log_callback_set\0"), 1);
+        assert_eq!(count(&fake, b"fake_sampling_rate\0"), 48_000);
+        assert_eq!(count(&fake, b"fake_frame_size\0"), 256);
+        assert_eq!(count(&fake, b"fake_context_matches\0"), 1);
+        assert_eq!(count(&fake, b"fake_hrtf_kind\0"), HRTF_DEFAULT);
+        assert_eq!(count(&fake, b"fake_sofa_file_null\0"), 1);
+        assert_eq!(count(&fake, b"fake_sofa_data_null\0"), 1);
+        assert_eq!(count(&fake, b"fake_sofa_size\0"), 0);
+        assert!(near(fake_value::<f32>(&fake, b"fake_hrtf_volume\0"), 1.0));
+        assert_eq!(count(&fake, b"fake_hrtf_norm\0"), HRTF_NORM_NONE);
+        assert_eq!(count(&fake, b"fake_context_create_count\0"), 1);
+        assert_eq!(count(&fake, b"fake_hrtf_create_count\0"), 1);
+        assert_eq!(count(&fake, b"fake_release_len\0"), 0);
+
+        let mut effect = phonon.binaural().expect("create a binaural effect");
+        assert_eq!(count(&fake, b"fake_binaural_create_count\0"), 1);
+        assert_eq!(count(&fake, b"fake_binaural_hrtf_matches\0"), 1);
+
+        let input: Vec<f32> = (0..256).map(|i| i as f32 * 0.001 - 0.1).collect();
+        let mut mono = input.clone();
+        let mut left = vec![0.0f32; 256];
+        let mut right = vec![0.0f32; 256];
+        phonon.apply(
+            &mut effect,
+            Vec3::new(0.5, -0.25, 2.0),
+            &mut mono,
+            &mut left,
+            &mut right,
+        );
+        assert!(near(fake_value::<f32>(&fake, b"fake_dir_x\0"), 0.5));
+        assert!(near(fake_value::<f32>(&fake, b"fake_dir_y\0"), -0.25));
+        assert!(near(fake_value::<f32>(&fake, b"fake_dir_z\0"), 2.0));
+        assert_eq!(count(&fake, b"fake_interpolation\0"), INTERPOLATION_NEAREST);
+        assert!(near(fake_value::<f32>(&fake, b"fake_spatial_blend\0"), 1.0));
+        assert_eq!(count(&fake, b"fake_params_hrtf_matches\0"), 1);
+        assert_eq!(count(&fake, b"fake_peak_delays_null\0"), 1);
+        assert_eq!(count(&fake, b"fake_in_channels\0"), 1);
+        assert_eq!(count(&fake, b"fake_in_samples\0"), 256);
+        assert_eq!(count(&fake, b"fake_out_channels\0"), 2);
+        assert_eq!(count(&fake, b"fake_out_samples\0"), 256);
+        assert_eq!(count(&fake, b"fake_apply_count\0"), 1);
+        // 偽の apply はモノラル入力を左右へそのまま写す。音響特性ではなくバッファの配線を確かめる。
+        assert_eq!(left, input);
+        assert_eq!(right, input);
+
+        phonon.reset(&mut effect);
+        assert_eq!(count(&fake, b"fake_binaural_reset_count\0"), 1);
+        phonon.release(effect);
+        assert_eq!(count(&fake, b"fake_binaural_release_count\0"), 1);
+        assert_eq!(count(&fake, b"fake_release_len\0"), 1);
+        assert_eq!(release_at(&fake, 0), 3);
+        drop(phonon);
+        assert_eq!(count(&fake, b"fake_hrtf_release_count\0"), 1);
+        assert_eq!(count(&fake, b"fake_context_release_count\0"), 1);
+        // 解放の順序: エフェクト、HRTF、コンテキスト。
+        assert_eq!(count(&fake, b"fake_release_len\0"), 3);
+        assert_eq!(release_at(&fake, 1), 2);
+        assert_eq!(release_at(&fake, 2), 1);
+
+        // コンテキスト作成の失敗: 後続は呼ばれず、解放もされない。
+        let (path, fake) = fake_library("fail_context", &["FAKE_FAIL_CONTEXT=7"]);
+        let err = match Phonon::load_from(&path, 48_000, 256) {
+            Ok(_) => panic!("context creation must fail"),
+            Err(e) => e,
+        };
+        assert!(err.contains("iplContextCreate failed: 7"), "{err}");
+        assert_eq!(count(&fake, b"fake_context_create_count\0"), 1);
+        assert_eq!(count(&fake, b"fake_hrtf_create_count\0"), 0);
+        assert_eq!(count(&fake, b"fake_context_release_count\0"), 0);
+
+        // HRTF 作成の失敗: コンテキストだけが解放される。
+        let (path, fake) = fake_library("fail_hrtf", &["FAKE_FAIL_HRTF=3"]);
+        let err = match Phonon::load_from(&path, 48_000, 256) {
+            Ok(_) => panic!("HRTF creation must fail"),
+            Err(e) => e,
+        };
+        assert!(err.contains("iplHRTFCreate failed: 3"), "{err}");
+        assert_eq!(count(&fake, b"fake_hrtf_create_count\0"), 1);
+        assert_eq!(count(&fake, b"fake_context_release_count\0"), 1);
+        assert_eq!(count(&fake, b"fake_hrtf_release_count\0"), 0);
+        assert_eq!(count(&fake, b"fake_release_len\0"), 1);
+        assert_eq!(release_at(&fake, 0), 1);
+
+        // エフェクト作成の失敗: 読み込みは成功し、エフェクトだけが作れない。
+        let (path, fake) = fake_library("fail_binaural", &["FAKE_FAIL_BINAURAL=5"]);
+        let phonon =
+            Phonon::load_from(&path, 48_000, 256).expect("load with a failing binaural create");
+        assert!(phonon.binaural().is_none());
+        assert_eq!(count(&fake, b"fake_binaural_create_count\0"), 1);
+        drop(phonon);
+        assert_eq!(count(&fake, b"fake_release_len\0"), 2);
+        assert_eq!(release_at(&fake, 0), 2);
+        assert_eq!(release_at(&fake, 1), 1);
+
+        // 記号の欠落: 読み込みエラーに欠けた記号名が含まれる。
+        let (path, _fake) = fake_library("omit_apply", &["FAKE_OMIT_APPLY=1"]);
+        let err = match Phonon::load_from(&path, 48_000, 256) {
+            Ok(_) => panic!("a missing symbol must fail"),
+            Err(e) => e,
+        };
+        assert!(err.contains("iplBinauralEffectApply"), "{err}");
     }
 }
