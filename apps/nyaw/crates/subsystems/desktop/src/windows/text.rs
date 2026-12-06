@@ -68,7 +68,16 @@ pub(crate) fn selected(source: &Source, press: [f32; 2], max_chars: usize) -> Se
             text_selection(&uia, max_chars, at)
         });
         let (text, area) = found.unwrap_or_default();
-        let item = text.is_none().then(|| item_at(&uia, at)).flatten();
+        let item = text
+            .is_none()
+            .then(|| {
+                // Firefox は、最初の問い合わせの後で要素を作る。
+                item_at(&uia, at).or_else(|| {
+                    thread::sleep(WARM_UP);
+                    item_at(&uia, at)
+                })
+            })
+            .flatten();
         Selection {
             item: item.is_some(),
             image: area.or(item).and_then(screen_image),
