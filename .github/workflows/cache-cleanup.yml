@@ -1,0 +1,37 @@
+name: Cache cleanup
+
+# 使われなくなった Actions のキャッシュ（新しい版があるもの、閉じた PR のもの）を毎日削除する。
+# 容量の超過分は課金されるため、保持期間（最後の利用から 7 日）を待たずに消す
+on:
+  schedule:
+    - cron: "11 19 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+
+permissions:
+  contents: read
+  actions: write
+  pull-requests: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 一覧を先に取り、開いている PR を後に取る（間に開いた PR のキャッシュを、閉じた PR のものと扱わない）
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" -q '.actions_caches[]' > "$RUNNER_TEMP/caches"
+          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" -q '.[].number' | paste -sd ' ')
+          bash .github/scripts/cache-stale.sh "$open" < "$RUNNER_TEMP/caches" | while read -r id; do
+            jq -r --argjson id "$id" 'select(.id == $id) | "delete \(.ref) \(.key)"' "$RUNNER_TEMP/caches"
+            # 上限による削除などで先に消えていても、残りを続ける
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || true
+          done

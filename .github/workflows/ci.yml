@@ -32,15 +32,15 @@ env:
   NYAW_SKIP_PHONON: "1"
 
 # Rust のバージョンは各ワークフローの dtolnay/rust-toolchain で固定する（prepare-release.yml と release.yml も同じ値にする）。
-# rust-cache のキーには Rust のバージョンが含まれ、キャッシュは main でしか保存しない。stable を指定すると、
-# 新しいリリースのたびに、main が保存し直すまで全ブランチでキャッシュが使えなくなる。
+# rust-cache のキーには Rust のバージョンが含まれる。stable を指定すると、
+# 新しいリリースのたびに、保存し直すまで全ブランチでキャッシュが使えなくなる。
 
 # sccache は以下の理由により使用しない:
 # 1. 外部依存の成果物は rust-cache（target ディレクトリ）で十分に保持される。
 # 2. Clippy は clippy-driver 経由で呼び出されるため sccache でキャッシュできない（multiple input files 制約）。
 # 3. Rust 1.100 以降のビルドレイアウトにおいて、依存クレートごとの -L 指定により Windows のコマンドライン長上限
 #    （32,767 文字）を超過する。Cargo は引数ファイル（@file）で回避するが、sccache が展開して os error 206 で異常終了する。
-# 4. ブランチ実行からも保存が行われ、GitHub Actions のキャッシュ容量上限（10GB）を圧迫する。
+# 4. コンパイル単位ごとに保存するため、GitHub Actions のキャッシュ容量（超過分は課金）を圧迫する。
 
 # cargo は .cargo/config.toml をカレントディレクトリから探すため、アプリのディレクトリで実行する
 defaults:
@@ -98,8 +98,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/nyaw
-          # キャッシュ保存は main に限定（ブランチごとに大容量キャッシュを保存すると容量上限で main のキャッシュが破棄されるため）
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # PR でも保存する（キーが完全一致した場合は保存されないため、依存を変える PR だけが保存する）。
+          # 閉じた PR と古い版のキャッシュは cache-cleanup.yml が削除する
+          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
       # --locked: Cargo.lock の更新漏れを失敗にする
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
@@ -128,7 +129,7 @@ jobs:
         with:
           workspaces: apps/nyaw
           prefix-key: v0-studio
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
       # coverage.yml と同じ版と検証
       - name: Install cargo-llvm-cov
         working-directory: ${{ runner.temp }}
@@ -171,8 +172,8 @@ jobs:
           workspaces: apps/nyaw
           # キャッシュキーのプレフィックス（不完全なビルド成果物とのキー衝突を防止）
           prefix-key: v1-rust
-          # 途中キャンセルやテスト失敗時の不完全な target 保存を防ぐため、正常終了した main のみキャッシュを保存
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # 途中キャンセルやテスト失敗時の不完全な target は保存しない（rust-cache は成功したジョブだけ保存する）
+          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
       # gpui（vendor/gpui）は毎回コンパイルし直すため、最適化せずにビルドの時間を減らす（テストの実行の時間は変わらない）。
       # 手元のビルドは変えないよう、ここで設定を足す。rust-cache のキーを変えないよう、キャッシュの復元の後に置く
       - run: |
