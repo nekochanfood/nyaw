@@ -91,7 +91,7 @@ impl Overlay {
                     })
                 }
                 // 運んでいるものの表示は面に付かず、コントローラに従う（[`Overlay::update_hand`]）。カーソルは隠す。
-                (Pointer::Drag, _) if carry.is_some() => carry.map(|(width, (hand, pose))| {
+                (Pointer::Drag, _) if carry.is_some() => carry.map(|((width, _), (hand, pose))| {
                     let ray = Ray {
                         hand,
                         aim: hand,

@@ -405,9 +405,9 @@ struct HandState {
     before: (Vec2, Option<Pose>),
     /// ドラッグ表示の幅（m）。ドラッグ中のみ有効。
     drag: Option<f32>,
-    /// 運んでいるものの表示の幅（m。[`Overlay::set_carry`]）。ドラッグ表示と違って面に付かず、コントローラに従い、
+    /// 運んでいるものの表示の幅と、コントローラからの距離（m。[`Overlay::set_carry`]）。ドラッグ表示と違って面に付かず、コントローラに従い、
     /// カーソルとツールチップは隠す。
-    carry: Option<f32>,
+    carry: Option<(f32, f32)>,
     /// 運んでいるものの表示の位置。コントローラの姿勢と、表示の姿勢（[`Overlay::update_hand`] が毎 tick なめらかに進める）。
     drag_pose: Option<(Pose, Pose)>,
     /// グラブ中のトリガーリサイズ時における前 tick の手の位置。

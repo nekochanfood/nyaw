@@ -1,5 +1,6 @@
 mod forward;
 
+pub(crate) use forward::CarryHold;
 pub use forward::{DropTarget, Forwarding};
 
 use super::*;
