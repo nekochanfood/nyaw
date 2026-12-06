@@ -301,7 +301,7 @@ impl Overlay {
             let on = hit.map(|h| h.0);
             for &i in &self.present {
                 let q = &self.panels[i];
-                let inside = on.is_some_and(|x| x == i || ancestors(&self.panels, x).contains(&i));
+                let inside = on.is_some_and(|x| depends_on(&self.panels, x, i));
                 if !q.closed && !q.hidden && !inside && q.parent.is_some_and(|p| p.dismiss) {
                     self.dismissed.push(i);
                     st.swallow = true;

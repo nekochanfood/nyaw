@@ -47,6 +47,7 @@ impl Overlay {
             grab_anchor: None,
             closed: false,
             hidden: false,
+            hidden_self: false,
             pointer: None,
             animated: true,
             still: self.reduced_motion,
@@ -349,7 +350,10 @@ impl Overlay {
     /// 合わせて配置する。現在の `size` を頭から 1m 先でのサイズとし、距離に比例して拡大する（ツールチップと同様）。
     /// 自分自身・クローズ済みパネルは持ち主に指定不可（何もしない）。
     pub fn set_nav_bar(&mut self, _vr: &mut dyn VrBackend, id: PanelId, owner: PanelId) {
-        if owner == id || self.panels[owner].closed {
+        if self.panels.get(id).is_none_or(|p| p.closed)
+            || self.panels.get(owner).is_none_or(|p| p.closed)
+            || depends_on(&self.panels, owner, id)
+        {
             return;
         }
         let p = &mut self.panels[id];
@@ -595,11 +599,23 @@ impl Overlay {
 
     /// パネルを隠す・出し直す。閉じずにフェードアウトし（ビュー・配信・音はそのまま）、出し直すとフェードインする。
     /// 隠している間は入力・暗転の対象外。子（固定した画面・ダイアログ）も一緒に隠れ、ナビゲーションバーは持ち主を写す。
+    /// 子自身の非表示要求は親と別に保持し、親が表示されても子の要求が残っていれば隠れたままにする。
     pub fn set_hidden(&mut self, vr: &mut dyn VrBackend, id: PanelId, hidden: bool) {
-        let p = &mut self.panels[id];
+        let Some(p) = self.panels.get_mut(id).filter(|p| !p.closed) else {
+            return;
+        };
+        p.hidden_self = hidden;
+        self.refresh_hidden(vr, id);
+    }
+
+    /// 自身と親の非表示要求から実際の表示状態を更新する。
+    pub(crate) fn refresh_hidden(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
+        let p = &self.panels[id];
+        let hidden = p.hidden_self || p.parent.is_some_and(|q| self.panels[q.panel].hidden);
         if p.closed || p.hidden == hidden {
             return;
         }
+        let p = &mut self.panels[id];
         p.hidden = hidden;
         if hidden {
             self.retreat(id);
@@ -614,7 +630,7 @@ impl Overlay {
             .filter(|&c| self.panels[c].parent.is_some_and(|q| q.panel == id))
             .collect();
         for c in kids {
-            self.set_hidden(vr, c, hidden);
+            self.refresh_hidden(vr, c);
         }
         let p = &mut self.panels[id];
         let to = if hidden { 0.0 } else { 1.0 };

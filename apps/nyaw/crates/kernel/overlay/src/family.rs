@@ -17,10 +17,12 @@ impl Overlay {
     /// `id` を `parent` の子にする（`None` で独立）。現在位置を保持し以降は親に追従する。取り付けは解除される。
     /// 自分自身・子孫・閉じたパネルは親に指定不可（何もしない）。
     pub fn set_parent(&mut self, vr: &mut dyn VrBackend, id: PanelId, parent: Option<Parent>) {
+        if self.panels.get(id).is_none_or(|p| p.closed) {
+            return;
+        }
         if let Some(p) = parent
-            && (p.panel == id
-                || self.panels[p.panel].closed
-                || ancestors(&self.panels, p.panel).contains(&id))
+            && (self.panels.get(p.panel).is_none_or(|q| q.closed)
+                || depends_on(&self.panels, p.panel, id))
         {
             return;
         }
@@ -71,6 +73,7 @@ impl Overlay {
         if let Some(space) = space {
             self.set_space(vr, id, space, motion);
         }
+        self.refresh_hidden(vr, id);
         // 付けたばかりの子は、ほかの兄弟より手前に出す。
         layers::raise(&mut self.panels, &mut self.raises, id);
         if portal {
@@ -439,6 +442,26 @@ pub(crate) fn ancestors(panels: &[Panel], id: PanelId) -> Vec<PanelId> {
         cur = p.panel;
     }
     v
+}
+
+/// 親とナビバーの持ち主を両方たどり、`id` が `target` 自身かその従属物か調べる。
+pub(crate) fn depends_on(panels: &[Panel], id: PanelId, target: PanelId) -> bool {
+    let mut pending = vec![id];
+    let mut seen = Vec::new();
+    while let Some(id) = pending.pop() {
+        if id == target {
+            return true;
+        }
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        if let Some(panel) = panels.get(id) {
+            pending.extend(panel.parent.map(|p| p.panel));
+            pending.extend(panel.nav_bar_of);
+        }
+    }
+    false
 }
 
 /// `id` を掴んだとき一緒に動く親たち（`carry` でつながっている間）。

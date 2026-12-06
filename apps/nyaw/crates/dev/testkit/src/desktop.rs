@@ -99,7 +99,11 @@ impl<'a, V: Render> DesktopKit<'a, V> {
     }
 
     fn add_spec(&mut self, spec: PanelSpec) {
+        if !spec.can_open(&self.kernel) {
+            return;
+        }
         let id = self.windows.len();
+        self.cx.cx.update(|cx| panels::prepare_panel(id, cx));
         let pose = spec.pose_for(&self.kernel, id);
         let parent = spec.parent();
         let bar = self.cx.update(|_, cx| spec.nav_bar_spec(id, cx));
