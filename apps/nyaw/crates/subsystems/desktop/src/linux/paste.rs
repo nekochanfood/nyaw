@@ -6,6 +6,7 @@
 //! - **Wayland**（`wl-clipboard-rs`。data-control が要る）: 元の中身を、形式ごと（HTML つきの文字、画像、空を含む）に保存して、
 //!   同じ形式で戻す。
 //! - **X11**（`arboard`）: 元の中身が文字なら、文字を戻す。文字でなければ、空として扱う（画像などは戻せない）。
+//!   Wayland でも、data-control が無い環境（GNOME）ではこちらを使い、Xwayland のウィンドウへ貼り付ける。
 
 use std::{collections::HashSet, io::Read, sync::Mutex, thread, time::Duration};
 
@@ -31,20 +32,34 @@ pub(super) fn paste(text: &str, send: impl FnOnce() -> std::io::Result<bool>) ->
     // いずれの入力経路も、保存から復元までを一つの操作として扱う。
     static LOAN: Mutex<()> = Mutex::new(());
     let _loan = LOAN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if wayland() {
+    if wayland() && wayland_clipboard()? {
         let saved = save()?;
         let result = wayland_set(text).and_then(|()| send_and_wait(send));
-        restore(saved);
+        // 借りている間に別のアプリがコピーしていたら、その中身を残す。
+        if still_owning_wayland() {
+            restore(saved);
+        } else {
+            logger::warn!(
+                "the clipboard changed while borrowing the text; keeping the new content"
+            );
+        }
         result
     } else {
-        let mut clipboard = Clipboard::new().map_err(|e| Error(format!("clipboard: {e}")))?;
-        let previous = clipboard.get_text().ok();
-        clipboard
-            .set()
-            .exclude_from_history()
-            .text(text)
-            .map_err(|e| Error(format!("clipboard: {e}")))?;
-        let result = send_and_wait(send);
+        paste_x11(text, send)
+    }
+}
+
+fn paste_x11(text: &str, send: impl FnOnce() -> std::io::Result<bool>) -> Result<(), Error> {
+    let mut clipboard = Clipboard::new().map_err(|e| Error(format!("clipboard: {e}")))?;
+    let previous = clipboard.get_text().ok();
+    clipboard
+        .set()
+        .exclude_from_history()
+        .text(text)
+        .map_err(|e| Error(format!("clipboard: {e}")))?;
+    let result = send_and_wait(send);
+    // 借りている間に別のアプリがコピーしていたら、その中身を残す。
+    if still_ours(clipboard.get_text().ok().as_deref(), text) {
         let restored = match previous {
             Some(previous) => clipboard.set().exclude_from_history().text(previous),
             None => clipboard.clear(),
@@ -52,7 +67,60 @@ pub(super) fn paste(text: &str, send: impl FnOnce() -> std::io::Result<bool>) ->
         if let Err(error) = restored {
             logger::warn!("cannot restore the clipboard", error = error);
         }
-        result
+    } else {
+        logger::warn!("the clipboard changed while borrowing the text; keeping the new content");
+    }
+    result
+}
+
+/// 今の Wayland のクリップボードが借りたときのものか (履歴に残さない指定の形式があるか)。
+fn still_owning_wayland() -> bool {
+    matches!(
+        paste::get_mime_types(ClipboardType::Regular, Seat::Unspecified),
+        Ok(mimes) if mimes.contains(HINT_MIME)
+    )
+}
+
+/// 今の文字が借りた文字か。
+fn still_ours(current: Option<&str>, borrowed: &str) -> bool {
+    current == Some(borrowed)
+}
+
+/// Wayland のクリップボードを借りられるか（data-control があるか）。結果は一度だけ覚える。
+/// 確認が通信エラーで失敗したときは覚えずにエラーを返し、次回に調べ直す。
+/// 無い環境（GNOME）では Wayland のクリップボードは借りられず、X11 側（Xwayland）を使う。
+/// 確認画面を出す portal と違い、借りるだけなので利用者の操作は要らない。
+pub(super) fn wayland_clipboard() -> Result<bool, Error> {
+    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if let Some(available) = AVAILABLE.get() {
+        return Ok(*available);
+    }
+    let available = clipboard_available(paste::get_mime_types(
+        ClipboardType::Regular,
+        Seat::Unspecified,
+    ))
+    .map_err(clipboard_error)?;
+    let _ = AVAILABLE.set(available);
+    Ok(available)
+}
+
+/// 貼り付けのキーを portal で送る環境か。Wayland だが data-control が無い環境（GNOME）に限る。
+/// X11 の環境では従来どおり XTest で送る。確認に失敗したときはそのエラーを返し、
+/// 経路を選ぶ前に貼り付けを中止する (確認のやり直しで経路が入れ替わらないように)。
+pub(super) fn portal_keys() -> Result<bool, Error> {
+    Ok(wayland() && !wayland_clipboard()?)
+}
+
+fn clipboard_available(
+    result: Result<HashSet<String>, paste::Error>,
+) -> Result<bool, paste::Error> {
+    match result {
+        Ok(_) => Ok(true),
+        Err(paste::Error::ClipboardEmpty | paste::Error::NoMimeType | paste::Error::NoSeats) => {
+            Ok(true)
+        }
+        Err(paste::Error::MissingProtocol { .. }) => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
@@ -145,5 +213,38 @@ fn restore(saved: Saved) {
     options.clipboard(copy::ClipboardType::Regular);
     if let Err(error) = options.copy_multi(sources(contents)) {
         logger::warn!("cannot restore the clipboard", error = error);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// data-control が無いときだけ、Wayland のクリップボードを使えないと判定する。
+    /// それ以外の確認エラーは、使えるかどうかを決めずにエラーとして返す。
+    #[test]
+    fn only_a_missing_data_control_protocol_is_unavailable() {
+        let missing = Err(paste::Error::MissingProtocol {
+            name: "ext_data_control_manager_v1",
+            version: 1,
+        });
+        assert!(!clipboard_available(missing).unwrap());
+        assert!(clipboard_available(Err(paste::Error::ClipboardEmpty)).unwrap());
+        assert!(clipboard_available(Err(paste::Error::NoMimeType)).unwrap());
+        assert!(clipboard_available(Ok(HashSet::new())).unwrap());
+        assert!(
+            clipboard_available(Err(paste::Error::SocketOpenError(std::io::Error::other(
+                "x"
+            ))))
+            .is_err()
+        );
+    }
+
+    /// 借りている間に中身が変わっていたら、元へは戻さない。
+    #[test]
+    fn only_our_text_is_restored_over() {
+        assert!(still_ours(Some("ab語"), "ab語"));
+        assert!(!still_ours(Some("other"), "ab語"));
+        assert!(!still_ours(None, "ab語"));
     }
 }

@@ -62,7 +62,7 @@ pub(crate) fn drag_image() -> Option<Icon> {
 }
 
 use super::xdnd::{TEXT, URI_LIST};
-use super::{kwin, sway, wlr_drag};
+use super::{hyprland, kwin, sway, wlr_drag};
 
 /// 中身を持つ形式の名前（ブラウザーが、ドラッグした画像などに付ける）。
 fn file_name(mime: &str) -> Option<&str> {
@@ -336,8 +336,9 @@ pub(crate) fn drop_uris(pid: u32, uris: &[String]) -> Result<(), Error> {
     super::xdnd::drop_data(&conn, root, window, None, &[URI_LIST], &uri_list(uris))
 }
 
-/// XTest の送信先。文字を割り当てたキーはアプリが後から読むので、入力した後も割り当てを残す。
-static KEYBOARD: Mutex<Option<X11>> = Mutex::new(None);
+/// 文字入力を直列化する排他制御。フォーカスの移動とクリップボードの借用が要求同士で重ならないようにする。
+/// 中身の `X11` は XTest の送信先。文字を割り当てたキーはアプリが後から読むので、入力した後も割り当てを残す。
+static TYPE_LOCK: Mutex<Option<X11>> = Mutex::new(None);
 
 /// 左 Shift の evdev のキー番号。
 const SHIFT: u16 = 42;
@@ -352,15 +353,19 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
             let window = window_of(&conn, root, pid)?;
             Ok(window.map(|window| (conn, root, window)))
         });
+    // フォーカスの移動から貼り付けと復元の終わりまで、ほかの要求と重ねない。
+    let mut typing = TYPE_LOCK.lock().unwrap();
     // Wayland では、コンポジタのフォーカスも移す（Xwayland は、コンポジタのフォーカスが無いウィンドウに入力を渡さない）。
     let sway = sway::window_center(pid).is_some() && sway::focus(pid);
-    let moved = sway || kwin::focus(pid);
+    let hyprland = hyprland::window_center(pid).is_some() && hyprland::focus(pid);
+    let compositor = sway || hyprland;
+    let moved = compositor || kwin::focus(pid);
     if moved {
         thread::sleep(Duration::from_millis(100));
     }
     let Ok(Some((conn, root, window))) = x11 else {
         // Wayland のウィンドウは、仮想キーボードで `Ctrl+V` を送って貼り付ける。
-        if !sway {
+        if !compositor {
             return Err(Error("cannot find the game window".into()));
         }
         return super::paste::paste(text, || {
@@ -368,11 +373,10 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
         });
     };
     activate(&conn, root, window)?;
-    let mut keyboard = KEYBOARD.lock().unwrap();
-    if keyboard.is_none() {
-        *keyboard = Some(X11::new().map_err(Error)?);
+    if typing.is_none() {
+        *typing = Some(X11::new().map_err(Error)?);
     }
-    let Some(keyboard) = keyboard.as_mut() else {
+    let Some(keyboard) = typing.as_mut() else {
         return Ok(());
     };
     // Xwayland は、フォーカスが移った後の最初の入力を落とす。害の無いキーを先に打つ。
@@ -390,7 +394,36 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     if !focused(&conn, root, window)? {
         return Err(Error("the game window lost the focus".into()));
     }
-    super::paste::paste(text, || keyboard.chord(CONTROL_L, u32::from('v'), KEY_HOLD))
+    // data-control が無い Wayland の環境（GNOME）では、XTest のキーが Xwayland のウィンドウに届かない。
+    // クリップボードも X11 側を借り（paste.rs）、`Ctrl+V` は portal の仮想キーボードで送る。
+    if !super::paste::portal_keys()? {
+        super::paste::paste(text, || keyboard.chord(CONTROL_L, u32::from('v'), KEY_HOLD))
+    } else {
+        // クリップボードを借りる前に、portal の許可を確認する (確認画面が出る間はまだ借りない)。
+        // セッションとキーコードは貼り付けの間保持する (閉じると許可の確認からやり直しになる)。
+        let (portal, codes) =
+            super::portal::prepare_keys().map_err(|e| Error(format!("portal: {e}")))?;
+        // portal のキーは Wayland のフォーカス先へ届く。X のフォーカスが合っても、
+        // コンポジタ側で前面になる前に送ると別のアプリに入力してしまうため、状態が付くのを待つ。
+        let since = Instant::now();
+        while !wm_focused(&conn, window)? {
+            if since.elapsed() > FOREGROUND_WAIT {
+                return Err(Error("the game window did not get the focus".into()));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        super::paste::paste(text, || -> std::io::Result<bool> {
+            // 借りている間にフォーカスが移っていたら、送らない。
+            let on_x =
+                focused(&conn, root, window).map_err(|e| std::io::Error::other(e.to_string()))?;
+            let on_wm =
+                wm_focused(&conn, window).map_err(|e| std::io::Error::other(e.to_string()))?;
+            if !on_x || !on_wm {
+                return Err(std::io::Error::other("the game window lost the focus"));
+            }
+            portal.ctrl_v_with(codes, KEY_HOLD)
+        })
+    }
 }
 
 fn atom(conn: &RustConnection, name: &str) -> Result<u32, Error> {
@@ -468,6 +501,17 @@ fn activate(conn: &RustConnection, root: Window, window: Window) -> Result<(), E
         thread::sleep(Duration::from_millis(10));
     }
     Ok(())
+}
+
+/// `window` の `_NET_WM_STATE` に `FOCUSED` が付いているか（コンポジタ側で前面か）。
+fn wm_focused(conn: &RustConnection, window: Window) -> Result<bool, Error> {
+    let state = atom(conn, "_NET_WM_STATE")?;
+    let focused = atom(conn, "_NET_WM_STATE_FOCUSED")?;
+    Ok(conn
+        .get_property(false, window, state, AtomEnum::ATOM, 0, 16)?
+        .reply()?
+        .value32()
+        .is_some_and(|atoms| atoms.into_iter().any(|atom| atom == focused)))
 }
 
 /// `window` が入力を受ける状態か。
@@ -570,6 +614,73 @@ x"
         );
         // ファイルのアドレスは、リンクではない。
         assert_eq!(drag("", "file:///tmp/a.png"), None);
+    }
+
+    /// 実機のセッションで、ゲームのウィンドウへ文字が貼り付けられるかを確かめる。
+    /// `NYAW_TEXT_TARGET=x11|wayland` で受け手の種類を選び、`tests/linux_drag.sh gnome|hyprland`
+    /// から実行する。GNOME では X11 の受け手だけを確かめる（Wayland の受け手への送信は未対応）。
+    #[test]
+    #[ignore = "manual: needs a real GNOME or Hyprland session"]
+    fn manual_text_forward_to_a_game_window() {
+        use std::{process::Command, time::Instant};
+
+        let target = std::env::var("NYAW_TEXT_TARGET").unwrap_or_else(|_| "x11".to_owned());
+        let backend = if target == "wayland" {
+            "wayland"
+        } else {
+            "x11"
+        };
+        // 受け手のログは、自分だけが入れるディレクトリに置く (共有 /tmp でのすり替えを防ぐ)。
+        let dir = std::env::temp_dir().join(format!(
+            "nyaw-text-forward-{backend}-{}",
+            std::process::id()
+        ));
+        {
+            use std::os::unix::{fs::DirBuilderExt, fs::MetadataExt};
+            match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let uid = std::fs::metadata(&dir).unwrap().uid();
+                    assert_eq!(
+                        uid,
+                        unsafe { libc::geteuid() },
+                        "the test directory is owned by another user: {}",
+                        dir.display()
+                    );
+                }
+                Err(e) => panic!("cannot create {}: {e}", dir.display()),
+            }
+        }
+        let log = dir.join("game.log");
+        let mut game = Command::new("python3")
+            .env("GDK_BACKEND", backend)
+            .args(["app.py", "target", "nyaw-game", "100", "100"])
+            .arg(&log)
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/linux_drag"))
+            .spawn()
+            .expect("the receiver app");
+        let pid = game.id();
+        let read = |log: &std::path::Path| std::fs::read_to_string(log).unwrap_or_default();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !read(&log).contains("ready") && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let typed = type_text(pid, "ab語").and_then(|()| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let text = read(&log);
+                if text.lines().next_back() == Some("text ab語") || text.contains("\ntext ab語") {
+                    return Ok(());
+                }
+                if Instant::now() >= deadline {
+                    return Err(Error(format!("the game log is: {text}")));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let _ = game.kill();
+        let _ = game.wait();
+        typed.expect("the text to be pasted into the game window");
     }
 
     #[test]
