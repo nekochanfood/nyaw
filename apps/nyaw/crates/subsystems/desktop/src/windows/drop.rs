@@ -119,9 +119,8 @@ impl Drop for Catcher {
     fn drop(&mut self) {
         // SAFETY: 自分で起こしたスレッドのメッセージループを終える。
         let _ = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        // OLE の呼び出しが止まっていても配信ワーカーは待たない。スレッドは戻り次第 WM_QUIT を処理する。
+        let _ = self.thread.take();
     }
 }
 
@@ -155,10 +154,14 @@ fn serve(
         // 作成時に WS_VISIBLE を付けると前面を奪うことがあり、ドラッグが取り消される。
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
         SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags)?;
-        let _ = ready.send((GetCurrentThreadId(), window.0 as usize));
-        let mut message = MSG::default();
-        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
-            DispatchMessageW(&message);
+        if ready
+            .send((GetCurrentThreadId(), window.0 as usize))
+            .is_ok()
+        {
+            let mut message = MSG::default();
+            while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+                DispatchMessageW(&message);
+            }
         }
         let _ = RevokeDragDrop(window);
         let _ = DestroyWindow(window);

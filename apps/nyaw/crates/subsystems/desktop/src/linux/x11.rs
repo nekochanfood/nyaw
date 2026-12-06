@@ -29,7 +29,7 @@ use super::{
     Button, Cursor, Error, Frame, ImportFormats, Inject, PixelFormat, Pointer, Session, Shm,
     Source, Touch, Wake,
 };
-use crate::SourceKind;
+use crate::{SourceKind, TouchPhase};
 
 impl From<x11rb::errors::ConnectError> for Error {
     fn from(e: x11rb::errors::ConnectError) -> Self {
@@ -466,9 +466,21 @@ impl Session for Capture {
     // ポインタは 1 つなので、移動先の画面の座標へ動かせば、ドラッグ＆ドロップは X サーバーとアプリがそのまま行う。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
         if onto.kind != SourceKind::Screen {
+            if touch.phase == TouchPhase::Up {
+                return self.touch(Touch {
+                    phase: TouchPhase::Cancel,
+                    ..touch
+                });
+            }
             return Ok(());
         }
         let Some(monitor) = monitor_of(&self.conn, self.root, onto)? else {
+            if touch.phase == TouchPhase::Up {
+                return self.touch(Touch {
+                    phase: TouchPhase::Cancel,
+                    ..touch
+                });
+            }
             return Ok(());
         };
         let mut pointer = std::mem::take(&mut self.pointer);
@@ -490,23 +502,33 @@ impl Session for Capture {
             }
             return Ok(());
         }
-        let center = match super::text::window_of(&self.conn, self.root, pid)? {
-            Some(window) => {
-                let above = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
-                self.conn.configure_window(window, &above)?;
-                let size = self.conn.get_geometry(window)?.reply()?;
-                let at = self
-                    .conn
-                    .translate_coordinates(
-                        window,
-                        self.root,
-                        size.width as i16 / 2,
-                        size.height as i16 / 2,
-                    )?
-                    .reply()?;
-                Some((at.dst_x, at.dst_y))
+        let center = (|| -> Result<Option<(i16, i16)>, Error> {
+            let Some(window) = super::text::window_of(&self.conn, self.root, pid)? else {
+                return Ok(None);
+            };
+            let above = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
+            self.conn.configure_window(window, &above)?;
+            let size = self.conn.get_geometry(window)?.reply()?;
+            let at = self
+                .conn
+                .translate_coordinates(
+                    window,
+                    self.root,
+                    size.width as i16 / 2,
+                    size.height as i16 / 2,
+                )?
+                .reply()?;
+            Ok(Some((at.dst_x, at.dst_y)))
+        })();
+        let center = match center {
+            Ok(center) => center,
+            Err(error) => {
+                logger::warn!("cannot find the game window", pid = pid, error = error);
+                return self.touch(Touch {
+                    phase: TouchPhase::Cancel,
+                    ..touch
+                });
             }
-            None => None,
         };
         let Some((x, y)) = center else {
             // 落とす先が無ければ、押した位置で離す（ほかのウィンドウに落とさない）。

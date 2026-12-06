@@ -1186,8 +1186,6 @@ fn an_app_window_is_streamed_and_operated() {
     assert!(app.events().iter().any(|e| e == "popup done"));
 
     // 閉じる: ウィンドウを閉じると配信が終わり、一覧から消える。
-    drag::between_windows(&display);
-
     drop(app);
     wait("the stream to close", Duration::from_secs(5), || {
         let update = stream.poll()?;
@@ -1202,4 +1200,5 @@ fn an_app_window_is_streamed_and_operated() {
     wait("the focus to leave", Duration::from_secs(5), || {
         (keyboard.settings().foreground != id).then_some(())
     });
+    drag::between_windows(&display);
 }
