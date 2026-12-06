@@ -43,6 +43,7 @@
 - **変更の判定**: `changes.yml`が変更されたファイルから対象を判定し、`ci.yml`（アプリ）と `web.yml`（ウェブサイト。Cargo の依存は取得しない）は関係するジョブだけを実行する。対象外のジョブは「スキップ」になる。検査するのは、ドラフトでない PR の更新と `main` への push で、作業ブランチへの push では実行しない。Markdown は文書として判定から除く。ただし、ビルドが読む `vendor/` と `data/` の中は対象にする。判定の規則は `.github/scripts/changes.sh` にあり、変えたら `bash .github/scripts/changes.test.sh` で確かめる。パッケージやそれが読むファイルを増やしたら、規則にも足す（足し忘れると検査されない）。
 - **ワークフローとスクリプトの検査**: `lint.yml` は、`.github/` かシェルスクリプトの変更で、actionlint、shellcheck、`.github/scripts/*.test.sh` を実行する。actionlint が誤りでないものを指摘する場合は、`.github/actionlint.yaml` に理由を添えて除外する。
 - **依存の監査**: `deny.yml` が cargo-deny で、依存の脆弱性、ライセンス、取得元を検査する（設定は `apps/nyaw/deny.toml`）。依存を変える PR と `main` への push に加え、公表される脆弱性は変化するため毎週実行する。指摘を除外する場合は、理由を設定に記載する。cargo と GitHub Actions の更新の PR は Dependabot（`.github/dependabot.yml`）が毎週作成する。npm の依存は、pnpm が cargo の依存も解決する構成のため対象にできず、手で更新する。
+- **キャッシュ**: `ci.yml` のビルドキャッシュは、`main` に加えて、依存を変える PR でも保存する（ほかのワークフローは `main` だけ）。`cache-cleanup.yml` が毎日、新しい版があるキャッシュと閉じた PR のキャッシュを削除する。10GB を超える分は課金されるため、リポジトリの上限は予算に合わせて 65GB にしている（リポジトリの設定）。
 - **カバレッジ**: アプリは `coverage.yml` が毎日の定期実行で計測し、ウェブサイトは `web.yml` の単体テストが計測する。どちらも実行の概要に結果を載せる。下限は設けない。アプリの集計は、検証用の画面の `testing` と、テストの支援コードの `testkit`、`scenarios` を対象にしない。
 - **CodeQL**: Rust の解析は時間がかかるため、`main` への push と定期実行で行い、PR では行わない。
 - **`main` への push による `release.yml`**: `apps/nyaw/`・`assets/`・`release.yml` の変更だけで実行する。Markdown の扱いは変更の判定と同じで、規則は `release.yml` の `paths` にも書く。
