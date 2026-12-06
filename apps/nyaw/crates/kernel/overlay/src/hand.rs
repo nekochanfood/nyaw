@@ -18,6 +18,8 @@ const SCALE_RATE: f32 = 3.0;
 const RESIZE_STEP: f32 = 0.01;
 /// パネルの幅の範囲（m。等倍の空間の値。手の空間では縮尺を掛ける）。
 pub(crate) const SCALE_MIN: f32 = 0.05;
+/// ドラッグ表示を、コントローラの前に置く距離（m）。
+pub(crate) const DRAG_DISTANCE: f32 = 0.4;
 const SCALE_MAX: f32 = 10.0;
 
 impl Overlay {
@@ -44,6 +46,18 @@ impl Overlay {
                 q.slerp(c.aim.orientation, 1.0 - s)
             }),
         );
+        // 運んでいるものの表示は、掴んだパネルと同じく、コントローラの少し前に置いて頭を向け、なめらかに追う。
+        st.drag_pose = st.carry.map(|_| {
+            let at = aim.transform_point(Vec3::NEG_Z * DRAG_DISTANCE);
+            let target = Pose::new(
+                at,
+                facing(at, frame.hmd.position, frame.hmd.panel_up()).unwrap_or(aim.orientation),
+            );
+            let pose = st
+                .drag_pose
+                .map_or(target, |(_, now)| approach(now, target, self.dt));
+            (c.aim, pose)
+        });
         let grab_started = c.grab && !st.grab_held;
         let press = c.select && !st.pressed;
         st.pressed = c.select;

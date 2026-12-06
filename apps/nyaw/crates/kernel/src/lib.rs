@@ -305,8 +305,9 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     /// パネルごとの LOD（[`Self::panel_lod`]）。tick ごとに前の値から決める。
     lods: Vec<u8>,
     desktop_panels: std::collections::HashMap<PanelId, desktop_panels::DesktopPanel>,
-    /// 文字のドラッグの表示を出している手（`desktop_panels::forward`）。
-    forward_shown: [bool; 2],
+    /// 文字のドラッグの表示を出している手の、表示の幅（m）と、表示をやめた時刻（`desktop_panels::forward`）。やめた後も、
+    /// フェードアウトのあいだは幅を保つ。
+    forward_shown: [Option<(f32, Option<std::time::Instant>)>; 2],
     /// 音声出力。テスト用のカーネルはデバイスを開かず（`audio::Engine::offline`）、テストが `render` で駆動する。
     pub audio: audio::Engine,
     /// 音声を再生・設定したパネルのスピーカー。
@@ -498,7 +499,7 @@ impl<B: VrBackend> Kernel<B> {
             frame: 0,
             lods: Vec::new(),
             desktop_panels: Default::default(),
-            forward_shown: [false; 2],
+            forward_shown: [None; 2],
             audio: audio::Engine::offline(48_000, false),
             speakers: Default::default(),
             point_slots: Default::default(),

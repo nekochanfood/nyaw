@@ -17,6 +17,8 @@ const MARGIN: f32 = 0.04;
 /// 押してから選択の読み取りを待つ上限。ゲームがあれば、読み終えるまで面の外への移動を送らないので、応答しない
 /// アプリで長く止めない。
 const READ_WAIT: Duration = Duration::from_secs(1);
+/// 表示をやめてから幅を保つ時間（ms）。表示のフェードアウト（`Motion::Exit`）より長くする。
+const FADE_OUT_MS: u64 = 400;
 /// 指先に出す表示の、頭から [`CARD_DISTANCE`] 離れた面での幅（m）。
 const CARD_WIDTH: f32 = 0.3;
 const CARD_DISTANCE: f32 = 1.2;
@@ -293,11 +295,13 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// 運んでいる手の指先に、表示（`Pointer::Drag` のパネル）を出し、離したら消す。
+    /// 運んでいる手の指先に、表示（`Pointer::Drag` のパネル）を出し、離したら消す。取得元の面の中では出さない。表示を
+    /// やめても、フェードアウトが終わるまで幅を保つ（描くのは UI 層）。
     pub(super) fn show_forward(&mut self) {
         for hand in [Hand::Left, Hand::Right] {
             let slot = index(hand);
             let shown = self.forwarding(hand).and_then(|forwarding| {
+                (forwarding.target != DropTarget::Cancel).then_some(())?;
                 let source = self.desktop_panels.iter().find_map(|(&id, p)| {
                     p.forward
                         .as_ref()
@@ -315,10 +319,21 @@ impl<B: VrBackend> Kernel<B> {
                     }
                 })
             });
-            if shown.is_some() || self.forward_shown[slot] {
-                self.overlay.set_drag(hand, shown);
-            }
-            self.forward_shown[slot] = shown.is_some();
+            let before = self.forward_shown[slot];
+            let width = match (shown, before) {
+                (Some(width), _) => {
+                    self.forward_shown[slot] = Some((width, None));
+                    Some(width)
+                }
+                (None, Some((width, left))) => {
+                    let left = left.unwrap_or_else(Instant::now);
+                    let fading = left.elapsed() < Duration::from_millis(FADE_OUT_MS);
+                    self.forward_shown[slot] = fading.then_some((width, Some(left)));
+                    fading.then_some(width)
+                }
+                (None, None) => None,
+            };
+            self.overlay.set_carry(hand, width);
         }
     }
 }
