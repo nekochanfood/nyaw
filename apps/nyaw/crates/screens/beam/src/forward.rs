@@ -9,13 +9,16 @@ use std::time::Instant;
 
 use design::animation::{Animation, Motion};
 use design::{Theme, font_size, radius, spacing};
-use gpui::{BoxShadow, Context, RenderImage, Window, div, hsla, img, point, prelude::*, px, rgba};
+use gpui::{
+    BoxShadow, Context, Div, RenderImage, SharedString, Window, div, hsla, img, point, prelude::*,
+    px, rgba,
+};
 use kernel::desktop::Icon;
 use kernel::{DropTarget, Forwarding, Hand, PanelId};
 
 use crate::DRAG_PX;
 
-/// 影の色（アクセントカラーは使わず、常に黒）と、その上の文字の色。
+/// 影の上の文字の色。影はアクセントカラーを使わず、常に黒にする。
 const ON_SHADOW: u32 = 0xffff_ffff;
 /// 影の濃さと、ぼかしの大きさ・広がり（px）。
 const SHADOW_ALPHA: f32 = 0.4;
@@ -31,7 +34,7 @@ const IMAGE_H: f32 = 120.0;
 /// 下のラベルの高さ（px）と、中身との間隔。中身を中央に保つため、上にも同じ高さを空ける。
 const LABEL_H: f32 = 18.0;
 const LABEL_GAP: f32 = 8.0;
-/// 持っている文字を表示する幅（px）と、表示する文字数の上限。選択部分の複製の文字は、円の外なので広く取る。
+/// 別の配信へ運ぶ選択部分の複製の文字の幅（px）と、表示する文字数の上限。
 const TEXT_WIDTH: f32 = 240.0;
 const TEXT_CHARS: usize = 40;
 
@@ -118,69 +121,65 @@ fn snippet(text: &str) -> String {
     }
 }
 
-impl Render for DragLayer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // 取得元の面の中（取り消す場所）では出さない。
-        let wanted = cx
-            .try_global::<ui::PanelControl>()
-            .and_then(|c| c.forwarding.get(&self.hand))
-            .filter(|f| f.target != DropTarget::Cancel)
-            .cloned();
-        let animated = design::drive::animated(cx);
-        let busy = self.step(Instant::now(), wanted, animated);
-        cx.default_global::<ui::PanelControl>()
-            .panels
-            .entry(self.panel)
-            .or_default()
-            .live = busy;
-        let Some(forwarding) = self.shown.clone() else {
-            return div().size_full();
-        };
-        let vis = self.vis;
-        let theme = Theme::current(cx);
-        if forwarding.target == DropTarget::Window {
-            // 選択部分の複製だけを出す。絵は取得元と同じ縮尺（大きければパネルに収める）。絵が無ければ文字を出す。
-            let copy = forwarding.image.as_ref().and_then(|icon| {
-                let image = self.copy(icon)?;
-                let (w, h) = (icon.width as f32, icon.height as f32);
-                let fit = (DRAG_PX.0 as f32 / w).min(DRAG_PX.1 as f32 / h).min(1.0);
-                Some(
-                    img(image)
-                        .w(px(w * fit))
-                        .h(px(h * fit))
-                        .opacity(COPY_ALPHA * vis)
-                        .into_any_element(),
-                )
-            });
-            let copy = copy.or_else(|| {
-                forwarding.text.as_ref().map(|text| {
-                    // 幅の上限は内側に付ける。余白のある要素に付けると、省略されずに端で切れる。
-                    div()
-                        .px(px(spacing::MD))
-                        .py(px(spacing::SM))
-                        .rounded(px(radius::MD))
-                        .bg(rgba(theme.tooltip))
-                        .text_color(rgba(theme.on_tooltip))
-                        .text_size(px(font_size::SM))
-                        .opacity(COPY_ALPHA * vis)
-                        .child(
-                            div()
-                                .max_w(px(TEXT_WIDTH))
-                                .line_clamp(2)
-                                .child(snippet(text)),
-                        )
-                        .into_any_element()
-                })
-            });
-            return div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .font(design::font::font())
-                .children(copy);
-        }
-        // 文字が無ければ、運んでいる項目の絵。収まる大きさに合わせる（小さければ拡大する）。
+/// 黒い、広がらずにぼかすだけの影。
+fn shadow(alpha: f32, blur: f32, spread: f32) -> BoxShadow {
+    BoxShadow {
+        color: hsla(0.0, 0.0, 0.0, alpha),
+        offset: point(px(0.0), px(0.0)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    }
+}
+
+impl DragLayer {
+    /// 別の配信へ運ぶ間の表示。選択部分の複製だけを出す。絵は取得元と同じ縮尺（大きければパネルに収める）。絵が無ければ
+    /// 文字を出す。
+    fn window_copy(&mut self, forwarding: &Forwarding, vis: f32, theme: &Theme) -> Div {
+        let copy = forwarding.image.as_ref().and_then(|icon| {
+            let image = self.copy(icon)?;
+            let (w, h) = (icon.width as f32, icon.height as f32);
+            let fit = (DRAG_PX.0 as f32 / w).min(DRAG_PX.1 as f32 / h).min(1.0);
+            Some(
+                img(image)
+                    .w(px(w * fit))
+                    .h(px(h * fit))
+                    .opacity(COPY_ALPHA * vis)
+                    .into_any_element(),
+            )
+        });
+        let copy = copy.or_else(|| {
+            forwarding.text.as_ref().map(|text| {
+                // 幅の上限は内側に付ける。余白のある要素に付けると、省略されずに端で切れる。
+                div()
+                    .px(px(spacing::MD))
+                    .py(px(spacing::SM))
+                    .rounded(px(radius::MD))
+                    .bg(rgba(theme.tooltip))
+                    .text_color(rgba(theme.on_tooltip))
+                    .text_size(px(font_size::SM))
+                    .opacity(COPY_ALPHA * vis)
+                    .child(
+                        div()
+                            .max_w(px(TEXT_WIDTH))
+                            .line_clamp(2)
+                            .child(snippet(text)),
+                    )
+                    .into_any_element()
+            })
+        });
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .font(design::font::font())
+            .children(copy)
+    }
+
+    /// ゲームへ送る間の表示。文字（無ければ運んでいる項目の絵）を、影の上の箱の中央に出し、下にラベルを添える。
+    fn game_card(&mut self, forwarding: &Forwarding, vis: f32, label: SharedString) -> Div {
+        // 文字は 1 行で、収まらなければ省略する。絵は収まる大きさに合わせる（小さければ拡大する）。
         let content = match (&forwarding.text, &forwarding.image) {
             (Some(text), _) => Some(
                 div()
@@ -203,14 +202,7 @@ impl Render for DragLayer {
             }),
             (None, None) => None,
         };
-        let shadow = |alpha: f32, blur: f32, spread: f32| BoxShadow {
-            color: hsla(0.0, 0.0, 0.0, alpha),
-            offset: point(px(0.0), px(0.0)),
-            blur_radius: px(blur),
-            spread_radius: px(spread),
-            inset: false,
-        };
-        // 影は中身（と余白とラベル）の箱に付け、中身は箱の上寄りに置く。上に同じ高さを空けて、中身を中央に保つ。
+        // 影は中身（と余白とラベル）の箱に付ける。上に箱の下のラベルと同じ高さを空けて、中身を中央に保つ。
         div()
             .size_full()
             .flex()
@@ -239,9 +231,37 @@ impl Render for DragLayer {
                             .mt(px(LABEL_GAP))
                             .text_size(px(font_size::SM))
                             .opacity(0.8)
-                            .child(i18n::t(cx, "forward.send")),
+                            .child(label),
                     ),
             )
+    }
+}
+
+impl Render for DragLayer {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // 取得元の面の中（取り消す場所）では出さない。
+        let wanted = cx
+            .try_global::<ui::PanelControl>()
+            .and_then(|c| c.forwarding.get(&self.hand))
+            .filter(|f| f.target != DropTarget::Cancel)
+            .cloned();
+        let animated = design::drive::animated(cx);
+        let busy = self.step(Instant::now(), wanted, animated);
+        cx.default_global::<ui::PanelControl>()
+            .panels
+            .entry(self.panel)
+            .or_default()
+            .live = busy;
+        let Some(forwarding) = self.shown.clone() else {
+            return div().size_full();
+        };
+        if forwarding.target == DropTarget::Window {
+            let theme = Theme::current(cx);
+            self.window_copy(&forwarding, self.vis, &theme)
+        } else {
+            let label = i18n::t(cx, "forward.send");
+            self.game_card(&forwarding, self.vis, label)
+        }
     }
 }
 
