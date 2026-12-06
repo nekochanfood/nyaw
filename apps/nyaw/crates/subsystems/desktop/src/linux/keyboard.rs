@@ -586,6 +586,27 @@ struct WlrState {
     keymap: Option<String>,
 }
 
+/// 配列で `Ctrl+V` を出すキーコード (evdev、左 Ctrl と v、段なし) の組。どちらかが段なしで出せなければ `None`。
+/// 左 Ctrl は evdev 29 のキーにあり、v は Caps Lock や修飾キーの位置にはないものに限る
+/// (別のキーに割り当てられた Ctrl や、修飾キーの位置にある v では、送る側の修飾子の扱いと合わないため)。
+pub(super) fn ctrl_v_codes(layout: &Layout) -> Option<[u16; 2]> {
+    let (Some((ctrl @ 29, 0)), Some((v, 0))) =
+        (layout.find(CONTROL_L), layout.find(u32::from('v')))
+    else {
+        return None;
+    };
+    if v == CAPS_LOCK.0 || MODIFIERS.iter().any(|(key, _)| *key == v) {
+        return None;
+    }
+    Some([ctrl, v])
+}
+
+/// コンポジタの配列 (wl_keyboard.keymap) から `Ctrl+V` のキーコードを得る。配列が読めなければ `None`。
+pub(super) fn compositor_ctrl_v_codes() -> Option<[u16; 2]> {
+    let layout = Layout::parse(&compositor_keymap(SeatKeyboard::Required).ok()?)?;
+    ctrl_v_codes(&layout)
+}
+
 /// `Ctrl+V` だけを持つ最小の配列。標準の US 配列が作れないときの最後の手段として上げる。
 const CHORD_KEYMAP: &str = "xkb_keymap {\n\
 xkb_keycodes \"(unnamed)\" {\n\
@@ -608,26 +629,18 @@ key <AB08> {[ v ]};\n\
 pub(super) fn ctrl_v_wayland(hold: Duration) -> Result<bool, String> {
     let mut wlr = Wlr::new()?;
     let layout = Layout::parse(&wlr.system);
-    let chord = layout.as_ref().and_then(|layout| {
-        match (layout.find(CONTROL_L), layout.find(u32::from('v'))) {
-            (Some((ctrl @ 29, 0)), Some((v, 0)))
-                if v != CAPS_LOCK.0 && !MODIFIERS.iter().any(|(key, _)| *key == v) =>
-            {
-                Some((ctrl, v))
-            }
-            _ => None,
-        }
-    });
+    let chord = layout.as_ref().and_then(ctrl_v_codes);
     // 配列に無いときは、evdev の 29（左 Ctrl）と 47（v のキー）を出す配列に上げ替える。
     // キーが数個だけの配列では GTK の入力欄が Ctrl+V に気付けないことがあるので、標準の US 配列を上げる。
     let (ctrl, v) = match chord {
-        Some((ctrl, v)) => (ctrl, v),
+        Some([ctrl, v]) => (ctrl, v),
         None => {
             let keymap = us_keymap().unwrap_or_else(|| CHORD_KEYMAP.to_owned());
             wlr.upload(&keymap).map_err(|e| e.to_string())?;
             (29, 47)
         }
     };
+
     let keys = |down| [ctrl, v].map(|code| KeyEvent { code, down });
     // 途中で失敗しても、押せた分は離す（修飾キーが残らないように）。
     let down = wlr.send(Output::Keys(keys(true).into()));
@@ -956,5 +969,55 @@ mod tests {
         let unknown = settings(None);
         assert_eq!(unknown.input_method, "XKB unknown");
         assert_eq!(unknown.layout, None);
+    }
+
+    /// Ctrl+V のコードは配列から引く。v の位置が配列で変われば、コードも変わる。
+    #[test]
+    fn ctrl_v_codes_come_from_the_layout() {
+        let keymap = |symbols: &str| {
+            format!(
+                r#"xkb_keymap {{
+                    xkb_keycodes "t" {{ minimum = 8; maximum = 255; <LCTL> = 37; <AB01> = 52; <AB04> = 55; <RCTL> = 105; }};
+                    xkb_types "t" {{ type "ONE_LEVEL" {{ modifiers = none; level_name[Level1] = "Any"; }}; }};
+                    xkb_compatibility "t" {{ }};
+                    xkb_symbols "t" {{ {symbols} }};
+                }};"#
+            )
+        };
+        let layout = |symbols: &str| Layout::parse(&keymap(symbols)).unwrap();
+        // 標準の配列 (evdev の左 Ctrl は 29、V の位置は 47)。
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <AB04> { [ v ] };"
+            )),
+            Some([29, 47])
+        );
+        // v が別の位置にある配列では、その位置のコードになる。
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <AB01> { [ v ] };"
+            )),
+            Some([29, 44])
+        );
+        // 段なしで出せない v (大文字だけ) や、v が無い配列では送れない。
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <AB04> { [ V ] };"
+            )),
+            None
+        );
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <AB04> { [ x ] };"
+            )),
+            None
+        );
+        // v が修飾キーの位置にある配列では使わない。
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <RCTL> { [ v ] };"
+            )),
+            None
+        );
     }
 }

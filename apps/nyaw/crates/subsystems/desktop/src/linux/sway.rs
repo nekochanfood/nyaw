@@ -1,5 +1,5 @@
 //! sway の IPC（`swaymsg`）。Wayland ではほかのアプリのウィンドウの位置が分からないので、コンポジタに聞く。
-// ponytail: sway だけ。Hyprland や KDE で要れば、同じ 2 つの関数をそのコンポジタの手段で足す。
+//! Hyprland は [`super::hyprland`] を使う。
 
 use std::time::Duration;
 
@@ -38,24 +38,66 @@ pub(super) fn focused(pid: u32) -> bool {
     visit(&tree, pid)
 }
 
-fn center(tree: &Value, pid: u32) -> Option<(i32, i32)> {
-    fn visit(node: &Value, pid: u32, best: &mut Option<(i64, (i32, i32))>) {
-        if node["pid"] == pid && node["visible"] != false {
+/// 木の中の可視のウィンドウ1件 (pid, 矩形, 浮動かどうか, 木の中の順序)。
+/// 浮動のウィンドウは通常のウィンドウより上にある。
+type FoundWindow = (u32, (i64, i64, i64, i64), bool, i64);
+
+fn windows(tree: &Value) -> Vec<FoundWindow> {
+    fn visit(node: &Value, floating: bool, seq: &mut i64, out: &mut Vec<FoundWindow>) {
+        if node["visible"] != false
+            && let Some(pid) = node["pid"].as_u64()
+        {
             let at = |key: &str| node["rect"][key].as_i64().unwrap_or(0);
-            let (x, y, w, h) = (at("x"), at("y"), at("width"), at("height"));
-            if w * h > best.map_or(0, |(area, _)| area) {
-                *best = Some((w * h, ((x + w / 2) as i32, (y + h / 2) as i32)));
-            }
+            *seq += 1;
+            out.push((
+                pid as u32,
+                (at("x"), at("y"), at("width"), at("height")),
+                floating,
+                *seq,
+            ));
         }
-        for key in ["nodes", "floating_nodes"] {
-            for child in node[key].as_array().into_iter().flatten() {
-                visit(child, pid, best);
-            }
+        for child in node["nodes"].as_array().into_iter().flatten() {
+            visit(child, floating, seq, out);
+        }
+        for child in node["floating_nodes"].as_array().into_iter().flatten() {
+            visit(child, true, seq, out);
         }
     }
-    let mut best = None;
-    visit(tree, pid, &mut best);
-    best.map(|(_, center)| center)
+    let mut out = Vec::new();
+    visit(tree, false, &mut 0, &mut out);
+    out
+}
+
+fn center(tree: &Value, pid: u32) -> Option<(i32, i32)> {
+    windows(tree)
+        .into_iter()
+        .filter(|(owner, _, _, _)| *owner == pid)
+        .max_by_key(|(_, (_, _, w, h), _, _)| w * h)
+        .map(|(_, (x, y, w, h), _, _)| ((x + w / 2) as i32, (y + h / 2) as i32))
+}
+
+/// プロセス `pid` の最も大きい可視のウィンドウの中央。中央が別の可視のウィンドウに
+/// 覆われていれば、ドロップがそちらに届くため `None`。
+pub(super) fn drop_point(pid: u32) -> Option<(i32, i32)> {
+    let tree = serde_json::from_slice(&run(&["-r", "-t", "get_tree"])?).ok()?;
+    drop_point_in(&tree, pid)
+}
+
+fn drop_point_in(tree: &Value, pid: u32) -> Option<(i32, i32)> {
+    let wins = windows(tree);
+    let target = wins
+        .iter()
+        .filter(|(owner, _, _, _)| *owner == pid)
+        .max_by_key(|(_, (_, _, w, h), _, _)| w * h)?;
+    let (x, y, w, h) = target.1;
+    let center = (x + w / 2, y + h / 2);
+    let top = wins
+        .iter()
+        .filter(|(_, (x, y, w, h), _, _)| {
+            center.0 >= *x && center.0 < x + w && center.1 >= *y && center.1 < y + h
+        })
+        .max_by_key(|(_, _, floating, seq)| (*floating, *seq))?;
+    (top.0 == pid).then_some((center.0 as i32, center.1 as i32))
 }
 
 /// プロセス `pid` のウィンドウにフォーカスを移す。`swaymsg` は失敗しても終了コード 0 のことがあるため、
@@ -99,5 +141,31 @@ mod tests {
         assert!(!focus_ok(br#"[{"success":false,"error":"nope"}]"#));
         // 読めない形のときは、終了コードでの判定に戻す。
         assert!(focus_ok(b"garbage"));
+    }
+
+    #[test]
+    fn a_drop_point_covered_by_another_window_is_refused() {
+        let tree = |floating: serde_json::Value| {
+            serde_json::json!({"nodes": [{
+                "nodes": [{"pid": 7, "visible": true, "rect": {"x": 0, "y": 0, "width": 800, "height": 600}}],
+                "floating_nodes": [floating],
+            }]})
+        };
+        // 別のプロセスの浮動ウィンドウが中央を覆うときは、そこへ落とさない。
+        let covered = tree(serde_json::json!(
+            {"pid": 8, "visible": true, "rect": {"x": 300, "y": 200, "width": 400, "height": 400}}
+        ));
+        assert_eq!(drop_point_in(&covered, 7), None);
+        // 覆わない浮動ウィンドウがあるときは、中心へ落とせる。
+        let clear = tree(serde_json::json!(
+            {"pid": 8, "visible": true, "rect": {"x": 0, "y": 0, "width": 100, "height": 100}}
+        ));
+        assert_eq!(drop_point_in(&clear, 7), Some((400, 300)));
+        // 対象自身が浮動で一番上にあるときも落とせる。
+        let own = serde_json::json!({"nodes": [{
+            "nodes": [{"pid": 8, "visible": true, "rect": {"x": 0, "y": 0, "width": 800, "height": 600}}],
+            "floating_nodes": [{"pid": 7, "visible": true, "rect": {"x": 300, "y": 200, "width": 400, "height": 400}}],
+        }]});
+        assert_eq!(drop_point_in(&own, 7), Some((500, 400)));
     }
 }

@@ -7,6 +7,7 @@
 //!   同じ形式で戻す。保存できない形式があるときは、クリップボードに触らずに貼り付けない。
 //! - **X11**（`arboard`）: 元の中身が文字なら文字を、画像なら画像を戻す。それ以外（ファイル一覧など）は戻せないので、
 //!   空として扱う。
+//!   Wayland でも、data-control が無い環境（GNOME）ではこちらを使い、Xwayland のウィンドウへ貼り付ける。
 //!
 //! 貼り付けは直列化する。借用と復元が重なると、戻す内容を取り違える。
 //! 借用中にほかのアプリがクリップボードを差し替えていたら、元の中身を戻して上書きしない（Windows の貼り付けと同じ）。
@@ -47,10 +48,53 @@ static SERIAL: Mutex<()> = Mutex::new(());
 /// クリップボードを借りられなかったときは、エラーを返す（クリップボードは、元の中身に戻してある）。
 pub(super) fn paste(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<(), Error> {
     let _held = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    if wayland() {
+    if wayland() && wayland_clipboard()? {
         paste_wayland(text, send)
     } else {
         paste_x11(text, send)
+    }
+}
+
+/// 今の文字が借りた文字か。
+fn still_ours(current: Option<&str>, borrowed: &str) -> bool {
+    current == Some(borrowed)
+}
+
+/// Wayland のクリップボードを借りられるか（data-control があるか）。結果は一度だけ覚える。
+/// 確認が通信エラーで失敗したときは覚えずにエラーを返し、次回に調べ直す。
+/// 無い環境（GNOME）では Wayland のクリップボードは借りられず、X11 側（Xwayland）を使う。
+/// 確認画面を出す portal と違い、借りるだけなので利用者の操作は要らない。
+pub(super) fn wayland_clipboard() -> Result<bool, Error> {
+    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if let Some(available) = AVAILABLE.get() {
+        return Ok(*available);
+    }
+    let available = clipboard_available(paste::get_mime_types(
+        ClipboardType::Regular,
+        Seat::Unspecified,
+    ))
+    .map_err(clipboard_error)?;
+    let _ = AVAILABLE.set(available);
+    Ok(available)
+}
+
+/// 貼り付けのキーを portal で送る環境か。Wayland だが data-control が無い環境（GNOME）に限る。
+/// X11 の環境では従来どおり XTest で送る。確認に失敗したときはそのエラーを返し、
+/// 経路を選ぶ前に貼り付けを中止する (確認のやり直しで経路が入れ替わらないように)。
+pub(super) fn portal_keys() -> Result<bool, Error> {
+    Ok(wayland() && !wayland_clipboard()?)
+}
+
+fn clipboard_available(
+    result: Result<HashSet<String>, paste::Error>,
+) -> Result<bool, paste::Error> {
+    match result {
+        Ok(_) => Ok(true),
+        Err(paste::Error::ClipboardEmpty | paste::Error::NoMimeType | paste::Error::NoSeats) => {
+            Ok(true)
+        }
+        Err(paste::Error::MissingProtocol { .. }) => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
@@ -86,7 +130,7 @@ fn paste_x11(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<(), 
     let Some(mut clipboard) = clipboard else {
         return finish(result);
     };
-    if clipboard.get_text().ok().as_deref() == Some(text) {
+    if still_ours(clipboard.get_text().ok().as_deref(), text) {
         if let Err(error) = previous.restore(&mut clipboard) {
             logger::warn!("cannot restore the clipboard", error = error);
         }
@@ -188,6 +232,9 @@ fn still_borrowed(text: &str) -> bool {
     let Ok(mimes) = paste::get_mime_types(ClipboardType::Regular, Seat::Unspecified) else {
         return false;
     };
+    if !mimes.contains(HINT_MIME) {
+        return false;
+    }
     let Some(mime) = mimes
         .iter()
         .find(|m| m.starts_with("text/plain") || m.as_str() == "UTF8_STRING")
@@ -285,6 +332,34 @@ fn restore(saved: Saved) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// data-control が無いときだけ、Wayland のクリップボードを使えないと判定する。
+    /// それ以外の確認エラーは、使えるかどうかを決めずにエラーとして返す。
+    #[test]
+    fn only_a_missing_data_control_protocol_is_unavailable() {
+        let missing = Err(paste::Error::MissingProtocol {
+            name: "ext_data_control_manager_v1",
+            version: 1,
+        });
+        assert!(!clipboard_available(missing).unwrap());
+        assert!(clipboard_available(Err(paste::Error::ClipboardEmpty)).unwrap());
+        assert!(clipboard_available(Err(paste::Error::NoMimeType)).unwrap());
+        assert!(clipboard_available(Ok(HashSet::new())).unwrap());
+        assert!(
+            clipboard_available(Err(paste::Error::SocketOpenError(std::io::Error::other(
+                "x"
+            ))))
+            .is_err()
+        );
+    }
+
+    /// 借りている間に中身が変わっていたら、元へは戻さない。
+    #[test]
+    fn only_our_text_is_restored_over() {
+        assert!(still_ours(Some("ab語"), "ab語"));
+        assert!(!still_ours(Some("other"), "ab語"));
+        assert!(!still_ours(None, "ab語"));
+    }
 
     /// X11 の貼り付け: 元の文字に戻り、借りた文字は残らない。
     #[test]
