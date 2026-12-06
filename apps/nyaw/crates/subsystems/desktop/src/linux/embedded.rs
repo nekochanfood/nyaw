@@ -284,7 +284,7 @@ impl Session for Capture {
     }
 
     // コンポジタのウィンドウどうしは、押したまま別のウィンドウの座標へ送れば、Wayland のドラッグ＆ドロップになる。
-    // ホストの画面へは、離すときにドラッグの中身を読んで渡す（X11 の画面だけ）。
+    // ホストの画面へは、離すときにドラッグの中身を読んで渡す（X11 と wlroots の画面）。
     // ponytail: ホストの画面からは受け取れない。要るなら、ホストのドラッグをコンポジタのドラッグに橋渡しする。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
         if onto.kind != SourceKind::Window {
@@ -321,7 +321,7 @@ impl Session for Capture {
         // 渡せなくても、配信は続ける。
         if uris.is_empty() {
             logger::warn!("the dragged item has no file to hand over", pid = pid);
-        } else if let Err(error) = super::text::drop_uris(pid, &uris) {
+        } else if let Err(error) = super::drop_on_window(pid, &uris) {
             logger::warn!("cannot drop onto the game window", pid = pid, error = error);
         }
         Ok(())

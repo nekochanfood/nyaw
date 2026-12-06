@@ -213,6 +213,18 @@ jobs:
           NYAW_X11_SERVER: xvfb
         run: cargo test --locked -p desktop --test linux_capture -- --ignored --test-threads=1 x11_
         shell: bash
+      # 配信しながらのドラッグ＆ドロップの受け渡しを、本物の GTK のアプリで確かめる（Linux のみ。組み合わせはテストの
+      # 名前を参照）。X11 は Xvfb、Wayland は画面の無い sway（出力 2 つ）で実行する。上のテストが失敗しても実行する
+      - name: Test drag and drop (X11)
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        timeout-minutes: 15
+        run: bash crates/subsystems/desktop/tests/linux_drag.sh x11
+        shell: bash
+      - name: Test drag and drop (Wayland)
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        timeout-minutes: 15
+        run: bash crates/subsystems/desktop/tests/linux_drag.sh sway
+        shell: bash
       # GPUI（vendor/gpui）とパネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに
       # 含まれないため個別に実行する（apps/nyaw/AGENT.md の「vendor のテスト」）。上のテストが失敗しても実行する
       - name: Test vendor/gpui

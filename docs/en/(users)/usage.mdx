@@ -52,6 +52,8 @@ In a mirrored screen or window, press the trigger on selected text or on a file,
 - Line breaks are replaced with spaces. Up to 1,000 characters are sent at a time.
 - Files and images are sent as a drop onto the game window. This works with games that accept dropped files, such as Resonite.
 - An image from a browser is saved to a temporary file and then sent. A text link becomes a shortcut (`.url`) file.
-- On Linux, you can send files and images from apps started from nyaw or from an X11 screen. The game window must be an X11 window (Xwayland included).
-- On Linux, you cannot drag and drop from a mirrored display onto a window of an app started from nyaw. The other direction works only with X11 screens.
+- On Linux, you can send files and images from apps started from nyaw, or from a mirrored display on X11 or sway.
+- Wayland-native games are supported only on sway. Elsewhere, the game must be an X11 window (Xwayland included).
+- On Linux, you cannot drag and drop from a mirrored display onto a window of an app started from nyaw. The other direction works only with X11 and sway displays.
+- On sway, a drag in a mirrored display from a Wayland app onto an Xwayland window may not arrive.
 - On Linux, nyaw sends the text you selected last. It is sent even if you cleared the selection or pressed somewhere else.

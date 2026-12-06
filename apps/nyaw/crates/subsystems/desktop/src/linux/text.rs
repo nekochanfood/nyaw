@@ -9,7 +9,7 @@ use std::{
 };
 
 use arboard::{Clipboard, GetExtLinux, LinuxClipboardKind};
-use os::keyboard::Output;
+use os::keyboard::{KeyEvent, Output};
 use x11rb::{
     connection::Connection,
     protocol::{
@@ -63,6 +63,7 @@ pub(crate) fn drag_image() -> Option<Icon> {
 }
 
 use super::xdnd::{TEXT, URI_LIST};
+use super::{sway, wlr_drag};
 
 /// 中身を持つ形式の名前（ブラウザーが、ドラッグした画像などに付ける）。
 fn file_name(mime: &str) -> Option<&str> {
@@ -79,13 +80,54 @@ pub(crate) fn drag_is_item(source: &Source) -> bool {
     if source.kind == SourceKind::Window {
         return compositor::drag_types().iter().any(|t| is_item(t));
     }
-    let pressed = *PRESSED.lock().unwrap();
-    let drag = HOST_DRAG.lock().unwrap();
+    let Some(pressed) = *PRESSED.lock().unwrap() else {
+        return false;
+    };
     // 押した後に始まったドラッグだけ（前のドラッグの所有は残る）。
-    pressed.is_some_and(|pressed| {
-        drag.as_ref()
-            .is_some_and(|(at, types)| *at > pressed && types.iter().any(|t| is_item(t)))
-    })
+    let found = HOST_DRAG
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|(at, types)| *at > pressed && types.iter().any(|t| is_item(t)));
+    if !found {
+        probe_wayland_drag(pressed);
+    }
+    found
+}
+
+/// wlroots の画面で最後にポインタを置いた所（出力, x, y）。
+static POINTER: Mutex<Option<(u32, f32, f32)>> = Mutex::new(None);
+
+pub(super) fn pointed_at(output: u32, x: f32, y: f32) {
+    *POINTER.lock().unwrap() = Some((output, x, y));
+}
+
+/// wlroots の画面で、ホストの Wayland のアプリがドラッグ中の形式を、別のスレッドで調べる。1 回の押下につき 1 度。
+fn probe_wayland_drag(pressed: Instant) {
+    static PROBED: Mutex<Option<Instant>> = Mutex::new(None);
+    let Some((output, x, y)) = *POINTER.lock().unwrap() else {
+        return;
+    };
+    if PROBED.lock().unwrap().replace(pressed) == Some(pressed) {
+        return;
+    }
+    thread::spawn(move || {
+        let offered =
+            wlr_drag::Roam::new().and_then(|mut roam| match roam.point_on(output, x, y) {
+                Some(at) => roam.offered(at),
+                None => Ok(Vec::new()),
+            });
+        match offered {
+            Ok(types) if !types.is_empty() => host_drag(types),
+            Ok(_) => {}
+            Err(error) => logger::debug!("cannot probe the drag", error = error),
+        }
+    });
+}
+
+/// ホストのアプリのドラッグの形式を記録する。
+fn host_drag(types: Vec<String>) {
+    *HOST_DRAG.lock().unwrap() = Some((Instant::now(), types));
 }
 
 /// 画面の配信で最後に押した時刻と、ホストのアプリが最後に始めたドラッグの時刻と形式。
@@ -93,8 +135,12 @@ static PRESSED: Mutex<Option<Instant>> = Mutex::new(None);
 static HOST_DRAG: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
 
 /// ホストの X11 のアプリがドラッグを始める（XdndSelection を所有する）のを見張る。X11 が無ければ何もしない。
+/// Wayland のセッションでは見張らない（`probe_wayland_drag` で分かる）。
 fn watch_host_drags() {
     static WATCH: Once = Once::new();
+    if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) {
+        return;
+    }
     WATCH.call_once(|| {
         let _ = thread::Builder::new()
             .name("host-drag-watch".into())
@@ -117,9 +163,7 @@ fn host_drags() -> Result<(), Error> {
     let (asking, _) = x11rb::connect(None)?;
     loop {
         if let Event::XfixesSelectionNotify(_) = conn.wait_for_event()? {
-            let at = Instant::now();
-            let types = super::xdnd::offered(&asking, root)?;
-            *HOST_DRAG.lock().unwrap() = Some((at, types));
+            host_drag(super::xdnd::offered(&asking, root)?);
         }
     }
 }
@@ -135,7 +179,7 @@ pub(crate) fn dragged_data() -> Option<(&'static [&'static str], Vec<u8>)> {
     compositor::read_drag(text).map(|bytes| (&TEXT[..], bytes))
 }
 
-fn uri_list(uris: &[String]) -> Vec<u8> {
+pub(super) fn uri_list(uris: &[String]) -> Vec<u8> {
     uris.iter()
         .map(|u| format!("{u}\r\n"))
         .collect::<String>()
@@ -149,7 +193,7 @@ pub(crate) fn dragged_uris() -> Vec<String> {
 
 /// 実ファイルがあればその URI。無ければ、中身を一時ファイルに書き出した URI。どちらも無ければ、ほかの URI（Web の
 /// アドレスなど）をそのまま渡す。
-fn uris_of(types: &[String], read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
+pub(super) fn uris_of(types: &[String], read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
     let list: Vec<String> = types
         .iter()
         .any(|t| t == URI_LIST)
@@ -205,6 +249,13 @@ fn file_uri(path: &Path) -> String {
     uri
 }
 
+/// プロセス `pid` に、X11（Xwayland を含む）のウィンドウがあるか。
+pub(super) fn has_x11_window(pid: u32) -> bool {
+    x11rb::connect(None).is_ok_and(|(conn, screen)| {
+        window_of(&conn, conn.setup().roots[screen].root, pid).is_ok_and(|w| w.is_some())
+    })
+}
+
 /// プロセス `pid` のウィンドウへ、`uris` をドロップする。
 pub(crate) fn drop_uris(pid: u32, uris: &[String]) -> Result<(), Error> {
     let (conn, screen) = x11rb::connect(None)?;
@@ -217,13 +268,31 @@ pub(crate) fn drop_uris(pid: u32, uris: &[String]) -> Result<(), Error> {
 /// XTest の送信先。文字を割り当てたキーはアプリが後から読むので、入力した後も割り当てを残す。
 static KEYBOARD: Mutex<Option<X11>> = Mutex::new(None);
 
+/// 左 Shift の evdev のキー番号。
+const SHIFT: u16 = 42;
+
 /// プロセス `pid` のウィンドウを前に出して、`text` を入力する。ウィンドウが見つからないか前に出せない、または途中で
 /// フォーカスが移ったら、ほかのアプリに入力しないようにやめる。
 pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
-    let (conn, screen) = x11rb::connect(None)?;
-    let root = conn.setup().roots[screen].root;
-    let window =
-        window_of(&conn, root, pid)?.ok_or_else(|| Error("the game has no X11 window".into()))?;
+    let x11 = x11rb::connect(None)
+        .map_err(Error::from)
+        .and_then(|(conn, screen)| {
+            let root = conn.setup().roots[screen].root;
+            let window = window_of(&conn, root, pid)?;
+            Ok(window.map(|window| (conn, root, window)))
+        });
+    // sway の上では、コンポジタのフォーカスも移す。
+    let sway = sway::window_center(pid).is_some() && sway::focus(pid);
+    if sway {
+        thread::sleep(Duration::from_millis(100));
+    }
+    let Ok(Some((conn, root, window))) = x11 else {
+        // Wayland のウィンドウは、仮想キーボードで入力する。
+        if !sway {
+            return Err(Error("cannot find the game window".into()));
+        }
+        return super::keyboard::type_wayland(text).map_err(Error);
+    };
     activate(&conn, root, window)?;
     let mut keyboard = KEYBOARD.lock().unwrap();
     if keyboard.is_none() {
@@ -232,6 +301,17 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     let Some(keyboard) = keyboard.as_mut() else {
         return Ok(());
     };
+    // Xwayland は、フォーカスが移った後の最初の入力を落とす。害の無いキーを先に打つ。
+    if sway {
+        keyboard
+            .send(Output::Keys(
+                [true, false]
+                    .map(|down| KeyEvent { code: SHIFT, down })
+                    .into(),
+            ))
+            .map_err(|e| Error(format!("XTest: {e}")))?;
+        thread::sleep(Duration::from_millis(100));
+    }
     for c in text.chars() {
         if !focused(&conn, root, window)? {
             return Err(Error("the game window lost the focus".into()));

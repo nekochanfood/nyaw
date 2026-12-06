@@ -560,6 +560,13 @@ struct WlrState {
     keymap: Option<String>,
 }
 
+/// wlroots 系の仮想キーボードで、フォーカスのある所へ `text` を入力する。
+pub(super) fn type_wayland(text: &str) -> Result<(), String> {
+    Wlr::new()?
+        .send(Output::Text(text.into()))
+        .map_err(|e| e.to_string())
+}
+
 struct Wlr {
     conn: Connection,
     queue: EventQueue<WlrState>,
