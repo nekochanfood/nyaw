@@ -242,16 +242,12 @@ fn carry_visual_follows_the_controller_and_hides_the_cursor() {
     controller(&mut vr, Pose::IDENTITY, &[]);
     ov.tick(&mut vr);
     assert!(vr.backend.overlays[cursor].visible);
-    ov.set_carry(Hand::Right, Some(0.25));
+    ov.set_carry(Hand::Right, Some((0.25, 0.9)));
     ov.tick(&mut vr);
     let c = &vr.backend.overlays[carry];
     assert!(c.visible && (c.width_m - 0.25).abs() < 1e-6);
-    // パネルの面ではなく、コントローラの前（`DRAG_DISTANCE`）にある。
-    assert!(
-        c.pose
-            .position
-            .abs_diff_eq(Vec3::new(0.0, 0.0, -crate::hand::DRAG_DISTANCE), 1e-5)
-    );
+    // パネルの面ではなく、コントローラの前（指定の距離）にある。
+    assert!(c.pose.position.abs_diff_eq(Vec3::new(0.0, 0.0, -0.9), 1e-5));
     assert!(!vr.backend.overlays[cursor].visible);
     ov.set_carry(Hand::Right, None);
     ov.tick(&mut vr);

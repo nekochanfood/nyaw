@@ -1,35 +1,36 @@
 //! ドラッグの表示。GPUI のドラッグ中は空のコンテナで、GPUI がプレビューをマウス位置（= 中心）に重ねて描く。配信の
 //! ドラッグを面の外へ運んでいる間（`ui::PanelControl::forwarding`）は、指先に選択部分の複製を出す。ゲームへ送るものを
-//! 持っていれば、パネルの中央に文字（項目なら絵）を白で出し、その後ろに、中身の大きさに合わせた黒い放射状の
-//! やわらかい影を敷く。中身はパネルに収まる大きさに合わせる。表示は取得元の面の外でだけ出し、出入りはフェードする（フェードアウトの間は、カーネルが表示の幅を保つ）。
+//! 持っていれば、パネルの中央に文字（項目なら絵）を白で出し、その後ろに黒いやわらかい影を敷く。文字は 1 行で、
+//! 収まらなければ省略する。下に「離して転送」のラベルを添える。表示は取得元の面の外でだけ出し、出入りはフェードする
+//! （フェードアウトの間は、カーネルが表示の幅を保つ）。
 
 use std::sync::Arc;
 use std::time::Instant;
 
 use design::animation::{Animation, Motion};
 use design::{Theme, font_size, radius, spacing};
-use gpui::{Context, ObjectFit, RenderImage, Window, div, img, prelude::*, px, relative, rgba};
+use gpui::{BoxShadow, Context, RenderImage, Window, div, hsla, img, point, prelude::*, px, rgba};
 use kernel::desktop::Icon;
 use kernel::{DropTarget, Forwarding, Hand, PanelId};
 
 use crate::DRAG_PX;
 
-/// 背景の円の画像の画素数。拡大して表示する（滑らかな濃淡なので、小さくてよい）。
-const GLOW_PX: u32 = 128;
-/// 円の中心の不透明度と、そこから薄れ始める位置（半径に対する割合）。文字は薄れる前の範囲に置く。
-const GLOW_ALPHA: f32 = 0.6;
-const GLOW_CORE: f32 = 0.68;
-/// 円の色（アクセントカラーは使わず、常に黒）と、その上の文字の色。
-const GLOW_COLOR: u32 = 0x0000_00ff;
-const ON_GLOW: u32 = 0xffff_ffff;
+/// 影の色（アクセントカラーは使わず、常に黒）と、その上の文字の色。
+const ON_SHADOW: u32 = 0xffff_ffff;
+/// 影の濃さと、ぼかしの大きさ・広がり（px）。
+const SHADOW_ALPHA: f32 = 0.4;
+const SHADOW_BLUR: f32 = 40.0;
+const SHADOW_SPREAD: f32 = 8.0;
 /// 選択部分の複製の不透明度。
 const COPY_ALPHA: f32 = 0.8;
-/// 影の円（楕円）を、中身の四隅が濃い部分の縁に載る大きさにするための、中身に対する倍率。
-const SHADOW_SCALE: f32 = std::f32::consts::SQRT_2 / GLOW_CORE;
-/// 中身の周りの余白（px）。影が中身の端で切れないように、影はこの余白も含めて広げる。
-const PAD: f32 = 16.0;
-/// 運んでいるものの大きさの上限（px）。影がパネルに収まる範囲に合わせる。
-const FIT: f32 = DRAG_PX.0 as f32 / SHADOW_SCALE - 2.0 * PAD;
+/// 中身の周りの余白（px）。
+const PAD: f32 = 14.0;
+/// 運んでいるものの大きさの上限（px）。影のぼかしがパネルに収まる範囲に合わせる。文字は 1 行、絵は縦横に収める。
+const CONTENT_W: f32 = 264.0;
+const IMAGE_H: f32 = 120.0;
+/// 下のラベルの高さ（px）と、中身との間隔。中身を中央に保つため、上にも同じ高さを空ける。
+const LABEL_H: f32 = 18.0;
+const LABEL_GAP: f32 = 8.0;
 /// 持っている文字を表示する幅（px）と、表示する文字数の上限。選択部分の複製の文字は、円の外なので広く取る。
 const TEXT_WIDTH: f32 = 240.0;
 const TEXT_CHARS: usize = 40;
@@ -37,8 +38,6 @@ const TEXT_CHARS: usize = 40;
 pub struct DragLayer {
     hand: Hand,
     panel: PanelId,
-    /// 背景の円の画像。
-    glow: Option<Arc<RenderImage>>,
     /// 選択部分の絵と、その画像。
     copy: Option<(Arc<Icon>, Arc<RenderImage>)>,
     /// 表示している内容。フェードアウトが終わるまで残す。
@@ -55,7 +54,6 @@ impl DragLayer {
         Self {
             hand,
             panel,
-            glow: None,
             copy: None,
             shown: None,
             vis: 0.0,
@@ -109,28 +107,6 @@ impl DragLayer {
         }
         self.copy.as_ref().map(|(_, image)| image.clone())
     }
-
-    fn glow(&mut self) -> Option<Arc<RenderImage>> {
-        if self.glow.is_none() {
-            self.glow = ui::render_image(GLOW_PX, GLOW_PX, glow_pixels(GLOW_COLOR));
-        }
-        self.glow.clone()
-    }
-}
-
-/// `color`（0xRRGGBBAA。不透明度は使わない）の、中心から縁へ透明になる円（乗算していない RGBA）。
-fn glow_pixels(color: u32) -> Vec<u8> {
-    let [r, g, b, _] = color.to_be_bytes();
-    let half = GLOW_PX as f32 / 2.0;
-    (0..GLOW_PX * GLOW_PX)
-        .flat_map(|i| {
-            let x = (i % GLOW_PX) as f32 + 0.5 - half;
-            let y = (i / GLOW_PX) as f32 + 0.5 - half;
-            let t = ((x.hypot(y) / half - GLOW_CORE) / (1.0 - GLOW_CORE)).clamp(0.0, 1.0);
-            let alpha = GLOW_ALPHA * (1.0 - t * t * (3.0 - 2.0 * t));
-            [r, g, b, (alpha * 255.0).round() as u8]
-        })
-        .collect()
 }
 
 /// 持っている文字の見出し。改行と連続する空白は 1 つの空白にし、長ければ省略する。
@@ -204,49 +180,67 @@ impl Render for DragLayer {
                 .font(design::font::font())
                 .children(copy);
         }
-        // 文字が無ければ、運んでいる項目の絵。円に収まる大きさに合わせる（小さければ拡大する）。
+        // 文字が無ければ、運んでいる項目の絵。収まる大きさに合わせる（小さければ拡大する）。
         let content = match (&forwarding.text, &forwarding.image) {
             (Some(text), _) => Some(
                 div()
-                    .max_w(px(FIT))
+                    .max_w(px(CONTENT_W))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
                     .text_size(px(font_size::SM))
-                    .text_center()
-                    .line_clamp(3)
                     .child(snippet(text))
                     .into_any_element(),
             ),
             (None, Some(icon)) => self.copy(icon).map(|image| {
                 let (w, h) = (icon.width as f32, icon.height as f32);
-                let fit = (FIT / w).min(FIT / h);
-                img(image).w(px(w * fit)).h(px(h * fit)).into_any_element()
+                let fit = (CONTENT_W / w).min(IMAGE_H / h);
+                img(image)
+                    .w(px(w * fit))
+                    .h(px(h * fit))
+                    .rounded(px(radius::SM))
+                    .into_any_element()
             }),
             (None, None) => None,
         };
-        // 影は中身（と余白）を拡大した楕円で、中身の後ろに敷く。
-        let grow = (SHADOW_SCALE - 1.0) / 2.0;
-        let shadow = self.glow().map(|image| {
-            img(image)
-                .object_fit(ObjectFit::Fill)
-                .absolute()
-                .left(relative(-grow))
-                .top(relative(-grow))
-                .w(relative(SHADOW_SCALE))
-                .h(relative(SHADOW_SCALE))
-        });
+        let shadow = |alpha: f32, blur: f32, spread: f32| BoxShadow {
+            color: hsla(0.0, 0.0, 0.0, alpha),
+            offset: point(px(0.0), px(0.0)),
+            blur_radius: px(blur),
+            spread_radius: px(spread),
+            inset: false,
+        };
+        // 影は中身（と余白とラベル）の箱に付け、中身は箱の上寄りに置く。上に同じ高さを空けて、中身を中央に保つ。
         div()
             .size_full()
             .flex()
+            .flex_col()
             .items_center()
             .justify_center()
             .opacity(vis)
             .font(design::font::font())
-            .text_color(rgba(ON_GLOW))
+            .text_color(rgba(ON_SHADOW))
+            .child(div().h(px(LABEL_H + LABEL_GAP)))
             .child(
                 div()
-                    .relative()
+                    .flex()
+                    .flex_col()
+                    .items_center()
                     .p(px(PAD))
-                    .children(shadow)
-                    .child(div().relative().children(content)),
+                    .rounded(px(radius::LG))
+                    .shadow(vec![
+                        shadow(SHADOW_ALPHA, SHADOW_BLUR, SHADOW_SPREAD),
+                        shadow(SHADOW_ALPHA, SHADOW_BLUR / 2.0, 0.0),
+                    ])
+                    .children(content)
+                    .child(
+                        div()
+                            .h(px(LABEL_H))
+                            .mt(px(LABEL_GAP))
+                            .text_size(px(font_size::SM))
+                            .opacity(0.8)
+                            .child(i18n::t(cx, "forward.send")),
+                    ),
             )
     }
 }
@@ -254,15 +248,6 @@ impl Render for DragLayer {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_glow_is_opaque_in_the_middle_and_clear_at_the_edge() {
-        let pixels = glow_pixels(0x1020_30ff);
-        let at = |x: u32, y: u32| &pixels[((y * GLOW_PX + x) * 4) as usize..][..4];
-        assert_eq!(at(GLOW_PX / 2, GLOW_PX / 2), [0x10, 0x20, 0x30, 153]);
-        assert_eq!(at(0, GLOW_PX / 2)[3], 0);
-        assert_eq!(at(0, 0)[3], 0);
-    }
 
     #[test]
     fn the_display_fades_in_and_keeps_its_content_until_it_has_faded_out() {

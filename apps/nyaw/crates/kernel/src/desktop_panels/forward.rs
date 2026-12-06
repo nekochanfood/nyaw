@@ -17,6 +17,8 @@ const MARGIN: f32 = 0.04;
 /// 押してから選択の読み取りを待つ上限。ゲームがあれば、読み終えるまで面の外への移動を送らないので、応答しない
 /// アプリで長く止めない。
 const READ_WAIT: Duration = Duration::from_secs(1);
+/// 運んでいるものの表示の（幅, 距離）と、表示をやめた時刻。
+pub(crate) type CarryHold = Option<((f32, f32), Option<Instant>)>;
 /// 表示をやめてから幅を保つ時間（ms）。表示のフェードアウト（`Motion::Exit`）より長くする。
 const FADE_OUT_MS: u64 = 400;
 /// 指先に出す表示の、頭から [`CARD_DISTANCE`] 離れた面での幅（m）。
@@ -309,31 +311,32 @@ impl<B: VrBackend> Kernel<B> {
                         .then_some(id)
                 })?;
                 let panel = self.overlay.panel(source);
-                Some(match (forwarding.target, &forwarding.image) {
+                // 表示は、取得元の面と同じ距離に置く（頭から面までの距離）。
+                let distance = (panel.pose.position - self.overlay.hmd().position).length();
+                let scale = (distance / CARD_DISTANCE).clamp(0.5, 2.0);
+                let width = match (forwarding.target, &forwarding.image) {
                     (DropTarget::Window, Some(_)) => {
                         CARD_PX * panel.size.x / panel.resolution.0 as f32
                     }
-                    _ => {
-                        let distance = panel.pose.position - self.overlay.hmd().position;
-                        CARD_WIDTH * (distance.length() / CARD_DISTANCE).clamp(0.5, 2.0)
-                    }
-                })
+                    _ => CARD_WIDTH * scale,
+                };
+                Some((width, CARD_DISTANCE * scale))
             });
             let before = self.forward_shown[slot];
-            let width = match (shown, before) {
-                (Some(width), _) => {
-                    self.forward_shown[slot] = Some((width, None));
-                    Some(width)
+            let placed = match (shown, before) {
+                (Some(placed), _) => {
+                    self.forward_shown[slot] = Some((placed, None));
+                    Some(placed)
                 }
-                (None, Some((width, left))) => {
+                (None, Some((placed, left))) => {
                     let left = left.unwrap_or_else(Instant::now);
                     let fading = left.elapsed() < Duration::from_millis(FADE_OUT_MS);
-                    self.forward_shown[slot] = fading.then_some((width, Some(left)));
-                    fading.then_some(width)
+                    self.forward_shown[slot] = fading.then_some((placed, Some(left)));
+                    fading.then_some(placed)
                 }
                 (None, None) => None,
             };
-            self.overlay.set_carry(hand, width);
+            self.overlay.set_carry(hand, placed);
         }
     }
 }
