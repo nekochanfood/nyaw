@@ -1,5 +1,6 @@
 # tests/linux_drag.rs の送り手と受け手の GTK アプリ。
-# 使い方: python3 app.py source|target <タイトル> <x> <y> <ファイル|ログ>
+# 使い方: python3 app.py source|link|target <タイトル> <x> <y> <ファイル|ログ>
+# link は、ブラウザーのリンクのドラッグと同じ形式（リンク先と、画像のアドレスを持つ HTML）を渡す。
 import sys
 
 import gi
@@ -12,7 +13,24 @@ role, title, x, y, path = sys.argv[1:]
 window = Gtk.Window(title=title)
 window.set_default_size(400, 300)
 
-if role == "source":
+LINK = "http://example.test/link"
+LINK_DATA = {
+    "text/x-moz-url": LINK,
+    "text/html": '<a href="%s"><img src="http://example.test/pic.png"></a>' % LINK,
+    "text/plain": LINK,
+}
+
+if role == "link":
+    box = Gtk.EventBox()
+    box.add(Gtk.Label(label="drag me"))
+    window.add(box)
+    targets = [Gtk.TargetEntry.new(mime, 0, 0) for mime in LINK_DATA]
+    box.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, targets, Gdk.DragAction.COPY)
+    box.connect(
+        "drag-data-get",
+        lambda w, c, data, i, t: data.set(data.get_target(), 8, LINK_DATA[data.get_target().name()].encode()),
+    )
+elif role == "source":
     box = Gtk.EventBox()
     box.add(Gtk.Label(label="drag me"))
     window.add(box)

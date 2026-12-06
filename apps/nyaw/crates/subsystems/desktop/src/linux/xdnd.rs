@@ -12,8 +12,9 @@ use x11rb::{
     protocol::{
         Event,
         xproto::{
-            AtomEnum, ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask, PropMode,
-            SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, Window, WindowClass,
+            AtomEnum, ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask,
+            GetPropertyReply, PropMode, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, Window,
+            WindowClass,
         },
     },
     rust_connection::RustConnection,
@@ -138,34 +139,32 @@ fn window(conn: &RustConnection, root: Window) -> Result<Window, Error> {
     Ok(window)
 }
 
-/// ホストのアプリがドラッグで渡している形式（XdndSelection の TARGETS）。分からなければ空。
-pub(super) fn offered(conn: &RustConnection, root: Window) -> Result<Vec<String>, Error> {
+/// XdndSelection の `target` を求めて、その値を読む。持ち主が答えなければ `None`。
+fn convert(
+    conn: &RustConnection,
+    root: Window,
+    target: impl FnOnce(&Atoms) -> u32,
+) -> Result<Option<GetPropertyReply>, Error> {
     let atoms = Atoms::new(conn)?.reply()?;
     let requestor = window(conn, root)?;
     conn.convert_selection(
         requestor,
         atoms.XdndSelection,
-        atoms.TARGETS,
+        target(&atoms),
         atoms.NYAW_TARGETS,
         x11rb::CURRENT_TIME,
     )?;
     conn.flush()?;
     let deadline = Instant::now() + REPLY_WAIT;
-    let mut names = Vec::new();
+    let mut reply = None;
     while Instant::now() < deadline {
         match conn.poll_for_event()? {
             Some(Event::SelectionNotify(n)) if n.requestor == requestor => {
                 if n.property != x11rb::NONE {
-                    let targets: Vec<u32> = conn
-                        .get_property(true, requestor, n.property, AtomEnum::ANY, 0, 1024)?
-                        .reply()?
-                        .value32()
-                        .map(Iterator::collect)
-                        .unwrap_or_default();
-                    for target in targets {
-                        let name = conn.get_atom_name(target)?.reply()?.name;
-                        names.push(String::from_utf8_lossy(&name).into_owned());
-                    }
+                    reply = Some(
+                        conn.get_property(true, requestor, n.property, AtomEnum::ANY, 0, 1 << 14)?
+                            .reply()?,
+                    );
                 }
                 break;
             }
@@ -175,7 +174,31 @@ pub(super) fn offered(conn: &RustConnection, root: Window) -> Result<Vec<String>
     }
     conn.destroy_window(requestor)?;
     conn.flush()?;
-    Ok(names)
+    Ok(reply)
+}
+
+/// ホストのアプリがドラッグで渡している形式（XdndSelection の TARGETS）。分からなければ空。
+pub(super) fn offered(conn: &RustConnection, root: Window) -> Result<Vec<String>, Error> {
+    let targets: Vec<u32> = convert(conn, root, |atoms| atoms.TARGETS)?
+        .and_then(|reply| Some(reply.value32()?.collect()))
+        .unwrap_or_default();
+    targets
+        .into_iter()
+        .map(|target| {
+            let name = conn.get_atom_name(target)?.reply()?.name;
+            Ok(String::from_utf8_lossy(&name).into_owned())
+        })
+        .collect()
+}
+
+/// ホストのアプリがドラッグで渡している、`mime` 形式の中身。
+pub(super) fn read(
+    conn: &RustConnection,
+    root: Window,
+    mime: &str,
+) -> Result<Option<Vec<u8>>, Error> {
+    let target = atom(conn, mime)?;
+    Ok(convert(conn, root, |_| target)?.map(|reply| reply.value))
 }
 
 struct Drag<'a> {

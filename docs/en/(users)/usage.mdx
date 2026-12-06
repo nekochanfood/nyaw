@@ -53,7 +53,7 @@ In a mirrored screen or window, press the trigger on selected text or on a file,
 - Text is sent as keyboard input to the game window. The clipboard is not used. Select a text field in the game first.
 - Line breaks are replaced with spaces. Up to 1,000 characters are sent at a time.
 - Files and images are sent as a drop onto the game window. This works with games that accept dropped files, such as Resonite.
-- An image from a browser is saved to a temporary file and then sent. A text link becomes a shortcut (`.url`) file.
+- A link in a browser (including an image wrapped in a link) is typed into the game as its URL. An image without a link is saved to a temporary file and then sent.
 - On Linux, you can send files and images from apps started from nyaw, or from a mirrored display on X11 or sway.
 - On Linux, start browsers and Qt apps from nyaw to send from them. A mirrored display has these limitations:
   - X11 display: you cannot send from Qt apps or send images from Chromium. An image from Firefox arrives as a URL, not as a file.
