@@ -263,10 +263,29 @@ pub fn save_at(
     write_atomic(path, |file| file.write_all(doc.to_string().as_bytes())).map_err(Error::Io)
 }
 
-/// 設定の変更を一つのスレッドで順番に保存する。破棄時にはキューを処理し終わるまで待つ。
-pub struct Writer {
-    sender: Option<std::sync::mpsc::Sender<(&'static str, &'static str, toml::Value)>>,
-    thread: Option<std::thread::JoinHandle<()>>,
+type Edit = (&'static str, &'static str, toml::Value);
+
+fn persist_edit(path: &Path, (table, key, value): Edit) {
+    if let Err(e) = save_at(path, table, key, value) {
+        logger::warn!(
+            "failed to save to config file",
+            table = table,
+            key = key,
+            path = path.display(),
+            error = e
+        );
+    }
+}
+
+/// 設定は受け付けた順に保存し、破棄時に完了を待つ。
+pub struct Writer(Queue);
+
+enum Queue {
+    Worker(
+        Option<std::sync::mpsc::Sender<Edit>>,
+        Option<std::thread::JoinHandle<()>>,
+    ),
+    OnExit(PathBuf, std::sync::Mutex<Vec<Edit>>),
 }
 
 impl Writer {
@@ -275,42 +294,46 @@ impl Writer {
         let thread = std::thread::Builder::new()
             .name("config-writer".into())
             .spawn(move || {
-                for (table, key, value) in receiver {
-                    if let Err(e) = save_at(&path, table, key, value) {
-                        logger::warn!(
-                            "failed to save to config file",
-                            table = table,
-                            key = key,
-                            path = path.display(),
-                            error = e
-                        );
-                    }
+                for edit in receiver {
+                    persist_edit(&path, edit);
                 }
             })?;
-        Ok(Self {
-            sender: Some(sender),
-            thread: Some(thread),
-        })
+        Ok(Self(Queue::Worker(Some(sender), Some(thread))))
+    }
+
+    pub(crate) fn on_exit(path: PathBuf) -> Self {
+        Self(Queue::OnExit(path, Default::default()))
     }
 
     pub fn save(&self, table: &'static str, key: &'static str, value: toml::Value) {
-        if self
-            .sender
-            .as_ref()
-            .is_none_or(|sender| sender.send((table, key, value)).is_err())
-        {
-            logger::warn!("failed to queue config save", table = table, key = key);
+        let edit = (table, key, value);
+        match &self.0 {
+            Queue::Worker(sender, _) => {
+                if sender.as_ref().is_none_or(|s| s.send(edit).is_err()) {
+                    logger::warn!("failed to queue config save", table = table, key = key);
+                }
+            }
+            Queue::OnExit(_, edits) => edits.lock().unwrap().push(edit),
         }
     }
 }
 
 impl Drop for Writer {
     fn drop(&mut self) {
-        drop(self.sender.take());
-        if let Some(thread) = self.thread.take()
-            && thread.join().is_err()
-        {
-            logger::warn!("config writer stopped unexpectedly");
+        match &mut self.0 {
+            Queue::Worker(sender, thread) => {
+                drop(sender.take());
+                if let Some(thread) = thread.take()
+                    && thread.join().is_err()
+                {
+                    logger::warn!("config writer stopped unexpectedly");
+                }
+            }
+            Queue::OnExit(path, edits) => {
+                for edit in edits.get_mut().unwrap().drain(..) {
+                    persist_edit(path, edit);
+                }
+            }
         }
     }
 }
@@ -339,6 +362,8 @@ fn resolve_target(path: &Path) -> io::Result<PathBuf> {
     Err(io::Error::other("too many config symlinks"))
 }
 
+mod access;
+
 /// 元の設定を残したまま同じファイルシステムに書き、書き込みが完了してから置き換える。
 fn write_atomic(
     path: &Path,
@@ -351,19 +376,21 @@ fn write_atomic(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     // 既存ファイルの書き込み権限がない場合は、直接の上書きと同様に失敗させる。
-    match fs::OpenOptions::new().write(true).open(&target) {
-        Ok(_) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+    let original = match fs::OpenOptions::new().write(true).open(&target) {
+        Ok(file) => Some(file),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
-    }
+    };
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-    write(temp.as_file_mut())?;
-    temp.as_file().sync_all()?;
-    match fs::metadata(&target) {
-        Ok(metadata) => temp.as_file().set_permissions(metadata.permissions())?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
+    if let Some(file) = &original {
+        access::check(file, temp.as_file())?;
     }
+    write(temp.as_file_mut())?;
+    if let Some(file) = original {
+        temp.as_file()
+            .set_permissions(file.metadata()?.permissions())?;
+    }
+    temp.as_file().sync_all()?;
     temp.persist(target).map_err(|e| e.error)?;
     Ok(())
 }
@@ -651,6 +678,21 @@ bold_text = true
     }
 
     #[test]
+    fn fallback_persists_edits_in_order_at_shutdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let writer = Writer::on_exit(path.clone());
+        writer.save("ui", "tooltips", value(true));
+        writer.save("overlay", "block_input", value(true));
+        writer.save("ui", "tooltips", value(false));
+        assert!(!path.exists());
+        drop(writer);
+        let saved = parse(&fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(saved.app["ui"]["tooltips"].as_bool(), Some(false));
+        assert_eq!(saved.overlay.block_input, Some(true));
+    }
+
+    #[test]
     fn writer_drains_in_order_and_keeps_other_keys() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
@@ -662,6 +704,78 @@ bold_text = true
         let saved = parse(&fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!(saved.app["ui"]["tooltips"].as_bool(), Some(false));
         assert_eq!(saved.overlay.block_input, Some(false));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_protected_dacl_is_not_replaced_with_inherited_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        // Preserve the current ACEs but protect the file from inheriting the directory ACL.
+        assert!(
+            std::process::Command::new("icacls")
+                .arg(&path)
+                .arg("/inheritance:d")
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(
+            matches!(save_at(&path, "ui", "tooltips", false), Err(Error::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied)
+        );
+        assert_eq!(fs::read_to_string(path).unwrap(), "[ui]\ntooltips = true\n");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_custom_access_acl_is_not_discarded() {
+        use rustix::fs::{XattrFlags, fsetxattr};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        let file = fs::File::open(&path).unwrap();
+        // Linux POSIX ACL version 2: owner rw, named uid r, group ---, mask r, other ---.
+        let mut acl = 2u32.to_le_bytes().to_vec();
+        for (tag, perm, id) in [
+            (1u16, 6u16, u32::MAX),
+            (2, 4, 42424),
+            (4, 0, u32::MAX),
+            (16, 4, u32::MAX),
+            (32, 0, u32::MAX),
+        ] {
+            acl.extend(tag.to_le_bytes());
+            acl.extend(perm.to_le_bytes());
+            acl.extend(id.to_le_bytes());
+        }
+        match fsetxattr(&file, "system.posix_acl_access", &acl, XattrFlags::empty()) {
+            Ok(()) => {}
+            Err(rustix::io::Errno::NOTSUP) => return,
+            Err(e) => panic!("cannot create ACL fixture: {e}"),
+        }
+        assert!(
+            matches!(save_at(&path, "ui", "tooltips", false), Err(Error::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied)
+        );
+        assert_eq!(fs::read_to_string(path).unwrap(), "[ui]\ntooltips = true\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacement_requires_a_writable_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        if tempfile::NamedTempFile::new_in(dir.path()).is_err() {
+            fs::OpenOptions::new().write(true).open(&path).unwrap();
+            assert!(save_at(&path, "ui", "tooltips", false).is_err());
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                "[ui]\ntooltips = true\n"
+            );
+        }
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     #[cfg(unix)]

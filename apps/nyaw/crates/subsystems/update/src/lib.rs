@@ -6,8 +6,9 @@ use std::fmt::Display;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -177,27 +178,66 @@ fn github_releases(repository: &str) -> String {
 
 /// `feed` のすべてのページを取得する（どれを推奨するかは呼び出し側が決める）。別スレッドで呼び出す。
 pub fn check(feed: &Feed) -> Result<Vec<Release>, String> {
+    static GITHUB_RESET: Mutex<Option<SystemTime>> = Mutex::new(None);
+    if feed.url.starts_with("https://api.github.com/") {
+        check_pages(feed, &GITHUB_RESET)
+    } else {
+        check_pages(feed, &Mutex::new(None))
+    }
+}
+
+fn check_pages(feed: &Feed, cooldown: &Mutex<Option<SystemTime>>) -> Result<Vec<Release>, String> {
     let deadline = Instant::now() + LIST_TIMEOUT;
     let mut releases = Vec::new();
-    for page in 1..=MAX_PAGES {
+    let base = feed.url.strip_suffix("?per_page=100");
+    let (mut page, mut size) = (1, 100);
+    for _ in 0..MAX_PAGES {
+        if let Some(wait) = cooldown
+            .lock()
+            .unwrap()
+            .and_then(|t| t.duration_since(SystemTime::now()).ok())
+        {
+            return Err(format!(
+                "GitHub rate limit: retry in {} seconds",
+                wait.as_secs() + 1
+            ));
+        }
         let timeout = deadline
             .checked_duration_since(Instant::now())
             .filter(|d| !d.is_zero())
             .ok_or("release list request timed out")?;
-        let url = if page == 1 {
-            feed.url.clone()
-        } else {
-            format!(
-                "{}{}page={page}",
-                feed.url,
-                if feed.url.contains('?') { "&" } else { "?" }
-            )
-        };
+        let mut url = base.map_or_else(|| feed.url.clone(), |url| format!("{url}?per_page={size}"));
+        if page != 1 {
+            let separator = if url.contains('?') { '&' } else { '?' };
+            url.push_str(&format!("{separator}page={page}"));
+        }
         let mut response = agent(timeout)
             .get(&url)
+            .config()
+            .http_status_as_error(false)
+            .build()
             .header("Accept", "application/vnd.github+json")
             .call()
             .map_err(|e| format!("cannot reach {url}: {e}"))?;
+        let headers = response.headers();
+        let number = |name: &str| headers.get(name)?.to_str().ok()?.parse::<u64>().ok();
+        let status = response.status().as_u16();
+        let exhausted = number("x-ratelimit-remaining") == Some(0);
+        if exhausted || matches!(status, 403 | 429) {
+            let reset = exhausted
+                .then(|| number("x-ratelimit-reset"))
+                .flatten()
+                .and_then(|epoch| UNIX_EPOCH.checked_add(Duration::from_secs(epoch)));
+            let retry = number("retry-after")
+                .and_then(|secs| SystemTime::now().checked_add(Duration::from_secs(secs)));
+            if let Some(until) = reset.max(retry) {
+                let mut current = cooldown.lock().unwrap();
+                *current = Some(current.map_or(until, |old| old.max(until)));
+            }
+        }
+        if !response.status().is_success() {
+            return Err(format!("cannot fetch release list: HTTP {status}"));
+        }
         // Link の URL は使わず、同じ取得元にページ番号だけを加える。
         let next = response.headers().get_all("link").iter().any(|header| {
             header.to_str().is_ok_and(|value| {
@@ -220,14 +260,29 @@ pub fn check(feed: &Feed) -> Result<Vec<Release>, String> {
             .read_to_end(&mut body)
             .map_err(err)?;
         if body.len() as u64 > MAX_LIST {
+            if base.is_some() && size > 1 {
+                // 読み込み済みの件数を保ち、同じ開始位置から小さいページでやり直す。
+                let smaller = match size {
+                    100 => 25,
+                    25 => 5,
+                    _ => 1,
+                };
+                page = (page - 1) * (size / smaller) + 1;
+                size = smaller;
+                continue;
+            }
             return Err(format!(
                 "the release list page is larger than {MAX_LIST} bytes"
             ));
         }
         releases.extend(parse_releases(&body, feed.package)?);
+        if Instant::now() >= deadline {
+            return Err("release list request timed out".into());
+        }
         if !next {
             return Ok(releases);
         }
+        page += 1;
     }
     Err(format!("the release list exceeds {MAX_PAGES} pages"))
 }

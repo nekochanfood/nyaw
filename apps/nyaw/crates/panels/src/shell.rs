@@ -18,10 +18,11 @@ pub trait Shell: 'static {
     fn sync_settings(
         &self,
         app: &toml::Table,
+        uses_config_file: bool,
         writer: Option<&kernel::config::Writer>,
         cx: &mut App,
     ) -> bool {
-        let _ = (app, writer, cx);
+        let _ = (app, uses_config_file, writer, cx);
         false
     }
 

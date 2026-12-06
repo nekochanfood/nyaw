@@ -27,10 +27,11 @@ impl Shell for Nyaw {
     fn sync_settings(
         &self,
         app: &toml::Table,
+        uses_config_file: bool,
         writer: Option<&kernel::config::Writer>,
         cx: &mut App,
     ) -> bool {
-        let changed = preferences::sync(app, writer, cx);
+        let changed = preferences::sync(app, uses_config_file, writer, cx);
         let preferences = preferences::get(cx);
         // 文字サイズと太字化は GPUI 側（スレッド単位）に保持する。不整合があれば、設定未変更でも同期する。
         design::font::set_text(preferences.text_scale, preferences.bold_text, cx);

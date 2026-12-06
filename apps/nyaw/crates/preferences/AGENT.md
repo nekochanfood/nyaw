@@ -65,7 +65,7 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:53c640f7bfb80e4d195959ea9e00099fc42f23bf8ba0f5004a8ebe62a63426ee -->
+<!-- coderabbit-ai-generated-section:v1:86ea9f3140b1f0bd560d3ffab87310fb604524974628c4ed2ac1db13cc00d601 -->
 
 ```rust
 Preferences;      // 現在の値（Preferences::load で設定ファイルのテーブルから読み込む）
@@ -74,7 +74,7 @@ Tables;           // このクレートが読むテーブルの定義
 State;            // 現在の値と反映待ちの変更（GPUI のグローバル）
 get(cx);          // 現在の値の取得
 set(change, cx);  // 変更のキューイング
-sync(app, writer, cx); // 読み込み、反映、保存の予約（ui::sync_settings が呼ぶ）
+sync(app, uses_config_file, writer, cx); // 読み込み、反映、保存の予約（ui::sync_settings が呼ぶ）
 ```
 
 <!-- /coderabbit-ai-generated:v1 -->

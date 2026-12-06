@@ -438,14 +438,14 @@ impl Kernel {
         let mut kernel = Self::with_backend(vr, config);
         kernel.config_path = config::path();
         if let Some(path) = &kernel.config_path {
-            match config::Writer::start(path.clone()) {
-                Ok(writer) => kernel.config_writer = Some(writer),
-                Err(e) => logger::warn!(
-                    "failed to start config writer",
+            kernel.config_writer = Some(config::Writer::start(path.clone()).unwrap_or_else(|e| {
+                logger::warn!(
+                    "config writer unavailable; saving queued changes on exit",
                     path = path.display(),
                     error = e
-                ),
-            }
+                );
+                config::Writer::on_exit(path.clone())
+            }));
         }
         kernel.audio = audio::Engine::open();
         kernel.media = Some(subsystems::media::Media::start());

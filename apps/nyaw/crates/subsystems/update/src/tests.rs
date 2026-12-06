@@ -188,7 +188,15 @@ fn only_a_loopback_server_can_stand_in_for_github() {
 }
 
 /// 100 件のプレリリースの後に正式版を返す。2 ページ目の失敗も再現する。
-fn paged_feed(fail_second: bool) -> (Feed, std::sync::mpsc::Receiver<String>) {
+#[derive(Clone, Copy)]
+enum SecondPage {
+    Stable,
+    Fail,
+    Oversize,
+    Exhausted,
+}
+
+fn paged_feed(second: SecondPage) -> (Feed, std::sync::mpsc::Receiver<String>) {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -213,7 +221,15 @@ fn paged_feed(fail_second: bool) -> (Feed, std::sync::mpsc::Receiver<String>) {
     )];
     let (sent, received) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        for (i, stream) in listener.incoming().take(2).enumerate() {
+        for (i, stream) in listener
+            .incoming()
+            .take(if matches!(second, SecondPage::Oversize) {
+                3
+            } else {
+                2
+            })
+            .enumerate()
+        {
             let mut reader = BufReader::new(stream.unwrap());
             let mut request = String::new();
             reader.read_line(&mut request).unwrap();
@@ -231,7 +247,11 @@ fn paged_feed(fail_second: bool) -> (Feed, std::sync::mpsc::Receiver<String>) {
                     "Link: <https://example.invalid/other>; rel=\"next\"\r\n",
                     serde_json::to_vec(&first).unwrap(),
                 )
-            } else if fail_second {
+            } else if i == 1 && matches!(second, SecondPage::Oversize) {
+                ("200 OK", "", vec![b' '; MAX_LIST as usize + 1])
+            } else if matches!(second, SecondPage::Exhausted) {
+                ("403 Forbidden", "Retry-After: 60\r\n", Vec::new())
+            } else if matches!(second, SecondPage::Fail) {
                 ("500 Internal Server Error", "", Vec::new())
             } else {
                 ("200 OK", "", serde_json::to_vec(&last).unwrap())
@@ -257,7 +277,7 @@ fn paged_feed(fail_second: bool) -> (Feed, std::sync::mpsc::Receiver<String>) {
 
 #[test]
 fn checks_later_pages_for_stable_releases() {
-    let (feed, requests) = paged_feed(false);
+    let (feed, requests) = paged_feed(SecondPage::Stable);
     let releases = check(&feed).unwrap();
     assert_eq!(releases.len(), 101);
     assert_eq!(
@@ -274,10 +294,38 @@ fn checks_later_pages_for_stable_releases() {
 
 #[test]
 fn a_later_page_failure_does_not_report_an_incomplete_list() {
-    let (feed, requests) = paged_feed(true);
+    let (feed, requests) = paged_feed(SecondPage::Fail);
     assert!(check(&feed).is_err());
     assert_eq!(requests.recv().unwrap(), "/releases?per_page=100");
     assert_eq!(requests.recv().unwrap(), "/releases?per_page=100&page=2");
+}
+
+#[test]
+fn an_oversized_later_page_resumes_at_the_same_release() {
+    let (feed, requests) = paged_feed(SecondPage::Oversize);
+    let releases = check(&feed).unwrap();
+    assert_eq!(releases.len(), 101);
+    assert_eq!(releases.last().unwrap().build, 99);
+    assert_eq!(
+        requests.into_iter().collect::<Vec<_>>(),
+        [
+            "/releases?per_page=100",
+            "/releases?per_page=100&page=2",
+            "/releases?per_page=25&page=5"
+        ]
+    );
+}
+
+#[test]
+fn rate_limit_on_a_later_page_defers_the_next_check() {
+    let (feed, _requests) = paged_feed(SecondPage::Exhausted);
+    let cooldown = Mutex::new(None);
+    assert!(check_pages(&feed, &cooldown).unwrap_err().contains("403"));
+    assert!(
+        check_pages(&feed, &cooldown)
+            .unwrap_err()
+            .contains("retry in")
+    );
 }
 
 #[test]

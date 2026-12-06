@@ -288,7 +288,12 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     let settings = kernel.settings();
     let changed = ctl.settings != settings;
     ctl.settings = settings;
-    let app_changed = shell(cx).sync_settings(kernel.app_config(), kernel.config_writer(), cx);
+    let app_changed = shell(cx).sync_settings(
+        kernel.app_config(),
+        kernel.config_path().is_some(),
+        kernel.config_writer(),
+        cx,
+    );
     if app_changed {
         cx.default_global::<PanelControl>().app_revision += 1;
     }
