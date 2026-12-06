@@ -331,7 +331,7 @@ fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
     let text = "[logger]\nlevel = \"debug\"\n[design]\ntheme = \"light\"\nbold_text = true\n";
     kernel::config::save_at(&path, "logger", "level", "debug").unwrap();
     kernel::config::save_at(&path, "design", "bold_text", true).unwrap();
-    let store = kernel::config::Store::new(path.clone()).unwrap();
+    let store = kernel::config::Store::new(path.clone());
     let app = kernel::config::parse(text).unwrap().app;
     cx.update(|cx| {
         assert!(sync(&app, None, cx), "初回の読み込み");

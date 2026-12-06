@@ -4,8 +4,10 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use subsystems::{os, vr};
@@ -232,22 +234,40 @@ pub fn value(v: impl serde::Serialize) -> toml::Value {
     toml::Value::try_from(v).expect("settings serialize to TOML values")
 }
 
+/// 設定の保存を待つ上限。ファイルシステムが応答しなくなっても、終了の処理がこの時間で進むようにする。
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
+
 enum SaveCommand {
     Write(String, String, toml::Value),
     Flush(mpsc::SyncSender<bool>),
     Stop,
 }
 
-/// 同じファイルへの変更を到着順に書き込む。破棄時には待機中の変更を処理してからスレッドを終了する。
+fn warn_save_failed(path: &Path, table: &str, key: &str, error: Error) {
+    logger::warn!(
+        "failed to save to config file",
+        table = table,
+        key = key,
+        path = path.display(),
+        error = error
+    );
+}
+
+/// 同じファイルへの変更を到着順に書き込む。破棄時には待機中の変更を処理してからスレッドを終了するが、応答しないワーカーは
+/// [`FLUSH_TIMEOUT`] で切り離す。スレッドを起動できなかった場合は、呼び出し側のスレッドで同期的に保存する。
 pub struct Store {
     path: PathBuf,
     commands: mpsc::Sender<SaveCommand>,
     worker: Option<JoinHandle<()>>,
+    finished: mpsc::Receiver<()>,
+    stalled: AtomicBool,
+    fallback_failed: AtomicBool,
 }
 
 impl Store {
-    pub fn new(path: PathBuf) -> io::Result<Self> {
+    pub fn new(path: PathBuf) -> Self {
         let (commands, receiver) = mpsc::channel();
+        let (finished_tx, finished) = mpsc::channel();
         let destination = path.clone();
         let worker = thread::Builder::new()
             .name("config-writer".into())
@@ -258,13 +278,7 @@ impl Store {
                         SaveCommand::Write(table, key, value) => {
                             if let Err(error) = save_at(&destination, &table, &key, value) {
                                 success = false;
-                                logger::warn!(
-                                    "failed to save to config file",
-                                    table = table,
-                                    key = key,
-                                    path = destination.display(),
-                                    error = error
-                                );
+                                warn_save_failed(&destination, &table, &key, error);
                             }
                         }
                         SaveCommand::Flush(reply) => {
@@ -274,43 +288,107 @@ impl Store {
                         SaveCommand::Stop => break,
                     }
                 }
-            })?;
-        Ok(Self {
+                let _ = finished_tx.send(());
+            });
+        let worker = match worker {
+            Ok(worker) => Some(worker),
+            Err(error) => {
+                logger::error!(
+                    "cannot start config writer, saving synchronously",
+                    path = path.display(),
+                    error = error
+                );
+                None
+            }
+        };
+        Self {
             path,
             commands,
-            worker: Some(worker),
-        })
+            worker,
+            finished,
+            stalled: AtomicBool::new(false),
+            fallback_failed: AtomicBool::new(false),
+        }
     }
 
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// 書き込みを依頼する。実際の I/O はワーカーが行う。
+    /// 書き込みを依頼する。実際の I/O はワーカーが行い、ワーカーが使えない場合はこのスレッドで同期的に行う。
     pub fn write(&self, table: &str, key: &str, value: impl Into<toml::Value>) {
+        let value = value.into();
         if self
             .commands
-            .send(SaveCommand::Write(table.into(), key.into(), value.into()))
+            .send(SaveCommand::Write(table.into(), key.into(), value.clone()))
             .is_err()
         {
-            logger::error!("config writer stopped", path = self.path.display());
+            // ワーカーが起動しなかった、または終了済みであれば、依頼したこのスレッドで保存する。
+            if let Err(error) = save_at(&self.path, table, key, value) {
+                self.fallback_failed.store(true, Ordering::SeqCst);
+                warn_save_failed(&self.path, table, key, error);
+            }
         }
     }
 
-    /// それまでの依頼を待ち、前回の flush 以降に失敗がなければ true を返す。
+    /// それまでの依頼を最大 [`FLUSH_TIMEOUT`] まで待ち、前回の flush 以降に失敗がなければ true を返す。
+    /// ワーカーが応答しない場合は時間切れで false を返し、終了の処理が進むようにする。
     pub fn flush(&self) -> bool {
+        self.flush_within(FLUSH_TIMEOUT)
+    }
+
+    fn flush_within(&self, timeout: Duration) -> bool {
         let (reply, received) = mpsc::sync_channel(0);
-        self.commands.send(SaveCommand::Flush(reply)).is_ok() && received.recv().unwrap_or(false)
+        if self.commands.send(SaveCommand::Flush(reply)).is_err() {
+            // ワーカーが無い場合の書き込みは同期処理済みである。前回の flush 以降の失敗だけを報告する。
+            return !self.fallback_failed.swap(false, Ordering::SeqCst);
+        }
+        match received.recv_timeout(timeout) {
+            Ok(success) => {
+                self.stalled.store(false, Ordering::SeqCst);
+                success
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                self.stalled.store(true, Ordering::SeqCst);
+                logger::warn!(
+                    "timed out waiting for config writer",
+                    path = self.path.display(),
+                    timeout = ?timeout
+                );
+                false
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => false,
+        }
     }
 }
 
 impl Drop for Store {
     fn drop(&mut self) {
         let _ = self.commands.send(SaveCommand::Stop);
-        if let Some(worker) = self.worker.take()
-            && worker.join().is_err()
-        {
-            logger::error!("config writer panicked", path = self.path.display());
+        if self.stalled.load(Ordering::SeqCst) {
+            // 応答しないワーカーを待ち続けると終了できない。ハンドルを切り離し、プロセスの終了で止める。
+            logger::warn!(
+                "detaching stalled config writer",
+                path = self.path.display()
+            );
+            let _ = self.worker.take();
+            return;
+        }
+        match self.finished.recv_timeout(FLUSH_TIMEOUT) {
+            Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if let Some(worker) = self.worker.take()
+                    && worker.join().is_err()
+                {
+                    logger::error!("config writer panicked", path = self.path.display());
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                logger::warn!(
+                    "detaching stalled config writer",
+                    path = self.path.display()
+                );
+                let _ = self.worker.take();
+            }
         }
     }
 }
@@ -551,11 +629,27 @@ bold_text = true
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// テスト専用の設定ファイルを、排他的に作成したディレクトリの中に置くパスを返す。
+    fn exclusive_config(name: &str, initial: &str) -> (PathBuf, PathBuf) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = loop {
+            let n = NEXT.fetch_add(1, Ordering::SeqCst);
+            let dir = std::env::temp_dir().join(format!("nyaw-{name}-{}-{n}", std::process::id()));
+            match fs::create_dir(&dir) {
+                Ok(()) => break dir,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("create exclusive temp dir {}: {e}", dir.display()),
+            }
+        };
+        let path = dir.join("config.toml");
+        fs::write(&path, initial).unwrap();
+        (dir, path)
+    }
+
     #[test]
     fn writer_orders_changes_flushes_and_preserves_other_tables() {
-        let path = std::env::temp_dir().join(format!("nyaw-writer-{}.toml", std::process::id()));
-        fs::write(&path, "[other]\nvalue = 7\n").unwrap();
-        let store = Store::new(path.clone()).unwrap();
+        let (dir, path) = exclusive_config("writer", "[other]\nvalue = 7\n");
+        let store = Store::new(path.clone());
         store.write("overlay", "ui_scale", 0.8);
         let table = String::from("design");
         let key = String::from("bold_text");
@@ -571,15 +665,13 @@ bold_text = true
         drop(store);
         let result: toml::Table = fs::read_to_string(&path).unwrap().parse().unwrap();
         assert_eq!(result["design"]["bold_text"].as_bool(), Some(false));
-        fs::remove_file(path).unwrap();
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn writer_reports_failure_and_does_not_overwrite_invalid_file() {
-        let path =
-            std::env::temp_dir().join(format!("nyaw-writer-invalid-{}.toml", std::process::id()));
-        fs::write(&path, "[broken\n").unwrap();
-        let store = Store::new(path.clone()).unwrap();
+        let (dir, path) = exclusive_config("writer-invalid", "[broken\n");
+        let store = Store::new(path.clone());
         store.write("overlay", "ui_scale", 1.0);
         assert!(!store.flush());
         assert_eq!(fs::read_to_string(&path).unwrap(), "[broken\n");
@@ -587,7 +679,76 @@ bold_text = true
         store.write("overlay", "ui_scale", 0.8);
         assert!(store.flush());
         drop(store);
-        fs::remove_file(path).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn writer_without_worker_saves_synchronously_and_reports_failure() {
+        let (dir, path) = exclusive_config("writer-fallback", "[other]\nvalue = 7\n");
+        let (commands, receiver) = mpsc::channel();
+        drop(receiver);
+        let (finished_tx, finished) = mpsc::channel();
+        drop(finished_tx);
+        let store = Store {
+            path: path.clone(),
+            commands,
+            worker: None,
+            finished,
+            stalled: AtomicBool::new(false),
+            fallback_failed: AtomicBool::new(false),
+        };
+        store.write("overlay", "block_input", true);
+        // 同期保存なので、flush の前に反映されている。
+        let result: toml::Table = fs::read_to_string(&path).unwrap().parse().unwrap();
+        assert_eq!(result["overlay"]["block_input"].as_bool(), Some(true));
+        assert!(store.flush());
+        fs::write(&path, "[broken\n").unwrap();
+        store.write("overlay", "block_input", false);
+        assert!(!store.flush());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[broken\n");
+        drop(store);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn flush_times_out_and_drop_detaches_stalled_worker() {
+        let (commands, receiver) = mpsc::channel();
+        let (finished_tx, finished) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let (exited_tx, exited) = mpsc::channel::<()>();
+        let worker = thread::spawn(move || {
+            // 最初の依頼を受けたあと止まることで、応答しないファイルシステムを代わりに再現する。
+            if receiver.recv().is_ok() {
+                let _ = released.recv();
+            }
+            let _ = finished_tx.send(());
+            let _ = exited_tx.send(());
+        });
+        let store = Store {
+            path: PathBuf::from("config.toml"),
+            commands,
+            worker: Some(worker),
+            finished,
+            stalled: AtomicBool::new(false),
+            fallback_failed: AtomicBool::new(false),
+        };
+        store.write("overlay", "block_input", true);
+        let started = std::time::Instant::now();
+        assert!(!store.flush_within(Duration::from_millis(100)));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "flush は期限で返る: {:?}",
+            started.elapsed()
+        );
+        let started = std::time::Instant::now();
+        drop(store);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "破棄は止まったワーカーを切り離す: {:?}",
+            started.elapsed()
+        );
+        release.send(()).unwrap();
+        exited.recv_timeout(Duration::from_secs(2)).unwrap();
     }
 
     #[test]

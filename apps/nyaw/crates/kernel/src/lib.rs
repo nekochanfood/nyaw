@@ -435,13 +435,7 @@ impl Kernel {
         };
         logger::info!("runtime selected", runtime = ?vr.runtime());
         let mut kernel = Self::with_backend(vr, config);
-        kernel.config_store = config::path().and_then(|path| match config::Store::new(path) {
-            Ok(store) => Some(store),
-            Err(error) => {
-                logger::error!("cannot start config writer", error = error);
-                None
-            }
-        });
+        kernel.config_store = config::path().map(config::Store::new);
         kernel.audio = audio::Engine::open();
         kernel.media = Some(subsystems::media::Media::start());
         kernel.set_notifications(subsystems::notifications::Notifications::start());
@@ -1658,7 +1652,7 @@ mod tests {
         std::fs::write(&path, "[design]\ntheme = \"light\"\n").unwrap();
         let (mut k, _) = kernel();
         assert_eq!(k.config_path(), None);
-        k.config_store = Some(config::Store::new(path.clone()).unwrap());
+        k.config_store = Some(config::Store::new(path.clone()));
         k.set(Setting::LodQuality(LodQuality::High));
         assert!(k.config_store().unwrap().flush());
         let saved = config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();

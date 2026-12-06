@@ -536,7 +536,7 @@ pub fn run_shell(
     });
 }
 
-/// イベントループを閉じる前に、受け付けた設定の保存が完了するのを待つ。
+/// イベントループを閉じる前に、受け付けた設定の保存が完了するのを上限まで待つ。
 fn flush_config(kernel: &Kernel) {
     if let Some(store) = kernel.config_store()
         && !store.flush()
