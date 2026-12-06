@@ -1,5 +1,5 @@
 //! sway の IPC（`swaymsg`）。Wayland ではほかのアプリのウィンドウの位置が分からないので、コンポジタに聞く。
-// ponytail: sway だけ。Hyprland や KDE で要れば、同じ 2 つの関数をそのコンポジタの IPC で足す。
+//! Hyprland は [`super::hyprland`] を使う。
 
 use std::process::Command;
 

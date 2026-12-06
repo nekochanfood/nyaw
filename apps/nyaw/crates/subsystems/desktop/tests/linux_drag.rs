@@ -38,7 +38,8 @@ fn pause() {
 }
 
 fn dir() -> PathBuf {
-    let dir = std::env::temp_dir().join("nyaw-linux-drag");
+    // 共有の /tmp で、別の利用者の実行と衝突しないようプロセスごとに分ける。
+    let dir = std::env::temp_dir().join(format!("nyaw-linux-drag-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(FILE), "dropped").unwrap();
     dir

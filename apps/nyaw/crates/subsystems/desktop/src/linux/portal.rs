@@ -317,6 +317,26 @@ impl Portal {
         Ok(())
     }
 
+    /// evdev の `Ctrl+V` を、押して `hold` の間押したままにして送る。
+    pub fn ctrl_v(&self, hold: Duration) -> std::io::Result<bool> {
+        if !self.keyboard() {
+            return Err(std::io::Error::other(
+                "the desktop portal did not allow the keyboard",
+            ));
+        }
+        // evdev のキーコード: 左 Ctrl と V。
+        let chord = |down: bool| {
+            [
+                os::keyboard::KeyEvent { code: 29, down },
+                os::keyboard::KeyEvent { code: 47, down },
+            ]
+        };
+        self.keys(&chord(true))?;
+        std::thread::sleep(hold);
+        self.keys(&chord(false))?;
+        Ok(true)
+    }
+
     fn keyboard_session(
         &self,
     ) -> std::io::Result<(&RemoteDesktop, &Session<RemoteDesktop>, Option<&Eis>)> {
@@ -333,6 +353,13 @@ impl Portal {
             )),
         }
     }
+}
+
+/// evdev の `Ctrl+V` を、押して `hold` の間押したままにして送る。
+/// data-control の無い環境（GNOME）では XTest のキーが Xwayland のウィンドウに届かないため、
+/// X11 のクリップボードを借りて貼り付けるときは、こちらで送る。
+pub(super) fn ctrl_v(hold: Duration) -> std::io::Result<bool> {
+    shared(None).map_err(std::io::Error::other)?.ctrl_v(hold)
 }
 
 /// 許可された操作の libei の接続。接続できなければ `None`（Notify* で送る）。

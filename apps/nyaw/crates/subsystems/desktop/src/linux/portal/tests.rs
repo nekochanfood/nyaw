@@ -664,3 +664,54 @@ fn the_portal_axes_are_positive_down_and_right() {
         [(Axis::Vertical, 0), (Axis::Horizontal, 0)]
     ));
 }
+
+/// evdev の 左 Ctrl (29) と V (47) を、押す順と離す順で送る。
+#[test]
+fn ctrl_v_sends_the_chord_through_the_portal() {
+    let desktop = Desktop::open(Setup {
+        eis: false,
+        ..SETUP
+    });
+    let portal = desktop.portal();
+    desktop.calls();
+    assert!(portal.ctrl_v(Duration::ZERO).unwrap());
+    assert_eq!(
+        desktop.calls(),
+        [
+            "Keycode 29 1",
+            "Keycode 47 1",
+            "Keycode 29 0",
+            "Keycode 47 0"
+        ]
+    );
+}
+
+#[test]
+fn ctrl_v_sends_the_chord_over_libei() {
+    let desktop = Desktop::open(SETUP);
+    let mut server = desktop.eis();
+    desktop.calls();
+    assert!(desktop.portal().ctrl_v(Duration::ZERO).unwrap());
+    for (code, down) in [(29, true), (47, true), (29, false), (47, false)] {
+        assert!(matches!(
+            server.input(),
+            (_, EisRequest::KeyboardKey(k))
+                if k.key == code
+                    && (k.state == reis::ei::keyboard::KeyState::Press) == down
+        ));
+    }
+    assert_eq!(desktop.calls(), [""; 0]);
+}
+
+/// キーボードが許可されていなければ、何も送らずに失敗する。
+#[test]
+fn ctrl_v_is_not_sent_when_the_keyboard_is_not_allowed() {
+    let desktop = Desktop::open(Setup {
+        devices: POINTER,
+        eis: false,
+        ..SETUP
+    });
+    desktop.calls();
+    assert!(desktop.portal().ctrl_v(Duration::ZERO).is_err());
+    assert!(desktop.calls().is_empty());
+}

@@ -6,6 +6,7 @@ pub(super) mod apps;
 mod eis;
 pub(super) mod embedded;
 mod focus;
+mod hyprland;
 mod keyboard;
 mod kwin;
 mod paste;
@@ -153,7 +154,7 @@ fn drop_on_window(pid: u32, uris: &[String]) -> Result<(), Error> {
     if x11.is_ok() {
         return x11;
     }
-    match sway::window_center(pid) {
+    match sway::window_center(pid).or_else(|| hyprland::window_center(pid)) {
         Some(at) => wlr_drag::Roam::new()?.drop_data(at, &[xdnd::URI_LIST], &text::uri_list(uris)),
         None => x11,
     }

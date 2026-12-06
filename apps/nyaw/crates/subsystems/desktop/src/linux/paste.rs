@@ -6,6 +6,7 @@
 //! - **Wayland**（`wl-clipboard-rs`。data-control が要る）: 元の中身を、形式ごと（HTML つきの文字、画像、空を含む）に保存して、
 //!   同じ形式で戻す。
 //! - **X11**（`arboard`）: 元の中身が文字なら、文字を戻す。文字でなければ、空として扱う（画像などは戻せない）。
+//!   Wayland でも、data-control が無い環境（GNOME）ではこちらを使い、Xwayland のウィンドウへ貼り付ける。
 
 use std::{collections::HashSet, io::Read, thread, time::Duration};
 
@@ -28,28 +29,66 @@ const HINT: &[u8] = b"secret";
 /// `text` を貼り付ける。`send` は、貼り付けを起こすキー（`Ctrl+V`）を送り、送れたかを返す。送れなかったとき、
 /// クリップボードを借りられなかったときは、エラーを返す（クリップボードは、元の中身に戻してある）。
 pub(super) fn paste(text: &str, send: impl FnOnce() -> std::io::Result<bool>) -> Result<(), Error> {
-    if wayland() {
+    if wayland() && wayland_clipboard() {
         let saved = save()?;
         let result = wayland_set(text).and_then(|()| send_and_wait(send));
         restore(saved);
         result
     } else {
-        let mut clipboard = Clipboard::new().map_err(|e| Error(format!("clipboard: {e}")))?;
-        let previous = clipboard.get_text().ok();
-        clipboard
-            .set()
-            .exclude_from_history()
-            .text(text)
-            .map_err(|e| Error(format!("clipboard: {e}")))?;
-        let result = send_and_wait(send);
-        let restored = match previous {
-            Some(previous) => clipboard.set().exclude_from_history().text(previous),
-            None => clipboard.clear(),
-        };
-        if let Err(error) = restored {
-            logger::warn!("cannot restore the clipboard", error = error);
+        paste_x11(text, send)
+    }
+}
+
+fn paste_x11(text: &str, send: impl FnOnce() -> std::io::Result<bool>) -> Result<(), Error> {
+    let mut clipboard = Clipboard::new().map_err(|e| Error(format!("clipboard: {e}")))?;
+    let previous = clipboard.get_text().ok();
+    clipboard
+        .set()
+        .exclude_from_history()
+        .text(text)
+        .map_err(|e| Error(format!("clipboard: {e}")))?;
+    let result = send_and_wait(send);
+    let restored = match previous {
+        Some(previous) => clipboard.set().exclude_from_history().text(previous),
+        None => clipboard.clear(),
+    };
+    if let Err(error) = restored {
+        logger::warn!("cannot restore the clipboard", error = error);
+    }
+    result
+}
+
+/// Wayland のクリップボードを借りられるか（data-control があるか）。一度だけ調べる。
+/// 無い環境（GNOME）では Wayland のクリップボードは借りられず、X11 側（Xwayland）を使う。
+/// 確認画面を出す portal と違い、借りるだけなので利用者の操作は要らない。
+pub(super) fn wayland_clipboard() -> bool {
+    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        wayland()
+            && clipboard_available(&paste::get_mime_types(
+                ClipboardType::Regular,
+                Seat::Unspecified,
+            ))
+    })
+}
+
+/// 貼り付けのキーを portal で送る環境か。Wayland だが data-control が無い環境（GNOME）に限る。
+/// X11 の環境では従来どおり XTest で送る。
+pub(super) fn portal_keys() -> bool {
+    wayland() && !wayland_clipboard()
+}
+
+fn clipboard_available(result: &Result<HashSet<String>, paste::Error>) -> bool {
+    match result {
+        Ok(_) => true,
+        Err(paste::Error::ClipboardEmpty | paste::Error::NoMimeType | paste::Error::NoSeats) => {
+            true
         }
-        result
+        Err(paste::Error::MissingProtocol { .. }) => false,
+        Err(error) => {
+            logger::warn!("cannot check the Wayland clipboard", error = error);
+            false
+        }
     }
 }
 
@@ -142,5 +181,23 @@ fn restore(saved: Saved) {
     options.clipboard(copy::ClipboardType::Regular);
     if let Err(error) = options.copy_multi(sources(contents)) {
         logger::warn!("cannot restore the clipboard", error = error);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// data-control が無いときだけ、Wayland のクリップボードを使えないと判定する。
+    #[test]
+    fn only_a_missing_data_control_protocol_is_unavailable() {
+        let missing = Err(paste::Error::MissingProtocol {
+            name: "ext_data_control_manager_v1",
+            version: 1,
+        });
+        assert!(!clipboard_available(&missing));
+        assert!(clipboard_available(&Err(paste::Error::ClipboardEmpty)));
+        assert!(clipboard_available(&Err(paste::Error::NoMimeType)));
+        assert!(clipboard_available(&Ok(HashSet::new())));
     }
 }
