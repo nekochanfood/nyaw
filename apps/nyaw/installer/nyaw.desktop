@@ -5,5 +5,5 @@ Comment=VR overlay
 Comment[ja]=VR オーバーレイ
 Exec=nyaw
 Icon=nyaw
-Categories=Utility;
+Categories=Utility;X-WiVRn-VR;
 Terminal=false

@@ -90,7 +90,7 @@ Linux の検証の状況は、※1を参照してください。
 ## 注釈 [#notes]
 
 - **※1** Linux の検証状況: 共通実装はエミュレーターで検証しています。OpenVR は、HMD を接続しない SteamVR（null ドライバ）でのコンポジタの合成だけを確認しており、実機の HMD やコントローラが必要な項目は「一部」としています。
-- **※2** OpenXR の条件と検証状況: `XR_EXTX_overlay` に対応したランタイム（Monado など）が必要です。SteamVR では、`--openxr` を指定しても OpenVR で接続します。検証は Windows 版の Monado のシミュレーション環境だけで行っており、実機のコントローラと Linux の環境は未検証です。
+- **※2** OpenXR の条件と検証状況: `XR_EXTX_overlay` に対応したランタイム（Monado など）が必要です。SteamVR では、`--openxr` を指定しても OpenVR で接続します。Windows 版の Monado のシミュレーション環境と、Linux の WiVRn（Meta Quest 3）の実機で、パネルの表示と操作を確認しています。WiVRn 以外の Linux 環境と、Windows の実機のコントローラは未検証です。
 - **※3** Linux 版のエミュレーター: ウィンドウの表示だけを確認しており、マウスとキーボードの入力は未検証です。
 - **※4** OpenXR の拡張機能: ランタイムが `XR_HTCX_vive_tracker_interaction`（トラッカー）または `XR_EXT_hand_tracking`（ハンドトラッキング）に対応している場合に動作します。
 - **※5** OpenXR の仕様の制限: OpenXR には、電池残量の取得、自動起動の登録、ほかのアプリへの入力遮断を行う標準の API がありません。

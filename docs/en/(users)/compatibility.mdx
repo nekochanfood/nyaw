@@ -90,7 +90,7 @@ See note ※1 for how Linux support was verified.
 ## Notes [#notes]
 
 - **※1** Verification on Linux: Shared code is verified with the emulator. For OpenVR, only compositing in SteamVR without an HMD (the null driver) has been checked, so items that need a real HMD or controllers are marked "Partial".
-- **※2** OpenXR requirements and verification: A runtime that supports `XR_EXTX_overlay`, such as Monado, is required. SteamVR connects through OpenVR even with `--openxr`. Verification used only the simulated environment of Monado on Windows. Real controllers and Linux are not verified.
+- **※2** OpenXR requirements and verification: A runtime that supports `XR_EXTX_overlay`, such as WiVRn or Monado, is required. SteamVR connects through OpenVR even with `--openxr`. Panel display and operation are verified in the simulated Monado environment on Windows and on a real Meta Quest 3 with WiVRn on Linux. Linux environments other than WiVRn, and real controllers on Windows, are not verified.
 - **※3** Emulator on Linux: Only the window display has been checked. Mouse and keyboard input are not verified.
 - **※4** OpenXR extensions: These work when the runtime supports `XR_HTCX_vive_tracker_interaction` (trackers) or `XR_EXT_hand_tracking` (hand tracking).
 - **※5** Limits of OpenXR: OpenXR has no standard API for reading battery levels, registering autostart or blocking input to other apps.
