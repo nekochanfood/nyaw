@@ -4,13 +4,26 @@
 //! `x-kde-passwordManagerHint` を見る管理ソフト）には残さない。
 //!
 //! - **Wayland**（`wl-clipboard-rs`。data-control が要る）: 元の中身を、形式ごと（HTML つきの文字、画像、空を含む）に保存して、
-//!   同じ形式で戻す。
-//! - **X11**（`arboard`）: 元の中身が文字なら、文字を戻す。文字でなければ、空として扱う（画像などは戻せない）。
+//!   同じ形式で戻す。保存できない形式があるときは、クリップボードに触らずに貼り付けない。
+//! - **X11**（`arboard`）: 元の中身が文字なら文字を、画像なら画像を戻す。それ以外（ファイル一覧など）は戻せないので、
+//!   空として扱う。
 //!   Wayland でも、data-control が無い環境（GNOME）ではこちらを使い、Xwayland のウィンドウへ貼り付ける。
+//!
+//! 貼り付けは直列化する。借用と復元が重なると、戻す内容を取り違える。
+//! 借用中にほかのアプリがクリップボードを差し替えていたら、元の中身を戻して上書きしない（Windows の貼り付けと同じ）。
 
-use std::{collections::HashSet, io::Read, sync::Mutex, thread, time::Duration};
+use std::{
+    collections::HashSet,
+    io::{self, Read},
+    os::fd::AsFd,
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
 
-use arboard::{Clipboard, SetExtLinux};
+use arboard::{Clipboard, ImageData, SetExtLinux};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use wl_clipboard_rs::{
     copy::{self, MimeSource, MimeType, Options, Source},
     paste::{self, ClipboardType, Seat},
@@ -25,60 +38,21 @@ const MAX_SAVED: u64 = 64 * 1024 * 1024;
 /// 履歴に残さないことを、クリップボードの管理ソフトに伝える形式（KDE の Klipper、CopyQ など）。
 const HINT_MIME: &str = "x-kde-passwordManagerHint";
 const HINT: &[u8] = b"secret";
+/// クリップボードの形式を読む上限時間。所有者が応答しなければ、滞留させずに諦める。
+const READ_WAIT: Duration = Duration::from_secs(5);
+
+/// 貼り付けの直列化。借用・送信・復元はこのロックを持ったまま行う。
+static SERIAL: Mutex<()> = Mutex::new(());
 
 /// `text` を貼り付ける。`send` は、貼り付けを起こすキー（`Ctrl+V`）を送り、送れたかを返す。送れなかったとき、
 /// クリップボードを借りられなかったときは、エラーを返す（クリップボードは、元の中身に戻してある）。
-pub(super) fn paste(text: &str, send: impl FnOnce() -> std::io::Result<bool>) -> Result<(), Error> {
-    // いずれの入力経路も、保存から復元までを一つの操作として扱う。
-    static LOAN: Mutex<()> = Mutex::new(());
-    let _loan = LOAN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+pub(super) fn paste(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<(), Error> {
+    let _held = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     if wayland() && wayland_clipboard()? {
-        let saved = save()?;
-        let result = wayland_set(text).and_then(|()| send_and_wait(send));
-        // 借りている間に別のアプリがコピーしていたら、その中身を残す。
-        if still_owning_wayland() {
-            restore(saved);
-        } else {
-            logger::warn!(
-                "the clipboard changed while borrowing the text; keeping the new content"
-            );
-        }
-        result
+        paste_wayland(text, send)
     } else {
         paste_x11(text, send)
     }
-}
-
-fn paste_x11(text: &str, send: impl FnOnce() -> std::io::Result<bool>) -> Result<(), Error> {
-    let mut clipboard = Clipboard::new().map_err(|e| Error(format!("clipboard: {e}")))?;
-    let previous = clipboard.get_text().ok();
-    clipboard
-        .set()
-        .exclude_from_history()
-        .text(text)
-        .map_err(|e| Error(format!("clipboard: {e}")))?;
-    let result = send_and_wait(send);
-    // 借りている間に別のアプリがコピーしていたら、その中身を残す。
-    if still_ours(clipboard.get_text().ok().as_deref(), text) {
-        let restored = match previous {
-            Some(previous) => clipboard.set().exclude_from_history().text(previous),
-            None => clipboard.clear(),
-        };
-        if let Err(error) = restored {
-            logger::warn!("cannot restore the clipboard", error = error);
-        }
-    } else {
-        logger::warn!("the clipboard changed while borrowing the text; keeping the new content");
-    }
-    result
-}
-
-/// 今の Wayland のクリップボードが借りたときのものか (履歴に残さない指定の形式があるか)。
-fn still_owning_wayland() -> bool {
-    matches!(
-        paste::get_mime_types(ClipboardType::Regular, Seat::Unspecified),
-        Ok(mimes) if mimes.contains(HINT_MIME)
-    )
 }
 
 /// 今の文字が借りた文字か。
@@ -124,7 +98,81 @@ fn clipboard_available(
     }
 }
 
-fn send_and_wait(send: impl FnOnce() -> std::io::Result<bool>) -> Result<(), Error> {
+fn paste_wayland(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<(), Error> {
+    let saved = save()?;
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        wayland_set(text).and_then(|()| send_and_wait(send))
+    }));
+    // 送信側が panic しても、借用したまま終わらせない。
+    if still_borrowed(text) {
+        restore(saved);
+    } else {
+        logger::warn!("the clipboard text changed during paste, so it was not restored");
+    }
+    finish(result)
+}
+
+fn paste_x11(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<(), Error> {
+    let mut clipboard = Clipboard::new().map_err(|e| Error(format!("clipboard: {e}")))?;
+    let previous = Previous::read(&mut clipboard);
+    let mut clipboard = Some(clipboard);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let clipboard = clipboard
+            .as_mut()
+            .expect("clipboard is taken by this closure");
+        clipboard
+            .set()
+            .exclude_from_history()
+            .text(text)
+            .map_err(|e| Error(format!("clipboard: {e}")))?;
+        send_and_wait(send)
+    }));
+    let Some(mut clipboard) = clipboard else {
+        return finish(result);
+    };
+    if still_ours(clipboard.get_text().ok().as_deref(), text) {
+        if let Err(error) = previous.restore(&mut clipboard) {
+            logger::warn!("cannot restore the clipboard", error = error);
+        }
+    } else {
+        logger::warn!("the clipboard text changed during paste, so it was not restored");
+    }
+    finish(result)
+}
+
+/// 借用前のクリップボード（X11）。文字・画像・それ以外を分ける。
+enum Previous {
+    Text(String),
+    Image(ImageData<'static>),
+    Empty,
+}
+
+impl Previous {
+    fn read(clipboard: &mut Clipboard) -> Self {
+        if let Ok(text) = clipboard.get_text() {
+            return Self::Text(text);
+        }
+        clipboard.get_image().map_or(Self::Empty, Self::Image)
+    }
+
+    fn restore(self, clipboard: &mut Clipboard) -> Result<(), arboard::Error> {
+        match self {
+            Self::Text(text) => clipboard.set().exclude_from_history().text(text),
+            Self::Image(image) => clipboard.set_image(image),
+            Self::Empty => clipboard.clear(),
+        }
+    }
+}
+
+/// 送信の結果を返す。panic していたら、復元の後にそのまま伝播させる。
+fn finish<T>(result: Result<Result<T, Error>, Box<dyn std::any::Any + Send>>) -> Result<T, Error> {
+    match result {
+        Ok(result) => result,
+        Err(panic) => resume_unwind(panic),
+    }
+}
+
+fn send_and_wait(send: impl FnOnce() -> io::Result<bool>) -> Result<(), Error> {
     match send() {
         Ok(true) => {
             thread::sleep(WAIT);
@@ -147,6 +195,7 @@ fn clipboard_error(error: impl std::fmt::Display) -> Error {
 type Saved = Vec<(String, Vec<u8>)>;
 
 /// 今のクリップボードの中身を、すべて保存する。空なら空の一覧。
+/// 1 つでも読めなければエラーにする（読めない形式を借用のあとに失わせないため）。
 fn save() -> Result<Saved, Error> {
     let mimes: HashSet<String> =
         match paste::get_mime_types(ClipboardType::Regular, Seat::Unspecified) {
@@ -157,26 +206,90 @@ fn save() -> Result<Saved, Error> {
     let mut budget = MAX_SAVED;
     let mut saved = Vec::new();
     for mime in mimes.into_iter().filter(|m| m != HINT_MIME) {
-        // 読めない形式（所有者が応答しない、など）は、戻せないので飛ばす。
-        let Ok((pipe, _)) = paste::get_contents(
+        let (mut pipe, _) = paste::get_contents(
             ClipboardType::Regular,
             Seat::Unspecified,
             paste::MimeType::Specific(&mime),
-        ) else {
-            continue;
-        };
-        let mut bytes = Vec::new();
-        let read = pipe
-            .take(budget + 1)
-            .read_to_end(&mut bytes)
-            .map_err(clipboard_error)?;
-        if read as u64 > budget {
+        )
+        .map_err(|error| {
+            Error(format!(
+                "clipboard: cannot save the {mime} contents: {error}"
+            ))
+        })?;
+        let bytes =
+            read_within(&mut pipe, budget as usize + 1, READ_WAIT).map_err(clipboard_error)?;
+        if bytes.len() as u64 > budget {
             return Err(Error("the clipboard is too large to hold".into()));
         }
-        budget -= read as u64;
+        budget -= bytes.len() as u64;
         saved.push((mime, bytes));
     }
     Ok(saved)
+}
+
+/// 借りている間の文字が、そのまま残っているか。ほかのアプリが差し替えていたら偽。
+fn still_borrowed(text: &str) -> bool {
+    let Ok(mimes) = paste::get_mime_types(ClipboardType::Regular, Seat::Unspecified) else {
+        return false;
+    };
+    if !mimes.contains(HINT_MIME) {
+        return false;
+    }
+    let Some(mime) = mimes
+        .iter()
+        .find(|m| m.starts_with("text/plain") || m.as_str() == "UTF8_STRING")
+    else {
+        return false;
+    };
+    let Ok((mut pipe, _)) = paste::get_contents(
+        ClipboardType::Regular,
+        Seat::Unspecified,
+        paste::MimeType::Specific(mime),
+    ) else {
+        return false;
+    };
+    read_within(&mut pipe, text.len() + 1, READ_WAIT).is_ok_and(|bytes| bytes == text.as_bytes())
+}
+
+/// `reader` を `limit` バイトまで、`wait` のあいだに読む。時間内に読み切れなければエラー。
+fn read_within<R: Read + AsFd>(
+    reader: &mut R,
+    limit: usize,
+    wait: Duration,
+) -> io::Result<Vec<u8>> {
+    let deadline = Instant::now() + wait;
+    let step = Timespec {
+        tv_sec: 0,
+        tv_nsec: 10_000_000,
+    };
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        if bytes.len() >= limit {
+            return Ok(bytes);
+        }
+        let remain = deadline.saturating_duration_since(Instant::now());
+        if remain.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "clipboard owner did not answer",
+            ));
+        }
+        if poll(
+            &mut [PollFd::new(&reader.as_fd(), PollFlags::IN)],
+            Some(&step),
+        )
+        .unwrap_or(0)
+            == 0
+        {
+            continue;
+        }
+        let take = chunk.len().min(limit - bytes.len());
+        match reader.read(&mut chunk[..take])? {
+            0 => return Ok(bytes),
+            read => bytes.extend_from_slice(&chunk[..read]),
+        }
+    }
 }
 
 fn sources(contents: Vec<(MimeType, Vec<u8>)>) -> Vec<MimeSource> {
@@ -246,5 +359,49 @@ mod tests {
         assert!(still_ours(Some("ab語"), "ab語"));
         assert!(!still_ours(Some("other"), "ab語"));
         assert!(!still_ours(None, "ab語"));
+    }
+
+    /// X11 の貼り付け: 元の文字に戻り、借りた文字は残らない。
+    #[test]
+    #[ignore = "manual: needs an X11 display (Xvfb is enough)"]
+    fn x11_paste_restores_the_previous_text() {
+        let mut clipboard = Clipboard::new().unwrap();
+        clipboard.set_text("before").unwrap();
+        paste("borrowed", || Ok(true)).unwrap();
+        assert_eq!(clipboard.get_text().unwrap(), "before");
+    }
+
+    /// X11 の貼り付け: 元の内容が画像なら、画像ごと戻る（文字でなければ消す、にはしない）。
+    #[test]
+    #[ignore = "manual: needs an X11 display (Xvfb is enough)"]
+    fn x11_paste_restores_the_previous_image() {
+        let image = ImageData {
+            width: 2,
+            height: 1,
+            bytes: [255, 0, 0, 255, 0, 255, 0, 128].as_slice().into(),
+        };
+        let mut clipboard = Clipboard::new().unwrap();
+        clipboard.set_image(image.clone()).unwrap();
+        paste("borrowed", || Ok(true)).unwrap();
+        let restored = clipboard.get_image().unwrap();
+        assert_eq!(restored.width, image.width);
+        assert_eq!(restored.height, image.height);
+        assert_eq!(&restored.bytes[..], &image.bytes[..]);
+    }
+
+    /// 借用中にほかのアプリがコピーしたら、その内容を元の中身で上書きしない。
+    #[test]
+    #[ignore = "manual: needs an X11 display (Xvfb is enough)"]
+    fn x11_paste_keeps_a_newer_copy() {
+        let mut clipboard = Clipboard::new().unwrap();
+        clipboard.set_text("before").unwrap();
+        paste("borrowed", || {
+            Clipboard::new()
+                .and_then(|mut other| other.set_text("user-new"))
+                .map_err(io::Error::other)?;
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(clipboard.get_text().unwrap(), "user-new");
     }
 }

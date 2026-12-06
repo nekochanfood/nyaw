@@ -158,6 +158,21 @@ fn check(result: Result<(), desktop::Error>) {
     }
 }
 
+/// 取り出したパネルを戻し忘れないように持つ。処理の途中で panic しても、落とすときに元の HashMap へ戻す。
+struct Held<'a> {
+    panels: &'a mut std::collections::HashMap<PanelId, DesktopPanel>,
+    id: PanelId,
+    panel: Option<DesktopPanel>,
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        if let Some(panel) = self.panel.take() {
+            self.panels.insert(self.id, panel);
+        }
+    }
+}
+
 /// ゲームへ送る。文字は、取得元の操作を取り消して入力する。押した点へ戻してから取り消すのは、選択した文字をドラッグ
 /// しているアプリが、端へ移動させないようにするため。項目は、取得元の操作をゲームのウィンドウへ運んで離す。
 fn send_to_game(
@@ -244,14 +259,20 @@ impl<B: VrBackend> Kernel<B> {
         };
         let margin = MARGIN * size.x / self.overlay.panel(source).size.x;
         let vr = &mut self.subsystems.backend;
-        // 取得元と移動先を同時に借りるので、取得元を一度取り出す。
-        let Some(mut panel) = self.desktop_panels.remove(&source) else {
+        // 取得元と移動先を同時に借りるので、取得元を一度取り出す。戻し忘れは Held が落とすときに回収する。
+        let Some(panel) = self.desktop_panels.remove(&source) else {
             return false;
         };
-        let onto = over.and_then(|(id, _)| self.desktop_panels.get(&id)?.stream.as_ref());
-        let consumed = route(vr, &mut panel, event, over.zip(onto), size, margin);
-        self.desktop_panels.insert(source, panel);
-        consumed
+        let mut held = Held {
+            panels: &mut self.desktop_panels,
+            id: source,
+            panel: Some(panel),
+        };
+        let onto = over.and_then(|(id, _)| held.panels.get(&id)?.stream.as_ref());
+        let Some(panel) = held.panel.as_mut() else {
+            return false;
+        };
+        route(vr, panel, event, over.zip(onto), size, margin)
     }
 
     /// 読み終えた選択を反映する。
@@ -266,6 +287,14 @@ impl<B: VrBackend> Kernel<B> {
                 .as_ref()
                 .filter(|_| panel.status == Status::Streaming)
             else {
+                // 配信が流れていない間は、残った接点を取り消してから転送状態を落とす。
+                if let Some(stream) = &panel.stream
+                    && let Some(at) = panel.contacts[index(f.hand)].take()
+                {
+                    let (w, h) = self.overlay.panel(id).resolution;
+                    let size = Vec2::new(w as f32, h as f32);
+                    check(stream.touch(touch(f.hand, TouchPhase::Cancel, at / size)));
+                }
                 panel.forward = None;
                 continue;
             };
@@ -449,16 +478,16 @@ fn route(
                         *released = true;
                         return true;
                     }
-                    State::Read(_) => {
-                        if let State::Read(carried) = &f.state
-                            && carried.sends()
-                        {
-                            send_to_game(vr, stream, contact, f, carried, size);
-                            panel.forward = None;
-                            return true;
-                        }
-                    }
+                    // 離す直前に、項目かどうかを最新の状態で確かめる（最後の Move の後の変化を取り落とさない）。
+                    State::Read(carried) => observe(carried, stream),
                     _ => {}
+                }
+                if let State::Read(carried) = &f.state
+                    && carried.sends()
+                {
+                    send_to_game(vr, stream, contact, f, carried, size);
+                    panel.forward = None;
+                    return true;
                 }
             }
             panel.forward = None;

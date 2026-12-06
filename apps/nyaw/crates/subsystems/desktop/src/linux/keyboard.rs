@@ -490,11 +490,15 @@ impl X11 {
             return Ok(false);
         };
         self.key(modifier, true)?;
-        self.key(key, true)?;
-        self.conn.flush().map_err(io::Error::other)?;
-        std::thread::sleep(hold);
-        self.key(key, false)?;
-        self.key(modifier, false)?;
+        // 途中で失敗しても、押せた分は離す（修飾キーが押下状態で残らないように）。
+        let pressed = (|| {
+            self.key(key, true)?;
+            self.conn.flush().map_err(io::Error::other)?;
+            std::thread::sleep(hold);
+            self.key(key, false)
+        })();
+        let released = self.key(modifier, false);
+        pressed.and(released)?;
         self.sync()?;
         Ok(true)
     }
@@ -638,15 +642,16 @@ pub(super) fn ctrl_v_wayland(hold: Duration) -> Result<bool, String> {
     };
 
     let keys = |down| [ctrl, v].map(|code| KeyEvent { code, down });
-    wlr.send(Output::Keys(keys(true).into()))
-        .map_err(|e| e.to_string())?;
+    // 途中で失敗しても、押せた分は離す（修飾キーが残らないように）。
+    let down = wlr.send(Output::Keys(keys(true).into()));
     std::thread::sleep(hold);
-    wlr.send(Output::Keys(keys(false).into()))
-        .map_err(|e| e.to_string())?;
+    let up = wlr.send(Output::Keys(keys(false).into()));
     if chord.is_none() {
         wlr.upload(&wlr.system.clone()).map_err(|e| e.to_string())?;
         wlr.conn.flush().map_err(|e| e.to_string())?;
     }
+    down.map_err(|e| e.to_string())
+        .and(up.map_err(|e| e.to_string()))?;
     Ok(true)
 }
 

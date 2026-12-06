@@ -16,9 +16,9 @@ logger.workspace = true
 # Linux の取り込みと入力注入。表示サーバーごとに X11（XSHM / XTest）、wlroots（wlr-screencopy / 仮想ポインタ）、
 # その他の Wayland（xdg-desktop-portal の ScreenCast・RemoteDesktop と PipeWire）を使い分ける（src/linux/）。
 [target.'cfg(target_os = "linux")'.dependencies]
-# ホストの画面で選択されている文字（primary selection）の読み取り（src/linux/text.rs）。
-arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
-# 貼り付けで入力するために、クリップボードの中身を形式ごとに保存して戻す（src/linux/paste.rs）。arboard と同じ版。
+# ホストの画面で選択されている文字（primary selection）の読み取り（src/linux/text.rs）と、X11 で元の中身（文字・画像）を保存して戻す（src/linux/paste.rs）。
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control", "image-data"] }
+# 貼り付けで入力するために、クリップボードの中身を形式ごとに保存して戻す（src/linux/paste.rs）。arboard の wayland-data-control が使う wl-clipboard-rs と同じ 0.9 系。
 wl-clipboard-rs = "0.9"
 x11rb = { version = "0.13", features = ["shm", "randr", "xfixes", "xtest", "damage"] }
 wayland-client = "0.31"

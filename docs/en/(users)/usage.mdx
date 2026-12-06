@@ -49,8 +49,8 @@ In a mirrored screen or window, press the trigger on selected text or on a file,
 | Empty space               | It is sent to the running game.                     |
 | The panel you started on  | Sending to the game is cancelled.                   |
 
-- Sending to a game works while a game is running on SteamVR (OpenVR). It is not available with OpenXR.
-- Text is sent as keyboard input to the game window. The clipboard is not used. Select a text field in the game first.
+- Sending to a game works when the running game can be identified. SteamVR (OpenVR) always identifies it. With OpenXR it works only when the candidates narrow down to one. If the game cannot be identified, nothing is sent.
+- Text is sent by pasting. The clipboard is borrowed briefly, filled with the text, and restored afterwards (the borrowed text is not recorded in the clipboard history). Select a text field in the game first.
 - Line breaks are replaced with spaces. Up to 1,000 characters are sent at a time.
 - Files and images are sent as a drop onto the game window. This works with games that accept dropped files, such as Resonite.
 - A link in a browser (including an image wrapped in a link) is typed into the game as its URL. An image without a link is saved to a temporary file and then sent.
