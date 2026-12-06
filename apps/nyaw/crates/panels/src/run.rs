@@ -555,7 +555,7 @@ pub(crate) struct Slots {
     /// 前フレームで表示されていたか（遮蔽・視野外だったパネルは表示された瞬間に再描画する）。
     seen: Vec<bool>,
     /// 今まで開いたウィンドウの数。閉じても戻さない（オーバーレイのキーの連番に使うため、再利用しない）。
-    opened: usize,
+    pub(crate) opened: usize,
 }
 
 impl Slots {

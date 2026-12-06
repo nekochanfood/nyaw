@@ -1070,6 +1070,8 @@ impl VrBackend for OpenXrBackend {
     }
 
     fn monado(&mut self) -> Option<&mut dyn MonadoControl> {
+        // libmonado に接続できていないランタイムでは、操作の入口自体を返さない。
+        self.monado.as_ref()?;
         Some(self)
     }
 
