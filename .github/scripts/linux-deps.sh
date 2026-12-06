@@ -6,8 +6,11 @@ set -euo pipefail
 # libx11-dev は OpenXR ローダーの cmake 構成、libclang-dev は PipeWire のバインディング生成に使用する
 packages=(libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev libpipewire-0.3-dev libx11-dev libxkbcommon-dev)
 # mesa-vulkan-drivers は GPU のないランナーで描画テストを動かすソフトウェア実装（lavapipe）。
-# dbus は media のテストが起動する dbus-daemon
-if [ "${1-}" = test ]; then packages+=(mesa-vulkan-drivers dbus xvfb); fi
+# dbus は media のテストが起動する dbus-daemon。GTK の Python、sway、Xwayland、wtype は、ドラッグ＆ドロップのテスト
+# （desktop の tests/linux_drag.sh）が使う
+if [ "${1-}" = test ]; then
+  packages+=(mesa-vulkan-drivers dbus xvfb python3-gi gir1.2-gtk-3.0 sway xwayland wtype)
+fi
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends "${packages[@]}"
 # wlroots のテストが Wayland のソケットを置く場所（ランナーでの設定に依存しないよう指定する）

@@ -12,7 +12,7 @@ use std::{
 
 use os::keyboard::{
     KeyEvent, Output, Settings,
-    xkb::{Layout, compile, keysym, level_tap, text_keymap},
+    xkb::{Layout, compile, keysym, level_tap, text_keymap, us_keymap},
 };
 use rustix::{fs, mm};
 use wayland_client::{
@@ -333,8 +333,9 @@ fn compositor_keymap(keyboard: SeatKeyboard) -> Result<String, String> {
 // ---- X11 ----
 
 const SHIFT_L: u32 = 0xffe1;
+pub(super) const CONTROL_L: u32 = 0xffe3;
 
-struct X11 {
+pub(super) struct X11 {
     conn: RustConnection,
     root: xproto::Window,
     min: u8,
@@ -349,7 +350,7 @@ struct X11 {
 }
 
 impl X11 {
-    fn new() -> Result<Self, String> {
+    pub(super) fn new() -> Result<Self, String> {
         let (conn, screen) = x11rb::connect(None).map_err(|e| e.to_string())?;
         let root = conn.setup().roots[screen].root;
         conn.xtest_get_version(2, 2)
@@ -481,7 +482,34 @@ impl X11 {
         Ok(keycode)
     }
 
-    fn send(&mut self, output: Output) -> io::Result<()> {
+    /// 修飾キー `modifier` を押したまま `key`（どちらも keysym）を `hold` のあいだ押して離し、送り終えるまで待つ。配列に
+    /// 無いキーがあれば、何も送らず `false`。
+    pub(super) fn chord(&mut self, modifier: u32, key: u32, hold: Duration) -> io::Result<bool> {
+        self.read_mapping().map_err(io::Error::other)?;
+        let (Some((modifier, _)), Some((key, _))) = (self.find(modifier), self.find(key)) else {
+            return Ok(false);
+        };
+        self.key(modifier, true)?;
+        self.key(key, true)?;
+        self.conn.flush().map_err(io::Error::other)?;
+        std::thread::sleep(hold);
+        self.key(key, false)?;
+        self.key(modifier, false)?;
+        self.sync()?;
+        Ok(true)
+    }
+
+    /// 送り終えるまで待ち、続く操作（次のフレームの判定）が送った後の状態を見るようにする。
+    fn sync(&self) -> io::Result<()> {
+        self.conn
+            .get_input_focus()
+            .map_err(io::Error::other)?
+            .reply()
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    pub(super) fn send(&mut self, output: Output) -> io::Result<()> {
         match output {
             Output::Keys(keys) => {
                 for KeyEvent { code, down } in keys {
@@ -511,13 +539,7 @@ impl X11 {
                 }
             }
         }
-        // 送り終えるまで待ち、続く操作（次のフレームの判定）が送った後の状態を見るようにする。
-        self.conn
-            .get_input_focus()
-            .map_err(io::Error::other)?
-            .reply()
-            .map_err(io::Error::other)?;
-        Ok(())
+        self.sync()
     }
 }
 
@@ -558,6 +580,74 @@ struct WlrState {
     manager: Option<manager::ZwpVirtualKeyboardManagerV1>,
     /// コンポジタの配列（wl_keyboard.keymap）。
     keymap: Option<String>,
+}
+
+/// 配列で `Ctrl+V` を出すキーコード (evdev、左 Ctrl と v、段なし) の組。どちらかが段なしで出せなければ `None`。
+/// 左 Ctrl は evdev 29 のキーにあり、v は Caps Lock や修飾キーの位置にはないものに限る
+/// (別のキーに割り当てられた Ctrl や、修飾キーの位置にある v では、送る側の修飾子の扱いと合わないため)。
+pub(super) fn ctrl_v_codes(layout: &Layout) -> Option<[u16; 2]> {
+    let (Some((ctrl @ 29, 0)), Some((v, 0))) =
+        (layout.find(CONTROL_L), layout.find(u32::from('v')))
+    else {
+        return None;
+    };
+    if v == CAPS_LOCK.0 || MODIFIERS.iter().any(|(key, _)| *key == v) {
+        return None;
+    }
+    Some([ctrl, v])
+}
+
+/// コンポジタの配列 (wl_keyboard.keymap) から `Ctrl+V` のキーコードを得る。配列が読めなければ `None`。
+pub(super) fn compositor_ctrl_v_codes() -> Option<[u16; 2]> {
+    let layout = Layout::parse(&compositor_keymap(SeatKeyboard::Required).ok()?)?;
+    ctrl_v_codes(&layout)
+}
+
+/// `Ctrl+V` だけを持つ最小の配列。標準の US 配列が作れないときの最後の手段として上げる。
+const CHORD_KEYMAP: &str = "xkb_keymap {\n\
+xkb_keycodes \"(unnamed)\" {\n\
+minimum = 8;\n\
+maximum = 255;\n\
+<LCTL> = 37;\n\
+<AB08> = 55;\n\
+};\n\
+xkb_types \"(unnamed)\" { include \"complete\" };\n\
+xkb_compatibility \"(unnamed)\" { include \"complete\" };\n\
+xkb_symbols \"(unnamed)\" {\n\
+key <LCTL> {[ Control_L ]};\n\
+key <AB08> {[ v ]};\n\
+};\n\
+};\n";
+
+/// wlroots 系の仮想キーボードで、フォーカスのある所へ `Ctrl+V` を `hold` のあいだ押す。コンポジタの配列に
+/// （修飾キー無しで）出せる `Ctrl` と `v` があればそのキーを使い、無ければ標準の US 配列に上げ替えて
+/// そのキーを送り、終わったら元の配列に戻す。
+pub(super) fn ctrl_v_wayland(hold: Duration) -> Result<bool, String> {
+    let mut wlr = Wlr::new()?;
+    let layout = Layout::parse(&wlr.system);
+    let chord = layout.as_ref().and_then(ctrl_v_codes);
+    // 配列に無いときは、evdev の 29（左 Ctrl）と 47（v のキー）を出す配列に上げ替える。
+    // キーが数個だけの配列では GTK の入力欄が Ctrl+V に気付けないことがあるので、標準の US 配列を上げる。
+    let (ctrl, v) = match chord {
+        Some([ctrl, v]) => (ctrl, v),
+        None => {
+            let keymap = us_keymap().unwrap_or_else(|| CHORD_KEYMAP.to_owned());
+            wlr.upload(&keymap).map_err(|e| e.to_string())?;
+            (29, 47)
+        }
+    };
+
+    let keys = |down| [ctrl, v].map(|code| KeyEvent { code, down });
+    wlr.send(Output::Keys(keys(true).into()))
+        .map_err(|e| e.to_string())?;
+    std::thread::sleep(hold);
+    wlr.send(Output::Keys(keys(false).into()))
+        .map_err(|e| e.to_string())?;
+    if chord.is_none() {
+        wlr.upload(&wlr.system.clone()).map_err(|e| e.to_string())?;
+        wlr.conn.flush().map_err(|e| e.to_string())?;
+    }
+    Ok(true)
 }
 
 struct Wlr {
@@ -842,6 +932,14 @@ mod tests {
         assert_eq!(find_layout(&layouts, "Klingon"), None);
     }
 
+    /// 貼り付け用の配列には、左 Ctrl と v が修飾キー無しで出せる位置にある。
+    #[test]
+    fn the_chord_keymap_puts_ctrl_and_v_at_level_zero() {
+        let layout = Layout::parse(CHORD_KEYMAP).expect("a valid keymap");
+        assert_eq!(layout.find(CONTROL_L), Some((29, 0)));
+        assert_eq!(layout.find(u32::from('v')), Some((47, 0)));
+    }
+
     /// 表示サーバーに接続できないときも、配列の表示は出し、送信先は 0（送信不可）にして原因を伝える。
     #[test]
     fn settings_report_the_layout_and_the_reason_input_is_unavailable() {
@@ -866,5 +964,55 @@ mod tests {
         let unknown = settings(None);
         assert_eq!(unknown.input_method, "XKB unknown");
         assert_eq!(unknown.layout, None);
+    }
+
+    /// Ctrl+V のコードは配列から引く。v の位置が配列で変われば、コードも変わる。
+    #[test]
+    fn ctrl_v_codes_come_from_the_layout() {
+        let keymap = |symbols: &str| {
+            format!(
+                r#"xkb_keymap {{
+                    xkb_keycodes "t" {{ minimum = 8; maximum = 255; <LCTL> = 37; <AB01> = 52; <AB04> = 55; <RCTL> = 105; }};
+                    xkb_types "t" {{ type "ONE_LEVEL" {{ modifiers = none; level_name[Level1] = "Any"; }}; }};
+                    xkb_compatibility "t" {{ }};
+                    xkb_symbols "t" {{ {symbols} }};
+                }};"#
+            )
+        };
+        let layout = |symbols: &str| Layout::parse(&keymap(symbols)).unwrap();
+        // 標準の配列 (evdev の左 Ctrl は 29、V の位置は 47)。
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <AB04> { [ v ] };"
+            )),
+            Some([29, 47])
+        );
+        // v が別の位置にある配列では、その位置のコードになる。
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <AB01> { [ v ] };"
+            )),
+            Some([29, 44])
+        );
+        // 段なしで出せない v (大文字だけ) や、v が無い配列では送れない。
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <AB04> { [ V ] };"
+            )),
+            None
+        );
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <AB04> { [ x ] };"
+            )),
+            None
+        );
+        // v が修飾キーの位置にある配列では使わない。
+        assert_eq!(
+            ctrl_v_codes(&layout(
+                "key <LCTL> { [ Control_L ] }; key <RCTL> { [ v ] };"
+            )),
+            None
+        );
     }
 }

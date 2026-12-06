@@ -1,0 +1,738 @@
+//! 選択した文字の読み取り（primary selection）と、プロセスのウィンドウへの文字の入力とファイルのドロップ（X11。
+//! SteamVR のゲームは、Wayland のセッションでも Xwayland のウィンドウを持つ）。
+
+use std::{
+    path::Path,
+    sync::{Mutex, Once},
+    thread,
+    time::{Duration, Instant},
+};
+
+use arboard::{Clipboard, GetExtLinux, LinuxClipboardKind};
+use os::keyboard::{KeyEvent, Output};
+use x11rb::{
+    connection::Connection,
+    protocol::{
+        Event,
+        xfixes::{ConnectionExt as _, SelectionEventMask},
+        xproto::{
+            AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, InputFocus, MapState,
+            Window,
+        },
+    },
+    rust_connection::RustConnection,
+};
+
+use super::keyboard::{CONTROL_L, X11};
+use crate::{Error, Icon, Selection, Source, SourceKind};
+
+/// 前面化を待つ時間。
+const FOREGROUND_WAIT: Duration = Duration::from_secs(1);
+/// `Ctrl+V` のキーを押している時間。押してすぐ離すと、フレームごとにキーを読むゲーム（VRChat など）は、押されたことに
+/// 気付かない。60ms で、VRChat（Proton）の入力欄に貼り付くことを確かめた。
+const KEY_HOLD: Duration = Duration::from_millis(60);
+
+/// 選択している文字。nyaw の中のコンポジタのウィンドウは、そのウィンドウの選択を読み、ホストの画面は画面の選択を
+/// 読む。押した所が選択の中かは分からず、ホストの選択はアプリが解除しても残ることがある。
+pub(crate) fn selected(source: &Source) -> Selection {
+    if source.kind == SourceKind::Screen {
+        watch_host_drags();
+        *PRESSED.lock().unwrap() = Some(Instant::now());
+    }
+    let text = if source.kind == SourceKind::Window {
+        compositor::primary_selection(source.target as u64)
+    } else {
+        Clipboard::new()
+            .ok()
+            .and_then(|mut c| c.get().clipboard(LinuxClipboardKind::Primary).text().ok())
+    };
+    Selection {
+        text,
+        ..Selection::default()
+    }
+}
+
+/// nyaw の中のコンポジタで、ドラッグ中のアプリが指先に出している絵。
+pub(crate) fn drag_image() -> Option<Icon> {
+    compositor::drag_icon().map(|i| Icon {
+        width: i.width,
+        height: i.height,
+        rgba: i.rgba,
+    })
+}
+
+use super::xdnd::{TEXT, URI_LIST};
+use super::{hyprland, kwin, sway, wlr_drag};
+
+/// 中身を持つ形式の名前（ブラウザーが、ドラッグした画像などに付ける）。
+fn file_name(mime: &str) -> Option<&str> {
+    mime.strip_prefix("application/octet-stream;name=")
+        .map(|name| name.trim_matches('"'))
+}
+
+/// ブラウザーが、リンクの URL を渡す形式。
+const MOZ_URL: &str = "text/x-moz-url";
+
+fn is_item(mime: &str) -> bool {
+    mime == URI_LIST || mime == MOZ_URL || file_name(mime).is_some() || mime.starts_with("image/")
+}
+
+/// ドラッグ中の中身がファイルや画像か。nyaw の中のウィンドウはコンポジタに、X11 の画面は XdndSelection に聞く。
+pub(crate) fn drag_is_item(source: &Source) -> bool {
+    if source.kind == SourceKind::Window {
+        return compositor::drag_types().iter().any(|t| is_item(t));
+    }
+    let Some(pressed) = *PRESSED.lock().unwrap() else {
+        return false;
+    };
+    // 押した後に始まったドラッグだけ（前のドラッグの所有は残る）。
+    let found = host_types(pressed).is_some_and(|types| types.iter().any(|t| is_item(t)));
+    if !found {
+        probe_wayland_drag(pressed);
+    }
+    found
+}
+
+/// `pressed` の後に、ホストのアプリが始めたドラッグの形式（前のドラッグの所有は残る）。
+fn host_types(pressed: Instant) -> Option<Vec<String>> {
+    let drag = HOST_DRAG.lock().unwrap();
+    let (at, types) = drag.as_ref()?;
+    (*at > pressed).then(|| types.clone())
+}
+
+/// ホストの X11 のアプリが運んでいるドラッグが、リンクの URL か。
+pub(super) fn host_link() -> Option<String> {
+    let types = host_types((*PRESSED.lock().unwrap())?)?;
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    link_of(&types, |mime| {
+        super::xdnd::read(&conn, root, mime).ok().flatten()
+    })
+}
+
+/// wlroots の画面で最後にポインタを置いた所（出力, x, y）。
+static POINTER: Mutex<Option<(u32, f32, f32)>> = Mutex::new(None);
+
+pub(super) fn pointed_at(output: u32, x: f32, y: f32) {
+    *POINTER.lock().unwrap() = Some((output, x, y));
+}
+
+/// wlroots の画面で、ホストの Wayland のアプリがドラッグ中の形式を、別のスレッドで調べる。1 回の押下につき 1 度。
+fn probe_wayland_drag(pressed: Instant) {
+    static PROBED: Mutex<Option<Instant>> = Mutex::new(None);
+    let Some((output, x, y)) = *POINTER.lock().unwrap() else {
+        return;
+    };
+    if PROBED.lock().unwrap().replace(pressed) == Some(pressed) {
+        return;
+    }
+    thread::spawn(move || {
+        let offered =
+            wlr_drag::Roam::new().and_then(|mut roam| match roam.point_on(output, x, y) {
+                Some(at) => roam.offered(at),
+                None => Ok(Vec::new()),
+            });
+        match offered {
+            Ok(types) if !types.is_empty() => host_drag(types),
+            Ok(_) => {}
+            Err(error) => logger::debug!("cannot probe the drag", error = error),
+        }
+    });
+}
+
+/// ホストのアプリのドラッグの形式を記録する。
+fn host_drag(types: Vec<String>) {
+    *HOST_DRAG.lock().unwrap() = Some((Instant::now(), types));
+}
+
+/// 画面の配信で最後に押した時刻と、ホストのアプリが最後に始めたドラッグの時刻と形式。
+static PRESSED: Mutex<Option<Instant>> = Mutex::new(None);
+static HOST_DRAG: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+
+/// ホストの X11 のアプリがドラッグを始める（XdndSelection を所有する）のを見張る。X11 が無ければ何もしない。
+/// Wayland のセッションでは見張らない（`probe_wayland_drag` で分かる）。
+fn watch_host_drags() {
+    static WATCH: Once = Once::new();
+    if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) {
+        return;
+    }
+    WATCH.call_once(|| {
+        let _ = thread::Builder::new()
+            .name("host-drag-watch".into())
+            .spawn(|| {
+                if let Err(error) = host_drags() {
+                    logger::info!("cannot watch host drags", error = error);
+                }
+            });
+    });
+}
+
+fn host_drags() -> Result<(), Error> {
+    let (conn, screen) = x11rb::connect(None)?;
+    let root = conn.setup().roots[screen].root;
+    conn.xfixes_query_version(5, 0)?.reply()?;
+    let selection = atom(&conn, "XdndSelection")?;
+    conn.xfixes_select_selection_input(root, selection, SelectionEventMask::SET_SELECTION_OWNER)?;
+    conn.flush()?;
+    // 中身を調べる接続は分ける（応答を待つ間に、通知を読み捨てないように）。
+    let (asking, _) = x11rb::connect(None)?;
+    loop {
+        if let Event::XfixesSelectionNotify(_) = conn.wait_for_event()? {
+            host_drag(super::xdnd::offered(&asking, root)?);
+        }
+    }
+}
+
+/// ドラッグ中の中身。ファイルがあればその URI の一覧、無ければ文字。
+pub(crate) fn dragged_data() -> Option<(&'static [&'static str], Vec<u8>)> {
+    let types = compositor::drag_types();
+    if types.iter().any(|t| is_item(t)) {
+        let uris = dragged_uris();
+        if !uris.is_empty() {
+            return Some((&[URI_LIST][..], uri_list(&uris)));
+        }
+    }
+    let text = TEXT.iter().find(|t| types.iter().any(|o| o == *t))?;
+    compositor::read_drag(text).map(|bytes| (&TEXT[..], bytes))
+}
+
+/// nyaw の中のコンポジタで、ドラッグ中のアプリが運んでいるリンクの URL。ドラッグの間に呼ぶ。
+pub(crate) fn dragged_link() -> Option<String> {
+    link_of(&compositor::drag_types(), compositor::read_drag)
+}
+
+/// X11 のブラウザーは、HTML や URL を UTF-16 で渡すことがある。
+fn decode(bytes: &[u8]) -> String {
+    if bytes.get(1) == Some(&0) {
+        let units: Vec<u16> = bytes
+            .windows(2)
+            .step_by(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units)
+            .trim_start_matches('\u{feff}')
+            .to_owned();
+    }
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// ブラウザーのドラッグが運んでいる、リンクの URL（リンクで囲んだ画像も含む）。画像そのもののドラッグは、画像の
+/// アドレスを URL として渡すので、HTML の画像のアドレスと同じなら画像として扱う。
+pub(super) fn link_of(types: &[String], read: impl Fn(&str) -> Option<Vec<u8>>) -> Option<String> {
+    let text = |mime: &str| {
+        types
+            .iter()
+            .any(|t| t == mime)
+            .then(|| read(mime))
+            .flatten()
+            .map(|bytes| decode(&bytes))
+    };
+    // 先頭の行が URL の形式のもの。
+    let url = [URI_LIST, MOZ_URL, "text/plain"].iter().find_map(|mime| {
+        let line = text(mime)?
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with('#'))?
+            .to_owned();
+        let (scheme, _) = line.split_once("://")?;
+        let web = !scheme.is_empty()
+            && scheme != "file"
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c));
+        web.then_some(line)
+    })?;
+    let html = text("text/html").unwrap_or_default();
+    let image = html.split("src=").nth(1).and_then(|rest| {
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        rest[1..].split(quote).next().map(str::to_owned)
+    });
+    (image.as_deref() != Some(&url)).then_some(url)
+}
+
+pub(super) fn uri_list(uris: &[String]) -> Vec<u8> {
+    uris.iter()
+        .map(|u| format!("{u}\r\n"))
+        .collect::<String>()
+        .into_bytes()
+}
+
+/// nyaw の中のコンポジタで、ドラッグ中の中身を、渡せる URI にする。ドラッグの間に呼ぶ。
+pub(crate) fn dragged_uris() -> Vec<String> {
+    uris_of(&compositor::drag_types(), compositor::read_drag)
+}
+
+/// 実ファイルがあればその URI。無ければ、中身を一時ファイルに書き出した URI。どちらも無ければ、ほかの URI（Web の
+/// アドレスなど）をそのまま渡す。
+pub(super) fn uris_of(types: &[String], read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
+    let list: Vec<String> = types
+        .iter()
+        .any(|t| t == URI_LIST)
+        .then(|| read(URI_LIST))
+        .flatten()
+        .map(|bytes| {
+            String::from_utf8_lossy(&bytes)
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty() && !line.starts_with('#'))
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default();
+    let files: Vec<String> = list
+        .iter()
+        .filter(|u| u.starts_with("file:"))
+        .cloned()
+        .collect();
+    if !files.is_empty() {
+        return files;
+    }
+    let named = types
+        .iter()
+        .find_map(|t| Some((t, file_name(t)?.to_owned())));
+    let image = || {
+        let mime = types
+            .iter()
+            .find(|t| *t == "image/png")
+            .or_else(|| types.iter().find(|t| t.starts_with("image/")))?;
+        let extension = mime["image/".len()..].split(['+', ';']).next()?;
+        Some((mime, format!("image.{extension}")))
+    };
+    let written = named.or_else(image).and_then(|(mime, name)| {
+        let bytes = read(mime).filter(|b| !b.is_empty())?;
+        // 名前は取得元（Web ページなど）が決めるので、フォルダの指定を落とす。
+        let path = crate::text::drop_folder()?.join(Path::new(&name).file_name()?);
+        std::fs::write(&path, bytes).ok()?;
+        Some(file_uri(&path))
+    });
+    written.map_or(list, |uri| vec![uri])
+}
+
+fn file_uri(path: &Path) -> String {
+    let mut uri = String::from("file://");
+    for &byte in path.as_os_str().as_encoded_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
+            uri.push(byte.into());
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri
+}
+
+/// プロセス `pid` に、X11（Xwayland を含む）のウィンドウがあるか。
+pub(crate) fn has_x11_window(pid: u32) -> bool {
+    x11rb::connect(None).is_ok_and(|(conn, screen)| {
+        window_of(&conn, conn.setup().roots[screen].root, pid).is_ok_and(|w| w.is_some())
+    })
+}
+
+/// プロセス `pid` のウィンドウへ、`uris` をドロップする。
+pub(crate) fn drop_uris(pid: u32, uris: &[String]) -> Result<(), Error> {
+    let (conn, screen) = x11rb::connect(None)?;
+    let root = conn.setup().roots[screen].root;
+    let window =
+        window_of(&conn, root, pid)?.ok_or_else(|| Error("the game has no X11 window".into()))?;
+    super::xdnd::drop_data(&conn, root, window, None, &[URI_LIST], &uri_list(uris))
+}
+
+/// 文字入力を直列化する排他制御。フォーカスの移動とクリップボードの借用が要求同士で重ならないようにする。
+/// 中身の `X11` は XTest の送信先。文字を割り当てたキーはアプリが後から読むので、入力した後も割り当てを残す。
+static TYPE_LOCK: Mutex<Option<X11>> = Mutex::new(None);
+
+/// 左 Shift の evdev のキー番号。
+const SHIFT: u16 = 42;
+
+/// プロセス `pid` のウィンドウを前に出して、`text` を入力する。ウィンドウが見つからないか前に出せない、または途中で
+/// フォーカスが移ったら、ほかのアプリに入力しないようにやめる。
+pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
+    let x11 = x11rb::connect(None)
+        .map_err(Error::from)
+        .and_then(|(conn, screen)| {
+            let root = conn.setup().roots[screen].root;
+            let window = window_of(&conn, root, pid)?;
+            Ok(window.map(|window| (conn, root, window)))
+        });
+    // フォーカスの移動から貼り付けと復元の終わりまで、ほかの要求と重ねない。
+    let mut typing = TYPE_LOCK.lock().unwrap();
+    // Wayland では、コンポジタのフォーカスも移す（Xwayland は、コンポジタのフォーカスが無いウィンドウに入力を渡さない）。
+    let sway = sway::window_center(pid).is_some() && sway::focus(pid);
+    let hyprland = hyprland::window_center(pid).is_some() && hyprland::focus(pid);
+    let compositor = sway || hyprland;
+    let moved = compositor || kwin::focus(pid);
+    if moved {
+        thread::sleep(Duration::from_millis(100));
+    }
+    let Ok(Some((conn, root, window))) = x11 else {
+        // Wayland のウィンドウは、仮想キーボードで `Ctrl+V` を送って貼り付ける。
+        if !compositor {
+            return Err(Error("cannot find the game window".into()));
+        }
+        return super::paste::paste(text, || {
+            super::keyboard::ctrl_v_wayland(KEY_HOLD).map_err(std::io::Error::other)
+        });
+    };
+    activate(&conn, root, window)?;
+    if typing.is_none() {
+        *typing = Some(X11::new().map_err(Error)?);
+    }
+    let Some(keyboard) = typing.as_mut() else {
+        return Ok(());
+    };
+    // Xwayland は、フォーカスが移った後の最初の入力を落とす。害の無いキーを先に打つ。
+    if moved {
+        keyboard
+            .send(Output::Keys(
+                [true, false]
+                    .map(|down| KeyEvent { code: SHIFT, down })
+                    .into(),
+            ))
+            .map_err(|e| Error(format!("XTest: {e}")))?;
+        thread::sleep(Duration::from_millis(100));
+    }
+    // クリップボードを借りて貼り付ける。キーボードの配列に無い文字（日本語など）も送れる。
+    if !focused(&conn, root, window)? {
+        return Err(Error("the game window lost the focus".into()));
+    }
+    // data-control が無い Wayland の環境（GNOME）では、XTest のキーが Xwayland のウィンドウに届かない。
+    // クリップボードも X11 側を借り（paste.rs）、`Ctrl+V` は portal の仮想キーボードで送る。
+    if !super::paste::portal_keys()? {
+        super::paste::paste(text, || keyboard.chord(CONTROL_L, u32::from('v'), KEY_HOLD))
+    } else {
+        // クリップボードを借りる前に、portal の許可を確認する (確認画面が出る間はまだ借りない)。
+        // セッションとキーコードは貼り付けの間保持する (閉じると許可の確認からやり直しになる)。
+        let (portal, codes) =
+            super::portal::prepare_keys().map_err(|e| Error(format!("portal: {e}")))?;
+        // portal のキーは Wayland のフォーカス先へ届く。X のフォーカスが合っても、
+        // コンポジタ側で前面になる前に送ると別のアプリに入力してしまうため、状態が付くのを待つ。
+        let since = Instant::now();
+        while !wm_focused(&conn, window)? {
+            if since.elapsed() > FOREGROUND_WAIT {
+                return Err(Error("the game window did not get the focus".into()));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        super::paste::paste(text, || -> std::io::Result<bool> {
+            // 借りている間にフォーカスが移っていたら、送らない。
+            let on_x =
+                focused(&conn, root, window).map_err(|e| std::io::Error::other(e.to_string()))?;
+            let on_wm =
+                wm_focused(&conn, window).map_err(|e| std::io::Error::other(e.to_string()))?;
+            if !on_x || !on_wm {
+                return Err(std::io::Error::other("the game window lost the focus"));
+            }
+            portal.ctrl_v_with(codes, KEY_HOLD)
+        })
+    }
+}
+
+fn atom(conn: &RustConnection, name: &str) -> Result<u32, Error> {
+    Ok(conn.intern_atom(false, name.as_bytes())?.reply()?.atom)
+}
+
+/// `_NET_WM_PID` が `pid` の、画面に出ているウィンドウのうち、最も大きいもの。ウィンドウマネージャーが一覧
+/// （`_NET_CLIENT_LIST`）を出さなければ、ルートの子と孫を調べる。
+pub(super) fn window_of(
+    conn: &RustConnection,
+    root: Window,
+    pid: u32,
+) -> Result<Option<Window>, Error> {
+    let list = atom(conn, "_NET_CLIENT_LIST")?;
+    let mut windows: Vec<Window> = conn
+        .get_property(false, root, list, AtomEnum::WINDOW, 0, u32::MAX)?
+        .reply()?
+        .value32()
+        .map(Iterator::collect)
+        .unwrap_or_default();
+    if windows.is_empty() {
+        for child in conn.query_tree(root)?.reply()?.children {
+            windows.push(child);
+            if let Ok(tree) = conn.query_tree(child)?.reply() {
+                windows.extend(tree.children);
+            }
+        }
+    }
+    let wm_pid = atom(conn, "_NET_WM_PID")?;
+    let mut best: Option<(u32, Window)> = None;
+    for window in windows {
+        // 調べる間に閉じたウィンドウは飛ばす。
+        let Ok(property) = conn
+            .get_property(false, window, wm_pid, AtomEnum::CARDINAL, 0, 1)?
+            .reply()
+        else {
+            continue;
+        };
+        if property.value32().and_then(|mut v| v.next()) != Some(pid) {
+            continue;
+        }
+        let (Ok(attributes), Ok(geometry)) = (
+            conn.get_window_attributes(window)?.reply(),
+            conn.get_geometry(window)?.reply(),
+        ) else {
+            continue;
+        };
+        let area = u32::from(geometry.width) * u32::from(geometry.height);
+        if attributes.map_state == MapState::VIEWABLE && best.is_none_or(|(a, _)| area > a) {
+            best = Some((area, window));
+        }
+    }
+    Ok(best.map(|(_, window)| window))
+}
+
+/// `window` を前に出してフォーカスする。ウィンドウマネージャーには `_NET_ACTIVE_WINDOW` で頼み、無ければ入力の
+/// フォーカスを直接移す。
+fn activate(conn: &RustConnection, root: Window, window: Window) -> Result<(), Error> {
+    let active = atom(conn, "_NET_ACTIVE_WINDOW")?;
+    // data[0] = 2 は、ページャーなど利用者の操作を代わりに行うプログラムからの依頼。
+    let message = ClientMessageEvent::new(32, window, active, [2, 0, 0, 0, 0]);
+    conn.send_event(
+        false,
+        root,
+        EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+        message,
+    )?;
+    conn.set_input_focus(InputFocus::PARENT, window, x11rb::CURRENT_TIME)?;
+    conn.flush()?;
+    let since = Instant::now();
+    while !focused(conn, root, window)? {
+        if since.elapsed() > FOREGROUND_WAIT {
+            return Err(Error("the game window did not get the focus".into()));
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    Ok(())
+}
+
+/// `window` の `_NET_WM_STATE` に `FOCUSED` が付いているか（コンポジタ側で前面か）。
+fn wm_focused(conn: &RustConnection, window: Window) -> Result<bool, Error> {
+    let state = atom(conn, "_NET_WM_STATE")?;
+    let focused = atom(conn, "_NET_WM_STATE_FOCUSED")?;
+    Ok(conn
+        .get_property(false, window, state, AtomEnum::ATOM, 0, 16)?
+        .reply()?
+        .value32()
+        .is_some_and(|atoms| atoms.into_iter().any(|atom| atom == focused)))
+}
+
+/// `window` が入力を受ける状態か。
+fn focused(conn: &RustConnection, root: Window, window: Window) -> Result<bool, Error> {
+    let active = atom(conn, "_NET_ACTIVE_WINDOW")?;
+    let focus = conn.get_input_focus()?.reply()?.focus;
+    let named = conn
+        .get_property(false, root, active, AtomEnum::WINDOW, 0, 1)?
+        .reply()?
+        .value32()
+        .and_then(|mut v| v.next());
+    Ok(focus == window || named == Some(window))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_becomes_file_uris_or_a_temporary_file() {
+        let types = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        // 実ファイルがあれば、中身を読まずにそのまま渡す。
+        let uris = uris_of(&types(&["text/uri-list", "image/png"]), |mime| {
+            assert_eq!(mime, "text/uri-list");
+            Some(b"# comment\r\nfile:///tmp/a%20b.png\r\n".to_vec())
+        });
+        assert_eq!(uris, ["file:///tmp/a%20b.png"]);
+        // ブラウザーの画像は、Web のアドレスと中身を渡すので、中身を書き出す。名前のフォルダの指定は落とす。
+        let offered = types(&[
+            "text/uri-list",
+            "application/octet-stream;name=\"../絵.png\"",
+        ]);
+        let uris = uris_of(&offered, |mime| {
+            Some(match mime {
+                "text/uri-list" => b"http://example.com/x.png".to_vec(),
+                _ => b"png".to_vec(),
+            })
+        });
+        let [uri] = uris.as_slice() else {
+            panic!("{uris:?}");
+        };
+        assert!(
+            uri.starts_with("file://") && uri.ends_with("/%E7%B5%B5.png"),
+            "{uri}"
+        );
+        // 中身が無ければ、アドレスを渡す。
+        let uris = uris_of(&types(&["text/uri-list"]), |_| {
+            Some(b"http://example.com/".to_vec())
+        });
+        assert_eq!(uris, ["http://example.com/"]);
+        assert!(!is_item("text/plain;charset=utf-8"));
+    }
+
+    #[test]
+    fn a_link_is_told_from_an_image_by_its_address() {
+        let types: Vec<String> = ["text/x-moz-url", "text/html", "text/plain"]
+            .map(String::from)
+            .into();
+        let drag = |html: &'static str, url: &'static str| {
+            link_of(&types, move |mime| {
+                Some(
+                    match mime {
+                        "text/html" => html,
+                        _ => url,
+                    }
+                    .as_bytes()
+                    .to_vec(),
+                )
+            })
+        };
+        // 画像そのもの。アドレスは、HTML の画像のアドレスと同じ。
+        assert_eq!(drag("<img src=\"http://a/p.png\">", "http://a/p.png"), None);
+        // リンクで囲んだ画像と、文字のリンク。
+        assert_eq!(
+            drag("<img src=\"http://a/p.png\">", "http://a/x.html").as_deref(),
+            Some("http://a/x.html")
+        );
+        assert_eq!(
+            drag(
+                "<a href=\"http://a/x.html\">x</a>",
+                "http://a/x.html
+x"
+            )
+            .as_deref(),
+            Some("http://a/x.html")
+        );
+        // X11 の Chromium は、HTML を UTF-16 で渡す。
+        let utf16 = |text: &str| {
+            text.encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<u8>>()
+        };
+        let html = utf16("<img src=\"http://a/p.png\">");
+        assert_eq!(
+            link_of(&types, |mime| Some(match mime {
+                "text/html" => html.clone(),
+                _ => b"http://a/p.png".to_vec(),
+            })),
+            None
+        );
+        // ファイルのアドレスは、リンクではない。
+        assert_eq!(drag("", "file:///tmp/a.png"), None);
+    }
+
+    /// 実機のセッションで、ゲームのウィンドウへ文字が貼り付けられるかを確かめる。
+    /// `NYAW_TEXT_TARGET=x11|wayland` で受け手の種類を選び、`tests/linux_drag.sh gnome|hyprland`
+    /// から実行する。GNOME では X11 の受け手だけを確かめる（Wayland の受け手への送信は未対応）。
+    #[test]
+    #[ignore = "manual: needs a real GNOME or Hyprland session"]
+    fn manual_text_forward_to_a_game_window() {
+        use std::{process::Command, time::Instant};
+
+        let target = std::env::var("NYAW_TEXT_TARGET").unwrap_or_else(|_| "x11".to_owned());
+        let backend = if target == "wayland" {
+            "wayland"
+        } else {
+            "x11"
+        };
+        // 受け手のログは、自分だけが入れるディレクトリに置く (共有 /tmp でのすり替えを防ぐ)。
+        let dir = std::env::temp_dir().join(format!(
+            "nyaw-text-forward-{backend}-{}",
+            std::process::id()
+        ));
+        {
+            use std::os::unix::{fs::DirBuilderExt, fs::MetadataExt};
+            match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let uid = std::fs::metadata(&dir).unwrap().uid();
+                    assert_eq!(
+                        uid,
+                        unsafe { libc::geteuid() },
+                        "the test directory is owned by another user: {}",
+                        dir.display()
+                    );
+                }
+                Err(e) => panic!("cannot create {}: {e}", dir.display()),
+            }
+        }
+        let log = dir.join("game.log");
+        let mut game = Command::new("python3")
+            .env("GDK_BACKEND", backend)
+            .args(["app.py", "target", "nyaw-game", "100", "100"])
+            .arg(&log)
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/linux_drag"))
+            .spawn()
+            .expect("the receiver app");
+        let pid = game.id();
+        let read = |log: &std::path::Path| std::fs::read_to_string(log).unwrap_or_default();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !read(&log).contains("ready") && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let typed = type_text(pid, "ab語").and_then(|()| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let text = read(&log);
+                if text.lines().next_back() == Some("text ab語") || text.contains("\ntext ab語") {
+                    return Ok(());
+                }
+                if Instant::now() >= deadline {
+                    return Err(Error(format!("the game log is: {text}")));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let _ = game.kill();
+        let _ = game.wait();
+        typed.expect("the text to be pasted into the game window");
+    }
+
+    #[test]
+    fn a_web_uri_in_the_uri_list_takes_priority_over_other_representations() {
+        let types = ["text/plain", "text/x-moz-url", "text/uri-list"].map(String::from);
+        let link = link_of(&types, |mime| {
+            let data: &[u8] = match mime {
+                "text/uri-list" => b"# browser\r\n\r\n https://example.com/target \r\n",
+                "text/x-moz-url" => b"https://example.com/mozilla",
+                "text/plain" => b"https://example.com/plain",
+                _ => panic!("read of unoffered MIME type: {mime}"),
+            };
+            Some(data.to_vec())
+        });
+        assert_eq!(link.as_deref(), Some("https://example.com/target"));
+    }
+
+    #[test]
+    fn an_unusable_uri_list_falls_back_to_a_utf16_browser_link() {
+        let types = ["text/uri-list", "text/x-moz-url", "text/plain"].map(String::from);
+        let link = link_of(&types, |mime| match mime {
+            "text/uri-list" => Some(b"# local file\r\nfile:///tmp/a.png\r\n".to_vec()),
+            "text/x-moz-url" => Some(
+                "https://example.com/絵\r\nPage title"
+                    .encode_utf16()
+                    .flat_map(u16::to_le_bytes)
+                    .collect(),
+            ),
+            "text/plain" => Some(b"https://example.com/plain".to_vec()),
+            _ => panic!("read of unoffered MIME type: {mime}"),
+        });
+        assert_eq!(link.as_deref(), Some("https://example.com/絵"));
+    }
+
+    #[test]
+    fn an_empty_image_offer_keeps_the_original_uri_list() {
+        let types = ["text/uri-list", "image/png"].map(String::from);
+        let uris = uris_of(&types, |mime| match mime {
+            "text/uri-list" => Some(
+                b"# comment\r\nhttps://example.com/a.png\r\n\r\nhttps://example.com/b.png\n"
+                    .to_vec(),
+            ),
+            "image/png" => Some(Vec::new()),
+            _ => panic!("read of unoffered MIME type: {mime}"),
+        });
+        assert_eq!(
+            uris,
+            ["https://example.com/a.png", "https://example.com/b.png"]
+        );
+        assert_eq!(
+            uri_list(&uris),
+            b"https://example.com/a.png\r\nhttps://example.com/b.png\r\n"
+        );
+    }
+}

@@ -70,6 +70,12 @@ impl App {
         app
     }
 
+    /// 実行中のシーンのアプリのプロセス ID（無ければ SteamVR は 0 を返す）。
+    pub fn scene_app(&self) -> Option<u32> {
+        let pid = unsafe { f((*self.table).GetCurrentSceneProcessId)() };
+        (pid != 0).then_some(pid)
+    }
+
     pub fn auto_launch(&self) -> bool {
         self.auto_launch
     }

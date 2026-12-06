@@ -137,6 +137,9 @@ pull = "Pull to detach"
 release = "Let go to attach"
 attach = "Bring close to attach"
 
+[forward]
+send = "Release to send"
+
 [hand]
 left = "Hold in left hand"
 right = "Hold in right hand"

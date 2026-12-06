@@ -45,8 +45,11 @@ impl Overlay {
             };
             let ray = self.hands.get(&hand).and_then(|h| h.ray);
             let drag = self.hands.get(&hand).and_then(|h| h.drag);
+            let carry = self.hands.get(&hand).and_then(|h| h.carry.zip(h.drag_pose));
             let drawn = ray.map(|r| (r, r.aim, r.len));
             let placed = match (part, drawn) {
+                // 運んでいるものを表示している間は、カーソルとツールチップを隠す。
+                (Pointer::Cursor | Pointer::Tooltip, _) if carry.is_some() => None,
                 (Pointer::Laser, Some((r, aim, len))) => {
                     // 横から見て面が消えないよう、レーザー軸回りで面を頭方向へ回転させる。
                     let h = aim.inverse().transform_point(self.hmd.position);
@@ -87,6 +90,22 @@ impl Overlay {
                         (r, pose, width * scale)
                     })
                 }
+                // 運んでいるものの表示は面に付かず、コントローラに従う（[`Overlay::update_hand`]）。カーソルは隠す。
+                (Pointer::Drag, _) if carry.is_some() => carry.map(|(carry, (hand, pose))| {
+                    // 頭からの距離に比例させて、見かけの大きさを保つ。
+                    let width = if carry.relative {
+                        carry.width * pose.position.distance(self.hmd.position)
+                    } else {
+                        carry.width
+                    };
+                    let ray = Ray {
+                        hand,
+                        aim: hand,
+                        len: 0.0,
+                        hit: None,
+                    };
+                    (ray, pose, width)
+                }),
                 (Pointer::Drag, Some((r, aim, len))) => r.hit.zip(drag).map(|((target, _), w)| {
                     (
                         r,
@@ -123,11 +142,14 @@ impl Overlay {
     /// OS カーソルを持つパネルを指す手に、ホットスポットがヒット点に一致するよう OS カーソル画像を配置する。
     fn place_os_cursors(&mut self, vr: &mut dyn VrBackend, skeletal: &[Hand]) {
         for (&hand, h) in &self.hands {
-            let target = h.ray.and_then(|r| {
-                let t = r.hit?.0;
-                let (owner, cursor) = self.panels[t].os_cursor.clone()?;
-                (owner == hand).then_some((r, t, cursor))
-            });
+            let target = h
+                .ray
+                .filter(|_| h.carry.zip(h.drag_pose).is_none())
+                .and_then(|r| {
+                    let t = r.hit?.0;
+                    let (owner, cursor) = self.panels[t].os_cursor.clone()?;
+                    (owner == hand).then_some((r, t, cursor))
+                });
             let Some((r, target, cursor)) = target else {
                 if let Some((surface, _)) = self.os_cursors.get_mut(&hand) {
                     surface.show(vr, false, None, 0.0);

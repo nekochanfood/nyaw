@@ -79,6 +79,8 @@ mod tests {
             shared: Arc::new(crate::Shared {
                 windows: Mutex::new(Vec::new()),
                 focused: Default::default(),
+                drag_icon: Default::default(),
+                drag_types: Default::default(),
                 pointed: Default::default(),
                 cursor: Mutex::new(None),
                 generation: Default::default(),

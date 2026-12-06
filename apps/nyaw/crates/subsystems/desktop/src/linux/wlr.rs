@@ -33,8 +33,9 @@ use wayland_protocols_wlr::{
 
 use super::{
     Button, Cursor, Error, Frame, ImportFormats, Inject, PixelFormat, Pointer, Session, Shm,
-    Source, Touch, Wake,
+    Source, Touch, TouchPhase, Wake, sway, wlr_drag,
 };
+use crate::SourceKind;
 
 /// 写し先の共有メモリの数（コンポジタが書き込み中・最新・ランタイムが転送中）。
 const SHM_COUNT: usize = 3;
@@ -721,6 +722,10 @@ pub(super) struct Capture {
     shared: Arc<Shared>,
     pointer: Option<zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1>,
     buttons: Pointer,
+    /// 取り込み元の出力。
+    output: u32,
+    /// 別の画面やウィンドウへ動かすポインタ。最初に使うときに作る。
+    roam: Option<wlr_drag::Roam>,
     import: Option<ImportFormats>,
     started: Instant,
     worker: Option<thread::JoinHandle<()>>,
@@ -756,14 +761,7 @@ impl Capture {
         let Some(output) = state.output.clone() else {
             return Err(Error(crate::failure::NO_PIXELS.into()));
         };
-        // 後継の ext-image-copy-capture を主に使い、無ければ wlr-screencopy に戻す。
-        if state.start_ext(&qh) {
-            logger::info!("capturing with ext-image-copy-capture");
-        } else if state.manager.is_some() {
-            logger::info!("capturing with wlr-screencopy (no cursor image)");
-        } else {
-            return Err(Error(crate::failure::UNSUPPORTED.into()));
-        }
+        // 画面の取り込みより先に作る。マウスの無い環境では、これで席がポインタを持ち、カーソルの取り込みに使える。
         let pointer = match (&state.pointers, &state.seat) {
             (Some(manager), seat) if manager.version() >= 2 => Some(
                 manager.create_virtual_pointer_with_output(seat.as_ref(), Some(&output), &qh, ()),
@@ -773,6 +771,14 @@ impl Capture {
                 None
             }
         };
+        // 後継の ext-image-copy-capture を主に使い、無ければ wlr-screencopy に戻す。
+        if state.start_ext(&qh) {
+            logger::info!("capturing with ext-image-copy-capture");
+        } else if state.manager.is_some() {
+            logger::info!("capturing with wlr-screencopy (no cursor image)");
+        } else {
+            return Err(Error(crate::failure::UNSUPPORTED.into()));
+        }
         let worker = {
             let conn = conn.clone();
             thread::Builder::new()
@@ -785,10 +791,28 @@ impl Capture {
             shared,
             pointer,
             buttons: Pointer::default(),
+            output: source.target as u32,
+            roam: None,
             import,
             started: Instant::now(),
             worker: Some(worker),
         })
+    }
+
+    fn roam(&mut self) -> Result<&mut wlr_drag::Roam, Error> {
+        if self.roam.is_none() {
+            self.roam = Some(wlr_drag::Roam::new()?);
+        }
+        Ok(self.roam.as_mut().expect("just set"))
+    }
+
+    /// 動かさずに、押しているボタンを離す。
+    fn lift(&mut self) {
+        let mut buttons = std::mem::take(&mut self.buttons);
+        if let Some(mut out) = self.inject() {
+            buttons.release(&mut out);
+        }
+        self.buttons = buttons;
     }
 
     fn inject(&mut self) -> Option<VirtualPointer<'_>> {
@@ -799,6 +823,12 @@ impl Capture {
             started: self.started,
         })
     }
+}
+
+/// ホストのドラッグから受け取った中身。
+enum Dropped {
+    Link(String),
+    Files(Vec<String>),
 }
 
 impl Session for Capture {
@@ -840,6 +870,7 @@ impl Session for Capture {
     }
 
     fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
+        super::text::pointed_at(self.output, touch.x, touch.y);
         let mut buttons = std::mem::take(&mut self.buttons);
         let result = match self.inject() {
             Some(mut out) => buttons.send(&mut out, touch, button),
@@ -847,6 +878,83 @@ impl Session for Capture {
         };
         self.buttons = buttons;
         result
+    }
+
+    // ボタンは席で 1 つなので、押したまま別の画面へ動かせば、ドラッグ＆ドロップはコンポジタとアプリがそのまま行う。
+    fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
+        if onto.kind != SourceKind::Screen {
+            if touch.phase == TouchPhase::Up {
+                self.lift();
+            }
+            return Ok(());
+        }
+        let result = self.roam().and_then(|roam| {
+            if let Some(at) = roam.point_on(onto.target as u32, touch.x, touch.y) {
+                roam.motion(at)?;
+            }
+            Ok(())
+        });
+        if touch.phase == TouchPhase::Up {
+            self.lift();
+        }
+        result
+    }
+
+    // ホストのアプリが始めたドラッグは、ポインタをゲームのウィンドウの中央へ運んで離せば、そこに落ちる。ただし
+    // Xwayland のウィンドウへは届かないアプリがあるので（GTK で確認）、いったん受け取って XDND で渡す。
+    fn drop_into(&mut self, _: Touch, pid: u32) -> Result<(), Error> {
+        let Some(at) = sway::window_center(pid) else {
+            // 落とす先が分からなければ、押した位置で離す。
+            logger::warn!("cannot find the game window", pid = pid);
+            self.lift();
+            return Ok(());
+        };
+        let mut roam = match self.roam.take() {
+            Some(roam) => roam,
+            None => match wlr_drag::Roam::new() {
+                Ok(roam) => roam,
+                Err(error) => {
+                    self.lift();
+                    logger::warn!("cannot drop onto the game window", pid = pid, error = error);
+                    return Ok(());
+                }
+            },
+        };
+        // ブラウザーは画像をファイルの一覧として渡さないので、ドラッグの中身を受け取ってから、ファイルにして落とす。
+        // リンクは、URL を文字として入力する。
+        let mut released = false;
+        let taken = roam.take(
+            at,
+            || {
+                released = true;
+                self.lift();
+            },
+            |types, read| match super::text::link_of(types, read) {
+                Some(url) => Dropped::Link(url),
+                None => Dropped::Files(super::text::uris_of(types, read)),
+            },
+        );
+        if !released {
+            self.lift();
+        }
+        let result = taken.and_then(|dropped| match dropped {
+            Some(Dropped::Link(url)) => super::text::type_text(pid, &url),
+            Some(Dropped::Files(uris)) if !uris.is_empty() => {
+                if super::text::has_x11_window(pid) {
+                    super::text::drop_uris(pid, &uris)
+                } else {
+                    let list = super::text::uri_list(&uris);
+                    roam.drop_data(at, &[super::xdnd::URI_LIST], &list)
+                }
+            }
+            _ => Ok(()),
+        });
+        self.roam = Some(roam);
+        // 渡せなくても、配信は続ける。
+        if let Err(error) = result {
+            logger::warn!("cannot drop onto the game window", pid = pid, error = error);
+        }
+        Ok(())
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {

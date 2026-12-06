@@ -42,6 +42,7 @@ pub fn capabilities() -> Capabilities {
 mod linux;
 #[cfg(any(test, feature = "test-support"))]
 pub mod mock;
+mod text;
 #[cfg(windows)]
 mod windows;
 
@@ -130,6 +131,18 @@ impl Source {
 pub fn app_key(exe: &str) -> String {
     let exe = exe.to_ascii_lowercase();
     exe.strip_suffix(".exe").map(str::to_owned).unwrap_or(exe)
+}
+
+/// ドラッグしているものの複製（[`Stream::selection`]）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Selection {
+    /// 取得元で選択されている文字。
+    pub text: Option<String>,
+    /// 選択部分の見た目。取れなければ `None`（ホストの画面の配信では、OS の描くドラッグの絵が映像に入る）。
+    pub image: Option<Icon>,
+    /// 文字の選択ではなく、ファイルや画像などの項目を運ぶ（Windows だけが分かる）。ゲームへは [`Stream::drop_into`]
+    /// で落とす。
+    pub item: bool,
 }
 
 /// アイコンの画像（RGBA、ストレートアルファ）。
@@ -587,6 +600,21 @@ pub fn themed_icon(value: &str) -> Option<Icon> {
     }
 }
 
+/// プロセス `pid` が、文字や項目を送れるウィンドウを持つか。OpenXR のゲームの候補（ランタイムのライブラリを読み込んでいる
+/// プロセス。ほかのオーバーレイも含む）を、ウィンドウを持つものに絞るために使う。表示サーバーへの問い合わせで待機するため、
+/// フレームループで毎フレームは呼び出さない。
+pub fn has_window(pid: u32) -> bool {
+    #[cfg(windows)]
+    return windows::text::main_window(pid).is_some();
+    #[cfg(target_os = "linux")]
+    return linux::text::has_x11_window(pid);
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// アプリ（[`InstalledApp::id`] と同じ ID）を起動する（アプリの起動完了は待たない）。どのスレッドからでも呼び出せる。
 /// Linux では、アプリを nyaw の中のコンポジタへ接続させる（ウィンドウは取得元の一覧に [`SourceKind::Window`] で出る）。
 pub fn launch(id: &str) -> Result<(), Error> {
@@ -741,6 +769,10 @@ enum Input {
         dx: f32,
         dy: f32,
     },
+    /// 押したまま、別の取得元の上へ操作する（[`Stream::drag_to`]）。
+    Over(Touch, Source),
+    /// 押したまま、プロセスのウィンドウへ運んで離す（[`Stream::drop_into`]）。
+    DropInto(Touch, u32),
     /// 取得元のウィンドウを前に出してフォーカスする（[`Stream::focus`]）。
     Focus,
     Minimize,
@@ -793,6 +825,21 @@ trait Session {
         self.touch(touch)
     }
     fn scroll(&mut self, _x: f32, _y: f32, _dx: f32, _dy: f32) -> Result<(), Error> {
+        Ok(())
+    }
+    /// この取得元で押した接点を、取得元 `onto` の上の位置で動かす・離す。届けられない場合は解放時に取り消す。
+    fn touch_over(&mut self, touch: Touch, _onto: &Source) -> Result<(), Error> {
+        if touch.phase == TouchPhase::Up {
+            return self.touch(Touch {
+                phase: TouchPhase::Cancel,
+                ..touch
+            });
+        }
+        Ok(())
+    }
+    /// この取得元で押した接点を、プロセス `pid` のウィンドウの上へ運んで離す。項目を運べる（[`Selection::item`]）
+    /// バックエンドだけが実装する。
+    fn drop_into(&mut self, _touch: Touch, _pid: u32) -> Result<(), Error> {
         Ok(())
     }
     fn heartbeat(&mut self) -> Result<(), Error> {
@@ -856,6 +903,12 @@ impl<S: Session + ?Sized> Session for Box<S> {
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
         (**self).scroll(x, y, dx, dy)
     }
+    fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
+        (**self).touch_over(touch, onto)
+    }
+    fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
+        (**self).drop_into(touch, pid)
+    }
     fn heartbeat(&mut self) -> Result<(), Error> {
         (**self).heartbeat()
     }
@@ -912,6 +965,10 @@ pub struct Stream {
     /// ウィンドウの標準の幅（画素）。これより狭いウィンドウは、パネルも同じ割合で狭くする（Linux の nyaw の中の
     /// コンポジタ。ほかは `None`）。
     standard_width: Option<u32>,
+    /// 取得元（[`Self::start_with`] で開いたもの）。
+    source: Option<Source>,
+    /// 選択部分の読み取りと、ゲームへの貼り付け（[`text`]）。
+    text: Arc<dyn text::TextHost>,
 }
 
 /// 接点の維持と停止要求の処理のため、待ちはこれより長くしない。
@@ -940,11 +997,13 @@ impl Stream {
         {
             let window = (source.kind == SourceKind::Window && source.concrete())
                 .then_some(source.target as u64);
+            let opened = source.clone();
             let mut stream = Self::spawn_lending(frame_rate, move |_, wake, lend| {
-                linux::open(source.clone(), wake, import.clone().filter(|_| lend))
+                linux::open(opened.clone(), wake, import.clone().filter(|_| lend))
             })?;
             stream.window = window;
             stream.standard_width = window.map(|_| compositor::DEFAULT_SIZE.0 as u32);
+            stream.source = Some(source);
             Ok(stream)
         }
         // ponytail: Windows は WGC の画像を CPU へ読み戻す。共有テクスチャで渡すなら import を使う。
@@ -953,10 +1012,12 @@ impl Stream {
             let _ = import;
             let window = (source.kind == SourceKind::Window && source.concrete())
                 .then_some(source.target as usize as u64);
+            let opened = source.clone();
             let mut stream = Self::spawn(frame_rate, move |_, wake| {
-                windows::Capture::new(source, wake)
+                windows::Capture::new(opened, wake)
             })?;
             stream.window = window;
+            stream.source = Some(source);
             Ok(stream)
         }
         #[cfg(not(any(windows, target_os = "linux")))]
@@ -1088,6 +1149,14 @@ impl Stream {
                                 {
                                     *last = touch
                                 }
+                                (Some(Input::Over(last, from)), Input::Over(touch, onto))
+                                    if last.id == touch.id
+                                        && last.phase == TouchPhase::Move
+                                        && touch.phase == TouchPhase::Move
+                                        && from.same_target(&onto) =>
+                                {
+                                    *last = touch
+                                }
                                 (_, input) => inputs.push(input),
                             }
                         }
@@ -1096,6 +1165,8 @@ impl Stream {
                                 Input::Touch(touch) => session.touch(touch)?,
                                 Input::Button(touch, button) => session.button(touch, button)?,
                                 Input::Scroll { x, y, dx, dy } => session.scroll(x, y, dx, dy)?,
+                                Input::Over(touch, onto) => session.touch_over(touch, &onto)?,
+                                Input::DropInto(touch, pid) => session.drop_into(touch, pid)?,
                                 // 前に出せなくても配信は続ける（操作のときにもう一度前に出す）。
                                 Input::Focus => {
                                     let _ = session.focus();
@@ -1180,6 +1251,8 @@ impl Stream {
             size_limits,
             window: None,
             standard_width: None,
+            source: None,
+            text: Arc::new(text::Os),
         })
     }
 
@@ -1247,6 +1320,49 @@ impl Stream {
     /// 前面化はワーカーが行い、待たない。
     pub fn focus(&self) -> Result<(), Error> {
         self.send(Input::Focus)
+    }
+
+    /// 取得元の `press`（左上原点、0〜1）を押した所で選択されている部分を読む。結果は受信側に届く。アプリはドラッグ中
+    /// には応答しないことがあるので、押した直後に呼ぶ。画面の配信では、OS の入力フォーカスのあるアプリの選択を読む。
+    pub fn selection(&self, press: [f32; 2]) -> Receiver<Selection> {
+        let (reply, selection) = mpsc::channel();
+        self.text.selection(self.source.clone(), press, reply);
+        selection
+    }
+
+    /// ドラッグ中のアプリが指先に出している絵（Linux の nyaw の中のコンポジタだけが分かる）。待たない。
+    pub fn drag_image(&self) -> Option<Icon> {
+        self.text.drag_image(self.source.as_ref()?)
+    }
+
+    /// アプリがドラッグしている中身が、文字ではなくファイルや画像か。nyaw から起動した Linux のアプリだけが分かる
+    /// （Windows は押した時点の [`Selection::item`] で分かる）。
+    pub fn dragging_item(&self) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(|source| self.text.drag_is_item(source))
+    }
+
+    /// この取得元で押した接点を、`onto` の取得元の上の位置 `touch` で動かす・離す。ウィンドウをまたぐドラッグ
+    /// ＆ドロップは、アプリと OS（Linux の nyaw の中のウィンドウはコンポジタ）がそのまま行う。
+    pub fn drag_to(&self, touch: Touch, onto: &Stream) -> Result<(), Error> {
+        match &onto.source {
+            Some(source) => self.send(Input::Over(touch.validated()?, source.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// この取得元で押した接点を、プロセス `pid` のウィンドウへ運んで離す。アプリが始めたドラッグ＆ドロップ（ファイル
+    /// など）が、そのウィンドウに落ちる。クリップボードは使わない。
+    pub fn drop_into(&self, touch: Touch, pid: u32) -> Result<(), Error> {
+        self.send(Input::DropInto(touch.validated()?, pid))
+    }
+
+    /// プロセス `pid` のウィンドウを前に出して、`text` を文字の入力として送る。待たない。一時的に
+    /// クリップボードを借りて貼り付け、元の中身へ戻す（借りた文字は履歴に残らない）。
+    /// 改行は空白にする。
+    pub fn type_into(&self, pid: u32, text: &str) {
+        self.text.type_text(pid, text.to_owned());
     }
 
     /// 映しているウィンドウ（画面や特定できないものは `None`）。
@@ -1532,6 +1648,48 @@ mod tests {
         }
     }
 
+    #[test]
+    fn unsupported_drag_releases_the_source_contact() {
+        let (tx, rx) = mpsc::sync_channel(4);
+        let mut session = Fake {
+            dropped: Arc::new(AtomicBool::new(false)),
+            input: tx,
+            frame: 0,
+        };
+        let onto = Source {
+            name: "destination".into(),
+            kind: SourceKind::Window,
+            icon: None,
+            app: None,
+            floating: false,
+            target: 1,
+        };
+        let touch = Touch {
+            id: 0,
+            phase: TouchPhase::Move,
+            x: 0.5,
+            y: 0.5,
+        };
+        session.touch_over(touch, &onto).unwrap();
+        assert!(rx.try_recv().is_err());
+        session
+            .touch_over(
+                Touch {
+                    phase: TouchPhase::Up,
+                    ..touch
+                },
+                &onto,
+            )
+            .unwrap();
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Touch {
+                phase: TouchPhase::Cancel,
+                ..touch
+            }
+        );
+    }
+
     fn until(mut predicate: impl FnMut() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(3);
         while !predicate() {
@@ -1662,6 +1820,14 @@ mod tests {
                 self.called("scroll");
                 Ok(())
             }
+            fn touch_over(&mut self, _: Touch, _: &Source) -> Result<(), Error> {
+                self.called("touch_over");
+                Ok(())
+            }
+            fn drop_into(&mut self, _: Touch, _: u32) -> Result<(), Error> {
+                self.called("drop_into");
+                Ok(())
+            }
             fn heartbeat(&mut self) -> Result<(), Error> {
                 self.called("heartbeat");
                 Ok(())
@@ -1707,6 +1873,16 @@ mod tests {
             s.touch(touch).unwrap();
             s.button(touch, Button::Left).unwrap();
             s.scroll(0.0, 0.0, 0.0, 0.0).unwrap();
+            let onto = Source {
+                name: String::new(),
+                kind: SourceKind::Screen,
+                icon: None,
+                app: None,
+                floating: false,
+                target: 1,
+            };
+            s.touch_over(touch, &onto).unwrap();
+            s.drop_into(touch, 1).unwrap();
             s.heartbeat().unwrap();
             s.focus().unwrap();
             s.minimize().unwrap();
@@ -1727,6 +1903,8 @@ mod tests {
                 "touch",
                 "button",
                 "scroll",
+                "touch_over",
+                "drop_into",
                 "heartbeat",
                 "focus",
                 "minimize",

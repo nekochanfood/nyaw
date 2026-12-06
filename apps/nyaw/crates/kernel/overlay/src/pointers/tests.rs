@@ -93,6 +93,20 @@ fn os_cursor_replaces_the_cursor_at_its_hotspot() {
     let at = |x: usize, y: usize| &t.rgba[(y * 512 + x) * 4..][..4];
     assert_eq!((at(256, 256), at(383, 383)), (&red[..], &red[..]));
     assert_eq!((at(255, 256), at(384, 256)), (&[0; 4][..], &[0; 4][..]));
+    ov.set_carry(
+        Hand::Right,
+        Some(Carry {
+            width: 0.25,
+            distance: 0.9,
+            relative: true,
+        }),
+    );
+    ov.tick(&mut vr);
+    assert!(!vr.backend.overlays.last().unwrap().visible);
+    ov.set_carry(Hand::Right, None);
+    ov.tick(&mut vr);
+    assert!(vr.backend.overlays.last().unwrap().visible);
+    let os = vr.backend.overlays.last().unwrap();
     // 形状が変わっても（ホットスポット位置が異なっても）位置とサイズは不変。
     let before = (os.pose, os.width_m);
     let image = subsystems::desktop::Icon {
@@ -224,6 +238,43 @@ fn drag_visual_shows_only_while_dragging_at_given_width() {
     ov.set_drag(Hand::Right, None);
     ov.tick(&mut vr);
     assert!(!vr.backend.overlays[drag].visible);
+}
+
+#[test]
+fn carry_visual_follows_the_controller_and_hides_the_cursor() {
+    let (mut vr, mut ov, _, cursor) = with_pointers();
+    let carry = ov
+        .add_panel(
+            &mut vr.backend,
+            "c",
+            Pose::IDENTITY,
+            Vec2::splat(0.4),
+            (400, 400),
+        )
+        .unwrap();
+    ov.set_pointer(&mut vr.backend, carry, Hand::Right, Pointer::Drag);
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    ov.tick(&mut vr);
+    assert!(vr.backend.overlays[cursor].visible);
+    ov.set_carry(
+        Hand::Right,
+        Some(Carry {
+            width: 0.25,
+            distance: 0.9,
+            relative: true,
+        }),
+    );
+    ov.tick(&mut vr);
+    let c = &vr.backend.overlays[carry];
+    // 頭からの距離に比例する。
+    let far = c.pose.position.distance(ov.hmd().position);
+    assert!(c.visible && (c.width_m - 0.25 * far).abs() < 1e-5);
+    // パネルの面ではなく、コントローラの前（指定の距離）にある。
+    assert!(c.pose.position.abs_diff_eq(Vec3::new(0.0, 0.0, -0.9), 1e-5));
+    assert!(!vr.backend.overlays[cursor].visible);
+    ov.set_carry(Hand::Right, None);
+    ov.tick(&mut vr);
+    assert!(!vr.backend.overlays[carry].visible && vr.backend.overlays[cursor].visible);
 }
 
 #[test]

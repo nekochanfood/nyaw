@@ -6,12 +6,19 @@ pub(super) mod apps;
 mod eis;
 pub(super) mod embedded;
 mod focus;
+mod hyprland;
 mod keyboard;
+mod kwin;
+mod paste;
 mod pipewire;
 mod portal;
+mod sway;
+pub(super) mod text;
 mod wayland;
 mod wlr;
+mod wlr_drag;
 mod x11;
+mod xdnd;
 
 use std::{
     os::fd::{AsFd, OwnedFd},
@@ -114,6 +121,43 @@ pub(super) fn open(
         Backend::Wlr => Box::new(wlr::Capture::new(source, wake, import)?),
         Backend::Portal => Box::new(portal::Capture::new(source, wake, import)?),
     })
+}
+
+/// nyaw の中のウィンドウからドラッグした `data` を、ホストの画面 `onto` の位置（0〜1）へ落とす。
+fn drop_on_screen(onto: &Source, x: f32, y: f32, types: &[&str], data: &[u8]) -> Result<(), Error> {
+    match backend()? {
+        Backend::X11 => {
+            let Some((conn, root, at)) = x11::point_on(onto, x, y)? else {
+                return Ok(());
+            };
+            let target = xdnd::window_at(&conn, root, at)?
+                .ok_or_else(|| Error("nothing there accepts drops".into()))?;
+            xdnd::drop_data(&conn, root, target, Some(at), types, data)
+        }
+        Backend::Wlr => {
+            let mut roam = wlr_drag::Roam::new()?;
+            match roam.point_on(onto.target as u32, x, y) {
+                Some(at) => roam.drop_data(at, types, data),
+                None => Ok(()),
+            }
+        }
+        Backend::Portal => Err(Error(
+            "dropping onto a portal screen is not supported".into(),
+        )),
+    }
+}
+
+/// nyaw の中のウィンドウからドラッグしたファイルを、プロセス `pid` のウィンドウへ落とす。X11（Xwayland を含む）の
+/// ウィンドウには XDND で、Wayland のウィンドウには sway の上でホストのドラッグとして渡す。
+fn drop_on_window(pid: u32, uris: &[String]) -> Result<(), Error> {
+    let x11 = text::drop_uris(pid, uris);
+    if x11.is_ok() {
+        return x11;
+    }
+    match sway::drop_point(pid).or_else(|| hyprland::drop_point(pid)) {
+        Some(at) => wlr_drag::Roam::new()?.drop_data(at, &[xdnd::URI_LIST], &text::uri_list(uris)),
+        None => x11,
+    }
 }
 
 /// 画面を表示名で区別する。製品名（取れなければコネクタ名）を使い、同じ名前が複数あればコネクタ名を添える。

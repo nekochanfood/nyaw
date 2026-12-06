@@ -38,3 +38,27 @@ nyaw --steamvr-autostart=off  # Stop starting nyaw with SteamVR
 ```
 
 See [VR runtimes](/en/docs/vr-runtimes) for how the runtime is chosen, and [updates and autostart](/en/docs/updates) for updating and autostart.
+
+## Drag a selection out of a mirrored view [#drag]
+
+In a mirrored screen or window, press the trigger on selected text or on a file, and keep holding it while you move off the panel. A copy of what you are dragging follows your pointer. What happens depends on where you let go.
+
+| Where you let go          | Result                                              |
+| ------------------------- | --------------------------------------------------- |
+| Another mirrored panel    | It is dragged and dropped on that window.           |
+| Empty space               | It is sent to the running game.                     |
+| The panel you started on  | Sending to the game is cancelled.                   |
+
+- Sending to a game works while a game is running on SteamVR (OpenVR). It is not available with OpenXR.
+- Text is sent as keyboard input to the game window. The clipboard is not used. Select a text field in the game first.
+- Line breaks are replaced with spaces. Up to 1,000 characters are sent at a time.
+- Files and images are sent as a drop onto the game window. This works with games that accept dropped files, such as Resonite.
+- A link in a browser (including an image wrapped in a link) is typed into the game as its URL. An image without a link is saved to a temporary file and then sent.
+- On Linux, you can send files and images from apps started from nyaw, or from a mirrored display on X11 or sway.
+- On Linux, start browsers and Qt apps from nyaw to send from them. A mirrored display has these limitations:
+  - X11 display: you cannot send from Qt apps or send images from Chromium. An image from Firefox arrives as a URL, not as a file.
+  - sway display: you cannot send from Xwayland (X11) apps.
+- Wayland-native games are supported only on sway. Elsewhere, the game must be an X11 window (Xwayland included).
+- On Linux, you cannot drag and drop from a mirrored display onto a window of an app started from nyaw. The other direction works only with X11 and sway displays.
+- On sway, a drag in a mirrored display from a Wayland app onto an Xwayland window may not arrive.
+- On Linux, nyaw sends the text you selected last. It is sent even if you cleared the selection or pressed somewhere else.

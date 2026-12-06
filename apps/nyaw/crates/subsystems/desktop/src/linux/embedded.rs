@@ -15,7 +15,7 @@ use std::{
 use super::{Inject, Pointer};
 use crate::{
     Button, Cursor, EmbeddedApp, Error, Frame, Icon, InstalledApp, Popup, Session, SizeLimits,
-    Source, SourceKind, Touch, Wake,
+    Source, SourceKind, Touch, TouchPhase, Wake,
 };
 
 /// コンポジタが `desktop` に頼る処理。
@@ -240,16 +240,17 @@ impl Capture {
 impl Drop for Capture {
     fn drop(&mut self) {
         // 押したまま終わる場合に離す（`inner` の解放より前に送る）。
-        self.pointer.release(&mut Injector(&self.inner));
+        self.pointer
+            .release(&mut Injector(&self.inner, self.inner.window()));
     }
 }
 
 /// 左右の手の接点をまとめた操作を、コンポジタのポインタへ送る。
-struct Injector<'a>(&'a compositor::Capture);
+struct Injector<'a>(&'a compositor::Capture, u64);
 
 impl Inject for Injector<'_> {
     fn motion(&mut self, x: f32, y: f32) -> Result<(), Error> {
-        self.0.motion(x, y).map_err(error)
+        self.0.motion(self.1, x, y).map_err(error)
     }
     fn press(&mut self, button: Button, down: bool) -> Result<(), Error> {
         let button = match button {
@@ -257,7 +258,7 @@ impl Inject for Injector<'_> {
             Button::Middle => compositor::Button::Middle,
             Button::Right => compositor::Button::Right,
         };
-        self.0.press(button, down).map_err(error)
+        self.0.press(self.1, button, down).map_err(error)
     }
     fn wheel(&mut self, vertical: i32, horizontal: i32) -> Result<(), Error> {
         self.0.wheel(vertical, horizontal).map_err(error)
@@ -280,12 +281,72 @@ impl Session for Capture {
     }
 
     fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
-        self.pointer.send(&mut Injector(&self.inner), touch, button)
+        let window = self.inner.window();
+        self.pointer
+            .send(&mut Injector(&self.inner, window), touch, button)
+    }
+
+    // コンポジタのウィンドウどうしは、押したまま別のウィンドウの座標へ送れば、Wayland のドラッグ＆ドロップになる。
+    // ホストの画面へは、離すときにドラッグの中身を読んで渡す（X11 と wlroots の画面）。
+    // ponytail: ホストの画面からは受け取れない。要るなら、ホストのドラッグをコンポジタのドラッグに橋渡しする。
+    fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
+        if onto.kind != SourceKind::Window {
+            if touch.phase != TouchPhase::Up {
+                return Ok(());
+            }
+            let data = super::text::dragged_data();
+            self.touch(Touch {
+                phase: TouchPhase::Cancel,
+                ..touch
+            })?;
+            // 渡せなくても、配信は続ける。
+            if let Some((types, data)) = data
+                && let Err(error) = super::drop_on_screen(onto, touch.x, touch.y, types, &data)
+            {
+                logger::warn!("cannot drop onto the screen", error = error);
+            }
+            return Ok(());
+        }
+        self.pointer.send(
+            &mut Injector(&self.inner, onto.target as u64),
+            touch,
+            Button::Left,
+        )
+    }
+
+    // アプリのドラッグは nyaw の中だけのもので、ゲームのウィンドウへは持ち出せない。中身を読んで取り消し、XDND で渡す。
+    fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
+        // 離すとドラッグが終わるので、先に読む。
+        let link = super::text::dragged_link();
+        let uris = if link.is_some() {
+            Vec::new()
+        } else {
+            super::text::dragged_uris()
+        };
+        for phase in [TouchPhase::Move, TouchPhase::Cancel] {
+            self.touch(Touch { phase, ..touch })?;
+        }
+        // 渡せなくても、配信は続ける。
+        if let Some(url) = link {
+            if let Err(error) = super::text::type_text(pid, &url) {
+                logger::warn!("cannot type into the game", pid = pid, error = error);
+            }
+        } else if uris.is_empty() {
+            logger::warn!("the dragged item has no file to hand over", pid = pid);
+        } else if let Err(error) = super::drop_on_window(pid, &uris) {
+            logger::warn!("cannot drop onto the game window", pid = pid, error = error);
+        }
+        Ok(())
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
-        self.pointer
-            .scroll(&mut Injector(&self.inner), x, y, dx, dy)
+        self.pointer.scroll(
+            &mut Injector(&self.inner, self.inner.window()),
+            x,
+            y,
+            dx,
+            dy,
+        )
     }
 
     fn focus(&mut self) -> Result<(), Error> {

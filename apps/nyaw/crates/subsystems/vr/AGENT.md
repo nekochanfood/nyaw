@@ -40,6 +40,12 @@ VR 機器が接続されていない環境や日常的な開発・テストの�
 
 SteamVR の OpenXR ランタイムは `XR_EXTX_overlay` を提供しない。そのため SteamVR では、`--openxr` を指定しても OpenXR のオーバーレイセッションは生成できず、OpenVR に接続する（`connect` のフォールバック）。
 
+### 実行中のゲーム
+
+`VrBackend::scene_app` は、ランタイムが 1 つに決めて知らせる、実行中のゲーム（シーンアプリ）のプロセス ID を返す。OpenVR は `GetCurrentSceneProcessId` で調べる。OpenXR と novr には知らせる手段が無いので `None` を返す。
+
+`VrBackend::scene_apps` は、ゲームの候補のプロセス ID を返す。既定は `scene_app` の 1 件で、OpenXR だけは推定する（推定の方法は「OpenXR のセッションの種類」と並ぶ「実行中のゲームの候補」の項）。呼び出し側（`kernel` の `desktop_panels/forward.rs` の `game`）は、候補が 1 つならそれを使い、複数なら、ウィンドウを持つものがちょうど 1 つの場合だけ決める。決められなければ送らない。
+
 ### アクションバインディング
 
 OpenVR 環境における操作は、SteamVR Input システム（`openvr/actions.json`）を介して処理される。コントローラの機種別割り当ては SteamVR の設定画面から変更可能である。

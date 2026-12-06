@@ -40,6 +40,31 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 - **対象ウィンドウの前面化 (`FocusSource`)**: ウィンドウの配信開始時やダッシュボードでの切り替え時、対象ウィンドウを最小化から復帰させ、`SetForegroundWindow` を通じて OS の入力フォーカスを取得する。この処理も非同期ワーカー側で実行される。
 - **未起動アプリの起動ハンドリング**: ランチャーから未起動のアプリを選択した場合、起動プロセスを要求すると同時に起動待機画面（`launch_spec`）を展開する。0.5 秒間隔で新規ウィンドウの出現を監視し、検出された段階で即座に配信へ移行する（20 秒間検出されない場合はタイムアウト表示）。
 
+## 配信で選択した内容のドラッグ
+
+配信を押したまま面の外へ運ぶ操作（[`../../kernel/AGENT.md`](../../kernel/AGENT.md)）のために、選択の読み取り、別の取得元への操作、ゲームへの入力とドロップを持つ。読み取りと入力は `text.rs` の `TextHost` が別スレッドで行う（実装は `windows/text.rs` と `linux/text.rs`）。
+
+- **読む時点（Windows）**: `Stream::selection` は押した直後に呼ぶ。アプリはドラッグを始めると UI Automation の問い合わせに応答しないことがあり、実機のテスト（RichEdit）ではドラッグを終えるまで返らなかった。
+- **選択の読み取り（Windows）**: 入力フォーカスのある要素（か親）の TextPattern から、選択した文字と矩形を読む。押した点が矩形の外なら、その選択は返さない。文字が無ければ、押した点の項目（一覧の行、画像、リンク）を使う。見た目は矩形の範囲を画面から写し取る（640×360 画素まで）。ブラウザー（Chromium は 1 回、Firefox は数回かかる）は、問い合わせた後で要素と値を作るので、見つからなければ 150ms ごとに最大 4 回読み直す。
+- **リンクの URL（Windows）**: 文字の選択が無く、押した所（かその親 6 段まで）に Hyperlink の要素があれば、その ValuePattern の値（ブラウザーは URL を入れる）を `Selection::text` にする。リンクで囲んだ画像も同じ。画像だけの要素は、従来どおり `Selection::item`（ファイル）にする。Edge、Chrome、Firefox で確認した。
+- **選択の読み取り（Linux）**: nyaw の中のコンポジタのウィンドウは、そのアプリの primary selection を読む。ホストの画面は、画面の primary selection を読む。押した点が選択の中かは調べない。見た目は読み取りでは返さず、アプリがドラッグを始めた後に `Stream::drag_image` でアプリのドラッグアイコンを返す（コンポジタのウィンドウだけ）。
+- **別の取得元への操作 (`Stream::drag_to`)**: 押した取得元のセッションが、移動先の座標へ接点を送る。ドラッグ＆ドロップそのものはアプリと OS が行う。Windows は実際のマウスを移動先へ動かし、移動先がほかのウィンドウに隠れていれば、フォーカスを移さずに前へ出す。Linux の nyaw の中のコンポジタは、移動先のウィンドウへポインタを送る。コンポジタのウィンドウから X11 の画面へは、離すときに中身を読んで、移動先のウィンドウへ XDND で渡す。ホストの画面からコンポジタのウィンドウへは渡せない。
+- **wlroots の画面（`src/linux/wlr_drag.rs`、`src/linux/sway.rs`）**: 別の画面やゲームのウィンドウへは、出力に結び付けない仮想ポインタで動かす。ホストのドラッグの始まりと中身は自分の面でしか扱えないので、出力を覆う透明な layer-shell の面をその間だけ出す（項目かの判定と、コンポジタのウィンドウからのドロップ）。ドラッグの受け取りの口は、面を出たことが届く前に捨てない（ドラッグが取り消される）。ゲームのウィンドウの位置は `swaymsg` で調べるので、ゲームへの受け渡しは sway だけで使える。ゲームへは、いったん自分の面で受け取り、ファイルにしてから渡す（X11 は XDND、Wayland はホストのドラッグ）。ドラッグをそのまま移すと、ブラウザーは画像をファイルの一覧として渡さず、GTK の Wayland のアプリからのドラッグは Xwayland のウィンドウに届かなかった。
+- **項目の判定**: Windows は、押した所に文字の選択が無く、項目（一覧の行、画像、リンク）があれば `Selection::item` にする。Linux は、nyaw から起動したアプリがドラッグを始めてから、その中身の形式（`text/uri-list`、画像、`application/octet-stream;name=`）で判定する（`Stream::dragging_item`）。残っていた選択の文字は送らない。
+- **リンクの URL（Linux）**: ブラウザーのドラッグが `text/uri-list`、`text/x-moz-url`、`text/plain` のどれかに入れた Web の URL を、ゲームへ文字として入力する（`src/linux/text.rs` の `link_of`）。画像そのもののドラッグも画像のアドレスを URL に入れるので、`text/html` の画像のアドレスと同じなら画像として扱う。X11 のブラウザーは HTML や URL を UTF-16 で渡すことがある。nyaw から起動したアプリは離すときに、X11 の画面は `XdndSelection` から読み、sway の画面は自分の面で受け取って読む。
+- **文字の入力 (`Stream::type_into`)**: 指定したプロセスのウィンドウを前に出して、文字を貼り付けで入力する。Linux と Windows は、クリップボードを借りて文字を入れ、`Ctrl+V` を 1 回送り、元の中身へ戻す（Linux は `src/linux/paste.rs`、Windows は `src/windows/paste.rs`）。1 文字ずつのキー入力は使わない。配列に無い文字（日本語、絵文字）も、配列やキーコードの空きに依らず届く。改行などの制御文字は空白にする（改行は Enter になり、書きかけの文章が送信される）。1,000 文字まで送る。ウィンドウを前に出せないか、途中でフォーカスが移ったら、ほかのアプリに入力しないようにやめる。貼り付けられない環境（クリップボードを借りられない、`Ctrl+V` を送れない）では、別の方法に切り替えず、エラーを返す。SteamVR のゲームは、Wayland のセッションでも Xwayland のウィンドウを持つ。
+  - **クリップボードの借用**: 借りている間の文字には、`x-kde-passwordManagerHint`（`secret`）を付け、Klipper や CopyQ の履歴に残さない（Klipper の履歴の先頭が変わらないことを確かめた）。Wayland（data-control が要る。`wl-clipboard-rs`）では、元の中身を形式ごと（HTML つきの文字、画像を含む）に保存して、同じ形式で戻す。保存する中身は合計 64MiB までで、超えるときは貼り付けない。X11（`arboard`）は、元の中身が文字なら戻し、文字でなければ空にする（画像などは戻せない）。data-control の無い Wayland（GNOME）でも、X11 側を借りて Xwayland のウィンドウへ貼り付ける（このときも元の中身は文字しか戻らない）。data-control の有無の確認が通信エラーで失敗したときは、クリップボードを変更せずに中止する（結果は覚えず、次回に調べ直す）。借りている間に別のアプリがコピーしていたら上書きせず、その中身を残す。`Ctrl+V` を送ってから 500ms 待って戻す（早く戻すと、元の中身が貼り付く）。元が空だったときは、KDE の Klipper がクリップボードの空を許さず、借りた文字を残すことがある。Windows では、元の中身を形式ごとに保存して戻す（合計 64MiB まで。`CF_BITMAP` などハンドル形式は変換元の `CF_DIB` で戻し、保存できる形式が無いときは貼り付けない）。借りている間と戻した後は、`ExcludeClipboardContentFromMonitorProcessing`、`CanIncludeInClipboardHistory`（0）、`CanUploadToCloudClipboard`（0）を付け、履歴・クラウド同期・監視の対象外にする。借りている間にほかのアプリが文字を差し替えていたら、元の中身を戻して上書きしない。
+  - **キーを押している時間**: `Ctrl+V` を 60ms 押してから離す。押してすぐ離すと、VRChat（Proton）には届かなかった（60ms で貼り付くことを実機で確かめた。ほかの値は試していない）。
+  - **実機のテスト**: `src/text.rs` の `live_typing`（`#[ignore]`）は、デスクトップの X11（Xwayland を含む）に `xterm` を立ち上げ、`type_text` で送った文字列が、そのまま届くかを調べる。ASCII の表示可能な文字すべて、記号、URL、VRChat のチャットの上限（144 文字）、日本語、絵文字、アクセント付きの文字、改行とタブを試す。元のクリップボードが、空、文字、HTML つきの文字、画像のそれぞれで、元の形式のまま戻ることと、Klipper の履歴に残らないことも調べる。前面のウィンドウを切り替えて入力を送るので、操作中には実行しない。`cargo test -p desktop --lib live_typing -- --ignored --nocapture --test-threads=1`。
+  - **環境ごとの対応**: 実機で確かめたのは KDE（Wayland、Xwayland のゲーム）と Windows である。Windows は `windows/paste.rs` の実機テスト（借りている間の除外形式と、文字・`CF_DIB` の復元）と、`tests/windows_drag.rs` の case3（RichEdit への貼り付けと、元の文字への復元）で確かめる。`tests/linux_drag.rs` は、同じ流れを X11（Xvfb）と sway で CI が検証する（この変更では、手元に Xvfb と sway が無く、未実行）。sway と wlroots 系は、`swaymsg` で前面にし、`Ctrl+V` を仮想キーボードで送る（`keyboard.rs` の `ctrl_v_wayland`）。X11 のウィンドウマネージャーは `_NET_ACTIVE_WINDOW` で前面にする。GNOME（Mutter）は data-control が無いので、クリップボードは X11 側を借り、`Ctrl+V` は RemoteDesktop portal（`portal.rs` の `ctrl_v`）で送る。コードは固定せず、コンポジタの配列から左 Ctrl と v を引く（`keyboard.rs` の `compositor_ctrl_v_codes`）。許可はクリップボードを借りる前に確認し、送る直前に対象ウィンドウのフォーカスを再確認する。XTest のキーは GNOME の Xwayland のウィンドウに届かない（VM で確かめた）。送れるのは Xwayland のゲームだけである。Hyprland は `hyprctl`（`src/linux/hyprland.rs`）で前面にし、data-control と仮想キーボードがあるので sway と同じく送れる（Xwayland と Wayland の両方）。文字入力はフォーカスの移動から復元まで直列化する（`text.rs` の `TYPE_LOCK`）。Wayland ネイティブのゲームへのファイルドロップは、中心が別のウィンドウに覆われていないことを確認してから渡す。
+  - **KDE（Wayland）**: Xwayland は、コンポジタのフォーカスが無いウィンドウに入力を渡さない。sway は `swaymsg` で、Hyprland は `hyprctl` で、KDE は KWin の D-Bus（`org.kde.KWin` の `/Scripting`。`src/linux/kwin.rs`）のスクリプトで、ゲームのウィンドウをコンポジタ側で前面にしてから送る。KDE は、Xwayland のアプリが入力を送るときに、デスクトップ上に「リモートコントロール」の確認画面を出す（許可済みのアプリは `kwinrc` の `XwaylandEisNoPromptApps`）。VR の中では押せないので、デスクトップで一度許可しておく（許可前の挙動は未確認）。
+- **ウィンドウへのドロップ (`Stream::drop_into`)**: どの渡し方も、クリップボードは使わない。
+  - **Linux**（`src/linux/xdnd.rs`）: nyaw から起動したアプリが取得元の場合だけ。ドラッグ中のアプリから中身を読み、nyaw の中のドラッグを取り消して、ゲームの X11 のウィンドウ（Xwayland を含む）へ XDND で `text/uri-list` を渡す。中身しか無い画像は、一時フォルダーに書き出す。ポインターは動かさない。Wine（Proton）は、これを Windows のファイルドロップとして受け取る。Wayland ネイティブのウィンドウには、sway の上でだけ、ホストのドラッグとして渡す。
+  - **X11 の画面が取得元の場合**: ドラッグはホストのアプリと X サーバーが行う。別の画面へは、その画面の座標へポインタを動かす。ゲームへは、ゲームのウィンドウの中央へ運んで離す。項目かどうかは、押した後に `XdndSelection` を所有したアプリの形式で判定する。nyaw から起動したアプリから X11 の画面へは、中身を読んで XDND で落とす。
+  - **Windows**（`src/windows/drop.rs`）: 渡し方は、ドロップ先がファイルを受け取る方法で分ける。
+    - `WM_DROPFILES` で受け取るウィンドウ（`WS_EX_ACCEPTFILES`。Resonite など）: 押した位置に、ほぼ透明な受け取り用のウィンドウを開いて離し、受け取ったファイルのパスを `WM_DROPFILES` で送る。ブラウザーの画像は実ファイルの無い仮想ファイル（`FileGroupDescriptorW`）で、このウィンドウには直接落とせないためである。仮想ファイルは一時フォルダー（`%TEMP%\nyaw-drop`。Linux も同じ名前を使う）へ書き出す。受け取った側が後で読むので、次に起動して最初に使うときまで消さない。受け取り用のウィンドウはフォーカスを奪わずに出す（奪うと Edge のドラッグが取り消された）。
+    - ほかのウィンドウ: 実際のマウスをウィンドウの中央へ運んで離すので、アプリが始めた OS のドラッグ＆ドロップがそのまま行われる。ウィンドウはフォーカスを移さずに前へ出す。フォーカスを移すと、ドラッグが取り消されることがある（実機テストで 6 回中 3 回失敗した）。前に出せなければ、押した位置へ戻して離す。
+
 ## Linux の配信と操作
 
 表示サーバーに応じて、取り込みと入力の方式を次のように使い分ける（`src/linux/`）。環境変数 `NYAW_CAPTURE`（`x11` / `wlr` / `portal`）を指定すると、判定を省いてその方式を使う。
@@ -91,6 +116,11 @@ Stream::reject_external(); // 貸し出した画像を取り込めなかった�
 Stream::pointer();       // OS のポインタの位置（表示サーバーが知らせる場合）
 Stream::close();         // 映しているウィンドウを閉じるようアプリに頼む（Capabilities::close）
 Stream::resize(w, h);    // 映しているウィンドウの大きさを変える（Capabilities::resize）
+Stream::selection(press); // 押した所で選択されている文字と見た目を読む（受信側に届く）
+Stream::drag_to(touch, onto); // この取得元で押した接点を、別の取得元の上へ操作する
+Stream::drag_image();    // ドラッグ中のアプリが出している絵（Linux の nyaw の中のコンポジタ）
+Stream::type_into(pid, text);  // プロセスのウィンドウへ文字を入力する
+Stream::drop_into(touch, pid); // この取得元で押した接点を、プロセスのウィンドウへ運んで離す
 Stream::size_limits();   // 映しているウィンドウの大きさの範囲（アプリの申告。分かる場合だけ）
 Status::Permission;      // OS の確認画面で許可を待っている
 Frame / Pixels;          // 取得した画像（RGBA か、ランタイムへ直接渡す表示サーバーの画像）
@@ -120,6 +150,7 @@ handle_termination_signals(); termination_requested(); // SIGINT・SIGTERM・SIG
 ## テスト手法
 
 - **単体・モックテスト**: `desktop/test-support` フィーチャーを有効化し、モックを用いて最新画像の更新、タッチイベントの配送、およびセッション終了処理を検証する。
+- **ドラッグの実機テスト（Windows）**: `cargo test -p desktop --features test-support --test windows_drag -- --ignored` は、テストのバイナリ自身を子プロセスにして 2 つのウィンドウを開き、選択の読み取り、取り消しで文字が動かないこと、ウィンドウ間のドロップ、文字の入力、プロセスのウィンドウへのドロップを確かめる。実際のマウスとキーボードを数秒間使う。
 - **アプリの解決と起動の実機検証**: `cargo run -p desktop --example apps` で一覧を出力し、各アプリを ID から引き直した結果が一覧と一致するかを確認する。`cargo test -p desktop -- --ignored launches_an_app_from_an_mta_thread` は電卓を MTA のスレッドから起動する。
 - **実機キャプチャテスト**: `crates/subsystems/desktop/tests/windows_capture.rs` および `scenarios/tests/scenarios/desktop_stream.rs`（いずれも `#[ignore]` 指定）を用いて実デスクトップ環境での動作を検証する。
 - **Linux の実機テスト**: `tests/linux_capture.rs`（`#[ignore]` 指定。`-- --ignored --test-threads=1` で実行する）は、X11 の項目を rootful の Xwayland を別に起動して検証する（取り込みの画素、ポインタの位置とクリック、カーソルの画像、OS キーボード）。portal の項目は実際のセッションで検証する（許可待ちから配信の開始まで、ポインタの位置、カーソル、テスト用の XWayland ウィンドウへの OS キーボード）。許可待ちの項目は保存した選択を消して確認画面を出させるため、許可の操作が要る。`NYAW_KEEP_CHOICE=1` を指定すると選択を残し、許可待ちの確認を省く。

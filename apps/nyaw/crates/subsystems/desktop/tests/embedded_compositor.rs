@@ -3,6 +3,9 @@
 //! ウィンドウを閉じると配信が終わること。ホストの表示サーバーは要らない。
 #![cfg(target_os = "linux")]
 
+#[path = "embedded_compositor/drag.rs"]
+mod drag;
+
 use std::{
     os::{fd::AsFd, unix::net::UnixStream},
     path::PathBuf,
@@ -1197,4 +1200,5 @@ fn an_app_window_is_streamed_and_operated() {
     wait("the focus to leave", Duration::from_secs(5), || {
         (keyboard.settings().foreground != id).then_some(())
     });
+    drag::between_windows(&display);
 }

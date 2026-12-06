@@ -1,3 +1,7 @@
+mod drop;
+mod paste;
+pub(super) mod text;
+
 use super::{
     Button, Capabilities, Cursor, Error, Frame, Icon, InstalledApp, Pixels, Popup, Session, Source,
     SourceKind, Touch, TouchPhase, Wake,
@@ -659,6 +663,10 @@ pub(super) struct Capture {
     closed: Arc<AtomicBool>,
     source: Source,
     mouse: MouseDevice,
+    /// 押したまま別の取得元の上へ操作した（戻ったら、このウィンドウを前に出し直す）。
+    away: bool,
+    /// 最後に押した位置（[`Capture::drop_into`] をやめるときに戻る）。
+    pressed_at: POINT,
     /// 最後に取得したカーソルのハンドルと画像（同一ハンドルであれば再取得を省略する）。
     cursor: Option<(isize, Option<Arc<Cursor>>)>,
     /// 取得元の手前に出ているメニュー（手前から順）。押した所がメニューなら、取得元でなくても入力を送る。
@@ -755,6 +763,8 @@ impl Capture {
             closed,
             source,
             mouse: MouseDevice::default(),
+            away: false,
+            pressed_at: POINT::default(),
             cursor: None,
             menus: Vec::new(),
             _apartment: apartment,
@@ -762,78 +772,13 @@ impl Capture {
     }
 
     fn bounds(&self) -> Result<RECT, Error> {
-        let mut rect = RECT::default();
-        unsafe {
-            match self.source.kind {
-                SourceKind::Window => {
-                    let hwnd = HWND(self.source.target as _);
-                    if IsIconic(hwnd).as_bool() || !IsWindow(Some(hwnd)).as_bool() {
-                        return Err(Error(super::failure::WINDOW_MINIMIZED.into()));
-                    }
-                    DwmGetWindowAttribute(
-                        hwnd,
-                        DWMWA_EXTENDED_FRAME_BOUNDS,
-                        &mut rect as *mut _ as _,
-                        size_of::<RECT>() as u32,
-                    )?;
-                }
-                SourceKind::Screen => {
-                    let mut info = MONITORINFO {
-                        cbSize: size_of::<MONITORINFO>() as u32,
-                        ..Default::default()
-                    };
-                    GetMonitorInfoW(HMONITOR(self.source.target as _), &mut info).ok()?;
-                    rect = info.rcMonitor;
-                }
-            }
-        }
-        if rect.right <= rect.left || rect.bottom <= rect.top {
-            return Err(Error(super::failure::INVALID_BOUNDS.into()));
-        }
-        Ok(rect)
+        bounds_of(&self.source)
     }
 
     /// 取得元ウィンドウを前面に出してフォーカスする（最小化時は復元する）。画面ソースの場合は何もしない。
     fn bring_to_front(&self) {
-        if self.source.kind != SourceKind::Window {
-            return;
-        }
-        let hwnd = HWND(self.source.target as _);
-        unsafe {
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
-            }
-            let _ = BringWindowToTop(hwnd);
-            if !SetForegroundWindow(hwnd).as_bool() || GetForegroundWindow() != hwnd {
-                // VR 入力のみでは前面化の権限が付与されない場合がある。切り替え時に一時的に入力キューを共有する
-                let current = GetCurrentThreadId();
-                let foreground = GetWindowThreadProcessId(GetForegroundWindow(), None);
-                let target = GetWindowThreadProcessId(hwnd, None);
-                let mut message = MSG::default();
-                let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
-                let joined_foreground = foreground != 0
-                    && foreground != current
-                    && AttachThreadInput(current, foreground, true).as_bool();
-                let joined_target = target != 0
-                    && target != current
-                    && target != foreground
-                    && AttachThreadInput(current, target, true).as_bool();
-                let _ = BringWindowToTop(hwnd);
-                let _ = SetActiveWindow(hwnd);
-                let _ = SetForegroundWindow(hwnd);
-                if joined_target {
-                    let _ = AttachThreadInput(current, target, false);
-                }
-                if joined_foreground {
-                    let _ = AttachThreadInput(current, foreground, false);
-                }
-            }
-            if GetForegroundWindow() != hwnd {
-                // フォーカス権限が拒否された場合でも、Z オーダー上の重なりは前面に移動する
-                let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
-                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
-                let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
-            }
+        if self.source.kind == SourceKind::Window {
+            bring_to_front(HWND(self.source.target as _));
         }
     }
 
@@ -1051,6 +996,23 @@ impl Drop for Grab {
     }
 }
 
+impl Capture {
+    /// 押したままのマウスを `at` へ運んで離す。ドロップ先がドラッグの通知を受けてから離す。
+    fn release_at(&mut self, touch: Touch, at: POINT) -> Result<(), Error> {
+        self.away = true;
+        for dx in [0, 1] {
+            let at = POINT {
+                x: at.x + dx,
+                y: at.y,
+            };
+            self.mouse
+                .send(touch.id, TouchPhase::Move, at, Button::Left)?;
+            std::thread::sleep(DRAG_OVER_WAIT);
+        }
+        self.mouse.send(touch.id, TouchPhase::Up, at, Button::Left)
+    }
+}
+
 impl Session for Capture {
     fn focus(&mut self) -> Result<(), Error> {
         self.bring_to_front();
@@ -1180,6 +1142,9 @@ impl Session for Capture {
         if self.minimized() {
             return Ok(());
         }
+        if std::mem::take(&mut self.away) && self.source.kind == SourceKind::Window {
+            raise(HWND(self.source.target as _));
+        }
         let point = if touch.phase == TouchPhase::Down
             && self.mouse.pressed_by.is_none()
             && self.source.kind == SourceKind::Window
@@ -1192,7 +1157,76 @@ impl Session for Capture {
         } else {
             normalized_point(self.bounds()?, touch.x, touch.y)
         };
+        if touch.phase == TouchPhase::Down {
+            self.pressed_at = point;
+        }
         self.mouse.send(touch.id, touch.phase, point, button)
+    }
+
+    // マウスは 1 台なので、移動先の座標へ動かせば、ドラッグ＆ドロップは OS とアプリがそのまま行う。
+    fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
+        let Ok(bounds) = bounds_of(onto) else {
+            return Ok(());
+        };
+        let point = normalized_point(bounds, touch.x, touch.y);
+        if onto.kind == SourceKind::Window {
+            let target = HWND(onto.target as _);
+            // 別のウィンドウに隠れていれば前に出す（ドラッグ中の絵のウィンドウは、点の下の判定にかからない）。
+            // SAFETY: 点の下のウィンドウを調べるだけ。
+            if unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) } != target {
+                raise(target);
+            }
+        }
+        self.away = true;
+        self.mouse.send(touch.id, touch.phase, point, Button::Left)
+    }
+
+    /// `WM_DROPFILES` で受け取るウィンドウには、受け取り用のウィンドウで離してから、ファイルのパスを送る。
+    /// ほかのウィンドウには、実際のマウスを中央へ運んで離すので、アプリが始めた OS のドラッグ＆ドロップがそのまま
+    /// 落ちる。ドラッグが取り消されないように、フォーカスは移さない。ウィンドウを前に出せなければ、押した位置へ
+    /// 戻して離す（ほかのアプリに落とさない）。
+    fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
+        let target = text::main_window(pid);
+        if let Some(window) = target.filter(|&w| drop::accepts_files(w)) {
+            let catcher = drop::Catcher::open(self.pressed_at);
+            let at = catcher.as_ref().map_or(self.pressed_at, |c| c.point);
+            self.release_at(touch, at)?;
+            let files = catcher.map(|c| c.files()).unwrap_or_default();
+            if files.is_empty() {
+                logger::warn!("the dragged item has no file to hand over", pid = pid);
+                return Ok(());
+            }
+            // 渡せなくても、配信は続ける。
+            if let Err(error) = drop::post(window, &files) {
+                logger::warn!("cannot drop onto the game window", pid = pid, error = error);
+            }
+            return Ok(());
+        }
+        let point = target.and_then(|window| {
+            // SAFETY: 最小化していれば、フォーカスを移さずに戻す。
+            if unsafe { IsIconic(window) }.as_bool() {
+                let _ = unsafe { ShowWindowAsync(window, SW_SHOWNOACTIVATE) };
+            }
+            raise(window);
+            let mut rect = RECT::default();
+            // SAFETY: 出力先は呼び出しの間有効。
+            unsafe { GetWindowRect(window, &mut rect) }.ok()?;
+            let point = normalized_point(rect, 0.5, 0.5);
+            let deadline = Instant::now() + DROP_WAIT;
+            // SAFETY: 点の下のウィンドウを調べるだけ。
+            while unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) } != window {
+                if Instant::now() >= deadline {
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Some(point)
+        });
+        self.release_at(touch, point.unwrap_or(self.pressed_at))?;
+        if point.is_none() {
+            logger::warn!("cannot drop onto the game window", pid = pid);
+        }
+        Ok(())
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
@@ -1373,6 +1407,91 @@ impl Drop for MouseDevice {
         if let Some(button) = self.button {
             let _ = Self::button(Self::flags(button).1);
         }
+    }
+}
+
+/// ドロップ先のウィンドウが前に出るのを待つ時間と、ドラッグの通知が届くのを待つ時間。
+const DROP_WAIT: Duration = Duration::from_secs(1);
+const DRAG_OVER_WAIT: Duration = Duration::from_millis(100);
+
+/// 取得元の、仮想デスクトップ上の範囲。
+fn bounds_of(source: &Source) -> Result<RECT, Error> {
+    let mut rect = RECT::default();
+    unsafe {
+        match source.kind {
+            SourceKind::Window => {
+                let hwnd = HWND(source.target as _);
+                if IsIconic(hwnd).as_bool() || !IsWindow(Some(hwnd)).as_bool() {
+                    return Err(Error(super::failure::WINDOW_MINIMIZED.into()));
+                }
+                DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWA_EXTENDED_FRAME_BOUNDS,
+                    &mut rect as *mut _ as _,
+                    size_of::<RECT>() as u32,
+                )?;
+            }
+            SourceKind::Screen => {
+                let mut info = MONITORINFO {
+                    cbSize: size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                GetMonitorInfoW(HMONITOR(source.target as _), &mut info).ok()?;
+                rect = info.rcMonitor;
+            }
+        }
+    }
+    if rect.right <= rect.left || rect.bottom <= rect.top {
+        return Err(Error(super::failure::INVALID_BOUNDS.into()));
+    }
+    Ok(rect)
+}
+
+/// ウィンドウを前面に出してフォーカスする（最小化時は復元する）。
+fn bring_to_front(hwnd: HWND) {
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+        }
+        let _ = BringWindowToTop(hwnd);
+        if !SetForegroundWindow(hwnd).as_bool() || GetForegroundWindow() != hwnd {
+            // VR 入力のみでは前面化の権限が付与されない場合がある。切り替え時に一時的に入力キューを共有する
+            let current = GetCurrentThreadId();
+            let foreground = GetWindowThreadProcessId(GetForegroundWindow(), None);
+            let target = GetWindowThreadProcessId(hwnd, None);
+            let mut message = MSG::default();
+            let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
+            let joined_foreground = foreground != 0
+                && foreground != current
+                && AttachThreadInput(current, foreground, true).as_bool();
+            let joined_target = target != 0
+                && target != current
+                && target != foreground
+                && AttachThreadInput(current, target, true).as_bool();
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetActiveWindow(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+            if joined_target {
+                let _ = AttachThreadInput(current, target, false);
+            }
+            if joined_foreground {
+                let _ = AttachThreadInput(current, foreground, false);
+            }
+        }
+        if GetForegroundWindow() != hwnd {
+            // フォーカス権限が拒否された場合でも、Z オーダー上の重なりは前面に移動する
+            raise(hwnd);
+        }
+    }
+}
+
+/// フォーカスを移さずに、ウィンドウを重なりの最前面にする。
+fn raise(hwnd: HWND) {
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    // SAFETY: 位置も大きさも変えず、重なりの順だけを変える。
+    unsafe {
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+        let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
     }
 }
 

@@ -77,6 +77,10 @@ Linux で起動するアプリは、nyaw の中で動く Wayland コンポジタ
 - **クリップボード**: ホストの表示サーバーがあれば、テキストをホストのクリップボード（arboard。X11 と data-control のある Wayland）と結ぶ（`src/clipboard.rs`）。アプリがコピーすると、選択が切り替わった後に中身を読んでホストに置き、書き込みに成功した場合に限ってコンポジタの選択をホストの代わりの選択に替える。アプリが貼り付けると、そのときのホストのテキストを別のスレッドで読んで渡す。テキストの無いコピー（画像など）はホストへ渡さず、nyaw の中のアプリの間でだけ貼り付けられる。Wayland では、キーボードのフォーカスのあるアプリだけが選択を読み書きできる（X11 のアプリは xwayland-satellite のウィンドウにフォーカスがあるとき）。
 
 <!-- /coderabbit-ai-generated:v1 -->
+
+- **選択した文字（primary selection）**: アプリが選択した文字を `primary_selection(window)` で読める。選択したクライアントがそのウィンドウのクライアントでなければ返さない。
+- **ドラッグ＆ドロップ**: 押したまま別のウィンドウへポインタを送れば（`Capture::motion` の `window`）、Wayland のドラッグ＆ドロップがウィンドウをまたいで行われる。アプリがドラッグ中に出すアイコンのサーフェスは、配信の映像に入らないので、`drag_icon` で画像を返す。
+
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:ddcefbbebb47362433ec45b8f200a8160820aa4a9b0aae52eeb92d016fd79da7 -->
