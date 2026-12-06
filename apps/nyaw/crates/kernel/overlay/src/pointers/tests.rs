@@ -93,6 +93,20 @@ fn os_cursor_replaces_the_cursor_at_its_hotspot() {
     let at = |x: usize, y: usize| &t.rgba[(y * 512 + x) * 4..][..4];
     assert_eq!((at(256, 256), at(383, 383)), (&red[..], &red[..]));
     assert_eq!((at(255, 256), at(384, 256)), (&[0; 4][..], &[0; 4][..]));
+    ov.set_carry(
+        Hand::Right,
+        Some(Carry {
+            width: 0.25,
+            distance: 0.9,
+            relative: true,
+        }),
+    );
+    ov.tick(&mut vr);
+    assert!(!vr.backend.overlays.last().unwrap().visible);
+    ov.set_carry(Hand::Right, None);
+    ov.tick(&mut vr);
+    assert!(vr.backend.overlays.last().unwrap().visible);
+    let os = vr.backend.overlays.last().unwrap();
     // 形状が変わっても（ホットスポット位置が異なっても）位置とサイズは不変。
     let before = (os.pose, os.width_m);
     let image = subsystems::desktop::Icon {

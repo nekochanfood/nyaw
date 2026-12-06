@@ -142,9 +142,8 @@ impl Drop for Catcher {
     fn drop(&mut self) {
         // SAFETY: 自分で起こしたスレッドのメッセージループを終える。
         let _ = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        // OLE の呼び出しが止まっていても配信ワーカーは待たない。スレッドは戻り次第 WM_QUIT を処理する。
+        let _ = self.thread.take();
     }
 }
 

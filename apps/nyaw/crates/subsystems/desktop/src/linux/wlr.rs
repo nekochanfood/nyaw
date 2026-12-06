@@ -883,16 +883,21 @@ impl Session for Capture {
     // ボタンは席で 1 つなので、押したまま別の画面へ動かせば、ドラッグ＆ドロップはコンポジタとアプリがそのまま行う。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
         if onto.kind != SourceKind::Screen {
+            if touch.phase == TouchPhase::Up {
+                self.lift();
+            }
             return Ok(());
         }
-        let roam = self.roam()?;
-        if let Some(at) = roam.point_on(onto.target as u32, touch.x, touch.y) {
-            roam.motion(at)?;
-        }
+        let result = self.roam().and_then(|roam| {
+            if let Some(at) = roam.point_on(onto.target as u32, touch.x, touch.y) {
+                roam.motion(at)?;
+            }
+            Ok(())
+        });
         if touch.phase == TouchPhase::Up {
             self.lift();
         }
-        Ok(())
+        result
     }
 
     // ホストのアプリが始めたドラッグは、ポインタをゲームのウィンドウの中央へ運んで離せば、そこに落ちる。ただし
@@ -906,31 +911,44 @@ impl Session for Capture {
         };
         let mut roam = match self.roam.take() {
             Some(roam) => roam,
-            None => wlr_drag::Roam::new()?,
+            None => match wlr_drag::Roam::new() {
+                Ok(roam) => roam,
+                Err(error) => {
+                    self.lift();
+                    logger::warn!("cannot drop onto the game window", pid = pid, error = error);
+                    return Ok(());
+                }
+            },
         };
         // ブラウザーは画像をファイルの一覧として渡さないので、ドラッグの中身を受け取ってから、ファイルにして落とす。
         // リンクは、URL を文字として入力する。
-        let result = roam
-            .take(
-                at,
-                || self.lift(),
-                |types, read| match super::text::link_of(types, read) {
-                    Some(url) => Dropped::Link(url),
-                    None => Dropped::Files(super::text::uris_of(types, read)),
-                },
-            )
-            .and_then(|dropped| match dropped {
-                Some(Dropped::Link(url)) => super::text::type_text(pid, &url),
-                Some(Dropped::Files(uris)) if !uris.is_empty() => {
-                    if super::text::has_x11_window(pid) {
-                        super::text::drop_uris(pid, &uris)
-                    } else {
-                        let list = super::text::uri_list(&uris);
-                        roam.drop_data(at, &[super::xdnd::URI_LIST], &list)
-                    }
+        let mut released = false;
+        let taken = roam.take(
+            at,
+            || {
+                released = true;
+                self.lift();
+            },
+            |types, read| match super::text::link_of(types, read) {
+                Some(url) => Dropped::Link(url),
+                None => Dropped::Files(super::text::uris_of(types, read)),
+            },
+        );
+        if !released {
+            self.lift();
+        }
+        let result = taken.and_then(|dropped| match dropped {
+            Some(Dropped::Link(url)) => super::text::type_text(pid, &url),
+            Some(Dropped::Files(uris)) if !uris.is_empty() => {
+                if super::text::has_x11_window(pid) {
+                    super::text::drop_uris(pid, &uris)
+                } else {
+                    let list = super::text::uri_list(&uris);
+                    roam.drop_data(at, &[super::xdnd::URI_LIST], &list)
                 }
-                _ => Ok(()),
-            });
+            }
+            _ => Ok(()),
+        });
         self.roam = Some(roam);
         // 渡せなくても、配信は続ける。
         if let Err(error) = result {

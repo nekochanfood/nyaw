@@ -8,3 +8,8 @@ license.workspace = true
 openxr_scene.workspace = true
 # libmonado を実行時にロードする。
 libloading = "0.8"
+
+[dev-dependencies]
+# 偽の libmonado を検証するテスト（tests/fake_libmonado.rs）用。
+libloading = "0.8"
+openxr_scene.workspace = true

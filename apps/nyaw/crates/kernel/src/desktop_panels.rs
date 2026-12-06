@@ -1364,6 +1364,56 @@ mod tests {
         assert_eq!(control.typed(), [(42, "hello".to_owned())]);
     }
 
+    #[test]
+    fn a_late_empty_selection_releases_the_source_contact_once() {
+        let (mut kernel, _, control) = setup();
+        kernel.subsystems.backend.scene_app = Some(42);
+        drag_to(&mut kernel, 0.0, true);
+        control.touches();
+
+        drag_to(&mut kernel, 0.9, true);
+        drag_to(&mut kernel, 0.9, false);
+        assert!(control.touches().is_empty());
+        assert_eq!(control.answer_selection(&desktop::Selection::default()), 1);
+        kernel.poll_forward();
+        let touches = control.touches();
+        assert_eq!(touches.len(), 1);
+        let up = touches[0];
+        assert_eq!((up.id, up.phase, up.x), (1, TouchPhase::Up, 1.0));
+        assert!((up.y - 0.5).abs() < 1e-4);
+
+        kernel.poll_forward();
+        assert!(control.touches().is_empty());
+        assert!(control.typed().is_empty());
+        assert_eq!(target(&kernel), None);
+    }
+
+    #[test]
+    fn a_game_that_closes_during_the_drag_is_not_sent_text() {
+        let (mut kernel, _, control) = setup();
+        kernel.subsystems.backend.scene_app = Some(42);
+        drag_to(&mut kernel, 0.0, true);
+        assert_eq!(control.answer_selection(&text("hello")), 1);
+        drag_to(&mut kernel, 0.9, true);
+        assert_eq!(target(&kernel), Some(DropTarget::Game));
+        control.touches();
+
+        kernel.subsystems.backend.scene_app = None;
+        drag_to(&mut kernel, 0.9, false);
+        let returned = control.touches();
+        assert_eq!(
+            returned.iter().map(|t| t.phase).collect::<Vec<_>>(),
+            [TouchPhase::Move, TouchPhase::Cancel]
+        );
+        assert!(
+            returned
+                .iter()
+                .all(|t| t.id == 1 && (t.x - 0.5).abs() < 1e-4 && (t.y - 0.5).abs() < 1e-4)
+        );
+        assert!(control.typed().is_empty());
+        assert_eq!(target(&kernel), None);
+    }
+
     /// 送るものが無ければ、面の外へのドラッグはこれまでどおり取得元へ送る。ゲームが無ければ、選択部分の複製だけを出す。
     #[test]
     fn dragging_off_with_nothing_to_send_keeps_the_drag() {

@@ -142,11 +142,14 @@ impl Overlay {
     /// OS カーソルを持つパネルを指す手に、ホットスポットがヒット点に一致するよう OS カーソル画像を配置する。
     fn place_os_cursors(&mut self, vr: &mut dyn VrBackend, skeletal: &[Hand]) {
         for (&hand, h) in &self.hands {
-            let target = h.ray.and_then(|r| {
-                let t = r.hit?.0;
-                let (owner, cursor) = self.panels[t].os_cursor.clone()?;
-                (owner == hand).then_some((r, t, cursor))
-            });
+            let target = h
+                .ray
+                .filter(|_| h.carry.zip(h.drag_pose).is_none())
+                .and_then(|r| {
+                    let t = r.hit?.0;
+                    let (owner, cursor) = self.panels[t].os_cursor.clone()?;
+                    (owner == hand).then_some((r, t, cursor))
+                });
             let Some((r, target, cursor)) = target else {
                 if let Some((surface, _)) = self.os_cursors.get_mut(&hand) {
                     surface.show(vr, false, None, 0.0);

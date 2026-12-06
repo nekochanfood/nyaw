@@ -80,7 +80,7 @@ See note ※1 for how Linux support was verified.
 | Rendering resolution by distance (LOD)                             | Yes         | Yes     | Partial    |
 | Text size and bold text                                            | Yes         | Yes     | Partial    |
 | Display language (Japanese, English) and system language detection | Yes         | Yes     | Partial    |
-| Battery levels of controllers and other devices                    | Yes         | Partial | N/A ※5     |
+| Battery levels of controllers and other devices                    | Yes         | Partial | Partial ※11 |
 | Autostart with the runtime                                         | Yes         | Partial | N/A ※5     |
 | Blocking game input while the dashboard is open                    | Yes         | Partial | N/A ※5     |
 | Checking for and applying updates                                  | Yes ※6      | Yes     | Partial    |
@@ -93,7 +93,8 @@ See note ※1 for how Linux support was verified.
 - **※2** OpenXR requirements and verification: A runtime that supports `XR_EXTX_overlay`, such as WiVRn or Monado, is required. SteamVR connects through OpenVR even with `--openxr`. Panel display and operation are verified in the simulated Monado environment on Windows and on a real Meta Quest 3 with WiVRn on Linux. Linux environments other than WiVRn, and real controllers on Windows, are not verified.
 - **※3** Emulator on Linux: Only the window display has been checked. Mouse and keyboard input are not verified.
 - **※4** OpenXR extensions: These work when the runtime supports `XR_HTCX_vive_tracker_interaction` (trackers) or `XR_EXT_hand_tracking` (hand tracking).
-- **※5** Limits of OpenXR: OpenXR has no standard API for reading battery levels, registering autostart or blocking input to other apps.
+- **※5** Limits of OpenXR: OpenXR has no standard API for registering autostart or for blocking input to other apps.
+- **※11** Battery levels with OpenXR on Linux: With Monado-based runtimes (WiVRn and Monado on Linux), battery levels are shown through the management library (libmonado). Only devices that report a level are shown (the headset is verified with WiVRn; the controllers report no level there, so they are not shown).
 - **※6** Verification of updates: Only updates from test releases in an isolated environment have been checked. Updating from a public release and the polkit authentication prompt are not verified. Updates are disabled when you build with `cargo build` and run the executable directly.
 - **※7** Mirroring and input on Linux: Whole displays and the windows of apps launched from nyaw can be mirrored. Single windows of apps started on the desktop cannot. See [mirroring and input](#linux-mirroring).
 - **※8** Media on Linux: Works through MPRIS (D-Bus). Bringing an app to the front is checked only up to sending the request. Whether the window actually comes to the front is not verified.
