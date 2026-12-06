@@ -89,6 +89,141 @@
               "output": "/actions/{app}/in/scroll"
             }
           }
+        },
+        {
+          "path": "/user/hand/left/input/finger/index",
+          "mode": "trigger",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/finger/middle",
+          "mode": "trigger",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/finger/pinky",
+          "mode": "trigger",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/finger/ring",
+          "mode": "trigger",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/pinch",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/trackpad",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/thumbstick",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/a",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/finger/index",
+          "mode": "trigger",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/finger/middle",
+          "mode": "trigger",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/finger/pinky",
+          "mode": "trigger",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/finger/ring",
+          "mode": "trigger",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/pinch",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/trackpad",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/thumbstick",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
         }
       ],
       "poses": [
@@ -103,11 +238,11 @@
       ],
       "skeleton": [
         {
-          "output": "/actions/{app}/in/skeleton_left",
+          "output": "/actions/{app}-hands/in/skeleton_left",
           "path": "/user/hand/left/input/skeleton/left"
         },
         {
-          "output": "/actions/{app}/in/skeleton_right",
+          "output": "/actions/{app}-hands/in/skeleton_right",
           "path": "/user/hand/right/input/skeleton/right"
         }
       ]

@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+logger.workspace = true
 openxr_scene.workspace = true
 # libmonado を実行時にロードする。
 libloading = "0.8"

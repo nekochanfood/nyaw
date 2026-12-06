@@ -61,6 +61,8 @@ pub(super) struct HandActions {
 pub(super) struct Input {
     table: *const sys::VR_IVRInput_FnTable,
     set: u64,
+    /// 骨格専用のアクションセット。常に優先度 0 で更新し、入力の遮断でも主アプリのハンドトラッキングを奪わない。
+    skeleton_set: u64,
     aim: u64,
     select: u64,
     trigger: u64,
@@ -116,6 +118,7 @@ impl Input {
         Ok(Self {
             table,
             set: handle(t.GetActionSetHandle, &set)?,
+            skeleton_set: handle(t.GetActionSetHandle, &format!("/actions/{}-hands", app.id))?,
             aim: action("aim")?,
             select: action("select")?,
             trigger: action("trigger")?,
@@ -127,8 +130,20 @@ impl Input {
             scroll: action("scroll")?,
             resize: action("resize")?,
             skeletons: [
-                (Hand::Left, action("skeleton_left")?),
-                (Hand::Right, action("skeleton_right")?),
+                (
+                    Hand::Left,
+                    handle(
+                        t.GetActionHandle,
+                        &format!("/actions/{}-hands/in/skeleton_left", app.id),
+                    )?,
+                ),
+                (
+                    Hand::Right,
+                    handle(
+                        t.GetActionHandle,
+                        &format!("/actions/{}-hands/in/skeleton_right", app.id),
+                    )?,
+                ),
             ],
             hands: [
                 (
@@ -151,22 +166,32 @@ impl Input {
     /// アクションの状態を読み直す。`exclusive` なら、オーバーレイの全体優先度で更新して、このアクションセットが使う入力を
     /// シーンのアプリ（ゲーム）から奪う。
     pub fn update(&self, exclusive: bool) -> Result<(), VrError> {
-        let mut active = sys::VRActiveActionSet_t {
-            ulActionSet: self.set,
-            ulRestrictedToDevice: 0,
-            ulSecondaryActionSet: 0,
-            unPadding: 0,
-            nPriority: if exclusive {
-                sys::k_nActionSetOverlayGlobalPriorityMax
-            } else {
-                0
+        // 骨格のセットは常に優先度 0 とし、遮断がかかっても主アプリのハンドトラッキングを奪わない。
+        let mut active = [
+            sys::VRActiveActionSet_t {
+                ulActionSet: self.set,
+                ulRestrictedToDevice: 0,
+                ulSecondaryActionSet: 0,
+                unPadding: 0,
+                nPriority: if exclusive {
+                    sys::k_nActionSetOverlayGlobalPriorityMax
+                } else {
+                    0
+                },
             },
-        };
+            sys::VRActiveActionSet_t {
+                ulActionSet: self.skeleton_set,
+                ulRestrictedToDevice: 0,
+                ulSecondaryActionSet: 0,
+                unPadding: 0,
+                nPriority: 0,
+            },
+        ];
         check("UpdateActionState", unsafe {
             f(self.t().UpdateActionState)(
-                &mut active,
+                active.as_mut_ptr(),
                 size_of::<sys::VRActiveActionSet_t>() as u32,
-                1,
+                active.len() as u32,
             )
         })
     }
@@ -426,6 +451,115 @@ mod tests {
                         "{name}: {path} {input}"
                     );
                 }
+            }
+        }
+    }
+
+    /// 機種ごとの入力元がすべて既定バインドにあり（`/input/system` は SteamVR が予約するため除く）、
+    /// 骨格だけは主アプリのハンドトラッキングを奪わない別アクションセットにある。
+    /// 入力元の一覧は SteamVR 同梱の各機種のプロファイル（`input_source`）から取る。
+    #[test]
+    fn every_input_source_is_bound_except_the_skeleton() {
+        const KNUCKLES: &[&str] = &[
+            "trigger",
+            "grip",
+            "a",
+            "b",
+            "thumbstick",
+            "trackpad",
+            "finger/index",
+            "finger/middle",
+            "finger/pinky",
+            "finger/ring",
+            "pinch",
+        ];
+        const TOUCH_LEFT: &[&str] = &["trigger", "grip", "x", "y", "joystick", "thumbrest"];
+        const TOUCH_RIGHT: &[&str] = &["trigger", "grip", "a", "b", "joystick", "thumbrest"];
+        const VIVE: &[&str] = &["trigger", "grip", "application_menu", "trackpad"];
+        const FRAME_LEFT: &[&str] = &[
+            "trigger",
+            "grip",
+            "thumbstick",
+            "dpad_up",
+            "dpad_down",
+            "dpad_left",
+            "dpad_right",
+            "menu",
+            "view",
+            "x",
+            "y",
+            "bumper",
+            "thumbrest",
+        ];
+        const FRAME_RIGHT: &[&str] = &[
+            "trigger",
+            "grip",
+            "thumbstick",
+            "dpad_up",
+            "dpad_down",
+            "dpad_left",
+            "dpad_right",
+            "menu",
+            "view",
+            "a",
+            "b",
+            "x",
+            "y",
+            "bumper",
+            "thumbrest",
+        ];
+        let expected: [(&str, &[&str], &[&str]); 4] = [
+            ("bindings_knuckles.json", KNUCKLES, KNUCKLES),
+            ("bindings_oculus_touch.json", TOUCH_LEFT, TOUCH_RIGHT),
+            ("bindings_vive_controller.json", VIVE, VIVE),
+            ("bindings_frame_controller.json", FRAME_LEFT, FRAME_RIGHT),
+        ];
+        let app = os::app();
+        let main_set = format!("/actions/{}", app.id);
+        let hands_set = format!("/actions/{}-hands", app.id);
+        for (name, left, right) in expected {
+            let bindings = json(FILES.iter().find(|(n, _)| *n == name).unwrap().1);
+            let body = &bindings["bindings"][main_set.as_str()];
+            let bound: Vec<&str> = body["sources"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["path"].as_str().unwrap())
+                .collect();
+            for (hand, sources) in [("left", left), ("right", right)] {
+                for source in sources {
+                    let path = format!("/user/hand/{hand}/input/{source}");
+                    assert!(bound.contains(&path.as_str()), "{name}: {path} unbound");
+                }
+            }
+            // 骨格は別アクションセットに出力し、主セットには出さない。
+            let mut bound_outputs = Vec::new();
+            outputs(&bindings, &mut bound_outputs);
+            assert!(
+                bound_outputs.contains(&format!("{main_set}/in/blocker")),
+                "{name}: blocker unbound"
+            );
+            for s in body["skeleton"].as_array().unwrap() {
+                let out = s["output"].as_str().unwrap();
+                assert!(out.starts_with(&hands_set), "{name}: {out}");
+            }
+        }
+        // manifest でも骨格は別セットのアクションであり、主セットには含まれない。
+        let manifest = json(FILES[0].1);
+        let sets: Vec<&str> = manifest["action_sets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect();
+        assert!(sets.contains(&main_set.as_str()), "{sets:?}");
+        assert!(sets.contains(&hands_set.as_str()), "{sets:?}");
+        for a in manifest["actions"].as_array().unwrap() {
+            let n = a["name"].as_str().unwrap();
+            if n.contains("skeleton") {
+                assert!(n.starts_with(&hands_set), "{n}");
+            } else {
+                assert!(!n.starts_with(&hands_set), "{n}");
             }
         }
     }
