@@ -1,6 +1,7 @@
 //! Monado 系の OpenXR ランタイム専用の処理。Monado 本体と、管理用ライブラリ（libmonado の API）を持つ派生（WiVRn など）が
 //! 対象で、libmonado から主アプリの有無と名前、クライアントとデバイスの一覧、電池の残量を調べ、位置の基準や
-//! 主アプリの切り替え、パススルーのクロマキーといった操作も行う。ほかのランタイムの処理は入れない。
+//! 主アプリの切り替え、パススルーのクロマキーといった操作と、主アプリへの入力の遮断も行う。
+//! ほかのランタイムの処理は入れない。
 //!
 //! libmonado のクライアントの識別子はプロセス ID ではないので、分かるのはアプリ名までである。プロセスへの対応づけは、
 //! 呼び出し側（`openxr_scene`）が行う。
@@ -18,6 +19,8 @@ const SESSION_OVERLAY: u32 = 1 << 4;
 const SESSION_FOCUSED: u32 = 1 << 3;
 /// デバイス情報のプロパティのうち、名前を示すもの（`MND_PROPERTY_NAME_STRING`）。
 const PROPERTY_NAME: u32 = 0;
+/// 遮断の種類のうち、入力を示すビット（`MND_IO_BLOCK_INPUTS`）。
+const IO_BLOCK_INPUTS: u32 = 1 << 2;
 
 type Create = unsafe extern "C" fn(*mut *mut c_void) -> i32;
 type Destroy = unsafe extern "C" fn(*mut *mut c_void);
@@ -27,6 +30,8 @@ type IdAt = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
 type ClientName = unsafe extern "C" fn(*mut c_void, u32, *mut *const c_char) -> i32;
 type ClientState = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
 type SetClient = unsafe extern "C" fn(*mut c_void, u32) -> i32;
+type SetBlocks =
+    unsafe extern "C" fn(*mut c_void, u32, u32) -> i32;
 type DeviceCount = unsafe extern "C" fn(*mut c_void, *mut u32) -> i32;
 type DeviceName = unsafe extern "C" fn(*mut c_void, u32, u32, *mut *const c_char) -> i32;
 type DeviceInfoOld = unsafe extern "C" fn(*mut c_void, u32, *mut u32, *mut *const c_char) -> i32;
@@ -67,6 +72,26 @@ pub struct ClientInfo {
     pub overlay: bool,
     /// フォーカスされている。
     pub focused: bool,
+    /// 遮断中の入出力の種類（`mnd_io_block_flags_t` のビット列）。
+    pub blocked: u32,
+}
+
+/// クライアントの状態から、現在設定されている遮断の種類（`mnd_io_block_flags_t`）を求める。
+fn io_blocks(flags: u32) -> u32 {
+    let mut blocks = 0;
+    if flags & (1 << 6) != 0 {
+        blocks |= 1 << 0;
+    }
+    if flags & (1 << 7) != 0 {
+        blocks |= 1 << 1;
+    }
+    if flags & (1 << 8) != 0 {
+        blocks |= IO_BLOCK_INPUTS;
+    }
+    if flags & (1 << 9) != 0 {
+        blocks |= 1 << 3;
+    }
+    blocks
 }
 
 /// デバイスの役目（libmonado のロール名から決める）。
@@ -248,6 +273,10 @@ pub fn connect_loaded() -> Option<Connection> {
 /// libmonado への接続。主アプリの判別（背景のスレッド）と、バックエンドからの操作の両方に使う。
 pub struct Connection {
     root: *mut c_void,
+    /// 自分が入力の遮断を設定したクライアントの識別子。解除はこのクライアントにだけ行う。
+    blocked: Option<u32>,
+    /// 遮断を設定できないことを一度だけ知らせるための印。
+    blocks_warned: bool,
     // `root` を使う関数の持ち主。解放されないよう保持する。
     library: Library,
 }
@@ -265,7 +294,12 @@ impl Connection {
             let create: Symbol<Create> = library.get(b"mnd_root_create\0").ok()?;
             create(&mut root)
         };
-        (created == 0 && !root.is_null()).then_some(Self { root, library })
+        (created == 0 && !root.is_null()).then_some(Self {
+            root,
+            blocked: None,
+            blocks_warned: false,
+            library,
+        })
     }
 
     /// 記号を取り出す。無い古い libmonado では `None` になり、その操作は行わない。
@@ -314,6 +348,7 @@ impl Connection {
                     primary: flags & PRIMARY_APP != 0,
                     overlay: flags & SESSION_OVERLAY != 0,
                     focused: flags & SESSION_FOCUSED != 0,
+                    blocked: io_blocks(flags),
                 });
             }
             Some(clients)
@@ -534,9 +569,52 @@ impl Connection {
         }
     }
 
-    /// 主アプリ（あればその名前、無ければ不在）への入力の遮断は含まない。主アプリの判別に使う。
-    fn query(&mut self) -> Option<Primary> {
-        self.clients().map(|clients| primary_of(&clients))
+    /// クライアント `id` へ遮断の種類 `mask` を設定する。古い libmonado（API 1.6 未満）では何もしない。
+    fn set_blocks(&mut self, id: u32, mask: u32) -> bool {
+        let root = self.root;
+        // SAFETY: 宣言は monado.h と同じ。
+        let ok = unsafe {
+            self.symbol::<SetBlocks>(b"mnd_root_set_client_io_blocks\0")
+                .is_some_and(|f| f(root, id, mask) == 0)
+        };
+        if !ok {
+            self.warn_blocks();
+        }
+        ok
+    }
+
+    fn warn_blocks(&mut self) {
+        if !self.blocks_warned {
+            self.blocks_warned = true;
+            logger::warn!("cannot block the primary app input with this libmonado");
+        }
+    }
+
+    /// 主アプリへの入力の遮断を設定する。他の種類の遮断は残す。
+    fn block_primary(&mut self) {
+        let Some(clients) = self.clients() else {
+            return;
+        };
+        let Some(primary) = clients.iter().find(|c| c.primary) else {
+            self.release();
+            return;
+        };
+        self.blocked = self
+            .set_blocks(primary.id, primary.blocked | IO_BLOCK_INPUTS)
+            .then_some(primary.id);
+    }
+
+    /// 自分が設定した主アプリへの入力の遮断だけを解除する。
+    fn release(&mut self) {
+        let Some(id) = self.blocked.take() else {
+            return;
+        };
+        let Some(clients) = self.clients() else {
+            return;
+        };
+        if let Some(client) = clients.iter().find(|c| c.id == id) {
+            self.set_blocks(id, client.blocked & !IO_BLOCK_INPUTS);
+        }
     }
 
     /// パススルーにクロマキーを掛ける（主アプリに適用される）。成功したら `true`。
@@ -568,12 +646,68 @@ impl Connection {
 
 impl PrimaryProbe for Connection {
     fn primary(&mut self) -> Primary {
-        self.query().unwrap_or(Primary::Unknown)
+        let Some(clients) = self.clients() else {
+            return Primary::Unknown;
+        };
+        let primary = clients.iter().find(|c| c.primary);
+        // 遮断中に主アプリが入れ替わったら、古い側の遮断を解除してから新しい側へ設定し直す。
+        if let Some(old) = self.blocked {
+            match primary {
+                Some(p) if p.id == old => {
+                    if p.blocked & IO_BLOCK_INPUTS == 0 {
+                        self.set_blocks(old, p.blocked | IO_BLOCK_INPUTS);
+                    }
+                }
+                _ => {
+                    self.blocked = None;
+                    if let Some(c) = clients.iter().find(|c| c.id == old) {
+                        self.set_blocks(old, c.blocked & !IO_BLOCK_INPUTS);
+                    }
+                    if let Some(p) = primary
+                        && self.set_blocks(p.id, p.blocked | IO_BLOCK_INPUTS)
+                    {
+                        self.blocked = Some(p.id);
+                    }
+                }
+            }
+        }
+        primary_of(&clients)
+    }
+
+    fn set_primary_input_blocked(&mut self, blocked: bool) {
+        if blocked {
+            self.block_primary();
+        } else {
+            self.release();
+        }
+    }
+
+    fn primary_input_blocked(&mut self) -> bool {
+        self.clients().is_some_and(|clients| {
+            clients
+                .iter()
+                .find(|c| c.primary)
+                .is_some_and(|c| c.blocked & IO_BLOCK_INPUTS != 0)
+        })
+    }
+
+    fn clear_leftover_input_block(&mut self) {
+        // 起動前に設定された遮断は、誰が設定したか区別できない。入力のビットだけを戻し、他の種類は残す。
+        let Some(clients) = self.clients() else {
+            return;
+        };
+        if let Some(primary) = clients.iter().find(|c| c.primary)
+            && primary.blocked & IO_BLOCK_INPUTS != 0
+        {
+            self.set_blocks(primary.id, primary.blocked & !IO_BLOCK_INPUTS);
+        }
     }
 }
 
 impl Drop for Connection {
     fn drop(&mut self) {
+        // 自分が設定した遮断を残さない（遮断は接続を閉じてもサーバー側に残るため）。
+        self.release();
         // SAFETY: `root` は 1 度だけ解放する。`library` はこの後に破棄される。
         unsafe {
             if let Ok(destroy) = self.library.get::<Destroy>(b"mnd_root_destroy\0") {
@@ -622,7 +756,24 @@ mod tests {
             primary,
             overlay: false,
             focused: false,
+            blocked: 0,
         }
+    }
+
+    #[test]
+    fn io_blocks_reads_the_blocked_kinds_from_client_flags() {
+        // 遮断なしの主アプリ（主アプリ・有効・表示中・フォーカス・IO 有効）。
+        assert_eq!(io_blocks(0x2f), 0);
+        // 入力だけ遮断した主アプリ。io_blocks は入力のビットだけになる。
+        assert_eq!(io_blocks(0x10f), IO_BLOCK_INPUTS);
+        // 姿勢・ハンドトラッキング・出力の遮断もそれぞれに対応する。
+        assert_eq!(io_blocks((1 << 6) | (1 << 7) | (1 << 9)), 0b1011);
+        assert_eq!(
+            io_blocks((1 << 6) | (1 << 7) | (1 << 8) | (1 << 9)),
+            0b1111
+        );
+        // 主アプリなどの種別ビットは遮断の種類に含めない。
+        assert_eq!(io_blocks(PRIMARY_APP | (1 << 4)), 0);
     }
 
     #[test]
