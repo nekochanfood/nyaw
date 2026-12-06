@@ -1,11 +1,11 @@
 //! ドラッグの表示。GPUI のドラッグ中は空のコンテナで、GPUI がプレビューをマウス位置（= 中心）に重ねて描く。配信の
 //! ドラッグを面の外へ運んでいる間（`ui::PanelControl::forwarding`）は、指先に選択部分の複製を出す。ゲームへ送るものを
-//! 持っていれば、指先を囲む円のグラデーションに、アイコン、見出し、文字（項目なら絵）を縦に並べる。中心はカーソルのために空ける。
+//! 持っていれば、指先を囲む黒い円のグラデーションの中央に、文字（項目なら絵）を白で出す。取り消す場合も同じ表示にする。
 
 use std::sync::Arc;
 
-use design::{Theme, font_size, icons, radius, spacing};
-use gpui::{Context, FontWeight, RenderImage, Window, div, img, prelude::*, px, rgba};
+use design::{Theme, font_size, radius, spacing};
+use gpui::{Context, RenderImage, Window, div, img, prelude::*, px, rgba};
 use kernel::desktop::Icon;
 use kernel::{DropTarget, Hand};
 
@@ -14,13 +14,13 @@ use crate::DRAG_PX;
 /// 背景の円の画像の画素数。拡大して表示する（滑らかな濃淡なので、小さくてよい）。
 const GLOW_PX: u32 = 128;
 /// 円の中心の不透明度と、そこから薄れ始める位置（半径に対する割合）。文字は薄れる前の範囲に置く。
-const GLOW_ALPHA: f32 = 0.92;
+const GLOW_ALPHA: f32 = 0.6;
 const GLOW_CORE: f32 = 0.68;
 /// 選択部分の複製の不透明度。
 const COPY_ALPHA: f32 = 0.8;
-/// 中心の上下に空ける高さ（px）。
-const GAP: f32 = 36.0;
-const ICON_PX: f32 = 80.0;
+/// 円の色（アクセントカラーは使わず、常に黒）と、その上の文字の色。
+const GLOW_COLOR: u32 = 0x0000_00ff;
+const ON_GLOW: u32 = 0xffff_ffff;
 /// 持っている文字を表示する幅（px）と、表示する文字数の上限。
 const TEXT_WIDTH: f32 = 240.0;
 const TEXT_CHARS: usize = 40;
@@ -29,8 +29,8 @@ const ITEM_HEIGHT: f32 = 56.0;
 
 pub struct DragLayer {
     hand: Hand,
-    /// 背景の円の画像と、その色。
-    glow: Option<(u32, Arc<RenderImage>)>,
+    /// 背景の円の画像。
+    glow: Option<Arc<RenderImage>>,
     /// 選択部分の絵と、その画像。
     copy: Option<(Arc<Icon>, Arc<RenderImage>)>,
 }
@@ -56,12 +56,11 @@ impl DragLayer {
         self.copy.as_ref().map(|(_, image)| image.clone())
     }
 
-    fn glow(&mut self, color: u32) -> Option<Arc<RenderImage>> {
-        if self.glow.as_ref().is_none_or(|(c, _)| *c != color) {
-            self.glow =
-                ui::render_image(GLOW_PX, GLOW_PX, glow_pixels(color)).map(|image| (color, image));
+    fn glow(&mut self) -> Option<Arc<RenderImage>> {
+        if self.glow.is_none() {
+            self.glow = ui::render_image(GLOW_PX, GLOW_PX, glow_pixels(GLOW_COLOR));
         }
-        self.glow.as_ref().map(|(_, image)| image.clone())
+        self.glow.clone()
     }
 }
 
@@ -141,16 +140,6 @@ impl Render for DragLayer {
                 .font(design::font::font())
                 .children(copy);
         }
-        let (glyph, key, fill, on) = if forwarding.target == DropTarget::Cancel {
-            (&icons::X, "forward.cancel", theme.tooltip, theme.on_tooltip)
-        } else {
-            (
-                &icons::PAPER_PLANE_TILT,
-                "forward.send",
-                theme.accent_solid,
-                theme.on_accent,
-            )
-        };
         let item = forwarding
             .image
             .as_ref()
@@ -161,50 +150,32 @@ impl Render for DragLayer {
                 let fit = (TEXT_WIDTH / w).min(ITEM_HEIGHT / h).min(1.0);
                 Some(img(image).w(px(w * fit)).h(px(h * fit)))
             });
-        let half = px(DRAG_PX.1 as f32 / 2.0);
-        let above = div()
-            .h(half)
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_end()
-            .pb(px(GAP))
-            .child(design::icon(glyph).size(px(ICON_PX)).color(rgba(on)));
-        let below = div()
-            .h(half)
-            .flex()
-            .flex_col()
-            .items_center()
-            .pt(px(GAP))
-            .gap(px(spacing::SM))
-            .child(
-                div()
-                    .text_size(px(font_size::LG))
-                    .font_weight(FontWeight::BOLD)
-                    .whitespace_nowrap()
-                    .child(i18n::t(cx, key)),
-            )
-            // 文字が無ければ、運んでいる項目の絵。
-            .child(match &forwarding.text {
-                Some(text) => div()
-                    .w(px(TEXT_WIDTH))
-                    .text_size(px(font_size::SM))
-                    .text_center()
-                    .line_clamp(2)
-                    .child(snippet(text))
-                    .into_any_element(),
-                None => div().children(item).into_any_element(),
-            });
+        // 文字が無ければ、運んでいる項目の絵。
+        let content = match &forwarding.text {
+            Some(text) => div()
+                .w(px(TEXT_WIDTH))
+                .text_size(px(font_size::SM))
+                .text_center()
+                .line_clamp(2)
+                .child(snippet(text))
+                .into_any_element(),
+            None => div().children(item).into_any_element(),
+        };
         div()
             .size_full()
             .relative()
             .font(design::font::font())
-            .text_color(rgba(on))
-            .children(
-                self.glow(fill)
-                    .map(|image| img(image).absolute().size_full()),
+            .text_color(rgba(ON_GLOW))
+            .children(self.glow().map(|image| img(image).absolute().size_full()))
+            .child(
+                div()
+                    .absolute()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(content),
             )
-            .child(div().absolute().size_full().child(above).child(below))
     }
 }
 
@@ -216,7 +187,7 @@ mod tests {
     fn the_glow_is_opaque_in_the_middle_and_clear_at_the_edge() {
         let pixels = glow_pixels(0x1020_30ff);
         let at = |x: u32, y: u32| &pixels[((y * GLOW_PX + x) * 4) as usize..][..4];
-        assert_eq!(at(GLOW_PX / 2, GLOW_PX / 2), [0x10, 0x20, 0x30, 235]);
+        assert_eq!(at(GLOW_PX / 2, GLOW_PX / 2), [0x10, 0x20, 0x30, 153]);
         assert_eq!(at(0, GLOW_PX / 2)[3], 0);
         assert_eq!(at(0, 0)[3], 0);
     }
