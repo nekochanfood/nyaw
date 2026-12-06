@@ -17,6 +17,11 @@ impl gpui::Global for AppCatalog {}
 
 /// アプリ一覧を OS から再取得し、アイコンを画像に変換する（いずれもバックグラウンドスレッド。アイコン読み込みに数秒要する）。
 pub(crate) fn fetch_apps(cx: &App) -> Task<Result<AppList, String>> {
+    // テストでは OS の一覧が届かないようにする。取得は別のスレッドで進むため、早く終わると、テストが用意したアプリを
+    // 実行した環境のアプリに置き換えてしまう。
+    if cfg!(test) {
+        return cx.background_executor().spawn(std::future::pending());
+    }
     let pending = InstalledApps::refresh();
     let executor = cx.background_executor().clone();
     cx.background_executor().spawn(async move {
