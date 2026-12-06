@@ -487,24 +487,57 @@ fn x11_types_into_the_window_of_a_process() {
 
     let stream = Stream::start(sources().remove(0)).unwrap();
     stream.type_into(std::process::id(), "ab\n語");
+    // 貼り付けで届く。Ctrl+V の押下を見たら、そのとき借りているクリップボードを読む。
+    let clipboard = conn
+        .intern_atom(false, b"CLIPBOARD")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let utf8 = conn
+        .intern_atom(false, b"UTF8_STRING")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let property = conn
+        .intern_atom(false, b"NYAW_TEST_PASTE")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
     let mut got = Vec::new();
-    until("the typed text", Duration::from_secs(5), || {
+    let mut requested = false;
+    let pasted = until("the pasted text", Duration::from_secs(10), || {
         while let Some(e) = conn.poll_for_event().unwrap() {
-            if matches!(e, Event::KeyPress(_) | Event::KeyRelease(_)) {
-                got.push(e);
+            match e {
+                Event::KeyPress(_) | Event::KeyRelease(_) => got.push(e),
+                Event::SelectionNotify(e) if e.property == property => {
+                    let text = conn
+                        .get_property(true, window, property, utf8, 0, 1024)
+                        .unwrap()
+                        .reply()
+                        .unwrap()
+                        .value;
+                    return Some(String::from_utf8_lossy(&text).into_owned());
+                }
+                _ => {}
             }
         }
-        (got.len() >= 8).then_some(())
+        // Ctrl+V（Control_L と v の押下）が揃ったら、クリップボードを要求する。
+        if !requested {
+            let keysyms = typed(&conn, &got);
+            if keysyms.contains(&0xffe3) && keysyms.contains(&u32::from(b'v')) {
+                requested = true;
+                conn.convert_selection(window, clipboard, utf8, property, x11rb::CURRENT_TIME)
+                    .unwrap();
+                conn.flush().unwrap();
+            }
+        }
+        None
     });
-    assert_eq!(
-        typed(&conn, &got),
-        [
-            u32::from(b'a'),
-            u32::from(b'b'),
-            u32::from(b' '),
-            0x0100_8a9e
-        ]
-    );
+    // 改行は空白になり、配列に無い文字（語）もそのまま届く。
+    assert_eq!(pasted, "ab 語");
 
     // ファイルなどのドロップは、ポインタをウィンドウの中央へ運んで離す。
     let touch = |phase| Touch {
