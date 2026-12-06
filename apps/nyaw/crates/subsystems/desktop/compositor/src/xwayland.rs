@@ -41,13 +41,17 @@ pub(super) fn start_xwayland(socket: &str) -> Option<String> {
                 thread::sleep(Duration::from_millis(10));
             }
             XWAYLAND_RUNNING.store(true, Ordering::Release);
+            let pid = child.id();
             let name = display.clone();
             let reaper = thread::Builder::new()
                 .name("xwayland-reaper".into())
                 .spawn(move || {
                     let status = child.wait();
                     // 終了した X のディスプレイを、以後に起動するアプリへ渡さない。
-                    XWAYLAND_RUNNING.store(false, Ordering::Release);
+                    // ただし、再起動後の新しい satellite の稼働表示は消さない。
+                    if process::SATELLITE.load(Ordering::Relaxed) == pid {
+                        XWAYLAND_RUNNING.store(false, Ordering::Release);
+                    }
                     if STOPPING.load(Ordering::Acquire) {
                         logger::info!("stopped xwayland-satellite", display = name);
                     } else {
@@ -58,7 +62,7 @@ pub(super) fn start_xwayland(socket: &str) -> Option<String> {
                         );
                     }
                 });
-            if reaper.is_err() {
+            if reaper.is_err() && process::SATELLITE.load(Ordering::Relaxed) == pid {
                 XWAYLAND_RUNNING.store(false, Ordering::Release);
             }
             Some(display)

@@ -70,6 +70,7 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
             window,
             standard_width: None,
             thread: None,
+            finished: None,
         },
         Controller {
             update,

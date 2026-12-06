@@ -20,8 +20,7 @@ impl XdgShellHandler for State {
         // 出力に入ったことは、最初のバッファが付くまで伝えない（[`CompositorHandler::commit`]）。最初のコミットの前に
         // 伝えると、mpv は初期化の途中で画面の大きさが変わったと見て、まだ決まっていない 0×0 のウィンドウの大きさを
         // `wp_viewport` に指定し、プロトコルエラーで切断される。
-        let id = self.next_id;
-        self.next_id += 1;
+        let id = NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed);
         let satellite = process::SATELLITE.load(Ordering::Relaxed);
         let pid = surface
             .wl_surface()

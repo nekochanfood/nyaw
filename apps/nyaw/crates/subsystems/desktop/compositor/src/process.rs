@@ -22,6 +22,30 @@ static LAUNCHED: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
 /// xwayland-satellite のプロセス ID。X11 のアプリのウィンドウはこのプロセスのクライアントになるので、アプリとしては
 /// 終了させない（終了させると、すべての X11 のアプリが表示先を失う）。[`shutdown`] が最後に止める。
 pub(super) static SATELLITE: AtomicU32 = AtomicU32::new(0);
+/// 終了したコンポジタの表示先（Wayland のソケット名と X ディスプレイ）。作り直し後も、旧表示先を頼るプロセスを見つけられるよう残す。
+static RETIRED: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
+/// 保持する旧表示先の上限（再起動のたびに増えるため）。
+const MAX_RETIRED: usize = 8;
+
+/// 終了したコンポジタの表示先を記録する。
+pub(super) fn retire(socket: &str, x11: Option<&str>) {
+    let mut retired = RETIRED.lock().unwrap();
+    retired.push((socket.to_owned(), x11.map(str::to_owned)));
+    if retired.len() > MAX_RETIRED {
+        retired.remove(0);
+    }
+}
+
+/// `pid` が表示先 `(socket, x11)` のコンポジタを頼っているか。
+fn targets(pid: u32, socket: &str, x11: Option<&str>) -> bool {
+    let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) else {
+        return false;
+    };
+    environ.split(|&b| b == 0).any(|variable| {
+        variable.strip_prefix(b"WAYLAND_DISPLAY=") == Some(socket.as_bytes())
+            || x11.is_some_and(|x11| variable.strip_prefix(b"DISPLAY=") == Some(x11.as_bytes()))
+    })
+}
 
 /// アプリを自分のプロセスグループで起動し、終了させる対象として記録する。`label` は [`launched`] で返す名前。
 /// 別のグループにするので、nyaw の端末の Ctrl+C はアプリに届かず、nyaw が順に終了させられる。
@@ -29,24 +53,23 @@ pub fn spawn(command: &mut Command, label: &str) -> std::io::Result<()> {
     let mut child = command.process_group(0).spawn()?;
     let pid = child.id();
     LAUNCHED.lock().unwrap().push((pid, label.to_owned()));
-    // 終了したアプリがゾンビとして残らないよう終了を待ち、記録からも取り除く（起動のたびに積み上げない）。
+    // 終了したアプリがゾンビとして残らないよう終了を待つ。記録は [`launched`] が、表示先の子が居なくなった時点で取り除く
+    // （親だけが終了しても、同じグループの子は表示先を頼りに残りうるため）。
     let _ = thread::Builder::new()
         .name("app-reaper".into())
         .spawn(move || {
             let _ = child.wait();
-            LAUNCHED
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .retain(|&(id, _)| id != pid);
         });
     Ok(())
 }
 
 /// [`spawn`] で起動したアプリのうち、まだ動いているプロセス（起動した名前ごと）。
 pub fn launched() -> Vec<(String, Vec<u32>)> {
-    let Some(handle) = running() else {
+    let handle = running();
+    let retired = RETIRED.lock().unwrap().clone();
+    if handle.is_none() && retired.is_empty() {
         return Vec::new();
-    };
+    }
     let groups = LAUNCHED.lock().unwrap().clone();
     if groups.is_empty() {
         return Vec::new();
@@ -59,13 +82,23 @@ pub fn launched() -> Vec<(String, Vec<u32>)> {
         // 終了したアプリのグループ ID は、後で別のプロセスに再利用されることがある。表示先を確かめて、無関係な
         // プロセスを終了させない。カーネルのスレッドはグループ ID が 0 で `getpgid` がパニックするので、環境変数の
         // 無いこれらを先に除く。
-        .filter(|&pid| handle.displays_to(pid))
+        .filter(|&pid| {
+            handle.as_ref().is_some_and(|h| h.displays_to(pid))
+                || retired
+                    .iter()
+                    .any(|(socket, x11)| targets(pid, socket, x11.as_deref()))
+        })
         .filter_map(|pid| {
             let group = getpgid(Some(process(pid)?)).ok()?;
             Some((group.as_raw_nonzero().get() as u32, pid))
         })
         .filter(|(group, _)| groups.iter().any(|(g, _)| g == group))
         .collect();
+    // 表示先の子も親プロセスも居なくなった記録は取り除く（起動のたびに積み上げない）。
+    LAUNCHED.lock().unwrap().retain(|&(group, _)| {
+        members.iter().any(|(g, _)| *g == group)
+            || std::path::Path::new(&format!("/proc/{group}")).exists()
+    });
     groups
         .into_iter()
         .filter_map(|(group, label)| {
@@ -106,7 +139,7 @@ fn process(pid: u32) -> Option<Pid> {
 /// ウィンドウを閉じるよう頼んで `close_wait` まで待ち、残ったプロセスには SIGTERM を送って `term_wait` まで待つ。
 /// 強制終了はしない。呼び出し元のスレッドを止める。
 pub fn shutdown(close_wait: Duration, term_wait: Duration) {
-    if running().is_none() {
+    if running().is_none() && RETIRED.lock().unwrap().is_empty() {
         return;
     }
     close_apps(close_wait, term_wait);
@@ -174,15 +207,6 @@ fn wait_until(timeout: Duration, done: impl Fn() -> bool) -> bool {
 impl Handle {
     /// `pid` の表示先が、このコンポジタ（かその X ディスプレイ）である。
     fn displays_to(&self, pid: u32) -> bool {
-        let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) else {
-            return false;
-        };
-        environ.split(|&b| b == 0).any(|variable| {
-            variable.strip_prefix(b"WAYLAND_DISPLAY=") == Some(self.socket.as_bytes())
-                || self
-                    .x11
-                    .as_deref()
-                    .is_some_and(|x11| variable.strip_prefix(b"DISPLAY=") == Some(x11.as_bytes()))
-        })
+        targets(pid, &self.socket, self.x11.as_deref())
     }
 }

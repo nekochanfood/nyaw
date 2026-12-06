@@ -838,12 +838,17 @@ pub struct Stream {
     /// ウィンドウの標準の幅（画素）。これより狭いウィンドウは、パネルも同じ割合で狭くする（Linux の nyaw の中の
     /// コンポジタ。ほかは `None`）。
     standard_width: Option<u32>,
-    /// 配信ワーカー。破棄するときに終了を待つ（待たなければ、ブロックされたワーカーがセッションごと残る）。
+    /// 配信ワーカー。破棄するときに終了を待つ（上限付き。待たなければ、ブロックされたワーカーがセッションごと残る）。
     thread: Option<thread::JoinHandle<()>>,
+    /// ワーカー終了の通知。送信は、セッションを解放した後の最後に行う。
+    finished: Option<Receiver<()>>,
 }
 
 /// 接点の維持と停止要求の処理のため、待ちはこれより長くしない。
 const POLL: Duration = Duration::from_millis(8);
+/// 破棄時にワーカーの終了を待つ上限。許可待ち（portal の確認画面）などで返らないワーカーは切り離し、
+/// 呼び出し側（フレームループ）を止めない。切り離したワーカーは、戻ったときにセッションを閉じる。
+const WORKER_JOIN_TIMEOUT: Duration = Duration::from_millis(100);
 /// メニューを調べ直す間隔の上限。FPS を下げていても、メニューが出た・消えた・指している項目が変わったのを遅れずに映す。
 const POPUP_INTERVAL: Duration = Duration::from_millis(33);
 
@@ -960,6 +965,7 @@ impl Stream {
         };
         let output = update.clone();
         let stopping = stop.clone();
+        let (finished_tx, finished_rx) = mpsc::sync_channel(1);
         let joined = thread::Builder::new()
             .name("desktop-stream".into())
             .spawn(move || {
@@ -1093,6 +1099,7 @@ impl Stream {
                     },
                     frame: None,
                 });
+                let _ = finished_tx.send(());
             })
             .map_err(|e| Error(e.to_string()))?;
         Ok(Self {
@@ -1109,6 +1116,7 @@ impl Stream {
             window: None,
             standard_width: None,
             thread: Some(joined),
+            finished: Some(finished_rx),
         })
     }
 
@@ -1221,10 +1229,19 @@ impl Stream {
 impl Drop for Stream {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        // ワーカーがセッション（D3D 装置、PipeWire、portal セッション）を保持したまま残らないよう、終了を待つ。
-        // バックエンドの呼び出しが返らない間は待つ。ワーカーは POLL 間隔で停止を確認する。
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+        // ワーカーがセッション（D3D 装置、PipeWire、portal セッション）を保持したまま残らないよう終了を待つ。
+        // ただし portal の許可待ちのように返らない呼び出しがありうるため、上限を過ぎたら切り離す
+        // （呼び出し側を止めない。ワーカーは戻ったときにセッションを閉じる）。
+        if let Some(finished) = self.finished.take() {
+            let _ = finished.recv_timeout(WORKER_JOIN_TIMEOUT);
+        }
+        if let Some(thread) = self.thread.take()
+            && !thread.is_finished()
+        {
+            logger::warn!(
+                "desktop stream worker did not stop in time; detaching it",
+                timeout_ms = WORKER_JOIN_TIMEOUT.as_millis() as u64
+            );
         }
     }
 }
@@ -1500,9 +1517,10 @@ mod tests {
         until(|| observer.load(Ordering::Acquire));
     }
 
-    /// 配信の破棄は、ブロック中のワーカーが返るまで待つ（セッションを保持したまま残さない）。
+    /// ブロック中のワーカーが返らなくても、破棄は上限で切り離して戻る（呼び出し側を止めない）。
+    /// ワーカーは後で戻ったときにセッションを解放する。
     #[test]
-    fn dropping_the_stream_waits_for_the_blocked_worker() {
+    fn dropping_the_stream_detaches_a_blocked_worker_after_the_timeout() {
         struct Blocking {
             gate: Arc<AtomicBool>,
             entered: Arc<AtomicBool>,
@@ -1543,12 +1561,16 @@ mod tests {
         .unwrap();
         until(|| entered.load(Ordering::Acquire));
         let dropping = thread::spawn(move || drop(stream));
-        thread::sleep(Duration::from_millis(100));
-        assert!(!dropping.is_finished(), "drop must wait for the worker");
-        assert!(!dropped.load(Ordering::Acquire));
-        gate.store(true, Ordering::Release);
+        // 上限（100ms）を過ぎれば、ブロックされたまま切り離して戻る。
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !dropping.is_finished() {
+            assert!(Instant::now() < deadline, "drop must not wait forever");
+            thread::sleep(Duration::from_millis(1));
+        }
         dropping.join().unwrap();
-        assert!(dropped.load(Ordering::Acquire));
+        assert!(!dropped.load(Ordering::Acquire), "worker is still blocked");
+        gate.store(true, Ordering::Release);
+        until(|| dropped.load(Ordering::Acquire));
     }
 
     #[test]

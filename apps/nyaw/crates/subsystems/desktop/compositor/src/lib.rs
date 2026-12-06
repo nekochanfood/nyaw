@@ -120,6 +120,10 @@ use smithay::{
 pub const DEFAULT_SIZE: (i32, i32) = (1280, 800);
 /// ウィンドウの ID の始まり。OS キーボードの入力先（`keyboard::FOCUSED` など小さな値）と重ならないようにする。
 const FIRST_ID: u64 = 1 << 32;
+/// ウィンドウ ID の採番。再起動をまたいで一意にする（旧セッションの ID と衝突させない）。
+static NEXT_WINDOW_ID: AtomicU64 = AtomicU64::new(FIRST_ID);
+/// コンポジタの起動世代。再起動のたびに増え、世代番号と合わせて一覧の変更を表す。
+static NEXT_EPOCH: AtomicU64 = AtomicU64::new(1);
 /// アプリへ送るキーの繰り返しの遅延と速さ。キーは押下と解放を続けて送るので、繰り返しは起きない。
 const REPEAT: (i32, i32) = (600, 25);
 
@@ -203,6 +207,8 @@ struct Shared {
     cursor: Mutex<Option<Arc<Cursor>>>,
     /// 取得元の一覧が変わった回数（[`generation`]）。
     generation: AtomicU64,
+    /// このコンポジタの起動世代（再起動をまたぐ比較に使う）。
+    epoch: u64,
     /// イベントループが終了した。真の間は死んだコンポジタとして扱い、次に使うときに作り直す。
     stopped: AtomicBool,
 }
@@ -276,7 +282,8 @@ fn running() -> Option<Arc<Handle>> {
         .as_ref()
         .is_some_and(|h| h.shared.stopped.load(Ordering::Acquire))
     {
-        *slot = None;
+        let old = slot.take().expect("stopped handle is present");
+        process::retire(&old.socket, old.x11.as_deref());
     }
     slot.clone()
 }
@@ -303,6 +310,7 @@ fn start(host: Host) -> Result<Handle, String> {
         pointed: AtomicU64::new(0),
         cursor: Mutex::new(None),
         generation: AtomicU64::new(0),
+        epoch: NEXT_EPOCH.fetch_add(1, Ordering::Relaxed),
         stopped: AtomicBool::new(false),
     });
     let state_shared = shared.clone();
@@ -479,7 +487,6 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         cursor: CursorImageStatus::default_named(),
         popups: PopupManager::default(),
         windows: Vec::new(),
-        next_id: FIRST_ID,
         shared,
         display: dh.clone(),
         started: Instant::now(),
@@ -563,7 +570,6 @@ struct State {
     cursor: CursorImageStatus,
     popups: PopupManager,
     windows: Vec<Managed>,
-    next_id: u64,
     shared: Arc<Shared>,
     display: DisplayHandle,
     started: Instant,
@@ -1363,12 +1369,16 @@ mod tests {
                 focused: AtomicU64::new(0),
                 pointed: AtomicU64::new(0),
                 cursor: Mutex::new(None),
-                generation: AtomicU64::new(0),
-                stopped: AtomicBool::new(true),
+                generation: AtomicU64::new(3),
+                epoch: 7,
+                stopped: AtomicBool::new(false),
             }),
             subscribers: AtomicU64::new(0),
         });
         *HANDLE.lock().unwrap() = Some(Arc::clone(&handle));
+        // 一覧の変更番号は起動世代と組み合わせるため、再起動後の新しい世代と衝突しない。
+        assert_eq!(generation(), (7 << 32) | 3);
+        handle.shared.stopped.store(true, Ordering::Release);
         assert!(running().is_none());
         assert!(HANDLE.lock().unwrap().is_none());
     }

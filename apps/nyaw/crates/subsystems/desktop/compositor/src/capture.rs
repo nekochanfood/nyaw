@@ -31,7 +31,9 @@ pub fn close(window: u64) {
 /// ウィンドウの一覧（ウィンドウの出入り、タイトル）が変わった回数。始まっていなければ 0。上位層は、これが変わった
 /// ときだけ一覧を取り直す。
 pub fn generation() -> u64 {
-    running().map_or(0, |h| h.shared.generation.load(Ordering::Acquire))
+    running().map_or(0, |h| {
+        (h.shared.epoch << 32) | (h.shared.generation.load(Ordering::Acquire) & 0xFFFF_FFFF)
+    })
 }
 
 /// 始まっていれば、アプリに渡す `WAYLAND_DISPLAY` と `DISPLAY`（xwayland-satellite が無ければ `None`）。
