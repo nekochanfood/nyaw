@@ -28,8 +28,16 @@ impl Recorder {
 }
 
 impl Shell for Recorder {
-    fn sync_settings(&self, _: &toml::Table, path: Option<&std::path::Path>, _: &mut App) -> bool {
-        assert!(path.is_none(), "テスト用のカーネルは設定ファイルを持たない");
+    fn sync_settings(
+        &self,
+        _: &toml::Table,
+        store: Option<&kernel::config::Store>,
+        _: &mut App,
+    ) -> bool {
+        assert!(
+            store.is_none(),
+            "テスト用のカーネルは設定ファイルを持たない"
+        );
         std::mem::take(&mut self.0.borrow_mut().settings_changed)
     }
 

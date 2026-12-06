@@ -23,7 +23,14 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 ```
 
 - `ui::set(setting, cx)` と `preferences::set`: カーネルの設定と nyaw の設定の変更（[`preferences`](../preferences/AGENT.md)）。両方の変更を同じ部品で扱う場合は `ui::prefs::Change` を使う。
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b5a6bed492985df03d498cf2d7e9051506734e8a1102ad932ad0d85872a4ffb4 -->
+
 - `ui::quit_dialog(window, cx, then, open)`: アプリケーション終了確認ダイアログの表示（後述の「終了確認ダイアログ」）。`then` は了承された後に呼ぶ処理で、終了なら `ui::quit_app` を渡す。
+- `ui::apps`: アプリの起動、実行中一覧、終了の操作。既定は desktop を使い、`install` でテスト用の実装に差し替えられる。
+
+<!-- /coderabbit-ai-generated:v1 -->
 - `ui::tour::{start, set, running, may_toggle}`: チュートリアルの案内（後述の「案内（ツアー）」）の依頼と焦点の設定。
 
 ## ファイル構成と責務

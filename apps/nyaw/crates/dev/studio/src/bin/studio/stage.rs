@@ -216,7 +216,7 @@ pub fn run(run: &str) -> ExitCode {
     let kernel = Kernel::with_backend(Box::new(stage) as Box<dyn VrBackend>, config);
     let saved = preferences::Preferences::load(kernel.app_config());
     // 本番（nyaw の src/main.rs）と同じパネル: wrist（ダッシュボードと通知を含む）、指す絵、初回だけセットアップ。
-    let mut specs = vec![wrist::spec(
+    let mut specs = vec![app_shell::spec(
         &kernel.settings(),
         &saved,
         |from, opened| testing::spec(from, opened),

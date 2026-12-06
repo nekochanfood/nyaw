@@ -4,14 +4,11 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread::{self, JoinHandle};
 
 use serde::{Deserialize, Serialize};
 use subsystems::{os, vr};
-
-/// 環境変数 `NYAW_LOG` で指定されたログレベル（`trace` / `debug` / `info` / `warn` / `error`）。解釈は呼び出し側。
-pub fn log_level() -> Option<String> {
-    std::env::var("NYAW_LOG").ok().filter(|v| !v.is_empty())
-}
 
 /// 距離 LOD の品質。0 は無効、数字が小さいほど近い距離で解像度を落とす。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -233,6 +230,89 @@ pub fn load() -> Result<Config, Error> {
 /// 設定の値（列挙型は文字列）を、設定ファイルに書き込む TOML 値に変換する。
 pub fn value(v: impl serde::Serialize) -> toml::Value {
     toml::Value::try_from(v).expect("settings serialize to TOML values")
+}
+
+enum SaveCommand {
+    Write(String, String, toml::Value),
+    Flush(mpsc::SyncSender<bool>),
+    Stop,
+}
+
+/// 同じファイルへの変更を到着順に書き込む。破棄時には待機中の変更を処理してからスレッドを終了する。
+pub struct Store {
+    path: PathBuf,
+    commands: mpsc::Sender<SaveCommand>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Store {
+    pub fn new(path: PathBuf) -> io::Result<Self> {
+        let (commands, receiver) = mpsc::channel();
+        let destination = path.clone();
+        let worker = thread::Builder::new()
+            .name("config-writer".into())
+            .spawn(move || {
+                let mut success = true;
+                while let Ok(command) = receiver.recv() {
+                    match command {
+                        SaveCommand::Write(table, key, value) => {
+                            if let Err(error) = save_at(&destination, &table, &key, value) {
+                                success = false;
+                                logger::warn!(
+                                    "failed to save to config file",
+                                    table = table,
+                                    key = key,
+                                    path = destination.display(),
+                                    error = error
+                                );
+                            }
+                        }
+                        SaveCommand::Flush(reply) => {
+                            let _ = reply.send(success);
+                            success = true;
+                        }
+                        SaveCommand::Stop => break,
+                    }
+                }
+            })?;
+        Ok(Self {
+            path,
+            commands,
+            worker: Some(worker),
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// 書き込みを依頼する。実際の I/O はワーカーが行う。
+    pub fn write(&self, table: &str, key: &str, value: impl Into<toml::Value>) {
+        if self
+            .commands
+            .send(SaveCommand::Write(table.into(), key.into(), value.into()))
+            .is_err()
+        {
+            logger::error!("config writer stopped", path = self.path.display());
+        }
+    }
+
+    /// それまでの依頼を待ち、前回の flush 以降に失敗がなければ true を返す。
+    pub fn flush(&self) -> bool {
+        let (reply, received) = mpsc::sync_channel(0);
+        self.commands.send(SaveCommand::Flush(reply)).is_ok() && received.recv().unwrap_or(false)
+    }
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        let _ = self.commands.send(SaveCommand::Stop);
+        if let Some(worker) = self.worker.take()
+            && worker.join().is_err()
+        {
+            logger::error!("config writer panicked", path = self.path.display());
+        }
+    }
 }
 
 /// `path` の設定ファイルのテーブル `table` の 1 つのキー `key` のみを書き換える（他のキーは保持する。ファイルやテーブルが
@@ -469,6 +549,45 @@ bold_text = true
         assert!(save_at(&path, "overlay", "block_input", value(false)).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "[logger]\nlevel = ");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn writer_orders_changes_flushes_and_preserves_other_tables() {
+        let path = std::env::temp_dir().join(format!("nyaw-writer-{}.toml", std::process::id()));
+        fs::write(&path, "[other]\nvalue = 7\n").unwrap();
+        let store = Store::new(path.clone()).unwrap();
+        store.write("overlay", "ui_scale", 0.8);
+        let table = String::from("design");
+        let key = String::from("bold_text");
+        store.write(&table, &key, true);
+        drop((table, key));
+        store.write("overlay", "ui_scale", 1.2);
+        assert!(store.flush());
+        let result: toml::Table = fs::read_to_string(&path).unwrap().parse().unwrap();
+        assert_eq!(result["overlay"]["ui_scale"].as_float(), Some(1.2));
+        assert_eq!(result["design"]["bold_text"].as_bool(), Some(true));
+        assert_eq!(result["other"]["value"].as_integer(), Some(7));
+        store.write("design", "bold_text", false);
+        drop(store);
+        let result: toml::Table = fs::read_to_string(&path).unwrap().parse().unwrap();
+        assert_eq!(result["design"]["bold_text"].as_bool(), Some(false));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn writer_reports_failure_and_does_not_overwrite_invalid_file() {
+        let path =
+            std::env::temp_dir().join(format!("nyaw-writer-invalid-{}.toml", std::process::id()));
+        fs::write(&path, "[broken\n").unwrap();
+        let store = Store::new(path.clone()).unwrap();
+        store.write("overlay", "ui_scale", 1.0);
+        assert!(!store.flush());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[broken\n");
+        fs::write(&path, "").unwrap();
+        store.write("overlay", "ui_scale", 0.8);
+        assert!(store.flush());
+        drop(store);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

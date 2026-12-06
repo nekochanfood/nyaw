@@ -8,7 +8,13 @@
 
 アプリケーションの設定は `subsystems::os::config_dir()/config.toml` に保存される。実行時の設定値はパネル操作（`PanelCommand`）から分離されており、`Kernel::set(Setting)` で更新し、`Kernel::settings()` で参照する。
 
-カーネルが扱うのは、`MIT OR Apache-2.0` のクレートが値を読んで動作を変える設定だけである。画面の見た目や動作の設定など、それ以外の設定はアプリが定義する（nyaw では [`preferences`](../preferences/AGENT.md)）。カーネルはアプリのテーブルを解釈せずに保持し、`Kernel::app_config()` で渡す。書き込み先は `Kernel::config_path()` で取得し、`config::save_at` でキーを 1 つずつ書き戻す。テスト用のカーネル（`with_backend`）は設定ファイルを持たないため、`config_path()` は `None` を返す。
+カーネルが扱うのは、`MIT OR Apache-2.0` のクレートが値を読んで動作を変える設定だけである。画面の見た目や動作の設定など、それ以外の設定はアプリが定義する（nyaw では [`preferences`](../preferences/AGENT.md)）。カーネルはアプリのテーブルを解釈せずに保持し、`Kernel::app_config()` で渡す。<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8f87af1ade96d8447c0f8a5f8e23270dbd82d62c21f3bb629b757d472cfa1e95 -->
+
+書き込みは `Kernel::config_store()` が返す共有ワーカーへ依頼し、カーネルとアプリの変更を到着順に保存する。ファイルの読み書きはワーカーが行い、失敗はログに記録する。`Store::flush` はそれまでの完了と成否を待ち、破棄時も未処理の変更を待つ。テスト用のカーネル（`with_backend`）は保存先を持たない。
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 設定の優先順位は「コマンドライン引数 > 設定ファイル」である（ログレベルに関しては環境変数 `NYAW_LOG` > 設定ファイル）。使用する VR ランタイムはコマンドライン引数でのみ指定し、設定ファイルには置かない。
 
@@ -143,7 +149,13 @@ Kernel::{
 
 - **取得と解放**: 各パネルは任意のタイミングでロックダウンを取得できる（`PanelSpec::lockdown()` で生成時から取得可能）。すべての保持パネルが解放するか閉じるまで、システム全体のロックダウン状態（`Kernel::lockdown`）は維持される。
 - **保護対象**: ロックダウンを取得しているパネルは、自身が解放するまで `PanelCommand::Close` を受信しても閉じない。ロックダウンを取得していない他パネルには直接の影響を与えない。
-- **シェルの応答**: カーネルはロックダウン状態を公開するのみであり、具体的な抑制処理は各シェルが実装する。たとえば `wrist` は、ロックダウン突入時に自身とダッシュボードを非表示化し、復帰までショートカットの二回押しを無視する。
+- **シェルの応答**: カーネルはロックダウン状態を公開するのみであり、具体的な抑制処理は各シェルが実装する。<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ee506fad736392b5f89fd242d635ef20d74497db6adfc5a48632662ab5e84531 -->
+
+たとえば `app_shell` は、ロックダウン突入時に腕時計とダッシュボードを非表示化し、復帰までショートカットの二回押しを無視する。
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **閉じる際の手順**: ロックダウン中のパネルを自ら閉じる場合は、コマンド列に `Lockdown(false)`、`Close` の順序で積んで送信する。
 
 ## アクセシビリティ設定

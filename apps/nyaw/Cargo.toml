@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/app_shell",
     "crates/design",
     "crates/guide",
     "crates/i18n",
@@ -48,6 +49,7 @@ gpui = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c01
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
 gpui_windows = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
 gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
+app_shell = { path = "crates/app_shell" }
 animation = { path = "crates/foundation/animation" }
 metrics = { path = "crates/foundation/metrics" }
 pixels = { path = "crates/foundation/pixels" }
@@ -98,13 +100,13 @@ edition.workspace = true
 license = "MPL-2.0"
 
 [dependencies]
+app_shell.workspace = true
 logger.workspace = true
 identity.workspace = true
 preferences.workspace = true
 kernel = { workspace = true, features = ["novr", "openvr", "openxr"] }
 ui.workspace = true
 profiler.workspace = true
-wrist.workspace = true
 setup.workspace = true
 testing.workspace = true
 settings.workspace = true

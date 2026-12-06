@@ -2,9 +2,13 @@
 
 層: 5 画面
 
-利き手と反対側の手首に常駐する腕時計型パネルを提供する。日付・時刻の常時表示、ダッシュボードの開閉制御、および通知トーストの初期化を担う。
+<!-- coderabbit-ai-generated:v1 -->
 
-ダッシュボードの開閉、トーストの生成、ロックダウンへの対応は、腕時計の表示とは別のシェルとしての役割である（ルートの `AGENT.md`「画面の分離と制御」）。そのため本クレートは `dashboard` と `toast` に依存する。
+<!-- coderabbit-ai-generated-section:v1:53e9b1a708c32f266b55ba3d1c13a9f59654718725a4950b6660b28ab93cee75 -->
+
+利き手と反対側の手首に常駐する腕時計型パネルを提供する。日付・時刻の表示と手首への配置を担う。ダッシュボードと通知の調停は [`app_shell`](../../app_shell/AGENT.md) が担う。
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## 手首への配置と姿勢調整
 
@@ -15,11 +19,21 @@
 - **利き手の切り替え**: 利き手設定が変更された際は、保存された姿勢を鏡写しに変換して反対側の手首へ自動で付け替える（`PanelCommand::Attach`）。
 - **編集の保護**: ダッシュボードが非表示になると掴みロックが有効化され、調整中の姿勢変更は取り消されて元の位置へ戻る。
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2b53a65d268bff24886a696d3be969a4ca9727befd486c181b5a9e5c000b1a96 -->
+
 ## システム制御と連携
 
-- **ダッシュボードの開閉**: 左手 X ボタンの二回連続押し（`PanelStatus::double_press`）を検知し、ダッシュボードの表示と非表示を切り替える。チュートリアルの案内中は、案内が開閉を許す手順（`ui::tour::may_toggle`）でだけ切り替える。
-- **通知トーストの生成**: 起動時に OS 通知用のトーストパネル（[`crates/screens/toast`](../toast/AGENT.md)）を非表示状態で生成する。
-- **ロックダウン時の挙動**: システムがロックダウン状態（`Settings::lockdown`）へ入った瞬間、腕時計パネル自身および開いているダッシュボードを即座に隠し、二回押し入力を無視する。ロックダウンが解除されると、腕時計パネルのみが元の位置へ自動復帰する。
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5abf819cdcac9923d37784ec7037d1d488ca8f7b2e81c942dd1407df973640e0 -->
+
+ダッシュボードの開閉、通知の生成、ロックダウン時の表示と掴みの制御は [`app_shell`](../../app_shell/AGENT.md) が行う。
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## 文字盤のデザインシステム
 
@@ -39,7 +53,8 @@
 ## 主な公開 API
 
 ```rust
-wrist::spec(&saved, debug, settings); // パネル起動仕様の生成
+wrist::spec(&settings, &saved); // 時計だけのパネル起動仕様
+wrist::spec_with(&settings, &saved, build); // 時計の配置を使い別のビューを載せる
 wrist::preview(design, diameter, cx); // 設定画面用の文字盤プレビュー
 Wrist;
 REACH;
@@ -49,7 +64,7 @@ watch_offset(hand);                   // 既定の装着姿勢
 
 ## 新規デザインの追加手順（デザインを足す）
 
-1. `crates/kernel/src/config.rs` のマクロ `wrist_designs!` に、該当種類の行へ `名前 = "キー"` を追加する。
+1. <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:982a2251ccd6284466c0c761374e229588f98ef5c6d429adec7abd9fe2684cee --> `crates/preferences/src/values.rs` のマクロ `wrist_designs!` に、該当種類の行へ `名前 = "キー"` を追加する。 <!-- /coderabbit-ai-generated:v1 -->
 2. `crates/screens/wrist/src/face/<種類>.rs` に描画関数 `pub fn キー(f: &Face) -> Div` を実装する。
 3. `crates/screens/wrist/src/face.rs` の `dial` 関数内の `match` 式へ分岐を追加する。
 4. ルートの `locales/<言語>/app.toml` の `[wrist.design]` テーブルへ表示名を追加する。

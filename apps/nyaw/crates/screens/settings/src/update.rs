@@ -50,7 +50,7 @@ pub(crate) fn page(
 /// ダイアログで確認し、すべて終了してから始める。
 // ponytail: ダウンロードの間に起動したアプリは、確認せずに nyaw の終了の処理（閉じるよう頼み、SIGTERM）で終わる。
 fn install(panel: PanelId, window: &mut Window, cx: &mut App) {
-    if kernel::desktop::embedded_apps().is_empty() {
+    if ui::apps::running(cx).is_empty() {
         updater::install(cx);
         return;
     }

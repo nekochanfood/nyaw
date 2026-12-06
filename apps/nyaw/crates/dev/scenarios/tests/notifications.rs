@@ -9,13 +9,13 @@
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
+use app_shell::AppShell as Wrist;
 use gpui::TestAppContext;
 use kernel::subsystems::notifications::{self as notes, Notification, Notifications, Request};
 use kernel::vr::{Fov, RawController, Vec3};
 use kernel::{Device, Hand, PanelCommand, PanelId, Pose, Vec2};
 use preferences::{NotificationAnchor, Preference};
 use testkit::{Action, Driver, VrKit};
-use wrist::Wrist;
 
 const PROFILE: &str = "valve/index_controller";
 

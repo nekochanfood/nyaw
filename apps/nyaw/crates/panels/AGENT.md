@@ -14,7 +14,9 @@ GPUI の非表示（オフスクリーン）ウィンドウを用いてパネル
 
 | メソッド | 呼ぶ時点と用途 |
 |---|---|
-| `start` | フレームループの開始時に一度。書体の登録など。 |
+| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:c5942dc041ea0b9f10c7da2711fc43afef97f2fd65f2b841d9e3fbceb4c205a3 -->  `termination_requested` | アプリ側の終了要求を毎フレーム確認する。既定は `false`。 |
+| `start` | フレームループの開始時に一度。書体の登録など。 <!-- /coderabbit-ai-generated:v1 --> |
+
 | `sync_settings` | 毎フレーム、パネルごと。`kernel` が解釈しない設定の反映。`true` を返すと全パネルを描き直す。 |
 | `tooltips_shown` | ツールチップを手に振り分けるとき。 |
 | `redraws_all` | パネルの描画を判断するとき。`true` の間は表示中の全パネルを毎フレーム描き直す。 |

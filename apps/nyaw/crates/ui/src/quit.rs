@@ -14,7 +14,7 @@ use design::{Theme, components, components::Variant, font_size, icons, radius, s
 use gpui::{
     App, Context, Render, RenderImage, ScrollHandle, Window, div, img, prelude::*, px, rgba,
 };
-use kernel::desktop::{self, EmbeddedApp};
+use kernel::desktop::EmbeddedApp;
 use kernel::{PanelCommand, PanelId, Vec2};
 
 use crate::{PanelControl, PanelSpec};
@@ -152,7 +152,7 @@ pub fn quit_dialog(
     then: fn(&mut App),
     open: impl FnOnce(QuitDialogBuild) -> PanelSpec,
 ) -> PanelSpec {
-    let apps = desktop::embedded_apps();
+    let apps = crate::apps::running(cx);
     let width = components::DIALOG_WIDTH;
     let body = if apps.is_empty() {
         "quit.body"
@@ -166,7 +166,7 @@ pub fn quit_dialog(
             loop {
                 cx.background_executor().timer(TICK).await;
                 let ticked = dialog.update(cx, |dialog, cx| {
-                    dialog.advance(desktop::embedded_apps(), Instant::now(), cx)
+                    dialog.advance(crate::apps::running(cx), Instant::now(), cx)
                 });
                 if ticked.is_err() {
                     break;
@@ -244,9 +244,9 @@ impl QuitDialog {
         }
         match self.phase {
             Phase::Closing => match self.sequence.step(&self.apps, now) {
-                Step::Close(id) => desktop::close_embedded_app(&id),
-                Step::Terminate(id) => desktop::terminate_embedded_app(&id, false),
-                Step::Kill(id) => desktop::terminate_embedded_app(&id, true),
+                Step::Close(id) => crate::apps::close(&id, cx),
+                Step::Terminate(id) => crate::apps::terminate(&id, false, cx),
+                Step::Kill(id) => crate::apps::terminate(&id, true, cx),
                 Step::Wait => {}
                 Step::Done => {
                     let gave_up = &self.sequence.gave_up;

@@ -14,7 +14,7 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 
 1. 初回に限り、`Kernel::app_config()` のテーブルから値を読み込む。
 2. キューの変更を順に反映し、値を範囲に収めて刻みに丸める。
-3. 変更したキーを `Kernel::config_path()` の設定ファイルへ書き戻す。
+3. <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:cd449015572d7b592e5e9b378d94a9a0a702102605a73f4d18ba036163e77982 --> 変更したキーを `Kernel::config_store()` の共有ワーカーへ渡す。保存は非同期で行い、終了時に未処理の書き込みを待つ。 <!-- /coderabbit-ai-generated:v1 -->
 
 `sync` が `true` を返したとき（初回の読み込み、または値の変化）、`ui::sync_settings` はテーマと言語の GPUI グローバルを更新する。
 
@@ -64,5 +64,5 @@ Tables;           // このクレートが読むテーブルの定義
 State;            // 現在の値と反映待ちの変更（GPUI のグローバル）
 get(cx);          // 現在の値の取得
 set(change, cx);  // 変更のキューイング
-sync(app, path, cx); // 読み込み、反映、書き戻し（ui::sync_settings が呼ぶ）
+sync(app, store, cx); // 読み込み、反映、保存の依頼（ui::sync_settings が呼ぶ）
 ```
