@@ -187,6 +187,93 @@ fn only_a_loopback_server_can_stand_in_for_github() {
     }
 }
 
+/// 30 件のプレリリースの後に正式版を返す。2 ページ目の失敗も再現する。
+fn paged_feed(fail_second: bool) -> (Feed, std::sync::mpsc::Receiver<String>) {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let first: Vec<_> = (0..30)
+        .map(|i| {
+            fake::release(
+                &format!("v2026.0.2-beta.{i}"),
+                false,
+                Some(100 + i),
+                &[("app-2026.0.2-beta.1-setup.exe", 1, Some("sha256:abc"))],
+                &base,
+            )
+        })
+        .collect();
+    let last = vec![fake::release(
+        "v2026.0.1",
+        false,
+        Some(99),
+        &[("app-2026.0.1-setup.exe", 1, Some("sha256:abc"))],
+        &base,
+    )];
+    let (sent, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for (i, stream) in listener.incoming().take(2).enumerate() {
+            let mut reader = BufReader::new(stream.unwrap());
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            sent.send(request.split_whitespace().nth(1).unwrap().to_owned())
+                .unwrap();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() <= 2 {
+                    break;
+                }
+            }
+            let (status, headers, body) = if i == 0 {
+                (
+                    "200 OK",
+                    "Link: <https://example.invalid/other>; rel=\"next\"\r\n",
+                    serde_json::to_vec(&first).unwrap(),
+                )
+            } else if fail_second {
+                ("500 Internal Server Error", "", Vec::new())
+            } else {
+                ("200 OK", "", serde_json::to_vec(&last).unwrap())
+            };
+            let mut stream = reader.into_inner();
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    (fake::feed(&base), received)
+}
+
+#[test]
+fn checks_later_pages_for_stable_releases() {
+    let (feed, requests) = paged_feed(false);
+    let releases = check(&feed).unwrap();
+    assert_eq!(releases.len(), 31);
+    assert_eq!(
+        releases
+            .iter()
+            .filter(|r| !r.prerelease)
+            .map(|r| r.build)
+            .collect::<Vec<_>>(),
+        [99]
+    );
+    assert_eq!(requests.recv().unwrap(), "/releases");
+    assert_eq!(requests.recv().unwrap(), "/releases?page=2");
+}
+
+#[test]
+fn a_later_page_failure_does_not_report_an_incomplete_list() {
+    let (feed, requests) = paged_feed(true);
+    assert!(check(&feed).is_err());
+    assert_eq!(requests.recv().unwrap(), "/releases");
+    assert_eq!(requests.recv().unwrap(), "/releases?page=2");
+}
+
 #[test]
 fn installer_runs_silently_and_waits_for_us() {
     let args = installer_args(42, ["--novr".into(), "--profile".into()]);

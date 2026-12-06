@@ -2,7 +2,7 @@
 //! ファイルが無ければ既定値。優先順位（コマンドライン > 環境変数 > ここ）は呼び出し側が決める。
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -260,7 +260,40 @@ pub fn save_at(
         fs::create_dir_all(dir).map_err(Error::Io)?;
     }
     // ponytail: 書き換えでコメントは消える。残したければ toml_edit。
-    fs::write(path, doc.to_string()).map_err(Error::Io)
+    write_atomic(path, |file| file.write_all(doc.to_string().as_bytes())).map_err(Error::Io)
+}
+
+/// 元の設定を残したまま同じファイルシステムに書き、書き込みが完了してから置き換える。
+fn write_atomic(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    // シンボリックリンクを使った設定も、従来どおりリンク先を更新する。
+    let target = if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        fs::canonicalize(path)?
+    } else {
+        path.to_path_buf()
+    };
+    let dir = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    // 既存ファイルの書き込み権限がない場合は、直接の上書きと同様に失敗させる。
+    match fs::OpenOptions::new().write(true).open(&target) {
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    write(temp.as_file_mut())?;
+    temp.as_file().sync_all()?;
+    match fs::metadata(&target) {
+        Ok(metadata) => temp.as_file().set_permissions(metadata.permissions())?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    temp.persist(target).map_err(|e| e.error)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -474,5 +507,67 @@ bold_text = true
     #[test]
     fn path_is_config_toml_under_config_dir() {
         assert_eq!(path(), os::config_dir().map(|d| d.join("config.toml")));
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_original_config_and_removes_the_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        let result = write_atomic(&path, |file| {
+            file.write_all(b"partial")?;
+            Err(io::Error::other("disk full"))
+        });
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[ui]\ntooltips = true\n"
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_follows_a_symlink_and_preserves_permissions() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.toml");
+        let link = dir.path().join("config.toml");
+        fs::write(&target, "[ui]\ntooltips = true\n").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).unwrap();
+        symlink(&target, &link).unwrap();
+        save_at(&link, "ui", "tooltips", false).unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+        assert_eq!(
+            parse(&fs::read_to_string(target).unwrap()).unwrap().app["ui"]["tooltips"].as_bool(),
+            Some(false)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_config_is_not_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        // root は読み取り専用のファイルにも書ける。
+        if fs::OpenOptions::new().write(true).open(&path).is_err() {
+            assert!(save_at(&path, "ui", "tooltips", false).is_err());
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                "[ui]\ntooltips = true\n"
+            );
+        }
     }
 }

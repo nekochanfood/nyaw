@@ -7,7 +7,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -22,6 +22,8 @@ pub use package::{Package, UpdateInfo};
 /// リリース一覧のサイズと、インストーラーのサイズ上限。
 const MAX_LIST: u64 = 4 << 20;
 const MAX_INSTALLER: u64 = 512 << 20;
+/// ページ送りが終わらない場合も、無制限にリクエストしない。
+const MAX_PAGES: usize = 100;
 /// 一覧・インストーラーの取得タイムアウト。
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -173,24 +175,61 @@ fn github_releases(repository: &str) -> String {
     format!("https://api.github.com/repos/{repository}/releases?per_page=30")
 }
 
-/// `feed` のリリースを取得する（どれを推奨するかは呼び出し側が決める）。ネットワークアクセスを伴うため別スレッドで呼び出す。
+/// `feed` のすべてのページを取得する（どれを推奨するかは呼び出し側が決める）。別スレッドで呼び出す。
 pub fn check(feed: &Feed) -> Result<Vec<Release>, String> {
-    let mut response = agent(LIST_TIMEOUT)
-        .get(&feed.url)
-        .header("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|e| format!("cannot reach {}: {e}", feed.url))?;
-    let mut body = Vec::new();
-    response
-        .body_mut()
-        .as_reader()
-        .take(MAX_LIST + 1)
-        .read_to_end(&mut body)
-        .map_err(err)?;
-    if body.len() as u64 > MAX_LIST {
-        return Err(format!("the release list is larger than {MAX_LIST} bytes"));
+    let deadline = Instant::now() + LIST_TIMEOUT;
+    let mut releases = Vec::new();
+    for page in 1..=MAX_PAGES {
+        let timeout = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or("release list request timed out")?;
+        let url = if page == 1 {
+            feed.url.clone()
+        } else {
+            format!(
+                "{}{}page={page}",
+                feed.url,
+                if feed.url.contains('?') { "&" } else { "?" }
+            )
+        };
+        let mut response = agent(timeout)
+            .get(&url)
+            .header("Accept", "application/vnd.github+json")
+            .call()
+            .map_err(|e| format!("cannot reach {url}: {e}"))?;
+        // Link の URL は使わず、同じ取得元にページ番号だけを加える。
+        let next = response.headers().get_all("link").iter().any(|header| {
+            header.to_str().is_ok_and(|value| {
+                value.split(',').any(|link| {
+                    link.split(';').skip(1).any(|param| {
+                        param.trim().strip_prefix("rel=").is_some_and(|rel| {
+                            rel.trim_matches('"')
+                                .split_whitespace()
+                                .any(|r| r == "next")
+                        })
+                    })
+                })
+            })
+        });
+        let mut body = Vec::new();
+        response
+            .body_mut()
+            .as_reader()
+            .take(MAX_LIST + 1)
+            .read_to_end(&mut body)
+            .map_err(err)?;
+        if body.len() as u64 > MAX_LIST {
+            return Err(format!(
+                "the release list page is larger than {MAX_LIST} bytes"
+            ));
+        }
+        releases.extend(parse_releases(&body, feed.package)?);
+        if !next {
+            return Ok(releases);
+        }
     }
-    parse_releases(&body, feed.package)
+    Err(format!("the release list exceeds {MAX_PAGES} pages"))
 }
 
 /// `release` のインストーラーを `dir` にダウンロードし、サイズと SHA-256 を検証する。ダウンロード済みバイト数を `progress` に書き込む。
