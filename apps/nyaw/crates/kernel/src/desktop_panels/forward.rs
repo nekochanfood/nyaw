@@ -296,52 +296,56 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// 運んでいる手の指先に、表示（`Pointer::Drag` のパネル）を出し、離したら消す。取得元の面の中では出さない。表示を
-    /// やめても、フェードアウトが終わるまで幅を保つ（描くのは UI 層）。
+    /// `hand` の指先に出す表示。取得元の面の中（取り消す場所）では出さない。
+    fn carry(&self, hand: Hand) -> Option<Carry> {
+        let forwarding = self
+            .forwarding(hand)
+            .filter(|f| f.target != DropTarget::Cancel)?;
+        let source = self.desktop_panels.iter().find_map(|(&id, p)| {
+            p.forward
+                .as_ref()
+                .is_some_and(|f| f.hand == hand)
+                .then_some(id)
+        })?;
+        let panel = self.overlay.panel(source);
+        // 取得元の面と同じ距離（頭から面まで）に置く。
+        let distance = (panel.pose.position - self.overlay.hmd().position)
+            .length()
+            .clamp(0.5, 3.0);
+        // 別の配信へ運ぶ選択部分の絵は、取得元の面と同じ縮尺のまま（距離に比例させない）。
+        Some(match (forwarding.target, &forwarding.image) {
+            (DropTarget::Window, Some(_)) => Carry {
+                width: CARD_PX * panel.size.x / panel.resolution.0 as f32,
+                distance,
+                relative: false,
+            },
+            _ => Carry {
+                width: CARD_WIDTH,
+                distance,
+                relative: true,
+            },
+        })
+    }
+
+    /// 運んでいる手の指先に、表示（`Pointer::Drag` のパネル）を出し、離したら消す。表示をやめても、フェードアウトが
+    /// 終わるまで幅を保つ（描くのは UI 層）。
     pub(super) fn show_forward(&mut self) {
         for hand in [Hand::Left, Hand::Right] {
             let slot = index(hand);
-            let shown = self.forwarding(hand).and_then(|forwarding| {
-                (forwarding.target != DropTarget::Cancel).then_some(())?;
-                let source = self.desktop_panels.iter().find_map(|(&id, p)| {
-                    p.forward
-                        .as_ref()
-                        .is_some_and(|f| f.hand == hand)
-                        .then_some(id)
-                })?;
-                let panel = self.overlay.panel(source);
-                // 表示は、取得元の面と同じ距離に置く（頭から面までの距離）。
-                let distance = (panel.pose.position - self.overlay.hmd().position).length();
-                let distance = distance.clamp(0.5, 3.0);
-                // 別の配信へ運ぶ選択部分の絵は、取得元の面と同じ縮尺のまま（距離に比例させない）。
-                Some(match (forwarding.target, &forwarding.image) {
-                    (DropTarget::Window, Some(_)) => Carry {
-                        width: CARD_PX * panel.size.x / panel.resolution.0 as f32,
-                        distance,
-                        relative: false,
-                    },
-                    _ => Carry {
-                        width: CARD_WIDTH,
-                        distance,
-                        relative: true,
-                    },
-                })
-            });
-            let before = self.forward_shown[slot];
-            let placed = match (shown, before) {
-                (Some(placed), _) => {
-                    self.forward_shown[slot] = Some((placed, None));
-                    Some(placed)
+            let carry = match (self.carry(hand), self.forward_shown[slot]) {
+                (Some(carry), _) => {
+                    self.forward_shown[slot] = Some((carry, None));
+                    Some(carry)
                 }
-                (None, Some((placed, left))) => {
+                (None, Some((carry, left))) => {
                     let left = left.unwrap_or_else(Instant::now);
                     let fading = left.elapsed() < Duration::from_millis(FADE_OUT_MS);
-                    self.forward_shown[slot] = fading.then_some((placed, Some(left)));
-                    fading.then_some(placed)
+                    self.forward_shown[slot] = fading.then_some((carry, Some(left)));
+                    fading.then_some(carry)
                 }
                 (None, None) => None,
             };
-            self.overlay.set_carry(hand, placed);
+            self.overlay.set_carry(hand, carry);
         }
     }
 }
