@@ -1,10 +1,14 @@
-//! 配信したウィンドウ（本物の RichEdit）のあいだの、選択した文字のドラッグ＆ドロップと、プロセスのウィンドウへの
-//! 入力。実デスクトップのマウス、キー、クリップボードを使うので、`--ignored` を指定した場合にだけ実行する。
+//! 配信しながらのドラッグ＆ドロップの受け渡しを、本物のウィンドウ（RichEdit、シェルのファイルのドラッグ、
+//! `WM_DROPFILES` の受け手）で確かめる。テストの名前は、受け渡しの組み合わせを表す。ディスプレイの配信どうしは、
+//! 同じ画面の中だけを確かめる（CI のランナーは画面が 1 つ）。実デスクトップのマウスとキーを使うので、`--ignored` を
+//! 指定した場合にだけ実行する: `cargo test -p desktop --test windows_drag -- --ignored --test-threads=1`
 #![cfg(windows)]
 
-use desktop::{Source, Sources, Stream, Touch, TouchPhase};
+use desktop::{Source, SourceKind, Sources, Stream, Touch, TouchPhase};
 use std::{
     io::{BufRead, BufReader},
+    os::windows::ffi::OsStrExt as _,
+    path::PathBuf,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -14,12 +18,23 @@ use windows::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
-            Gdi::ClientToScreen,
+            Gdi::{
+                ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+                MonitorFromPoint,
+            },
         },
-        System::{LibraryLoader::LoadLibraryW, Ole::OleInitialize},
+        System::{
+            Com::IDataObject,
+            LibraryLoader::LoadLibraryW,
+            Ole::{DROPEFFECT_COPY, IDropSource, OleInitialize},
+        },
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
             Input::KeyboardAndMouse::SetFocus,
+            Shell::{
+                Common::ITEMIDLIST, DragFinish, DragQueryFileW, HDROP, ILCreateFromPathW,
+                SHCreateDataObject, SHDoDragDrop,
+            },
             WindowsAndMessaging::*,
         },
     },
@@ -29,7 +44,10 @@ use windows::{
 const EM_SETSEL: u32 = 0x00b1;
 const EM_POSFROMCHAR: u32 = 0x00d6;
 const TEXT: &str = "nyawdrag";
-const NAME: &str = "selected_text_is_dragged_between_windows_and_typed";
+/// ドラッグするファイル。
+fn file() -> PathBuf {
+    std::env::temp_dir().join("nyaw-dropped.txt")
+}
 
 unsafe extern "system" fn procedure(
     hwnd: HWND,
@@ -44,14 +62,43 @@ unsafe extern "system" fn procedure(
         let _ = unsafe { SetFocus(Some(child)) };
         return LRESULT(0);
     }
+    // ファイルのドラッグの取得元: 押されたら、エクスプローラーと同じシェルのドラッグを始める。
+    if message == WM_LBUTTONDOWN && unsafe { GetWindowLongW(hwnd, GWL_USERDATA) } == 1 {
+        let path: Vec<u16> = file().as_os_str().encode_wide().chain([0]).collect();
+        unsafe {
+            let item: *const ITEMIDLIST = ILCreateFromPathW(PCWSTR(path.as_ptr()));
+            let data: IDataObject = SHCreateDataObject(None, Some(&[item]), None).unwrap();
+            let _ = SHDoDragDrop(Some(hwnd), &data, None::<&IDropSource>, DROPEFFECT_COPY);
+        }
+        return LRESULT(0);
+    }
+    // `WM_DROPFILES` の受け手: 受け取ったファイルのパスを入力欄に出す。
+    if message == WM_DROPFILES {
+        let drop = HDROP(wparam.0 as _);
+        let mut path = [0u16; 512];
+        unsafe {
+            DragQueryFileW(drop, 0, Some(&mut path));
+            DragFinish(drop);
+            if let Ok(child) = GetWindow(hwnd, GW_CHILD) {
+                let _ = SetWindowTextW(child, PCWSTR(path.as_ptr()));
+            }
+        }
+        return LRESULT(0);
+    }
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
 /// 入力欄を持つウィンドウを開く。返すのは（ウィンドウ, 入力欄）。
-unsafe fn open(title: PCWSTR, text: PCWSTR, x: i32, width: i32) -> (HWND, HWND) {
+unsafe fn open(
+    style: WINDOW_EX_STYLE,
+    title: PCWSTR,
+    text: PCWSTR,
+    x: i32,
+    width: i32,
+) -> (HWND, HWND) {
     unsafe {
         let window = CreateWindowExW(
-            WS_EX_TOPMOST,
+            WS_EX_TOPMOST | style,
             w!("nyaw.drag.e2e"),
             title,
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
@@ -105,7 +152,7 @@ unsafe fn normalized(window: HWND, point: POINT) -> (f32, f32) {
     )
 }
 
-/// ウィンドウを持つ子プロセスにする指定。
+/// ウィンドウを持つ子プロセスにする指定（`text` か `files`）。
 const HOST: &str = "NYAW_DRAG_HOST";
 
 struct Windows {
@@ -114,24 +161,17 @@ struct Windows {
     /// 選択した文字の上の位置と、移動先の入力欄の中の位置。
     from: (f32, f32),
     to: (f32, f32),
+    /// 主ディスプレイの中の、同じ 2 つの位置。
+    screen: [(f32, f32); 2],
 }
 
-/// ウィンドウを開いて位置を書き出し、終了させられるまで動かす。ドラッグ中はアプリのスレッドが待つので、また
-/// UI Automation は別のプロセスから読むので、ウィンドウは子プロセスに置く。
-unsafe fn host_windows() {
+/// 文字の入力欄を 2 つ開く。返すのは [`Windows`] の中身。
+unsafe fn text_windows() -> ([HWND; 2], POINT, POINT) {
+    let none = WINDOW_EX_STYLE(0);
     unsafe {
-        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        OleInitialize(None).unwrap();
-        LoadLibraryW(w!("Msftedit.dll")).unwrap();
-        let class = WNDCLASSW {
-            lpfnWndProc: Some(procedure),
-            lpszClassName: w!("nyaw.drag.e2e"),
-            ..Default::default()
-        };
-        assert_ne!(RegisterClassW(&class), 0);
-        let (from, source) = open(w!("nyaw drag source"), w!("nyawdrag"), 100, 400);
+        let (from, source) = open(none, w!("nyaw drag source"), w!("nyawdrag"), 100, 400);
         // 入力は、プロセスのいちばん大きいウィンドウに届くので、移動先を大きくする。
-        let (to, target) = open(w!("nyaw drag target"), w!(""), 600, 480);
+        let (_, target) = open(none, w!("nyaw drag target"), w!(""), 600, 480);
         let _ = SetForegroundWindow(from);
         let _ = SetFocus(Some(source));
         SendMessageW(
@@ -153,10 +193,89 @@ unsafe fn host_windows() {
         let _ = ClientToScreen(source, &mut at);
         let mut inside = POINT { x: 60, y: 40 };
         let _ = ClientToScreen(target, &mut inside);
-        let (from, to) = (normalized(from, at), normalized(to, inside));
+        ([source, target], at, inside)
+    }
+}
+
+/// ファイルの取得元（入力欄を持たず、押されたらドラッグを始める）と、`WM_DROPFILES` の受け手を開く。
+unsafe fn file_windows() -> ([HWND; 2], POINT, POINT) {
+    std::fs::write(file(), "dropped").unwrap();
+    unsafe {
+        let none = WINDOW_EX_STYLE(0);
+        let (from, edit) = open(none, w!("nyaw drag files"), w!(""), 100, 300);
+        // 入力欄は隠して、ウィンドウ自身がマウスを受ける。
+        let _ = ShowWindow(edit, SW_HIDE);
+        SetWindowLongW(from, GWL_USERDATA, 1);
+        let (_, target) = open(WS_EX_ACCEPTFILES, w!("nyaw drop files"), w!(""), 500, 480);
+        let mut at = POINT { x: 60, y: 40 };
+        let _ = ClientToScreen(from, &mut at);
+        let mut inside = POINT { x: 60, y: 40 };
+        let _ = ClientToScreen(target, &mut inside);
+        ([edit, target], at, inside)
+    }
+}
+
+/// ウィンドウを開いて位置を書き出し、終了させられるまで動かす。ドラッグ中はアプリのスレッドが待つので、また
+/// UI Automation は別のプロセスから読むので、ウィンドウは子プロセスに置く。
+#[test]
+#[ignore = "the child process of the other tests"]
+fn host() {
+    let Ok(kind) = std::env::var(HOST) else {
+        return;
+    };
+    // SAFETY: このプロセスは、ウィンドウを動かすためだけに起動した。
+    unsafe {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        OleInitialize(None).unwrap();
+        LoadLibraryW(w!("Msftedit.dll")).unwrap();
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(procedure),
+            lpszClassName: w!("nyaw.drag.e2e"),
+            ..Default::default()
+        };
+        assert_ne!(RegisterClassW(&class), 0);
+        let ([source, target], at, inside) = if kind == "files" {
+            file_windows()
+        } else {
+            text_windows()
+        };
+        // 画面の中の位置（0〜1）も書き出す。ディスプレイの配信で使う。
+        let mut monitor = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let primary = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+        let _ = GetMonitorInfoW(primary, &mut monitor);
+        let area = monitor.rcMonitor;
+        let on_screen = |p: POINT| {
+            (
+                (p.x - area.left) as f32 / (area.right - area.left - 1) as f32,
+                (p.y - area.top) as f32 / (area.bottom - area.top - 1) as f32,
+            )
+        };
+        let screen = [on_screen(at), on_screen(inside)];
+        let root = |edit| GetAncestor(edit, GA_ROOT);
+        let from_window = if kind == "files" {
+            GetParent(source).unwrap()
+        } else {
+            root(source)
+        };
+        let (from, to) = (
+            normalized(from_window, at),
+            normalized(root(target), inside),
+        );
         println!(
-            "HOST {} {} {} {} {} {}",
-            source.0 as isize, target.0 as isize, from.0, from.1, to.0, to.1
+            "HOST {} {} {} {} {} {} {} {} {} {}",
+            source.0 as isize,
+            target.0 as isize,
+            from.0,
+            from.1,
+            to.0,
+            to.1,
+            screen[0].0,
+            screen[0].1,
+            screen[1].0,
+            screen[1].1,
         );
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).as_bool() {
@@ -175,10 +294,12 @@ impl Drop for Host {
     }
 }
 
-fn windows() -> (Host, Windows) {
+fn windows(kind: &str) -> (Host, Windows) {
+    // SAFETY: このスレッドの座標を、取り込みと同じ物理画素にする。
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", NAME, "--ignored", "--nocapture"])
-        .env(HOST, "1")
+        .args(["--exact", "host", "--ignored", "--nocapture"])
+        .env(HOST, kind)
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -188,12 +309,60 @@ fn windows() -> (Host, Windows) {
         .find_map(|line| Some(line[line.find("HOST ")? + 5..].to_owned()))
         .expect("the windows open");
     let n: Vec<&str> = line.split(' ').collect();
+    let point = |i: usize| (n[i].parse().unwrap(), n[i + 1].parse().unwrap());
     let windows = Windows {
         edits: [n[0].parse().unwrap(), n[1].parse().unwrap()],
-        from: (n[2].parse().unwrap(), n[3].parse().unwrap()),
-        to: (n[4].parse().unwrap(), n[5].parse().unwrap()),
+        from: point(2),
+        to: point(4),
+        screen: [point(6), point(8)],
     };
     (Host(child), windows)
+}
+
+/// 主ディスプレイの取得元（`EnumDisplayMonitors` の順に並ぶ画面のうち、主ディスプレイのもの）。
+fn screen() -> Source {
+    let sources = Sources::refresh().unwrap();
+    let mut screens: Vec<Source> = wait("sources", || sources.poll())
+        .unwrap()
+        .into_iter()
+        .filter(|s| s.kind == SourceKind::Screen)
+        .collect();
+    assert!(!screens.is_empty(), "a screen source");
+    screens.swap_remove(0)
+}
+
+fn stream(source: Source) -> Stream {
+    let stream = Stream::start(source).unwrap();
+    wait("the stream", || stream.poll()?.frame);
+    stream
+}
+
+/// 押したまま少し動かして、ドラッグを始めさせる。ダブルクリックとみなされないように、先に空ける。
+fn start_drag(from: &Stream, at: (f32, f32), by: f32) {
+    thread::sleep(Duration::from_millis(600));
+    from.touch(touch(TouchPhase::Down, at)).unwrap();
+    thread::sleep(Duration::from_millis(200));
+    from.touch(touch(TouchPhase::Move, (at.0 + by, at.1)))
+        .unwrap();
+    thread::sleep(Duration::from_millis(200));
+}
+
+/// 押している配信から、別の配信の `at` へ運んで離す。
+fn carry(from: &Stream, onto: &Stream, at: (f32, f32)) {
+    for point in [at, (at.0 + 0.01, at.1)] {
+        from.drag_to(touch(TouchPhase::Move, point), onto).unwrap();
+        thread::sleep(Duration::from_millis(200));
+    }
+    from.drag_to(touch(TouchPhase::Up, at), onto).unwrap();
+}
+
+#[track_caller]
+fn contains(edit: isize, value: &str) {
+    let found = (0..500).any(|_| {
+        thread::sleep(Duration::from_millis(10));
+        text(edit).contains(value)
+    });
+    assert!(found, "{value:?} did not arrive: {:?}", text(edit));
 }
 
 #[track_caller]
@@ -247,13 +416,8 @@ fn touch(phase: TouchPhase, (x, y): (f32, f32)) -> Touch {
 
 #[test]
 #[ignore = "opens real windows and drives the real mouse and keyboard"]
-fn selected_text_is_dragged_between_windows_and_typed() {
-    if std::env::var_os(HOST).is_some() {
-        // SAFETY: このプロセスは、ウィンドウを動かすためだけに起動した。
-        unsafe { host_windows() };
-        return;
-    }
-    let (host, windows) = windows();
+fn case3_window_to_window_then_text_and_a_drop_into_a_game() {
+    let (host, windows) = windows("text");
     let from = Stream::start(source("nyaw drag source")).unwrap();
     let onto = Stream::start(source("nyaw drag target")).unwrap();
     wait("the source stream", || from.poll()?.frame);
@@ -326,4 +490,66 @@ fn selected_text_is_dragged_between_windows_and_typed() {
     wait("the text dropped into the process window", || {
         text(windows.edits[1]).contains("dropme").then_some(())
     });
+}
+
+#[test]
+#[ignore = "opens real windows and drives the real mouse and keyboard"]
+fn case2_screen_to_screen_case4_window_to_screen_case5_screen_to_game() {
+    let (host, windows) = windows("text");
+    let screen = stream(screen());
+    let window = stream(source("nyaw drag source"));
+    let [from, to] = windows.screen;
+
+    println!("case2: a screen to the same screen");
+    start_drag(&screen, from, 0.02);
+    carry(&screen, &screen, to);
+    contains(windows.edits[1], TEXT);
+
+    println!("case4: a window to a screen");
+    set_text(windows.edits[0], "fromwindow");
+    set_text(windows.edits[1], "");
+    start_drag(&window, windows.from, 0.05);
+    carry(&window, &screen, to);
+    contains(windows.edits[1], "fromwindow");
+
+    println!("case5: a screen to a game");
+    set_text(windows.edits[0], "fromscreen");
+    set_text(windows.edits[1], "");
+    thread::sleep(Duration::from_millis(600));
+    let selection = screen
+        .selection([from.0, from.1])
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap();
+    assert_eq!(selection.text.as_deref(), Some("fromscreen"));
+    screen.type_into(host.0.id(), "typed from the screen");
+    contains(windows.edits[1], "typed from the screen");
+    set_text(windows.edits[1], "");
+    start_drag(&screen, from, 0.02);
+    screen
+        .drop_into(touch(TouchPhase::Up, from), host.0.id())
+        .unwrap();
+    contains(windows.edits[1], "fromscreen");
+}
+
+#[test]
+#[ignore = "opens real windows and drives the real mouse and keyboard"]
+fn case5_and_case6_files_into_a_game_that_takes_wm_dropfiles() {
+    let (host, windows) = windows("files");
+    let window = stream(source("nyaw drag files"));
+    let screen = stream(screen());
+    let expected = file().to_string_lossy().into_owned();
+    let name = "nyaw-dropped.txt";
+    assert!(expected.ends_with(name));
+
+    for (label, from, at) in [
+        ("case6: a window to a game", &window, windows.from),
+        ("case5: a screen to a game", &screen, windows.screen[0]),
+    ] {
+        println!("{label}");
+        set_text(windows.edits[1], "");
+        start_drag(from, at, 0.02);
+        from.drop_into(touch(TouchPhase::Up, at), host.0.id())
+            .unwrap();
+        contains(windows.edits[1], name);
+    }
 }
