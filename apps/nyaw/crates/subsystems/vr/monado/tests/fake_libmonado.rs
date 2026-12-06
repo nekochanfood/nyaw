@@ -198,8 +198,16 @@ fn fake_library() -> PathBuf {
 
 /// `source` の偽の libmonado をビルドして、そのパスを返す。ファイル名は `tag` で区別する。
 fn build_fake(tag: &str, source: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nyaw-fake-monado-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::env::temp_dir().join(format!("nyaw-fake-monado-{}-{tag}", std::process::id()));
+    // 既存のディレクトリを流用しない（予測できる一時パスに他者のファイルを置かせないため）。
+    match std::fs::remove_dir_all(&dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => panic!("cannot remove {}: {e}", dir.display()),
+    }
+    std::fs::create_dir(&dir).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     let source_path = dir.join(format!("fake_monado_{tag}.c"));
     std::fs::write(&source_path, source).unwrap();
     let (name, shared_arg) = if cfg!(windows) {
@@ -499,6 +507,27 @@ fn the_connection_talks_to_the_fake_libmonado() {
     assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Done);
     assert_eq!(fake_mask(&fake, 11), 1 | 4);
 
+    // 解除に失敗したまま主アプリが入れ替わり、再び遮断を要求されたら、
+    // 前の対象の解除を引き継いでから新しい対象へ移る。
+    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    unsafe {
+        let fail = fake
+            .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
+            .expect("fake fail update");
+        fail(1);
+        assert_eq!(conn.set_primary_input_blocked(false), BlockOutcome::Retry);
+        assert!(conn.set_client_primary(22));
+        fail(0);
+    }
+    assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 11), 1);
+    assert_eq!(fake_mask(&fake, 22), 4);
+    assert_eq!(conn.set_primary_input_blocked(false), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 22), 0);
+    assert!(conn.set_client_primary(11));
+    assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+
     // 切断された主アプリへの遮断は戻せない。主アプリの判別は不在になる。
     // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
     unsafe {
@@ -713,7 +742,23 @@ fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
     crashed.set_primary_input_blocked(true);
     wait_mask(&fake, 22, 4);
     std::mem::forget(crashed);
+    // 起動時の残存解除が一時的に失敗しても、判別のたびに再試行して解除する。
+    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    unsafe {
+        let fail = fake
+            .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
+            .expect("fake fail update");
+        fail(1);
+    }
     let clients = Clients::watch(&[monado::open], true);
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    unsafe {
+        let fail = fake
+            .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
+            .expect("fake fail update");
+        fail(0);
+    }
     wait_mask(&fake, 22, 0);
     drop(clients);
 }

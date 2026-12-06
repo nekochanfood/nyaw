@@ -283,6 +283,10 @@ pub struct Connection {
     owned: bool,
     /// 主アプリの入れ替わりで解除しきれず、再試行を残しているクライアント。
     pending_clears: Vec<u32>,
+    /// 起動時の残存解除に失敗し、再試行を残しているクライアント。
+    leftover: Option<u32>,
+    /// 起動時の残存解除で一覧が読めず、次回に発見からやり直す印。
+    leftover_unknown: bool,
     /// 遮断を設定できないことを一度だけ知らせるための印。
     blocks_warned: bool,
     // `root` を使う関数の持ち主。解放されないよう保持する。
@@ -307,6 +311,8 @@ impl Connection {
             target: None,
             owned: false,
             pending_clears: Vec::new(),
+            leftover: None,
+            leftover_unknown: false,
             blocks_warned: false,
             library,
         })
@@ -655,6 +661,7 @@ impl Connection {
     }
 
     /// 主アプリへの入力の遮断を設定する。他の種類の遮断は残す。
+    /// 対象が変わる場合は、前の対象の解除義務を引き継いでから新しい対象へ移る。
     fn block_primary(&mut self) -> BlockOutcome {
         let Some(clients) = self.clients() else {
             return BlockOutcome::Retry;
@@ -662,7 +669,42 @@ impl Connection {
         let Some(primary) = clients.iter().find(|c| c.primary).cloned() else {
             return self.release();
         };
+        if self.owned && self.target.is_some_and(|old| old != primary.id) {
+            let old = self.target.unwrap();
+            self.owned = false;
+            if self.clear_owned(old, &clients) == BlockOutcome::Retry {
+                self.pending_clears.push(old);
+            }
+        }
         self.apply_to(&primary)
+    }
+
+    /// 起動時の残存解除の再試行（成功するまで主アプリの判別のたびに試みる）。
+    fn retry_leftover(&mut self, clients: &[ClientInfo]) {
+        if self.leftover_unknown {
+            self.leftover_unknown = false;
+            if let Some(primary) = clients
+                .iter()
+                .find(|c| c.primary && c.blocked & IO_BLOCK_INPUTS != 0)
+            {
+                self.leftover = Some(primary.id);
+            }
+        }
+        let Some(id) = self.leftover else {
+            return;
+        };
+        let Some(client) = clients.iter().find(|c| c.id == id) else {
+            self.leftover = None;
+            return;
+        };
+        if client.blocked & IO_BLOCK_INPUTS == 0 {
+            self.leftover = None;
+            return;
+        }
+        match self.set_blocks(id, client.blocked & !IO_BLOCK_INPUTS) {
+            BlockOutcome::Retry => {}
+            BlockOutcome::Done | BlockOutcome::Unsupported => self.leftover = None,
+        }
     }
 
     /// 自分が追加した主アプリへの入力の遮断だけを解除する。失敗したら対象を保持し、再試行できるようにする。
@@ -739,12 +781,18 @@ fn combine(a: BlockOutcome, b: BlockOutcome) -> BlockOutcome {
 
 impl PrimaryProbe for Connection {
     fn primary(&mut self) -> Primary {
-        let Some(clients) = self.clients() else {
+        let Some(mut clients) = self.clients() else {
             return Primary::Unknown;
         };
         if !self.pending_clears.is_empty() {
             self.retry_pending_clears(&clients);
+            // 解除した分が混ざった古い一覧で設定を省略しないよう、読み直す。
+            let Some(fresh) = self.clients() else {
+                return Primary::Unknown;
+            };
+            clients = fresh;
         }
+        self.retry_leftover(&clients);
         let primary = clients.iter().find(|c| c.primary).cloned();
         // 遮断中に主アプリが入れ替わったら、古い側の遮断を解除してから新しい側へ設定し直す。
         if let Some(old) = self.target {
@@ -791,13 +839,20 @@ impl PrimaryProbe for Connection {
 
     fn clear_leftover_input_block(&mut self) {
         // 起動前に設定された遮断は、誰が設定したか区別できない。入力のビットだけを戻し、他の種類は残す。
+        // 失敗したら対象を覚え、主アプリの判別のたびに再試行する。
         let Some(clients) = self.clients() else {
+            self.leftover_unknown = true;
             return;
         };
-        if let Some(primary) = clients.iter().find(|c| c.primary)
-            && primary.blocked & IO_BLOCK_INPUTS != 0
-        {
-            self.set_blocks(primary.id, primary.blocked & !IO_BLOCK_INPUTS);
+        let Some(primary) = clients
+            .iter()
+            .find(|c| c.primary && c.blocked & IO_BLOCK_INPUTS != 0)
+        else {
+            return;
+        };
+        let (id, mask) = (primary.id, primary.blocked & !IO_BLOCK_INPUTS);
+        if self.set_blocks(id, mask) == BlockOutcome::Retry {
+            self.leftover = Some(id);
         }
     }
 }
