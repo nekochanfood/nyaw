@@ -437,7 +437,7 @@ fn x11_types_keys_and_text_into_the_focused_window() {
     assert!(keyboard.settings().error.is_none());
 }
 
-/// X11: ゲームへの入力は、指定したプロセスのウィンドウにフォーカスして文字を打つ。改行は空白にする。
+/// X11: ゲームへの入力は、指定したプロセスのウィンドウにフォーカスして、クリップボードを借りて貼り付ける。改行は空白にする。
 #[test]
 #[ignore = "starts a rootful Xwayland on the desktop"]
 fn x11_types_into_the_window_of_a_process() {
@@ -487,24 +487,54 @@ fn x11_types_into_the_window_of_a_process() {
 
     let stream = Stream::start(sources().remove(0)).unwrap();
     stream.type_into(std::process::id(), "ab\n語");
+    // 貼り付けで届く: クリップボードを借りて Ctrl+V が送られるので、受け手のアプリのように選択を取りに行く。
+    let clipboard = conn
+        .intern_atom(false, b"CLIPBOARD")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let utf8 = conn
+        .intern_atom(false, b"UTF8_STRING")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let property = conn
+        .intern_atom(false, b"NYAW_PASTE")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
     let mut got = Vec::new();
-    until("the typed text", Duration::from_secs(5), || {
+    let mut pasted: Option<String> = None;
+    let mut asked = false;
+    until("the pasted text", Duration::from_secs(10), || {
         while let Some(e) = conn.poll_for_event().unwrap() {
-            if matches!(e, Event::KeyPress(_) | Event::KeyRelease(_)) {
-                got.push(e);
+            match e {
+                Event::KeyPress(_) | Event::KeyRelease(_) => got.push(e),
+                Event::SelectionNotify(n) if n.property != x11rb::NONE && pasted.is_none() => {
+                    let reply = conn
+                        .get_property(false, window, property, AtomEnum::ANY, 0, 4096)
+                        .unwrap()
+                        .reply()
+                        .unwrap();
+                    pasted = Some(String::from_utf8_lossy(&reply.value).into_owned());
+                }
+                _ => {}
             }
         }
-        (got.len() >= 8).then_some(())
+        // Ctrl+V の v が来たら、借りている間（元へ戻すまで）に選択を要求する。
+        if !asked && typed(&conn, &got).contains(&u32::from(b'v')) {
+            conn.convert_selection(window, clipboard, utf8, property, x11rb::CURRENT_TIME)
+                .unwrap();
+            conn.flush().unwrap();
+            asked = true;
+        }
+        pasted.clone()
     });
-    assert_eq!(
-        typed(&conn, &got),
-        [
-            u32::from(b'a'),
-            u32::from(b'b'),
-            u32::from(b' '),
-            0x0100_8a9e
-        ]
-    );
+    assert_eq!(pasted.as_deref(), Some("ab 語"));
+    assert_eq!(typed(&conn, &got), [0xffe3, u32::from(b'v')]);
 
     // ファイルなどのドロップは、ポインタをウィンドウの中央へ運んで離す。
     let touch = |phase| Touch {
