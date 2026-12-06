@@ -3,7 +3,7 @@
 use crate::{BlockControl, Opener, Primary, PrimaryProbe, Processes, Shared};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// 探し直しの間隔。`/proc` を読むため重く、ゲームの起動と終了には 2 秒の遅れで足りる。
 const REFRESH: Duration = Duration::from_secs(2);
@@ -48,7 +48,7 @@ pub(crate) fn spawn(
                 }
                 let changed = primary != last_primary;
                 last_primary = primary;
-                if let Some(blocked) = block.tick(Instant::now(), changed)
+                if let Some(blocked) = block.tick(changed)
                     && let Some(probe) = probe.as_mut()
                 {
                     logger::info!("setting the primary app input block", blocked = blocked);

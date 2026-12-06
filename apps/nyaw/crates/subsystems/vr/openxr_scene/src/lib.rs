@@ -12,7 +12,7 @@ mod watch;
 
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// ランタイムが知らせる、主アプリの状態。
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -52,44 +52,27 @@ pub(crate) struct Shared {
     pub(crate) primary: Primary,
 }
 
-/// 入力遮断の上限時間。要求が無くてもこの時間で解除し、遮断したままにならないようにする。
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub(crate) const BLOCK_LIMIT: Duration = Duration::from_secs(300);
-
 /// 主アプリへの入力遮断の要求と適用の状態。背景のスレッドだけが [`BlockState::tick`] で進める。
 #[derive(Default)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) struct BlockState {
     desired: bool,
     applied: bool,
-    deadline: Option<Instant>,
     stopping: bool,
 }
 
 impl BlockState {
     /// 遮断の付け外しが必要なら `Some(遮断する)` / `Some(解除する)` を返す。
-    pub(crate) fn tick(&mut self, now: Instant, primary_changed: bool) -> Option<bool> {
-        if self.applied && self.deadline.is_some_and(|d| now >= d) {
-            self.applied = false;
-            self.desired = false;
-            self.deadline = None;
-            logger::warn!("releasing the primary app input block at the time limit");
-            return Some(false);
-        }
+    pub(crate) fn tick(&mut self, primary_changed: bool) -> Option<bool> {
         match (self.desired, self.applied) {
             (true, false) => {
                 self.applied = true;
-                self.deadline = Some(now + BLOCK_LIMIT);
                 Some(true)
             }
-            // 主アプリが入れ替わったら、新しい主アプリへ設定し直す（上限も延ばす）。
-            (true, true) if primary_changed => {
-                self.deadline = Some(now + BLOCK_LIMIT);
-                Some(true)
-            }
+            // 主アプリが入れ替わったら、新しい主アプリへ設定し直す。
+            (true, true) if primary_changed => Some(true),
             (false, true) => {
                 self.applied = false;
-                self.deadline = None;
                 Some(false)
             }
             _ => None,
@@ -125,11 +108,11 @@ impl BlockControl {
         self.wake.notify_all();
     }
 
-    fn tick(&self, now: Instant, primary_changed: bool) -> Option<bool> {
+    fn tick(&self, primary_changed: bool) -> Option<bool> {
         self.state
             .lock()
             .ok()
-            .and_then(|mut s| s.tick(now, primary_changed))
+            .and_then(|mut s| s.tick(primary_changed))
     }
 
     fn stopping(&self) -> bool {
@@ -257,6 +240,7 @@ fn normalize(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     fn procs() -> Processes {
         vec![(10, "VRChat.exe".into()), (20, "wayvr".into())]
@@ -297,30 +281,16 @@ mod tests {
     #[test]
     fn block_state_applies_releases_and_reapplies_on_primary_change() {
         let mut state = BlockState::default();
-        let now = Instant::now();
         // 要求が無ければ何もしない。
-        assert_eq!(state.tick(now, false), None);
+        assert_eq!(state.tick(false), None);
         state.desired = true;
-        assert_eq!(state.tick(now, false), Some(true));
-        assert_eq!(state.tick(now, false), None);
+        assert_eq!(state.tick(false), Some(true));
+        assert_eq!(state.tick(false), None);
         // 主アプリが入れ替わったら設定し直す。
-        assert_eq!(state.tick(now, true), Some(true));
+        assert_eq!(state.tick(true), Some(true));
         state.desired = false;
-        assert_eq!(state.tick(now, true), Some(false));
-        assert_eq!(state.tick(now, true), None);
-    }
-
-    #[test]
-    fn block_state_releases_at_the_time_limit() {
-        let mut state = BlockState::default();
-        let now = Instant::now();
-        state.desired = true;
-        assert_eq!(state.tick(now, false), Some(true));
-        // 上限の直前は遮断したままにし、過ぎたら解除して要求も落とす。
-        assert_eq!(state.tick(now + BLOCK_LIMIT / 2, false), None);
-        assert_eq!(state.tick(now + BLOCK_LIMIT, false), Some(false));
-        assert!(!state.desired);
-        assert_eq!(state.tick(now + BLOCK_LIMIT, false), None);
+        assert_eq!(state.tick(true), Some(false));
+        assert_eq!(state.tick(true), None);
     }
 
     #[test]
@@ -335,7 +305,7 @@ mod tests {
         control.wait(Duration::from_secs(5));
         // 制限時間まで待たず、新しい要求で起きる。
         assert!(start.elapsed() < Duration::from_secs(2));
-        assert_eq!(control.tick(Instant::now(), false), Some(true));
+        assert_eq!(control.tick(false), Some(true));
         thread.join().unwrap();
     }
 
@@ -351,11 +321,11 @@ mod tests {
     fn block_control_records_the_request() {
         let control = BlockControl::default();
         control.set_desired(true);
-        assert_eq!(control.tick(Instant::now(), false), Some(true));
+        assert_eq!(control.tick(false), Some(true));
         control.set_desired(true);
-        assert_eq!(control.tick(Instant::now(), false), None);
+        assert_eq!(control.tick(false), None);
         control.request_stop();
         assert!(control.stopping());
-        assert_eq!(control.tick(Instant::now(), false), Some(false));
+        assert_eq!(control.tick(false), Some(false));
     }
 }
