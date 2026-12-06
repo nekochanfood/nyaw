@@ -117,6 +117,38 @@ struct Overlay {
     swapchain: Option<Swapchain>,
 }
 
+/// ランタイムが直前のフレームのレイヤーとして、まだ参照しているかもしれないものの破棄を遅らせる入れ物。
+/// `wait_idle` が待つのは手元の GPU だけで、コンポジタ（WiVRn なら映像の符号化も）の読み出しは待てない。
+/// 閉じたパネルのスワップチェーンを `xrEndFrame` の直後に壊すと、その画像の読み出しと競合して、縞や残像が出る。
+struct Retired<T> {
+    items: Vec<(T, u32)>,
+}
+
+/// 破棄を遅らせるフレーム数。ランタイムが表示までに抱えるフレーム（現在と次）に余裕を足した数。
+const RETIRE_FRAMES: u32 = 4;
+
+impl<T> Retired<T> {
+    fn new() -> Self {
+        Self { items: Vec::new() }
+    }
+
+    fn push(&mut self, item: T) {
+        self.items.push((item, RETIRE_FRAMES));
+    }
+
+    /// 1 フレーム進め、期限の来たものを破棄する。
+    fn advance(&mut self) {
+        self.items.retain_mut(|(_, left)| {
+            *left -= 1;
+            *left > 0
+        });
+    }
+
+    fn len(&self) -> usize {
+        self.items.len()
+    }
+}
+
 struct Swapchain {
     handle: xr::Swapchain<xr::Vulkan>,
     width: u32,
@@ -131,6 +163,8 @@ struct Swapchain {
 pub(crate) struct OpenXrBackend {
     // フィールドは宣言順に破棄される。セッション由来のものを先に、Vulkan、インスタンスの順に。
     overlays: HashMap<u64, Overlay>,
+    /// 使い終えたスワップチェーン。数フレーム後に破棄する（[`Retired`]）。
+    retired: Retired<Swapchain>,
     next_id: u64,
     /// 1 フレームに出力可能なレイヤー数（`maxLayerCount`）。超過すると xrEndFrame が失敗して何も出力されなくなる。
     max_layers: usize,
@@ -361,6 +395,7 @@ impl OpenXrBackend {
 
         Ok(Self {
             overlays: HashMap::new(),
+            retired: Retired::new(),
             next_id: 0,
             max_layers,
             stage,
@@ -464,6 +499,7 @@ impl OpenXrBackend {
 
     /// 開いているフレームを、画像が届いているオーバーレイのクアッドを載せて閉じる。
     fn end_frame(&mut self) {
+        self.retired.advance();
         let Some(time) = self.in_frame.take() else {
             return;
         };
@@ -645,8 +681,9 @@ impl OpenXrBackend {
         {
             if let Some(old) = overlay.swapchain.take() {
                 // 古い画像を GPU がまだ使っているかもしれない。LOD の切り替えなどで作り直すたびに待つ。
+                // コンポジタが読んでいるかもしれないので、破棄は数フレーム遅らせる。
                 self.gpu.wait_idle();
-                drop(old);
+                self.retired.push(old);
             }
             let create = |usage| {
                 self.session.create_swapchain(&xr::SwapchainCreateInfo {
@@ -1006,9 +1043,11 @@ impl VrBackend for OpenXrBackend {
     }
 
     fn destroy_overlay(&mut self, id: OverlayId) {
-        if let Some(o) = self.overlays.remove(&id.0) {
+        if let Some(mut o) = self.overlays.remove(&id.0) {
             self.gpu.wait_idle();
-            drop(o);
+            if let Some(sc) = o.swapchain.take() {
+                self.retired.push(sc);
+            }
         }
     }
 
@@ -1077,6 +1116,22 @@ impl Drop for OpenXrBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 閉じたパネルのスワップチェーンは、ランタイムが前のフレームを読み終える数フレームの後に破棄する。
+    #[test]
+    fn retired_items_outlive_the_frames_the_runtime_still_reads() {
+        use std::rc::Rc;
+        let alive = Rc::new(());
+        let mut retired = Retired::new();
+        retired.push(Rc::clone(&alive));
+        for _ in 0..RETIRE_FRAMES - 1 {
+            retired.advance();
+            assert_eq!(Rc::strong_count(&alive), 2, "dropped while still in use");
+        }
+        retired.advance();
+        assert_eq!(retired.len(), 0);
+        assert_eq!(Rc::strong_count(&alive), 1, "never dropped");
+    }
 
     #[test]
     fn posef_roundtrip() {
