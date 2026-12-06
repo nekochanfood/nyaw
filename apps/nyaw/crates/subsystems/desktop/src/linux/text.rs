@@ -571,4 +571,57 @@ x"
         // ファイルのアドレスは、リンクではない。
         assert_eq!(drag("", "file:///tmp/a.png"), None);
     }
+
+    #[test]
+    fn a_web_uri_in_the_uri_list_takes_priority_over_other_representations() {
+        let types = ["text/plain", "text/x-moz-url", "text/uri-list"].map(String::from);
+        let link = link_of(&types, |mime| {
+            let data: &[u8] = match mime {
+                "text/uri-list" => b"# browser\r\n\r\n https://example.com/target \r\n",
+                "text/x-moz-url" => b"https://example.com/mozilla",
+                "text/plain" => b"https://example.com/plain",
+                _ => panic!("read of unoffered MIME type: {mime}"),
+            };
+            Some(data.to_vec())
+        });
+        assert_eq!(link.as_deref(), Some("https://example.com/target"));
+    }
+
+    #[test]
+    fn an_unusable_uri_list_falls_back_to_a_utf16_browser_link() {
+        let types = ["text/uri-list", "text/x-moz-url", "text/plain"].map(String::from);
+        let link = link_of(&types, |mime| match mime {
+            "text/uri-list" => Some(b"# local file\r\nfile:///tmp/a.png\r\n".to_vec()),
+            "text/x-moz-url" => Some(
+                "https://example.com/絵\r\nPage title"
+                    .encode_utf16()
+                    .flat_map(u16::to_le_bytes)
+                    .collect(),
+            ),
+            "text/plain" => Some(b"https://example.com/plain".to_vec()),
+            _ => panic!("read of unoffered MIME type: {mime}"),
+        });
+        assert_eq!(link.as_deref(), Some("https://example.com/絵"));
+    }
+
+    #[test]
+    fn an_empty_image_offer_keeps_the_original_uri_list() {
+        let types = ["text/uri-list", "image/png"].map(String::from);
+        let uris = uris_of(&types, |mime| match mime {
+            "text/uri-list" => Some(
+                b"# comment\r\nhttps://example.com/a.png\r\n\r\nhttps://example.com/b.png\n"
+                    .to_vec(),
+            ),
+            "image/png" => Some(Vec::new()),
+            _ => panic!("read of unoffered MIME type: {mime}"),
+        });
+        assert_eq!(
+            uris,
+            ["https://example.com/a.png", "https://example.com/b.png"]
+        );
+        assert_eq!(
+            uri_list(&uris),
+            b"https://example.com/a.png\r\nhttps://example.com/b.png\r\n"
+        );
+    }
 }
