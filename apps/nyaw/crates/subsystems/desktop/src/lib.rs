@@ -600,6 +600,21 @@ pub fn themed_icon(value: &str) -> Option<Icon> {
     }
 }
 
+/// プロセス `pid` が、文字や項目を送れるウィンドウを持つか。OpenXR のゲームの候補（ランタイムのライブラリを読み込んでいる
+/// プロセス。ほかのオーバーレイも含む）を、ウィンドウを持つものに絞るために使う。表示サーバーへの問い合わせで待機するため、
+/// フレームループで毎フレームは呼び出さない。
+pub fn has_window(pid: u32) -> bool {
+    #[cfg(windows)]
+    return windows::text::main_window(pid).is_some();
+    #[cfg(target_os = "linux")]
+    return linux::text::has_x11_window(pid);
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// アプリ（[`InstalledApp::id`] と同じ ID）を起動する（アプリの起動完了は待たない）。どのスレッドからでも呼び出せる。
 /// Linux では、アプリを nyaw の中のコンポジタへ接続させる（ウィンドウは取得元の一覧に [`SourceKind::Window`] で出る）。
 pub fn launch(id: &str) -> Result<(), Error> {

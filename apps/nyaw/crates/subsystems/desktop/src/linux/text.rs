@@ -322,7 +322,7 @@ fn file_uri(path: &Path) -> String {
 }
 
 /// プロセス `pid` に、X11（Xwayland を含む）のウィンドウがあるか。
-pub(super) fn has_x11_window(pid: u32) -> bool {
+pub(crate) fn has_x11_window(pid: u32) -> bool {
     x11rb::connect(None).is_ok_and(|(conn, screen)| {
         window_of(&conn, conn.setup().roots[screen].root, pid).is_ok_and(|w| w.is_some())
     })

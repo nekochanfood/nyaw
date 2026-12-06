@@ -341,7 +341,7 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
 }
 
 /// プロセス `pid` の、画面に出ている持ち主の無いウィンドウのうち、最も大きいもの。
-pub(super) fn main_window(pid: u32) -> Option<HWND> {
+pub(crate) fn main_window(pid: u32) -> Option<HWND> {
     struct Search {
         pid: u32,
         best: Option<(i64, HWND)>,
