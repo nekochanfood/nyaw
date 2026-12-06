@@ -616,6 +616,94 @@ fn hidden_state_is_inherited_without_losing_the_childs_own_request() {
 }
 
 #[test]
+fn a_nav_bar_cannot_also_be_a_child_and_a_child_cannot_be_a_nav_bar() {
+    let (mut vr, mut ov) = with_child(false);
+    ov.set_parent(&mut vr.backend, 1, None);
+    ov.set_animated(&mut vr.backend, 0, false);
+    ov.set_animated(&mut vr.backend, 1, false);
+    let bar = ov
+        .add_panel(
+            &mut vr.backend,
+            "bar",
+            Pose::IDENTITY,
+            Vec2::new(0.2, 0.05),
+            (200, 50),
+        )
+        .unwrap();
+    ov.set_animated(&mut vr.backend, bar, false);
+    ov.set_nav_bar(&mut vr.backend, bar, 1);
+
+    // 隠れている別のパネルを親に付けようとしても拒否され、持ち主の表示にそのまま従う。
+    ov.set_hidden(&mut vr.backend, 0, true);
+    ov.set_parent(
+        &mut vr.backend,
+        bar,
+        Some(Parent {
+            panel: 0,
+            ..Default::default()
+        }),
+    );
+    assert_eq!(ov.panel(bar).parent, None);
+    assert_eq!(ov.panel(bar).nav_bar_of, Some(1));
+    ov.tick(&mut vr);
+    assert!(!ov.panel(bar).hidden);
+    assert_eq!(ov.panel(bar).opacity, 1.0);
+    let center = ov.panel(bar).pose.position;
+    let aim = Pose::new(
+        Vec3::ZERO,
+        Quat::from_rotation_arc(Vec3::NEG_Z, center.normalize()),
+    );
+    controller(&mut vr, aim, &[]);
+    ov.tick(&mut vr);
+    controller(&mut vr, aim, &[("trigger/value", 1.0)]);
+    let events = ov.tick(&mut vr);
+    assert!(
+        events
+            .iter()
+            .any(|e| e.panel == bar && matches!(e.event, PointerEvent::Down { .. })),
+        "a visible nav bar stays selectable"
+    );
+    controller(&mut vr, aim, &[]);
+    ov.tick(&mut vr);
+
+    // 親の表示・非表示や切り離しは、ナビバーの関係に影響しない。
+    ov.set_hidden(&mut vr.backend, 0, false);
+    ov.tick(&mut vr);
+    assert!(!ov.panel(bar).hidden && ov.panel(bar).opacity == 1.0);
+    ov.set_parent(&mut vr.backend, bar, None);
+    assert_eq!(ov.panel(bar).nav_bar_of, Some(1));
+
+    // 逆順でも同じである。子はナビバーになれず、切り離してからになれる。
+    ov.set_hidden(&mut vr.backend, 0, true);
+    ov.set_parent(
+        &mut vr.backend,
+        1,
+        Some(Parent {
+            panel: 0,
+            ..Default::default()
+        }),
+    );
+    assert!(ov.panel(1).hidden, "the child inherits the hidden parent");
+    let owner = ov
+        .add_panel(
+            &mut vr.backend,
+            "owner",
+            at(0.5, 0.0, -1.0),
+            Vec2::new(0.4, 0.4),
+            (40, 40),
+        )
+        .unwrap();
+    ov.set_nav_bar(&mut vr.backend, 1, owner);
+    assert_eq!(ov.panel(1).nav_bar_of, None);
+    ov.set_parent(&mut vr.backend, 1, None);
+    assert!(!ov.panel(1).hidden);
+    ov.set_nav_bar(&mut vr.backend, 1, owner);
+    assert_eq!(ov.panel(1).nav_bar_of, Some(owner));
+    ov.tick(&mut vr);
+    assert!(!ov.panel(1).hidden);
+}
+
+#[test]
 fn a_dialogs_nav_bar_is_inside_the_dialog() {
     let (mut vr, mut ov) = with_child(false);
     ov.panels[1].parent.as_mut().unwrap().dismiss = true;

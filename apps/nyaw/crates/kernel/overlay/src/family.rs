@@ -16,8 +16,12 @@ const NAV_BAR_LINGER: std::time::Duration = std::time::Duration::from_millis(150
 impl Overlay {
     /// `id` を `parent` の子にする（`None` で独立）。現在位置を保持し以降は親に追従する。取り付けは解除される。
     /// 自分自身・子孫・閉じたパネルは親に指定不可（何もしない）。
+    /// ナビゲーションバーには親を付けない。親と持ち主の両方に追従させると、配置と表示状態の決め方が衝突する（何もしない）。
     pub fn set_parent(&mut self, vr: &mut dyn VrBackend, id: PanelId, parent: Option<Parent>) {
         if self.panels.get(id).is_none_or(|p| p.closed) {
+            return;
+        }
+        if parent.is_some() && self.panels[id].nav_bar_of.is_some() {
             return;
         }
         if let Some(p) = parent

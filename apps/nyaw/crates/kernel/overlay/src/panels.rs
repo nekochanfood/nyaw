@@ -348,9 +348,13 @@ impl Overlay {
 
     /// `id` を `owner` のナビバーにする。以降は毎 tick 持ち主の下端左右中央にバーの上端左右中央を
     /// 合わせて配置する。現在の `size` を頭から 1m 先でのサイズとし、距離に比例して拡大する（ツールチップと同様）。
-    /// 自分自身・クローズ済みパネルは持ち主に指定不可（何もしない）。
+    /// 自分自身・クローズ済みパネル・親を持つパネルは持ち主に指定不可（何もしない）。
+    /// 親と持ち主の両方に追従させると、配置と表示状態の決め方が衝突する。
     pub fn set_nav_bar(&mut self, _vr: &mut dyn VrBackend, id: PanelId, owner: PanelId) {
-        if self.panels.get(id).is_none_or(|p| p.closed)
+        if self
+            .panels
+            .get(id)
+            .is_none_or(|p| p.closed || p.parent.is_some())
             || self.panels.get(owner).is_none_or(|p| p.closed)
             || depends_on(&self.panels, owner, id)
         {
