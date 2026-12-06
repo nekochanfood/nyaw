@@ -25,8 +25,8 @@ impl Managed {
         let Some(frame) = render(&self.window) else {
             return false;
         };
-        *self.view.frame.lock().unwrap() = Some(frame);
         *self.view.popups.lock().unwrap() = render_popups(&self.window, dialogs, ime);
+        *self.view.frame.lock().unwrap() = Some(frame);
         for (_, wake) in &self.subscribers {
             wake();
         }
