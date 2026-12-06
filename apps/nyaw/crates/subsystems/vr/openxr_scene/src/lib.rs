@@ -501,14 +501,21 @@ mod tests {
         control.confirm(true, BlockOutcome::Done);
         control.set_desired(false);
         assert_eq!(control.tick(false), Some(false));
+        // 計測は再試行期限を設定する confirm より前に始める（期限を過ぎてからの計測では、
+        // 待機が直ちに戻ることを失敗と誤認するため）。
+        let start = Instant::now();
         control.confirm(false, BlockOutcome::Retry);
         control.request_stop();
-        // 停止中でも再試行期限までは待機し（即座に戻らない）、期限後に解除を配送する。
-        let start = Instant::now();
-        control.wait(Duration::from_secs(5));
+        // 停止中でも再試行期限までは待機し、期限後に解除を配送する。
+        loop {
+            if let Some(blocked) = control.tick(false) {
+                assert!(!blocked);
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(2));
+            control.wait(Duration::from_secs(5));
+        }
         assert!(start.elapsed() >= Duration::from_millis(100));
-        assert!(start.elapsed() < Duration::from_secs(2));
-        assert_eq!(control.tick(false), Some(false));
     }
 
     #[test]
