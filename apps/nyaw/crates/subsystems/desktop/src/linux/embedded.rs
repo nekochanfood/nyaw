@@ -79,7 +79,7 @@ fn installed(app_id: &str) -> Option<InstalledApp> {
     }
     cache
         .entry(app_id.to_owned())
-        .or_insert_with(|| super::apps::installed_app(app_id))
+        .or_insert_with(|| ::apps::installed_app(app_id))
         .clone()
 }
 
@@ -168,7 +168,7 @@ pub(crate) fn terminate_app(id: &str, force: bool) {
     let mut pids: Vec<u32> = windows.iter().filter_map(|w| w.pid).collect();
     for (desktop_id, members) in compositor::launched() {
         if let Some(app) = installed(&desktop_id)
-            && windows.iter().any(|w| app.owns(&source(w.clone())))
+            && windows.iter().any(|w| source(w.clone()).owned_by(&app))
         {
             pids.extend(members);
         }

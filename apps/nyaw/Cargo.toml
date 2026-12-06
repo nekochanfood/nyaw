@@ -17,6 +17,7 @@ members = [
     "crates/foundation/*",
     "crates/screens/*",
     "crates/dev/*",
+    "crates/subsystems/apps",
     "crates/subsystems/os",
     "crates/subsystems/vr",
     "crates/subsystems/vr/openxr_scene",
@@ -55,6 +56,7 @@ pixels = { path = "crates/foundation/pixels" }
 requests = { path = "crates/requests" }
 lottie = { path = "crates/foundation/lottie" }
 logger = { path = "crates/foundation/logger" }
+apps = { path = "crates/subsystems/apps" }
 os = { path = "crates/subsystems/os" }
 rendering = { path = "crates/subsystems/rendering" }
 keyboard = { path = "crates/subsystems/keyboard" }

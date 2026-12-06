@@ -65,6 +65,11 @@ pub struct Source {
 }
 
 impl Source {
+    /// この取得元が `app` のウィンドウか（判定は [`InstalledApp::owns_window`]）。
+    pub fn owned_by(&self, app: &InstalledApp) -> bool {
+        self.kind == SourceKind::Window && app.owns_window(self.app.as_deref(), &self.name)
+    }
+
     /// 特定の画面・ウィンドウを指す。
     pub fn concrete(&self) -> bool {
         self.target != 0
@@ -126,19 +131,7 @@ impl Source {
     }
 }
 
-/// 実行ファイル名を照合するためのキー（小文字化して拡張子 `.exe` を除去する。"Chrome.exe" → "chrome"）。
-pub fn app_key(exe: &str) -> String {
-    let exe = exe.to_ascii_lowercase();
-    exe.strip_suffix(".exe").map(str::to_owned).unwrap_or(exe)
-}
-
-/// アイコンの画像（RGBA、ストレートアルファ）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Icon {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Arc<[u8]>,
-}
+pub use apps::{Icon, app_key};
 
 /// OS のマウスカーソル。映像には含めず、上位層がポインタの代わりに描画する。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -481,117 +474,50 @@ impl Sources {
     }
 }
 
-/// インストールされているアプリ。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InstalledApp {
-    pub name: String,
-    /// 起動に使うバックエンド固有の ID。
-    pub id: String,
-    /// 実行ファイル名（"chrome.exe" など）。起動中のウィンドウ（[`Source::app`]）と照合する。取得不可であれば `None`。
-    pub exe: Option<String>,
-    pub icon: Option<Icon>,
-}
-
-impl InstalledApp {
-    /// `source` がこのアプリのウィンドウか。実行ファイル名で判定し、判定不可のアプリ（ストアのアプリなど）は
-    /// ウィンドウの名前にアプリの名前を含むかで判定する。Linux では、ウィンドウの app_id が ID（`.desktop` の
-    /// ファイル名）と一致するものも含める。Qt は app_id を `.desktop` のファイル名にするので、`StartupWMClass` と
-    /// 違うことがある（Kate は `StartupWMClass=kate` で、app_id は `org.kde.kate`）。
-    pub fn owns(&self, source: &Source) -> bool {
-        source.kind == SourceKind::Window
-            && match &self.exe {
-                Some(exe) => source.app.as_deref().is_some_and(|a| {
-                    a.eq_ignore_ascii_case(exe) || a.eq_ignore_ascii_case(&self.id)
-                }),
-                None => {
-                    let name = self.name.to_lowercase();
-                    !name.is_empty() && source.name.to_lowercase().contains(&name)
-                }
-            }
-    }
-}
+pub use apps::InstalledApp;
 
 /// アプリの一覧の取得。アイコンを読み込むため時間を要する。フレームループで待機しない。
-pub struct InstalledApps(Receiver<Result<Vec<InstalledApp>, Error>>);
+pub struct InstalledApps(apps::InstalledApps);
 
 impl InstalledApps {
     pub fn refresh() -> Result<Self, Error> {
-        let (tx, rx) = mpsc::sync_channel(1);
-        thread::Builder::new()
-            .name("installed-apps".into())
-            .spawn(move || {
-                #[cfg(windows)]
-                let result = windows::installed_apps();
-                #[cfg(target_os = "linux")]
-                let result = linux::apps::installed_apps();
-                #[cfg(not(any(windows, target_os = "linux")))]
-                let result: Result<Vec<InstalledApp>, Error> = Err(Error(
-                    "listing apps is not available on this platform yet".into(),
-                ));
-                let _ = tx.send(result.map(|mut apps| {
-                    apps.sort_by_key(|a| a.name.to_lowercase());
-                    apps
-                }));
-            })
-            .map_err(|e| Error(e.to_string()))?;
-        Ok(Self(rx))
+        // 一覧を開いた利用者が最初のアプリを押すまでに、コンポジタを起動しておく（Linux）。
+        #[cfg(target_os = "linux")]
+        linux::embedded::warm_up();
+        Ok(Self(
+            apps::InstalledApps::refresh().map_err(|e| Error(e.0))?,
+        ))
     }
 
     pub fn poll(&self) -> Option<Result<Vec<InstalledApp>, Error>> {
-        match self.0.try_recv() {
-            Ok(result) => Some(result),
-            Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Some(Err(Error("installed app worker stopped".into())))
-            }
-        }
+        self.0.poll().map(|r| r.map_err(|e| Error(e.0)))
     }
 }
 
 /// アプリ（[`InstalledApp::id`] と同じ ID）のスタートメニューのアイコン（64px）。シェルに問い合わせて待機するため、
 /// フレームループでは呼び出さない。
 pub fn app_icon(id: &str) -> Option<Icon> {
-    #[cfg(windows)]
-    return windows::app_icon(id);
-    #[cfg(not(windows))]
-    {
-        let _ = id;
-        None
-    }
+    apps::app_icon(id)
 }
 
 /// アプリ（[`InstalledApp::id`] と同じ ID）の名前・実行ファイル名・アイコン。一覧（[`InstalledApps`]）に無いアプリは `None`。
 /// Linux では `.desktop` ファイルから引き、ファイル名に一致しなければ `StartupWMClass` か名前が `id` に一致するものを返す。
 /// シェルへの問い合わせやファイルの読み込みで待機するため、フレームループでは呼び出さない。
 pub fn installed_app(id: &str) -> Option<InstalledApp> {
-    #[cfg(windows)]
-    return windows::installed_app(id);
-    #[cfg(target_os = "linux")]
-    return linux::apps::installed_app(id);
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        let _ = id;
-        None
-    }
+    apps::installed_app(id)
 }
 
 /// `.desktop` の `Icon` と同じ形式の値（画像の絶対パス、またはアイコン名）が指す画像（64px 以内）。Linux 以外では `None`。
 /// ファイルの読み込みで待機するため、フレームループでは呼び出さない。
 pub fn themed_icon(value: &str) -> Option<Icon> {
-    #[cfg(target_os = "linux")]
-    return linux::apps::themed_icon(value);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = value;
-        None
-    }
+    apps::themed_icon(value)
 }
 
 /// アプリ（[`InstalledApp::id`] と同じ ID）を起動する（アプリの起動完了は待たない）。どのスレッドからでも呼び出せる。
 /// Linux では、アプリを nyaw の中のコンポジタへ接続させる（ウィンドウは取得元の一覧に [`SourceKind::Window`] で出る）。
 pub fn launch(id: &str) -> Result<(), Error> {
     #[cfg(windows)]
-    return windows::launch(id);
+    return apps::launch(id).map_err(|e| Error(e.0));
     #[cfg(target_os = "linux")]
     return linux::apps::launch(id);
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -1400,10 +1326,10 @@ mod tests {
             exe: exe.map(Into::into),
             icon: None,
         };
-        assert!(app(Some("spotify.exe")).owns(&window("Song", "Spotify.exe", 1)));
-        assert!(!app(Some("spotify.exe")).owns(&window("Spotify", "chrome.exe", 1)));
-        assert!(app(None).owns(&window("Spotify Premium", "store.exe", 1)));
-        assert!(!app(None).owns(&mock::source("Spotify", SourceKind::Screen)));
+        assert!(window("Song", "Spotify.exe", 1).owned_by(&app(Some("spotify.exe"))));
+        assert!(!window("Spotify", "chrome.exe", 1).owned_by(&app(Some("spotify.exe"))));
+        assert!(window("Spotify Premium", "store.exe", 1).owned_by(&app(None)));
+        assert!(!mock::source("Spotify", SourceKind::Screen).owned_by(&app(None)));
         // Linux の app_id が `.desktop` のファイル名（ID）で、`StartupWMClass` と違うアプリ。
         let kate = InstalledApp {
             name: "Kate".into(),
@@ -1411,9 +1337,9 @@ mod tests {
             exe: Some("kate".into()),
             icon: None,
         };
-        assert!(kate.owns(&window("Untitled", "org.kde.kate", 1)));
-        assert!(kate.owns(&window("Untitled", "kate", 1)));
-        assert!(!kate.owns(&window("Kate", "org.kde.kwrite", 1)));
+        assert!(window("Untitled", "org.kde.kate", 1).owned_by(&kate));
+        assert!(window("Untitled", "kate", 1).owned_by(&kate));
+        assert!(!window("Kate", "org.kde.kwrite", 1).owned_by(&kate));
     }
 
     #[test]
@@ -1579,6 +1505,7 @@ mod tests {
     fn dropping_the_stream_waits_for_the_blocked_worker() {
         struct Blocking {
             gate: Arc<AtomicBool>,
+            entered: Arc<AtomicBool>,
             dropped: Arc<AtomicBool>,
         }
         impl Drop for Blocking {
@@ -1588,6 +1515,7 @@ mod tests {
         }
         impl Session for Blocking {
             fn frame(&mut self) -> Result<Option<Frame>, Error> {
+                self.entered.store(true, Ordering::Release);
                 while !self.gate.load(Ordering::Acquire) {
                     thread::sleep(Duration::from_millis(1));
                 }
@@ -1598,13 +1526,22 @@ mod tests {
             }
         }
         let gate = Arc::new(AtomicBool::new(false));
+        let entered = Arc::new(AtomicBool::new(false));
         let dropped = Arc::new(AtomicBool::new(false));
         let stream = Stream::spawn(DEFAULT_FRAME_RATE, {
             let gate = gate.clone();
+            let entered = entered.clone();
             let dropped = dropped.clone();
-            move |_, _| Ok(Blocking { gate, dropped })
+            move |_, _| {
+                Ok(Blocking {
+                    gate,
+                    entered,
+                    dropped,
+                })
+            }
         })
         .unwrap();
+        until(|| entered.load(Ordering::Acquire));
         let dropping = thread::spawn(move || drop(stream));
         thread::sleep(Duration::from_millis(100));
         assert!(!dropping.is_finished(), "drop must wait for the worker");

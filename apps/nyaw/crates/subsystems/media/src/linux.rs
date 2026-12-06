@@ -325,7 +325,7 @@ impl Backend for Session {
         });
         // DesktopEntry を持たないプレイヤー（Chromium 系など）は、名前で照合する。
         let installed =
-            desktop::installed_app(&desktop_entry).or_else(|| desktop::installed_app(&identity));
+            ::apps::installed_app(&desktop_entry).or_else(|| ::apps::installed_app(&identity));
         // 表示名は、プレイヤーが申告する名前を優先する（.desktop の名前は "Spotify (Launcher)" などの場合がある）。
         let name = Some(identity)
             .filter(|n| !n.is_empty())

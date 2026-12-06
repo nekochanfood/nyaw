@@ -158,7 +158,7 @@ impl Linux {
                 }
                 let content = &mut post.content;
                 if content.app_name.is_empty() {
-                    content.app_name = desktop::installed_app(&content.app_id)
+                    content.app_name = ::apps::installed_app(&content.app_id)
                         .map_or_else(|| content.app_id.clone(), |app| app.name);
                 }
             }
@@ -365,12 +365,12 @@ impl Backend for Linux {
         let content = &self.store.get(raw.id)?.content;
         [&content.app_id, &content.app_name]
             .into_iter()
-            .find_map(|id| desktop::installed_app(id)?.icon)
+            .find_map(|id| ::apps::installed_app(id)?.icon)
             .or_else(|| {
                 content
                     .icons
                     .iter()
-                    .find_map(|icon| desktop::themed_icon(&local_path(icon)?))
+                    .find_map(|icon| ::apps::themed_icon(&local_path(icon)?))
             })
             .or_else(|| content.image.clone())
     }

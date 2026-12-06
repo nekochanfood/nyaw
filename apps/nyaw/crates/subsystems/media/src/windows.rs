@@ -152,7 +152,7 @@ impl Backend for Session {
         let info = AppInfo::GetFromAppUserModelId(&HSTRING::from(id))
             .and_then(|a| a.DisplayInfo())
             .ok();
-        let shell = desktop::installed_app(id);
+        let shell = ::apps::installed_app(id);
         let name = info
             .as_ref()
             .and_then(|d| d.DisplayName().ok())

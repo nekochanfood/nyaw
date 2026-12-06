@@ -3,7 +3,7 @@
 //! 音声・メディア・通知などのワーカーも所有し、起動は [`Subsystems::start_workers`] が行う。上位のパネル管理や設定には依存しない。
 //! 新しい環境への対応は各サブシステム内に閉じ、上位層で環境ごとに分岐しない。
 
-pub use {audio, desktop, input, keyboard, media, notifications, os, rendering, update, vr};
+pub use {apps, audio, desktop, input, keyboard, media, notifications, os, rendering, update, vr};
 
 use std::collections::HashMap;
 

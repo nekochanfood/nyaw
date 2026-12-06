@@ -2,28 +2,28 @@
 
 層: 1 Subsystems
 
-ディスプレイ画面および個別アプリケーションウィンドウの列挙、キャプチャ画像の取得、および OS に対する直接的なタッチ入力の注入を担当する。また、インストール済みアプリの一覧、アプリ ID からの名前・実行ファイル名・アイコンの解決、およびアプリの起動を担当する。Linux では OS キーボード（仮想キーボードから OS の入力先への送信）も担う。
+ディスプレイ画面および個別アプリケーションウィンドウの列挙、キャプチャ画像の取得、および OS に対する直接的なタッチ入力の注入を担当する。アプリの解決は [`apps`](../apps/AGENT.md) が担当し、Linux での起動（nyaw の中のコンポジタへの接続設定とプロセス管理）は本クレートが担当する。Linux では OS キーボード（仮想キーボードから OS の入力先への送信）も担う。
 
-Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer API を使用する。Linux 環境の方式は「Linux の配信と操作」の節で述べる。Linux で扱うウィンドウは、nyaw の中の Wayland コンポジタで起動したアプリのものだけであり（「Linux の nyaw の中のコンポジタ」の節）、デスクトップのアプリの個別のウィンドウは扱わない。アプリの一覧と起動、アプリ ID から情報を引く `installed_app` は、Linux でも実装している。
+Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer API を使用する。Linux 環境の方式は「Linux の配信と操作」の節で述べる。Linux で扱うウィンドウは、nyaw の中の Wayland コンポジタで起動したアプリのものだけであり（「Linux の nyaw の中のコンポジタ」の節）、デスクトップのアプリの個別のウィンドウは扱わない。アプリの一覧と起動、アプリ ID から情報を引く `installed_app` は、Linux でも実装している（解決は `apps`、起動は本クレートの `src/linux/apps.rs`）。
 
 ## ウィンドウとアプリケーション情報の突合
 
 ウィンドウの所属判定や後継ウィンドウの追跡など、OS 固有の知識（実行ファイル名や拡張子 `.exe` の扱い）を本サブシステムに集約する。
 
 - `app_key(exe)`: 実行ファイル名を正規化して小文字かつ拡張子なしの検索キーを生成する。
-- `InstalledApp::owns(&Source)`: 指定されたウィンドウが該当アプリケーションに属しているかを判定する。
+- `Source::owned_by(&InstalledApp)`: 指定されたウィンドウが該当アプリケーションに属しているかを判定する（判定の本体は `apps` の `InstalledApp::owns_window`）。
 - `Source::replacement` / `Source::successor`: キャプチャ対象のウィンドウが閉じられた際、タイトルやプロセス情報から後継ウィンドウを特定する。
 
 ## インストール済みアプリの解決と起動
 
-アプリ ID（Windows は AppUserModelId）からアプリの情報を引く処理と起動は、本サブシステムだけが実装する。`media`（再生中のアプリの情報。Windows は名前と実行ファイル名、Linux は名前とアイコン）と `notifications`（通知のアイコンと、通知を押したときの起動）も本サブシステムの関数を呼ぶ。他の OS に対応する場合は、ここだけを実装すればよい。
+アプリ ID（Windows は AppUserModelId）からアプリの情報を引く処理は [`apps`](../apps/AGENT.md) が実装し、起動は Windows でも `apps`、Linux では本サブシステム（コンポジタへの接続設定が必要なため）が実装する。`media` と `notifications` は解決に `apps` の関数を呼ぶ。
 
 - `InstalledApps::refresh`: スタートメニューのアプリをすべて列挙する（アイコンを読み込むため数秒かかる）。
 - `installed_app(id)` / `app_icon(id)`: 1 つのアプリの情報、またはアイコンだけを引く。
-- Linux の `installed_app`（`src/linux/apps.rs`）: `.desktop` ファイルを `os::data_search_dirs` の優先順に探す。`<id>.desktop` が無ければ、ファイル名、`StartupWMClass`、名前の順に、大文字と小文字を区別せずに照合する。メディアプレイヤーが申告する名前は、ファイル名と一致するとは限らないためである（`spotify-launcher` で導入した Spotify のファイル名は `spotify-launcher.desktop` である）。ID は他のプロセスが申告する値であるため、`/` を含むものは受け付けない。アイコンは、`Icon` が絶対パスならそのファイルを、名前なら hicolor テーマと pixmaps の PNG を読む。利用者が選んだアイコンテーマと SVG は読まない。`exe` は設定しない。
+- Linux の `installed_app`（`apps` クレートの `src/linux.rs`）: `.desktop` ファイルを `os::data_search_dirs` の優先順に探す。`<id>.desktop` が無ければ、ファイル名、`StartupWMClass`、名前の順に、大文字と小文字を区別せずに照合する。メディアプレイヤーが申告する名前は、ファイル名と一致するとは限らないためである（`spotify-launcher` で導入した Spotify のファイル名は `spotify-launcher.desktop` である）。ID は他のプロセスが申告する値であるため、`/` を含むものは受け付けない。アイコンは、`Icon` が絶対パスならそのファイルを、名前なら hicolor テーマと pixmaps の PNG を読む。利用者が選んだアイコンテーマと SVG は読まない。`exe` は設定しない。
 - `apps_running_outside(apps)`: 渡したアプリのうち、nyaw の外（デスクトップ）ですでに動いているものの ID。Linux では、ブラウザーや Kate のようにすでに動いているプロセスに新しいウィンドウを開かせるアプリは、nyaw から起動してもデスクトップ側に開く。`/proc` のプロセスのうち、表示サーバーにつながっていて（`WAYLAND_DISPLAY` か `DISPLAY` がある）、nyaw の中のコンポジタのものでないものを数え、`Exec` の最初の語（`env` などの前置きは除く）、`StartupWMClass`、ID の最後の語の名前と照合する。他の OS では空。
 - `launch(id)`: アプリを起動する。シェルの API は STA を前提とするものがあるため、Windows では STA の専用スレッドで `ShellExecuteExW` を呼ぶ。呼び出し元のスレッド（通知のワーカーは MTA）の COM の初期化状態には依存しない。失敗は呼び出し側に返し、OS のエラーダイアログは出さない（VR から見えないため）。
-- Linux の一覧と起動（`src/linux/apps.rs`）: 一覧には、メニューに表示し（`NoDisplay`・`Hidden` でない）、端末の中で動かない（`Terminal=true` でない）アプリケーションの `.desktop` を載せる。`exe` には `StartupWMClass`（無ければファイル名）を入れ、ウィンドウの app_id（`Source::app`）と照合する。起動は `Exec` を引数に分け（引用符を外し、`%f` などのフィールドコードは何も渡さない）、nyaw の中のコンポジタへ接続させる環境変数（表示先、ツールキットの選択、IME。コンポジタが決める `Handle::configure_app`）を付けて実行する。
+- Linux の一覧（`apps` クレート）と起動（`src/linux/apps.rs`）: 一覧には、メニューに表示し（`NoDisplay`・`Hidden` でない）、端末の中で動かない（`Terminal=true` でない）アプリケーションの `.desktop` を載せる。`exe` には `StartupWMClass`（無ければファイル名）を入れ、ウィンドウの app_id（`Source::app`）と照合する。起動は `Exec` を引数に分け（引用符を外し、`%f` などのフィールドコードは何も渡さない）、nyaw の中のコンポジタへ接続させる環境変数（表示先、ツールキットの選択、IME。コンポジタが決める `Handle::configure_app`）を付けて実行する。
 
 ## 画面・ウィンドウのキャプチャと配信
 

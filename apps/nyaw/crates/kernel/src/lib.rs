@@ -11,7 +11,7 @@ mod os_keyboard;
 pub use audio_panels::AudioStatus;
 pub use desktop_panels::DesktopStats;
 pub use subsystems::{self, Subsystems};
-pub use subsystems::{audio, desktop, rendering, vr};
+pub use subsystems::{apps, audio, desktop, rendering, vr};
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
