@@ -683,16 +683,18 @@ impl Connection {
     fn retry_leftover(&mut self, clients: &[ClientInfo]) {
         if self.leftover_unknown {
             self.leftover_unknown = false;
-            if let Some(primary) = clients
-                .iter()
-                .find(|c| c.primary && c.blocked & IO_BLOCK_INPUTS != 0)
-            {
-                self.leftover = Some(primary.id);
+            if let Some(id) = leftover_candidate(clients, self.target, self.owned) {
+                self.leftover = Some(id);
             }
         }
         let Some(id) = self.leftover else {
             return;
         };
+        if mine(self.target, self.owned, id) {
+            // 現行要求でこの接続が設定したビットは残存ではない（解除は所有側の経路で行う）。
+            self.leftover = None;
+            return;
+        }
         let Some(client) = clients.iter().find(|c| c.id == id) else {
             self.leftover = None;
             return;
@@ -766,6 +768,20 @@ impl Connection {
                 .is_some_and(|f| f(root, min, max, key.curve, key.despill) == 0)
         }
     }
+}
+
+/// クライアント `id` の入力ビットをこの接続が現行要求で設定したか（所有しているときだけ真）。
+fn mine(target: Option<u32>, owned: bool, id: u32) -> bool {
+    owned && target == Some(id)
+}
+
+/// 起動時に残っていた可能性がある主アプリ。現行要求でこの接続が設定したビットは含めない
+/// （起動前から立っていたビットは、従来どおり残存解除の対象とする）。
+fn leftover_candidate(clients: &[ClientInfo], target: Option<u32>, owned: bool) -> Option<u32> {
+    let primary = clients
+        .iter()
+        .find(|c| c.primary && c.blocked & IO_BLOCK_INPUTS != 0)?;
+    (!mine(target, owned, primary.id)).then_some(primary.id)
 }
 
 /// 二つの結果のうち、再試行が要る方を優先する。
@@ -938,6 +954,33 @@ mod tests {
         assert_eq!(combine(Retry, Unsupported), Retry);
         assert_eq!(combine(Unsupported, Retry), Retry);
         assert_eq!(combine(Retry, Done), Retry);
+    }
+
+    #[test]
+    fn a_bit_set_by_the_current_request_is_not_a_leftover() {
+        let blocked = |id: u32, name: &str, primary: bool| ClientInfo {
+            blocked: IO_BLOCK_INPUTS,
+            ..client(id, name, primary)
+        };
+        let clients = vec![blocked(11, "VRChat", true), client(22, "nyaw", false)];
+        // 起動前に立っていたビットは、対象が無くても残存として扱う。
+        assert_eq!(leftover_candidate(&clients, None, false), Some(11));
+        // 現行要求でこの接続が設定したビットは残存ではない。
+        assert_eq!(leftover_candidate(&clients, Some(11), true), None);
+        // 対象でも所有していなければ（起動前から立っていた）残存として扱う。
+        assert_eq!(leftover_candidate(&clients, Some(11), false), Some(11));
+        // 別の対象を所有していても、この主アプリのビットは残存として扱う。
+        assert_eq!(leftover_candidate(&clients, Some(22), true), Some(11));
+        // 主アプリでないクライアントのビットや、遮断の無い主アプリは対象にしない。
+        assert_eq!(
+            leftover_candidate(&[blocked(22, "nyaw", false)], None, false),
+            None
+        );
+        assert_eq!(
+            leftover_candidate(&[client(11, "VRChat", true)], None, false),
+            None
+        );
+        assert_eq!(leftover_candidate(&[], None, false), None);
     }
 
     #[test]

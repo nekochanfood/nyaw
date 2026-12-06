@@ -24,6 +24,10 @@ static int recenter_count = 0;
 static _Atomic unsigned int io_masks[3] = {0, 0, 0};
 static _Atomic int gone[3] = {0, 0, 0};
 static _Atomic int fail_update = 0;
+static _Atomic int fail_blocks = 0;
+static _Atomic int failed_updates = 0;
+static _Atomic int update_calls = 0;
+static _Atomic int fail_update_at = -1;
 
 struct pose { float orientation[4]; float position[3]; };
 static struct pose ref_offsets[5];
@@ -33,7 +37,18 @@ static int ref_set_count = 0;
 
 int mnd_root_create(void **out_root) { *out_root = malloc(1); return *out_root ? 0 : -3; }
 void mnd_root_destroy(void **root_ptr) { free(*root_ptr); *root_ptr = 0; }
-int mnd_root_update_client_list(void *root) { (void)root; return atomic_load(&fail_update) ? -4 : 0; }
+int mnd_root_update_client_list(void *root) {
+    (void)root;
+    int call = atomic_fetch_add(&update_calls, 1);
+    if (atomic_load(&fail_update) || call == atomic_load(&fail_update_at)) {
+        atomic_fetch_add(&failed_updates, 1);
+        return -4;
+    }
+    return 0;
+}
+int fake_update_calls(void) { return atomic_load(&update_calls); }
+int fake_failed_updates(void) { return atomic_load(&failed_updates); }
+void fake_fail_update_at(int at) { atomic_store(&fail_update_at, at); }
 int mnd_root_get_number_clients(void *root, unsigned int *out_num) {
     (void)root; int n = 0; for (int i = 0; i < 3; i++) if (!atomic_load(&gone[i])) n++;
     *out_num = (unsigned int)n; return 0;
@@ -72,9 +87,11 @@ int mnd_root_get_client_state(void *root, unsigned int id, unsigned int *out_fla
     *out_flags = flags; return 0;
 }
 int mnd_root_set_client_io_blocks(void *root, unsigned int id, unsigned int mask) {
-    (void)root; int i = client_index(id); if (i < 0) return -2;
+    (void)root; if (atomic_load(&fail_blocks)) return -5;
+    int i = client_index(id); if (i < 0) return -2;
     atomic_store(&io_masks[i], mask); return 0;
 }
+void fake_fail_blocks(int fail) { atomic_store(&fail_blocks, fail); }
 unsigned int fake_io_mask(unsigned int id) {
     int i = client_index(id); return i < 0 ? 0 : atomic_load(&io_masks[i]);
 }
@@ -312,6 +329,39 @@ fn fake_mask(library: &libloading::Library, id: u32) -> u32 {
             .get::<unsafe extern "C" fn(u32) -> u32>(b"fake_io_mask\0")
             .expect("fake io mask");
         symbol(id)
+    }
+}
+
+/// 偽の側の一覧取得の失敗フラグを設定する。
+fn fake_fail_update(library: &libloading::Library, fail: i32) {
+    // SAFETY: 偽のライブラリの検証専用の記号で、形はここで決めたものと一致する。
+    unsafe {
+        let set = library
+            .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
+            .expect("fake fail update");
+        set(fail);
+    }
+}
+
+/// 偽の側の遮断設定の失敗フラグを設定する。
+fn fake_fail_blocks(library: &libloading::Library, fail: i32) {
+    // SAFETY: 偽のライブラリの検証専用の記号で、形はここで決めたものと一致する。
+    unsafe {
+        let set = library
+            .get::<unsafe extern "C" fn(i32)>(b"fake_fail_blocks\0")
+            .expect("fake fail blocks");
+        set(fail);
+    }
+}
+
+/// 偽の側で、通し番号 `at` の一覧取得だけを失敗させる（-1 で解除）。
+fn fake_fail_update_at(library: &libloading::Library, at: i32) {
+    // SAFETY: 偽のライブラリの検証専用の記号で、形はここで決めたものと一致する。
+    unsafe {
+        let set = library
+            .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update_at\0")
+            .expect("fake fail update at");
+        set(at);
     }
 }
 
@@ -692,6 +742,23 @@ fn wait_mask(library: &libloading::Library, id: u32, want: u32) {
     }
 }
 
+/// Linux 用: 失敗した一覧取得が `at_least` 回以上になるまで待つ。
+#[cfg(target_os = "linux")]
+fn wait_failed_updates(library: &libloading::Library, at_least: i32) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        let got = fake_value::<i32>(library, b"fake_failed_updates\0");
+        if got >= at_least {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "failed updates {got} < {at_least}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 /// Linux 用: 背景のスレッド（`openxr_scene::Clients`）を通して、遮断の設定・解除・
 /// 主アプリの入れ替わり・破棄時の解除・起動時の残存の解除を確かめる。
 #[test]
@@ -750,24 +817,66 @@ fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
     wait_mask(&fake, 22, 4);
     std::mem::forget(crashed);
     // 起動時の残存解除が一時的に失敗しても、判別のたびに再試行して解除する。
-    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
-    unsafe {
-        let fail = fake
-            .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
-            .expect("fake fail update");
-        fail(1);
-    }
+    // 失敗フラグを読んだことを偽の側の記録で確認してから復旧させる（固定の待機では、
+    // 監視スレッドが復旧後に始まって再試行なしに解除できてしまい、再試行を確かめられない）。
+    fake_fail_update(&fake, 1);
+    let failed_before = fake_value::<i32>(&fake, b"fake_failed_updates\0");
     let clients = Clients::watch(&[monado::open], true);
-    std::thread::sleep(std::time::Duration::from_millis(700));
-    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
-    unsafe {
-        let fail = fake
-            .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
-            .expect("fake fail update");
-        fail(0);
-    }
+    wait_failed_updates(&fake, failed_before + 1);
+    fake_fail_update(&fake, 0);
     wait_mask(&fake, 22, 0);
     drop(clients);
+}
+
+/// 起動時の残存の発見・再試行の前に現行要求で設定した遮断は、残存として解除されない。
+/// 残存解除の直後の一覧の読み直しが失敗しても、遮断は残ったままである。
+#[test]
+#[ignore = "builds a fake libmonado with a C compiler and exercises every FFI entry point"]
+fn a_live_block_is_not_cleared_as_a_startup_leftover() {
+    use openxr_scene::{BlockOutcome, Primary, PrimaryProbe};
+
+    let library_path = build_fake("liveblock", FAKE);
+    // SAFETY: 偽のライブラリであり、読み込み時の初期化は検証用の記録だけである。
+    let fake = unsafe { libloading::Library::new(&library_path) }.expect("load the fake again");
+    let mut conn = connect_fake(&library_path);
+
+    // 起動時の一覧取得に失敗して対象が未確定のまま、現行要求で遮断を設定する。
+    // 姿勢の遮断（1）は残したまま、入力（4）だけが足される。
+    fake_set_blocks(&fake, 11, 1);
+    fake_fail_update(&fake, 1);
+    conn.clear_leftover_input_block();
+    fake_fail_update(&fake, 0);
+    assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    // 次の判別で残存解除を試みた直後の一覧の読み直しだけを失敗させる。
+    // 設定し直す前に戻るため、残存とみなして解除していれば入力ビットが消える。
+    let calls = fake_value::<i32>(&fake, b"fake_update_calls\0");
+    fake_fail_update_at(&fake, calls + 1);
+    let _ = conn.primary();
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    fake_fail_update_at(&fake, -1);
+    assert_eq!(conn.primary(), Primary::Named("VRChat".into()));
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    assert_eq!(conn.set_primary_input_blocked(false), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 11), 1);
+
+    // 起動時の残存として対象を覚えたあと、外部の解除と現行要求の設定が先に来た場合も同じである。
+    fake_set_blocks(&fake, 11, 1 | 4);
+    fake_fail_blocks(&fake, 1);
+    conn.clear_leftover_input_block();
+    fake_fail_blocks(&fake, 0);
+    fake_set_blocks(&fake, 11, 1);
+    assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    let calls = fake_value::<i32>(&fake, b"fake_update_calls\0");
+    fake_fail_update_at(&fake, calls + 1);
+    let _ = conn.primary();
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    fake_fail_update_at(&fake, -1);
+    assert_eq!(conn.primary(), Primary::Named("VRChat".into()));
+    assert_eq!(fake_mask(&fake, 11), 1 | 4);
+    assert_eq!(conn.set_primary_input_blocked(false), BlockOutcome::Done);
+    assert_eq!(fake_mask(&fake, 11), 1);
 }
 
 /// 遮断の記号が無い libmonado では、遮断の設定も残存の解除も行わない。
