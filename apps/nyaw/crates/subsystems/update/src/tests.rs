@@ -165,7 +165,7 @@ fn incomplete_and_draft_releases_are_dropped() {
 fn the_api_url_comes_from_the_repository() {
     assert_eq!(
         repository_releases("https://github.com/example/app/"),
-        "https://api.github.com/repos/example/app/releases?per_page=30"
+        "https://api.github.com/repos/example/app/releases?per_page=100"
     );
     // 識別情報を指定していないテストのバイナリには、取得元がない。
     assert_eq!(releases_url(), None);
@@ -185,6 +185,147 @@ fn only_a_loopback_server_can_stand_in_for_github() {
     ] {
         assert!(!accepts(url), "{url}");
     }
+}
+
+/// 100 件のプレリリースの後に正式版を返す。2 ページ目の失敗も再現する。
+#[derive(Clone, Copy)]
+enum SecondPage {
+    Stable,
+    Fail,
+    Oversize,
+    Exhausted,
+}
+
+fn paged_feed(second: SecondPage) -> (Feed, std::sync::mpsc::Receiver<String>) {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let first: Vec<_> = (0..100)
+        .map(|i| {
+            fake::release(
+                &format!("v2026.0.2-beta.{i}"),
+                false,
+                Some(100 + i),
+                &[("app-2026.0.2-beta.1-setup.exe", 1, Some("sha256:abc"))],
+                &base,
+            )
+        })
+        .collect();
+    let last = vec![fake::release(
+        "v2026.0.1",
+        false,
+        Some(99),
+        &[("app-2026.0.1-setup.exe", 1, Some("sha256:abc"))],
+        &base,
+    )];
+    let (sent, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for (i, stream) in listener
+            .incoming()
+            .take(if matches!(second, SecondPage::Oversize) {
+                3
+            } else {
+                2
+            })
+            .enumerate()
+        {
+            let mut reader = BufReader::new(stream.unwrap());
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            sent.send(request.split_whitespace().nth(1).unwrap().to_owned())
+                .unwrap();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() <= 2 {
+                    break;
+                }
+            }
+            let (status, headers, body) = if i == 0 {
+                (
+                    "200 OK",
+                    "Link: <https://example.invalid/other>; rel=\"next\"\r\n",
+                    serde_json::to_vec(&first).unwrap(),
+                )
+            } else if i == 1 && matches!(second, SecondPage::Oversize) {
+                ("200 OK", "", vec![b' '; MAX_LIST as usize + 1])
+            } else if matches!(second, SecondPage::Exhausted) {
+                ("403 Forbidden", "Retry-After: 60\r\n", Vec::new())
+            } else if matches!(second, SecondPage::Fail) {
+                ("500 Internal Server Error", "", Vec::new())
+            } else {
+                ("200 OK", "", serde_json::to_vec(&last).unwrap())
+            };
+            let mut stream = reader.into_inner();
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    (
+        Feed {
+            url: format!("{base}/releases?per_page=100"),
+            ..fake::feed(&base)
+        },
+        received,
+    )
+}
+
+#[test]
+fn checks_later_pages_for_stable_releases() {
+    let (feed, requests) = paged_feed(SecondPage::Stable);
+    let releases = check(&feed).unwrap();
+    assert_eq!(releases.len(), 101);
+    assert_eq!(
+        releases
+            .iter()
+            .filter(|r| !r.prerelease)
+            .map(|r| r.build)
+            .collect::<Vec<_>>(),
+        [99]
+    );
+    assert_eq!(requests.recv().unwrap(), "/releases?per_page=100");
+    assert_eq!(requests.recv().unwrap(), "/releases?per_page=100&page=2");
+}
+
+#[test]
+fn a_later_page_failure_does_not_report_an_incomplete_list() {
+    let (feed, requests) = paged_feed(SecondPage::Fail);
+    assert!(check(&feed).is_err());
+    assert_eq!(requests.recv().unwrap(), "/releases?per_page=100");
+    assert_eq!(requests.recv().unwrap(), "/releases?per_page=100&page=2");
+}
+
+#[test]
+fn an_oversized_later_page_resumes_at_the_same_release() {
+    let (feed, requests) = paged_feed(SecondPage::Oversize);
+    let releases = check(&feed).unwrap();
+    assert_eq!(releases.len(), 101);
+    assert_eq!(releases.last().unwrap().build, 99);
+    assert_eq!(
+        requests.into_iter().collect::<Vec<_>>(),
+        [
+            "/releases?per_page=100",
+            "/releases?per_page=100&page=2",
+            "/releases?per_page=25&page=5"
+        ]
+    );
+}
+
+#[test]
+fn rate_limit_on_a_later_page_defers_the_next_check() {
+    let (feed, _requests) = paged_feed(SecondPage::Exhausted);
+    let cooldown = Mutex::new(None);
+    assert!(check_pages(&feed, &cooldown).unwrap_err().contains("403"));
+    assert!(
+        check_pages(&feed, &cooldown)
+            .unwrap_err()
+            .contains("retry in")
+    );
 }
 
 #[test]

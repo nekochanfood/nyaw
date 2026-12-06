@@ -332,13 +332,14 @@ fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
     kernel::config::save_at(&path, "logger", "level", "debug").unwrap();
     kernel::config::save_at(&path, "design", "bold_text", true).unwrap();
     let app = kernel::config::parse(text).unwrap().app;
+    let writer = kernel::config::Writer::start(path.clone()).unwrap();
     cx.update(|cx| {
-        assert!(sync(&app, None, cx), "初回の読み込み");
+        assert!(sync(&app, false, None, cx), "初回の読み込み");
         assert_eq!(get(cx).theme, ThemeMode::Light);
-        assert!(!sync(&app, None, cx), "変更がなければ false");
+        assert!(!sync(&app, false, None, cx), "変更がなければ false");
         set(Preference::Language(Language::JA), cx);
         assert_eq!(get(cx).language, Language::EN, "反映は次の sync");
-        assert!(sync(&app, Some(&path), cx));
+        assert!(sync(&app, true, Some(&writer), cx));
         assert_eq!(get(cx).language, Language::JA);
         set(
             Preference::CustomColor(PersonalColor {
@@ -349,8 +350,9 @@ fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
             cx,
         );
         set(Preference::DashboardDistance(0.8), cx);
-        assert!(sync(&app, Some(&path), cx));
+        assert!(sync(&app, true, Some(&writer), cx));
     });
+    drop(writer);
     let back = saved(&path);
     assert_eq!(back.i18n.language, Some(Language::JA));
     assert_eq!(back.design.color_history.len(), 1);
@@ -369,7 +371,18 @@ fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
 #[gpui::test]
 fn without_a_config_file_the_language_stays_english(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        sync(&toml::Table::new(), None, cx);
+        sync(&toml::Table::new(), false, None, cx);
         assert_eq!(get(cx).language, Language::EN);
+    });
+}
+
+#[gpui::test]
+fn a_config_file_uses_the_os_language_even_without_a_writer(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        sync(&toml::Table::new(), true, None, cx);
+        let expected = os::ui_language()
+            .and_then(|code| Language::from_code(&code))
+            .unwrap_or_default();
+        assert_eq!(get(cx).language, expected);
     });
 }

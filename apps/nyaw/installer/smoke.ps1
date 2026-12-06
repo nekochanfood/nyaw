@@ -23,6 +23,23 @@ function Invoke-Checked([string]$Path, [string[]]$Arguments) {
     if ($process.ExitCode -ne 0) { throw "$Path exited with $($process.ExitCode)" }
 }
 
+# 実行中の起動元を指定する。待機がタイムアウトしても配置に進まないこと。
+Write-Host '== reject update while the previous process is alive'
+$waitLog = Join-Path $work 'wait.log'
+$waiting = Start-Process -FilePath $setup[0].FullName -ArgumentList @(
+    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
+    "/WAITPID=$PID", "/DIR=`"$app`"", "/LOG=`"$waitLog`""
+) -PassThru
+$null = $waiting.Handle
+if (-not $waiting.WaitForExit(120000)) {
+    $waiting.Kill()
+    throw 'Setup did not abort after the wait timed out'
+}
+if ((Test-Path (Join-Path $app 'nyaw.exe')) -or
+    ((Get-Content -Raw $waitLog) -notmatch 'Cannot confirm the previous nyaw process exited')) {
+    throw 'Setup did not reject the live process before installing'
+}
+
 Write-Host '== install'
 Invoke-Checked $setup[0].FullName @(
     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',

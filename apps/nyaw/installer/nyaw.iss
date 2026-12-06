@@ -80,18 +80,27 @@ function WaitForSingleObject(Handle: Integer; Milliseconds: Integer): Integer;
 function CloseHandle(Handle: Integer): Integer;
   external 'CloseHandle@kernel32.dll stdcall';
 
-// アプリの更新（/WAITPID=<pid>）は、起動元アプリの終了を待ってからインストールする（最大 60 秒。超過時はユーザーに終了を要求する）
+// 起動元が設定を保存中のままなら、ファイルを置き換えない。
 function InitializeSetup: Boolean;
 var
-  Process: Integer;
+  Param: String;
+  Pid, Process: Integer;
 begin
-  Process := OpenProcess(SYNCHRONIZE, 0, StrToIntDef(ExpandConstant('{param:WAITPID|0}'), 0));
-  if Process <> 0 then
+  Param := ExpandConstant('{param:WAITPID|}');
+  Result := Param = '';
+  if Result then Exit;
+  Pid := StrToIntDef(Param, 0);
+  if Pid <= 0 then Exit;
+  Process := OpenProcess(SYNCHRONIZE, 0, Pid);
+  if Process = 0 then
+    // 有効な PID が既に終了していれば ERROR_INVALID_PARAMETER。
+    Result := DLLGetLastError = 87
+  else
   begin
-    WaitForSingleObject(Process, 60000);
+    Result := WaitForSingleObject(Process, 60000) = 0;
     CloseHandle(Process);
   end;
-  Result := True;
+  if not Result then Log('Cannot confirm the previous nyaw process exited; aborting update.');
 end;
 
 function Relaunch: Boolean;

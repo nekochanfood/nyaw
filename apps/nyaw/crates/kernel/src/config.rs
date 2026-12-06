@@ -2,7 +2,7 @@
 //! ファイルが無ければ既定値。優先順位（コマンドライン > 環境変数 > ここ）は呼び出し側が決める。
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -260,7 +260,139 @@ pub fn save_at(
         fs::create_dir_all(dir).map_err(Error::Io)?;
     }
     // ponytail: 書き換えでコメントは消える。残したければ toml_edit。
-    fs::write(path, doc.to_string()).map_err(Error::Io)
+    write_atomic(path, |file| file.write_all(doc.to_string().as_bytes())).map_err(Error::Io)
+}
+
+type Edit = (&'static str, &'static str, toml::Value);
+
+fn persist_edit(path: &Path, (table, key, value): Edit) {
+    if let Err(e) = save_at(path, table, key, value) {
+        logger::warn!(
+            "failed to save to config file",
+            table = table,
+            key = key,
+            path = path.display(),
+            error = e
+        );
+    }
+}
+
+/// 設定は受け付けた順に保存し、破棄時に完了を待つ。
+pub struct Writer(Queue);
+
+enum Queue {
+    Worker(
+        Option<std::sync::mpsc::Sender<Edit>>,
+        Option<std::thread::JoinHandle<()>>,
+    ),
+    OnExit(PathBuf, std::sync::Mutex<Vec<Edit>>),
+}
+
+impl Writer {
+    pub fn start(path: PathBuf) -> io::Result<Self> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("config-writer".into())
+            .spawn(move || {
+                for edit in receiver {
+                    persist_edit(&path, edit);
+                }
+            })?;
+        Ok(Self(Queue::Worker(Some(sender), Some(thread))))
+    }
+
+    pub(crate) fn on_exit(path: PathBuf) -> Self {
+        Self(Queue::OnExit(path, Default::default()))
+    }
+
+    pub fn save(&self, table: &'static str, key: &'static str, value: toml::Value) {
+        let edit = (table, key, value);
+        match &self.0 {
+            Queue::Worker(sender, _) => {
+                if sender.as_ref().is_none_or(|s| s.send(edit).is_err()) {
+                    logger::warn!("failed to queue config save", table = table, key = key);
+                }
+            }
+            Queue::OnExit(_, edits) => edits.lock().unwrap().push(edit),
+        }
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        match &mut self.0 {
+            Queue::Worker(sender, thread) => {
+                drop(sender.take());
+                if let Some(thread) = thread.take()
+                    && thread.join().is_err()
+                {
+                    logger::warn!("config writer stopped unexpectedly");
+                }
+            }
+            Queue::OnExit(path, edits) => {
+                for edit in edits.get_mut().unwrap().drain(..) {
+                    persist_edit(path, edit);
+                }
+            }
+        }
+    }
+}
+
+/// 最後の構成要素のリンクをたどる。未作成のリンク先も最後のパスとして返す。
+fn resolve_target(path: &Path) -> io::Result<PathBuf> {
+    let mut target = path.to_path_buf();
+    for depth in 0..=40 {
+        match fs::symlink_metadata(&target) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                if depth == 40 {
+                    break;
+                }
+                let next = fs::read_link(&target)?;
+                target = if next.is_absolute() {
+                    next
+                } else {
+                    target.parent().unwrap_or(Path::new(".")).join(next)
+                };
+            }
+            Ok(_) => return Ok(target),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(target),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("too many config symlinks"))
+}
+
+mod access;
+
+/// 元の設定を残したまま同じファイルシステムに書き、書き込みが完了してから置き換える。
+fn write_atomic(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    // シンボリックリンクを使った設定も、従来どおりリンク先を更新する。
+    let target = resolve_target(path)?;
+    let dir = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    // 既存ファイルの書き込み権限がない場合は、直接の上書きと同様に失敗させる。
+    let original = match fs::OpenOptions::new().write(true).open(&target) {
+        Ok(file) => Some(file),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    if let Some(file) = &original {
+        access::check(file, temp.as_file())?;
+    }
+    write(temp.as_file_mut())?;
+    if let Some(file) = original {
+        temp.as_file()
+            .set_permissions(file.metadata()?.permissions())?;
+    }
+    temp.as_file().sync_all()?;
+    temp.persist(target).map_err(|e| e.error)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -474,5 +606,193 @@ bold_text = true
     #[test]
     fn path_is_config_toml_under_config_dir() {
         assert_eq!(path(), os::config_dir().map(|d| d.join("config.toml")));
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_original_config_and_removes_the_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        let result = write_atomic(&path, |file| {
+            file.write_all(b"partial")?;
+            Err(io::Error::other("disk full"))
+        });
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[ui]\ntooltips = true\n"
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_follows_a_symlink_and_preserves_permissions() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.toml");
+        let link = dir.path().join("config.toml");
+        fs::write(&target, "[ui]\ntooltips = true\n").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).unwrap();
+        symlink(&target, &link).unwrap();
+        save_at(&link, "ui", "tooltips", false).unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+        assert_eq!(
+            parse(&fs::read_to_string(target).unwrap()).unwrap().app["ui"]["tooltips"].as_bool(),
+            Some(false)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_follows_dangling_relative_link_chain() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("other")).unwrap();
+        let link = dir.path().join("config.toml");
+        let middle = dir.path().join("other/middle.toml");
+        let target = dir.path().join("other/target.toml");
+        symlink("other/middle.toml", &link).unwrap();
+        symlink("target.toml", &middle).unwrap();
+        save_at(&link, "ui", "tooltips", true).unwrap();
+        assert!(fs::symlink_metadata(link).unwrap().file_type().is_symlink());
+        assert!(
+            fs::symlink_metadata(middle)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            parse(&fs::read_to_string(target).unwrap()).unwrap().app["ui"]["tooltips"].as_bool(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn fallback_persists_edits_in_order_at_shutdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let writer = Writer::on_exit(path.clone());
+        writer.save("ui", "tooltips", value(true));
+        writer.save("overlay", "block_input", value(true));
+        writer.save("ui", "tooltips", value(false));
+        assert!(!path.exists());
+        drop(writer);
+        let saved = parse(&fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(saved.app["ui"]["tooltips"].as_bool(), Some(false));
+        assert_eq!(saved.overlay.block_input, Some(true));
+    }
+
+    #[test]
+    fn writer_drains_in_order_and_keeps_other_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let writer = Writer::start(path.clone()).unwrap();
+        writer.save("ui", "tooltips", value(true));
+        writer.save("overlay", "block_input", value(false));
+        writer.save("ui", "tooltips", value(false));
+        drop(writer);
+        let saved = parse(&fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(saved.app["ui"]["tooltips"].as_bool(), Some(false));
+        assert_eq!(saved.overlay.block_input, Some(false));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_protected_dacl_is_not_replaced_with_inherited_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        // Preserve the current ACEs but protect the file from inheriting the directory ACL.
+        assert!(
+            std::process::Command::new("icacls")
+                .arg(&path)
+                .arg("/inheritance:d")
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(
+            matches!(save_at(&path, "ui", "tooltips", false), Err(Error::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied)
+        );
+        assert_eq!(fs::read_to_string(path).unwrap(), "[ui]\ntooltips = true\n");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_custom_access_acl_is_not_discarded() {
+        use rustix::fs::{XattrFlags, fsetxattr};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        let file = fs::File::open(&path).unwrap();
+        // Linux POSIX ACL version 2: owner rw, named uid r, group ---, mask r, other ---.
+        let mut acl = 2u32.to_le_bytes().to_vec();
+        for (tag, perm, id) in [
+            (1u16, 6u16, u32::MAX),
+            (2, 4, 42424),
+            (4, 0, u32::MAX),
+            (16, 4, u32::MAX),
+            (32, 0, u32::MAX),
+        ] {
+            acl.extend(tag.to_le_bytes());
+            acl.extend(perm.to_le_bytes());
+            acl.extend(id.to_le_bytes());
+        }
+        match fsetxattr(&file, "system.posix_acl_access", &acl, XattrFlags::empty()) {
+            Ok(()) => {}
+            Err(rustix::io::Errno::NOTSUP) => return,
+            Err(e) => panic!("cannot create ACL fixture: {e}"),
+        }
+        assert!(
+            matches!(save_at(&path, "ui", "tooltips", false), Err(Error::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied)
+        );
+        assert_eq!(fs::read_to_string(path).unwrap(), "[ui]\ntooltips = true\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacement_requires_a_writable_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        if tempfile::NamedTempFile::new_in(dir.path()).is_err() {
+            fs::OpenOptions::new().write(true).open(&path).unwrap();
+            assert!(save_at(&path, "ui", "tooltips", false).is_err());
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                "[ui]\ntooltips = true\n"
+            );
+        }
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_config_is_not_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        // root は読み取り専用のファイルにも書ける。
+        if fs::OpenOptions::new().write(true).open(&path).is_err() {
+            assert!(save_at(&path, "ui", "tooltips", false).is_err());
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                "[ui]\ntooltips = true\n"
+            );
+        }
     }
 }
