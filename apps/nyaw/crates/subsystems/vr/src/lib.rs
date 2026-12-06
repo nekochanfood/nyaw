@@ -272,7 +272,8 @@ pub struct Frame {
     pub hand_devices: Vec<(Hand, Pose)>,
     /// コントローラ以外のトラッカー（腰・足など）。ID はランタイムが決める（OpenVR はシリアル番号）。
     pub trackers: Vec<(String, Pose)>,
-    /// 電池の残量を報告しているデバイス（OpenVR のみ。OpenXR には標準的な手段が存在しない）。
+    /// 電池の残量を報告しているデバイス（OpenVR と、libmonado を持つ OpenXR ランタイムのみ。
+    /// OpenXR の標準 API には手段が存在しない）。
     pub batteries: Vec<Battery>,
     /// ランタイムが終了を求めている（SteamVR の終了、OpenXR セッションの EXITING など）。
     pub quit: bool,
@@ -305,6 +306,45 @@ pub struct Battery {
     /// 残量（0〜1）。
     pub level: f32,
     pub charging: bool,
+}
+
+/// ランタイムが認識しているデバイス。姿勢は持たない（名前と分類だけの覧）。姿勢が要るものは
+/// [`Frame::trackers`] などから取る。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceInfo {
+    /// ランタイムが知らせる名前。
+    pub name: String,
+    /// この名前の分類。役目のはっきりしないデバイスは [`Device::Tracker`]（名前を ID とする）。
+    pub device: Device,
+}
+
+/// 位置の基準の種類（OpenXR の [`xr::ReferenceSpaceType`] と同じ並び）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReferenceSpace {
+    View,
+    Local,
+    LocalFloor,
+    Stage,
+    Unbounded,
+}
+
+/// トラッキング原点（補正を掛けられる追跡の基準）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackingOrigin {
+    pub name: String,
+    /// 現在の補正。読めなければ `None`。
+    pub offset: Option<Pose>,
+}
+
+/// パススルー（主アプリの背景）へのクロマキー。HSV はどれも 0〜1 で、色相は 1 で一周する。
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ChromaKey {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    /// 透明度への落とし方の強さ。0 で無効。
+    pub curve: f32,
+    /// こぼれ色の除去の強さ（0〜1）。
+    pub despill: f32,
 }
 
 /// 視野: 頭の正面から左・右・上・下の端までの角度（ラジアン。どれも正）。[`VrBackend::fov`] は両目に映る範囲を返す。
@@ -500,6 +540,48 @@ pub trait VrBackend {
     fn scene_apps(&mut self) -> Vec<u32> {
         Vec::new()
     }
+    /// ランタイムが認識しているデバイスの一覧（名前と分類）。OpenXR の標準 API には無く、
+    /// libmonado を持つランタイム（Monado 系）だけが返す。姿勢は含まない。知る手段が無ければ空。
+    fn devices(&mut self) -> Vec<DeviceInfo> {
+        Vec::new()
+    }
+    /// ローカル空間の位置の基準を、いまの向きで取り直す（リセンター）。成功したら `true`。
+    /// 未対応のランタイムでは `false`。
+    fn recenter(&mut self) -> bool {
+        false
+    }
+    /// 位置の基準 `space` の現在の補正。未対応であれば `None`。
+    fn reference_space_offset(&mut self, _space: ReferenceSpace) -> Option<Pose> {
+        None
+    }
+    /// 位置の基準 `space` に補正を掛ける。成功したら `true`。
+    fn set_reference_space_offset(&mut self, _space: ReferenceSpace, _offset: Pose) -> bool {
+        false
+    }
+    /// トラッキング原点の一覧（名前と現在の補正）。未対応であれば空。
+    fn tracking_origins(&mut self) -> Vec<TrackingOrigin> {
+        Vec::new()
+    }
+    /// トラッキング原点 `index`（[`tracking_origins`](Self::tracking_origins) の位置）に補正を掛ける。
+    /// 成功したら `true`。
+    fn set_tracking_origin_offset(&mut self, _index: u32, _offset: Pose) -> bool {
+        false
+    }
+    /// プロセス `pid`（[`scene_apps`](Self::scene_apps) の候補）を主アプリにする。成功したら `true`。
+    /// ランタイムが主アプリを切り替えられるときだけ効く（Monado 系。プロセスとクライアントの
+    /// 対応づけは名前で行うため、名前がちょうど 1 つに一致するときに限る）。
+    fn set_primary_app(&mut self, _pid: u32) -> bool {
+        false
+    }
+    /// プロセス `pid` のクライアントをフォーカスする。成功したら `true`。対応づけの条件は
+    /// [`set_primary_app`](Self::set_primary_app) と同じ。
+    fn set_focused_app(&mut self, _pid: u32) -> bool {
+        false
+    }
+    /// 主アプリのパススルーにクロマキーを掛ける。成功したら `true`。未対応であれば `false`。
+    fn set_chroma_key(&mut self, _key: ChromaKey) -> bool {
+        false
+    }
     /// 両目に映る範囲（両目の視野の重なり）。ランタイムが提供しなければ `None`（呼び出し側は [`Fov::NARROW`] を想定する）。
     fn fov(&self) -> Option<Fov> {
         None
@@ -594,6 +676,33 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     }
     fn scene_apps(&mut self) -> Vec<u32> {
         (**self).scene_apps()
+    }
+    fn devices(&mut self) -> Vec<DeviceInfo> {
+        (**self).devices()
+    }
+    fn recenter(&mut self) -> bool {
+        (**self).recenter()
+    }
+    fn reference_space_offset(&mut self, space: ReferenceSpace) -> Option<Pose> {
+        (**self).reference_space_offset(space)
+    }
+    fn set_reference_space_offset(&mut self, space: ReferenceSpace, offset: Pose) -> bool {
+        (**self).set_reference_space_offset(space, offset)
+    }
+    fn tracking_origins(&mut self) -> Vec<TrackingOrigin> {
+        (**self).tracking_origins()
+    }
+    fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool {
+        (**self).set_tracking_origin_offset(index, offset)
+    }
+    fn set_primary_app(&mut self, pid: u32) -> bool {
+        (**self).set_primary_app(pid)
+    }
+    fn set_focused_app(&mut self, pid: u32) -> bool {
+        (**self).set_focused_app(pid)
+    }
+    fn set_chroma_key(&mut self, key: ChromaKey) -> bool {
+        (**self).set_chroma_key(key)
     }
     fn fov(&self) -> Option<Fov> {
         (**self).fov()
