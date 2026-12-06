@@ -497,7 +497,7 @@ impl OpenXrBackend {
             main_seen: false,
             standalone,
             // ランタイムごとの判別は、ここに並べる（Monado 系は `monado`）。
-            clients: openxr_scene::Clients::watch(&[monado::open]),
+            clients: openxr_scene::Clients::watch(&[monado::open], !standalone),
             monado: monado::connect_loaded(),
             monado_snapshot: (None, Vec::new(), Vec::new()),
             runtime_name,

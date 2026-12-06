@@ -1,6 +1,6 @@
 //! 候補を探し続ける背景のスレッド（Linux）。
 
-use crate::{BlockControl, Opener, Primary, PrimaryProbe, Processes, Shared};
+use crate::{BlockControl, BlockOutcome, Opener, Primary, PrimaryProbe, Processes, Shared};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -11,6 +11,7 @@ const REFRESH: Duration = Duration::from_secs(2);
 pub(crate) fn spawn(
     shared: &Arc<Mutex<Shared>>,
     block: &Arc<BlockControl>,
+    handle_block: bool,
     openers: Vec<Opener>,
 ) -> Option<std::thread::JoinHandle<()>> {
     let shared = Arc::clone(shared);
@@ -32,11 +33,16 @@ pub(crate) fn spawn(
             if probe.is_none() {
                 logger::info!("the runtime has no way to tell the primary app");
             }
-            clear_leftover(&mut probe);
+            // 入力の遮断を扱わないときは、起動時の残存の解除も設定も行わない。
+            if handle_block {
+                clear_leftover(&mut probe);
+            }
             let mut last_primary = Primary::Unknown;
             loop {
                 // 要求の適用を先に行う（プロセス一覧の走査より前に遮断する。設定側が主アプリを調べる）。
-                apply_block(&block, &mut probe, false);
+                if handle_block {
+                    apply_block(&block, &mut probe, false);
+                }
                 if block.stopping() {
                     break;
                 }
@@ -53,7 +59,9 @@ pub(crate) fn spawn(
                 }
                 let changed = primary != last_primary;
                 last_primary = primary;
-                apply_block(&block, &mut probe, changed);
+                if handle_block {
+                    apply_block(&block, &mut probe, changed);
+                }
                 if block.stopping() {
                     break;
                 }
@@ -69,13 +77,17 @@ pub(crate) fn spawn(
     }
 }
 
-/// 遮断の要求があれば、ランタイムへ設定する。
+/// 遮断の要求があれば、ランタイムへ設定し、結果で状態を確定させる（失敗したら次回へ再試行を残す）。
 fn apply_block(block: &BlockControl, probe: &mut Option<Box<dyn PrimaryProbe>>, changed: bool) {
-    if let Some(blocked) = block.tick(changed)
-        && let Some(probe) = probe.as_mut()
-    {
-        logger::info!("setting the primary app input block", blocked = blocked);
-        probe.set_primary_input_blocked(blocked);
+    if let Some(blocked) = block.tick(changed) {
+        let outcome = match probe.as_mut() {
+            Some(probe) => {
+                logger::info!("setting the primary app input block", blocked = blocked);
+                probe.set_primary_input_blocked(blocked)
+            }
+            None => BlockOutcome::Unsupported,
+        };
+        block.confirm(blocked, outcome);
     }
 }
 
@@ -164,8 +176,9 @@ mod tests {
             crate::Primary::Named("Game".into())
         }
 
-        fn set_primary_input_blocked(&mut self, blocked: bool) {
+        fn set_primary_input_blocked(&mut self, blocked: bool) -> BlockOutcome {
             self.applied.lock().unwrap().push(blocked);
+            BlockOutcome::Done
         }
 
         fn primary_input_blocked(&mut self) -> bool {

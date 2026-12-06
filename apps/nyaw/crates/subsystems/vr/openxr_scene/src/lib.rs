@@ -26,17 +26,31 @@ pub enum Primary {
     Named(String),
 }
 
+/// 入力の遮断の設定・解除の結果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockOutcome {
+    /// 設定できた（解除は、設定した遮断だけを戻せた）。
+    Done,
+    /// 一時的な失敗。再試行するまで対象を保持する。
+    Retry,
+    /// その手段が無い。再試行はしない。
+    Unsupported,
+}
+
 /// ランタイム固有の手段で、主アプリの状態を調べる。背景のスレッドで繰り返し呼ばれる。
 pub trait PrimaryProbe: Send {
     fn primary(&mut self) -> Primary;
     /// 主アプリへの入力の遮断を設定・解除する。主アプリが入れ替わったら新しい主アプリへ設定し直す。
-    /// 解除は、自分が設定した遮断だけを戻す。未対応のランタイムは既定の何もしない実装でよい。
-    fn set_primary_input_blocked(&mut self, _blocked: bool) {}
+    /// 解除は、自分が追加した遮断だけを戻す。未対応のランタイムは既定の [`BlockOutcome::Unsupported`] でよい。
+    fn set_primary_input_blocked(&mut self, _blocked: bool) -> BlockOutcome {
+        BlockOutcome::Unsupported
+    }
     /// 主アプリへの入力が現在遮断されているか（起動時の残存の確認用）。分からなければ `false`。
     fn primary_input_blocked(&mut self) -> bool {
         false
     }
-    /// 起動時に残っていた主アプリへの入力遮断を解除する。ほかのソフトが設定したものと区別できない遮断は戻さない。
+    /// 起動時に残っていた主アプリへの入力遮断を解除する。
+    /// 誰が設定したものか区別できないため、ほかのソフトの遮断も解除してしまう（呼び出し側で警告する）。
     fn clear_leftover_input_block(&mut self) {}
 }
 
@@ -58,24 +72,41 @@ pub(crate) struct Shared {
 pub(crate) struct BlockState {
     desired: bool,
     applied: bool,
+    /// 前回の設定が失敗したので、要求のまま再試行する。
+    retry: bool,
     stopping: bool,
 }
 
 impl BlockState {
+    /// 未処理の要求があるか（待機せずに次へ進むかの判定）。
+    fn pending(&self) -> bool {
+        self.stopping || self.retry || self.desired != self.applied
+    }
+
     /// 遮断の付け外しが必要なら `Some(遮断する)` / `Some(解除する)` を返す。
+    /// 適用済みにはせず、結果は [`BlockState::confirm`] で確定させる。
     pub(crate) fn tick(&mut self, primary_changed: bool) -> Option<bool> {
+        if self.retry {
+            self.retry = false;
+            return Some(self.desired);
+        }
         match (self.desired, self.applied) {
-            (true, false) => {
-                self.applied = true;
-                Some(true)
-            }
+            (true, false) => Some(true),
             // 主アプリが入れ替わったら、新しい主アプリへ設定し直す。
             (true, true) if primary_changed => Some(true),
-            (false, true) => {
-                self.applied = false;
-                Some(false)
-            }
+            (false, true) => Some(false),
             _ => None,
+        }
+    }
+
+    /// 設定の結果で状態を確定させる。一時的な失敗は再試行を残し、非対応は確定として扱う。
+    pub(crate) fn confirm(&mut self, blocked: bool, outcome: BlockOutcome) {
+        match outcome {
+            BlockOutcome::Retry => self.retry = true,
+            BlockOutcome::Done | BlockOutcome::Unsupported => {
+                self.retry = false;
+                self.applied = blocked;
+            }
         }
     }
 }
@@ -115,6 +146,12 @@ impl BlockControl {
             .and_then(|mut s| s.tick(primary_changed))
     }
 
+    fn confirm(&self, blocked: bool, outcome: BlockOutcome) {
+        if let Ok(mut state) = self.state.lock() {
+            state.confirm(blocked, outcome);
+        }
+    }
+
     fn stopping(&self) -> bool {
         self.state.lock().is_ok_and(|s| s.stopping)
     }
@@ -129,10 +166,14 @@ impl BlockControl {
         self.wake.notify_all();
     }
 
+    /// 未処理の要求があれば待たずに戻る（通知が待機開始より先に届いても取りこぼさないため）。
     fn wait(&self, timeout: Duration) {
         let Ok(state) = self.state.lock() else {
             return;
         };
+        if state.pending() {
+            return;
+        }
         let _ = self.wake.wait_timeout(state, timeout);
     }
 }
@@ -153,14 +194,15 @@ pub struct Clients {
 impl Clients {
     /// 自分が読み込んだランタイムのライブラリを調べ、候補を探し続ける。ライブラリが見つからなければ、候補は常に空になる。
     /// `openers` は先頭から試し、最初に作れた [`PrimaryProbe`] を使う。
-    pub fn watch(openers: &[Opener]) -> Self {
+    /// `handle_block` が真のときだけ入力の遮断を扱う（主アプリとして起動しているときは対象が自分自身になるため偽にする）。
+    pub fn watch(openers: &[Opener], handle_block: bool) -> Self {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let block = Arc::new(BlockControl::default());
         #[cfg(target_os = "linux")]
-        let thread = watch::spawn(&shared, &block, openers.to_vec());
+        let thread = watch::spawn(&shared, &block, handle_block, openers.to_vec());
         #[cfg(not(target_os = "linux"))]
         let thread = {
-            let _ = openers;
+            let _ = (openers, handle_block);
             None
         };
         Self {
@@ -261,7 +303,7 @@ mod tests {
     #[test]
     fn watching_without_a_runtime_finds_no_candidates() {
         // ランタイムが読み込まれていないため、候補は空のまま終わる（背景スレッドの入口も通る）。
-        let clients = Clients::watch(&[]);
+        let clients = Clients::watch(&[], true);
         assert!(clients.pids().is_empty());
     }
 
@@ -285,12 +327,45 @@ mod tests {
         assert_eq!(state.tick(false), None);
         state.desired = true;
         assert_eq!(state.tick(false), Some(true));
+        // 確定するまでは再試行する。
+        assert_eq!(state.tick(false), Some(true));
+        state.confirm(true, BlockOutcome::Done);
         assert_eq!(state.tick(false), None);
         // 主アプリが入れ替わったら設定し直す。
         assert_eq!(state.tick(true), Some(true));
+        state.confirm(true, BlockOutcome::Done);
         state.desired = false;
         assert_eq!(state.tick(true), Some(false));
+        state.confirm(false, BlockOutcome::Done);
         assert_eq!(state.tick(true), None);
+    }
+
+    #[test]
+    fn block_state_retries_until_the_outcome_is_confirmed() {
+        let mut state = BlockState {
+            desired: true,
+            ..Default::default()
+        };
+        assert_eq!(state.tick(false), Some(true));
+        // 一時的な失敗では、主アプリの変化が無くても次で再試行する。
+        state.confirm(true, BlockOutcome::Retry);
+        assert_eq!(state.tick(false), Some(true));
+        state.confirm(true, BlockOutcome::Done);
+        assert_eq!(state.tick(false), None);
+
+        // 解除の失敗も、成功するまで再試行する。
+        state.desired = false;
+        assert_eq!(state.tick(false), Some(false));
+        state.confirm(false, BlockOutcome::Retry);
+        assert_eq!(state.tick(false), Some(false));
+        state.confirm(false, BlockOutcome::Done);
+        assert_eq!(state.tick(false), None);
+
+        // 非対応は確定として扱い、再試行しない。
+        state.desired = true;
+        assert_eq!(state.tick(false), Some(true));
+        state.confirm(true, BlockOutcome::Unsupported);
+        assert_eq!(state.tick(false), None);
     }
 
     #[test]
@@ -303,15 +378,34 @@ mod tests {
         });
         let start = Instant::now();
         control.wait(Duration::from_secs(5));
-        // 制限時間まで待たず、新しい要求で起きる。
+        // 制限時間まで待たず、新しい要求で起きる（通知が先でも後でも取りこぼさない）。
         assert!(start.elapsed() < Duration::from_secs(2));
         assert_eq!(control.tick(false), Some(true));
         thread.join().unwrap();
     }
 
     #[test]
+    fn block_control_wait_returns_immediately_when_a_request_is_already_pending() {
+        let control = BlockControl::default();
+        // 通知より先に要求が記録されている場合も、待機せずに戻る。
+        control.set_desired(true);
+        let start = Instant::now();
+        control.wait(Duration::from_secs(5));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert_eq!(control.tick(false), Some(true));
+
+        // 停止要求が先に記録されている場合も同様で、そのまま解除を試せる。
+        control.confirm(true, BlockOutcome::Done);
+        control.request_stop();
+        let start = Instant::now();
+        control.wait(Duration::from_secs(5));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert_eq!(control.tick(false), Some(false));
+    }
+
+    #[test]
     fn clients_accepts_block_requests_without_a_runtime() {
-        let clients = Clients::watch(&[]);
+        let clients = Clients::watch(&[], true);
         clients.set_blocked(true);
         clients.set_blocked(false);
         assert!(clients.pids().is_empty());
@@ -322,6 +416,7 @@ mod tests {
         let control = BlockControl::default();
         control.set_desired(true);
         assert_eq!(control.tick(false), Some(true));
+        control.confirm(true, BlockOutcome::Done);
         control.set_desired(true);
         assert_eq!(control.tick(false), None);
         control.request_stop();
