@@ -40,7 +40,7 @@ pub(super) fn focus(pid: u32) -> bool {
     if written.is_err() {
         return false;
     }
-    let ok = run(&path, &format!("nyaw-focus-{n}"));
+    let ok = run(&path, &format!("nyaw-focus-{}-{n}", std::process::id()));
     let _ = std::fs::remove_file(&path);
     ok
 }

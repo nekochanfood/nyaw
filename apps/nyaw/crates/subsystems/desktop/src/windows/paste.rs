@@ -239,28 +239,15 @@ unsafe fn set(contents: &[(u32, Vec<u8>)], excluded: &[(u32, u32)]) -> Result<()
         .iter()
         .map(|(format, value)| (*format, value.to_le_bytes().to_vec()))
         .collect();
-    let mut handles: Vec<(u32, HGLOBAL)> = Vec::new();
+    // 置く前のメモリは RAII で持ち、途中で失敗しても残りをすべて解放する。
+    let mut handles: Vec<(u32, NotPlaced)> = Vec::new();
     for (format, bytes) in contents.iter().chain(&excluded_bytes) {
         // SAFETY: 自分のメモリを確保するだけである。
-        match unsafe { alloc_one(bytes) } {
-            Ok(memory) => handles.push((*format, memory)),
-            Err(error) => {
-                for (_, memory) in handles {
-                    // SAFETY: 自分で確保したメモリである。
-                    let _ = unsafe { GlobalFree(Some(memory)) };
-                }
-                return Err(error);
-            }
-        }
+        let memory = unsafe { alloc_one(bytes) }?;
+        handles.push((*format, NotPlaced(Some(memory))));
     }
     // SAFETY: 開いているクリップボードを空にする。所有権はこのスレッドに移る。
-    if let Err(error) = unsafe { EmptyClipboard() }.map_err(clipboard_error) {
-        for (_, memory) in handles {
-            // SAFETY: 自分で確保したメモリである。
-            let _ = unsafe { GlobalFree(Some(memory)) };
-        }
-        return Err(error);
-    }
+    unsafe { EmptyClipboard() }.map_err(clipboard_error)?;
     for (format, memory) in handles {
         // SAFETY: 開いているクリップボードに置く。
         unsafe { place_one(format, memory) }?;
@@ -290,19 +277,32 @@ unsafe fn alloc_one(bytes: &[u8]) -> Result<HGLOBAL, Error> {
     Ok(memory)
 }
 
+/// クリップボードへ置く前のメモリ。落とすときに解放し、置けたら所有権を手放す。
+struct NotPlaced(Option<HGLOBAL>);
+
+impl Drop for NotPlaced {
+    fn drop(&mut self) {
+        if let Some(memory) = self.0.take() {
+            // SAFETY: 自分で確保し、まだクリップボードへ渡していないメモリである。
+            let _ = unsafe { GlobalFree(Some(memory)) };
+        }
+    }
+}
+
 /// 確保した `memory` をクリップボードに置く。成功したら所有権はシステムに渡り、失敗したら解放する。
 ///
 /// # Safety
 /// 呼び出し側はクリップボードを開いておくこと。
-unsafe fn place_one(format: u32, memory: HGLOBAL) -> Result<(), Error> {
+unsafe fn place_one(format: u32, mut memory: NotPlaced) -> Result<(), Error> {
     // SAFETY: 開いているクリップボードに置く。成功したらメモリの所有権はシステムに移る。
-    match unsafe { SetClipboardData(format, Some(HANDLE(memory.0))) } {
-        Ok(_) => Ok(()),
-        Err(error) => {
-            // SAFETY: 置けなかったメモリは、まだ自分のものである。
-            let _ = unsafe { GlobalFree(Some(memory)) };
-            Err(clipboard_error(error))
+    match unsafe { SetClipboardData(format, Some(HANDLE(memory.0.unwrap().0))) } {
+        Ok(_) => {
+            // 所有権はシステムへ移ったため、落としても解放しない。
+            memory.0 = None;
+            Ok(())
         }
+        // 置けなかったメモリは、まだ自分のものである（落とすときに解放される）。
+        Err(error) => Err(clipboard_error(error)),
     }
 }
 

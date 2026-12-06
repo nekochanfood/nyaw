@@ -2,7 +2,7 @@
 //! ドラッグ中の中身も自分の面の上でしか分からないので、出力を覆う透明な layer-shell の面を、その間だけ出す。
 
 use std::{
-    io::{Read as _, Write as _},
+    io::Read as _,
     os::fd::AsFd,
     sync::atomic::{AtomicUsize, Ordering},
     thread,
@@ -48,20 +48,53 @@ impl Drop for SendSlot {
 }
 
 /// ドラッグの中身を、受け手が読むのを待ちながら書き切る。期限を過ぎたら打ち切る。
-fn write_payload(mut file: std::fs::File, data: &[u8]) {
-    let deadline = Instant::now() + SEND_WAIT;
-    let step = Timespec {
-        tv_sec: 0,
-        tv_nsec: 50_000_000,
-    };
+fn write_payload(file: std::fs::File, data: &[u8]) {
+    write_payload_until(file, data, Instant::now() + SEND_WAIT);
+}
+
+/// `file` を非ブロッキングにして、`deadline` までに書き切る。ブロッキングのままでは、書く量が
+/// パイプの空き容量を超えたところで止まり、期限が効かない。
+fn write_payload_until<W: std::io::Write + AsFd>(mut file: W, data: &[u8], deadline: Instant) {
+    use std::os::fd::AsRawFd as _;
+    // SAFETY: 自分のファイル記述子にフラグを読む・付けるだけである。
+    let flags = unsafe { libc::fcntl(file.as_fd().as_raw_fd(), libc::F_GETFL) };
+    if flags < 0
+        || unsafe {
+            libc::fcntl(
+                file.as_fd().as_raw_fd(),
+                libc::F_SETFL,
+                flags | libc::O_NONBLOCK,
+            )
+        } < 0
+    {
+        return;
+    }
     let mut sent = 0;
-    while sent < data.len() && Instant::now() < deadline {
+    while sent < data.len() {
+        let remain = deadline.saturating_duration_since(Instant::now());
+        if remain.is_zero() {
+            return;
+        }
+        let wait = remain.min(Duration::from_millis(50));
+        let step = Timespec {
+            tv_sec: wait.as_secs() as i64,
+            tv_nsec: wait.subsec_nanos() as i64,
+        };
         if poll(&mut [PollFd::new(&file, PollFlags::OUT)], Some(&step)).unwrap_or(0) == 0 {
             continue;
         }
         match file.write(&data[sent..]) {
-            Ok(0) | Err(_) => return,
+            Ok(0) => continue,
             Ok(written) => sent += written,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                ) =>
+            {
+                continue;
+            }
+            Err(_) => return,
         }
     }
 }
@@ -662,3 +695,44 @@ ignore_events!(
     pointers::ZwlrVirtualPointerManagerV1,
     virtual_pointer::ZwlrVirtualPointerV1,
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_payload_is_written_completely_to_a_reading_receiver() {
+        let (read, write) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC).unwrap();
+        let reader = thread::spawn(move || {
+            let mut got = Vec::new();
+            std::fs::File::from(read).read_to_end(&mut got).unwrap();
+            got
+        });
+        let data: Vec<u8> = (0..=255u8).cycle().take(1 << 20).collect();
+        write_payload_until(
+            std::fs::File::from(write),
+            &data,
+            Instant::now() + Duration::from_secs(5),
+        );
+        assert_eq!(reader.join().unwrap(), data);
+    }
+
+    /// 受け手が読まないパイプへの書き込みは、期限で打ち切られ、滞留しない。
+    #[test]
+    fn a_payload_to_a_receiver_that_never_reads_is_cut_off_at_the_deadline() {
+        let (read, write) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC).unwrap();
+        let data = vec![7u8; 1 << 20];
+        let since = Instant::now();
+        write_payload_until(
+            std::fs::File::from(write),
+            &data,
+            Instant::now() + Duration::from_millis(300),
+        );
+        assert!(
+            since.elapsed() < Duration::from_secs(2),
+            "書き込みが期限を過ぎても戻らない: {:?}",
+            since.elapsed()
+        );
+        drop(read);
+    }
+}

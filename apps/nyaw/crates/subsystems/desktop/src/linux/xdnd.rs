@@ -54,6 +54,10 @@ pub(super) const TEXT: [&str; 5] = [
 const REPLY_WAIT: Duration = Duration::from_secs(3);
 /// 読み取る中身の上限（バイト）。大きすぎる中身は、メモリを圧迫する前に諦める。
 const MAX_DATA: usize = 256 << 20;
+/// 形式の一覧（TARGETS）の上限（バイト）。一覧は利用者の操作なしに調べるため、中身の上限とは別に小さくする。
+const MAX_TARGETS_DATA: usize = 64 << 10;
+/// 形式の一覧の件数の上限と、名前を調べる時間の上限。
+const MAX_TARGETS: usize = 1024;
 const VERSION: u32 = 5;
 
 fn atom(conn: &RustConnection, name: &str) -> Result<u32, Error> {
@@ -158,10 +162,20 @@ fn convert(
     root: Window,
     target: impl FnOnce(&Atoms) -> u32,
 ) -> Result<Option<Vec<u8>>, Error> {
+    convert_within(conn, root, target, MAX_DATA)
+}
+
+/// `limit` バイトを超える中身は読まず、`None` を返す（属性の読み取りが終わらない事態を防ぐ）。
+fn convert_within(
+    conn: &RustConnection,
+    root: Window,
+    target: impl FnOnce(&Atoms) -> u32,
+    limit: usize,
+) -> Result<Option<Vec<u8>>, Error> {
     let atoms = Atoms::new(conn)?.reply()?;
     let requestor = window(conn, root)?;
     // 途中で失敗しても、要求元の窓は必ず破棄する。
-    let result = convert_inner(conn, &atoms, requestor, target);
+    let result = convert_inner(conn, &atoms, requestor, target, limit);
     let _ = conn.destroy_window(requestor);
     let _ = conn.flush();
     result
@@ -172,6 +186,7 @@ fn convert_inner(
     atoms: &Atoms,
     requestor: Window,
     target: impl FnOnce(&Atoms) -> u32,
+    limit: usize,
 ) -> Result<Option<Vec<u8>>, Error> {
     conn.convert_selection(
         requestor,
@@ -201,8 +216,8 @@ fn convert_inner(
                     offset += advance;
                     let more = reply.bytes_after > 0;
                     data.extend(reply.value);
-                    if data.len() > MAX_DATA {
-                        return Err(Error("the dragged contents are too large".into()));
+                    if data.len() > limit {
+                        return Ok(None);
                     }
                     if !more {
                         return Ok(Some(data));
@@ -218,20 +233,24 @@ fn convert_inner(
 
 /// ホストのアプリがドラッグで渡している形式（XdndSelection の TARGETS）。分からなければ空。
 pub(super) fn offered(conn: &RustConnection, root: Window) -> Result<Vec<String>, Error> {
-    let targets: Vec<u32> = convert(conn, root, |atoms| atoms.TARGETS)?
+    // 一覧は見張りスレッドが利用者の中身を読む前に調べるため、大きさ・件数・時間に上限を付ける。
+    let targets: Vec<u32> = convert_within(conn, root, |atoms| atoms.TARGETS, MAX_TARGETS_DATA)?
         .unwrap_or_default()
         .as_chunks::<4>()
         .0
         .iter()
         .map(|bytes| u32::from_le_bytes(*bytes))
         .collect();
-    targets
-        .into_iter()
-        .map(|target| {
-            let name = conn.get_atom_name(target)?.reply()?.name;
-            Ok(String::from_utf8_lossy(&name).into_owned())
-        })
-        .collect()
+    let deadline = Instant::now() + REPLY_WAIT;
+    let mut names = Vec::new();
+    for target in targets.into_iter().take(MAX_TARGETS) {
+        if Instant::now() >= deadline {
+            break;
+        }
+        let name = conn.get_atom_name(target)?.reply()?.name;
+        names.push(String::from_utf8_lossy(&name).into_owned());
+    }
+    Ok(names)
 }
 
 /// ホストのアプリがドラッグで渡している、`mime` 形式の中身。
@@ -316,7 +335,9 @@ impl Drag<'_> {
         }
         self.send(self.atoms.XdndDrop, [0, x11rb::CURRENT_TIME, 0, 0])?;
         // 完了の成功／失敗も見る（失敗したドロップを成功として扱わない）。
-        if self.wait(self.atoms.XdndFinished)?[1] & 1 == 0 {
+        // 成功フラグはバージョン 5 以降の定義であり、バージョン 4 の受け手は付けない。
+        let finished = self.wait(self.atoms.XdndFinished)?;
+        if version >= 5 && finished[1] & 1 == 0 {
             return Err(Error("the drop was not accepted".into()));
         }
         Ok(())
@@ -359,21 +380,9 @@ impl Drag<'_> {
                             &self.types,
                         )?;
                         property
-                    } else if request.target == self.atoms.TIMESTAMP {
-                        // 時刻の要求には、変換した時刻を返す。
-                        let millis = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_millis() as u32)
-                            .unwrap_or(0);
-                        self.conn.change_property32(
-                            PropMode::REPLACE,
-                            request.requestor,
-                            property,
-                            AtomEnum::INTEGER,
-                            &[millis],
-                        )?;
-                        property
                     } else {
+                        // TIMESTAMP など、答えられない要求は拒否する。選択を取得した時点の
+                        // X サーバー時刻を持たないため、別の時刻系の値を返さない。
                         x11rb::NONE
                     };
                     let reply = SelectionNotifyEvent {

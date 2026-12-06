@@ -306,10 +306,29 @@ pub(super) fn uris_of(types: &[String], read: impl Fn(&str) -> Option<Vec<u8>>) 
         let bytes = read(mime).filter(|b| !b.is_empty())?;
         // 名前は取得元（Web ページなど）が決めるので、フォルダの指定を落とす。
         let path = crate::drop_folder()?.join(Path::new(&name).file_name()?);
-        std::fs::write(&path, bytes).ok()?;
-        Some(file_uri(&path))
+        // 既存のエントリ（リンクを含む）は追跡せず、新規に作ったファイルにだけ書く。
+        write_new(&path, &bytes).then(|| file_uri(&path))
     });
     written.map_or(list, |uri| vec![uri])
+}
+
+/// `path` を新規に作って `bytes` を書く。既にあるエントリは上書きも追跡もせず、失敗する。
+fn write_new(path: &Path, bytes: &[u8]) -> bool {
+    use std::io::Write as _;
+    let Ok(mut file) = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    else {
+        return false;
+    };
+    if file.write_all(bytes).is_err() {
+        // 自分で作ったファイルだけを消す。
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return false;
+    }
+    true
 }
 
 fn file_uri(path: &Path) -> String {
@@ -334,10 +353,94 @@ pub(crate) fn has_x11_window(pid: u32) -> bool {
 /// プロセス `pid` が、文字や項目を送れるウィンドウを持つか。X11 のウィンドウに加えて、
 /// sway と Hyprland の Wayland のウィンドウも数える（`type_text` がそちらへも送れるため）。
 /// 数えなければ、候補が複数あるときに、送れない候補（X11 のウィンドウを持つ別のプロセス）を選びかねない。
+/// sway と Hyprland への照会は外部コマンドで最大数秒かかるため、呼び出し元のスレッド（フレームループ）で
+/// 待たず、ワーカーが調べた結果を返す。
 pub(crate) fn has_window(pid: u32) -> bool {
-    has_x11_window(pid)
-        || sway::window_center(pid).is_some()
-        || hyprland::window_center(pid).is_some()
+    has_x11_window(pid) || wayland_window(pid)
+}
+
+/// sway と Hyprland の照会結果を置く場所。問い合わせ中のプロセスも覚え、同じ照会を重ねない。
+#[derive(Default)]
+struct WindowCache {
+    entries: std::collections::HashMap<u32, (bool, Instant)>,
+    pending: std::collections::HashSet<u32>,
+}
+
+/// 照会結果を保つ時間。これを過ぎた結果は、調べ直しを頼みながら前回の結果を返す。
+const WAYLAND_WINDOW_TTL: Duration = Duration::from_secs(5);
+
+impl WindowCache {
+    /// `pid` の結果と、ワーカーへ照会を頼む必要があるか。
+    fn lookup(&mut self, pid: u32, now: Instant) -> (bool, bool) {
+        let cached = self.entries.get(&pid).map(|(window, _)| *window);
+        if self.pending.contains(&pid) {
+            return (cached.unwrap_or(false), false);
+        }
+        match cached {
+            Some(window) if now.duration_since(self.entries[&pid].1) < WAYLAND_WINDOW_TTL => {
+                (window, false)
+            }
+            Some(window) => {
+                self.pending.insert(pid);
+                (window, true)
+            }
+            None => {
+                self.pending.insert(pid);
+                (false, true)
+            }
+        }
+    }
+
+    fn store(&mut self, pid: u32, window: bool, now: Instant) {
+        self.entries.insert(pid, (window, now));
+        self.pending.remove(&pid);
+    }
+
+    fn cancel(&mut self, pid: u32) {
+        self.pending.remove(&pid);
+    }
+}
+
+static WAYLAND_WINDOWS: std::sync::LazyLock<Mutex<WindowCache>> =
+    std::sync::LazyLock::new(|| Mutex::new(WindowCache::default()));
+
+/// sway か Hyprland のウィンドウを持つか。照会はワーカーへ頼み、前回の結果をすぐに返す。
+fn wayland_window(pid: u32) -> bool {
+    let (cached, ask) = WAYLAND_WINDOWS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .lookup(pid, Instant::now());
+    if ask {
+        ask_wayland_window(pid);
+    }
+    cached
+}
+
+/// ワーカーに `pid` の照会を頼む。ワーカーはチャンネルで受け取り、結果を置き場所へ戻す。
+fn ask_wayland_window(pid: u32) {
+    static SENDER: std::sync::OnceLock<std::sync::mpsc::Sender<u32>> = std::sync::OnceLock::new();
+    let sender = SENDER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = thread::Builder::new()
+            .name("game-window-check".into())
+            .spawn(move || {
+                while let Ok(pid) = rx.recv() {
+                    let window = sway::window_center(pid).is_some()
+                        || hyprland::window_center(pid).is_some();
+                    WAYLAND_WINDOWS
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .store(pid, window, Instant::now());
+                }
+            });
+        tx
+    });
+    if sender.send(pid).is_err() {
+        WAYLAND_WINDOWS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancel(pid);
+    }
 }
 
 /// プロセス `pid` のウィンドウへ、`uris` をドロップする。
@@ -596,6 +699,47 @@ mod tests {
         });
         assert_eq!(uris, ["http://example.com/"]);
         assert!(!is_item("text/plain;charset=utf-8"));
+    }
+
+    /// 照会は一度だけ頼み、結果は期限まで使い、期限を過ぎたら前回の結果を返しながら調べ直す。
+    #[test]
+    fn a_wayland_window_check_is_asked_for_once_and_reused_until_it_expires() {
+        let mut cache = WindowCache::default();
+        let start = Instant::now();
+        assert_eq!(cache.lookup(7, start), (false, true));
+        assert_eq!(cache.lookup(7, start), (false, false));
+        cache.store(7, true, start);
+        assert_eq!(
+            cache.lookup(7, start + Duration::from_secs(1)),
+            (true, false)
+        );
+        let expired = start + WAYLAND_WINDOW_TTL + Duration::from_secs(1);
+        assert_eq!(cache.lookup(7, expired), (true, true));
+        assert_eq!(cache.lookup(7, expired), (true, false));
+        cache.store(7, false, expired);
+        assert_eq!(cache.lookup(7, expired), (false, false));
+        assert_eq!(cache.lookup(8, expired), (false, true));
+    }
+
+    /// 既存のエントリ（リンクを含む）は追跡せず、新規ファイルにだけ書く。
+    #[cfg(unix)]
+    #[test]
+    fn write_new_never_follows_an_existing_entry() {
+        let dir = std::env::temp_dir().join(format!("nyaw-write-new-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("target.txt");
+        std::fs::write(&target, b"keep").unwrap();
+        let link = dir.join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(!write_new(&link, b"evil"));
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+        assert!(!write_new(&target, b"evil"));
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+        let fresh = dir.join("fresh.txt");
+        assert!(write_new(&fresh, b"new"));
+        assert_eq!(std::fs::read(&fresh).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

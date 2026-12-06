@@ -158,7 +158,7 @@ impl Previous {
     fn restore(self, clipboard: &mut Clipboard) -> Result<(), arboard::Error> {
         match self {
             Self::Text(text) => clipboard.set().exclude_from_history().text(text),
-            Self::Image(image) => clipboard.set_image(image),
+            Self::Image(image) => clipboard.set().exclude_from_history().image(image),
             Self::Empty => clipboard.clear(),
         }
     }

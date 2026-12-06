@@ -287,6 +287,32 @@ fn registered(name: PCWSTR) -> u16 {
 /// 仮想ファイル 1 件の大きさの上限。超えるものは渡さない（メモリとディスクを圧迫しない）。
 const MAX_FILE: usize = 512 << 20;
 
+/// `used` に無い名前を予約して返す。同じ名前が重なったら番号を付け、番号付きの名前も重なることがあるため、
+/// 未使用の名前が確保できるまで番号を変える。Windows のファイル名は大文字小文字を区別しない。
+fn reserved_name(
+    used: &mut std::collections::HashSet<String>,
+    file_name: OsString,
+    index: usize,
+) -> Option<OsString> {
+    let stem = Path::new(&file_name)
+        .file_stem()?
+        .to_string_lossy()
+        .into_owned();
+    let ext = Path::new(&file_name)
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned());
+    let mut candidate = file_name;
+    let mut number = index;
+    while !used.insert(candidate.to_string_lossy().to_lowercase()) {
+        candidate = match &ext {
+            Some(ext) => format!("{stem} ({number}).{ext}").into(),
+            None => format!("{stem} ({number})").into(),
+        };
+        number += 1;
+    }
+    Some(candidate)
+}
+
 /// ドラッグされた内容のファイル。実ファイルがあればそのパス、仮想ファイルなら一時フォルダへ書き出したパス。
 fn files_of(data: &IDataObject) -> Vec<PathBuf> {
     if let Some(mut medium) = get(data, CF_HDROP.0, -1, TYMED_HGLOBAL.0) {
@@ -351,22 +377,8 @@ fn files_of(data: &IDataObject) -> Vec<PathBuf> {
             let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
             // 名前は取得元（Web ページなど）が決めるので、フォルダの指定を落とす。
             let name = OsString::from_wide(&name[..len]);
-            let mut file_name = Path::new(&name).file_name()?.to_os_string();
-            // 同じ名前が重なったら、番号を付けて上書きしない。
-            if !used.insert(file_name.to_string_lossy().into_owned()) {
-                let stem = Path::new(&file_name)
-                    .file_stem()?
-                    .to_string_lossy()
-                    .into_owned();
-                let ext = Path::new(&file_name)
-                    .extension()
-                    .map(|e| e.to_string_lossy().into_owned());
-                file_name = match &ext {
-                    Some(ext) => format!("{stem} ({i}).{ext}").into(),
-                    None => format!("{stem} ({i})").into(),
-                };
-                used.insert(file_name.to_string_lossy().into_owned());
-            }
+            let file_name = Path::new(&name).file_name()?.to_os_string();
+            let file_name = reserved_name(&mut used, file_name, i)?;
             let path = folder.join(&file_name);
             let size = (descriptor.dwFlags & FD_FILESIZE.0 as u32 != 0).then(|| {
                 (u64::from(descriptor.nFileSizeHigh) << 32 | u64::from(descriptor.nFileSizeLow))
@@ -399,10 +411,19 @@ fn write_out(data: &IDataObject, index: i32, size: Option<usize>, path: &Path) -
     }
 }
 
+/// `path` を新規に作る。既にあるファイル（別名で指すものを含む）は上書きせず、失敗する。
+fn create_new(path: &Path) -> Option<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .ok()
+}
+
 /// ストリームの中身を `path` へ少しずつ書き出す。途中で失敗したら、書きかけを消す。
 fn write_stream(stream: &IStream, path: &Path) -> Option<PathBuf> {
     use std::io::Write as _;
-    let mut file = std::fs::File::create(path).ok()?;
+    let mut file = create_new(path)?;
     let mut buffer = vec![0u8; 64 * 1024];
     let mut total = 0usize;
     loop {
@@ -449,7 +470,15 @@ fn write_hglobal(memory: HGLOBAL, path: &Path, size: Option<usize>) -> Option<Pa
     let bytes = unsafe { std::slice::from_raw_parts(start, len) }.to_vec();
     // SAFETY: ロックを解く。
     let _ = unsafe { GlobalUnlock(memory) };
-    std::fs::write(path, bytes).ok()?;
+    // 中身を確かめてからファイルを作る。既にあるファイルは上書きしない。
+    use std::io::Write as _;
+    let mut file = create_new(path)?;
+    if file.write_all(&bytes).is_err() {
+        // 自分で作ったファイルだけを消す。
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return None;
+    }
     Some(path.to_path_buf())
 }
 
@@ -563,5 +592,33 @@ mod tests {
         assert_eq!(file.file_name().unwrap(), "picture.png");
         assert!(file.starts_with(std::env::temp_dir().join("nyaw-drop")));
         assert_eq!(std::fs::read(file).unwrap(), b"png");
+    }
+
+    /// 同じ名前や番号付きの名前が重なっても、別名を予約する。大文字小文字の違いも同じ名前として扱う。
+    #[test]
+    fn duplicate_names_are_reserved_under_a_numbered_name() {
+        let offered = ["a (2).png", "a.png", "a.png", "A.PNG", "noext", "noext"];
+        let mut used = std::collections::HashSet::new();
+        let names: Vec<String> = offered
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                reserved_name(&mut used, OsString::from(name), i)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "a (2).png",
+                "a.png",
+                "a (3).png",
+                "A (4).PNG",
+                "noext",
+                "noext (5)"
+            ]
+        );
     }
 }
