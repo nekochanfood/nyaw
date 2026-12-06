@@ -922,6 +922,76 @@ mod tests {
         assert_eq!(b.runtime(), Runtime::NoVr);
     }
 
+    /// libmonado 経由の読み取りと操作は、持たないバックエンドでは何もしない、という既定の約束。
+    #[cfg(feature = "novr")]
+    #[test]
+    fn backends_without_monado_support_do_nothing() {
+        let mut b = connect(Some(Runtime::NoVr), true).unwrap();
+        assert!(b.devices().is_empty());
+        assert!(!b.recenter());
+        assert_eq!(b.reference_space_offset(ReferenceSpace::Local), None);
+        assert!(!b.set_reference_space_offset(ReferenceSpace::Local, Pose::IDENTITY));
+        assert!(b.tracking_origins().is_empty());
+        assert!(!b.set_tracking_origin_offset(0, Pose::IDENTITY));
+        assert!(!b.set_primary_app(1));
+        assert!(!b.set_focused_app(1));
+        assert!(!b.set_chroma_key(ChromaKey::default()));
+    }
+
+    /// 模擬ランタイムは libmonado 経由の読み取りと操作を記録し、`Box<dyn VrBackend>` でも同じように委譲する。
+    #[test]
+    fn the_mock_records_the_monado_operations_and_box_forwards_them() {
+        use crate::mock::MockBackend;
+
+        let at = Pose::new(Vec3::new(0.1, 0.2, 0.3), Quat::IDENTITY);
+        let mut mock = MockBackend {
+            devices: vec![DeviceInfo {
+                name: "HMD".into(),
+                device: Device::Hmd,
+            }],
+            tracking_origins: vec![TrackingOrigin {
+                name: "local".into(),
+                offset: Some(at),
+            }],
+            ..MockBackend::default()
+        };
+        assert_eq!(mock.devices().len(), 1);
+        assert!(mock.recenter());
+        assert_eq!(mock.recenter_calls, 1);
+        assert!(mock.set_reference_space_offset(ReferenceSpace::Stage, at));
+        assert_eq!(mock.reference_space_offset(ReferenceSpace::Stage), Some(at));
+        assert_eq!(mock.tracking_origins().len(), 1);
+        assert!(mock.set_tracking_origin_offset(0, at));
+        assert_eq!(mock.tracking_offset, Some((0, at)));
+        assert!(mock.set_primary_app(42));
+        assert_eq!(mock.primary_app, Some(42));
+        assert!(mock.set_focused_app(43));
+        assert_eq!(mock.focused_app, Some(43));
+        let key = ChromaKey {
+            min: [0.3, 0.5, 0.5],
+            max: [0.4, 1.0, 1.0],
+            curve: 1.5,
+            despill: 0.25,
+        };
+        assert!(mock.set_chroma_key(key));
+        assert_eq!(mock.chroma_key, Some(key));
+
+        // `Box<dyn VrBackend>` 越しでも同じメソッドが届く。
+        let mut backend: Box<dyn VrBackend> = Box::new(mock);
+        assert_eq!(backend.devices().len(), 1);
+        assert!(backend.recenter());
+        assert!(backend.set_reference_space_offset(ReferenceSpace::Stage, at));
+        assert_eq!(
+            backend.reference_space_offset(ReferenceSpace::Stage),
+            Some(at)
+        );
+        assert_eq!(backend.tracking_origins().len(), 1);
+        assert!(backend.set_tracking_origin_offset(0, at));
+        assert!(backend.set_primary_app(42));
+        assert!(backend.set_focused_app(43));
+        assert!(backend.set_chroma_key(key));
+    }
+
     #[test]
     fn frame_pose_finds_each_device() {
         let at = |x| Pose::new(Vec3::new(x, 0.0, 0.0), Quat::IDENTITY);

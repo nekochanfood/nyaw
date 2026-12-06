@@ -130,6 +130,19 @@ mod tests {
     }
 
     #[test]
+    fn watching_without_a_runtime_finds_no_candidates() {
+        // ランタイムが読み込まれていないため、候補は空のまま終わる（背景スレッドの入口も通る）。
+        let clients = Clients::watch(&[]);
+        assert!(clients.pids().is_empty());
+    }
+
+    #[test]
+    fn no_runtime_library_is_loaded_in_the_test_binary() {
+        // テストバイナリは libopenxr_* を読み込んでいない（Linux では自分の maps に無い、ほかでは常に None）。
+        assert_eq!(loaded_runtime_library(), None);
+    }
+
+    #[test]
     fn the_process_name_is_cut_at_fifteen_characters() {
         assert!(same_app("Resonite Platform", "resonite platfo"));
         assert!(!same_app("Resonite", "resonite platfo"));
