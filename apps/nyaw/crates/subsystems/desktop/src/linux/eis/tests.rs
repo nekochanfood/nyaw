@@ -20,18 +20,18 @@ type Region = (Option<&'static str>, u32, u32, u32, u32);
 
 /// サーバーが提供する装置。
 #[derive(Clone, Copy)]
-struct Offer {
+pub(in crate::linux) struct Offer {
     name: &'static str,
     capabilities: &'static [DeviceCapability],
     regions: &'static [Region],
 }
 
-const MOUSE: Offer = Offer {
+pub(in crate::linux) const MOUSE: Offer = Offer {
     name: "mouse",
     capabilities: &[Buttons, Scroll],
     regions: &[],
 };
-const LEFT: Offer = Offer {
+pub(in crate::linux) const LEFT: Offer = Offer {
     name: "left",
     capabilities: &[PointerAbsolute, Buttons, Scroll],
     regions: &[(Some("left"), 0, 0, 100, 100)],
@@ -41,13 +41,13 @@ const RIGHT: Offer = Offer {
     capabilities: &[PointerAbsolute],
     regions: &[(Some("right"), 500, 20, 100, 100)],
 };
-const KEYS: Offer = Offer {
+pub(in crate::linux) const KEYS: Offer = Offer {
     name: "keys",
     capabilities: &[Keyboard],
     regions: &[],
 };
 
-struct Server {
+pub(in crate::linux) struct Server {
     context: eis::Context,
     requests: EisRequestConverter,
     devices: Vec<reis::request::Device>,
@@ -78,7 +78,7 @@ fn readable(context: &eis::Context) {
 
 impl Server {
     /// ハンドシェイクの後、クライアントが操作を選んだら `offers` の装置を使える状態で追加する。
-    fn start(socket: UnixStream, offers: &[Offer]) -> Self {
+    pub(in crate::linux) fn start(socket: UnixStream, offers: &[Offer]) -> Self {
         let context = eis::Context::new(socket).unwrap();
         let mut handshaker = EisHandshaker::new(&context, 1);
         let handshake = loop {
@@ -133,7 +133,7 @@ impl Server {
     }
 
     /// 次の入力と、受け取った装置の名前。フレームの区切りは読み飛ばす。
-    fn input(&mut self) -> (String, EisRequest) {
+    pub(in crate::linux) fn input(&mut self) -> (String, EisRequest) {
         loop {
             let request = self.next();
             if matches!(request, EisRequest::Frame(_)) {
@@ -144,7 +144,7 @@ impl Server {
         }
     }
 
-    fn started(&mut self, name: &str) {
+    pub(in crate::linux) fn started(&mut self, name: &str) {
         let (device, request) = self.input();
         assert!(
             matches!(request, EisRequest::DeviceStartEmulating(_)),
@@ -188,7 +188,7 @@ fn wait(eis: &Eis, done: impl Fn(&State) -> bool) {
     }
 }
 
-fn ok(result: Result<(), Error>) {
+pub(in crate::linux) fn ok(result: Result<(), Error>) {
     result.unwrap_or_else(|e| panic!("{}", e.0));
 }
 

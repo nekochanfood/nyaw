@@ -155,7 +155,11 @@ fn save_token(token: Option<&str>) {
 
 impl Portal {
     async fn open() -> Result<Self, Error> {
-        let screencast = Screencast::new().await?;
+        Self::open_on(Screencast::new().await?).await
+    }
+
+    /// `screencast` の接続先のポータルで、セッションを開く。
+    async fn open_on(screencast: Screencast) -> Result<Self, Error> {
         let modes = screencast
             .available_cursor_modes()
             .await
@@ -607,42 +611,4 @@ impl Inject for Notify<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 論理座標は画素に丸めて送る。小数のまま送ると KWin が切り捨て、1 画素手前に置く。
-    #[test]
-    fn positions_are_rounded_to_logical_pixels() {
-        assert_eq!(logical_pixel(0.0, 0.0, (1920, 1080)), (0.0, 0.0));
-        assert_eq!(logical_pixel(1.0, 1.0, (1920, 1080)), (1919.0, 1079.0));
-        assert_eq!(logical_pixel(0.5, 0.5, (101, 101)), (50.0, 50.0));
-        // 範囲の外は端の画素にし、大きさが未取得（0 以下）でも負の画素を作らない。
-        assert_eq!(logical_pixel(2.0, -1.0, (100, 100)), (99.0, 0.0));
-        assert_eq!(logical_pixel(0.7, 0.7, (-5, 0)), (0.0, 0.0));
-    }
-
-    /// ボタンは linux/input-event-codes.h の BTN_LEFT・BTN_RIGHT・BTN_MIDDLE の番号で送る。
-    #[test]
-    fn buttons_use_their_evdev_codes() {
-        assert_eq!(evdev_button(Button::Left), 272);
-        assert_eq!(evdev_button(Button::Right), 273);
-        assert_eq!(evdev_button(Button::Middle), 274);
-    }
-
-    #[test]
-    fn key_states_follow_the_press() {
-        assert!(matches!(key_state(true), KeyState::Pressed));
-        assert!(matches!(key_state(false), KeyState::Released));
-    }
-
-    #[test]
-    fn the_portal_axes_are_positive_down_and_right() {
-        let steps = |v, h| axis_steps(v, h).map(|(_, n)| n);
-        assert_eq!(steps(1, 0), [-1, 0]);
-        assert_eq!(steps(-2, 3), [2, 3]);
-        assert!(matches!(
-            axis_steps(0, 0),
-            [(Axis::Vertical, 0), (Axis::Horizontal, 0)]
-        ));
-    }
-}
+mod tests;
