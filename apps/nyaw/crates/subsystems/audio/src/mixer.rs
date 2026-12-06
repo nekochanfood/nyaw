@@ -19,14 +19,20 @@ const CANCELLED: usize = 256;
 pub(crate) enum Command {
     Listener(Vec3, Quat),
     Speaker(SpeakerId, Speaker),
-    RemoveSpeaker(SpeakerId),
     Play {
         id: VoiceId,
         speaker: SpeakerId,
+        /// 再生開始時に適用するスピーカー設定。設定コマンドが届く前に再生が始まっても、正しい設定で鳴る。
+        config: Option<Speaker>,
         clip: Clip,
         looping: bool,
     },
+}
+
+/// 停止とスピーカーの除去。位置更新とは別に届け、満杯でも落とさない（メインスレッド側で再送する）。
+pub(crate) enum Lifecycle {
     Stop(VoiceId),
+    RemoveSpeaker(SpeakerId),
 }
 
 /// 再生終了（停止含む）した音。音声データの解放はメインスレッドで行い、コールバック内では解放しない。
@@ -48,6 +54,7 @@ struct Voice {
 pub(crate) struct Mixer {
     rate: u32,
     commands: Receiver<Command>,
+    lifecycle: Receiver<Lifecycle>,
     done: Sender<Done>,
     listener: (Vec3, Quat),
     speakers: Vec<(SpeakerId, Speaker)>,
@@ -55,6 +62,8 @@ pub(crate) struct Mixer {
     /// 読み込み完了前にキャンセルされた音。到着時に即終了させる。
     /// ponytail: 再生終了直後の停止も残留する。上限超過時は古いものから破棄。
     cancelled: Vec<VoiceId>,
+    /// 除去済みのスピーカー。遅れて届く再生の設定で登録を復活させない（ID は再利用されないので、古いものから破棄してよい）。
+    removed: Vec<SpeakerId>,
     phonon: Option<Phonon>,
     /// 未使用の HRTF 状態のプール。
     pool: Vec<Binaural>,
@@ -78,17 +87,20 @@ impl Mixer {
         rate: u32,
         steam_audio: bool,
         commands: Receiver<Command>,
+        lifecycle: Receiver<Lifecycle>,
         done: Sender<Done>,
     ) -> Self {
         let (phonon, pool) = load(rate, steam_audio);
         Self {
             rate,
             commands,
+            lifecycle,
             done,
             listener: (Vec3::ZERO, Quat::IDENTITY),
             speakers: Vec::with_capacity(64),
             voices: Vec::with_capacity(MAX_VOICES * 2),
             cancelled: Vec::with_capacity(CANCELLED),
+            removed: Vec::with_capacity(CANCELLED),
             phonon,
             pool,
             pending: vec![0.0; BLOCK * 2],
@@ -162,6 +174,29 @@ impl Mixer {
     }
 
     fn drain_commands(&mut self) {
+        // 停止と除去を先に処理する（読み込み中の音への停止が、再生の到着より前に効く）。
+        while let Ok(cmd) = self.lifecycle.try_recv() {
+            match cmd {
+                Lifecycle::Stop(id) => {
+                    if self.voices.iter().any(|v| v.id == id) {
+                        self.finish_where(|v| v.id == id);
+                    } else {
+                        if self.cancelled.len() == CANCELLED {
+                            self.cancelled.remove(0);
+                        }
+                        self.cancelled.push(id);
+                    }
+                }
+                Lifecycle::RemoveSpeaker(id) => {
+                    self.speakers.retain(|(i, _)| *i != id);
+                    self.finish_where(|v| v.speaker == id);
+                    if self.removed.len() == CANCELLED {
+                        self.removed.remove(0);
+                    }
+                    self.removed.push(id);
+                }
+            }
+        }
         while let Ok(cmd) = self.commands.try_recv() {
             match cmd {
                 Command::Listener(position, rotation) => self.listener = (position, rotation),
@@ -171,13 +206,10 @@ impl Mixer {
                         None => self.speakers.push((id, speaker)),
                     }
                 }
-                Command::RemoveSpeaker(id) => {
-                    self.speakers.retain(|(i, _)| *i != id);
-                    self.finish_where(|v| v.speaker == id);
-                }
                 Command::Play {
                     id,
                     speaker,
+                    config,
                     clip,
                     looping,
                 } => {
@@ -185,6 +217,14 @@ impl Mixer {
                         self.cancelled.swap_remove(i);
                         let _ = self.done.send((id, Some(clip)));
                         continue;
+                    }
+                    if let Some(config) = config
+                        && !self.removed.contains(&speaker)
+                    {
+                        match self.speakers.iter_mut().find(|(i, _)| *i == speaker) {
+                            Some((_, s)) => *s = config,
+                            None => self.speakers.push((speaker, config)),
+                        }
                     }
                     let effects = [self.take_effect(), self.take_effect()];
                     self.voices.push(Voice {
@@ -196,16 +236,6 @@ impl Mixer {
                         effects,
                         ended: false,
                     });
-                }
-                Command::Stop(id) => {
-                    if self.voices.iter().any(|v| v.id == id) {
-                        self.finish_where(|v| v.id == id);
-                    } else {
-                        if self.cancelled.len() == CANCELLED {
-                            self.cancelled.remove(0);
-                        }
-                        self.cancelled.push(id);
-                    }
                 }
             }
         }

@@ -268,6 +268,47 @@ fn sound_is_decoded_off_thread_and_failures_finish() {
     assert!(!e.is_playing(v));
 }
 
+/// キューが満杯でも停止と除去は届く（位置更新に埋もれて鳴り続けない）。
+#[test]
+fn stop_and_removal_survive_a_full_queue() {
+    let mut e = Engine::offline(RATE, false);
+    e.set_speaker(1, speaker(Vec3::NEG_Z));
+    let id = e.play(1, tone(0.1, 0.1, 1, RATE as usize), true);
+    let other = e.play(1, tone(0.1, 0.1, 1, RATE as usize), true);
+    for _ in 0..10_000 {
+        e.set_listener(Vec3::ZERO, Quat::IDENTITY);
+    }
+    e.stop(id);
+    e.remove_speaker(1);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while e.is_playing(other) && std::time::Instant::now() < deadline {
+        energy(&mut e, BLOCK);
+        e.poll();
+        std::thread::yield_now();
+    }
+    assert!(!e.is_playing(id) && !e.is_playing(other));
+}
+
+/// 満杯で設定コマンドが落ちても、再生時に設定が同梱されて適用される（音量0が無視されない）。
+#[test]
+fn speaker_config_reaches_playback_even_when_the_queue_was_full() {
+    let mut e = Engine::offline(RATE, false);
+    for _ in 0..10_000 {
+        e.set_listener(Vec3::ZERO, Quat::IDENTITY);
+    }
+    e.set_speaker(
+        1,
+        Speaker {
+            volume: 0.0,
+            ..speaker(Vec3::NEG_Z)
+        },
+    );
+    energy(&mut e, BLOCK);
+    e.play(1, tone(0.1, 0.1, 1, 100), false);
+    let (l, r) = energy(&mut e, BLOCK * 2);
+    assert_eq!((l, r), (0.0, 0.0), "音量0の設定で鳴る");
+}
+
 /// 大量のデコード依頼でも、ワーカーは固定数で処理され、全て終了として返る。
 #[test]
 fn flooding_decode_requests_all_finish() {
