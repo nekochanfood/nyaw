@@ -333,6 +333,7 @@ fn compositor_keymap(keyboard: SeatKeyboard) -> Result<String, String> {
 // ---- X11 ----
 
 const SHIFT_L: u32 = 0xffe1;
+pub(super) const CONTROL_L: u32 = 0xffe3;
 
 pub(super) struct X11 {
     conn: RustConnection,
@@ -481,37 +482,21 @@ impl X11 {
         Ok(keycode)
     }
 
-    /// `text` を 1 文字ずつ送り、送り終えるまで待つ。キーは `hold` のあいだ押す（0 なら、押してすぐ離す）。
-    pub(super) fn type_held(&mut self, text: &str, hold: Duration) -> io::Result<()> {
-        self.type_chars(text, hold)?;
-        self.sync()
-    }
-
-    fn type_chars(&mut self, text: &str, hold: Duration) -> io::Result<()> {
+    /// 修飾キー `modifier` を押したまま `key`（どちらも keysym）を `hold` のあいだ押して離し、送り終えるまで待つ。配列に
+    /// 無いキーがあれば、何も送らず `false`。
+    pub(super) fn chord(&mut self, modifier: u32, key: u32, hold: Duration) -> io::Result<bool> {
         self.read_mapping().map_err(io::Error::other)?;
-        let shift = self.find(SHIFT_L).map(|(k, _)| k);
-        for c in text.chars() {
-            let sym = keysym(c);
-            let (keycode, shifted) = match self.find(sym) {
-                Some(found) => found,
-                None => (self.assign(sym)?, false),
-            };
-            let shift = shifted.then_some(shift).flatten();
-            if let Some(s) = shift {
-                self.key(s, true)?;
-            }
-            self.key(keycode, true)?;
-            if !hold.is_zero() {
-                // 押したことを先に届ける。
-                self.conn.flush().map_err(io::Error::other)?;
-                std::thread::sleep(hold);
-            }
-            self.key(keycode, false)?;
-            if let Some(s) = shift {
-                self.key(s, false)?;
-            }
-        }
-        Ok(())
+        let (Some((modifier, _)), Some((key, _))) = (self.find(modifier), self.find(key)) else {
+            return Ok(false);
+        };
+        self.key(modifier, true)?;
+        self.key(key, true)?;
+        self.conn.flush().map_err(io::Error::other)?;
+        std::thread::sleep(hold);
+        self.key(key, false)?;
+        self.key(modifier, false)?;
+        self.sync()?;
+        Ok(true)
     }
 
     /// 送り終えるまで待ち、続く操作（次のフレームの判定）が送った後の状態を見るようにする。
@@ -533,7 +518,26 @@ impl X11 {
                     self.key(keycode, down)?;
                 }
             }
-            Output::Text(text) => self.type_chars(&text, Duration::ZERO)?,
+            Output::Text(text) => {
+                self.read_mapping().map_err(io::Error::other)?;
+                let shift = self.find(SHIFT_L).map(|(k, _)| k);
+                for c in text.chars() {
+                    let sym = keysym(c);
+                    let (keycode, shifted) = match self.find(sym) {
+                        Some(found) => found,
+                        None => (self.assign(sym)?, false),
+                    };
+                    let shift = shifted.then_some(shift).flatten();
+                    if let Some(s) = shift {
+                        self.key(s, true)?;
+                    }
+                    self.key(keycode, true)?;
+                    self.key(keycode, false)?;
+                    if let Some(s) = shift {
+                        self.key(s, false)?;
+                    }
+                }
+            }
         }
         self.sync()
     }
@@ -578,11 +582,24 @@ struct WlrState {
     keymap: Option<String>,
 }
 
-/// wlroots 系の仮想キーボードで、フォーカスのある所へ `text` を入力する。
-pub(super) fn type_wayland(text: &str) -> Result<(), String> {
-    Wlr::new()?
-        .send(Output::Text(text.into()))
-        .map_err(|e| e.to_string())
+/// wlroots 系の仮想キーボードで、フォーカスのある所へ `Ctrl+V` を `hold` のあいだ押す。コンポジタの配列に（修飾キー無しで）
+/// 出せる `Ctrl` か `v` が無ければ、何も送らず `false`。
+pub(super) fn ctrl_v_wayland(hold: Duration) -> Result<bool, String> {
+    let mut wlr = Wlr::new()?;
+    let Some(layout) = Layout::parse(&wlr.system) else {
+        return Ok(false);
+    };
+    let (Some((ctrl, 0)), Some((v, 0))) = (layout.find(CONTROL_L), layout.find(u32::from('v')))
+    else {
+        return Ok(false);
+    };
+    let keys = |down| [ctrl, v].map(|code| KeyEvent { code, down });
+    wlr.send(Output::Keys(keys(true).into()))
+        .map_err(|e| e.to_string())?;
+    std::thread::sleep(hold);
+    wlr.send(Output::Keys(keys(false).into()))
+        .map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 struct Wlr {

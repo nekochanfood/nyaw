@@ -332,13 +332,8 @@ fn text_is_typed_into_a_game() {
         let (game, _) = desk.target(backend);
         thread::sleep(Duration::from_secs(1));
         screen.type_into(game.child.id(), "ab語");
-        wait("the typed text", || {
-            let typed: String = game
-                .read()
-                .lines()
-                .filter_map(|l| l.strip_prefix("key "))
-                .collect();
-            typed.contains("ab語").then_some(())
+        wait("the pasted text", || {
+            (pasted(&game).as_deref() == Some("ab語")).then_some(())
         });
     }
 }
@@ -349,14 +344,18 @@ const LINK: &str = "http://example.test/link";
 
 #[track_caller]
 fn typed_link(game: &App) {
-    wait("the typed link", || {
-        let typed: String = game
-            .read()
-            .lines()
-            .filter_map(|l| l.strip_prefix("key "))
-            .collect();
-        typed.contains(LINK).then_some(())
+    wait("the pasted link", || {
+        (pasted(game).as_deref() == Some(LINK)).then_some(())
     });
+}
+
+/// ゲームの入力欄に貼り付けられた、最新の全文。
+fn pasted(game: &App) -> Option<String> {
+    game.read()
+        .lines()
+        .filter_map(|l| l.strip_prefix("text "))
+        .next_back()
+        .map(str::to_owned)
 }
 
 #[test]

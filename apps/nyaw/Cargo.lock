@@ -1500,6 +1500,7 @@ dependencies = [
  "wayland-server",
  "windows 0.61.3",
  "windows-core 0.61.2",
+ "wl-clipboard-rs",
  "x11rb",
  "xkbcommon 0.9.0",
  "zbus 6.6.0",

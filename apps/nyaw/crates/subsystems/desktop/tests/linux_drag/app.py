@@ -43,6 +43,10 @@ else:
         with open(path, "a", encoding="utf-8") as log:
             print(line, file=log)
 
+    # 貼り付けの受け手（ゲームの入力欄）。中身が変わるたびに、全文を記録する。
+    entry = Gtk.Entry()
+    entry.connect("changed", lambda e: put("text " + e.get_text()))
+    window.add(entry)
     window.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
     window.drag_dest_add_uri_targets()
     window.connect("drag-data-received", lambda w, c, x, y, data, i, t: put("got " + " ".join(data.get_uris())))

@@ -204,8 +204,8 @@ mod tests {
         use std::process::{Child, Command, Stdio};
         use std::time::{Duration, Instant};
 
-        /// 送る文字列。空きのキーコードを使わずに済む、配列にある文字だけ。
-        fn typable() -> Vec<(&'static str, String)> {
+        /// 送る文字列。
+        fn strings() -> Vec<(&'static str, String)> {
             let ascii: String = (0x20u8..0x7f).map(char::from).collect();
             vec![
                 ("lowercase", "the quick brown fox".into()),
@@ -219,6 +219,16 @@ mod tests {
                 ),
                 ("repeated characters", "aaaa llll ssss  ".into()),
                 ("single character", "x".into()),
+                (
+                    "japanese",
+                    "日本語の文字を送る。ひらがなカタカナ漢字".into(),
+                ),
+                (
+                    "japanese and ascii",
+                    "abc日本語def https://example.com/あ".into(),
+                ),
+                ("emoji", "🙂👍🏽🇯🇵".into()),
+                ("accents", "café naïve Ünïcödé ñ".into()),
                 ("vrchat chat limit", "0123456789abcdef".repeat(9)),
                 ("newline becomes a space", "line1\nline2\tline3".into()),
             ]
@@ -236,7 +246,10 @@ mod tests {
                     .join(format!("nyaw-live-typing-{}-{tag}", std::process::id()));
                 let _ = std::fs::remove_file(&out);
                 let child = Command::new("xterm")
-                    .args(["-geometry", "60x6", "-e", "sh", "-c"])
+                    .args(["-geometry", "60x6"])
+                    // 貼り付けは、ゲームと同じ Ctrl+V（クリップボード）にする。
+                    .args(["-xrm", "XTerm*VT100.translations: #override Ctrl <Key>V: insert-selection(CLIPBOARD)"])
+                    .args(["-e", "sh", "-c"])
                     .arg(format!(
                         "stty raw -echo; dd bs=1 count={bytes} of='{}' 2>/dev/null",
                         out.display()
@@ -249,8 +262,8 @@ mod tests {
                 let since = Instant::now();
                 while since.elapsed() < Duration::from_secs(5) {
                     if crate::linux::text::has_x11_window(terminal.child.id()) {
-                        // 画面に出てから、入力を受ける状態になるまで少し待つ。
-                        std::thread::sleep(Duration::from_millis(300));
+                        // 画面に出てから、入力を受ける状態になるまで待つ。
+                        std::thread::sleep(Duration::from_millis(800));
                         return Some(terminal);
                     }
                     std::thread::sleep(Duration::from_millis(50));
@@ -288,9 +301,9 @@ mod tests {
 
         #[test]
         #[ignore = "manual: needs a desktop session with Xwayland or X11, and xterm"]
-        fn every_typable_string_arrives_unchanged() {
+        fn every_string_arrives_unchanged() {
             let mut failures = Vec::new();
-            for (index, (name, text)) in typable().into_iter().enumerate() {
+            for (index, (name, text)) in strings().into_iter().enumerate() {
                 let (result, received) = deliver(&text, &index.to_string());
                 let expected = one_line(&text);
                 let ok = result.is_ok() && received == expected.as_bytes();
@@ -309,17 +322,137 @@ mod tests {
             assert!(failures.is_empty(), "{}", failures.join("\n"));
         }
 
-        /// 配列に無い文字を含むときは、その文字で入力をやめ、ほかのキーを送らない（エラーになる）。KDE（Wayland）の制限（#415）。
+        /// KDE の Klipper の、履歴の先頭の項目。Klipper が無ければ `None`。
+        fn history_top() -> Option<String> {
+            let output = Command::new("qdbus6")
+                .args([
+                    "org.kde.klipper",
+                    "/klipper",
+                    "getClipboardHistoryItem",
+                    "0",
+                ])
+                .output()
+                .ok()?;
+            output
+                .status
+                .success()
+                .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+        }
+
+        /// 貼り付けで送っても、クリップボードは元の中身に戻り、履歴にも残らない。
         #[test]
         #[ignore = "manual: needs a desktop session with Xwayland or X11, and xterm"]
-        fn a_character_missing_from_the_layout_stops_the_input_with_an_error() {
-            let (result, received) = deliver("abc日本語", "layout");
-            let received = String::from_utf8_lossy(&received).into_owned();
-            println!("result={result:?} received={received:?}");
-            // 配列に空きがある環境（空きのキーコードを割り当てられる）では、そのまま届く。
-            match result {
-                Ok(()) => assert_eq!(received, "abc日本語"),
-                Err(_) => assert!(received.starts_with("abc")),
+        fn the_clipboard_is_restored_and_not_recorded() {
+            let mut clipboard = arboard::Clipboard::new().unwrap();
+            let mine = format!("clipboard-before-{}", std::process::id());
+            clipboard.set_text(mine.clone()).unwrap();
+            let history = history_top();
+            for (index, text) in ["https://example.com/a?b=c", "日本語の文字"]
+                .iter()
+                .enumerate()
+            {
+                let (result, received) = deliver(text, &format!("clip{index}"));
+                assert!(result.is_ok(), "{result:?}");
+                assert_eq!(received, one_line(text).as_bytes());
+                assert_eq!(clipboard.get_text().unwrap(), mine, "restored after {text}");
+                assert_eq!(history_top(), history, "recorded in the history: {text}");
+            }
+        }
+
+        /// Wayland のクリップボードの中身を、形式ごとに設定する（空なら消す）。
+        fn set_clipboard(contents: &[(&str, &[u8])]) {
+            use wl_clipboard_rs::copy::{
+                ClipboardType, MimeSource, MimeType, Options, Seat, Source, clear,
+            };
+            if contents.is_empty() {
+                clear(ClipboardType::Regular, Seat::All).unwrap();
+                return;
+            }
+            let sources = contents
+                .iter()
+                .map(|(mime, bytes)| MimeSource {
+                    source: Source::Bytes(bytes.to_vec().into_boxed_slice()),
+                    mime_type: MimeType::Specific((*mime).into()),
+                })
+                .collect();
+            Options::new().copy_multi(sources).unwrap();
+        }
+
+        /// Wayland のクリップボードの中身（形式、バイト列）を、形式の順に返す。履歴に残さない指定は除く。
+        fn clipboard() -> Vec<(String, Vec<u8>)> {
+            use std::io::Read;
+            use wl_clipboard_rs::paste::{
+                ClipboardType, MimeType, Seat, get_contents, get_mime_types,
+            };
+            let Ok(mimes) = get_mime_types(ClipboardType::Regular, Seat::Unspecified) else {
+                return Vec::new();
+            };
+            let mut all: Vec<_> = mimes
+                .into_iter()
+                .filter(|m| m != "x-kde-passwordManagerHint")
+                .map(|mime| {
+                    let (mut pipe, _) = get_contents(
+                        ClipboardType::Regular,
+                        Seat::Unspecified,
+                        MimeType::Specific(&mime),
+                    )
+                    .unwrap();
+                    let mut bytes = Vec::new();
+                    pipe.read_to_end(&mut bytes).unwrap();
+                    (mime, bytes)
+                })
+                .collect();
+            all.sort();
+            all
+        }
+
+        /// 貼り付けで送っても、元のクリップボードは、形式ごとに元の中身へ戻る（空、HTML つきの文字、画像）。
+        #[test]
+        #[ignore = "manual: needs a Wayland session with data-control, and xterm"]
+        fn the_clipboard_is_restored_in_every_shape() {
+            let png: Vec<u8> = (0..=255u8).cycle().take(4096).collect();
+            type Shape<'a> = (&'a str, Vec<(&'a str, &'a [u8])>);
+            let shapes: [Shape; 4] = [
+                ("empty", vec![]),
+                (
+                    "text",
+                    vec![("text/plain;charset=utf-8", b"plain".as_slice())],
+                ),
+                (
+                    "text and html",
+                    vec![
+                        ("text/plain;charset=utf-8", b"bold".as_slice()),
+                        ("text/html", b"<b>bold</b>".as_slice()),
+                    ],
+                ),
+                ("image", vec![("image/png", png.as_slice())]),
+            ];
+            for (index, (name, contents)) in shapes.iter().enumerate() {
+                set_clipboard(contents);
+                // 空は、空の文字に戻る（消さない）ので、中身のある形式だけを比べる。
+                let filled = || -> Vec<_> {
+                    clipboard()
+                        .into_iter()
+                        .filter(|(_, b)| !b.is_empty())
+                        .collect()
+                };
+                let before = filled();
+                let (result, received) = deliver("日本語 and ascii", &format!("shape{index}"));
+                assert!(result.is_ok(), "{name}: {result:?}");
+                assert_eq!(received, one_line("日本語 and ascii").as_bytes(), "{name}");
+                // コンポジタと Xwayland が、戻した中身を反映するまで待つ。
+                let since = Instant::now();
+                while filled() != before && since.elapsed() < Duration::from_secs(3) {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                let after = filled();
+                // KDE の Klipper は、クリップボードが空になると、直前の中身を戻す（履歴に残さない指定の中身も）。
+                // 空だった場合は、空のままか、借りた文字が残ることを許す。
+                let klipper = *name == "empty"
+                    && after
+                        .iter()
+                        .all(|(_, b)| b == "日本語 and ascii".as_bytes());
+                assert!(after == before || klipper, "restored: {name}");
             }
         }
     }

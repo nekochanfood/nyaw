@@ -23,18 +23,14 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-use super::keyboard::X11;
+use super::keyboard::{CONTROL_L, X11};
 use crate::{Error, Icon, Selection, Source, SourceKind};
 
 /// 前面化を待つ時間。
 const FOREGROUND_WAIT: Duration = Duration::from_secs(1);
-/// 文字のキーを押している時間。押してすぐ離すと、フレームごとにキーを読むゲーム（VRChat など）は、押されたことに
-/// 気付かない。60ms で、VRChat（Proton）の入力欄に入ることを確かめた。
+/// `Ctrl+V` のキーを押している時間。押してすぐ離すと、フレームごとにキーを読むゲーム（VRChat など）は、押されたことに
+/// 気付かない。60ms で、VRChat（Proton）の入力欄に貼り付くことを確かめた。
 const KEY_HOLD: Duration = Duration::from_millis(60);
-/// 次の文字を入力するまで待つ時間。
-// ponytail: 配列に無い文字は空きのキーコードに割り当てて送り、尽きたら使い回す。アプリが配列を読む前に使い回さない
-// よう間隔を空ける。文字化けするなら延ばす。CapsLock が入っていると、英字の大小が逆になる。
-const CHAR_WAIT: Duration = Duration::from_millis(5);
 
 /// 選択している文字。nyaw の中のコンポジタのウィンドウは、そのウィンドウの選択を読み、ホストの画面は画面の選択を
 /// 読む。押した所が選択の中かは分からず、ホストの選択はアプリが解除しても残ることがある。
@@ -363,11 +359,13 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
         thread::sleep(Duration::from_millis(100));
     }
     let Ok(Some((conn, root, window))) = x11 else {
-        // Wayland のウィンドウは、仮想キーボードで入力する。
+        // Wayland のウィンドウは、仮想キーボードで `Ctrl+V` を送って貼り付ける。
         if !sway {
             return Err(Error("cannot find the game window".into()));
         }
-        return super::keyboard::type_wayland(text).map_err(Error);
+        return super::paste::paste(text, || {
+            super::keyboard::ctrl_v_wayland(KEY_HOLD).map_err(std::io::Error::other)
+        });
     };
     activate(&conn, root, window)?;
     let mut keyboard = KEYBOARD.lock().unwrap();
@@ -388,16 +386,11 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
             .map_err(|e| Error(format!("XTest: {e}")))?;
         thread::sleep(Duration::from_millis(100));
     }
-    for c in text.chars() {
-        if !focused(&conn, root, window)? {
-            return Err(Error("the game window lost the focus".into()));
-        }
-        keyboard
-            .type_held(c.encode_utf8(&mut [0; 4]), KEY_HOLD)
-            .map_err(|e| Error(format!("XTest: {e}")))?;
-        thread::sleep(CHAR_WAIT);
+    // クリップボードを借りて貼り付ける。キーボードの配列に無い文字（日本語など）も送れる。
+    if !focused(&conn, root, window)? {
+        return Err(Error("the game window lost the focus".into()));
     }
-    Ok(())
+    super::paste::paste(text, || keyboard.chord(CONTROL_L, u32::from('v'), KEY_HOLD))
 }
 
 fn atom(conn: &RustConnection, name: &str) -> Result<u32, Error> {
