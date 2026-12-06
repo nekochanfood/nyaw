@@ -681,6 +681,12 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_loaded_so_there_is_nowhere_to_connect() {
+        // テストバイナリは OpenXR ランタイムを読み込んでいないため、接続先が無い。
+        assert!(connect_loaded().is_none());
+    }
+
+    #[test]
     fn reference_spaces_use_the_monado_numbering() {
         assert_eq!(ReferenceSpace::View.code(), 0);
         assert_eq!(ReferenceSpace::Local.code(), 1);
