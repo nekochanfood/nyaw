@@ -86,5 +86,6 @@ OpenVR 環境における操作は、SteamVR Input システム（`openvr/action
   - **位置の基準**: `recenter`（ローカル空間の取り直し）と、基準・トラッキング原点への補正の読み書き（`reference_space_offset`、`set_reference_space_offset`、`tracking_origins`、`set_tracking_origin_offset`）。
   - **主アプリの切り替え**: `set_primary_app` と `set_focused_app`。候補のプロセス名でクライアントを引くため、名前がちょうど 1 つに一致するときだけ効く。
   - **クロマキー**: `set_chroma_key` で、主アプリのパススルーに掛けるパラメータを渡す。
-  - 接続は、主アプリの判別を行う背景スレッド（`Clients`）とは別に 1 つ持つ。読み取りと操作はそちらで行う。入力の遮断（`block_app_input`）はこの一覧には含めず、別件で対応する。
+  - 接続は、主アプリの判別を行う背景スレッド（`Clients`）とは別に 1 つ持つ。読み取りと操作はそちらで行う。
+- **ゲームへの入力の遮断**（`VrBackend::block_app_input`。呼ぶ条件は OpenVR と同じで、`overlay` の暗転中など）: OpenXR では Monado 系のランタイムだけが libmonado（API 1.6 以上）で主アプリの入力（`MND_IO_BLOCK_INPUTS`）を遮断する（[`monado`](monado/AGENT.md)、[`openxr_scene`](openxr_scene/AGENT.md)）。フレームのループからは `Clients::set_blocked` で要求を送るだけにし、IPC で待機する設定は背景のスレッドで行う。遮断は接続を閉じてもサーバー側の主アプリの状態として残るため、終了時には背景のスレッドで解除してから終わり、遮断には 5 分の上限を設け、主アプリが入れ替わったら古い側を解除して新しい側に設定し直す。起動時に残っていた遮断は、入力のビットだけを解除する（誰が設定したか区別できないため、姿勢などの他の種類は残し、警告を出す）。主アプリとして起動しているときは対象が自分自身になるため行わない。姿勢は止めない（止めるとゲームの視点が固まる）。ハンドトラッキングと出力（振動）は、実機でゲーム側の挙動を確認してから決める。
 - **実機検証の範囲**: OpenVR は null ドライバ環境での接続および Vulkan オーバーレイ送信まで、Windows と Linux の両方で検証済み（Linux では SteamVR のコンポジタに nyaw のパネルが合成されることも確認した）。OpenXR は Monado 環境（Windows）でのオーバーレイ表示まで検証済みで、Linux では未検証である。実機コントローラの完全な挙動検証は継続課題である。
