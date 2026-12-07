@@ -486,7 +486,7 @@ fn input_methods_are_used_as_on_the_desktop() {
     thread::sleep(Duration::from_secs(3));
     let source = windows()
         .into_iter()
-        .rfind(|s| app.owns(s) && !known.iter().any(|k| k.same_target(s)))
+        .rfind(|s| s.owned_by(&app) && !known.iter().any(|k| k.same_target(s)))
         .unwrap_or_else(|| panic!("{id} has a window"));
     let stream = Stream::start(source).unwrap();
     next_frame(&stream, &format!("the first frame of {id}"));

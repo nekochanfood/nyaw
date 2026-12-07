@@ -109,6 +109,8 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
             size_limits: size_limits.clone(),
             window,
             standard_width: None,
+            thread: None,
+            finished: None,
         },
         Controller {
             text,

@@ -12,6 +12,15 @@ test.describe("言語の振り分け", () => {
     expect(res.headers().location).toBe("/ja");
   });
 
+  test("Accept-Language の * は明示的に拒否された言語を選ばない", async ({ request }) => {
+    const res = await request.get("/", {
+      headers: { "Accept-Language": "en;q=0, *;q=0.5" },
+      maxRedirects: 0,
+    });
+    expect(res.status()).toBe(308);
+    expect(res.headers().location).toBe("/ja");
+  });
+
   test("cookie の言語を Accept-Language より優先する", async ({ request }) => {
     const res = await request.get("/download", {
       headers: { "Accept-Language": "ja", Cookie: "locale=en" },
@@ -20,11 +29,23 @@ test.describe("言語の振り分け", () => {
     expect(res.headers().location).toBe("/en/download");
   });
 
-  test("末尾にスラッシュがある旧 URL も新しいページへ転送する", async ({ request }) => {
-    const res = await request.get("/ja/features/?ref=x", { maxRedirects: 0 });
-    expect(res.status()).toBe(308);
-    expect(res.headers().location).toBe("/ja/about?ref=x");
-  });
+  for (const [path, location, negotiates] of [
+    ["/ja/features/?ref=x", "/ja/about?ref=x", false],
+    ["/jp/features/?ref=x", "/ja/about?ref=x", false],
+    ["/features?ref=x", "/en/about?ref=x", true],
+  ] as const) {
+    test(`旧 URL ${path} は新しいページへ直接転送する`, async ({ request }) => {
+      const res = await request.get(path, {
+        headers: { "Accept-Language": "ja", Cookie: "locale=en" },
+        maxRedirects: 0,
+      });
+      expect(res.status()).toBe(308);
+      expect(res.headers().location).toBe(location);
+      const vary = (res.headers().vary ?? "").toLowerCase().split(/,\s*/);
+      expect(vary.includes("cookie")).toBe(negotiates);
+      expect(vary.includes("accept-language")).toBe(negotiates);
+    });
+  }
 
   test("対応していない言語のパスは 404 のページを出す", async ({ page }) => {
     await gotoStill(page, "/fr");

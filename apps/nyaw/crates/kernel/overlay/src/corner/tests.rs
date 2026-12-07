@@ -376,16 +376,16 @@ fn docked_panels_resize_from_the_bottom_edge() {
             keep_aspect: false,
         }),
     );
-    let p = ov.panel(1).clone();
+    let (pose, size) = (ov.panel(1).pose, ov.panel(1).size);
     let world = |pose: Pose, v: Vec3| pose.position + pose.orientation * v;
-    let point = |x: f32, y: f32| world(p.pose, Vec3::new(x, y, 0.0));
+    let point = |x: f32, y: f32| world(pose, Vec3::new(x, y, 0.0));
     let aim_at = |v: Vec3| {
         Pose::new(
             Vec3::ZERO,
             Quat::from_rotation_arc(Vec3::NEG_Z, v.normalize()),
         )
     };
-    let bottom = world(p.pose, Vec3::new(0.0, -p.size.y / 2.0, 0.0));
+    let bottom = world(pose, Vec3::new(0.0, -size.y / 2.0, 0.0));
     // 右上の角の側（バーに重ならない所）を掴んで、上へ 10cm（このパネルは 1m あたり 100px と粗く、角とみなす範囲が
     // 面のほぼ全体に及ぶ）。
     let corner = (0.1, 0.1);
@@ -394,14 +394,14 @@ fn docked_panels_resize_from_the_bottom_edge() {
     controller(&mut vr, aim_at(point(corner.0, corner.1 + 0.1)), &GRAB);
     settle(&mut vr, &mut ov);
     let board = stand_in(&vr).unwrap();
-    let shift = p.pose.orientation.inverse() * (board.pose.position - p.pose.position);
+    let shift = pose.orientation.inverse() * (board.pose.position - pose.position);
     assert!((shift.y - 0.05).abs() < 0.01, "{shift}");
     assert!(shift.x.abs() < 1e-3, "{shift}");
     controller(&mut vr, aim_at(point(corner.0, corner.1 + 0.1)), &[]);
     ov.tick(&mut vr);
     ov.tick(&mut vr);
     let q = ov.panel(1);
-    assert!((q.size.y - (p.size.y + 0.1)).abs() < 0.02, "{}", q.size);
+    assert!((q.size.y - (size.y + 0.1)).abs() < 0.02, "{}", q.size);
     let now_bottom = world(q.pose, Vec3::new(0.0, -q.size.y / 2.0, 0.0));
     assert!(
         now_bottom.abs_diff_eq(bottom, 0.01),

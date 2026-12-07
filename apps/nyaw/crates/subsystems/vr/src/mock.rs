@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use crate::{
-    ChromaKey, DeviceInfo, ExternalImage, Frame, ImportFormats, OverlayId, Pose, ReferenceSpace,
-    Runtime, TrackingOrigin, VrBackend, VrError,
+    ChromaKey, DeviceInfo, ExternalImage, Frame, ImportFormats, MonadoControl, OverlayId, Pose,
+    ReferenceSpace, Runtime, TrackingOrigin, VrBackend, VrError,
 };
 
 /// モックが記録するオーバーレイ1枚分の状態。
@@ -128,46 +128,8 @@ impl VrBackend for MockBackend {
         self.app_input_blocked = block;
     }
 
-    fn devices(&mut self) -> Vec<DeviceInfo> {
-        self.devices.clone()
-    }
-
-    fn recenter(&mut self) -> bool {
-        self.recenter_calls += 1;
-        true
-    }
-
-    fn reference_space_offset(&mut self, _space: ReferenceSpace) -> Option<Pose> {
-        self.reference_offset.map(|(_, offset)| offset)
-    }
-
-    fn set_reference_space_offset(&mut self, space: ReferenceSpace, offset: Pose) -> bool {
-        self.reference_offset = Some((space, offset));
-        true
-    }
-
-    fn tracking_origins(&mut self) -> Vec<TrackingOrigin> {
-        self.tracking_origins.clone()
-    }
-
-    fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool {
-        self.tracking_offset = Some((index, offset));
-        true
-    }
-
-    fn set_primary_app(&mut self, pid: u32) -> bool {
-        self.primary_app = Some(pid);
-        true
-    }
-
-    fn set_focused_app(&mut self, pid: u32) -> bool {
-        self.focused_app = Some(pid);
-        true
-    }
-
-    fn set_chroma_key(&mut self, key: ChromaKey) -> bool {
-        self.chroma_key = Some(key);
-        true
+    fn monado(&mut self) -> Option<&mut dyn MonadoControl> {
+        Some(self)
     }
 
     fn create_overlay(&mut self, key: &str, width_m: f32) -> Result<OverlayId, VrError> {
@@ -288,5 +250,49 @@ impl VrBackend for MockBackend {
         });
         self.held = Some(image.clone());
         Ok(())
+    }
+}
+
+impl MonadoControl for MockBackend {
+    fn devices(&mut self) -> Vec<DeviceInfo> {
+        self.devices.clone()
+    }
+
+    fn recenter(&mut self) -> bool {
+        self.recenter_calls += 1;
+        true
+    }
+
+    fn reference_space_offset(&mut self, _space: ReferenceSpace) -> Option<Pose> {
+        self.reference_offset.map(|(_, offset)| offset)
+    }
+
+    fn set_reference_space_offset(&mut self, space: ReferenceSpace, offset: Pose) -> bool {
+        self.reference_offset = Some((space, offset));
+        true
+    }
+
+    fn tracking_origins(&mut self) -> Vec<TrackingOrigin> {
+        self.tracking_origins.clone()
+    }
+
+    fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool {
+        self.tracking_offset = Some((index, offset));
+        true
+    }
+
+    fn set_primary_app(&mut self, pid: u32) -> bool {
+        self.primary_app = Some(pid);
+        true
+    }
+
+    fn set_focused_app(&mut self, pid: u32) -> bool {
+        self.focused_app = Some(pid);
+        true
+    }
+
+    fn set_chroma_key(&mut self, key: ChromaKey) -> bool {
+        self.chroma_key = Some(key);
+        true
     }
 }

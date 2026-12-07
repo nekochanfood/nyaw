@@ -12,6 +12,8 @@ test-support = []
 pixels.workspace = true
 os.workspace = true
 logger.workspace = true
+# アプリの解決（名前・実行ファイル名・アイコン）。起動は Linux ではここで行い、Windows では apps に委ねる。
+apps.workspace = true
 
 # Linux の取り込みと入力注入。表示サーバーごとに X11（XSHM / XTest）、wlroots（wlr-screencopy / 仮想ポインタ）、
 # その他の Wayland（xdg-desktop-portal の ScreenCast・RemoteDesktop と PipeWire）を使い分ける（src/linux/）。
@@ -43,8 +45,6 @@ serde_json = "1"
 # nyaw の中の Wayland コンポジタ（compositor/）。`desktop` の内部部品で、起動したアプリのウィンドウを画面に出さずに
 # 配信の取得元にする（src/linux/embedded.rs が `desktop` の取得元と配信のセッションに変換する）。
 compositor.workspace = true
-# アプリのアイコン（アイコンテーマと .desktop が指す PNG）の読み込み（src/linux/apps.rs）。
-image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(windows)'.dependencies]
 # `#[implement]`（src/windows/drop.rs）が直接のクレートを必要とする（windows と同じ版）。
@@ -80,3 +80,5 @@ wayland-protocols-misc = { version = "0.3", features = ["server"] }
 # ポータルのセッションと入力の送信を、テスト専用の D-Bus に立てた偽のポータルで検証する（src/linux/portal/tests.rs）。
 # ashpd と同じ版を使う。
 zbus = { version = "6", default-features = false, features = ["default-rt", "service"] }
+# 組み込みコンポジタのテスト（tests/embedded_*.rs）が、スクリーンショットを PNG に保存する。
+image = { version = "0.25", default-features = false, features = ["png"] }

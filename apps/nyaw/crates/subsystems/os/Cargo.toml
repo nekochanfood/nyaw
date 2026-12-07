@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+appinfo.workspace = true
 # Linux でエラーのダイアログを表示できない場合の記録先。
 logger.workspace = true
 

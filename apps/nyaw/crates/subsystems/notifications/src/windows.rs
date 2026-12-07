@@ -155,7 +155,7 @@ impl Backend for Listener {
 
     fn icon(&mut self, raw: &Raw) -> Option<Image> {
         // ストアのアプリは通知がロゴを持つ。デスクトップのアプリ（Chrome・Discord など）はスタートメニューから引く。
-        (self.logo(raw.id).and_then(|b| decode(&b))).or_else(|| desktop::app_icon(&raw.app_id))
+        (self.logo(raw.id).and_then(|b| decode(&b))).or_else(|| ::apps::app_icon(&raw.app_id))
     }
 
     fn activate(&mut self, _: u32, app: &str, plan: &Plan) -> bool {
@@ -165,7 +165,7 @@ impl Backend for Listener {
             }
             (Some(clsid), Plan::Launch) => invoke(clsid, app, "").map_err(|e| e.to_string()),
             // アクティベーターを持たないアプリは、スタートメニューから起動するのと同じく開くだけ。
-            (None, Plan::Launch) => desktop::launch(app).map_err(|e| e.to_string()),
+            (None, Plan::Launch) => ::apps::launch(app).map_err(|e| e.to_string()),
             _ => return false,
         };
         if let Err(e) = &done {
@@ -601,7 +601,7 @@ mod tests {
                 Plan::Url("https://example.com/a?b=1&c=2".into())
             )]
         );
-        let shell = desktop::app_icon(&raw.app_id).map(|i| (i.width, i.height));
+        let shell = ::apps::app_icon(&raw.app_id).map(|i| (i.width, i.height));
         println!(
             "{raw:?} logo={:?} shell={shell:?}",
             listener.logo(raw.id).map(|b| b.len())

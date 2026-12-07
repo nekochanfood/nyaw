@@ -1,5 +1,5 @@
 //! 音声テスト画面（`AudioTest`）のボタン操作からパネルスピーカーの発音までを検証する。
-//! テスト用カーネルは出力デバイスを開かないため、`kernel.audio.render` でレンダリングし左右チャンネルの出力を計測する。
+//! テスト用カーネルは出力デバイスを開かないため、`kernel.subsystems.audio.render` でレンダリングし左右チャンネルの出力を計測する。
 
 use gpui::TestAppContext;
 use kernel::PanelCommand;
@@ -15,7 +15,7 @@ use testkit::{Action, Driver, VrKit};
 fn heard(kit: &mut VrKit<'_, AudioTest>) -> (f32, f32) {
     let block = |kit: &mut VrKit<'_, AudioTest>| {
         let mut out = [0.0; BLOCK * 2];
-        kit.kernel.audio.render(&mut out);
+        kit.kernel.subsystems.audio.render(&mut out);
         out.as_chunks::<2>()
             .0
             .iter()
@@ -41,7 +41,7 @@ fn press(kit: &mut VrKit<'_, AudioTest>, selector: &'static str, sounds: usize) 
     kit.click(selector);
     let deadline = Instant::now() + Duration::from_secs(5);
     while kit.kernel.status(0).audio.playing > sounds && Instant::now() < deadline {
-        kit.kernel.audio.render(&mut [0.0; BLOCK * 2]);
+        kit.kernel.subsystems.audio.render(&mut [0.0; BLOCK * 2]);
         kit.step();
     }
     assert_eq!(kit.kernel.status(0).audio.playing, sounds);
@@ -51,7 +51,7 @@ fn press(kit: &mut VrKit<'_, AudioTest>, selector: &'static str, sounds: usize) 
 fn settle(kit: &mut VrKit<'_, AudioTest>) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while kit.kernel.status(0).audio.playing > 0 && Instant::now() < deadline {
-        kit.kernel.audio.render(&mut [0.0; BLOCK * 2]);
+        kit.kernel.subsystems.audio.render(&mut [0.0; BLOCK * 2]);
         kit.step();
     }
 }
@@ -122,7 +122,7 @@ fn drain(kit: &mut VrKit<'_, Settings>) -> f32 {
     let mut energy = 0.0;
     while kit.kernel.status(0).audio.playing > 0 && Instant::now() < deadline {
         let mut out = [0.0; BLOCK * 2];
-        kit.kernel.audio.render(&mut out);
+        kit.kernel.subsystems.audio.render(&mut out);
         energy += out.iter().map(|s| s * s).sum::<f32>();
         kit.step();
     }

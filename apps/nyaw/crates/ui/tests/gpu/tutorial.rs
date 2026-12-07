@@ -50,7 +50,7 @@ pub fn main() -> ExitCode {
     let (backend, emu) = Driven::headless(SCREEN.0, SCREEN.1);
     let kernel = Kernel::with_backend(Box::new(backend) as Box<dyn VrBackend>, Default::default());
     // As in `main`: the wrist (with the dashboard and the toast), the beam, and setup on a first run.
-    let mut panels = vec![wrist::spec(
+    let mut panels = vec![app_shell::spec(
         &kernel.settings(),
         &preferences::Preferences::load(kernel.app_config()),
         |from, opened| testing::spec(from, opened),

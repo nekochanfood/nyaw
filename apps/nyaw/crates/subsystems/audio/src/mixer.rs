@@ -14,19 +14,28 @@ pub(crate) const MAX_VOICES: usize = 32;
 /// 距離減衰の開始距離（m）。この距離以下では減衰しない（Steam Audio の既定逆距離モデルと同等）。
 const MIN_DISTANCE: f32 = 1.0;
 /// 再生開始前にキャンセルされた音の保持数上限。
-const CANCELLED: usize = 256;
+const CANCELLED: usize = 1024;
+/// 設定の通し番号を覚えておく上限。超過時は古いものから破棄する（除去の履歴とは別に bounded に保つ）。
+const MAX_APPLIED: usize = 1024;
 
 pub(crate) enum Command {
     Listener(Vec3, Quat),
-    Speaker(SpeakerId, Speaker),
-    RemoveSpeaker(SpeakerId),
+    /// 設定の更新。`seq` は設定ごとの通し番号で、古い設定が新しい設定を上書きしないために使う。
+    Speaker(SpeakerId, Speaker, u64),
     Play {
         id: VoiceId,
         speaker: SpeakerId,
+        /// 再生開始時に適用するスピーカー設定（通し番号と組）。設定コマンドが届く前に再生が始まっても、正しい設定で鳴る。
+        config: Option<(u64, Speaker)>,
         clip: Clip,
         looping: bool,
     },
+}
+
+/// 停止とスピーカーの除去。位置更新とは別に届け、満杯でも落とさない（メインスレッド側で再送する）。
+pub(crate) enum Lifecycle {
     Stop(VoiceId),
+    RemoveSpeaker(SpeakerId),
 }
 
 /// 再生終了（停止含む）した音。音声データの解放はメインスレッドで行い、コールバック内では解放しない。
@@ -48,6 +57,7 @@ struct Voice {
 pub(crate) struct Mixer {
     rate: u32,
     commands: Receiver<Command>,
+    lifecycle: Receiver<Lifecycle>,
     done: Sender<Done>,
     listener: (Vec3, Quat),
     speakers: Vec<(SpeakerId, Speaker)>,
@@ -55,6 +65,10 @@ pub(crate) struct Mixer {
     /// 読み込み完了前にキャンセルされた音。到着時に即終了させる。
     /// ponytail: 再生終了直後の停止も残留する。上限超過時は古いものから破棄。
     cancelled: Vec<VoiceId>,
+    /// 除去済みのスピーカー。遅れて届く再生の設定で登録を復活させない（ID は再利用されないので、古いものから破棄してよい）。
+    removed: Vec<SpeakerId>,
+    /// スピーカー設定に適用済みの通し番号。古い設定で新しい設定を上書きしない。
+    applied: Vec<(SpeakerId, u64)>,
     phonon: Option<Phonon>,
     /// 未使用の HRTF 状態のプール。
     pool: Vec<Binaural>,
@@ -78,17 +92,21 @@ impl Mixer {
         rate: u32,
         steam_audio: bool,
         commands: Receiver<Command>,
+        lifecycle: Receiver<Lifecycle>,
         done: Sender<Done>,
     ) -> Self {
         let (phonon, pool) = load(rate, steam_audio);
         Self {
             rate,
             commands,
+            lifecycle,
             done,
             listener: (Vec3::ZERO, Quat::IDENTITY),
             speakers: Vec::with_capacity(64),
             voices: Vec::with_capacity(MAX_VOICES * 2),
             cancelled: Vec::with_capacity(CANCELLED),
+            removed: Vec::with_capacity(CANCELLED),
+            applied: Vec::with_capacity(64),
             phonon,
             pool,
             pending: vec![0.0; BLOCK * 2],
@@ -162,22 +180,37 @@ impl Mixer {
     }
 
     fn drain_commands(&mut self) {
+        // 停止と除去を先に処理する（読み込み中の音への停止が、再生の到着より前に効く）。
+        while let Ok(cmd) = self.lifecycle.try_recv() {
+            match cmd {
+                Lifecycle::Stop(id) => {
+                    if self.voices.iter().any(|v| v.id == id) {
+                        self.finish_where(|v| v.id == id);
+                    } else {
+                        if self.cancelled.len() == CANCELLED {
+                            self.cancelled.remove(0);
+                        }
+                        self.cancelled.push(id);
+                    }
+                }
+                Lifecycle::RemoveSpeaker(id) => {
+                    self.speakers.retain(|(i, _)| *i != id);
+                    self.finish_where(|v| v.speaker == id);
+                    if self.removed.len() == CANCELLED {
+                        self.removed.remove(0);
+                    }
+                    self.removed.push(id);
+                }
+            }
+        }
         while let Ok(cmd) = self.commands.try_recv() {
             match cmd {
                 Command::Listener(position, rotation) => self.listener = (position, rotation),
-                Command::Speaker(id, speaker) => {
-                    match self.speakers.iter_mut().find(|(i, _)| *i == id) {
-                        Some((_, s)) => *s = speaker,
-                        None => self.speakers.push((id, speaker)),
-                    }
-                }
-                Command::RemoveSpeaker(id) => {
-                    self.speakers.retain(|(i, _)| *i != id);
-                    self.finish_where(|v| v.speaker == id);
-                }
+                Command::Speaker(id, speaker, seq) => self.apply_speaker(id, speaker, seq),
                 Command::Play {
                     id,
                     speaker,
+                    config,
                     clip,
                     looping,
                 } => {
@@ -185,6 +218,14 @@ impl Mixer {
                         self.cancelled.swap_remove(i);
                         let _ = self.done.send((id, Some(clip)));
                         continue;
+                    }
+                    if self.removed.contains(&speaker) {
+                        // 除去より後に届いた再生は受け付けない（閉じたパネルの音を鳴らさない）。
+                        let _ = self.done.send((id, Some(clip)));
+                        continue;
+                    }
+                    if let Some((seq, config)) = config {
+                        self.apply_speaker(speaker, config, seq);
                     }
                     let effects = [self.take_effect(), self.take_effect()];
                     self.voices.push(Voice {
@@ -197,17 +238,29 @@ impl Mixer {
                         ended: false,
                     });
                 }
-                Command::Stop(id) => {
-                    if self.voices.iter().any(|v| v.id == id) {
-                        self.finish_where(|v| v.id == id);
-                    } else {
-                        if self.cancelled.len() == CANCELLED {
-                            self.cancelled.remove(0);
-                        }
-                        self.cancelled.push(id);
-                    }
-                }
             }
+        }
+    }
+
+    /// スピーカー設定を適用する。除去済みには登録しない。古い通し番号の設定は、新しい設定を上書きしない。
+    fn apply_speaker(&mut self, id: SpeakerId, speaker: Speaker, seq: u64) {
+        if self.removed.contains(&id) {
+            return;
+        }
+        let applied = self.applied.iter_mut().find(|(i, _)| *i == id);
+        match applied {
+            Some((_, seen)) if *seen >= seq => return,
+            Some((_, seen)) => *seen = seq,
+            None => {
+                if self.applied.len() >= MAX_APPLIED {
+                    self.applied.remove(0);
+                }
+                self.applied.push((id, seq));
+            }
+        }
+        match self.speakers.iter_mut().find(|(i, _)| *i == id) {
+            Some((_, s)) => *s = speaker,
+            None => self.speakers.push((id, speaker)),
         }
     }
 

@@ -19,6 +19,7 @@ i18n.workspace = true
 logger.workspace = true
 
 [dev-dependencies]
+app_shell.workspace = true
 kernel = { workspace = true, features = ["novr", "test-support"] }
 vr = { workspace = true, features = ["test-support", "novr"] }
 testing.workspace = true

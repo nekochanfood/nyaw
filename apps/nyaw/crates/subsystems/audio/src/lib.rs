@@ -11,12 +11,85 @@ mod phonon;
 pub use glam::{Quat, Vec3};
 pub use mixer::BLOCK;
 
-use mixer::{Command, Done, Mixer};
-use std::collections::HashMap;
+use mixer::{Command, Done, Lifecycle, Mixer};
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+
+/// コマンドキューの上限。出力スレッドが止まっても、メインスレッド側の送信が無制限に積み上がらない。
+/// 満杯のときは、位置の更新（次のフレームに送り直される）を落とし、再生は終了として処理する。
+const COMMAND_QUEUE: usize = 512;
+/// 停止・除去のキューの上限。満杯のときは保持して再送する（落とすと、意図せず鳴り続ける）。
+const LIFECYCLE_QUEUE: usize = 64;
+/// デコードワーカーの数とキュー上限。1 音ごとにスレッドを作らない（連打してもスレッド数が増えない）。
+const DECODE_WORKERS: usize = 2;
+const DECODE_QUEUE: usize = 64;
+
+/// デコードワーカーへの依頼。完了は出力スレッドへの再生コマンドか、終了通知で返す。
+struct DecodeJob {
+    sound: Sound,
+    pitch: f32,
+    id: VoiceId,
+    speaker: SpeakerId,
+    /// 依頼時点の設定。デコード完了後の再生に同梱する。
+    config: Option<(u64, Speaker)>,
+    looping: bool,
+    commands: SyncSender<Command>,
+    done: Sender<Done>,
+}
+
+/// デコードワーカーを起動する。1 つも起動できなければ `None`。
+fn spawn_decode_workers() -> Option<SyncSender<DecodeJob>> {
+    let (tx, rx): (SyncSender<DecodeJob>, Receiver<DecodeJob>) = mpsc::sync_channel(DECODE_QUEUE);
+    let rx = Arc::new(std::sync::Mutex::new(rx));
+    let mut spawned = 0;
+    for _ in 0..DECODE_WORKERS {
+        let rx = Arc::clone(&rx);
+        match std::thread::Builder::new()
+            .name("audio-decode".into())
+            .spawn(move || {
+                loop {
+                    let job = {
+                        let lock = rx.lock().unwrap_or_else(|e| e.into_inner());
+                        match lock.recv() {
+                            Ok(job) => job,
+                            Err(_) => return,
+                        }
+                    };
+                    match Clip::load(&job.sound) {
+                        Ok(clip) => {
+                            let clip = clip.pitched(job.pitch);
+                            let result = job.commands.try_send(Command::Play {
+                                id: job.id,
+                                speaker: job.speaker,
+                                config: job.config,
+                                clip,
+                                looping: job.looping,
+                            });
+                            if let Err(
+                                mpsc::TrySendError::Full(command)
+                                | mpsc::TrySendError::Disconnected(command),
+                            ) = result
+                                && let Command::Play { clip, .. } = command
+                            {
+                                let _ = job.done.send((job.id, Some(clip)));
+                            }
+                        }
+                        Err(e) => {
+                            logger::warn!("failed to load sound", sound = ?job.sound, error = e);
+                            let _ = job.done.send((job.id, None));
+                        }
+                    }
+                }
+            }) {
+            Ok(_) => spawned += 1,
+            Err(e) => logger::warn!("failed to spawn audio decoder", error = e),
+        }
+    }
+    (spawned > 0).then_some(tx)
+}
 
 pub type SpeakerId = u64;
 
@@ -240,7 +313,7 @@ impl Spatializer {
 
 /// メインスレッドから使用するエントリポイント。コマンドはチャンネル経由で出力スレッドへ送信し、待機しない。
 pub struct Engine {
-    commands: Sender<Command>,
+    commands: SyncSender<Command>,
     done_tx: Sender<Done>,
     done: Receiver<Done>,
     /// 再生中（読み込み中を含む）の音とその音源スピーカー。
@@ -251,12 +324,23 @@ pub struct Engine {
     offline: Option<Mixer>,
     /// ドロップすると出力スレッドが停止する。
     _stop: Option<Sender<()>>,
+    /// デコードワーカーへの依頼口。ドロップすると、キューを処理し終えてからワーカーが停止する。
+    decode: Option<SyncSender<DecodeJob>>,
+    /// 停止と除去の送信口。位置更新とは別のキューで、満杯でも落とさない。
+    lifecycle: SyncSender<Lifecycle>,
+    /// キュー満杯で送れなかった停止・除去。順序を保って再送する。
+    pending_lifecycle: std::sync::Mutex<VecDeque<Lifecycle>>,
+    /// スピーカー設定の控え（通し番号と組）。再生時に同梱して、設定が届く前に再生が始まらないようにする。
+    speakers: std::sync::Mutex<HashMap<SpeakerId, (u64, Speaker)>>,
+    /// スピーカー設定の通し番号の採番。
+    speaker_seq: std::sync::atomic::AtomicU64,
 }
 
 impl Engine {
     /// 既定の出力デバイスで再生する。デバイスのオープンおよび Steam Audio の読み込みは別スレッドで実行し、即座に返る。
     pub fn open() -> Self {
-        let (commands, rx) = mpsc::channel();
+        let (commands, rx) = mpsc::sync_channel(COMMAND_QUEUE);
+        let (lifecycle, lifecycle_rx) = mpsc::sync_channel(LIFECYCLE_QUEUE);
         let (done_tx, done) = mpsc::channel();
         let (stop, stopped) = mpsc::channel::<()>();
         let spatializer = Arc::new(AtomicU8::new(0));
@@ -264,7 +348,7 @@ impl Engine {
         let done_sender = done_tx.clone();
         let spawned = std::thread::Builder::new()
             .name("audio".into())
-            .spawn(move || device::run(rx, done_sender, &state, stopped));
+            .spawn(move || device::run(rx, lifecycle_rx, done_sender, &state, stopped));
         if let Err(e) = spawned {
             logger::warn!("failed to spawn audio thread", error = e);
             spatializer.store(Spatializer::Unavailable.to_u8(), Ordering::Relaxed);
@@ -278,15 +362,21 @@ impl Engine {
             spatializer,
             offline: None,
             _stop: Some(stop),
+            decode: spawn_decode_workers(),
+            lifecycle,
+            pending_lifecycle: std::sync::Mutex::new(VecDeque::new()),
+            speakers: std::sync::Mutex::new(HashMap::new()),
+            speaker_seq: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
     /// デバイスを開かず、[`Self::render`] で呼び出し側が駆動するエンジン（テスト・書き出し用）。
     /// `steam_audio` が true の場合は Steam Audio を読み込む（失敗時はパンニングにフォールバック）。
     pub fn offline(sample_rate: u32, steam_audio: bool) -> Self {
-        let (commands, rx) = mpsc::channel();
+        let (commands, rx) = mpsc::sync_channel(COMMAND_QUEUE);
+        let (lifecycle, lifecycle_rx) = mpsc::sync_channel(LIFECYCLE_QUEUE);
         let (done_tx, done) = mpsc::channel();
-        let mixer = Mixer::new(sample_rate, steam_audio, rx, done_tx.clone());
+        let mixer = Mixer::new(sample_rate, steam_audio, rx, lifecycle_rx, done_tx.clone());
         let spatializer = Arc::new(AtomicU8::new(mixer.spatializer().to_u8()));
         Self {
             commands,
@@ -297,6 +387,11 @@ impl Engine {
             spatializer,
             offline: Some(mixer),
             _stop: None,
+            decode: spawn_decode_workers(),
+            lifecycle,
+            pending_lifecycle: std::sync::Mutex::new(VecDeque::new()),
+            speakers: std::sync::Mutex::new(HashMap::new()),
+            speaker_seq: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -311,33 +406,93 @@ impl Engine {
         Spatializer::from_u8(self.spatializer.load(Ordering::Relaxed))
     }
 
-    /// リスナー（頭部）の位置と向きを設定する。
+    /// リスナー（頭部）の位置と向きを設定する。キューが満杯のときは落とす（次のフレームで送り直される）。
     pub fn set_listener(&self, position: Vec3, rotation: Quat) {
-        let _ = self.commands.send(Command::Listener(position, rotation));
+        let _ = self
+            .commands
+            .try_send(Command::Listener(position, rotation));
     }
 
     pub fn set_speaker(&self, id: SpeakerId, speaker: Speaker) {
-        let _ = self.commands.send(Command::Speaker(id, speaker));
+        let seq = self
+            .speaker_seq
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        self.speakers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id, (seq, speaker));
+        let _ = self.commands.try_send(Command::Speaker(id, speaker, seq));
+    }
+
+    /// 停止と除去を届ける。キューが満杯のときは保持し、[`Self::poll`] で再送する（落とさない）。
+    fn offer_lifecycle(&self, command: Lifecycle) {
+        self.pending_lifecycle
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push_back(command);
+        self.flush_lifecycle();
+    }
+
+    /// 保持中の停止・除去を、届くまで送る。
+    fn flush_lifecycle(&self) {
+        let mut pending = self
+            .pending_lifecycle
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        while let Some(front) = pending.front() {
+            let command = match front {
+                Lifecycle::Stop(id) => Lifecycle::Stop(*id),
+                Lifecycle::RemoveSpeaker(id) => Lifecycle::RemoveSpeaker(*id),
+            };
+            match self.lifecycle.try_send(command) {
+                Ok(()) => {
+                    pending.pop_front();
+                }
+                // 出力スレッドが居ない（起動に失敗した等）。保持し続けても届かないため捨てる。
+                Err(mpsc::TrySendError::Disconnected(_)) => {
+                    pending.clear();
+                    break;
+                }
+                Err(mpsc::TrySendError::Full(_)) => break,
+            }
+        }
+    }
+
+    /// 直近に設定されたスピーカー設定（通し番号と組）。
+    fn speaker_config(&self, id: SpeakerId) -> Option<(u64, Speaker)> {
+        self.speakers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&id)
+            .copied()
     }
 
     /// スピーカーを除去し、再生中（読み込み中を含む）の音を停止する。
     pub fn remove_speaker(&self, id: SpeakerId) {
         self.stop_speaker(id);
-        let _ = self.commands.send(Command::RemoveSpeaker(id));
+        self.speakers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
+        self.offer_lifecycle(Lifecycle::RemoveSpeaker(id));
     }
 
     /// デコード済みの音声をスピーカーで再生する。同一スピーカーに複数の音声を重ねて再生可能。
     pub fn play(&mut self, speaker: SpeakerId, clip: Clip, looping: bool) -> VoiceId {
         let id = self.reserve(speaker);
-        if let Err(mpsc::SendError(Command::Play { clip, .. })) =
-            self.commands.send(Command::Play {
-                id,
-                speaker,
-                clip,
-                looping,
-            })
+        let result = self.commands.try_send(Command::Play {
+            id,
+            speaker,
+            config: self.speaker_config(speaker),
+            clip,
+            looping,
+        });
+        if let Err(mpsc::TrySendError::Full(command) | mpsc::TrySendError::Disconnected(command)) =
+            result
+            && let Command::Play { clip, .. } = command
         {
-            // 出力スレッドが存在しない（デバイスなし）。再生せず終了として処理する。
+            // 出力スレッドが存在しない（デバイスなし）か、キューが満杯。再生せず終了として処理する。
             let _ = self.done_tx.send((id, Some(clip)));
         }
         id
@@ -357,32 +512,22 @@ impl Engine {
         pitch: f32,
     ) -> VoiceId {
         let id = self.reserve(speaker);
-        let commands = self.commands.clone();
-        let done = self.done_tx.clone();
-        let spawned = std::thread::Builder::new()
-            .name("audio-decode".into())
-            .spawn(move || match Clip::load(&sound) {
-                Ok(clip) => {
-                    let clip = clip.pitched(pitch);
-                    if let Err(mpsc::SendError(Command::Play { clip, .. })) =
-                        commands.send(Command::Play {
-                            id,
-                            speaker,
-                            clip,
-                            looping,
-                        })
-                    {
-                        let _ = done.send((id, Some(clip)));
-                    }
-                }
-                Err(e) => {
-                    logger::warn!("failed to load sound", sound = ?sound, error = e);
-                    let _ = done.send((id, None));
-                }
-            });
-        if let Err(e) = spawned {
-            logger::warn!("failed to spawn audio decoder", error = e);
-            let _ = self.done_tx.send((id, None));
+        let job = DecodeJob {
+            sound,
+            pitch,
+            id,
+            speaker,
+            config: self.speaker_config(speaker),
+            looping,
+            commands: self.commands.clone(),
+            done: self.done_tx.clone(),
+        };
+        match &self.decode {
+            Some(decode) if decode.try_send(job).is_ok() => {}
+            _ => {
+                // ワーカーが無いか、キューが満杯。再生せず終了として処理する。
+                let _ = self.done_tx.send((id, None));
+            }
         }
         id
     }
@@ -396,7 +541,7 @@ impl Engine {
 
     /// 音声を停止する。読み込み中の場合、読み込み完了後も再生しない。
     pub fn stop(&self, voice: VoiceId) {
-        let _ = self.commands.send(Command::Stop(voice));
+        self.offer_lifecycle(Lifecycle::Stop(voice));
     }
 
     /// 指定スピーカーの再生中の音声をすべて停止する（スピーカー自体は保持）。
@@ -408,6 +553,7 @@ impl Engine {
 
     /// 再生終了した音声を回収する。毎フレーム呼び出す（音声データの解放もここで行う）。
     pub fn poll(&mut self) {
+        self.flush_lifecycle();
         while let Ok((id, _clip)) = self.done.try_recv() {
             self.voices.remove(&id);
         }
@@ -445,6 +591,7 @@ mod device {
     /// ストリームはこのスレッドが保持する（cpal のストリームはスレッド間移動できない OS がある）。
     pub(super) fn run(
         commands: Receiver<Command>,
+        lifecycle: Receiver<Lifecycle>,
         done: Sender<Done>,
         state: &AtomicU8,
         stop: Receiver<()>,
@@ -454,6 +601,7 @@ mod device {
             DISCARD_RATE as u32,
             true,
             commands,
+            lifecycle,
             done,
         )));
         let (lost_tx, lost) = mpsc::channel();

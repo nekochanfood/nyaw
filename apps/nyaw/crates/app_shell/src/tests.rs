@@ -1,0 +1,206 @@
+use super::*;
+use gpui::TestAppContext;
+
+fn wrist(cx: &mut Context<AppShell>) -> AppShell {
+    AppShell::new(
+        0,
+        |f, _| PanelSpec::spawn(f, |_, _, _| gpui::Empty),
+        |f, _| PanelSpec::spawn(f, |_, _, _| gpui::Empty),
+        cx,
+    )
+}
+
+/// ダッシュボードは起動時に隠したまま開き、X ボタンを二回押すたびに出す・隠すを繰り返す（閉じない）。
+#[gpui::test]
+fn double_x_shows_and_hides_the_dashboard_opened_at_startup(cx: &mut TestAppContext) {
+    let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.run_until_parked();
+    let press_twice = |cx: &mut gpui::VisualTestContext, n| {
+        cx.update(|_, cx| {
+            cx.default_global::<PanelControl>()
+                .panels
+                .entry(0)
+                .or_default()
+                .status
+                .double_press = n
+        });
+        cx.run_until_parked();
+    };
+    let take = |cx: &mut gpui::VisualTestContext, id| {
+        cx.update(|_, cx| {
+            std::mem::take(
+                &mut cx
+                    .default_global::<PanelControl>()
+                    .panels
+                    .entry(id)
+                    .or_default()
+                    .commands,
+            )
+        })
+    };
+    // 起動時に隠したまま開いておく（ダッシュボードと通知のトースト）。
+    assert_eq!(
+        cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
+        2
+    );
+    wrist.update(cx, |w, _| w.dashboard = Some(3));
+    let set_hidden = |cx: &mut gpui::VisualTestContext, hidden| {
+        cx.update(|_, cx| {
+            cx.default_global::<PanelControl>()
+                .panels
+                .entry(3)
+                .or_default()
+                .status
+                .hidden = hidden
+        })
+    };
+    set_hidden(cx, true);
+    press_twice(cx, 1);
+    assert!(take(cx, 3).contains(&PanelCommand::Hide(false)));
+    assert!(take(cx, 0).is_empty(), "音は手首からは鳴らさない");
+    set_hidden(cx, false);
+    press_twice(cx, 2);
+    assert!(take(cx, 3).contains(&PanelCommand::Hide(true)));
+    set_hidden(cx, true);
+    press_twice(cx, 3);
+    assert!(take(cx, 3).contains(&PanelCommand::Hide(false)));
+    assert_eq!(wrist.read_with(cx, |w, _| w.dashboard), Some(3));
+    assert_eq!(
+        cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
+        2,
+        "開き直さない"
+    );
+}
+
+/// ロックダウン中は X ボタンを二回押してもダッシュボードを出さない（押したことは受け取る）。
+#[gpui::test]
+fn double_x_does_nothing_in_lockdown(cx: &mut TestAppContext) {
+    let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.run_until_parked();
+    wrist.update(cx, |w, _| w.dashboard = Some(3));
+    cx.update(|_, cx| {
+        let ctl = cx.default_global::<PanelControl>();
+        ctl.settings.lockdown = true;
+        ctl.panels.entry(3).or_default().status.hidden = true;
+        ctl.panels.entry(0).or_default().status.double_press = 1;
+    });
+    cx.run_until_parked();
+    let commands = cx.update(|_, cx| {
+        cx.default_global::<PanelControl>()
+            .panels
+            .entry(3)
+            .or_default()
+            .commands
+            .clone()
+    });
+    assert!(commands.is_empty(), "{commands:?}");
+    assert_eq!(
+        cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
+        2,
+        "開かない"
+    );
+}
+
+/// ロックダウンに入ったとき、出ていたダッシュボードは隠れる（1 回だけ。解けても出し直さない）。
+#[gpui::test]
+fn lockdown_hides_a_visible_dashboard_once(cx: &mut TestAppContext) {
+    let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.run_until_parked();
+    wrist.update(cx, |w, _| w.dashboard = Some(3));
+    let commands = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            std::mem::take(
+                &mut cx
+                    .default_global::<PanelControl>()
+                    .panels
+                    .entry(3)
+                    .or_default()
+                    .commands,
+            )
+        })
+    };
+    let set_lockdown = |cx: &mut gpui::VisualTestContext, on| {
+        cx.update(|_, cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            ctl.settings.lockdown = on;
+            ctl.panels.entry(3).or_default().status.hidden = false;
+        });
+        cx.run_until_parked();
+    };
+    // 出ているダッシュボード（hidden = false）の前でロックダウンに入る。
+    set_lockdown(cx, true);
+    assert!(commands(cx).contains(&PanelCommand::Hide(true)));
+    // 続けて状態が書かれても、もう一度は隠さない。
+    set_lockdown(cx, true);
+    assert!(commands(cx).is_empty());
+    // 解けても出し直さない。
+    set_lockdown(cx, false);
+    assert!(commands(cx).is_empty());
+}
+
+/// ロックダウン中は手首自身も隠れ、解けると出る。
+#[gpui::test]
+fn lockdown_hides_the_wrist_itself(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.run_until_parked();
+    let commands = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            std::mem::take(
+                &mut cx
+                    .default_global::<PanelControl>()
+                    .panels
+                    .entry(0)
+                    .or_default()
+                    .commands,
+            )
+        })
+    };
+    let set_lockdown = |cx: &mut gpui::VisualTestContext, on| {
+        cx.update(|_, cx| cx.default_global::<PanelControl>().settings.lockdown = on);
+        cx.run_until_parked();
+    };
+    commands(cx);
+    set_lockdown(cx, true);
+    assert!(commands(cx).contains(&PanelCommand::Hide(true)));
+    set_lockdown(cx, false);
+    assert!(commands(cx).contains(&PanelCommand::Hide(false)));
+}
+
+/// ダッシュボードが出ている間だけ掴める（出ると `Lock(false)`、隠れると `Lock(true)`。変わらなければ積まない）。
+#[gpui::test]
+fn grabbable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
+    let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.run_until_parked();
+    wrist.update(cx, |w, _| w.dashboard = Some(3));
+    let mut set_hidden = |hidden| {
+        cx.update(|_, cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            ctl.panels.entry(3).or_default().status.hidden = hidden;
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            std::mem::take(&mut ctl.panels.entry(0).or_default().commands)
+        })
+    };
+    assert_eq!(set_hidden(false), [PanelCommand::Lock(false)]);
+    assert_eq!(set_hidden(false), []);
+    assert_eq!(set_hidden(true), [PanelCommand::Lock(true)]);
+}
+
+/// 調停役の中に置いた時計も設定変更に合わせて描き直される。
+#[gpui::test]
+fn wrist_view_updates_when_the_design_changes(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("time").is_some());
+    cx.update(|window, cx| {
+        cx.default_global::<preferences::State>()
+            .current
+            .wrist_design = preferences::WristDesign::Minimal;
+        window.refresh();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("time").is_none());
+    assert!(cx.debug_bounds("date").is_some());
+}

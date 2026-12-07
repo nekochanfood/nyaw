@@ -1,0 +1,28 @@
+[package]
+name = "apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+os.workspace = true
+logger.workspace = true
+
+# Linux のアプリ情報の解決（.desktop とアイコンテーマの PNG）
+[target.'cfg(target_os = "linux")'.dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Windows のスタートメニューからの解決と起動（shell:AppsFolder）
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61.3", features = [
+    "Foundation",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_EnhancedStorage",
+    "Win32_System_Com",
+    # ShellExecuteExW の構造体がレジストリのキーを含む
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
