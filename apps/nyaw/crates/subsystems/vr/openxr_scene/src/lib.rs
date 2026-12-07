@@ -219,7 +219,10 @@ impl BlockControl {
         let deadline = Instant::now() + timeout;
         loop {
             let now = Instant::now();
-            if state.due(now) || !state.forwarding.is_empty() || now >= deadline {
+            if state.due(now)
+                || (!state.stopping && !state.forwarding.is_empty())
+                || now >= deadline
+            {
                 return;
             }
             let remaining = deadline - now;
@@ -568,6 +571,12 @@ mod tests {
     #[test]
     fn block_control_waits_for_the_retry_deadline_even_when_stopping() {
         let control = BlockControl::default();
+        let (check, _result) = mpsc::channel();
+        control.state.lock().unwrap().forwarding.push(check);
+        // 通常時はキューにある転送照会で待機を抜ける。
+        let queued = Instant::now();
+        control.wait(Duration::from_secs(5));
+        assert!(queued.elapsed() < Duration::from_secs(2));
         control.set_desired(true);
         assert_eq!(control.tick(false), Some(true));
         control.confirm(true, BlockOutcome::Done);

@@ -178,6 +178,48 @@ impl PickedGame {
 struct GameQuery {
     windows: Option<desktop::WindowQuery>,
     primary: Option<PrimaryCheck>,
+    confirmed: Option<u32>,
+}
+
+impl GameQuery {
+    fn poll(
+        &mut self,
+        candidates: Option<Vec<u32>>,
+        check_primary: impl FnOnce() -> Option<Receiver<Option<Vec<u32>>>>,
+        windows: impl FnOnce(&mut Option<desktop::WindowQuery>, &[u32]) -> Option<Option<u32>>,
+    ) -> PickedGame {
+        if let Some(primary) = &self.primary {
+            match primary.poll(candidates.as_deref()) {
+                PickedGame::One(pid) => {
+                    self.confirmed = Some(pid);
+                    self.primary = None;
+                    self.windows = None;
+                }
+                other => return other,
+            }
+        }
+        let picked = pick_game(candidates.as_deref(), |pids| {
+            windows(&mut self.windows, pids)
+        });
+        if let Some(pid) = self.confirmed {
+            return match picked {
+                PickedGame::One(current) if current != pid => PickedGame::None,
+                other => other,
+            };
+        }
+        if let PickedGame::One(pid) = picked
+            && let Some(candidates) = candidates
+            && let Some(result) = check_primary()
+        {
+            self.primary = Some(PrimaryCheck {
+                pid,
+                candidates,
+                result,
+            });
+            return PickedGame::Pending;
+        }
+        picked
+    }
 }
 
 struct PrimaryCheck {
@@ -198,7 +240,7 @@ impl PrimaryCheck {
     }
 }
 
-/// 転送を確定するときは、候補全体のウィンドウを調べ、送信の直前に主アプリを再確認する。
+/// 転送を確定するときは、候補全体のウィンドウを調べ、主アプリの再確認後に同じ PID に決まるか確かめる。
 fn picked_game(vr: &mut dyn VrBackend, query: Option<&mut GameQuery>) -> PickedGame {
     if let Some(pid) = vr.scene_app() {
         return PickedGame::One(pid);
@@ -210,24 +252,11 @@ fn picked_game(vr: &mut dyn VrBackend, query: Option<&mut GameQuery>) -> PickedG
             many => pick_window(many, desktop::window_presence),
         });
     };
-    if let Some(primary) = &query.primary {
-        return primary.poll(candidates.as_deref());
-    }
-    let picked = pick_game(candidates.as_deref(), |candidates| {
-        desktop::WindowQuery::poll_for(&mut query.windows, candidates)
-    });
-    if let PickedGame::One(pid) = picked
-        && let Some(candidates) = candidates
-        && let Some(result) = vr.check_forwarding_apps()
-    {
-        query.primary = Some(PrimaryCheck {
-            pid,
-            candidates,
-            result,
-        });
-        return PickedGame::Pending;
-    }
-    picked
+    query.poll(
+        candidates,
+        || vr.check_forwarding_apps(),
+        desktop::WindowQuery::poll_for,
+    )
 }
 
 fn pick_game(
@@ -739,6 +768,42 @@ mod tests {
             assert_eq!(check.poll(Some(&current)), PickedGame::Pending);
             send.send(fresh).unwrap();
             assert_eq!(check.poll(Some(&current)), expected);
+        }
+    }
+
+    #[test]
+    fn forwarding_rechecks_windows_after_primary_confirmation() {
+        for (window, expected) in [
+            (Some(42), PickedGame::One(42)),
+            (None, PickedGame::None),
+            (Some(43), PickedGame::None),
+        ] {
+            let mut query = GameQuery::default();
+            let (send, result) = std::sync::mpsc::channel();
+            let candidates = || Some(vec![42, 43]);
+            let no_primary = || panic!("primary is already being checked");
+            assert_eq!(
+                query.poll(candidates(), || Some(result), |_, _| Some(Some(42))),
+                PickedGame::Pending
+            );
+            assert_eq!(
+                query.poll(candidates(), no_primary, |_, _| panic!(
+                    "primary is pending"
+                )),
+                PickedGame::Pending
+            );
+            send.send(candidates()).unwrap();
+            assert_eq!(
+                query.poll(candidates(), no_primary, |_, pids| {
+                    assert_eq!(pids, [42, 43]);
+                    None
+                }),
+                PickedGame::Pending
+            );
+            assert_eq!(
+                query.poll(candidates(), no_primary, |_, _| Some(window)),
+                expected
+            );
         }
     }
 
