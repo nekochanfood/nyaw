@@ -34,7 +34,7 @@ struct DecodeJob {
     id: VoiceId,
     speaker: SpeakerId,
     /// 依頼時点の設定。デコード完了後の再生に同梱する。
-    config: Option<Speaker>,
+    config: Option<(u64, Speaker)>,
     looping: bool,
     commands: SyncSender<Command>,
     done: Sender<Done>,
@@ -330,8 +330,10 @@ pub struct Engine {
     lifecycle: SyncSender<Lifecycle>,
     /// キュー満杯で送れなかった停止・除去。順序を保って再送する。
     pending_lifecycle: std::sync::Mutex<VecDeque<Lifecycle>>,
-    /// スピーカー設定の控え。再生時に同梱して、設定が届く前に再生が始まらないようにする。
-    speakers: std::sync::Mutex<HashMap<SpeakerId, Speaker>>,
+    /// スピーカー設定の控え（通し番号と組）。再生時に同梱して、設定が届く前に再生が始まらないようにする。
+    speakers: std::sync::Mutex<HashMap<SpeakerId, (u64, Speaker)>>,
+    /// スピーカー設定の通し番号の採番。
+    speaker_seq: std::sync::atomic::AtomicU64,
 }
 
 impl Engine {
@@ -364,6 +366,7 @@ impl Engine {
             lifecycle,
             pending_lifecycle: std::sync::Mutex::new(VecDeque::new()),
             speakers: std::sync::Mutex::new(HashMap::new()),
+            speaker_seq: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -388,6 +391,7 @@ impl Engine {
             lifecycle,
             pending_lifecycle: std::sync::Mutex::new(VecDeque::new()),
             speakers: std::sync::Mutex::new(HashMap::new()),
+            speaker_seq: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -410,11 +414,15 @@ impl Engine {
     }
 
     pub fn set_speaker(&self, id: SpeakerId, speaker: Speaker) {
+        let seq = self
+            .speaker_seq
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
         self.speakers
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(id, speaker);
-        let _ = self.commands.try_send(Command::Speaker(id, speaker));
+            .insert(id, (seq, speaker));
+        let _ = self.commands.try_send(Command::Speaker(id, speaker, seq));
     }
 
     /// 停止と除去を届ける。キューが満杯のときは保持し、[`Self::poll`] で再送する（落とさない）。
@@ -437,15 +445,22 @@ impl Engine {
                 Lifecycle::Stop(id) => Lifecycle::Stop(*id),
                 Lifecycle::RemoveSpeaker(id) => Lifecycle::RemoveSpeaker(*id),
             };
-            if self.lifecycle.try_send(command).is_err() {
-                break;
+            match self.lifecycle.try_send(command) {
+                Ok(()) => {
+                    pending.pop_front();
+                }
+                // 出力スレッドが居ない（起動に失敗した等）。保持し続けても届かないため捨てる。
+                Err(mpsc::TrySendError::Disconnected(_)) => {
+                    pending.clear();
+                    break;
+                }
+                Err(mpsc::TrySendError::Full(_)) => break,
             }
-            pending.pop_front();
         }
     }
 
-    /// 直近に設定されたスピーカー設定。
-    fn speaker_config(&self, id: SpeakerId) -> Option<Speaker> {
+    /// 直近に設定されたスピーカー設定（通し番号と組）。
+    fn speaker_config(&self, id: SpeakerId) -> Option<(u64, Speaker)> {
         self.speakers
             .lock()
             .unwrap_or_else(|e| e.into_inner())
