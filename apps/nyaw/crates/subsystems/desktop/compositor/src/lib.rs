@@ -1552,6 +1552,8 @@ mod tests {
                     view: Arc::default(),
                 }]),
                 focused: AtomicU64::new(0),
+                drag_icon: Mutex::default(),
+                drag_types: Mutex::default(),
                 pointed: AtomicU64::new(0),
                 cursor: Mutex::new(None),
                 generation: AtomicU64::new(3),
