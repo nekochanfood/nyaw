@@ -87,6 +87,7 @@ pub(super) fn render_popups(
             // ダイアログ自身。範囲（window geometry）を描く。
             parts.push((surface.clone(), *at, layer.geometry()));
         }
+        let first = parts.len();
         parts.extend(
             PopupManager::popups_for_surface(surface)
                 .filter(|(popup, _)| popup.alive() && mapped(popup.wl_surface()))
@@ -98,6 +99,8 @@ pub(super) fn render_popups(
                     (popup.wl_surface().clone(), *at + location, geometry)
                 }),
         );
+        // Smithay は入力判定と同じく、ポップアップを手前から返す。この層も奥から並べる。
+        parts[first..].reverse();
     }
     // 変換候補の窓は、文字のカーソル（アプリが伝えた矩形）の真下に出す。
     // ponytail: 文字入力欄がサブサーフェスにある場合、その位置のずれは足さない（GTK、Qt、ブラウザーは最上位の面に描く）。
@@ -199,7 +202,7 @@ struct Canvas {
 
 /// `surface` とその子（サブサーフェス）を、下から順に `origin` の位置へ重ねる。
 fn draw_tree(canvas: &mut Canvas, surface: &WlSurface, origin: Point<i32, Logical>) {
-    with_surface_tree_downward(
+    with_surface_tree_upward(
         surface,
         origin,
         |_, states, location| {

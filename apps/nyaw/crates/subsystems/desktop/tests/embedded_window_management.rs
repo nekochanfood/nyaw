@@ -47,6 +47,7 @@ const WINDOW_COLOR: [u8; 3] = [20, 90, 160];
 /// テストからクライアントへの頼み。
 enum Ask {
     OpenDialog,
+    CreateUnmappedDialog,
     CloseDialog,
     HideDialog,
     HideParent,
@@ -480,7 +481,7 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
         }
         loop {
             match asks.try_recv() {
-                Ok(Ask::OpenDialog) => {
+                Ok(ask @ (Ask::OpenDialog | Ask::CreateUnmappedDialog)) => {
                     let s = compositor.create_surface(&qh, ());
                     let x = wm.get_xdg_surface(&s, &qh, "dialog");
                     let t = x.get_toplevel(&qh, "dialog");
@@ -489,9 +490,13 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
                     t.set_app_id(APP_ID.into());
                     s.commit();
                     queue.roundtrip(&mut state).unwrap();
-                    s.attach(Some(&dialog_buffer), 0, 0);
-                    s.damage_buffer(0, 0, DIALOG.0, DIALOG.1);
-                    s.commit();
+                    if matches!(ask, Ask::OpenDialog) {
+                        s.attach(Some(&dialog_buffer), 0, 0);
+                        s.damage_buffer(0, 0, DIALOG.0, DIALOG.1);
+                        s.commit();
+                    } else {
+                        state.log("unmapped dialog configured");
+                    }
                     dialog = Some((s, x, t));
                 }
                 Ok(Ask::CloseDialog) => {
@@ -619,6 +624,42 @@ fn tap(stream: &Stream, x: f32, y: f32) {
     }
 }
 
+fn assert_host_click_clears_queued_focus(app: &App) {
+    let window = compositor::windows()
+        .into_iter()
+        .find(|w| w.app_id == APP_ID)
+        .unwrap();
+    let (started, starting) = mpsc::channel();
+    let (resume, paused) = mpsc::channel();
+    let paused = Mutex::new(Some(paused));
+    let capture = compositor::Capture::new(
+        compositor::Host {
+            system_layout: || None,
+        },
+        window.id,
+        Arc::new(move || {
+            if let Some(recv) = paused.lock().unwrap().take() {
+                started.send(()).unwrap();
+                let _ = recv.recv_timeout(Duration::from_secs(5));
+            }
+        }),
+    )
+    .unwrap();
+    // フレームの通知中にフォーカスの要求をキューへ積み、ホスト側の操作で解除する。
+    starting.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(compositor::focused(), None);
+    capture.focus().unwrap();
+    compositor::blur();
+    // 大きさの変更が届けば、コンポジタはそれより前のコマンドを処理済み。
+    capture.resize(640, 400).unwrap();
+    resume.send(()).unwrap();
+    app.saw(0, "configure main 640 400 true");
+    assert_eq!(compositor::focused(), None);
+    let seen = app.events().len();
+    capture.resize(1280, 800).unwrap();
+    app.saw(seen, "configure main 1280 800 true");
+}
+
 #[test]
 fn windows_are_managed_like_a_desktop() {
     let display = desktop::embedded_display().unwrap();
@@ -638,9 +679,16 @@ fn windows_are_managed_like_a_desktop() {
             .iter()
             .any(|s| s.same_target(&source))
     );
+    assert_host_click_clears_queued_focus(&app);
     let stream = Stream::start(source.clone()).unwrap();
-    let (w, h, _) = next_frame(&stream, "the first frame");
-    assert_eq!((w, h), (1280, 800));
+    wait(
+        "the first frame at the default size",
+        Duration::from_secs(5),
+        || {
+            let (w, h, _) = next_frame(&stream, "a frame");
+            ((w, h) == (1280, 800)).then_some(())
+        },
+    );
 
     app.ask(Ask::Rename);
     wait(
@@ -663,8 +711,22 @@ fn windows_are_managed_like_a_desktop() {
         ((w, h) == (640, 400)).then_some(())
     });
 
+    let seen = app.events().len();
     stream.focus().unwrap();
-    app.saw(0, "keyboard main");
+    app.saw(seen, "keyboard main");
+
+    let seen = app.events().len();
+    app.ask(Ask::CreateUnmappedDialog);
+    app.saw(seen, "unmapped dialog configured");
+    let dialog_count = || {
+        desktop::embedded_apps()
+            .into_iter()
+            .find(|a| a.id == APP_ID)
+            .unwrap()
+            .dialogs
+    };
+    assert_eq!(dialog_count(), 0);
+    app.ask(Ask::CloseDialog);
 
     // ダイアログ: 親のあるウィンドウは一覧に載せず、親の配信の中央に重ねて映す。出たダイアログにフォーカスが移り、
     // 押すとダイアログに届く。
@@ -676,6 +738,7 @@ fn windows_are_managed_like_a_desktop() {
         (!popups.is_empty()).then(|| popups.to_vec())
     });
     assert_eq!(popups.len(), 1);
+    assert_eq!(dialog_count(), 1);
     let area = popups[0].area;
     let expected = [
         (640.0 - DIALOG.0 as f32) / 2.0 / 640.0,
