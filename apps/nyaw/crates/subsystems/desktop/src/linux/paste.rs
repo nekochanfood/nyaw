@@ -26,6 +26,17 @@ use std::{
 
 use arboard::{Clipboard, ImageData, SetExtLinux};
 use rustix::event::{PollFd, PollFlags, poll};
+use wayland_client::{
+    Connection, Dispatch, QueueHandle, delegate_noop,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::{wl_registry, wl_seat},
+};
+use wayland_protocols::ext::data_control::v1::client::{
+    ext_data_control_device_v1, ext_data_control_manager_v1, ext_data_control_offer_v1,
+};
+use wayland_protocols_wlr::data_control::v1::client::{
+    zwlr_data_control_device_v1, zwlr_data_control_manager_v1, zwlr_data_control_offer_v1,
+};
 use wl_clipboard_rs::{
     copy::{self, MimeSource, MimeType, Options, Source},
     paste::{self, ClipboardType, Seat},
@@ -409,31 +420,161 @@ type Saved = Vec<(String, Vec<u8>)>;
 /// 今のクリップボードの中身を、すべて保存する。空なら空の一覧。
 /// 1 つでも読めなければエラーにする（読めない形式を借用のあとに失わせないため）。
 fn save() -> Result<Saved, Error> {
-    let mimes: HashSet<String> =
-        match paste::get_mime_types(ClipboardType::Regular, Seat::Unspecified) {
-            Ok(mimes) => mimes,
-            Err(paste::Error::ClipboardEmpty | paste::Error::NoMimeType) => return Ok(Vec::new()),
-            Err(error) => return Err(clipboard_error(error)),
-        };
+    save_selection(&Connection::connect_to_env().map_err(clipboard_error)?)
+}
+
+fn save_selection(conn: &Connection) -> Result<Saved, Error> {
+    let (globals, mut queue) = registry_queue_init::<Snapshot>(conn).map_err(clipboard_error)?;
+    let qh = queue.handle();
+    let seat = globals
+        .contents()
+        .with_list(|list| {
+            list.iter()
+                .find(|global| global.interface == "wl_seat" && global.version >= 2)
+                .map(|g| g.name)
+        })
+        .ok_or_else(|| Error("clipboard: no Wayland seat".into()))?;
+    let seat = globals
+        .registry()
+        .bind::<wl_seat::WlSeat, _, _>(seat, 2, &qh, ());
+
+    // wl-clipboard-rs と同様に ext を優先し、無い場合は wlr を使う。
+    if let Ok(manager) =
+        globals.bind::<ext_data_control_manager_v1::ExtDataControlManagerV1, _, _>(&qh, 1..=1, ())
+    {
+        manager.get_data_device(&seat, &qh, ());
+    } else {
+        let manager = globals
+            .bind::<zwlr_data_control_manager_v1::ZwlrDataControlManagerV1, _, _>(&qh, 1..=1, ())
+            .map_err(clipboard_error)?;
+        manager.get_data_device(&seat, &qh, ());
+    }
+
+    let mut snapshot = Snapshot::default();
+    queue.roundtrip(&mut snapshot).map_err(clipboard_error)?;
+    if snapshot.finished || snapshot.generation == 0 {
+        return Err(Error("clipboard: no initial selection received".into()));
+    }
+    let generation = snapshot.generation;
     let deadline = Instant::now() + SAVE_WAIT;
     let mut budget = MAX_SAVED;
     let mut saved = Vec::new();
-    for mime in mimes.into_iter().filter(|m| m != HINT_MIME) {
-        let (pipe, _) = paste::get_contents(
-            ClipboardType::Regular,
-            Seat::Unspecified,
-            paste::MimeType::Specific(&mime),
-        )
-        .map_err(|error| {
-            Error(format!(
-                "clipboard: cannot save the {mime} contents: {error}"
-            ))
-        })?;
-        let bytes = read_saved(pipe, deadline, budget)?;
-        budget -= bytes.len() as u64;
-        saved.push((mime, bytes));
+    if let Some(offer) = &snapshot.offer {
+        for mime in offer.mimes().into_iter().filter(|m| m != HINT_MIME) {
+            let (pipe, write) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)
+                .map_err(clipboard_error)?;
+            offer.receive(&mime, &write);
+            drop(write);
+            queue.flush().map_err(clipboard_error)?;
+            let bytes = read_saved(std::fs::File::from(pipe), deadline, budget)?;
+            budget -= bytes.len() as u64;
+            saved.push((mime, bytes));
+        }
+    }
+    // 形式一覧だけでは、同じ形式の別のコピーを見分けられない。保存の間の selection イベントを確認する。
+    queue.roundtrip(&mut snapshot).map_err(clipboard_error)?;
+    if snapshot.finished || snapshot.generation != generation {
+        return Err(Error("clipboard: selection changed while saving".into()));
     }
     Ok(saved)
+}
+
+#[derive(Default)]
+struct Snapshot {
+    offer: Option<SnapshotOffer>,
+    generation: u64,
+    finished: bool,
+}
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Snapshot {
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+delegate_noop!(Snapshot: ignore wl_seat::WlSeat);
+
+type MimeList = Mutex<HashSet<String>>;
+
+// ext と wlr は通常の選択に同じイベントを使う。
+macro_rules! snapshot_protocols {
+    ($($variant:ident: $manager:ident::$Manager:ident,
+        $device:ident::$Device:ident, $offer:ident::$Offer:ident);+ $(;)?) => {
+        enum SnapshotOffer {
+            $($variant($offer::$Offer)),+
+        }
+
+        impl SnapshotOffer {
+            fn mimes(&self) -> HashSet<String> {
+                use wayland_client::Proxy as _;
+                match self {
+                    $(Self::$variant(offer) => offer.data::<MimeList>().unwrap().lock().unwrap().clone()),+
+                }
+            }
+
+            fn receive(&self, mime: &str, write: &impl std::os::fd::AsFd) {
+                match self {
+                    $(Self::$variant(offer) => offer.receive(mime.into(), write.as_fd())),+
+                }
+            }
+        }
+
+        impl Drop for SnapshotOffer {
+            fn drop(&mut self) {
+                match self {
+                    $(Self::$variant(offer) => offer.destroy()),+
+                }
+            }
+        }
+
+        $(
+            delegate_noop!(Snapshot: ignore $manager::$Manager);
+
+            impl Dispatch<$device::$Device, ()> for Snapshot {
+                fn event(
+                    state: &mut Self, _: &$device::$Device, event: $device::Event,
+                    _: &(), _: &Connection, _: &QueueHandle<Self>,
+                ) {
+                    match event {
+                        $device::Event::Selection { id } => {
+                            state.offer = id.map(SnapshotOffer::$variant);
+                            state.generation += 1;
+                        }
+                        $device::Event::Finished => state.finished = true,
+                        _ => {}
+                    }
+                }
+
+                wayland_client::event_created_child!(Snapshot, $device::$Device, [
+                    $device::EVT_DATA_OFFER_OPCODE => ($offer::$Offer, MimeList::default())
+                ]);
+            }
+
+            impl Dispatch<$offer::$Offer, MimeList> for Snapshot {
+                fn event(
+                    _: &mut Self, _: &$offer::$Offer, event: $offer::Event,
+                    mimes: &MimeList, _: &Connection, _: &QueueHandle<Self>,
+                ) {
+                    if let $offer::Event::Offer { mime_type } = event {
+                        mimes.lock().unwrap().insert(mime_type);
+                    }
+                }
+            }
+        )+
+    };
+}
+
+snapshot_protocols! {
+    Ext: ext_data_control_manager_v1::ExtDataControlManagerV1,
+        ext_data_control_device_v1::ExtDataControlDeviceV1, ext_data_control_offer_v1::ExtDataControlOfferV1;
+    Wlr: zwlr_data_control_manager_v1::ZwlrDataControlManagerV1,
+        zwlr_data_control_device_v1::ZwlrDataControlDeviceV1, zwlr_data_control_offer_v1::ZwlrDataControlOfferV1;
 }
 
 /// 今の Wayland のクリップボードに、この貸し出し固有の形式があるか。
@@ -773,3 +914,6 @@ mod tests {
         assert_eq!(clipboard.get_text().unwrap(), "user-new");
     }
 }
+
+#[cfg(test)]
+mod snapshot_tests;

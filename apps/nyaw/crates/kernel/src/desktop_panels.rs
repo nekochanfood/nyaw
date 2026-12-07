@@ -1414,15 +1414,10 @@ mod tests {
         kernel.subsystems.backend.scene_app = None;
         drag_to(&mut kernel, 0.9, false);
         let returned = control.touches();
-        assert_eq!(
-            returned.iter().map(|t| t.phase).collect::<Vec<_>>(),
-            [TouchPhase::Move, TouchPhase::Cancel]
-        );
-        assert!(
-            returned
-                .iter()
-                .all(|t| t.id == 1 && (t.x - 0.5).abs() < 1e-4 && (t.y - 0.5).abs() < 1e-4)
-        );
+        assert_eq!(returned.len(), 1);
+        let up = returned[0];
+        assert_eq!((up.id, up.phase, up.x), (1, TouchPhase::Up, 1.0));
+        assert!((up.y - 0.5).abs() < 1e-4);
         assert!(control.typed().is_empty());
         assert_eq!(target(&kernel), None);
     }
