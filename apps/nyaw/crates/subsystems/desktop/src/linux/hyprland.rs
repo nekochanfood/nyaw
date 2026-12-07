@@ -172,13 +172,6 @@ pub(super) fn focus(pid: u32) -> bool {
         || dispatched(run(&["dispatch", &legacy]).as_deref())
 }
 
-/// プロセス `pid` のウィンドウが、今フォーカスを持っているか。
-pub(super) fn focused(pid: u32) -> bool {
-    run(&["-j", "activewindow"])
-        .and_then(|out| serde_json::from_str::<Value>(&out).ok())
-        .is_some_and(|window| window["pid"] == pid)
-}
-
 /// フォーカスを移す要求。新しい版は Lua の形、古い版は dispatcher の名前の形で送る。
 fn focus_commands(pid: u32) -> (String, String) {
     (
