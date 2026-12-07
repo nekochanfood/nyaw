@@ -512,6 +512,74 @@ fn copy_xattrs(destination: &Path, temp_path: &Path) {
     }
 }
 
+/// 既存ファイルの DACL を一時ファイルに引き継ぐ。引き継げない場合は警告して保存を続ける。
+#[cfg(windows)]
+fn copy_dacl(destination: &Path, temp_path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+
+    use windows::Win32::{
+        Foundation::{HLOCAL, LocalFree},
+        Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT, SetNamedSecurityInfoW},
+        Security::{ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR},
+    };
+    use windows::core::PCWSTR;
+
+    fn wide(path: &Path) -> Vec<u16> {
+        let mut wide = path.as_os_str().encode_wide().collect::<Vec<_>>();
+        wide.push(0);
+        wide
+    }
+
+    let source = wide(destination);
+    let target = wide(temp_path);
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    // SAFETY: いずれも終端つきのパスで、バッファは呼び出しの間だけ使います。
+    let result = unsafe {
+        GetNamedSecurityInfoW(
+            PCWSTR(source.as_ptr()),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            Some(&mut dacl),
+            None,
+            &mut descriptor,
+        )
+    };
+    if result.is_err() {
+        logger::warn!(
+            "failed to copy config file ACL",
+            path = destination.display(),
+            error = ?result
+        );
+        return;
+    }
+    // SAFETY: `descriptor` は `GetNamedSecurityInfoW` が割り当てたもので、DACL はその中を指します。
+    let result = unsafe {
+        SetNamedSecurityInfoW(
+            PCWSTR(target.as_ptr()),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            Some(dacl.cast_const()),
+            None,
+        )
+    };
+    if !descriptor.0.is_null() {
+        // SAFETY: `descriptor` は `GetNamedSecurityInfoW` が割り当てたもので、一度だけ解放します。
+        unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
+    }
+    if result.is_err() {
+        logger::warn!(
+            "failed to copy config file ACL",
+            path = destination.display(),
+            error = ?result
+        );
+    }
+}
+
 /// `path` の設定ファイルのテーブル `table` の 1 つのキー `key` のみを書き換える（他のキーは保持する。ファイルやテーブルが
 /// 存在しなければ作成する）。既存のファイルが読み込めない・TOML として不正な場合は、上書きせずにエラーを返す。
 pub fn save_at(
@@ -565,8 +633,7 @@ pub fn save_at(
         .map_or("config.toml".into(), |name| {
             name.to_string_lossy().into_owned()
         });
-    let mut created = None;
-    for _ in 0..100 {
+    let (mut temp_file, temp_path) = loop {
         let n = NEXT_ID.fetch_add(1, Ordering::SeqCst);
         let name = format!(".{file_name}.tmp-{}-{n}", std::process::id());
         let candidate = dir.map_or_else(|| PathBuf::from(&name), |dir| dir.join(&name));
@@ -575,19 +642,10 @@ pub fn save_at(
             .create_new(true)
             .open(&candidate)
         {
-            Ok(file) => {
-                created = Some((file, candidate));
-                break;
-            }
+            Ok(file) => break (file, candidate),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(Error::Io(e)),
         }
-    }
-    let Some((mut temp_file, temp_path)) = created else {
-        return Err(Error::Io(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            "cannot create a temporary config file",
-        )));
     };
     #[cfg(target_os = "linux")]
     copy_xattrs(&destination, &temp_path);
@@ -601,6 +659,8 @@ pub fn save_at(
     }
     #[cfg(unix)]
     copy_ownership(&destination, &temp_path);
+    #[cfg(windows)]
+    copy_dacl(&destination, &temp_path);
     if let Err(error) = temp_file
         .write_all(doc.to_string().as_bytes())
         .and_then(|()| temp_file.sync_all())
@@ -1083,6 +1143,29 @@ bold_text = true
         };
         assert_eq!(got, 4);
         assert_eq!(&value[..4], b"keep");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn save_keeps_existing_dacl() {
+        let (dir, path) = exclusive_config("dacl", "[overlay]\nui_scale = 0.7\n");
+        let granted = std::process::Command::new("icacls")
+            .arg(&path)
+            .args(["/grant:r", "Everyone:R"])
+            .status()
+            .is_ok_and(|status| status.success());
+        if !granted {
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        save_at(&path, "overlay", "ui_scale", value(0.8f32)).unwrap();
+        let shown = std::process::Command::new("icacls")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&shown.stdout);
+        assert!(text.contains("Everyone:(R)"), "{text}");
         let _ = fs::remove_dir_all(&dir);
     }
 
