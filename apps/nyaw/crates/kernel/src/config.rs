@@ -284,8 +284,10 @@ impl Store {
                             }
                         }
                         SaveCommand::Flush(reply) => {
-                            let _ = reply.send(success);
-                            success = true;
+                            // 返信が届いた場合だけ結果をリセットする。届かなかった失敗は次の flush で報告する。
+                            if reply.send(success).is_ok() {
+                                success = true;
+                            }
                         }
                         SaveCommand::Stop => break,
                     }
@@ -426,13 +428,24 @@ pub fn save_at(
     };
     section.insert(key.into(), value);
     doc.insert(table.into(), section.into());
-    // `path` が symlink の場合は対象ファイルを置換する。
-    let destination = match fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_symlink() => {
-            fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
-        }
-        _ => path.to_path_buf(),
-    };
+    // `path` が symlink の場合はリンクを保持し、対象ファイルを置換する。
+    let mut destination = path.to_path_buf();
+    for _ in 0..40 {
+        let Ok(target) = fs::read_link(&destination) else {
+            break;
+        };
+        destination = if target.is_absolute() {
+            target
+        } else {
+            match destination
+                .parent()
+                .filter(|dir| !dir.as_os_str().is_empty())
+            {
+                Some(dir) => dir.join(target),
+                None => target,
+            }
+        };
+    }
     let dir = destination
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty());
@@ -471,6 +484,14 @@ pub fn save_at(
             "cannot create a temporary config file",
         )));
     };
+    // 既存ファイルがある場合は、そのアクセス権を一時ファイルに引き継ぐ。
+    if let Ok(metadata) = fs::metadata(&destination)
+        && let Err(error) = temp_file.set_permissions(metadata.permissions())
+    {
+        drop(temp_file);
+        let _ = fs::remove_file(&temp_path);
+        return Err(Error::Io(error));
+    }
     if let Err(error) = temp_file
         .write_all(doc.to_string().as_bytes())
         .and_then(|()| temp_file.sync_all())
@@ -863,6 +884,41 @@ bold_text = true
         let saved = parse(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(saved.overlay.ui_scale, Some(0.8));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_keeps_existing_file_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (dir, path) = exclusive_config("permissions", "[overlay]\nui_scale = 0.7\n");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        save_at(&path, "overlay", "ui_scale", value(0.8f32)).unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_through_dangling_symlink_keeps_link_and_creates_target() {
+        let (dir, path) = exclusive_config("symlink", "[other]\nvalue = 7\n");
+        fs::remove_file(&path).unwrap();
+        let target = dir.join("real.toml");
+        std::os::unix::fs::symlink("real.toml", &path).unwrap();
+        save_at(&path, "overlay", "ui_scale", value(0.8f32)).unwrap();
+        assert!(
+            fs::symlink_metadata(&path)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(target.is_file());
+        let saved = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved.overlay.ui_scale, Some(0.8));
         let _ = fs::remove_dir_all(&dir);
     }
 
