@@ -113,7 +113,7 @@ The method and limits depend on the display server.
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | X11                                        | Uses XSHM and XTest.                                                                                                                                                                                          |
 | wlroots-based compositors                  | Uses `ext-image-copy-capture` (or `wlr-screencopy` where it is not supported), a virtual pointer and a virtual keyboard. `wlr-screencopy` cannot read the system cursor image, so nyaw shows its own pointer. |
-| Other Wayland desktops (KDE Plasma, GNOME) | Uses `xdg-desktop-portal` and PipeWire. The first time, choose a display in the sharing prompt of your desktop. Characters missing from the current keyboard layout may not be typed.                         |
+| Other Wayland desktops (KDE Plasma, GNOME) | Uses `xdg-desktop-portal` and PipeWire. The first time, choose the monitors you want to mirror in your desktop's sharing prompt; select every monitor if you use more than one. On GNOME, turn on "Allow Remote Interaction" — without it the screen is shown but cannot be operated. Characters missing from the current keyboard layout may not be typed.                         |
 
 ## Launching apps on Linux [#linux-apps]
 

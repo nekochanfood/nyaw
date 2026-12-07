@@ -73,6 +73,12 @@ struct Setup {
     response: u32,
     /// libei で接続できる。
     eis: bool,
+    /// 開くときに渡す復元用のトークン。
+    restore_token: Option<&'static str>,
+    /// トークンの保存先（パス）。無いときは保存しない。
+    token_file: Option<&'static str>,
+    /// 開始の応答に復元用のトークンを含める。
+    return_token: bool,
 }
 
 const SETUP: Setup = Setup {
@@ -82,6 +88,9 @@ const SETUP: Setup = Setup {
     streams: &[(0, 0)],
     response: 0,
     eis: true,
+    restore_token: None,
+    token_file: None,
+    return_token: false,
 };
 
 type Calls = Arc<Mutex<Vec<String>>>;
@@ -166,10 +175,14 @@ impl Fake {
                 (node, properties)
             })
             .collect();
-        Results::from([
+        let mut results = Results::from([
             ("devices", Variant::new(self.setup.devices)),
             ("streams", Variant::new(streams)),
-        ])
+        ]);
+        if self.setup.return_token {
+            results.insert("restore_token", Variant::new("fake-token-123"));
+        }
+        results
     }
 }
 
@@ -273,8 +286,10 @@ impl FakeRemoteDesktop {
         #[zbus(connection)] connection: &Connection,
     ) -> fdo::Result<OwnedObjectPath> {
         let [types, persist] = ["types", "persist_mode"].map(|k| number(&options, k));
-        self.0
-            .record(format!("SelectDevices types={types:?} persist={persist:?}"));
+        let token = options.contains_key("restore_token");
+        self.0.record(format!(
+            "SelectDevices types={types:?} persist={persist:?} token={token}"
+        ));
         self.0
             .respond(connection, &header, &options, 0, Results::new())
             .await
@@ -391,7 +406,12 @@ impl Desktop {
                 .await
                 .unwrap();
             let screencast = Screencast::with_connection(client).await.unwrap();
-            (service, Portal::open_on(screencast).await)
+            let token = setup.restore_token.map(str::to_owned);
+            let token_file = setup.token_file.map(std::path::PathBuf::from);
+            (
+                service,
+                Portal::open_on(screencast, token, token_file).await,
+            )
         });
         Self {
             opened,
@@ -440,8 +460,8 @@ fn a_remote_desktop_session_sends_input_over_libei() {
         desktop.calls(),
         [
             "RemoteDesktop.CreateSession",
+            "SelectDevices types=Some(3) persist=Some(2) token=false",
             "SelectSources types=Some(1) cursor=Some(4) persist=None",
-            "SelectDevices types=Some(3) persist=Some(2)",
             "RemoteDesktop.Start",
             "ConnectToEIS",
         ]
@@ -646,6 +666,60 @@ fn buttons_use_their_evdev_codes() {
     assert_eq!(evdev_button(Button::Left), 272);
     assert_eq!(evdev_button(Button::Right), 273);
     assert_eq!(evdev_button(Button::Middle), 274);
+}
+
+fn token_file(name: &str) -> (std::path::PathBuf, &'static str) {
+    let path = std::env::temp_dir().join(format!("nyaw-portal-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let leaked: &'static str = Box::leak(path.to_string_lossy().into_owned().into_boxed_str());
+    (path, leaked)
+}
+
+/// 操作を許可されなかった選択のトークンは保存せず、保存済みの選択も消す。
+/// 残すと、次回から確認画面なしで操作できない状態が続くためである。
+#[test]
+fn a_token_is_saved_only_when_the_pointer_is_allowed() {
+    let (path, file) = token_file("saved");
+    let desktop = Desktop::open(Setup {
+        token_file: Some(file),
+        return_token: true,
+        ..SETUP
+    });
+    desktop.portal();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "fake-token-123");
+
+    let (path, file) = token_file("cleared");
+    std::fs::write(&path, "old-token").unwrap();
+    let desktop = Desktop::open(Setup {
+        devices: KEYBOARD,
+        token_file: Some(file),
+        return_token: true,
+        ..SETUP
+    });
+    desktop.portal();
+    assert!(!path.exists(), "a view-only choice must not be restored");
+}
+
+/// 復元した選択でキーボードが許可されていなければ、トークンを使わず開き直す。
+#[test]
+fn a_restored_session_without_all_permissions_asks_again_without_the_token() {
+    let (_path, file) = token_file("restored");
+    let desktop = Desktop::open(Setup {
+        devices: POINTER,
+        restore_token: Some("old-token"),
+        token_file: Some(file),
+        return_token: true,
+        ..SETUP
+    });
+    assert!(!desktop.portal().restored);
+    let calls = desktop.calls();
+    let selects: Vec<&String> = calls
+        .iter()
+        .filter(|c| c.starts_with("SelectDevices"))
+        .collect();
+    assert_eq!(selects.len(), 2, "{calls:?}");
+    assert!(selects[0].contains("token=true"), "{calls:?}");
+    assert!(selects[1].contains("token=false"), "{calls:?}");
 }
 
 #[test]
