@@ -12,6 +12,15 @@ test.describe("言語の振り分け", () => {
     expect(res.headers().location).toBe("/ja");
   });
 
+  test("Accept-Language の * は明示的に拒否された言語を選ばない", async ({ request }) => {
+    const res = await request.get("/", {
+      headers: { "Accept-Language": "en;q=0, *;q=0.5" },
+      maxRedirects: 0,
+    });
+    expect(res.status()).toBe(308);
+    expect(res.headers().location).toBe("/ja");
+  });
+
   test("cookie の言語を Accept-Language より優先する", async ({ request }) => {
     const res = await request.get("/download", {
       headers: { "Accept-Language": "ja", Cookie: "locale=en" },
