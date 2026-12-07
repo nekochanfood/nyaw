@@ -2,7 +2,7 @@
 //! ファイルが無ければ既定値。優先順位（コマンドライン > 環境変数 > ここ）は呼び出し側が決める。
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -260,6 +260,8 @@ pub struct Store {
     commands: mpsc::Sender<SaveCommand>,
     worker: Option<JoinHandle<()>>,
     finished: mpsc::Receiver<()>,
+    started: bool,
+    queued: AtomicBool,
     stalled: AtomicBool,
     fallback_failed: AtomicBool,
 }
@@ -290,15 +292,15 @@ impl Store {
                 }
                 let _ = finished_tx.send(());
             });
-        let worker = match worker {
-            Ok(worker) => Some(worker),
+        let (worker, started) = match worker {
+            Ok(worker) => (Some(worker), true),
             Err(error) => {
                 logger::error!(
                     "cannot start config writer, saving synchronously",
                     path = path.display(),
                     error = error
                 );
-                None
+                (None, false)
             }
         };
         Self {
@@ -306,6 +308,8 @@ impl Store {
             commands,
             worker,
             finished,
+            started,
+            queued: AtomicBool::new(false),
             stalled: AtomicBool::new(false),
             fallback_failed: AtomicBool::new(false),
         }
@@ -321,18 +325,21 @@ impl Store {
         if self
             .commands
             .send(SaveCommand::Write(table.into(), key.into(), value.clone()))
-            .is_err()
+            .is_ok()
         {
-            // ワーカーが起動しなかった、または終了済みであれば、依頼したこのスレッドで保存する。
-            if let Err(error) = save_at(&self.path, table, key, value) {
-                self.fallback_failed.store(true, Ordering::SeqCst);
-                warn_save_failed(&self.path, table, key, error);
-            }
+            self.queued.store(true, Ordering::SeqCst);
+            return;
+        }
+        // ワーカーが起動しなかった、または終了済みであれば、依頼したこのスレッドで保存する。
+        if let Err(error) = save_at(&self.path, table, key, value) {
+            self.fallback_failed.store(true, Ordering::SeqCst);
+            warn_save_failed(&self.path, table, key, error);
         }
     }
 
     /// それまでの依頼を最大 [`FLUSH_TIMEOUT`] まで待ち、前回の flush 以降に失敗がなければ true を返す。
-    /// ワーカーが応答しない場合は時間切れで false を返し、終了の処理が進むようにする。
+    /// ワーカーが応答しない場合は時間切れで false を返し、終了の処理が進むようにする。時間切れの場合、ワーカーに残っていた
+    /// 未保存の変更は失われる可能性がある。
     pub fn flush(&self) -> bool {
         self.flush_within(FLUSH_TIMEOUT)
     }
@@ -340,11 +347,16 @@ impl Store {
     fn flush_within(&self, timeout: Duration) -> bool {
         let (reply, received) = mpsc::sync_channel(0);
         if self.commands.send(SaveCommand::Flush(reply)).is_err() {
+            // 起動後にワーカーが終了し、受理した変更が残っていれば、その変更は保存されていない。
+            if self.started && self.queued.swap(false, Ordering::SeqCst) {
+                return false;
+            }
             // ワーカーが無い場合の書き込みは同期処理済みである。前回の flush 以降の失敗だけを報告する。
             return !self.fallback_failed.swap(false, Ordering::SeqCst);
         }
         match received.recv_timeout(timeout) {
             Ok(success) => {
+                self.queued.store(false, Ordering::SeqCst);
                 self.stalled.store(false, Ordering::SeqCst);
                 success
             }
@@ -414,11 +426,67 @@ pub fn save_at(
     };
     section.insert(key.into(), value);
     doc.insert(table.into(), section.into());
-    if let Some(dir) = path.parent() {
+    // `path` が symlink の場合は対象ファイルを置換する。
+    let destination = match fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_symlink() => {
+            fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+        }
+        _ => path.to_path_buf(),
+    };
+    let dir = destination
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty());
+    if let Some(dir) = dir {
         fs::create_dir_all(dir).map_err(Error::Io)?;
     }
     // ponytail: 書き換えでコメントは消える。残したければ toml_edit。
-    fs::write(path, doc.to_string()).map_err(Error::Io)
+    // 同じディレクトリの一時ファイルへの書き込みが終わってから置換する。途中で止まっても旧ファイルは残る。
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let file_name = destination
+        .file_name()
+        .map_or("config.toml".into(), |name| {
+            name.to_string_lossy().into_owned()
+        });
+    let mut created = None;
+    for _ in 0..100 {
+        let n = NEXT_ID.fetch_add(1, Ordering::SeqCst);
+        let name = format!(".{file_name}.tmp-{}-{n}", std::process::id());
+        let candidate = dir.map_or_else(|| PathBuf::from(&name), |dir| dir.join(&name));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                created = Some((file, candidate));
+                break;
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(Error::Io(e)),
+        }
+    }
+    let Some((mut temp_file, temp_path)) = created else {
+        return Err(Error::Io(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "cannot create a temporary config file",
+        )));
+    };
+    if let Err(error) = temp_file
+        .write_all(doc.to_string().as_bytes())
+        .and_then(|()| temp_file.sync_all())
+    {
+        drop(temp_file);
+        let _ = fs::remove_file(&temp_path);
+        return Err(Error::Io(error));
+    }
+    drop(temp_file);
+    match fs::rename(&temp_path, &destination) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = fs::remove_file(&temp_path);
+            Err(Error::Io(error))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -694,6 +762,8 @@ bold_text = true
             commands,
             worker: None,
             finished,
+            started: false,
+            queued: AtomicBool::new(false),
             stalled: AtomicBool::new(false),
             fallback_failed: AtomicBool::new(false),
         };
@@ -729,6 +799,8 @@ bold_text = true
             commands,
             worker: Some(worker),
             finished,
+            started: true,
+            queued: AtomicBool::new(false),
             stalled: AtomicBool::new(false),
             fallback_failed: AtomicBool::new(false),
         };
@@ -749,6 +821,49 @@ bold_text = true
         );
         release.send(()).unwrap();
         exited.recv_timeout(Duration::from_secs(2)).unwrap();
+    }
+
+    #[test]
+    fn flush_reports_failure_when_started_worker_exited_with_queued_write() {
+        let (commands, receiver) = mpsc::channel();
+        drop(receiver);
+        let (finished_tx, finished) = mpsc::channel();
+        drop(finished_tx);
+        let store = Store {
+            path: PathBuf::from("config.toml"),
+            commands,
+            worker: Some(thread::spawn(|| {})),
+            finished,
+            started: true,
+            // 終了前に受理した変更がある状態を再現する。
+            queued: AtomicBool::new(true),
+            stalled: AtomicBool::new(false),
+            fallback_failed: AtomicBool::new(false),
+        };
+        assert!(!store.flush());
+        drop(store);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_save_keeps_existing_file_and_leaves_no_temp_file() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (dir, path) = exclusive_config("atomic-save", "[overlay]\nui_scale = 0.7\n");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let result = save_at(&path, "overlay", "ui_scale", value(0.8f32));
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[overlay]\nui_scale = 0.7\n"
+        );
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        save_at(&path, "overlay", "ui_scale", value(0.8f32)).unwrap();
+        let saved = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved.overlay.ui_scale, Some(0.8));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
