@@ -16,8 +16,9 @@ export function localeRedirect(request: Request): Response | undefined {
   const url = new URL(request.url);
   const first = url.pathname.split("/")[1];
   const rest = url.pathname.slice(`/${first}`.length);
-  if (isLocale(first) && Object.hasOwn(MOVED, rest)) {
-    return redirect(`/${first}${MOVED[rest]}${url.search}`);
+  const oldPath = rest.replace(/\/$/, "");
+  if (isLocale(first) && Object.hasOwn(MOVED, oldPath)) {
+    return redirect(`/${first}${MOVED[oldPath]}${url.search}`);
   }
   if (isLocale(first) || /^[_@]/.test(first ?? "") || url.pathname.includes(".")) return;
   const alias = Object.hasOwn(ALIASES, first ?? "") ? ALIASES[first ?? ""] : undefined;
