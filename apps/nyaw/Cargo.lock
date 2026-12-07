@@ -1052,6 +1052,7 @@ name = "compositor"
 version = "2026.0.5-dev.0"
 dependencies = [
  "arboard",
+ "libc",
  "logger",
  "os",
  "rustix",
@@ -3588,6 +3589,7 @@ name = "monado"
 version = "2026.0.5-dev.0"
 dependencies = [
  "libloading",
+ "logger",
  "openxr_scene",
 ]
 

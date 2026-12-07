@@ -10,8 +10,8 @@ pub struct WindowInfo {
     pub id: u64,
     pub title: String,
     pub app_id: String,
-    /// アプリのプロセス。xwayland-satellite を経由する X11 のアプリと、このプロセスの中のクライアントは `None`。
-    pub pid: Option<u32>,
+    /// アプリのプロセス。xwayland-satellite を経由する X11 のアプリと、安全にプロセスを特定できないクライアントは `None`。
+    pub process: Option<super::Process>,
     /// このウィンドウに重ねて出ているダイアログの数。
     pub dialogs: usize,
 }

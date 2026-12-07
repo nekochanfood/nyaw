@@ -171,6 +171,53 @@ fn spec_attaches_locks_and_sizes_panel(cx: &mut TestAppContext) {
     assert_eq!((p.size, p.resolution), (Vec2::new(0.1, 0.05), (10, 5)));
 }
 
+#[gpui::test]
+fn closed_parent_cancels_pending_children_and_new_ids_discard_early_commands(
+    cx: &mut TestAppContext,
+) {
+    let mut kernel = Kernel::boot(Some("novr"), Default::default(), false).unwrap();
+    let parent = cx
+        .update(|cx| {
+            open_panel(
+                &mut kernel,
+                PanelSpec::root(Pose::IDENTITY, |_, _, _| Probe::default()),
+                0,
+                cx,
+            )
+        })
+        .unwrap()
+        .0;
+    let child = PanelSpec::child(parent, false, |_, _, _| Probe::default());
+    let mut bar = PanelSpec::root(Pose::IDENTITY, |_, _, _| Probe::default());
+    bar.nav_bar_of = Some(parent);
+    kernel.apply(parent, PanelCommand::Close);
+    assert!(
+        cx.update(|cx| open_panel(&mut kernel, child, 1, cx))
+            .is_none()
+    );
+    assert!(
+        cx.update(|cx| open_panel(&mut kernel, bar, 1, cx))
+            .is_none()
+    );
+    assert!(kernel.get_panel(1).is_none());
+
+    cx.update(|cx| command(1, PanelCommand::Close, cx));
+    let spec = PanelSpec::root(Pose::IDENTITY, |id, _, cx| {
+        command(id, PanelCommand::Lock(true), cx);
+        Probe::default()
+    });
+    let panel = cx
+        .update(|cx| open_panel(&mut kernel, spec, 1, cx))
+        .unwrap()
+        .0;
+    cx.update(|cx| sync_panel(&mut kernel, panel, cx));
+    assert!(!kernel.panel(panel).closed);
+    assert!(
+        kernel.panel(panel).locked,
+        "commands issued by the builder are preserved"
+    );
+}
+
 /// `full_detail` を付けて開いたパネルは、遠くにあっても LOD0（付けないパネルは距離で粗くなる）。
 #[gpui::test]
 fn full_detail_spec_keeps_a_far_panel_at_full_resolution(cx: &mut TestAppContext) {

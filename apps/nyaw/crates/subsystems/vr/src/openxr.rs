@@ -244,6 +244,8 @@ pub(crate) struct OpenXrBackend {
     quit: bool,
     /// 主セッションの通知（`MainSessionVisibilityChangedEXTX`）が届いた。主アプリが有ることを示す。
     main_seen: bool,
+    /// 主アプリとして起動した（オーバーレイのセッションではない）。
+    standalone: bool,
     /// ランタイムのライブラリを読み込んでいるプロセス（実行中のゲームの候補）。
     clients: openxr_scene::Clients,
     /// libmonado への接続（Monado 系のときだけ。デバイス・電池・各種操作に使う）。
@@ -493,8 +495,9 @@ impl OpenXrBackend {
             immutable_swapchains: false,
             quit: false,
             main_seen: false,
+            standalone,
             // ランタイムごとの判別は、ここに並べる（Monado 系は `monado`）。
-            clients: openxr_scene::Clients::watch(&[monado::open]),
+            clients: openxr_scene::Clients::watch(&[monado::open], !standalone),
             monado: monado::connect_loaded(),
             monado_snapshot: (None, Vec::new(), Vec::new()),
             runtime_name,
@@ -1075,6 +1078,14 @@ impl VrBackend for OpenXrBackend {
         Some(self)
     }
 
+    fn block_app_input(&mut self, block: bool) {
+        // 主アプリとして動いているときは遮断の対象が自分自身になるため行わない。
+        // 実際の設定は背景のスレッドが行う（libmonado の呼び出しは IPC で待機するため）。
+        if !self.standalone {
+            self.clients.set_blocked(block);
+        }
+    }
+
     fn max_overlays(&self) -> Option<usize> {
         Some(self.max_layers)
     }
@@ -1466,6 +1477,35 @@ mod tests {
         assert_eq!(battery, None);
         let (device, _) = monado_device(&info("Mystery", None, None));
         assert_eq!(device.device, Device::Tracker("Mystery".into()));
+
+        let (device, battery) = monado_device(&info(
+            "Controller R",
+            Some(Role::Right),
+            Some(BatteryStatus {
+                charge: 0.0,
+                charging: false,
+            }),
+        ));
+        assert_eq!(device.device, Device::Controller(Hand::Right));
+        assert_eq!(battery.map(|b| b.level), Some(0.0));
+    }
+
+    #[test]
+    fn monado_reference_spaces_keep_the_openxr_numbering() {
+        use monado::ReferenceSpace as M;
+        assert_eq!(to_monado_space(ReferenceSpace::View), M::View);
+        assert_eq!(to_monado_space(ReferenceSpace::Local), M::Local);
+        assert_eq!(to_monado_space(ReferenceSpace::LocalFloor), M::LocalFloor);
+        assert_eq!(to_monado_space(ReferenceSpace::Stage), M::Stage);
+        assert_eq!(to_monado_space(ReferenceSpace::Unbounded), M::Unbounded);
+    }
+
+    #[test]
+    fn comm_of_reads_the_process_name() {
+        // 存在しないプロセスの名前は分からない（Linux では `/proc/<pid>/comm` が無い）。
+        assert_eq!(comm_of(0), None);
+        #[cfg(target_os = "linux")]
+        assert!(comm_of(std::process::id()).is_some_and(|comm| !comm.is_empty()));
     }
 
     #[test]

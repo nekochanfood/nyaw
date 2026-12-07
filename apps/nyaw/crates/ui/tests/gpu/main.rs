@@ -80,7 +80,17 @@ const CASES: &[Case] = &[
 
 /// 描画した画像を調べるだけのケース。他のケースと同時に実行できる。ここにないケースは、決まった時間を待って
 /// 結果を確かめるなど、負荷で失敗し得るため、1 つずつ実行する。
-const PARALLEL: &[&str] = &["a11y", "emoji", "font_weights", "gpu_capture", "look"];
+const PARALLEL: &[&str] = &[
+    "a11y",
+    "emoji",
+    "font_weights",
+    "gpu_capture",
+    "look",
+    "rotation",
+    "round_clip",
+    "stroke_caps",
+    "superellipse",
+];
 
 fn main() -> ExitCode {
     if let Ok(name) = std::env::var(CASE) {

@@ -42,11 +42,16 @@ pub(super) fn read() -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn write(text: &str) {
-    if let Some(host) = host()
-        && let Err(error) = host.lock().unwrap().set_text(text)
-    {
-        logger::warn!("cannot set the host clipboard", error = error.to_string());
+pub(super) fn write(text: &str) -> bool {
+    let Some(host) = host() else {
+        return false;
+    };
+    match host.lock().unwrap().set_text(text) {
+        Ok(()) => true,
+        Err(error) => {
+            logger::warn!("cannot set the host clipboard", error = error.to_string());
+            false
+        }
     }
 }
 
@@ -63,7 +68,7 @@ mod tests {
         }
         assert!(!available());
         assert_eq!(read(), "");
-        write("ignored");
+        assert!(!write("ignored"));
         assert_eq!(read(), "");
     }
 }

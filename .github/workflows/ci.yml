@@ -189,17 +189,26 @@ jobs:
           NYAW_PHONON: ${{ format(runner.os == 'Windows' && '{0}\apps\nyaw\target\debug\phonon.dll' || '{0}/apps/nyaw/target/debug/libphonon.so', github.workspace) }}
         run: env -u NYAW_SKIP_PHONON cargo test --locked -p audio -- --ignored steam_audio
         shell: bash
+      # 偽の phonon を C でビルドして Phonon ラッパーを通す検証（Linux のみ）。`--ignored` のため上のテストでは実行されない
+      - name: Test fake phonon
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo test --locked -p audio --lib -- --ignored fake_phonon
+        shell: bash
       # 実際の描画を、lavapipe（上の mesa-vulkan-drivers）で確かめる（Linux のみ）。画面の配信の画像（共有メモリと
-      # DMA-BUF）の取り込みと、パネルの描画（ui/tests/gpu のうち、表示サーバーなしで通るケース）。
-      # site は Windows 専用のため含めない。上のテストが失敗しても実行する
+      # DMA-BUF）の取り込みと転送、パネルの描画（ui/tests/gpu のうち、表示サーバーなしで通るケース）。
+      # DMA-BUF の取り込みは lavapipe に VK_EXT_image_drm_format_modifier が無くスキップされる（実 GPU が要る）。
+      # guide と novr_keys は Windows 専用のため含めない。上のテストが失敗しても実行する
       - name: Test GPU rendering
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         env:
           # ui の GPU テストのうち同時に実行できるケース（tests/gpu/main.rs の PARALLEL）を、ランナーのコア数まで同時に実行する
           NYAW_GPU_JOBS: 4
+          # 共有メモリの取り込みを lavapipe で実際に検証するよう失敗にする（検証せずに通ることを防ぐ）
+          NYAW_REQUIRE_GPU_IMPORT: "1"
         run: |
           cargo test --locked -p vr --lib -- --ignored import
-          cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod test_panels tutorial
+          cargo test --locked -p vr --lib -- --ignored gpu::tests
+          cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod rotation round_clip setup_intro stroke_caps superellipse test_panels tutorial
         shell: bash
       # novr の GPU 描画（minifb のウィンドウが要る）を、Xvfb と lavapipe で確かめる（Linux のみ）。上のテストが失敗しても実行する
       - name: Test novr GPU
@@ -213,6 +222,11 @@ jobs:
         env:
           NYAW_X11_SERVER: xvfb
         run: cargo test --locked -p desktop --test linux_capture -- --ignored --test-threads=1 x11_
+        shell: bash
+      # 偽の libmonado を C でビルドして FFI を通す検証（Linux のみ）。`--ignored` のため上のテストでは実行されない
+      - name: Test fake libmonado
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo test --locked -p monado --test fake_libmonado -- --ignored
         shell: bash
       # GPUI（vendor/gpui）とパネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに
       # 含まれないため個別に実行する（apps/nyaw/AGENT.md の「vendor のテスト」）。上のテストが失敗しても実行する

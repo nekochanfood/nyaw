@@ -153,7 +153,11 @@ impl<V: Render> Panels<V> {
         kernel: &mut Kernel<B>,
         spec: PanelSpec,
     ) {
+        if !spec.can_open(kernel) {
+            return;
+        }
         let id = self.windows.len();
+        cx.cx.update(|cx| panels::prepare_panel(id, cx));
         let pose = spec.pose_for(kernel, id);
         let parent = spec.parent();
         let input = spec.input_options();

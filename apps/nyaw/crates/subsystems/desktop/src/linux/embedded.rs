@@ -165,18 +165,21 @@ pub(crate) fn close_app(id: &str) {
 /// このウィンドウのものであるプロセスを加える。
 pub(crate) fn terminate_app(id: &str, force: bool) {
     let windows: Vec<_> = windows_of(id).collect();
-    let mut pids: Vec<u32> = windows.iter().filter_map(|w| w.pid).collect();
+    let mut processes: Vec<_> = windows.iter().filter_map(|w| w.process.clone()).collect();
     for (desktop_id, members) in compositor::launched() {
         if let Some(app) = installed(&desktop_id)
             && windows.iter().any(|w| source(w.clone()).owned_by(&app))
         {
-            pids.extend(members);
+            processes.extend(members);
         }
     }
-    pids.sort_unstable();
-    pids.dedup();
-    logger::info!("terminating an app", app = id, force = force, pids = ?pids);
-    compositor::terminate(&pids, force);
+    logger::info!(
+        "terminating an app",
+        app = id,
+        force = force,
+        processes = processes.len()
+    );
+    compositor::terminate(&processes, force);
 }
 
 /// nyaw が終了する前に、アプリが閉じるのを待つ時間と、SIGTERM の後に終了を待つ時間。
@@ -352,7 +355,7 @@ mod tests {
             id,
             title: title.into(),
             app_id: app_id.into(),
-            pid: None,
+            process: None,
             dialogs,
         }
     }

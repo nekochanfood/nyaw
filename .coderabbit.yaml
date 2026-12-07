@@ -1,0 +1,60 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit の設定。この設定は、CodeRabbit の画面の設定より優先される。
+language: ja-JP
+tone_instructions: 常体（だ・である）の技術文書の文体で書く。「重要なのは」のような空句、英語の直訳の比喩（「運ぶ」「開かれた問い」）、モデルやデータを主語にした擬人化を避ける。
+early_access: false
+
+reviews:
+  profile: chill
+  # ブロックする指摘がなければ承認し、あれば変更を依頼する。承認の上限は画面の設定（全体）と同じにそろえる
+  auto_approvals:
+    enabled: true
+    max_security_risk: moderate
+    overrides:
+      # ワークフローと CodeRabbit の設定を変える PR は、人が確かめる（リリースの権限とレビューの基準に関わるため）
+      - enabled: false
+        paths:
+          - ".github/workflows/**"
+          - ".coderabbit.yaml"
+  # 生成物とロックファイル、取り込んだ外部のコードは読まない（triage.sh の「数えない」対象と同じ）
+  path_filters:
+    - "!**/Cargo.lock"
+    - "!pnpm-lock.yaml"
+    - "!**/routeTree.gen.ts"
+    - "!apps/nyaw/vendor/**"
+    - "!apps/nyaw/.pnpm/**"
+  auto_review:
+    enabled: true
+    drafts: false
+    # 修正のコミットを重ねても、レビューを止めない（既定は 5 コミットで一時停止する）
+    auto_pause_after_reviewed_commits: 0
+  # ラベルは triage.yml が付ける
+  suggested_labels: false
+  poem: false
+  in_progress_fortune: false
+  finishing_touches:
+    simplify:
+      enabled: true
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: "Conventional Commits の形式（例 `feat: …`、`fix(vr): …`、`ci: …`）にする。"
+    custom_checks:
+      - name: ドキュメントの更新
+        mode: warning
+        instructions: |
+          次のどれかを変える PR は、`docs/` の対応するページも、同じ PR で ja と en の両方を更新していること。
+          - アプリの操作の手順
+          - 動作の条件
+          - 対応状況（OS、VR ランタイム、機能）
+          - ライセンス
+          テストや内部の整理だけの PR、ドキュメント自体の PR は、この確認の対象外として合格にする。
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    # 各パッケージの設計と規約。レビューの基準として読ませる
+    filePatterns:
+      - "AGENT.md"
+      - "**/AGENT.md"
+      - "locales/GUIDELINES.md"
