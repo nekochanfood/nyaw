@@ -79,6 +79,7 @@ mod tests {
             shared: Arc::new(crate::Shared {
                 windows: Mutex::new(Vec::new()),
                 focused: Default::default(),
+                pending_blurs: Default::default(),
                 pointed: Default::default(),
                 cursor: Mutex::new(None),
                 generation: Default::default(),
