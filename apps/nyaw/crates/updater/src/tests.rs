@@ -192,6 +192,38 @@ fn a_previous_incomplete_update_is_reported_after_checking(cx: &mut gpui::TestAp
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 完了しなかった更新の対象リリースが一覧から消えた場合は、確認の完了までに記録も消え、
+/// 次の更新が新しい記録を書く前に競合しない。
+#[gpui::test]
+fn a_stale_attempt_is_cleared_by_the_time_checking_finishes(cx: &mut gpui::TestAppContext) {
+    let (base, _files) = fixture();
+    let dir = temp("stale");
+    update::record_attempt(&dir, 999).unwrap();
+    cx.update(|cx| {
+        cx.set_global(Updater {
+            build: 650,
+            feed: Some(fake::feed(&base)),
+            dir: dir.clone(),
+            launch: fake_launch,
+            incomplete_attempt: Some(999),
+            ..Default::default()
+        });
+        cx.default_global::<preferences::State>()
+            .current
+            .update_channel = UpdateChannel::Nightly;
+        check_now(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let u = state(cx);
+        assert_eq!(u.incomplete_attempt, None);
+        assert!(u.error.is_none(), "{:?}", u.error);
+        assert!(matches!(u.step, Step::Idle));
+    });
+    assert!(!update::attempt_path(&dir).exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_version_is_embedded() {
     assert!(!VERSION.is_empty());

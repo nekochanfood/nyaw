@@ -126,11 +126,21 @@ pub fn check_now(cx: &mut App) {
     };
     u.step = Step::Checking;
     u.error = None;
-    let task = cx
-        .background_executor()
-        .spawn(async move { update::check(&feed) });
+    let (attempt, dir) = (u.incomplete_attempt, u.dir.clone());
+    let task = cx.background_executor().spawn(async move {
+        let result = update::check(&feed);
+        // 完了していない更新の対象が一覧から消えていれば記録も意味を失う。背景で消してから
+        // 完了を返し、Idle に戻る前に終わらせる（次の更新の記録と競合させない）。
+        let stale = attempt.is_some_and(
+            |target| matches!(&result, Ok(found) if !found.iter().any(|r| r.build == target)),
+        );
+        if stale {
+            update::remove_attempt(&dir);
+        }
+        (result, stale)
+    });
     cx.spawn(async move |cx| {
-        let result = task.await;
+        let (result, stale) = task.await;
         cx.update(|cx| {
             let u = cx.default_global::<Updater>();
             u.step = Step::Idle;
@@ -139,24 +149,16 @@ pub fn check_now(cx: &mut App) {
                     u.found = found;
                     u.checked = true;
                     // 前回の更新が完了していない場合、確認できてもその旨をエラーとして残す。
-                    // 対象のリリースが一覧から消えていれば、記録も意味を失うため消す。
-                    let mut stale_dir = None;
                     if let Some(target) = u.incomplete_attempt {
-                        if u.found.iter().any(|r| r.build == target) {
+                        if stale {
+                            u.incomplete_attempt = None;
+                        } else if u.found.iter().any(|r| r.build == target) {
                             u.error = Some(format!(
                                 "the previous update (build {target}) did not complete; retry the update"
                             ));
-                        } else {
-                            u.incomplete_attempt = None;
-                            stale_dir = Some(u.dir.clone());
                         }
                     }
                     let build = u.build;
-                    if let Some(dir) = stale_dir {
-                        cx.background_executor()
-                            .spawn(async move { update::remove_attempt(&dir) })
-                            .detach();
-                    }
                     match latest(cx) {
                         Some(r) => logger::info!(
                             "update available",

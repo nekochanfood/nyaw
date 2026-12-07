@@ -30,7 +30,7 @@
 更新は、`update` サブシステムが示す実行中のビルドの取得元（`Feed::installed`）から、同じ配布形式のアセットを適用する。配布物から起動していないビルド（Linux の `cargo build` の成果物など）には取得元がなく、`check_now` は「このビルドはリリースの配布物から導入されていない」旨のエラーを設定する。テストは取得元を差し替えるため、どの OS でも同じ手順を検証できる。
 
 1. **リリースの確認 (`check_now`)**:
-   - バックグラウンドスレッドで GitHub API（`GET /repos/<owner>/<repo>/releases?per_page=30`）の全ページを取得する。
+   - バックグラウンドスレッドで GitHub API（`GET /repos/<owner>/<repo>/releases?per_page=100`）の全ページを取得する（ページングとクォータの扱いは [`crates/subsystems/update`](../subsystems/update/AGENT.md)）。
    - ダッシュボード起動時、以降 6 時間ごと、および設定画面の「今すぐ確認」押下時に実行される（リリースビルドのみ）。
 2. **更新の通知**:
    - 新しいビルドが検出された場合、ダッシュボードの操作バー上に更新ボタン（`dashboard-update`）を表示し、設定画面のアップデート詳細ページにリリースノート（Markdown）と更新ボタンを表示する。
