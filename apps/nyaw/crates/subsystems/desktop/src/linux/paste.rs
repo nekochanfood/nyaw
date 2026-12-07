@@ -114,7 +114,8 @@ fn paste_wayland(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<
 
 fn paste_x11(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<(), Error> {
     let mut clipboard = Clipboard::new().map_err(|e| Error(format!("clipboard: {e}")))?;
-    let previous = Previous::read(&mut clipboard);
+    // 保存できない大きさの画像は、借りる前に中止する（借りたあとに消すことはしない）。
+    let previous = Previous::read(&mut clipboard)?;
     let mut clipboard = Some(clipboard);
     let result = catch_unwind(AssertUnwindSafe(|| {
         let clipboard = clipboard
@@ -148,11 +149,19 @@ enum Previous {
 }
 
 impl Previous {
-    fn read(clipboard: &mut Clipboard) -> Self {
+    fn read(clipboard: &mut Clipboard) -> Result<Self, Error> {
         if let Ok(text) = clipboard.get_text() {
-            return Self::Text(text);
+            return Ok(Self::Text(text));
         }
-        clipboard.get_image().map_or(Self::Empty, Self::Image)
+        // 画像は、大きさを確認してから読む。大きすぎる画像を読み込むと、所有者が渡す分だけメモリを使うため。
+        match clipboard_png_size() {
+            PngSize::Has(size) if size as u64 <= MAX_SAVED => {
+                Ok(clipboard.get_image().map_or(Self::Empty, Self::Image))
+            }
+            PngSize::Has(_) => Err(Error("the clipboard image is too large to hold".into())),
+            PngSize::None => Ok(Self::Empty),
+            PngSize::Unknown => Err(Error("cannot check the clipboard contents".into())),
+        }
     }
 
     fn restore(self, clipboard: &mut Clipboard) -> Result<(), arboard::Error> {
@@ -162,6 +171,91 @@ impl Previous {
             Self::Empty => clipboard.clear(),
         }
     }
+}
+
+/// CLIPBOARD の PNG の大きさの確認結果。
+enum PngSize {
+    /// PNG がある（バイト数）。
+    Has(usize),
+    /// PNG が無い。
+    None,
+    /// 確かめられなかった（接続できない・応答が無いなど）。
+    Unknown,
+}
+
+/// CLIPBOARD の PNG の大きさを、データを読み取る前に確かめる。属性の長さだけを読み、本文は読まない。
+fn clipboard_png_size() -> PngSize {
+    use x11rb::{
+        connection::Connection as _,
+        protocol::{
+            Event,
+            xproto::{AtomEnum, ConnectionExt as _, CreateWindowAux, WindowClass},
+        },
+    };
+    let Ok((conn, screen)) = x11rb::connect(None) else {
+        return PngSize::Unknown;
+    };
+    let root = conn.setup().roots[screen].root;
+    let Ok(requestor) = conn.generate_id() else {
+        return PngSize::Unknown;
+    };
+    let created = conn.create_window(
+        0,
+        requestor,
+        root,
+        0,
+        0,
+        1,
+        1,
+        0,
+        WindowClass::INPUT_ONLY,
+        0,
+        &CreateWindowAux::new(),
+    );
+    if created.is_err() {
+        return PngSize::Unknown;
+    }
+    // 途中で失敗しても、要求元の窓は必ず破棄する。
+    let result = (|| {
+        let clipboard = conn
+            .intern_atom(false, b"CLIPBOARD")
+            .ok()?
+            .reply()
+            .ok()?
+            .atom;
+        let png = conn.intern_atom(false, b"image/png").ok()?.reply().ok()?.atom;
+        let property = conn
+            .intern_atom(false, b"NYAW_PASTE_PNG_SIZE")
+            .ok()?
+            .reply()
+            .ok()?
+            .atom;
+        conn.convert_selection(requestor, clipboard, png, property, x11rb::CURRENT_TIME)
+            .ok()?;
+        conn.flush().ok()?;
+        let deadline = Instant::now() + READ_WAIT;
+        while Instant::now() < deadline {
+            match conn.poll_for_event().ok()? {
+                Some(Event::SelectionNotify(notify)) if notify.requestor == requestor => {
+                    if notify.property == x11rb::NONE {
+                        return Some(PngSize::None);
+                    }
+                    let reply = conn
+                        .get_property(true, requestor, property, AtomEnum::ANY, 0, 0)
+                        .ok()?
+                        .reply()
+                        .ok()?;
+                    return Some(PngSize::Has(reply.value.len() + reply.bytes_after as usize));
+                }
+                Some(_) => {}
+                None => thread::sleep(Duration::from_millis(2)),
+            }
+        }
+        Some(PngSize::Unknown)
+    })();
+    let _ = conn.destroy_window(requestor);
+    let _ = conn.flush();
+    result.unwrap_or(PngSize::Unknown)
 }
 
 /// 送信の結果を返す。panic していたら、復元の後にそのまま伝播させる。

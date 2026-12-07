@@ -19,6 +19,12 @@ pub(super) fn window_center(pid: u32) -> Option<(i32, i32)> {
     center(&tree, pid)
 }
 
+/// プロセス `pid` が sway のウィンドウを持つか。照会できなかったときは `None`（持たないことと区別する）。
+pub(super) fn window_presence(pid: u32) -> Option<bool> {
+    let tree = serde_json::from_slice::<Value>(&run(&["-r", "-t", "get_tree"])?).ok()?;
+    Some(center(&tree, pid).is_some())
+}
+
 /// プロセス `pid` のウィンドウが、今フォーカスを持っているか。
 pub(super) fn focused(pid: u32) -> bool {
     let Some(tree) =

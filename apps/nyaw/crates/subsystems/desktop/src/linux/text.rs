@@ -376,38 +376,47 @@ pub(crate) fn window_presence(pid: u32) -> Option<bool> {
 }
 
 /// sway と Hyprland の照会結果を置く場所。問い合わせ中のプロセスも覚え、同じ照会を重ねない。
+/// 値の `None` は前回の照会が失敗したこと（時刻だけ覚え、再照会の間隔を空ける）。
 #[derive(Default)]
 struct WindowCache {
-    entries: std::collections::HashMap<u32, (bool, Instant)>,
+    entries: std::collections::HashMap<u32, (Option<bool>, Instant)>,
     pending: std::collections::HashSet<u32>,
 }
 
-/// 照会結果を保つ時間。これを過ぎた結果は、調べ直しを頼みながら前回の結果を返す。
+/// 照会結果を保つ時間。これを過ぎた「持たない」結果は未確認として返し、調べ直す。
 const WAYLAND_WINDOW_TTL: Duration = Duration::from_secs(5);
 
 impl WindowCache {
-    /// `pid` の結果（照会前・照会中は `None`）と、ワーカーへ照会を頼む必要があるか。
+    /// `pid` の結果（照会前・照会中・失敗直後は `None`）と、ワーカーへ照会を頼む必要があるか。
+    /// 期限を過ぎた「持つ」結果は前回の結果を返しながら調べ直すが、「持たない」結果は古いと
+    /// 未確認として返し、誤って別の候補を唯一の候補にしない。
     fn lookup(&mut self, pid: u32, now: Instant) -> (Option<bool>, bool) {
-        let cached = self.entries.get(&pid).map(|(window, _)| *window);
+        let entry = self.entries.get(&pid).copied();
+        let fresh = |at: Instant| now.duration_since(at) < WAYLAND_WINDOW_TTL;
         if self.pending.contains(&pid) {
+            let cached = entry.and_then(|(window, at)| match window {
+                Some(true) => Some(true),
+                Some(false) if fresh(at) => Some(false),
+                _ => None,
+            });
             return (cached, false);
         }
-        match cached {
-            Some(window) if now.duration_since(self.entries[&pid].1) < WAYLAND_WINDOW_TTL => {
-                (Some(window), false)
-            }
-            Some(window) => {
+        match entry {
+            Some((Some(true), at)) if fresh(at) => (Some(true), false),
+            Some((Some(true), _)) => {
                 self.pending.insert(pid);
-                (Some(window), true)
+                (Some(true), true)
             }
-            None => {
+            Some((Some(false), at)) if fresh(at) => (Some(false), false),
+            Some((_, at)) if fresh(at) => (None, false),
+            _ => {
                 self.pending.insert(pid);
                 (None, true)
             }
         }
     }
 
-    fn store(&mut self, pid: u32, window: bool, now: Instant) {
+    fn store(&mut self, pid: u32, window: Option<bool>, now: Instant) {
         self.entries.insert(pid, (window, now));
         self.pending.remove(&pid);
     }
@@ -441,8 +450,13 @@ fn ask_wayland_window(pid: u32) {
             .name("game-window-check".into())
             .spawn(move || {
                 while let Ok(pid) = rx.recv() {
-                    let window = sway::window_center(pid).is_some()
-                        || hyprland::window_center(pid).is_some();
+                    // 照会に失敗したときは「持たない」とせず、未確認（`None`）のまま残す。
+                    let window = match (sway::window_presence(pid), hyprland::window_presence(pid))
+                    {
+                        (Some(true), _) | (_, Some(true)) => Some(true),
+                        (Some(false), _) | (_, Some(false)) => Some(false),
+                        _ => None,
+                    };
                     WAYLAND_WINDOWS
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -717,15 +731,16 @@ mod tests {
         assert!(!is_item("text/plain;charset=utf-8"));
     }
 
-    /// 照会は一度だけ頼み、結果は期限まで使い、期限を過ぎたら前回の結果を返しながら調べ直す。
-    /// 照会前・照会中は「ウィンドウなし」ではなく未確認（`None`）として返す。
+    /// 照会は一度だけ頼み、「持つ」結果は期限を過ぎても返しながら調べ直す。
+    /// 照会前・照会中と、期限を過ぎた「持たない」結果は未確認（`None`）として返す。
+    /// 照会に失敗した結果は「持たない」として覚えず、期限のあいだ再照会も頼まない。
     #[test]
     fn a_wayland_window_check_is_asked_for_once_and_reused_until_it_expires() {
         let mut cache = WindowCache::default();
         let start = Instant::now();
         assert_eq!(cache.lookup(7, start), (None, true));
         assert_eq!(cache.lookup(7, start), (None, false));
-        cache.store(7, true, start);
+        cache.store(7, Some(true), start);
         assert_eq!(
             cache.lookup(7, start + Duration::from_secs(1)),
             (Some(true), false)
@@ -733,9 +748,18 @@ mod tests {
         let expired = start + WAYLAND_WINDOW_TTL + Duration::from_secs(1);
         assert_eq!(cache.lookup(7, expired), (Some(true), true));
         assert_eq!(cache.lookup(7, expired), (Some(true), false));
-        cache.store(7, false, expired);
+        cache.store(7, Some(false), expired);
         assert_eq!(cache.lookup(7, expired), (Some(false), false));
-        assert_eq!(cache.lookup(8, expired), (None, true));
+        // 期限を過ぎた「持たない」は未確認として返し、調べ直しを頼む。
+        let stale = expired + WAYLAND_WINDOW_TTL + Duration::from_secs(1);
+        assert_eq!(cache.lookup(7, stale), (None, true));
+        assert_eq!(cache.lookup(7, stale), (None, false));
+        // 照会の失敗は「持たない」ではない。期限のあいだは頼み直さず、過ぎたら頼む。
+        cache.store(7, None, stale);
+        assert_eq!(cache.lookup(7, stale), (None, false));
+        let retry = stale + WAYLAND_WINDOW_TTL + Duration::from_secs(1);
+        assert_eq!(cache.lookup(7, retry), (None, true));
+        assert_eq!(cache.lookup(8, retry), (None, true));
     }
 
     /// 既存のエントリ（リンクを含む）は追跡せず、新規ファイルにだけ書く。

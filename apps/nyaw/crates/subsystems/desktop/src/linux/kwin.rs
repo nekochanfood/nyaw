@@ -4,7 +4,10 @@
 
 use std::{
     io::Write as _,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicU32, Ordering},
+    },
     time::Duration,
 };
 
@@ -13,6 +16,9 @@ const WAIT: Duration = Duration::from_secs(5);
 
 /// 一時ファイルとスクリプトの名前に付ける連番。呼び出しごとに別名にする（パスと KWin 側の名前を共有しない）。
 static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// 前回登録したスクリプト名。解除できなかったものがあれば、次回に先に解除する（登録名は呼び出しごとに変えるため）。
+static LAST: Mutex<Option<String>> = Mutex::new(None);
 
 /// KWin の Wayland のセッションか。
 pub(super) fn available() -> bool {
@@ -40,7 +46,13 @@ pub(super) fn focus(pid: u32) -> bool {
     if written.is_err() {
         return false;
     }
-    let ok = run(&path, &format!("nyaw-focus-{}-{n}", std::process::id()));
+    // 前回の解除が届かなかったスクリプトがあれば、先に解除する。
+    if let Some(previous) = LAST.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = unload(&previous);
+    }
+    let name = format!("nyaw-focus-{}-{n}", std::process::id());
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(name.clone());
+    let ok = run(&path, &name);
     let _ = std::fs::remove_file(&path);
     ok
 }
@@ -55,13 +67,33 @@ fn script(pid: u32) -> String {
     )
 }
 
+fn busctl(args: &[&str]) -> Option<String> {
+    let mut call: Vec<&str> = vec!["--user", "call", "org.kde.KWin"];
+    call.extend(args);
+    super::run_timed("busctl", &call, WAIT).map(|out| String::from_utf8_lossy(&out).into_owned())
+}
+
+/// 登録したスクリプトを解除する。届いたかを返す。
+fn unload(name: &str) -> bool {
+    busctl(&[
+        "/Scripting",
+        "org.kde.kwin.Scripting",
+        "unloadScript",
+        "s",
+        name,
+    ])
+    .is_some()
+}
+
+/// `LAST` が `name` なら消す（解除できたときの後始末）。
+fn forget(name: &str) {
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.as_deref() == Some(name) {
+        last.take();
+    }
+}
+
 fn run(path: &std::path::Path, name: &str) -> bool {
-    let busctl = |args: &[&str]| {
-        let mut call: Vec<&str> = vec!["--user", "call", "org.kde.KWin"];
-        call.extend(args);
-        super::run_timed("busctl", &call, WAIT)
-            .map(|out| String::from_utf8_lossy(&out).into_owned())
-    };
     let Some(id) = busctl(&[
         "/Scripting",
         "org.kde.kwin.Scripting",
@@ -71,6 +103,10 @@ fn run(path: &std::path::Path, name: &str) -> bool {
         name,
     ])
     .and_then(|reply| loaded_id(&reply)) else {
+        // 読み込めたが応答が届かなかった場合に備え、名前で解除を試みる。
+        if unload(name) {
+            forget(name);
+        }
         return false;
     };
     let started = busctl(&[
@@ -79,13 +115,9 @@ fn run(path: &std::path::Path, name: &str) -> bool {
         "run",
     ])
     .is_some();
-    let _ = busctl(&[
-        "/Scripting",
-        "org.kde.kwin.Scripting",
-        "unloadScript",
-        "s",
-        name,
-    ]);
+    if unload(name) {
+        forget(name);
+    }
     started
 }
 

@@ -55,17 +55,17 @@ pub(crate) struct Forward {
     over: Option<(PanelId, Vec2)>,
     /// 面の外へ出たか、別の配信を指した（ここから、運んでいるものを表示する）。
     crossed: bool,
+    /// 送る可能性があるまま、確定する前にトリガーを何も無い所で離した（確定後に送る）。
+    released: bool,
     state: State,
 }
 
 enum State {
-    /// 押した所の選択を読んでいる。`game` は押したときにゲームが動いていた。`released` は、送る可能性があるまま、
-    /// 読み終える前にトリガーを何も無い所で離した。
+    /// 押した所の選択を読んでいる。`game` は押したときのゲームの有無（照会中は `None`）。
     Reading {
         selection: Receiver<Selection>,
         since: Instant,
-        game: bool,
-        released: bool,
+        game: Option<bool>,
     },
     Read(Carried),
 }
@@ -76,14 +76,14 @@ struct Carried {
     image: Option<Arc<Icon>>,
     /// 運んでいるのは文字の選択ではなく、ファイルや画像などの項目。
     item: bool,
-    /// 押したときに、ゲームが動いていた。
-    game: bool,
+    /// 押したときのゲームの有無（照会中は `None`。確定するまで `false` にしない）。
+    game: Option<bool>,
 }
 
 impl Carried {
     /// 何も無い所で離すと、ゲームへ送る。
     fn sends(&self) -> bool {
-        self.game && (self.item || self.text.is_some())
+        self.game == Some(true) && (self.item || self.text.is_some())
     }
 }
 
@@ -100,12 +100,14 @@ fn observe(carried: &mut Carried, stream: &Stream) {
 }
 
 impl Forward {
-    /// 面の外への移動を取得元へ送らずに保つ。
+    /// 面の外への移動を取得元へ送らずに保つ。ゲームの照会が未確定の間も保ち、確定後に送れるようにする。
     fn holds(&self) -> bool {
         self.crossed
             && match &self.state {
-                State::Reading { game, .. } => *game,
-                State::Read(carried) => carried.sends(),
+                State::Reading { game, .. } => *game != Some(false),
+                State::Read(carried) => {
+                    carried.game != Some(false) && (carried.item || carried.text.is_some())
+                }
             }
     }
 
@@ -134,33 +136,62 @@ fn touch(hand: Hand, phase: TouchPhase, at: Vec2) -> Touch {
     }
 }
 
+/// 実行中のゲームの候補の確定結果。`Pending` は照会が終わっていないため、まだ決められない。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PickedGame {
+    One(u32),
+    None,
+    Pending,
+}
+
+impl PickedGame {
+    /// ゲームの有無だけにする（照会中は `None`）。
+    fn flag(self) -> Option<bool> {
+        match self {
+            PickedGame::One(_) => Some(true),
+            PickedGame::None => Some(false),
+            PickedGame::Pending => None,
+        }
+    }
+}
+
 /// 実行中のゲームのプロセス ID。ランタイムが 1 つに決めて知らせる（OpenVR）か、候補が 1 つだけのときはそれ。OpenXR は
 /// ほかのオーバーレイも候補に入るので、複数のときは、ウィンドウを持つものがちょうど 1 つの場合だけ決める。
 /// 決められない場合は送らない（別のアプリへ文字を入力しないため）。照会中の候補がある間も決めない
 /// （未確認を「ウィンドウなし」として数えると、sway のゲームより別の候補を選んでしまうため）。
-fn game(vr: &mut dyn VrBackend) -> Option<u32> {
+fn picked_game(vr: &mut dyn VrBackend) -> PickedGame {
     pick_game(&vr.scene_apps(), desktop::window_presence)
 }
 
-fn pick_game(candidates: &[u32], window: impl Fn(u32) -> Option<bool>) -> Option<u32> {
+fn game(vr: &mut dyn VrBackend) -> Option<u32> {
+    match picked_game(vr) {
+        PickedGame::One(pid) => Some(pid),
+        PickedGame::None | PickedGame::Pending => None,
+    }
+}
+
+fn pick_game(candidates: &[u32], window: impl Fn(u32) -> Option<bool>) -> PickedGame {
     match candidates {
-        [] => None,
-        [only] => Some(*only),
+        [] => PickedGame::None,
+        [only] => PickedGame::One(*only),
         many => {
             let mut windowed = None;
             for &pid in many {
                 match window(pid) {
                     Some(true) => {
                         if windowed.is_some() {
-                            return None;
+                            return PickedGame::None;
                         }
                         windowed = Some(pid);
                     }
                     Some(false) => {}
-                    None => return None,
+                    None => return PickedGame::Pending,
                 }
             }
-            windowed
+            match windowed {
+                Some(pid) => PickedGame::One(pid),
+                None => PickedGame::None,
+            }
         }
     }
 }
@@ -311,13 +342,39 @@ impl<B: VrBackend> Kernel<B> {
                 panel.forward = None;
                 continue;
             };
+            // ゲームの照会が未確定なら調べ直し、確定させる（未確定のまま `false` に固定しない）。
+            let unknown = match &f.state {
+                State::Reading { game, .. } => game.is_none(),
+                State::Read(carried) => carried.game.is_none(),
+            };
+            if unknown {
+                let flag = picked_game(vr).flag();
+                match &mut f.state {
+                    State::Reading { game, .. } => *game = flag,
+                    State::Read(carried) => carried.game = flag,
+                }
+            }
             let State::Reading {
                 selection,
                 since,
                 game,
-                released,
             } = &f.state
             else {
+                // 読み終えたあとに離されていて、照会が確定したら送る（確定前は接点を保つ）。
+                if f.released
+                    && let State::Read(carried) = &f.state
+                    && carried.game.is_some()
+                {
+                    let (w, h) = self.overlay.panel(id).resolution;
+                    let size = Vec2::new(w as f32, h as f32);
+                    let contact = &mut panel.contacts[index(f.hand)];
+                    if carried.sends() {
+                        send_to_game(vr, stream, contact, f, carried, size);
+                    } else if contact.take().is_some() {
+                        check(stream.touch(touch(f.hand, TouchPhase::Up, f.pos / size)));
+                    }
+                    panel.forward = None;
+                }
                 continue;
             };
             let selection = match selection.try_recv() {
@@ -325,7 +382,7 @@ impl<B: VrBackend> Kernel<B> {
                 Err(TryRecvError::Empty) if since.elapsed() < READ_WAIT => continue,
                 Err(_) => Selection::default(),
             };
-            let released = *released;
+            let released = f.released;
             let mut carried = Carried {
                 game: *game,
                 text: selection.text.map(Into::into),
@@ -339,6 +396,11 @@ impl<B: VrBackend> Kernel<B> {
             let size = Vec2::new(w as f32, h as f32);
             let contact = &mut panel.contacts[index(f.hand)];
             if released {
+                if carried.game.is_none() {
+                    // まだ確定していない。読んだ選択を保ち、次の `poll_forward` で確定後に送る。
+                    f.state = State::Read(carried);
+                    continue;
+                }
                 if carried.sends() {
                     send_to_game(vr, stream, contact, f, &carried, size);
                 } else if contact.take().is_some() {
@@ -348,8 +410,8 @@ impl<B: VrBackend> Kernel<B> {
                 panel.forward = None;
                 continue;
             }
-            // 送るものが無ければ、止めていた移動を届ける。
-            if f.crossed && !carried.sends() && f.over.is_none() {
+            // 送るものが無ければ、止めていた移動を届ける（未確定の間は届けず、保持する）。
+            if f.crossed && carried.game.is_some() && !carried.sends() && f.over.is_none() {
                 check(stream.touch(touch(f.hand, TouchPhase::Move, f.pos / size)));
             }
             f.state = State::Read(carried);
@@ -440,11 +502,11 @@ fn route(
             pos,
             over: None,
             crossed: false,
+            released: false,
             state: State::Reading {
                 selection: stream.selection((pos / size).into()),
                 since: Instant::now(),
-                game: game(vr).is_some(),
-                released: false,
+                game: picked_game(vr).flag(),
             },
         });
         return false;
@@ -452,8 +514,8 @@ fn route(
     let Some(f) = panel.forward.as_mut().filter(|f| f.hand == event.hand) else {
         return false;
     };
-    // 離した後の入力（面を外れた通知を含む）は、読み終えるまで取得元へ送らない。
-    if let State::Reading { released: true, .. } = f.state {
+    // 離した後の入力（面を外れた通知を含む）は、確定するまで取得元へ送らない。
+    if f.released {
         return true;
     }
     match event.event {
@@ -483,24 +545,25 @@ fn route(
             }
             if f.crossed && outside(pos, size, 0.0) {
                 match &mut f.state {
-                    State::Reading {
-                        game: true,
-                        released,
-                        ..
-                    } => {
-                        *released = true;
+                    // ゲームが確定していない間も離しを保留し、確定後に送る。
+                    State::Reading { game, .. } if *game != Some(false) => {
+                        f.released = true;
                         return true;
                     }
+                    State::Reading { .. } => {}
                     // 離す直前に、項目かどうかを最新の状態で確かめる（最後の Move の後の変化を取り落とさない）。
                     State::Read(carried) => observe(carried, stream),
-                    _ => {}
                 }
-                if let State::Read(carried) = &f.state
-                    && carried.sends()
-                {
-                    send_to_game(vr, stream, contact, f, carried, size);
-                    panel.forward = None;
-                    return true;
+                if let State::Read(carried) = &f.state {
+                    if carried.game.is_none() {
+                        f.released = true;
+                        return true;
+                    }
+                    if carried.sends() {
+                        send_to_game(vr, stream, contact, f, carried, size);
+                        panel.forward = None;
+                        return true;
+                    }
                 }
             }
             panel.forward = None;
@@ -518,23 +581,23 @@ fn route(
 
 #[cfg(test)]
 mod tests {
-    use super::pick_game;
+    use super::{PickedGame, pick_game};
 
     #[test]
     fn the_game_is_the_only_candidate_with_a_window() {
         let windows = |pid: u32| Some(pid == 30);
-        assert_eq!(pick_game(&[], windows), None);
+        assert_eq!(pick_game(&[], windows), PickedGame::None);
         // ランタイムが 1 つに決めて知らせたもの（OpenVR）は、そのまま使う。
-        assert_eq!(pick_game(&[10], |_| None), Some(10));
+        assert_eq!(pick_game(&[10], |_| None), PickedGame::One(10));
         // ほかのオーバーレイ（ウィンドウなし）が混ざっても、ウィンドウを持つ 1 つに決まる。
-        assert_eq!(pick_game(&[10, 20, 30], windows), Some(30));
+        assert_eq!(pick_game(&[10, 20, 30], windows), PickedGame::One(30));
         // 決められないときは送らない（別のアプリへ文字を入力しないため）。
-        assert_eq!(pick_game(&[10, 20], windows), None);
-        assert_eq!(pick_game(&[30, 40], |_| Some(true)), None);
+        assert_eq!(pick_game(&[10, 20], windows), PickedGame::None);
+        assert_eq!(pick_game(&[30, 40], |_| Some(true)), PickedGame::None);
         // 照会中の候補（`None`）がある間は、ほかにウィンドウを持つ候補があっても決めない。
         // 未確認を「なし」と数えると、sway のゲームではなく別の候補へ送ってしまう。
         let pending = |pid: u32| if pid == 10 { None } else { Some(true) };
-        assert_eq!(pick_game(&[10, 20], pending), None);
-        assert_eq!(pick_game(&[10, 20], |_| None), None);
+        assert_eq!(pick_game(&[10, 20], pending), PickedGame::Pending);
+        assert_eq!(pick_game(&[10, 20], |_| None), PickedGame::Pending);
     }
 }

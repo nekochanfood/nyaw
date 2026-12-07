@@ -57,6 +57,12 @@ pub(super) fn window_center(pid: u32) -> Option<(i32, i32)> {
     center(&clients, pid)
 }
 
+/// プロセス `pid` が Hyprland のウィンドウを持つか。照会できなかったときは `None`（持たないことと区別する）。
+pub(super) fn window_presence(pid: u32) -> Option<bool> {
+    let clients = serde_json::from_str::<Value>(&run(&["-j", "clients"])?).ok()?;
+    Some(center(&clients, pid).is_some())
+}
+
 /// ウィンドウの矩形 (x, y, 幅, 高さ)。
 fn rect_of(window: &Value) -> Option<(i64, i64, i64, i64)> {
     let at = window["at"].as_array()?;
