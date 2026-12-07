@@ -11,6 +11,33 @@ pub(super) fn check(original: &File, staged: &File) -> io::Result<()> {
     Ok(())
 }
 
+/// 同じ実体への名前が複数あるか。置換すると他の名前だけが旧内容を指し続ける。
+pub(super) fn has_multiple_links(file: &File) -> io::Result<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(file.metadata()?.nlink() > 1)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+        };
+        // SAFETY: BY_HANDLE_FILE_INFORMATION は POD で、全部で埋めてから渡す。
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(info.nNumberOfLinks > 1)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = file;
+        Ok(false)
+    }
+}
+
 #[cfg(target_os = "linux")]
 type Attributes = std::collections::BTreeMap<Vec<u8>, Vec<u8>>;
 

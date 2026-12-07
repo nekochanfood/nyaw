@@ -1,6 +1,6 @@
 ; nyaw のインストーラー。`cargo build --release` の後に `iscc installer\nyaw.iss`（CI は release.yml）
 ; インストール先が %LOCALAPPDATA%\nyaw のため、管理者権限なしでユーザー単位にインストールする
-; アプリの更新（crates/updater）は `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<pid> /RELAUNCH=1 "/ARGS=<引数>"` で実行する
+; アプリの更新（crates/updater）は `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<pid> /RELAUNCH=1 "/ARGS=<引数>" /LOG=<ダウンロード先>\installer.log` で実行する
 
 ; バージョンはリリースワークフローがタグから渡す（NYAW_VERSION。`2026.0.1-beta.1` や `2026.0.1-patch.1` など）。未設定であれば Cargo.toml の値。
 ; pkgid は `path+file:///…#2026.0.1`（ディレクトリ名が違うと `#nyaw@2026.0.1`）
@@ -35,6 +35,8 @@ OutputDir=..\target\installer
 OutputBaseFilename=nyaw-{#AppVersion}-setup
 Compression=lzma2
 SolidCompression=yes
+; 終了確認で更新を中止した場合の理由を記録する（実際の更新では /LOG の指定が優先される）
+SetupLogging=yes
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"

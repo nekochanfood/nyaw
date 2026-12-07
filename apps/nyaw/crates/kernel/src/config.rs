@@ -383,13 +383,22 @@ fn write_atomic(
     };
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     if let Some(file) = &original {
-        access::check(file, temp.as_file())?;
-    }
-    write(temp.as_file_mut())?;
-    if let Some(file) = original {
+        // ハードリンクの他の名前は置換されず旧内容を指し続けるため、黙って成功させない。
+        if access::has_multiple_links(file)? {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "config file is hard-linked; atomic replacement would update only this path",
+            ));
+        }
+        // ACL のマスクはモードと連動する。先に元のモードを適用してから最終的なアクセス制御を比べる。
         temp.as_file()
             .set_permissions(file.metadata()?.permissions())?;
+        access::check(file, temp.as_file())?;
     }
+    // Windows では開いたままのファイルは置換できない。
+    drop(original);
+    write(temp.as_file_mut())?;
+    temp.as_file().sync_all()?;
     temp.as_file().sync_all()?;
     temp.persist(target).map_err(|e| e.error)?;
     Ok(())
@@ -757,6 +766,74 @@ bold_text = true
             matches!(save_at(&path, "ui", "tooltips", false), Err(Error::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied)
         );
         assert_eq!(fs::read_to_string(path).unwrap(), "[ui]\ntooltips = true\n");
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn a_hard_linked_config_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let other = dir.path().join("link.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        fs::hard_link(&path, &other).unwrap();
+        assert!(
+            matches!(save_at(&path, "ui", "tooltips", false), Err(Error::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied)
+        );
+        // どちらの名前も旧内容のままで、一時ファイルも残らない。
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[ui]\ntooltips = true\n"
+        );
+        assert_eq!(
+            fs::read_to_string(&other).unwrap(),
+            "[ui]\ntooltips = true\n"
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn saving_under_a_default_acl_keeps_the_file_mode() {
+        use rustix::fs::{XattrFlags, setxattr};
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        // Linux POSIX ACL version 2: rw な owner、名前付き uid の r、group なし、マスク r、other なし。
+        let mut acl = 2u32.to_le_bytes().to_vec();
+        for (tag, perm, id) in [
+            (1u16, 6u16, u32::MAX),
+            (2, 4, 42424),
+            (4, 0, u32::MAX),
+            (16, 4, u32::MAX),
+            (32, 0, u32::MAX),
+        ] {
+            acl.extend(tag.to_le_bytes());
+            acl.extend(perm.to_le_bytes());
+            acl.extend(id.to_le_bytes());
+        }
+        match setxattr(
+            dir.path(),
+            "system.posix_acl_default",
+            &acl,
+            XattrFlags::empty(),
+        ) {
+            Ok(()) => {}
+            Err(rustix::io::Errno::NOTSUP) => return,
+            Err(e) => panic!("cannot create the default ACL fixture: {e}"),
+        }
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        // マスクも含めてモードに合わせる（0640 ならマスクは rw-）。
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        save_at(&path, "ui", "tooltips", false).unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+        assert_eq!(
+            parse(&fs::read_to_string(&path).unwrap()).unwrap().app["ui"]["tooltips"].as_bool(),
+            Some(false)
+        );
     }
 
     #[cfg(unix)]
