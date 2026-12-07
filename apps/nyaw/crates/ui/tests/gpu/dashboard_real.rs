@@ -1,6 +1,8 @@
-//! E2E: 本番のフレームループ（`ui::run_with`）で実物のダッシュボードを描き、選択中（クイック設定）のボタンが
-//! スライドインの途中で薄くなる各フレームをキャプチャする。前景（文字・アイコン）が地の下に透けていないかを
-//! 画素から確かめ、画像を `target/tmp/dashboard-real-*.bmp` に書き出す。`--ignored` のときのみ実行する。
+//! E2E: 本番のフレームループ（`ui::run_with`）で実物のダッシュボードを描き、次をキャプチャして確かめる。
+//! - 隠すフェードアウトの間も、選択中（クイック設定）のボタンが選択色のままか。
+//! - 開き直しのスライドインの途中で、前景（文字・アイコン）が地の下に透けていないか。
+//!
+//! 画像を `target/tmp/dashboard-real-*.bmp` に書き出す。`--ignored` のときのみ実行する。
 
 use crate::common;
 
@@ -110,6 +112,39 @@ fn save(frame: &ui::Frame, path: &str) {
     std::fs::write(path, bmp).unwrap();
 }
 
+/// フレームループのタスクで一定間隔キャプチャする（Remote の中ではパネルを更新中のため描けない）。
+fn spawn_captures(
+    remote: &Sender<ui::Remote>,
+    frames: Arc<Mutex<Vec<ui::Frame>>>,
+    count: usize,
+    interval_ms: u64,
+) {
+    on_app(remote, move |cx| {
+        cx.spawn(async move |cx| {
+            for _ in 0..count {
+                cx.background_executor()
+                    .timer(Duration::from_millis(interval_ms))
+                    .await;
+                let handle = cx.update(find_bar);
+                if let Some(h) = handle
+                    && let Ok(Ok(f)) = cx.update_window(h, |_, window, cx| ui::capture(window, cx))
+                {
+                    frames.lock().unwrap().push(f);
+                }
+            }
+        })
+        .detach();
+    });
+}
+
+/// `count` 枚たまるか上限（10 秒）まで待つ。
+fn wait_frames(frames: &Mutex<Vec<ui::Frame>>, count: usize) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while frames.lock().unwrap().len() < count && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn scenario(remote: &Sender<ui::Remote>, opened_id: &Mutex<Option<PanelId>>) {
     std::thread::sleep(Duration::from_secs(2));
     // クイック設定を開いてドッキングし、時刻ボタンを選択中（Primary）にする。
@@ -134,39 +169,27 @@ fn scenario(remote: &Sender<ui::Remote>, opened_id: &Mutex<Option<PanelId>>) {
         let t = design::Theme::current(cx);
         (t.card, t.accent_solid, t.on_accent, t.background)
     });
-    // 隠して、出し直しの再生が起きる間（3 秒超）置いてから開き直す。
+    // 隠してフェードアウトの間を撮る（選択色が保たれるか）。
     on_app(remote, move |cx| dashboard::hide(id, cx));
-    std::thread::sleep(Duration::from_millis(3400));
-    // 開き直しとキャプチャはフレームループのタスクで行う（Remote の中ではパネルを更新中のため描けない）。
-    let frames = Arc::new(Mutex::new(Vec::new()));
-    let fc = frames.clone();
-    on_app(remote, move |cx| {
-        dashboard::show(id, cx);
-        cx.spawn(async move |cx| {
-            for _ in 0..FRAMES {
-                cx.background_executor()
-                    .timer(Duration::from_millis(25))
-                    .await;
-                let handle = cx.update(find_bar);
-                if let Some(h) = handle
-                    && let Ok(Ok(f)) = cx.update_window(h, |_, window, cx| ui::capture(window, cx))
-                {
-                    fc.lock().unwrap().push(f);
-                }
-            }
-        })
-        .detach();
-    });
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while frames.lock().unwrap().len() < FRAMES && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(100));
+    let fade_frames = Arc::new(Mutex::new(Vec::new()));
+    spawn_captures(remote, fade_frames.clone(), 16, 25);
+    wait_frames(&fade_frames, 16);
+    let fade_frames = fade_frames.lock().unwrap().clone();
+    for (i, f) in fade_frames.iter().enumerate() {
+        save(f, &format!("dashboard-real-fade-{i:02}.bmp"));
     }
+    // 出し直しの再生が起きる間（3 秒超）置いてから開き直す。
+    std::thread::sleep(Duration::from_millis(3200));
+    on_app(remote, move |cx| dashboard::show(id, cx));
+    let frames = Arc::new(Mutex::new(Vec::new()));
+    spawn_captures(remote, frames.clone(), FRAMES, 25);
+    wait_frames(&frames, FRAMES);
     let frames = frames.lock().unwrap().clone();
     assert!(!frames.is_empty(), "captured at least one frame");
     for (i, f) in frames.iter().enumerate() {
         save(f, &format!("dashboard-real-{i:02}.bmp"));
     }
-    analyze(&frames, colors);
+    analyze(&frames, &fade_frames, colors);
 }
 
 type Rgb = [f32; 3];
@@ -179,7 +202,7 @@ fn rgb(c: u32) -> Rgb {
     ]
 }
 
-fn analyze(frames: &[ui::Frame], colors: (u32, u32, u32, u32)) {
+fn analyze(frames: &[ui::Frame], fade_frames: &[ui::Frame], colors: (u32, u32, u32, u32)) {
     let (card, accent, on, _bg) = (rgb(colors.0), rgb(colors.1), rgb(colors.2), rgb(colors.3));
     println!(
         "dashboard_real: card={card:?} accent={accent:?} on={on:?} frames={}",
@@ -195,6 +218,26 @@ fn analyze(frames: &[ui::Frame], colors: (u32, u32, u32, u32)) {
         out.map(|v| v.round() as i32)
     };
     let near = |p: &[u8; 4], w: &[i32; 3]| (0..3).all(|i| (p[i] as i32 - w[i]).abs() <= 3);
+    let mut failures = Vec::new();
+    // フェードアウト中も選択中ボタン（クイック設定）の地が選択色（アクセント）のままか。
+    let accent_px = blend(&[(accent, 1.0)]);
+    assert_eq!(fade_frames.len(), 16, "fade-out frames were captured");
+    for (i, f) in fade_frames.iter().enumerate() {
+        let n = f
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .filter(|p| near(p, &accent_px))
+            .count();
+        println!("dashboard_real: fade {i:02} accent={n}");
+        if n < 400 {
+            failures.push(format!(
+                "fade {i:02}: selected button lost its accent ({n} px)"
+            ));
+        }
+    }
     let opacities: Vec<f32> = (3..=18).map(|i| i as f32 * 0.05).collect();
     let ground: Vec<[i32; 3]> = opacities
         .iter()
@@ -214,7 +257,6 @@ fn analyze(frames: &[ui::Frame], colors: (u32, u32, u32, u32)) {
             ])
         })
         .collect();
-    let mut failures = Vec::new();
     for (i, f) in frames.iter().enumerate() {
         let px = f.rgba.as_chunks::<4>().0;
         let n_ground = px

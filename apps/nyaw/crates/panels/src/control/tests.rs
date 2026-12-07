@@ -234,3 +234,31 @@ fn input_is_wrapped_by_the_app(cx: &mut TestAppContext) {
     });
     assert_eq!(recorder.take(), ["before 3", "after 3"]);
 }
+
+/// 持ち主が隠れていても、表示用（[`docked_panel`]）は装着中の画面を返す。
+/// 操作用（[`docked`]）は隠れた持ち主では無効なまま（ドッキング操作を受け付けないため）。
+#[gpui::test]
+fn docked_panel_stays_docked_while_the_owner_is_hidden(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        {
+            let ctl = cx.default_global::<PanelControl>();
+            ctl.dock = Some((1, 0.0));
+            ctl.docked = Some(2);
+            ctl.panels.entry(1).or_default().status.hidden = true;
+        }
+        assert_eq!(docked(cx), None, "操作用は隠れた持ち主では無効");
+        assert_eq!(
+            docked_panel(cx),
+            Some(2),
+            "表示用は隠れていても装着中を返す"
+        );
+        // 閉じた画面は表示用でも出さない。
+        cx.default_global::<PanelControl>()
+            .panels
+            .entry(2)
+            .or_default()
+            .status
+            .closed = true;
+        assert_eq!(docked_panel(cx), None);
+    });
+}
