@@ -15,6 +15,8 @@ pub(crate) const MAX_VOICES: usize = 32;
 const MIN_DISTANCE: f32 = 1.0;
 /// 再生開始前にキャンセルされた音の保持数上限。
 const CANCELLED: usize = 1024;
+/// 設定の通し番号を覚えておく上限。超過時は古いものから破棄する（除去の履歴とは別に bounded に保つ）。
+const MAX_APPLIED: usize = 1024;
 
 pub(crate) enum Command {
     Listener(Vec3, Quat),
@@ -249,7 +251,12 @@ impl Mixer {
         match applied {
             Some((_, seen)) if *seen >= seq => return,
             Some((_, seen)) => *seen = seq,
-            None => self.applied.push((id, seq)),
+            None => {
+                if self.applied.len() >= MAX_APPLIED {
+                    self.applied.remove(0);
+                }
+                self.applied.push((id, seq));
+            }
         }
         match self.speakers.iter_mut().find(|(i, _)| *i == id) {
             Some((_, s)) => *s = speaker,
