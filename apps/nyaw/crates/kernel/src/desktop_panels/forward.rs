@@ -17,6 +17,8 @@ const MARGIN: f32 = 0.04;
 /// 押してから選択の読み取りを待つ上限。ゲームがあれば、読み終えるまで面の外への移動を送らないので、応答しない
 /// アプリで長く止めない。
 const READ_WAIT: Duration = Duration::from_secs(1);
+/// 面の外で離してから、ゲームの照会を待つ上限。
+const GAME_WAIT: Duration = Duration::from_secs(5);
 /// 運んでいるものの表示の（幅, 距離）と、表示をやめた時刻。
 pub(crate) type CarryHold = Option<(Carry, Option<Instant>)>;
 /// 表示をやめてから幅を保つ時間（ms）。表示のフェードアウト（`Motion::Exit`）より長くする。
@@ -56,7 +58,7 @@ pub(crate) struct Forward {
     /// 面の外へ出たか、別の配信を指した（ここから、運んでいるものを表示する）。
     crossed: bool,
     /// 送る可能性があるまま、確定する前にトリガーを何も無い所で離した（確定後に送る）。
-    released: bool,
+    released: Option<Instant>,
     state: State,
 }
 
@@ -100,6 +102,16 @@ fn observe(carried: &mut Carried, stream: &Stream) {
 }
 
 impl Forward {
+    fn release_expired(&self) -> bool {
+        self.released.is_some_and(|at| at.elapsed() >= GAME_WAIT)
+    }
+
+    fn cancel_release(&self, stream: &Stream, contact: &mut Option<Vec2>, size: Vec2) {
+        if let Some(at) = contact.take() {
+            check(stream.touch(touch(self.hand, TouchPhase::Cancel, at / size)));
+        }
+    }
+
     /// 面の外への移動を取得元へ送らずに保つ。ゲームの照会が未確定の間も保ち、確定後に送れるようにする。
     fn holds(&self) -> bool {
         self.crossed
@@ -163,13 +175,6 @@ fn picked_game(vr: &mut dyn VrBackend) -> PickedGame {
     pick_game(&vr.scene_apps(), desktop::window_presence)
 }
 
-fn game(vr: &mut dyn VrBackend) -> Option<u32> {
-    match picked_game(vr) {
-        PickedGame::One(pid) => Some(pid),
-        PickedGame::None | PickedGame::Pending => None,
-    }
-}
-
 fn pick_game(candidates: &[u32], window: impl Fn(u32) -> Option<bool>) -> PickedGame {
     match candidates {
         [] => PickedGame::None,
@@ -220,14 +225,18 @@ impl Drop for Held<'_> {
 /// ゲームへ送る。文字は、取得元の操作を取り消して入力する。押した点へ戻してから取り消すのは、選択した文字をドラッグ
 /// しているアプリが、端へ移動させないようにするため。項目は、取得元の操作をゲームのウィンドウへ運んで離す。
 fn send_to_game(
-    vr: &mut dyn VrBackend,
+    picked: PickedGame,
     stream: &Stream,
     contact: &mut Option<Vec2>,
     f: &Forward,
     carried: &Carried,
     size: Vec2,
-) {
-    let game = game(vr);
+) -> bool {
+    let game = match picked {
+        PickedGame::One(pid) => Some(pid),
+        PickedGame::None => None,
+        PickedGame::Pending => return false,
+    };
     if game.is_none() {
         logger::warn!("the game closed before it was sent");
     }
@@ -238,7 +247,7 @@ fn send_to_game(
         && held
     {
         check(stream.drop_into(touch(f.hand, TouchPhase::Up, origin), game));
-        return;
+        return true;
     }
     if held {
         check(stream.touch(touch(f.hand, TouchPhase::Move, origin)));
@@ -247,6 +256,7 @@ fn send_to_game(
     if let (Some(text), Some(game)) = (&carried.text, game) {
         stream.type_into(game, text);
     }
+    true
 }
 
 impl<B: VrBackend> Kernel<B> {
@@ -316,11 +326,22 @@ impl<B: VrBackend> Kernel<B> {
         let Some(panel) = held.panel.as_mut() else {
             return false;
         };
-        route(vr, panel, event, over.zip(onto), size, margin)
+        route(
+            || picked_game(vr),
+            panel,
+            event,
+            over.zip(onto),
+            size,
+            margin,
+        )
     }
 
     /// 読み終えた選択を反映する。
     pub(super) fn poll_forward(&mut self) {
+        self.poll_forward_with(|vr| picked_game(vr));
+    }
+
+    fn poll_forward_with(&mut self, mut pick: impl FnMut(&mut B) -> PickedGame) {
         let vr = &mut self.subsystems.backend;
         for (&id, panel) in &mut self.desktop_panels {
             let Some(f) = &mut panel.forward else {
@@ -342,79 +363,83 @@ impl<B: VrBackend> Kernel<B> {
                 panel.forward = None;
                 continue;
             };
-            // ゲームの照会が未確定なら調べ直し、確定させる（未確定のまま `false` に固定しない）。
-            let unknown = match &f.state {
-                State::Reading { game, .. } => game.is_none(),
-                State::Read(carried) => carried.game.is_none(),
-            };
-            if unknown {
-                let flag = picked_game(vr).flag();
-                match &mut f.state {
-                    State::Reading { game, .. } => *game = flag,
-                    State::Read(carried) => carried.game = flag,
-                }
-            }
-            let State::Reading {
-                selection,
-                since,
-                game,
-            } = &f.state
-            else {
-                // 読み終えたあとに離されていて、照会が確定したら送る（確定前は接点を保つ）。
-                if f.released
-                    && let State::Read(carried) = &f.state
-                    && carried.game.is_some()
-                {
-                    let (w, h) = self.overlay.panel(id).resolution;
-                    let size = Vec2::new(w as f32, h as f32);
-                    let contact = &mut panel.contacts[index(f.hand)];
-                    if carried.sends() {
-                        send_to_game(vr, stream, contact, f, carried, size);
-                    } else if contact.take().is_some() {
-                        check(stream.touch(touch(f.hand, TouchPhase::Up, f.pos / size)));
-                    }
-                    panel.forward = None;
-                }
-                continue;
-            };
-            let selection = match selection.try_recv() {
-                Ok(selection) => selection,
-                Err(TryRecvError::Empty) if since.elapsed() < READ_WAIT => continue,
-                Err(_) => Selection::default(),
-            };
-            let released = f.released;
-            let mut carried = Carried {
-                game: *game,
-                text: selection.text.map(Into::into),
-                image: selection.image.map(Arc::new),
-                item: selection.item,
-            };
-            if f.crossed {
-                observe(&mut carried, stream);
-            }
             let (w, h) = self.overlay.panel(id).resolution;
             let size = Vec2::new(w as f32, h as f32);
             let contact = &mut panel.contacts[index(f.hand)];
-            if released {
-                if carried.game.is_none() {
-                    // まだ確定していない。読んだ選択を保ち、次の `poll_forward` で確定後に送る。
-                    f.state = State::Read(carried);
-                    continue;
-                }
-                if carried.sends() {
-                    send_to_game(vr, stream, contact, f, &carried, size);
-                } else if contact.take().is_some() {
-                    // 送るものが無いので、離した操作を届ける。
-                    check(stream.touch(touch(f.hand, TouchPhase::Up, f.pos / size)));
-                }
+            if f.release_expired() {
+                f.cancel_release(stream, contact, size);
                 panel.forward = None;
                 continue;
             }
-            // 送るものが無ければ、止めていた移動を届ける（未確定の間は届けず、保持する）。
-            if f.crossed && carried.game.is_some() && !carried.sends() && f.over.is_none() {
+            let just_read = if let State::Reading {
+                selection,
+                since,
+                game,
+            } = &mut f.state
+            {
+                let selection = match selection.try_recv() {
+                    Ok(selection) => selection,
+                    Err(TryRecvError::Empty) if since.elapsed() < READ_WAIT => {
+                        if game.is_none() {
+                            *game = pick(vr).flag();
+                        }
+                        continue;
+                    }
+                    Err(_) => Selection::default(),
+                };
+                let mut carried = Carried {
+                    game: *game,
+                    text: selection.text.map(Into::into),
+                    image: selection.image.map(Arc::new),
+                    item: selection.item,
+                };
+                if f.crossed {
+                    observe(&mut carried, stream);
+                }
+                f.state = State::Read(carried);
+                true
+            } else {
+                false
+            };
+            let State::Read(carried) = &mut f.state else {
+                unreachable!();
+            };
+            let unknown = carried.game.is_none();
+            let picked = (unknown || (f.released.is_some() && carried.sends())).then(|| pick(vr));
+            if unknown {
+                carried.game = picked.and_then(PickedGame::flag);
+            }
+            if f.released.is_some() {
+                if carried.game.is_none() {
+                    continue;
+                }
+                if carried.sends() {
+                    let State::Read(carried) = &f.state else {
+                        unreachable!();
+                    };
+                    if !send_to_game(
+                        picked.expect("game queried for release"),
+                        stream,
+                        contact,
+                        f,
+                        carried,
+                        size,
+                    ) {
+                        continue;
+                    }
+                } else if contact.take().is_some() {
+                    check(stream.touch(touch(f.hand, TouchPhase::Up, f.pos / size)));
+                }
+                panel.forward = None;
+            } else if (just_read || unknown)
+                && carried.game.is_some()
+                && f.crossed
+                && !carried.sends()
+                && f.over.is_none()
+            {
+                // 送るものが無ければ、止めていた移動を届ける。
                 check(stream.touch(touch(f.hand, TouchPhase::Move, f.pos / size)));
             }
-            f.state = State::Read(carried);
         }
     }
 
@@ -474,7 +499,7 @@ impl<B: VrBackend> Kernel<B> {
 
 /// [`Kernel::route_forward`] の本体。`over` は指している別の配信の（パネル, 位置）と、そのストリーム。
 fn route(
-    vr: &mut dyn VrBackend,
+    mut pick: impl FnMut() -> PickedGame,
     panel: &mut DesktopPanel,
     event: &UiEvent,
     over: Option<((PanelId, Vec2), &Stream)>,
@@ -502,11 +527,11 @@ fn route(
             pos,
             over: None,
             crossed: false,
-            released: false,
+            released: None,
             state: State::Reading {
                 selection: stream.selection((pos / size).into()),
                 since: Instant::now(),
-                game: picked_game(vr).flag(),
+                game: pick().flag(),
             },
         });
         return false;
@@ -515,7 +540,11 @@ fn route(
         return false;
     };
     // 離した後の入力（面を外れた通知を含む）は、確定するまで取得元へ送らない。
-    if f.released {
+    if f.released.is_some() {
+        if f.release_expired() {
+            f.cancel_release(stream, contact, size);
+            panel.forward = None;
+        }
         return true;
     }
     match event.event {
@@ -547,7 +576,7 @@ fn route(
                 match &mut f.state {
                     // ゲームが確定していない間も離しを保留し、確定後に送る。
                     State::Reading { game, .. } if *game != Some(false) => {
-                        f.released = true;
+                        f.released = Some(Instant::now());
                         return true;
                     }
                     State::Reading { .. } => {}
@@ -556,12 +585,15 @@ fn route(
                 }
                 if let State::Read(carried) = &f.state {
                     if carried.game.is_none() {
-                        f.released = true;
+                        f.released = Some(Instant::now());
                         return true;
                     }
                     if carried.sends() {
-                        send_to_game(vr, stream, contact, f, carried, size);
-                        panel.forward = None;
+                        if send_to_game(pick(), stream, contact, f, carried, size) {
+                            panel.forward = None;
+                        } else {
+                            f.released = Some(Instant::now());
+                        }
                         return true;
                     }
                 }
@@ -581,7 +613,137 @@ fn route(
 
 #[cfg(test)]
 mod tests {
-    use super::{PickedGame, pick_game};
+    use super::*;
+    use crate::desktop_panels::tests::setup;
+
+    #[test]
+    fn a_pending_release_is_sent_only_if_the_game_is_found_before_the_deadline() {
+        for expired in [false, true] {
+            let (mut kernel, id, control) = setup();
+            let size = kernel.face(id);
+            let hand = Hand::Right;
+            let origin = size * 0.5;
+            let outside = Vec2::new(size.x * 2.0, origin.y);
+            let event = |event| UiEvent {
+                panel: id,
+                hand,
+                event,
+            };
+            let panel = kernel.desktop_panels.get_mut(&id).unwrap();
+            assert!(!route(
+                || PickedGame::One(42),
+                panel,
+                &event(PointerEvent::Down { pos: origin }),
+                None,
+                size,
+                0.0
+            ));
+            panel.contacts[index(hand)] = Some(origin);
+            assert!(route(
+                || PickedGame::One(42),
+                panel,
+                &event(PointerEvent::Move { pos: outside }),
+                None,
+                size,
+                0.0
+            ));
+            assert_eq!(
+                control.answer_selection(&Selection {
+                    text: Some("hello".into()),
+                    ..Default::default()
+                }),
+                1
+            );
+            kernel.poll_forward_with(|_| PickedGame::One(42));
+
+            let panel = kernel.desktop_panels.get_mut(&id).unwrap();
+            assert!(route(
+                || PickedGame::Pending,
+                panel,
+                &event(PointerEvent::Up { pos: outside }),
+                None,
+                size,
+                0.0
+            ));
+            assert!(route(
+                || PickedGame::Pending,
+                panel,
+                &event(PointerEvent::Leave),
+                None,
+                size,
+                0.0
+            ));
+            kernel.poll_forward_with(|_| PickedGame::Pending);
+            let panel = kernel.desktop_panels.get_mut(&id).unwrap();
+            assert_eq!(panel.contacts[index(hand)], Some(origin));
+            assert!(control.touches().is_empty());
+            assert!(control.typed().is_empty());
+
+            if expired {
+                panel.forward.as_mut().unwrap().released = Some(Instant::now() - GAME_WAIT);
+            }
+            kernel.poll_forward_with(|_| PickedGame::One(42));
+            let panel = &kernel.desktop_panels[&id];
+            assert!(panel.forward.is_none());
+            assert!(panel.contacts[index(hand)].is_none());
+            let phases: Vec<_> = control.touches().iter().map(|t| t.phase).collect();
+            if expired {
+                assert_eq!(phases, [TouchPhase::Cancel]);
+                assert!(control.typed().is_empty());
+            } else {
+                assert_eq!(phases, [TouchPhase::Move, TouchPhase::Cancel]);
+                assert_eq!(control.typed(), [(42, "hello".into())]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_late_negative_lookup_replays_the_held_move_once() {
+        let (mut kernel, id, control) = setup();
+        let size = kernel.face(id);
+        let hand = Hand::Right;
+        let origin = size * 0.5;
+        let panel = kernel.desktop_panels.get_mut(&id).unwrap();
+        let event = |event| UiEvent {
+            panel: id,
+            hand,
+            event,
+        };
+        route(
+            || PickedGame::Pending,
+            panel,
+            &event(PointerEvent::Down { pos: origin }),
+            None,
+            size,
+            0.0,
+        );
+        panel.contacts[index(hand)] = Some(origin);
+        assert!(route(
+            || PickedGame::Pending,
+            panel,
+            &event(PointerEvent::Move {
+                pos: Vec2::new(size.x * 2.0, origin.y)
+            }),
+            None,
+            size,
+            0.0
+        ));
+        assert_eq!(
+            control.answer_selection(&Selection {
+                text: Some("hello".into()),
+                ..Default::default()
+            }),
+            1
+        );
+        kernel.poll_forward_with(|_| PickedGame::Pending);
+        assert!(control.touches().is_empty());
+        kernel.poll_forward_with(|_| PickedGame::None);
+        let touches = control.touches();
+        assert_eq!(touches.len(), 1);
+        assert_eq!((touches[0].phase, touches[0].x), (TouchPhase::Move, 1.0));
+        kernel.poll_forward_with(|_| PickedGame::None);
+        assert!(control.touches().is_empty());
+    }
 
     #[test]
     fn the_game_is_the_only_candidate_with_a_window() {

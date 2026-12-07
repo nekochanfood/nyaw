@@ -792,7 +792,7 @@ mod tests {
     use std::sync::Arc;
     use vr::{Quat, RawController, Vec3, mock::MockBackend};
 
-    fn setup() -> (Kernel<MockBackend>, PanelId, mock::Controller) {
+    pub(super) fn setup() -> (Kernel<MockBackend>, PanelId, mock::Controller) {
         let mut config = Config::default();
         config.overlay.pointer_smoothing = Some(0.0);
         config.kernel.pointer_mode = Some(PointerMode::Mouse);

@@ -153,15 +153,19 @@ impl Previous {
         if let Ok(text) = clipboard.get_text() {
             return Ok(Self::Text(text));
         }
-        // 画像は、大きさを確認してから読む。大きすぎる画像を読み込むと、所有者が渡す分だけメモリを使うため。
-        match clipboard_png_size() {
-            PngSize::Has(size) if size as u64 <= MAX_SAVED => {
-                Ok(clipboard.get_image().map_or(Self::Empty, Self::Image))
-            }
-            PngSize::Has(_) => Err(Error("the clipboard image is too large to hold".into())),
-            PngSize::None => Ok(Self::Empty),
-            PngSize::Unknown => Err(Error("cannot check the clipboard contents".into())),
-        }
+        // 画像は、保存する転送そのものの受信量を制限する。
+        let Some(png) = clipboard_png(MAX_SAVED as usize)? else {
+            return Ok(Self::Empty);
+        };
+        let image = image::ImageReader::with_format(io::Cursor::new(png), image::ImageFormat::Png)
+            .decode()
+            .map_err(clipboard_error)?
+            .into_rgba8();
+        Ok(Self::Image(ImageData {
+            width: image.width() as usize,
+            height: image.height() as usize,
+            bytes: image.into_raw().into(),
+        }))
     }
 
     fn restore(self, clipboard: &mut Clipboard) -> Result<(), arboard::Error> {
@@ -173,36 +177,36 @@ impl Previous {
     }
 }
 
-/// CLIPBOARD の PNG の大きさの確認結果。
-enum PngSize {
-    /// PNG がある（バイト数）。
-    Has(usize),
-    /// PNG が無い。
-    None,
-    /// 確かめられなかった（接続できない・応答が無いなど）。
-    Unknown,
-}
-
-/// CLIPBOARD の PNG の大きさを、データを読み取る前に確かめる。属性の長さだけを読み、本文は読まない。
-fn clipboard_png_size() -> PngSize {
+/// CLIPBOARD の PNG を、直接転送でも INCR でも上限内で読む。
+fn clipboard_png(limit: usize) -> Result<Option<Vec<u8>>, Error> {
     use x11rb::{
         connection::Connection as _,
         protocol::{
             Event,
-            xproto::{AtomEnum, ConnectionExt as _, CreateWindowAux, WindowClass},
+            xproto::{
+                AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, Property, WindowClass,
+            },
         },
     };
-    let Ok((conn, screen)) = x11rb::connect(None) else {
-        return PngSize::Unknown;
+
+    // 専用の接続なので、中断時にも切断によって要求元の窓は破棄される。
+    let (conn, screen) = x11rb::connect(None).map_err(clipboard_error)?;
+    let atom = |name| {
+        conn.intern_atom(false, name)
+            .map_err(clipboard_error)?
+            .reply()
+            .map(|reply| reply.atom)
+            .map_err(clipboard_error)
     };
-    let root = conn.setup().roots[screen].root;
-    let Ok(requestor) = conn.generate_id() else {
-        return PngSize::Unknown;
-    };
-    let created = conn.create_window(
+    let clipboard = atom(b"CLIPBOARD")?;
+    let png = atom(b"image/png")?;
+    let incr = atom(b"INCR")?;
+    let property = atom(b"NYAW_PASTE_PNG")?;
+    let requestor = conn.generate_id().map_err(clipboard_error)?;
+    conn.create_window(
         0,
         requestor,
-        root,
+        conn.setup().roots[screen].root,
         0,
         0,
         1,
@@ -210,57 +214,99 @@ fn clipboard_png_size() -> PngSize {
         0,
         WindowClass::INPUT_ONLY,
         0,
-        &CreateWindowAux::new(),
-    );
-    if created.is_err() {
-        return PngSize::Unknown;
-    }
-    // 途中で失敗しても、要求元の窓は必ず破棄する。
-    let result = (|| {
-        let clipboard = conn
-            .intern_atom(false, b"CLIPBOARD")
-            .ok()?
-            .reply()
-            .ok()?
-            .atom;
-        let png = conn
-            .intern_atom(false, b"image/png")
-            .ok()?
-            .reply()
-            .ok()?
-            .atom;
-        let property = conn
-            .intern_atom(false, b"NYAW_PASTE_PNG_SIZE")
-            .ok()?
-            .reply()
-            .ok()?
-            .atom;
-        conn.convert_selection(requestor, clipboard, png, property, x11rb::CURRENT_TIME)
-            .ok()?;
-        conn.flush().ok()?;
-        let deadline = Instant::now() + READ_WAIT;
+        &CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE),
+    )
+    .map_err(clipboard_error)?
+    .check()
+    .map_err(clipboard_error)?;
+    conn.convert_selection(requestor, clipboard, png, property, x11rb::CURRENT_TIME)
+        .map_err(clipboard_error)?;
+    conn.flush().map_err(clipboard_error)?;
+
+    let deadline = Instant::now() + READ_WAIT;
+    let wait_for = |matches: &dyn Fn(&Event) -> bool| {
         while Instant::now() < deadline {
-            match conn.poll_for_event().ok()? {
-                Some(Event::SelectionNotify(notify)) if notify.requestor == requestor => {
-                    if notify.property == x11rb::NONE {
-                        return Some(PngSize::None);
-                    }
-                    let reply = conn
-                        .get_property(true, requestor, property, AtomEnum::ANY, 0, 0)
-                        .ok()?
-                        .reply()
-                        .ok()?;
-                    return Some(PngSize::Has(reply.value.len() + reply.bytes_after as usize));
-                }
+            match conn.poll_for_event().map_err(clipboard_error)? {
+                Some(event) if matches(&event) => return Ok(event),
                 Some(_) => {}
                 None => thread::sleep(Duration::from_millis(2)),
             }
         }
-        Some(PngSize::Unknown)
-    })();
-    let _ = conn.destroy_window(requestor);
-    let _ = conn.flush();
-    result.unwrap_or(PngSize::Unknown)
+        Err(Error("clipboard: owner did not answer".into()))
+    };
+    let Event::SelectionNotify(notify) = wait_for(&|event| {
+        matches!(event, Event::SelectionNotify(n)
+            if n.requestor == requestor && n.selection == clipboard && n.target == png)
+    })?
+    else {
+        unreachable!();
+    };
+    if notify.property == x11rb::NONE {
+        return Ok(None);
+    }
+    let invalid = || Error("clipboard: invalid PNG transfer".into());
+    if notify.property != property {
+        return Err(invalid());
+    }
+
+    let get = |delete, kind: u32, length| {
+        conn.get_property(delete, requestor, property, kind, 0, length)
+            .map_err(clipboard_error)?
+            .reply()
+            .map_err(clipboard_error)
+    };
+    let too_large = || Error("the clipboard image is too large to hold".into());
+    let header = get(false, AtomEnum::ANY.into(), 0)?;
+    let read_chunk = |budget: usize| {
+        // 先に属性の長さを読むので、大きすぎる本文を受信しない。
+        let meta = get(false, png, 0)?;
+        if meta.type_ != png || meta.format != 8 {
+            return Err(invalid());
+        }
+        let len = meta.bytes_after as usize;
+        if len > budget {
+            return Err(too_large());
+        }
+        let chunk = get(true, png, meta.bytes_after.div_ceil(4))?;
+        if chunk.bytes_after != 0 || chunk.value.len() > budget {
+            return Err(too_large());
+        }
+        if chunk.type_ != png || chunk.format != 8 || chunk.value.len() != len {
+            return Err(invalid());
+        }
+        Ok(chunk.value)
+    };
+    if header.type_ != incr {
+        return read_chunk(limit).map(Some);
+    }
+
+    // INCR の最初の値は下限に過ぎない。xclip のように値が無い場合も、各断片を実際に数える。
+    if header.format != 32 || !matches!(header.bytes_after, 0 | 4) {
+        return Err(invalid());
+    }
+    let announcement = get(true, incr, 1)?;
+    let mut lengths = announcement.value32().ok_or_else(invalid)?;
+    if announcement.type_ != incr || announcement.bytes_after != 0 {
+        return Err(invalid());
+    }
+    if lengths
+        .next()
+        .is_some_and(|minimum| minimum as usize > limit)
+    {
+        return Err(too_large());
+    }
+    let mut saved = Vec::new();
+    loop {
+        wait_for(&|event| {
+            matches!(event, Event::PropertyNotify(n)
+                if n.window == requestor && n.atom == property && n.state == Property::NEW_VALUE)
+        })?;
+        let chunk = read_chunk(limit - saved.len())?;
+        if chunk.is_empty() {
+            return Ok(Some(saved));
+        }
+        saved.extend(chunk);
+    }
 }
 
 /// 送信の結果を返す。panic していたら、復元の後にそのまま伝播させる。
@@ -486,6 +532,144 @@ mod tests {
         assert_eq!(restored.width, image.width);
         assert_eq!(restored.height, image.height);
         assert_eq!(&restored.bytes[..], &image.bytes[..]);
+    }
+
+    /// INCR の通知値は小さくても、実際に届く断片の合計で判定する。
+    #[test]
+    #[ignore = "manual: needs an X11 display (Xvfb is enough)"]
+    fn x11_paste_enforces_the_limit_across_incremental_chunks() {
+        use x11rb::{
+            connection::Connection as _,
+            protocol::{
+                Event,
+                xproto::{
+                    ChangeWindowAttributesAux, ConnectionExt as _, CreateWindowAux, EventMask,
+                    PropMode, Property, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, WindowClass,
+                },
+            },
+            wrapper::ConnectionExt as _,
+        };
+
+        // 最後のクライアントが切断されても、Xvfb がケースの間でリセットされないようにする。
+        let _keepalive = x11rb::connect(None).unwrap();
+        for (limit, announcement) in [(7, &[1][..]), (7, &[][..]), (6, &[1][..])] {
+            let (owner, screen) = x11rb::connect(None).unwrap();
+            let root = owner.setup().roots[screen].root;
+            let window = owner.generate_id().unwrap();
+            owner
+                .create_window(
+                    0,
+                    window,
+                    root,
+                    0,
+                    0,
+                    1,
+                    1,
+                    0,
+                    WindowClass::INPUT_ONLY,
+                    0,
+                    &CreateWindowAux::new(),
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            let atom = |name| {
+                owner
+                    .intern_atom(false, name)
+                    .unwrap()
+                    .reply()
+                    .unwrap()
+                    .atom
+            };
+            let clipboard = atom(b"CLIPBOARD");
+            let png = atom(b"image/png");
+            let incr = atom(b"INCR");
+            owner
+                .set_selection_owner(window, clipboard, x11rb::CURRENT_TIME)
+                .unwrap()
+                .check()
+                .unwrap();
+
+            thread::scope(|scope| {
+                let transfer = scope.spawn(move || {
+                    let deadline = Instant::now() + READ_WAIT;
+                    let wait_for = |matches: &dyn Fn(&Event) -> bool| {
+                        while Instant::now() < deadline {
+                            match owner.poll_for_event().unwrap() {
+                                Some(event) if matches(&event) => return event,
+                                Some(_) => {}
+                                None => thread::sleep(Duration::from_millis(2)),
+                            }
+                        }
+                        panic!("clipboard requestor timed out")
+                    };
+                    let request = wait_for(&|e| matches!(e, Event::SelectionRequest(_)));
+                    let Event::SelectionRequest(r) = request else {
+                        unreachable!();
+                    };
+                    assert_eq!(r.target, png);
+                    owner
+                        .change_window_attributes(
+                            r.requestor,
+                            &ChangeWindowAttributesAux::new()
+                                .event_mask(EventMask::PROPERTY_CHANGE),
+                        )
+                        .unwrap();
+                    owner
+                        .change_property32(
+                            PropMode::REPLACE,
+                            r.requestor,
+                            r.property,
+                            incr,
+                            announcement,
+                        )
+                        .unwrap();
+                    let notify = SelectionNotifyEvent {
+                        response_type: SELECTION_NOTIFY_EVENT,
+                        sequence: 0,
+                        time: r.time,
+                        requestor: r.requestor,
+                        selection: r.selection,
+                        target: r.target,
+                        property: r.property,
+                    };
+                    owner
+                        .send_event(false, r.requestor, EventMask::NO_EVENT, notify)
+                        .unwrap();
+                    owner.flush().unwrap();
+                    for bytes in [b"abc".as_slice(), b"defg", b""] {
+                        if limit == 6 && bytes.is_empty() {
+                            break;
+                        }
+                        wait_for(&|e| {
+                            matches!(e, Event::PropertyNotify(n)
+                                if n.window == r.requestor
+                                    && n.atom == r.property
+                                    && n.state == Property::DELETE)
+                        });
+                        owner
+                            .change_property8(
+                                PropMode::REPLACE,
+                                r.requestor,
+                                r.property,
+                                png,
+                                bytes,
+                            )
+                            .unwrap();
+                        owner.flush().unwrap();
+                    }
+                    // Keep the selection owner connected until the requestor reads or rejects the last property.
+                    owner
+                });
+                let result = clipboard_png(limit);
+                let _owner = transfer.join().unwrap();
+                if limit == 7 {
+                    assert_eq!(result.unwrap().unwrap(), b"abcdefg");
+                } else {
+                    assert!(matches!(result, Err(Error(message)) if message.contains("too large")));
+                }
+            });
+        }
     }
 
     /// 借用中にほかのアプリがコピーしたら、その内容を元の中身で上書きしない。

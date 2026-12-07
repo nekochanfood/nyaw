@@ -17,8 +17,8 @@ const WAIT: Duration = Duration::from_secs(5);
 /// 一時ファイルとスクリプトの名前に付ける連番。呼び出しごとに別名にする（パスと KWin 側の名前を共有しない）。
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
-/// 前回登録したスクリプト名。解除できなかったものがあれば、次回に先に解除する（登録名は呼び出しごとに変えるため）。
-static LAST: Mutex<Option<String>> = Mutex::new(None);
+/// 解除を待つスクリプト名。解除できなかったものがあれば、次回に先に解除する（登録名は呼び出しごとに変えるため）。
+static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// KWin の Wayland のセッションか。
 pub(super) fn available() -> bool {
@@ -47,12 +47,18 @@ pub(super) fn focus(pid: u32) -> bool {
         return false;
     }
     // 前回の解除が届かなかったスクリプトがあれば、先に解除する。
-    if let Some(previous) = LAST.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        let _ = unload(&previous);
-    }
+    let mut pending = std::mem::take(&mut *PENDING.lock().unwrap_or_else(|e| e.into_inner()));
+    pending.retain(|name| !unload(name));
     let name = format!("nyaw-focus-{}-{n}", std::process::id());
-    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(name.clone());
     let ok = run(&path, &name);
+    // 読み込めたが応答が届かなかった場合にも、名前で解除する。
+    if !unload(&name) {
+        pending.push(name);
+    }
+    PENDING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend(pending);
     let _ = std::fs::remove_file(&path);
     ok
 }
@@ -73,7 +79,7 @@ fn busctl(args: &[&str]) -> Option<String> {
     super::run_timed("busctl", &call, WAIT).map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 
-/// 登録したスクリプトを解除する。届いたかを返す。
+/// 登録したスクリプトを解除する。存在しないときも解除済みとする。
 fn unload(name: &str) -> bool {
     busctl(&[
         "/Scripting",
@@ -82,15 +88,7 @@ fn unload(name: &str) -> bool {
         "s",
         name,
     ])
-    .is_some()
-}
-
-/// `LAST` が `name` なら消す（解除できたときの後始末）。
-fn forget(name: &str) {
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if last.as_deref() == Some(name) {
-        last.take();
-    }
+    .is_some_and(|reply| matches!(reply.trim(), "b true" | "b false"))
 }
 
 fn run(path: &std::path::Path, name: &str) -> bool {
@@ -103,22 +101,14 @@ fn run(path: &std::path::Path, name: &str) -> bool {
         name,
     ])
     .and_then(|reply| loaded_id(&reply)) else {
-        // 読み込めたが応答が届かなかった場合に備え、名前で解除を試みる。
-        if unload(name) {
-            forget(name);
-        }
         return false;
     };
-    let started = busctl(&[
+    busctl(&[
         &format!("/Scripting/Script{id}"),
         "org.kde.kwin.Script",
         "run",
     ])
-    .is_some();
-    if unload(name) {
-        forget(name);
-    }
-    started
+    .is_some()
 }
 
 /// `busctl call` の `loadScript` の応答（`i 0`）の番号。読み込めなかった場合は負の値が返る。

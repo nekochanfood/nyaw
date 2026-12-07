@@ -8,8 +8,14 @@ use serde_json::Value;
 /// `swaymsg` の応答を待つ上限。応答しないコンポジタで、呼び出し側のスレッドが滞留しないようにする。
 const WAIT: Duration = Duration::from_secs(5);
 
+fn available() -> bool {
+    std::env::var_os("SWAYSOCK").is_some_and(|sock| !sock.is_empty())
+}
+
 fn run(args: &[&str]) -> Option<Vec<u8>> {
-    std::env::var_os("SWAYSOCK")?;
+    if !available() {
+        return None;
+    }
     super::run_timed("swaymsg", args, WAIT)
 }
 
@@ -19,9 +25,13 @@ pub(super) fn window_center(pid: u32) -> Option<(i32, i32)> {
     center(&tree, pid)
 }
 
-/// プロセス `pid` が sway のウィンドウを持つか。照会できなかったときは `None`（持たないことと区別する）。
+/// プロセス `pid` が sway のウィンドウを持つか。非稼働なら `Some(false)`、照会に失敗したときは `None`。
 pub(super) fn window_presence(pid: u32) -> Option<bool> {
+    if !available() {
+        return Some(false);
+    }
     let tree = serde_json::from_slice::<Value>(&run(&["-r", "-t", "get_tree"])?).ok()?;
+    tree.get("nodes")?.as_array()?;
     Some(center(&tree, pid).is_some())
 }
 

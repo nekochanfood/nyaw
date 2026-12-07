@@ -441,6 +441,15 @@ fn wayland_window(pid: u32) -> Option<bool> {
     cached
 }
 
+/// 非稼働のコンポジタは「なし」、照会の失敗は未確認として合成する。
+fn combine_presence(sway: Option<bool>, hyprland: Option<bool>) -> Option<bool> {
+    match (sway, hyprland) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
+        _ => None,
+    }
+}
+
 /// ワーカーに `pid` の照会を頼む。ワーカーはチャンネルで受け取り、結果を置き場所へ戻す。
 fn ask_wayland_window(pid: u32) {
     static SENDER: std::sync::OnceLock<std::sync::mpsc::Sender<u32>> = std::sync::OnceLock::new();
@@ -451,12 +460,10 @@ fn ask_wayland_window(pid: u32) {
             .spawn(move || {
                 while let Ok(pid) = rx.recv() {
                     // 照会に失敗したときは「持たない」とせず、未確認（`None`）のまま残す。
-                    let window = match (sway::window_presence(pid), hyprland::window_presence(pid))
-                    {
-                        (Some(true), _) | (_, Some(true)) => Some(true),
-                        (Some(false), _) | (_, Some(false)) => Some(false),
-                        _ => None,
-                    };
+                    let window = combine_presence(
+                        sway::window_presence(pid),
+                        hyprland::window_presence(pid),
+                    );
                     WAYLAND_WINDOWS
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -695,6 +702,14 @@ fn focused(conn: &RustConnection, root: Window, window: Window) -> Result<bool, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_negative_result_does_not_mask_an_unconfirmed_compositor() {
+        assert_eq!(combine_presence(None, Some(false)), None);
+        assert_eq!(combine_presence(Some(false), None), None);
+        assert_eq!(combine_presence(Some(true), None), Some(true));
+        assert_eq!(combine_presence(Some(false), Some(false)), Some(false));
+    }
 
     #[test]
     fn a_drag_becomes_file_uris_or_a_temporary_file() {

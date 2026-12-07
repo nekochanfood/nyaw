@@ -12,11 +12,14 @@ use serde_json::Value;
 const WAIT: Duration = Duration::from_secs(5);
 
 fn run(args: &[&str]) -> Option<String> {
-    let signature = signature()?;
+    run_in(&signature()?, args)
+}
+
+fn run_in(signature: &str, args: &[&str]) -> Option<String> {
     super::run_timed_with(
         "hyprctl",
         args,
-        &[("HYPRLAND_INSTANCE_SIGNATURE", &signature)],
+        &[("HYPRLAND_INSTANCE_SIGNATURE", signature)],
         WAIT,
     )
     .map(|out| String::from_utf8_lossy(&out).into_owned())
@@ -57,9 +60,13 @@ pub(super) fn window_center(pid: u32) -> Option<(i32, i32)> {
     center(&clients, pid)
 }
 
-/// プロセス `pid` が Hyprland のウィンドウを持つか。照会できなかったときは `None`（持たないことと区別する）。
+/// プロセス `pid` が Hyprland のウィンドウを持つか。非稼働なら `Some(false)`、照会に失敗したときは `None`。
 pub(super) fn window_presence(pid: u32) -> Option<bool> {
-    let clients = serde_json::from_str::<Value>(&run(&["-j", "clients"])?).ok()?;
+    let Some(signature) = signature() else {
+        return Some(false);
+    };
+    let clients = serde_json::from_str::<Value>(&run_in(&signature, &["-j", "clients"])?).ok()?;
+    clients.as_array()?;
     Some(center(&clients, pid).is_some())
 }
 
