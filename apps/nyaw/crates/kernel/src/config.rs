@@ -410,12 +410,12 @@ impl Drop for Store {
 /// 既存ファイルの所有者とグループを一時ファイルに引き継ぐ。引き継げない場合は警告して保存を続ける。
 #[cfg(unix)]
 fn copy_ownership(destination: &Path, temp_path: &Path) {
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{MetadataExt, chown};
 
     let Ok(metadata) = fs::metadata(destination) else {
         return;
     };
-    if let Err(error) = fs::chown(temp_path, Some(metadata.uid()), Some(metadata.gid())) {
+    if let Err(error) = chown(temp_path, Some(metadata.uid()), Some(metadata.gid())) {
         logger::warn!(
             "failed to copy config file ownership",
             path = temp_path.display(),
