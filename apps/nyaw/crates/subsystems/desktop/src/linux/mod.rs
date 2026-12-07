@@ -89,8 +89,9 @@ pub(super) fn run_timed_with(
                 let out = reader.join().unwrap_or_default();
                 return status.success().then_some(out);
             }
+            // 間隔は応答の速さに直結する（10ms では短い応答でも 10ms 近く待つため 1ms にする）。
             Ok(None) if Instant::now() < deadline => {
-                thread::sleep(Duration::from_millis(10));
+                thread::sleep(Duration::from_millis(1));
             }
             _ => {
                 let _ = child.kill();

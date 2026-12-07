@@ -570,6 +570,8 @@ impl<B: VrBackend> Kernel<B> {
             if let Some((at, game)) = f.released {
                 if carried.sends() {
                     // 選択の到着前に始めた照会は、離した時の送り先を記録するためだけに使う。
+                    // 記録した送り先は、選択が届いてから新しい照会で同じか確かめる。
+                    let mut just_picked = false;
                     let game = match game {
                         Some(pid) => Some(pid),
                         None => match pick(vr, Some(&mut f.lookup)) {
@@ -577,25 +579,32 @@ impl<B: VrBackend> Kernel<B> {
                             PickedGame::One(pid) => {
                                 f.released = Some((at, Some(pid)));
                                 f.lookup = GameQuery::default();
+                                // この照会は離してから始めたもので、完了したばかりである。
+                                // もう一周させずにそのまま送る（選択の到着で間が空いた場合は下の照会をする）。
+                                just_picked = true;
                                 Some(pid)
                             }
                             PickedGame::None => None,
                         },
                     };
                     if let Some(game) = game {
-                        match pick(vr, Some(&mut f.lookup)) {
-                            PickedGame::Pending => continue,
-                            PickedGame::One(pid) if pid == game => {
-                                send_to_game(
-                                    pid,
-                                    stream,
-                                    contact,
-                                    f.hand,
-                                    f.origin / size,
-                                    carried,
-                                );
+                        if just_picked {
+                            send_to_game(game, stream, contact, f.hand, f.origin / size, carried);
+                        } else {
+                            match pick(vr, Some(&mut f.lookup)) {
+                                PickedGame::Pending => continue,
+                                PickedGame::One(pid) if pid == game => {
+                                    send_to_game(
+                                        pid,
+                                        stream,
+                                        contact,
+                                        f.hand,
+                                        f.origin / size,
+                                        carried,
+                                    );
+                                }
+                                _ => {}
                             }
-                            _ => {}
                         }
                     }
                 }
@@ -993,13 +1002,28 @@ mod tests {
                 1
             );
             let mut picks = if selection_first {
-                vec![PickedGame::One(42), PickedGame::Pending]
+                vec![PickedGame::One(42)]
             } else {
                 vec![PickedGame::Pending]
             }
             .into_iter();
             kernel.poll_forward_with(|_, _| picks.next().unwrap());
             assert!(picks.next().is_none());
+            if selection_first {
+                // 選択が届いたその照会で確定したばかりの送り先へ、もう一周させずに送る。
+                let panel = &kernel.desktop_panels[&id];
+                assert!(panel.forward.is_none());
+                assert_eq!(panel.contacts[index(hand)], None);
+                assert_eq!(
+                    control.touches(),
+                    [
+                        touch_at(hand, TouchPhase::Move, origin / size),
+                        touch_at(hand, TouchPhase::Cancel, origin / size),
+                    ]
+                );
+                assert_eq!(control.typed(), [(42, "hello".into())]);
+                continue;
+            }
             let panel = kernel.desktop_panels.get_mut(&id).unwrap();
             assert_eq!(panel.contacts[index(hand)], Some(origin));
             assert!(control.touches().is_empty());
