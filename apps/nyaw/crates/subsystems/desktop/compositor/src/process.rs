@@ -84,7 +84,7 @@ static LAUNCHED: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
 /// 終了させない（終了させると、すべての X11 のアプリが表示先を失う）。[`shutdown`] が最後に止める。
 pub(super) static SATELLITE: AtomicU32 = AtomicU32::new(0);
 /// 終了したコンポジタの表示先（Wayland のソケット名と X ディスプレイ）。作り直し後も、旧表示先を頼るプロセスを見つけられるよう残す。
-static RETIRED: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
+static RETIRED: Mutex<Vec<DisplayTarget>> = Mutex::new(Vec::new());
 /// 退役したコンポジタでウィンドウを出していたクライアントの pidfd。
 static RETIRED_CLIENTS: Mutex<BTreeMap<u32, Process>> = Mutex::new(BTreeMap::new());
 /// 置き換えられた satellite のプロセス ID（グループ）。終了時にまとめて止める。
@@ -158,18 +158,80 @@ fn satellite_group_alive(group: u32) -> bool {
     })
 }
 
-/// `pid` が表示先 `(socket, x11)` のコンポジタを頼っているか。環境を読めなかったときは `None`。
-fn targets_checked(pid: u32, socket: &str, x11: Option<&str>) -> Option<bool> {
-    let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-    Some(environ.split(|&b| b == 0).any(|variable| {
+/// 環境変数がこのコンポジタを表示先にしているか。
+fn targets(environ: &[u8], socket: &str, x11: Option<&str>) -> bool {
+    environ.split(|&b| b == 0).any(|variable| {
         variable.strip_prefix(b"WAYLAND_DISPLAY=") == Some(socket.as_bytes())
             || x11.is_some_and(|x11| variable.strip_prefix(b"DISPLAY=") == Some(x11.as_bytes()))
-    }))
+    })
 }
 
-/// `pid` が表示先 `(socket, x11)` のコンポジタを頼っているか。
-fn targets(pid: u32, socket: &str, x11: Option<&str>) -> bool {
-    targets_checked(pid, socket, x11).unwrap_or(false)
+/// カーネルのスレッドはグループ ID が 0 なので、正の ID だけを扱う rustix の変換を通さない。
+fn raw_group(pid: Pid) -> rustix::io::Result<u32> {
+    // SAFETY: 正の PID を渡す。ポインタや呼び出し側のメモリは使わない。
+    let group = unsafe { libc::getpgid(pid.as_raw_nonzero().get()) };
+    if group < 0 {
+        Err(
+            rustix::io::Errno::from_io_error(&std::io::Error::last_os_error())
+                .unwrap_or(rustix::io::Errno::IO),
+        )
+    } else {
+        Ok(group as u32)
+    }
+}
+
+type DisplayTarget = (String, Option<String>);
+
+struct LaunchScan<'a> {
+    tracked: BTreeSet<u32>,
+    current: Option<(&'a str, Option<&'a str>)>,
+    retired: &'a [DisplayTarget],
+    matched_retired: Vec<bool>,
+    keep_groups: BTreeSet<u32>,
+    unreadable: bool,
+}
+
+impl<'a> LaunchScan<'a> {
+    fn new(
+        groups: &[(u32, String)],
+        current: Option<(&'a str, Option<&'a str>)>,
+        retired: &'a [DisplayTarget],
+    ) -> Self {
+        Self {
+            tracked: groups.iter().map(|&(group, _)| group).collect(),
+            current,
+            retired,
+            matched_retired: vec![false; retired.len()],
+            keep_groups: BTreeSet::new(),
+            unreadable: false,
+        }
+    }
+
+    /// 未登録のグループは終了対象にも、記録を残す根拠にもしない。
+    fn inspect(&mut self, group: u32, read_environment: impl FnOnce() -> Option<Vec<u8>>) -> bool {
+        if !self.tracked.contains(&group) {
+            return false;
+        }
+        let Some(environ) = read_environment() else {
+            self.keep_groups.insert(group);
+            // このグループがどの旧表示先を頼っているかは判別できない。
+            self.unreadable = true;
+            return false;
+        };
+        let mut hit = self
+            .current
+            .is_some_and(|(socket, x11)| targets(&environ, socket, x11));
+        for ((socket, x11), matched) in self.retired.iter().zip(&mut self.matched_retired) {
+            if targets(&environ, socket, x11.as_deref()) {
+                *matched = true;
+                hit = true;
+            }
+        }
+        if hit {
+            self.keep_groups.insert(group);
+        }
+        hit
+    }
 }
 
 /// アプリを自分のプロセスグループで起動し、終了させる対象として記録する。`label` は [`launched`] で返す名前。
@@ -196,70 +258,73 @@ pub fn launched() -> Vec<(String, Vec<Process>)> {
         return Vec::new();
     }
     let groups = LAUNCHED.lock().unwrap().clone();
-    let mut matched_retired = vec![false; retired.len()];
-    let proc_entries = std::fs::read_dir("/proc");
-    let scan_ok = proc_entries.is_ok();
-    let mut unreadable = false;
-    let members: Vec<(u32, Process)> = proc_entries
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
-        // 終了したアプリのグループ ID は、後で別のプロセスに再利用されることがある。表示先を確かめて、無関係な
-        // プロセスを終了させない。カーネルのスレッドはグループ ID が 0 で `getpgid` がパニックするので、環境変数の
-        // 無いこれらを先に除く。
-        .filter(|&pid| {
-            let mut hit = handle.as_ref().is_some_and(|h| h.displays_to(pid));
-            if handle.is_some() && !hit && std::fs::read(format!("/proc/{pid}/environ")).is_err() {
-                // 表示先を確認できないプロセスは、除去の根拠にしない。
-                unreadable = true;
-            }
-            for (i, (socket, x11)) in retired.iter().enumerate() {
-                match targets_checked(pid, socket, x11.as_deref()) {
-                    Some(true) => {
-                        matched_retired[i] = true;
-                        hit = true;
+    let current = handle
+        .as_ref()
+        .map(|h| (h.socket.as_str(), h.x11.as_deref()));
+    let mut scan = LaunchScan::new(&groups, current, &retired);
+    let mut scan_ok = true;
+    let mut members = Vec::new();
+    if !groups.is_empty() {
+        match std::fs::read_dir("/proc") {
+            Ok(entries) => {
+                for entry in entries {
+                    let Ok(entry) = entry else {
+                        scan_ok = false;
+                        continue;
+                    };
+                    let Some((pid, id)) = entry
+                        .file_name()
+                        .to_str()
+                        .and_then(|n| n.parse::<u32>().ok())
+                        .and_then(|pid| Some((pid, process(pid)?)))
+                    else {
+                        continue;
+                    };
+                    let group = match raw_group(id) {
+                        Ok(group) => group,
+                        Err(rustix::io::Errno::SRCH) => continue,
+                        Err(_) => {
+                            scan_ok = false;
+                            continue;
+                        }
+                    };
+                    let mut member = None;
+                    let hit = scan.inspect(group, || {
+                        // 環境を読む前に pidfd を得て、終了対象を PID の再利用と切り離す。
+                        member = Process::open(pid);
+                        match std::fs::read(format!("/proc/{pid}/environ")) {
+                            Ok(environ) => Some(environ),
+                            // 走査中に終了したプロセスは記録を残す根拠にしない。
+                            Err(_) if raw_group(id) == Err(rustix::io::Errno::SRCH) => {
+                                Some(Vec::new())
+                            }
+                            Err(_) => None,
+                        }
+                    });
+                    if let Some(member) =
+                        member.filter(|p| hit && raw_group(id) == Ok(group) && p.alive())
+                    {
+                        members.push((group, member));
                     }
-                    Some(false) => {}
-                    None => unreadable = true,
                 }
             }
-            hit
-        })
-        .filter_map(|pid| {
-            let member = Process::open(pid)?;
-            let hit_current = handle.as_ref().is_some_and(|h| h.displays_to(pid));
-            let hit_retired = retired
-                .iter()
-                .any(|(socket, x11)| targets(pid, socket, x11.as_deref()));
-            if !hit_current && !hit_retired {
-                return None;
-            }
-            let group = getpgid(Some(process(pid)?)).ok()?;
-            // /proc と group の検査中に PID が変わっていれば採用しない。
-            member
-                .alive()
-                .then_some((group.as_raw_nonzero().get() as u32, member))
-        })
-        .filter(|(group, _)| groups.iter().any(|(g, _)| g == group))
-        .collect();
-    // 走査できなかったときは除去の根拠にしない（記録を消すと、後の走査で取り戻せなくなる）。
-    if scan_ok && !unreadable {
-        // 頼るプロセスが居なくなった旧表示先は回収する（件数では数えない）。
-        let unmatched: Vec<_> = retired
-            .iter()
-            .zip(&matched_retired)
-            .filter(|(_, matched)| !**matched)
-            .map(|(entry, _)| entry.clone())
-            .collect();
-        if !unmatched.is_empty() {
-            RETIRED.lock().unwrap().retain(|e| !unmatched.contains(e));
+            Err(_) => scan_ok = false,
         }
-        // 表示先の子も親プロセスも居なくなった記録は取り除く（起動のたびに積み上げない）。
-        // 今回の走査に含まれなかった記録（走査の途中で追加されたもの）は残す。
-        LAUNCHED.lock().unwrap().retain(|&(group, _)| {
-            !groups.iter().any(|(g, _)| *g == group)
-                || members.iter().any(|(g, _)| *g == group)
+    }
+    if scan_ok {
+        let mut launched = LAUNCHED.lock().unwrap();
+        // 走査中に新しく起動したグループが旧表示先を使う可能性がある。
+        if !scan.unreadable && *launched == groups {
+            let mut targets = RETIRED.lock().unwrap();
+            // 走査の後に退役した表示先は、同じ名前でも次の走査に任せる。
+            if *targets == retired {
+                let mut matches = scan.matched_retired.into_iter();
+                targets.retain(|_| matches.next().unwrap_or(true));
+            }
+        }
+        launched.retain(|&(group, _)| {
+            !scan.tracked.contains(&group)
+                || scan.keep_groups.contains(&group)
                 || std::path::Path::new(&format!("/proc/{group}")).exists()
         });
     }
@@ -309,9 +374,6 @@ fn process(pid: u32) -> Option<Pid> {
 /// ウィンドウを閉じるよう頼んで `close_wait` まで待ち、残ったプロセスには SIGTERM を送って `term_wait` まで待つ。
 /// 強制終了はしない。呼び出し元のスレッドを止める。
 pub fn shutdown(close_wait: Duration, term_wait: Duration) {
-    if running().is_none() && retired_clients().is_empty() && RETIRED.lock().unwrap().is_empty() {
-        return;
-    }
     close_apps(close_wait, term_wait);
     // X11 のアプリは satellite を表示先にしているので、アプリの後に止める。
     stop_satellite();
@@ -387,9 +449,32 @@ fn wait_until(timeout: Duration, done: impl Fn() -> bool) -> bool {
     }
 }
 
-impl Handle {
-    /// `pid` の表示先が、このコンポジタ（かその X ディスプレイ）である。
-    fn displays_to(&self, pid: u32) -> bool {
-        targets(pid, &self.socket, self.x11.as_deref())
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unrelated_group_cannot_block_reclaiming_launch_records() {
+        let groups = [(10, "exited".into()), (20, "running".into())];
+        let retired = [("wayland-old".into(), Some(":10".into()))];
+        let mut scan = LaunchScan::new(&groups, Some(("wayland-current", None)), &retired);
+
+        assert!(!scan.inspect(30, || panic!("untracked environment must not be read")));
+        assert!(scan.inspect(20, || Some(b"DISPLAY=:10\0".to_vec())));
+        assert_eq!(scan.keep_groups, BTreeSet::from([20]));
+        assert_eq!(scan.matched_retired, [true]);
+        assert!(!scan.unreadable);
+    }
+
+    #[test]
+    fn only_the_unreadable_group_and_its_possible_displays_are_protected() {
+        let groups = [(10, "exited".into()), (20, "unknown".into())];
+        let retired = [("wayland-old".into(), None)];
+        let mut scan = LaunchScan::new(&groups, None, &retired);
+
+        assert!(!scan.inspect(20, || None));
+        assert_eq!(scan.keep_groups, BTreeSet::from([20]));
+        assert_eq!(scan.matched_retired, [false]);
+        assert!(scan.unreadable);
     }
 }
