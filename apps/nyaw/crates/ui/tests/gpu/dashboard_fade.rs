@@ -5,6 +5,10 @@
 //!   （ライトテーマとダークテーマの両方。前景色が背景色より先に切り替わると、遷移中にコントラストが崩れる）。
 
 pub fn main() {
+    if !crate::common::should_run("dashboard_fade") {
+        return;
+    }
+
     use std::{cell::RefCell, rc::Rc, time::Duration};
 
     use design::{
@@ -469,7 +473,7 @@ pub fn main() {
         };
         0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
     };
-    let mut min_ratio = [(9u8, f32::MAX), (10u8, f32::MAX)];
+    let mut min_ratio = [(9u8, None::<f32>), (10u8, None::<f32>)];
     for (kind, i, f) in &flips {
         let label = if *kind == 9 { "light" } else { "dark" };
         save(
@@ -490,6 +494,9 @@ pub fn main() {
         let mut ranked: Vec<_> = counts.into_iter().collect();
         ranked.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
         if ranked.len() < 2 {
+            if *i >= 2 {
+                failures.push(format!("flip {label} {i:02}: missing foreground color"));
+            }
             continue;
         }
         let (bg, fg) = (ranked[0].0, ranked[1].0);
@@ -497,13 +504,17 @@ pub fn main() {
         let ratio = (hi + 0.05) / (lo + 0.05);
         if *i >= 2 {
             let m = min_ratio.iter_mut().find(|(k, _)| k == kind).unwrap();
-            m.1 = m.1.min(ratio);
+            m.1 = Some(m.1.map_or(ratio, |min| min.min(ratio)));
         }
         println!("dashboard_fade: flip {label} {i:02} bg={bg:?} fg={fg:?} ratio={ratio:.2}");
     }
     assert_eq!(flips.len(), 180, "flip frames were captured");
     for (kind, ratio) in min_ratio {
         let label = if kind == 9 { "light" } else { "dark" };
+        let Some(ratio) = ratio else {
+            failures.push(format!("flip {label}: no contrast ratios measured"));
+            continue;
+        };
         println!("dashboard_fade: flip {label} min_ratio={ratio:.2}");
         if ratio < 2.9 {
             failures.push(format!("flip {label}: min contrast ratio {ratio:.2}"));

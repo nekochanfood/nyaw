@@ -5,10 +5,10 @@
 use std::time::Instant;
 
 use gpui::{
-    App, Bounds, ContentMask, Div, FontWeight, InteractiveElement, Interactivity, IntoElement,
-    MouseButton, Pixels, Point, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
-    StyleRefinement, Styled, Window, anchored, canvas, deferred, div, fill, point, prelude::*, px,
-    rgba, size,
+    App, Bounds, ContentMask, Div, FontWeight, Hsla, InteractiveElement, Interactivity,
+    IntoElement, MouseButton, Pixels, Point, RenderOnce, Rgba, SharedString, Stateful,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, anchored, canvas, deferred, div,
+    fill, point, prelude::*, px, rgba, size,
 };
 use palette::{FromColor, Mix, Oklab, Srgb, color_difference::Wcag21RelativeContrast};
 
@@ -75,10 +75,10 @@ impl Fade {
     }
 }
 
-/// 2 色のコントラスト比（WCAG）。
-fn contrast(a: u32, b: u32) -> f32 {
-    let c = |c: u32| -> Srgb<f32> { Srgb::<u8>::from(c >> 8).into_format() };
-    c(a).relative_contrast(c(b))
+/// 不透明な背景に前景色を重ねたときのコントラスト比（WCAG）。
+fn contrast(ink: Hsla, background: Rgba) -> f32 {
+    let rgb = |c: Rgba| Srgb::new(c.r, c.g, c.b);
+    rgb(background.blend(ink.into())).relative_contrast(rgb(background))
 }
 
 /// 0xRRGGBBAA のアルファ値に `opacity`（0..=1）を乗算する。
@@ -105,7 +105,7 @@ struct State {
     fade: Fade,
     /// 今表示している前景色（文字・アイコン）。背景色の遷移中は、切り替え先の色と比べて
     /// 背景色とのコントラストが保てる間は切り替えない（[`Button::render`]）。
-    ink: u32,
+    ink: Hsla,
     /// 押下位置（ウィンドウ座標）と時刻。波紋エフェクトの起点。
     ripple: Option<(Point<Pixels>, Instant)>,
 }
@@ -421,7 +421,11 @@ impl ParentElement for Button {
 impl RenderOnce for Button {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (rest, hover, active) = self.colors();
-        let ink0 = self.ink;
+        let target_ink = self
+            .base
+            .text_style()
+            .color
+            .unwrap_or_else(|| rgba(self.ink).into());
         let state = window.use_keyed_state(self.id.clone(), cx, move |_, _| State {
             pointer: Pointer::default(),
             fade: Fade {
@@ -429,7 +433,7 @@ impl RenderOnce for Button {
                 to: rest,
                 start: None,
             },
-            ink: ink0,
+            ink: target_ink,
             ripple: None,
         });
         let State {
@@ -480,12 +484,17 @@ impl RenderOnce for Button {
         // 遷移先の背景色との組ではコントラストが保たれる色でも、遷移中の背景色では保たれないため、
         // 切り替え先の色が今の背景色に対して 3:1 以上（太字の大きい文字の要件）か、今の色より
         // 強いコントラストになるまでは今の色を保つ。
-        let ink = if contrast(self.ink, color) >= 3.0
-            || contrast(self.ink, color) > contrast(shown_ink, color)
-        {
-            self.ink
+        // 遷移先に着いたら指定色を表示する。半透明の背景は背後の色が分からないため、保持判定を行わない。
+        let background = rgba(color);
+        let ink = if background.a < 1.0 || color == target || target_ink == shown_ink {
+            target_ink
         } else {
-            shown_ink
+            let ratio = contrast(target_ink, background);
+            if ratio >= 3.0 || ratio > contrast(shown_ink, background) {
+                target_ink
+            } else {
+                shown_ink
+            }
         };
         if ink != shown_ink {
             state.update(cx, |s, _| s.ink = ink);
@@ -562,7 +571,7 @@ impl RenderOnce for Button {
                             size(px(r * 2.0), px(r * 2.0)),
                         );
                         let quad =
-                            fill(circle, rgba(ink & !0xff | u32::from(a))).corner_radii(px(r));
+                            fill(circle, ink.alpha(f32::from(a) / 255.0)).corner_radii(px(r));
                         // 角丸でクリッピングする。GPUI のマスクは矩形のみのため、角丸部分は 1px 幅の帯に分割し
                         // 帯ごとに角丸内側をマスクとして描画し、中間の矩形部分は一括描画する。
                         let (width, height) = (f32::from(b.size.width), f32::from(b.size.height));
@@ -603,8 +612,8 @@ impl RenderOnce for Button {
         // GPUI の on_hover はウィンドウにつき一つのため、マウス移動ごとに要求を更新する。
         let (move_id, move_tip, move_owner) = (id.clone(), tip.clone(), owner.clone());
         self.base
-            .bg(rgba(color))
-            .text_color(rgba(ink))
+            .bg(background)
+            .text_color(ink)
             .children(wave)
             .children(spot)
             .on_mouse_move(move |_, w, cx| {

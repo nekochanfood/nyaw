@@ -239,9 +239,10 @@ fn analyze(frames: &[ui::Frame], fade_frames: &[ui::Frame], colors: (u32, u32, u
         }
     }
     let opacities: Vec<f32> = (3..=18).map(|i| i as f32 * 0.05).collect();
-    let ground: Vec<[i32; 3]> = opacities
-        .iter()
-        .map(|&o| blend(&[(accent, o), (card, 1.0 - o)]))
+    // 5% 刻みでは RGB の差が許容誤差を超え、途中の地色を見落とすことがある。
+    let ground: Vec<[i32; 3]> = (15..=90)
+        .map(|i| i as f32 / 100.0)
+        .map(|o| blend(&[(accent, o), (card, 1.0 - o)]))
         .collect();
     let group: Vec<[i32; 3]> = opacities
         .iter()
@@ -257,6 +258,7 @@ fn analyze(frames: &[ui::Frame], fade_frames: &[ui::Frame], colors: (u32, u32, u
             ])
         })
         .collect();
+    let mut checked = 0;
     for (i, f) in frames.iter().enumerate() {
         let px = f.rgba.as_chunks::<4>().0;
         let n_ground = px
@@ -278,11 +280,16 @@ fn analyze(frames: &[ui::Frame], fade_frames: &[ui::Frame], colors: (u32, u32, u
             "dashboard_real: frame {i:02} {}x{} ground={n_ground} group={n_group} through_only={n_through_only}",
             f.width, f.height
         );
-        if n_ground >= 800 && (n_group < 10 || n_through_only > n_group) {
+        if n_ground < 800 {
+            continue;
+        }
+        checked += 1;
+        if n_group < 10 || n_through_only > n_group {
             failures.push(format!(
                 "frame {i:02}: group={n_group} through_only={n_through_only}"
             ));
         }
     }
+    assert!(checked > 0, "no intermediate frames were checked");
     assert!(failures.is_empty(), "failures: {failures:?}");
 }
