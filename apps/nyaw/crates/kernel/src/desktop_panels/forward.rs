@@ -179,6 +179,8 @@ struct GameQuery {
     windows: Option<desktop::WindowQuery>,
     primary: Option<PrimaryCheck>,
     confirmed: Option<u32>,
+    /// ウィンドウの照会が終わり、主アプリを二度目に確かめているか。
+    primary_rechecked: bool,
 }
 
 impl GameQuery {
@@ -191,6 +193,9 @@ impl GameQuery {
         if let Some(primary) = &self.primary {
             match primary.poll(candidates.as_deref()) {
                 PickedGame::One(pid) => {
+                    if self.primary_rechecked {
+                        return PickedGame::One(pid);
+                    }
                     self.confirmed = Some(pid);
                     self.primary = None;
                     self.windows = None;
@@ -204,6 +209,24 @@ impl GameQuery {
         if let Some(pid) = self.confirmed {
             return match picked {
                 PickedGame::One(current) if current != pid => PickedGame::None,
+                PickedGame::One(current) => {
+                    if self.primary_rechecked {
+                        return PickedGame::One(current);
+                    }
+                    // ウィンドウの照会のあいだに主アプリが変わっていたら止めるため、主アプリをもう一度確かめる。
+                    if let Some(candidates) = candidates
+                        && let Some(result) = check_primary()
+                    {
+                        self.primary = Some(PrimaryCheck {
+                            pid: current,
+                            candidates,
+                            result,
+                        });
+                        self.primary_rechecked = true;
+                        return PickedGame::Pending;
+                    }
+                    PickedGame::One(current)
+                }
                 other => other,
             };
         }
@@ -240,7 +263,7 @@ impl PrimaryCheck {
     }
 }
 
-/// 転送を確定するときは、候補全体のウィンドウを調べ、主アプリの再確認後に同じ PID に決まるか確かめる。
+/// 転送を確定するときは、候補全体のウィンドウを調べ、主アプリを再確認して同じ PID に決まるか確かめ、ウィンドウを調べ直した後にもう一度主アプリを再確認する。
 fn picked_game(vr: &mut dyn VrBackend, query: Option<&mut GameQuery>) -> PickedGame {
     if let Some(pid) = vr.scene_app() {
         return PickedGame::One(pid);
@@ -773,13 +796,10 @@ mod tests {
 
     #[test]
     fn forwarding_rechecks_windows_after_primary_confirmation() {
-        for (window, expected) in [
-            (Some(42), PickedGame::One(42)),
-            (None, PickedGame::None),
-            (Some(43), PickedGame::None),
-        ] {
+        for window in [Some(42), None, Some(43)] {
             let mut query = GameQuery::default();
             let (send, result) = std::sync::mpsc::channel();
+            let (resend, reresult) = std::sync::mpsc::channel();
             let candidates = || Some(vec![42, 43]);
             let no_primary = || panic!("primary is already being checked");
             assert_eq!(
@@ -800,10 +820,74 @@ mod tests {
                 }),
                 PickedGame::Pending
             );
+            if window == Some(42) {
+                assert_eq!(
+                    query.poll(candidates(), || Some(reresult), |_, _| Some(window)),
+                    PickedGame::Pending
+                );
+                assert_eq!(
+                    query.poll(candidates(), no_primary, |_, _| panic!(
+                        "primary is pending"
+                    )),
+                    PickedGame::Pending
+                );
+                resend.send(candidates()).unwrap();
+                assert_eq!(
+                    query.poll(candidates(), no_primary, |_, _| panic!(
+                        "primary is confirmed"
+                    )),
+                    PickedGame::One(42)
+                );
+            } else {
+                assert_eq!(
+                    query.poll(candidates(), no_primary, |_, _| Some(window)),
+                    PickedGame::None
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_primary_change_after_the_window_check_stops_forwarding() {
+        for fresh_changed in [true, false] {
+            let mut query = GameQuery::default();
+            let (send, result) = std::sync::mpsc::channel();
+            let (resend, reresult) = std::sync::mpsc::channel();
+            let candidates = || Some(vec![42, 43]);
+            let no_primary = || panic!("primary is already being checked");
             assert_eq!(
-                query.poll(candidates(), no_primary, |_, _| Some(window)),
-                expected
+                query.poll(candidates(), || Some(result), |_, _| Some(Some(42))),
+                PickedGame::Pending
             );
+            send.send(candidates()).unwrap();
+            assert_eq!(
+                query.poll(candidates(), no_primary, |_, pids| {
+                    assert_eq!(pids, [42, 43]);
+                    None
+                }),
+                PickedGame::Pending
+            );
+            assert_eq!(
+                query.poll(candidates(), || Some(reresult), |_, _| Some(Some(42))),
+                PickedGame::Pending
+            );
+            if fresh_changed {
+                resend.send(Some(vec![43])).unwrap();
+                assert_eq!(
+                    query.poll(candidates(), no_primary, |_, _| panic!(
+                        "primary is pending"
+                    )),
+                    PickedGame::None
+                );
+            } else {
+                resend.send(candidates()).unwrap();
+                assert_eq!(
+                    query.poll(Some(vec![42, 43, 44]), no_primary, |_, _| panic!(
+                        "primary is pending"
+                    )),
+                    PickedGame::None
+                );
+            }
         }
     }
 
