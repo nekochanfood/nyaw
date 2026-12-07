@@ -51,6 +51,7 @@ struct Client {
     primary: Option<primary_manager::ZwpPrimarySelectionDeviceManagerV1>,
     configured: bool,
     closed: bool,
+    close_parent: bool,
     pressed: Option<u32>,
     offer: Option<wl_data_offer::WlDataOffer>,
     dropped: bool,
@@ -139,17 +140,21 @@ impl Dispatch<wl_callback::WlCallback, ()> for Client {
     }
 }
 
-impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
+impl Dispatch<xdg_toplevel::XdgToplevel, bool> for Client {
     fn event(
         state: &mut Self,
         _: &xdg_toplevel::XdgToplevel,
         event: xdg_toplevel::Event,
-        _: &(),
+        is_parent: &bool,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         if matches!(event, xdg_toplevel::Event::Close) {
-            state.closed = true;
+            if *is_parent {
+                state.close_parent = true;
+            } else {
+                state.closed = true;
+            }
         }
     }
 }
@@ -277,7 +282,12 @@ ignore!(
 );
 
 /// `display` に `app_id` のウィンドウを開くクライアントを、テストが終わるまで動かす。受け取ったことを返す。
-fn open(display: &str, app_id: &'static str, drags: bool) -> Arc<Mutex<Vec<String>>> {
+fn open(
+    display: &str,
+    app_id: &'static str,
+    parent_app_id: Option<&'static str>,
+    drags: bool,
+) -> Arc<Mutex<Vec<String>>> {
     let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR"));
     let socket = UnixStream::connect(runtime.join(display)).expect("connect to the compositor");
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -298,18 +308,6 @@ fn open(display: &str, app_id: &'static str, drags: bool) -> Arc<Mutex<Vec<Strin
         let manager = state.primary.clone().expect("primary selection is offered");
         let primary = manager.get_device(&seat, &qh, ());
         let compositor = state.compositor.clone().unwrap();
-        let surface = compositor.create_surface(&qh, ());
-        let xdg = state
-            .wm
-            .as_ref()
-            .unwrap()
-            .get_xdg_surface(&surface, &qh, ());
-        let toplevel = xdg.get_toplevel(&qh, ());
-        toplevel.set_app_id(app_id.into());
-        surface.commit();
-        while !state.configured {
-            queue.blocking_dispatch(&mut state).unwrap();
-        }
         // ウィンドウの画像の後ろに、ドラッグの絵を置く（どちらも白）。
         let window_len = SIZE.0 * SIZE.1 * 4;
         let total = window_len + ICON * ICON * 4;
@@ -325,14 +323,51 @@ fn open(display: &str, app_id: &'static str, drags: bool) -> Arc<Mutex<Vec<Strin
         let buffer = |offset: i32, w: i32, h: i32| {
             pool.create_buffer(offset, w, h, w * 4, wl_shm::Format::Argb8888, &qh, ())
         };
-        surface.attach(Some(&buffer(0, SIZE.0, SIZE.1)), 0, 0);
-        surface.commit();
+        let wm = state.wm.clone().unwrap();
+        let open = |state: &mut Client,
+                    queue: &mut wayland_client::EventQueue<Client>,
+                    app_id: &str,
+                    parent: Option<&xdg_toplevel::XdgToplevel>,
+                    is_parent| {
+            state.configured = false;
+            let surface = compositor.create_surface(&qh, ());
+            let xdg = wm.get_xdg_surface(&surface, &qh, ());
+            let toplevel = xdg.get_toplevel(&qh, is_parent);
+            toplevel.set_app_id(app_id.into());
+            if let Some(parent) = parent {
+                toplevel.set_parent(Some(parent));
+            }
+            surface.commit();
+            while !state.configured {
+                queue.blocking_dispatch(state).unwrap();
+            }
+            surface.attach(Some(&buffer(0, SIZE.0, SIZE.1)), 0, 0);
+            surface.commit();
+            queue.roundtrip(state).unwrap();
+            (surface, xdg, toplevel)
+        };
+        let mut parent = parent_app_id.map(|app| open(&mut state, &mut queue, app, None, true));
+        let (surface, _xdg, _toplevel) = open(
+            &mut state,
+            &mut queue,
+            app_id,
+            parent.as_ref().map(|(_, _, toplevel)| toplevel),
+            false,
+        );
         let icon = compositor.create_surface(&qh, ());
         let icon_buffer = buffer(window_len, ICON, ICON);
         let mut selection_mime = MIME;
+        state.record("ready");
         loop {
             if queue.blocking_dispatch(&mut state).is_err() || state.closed {
                 return;
+            }
+            if std::mem::take(&mut state.close_parent)
+                && let Some((surface, xdg, toplevel)) = parent.take()
+            {
+                toplevel.destroy();
+                xdg.destroy();
+                surface.destroy();
             }
             if let Some(serial) = state.pressed.take().filter(|_| state.drags) {
                 let selection = manager.create_source(&qh, ());
@@ -368,9 +403,9 @@ fn open(display: &str, app_id: &'static str, drags: bool) -> Arc<Mutex<Vec<Strin
 
 /// 取得元で押して、移動先の上へ運んで離すと、移動先に文字が届く。運んでいる間は、選択した文字とドラッグの絵が読める。
 pub fn between_windows(display: &str) {
-    let source = open(display, "nyaw-drag-source", true);
-    let target = open(display, "nyaw-drag-target", false);
-    let from = Stream::start(window("nyaw-drag-source")).unwrap();
+    let source = open(display, "nyaw-drag-source", Some("nyaw-drag-parent"), true);
+    let target = open(display, "nyaw-drag-target", None, false);
+    let from = Stream::start(window("nyaw-drag-parent")).unwrap();
     let onto = Stream::start(window("nyaw-drag-target")).unwrap();
     wait("the source frame", Duration::from_secs(5), rgb(&from));
     wait("the target frame", Duration::from_secs(5), rgb(&onto));
@@ -378,11 +413,14 @@ pub fn between_windows(display: &str) {
         events.lock().unwrap().iter().any(|e| e == event)
     };
 
+    wait("the child to be mapped", Duration::from_secs(5), || {
+        has(&source, "ready").then_some(())
+    });
     from.touch(touch(TouchPhase::Down, 0.25, 0.5)).unwrap();
     wait("the drag to start", Duration::from_secs(5), || {
         has(&source, "dragging").then_some(())
     });
-    let check_selection = |expected| {
+    let check_selection = |from: &Stream, expected| {
         wait("the selection", Duration::from_secs(5), || {
             let selection = from
                 .selection([0.25, 0.5])
@@ -391,7 +429,14 @@ pub fn between_windows(display: &str) {
             (selection.text.as_deref() == Some(expected)).then_some(())
         });
     };
-    check_selection("selected");
+    check_selection(&from, "selected");
+    assert!(
+        onto.selection([0.5, 0.5])
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap()
+            .text
+            .is_none()
+    );
     let icon = wait("the drag icon", Duration::from_secs(5), || {
         from.drag_image()
     });
@@ -428,7 +473,7 @@ pub fn between_windows(display: &str) {
             == 2)
             .then_some(())
     });
-    check_selection("sélection");
+    check_selection(&from, "sélection");
     onto.close().unwrap();
     wait("the target to close", Duration::from_secs(5), || {
         (onto.poll()?.status == desktop::Status::Closed).then_some(())
@@ -438,4 +483,9 @@ pub fn between_windows(display: &str) {
     wait("the drag to be cancelled", Duration::from_secs(5), || {
         has(&source, "cancelled").then_some(())
     });
+
+    // 親が閉じて、子が単独の取得元になっても、子の選択が読める。
+    from.close().unwrap();
+    let child = Stream::start(window("nyaw-drag-source")).unwrap();
+    check_selection(&child, "sélection");
 }

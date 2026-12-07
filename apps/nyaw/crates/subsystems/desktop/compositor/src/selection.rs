@@ -17,10 +17,7 @@ impl SelectionHandler for State {
     ) {
         if target == SelectionTarget::Primary {
             // 選択できるのはキーボードのフォーカスを持つアプリだけなので、そのウィンドウの選択として覚える。
-            self.primary_owner = match source {
-                Some(_) => self.shared.focused.load(Ordering::Acquire),
-                None => 0,
-            };
+            self.primary_owner = source.as_ref().and_then(|_| self.focused_window());
         }
         if target != SelectionTarget::Clipboard || !self.host_clipboard {
             return;

@@ -512,7 +512,7 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         pointing: pointer::Pointing::default(),
         data_device: DataDeviceState::new::<State>(&dh),
         primary_selection: PrimarySelectionState::new::<State>(&dh),
-        primary_owner: 0,
+        primary_owner: None,
         drag_surface: None,
         drag_frame_timer: false,
         loop_handle: handle,
@@ -596,8 +596,8 @@ struct State {
     _viewporter: ViewporterState,
     data_device: DataDeviceState,
     primary_selection: PrimarySelectionState,
-    /// 最後に文字を選択（primary selection）したウィンドウ（親をたどった最上位。無ければ 0）。
-    primary_owner: u64,
+    /// 最後に文字を選択（primary selection）したウィンドウの ID。
+    primary_owner: Option<u64>,
     /// ドラッグ＆ドロップ中のアプリが指定した絵のサーフェス。
     drag_surface: Option<WlSurface>,
     drag_frame_timer: bool,
@@ -873,7 +873,10 @@ impl State {
         let Ok((mut reader, writer)) = std::io::pipe() else {
             return;
         };
-        let mime = if self.primary_owner == self.root_of(window) {
+        let mime = if self
+            .primary_owner
+            .is_some_and(|owner| self.root_of(owner) == self.root_of(window))
+        {
             TEXT_TYPES.into_iter().find(|&mime| {
                 let Ok(fd) = writer.try_clone() else {
                     return false;
@@ -952,6 +955,17 @@ impl State {
         if let Some(id) = self.managed_by_surface(&root) {
             self.redrawn(id);
         }
+    }
+
+    /// キーボードのフォーカスを持つウィンドウ。ポップアップなら、そのウィンドウを返す。
+    fn focused_window(&self) -> Option<u64> {
+        let surface = self.keyboard.current_focus()?;
+        let root = self
+            .popups
+            .find_popup(&surface)
+            .and_then(|popup| find_popup_root_surface(&popup).ok())
+            .unwrap_or(surface);
+        self.managed_by_surface(&root)
     }
 
     /// 最上位の面が `root` のウィンドウ。
