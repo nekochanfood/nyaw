@@ -5,7 +5,7 @@
 //! プロセス（tmux のサーバーなど）はグループから外れるので、終了させない。
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     os::fd::{AsRawFd, FromRawFd},
     os::unix::process::CommandExt,
     process::Command,
@@ -85,15 +85,33 @@ static LAUNCHED: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
 pub(super) static SATELLITE: AtomicU32 = AtomicU32::new(0);
 /// 終了したコンポジタの表示先（Wayland のソケット名と X ディスプレイ）。作り直し後も、旧表示先を頼るプロセスを見つけられるよう残す。
 static RETIRED: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
+/// 退役したコンポジタでウィンドウを出していたクライアントの pidfd。
+static RETIRED_CLIENTS: Mutex<BTreeMap<u32, Process>> = Mutex::new(BTreeMap::new());
 /// 置き換えられた satellite のプロセス ID（グループ）。終了時にまとめて止める。
 static RETIRED_SATELLITES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
-/// 終了したコンポジタの表示先を記録する（回収は [`launched`] が、頼るプロセスが居なくなったときに行う）。
-pub(super) fn retire(socket: &str, x11: Option<&str>) {
+/// 終了したコンポジタの表示先と、ウィンドウを出していたクライアントを記録する。
+pub(super) fn retire(handle: &Handle) {
+    let windows = handle.shared.windows.lock().unwrap();
+    let mut clients = RETIRED_CLIENTS.lock().unwrap();
+    clients.retain(|_, p| p.alive());
+    clients.extend(
+        windows
+            .iter()
+            .filter_map(|w| w.process.as_ref())
+            .filter(|p| p.alive())
+            .map(|p| (p.pid, p.clone())),
+    );
     RETIRED
         .lock()
         .unwrap()
-        .push((socket.to_owned(), x11.map(str::to_owned)));
+        .push((handle.socket.clone(), handle.x11.clone()));
+}
+
+fn retired_clients() -> Vec<Process> {
+    let mut clients = RETIRED_CLIENTS.lock().unwrap();
+    clients.retain(|_, p| p.alive());
+    clients.values().cloned().collect()
 }
 
 /// 置き換えられた satellite を記録する（終了時に止める対象として残す）。
@@ -264,6 +282,7 @@ fn dependents() -> Vec<Process> {
         .into_iter()
         .filter_map(|w| w.process)
         .chain(launched().into_iter().flat_map(|(_, members)| members))
+        .chain(retired_clients())
         .filter(Process::alive)
         .collect()
 }
@@ -290,7 +309,7 @@ fn process(pid: u32) -> Option<Pid> {
 /// ウィンドウを閉じるよう頼んで `close_wait` まで待ち、残ったプロセスには SIGTERM を送って `term_wait` まで待つ。
 /// 強制終了はしない。呼び出し元のスレッドを止める。
 pub fn shutdown(close_wait: Duration, term_wait: Duration) {
-    if running().is_none() && RETIRED.lock().unwrap().is_empty() {
+    if running().is_none() && retired_clients().is_empty() && RETIRED.lock().unwrap().is_empty() {
         return;
     }
     close_apps(close_wait, term_wait);

@@ -33,10 +33,11 @@ fn slots_forget_removes_closed_windows_without_reusing_indexes(cx: &mut TestAppC
     slots.push((0, handle));
     // ウィンドウを持たないパネル（1）が欠番になる。
     slots.push((2, handle));
-    assert_eq!(slots.opened, 2);
-    slots.forget(0);
-    assert!(slots.windows.iter().all(|&(id, _)| id != 0));
-    assert_eq!(slots.opened, 2, "オーバーレイのキーの連番は再利用しない");
+    slots.push((3, handle));
+    slots.forget_closed(|panel| panel != 2);
+    assert_eq!(slots.open, [2]);
+    assert_eq!(slots.windows, [(2, handle)]);
+    assert_eq!(slots.opened, 3, "オーバーレイのキーの連番は再利用しない");
     assert_eq!(slots.window(2), handle);
 }
 

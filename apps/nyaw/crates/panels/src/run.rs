@@ -260,7 +260,6 @@ pub fn run_shell(
                 // ビューを更新すると二重借用でパニックする。AnyWindowHandle 経由で借用を回避する。
                 // アイドル状態のパネルの再描画は 1 フレームに 1 枚まで（同一フレームに重なると読み戻しの待機が積み上がる）。
                 let mut idle_slot = true;
-                let mut closed_panels: Vec<PanelId> = Vec::new();
                 for panel in slots.open.iter().copied() {
                     let window = slots.window(panel);
                     let inputs = inputs.remove(&panel).unwrap_or_default();
@@ -269,8 +268,6 @@ pub fn run_shell(
                             sync_panel(&mut kernel, panel, cx);
                             let _ = cx.update_window(window, |_, window, _| window.remove_window());
                         });
-                        slots.last[panel] = None;
-                        closed_panels.push(panel);
                         continue;
                     }
                     // 描画と読み戻し（GPU 完了待ちを含む）は高コストのため、入力・状態の変化があった場合と、
@@ -486,11 +483,8 @@ pub fn run_shell(
                         _ => {}
                     }
                 }
-                for panel in closed_panels {
-                    slots.forget(panel);
-                }
+                slots.forget_closed(|p| kernel.panel(p).closed);
                 // 終了が要求されたか、全ウィンドウが（OS の閉じるボタン等で）閉じられた場合に終了する。
-                slots.open.retain(|&p| !kernel.panel(p).closed);
                 hover_pending.retain(|p| !kernel.panel(*p).closed);
                 collecting.retain(|p| !kernel.panel(*p).closed);
                 if cx.update(|cx| cx.default_global::<PanelControl>().quit)
@@ -577,9 +571,17 @@ impl Slots {
         self.seen.resize(n, false);
     }
 
-    /// 閉じたパネルのウィンドウを取り除く（識別子を残し続けると、開くたびに積み上がる）。
-    pub(crate) fn forget(&mut self, panel: PanelId) {
-        self.windows.retain(|&(id, _)| id != panel);
+    /// このフレームで閉じたパネルのウィンドウと最後の画像を取り除く。
+    fn forget_closed(&mut self, closed: impl Fn(PanelId) -> bool) {
+        self.windows.retain(|&(panel, _)| !closed(panel));
+        self.open.retain(|&panel| {
+            if closed(panel) {
+                self.last[panel] = None;
+                false
+            } else {
+                true
+            }
+        });
     }
 
     /// `panel` のウィンドウ。

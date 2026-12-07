@@ -283,7 +283,7 @@ fn running() -> Option<Arc<Handle>> {
         .is_some_and(|h| h.shared.stopped.load(Ordering::Acquire))
     {
         let old = slot.take().expect("stopped handle is present");
-        process::retire(&old.socket, old.x11.as_deref());
+        process::retire(&old);
     }
     slot.clone()
 }
@@ -1368,18 +1368,39 @@ delegate_viewporter!(State);
 mod tests {
     use super::*;
 
-    /// イベントループが終了したコンポジタは取り除く（次に使うときに作り直す）。
+    /// イベントループの終了後も、ウィンドウを出していたクライアントを終了させる。
     #[test]
-    fn a_stopped_compositor_is_forgotten() {
+    fn a_stopped_compositor_is_forgotten_but_its_client_is_terminated() {
+        use std::os::unix::process::ExitStatusExt;
+
+        // spawn の起動記録を持たないクライアントを再現する。
+        let mut client = std::process::Command::new("sleep")
+            .arg("10")
+            .spawn()
+            .unwrap();
+        let fd = rustix::process::pidfd_open(
+            rustix::process::Pid::from_raw(client.id().try_into().unwrap()).unwrap(),
+            rustix::process::PidfdFlags::empty(),
+        )
+        .unwrap();
+        let client_process = Process::from_peer(client.id(), Arc::new(fd));
         let (tx, _rx) = channel::channel::<Command>();
         let handle = Arc::new(Handle {
-            socket: String::new(),
+            socket: "nyaw-test-retired".into(),
             x11: None,
             fcitx: false,
             xim: None,
             commands: tx,
             shared: Arc::new(Shared {
-                windows: Mutex::new(Vec::new()),
+                windows: Mutex::new(vec![Listed {
+                    id: 1,
+                    title: String::new(),
+                    app_id: String::new(),
+                    process: Some(client_process),
+                    dialogs: 0,
+                    floating: false,
+                    view: Arc::default(),
+                }]),
                 focused: AtomicU64::new(0),
                 pointed: AtomicU64::new(0),
                 cursor: Mutex::new(None),
@@ -1395,6 +1416,13 @@ mod tests {
         handle.shared.stopped.store(true, Ordering::Release);
         assert!(running().is_none());
         assert!(HANDLE.lock().unwrap().is_none());
+        drop(handle);
+
+        process::shutdown(Duration::ZERO, Duration::from_secs(2));
+        if client.try_wait().unwrap().is_none() {
+            let _ = client.kill();
+        }
+        assert_eq!(client.wait().unwrap().signal(), Some(libc::SIGTERM));
     }
 
     #[test]
