@@ -24,15 +24,21 @@ static LAUNCHED: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
 pub(super) static SATELLITE: AtomicU32 = AtomicU32::new(0);
 /// 終了したコンポジタの表示先（Wayland のソケット名と X ディスプレイ）。作り直し後も、旧表示先を頼るプロセスを見つけられるよう残す。
 static RETIRED: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
-/// 保持する旧表示先の上限（再起動のたびに増えるため）。
-const MAX_RETIRED: usize = 8;
+/// 置き換えられた satellite のプロセス ID（グループ）。終了時にまとめて止める。
+static RETIRED_SATELLITES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
-/// 終了したコンポジタの表示先を記録する。
+/// 終了したコンポジタの表示先を記録する（回収は [`launched`] が、頼るプロセスが居なくなったときに行う）。
 pub(super) fn retire(socket: &str, x11: Option<&str>) {
-    let mut retired = RETIRED.lock().unwrap();
-    retired.push((socket.to_owned(), x11.map(str::to_owned)));
-    if retired.len() > MAX_RETIRED {
-        retired.remove(0);
+    RETIRED
+        .lock()
+        .unwrap()
+        .push((socket.to_owned(), x11.map(str::to_owned)));
+}
+
+/// 置き換えられた satellite を記録する（終了時に止める対象として残す）。
+pub(super) fn retire_satellite(pid: u32) {
+    if pid > 1 {
+        RETIRED_SATELLITES.lock().unwrap().push(pid);
     }
 }
 
@@ -71,9 +77,7 @@ pub fn launched() -> Vec<(String, Vec<u32>)> {
         return Vec::new();
     }
     let groups = LAUNCHED.lock().unwrap().clone();
-    if groups.is_empty() {
-        return Vec::new();
-    }
+    let mut matched_retired = vec![false; retired.len()];
     let members: Vec<(u32, u32)> = std::fs::read_dir("/proc")
         .into_iter()
         .flatten()
@@ -83,10 +87,14 @@ pub fn launched() -> Vec<(String, Vec<u32>)> {
         // プロセスを終了させない。カーネルのスレッドはグループ ID が 0 で `getpgid` がパニックするので、環境変数の
         // 無いこれらを先に除く。
         .filter(|&pid| {
-            handle.as_ref().is_some_and(|h| h.displays_to(pid))
-                || retired
-                    .iter()
-                    .any(|(socket, x11)| targets(pid, socket, x11.as_deref()))
+            let mut hit = handle.as_ref().is_some_and(|h| h.displays_to(pid));
+            for (i, (socket, x11)) in retired.iter().enumerate() {
+                if targets(pid, socket, x11.as_deref()) {
+                    matched_retired[i] = true;
+                    hit = true;
+                }
+            }
+            hit
         })
         .filter_map(|pid| {
             let group = getpgid(Some(process(pid)?)).ok()?;
@@ -94,9 +102,21 @@ pub fn launched() -> Vec<(String, Vec<u32>)> {
         })
         .filter(|(group, _)| groups.iter().any(|(g, _)| g == group))
         .collect();
+    // 頼るプロセスが居なくなった旧表示先は回収する（件数では数えない）。
+    let unmatched: Vec<_> = retired
+        .iter()
+        .zip(&matched_retired)
+        .filter(|(_, matched)| !**matched)
+        .map(|(entry, _)| entry.clone())
+        .collect();
+    if !unmatched.is_empty() {
+        RETIRED.lock().unwrap().retain(|e| !unmatched.contains(e));
+    }
     // 表示先の子も親プロセスも居なくなった記録は取り除く（起動のたびに積み上げない）。
+    // 今回の走査に含まれなかった記録（走査の途中で追加されたもの）は残す。
     LAUNCHED.lock().unwrap().retain(|&(group, _)| {
-        members.iter().any(|(g, _)| *g == group)
+        !groups.iter().any(|(g, _)| *g == group)
+            || members.iter().any(|(g, _)| *g == group)
             || std::path::Path::new(&format!("/proc/{group}")).exists()
     });
     groups
@@ -174,18 +194,27 @@ const SATELLITE_WAIT: Duration = Duration::from_secs(2);
 /// xwayland-satellite を、Xwayland を含むプロセスグループごと終了させる。コンポジタの接続が先に切れると、satellite は
 /// パニックする。Xwayland は SIGTERM を受けると、X のソケットとロックファイルを消して終わる。
 fn stop_satellite() {
-    if !xwayland::XWAYLAND_RUNNING.load(Ordering::Acquire) {
+    let current = SATELLITE.load(Ordering::Relaxed);
+    let retired = std::mem::take(&mut *RETIRED_SATELLITES.lock().unwrap());
+    if current == 0 && retired.is_empty() {
         return;
     }
-    let Some(group) = process(SATELLITE.load(Ordering::Relaxed)) else {
-        return;
-    };
     xwayland::STOPPING.store(true, Ordering::Release);
+    let mut groups: Vec<u32> = retired;
+    if current > 1 {
+        groups.push(current);
+    }
     // すでに終了していれば失敗するだけである。
-    let _ = kill_process_group(group, Signal::TERM);
-    if !wait_until(SATELLITE_WAIT, || {
+    for group in groups.iter().filter_map(|&pid| process(pid)) {
+        let _ = kill_process_group(group, Signal::TERM);
+    }
+    let all_gone = |groups: &[u32]| {
         !xwayland::XWAYLAND_RUNNING.load(Ordering::Acquire)
-    }) {
+            && groups
+                .iter()
+                .all(|pid| !std::path::Path::new(&format!("/proc/{pid}")).exists())
+    };
+    if !wait_until(SATELLITE_WAIT, || all_gone(&groups)) {
         logger::warn!("xwayland-satellite is still running");
     }
 }

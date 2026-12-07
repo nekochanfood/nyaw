@@ -27,7 +27,10 @@ pub(super) fn start_xwayland(socket: &str) -> Option<String> {
         .spawn();
     match spawned {
         Ok(mut child) => {
-            process::SATELLITE.store(child.id(), Ordering::Relaxed);
+            let old_satellite = process::SATELLITE.swap(child.id(), Ordering::Relaxed);
+            if old_satellite != 0 && old_satellite != child.id() {
+                process::retire_satellite(old_satellite);
+            }
             // X のソケットができるまで待つ（できる前に起動した X11 のアプリは接続に失敗する）。
             let path = format!("/tmp/.X11-unix/X{}", &display[1..]);
             let deadline = Instant::now() + Duration::from_secs(5);
