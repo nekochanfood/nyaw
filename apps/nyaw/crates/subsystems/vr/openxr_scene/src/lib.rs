@@ -202,18 +202,25 @@ impl BlockControl {
     }
 
     /// 処理すべき要求があれば待たずに戻り、再試行が残っていればその時刻まで待つ
-    /// （通知が待機開始より先に届いても取りこぼさず、失敗時も空回りしないため）。
+    /// （通知が待機開始より先に届いても取りこぼさず、通知の無い復帰でも期限前に戻らず、失敗時も空回りしないため）。
     /// 停止中で解除の再試行が残っているときも、その期限まで待ってから再試行する。
     fn wait(&self, timeout: Duration) {
-        let Ok(state) = self.state.lock() else {
+        let Ok(mut state) = self.state.lock() else {
             return;
         };
-        let now = Instant::now();
-        if state.due(now) {
-            return;
+        let deadline = Instant::now() + timeout;
+        loop {
+            let now = Instant::now();
+            if state.due(now) || now >= deadline {
+                return;
+            }
+            let remaining = deadline - now;
+            let wait_for = state.retry_in(now).map_or(remaining, |d| d.min(remaining));
+            state = match self.wake.wait_timeout(state, wait_for) {
+                Ok((guard, _)) => guard,
+                Err(_) => return,
+            };
         }
-        let wait_for = timeout.min(state.retry_in(now).unwrap_or(timeout));
-        let _ = self.wake.wait_timeout(state, wait_for);
     }
 }
 
