@@ -53,8 +53,10 @@ pub(crate) struct Forward {
     /// 押した点と、今指している点（取得元の画素。面の外も含む）。
     origin: Vec2,
     pos: Vec2,
-    /// 指している別の配信と、その面の上の位置（0〜1）。
+    /// 指している別の配信と、その位置（面の幅・高さは 1。面の外のポップアップも含む）。
     over: Option<(PanelId, Vec2)>,
+    /// 取得元のポップアップなど、親の面の外でも取得元を指している。
+    on_source: bool,
     /// 面の外へ出たか、別の配信を指した（ここから、運んでいるものを表示する）。
     crossed: bool,
     /// 送る可能性があるまま、確定する前にトリガーを何も無い所で離した（確定後に送る）。
@@ -139,7 +141,10 @@ fn outside(pos: Vec2, size: Vec2, margin: f32) -> bool {
 
 /// 面の上の位置 `at`（0〜1。外は端にする）の接点。
 fn touch(hand: Hand, phase: TouchPhase, at: Vec2) -> Touch {
-    let at = at.clamp(Vec2::ZERO, Vec2::ONE);
+    touch_at(hand, phase, at.clamp(Vec2::ZERO, Vec2::ONE))
+}
+
+fn touch_at(hand: Hand, phase: TouchPhase, at: Vec2) -> Touch {
     Touch {
         id: index(hand) as u32,
         phase,
@@ -273,7 +278,7 @@ impl<B: VrBackend> Kernel<B> {
             let target = match f.over {
                 Some(_) => DropTarget::Window,
                 None if !carried.sends() => DropTarget::Window,
-                None if outside(f.pos, self.face(id), 0.0) => DropTarget::Game,
+                None if !f.on_source && outside(f.pos, self.face(id), 0.0) => DropTarget::Game,
                 None => DropTarget::Cancel,
             };
             Some(Forwarding {
@@ -284,33 +289,38 @@ impl<B: VrBackend> Kernel<B> {
         })
     }
 
-    fn face(&self, panel: PanelId) -> Vec2 {
+    pub(super) fn face(&self, panel: PanelId) -> Vec2 {
         let (w, h) = self.overlay.panel(panel).resolution;
         Vec2::new(w as f32, h as f32)
     }
 
     /// 面の外へ運ぶドラッグの入力を処理する。`true` の入力は取得元へそのまま送らない。座標を面の中に収める前に呼ぶ。
     pub(super) fn route_forward(&mut self, event: &UiEvent) -> bool {
-        let source = event.panel;
-        // 指している別の配信。
-        let over = self
-            .overlay
-            .drag_over(event.hand)
-            .filter(|(id, _)| *id != source)
-            .and_then(|(id, pos)| {
-                let streaming = self
-                    .desktop_panels
-                    .get(&id)
-                    .is_some_and(|p| p.stream.is_some() && p.status == Status::Streaming);
-                streaming.then(|| (id, pos / self.face(id)))
-            });
-        let Some(size) = self
-            .desktop_panels
-            .contains_key(&source)
-            .then(|| self.face(source))
-        else {
+        let Some((source, area)) = self.desktop_panel_at(event.panel) else {
             return false;
         };
+        let on_captured_popup = area.is_some()
+            && match event.event {
+                PointerEvent::Move { pos } | PointerEvent::Up { pos } => {
+                    !outside(pos, self.face(event.panel), 0.0)
+                }
+                _ => false,
+            };
+        let mut event = *event;
+        self.translate_desktop_event(&mut event, source, area, false);
+        let pointed = self.overlay.drag_over(event.hand).and_then(|(id, pos)| {
+            let (parent, area) = self.desktop_panel_at(id)?;
+            Some((parent, self.desktop_position(id, area, pos)))
+        });
+        let on_source = on_captured_popup || pointed.is_some_and(|(id, _)| id == source);
+        let over = pointed.filter(|(id, _)| {
+            *id != source
+                && self
+                    .desktop_panels
+                    .get(id)
+                    .is_some_and(|p| p.stream.is_some() && p.status == Status::Streaming)
+        });
+        let size = self.face(source);
         let margin = MARGIN * size.x / self.overlay.panel(source).size.x;
         let vr = &mut self.subsystems.backend;
         // 取得元と移動先を同時に借りるので、取得元を一度取り出す。戻し忘れは Held が落とすときに回収する。
@@ -329,10 +339,11 @@ impl<B: VrBackend> Kernel<B> {
         route(
             || picked_game(vr),
             panel,
-            event,
+            &event,
             over.zip(onto),
             size,
             margin,
+            on_source,
         )
     }
 
@@ -505,7 +516,9 @@ fn route(
     over: Option<((PanelId, Vec2), &Stream)>,
     size: Vec2,
     margin: f32,
+    on_source: bool,
 ) -> bool {
+    let outside = |pos, margin| !on_source && outside(pos, size, margin);
     let Some(stream) = panel
         .stream
         .as_ref()
@@ -526,6 +539,7 @@ fn route(
             origin: pos,
             pos,
             over: None,
+            on_source: false,
             crossed: false,
             released: None,
             state: State::Reading {
@@ -551,28 +565,29 @@ fn route(
         PointerEvent::Move { pos } => {
             f.pos = pos;
             f.over = over.map(|(at, _)| at);
-            f.crossed |= over.is_some() || outside(pos, size, margin);
+            f.on_source = on_source;
+            f.crossed |= over.is_some() || outside(pos, margin);
             if f.crossed
                 && let State::Read(carried) = &mut f.state
             {
                 observe(carried, stream);
             }
             if let Some(((_, at), onto)) = over {
-                check(stream.drag_to(touch(f.hand, TouchPhase::Move, at), onto));
+                check(stream.drag_to(touch_at(f.hand, TouchPhase::Move, at), onto));
                 return true;
             }
-            f.holds() && outside(pos, size, margin)
+            f.holds() && outside(pos, margin)
         }
         PointerEvent::Up { pos } => {
             f.pos = pos;
             // 別の配信の上で離した。そこへ落とす。
             if let Some(((_, at), onto)) = over {
-                check(stream.drag_to(touch(f.hand, TouchPhase::Up, at), onto));
+                check(stream.drag_to(touch_at(f.hand, TouchPhase::Up, at), onto));
                 *contact = None;
                 panel.forward = None;
                 return true;
             }
-            if f.crossed && outside(pos, size, 0.0) {
+            if f.crossed && outside(pos, 0.0) {
                 match &mut f.state {
                     // ゲームが確定していない間も離しを保留し、確定後に送る。
                     State::Reading { game, .. } if *game != Some(false) => {
@@ -607,7 +622,7 @@ fn route(
             false
         }
         // 別の配信の上と、ゲームへ送る文字を持って面の外にいる間の、ほかのボタンとスクロールは送らない。
-        _ => over.is_some() || (f.holds() && outside(f.pos, size, margin)),
+        _ => over.is_some() || (f.holds() && outside(f.pos, margin)),
     }
 }
 
@@ -636,7 +651,8 @@ mod tests {
                 &event(PointerEvent::Down { pos: origin }),
                 None,
                 size,
-                0.0
+                0.0,
+                false,
             ));
             panel.contacts[index(hand)] = Some(origin);
             assert!(route(
@@ -645,7 +661,8 @@ mod tests {
                 &event(PointerEvent::Move { pos: outside }),
                 None,
                 size,
-                0.0
+                0.0,
+                false,
             ));
             assert_eq!(
                 control.answer_selection(&Selection {
@@ -663,7 +680,8 @@ mod tests {
                 &event(PointerEvent::Up { pos: outside }),
                 None,
                 size,
-                0.0
+                0.0,
+                false,
             ));
             assert!(route(
                 || PickedGame::Pending,
@@ -671,7 +689,8 @@ mod tests {
                 &event(PointerEvent::Leave),
                 None,
                 size,
-                0.0
+                0.0,
+                false,
             ));
             kernel.poll_forward_with(|_| PickedGame::Pending);
             let panel = kernel.desktop_panels.get_mut(&id).unwrap();
@@ -716,6 +735,7 @@ mod tests {
             None,
             size,
             0.0,
+            false,
         );
         panel.contacts[index(hand)] = Some(origin);
         assert!(route(
@@ -726,7 +746,8 @@ mod tests {
             }),
             None,
             size,
-            0.0
+            0.0,
+            false,
         ));
         assert_eq!(
             control.answer_selection(&Selection {

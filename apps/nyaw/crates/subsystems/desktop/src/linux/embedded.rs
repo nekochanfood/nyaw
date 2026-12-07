@@ -307,6 +307,7 @@ impl Session for Capture {
             }
             return Ok(());
         }
+        // 解放時に移動先が閉じていても、コンポジタは移動先なしでシートの押下を解放する。
         self.pointer.send(
             &mut Injector(&self.inner, onto.target as u64),
             touch,

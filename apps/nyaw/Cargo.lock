@@ -1486,6 +1486,7 @@ dependencies = [
  "arboard",
  "ashpd 0.14.3",
  "compositor",
+ "html-escape",
  "image",
  "keyboard",
  "libc",
@@ -2676,6 +2677,12 @@ name = "hound"
 version = "3.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f"
+
+[[package]]
+name = "html-escape"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9356095b4b41197bba32173600e1582792cda618f65d12f68e2e77d273413c5"
 
 [[package]]
 name = "http"

@@ -15,7 +15,6 @@
 use std::{
     collections::HashSet,
     io::{self, Read},
-    os::fd::AsFd,
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     sync::{
         Mutex,
@@ -26,7 +25,7 @@ use std::{
 };
 
 use arboard::{Clipboard, ImageData, SetExtLinux};
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::event::{PollFd, PollFlags, poll};
 use wl_clipboard_rs::{
     copy::{self, MimeSource, MimeType, Options, Source},
     paste::{self, ClipboardType, Seat},
@@ -38,10 +37,12 @@ use crate::Error;
 const WAIT: Duration = Duration::from_millis(500);
 /// 保存する中身の合計の上限。超えるときは、戻せなくなるのを避けて、貼り付けない。
 const MAX_SAVED: u64 = 64 * 1024 * 1024;
+/// 形式を列挙した後、パイプから全形式を読み終えるまでの上限。
+const SAVE_WAIT: Duration = Duration::from_secs(2);
 /// 履歴に残さないことを、クリップボードの管理ソフトに伝える形式（KDE の Klipper、CopyQ など）。
 const HINT_MIME: &str = "x-kde-passwordManagerHint";
 const HINT: &[u8] = b"secret";
-/// クリップボードの形式を読む上限時間。所有者が応答しなければ、滞留させずに諦める。
+/// X11 のクリップボードの形式を読む上限時間。所有者が応答しなければ、滞留させずに諦める。
 const READ_WAIT: Duration = Duration::from_secs(5);
 
 /// 貼り付けの直列化。借用・送信・復元はこのロックを持ったまま行う。
@@ -49,7 +50,7 @@ static SERIAL: Mutex<()> = Mutex::new(());
 
 /// `text` を貼り付ける。`send` は、貼り付けを起こすキー（`Ctrl+V`）を送り、送れたかを返す。送れなかったとき、
 /// クリップボードを借りられないときや、Wayland の所有を確認できず復元を見送ったときは、エラーを返す。
-pub(super) fn paste(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<(), Error> {
+pub(super) fn paste(text: &str, send: impl FnOnce() -> SendResult) -> Result<(), Error> {
     let _held = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     if wayland() && wayland_clipboard()? {
         paste_wayland(text, send)
@@ -101,7 +102,7 @@ fn clipboard_available(
     }
 }
 
-fn paste_wayland(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<(), Error> {
+fn paste_wayland(text: &str, send: impl FnOnce() -> SendResult) -> Result<(), Error> {
     let saved = save()?;
     static NEXT_LOAN: AtomicUsize = AtomicUsize::new(0);
     let marker = format!(
@@ -137,7 +138,7 @@ fn paste_wayland(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<
     finish(result).and(restored)
 }
 
-fn paste_x11(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<(), Error> {
+fn paste_x11(text: &str, send: impl FnOnce() -> SendResult) -> Result<(), Error> {
     let mut clipboard = Clipboard::new().map_err(|e| Error(format!("clipboard: {e}")))?;
     // 保存できない大きさの画像は、借りる前に中止する（借りたあとに消すことはしない）。
     let previous = Previous::read(&mut clipboard)?;
@@ -342,12 +343,53 @@ fn finish<T>(result: Result<Result<T, Error>, Box<dyn std::any::Any + Send>>) ->
     }
 }
 
-fn send_and_wait(send: impl FnOnce() -> io::Result<bool>) -> Result<(), Error> {
-    match send() {
-        Ok(true) => {
-            thread::sleep(WAIT);
-            Ok(())
+/// `V` の押下が届いた可能性があれば、送信に失敗しても復元を待つ。
+#[derive(Debug)]
+pub(super) struct SendError {
+    error: io::Error,
+    possibly_sent: bool,
+}
+
+impl From<io::Error> for SendError {
+    fn from(error: io::Error) -> Self {
+        Self {
+            error,
+            possibly_sent: false,
         }
+    }
+}
+
+impl std::fmt::Display for SendError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl SendError {
+    pub(super) fn possibly_sent(error: io::Error) -> Self {
+        Self {
+            error,
+            possibly_sent: true,
+        }
+    }
+}
+
+pub(super) type SendResult = Result<bool, SendError>;
+
+fn send_and_wait(send: impl FnOnce() -> SendResult) -> Result<(), Error> {
+    let result = send();
+    if matches!(
+        &result,
+        Ok(true)
+            | Err(SendError {
+                possibly_sent: true,
+                ..
+            })
+    ) {
+        thread::sleep(WAIT);
+    }
+    match result {
+        Ok(true) => Ok(()),
         Ok(false) => Err(Error("the keyboard has no Ctrl+V".into())),
         Err(error) => Err(Error(format!("cannot send the paste shortcut: {error}"))),
     }
@@ -373,10 +415,11 @@ fn save() -> Result<Saved, Error> {
             Err(paste::Error::ClipboardEmpty | paste::Error::NoMimeType) => return Ok(Vec::new()),
             Err(error) => return Err(clipboard_error(error)),
         };
+    let deadline = Instant::now() + SAVE_WAIT;
     let mut budget = MAX_SAVED;
     let mut saved = Vec::new();
     for mime in mimes.into_iter().filter(|m| m != HINT_MIME) {
-        let (mut pipe, _) = paste::get_contents(
+        let (pipe, _) = paste::get_contents(
             ClipboardType::Regular,
             Seat::Unspecified,
             paste::MimeType::Specific(&mime),
@@ -386,11 +429,7 @@ fn save() -> Result<Saved, Error> {
                 "clipboard: cannot save the {mime} contents: {error}"
             ))
         })?;
-        let bytes =
-            read_within(&mut pipe, budget as usize + 1, READ_WAIT).map_err(clipboard_error)?;
-        if bytes.len() as u64 > budget {
-            return Err(Error("the clipboard is too large to hold".into()));
-        }
+        let bytes = read_saved(pipe, deadline, budget)?;
         budget -= bytes.len() as u64;
         saved.push((mime, bytes));
     }
@@ -416,43 +455,34 @@ fn owns_loan(
     }
 }
 
-/// `reader` を `limit` バイトまで、`wait` のあいだに読む。時間内に読み切れなければエラー。
-fn read_within<R: Read + AsFd>(
-    reader: &mut R,
-    limit: usize,
-    wait: Duration,
-) -> io::Result<Vec<u8>> {
-    let deadline = Instant::now() + wait;
-    let step = Timespec {
-        tv_sec: 0,
-        tv_nsec: 10_000_000,
-    };
+fn read_saved(
+    mut pipe: impl Read + std::os::fd::AsFd,
+    deadline: Instant,
+    budget: u64,
+) -> Result<Vec<u8>, Error> {
     let mut bytes = Vec::new();
-    let mut chunk = [0u8; 8192];
+    let mut chunk = [0; 16 * 1024];
     loop {
-        if bytes.len() >= limit {
+        let timeout = || Error("timed out reading the clipboard".into());
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(timeout());
+        }
+        let wait = remaining.try_into().map_err(clipboard_error)?;
+        match poll(&mut [PollFd::new(&pipe, PollFlags::IN)], Some(&wait)) {
+            Ok(0) => return Err(timeout()),
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(error) => return Err(clipboard_error(error)),
+            Ok(_) => {}
+        }
+        let limit = (budget + 1 - bytes.len() as u64).min(chunk.len() as u64) as usize;
+        let read = pipe.read(&mut chunk[..limit]).map_err(clipboard_error)?;
+        if read == 0 {
             return Ok(bytes);
         }
-        let remain = deadline.saturating_duration_since(Instant::now());
-        if remain.is_zero() {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "clipboard owner did not answer",
-            ));
-        }
-        if poll(
-            &mut [PollFd::new(&reader.as_fd(), PollFlags::IN)],
-            Some(&step),
-        )
-        .unwrap_or(0)
-            == 0
-        {
-            continue;
-        }
-        let take = chunk.len().min(limit - bytes.len());
-        match reader.read(&mut chunk[..take])? {
-            0 => return Ok(bytes),
-            read => bytes.extend_from_slice(&chunk[..read]),
+        bytes.extend_from_slice(&chunk[..read]);
+        if bytes.len() as u64 > budget {
+            return Err(Error("the clipboard is too large to hold".into()));
         }
     }
 }
@@ -500,6 +530,28 @@ fn restore(saved: Saved) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clipboard_writer_that_leaves_the_pipe_open_times_out() {
+        use std::{io::Write, os::unix::net::UnixStream};
+
+        let (reader, mut writer) = UnixStream::pair().unwrap();
+        writer.write_all(b"partial data").unwrap();
+        let result = read_saved(
+            reader,
+            Instant::now() + Duration::from_millis(20),
+            MAX_SAVED,
+        );
+        assert!(result.unwrap_err().0.contains("timed out"));
+    }
+
+    #[test]
+    fn a_failed_release_waits_before_returning_the_error() {
+        let started = Instant::now();
+        let result = send_and_wait(|| Err(SendError::possibly_sent(io::Error::other("release"))));
+        assert!(started.elapsed() >= WAIT);
+        assert!(result.unwrap_err().0.ends_with("release"));
+    }
 
     #[test]
     fn a_clipboard_loan_is_distinct_from_other_private_copies_and_query_failures() {

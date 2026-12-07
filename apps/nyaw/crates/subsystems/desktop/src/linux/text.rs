@@ -93,16 +93,17 @@ pub(crate) fn drag_is_item(source: &Source) -> bool {
     found
 }
 
-/// `pressed` の後に、ホストのアプリが始めたドラッグの形式（前のドラッグの所有は残る）。
+/// この押下に対応するホストのドラッグ形式（前のドラッグの所有は残る）。
 fn host_types(pressed: Instant) -> Option<Vec<String>> {
     let drag = HOST_DRAG.lock().unwrap();
     let (at, types) = drag.as_ref()?;
-    (*at > pressed).then(|| types.clone())
+    (*at == pressed).then(|| types.clone())
 }
 
 /// ホストの X11 のアプリが運んでいるドラッグが、リンクの URL か。
 pub(super) fn host_link() -> Option<String> {
-    let types = host_types((*PRESSED.lock().unwrap())?)?;
+    let pressed = (*PRESSED.lock().unwrap())?;
+    let types = host_types(pressed)?;
     let (conn, screen) = x11rb::connect(None).ok()?;
     let root = conn.setup().roots[screen].root;
     link_of(&types, |mime| {
@@ -133,7 +134,7 @@ fn probe_wayland_drag(pressed: Instant) {
                 None => Ok(Vec::new()),
             });
         match offered {
-            Ok(types) if !types.is_empty() => host_drag(types),
+            Ok(types) if !types.is_empty() => host_drag(pressed, types),
             Ok(_) => {}
             Err(error) => logger::debug!("cannot probe the drag", error = error),
         }
@@ -141,8 +142,11 @@ fn probe_wayland_drag(pressed: Instant) {
 }
 
 /// ホストのアプリのドラッグの形式を記録する。
-fn host_drag(types: Vec<String>) {
-    *HOST_DRAG.lock().unwrap() = Some((Instant::now(), types));
+fn host_drag(pressed: Instant, types: Vec<String>) {
+    let current = PRESSED.lock().unwrap();
+    if *current == Some(pressed) {
+        *HOST_DRAG.lock().unwrap() = Some((pressed, types));
+    }
 }
 
 /// 画面の配信で最後に押した時刻と、ホストのアプリが最後に始めたドラッグの時刻と形式。
@@ -182,7 +186,10 @@ fn host_drags() -> Result<(), Error> {
     let (asking, _) = x11rb::connect(None)?;
     loop {
         if let Event::XfixesSelectionNotify(_) = conn.wait_for_event()? {
-            host_drag(super::xdnd::offered(&asking, root)?);
+            let pressed = *PRESSED.lock().unwrap();
+            if let Some(pressed) = pressed {
+                host_drag(pressed, super::xdnd::offered(&asking, root)?);
+            }
         }
     }
 }
@@ -219,17 +226,19 @@ pub(crate) fn dragged_link() -> Option<String> {
 
 /// X11 のブラウザーは、HTML や URL を UTF-16 で渡すことがある。
 fn decode(bytes: &[u8]) -> String {
-    if bytes.get(1) == Some(&0) {
-        let units: Vec<u16> = bytes
-            .windows(2)
-            .step_by(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .collect();
-        return String::from_utf16_lossy(&units)
-            .trim_start_matches('\u{feff}')
-            .to_owned();
-    }
-    String::from_utf8_lossy(bytes).into_owned()
+    let (bytes, big_endian) = match bytes {
+        [0xff, 0xfe, rest @ ..] => (rest, false),
+        [0xfe, 0xff, rest @ ..] => (rest, true),
+        _ if bytes.get(1) == Some(&0) => (bytes, false),
+        _ => return String::from_utf8_lossy(bytes).into_owned(),
+    };
+    let unit: fn([u8; 2]) -> u16 = if big_endian {
+        u16::from_be_bytes
+    } else {
+        u16::from_le_bytes
+    };
+    let units: Vec<_> = bytes.as_chunks::<2>().0.iter().copied().map(unit).collect();
+    String::from_utf16_lossy(&units)
 }
 
 /// ブラウザーのドラッグが運んでいる、リンクの URL（リンクで囲んだ画像も含む）。画像そのもののドラッグは、画像の
@@ -261,7 +270,10 @@ pub(super) fn link_of(types: &[String], read: impl Fn(&str) -> Option<Vec<u8>>) 
     let html = text("text/html").unwrap_or_default();
     let image = html.split("src=").nth(1).and_then(|rest| {
         let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-        rest[1..].split(quote).next().map(str::to_owned)
+        rest[1..]
+            .split(quote)
+            .next()
+            .map(html_escape::decode_html_entities)
     });
     (image.as_deref() != Some(&url)).then_some(url)
 }
@@ -535,7 +547,6 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
                     hyprland::focused(pid)
                 }
             })
-            .map_err(std::io::Error::other)
         });
     };
     activate(&conn, root, window)?;
@@ -564,11 +575,10 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     // data-control が無い Wayland の環境（GNOME）では、XTest のキーが Xwayland のウィンドウに届かない。
     // クリップボードも X11 側を借り（paste.rs）、`Ctrl+V` は portal の仮想キーボードで送る。
     if !super::paste::portal_keys()? {
-        // フォーカスの確認は、クリップボードを借りたあと、キーを送る直前に行う。
-        super::paste::paste(text, || match focused(&conn, root, window) {
-            Ok(true) => keyboard.chord(CONTROL_L, u32::from('v'), KEY_HOLD),
-            Ok(false) => Err(std::io::Error::other("the game window lost the focus")),
-            Err(error) => Err(std::io::Error::other(error.0)),
+        super::paste::paste(text, || {
+            keyboard.chord(CONTROL_L, u32::from('v'), KEY_HOLD, || {
+                input_focused(&conn, root, window).map_err(std::io::Error::other)
+            })
         })
     } else {
         // クリップボードを借りる前に、portal の許可を確認する (確認画面が出る間はまだ借りない)。
@@ -584,14 +594,14 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
             }
             thread::sleep(Duration::from_millis(10));
         }
-        super::paste::paste(text, || -> std::io::Result<bool> {
+        super::paste::paste(text, || {
             // 借りている間にフォーカスが移っていたら、送らない。
             let on_x =
                 focused(&conn, root, window).map_err(|e| std::io::Error::other(e.to_string()))?;
             let on_wm =
                 wm_focused(&conn, window).map_err(|e| std::io::Error::other(e.to_string()))?;
             if !on_x || !on_wm {
-                return Err(std::io::Error::other("the game window lost the focus"));
+                return Err(std::io::Error::other("the game window lost the focus").into());
             }
             portal.ctrl_v_with(codes, KEY_HOLD)
         })
@@ -687,6 +697,18 @@ fn wm_focused(conn: &RustConnection, window: Window) -> Result<bool, Error> {
 }
 
 /// `window` が入力を受ける状態か。
+fn input_focused(conn: &RustConnection, root: Window, window: Window) -> Result<bool, Error> {
+    let mut focus = conn.get_input_focus()?.reply()?.focus;
+    // None と PointerRoot（X11 の特殊値）は入力先のウィンドウではない。
+    while focus > 1 && focus != root {
+        if focus == window {
+            return Ok(true);
+        }
+        focus = conn.query_tree(focus)?.reply()?.parent;
+    }
+    Ok(false)
+}
+
 fn focused(conn: &RustConnection, root: Window, window: Window) -> Result<bool, Error> {
     let active = atom(conn, "_NET_ACTIVE_WINDOW")?;
     let focus = conn.get_input_focus()?.reply()?.focus;
@@ -921,6 +943,39 @@ x"
         let _ = game.kill();
         let _ = game.wait();
         typed.expect("the text to be pasted into the game window");
+    }
+
+    #[test]
+    fn bom_marked_mozilla_urls_preserve_byte_order() {
+        let url = "https://example.com/猫";
+        for (bom, encode) in [
+            ([0xff, 0xfe], u16::to_le_bytes as fn(u16) -> [u8; 2]),
+            ([0xfe, 0xff], u16::to_be_bytes),
+        ] {
+            let bytes: Vec<_> = bom
+                .into_iter()
+                .chain(url.encode_utf16().flat_map(encode))
+                .collect();
+            assert_eq!(
+                link_of(&[MOZ_URL.into()], |_| Some(bytes.clone())).as_deref(),
+                Some(url)
+            );
+        }
+    }
+
+    #[test]
+    fn html_entities_in_the_image_url_do_not_turn_an_image_into_a_link() {
+        let types = [URI_LIST.into(), "text/html".into()];
+        let image = "https://example.com/image?a=1&b=2";
+        let link = "https://example.com/page";
+        for (url, expected) in [(image, None), (link, Some(link))] {
+            let found = link_of(&types, |mime| match mime {
+                URI_LIST => Some(url.as_bytes().to_vec()),
+                "text/html" => Some(b"<img src='https://example.com/image?a=1&amp;b=2'>".to_vec()),
+                _ => None,
+            });
+            assert_eq!(found.as_deref(), expected);
+        }
     }
 
     #[test]

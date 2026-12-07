@@ -76,6 +76,7 @@ impl ClientDndGrabHandler for State {
         self.drag_source = source;
         self.drag_surface = icon;
         self.update_drag_icon();
+        self.start_drag_frames();
     }
 
     fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {

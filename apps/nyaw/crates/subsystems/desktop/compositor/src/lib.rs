@@ -485,6 +485,8 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         primary_selection: PrimarySelectionState::new::<State>(&dh),
         primary_owner: 0,
         drag_surface: None,
+        drag_frame_timer: false,
+        loop_handle: handle,
         drag_source: None,
         seat_state,
         seat,
@@ -570,6 +572,8 @@ struct State {
     primary_owner: u64,
     /// ドラッグ＆ドロップ中のアプリが指定した絵のサーフェス。
     drag_surface: Option<WlSurface>,
+    drag_frame_timer: bool,
+    loop_handle: smithay::reexports::calloop::LoopHandle<'static, State>,
     /// ドラッグ＆ドロップ中のアプリのデータの送り元。
     drag_source: Option<WlDataSource>,
     /// `zwp_relative_pointer_manager_v1` と `zwp_pointer_constraints_v1`（[`lock`]）。
@@ -1143,13 +1147,39 @@ impl State {
             .and_then(render::render_cursor)
             .map(|cursor| cursor.image);
         *self.shared.drag_icon.lock().unwrap() = image;
-        // 開始前にコミットされた画像も取得し、アプリが次の画像をコミットできるようにする。
+    }
+
+    /// 開始時に静止画の通知を届け、その後は出力の表示周期で通知する。
+    fn start_drag_frames(&mut self) {
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        let Some(mode) = self.output.current_mode() else {
+            return;
+        };
+        let interval = Duration::from_nanos(1_000_000_000_000 / mode.refresh as u64);
+        self.send_drag_frame(interval);
+        if self.drag_surface.is_none() || self.drag_frame_timer {
+            return;
+        }
+        self.drag_frame_timer = self
+            .loop_handle
+            .insert_source(Timer::from_duration(interval), move |_, _, state| {
+                if state.drag_surface.is_none() {
+                    state.drag_frame_timer = false;
+                    return TimeoutAction::Drop;
+                }
+                state.send_drag_frame(interval);
+                TimeoutAction::ToDuration(interval)
+            })
+            .is_ok();
+    }
+
+    fn send_drag_frame(&self, interval: Duration) {
         if let Some(surface) = &self.drag_surface {
             smithay::desktop::utils::send_frames_surface_tree(
                 surface,
                 &self.output,
                 self.started.elapsed(),
-                Some(Duration::ZERO),
+                Some(interval),
                 |_, _| Some(self.output.clone()),
             );
         }
