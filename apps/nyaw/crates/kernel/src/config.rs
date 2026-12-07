@@ -407,6 +407,111 @@ impl Drop for Store {
     }
 }
 
+/// 既存ファイルの所有者とグループを一時ファイルに引き継ぐ。引き継げない場合は警告して保存を続ける。
+#[cfg(unix)]
+fn copy_ownership(destination: &Path, temp_path: &Path) {
+    use std::os::unix::fs::MetadataExt;
+
+    let Ok(metadata) = fs::metadata(destination) else {
+        return;
+    };
+    if let Err(error) = fs::chown(temp_path, Some(metadata.uid()), Some(metadata.gid())) {
+        logger::warn!(
+            "failed to copy config file ownership",
+            path = temp_path.display(),
+            error = error
+        );
+    }
+}
+
+/// 既存ファイルの拡張属性 (ACL を含む) を一時ファイルに引き継ぐ。設定できない属性は警告して保存を続ける。
+#[cfg(target_os = "linux")]
+fn copy_xattrs(destination: &Path, temp_path: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+
+    fn c_path(path: &Path) -> Vec<u8> {
+        let mut bytes = path.as_os_str().as_bytes().to_vec();
+        bytes.push(0);
+        bytes
+    }
+    fn warn(name: &[u8], path: &Path) {
+        logger::warn!(
+            "failed to copy config file attribute",
+            path = path.display(),
+            name = String::from_utf8_lossy(name)
+        );
+    }
+
+    let source = c_path(destination);
+    let target = c_path(temp_path);
+    // SAFETY: いずれも終端つきのパスで、バッファは呼び出しの間だけ使います。
+    let listed = unsafe { libc::listxattr(source.as_ptr().cast(), std::ptr::null_mut(), 0) };
+    if listed <= 0 {
+        return;
+    }
+    let mut names = vec![0u8; listed as usize];
+    // SAFETY: `listed` は名前の一覧の大きさで、`names` はその分だけ確保しています。
+    let listed = unsafe {
+        libc::listxattr(
+            source.as_ptr().cast(),
+            names.as_mut_ptr().cast(),
+            names.len(),
+        )
+    };
+    if listed <= 0 {
+        return;
+    }
+    names.truncate(listed as usize);
+    for name in names
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+    {
+        let mut c_name = name.to_vec();
+        c_name.push(0);
+        // SAFETY: 名前は一覧から得たもので、バッファは呼び出しの間だけ使います。
+        let size = unsafe {
+            libc::getxattr(
+                source.as_ptr().cast(),
+                c_name.as_ptr().cast(),
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if size < 0 {
+            warn(name, destination);
+            continue;
+        }
+        let mut value = vec![0u8; size as usize];
+        // SAFETY: `size` は属性値の大きさで、バッファはその分だけ確保しています。
+        let got = unsafe {
+            libc::getxattr(
+                source.as_ptr().cast(),
+                c_name.as_ptr().cast(),
+                value.as_mut_ptr().cast(),
+                value.len(),
+            )
+        };
+        if got < 0 {
+            warn(name, destination);
+            continue;
+        }
+        value.truncate(got as usize);
+        // SAFETY: 名前と値は一覧から得たもので、バッファは呼び出しの間だけ使います。
+        let set = unsafe {
+            libc::setxattr(
+                target.as_ptr().cast(),
+                c_name.as_ptr().cast(),
+                value.as_ptr().cast(),
+                value.len(),
+                0,
+            )
+        };
+        if set < 0 {
+            warn(name, destination);
+        }
+    }
+}
+
 /// `path` の設定ファイルのテーブル `table` の 1 つのキー `key` のみを書き換える（他のキーは保持する。ファイルやテーブルが
 /// 存在しなければ作成する）。既存のファイルが読み込めない・TOML として不正な場合は、上書きせずにエラーを返す。
 pub fn save_at(
@@ -484,6 +589,8 @@ pub fn save_at(
             "cannot create a temporary config file",
         )));
     };
+    #[cfg(target_os = "linux")]
+    copy_xattrs(&destination, &temp_path);
     // 既存ファイルがある場合は、そのアクセス権を一時ファイルに引き継ぐ。
     if let Ok(metadata) = fs::metadata(&destination)
         && let Err(error) = temp_file.set_permissions(metadata.permissions())
@@ -492,6 +599,8 @@ pub fn save_at(
         let _ = fs::remove_file(&temp_path);
         return Err(Error::Io(error));
     }
+    #[cfg(unix)]
+    copy_ownership(&destination, &temp_path);
     if let Err(error) = temp_file
         .write_all(doc.to_string().as_bytes())
         .and_then(|()| temp_file.sync_all())
@@ -919,6 +1028,61 @@ bold_text = true
         assert!(target.is_file());
         let saved = parse(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(saved.overlay.ui_scale, Some(0.8));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn save_keeps_existing_group_and_xattrs() {
+        use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+
+        let (dir, path) = exclusive_config("xattrs", "[overlay]\nui_scale = 0.7\n");
+        let mut c_path = path.as_os_str().as_bytes().to_vec();
+        c_path.push(0);
+        // SAFETY: 終端つきのパスと属性名で、バッファは呼び出しの間だけ使います。
+        let set = unsafe {
+            libc::setxattr(
+                c_path.as_ptr().cast(),
+                b"user.nyaw_test\0".as_ptr().cast(),
+                b"keep".as_ptr().cast(),
+                4,
+                0,
+            )
+        };
+        if set < 0 {
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        // 一時ファイルの既定のグループと異なるグループへ変えられる場合に、引き継ぎを確かめる。
+        let egid = unsafe { libc::getegid() };
+        let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let alt_gid = status
+            .lines()
+            .find_map(|line| line.strip_prefix("Groups:"))
+            .and_then(|groups| {
+                groups
+                    .split_whitespace()
+                    .filter_map(|group| group.parse::<u32>().ok())
+                    .find(|group| *group != egid)
+            });
+        let kept_gid =
+            alt_gid.filter(|gid| std::os::unix::fs::chown(&path, None, Some(*gid)).is_ok());
+        save_at(&path, "overlay", "ui_scale", value(0.8f32)).unwrap();
+        if let Some(gid) = kept_gid {
+            assert_eq!(fs::metadata(&path).unwrap().gid(), gid);
+        }
+        let mut value = [0u8; 16];
+        // SAFETY: 終端つきのパスと属性名で、バッファは呼び出しの間だけ使います。
+        let got = unsafe {
+            libc::getxattr(
+                c_path.as_ptr().cast(),
+                b"user.nyaw_test\0".as_ptr().cast(),
+                value.as_mut_ptr().cast(),
+                value.len(),
+            )
+        };
+        assert_eq!(got, 4);
+        assert_eq!(&value[..4], b"keep");
         let _ = fs::remove_dir_all(&dir);
     }
 

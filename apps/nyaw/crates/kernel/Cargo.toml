@@ -20,6 +20,10 @@ overlay.workspace = true
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 
+# Linux で設定ファイルの拡張属性 (ACL を含む) を新しいファイルへ引き継ぐため。
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 hound = "3.5"
 serde_json = "1"

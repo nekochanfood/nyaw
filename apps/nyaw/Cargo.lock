@@ -3128,6 +3128,7 @@ name = "kernel"
 version = "2026.0.5-dev.0"
 dependencies = [
  "hound",
+ "libc",
  "logger",
  "overlay",
  "serde",
