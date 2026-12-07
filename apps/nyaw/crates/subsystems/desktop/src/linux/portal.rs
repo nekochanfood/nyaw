@@ -115,13 +115,12 @@ fn open_shared(wake: Option<&Wake>, replace: Option<Arc<Portal>>) -> Result<Arc<
         if !replacing {
             return Ok(portal);
         }
-    } else if replace.is_none() {
-        // 待っている間に終わった要求が失敗していれば、同じ結果を返す。
-        if let Some((at, error)) = &guard.1
-            && *at >= asked
-        {
-            return Err(error.clone());
-        }
+    }
+    // 待っている間に終わった要求が失敗していれば、差し替えでも同じ結果を返す。
+    if let Some((at, error)) = &guard.1
+        && *at >= asked
+    {
+        return Err(error.clone());
     }
     let done = Arc::new(AtomicBool::new(false));
     {
