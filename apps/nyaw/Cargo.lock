@@ -1498,6 +1498,7 @@ dependencies = [
  "arboard",
  "ashpd 0.14.3",
  "compositor",
+ "image",
  "keyboard",
  "libc",
  "logger",
