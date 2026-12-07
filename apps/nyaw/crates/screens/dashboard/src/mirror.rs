@@ -283,7 +283,7 @@ impl Mirror {
                         if let Some(result) = pending.poll() {
                             break result
                                 .ok()
-                                .and_then(|s| s.into_iter().find(|s| app.owns(s)));
+                                .and_then(|s| s.into_iter().find(|s| s.owned_by(&app)));
                         }
                         cx.background_executor()
                             .timer(Duration::from_millis(50))
@@ -608,7 +608,7 @@ pub(crate) enum Expected {
 impl Expected {
     fn matches(&self, source: &Source) -> bool {
         match self {
-            Self::App(app) => !source.floating && app.owns(source),
+            Self::App(app) => !source.floating && source.owned_by(app),
             Self::Reopen(old) => {
                 source.kind == SourceKind::Window
                     && old.floating == source.floating

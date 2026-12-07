@@ -50,7 +50,7 @@ pub(crate) fn sync_profiler(
             .with_title(title)
             .sized(Vec2::new(1.1, 0.56), (1100, 560))
             .in_view(PROFILER_POSE);
-            let i = slots.windows.len();
+            let i = slots.opened;
             match cx.update(|cx| open_panel(kernel, spec, i, cx)) {
                 Some(opened) => {
                     let panel = opened.0;

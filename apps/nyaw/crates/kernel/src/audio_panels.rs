@@ -73,10 +73,15 @@ impl<B: VrBackend> Kernel<B> {
         }
         self.speakers.entry(panel).or_default();
         // 音が届くより先に置き場所を伝える（同じチャンネルなので順に届く）。
-        self.audio
+        self.subsystems
+            .audio
             .set_listener(self.hmd().position, self.hmd().orientation);
-        self.audio.set_speaker(panel as u64, self.speaker(panel));
-        self.audio.play_sound(panel as u64, sound, looping);
+        self.subsystems
+            .audio
+            .set_speaker(panel as u64, self.speaker(panel));
+        self.subsystems
+            .audio
+            .play_sound(panel as u64, sound, looping);
     }
 
     /// パネルの中の点から再生する。音源はその点 1 箇所（左右をミックス）で、再生開始時の配置位置に固定される（短い音声のため）。
@@ -105,29 +110,36 @@ impl<B: VrBackend> Kernel<B> {
             layout: Layout::Mono,
             volume: volume.max(0.0),
         };
-        self.audio
+        self.subsystems
+            .audio
             .set_listener(self.hmd().position, self.hmd().orientation);
-        self.audio.set_speaker(id, speaker);
-        self.audio.play_sound_pitched(id, sound, false, pitch);
+        self.subsystems.audio.set_speaker(id, speaker);
+        self.subsystems
+            .audio
+            .play_sound_pitched(id, sound, false, pitch);
     }
 
     /// パネルのスピーカーと点の音を止める。
     pub(super) fn stop_audio(&self, panel: PanelId) {
-        self.audio.stop_speaker(panel as u64);
+        self.subsystems.audio.stop_speaker(panel as u64);
         for slot in 0..POINT_SPEAKERS {
-            self.audio.stop_speaker(point_speaker(panel, slot));
+            self.subsystems
+                .audio
+                .stop_speaker(point_speaker(panel, slot));
         }
     }
 
     pub(super) fn configure_speaker(&mut self, panel: PanelId, f: impl FnOnce(&mut SpeakerConfig)) {
         f(self.speakers.entry(panel).or_default());
-        self.audio.set_speaker(panel as u64, self.speaker(panel));
+        self.subsystems
+            .audio
+            .set_speaker(panel as u64, self.speaker(panel));
     }
 
     /// 毎 tick、再生中のスピーカーをパネルに合わせて移動し、閉じたパネルの音声を停止する。
     /// 再生中でなければ何も送信しない（テスト用のカーネルは出力を駆動しないため、命令を蓄積しない）。
     pub(super) fn update_audio(&mut self) {
-        self.audio.poll();
+        self.subsystems.audio.poll();
         let closed: Vec<PanelId> = self
             .speakers
             .keys()
@@ -136,7 +148,7 @@ impl<B: VrBackend> Kernel<B> {
             .collect();
         for p in closed {
             self.speakers.remove(&p);
-            self.audio.remove_speaker(p as u64);
+            self.subsystems.audio.remove_speaker(p as u64);
         }
         // 点の音声は再生開始位置に固定されるため、閉じたパネルでも再生終了まで残す（閉じる音声など）。
         let finished: Vec<PanelId> = self
@@ -145,41 +157,43 @@ impl<B: VrBackend> Kernel<B> {
             .copied()
             .filter(|&p| {
                 self.overlay.panel(p).closed
-                    && (0..POINT_SPEAKERS).all(|s| self.audio.playing(point_speaker(p, s)) == 0)
+                    && (0..POINT_SPEAKERS)
+                        .all(|s| self.subsystems.audio.playing(point_speaker(p, s)) == 0)
             })
             .collect();
         for p in finished {
             self.point_slots.remove(&p);
             for slot in 0..POINT_SPEAKERS {
-                self.audio.remove_speaker(point_speaker(p, slot));
+                self.subsystems.audio.remove_speaker(point_speaker(p, slot));
             }
         }
         let playing: Vec<PanelId> = self
             .speakers
             .keys()
             .copied()
-            .filter(|&p| self.audio.playing(p as u64) > 0)
+            .filter(|&p| self.subsystems.audio.playing(p as u64) > 0)
             .collect();
         if playing.is_empty() {
             return;
         }
-        self.audio
+        self.subsystems
+            .audio
             .set_listener(self.hmd().position, self.hmd().orientation);
         for p in playing {
-            self.audio.set_speaker(p as u64, self.speaker(p));
+            self.subsystems.audio.set_speaker(p as u64, self.speaker(p));
         }
     }
 
     pub(super) fn audio_status(&self, panel: PanelId) -> AudioStatus {
         let c = self.speakers.get(&panel).copied().unwrap_or_default();
         let points: usize = (0..POINT_SPEAKERS)
-            .map(|slot| self.audio.playing(point_speaker(panel, slot)))
+            .map(|slot| self.subsystems.audio.playing(point_speaker(panel, slot)))
             .sum();
         AudioStatus {
-            playing: self.audio.playing(panel as u64) + points,
+            playing: self.subsystems.audio.playing(panel as u64) + points,
             spatial: c.spatial,
             layout: c.layout,
-            spatializer: self.audio.spatializer(),
+            spatializer: self.subsystems.audio.spatializer(),
         }
     }
 }
@@ -224,7 +238,7 @@ mod tests {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             let mut out = vec![0.0; audio::BLOCK * 2];
-            k.audio.render(&mut out);
+            k.subsystems.audio.render(&mut out);
             let e = out
                 .as_chunks::<2>()
                 .0
@@ -241,7 +255,7 @@ mod tests {
     fn settle(k: &mut Kernel<MockBackend>, panel: PanelId) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while k.status(panel).audio.playing > 0 && std::time::Instant::now() < deadline {
-            k.audio.render(&mut [0.0; audio::BLOCK * 2]);
+            k.subsystems.audio.render(&mut [0.0; audio::BLOCK * 2]);
             k.tick();
             std::thread::yield_now();
         }

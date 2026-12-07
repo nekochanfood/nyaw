@@ -82,6 +82,8 @@ mod tests {
                 pointed: Default::default(),
                 cursor: Mutex::new(None),
                 generation: Default::default(),
+                epoch: 1,
+                stopped: Default::default(),
             }),
             subscribers: Default::default(),
         }

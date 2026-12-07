@@ -8,7 +8,8 @@ OpenVR、OpenXR、およびデスクトップウィンドウ上で動作する�
 
 ```rust
 connect(runtime);                 // 指定ランタイムへの接続
-VrBackend;                        // ランタイム抽象化トレイト
+VrBackend;                        // ランタイム抽象化トレイト（VrBackend::monado が Monado 系操作を返す）
+MonadoControl;                    // libmonado の操作（デバイス一覧、リセンター、主アプリ切り替え、クロマキー）
 Runtime;                          // ランタイム種別（Novr, OpenVr, OpenXr）
 novr::Emulator;                   // デスクトップエミュレーター実装
 Fov;                              // 視野角情報（両目重複範囲とセーフエリア）
@@ -84,7 +85,7 @@ OpenVR 環境における操作は、SteamVR Input システム（`openvr/action
   - **ランタイム固有の処理は `openxr_scene` に入れず、ランタイムごとのクレートに分ける**。新しい派閥に対応するときは、`PrimaryProbe` を実装して `openxr_scene::Opener` を作り、`openxr.rs` の `Clients::watch` の引数へ足す。
 - **libmonado の機能**（OpenXR、Monado 系のみ。実装は `monado` クレート、配線は `openxr.rs`）: OpenXR の標準 API に無いものを libmonado から取る。
   - **電池の残量**: `Frame::batteries` へ流す。5 秒ごとに読み直し、ランタイムが申告するデバイスだけを載せる。
-  - **デバイスの一覧**: `VrBackend::devices` が名前と分類を返す。姿勢は含まないため、取り付けには使えない（足がかり）。
+  - **デバイスの一覧**: `MonadoControl::devices（VrBackend::monado 経由）` が名前と分類を返す。姿勢は含まないため、取り付けには使えない（足がかり）。
   - **位置の基準**: `recenter`（ローカル空間の取り直し）と、基準・トラッキング原点への補正の読み書き（`reference_space_offset`、`set_reference_space_offset`、`tracking_origins`、`set_tracking_origin_offset`）。
   - **主アプリの切り替え**: `set_primary_app` と `set_focused_app`。候補のプロセス名でクライアントを引くため、名前がちょうど 1 つに一致するときだけ効く。
   - **クロマキー**: `set_chroma_key` で、主アプリのパススルーに掛けるパラメータを渡す。

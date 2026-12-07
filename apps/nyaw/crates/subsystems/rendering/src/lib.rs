@@ -17,7 +17,8 @@ enum Texture {
 }
 
 /// ランタイム上の描画先。最後の画像と送信済み状態、解放状態を保持する。
-#[derive(Debug, Clone, PartialEq)]
+/// 複製しない。複製すると同じランタイム側のオーバーレイを複数の値が所有し、二重に破棄しうる。
+#[derive(Debug, PartialEq)]
 pub struct Surface {
     id: OverlayId,
     /// ランタイムのオーバーレイのキー（[`Self::restore`] で作り直すときに使う）。

@@ -8,6 +8,26 @@ use super::*;
 pub(super) static XWAYLAND_RUNNING: AtomicBool = AtomicBool::new(false);
 /// nyaw が終了するために xwayland-satellite を止めている（終了を異常として記録しない）。
 pub(super) static STOPPING: AtomicBool = AtomicBool::new(false);
+/// satellite の登録と稼働フラグの更新を同一の同期域で行う（旧 reaper が新しい satellite の表示を消さないため）。
+static SATELLITE_LOCK: Mutex<()> = Mutex::new(());
+
+/// 新しい satellite の pid を登録し、置き換えた旧 pid を返す。
+pub(super) fn register_satellite(pid: u32) -> u32 {
+    let _guard = SATELLITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    process::SATELLITE.swap(pid, Ordering::Relaxed)
+}
+
+/// satellite の終了を記録する。まだ現在の satellite のときだけ稼働を下ろし、退避済みの一覧からも外す。
+pub(super) fn satellite_exited(pid: u32) {
+    {
+        let _guard = SATELLITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if process::SATELLITE.load(Ordering::Relaxed) == pid {
+            process::SATELLITE.store(0, Ordering::Relaxed);
+            XWAYLAND_RUNNING.store(false, Ordering::Release);
+        }
+    }
+    process::forget_satellite(pid);
+}
 
 /// X11 のアプリ向けに、xwayland-satellite をコンポジタのクライアントとして始める。Xwayland は、最初の X11 の
 /// アプリが接続したときに xwayland-satellite が始める。導入されていなければ、X11 のアプリは使えない。
@@ -27,7 +47,10 @@ pub(super) fn start_xwayland(socket: &str) -> Option<String> {
         .spawn();
     match spawned {
         Ok(mut child) => {
-            process::SATELLITE.store(child.id(), Ordering::Relaxed);
+            let old_satellite = register_satellite(child.id());
+            if old_satellite != 0 && old_satellite != child.id() {
+                process::retire_satellite(old_satellite);
+            }
             // X のソケットができるまで待つ（できる前に起動した X11 のアプリは接続に失敗する）。
             let path = format!("/tmp/.X11-unix/X{}", &display[1..]);
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -41,13 +64,15 @@ pub(super) fn start_xwayland(socket: &str) -> Option<String> {
                 thread::sleep(Duration::from_millis(10));
             }
             XWAYLAND_RUNNING.store(true, Ordering::Release);
+            let pid = child.id();
             let name = display.clone();
             let reaper = thread::Builder::new()
                 .name("xwayland-reaper".into())
                 .spawn(move || {
                     let status = child.wait();
                     // 終了した X のディスプレイを、以後に起動するアプリへ渡さない。
-                    XWAYLAND_RUNNING.store(false, Ordering::Release);
+                    // ただし、再起動後の新しい satellite の稼働表示は消さない。
+                    satellite_exited(pid);
                     if STOPPING.load(Ordering::Acquire) {
                         logger::info!("stopped xwayland-satellite", display = name);
                     } else {
@@ -59,7 +84,7 @@ pub(super) fn start_xwayland(socket: &str) -> Option<String> {
                     }
                 });
             if reaper.is_err() {
-                XWAYLAND_RUNNING.store(false, Ordering::Release);
+                satellite_exited(pid);
             }
             Some(display)
         }

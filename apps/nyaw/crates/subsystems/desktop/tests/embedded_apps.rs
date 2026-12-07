@@ -224,7 +224,10 @@ fn many_launches_and_kills_do_not_break_the_compositor() {
         desktop::launch(&foot.id).unwrap();
     }
     let all = wait("all the windows", Duration::from_secs(120), || {
-        let list: Vec<_> = windows().into_iter().filter(|s| foot.owns(s)).collect();
+        let list: Vec<_> = windows()
+            .into_iter()
+            .filter(|s| s.owned_by(&foot))
+            .collect();
         (list.len() >= count).then_some(list)
     });
     let streams: Vec<_> = all
@@ -272,7 +275,7 @@ fn launching_a_running_browser_opens_another_window() {
         let first = launch(&app, &windows());
         let second = launch(&app, &windows());
         assert!(!first.same_target(&second));
-        let both: Vec<_> = windows().into_iter().filter(|s| app.owns(s)).collect();
+        let both: Vec<_> = windows().into_iter().filter(|s| s.owned_by(&app)).collect();
         eprintln!(
             "{}: {:?}",
             app.id,
@@ -285,7 +288,7 @@ fn launching_a_running_browser_opens_another_window() {
         }
         kill(&app.id);
         wait("the browser to exit", Duration::from_secs(30), || {
-            (!windows().iter().any(|s| app.owns(s))).then_some(())
+            (!windows().iter().any(|s| s.owned_by(&app))).then_some(())
         });
     }
 }

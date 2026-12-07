@@ -193,7 +193,9 @@ impl ExternalImage {
 
 impl Drop for ExternalImage {
     fn drop(&mut self) {
-        if let Some(release) = self.release.get_mut().ok().and_then(Option::take) {
+        // 破棄時の解放は、ロックが poison されていても行う（返却されなければ、書き込み元のバッファが枯渇する）。
+        let release = self.release.get_mut().unwrap_or_else(|e| e.into_inner());
+        if let Some(release) = release.take() {
             release();
         }
     }
@@ -286,6 +288,20 @@ mod tests {
     }
 
     const DATA: &[u8] = &[1, 2, 3, 4, 5, 6, 7, 8];
+
+    /// ロックが poison されていても、破棄はバッファを返却する。
+    #[test]
+    fn dropping_releases_even_when_the_lock_is_poisoned() {
+        let returned = Arc::new(AtomicBool::new(false));
+        let image = image(DATA, (1, 2), 0, 4, &returned).unwrap();
+        let guard = image.release.lock().unwrap();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _held = guard;
+            panic!("poison the release lock");
+        }));
+        drop(image);
+        assert!(returned.load(Ordering::Acquire));
+    }
 
     #[test]
     fn dropping_the_image_returns_the_buffer_once() {

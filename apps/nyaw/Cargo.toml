@@ -17,6 +17,7 @@ members = [
     "crates/foundation/*",
     "crates/screens/*",
     "crates/dev/*",
+    "crates/subsystems/apps",
     "crates/subsystems/os",
     "crates/subsystems/vr",
     "crates/subsystems/vr/openxr_scene",
@@ -49,11 +50,13 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "26363aab
 gpui_windows = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
 gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
 animation = { path = "crates/foundation/animation" }
+appinfo = { path = "crates/foundation/appinfo" }
 metrics = { path = "crates/foundation/metrics" }
 pixels = { path = "crates/foundation/pixels" }
 requests = { path = "crates/requests" }
 lottie = { path = "crates/foundation/lottie" }
 logger = { path = "crates/foundation/logger" }
+apps = { path = "crates/subsystems/apps" }
 os = { path = "crates/subsystems/os" }
 rendering = { path = "crates/subsystems/rendering" }
 keyboard = { path = "crates/subsystems/keyboard" }

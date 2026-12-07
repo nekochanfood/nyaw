@@ -11,7 +11,7 @@ mod os_keyboard;
 pub use audio_panels::AudioStatus;
 pub use desktop_panels::DesktopStats;
 pub use subsystems::{self, Subsystems};
-pub use subsystems::{audio, desktop, rendering, vr};
+pub use subsystems::{apps, audio, desktop, rendering, vr};
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -306,8 +306,6 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     /// パネルごとの LOD（[`Self::panel_lod`]）。tick ごとに前の値から決める。
     lods: Vec<u8>,
     desktop_panels: std::collections::HashMap<PanelId, desktop_panels::DesktopPanel>,
-    /// 音声出力。テスト用のカーネルはデバイスを開かず（`audio::Engine::offline`）、テストが `render` で駆動する。
-    pub audio: audio::Engine,
     /// 音声を再生・設定したパネルのスピーカー。
     speakers: std::collections::HashMap<PanelId, audio_panels::SpeakerConfig>,
     /// パネルごとの、次に使う点の音のスピーカー（[`PanelCommand::PlayAt`]）。
@@ -334,10 +332,16 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     pending_os_input: Vec<os_keyboard::PendingKey>,
     /// 最後の tick の電池（[`Kernel::batteries`]）。
     batteries: Vec<vr::Battery>,
-    /// 再生中のメディアの監視（[`Kernel::now_playing`]）。`boot` のみが初期化する（テスト用のカーネルは OS に触れない）。
-    media: Option<subsystems::media::Media>,
-    /// OS の通知の監視（[`Kernel::notifications`]）。`boot` のみが初期化する。
-    notifications: Option<subsystems::notifications::Notifications>,
+    /// 破棄するときに、nyaw の中のコンポジタで動くアプリを終了させるか（[`Drop`]）。`boot` のみが立てる。
+    stop_embedded_on_drop: bool,
+}
+
+impl<B: VrBackend> Drop for Kernel<B> {
+    fn drop(&mut self) {
+        if self.stop_embedded_on_drop {
+            desktop::shutdown_embedded_apps();
+        }
+    }
 }
 
 /// 二回続けて押したと見なす、押下と次の押下の間隔の上限。
@@ -447,9 +451,10 @@ impl Kernel {
                 config::Writer::on_exit(path.clone())
             }));
         }
-        kernel.audio = audio::Engine::open();
-        kernel.media = Some(subsystems::media::Media::start());
-        kernel.set_notifications(subsystems::notifications::Notifications::start());
+        kernel.subsystems.start_workers();
+        kernel.stop_embedded_on_drop = true;
+        // 終了シグナルは終了要求に変える（[`Self::quit_requested`] が拾う）。テスト用のカーネルは登録しない。
+        desktop::handle_termination_signals();
         Ok(kernel)
     }
 }
@@ -508,7 +513,6 @@ impl<B: VrBackend> Kernel<B> {
             frame: 0,
             lods: Vec::new(),
             desktop_panels: Default::default(),
-            audio: audio::Engine::offline(48_000, false),
             speakers: Default::default(),
             point_slots: Default::default(),
             close_sounds: Default::default(),
@@ -522,8 +526,7 @@ impl<B: VrBackend> Kernel<B> {
             os_keyboard: None,
             pending_os_input: Vec::new(),
             batteries: Vec::new(),
-            media: None,
-            notifications: None,
+            stop_embedded_on_drop: false,
         }
     }
 
@@ -861,19 +864,20 @@ impl<B: VrBackend> Kernel<B> {
 
     /// 再生中（一時停止中も含む）のメディア。何も再生していなければ `None`。読み込みは別スレッドで、最後に読んだもの。
     pub fn now_playing(&self) -> Option<std::sync::Arc<subsystems::media::NowPlaying>> {
-        self.media.as_ref().and_then(|m| m.now())
+        self.subsystems.media.as_ref().and_then(|m| m.now())
     }
 
     /// 起動してから届いた OS の通知（通知センターに残っているもの。届いた順）。読み込みは別スレッドで、最後に読んだもの。
     pub fn notifications(&self) -> Arc<[Arc<subsystems::notifications::Notification>]> {
-        self.notifications
+        self.subsystems
+            .notifications
             .as_ref()
             .map_or_else(|| Arc::from([]), |n| n.now())
     }
 
     /// OS の通知の監視を差し替える（`boot` は OS の監視を初期化する。E2E は固定一覧 `Notifications::fixed`）。
     pub fn set_notifications(&mut self, notifications: subsystems::notifications::Notifications) {
-        self.notifications = Some(notifications);
+        self.subsystems.notifications = Some(notifications);
     }
 
     /// 両目に映る範囲（ランタイムが教えてくれなければ `None`）。頭に付けて視野の端に出すもの（HUD）は、
@@ -917,9 +921,9 @@ impl<B: VrBackend> Kernel<B> {
         self.overlay.set_drag(hand, width_m)
     }
 
-    /// ランタイムが終了を求めている（SteamVR の終了など）。呼び出し側はループを抜ける。
+    /// ランタイムが終了を求めている（SteamVR の終了など）か、終了シグナルを受けた。呼び出し側はループを抜ける。
     pub fn quit_requested(&self) -> bool {
-        self.overlay.quit_requested()
+        self.overlay.quit_requested() || desktop::termination_requested()
     }
 
     /// パネルの描画結果（RGBA8）をランタイムへ送る。
@@ -935,22 +939,22 @@ impl<B: VrBackend> Kernel<B> {
     pub fn request(&mut self, request: Request) {
         match request {
             Request::Media(command) => {
-                if let Some(media) = &self.media {
+                if let Some(media) = &self.subsystems.media {
                     media.send(command);
                 }
             }
             Request::Notification { id, action } => {
-                if let Some(n) = &self.notifications {
+                if let Some(n) = &self.subsystems.notifications {
                     n.activate(id, action);
                 }
             }
             Request::SendNotification(toast) => {
-                if let Some(n) = &self.notifications {
+                if let Some(n) = &self.subsystems.notifications {
                     n.send(toast);
                 }
             }
             Request::RemoveNotification(id) => {
-                if let Some(n) = &self.notifications {
+                if let Some(n) = &self.subsystems.notifications {
                     n.remove(id);
                 }
             }
@@ -1729,5 +1733,16 @@ mod tests {
                 .pixel(0, 0),
             [255; 4]
         );
+    }
+
+    /// テスト用のカーネルは終了シグナルを登録しないため終了要求は来ない。
+    /// 破棄時の終了は `boot` のカーネルだけが行う。ここでは旗を立てて、始まっていないコンポジタへの終了要求が無事に返ることも見る。
+    #[test]
+    fn termination_and_drop_stay_inert_for_test_kernels() {
+        let (mut k, _) = kernel();
+        assert!(!k.quit_requested());
+        desktop::shutdown_embedded_apps();
+        k.stop_embedded_on_drop = true;
+        drop(k);
     }
 }
