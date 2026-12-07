@@ -79,7 +79,7 @@ export function Bubbles() {
 }
 
 /**
- * 丸（ref）が外れたら、次に置いたときにイントロからやり直す（機能ページのパネルへ引き継ぐときは除く。intro.ts の
+ * 丸（ref）が外れたら、次に置いたときにイントロからやり直す（About ページのパネルへ引き継ぐときは除く。intro.ts の
  * leaveBubbles）。開発時の StrictMode は外さずに後始末だけを呼ぶので、実際に外れたことを確かめる
  */
 export function useResetOnLeave(ref: RefObject<HTMLElement | null>) {

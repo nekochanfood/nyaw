@@ -2,7 +2,7 @@
 
 層: 4 UI（横断部品）
 
-アプリケーション画面に表示される文言の国際化（多言語対応）を提供する。対応する言語は、リポジトリのルートの `locales/languages.json` が一覧を持つ（[`languages`](../languages/AGENT.md)）。
+アプリケーション画面に表示される文言の国際化（多言語対応）を提供する。対応する言語は、リポジトリのルートの `locales/languages.json` が一覧を持つ（[`languages`](../foundation/languages/AGENT.md)）。
 
 言語ごとのリソースファイル（ルートの `locales/<言語>/app.toml`）を、一覧の順にコンパイル時にバイナリへ埋め込み（`build.rs`）、GPUI のグローバルリソースを通じて動的に文字列を解決する。言語を足すときは、一覧とリソースファイルを置くだけで、コードは変えない。翻訳の方針は [`locales/GUIDELINES.md`](../../../../locales/GUIDELINES.md) に従う。
 

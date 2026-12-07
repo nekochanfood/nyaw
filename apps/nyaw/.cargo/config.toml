@@ -3,7 +3,7 @@
 CMAKE_POLICY_VERSION_MINIMUM = "3.5"
 
 [alias]
-# E2E テスト用の実ランタイム（Monado / SteamVR）を導入するウィザード。crates/testkit/src/cli.rs
+# E2E テスト用の実ランタイム（Monado / SteamVR）を導入するウィザード。crates/dev/testkit/src/cli.rs
 runtimes = "run -q -p scenarios --bin runtimes --"
 
 # MSVC の link.exe より高速。テストバイナリが多いため、リンク時間がビルド全体の大きな割合を占める

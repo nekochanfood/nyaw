@@ -123,6 +123,7 @@ pub fn application() -> gpui::Application {
 
 /// メインスレッドを占有する。GPUI のイベントループがランタイムのフレームループも駆動する。
 /// どのランタイム（OpenVR / OpenXR / novr）でも同一の経路を通る（周期は `poll` が vsync まで待機して生成する）。
+/// 終了するときは、nyaw の中のコンポジタで動くアプリを終了させてから戻る。
 /// アプリの動作は `shell`、パネルに載せる画面は `panels` で受け取る。基盤はどの画面かを関知しない。
 /// `profiler` を指定すると起動時から計測を開始し（`PanelControl::profiling`）、段階ごとの所要時間をプロファイラパネルにグラフ表示する。
 pub fn run_shell(
@@ -140,6 +141,8 @@ pub fn run_shell(
         Some(b) => p.with_budget(b),
         None => p,
     };
+    // シグナルで終了するときも、nyaw の中のアプリを終了させてから終わる。
+    kernel::desktop::handle_termination_signals();
     application().run(move |cx: &mut App| {
         set_shell(shell, cx);
         // 画面生成時から実際の設定を参照可能にするため、パネルを開く前に一度反映する。
@@ -251,7 +254,7 @@ pub fn run_shell(
                     compositor: timing.compositor,
                     ..Default::default()
                 };
-                if kernel.quit_requested() {
+                if kernel.quit_requested() || kernel::desktop::termination_requested() {
                     cx.update(quit);
                     return;
                 }
@@ -301,7 +304,7 @@ pub fn run_shell(
                     // 配信中のパネルは GPUI で描画せず描画時刻が進まないため、1 枚の枠を毎フレーム消費させない。
                     let idle_due = !forced
                         && visible
-                        && !kernel.desktop_streaming(panel)
+                        && !kernel.desktop_showing(panel)
                         && due
                         && idle_slot
                         && slots.drawn[panel].is_some_and(|t| t.elapsed() >= slots.idle[panel]);
@@ -365,7 +368,7 @@ pub fn run_shell(
                         }
                         let resolution = kernel.panel(panel).resolution;
                         let lod = kernel.panel_lod(panel);
-                        if !kernel.desktop_streaming(panel)
+                        if !kernel.desktop_showing(panel)
                             && render_sizes.insert(panel, (resolution, lod))
                                 != Some((resolution, lod))
                         {
@@ -386,7 +389,8 @@ pub fn run_shell(
                             return None;
                         }
                         // 配信画像はカーネルが直接送出する。GPUI の描画・読み戻しで毎フレーム GPU を待機しない。
-                        if kernel.desktop_streaming(panel) {
+                        // 配信が止まった後も最後の画像を出し続けている間は、画面の描画（「閉じました」など）を送らない。
+                        if kernel.desktop_showing(panel) {
                             return None;
                         }
                         if redraw && !due {
@@ -498,6 +502,9 @@ pub fn run_shell(
                 bridges.retain(|&(p, _), _| !kernel.panel(p).closed);
                 render_sizes.retain(|&p, _| !kernel.panel(p).closed);
                 for spec in spawns {
+                    if !spec.can_open(&kernel) {
+                        continue;
+                    }
                     // 連打により開いたままのパネルが際限なく増加することを防止する。
                     if slots.open.len() >= limit {
                         logger::error!("too many open panels", max = limit);
@@ -529,6 +536,8 @@ pub fn run_shell(
         })
         .detach();
     });
+    // どの経路で終了しても、nyaw の中のアプリは表示先を失う前に終了させる。
+    kernel::desktop::shutdown_embedded_apps();
 }
 
 /// フレームループがパネルごとに保持する状態。`windows` 以外の添字は PanelId（カーネルが開いた順に 0 から割り当てる）。

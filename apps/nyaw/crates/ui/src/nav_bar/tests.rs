@@ -20,6 +20,7 @@ fn source_nav_bar_has_minimize_beside_close(cx: &mut TestAppContext) {
             source_minimize: Some(std::rc::Rc::new(|id, cx| {
                 command(id, PanelCommand::Hide(true), cx)
             })),
+            close_source: true,
             open: design::animation::Transition::rest(1.0),
             held: false,
         }
@@ -31,7 +32,10 @@ fn source_nav_bar_has_minimize_beside_close(cx: &mut TestAppContext) {
     cx.simulate_click(minimize.center(), gpui::Modifiers::none());
     cx.simulate_click(close.center(), gpui::Modifiers::none());
     let commands = &cx.update(|_, cx| cx.global::<PanelControl>().panels[&1].commands.clone());
-    assert_eq!(commands, &[PanelCommand::Hide(true), PanelCommand::Close]);
+    assert_eq!(
+        commands,
+        &[PanelCommand::Hide(true), PanelCommand::CloseSource]
+    );
 }
 
 /// ボタンはすべて右寄せで、右から閉じる・配信元を最小化・OS キーボード・「…」の順に詰めて配置する。手に持つ・外す・戻すは
@@ -50,6 +54,7 @@ fn every_button_sits_on_the_right_ending_with_more(cx: &mut TestAppContext) {
             dockable: true,
             minimize: None,
             source_minimize: Some(std::rc::Rc::new(|_, _| {})),
+            close_source: false,
             open: design::animation::Transition::rest(1.0),
             held: false,
         }

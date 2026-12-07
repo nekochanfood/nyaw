@@ -48,6 +48,8 @@ OpenVR 環境における操作は、SteamVR Input システム（`openvr/action
 
 ショートカット操作（`/actions/<id>/in/shortcut`）の二回連続押しは、SteamVR バインド側のダブルタップ判定を利用して `DOUBLE_PRESS_INPUT` を 1 フレームのみ発行する。
 
+入力の遮断（全体優先度）は、そのアクションセットが使う入力元だけを奪う仕組みのため、既定バインディングは各機種の入力元（`/input/system` を除く）をすべてメインのアクションセットにバインドする。nyaw が使わない入力元は捕捉専用の `blocker` アクションに割り当てる。利用者が SteamVR の画面でバインドを変更すると、その範囲は利用者の設定に従う。骨格は別アクションセット（`<id>-hands`）に置き、常に優先度 0 で更新するため、遮断がかかっても主アプリのハンドトラッキングは奪わない（OpenXR 側でもハンドトラッキングはブロックしない）。
+
 ### アプリケーション自動起動の登録（SteamVR のアプリ登録）
 
 `openvr/app.rs` が SteamVR へのマニフェスト登録と自動起動制御を担う。
@@ -67,10 +69,25 @@ OpenVR 環境における操作は、SteamVR Input システム（`openvr/action
 ## 描画転送と現在の制約
 
 - **フレームバッファ転送**: GPUI の描画結果を CPU 側へ読み戻し、更新差分が存在する場合に Vulkan イメージへ再転送してランタイムへ渡す（`src/gpu.rs`、1024×768 解像度で約 1.6ms）。GPUI の Direct3D / Vulkan テクスチャをゼロコピーで直接共有する経路は未実装である。
-- **表示サーバーの画像の取り込み（Linux）**: 画面の配信では、表示サーバーの画像（[`pixels`](../../pixels/AGENT.md) の `ExternalImage`）を CPU で並べ替えずに取り込む（`VrBackend::import_formats` / `submit_overlay_external`、`src/gpu/import.rs`）。DMA-BUF は DRM 修飾子付きの VkImage として、共有メモリはテクセルバッファとして読み、全面を覆う三角形 1 枚の描画でオーバーレイのイメージの UNORM のビューへ書き写す（バイトの値をそのまま写す。B と R の並びを揃え、透明度の無い形式は不透明にする）。このビューのため、オーバーレイのイメージと OpenXR のスワップチェーンは可変形式で作る。OpenXR のランタイムが可変形式を作れない場合は可変形式なしで作り、以後は取り込める形式を報告せず、可変形式でないスワップチェーンへの取り込みはエラーにする。
+- **表示サーバーの画像の取り込み（Linux）**: 画面の配信では、表示サーバーの画像（[`pixels`](../../foundation/pixels/AGENT.md) の `ExternalImage`）を CPU で並べ替えずに取り込む（`VrBackend::import_formats` / `submit_overlay_external`、`src/gpu/import.rs`）。DMA-BUF は DRM 修飾子付きの VkImage として、共有メモリはテクセルバッファとして読み、全面を覆う三角形 1 枚の描画でオーバーレイのイメージの UNORM のビューへ書き写す（バイトの値をそのまま写す。B と R の並びを揃え、透明度の無い形式は不透明にする）。このビューのため、オーバーレイのイメージと OpenXR のスワップチェーンは可変形式で作る。OpenXR のランタイムが可変形式を作れない場合は可変形式なしで作り、以後は取り込める形式を報告せず、可変形式でないスワップチェーンへの取り込みはエラーにする。
   - 取り込める形式（`import_formats`）に合う画像でも、大きさの上限（テクセルバッファの要素数）やドライバの拒否で取り込めないことがある。その場合は `submit_overlay_external` がエラーを返し、呼び出し側が RGBA の経路へ切り替える。
   - 取り込みの拡張（`VK_EXT_external_memory_dma_buf`、`VK_EXT_image_drm_format_modifier`、`VK_EXT_external_memory_host` など）は、Linux で GPU が対応している場合に限り有効にする。Windows のオーバーレイのイメージは従来どおりに作る。
   - 表示サーバーは少数のバッファを順に使うため、取り込んだ DMA-BUF は inode と配置で引いて使い回し、使うたびに外部のキューから所有を移す。2 秒使われないもの、または 16 を超えたものは手放す。
   - 取り込みの資源と画像は自分の送信が完了したら手放し、バッファを表示サーバーへ返す。完了は毎フレームの `poll` で待たずに確かめる。次の転送を待ってから手放す方式では、配信の画像しか送らない間に PipeWire のバッファ（4 枚）がすべて手元に残り、配信が止まった。
   - SteamVR（null ドライバ）で 1920×1080 の KDE の画面を portal 経由で配信したとき、1 フレームの送信にかかるメインスレッドの時間は、RGBA の転送で平均 0.97ms、取り込みで平均 0.16ms（使い回しが効いた後は約 0.08ms。各バッファの初回の取り込みは 3〜7ms）だった。
+- **OpenXR のセッションの種類**（`OpenXrMode`）: `--openxr-overlay` は `XR_EXTX_overlay` のセッション、`--openxr-standalone` はオーバーレイ拡張を使わない通常のセッション（主アプリ）を作る（`openxr.rs` の `connect`）。指定がなければ自動で決める。オーバーレイのセッションを作って約 1.5 秒のあいだイベントを処理し、`MainSessionVisibilityChangedEXTX` が届けば主アプリが有るのでそのまま使い、届かなければセッションを閉じて主アプリとして作り直す。このイベントは、主アプリが有るときだけ WiVRn が送ることを実機で確かめた。送らないランタイムで切り替えると起動中のゲームを置き換えるため、自動で主アプリとして起動するのは確かめたランタイム（`STANDALONE_RUNTIMES`、WiVRn）だけで、ほかはオーバーレイになる。判定は起動時に一度だけで、実行中には切り替えない。
+- **背景の合成方式**: 主アプリのセッションでは、`xrEndFrame` の合成方式をランタイムが返す一覧から `ALPHA_BLEND`、`ADDITIVE`、`OPAQUE` の順に選ぶ（`pick_blend`）。オーバーレイのセッションの背景は主アプリが決めるため、主アプリがないと黒になる。
+- **フェードの色の拡大率**: 描画は事前乗算アルファである。不透明度（`set_overlay_alpha`）で薄めるときは、RGB も alpha と同じ割合で減らす（`layer_scale`）。alpha だけを減らすと、半透明の間は RGB が alpha より明るくなり、パネルを閉じるフェードの途中で表示が乱れる（WiVRn で確認した）。
+- **実行中のゲームの候補**（`VrBackend::scene_apps`。OpenXR のみ。実装は `openxr_scene` と `monado`）: OpenXR にはランタイムが主アプリのプロセスを知らせる API が無いので、次の 2 つから推定する。呼び出し側は、候補をウィンドウを持つものなどに絞って使う。
+  - **ランタイムのライブラリを読み込んでいるプロセス**（`openxr_scene`。どのランタイムにも共通。Linux のみ）: `/proc/<pid>/maps` に使用中のランタイムのライブラリ（`libopenxr_wivrn.so` など）があるプロセスから、自分を除く。主アプリのほか、ほかのオーバーレイも含む。2 秒ごとに背景のスレッドが探し直す。
+  - **主アプリの有無と名前**（ランタイム固有。`openxr_scene::PrimaryProbe`）: 主アプリが無ければ候補は空になる。名前が分かり、プロセス名（`/proc/<pid>/comm`）がちょうど 1 つに一致すれば、そのプロセスだけにする。Monado 系（Monado 本体と WiVRn）は、`monado` クレートが libmonado（WiVRn は `libmonado_wivrn.so`）から調べる。libmonado のクライアントの識別子はプロセス ID ではないので、分かるのは名前までである。判別の手段を持たないランタイムは、この絞り込みを行わない。
+  - **ランタイム固有の処理は `openxr_scene` に入れず、ランタイムごとのクレートに分ける**。新しい派閥に対応するときは、`PrimaryProbe` を実装して `openxr_scene::Opener` を作り、`openxr.rs` の `Clients::watch` の引数へ足す。
+- **libmonado の機能**（OpenXR、Monado 系のみ。実装は `monado` クレート、配線は `openxr.rs`）: OpenXR の標準 API に無いものを libmonado から取る。
+  - **電池の残量**: `Frame::batteries` へ流す。5 秒ごとに読み直し、ランタイムが申告するデバイスだけを載せる。
+  - **デバイスの一覧**: `VrBackend::devices` が名前と分類を返す。姿勢は含まないため、取り付けには使えない（足がかり）。
+  - **位置の基準**: `recenter`（ローカル空間の取り直し）と、基準・トラッキング原点への補正の読み書き（`reference_space_offset`、`set_reference_space_offset`、`tracking_origins`、`set_tracking_origin_offset`）。
+  - **主アプリの切り替え**: `set_primary_app` と `set_focused_app`。候補のプロセス名でクライアントを引くため、名前がちょうど 1 つに一致するときだけ効く。
+  - **クロマキー**: `set_chroma_key` で、主アプリのパススルーに掛けるパラメータを渡す。
+  - 接続は、主アプリの判別を行う背景スレッド（`Clients`）とは別に 1 つ持つ。読み取りと操作はそちらで行う。
+- **ゲームへの入力の遮断**（`VrBackend::block_app_input`。呼ぶ条件は OpenVR と同じで、`overlay` の暗転中など）: OpenXR では Monado 系のランタイム（Linux のみ、libmonado API 1.6 以上）だけが対応する。対象はコントローラの入力だけで、姿勢・ハンドトラッキング・出力（振動）は止めない。SteamVR のダッシュボード表示中は奪わない条件は OpenVR 側だけにある。ライフサイクル（終了・入れ替わり・起動時の残存）の詳細は [`monado`](monado/AGENT.md) と [`openxr_scene`](openxr_scene/AGENT.md) を参照。
 - **実機検証の範囲**: OpenVR は null ドライバ環境での接続および Vulkan オーバーレイ送信まで、Windows と Linux の両方で検証済み（Linux では SteamVR のコンポジタに nyaw のパネルが合成されることも確認した）。OpenXR は Monado 環境（Windows）でのオーバーレイ表示まで検証済みで、Linux では未検証である。実機コントローラの完全な挙動検証は継続課題である。

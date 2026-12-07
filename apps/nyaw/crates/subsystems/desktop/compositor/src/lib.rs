@@ -1,0 +1,1387 @@
+//! nyaw の中で動く Wayland コンポジタ。ランチャーから起動したアプリはここへ接続し、ウィンドウを画面に出さずに
+//! 配信の取得元にする（`desktop` が [`Capture`] を配信のセッションとして包む）。画像は配信が取り込むたびにアプリへ次の描画を許し（フレーム
+//! コールバック）、ポインタとキーは seat から直接送る。表示サーバー（X11、Wayland）の種類によらず動く。
+//!
+//! コンポジタはプロセスに 1 つで、最初に使うときに専用のスレッドで始める。nyaw は終了する前に、接続しているアプリを
+//! 終了させる（[`shutdown`]）。
+
+#![cfg(target_os = "linux")]
+
+mod capture;
+mod clipboard;
+mod fcitx;
+mod ime;
+mod launch;
+mod lock;
+mod pointer;
+mod process;
+mod render;
+mod selection;
+mod shell;
+mod types;
+mod xwayland;
+
+pub use capture::{
+    Capture, blur, close, focused, generation, running_displays, send_keys, windows,
+};
+pub use process::{Process, launched, shutdown, spawn, terminate};
+pub use types::{Button, Cursor, Error, Frame, Host, Image, Popup, SizeLimits, Wake, WindowInfo};
+
+use std::{
+    collections::HashMap,
+    os::{fd::OwnedFd, unix::net::UnixStream},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use os::keyboard::{KeyEvent, Output as KeyOutput, xkb as xkbmap};
+use smithay::{
+    backend::renderer::utils::{
+        RendererSurfaceStateUserData, on_commit_buffer_handler, with_renderer_surface_state,
+    },
+    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
+    delegate_viewporter, delegate_virtual_keyboard_manager, delegate_xdg_decoration,
+    delegate_xdg_shell,
+    desktop::{
+        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window,
+        WindowSurfaceType, find_popup_root_surface, utils::bbox_from_surface_tree,
+    },
+    input::{
+        Seat, SeatHandler, SeatState,
+        keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig, xkb},
+        pointer::{
+            AxisFrame, ButtonEvent, CursorImageStatus, CursorImageSurfaceData, Focus, MotionEvent,
+            PointerHandle, RelativeMotionEvent,
+        },
+    },
+    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
+    reexports::{
+        calloop::{EventLoop, Interest, Mode as IoMode, PostAction, channel, generic::Generic},
+        wayland_protocols::xdg::{
+            decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode,
+            shell::server::xdg_toplevel,
+        },
+        wayland_protocols_misc::zwp_input_method_v2::server::{
+            zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2,
+            zwp_input_method_manager_v2::ZwpInputMethodManagerV2,
+            zwp_input_method_v2::{self, ZwpInputMethodV2},
+            zwp_input_popup_surface_v2::ZwpInputPopupSurfaceV2,
+        },
+        wayland_server::{
+            Client, DataInit, Dispatch, Display, DisplayHandle, Resource,
+            backend::{ClientData, ClientId, DisconnectReason},
+            delegate_dispatch, delegate_global_dispatch,
+            protocol::{wl_buffer, wl_seat, wl_shm, wl_surface::WlSurface},
+        },
+    },
+    utils::{IsAlive, Logical, Point, Rectangle, SERIAL_COUNTER, Serial, Transform},
+    wayland::{
+        buffer::BufferHandler,
+        compositor::{
+            CompositorClientState, CompositorHandler, CompositorState, TraversalAction, get_parent,
+            get_role, with_states, with_surface_tree_downward,
+        },
+        dmabuf::{DmabufGlobal, DmabufState},
+        input_method::{
+            INPUT_POPUP_SURFACE_ROLE, InputMethodHandler, InputMethodKeyboardUserData,
+            InputMethodManagerGlobalData, InputMethodManagerState, InputMethodPopupSurfaceUserData,
+            InputMethodSeat, InputMethodUserData, PopupSurface as ImePopup,
+        },
+        output::{OutputHandler, OutputManagerState},
+        pointer_constraints::PointerConstraintsState,
+        relative_pointer::RelativePointerManagerState,
+        selection::{
+            SelectionHandler, SelectionSource, SelectionTarget,
+            data_device::{
+                ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+                request_data_device_client_selection, set_data_device_focus,
+                set_data_device_selection,
+            },
+        },
+        shell::xdg::{
+            PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
+            XdgShellState, XdgToplevelSurfaceData,
+            decoration::{XdgDecorationHandler, XdgDecorationState},
+        },
+        shm::{self, ShmHandler, ShmState},
+        socket::ListeningSocketSource,
+        text_input::{TextInputManagerState, TextInputSeat},
+        viewporter::ViewporterState,
+        virtual_keyboard::VirtualKeyboardManagerState,
+    },
+};
+
+/// ウィンドウの最初の大きさ（論理画素）。
+pub const DEFAULT_SIZE: (i32, i32) = (1280, 800);
+/// ウィンドウの ID の始まり。OS キーボードの入力先（`keyboard::FOCUSED` など小さな値）と重ならないようにする。
+const FIRST_ID: u64 = 1 << 32;
+/// アプリへ送るキーの繰り返しの遅延と速さ。キーは押下と解放を続けて送るので、繰り返しは起きない。
+const REPEAT: (i32, i32) = (600, 25);
+
+/// コンポジタへの要求。配信のワーカー、OS キーボード、起動から送る。
+enum Command {
+    /// `window` の画像を受け取る。受け取った時点の画像も描き直して渡す。
+    Subscribe {
+        window: u64,
+        id: u64,
+        wake: Wake,
+    },
+    Unsubscribe {
+        window: u64,
+        id: u64,
+    },
+    /// 配信が画像を取り込んだ。アプリに次の描画を許す。
+    Presented {
+        window: u64,
+    },
+    Pointer {
+        window: u64,
+        event: PointerEvent,
+    },
+    /// `window` にキーボードのフォーカスを移す。
+    Focus {
+        window: u64,
+    },
+    /// フォーカスを外す（ホストの画面を操作した）。
+    Blur,
+    /// 親のある `window` はダイアログではないので、独立したウィンドウにする（[`State::float`]）。
+    Float {
+        window: u64,
+    },
+    /// 最小化を頼んだ `window` を戻す（[`State::restore`]）。
+    Restore {
+        window: u64,
+    },
+    /// `window` を閉じるようアプリに頼む（xdg_toplevel.close）。保存の確認などで閉じないこともある。
+    Close {
+        window: u64,
+    },
+    /// `window` の大きさ（論理画素）を変えるようアプリに頼む。
+    Resize {
+        window: u64,
+        width: i32,
+        height: i32,
+    },
+    Keys(Vec<KeyEvent>),
+    Text(String),
+    /// アプリがコピーした（`n` 回目の選択）。中身を読んでホストのクリップボードに置く。
+    CopyToHost(u64),
+    /// `n` 回目の選択の中身をホストに置いた。以後の貼り付けはホストのクリップボードから読む。
+    OfferHost(u64),
+    /// IME（input-method と仮想キーボードを使えるクライアント）をつなぐ。
+    AddInputMethod(UnixStream),
+}
+
+/// ホストとやり取りするクリップボードの形式（テキストだけ）。
+const TEXT_TYPES: [&str; 5] = [
+    "text/plain;charset=utf-8",
+    "UTF8_STRING",
+    "text/plain",
+    "STRING",
+    "TEXT",
+];
+
+#[derive(Debug, Clone, Copy)]
+enum PointerEvent {
+    Motion(f32, f32),
+    Press(Button, bool),
+    Wheel(i32, i32),
+}
+
+/// ウィンドウの一覧（取得元の一覧に使う）と、配信のワーカーが読む画像。
+struct Shared {
+    windows: Mutex<Vec<Listed>>,
+    focused: AtomicU64,
+    /// ポインタが最後に指したウィンドウ。カーソルはこのウィンドウの配信にだけ渡す。
+    pointed: AtomicU64,
+    /// アプリが指定したカーソル（隠していれば `None`）。
+    cursor: Mutex<Option<Arc<Cursor>>>,
+    /// 取得元の一覧が変わった回数（[`generation`]）。
+    generation: AtomicU64,
+}
+
+#[derive(Clone)]
+struct Listed {
+    id: u64,
+    title: String,
+    app_id: String,
+    process: Option<Process>,
+    dialogs: usize,
+    floating: bool,
+    view: Arc<View>,
+}
+
+/// 配信のワーカーとコンポジタのスレッドが共有する、1 つのウィンドウの状態。
+#[derive(Default)]
+struct View {
+    /// まだ取り込まれていない最新の画像。
+    frame: Mutex<Option<Frame>>,
+    /// 手前に出ているメニュー（手前のものから順に）。
+    popups: Mutex<Vec<Popup>>,
+    closed: AtomicBool,
+    /// アプリが最小化を頼んだ（xdg_toplevel.set_minimized）。配信を始め直すと戻す。
+    minimized: AtomicBool,
+    /// アプリが申告した大きさの範囲（xdg_toplevel.set_min_size・set_max_size）。
+    limits: Mutex<SizeLimits>,
+}
+
+pub struct Handle {
+    socket: String,
+    /// X11 のアプリが接続する、xwayland-satellite の X ディスプレイ（`:10` など）。
+    x11: Option<String>,
+    /// fcitx5 をつないだ（アプリには、ホストの IME へ直接つながず、コンポジタを通して使わせる）。
+    fcitx: bool,
+    /// X11 のアプリ向けに、fcitx5 が xwayland-satellite の X ディスプレイに開いた XIM のサーバー名。
+    xim: Option<String>,
+    commands: channel::Sender<Command>,
+    shared: Arc<Shared>,
+    subscribers: AtomicU64,
+}
+
+/// 始まっているコンポジタ。始めるのに失敗したときは入れず、次に使うときにもう一度始める（一時的な失敗、たとえば
+/// `XDG_RUNTIME_DIR` がまだ使えない場合に、nyaw を再起動するまで使えなくならないようにする）。コンポジタは
+/// プロセスの終わりまで動くので、ハンドルは解放しない。
+static HANDLE: OnceLock<&'static Handle> = OnceLock::new();
+/// 始めている間だけ持つ（コンポジタを 2 つ始めない）。始まっているかの確認（[`running`]）は、これを待たない。
+static STARTING: Mutex<()> = Mutex::new(());
+
+/// コンポジタ（無ければ始める）。`host` は、始めるときだけ使う。
+pub fn shared(host: Host) -> Result<&'static Handle, Error> {
+    if let Some(handle) = HANDLE.get() {
+        return Ok(handle);
+    }
+    let _starting = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+    // 待っている間に、ほかの呼び出しが始めた。
+    if let Some(handle) = HANDLE.get() {
+        return Ok(handle);
+    }
+    let started = start(host)
+        .map_err(|e| Error::Failed(format!("cannot start the embedded Wayland compositor: {e}")))?;
+    Ok(HANDLE.get_or_init(|| Box::leak(Box::new(started))))
+}
+
+/// 始まっていれば、そのコンポジタ。
+fn running() -> Option<&'static Handle> {
+    HANDLE.get().copied()
+}
+
+impl Handle {
+    /// アプリの `WAYLAND_DISPLAY` に渡すソケットの名前。
+    pub fn socket(&self) -> &str {
+        &self.socket
+    }
+
+    fn send(&self, command: Command) -> Result<(), Error> {
+        self.commands
+            .send(command)
+            .map_err(|_| Error::Failed("the embedded Wayland compositor stopped".into()))
+    }
+}
+
+/// コンポジタのスレッドを始め、ソケットができるまで待つ。
+fn start(host: Host) -> Result<Handle, String> {
+    let (ready, started) = mpsc::sync_channel(1);
+    let shared = Arc::new(Shared {
+        windows: Mutex::new(Vec::new()),
+        focused: AtomicU64::new(0),
+        pointed: AtomicU64::new(0),
+        cursor: Mutex::new(None),
+        generation: AtomicU64::new(0),
+    });
+    let state_shared = shared.clone();
+    thread::Builder::new()
+        .name("wayland-compositor".into())
+        .spawn(move || {
+            let mut event_loop = match setup(state_shared, host) {
+                Ok((event_loop, state, socket, commands)) => {
+                    // 待つ側が時間切れで離れていたら、誰にも使われないコンポジタを動かし続けない。
+                    if ready.send(Ok((socket, commands))).is_err() {
+                        return;
+                    }
+                    (event_loop, state)
+                }
+                Err(error) => {
+                    let _ = ready.send(Err(error));
+                    return;
+                }
+            };
+            let (event_loop, state) = &mut event_loop;
+            let result = event_loop.run(None, state, |state| {
+                state.popups.cleanup();
+                let _ = state.display.flush_clients();
+            });
+            if let Err(error) = result {
+                logger::warn!(
+                    "the embedded Wayland compositor stopped",
+                    error = error.to_string()
+                );
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    let (socket, commands) = started
+        .recv_timeout(Duration::from_secs(15))
+        .map_err(|e| e.to_string())??;
+    let x11 = xwayland::start_xwayland(&socket);
+    let (fcitx, xim) = match fcitx::connect_fcitx(&commands, x11.as_deref()) {
+        Ok(xim) => (true, xim),
+        Err(error) => {
+            logger::info!("fcitx5 is not connected", error = error);
+            (false, None)
+        }
+    };
+    logger::info!(
+        "started the embedded Wayland compositor",
+        socket = socket,
+        x11 = x11.as_deref().unwrap_or("none"),
+        fcitx = fcitx,
+        xim = xim.as_deref().unwrap_or("none")
+    );
+    Ok(Handle {
+        x11,
+        fcitx,
+        xim,
+        socket,
+        commands,
+        shared,
+        subscribers: AtomicU64::new(0),
+    })
+}
+
+/// IME をつなぐ接続を作る。片方の端をコンポジタのクライアント（input-method と仮想キーボードを使える）にし、もう
+/// 片方を返す。
+fn input_method_stream(commands: &channel::Sender<Command>) -> Result<UnixStream, Error> {
+    let (ours, theirs) = UnixStream::pair().map_err(|e| Error::Failed(e.to_string()))?;
+    commands
+        .send(Command::AddInputMethod(ours))
+        .map_err(|_| Error::Failed("the embedded Wayland compositor stopped".into()))?;
+    Ok(theirs)
+}
+
+/// IME をコンポジタにつなぐ接続（テストの IME が使う）。
+pub fn connect_input_method(host: Host) -> Result<UnixStream, Error> {
+    input_method_stream(&shared(host)?.commands)
+}
+
+type Setup = (
+    EventLoop<'static, State>,
+    State,
+    String,
+    channel::Sender<Command>,
+);
+
+fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
+    let err = |e: &dyn std::fmt::Display| e.to_string();
+    let event_loop: EventLoop<State> = EventLoop::try_new().map_err(|e| err(&e))?;
+    let display: Display<State> = Display::new().map_err(|e| err(&e))?;
+    let dh = display.handle();
+    let handle = event_loop.handle();
+
+    let listener = ListeningSocketSource::new_auto().map_err(|e| err(&e))?;
+    let socket = listener.socket_name().to_string_lossy().into_owned();
+    handle
+        .insert_source(listener, |stream, _, state| {
+            let client = ClientState {
+                pidfd: process::peer_pidfd(&stream).map(Arc::new),
+                ..ClientState::default()
+            };
+            if let Err(error) = state.display.insert_client(stream, Arc::new(client)) {
+                logger::warn!("cannot accept a Wayland client", error = error.to_string());
+            }
+        })
+        .map_err(|e| err(&e))?;
+    handle
+        .insert_source(
+            Generic::new(display, Interest::READ, IoMode::Level),
+            |_, display, state| {
+                // SAFETY: Display はこの source の外で破棄しない。
+                // 失敗してもイベントループは止めない（止めると、すべてのアプリが表示先を失う）。
+                if let Err(error) = unsafe { display.get_mut().dispatch_clients(state) } {
+                    logger::warn!("cannot dispatch Wayland clients", error = error.to_string());
+                }
+                Ok(PostAction::Continue)
+            },
+        )
+        .map_err(|e| err(&e))?;
+    let (commands, receiver) = channel::channel::<Command>();
+    handle
+        .insert_source(receiver, |event, _, state| {
+            if let channel::Event::Msg(command) = event {
+                state.command(command);
+            }
+        })
+        .map_err(|e| err(&e))?;
+
+    let mut seat_state = SeatState::new();
+    let mut seat = seat_state.new_wl_seat(&dh, "nyaw");
+    let pointer = seat.add_pointer();
+    let keyboard = add_keyboard(&mut seat, host)?;
+    let output = Output::new(
+        "nyaw".into(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "nyaw".into(),
+            model: "VR".into(),
+        },
+    );
+    let _global = output.create_global::<State>(&dh);
+    let mode = Mode {
+        size: DEFAULT_SIZE.into(),
+        refresh: 90_000,
+    };
+    output.change_current_state(
+        Some(mode),
+        Some(Transform::Normal),
+        Some(Scale::Integer(1)),
+        Some((0, 0).into()),
+    );
+    output.set_preferred(mode);
+    // IME の入力を受け取り、キーを送れるので、nyaw がつないだ IME（[`connect_input_method`]）だけに見せる。
+    let ime = |client: &Client| client.get_data::<ClientState>().is_some_and(|c| c.ime);
+
+    let state = State {
+        compositor: CompositorState::new::<State>(&dh),
+        xdg_shell: XdgShellState::new::<State>(&dh),
+        _decoration: XdgDecorationState::new::<State>(&dh),
+        shm: ShmState::new::<State>(&dh, vec![]),
+        dmabuf: render::dmabuf_state(&dh),
+        _outputs: OutputManagerState::new_with_xdg_output::<State>(&dh),
+        _viewporter: ViewporterState::new::<State>(&dh),
+        _relative_pointer: RelativePointerManagerState::new::<State>(&dh),
+        _pointer_constraints: PointerConstraintsState::new::<State>(&dh),
+        pointing: pointer::Pointing::default(),
+        data_device: DataDeviceState::new::<State>(&dh),
+        seat_state,
+        seat,
+        pointer,
+        keyboard,
+        output,
+        cursor: CursorImageStatus::default_named(),
+        popups: PopupManager::default(),
+        windows: Vec::new(),
+        next_id: FIRST_ID,
+        shared,
+        display: dh.clone(),
+        started: Instant::now(),
+        _text_input: TextInputManagerState::new::<State>(&dh),
+        _input_method: InputMethodManagerState::new::<State, _>(&dh, ime),
+        _virtual_keyboard: VirtualKeyboardManagerState::new::<State, _>(&dh, ime),
+        ime_popup: None,
+        preedit: (false, None),
+        base_keymap: None,
+        extra_chars: Vec::new(),
+        host_clipboard: clipboard::available(),
+        selections: Arc::new(AtomicU64::new(0)),
+        commands: commands.clone(),
+    };
+    state.offer_host();
+    Ok((event_loop, state, socket, commands))
+}
+
+/// キーボードを、OS キーボードとして報告する配列（`keyboard::detect_layout`）で作る。
+fn add_keyboard(seat: &mut Seat<State>, host: Host) -> Result<KeyboardHandle<State>, String> {
+    let layout = (host.system_layout)();
+    let (name, variant) = layout.unwrap_or_default();
+    seat.add_keyboard(
+        XkbConfig {
+            layout: &name,
+            variant: &variant,
+            ..XkbConfig::default()
+        },
+        REPEAT.0,
+        REPEAT.1,
+    )
+    .or_else(|_| seat.add_keyboard(XkbConfig::default(), REPEAT.0, REPEAT.1))
+    .map_err(|e| e.to_string())
+}
+
+/// コンポジタのウィンドウ。
+struct Managed {
+    id: u64,
+    window: Window,
+    view: Arc<View>,
+    /// 画像を受け取る配信（[`Command::Subscribe`] の ID と起こし方）。
+    subscribers: Vec<(u64, Wake)>,
+    /// アプリが描き直した後、まだ画像にしていない。
+    dirty: bool,
+    /// 取得元の一覧に載せたタイトルと app_id（[`listing`]）。
+    listed: Option<(String, String)>,
+    /// 親のウィンドウ（xdg_toplevel.set_parent。ダイアログなど）。親のあるウィンドウは一覧に載せず、親の配信に
+    /// メニューと同じく重ねて映す（[`State::dialogs`]）。
+    parent: Option<u64>,
+    /// 親があるが、独立したウィンドウとして一覧に載せた（[`State::float`]）。
+    floating: bool,
+    /// アプリのプロセス（[`WindowInfo::process`]）。
+    process: Option<Process>,
+    /// 出力に入ったことを伝えた（`wl_surface.enter`）。最初のバッファが付いて、画面に出るときに伝える。
+    entered: bool,
+}
+
+struct State {
+    compositor: CompositorState,
+    xdg_shell: XdgShellState,
+    _decoration: XdgDecorationState,
+    shm: ShmState,
+    /// `zwp_linux_dmabuf_v1`（[`render::dmabuf_state`]）。GPU で描くアプリは、これが無いと表示先の形式を得られず
+    /// 起動できない。
+    dmabuf: Option<(DmabufState, DmabufGlobal)>,
+    _outputs: OutputManagerState,
+    /// xwayland-satellite が要る。
+    // ponytail: 画像を重ねるときに、viewport による拡大縮小と切り抜きは反映しない（倍率 1 の出力では使われない）。
+    _viewporter: ViewporterState,
+    data_device: DataDeviceState,
+    /// `zwp_relative_pointer_manager_v1` と `zwp_pointer_constraints_v1`（[`lock`]）。
+    _relative_pointer: RelativePointerManagerState,
+    _pointer_constraints: PointerConstraintsState,
+    pointing: pointer::Pointing,
+    seat_state: SeatState<State>,
+    seat: Seat<State>,
+    pointer: PointerHandle<State>,
+    keyboard: KeyboardHandle<State>,
+    output: Output,
+    /// アプリが指定したカーソル。
+    cursor: CursorImageStatus,
+    popups: PopupManager,
+    windows: Vec<Managed>,
+    next_id: u64,
+    shared: Arc<Shared>,
+    display: DisplayHandle,
+    started: Instant,
+    _text_input: TextInputManagerState,
+    _input_method: InputMethodManagerState,
+    /// IME が、処理しなかったキーをアプリへ返すのに使う。
+    _virtual_keyboard: VirtualKeyboardManagerState,
+    /// IME の変換候補の窓。フォーカスのあるウィンドウのメニューとして配信に渡す。
+    ime_popup: Option<ImePopup>,
+    /// IME が変換中の文字列を出している（確定済みの値と、次の確定で反映する値）。
+    preedit: (bool, Option<bool>),
+    /// 文字を足す前の配列（最初に文字列を送るときに覚える）。
+    base_keymap: Option<String>,
+    /// 配列の空いたキーに足した文字（[`os::keyboard::xkb::extend_keymap`]）。
+    extra_chars: Vec<char>,
+    /// ホストのクリップボードと結ぶ（ホストの表示サーバーがある）。
+    host_clipboard: bool,
+    /// アプリがコピーした回数。古いコピーの中身で、新しいコピーを上書きしないようにする。
+    selections: Arc<AtomicU64>,
+    commands: channel::Sender<Command>,
+}
+
+impl State {
+    fn time(&self) -> u32 {
+        self.started.elapsed().as_millis() as u32
+    }
+
+    fn window(&mut self, id: u64) -> Option<&mut Managed> {
+        self.windows.iter_mut().find(|w| w.id == id)
+    }
+
+    /// `id` の親をたどった、親の無いウィンドウ（親が閉じていれば、そこで止める）。
+    fn root_of(&self, mut id: u64) -> u64 {
+        // 親子が輪になっていても止まるよう、ウィンドウの数だけたどる。
+        for _ in 0..self.windows.len() {
+            match self
+                .windows
+                .iter()
+                .find(|w| w.id == id)
+                .and_then(|w| w.parent)
+                .filter(|p| self.windows.iter().any(|w| w.id == *p))
+            {
+                Some(parent) => id = parent,
+                None => break,
+            }
+        }
+        id
+    }
+
+    /// `root` の上に重ねて映すダイアログ（`root` を親にたどれるウィンドウ。開いた順）と、`root` の範囲の左上からの
+    /// 位置。ダイアログは `root` の範囲の中央に置く（Wayland のアプリは自分の位置を決められない）。
+    fn dialogs(&self, root: u64) -> Vec<(Window, Point<i32, Logical>)> {
+        let Some(size) = self
+            .windows
+            .iter()
+            .find(|w| w.id == root)
+            .map(|w| w.window.geometry().size)
+        else {
+            return Vec::new();
+        };
+        self.windows
+            .iter()
+            .filter(|w| w.id != root && w.parent.is_some() && self.root_of(w.id) == root)
+            .filter(|w| w.window.toplevel().is_some_and(|t| mapped(t.wl_surface())))
+            .map(|w| {
+                let own = w.window.geometry().size;
+                let at = Point::from(((size.w - own.w) / 2, (size.h - own.h) / 2));
+                (w.window.clone(), at)
+            })
+            .collect()
+    }
+
+    /// `root` を操作するときに入力を受けるウィンドウ（いちばん手前のダイアログ。無ければ `root`）。
+    fn front(&self, root: u64) -> u64 {
+        self.windows
+            .iter()
+            .rev()
+            .find(|w| {
+                w.id != root
+                    && w.parent.is_some()
+                    && self.root_of(w.id) == root
+                    && w.window.toplevel().is_some_and(|t| mapped(t.wl_surface()))
+            })
+            .map_or(root, |w| w.id)
+    }
+
+    /// 最小化を頼んだウィンドウを戻す。xdg-shell には最小化の状態が無いので、アプリは自分で最小化したつもりのまま
+    /// 描画を止めていることがある（Qt）。configure を送ると、アプリは送った状態（最小化を含まない）に合わせ直す。
+    fn restore(&mut self, id: u64) {
+        let Some(w) = self.window(id) else {
+            return;
+        };
+        if let Some(toplevel) = w.window.toplevel()
+            && toplevel.is_initial_configure_sent()
+        {
+            toplevel.send_configure();
+        }
+    }
+
+    /// 親のあるウィンドウを一覧に載せ、親の配信に重ねるのをやめる。大きさはアプリが決めたままにする。
+    fn float(&mut self, id: u64) {
+        let Some(w) = self.window(id) else {
+            return;
+        };
+        let Some(old) = w.parent.take() else {
+            return;
+        };
+        w.floating = true;
+        self.publish();
+        self.redrawn(self.root_of(old));
+        self.redrawn(id);
+    }
+
+    /// 出たダイアログが xwayland-satellite を通した X11 のウィンドウなら、独立したウィンドウかを別のスレッドで
+    /// 確かめる（X サーバーの応答をコンポジタのスレッドで待つと、Xwayland と待ち合いになりうる）。
+    fn check_independent(&self, id: u64, window: &Window, title: String) {
+        let satellite = process::SATELLITE.load(Ordering::Relaxed);
+        let from_satellite = window
+            .toplevel()
+            .and_then(|t| t.wl_surface().client())
+            .and_then(|c| c.get_credentials(&self.display).ok())
+            .is_some_and(|c| u32::try_from(c.pid) == Ok(satellite));
+        let Some(handle) = running().filter(|_| from_satellite) else {
+            return;
+        };
+        let Some(display) = handle.x11.clone() else {
+            return;
+        };
+        let _ = thread::Builder::new()
+            .name("x11-window-type".into())
+            .spawn(move || {
+                if xwayland::is_independent(&display, &title) {
+                    let _ = handle.send(Command::Float { window: id });
+                }
+            });
+    }
+
+    fn command(&mut self, command: Command) {
+        match command {
+            Command::Subscribe { window, id, wake } => {
+                if let Some(w) = self.window(window) {
+                    w.subscribers.push((id, wake));
+                    w.dirty = true;
+                }
+                self.present(window);
+            }
+            Command::Unsubscribe { window, id } => {
+                if let Some(w) = self.window(window) {
+                    w.subscribers.retain(|(s, _)| *s != id);
+                }
+            }
+            Command::Presented { window } => self.present(window),
+            Command::Pointer { window, event } => self.pointer(window, event),
+            Command::Focus { window } => self.focus(Some(self.front(window))),
+            Command::Restore { window } => self.restore(window),
+            Command::Blur => self.focus(None),
+            Command::Float { window } => self.float(window),
+            Command::Close { window } => {
+                if let Some(toplevel) = self
+                    .window(window)
+                    .and_then(|w| w.window.toplevel().cloned())
+                {
+                    toplevel.send_close();
+                }
+            }
+            Command::Resize {
+                window,
+                width,
+                height,
+            } => {
+                if let Some(toplevel) = self
+                    .window(window)
+                    .and_then(|w| w.window.toplevel().cloned())
+                {
+                    // アプリが申告した範囲に収める（範囲の外の大きさを伝えても、アプリはその大きさにしない）。
+                    let limits = size_limits(toplevel.wl_surface());
+                    let fit = |v: i32, lo: u32, hi: u32| {
+                        let v = v.max(lo as i32);
+                        if hi > 0 { v.min(hi as i32) } else { v }
+                    };
+                    let (width, height) = (
+                        fit(width, limits.min.0, limits.max.0),
+                        fit(height, limits.min.1, limits.max.1),
+                    );
+                    toplevel.with_pending_state(|s| s.size = Some((width, height).into()));
+                    if toplevel.is_initial_configure_sent() {
+                        toplevel.send_pending_configure();
+                    }
+                }
+            }
+            Command::Keys(keys) => self.keys(&keys),
+            Command::Text(text) => self.text(&text),
+            Command::CopyToHost(n) => self.copy_to_host(n),
+            Command::OfferHost(n) => {
+                if self.selections.load(Ordering::Acquire) == n {
+                    self.offer_host();
+                }
+            }
+            Command::AddInputMethod(stream) => {
+                let client = Arc::new(ClientState {
+                    ime: true,
+                    ..ClientState::default()
+                });
+                if let Err(error) = self.display.insert_client(stream, client) {
+                    logger::warn!("cannot connect the input method", error = error.to_string());
+                }
+            }
+        }
+    }
+
+    /// 貼り付けをホストのクリップボードから読むようにする（[`SelectionHandler::send_selection`]）。
+    fn offer_host(&self) {
+        if self.host_clipboard {
+            let types = TEXT_TYPES.map(String::from).to_vec();
+            set_data_device_selection(&self.display, &self.seat, types, ());
+        }
+    }
+
+    /// アプリがコピーしたテキストを読んでホストに置き、以後の貼り付けをホストから読むようにする。テキストの無い
+    /// コピー（画像など）はホストへ渡さず、nyaw の中のアプリの間でだけ貼り付けられる。
+    fn copy_to_host(&self, n: u64) {
+        let Ok((mut reader, writer)) = std::io::pipe() else {
+            return;
+        };
+        let sent = TEXT_TYPES.iter().any(|mime| {
+            let Ok(fd) = writer.try_clone() else {
+                return false;
+            };
+            request_data_device_client_selection(&self.seat, (*mime).into(), fd.into()).is_ok()
+        });
+        drop(writer);
+        if !sent {
+            return;
+        }
+        let selections = self.selections.clone();
+        let commands = self.commands.clone();
+        let _ = thread::Builder::new()
+            .name("clipboard-copy".into())
+            .spawn(move || {
+                let read = read_with_deadline(&mut reader, COPY_TIMEOUT, 16 << 20);
+                if let Some(text) = read
+                    && selections.load(Ordering::Acquire) == n
+                    && clipboard::write(&text)
+                {
+                    let _ = commands.send(Command::OfferHost(n));
+                }
+            });
+    }
+
+    /// 文字列を、IME が受け持っている文字入力欄（text-input-v3）へ確定した文字列として送る。欄が無ければ `false`。
+    /// IME が無いときは、アプリが欄を有効にしてもコンポジタには伝わらない（smithay は IME へ中継するだけ）ので、
+    /// キーで送る。
+    fn commit_text(&mut self, text: &str) -> bool {
+        // IME が変換中なら、IME より先に文字列が届いて順が入れ替わらないよう、キーで送って IME に順に処理させる
+        // （IME は変換中の文字列を確定してから、IME を切っていればキーをそのままアプリへ返す）。
+        if self.preedit.0 {
+            return false;
+        }
+        let input = self.seat.text_input().clone();
+        let mut sent = false;
+        input.with_active_text_input(|t, _| {
+            t.commit_string(Some(text.into()));
+            sent = true;
+        });
+        if sent {
+            input.done(false);
+        }
+        sent
+    }
+
+    /// IME の変換候補の窓を出している、フォーカスのあるウィンドウを描き直す。
+    fn redraw_ime_parent(&mut self, popup: &ImePopup) {
+        let Some(parent) = popup.get_parent() else {
+            return;
+        };
+        let mut root = parent.surface.clone();
+        while let Some(p) = get_parent(&root) {
+            root = p;
+        }
+        if let Some(id) = self.managed_by_surface(&root) {
+            self.redrawn(id);
+        }
+    }
+
+    /// 最上位の面が `root` のウィンドウ。
+    fn managed_by_surface(&self, root: &WlSurface) -> Option<u64> {
+        self.windows
+            .iter()
+            .find(|w| w.window.toplevel().is_some_and(|t| t.wl_surface() == root))
+            .map(|w| w.id)
+    }
+
+    /// 配信が画像を取り込んだ（か、配信が始まった）。描き直しがあれば画像にし、アプリに次の描画を許す（重ねて
+    /// 映すダイアログにも）。
+    fn present(&mut self, id: u64) {
+        let time = Duration::from_millis(self.time().into());
+        let output = self.output.clone();
+        let dialogs = self.dialogs(id);
+        let ime = self.ime_popup.clone();
+        let Some(w) = self.windows.iter_mut().find(|w| w.id == id) else {
+            return;
+        };
+        if w.dirty && !w.subscribers.is_empty() {
+            w.dirty = false;
+            w.publish_frame(&dialogs, ime.as_ref());
+        }
+        send_frames(&w.window, &dialogs, &output, time);
+    }
+
+    /// 描き直した `id` のウィンドウ（ダイアログなら、重ねて映す親）。配信が画像を待っていれば（前の画像を取り込み
+    /// 済みなら）すぐ画像にする。
+    fn redrawn(&mut self, id: u64) {
+        let time = Duration::from_millis(self.time().into());
+        let output = self.output.clone();
+        let id = self.root_of(id);
+        let dialogs = self.dialogs(id);
+        let ime = self.ime_popup.clone();
+        let Some(w) = self.windows.iter_mut().find(|w| w.id == id) else {
+            return;
+        };
+        w.dirty = true;
+        if w.subscribers.is_empty() {
+            return;
+        }
+        let frame_waiting = w.view.frame.lock().unwrap().is_some();
+        if frame_waiting {
+            // 映像の取り込みを待つ間も、メニューは描き直す。
+            *w.view.popups.lock().unwrap() =
+                render::render_popups(&w.window, &dialogs, ime.as_ref());
+            return;
+        }
+        w.dirty = false;
+        if !w.publish_frame(&dialogs, ime.as_ref()) {
+            // 映像を作れなくても、メニューは更新する。
+            *w.view.popups.lock().unwrap() =
+                render::render_popups(&w.window, &dialogs, ime.as_ref());
+            // 画像にできなければ、配信が画像を取り込む通知（`Presented`）は来ない。アプリの描画の許可を止めない。
+            send_frames(&w.window, &dialogs, &output, time);
+        }
+    }
+
+    /// 配信の `id` のウィンドウの、範囲の左上からの位置 `at` にある面。手前のダイアログから順に探す。返すのは、面を
+    /// 持つウィンドウ、面とその左上の位置（`id` の面の座標）、面がメニュー（xdg_popup）か。
+    fn surface_at(
+        &self,
+        id: u64,
+        at: Point<f64, Logical>,
+    ) -> Option<(u64, WlSurface, Point<f64, Logical>, bool)> {
+        let root = self.windows.iter().find(|w| w.id == id)?;
+        let origin = root.window.geometry().loc;
+        let dialogs = self.dialogs(id);
+        let layers = dialogs
+            .iter()
+            .rev()
+            .map(|(d, offset)| (d, origin + *offset - d.geometry().loc))
+            .chain(std::iter::once((&root.window, Point::from((0, 0)))));
+        for (window, base) in layers {
+            let local = at + origin.to_f64() - base.to_f64();
+            if let Some((surface, place)) = window.surface_under(local, WindowSurfaceType::ALL) {
+                let owner = window
+                    .toplevel()
+                    .and_then(|t| self.managed_by_surface(t.wl_surface()))
+                    .unwrap_or(id);
+                let mut top = surface.clone();
+                while let Some(parent) = get_parent(&top) {
+                    top = parent;
+                }
+                let menu = get_role(&top) == Some(smithay::wayland::shell::xdg::XDG_POPUP_ROLE);
+                return Some((owner, surface, (base + place).to_f64(), menu));
+            }
+        }
+        None
+    }
+
+    /// キーボードのフォーカスを `id` のウィンドウに移す（`None` で外す）。フォーカスのあるウィンドウを前面にする
+    /// （xdg_toplevel の activated）。
+    /// ダイアログにフォーカスがある間も、OS キーボードの入力先としては親（配信しているウィンドウ）を報告する。
+    fn focus(&mut self, id: Option<u64>) {
+        let surface = id
+            .and_then(|id| self.windows.iter().find(|w| w.id == id))
+            .and_then(|w| w.window.toplevel())
+            .map(ToplevelSurface::wl_surface)
+            .filter(|surface| mapped(surface))
+            .cloned();
+        let id = surface.as_ref().and(id);
+        self.shared
+            .focused
+            .store(id.map_or(0, |id| self.root_of(id)), Ordering::Release);
+        for w in &self.windows {
+            if let Some(toplevel) = w.window.toplevel() {
+                let active = Some(w.id) == id;
+                let changed = toplevel.with_pending_state(|s| {
+                    let was = s.states.contains(xdg_toplevel::State::Activated);
+                    if active {
+                        s.states.set(xdg_toplevel::State::Activated);
+                    } else {
+                        s.states.unset(xdg_toplevel::State::Activated);
+                    }
+                    was != active
+                });
+                if changed && toplevel.is_initial_configure_sent() {
+                    toplevel.send_pending_configure();
+                }
+            }
+        }
+        let keyboard = self.keyboard.clone();
+        keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
+    }
+
+    fn key(&mut self, code: u16, down: bool) {
+        let keyboard = self.keyboard.clone();
+        let time = self.time();
+        keyboard.input::<(), _>(
+            self,
+            Keycode::new(u32::from(code) + 8),
+            if down {
+                smithay::backend::input::KeyState::Pressed
+            } else {
+                smithay::backend::input::KeyState::Released
+            },
+            SERIAL_COUNTER.next_serial(),
+            time,
+            |_, _, _| FilterResult::Forward,
+        );
+    }
+
+    fn keys(&mut self, keys: &[KeyEvent]) {
+        for key in keys {
+            self.key(key.code, key.down);
+        }
+    }
+
+    /// 文字列を送る。フォーカスのあるアプリに有効な文字入力欄（text-input-v3）があれば、確定した文字列として送る。
+    /// 無ければキーで送る。今の配列に無い文字は、配列の空いたキーに足してから、そのキーで送る。足した文字は配列に
+    /// 残す。送った直後に配列を戻すと、X11 のアプリ（Xwayland）はキーを戻した後の配列で読んで別の文字にするため。
+    fn text(&mut self, text: &str) {
+        if self.commit_text(text) {
+            return;
+        }
+        let keyboard = self.keyboard.clone();
+        let current = keyboard.with_xkb_state(self, |context| {
+            let xkb = context.xkb().lock().unwrap();
+            // SAFETY: 配列を文字列にするだけで、参照を残さない。
+            unsafe { xkb.keymap() }.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1)
+        });
+        let base = self
+            .base_keymap
+            .get_or_insert_with(|| current.clone())
+            .clone();
+        let Some(mut layout) = xkbmap::Layout::parse(&current) else {
+            return;
+        };
+        let mut missing: Vec<char> = Vec::new();
+        for c in text.chars() {
+            if layout.find(xkbmap::keysym(c)).is_none() && !missing.contains(&c) {
+                missing.push(c);
+            }
+        }
+        if !missing.is_empty() {
+            let mut extra = [self.extra_chars.as_slice(), &missing].concat();
+            let keymap = xkbmap::extend_keymap(&base, &extra).or_else(|| {
+                extra = missing.clone();
+                xkbmap::extend_keymap(&base, &extra)
+            });
+            let Some(keymap) = keymap else {
+                // 空いたキーより文字の種類が多い。半分ずつ送る。
+                // ponytail: 足した文字を入れ替えるので、X11 のアプリは前半の文字を入れ替えた後の配列で読むことがある。
+                let chars: Vec<char> = text.chars().collect();
+                if chars.len() > 1 {
+                    let (head, tail) = chars.split_at(chars.len() / 2);
+                    self.text(&head.iter().collect::<String>());
+                    self.text(&tail.iter().collect::<String>());
+                } else {
+                    logger::warn!("cannot send text to an embedded window: no spare key");
+                }
+                return;
+            };
+            if let Err(error) = keyboard.set_keymap_from_string(self, keymap.clone()) {
+                logger::warn!(
+                    "cannot send text to an embedded window",
+                    error = error.to_string()
+                );
+                return;
+            }
+            self.extra_chars = extra;
+            let Some(extended) = xkbmap::Layout::parse(&keymap) else {
+                return;
+            };
+            layout = extended;
+        }
+        let taps: Vec<KeyEvent> = text
+            .chars()
+            .filter_map(|c| {
+                let (code, level) = layout.find(xkbmap::keysym(c))?;
+                Some(xkbmap::level_tap(code, level))
+            })
+            .flatten()
+            .collect();
+        self.keys(&taps);
+    }
+
+    /// 配信に渡すカーソルを、アプリの指定に合わせる。名前で指定したカーソル（cursor-shape）は提供していないので、
+    /// 届くのは画像か、隠す指定だけである。
+    fn update_cursor(&self) {
+        let cursor = match &self.cursor {
+            CursorImageStatus::Surface(surface) => render::render_cursor(surface).map(Arc::new),
+            CursorImageStatus::Hidden | CursorImageStatus::Named(_) => None,
+        };
+        let mut shared = self.shared.cursor.lock().unwrap();
+        // 変わっていなければ同じ Arc のまま残す（配信のワーカーは変化を比べて伝える）。
+        if shared.as_deref() != cursor.as_deref() {
+            *shared = cursor;
+        }
+    }
+
+    /// ウィンドウの一覧を、配信と取得元の一覧が読む形にする。ダイアログ（親のあるウィンドウ）は親の配信に重ねて
+    /// 映すので、載せない。
+    fn publish(&self) {
+        let listed: Vec<Listed> = self
+            .windows
+            .iter()
+            .filter(|w| self.root_of(w.id) == w.id)
+            .filter_map(|w| {
+                let (title, app_id) = w.listed.clone()?;
+                Some(Listed {
+                    id: w.id,
+                    title,
+                    app_id,
+                    process: w.process.clone(),
+                    floating: w.floating,
+                    dialogs: self
+                        .windows
+                        .iter()
+                        .filter(|d| d.id != w.id && self.root_of(d.id) == w.id)
+                        .count(),
+                    view: w.view.clone(),
+                })
+            })
+            .collect();
+        let mut shared = self.shared.windows.lock().unwrap();
+        let same = shared.len() == listed.len()
+            && shared.iter().zip(&listed).all(|(a, b)| {
+                a.id == b.id && a.title == b.title && a.app_id == b.app_id && a.dialogs == b.dialogs
+            });
+        *shared = listed;
+        if !same {
+            self.shared.generation.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+}
+
+/// 一覧に載せるタイトルと app_id。まだ何も描いていないウィンドウは、配信できないので載せない（`None`）。
+fn listing(window: &Window) -> Option<(String, String)> {
+    let surface = window.toplevel()?.wl_surface();
+    if !mapped(surface) {
+        return None;
+    }
+    Some(with_states(surface, |states| {
+        states
+            .data_map
+            .get::<XdgToplevelSurfaceData>()
+            .map(|d| {
+                let d = d.lock().unwrap();
+                (
+                    d.title.clone().unwrap_or_default(),
+                    d.app_id.clone().unwrap_or_default(),
+                )
+            })
+            .unwrap_or_default()
+    }))
+}
+
+/// アプリが申告した大きさの範囲（xdg_toplevel.set_min_size・set_max_size。0 は制限が無い）。
+fn size_limits(surface: &WlSurface) -> SizeLimits {
+    with_states(surface, |states| {
+        let mut cached = states.cached_state.get::<SurfaceCachedState>();
+        let current = cached.current();
+        let px = |v: i32| v.max(0) as u32;
+        SizeLimits {
+            min: (px(current.min_size.w), px(current.min_size.h)),
+            max: (px(current.max_size.w), px(current.max_size.h)),
+        }
+    })
+}
+
+/// `surface` に画像が付いている。
+fn mapped(surface: &WlSurface) -> bool {
+    with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false)
+}
+
+impl CompositorHandler for State {
+    fn compositor_state(&mut self) -> &mut CompositorState {
+        &mut self.compositor
+    }
+
+    fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        &client.get_data::<ClientState>().unwrap().compositor
+    }
+
+    fn commit(&mut self, surface: &WlSurface) {
+        on_commit_buffer_handler::<Self>(surface);
+        if get_role(surface) == Some(smithay::wayland::seat::CURSOR_IMAGE_ROLE) {
+            self.update_cursor();
+            return;
+        }
+        if get_role(surface) == Some(INPUT_POPUP_SURFACE_ROLE) {
+            if let Some(popup) = self.ime_popup.clone() {
+                self.redraw_ime_parent(&popup);
+            }
+            return;
+        }
+        self.popups.commit(surface);
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        if let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(surface) {
+            if !popup.is_initial_configure_sent() {
+                let _ = popup.send_configure();
+            }
+            if let Ok(owner) = find_popup_root_surface(&PopupKind::Xdg(popup)) {
+                root = owner;
+            }
+        }
+        let Some(w) = self
+            .windows
+            .iter()
+            .find(|w| w.window.toplevel().is_some_and(|t| *t.wl_surface() == root))
+        else {
+            return;
+        };
+        let (id, window) = (w.id, w.window.clone());
+        if let Some(toplevel) = window.toplevel() {
+            *w.view.limits.lock().unwrap() = size_limits(toplevel.wl_surface());
+        }
+        window.on_commit();
+        if let Some(toplevel) = window.toplevel()
+            && !toplevel.is_initial_configure_sent()
+        {
+            toplevel.send_configure();
+        }
+        if let Some(toplevel) = window.toplevel()
+            && mapped(toplevel.wl_surface())
+            && let Some(w) = self.windows.iter_mut().find(|w| w.id == id)
+            && !w.entered
+        {
+            w.entered = true;
+            self.output.enter(toplevel.wl_surface());
+        }
+        // 一覧に載せる内容（描いたか、タイトル、app_id）が変わったときだけ、一覧を作り直す。
+        let listed = listing(&window);
+        if listed.is_none() && self.window(id).is_some_and(|w| w.listed.is_some()) {
+            self.remove_from_scene(id, false);
+            return;
+        }
+        let focused = self.shared.focused.load(Ordering::Acquire);
+        if let Some(w) = self.window(id)
+            && w.listed != listed
+        {
+            let shown = w.listed.is_none() && listed.is_some();
+            let dialog = w.parent.is_some();
+            let title = listed.as_ref().map(|l| l.0.clone()).unwrap_or_default();
+            w.listed = listed;
+            self.publish();
+            // 出たダイアログには、親にフォーカスがあればフォーカスを移す（デスクトップと同じく、すぐ操作できる）。
+            if shown && dialog && focused != 0 && self.root_of(id) == focused {
+                self.focus(Some(id));
+            }
+            if shown && dialog {
+                self.check_independent(id, &window, title);
+            }
+        }
+        self.redrawn(id);
+    }
+}
+
+impl SeatHandler for State {
+    type KeyboardFocus = WlSurface;
+    type PointerFocus = WlSurface;
+    type TouchFocus = WlSurface;
+
+    fn seat_state(&mut self) -> &mut SeatState<State> {
+        &mut self.seat_state
+    }
+
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+        let client = focused.and_then(|s| self.display.get_client(s.id()).ok());
+        set_data_device_focus(&self.display, seat, client);
+    }
+
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        self.cursor = image;
+        self.update_cursor();
+    }
+}
+
+impl BufferHandler for State {
+    fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
+}
+
+impl ShmHandler for State {
+    fn shm_state(&self) -> &ShmState {
+        &self.shm
+    }
+}
+
+impl OutputHandler for State {}
+
+#[derive(Default)]
+struct ClientState {
+    pidfd: Option<Arc<OwnedFd>>,
+    compositor: CompositorClientState,
+    /// nyaw がつないだ IME。input-method と仮想キーボードを使える。
+    ime: bool,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    /// プロトコルの誤りで切ったアプリは、ウィンドウが突然消える。原因を追えるよう記録する。
+    fn disconnected(&self, client_id: ClientId, reason: DisconnectReason) {
+        match reason {
+            DisconnectReason::ProtocolError(error) => logger::warn!(
+                "disconnected a Wayland client for a protocol error",
+                client = ?client_id,
+                interface = error.object_interface,
+                object = error.object_id,
+                code = error.code,
+                message = error.message
+            ),
+            DisconnectReason::ConnectionClosed => {
+                logger::info!("a Wayland client disconnected", client = ?client_id)
+            }
+        }
+    }
+}
+
+/// ウィンドウと重ねて映すダイアログのアプリに、次の描画を許す（フレームコールバックを返す）。
+fn send_frames(
+    window: &Window,
+    dialogs: &[(Window, Point<i32, Logical>)],
+    output: &Output,
+    time: Duration,
+) {
+    for window in std::iter::once(window).chain(dialogs.iter().map(|(d, _)| d)) {
+        window.send_frame(output, time, Some(Duration::ZERO), |_, _| {
+            Some(output.clone())
+        });
+    }
+}
+
+/// アプリがコピーしたテキストを読み終える（書き込み側を閉じる）までの待ちの上限。閉じないアプリのために、読む
+/// スレッドが残り続けないようにする。
+const COPY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// `reader` を、書き込み側が閉じるまで UTF-8 の文字列として読む。`limit` バイトを超えるか、`timeout` までに閉じない
+/// か、UTF-8 でなければ `None`。
+fn read_with_deadline(
+    reader: &mut std::io::PipeReader,
+    timeout: Duration,
+    limit: usize,
+) -> Option<String> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use std::io::Read;
+    let deadline = Instant::now() + timeout;
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        let wait = Timespec {
+            tv_sec: left.as_secs() as _,
+            tv_nsec: left.subsec_nanos().into(),
+        };
+        let mut fds = [PollFd::new(&*reader, PollFlags::IN)];
+        if poll(&mut fds, Some(&wait)).ok()? == 0 {
+            return None;
+        }
+        // 読める（か書き込み側が閉じた）ので、読みは待たずに戻る。
+        let n = reader.read(&mut chunk).ok()?;
+        if n == 0 {
+            return String::from_utf8(bytes).ok();
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+        if bytes.len() > limit {
+            return None;
+        }
+    }
+}
+
+delegate_compositor!(State);
+delegate_shm!(State);
+delegate_seat!(State);
+delegate_output!(State);
+delegate_viewporter!(State);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_is_read_until_the_writer_closes() {
+        use std::io::Write;
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all("こんにちは".as_bytes()).unwrap();
+        drop(writer);
+        assert_eq!(
+            read_with_deadline(&mut reader, Duration::from_secs(5), 1 << 10).as_deref(),
+            Some("こんにちは")
+        );
+    }
+
+    #[test]
+    fn a_copy_that_never_closes_is_given_up_on() {
+        use std::io::Write;
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"partial").unwrap();
+        let started = Instant::now();
+        // 書き込み側を開いたままにする。
+        assert_eq!(
+            read_with_deadline(&mut reader, Duration::from_millis(200), 1 << 10),
+            None
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+        drop(writer);
+    }
+
+    #[test]
+    fn a_copy_over_the_limit_is_rejected() {
+        use std::io::Write;
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(&[b'a'; 64]).unwrap();
+        drop(writer);
+        assert_eq!(
+            read_with_deadline(&mut reader, Duration::from_secs(5), 16),
+            None
+        );
+    }
+}

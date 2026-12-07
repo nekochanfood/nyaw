@@ -24,7 +24,7 @@
 ## 共有する資産
 
 - **ロゴとアイコン**: ルートの `assets/` を正本とする。
-- **デザイントークンとフォント**: アプリの `apps/nyaw/crates/design/`（`tokens.json`、`fonts/`）を正本とする。アニメーションの時間は `apps/nyaw/crates/animation/durations.json` を正本とする。
+- **デザイントークンとフォント**: アプリの `apps/nyaw/crates/design/`（`tokens.json`、`fonts/`）を正本とする。アニメーションの時間は `apps/nyaw/crates/foundation/animation/durations.json` を正本とする。
 - 他のパッケージは複製をコミットせず、直接参照するか、ビルド時に生成する。
 
 ## pnpm と Cargo
@@ -40,11 +40,13 @@
 ## CI とリリース
 
 - **名前**: アプリ専用とウェブサイト専用のワークフロー名は、`nyaw`・`web` で始める。画面では「ワークフロー名 / ジョブ名」と並ぶため、ジョブ名には対象を繰り返さない。
-- **変更の判定**: `changes.yml`が変更されたファイルから対象を判定し、`ci.yml`（アプリ）と `web.yml`（ウェブサイト。Cargo の依存は取得しない）は関係するジョブだけを実行する。対象外のジョブは「スキップ」になる。`ci.yml` の `fmt` と `test` は push で実行し、PR では push の実行が検査しない内容（フォークの PR、base とのマージで内容が変わる PR）の場合にだけ実行する。Markdown は文書として判定から除く。ただし、ビルドが読む `vendor/` と `data/` の中は対象にする。判定の規則は `.github/scripts/changes.sh` にあり、変えたら `bash .github/scripts/changes.test.sh` で確かめる。パッケージやそれが読むファイルを増やしたら、規則にも足す（足し忘れると検査されない）。
+- **変更の判定**: `changes.yml`が変更されたファイルから対象を判定し、`ci.yml`（アプリ）と `web.yml`（ウェブサイト。Cargo の依存は取得しない）は関係するジョブだけを実行する。対象外のジョブは「スキップ」になる。検査するのは、ドラフトでない PR の更新と `main` への push で、作業ブランチへの push では実行しない。Markdown は文書として判定から除く。ただし、ビルドが読む `vendor/` と `data/` の中は対象にする。判定の規則は `.github/scripts/changes.sh` にあり、変えたら `bash .github/scripts/changes.test.sh` で確かめる。パッケージやそれが読むファイルを増やしたら、規則にも足す（足し忘れると検査されない）。
 - **ワークフローとスクリプトの検査**: `lint.yml` は、`.github/` かシェルスクリプトの変更で、actionlint、shellcheck、`.github/scripts/*.test.sh` を実行する。actionlint が誤りでないものを指摘する場合は、`.github/actionlint.yaml` に理由を添えて除外する。
 - **依存の監査**: `deny.yml` が cargo-deny で、依存の脆弱性、ライセンス、取得元を検査する（設定は `apps/nyaw/deny.toml`）。依存を変える PR と `main` への push に加え、公表される脆弱性は変化するため毎週実行する。指摘を除外する場合は、理由を設定に記載する。cargo と GitHub Actions の更新の PR は Dependabot（`.github/dependabot.yml`）が毎週作成する。npm の依存は、pnpm が cargo の依存も解決する構成のため対象にできず、手で更新する。
-- **カバレッジ**: アプリは `coverage.yml` が `main` への push で計測し、ウェブサイトは `web.yml` の単体テストが計測する。どちらも実行の概要に結果を載せる。下限は設けない。アプリの集計は、検証用の画面の `testing` と、テストの支援コードの `testkit`、`scenarios` を対象にしない。
-- **CodeQL**: PR の Rust の解析だけを、アプリに関係する変更があるときに限る。
+- **キャッシュ**: `ci.yml` のビルドキャッシュは、`main` に加えて、依存を変える PR でも保存する（ほかのワークフローは `main` だけ）。`cache-cleanup.yml` が毎日、新しい版があるキャッシュと閉じた PR のキャッシュを削除する。10GB を超える分は課金されるため、リポジトリの上限は予算に合わせて 65GB にしている（リポジトリの設定）。
+- **カバレッジ**: アプリは `coverage.yml` が毎日の定期実行で計測し、ウェブサイトは `web.yml` の単体テストが計測する。どちらも実行の概要に結果を載せる。下限は設けない。アプリの集計は、検証用の画面の `testing` と、テストの支援コードの `testkit`、`scenarios` を対象にしない。
+- **CodeQL**: Rust の解析は時間がかかるため、`main` への push と定期実行で行い、PR では行わない。
+- **CodeRabbit**: PR ごとに自動でレビューし、ブロックする指摘がなく、解決すべきスレッドも残らなければ承認する（`.coderabbit.yaml`。ドラフトは対象外）。ワークフローまたは `.coderabbit.yaml` を変える PR は承認しない。`main` のルールセットは、承認者を指定しない承認 1 件を必須とする。通常は CodeRabbit が自動で承認するため、指摘と未解決のスレッドを解消して承認を得てからマージする。ワークフローまたは `.coderabbit.yaml` を変える PR だけは、人が確かめたうえで、リポジトリの管理者が bypass でマージする。各 `AGENT.md` と `locales/GUIDELINES.md` をレビューの基準に読ませるため、規約を変えたらそこに書く。
 - **`main` への push による `release.yml`**: `apps/nyaw/`・`assets/`・`release.yml` の変更だけで実行する。Markdown の扱いは変更の判定と同じで、規則は `release.yml` の `paths` にも書く。
 - **Windows の配布物**: 配布物の構成や依存に関わる PR は `windows.yml` が、公開用のビルドは `release.yml` がインストーラーを作成し、`apps/nyaw/installer/smoke.ps1` で導入と起動を確認する。
 - **公開の条件**: `release.yml` は、公開するコミットで `ci.yml` のテストが成功した場合に限り公開する。失敗した場合は、原因を直すか失敗したジョブを再実行する。

@@ -16,9 +16,9 @@ check false true apps/web/package.json pnpm-lock.yaml pnpm-workspace.yaml packag
 check true false apps/nyaw/crates/ui/src/lib.rs
 check true false apps/nyaw/Cargo.lock .github/workflows/ci.yml
 # 撮影の台本はアプリのテスト（studio）が調べ、書き出したものはウェブサイトが読む
-check true true apps/web/studio/features.toml
+check true true apps/web/studio/about.toml
 check true true apps/nyaw/crates/design/tokens.json
-check true true apps/nyaw/crates/animation/durations.json
+check true true apps/nyaw/crates/foundation/animation/durations.json
 check true true apps/nyaw/crates/design/fonts/0xProto-Regular.ttf
 check true true assets/logos/Logo_Full_Dark.svg
 check true true locales/ja/web.json locales/languages.json
@@ -29,6 +29,7 @@ check false false .github/scripts/triage.sh .github/scripts/triage.test.sh .gith
 check false false .github/scripts/changes.sh .github/scripts/changes.test.sh
 # vendor のテストの手順は、アプリのテストで確かめる
 check true false .github/scripts/vendor-tests.sh
+check true false .github/scripts/linux-deps.sh
 check true true apps/web/package.json apps/nyaw/src/main.rs
 check false false README.md AGENT.md .github/workflows/release.yml
 # 文書だけの変更は、アプリやウェブサイトのディレクトリの中でも検査しない

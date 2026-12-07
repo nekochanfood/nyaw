@@ -10,7 +10,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use os::keyboard::{KeyEvent, Output, Settings};
+use os::keyboard::{
+    KeyEvent, Output, Settings,
+    xkb::{Layout, compile, keysym, level_tap, text_keymap},
+};
 use rustix::{fs, mm};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
@@ -138,9 +141,14 @@ fn detect_layout(backend: Option<Backend>) -> Option<(String, String)> {
     }
 }
 
+/// OS キーボードとして報告する配列（nyaw の中のコンポジタも、この配列でキーコードを解釈する）。
+pub(super) fn system_layout() -> Option<(String, String)> {
+    detect_layout(super::backend().ok())
+}
+
 /// コンポジタの最初の配列の名前とバリアント。配列データベースの読み込みを待つ。
 fn compositor_layout() -> Option<(String, String)> {
-    let description = group_name(&compositor_keymap().ok()?)?;
+    let description = group_name(&compositor_keymap(SeatKeyboard::Required).ok()?)?;
     let database = keyboard::shared().as_ref().ok()?;
     find_layout(&database.layouts, &description)
 }
@@ -159,16 +167,6 @@ fn find_layout(layouts: &[keyboard::Layout], description: &str) -> Option<(Strin
         .iter()
         .find(|l| l.description == description)
         .map(|l| (l.name.clone(), l.variant.clone()))
-}
-
-fn compile(keymap: &str) -> Option<xkbcommon::xkb::Keymap> {
-    use xkbcommon::xkb;
-    xkb::Keymap::new_from_string(
-        &xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
-        keymap.to_owned(),
-        xkb::KEYMAP_FORMAT_TEXT_V1,
-        xkb::KEYMAP_COMPILE_NO_FLAGS,
-    )
 }
 
 impl Keyboard {
@@ -212,6 +210,24 @@ impl os::keyboard::Host for Keyboard {
             layout,
             ..Settings::default()
         };
+        // nyaw の中のウィンドウにフォーカスがあれば、そこが入力先になる（ホストの表示サーバーには接続しない）。
+        if let Some(window) = super::focus::target() {
+            return Settings {
+                foreground: window,
+                ..base
+            };
+        }
+        // portal はセッションを開くと確認画面を出し、答えるまで戻らない。ここ（監視のスレッド）で開くと、その間は
+        // nyaw の中のウィンドウへの入力も止まるので、OS へ最初に送るとき（`send`）まで開かない。
+        if matches!(self.backend(), Ok(Backend::Portal))
+            && self.link.open.is_none()
+            && self.link.failed.is_none()
+        {
+            return Settings {
+                foreground: FOCUSED,
+                ..base
+            };
+        }
         let state = self.sender().map(|sender| match sender {
             Sender::X11(x) => x.state(),
             Sender::Wlr(_) | Sender::Portal(_) => Focus {
@@ -238,6 +254,9 @@ impl os::keyboard::Host for Keyboard {
     }
 
     fn send(&mut self, output: Output) -> io::Result<()> {
+        if super::focus::target().is_some() {
+            return super::focus::send(output);
+        }
         let sender = self.sender().map_err(io::Error::other)?;
         match sender {
             Sender::X11(x) => x.send(output),
@@ -247,7 +266,9 @@ impl os::keyboard::Host for Keyboard {
                 // NotifyKeyboardKeysym は Shift などの段を付けない（KDE で「H」が「h」になった）。配列でキーと段を引いて
                 // キーコードで送り、配列に無い文字だけ keysym で送る。
                 Output::Text(text) => {
-                    let layout = compositor_keymap().ok().and_then(|k| Layout::parse(&k));
+                    let layout = compositor_keymap(SeatKeyboard::Required)
+                        .ok()
+                        .and_then(|k| Layout::parse(&k));
                     for c in text.chars() {
                         let sym = keysym(c);
                         match layout.as_ref().and_then(|l| l.find(sym)) {
@@ -270,61 +291,21 @@ struct Focus {
     num_lock: bool,
 }
 
-/// 文字の keysym（X11 の `keysymdef.h`）。Latin-1 はそのままの値、それ以外は Unicode の keysym。
-pub(super) fn keysym(c: char) -> u32 {
-    match c as u32 {
-        cp @ (0x20..=0x7e | 0xa0..=0xff) => cp,
-        cp => 0x0100_0000 | cp,
-    }
+/// [`compositor_keymap`] が、席にキーボードがあることを求めるか。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SeatKeyboard {
+    /// 席がキーボードを持たなければ、wl_keyboard を作らずに失敗する。配列が無くても困らない所（配列の名前の検出、
+    /// portal の文字列の送信）で使う。GNOME 51 の mutter は、キーボードの無い席で wl_keyboard を作ると、配列を
+    /// 送ろうとして落ちる。
+    Required,
+    /// 席がキーボードを持たなくても、wl_keyboard を作って配列を読む。wlroots の仮想キーボードは配列が要り、
+    /// wlroots はキーボードの無い席でも配列を送る。
+    Optional,
 }
 
-/// 配列での文字の位置（keysym → evdev のキーコードと段）。
-pub(super) struct Layout(HashMap<u32, (u16, u32)>);
-
-impl Layout {
-    /// XKB の配列（テキスト）から、最初の配列の各キーの段 0〜3 の文字を引けるようにする。同じ文字は低い段を優先する。
-    pub fn parse(keymap: &str) -> Option<Self> {
-        use xkbcommon::xkb;
-        let keymap = compile(keymap)?;
-        let mut found: HashMap<u32, (u16, u32)> = HashMap::new();
-        for raw in keymap.min_keycode().raw().max(8)..=keymap.max_keycode().raw() {
-            let key = xkb::Keycode::new(raw);
-            for level in 0..keymap.num_levels_for_key(key, 0).min(4) {
-                for sym in keymap.key_get_syms_by_level(key, 0, level) {
-                    let place = ((raw - 8) as u16, level);
-                    found
-                        .entry(sym.raw())
-                        .and_modify(|p| {
-                            if level < p.1 {
-                                *p = place
-                            }
-                        })
-                        .or_insert(place);
-                }
-            }
-        }
-        Some(Self(found))
-    }
-
-    pub fn find(&self, keysym: u32) -> Option<(u16, u32)> {
-        self.0.get(&keysym).copied()
-    }
-}
-
-/// 段 `level` の文字を出す押下と解放（段 1 は Shift、段 2 は AltGr、段 3 は両方）。
-pub(super) fn level_tap(code: u16, level: u32) -> Vec<KeyEvent> {
-    let mut held = Vec::new();
-    if level & 1 != 0 {
-        held.push(42);
-    }
-    if level & 2 != 0 {
-        held.push(100);
-    }
-    os::keyboard::chord(&held, code)
-}
-
-/// コンポジタの配列（wl_keyboard.keymap）。フォーカスが無くても、wl_keyboard を作ると届く。
-fn compositor_keymap() -> Result<String, String> {
+/// コンポジタの配列（wl_keyboard.keymap）。フォーカスが無くても、wl_keyboard を作ると届く。席がキーボードを持たない
+/// ときの扱いは `keyboard`（[`SeatKeyboard`]）で決める。
+fn compositor_keymap(keyboard: SeatKeyboard) -> Result<String, String> {
     let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
     let mut queue = conn.new_event_queue();
     let qh = queue.handle();
@@ -332,6 +313,13 @@ fn compositor_keymap() -> Result<String, String> {
     let mut state = WlrState::default();
     queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
     let seat = state.seat.clone().ok_or("the compositor has no seat")?;
+    // 席を結んだ後の往復で、席の能力が届く。
+    if state.seat_keyboard.is_none() {
+        queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
+    }
+    if keyboard == SeatKeyboard::Required && state.seat_keyboard == Some(false) {
+        return Err("the compositor's seat has no keyboard".into());
+    }
     let keyboard = seat.get_keyboard(&qh, ());
     queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
     keyboard.release();
@@ -565,6 +553,8 @@ const CAPS_LOCK: (u16, u32) = (58, 1 << 1);
 #[derive(Default)]
 struct WlrState {
     seat: Option<wl_seat::WlSeat>,
+    /// 席がキーボードを持つ（wl_seat.capabilities。届くまでは `None`）。
+    seat_keyboard: Option<bool>,
     manager: Option<manager::ZwpVirtualKeyboardManagerV1>,
     /// コンポジタの配列（wl_keyboard.keymap）。
     keymap: Option<String>,
@@ -653,8 +643,25 @@ macro_rules! no_events {
         }
     )*};
 }
+impl Dispatch<wl_seat::WlSeat, ()> for WlrState {
+    fn event(
+        state: &mut Self,
+        _: &wl_seat::WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities {
+            capabilities: wayland_client::WEnum::Value(caps),
+        } = event
+        {
+            state.seat_keyboard = Some(caps.contains(wl_seat::Capability::Keyboard));
+        }
+    }
+}
+
 no_events!(
-    wl_seat::WlSeat,
     manager::ZwpVirtualKeyboardManagerV1,
     virtual_keyboard::ZwpVirtualKeyboardV1
 );
@@ -668,23 +675,6 @@ fn keymap_fd(keymap: &str) -> io::Result<(std::os::fd::OwnedFd, u32)> {
     Ok((file.into(), keymap.len() as u32 + 1))
 }
 
-/// `chars` をキーコード 9 から順に割り当てた配列（文字列の送信用。wtype と同じ作り）。
-pub(super) fn text_keymap(chars: &[char]) -> String {
-    let mut keycodes = String::new();
-    let mut symbols = String::new();
-    for (i, c) in chars.iter().enumerate() {
-        keycodes.push_str(&format!("<K{i}> = {};\n", i + 9));
-        symbols.push_str(&format!("key <K{i}> {{[ U{:04X} ]}};\n", *c as u32));
-    }
-    format!(
-        "xkb_keymap {{\nxkb_keycodes \"(unnamed)\" {{\nminimum = 8;\nmaximum = {};\n{keycodes}}};\n\
-         xkb_types \"(unnamed)\" {{ include \"complete\" }};\n\
-         xkb_compatibility \"(unnamed)\" {{ include \"complete\" }};\n\
-         xkb_symbols \"(unnamed)\" {{\n{symbols}}};\n}};\n",
-        (chars.len() + 9).max(255)
-    )
-}
-
 impl Wlr {
     fn new() -> Result<Self, String> {
         let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
@@ -696,7 +686,7 @@ impl Wlr {
         let (Some(seat), Some(manager)) = (state.seat.clone(), state.manager.clone()) else {
             return Err("this compositor has no virtual keyboard".into());
         };
-        let system = compositor_keymap()?;
+        let system = compositor_keymap(SeatKeyboard::Optional)?;
         let virtual_keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
         let wlr = Self {
             conn,
@@ -800,47 +790,6 @@ impl Drop for Wlr {
 mod tests {
     use super::*;
 
-    #[test]
-    fn characters_become_keysyms() {
-        assert_eq!(keysym('a'), 0x61);
-        assert_eq!(keysym('é'), 0xe9);
-        assert_eq!(keysym('あ'), 0x0100_3042);
-        assert_eq!(keysym('€'), 0x0100_20ac);
-    }
-
-    /// 段 1 の文字は Shift 付き、段 2 は AltGr 付きで押す。配列は外部のデータを使わずに書く。
-    #[test]
-    fn layouts_find_the_key_and_level_of_each_character() {
-        let keymap = r#"xkb_keymap {
-            xkb_keycodes "t" { minimum = 8; maximum = 255; <AC01> = 38; <AE01> = 10; };
-            xkb_types "t" {
-                type "ONE_LEVEL" { modifiers = none; level_name[Level1] = "Any"; };
-                type "TWO_LEVEL" { modifiers = Shift; map[Shift] = Level2;
-                    level_name[Level1] = "Base"; level_name[Level2] = "Shift"; };
-                type "ALPHABETIC" { modifiers = Shift; map[Shift] = Level2;
-                    level_name[Level1] = "Base"; level_name[Level2] = "Caps"; };
-                type "FOUR_LEVEL" { modifiers = Shift+Mod5; map[Shift] = Level2; map[Mod5] = Level3;
-                    map[Shift+Mod5] = Level4; level_name[Level1] = "Base"; level_name[Level2] = "Shift";
-                    level_name[Level3] = "AltGr"; level_name[Level4] = "Shift AltGr"; };
-            };
-            xkb_compatibility "t" { };
-            xkb_symbols "t" {
-                key <AC01> { [ a, A ] };
-                key <AE01> { type = "FOUR_LEVEL", [ 1, exclam, onesuperior, exclamdown ] };
-            };
-        };"#;
-        let layout = Layout::parse(keymap).expect("a valid keymap");
-        assert_eq!(layout.find(u32::from(b'a')), Some((30, 0)));
-        assert_eq!(layout.find(u32::from(b'A')), Some((30, 1)));
-        assert_eq!(layout.find(u32::from(b'!')), Some((2, 1)));
-        assert_eq!(layout.find(0xb9), Some((2, 2)));
-        assert_eq!(layout.find(keysym('語')), None);
-        let shifted: Vec<_> = level_tap(30, 1).iter().map(|k| (k.code, k.down)).collect();
-        assert_eq!(shifted, [(42, true), (30, true), (30, false), (42, false)]);
-        let altgr: Vec<_> = level_tap(2, 3).iter().map(|k| k.code).collect();
-        assert_eq!(altgr, [42, 100, 2, 2, 100, 42]);
-    }
-
     /// 接続に失敗した後は、`connect` が許すときだけ接続し直し、それまでは直前のエラーを返す。
     #[test]
     fn a_failed_link_is_retried_only_when_allowed() {
@@ -893,12 +842,29 @@ mod tests {
         assert_eq!(find_layout(&layouts, "Klingon"), None);
     }
 
+    /// 表示サーバーに接続できないときも、配列の表示は出し、送信先は 0（送信不可）にして原因を伝える。
     #[test]
-    fn text_keymaps_put_each_character_on_its_own_key() {
-        let keymap = text_keymap(&['h', 'あ']);
-        assert!(keymap.contains("<K0> = 9;") && keymap.contains("<K1> = 10;"));
-        assert!(keymap.contains("key <K0> {[ U0068 ]};"));
-        assert!(keymap.contains("key <K1> {[ U3042 ]};"));
-        assert!(keymap.contains("include \"complete\""));
+    fn settings_report_the_layout_and_the_reason_input_is_unavailable() {
+        use os::keyboard::Host as _;
+        let settings = |layout: Option<(&str, &str)>| {
+            let mut keyboard = Keyboard {
+                backend: Some(Err("no display server".into())),
+                layout: Some(layout.map(|(n, v)| (n.to_owned(), v.to_owned()))),
+                link: Link::default(),
+            };
+            keyboard.settings()
+        };
+        let plain = settings(Some(("us", "")));
+        assert_eq!(plain.input_method, "XKB us");
+        assert_eq!(plain.layout, Some(("us".into(), String::new())));
+        assert_eq!(plain.foreground, 0);
+        assert_eq!(plain.error.as_deref(), Some("no display server"));
+        assert_eq!(
+            settings(Some(("jp", "OADG109A"))).input_method,
+            "XKB jp(OADG109A)"
+        );
+        let unknown = settings(None);
+        assert_eq!(unknown.input_method, "XKB unknown");
+        assert_eq!(unknown.layout, None);
     }
 }

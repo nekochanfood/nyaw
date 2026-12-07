@@ -18,6 +18,9 @@ openxr = { version = "0.22", default-features = false, features = ["static"], op
 ash = { version = "0.38", optional = true }
 # SteamVR の vrclient を実行時にロードする。
 libloading = { version = "0.8", optional = true }
+# OpenXR の実行中のゲームの候補（ランタイム共通）と、Monado 系ランタイム専用の判別。
+openxr_scene = { workspace = true, optional = true }
+monado = { workspace = true, optional = true }
 # novr のエミュレーターのウィンドウ
 minifb = { version = "0.29.0", optional = true }
 # novr のエミュレーターの GPU コンポジタ（compositor.rs）
@@ -34,6 +37,6 @@ serde_json = "1"
 default = ["novr", "openvr", "openxr"]
 novr = ["dep:minifb", "dep:wgpu", "dep:pollster", "dep:raw-window-handle"]
 openvr = ["dep:openvr_bindings", "dep:libloading", "dep:ash"]
-openxr = ["dep:openxr", "dep:ash"]
+openxr = ["dep:openxr", "dep:ash", "dep:openxr_scene", "dep:monado"]
 # 上位層のテスト用モック (vr::mock) を公開する
 test-support = []

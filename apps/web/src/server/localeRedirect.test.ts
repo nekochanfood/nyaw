@@ -13,6 +13,15 @@ describe("localeRedirect", () => {
     expect(res?.headers.get("vary")).toContain("accept-language");
   });
 
+  it.each([
+    ["en;q=0.2, ja-JP;q=0.9", "/ja"],
+    ["ja;q=0, en;q=0.5", "/en"],
+    ["ja;q=0.8, en;q=0.8", "/ja"],
+    ["en;q=invalid, ja", "/ja"],
+  ])("Accept-Language の優先度に従って %s を転送する", (language, location) => {
+    expect(get("/", { "accept-language": language })?.headers.get("location")).toBe(location);
+  });
+
   it("国コードの jp は、日本語のパスへ訪問者の言語によらず転送する", () => {
     for (const [from, to] of [
       ["/jp", "/ja"],
@@ -32,6 +41,15 @@ describe("localeRedirect", () => {
 
   it("言語のないページも転送する", () => {
     expect(get("/download", { cookie: "locale=ja" })?.headers.get("location")).toBe("/ja/download");
+  });
+
+  it("名前を変えたページの古いパスは、新しいパスへ転送する", () => {
+    for (const [from, to] of [
+      ["/en/features", "/en/about"],
+      ["/ja/features?ref=x", "/ja/about?ref=x"],
+    ] as const) {
+      expect(get(from)?.headers.get("location"), from).toBe(to);
+    }
   });
 
   it("言語のあるページ・ファイル・内部のパスは転送しない", () => {

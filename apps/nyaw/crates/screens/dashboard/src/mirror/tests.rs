@@ -1,0 +1,379 @@
+use super::*;
+use crate::test_util::*;
+
+/// 最小化されたウィンドウの画面には「復元」ボタンが表示され、押下すると同一ウィンドウを再配信する（再配信が最小化を復元する）。
+#[gpui::test]
+fn mirror_offers_restore_when_its_window_is_minimized(cx: &mut TestAppContext) {
+    let source = kernel::desktop::mock::source("Editor", SourceKind::Window);
+    let (_, cx) = cx.add_window_view(|_, cx| Mirror::new(4, Some(source), None, None, cx));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        cx.default_global::<PanelControl>()
+            .panels
+            .entry(4)
+            .or_default()
+            .status
+            .desktop = Some(Status::Minimized)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("mirror-retry").is_none());
+    assert!(cx.debug_bounds("mirror-restore").is_some());
+    take_commands(cx, 4);
+    click(cx, "mirror-restore");
+    assert_eq!(
+        take_commands(cx, 4),
+        [PanelCommand::Stream(
+            Some(kernel::desktop::mock::source("Editor", SourceKind::Window)),
+            DEFAULT_FRAME_RATE
+        )]
+    );
+}
+
+/// 配信が終了してもパネルに再試行ボタンを表示する。
+#[gpui::test]
+fn mirror_offers_retry_when_its_window_closes(cx: &mut TestAppContext) {
+    let source = kernel::desktop::mock::source("Editor", SourceKind::Window);
+    let (_, cx) = cx.add_window_view(|_, cx| Mirror::new(4, Some(source), None, None, cx));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        cx.default_global::<PanelControl>()
+            .panels
+            .entry(4)
+            .or_default()
+            .status
+            .desktop = Some(Status::Closed)
+    });
+    cx.run_until_parked();
+    assert!(take_commands(cx, 4).is_empty());
+    assert!(cx.debug_bounds("mirror-retry").is_some());
+    click(cx, "mirror-retry");
+    assert_eq!(
+        take_commands(cx, 4),
+        [PanelCommand::Stream(
+            Some(kernel::desktop::mock::source("Editor", SourceKind::Window)),
+            DEFAULT_FRAME_RATE
+        )]
+    );
+    cx.update(|_, cx| ui::redraw(4, cx));
+    cx.run_until_parked();
+    assert!(take_commands(cx, 4).is_empty());
+}
+
+#[gpui::test]
+fn mirror_offers_retry_when_capture_fails(cx: &mut TestAppContext) {
+    let source = kernel::desktop::mock::source("Editor", SourceKind::Window);
+    let (_, cx) = cx.add_window_view(|_, cx| Mirror::new(4, Some(source.clone()), None, None, cx));
+    cx.update(|_, cx| {
+        cx.default_global::<PanelControl>()
+            .panels
+            .entry(4)
+            .or_default()
+            .status
+            .desktop = Some(Status::Failed(kernel::desktop::Error(
+            "capture stopped".into(),
+        )))
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("mirror-retry").is_some());
+    click(cx, "mirror-retry");
+    assert_eq!(
+        take_commands(cx, 4),
+        [PanelCommand::Stream(Some(source), DEFAULT_FRAME_RATE)]
+    );
+}
+
+#[gpui::test]
+fn reconnecting_updates_the_mirrored_window_and_stream(cx: &mut TestAppContext) {
+    let old = kernel::desktop::mock::source("Adobe Photoshop", SourceKind::Window);
+    let next = kernel::desktop::mock::source("Untitled - Adobe Photoshop", SourceKind::Window);
+    let (mirror, cx) = cx.add_window_view(|_, cx| {
+        cx.set_global(Mirrors(vec![(old.clone(), 4, false)]));
+        Mirror::new(4, Some(old), None, None, cx)
+    });
+    mirror.update(cx, |mirror, cx| mirror.restart(next.clone(), cx));
+    assert_eq!(
+        take_commands(cx, 4),
+        [PanelCommand::Stream(Some(next.clone()), DEFAULT_FRAME_RATE)]
+    );
+    assert_eq!(
+        cx.update(|_, cx| cx.global::<Mirrors>().0[0].0.name.clone()),
+        next.name
+    );
+}
+
+/// アプリがウィンドウを最小化すると（OS の操作やウィンドウの最小化ボタン）、デスクトップのタスクバーと同じくバーに
+/// しまう。隠れてからバーのボタンで出すと、配信を始め直してウィンドウを戻す。隠す指示が反映される前には始め直さない。
+#[gpui::test]
+fn minimizing_a_window_stashes_it_and_showing_it_restores_the_window(cx: &mut TestAppContext) {
+    let source = kernel::desktop::mock::source("Editor", SourceKind::Window);
+    let bar = cx
+        .add_window(|_, cx| {
+            cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+            Dashboard::new(1, summon, summon, cx)
+        })
+        .root(cx)
+        .unwrap();
+    let spec = mirror_spec(source.clone(), None, Some(bar.downgrade()), 2, false, false);
+    let (_mirror, cx) = cx.add_window_view(|window, cx| {
+        Waiter(spec.build(4, window, cx).downcast::<Mirror>().unwrap())
+    });
+    take_commands(cx, 4);
+    let status = |cx: &mut gpui::VisualTestContext, f: &dyn Fn(&mut kernel::PanelStatus)| {
+        cx.update(|_, cx| {
+            f(&mut cx
+                .default_global::<PanelControl>()
+                .panels
+                .entry(4)
+                .or_default()
+                .status)
+        });
+        cx.run_until_parked();
+    };
+    status(cx, &|s| s.desktop = Some(Status::Minimized));
+    assert!(take_commands(cx, 4).contains(&PanelCommand::Hide(true)));
+    assert!(bar.read_with(cx, |d, _| d.streams[0].stashed));
+    // まだ隠れていない間の通知では、始め直さない。
+    status(cx, &|s| s.lod = 1);
+    assert!(take_commands(cx, 4).is_empty());
+    status(cx, &|s| s.hidden = true);
+    assert!(take_commands(cx, 4).is_empty());
+    status(cx, &|s| s.hidden = false);
+    assert_eq!(
+        take_commands(cx, 4),
+        [PanelCommand::Stream(Some(source), DEFAULT_FRAME_RATE)]
+    );
+}
+
+/// nyaw の中のコンポジタのようなウィンドウ（特定のウィンドウで、アプリの ID を持つ）。
+fn window(name: &str, app: &str, target: isize) -> Source {
+    let mut source = kernel::desktop::mock::with_target(
+        kernel::desktop::mock::source(name, SourceKind::Window),
+        target,
+    );
+    source.app = Some(app.into());
+    source
+}
+
+fn set_status(
+    cx: &mut VisualTestContext,
+    panel: PanelId,
+    f: impl FnOnce(&mut kernel::PanelStatus),
+) {
+    cx.update(|_, cx| {
+        f(&mut cx
+            .default_global::<PanelControl>()
+            .panels
+            .entry(panel)
+            .or_default()
+            .status)
+    });
+    cx.run_until_parked();
+}
+
+/// 映していたウィンドウが閉じたら、パネルも閉じる。ただし、同じアプリが少しの間にウィンドウを出し直したら（X11 の
+/// アプリはウィンドウを作り直すことがある）、閉じずにそれを映す。別のアプリのウィンドウは映さない。
+#[gpui::test]
+fn a_closed_window_closes_its_panel_unless_the_app_reopens_it(cx: &mut TestAppContext) {
+    let old = window("Doc", "editor", 1);
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        cx.set_global(Mirrors(vec![(old.clone(), 4, false)]));
+        Mirror::new(4, Some(old.clone()), None, None, cx)
+    });
+    take_commands(cx, 4);
+    // 待つ間は隠す（「閉じました」を見せず、デスクトップと同じくすぐ消える）。
+    set_status(cx, 4, |s| s.desktop = Some(Status::Closed));
+    assert_eq!(take_commands(cx, 4), [PanelCommand::Hide(true)]);
+    assert!(!cx.update(|_, cx| hand_to_expecting(&window("Other", "viewer", 2), cx)));
+    let next = window("Doc", "editor", 3);
+    assert!(cx.update(|_, cx| hand_to_expecting(&next, cx)));
+    assert_eq!(
+        take_commands(cx, 4),
+        [
+            PanelCommand::Hide(false),
+            PanelCommand::Stream(Some(next.clone()), DEFAULT_FRAME_RATE)
+        ]
+    );
+    cx.executor().advance_clock(REOPEN_WAIT * 2);
+    cx.run_until_parked();
+    assert!(take_commands(cx, 4).is_empty());
+
+    // 出し直さなければ、待ってから閉じる。
+    set_status(cx, 4, |s| s.desktop = Some(Status::Streaming));
+    set_status(cx, 4, |s| s.desktop = Some(Status::Closed));
+    cx.executor().advance_clock(REOPEN_WAIT / 2);
+    cx.run_until_parked();
+    assert_eq!(take_commands(cx, 4), [PanelCommand::Hide(true)]);
+    cx.executor().advance_clock(REOPEN_WAIT);
+    cx.run_until_parked();
+    assert_eq!(take_commands(cx, 4), [PanelCommand::Close]);
+    // 閉じたパネルは、もう待たない。
+    assert!(!cx.update(|_, cx| hand_to_expecting(&window("Doc", "editor", 5), cx)));
+}
+
+/// 起動を押した時点でバーにボタンを出し、ウィンドウが出たら同じボタンの名前を替えて映す。
+#[gpui::test]
+fn launching_adds_the_button_before_the_window_appears(cx: &mut TestAppContext) {
+    let bar = cx
+        .add_window(|_, cx| {
+            cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+            Dashboard::new(1, summon, summon, cx)
+        })
+        .root(cx)
+        .unwrap();
+    let app = InstalledApp {
+        name: "Editor".into(),
+        id: "editor".into(),
+        exe: Some("editor".into()),
+        icon: None,
+    };
+    let spec = launch_spec(app, None, Some(bar.downgrade()), 2, false);
+    let (_mirror, cx) = cx.add_window_view(|window, cx| {
+        Waiter(spec.build(4, window, cx).downcast::<Mirror>().unwrap())
+    });
+    let names = |cx: &mut VisualTestContext| {
+        bar.read_with(cx, |d, _| {
+            d.streams
+                .iter()
+                .map(|s| (s.panel(), s.name.to_string()))
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(names(cx), [(Some(4), "Editor".to_owned())]);
+    let opened = window("Doc — Editor", "editor", 7);
+    assert!(cx.update(|_, cx| hand_to_expecting(&opened, cx)));
+    assert_eq!(names(cx), [(Some(4), "Doc — Editor".to_owned())]);
+    assert!(take_commands(cx, 4).contains(&PanelCommand::Stream(Some(opened), DEFAULT_FRAME_RATE)));
+}
+
+/// 新しいウィンドウは新しいパネルで開く。別のアプリのウィンドウ（ALCOM から Unity を開くなど）は、アプリを起動した
+/// ときと同じくはめる。映しているアプリの新しいウィンドウ（ブラウザーの新しいウィンドウなど）は、はめずに今のパネルの
+/// 手前に独立して浮かべる。映しているウィンドウは開き直さない。
+#[gpui::test]
+fn a_new_window_opens_a_new_panel(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+        Dashboard::new(1, summon, summon, cx)
+    });
+    let weak = bar.downgrade();
+    // 別のアプリが開いたウィンドウは、はめる。
+    let launched = window("Unity", "unity", 9);
+    cx.update(|_, cx| windows_opened(vec![launched.clone()], &weak, cx));
+    assert_eq!(
+        cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
+        1
+    );
+    open_spawned(cx, 5);
+    let sent = take_commands(cx, 5);
+    assert!(sent.contains(&PanelCommand::Stream(
+        Some(launched.clone()),
+        DEFAULT_FRAME_RATE
+    )));
+    assert!(sent.iter().any(docked_to_bar));
+    assert!(bar.read_with(cx, |d, _| d.streams.iter().any(|s| s.panel() == Some(5))));
+    // 映しているウィンドウは開き直さない。
+    cx.update(|_, cx| windows_opened(vec![launched], &weak, cx));
+    assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
+    // 同じアプリの新しいウィンドウは、はめずに浮かべる。
+    let another = window("Unity 2", "unity", 10);
+    cx.update(|_, cx| windows_opened(vec![another.clone()], &weak, cx));
+    open_spawned(cx, 6);
+    let sent = take_commands(cx, 6);
+    assert!(sent.contains(&PanelCommand::Stream(Some(another), DEFAULT_FRAME_RATE)));
+    assert!(!sent.iter().any(docked_to_bar));
+    // 本体に付属するウィンドウは、何枚開いても本体のパネルに付け、閉じられるようにナビゲーションバーは持たせ、
+    // バーのボタンは持たせない。
+    cx.update(|_, cx| ui::install(cx));
+    let buttons = bar.read_with(cx, |d, _| d.streams.len());
+    for (panel, target) in [(7, 11), (8, 12)] {
+        let mut floating = window("Inspector", "unity", target);
+        floating.floating = true;
+        cx.update(|_, cx| windows_opened(vec![floating], &weak, cx));
+        let (parent, nav_bar) = cx.update(|_, cx| {
+            let spec = &cx.global::<PanelControl>().spawns[0];
+            (spec.parent(), spec.nav_bar_spec(panel, cx).is_some())
+        });
+        let parent = parent.unwrap();
+        assert_eq!(
+            (parent.panel, parent.docked, parent.dismiss),
+            (5, true, false)
+        );
+        assert!(nav_bar);
+        open_spawned(cx, panel);
+    }
+    assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), buttons);
+}
+
+/// ウィンドウが閉じたらボタンもすぐ外し、同じアプリが出し直したら（映し直すので）もとの位置に戻す。
+#[gpui::test]
+fn the_button_goes_with_a_closed_window_and_returns_if_the_app_reopens_it(cx: &mut TestAppContext) {
+    let old = window("Doc", "editor", 1);
+    let bar = cx
+        .add_window(|_, cx| {
+            cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+            Dashboard::new(1, summon, summon, cx)
+        })
+        .root(cx)
+        .unwrap();
+    let spec = mirror_spec(old.clone(), None, Some(bar.downgrade()), 2, false, false);
+    let (_mirror, cx) = cx.add_window_view(|window, cx| {
+        Waiter(spec.build(4, window, cx).downcast::<Mirror>().unwrap())
+    });
+    assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 1);
+    set_status(cx, 4, |s| s.desktop = Some(Status::Closed));
+    assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 0);
+    let next = window("Doc", "editor", 3);
+    assert!(cx.update(|_, cx| hand_to_expecting(&next, cx)));
+    assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 1);
+}
+
+/// 終了ダイアログの「開く」は、そのアプリの本体のウィンドウだけを、ドックにはめずに開く。
+#[gpui::test]
+fn the_quit_dialog_opens_an_app_apart(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+        Dashboard::new(1, summon, summon, cx)
+    });
+    let mut floating = window("Inspector", "unity", 11);
+    floating.floating = true;
+    let sources = vec![
+        window("Unity", "unity", 9),
+        floating,
+        window("Paint", "paint", 12),
+    ];
+    bar.update(cx, |d, cx| d.open_app_apart("unity", sources, cx));
+    assert_eq!(
+        cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
+        1
+    );
+    open_spawned(cx, 5);
+    let sent = take_commands(cx, 5);
+    assert!(!sent.iter().any(docked_to_bar));
+}
+
+/// すでに映しているアプリの「開く」は、新しいパネルを作らず、そのパネルをドックから出して表示し直す。
+/// 登録した処理（[`ui::ShowEmbeddedApp`]）は、ウィンドウの一覧を取り直してから開く。
+#[gpui::test]
+fn opening_a_mirrored_app_apart_moves_its_panel(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+        Dashboard::new(1, summon, summon, cx)
+    });
+    let weak = bar.downgrade();
+    let source = window("Editor", "editor", 9);
+    cx.update(|_, cx| windows_opened(vec![source.clone()], &weak, cx));
+    open_spawned(cx, 5);
+    take_commands(cx, 5);
+    bar.update(cx, |d, cx| d.open_app_apart("editor", vec![source], cx));
+    assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
+    let sent = take_commands(cx, 5);
+    assert!(sent.contains(&PanelCommand::Parent(None)));
+    assert!(sent.contains(&PanelCommand::Hide(false)));
+
+    cx.update(|_, cx| {
+        let show = cx.global::<ui::ShowEmbeddedApp>().0.clone();
+        show("missing".into(), cx);
+    });
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
+}

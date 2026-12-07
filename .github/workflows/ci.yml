@@ -3,6 +3,7 @@ name: nyaw CI
 on:
   # アプリに関係する変更があるときだけ各ジョブを実行する（changes ジョブが判定する）
   push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   # release.yml が公開の前に呼び出す
@@ -29,21 +30,17 @@ env:
   # Clippy とワークスペースのテストは空間音響（phonon）を使用しないため、Steam Audio SDK（約180MB）のダウンロードを抑止する。
   # Steam Audio を読み込むテストは、test ジョブの専用のステップで指定を外して実行する
   NYAW_SKIP_PHONON: "1"
-  # Linux のビルドに必要な開発パッケージ（ランナーに含まれる cmake、C++ コンパイラ、pkg-config は除く）。
-  # libx11-dev は OpenXR ローダーの cmake 構成、libclang-dev は PipeWire のバインディング生成に使用する
-  LINUX_PACKAGES: >-
-    libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev libpipewire-0.3-dev libx11-dev libxkbcommon-dev
 
 # Rust のバージョンは各ワークフローの dtolnay/rust-toolchain で固定する（prepare-release.yml と release.yml も同じ値にする）。
-# rust-cache のキーには Rust のバージョンが含まれ、キャッシュは main でしか保存しない。stable を指定すると、
-# 新しいリリースのたびに、main が保存し直すまで全ブランチでキャッシュが使えなくなる。
+# rust-cache のキーには Rust のバージョンが含まれる。stable を指定すると、
+# 新しいリリースのたびに、保存し直すまで全ブランチでキャッシュが使えなくなる。
 
 # sccache は以下の理由により使用しない:
 # 1. 外部依存の成果物は rust-cache（target ディレクトリ）で十分に保持される。
 # 2. Clippy は clippy-driver 経由で呼び出されるため sccache でキャッシュできない（multiple input files 制約）。
 # 3. Rust 1.100 以降のビルドレイアウトにおいて、依存クレートごとの -L 指定により Windows のコマンドライン長上限
 #    （32,767 文字）を超過する。Cargo は引数ファイル（@file）で回避するが、sccache が展開して os error 206 で異常終了する。
-# 4. ブランチ実行からも保存が行われ、GitHub Actions のキャッシュ容量上限（10GB）を圧迫する。
+# 4. コンパイル単位ごとに保存するため、GitHub Actions のキャッシュ容量（超過分は課金）を圧迫する。
 
 # cargo は .cargo/config.toml をカレントディレクトリから探すため、アプリのディレクトリで実行する
 defaults:
@@ -54,16 +51,12 @@ jobs:
   changes:
     uses: ./.github/workflows/changes.yml
 
-  # fmt と test は push で実行する。PR では、push の実行が検査しない内容（フォークの PR、base との
-  # マージで変わる PR）の場合にだけ実行する（changes.yml の tested-by-push）。ドラフトの PR では実行しない
+  # 以下の各ジョブは、ドラフトでない PR の更新と main への push で実行する
   fmt:
     needs: changes
     # 停止した場合に、既定の 6 時間を待たずに失敗にする（以下の各ジョブも同じ）
     timeout-minutes: 10
-    if: >-
-      needs.changes.outputs.nyaw == 'true' &&
-      (github.event_name != 'pull_request' ||
-      (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true'))
+    if: needs.changes.outputs.nyaw == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -77,13 +70,12 @@ jobs:
         # コードフォーマットの検証
       - run: cargo fmt --all --check
 
-  # Clippy による静的解析。PR 作成・更新時および main への push 時のみ実行
+  # Clippy による静的解析
   # OS ごとの実装（#[cfg] で分岐するコード）はその OS でしかコンパイルされないため、Windows と Linux の両方で実行する
   clippy:
-    # ドラフト状態の PR では実行をスキップ（ready_for_review 時に自動実行）
     needs: changes
     timeout-minutes: 45
-    if: needs.changes.outputs.nyaw == 'true' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.ref == 'refs/heads/main')
+    if: needs.changes.outputs.nyaw == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     strategy:
       # 片方の OS が失敗しても、もう片方の結果は出す
       fail-fast: false
@@ -95,7 +87,8 @@ jobs:
         with:
           persist-credentials: false
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES
+        working-directory: .
+        run: bash .github/scripts/linux-deps.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -105,8 +98,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/nyaw
-          # キャッシュ保存は main に限定（ブランチごとに大容量キャッシュを保存すると容量上限で main のキャッシュが破棄されるため）
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # PR でも保存する（キーが完全一致した場合は保存されないため、依存を変える PR だけが保存する）。
+          # 閉じた PR と古い版のキャッシュは cache-cleanup.yml が削除する
+          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
       # --locked: Cargo.lock の更新漏れを失敗にする
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
@@ -115,10 +109,7 @@ jobs:
   studio:
     needs: changes
     timeout-minutes: 20
-    if: >-
-      needs.changes.outputs.nyaw == 'true' &&
-      (github.event_name != 'pull_request' ||
-      (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true'))
+    if: needs.changes.outputs.nyaw == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     env:
       CARGO_LLVM_COV_VERSION: 0.9.2
@@ -138,7 +129,7 @@ jobs:
         with:
           workspaces: apps/nyaw
           prefix-key: v0-studio
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
       # coverage.yml と同じ版と検証
       - name: Install cargo-llvm-cov
         working-directory: ${{ runner.temp }}
@@ -155,8 +146,7 @@ jobs:
     timeout-minutes: 60
     if: >-
       inputs.release || (needs.changes.outputs.nyaw == 'true' &&
-      (github.event_name != 'pull_request' ||
-      (!github.event.pull_request.draft && needs.changes.outputs.tested-by-push != 'true')))
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft))
     strategy:
       fail-fast: false
       matrix:
@@ -169,15 +159,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # mesa-vulkan-drivers は GPU のないランナーで描画テストを動かすソフトウェア実装（lavapipe）。
-      # dbus は media のテストが起動する dbus-daemon。
-      # XDG_RUNTIME_DIR は wlroots のテストが Wayland のソケットを置く場所（ランナーでの設定に依存しないよう指定する）
       - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES mesa-vulkan-drivers dbus xvfb
-          install -d -m 700 "$RUNNER_TEMP/xdg-runtime"
-          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg-runtime" >> "$GITHUB_ENV"
+        working-directory: .
+        run: bash .github/scripts/linux-deps.sh test
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -188,8 +172,14 @@ jobs:
           workspaces: apps/nyaw
           # キャッシュキーのプレフィックス（不完全なビルド成果物とのキー衝突を防止）
           prefix-key: v1-rust
-          # 途中キャンセルやテスト失敗時の不完全な target 保存を防ぐため、正常終了した main のみキャッシュを保存
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # 途中キャンセルやテスト失敗時の不完全な target は保存しない（rust-cache は成功したジョブだけ保存する）
+          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
+      # gpui（vendor/gpui）は毎回コンパイルし直すため、最適化せずにビルドの時間を減らす（テストの実行の時間は変わらない）。
+      # 手元のビルドは変えないよう、ここで設定を足す。rust-cache のキーを変えないよう、キャッシュの復元の後に置く
+      - run: |
+          echo '[profile.dev.package.gpui]' >> .cargo/config.toml
+          echo 'opt-level = 0' >> .cargo/config.toml
+        shell: bash
       - run: cargo test --locked --workspace --no-fail-fast
       # 実際の Steam Audio で空間音響を確かめる。SDK の取得に失敗すると build.rs は警告だけを出すため、テストが失敗する。
       # 上のテストが失敗しても実行する
@@ -199,14 +189,26 @@ jobs:
           NYAW_PHONON: ${{ format(runner.os == 'Windows' && '{0}\apps\nyaw\target\debug\phonon.dll' || '{0}/apps/nyaw/target/debug/libphonon.so', github.workspace) }}
         run: env -u NYAW_SKIP_PHONON cargo test --locked -p audio -- --ignored steam_audio
         shell: bash
+      # 偽の phonon を C でビルドして Phonon ラッパーを通す検証（Linux のみ）。`--ignored` のため上のテストでは実行されない
+      - name: Test fake phonon
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo test --locked -p audio --lib -- --ignored fake_phonon
+        shell: bash
       # 実際の描画を、lavapipe（上の mesa-vulkan-drivers）で確かめる（Linux のみ）。画面の配信の画像（共有メモリと
-      # DMA-BUF）の取り込みと、パネルの描画（ui/tests/gpu のうち、表示サーバーなしで通るケース）。
-      # site は Windows 専用のため含めない。上のテストが失敗しても実行する
+      # DMA-BUF）の取り込みと転送、パネルの描画（ui/tests/gpu のうち、表示サーバーなしで通るケース）。
+      # DMA-BUF の取り込みは lavapipe に VK_EXT_image_drm_format_modifier が無くスキップされる（実 GPU が要る）。
+      # guide と novr_keys は Windows 専用のため含めない。上のテストが失敗しても実行する
       - name: Test GPU rendering
         if: ${{ !cancelled() && runner.os == 'Linux' }}
+        env:
+          # ui の GPU テストのうち同時に実行できるケース（tests/gpu/main.rs の PARALLEL）を、ランナーのコア数まで同時に実行する
+          NYAW_GPU_JOBS: 4
+          # 共有メモリの取り込みを lavapipe で実際に検証するよう失敗にする（検証せずに通ることを防ぐ）
+          NYAW_REQUIRE_GPU_IMPORT: "1"
         run: |
           cargo test --locked -p vr --lib -- --ignored import
-          cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod test_panels tutorial
+          cargo test --locked -p vr --lib -- --ignored gpu::tests
+          cargo test --locked -p ui --test gpu -- --ignored a11y dock_magnet emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod rotation round_clip setup_intro stroke_caps superellipse test_panels tutorial
         shell: bash
       # novr の GPU 描画（minifb のウィンドウが要る）を、Xvfb と lavapipe で確かめる（Linux のみ）。上のテストが失敗しても実行する
       - name: Test novr GPU
@@ -220,6 +222,11 @@ jobs:
         env:
           NYAW_X11_SERVER: xvfb
         run: cargo test --locked -p desktop --test linux_capture -- --ignored --test-threads=1 x11_
+        shell: bash
+      # 偽の libmonado を C でビルドして FFI を通す検証（Linux のみ）。`--ignored` のため上のテストでは実行されない
+      - name: Test fake libmonado
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo test --locked -p monado --test fake_libmonado -- --ignored
         shell: bash
       # GPUI（vendor/gpui）とパネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに
       # 含まれないため個別に実行する（apps/nyaw/AGENT.md の「vendor のテスト」）。上のテストが失敗しても実行する

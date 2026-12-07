@@ -1,0 +1,664 @@
+//! パネルの追加・クローズ・非表示とパネル単位の設定（アタッチ・ロック・配置・サイズ・ポインタ・キャプチャ）。
+
+use super::*;
+
+/// ハンドアタッチパネル（[`Overlay::attach_to_hand`]）の面下端とレーザー発射点との隙間（m）。下部のナビバー
+/// （腕の先端で約 2cm）がコントローラに重ならず収まる距離。
+// ponytail: 目分量。バーがコントローラに重なる・離れすぎて見えればこの値で調整。
+const HAND_GAP: f32 = 0.03;
+/// 手の空間の縮尺。ダッシュボードや切り離した空間を 1 とした、手に持ったパネルがいる世界の大きさ
+/// （[`Overlay::attach_to_hand`]。腕の先端では、等倍のままだと視界からはみ出す）。どのパネルも同じ比率なので、
+/// パネル同士の大きさの比は変わらず、手の中で変えた大きさは外へ出ても比率のまま残る。
+// ponytail: 目分量（ダッシュボードの画面（幅 1.024m）が手の中で約 0.41m になる）。大きすぎる・小さすぎればこの値で調整。
+pub(crate) const HAND_SCALE: f32 = 0.4;
+/// ポータルで消える・現れるときに下へずれる大きさ（パネルの高さに対する割合）。
+// ponytail: 目分量。
+const PORTAL_SLIDE: f32 = 0.15;
+/// ハンドアタッチパネルをコントローラ面から手前（天面側）へ起こす角度。手首を完全に起こさなくても表面が見える。
+const HAND_TILT: f32 = std::f32::consts::FRAC_PI_4;
+
+impl Overlay {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add_panel(
+        &mut self,
+        vr: &mut dyn VrBackend,
+        key: &str,
+        pose: Pose,
+        size: Vec2,
+        resolution: (u32, u32),
+    ) -> Result<PanelId, VrError> {
+        // サイズは等倍設計で渡される。UI スケールはここで適用する（[`Self::set_scale`]）。
+        let size = size * self.scale();
+        let mut surface = Surface::new(vr, key, size.x, pose)?;
+        surface.set_sort(vr, WORLD_SORT);
+        self.panels.push(Panel {
+            raised: 0,
+            pose,
+            size,
+            resolution,
+            attached: None,
+            locked: false,
+            resizable: true,
+            corner_resize: None,
+            reach: None,
+            grab_anchor: None,
+            closed: false,
+            hidden: false,
+            hidden_self: false,
+            pointer: None,
+            animated: true,
+            still: self.reduced_motion,
+            veil: false,
+            dimmed: false,
+            stay_awake: false,
+            pass_through: false,
+            fade_only: false,
+            capture: false,
+            os_cursor: None,
+            parent: None,
+            nav_bar_of: None,
+            nav_bar_size: size,
+            space: 1.0,
+            zoom: 1.0,
+            portal_view: None,
+            portal_alpha: 1.0,
+            portal_bar: 1.0,
+            pinned: None,
+            awake: 1.0,
+            wake: Transition::rest(1.0),
+            pointed_at: Instant::now(),
+            offset: Pose::IDENTITY,
+            dim: 0.0,
+            dim_to: 0.0,
+            opacity: 1.0,
+            stand_in: 0.0,
+            surface,
+            depth: None,
+            lift: 0.0,
+            follow: None,
+            lazy_follow: None,
+            dockable: false,
+        });
+        let id = self.panels.len() - 1;
+        self.present.push(id);
+        Ok(id)
+    }
+
+    /// プレス中のポインタキャプチャ（はみ出してもスライド継続）の有効化。タッチ方式で使用する。
+    pub fn set_capture(&mut self, capture: bool) {
+        self.capture = capture;
+    }
+
+    pub fn set_panel_capture(&mut self, id: PanelId, capture: bool) {
+        self.panels[id].capture = capture;
+    }
+
+    /// キャプチャ元の解像度に合わせてパネルの幅を維持しアスペクト比のみ変更する（スロット画面は高さを維持）。
+    pub fn set_content_resolution(&mut self, id: PanelId, resolution: (u32, u32)) {
+        assert!(resolution.0 > 0 && resolution.1 > 0);
+        let p = &mut self.panels[id];
+        p.resolution = resolution;
+        let aspect = resolution.1 as f32 / resolution.0 as f32;
+        // スロット画面（ダッシュボードにドックしたもの）は高さを揃えるため、縦を保って横を合わせる。
+        if p.parent.is_some_and(|q| q.slot.is_some()) {
+            p.size.x = p.size.y / aspect;
+        } else {
+            p.size.y = p.size.x * aspect;
+        }
+    }
+
+    /// 解像度を変えずに、幅を `factor` 倍にする。高さは次の [`Overlay::set_content_resolution`] で縦横比に合わせる。
+    /// はめ込み画面は、高さを揃えるので変えない。
+    pub fn scale_width(&mut self, vr: &mut dyn VrBackend, id: PanelId, factor: f32) {
+        let p = &mut self.panels[id];
+        if factor == 1.0 || p.parent.is_some_and(|q| q.slot.is_some()) || p.surface.released() {
+            return;
+        }
+        p.size.x *= factor;
+        p.surface.set_width(vr, p.displayed_size().x);
+    }
+
+    /// 現在のアスペクト比のまま高さを `height`（m。等倍設計値で UI スケールと今いる空間の縮尺が適用される）に揃える。
+    pub fn fit_height(&mut self, vr: &mut dyn VrBackend, id: PanelId, height: f32) {
+        if !height.is_finite() || height <= 0.0 {
+            return;
+        }
+        let height = height * self.length_scale(id);
+        let p = &mut self.panels[id];
+        p.size = Vec2::new(
+            height * p.resolution.0 as f32 / p.resolution.1 as f32,
+            height,
+        );
+        p.surface.set_width(vr, p.displayed_size().x);
+    }
+
+    /// `hand` のプレス中キャプチャを解除する（ドラッグ＆ドロップで他パネルへ搬送可能にする）。リリースで復帰。
+    pub fn release_capture(&mut self, hand: Hand) {
+        self.hands.entry(hand).or_default().free = true;
+    }
+
+    /// 等倍設計の長さを `id` の実寸にする倍率（UI スケール × 今いる空間の縮尺）。
+    fn length_scale(&self, id: PanelId) -> f32 {
+        self.scale() * self.panels[id].space
+    }
+
+    /// `id` とその子を、縮尺 `space` の空間へ移す（1 = ダッシュボードや切り離した空間、[`HAND_SCALE`] = 手の中）。
+    /// 大きさと、その空間の中の長さ（グラブ基準・親からの位置）に縮尺の比を掛ける。中心は動かさない。
+    /// ポップオーバー（[`Parent::popover`]）は持ち主ではなくナビゲーションバーに合わせた大きさなので移さない。
+    /// 大きさの変化は見た目だけ `motion` で移動に合わせて移す（[`Panel::zoom`]）。目の前で急に大きく・小さくならない。
+    pub(crate) fn set_space(
+        &mut self,
+        vr: &mut dyn VrBackend,
+        id: PanelId,
+        space: f32,
+        motion: Motion,
+    ) {
+        let p = &mut self.panels[id];
+        let ratio = space / p.space;
+        if ratio == 1.0 {
+            return;
+        }
+        p.space = space;
+        p.size *= ratio;
+        // 見た目は今の大きさのまま、実寸に向かって移す。見えていなければその場で切り替える。
+        if p.animates() && p.surface.has_texture() && !p.hidden {
+            p.zoom /= ratio;
+            let from = p.zoom;
+            self.zooms
+                .insert(id, (from, Animation::new(0.0, 1.0, motion), Instant::now()));
+        } else {
+            p.zoom = 1.0;
+            self.zooms.remove(&id);
+        }
+        let p = &mut self.panels[id];
+        p.offset.position *= ratio;
+        if let Some(anchor) = &mut p.grab_anchor {
+            anchor.position *= ratio;
+        }
+        p.surface.set_width(vr, p.displayed_size().x);
+        // 掴んでいる手が覚えている長さ（基準から見た位置と、取り消しで戻す大きさ）も同じ空間にする。
+        for h in self.hands.values_mut() {
+            if let Some((_, _, _, pivot, _)) = h.dragging.as_mut().filter(|d| d.0 == id) {
+                pivot.position *= ratio;
+                h.before.0 *= ratio;
+                if let Some(anchor) = &mut h.before.1 {
+                    anchor.position *= ratio;
+                }
+            }
+        }
+        let kids: Vec<PanelId> = self
+            .present
+            .iter()
+            .copied()
+            .filter(|&c| {
+                self.panels[c]
+                    .parent
+                    .is_some_and(|q| q.panel == id && !q.popover())
+            })
+            .collect();
+        for c in kids {
+            self.set_space(vr, c, space, motion);
+        }
+    }
+
+    /// パネルを `device` にアタッチする。以降の tick で `device` の姿勢 * `offset` に追従する。
+    /// アタッチ中のパネルをグラブして移動するとリリース位置でオフセットが再計算される。
+    /// 大きさと `offset` は等倍の空間の値（手の空間に入るのは [`Self::attach_to_hand`] だけ）。
+    // 追従はランタイムに委譲可能なら委譲する（`VrBackend::set_overlay_pose_relative`）。
+    // ponytail: 委譲不可（OpenXR）の場合は tick の姿勢を送るため 1 フレーム遅延する。
+    pub fn attach(&mut self, vr: &mut dyn VrBackend, id: PanelId, device: Device, offset: Pose) {
+        if self.panels[id].parent.is_none() {
+            self.set_space(vr, id, 1.0, Motion::Move);
+        }
+        self.follow_device(id, device, offset);
+    }
+
+    fn follow_device(&mut self, id: PanelId, device: Device, offset: Pose) {
+        self.panels[id].attached = Some((device, offset));
+        // ドック解除時のトランジションが残っていれば中止し、即座にアタッチ先に配置する。
+        self.glides.remove(&id);
+    }
+
+    /// パネルを `hand` のコントローラにアタッチする。レーザー発射点を根元に前方へ伸ばし（上から見るとコントローラ先端に
+    /// 面がある）、手前へ [`HAND_TILT`] 起こす。手を起こすと直立して表面が見える。面下端の左右中央が面に沿って
+    /// 根元から [`HAND_GAP`] の位置に来る。パネルは手の空間（[`HAND_SCALE`]）に入り、手から出る（[`Self::detach`]・
+    /// 親へはめる）と等倍の空間の大きさに戻る。
+    pub fn attach_to_hand(&mut self, vr: &mut dyn VrBackend, id: PanelId, hand: Hand) {
+        let device = Device::Controller(hand);
+        let p = &self.panels[id];
+        let moved = p.parent.is_none()
+            && (p.space != HAND_SCALE || p.attached.as_ref().is_none_or(|(d, _)| *d != device));
+        self.set_space(vr, id, HAND_SCALE, Motion::Move);
+        let p = &self.panels[id];
+        // 表面（+Z）をコントローラ天面（+Y）へ、上（+Y）を前方（-Z）へ向けてから上を天面側へ起こす。
+        let lay = Quat::from_rotation_x(HAND_TILT - std::f32::consts::FRAC_PI_2);
+        let reach = p.size.y / 2.0 - face_margin(p) + HAND_GAP;
+        let offset = Pose::new(lay * Vec3::Y * reach, lay);
+        self.follow_device(id, device, offset);
+        // 手へは、元の所で消えて手に現れる（ポータル）。他の手から持ち替えるときも同じ。
+        if moved {
+            self.start_portal(id);
+        }
+    }
+
+    /// `id` とその子を、元の姿勢・大きさのまま下へ抜けながら消し（[`Motion::PortalOut`]）、新しい所（今の状態が示す
+    /// 姿勢・大きさ）に一瞬で移って下から現れさせる（[`Motion::PortalIn`]）。手とダッシュボードの切り替えに使う。
+    /// 状態は先に切り替えておく。大きさを移すために [`Self::set_space`] が始めた動きと位置の移動は、これが引き取る。
+    /// 見えていないパネルは、その場で切り替える。
+    pub(crate) fn start_portal(&mut self, id: PanelId) {
+        let p = &self.panels[id];
+        if p.animates() && p.surface.has_texture() && !p.hidden {
+            let from = p.portal_view.and_then(|v| v.0).unwrap_or(p.pose);
+            let (zoom, slide) = (p.zoom, p.displayed_size().y * PORTAL_SLIDE);
+            self.glides.remove(&id);
+            self.zooms.remove(&id);
+            self.portals.insert(
+                id,
+                Portal {
+                    from,
+                    zoom,
+                    slide,
+                    elapsed: 0.0,
+                    last: Instant::now(),
+                },
+            );
+        }
+        let kids: Vec<PanelId> = self
+            .present
+            .iter()
+            .copied()
+            .filter(|&c| {
+                self.panels[c]
+                    .parent
+                    .is_some_and(|q| q.panel == id && !q.popover())
+            })
+            .collect();
+        for c in kids {
+            self.start_portal(c);
+        }
+    }
+
+    /// ポータル（[`Self::start_portal`]）を進める。消える側は元の姿勢で下へ抜けながら（不透明度は in-out）、現れる側は
+    /// 実際の姿勢で下から上がりながら（行き過ぎてから収まる）。掴まれたり隠れたりしたら、その場で終える。
+    pub(crate) fn step_portals(&mut self, vr: &mut dyn VrBackend, now: Instant) {
+        // 消える側の長さを 1 とした進行度（現れる側は 1〜2）。
+        let progress =
+            |elapsed: f32| Motion::PortalOut.progress(std::time::Duration::from_secs_f32(elapsed));
+        let ids: Vec<PanelId> = self.portals.keys().copied().collect();
+        for id in ids {
+            let held = self.grabbed(id);
+            let g = self.portals.get_mut(&id).expect("listed above");
+            let before = progress(g.elapsed);
+            g.elapsed += now.saturating_duration_since(g.last).as_secs_f32();
+            g.last = now;
+            let t = progress(g.elapsed);
+            let p = &mut self.panels[id];
+            // ダッシュボードの上に現れ始める瞬間に、装着音を鳴らさせる（手から装着したときは、クリックでは鳴らさない）。
+            if before < 1.0
+                && t >= 1.0
+                && p.parent.is_some_and(|q| q.slot.is_some())
+                && !(held || p.closed || p.hidden)
+            {
+                self.dock_snaps.push((id, true));
+            }
+            let over = t >= 2.0;
+            if over || held || p.closed || p.hidden {
+                self.portals.remove(&id);
+                (p.portal_view, p.portal_alpha, p.portal_bar, p.zoom) = (None, 1.0, 1.0, 1.0);
+            } else if t < 1.0 {
+                let u = t;
+                let shift = Motion::PortalOut.ease(u) * g.slide;
+                p.portal_view = Some((Some(g.from), g.from.orientation * Vec3::NEG_Y * shift));
+                p.portal_alpha = 1.0 - Motion::Move.ease(u);
+                p.portal_bar = 0.0;
+                p.zoom = g.zoom;
+            } else {
+                let u = t - 1.0;
+                let rise = (1.0 - Motion::PortalIn.ease(u)) * p.size.y * PORTAL_SLIDE;
+                p.portal_view = Some((None, p.pose.orientation * Vec3::NEG_Y * rise));
+                p.portal_alpha = Motion::Move.ease(u);
+                p.portal_bar = p.portal_alpha;
+                p.zoom = 1.0;
+            }
+            Self::present(vr, p, false);
+        }
+    }
+
+    /// アタッチを解除する。手に持っていたなら等倍の空間の大きさに戻るが、手元で大きくならないよう、頭から見た
+    /// 見かけの大きさを保つ距離まで遠ざけながら（その間に大きさを移す）離す。手以外に付けていたパネルはその場に残る。
+    pub fn detach(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
+        let p = &mut self.panels[id];
+        p.attached = None;
+        if p.parent.is_some() {
+            return;
+        }
+        let ratio = 1.0 / p.space;
+        let held = self.grabbed(id);
+        let p = &self.panels[id];
+        if ratio > 1.0 && !held {
+            let eye = self.hmd.position;
+            let to = Pose::new(eye + (p.pose.position - eye) * ratio, p.pose.orientation);
+            self.glide_to(id, Some(to), Motion::Move);
+        }
+        self.set_space(vr, id, 1.0, Motion::Move);
+    }
+
+    /// `id` を `owner` のナビバーにする。以降は毎 tick 持ち主の下端左右中央にバーの上端左右中央を
+    /// 合わせて配置する。現在の `size` を頭から 1m 先でのサイズとし、距離に比例して拡大する（ツールチップと同様）。
+    /// 自分自身・クローズ済みパネル・親を持つパネルは持ち主に指定不可（何もしない）。
+    /// 親と持ち主の両方に追従させると、配置と表示状態の決め方が衝突する。
+    pub fn set_nav_bar(&mut self, _vr: &mut dyn VrBackend, id: PanelId, owner: PanelId) {
+        if self
+            .panels
+            .get(id)
+            .is_none_or(|p| p.closed || p.parent.is_some())
+            || self.panels.get(owner).is_none_or(|p| p.closed)
+            || depends_on(&self.panels, owner, id)
+        {
+            return;
+        }
+        let p = &mut self.panels[id];
+        p.nav_bar_of = Some(owner);
+        p.nav_bar_size = p.size;
+        p.attached = None;
+    }
+
+    /// パネルをその姿勢に配置する（次の tick でランタイムへ送信）。アタッチ中ならアタッチ先に戻される。
+    pub fn set_pose(&mut self, id: PanelId, pose: Pose) {
+        self.panels[id].pose = pose;
+    }
+
+    /// 頭の向き（ヨーのみ）と歩行に緩やかに追従させる（`None` で解除）。アタッチより優先する。グラブ中は手に従う。
+    pub fn set_lazy_follow(&mut self, id: PanelId, follow: Option<LazyFollow>) {
+        // 出ているパネルを付いてこさせるときは、最初に頭の正面へ置き直す動きを滑らかにする。
+        if follow.is_some() {
+            self.glide_to(id, None, Motion::Move);
+        }
+        self.panels[id].lazy_follow = follow;
+    }
+
+    /// 等倍設計の姿勢 `pose` にパネルを配置する。グラブ基準（[`Self::set_grab_anchor`]）があれば基準が等倍時と
+    /// 同じ位置に来るよう配置する（[`anchored`]）。無ければ [`Self::set_pose`] と同じ。
+    pub fn place(&mut self, id: PanelId, pose: Pose) {
+        let scale = self.length_scale(id);
+        // 置き直した姿勢へ向かう動きは打ち切る（取り外してすぐ置く）。
+        self.glides.remove(&id);
+        let p = &mut self.panels[id];
+        p.pose = match p.grab_anchor {
+            // 保持している基準は UI スケールと空間の縮尺を適用した後の値。
+            Some(a) => anchored(pose, Pose::new(a.position / scale, a.orientation), scale),
+            None => pose,
+        };
+    }
+
+    /// グラブ移動を禁止する（`false` で解除）。レーザー操作はそのまま使用可能。
+    /// グラブ中にロックするとグラブを取り消す（アタッチ中ならグラブ前のオフセットに復帰。サイズもグラブ前に復帰）。
+    pub fn set_locked(&mut self, vr: &mut dyn VrBackend, id: PanelId, locked: bool) {
+        self.panels[id].locked = locked;
+        if !locked {
+            return;
+        }
+        for h in self.hands.values_mut() {
+            if h.dragging.is_some_and(|d| d.0 == id) {
+                h.dragging = None;
+                h.scaling = None;
+                let p = &mut self.panels[id];
+                (p.size, p.grab_anchor) = h.before;
+                p.surface.set_width(vr, p.displayed_size().x);
+            }
+        }
+    }
+
+    /// アタッチ状態でグラブ移動できる範囲をアタッチ先から `reach` m 以内に制限する（`None` で無制限）。
+    pub fn set_reach(&mut self, id: PanelId, reach: Option<f32>) {
+        self.panels[id].reach = reach;
+    }
+
+    /// グラブ時にパネル本体ではなく `anchor`（パネルローカルの姿勢）を手で移動して頭方向を向け、パネルはそこに追従する。
+    /// ダッシュボードのバーはドック画面がなくても画面の立ち位置を基準に移動する。`anchor` の位置は等倍設計値で
+    /// UI スケールが適用される。
+    pub fn set_grab_anchor(&mut self, id: PanelId, anchor: Option<Pose>) {
+        let scale = self.length_scale(id);
+        self.panels[id].grab_anchor = anchor.map(|a| Pose::new(a.position * scale, a.orientation));
+    }
+
+    /// グラブ基準を `anchor` に変更し、現在の基準（無ければ中心）の位置に新しい基準が来るようパネルを移動する。
+    /// レイアウト再構築で基準点が移動しても（キーボード種別変更時のホームポジション）空間上ではその点を維持する。
+    /// 向きは不変。位置は等倍設計（[`Self::set_grab_anchor`]）。親・持ち主追従中のパネルは基準のみ変更。
+    pub fn move_grab_anchor(&mut self, id: PanelId, anchor: Pose) {
+        let anchor = Pose::new(anchor.position * self.length_scale(id), anchor.orientation);
+        let p = &mut self.panels[id];
+        let fixed = p.pose * p.grab_anchor.unwrap_or(Pose::IDENTITY);
+        if p.parent.is_none() && p.nav_bar_of.is_none() {
+            p.pose = fixed * anchor.inverse();
+        }
+        p.grab_anchor = Some(anchor);
+    }
+
+    /// グラブでリサイズ可能か（ダッシュボードのバーのようにサイズ固定のものは `false`）。
+    pub fn set_resizable(&mut self, id: PanelId, resizable: bool) {
+        self.panels[id].resizable = resizable;
+    }
+
+    /// パネルの解像度（UI のピクセル数）を変更する。1m あたりのピクセル密度を維持し VR 上のサイズも同率で変更する
+    /// （ウィンドウ拡大時にコンテンツが縮小せずパネルが拡大する）。中心位置は不変。
+    pub fn set_resolution(&mut self, vr: &mut dyn VrBackend, id: PanelId, resolution: (u32, u32)) {
+        let p = &mut self.panels[id];
+        let (w, h) = (resolution.0.max(1), resolution.1.max(1));
+        if p.resolution == (w, h) || p.surface.released() {
+            return;
+        }
+        p.size = Vec2::new(
+            p.size.x * w as f32 / p.resolution.0 as f32,
+            p.size.y * h as f32 / p.resolution.1 as f32,
+        );
+        p.resolution = (w, h);
+        p.surface.set_width(vr, p.displayed_size().x);
+    }
+
+    /// パネル単位のアニメーション無効化。再生中に無効化した場合も即座に最終状態にする。
+    pub fn set_animated(&mut self, vr: &mut dyn VrBackend, id: PanelId, animated: bool) {
+        self.panels[id].animated = animated;
+        if !animated {
+            self.settle(vr, id);
+        }
+    }
+
+    /// 動いている途中のものを止め、最終状態にする。
+    pub(crate) fn settle(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
+        self.animations.remove(&id);
+        self.dims.remove(&id);
+        let p = &mut self.panels[id];
+        p.dim = p.dim_to;
+        p.opacity = if p.closed || p.hidden { 0.0 } else { 1.0 };
+        Self::present(vr, p, false);
+    }
+
+    /// `id` が表示中（初回描画到着からクローズまで）空間全体を暗転する。暗転・復帰はパネルの出入りと同じ動きで進む。
+    /// 幕はパネルより奥に描画するためパネル・レーザーは暗転しない。
+    pub fn set_veil(&mut self, id: PanelId, veil: bool) {
+        self.panels[id].veil = veil;
+    }
+
+    /// ナビゲーションバー `id` を、指していなくても消さずに出しておく（`false` で戻す。眠っていれば出し直す）。
+    pub fn set_stay_awake(&mut self, id: PanelId, on: bool) {
+        self.panels[id].stay_awake = on;
+    }
+
+    /// 子が開いているときと同じ暗さにする（`false` で戻す）。入力は止めない（止めるのは描画側）。
+    pub fn set_dimmed(&mut self, id: PanelId, dimmed: bool) {
+        self.panels[id].dimmed = dimmed;
+    }
+
+    /// レーザーを透過させる（ポイント不可、背後のパネルをポイント可能）。視界端に出す表示専用 HUD 用。
+    pub fn set_pass_through(&mut self, id: PanelId, pass: bool) {
+        self.panels[id].pass_through = pass;
+    }
+
+    /// 出入り（開く・クローズ・非表示・再表示）を不透明度のみにする（`false` で解除）。サイズを 75%〜100% に変えず
+    /// ドック画面のように後退しない。移動方向はコンテンツ（GPUI）が描画するパネル（通知トースト）に委ねる。
+    pub fn set_fade_only(&mut self, id: PanelId, fade_only: bool) {
+        self.panels[id].fade_only = fade_only;
+    }
+
+    /// `hand` のレーザーを描画するパネルにする。以降はヒット判定対象外になり毎 tick レーザーに合わせて配置される。
+    pub fn set_pointer(&mut self, vr: &mut dyn VrBackend, id: PanelId, hand: Hand, part: Pointer) {
+        self.set_animated(vr, id, false);
+        let p = &mut self.panels[id];
+        p.pointer = Some((hand, part));
+        let sort = match part {
+            Pointer::Laser => LASER_SORT,
+            Pointer::Cursor => CURSOR_SORT,
+            Pointer::Drag => DRAG_SORT,
+            Pointer::Tooltip => TOOLTIP_SORT + tooltip_step(hand),
+            Pointer::Dock | Pointer::Corner => GHOST_SORT,
+        };
+        p.surface.set_sort(vr, sort);
+        // レーザーは長さ（幅）のみ変更、太さ（高さ）は生成時のまま。
+        if part == Pointer::Laser {
+            p.surface.set_height(vr, p.size.y);
+        }
+    }
+
+    /// `id` を手 `hand` でポイント中、その手のカーソルを OS カーソル `cursor`（パネルと同縮尺、ホットスポットをヒット点に）に
+    /// 差し替える（もう片方の手は nyaw のカーソルのまま）。`None` で復帰。
+    pub fn set_os_cursor(&mut self, id: PanelId, cursor: Option<(Hand, Arc<Cursor>)>) {
+        self.panels[id].os_cursor = cursor;
+    }
+
+    /// `hand` でドラッグ中、ドラッグ表示（[`Pointer::Drag`] パネル）を幅 `width_m` で表示する。`None` で非表示。
+    pub fn set_drag(&mut self, hand: Hand, width_m: Option<f32>) {
+        self.hands.entry(hand).or_default().drag = width_m;
+    }
+
+    /// パネルをクローズする。入力を即座に停止し、最終描画をフェードアウトしてから非表示にする。
+    /// フェードアウト完了後にランタイム側のオーバーレイも破棄する（[`VrBackend::destroy_overlay`]）。
+    pub fn close(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
+        let p = &mut self.panels[id];
+        if p.closed {
+            return;
+        }
+        p.closed = true;
+        self.retreat(id);
+        // 子とナビバーは親と一緒にクローズする。
+        let kids: Vec<PanelId> = self
+            .present
+            .iter()
+            .copied()
+            .filter(|&c| {
+                let q = &self.panels[c];
+                q.parent.is_some_and(|q| q.panel == id) || q.nav_bar_of == Some(id)
+            })
+            .collect();
+        for c in kids {
+            self.close(vr, c);
+        }
+        let p = &mut self.panels[id];
+        if p.nav_bar_of.is_some() {
+            // 持ち主と一緒にフェードアウトし、持ち主が消えたら解放される（place_nav_bars）。
+        } else if p.animates() && p.surface.has_texture() && p.opacity > 0.0 {
+            self.animations.insert(
+                id,
+                (Animation::new(p.opacity, 0.0, Motion::Exit), Instant::now()),
+            );
+        } else {
+            self.animations.remove(&id);
+            p.opacity = 0.0;
+            Self::present(vr, p, false);
+        }
+        for h in self.hands.values_mut() {
+            if h.hover == Some(id) {
+                h.hover = None;
+            }
+            if h.dragging.is_some_and(|d| d.0 == id) {
+                h.dragging = None;
+            }
+        }
+    }
+
+    /// 親の上端に立てた画面（[`Parent::slot`]）が見えたまま消えるとき（閉じる・隠す）、フェードアウトしながら後ろへ下がらせる。
+    /// 入れ替わりにはまる画面と同じ所で重なってちらつかないように。
+    fn retreat(&mut self, id: PanelId) {
+        let p = &self.panels[id];
+        if !p.parent.is_some_and(|q| q.slot.is_some())
+            || !p.animates()
+            || p.fade_only
+            || p.opacity == 0.0
+        {
+            return;
+        }
+        self.glides.insert(
+            id,
+            Glide {
+                from: p.pose,
+                to: Some(p.pose * Pose::new(Vec3::NEG_Z * SLOT_RETREAT, Quat::IDENTITY)),
+                tween: Animation::new(0.0, 1.0, Motion::Exit),
+                last: Instant::now(),
+            },
+        );
+    }
+
+    /// パネルを隠す・出し直す。閉じずにフェードアウトし（ビュー・配信・音はそのまま）、出し直すとフェードインする。
+    /// 隠している間は入力・暗転の対象外。子（固定した画面・ダイアログ）も一緒に隠れ、ナビゲーションバーは持ち主を写す。
+    /// 子自身の非表示要求は親と別に保持し、親が表示されても子の要求が残っていれば隠れたままにする。
+    pub fn set_hidden(&mut self, vr: &mut dyn VrBackend, id: PanelId, hidden: bool) {
+        let Some(p) = self.panels.get_mut(id).filter(|p| !p.closed) else {
+            return;
+        };
+        p.hidden_self = hidden;
+        self.refresh_hidden(vr, id);
+    }
+
+    /// 自身と親の非表示要求から実際の表示状態を更新する。
+    pub(crate) fn refresh_hidden(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
+        let p = &self.panels[id];
+        let hidden = p.hidden_self || p.parent.is_some_and(|q| self.panels[q.panel].hidden);
+        if p.closed || p.hidden == hidden {
+            return;
+        }
+        let p = &mut self.panels[id];
+        p.hidden = hidden;
+        if hidden {
+            self.retreat(id);
+        } else {
+            // 隠すときの退き（隠した時の場所へ向かう）が残っていれば、出し直した場所から引き戻さないよう打ち切る。
+            self.glides.remove(&id);
+        }
+        let kids: Vec<PanelId> = self
+            .present
+            .iter()
+            .copied()
+            .filter(|&c| self.panels[c].parent.is_some_and(|q| q.panel == id))
+            .collect();
+        for c in kids {
+            self.refresh_hidden(vr, c);
+        }
+        let p = &mut self.panels[id];
+        let to = if hidden { 0.0 } else { 1.0 };
+        if p.animates() && p.surface.has_texture() {
+            let motion = if hidden { Motion::Exit } else { Motion::Enter };
+            self.animations
+                .insert(id, (Animation::new(p.opacity, to, motion), Instant::now()));
+        } else {
+            self.animations.remove(&id);
+            p.opacity = to;
+            Self::present(vr, p, false);
+        }
+        if hidden {
+            for h in self.hands.values_mut() {
+                if h.hover == Some(id) {
+                    h.hover = None;
+                }
+                if h.dragging.is_some_and(|d| d.0 == id) {
+                    h.dragging = None;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

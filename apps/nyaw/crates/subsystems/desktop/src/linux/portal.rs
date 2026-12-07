@@ -155,7 +155,11 @@ fn save_token(token: Option<&str>) {
 
 impl Portal {
     async fn open() -> Result<Self, Error> {
-        let screencast = Screencast::new().await?;
+        Self::open_on(Screencast::new().await?).await
+    }
+
+    /// `screencast` の接続先のポータルで、セッションを開く。
+    async fn open_on(screencast: Screencast) -> Result<Self, Error> {
         let modes = screencast
             .available_cursor_modes()
             .await
@@ -607,35 +611,4 @@ impl Inject for Notify<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pointer_positions_round_to_the_last_pixel_of_the_stream() {
-        assert_eq!(logical_pixel(0.0, 0.0, (1920, 1080)), (0.0, 0.0));
-        assert_eq!(logical_pixel(1.0, 1.0, (1920, 1080)), (1919.0, 1079.0));
-        // 小数のまま送ると KWin が切り捨てるので、整数にそろえる。
-        let (x, y) = logical_pixel(0.5, 0.5, (1920, 1080));
-        assert_eq!((x.fract(), y.fract()), (0.0, 0.0));
-        // 大きさが負・範囲の外でも、画面の外へは出ない。
-        assert_eq!(logical_pixel(2.0, -1.0, (100, -5)), (99.0, 0.0));
-    }
-
-    #[test]
-    fn buttons_are_evdev_codes() {
-        assert_eq!(evdev_button(Button::Left), 0x110);
-        assert_eq!(evdev_button(Button::Right), 0x111);
-        assert_eq!(evdev_button(Button::Middle), 0x112);
-    }
-
-    #[test]
-    fn the_portal_axes_are_positive_down_and_right() {
-        let steps = |v, h| axis_steps(v, h).map(|(_, n)| n);
-        assert_eq!(steps(1, 0), [-1, 0]);
-        assert_eq!(steps(-2, 3), [2, 3]);
-        assert!(matches!(
-            axis_steps(0, 0),
-            [(Axis::Vertical, 0), (Axis::Horizontal, 0)]
-        ));
-    }
-}
+mod tests;

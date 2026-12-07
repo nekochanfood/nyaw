@@ -16,11 +16,13 @@
     { "name": "/actions/{app}/in/shortcut", "type": "boolean" },
     { "name": "/actions/{app}/in/scroll", "type": "vector2" },
     { "name": "/actions/{app}/in/resize", "type": "vector1", "requirement": "optional" },
-    { "name": "/actions/{app}/in/skeleton_left", "type": "skeleton", "skeleton": "/skeleton/hand/left", "requirement": "optional" },
-    { "name": "/actions/{app}/in/skeleton_right", "type": "skeleton", "skeleton": "/skeleton/hand/right", "requirement": "optional" }
+    { "name": "/actions/{app}/in/blocker", "type": "boolean", "requirement": "optional" },
+    { "name": "/actions/{app}-hands/in/skeleton_left", "type": "skeleton", "skeleton": "/skeleton/hand/left", "requirement": "optional" },
+    { "name": "/actions/{app}-hands/in/skeleton_right", "type": "skeleton", "skeleton": "/skeleton/hand/right", "requirement": "optional" }
   ],
   "action_sets": [
-    { "name": "/actions/{app}", "usage": "leftright" }
+    { "name": "/actions/{app}", "usage": "leftright" },
+    { "name": "/actions/{app}-hands", "usage": "leftright" }
   ],
   "localization": [
     {
@@ -36,8 +38,10 @@
       "/actions/{app}/in/shortcut": "Shortcut (double tap)",
       "/actions/{app}/in/scroll": "Scroll",
       "/actions/{app}/in/resize": "Resize grabbed panel (unbound by default)",
-      "/actions/{app}/in/skeleton_left": "Left hand skeleton",
-      "/actions/{app}/in/skeleton_right": "Right hand skeleton"
+      "/actions/{app}/in/blocker": "Unused (input block)",
+      "/actions/{app}-hands": "Hands",
+      "/actions/{app}-hands/in/skeleton_left": "Left hand skeleton",
+      "/actions/{app}-hands/in/skeleton_right": "Right hand skeleton"
     }
   ]
 }

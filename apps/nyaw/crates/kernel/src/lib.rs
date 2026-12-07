@@ -116,6 +116,9 @@ pub enum PanelCommand {
     FocusSource,
     /// 配信中のウィンドウを OS 上で最小化する。
     MinimizeSource,
+    /// 配信中のウィンドウを閉じるようアプリに頼み、閉じたらパネルも閉じる（ナビゲーションバーの閉じるボタン）。頼めない
+    /// 配信（[`desktop::Capabilities::close`] が無い、配信していない、前に頼んでも閉じなかった）は、パネルだけを閉じる。
+    CloseSource,
     /// このパネルのスピーカーで音声を再生する（`true` でループ再生）。読み込みは別スレッドで行い、複数同時に再生できる。
     Play(audio::Sound, bool),
     /// このパネルの中の点（パネルのピクセル、左上原点）から一度だけ音声を再生する。キーボードのキーのように、押した位置から聞こえる。
@@ -695,6 +698,11 @@ impl<B: VrBackend> Kernel<B> {
         self.overlay.panel(id)
     }
 
+    /// ID が割り当てられていない場合は `None`。閉じたパネルも照会できる。
+    pub fn get_panel(&self, id: PanelId) -> Option<&Panel> {
+        (id < self.overlay.len()).then(|| self.overlay.panel(id))
+    }
+
     /// `owner` に付いている開いたナビゲーションバー。
     pub fn nav_bar(&self, owner: PanelId) -> Option<PanelId> {
         self.overlay.present_ids().iter().copied().find(|&i| {
@@ -941,6 +949,9 @@ impl<B: VrBackend> Kernel<B> {
     }
 
     pub fn apply(&mut self, panel: PanelId, cmd: PanelCommand) {
+        if self.get_panel(panel).is_none() {
+            return;
+        }
         match cmd {
             PanelCommand::Attach(device, offset) => {
                 self.overlay
@@ -1040,6 +1051,11 @@ impl<B: VrBackend> Kernel<B> {
             }
             PanelCommand::FocusSource => self.focus_desktop(panel),
             PanelCommand::MinimizeSource => self.minimize_desktop(panel),
+            PanelCommand::CloseSource => {
+                if !self.close_desktop(panel) {
+                    self.apply(panel, PanelCommand::Close);
+                }
+            }
             PanelCommand::Play(sound, looping) => self.play_audio(panel, sound, looping),
             PanelCommand::PlayAt {
                 sound,
@@ -1263,6 +1279,21 @@ mod tests {
         assert!(!k.status(p).locked);
         k.apply(p, PanelCommand::Lock(true));
         assert!(k.status(p).locked);
+    }
+
+    #[test]
+    fn invalid_panel_and_parent_ids_do_not_change_existing_panels() {
+        let (mut k, p) = kernel();
+        k.apply(usize::MAX, PanelCommand::Lock(true));
+        k.apply(
+            p,
+            PanelCommand::Parent(Some(Parent {
+                panel: usize::MAX,
+                ..Default::default()
+            })),
+        );
+        assert!(k.panel(p).parent.is_none());
+        assert!(!k.panel(p).locked);
     }
 
     #[test]

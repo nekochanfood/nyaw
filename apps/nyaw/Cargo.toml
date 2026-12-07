@@ -1,12 +1,31 @@
 [workspace]
 members = [
-    "crates/*",
+    "crates/design",
+    "crates/guide",
+    "crates/i18n",
+    "crates/identity",
+    "crates/kernel",
+    "crates/kernel/overlay",
+    "crates/panels",
+    "crates/preferences",
+    "crates/profiler",
+    "crates/requests",
+    "crates/starter",
+    "crates/ui",
+    "crates/updater",
+    "crates/subsystems",
+    "crates/foundation/*",
+    "crates/screens/*",
+    "crates/dev/*",
     "crates/subsystems/os",
     "crates/subsystems/vr",
+    "crates/subsystems/vr/openxr_scene",
+    "crates/subsystems/vr/monado",
     "crates/subsystems/input",
     "crates/subsystems/rendering",
     "crates/subsystems/keyboard",
     "crates/subsystems/desktop",
+    "crates/subsystems/desktop/compositor",
     "crates/subsystems/audio",
     "crates/subsystems/media",
     "crates/subsystems/notifications",
@@ -29,16 +48,17 @@ gpui = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c01
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
 gpui_windows = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
 gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
-animation = { path = "crates/animation" }
-metrics = { path = "crates/metrics" }
-pixels = { path = "crates/pixels" }
+animation = { path = "crates/foundation/animation" }
+metrics = { path = "crates/foundation/metrics" }
+pixels = { path = "crates/foundation/pixels" }
 requests = { path = "crates/requests" }
-lottie = { path = "crates/lottie" }
-logger = { path = "crates/logger" }
+lottie = { path = "crates/foundation/lottie" }
+logger = { path = "crates/foundation/logger" }
 os = { path = "crates/subsystems/os" }
 rendering = { path = "crates/subsystems/rendering" }
 keyboard = { path = "crates/subsystems/keyboard" }
 desktop = { path = "crates/subsystems/desktop" }
+compositor = { path = "crates/subsystems/desktop/compositor" }
 audio = { path = "crates/subsystems/audio" }
 media = { path = "crates/subsystems/media" }
 notifications = { path = "crates/subsystems/notifications" }
@@ -46,22 +66,24 @@ update = { path = "crates/subsystems/update" }
 kernel = { path = "crates/kernel", default-features = false }
 subsystems = { path = "crates/subsystems", default-features = false }
 vr = { path = "crates/subsystems/vr", default-features = false }
+openxr_scene = { path = "crates/subsystems/vr/openxr_scene" }
+monado = { path = "crates/subsystems/vr/monado" }
 input = { path = "crates/subsystems/input" }
-overlay = { path = "crates/overlay" }
+overlay = { path = "crates/kernel/overlay" }
 panels = { path = "crates/panels" }
 ui = { path = "crates/ui" }
 design = { path = "crates/design" }
 i18n = { path = "crates/i18n" }
-languages = { path = "crates/languages" }
+languages = { path = "crates/foundation/languages" }
 profiler = { path = "crates/profiler" }
-testing = { path = "crates/testing" }
-settings = { path = "crates/settings" }
-wrist = { path = "crates/wrist" }
-testkit = { path = "crates/testkit" }
-toast = { path = "crates/toast" }
-setup = { path = "crates/setup" }
-dashboard = { path = "crates/dashboard" }
-beam = { path = "crates/beam" }
+testing = { path = "crates/screens/testing" }
+settings = { path = "crates/screens/settings" }
+wrist = { path = "crates/screens/wrist" }
+testkit = { path = "crates/dev/testkit" }
+toast = { path = "crates/screens/toast" }
+setup = { path = "crates/screens/setup" }
+dashboard = { path = "crates/screens/dashboard" }
+beam = { path = "crates/screens/beam" }
 updater = { path = "crates/updater" }
 preferences = { path = "crates/preferences" }
 identity = { path = "crates/identity" }
@@ -102,6 +124,10 @@ opt-level = 2
 
 # デスクトップ配信は毎フレーム全画素を CPU で並べ替えるため、デバッグビルドでも最適化する
 [profile.dev.package.desktop]
+opt-level = 2
+
+# nyaw の中のコンポジタはアプリの画像を CPU で重ねるため、デバッグビルドでも最適化する
+[profile.dev.package.compositor]
 opt-level = 2
 
 # プロファイラは計測を担うため、自身の描画が計測結果に影響しないよう最適化する

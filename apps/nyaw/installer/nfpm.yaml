@@ -41,8 +41,12 @@ contents:
   - src: ./steamaudio-THIRDPARTY.md
     dst: /usr/share/doc/nyaw/steamaudio-THIRDPARTY.md
 
-# 直接リンクするライブラリ（PipeWire、libxkbcommon、ALSA）と、実行時に読み込むライブラリ（Vulkan のローダーと、
-# エミュレーターのウィンドウが使う X11 と Wayland のライブラリ）。GPU ドライバは含めない
+# nyaw から X11 専用のアプリを起動するときに使う（無くても nyaw は動き、Wayland のアプリは起動できる）
+suggests:
+  - xwayland-satellite
+
+# 直接リンクするライブラリ（PipeWire、libxkbcommon、ALSA）と、実行時に読み込むライブラリ（Vulkan のローダー、
+# nyaw の中のコンポジタが使う EGL、エミュレーターのウィンドウが使う X11 と Wayland のライブラリ）。GPU ドライバは含めない
 overrides:
   deb:
     depends:
@@ -52,6 +56,7 @@ overrides:
       - libpipewire-0.3-0t64 | libpipewire-0.3-0
       - libxkbcommon0
       - libvulkan1
+      - libegl1
       - libx11-6
       - libxcursor1
       - libwayland-client0
@@ -65,6 +70,7 @@ overrides:
       - libpipewire-0.3.so.0()(64bit)
       - libxkbcommon.so.0()(64bit)
       - libvulkan.so.1()(64bit)
+      - libEGL.so.1()(64bit)
       - libX11.so.6()(64bit)
       - libXcursor.so.1()(64bit)
       - libwayland-client.so.0()(64bit)
@@ -77,6 +83,7 @@ overrides:
       - libpipewire
       - libxkbcommon
       - vulkan-icd-loader
+      - libglvnd
       - libx11
       - libxcursor
       - wayland

@@ -107,7 +107,7 @@ html:not(.motion) [data-loading-bubbles] {
   }
 }
 /*
-  機能ページのパネルに映す丸（features/DashboardStage.tsx）。ランディングページを出ると丸のイントロは戻る（data-bubbles-in が
+  About ページのパネルに映す丸（about/DashboardStage.tsx）。ランディングページを出ると丸のイントロは戻る（data-bubbles-in が
   外れる）が、パネルの丸はイントロを済ませた並びのまま置く。上のイントロの指定と同じ詳細度で、後に書いて勝たせる
 */
 .motion .bubbles-settled .bubble {

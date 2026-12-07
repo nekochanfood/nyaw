@@ -107,6 +107,8 @@ struct GammaParams {
 #[repr(C)]
 struct PathSprite {
     bounds: Bounds<ScaledPixels>,
+    /// NYAW: 1 for paths; a group's opacity when its image is blended.
+    opacity: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -116,6 +118,28 @@ struct PathRasterizationVertex {
     st_position: Point<f32>,
     color: Background,
     bounds: Bounds<ScaledPixels>,
+}
+
+/// A render pass that draws into `view`.
+fn begin_pass<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("main_pass"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load,
+                store: wgpu::StoreOp::Store,
+            },
+            depth_slice: None,
+        })],
+        depth_stencil_attachment: None,
+        ..Default::default()
+    })
 }
 
 pub struct WgpuSurfaceConfig {
@@ -203,6 +227,8 @@ struct WgpuResources {
     path_intermediate_view: Option<wgpu::TextureView>,
     path_msaa_texture: Option<wgpu::Texture>,
     path_msaa_view: Option<wgpu::TextureView>,
+    /// NYAW: one transparent target per level of nested groups (the size of the path textures).
+    group_targets: Vec<(wgpu::Texture, wgpu::TextureView)>,
 }
 
 struct CachedTextureBindGroup {
@@ -216,6 +242,7 @@ impl WgpuResources {
         self.path_intermediate_view = None;
         self.path_msaa_texture = None;
         self.path_msaa_view = None;
+        self.group_targets.clear();
     }
 }
 
@@ -1408,6 +1435,7 @@ impl WgpuRendererCore {
                 path_intermediate_view: None,
                 path_msaa_texture: None,
                 path_msaa_view: None,
+                group_targets: Vec::new(),
             },
             atlas,
             path_globals_offset,
@@ -1455,6 +1483,7 @@ impl WgpuRendererCore {
             Self::create_path_intermediate(&resources.device, format, width, height);
         resources.path_intermediate_texture = Some(texture);
         resources.path_intermediate_view = Some(view);
+        resources.group_targets.clear();
 
         let (path_msaa_texture, path_msaa_view) = Self::create_msaa_if_needed(
             &resources.device,
@@ -1537,8 +1566,42 @@ impl WgpuRendererCore {
         clear_color: wgpu::Color,
     ) -> Result<wgpu::SubmissionIndex> {
         let mut instance_offset = 0;
+        self.prepare_texture_bind_groups(scene);
+
+        let mut encoder =
+            self.resources()
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("main_encoder"),
+                });
+        self.encode_scene(
+            &mut encoder,
+            scene,
+            frame_view,
+            wgpu::LoadOp::Clear(clear_color),
+            0,
+            &mut instance_offset,
+        )?;
+
+        let submission = self
+            .resources()
+            .queue
+            .submit(std::iter::once(encoder.finish()));
+        Ok(submission)
+    }
+
+    /// NYAW: encodes `scene` into `target_view`, drawing each group into the target one level down first.
+    fn encode_scene(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        target_view: &wgpu::TextureView,
+        load: wgpu::LoadOp<wgpu::Color>,
+        depth: usize,
+        instance_offset: &mut u64,
+    ) -> Result<()> {
         let instance_bindings = self
-            .write_instances(scene, &mut instance_offset)
+            .write_instances(scene, instance_offset)
             .with_context(|| {
                 format!(
                     "scene too large: {} paths, {} shadows, {} quads, {} underlines, {} monochrome sprites, {} subpixel sprites, {} polychrome sprites",
@@ -1551,131 +1614,117 @@ impl WgpuRendererCore {
                     scene.polychrome_sprites.len(),
                 )
             })?;
-        self.prepare_texture_bind_groups(scene);
 
-        let mut encoder =
-            self.resources()
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("main_encoder"),
-                });
+        let mut pass = begin_pass(encoder, target_view, load);
+        for batch in scene.batches() {
+            match batch {
+                PrimitiveBatch::Quads(range) => self.draw_instances(
+                    &instance_bindings.quads,
+                    &self.resources().pipelines.quads,
+                    instance_range(range),
+                    &mut pass,
+                ),
+                PrimitiveBatch::Shadows(range) => self.draw_instances(
+                    &instance_bindings.shadows,
+                    &self.resources().pipelines.shadows,
+                    instance_range(range),
+                    &mut pass,
+                ),
+                PrimitiveBatch::Paths(range) => {
+                    let paths = &scene.paths[range];
+                    if paths.is_empty() {
+                        continue;
+                    }
 
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("main_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: frame_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear_color),
-                        store: wgpu::StoreOp::Store,
-                    },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: None,
-                ..Default::default()
-            });
+                    drop(pass);
+                    let rasterized =
+                        self.draw_paths_to_intermediate(encoder, paths, instance_offset)?;
 
-            for batch in scene.batches() {
-                match batch {
-                    PrimitiveBatch::Quads(range) => self.draw_instances(
-                        &instance_bindings.quads,
-                        &self.resources().pipelines.quads,
+                    pass = begin_pass(encoder, target_view, wgpu::LoadOp::Load);
+
+                    if rasterized {
+                        self.draw_paths_from_intermediate(paths, instance_offset, &mut pass)?;
+                    }
+                }
+                PrimitiveBatch::Underlines(range) => self.draw_instances(
+                    &instance_bindings.underlines,
+                    &self.resources().pipelines.underlines,
+                    instance_range(range),
+                    &mut pass,
+                ),
+                PrimitiveBatch::MonochromeSprites { texture_id, range } => {
+                    self.draw_sprites(
+                        &instance_bindings.monochrome_sprites,
+                        texture_id,
+                        &self.resources().pipelines.mono_sprites,
                         instance_range(range),
                         &mut pass,
-                    ),
-                    PrimitiveBatch::Shadows(range) => self.draw_instances(
-                        &instance_bindings.shadows,
-                        &self.resources().pipelines.shadows,
+                    )?;
+                }
+                PrimitiveBatch::SubpixelSprites { texture_id, range } => {
+                    let resources = self.resources();
+                    self.draw_sprites(
+                        &instance_bindings.subpixel_sprites,
+                        texture_id,
+                        resources
+                            .pipelines
+                            .subpixel_sprites
+                            .as_ref()
+                            .unwrap_or(&resources.pipelines.mono_sprites),
                         instance_range(range),
                         &mut pass,
-                    ),
-                    PrimitiveBatch::Paths(range) => {
-                        let paths = &scene.paths[range];
-                        if paths.is_empty() {
-                            continue;
-                        }
-
-                        drop(pass);
-                        let rasterized = self.draw_paths_to_intermediate(
-                            &mut encoder,
-                            paths,
-                            &mut instance_offset,
-                        )?;
-
-                        pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                            label: Some("main_pass_continued"),
-                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                                view: frame_view,
-                                resolve_target: None,
-                                ops: wgpu::Operations {
-                                    load: wgpu::LoadOp::Load,
-                                    store: wgpu::StoreOp::Store,
-                                },
-                                depth_slice: None,
-                            })],
-                            depth_stencil_attachment: None,
-                            ..Default::default()
-                        });
-
-                        if rasterized {
-                            self.draw_paths_from_intermediate(
-                                paths,
-                                &mut instance_offset,
-                                &mut pass,
-                            )?;
-                        }
-                    }
-                    PrimitiveBatch::Underlines(range) => self.draw_instances(
-                        &instance_bindings.underlines,
-                        &self.resources().pipelines.underlines,
+                    )?;
+                }
+                PrimitiveBatch::PolychromeSprites { texture_id, range } => {
+                    self.draw_sprites(
+                        &instance_bindings.polychrome_sprites,
+                        texture_id,
+                        &self.resources().pipelines.poly_sprites,
                         instance_range(range),
                         &mut pass,
-                    ),
-                    PrimitiveBatch::MonochromeSprites { texture_id, range } => {
-                        self.draw_sprites(
-                            &instance_bindings.monochrome_sprites,
-                            texture_id,
-                            &self.resources().pipelines.mono_sprites,
-                            instance_range(range),
-                            &mut pass,
-                        )?;
-                    }
-                    PrimitiveBatch::SubpixelSprites { texture_id, range } => {
-                        let resources = self.resources();
-                        self.draw_sprites(
-                            &instance_bindings.subpixel_sprites,
-                            texture_id,
-                            resources
-                                .pipelines
-                                .subpixel_sprites
-                                .as_ref()
-                                .unwrap_or(&resources.pipelines.mono_sprites),
-                            instance_range(range),
-                            &mut pass,
-                        )?;
-                    }
-                    PrimitiveBatch::PolychromeSprites { texture_id, range } => {
-                        self.draw_sprites(
-                            &instance_bindings.polychrome_sprites,
-                            texture_id,
-                            &self.resources().pipelines.poly_sprites,
-                            instance_range(range),
-                            &mut pass,
-                        )?;
-                    }
-                    // Surfaces are macOS-only for video playback and are not
-                    // implemented by the WGPU renderer.
-                    PrimitiveBatch::Surfaces(_surfaces) => {}
+                    )?;
+                }
+                // Surfaces are macOS-only for video playback and are not
+                // implemented by the WGPU renderer.
+                PrimitiveBatch::Surfaces(_surfaces) => {}
+                PrimitiveBatch::Group(index) => {
+                    let group = &scene.groups[index];
+                    drop(pass);
+                    let image = self.group_target(depth)?;
+                    self.encode_scene(
+                        encoder,
+                        &group.scene,
+                        &image,
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        depth + 1,
+                        instance_offset,
+                    )?;
+                    pass = begin_pass(encoder, target_view, wgpu::LoadOp::Load);
+                    let sprite = PathSprite {
+                        bounds: group.bounds,
+                        opacity: group.opacity,
+                    };
+                    self.draw_images(&image, &[sprite], instance_offset, &mut pass)?;
                 }
             }
         }
+        Ok(())
+    }
 
-        let submission = self
-            .resources()
-            .queue
-            .submit(std::iter::once(encoder.finish()));
-        Ok(submission)
+    /// NYAW: the transparent target of group depth `depth`, as large as the frame.
+    fn group_target(&mut self, depth: usize) -> Result<wgpu::TextureView> {
+        let format = self.target_format;
+        let resources = &mut self.resources;
+        if resources.group_targets.len() == depth {
+            let frame = resources
+                .path_intermediate_texture
+                .as_ref()
+                .context("no intermediate texture")?;
+            let (width, height) = (frame.width(), frame.height());
+            let target = Self::create_path_intermediate(&resources.device, format, width, height);
+            resources.group_targets.push(target);
+        }
+        Ok(resources.group_targets[depth].1.clone())
     }
 
     fn write_instances(
@@ -1743,15 +1792,20 @@ impl WgpuRendererCore {
 
     fn prepare_texture_bind_groups(&mut self, scene: &Scene) {
         let mut texture_ids = SmallVec::<[AtlasTextureId; 8]>::new();
-        for batch in scene.batches() {
-            let texture_id = match batch {
-                PrimitiveBatch::MonochromeSprites { texture_id, .. }
-                | PrimitiveBatch::SubpixelSprites { texture_id, .. }
-                | PrimitiveBatch::PolychromeSprites { texture_id, .. } => texture_id,
-                _ => continue,
-            };
-            if !texture_ids.contains(&texture_id) {
-                texture_ids.push(texture_id);
+        // NYAW: the sprites of groups use the atlas too.
+        let mut scenes = vec![scene];
+        while let Some(scene) = scenes.pop() {
+            scenes.extend(scene.groups.iter().map(|group| &*group.scene));
+            for batch in scene.batches() {
+                let texture_id = match batch {
+                    PrimitiveBatch::MonochromeSprites { texture_id, .. }
+                    | PrimitiveBatch::SubpixelSprites { texture_id, .. }
+                    | PrimitiveBatch::PolychromeSprites { texture_id, .. } => texture_id,
+                    _ => continue,
+                };
+                if !texture_ids.contains(&texture_id) {
+                    texture_ids.push(texture_id);
+                }
             }
         }
 
@@ -1857,6 +1911,7 @@ impl WgpuRendererCore {
                 .iter()
                 .map(|p| PathSprite {
                     bounds: p.clipped_bounds(),
+                    opacity: 1.0,
                 })
                 .collect()
         } else {
@@ -1864,18 +1919,29 @@ impl WgpuRendererCore {
             for path in paths.iter().skip(1) {
                 bounds = bounds.union(&path.clipped_bounds());
             }
-            vec![PathSprite { bounds }]
+            vec![PathSprite {
+                bounds,
+                opacity: 1.0,
+            }]
         };
 
         let Some(path_intermediate_view) = self.resources().path_intermediate_view.clone() else {
             return Ok(());
         };
+        self.draw_images(&path_intermediate_view, &sprites, instance_offset, pass)
+    }
+
+    /// Blends the premultiplied, frame-sized `image` over the target where `sprites` are.
+    fn draw_images(
+        &mut self,
+        image: &wgpu::TextureView,
+        sprites: &[PathSprite],
+        instance_offset: &mut u64,
+        pass: &mut wgpu::RenderPass<'_>,
+    ) -> Result<()> {
         let instances =
-            self.write_instance_binding("path_sprites_bind_group", instance_offset, &sprites)?;
-        let texture = self.create_texture_bind_group(
-            "path_intermediate_texture_bind_group",
-            &path_intermediate_view,
-        );
+            self.write_instance_binding("path_sprites_bind_group", instance_offset, sprites)?;
+        let texture = self.create_texture_bind_group("path_intermediate_texture_bind_group", image);
         let resources = self.resources();
         pass.set_pipeline(&resources.pipelines.paths);
         pass.set_bind_group(0, &resources.globals_bind_group, &[]);
@@ -3439,6 +3505,30 @@ mod tests {
         assert_pixel(&image, 20, 20, BLUE);
         assert_pixel(&image, 5, 5, CLEAR);
         assert_pixel(&image, 35, 35, CLEAR);
+        Ok(())
+    }
+
+    /// A group keeps what covers what inside it, and is blended once with its opacity.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn group_is_blended_as_one_image() -> anyhow::Result<()> {
+        let mut renderer = WgpuHeadlessRenderer::new_transparent()?;
+        let mut scene = Scene::default();
+        scene.push_group(0.5);
+        scene.insert_primitive(solid_quad(0.0, 0.0, 8.0, 8.0, gpui::red()));
+        scene.push_group(0.5);
+        scene.insert_primitive(solid_quad(8.0, 0.0, 8.0, 8.0, gpui::red()));
+        scene.pop_group();
+        scene.insert_primitive(solid_quad(0.0, 0.0, 4.0, 8.0, gpui::blue()));
+        scene.pop_group();
+        scene.finish();
+        let image = renderer.render_scene_to_image(&scene, device_size(24, 8))?;
+        // The red under the blue does not show through.
+        assert_pixel(&image, 2, 4, [0, 0, 128, 128]);
+        assert_pixel(&image, 6, 4, [128, 0, 0, 128]);
+        // Nested opacities multiply.
+        assert_pixel(&image, 12, 4, [64, 0, 0, 64]);
+        assert_pixel(&image, 20, 4, CLEAR);
         Ok(())
     }
 

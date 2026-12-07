@@ -13,6 +13,7 @@ mod dock_magnet;
 mod emoji;
 mod font_weights;
 mod gpu_capture;
+mod group_opacity;
 mod guide;
 mod intro_logo;
 mod keyboard;
@@ -31,7 +32,15 @@ mod superellipse;
 mod test_panels;
 mod tutorial;
 
-use std::process::{Command, ExitCode, Termination};
+use std::{
+    io::Write as _,
+    process::{Command, ExitCode, Termination},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Instant,
+};
 
 const CASE: &str = "NYAW_GPU_CASE";
 
@@ -49,6 +58,7 @@ const CASES: &[Case] = &[
     ("emoji", || report(emoji::main)),
     ("font_weights", || report(font_weights::main)),
     ("gpu_capture", || report(gpu_capture::main)),
+    ("group_opacity", || report(group_opacity::main)),
     ("guide", || report(guide::main)),
     ("intro_logo", || report(intro_logo::main)),
     ("keyboard", || report(keyboard::main)),
@@ -68,6 +78,20 @@ const CASES: &[Case] = &[
     ("tutorial", || report(tutorial::main)),
 ];
 
+/// 描画した画像を調べるだけのケース。他のケースと同時に実行できる。ここにないケースは、決まった時間を待って
+/// 結果を確かめるなど、負荷で失敗し得るため、1 つずつ実行する。
+const PARALLEL: &[&str] = &[
+    "a11y",
+    "emoji",
+    "font_weights",
+    "gpu_capture",
+    "look",
+    "rotation",
+    "round_clip",
+    "stroke_caps",
+    "superellipse",
+];
+
 fn main() -> ExitCode {
     if let Ok(name) = std::env::var(CASE) {
         let (_, run) = CASES
@@ -83,20 +107,54 @@ fn main() -> ExitCode {
         .filter(|a| !a.starts_with('-'))
         .collect();
     let exe = std::env::current_exe().expect("cannot find the test binary");
-    let mut failed = Vec::new();
-    for (name, _) in CASES
+    let cases: Vec<&str> = CASES
         .iter()
-        .filter(|(n, _)| filters.is_empty() || filters.iter().any(|f| n.contains(f.as_str())))
-    {
-        let status = Command::new(&exe)
-            .args(std::env::args_os().skip(1))
-            .env(CASE, name)
-            .status()
-            .expect("cannot start the test case");
-        if !status.success() {
-            failed.push(*name);
-        }
-    }
+        .map(|(name, _)| *name)
+        .filter(|name| filters.is_empty() || filters.iter().any(|f| name.contains(f.as_str())))
+        .collect();
+    // [`PARALLEL`] のケースを同時に実行する数。既定は 1（直列で、出力はそのまま流す）。2 以上では、出力をケースごとにまとめて終了時に出す
+    let jobs = std::env::var("NYAW_GPU_JOBS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1)
+        .max(1);
+    let failed = Mutex::new(Vec::new());
+    let run = |cases: &[&str], jobs: usize| {
+        let next = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..jobs {
+                scope.spawn(|| {
+                    while let Some(name) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let mut command = Command::new(&exe);
+                        command.args(std::env::args_os().skip(1)).env(CASE, name);
+                        let start = Instant::now();
+                        let (status, output) = if jobs == 1 {
+                            (command.status().expect("cannot start the test case"), None)
+                        } else {
+                            let output = command.output().expect("cannot start the test case");
+                            (output.status, Some(output))
+                        };
+                        // 出力が他のケースと混ざらないように、標準出力のロックを取ったまま書き出す
+                        let mut stdout = std::io::stdout().lock();
+                        if let Some(output) = output {
+                            let _ = stdout.write_all(&output.stdout);
+                            let _ = stdout.write_all(&output.stderr);
+                        }
+                        let seconds = start.elapsed().as_secs_f32();
+                        let _ = writeln!(stdout, "gpu: {name} {status} in {seconds:.1}s");
+                        if !status.success() {
+                            failed.lock().expect("not poisoned").push(name.to_string());
+                        }
+                    }
+                });
+            }
+        });
+    };
+    let (parallel, serial): (Vec<&str>, Vec<&str>) =
+        cases.into_iter().partition(|name| PARALLEL.contains(name));
+    run(&parallel, jobs);
+    run(&serial, 1);
+    let failed = failed.into_inner().expect("not poisoned");
     if failed.is_empty() {
         ExitCode::SUCCESS
     } else {

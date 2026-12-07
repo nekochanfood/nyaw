@@ -4,7 +4,7 @@
 
 ディスプレイ画面および個別アプリケーションウィンドウの列挙、キャプチャ画像の取得、および OS に対する直接的なタッチ入力の注入を担当する。また、インストール済みアプリの一覧、アプリ ID からの名前・実行ファイル名・アイコンの解決、およびアプリの起動を担当する。Linux では OS キーボード（仮想キーボードから OS の入力先への送信）も担う。
 
-Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer API を使用する。Linux 環境の方式は「Linux の配信と操作」の節で述べる。Linux で扱うのはディスプレイ（画面）だけであり、個別のウィンドウとアプリの一覧・起動は Windows でのみ実装している。アプリ ID から情報を引く `installed_app` は、Linux でも実装している。
+Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer API を使用する。Linux 環境の方式は「Linux の配信と操作」の節で述べる。Linux で扱うウィンドウは、nyaw の中の Wayland コンポジタで起動したアプリのものだけであり（「Linux の nyaw の中のコンポジタ」の節）、デスクトップのアプリの個別のウィンドウは扱わない。アプリの一覧と起動、アプリ ID から情報を引く `installed_app` は、Linux でも実装している。
 
 ## ウィンドウとアプリケーション情報の突合
 
@@ -21,7 +21,9 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 - `InstalledApps::refresh`: スタートメニューのアプリをすべて列挙する（アイコンを読み込むため数秒かかる）。
 - `installed_app(id)` / `app_icon(id)`: 1 つのアプリの情報、またはアイコンだけを引く。
 - Linux の `installed_app`（`src/linux/apps.rs`）: `.desktop` ファイルを `os::data_search_dirs` の優先順に探す。`<id>.desktop` が無ければ、ファイル名、`StartupWMClass`、名前の順に、大文字と小文字を区別せずに照合する。メディアプレイヤーが申告する名前は、ファイル名と一致するとは限らないためである（`spotify-launcher` で導入した Spotify のファイル名は `spotify-launcher.desktop` である）。ID は他のプロセスが申告する値であるため、`/` を含むものは受け付けない。アイコンは、`Icon` が絶対パスならそのファイルを、名前なら hicolor テーマと pixmaps の PNG を読む。利用者が選んだアイコンテーマと SVG は読まない。`exe` は設定しない。
+- `apps_running_outside(apps)`: 渡したアプリのうち、nyaw の外（デスクトップ）ですでに動いているものの ID。Linux では、ブラウザーや Kate のようにすでに動いているプロセスに新しいウィンドウを開かせるアプリは、nyaw から起動してもデスクトップ側に開く。`/proc` のプロセスのうち、表示サーバーにつながっていて（`WAYLAND_DISPLAY` か `DISPLAY` がある）、nyaw の中のコンポジタのものでないものを数え、`Exec` の最初の語（`env` などの前置きは除く）、`StartupWMClass`、ID の最後の語の名前と照合する。他の OS では空。
 - `launch(id)`: アプリを起動する。シェルの API は STA を前提とするものがあるため、Windows では STA の専用スレッドで `ShellExecuteExW` を呼ぶ。呼び出し元のスレッド（通知のワーカーは MTA）の COM の初期化状態には依存しない。失敗は呼び出し側に返し、OS のエラーダイアログは出さない（VR から見えないため）。
+- Linux の一覧と起動（`src/linux/apps.rs`）: 一覧には、メニューに表示し（`NoDisplay`・`Hidden` でない）、端末の中で動かない（`Terminal=true` でない）アプリケーションの `.desktop` を載せる。`exe` には `StartupWMClass`（無ければファイル名）を入れ、ウィンドウの app_id（`Source::app`）と照合する。起動は `Exec` を引数に分け（引用符を外し、`%f` などのフィールドコードは何も渡さない）、nyaw の中のコンポジタへ接続させる環境変数（表示先、ツールキットの選択、IME。コンポジタが決める `Handle::configure_app`）を付けて実行する。
 
 ## 画面・ウィンドウのキャプチャと配信
 
@@ -64,8 +66,20 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
   - wlroots: 文字ごとに 1 キーを割り当てた配列に差し替えて送り、送り終えたらコンポジタの配列に戻す。仮想キーボードは修飾キーを押しても修飾子が変わらないため、修飾子も送る。
   - portal: KWin の NotifyKeyboardKeysym は Shift などの段を付けずにキーを押す。そのため、コンポジタの配列（wl_keyboard.keymap を xkbcommon で解釈したもの）から文字のキーと段を引き、キーコードで送る。libei には keysym を送る手段が無いため、配列にない文字は入力せず、ログに警告を残す。Notify* で送るポータルでは keysym で送るが、コンポジタが配列から見つけられない文字は入力されない。
 
-- **OS キーボードの配列**: カーネルは、仮想キーボードの配列が OS の配列と同じ場合にキーコードを送り、異なる場合は文字列を送る。そのため、報告する配列はキーコードを解釈する側の配列にする。Wayland では、コンポジタの配列（wl_keyboard.keymap）の最初の配列の表示名を、`keyboard` の配列データベースで名前とバリアントに対応付ける。対応する配列が無い場合と X11 では、`os::keyboard::detect_layout` を使う。配列の検出は一度だけ行うため、起動後に配列の設定を変えた場合は nyaw を再起動する。
+- **OS キーボードの配列**: カーネルは、仮想キーボードの配列が OS の配列と同じ場合にキーコードを送り、異なる場合は文字列を送る。そのため、報告する配列はキーコードを解釈する側の配列にする。Wayland では、コンポジタの配列（wl_keyboard.keymap）の最初の配列の表示名を、`keyboard` の配列データベースで名前とバリアントに対応付ける。対応する配列が無い場合と X11 では、`os::keyboard::detect_layout` を使う。配列の検出は一度だけ行うため、起動後に配列の設定を変えた場合は nyaw を再起動する。配列の名前の検出と portal の文字列の送信では、席がキーボードを持つ（wl_seat.capabilities）ときだけ wl_keyboard を作って配列を読む（wlroots の仮想キーボードは配列が要り、wlroots はキーボードの無い席でも配列を送るので、いつも読む）。キーボードの無い席で wl_keyboard を作ると、GNOME 51 の mutter は配列を送ろうとして落ちる（入力装置の無いヘッドレスの GNOME で確かめた）。
 - **OS キーボードの接続の失敗**: X11 と wlroots 系では、5 秒以上の間隔を空けて接続し直す。portal では、確認画面を繰り返し表示しないよう、セッションを開くのは最初の 1 回だけにする。失敗した後は、画面の配信が開いたセッションがキーボードを許可されていれば、そのセッションを使う。
+
+## Linux の nyaw の中のコンポジタ
+
+Linux で起動したアプリが接続する Wayland コンポジタは、`desktop` の内部部品として `compositor/` のクレートに分けてある（仕様は [`compositor/AGENT.md`](compositor/AGENT.md)）。`desktop` はコンポジタの型を自分の型に変換し（`src/linux/embedded.rs`）、取得元の一覧、配信のセッション、アプリの起動、OS キーボードの入力先から使う。アプリの一覧とアイコン、左右の手の接点をマウス 1 台の操作にまとめる規則、配信の方式の選択は `desktop` が持ち、コンポジタには持たせない。
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3a9854fa451d25c78b718a5e76ea3cb82e5d4192e178bc7208eac87af7c4bd65 -->
+
+nyaw が終了すると、コンポジタのアプリは表示先を失う。そのため `panels::run_shell` は、イベントループを抜けた後に `shutdown_embedded_apps` を呼ぶ。終了ダイアログ、アップデートの再起動、ランタイムの終了要求、終了のシグナルは、すべてこの経路を通る。シグナルの受け取りは `run_shell` が始めるときに登録し、同じシグナルをもう一度受けた場合は既定の動作（終了）になる。無視されているシグナル（nohup の SIGHUP など）は変えない。利用者に確認してから終了させる流れは終了ダイアログが持つ（[`../../ui/AGENT.md`](../../ui/AGENT.md)）。 プロセスへシグナルを送るときは、識別済みの pidfd を使う。接続相手の pidfd を取得できない環境（Linux 6.5 より前など）では、起動時に記録したプロセスグループから確認できたアプリだけをシグナルの対象にする。
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## 主な公開 API
 
@@ -75,17 +89,32 @@ Stream;                  // 個別キャプチャセッションの制御
 Stream::start_with(..);  // ランタイムが取り込める形式を渡して開始する（Linux）
 Stream::reject_external(); // 貸し出した画像を取り込めなかったことを伝え、RGBA に切り替える
 Stream::pointer();       // OS のポインタの位置（表示サーバーが知らせる場合）
+Stream::close();         // 映しているウィンドウを閉じるようアプリに頼む（Capabilities::close）
+Stream::resize(w, h);    // 映しているウィンドウの大きさを変える（Capabilities::resize）
+Stream::size_limits();   // 映しているウィンドウの大きさの範囲（アプリの申告。分かる場合だけ）
 Status::Permission;      // OS の確認画面で許可を待っている
 Frame / Pixels;          // 取得した画像（RGBA か、ランタイムへ直接渡す表示サーバーの画像）
 Source;                  // キャプチャ元情報（名前、アプリアイコン、製品名等）
 Cursor;                  // OS カーソル画像とホットスポット情報
 Popup;                   // 取得元の手前に出ているメニュー（位置・大きさ・画像）
-capabilities();          // ホバーや最小化対応などのバックエンド能力問い合わせ
+capabilities();          // ホバー、最小化、閉じる、大きさの変更、後継のウィンドウの追跡など、バックエンドの能力の問い合わせ
 InstalledApps;           // インストール済みアプリの一覧の取得（別スレッド）
 installed_app(id);       // アプリ ID からのアプリ情報の取得
 app_icon(id);            // アプリ ID からのアイコンの取得
 launch(id);              // アプリの起動
+apps_running_outside(apps); // nyaw の外（デスクトップ）ですでに動いているアプリ（Linux のみ）
 os_keyboard();           // OS キーボードの監視役（Linux は表示サーバー経由で送信する）
+embedded_display();      // nyaw の中のコンポジタのソケットの名前（Linux のみ。始まっていなければ始める）
+embedded_input_method(); // nyaw の中のコンポジタに IME をつなぐ接続（Linux のみ）
+embedded_windows();      // nyaw の中のコンポジタのウィンドウ（画面を調べない。他の OS では空）
+embedded_windows_supported(); // nyaw の中でアプリのウィンドウを動かせる OS か（今は Linux。出入りを見張る必要があるかの判断に使う）
+Source::same_app();      // 同じアプリのウィンドウか（app_id の大文字小文字を区別しない。アプリの同一性の規則はここにだけ置く）
+embedded_windows_changed(); // その一覧が変わった回数
+embedded_apps();         // nyaw の中でウィンドウを出しているアプリ（アプリごと。他の OS では空）
+close_embedded_app(id);  // そのアプリの全ウィンドウを閉じるよう頼む
+terminate_embedded_app(id, force); // そのアプリのプロセスに SIGTERM（`force` なら SIGKILL）を送る
+shutdown_embedded_apps(); // nyaw が終了する前に、依存するアプリを終了させる（最大 8 秒止まる）
+handle_termination_signals(); termination_requested(); // SIGINT・SIGTERM・SIGHUP を終了の要求にする（Linux のみ）
 ```
 
 ## テスト手法
@@ -95,6 +124,14 @@ os_keyboard();           // OS キーボードの監視役（Linux は表示サ�
 - **実機キャプチャテスト**: `crates/subsystems/desktop/tests/windows_capture.rs` および `scenarios/tests/scenarios/desktop_stream.rs`（いずれも `#[ignore]` 指定）を用いて実デスクトップ環境での動作を検証する。
 - **Linux の実機テスト**: `tests/linux_capture.rs`（`#[ignore]` 指定。`-- --ignored --test-threads=1` で実行する）は、X11 の項目を rootful の Xwayland を別に起動して検証する（取り込みの画素、ポインタの位置とクリック、カーソルの画像、OS キーボード）。portal の項目は実際のセッションで検証する（許可待ちから配信の開始まで、ポインタの位置、カーソル、テスト用の XWayland ウィンドウへの OS キーボード）。許可待ちの項目は保存した選択を消して確認画面を出させるため、許可の操作が要る。`NYAW_KEEP_CHOICE=1` を指定すると選択を残し、許可待ちの確認を省く。
 - **実際のコンポジタでのテスト**: `NYAW_TEST_WAYLAND=<ソケット名> cargo test -p desktop --test wayland_compositor -- --ignored` は、入れ子で起動したコンポジタ（利用者のデスクトップではないもの）に、位置を色で表す全画面のウィンドウを開き、取り込んだ画面で見えている画素を指したときにウィンドウがその画素でポインタを受け取ること、クリック、OS キーボードを検証する。niri 26.04、Hyprland 0.57.2（倍率 2）、ShojiWM で通ることを確認した。`NYAW_TEST_CURSOR=1` でカーソルの画像が届くことを必須にする。
+- **nyaw の中のコンポジタのテスト**: `tests/embedded_compositor.rs` は、テスト内の Wayland クライアントをコンポジタに接続し、取得元の一覧、画像、描画の待たせ方、ポインタ、キー（キーコードと、配列に無い文字・日本語・絵文字を含む文字列。テストのクライアントは受け取った配列でキーを文字にする）、テストの IME（`embedded_input_method` の接続）によるキーの横取り、変換中と確定した文字列、変換候補の窓、アプリから IME 用のグローバルが見えないこと、カーソル、メニュー（はみ出した位置、押して閉じる）、閉じたときの配信の終了を確かめる。ホストの表示サーバーは要らないので CI でも実行する。
+- **終了の後始末のテスト**: `tests/embedded_quit.rs` は、テストのバイナリ自身を Wayland のクライアントとして `launch` で起動し、一覧、閉じる要求、ダイアログを出して閉じないアプリ、強制終了、`shutdown_embedded_apps`（ウィンドウの無いプロセスを含む）、終了のシグナルを確かめる。ホストの表示サーバーは要らないので CI でも実行する。実際のアプリで終了ダイアログを操作するシナリオは `scenarios` の `embedded_apps::quitting`（`#[ignore]`）。
+- **ウィンドウの管理のテスト**: `tests/embedded_window_management.rs` は、テスト内の Wayland クライアントで、サーバー側の装飾、配信からの大きさの変更、文字入力欄の検知（IME がつながっていない状態）、ダイアログ（一覧に出ないこと、親の中央に重なること、フォーカスと入力の宛先、閉じたらフォーカスが親に戻ること）、最小化の要求と配信の始め直しでの戻し方、閉じる要求を確かめる。ホストの表示サーバーは要らないので CI でも実行する。コンポジタはプロセスに 1 つなので、`embedded_compositor.rs` と別のファイルにしてある。
+- **実際のアプリのウィンドウのスモークテスト**: `cargo test -p desktop --test embedded_windows -- --ignored --test-threads=1` は、cmake-gui と Kate のメニューバーのメニューを 4 回続けて開けること、cmake-gui のファイルの選択（ダイアログ）が親の中央に重なって映り Esc で閉じること、未保存の Kate を閉じるよう頼むと保存の確認のダイアログが配信に重なり、取り消せばウィンドウが残ること、ホストの表示サーバーで起動した xterm だけが「nyaw の外で動いている」に入ることを確かめる。`NYAW_SMOKE_SHOTS` のディレクトリには、ウィンドウ、メニュー、ダイアログの画像を残す。`watch_an_app`（`NYAW_SMOKE_APP` のアプリ。既定は spotify-launcher）は調査用のテストで、VR での使い方（パネルが見えない間の一時停止、バーにしまって配信を止める、始め直す、右クリックのメニュー）をなぞりながら配信し、状態の変化を記録する。`NYAW_SMOKE_SIMPLE` で一時停止と停止を飛ばし、10 秒から右クリックする。
+- **実際のアプリのスモークテスト**: `cargo test -p desktop --test embedded_apps -- --ignored --test-threads=1` は、導入されたアプリ（既定は foot、GNOME 電卓、GNOME テキストエディター、Mousepad、KCalc、FeatherPad、Firefox、Chromium、xterm。`NYAW_SMOKE_APPS` で変えられる）を同時に開いたまま配信し、押す・スクロールする・文字を打つ。打つ文字列は日本語と絵文字を含み、端末では打ったコマンドの出力を、エディターではコピーした文字列を確かめる。UTF-8 のロケールで実行する。ホストの表示サーバー（Xvfb、ヘッドレスの sway など）があれば、ホストとのクリップボードの共有も両方向に確かめる（端末は foot か Konsole、エディターは GNOME テキストエディターか Kate。ホストのクリップボードは wl-clipboard か xclip で読み書きし、どちらも無ければ arboard を使う。X11 のアプリは、xclip と xterm があるときだけ確かめる）。ホストのクリップボードを、ホストの Wayland のアプリとして読み書きしたいとき（data-control の無い GNOME など）は、`NYAW_SMOKE_CLIPBOARD` に読み書きのコマンドを渡す（`<コマンド> read` で標準出力に書き、`<コマンド> write <テキスト>` で置いたままにする）。端末はクリップボードを非同期に読むので、貼り付けた後に待ってから続きを打つ。`WAYLAND_DISPLAY` と `DISPLAY` を外して実行すると、ホストが無いときの nyaw の中のアプリどうしのコピーと貼り付けを確かめる（`the_clipboard_works_inside_nyaw_without_a_host`）。ほかに、アプリを大量に起動して配信してから強制終了する検証（`NYAW_SMOKE_COUNT`、既定は 30）と、起動中のブラウザーをもう一度起動したときの検証がある。ランチャーからの起動とパネルでの操作は、`scenarios` の `embedded_apps::` のシナリオ（`#[ignore]`）で確かめる。そのうち Kate を使うもの（`embedded_apps::windows`）は、起動を押した直後にバーへボタンが出ること、文字入力欄で仮想キーボードが出ること、新しいウィンドウ（Ctrl+Shift+N）が新しいパネルで開くこと、パネルの解像度を変えるとウィンドウの大きさが変わること、閉じるボタンでウィンドウとパネルが閉じ、最後のウィンドウを閉じると Kate が終了することを確かめる。
+- **OS キーボードと portal**: portal（KDE Plasma、GNOME）は OS キーボードのセッションを開くと確認画面を出し、答えるまで戻らない。監視のスレッドで開くと、その間は nyaw の中のウィンドウへの入力も止まるので、OS へ最初に送るときまで開かない。
+- **IME のスモークテスト**: `tests/embedded_ime.rs`（`#[ignore]`）は、fcitx5 を動かした状態で、日本語（JIS 配列、mozc）、中国語（ピンイン、注音）、韓国語（韓国の配列、hangul）の実際の使い方を打ち、アプリに入った文字列を比べる。読みを打って変換・確定する流れの繰り返し、文節の移動と区切り直し、変換候補の窓からの選択（番号、矢印、Tab、ページ送り）、読みの修正（BackSpace、カーソル）、取り消し（Esc）、文字の種類の変換（F7〜F10）、句読点、各言語のキー（半角/全角、変換、한/영、漢字）、IME の切り替えを挟む入力などを場合（`Scenario`）にしてある。`tests/embedded_ime.sh <入力メソッド> <配列> [アプリ...]` が、アプリごとに IME の学習したデータを消し、fcitx5 をその入力メソッドだけにして D-Bus のセッションごと始め直してから実行する（`NYAW_SMOKE_IME`、`NYAW_SMOKE_APP`、`XKB_DEFAULT_LAYOUT` を渡す）。IME は選んだ候補を学習して次からの順を変えるので、1 回の実行で 1 つのアプリにし、候補を選ぶ場合はほかで使わない読みにするか最後に置く。端末（foot）では打ったコマンドの出力を、ホストの表示サーバーがあればエディター（GNOME テキストエディター、FeatherPad、Firefox と Chromium のアドレスバー）でコピーした文字列を確かめる。xterm（X11。fcitx5 の XIM）も端末として確かめられる。`NYAW_SMOKE_SHOTS` のディレクトリには、変換中のアプリと変換候補の窓の画像を残す。デスクトップ環境が起動した fcitx5 で確かめるときは、`NYAW_IME_STOP`・`NYAW_IME_START` にセッションを止めて始めるコマンドを渡す（学習したデータを消してからセッションを始め直し、その fcitx5 から環境変数を引き継ぐ）。`tests/host_ime.sh` は、同じ間にデスクトップのアプリ（nyaw の外）でも fcitx5 で変換できることを、ydotool で打って確かめる。
 - **libei のテスト**: `src/linux/eis/tests.rs` はテスト内に EI サーバー（`reis` のサーバー側）を立て、送るボタン・ホイール・キー・ポインタの移動と、装置の停止・削除、切断を検証する。コンポジタが受け取った値をどう解釈するかは検証しない。
+- **portal のテスト**: `src/linux/portal/tests.rs` はテスト専用の `dbus-daemon` に偽のポータル（ScreenCast と RemoteDesktop）を立て、セッションを開く手順、操作の許可、libei と Notify* の使い分け、モニターとストリームの対応を検証する。画面の取り込み（PipeWire）は検証しない。実行には `PATH` 上の `dbus-daemon` が必要である。
 - **wlroots のテスト**: wlroots 系のコンポジタが無い環境でも検証できるよう、`tests/wlr_protocol.rs` はテスト内に最小限のコンポジタ（wl_output、wl_shm、wl_seat、wlr-screencopy、wlr の仮想ポインタ、仮想キーボード）を立て、取り込み・ポインタ・キーボードの手順を検証する。
-- **ランタイムまでの検証**: `NYAW_E2E_DESKTOP=1 cargo test -p scenarios --test runtimes -- --ignored steamvr` は、このセッションの画面を SteamVR（null ドライバ）へ配信し、取り込んだ画像が届くことを読み戻して確かめる（[`../../scenarios/AGENT.md`](../../scenarios/AGENT.md)）。
+- **ランタイムまでの検証**: `NYAW_E2E_DESKTOP=1 cargo test -p scenarios --test runtimes -- --ignored steamvr` は、このセッションの画面を SteamVR（null ドライバ）へ配信し、取り込んだ画像が届くことを読み戻して確かめる（[`../../scenarios/AGENT.md`](../../dev/scenarios/AGENT.md)）。

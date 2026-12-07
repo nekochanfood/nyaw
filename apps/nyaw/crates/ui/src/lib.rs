@@ -16,7 +16,7 @@ pub mod swipe;
 pub mod tour;
 pub use nav_bar::*;
 pub use nyaw::*;
-pub use quit::{QuitDialog, quit_dialog};
+pub use quit::{QuitDialog, QuitDialogBuild, ShowApp, ShowEmbeddedApp, quit_app, quit_dialog};
 
 use std::time::Instant;
 

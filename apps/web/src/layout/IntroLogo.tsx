@@ -139,7 +139,7 @@ export const introSlotElement = () => slotHost;
 let placed: IntroLogo | null = null;
 
 /**
- * 置き場所のイントロのロゴを、再生中のまま持ち出す（機能ページのパネルへ移す。features/handoff.ts）。持ち出したロゴは、
+ * 置き場所のイントロのロゴを、再生中のまま持ち出す（About ページのパネルへ移す。about/handoff.ts）。持ち出したロゴは、
  * 持ち出した側が置き直して片付ける
  */
 export function takeIntroLogo() {

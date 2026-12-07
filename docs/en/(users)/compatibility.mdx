@@ -73,16 +73,16 @@ See note ※1 for how Linux support was verified.
 | Operating system notifications as toasts                           | Partial ※9  | Partial | Partial    |
 | Screen and window mirroring                                        | Partial ※7  | Partial | Partial    |
 | Input to mirrored screens and windows                              | Partial ※7  | Partial | Partial    |
-| Listing and launching apps                                         | No          | No      | No         |
+| Listing and launching apps                                         | Partial ※10 | Partial | Partial    |
 | Media information and playback control                             | Yes ※8      | Yes     | Partial    |
 | Spatial audio (Steam Audio HRTF)                                   | Yes         | Yes     | Partial    |
 | HUD placement fitted to the field of view                          | Yes         | Yes     | Partial    |
 | Rendering resolution by distance (LOD)                             | Yes         | Yes     | Partial    |
 | Text size and bold text                                            | Yes         | Yes     | Partial    |
 | Display language (Japanese, English) and system language detection | Yes         | Yes     | Partial    |
-| Battery levels of controllers and other devices                    | Yes         | Partial | N/A ※5     |
+| Battery levels of controllers and other devices                    | Yes         | Partial | Partial ※11 |
 | Autostart with the runtime                                         | Yes         | Partial | N/A ※5     |
-| Blocking game input while the dashboard is open                    | Yes         | Partial | N/A ※5     |
+| Blocking game input while the dashboard is open                    | Yes         | Partial | Partial ※12 |
 | Checking for and applying updates                                  | Yes ※6      | Yes     | Partial    |
 
 </div>
@@ -90,18 +90,21 @@ See note ※1 for how Linux support was verified.
 ## Notes [#notes]
 
 - **※1** Verification on Linux: Shared code is verified with the emulator. For OpenVR, only compositing in SteamVR without an HMD (the null driver) has been checked, so items that need a real HMD or controllers are marked "Partial".
-- **※2** OpenXR requirements and verification: A runtime that supports `XR_EXTX_overlay`, such as Monado, is required. SteamVR connects through OpenVR even with `--openxr`. Verification used only the simulated environment of Monado on Windows. Real controllers and Linux are not verified.
+- **※2** OpenXR requirements and verification: A runtime that supports `XR_EXTX_overlay`, such as WiVRn or Monado, is required. SteamVR connects through OpenVR even with `--openxr`. Panel display and operation are verified in the simulated Monado environment on Windows and on a real Meta Quest 3 with WiVRn on Linux. Linux environments other than WiVRn, and real controllers on Windows, are not verified.
 - **※3** Emulator on Linux: Only the window display has been checked. Mouse and keyboard input are not verified.
 - **※4** OpenXR extensions: These work when the runtime supports `XR_HTCX_vive_tracker_interaction` (trackers) or `XR_EXT_hand_tracking` (hand tracking).
-- **※5** Limits of OpenXR: OpenXR has no standard API for reading battery levels, registering autostart or blocking input to other apps.
+- **※5** Limits of OpenXR: OpenXR has no standard API for registering autostart or for blocking input to other apps.
+- **※11** Battery levels with OpenXR on Linux: With Monado-based runtimes (WiVRn and Monado on Linux), battery levels are shown through the management library (libmonado). Only devices that report a level are shown (the headset is verified with WiVRn; the controllers report no level there, so they are not shown).
 - **※6** Verification of updates: Only updates from test releases in an isolated environment have been checked. Updating from a public release and the polkit authentication prompt are not verified. Updates are disabled when you build with `cargo build` and run the executable directly.
-- **※7** Mirroring and input on Linux: Only whole displays can be mirrored, not single windows. See [mirroring and input](#linux-mirroring).
+- **※7** Mirroring and input on Linux: Whole displays and the windows of apps launched from nyaw can be mirrored. Single windows of apps started on the desktop cannot. See [mirroring and input](#linux-mirroring).
 - **※8** Media on Linux: Works through MPRIS (D-Bus). Bringing an app to the front is checked only up to sending the request. Whether the window actually comes to the front is not verified.
 - **※9** Notifications on Linux: Notifications are read through D-Bus. See [notifications](#linux-notifications) for the differences between environments.
+- **※10** Launching apps on Linux: Apps appear in a Wayland compositor that runs inside nyaw, not on the desktop. See [launching apps](#linux-apps).
+- **※12** Blocking game input with OpenXR on Linux: Works only with Monado-based runtimes (WiVRn and Monado on Linux) that provide libmonado API 1.6 or later. Setting and clearing the block are verified, but whether a game actually stops receiving input is not verified.
 
 ## Mirroring and input on Linux [#linux-mirroring]
 
-- **Scope**: Only whole displays can be mirrored, not single windows.
+- **Scope**: Whole displays and the windows of apps launched from nyaw ([launching apps](#linux-apps)) can be mirrored. Single windows of apps started on the desktop cannot.
 - **Verified environments**: X11, KDE Plasma, niri, Hyprland and ShojiWM
 
 The method and limits depend on the display server.
@@ -111,6 +114,30 @@ The method and limits depend on the display server.
 | X11                                        | Uses XSHM and XTest.                                                                                                                                                                                          |
 | wlroots-based compositors                  | Uses `ext-image-copy-capture` (or `wlr-screencopy` where it is not supported), a virtual pointer and a virtual keyboard. `wlr-screencopy` cannot read the system cursor image, so nyaw shows its own pointer. |
 | Other Wayland desktops (KDE Plasma, GNOME) | Uses `xdg-desktop-portal` and PipeWire. The first time, choose a display in the sharing prompt of your desktop. Characters missing from the current keyboard layout may not be typed.                         |
+
+## Launching apps on Linux [#linux-apps]
+
+The launcher lists the apps whose `.desktop` files are shown in menus. Apps that run in a terminal (`Terminal=true`) are left out.
+
+A launched app connects to a Wayland compositor that runs inside nyaw instead of the desktop, and its window is shown on a nyaw panel. On the panel you can click, scroll, open right-click menus and type with the virtual keyboard. This works on any display server (X11 or Wayland) and does not show the desktop sharing dialog.
+
+- **X11-only apps**: They start only when [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) is installed.
+- **Rendering**: Apps draw with the CPU, not the GPU. Apps with heavy rendering, such as 3D games, run slowly.
+- **Managing windows**: The dashboard's bar works like a desktop taskbar.
+  - A launched app gets a button on the bar before its window appears.
+  - When an app opens a new window (such as a new browser window), it appears on a new panel in front of the current one. When an app opens another app (such as ALCOM opening Unity), its window is docked on the dashboard, as when launching an app. Dialogs, such as file pickers and save prompts, appear centred over the panel of the window they belong to.
+  - When an X11 app opens an extra window that is not a dialog, such as a window detached in the Unity Editor, it appears on a panel on the surface of the main window's panel and moves with it. When you grab it, it slides along that surface until you pull it towards you or move it outside the main panel. Where such panels overlap, the one you last pressed or grabbed is in front. Its navigation bar has a close button, and it cannot be minimized. A small window gets a small panel. You cannot drag across panels (for example, to dock a tab back into another window).
+  - The panel's close button closes the app's window, and when the app's window closes, its panel closes too. If the app does not close (for example, it asks to save), pressing the close button again closes only the panel.
+  - Minimising an app's window puts its panel away on the bar. The bar's button brings it back.
+  - Resizing a panel by its corner resizes the app's window as well, within the minimum and maximum sizes the app sets. A panel on the dashboard keeps its bottom edge in place while resizing.
+  - The panel's navigation bar takes the place of the title bar, so many apps (such as KDE and Qt apps) do not show one. Apps that draw their own title bar, such as GTK4 apps, keep it, and its close and minimise buttons work too.
+- **More windows**: Launching an app such as a browser again while it runs in nyaw opens a new window, as on the desktop, and that window also appears in nyaw. An app that already runs on the desktop may open its window on the desktop when launched from nyaw (Firefox does), so the launcher greys it out and it can't be pressed. Close it on the desktop first.
+- **Typing**: The virtual keyboard can type characters missing from the current keyboard layout, such as Japanese and emoji.
+- **Input methods**: When fcitx5 runs on the desktop, apps in nyaw can use its input methods (mozc, Pinyin, Zhuyin, Hangul and others). The candidate window appears on the same panel as the app. ibus is not supported.
+- **Clipboard**: Text is shared with the desktop. This works on X11 desktops and on Wayland desktops that support `wlr-data-control` or `ext-data-control` (KDE Plasma, wlroots-based compositors and others). Other Wayland desktops share it through the Xwayland clipboard. Non-text content, such as images, is shared only among the apps in nyaw.
+- **Quitting**: When nyaw quits (including restarts for updates), the apps in nyaw lose their display and quit too.
+
+Tested on an Arch Linux virtual machine: foot, GNOME Calculator, GNOME Text Editor, Mousepad, KCalc, FeatherPad, Firefox, Chromium and xterm open and work side by side, and launching and killing 150 apps in a row does not stop nyaw. Typing and the clipboard were tested with text that includes Japanese and emoji, on an X11 (Xvfb) and a Wayland (sway) desktop. Input methods were tested with fcitx5: Japanese (mozc), Chinese (Pinyin, Zhuyin) and Korean (Hangul) conversion, candidate selection, segment resizing and editing the reading, in foot, GNOME Text Editor, FeatherPad, Firefox, Chromium and xterm (X11). With fcitx5 started by the desktop environment, this was tested on KDE Plasma (Wayland), GNOME (Wayland), sway and Xfce (X11), and desktop apps kept converting text meanwhile. On a KDE Plasma (Wayland) desktop with a GPU, KCalc, Konsole, Kate and xterm open and work side by side, and the clipboard is shared with the desktop. Copying and pasting among the apps in nyaw also works without a desktop display server. On GNOME (a headless GNOME Shell 51), the clipboard is shared with GNOME's Wayland apps through Xwayland. Managing windows (menus, dialogs, new windows, closing and resizing) was tested with Kate and cmake-gui.
 
 ## Media on Linux [#linux-media]
 

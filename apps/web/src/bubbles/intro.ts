@@ -34,14 +34,14 @@ export function enterBubbles() {
 
 let kept = false;
 
-/** 次に丸が外れるときは、イントロの状態を残す（機能ページのパネルへ丸を引き継ぐとき。features/handoff.ts） */
+/** 次に丸が外れるときは、イントロの状態を残す（About ページのパネルへ丸を引き継ぐとき。about/handoff.ts） */
 export const keepBubbles = () => {
   kept = true;
 };
 
 /**
  * 丸が外れたときに呼ぶ（外れた後に遅れて呼ばれる）。引き継ぐとき（keepBubbles）のほかは、次に出すときにイントロから
- * やり直す。移った先がもうランディングページ（機能ページのパネルから移ったとき）なら、地の色はそのページが決めた
+ * やり直す。移った先がもうランディングページ（About ページのパネルから移ったとき）なら、地の色はそのページが決めた
  * （IntroLogo）ので戻さず、丸だけやり直す
  */
 export function leaveBubbles() {

@@ -317,4 +317,4 @@ fn receive(context: &ei::Context, shared: &Shared) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

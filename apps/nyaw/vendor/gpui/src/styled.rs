@@ -774,6 +774,13 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Draws this element and its children as one image and fades that by [`Self::opacity`], so they do not
+    /// show through each other. NYAW: added.
+    fn opacity_group(mut self) -> Self {
+        self.style().opacity_group = Some(true);
+        self
+    }
+
     /// Sets the grid columns of this element.
     fn grid_cols(mut self, cols: u16) -> Self {
         self.style().grid_cols = Some(GridTemplate {

@@ -1,15 +1,11 @@
 name: nyaw Coverage
 
 # アプリのテストのカバレッジを計測し、実行の概要とアーティファクトに残す（cargo-llvm-cov）。
-# 計測だけで下限は設けず、公開の条件にもしない。計測付きのビルドは時間がかかるため、main への push、
+# 計測だけで下限は設けず、公開の条件にもしない。計測付きのビルドは時間がかかるため、毎日の定期実行、
 # このファイルを変える PR、手動の実行に限る。ウェブサイトのカバレッジは web.yml の test が計測する
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/coverage.yml
-      - apps/nyaw/**
-      - "!**/*.md"
+  schedule:
+    - cron: "23 18 * * *"
   pull_request:
     paths:
       - .github/workflows/coverage.yml
@@ -28,9 +24,6 @@ env:
   # ワークスペースのテストは空間音響（phonon）を使用しない
   NYAW_SKIP_PHONON: "1"
   CARGO_LLVM_COV_VERSION: 0.9.2
-  # Linux のビルドに必要な開発パッケージ（ci.yml の LINUX_PACKAGES と揃える）
-  LINUX_PACKAGES: >-
-    libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev libpipewire-0.3-dev libx11-dev libxkbcommon-dev
 
 defaults:
   run:
@@ -60,11 +53,7 @@ jobs:
       # テストが必要とするもの（ci.yml の test ジョブと同じ）
       - if: runner.os == 'Linux'
         working-directory: .
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES mesa-vulkan-drivers dbus xvfb
-          install -d -m 700 "$RUNNER_TEMP/xdg-runtime"
-          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg-runtime" >> "$GITHUB_ENV"
+        run: bash .github/scripts/linux-deps.sh test
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -92,16 +81,20 @@ jobs:
             echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           fi
       - run: cargo llvm-cov --locked --workspace --no-fail-fast --no-report
-      # CI の test ジョブが `#[ignore]` を付けて実行する GPU のテスト（lavapipe）も計測に含める（ケースは ci.yml と揃える。tutorial は計測付きの遅い実行で開始が間に合わず失敗するため除く）
+      # CI の test ジョブが `#[ignore]` を付けて実行する GPU のテスト（lavapipe）と偽の libmonado・偽の phonon の検証も計測に含める
+      # （ケースは ci.yml と揃える。tutorial は計測付きの遅い実行で開始が間に合わず失敗するため除く）
       # 計測だけの位置付けなので、ここでの失敗（計測付きの遅い実行で時間の判定が間に合わない場合など）はジョブを失敗にしない。
       # 同じケースは ci.yml の test ジョブが検証する
       - if: ${{ !cancelled() && runner.os == 'Linux' }}
         continue-on-error: true
         run: |
-          cargo llvm-cov --locked -p vr --lib --no-fail-fast --no-report -- --ignored import || true
+          cargo llvm-cov --locked -p monado --test fake_libmonado --no-fail-fast --no-report -- --ignored || true
+          cargo llvm-cov --locked -p audio --lib --no-fail-fast --no-report -- --ignored fake_phonon || true
+          NYAW_REQUIRE_GPU_IMPORT=1 cargo llvm-cov --locked -p vr --lib --no-fail-fast --no-report -- --ignored import || true
+          cargo llvm-cov --locked -p vr --lib --no-fail-fast --no-report -- --ignored gpu::tests || true
           xvfb-run -a cargo llvm-cov --locked -p vr --lib --no-fail-fast --no-report -- --ignored hidden_panel || true
           NYAW_X11_SERVER=xvfb cargo llvm-cov --locked -p desktop --test linux_capture --no-fail-fast --no-report -- --ignored --test-threads=1 x11_ || true
-          cargo llvm-cov --locked -p ui --test gpu --no-fail-fast --no-report -- --ignored a11y dock_magnet emoji font_weights gpu_capture intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod test_panels || true
+          cargo llvm-cov --locked -p ui --test gpu --no-fail-fast --no-report -- --ignored a11y dock_magnet emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod rotation round_clip setup_intro stroke_caps superellipse test_panels || true
       # テストが失敗しても、実行できた範囲の結果を残す
       - name: Report
         if: ${{ !cancelled() }}
@@ -113,7 +106,7 @@ jobs:
           packages=()
           for name in $names; do packages+=(-p "$name"); done
           # 検証用の画面（testing）とテストの支援コード（testkit、scenarios）は、集計の対象にしない。テストは実行する
-          ignore=(--ignore-filename-regex 'crates[\\/](testing|testkit|scenarios)[\\/]')
+          ignore=(--ignore-filename-regex 'crates[\\/](screens[\\/]testing|dev[\\/](testkit|scenarios))[\\/]')
           cargo llvm-cov report "${packages[@]}" "${ignore[@]}" --lcov --output-path target/coverage/lcov.info
           cargo llvm-cov report "${packages[@]}" "${ignore[@]}" --summary-only | tee target/coverage/summary.txt
           # 対象が一部のパッケージに限られた結果を、全体の値として残さない
@@ -136,7 +129,7 @@ jobs:
           overwrite: true
       # README のバッジ用に、Linux の結果を Codecov へ送る。トークンは、リポジトリのシークレット CODECOV_TOKEN に置く。
       # 計測だけの位置付けなので、送信に失敗してもジョブは失敗させない
-      - if: ${{ !cancelled() && runner.os == 'Linux' && github.event_name == 'push' }}
+      - if: ${{ !cancelled() && runner.os == 'Linux' && github.event_name != 'pull_request' }}
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

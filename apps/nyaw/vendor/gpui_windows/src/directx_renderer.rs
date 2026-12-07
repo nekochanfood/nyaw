@@ -55,6 +55,9 @@ pub(crate) struct DirectXRenderer {
     /// meaning we lost all the allocated gpu textures and scene resources.
     skip_draws: bool,
 
+    /// NYAW: how many groups deep the drawing is (0 = the render target itself).
+    group_depth: usize,
+
     /// NYAW: 非同期リードバック（[`Self::render_to_image`]）。
     #[cfg(any(test, feature = "test-support"))]
     readback: Option<Readback>,
@@ -128,8 +131,17 @@ struct DirectXResources {
     path_intermediate_msaa_texture: ID3D11Texture2D,
     path_intermediate_msaa_view: Option<ID3D11RenderTargetView>,
 
+    /// NYAW: one transparent target per level of nested groups, created when first needed.
+    group_targets: Vec<GroupTarget>,
+
     // Cached viewport
     viewport: D3D11_VIEWPORT,
+}
+
+/// NYAW: where a [`SceneGroup`] is drawn before it is blended into the target below it.
+struct GroupTarget {
+    view: Option<ID3D11RenderTargetView>,
+    srv: Option<ID3D11ShaderResourceView>,
 }
 
 struct DirectXRenderPipelines {
@@ -243,6 +255,7 @@ impl DirectXRenderer {
             width: 1,
             height: 1,
             skip_draws: false,
+            group_depth: 0,
             #[cfg(any(test, feature = "test-support"))]
             readback: None,
         })
@@ -411,6 +424,12 @@ impl DirectXRenderer {
             WindowBackgroundAppearance::Opaque => [1.0f32; 4],
             _ => [0.0f32; 4],
         })?;
+        self.group_depth = 0;
+        self.draw_scene(scene)
+    }
+
+    /// Encode every primitive batch of `scene` into the current target (NYAW: also of its groups).
+    fn draw_scene(&mut self, scene: &Scene) -> Result<()> {
         self.upload_scene_buffers(scene)?;
 
         let annotation = self
@@ -441,6 +460,13 @@ impl DirectXRenderer {
                     self.draw_polychrome_sprites(texture_id, range.start, range.len())
                 }
                 PrimitiveBatch::Surfaces(range) => self.draw_surfaces(&scene.surfaces[range]),
+                PrimitiveBatch::Group(index) => {
+                    let group = &scene.groups[index];
+                    self.draw_group(group)?;
+                    // The group's primitives replaced this scene's in the instance buffers.
+                    self.upload_scene_buffers(scene)?;
+                    self.draw_group_image(group)
+                }
             }
             .with_context(|| {
                 format!(
@@ -457,6 +483,78 @@ impl DirectXRenderer {
                 )
             })?;
         }
+        Ok(())
+    }
+
+    /// NYAW: draw `group` into the transparent target one level down.
+    fn draw_group(&mut self, group: &SceneGroup) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let resources = self.resources.as_mut().context("resources missing")?;
+        if resources.group_targets.len() == self.group_depth {
+            let (texture, srv) = create_path_intermediate_texture(
+                &devices.device,
+                resources.viewport.Width as u32,
+                resources.viewport.Height as u32,
+            )?;
+            let mut view = None;
+            unsafe {
+                devices
+                    .device
+                    .CreateRenderTargetView(&texture, None, Some(&mut view))?
+            };
+            resources.group_targets.push(GroupTarget { view, srv });
+        }
+        unsafe {
+            devices.device_context.ClearRenderTargetView(
+                resources.group_targets[self.group_depth]
+                    .view
+                    .as_ref()
+                    .context("missing group view")?,
+                &[0.0; 4],
+            );
+        }
+        self.group_depth += 1;
+        let result = self
+            .bind_target()
+            .and_then(|()| self.draw_scene(&group.scene));
+        self.group_depth -= 1;
+        self.bind_target()?;
+        result
+    }
+
+    /// NYAW: blend the image [`Self::draw_group`] made into the current target.
+    fn draw_group_image(&mut self, group: &SceneGroup) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let resources = self.resources.as_ref().context("resources missing")?;
+        self.pipelines.path_sprite_pipeline.update_buffer(
+            &devices.device,
+            &devices.device_context,
+            &[PathSprite {
+                bounds: group.bounds,
+                opacity: group.opacity,
+            }],
+        )?;
+        self.pipelines.path_sprite_pipeline.draw_with_texture(
+            &devices.device_context,
+            slice::from_ref(&resources.group_targets[self.group_depth].srv),
+            slice::from_ref(&self.globals.sampler),
+            1,
+        )
+    }
+
+    /// NYAW: make the target of the current group depth the render target.
+    fn bind_target(&self) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let resources = self.resources.as_ref().context("resources missing")?;
+        let view = match self.group_depth {
+            0 => &resources.render_target_view,
+            depth => &resources.group_targets[depth - 1].view,
+        };
+        unsafe {
+            devices
+                .device_context
+                .OMSetRenderTargets(Some(slice::from_ref(view)), None)
+        };
         Ok(())
     }
 
@@ -770,13 +868,10 @@ impl DirectXRenderer {
                 0,
                 RENDER_TARGET_FORMAT,
             );
-            // Restore main render target
-            devices
-                .device_context
-                .OMSetRenderTargets(Some(slice::from_ref(&resources.render_target_view)), None);
         }
 
-        Ok(())
+        // Restore the render target (NYAW: of the group being drawn, if any)
+        self.bind_target()
     }
 
     fn draw_paths_from_intermediate(&mut self, paths: &[Path<ScaledPixels>]) -> Result<()> {
@@ -796,6 +891,7 @@ impl DirectXRenderer {
                 .iter()
                 .map(|path| PathSprite {
                     bounds: path.clipped_bounds(),
+                    opacity: 1.0,
                 })
                 .collect::<Vec<_>>()
         } else {
@@ -803,7 +899,10 @@ impl DirectXRenderer {
             for path in paths.iter().skip(1) {
                 bounds = bounds.union(&path.clipped_bounds());
             }
-            vec![PathSprite { bounds }]
+            vec![PathSprite {
+                bounds,
+                opacity: 1.0,
+            }]
         };
 
         let devices = self.devices.as_ref().context("devices missing")?;
@@ -1012,6 +1111,7 @@ impl DirectXResources {
             path_intermediate_msaa_texture,
             path_intermediate_msaa_view,
             path_intermediate_srv,
+            group_targets: Vec::new(),
             viewport,
         })
     }
@@ -1039,6 +1139,7 @@ impl DirectXResources {
         self.path_intermediate_msaa_view = path_intermediate_msaa_view;
         self.path_intermediate_srv = path_intermediate_srv;
         self.viewport = viewport;
+        self.group_targets.clear();
         Ok(())
     }
 }
@@ -1383,6 +1484,8 @@ struct PathRasterizationSprite {
 #[repr(C)]
 struct PathSprite {
     bounds: Bounds<ScaledPixels>,
+    /// NYAW: 1 for paths; a group's opacity when its image is blended.
+    opacity: f32,
 }
 
 impl Drop for DirectXRenderer {
