@@ -1,20 +1,28 @@
 //! Hyprland の IPC（`hyprctl`）。Wayland ではほかのアプリのウィンドウの位置が分からないので、コンポジタに聞く。
 //! フォーカスは sway と同じく、プロセスのウィンドウを指定して移す。
 
-use std::{path::Path, process::Command, time::SystemTime};
+use std::{
+    path::Path,
+    time::{Duration, SystemTime},
+};
 
 use serde_json::Value;
 
+/// `hyprctl` の応答を待つ上限。応答しないコンポジタで、呼び出し側（貼り付けの送信を含む）が滞留しないようにする。
+const WAIT: Duration = Duration::from_secs(5);
+
 fn run(args: &[&str]) -> Option<String> {
-    let output = Command::new("hyprctl")
-        .env("HYPRLAND_INSTANCE_SIGNATURE", signature()?)
-        .args(args)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    run_in(&signature()?, args)
+}
+
+fn run_in(signature: &str, args: &[&str]) -> Option<String> {
+    super::run_timed_with(
+        "hyprctl",
+        args,
+        &[("HYPRLAND_INSTANCE_SIGNATURE", signature)],
+        WAIT,
+    )
+    .map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 
 /// 実行中の Hyprland のインスタンス。環境変数があればそれを使い、無ければ
@@ -50,6 +58,16 @@ fn newest(dir: &Path) -> Option<String> {
 pub(super) fn window_center(pid: u32) -> Option<(i32, i32)> {
     let clients = serde_json::from_str::<Value>(&run(&["-j", "clients"])?).ok()?;
     center(&clients, pid)
+}
+
+/// プロセス `pid` が Hyprland のウィンドウを持つか。非稼働なら `Some(false)`、照会に失敗したときは `None`。
+pub(super) fn window_presence(pid: u32) -> Option<bool> {
+    let Some(signature) = signature() else {
+        return Some(false);
+    };
+    let clients = serde_json::from_str::<Value>(&run_in(&signature, &["-j", "clients"])?).ok()?;
+    clients.as_array()?;
+    Some(center(&clients, pid).is_some())
 }
 
 /// ウィンドウの矩形 (x, y, 幅, 高さ)。

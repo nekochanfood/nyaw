@@ -12,9 +12,8 @@ use x11rb::{
     protocol::{
         Event,
         xproto::{
-            AtomEnum, ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask,
-            GetPropertyReply, PropMode, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, Window,
-            WindowClass,
+            AtomEnum, ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask, PropMode,
+            SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, Window, WindowClass,
         },
     },
     rust_connection::RustConnection,
@@ -36,15 +35,35 @@ x11rb::atom_manager! {
         XdndActionCopy,
         XdndTypeList,
         TARGETS,
+        TIMESTAMP,
+        UTF8_STRING,
+        TEXT,
         NYAW_TARGETS,
     }
 }
 
 pub(super) const URI_LIST: &str = "text/uri-list";
-pub(super) const TEXT: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
+/// 取得元から文字を読む候補の形式。コンポジタ側の `TEXT_TYPES` と揃える。
+/// 読んだバイト列の符号化は形式によって異なるため、受け手に提示する形式は [`TEXT_SEND`] で分ける。
+pub(super) const TEXT: [&str; 5] = [
+    "text/plain;charset=utf-8",
+    "UTF8_STRING",
+    "text/plain",
+    "STRING",
+    "TEXT",
+];
+/// 受け手に提示する文字の形式。送るバイト列は UTF-8 に変換してあるため、`STRING`（Latin-1）や
+/// `TEXT`（複合テキスト）は変換せずには提示しない。
+pub(super) const TEXT_SEND: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 
 /// 相手の返事を待つ上限。
 const REPLY_WAIT: Duration = Duration::from_secs(3);
+/// 読み取る中身の上限（バイト）。大きすぎる中身は、メモリを圧迫する前に諦める。
+const MAX_DATA: usize = 256 << 20;
+/// 形式の一覧（TARGETS）の上限（バイト）。一覧は利用者の操作なしに調べるため、中身の上限とは別に小さくする。
+const MAX_TARGETS_DATA: usize = 64 << 10;
+/// 形式の一覧の件数の上限と、名前を調べる時間の上限。
+const MAX_TARGETS: usize = 1024;
 const VERSION: u32 = 5;
 
 fn atom(conn: &RustConnection, name: &str) -> Result<u32, Error> {
@@ -98,25 +117,28 @@ pub(super) fn drop_data(
         .map(|t| atom(conn, t))
         .collect::<Result<Vec<_>, _>>()?;
     let source = window(conn, root)?;
-    conn.change_property32(
-        PropMode::REPLACE,
-        source,
-        atoms.XdndTypeList,
-        AtomEnum::ATOM,
-        &types,
-    )?;
-    conn.set_selection_owner(source, atoms.XdndSelection, x11rb::CURRENT_TIME)?;
-    let result = Drag {
-        conn,
-        atoms,
-        source,
-        target,
-        types,
-        data,
-    }
-    .run(root, version, at);
-    conn.destroy_window(source)?;
-    conn.flush()?;
+    // 途中で失敗しても、送信元の窓は必ず破棄する。
+    let result = (|| {
+        conn.change_property32(
+            PropMode::REPLACE,
+            source,
+            atoms.XdndTypeList,
+            AtomEnum::ATOM,
+            &types,
+        )?;
+        conn.set_selection_owner(source, atoms.XdndSelection, x11rb::CURRENT_TIME)?;
+        Drag {
+            conn,
+            atoms,
+            source,
+            target,
+            types,
+            data,
+        }
+        .run(root, version, at)
+    })();
+    let _ = conn.destroy_window(source);
+    let _ = conn.flush();
     result
 }
 
@@ -140,55 +162,105 @@ fn window(conn: &RustConnection, root: Window) -> Result<Window, Error> {
 }
 
 /// XdndSelection の `target` を求めて、その値を読む。持ち主が答えなければ `None`。
+/// 大きい中身は、属性を少しずつ読み切る（64KiB で途中で切らない）。
 fn convert(
     conn: &RustConnection,
     root: Window,
     target: impl FnOnce(&Atoms) -> u32,
-) -> Result<Option<GetPropertyReply>, Error> {
+) -> Result<Option<Vec<u8>>, Error> {
+    convert_within(conn, root, target, MAX_DATA)
+}
+
+/// `limit` バイトを超える中身は読まず、`None` を返す（属性の読み取りが終わらない事態を防ぐ）。
+fn convert_within(
+    conn: &RustConnection,
+    root: Window,
+    target: impl FnOnce(&Atoms) -> u32,
+    limit: usize,
+) -> Result<Option<Vec<u8>>, Error> {
     let atoms = Atoms::new(conn)?.reply()?;
     let requestor = window(conn, root)?;
+    // 途中で失敗しても、要求元の窓は必ず破棄する。
+    let result = convert_inner(conn, &atoms, requestor, target, limit);
+    let _ = conn.destroy_window(requestor);
+    let _ = conn.flush();
+    result
+}
+
+fn convert_inner(
+    conn: &RustConnection,
+    atoms: &Atoms,
+    requestor: Window,
+    target: impl FnOnce(&Atoms) -> u32,
+    limit: usize,
+) -> Result<Option<Vec<u8>>, Error> {
     conn.convert_selection(
         requestor,
         atoms.XdndSelection,
-        target(&atoms),
+        target(atoms),
         atoms.NYAW_TARGETS,
         x11rb::CURRENT_TIME,
     )?;
     conn.flush()?;
     let deadline = Instant::now() + REPLY_WAIT;
-    let mut reply = None;
     while Instant::now() < deadline {
         match conn.poll_for_event()? {
             Some(Event::SelectionNotify(n)) if n.requestor == requestor => {
-                if n.property != x11rb::NONE {
-                    reply = Some(
-                        conn.get_property(true, requestor, n.property, AtomEnum::ANY, 0, 1 << 14)?
-                            .reply()?,
-                    );
+                if n.property == x11rb::NONE {
+                    return Ok(None);
                 }
-                break;
+                let mut data = Vec::new();
+                let mut offset = 0u32;
+                loop {
+                    let reply = conn
+                        .get_property(true, requestor, n.property, AtomEnum::ANY, offset, 1 << 14)?
+                        .reply()?;
+                    let advance = (reply.value.len() as u32).div_ceil(4);
+                    if advance == 0 {
+                        // 最初から空のプロパティ（要素数0の TARGETS など）は空として扱い、監視を続ける。
+                        if data.is_empty() && reply.bytes_after == 0 {
+                            return Ok(Some(data));
+                        }
+                        return Err(Error("the dragged contents are empty".into()));
+                    }
+                    offset += advance;
+                    let more = reply.bytes_after > 0;
+                    data.extend(reply.value);
+                    if data.len() > limit {
+                        return Ok(None);
+                    }
+                    if !more {
+                        return Ok(Some(data));
+                    }
+                }
             }
             Some(_) => {}
             None => thread::sleep(Duration::from_millis(2)),
         }
     }
-    conn.destroy_window(requestor)?;
-    conn.flush()?;
-    Ok(reply)
+    Ok(None)
 }
 
 /// ホストのアプリがドラッグで渡している形式（XdndSelection の TARGETS）。分からなければ空。
 pub(super) fn offered(conn: &RustConnection, root: Window) -> Result<Vec<String>, Error> {
-    let targets: Vec<u32> = convert(conn, root, |atoms| atoms.TARGETS)?
-        .and_then(|reply| Some(reply.value32()?.collect()))
-        .unwrap_or_default();
-    targets
-        .into_iter()
-        .map(|target| {
-            let name = conn.get_atom_name(target)?.reply()?.name;
-            Ok(String::from_utf8_lossy(&name).into_owned())
-        })
-        .collect()
+    // 一覧は見張りスレッドが利用者の中身を読む前に調べるため、大きさ・件数・時間に上限を付ける。
+    let targets: Vec<u32> = convert_within(conn, root, |atoms| atoms.TARGETS, MAX_TARGETS_DATA)?
+        .unwrap_or_default()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|bytes| u32::from_le_bytes(*bytes))
+        .collect();
+    let deadline = Instant::now() + REPLY_WAIT;
+    let mut names = Vec::new();
+    for target in targets.into_iter().take(MAX_TARGETS) {
+        if Instant::now() >= deadline {
+            break;
+        }
+        let name = conn.get_atom_name(target)?.reply()?.name;
+        names.push(String::from_utf8_lossy(&name).into_owned());
+    }
+    Ok(names)
 }
 
 /// ホストのアプリがドラッグで渡している、`mime` 形式の中身。
@@ -198,7 +270,7 @@ pub(super) fn read(
     mime: &str,
 ) -> Result<Option<Vec<u8>>, Error> {
     let target = atom(conn, mime)?;
-    Ok(convert(conn, root, |_| target)?.map(|reply| reply.value))
+    convert(conn, root, |_| target)
 }
 
 struct Drag<'a> {
@@ -247,19 +319,37 @@ impl Drag<'_> {
         // 受け手は、受け付けるかを決めるためにデータを読むことがある。返事が来るまで位置を送り直す。
         let position = [0, at, x11rb::CURRENT_TIME, self.atoms.XdndActionCopy];
         self.send(self.atoms.XdndPosition, position)?;
-        let mut accepted = self.wait(self.atoms.XdndStatus)?[1] & 1 != 0;
+        // 返事が来なければ、抜ける前に離れる（受け手にドラッグ状態を残さない）。
+        let mut accepted = match self.wait(self.atoms.XdndStatus) {
+            Ok(status) => status[1] & 1 != 0,
+            Err(error) => {
+                let _ = self.send(self.atoms.XdndLeave, [0; 4]);
+                return Err(error);
+            }
+        };
         let deadline = Instant::now() + REPLY_WAIT;
         while !accepted && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(50));
             self.send(self.atoms.XdndPosition, position)?;
-            accepted = self.wait(self.atoms.XdndStatus)?[1] & 1 != 0;
+            accepted = match self.wait(self.atoms.XdndStatus) {
+                Ok(status) => status[1] & 1 != 0,
+                Err(error) => {
+                    let _ = self.send(self.atoms.XdndLeave, [0; 4]);
+                    return Err(error);
+                }
+            };
         }
         if !accepted {
             self.send(self.atoms.XdndLeave, [0; 4])?;
             return Err(Error("the game window refused the drop".into()));
         }
         self.send(self.atoms.XdndDrop, [0, x11rb::CURRENT_TIME, 0, 0])?;
-        self.wait(self.atoms.XdndFinished)?;
+        // 完了の成功／失敗も見る（失敗したドロップを成功として扱わない）。
+        // 成功フラグはバージョン 5 以降の定義であり、バージョン 4 の受け手は付けない。
+        let finished = self.wait(self.atoms.XdndFinished)?;
+        if version >= 5 && finished[1] & 1 == 0 {
+            return Err(Error("the drop was not accepted".into()));
+        }
         Ok(())
     }
 
@@ -300,7 +390,19 @@ impl Drag<'_> {
                             &self.types,
                         )?;
                         property
+                    } else if request.target == self.atoms.TEXT {
+                        // 送るバイト列は UTF-8 のため、`TEXT` の要求にも実際の符号化である `UTF8_STRING` で返す。
+                        self.conn.change_property8(
+                            PropMode::REPLACE,
+                            request.requestor,
+                            property,
+                            self.atoms.UTF8_STRING,
+                            self.data,
+                        )?;
+                        property
                     } else {
+                        // TIMESTAMP など、答えられない要求は拒否する。選択を取得した時点の
+                        // X サーバー時刻を持たないため、別の時刻系の値を返さない。
                         x11rb::NONE
                     };
                     let reply = SelectionNotifyEvent {

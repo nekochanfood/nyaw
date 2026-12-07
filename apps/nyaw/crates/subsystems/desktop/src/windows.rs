@@ -665,8 +665,8 @@ pub(super) struct Capture {
     mouse: MouseDevice,
     /// 押したまま別の取得元の上へ操作した（戻ったら、このウィンドウを前に出し直す）。
     away: bool,
-    /// 最後に押した位置（[`Capture::drop_into`] をやめるときに戻る）。
-    pressed_at: POINT,
+    /// 最後に押した位置（[`Capture::drop_into`] をやめるときに戻る）。押していなければ `None`。
+    pressed_at: Option<POINT>,
     /// 最後に取得したカーソルのハンドルと画像（同一ハンドルであれば再取得を省略する）。
     cursor: Option<(isize, Option<Arc<Cursor>>)>,
     /// 取得元の手前に出ているメニュー（手前から順）。押した所がメニューなら、取得元でなくても入力を送る。
@@ -764,7 +764,7 @@ impl Capture {
             source,
             mouse: MouseDevice::default(),
             away: false,
-            pressed_at: POINT::default(),
+            pressed_at: None,
             cursor: None,
             menus: Vec::new(),
             _apartment: apartment,
@@ -998,18 +998,34 @@ impl Drop for Grab {
 
 impl Capture {
     /// 押したままのマウスを `at` へ運んで離す。ドロップ先がドラッグの通知を受けてから離す。
+    /// 移動に失敗しても、ボタンは必ず離す。
     fn release_at(&mut self, touch: Touch, at: POINT) -> Result<(), Error> {
         self.away = true;
+        let mut result = Ok(());
         for dx in [0, 1] {
-            let at = POINT {
+            let point = POINT {
                 x: at.x + dx,
                 y: at.y,
             };
-            self.mouse
-                .send(touch.id, TouchPhase::Move, at, Button::Left)?;
+            if let Err(error) = self
+                .mouse
+                .send(touch.id, TouchPhase::Move, point, Button::Left)
+                && result.is_ok()
+            {
+                result = Err(error);
+            }
             std::thread::sleep(DRAG_OVER_WAIT);
         }
-        self.mouse.send(touch.id, TouchPhase::Up, at, Button::Left)
+        let up = self.mouse.send(
+            touch.id,
+            TouchPhase::Up,
+            POINT {
+                x: at.x + 1,
+                y: at.y,
+            },
+            Button::Left,
+        );
+        result.and(up)
     }
 }
 
@@ -1158,7 +1174,7 @@ impl Session for Capture {
             normalized_point(self.bounds()?, touch.x, touch.y)
         };
         if touch.phase == TouchPhase::Down {
-            self.pressed_at = point;
+            self.pressed_at = Some(point);
         }
         self.mouse.send(touch.id, touch.phase, point, button)
     }
@@ -1186,10 +1202,22 @@ impl Session for Capture {
     /// 落ちる。ドラッグが取り消されないように、フォーカスは移さない。ウィンドウを前に出せなければ、押した位置へ
     /// 戻して離す（ほかのアプリに落とさない）。
     fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
-        let target = text::main_window(pid);
+        // 押した位置が分からなければ、接点の座標から求める。どちらも無ければ、変な所で離さずにやめる。
+        let Some(pressed_at) = self.pressed_at.or_else(|| {
+            self.bounds()
+                .ok()
+                .map(|bounds| normalized_point(bounds, touch.x, touch.y))
+        }) else {
+            logger::warn!(
+                "the dragged item was not pressed here, so it is not dropped",
+                pid = pid
+            );
+            return Ok(());
+        };
+        let target = main_window(pid);
         if let Some(window) = target.filter(|&w| drop::accepts_files(w)) {
-            let catcher = drop::Catcher::open(self.pressed_at);
-            let at = catcher.as_ref().map_or(self.pressed_at, |c| c.point);
+            let catcher = drop::Catcher::open(pressed_at);
+            let at = catcher.as_ref().map_or(pressed_at, |c| c.point);
             self.release_at(touch, at)?;
             let files = catcher.map(|c| c.files()).unwrap_or_default();
             if files.is_empty() {
@@ -1222,7 +1250,7 @@ impl Session for Capture {
             }
             Some(point)
         });
-        self.release_at(touch, point.unwrap_or(self.pressed_at))?;
+        self.release_at(touch, point.unwrap_or(pressed_at))?;
         if point.is_none() {
             logger::warn!("cannot drop onto the game window", pid = pid);
         }
@@ -1275,6 +1303,39 @@ fn normalized_point(bounds: RECT, x: f32, y: f32) -> POINT {
         x: bounds.left + ((bounds.right - bounds.left - 1) as f32 * x).round() as i32,
         y: bounds.top + ((bounds.bottom - bounds.top - 1) as f32 * y).round() as i32,
     }
+}
+
+/// プロセス `pid` の、画面に出ている持ち主の無いウィンドウのうち、最も大きいもの。
+/// 文字の入力（`text::type_text`）と、ゲームへのドロップ先の決定と、`window_presence` が共用する。
+pub(super) fn main_window(pid: u32) -> Option<HWND> {
+    struct Search {
+        pid: u32,
+        best: Option<(i64, HWND)>,
+    }
+    unsafe extern "system" fn visit(window: HWND, data: LPARAM) -> BOOL {
+        // SAFETY: `data` は `main_window` が EnumWindows の間だけ貸す `Search`。
+        unsafe {
+            let search = &mut *(data.0 as *mut Search);
+            let mut pid = 0;
+            GetWindowThreadProcessId(window, Some(&mut pid));
+            if pid == search.pid
+                && IsWindowVisible(window).as_bool()
+                && !GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.is_invalid())
+            {
+                let mut rect = RECT::default();
+                let _ = GetWindowRect(window, &mut rect);
+                let area = i64::from(rect.right - rect.left) * i64::from(rect.bottom - rect.top);
+                if search.best.is_none_or(|(best, _)| area > best) {
+                    search.best = Some((area, window));
+                }
+            }
+        }
+        true.into()
+    }
+    let mut search = Search { pid, best: None };
+    // SAFETY: コールバックは `search` を呼び出しの間だけ参照する。
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&raw mut search as isize)) };
+    search.best.map(|(_, window)| window)
 }
 
 #[derive(Default)]

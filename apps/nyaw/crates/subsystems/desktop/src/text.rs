@@ -3,15 +3,6 @@
 
 use std::sync::mpsc::Sender;
 
-#[cfg(windows)]
-use std::sync::Once;
-
-#[cfg(any(windows, target_os = "linux"))]
-use std::{
-    path::PathBuf,
-    sync::atomic::{AtomicU32, Ordering},
-};
-
 use super::*;
 
 /// 読み取る文字数の上限。
@@ -51,7 +42,7 @@ impl TextHost for Os {
 
     fn selection(&self, source: Option<Source>, press: [f32; 2], reply: Sender<Selection>) {
         // 起こせなければ `reply` が落ち、受信側は選択なしとして扱う。
-        let _ = std::thread::Builder::new()
+        if let Err(error) = std::thread::Builder::new()
             .name("desktop-selection".into())
             .spawn(move || {
                 let mut selection = source
@@ -59,92 +50,32 @@ impl TextHost for Os {
                     .unwrap_or_default();
                 selection.text = selection.text.and_then(clean);
                 let _ = reply.send(selection);
-            });
+            })
+        {
+            logger::warn!("cannot start the selection reader", error = error);
+        }
     }
 
     fn type_text(&self, pid: u32, text: String) {
-        let _ = std::thread::Builder::new()
+        if let Err(error) = std::thread::Builder::new()
             .name("desktop-typing".into())
             .spawn(move || {
                 if let Err(error) = type_text(pid, &one_line(&text)) {
                     logger::warn!("cannot type into the game", pid = pid, error = error);
                 }
-            });
-    }
-}
-
-/// 中身をファイルにして渡すときに書き出すフォルダ。受け取った側が後で読むので消さず、次に起動して最初に使うときに
-/// まとめて消す。
-#[cfg(windows)]
-pub(crate) fn drop_folder() -> Option<PathBuf> {
-    static CLEAR: Once = Once::new();
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let root = std::env::temp_dir().join("nyaw-drop");
-    CLEAR.call_once(|| {
-        let _ = std::fs::remove_dir_all(&root);
-    });
-    let folder = root.join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
-    std::fs::create_dir_all(&folder).ok()?;
-    Some(folder)
-}
-
-/// 受け取り側が後で読むため、次回起動後の最初の書き出しまで残す。
-#[cfg(target_os = "linux")]
-pub(crate) fn drop_folder() -> Option<PathBuf> {
-    use std::{
-        fs::{self, DirBuilder},
-        io::ErrorKind,
-        os::unix::fs::{DirBuilderExt, MetadataExt},
-        sync::OnceLock,
-    };
-
-    static ROOT: OnceLock<Option<PathBuf>> = OnceLock::new();
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    // SAFETY: geteuid は引数を取らず、このプロセスの実効 UID を返す。
-    let uid = unsafe { libc::geteuid() };
-    let private = |path: &std::path::Path| {
-        fs::symlink_metadata(path)
-            .is_ok_and(|m| m.is_dir() && m.uid() == uid && m.mode() & 0o777 == 0o700)
-    };
-    let create = |path: &std::path::Path| DirBuilder::new().mode(0o700).create(path);
-    let usable = |root: &std::path::Path| match create(root) {
-        Ok(()) => true,
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => private(root),
-        Err(_) => false,
-    };
-    let root = ROOT
-        .get_or_init(|| {
-            let root = std::env::var_os("XDG_RUNTIME_DIR")
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute() && private(path))
-                .map(|path| path.join("nyaw-drop"))
-                .filter(|path| usable(path))
-                .or_else(|| {
-                    let path = PathBuf::from("/tmp").join(format!("nyaw-drop-{uid}"));
-                    usable(&path).then_some(path)
-                })?;
-            // 前回までのファイルを消す。検証済みのルート自体はそのまま使う。
-            if let Ok(entries) = fs::read_dir(&root) {
-                for entry in entries.flatten() {
-                    if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                        let _ = fs::remove_dir_all(entry.path());
-                    }
-                }
-            }
-            Some(root)
-        })
-        .as_ref()?;
-    loop {
-        let folder = root.join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
-        match create(&folder) {
-            Ok(()) => return Some(folder),
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
-            Err(_) => return None,
+            })
+        {
+            logger::warn!(
+                "cannot start typing into the game",
+                pid = pid,
+                error = error
+            );
         }
     }
 }
 
 /// ゲームへ入力する形にする。改行は Enter になり、書きかけの文章が送信されるので、改行などの制御文字は空白にする。
+/// 共通の入口（[`Os::type_text`]）だけでなく、ドラッグのリンクを直接入力する経路（`linux::text::type_text`）も通す。
 pub(crate) fn one_line(text: &str) -> String {
     text.replace("\r\n", " ")
         .chars()

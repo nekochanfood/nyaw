@@ -8,7 +8,8 @@ use ::windows::{
         Foundation::{GlobalFree, HGLOBAL, HWND, LPARAM, POINT, POINTL, RECT, WPARAM},
         System::{
             Com::{
-                DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, TYMED_HGLOBAL, TYMED_ISTREAM,
+                DVASPECT_CONTENT, FORMATETC, IDataObject, IStream, STGMEDIUM, TYMED_HGLOBAL,
+                TYMED_ISTREAM,
             },
             DataExchange::RegisterClipboardFormatW,
             Memory::{
@@ -72,17 +73,28 @@ impl Catcher {
     pub(super) fn open(around: POINT) -> Option<Self> {
         let (files_to, files) = channel();
         let (ready_to, ready) = channel();
+        let (started_to, started) = channel();
         let entered = Arc::new(AtomicBool::new(false));
+        // 開く側が諦めたことをワーカーに伝える。起動が遅れたワーカーが、諦めたあとにウィンドウを作って残さないため。
+        let cancelled = Arc::new(AtomicBool::new(false));
         let target = Target {
             files: files_to,
             entered: entered.clone(),
         };
+        let serving_cancelled = cancelled.clone();
         let thread = std::thread::spawn(move || {
-            if let Err(error) = serve(around, target, &ready_to) {
+            if let Err(error) = serve(around, target, &started_to, &ready_to, &serving_cancelled) {
                 logger::warn!("cannot open the drop catcher", error = error.to_string());
             }
         });
-        let (thread_id, window) = ready.recv_timeout(Duration::from_secs(1)).ok()?;
+        // スレッド番号は最初に受け取る（開けずに終わるときも、終了を頼めるようにする）。
+        let thread_id = started.recv_timeout(Duration::from_secs(2)).unwrap_or(0);
+        let Ok((thread_id, window)) = ready.recv_timeout(Duration::from_secs(1)) else {
+            // 開けなかった。透明な最前面のウィンドウとスレッドを残さない。
+            cancelled.store(true, Ordering::Release);
+            stop(thread_id, thread);
+            return None;
+        };
         let catcher = Self {
             point: POINT {
                 x: around.x + OFFSET,
@@ -115,6 +127,21 @@ impl Catcher {
     }
 }
 
+/// 受け取り用スレッドを終わらせる。メッセージキューが出来るまで数回試し、終わらなければ切り離す。
+fn stop(thread_id: u32, thread: std::thread::JoinHandle<()>) {
+    if thread_id != 0 {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline && !thread.is_finished() {
+            // SAFETY: 自分で起こしたスレッドのメッセージループを終える。
+            let _ = unsafe { PostThreadMessageW(thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    if thread.is_finished() {
+        let _ = thread.join();
+    }
+}
+
 impl Drop for Catcher {
     fn drop(&mut self) {
         // SAFETY: 自分で起こしたスレッドのメッセージループを終える。
@@ -127,13 +154,21 @@ impl Drop for Catcher {
 fn serve(
     around: POINT,
     target: Target,
+    started: &Sender<u32>,
     ready: &Sender<(u32, usize)>,
+    cancelled: &Arc<AtomicBool>,
 ) -> ::windows::core::Result<()> {
+    // SAFETY: スレッド番号を読むだけである。
+    let _ = started.send(unsafe { GetCurrentThreadId() });
+    // 開く側が諦めたあとに動き出したときは、ウィンドウを作らずに終わる。
+    if cancelled.load(Ordering::Acquire) {
+        return Ok(());
+    }
     // SAFETY: このスレッドで作ったウィンドウと OLE を、このスレッドで片付ける。
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         OleInitialize(None)?;
-        let window = CreateWindowExW(
+        let window = match CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
             w!("STATIC"),
             PCWSTR::null(),
@@ -147,21 +182,48 @@ fn serve(
             None,
             None,
             None,
-        )?;
-        SetLayeredWindowAttributes(window, Default::default(), 1, LWA_ALPHA)?;
+        ) {
+            Ok(window) => window,
+            Err(error) => {
+                OleUninitialize();
+                return Err(error);
+            }
+        };
+        // ウィンドウを作ったあとで諦められたときも、残さずに片付けて終わる。
+        if cancelled.load(Ordering::Acquire) {
+            let _ = DestroyWindow(window);
+            OleUninitialize();
+            return Ok(());
+        }
         let target: IDropTarget = target.into();
-        RegisterDragDrop(window, &target)?;
-        // 作成時に WS_VISIBLE を付けると前面を奪うことがあり、ドラッグが取り消される。
-        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
-        SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags)?;
+        let setup = (|| {
+            SetLayeredWindowAttributes(window, Default::default(), 1, LWA_ALPHA)?;
+            RegisterDragDrop(window, &target)?;
+            // 作成時に WS_VISIBLE を付けると前面を奪うことがあり、ドラッグが取り消される。
+            let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+            SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags)?;
+            Ok::<(), ::windows::core::Error>(())
+        })();
+        // 途中で失敗しても、作ったものをすべて片付ける。
+        if let Err(error) = setup {
+            let _ = RevokeDragDrop(window);
+            let _ = DestroyWindow(window);
+            OleUninitialize();
+            return Err(error);
+        }
+        // 準備通知を受け取る側がもういなければ、ループに入らずに片付けて終わる。
         if ready
             .send((GetCurrentThreadId(), window.0 as usize))
-            .is_ok()
+            .is_err()
         {
-            let mut message = MSG::default();
-            while GetMessageW(&mut message, None, 0, 0).0 > 0 {
-                DispatchMessageW(&message);
-            }
+            let _ = RevokeDragDrop(window);
+            let _ = DestroyWindow(window);
+            OleUninitialize();
+            return Ok(());
+        }
+        let mut message = MSG::default();
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+            DispatchMessageW(&message);
         }
         let _ = RevokeDragDrop(window);
         let _ = DestroyWindow(window);
@@ -211,6 +273,8 @@ impl IDropTarget_Impl for Target_Impl {
     }
 
     fn DragLeave(&self) -> ::windows::core::Result<()> {
+        // 入り直していないドラッグを「入ったまま」として扱わない（`files` の待ち時間を伸ばさない）。
+        self.entered.store(false, Ordering::Release);
         Ok(())
     }
 
@@ -221,8 +285,15 @@ impl IDropTarget_Impl for Target_Impl {
         _: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> ::windows::core::Result<()> {
-        answer(effect);
-        let _ = self.files.send(data.ok().map(files_of).unwrap_or_default());
+        let files = data.ok().map(files_of).unwrap_or_default();
+        if files.is_empty() {
+            // 保存できたファイルがなければ、コピー成功とは報告しない。
+            // SAFETY: OLE が呼び出しの間有効な出力先を渡す。
+            unsafe { *effect = DROPEFFECT_NONE };
+        } else {
+            answer(effect);
+        }
+        let _ = self.files.send(files);
         Ok(())
     }
 }
@@ -244,39 +315,86 @@ fn registered(name: PCWSTR) -> u16 {
     unsafe { RegisterClipboardFormatW(name) as u16 }
 }
 
+/// 仮想ファイル 1 件の大きさの上限。超えるものは渡さない（メモリとディスクを圧迫しない）。
+const MAX_FILE: usize = 512 << 20;
+
+/// `used` に無い名前を予約して返す。同じ名前が重なったら番号を付け、番号付きの名前も重なることがあるため、
+/// 未使用の名前が確保できるまで番号を変える。Windows のファイル名は大文字小文字を区別しない。
+fn reserved_name(
+    used: &mut std::collections::HashSet<String>,
+    file_name: OsString,
+    index: usize,
+) -> Option<OsString> {
+    let stem = Path::new(&file_name)
+        .file_stem()?
+        .to_string_lossy()
+        .into_owned();
+    let ext = Path::new(&file_name)
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned());
+    let mut candidate = file_name;
+    let mut number = index;
+    // 末尾のピリオドと空白は Windows で除いて扱われるため、比較の前に除く（`report.txt` と `report.txt.` を同じ名前とする）。
+    while !used.insert(
+        candidate
+            .to_string_lossy()
+            .trim_end_matches(['.', ' '])
+            .to_lowercase(),
+    ) {
+        candidate = match &ext {
+            Some(ext) => format!("{stem} ({number}).{ext}").into(),
+            None => format!("{stem} ({number})").into(),
+        };
+        number += 1;
+    }
+    Some(candidate)
+}
+
 /// ドラッグされた内容のファイル。実ファイルがあればそのパス、仮想ファイルなら一時フォルダへ書き出したパス。
 fn files_of(data: &IDataObject) -> Vec<PathBuf> {
     if let Some(mut medium) = get(data, CF_HDROP.0, -1, TYMED_HGLOBAL.0) {
-        // SAFETY: CF_HDROP の HGLOBAL は HDROP で、解放するまで有効。
-        let files: Vec<PathBuf> = unsafe {
-            let drop = HDROP(medium.u.hGlobal.0);
-            let files = (0..DragQueryFileW(drop, u32::MAX, None))
-                .map(|i| {
-                    let mut name = vec![0; DragQueryFileW(drop, i, None) as usize + 1];
-                    let len = DragQueryFileW(drop, i, Some(&mut name)) as usize;
-                    PathBuf::from(OsString::from_wide(&name[..len]))
-                })
-                .collect();
-            ReleaseStgMedium(&mut medium);
-            files
-        };
-        if !files.is_empty() {
-            return files;
+        // 申告された媒体の型をそのまま信じず、HGLOBAL のときだけ HDROP として読む。
+        if medium.tymed == TYMED_HGLOBAL.0 as u32 {
+            // SAFETY: CF_HDROP の HGLOBAL は HDROP で、解放するまで有効。
+            let files: Vec<PathBuf> = unsafe {
+                let drop = HDROP(medium.u.hGlobal.0);
+                let files = (0..DragQueryFileW(drop, u32::MAX, None))
+                    .map(|i| {
+                        let mut name = vec![0; DragQueryFileW(drop, i, None) as usize + 1];
+                        let len = DragQueryFileW(drop, i, Some(&mut name)) as usize;
+                        PathBuf::from(OsString::from_wide(&name[..len]))
+                    })
+                    .collect();
+                ReleaseStgMedium(&mut medium);
+                files
+            };
+            if !files.is_empty() {
+                return files;
+            }
+        } else {
+            // SAFETY: 自分で得た媒体である。
+            unsafe { ReleaseStgMedium(&mut medium) };
         }
     }
     let Some(mut medium) = get(data, registered(CFSTR_FILEDESCRIPTORW), -1, TYMED_HGLOBAL.0) else {
         return Vec::new();
     };
+    if medium.tymed != TYMED_HGLOBAL.0 as u32 {
+        // SAFETY: 自分で得た媒体である。
+        unsafe { ReleaseStgMedium(&mut medium) };
+        return Vec::new();
+    }
     // SAFETY: FILEGROUPDESCRIPTORW の HGLOBAL は、件数の後に件数分の記述が並ぶ。大きさを超えて読まない。
+    // 件数を読む前に、件数が入る大きさか確かめる。
     let descriptors: Vec<FILEDESCRIPTORW> = unsafe {
         let memory = medium.u.hGlobal;
+        let size = GlobalSize(memory);
         let group = GlobalLock(memory) as *const FILEGROUPDESCRIPTORW;
-        let descriptors = if group.is_null() {
+        let descriptors = if group.is_null() || size < size_of::<u32>() {
             Vec::new()
         } else {
             let first = (&raw const (*group).fgd) as *const FILEDESCRIPTORW;
-            let fits =
-                GlobalSize(memory).saturating_sub(size_of::<u32>()) / size_of::<FILEDESCRIPTORW>();
+            let fits = size.saturating_sub(size_of::<u32>()) / size_of::<FILEDESCRIPTORW>();
             let count = ((&raw const (*group).cItems).read_unaligned() as usize).min(fits);
             (0..count).map(|i| first.add(i).read_unaligned()).collect()
         };
@@ -284,9 +402,10 @@ fn files_of(data: &IDataObject) -> Vec<PathBuf> {
         ReleaseStgMedium(&mut medium);
         descriptors
     };
-    let Some(folder) = crate::text::drop_folder() else {
+    let Some(folder) = crate::drop_folder() else {
         return Vec::new();
     };
+    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
     descriptors
         .iter()
         .enumerate()
@@ -295,58 +414,109 @@ fn files_of(data: &IDataObject) -> Vec<PathBuf> {
             let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
             // 名前は取得元（Web ページなど）が決めるので、フォルダの指定を落とす。
             let name = OsString::from_wide(&name[..len]);
-            let path = folder.join(Path::new(&name).file_name()?);
+            let file_name = Path::new(&name).file_name()?.to_os_string();
+            let file_name = reserved_name(&mut used, file_name, i)?;
+            let path = folder.join(&file_name);
             let size = (descriptor.dwFlags & FD_FILESIZE.0 as u32 != 0).then(|| {
                 (u64::from(descriptor.nFileSizeHigh) << 32 | u64::from(descriptor.nFileSizeLow))
                     as usize
             });
-            let bytes = contents(data, i as i32, size)?;
-            std::fs::write(&path, bytes).ok()?;
-            Some(path)
+            write_out(data, i as i32, size, &path)
         })
         .collect()
 }
 
-/// 仮想ファイルの中身。
-// ponytail: 中身を丸ごとメモリに読む。大きなファイルを扱うなら少しずつ書き出す。
-fn contents(data: &IDataObject, index: i32, size: Option<usize>) -> Option<Vec<u8>> {
+/// 仮想ファイルの中身を `path` へ書き出す。大きさの上限を超えたら、途中まで書いたファイルを消して諦める。
+fn write_out(data: &IDataObject, index: i32, size: Option<usize>, path: &Path) -> Option<PathBuf> {
     let tymed = TYMED_ISTREAM.0 | TYMED_HGLOBAL.0;
     let mut medium = get(data, registered(CFSTR_FILECONTENTS), index, tymed)?;
-    // SAFETY: `tymed` が示す側の共用体を、解放するまで読む。
+    // SAFETY: `tymed` が示す側の共用体を、解放するまで読む。型が合わないものは読まない。
     unsafe {
-        let bytes = if medium.tymed == TYMED_ISTREAM.0 as u32 {
-            medium.u.pstm.as_ref().and_then(|stream| {
-                let mut bytes = Vec::new();
-                let mut buffer = vec![0u8; 64 * 1024];
-                loop {
-                    let mut read = 0;
-                    stream
-                        .Read(
-                            buffer.as_mut_ptr().cast(),
-                            buffer.len() as u32,
-                            Some(&mut read),
-                        )
-                        .ok()
-                        .ok()?;
-                    if read == 0 {
-                        return Some(bytes);
-                    }
-                    bytes.extend_from_slice(&buffer[..read as usize]);
-                }
-            })
+        let written = if medium.tymed == TYMED_ISTREAM.0 as u32 {
+            medium
+                .u
+                .pstm
+                .as_ref()
+                .and_then(|stream| write_stream(stream, path))
+        } else if medium.tymed == TYMED_HGLOBAL.0 as u32 {
+            write_hglobal(medium.u.hGlobal, path, size)
         } else {
-            let memory = medium.u.hGlobal;
-            let start = GlobalLock(memory) as *const u8;
-            let bytes = (!start.is_null()).then(|| {
-                let len = size.unwrap_or(usize::MAX).min(GlobalSize(memory));
-                std::slice::from_raw_parts(start, len).to_vec()
-            });
-            let _ = GlobalUnlock(memory);
-            bytes
+            None
         };
         ReleaseStgMedium(&mut medium);
-        bytes
+        written
     }
+}
+
+/// `path` を新規に作る。既にあるファイル（別名で指すものを含む）は上書きせず、失敗する。
+fn create_new(path: &Path) -> Option<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .ok()
+}
+
+/// ストリームの中身を `path` へ少しずつ書き出す。途中で失敗したら、書きかけを消す。
+fn write_stream(stream: &IStream, path: &Path) -> Option<PathBuf> {
+    use std::io::Write as _;
+    let mut file = create_new(path)?;
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut total = 0usize;
+    loop {
+        let mut read = 0u32;
+        // SAFETY: バッファは呼び出しの間有効で、`read` には書かれたバイト数が入る。
+        let result = unsafe {
+            stream.Read(
+                buffer.as_mut_ptr().cast(),
+                buffer.len() as u32,
+                Some(&mut read),
+            )
+        };
+        if result.is_err() || read as usize > buffer.len() {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return None;
+        }
+        if read == 0 {
+            return Some(path.to_path_buf());
+        }
+        total += read as usize;
+        if total > MAX_FILE || file.write_all(&buffer[..read as usize]).is_err() {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return None;
+        }
+    }
+}
+
+/// HGLOBAL の中身を `path` へ書き出す。申告の大きさを超えては読まない。
+fn write_hglobal(memory: HGLOBAL, path: &Path, size: Option<usize>) -> Option<PathBuf> {
+    // SAFETY: 自分で得た HGLOBAL の大きさを読むだけである。
+    let total = unsafe { GlobalSize(memory) };
+    if total > MAX_FILE {
+        return None;
+    }
+    let len = size.map_or(total, |n| n.min(total));
+    // SAFETY: 得たメモリを、大きさの範囲でロックする。
+    let start = unsafe { GlobalLock(memory) } as *const u8;
+    if start.is_null() {
+        return None;
+    }
+    // SAFETY: ロックの間、`len` バイトが有効である。
+    let bytes = unsafe { std::slice::from_raw_parts(start, len) }.to_vec();
+    // SAFETY: ロックを解く。
+    let _ = unsafe { GlobalUnlock(memory) };
+    // 中身を確かめてからファイルを作る。既にあるファイルは上書きしない。
+    use std::io::Write as _;
+    let mut file = create_new(path)?;
+    if file.write_all(&bytes).is_err() {
+        // 自分で作ったファイルだけを消す。
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return None;
+    }
+    Some(path.to_path_buf())
 }
 
 /// `WM_DROPFILES` をウィンドウの中央へのドロップとして送る。メモリは受け取った側が `DragFinish` で解放する。
@@ -457,7 +627,48 @@ mod tests {
             panic!("{files:?}");
         };
         assert_eq!(file.file_name().unwrap(), "picture.png");
-        assert!(file.starts_with(std::env::temp_dir().join("nyaw-drop")));
+        assert!(file.starts_with(std::env::temp_dir().join("nyaw-drop-v2")));
         assert_eq!(std::fs::read(file).unwrap(), b"png");
+    }
+
+    /// 同じ名前や番号付きの名前が重なっても、別名を予約する。大文字小文字の違いや末尾のピリオドも同じ名前として扱う。
+    #[test]
+    fn duplicate_names_are_reserved_under_a_numbered_name() {
+        let offered = [
+            "a (2).png",
+            "a.png",
+            "a.png",
+            "A.PNG",
+            "noext",
+            "noext",
+            "report.txt",
+            "report.txt.",
+            "report.txt ",
+        ];
+        let mut used = std::collections::HashSet::new();
+        let names: Vec<String> = offered
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                reserved_name(&mut used, OsString::from(name), i)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "a (2).png",
+                "a.png",
+                "a (3).png",
+                "A (4).PNG",
+                "noext",
+                "noext (5)",
+                "report.txt",
+                "report.txt (7).",
+                "report (8).txt "
+            ]
+        );
     }
 }

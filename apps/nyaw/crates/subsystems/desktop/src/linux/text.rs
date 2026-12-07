@@ -61,7 +61,7 @@ pub(crate) fn drag_image() -> Option<Icon> {
     })
 }
 
-use super::xdnd::{TEXT, URI_LIST};
+use super::xdnd::{TEXT, TEXT_SEND, URI_LIST};
 use super::{hyprland, kwin, sway, wlr_drag};
 
 /// 中身を持つ形式の名前（ブラウザーが、ドラッグした画像などに付ける）。
@@ -164,8 +164,12 @@ fn watch_host_drags() {
         let _ = thread::Builder::new()
             .name("host-drag-watch".into())
             .spawn(|| {
-                if let Err(error) = host_drags() {
-                    logger::info!("cannot watch host drags", error = error);
+                // 一時的なエラーで終わらせず、少し待って見張り直す。
+                loop {
+                    if let Err(error) = host_drags() {
+                        logger::info!("cannot watch host drags", error = error);
+                    }
+                    thread::sleep(Duration::from_secs(5));
                 }
             });
     });
@@ -200,7 +204,19 @@ pub(crate) fn dragged_data() -> Option<(&'static [&'static str], Vec<u8>)> {
         }
     }
     let text = TEXT.iter().find(|t| types.iter().any(|o| o == *t))?;
-    compositor::read_drag(text).map(|bytes| (&TEXT[..], bytes))
+    let bytes = compositor::read_drag(text)?;
+    // 提示する形式は [`TEXT_SEND`]（UTF-8 の形式だけ）のため、バイト列を UTF-8 にそろえる。
+    // `STRING` は Latin-1 なので変換し、`TEXT`（複合テキスト）は変換できないものとして送らない。
+    let bytes = match *text {
+        "STRING" => bytes
+            .iter()
+            .map(|&b| b as char)
+            .collect::<String>()
+            .into_bytes(),
+        "TEXT" if bytes.contains(&0x1b) => return None,
+        _ => bytes,
+    };
+    Some((&TEXT_SEND[..], bytes))
 }
 
 /// nyaw の中のコンポジタで、ドラッグ中のアプリが運んでいるリンクの URL。ドラッグの間に呼ぶ。
@@ -313,17 +329,30 @@ pub(super) fn uris_of(types: &[String], read: impl Fn(&str) -> Option<Vec<u8>>) 
     let written = named.or_else(image).and_then(|(mime, name)| {
         let bytes = read(mime).filter(|b| !b.is_empty())?;
         // 名前は取得元（Web ページなど）が決めるので、フォルダの指定を落とす。
-        let path = crate::text::drop_folder()?.join(Path::new(&name).file_name()?);
-        use std::io::Write;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .ok()?;
-        file.write_all(&bytes).ok()?;
-        Some(file_uri(&path))
+        let path = crate::drop_folder()?.join(Path::new(&name).file_name()?);
+        // 既存のエントリ（リンクを含む）は追跡せず、新規に作ったファイルにだけ書く。
+        write_new(&path, &bytes).then(|| file_uri(&path))
     });
     written.map_or(list, |uri| vec![uri])
+}
+
+/// `path` を新規に作って `bytes` を書く。既にあるエントリは上書きも追跡もせず、失敗する。
+fn write_new(path: &Path, bytes: &[u8]) -> bool {
+    use std::io::Write as _;
+    let Ok(mut file) = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    else {
+        return false;
+    };
+    if file.write_all(bytes).is_err() {
+        // 自分で作ったファイルだけを消す。
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return false;
+    }
+    true
 }
 
 fn file_uri(path: &Path) -> String {
@@ -345,6 +374,124 @@ pub(crate) fn has_x11_window(pid: u32) -> bool {
     })
 }
 
+/// プロセス `pid` が、文字や項目を送れるウィンドウを持つか。X11 のウィンドウに加えて、
+/// sway と Hyprland の Wayland のウィンドウも数える（`type_text` がそちらへも送れるため）。
+/// 数えなければ、候補が複数あるときに、送れない候補（X11 のウィンドウを持つ別のプロセス）を選びかねない。
+/// sway と Hyprland への照会は外部コマンドで最大数秒かかるため、呼び出し元のスレッド（フレームループ）で
+/// 待たず、ワーカーが調べた結果を返す。照会が終わっていないときは `None` を返し、「ウィンドウなし」と
+/// 区別する（呼び出し側は、未確認の候補がある間は候補を確定しない）。
+pub(crate) fn window_presence(pid: u32) -> Option<bool> {
+    if has_x11_window(pid) {
+        return Some(true);
+    }
+    wayland_window(pid)
+}
+
+/// sway と Hyprland の照会結果を置く場所。問い合わせ中のプロセスも覚え、同じ照会を重ねない。
+/// 値の `None` は前回の照会が失敗したこと（時刻だけ覚え、再照会の間隔を空ける）。
+#[derive(Default)]
+struct WindowCache {
+    entries: std::collections::HashMap<u32, (Option<bool>, Instant)>,
+    pending: std::collections::HashSet<u32>,
+}
+
+/// 照会結果を保つ時間。これを過ぎた「持たない」結果は未確認として返し、調べ直す。
+const WAYLAND_WINDOW_TTL: Duration = Duration::from_secs(5);
+
+impl WindowCache {
+    /// `pid` の結果（照会前・照会中・失敗直後は `None`）と、ワーカーへ照会を頼む必要があるか。
+    /// 期限を過ぎた「持つ」結果は前回の結果を返しながら調べ直すが、「持たない」結果は古いと
+    /// 未確認として返し、誤って別の候補を唯一の候補にしない。
+    fn lookup(&mut self, pid: u32, now: Instant) -> (Option<bool>, bool) {
+        let entry = self.entries.get(&pid).copied();
+        let fresh = |at: Instant| now.duration_since(at) < WAYLAND_WINDOW_TTL;
+        if self.pending.contains(&pid) {
+            let cached = entry.and_then(|(window, at)| match window {
+                Some(true) => Some(true),
+                Some(false) if fresh(at) => Some(false),
+                _ => None,
+            });
+            return (cached, false);
+        }
+        match entry {
+            Some((Some(true), at)) if fresh(at) => (Some(true), false),
+            Some((Some(true), _)) => {
+                self.pending.insert(pid);
+                (Some(true), true)
+            }
+            Some((Some(false), at)) if fresh(at) => (Some(false), false),
+            Some((_, at)) if fresh(at) => (None, false),
+            _ => {
+                self.pending.insert(pid);
+                (None, true)
+            }
+        }
+    }
+
+    fn store(&mut self, pid: u32, window: Option<bool>, now: Instant) {
+        self.entries.insert(pid, (window, now));
+        self.pending.remove(&pid);
+    }
+
+    fn cancel(&mut self, pid: u32) {
+        self.pending.remove(&pid);
+    }
+}
+
+static WAYLAND_WINDOWS: std::sync::LazyLock<Mutex<WindowCache>> =
+    std::sync::LazyLock::new(|| Mutex::new(WindowCache::default()));
+
+/// sway か Hyprland のウィンドウを持つか。照会はワーカーへ頼み、前回の結果をすぐに返す（未照会は `None`）。
+fn wayland_window(pid: u32) -> Option<bool> {
+    let (cached, ask) = WAYLAND_WINDOWS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .lookup(pid, Instant::now());
+    if ask {
+        ask_wayland_window(pid);
+    }
+    cached
+}
+
+/// 非稼働のコンポジタは「なし」、照会の失敗は未確認として合成する。
+fn combine_presence(sway: Option<bool>, hyprland: Option<bool>) -> Option<bool> {
+    match (sway, hyprland) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
+        _ => None,
+    }
+}
+
+/// ワーカーに `pid` の照会を頼む。ワーカーはチャンネルで受け取り、結果を置き場所へ戻す。
+fn ask_wayland_window(pid: u32) {
+    static SENDER: std::sync::OnceLock<std::sync::mpsc::Sender<u32>> = std::sync::OnceLock::new();
+    let sender = SENDER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = thread::Builder::new()
+            .name("game-window-check".into())
+            .spawn(move || {
+                while let Ok(pid) = rx.recv() {
+                    // 照会に失敗したときは「持たない」とせず、未確認（`None`）のまま残す。
+                    let window = combine_presence(
+                        sway::window_presence(pid),
+                        hyprland::window_presence(pid),
+                    );
+                    WAYLAND_WINDOWS
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .store(pid, window, Instant::now());
+                }
+            });
+        tx
+    });
+    if sender.send(pid).is_err() {
+        WAYLAND_WINDOWS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancel(pid);
+    }
+}
+
 /// プロセス `pid` のウィンドウへ、`uris` をドロップする。
 pub(crate) fn drop_uris(pid: u32, uris: &[String]) -> Result<(), Error> {
     let (conn, screen) = x11rb::connect(None)?;
@@ -364,6 +511,9 @@ const SHIFT: u16 = 42;
 /// プロセス `pid` のウィンドウを前に出して、`text` を入力する。ウィンドウが見つからないか前に出せない、または途中で
 /// フォーカスが移ったら、ほかのアプリに入力しないようにやめる。
 pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
+    // ドラッグのリンクの入力は、共通の入口（`Stream::type_into`）を通らないため、ここでも整形する
+    // （共通側でも同じ整形をする。二重に通しても結果は変わらない）。
+    let text = &crate::text::one_line(text);
     let x11 = x11rb::connect(None)
         .map_err(Error::from)
         .and_then(|(conn, screen)| {
@@ -372,31 +522,35 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
             Ok(window.map(|window| (conn, root, window)))
         });
     // フォーカスの移動から貼り付けと復元の終わりまで、ほかの要求と重ねない。
-    let mut typing = TYPE_LOCK.lock().unwrap();
+    let mut typing = TYPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // Wayland では、コンポジタのフォーカスも移す（Xwayland は、コンポジタのフォーカスが無いウィンドウに入力を渡さない）。
     let sway = sway::window_center(pid).is_some() && sway::focus(pid);
-    let hyprland = hyprland::window_center(pid).is_some() && hyprland::focus(pid);
+    let hyprland = !sway && hyprland::window_center(pid).is_some() && hyprland::focus(pid);
     let compositor = sway || hyprland;
     let moved = compositor || kwin::focus(pid);
     if moved {
         thread::sleep(Duration::from_millis(100));
+        // ホスト側へフォーカスを移したら、nyaw の中のコンポジタ側のフォーカス調停も外す。
+        super::focus::host_pressed();
     }
     let Ok(Some((conn, root, window))) = x11 else {
         // Wayland のウィンドウは、仮想キーボードで `Ctrl+V` を送って貼り付ける。
+        // 送る直前に、目的のウィンドウがフォーカスを持っているか確かめる（クリップボードの保存の間に移ることがある）。
         if !compositor {
             return Err(Error("cannot find the game window".into()));
         }
         return super::paste::paste(text, || {
             super::keyboard::ctrl_v_wayland(KEY_HOLD, || {
-                if hyprland {
-                    hyprland::focused(pid)
-                } else {
+                if sway {
                     sway::focused(pid)
+                } else {
+                    hyprland::focused(pid)
                 }
             })
         });
     };
     activate(&conn, root, window)?;
+    super::focus::host_pressed();
     if typing.is_none() {
         *typing = Some(X11::new().map_err(Error)?);
     }
@@ -571,6 +725,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_negative_result_does_not_mask_an_unconfirmed_compositor() {
+        assert_eq!(combine_presence(None, Some(false)), None);
+        assert_eq!(combine_presence(Some(false), None), None);
+        assert_eq!(combine_presence(Some(true), None), Some(true));
+        assert_eq!(combine_presence(Some(false), Some(false)), Some(false));
+    }
+
+    #[test]
     fn a_drag_becomes_file_uris_or_a_temporary_file() {
         let types = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<_>>();
         // 実ファイルがあれば、中身を読まずにそのまま渡す。
@@ -603,6 +765,58 @@ mod tests {
         });
         assert_eq!(uris, ["http://example.com/"]);
         assert!(!is_item("text/plain;charset=utf-8"));
+    }
+
+    /// 照会は一度だけ頼み、「持つ」結果は期限を過ぎても返しながら調べ直す。
+    /// 照会前・照会中と、期限を過ぎた「持たない」結果は未確認（`None`）として返す。
+    /// 照会に失敗した結果は「持たない」として覚えず、期限のあいだ再照会も頼まない。
+    #[test]
+    fn a_wayland_window_check_is_asked_for_once_and_reused_until_it_expires() {
+        let mut cache = WindowCache::default();
+        let start = Instant::now();
+        assert_eq!(cache.lookup(7, start), (None, true));
+        assert_eq!(cache.lookup(7, start), (None, false));
+        cache.store(7, Some(true), start);
+        assert_eq!(
+            cache.lookup(7, start + Duration::from_secs(1)),
+            (Some(true), false)
+        );
+        let expired = start + WAYLAND_WINDOW_TTL + Duration::from_secs(1);
+        assert_eq!(cache.lookup(7, expired), (Some(true), true));
+        assert_eq!(cache.lookup(7, expired), (Some(true), false));
+        cache.store(7, Some(false), expired);
+        assert_eq!(cache.lookup(7, expired), (Some(false), false));
+        // 期限を過ぎた「持たない」は未確認として返し、調べ直しを頼む。
+        let stale = expired + WAYLAND_WINDOW_TTL + Duration::from_secs(1);
+        assert_eq!(cache.lookup(7, stale), (None, true));
+        assert_eq!(cache.lookup(7, stale), (None, false));
+        // 照会の失敗は「持たない」ではない。期限のあいだは頼み直さず、過ぎたら頼む。
+        cache.store(7, None, stale);
+        assert_eq!(cache.lookup(7, stale), (None, false));
+        let retry = stale + WAYLAND_WINDOW_TTL + Duration::from_secs(1);
+        assert_eq!(cache.lookup(7, retry), (None, true));
+        assert_eq!(cache.lookup(8, retry), (None, true));
+    }
+
+    /// 既存のエントリ（リンクを含む）は追跡せず、新規ファイルにだけ書く。
+    #[cfg(unix)]
+    #[test]
+    fn write_new_never_follows_an_existing_entry() {
+        let dir = std::env::temp_dir().join(format!("nyaw-write-new-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("target.txt");
+        std::fs::write(&target, b"keep").unwrap();
+        let link = dir.join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(!write_new(&link, b"evil"));
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+        assert!(!write_new(&target, b"evil"));
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+        let fresh = dir.join("fresh.txt");
+        assert!(write_new(&fresh, b"new"));
+        assert_eq!(std::fs::read(&fresh).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

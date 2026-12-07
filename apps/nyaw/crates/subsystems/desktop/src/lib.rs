@@ -601,17 +601,18 @@ pub fn themed_icon(value: &str) -> Option<Icon> {
 }
 
 /// プロセス `pid` が、文字や項目を送れるウィンドウを持つか。OpenXR のゲームの候補（ランタイムのライブラリを読み込んでいる
-/// プロセス。ほかのオーバーレイも含む）を、ウィンドウを持つものに絞るために使う。表示サーバーへの問い合わせで待機するため、
-/// フレームループで毎フレームは呼び出さない。
-pub fn has_window(pid: u32) -> bool {
+/// プロセス。ほかのオーバーレイも含む）を、ウィンドウを持つものに絞るために使う。Linux の sway と Hyprland への
+/// 問い合わせはワーカーが行い、ここではその結果を返すため、呼び出しは待たない。照会が終わっていないときは
+/// `None` を返すため、呼び出し側は未確認の候補がある間、候補を確定しないこと。
+pub fn window_presence(pid: u32) -> Option<bool> {
     #[cfg(windows)]
-    return windows::text::main_window(pid).is_some();
+    return Some(windows::main_window(pid).is_some());
     #[cfg(target_os = "linux")]
-    return linux::text::has_x11_window(pid);
+    return linux::text::window_presence(pid);
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = pid;
-        false
+        Some(false)
     }
 }
 
@@ -748,6 +749,121 @@ pub fn os_keyboard() -> os::keyboard::Watcher {
     return os::keyboard::Watcher::with_host(linux::keyboard());
     #[cfg(not(target_os = "linux"))]
     os::keyboard::Watcher::new()
+}
+
+/// 中身をファイルにして渡すときに書き出すフォルダ。受け取った側が後で読むので消さず、最近のフォルダーだけを残す。
+/// Linux では利用者専用の実行時ディレクトリを使い、共有の一時ディレクトリに予測可能な名前で置かない。
+/// フォルダーは排他的に作るため、再起動後に連番が戻っても既存のフォルダーを再利用しない。
+pub(crate) fn drop_folder() -> Option<std::path::PathBuf> {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    #[cfg(target_os = "linux")]
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    #[cfg(not(target_os = "linux"))]
+    let base = std::env::temp_dir();
+    drop_folder_in(&base, &NEXT)
+}
+
+/// `base` の下の `nyaw-drop-v2` に、未使用の番号のフォルダーを排他的に作る。
+/// 旧ビルドは同名の `nyaw-drop` を初回の書き出しで丸ごと消すため、ルート名を分ける
+/// （戻した旧ビルドや並行して動く旧ビルドに、新しいビルドのパスを消させない）。
+fn drop_folder_in(
+    base: &std::path::Path,
+    next: &std::sync::atomic::AtomicU32,
+) -> Option<std::path::PathBuf> {
+    let root = base.join("nyaw-drop-v2");
+    ensure_drop_root(&root)?;
+    loop {
+        let folder = root.join(next.fetch_add(1, Ordering::Relaxed).to_string());
+        match create_drop_dir(&folder) {
+            Ok(()) => {
+                sweep_drop_folders(&root, &folder);
+                return Some(folder);
+            }
+            // 再起動後など、同じ番号が既にあるときは次の番号を試す（既存の中身を上書きしない）。
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return None,
+        }
+    }
+}
+
+/// 書き出し用フォルダーの親を作る。既にあるときは、リンクではなく現在の利用者のフォルダーであることを確かめる。
+fn ensure_drop_root(root: &std::path::Path) -> Option<()> {
+    match create_drop_dir(root) {
+        Ok(()) => Some(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && own_dir(root) => {
+            #[cfg(target_os = "linux")]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                let _ = std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700));
+            }
+            Some(())
+        }
+        _ => None,
+    }
+}
+
+/// フォルダーを一つ作る。Linux では現在の利用者だけが入れる権限にする。
+fn create_drop_dir(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        std::fs::DirBuilder::new().mode(0o700).create(path)
+    }
+    #[cfg(not(target_os = "linux"))]
+    std::fs::create_dir(path)
+}
+
+/// `path` がリンクではなく、現在の利用者のフォルダーか。確かめられないときは偽。
+fn own_dir(path: &std::path::Path) -> bool {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    let file_type = metadata.file_type();
+    if file_type.is_symlink() || !file_type.is_dir() {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        // SAFETY: ユーザー番号を読むだけである。
+        if metadata.uid() != unsafe { libc::geteuid() } {
+            return false;
+        }
+    }
+    true
+}
+
+/// 書き出し用フォルダーのうち、最近の数件より古いものを消す（セッション中にも積み上げない）。
+fn sweep_drop_folders(root: &std::path::Path, keep: &std::path::Path) {
+    const KEEP: usize = 32;
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let mut folders: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            // 連番のフォルダーだけを対象にする（ほかのファイルには触らない）。
+            path.file_name()?.to_str()?.parse::<u32>().ok()?;
+            if path == keep {
+                return None;
+            }
+            // リンクや、現在の利用者でないフォルダーは消さない。
+            let file_type = entry.file_type().ok()?;
+            if file_type.is_symlink() || !file_type.is_dir() || !own_dir(&path) {
+                return None;
+            }
+            let modified = entry.metadata().ok()?.modified().ok()?;
+            Some((modified, path))
+        })
+        .collect();
+    folders.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
+    for (_, path) in folders.into_iter().skip(KEEP) {
+        let _ = std::fs::remove_dir_all(path);
+    }
 }
 
 /// `items` を、名前に `query` を含むもの（大文字小文字を区別しない）に絞る。空なら全部。
@@ -1627,6 +1743,105 @@ mod tests {
         );
     }
 
+    #[test]
+    fn sweeping_drop_folders_keeps_only_the_recent_numbered_ones() {
+        let root =
+            std::env::temp_dir().join(format!("nyaw-drop-sweep-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        for n in 0..40 {
+            std::fs::create_dir_all(root.join(n.to_string())).unwrap();
+        }
+        std::fs::create_dir_all(root.join("keep-me")).unwrap();
+        std::fs::write(root.join("a-file"), b"x").unwrap();
+        sweep_drop_folders(&root, &root.join("not-there"));
+        let remaining: Vec<String> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        let numbered = remaining
+            .iter()
+            .filter(|n| n.parse::<u32>().is_ok())
+            .count();
+        assert_eq!(numbered, 32, "{remaining:?}");
+        assert!(remaining.iter().any(|n| n == "keep-me"), "{remaining:?}");
+        assert!(remaining.iter().any(|n| n == "a-file"), "{remaining:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn drop_folders_are_never_reused_across_restarts() {
+        let base =
+            std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-reuse", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let previous = base.join("nyaw-drop-v2").join("0");
+        std::fs::create_dir_all(&previous).unwrap();
+        std::fs::write(previous.join("image.png"), b"previous").unwrap();
+        let next = std::sync::atomic::AtomicU32::new(0);
+        let folder = drop_folder_in(&base, &next).unwrap();
+        assert_ne!(folder, previous);
+        // 連番を 0 に戻したとき（再起動後）も、既存のフォルダーを再利用しない。
+        let restarted = std::sync::atomic::AtomicU32::new(0);
+        let again = drop_folder_in(&base, &restarted).unwrap();
+        assert_ne!(again, previous);
+        assert_ne!(again, folder);
+        assert_eq!(
+            std::fs::read(previous.join("image.png")).unwrap(),
+            b"previous"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn drop_folder_refuses_a_root_that_is_a_file() {
+        let base =
+            std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-file", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("nyaw-drop-v2"), b"not a directory").unwrap();
+        let next = std::sync::atomic::AtomicU32::new(0);
+        assert_eq!(drop_folder_in(&base, &next), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn drop_folder_refuses_a_symlinked_root() {
+        let base =
+            std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-link", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let target = base.join("elsewhere");
+        std::fs::create_dir_all(&target).unwrap();
+        std::os::unix::fs::symlink(&target, base.join("nyaw-drop-v2")).unwrap();
+        let next = std::sync::atomic::AtomicU32::new(0);
+        assert_eq!(drop_folder_in(&base, &next), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn drop_folders_are_private_to_the_user() {
+        use std::os::unix::fs::MetadataExt as _;
+        let base =
+            std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-mode", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let next = std::sync::atomic::AtomicU32::new(0);
+        let folder = drop_folder_in(&base, &next).unwrap();
+        assert_eq!(
+            std::fs::metadata(&folder).unwrap().mode() & 0o777,
+            0o700,
+            "{}",
+            folder.display()
+        );
+        assert_eq!(
+            std::fs::metadata(folder.parent().unwrap()).unwrap().mode() & 0o777,
+            0o700
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     struct Fake {
         dropped: Arc<AtomicBool>,
         input: SyncSender<Touch>,
@@ -1722,6 +1937,61 @@ mod tests {
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), touch);
         drop(stream);
         until(|| observer.load(Ordering::Acquire));
+    }
+
+    /// 押したまま配信が終わったとき、セッションを落とすことで接点が解放される。
+    /// 実際のセッション（Linux の `Capture` や Windows の `MouseDevice`）は落とすときにボタンを離すため、
+    /// ワーカーがセッションを手放すことがその前提になる。
+    #[test]
+    fn dropping_the_stream_drops_the_session_holding_a_contact() {
+        struct Holder {
+            pressed: Arc<AtomicBool>,
+            released: Arc<AtomicBool>,
+            down: bool,
+        }
+        impl Session for Holder {
+            fn frame(&mut self) -> Result<Option<Frame>, Error> {
+                Ok(Some(Frame::new(1, 1, vec![0; 4])?))
+            }
+            fn touch(&mut self, touch: Touch) -> Result<(), Error> {
+                if touch.phase == TouchPhase::Down {
+                    self.down = true;
+                    self.pressed.store(true, Ordering::Release);
+                }
+                Ok(())
+            }
+        }
+        impl Drop for Holder {
+            fn drop(&mut self) {
+                if self.down {
+                    self.released.store(true, Ordering::Release);
+                }
+            }
+        }
+        let pressed = Arc::new(AtomicBool::new(false));
+        let released = Arc::new(AtomicBool::new(false));
+        let seen_pressed = pressed.clone();
+        let seen_released = released.clone();
+        let stream = Stream::spawn(DEFAULT_FRAME_RATE, move |_, _| {
+            Ok(Holder {
+                pressed: seen_pressed.clone(),
+                released: seen_released.clone(),
+                down: false,
+            })
+        })
+        .unwrap();
+        until(|| stream.poll().is_some_and(|u| u.frame.is_some()));
+        stream
+            .touch(Touch {
+                id: 1,
+                phase: TouchPhase::Down,
+                x: 0.5,
+                y: 0.5,
+            })
+            .unwrap();
+        until(|| pressed.load(Ordering::Acquire));
+        drop(stream);
+        until(|| released.load(Ordering::Acquire));
     }
 
     #[test]

@@ -861,7 +861,8 @@ impl State {
         let _ = thread::Builder::new()
             .name("selection-read".into())
             .spawn(move || {
-                let read = read_with_deadline(&mut reader, COPY_TIMEOUT, 16 << 20);
+                // 受け側（`primary_selection`）の待ち時間に合わせる。
+                let read = read_with_deadline(&mut reader, Duration::from_secs(2), 16 << 20);
                 let _ = reply.send(read.and_then(|b| String::from_utf8(b).ok()));
             });
     }
@@ -876,7 +877,12 @@ impl State {
         let _ = thread::Builder::new()
             .name("drag-read".into())
             .spawn(move || {
-                let _ = reply.send(read_with_deadline(&mut reader, COPY_TIMEOUT, 256 << 20));
+                // 受け側（`read_drag`）の待ち時間に合わせる。
+                let _ = reply.send(read_with_deadline(
+                    &mut reader,
+                    Duration::from_secs(5),
+                    256 << 20,
+                ));
             });
     }
 

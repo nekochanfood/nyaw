@@ -247,7 +247,19 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     let mut carried = false;
     if let Some((hand, kernel::Pointer::Drag)) = kernel.panel(panel).pointer {
         let now = kernel.forwarding(hand);
-        carried = ctl.forwarding.get(&hand) != now.as_ref();
+        // 絵の画素全体を毎回比べない（同じ Arc なら同じ内容として扱う）。
+        carried = match (ctl.forwarding.get(&hand), &now) {
+            (Some(a), Some(b)) => {
+                !(a.target == b.target
+                    && a.text == b.text
+                    && match (&a.image, &b.image) {
+                        (None, None) => true,
+                        (Some(x), Some(y)) => std::sync::Arc::ptr_eq(x, y) || x == y,
+                        _ => false,
+                    })
+            }
+            (a, b) => a.is_some() != b.is_some(),
+        };
         match now {
             Some(forwarding) => ctl.forwarding.insert(hand, forwarding),
             None => ctl.forwarding.remove(&hand),

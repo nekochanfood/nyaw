@@ -19,6 +19,9 @@ shared(host);                   // コンポジタ（無ければ始める）。
 windows(); generation();        // ウィンドウの一覧と、変わった回数
 Capture::new(host, id, wake);   // 1 つのウィンドウの配信（画像、ポインタ、フォーカス、閉じる、大きさ、メニュー、カーソル）
 focused(); blur(); send_keys(); // キーボードのフォーカスとキーの送信（OS キーボードと連携する）
+primary_selection(id);           // そのウィンドウのアプリが選択している文字（ドラッグの読み取り。応答を待つ）
+drag_icon(); drag_types();       // ドラッグ中のアプリの絵と、渡せる形式の一覧
+read_drag(mime);                 // ドラッグ中のアプリから、その形式の中身を読む（応答を待つ）
 connect_input_method(host);     // IME をつなぐ接続（テスト用）
 running_displays();             // アプリに渡す WAYLAND_DISPLAY と DISPLAY
 close(id);                      // ウィンドウを閉じるようアプリに頼む（配信していないウィンドウ向け）

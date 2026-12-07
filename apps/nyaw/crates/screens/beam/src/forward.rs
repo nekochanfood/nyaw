@@ -100,6 +100,10 @@ impl DragLayer {
     }
 
     fn copy(&mut self, icon: &Arc<Icon>) -> Option<Arc<RenderImage>> {
+        // 大きさ 0 の絵では、縮尺が無限大や NaN になるため出さない。
+        if icon.width == 0 || icon.height == 0 {
+            return None;
+        }
         if self
             .copy
             .as_ref()
@@ -290,6 +294,17 @@ mod tests {
         assert!(layer.shown.is_some());
         assert!(!layer.step(t0 + ms(4000), None, true));
         assert!(layer.shown.is_none());
+    }
+
+    #[test]
+    fn a_zero_sized_image_is_not_copied() {
+        let mut layer = DragLayer::new(Hand::Right, 0);
+        let icon = Arc::new(Icon {
+            width: 0,
+            height: 0,
+            rgba: Vec::new().into(),
+        });
+        assert!(layer.copy(&icon).is_none());
     }
 
     #[test]

@@ -6,25 +6,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ::windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, POINT, RECT},
-        Graphics::Gdi::*,
-        System::{
-            Com::{
-                CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-                CoTaskMemFree,
-            },
-            Ole::SafeArrayDestroy,
+use ::windows::Win32::{
+    Foundation::{POINT, RECT},
+    Graphics::Gdi::*,
+    System::{
+        Com::{
+            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+            CoTaskMemFree,
         },
-        UI::{
-            Accessibility::*,
-            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
-            Input::KeyboardAndMouse::*,
-            WindowsAndMessaging::*,
-        },
+        Ole::SafeArrayDestroy,
     },
-    core::BOOL,
+    UI::{
+        Accessibility::*,
+        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
+        Input::KeyboardAndMouse::*,
+        WindowsAndMessaging::*,
+    },
 };
 
 use crate::{Error, Icon, Selection, Source};
@@ -300,7 +297,7 @@ fn screen_image(area: RECT) -> Option<Icon> {
 /// 文字を入れ、`Ctrl+V` を送り、元の中身へ戻す（[`super::paste`]）。前に出せないか、貼り付けの直前に
 /// ほかのウィンドウが前に出ていたら、ほかのアプリに入力しないようにやめる。
 pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
-    let window = main_window(pid).ok_or_else(|| Error("the game has no window".into()))?;
+    let window = super::main_window(pid).ok_or_else(|| Error("the game has no window".into()))?;
     super::bring_to_front(window);
     let since = Instant::now();
     // SAFETY: 状態を調べるだけ。
@@ -344,39 +341,9 @@ fn ctrl_v() -> Result<(), Error> {
         }
         Ok(())
     };
-    send(&[key(VK_CONTROL, false), key(VK_V, false)])?;
+    // 途中で入らなくても、押せた分は離す（Ctrl が押下状態で残らないように）。
+    let down = send(&[key(VK_CONTROL, false), key(VK_V, false)]);
     thread::sleep(KEY_HOLD);
-    send(&[key(VK_V, true), key(VK_CONTROL, true)])
-}
-
-/// プロセス `pid` の、画面に出ている持ち主の無いウィンドウのうち、最も大きいもの。
-pub(crate) fn main_window(pid: u32) -> Option<HWND> {
-    struct Search {
-        pid: u32,
-        best: Option<(i64, HWND)>,
-    }
-    unsafe extern "system" fn visit(window: HWND, data: LPARAM) -> BOOL {
-        // SAFETY: `data` は `main_window` が EnumWindows の間だけ貸す `Search`。
-        unsafe {
-            let search = &mut *(data.0 as *mut Search);
-            let mut pid = 0;
-            GetWindowThreadProcessId(window, Some(&mut pid));
-            if pid == search.pid
-                && IsWindowVisible(window).as_bool()
-                && !GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.is_invalid())
-            {
-                let mut rect = RECT::default();
-                let _ = GetWindowRect(window, &mut rect);
-                let area = i64::from(rect.right - rect.left) * i64::from(rect.bottom - rect.top);
-                if search.best.is_none_or(|(best, _)| area > best) {
-                    search.best = Some((area, window));
-                }
-            }
-        }
-        true.into()
-    }
-    let mut search = Search { pid, best: None };
-    // SAFETY: コールバックは `search` を呼び出しの間だけ参照する。
-    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&raw mut search as isize)) };
-    search.best.map(|(_, window)| window)
+    let up = send(&[key(VK_V, true), key(VK_CONTROL, true)]);
+    down.and(up)
 }
