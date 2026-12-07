@@ -94,6 +94,7 @@ fn check_then_install_quits_for_the_installer(cx: &mut gpui::TestAppContext) {
         install(cx);
     });
     cx.run_until_parked();
+    let mut launched_before = None;
     cx.update(|cx| {
         let u = state(cx);
         assert_eq!(u.error.as_deref(), Some("cannot start"));
@@ -103,7 +104,30 @@ fn check_then_install_quits_for_the_installer(cx: &mut gpui::TestAppContext) {
             !update::attempt_path(&dir).exists(),
             "起動に失敗した場合は、完了しなかった更新の記録を残さない"
         );
+        // 記録だけできないようにする（記録先をディレクトリにする）。
+        std::fs::create_dir_all(update::attempt_path(&dir)).unwrap();
+        launched_before = LAUNCHED.lock().unwrap().clone();
         FAIL.store(false, Ordering::Relaxed);
+        install(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let u = state(cx);
+        assert!(
+            u.error
+                .as_deref()
+                .is_some_and(|e| e.contains("cannot record")),
+            "{:?}",
+            u.error
+        );
+        assert!(matches!(u.step, Step::Idle), "記録できなければ再試行可能");
+        assert!(!cx.default_global::<PanelControl>().quit);
+        assert_eq!(
+            LAUNCHED.lock().unwrap().as_deref(),
+            launched_before.as_deref(),
+            "記録なしではインストーラーを起動しない"
+        );
+        std::fs::remove_dir(update::attempt_path(&dir)).unwrap();
         install(cx);
     });
     cx.run_until_parked();

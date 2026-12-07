@@ -140,6 +140,7 @@ pub fn check_now(cx: &mut App) {
                     u.checked = true;
                     // 前回の更新が完了していない場合、確認できてもその旨をエラーとして残す。
                     // 対象のリリースが一覧から消えていれば、記録も意味を失うため消す。
+                    let mut stale_dir = None;
                     if let Some(target) = u.incomplete_attempt {
                         if u.found.iter().any(|r| r.build == target) {
                             u.error = Some(format!(
@@ -147,11 +148,15 @@ pub fn check_now(cx: &mut App) {
                             ));
                         } else {
                             u.incomplete_attempt = None;
-                            let dir = u.dir.clone();
-                            update::remove_attempt(&dir);
+                            stale_dir = Some(u.dir.clone());
                         }
                     }
                     let build = u.build;
+                    if let Some(dir) = stale_dir {
+                        cx.background_executor()
+                            .spawn(async move { update::remove_attempt(&dir) })
+                            .detach();
+                    }
                     match latest(cx) {
                         Some(r) => logger::info!(
                             "update available",
@@ -187,7 +192,6 @@ pub fn install(cx: &mut App) {
     u.error = None;
     u.incomplete_attempt = None;
     let (dir, launch) = (u.dir.clone(), u.launch);
-    update::remove_attempt(&dir);
     let attempt_build = release.build;
     logger::info!(
         "downloading update",
@@ -203,19 +207,18 @@ pub fn install(cx: &mut App) {
         let result = match download.await {
             Ok(path) => {
                 cx.update(|cx| cx.default_global::<Updater>().step = Step::Applying);
-                // 起動してアプリが終了すると記録は残る。次回起動時に完了していないことが分かる。
-                // 起動に失敗した場合は、その場でエラーになるため記録を消す。
-                if let Err(e) = update::record_attempt(&dir, attempt_build) {
-                    logger::warn!("cannot record the update attempt", error = e);
-                }
-                let launched = cx
-                    .background_executor()
-                    .spawn(async move { launch(&path, &installer) })
-                    .await;
-                if launched.is_err() {
-                    update::remove_attempt(&dir);
-                }
-                launched
+                // 記録・起動・失敗時の記録削除は背景で行う（フレームループをファイルI/Oで止めない）。
+                // 起動してアプリが終了すると記録は残り、次回起動時に完了していないことが分かる。
+                // 記録できない場合は起動せず、その場で失敗にする（記録なしでは完了を検出できない）。
+                cx.background_executor()
+                    .spawn(async move {
+                        update::remove_attempt(&dir);
+                        update::record_attempt(&dir, attempt_build)
+                            .map_err(|e| format!("cannot record the update attempt: {e}"))
+                            .and_then(|()| launch(&path, &installer))
+                            .inspect_err(|_| update::remove_attempt(&dir))
+                    })
+                    .await
             }
             Err(e) => Err(e),
         };
@@ -257,9 +260,10 @@ pub fn update_headless(
     );
     let path = update::download(&release, &update::download_dir(), &AtomicU64::new(0))?;
     let dir = update::download_dir();
-    if let Err(e) = update::record_attempt(&dir, release.build) {
-        logger::warn!("cannot record the update attempt", error = e);
-    }
+    update::remove_attempt(&dir);
+    // 記録できない場合は起動しない（ダウンロードとヘッドレスでも、デスクトップと同じ扱いにする）。
+    update::record_attempt(&dir, release.build)
+        .map_err(|e| format!("cannot record the update attempt: {e}"))?;
     match update::start_installer(&path, &release.installer, relaunch) {
         Ok(()) => Ok(Some(release)),
         Err(e) => {
