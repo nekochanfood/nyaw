@@ -18,6 +18,11 @@ describe("localeRedirect", () => {
     ["ja;q=0, en;q=0.5", "/en"],
     ["ja;q=0.8, en;q=0.8", "/ja"],
     ["en;q=invalid, ja", "/ja"],
+    ["en;q=0, *;q=0.5", "/ja"],
+    ["en;q=0.2, *;q=0.8", "/ja"],
+    ["ja;q=0.9, *;q=0.5", "/ja"],
+    ["ja;q=0, *;q=0.5", "/en"],
+    ["en;q=0, ja;q=0, *;q=0.5", "/en"],
   ])("Accept-Language の優先度に従って %s を転送する", (language, location) => {
     expect(get("/", { "accept-language": language })?.headers.get("location")).toBe(location);
   });

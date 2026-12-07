@@ -34,15 +34,30 @@ export function negotiateLocale(
   // q を省いた言語は 1。同じ優先度ならヘッダーの並び順を使う。
   let preferred = defaultLocale;
   let bestQuality = 0;
+  const ranges: { lang: string; quality: number }[] = [];
+  const explicit = new Set<Locale>();
   for (const entry of (acceptLanguage ?? "").split(",")) {
     const [tag, ...parameters] = entry.split(";");
-    const lang = tag?.trim().toLowerCase().split("-")[0];
-    if (!isLocale(lang)) continue;
+    const range = tag?.trim().toLowerCase();
+    const lang = range?.split("-")[0];
     const weight = parameters[0]?.trim().match(/^q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/i)?.[1];
     if (parameters.length > 1 || (parameters.length === 1 && weight === undefined)) continue;
     const quality = weight === undefined ? 1 : Number(weight);
-    if (quality > bestQuality) {
-      preferred = lang;
+    if (range === "*") {
+      ranges.push({ lang: "*", quality });
+    } else if (isLocale(lang)) {
+      ranges.push({ lang, quality });
+      explicit.add(lang);
+    }
+  }
+  // * は明示されていない言語だけに適用する。q=0 の言語も明示されたものに含める。
+  const wildcardLocale = explicit.has(defaultLocale)
+    ? locales.find((locale) => !explicit.has(locale))
+    : defaultLocale;
+  for (const { lang, quality } of ranges) {
+    const locale = lang === "*" ? wildcardLocale : lang;
+    if (locale !== undefined && quality > bestQuality) {
+      preferred = locale;
       bestQuality = quality;
     }
   }
