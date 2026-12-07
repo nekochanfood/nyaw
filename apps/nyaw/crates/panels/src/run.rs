@@ -503,6 +503,9 @@ pub fn run_shell(
                 bridges.retain(|&(p, _), _| !kernel.panel(p).closed);
                 render_sizes.retain(|&p, _| !kernel.panel(p).closed);
                 for spec in spawns {
+                    if !spec.can_open(&kernel) {
+                        continue;
+                    }
                     // 連打により開いたままのパネルが際限なく増加することを防止する。
                     if slots.open.len() >= limit {
                         logger::error!("too many open panels", max = limit);

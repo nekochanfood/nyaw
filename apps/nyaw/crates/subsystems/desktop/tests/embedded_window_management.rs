@@ -48,6 +48,9 @@ const WINDOW_COLOR: [u8; 3] = [20, 90, 160];
 enum Ask {
     OpenDialog,
     CloseDialog,
+    HideDialog,
+    HideParent,
+    Rename,
     Minimize,
     /// 親のウィンドウの面にポインタを固定し、相対移動を受け取る。
     Lock,
@@ -456,8 +459,9 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
         xdg_toplevel::XdgToplevel,
     )> = None;
     let mut lock = None;
+    let mut parent_hidden = false;
     loop {
-        if state.configured {
+        if state.configured && !parent_hidden {
             state.configured = false;
             let (w, h) = match state.size {
                 (w, h) if w > 0 && h > 0 => (w.min(2048), h.min(2048)),
@@ -482,6 +486,7 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
                     let t = x.get_toplevel(&qh, "dialog");
                     t.set_parent(Some(&toplevel));
                     t.set_title("dialog".into());
+                    t.set_app_id(APP_ID.into());
                     s.commit();
                     queue.roundtrip(&mut state).unwrap();
                     s.attach(Some(&dialog_buffer), 0, 0);
@@ -496,6 +501,17 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
                         s.destroy();
                     }
                 }
+                Ok(Ask::HideDialog) => {
+                    let (s, _, _) = dialog.as_ref().unwrap();
+                    s.attach(None, 0, 0);
+                    s.commit();
+                }
+                Ok(Ask::HideParent) => {
+                    surface.attach(None, 0, 0);
+                    surface.commit();
+                    parent_hidden = true;
+                }
+                Ok(Ask::Rename) => toplevel.set_title("renamed without drawing".into()),
                 Ok(Ask::Minimize) => toplevel.set_minimized(),
                 Ok(ask @ (Ask::Lock | Ask::LockRegion)) => {
                     let pointer = state.pointer.clone().unwrap();
@@ -626,6 +642,18 @@ fn windows_are_managed_like_a_desktop() {
     let (w, h, _) = next_frame(&stream, "the first frame");
     assert_eq!((w, h), (1280, 800));
 
+    app.ask(Ask::Rename);
+    wait(
+        "the title without a surface commit",
+        Duration::from_secs(5),
+        || {
+            windows()
+                .iter()
+                .any(|s| s.name == "renamed without drawing")
+                .then_some(())
+        },
+    );
+
     // 大きさ: 配信から頼むと、アプリはその大きさ（最大化のまま）で描き直す。
     let seen = app.events().len();
     stream.resize(640, 400).unwrap();
@@ -686,6 +714,14 @@ fn windows_are_managed_like_a_desktop() {
         stream.popups().is_empty().then_some(())
     });
     app.saw(seen, "keyboard main");
+
+    let seen = app.events().len();
+    app.ask(Ask::OpenDialog);
+    app.saw(seen, "keyboard dialog");
+    let seen = app.events().len();
+    app.ask(Ask::HideDialog);
+    app.saw(seen, "keyboard main");
+    app.ask(Ask::CloseDialog);
 
     // 固定: 固定したアプリには、位置ではなく指した位置の差を送る。
     let point = |x: f32, y: f32| {
@@ -827,4 +863,25 @@ fn windows_are_managed_like_a_desktop() {
         (stream.poll()?.status == Status::Closed).then_some(())
     });
     assert!(windows().is_empty());
+
+    let app = open_window(&display);
+    let parent = wait("the second parent", Duration::from_secs(5), || {
+        windows().into_iter().next()
+    });
+    let stream = Stream::start(parent.clone()).unwrap();
+    next_frame(&stream, "the second parent's frame");
+    stream.focus().unwrap();
+    app.saw(0, "keyboard main");
+    app.ask(Ask::OpenDialog);
+    app.saw(0, "keyboard dialog");
+    app.ask(Ask::HideParent);
+    wait(
+        "the child becomes an independent source",
+        Duration::from_secs(5),
+        || {
+            let sources = windows();
+            (sources.len() == 1 && sources[0].name == "dialog" && !sources[0].same_target(&parent))
+                .then_some(())
+        },
+    );
 }

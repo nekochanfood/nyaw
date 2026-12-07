@@ -179,7 +179,13 @@ fn sync_docking<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) {
 
 impl gpui::Global for PanelControl {}
 
+/// 割り当て前の ID に届いた要求が、新しいパネルに渡らないようにする。
+pub fn prepare_panel(panel: PanelId, cx: &mut App) {
+    cx.default_global::<PanelControl>().panels.remove(&panel);
+}
+
 /// `panel` への操作をキューイングする（フレームループが次の [`sync_panel`] でカーネルに反映する）。
+/// まだ割り当てられていない ID に送られた要求は、その ID のパネルが起動するときに破棄する。
 pub fn command(panel: PanelId, command: PanelCommand, cx: &mut App) {
     commands(panel, [command], cx);
 }

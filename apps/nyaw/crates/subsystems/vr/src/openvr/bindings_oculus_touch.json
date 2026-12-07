@@ -116,6 +116,42 @@
               "output": "/actions/{app}/in/scroll"
             }
           }
+        },
+        {
+          "path": "/user/hand/left/input/thumbrest",
+          "mode": "button",
+          "inputs": {
+            "touch": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/joystick",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/thumbrest",
+          "mode": "button",
+          "inputs": {
+            "touch": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/joystick",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
         }
       ],
       "poses": [
@@ -130,11 +166,11 @@
       ],
       "skeleton": [
         {
-          "output": "/actions/{app}/in/skeleton_left",
+          "output": "/actions/{app}-hands/in/skeleton_left",
           "path": "/user/hand/left/input/skeleton/left"
         },
         {
-          "output": "/actions/{app}/in/skeleton_right",
+          "output": "/actions/{app}-hands/in/skeleton_right",
           "path": "/user/hand/right/input/skeleton/right"
         }
       ]

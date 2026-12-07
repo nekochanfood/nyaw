@@ -1095,6 +1095,11 @@ mod tests {
     use crate::gpu::{self, Image};
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    /// CI の lavapipe では共有メモリの取り込みが揃うはずであり、検証せずに通ることを失敗にする。
+    fn strict() -> bool {
+        std::env::var_os("NYAW_REQUIRE_GPU_IMPORT").is_some()
+    }
+
     fn gpu() -> Gpu {
         let entry = gpu::entry().expect("Vulkan loader");
         let instance = gpu::create_instance(&entry, &[], |info| {
@@ -1142,6 +1147,7 @@ mod tests {
     fn shared_memory_is_drawn_as_rgba_and_returned_after_the_gpu_reads_it() {
         let mut gpu = gpu();
         let Some(align) = gpu.import_formats().and_then(|f| f.host_alignment) else {
+            assert!(!strict(), "this GPU cannot import host memory");
             eprintln!("this GPU cannot import host memory");
             return;
         };
@@ -1180,6 +1186,7 @@ mod tests {
     #[ignore = "needs a Vulkan GPU"]
     fn dmabuf_is_imported_and_drawn_as_rgba() {
         let mut gpu = gpu();
+        // lavapipe は VK_EXT_image_drm_format_modifier を公開しないため、CI ではここで終了する（実 GPU が要る）。
         let Some(formats) = gpu.import_formats() else {
             eprintln!("this GPU cannot import DMA-BUF");
             return;

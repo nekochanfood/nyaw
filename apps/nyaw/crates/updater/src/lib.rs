@@ -50,21 +50,33 @@ pub struct Updater {
     pub checked: bool,
     /// 最後のエラー。
     pub error: Option<String>,
+    /// 前回インストーラーを起動したが完了しなかった更新の対象ビルド（成功時は次回起動で消える）。
+    pub incomplete_attempt: Option<u32>,
     /// ダッシュボードのボタンから設定のアップデート画面を開くよう要求された（設定画面が参照して消費する）。
     pub reveal: bool,
 }
 
 impl Default for Updater {
     fn default() -> Self {
+        let dir = update::download_dir();
+        let incomplete_attempt = update::pending_attempt(&dir, BUILD);
+        if let Some(build) = incomplete_attempt {
+            logger::warn!(
+                "the previous update did not complete",
+                build = build,
+                current = BUILD
+            );
+        }
         Self {
             build: BUILD,
             feed: Feed::installed(),
-            dir: update::download_dir(),
+            dir,
             launch: update::run_installer,
             found: Vec::new(),
             step: Step::Idle,
             checked: false,
             error: None,
+            incomplete_attempt,
             reveal: false,
         }
     }
@@ -114,11 +126,21 @@ pub fn check_now(cx: &mut App) {
     };
     u.step = Step::Checking;
     u.error = None;
-    let task = cx
-        .background_executor()
-        .spawn(async move { update::check(&feed) });
+    let (attempt, dir) = (u.incomplete_attempt, u.dir.clone());
+    let task = cx.background_executor().spawn(async move {
+        let result = update::check(&feed);
+        // 完了していない更新の対象が一覧から消えていれば記録も意味を失う。背景で消してから
+        // 完了を返し、Idle に戻る前に終わらせる（次の更新の記録と競合させない）。
+        let stale = attempt.is_some_and(
+            |target| matches!(&result, Ok(found) if !found.iter().any(|r| r.build == target)),
+        );
+        if stale {
+            update::remove_attempt(&dir);
+        }
+        (result, stale)
+    });
     cx.spawn(async move |cx| {
-        let result = task.await;
+        let (result, stale) = task.await;
         cx.update(|cx| {
             let u = cx.default_global::<Updater>();
             u.step = Step::Idle;
@@ -126,6 +148,16 @@ pub fn check_now(cx: &mut App) {
                 Ok(found) => {
                     u.found = found;
                     u.checked = true;
+                    // 前回の更新が完了していない場合、確認できてもその旨をエラーとして残す。
+                    if let Some(target) = u.incomplete_attempt {
+                        if stale {
+                            u.incomplete_attempt = None;
+                        } else if u.found.iter().any(|r| r.build == target) {
+                            u.error = Some(format!(
+                                "the previous update (build {target}) did not complete; retry the update"
+                            ));
+                        }
+                    }
                     let build = u.build;
                     match latest(cx) {
                         Some(r) => logger::info!(
@@ -160,22 +192,34 @@ pub fn install(cx: &mut App) {
     let progress = Arc::new(AtomicU64::new(0));
     u.step = Step::Downloading(progress.clone());
     u.error = None;
+    u.incomplete_attempt = None;
     let (dir, launch) = (u.dir.clone(), u.launch);
+    let attempt_build = release.build;
     logger::info!(
         "downloading update",
         version = release.version,
         url = release.installer.url
     );
     let installer = release.installer.clone();
+    let download_dir = dir.clone();
     let download = cx
         .background_executor()
-        .spawn(async move { update::download(&release, &dir, &progress) });
+        .spawn(async move { update::download(&release, &download_dir, &progress) });
     cx.spawn(async move |cx| {
         let result = match download.await {
             Ok(path) => {
                 cx.update(|cx| cx.default_global::<Updater>().step = Step::Applying);
+                // 記録・起動・失敗時の記録削除は背景で行う（フレームループをファイルI/Oで止めない）。
+                // 起動してアプリが終了すると記録は残り、次回起動時に完了していないことが分かる。
+                // 記録できない場合は起動せず、その場で失敗にする（記録なしでは完了を検出できない）。
                 cx.background_executor()
-                    .spawn(async move { launch(&path, &installer) })
+                    .spawn(async move {
+                        update::remove_attempt(&dir);
+                        update::record_attempt(&dir, attempt_build)
+                            .map_err(|e| format!("cannot record the update attempt: {e}"))
+                            .and_then(|()| launch(&path, &installer))
+                            .inspect_err(|_| update::remove_attempt(&dir))
+                    })
                     .await
             }
             Err(e) => Err(e),
@@ -217,8 +261,18 @@ pub fn update_headless(
         url = release.installer.url
     );
     let path = update::download(&release, &update::download_dir(), &AtomicU64::new(0))?;
-    update::start_installer(&path, &release.installer, relaunch)?;
-    Ok(Some(release))
+    let dir = update::download_dir();
+    update::remove_attempt(&dir);
+    // 記録できない場合は起動しない（ダウンロードとヘッドレスでも、デスクトップと同じ扱いにする）。
+    update::record_attempt(&dir, release.build)
+        .map_err(|e| format!("cannot record the update attempt: {e}"))?;
+    match update::start_installer(&path, &release.installer, relaunch) {
+        Ok(()) => Ok(Some(release)),
+        Err(e) => {
+            update::remove_attempt(&dir);
+            Err(e)
+        }
+    }
 }
 
 /// 設定のアップデート画面を開くよう要求する（ダッシュボードのボタン）。

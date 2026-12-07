@@ -19,14 +19,15 @@ logger.workspace = true
 overlay.workspace = true
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
+tempfile = "3"
 
-# Linux で設定ファイルの拡張属性 (ACL を含む) を新しいファイルへ引き継ぐため。
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+rustix = { version = "1", features = ["fs"] }
 
-# Windows で設定ファイルの DACL を新しいファイルへ引き継ぐため。
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security_Authorization"] }
+windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 hound = "3.5"

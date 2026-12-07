@@ -57,6 +57,10 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 
 ## 主な公開 API
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:86ea9f3140b1f0bd560d3ffab87310fb604524974628c4ed2ac1db13cc00d601 -->
+
 ```rust
 Preferences;      // 現在の値（Preferences::load で設定ファイルのテーブルから読み込む）
 Preference;       // 設定の変更
@@ -66,3 +70,5 @@ get(cx);          // 現在の値の取得
 set(change, cx);  // 変更のキューイング
 sync(app, store, cx); // 読み込み、反映、保存の依頼（ui::sync_settings が呼ぶ）
 ```
+
+<!-- /coderabbit-ai-generated:v1 -->

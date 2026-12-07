@@ -1051,6 +1051,7 @@ name = "compositor"
 version = "2026.0.5-dev.0"
 dependencies = [
  "arboard",
+ "libc",
  "logger",
  "os",
  "rustix",
@@ -3131,11 +3132,14 @@ dependencies = [
  "libc",
  "logger",
  "overlay",
+ "rustix",
  "serde",
  "serde_json",
  "subsystems",
+ "tempfile",
  "toml 0.9.12+spec-1.1.0",
  "windows 0.62.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3589,6 +3593,7 @@ name = "monado"
 version = "2026.0.5-dev.0"
 dependencies = [
  "libloading",
+ "logger",
  "openxr_scene",
 ]
 

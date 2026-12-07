@@ -20,6 +20,24 @@ test.describe("言語の振り分け", () => {
     expect(res.headers().location).toBe("/en/download");
   });
 
+  for (const [path, location, negotiates] of [
+    ["/ja/features/?ref=x", "/ja/about?ref=x", false],
+    ["/jp/features/?ref=x", "/ja/about?ref=x", false],
+    ["/features?ref=x", "/en/about?ref=x", true],
+  ] as const) {
+    test(`旧 URL ${path} は新しいページへ直接転送する`, async ({ request }) => {
+      const res = await request.get(path, {
+        headers: { "Accept-Language": "ja", Cookie: "locale=en" },
+        maxRedirects: 0,
+      });
+      expect(res.status()).toBe(308);
+      expect(res.headers().location).toBe(location);
+      const vary = (res.headers().vary ?? "").toLowerCase().split(/,\s*/);
+      expect(vary.includes("cookie")).toBe(negotiates);
+      expect(vary.includes("accept-language")).toBe(negotiates);
+    });
+  }
+
   test("対応していない言語のパスは 404 のページを出す", async ({ page }) => {
     await gotoStill(page, "/fr");
     await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();

@@ -4,8 +4,8 @@
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -261,9 +261,16 @@ pub struct Store {
     worker: Option<JoinHandle<()>>,
     finished: mpsc::Receiver<()>,
     started: bool,
-    queued: AtomicBool,
+    /// ワーカーへ渡せた書き込みと、保存を終えた書き込み。起動後にワーカーが落ちると、差が残った変更は保存されていない。
+    progress: Arc<SaveProgress>,
     stalled: AtomicBool,
     fallback_failed: AtomicBool,
+}
+
+struct SaveProgress {
+    accepted: AtomicU64,
+    completed: AtomicU64,
+    failed: AtomicBool,
 }
 
 impl Store {
@@ -271,22 +278,29 @@ impl Store {
         let (commands, receiver) = mpsc::channel();
         let (finished_tx, finished) = mpsc::channel();
         let destination = path.clone();
+        let progress = Arc::new(SaveProgress {
+            accepted: AtomicU64::new(0),
+            completed: AtomicU64::new(0),
+            failed: AtomicBool::new(false),
+        });
+        let worker_progress = Arc::clone(&progress);
         let worker = thread::Builder::new()
             .name("config-writer".into())
             .spawn(move || {
-                let mut success = true;
                 while let Ok(command) = receiver.recv() {
                     match command {
                         SaveCommand::Write(table, key, value) => {
                             if let Err(error) = save_at(&destination, &table, &key, value) {
-                                success = false;
+                                worker_progress.failed.store(true, Ordering::SeqCst);
                                 warn_save_failed(&destination, &table, &key, error);
                             }
+                            worker_progress.completed.fetch_add(1, Ordering::SeqCst);
                         }
                         SaveCommand::Flush(reply) => {
                             // 返信が届いた場合だけ結果をリセットする。届かなかった失敗は次の flush で報告する。
-                            if reply.send(success).is_ok() {
-                                success = true;
+                            let ok = !worker_progress.failed.load(Ordering::SeqCst);
+                            if reply.send(ok).is_ok() && !ok {
+                                worker_progress.failed.store(false, Ordering::SeqCst);
                             }
                         }
                         SaveCommand::Stop => break,
@@ -311,7 +325,7 @@ impl Store {
             worker,
             finished,
             started,
-            queued: AtomicBool::new(false),
+            progress,
             stalled: AtomicBool::new(false),
             fallback_failed: AtomicBool::new(false),
         }
@@ -324,12 +338,15 @@ impl Store {
     /// 書き込みを依頼する。実際の I/O はワーカーが行い、ワーカーが使えない場合はこのスレッドで同期的に行う。
     pub fn write(&self, table: &str, key: &str, value: impl Into<toml::Value>) {
         let value = value.into();
+        // 送る前に数える。ワーカーが保存を終える前に落ちても、flush が成功と扱わないようにする。
+        self.progress.accepted.fetch_add(1, Ordering::SeqCst);
         if self
             .commands
             .send(SaveCommand::Write(table.into(), key.into(), value.clone()))
-            .is_ok()
+            .is_err()
         {
-            self.queued.store(true, Ordering::SeqCst);
+            self.progress.accepted.fetch_sub(1, Ordering::SeqCst);
+        } else {
             return;
         }
         // ワーカーが起動しなかった、または終了済みであれば、依頼したこのスレッドで保存する。
@@ -349,16 +366,10 @@ impl Store {
     fn flush_within(&self, timeout: Duration) -> bool {
         let (reply, received) = mpsc::sync_channel(0);
         if self.commands.send(SaveCommand::Flush(reply)).is_err() {
-            // 起動後にワーカーが終了し、受理した変更が残っていれば、その変更は保存されていない。
-            if self.started && self.queued.swap(false, Ordering::SeqCst) {
-                return false;
-            }
-            // ワーカーが無い場合の書き込みは同期処理済みである。前回の flush 以降の失敗だけを報告する。
-            return !self.fallback_failed.swap(false, Ordering::SeqCst);
+            return self.saved_after_worker_exit();
         }
         match received.recv_timeout(timeout) {
             Ok(success) => {
-                self.queued.store(false, Ordering::SeqCst);
                 self.stalled.store(false, Ordering::SeqCst);
                 success
             }
@@ -371,8 +382,22 @@ impl Store {
                 );
                 false
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => false,
+            // 返信の前にワーカーが落ちた。保存を終えていない受理済みの変更があれば失敗にする。
+            Err(mpsc::RecvTimeoutError::Disconnected) => self.saved_after_worker_exit(),
         }
+    }
+
+    /// ワーカーが起動していなければ、同期保存の成否だけを返す。起動後に終了していれば、受理したが保存を終えていない
+    /// 変更が残る間は `false` を返す。
+    fn saved_after_worker_exit(&self) -> bool {
+        if !self.started {
+            return !self.fallback_failed.swap(false, Ordering::SeqCst);
+        }
+        let caught_up = self.progress.accepted.load(Ordering::SeqCst)
+            == self.progress.completed.load(Ordering::SeqCst);
+        let failed = self.progress.failed.load(Ordering::SeqCst);
+        let fallback = self.fallback_failed.swap(false, Ordering::SeqCst);
+        caught_up && !failed && !fallback
     }
 }
 
@@ -601,82 +626,82 @@ pub fn save_at(
     };
     section.insert(key.into(), value);
     doc.insert(table.into(), section.into());
-    // `path` が symlink の場合はリンクを保持し、対象ファイルを置換する。
-    let mut destination = path.to_path_buf();
-    for _ in 0..40 {
-        let Ok(target) = fs::read_link(&destination) else {
-            break;
-        };
-        destination = if target.is_absolute() {
-            target
-        } else {
-            match destination
-                .parent()
-                .filter(|dir| !dir.as_os_str().is_empty())
-            {
-                Some(dir) => dir.join(target),
-                None => target,
-            }
-        };
-    }
-    let dir = destination
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty());
-    if let Some(dir) = dir {
-        fs::create_dir_all(dir).map_err(Error::Io)?;
-    }
     // ponytail: 書き換えでコメントは消える。残したければ toml_edit。
-    // 同じディレクトリの一時ファイルへの書き込みが終わってから置換する。途中で止まっても旧ファイルは残る。
-    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let file_name = destination
-        .file_name()
-        .map_or("config.toml".into(), |name| {
-            name.to_string_lossy().into_owned()
-        });
-    let (mut temp_file, temp_path) = loop {
-        let n = NEXT_ID.fetch_add(1, Ordering::SeqCst);
-        let name = format!(".{file_name}.tmp-{}-{n}", std::process::id());
-        let candidate = dir.map_or_else(|| PathBuf::from(&name), |dir| dir.join(&name));
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-        {
-            Ok(file) => break (file, candidate),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(Error::Io(e)),
+    write_atomic(path, |file| file.write_all(doc.to_string().as_bytes())).map_err(Error::Io)
+}
+
+/// 最後の構成要素のリンクをたどる。未作成のリンク先も最後のパスとして返す。
+fn resolve_target(path: &Path) -> io::Result<PathBuf> {
+    let mut target = path.to_path_buf();
+    for depth in 0..=40 {
+        match fs::symlink_metadata(&target) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                if depth == 40 {
+                    break;
+                }
+                let next = fs::read_link(&target)?;
+                target = if next.is_absolute() {
+                    next
+                } else {
+                    target.parent().unwrap_or(Path::new(".")).join(next)
+                };
+            }
+            Ok(_) => return Ok(target),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(target),
+            Err(e) => return Err(e),
         }
+    }
+    Err(io::Error::other("too many config symlinks"))
+}
+
+mod access;
+
+/// 元の設定を残したまま同じファイルシステムに書き、書き込みが完了してから置き換える。
+fn write_atomic(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    // シンボリックリンクを使った設定も、従来どおりリンク先を更新する。
+    let target = resolve_target(path)?;
+    let dir = target
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if dir != Path::new(".") {
+        fs::create_dir_all(dir)?;
+    }
+    // 既存ファイルの書き込み権限がない場合は、直接の上書きと同様に失敗させる。
+    let original = match fs::OpenOptions::new().write(true).open(&target) {
+        Ok(file) => Some(file),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
     };
-    #[cfg(target_os = "linux")]
-    copy_xattrs(&destination, &temp_path);
-    // 既存ファイルがある場合は、そのアクセス権を一時ファイルに引き継ぐ。
-    if let Ok(metadata) = fs::metadata(&destination)
-        && let Err(error) = temp_file.set_permissions(metadata.permissions())
-    {
-        drop(temp_file);
-        let _ = fs::remove_file(&temp_path);
-        return Err(Error::Io(error));
-    }
-    #[cfg(unix)]
-    copy_ownership(&destination, &temp_path);
-    #[cfg(windows)]
-    copy_dacl(&destination, &temp_path);
-    if let Err(error) = temp_file
-        .write_all(doc.to_string().as_bytes())
-        .and_then(|()| temp_file.sync_all())
-    {
-        drop(temp_file);
-        let _ = fs::remove_file(&temp_path);
-        return Err(Error::Io(error));
-    }
-    drop(temp_file);
-    match fs::rename(&temp_path, &destination) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            let _ = fs::remove_file(&temp_path);
-            Err(Error::Io(error))
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    if let Some(file) = &original {
+        // ハードリンクの他の名前は置換されず旧内容を指し続けるため、黙って成功させない。
+        if access::has_multiple_links(file)? {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "config file is hard-linked; atomic replacement would update only this path",
+            ));
         }
+        // ACL のマスクはモードと連動する。先に元のモードを適用してから属性を引き継ぐ。
+        temp.as_file()
+            .set_permissions(file.metadata()?.permissions())?;
+        #[cfg(target_os = "linux")]
+        copy_xattrs(&target, temp.path());
+        #[cfg(unix)]
+        copy_ownership(&target, temp.path());
+        #[cfg(windows)]
+        copy_dacl(&target, temp.path());
+        access::check(file, temp.as_file())?;
     }
+    // Windows では開いたままのファイルは置換できない。
+    drop(original);
+    write(temp.as_file_mut())?;
+    temp.as_file().sync_all()?;
+    temp.persist(target).map_err(|e| e.error)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -953,7 +978,7 @@ bold_text = true
             worker: None,
             finished,
             started: false,
-            queued: AtomicBool::new(false),
+            progress: save_progress(0, 0),
             stalled: AtomicBool::new(false),
             fallback_failed: AtomicBool::new(false),
         };
@@ -990,7 +1015,7 @@ bold_text = true
             worker: Some(worker),
             finished,
             started: true,
-            queued: AtomicBool::new(false),
+            progress: save_progress(0, 0),
             stalled: AtomicBool::new(false),
             fallback_failed: AtomicBool::new(false),
         };
@@ -1026,12 +1051,55 @@ bold_text = true
             finished,
             started: true,
             // 終了前に受理した変更がある状態を再現する。
-            queued: AtomicBool::new(true),
+            progress: save_progress(1, 0),
             stalled: AtomicBool::new(false),
             fallback_failed: AtomicBool::new(false),
         };
         assert!(!store.flush());
+        assert!(!store.flush(), "失われた変更は次の flush でも成功にしない");
         drop(store);
+    }
+
+    #[test]
+    fn flush_stays_false_when_the_worker_panics_before_saving() {
+        let (dir, path) = exclusive_config("writer-panic", "[overlay]\nui_scale = 0.7\n");
+        let (commands, receiver) = mpsc::channel();
+        let (finished_tx, finished) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            while let Ok(command) = receiver.recv() {
+                if matches!(command, SaveCommand::Write(_, _, _)) {
+                    panic!("config writer stopped");
+                }
+            }
+            let _ = finished_tx.send(());
+        });
+        let store = Store {
+            path: path.clone(),
+            commands,
+            worker: Some(worker),
+            finished,
+            started: true,
+            progress: save_progress(0, 0),
+            stalled: AtomicBool::new(false),
+            fallback_failed: AtomicBool::new(false),
+        };
+        store.write("overlay", "ui_scale", 0.8);
+        assert!(!store.flush());
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[overlay]\nui_scale = 0.7\n"
+        );
+        assert!(!store.flush());
+        drop(store);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn save_progress(accepted: u64, completed: u64) -> Arc<SaveProgress> {
+        Arc::new(SaveProgress {
+            accepted: AtomicU64::new(accepted),
+            completed: AtomicU64::new(completed),
+            failed: AtomicBool::new(false),
+        })
     }
 
     #[cfg(unix)]
@@ -1172,5 +1240,270 @@ bold_text = true
     #[test]
     fn path_is_config_toml_under_config_dir() {
         assert_eq!(path(), os::config_dir().map(|d| d.join("config.toml")));
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_original_config_and_removes_the_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        let result = write_atomic(&path, |file| {
+            file.write_all(b"partial")?;
+            Err(io::Error::other("disk full"))
+        });
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[ui]\ntooltips = true\n"
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_follows_a_symlink_and_preserves_permissions() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.toml");
+        let link = dir.path().join("config.toml");
+        fs::write(&target, "[ui]\ntooltips = true\n").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).unwrap();
+        symlink(&target, &link).unwrap();
+        save_at(&link, "ui", "tooltips", false).unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+        assert_eq!(
+            parse(&fs::read_to_string(target).unwrap()).unwrap().app["ui"]["tooltips"].as_bool(),
+            Some(false)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_follows_dangling_relative_link_chain() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("other")).unwrap();
+        let link = dir.path().join("config.toml");
+        let middle = dir.path().join("other/middle.toml");
+        let target = dir.path().join("other/target.toml");
+        symlink("other/middle.toml", &link).unwrap();
+        symlink("target.toml", &middle).unwrap();
+        save_at(&link, "ui", "tooltips", true).unwrap();
+        assert!(fs::symlink_metadata(link).unwrap().file_type().is_symlink());
+        assert!(
+            fs::symlink_metadata(middle)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            parse(&fs::read_to_string(target).unwrap()).unwrap().app["ui"]["tooltips"].as_bool(),
+            Some(true)
+        );
+    }
+    #[cfg(windows)]
+    #[test]
+    fn a_protected_dacl_is_not_replaced_with_inherited_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        // Preserve the current ACEs but protect the file from inheriting the directory ACL.
+        assert!(
+            std::process::Command::new("icacls")
+                .arg(&path)
+                .arg("/inheritance:d")
+                .status()
+                .unwrap()
+                .success()
+        );
+        match save_at(&path, "ui", "tooltips", false) {
+            Ok(()) => {
+                assert_eq!(
+                    parse(&fs::read_to_string(&path).unwrap()).unwrap().app["ui"]["tooltips"]
+                        .as_bool(),
+                    Some(false)
+                );
+                let shown = std::process::Command::new("icacls")
+                    .arg(&path)
+                    .output()
+                    .unwrap();
+                let text = String::from_utf8_lossy(&shown.stdout);
+                assert!(
+                    !text.contains("(I)"),
+                    "inherited ACL replaced the protected DACL: {text}"
+                );
+            }
+            Err(Error::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied => {
+                assert_eq!(
+                    fs::read_to_string(&path).unwrap(),
+                    "[ui]\ntooltips = true\n"
+                );
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_custom_access_acl_is_not_discarded() {
+        use rustix::fs::{XattrFlags, fsetxattr};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        let file = fs::File::open(&path).unwrap();
+        // Linux POSIX ACL version 2: owner rw, named uid r, group ---, mask r, other ---.
+        let mut acl = 2u32.to_le_bytes().to_vec();
+        for (tag, perm, id) in [
+            (1u16, 6u16, u32::MAX),
+            (2, 4, 42424),
+            (4, 0, u32::MAX),
+            (16, 4, u32::MAX),
+            (32, 0, u32::MAX),
+        ] {
+            acl.extend(tag.to_le_bytes());
+            acl.extend(perm.to_le_bytes());
+            acl.extend(id.to_le_bytes());
+        }
+        match fsetxattr(&file, "system.posix_acl_access", &acl, XattrFlags::empty()) {
+            Ok(()) => {}
+            Err(rustix::io::Errno::NOTSUP) => return,
+            Err(e) => panic!("cannot create ACL fixture: {e}"),
+        }
+        drop(file);
+        match save_at(&path, "ui", "tooltips", false) {
+            Ok(()) => {
+                assert_eq!(
+                    parse(&fs::read_to_string(&path).unwrap()).unwrap().app["ui"]["tooltips"]
+                        .as_bool(),
+                    Some(false)
+                );
+                let saved = fs::File::open(&path).unwrap();
+                let mut got = vec![0u8; acl.len()];
+                let len = rustix::fs::fgetxattr(&saved, "system.posix_acl_access", &mut got)
+                    .expect("copied ACL");
+                assert_eq!(&got[..len], acl.as_slice());
+            }
+            Err(Error::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied => {
+                assert_eq!(
+                    fs::read_to_string(&path).unwrap(),
+                    "[ui]\ntooltips = true\n"
+                );
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn a_hard_linked_config_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let other = dir.path().join("link.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        fs::hard_link(&path, &other).unwrap();
+        assert!(
+            matches!(save_at(&path, "ui", "tooltips", false), Err(Error::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied)
+        );
+        // どちらの名前も旧内容のままで、一時ファイルも残らない。
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[ui]\ntooltips = true\n"
+        );
+        assert_eq!(
+            fs::read_to_string(&other).unwrap(),
+            "[ui]\ntooltips = true\n"
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn saving_under_a_default_acl_keeps_the_file_mode() {
+        use rustix::fs::{XattrFlags, setxattr};
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        // Linux POSIX ACL version 2: rw な owner、名前付き uid の r、group なし、マスク r、other なし。
+        let mut acl = 2u32.to_le_bytes().to_vec();
+        for (tag, perm, id) in [
+            (1u16, 6u16, u32::MAX),
+            (2, 4, 42424),
+            (4, 0, u32::MAX),
+            (16, 4, u32::MAX),
+            (32, 0, u32::MAX),
+        ] {
+            acl.extend(tag.to_le_bytes());
+            acl.extend(perm.to_le_bytes());
+            acl.extend(id.to_le_bytes());
+        }
+        match setxattr(
+            dir.path(),
+            "system.posix_acl_default",
+            &acl,
+            XattrFlags::empty(),
+        ) {
+            Ok(()) => {}
+            Err(rustix::io::Errno::NOTSUP) => return,
+            Err(e) => panic!("cannot create the default ACL fixture: {e}"),
+        }
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        // マスクも含めてモードに合わせる（0640 ならマスクは rw-）。
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        save_at(&path, "ui", "tooltips", false).unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+        assert_eq!(
+            parse(&fs::read_to_string(&path).unwrap()).unwrap().app["ui"]["tooltips"].as_bool(),
+            Some(false)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacement_requires_a_writable_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        if tempfile::NamedTempFile::new_in(dir.path()).is_err() {
+            fs::OpenOptions::new().write(true).open(&path).unwrap();
+            assert!(save_at(&path, "ui", "tooltips", false).is_err());
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                "[ui]\ntooltips = true\n"
+            );
+        }
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_config_is_not_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        // root は読み取り専用のファイルにも書ける。
+        if fs::OpenOptions::new().write(true).open(&path).is_err() {
+            assert!(save_at(&path, "ui", "tooltips", false).is_err());
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                "[ui]\ntooltips = true\n"
+            );
+        }
     }
 }

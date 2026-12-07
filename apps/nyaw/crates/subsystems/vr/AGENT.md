@@ -48,6 +48,8 @@ OpenVR 環境における操作は、SteamVR Input システム（`openvr/action
 
 ショートカット操作（`/actions/<id>/in/shortcut`）の二回連続押しは、SteamVR バインド側のダブルタップ判定を利用して `DOUBLE_PRESS_INPUT` を 1 フレームのみ発行する。
 
+入力の遮断（全体優先度）は、そのアクションセットが使う入力元だけを奪う仕組みのため、既定バインディングは各機種の入力元（`/input/system` を除く）をすべてメインのアクションセットにバインドする。nyaw が使わない入力元は捕捉専用の `blocker` アクションに割り当てる。利用者が SteamVR の画面でバインドを変更すると、その範囲は利用者の設定に従う。骨格は別アクションセット（`<id>-hands`）に置き、常に優先度 0 で更新するため、遮断がかかっても主アプリのハンドトラッキングは奪わない（OpenXR 側でもハンドトラッキングはブロックしない）。
+
 ### アプリケーション自動起動の登録（SteamVR のアプリ登録）
 
 `openvr/app.rs` が SteamVR へのマニフェスト登録と自動起動制御を担う。
@@ -86,5 +88,6 @@ OpenVR 環境における操作は、SteamVR Input システム（`openvr/action
   - **位置の基準**: `recenter`（ローカル空間の取り直し）と、基準・トラッキング原点への補正の読み書き（`reference_space_offset`、`set_reference_space_offset`、`tracking_origins`、`set_tracking_origin_offset`）。
   - **主アプリの切り替え**: `set_primary_app` と `set_focused_app`。候補のプロセス名でクライアントを引くため、名前がちょうど 1 つに一致するときだけ効く。
   - **クロマキー**: `set_chroma_key` で、主アプリのパススルーに掛けるパラメータを渡す。
-  - 接続は、主アプリの判別を行う背景スレッド（`Clients`）とは別に 1 つ持つ。読み取りと操作はそちらで行う。入力の遮断（`block_app_input`）はこの一覧には含めず、別件で対応する。
+  - 接続は、主アプリの判別を行う背景スレッド（`Clients`）とは別に 1 つ持つ。読み取りと操作はそちらで行う。
+- **ゲームへの入力の遮断**（`VrBackend::block_app_input`。呼ぶ条件は OpenVR と同じで、`overlay` の暗転中など）: OpenXR では Monado 系のランタイム（Linux のみ、libmonado API 1.6 以上）だけが対応する。対象はコントローラの入力だけで、姿勢・ハンドトラッキング・出力（振動）は止めない。SteamVR のダッシュボード表示中は奪わない条件は OpenVR 側だけにある。ライフサイクル（終了・入れ替わり・起動時の残存）の詳細は [`monado`](monado/AGENT.md) と [`openxr_scene`](openxr_scene/AGENT.md) を参照。
 - **実機検証の範囲**: OpenVR は null ドライバ環境での接続および Vulkan オーバーレイ送信まで、Windows と Linux の両方で検証済み（Linux では SteamVR のコンポジタに nyaw のパネルが合成されることも確認した）。OpenXR は Monado 環境（Windows）でのオーバーレイ表示まで検証済みで、Linux では未検証である。実機コントローラの完全な挙動検証は継続課題である。
