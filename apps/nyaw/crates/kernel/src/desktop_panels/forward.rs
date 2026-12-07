@@ -767,6 +767,94 @@ mod tests {
     }
 
     #[test]
+    fn releasing_within_the_edge_margin_does_not_start_forwarding() {
+        let (mut kernel, id, control) = setup();
+        let size = kernel.face(id);
+        let hand = Hand::Right;
+        let origin = size * 0.5;
+        let margin = 4.0;
+        let at_edge = Vec2::new(size.x + margin, origin.y);
+        let dispatch = |kernel: &mut Kernel<vr::mock::MockBackend>, event| {
+            route(
+                || PickedGame::One(42),
+                kernel.desktop_panels.get_mut(&id).unwrap(),
+                &UiEvent {
+                    panel: id,
+                    hand,
+                    event,
+                },
+                None,
+                size,
+                margin,
+                false,
+            )
+        };
+
+        assert!(!dispatch(&mut kernel, PointerEvent::Down { pos: origin }));
+        assert_eq!(
+            control.answer_selection(&Selection {
+                text: Some("selection".into()),
+                ..Default::default()
+            }),
+            1
+        );
+        kernel.poll_forward_with(|_| PickedGame::One(42));
+
+        assert!(!dispatch(&mut kernel, PointerEvent::Move { pos: at_edge }));
+        assert!(kernel.forwarding(hand).is_none());
+        assert!(!dispatch(&mut kernel, PointerEvent::Up { pos: at_edge }));
+        assert!(control.typed().is_empty());
+    }
+
+    #[test]
+    fn pressing_again_cancels_the_old_release_before_its_selection_arrives() {
+        let (mut kernel, id, control) = setup();
+        let size = kernel.face(id);
+        let hand = Hand::Right;
+        let origin = size * 0.5;
+        let out = Vec2::new(size.x * 2.0, origin.y);
+        let panel = kernel.desktop_panels.get_mut(&id).unwrap();
+        let dispatch = |panel: &mut DesktopPanel, event| {
+            route(
+                || PickedGame::One(42),
+                panel,
+                &UiEvent {
+                    panel: id,
+                    hand,
+                    event,
+                },
+                None,
+                size,
+                0.0,
+                false,
+            )
+        };
+
+        assert!(!dispatch(panel, PointerEvent::Down { pos: origin }));
+        panel.contacts[index(hand)] = Some(origin);
+        assert!(dispatch(panel, PointerEvent::Move { pos: out }));
+        assert!(dispatch(panel, PointerEvent::Up { pos: out }));
+
+        assert!(!dispatch(panel, PointerEvent::Down { pos: origin }));
+        assert_eq!(
+            control.touches(),
+            [touch(hand, TouchPhase::Cancel, origin / size)]
+        );
+        assert!(panel.contacts[index(hand)].is_none());
+        assert_eq!(
+            control.answer_selection(&Selection {
+                text: Some("selection".into()),
+                ..Default::default()
+            }),
+            2
+        );
+        kernel.poll_forward_with(|_| PickedGame::One(42));
+        assert!(control.typed().is_empty());
+        assert!(control.touches().is_empty());
+        assert!(kernel.forwarding(hand).is_none());
+    }
+
+    #[test]
     fn the_game_is_the_only_candidate_with_a_window() {
         let windows = |pid: u32| Some(pid == 30);
         assert_eq!(pick_game(&[], windows), PickedGame::None);
@@ -781,6 +869,7 @@ mod tests {
         // 未確認を「なし」と数えると、sway のゲームではなく別の候補へ送ってしまう。
         let pending = |pid: u32| if pid == 10 { None } else { Some(true) };
         assert_eq!(pick_game(&[10, 20], pending), PickedGame::Pending);
+        assert_eq!(pick_game(&[20, 10], pending), PickedGame::Pending);
         assert_eq!(pick_game(&[10, 20], |_| None), PickedGame::Pending);
     }
 }

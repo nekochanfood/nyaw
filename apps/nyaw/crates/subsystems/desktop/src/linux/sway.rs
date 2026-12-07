@@ -160,6 +160,21 @@ mod tests {
     }
 
     #[test]
+    fn hidden_windows_do_not_choose_or_obstruct_a_drop_point() {
+        let tree = serde_json::json!({
+            "nodes": [
+                {"pid": 7, "visible": true, "rect": {"x": -800, "y": 100, "width": 400, "height": 200}},
+                {"pid": 7, "visible": false, "rect": {"x": 0, "y": 0, "width": 1920, "height": 1080}},
+            ],
+            "floating_nodes": [
+                {"pid": 8, "visible": false, "rect": {"x": -650, "y": 150, "width": 200, "height": 100}},
+            ]
+        });
+        assert_eq!(drop_point_in(&tree, 7), Some((-600, 200)));
+        assert_eq!(drop_point_in(&tree, 8), None);
+    }
+
+    #[test]
     fn a_drop_point_covered_by_another_window_is_refused() {
         let tree = |floating: serde_json::Value| {
             serde_json::json!({"nodes": [{
