@@ -9,7 +9,7 @@
 //! 押した時点では分からないので、面の外へ運んでいる間に、アプリのドラッグの中身で確かめる。
 
 use super::*;
-use desktop::{Icon, Selection};
+use desktop::{Icon, Selection, SourceKind};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 /// 面の外へ出たとみなす、面の端からの距離（m）。端の近くまで選択する操作では始めない。
@@ -94,6 +94,11 @@ impl Carried {
     fn sends(&self) -> bool {
         self.item || self.text.is_some()
     }
+}
+
+/// 配信パネルの取得元種別（画面かウィンドウか）。
+fn source_kind(panel: &DesktopPanel) -> Option<SourceKind> {
+    panel.source.as_ref().map(|s| s.kind)
 }
 
 /// ドラッグを始めたアプリの絵と、運んでいる中身がファイルかを取り込む。
@@ -363,6 +368,7 @@ fn send_to_game(
 
 impl<B: VrBackend> Kernel<B> {
     /// `hand` が指先で運んでいるもの。表示は UI 層が描く（`Pointer::Drag` のパネル）。
+    /// 画面同士の移動では出さない。OS が描くドラッグの絵がカーソルに追従して映像に入るため、複製は要らない。
     pub fn forwarding(&self, hand: Hand) -> Option<Forwarding> {
         self.desktop_panels.iter().find_map(|(&id, p)| {
             let f = p
@@ -372,6 +378,12 @@ impl<B: VrBackend> Kernel<B> {
             let State::Read(carried) = &f.state else {
                 return None;
             };
+            if let Some((dest, _)) = f.over
+                && source_kind(p) == Some(SourceKind::Screen)
+                && self.desktop_panels.get(&dest).and_then(source_kind) == Some(SourceKind::Screen)
+            {
+                return None;
+            }
             let target = match f.over {
                 Some(_) => DropTarget::Window,
                 None if carried.game != Some(true) || !carried.sends() => DropTarget::Window,
@@ -1289,6 +1301,112 @@ mod tests {
             Some(DropTarget::Window)
         );
         assert_eq!(kernel.carry(hand).map(|c| c.over), Some(Some(other)));
+    }
+
+    /// 画面同士の移動では複製の表示を出さない（OS のドラッグ絵が映像に入るため）。落下自体は届く。
+    #[test]
+    fn a_screen_to_screen_drag_shows_no_preview_but_still_drops() {
+        use crate::vr::{Quat, Vec3};
+        use desktop::{Frame, Status, Update};
+        let (mut kernel, id, control) = setup();
+        kernel.desktop_panels.get_mut(&id).unwrap().source =
+            Some(desktop::mock::source("screen", SourceKind::Screen));
+        let other = kernel
+            .add_panel(
+                "other",
+                crate::Pose::new(Vec3::new(1.5, 0.0, -1.0), Quat::IDENTITY),
+                Vec2::new(1.0, 0.5),
+                (100, 50),
+            )
+            .unwrap();
+        kernel.apply(other, PanelCommand::Animated(false));
+        let (stream, onto) = desktop::mock::stream();
+        kernel.set_desktop_stream(other, stream).unwrap();
+        onto.publish(Update {
+            status: Status::Streaming,
+            frame: Some(std::sync::Arc::new(
+                Frame::new(4, 2, vec![128; 32]).unwrap(),
+            )),
+        });
+        kernel.tick();
+        kernel.desktop_panels.get_mut(&other).unwrap().source =
+            Some(desktop::mock::source("screen", SourceKind::Screen));
+        let size = kernel.face(id);
+        let hand = Hand::Right;
+        let origin = size * 0.5;
+        let outside = Vec2::new(size.x * 2.0, origin.y);
+        let other_panel = kernel.desktop_panels.remove(&other).unwrap();
+        {
+            let panel = kernel.desktop_panels.get_mut(&id).unwrap();
+            assert!(!route(
+                |_| PickedGame::One(42),
+                panel,
+                &UiEvent {
+                    panel: id,
+                    hand,
+                    event: PointerEvent::Down { pos: origin },
+                },
+                None,
+                size,
+                0.0,
+                false,
+            ));
+            panel.contacts[index(hand)] = Some(origin);
+        }
+        assert_eq!(
+            control.answer_selection(&Selection {
+                text: Some("hello".into()),
+                ..Default::default()
+            }),
+            1
+        );
+        kernel.poll_forward_with(|_, _| PickedGame::One(42));
+        {
+            let onto_stream = other_panel.stream.as_ref().unwrap();
+            let panel = kernel.desktop_panels.get_mut(&id).unwrap();
+            let over = ((other, Vec2::new(0.5, 0.5)), onto_stream);
+            assert!(route(
+                |_| PickedGame::One(42),
+                panel,
+                &UiEvent {
+                    panel: id,
+                    hand,
+                    event: PointerEvent::Move { pos: outside },
+                },
+                Some(over),
+                size,
+                0.0,
+                false,
+            ));
+        }
+        kernel.desktop_panels.insert(other, other_panel);
+        assert_eq!(kernel.forwarding(hand), None, "画面同士では表示しない");
+        assert!(kernel.carry(hand).is_none());
+        let other_panel = kernel.desktop_panels.remove(&other).unwrap();
+        {
+            let onto_stream = other_panel.stream.as_ref().unwrap();
+            let panel = kernel.desktop_panels.get_mut(&id).unwrap();
+            let over = ((other, Vec2::new(0.5, 0.5)), onto_stream);
+            assert!(route(
+                |_| PickedGame::One(42),
+                panel,
+                &UiEvent {
+                    panel: id,
+                    hand,
+                    event: PointerEvent::Up { pos: outside },
+                },
+                Some(over),
+                size,
+                0.0,
+                false,
+            ));
+        }
+        let drags = control.drags();
+        let drops: Vec<_> = drags
+            .iter()
+            .filter(|(t, target)| *target == Some(1) && t.phase == TouchPhase::Up)
+            .collect();
+        assert_eq!(drops.len(), 1, "行き先の画面へ届く: {drags:?}");
     }
 
     #[test]

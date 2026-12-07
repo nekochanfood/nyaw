@@ -352,6 +352,86 @@ fn carry_sticks_to_the_destination_panel_and_floats_elsewhere() {
     );
 }
 
+/// 行き先の面に張り付いている間はカーソル（OS カーソルを含む）を出し、浮いている間は隠す。
+#[test]
+fn the_cursor_stays_visible_while_the_carry_sticks_to_a_panel() {
+    let (mut vr, mut ov, _, cursor) = with_pointers();
+    let dest = ov
+        .add_panel(
+            &mut vr.backend,
+            "dest",
+            Pose::new(Vec3::new(1.5, 0.0, -2.0), Quat::IDENTITY),
+            Vec2::new(1.0, 0.5),
+            (100, 50),
+        )
+        .unwrap();
+    let drag = ov
+        .add_panel(
+            &mut vr.backend,
+            "d",
+            Pose::IDENTITY,
+            Vec2::splat(0.4),
+            (400, 400),
+        )
+        .unwrap();
+    ov.set_pointer(&mut vr.backend, drag, Hand::Right, Pointer::Drag);
+    controller(
+        &mut vr,
+        Pose::new(Vec3::new(1.5, 0.0, 0.0), Quat::IDENTITY),
+        &[],
+    );
+    let carry = |over| {
+        Some(Carry {
+            width: 0.25,
+            distance: 1.0,
+            relative: true,
+            over,
+        })
+    };
+    ov.set_carry(Hand::Right, carry(Some(dest)));
+    ov.tick(&mut vr);
+    assert!(vr.backend.overlays[drag].visible, "張り付く");
+    assert!(
+        vr.backend.overlays[cursor].visible,
+        "張り付き中はカーソルを出す"
+    );
+    ov.set_carry(Hand::Right, carry(None));
+    settle(&mut vr, &mut ov);
+    assert!(vr.backend.overlays[drag].visible, "指先に浮く");
+    assert!(
+        !vr.backend.overlays[cursor].visible,
+        "浮いている間はカーソルを隠す"
+    );
+    // OS カーソルを持つ行き先でも、張り付き中は OS カーソルを出す。
+    let image = subsystems::desktop::Icon {
+        width: 2,
+        height: 2,
+        rgba: vec![255; 16].into(),
+    };
+    ov.set_os_cursor(
+        dest,
+        Some((
+            Hand::Right,
+            Arc::new(Cursor {
+                image,
+                hotspot: (0, 0),
+            }),
+        )),
+    );
+    ov.set_carry(Hand::Right, carry(Some(dest)));
+    ov.tick(&mut vr);
+    assert!(
+        vr.backend.overlays.last().unwrap().visible,
+        "張り付き中は OS カーソルを出す"
+    );
+    ov.set_carry(Hand::Right, carry(None));
+    settle(&mut vr, &mut ov);
+    assert!(
+        !vr.backend.overlays.last().unwrap().visible,
+        "浮いている間は OS カーソルを隠す"
+    );
+}
+
 #[test]
 fn missing_panel_hides_laser_and_cursor() {
     let (mut vr, mut ov, laser, cursor) = with_pointers();

@@ -535,7 +535,8 @@ impl Overlay {
     }
 
     /// `hand` が運んでいるものを `carry` で表示する（[`Pointer::Drag`] パネル）。`None` で非表示。行き先の配信パネルを
-    /// 指していればその面に張り付き、無ければコントローラの前で頭を向く。表示のあいだ、その手のカーソルとツールチップは隠す。
+    /// 指していればその面に張り付き、無ければコントローラの前で頭を向く。張り付き中はカーソルを残し、
+    /// それ以外はカーソルとツールチップを隠す。
     pub fn set_carry(&mut self, hand: Hand, carry: Option<Carry>) {
         self.hands.entry(hand).or_default().carry = carry;
     }
