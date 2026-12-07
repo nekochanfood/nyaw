@@ -29,9 +29,9 @@ logger = { workspace = true, optional = true }
 [dev-dependencies]
 gpui_platform = { workspace = true, features = ["test-support"] }
 # ロゴのアニメーションの検査（tests/logo_animation*.rs）: 描画中に tiny-skia が出す警告の収集と、
-# 最後のフレームと比較する静止画のロゴ（SVG）の描画。resvg は GPUI が使う版と同じ
+# 最後のフレームと比較する静止画のロゴ（SVG）の描画
 log.workspace = true
-resvg = "0.46"
+resvg = "0.49"
 
 [build-dependencies]
 palette = "0.7"
