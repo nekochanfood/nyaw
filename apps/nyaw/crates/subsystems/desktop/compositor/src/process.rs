@@ -232,6 +232,29 @@ impl<'a> LaunchScan<'a> {
         }
         hit
     }
+
+    fn reclaim(
+        self,
+        same_handle: bool,
+        groups: &[(u32, String)],
+        targets: &mut Vec<DisplayTarget>,
+        launched: &mut Vec<(u32, String)>,
+    ) {
+        // 走査と異なる表示先を使うグループは、次回の走査で調べる。
+        if !same_handle || targets.as_slice() != self.retired {
+            return;
+        }
+        // 走査中に新しく起動したグループが旧表示先を使う可能性がある。
+        if !self.unreadable && launched.as_slice() == groups {
+            let mut matches = self.matched_retired.into_iter();
+            targets.retain(|_| matches.next().unwrap_or(true));
+        }
+        launched.retain(|&(group, _)| {
+            !self.tracked.contains(&group)
+                || self.keep_groups.contains(&group)
+                || std::path::Path::new(&format!("/proc/{group}")).exists()
+        });
+    }
 }
 
 /// アプリを自分のプロセスグループで起動し、終了させる対象として記録する。`label` は [`launched`] で返す名前。
@@ -252,8 +275,11 @@ pub fn spawn(command: &mut Command, label: &str) -> std::io::Result<()> {
 
 /// [`spawn`] で起動したアプリのうち、まだ動いているプロセス（起動した名前ごと）。
 pub fn launched() -> Vec<(String, Vec<Process>)> {
-    let handle = running();
-    let retired = RETIRED.lock().unwrap().clone();
+    let (handle, retired) = {
+        let slot = running_slot();
+        let retired = RETIRED.lock().unwrap().clone();
+        (slot.clone(), retired)
+    };
     if handle.is_none() && retired.is_empty() {
         return Vec::new();
     }
@@ -312,21 +338,20 @@ pub fn launched() -> Vec<(String, Vec<Process>)> {
         }
     }
     if scan_ok {
-        let mut launched = LAUNCHED.lock().unwrap();
-        // 走査中に新しく起動したグループが旧表示先を使う可能性がある。
-        if !scan.unreadable && *launched == groups {
-            let mut targets = RETIRED.lock().unwrap();
-            // 走査の後に退役した表示先は、同じ名前でも次の走査に任せる。
-            if *targets == retired {
-                let mut matches = scan.matched_retired.into_iter();
-                targets.retain(|_| matches.next().unwrap_or(true));
-            }
-        }
-        launched.retain(|&(group, _)| {
-            !scan.tracked.contains(&group)
-                || scan.keep_groups.contains(&group)
-                || std::path::Path::new(&format!("/proc/{group}")).exists()
-        });
+        // 表示先の照合から回収の完了まで起動・退役・別の走査による変更を防ぐ。
+        let slot = running_slot();
+        let mut targets = RETIRED.lock().unwrap();
+        let same_handle = match (handle.as_ref(), slot.as_ref()) {
+            (None, None) => true,
+            (Some(before), Some(now)) => Arc::ptr_eq(before, now),
+            _ => false,
+        };
+        scan.reclaim(
+            same_handle,
+            &groups,
+            &mut targets,
+            &mut LAUNCHED.lock().unwrap(),
+        );
     }
     groups
         .into_iter()
@@ -464,6 +489,44 @@ mod tests {
         assert_eq!(scan.keep_groups, BTreeSet::from([20]));
         assert_eq!(scan.matched_retired, [true]);
         assert!(!scan.unreadable);
+    }
+
+    #[test]
+    fn reclaim_waits_for_a_scan_with_unchanged_displays() {
+        // 有効なプロセス ID の範囲外なので、終了済みグループの親を再現できる。
+        let groups = [(u32::MAX, "exited".into())];
+        let retired = [("wayland-old".into(), None)];
+        let mut launched = groups.to_vec();
+        let mut targets = retired.to_vec();
+
+        LaunchScan::new(&groups, None, &retired).reclaim(
+            false,
+            &groups,
+            &mut targets,
+            &mut launched,
+        );
+        assert_eq!(launched, groups);
+        assert_eq!(targets, retired);
+
+        targets.push(("wayland-newly-retired".into(), None));
+        LaunchScan::new(&groups, None, &retired).reclaim(
+            true,
+            &groups,
+            &mut targets,
+            &mut launched,
+        );
+        assert_eq!(launched, groups);
+        assert_eq!(targets.len(), 2);
+
+        let snapshot = targets.clone();
+        LaunchScan::new(&groups, None, &snapshot).reclaim(
+            true,
+            &groups,
+            &mut targets,
+            &mut launched,
+        );
+        assert!(launched.is_empty());
+        assert!(targets.is_empty());
     }
 
     #[test]

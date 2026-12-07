@@ -277,6 +277,11 @@ pub fn shared(host: Host) -> Result<Arc<Handle>, Error> {
 
 /// 始まっていれば、そのコンポジタ。イベントループが終了したものは取り除いてなしとして返す。
 fn running() -> Option<Arc<Handle>> {
+    running_slot().clone()
+}
+
+/// 終了済みを退役させ、コンポジタの入れ替えを防ぐためのロックを返す。
+fn running_slot() -> std::sync::MutexGuard<'static, Option<Arc<Handle>>> {
     let mut slot = HANDLE.lock().unwrap_or_else(|e| e.into_inner());
     if slot
         .as_ref()
@@ -285,7 +290,7 @@ fn running() -> Option<Arc<Handle>> {
         let old = slot.take().expect("stopped handle is present");
         process::retire(&old);
     }
-    slot.clone()
+    slot
 }
 
 impl Handle {
