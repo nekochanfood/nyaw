@@ -73,6 +73,7 @@ struct Setup {
     response: u32,
     /// libei で接続できる。
     eis: bool,
+    reject_release: Option<i32>,
 }
 
 const SETUP: Setup = Setup {
@@ -82,6 +83,7 @@ const SETUP: Setup = Setup {
     streams: &[(0, 0)],
     response: 0,
     eis: true,
+    reject_release: None,
 };
 
 type Calls = Arc<Mutex<Vec<String>>>;
@@ -344,8 +346,12 @@ impl FakeRemoteDesktop {
         _options: Options,
         code: i32,
         state: u32,
-    ) {
+    ) -> fdo::Result<()> {
         self.0.record(format!("Keycode {code} {state}"));
+        if state == 0 && self.0.setup.reject_release == Some(code) {
+            return Err(fdo::Error::Failed("release rejected".into()));
+        }
+        Ok(())
     }
 
     fn notify_keyboard_keysym(
@@ -690,6 +696,28 @@ fn ctrl_v_sends_the_chord_through_the_portal() {
     let codes = ctrl_v_codes();
     assert_eq!(codes, [29, 47]);
     portal.send_chord(codes, Duration::ZERO).unwrap();
+    assert_eq!(
+        desktop.calls(),
+        [
+            "Keycode 29 1",
+            "Keycode 47 1",
+            "Keycode 29 0",
+            "Keycode 47 0"
+        ]
+    );
+}
+
+#[test]
+fn ctrl_v_releases_the_second_key_when_the_first_release_fails() {
+    let desktop = Desktop::open(Setup {
+        eis: false,
+        reject_release: Some(29),
+        ..SETUP
+    });
+    let portal = desktop.portal();
+    desktop.calls();
+    let error = portal.send_chord([29, 47], Duration::ZERO).unwrap_err();
+    assert!(error.to_string().contains("release rejected"));
     assert_eq!(
         desktop.calls(),
         [

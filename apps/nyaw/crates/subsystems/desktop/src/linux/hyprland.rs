@@ -64,17 +64,41 @@ fn rect_of(window: &Value) -> Option<(i64, i64, i64, i64)> {
     ))
 }
 
-/// 画面に出ているウィンドウ (表示されていて、覆われていない候補)。
-fn visible(clients: &[Value]) -> Vec<&Value> {
-    clients
-        .iter()
-        .filter(|window| window["mapped"] != false && window["visible"] != false)
-        .collect()
+fn mapped(window: &Value) -> bool {
+    // 新しい IPC は、入力できない窓や透明な窓を除く visible も返す。
+    window["mapped"] == true && window["hidden"] != true && window["visible"] != false
+}
+
+/// 0.57 以降は名前付きワークスペースに数値の ID が無いことがある。
+fn same_workspace(window: &Value, output: &Value) -> bool {
+    match (window["address"].as_str(), output["address"].as_str()) {
+        (Some(window), Some(output)) => !window.is_empty() && window == output,
+        _ => window["id"]
+            .as_i64()
+            .is_some_and(|id| id != 0 && output["id"] == id),
+    }
+}
+
+fn visible(window: &Value, monitors: &[Value]) -> bool {
+    mapped(window)
+        && window["monitor"].as_i64().is_some_and(|id| {
+            monitors.iter().any(|monitor| {
+                id >= 0
+                    && monitor["id"] == id
+                    && (window["pinned"] == true
+                        || ["activeWorkspace", "specialWorkspace"]
+                            .iter()
+                            .any(|&key| same_workspace(&window["workspace"], &monitor[key])))
+            })
+        })
 }
 
 fn center(clients: &Value, pid: u32) -> Option<(i32, i32)> {
-    visible(clients.as_array()?)
-        .into_iter()
+    // フォーカスを移すときは、別のワークスペースのウィンドウも候補にする。
+    clients
+        .as_array()?
+        .iter()
+        .filter(|window| mapped(window))
         .filter(|window| window["pid"] == pid)
         .filter_map(|window| {
             rect_of(window).map(|(x, y, w, h)| (w * h, ((x + w / 2) as i32, (y + h / 2) as i32)))
@@ -87,11 +111,16 @@ fn center(clients: &Value, pid: u32) -> Option<(i32, i32)> {
 /// 覆われていれば、ドロップがそちらに届くため `None`。
 pub(super) fn drop_point(pid: u32) -> Option<(i32, i32)> {
     let clients = serde_json::from_str::<Value>(&run(&["-j", "clients"])?).ok()?;
-    drop_point_in(&clients, pid)
+    let monitors = serde_json::from_str::<Value>(&run(&["-j", "monitors"])?).ok()?;
+    drop_point_in(&clients, monitors.as_array()?, pid)
 }
 
-fn drop_point_in(clients: &Value, pid: u32) -> Option<(i32, i32)> {
-    let wins = visible(clients.as_array()?);
+fn drop_point_in(clients: &Value, monitors: &[Value], pid: u32) -> Option<(i32, i32)> {
+    let wins: Vec<_> = clients
+        .as_array()?
+        .iter()
+        .filter(|window| visible(window, monitors))
+        .collect();
     let target = wins
         .iter()
         .filter(|window| window["pid"] == pid)
@@ -109,6 +138,13 @@ fn drop_point_in(clients: &Value, pid: u32) -> Option<(i32, i32)> {
             })
     });
     (!covered).then_some((center.0 as i32, center.1 as i32))
+}
+
+/// 今のキーボードフォーカスが `pid` のウィンドウにあるか。
+pub(super) fn focused(pid: u32) -> bool {
+    run(&["-j", "activewindow"])
+        .and_then(|output| serde_json::from_str::<Value>(&output).ok())
+        .is_some_and(|window| window["pid"] == pid)
 }
 
 /// プロセス `pid` のウィンドウにフォーカスを移す。
@@ -141,7 +177,7 @@ mod tests {
             {"pid": 7, "mapped": true, "at": [0, 0], "size": [10, 10]},
             {"pid": 7, "mapped": true, "at": [800, 100], "size": [400, 300]},
             {"pid": 7, "mapped": false, "at": [0, 0], "size": [2000, 2000]},
-            {"pid": 7, "mapped": true, "visible": false, "at": [0, 0], "size": [3000, 3000]},
+            {"pid": 7, "mapped": true, "hidden": true, "at": [0, 0], "size": [3000, 3000]},
             {"pid": 8, "mapped": true, "at": [0, 0], "size": [3000, 3000]},
         ]);
         assert_eq!(center(&clients, 7), Some((1000, 250)));
@@ -150,31 +186,51 @@ mod tests {
 
     #[test]
     fn a_drop_point_covered_by_another_window_is_refused() {
+        let monitors = serde_json::json!([
+            {"id": 0, "activeWorkspace": {"id": 1, "address": "1"}, "specialWorkspace": {"address": "special:scratch"}},
+            {"id": 1, "activeWorkspace": {"address": "name:other"}, "specialWorkspace": {"address": ""}},
+        ]);
+        let monitors = monitors.as_array().unwrap();
         let clients = |extra: serde_json::Value| {
             serde_json::json!([
-                {"pid": 7, "mapped": true, "floating": false, "focusHistoryID": 1, "at": [0, 0], "size": [800, 600]},
+                {"pid": 7, "mapped": true, "hidden": false, "monitor": 0, "workspace": {"id": 1, "address": "1"}, "floating": false, "focusHistoryID": 1, "at": [0, 0], "size": [800, 600]},
                 extra,
             ])
         };
         // 別のプロセスの浮動ウィンドウが中央を覆うときは、そこへ落とさない。
         let covered = clients(serde_json::json!(
-            {"pid": 8, "mapped": true, "floating": true, "focusHistoryID": 2, "at": [300, 200], "size": [400, 400]}
+            {"pid": 8, "mapped": true, "hidden": false, "monitor": 0, "workspace": {"id": 1, "address": "1"}, "floating": true, "focusHistoryID": 2, "at": [300, 200], "size": [400, 400]}
         ));
-        assert_eq!(drop_point_in(&covered, 7), None);
+        assert_eq!(drop_point_in(&covered, monitors, 7), None);
+        let mut hidden = covered.clone();
+        hidden[1]["hidden"] = true.into();
+        assert_eq!(drop_point_in(&hidden, monitors, 7), Some((400, 300)));
+        let mut not_visible = covered.clone();
+        not_visible[1]["visible"] = false.into();
+        assert_eq!(drop_point_in(&not_visible, monitors, 7), Some((400, 300)));
+        let mut inactive = covered.clone();
+        inactive[1]["workspace"] = serde_json::json!({"address": "name:other"});
+        assert_eq!(drop_point_in(&inactive, monitors, 7), Some((400, 300)));
+        // 同じワークスペースが、ウィンドウの出力で表示されているときだけ候補になる。
+        inactive[1]["monitor"] = 1.into();
+        assert_eq!(drop_point_in(&inactive, monitors, 7), None);
+        inactive[1]["monitor"] = 0.into();
+        inactive[1]["workspace"] = serde_json::json!({"address": "special:scratch"});
+        assert_eq!(drop_point_in(&inactive, monitors, 7), None);
         // 覆わないウィンドウがあるときは、中心へ落とせる。
         let clear = clients(serde_json::json!(
-            {"pid": 8, "mapped": true, "floating": true, "focusHistoryID": 2, "at": [0, 0], "size": [100, 100]}
+            {"pid": 8, "mapped": true, "hidden": false, "monitor": 0, "workspace": {"id": 1, "address": "1"}, "floating": true, "focusHistoryID": 2, "at": [0, 0], "size": [100, 100]}
         ));
-        assert_eq!(drop_point_in(&clear, 7), Some((400, 300)));
+        assert_eq!(drop_point_in(&clear, monitors, 7), Some((400, 300)));
         // 浮動同士で重なるときは、フォーカス履歴によらず落とさない (重なり順は履歴から決められない)。
         let both_floating = |target_history: i64, other_history: i64| {
             serde_json::json!([
-                {"pid": 7, "mapped": true, "floating": true, "focusHistoryID": target_history, "at": [300, 200], "size": [400, 400]},
-                {"pid": 8, "mapped": true, "floating": true, "focusHistoryID": other_history, "at": [300, 200], "size": [400, 400]},
+                {"pid": 7, "mapped": true, "hidden": false, "monitor": 0, "workspace": {"id": 1, "address": "1"}, "floating": true, "focusHistoryID": target_history, "at": [300, 200], "size": [400, 400]},
+                {"pid": 8, "mapped": true, "hidden": false, "monitor": 0, "workspace": {"id": 1, "address": "1"}, "floating": true, "focusHistoryID": other_history, "at": [300, 200], "size": [400, 400]},
             ])
         };
-        assert_eq!(drop_point_in(&both_floating(1, 0), 7), None);
-        assert_eq!(drop_point_in(&both_floating(0, 1), 7), None);
+        assert_eq!(drop_point_in(&both_floating(1, 0), monitors, 7), None);
+        assert_eq!(drop_point_in(&both_floating(0, 1), monitors, 7), None);
     }
 
     #[test]

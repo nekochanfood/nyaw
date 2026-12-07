@@ -369,7 +369,8 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
             return Err(Error("cannot find the game window".into()));
         }
         return super::paste::paste(text, || {
-            super::keyboard::ctrl_v_wayland(KEY_HOLD).map_err(std::io::Error::other)
+            super::keyboard::ctrl_v_wayland(KEY_HOLD, || !hyprland || hyprland::focused(pid))
+                .map_err(std::io::Error::other)
         });
     };
     activate(&conn, root, window)?;
@@ -669,13 +670,21 @@ x"
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
                 let text = read(&log);
-                if text.lines().next_back() == Some("text ab語") || text.contains("\ntext ab語") {
-                    return Ok(());
+                if text.lines().any(|line| line.starts_with("text ")) {
+                    break;
                 }
                 if Instant::now() >= deadline {
                     return Err(Error(format!("the game log is: {text}")));
                 }
                 std::thread::sleep(Duration::from_millis(100));
+            }
+            // 追加入力が届くのを待ってから、キーの記録を除いた最後の入力を比べる。
+            std::thread::sleep(Duration::from_millis(500));
+            let text = read(&log);
+            if text.lines().rfind(|line| line.starts_with("text ")) == Some("text ab語") {
+                Ok(())
+            } else {
+                Err(Error(format!("the game log is: {text}")))
             }
         });
         let _ = game.kill();

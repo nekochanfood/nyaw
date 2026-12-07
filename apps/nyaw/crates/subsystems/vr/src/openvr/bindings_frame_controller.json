@@ -89,6 +89,195 @@
               "output": "/actions/{app}/in/scroll"
             }
           }
+        },
+        {
+          "path": "/user/hand/left/input/dpad_left",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/dpad_right",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/menu",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/view",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/x",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/y",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/bumper",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/thumbrest",
+          "mode": "button",
+          "inputs": {
+            "touch": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/thumbstick",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/a",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/bumper",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/dpad_up",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/dpad_down",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/dpad_left",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/dpad_right",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/menu",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/view",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/x",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/y",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/thumbrest",
+          "mode": "button",
+          "inputs": {
+            "touch": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/thumbstick",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/{app}/in/blocker"
+            }
+          }
         }
       ],
       "poses": [
@@ -103,11 +292,11 @@
       ],
       "skeleton": [
         {
-          "output": "/actions/{app}/in/skeleton_left",
+          "output": "/actions/{app}-hands/in/skeleton_left",
           "path": "/user/hand/left/input/skeleton/left"
         },
         {
-          "output": "/actions/{app}/in/skeleton_right",
+          "output": "/actions/{app}-hands/in/skeleton_right",
           "path": "/user/hand/right/input/skeleton/right"
         }
       ]

@@ -89,7 +89,7 @@ pub(crate) fn drop_folder() -> Option<PathBuf> {
 }
 
 /// ゲームへ入力する形にする。改行は Enter になり、書きかけの文章が送信されるので、改行などの制御文字は空白にする。
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.replace("\r\n", " ")
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })

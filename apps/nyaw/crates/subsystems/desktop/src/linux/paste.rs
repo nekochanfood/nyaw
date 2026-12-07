@@ -8,7 +8,16 @@
 //! - **X11**（`arboard`）: 元の中身が文字なら、文字を戻す。文字でなければ、空として扱う（画像などは戻せない）。
 //!   Wayland でも、data-control が無い環境（GNOME）ではこちらを使い、Xwayland のウィンドウへ貼り付ける。
 
-use std::{collections::HashSet, io::Read, sync::Mutex, thread, time::Duration};
+use std::{
+    collections::HashSet,
+    io::Read,
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    thread,
+    time::Duration,
+};
 
 use arboard::{Clipboard, SetExtLinux};
 use wl_clipboard_rs::{
@@ -27,21 +36,36 @@ const HINT_MIME: &str = "x-kde-passwordManagerHint";
 const HINT: &[u8] = b"secret";
 
 /// `text` を貼り付ける。`send` は、貼り付けを起こすキー（`Ctrl+V`）を送り、送れたかを返す。送れなかったとき、
-/// クリップボードを借りられなかったときは、エラーを返す（クリップボードは、元の中身に戻してある）。
+/// クリップボードを借りられないときや、Wayland の所有を確認できず復元を見送ったときは、エラーを返す。
 pub(super) fn paste(text: &str, send: impl FnOnce() -> std::io::Result<bool>) -> Result<(), Error> {
     // いずれの入力経路も、保存から復元までを一つの操作として扱う。
     static LOAN: Mutex<()> = Mutex::new(());
     let _loan = LOAN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if wayland() && wayland_clipboard()? {
         let saved = save()?;
-        let result = wayland_set(text).and_then(|()| send_and_wait(send));
-        // 借りている間に別のアプリがコピーしていたら、その中身を残す。
-        if still_owning_wayland() {
-            restore(saved);
-        } else {
-            logger::warn!(
+        static NEXT_LOAN: AtomicUsize = AtomicUsize::new(0);
+        let marker = format!(
+            "application/x-nyaw-clipboard-loan-{}-{}",
+            std::process::id(),
+            NEXT_LOAN.fetch_add(1, Ordering::Relaxed)
+        );
+        wayland_set(text, &marker)?;
+        let result = send_and_wait(send);
+        // 借りている間に別のアプリがコピーしたか、所有者を確認できないときは上書きしない。
+        match still_owning_wayland(&marker) {
+            Ok(true) => restore(saved),
+            Ok(false) => logger::warn!(
                 "the clipboard changed while borrowing the text; keeping the new content"
-            );
+            ),
+            Err(error) => {
+                logger::warn!(
+                    "cannot verify clipboard ownership; the clipboard was not restored",
+                    error = error
+                );
+                return result.and(Err(Error(format!(
+                    "the clipboard could not be restored: {error}"
+                ))));
+            }
         }
         result
     } else {
@@ -73,12 +97,23 @@ fn paste_x11(text: &str, send: impl FnOnce() -> std::io::Result<bool>) -> Result
     result
 }
 
-/// 今の Wayland のクリップボードが借りたときのものか (履歴に残さない指定の形式があるか)。
-fn still_owning_wayland() -> bool {
-    matches!(
+/// 今の Wayland のクリップボードに、この貸し出し固有の形式があるか。
+fn still_owning_wayland(marker: &str) -> Result<bool, paste::Error> {
+    owns_loan(
         paste::get_mime_types(ClipboardType::Regular, Seat::Unspecified),
-        Ok(mimes) if mimes.contains(HINT_MIME)
+        marker,
     )
+}
+
+fn owns_loan(
+    result: Result<HashSet<String>, paste::Error>,
+    marker: &str,
+) -> Result<bool, paste::Error> {
+    match result {
+        Ok(mimes) => Ok(mimes.contains(marker)),
+        Err(paste::Error::ClipboardEmpty | paste::Error::NoMimeType) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// 今の文字が借りた文字か。
@@ -131,7 +166,7 @@ fn send_and_wait(send: impl FnOnce() -> std::io::Result<bool>) -> Result<(), Err
             Ok(())
         }
         Ok(false) => Err(Error("the keyboard has no Ctrl+V".into())),
-        Err(error) => Err(Error(format!("XTest: {error}"))),
+        Err(error) => Err(Error(format!("cannot send the paste shortcut: {error}"))),
     }
 }
 
@@ -190,11 +225,14 @@ fn sources(contents: Vec<(MimeType, Vec<u8>)>) -> Vec<MimeSource> {
         .collect()
 }
 
-fn wayland_set(text: &str) -> Result<(), Error> {
+fn wayland_set(text: &str, marker: &str) -> Result<(), Error> {
     let mut options = Options::new();
     options.clipboard(copy::ClipboardType::Regular);
     options
-        .copy_multi(sources(vec![(MimeType::Text, text.as_bytes().to_vec())]))
+        .copy_multi(sources(vec![
+            (MimeType::Text, text.as_bytes().to_vec()),
+            (MimeType::Specific(marker.into()), Vec::new()),
+        ]))
         .map_err(clipboard_error)
 }
 
@@ -219,6 +257,16 @@ fn restore(saved: Saved) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clipboard_loan_is_distinct_from_other_private_copies_and_query_failures() {
+        let marker = "application/x-nyaw-clipboard-loan-1-2";
+        let mimes = |formats: &[&str]| Ok(formats.iter().map(|mime| (*mime).to_owned()).collect());
+        assert!(owns_loan(mimes(&[HINT_MIME, marker]), marker).unwrap());
+        assert!(!owns_loan(mimes(&[HINT_MIME]), marker).unwrap());
+        assert!(!owns_loan(Err(paste::Error::ClipboardEmpty), marker).unwrap());
+        assert!(owns_loan(Err(paste::Error::NoSeats), marker).is_err());
+    }
 
     /// data-control が無いときだけ、Wayland のクリップボードを使えないと判定する。
     /// それ以外の確認エラーは、使えるかどうかを決めずにエラーとして返す。

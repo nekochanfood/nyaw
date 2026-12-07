@@ -328,7 +328,7 @@ impl Session for Capture {
         }
         // 渡せなくても、配信は続ける。
         if let Some(url) = link {
-            if let Err(error) = super::text::type_text(pid, &url) {
+            if let Err(error) = super::text::type_text(pid, &crate::text::one_line(&url)) {
                 logger::warn!("cannot type into the game", pid = pid, error = error);
             }
         } else if uris.is_empty() {

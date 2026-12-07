@@ -531,8 +531,9 @@ pub trait VrBackend {
     fn overlay_seen(&self, _id: OverlayId) -> Option<bool> {
         None
     }
-    /// シーンのアプリ（ゲーム）への入力をブロック・解除する（ダッシュボード表示中）。ブロック可能なのは OpenVR のみ
-    /// （SteamVR Input のアクションセットをオーバーレイの全体優先度で更新し、使用する入力を占有する）。他は何もしない。
+    /// シーンのアプリ（ゲーム）への入力をブロック・解除する（ダッシュボード表示中）。OpenVR は SteamVR Input の
+    /// アクションセットをオーバーレイの全体優先度で更新する。OpenXR は Monado 系のランタイムで libmonado を使う
+    /// （`openxr_scene` の背景のスレッドが設定する）。ほかのランタイムと主アプリとしての起動では何もしない。
     fn block_app_input(&mut self, _block: bool) {}
     /// 実行中のシーンのアプリ（ゲーム）のプロセス ID。ゲームが無い場合と、ランタイムが知らせない場合は `None`
     /// （知らせるのは OpenVR だけ。OpenXR と novr には知る手段が無い）。

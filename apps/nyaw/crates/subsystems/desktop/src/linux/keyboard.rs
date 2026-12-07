@@ -622,7 +622,10 @@ key <AB08> {[ v ]};\n\
 /// wlroots 系の仮想キーボードで、フォーカスのある所へ `Ctrl+V` を `hold` のあいだ押す。コンポジタの配列に
 /// （修飾キー無しで）出せる `Ctrl` と `v` があればそのキーを使い、無ければ標準の US 配列に上げ替えて
 /// そのキーを送り、終わったら元の配列に戻す。
-pub(super) fn ctrl_v_wayland(hold: Duration) -> Result<bool, String> {
+pub(super) fn ctrl_v_wayland(
+    hold: Duration,
+    focused: impl FnOnce() -> bool,
+) -> Result<bool, String> {
     let mut wlr = Wlr::new()?;
     let layout = Layout::parse(&wlr.system);
     let chord = layout.as_ref().and_then(ctrl_v_codes);
@@ -637,17 +640,22 @@ pub(super) fn ctrl_v_wayland(hold: Duration) -> Result<bool, String> {
         }
     };
 
-    let keys = |down| [ctrl, v].map(|code| KeyEvent { code, down });
-    wlr.send(Output::Keys(keys(true).into()))
-        .map_err(|e| e.to_string())?;
-    std::thread::sleep(hold);
-    wlr.send(Output::Keys(keys(false).into()))
-        .map_err(|e| e.to_string())?;
+    let sent = if focused() {
+        let keys = |down| [ctrl, v].map(|code| KeyEvent { code, down });
+        wlr.send(Output::Keys(keys(true).into()))
+            .map_err(|e| e.to_string())?;
+        std::thread::sleep(hold);
+        wlr.send(Output::Keys(keys(false).into()))
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    } else {
+        Err("the game window lost the focus".into())
+    };
     if chord.is_none() {
         wlr.upload(&wlr.system.clone()).map_err(|e| e.to_string())?;
         wlr.conn.flush().map_err(|e| e.to_string())?;
     }
-    Ok(true)
+    sent
 }
 
 struct Wlr {
