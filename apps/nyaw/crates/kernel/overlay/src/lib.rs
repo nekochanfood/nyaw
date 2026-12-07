@@ -298,6 +298,8 @@ pub struct Carry {
     pub distance: f32,
     /// 頭からの距離に比例して大きさを変え、見かけの大きさを保つ（ナビゲーションバーと同じ）。偽なら `width` のまま。
     pub relative: bool,
+    /// 指している別の配信パネル。あるときはその面に張り付け、無ければ（ゲームへ送るとき）指先に浮かせる。
+    pub over: Option<PanelId>,
 }
 
 /// 今 tick のレーザー情報。
@@ -418,8 +420,8 @@ struct HandState {
     before: (Vec2, Option<Pose>),
     /// ドラッグ表示の幅（m）。ドラッグ中のみ有効。
     drag: Option<f32>,
-    /// 運んでいるものの表示（[`Overlay::set_carry`]）。ドラッグ表示と違って面に付かず、コントローラに従い、
-    /// カーソルとツールチップは隠す。
+    /// 運んでいるものの表示（[`Overlay::set_carry`]）。行き先の配信パネルの上ではその面に張り付き、
+    /// それ以外はコントローラに従う。カーソルとツールチップは隠す。
     carry: Option<Carry>,
     /// 運んでいるものの表示の位置。コントローラの姿勢と、表示の姿勢（[`Overlay::update_hand`] が毎 tick なめらかに進める）。
     drag_pose: Option<(Pose, Pose)>,

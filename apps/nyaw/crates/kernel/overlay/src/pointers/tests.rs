@@ -99,6 +99,7 @@ fn os_cursor_replaces_the_cursor_at_its_hotspot() {
             width: 0.25,
             distance: 0.9,
             relative: true,
+            over: None,
         }),
     );
     ov.tick(&mut vr);
@@ -262,6 +263,7 @@ fn carry_visual_follows_the_controller_and_hides_the_cursor() {
             width: 0.25,
             distance: 0.9,
             relative: true,
+            over: None,
         }),
     );
     ov.tick(&mut vr);
@@ -275,6 +277,79 @@ fn carry_visual_follows_the_controller_and_hides_the_cursor() {
     ov.set_carry(Hand::Right, None);
     ov.tick(&mut vr);
     assert!(!vr.backend.overlays[carry].visible && vr.backend.overlays[cursor].visible);
+}
+
+/// 別の配信パネルの上では転送表示はその面に張り付き、行き先が無ければ（ゲームへ送るとき）指先に浮く。
+#[test]
+fn carry_sticks_to_the_destination_panel_and_floats_elsewhere() {
+    let (mut vr, mut ov, _, _) = with_pointers();
+    let dest = ov
+        .add_panel(
+            &mut vr.backend,
+            "dest",
+            Pose::new(Vec3::new(1.5, 0.0, -2.0), Quat::IDENTITY),
+            Vec2::new(1.0, 0.5),
+            (100, 50),
+        )
+        .unwrap();
+    let drag = ov
+        .add_panel(
+            &mut vr.backend,
+            "d",
+            Pose::IDENTITY,
+            Vec2::splat(0.4),
+            (400, 400),
+        )
+        .unwrap();
+    ov.set_pointer(&mut vr.backend, drag, Hand::Right, Pointer::Drag);
+    // 手は行き先の正面 (x=1.5) から -Z を指す。頭からの距離は行き先面まで 2m。
+    controller(
+        &mut vr,
+        Pose::new(Vec3::new(1.5, 0.0, 0.0), Quat::IDENTITY),
+        &[],
+    );
+    ov.set_carry(
+        Hand::Right,
+        Some(Carry {
+            width: 0.25,
+            distance: 1.0,
+            relative: true,
+            over: Some(dest),
+        }),
+    );
+    ov.tick(&mut vr);
+    let d = &vr.backend.overlays[drag];
+    assert!(d.visible);
+    assert!(
+        d.pose
+            .position
+            .abs_diff_eq(Vec3::new(1.5, 0.0, -2.0 + DRAG_LIFT), 1e-5),
+        "行き先の面に張り付く: {}",
+        d.pose.position
+    );
+    assert_eq!(d.pose.orientation, Quat::IDENTITY, "行き先と同じ向き");
+    assert!(
+        (d.width_m - 0.25 * (1.5f32.powi(2) + 2.0f32.powi(2)).sqrt()).abs() < 1e-5,
+        "見かけの大きさは頭からの距離で保つ: {}",
+        d.width_m
+    );
+    // 行き先が無ければ、コントローラの 1m 前に浮く。
+    ov.set_carry(
+        Hand::Right,
+        Some(Carry {
+            width: 0.25,
+            distance: 1.0,
+            relative: true,
+            over: None,
+        }),
+    );
+    settle(&mut vr, &mut ov);
+    let d = &vr.backend.overlays[drag];
+    assert!(
+        d.pose.position.abs_diff_eq(Vec3::new(1.5, 0.0, -1.0), 1e-4),
+        "指先に浮く: {}",
+        d.pose.position
+    );
 }
 
 #[test]

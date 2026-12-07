@@ -90,22 +90,44 @@ impl Overlay {
                         (r, pose, width * scale)
                     })
                 }
-                // 運んでいるものの表示は面に付かず、コントローラに従う（[`Overlay::update_hand`]）。カーソルは隠す。
-                (Pointer::Drag, _) if carry.is_some() => carry.map(|(carry, (hand, pose))| {
-                    // 頭からの距離に比例させて、見かけの大きさを保つ。
-                    let width = if carry.relative {
-                        carry.width * pose.position.distance(self.hmd.position)
-                    } else {
-                        carry.width
-                    };
-                    let ray = Ray {
-                        hand,
-                        aim: hand,
-                        len: 0.0,
-                        hit: None,
-                    };
-                    (ray, pose, width)
-                }),
+                // 運んでいるものの表示は、別の配信パネルの上ではその面に張り付き、それ以外では
+                // コントローラに従う（[`Overlay::update_hand`]）。カーソルは隠す。
+                (Pointer::Drag, drawn_now) if carry.is_some() => {
+                    carry.map(|(carry, (hand, pose))| {
+                        // 行き先のパネル（その手前のポップアップを含む）を指していれば、その面に張り付く。
+                        if let Some(dest) = carry.over
+                            && let Some((r, aim, len)) = drawn_now
+                            && r.hit.is_some_and(|(t, _)| {
+                                t == dest || self.panels[t].parent.is_some_and(|q| q.panel == dest)
+                            })
+                        {
+                            let hit = aim.position + aim.forward() * len;
+                            let width = if carry.relative {
+                                carry.width * hit.distance(self.hmd.position)
+                            } else {
+                                carry.width
+                            };
+                            return (
+                                r,
+                                on_panel(&self.panels[r.hit.unwrap().0].pose, &aim, len, DRAG_LIFT),
+                                width,
+                            );
+                        }
+                        // 頭からの距離に比例させて、見かけの大きさを保つ。
+                        let width = if carry.relative {
+                            carry.width * pose.position.distance(self.hmd.position)
+                        } else {
+                            carry.width
+                        };
+                        let ray = Ray {
+                            hand,
+                            aim: hand,
+                            len: 0.0,
+                            hit: None,
+                        };
+                        (ray, pose, width)
+                    })
+                }
                 (Pointer::Drag, Some((r, aim, len))) => r.hit.zip(drag).map(|((target, _), w)| {
                     (
                         r,
