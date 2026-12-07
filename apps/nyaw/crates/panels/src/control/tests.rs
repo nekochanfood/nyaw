@@ -31,12 +31,11 @@ impl Shell for Recorder {
     fn sync_settings(
         &self,
         _: &toml::Table,
-        uses_config_file: bool,
-        writer: Option<&kernel::config::Writer>,
+        store: Option<&kernel::config::Store>,
         _: &mut App,
     ) -> bool {
         assert!(
-            !uses_config_file && writer.is_none(),
+            store.is_none(),
             "テスト用のカーネルは設定ファイルを持たない"
         );
         std::mem::take(&mut self.0.borrow_mut().settings_changed)

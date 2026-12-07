@@ -2,6 +2,7 @@
 //! 基盤の項目もこのクレートを通して参照する。
 
 pub use panels::*;
+pub mod apps;
 mod attach;
 mod cue;
 pub mod keyboard;

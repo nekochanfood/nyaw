@@ -8,21 +8,25 @@ use super::*;
 /// アプリがフレームループに差し込む動作。どのメソッドも既定では何もしないため、アプリは必要なものだけを実装する。
 /// [`set_shell`] で差し込む。差し込まなければ、すべて既定の動作になる。
 pub trait Shell: 'static {
+    /// アプリ側の終了要求（シグナルなど）。フレームループが毎フレーム確認する。
+    fn termination_requested(&self) -> bool {
+        false
+    }
+
     /// フレームループの開始時に一度呼ぶ（最初の設定の反映の後、パネルを開く前）。フォントの登録などを行う。
     fn start(&self, cx: &mut App) {
         let _ = cx;
     }
 
-    /// アプリの設定を反映する。`app` は `kernel` が解釈しない設定のテーブル、`writer` は保存の依頼先（テスト用のカーネルでは
-    /// `None`）。値が変わった場合は `true` を返す（全パネルを描き直す）。毎フレーム、パネルごとに呼ぶ。
+    /// アプリの設定を反映する。`app` は `kernel` が解釈しない設定のテーブル、`store` は共有の保存担当（テスト用の
+    /// カーネルでは `None`）。値が変わった場合は `true` を返す。毎フレーム、パネルごとに呼ぶ。
     fn sync_settings(
         &self,
         app: &toml::Table,
-        uses_config_file: bool,
-        writer: Option<&kernel::config::Writer>,
+        store: Option<&kernel::config::Store>,
         cx: &mut App,
     ) -> bool {
-        let _ = (app, uses_config_file, writer, cx);
+        let _ = (app, store, cx);
         false
     }
 

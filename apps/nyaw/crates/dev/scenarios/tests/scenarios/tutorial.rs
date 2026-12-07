@@ -2,9 +2,9 @@
 //! dims and blocks the rest, Next moves on (doing the suggested action marks the step done, except where the action
 //! leads straight into the next step), and a practice window stands in for a mirrored app. Runs the real wrist and dashboard on the novr emulator.
 
+use app_shell::AppShell as Wrist;
 use gpui::TestAppContext;
 use testkit::{Button, Driver, NoVrKit};
-use wrist::Wrist;
 
 /// Frames for a click to take effect (open a panel, apply its commands, hand the status back).
 fn settle(kit: &mut NoVrKit<Wrist>) {

@@ -16,6 +16,10 @@ pub(crate) const RELEASE_SOUND: &[u8] = include_bytes!("../assets/grab/release.w
 pub struct Nyaw;
 
 impl Shell for Nyaw {
+    fn termination_requested(&self) -> bool {
+        kernel::desktop::termination_requested()
+    }
+
     fn start(&self, cx: &mut App) {
         design::font::install(cx);
         design::corner::install();
@@ -27,11 +31,10 @@ impl Shell for Nyaw {
     fn sync_settings(
         &self,
         app: &toml::Table,
-        uses_config_file: bool,
-        writer: Option<&kernel::config::Writer>,
+        store: Option<&kernel::config::Store>,
         cx: &mut App,
     ) -> bool {
-        let changed = preferences::sync(app, uses_config_file, writer, cx);
+        let changed = preferences::sync(app, store, cx);
         let preferences = preferences::get(cx);
         // 文字サイズと太字化は GPUI 側（スレッド単位）に保持する。不整合があれば、設定未変更でも同期する。
         design::font::set_text(preferences.text_scale, preferences.bold_text, cx);
@@ -154,7 +157,9 @@ pub fn run(kernel: Kernel, panels: Vec<PanelSpec>, profiler: Option<Profiler>) {
 
 /// [`run`] にテスト用フック（[`Hooks`]）を追加したもの。
 pub fn run_with(kernel: Kernel, panels: Vec<PanelSpec>, profiler: Option<Profiler>, hooks: Hooks) {
-    run_shell(Nyaw, kernel, panels, profiler, hooks)
+    kernel::desktop::handle_termination_signals();
+    run_shell(Nyaw, kernel, panels, profiler, hooks);
+    kernel::desktop::shutdown_embedded_apps();
 }
 
 /// 着脱した `panel` から、装着音（`docked` が真）か取り外し音を再生する。

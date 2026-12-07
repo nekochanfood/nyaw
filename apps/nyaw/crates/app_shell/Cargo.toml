@@ -1,0 +1,17 @@
+[package]
+name = "app_shell"
+version.workspace = true
+edition.workspace = true
+license = "MPL-2.0"
+
+[dependencies]
+dashboard.workspace = true
+gpui.workspace = true
+kernel.workspace = true
+preferences.workspace = true
+toast.workspace = true
+ui.workspace = true
+wrist.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

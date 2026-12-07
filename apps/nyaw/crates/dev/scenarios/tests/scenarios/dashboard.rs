@@ -1,9 +1,9 @@
+use app_shell::AppShell as Wrist;
 use gpui::TestAppContext;
 use kernel::vr::{Pose, Quat, Vec3};
 use kernel::{Device, DominantHand, Hand, PanelCommand, Setting};
 use preferences::Preference;
 use testkit::{Button, Driver, NoVrKit};
-use wrist::Wrist;
 
 /// Presses the left hand's X button twice in a row (novr: the X key) and lets the result show up.
 /// A double press counts only within `kernel::DOUBLE_PRESS` of real time, and a full step (which draws every

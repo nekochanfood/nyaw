@@ -342,14 +342,9 @@ pub fn set(change: Preference, cx: &mut App) {
     cx.default_global::<State>().changes.push(change);
 }
 
-/// 初回は `app`（`kernel::Kernel::app_config`）から読み込み、キューの変更を反映して `writer` に設定の保存を依頼する
-/// （`writer` が `None` のテスト用のカーネルでは書き込まない）。初回の読み込みか、値が変わった場合は `true`。
-pub fn sync(
-    app: &toml::Table,
-    uses_config_file: bool,
-    writer: Option<&config::Writer>,
-    cx: &mut App,
-) -> bool {
+/// 初回は `app`（`kernel::Kernel::app_config`）から読み込み、キューの変更を反映して `store` に保存を頼む。
+/// `store` が `None` のテスト用のカーネルでは書き込まない。初回の読み込みか、値が変わった場合は `true`。
+pub fn sync(app: &toml::Table, store: Option<&config::Store>, cx: &mut App) -> bool {
     let state = cx.default_global::<State>();
     let first = !state.loaded;
     if first {
@@ -359,7 +354,7 @@ pub fn sync(
         let mut current = Preferences::from_tables(tables);
         // 言語を決めていなければ、OS の表示言語で始める（決めるまで設定ファイルには書かない）。設定ファイルを使う起動に限り、
         // テストは実行環境の言語に左右されないようにする。
-        if uses_config_file && undecided {
+        if store.is_some() && undecided {
             current.language = os::ui_language()
                 .and_then(|code| Language::from_code(&code))
                 .unwrap_or_default();
@@ -369,8 +364,8 @@ pub fn sync(
     let before = state.current;
     for change in std::mem::take(&mut state.changes) {
         for (table, key, value) in state.current.apply(change) {
-            if let Some(writer) = writer {
-                writer.save(table, key, value);
+            if let Some(store) = store {
+                store.write(table, key, value);
             }
         }
     }

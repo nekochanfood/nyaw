@@ -2,8 +2,6 @@
 //! グラブして、手から [`REACH`] 以内に再配置・リサイズ可能。リリースすると設定に保存し、次回起動でも同一位置・同一サイズでアタッチする。
 //! グラブしたままダッシュボードが非表示になれば元に戻る）。丸い文字盤に日付・時刻を表示する（デザインは設定の `wrist_design`。[`face`]）。
 //! 利き手の設定が変更されれば、自動で反対の手首へ再アタッチする。
-//! 常駐パネルのため、X ボタンの二回連続押しでダッシュボードを表示 / 非表示にする処理もここで行う（ダッシュボードは閉じずに非表示にし、次回も同じ状態で表示する）。
-//! OS 通知のトースト（[`toast`]）も起動時に開く。
 
 mod face;
 pub use face::preview;
@@ -73,14 +71,11 @@ const RES_PX: (u32, u32) = (448, 448);
 // 文字盤（カード）の直径は、文字盤の寸法を決めた基準と同じ。
 const _: () = assert!(RES_PX.0 as f32 - 2.0 * components::PANEL_MARGIN == face::BASE);
 
-/// 現在の設定 `settings_now` の利き手の反対の手首に、`saved` の保存済み姿勢とサイズ（[`offset`]・`wrist_scale`）でアタッチした
-/// 状態で起動する wrist の起動仕様。`debug` と `settings` はダッシュボードから開くデバッグ画面と設定画面（画面間を直接結合しないよう、
-/// main が選択する）。
-pub fn spec(
+/// 腕時計の配置を使い、指定したビューをパネルに載せる。
+pub fn spec_with<V: Render>(
     settings_now: &Settings,
     saved: &Preferences,
-    debug: dashboard::Summon,
-    settings: dashboard::Summon,
+    build: impl FnOnce(PanelId, &mut Window, &mut Context<V>) -> V + 'static,
 ) -> PanelSpec {
     let hand = settings_now.dominant_hand.off_hand();
     let side = if hand == Hand::Left { 1.0 } else { -1.0 };
@@ -88,85 +83,54 @@ pub fn spec(
         IN_VIEW.position * Vec3::new(side, 1.0, 1.0),
         IN_VIEW.orientation,
     );
-    PanelSpec::root(Pose::IDENTITY, move |panel, _, cx| {
-        Wrist::new(panel, debug, settings, cx)
-    })
-    .sized(SIZE_M * saved.wrist_scale, RES_PX)
-    .in_view(in_view)
-    .attached(Device::Controller(hand), offset(hand, saved))
-    // グラブ可能なのはダッシュボード表示中のみ（[`Wrist::sync_dashboard`]）。再配置した位置とサイズはリリース時に保存する
-    // （[`Wrist::remember_placement`]）。
-    .locked()
-    .reach(REACH)
-    // 手首にアタッチされた常駐時計であり、閉じる対象ではない。ナビゲーションバーは付与しない。
-    .without_nav_bar()
+    PanelSpec::root(Pose::IDENTITY, build)
+        .sized(SIZE_M * saved.wrist_scale, RES_PX)
+        .in_view(in_view)
+        .attached(Device::Controller(hand), offset(hand, saved))
+        .locked()
+        .reach(REACH)
+        .without_nav_bar()
+}
+
+/// 時計だけを表示するパネル。
+pub fn spec(settings_now: &Settings, saved: &Preferences) -> PanelSpec {
+    spec_with(settings_now, saved, |panel, _, cx| Wrist::new(panel, cx))
 }
 
 pub struct Wrist {
-    debug: dashboard::Summon,
-    settings: dashboard::Summon,
-    /// ダッシュボード（一度開いたら閉じずに非表示にする）。
-    pub dashboard: Option<PanelId>,
-    /// OS の通知のトースト。
-    pub toast: Option<PanelId>,
     /// このパネル。
     panel: PanelId,
-    /// 反映した X ボタンの二回押しの回数（[`kernel::PanelStatus::double_press`]）。
-    toggles: u32,
-    /// 前回見たときにロックダウン中だったか（入った瞬間にダッシュボードを隠す）。
-    locked: bool,
     /// 付いている手首（利き手の反対。設定が変われば自分で付け替える）。
     hand: Hand,
-    /// 掴んで置き直せるようにしてある（ダッシュボードが出ている間）。
-    movable: bool,
     /// 前回見たときに掴まれていたか（離した瞬間に置き場所を覚える）。
     grabbed: bool,
 }
 
 impl Wrist {
-    pub fn new(
-        panel: PanelId,
-        debug: dashboard::Summon,
-        settings: dashboard::Summon,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        // 時計を進める: 1 秒ごとに描き直す。
+    pub fn new(panel: PanelId, cx: &mut Context<Self>) -> Self {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
-                if this.update(cx, |_, cx| ui::notify(panel, cx)).is_err() {
+                if this
+                    .update(cx, |_, cx| {
+                        cx.notify();
+                        ui::notify(panel, cx);
+                    })
+                    .is_err()
+                {
                     return;
                 }
             }
         })
         .detach();
-        cx.observe_global::<PanelControl>(Self::sync_dashboard)
-            .detach();
         cx.observe_global::<PanelControl>(Self::follow_dominant_hand)
             .detach();
         cx.observe_global::<PanelControl>(Self::remember_placement)
             .detach();
-        let hand = off_hand(cx);
-        // 文字盤を選ぶ画面（設定など）が見本を描けるように。画面どうしは直接依存しないので、UI 層のグローバルに置く。
         cx.set_global(ui::prefs::FacePreview(face::preview));
-        // ダッシュボードは起動時に隠したまま作っておく（画面の配信を用意しておき、X の二回押しでは出すだけ）。
-        open_dashboard(settings, debug, true, cx);
-        // OS の通知のトースト（隠したまま。届くと視界の端に出て、この時計・ダッシュボードの上へ動く）。
-        let wrist = cx.entity();
-        let toast = toast::spec(panel, move |id, cx| {
-            wrist.update(cx, |w, _| w.toast = Some(id));
-        });
-        cx.default_global::<PanelControl>().spawns.push(toast);
         Self {
-            debug,
-            settings,
-            dashboard: None,
-            toast: None,
             panel,
-            toggles: 0,
-            locked: false,
-            hand,
-            movable: false,
+            hand: off_hand(cx),
             grabbed: false,
         }
     }
@@ -202,87 +166,11 @@ impl Wrist {
         );
         ui::command(self.panel, attach, cx);
     }
-
-    /// X ボタンを二回押すたびにダッシュボードを出す・隠す（閉じられていれば開き直す。音はダッシュボード自身が鳴らす）。
-    /// フレームループが状態を書き戻すたびに呼ばれるので、変わっていなければ何もしない（書き込むと自分がまた呼ばれる）。
-    fn sync_dashboard(&mut self, cx: &mut Context<Self>) {
-        let ctl = cx.global::<PanelControl>();
-        let toggles = ctl
-            .panels
-            .get(&self.panel)
-            .map_or(0, |p| p.status.double_press);
-        let locked = ctl.settings.lockdown;
-        let open = self
-            .dashboard
-            .map(|id| (id, ctl.panels.get(&id).map(|p| p.status.clone())))
-            .filter(|(_, s)| !s.as_ref().is_some_and(|s| s.closed));
-        // ロックダウンに入った瞬間、出ているダッシュボードを隠す（解けても出し直さない）。
-        let entered = locked && !self.locked;
-        // ロックダウンの出入りに合わせて、手首自身も隠す・出す。
-        let changed = locked != self.locked;
-        self.locked = locked;
-        if changed {
-            cx.default_global::<PanelControl>()
-                .panels
-                .entry(self.panel)
-                .or_default()
-                .commands
-                .push(kernel::PanelCommand::Hide(locked));
-        }
-        if entered
-            && let Some((id, status)) = &open
-            && !status.as_ref().is_some_and(|s| s.hidden)
-        {
-            dashboard::hide(*id, cx);
-        }
-        // ダッシュボードが出ている間だけ掴める。掴んだまま消えたら、ロックがその掴みを取り消して元の位置へ戻す。
-        let movable = open
-            .as_ref()
-            .is_some_and(|(_, s)| s.as_ref().is_some_and(|s| !s.hidden));
-        if movable != self.movable {
-            self.movable = movable;
-            ui::command(self.panel, PanelCommand::Lock(!movable), cx);
-        }
-        if toggles == self.toggles {
-            return;
-        }
-        self.toggles = toggles;
-        // ロックダウン中と、開閉を許さない案内の最中はダッシュボードを開閉しない（押したことだけ受け取って捨てる）。
-        if locked || !ui::tour::may_toggle(cx) {
-            return;
-        }
-        match open {
-            Some((id, status)) if status.as_ref().is_some_and(|s| s.hidden) => {
-                dashboard::show(id, cx)
-            }
-            Some((id, _)) => dashboard::hide(id, cx),
-            None => open_dashboard(self.settings, self.debug, false, cx),
-        }
-    }
 }
 
 /// 今の設定で wrist を付ける手（利き手の反対）。
 fn off_hand(cx: &gpui::App) -> Hand {
     ui::settings(cx).dominant_hand.off_hand()
-}
-
-/// ダッシュボードを開く（`hidden` なら隠したまま）。開いたら [`Wrist::dashboard`] に覚える。
-fn open_dashboard(
-    settings: dashboard::Summon,
-    debug: dashboard::Summon,
-    hidden: bool,
-    cx: &mut Context<Wrist>,
-) {
-    let wrist = cx.entity();
-    let spec = dashboard::spec(
-        move |id, cx| {
-            wrist.update(cx, |w, _| w.dashboard = Some(id));
-        },
-        settings,
-        debug,
-        hidden,
-    );
-    cx.default_global::<PanelControl>().spawns.push(spec);
 }
 
 impl Render for Wrist {
@@ -312,190 +200,7 @@ mod tests {
     use kernel::DominantHand;
 
     fn wrist(cx: &mut Context<Wrist>) -> Wrist {
-        Wrist::new(
-            0,
-            |f, _| PanelSpec::spawn(f, |_, _, _| gpui::Empty),
-            |f, _| PanelSpec::spawn(f, |_, _, _| gpui::Empty),
-            cx,
-        )
-    }
-
-    /// ダッシュボードは起動時に隠したまま開き、X ボタンを二回押すたびに出す・隠すを繰り返す（閉じない）。
-    #[gpui::test]
-    fn double_x_shows_and_hides_the_dashboard_opened_at_startup(cx: &mut TestAppContext) {
-        let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
-        cx.run_until_parked();
-        let press_twice = |cx: &mut gpui::VisualTestContext, n| {
-            cx.update(|_, cx| {
-                cx.default_global::<PanelControl>()
-                    .panels
-                    .entry(0)
-                    .or_default()
-                    .status
-                    .double_press = n
-            });
-            cx.run_until_parked();
-        };
-        let take = |cx: &mut gpui::VisualTestContext, id| {
-            cx.update(|_, cx| {
-                std::mem::take(
-                    &mut cx
-                        .default_global::<PanelControl>()
-                        .panels
-                        .entry(id)
-                        .or_default()
-                        .commands,
-                )
-            })
-        };
-        // 起動時に隠したまま開いておく（ダッシュボードと通知のトースト）。
-        assert_eq!(
-            cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
-            2
-        );
-        wrist.update(cx, |w, _| w.dashboard = Some(3));
-        let set_hidden = |cx: &mut gpui::VisualTestContext, hidden| {
-            cx.update(|_, cx| {
-                cx.default_global::<PanelControl>()
-                    .panels
-                    .entry(3)
-                    .or_default()
-                    .status
-                    .hidden = hidden
-            })
-        };
-        set_hidden(cx, true);
-        press_twice(cx, 1);
-        assert!(take(cx, 3).contains(&PanelCommand::Hide(false)));
-        assert!(take(cx, 0).is_empty(), "音は手首からは鳴らさない");
-        set_hidden(cx, false);
-        press_twice(cx, 2);
-        assert!(take(cx, 3).contains(&PanelCommand::Hide(true)));
-        set_hidden(cx, true);
-        press_twice(cx, 3);
-        assert!(take(cx, 3).contains(&PanelCommand::Hide(false)));
-        assert_eq!(wrist.read_with(cx, |w, _| w.dashboard), Some(3));
-        assert_eq!(
-            cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
-            2,
-            "開き直さない"
-        );
-    }
-
-    /// ロックダウン中は X ボタンを二回押してもダッシュボードを出さない（押したことは受け取る）。
-    #[gpui::test]
-    fn double_x_does_nothing_in_lockdown(cx: &mut TestAppContext) {
-        let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
-        cx.run_until_parked();
-        wrist.update(cx, |w, _| w.dashboard = Some(3));
-        cx.update(|_, cx| {
-            let ctl = cx.default_global::<PanelControl>();
-            ctl.settings.lockdown = true;
-            ctl.panels.entry(3).or_default().status.hidden = true;
-            ctl.panels.entry(0).or_default().status.double_press = 1;
-        });
-        cx.run_until_parked();
-        let commands = cx.update(|_, cx| {
-            cx.default_global::<PanelControl>()
-                .panels
-                .entry(3)
-                .or_default()
-                .commands
-                .clone()
-        });
-        assert!(commands.is_empty(), "{commands:?}");
-        assert_eq!(
-            cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
-            2,
-            "開かない"
-        );
-    }
-
-    /// ロックダウンに入ったとき、出ていたダッシュボードは隠れる（1 回だけ。解けても出し直さない）。
-    #[gpui::test]
-    fn lockdown_hides_a_visible_dashboard_once(cx: &mut TestAppContext) {
-        let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
-        cx.run_until_parked();
-        wrist.update(cx, |w, _| w.dashboard = Some(3));
-        let commands = |cx: &mut gpui::VisualTestContext| {
-            cx.update(|_, cx| {
-                std::mem::take(
-                    &mut cx
-                        .default_global::<PanelControl>()
-                        .panels
-                        .entry(3)
-                        .or_default()
-                        .commands,
-                )
-            })
-        };
-        let set_lockdown = |cx: &mut gpui::VisualTestContext, on| {
-            cx.update(|_, cx| {
-                let ctl = cx.default_global::<PanelControl>();
-                ctl.settings.lockdown = on;
-                ctl.panels.entry(3).or_default().status.hidden = false;
-            });
-            cx.run_until_parked();
-        };
-        // 出ているダッシュボード（hidden = false）の前でロックダウンに入る。
-        set_lockdown(cx, true);
-        assert!(commands(cx).contains(&PanelCommand::Hide(true)));
-        // 続けて状態が書かれても、もう一度は隠さない。
-        set_lockdown(cx, true);
-        assert!(commands(cx).is_empty());
-        // 解けても出し直さない。
-        set_lockdown(cx, false);
-        assert!(commands(cx).is_empty());
-    }
-
-    /// ロックダウン中は手首自身も隠れ、解けると出る。
-    #[gpui::test]
-    fn lockdown_hides_the_wrist_itself(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
-        cx.run_until_parked();
-        let commands = |cx: &mut gpui::VisualTestContext| {
-            cx.update(|_, cx| {
-                std::mem::take(
-                    &mut cx
-                        .default_global::<PanelControl>()
-                        .panels
-                        .entry(0)
-                        .or_default()
-                        .commands,
-                )
-            })
-        };
-        let set_lockdown = |cx: &mut gpui::VisualTestContext, on| {
-            cx.update(|_, cx| cx.default_global::<PanelControl>().settings.lockdown = on);
-            cx.run_until_parked();
-        };
-        commands(cx);
-        set_lockdown(cx, true);
-        assert!(commands(cx).contains(&PanelCommand::Hide(true)));
-        set_lockdown(cx, false);
-        assert!(commands(cx).contains(&PanelCommand::Hide(false)));
-    }
-
-    /// ダッシュボードが出ている間だけ掴める（出ると `Lock(false)`、隠れると `Lock(true)`。変わらなければ積まない）。
-    #[gpui::test]
-    fn grabbable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
-        let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
-        cx.run_until_parked();
-        wrist.update(cx, |w, _| w.dashboard = Some(3));
-        let mut set_hidden = |hidden| {
-            cx.update(|_, cx| {
-                let ctl = cx.default_global::<PanelControl>();
-                ctl.panels.entry(3).or_default().status.hidden = hidden;
-            });
-            cx.run_until_parked();
-            cx.update(|_, cx| {
-                let ctl = cx.default_global::<PanelControl>();
-                std::mem::take(&mut ctl.panels.entry(0).or_default().commands)
-            })
-        };
-        assert_eq!(set_hidden(false), [PanelCommand::Lock(false)]);
-        assert_eq!(set_hidden(false), []);
-        assert_eq!(set_hidden(true), [PanelCommand::Lock(true)]);
+        Wrist::new(0, cx)
     }
 
     /// 利き手を替えると、反対の手首へ自分で付け替える（設定が同じままなら何もしない）。

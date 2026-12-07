@@ -252,7 +252,10 @@ pub fn run_shell(
                     compositor: timing.compositor,
                     ..Default::default()
                 };
-                if kernel.quit_requested() {
+                if kernel.quit_requested()
+                    || cx.update(|cx| self::shell(cx).termination_requested())
+                {
+                    flush_config(&kernel);
                     drop(kernel);
                     cx.update(quit);
                     return;
@@ -491,6 +494,7 @@ pub fn run_shell(
                 if cx.update(|cx| cx.default_global::<PanelControl>().quit)
                     || slots.opened > 0 && slots.open.is_empty()
                 {
+                    flush_config(&kernel);
                     drop(kernel);
                     cx.update(quit);
                     return;
@@ -535,6 +539,15 @@ pub fn run_shell(
         })
         .detach();
     });
+}
+
+/// イベントループを閉じる前に、受け付けた設定の保存が完了するのを上限まで待つ。
+fn flush_config(kernel: &Kernel) {
+    if let Some(store) = kernel.config_store()
+        && !store.flush()
+    {
+        logger::warn!("some settings could not be saved before exit");
+    }
 }
 
 /// フレームループがパネルごとに保持する状態。`windows` 以外の添字は PanelId（カーネルが開いた順に 0 から割り当てる）。

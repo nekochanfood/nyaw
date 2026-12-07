@@ -35,7 +35,10 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 1 | [`crates/subsystems`](crates/subsystems/AGENT.md) | 各サブシステムの再エクスポートと、VR ランタイムの入力から共通フレーム情報を作る処理。 |
 | 1 | [`crates/subsystems/apps`](crates/subsystems/apps/AGENT.md) | インストール済みアプリの解決（名前・実行ファイル名・アイコン）と Windows での起動。Linux の起動は `desktop` が行う。 |
 | 1 | [`crates/subsystems/os`](crates/subsystems/os/AGENT.md) | データ保存先パス、ランタイム検出、高精度タイマーなどの OS 差異の吸収。 |
-| 1 | [`crates/subsystems/vr`](crates/subsystems/vr/AGENT.md) | OpenVR、OpenXR、および非 VR 用エミュレーター（novr）のランタイム抽象化。 |
+| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:53d1f9f6f18853fe4c5fcf7954c8b928c89477ade78083c13c26cf92dfe856af -->  1 | [`crates/subsystems/vr`](crates/subsystems/vr/AGENT.md) | OpenVR、OpenXR、および非 VR 用エミュレーター（novr）のランタイム抽象化。 |
+| 1 | [`crates/subsystems/vr/openxr_scene`](crates/subsystems/vr/openxr_scene/AGENT.md) | OpenXR の主アプリ候補を探す内部部品。 |
+| 1 | [`crates/subsystems/vr/monado`](crates/subsystems/vr/monado/AGENT.md) | Monado 系ランタイム固有の処理。 <!-- /coderabbit-ai-generated:v1 --> |
+
 | 1 | [`crates/subsystems/input`](crates/subsystems/input/AGENT.md) | コントローラの機種別入力マッピングと骨格ハンドトラッキングの処理。 |
 | 1 | [`crates/subsystems/rendering`](crates/subsystems/rendering/AGENT.md) | GPUI のオフスクリーン描画、ピクセル読み戻し、VR ランタイムへの転送。 |
 | 1 | [`crates/subsystems/audio`](crates/subsystems/audio/AGENT.md) | 音声出力および Steam Audio による空間音響処理。 |
@@ -64,7 +67,9 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 5 | [`crates/screens/setup`](crates/screens/setup/AGENT.md) | 初回起動時や設定リセット時に表示するセットアップウィザード。 |
 | 5 | [`crates/screens/beam`](crates/screens/beam/AGENT.md) | コントローラのレーザー光線、カーソル表示、ドラッグ挙動、ツールチップ。 |
 | 5 | [`crates/updater`](crates/updater/AGENT.md) | 更新の状態と、更新確認・インストールの操作（ダッシュボードと設定画面が共有する。画面ではない）。 |
-| 6 | `src/main.rs` | アプリケーション起動処理。ロガー初期化、設定読み込み、初期パネル生成を担う。 |
+| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:23f39358ad0758d09c0b65c3919e5091928960da6d83f701927f1cbdec1289c5 -->  6 | [`crates/app_shell`](crates/app_shell/AGENT.md) | 常駐パネルと画面の生成・開閉を調停する。 |
+| 6 | `src/main.rs` | アプリケーション起動処理。ロガー初期化、設定読み込み、初期パネル生成を担う。 <!-- /coderabbit-ai-generated:v1 --> |
+
 | 6 | [`crates/starter`](crates/starter/AGENT.md) | MIT のクレートだけで作る最小の VR アプリ。ライセンスの境界の検査を持つ。 |
 | 7 | [`crates/dev/testkit`](crates/dev/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
 | 7 | [`crates/dev/scenarios`](crates/dev/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
@@ -84,7 +89,13 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 
 ### 依存の方向性
 
-依存関係は原則として上位層から下位層への単方向とする。逆方向の依存や循環依存は禁止する。
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:509047235509123a196ad98b49fd192f0c99f2ac6c08c984fa4b59dbfb28d9c2 -->
+
+依存関係は原則として上位層から下位層への単方向とする。逆方向の依存や循環依存は禁止する。本番のワークスペース内依存と所属の一覧は `crates/starter/tests/architecture_boundary.rs` で検査する。テスト用依存のライセンスは別の検査で確認する。
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```
 subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wrist など) ← main
@@ -178,10 +189,22 @@ panels::run_shell
 
 パネルの基盤（`crates/panels`）と、nyaw の画面で共有する部品（`crates/ui`）は、特定の画面の個別仕様を知らない。基盤は nyaw の見た目、素材、画面も参照せず、`ui` が実装する `Shell` を通して呼び出す。各画面は独立したクレート（`crates/screens/dashboard`、`crates/screens/wrist` など）として実装され、実行時に `PanelSpec` の集合として渡される。
 
-画面どうしは原則として依存しない。複数の画面が使う部品は UI 層に置く（トーストとダッシュボードが使う `ui::notification` など）。例外は次の 2 つである。
+<!-- coderabbit-ai-generated:v1 -->
 
-- **シェルとしての `wrist`**: `wrist` は腕時計の表示に加えて、シェルの役割（ダッシュボードの開閉、トーストの生成、ロックダウンへの対応）を兼ねる。そのため `dashboard` と `toast` に依存する。
+<!-- coderabbit-ai-generated-section:v1:13484ddfb83117ed0766debf8c9684188f0c0fa26bba2b2ee3a38e10c54d69f5 -->
+
+画面どうしは原則として依存しない。複数の画面が使う部品は UI 層に置く（トーストとダッシュボードが使う `ui::notification` など）。画面の組み立てと開発用の例外は次のとおり。
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c1889fc49404f3fe9fe85f6bd7a061957b1baa146256f49486418af47509d811 -->
+
+- **アプリの調停**: `app_shell` は腕時計、ダッシュボード、通知を組み立て、開閉とロックダウンを調停する。各画面は互いに依存しない。
 - **開発用の `testing`**: 設定画面の部品を検証するため `settings` に依存する。
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### 画面とカーネル間の通信
 

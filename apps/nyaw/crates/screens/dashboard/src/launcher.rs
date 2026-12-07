@@ -146,7 +146,7 @@ impl Screen {
             self.open_window(source, icon, cx);
             return;
         }
-        match kernel::desktop::launch(&app.id) {
+        match ui::apps::launch(&app.id, cx) {
             Ok(()) => {
                 self.error = None;
                 let icon = self
