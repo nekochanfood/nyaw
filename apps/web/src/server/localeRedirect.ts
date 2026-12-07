@@ -33,7 +33,9 @@ export function localeRedirect(request: Request): Response | undefined {
 }
 
 function movedPath(path: string): string | undefined {
-  const oldPath = path.replace(/\/$/, "");
+  let end = path.length;
+  while (path[end - 1] === "/") end--;
+  const oldPath = path.slice(0, end);
   return Object.hasOwn(MOVED, oldPath) ? MOVED[oldPath] : undefined;
 }
 
