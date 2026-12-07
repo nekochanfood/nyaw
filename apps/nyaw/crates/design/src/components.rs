@@ -10,7 +10,7 @@ use gpui::{
     StyleRefinement, Styled, Window, anchored, canvas, deferred, div, fill, point, prelude::*, px,
     rgba, size,
 };
-use palette::{FromColor, Mix, Oklab, Srgb};
+use palette::{FromColor, Mix, Oklab, Srgb, color_difference::Wcag21RelativeContrast};
 
 mod carousel;
 mod color;
@@ -75,6 +75,12 @@ impl Fade {
     }
 }
 
+/// 2 色のコントラスト比（WCAG）。
+fn contrast(a: u32, b: u32) -> f32 {
+    let c = |c: u32| -> Srgb<f32> { Srgb::<u8>::from(c >> 8).into_format() };
+    c(a).relative_contrast(c(b))
+}
+
 /// 0xRRGGBBAA のアルファ値に `opacity`（0..=1）を乗算する。
 fn scale_alpha(color: u32, opacity: f32) -> u32 {
     let alpha = ((color & 0xff) as f32 * opacity).round() as u32;
@@ -97,6 +103,9 @@ pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
 struct State {
     pointer: Pointer,
     fade: Fade,
+    /// 今表示している前景色（文字・アイコン）。背景色の遷移中は、切り替え先の色と比べて
+    /// 背景色とのコントラストが保てる間は切り替えない（[`Button::render`]）。
+    ink: u32,
     /// 押下位置（ウィンドウ座標）と時刻。波紋エフェクトの起点。
     ripple: Option<(Point<Pixels>, Instant)>,
 }
@@ -412,6 +421,7 @@ impl ParentElement for Button {
 impl RenderOnce for Button {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (rest, hover, active) = self.colors();
+        let ink0 = self.ink;
         let state = window.use_keyed_state(self.id.clone(), cx, move |_, _| State {
             pointer: Pointer::default(),
             fade: Fade {
@@ -419,12 +429,14 @@ impl RenderOnce for Button {
                 to: rest,
                 start: None,
             },
+            ink: ink0,
             ripple: None,
         });
         let State {
             pointer: p,
             fade: f,
             ripple,
+            ink: shown_ink,
         } = *state.read(cx);
         let target = if p.pressed {
             active
@@ -464,6 +476,21 @@ impl RenderOnce for Button {
             target
         };
 
+        // 前景色（文字・アイコン）は、背景色の遷移中に切り替え先の色へ即座に変えない。
+        // 遷移先の背景色との組ではコントラストが保たれる色でも、遷移中の背景色では保たれないため、
+        // 切り替え先の色が今の背景色に対して 3:1 以上（太字の大きい文字の要件）か、今の色より
+        // 強いコントラストになるまでは今の色を保つ。
+        let ink = if contrast(self.ink, color) >= 3.0
+            || contrast(self.ink, color) > contrast(shown_ink, color)
+        {
+            self.ink
+        } else {
+            shown_ink
+        };
+        if ink != shown_ink {
+            state.update(cx, |s, _| s.ink = ink);
+        }
+
         // ポインタの状態を更新し再描画を要求する。
         let press = state.clone();
         // ツールチップの所有者。このボタンが描画されなくなり状態が破棄されると、要求も消滅する。
@@ -487,7 +514,7 @@ impl RenderOnce for Button {
             }
         };
         let animated = crate::drive::animated(cx);
-        let (ink, enabled) = (self.ink, self.ripple && animated);
+        let enabled = self.ripple && animated;
         let (over, leave) = (set(Some(true), None), set(Some(false), None));
         let (id, tip, quiet) = (self.id, self.tooltip.clone(), self.quiet);
         let disabled = self.disabled;
@@ -577,6 +604,7 @@ impl RenderOnce for Button {
         let (move_id, move_tip, move_owner) = (id.clone(), tip.clone(), owner.clone());
         self.base
             .bg(rgba(color))
+            .text_color(rgba(ink))
             .children(wave)
             .children(spot)
             .on_mouse_move(move |_, w, cx| {
