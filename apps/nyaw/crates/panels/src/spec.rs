@@ -527,6 +527,17 @@ impl PanelSpec {
         self.nav_bar_of
     }
 
+    /// 配置元が存在し、従属先が開いている場合に起動できる。
+    pub fn can_open<B: VrBackend>(&self, kernel: &Kernel<B>) -> bool {
+        self.from.is_none_or(|id| kernel.get_panel(id).is_some())
+            && self
+                .parent
+                .is_none_or(|p| kernel.get_panel(p.panel).is_some_and(|p| !p.closed))
+            && self
+                .nav_bar_of
+                .is_none_or(|id| kernel.get_panel(id).is_some_and(|p| !p.closed))
+    }
+
     pub fn pose_for<B: VrBackend>(&self, kernel: &Kernel<B>, _next: PanelId) -> Pose {
         // サイズ・親からの位置は等倍前提で記述されている。実際のパネルは UI スケールで拡大されるため、同じ倍率を適用する。
         let scale = kernel.ui_scale();
@@ -681,6 +692,9 @@ pub(crate) fn open_panel(
     index: usize,
     cx: &mut App,
 ) -> Option<(PanelId, AnyWindowHandle)> {
+    if !spec.can_open(kernel) {
+        return None;
+    }
     let pose = spec.pose_for(kernel, index);
     let (size, resolution) = spec.size(kernel);
     let key = format!("{}.panel.{index}", kernel::subsystems::os::app().id);
@@ -691,6 +705,7 @@ pub(crate) fn open_panel(
             return None;
         }
     };
+    prepare_panel(panel, cx);
     if !spec.animated {
         kernel.apply(panel, PanelCommand::Animated(false));
     }

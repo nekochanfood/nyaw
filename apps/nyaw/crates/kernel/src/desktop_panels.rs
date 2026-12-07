@@ -107,9 +107,7 @@ fn sync_popups(
                 // OS のメニュー自体に出入りの動きがあるので、アニメーションは付けない。
                 overlay.set_animated(vr, panel, false);
                 overlay.set_panel_capture(panel, true);
-                if overlay.panel(parent).hidden {
-                    overlay.set_hidden(vr, panel, true);
-                }
+                // 親の非表示は下の `set_parent` が継承する。ここでコピーすると、親の再表示後もメニュー自身への要求として残る。
                 shown.push((popup.clone(), panel));
                 panel
             }
@@ -1247,6 +1245,30 @@ mod tests {
         });
         kernel.tick();
         assert!(kernel.panel(child).closed);
+    }
+
+    /// 親が隠れている間に開いたメニューは親に合わせて隠れ、親が戻ればメニューも戻る。
+    /// メニュー自身への非表示要求としては残らない。
+    #[test]
+    fn popup_opened_under_a_hidden_parent_returns_with_the_parent() {
+        let (mut kernel, panel, control) = setup();
+        kernel.apply(panel, PanelCommand::Hide(true));
+        control.set_popups(vec![popup(11, [0.75, 0.5, 0.5, 1.0])]);
+        kernel.tick();
+        let child = kernel.overlay.len() - 1;
+        assert!(kernel.panel(panel).hidden);
+        assert!(kernel.panel(child).hidden, "inherited from the parent");
+        kernel.apply(panel, PanelCommand::Hide(false));
+        kernel.tick();
+        assert!(
+            !kernel.panel(child).hidden,
+            "showing the parent shows the popup again"
+        );
+        let down = press_at(&mut kernel, &control, 0.6, -0.4);
+        assert!(
+            (down.x - 1.1).abs() < 1e-4 && (down.y - 1.3).abs() < 1e-4,
+            "{down:?}"
+        );
     }
 
     #[test]
