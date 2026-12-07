@@ -36,12 +36,15 @@ x11rb::atom_manager! {
         XdndTypeList,
         TARGETS,
         TIMESTAMP,
+        UTF8_STRING,
+        TEXT,
         NYAW_TARGETS,
     }
 }
 
 pub(super) const URI_LIST: &str = "text/uri-list";
-/// テキストの形式。コンポジタ側の `TEXT_TYPES` と揃える。
+/// 取得元から文字を読む候補の形式。コンポジタ側の `TEXT_TYPES` と揃える。
+/// 読んだバイト列の符号化は形式によって異なるため、受け手に提示する形式は [`TEXT_SEND`] で分ける。
 pub(super) const TEXT: [&str; 5] = [
     "text/plain;charset=utf-8",
     "UTF8_STRING",
@@ -49,6 +52,9 @@ pub(super) const TEXT: [&str; 5] = [
     "STRING",
     "TEXT",
 ];
+/// 受け手に提示する文字の形式。送るバイト列は UTF-8 に変換してあるため、`STRING`（Latin-1）や
+/// `TEXT`（複合テキスト）は変換せずには提示しない。
+pub(super) const TEXT_SEND: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 
 /// 相手の返事を待つ上限。
 const REPLY_WAIT: Duration = Duration::from_secs(3);
@@ -211,6 +217,10 @@ fn convert_inner(
                         .reply()?;
                     let advance = (reply.value.len() as u32).div_ceil(4);
                     if advance == 0 {
+                        // 最初から空のプロパティ（要素数0の TARGETS など）は空として扱い、監視を続ける。
+                        if data.is_empty() && reply.bytes_after == 0 {
+                            return Ok(Some(data));
+                        }
                         return Err(Error("the dragged contents are empty".into()));
                     }
                     offset += advance;
@@ -378,6 +388,16 @@ impl Drag<'_> {
                             property,
                             AtomEnum::ATOM,
                             &self.types,
+                        )?;
+                        property
+                    } else if request.target == self.atoms.TEXT {
+                        // 送るバイト列は UTF-8 のため、`TEXT` の要求にも実際の符号化である `UTF8_STRING` で返す。
+                        self.conn.change_property8(
+                            PropMode::REPLACE,
+                            request.requestor,
+                            property,
+                            self.atoms.UTF8_STRING,
+                            self.data,
                         )?;
                         property
                     } else {

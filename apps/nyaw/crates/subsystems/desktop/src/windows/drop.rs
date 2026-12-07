@@ -75,12 +75,15 @@ impl Catcher {
         let (ready_to, ready) = channel();
         let (started_to, started) = channel();
         let entered = Arc::new(AtomicBool::new(false));
+        // 開く側が諦めたことをワーカーに伝える。起動が遅れたワーカーが、諦めたあとにウィンドウを作って残さないため。
+        let cancelled = Arc::new(AtomicBool::new(false));
         let target = Target {
             files: files_to,
             entered: entered.clone(),
         };
+        let serving_cancelled = cancelled.clone();
         let thread = std::thread::spawn(move || {
-            if let Err(error) = serve(around, target, &started_to, &ready_to) {
+            if let Err(error) = serve(around, target, &started_to, &ready_to, &serving_cancelled) {
                 logger::warn!("cannot open the drop catcher", error = error.to_string());
             }
         });
@@ -88,6 +91,7 @@ impl Catcher {
         let thread_id = started.recv_timeout(Duration::from_secs(2)).unwrap_or(0);
         let Ok((thread_id, window)) = ready.recv_timeout(Duration::from_secs(1)) else {
             // 開けなかった。透明な最前面のウィンドウとスレッドを残さない。
+            cancelled.store(true, Ordering::Release);
             stop(thread_id, thread);
             return None;
         };
@@ -152,9 +156,14 @@ fn serve(
     target: Target,
     started: &Sender<u32>,
     ready: &Sender<(u32, usize)>,
+    cancelled: &Arc<AtomicBool>,
 ) -> ::windows::core::Result<()> {
     // SAFETY: スレッド番号を読むだけである。
     let _ = started.send(unsafe { GetCurrentThreadId() });
+    // 開く側が諦めたあとに動き出したときは、ウィンドウを作らずに終わる。
+    if cancelled.load(Ordering::Acquire) {
+        return Ok(());
+    }
     // SAFETY: このスレッドで作ったウィンドウと OLE を、このスレッドで片付ける。
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -180,6 +189,12 @@ fn serve(
                 return Err(error);
             }
         };
+        // ウィンドウを作ったあとで諦められたときも、残さずに片付けて終わる。
+        if cancelled.load(Ordering::Acquire) {
+            let _ = DestroyWindow(window);
+            OleUninitialize();
+            return Ok(());
+        }
         let target: IDropTarget = target.into();
         let setup = (|| {
             SetLayeredWindowAttributes(window, Default::default(), 1, LWA_ALPHA)?;
@@ -196,7 +211,16 @@ fn serve(
             OleUninitialize();
             return Err(error);
         }
-        let _ = ready.send((GetCurrentThreadId(), window.0 as usize));
+        // 準備通知を受け取る側がもういなければ、ループに入らずに片付けて終わる。
+        if ready
+            .send((GetCurrentThreadId(), window.0 as usize))
+            .is_err()
+        {
+            let _ = RevokeDragDrop(window);
+            let _ = DestroyWindow(window);
+            OleUninitialize();
+            return Ok(());
+        }
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
             DispatchMessageW(&message);
@@ -261,8 +285,15 @@ impl IDropTarget_Impl for Target_Impl {
         _: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> ::windows::core::Result<()> {
-        answer(effect);
-        let _ = self.files.send(data.ok().map(files_of).unwrap_or_default());
+        let files = data.ok().map(files_of).unwrap_or_default();
+        if files.is_empty() {
+            // 保存できたファイルがなければ、コピー成功とは報告しない。
+            // SAFETY: OLE が呼び出しの間有効な出力先を渡す。
+            unsafe { *effect = DROPEFFECT_NONE };
+        } else {
+            answer(effect);
+        }
+        let _ = self.files.send(files);
         Ok(())
     }
 }
@@ -303,7 +334,13 @@ fn reserved_name(
         .map(|e| e.to_string_lossy().into_owned());
     let mut candidate = file_name;
     let mut number = index;
-    while !used.insert(candidate.to_string_lossy().to_lowercase()) {
+    // 末尾のピリオドと空白は Windows で除いて扱われるため、比較の前に除く（`report.txt` と `report.txt.` を同じ名前とする）。
+    while !used.insert(
+        candidate
+            .to_string_lossy()
+            .trim_end_matches(['.', ' '])
+            .to_lowercase(),
+    ) {
         candidate = match &ext {
             Some(ext) => format!("{stem} ({number}).{ext}").into(),
             None => format!("{stem} ({number})").into(),
@@ -590,14 +627,24 @@ mod tests {
             panic!("{files:?}");
         };
         assert_eq!(file.file_name().unwrap(), "picture.png");
-        assert!(file.starts_with(std::env::temp_dir().join("nyaw-drop")));
+        assert!(file.starts_with(std::env::temp_dir().join("nyaw-drop-v2")));
         assert_eq!(std::fs::read(file).unwrap(), b"png");
     }
 
-    /// 同じ名前や番号付きの名前が重なっても、別名を予約する。大文字小文字の違いも同じ名前として扱う。
+    /// 同じ名前や番号付きの名前が重なっても、別名を予約する。大文字小文字の違いや末尾のピリオドも同じ名前として扱う。
     #[test]
     fn duplicate_names_are_reserved_under_a_numbered_name() {
-        let offered = ["a (2).png", "a.png", "a.png", "A.PNG", "noext", "noext"];
+        let offered = [
+            "a (2).png",
+            "a.png",
+            "a.png",
+            "A.PNG",
+            "noext",
+            "noext",
+            "report.txt",
+            "report.txt.",
+            "report.txt ",
+        ];
         let mut used = std::collections::HashSet::new();
         let names: Vec<String> = offered
             .iter()
@@ -617,7 +664,10 @@ mod tests {
                 "a (3).png",
                 "A (4).PNG",
                 "noext",
-                "noext (5)"
+                "noext (5)",
+                "report.txt",
+                "report.txt (7).",
+                "report (8).txt "
             ]
         );
     }

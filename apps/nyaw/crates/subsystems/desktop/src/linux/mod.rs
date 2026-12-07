@@ -51,18 +51,31 @@ pub(super) fn run_timed(
     args: &[&str],
     wait: std::time::Duration,
 ) -> Option<Vec<u8>> {
+    run_timed_with(program, args, &[], wait)
+}
+
+/// 環境変数 `env` を付けて外部コマンドを `wait` まで実行する（[`run_timed`] と同じ）。
+pub(super) fn run_timed_with(
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    wait: std::time::Duration,
+) -> Option<Vec<u8>> {
     use std::{
         io::Read as _,
         process::{Command, Stdio},
         thread,
         time::{Duration, Instant},
     };
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    let mut child = command.spawn().ok()?;
     let mut stdout = child.stdout.take()?;
     let reader = thread::spawn(move || {
         let mut buf = Vec::new();
@@ -480,6 +493,29 @@ mod tests {
             self.0.push(format!("wheel {vertical} {horizontal}"));
             Ok(())
         }
+    }
+
+    /// 期限付き実行は環境変数を渡し、期限を過ぎたら処理を戻す（応答しない道具で滞留しない）。
+    #[test]
+    fn timed_commands_pass_the_environment_and_stop_at_the_deadline() {
+        use std::time::{Duration, Instant};
+        let out = run_timed_with(
+            "sh",
+            &["-c", "printf %s \"$NYAW_TEST_ENV\""],
+            &[("NYAW_TEST_ENV", "value")],
+            Duration::from_secs(2),
+        );
+        assert_eq!(out.as_deref(), Some(b"value".as_slice()));
+        let since = Instant::now();
+        assert_eq!(
+            run_timed_with("sleep", &["2"], &[], Duration::from_millis(100)),
+            None
+        );
+        assert!(
+            since.elapsed() < Duration::from_secs(1),
+            "期限を過ぎても戻らない: {:?}",
+            since.elapsed()
+        );
     }
 
     fn touch(id: u32, phase: TouchPhase, x: f32) -> Touch {

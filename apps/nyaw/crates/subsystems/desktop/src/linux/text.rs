@@ -61,7 +61,7 @@ pub(crate) fn drag_image() -> Option<Icon> {
     })
 }
 
-use super::xdnd::{TEXT, URI_LIST};
+use super::xdnd::{TEXT, TEXT_SEND, URI_LIST};
 use super::{hyprland, kwin, sway, wlr_drag};
 
 /// 中身を持つ形式の名前（ブラウザーが、ドラッグした画像などに付ける）。
@@ -197,7 +197,19 @@ pub(crate) fn dragged_data() -> Option<(&'static [&'static str], Vec<u8>)> {
         }
     }
     let text = TEXT.iter().find(|t| types.iter().any(|o| o == *t))?;
-    compositor::read_drag(text).map(|bytes| (&TEXT[..], bytes))
+    let bytes = compositor::read_drag(text)?;
+    // 提示する形式は [`TEXT_SEND`]（UTF-8 の形式だけ）のため、バイト列を UTF-8 にそろえる。
+    // `STRING` は Latin-1 なので変換し、`TEXT`（複合テキスト）は変換できないものとして送らない。
+    let bytes = match *text {
+        "STRING" => bytes
+            .iter()
+            .map(|&b| b as char)
+            .collect::<String>()
+            .into_bytes(),
+        "TEXT" if bytes.contains(&0x1b) => return None,
+        _ => bytes,
+    };
+    Some((&TEXT_SEND[..], bytes))
 }
 
 /// nyaw の中のコンポジタで、ドラッグ中のアプリが運んでいるリンクの URL。ドラッグの間に呼ぶ。
@@ -354,9 +366,13 @@ pub(crate) fn has_x11_window(pid: u32) -> bool {
 /// sway と Hyprland の Wayland のウィンドウも数える（`type_text` がそちらへも送れるため）。
 /// 数えなければ、候補が複数あるときに、送れない候補（X11 のウィンドウを持つ別のプロセス）を選びかねない。
 /// sway と Hyprland への照会は外部コマンドで最大数秒かかるため、呼び出し元のスレッド（フレームループ）で
-/// 待たず、ワーカーが調べた結果を返す。
-pub(crate) fn has_window(pid: u32) -> bool {
-    has_x11_window(pid) || wayland_window(pid)
+/// 待たず、ワーカーが調べた結果を返す。照会が終わっていないときは `None` を返し、「ウィンドウなし」と
+/// 区別する（呼び出し側は、未確認の候補がある間は候補を確定しない）。
+pub(crate) fn window_presence(pid: u32) -> Option<bool> {
+    if has_x11_window(pid) {
+        return Some(true);
+    }
+    wayland_window(pid)
 }
 
 /// sway と Hyprland の照会結果を置く場所。問い合わせ中のプロセスも覚え、同じ照会を重ねない。
@@ -370,23 +386,23 @@ struct WindowCache {
 const WAYLAND_WINDOW_TTL: Duration = Duration::from_secs(5);
 
 impl WindowCache {
-    /// `pid` の結果と、ワーカーへ照会を頼む必要があるか。
-    fn lookup(&mut self, pid: u32, now: Instant) -> (bool, bool) {
+    /// `pid` の結果（照会前・照会中は `None`）と、ワーカーへ照会を頼む必要があるか。
+    fn lookup(&mut self, pid: u32, now: Instant) -> (Option<bool>, bool) {
         let cached = self.entries.get(&pid).map(|(window, _)| *window);
         if self.pending.contains(&pid) {
-            return (cached.unwrap_or(false), false);
+            return (cached, false);
         }
         match cached {
             Some(window) if now.duration_since(self.entries[&pid].1) < WAYLAND_WINDOW_TTL => {
-                (window, false)
+                (Some(window), false)
             }
             Some(window) => {
                 self.pending.insert(pid);
-                (window, true)
+                (Some(window), true)
             }
             None => {
                 self.pending.insert(pid);
-                (false, true)
+                (None, true)
             }
         }
     }
@@ -404,8 +420,8 @@ impl WindowCache {
 static WAYLAND_WINDOWS: std::sync::LazyLock<Mutex<WindowCache>> =
     std::sync::LazyLock::new(|| Mutex::new(WindowCache::default()));
 
-/// sway か Hyprland のウィンドウを持つか。照会はワーカーへ頼み、前回の結果をすぐに返す。
-fn wayland_window(pid: u32) -> bool {
+/// sway か Hyprland のウィンドウを持つか。照会はワーカーへ頼み、前回の結果をすぐに返す（未照会は `None`）。
+fn wayland_window(pid: u32) -> Option<bool> {
     let (cached, ask) = WAYLAND_WINDOWS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -702,23 +718,24 @@ mod tests {
     }
 
     /// 照会は一度だけ頼み、結果は期限まで使い、期限を過ぎたら前回の結果を返しながら調べ直す。
+    /// 照会前・照会中は「ウィンドウなし」ではなく未確認（`None`）として返す。
     #[test]
     fn a_wayland_window_check_is_asked_for_once_and_reused_until_it_expires() {
         let mut cache = WindowCache::default();
         let start = Instant::now();
-        assert_eq!(cache.lookup(7, start), (false, true));
-        assert_eq!(cache.lookup(7, start), (false, false));
+        assert_eq!(cache.lookup(7, start), (None, true));
+        assert_eq!(cache.lookup(7, start), (None, false));
         cache.store(7, true, start);
         assert_eq!(
             cache.lookup(7, start + Duration::from_secs(1)),
-            (true, false)
+            (Some(true), false)
         );
         let expired = start + WAYLAND_WINDOW_TTL + Duration::from_secs(1);
-        assert_eq!(cache.lookup(7, expired), (true, true));
-        assert_eq!(cache.lookup(7, expired), (true, false));
+        assert_eq!(cache.lookup(7, expired), (Some(true), true));
+        assert_eq!(cache.lookup(7, expired), (Some(true), false));
         cache.store(7, false, expired);
-        assert_eq!(cache.lookup(7, expired), (false, false));
-        assert_eq!(cache.lookup(8, expired), (false, true));
+        assert_eq!(cache.lookup(7, expired), (Some(false), false));
+        assert_eq!(cache.lookup(8, expired), (None, true));
     }
 
     /// 既存のエントリ（リンクを含む）は追跡せず、新規ファイルにだけ書く。

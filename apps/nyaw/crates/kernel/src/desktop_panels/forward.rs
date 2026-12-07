@@ -136,18 +136,31 @@ fn touch(hand: Hand, phase: TouchPhase, at: Vec2) -> Touch {
 
 /// 実行中のゲームのプロセス ID。ランタイムが 1 つに決めて知らせる（OpenVR）か、候補が 1 つだけのときはそれ。OpenXR は
 /// ほかのオーバーレイも候補に入るので、複数のときは、ウィンドウを持つものがちょうど 1 つの場合だけ決める。
-/// 決められない場合は送らない（別のアプリへ文字を入力しないため）。
+/// 決められない場合は送らない（別のアプリへ文字を入力しないため）。照会中の候補がある間も決めない
+/// （未確認を「ウィンドウなし」として数えると、sway のゲームより別の候補を選んでしまうため）。
 fn game(vr: &mut dyn VrBackend) -> Option<u32> {
-    pick_game(&vr.scene_apps(), desktop::has_window)
+    pick_game(&vr.scene_apps(), desktop::window_presence)
 }
 
-fn pick_game(candidates: &[u32], has_window: impl Fn(u32) -> bool) -> Option<u32> {
+fn pick_game(candidates: &[u32], window: impl Fn(u32) -> Option<bool>) -> Option<u32> {
     match candidates {
         [] => None,
         [only] => Some(*only),
         many => {
-            let mut windowed = many.iter().copied().filter(|&pid| has_window(pid));
-            windowed.next().filter(|_| windowed.next().is_none())
+            let mut windowed = None;
+            for &pid in many {
+                match window(pid) {
+                    Some(true) => {
+                        if windowed.is_some() {
+                            return None;
+                        }
+                        windowed = Some(pid);
+                    }
+                    Some(false) => {}
+                    None => return None,
+                }
+            }
+            windowed
         }
     }
 }
@@ -509,14 +522,19 @@ mod tests {
 
     #[test]
     fn the_game_is_the_only_candidate_with_a_window() {
-        let windows = |pid: u32| pid == 30;
+        let windows = |pid: u32| Some(pid == 30);
         assert_eq!(pick_game(&[], windows), None);
         // ランタイムが 1 つに決めて知らせたもの（OpenVR）は、そのまま使う。
-        assert_eq!(pick_game(&[10], |_| false), Some(10));
+        assert_eq!(pick_game(&[10], |_| None), Some(10));
         // ほかのオーバーレイ（ウィンドウなし）が混ざっても、ウィンドウを持つ 1 つに決まる。
         assert_eq!(pick_game(&[10, 20, 30], windows), Some(30));
         // 決められないときは送らない（別のアプリへ文字を入力しないため）。
         assert_eq!(pick_game(&[10, 20], windows), None);
-        assert_eq!(pick_game(&[30, 40], |_| true), None);
+        assert_eq!(pick_game(&[30, 40], |_| Some(true)), None);
+        // 照会中の候補（`None`）がある間は、ほかにウィンドウを持つ候補があっても決めない。
+        // 未確認を「なし」と数えると、sway のゲームではなく別の候補へ送ってしまう。
+        let pending = |pid: u32| if pid == 10 { None } else { Some(true) };
+        assert_eq!(pick_game(&[10, 20], pending), None);
+        assert_eq!(pick_game(&[10, 20], |_| None), None);
     }
 }

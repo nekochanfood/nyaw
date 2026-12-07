@@ -602,16 +602,17 @@ pub fn themed_icon(value: &str) -> Option<Icon> {
 
 /// プロセス `pid` が、文字や項目を送れるウィンドウを持つか。OpenXR のゲームの候補（ランタイムのライブラリを読み込んでいる
 /// プロセス。ほかのオーバーレイも含む）を、ウィンドウを持つものに絞るために使う。Linux の sway と Hyprland への
-/// 問い合わせはワーカーが行い、ここではその結果を返すため、呼び出しは待たない。
-pub fn has_window(pid: u32) -> bool {
+/// 問い合わせはワーカーが行い、ここではその結果を返すため、呼び出しは待たない。照会が終わっていないときは
+/// `None` を返すため、呼び出し側は未確認の候補がある間、候補を確定しないこと。
+pub fn window_presence(pid: u32) -> Option<bool> {
     #[cfg(windows)]
-    return windows::main_window(pid).is_some();
+    return Some(windows::main_window(pid).is_some());
     #[cfg(target_os = "linux")]
-    return linux::text::has_window(pid);
+    return linux::text::window_presence(pid);
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = pid;
-        false
+        Some(false)
     }
 }
 
@@ -765,12 +766,14 @@ pub(crate) fn drop_folder() -> Option<std::path::PathBuf> {
     drop_folder_in(&base, &NEXT)
 }
 
-/// `base` の下の `nyaw-drop` に、未使用の番号のフォルダーを排他的に作る。
+/// `base` の下の `nyaw-drop-v2` に、未使用の番号のフォルダーを排他的に作る。
+/// 旧ビルドは同名の `nyaw-drop` を初回の書き出しで丸ごと消すため、ルート名を分ける
+/// （戻した旧ビルドや並行して動く旧ビルドに、新しいビルドのパスを消させない）。
 fn drop_folder_in(
     base: &std::path::Path,
     next: &std::sync::atomic::AtomicU32,
 ) -> Option<std::path::PathBuf> {
-    let root = base.join("nyaw-drop");
+    let root = base.join("nyaw-drop-v2");
     ensure_drop_root(&root)?;
     loop {
         let folder = root.join(next.fetch_add(1, Ordering::Relaxed).to_string());
@@ -1772,7 +1775,7 @@ mod tests {
         let base =
             std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-reuse", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        let previous = base.join("nyaw-drop").join("0");
+        let previous = base.join("nyaw-drop-v2").join("0");
         std::fs::create_dir_all(&previous).unwrap();
         std::fs::write(previous.join("image.png"), b"previous").unwrap();
         let next = std::sync::atomic::AtomicU32::new(0);
@@ -1796,7 +1799,7 @@ mod tests {
             std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-file", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        std::fs::write(base.join("nyaw-drop"), b"not a directory").unwrap();
+        std::fs::write(base.join("nyaw-drop-v2"), b"not a directory").unwrap();
         let next = std::sync::atomic::AtomicU32::new(0);
         assert_eq!(drop_folder_in(&base, &next), None);
         let _ = std::fs::remove_dir_all(&base);
@@ -1810,7 +1813,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         let target = base.join("elsewhere");
         std::fs::create_dir_all(&target).unwrap();
-        std::os::unix::fs::symlink(&target, base.join("nyaw-drop")).unwrap();
+        std::os::unix::fs::symlink(&target, base.join("nyaw-drop-v2")).unwrap();
         let next = std::sync::atomic::AtomicU32::new(0);
         assert_eq!(drop_folder_in(&base, &next), None);
         let _ = std::fs::remove_dir_all(&base);
@@ -1934,6 +1937,61 @@ mod tests {
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), touch);
         drop(stream);
         until(|| observer.load(Ordering::Acquire));
+    }
+
+    /// 押したまま配信が終わったとき、セッションを落とすことで接点が解放される。
+    /// 実際のセッション（Linux の `Capture` や Windows の `MouseDevice`）は落とすときにボタンを離すため、
+    /// ワーカーがセッションを手放すことがその前提になる。
+    #[test]
+    fn dropping_the_stream_drops_the_session_holding_a_contact() {
+        struct Holder {
+            pressed: Arc<AtomicBool>,
+            released: Arc<AtomicBool>,
+            down: bool,
+        }
+        impl Session for Holder {
+            fn frame(&mut self) -> Result<Option<Frame>, Error> {
+                Ok(Some(Frame::new(1, 1, vec![0; 4])?))
+            }
+            fn touch(&mut self, touch: Touch) -> Result<(), Error> {
+                if touch.phase == TouchPhase::Down {
+                    self.down = true;
+                    self.pressed.store(true, Ordering::Release);
+                }
+                Ok(())
+            }
+        }
+        impl Drop for Holder {
+            fn drop(&mut self) {
+                if self.down {
+                    self.released.store(true, Ordering::Release);
+                }
+            }
+        }
+        let pressed = Arc::new(AtomicBool::new(false));
+        let released = Arc::new(AtomicBool::new(false));
+        let seen_pressed = pressed.clone();
+        let seen_released = released.clone();
+        let stream = Stream::spawn(DEFAULT_FRAME_RATE, move |_, _| {
+            Ok(Holder {
+                pressed: seen_pressed.clone(),
+                released: seen_released.clone(),
+                down: false,
+            })
+        })
+        .unwrap();
+        until(|| stream.poll().is_some_and(|u| u.frame.is_some()));
+        stream
+            .touch(Touch {
+                id: 1,
+                phase: TouchPhase::Down,
+                x: 0.5,
+                y: 0.5,
+            })
+            .unwrap();
+        until(|| pressed.load(Ordering::Acquire));
+        drop(stream);
+        until(|| released.load(Ordering::Acquire));
     }
 
     #[test]

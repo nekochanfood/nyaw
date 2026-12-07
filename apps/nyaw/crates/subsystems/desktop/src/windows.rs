@@ -1306,7 +1306,7 @@ fn normalized_point(bounds: RECT, x: f32, y: f32) -> POINT {
 }
 
 /// プロセス `pid` の、画面に出ている持ち主の無いウィンドウのうち、最も大きいもの。
-/// 文字の入力（`text::type_text`）と、ゲームへのドロップ先の決定と、`has_window` が共用する。
+/// 文字の入力（`text::type_text`）と、ゲームへのドロップ先の決定と、`window_presence` が共用する。
 pub(super) fn main_window(pid: u32) -> Option<HWND> {
     struct Search {
         pid: u32,

@@ -128,8 +128,8 @@ struct State {
     entered: Option<(u32, wl_data_offer::WlDataOffer)>,
     offered: Vec<String>,
     dropped: bool,
-    /// 自分が始めたドラッグの中身と、終わったか。
-    payload: Vec<u8>,
+    /// 自分が始めたドラッグの中身と、終わったか。送信スレッドと共有するため `Arc` で持つ。
+    payload: std::sync::Arc<[u8]>,
     done: Option<bool>,
 }
 
@@ -396,15 +396,22 @@ impl Roam {
         })();
         release();
         let mut result = None;
+        let mut dispatch_error = None;
         if step.is_ok()
             && let Some((_, offer)) = &entered
-            && self.dispatch(REPLY_WAIT, |s| s.dropped).unwrap_or(false)
         {
-            let conn = &self.conn;
-            result = Some(read(&self.state.offered, &|mime| {
-                receive(conn, offer, mime)
-            }));
-            offer.finish();
+            // 送信の失敗を「届いていない」として握りつぶさず、後始末のあとで呼び出し側へ返す。
+            match self.dispatch(REPLY_WAIT, |s| s.dropped) {
+                Ok(true) => {
+                    let conn = &self.conn;
+                    result = Some(read(&self.state.offered, &|mime| {
+                        receive(conn, offer, mime)
+                    }));
+                    offer.finish();
+                }
+                Ok(false) => {}
+                Err(error) => dispatch_error = Some(error),
+            }
         }
         if let Some((_, offer)) = entered {
             offer.destroy();
@@ -414,7 +421,10 @@ impl Roam {
         buffer.destroy();
         device.release();
         self.queue.roundtrip(&mut self.state)?;
-        step.map(|()| result)
+        match (step, dispatch_error) {
+            (_, Some(error)) => Err(error),
+            (step, None) => step.map(|()| result),
+        }
     }
 
     /// `at` へ、`data` を `types` の形式のドラッグ＆ドロップとして渡す。
@@ -443,7 +453,7 @@ impl Roam {
                 source.offer((*mime).into());
             }
             source.set_actions(wl_data_device_manager::DndAction::Copy);
-            self.state.payload = data.to_vec();
+            self.state.payload = std::sync::Arc::from(data);
             self.state.done = None;
             device.start_drag(Some(&source), &surface, None, serial);
             // ドロップが下のウィンドウに届くように、面は入力を受けないようにする（消すとドラッグが終わる）。

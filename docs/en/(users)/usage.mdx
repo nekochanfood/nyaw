@@ -50,7 +50,7 @@ In a mirrored screen or window, press the trigger on selected text or on a file,
 | The panel you started on  | Sending to the game is cancelled.                   |
 
 - Sending to a game works when the running game can be identified. SteamVR (OpenVR) always identifies it. With OpenXR it works only when the candidates narrow down to one. If the game cannot be identified, nothing is sent.
-- Text is sent by pasting. The clipboard is borrowed briefly, filled with the text, and restored afterwards. The borrowed text carries a marker that asks clipboard managers not to record it in history, so it is not recorded when the manager honors the marker. Select a text field in the game first. On X11, only text or an image (PNG) is restored afterwards: other contents, such as a file list, are cleared, and when the clipboard holds several formats, only one of them comes back.
+- Text is sent by pasting. The clipboard is borrowed briefly, filled with the text, and restored afterwards. The borrowed text carries a marker that asks clipboard managers not to record it in history, so it is not recorded when the manager honors the marker. Select a text field in the game first. On X11, and on Wayland environments without data-control such as GNOME (where the X11 clipboard is used instead), only text or an image (PNG) is restored afterwards: other contents, such as a file list, are cleared, and when the clipboard holds several formats, only one of them comes back. If the clipboard was empty, the borrowed text may be left behind (KDE's Klipper does not accept an empty clipboard), so pasting later may insert it again.
 - Line breaks are replaced with spaces. Up to 1,000 characters are sent at a time.
 - Files and images are sent as a drop onto the game window. This works with games that accept dropped files, such as Resonite.
 - A link in a browser (including an image wrapped in a link) is typed into the game as its URL. An image without a link is saved to a temporary file and then sent.
@@ -58,7 +58,7 @@ In a mirrored screen or window, press the trigger on selected text or on a file,
 - On Linux, start browsers and Qt apps from nyaw to send from them. A mirrored display has these limitations:
   - X11 display: you cannot send from Qt apps or send images from Chromium. An image from Firefox arrives as a URL, not as a file.
   - sway display: you cannot send from Xwayland (X11) apps.
-- Wayland-native games are supported only on sway. Elsewhere, the game must be an X11 window (Xwayland included).
+- Wayland-native games are supported on sway and Hyprland. Elsewhere, the game must be an X11 window (Xwayland included).
 - On Linux, you cannot drag and drop from a mirrored display onto a window of an app started from nyaw. The other direction works only with X11 and sway displays.
 - On sway, a drag in a mirrored display from a Wayland app onto an Xwayland window may not arrive.
 - On Linux, nyaw sends the text you selected last. It is sent even if you cleared the selection or pressed somewhere else.

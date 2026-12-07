@@ -1,20 +1,25 @@
 //! Hyprland の IPC（`hyprctl`）。Wayland ではほかのアプリのウィンドウの位置が分からないので、コンポジタに聞く。
 //! フォーカスは sway と同じく、プロセスのウィンドウを指定して移す。
 
-use std::{path::Path, process::Command, time::SystemTime};
+use std::{
+    path::Path,
+    time::{Duration, SystemTime},
+};
 
 use serde_json::Value;
 
+/// `hyprctl` の応答を待つ上限。応答しないコンポジタで、呼び出し側（貼り付けの送信を含む）が滞留しないようにする。
+const WAIT: Duration = Duration::from_secs(5);
+
 fn run(args: &[&str]) -> Option<String> {
-    let output = Command::new("hyprctl")
-        .env("HYPRLAND_INSTANCE_SIGNATURE", signature()?)
-        .args(args)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    let signature = signature()?;
+    super::run_timed_with(
+        "hyprctl",
+        args,
+        &[("HYPRLAND_INSTANCE_SIGNATURE", &signature)],
+        WAIT,
+    )
+    .map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 
 /// 実行中の Hyprland のインスタンス。環境変数があればそれを使い、無ければ
