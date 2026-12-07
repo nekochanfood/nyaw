@@ -619,7 +619,8 @@ mod tests {
             std::slice::from_raw_parts((&raw const group).cast::<u8>(), size_of_val(&group))
         };
         set(&data, registered(CFSTR_FILEDESCRIPTORW), -1, group);
-        set(&data, registered(CFSTR_FILECONTENTS), 0, b"png");
+        // ドラッグ元のバッファに余分なデータがあっても、申告された 3 バイトだけを渡す。
+        set(&data, registered(CFSTR_FILECONTENTS), 0, b"pngpadding");
 
         let files = files_of(&data);
 

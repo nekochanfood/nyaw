@@ -315,6 +315,33 @@ mod tests {
     }
 
     #[test]
+    fn a_preview_at_the_character_limit_is_not_ellipsized() {
+        let line = "猫".repeat(39) + "🐈";
+        assert_eq!(snippet(&line), line);
+        assert_eq!(snippet(&(line.clone() + "次")), line + "…");
+    }
+
+    #[test]
+    fn a_window_preview_switches_to_the_game_preview_without_fading_again() {
+        let mut layer = DragLayer::new(Hand::Right, 0);
+        let now = Instant::now();
+        let window = Forwarding {
+            text: Some("selection".into()),
+            image: None,
+            target: DropTarget::Window,
+        };
+        let game = Forwarding {
+            target: DropTarget::Game,
+            ..window.clone()
+        };
+
+        assert!(!layer.step(now, Some(window), false));
+        assert!(!layer.step(now, Some(game.clone()), true));
+        assert_eq!(layer.shown, Some(game));
+        assert_eq!(layer.vis, 1.0);
+    }
+
+    #[test]
     fn a_drag_that_reappears_during_fade_out_replaces_the_preview() {
         let mut layer = DragLayer::new(Hand::Right, 0);
         let now = Instant::now();

@@ -1011,6 +1011,54 @@ x"
     }
 
     #[test]
+    fn a_utf16_image_address_is_not_mistaken_for_a_browser_link() {
+        let url = "https://example.com/猫.png";
+        let types = [URI_LIST, "text/html"].map(String::from);
+        for (offered, expected) in [
+            (url, None),
+            ("https://example.com/page", Some("https://example.com/page")),
+        ] {
+            let link = link_of(&types, |mime| match mime {
+                URI_LIST => Some(offered.as_bytes().to_vec()),
+                "text/html" => Some(
+                    format!(r#"<img src="{url}">"#)
+                        .encode_utf16()
+                        .flat_map(u16::to_le_bytes)
+                        .collect(),
+                ),
+                _ => panic!("read of unoffered MIME type: {mime}"),
+            });
+            assert_eq!(link.as_deref(), expected);
+        }
+    }
+
+    #[test]
+    fn a_local_file_offer_takes_precedence_over_image_data_and_web_uris() {
+        let types = [URI_LIST, "image/png"].map(String::from);
+        let uris = uris_of(&types, |mime| {
+            match mime {
+            URI_LIST => Some(
+                b"# copied files\r\nfile:///tmp/a%20b.png\r\nhttps://example.com/a.png\r\nfile:///tmp/c.png\r\n"
+                    .to_vec(),
+            ),
+            _ => panic!("a local file offer should not read {mime}"),
+        }
+        });
+        assert_eq!(uris, ["file:///tmp/a%20b.png", "file:///tmp/c.png"]);
+    }
+
+    #[test]
+    fn local_files_and_plain_selection_text_are_not_links() {
+        let types = [URI_LIST, "text/plain"].map(String::from);
+        let link = link_of(&types, |mime| match mime {
+            URI_LIST => Some(b"file:///tmp/local.png".to_vec()),
+            "text/plain" => Some(b"see https://example.com/page".to_vec()),
+            _ => panic!("read of unoffered MIME type: {mime}"),
+        });
+        assert!(link.is_none());
+    }
+
+    #[test]
     fn an_empty_image_offer_keeps_the_original_uri_list() {
         let types = ["text/uri-list", "image/png"].map(String::from);
         let uris = uris_of(&types, |mime| match mime {
