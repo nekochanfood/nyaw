@@ -253,6 +253,7 @@ pub fn run_shell(
                     ..Default::default()
                 };
                 if kernel.quit_requested() {
+                    drop(kernel);
                     cx.update(quit);
                     return;
                 }
@@ -490,6 +491,7 @@ pub fn run_shell(
                 if cx.update(|cx| cx.default_global::<PanelControl>().quit)
                     || slots.opened > 0 && slots.open.is_empty()
                 {
+                    drop(kernel);
                     cx.update(quit);
                     return;
                 }

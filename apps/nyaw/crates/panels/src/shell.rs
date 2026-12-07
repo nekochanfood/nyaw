@@ -1,7 +1,7 @@
 //! アプリがフレームループに差し込む動作（[`Shell`]）。UI の基盤は、見た目、素材、アプリ固有の設定と画面をここを通して扱い、
 //! 直接は参照しない。
 
-use std::{path::Path, rc::Rc};
+use std::rc::Rc;
 
 use super::*;
 
@@ -13,10 +13,16 @@ pub trait Shell: 'static {
         let _ = cx;
     }
 
-    /// アプリの設定を反映する。`app` は `kernel` が解釈しない設定のテーブル、`path` は書き戻し先（テスト用のカーネルでは
+    /// アプリの設定を反映する。`app` は `kernel` が解釈しない設定のテーブル、`writer` は保存の依頼先（テスト用のカーネルでは
     /// `None`）。値が変わった場合は `true` を返す（全パネルを描き直す）。毎フレーム、パネルごとに呼ぶ。
-    fn sync_settings(&self, app: &toml::Table, path: Option<&Path>, cx: &mut App) -> bool {
-        let _ = (app, path, cx);
+    fn sync_settings(
+        &self,
+        app: &toml::Table,
+        uses_config_file: bool,
+        writer: Option<&kernel::config::Writer>,
+        cx: &mut App,
+    ) -> bool {
+        let _ = (app, uses_config_file, writer, cx);
         false
     }
 

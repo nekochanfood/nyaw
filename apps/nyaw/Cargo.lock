@@ -3133,10 +3133,13 @@ dependencies = [
  "hound",
  "logger",
  "overlay",
+ "rustix",
  "serde",
  "serde_json",
  "subsystems",
+ "tempfile",
  "toml 0.9.12+spec-1.1.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
