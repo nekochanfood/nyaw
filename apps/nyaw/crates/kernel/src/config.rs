@@ -692,8 +692,14 @@ fn write_atomic(
         copy_xattrs(&target, temp.path());
         #[cfg(unix)]
         copy_ownership(&target, temp.path());
+        // 継承された DACL を書き戻すと継承の印が外れ、同じ内容でも別のアクセス制御になる。元と違うときだけ引き継ぐ。
         #[cfg(windows)]
-        copy_dacl(&target, temp.path());
+        if let Err(error) = access::check(file, temp.as_file()) {
+            if error.kind() != io::ErrorKind::PermissionDenied {
+                return Err(error);
+            }
+            copy_dacl(&target, temp.path());
+        }
         access::check(file, temp.as_file())?;
     }
     // Windows では開いたままのファイルは置換できない。
