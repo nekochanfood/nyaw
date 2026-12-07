@@ -105,10 +105,7 @@ pub(super) fn retire_satellite(pid: u32) {
 
 /// 終了した satellite を退避済みの一覧から外す（番号の再利用先を終了対象にしないため）。
 pub(super) fn forget_satellite(pid: u32) {
-    RETIRED_SATELLITES
-        .lock()
-        .unwrap()
-        .retain(|&p| p != pid);
+    RETIRED_SATELLITES.lock().unwrap().retain(|&p| p != pid);
 }
 
 /// プロセスグループに satellite（本体か Xwayland）が残っているか。番号だけでは所有者を特定できないため、名前で確かめる。
@@ -213,7 +210,11 @@ pub fn launched() -> Vec<(String, Vec<Process>)> {
         })
         .filter_map(|pid| {
             let member = Process::open(pid)?;
-            if !handle.displays_to(pid) {
+            let hit_current = handle.as_ref().is_some_and(|h| h.displays_to(pid));
+            let hit_retired = retired
+                .iter()
+                .any(|(socket, x11)| targets(pid, socket, x11.as_deref()));
+            if !hit_current && !hit_retired {
                 return None;
             }
             let group = getpgid(Some(process(pid)?)).ok()?;
