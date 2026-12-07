@@ -42,15 +42,58 @@ pub(super) fn retire_satellite(pid: u32) {
     }
 }
 
-/// `pid` が表示先 `(socket, x11)` のコンポジタを頼っているか。
-fn targets(pid: u32, socket: &str, x11: Option<&str>) -> bool {
-    let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) else {
+/// 終了した satellite を退避済みの一覧から外す（番号の再利用先を終了対象にしないため）。
+pub(super) fn forget_satellite(pid: u32) {
+    RETIRED_SATELLITES
+        .lock()
+        .unwrap()
+        .retain(|&p| p != pid);
+}
+
+/// プロセスグループに satellite（本体か Xwayland）が残っているか。番号だけでは所有者を特定できないため、名前で確かめる。
+fn satellite_group_alive(group: u32) -> bool {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
         return false;
     };
-    environ.split(|&b| b == 0).any(|variable| {
+    entries.flatten().any(|entry| {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
+            return false;
+        };
+        let Some(pid_typed) = process(pid) else {
+            return false;
+        };
+        let Ok(pgid) = getpgid(Some(pid_typed)) else {
+            return false;
+        };
+        if pgid.as_raw_nonzero().get() as u32 != group {
+            return false;
+        }
+        // comm は 15 文字で切られる。
+        matches!(
+            std::fs::read_to_string(format!("/proc/{pid}/comm"))
+                .map(|c| c.trim().to_owned())
+                .as_deref(),
+            Ok("xwayland-satell" | "xwayland-satellite" | "Xwayland")
+        )
+    })
+}
+
+/// `pid` が表示先 `(socket, x11)` のコンポジタを頼っているか。環境を読めなかったときは `None`。
+fn targets_checked(pid: u32, socket: &str, x11: Option<&str>) -> Option<bool> {
+    let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    Some(environ.split(|&b| b == 0).any(|variable| {
         variable.strip_prefix(b"WAYLAND_DISPLAY=") == Some(socket.as_bytes())
             || x11.is_some_and(|x11| variable.strip_prefix(b"DISPLAY=") == Some(x11.as_bytes()))
-    })
+    }))
+}
+
+/// `pid` が表示先 `(socket, x11)` のコンポジタを頼っているか。
+fn targets(pid: u32, socket: &str, x11: Option<&str>) -> bool {
+    targets_checked(pid, socket, x11).unwrap_or(false)
 }
 
 /// アプリを自分のプロセスグループで起動し、終了させる対象として記録する。`label` は [`launched`] で返す名前。
@@ -78,7 +121,10 @@ pub fn launched() -> Vec<(String, Vec<u32>)> {
     }
     let groups = LAUNCHED.lock().unwrap().clone();
     let mut matched_retired = vec![false; retired.len()];
-    let members: Vec<(u32, u32)> = std::fs::read_dir("/proc")
+    let proc_entries = std::fs::read_dir("/proc");
+    let scan_ok = proc_entries.is_ok();
+    let mut unreadable = false;
+    let members: Vec<(u32, u32)> = proc_entries
         .into_iter()
         .flatten()
         .flatten()
@@ -88,10 +134,20 @@ pub fn launched() -> Vec<(String, Vec<u32>)> {
         // 無いこれらを先に除く。
         .filter(|&pid| {
             let mut hit = handle.as_ref().is_some_and(|h| h.displays_to(pid));
+            if handle.is_some() && !hit {
+                // 表示先を確認できないプロセスは、除去の根拠にしない。
+                if std::fs::read(format!("/proc/{pid}/environ")).is_err() {
+                    unreadable = true;
+                }
+            }
             for (i, (socket, x11)) in retired.iter().enumerate() {
-                if targets(pid, socket, x11.as_deref()) {
-                    matched_retired[i] = true;
-                    hit = true;
+                match targets_checked(pid, socket, x11.as_deref()) {
+                    Some(true) => {
+                        matched_retired[i] = true;
+                        hit = true;
+                    }
+                    Some(false) => {}
+                    None => unreadable = true,
                 }
             }
             hit
@@ -102,23 +158,26 @@ pub fn launched() -> Vec<(String, Vec<u32>)> {
         })
         .filter(|(group, _)| groups.iter().any(|(g, _)| g == group))
         .collect();
-    // 頼るプロセスが居なくなった旧表示先は回収する（件数では数えない）。
-    let unmatched: Vec<_> = retired
-        .iter()
-        .zip(&matched_retired)
-        .filter(|(_, matched)| !**matched)
-        .map(|(entry, _)| entry.clone())
-        .collect();
-    if !unmatched.is_empty() {
-        RETIRED.lock().unwrap().retain(|e| !unmatched.contains(e));
+    // 走査できなかったときは除去の根拠にしない（記録を消すと、後の走査で取り戻せなくなる）。
+    if scan_ok && !unreadable {
+        // 頼るプロセスが居なくなった旧表示先は回収する（件数では数えない）。
+        let unmatched: Vec<_> = retired
+            .iter()
+            .zip(&matched_retired)
+            .filter(|(_, matched)| !**matched)
+            .map(|(entry, _)| entry.clone())
+            .collect();
+        if !unmatched.is_empty() {
+            RETIRED.lock().unwrap().retain(|e| !unmatched.contains(e));
+        }
+        // 表示先の子も親プロセスも居なくなった記録は取り除く（起動のたびに積み上げない）。
+        // 今回の走査に含まれなかった記録（走査の途中で追加されたもの）は残す。
+        LAUNCHED.lock().unwrap().retain(|&(group, _)| {
+            !groups.iter().any(|(g, _)| *g == group)
+                || members.iter().any(|(g, _)| *g == group)
+                || std::path::Path::new(&format!("/proc/{group}")).exists()
+        });
     }
-    // 表示先の子も親プロセスも居なくなった記録は取り除く（起動のたびに積み上げない）。
-    // 今回の走査に含まれなかった記録（走査の途中で追加されたもの）は残す。
-    LAUNCHED.lock().unwrap().retain(|&(group, _)| {
-        !groups.iter().any(|(g, _)| *g == group)
-            || members.iter().any(|(g, _)| *g == group)
-            || std::path::Path::new(&format!("/proc/{group}")).exists()
-    });
     groups
         .into_iter()
         .filter_map(|(group, label)| {
@@ -196,23 +255,27 @@ const SATELLITE_WAIT: Duration = Duration::from_secs(2);
 fn stop_satellite() {
     let current = SATELLITE.load(Ordering::Relaxed);
     let retired = std::mem::take(&mut *RETIRED_SATELLITES.lock().unwrap());
-    if current == 0 && retired.is_empty() {
+    // 現在の satellite は、稼働中（終了が確認されていない）ときだけ対象にする。
+    // 置き換え済みは、同じグループに satellite が残っているときだけ対象にする（番号の再利用先を止めない）。
+    let mut groups: Vec<u32> = retired
+        .into_iter()
+        .filter(|&pid| satellite_group_alive(pid))
+        .collect();
+    if current > 1 && xwayland::XWAYLAND_RUNNING.load(Ordering::Acquire) {
+        groups.push(current);
+    }
+    if groups.is_empty() {
         return;
     }
     xwayland::STOPPING.store(true, Ordering::Release);
-    let mut groups: Vec<u32> = retired;
-    if current > 1 {
-        groups.push(current);
-    }
     // すでに終了していれば失敗するだけである。
     for group in groups.iter().filter_map(|&pid| process(pid)) {
         let _ = kill_process_group(group, Signal::TERM);
     }
     let all_gone = |groups: &[u32]| {
-        !xwayland::XWAYLAND_RUNNING.load(Ordering::Acquire)
-            && groups
-                .iter()
-                .all(|pid| !std::path::Path::new(&format!("/proc/{pid}")).exists())
+        groups
+            .iter()
+            .all(|pid| !std::path::Path::new(&format!("/proc/{pid}")).exists())
     };
     if !wait_until(SATELLITE_WAIT, || all_gone(&groups)) {
         logger::warn!("xwayland-satellite is still running");
