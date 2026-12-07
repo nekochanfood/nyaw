@@ -1043,7 +1043,7 @@ bold_text = true
         let set = unsafe {
             libc::setxattr(
                 c_path.as_ptr().cast(),
-                b"user.nyaw_test\0".as_ptr().cast(),
+                c"user.nyaw_test".as_ptr(),
                 b"keep".as_ptr().cast(),
                 4,
                 0,
@@ -1076,7 +1076,7 @@ bold_text = true
         let got = unsafe {
             libc::getxattr(
                 c_path.as_ptr().cast(),
-                b"user.nyaw_test\0".as_ptr().cast(),
+                c"user.nyaw_test".as_ptr(),
                 value.as_mut_ptr().cast(),
                 value.len(),
             )
