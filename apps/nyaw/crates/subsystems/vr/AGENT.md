@@ -86,7 +86,7 @@ OpenVR 環境における操作は、SteamVR Input システム（`openvr/action
 - **背景の合成方式**: 主アプリのセッションでは、`xrEndFrame` の合成方式をランタイムが返す一覧から `ALPHA_BLEND`、`ADDITIVE`、`OPAQUE` の順に選ぶ（`pick_blend`）。オーバーレイのセッションの背景は主アプリが決めるため、主アプリがないと黒になる。
 - **フェードの色の拡大率**: 描画は事前乗算アルファである。不透明度（`set_overlay_alpha`）で薄めるときは、RGB も alpha と同じ割合で減らす（`layer_scale`）。alpha だけを減らすと、半透明の間は RGB が alpha より明るくなり、パネルを閉じるフェードの途中で表示が乱れる（WiVRn で確認した）。
 - **実行中のゲームの候補**（`VrBackend::scene_apps`。OpenXR のみ。実装は `openxr_scene` と `monado`）: OpenXR にはランタイムが主アプリのプロセスを知らせる API が無いので、次の 2 つから推定する。呼び出し側は、候補をウィンドウを持つものなどに絞って使う。
-  - **ランタイムのライブラリを読み込んでいるプロセス**（`openxr_scene`。どのランタイムにも共通。Linux のみ）: `/proc/<pid>/maps` に使用中のランタイムのライブラリ（`libopenxr_wivrn.so` など）があるプロセスから、自分を除く。主アプリのほか、ほかのオーバーレイも含む。2 秒ごとに背景のスレッドが探し直す。
+  - **ランタイムのライブラリを読み込んでいるプロセス**（`openxr_scene`。どのランタイムにも共通。Linux のみ）: `/proc/<pid>/maps` に使用中のランタイムのライブラリ（`libopenxr_wivrn.so` など）があるプロセスから、自分を除く。主アプリのほか、ほかのオーバーレイも含む。2 秒ごとに背景のスレッドが探し直す。転送の確定では、背景スレッドに追加の照会を頼み（`check_forwarding_apps`）、新しい結果で同じ候補か確かめる。
   - **主アプリの有無と名前**（ランタイム固有。`openxr_scene::PrimaryProbe`）: 主アプリが無ければ候補は空になる。名前が分かり、プロセス名（`/proc/<pid>/comm`）がちょうど 1 つに一致すれば、そのプロセスだけにする。Monado 系（Monado 本体と WiVRn）は、`monado` クレートが libmonado（WiVRn は `libmonado_wivrn.so`）から調べる。libmonado のクライアントの識別子はプロセス ID ではないので、分かるのは名前までである。判別の手段を持たないランタイムは、この絞り込みを行わない。
   - **ランタイム固有の処理は `openxr_scene` に入れず、ランタイムごとのクレートに分ける**。新しい派閥に対応するときは、`PrimaryProbe` を実装して `openxr_scene::Opener` を作り、`openxr.rs` の `Clients::watch` の引数へ足す。
 - **libmonado の機能**（OpenXR、Monado 系のみ。実装は `monado` クレート、配線は `openxr.rs`）: OpenXR の標準 API に無いものを libmonado から取る。

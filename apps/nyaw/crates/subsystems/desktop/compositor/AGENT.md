@@ -82,7 +82,7 @@ Linux で起動するアプリは、nyaw の中で動く Wayland コンポジタ
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-- **選択した文字（primary selection）**: アプリが選択した文字を `primary_selection(window)` で読める。選択したクライアントがそのウィンドウのクライアントでなければ返さない。
+- **選択した文字（primary selection）**: アプリが選択した文字を `primary_selection(window)` で読める。選択したクライアントがそのウィンドウのクライアントでなければ返さない。選択した実際のウィンドウを覚えておき、読むときは現在のルートで比べる（親が閉じて子のルートが変わっても、子の選択を読める）。
 - **ドラッグ＆ドロップ**: 押したまま別のウィンドウへポインタを送れば（`Capture::motion` の `window`）、Wayland のドラッグ＆ドロップがウィンドウをまたいで行われる。アプリがドラッグ中に出すアイコンのサーフェスは、配信の映像に入らないので、`drag_icon` で画像を返す。
 
 <!-- coderabbit-ai-generated:v1 -->
