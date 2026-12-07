@@ -507,6 +507,10 @@ mod tests {
         control.confirm(false, BlockOutcome::Retry);
         control.request_stop();
         // 停止中でも再試行期限までは待機し、期限後に解除を配送する。
+        // 最初の待機が即座に戻っていないことをここで確かめる（ループで繰り返すと、
+        // 即時復帰する回帰でも期限後に配送されてしまうため検出できない）。
+        control.wait(Duration::from_secs(5));
+        assert!(start.elapsed() >= Duration::from_millis(100));
         loop {
             if let Some(blocked) = control.tick(false) {
                 assert!(!blocked);
