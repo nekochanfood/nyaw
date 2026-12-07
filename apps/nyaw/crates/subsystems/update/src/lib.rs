@@ -6,8 +6,9 @@ use std::fmt::Display;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -22,6 +23,8 @@ pub use package::{Package, UpdateInfo};
 /// リリース一覧のサイズと、インストーラーのサイズ上限。
 const MAX_LIST: u64 = 4 << 20;
 const MAX_INSTALLER: u64 = 512 << 20;
+/// ページ送りが終わらない場合も、無制限にリクエストしない。
+const MAX_PAGES: usize = 100;
 /// 一覧・インストーラーの取得タイムアウト。
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -170,16 +173,94 @@ fn repository_releases(url: &str) -> String {
 }
 
 fn github_releases(repository: &str) -> String {
-    format!("https://api.github.com/repos/{repository}/releases?per_page=30")
+    format!("https://api.github.com/repos/{repository}/releases?per_page=100")
 }
 
-/// `feed` のリリースを取得する（どれを推奨するかは呼び出し側が決める）。ネットワークアクセスを伴うため別スレッドで呼び出す。
+/// `feed` のすべてのページを取得する（どれを推奨するかは呼び出し側が決める）。別スレッドで呼び出す。
 pub fn check(feed: &Feed) -> Result<Vec<Release>, String> {
-    let mut response = agent(LIST_TIMEOUT)
-        .get(&feed.url)
+    static GITHUB_RESET: Mutex<Option<SystemTime>> = Mutex::new(None);
+    if feed.url.starts_with("https://api.github.com/") {
+        check_pages(feed, &GITHUB_RESET)
+    } else {
+        check_pages(feed, &Mutex::new(None))
+    }
+}
+
+/// 一覧の取得中に内容が変わった場合のエラー。途中で変わった一覧は完全とは限らないため返さない。
+const CHANGED: &str = "the release list changed while it was being fetched";
+
+fn page_url(base: Option<&str>, url: &str, size: usize, page: usize) -> String {
+    let mut url = base.map_or_else(|| url.to_owned(), |url| format!("{url}?per_page={size}"));
+    if page != 1 {
+        let separator = if url.contains('?') { '&' } else { '?' };
+        url.push_str(&format!("{separator}page={page}"));
+    }
+    url
+}
+
+/// 1 ページを取得する（次ページの有無と、最大表示分より 1 バイト多いところまで読んだ本文）。
+/// クールダウン中と全体の期限を超過した場合は取得せずにエラーを返す。失敗応答でも、使える
+/// リセット時刻があればクールダウンを記録する。
+fn fetch_page(
+    cooldown: &Mutex<Option<SystemTime>>,
+    deadline: Instant,
+    url: &str,
+) -> Result<(bool, Vec<u8>), String> {
+    if let Some(wait) = cooldown
+        .lock()
+        .unwrap()
+        .and_then(|t| t.duration_since(SystemTime::now()).ok())
+    {
+        return Err(format!(
+            "GitHub rate limit: retry in {} seconds",
+            wait.as_secs() + 1
+        ));
+    }
+    let timeout = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|d| !d.is_zero())
+        .ok_or("release list request timed out")?;
+    let mut response = agent(timeout)
+        .get(url)
+        .config()
+        .http_status_as_error(false)
+        .build()
         .header("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| format!("cannot reach {}: {e}", feed.url))?;
+        .map_err(|e| format!("cannot reach {url}: {e}"))?;
+    let headers = response.headers();
+    let number = |name: &str| headers.get(name)?.to_str().ok()?.parse::<u64>().ok();
+    let status = response.status().as_u16();
+    let exhausted = number("x-ratelimit-remaining") == Some(0);
+    if exhausted || matches!(status, 403 | 429) {
+        let reset = exhausted
+            .then(|| number("x-ratelimit-reset"))
+            .flatten()
+            .and_then(|epoch| UNIX_EPOCH.checked_add(Duration::from_secs(epoch)));
+        let retry = number("retry-after")
+            .and_then(|secs| SystemTime::now().checked_add(Duration::from_secs(secs)));
+        if let Some(until) = reset.max(retry) {
+            let mut current = cooldown.lock().unwrap();
+            *current = Some(current.map_or(until, |old| old.max(until)));
+        }
+    }
+    if !response.status().is_success() {
+        return Err(format!("cannot fetch release list: HTTP {status}"));
+    }
+    // Link の URL は使わず、同じ取得元にページ番号だけを加える。
+    let next = response.headers().get_all("link").iter().any(|header| {
+        header.to_str().is_ok_and(|value| {
+            value.split(',').any(|link| {
+                link.split(';').skip(1).any(|param| {
+                    param.trim().strip_prefix("rel=").is_some_and(|rel| {
+                        rel.trim_matches('"')
+                            .split_whitespace()
+                            .any(|r| r == "next")
+                    })
+                })
+            })
+        })
+    });
     let mut body = Vec::new();
     response
         .body_mut()
@@ -187,10 +268,85 @@ pub fn check(feed: &Feed) -> Result<Vec<Release>, String> {
         .take(MAX_LIST + 1)
         .read_to_end(&mut body)
         .map_err(err)?;
-    if body.len() as u64 > MAX_LIST {
-        return Err(format!("the release list is larger than {MAX_LIST} bytes"));
+    Ok((next, body))
+}
+
+fn check_pages(feed: &Feed, cooldown: &Mutex<Option<SystemTime>>) -> Result<Vec<Release>, String> {
+    let deadline = Instant::now() + LIST_TIMEOUT;
+    let mut releases = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let base = feed.url.strip_suffix("?per_page=100");
+    let (mut page, mut size) = (1, 100);
+    // 最初に取得できたページの大きさと、そのリリースのページ URL の並び。最後にもう一度先頭を取得して比べる。
+    let mut first: Option<(usize, Vec<String>)> = None;
+    let mut pages = 0usize;
+    let mut attempts = 0usize;
+    for _ in 0..MAX_PAGES {
+        attempts += 1;
+        let url = page_url(base, &feed.url, size, page);
+        let (next, body) = fetch_page(cooldown, deadline, &url)?;
+        if body.len() as u64 > MAX_LIST {
+            if base.is_some() && size > 1 {
+                // 読み込み済みの件数を保ち、同じ開始位置から小さいページでやり直す。
+                let smaller = match size {
+                    100 => 25,
+                    25 => 5,
+                    _ => 1,
+                };
+                page = (page - 1) * (size / smaller) + 1;
+                size = smaller;
+                continue;
+            }
+            return Err(format!(
+                "the release list page is larger than {MAX_LIST} bytes"
+            ));
+        }
+        let parsed = parse_releases(&body, feed.package)?;
+        let ids: Vec<String> = parsed.iter().map(|r| r.page.clone()).collect();
+        // ページの途中で一覧が変わると、境界で同じリリースが二度現れることがある。
+        if ids.iter().any(|id| !seen.insert(id.clone())) {
+            return Err(CHANGED.into());
+        }
+        if first.is_none() {
+            first = Some((size, ids));
+        }
+        pages += 1;
+        releases.extend(parsed);
+        if Instant::now() >= deadline {
+            return Err("release list request timed out".into());
+        }
+        if !next {
+            // 途中で先頭のリリースが削除・追加されると、境界を越えたリリースが欠けることがある。
+            // 複数ページを読んだ場合は先頭をもう一度取得し、変わっていれば結果を返さない。
+            // 取得中にクォータを使い切った場合は検証もできないため、検証せずに返す。
+            let cooled = cooldown
+                .lock()
+                .unwrap()
+                .and_then(|t| t.duration_since(SystemTime::now()).ok())
+                .is_some();
+            if pages > 1
+                && attempts < MAX_PAGES
+                && !cooled
+                && let Some((first_size, first_ids)) = &first
+            {
+                let url = page_url(base, &feed.url, *first_size, 1);
+                let (_, verified) = fetch_page(cooldown, deadline, &url)?;
+                if verified.len() as u64 > MAX_LIST {
+                    return Err(CHANGED.into());
+                }
+                let verified_ids: Vec<String> = parse_releases(&verified, feed.package)?
+                    .iter()
+                    .map(|r| r.page.clone())
+                    .collect();
+                if verified_ids != *first_ids {
+                    return Err(CHANGED.into());
+                }
+            }
+            return Ok(releases);
+        }
+        page += 1;
     }
-    parse_releases(&body, feed.package)
+    Err(format!("the release list exceeds {MAX_PAGES} pages"))
 }
 
 /// `release` のインストーラーを `dir` にダウンロードし、サイズと SHA-256 を検証する。ダウンロード済みバイト数を `progress` に書き込む。
@@ -260,6 +416,22 @@ pub fn installer_args(pid: u32, relaunch: impl IntoIterator<Item = String>) -> V
     args
 }
 
+/// Windows のインストーラーがログを書く先（ダウンロードしたインストーラーと同じディレクトリ）。
+fn installer_log(path: &Path) -> PathBuf {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.join("installer.log"),
+        _ => PathBuf::from("installer.log"),
+    }
+}
+
+/// Windows のインストーラーに渡す引数。終了確認で更新を中止した場合の理由が実際の更新でも
+/// ログに残るよう、`/LOG` でインストーラーの隣を指定する（`installer/nyaw.iss`）。
+fn setup_args(path: &Path, pid: u32, relaunch: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut args = installer_args(pid, relaunch);
+    args.push(format!("/LOG={}", installer_log(path).display()));
+    args
+}
+
 /// ダウンロード済みの `installer`（`path`）を適用し、現在と同じ引数で再起動させる。呼び出し側は、成功後にアプリを終了する。
 /// Linux のパッケージは認証とインストールの完了まで戻らないため、別スレッドで呼び出す。
 pub fn run_installer(path: &Path, installer: &Installer) -> Result<(), String> {
@@ -277,7 +449,7 @@ pub fn start_installer(
         .ok_or_else(|| format!("unknown package: {}", installer.name))?;
     if package == Package::WindowsSetup {
         return std::process::Command::new(path)
-            .args(installer_args(std::process::id(), relaunch))
+            .args(setup_args(path, std::process::id(), relaunch))
             .spawn()
             .map(drop)
             .map_err(|e| format!("cannot start {}: {e}", path.display()));
@@ -302,6 +474,41 @@ fn agent(timeout: Duration) -> ureq::Agent {
 
 fn err(e: impl Display) -> String {
     e.to_string()
+}
+
+/// インストーラーを起動する直前に記録する、完了していない更新の対象ビルドを書いたファイルの名前。
+/// インストーラーが終了確認で中止してもアプリは終了するため、次回起動時にこの記録から
+/// 「更新が完了しなかった」ことを区別する。対象ビルド以上で起動した場合は成功として消す。
+pub const UPDATE_ATTEMPT: &str = "update-attempt";
+
+/// [`UPDATE_ATTEMPT`] のパス。
+pub fn attempt_path(dir: &Path) -> PathBuf {
+    dir.join(UPDATE_ATTEMPT)
+}
+
+/// 完了していない更新の記録を書く。呼び出し側は起動の直前に呼ぶ。
+pub fn record_attempt(dir: &Path, build: u32) -> Result<(), String> {
+    fs::create_dir_all(dir)
+        .and_then(|()| fs::write(attempt_path(dir), format!("{build}\n")))
+        .map_err(err)
+}
+
+/// 完了していない更新の記録を消す。
+pub fn remove_attempt(dir: &Path) {
+    let _ = fs::remove_file(attempt_path(dir));
+}
+
+/// 完了しておらず、`current` より新しい対象ビルドの記録があればそれを返す。
+/// 記録まで達した起動では消し、壊れた記録も消す。
+pub fn pending_attempt(dir: &Path, current: u32) -> Option<u32> {
+    let text = fs::read_to_string(attempt_path(dir)).ok()?;
+    match text.trim().parse::<u32>() {
+        Ok(build) if build > current => Some(build),
+        _ => {
+            remove_attempt(dir);
+            None
+        }
+    }
 }
 
 /// インストーラーの既定のダウンロード先。Linux の一時ディレクトリは利用者間で共有されるため、利用者のデータの下にする。

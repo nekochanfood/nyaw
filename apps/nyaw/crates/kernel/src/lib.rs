@@ -300,6 +300,7 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     pointer_mode: PointerMode,
     /// テーマの変更を書き戻す設定ファイル。`boot` のみが設定する（テスト用のカーネルは実ファイルに触れない）。
     config_path: Option<std::path::PathBuf>,
+    config_writer: Option<config::Writer>,
     /// 進めたフレームの数（[`Self::panel_frame_due`]）。
     frame: u64,
     /// パネルごとの LOD（[`Self::panel_lod`]）。tick ごとに前の値から決める。
@@ -436,6 +437,16 @@ impl Kernel {
         logger::info!("runtime selected", runtime = ?vr.runtime());
         let mut kernel = Self::with_backend(vr, config);
         kernel.config_path = config::path();
+        if let Some(path) = &kernel.config_path {
+            kernel.config_writer = Some(config::Writer::start(path.clone()).unwrap_or_else(|e| {
+                logger::warn!(
+                    "config writer unavailable; saving queued changes on exit",
+                    path = path.display(),
+                    error = e
+                );
+                config::Writer::on_exit(path.clone())
+            }));
+        }
         kernel.audio = audio::Engine::open();
         kernel.media = Some(subsystems::media::Media::start());
         kernel.set_notifications(subsystems::notifications::Notifications::start());
@@ -489,6 +500,7 @@ impl<B: VrBackend> Kernel<B> {
         Self {
             pointer_mode,
             config_path: None,
+            config_writer: None,
             config,
             subsystems,
             overlay,
@@ -589,6 +601,11 @@ impl<B: VrBackend> Kernel<B> {
         self.config_path.as_deref()
     }
 
+    /// 設定変更を順に保存するワーカー（テスト用のカーネルは None）。
+    pub fn config_writer(&self) -> Option<&config::Writer> {
+        self.config_writer.as_ref()
+    }
+
     /// 全パネルの動きを止める（アプリの設定 `design.reduce_motion` による。カーネルの設定ファイルには書かない）。
     pub fn set_reduced_motion(&mut self, on: bool) {
         self.overlay
@@ -670,16 +687,8 @@ impl<B: VrBackend> Kernel<B> {
                 ("kernel", "lod_quality", config::value(q))
             }
         };
-        if let Some(path) = &self.config_path
-            && let Err(e) = config::save_at(path, table, key, value)
-        {
-            logger::warn!(
-                "failed to save to config file",
-                table = table,
-                key = key,
-                path = path.display(),
-                error = e
-            );
+        if let Some(writer) = &self.config_writer {
+            writer.save(table, key, value);
         }
     }
 
@@ -1679,7 +1688,9 @@ mod tests {
         let (mut k, _) = kernel();
         assert_eq!(k.config_path(), None);
         k.config_path = Some(path.clone());
+        k.config_writer = Some(config::Writer::start(path.clone()).unwrap());
         k.set(Setting::LodQuality(LodQuality::High));
+        drop(k);
         let saved = config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(saved.kernel.lod_quality, LodQuality::High);
