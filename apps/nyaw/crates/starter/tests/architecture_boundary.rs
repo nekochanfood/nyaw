@@ -6,10 +6,10 @@ use std::{collections::BTreeSet, process::Command};
 
 fn layer(name: &str) -> Option<u8> {
     Some(match name {
-        "animation" | "languages" | "logger" | "lottie" | "metrics" | "pixels" => 0,
+        "animation" | "appinfo" | "languages" | "logger" | "lottie" | "metrics" | "pixels" => 0,
         "subsystems" | "os" | "vr" | "openxr_scene" | "monado" | "input" | "rendering"
         | "audio" | "keyboard" | "desktop" | "compositor" | "media" | "notifications"
-        | "update" => 1,
+        | "update" | "apps" => 1,
         "overlay" => 2,
         "kernel" => 3,
         "panels" | "ui" | "requests" | "design" | "profiler" | "i18n" | "guide" | "identity"
@@ -51,12 +51,14 @@ fn allowed(from: &str, to: &str) -> bool {
                     | "media"
                     | "notifications"
                     | "update"
+                    | "apps"
             ) | ("vr", "os" | "openxr_scene" | "monado")
                 | ("monado", "openxr_scene")
                 | ("input" | "rendering", "vr")
-                | ("desktop", "os" | "keyboard" | "compositor")
+                | ("apps", "os")
+                | ("desktop", "os" | "keyboard" | "compositor" | "apps")
                 | ("compositor" | "keyboard" | "update", "os")
-                | ("media" | "notifications", "desktop" | "os")
+                | ("media" | "notifications", "desktop" | "os" | "apps")
         ),
         4 => true,
         5 => matches!(
