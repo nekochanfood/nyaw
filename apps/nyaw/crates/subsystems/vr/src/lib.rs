@@ -551,6 +551,10 @@ pub trait VrBackend {
     fn forwarding_apps(&mut self) -> Option<Vec<u32>> {
         None
     }
+    /// 送信直前の候補照会。追加の照会が不要なランタイムは `None` を返す。
+    fn check_forwarding_apps(&mut self) -> Option<std::sync::mpsc::Receiver<Option<Vec<u32>>>> {
+        None
+    }
     /// Monado 系の操作（デバイス一覧、リセンター、主アプリの切り替えなど）の入口。
     /// 対応するランタイムだけが返し、ほかは `None`。操作自体は [`MonadoControl`] に分ける。
     fn monado(&mut self) -> Option<&mut dyn MonadoControl> {
@@ -682,6 +686,9 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     }
     fn forwarding_apps(&mut self) -> Option<Vec<u32>> {
         (**self).forwarding_apps()
+    }
+    fn check_forwarding_apps(&mut self) -> Option<std::sync::mpsc::Receiver<Option<Vec<u32>>>> {
+        (**self).check_forwarding_apps()
     }
     fn monado(&mut self) -> Option<&mut dyn MonadoControl> {
         (**self).monado()

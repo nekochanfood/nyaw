@@ -871,13 +871,13 @@ impl Capture {
 
     /// 押したままのマウスを `at` へ運んで離す。ドロップ先がドラッグの通知を受けてから離す。
     /// 移動できなかったり、行き先が隠れたりしたらドラッグを取り消す。
-    fn release_at(&mut self, touch: Touch, at: POINT, target: Option<HWND>) -> Result<(), Error> {
+    fn release_at(&mut self, touch: Touch, at: POINT, target: HWND) -> Result<(), Error> {
         self.away = true;
         let offset = POINT {
             x: at.x + 1,
             y: at.y,
         };
-        let offset = if target.is_some_and(|window| window_at(offset) != window) {
+        let offset = if window_at(offset) != target {
             at
         } else {
             offset
@@ -893,12 +893,10 @@ impl Capture {
             }
             std::thread::sleep(DRAG_OVER_WAIT);
         }
-        let point = if target.is_some() { at } else { offset };
-        let up = if result.is_err() || target.is_some_and(|window| window_at(point) != window) {
+        let up = if result.is_err() || window_at(at) != target {
             self.mouse.cancel_drag(touch.id)
         } else {
-            self.mouse
-                .send(touch.id, TouchPhase::Up, point, Button::Left)
+            self.mouse.send(touch.id, TouchPhase::Up, at, Button::Left)
         };
         result.and(up)
     }
@@ -1099,7 +1097,7 @@ impl Session for Capture {
             else {
                 return self.mouse.cancel_drag(touch.id);
             };
-            self.release_at(touch, catcher.point, None)?;
+            self.release_at(touch, catcher.point, catcher.window)?;
             let files = catcher.files();
             if files.is_empty() {
                 logger::warn!("the dragged item has no file to hand over", pid = pid);
@@ -1123,7 +1121,7 @@ impl Session for Capture {
                 unsafe { GetWindowRect(window, &mut rect) }.ok()?;
                 Some(normalized_point(rect, 0.5, 0.5))
             }) {
-                return self.release_at(touch, point, Some(window));
+                return self.release_at(touch, point, window);
             }
         }
         logger::warn!("cannot drop onto the game window", pid = pid);
@@ -1206,6 +1204,7 @@ fn main_windows(candidates: &[u32]) -> Option<std::collections::HashMap<u32, (i6
             GetWindowThreadProcessId(window, Some(&mut pid));
             if search.candidates.contains(&pid)
                 && IsWindowVisible(window).as_bool()
+                && !cloaked(window)
                 && !GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.is_invalid())
             {
                 let mut rect = RECT::default();
@@ -1354,16 +1353,21 @@ impl MouseDevice {
         let up = key(KEYEVENTF_KEYUP);
         // SAFETY: 有効な INPUT 配列と構造体の大きさを渡す。
         let sent = unsafe { SendInput(&[key(KEYBD_EVENT_FLAGS(0)), up], size) };
-        if sent == 0 {
-            return Err(Error(
-                "desktop drag cancellation was rejected by Windows".into(),
-            ));
-        }
-        if sent == 1 {
+        let escaped = match sent {
+            2 => true,
             // SAFETY: 挿入された Esc の押下に対応する解放を再送する。
-            let _ = unsafe { SendInput(&[up], size) };
+            1 => unsafe { SendInput(&[up], size) == 1 },
+            _ => false,
+        };
+        let release = self.send(id, TouchPhase::Cancel, POINT::default(), Button::Left);
+        if !escaped {
+            let mut message = "desktop drag cancellation was rejected by Windows".to_owned();
+            if let Err(error) = release {
+                message.push_str(&format!("; cannot release the mouse button: {error}"));
+            }
+            return Err(Error(message));
         }
-        self.send(id, TouchPhase::Cancel, POINT::default(), Button::Left)
+        release
     }
 
     fn scroll(&mut self, point: POINT, dx: f32, dy: f32) -> Result<(), Error> {
@@ -1395,7 +1399,18 @@ impl MouseDevice {
 impl Drop for MouseDevice {
     fn drop(&mut self) {
         if let Some(button) = self.button {
-            let _ = Self::button(Self::flags(button).1);
+            let up = Self::flags(button).1;
+            for attempt in 0..3 {
+                match Self::button(up) {
+                    Ok(()) => break,
+                    Err(error) => {
+                        logger::warn!("cannot release the desktop mouse button", error = error)
+                    }
+                }
+                if attempt < 2 {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
         }
     }
 }

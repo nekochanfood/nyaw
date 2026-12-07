@@ -38,7 +38,7 @@ use ::windows::{
 use std::{
     ffi::OsString,
     os::windows::ffi::{OsStrExt, OsStringExt},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -72,6 +72,7 @@ pub(super) fn accepts_files(window: HWND) -> bool {
 pub(super) struct Catcher {
     /// ここで離すと受け取る。
     pub(super) point: POINT,
+    pub(super) window: HWND,
     files: Receiver<Vec<PathBuf>>,
     entered: Arc<AtomicBool>,
     thread_id: u32,
@@ -122,6 +123,7 @@ impl Catcher {
         };
         let catcher = Self {
             point,
+            window: HWND(window as _),
             files,
             entered,
             thread_id,
@@ -129,7 +131,7 @@ impl Catcher {
         };
         let deadline = Instant::now() + Duration::from_secs(1);
         // SAFETY: 点の下のウィンドウを調べるだけ。
-        while unsafe { WindowFromPoint(catcher.point) }.0 as usize != window {
+        while unsafe { WindowFromPoint(catcher.point) } != catcher.window {
             if Instant::now() >= deadline {
                 return None;
             }
@@ -340,6 +342,16 @@ fn registered(name: PCWSTR) -> u16 {
 /// 仮想ファイル 1 件の大きさの上限。超えるものは渡さない（メモリとディスクを圧迫しない）。
 const MAX_FILE: usize = 512 << 20;
 
+/// 最後の名前を取り直しても、ドライブ指定などを含まない単一のファイル名か確かめる。
+fn virtual_file_name(name: &Path) -> Option<OsString> {
+    let file = name.file_name()?;
+    let mut components = Path::new(file).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Some(file.to_os_string()),
+        _ => None,
+    }
+}
+
 /// `used` に無い名前を予約して返す。同じ名前が重なったら番号を付け、番号付きの名前も重なることがあるため、
 /// 未使用の名前が確保できるまで番号を変える。Windows のファイル名は大文字小文字を区別しない。
 fn reserved_name(
@@ -436,7 +448,7 @@ fn files_of(data: &IDataObject) -> Vec<PathBuf> {
             let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
             // 名前は取得元（Web ページなど）が決めるので、フォルダの指定を落とす。
             let name = OsString::from_wide(&name[..len]);
-            let file_name = Path::new(&name).file_name()?.to_os_string();
+            let file_name = virtual_file_name(Path::new(&name))?;
             let file_name = reserved_name(&mut used, file_name, i)?;
             let path = folder.join(&file_name);
             let size = (descriptor.dwFlags & FD_FILESIZE.0 as u32 != 0).then(|| {
@@ -655,6 +667,14 @@ mod tests {
             .join("nyaw-drop-v2");
         assert!(file.starts_with(root));
         assert_eq!(std::fs::read(file).unwrap(), b"png");
+    }
+
+    #[test]
+    fn virtual_file_names_cannot_join_outside_the_drop_folder() {
+        let folder = Path::new(r"C:\nyaw-drop-v2\drop");
+        let name = virtual_file_name(Path::new(r"D:\images\picture.png")).unwrap();
+        assert_eq!(folder.join(name).parent(), Some(folder));
+        assert!(virtual_file_name(Path::new(r"images\D:picture.png")).is_none());
     }
 
     /// 同じ名前や番号付きの名前が重なっても、別名を予約する。大文字小文字の違いや末尾のピリオドも同じ名前として扱う。

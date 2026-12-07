@@ -63,7 +63,7 @@ pub(crate) struct Forward {
     crossed: bool,
     /// 離した時刻と送り先。照会中は送り先がまだ無い。
     released: Option<(Instant, Option<u32>)>,
-    windows: Option<desktop::WindowQuery>,
+    lookup: GameQuery,
     state: State,
 }
 
@@ -174,22 +174,60 @@ impl PickedGame {
     }
 }
 
-/// 転送を確定するときは、押下時のキャッシュを使わず、候補全体を一度に調べる。
-fn picked_game(
-    vr: &mut dyn VrBackend,
-    query: Option<&mut Option<desktop::WindowQuery>>,
-) -> PickedGame {
+#[derive(Default)]
+struct GameQuery {
+    windows: Option<desktop::WindowQuery>,
+    primary: Option<PrimaryCheck>,
+}
+
+struct PrimaryCheck {
+    pid: u32,
+    candidates: Vec<u32>,
+    result: Receiver<Option<Vec<u32>>>,
+}
+
+impl PrimaryCheck {
+    fn poll(&self, current: Option<&[u32]>) -> PickedGame {
+        match self.result.try_recv() {
+            Ok(Some(fresh)) if fresh == self.candidates && current == Some(&self.candidates) => {
+                PickedGame::One(self.pid)
+            }
+            Err(TryRecvError::Empty) => PickedGame::Pending,
+            _ => PickedGame::None,
+        }
+    }
+}
+
+/// 転送を確定するときは、候補全体のウィンドウを調べ、送信の直前に主アプリを再確認する。
+fn picked_game(vr: &mut dyn VrBackend, query: Option<&mut GameQuery>) -> PickedGame {
     if let Some(pid) = vr.scene_app() {
         return PickedGame::One(pid);
     }
     let candidates = vr.forwarding_apps();
-    pick_game(candidates.as_deref(), |candidates| match query {
-        Some(query) => desktop::WindowQuery::poll_for(query, candidates),
-        None => match candidates {
+    let Some(query) = query else {
+        return pick_game(candidates.as_deref(), |candidates| match candidates {
             [pid] => Some(Some(*pid)),
             many => pick_window(many, desktop::window_presence),
-        },
-    })
+        });
+    };
+    if let Some(primary) = &query.primary {
+        return primary.poll(candidates.as_deref());
+    }
+    let picked = pick_game(candidates.as_deref(), |candidates| {
+        desktop::WindowQuery::poll_for(&mut query.windows, candidates)
+    });
+    if let PickedGame::One(pid) = picked
+        && let Some(candidates) = candidates
+        && let Some(result) = vr.check_forwarding_apps()
+    {
+        query.primary = Some(PrimaryCheck {
+            pid,
+            candidates,
+            result,
+        });
+        return PickedGame::Pending;
+    }
+    picked
 }
 
 fn pick_game(
@@ -359,7 +397,7 @@ impl<B: VrBackend> Kernel<B> {
 
     fn poll_forward_with(
         &mut self,
-        mut pick: impl FnMut(&mut B, Option<&mut Option<desktop::WindowQuery>>) -> PickedGame,
+        mut pick: impl FnMut(&mut B, Option<&mut GameQuery>) -> PickedGame,
     ) {
         let vr = &mut self.subsystems.backend;
         for (&id, panel) in &mut self.desktop_panels {
@@ -400,11 +438,11 @@ impl<B: VrBackend> Kernel<B> {
                     Ok(selection) => selection,
                     Err(TryRecvError::Empty) if since.elapsed() < READ_WAIT => {
                         match f.released {
-                            Some((at, None)) => match pick(vr, Some(&mut f.windows)) {
+                            Some((at, None)) => match pick(vr, Some(&mut f.lookup)) {
                                 PickedGame::One(pid) => {
                                     f.released = Some((at, Some(pid)));
                                     // 選択が届いたら、新しい一覧で同じ送り先かを確認する。
-                                    f.windows = None;
+                                    f.lookup = GameQuery::default();
                                 }
                                 PickedGame::Pending => {}
                                 PickedGame::None => {
@@ -439,14 +477,36 @@ impl<B: VrBackend> Kernel<B> {
             let State::Read(carried) = &mut f.state else {
                 unreachable!();
             };
-            if let Some((_, game)) = f.released {
+            if let Some((at, game)) = f.released {
                 if carried.sends() {
-                    match pick(vr, Some(&mut f.windows)) {
-                        PickedGame::Pending => continue,
-                        PickedGame::One(pid) if game.is_none_or(|game| pid == game) => {
-                            send_to_game(pid, stream, contact, f.hand, f.origin / size, carried);
+                    // 選択の到着前に始めた照会は、離した時の送り先を記録するためだけに使う。
+                    let game = match game {
+                        Some(pid) => Some(pid),
+                        None => match pick(vr, Some(&mut f.lookup)) {
+                            PickedGame::Pending => continue,
+                            PickedGame::One(pid) => {
+                                f.released = Some((at, Some(pid)));
+                                f.lookup = GameQuery::default();
+                                Some(pid)
+                            }
+                            PickedGame::None => None,
+                        },
+                    };
+                    if let Some(game) = game {
+                        match pick(vr, Some(&mut f.lookup)) {
+                            PickedGame::Pending => continue,
+                            PickedGame::One(pid) if pid == game => {
+                                send_to_game(
+                                    pid,
+                                    stream,
+                                    contact,
+                                    f.hand,
+                                    f.origin / size,
+                                    carried,
+                                );
+                            }
+                            _ => {}
                         }
-                        _ => {}
                     }
                 }
                 if contact.take().is_some() {
@@ -526,7 +586,7 @@ impl<B: VrBackend> Kernel<B> {
 
 /// [`Kernel::route_forward`] の本体。`over` は指している別の配信の（パネル, 位置）と、そのストリーム。
 fn route(
-    mut pick: impl FnMut(Option<&mut Option<desktop::WindowQuery>>) -> PickedGame,
+    mut pick: impl FnMut(Option<&mut GameQuery>) -> PickedGame,
     panel: &mut DesktopPanel,
     event: &UiEvent,
     over: Option<((PanelId, Vec2), &Stream)>,
@@ -559,7 +619,7 @@ fn route(
             on_source: false,
             crossed: false,
             released: None,
-            windows: None,
+            lookup: GameQuery::default(),
             state: State::Reading {
                 selection: stream.selection((pos / size).into()),
                 since: Instant::now(),
@@ -617,7 +677,7 @@ fn route(
                     }
                 };
                 if can_forward {
-                    match pick(Some(&mut f.windows)) {
+                    match pick(Some(&mut f.lookup)) {
                         PickedGame::One(pid) => {
                             if let State::Read(carried) = &f.state {
                                 send_to_game(
@@ -631,7 +691,7 @@ fn route(
                                 panel.forward = None;
                             } else {
                                 f.released = Some((Instant::now(), Some(pid)));
-                                f.windows = None;
+                                f.lookup = GameQuery::default();
                             }
                             return true;
                         }
@@ -662,14 +722,36 @@ mod tests {
     use crate::desktop_panels::tests::setup;
 
     #[test]
+    fn primary_recheck_rejects_changed_or_unidentified_candidates() {
+        for (fresh, current, expected) in [
+            (Some(vec![42]), vec![42], PickedGame::One(42)),
+            (Some(vec![41]), vec![41], PickedGame::None),
+            (Some(vec![42, 43]), vec![42, 43], PickedGame::None),
+            (Some(vec![42]), vec![41], PickedGame::None),
+            (None, vec![42], PickedGame::None),
+        ] {
+            let (send, result) = std::sync::mpsc::channel();
+            let check = PrimaryCheck {
+                pid: 42,
+                candidates: vec![42],
+                result,
+            };
+            assert_eq!(check.poll(Some(&current)), PickedGame::Pending);
+            send.send(fresh).unwrap();
+            assert_eq!(check.poll(Some(&current)), expected);
+        }
+    }
+
+    #[test]
     fn a_deferred_release_uses_only_the_game_picked_at_release() {
-        for (at_release, current, expired) in [
-            (PickedGame::One(42), PickedGame::One(42), false),
-            (PickedGame::One(42), PickedGame::One(41), false),
-            (PickedGame::One(42), PickedGame::None, false),
-            (PickedGame::One(42), PickedGame::One(42), true),
-            (PickedGame::Pending, PickedGame::One(42), false),
-            (PickedGame::Pending, PickedGame::One(41), false),
+        for (at_release, current, expired, selection_first) in [
+            (PickedGame::One(42), PickedGame::One(42), false, false),
+            (PickedGame::One(42), PickedGame::One(41), false, false),
+            (PickedGame::One(42), PickedGame::None, false, false),
+            (PickedGame::One(42), PickedGame::One(42), true, false),
+            (PickedGame::Pending, PickedGame::One(42), false, false),
+            (PickedGame::Pending, PickedGame::One(41), false, false),
+            (PickedGame::Pending, PickedGame::One(41), false, true),
         ] {
             let (mut kernel, id, control) = setup();
             let size = kernel.face(id);
@@ -710,7 +792,7 @@ mod tests {
                 PointerEvent::Up { pos: outside }
             ));
             assert!(dispatch(panel, PickedGame::Pending, PointerEvent::Leave));
-            if at_release == PickedGame::Pending {
+            if at_release == PickedGame::Pending && !selection_first {
                 // The release-time lookup resolves before the selection arrives.
                 kernel.poll_forward_with(|_, _| PickedGame::One(42));
             }
@@ -722,7 +804,14 @@ mod tests {
                 }),
                 1
             );
-            kernel.poll_forward_with(|_, _| PickedGame::Pending);
+            let mut picks = if selection_first {
+                vec![PickedGame::One(42), PickedGame::Pending]
+            } else {
+                vec![PickedGame::Pending]
+            }
+            .into_iter();
+            kernel.poll_forward_with(|_, _| picks.next().unwrap());
+            assert!(picks.next().is_none());
             let panel = kernel.desktop_panels.get_mut(&id).unwrap();
             assert_eq!(panel.contacts[index(hand)], Some(origin));
             assert!(control.touches().is_empty());
