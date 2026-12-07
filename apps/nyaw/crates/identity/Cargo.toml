@@ -8,4 +8,4 @@ repository.workspace = true
 
 # nyaw の識別情報。ブートと、実際のランタイムを使うテストが指定する
 [dependencies]
-kernel.workspace = true
+appinfo.workspace = true

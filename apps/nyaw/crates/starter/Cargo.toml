@@ -7,6 +7,7 @@ publish = false
 
 # MIT OR Apache-2.0 のクレートだけで作る最小の VR アプリ。アプリを作るときの出発点と、ライセンスの境界の検査を兼ねる。
 [dependencies]
+appinfo.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 kernel = { workspace = true, features = ["novr", "openvr", "openxr"] }
 logger.workspace = true

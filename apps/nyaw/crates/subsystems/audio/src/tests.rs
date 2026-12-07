@@ -213,6 +213,23 @@ fn removing_speaker_stops_its_voices_only() {
     assert_eq!(e.playing(2), 0);
 }
 
+/// 描き出しを待たずに位置更新を大量送信しても積み上がらず、キューを吐いた後の再生は完了する。
+#[test]
+fn flooding_position_updates_does_not_stall_playback() {
+    let mut e = Engine::offline(RATE, false);
+    for _ in 0..10_000 {
+        e.set_listener(Vec3::ZERO, Quat::IDENTITY);
+        e.set_speaker(1, speaker(Vec3::NEG_Z));
+    }
+    energy(&mut e, BLOCK);
+    e.set_speaker(1, speaker(Vec3::NEG_Z));
+    let id = e.play(1, tone(0.1, 0.1, 1, 100), false);
+    let (l, _) = energy(&mut e, BLOCK * 2);
+    assert!(l > 0.0, "再生される");
+    e.poll();
+    assert!(!e.is_playing(id), "終了する");
+}
+
 #[test]
 fn resamples_to_the_output_rate() {
     // 24kHz の 240 フレーム = 10ms は、48kHz の出力で 480 フレーム鳴る。
@@ -249,6 +266,127 @@ fn sound_is_decoded_off_thread_and_failures_finish() {
         std::thread::yield_now();
     }
     assert!(!e.is_playing(v));
+}
+
+/// キューが満杯でも停止と除去は届く（位置更新に埋もれて鳴り続けない）。
+#[test]
+fn stop_and_removal_survive_a_full_queue() {
+    let mut e = Engine::offline(RATE, false);
+    e.set_speaker(1, speaker(Vec3::NEG_Z));
+    let id = e.play(1, tone(0.1, 0.1, 1, RATE as usize), true);
+    let other = e.play(1, tone(0.1, 0.1, 1, RATE as usize), true);
+    for _ in 0..10_000 {
+        e.set_listener(Vec3::ZERO, Quat::IDENTITY);
+    }
+    e.stop(id);
+    e.remove_speaker(1);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while e.is_playing(other) && std::time::Instant::now() < deadline {
+        energy(&mut e, BLOCK);
+        e.poll();
+        std::thread::yield_now();
+    }
+    assert!(!e.is_playing(id) && !e.is_playing(other));
+}
+
+/// 満杯で設定コマンドが落ちても、再生時に設定が同梱されて適用される（音量0が無視されない）。
+#[test]
+fn speaker_config_reaches_playback_even_when_the_queue_was_full() {
+    let mut e = Engine::offline(RATE, false);
+    for _ in 0..10_000 {
+        e.set_listener(Vec3::ZERO, Quat::IDENTITY);
+    }
+    e.set_speaker(
+        1,
+        Speaker {
+            volume: 0.0,
+            ..speaker(Vec3::NEG_Z)
+        },
+    );
+    energy(&mut e, BLOCK);
+    e.play(1, tone(0.1, 0.1, 1, 100), false);
+    let (l, r) = energy(&mut e, BLOCK * 2);
+    assert_eq!((l, r), (0.0, 0.0), "音量0の設定で鳴る");
+}
+
+/// 除去後に届いた設定と再生では、スピーカーを復活させず、再生も受け付けない。
+#[test]
+fn removed_speaker_is_not_resurrected_by_queued_commands() {
+    use crate::mixer::{Command, Lifecycle, Mixer};
+    use std::sync::mpsc;
+    let (cmd_tx, cmd_rx) = mpsc::sync_channel(8);
+    let (lc_tx, lc_rx) = mpsc::sync_channel(8);
+    let (done_tx, done) = mpsc::channel();
+    let mut m = Mixer::new(RATE, false, cmd_rx, lc_rx, done_tx);
+    let silent = Speaker {
+        volume: 0.0,
+        ..speaker(Vec3::NEG_Z)
+    };
+    cmd_tx.send(Command::Speaker(1, silent, 1)).unwrap();
+    lc_tx.send(Lifecycle::RemoveSpeaker(1)).unwrap();
+    cmd_tx
+        .send(Command::Play {
+            id: VoiceId(1),
+            speaker: 1,
+            config: Some((2, silent)),
+            clip: tone(0.1, 0.1, 1, 100),
+            looping: false,
+        })
+        .unwrap();
+    let mut out = vec![0.0; BLOCK * 2];
+    m.render(&mut out);
+    assert!(out.iter().all(|s| *s == 0.0), "除去後の再生は受け付けない");
+    assert_eq!(done.try_recv().unwrap().0, VoiceId(1));
+}
+
+/// 遅れて届いた古い再生設定は、新しいスピーカー設定を上書きしない。
+#[test]
+fn stale_play_config_does_not_overwrite_newer_speaker() {
+    use crate::mixer::{Command, Mixer};
+    use std::sync::mpsc;
+    let (cmd_tx, cmd_rx) = mpsc::sync_channel(8);
+    let (_lc_tx, lc_rx) = mpsc::sync_channel(8);
+    let (done_tx, _done) = mpsc::channel();
+    let mut m = Mixer::new(RATE, false, cmd_rx, lc_rx, done_tx);
+    cmd_tx
+        .send(Command::Speaker(1, speaker(Vec3::NEG_Z), 2))
+        .unwrap();
+    let mut out = vec![0.0; BLOCK * 2];
+    m.render(&mut out);
+    cmd_tx
+        .send(Command::Play {
+            id: VoiceId(1),
+            speaker: 1,
+            config: Some((
+                1,
+                Speaker {
+                    volume: 0.0,
+                    ..speaker(Vec3::NEG_Z)
+                },
+            )),
+            clip: tone(0.1, 0.1, 1, 100),
+            looping: false,
+        })
+        .unwrap();
+    let mut out = vec![0.0; BLOCK * 2];
+    m.render(&mut out);
+    assert!(out.iter().any(|s| *s != 0.0), "新しい設定（音量1）が勝つ");
+}
+
+/// 大量のデコード依頼でも、ワーカーは固定数で処理され、全て終了として返る。
+#[test]
+fn flooding_decode_requests_all_finish() {
+    let mut e = Engine::offline(RATE, false);
+    let mut ids = Vec::new();
+    for _ in 0..200 {
+        ids.push(e.play_sound(1, Sound::File("does/not/exist.wav".into()), false));
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ids.iter().any(|v| e.is_playing(*v)) && std::time::Instant::now() < deadline {
+        e.poll();
+        std::thread::yield_now();
+    }
+    assert!(ids.iter().all(|v| !e.is_playing(*v)));
 }
 
 #[test]

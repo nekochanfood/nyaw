@@ -131,7 +131,7 @@ fn dialogs_show_over_their_window() {
     assert!((x + w / 2.0 - 0.5).abs() < 0.01 && (y + h / 2.0 - 0.5).abs() < 0.01);
     assert!(w > 0.2 && h > 0.2, "{:?}", dialog.area);
     assert_eq!(
-        windows().iter().filter(|s| app.owns(s)).count(),
+        windows().iter().filter(|s| s.owned_by(&app)).count(),
         1,
         "the dialog is not a window of its own"
     );
@@ -312,7 +312,7 @@ fn an_app_survives_vr_use() {
     }
     drop(stream);
     assert!(
-        windows().iter().any(|s| app.owns(s)),
+        windows().iter().any(|s| s.owned_by(&app)),
         "{id}: the window is gone"
     );
     kill(&id);

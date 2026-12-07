@@ -97,7 +97,7 @@ enum Tile {
 impl Screen {
     /// アプリ `app` のウィンドウ（取得元の一覧から。[`is_window_of`]）。
     fn window_for(&self, app: &InstalledApp) -> Option<&(Source, Option<Arc<RenderImage>>)> {
-        self.sources.iter().find(|(s, _)| app.owns(s))
+        self.sources.iter().find(|(s, _)| s.owned_by(app))
     }
 
     /// ウィンドウを配信する。既に配信中なら新規に開かず、ダッシュボードで非表示の配信があればそれを表示する。

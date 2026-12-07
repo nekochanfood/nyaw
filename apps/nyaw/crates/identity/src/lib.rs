@@ -2,7 +2,7 @@
 //!
 //! 値を変えると、利用者の設定の保存先、SteamVR のアプリの登録とバインド、更新の対象が引き継がれない。
 
-use kernel::subsystems::os::AppInfo;
+use appinfo::AppInfo;
 
 /// nyaw の識別情報。
 pub const NYAW: AppInfo = AppInfo {
@@ -27,6 +27,6 @@ mod tests {
             Some("https://github.com/nekochanfood/nyaw")
         );
         // 書式の確認（合わなければパニックする）。
-        kernel::subsystems::os::set_app(NYAW);
+        assert!(NYAW.is_valid(), "{NYAW:?}");
     }
 }

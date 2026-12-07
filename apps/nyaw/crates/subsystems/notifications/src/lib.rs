@@ -28,7 +28,7 @@ const POLL: Duration = Duration::from_secs(1);
 const ICON_PX: u32 = 64;
 
 /// アイコンの画像（RGBA、ストレートアルファ。ミラーリングのアプリのアイコンと同じ型）。
-pub use desktop::Icon as Image;
+pub use apps::Icon as Image;
 
 /// 通知を出したアプリ。
 #[derive(Debug, Clone, PartialEq, Eq)]
