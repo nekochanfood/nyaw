@@ -223,7 +223,12 @@ fn clipboard_png_size() -> PngSize {
             .reply()
             .ok()?
             .atom;
-        let png = conn.intern_atom(false, b"image/png").ok()?.reply().ok()?.atom;
+        let png = conn
+            .intern_atom(false, b"image/png")
+            .ok()?
+            .reply()
+            .ok()?
+            .atom;
         let property = conn
             .intern_atom(false, b"NYAW_PASTE_PNG_SIZE")
             .ok()?
