@@ -848,7 +848,8 @@ pub struct Stream {
 const POLL: Duration = Duration::from_millis(8);
 /// 破棄時にワーカーの終了を待つ上限。許可待ち（portal の確認画面）などで返らないワーカーは切り離し、
 /// 呼び出し側（フレームループ）を止めない。切り離したワーカーは、戻ったときにセッションを閉じる。
-const WORKER_JOIN_TIMEOUT: Duration = Duration::from_millis(100);
+/// フレーム内で複数の配信を閉じることがあるため、1 回の待ちは小さくする（通常の終了は POLL 間隔で収まる）。
+const WORKER_JOIN_TIMEOUT: Duration = Duration::from_millis(20);
 /// メニューを調べ直す間隔の上限。FPS を下げていても、メニューが出た・消えた・指している項目が変わったのを遅れずに映す。
 const POPUP_INTERVAL: Duration = Duration::from_millis(33);
 
@@ -1561,7 +1562,7 @@ mod tests {
         .unwrap();
         until(|| entered.load(Ordering::Acquire));
         let dropping = thread::spawn(move || drop(stream));
-        // 上限（100ms）を過ぎれば、ブロックされたまま切り離して戻る。
+        // 上限を過ぎれば、ブロックされたまま切り離して戻る。
         let deadline = Instant::now() + Duration::from_secs(3);
         while !dropping.is_finished() {
             assert!(Instant::now() < deadline, "drop must not wait forever");

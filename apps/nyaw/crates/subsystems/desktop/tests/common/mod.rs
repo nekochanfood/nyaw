@@ -166,7 +166,7 @@ pub fn launch(app: &InstalledApp, known: &[Source]) -> Source {
         || {
             windows()
                 .into_iter()
-                .find(|s| s.owned_by(&app) && !known.iter().any(|k| k.same_target(s)))
+                .find(|s| s.owned_by(app) && !known.iter().any(|k| k.same_target(s)))
         },
     )
 }
