@@ -150,7 +150,7 @@ handle_termination_signals(); termination_requested(); // SIGINT・SIGTERM・SIG
 ## テスト手法
 
 - **単体・モックテスト**: `desktop/test-support` フィーチャーを有効化し、モックを用いて最新画像の更新、タッチイベントの配送、およびセッション終了処理を検証する。
-- **ドラッグの実機テスト（Windows）**: `cargo test -p desktop --features test-support --test windows_drag -- --ignored` は、テストのバイナリ自身を子プロセスにして 2 つのウィンドウを開き、選択の読み取り、取り消しで文字が動かないこと、ウィンドウ間のドロップ、文字の入力、プロセスのウィンドウへのドロップを確かめる。実際のマウスとキーボードを数秒間使う。
+- **ドラッグの実機テスト（Windows）**: `cargo test -p desktop --features test-support --test windows_drag -- --ignored --test-threads=1` は、テストのバイナリ自身を子プロセスにして 2 つのウィンドウを開き、選択の読み取り、取り消しで文字が動かないこと、ウィンドウ間のドロップ、文字の入力、プロセスのウィンドウへのドロップを確かめる。実際のマウスとキーボードを数秒間使う。
 - **アプリの解決と起動の実機検証**: `cargo run -p desktop --example apps` で一覧を出力し、各アプリを ID から引き直した結果が一覧と一致するかを確認する。`cargo test -p desktop -- --ignored launches_an_app_from_an_mta_thread` は電卓を MTA のスレッドから起動する。
 - **実機キャプチャテスト**: `crates/subsystems/desktop/tests/windows_capture.rs` および `scenarios/tests/scenarios/desktop_stream.rs`（いずれも `#[ignore]` 指定）を用いて実デスクトップ環境での動作を検証する。
 - **Linux の実機テスト**: `tests/linux_capture.rs`（`#[ignore]` 指定。`-- --ignored --test-threads=1` で実行する）は、X11 の項目を rootful の Xwayland を別に起動して検証する（取り込みの画素、ポインタの位置とクリック、カーソルの画像、OS キーボード）。portal の項目は実際のセッションで検証する（許可待ちから配信の開始まで、ポインタの位置、カーソル、テスト用の XWayland ウィンドウへの OS キーボード）。許可待ちの項目は保存した選択を消して確認画面を出させるため、許可の操作が要る。`NYAW_KEEP_CHOICE=1` を指定すると選択を残し、許可待ちの確認を省く。

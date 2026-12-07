@@ -244,6 +244,8 @@ pub(crate) struct OpenXrBackend {
     quit: bool,
     /// 主セッションの通知（`MainSessionVisibilityChangedEXTX`）が届いた。主アプリが有ることを示す。
     main_seen: bool,
+    /// 主アプリとして起動した（オーバーレイのセッションではない）。
+    standalone: bool,
     /// ランタイムのライブラリを読み込んでいるプロセス（実行中のゲームの候補）。
     clients: openxr_scene::Clients,
     /// libmonado への接続（Monado 系のときだけ。デバイス・電池・各種操作に使う）。
@@ -493,8 +495,9 @@ impl OpenXrBackend {
             immutable_swapchains: false,
             quit: false,
             main_seen: false,
+            standalone,
             // ランタイムごとの判別は、ここに並べる（Monado 系は `monado`）。
-            clients: openxr_scene::Clients::watch(&[monado::open]),
+            clients: openxr_scene::Clients::watch(&[monado::open], !standalone),
             monado: monado::connect_loaded(),
             monado_snapshot: (None, Vec::new(), Vec::new()),
             runtime_name,
@@ -1133,6 +1136,14 @@ impl VrBackend for OpenXrBackend {
                 despill: key.despill,
             })
         })
+    }
+
+    fn block_app_input(&mut self, block: bool) {
+        // 主アプリとして動いているときは遮断の対象が自分自身になるため行わない。
+        // 実際の設定は背景のスレッドが行う（libmonado の呼び出しは IPC で待機するため）。
+        if !self.standalone {
+            self.clients.set_blocked(block);
+        }
     }
 
     fn max_overlays(&self) -> Option<usize> {

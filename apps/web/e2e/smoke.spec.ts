@@ -20,6 +20,12 @@ test.describe("言語の振り分け", () => {
     expect(res.headers().location).toBe("/en/download");
   });
 
+  test("末尾にスラッシュがある旧 URL も新しいページへ転送する", async ({ request }) => {
+    const res = await request.get("/ja/features/?ref=x", { maxRedirects: 0 });
+    expect(res.status()).toBe(308);
+    expect(res.headers().location).toBe("/ja/about?ref=x");
+  });
+
   test("対応していない言語のパスは 404 のページを出す", async ({ page }) => {
     await gotoStill(page, "/fr");
     await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();

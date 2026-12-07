@@ -1143,6 +1143,16 @@ impl State {
             .and_then(render::render_cursor)
             .map(|cursor| cursor.image);
         *self.shared.drag_icon.lock().unwrap() = image;
+        // 開始前にコミットされた画像も取得し、アプリが次の画像をコミットできるようにする。
+        if let Some(surface) = &self.drag_surface {
+            smithay::desktop::utils::send_frames_surface_tree(
+                surface,
+                &self.output,
+                self.started.elapsed(),
+                Some(Duration::ZERO),
+                |_, _| Some(self.output.clone()),
+            );
+        }
     }
 
     fn update_cursor(&self) {
@@ -1243,7 +1253,11 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
-        if self.drag_surface.as_ref() == Some(surface) {
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        if self.drag_surface.as_ref() == Some(&root) {
             self.update_drag_icon();
             return;
         }
@@ -1258,10 +1272,6 @@ impl CompositorHandler for State {
             return;
         }
         self.popups.commit(surface);
-        let mut root = surface.clone();
-        while let Some(parent) = get_parent(&root) {
-            root = parent;
-        }
         if let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(surface) {
             if !popup.is_initial_configure_sent() {
                 let _ = popup.send_configure();

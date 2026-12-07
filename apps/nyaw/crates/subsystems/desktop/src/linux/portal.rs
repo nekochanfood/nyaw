@@ -325,9 +325,17 @@ impl Portal {
         if pressed.is_ok() {
             std::thread::sleep(hold);
         }
-        let released = self.keys(&chord(false));
-        if let Err(error) = &released {
-            logger::warn!("cannot release the paste shortcut keys", error = error);
+        let mut released = Ok(());
+        for key in chord(false) {
+            let result = self.keys(&[key]);
+            if let Err(error) = &result {
+                logger::warn!(
+                    "cannot release a paste shortcut key",
+                    code = key.code,
+                    error = error
+                );
+            }
+            released = released.and(result);
         }
         pressed.and(released)
     }

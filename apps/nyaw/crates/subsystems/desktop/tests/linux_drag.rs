@@ -38,33 +38,26 @@ fn pause() {
 }
 
 fn dir() -> PathBuf {
-    // 共有の /tmp で、別の利用者の実行と衝突しないようプロセスごとに分け、自分だけが入れるディレクトリにする。
-    let dir = std::env::temp_dir().join(format!("nyaw-linux-drag-{}", std::process::id()));
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                // 別の利用者が作ったディレクトリでは書けない。試しにファイルを作って確かめる。
-                let probe = dir.join(".nyaw-owner-probe");
-                let _ = std::fs::remove_file(&probe);
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&probe)
-                    .unwrap_or_else(|e| {
-                        panic!(
-                            "the drag test directory {} is not usable by this user: {e}",
-                            dir.display()
-                        )
-                    });
-                let _ = std::fs::remove_file(&probe);
+    use std::{os::unix::fs::DirBuilderExt, sync::OnceLock};
+
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        // 共有の /tmp で他の利用者が作ったディレクトリは使わない。
+        for attempt in 0..100 {
+            let dir = std::env::temp_dir()
+                .join(format!("nyaw-linux-drag-{}-{attempt}", std::process::id()));
+            match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+                Ok(()) => {
+                    std::fs::write(dir.join(FILE), "dropped").unwrap();
+                    return dir;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("cannot create {}: {e}", dir.display()),
             }
-            Err(e) => panic!("cannot create {}: {e}", dir.display()),
         }
-    }
-    std::fs::write(dir.join(FILE), "dropped").unwrap();
-    dir
+        panic!("cannot create a private drag test directory");
+    })
+    .clone()
 }
 
 struct App {

@@ -31,12 +31,22 @@ export function negotiateLocale(
     .find((part) => part.startsWith(`${LOCALE_COOKIE}=`))
     ?.slice(LOCALE_COOKIE.length + 1);
   if (isLocale(cookie)) return cookie;
-  // q 値は見ない。ブラウザは優先度の高い順に並べて送る
-  for (const tag of (acceptLanguage ?? "").split(",")) {
-    const lang = tag.split(";")[0]?.trim().toLowerCase().split("-")[0];
-    if (isLocale(lang)) return lang;
+  // q を省いた言語は 1。同じ優先度ならヘッダーの並び順を使う。
+  let preferred = defaultLocale;
+  let bestQuality = 0;
+  for (const entry of (acceptLanguage ?? "").split(",")) {
+    const [tag, ...parameters] = entry.split(";");
+    const lang = tag?.trim().toLowerCase().split("-")[0];
+    if (!isLocale(lang)) continue;
+    const weight = parameters[0]?.trim().match(/^q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/i)?.[1];
+    if (parameters.length > 1 || (parameters.length === 1 && weight === undefined)) continue;
+    const quality = weight === undefined ? 1 : Number(weight);
+    if (quality > bestQuality) {
+      preferred = lang;
+      bestQuality = quality;
+    }
   }
-  return defaultLocale;
+  return preferred;
 }
 
 /** `/ja/download` の言語の部分を `locale` に替える。言語のないパスには前に付ける */

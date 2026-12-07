@@ -702,6 +702,11 @@ impl<B: VrBackend> Kernel<B> {
         self.overlay.panel(id)
     }
 
+    /// ID が割り当てられていない場合は `None`。閉じたパネルも照会できる。
+    pub fn get_panel(&self, id: PanelId) -> Option<&Panel> {
+        (id < self.overlay.len()).then(|| self.overlay.panel(id))
+    }
+
     /// `owner` に付いている開いたナビゲーションバー。
     pub fn nav_bar(&self, owner: PanelId) -> Option<PanelId> {
         self.overlay.present_ids().iter().copied().find(|&i| {
@@ -948,6 +953,9 @@ impl<B: VrBackend> Kernel<B> {
     }
 
     pub fn apply(&mut self, panel: PanelId, cmd: PanelCommand) {
+        if self.get_panel(panel).is_none() {
+            return;
+        }
         match cmd {
             PanelCommand::Attach(device, offset) => {
                 self.overlay
@@ -1275,6 +1283,21 @@ mod tests {
         assert!(!k.status(p).locked);
         k.apply(p, PanelCommand::Lock(true));
         assert!(k.status(p).locked);
+    }
+
+    #[test]
+    fn invalid_panel_and_parent_ids_do_not_change_existing_panels() {
+        let (mut k, p) = kernel();
+        k.apply(usize::MAX, PanelCommand::Lock(true));
+        k.apply(
+            p,
+            PanelCommand::Parent(Some(Parent {
+                panel: usize::MAX,
+                ..Default::default()
+            })),
+        );
+        assert!(k.panel(p).parent.is_none());
+        assert!(!k.panel(p).locked);
     }
 
     #[test]
