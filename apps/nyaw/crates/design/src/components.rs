@@ -81,6 +81,28 @@ fn contrast(ink: Hsla, background: Rgba) -> f32 {
     rgb(background.blend(ink.into())).relative_contrast(rgb(background))
 }
 
+/// 背景色の遷移中に表示する前景色（文字・アイコン）。
+///
+/// 遷移先の背景色との組ではコントラストが保たれる色でも、遷移中の背景色では保たれないため、
+/// `target` が今の背景に対して 3:1 以上（太字の大きい文字の要件）か、`shown` より強い
+/// コントラストになるまでは `shown` を保つ。ただし次の場合は判定せず `target` を表示する。
+///
+/// - 遷移が終わったとき（`settled`）。
+/// - 背景が半透明なとき。背後の色が分からないため、背景色だけからコントラストを判定できない。
+/// - Ghost のとき。画像など未知の背景上に置かれるボタンで、合成後の背景色をここでは求められない。
+///   背景色の RGB を不透明色として判定すると、背景が変わった後も古い前景色が残ってしまう。
+fn ink_to_show(target: Hsla, shown: Hsla, background: Rgba, settled: bool, ghost: bool) -> Hsla {
+    if ghost || settled || background.a < 1.0 || target == shown {
+        return target;
+    }
+    let ratio = contrast(target, background);
+    if ratio >= 3.0 || ratio > contrast(shown, background) {
+        target
+    } else {
+        shown
+    }
+}
+
 /// 0xRRGGBBAA のアルファ値に `opacity`（0..=1）を乗算する。
 fn scale_alpha(color: u32, opacity: f32) -> u32 {
     let alpha = ((color & 0xff) as f32 * opacity).round() as u32;
@@ -480,22 +502,16 @@ impl RenderOnce for Button {
             target
         };
 
-        // 前景色（文字・アイコン）は、背景色の遷移中に切り替え先の色へ即座に変えない。
-        // 遷移先の背景色との組ではコントラストが保たれる色でも、遷移中の背景色では保たれないため、
-        // 切り替え先の色が今の背景色に対して 3:1 以上（太字の大きい文字の要件）か、今の色より
-        // 強いコントラストになるまでは今の色を保つ。
-        // 遷移先に着いたら指定色を表示する。半透明の背景は背後の色が分からないため、保持判定を行わない。
+        // 前景色（文字・アイコン）は、背景色の遷移中に切り替え先の色へ即座に変えない
+        // （[`ink_to_show`]。Ghost と半透明の背景では保持判定を行わない）。
         let background = rgba(color);
-        let ink = if background.a < 1.0 || color == target || target_ink == shown_ink {
-            target_ink
-        } else {
-            let ratio = contrast(target_ink, background);
-            if ratio >= 3.0 || ratio > contrast(shown_ink, background) {
-                target_ink
-            } else {
-                shown_ink
-            }
-        };
+        let ink = ink_to_show(
+            target_ink,
+            shown_ink,
+            background,
+            color == target,
+            self.ghost,
+        );
         if ink != shown_ink {
             state.update(cx, |s, _| s.ink = ink);
         }
@@ -2099,6 +2115,28 @@ mod tests {
         // Ghost: 静止色は透明。ホバーへの遷移途中の背景は半透明であるべき。
         let mid = mix(0x80808000, 0x808080ff, 0.5);
         assert_eq!(mid & 0xff, 0x80, "{mid:08x}");
+    }
+
+    #[test]
+    fn ink_to_show_holds_previous_until_target_is_readable() {
+        let ink = |c: u32| -> Hsla { rgba(c).into() };
+        let (dark, white) = (ink(0x111111ff), ink(0xffffffff));
+        let light_bg = rgba(0xf0f0f0ff);
+        // 明るい背景に白は読めないため、暗い表示中の色を保つ（Default / Primary の遷移中）。
+        assert_eq!(ink_to_show(white, dark, light_bg, false, false), dark);
+        // 背景が半透明なら背後が分からないため判定せず、指定色を表示する。
+        assert_eq!(
+            ink_to_show(white, dark, rgba(0xf0f0f020), false, false),
+            white
+        );
+        // Ghost は不透明な背景でも判定しない。背後の画像が変わっても古い暗い前景色が残らない。
+        assert_eq!(ink_to_show(white, dark, light_bg, false, true), white);
+        // 遷移が終わったら、コントラストによらず指定色を表示する。
+        assert_eq!(ink_to_show(white, dark, light_bg, true, false), white);
+        // 遷移先が今の背景でも読めるなら、遷移の途中でも切り替える。
+        assert_eq!(ink_to_show(dark, white, light_bg, false, false), dark);
+        // 指定色が表示中の色と変わらない場合はその色のまま。
+        assert_eq!(ink_to_show(dark, dark, light_bg, false, false), dark);
     }
 
     #[test]
