@@ -944,7 +944,10 @@ impl Session for Capture {
                     super::text::drop_uris(pid, &uris)
                 } else {
                     let list = super::text::uri_list(&uris);
-                    roam.drop_data(at, &[super::xdnd::URI_LIST], &list)
+                    // 中心が別のウィンドウに覆われていないか、離す直前にも確かめる。
+                    roam.drop_data(at, &[super::xdnd::URI_LIST], &list, &move || {
+                        sway::drop_point(pid) == Some(at)
+                    })
                 }
             }
             _ => Ok(()),

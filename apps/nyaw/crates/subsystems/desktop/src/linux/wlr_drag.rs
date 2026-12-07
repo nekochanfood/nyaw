@@ -427,12 +427,14 @@ impl Roam {
         }
     }
 
-    /// `at` へ、`data` を `types` の形式のドラッグ＆ドロップとして渡す。
+    /// `at` へ、`data` を `types` の形式のドラッグ＆ドロップとして渡す。ボタンを離す直前に `still` を呼び、
+    /// 偽なら渡さずに取り消す（照会の後に別のウィンドウが `at` を覆った場合に、そちらへ届くのを防ぐ）。
     pub(super) fn drop_data(
         &mut self,
         at: (i32, i32),
         types: &[&str],
         data: &[u8],
+        still: &dyn Fn() -> bool,
     ) -> Result<(), Error> {
         let qh = self.queue.handle();
         let missing = || Error("this compositor cannot start a drag".into());
@@ -470,6 +472,11 @@ impl Roam {
                 self.motion(at)?;
                 self.dispatch(SETTLE, |_| false)?;
                 self.motion(at)?;
+                // 離す直前に受信先がまだ `at` を受け取れるか確かめる。変わっていたら、取り消して渡さない
+                // （呼び出し側の後始末が送信元を破棄してドラッグを取り消し、その後にボタンを離す）。
+                if !still() {
+                    return Err(Error("the drop target changed".into()));
+                }
                 self.button(false)?;
                 self.dispatch(REPLY_WAIT, |s| s.done.is_some())?;
                 Ok::<(), Error>(())

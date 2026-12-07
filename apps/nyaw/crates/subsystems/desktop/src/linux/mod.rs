@@ -194,7 +194,8 @@ fn drop_on_screen(onto: &Source, x: f32, y: f32, types: &[&str], data: &[u8]) ->
         Backend::Wlr => {
             let mut roam = wlr_drag::Roam::new()?;
             match roam.point_on(onto.target as u32, x, y) {
-                Some(at) => roam.drop_data(at, types, data),
+                // 画面へのドロップは、利用者が指した場所が宛先なので、宛先の再確認はしない。
+                Some(at) => roam.drop_data(at, types, data, &|| true),
                 None => Ok(()),
             }
         }
@@ -213,7 +214,13 @@ fn drop_on_window(pid: u32, uris: &[String]) -> Result<(), Error> {
     }
     // Wayland の送信元には受信先が通知されない。Hyprland の座標だけで配送しない。
     match sway::drop_point(pid) {
-        Some(at) => wlr_drag::Roam::new()?.drop_data(at, &[xdnd::URI_LIST], &text::uri_list(uris)),
+        // 照会と解放の間に別のウィンドウが中心を覆っていないか、離す直前にも確かめる。
+        Some(at) => wlr_drag::Roam::new()?.drop_data(
+            at,
+            &[xdnd::URI_LIST],
+            &text::uri_list(uris),
+            &move || sway::drop_point(pid) == Some(at),
+        ),
         None => x11,
     }
 }
