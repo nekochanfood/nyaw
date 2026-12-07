@@ -46,6 +46,7 @@
 - **キャッシュ**: `ci.yml` のビルドキャッシュは、`main` に加えて、依存を変える PR でも保存する（ほかのワークフローは `main` だけ）。`cache-cleanup.yml` が毎日、新しい版があるキャッシュと閉じた PR のキャッシュを削除する。10GB を超える分は課金されるため、リポジトリの上限は予算に合わせて 65GB にしている（リポジトリの設定）。
 - **カバレッジ**: アプリは `coverage.yml` が毎日の定期実行で計測し、ウェブサイトは `web.yml` の単体テストが計測する。どちらも実行の概要に結果を載せる。下限は設けない。アプリの集計は、検証用の画面の `testing` と、テストの支援コードの `testkit`、`scenarios` を対象にしない。
 - **CodeQL**: Rust の解析は時間がかかるため、`main` への push と定期実行で行い、PR では行わない。
+- **CodeRabbit**: PR ごとに自動でレビューし、ブロックする指摘がなく、解決すべきスレッドも残らなければ承認する（`.coderabbit.yaml`。ドラフトは対象外）。ワークフローと `.coderabbit.yaml` を変える PR は承認しない。承認は必須の条件にしていない。各 `AGENT.md` と `locales/GUIDELINES.md` をレビューの基準に読ませるため、規約を変えたらそこに書く。
 - **`main` への push による `release.yml`**: `apps/nyaw/`・`assets/`・`release.yml` の変更だけで実行する。Markdown の扱いは変更の判定と同じで、規則は `release.yml` の `paths` にも書く。
 - **Windows の配布物**: 配布物の構成や依存に関わる PR は `windows.yml` が、公開用のビルドは `release.yml` がインストーラーを作成し、`apps/nyaw/installer/smoke.ps1` で導入と起動を確認する。
 - **公開の条件**: `release.yml` は、公開するコミットで `ci.yml` のテストが成功した場合に限り公開する。失敗した場合は、原因を直すか失敗したジョブを再実行する。

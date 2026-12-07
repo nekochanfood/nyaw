@@ -25,7 +25,7 @@ pub use capture::{
     Capture, blur, close, drag_icon, drag_types, focused, generation, primary_selection, read_drag,
     running_displays, send_keys, windows,
 };
-pub use process::{dependents, launched, shutdown, spawn, terminate};
+pub use process::{Process, launched, shutdown, spawn, terminate};
 pub use types::{Button, Cursor, Error, Frame, Host, Image, Popup, SizeLimits, Wake, WindowInfo};
 
 use std::{
@@ -234,7 +234,7 @@ struct Listed {
     id: u64,
     title: String,
     app_id: String,
-    pid: Option<u32>,
+    process: Option<Process>,
     dialogs: usize,
     floating: bool,
     view: Arc<View>,
@@ -411,10 +411,11 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
     let socket = listener.socket_name().to_string_lossy().into_owned();
     handle
         .insert_source(listener, |stream, _, state| {
-            if let Err(error) = state
-                .display
-                .insert_client(stream, Arc::new(ClientState::default()))
-            {
+            let client = ClientState {
+                pidfd: process::peer_pidfd(&stream).map(Arc::new),
+                ..ClientState::default()
+            };
+            if let Err(error) = state.display.insert_client(stream, Arc::new(client)) {
                 logger::warn!("cannot accept a Wayland client", error = error.to_string());
             }
         })
@@ -545,8 +546,8 @@ struct Managed {
     parent: Option<u64>,
     /// 親があるが、独立したウィンドウとして一覧に載せた（[`State::float`]）。
     floating: bool,
-    /// アプリのプロセス（[`WindowInfo::pid`]）。
-    pid: Option<u32>,
+    /// アプリのプロセス（[`WindowInfo::process`]）。
+    process: Option<Process>,
     /// 出力に入ったことを伝えた（`wl_surface.enter`）。最初のバッファが付いて、画面に出るときに伝える。
     entered: bool,
 }
@@ -829,8 +830,8 @@ impl State {
                 let read = read_with_deadline(&mut reader, COPY_TIMEOUT, 16 << 20);
                 if let Some(text) = read.and_then(|b| String::from_utf8(b).ok())
                     && selections.load(Ordering::Acquire) == n
+                    && clipboard::write(&text)
                 {
-                    clipboard::write(&text);
                     let _ = commands.send(Command::OfferHost(n));
                 }
             });
@@ -956,13 +957,18 @@ impl State {
         if w.subscribers.is_empty() {
             return;
         }
-        // メニューは小さいので、映像の取り込みを待たずに描き直す。
-        *w.view.popups.lock().unwrap() = render::render_popups(&w.window, &dialogs, ime.as_ref());
-        if w.view.frame.lock().unwrap().is_some() {
+        let frame_waiting = w.view.frame.lock().unwrap().is_some();
+        if frame_waiting {
+            // 映像の取り込みを待つ間も、メニューは描き直す。
+            *w.view.popups.lock().unwrap() =
+                render::render_popups(&w.window, &dialogs, ime.as_ref());
             return;
         }
         w.dirty = false;
         if !w.publish_frame(&dialogs, ime.as_ref()) {
+            // 映像を作れなくても、メニューは更新する。
+            *w.view.popups.lock().unwrap() =
+                render::render_popups(&w.window, &dialogs, ime.as_ref());
             // 画像にできなければ、配信が画像を取り込む通知（`Presented`）は来ない。アプリの描画の許可を止めない。
             send_frames(&w.window, &dialogs, &output, time);
         }
@@ -1007,7 +1013,10 @@ impl State {
     fn focus(&mut self, id: Option<u64>) {
         let surface = id
             .and_then(|id| self.windows.iter().find(|w| w.id == id))
-            .and_then(|w| w.window.toplevel().map(|t| t.wl_surface().clone()));
+            .and_then(|w| w.window.toplevel())
+            .map(ToplevelSurface::wl_surface)
+            .filter(|surface| mapped(surface))
+            .cloned();
         let id = surface.as_ref().and(id);
         self.shared
             .focused
@@ -1161,7 +1170,7 @@ impl State {
                     id: w.id,
                     title,
                     app_id,
-                    pid: w.pid,
+                    process: w.process.clone(),
                     floating: w.floating,
                     dialogs: self
                         .windows
@@ -1288,6 +1297,10 @@ impl CompositorHandler for State {
         }
         // 一覧に載せる内容（描いたか、タイトル、app_id）が変わったときだけ、一覧を作り直す。
         let listed = listing(&window);
+        if listed.is_none() && self.window(id).is_some_and(|w| w.listed.is_some()) {
+            self.remove_from_scene(id, false);
+            return;
+        }
         let focused = self.shared.focused.load(Ordering::Acquire);
         if let Some(w) = self.window(id)
             && w.listed != listed
@@ -1344,6 +1357,7 @@ impl OutputHandler for State {}
 
 #[derive(Default)]
 struct ClientState {
+    pidfd: Option<Arc<OwnedFd>>,
     compositor: CompositorClientState,
     /// nyaw がつないだ IME。input-method と仮想キーボードを使える。
     ime: bool,
