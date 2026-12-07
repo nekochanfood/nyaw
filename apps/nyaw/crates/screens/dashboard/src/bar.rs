@@ -407,9 +407,9 @@ impl Dashboard {
         });
     }
 
-    /// 現在ドッキング中の画面。
+    /// 現在ドッキング中の画面（表示用。隠している間も選択中として扱う）。
     pub fn current(&self, cx: &App) -> Option<Page> {
-        let docked = ui::docked(cx)?;
+        let docked = ui::docked_panel(cx)?;
         self.pages
             .iter()
             .find(|&&(_, id)| id == docked)
@@ -833,7 +833,8 @@ impl Render for Dashboard {
         let stream_slot = 3 + media + update;
         let theme = Theme::current(cx);
         let current = self.current(cx);
-        let docked = ui::docked(cx);
+        // 選択中の表示は隠している間も変えない（[`ui::docked_panel`]）。
+        let docked = ui::docked_panel(cx);
         // 並べきれない配信は末尾のボタンの一覧ポップオーバーにまとめる（消えていく最中のものは、滑り出るため並べたままにする）。
         let (mut live, shown) = (0, shown_streams(self.streams.len()));
         let (visible, _): (Vec<_>, Vec<_>) = streams_now.iter().partition(|(_, leaving)| {
