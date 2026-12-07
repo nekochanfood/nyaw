@@ -9,7 +9,7 @@ use preferences::Preference;
 use settings::Settings;
 use std::time::{Duration, Instant};
 use testing::AudioTest;
-use testkit::{Action, Driver, VrKit};
+use testkit::{Driver, VrKit};
 
 /// 発音開始まで（読み込みは別スレッド）描画を進め、約 0.3 秒間の左右チャンネルの二乗和を返す。
 fn heard(kit: &mut VrKit<'_, AudioTest>) -> (f32, f32) {
@@ -116,7 +116,7 @@ fn buttons_switch_spatialization_layout_and_mix_loops(cx: &mut TestAppContext) {
     assert_eq!(kit.kernel.status(0).audio.playing, 0);
 }
 
-/// 再生中の音がすべて終了するまで描画を進め、その間の左右チャンネル出力の二乗和を返す。
+/// UI を描画し直さずに音声だけを進め、再生終了までの左右チャンネル出力の二乗和を返す。
 fn drain(kit: &mut VrKit<'_, Settings>) -> f32 {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut energy = 0.0;
@@ -124,9 +124,14 @@ fn drain(kit: &mut VrKit<'_, Settings>) -> f32 {
         let mut out = [0.0; BLOCK * 2];
         kit.kernel.subsystems.audio.render(&mut out);
         energy += out.iter().map(|s| s * s).sum::<f32>();
-        kit.step();
+        kit.kernel.subsystems.audio.poll();
+        std::thread::yield_now();
     }
-    assert_eq!(kit.kernel.status(0).audio.playing, 0);
+    assert_eq!(
+        kit.kernel.status(0).audio.playing,
+        0,
+        "audio drain timed out"
+    );
     energy
 }
 
@@ -148,16 +153,19 @@ fn preview_key_sound_is_as_loud_as_the_volume_setting(cx: &mut TestAppContext) {
         assert!(settings.keyboard_preview.set(keys).is_ok());
         settings
     });
+    // ナビゲーションやホバーの効果音を無効にし、打鍵音だけを計測する。
+    kit.app(|cx| {
+        preferences::set(Preference::TapSound(false), cx);
+        preferences::set(Preference::HoverSound(false), cx);
+    });
+    kit.step();
     kit.click("settings-input").click("settings-keyboard");
-    // レーザーをキー上に合わせてホバー音の終了を待ってから押下し、打鍵音のみを計測する。
     let heard = |kit: &mut VrKit<'_, Settings>, change: Option<Preference>| {
         if let Some(change) = change {
             kit.app(|cx| preferences::set(change, cx));
             kit.step();
         }
-        kit.hover("key-AC01");
-        drain(kit);
-        kit.press(Action::Select).release(Action::Select);
+        kit.click("key-AC01");
         drain(kit)
     };
     let full = heard(&mut kit, None);
