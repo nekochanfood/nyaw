@@ -79,6 +79,24 @@ fn drop_point_in(tree: &Value, pid: u32) -> Option<(i32, i32)> {
     (top.0 == pid).then_some((center.0 as i32, center.1 as i32))
 }
 
+/// 今のキーボードフォーカスが `pid` のウィンドウにあるか。
+pub(super) fn focused(pid: u32) -> bool {
+    fn has_focus(node: &Value, pid: u32) -> bool {
+        (node["focused"] == true && node["pid"] == pid)
+            || ["nodes", "floating_nodes"].into_iter().any(|key| {
+                node[key]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|child| has_focus(child, pid))
+            })
+    }
+
+    run(&["-r", "-t", "get_tree"])
+        .and_then(|tree| serde_json::from_slice(&tree).ok())
+        .is_some_and(|tree| has_focus(&tree, pid))
+}
+
 /// プロセス `pid` のウィンドウにフォーカスを移す。
 pub(super) fn focus(pid: u32) -> bool {
     run(&[&format!("[pid={pid}] focus")]).is_some()

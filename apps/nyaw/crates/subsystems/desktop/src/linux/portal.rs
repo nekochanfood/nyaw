@@ -319,10 +319,13 @@ impl Portal {
 
     /// コンポジタの配列で `Ctrl+V` を出す `codes` を、押して `hold` の間押したままにして送る。
     /// 途中で送信が失敗しても、解放を試みてからエラーを返す。
-    fn send_chord(&self, codes: [u16; 2], hold: Duration) -> std::io::Result<()> {
+    fn send_chord(&self, codes: [u16; 2], hold: Duration) -> Result<(), super::paste::SendError> {
+        use super::paste::SendError;
         let chord = |down: bool| codes.map(|code| os::keyboard::KeyEvent { code, down });
-        let pressed = self.keys(&chord(true));
-        if pressed.is_ok() {
+        let [ctrl, v] = chord(true);
+        let ctrl = self.keys(&[ctrl]);
+        let pressed = ctrl.is_ok().then(|| self.keys(&[v]));
+        if matches!(pressed, Some(Ok(()))) {
             std::thread::sleep(hold);
         }
         let mut released = Ok(());
@@ -337,15 +340,19 @@ impl Portal {
             }
             released = released.and(result);
         }
-        pressed.and(released)
+        ctrl?;
+        pressed
+            .unwrap_or(Ok(()))
+            .and(released)
+            .map_err(SendError::possibly_sent)
     }
 
     /// `codes` の `Ctrl+V` をフォーカスのある所へ送る。
-    pub(super) fn ctrl_v_with(&self, codes: [u16; 2], hold: Duration) -> std::io::Result<bool> {
+    pub(super) fn ctrl_v_with(&self, codes: [u16; 2], hold: Duration) -> super::paste::SendResult {
         if !self.keyboard() {
-            return Err(std::io::Error::other(
-                "the desktop portal did not allow the keyboard",
-            ));
+            return Err(
+                std::io::Error::other("the desktop portal did not allow the keyboard").into(),
+            );
         }
         self.send_chord(codes, hold)?;
         Ok(true)

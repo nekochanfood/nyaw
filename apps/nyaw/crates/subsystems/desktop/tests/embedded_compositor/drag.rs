@@ -18,8 +18,9 @@ use rustix::fs;
 use wayland_client::{
     Connection, Dispatch, QueueHandle, event_created_child,
     protocol::{
-        wl_buffer, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer,
-        wl_data_source, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+        wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager,
+        wl_data_offer, wl_data_source, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool,
+        wl_surface,
     },
 };
 use wayland_protocols::{
@@ -49,6 +50,7 @@ struct Client {
     data: Option<wl_data_device_manager::WlDataDeviceManager>,
     primary: Option<primary_manager::ZwpPrimarySelectionDeviceManagerV1>,
     configured: bool,
+    closed: bool,
     pressed: Option<u32>,
     offer: Option<wl_data_offer::WlDataOffer>,
     dropped: bool,
@@ -124,6 +126,34 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for Client {
     }
 }
 
+impl Dispatch<wl_callback::WlCallback, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &wl_callback::WlCallback,
+        _: wl_callback::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        state.record("icon frame");
+    }
+}
+
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
+    fn event(
+        state: &mut Self,
+        _: &xdg_toplevel::XdgToplevel,
+        event: xdg_toplevel::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if matches!(event, xdg_toplevel::Event::Close) {
+            state.closed = true;
+        }
+    }
+}
+
 impl Dispatch<wl_pointer::WlPointer, ()> for Client {
     fn event(
         state: &mut Self,
@@ -146,15 +176,17 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
 
 impl Dispatch<wl_data_source::WlDataSource, ()> for Client {
     fn event(
-        _: &mut Self,
+        state: &mut Self,
         _: &wl_data_source::WlDataSource,
         event: wl_data_source::Event,
         _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_data_source::Event::Send { fd, .. } = event {
-            send(fd, "dragged");
+        match event {
+            wl_data_source::Event::Send { fd, .. } => send(fd, "dragged"),
+            wl_data_source::Event::Cancelled => state.record("cancelled"),
+            _ => {}
         }
     }
 }
@@ -235,7 +267,6 @@ ignore!(
     wl_seat::WlSeat,
     wl_data_device_manager::WlDataDeviceManager,
     wl_data_offer::WlDataOffer,
-    xdg_toplevel::XdgToplevel,
     primary_manager::ZwpPrimarySelectionDeviceManagerV1,
     primary_offer::ZwpPrimarySelectionOfferV1
 );
@@ -294,7 +325,7 @@ fn open(display: &str, app_id: &'static str, drags: bool) -> Arc<Mutex<Vec<Strin
         let icon = compositor.create_surface(&qh, ());
         let icon_buffer = buffer(window_len, ICON, ICON);
         loop {
-            if queue.blocking_dispatch(&mut state).is_err() {
+            if queue.blocking_dispatch(&mut state).is_err() || state.closed {
                 return;
             }
             if let Some(serial) = state.pressed.take().filter(|_| state.drags) {
@@ -306,6 +337,7 @@ fn open(display: &str, app_id: &'static str, drags: bool) -> Arc<Mutex<Vec<Strin
                 data.set_actions(wl_data_device_manager::DndAction::Copy);
                 device.start_drag(Some(&data), &surface, Some(&icon), serial);
                 icon.attach(Some(&icon_buffer), 0, 0);
+                icon.frame(&qh, ());
                 icon.commit();
                 state.record("dragging");
             }
@@ -355,6 +387,12 @@ pub fn between_windows(display: &str) {
     });
     assert_eq!((icon.width, icon.height), (ICON as u32, ICON as u32));
 
+    wait(
+        "the static icon frame callback",
+        Duration::from_secs(5),
+        || has(&source, "icon frame").then_some(()),
+    );
+
     from.drag_to(touch(TouchPhase::Move, 0.5, 0.5), &onto)
         .unwrap();
     wait(
@@ -366,5 +404,27 @@ pub fn between_windows(display: &str) {
         .unwrap();
     wait("the drop", Duration::from_secs(5), || {
         has(&target, "dropped dragged").then_some(())
+    });
+
+    // A target that disappears before release must not strand the active drag in the seat.
+    from.touch(touch(TouchPhase::Down, 0.25, 0.5)).unwrap();
+    wait("the next drag to start", Duration::from_secs(5), || {
+        (source
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| *e == "dragging")
+            .count()
+            == 2)
+            .then_some(())
+    });
+    onto.close().unwrap();
+    wait("the target to close", Duration::from_secs(5), || {
+        (onto.poll()?.status == desktop::Status::Closed).then_some(())
+    });
+    from.drag_to(touch(TouchPhase::Up, 0.5, 0.5), &onto)
+        .unwrap();
+    wait("the drag to be cancelled", Duration::from_secs(5), || {
+        has(&source, "cancelled").then_some(())
     });
 }

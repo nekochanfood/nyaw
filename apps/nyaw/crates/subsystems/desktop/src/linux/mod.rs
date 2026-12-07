@@ -154,7 +154,8 @@ fn drop_on_window(pid: u32, uris: &[String]) -> Result<(), Error> {
     if x11.is_ok() {
         return x11;
     }
-    match sway::drop_point(pid).or_else(|| hyprland::drop_point(pid)) {
+    // Wayland の送信元には受信先が通知されない。Hyprland の座標だけで配送しない。
+    match sway::drop_point(pid) {
         Some(at) => wlr_drag::Roam::new()?.drop_data(at, &[xdnd::URI_LIST], &text::uri_list(uris)),
         None => x11,
     }

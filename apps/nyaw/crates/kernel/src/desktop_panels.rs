@@ -602,6 +602,49 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
+    fn desktop_panel_at(&self, panel: PanelId) -> Option<(PanelId, Option<[f32; 4]>)> {
+        self.desktop_panels.iter().find_map(|(&id, p)| {
+            if id == panel {
+                return Some((id, None));
+            }
+            p.popups
+                .iter()
+                .find(|(_, child)| *child == panel)
+                .map(|(popup, _)| (id, Some(popup.area)))
+        })
+    }
+
+    fn desktop_position(&self, panel: PanelId, area: Option<[f32; 4]>, pos: Vec2) -> Vec2 {
+        match area {
+            None => pos / self.face(panel),
+            Some([x, y, w, h]) => Vec2::new(x, y) + pos / self.face(panel) * Vec2::new(w, h),
+        }
+    }
+
+    fn translate_desktop_event(
+        &self,
+        event: &mut UiEvent,
+        parent: PanelId,
+        area: Option<[f32; 4]>,
+        clamp: bool,
+    ) {
+        if let PointerEvent::Move { pos }
+        | PointerEvent::Down { pos }
+        | PointerEvent::Up { pos }
+        | PointerEvent::DownButton { pos, .. }
+        | PointerEvent::UpButton { pos, .. }
+        | PointerEvent::Scroll { pos, .. } = &mut event.event
+        {
+            let size = self.face(parent);
+            if area.is_some() {
+                *pos = self.desktop_position(event.panel, area, *pos) * size;
+            } else if clamp {
+                *pos = pos.clamp(Vec2::ZERO, size);
+            }
+        }
+        event.panel = parent;
+    }
+
     pub(super) fn route_desktop(&mut self, events: &mut Vec<UiEvent>) {
         // 親の閉鎖や外側クリックによって、この tick 内で閉じられた配信も止める。
         self.desktop_panels
@@ -610,38 +653,10 @@ impl<B: VrBackend> Kernel<B> {
         // メニューの子パネルへの入力は、配信パネルの画素に移して配信パネルへの入力にする（はみ出したメニューは面の外）。
         // 配信パネルへの入力は面の中に留める（押したまま外へ出たら端を指す）。
         for event in events.iter_mut() {
-            let Some((parent, area)) = self.desktop_panels.iter().find_map(|(&id, p)| {
-                if id == event.panel {
-                    return Some((id, None));
-                }
-                p.popups
-                    .iter()
-                    .find(|(_, panel)| *panel == event.panel)
-                    .map(|(popup, _)| (id, Some(popup.area)))
-            }) else {
+            let Some((parent, area)) = self.desktop_panel_at(event.panel) else {
                 continue;
             };
-            let size = |id| {
-                let (w, h) = self.overlay.panel(id).resolution;
-                Vec2::new(w as f32, h as f32)
-            };
-            let (outer, face) = (size(parent), size(event.panel));
-            if let PointerEvent::Move { pos }
-            | PointerEvent::Down { pos }
-            | PointerEvent::Up { pos }
-            | PointerEvent::DownButton { pos, .. }
-            | PointerEvent::UpButton { pos, .. }
-            | PointerEvent::Scroll { pos, .. } = &mut event.event
-            {
-                *pos = match area {
-                    None => pos.clamp(Vec2::ZERO, outer),
-                    Some([x, y, w, h]) => {
-                        let at = *pos / face;
-                        Vec2::new(x + at.x * w, y + at.y * h) * outer
-                    }
-                };
-            }
-            event.panel = parent;
+            self.translate_desktop_event(event, parent, area, true);
         }
         events.retain(|event| {
             let Some(panel) = self.desktop_panels.get_mut(&event.panel) else {
@@ -1468,6 +1483,47 @@ mod tests {
         );
         assert_eq!(control.typed(), []);
         assert_eq!(target(&kernel), None);
+    }
+
+    #[test]
+    fn a_drop_between_popups_stays_with_their_desktop_streams() {
+        let (mut kernel, _, control) = setup();
+        kernel.subsystems.backend.scene_app = Some(42);
+        control.set_popups(vec![popup(1, [-0.4, 0.25, 0.2, 0.5])]);
+        let other = kernel
+            .add_panel(
+                "other",
+                Pose::new(Vec3::new(1.5, 0.0, -1.0), Quat::IDENTITY),
+                Vec2::new(1.0, 0.5),
+                (100, 50),
+            )
+            .unwrap();
+        kernel.apply(other, PanelCommand::Animated(false));
+        let (stream, onto) = mock::window_stream(9);
+        kernel.set_desktop_stream(other, stream).unwrap();
+        onto.publish(Update {
+            status: Status::Streaming,
+            frame: Some(Arc::new(Frame::new(4, 2, vec![128; 32]).unwrap())),
+        });
+        onto.set_popups(vec![popup(2, [1.1, 0.25, 0.3, 0.5])]);
+        kernel.tick();
+        drag_to(&mut kernel, -0.8, true);
+        control.answer_selection(&desktop::Selection {
+            item: true,
+            ..Default::default()
+        });
+        drag_to(&mut kernel, 2.25, true);
+        drag_to(&mut kernel, 2.25, false);
+        let (at, _) = control
+            .drags()
+            .into_iter()
+            .find(|(t, target)| t.phase == TouchPhase::Up && *target == Some(9))
+            .expect("the drop reached the target popup");
+        assert!(
+            (at.x - 1.25).abs() < 0.01 && (at.y - 0.5).abs() < 0.01,
+            "{at:?}"
+        );
+        assert!(control.drops().is_empty());
     }
 
     /// 押した時点では何も出さず、面を出たら、アプリのドラッグの絵（Linux の nyaw の中のコンポジタ）を運ぶ。

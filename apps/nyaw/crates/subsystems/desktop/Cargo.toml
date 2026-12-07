@@ -20,6 +20,8 @@ logger.workspace = true
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 # 貼り付けで入力するために、クリップボードの中身を形式ごとに保存して戻す（src/linux/paste.rs）。arboard と同じ版。
 wl-clipboard-rs = "0.9"
+# ドラッグされた HTML の画像 URL を属性値として読む（src/linux/text.rs）。
+html-escape = "0.2"
 x11rb = { version = "0.13", features = ["shm", "randr", "xfixes", "xtest", "damage"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "unstable", "staging"] }

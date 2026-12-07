@@ -484,18 +484,39 @@ impl X11 {
 
     /// 修飾キー `modifier` を押したまま `key`（どちらも keysym）を `hold` のあいだ押して離し、送り終えるまで待つ。配列に
     /// 無いキーがあれば、何も送らず `false`。
-    pub(super) fn chord(&mut self, modifier: u32, key: u32, hold: Duration) -> io::Result<bool> {
+    pub(super) fn chord(
+        &mut self,
+        modifier: u32,
+        key: u32,
+        hold: Duration,
+        focused: impl FnOnce() -> io::Result<bool>,
+    ) -> super::paste::SendResult {
+        use super::paste::SendError;
+
         self.read_mapping().map_err(io::Error::other)?;
-        let (Some((modifier, _)), Some((key, _))) = (self.find(modifier), self.find(key)) else {
+        let plain =
+            |keysym| (self.min..=self.max).find(|&code| self.syms(code).first() == Some(&keysym));
+        let (Some(modifier), Some(key)) = (plain(modifier), plain(key)) else {
             return Ok(false);
         };
+        if !focused()? {
+            return Err(io::Error::other("the game window lost the focus").into());
+        }
         self.key(modifier, true)?;
-        self.key(key, true)?;
-        self.conn.flush().map_err(io::Error::other)?;
-        std::thread::sleep(hold);
-        self.key(key, false)?;
-        self.key(modifier, false)?;
-        self.sync()?;
+        let pressed = self
+            .key(key, true)
+            .and_then(|()| self.conn.flush().map_err(io::Error::other));
+        if pressed.is_ok() {
+            std::thread::sleep(hold);
+        }
+        let released = self.key(key, false);
+        let modifier_released = self.key(modifier, false);
+        let synced = self.sync();
+        pressed
+            .and(released)
+            .and(modifier_released)
+            .and(synced)
+            .map_err(SendError::possibly_sent)?;
         Ok(true)
     }
 
@@ -625,8 +646,10 @@ key <AB08> {[ v ]};\n\
 pub(super) fn ctrl_v_wayland(
     hold: Duration,
     focused: impl FnOnce() -> bool,
-) -> Result<bool, String> {
-    let mut wlr = Wlr::new()?;
+) -> super::paste::SendResult {
+    use super::paste::SendError;
+
+    let mut wlr = Wlr::new().map_err(io::Error::other)?;
     let layout = Layout::parse(&wlr.system);
     let chord = layout.as_ref().and_then(ctrl_v_codes);
     // 配列に無いときは、evdev の 29（左 Ctrl）と 47（v のキー）を出す配列に上げ替える。
@@ -635,25 +658,31 @@ pub(super) fn ctrl_v_wayland(
         Some([ctrl, v]) => (ctrl, v),
         None => {
             let keymap = us_keymap().unwrap_or_else(|| CHORD_KEYMAP.to_owned());
-            wlr.upload(&keymap).map_err(|e| e.to_string())?;
+            wlr.upload(&keymap)?;
             (29, 47)
         }
     };
 
     let sent = if focused() {
         let keys = |down| [ctrl, v].map(|code| KeyEvent { code, down });
-        wlr.send(Output::Keys(keys(true).into()))
-            .map_err(|e| e.to_string())?;
-        std::thread::sleep(hold);
-        wlr.send(Output::Keys(keys(false).into()))
-            .map_err(|e| e.to_string())?;
-        Ok(true)
+        let pressed = wlr.send(Output::Keys(keys(true).into()));
+        if pressed.is_ok() {
+            std::thread::sleep(hold);
+        }
+        let released = wlr.send(Output::Keys(keys(false).into()));
+        pressed
+            .and(released)
+            .map(|()| true)
+            .map_err(SendError::possibly_sent)
     } else {
-        Err("the game window lost the focus".into())
+        Err(io::Error::other("the game window lost the focus").into())
     };
     if chord.is_none() {
-        wlr.upload(&wlr.system.clone()).map_err(|e| e.to_string())?;
-        wlr.conn.flush().map_err(|e| e.to_string())?;
+        let restored = wlr
+            .upload(&wlr.system.clone())
+            .and_then(|()| wlr.conn.flush().map_err(io::Error::other))
+            .map_err(SendError::possibly_sent);
+        return sent.and_then(|sent| restored.map(|()| sent));
     }
     sent
 }
