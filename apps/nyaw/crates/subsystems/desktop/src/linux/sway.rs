@@ -27,12 +27,16 @@ pub(super) fn window_center(pid: u32) -> Option<(i32, i32)> {
 
 /// プロセス `pid` が sway のウィンドウを持つか。非稼働なら `Some(false)`、照会に失敗したときは `None`。
 pub(super) fn window_presence(pid: u32) -> Option<bool> {
+    Some(window_pids()?.contains(&pid))
+}
+
+pub(super) fn window_pids() -> Option<Vec<u32>> {
     if !available() {
-        return Some(false);
+        return Some(Vec::new());
     }
     let tree = serde_json::from_slice::<Value>(&run(&["-r", "-t", "get_tree"])?).ok()?;
     tree.get("nodes")?.as_array()?;
-    Some(center(&tree, pid).is_some())
+    Some(windows(&tree).into_iter().map(|(pid, ..)| pid).collect())
 }
 
 /// プロセス `pid` のウィンドウが、今フォーカスを持っているか。

@@ -1072,6 +1072,10 @@ impl VrBackend for OpenXrBackend {
         self.clients.pids()
     }
 
+    fn forwarding_apps(&mut self) -> Option<Vec<u32>> {
+        self.clients.identified_pids()
+    }
+
     fn monado(&mut self) -> Option<&mut dyn MonadoControl> {
         // libmonado に接続できていないランタイムでは、操作の入口自体を返さない。
         self.monado.as_ref()?;

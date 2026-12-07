@@ -419,7 +419,6 @@ impl<B: VrBackend> Kernel<B> {
     pub(super) fn poll_desktop(&mut self) {
         self.desktop_panels
             .retain(|id, _| !self.overlay.panel(*id).closed);
-        self.poll_forward();
         // 非表示の配信は取得を一時停止する。再表示すると停止中の最新の画像から再開する。
         // 表示周期より速くは取り込まない。離れた配信は、ほかのパネルの描き直し（[`Kernel::panel_frame_due`]）と
         // 同じく、LOD n で 2^n フレームに 1 回にする。
@@ -575,6 +574,7 @@ impl<B: VrBackend> Kernel<B> {
                 self.overlay.set_panel_capture(id, false);
             }
         }
+        self.poll_forward();
         // 配信が止まったら（失敗も含む）メニューも消す。
         for (&id, panel) in &mut self.desktop_panels {
             let popups = panel
@@ -1375,6 +1375,26 @@ mod tests {
         kernel.tick();
         assert_eq!(phases(&control), [TouchPhase::Move, TouchPhase::Cancel]);
         assert_eq!(control.typed(), [(42, "hello".to_owned())]);
+    }
+
+    #[test]
+    fn minimizing_and_answering_a_released_selection_in_the_same_tick_cancels() {
+        let (mut kernel, _, control) = setup();
+        kernel.subsystems.backend.scene_app = Some(42);
+        drag_to(&mut kernel, 0.0, true);
+        drag_to(&mut kernel, 0.9, true);
+        drag_to(&mut kernel, 0.9, false);
+        control.touches();
+
+        assert_eq!(control.answer_selection(&text("hello")), 1);
+        control.publish(Update {
+            status: Status::Minimized,
+            frame: None,
+        });
+        kernel.tick();
+
+        assert_eq!(phases(&control), [TouchPhase::Cancel]);
+        assert!(control.typed().is_empty());
     }
 
     #[test]

@@ -387,6 +387,29 @@ pub(crate) fn window_presence(pid: u32) -> Option<bool> {
     wayland_window(pid)
 }
 
+/// 各表示サーバーの一覧を一度だけ取り、候補全体を同じ結果から絞る。
+pub(crate) fn unique_window_pid(candidates: &[u32]) -> Option<u32> {
+    let mut pids = std::collections::HashSet::new();
+    if let Ok((conn, screen)) = x11rb::connect(None) {
+        visit_windows(
+            &conn,
+            conn.setup().roots[screen].root,
+            |pid| candidates.contains(&pid),
+            |pid, _, _| {
+                pids.insert(pid);
+            },
+        )
+        .ok()?;
+    } else if std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty()) {
+        return None;
+    }
+    pids.extend(sway::window_pids()?);
+    pids.extend(hyprland::window_pids()?);
+    let mut matches = candidates.iter().copied().filter(|pid| pids.contains(pid));
+    let pid = matches.next()?;
+    matches.next().is_none().then_some(pid)
+}
+
 /// sway と Hyprland の照会結果を置く場所。問い合わせ中のプロセスも覚え、同じ照会を重ねない。
 /// 値の `None` は前回の照会が失敗したこと（時刻だけ覚え、再照会の間隔を空ける）。
 #[derive(Default)]
@@ -619,6 +642,26 @@ pub(super) fn window_of(
     root: Window,
     pid: u32,
 ) -> Result<Option<Window>, Error> {
+    let mut best: Option<(u32, Window)> = None;
+    visit_windows(
+        conn,
+        root,
+        |owner| owner == pid,
+        |_, window, area| {
+            if best.is_none_or(|(a, _)| area > a) {
+                best = Some((area, window));
+            }
+        },
+    )?;
+    Ok(best.map(|(_, window)| window))
+}
+
+fn visit_windows(
+    conn: &RustConnection,
+    root: Window,
+    matches: impl Fn(u32) -> bool,
+    mut visit: impl FnMut(u32, Window, u32),
+) -> Result<(), Error> {
     let list = atom(conn, "_NET_CLIENT_LIST")?;
     let mut windows: Vec<Window> = conn
         .get_property(false, root, list, AtomEnum::WINDOW, 0, u32::MAX)?
@@ -635,7 +678,6 @@ pub(super) fn window_of(
         }
     }
     let wm_pid = atom(conn, "_NET_WM_PID")?;
-    let mut best: Option<(u32, Window)> = None;
     for window in windows {
         // 調べる間に閉じたウィンドウは飛ばす。
         let Ok(property) = conn
@@ -644,9 +686,13 @@ pub(super) fn window_of(
         else {
             continue;
         };
-        if property.value32().and_then(|mut v| v.next()) != Some(pid) {
+        let Some(pid) = property
+            .value32()
+            .and_then(|mut v| v.next())
+            .filter(|&pid| matches(pid))
+        else {
             continue;
-        }
+        };
         let (Ok(attributes), Ok(geometry)) = (
             conn.get_window_attributes(window)?.reply(),
             conn.get_geometry(window)?.reply(),
@@ -654,11 +700,11 @@ pub(super) fn window_of(
             continue;
         };
         let area = u32::from(geometry.width) * u32::from(geometry.height);
-        if attributes.map_state == MapState::VIEWABLE && best.is_none_or(|(a, _)| area > a) {
-            best = Some((area, window));
+        if attributes.map_state == MapState::VIEWABLE {
+            visit(pid, window, area);
         }
     }
-    Ok(best.map(|(_, window)| window))
+    Ok(())
 }
 
 /// `window` を前に出してフォーカスする。ウィンドウマネージャーには `_NET_ACTIVE_WINDOW` で頼み、無ければ入力の
@@ -723,6 +769,57 @@ fn focused(conn: &RustConnection, root: Window, window: Window) -> Result<bool, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires an isolated X11 server (Xvfb)"]
+    fn fresh_window_query_rejects_a_new_second_candidate() {
+        use x11rb::{
+            COPY_DEPTH_FROM_PARENT,
+            protocol::xproto::{CreateWindowAux, WindowClass},
+            wrapper::ConnectionExt as _,
+        };
+
+        let (conn, screen) = x11rb::connect(None).unwrap();
+        let root = conn.setup().roots[screen].root;
+        let wm_pid = atom(&conn, "_NET_WM_PID").unwrap();
+        let show_window = |pid| {
+            let window = conn.generate_id().unwrap();
+            conn.create_window(
+                COPY_DEPTH_FROM_PARENT,
+                window,
+                root,
+                0,
+                0,
+                50,
+                50,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                0,
+                &CreateWindowAux::new(),
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+            conn.change_property32(
+                x11rb::protocol::xproto::PropMode::REPLACE,
+                window,
+                wm_pid,
+                AtomEnum::CARDINAL,
+                &[pid],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+            conn.map_window(window).unwrap().check().unwrap();
+            window
+        };
+        let first = show_window(101);
+        assert_eq!(unique_window_pid(&[101, 102]), Some(101));
+        show_window(102);
+        assert_eq!(unique_window_pid(&[101, 102]), None);
+        conn.destroy_window(first).unwrap().check().unwrap();
+        assert_eq!(unique_window_pid(&[101, 102]), Some(102));
+    }
 
     #[test]
     fn a_negative_result_does_not_mask_an_unconfirmed_compositor() {

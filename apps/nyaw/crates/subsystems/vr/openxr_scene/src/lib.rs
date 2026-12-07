@@ -266,6 +266,23 @@ impl Clients {
         narrow(&shared.processes, &shared.primary)
     }
 
+    /// 主アプリと名前が一致する候補だけを返す。未同定なら `None`。
+    pub fn identified_pids(&self) -> Option<Vec<u32>> {
+        let shared = self.shared.lock().ok()?;
+        match &shared.primary {
+            Primary::Unknown => None,
+            Primary::Absent => Some(Vec::new()),
+            Primary::Named(name) => Some(
+                shared
+                    .processes
+                    .iter()
+                    .filter(|(_, comm)| same_app(name, comm))
+                    .map(|(pid, _)| *pid)
+                    .collect(),
+            ),
+        }
+    }
+
     /// 主アプリへの入力の遮断を設定・解除する。実際にランタイムへ行うのは背景のスレッドなので、ここでは要求を記録するだけ。
     pub fn set_blocked(&self, blocked: bool) {
         self.block.set_desired(blocked);
@@ -344,6 +361,24 @@ mod tests {
             narrow(&procs(), &Primary::Named("Other".into())),
             vec![10, 20]
         );
+    }
+
+    #[test]
+    fn forwarding_candidates_require_a_matching_primary() {
+        let clients = Clients {
+            shared: Arc::new(Mutex::new(Shared {
+                processes: vec![(20, "wayvr".into())],
+                primary: Primary::Unknown,
+            })),
+            block: Arc::new(BlockControl::default()),
+            thread: None,
+        };
+        assert_eq!(clients.pids(), vec![20]);
+        assert_eq!(clients.identified_pids(), None);
+        clients.shared.lock().unwrap().primary = Primary::Named("VRChat".into());
+        assert_eq!(clients.identified_pids(), Some(Vec::new()));
+        clients.shared.lock().unwrap().processes = procs();
+        assert_eq!(clients.identified_pids(), Some(vec![10]));
     }
 
     #[test]

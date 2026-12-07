@@ -542,6 +542,56 @@ pub fn window_presence(pid: u32) -> Option<bool> {
     }
 }
 
+/// 離した後の候補全体を、キャッシュを使わずに照会する。
+pub struct WindowQuery {
+    #[cfg(target_os = "linux")]
+    candidates: Vec<u32>,
+    #[cfg(target_os = "linux")]
+    result: mpsc::Receiver<Option<u32>>,
+}
+
+impl WindowQuery {
+    /// `None` は照会中、`Some(None)` は一意に確定できなかったことを表す。
+    pub fn poll_for(query: &mut Option<Self>, candidates: &[u32]) -> Option<Option<u32>> {
+        #[cfg(target_os = "linux")]
+        {
+            if query.as_ref().is_some_and(|q| q.candidates != candidates) {
+                return Some(None);
+            }
+            if query.is_none() {
+                let candidates = candidates.to_vec();
+                let checked = candidates.clone();
+                let (send, result) = mpsc::channel();
+                if let Err(error) = std::thread::Builder::new()
+                    .name("forward-window-check".into())
+                    .spawn(move || {
+                        let _ = send.send(linux::text::unique_window_pid(&checked));
+                    })
+                {
+                    logger::warn!("cannot query forwarding windows", error = error);
+                    return Some(None);
+                }
+                *query = Some(Self { candidates, result });
+            }
+            match query.as_ref()?.result.try_recv() {
+                Ok(pid) => Some(pid),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(None),
+            }
+        }
+        #[cfg(windows)]
+        {
+            let _ = query;
+            Some(windows::unique_window_pid(candidates))
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            let _ = (query, candidates);
+            Some(None)
+        }
+    }
+}
+
 /// アプリ（[`InstalledApp::id`] と同じ ID）を起動する（アプリの起動完了は待たない）。どのスレッドからでも呼び出せる。
 /// Linux では、アプリを nyaw の中のコンポジタへ接続させる（ウィンドウは取得元の一覧に [`SourceKind::Window`] で出る）。
 pub fn launch(id: &str) -> Result<(), Error> {

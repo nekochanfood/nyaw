@@ -62,12 +62,22 @@ pub(super) fn window_center(pid: u32) -> Option<(i32, i32)> {
 
 /// プロセス `pid` が Hyprland のウィンドウを持つか。非稼働なら `Some(false)`、照会に失敗したときは `None`。
 pub(super) fn window_presence(pid: u32) -> Option<bool> {
+    Some(window_pids()?.contains(&pid))
+}
+
+pub(super) fn window_pids() -> Option<Vec<u32>> {
     let Some(signature) = signature() else {
-        return Some(false);
+        return Some(Vec::new());
     };
     let clients = serde_json::from_str::<Value>(&run_in(&signature, &["-j", "clients"])?).ok()?;
-    clients.as_array()?;
-    Some(center(&clients, pid).is_some())
+    Some(
+        clients
+            .as_array()?
+            .iter()
+            .filter(|w| mapped(w) && rect_of(w).is_some())
+            .filter_map(|w| u32::try_from(w["pid"].as_u64()?).ok())
+            .collect(),
+    )
 }
 
 /// ウィンドウの矩形 (x, y, 幅, 高さ)。

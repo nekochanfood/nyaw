@@ -6,6 +6,7 @@ use crate::Error;
 use ::windows::{
     Win32::{
         Foundation::{GlobalFree, HGLOBAL, HWND, LPARAM, POINT, POINTL, RECT, WPARAM},
+        Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint},
         System::{
             Com::{
                 DVASPECT_CONTENT, FORMATETC, IDataObject, IStream, STGMEDIUM, TYMED_HGLOBAL,
@@ -51,6 +52,15 @@ use std::{
 const SIZE: i32 = 128;
 const OFFSET: i32 = 40;
 
+fn offset_inside(at: i32, first: i32, last: i32) -> i32 {
+    let wanted = if at.saturating_add(OFFSET) <= last {
+        at.saturating_add(OFFSET)
+    } else {
+        at.saturating_sub(OFFSET)
+    };
+    wanted.clamp(first, last)
+}
+
 /// ウィンドウが `WM_DROPFILES` で受け取るか（`DragAcceptFiles` が付けるスタイル）。
 pub(super) fn accepts_files(window: HWND) -> bool {
     // SAFETY: ウィンドウのスタイルを読むだけ。
@@ -71,6 +81,21 @@ pub(super) struct Catcher {
 impl Catcher {
     /// `around` を中心に開き、最前面に出るまで待つ。出せなければ `None`。
     pub(super) fn open(around: POINT) -> Option<Self> {
+        // SAFETY: 押した点があるモニターの物理座標を読むだけ。
+        let monitor = unsafe { MonitorFromPoint(around, MONITOR_DEFAULTTONULL) };
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if monitor.is_invalid() || !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+            return None;
+        }
+        let bounds = info.rcMonitor;
+        // 解放前にもう 1px 右へ動かすので、右端にはその余地を残す。
+        let point = POINT {
+            x: offset_inside(around.x, bounds.left, (bounds.right - 2).max(bounds.left)),
+            y: offset_inside(around.y, bounds.top, bounds.bottom - 1),
+        };
         let (files_to, files) = channel();
         let (ready_to, ready) = channel();
         let (started_to, started) = channel();
@@ -96,10 +121,7 @@ impl Catcher {
             return None;
         };
         let catcher = Self {
-            point: POINT {
-                x: around.x + OFFSET,
-                y: around.y + OFFSET,
-            },
+            point,
             files,
             entered,
             thread_id,

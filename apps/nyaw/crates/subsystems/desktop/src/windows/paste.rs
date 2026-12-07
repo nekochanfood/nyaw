@@ -21,9 +21,11 @@ use ::windows::{
     Win32::{
         Foundation::{GlobalFree, HANDLE, HGLOBAL},
         System::{
+            Com::CoCreateGuid,
             DataExchange::{
                 CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-                OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+                IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
+                SetClipboardData,
             },
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
             Ole::CF_UNICODETEXT,
@@ -51,21 +53,24 @@ static SERIAL: Mutex<()> = Mutex::new(());
 struct Borrowed {
     saved: Option<Saved>,
     excluded: [(u32, u32); 3],
-    text: Vec<u8>,
+    marker: (u32, u128),
 }
 
 impl Borrowed {
-    fn restore(&mut self) {
-        let Some(saved) = self.saved.take() else {
-            return;
-        };
-        restore_if_still(&self.text, &saved, &self.excluded);
+    fn restore(&mut self) -> Result<(), Error> {
+        if let Some(saved) = self.saved.as_ref() {
+            restore_if_still(self.marker, saved, &self.excluded)?;
+            self.saved = None;
+        }
+        Ok(())
     }
 }
 
 impl Drop for Borrowed {
     fn drop(&mut self) {
-        self.restore();
+        if let Err(error) = self.restore() {
+            logger::warn!("cannot restore the clipboard", error = error);
+        }
     }
 }
 
@@ -75,13 +80,21 @@ pub(super) fn paste(text: &str, send: impl FnOnce() -> Result<(), Error>) -> Res
     let _held = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let excluded = excluded_formats()?;
     let excluded_ids: Vec<u32> = excluded.iter().map(|(format, _)| *format).collect();
-    let borrowed = vec![(
-        u32::from(CF_UNICODETEXT.0),
-        text.encode_utf16()
-            .chain([0])
-            .flat_map(u16::to_le_bytes)
-            .collect::<Vec<u8>>(),
-    )];
+    let format = registered(::windows::core::w!("nyaw.ClipboardBorrow"))?;
+    // SAFETY: 新しい借用の識別子を作るだけ。
+    let token = unsafe { CoCreateGuid() }
+        .map_err(clipboard_error)?
+        .to_u128();
+    let borrowed = vec![
+        (format, token.to_le_bytes().to_vec()),
+        (
+            u32::from(CF_UNICODETEXT.0),
+            text.encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<u8>>(),
+        ),
+    ];
     // 保存と借用は、クリップボードを 1 回だけ開く間に行う（開き直しの間に別のコピーを取り込まない）。
     let saved = {
         let _open = open()?;
@@ -90,7 +103,11 @@ pub(super) fn paste(text: &str, send: impl FnOnce() -> Result<(), Error>) -> Res
         // SAFETY: クリップボードを開いている間だけ `set` を呼ぶ。
         if let Err(error) = unsafe { set(&borrowed, &excluded) } {
             // SAFETY: 失敗しても、開いたまま元の中身へ戻す。
-            unsafe { restore_open(&saved, &excluded) };
+            if let Err(restore) = unsafe { set(&saved, &excluded) } {
+                return Err(Error(format!(
+                    "{error}; cannot restore the clipboard: {restore}"
+                )));
+            }
             return Err(error);
         }
         saved
@@ -98,18 +115,21 @@ pub(super) fn paste(text: &str, send: impl FnOnce() -> Result<(), Error>) -> Res
     let mut borrowed = Borrowed {
         saved: Some(saved),
         excluded,
-        text: borrowed[0].1.clone(),
+        marker: (format, token),
     };
     let result = catch_unwind(AssertUnwindSafe(|| {
         send().map(|()| {
             thread::sleep(WAIT);
         })
     }));
-    // 送信側が panic しても、借用したまま終わらせない。
-    borrowed.restore();
-    match result {
-        Ok(result) => result,
-        Err(panic) => resume_unwind(panic),
+    let restored = borrowed.restore();
+    match (result, restored) {
+        (Ok(Ok(())), restored) => restored,
+        (Ok(Err(error)), Ok(())) => Err(error),
+        (Ok(Err(error)), Err(restore)) => Err(Error(format!(
+            "{error}; cannot restore the clipboard: {restore}"
+        ))),
+        (Err(panic), _) => resume_unwind(panic),
     }
 }
 
@@ -306,60 +326,45 @@ unsafe fn place_one(format: u32, mut memory: NotPlaced) -> Result<(), Error> {
     }
 }
 
-/// 開いているクリップボードに、保存した中身を戻す。
-///
-/// # Safety
-/// 呼び出し側はクリップボードを開いておくこと。
-unsafe fn restore_open(saved: &Saved, excluded: &[(u32, u32)]) {
-    // SAFETY: 保存した中身と、履歴などへの対象外の指定を置く。
-    if let Err(error) = unsafe { set(saved, excluded) } {
-        logger::warn!("cannot restore the clipboard", error = error);
+/// 確認と復元は同じオープンで行う。開けない場合は呼び出し側で再試行できる。
+fn restore_if_still(
+    marker: (u32, u128),
+    saved: &Saved,
+    excluded: &[(u32, u32)],
+) -> Result<(), Error> {
+    let _open = open().or_else(|_| open())?;
+    // SAFETY: 開いているクリップボードの借用識別子を読み、まだ一致するときだけ戻す。
+    unsafe {
+        if still_borrowed_open(marker)? {
+            set(saved, excluded)?;
+        }
     }
+    Ok(())
 }
 
-/// 借用中にほかのアプリがクリップボードを差し替えていないか。確認と復元は同じオープンで行う
-/// （開いている間はほかのアプリがクリップボードを開けないため、確認の後に差し替えられない）。
-fn restore_if_still(text: &[u8], saved: &Saved, excluded: &[(u32, u32)]) {
-    let Ok(_open) = open() else {
-        logger::warn!("cannot restore the clipboard");
-        return;
-    };
-    // SAFETY: 開いているクリップボードの文字を見るだけである。
-    if unsafe { still_borrowed_open(text) } {
-        // SAFETY: 開いているクリップボードに、保存した中身を戻す。
-        unsafe { restore_open(saved, excluded) };
-    } else {
-        logger::warn!("the clipboard text changed during paste, so it was not restored");
-    }
-}
-
-/// クリップボードの文字が、まだ借りている間の文字か。形式の列挙で変換形式が付くことがあるため、
-/// 番号ではなく文字そのものを比べる（世代番号は、変換形式が追加されるだけでも増えるため、判定には使わない）。
-///
 /// # Safety
 /// 呼び出し側はクリップボードを開いておくこと。
-unsafe fn still_borrowed_open(text: &[u8]) -> bool {
-    // SAFETY: 開いているクリップボードから文字を得る。
-    let Ok(handle) = (unsafe { GetClipboardData(u32::from(CF_UNICODETEXT.0)) }) else {
-        return false;
-    };
+unsafe fn still_borrowed_open((format, token): (u32, u128)) -> Result<bool, Error> {
+    // SAFETY: 開いているクリップボードから借用識別子を得る。
+    if unsafe { IsClipboardFormatAvailable(format) }.is_err() {
+        return Ok(false);
+    }
+    let handle = unsafe { GetClipboardData(format) }.map_err(clipboard_error)?;
     let memory = HGLOBAL(handle.0);
+    let expected = token.to_le_bytes();
     // SAFETY: `handle` はクリップボードのデータである。
-    let size = unsafe { GlobalSize(memory) };
-    if size != text.len() {
-        return false;
+    if unsafe { GlobalSize(memory) } < expected.len() {
+        return Ok(false);
     }
-    // SAFETY: 得た `HGLOBAL` を、大きさの範囲で読む。
     let locked = unsafe { GlobalLock(memory) };
     if locked.is_null() {
-        return false;
+        return Err(clipboard_error("cannot read the clipboard borrow marker"));
     }
-    // SAFETY: ロックの間、`size` バイトが有効である。
-    let current = unsafe { std::slice::from_raw_parts(locked.cast::<u8>(), size) };
-    let borrowed = current == text;
-    // SAFETY: ロックを解く。
+    // SAFETY: ロックの間、確認済みの範囲を読み、ロックを解く。
+    let current = unsafe { std::slice::from_raw_parts(locked.cast::<u8>(), expected.len()) };
+    let borrowed = current == expected;
     let _ = unsafe { GlobalUnlock(memory) };
-    borrowed
+    Ok(borrowed)
 }
 
 #[cfg(test)]
@@ -423,6 +428,24 @@ mod tests {
             .collect()
     }
 
+    struct RestoreTestClipboard(Saved);
+
+    impl Drop for RestoreTestClipboard {
+        fn drop(&mut self) {
+            let result = open().and_then(|_open| {
+                // SAFETY: 開いたクリップボードに操作前の中身を戻す。
+                unsafe { set(&self.0, &[]) }
+            });
+            if let Err(error) = result {
+                if std::thread::panicking() {
+                    eprintln!("cannot restore the test clipboard: {error}");
+                } else {
+                    panic!("cannot restore the test clipboard: {error}");
+                }
+            }
+        }
+    }
+
     /// 実機: 本物のクリップボードを借りて貼り付け、借りている間は対象外の形式が付き、
     /// 終わると元の中身（文字と `CF_DIB`）へ戻ることを確かめる。操作中の中身は最後に戻す。
     /// `cargo test -p desktop --lib windows::paste::tests -- --ignored --nocapture`
@@ -436,6 +459,7 @@ mod tests {
             // SAFETY: 開いたクリップボードの中身を保存する。保存できなければ、触る前に失敗させる。
             unsafe { save(&excluded_ids) }.unwrap()
         };
+        let restore = RestoreTestClipboard(current);
         let dib: Vec<u8> = (0..=255u8).cycle().take(4096).collect();
         {
             let _open = open().unwrap();
@@ -462,11 +486,6 @@ mod tests {
         });
         let after_text = read(unicode).map(|bytes| text_of(&bytes));
         let after_dib = read(8);
-        {
-            let _open = open().unwrap();
-            // SAFETY: 操作前に戻す。
-            unsafe { set(&current, &[]) }.unwrap();
-        }
         assert!(result.is_ok(), "{result:?}");
         assert_eq!(seen.as_deref(), Some("borrowed🐈"));
         assert!(
@@ -475,5 +494,18 @@ mod tests {
         );
         assert_eq!(after_text.as_deref(), Some("before"));
         assert_eq!(after_dib.as_deref(), Some(dib.as_slice()));
+
+        paste("same text", || {
+            let _open = open()?;
+            // SAFETY: 別のコピーが同じ文字を置いた状態を再現する。
+            unsafe { set(&[(unicode, utf16("same text"))], &[]) }
+        })
+        .unwrap();
+        assert_eq!(
+            read(unicode).map(|b| text_of(&b)).as_deref(),
+            Some("same text")
+        );
+        assert!(read(8).is_none());
+        drop(restore);
     }
 }

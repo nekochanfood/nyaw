@@ -547,6 +547,10 @@ pub trait VrBackend {
     fn scene_apps(&mut self) -> Vec<u32> {
         self.scene_app().into_iter().collect()
     }
+    /// 転送先の候補。OpenXR では主アプリの名前に一致するものだけ（未同定なら `None`）。
+    fn forwarding_apps(&mut self) -> Option<Vec<u32>> {
+        None
+    }
     /// Monado 系の操作（デバイス一覧、リセンター、主アプリの切り替えなど）の入口。
     /// 対応するランタイムだけが返し、ほかは `None`。操作自体は [`MonadoControl`] に分ける。
     fn monado(&mut self) -> Option<&mut dyn MonadoControl> {
@@ -675,6 +679,9 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     }
     fn scene_apps(&mut self) -> Vec<u32> {
         (**self).scene_apps()
+    }
+    fn forwarding_apps(&mut self) -> Option<Vec<u32>> {
+        (**self).forwarding_apps()
     }
     fn monado(&mut self) -> Option<&mut dyn MonadoControl> {
         (**self).monado()
