@@ -119,7 +119,9 @@ fn paste_wayland(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<
             Ok(())
         }
         Ok(false) => {
-            logger::warn!("the clipboard changed while borrowing the text; keeping the new content");
+            logger::warn!(
+                "the clipboard changed while borrowing the text; keeping the new content"
+            );
             Ok(())
         }
         Err(error) => {
@@ -127,7 +129,9 @@ fn paste_wayland(text: &str, send: impl FnOnce() -> io::Result<bool>) -> Result<
                 "cannot verify clipboard ownership; the clipboard was not restored",
                 error = error
             );
-            Err(Error(format!("the clipboard could not be restored: {error}")))
+            Err(Error(format!(
+                "the clipboard could not be restored: {error}"
+            )))
         }
     };
     finish(result).and(restored)
