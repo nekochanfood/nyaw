@@ -873,24 +873,30 @@ impl State {
         let Ok((mut reader, writer)) = std::io::pipe() else {
             return;
         };
-        let sent = self.primary_owner == self.root_of(window)
-            && TEXT_TYPES.iter().any(|mime| {
+        let mime = if self.primary_owner == self.root_of(window) {
+            TEXT_TYPES.into_iter().find(|&mime| {
                 let Ok(fd) = writer.try_clone() else {
                     return false;
                 };
-                request_primary_client_selection(&self.seat, (*mime).into(), fd.into()).is_ok()
-            });
+                request_primary_client_selection(&self.seat, mime.into(), fd.into()).is_ok()
+            })
+        } else {
+            None
+        };
         drop(writer);
-        if !sent {
+        let Some(mime) = mime else {
             let _ = reply.send(None);
             return;
-        }
+        };
         let _ = thread::Builder::new()
             .name("selection-read".into())
             .spawn(move || {
                 // 受け側（`primary_selection`）の待ち時間に合わせる。
                 let read = read_with_deadline(&mut reader, Duration::from_secs(2), 16 << 20);
-                let _ = reply.send(read.and_then(|b| String::from_utf8(b).ok()));
+                let _ = reply.send(read.and_then(|bytes| match mime {
+                    "STRING" => Some(bytes.into_iter().map(char::from).collect()),
+                    _ => String::from_utf8(bytes).ok(),
+                }));
             });
     }
 

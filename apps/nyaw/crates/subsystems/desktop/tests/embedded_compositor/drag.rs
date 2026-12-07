@@ -200,8 +200,13 @@ impl Dispatch<primary_source::ZwpPrimarySelectionSourceV1, ()> for Client {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let primary_source::Event::Send { fd, .. } = event {
-            send(fd, "selected");
+        if let primary_source::Event::Send { mime_type, fd } = event {
+            let bytes = if mime_type == "STRING" {
+                &b"s\xe9lection"[..]
+            } else {
+                &b"selected"[..]
+            };
+            std::fs::File::from(fd).write_all(bytes).unwrap();
         }
     }
 }
@@ -324,13 +329,15 @@ fn open(display: &str, app_id: &'static str, drags: bool) -> Arc<Mutex<Vec<Strin
         surface.commit();
         let icon = compositor.create_surface(&qh, ());
         let icon_buffer = buffer(window_len, ICON, ICON);
+        let mut selection_mime = MIME;
         loop {
             if queue.blocking_dispatch(&mut state).is_err() || state.closed {
                 return;
             }
             if let Some(serial) = state.pressed.take().filter(|_| state.drags) {
                 let selection = manager.create_source(&qh, ());
-                selection.offer(MIME.into());
+                selection.offer(selection_mime.into());
+                selection_mime = "STRING";
                 primary.set_selection(Some(&selection), serial);
                 let data = state.data.as_ref().unwrap().create_data_source(&qh, ());
                 data.offer(MIME.into());
@@ -375,13 +382,16 @@ pub fn between_windows(display: &str) {
     wait("the drag to start", Duration::from_secs(5), || {
         has(&source, "dragging").then_some(())
     });
-    let text = wait("the selection", Duration::from_secs(5), || {
-        let selection = from
-            .selection([0.25, 0.5])
-            .recv_timeout(Duration::from_secs(3));
-        selection.ok()?.text
-    });
-    assert_eq!(text, "selected");
+    let check_selection = |expected| {
+        wait("the selection", Duration::from_secs(5), || {
+            let selection = from
+                .selection([0.25, 0.5])
+                .recv_timeout(Duration::from_secs(3))
+                .ok()?;
+            (selection.text.as_deref() == Some(expected)).then_some(())
+        });
+    };
+    check_selection("selected");
     let icon = wait("the drag icon", Duration::from_secs(5), || {
         from.drag_image()
     });
@@ -418,6 +428,7 @@ pub fn between_windows(display: &str) {
             == 2)
             .then_some(())
     });
+    check_selection("sélection");
     onto.close().unwrap();
     wait("the target to close", Duration::from_secs(5), || {
         (onto.poll()?.status == desktop::Status::Closed).then_some(())

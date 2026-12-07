@@ -628,7 +628,10 @@ mod tests {
             panic!("{files:?}");
         };
         assert_eq!(file.file_name().unwrap(), "picture.png");
-        assert!(file.starts_with(std::env::temp_dir().join("nyaw-drop-v2")));
+        let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+            .join(os::app().id)
+            .join("nyaw-drop-v2");
+        assert!(file.starts_with(root));
         assert_eq!(std::fs::read(file).unwrap(), b"png");
     }
 

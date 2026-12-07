@@ -520,8 +520,8 @@ pub(super) struct Capture {
     mouse: MouseDevice,
     /// 押したまま別の取得元の上へ操作した（戻ったら、このウィンドウを前に出し直す）。
     away: bool,
-    /// 最後に押した位置（[`Capture::drop_into`] をやめるときに戻る）。押していなければ `None`。
-    pressed_at: Option<POINT>,
+    /// 押した位置と、その点にあった最上位ウィンドウ。
+    pressed_at: Option<(POINT, HWND)>,
     /// 最後に取得したカーソルのハンドルと画像（同一ハンドルであれば再取得を省略する）。
     cursor: Option<(isize, Option<Arc<Cursor>>)>,
     /// 取得元の手前に出ているメニュー（手前から順）。押した所がメニューなら、取得元でなくても入力を送る。
@@ -852,34 +852,54 @@ impl Drop for Grab {
 }
 
 impl Capture {
+    /// 押した位置が元のウィンドウに届くときだけ、そこへ戻して離す。
+    fn release_at_press(&mut self, touch: Touch) -> Result<(), Error> {
+        let Some((point, window)) = self.pressed_at.filter(|(_, window)| !window.is_invalid())
+        else {
+            return self.mouse.cancel_drag(touch.id);
+        };
+        if window_at(point) != window {
+            raise(window);
+        }
+        if wait_for_drop_point(window, || Some(point)).is_some() {
+            self.mouse
+                .send(touch.id, TouchPhase::Up, point, Button::Left)
+        } else {
+            self.mouse.cancel_drag(touch.id)
+        }
+    }
+
     /// 押したままのマウスを `at` へ運んで離す。ドロップ先がドラッグの通知を受けてから離す。
-    /// 移動に失敗しても、ボタンは必ず離す。
-    fn release_at(&mut self, touch: Touch, at: POINT) -> Result<(), Error> {
+    /// 移動できなかったり、行き先が隠れたりしたらドラッグを取り消す。
+    fn release_at(&mut self, touch: Touch, at: POINT, target: Option<HWND>) -> Result<(), Error> {
         self.away = true;
+        let offset = POINT {
+            x: at.x + 1,
+            y: at.y,
+        };
+        let offset = if target.is_some_and(|window| window_at(offset) != window) {
+            at
+        } else {
+            offset
+        };
         let mut result = Ok(());
-        for dx in [0, 1] {
-            let point = POINT {
-                x: at.x + dx,
-                y: at.y,
-            };
+        for point in [at, offset] {
             if let Err(error) = self
                 .mouse
                 .send(touch.id, TouchPhase::Move, point, Button::Left)
-                && result.is_ok()
             {
                 result = Err(error);
+                break;
             }
             std::thread::sleep(DRAG_OVER_WAIT);
         }
-        let up = self.mouse.send(
-            touch.id,
-            TouchPhase::Up,
-            POINT {
-                x: at.x + 1,
-                y: at.y,
-            },
-            Button::Left,
-        );
+        let point = if target.is_some() { at } else { offset };
+        let up = if result.is_err() || target.is_some_and(|window| window_at(point) != window) {
+            self.mouse.cancel_drag(touch.id)
+        } else {
+            self.mouse
+                .send(touch.id, TouchPhase::Up, point, Button::Left)
+        };
         result.and(up)
     }
 }
@@ -1028,24 +1048,42 @@ impl Session for Capture {
         } else {
             normalized_point(self.bounds()?, touch.x, touch.y)
         };
-        if touch.phase == TouchPhase::Down {
-            self.pressed_at = Some(point);
+        let starts_press = touch.phase == TouchPhase::Down && self.mouse.pressed_by.is_none();
+        let window = starts_press.then(|| window_at(point));
+        self.mouse.send(touch.id, touch.phase, point, button)?;
+        if let Some(window) = window {
+            self.pressed_at = Some((point, window));
         }
-        self.mouse.send(touch.id, touch.phase, point, button)
+        Ok(())
     }
 
     // マウスは 1 台なので、移動先の座標へ動かせば、ドラッグ＆ドロップは OS とアプリがそのまま行う。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
-        let Ok(bounds) = bounds_of(onto) else {
+        if touch.phase == TouchPhase::Up && self.mouse.pressed_by != Some(touch.id) {
             return Ok(());
+        }
+        let Ok(bounds) = bounds_of(onto) else {
+            return if touch.phase == TouchPhase::Up {
+                self.release_at_press(touch)
+            } else {
+                Ok(())
+            };
         };
-        let point = normalized_point(bounds, touch.x, touch.y);
+        let mut point = normalized_point(bounds, touch.x, touch.y);
         if onto.kind == SourceKind::Window {
             let target = HWND(onto.target as _);
-            // 別のウィンドウに隠れていれば前に出す（ドラッグ中の絵のウィンドウは、点の下の判定にかからない）。
-            // SAFETY: 点の下のウィンドウを調べるだけ。
-            if unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) } != target {
+            // 別のウィンドウに隠れていればフォーカスを移さずに前に出す。
+            if window_at(point) != target {
                 raise(target);
+            }
+            if touch.phase == TouchPhase::Up {
+                let Some(reached) = wait_for_drop_point(target, || {
+                    let bounds = bounds_of(onto).ok()?;
+                    Some(normalized_point(bounds, touch.x, touch.y))
+                }) else {
+                    return self.mouse.cancel_drag(touch.id);
+                };
+                point = reached;
             }
         }
         self.away = true;
@@ -1053,28 +1091,21 @@ impl Session for Capture {
     }
 
     /// `WM_DROPFILES` で受け取るウィンドウには、受け取り用のウィンドウで離してから、ファイルのパスを送る。
-    /// ほかのウィンドウには、実際のマウスを中央へ運んで離すので、アプリが始めた OS のドラッグ＆ドロップがそのまま
-    /// 落ちる。ドラッグが取り消されないように、フォーカスは移さない。ウィンドウを前に出せなければ、押した位置へ
-    /// 戻して離す（ほかのアプリに落とさない）。
+    /// ほかのウィンドウでは、フォーカスを移さずに前へ出し、確認できた中央へ運んで離す。
     fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
-        // 押した位置が分からなければ、接点の座標から求める。どちらも無ければ、変な所で離さずにやめる。
-        let Some(pressed_at) = self.pressed_at.or_else(|| {
-            self.bounds()
-                .ok()
-                .map(|bounds| normalized_point(bounds, touch.x, touch.y))
-        }) else {
-            logger::warn!(
-                "the dragged item was not pressed here, so it is not dropped",
-                pid = pid
-            );
+        if self.mouse.pressed_by != Some(touch.id) {
             return Ok(());
-        };
+        }
         let target = main_window(pid);
         if let Some(window) = target.filter(|&w| drop::accepts_files(w)) {
-            let catcher = drop::Catcher::open(pressed_at);
-            let at = catcher.as_ref().map_or(pressed_at, |c| c.point);
-            self.release_at(touch, at)?;
-            let files = catcher.map(|c| c.files()).unwrap_or_default();
+            let Some(catcher) = self
+                .pressed_at
+                .and_then(|(point, _)| drop::Catcher::open(point))
+            else {
+                return self.mouse.cancel_drag(touch.id);
+            };
+            self.release_at(touch, catcher.point, None)?;
+            let files = catcher.files();
             if files.is_empty() {
                 logger::warn!("the dragged item has no file to hand over", pid = pid);
                 return Ok(());
@@ -1085,31 +1116,23 @@ impl Session for Capture {
             }
             return Ok(());
         }
-        let point = target.and_then(|window| {
+        if let Some(window) = target {
             // SAFETY: 最小化していれば、フォーカスを移さずに戻す。
             if unsafe { IsIconic(window) }.as_bool() {
                 let _ = unsafe { ShowWindowAsync(window, SW_SHOWNOACTIVATE) };
             }
             raise(window);
-            let mut rect = RECT::default();
-            // SAFETY: 出力先は呼び出しの間有効。
-            unsafe { GetWindowRect(window, &mut rect) }.ok()?;
-            let point = normalized_point(rect, 0.5, 0.5);
-            let deadline = Instant::now() + DROP_WAIT;
-            // SAFETY: 点の下のウィンドウを調べるだけ。
-            while unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) } != window {
-                if Instant::now() >= deadline {
-                    return None;
-                }
-                std::thread::sleep(Duration::from_millis(10));
+            if let Some(point) = wait_for_drop_point(window, || {
+                let mut rect = RECT::default();
+                // SAFETY: 出力先は呼び出しの間有効。
+                unsafe { GetWindowRect(window, &mut rect) }.ok()?;
+                Some(normalized_point(rect, 0.5, 0.5))
+            }) {
+                return self.release_at(touch, point, Some(window));
             }
-            Some(point)
-        });
-        self.release_at(touch, point.unwrap_or(pressed_at))?;
-        if point.is_none() {
-            logger::warn!("cannot drop onto the game window", pid = pid);
         }
-        Ok(())
+        logger::warn!("cannot drop onto the game window", pid = pid);
+        self.mouse.cancel_drag(touch.id)
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
@@ -1292,6 +1315,37 @@ impl MouseDevice {
         Ok(())
     }
 
+    /// Esc を先に送り、OS のドラッグを取り消してからボタンを離す。
+    fn cancel_drag(&mut self, id: u32) -> Result<(), Error> {
+        if self.pressed_by != Some(id) {
+            return Ok(());
+        }
+        let key = |flags| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_ESCAPE,
+                    dwFlags: flags,
+                    ..Default::default()
+                },
+            },
+        };
+        let size = size_of::<INPUT>() as i32;
+        let up = key(KEYEVENTF_KEYUP);
+        // SAFETY: 有効な INPUT 配列と構造体の大きさを渡す。
+        let sent = unsafe { SendInput(&[key(KEYBD_EVENT_FLAGS(0)), up], size) };
+        if sent == 0 {
+            return Err(Error(
+                "desktop drag cancellation was rejected by Windows".into(),
+            ));
+        }
+        if sent == 1 {
+            // SAFETY: 挿入された Esc の押下に対応する解放を再送する。
+            let _ = unsafe { SendInput(&[up], size) };
+        }
+        self.send(id, TouchPhase::Cancel, POINT::default(), Button::Left)
+    }
+
     fn scroll(&mut self, point: POINT, dx: f32, dy: f32) -> Result<(), Error> {
         Self::move_to(point)?;
         for (i, flag, delta) in [(0, MOUSEEVENTF_WHEEL, dy), (1, MOUSEEVENTF_HWHEEL, dx)] {
@@ -1329,6 +1383,24 @@ impl Drop for MouseDevice {
 /// ドロップ先のウィンドウが前に出るのを待つ時間と、ドラッグの通知が届くのを待つ時間。
 const DROP_WAIT: Duration = Duration::from_secs(1);
 const DRAG_OVER_WAIT: Duration = Duration::from_millis(100);
+
+fn window_at(point: POINT) -> HWND {
+    // SAFETY: 点の下のウィンドウを調べるだけ。
+    unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) }
+}
+
+fn wait_for_drop_point(target: HWND, mut point: impl FnMut() -> Option<POINT>) -> Option<POINT> {
+    let deadline = Instant::now() + DROP_WAIT;
+    loop {
+        if let Some(point) = point().filter(|&point| window_at(point) == target) {
+            return Some(point);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
 
 /// 取得元の、仮想デスクトップ上の範囲。
 fn bounds_of(source: &Source) -> Result<RECT, Error> {

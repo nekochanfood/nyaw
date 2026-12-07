@@ -58,12 +58,18 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
   - **実機のテスト**: `src/text.rs` の `live_typing`（`#[ignore]`）は、デスクトップの X11（Xwayland を含む）に `xterm` を立ち上げ、`type_text` で送った文字列が、そのまま届くかを調べる。ASCII の表示可能な文字すべて、記号、URL、VRChat のチャットの上限（144 文字）、日本語、絵文字、アクセント付きの文字、改行とタブを試す。元のクリップボードが、空、文字、HTML つきの文字、画像のそれぞれで、元の形式のまま戻ることと、Klipper の履歴に残らないことも調べる。前面のウィンドウを切り替えて入力を送るので、操作中には実行しない。`cargo test -p desktop --lib live_typing -- --ignored --nocapture --test-threads=1`。
   - **環境ごとの対応**: 実機で確かめたのは KDE（Wayland、Xwayland のゲーム）と Windows である。Windows は `windows/paste.rs` の実機テスト（借りている間の除外形式と、文字・`CF_DIB` の復元）と、`tests/windows_drag.rs` の case3（RichEdit への貼り付けと、元の文字への復元）で確かめる。`tests/linux_drag.rs` は、同じ流れを X11（Xvfb）と sway で CI が検証する。PR ブランチでは VM（Arch Linux、専用ユーザー）でも実行し、結果が変更前のブランチと一致することを確かめた（VM の環境では一部のケースが失敗するが、変更前も同じ）。sway と wlroots 系は、`swaymsg` で前面にし、`Ctrl+V` を仮想キーボードで送る（`keyboard.rs` の `ctrl_v_wayland`）。X11 のウィンドウマネージャーは `_NET_ACTIVE_WINDOW` で前面にする。GNOME（Mutter）は data-control が無いので、クリップボードは X11 側を借り、`Ctrl+V` は RemoteDesktop portal（`portal.rs` の `ctrl_v_with`）で送る。コードは固定せず、コンポジタの配列から左 Ctrl と v を引く（`keyboard.rs` の `compositor_ctrl_v_codes`）。許可はクリップボードを借りる前に確認し、送る直前に対象ウィンドウのフォーカスを再確認する。XTest のキーは GNOME の Xwayland のウィンドウに届かない（VM で確かめた）。送れるのは Xwayland のゲームだけである。Hyprland は `hyprctl`（`src/linux/hyprland.rs`）で前面にし、data-control と仮想キーボードがあるので sway と同じく送れる（Xwayland と Wayland の両方）。文字入力はフォーカスの移動から復元まで直列化する（`text.rs` の `TYPE_LOCK`）。Wayland ネイティブのゲームへのファイルドロップは、中心が別のウィンドウに覆われていないことを確認してから渡す。
   - **KDE（Wayland）**: Xwayland は、コンポジタのフォーカスが無いウィンドウに入力を渡さない。sway は `swaymsg` で、Hyprland は `hyprctl` で、KDE は KWin の D-Bus（`org.kde.KWin` の `/Scripting`。`src/linux/kwin.rs`）のスクリプトで、ゲームのウィンドウをコンポジタ側で前面にしてから送る。KDE は、Xwayland のアプリが入力を送るときに、デスクトップ上に「リモートコントロール」の確認画面を出す（許可済みのアプリは `kwinrc` の `XwaylandEisNoPromptApps`）。VR の中では押せないので、デスクトップで一度許可しておく（許可前の挙動は未確認）。
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6482bb4cdd70d40088036c3b7905de134b0f94757db4ee0a704c4697c605f4c9 -->
+
 - **ウィンドウへのドロップ (`Stream::drop_into`)**: どの渡し方も、クリップボードは使わない。
   - **Linux**（`src/linux/xdnd.rs`）: nyaw から起動したアプリが取得元の場合だけ。ドラッグ中のアプリから中身を読み、nyaw の中のドラッグを取り消して、ゲームの X11 のウィンドウ（Xwayland を含む）へ XDND で `text/uri-list` を渡す。中身しか無い画像は、一時フォルダーに書き出す。ポインターは動かさない。Wine（Proton）は、これを Windows のファイルドロップとして受け取る。Wayland ネイティブのウィンドウには、sway の上でだけ、ホストのドラッグとして渡す。
   - **X11 の画面が取得元の場合**: ドラッグはホストのアプリと X サーバーが行う。別の画面へは、その画面の座標へポインタを動かす。ゲームへは、ゲームのウィンドウの中央へ運んで離す。項目かどうかは、押した後に `XdndSelection` を所有したアプリの形式で判定する。nyaw から起動したアプリから X11 の画面へは、中身を読んで XDND で落とす。
   - **Windows**（`src/windows/drop.rs`）: 渡し方は、ドロップ先がファイルを受け取る方法で分ける。
-    - `WM_DROPFILES` で受け取るウィンドウ（`WS_EX_ACCEPTFILES`。Resonite など）: 押した位置に、ほぼ透明な受け取り用のウィンドウを開いて離し、受け取ったファイルのパスを `WM_DROPFILES` で送る。ブラウザーの画像は実ファイルの無い仮想ファイル（`FileGroupDescriptorW`）で、このウィンドウには直接落とせないためである。仮想ファイルは一時フォルダー（`%TEMP%\nyaw-drop-v2`。Linux は `XDG_RUNTIME_DIR\nyaw-drop-v2` を優先し、無ければ一時フォルダー。旧ビルドが同名の `nyaw-drop` を初回に丸ごと消すため、ルート名を分ける）へ書き出す。受け取った側が後で読むので、最近の 32 件のフォルダーだけを残し、それより古いものは消す。フォルダーとファイルは排他的に作り、既存の名前は再利用しない（Linux では親フォルダーがリンクでなく現在の利用者のものであることも確かめ、確かめられないときは書き出さない）。1 件の大きさは 512MiB までで、超えるものは渡さない。受け取り用のウィンドウはフォーカスを奪わずに出す（奪うと Edge のドラッグが取り消された）。
-    - ほかのウィンドウ: 実際のマウスをウィンドウの中央へ運んで離すので、アプリが始めた OS のドラッグ＆ドロップがそのまま行われる。ウィンドウはフォーカスを移さずに前へ出す。フォーカスを移すと、ドラッグが取り消されることがある（実機テストで 6 回中 3 回失敗した）。前に出せなければ、押した位置へ戻して離す。
+    - `WM_DROPFILES` で受け取るウィンドウ（`WS_EX_ACCEPTFILES`。Resonite など）: 押した位置に、ほぼ透明な受け取り用のウィンドウを開いて離し、受け取ったファイルのパスを `WM_DROPFILES` で送る。ブラウザーの画像は実ファイルの無い仮想ファイル（`FileGroupDescriptorW`）で、このウィンドウには直接落とせないためである。仮想ファイルは利用者別のアプリ用ディレクトリ直下の `nyaw-drop-v2`（Linux は利用者の `XDG_RUNTIME_DIR` を優先し、無ければ `os::data_dir()` を使う。Windows は `os::data_dir()` を使う。旧ビルドが削除する `nyaw-drop` とは別に置く）へ書き出す。受け取った側が後で読むので、最近の 32 件のフォルダーだけを残し、それより古いものは消す。フォルダーとファイルは排他的に作り、既存の名前は再利用しない（Linux では親フォルダーがリンクでなく現在の利用者のものであることも確かめ、確かめられないときは書き出さない）。1 件の大きさは 512MiB までで、超えるものは渡さない。受け取り用のウィンドウはフォーカスを奪わずに出す（奪うと Edge のドラッグが取り消された）。
+    - ほかのウィンドウ: 実際のマウスをウィンドウの中央へ運んで離すので、アプリが始めた OS のドラッグ＆ドロップがそのまま行われる。ウィンドウはフォーカスを移さずに前へ出す。フォーカスを移すと、ドラッグが取り消されることがある（実機テストで 6 回中 3 回失敗した）。中央が対象に届くことを確認できなければ、Esc でドラッグを取り消してからボタンを離す。
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Linux の配信と操作
 

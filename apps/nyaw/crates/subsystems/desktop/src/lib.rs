@@ -678,17 +678,27 @@ pub fn os_keyboard() -> os::keyboard::Watcher {
 }
 
 /// 中身をファイルにして渡すときに書き出すフォルダ。受け取った側が後で読むので消さず、最近のフォルダーだけを残す。
-/// Linux では利用者専用の実行時ディレクトリを使い、共有の一時ディレクトリに予測可能な名前で置かない。
+/// 利用者ごとのアプリ用ディレクトリを使う。Linux では利用者専用の実行時ディレクトリを優先する。
 /// フォルダーは排他的に作るため、再起動後に連番が戻っても既存のフォルダーを再利用しない。
 pub(crate) fn drop_folder() -> Option<std::path::PathBuf> {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     #[cfg(target_os = "linux")]
-    let base = std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|value| !value.is_empty())
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    #[cfg(not(target_os = "linux"))]
-    let base = std::env::temp_dir();
+        .filter(|path| path.is_absolute() && own_dir(path))
+    {
+        let base = runtime.join(os::app().id);
+        ensure_drop_root(&base)?;
+        return drop_folder_in(&base, &NEXT);
+    }
+
+    let base = os::data_dir()?;
+    std::fs::create_dir_all(base.parent()?).ok()?;
+    match create_drop_dir(&base) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && own_dir(&base) => {}
+        Err(_) => return None,
+    }
     drop_folder_in(&base, &NEXT)
 }
 
