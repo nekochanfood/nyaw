@@ -33,6 +33,9 @@ test.describe("言語の振り分け", () => {
     ["/ja/features/?ref=x", "/ja/about?ref=x", false],
     ["/jp/features/?ref=x", "/ja/about?ref=x", false],
     ["/features?ref=x", "/en/about?ref=x", true],
+    ["/ja/features//?ref=x", "/ja/about?ref=x", false],
+    ["/jp/features//?ref=x", "/ja/about?ref=x", false],
+    ["/features//?ref=x", "/en/about?ref=x", true],
   ] as const) {
     test(`旧 URL ${path} は新しいページへ直接転送する`, async ({ request }) => {
       const res = await request.get(path, {

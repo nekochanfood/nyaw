@@ -92,7 +92,7 @@ pub struct PanelControl {
     pub nav_bars: HashMap<PanelId, PanelId>,
     /// ドック: 持ち主パネルと、上端に立てる角度（[`kernel::Parent::slot`]）。[`dock`] で使用する。
     pub dock: Option<(PanelId, f32)>,
-    /// 現在ドックに装着されている画面（[`docked`] で有効性を検証してから参照する）。
+    /// 現在ドックに装着されている画面（[`docked`] / [`docked_panel`] で有効性を検証してから参照する）。
     docked: Option<PanelId>,
 }
 
@@ -110,6 +110,22 @@ pub fn dock_slot(cx: &App) -> Option<(PanelId, f32)> {
 pub fn docked(cx: &App) -> Option<PanelId> {
     let (owner, _) = dock_slot(cx)?;
     let ctl = cx.global::<PanelControl>();
+    ctl.docked.filter(|id| {
+        ctl.panels
+            .get(id)
+            .is_none_or(|p| !p.status.closed && p.status.parent.is_none_or(|p| p == owner))
+    })
+}
+
+/// 現在ドックに装着されている画面（表示用）。持ち主が隠れていても、閉じていない装着中の画面を返す。
+/// ドッキング操作の可否は [`docked`]（隠れた持ち主では無効）が担い、こちらは選択中の表示だけに使う。
+/// 隠している間も選択中であることには変わりがないため、非表示アニメーションの最中や、
+/// 出し直しの最中に選択表示が外れない。
+pub fn docked_panel(cx: &App) -> Option<PanelId> {
+    let ctl = cx.try_global::<PanelControl>()?;
+    let (owner, _) = ctl
+        .dock
+        .filter(|(owner, _)| !ctl.panels.get(owner).is_some_and(|p| p.status.closed))?;
     ctl.docked.filter(|id| {
         ctl.panels
             .get(id)

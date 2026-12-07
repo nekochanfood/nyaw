@@ -2,7 +2,10 @@
 //! X11 と、data-control のある Wayland（KDE Plasma、wlroots 系）で使える。data-control の無い Wayland（GNOME など）
 //! では、Xwayland の X11 のクリップボードを使う。
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::{
+    Mutex, OnceLock,
+    atomic::{AtomicU64, Ordering},
+};
 
 static HOST: OnceLock<Option<Mutex<arboard::Clipboard>>> = OnceLock::new();
 
@@ -42,11 +45,16 @@ pub(super) fn read() -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn write(text: &str) -> bool {
+pub(super) fn write_if_current(text: &str, selection: &AtomicU64, generation: u64) -> bool {
     let Some(host) = host() else {
         return false;
     };
-    match host.lock().unwrap().set_text(text) {
+    let mut host = host.lock().unwrap();
+    // 古いコピーが、新しいコピーの書き込みの後にロックを取ることがある。
+    if selection.load(Ordering::Acquire) != generation {
+        return false;
+    }
+    match host.set_text(text) {
         Ok(()) => true,
         Err(error) => {
             logger::warn!("cannot set the host clipboard", error = error.to_string());
@@ -68,7 +76,41 @@ mod tests {
         }
         assert!(!available());
         assert_eq!(read(), "");
-        assert!(!write("ignored"));
+        assert!(!write_if_current("ignored", &AtomicU64::new(0), 0));
         assert_eq!(read(), "");
+    }
+
+    /// xvfb-run -a env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET NYAW_TEST_CLIPBOARD_XVFB=1 cargo test -p compositor --lib
+    /// -- --ignored a_delayed_copy_does_not_replace_the_newer_host_selection
+    #[test]
+    #[ignore = "writes to an isolated Xvfb clipboard"]
+    fn a_delayed_copy_does_not_replace_the_newer_host_selection() {
+        assert!(std::env::var_os("NYAW_TEST_CLIPBOARD_XVFB").is_some());
+        // Wayland が残っていると Xvfb ではなく実デスクトップのクリップボードを上書きする。
+        assert!(
+            std::env::var_os("WAYLAND_DISPLAY").is_none()
+                && std::env::var_os("WAYLAND_SOCKET").is_none(),
+            "refusing to run against a real Wayland clipboard; unset \
+             WAYLAND_DISPLAY/WAYLAND_SOCKET and run under Xvfb"
+        );
+        let selection = AtomicU64::new(1);
+        let host = host().expect("Xvfb provides a clipboard");
+        let mut newer = host.lock().unwrap();
+        std::thread::scope(|scope| {
+            let (started, starting) = std::sync::mpsc::channel();
+            let current = &selection;
+            let old = scope.spawn(move || {
+                started.send(()).unwrap();
+                write_if_current("older", current, 1)
+            });
+            starting.recv().unwrap();
+            selection.store(2, Ordering::Release);
+            newer.set_text("newer").unwrap();
+            drop(newer);
+            assert!(!old.join().unwrap(), "the delayed copy must be discarded");
+        });
+        assert_eq!(read(), "newer");
+        assert!(write_if_current("current", &selection, 2));
+        assert_eq!(read(), "current");
     }
 }

@@ -90,7 +90,7 @@ use smithay::{
         buffer::BufferHandler,
         compositor::{
             CompositorClientState, CompositorHandler, CompositorState, TraversalAction, get_parent,
-            get_role, with_states, with_surface_tree_downward,
+            get_role, with_states, with_surface_tree_upward,
         },
         dmabuf::{DmabufGlobal, DmabufState},
         input_method::{
@@ -225,6 +225,7 @@ struct Shared {
     drag_icon: Mutex<Option<Image>>,
     /// ドラッグ＆ドロップ中のアプリが渡せる形式（[`drag_types`]）。
     drag_types: Mutex<Vec<String>>,
+    pending_blurs: AtomicU64,
     /// ポインタが最後に指したウィンドウ。カーソルはこのウィンドウの配信にだけ渡す。
     pointed: AtomicU64,
     /// アプリが指定したカーソル（隠していれば `None`）。
@@ -338,6 +339,7 @@ fn start(host: Host) -> Result<Handle, String> {
         focused: AtomicU64::new(0),
         drag_icon: Mutex::default(),
         drag_types: Mutex::default(),
+        pending_blurs: AtomicU64::new(0),
         pointed: AtomicU64::new(0),
         cursor: Mutex::new(None),
         generation: AtomicU64::new(0),
@@ -772,7 +774,10 @@ impl State {
             Command::Pointer { window, event } => self.pointer(window, event),
             Command::Focus { window } => self.focus(Some(self.front(window))),
             Command::Restore { window } => self.restore(window),
-            Command::Blur => self.focus(None),
+            Command::Blur => {
+                self.focus(None);
+                self.shared.pending_blurs.fetch_sub(1, Ordering::AcqRel);
+            }
             Command::Float { window } => self.float(window),
             Command::Close { window } => {
                 if let Some(toplevel) = self
@@ -809,7 +814,11 @@ impl State {
             }
             Command::Keys(keys) => self.keys(&keys),
             Command::Text(text) => self.text(&text),
-            Command::CopyToHost(n) => self.copy_to_host(n),
+            Command::CopyToHost(n) => {
+                if self.selections.load(Ordering::Acquire) == n {
+                    self.copy_to_host(n);
+                }
+            }
             Command::OfferHost(n) => {
                 if self.selections.load(Ordering::Acquire) == n {
                     self.offer_host();
@@ -860,8 +869,7 @@ impl State {
             .spawn(move || {
                 let read = read_with_deadline(&mut reader, COPY_TIMEOUT, 16 << 20);
                 if let Some(text) = read.and_then(|b| String::from_utf8(b).ok())
-                    && selections.load(Ordering::Acquire) == n
-                    && clipboard::write(&text)
+                    && clipboard::write_if_current(&text, &selections, n)
                 {
                     let _ = commands.send(Command::OfferHost(n));
                 }
@@ -1262,7 +1270,9 @@ impl State {
                     dialogs: self
                         .windows
                         .iter()
-                        .filter(|d| d.id != w.id && self.root_of(d.id) == w.id)
+                        .filter(|d| {
+                            d.id != w.id && d.listed.is_some() && self.root_of(d.id) == w.id
+                        })
                         .count(),
                     view: w.view.clone(),
                 })
@@ -1349,7 +1359,7 @@ impl CompositorHandler for State {
             return;
         }
         self.popups.commit(surface);
-        if let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(surface) {
+        if let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(&root) {
             if !popup.is_initial_configure_sent() {
                 let _ = popup.send_configure();
             }
@@ -1568,6 +1578,7 @@ mod tests {
                 focused: AtomicU64::new(0),
                 drag_icon: Mutex::default(),
                 drag_types: Mutex::default(),
+                pending_blurs: AtomicU64::new(0),
                 pointed: AtomicU64::new(0),
                 cursor: Mutex::new(None),
                 generation: AtomicU64::new(3),

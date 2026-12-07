@@ -76,16 +76,23 @@ pub fn running_displays() -> Option<(String, Option<String>)> {
 
 /// キーボードのフォーカスがあるウィンドウ。
 pub fn focused() -> Option<u64> {
-    let id = running()?.shared.focused.load(Ordering::Acquire);
-    (id != 0).then_some(id)
+    let handle = running()?;
+    let shared = &handle.shared;
+    if shared.pending_blurs.load(Ordering::Acquire) != 0 {
+        return None;
+    }
+    let id = shared.focused.load(Ordering::Acquire);
+    (id != 0 && shared.pending_blurs.load(Ordering::Acquire) == 0).then_some(id)
 }
 
 /// ホストの画面を操作したので、コンポジタのウィンドウからフォーカスを外す（キーがホストへ届くようにする）。
 pub fn blur() {
-    if let Some(handle) = running()
-        && handle.shared.focused.swap(0, Ordering::AcqRel) != 0
-    {
-        let _ = handle.send(Command::Blur);
+    if let Some(handle) = running() {
+        // キューに残っている Focus / Press の後にも解除を適用する。適用を待つ間、キーはホストに送る。
+        handle.shared.pending_blurs.fetch_add(1, Ordering::AcqRel);
+        if handle.send(Command::Blur).is_err() {
+            handle.shared.pending_blurs.fetch_sub(1, Ordering::AcqRel);
+        }
     }
 }
 

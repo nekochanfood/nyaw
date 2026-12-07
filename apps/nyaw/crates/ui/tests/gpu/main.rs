@@ -9,6 +9,8 @@
 mod a11y;
 mod anim_cost;
 mod common;
+mod dashboard_fade;
+mod dashboard_real;
 mod dock_magnet;
 mod emoji;
 mod font_weights;
@@ -54,6 +56,8 @@ type Case = (&'static str, fn() -> ExitCode);
 const CASES: &[Case] = &[
     ("a11y", || report(a11y::main)),
     ("anim_cost", || report(anim_cost::main)),
+    ("dashboard_fade", || report(dashboard_fade::main)),
+    ("dashboard_real", || report(dashboard_real::main)),
     ("dock_magnet", || report(dock_magnet::main)),
     ("emoji", || report(emoji::main)),
     ("font_weights", || report(font_weights::main)),
