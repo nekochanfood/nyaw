@@ -905,20 +905,12 @@ mod tests {
         assert_eq!(b.runtime(), Runtime::NoVr);
     }
 
-    /// libmonado 経由の読み取りと操作は、持たないバックエンドでは何もしない、という既定の約束。
+    /// libmonado 経由の読み取りと操作は、持たないバックエンドでは入口自体がない、という既定の約束。
     #[cfg(feature = "novr")]
     #[test]
     fn backends_without_monado_support_do_nothing() {
         let mut b = connect(Some(Runtime::NoVr), true).unwrap();
-        assert!(b.devices().is_empty());
-        assert!(!b.recenter());
-        assert_eq!(b.reference_space_offset(ReferenceSpace::Local), None);
-        assert!(!b.set_reference_space_offset(ReferenceSpace::Local, Pose::IDENTITY));
-        assert!(b.tracking_origins().is_empty());
-        assert!(!b.set_tracking_origin_offset(0, Pose::IDENTITY));
-        assert!(!b.set_primary_app(1));
-        assert!(!b.set_focused_app(1));
-        assert!(!b.set_chroma_key(ChromaKey::default()));
+        assert!(b.monado().is_none());
     }
 
     /// 模擬ランタイムは libmonado 経由の読み取りと操作を記録し、`Box<dyn VrBackend>` でも同じように委譲する。
@@ -959,20 +951,21 @@ mod tests {
         assert!(mock.set_chroma_key(key));
         assert_eq!(mock.chroma_key, Some(key));
 
-        // `Box<dyn VrBackend>` 越しでも同じメソッドが届く。
+        // `Box<dyn VrBackend>` 越しでも `monado()` 経由で同じメソッドが届く。
         let mut backend: Box<dyn VrBackend> = Box::new(mock);
-        assert_eq!(backend.devices().len(), 1);
-        assert!(backend.recenter());
-        assert!(backend.set_reference_space_offset(ReferenceSpace::Stage, at));
+        let monado = backend.monado().expect("the mock offers monado operations");
+        assert_eq!(monado.devices().len(), 1);
+        assert!(monado.recenter());
+        assert!(monado.set_reference_space_offset(ReferenceSpace::Stage, at));
         assert_eq!(
-            backend.reference_space_offset(ReferenceSpace::Stage),
+            monado.reference_space_offset(ReferenceSpace::Stage),
             Some(at)
         );
-        assert_eq!(backend.tracking_origins().len(), 1);
-        assert!(backend.set_tracking_origin_offset(0, at));
-        assert!(backend.set_primary_app(42));
-        assert!(backend.set_focused_app(43));
-        assert!(backend.set_chroma_key(key));
+        assert_eq!(monado.tracking_origins().len(), 1);
+        assert!(monado.set_tracking_origin_offset(0, at));
+        assert!(monado.set_primary_app(42));
+        assert!(monado.set_focused_app(43));
+        assert!(monado.set_chroma_key(key));
     }
 
     #[test]
