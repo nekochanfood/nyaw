@@ -552,7 +552,7 @@ impl<B: VrBackend> Kernel<B> {
                 match arrived {
                     Ok(selection) => {
                         carried.late = None;
-                        if carried.text.is_none() {
+                        if !carried.item && carried.text.is_none() {
                             carried.text = selection.text.map(Into::into);
                         }
                         if carried.image.is_none() {
@@ -1170,6 +1170,15 @@ mod tests {
     /// Windows の読み取りはアプリの応答待ちで上限を超えうるため、捨てずに後から取り込む。
     #[test]
     fn a_selection_arriving_after_the_read_wait_still_shows_the_preview() {
+        late_text_preview(false, Some("hello"));
+    }
+
+    #[test]
+    fn a_late_text_selection_does_not_replace_an_observed_item() {
+        late_text_preview(true, None);
+    }
+
+    fn late_text_preview(item: bool, expected_text: Option<&str>) {
         let (mut kernel, id, control) = setup();
         let size = kernel.face(id);
         let hand = Hand::Right;
@@ -1201,10 +1210,10 @@ mod tests {
             }
             assert!(dispatch(panel, PointerEvent::Move { pos: outside }));
         }
-        // 上限を超えたので、いったん空として扱う（表示はまだ出ない）。
+        control.set_dragging_item(item);
+        // 上限を超えた時点では、ドラッグ中の項目だけを表示する。
         kernel.poll_forward_with(|_, _| PickedGame::One(42));
-        assert_eq!(kernel.forwarding(hand), None);
-        // 遅れて届いた選択を取り込み、表示が出る。
+        assert_eq!(kernel.forwarding(hand).is_some(), item);
         assert_eq!(
             control.answer_selection(&Selection {
                 text: Some("hello".into()),
@@ -1213,14 +1222,20 @@ mod tests {
             1
         );
         kernel.poll_forward_with(|_, _| PickedGame::One(42));
-        let carried = kernel
-            .forwarding(hand)
-            .expect("遅れて届いた選択が表示される");
+        let carried = kernel.forwarding(hand).expect("運んでいる内容が表示される");
         assert_eq!(carried.target, DropTarget::Game);
-        assert_eq!(carried.text.as_deref(), Some("hello"));
+        assert_eq!(carried.text.as_deref(), expected_text);
         let panel = kernel.desktop_panels.get_mut(&id).unwrap();
         assert!(dispatch(panel, PointerEvent::Up { pos: outside }));
-        assert_eq!(control.typed(), [(42, "hello".into())]);
+        if item {
+            assert!(control.typed().is_empty());
+            assert_eq!(
+                control.drops(),
+                [(touch(hand, TouchPhase::Up, origin / size).id, 42)]
+            );
+        } else {
+            assert_eq!(control.typed(), [(42, "hello".into())]);
+        }
     }
 
     /// 別の配信パネルの上では、表示の行き先としてそのパネルを渡す（面に張り付けるため）。
