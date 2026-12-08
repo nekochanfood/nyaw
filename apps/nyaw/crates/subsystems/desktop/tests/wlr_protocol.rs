@@ -36,10 +36,13 @@ use wayland_server::{
 /// コンポジタの配列として送る文字列（仮想キーボードがキーを送るときに、そのまま使い戻されることを確かめる）。
 /// コンポジタの配列。名前（`name[Group1]`）は、システムの設定とは別に OS キーボードの配列として検出される。
 const SYSTEM_KEYMAP: &str = r#"xkb_keymap {
-    xkb_keycodes "t" { minimum = 8; maximum = 255; <AC01> = 38; };
+    xkb_keycodes "t" { minimum = 8; maximum = 255; <AC01> = 38; <LCTL> = 37; <AB04> = 55; };
     xkb_types "t" { type "ONE_LEVEL" { modifiers = none; level_name[Level1] = "Any"; }; };
     xkb_compatibility "t" { };
-    xkb_symbols "t" { name[Group1] = "English (Dvorak)"; key <AC01> { [ a ] }; };
+    xkb_symbols "t" {
+        name[Group1] = "English (Dvorak)";
+        key <AC01> { [ a ] }; key <LCTL> { [ Control_L ] }; key <AB04> { [ v ] };
+    };
 };"#;
 
 /// 仮想キーボードから受け取った配列の要約（コンポジタの配列か、文字ごとの配列の keysym 名の並び）。
@@ -685,19 +688,20 @@ fn wlroots_streams_and_points_through_screencopy_and_a_virtual_pointer() {
         "key 42 1", "mods 1 0", "key 30 1", "key 30 0", "key 42 0", "mods 0 0",
     ]);
     keyboard
-        .send(settings.foreground, Output::Text("aあa".into()))
+        .send(settings.foreground, Output::Text("aa".into()))
         .unwrap();
+    // 配列にある文字は、配列を差し替えずにそのキーで打つ（配列に無い文字は貼り付けるので、ここでは扱わない）。
     expect(&[
-        "keymap U0061 U3042",
-        "mods 0 0",
-        "key 1 1",
-        "key 1 0",
-        "key 2 1",
-        "key 2 0",
-        "key 1 1",
-        "key 1 0",
-        "keymap system",
-        "mods 0 0",
+        "mods 0 0", "key 30 1", "key 30 0", "key 30 1", "key 30 0", "mods 0 0",
     ]);
+    // Caps Lock の間も、文字はその文字にする（送る間だけ Caps Lock を外し、送った後に戻す）。
+    keyboard
+        .send(settings.foreground, Output::Keys(chord(&[], 58)))
+        .unwrap();
+    expect(&["key 58 1", "mods 0 2", "key 58 0"]);
+    keyboard
+        .send(settings.foreground, Output::Text("a".into()))
+        .unwrap();
+    expect(&["mods 0 0", "key 30 1", "key 30 0", "mods 0 2"]);
     assert!(keyboard.settings().error.is_none());
 }

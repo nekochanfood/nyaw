@@ -80,23 +80,6 @@ pub fn level_tap(code: u16, level: u32) -> Vec<KeyEvent> {
     chord(&held, code)
 }
 
-/// `chars` をキーコード 9 から順に割り当てた配列（文字列の送信用。wtype と同じ作り）。
-pub fn text_keymap(chars: &[char]) -> String {
-    let mut keycodes = String::new();
-    let mut symbols = String::new();
-    for (i, c) in chars.iter().enumerate() {
-        keycodes.push_str(&format!("<K{i}> = {};\n", i + 9));
-        symbols.push_str(&format!("key <K{i}> {{[ U{:04X} ]}};\n", *c as u32));
-    }
-    format!(
-        "xkb_keymap {{\nxkb_keycodes \"(unnamed)\" {{\nminimum = 8;\nmaximum = {};\n{keycodes}}};\n\
-         xkb_types \"(unnamed)\" {{ include \"complete\" }};\n\
-         xkb_compatibility \"(unnamed)\" {{ include \"complete\" }};\n\
-         xkb_symbols \"(unnamed)\" {{\n{symbols}}};\n}};\n",
-        (chars.len() + 9).max(255)
-    )
-}
-
 /// `base` の配列の、文字の無いキー（X11 で使えるキーコード 255 まで）に `extra` を 1 文字ずつ足した配列。
 /// 空いたキーが足りなければ `None`。ほかのキーは変えないので、差し替えた後もそのまま使える。
 pub fn extend_keymap(base: &str, extra: &[char]) -> Option<String> {
@@ -195,15 +178,6 @@ mod tests {
         let layout = Layout::parse(&us).unwrap();
         assert_eq!(layout.find(0xffe3), Some((29, 0)));
         assert_eq!(layout.find(u32::from('v')), Some((47, 0)));
-    }
-
-    #[test]
-    fn text_keymaps_put_each_character_on_its_own_key() {
-        let keymap = text_keymap(&['h', 'あ']);
-        assert!(keymap.contains("<K0> = 9;") && keymap.contains("<K1> = 10;"));
-        assert!(keymap.contains("key <K0> {[ U0068 ]};"));
-        assert!(keymap.contains("key <K1> {[ U3042 ]};"));
-        assert!(keymap.contains("include \"complete\""));
     }
 
     #[test]

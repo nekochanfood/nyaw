@@ -33,7 +33,7 @@ use wayland_protocols_wlr::{
 
 use super::{
     Button, Cursor, Error, Frame, ImportFormats, Inject, PixelFormat, Pointer, Session, Shm,
-    Source, Touch, TouchPhase, Wake, sway, wlr_drag,
+    Source, Touch, TouchPhase, Wake, wlr_drag,
 };
 use crate::SourceKind;
 
@@ -815,6 +815,15 @@ impl Capture {
         self.buttons = buttons;
     }
 
+    fn abandon(&mut self) {
+        let output = self.output;
+        let mut buttons = std::mem::take(&mut self.buttons);
+        if let Some(mut out) = self.inject() {
+            buttons.abandon(&mut out, output);
+        }
+        self.buttons = buttons;
+    }
+
     fn inject(&mut self) -> Option<VirtualPointer<'_>> {
         Some(VirtualPointer {
             conn: &self.conn,
@@ -823,12 +832,6 @@ impl Capture {
             started: self.started,
         })
     }
-}
-
-/// ホストのドラッグから受け取った中身。
-enum Dropped {
-    Link(String),
-    Files(Vec<String>),
 }
 
 impl Session for Capture {
@@ -870,6 +873,12 @@ impl Session for Capture {
     }
 
     fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
+        if self.buttons.cancel_pending && touch.phase == TouchPhase::Down {
+            self.abandon();
+        }
+        if self.buttons.cancel_pending {
+            return Ok(());
+        }
         super::text::pointed_at(self.output, touch.x, touch.y);
         let mut buttons = std::mem::take(&mut self.buttons);
         let result = match self.inject() {
@@ -882,6 +891,9 @@ impl Session for Capture {
 
     // ボタンは席で 1 つなので、押したまま別の画面へ動かせば、ドラッグ＆ドロップはコンポジタとアプリがそのまま行う。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
+        if self.buttons.cancel_pending {
+            return Ok(());
+        }
         if onto.kind != SourceKind::Screen {
             if touch.phase == TouchPhase::Up {
                 self.lift();
@@ -903,10 +915,13 @@ impl Session for Capture {
     // ホストのアプリが始めたドラッグは、ポインタをゲームのウィンドウの中央へ運んで離せば、そこに落ちる。ただし
     // Xwayland のウィンドウへは届かないアプリがあるので（GTK で確認）、いったん受け取って XDND で渡す。
     fn drop_into(&mut self, _: Touch, pid: u32) -> Result<(), Error> {
-        let Some(at) = sway::window_center(pid) else {
+        if self.buttons.cancel_pending {
+            return Ok(());
+        }
+        let Some(at) = wm::window_center(pid) else {
             // 落とす先が分からなければ、押した位置で離す。
             logger::warn!("cannot find the game window", pid = pid);
-            self.lift();
+            self.abandon();
             return Ok(());
         };
         let mut roam = match self.roam.take() {
@@ -914,43 +929,14 @@ impl Session for Capture {
             None => match wlr_drag::Roam::new() {
                 Ok(roam) => roam,
                 Err(error) => {
-                    self.lift();
+                    self.abandon();
                     logger::warn!("cannot drop onto the game window", pid = pid, error = error);
                     return Ok(());
                 }
             },
         };
-        // ブラウザーは画像をファイルの一覧として渡さないので、ドラッグの中身を受け取ってから、ファイルにして落とす。
-        // リンクは、URL を文字として入力する。
-        let mut released = false;
-        let taken = roam.take(
-            at,
-            || {
-                released = true;
-                self.lift();
-            },
-            |types, read| match super::text::link_of(types, read) {
-                Some(url) => Dropped::Link(url),
-                None => Dropped::Files(super::text::uris_of(types, read)),
-            },
-        );
-        if !released {
-            self.lift();
-        }
-        let result = taken.and_then(|dropped| match dropped {
-            Some(Dropped::Link(url)) => super::text::type_text(pid, &url),
-            Some(Dropped::Files(uris)) if !uris.is_empty() => {
-                if super::text::has_x11_window(pid) {
-                    super::text::drop_uris(pid, &uris)
-                } else {
-                    let list = super::text::uri_list(&uris);
-                    // 中心が別のウィンドウに覆われていないか、離す直前にも確かめる。
-                    roam.drop_data(at, &[super::xdnd::URI_LIST], &list, &move || {
-                        sway::drop_point(pid) == Some(at)
-                    })
-                }
-            }
-            _ => Ok(()),
+        let result = wlr_drag::take_into(&mut roam, pid, at, &mut |done| {
+            if done { self.lift() } else { self.abandon() }
         });
         self.roam = Some(roam);
         // 渡せなくても、配信は続ける。
@@ -961,6 +947,9 @@ impl Session for Capture {
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
+        if self.buttons.cancel_pending {
+            return Ok(());
+        }
         let mut buttons = std::mem::take(&mut self.buttons);
         let result = match self.inject() {
             Some(mut out) => buttons.scroll(&mut out, x, y, dx, dy),

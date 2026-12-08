@@ -1,0 +1,54 @@
+<!--
+  nyaw とコンポジタの中で動くエージェントのあいだの契約。エージェント（GNOME Shell の拡張など）が
+  セッションバスで io.github.nekochanfood.Nyaw.Agent を名乗り、このインターフェースを公開する。
+  nyaw（crates/subsystems/wm）はこれを呼ぶだけで、判断は nyaw 側で行う。エージェントはコンポジタの
+  内部の API との変換だけを書く。
+
+  機能を足すときは、メソッドを足して Describe の capabilities に名前を足す。既存のメソッドの型は変えない
+  （変えるときは版を上げる）。持たない機能は capabilities に載せず、nyaw は今までの手段に戻る。
+-->
+<node>
+  <interface name="io.github.nekochanfood.Nyaw.Agent1">
+    <!--
+      version: 契約の版（このファイルは 1）。
+      compositor: エージェントが動くコンポジタの名前と版（"gnome-shell 51.1" など。記録用）。
+      capabilities: 持つ機能の名前。windows（Windows）、activate（Activate）、keys（Key）、pointer（Pointer、Button）。
+    -->
+    <method name="Describe">
+      <arg name="version" type="u" direction="out"/>
+      <arg name="compositor" type="s" direction="out"/>
+      <arg name="capabilities" type="as" direction="out"/>
+    </method>
+    <!--
+      現在のワークスペースのウィンドウの一覧（手前から順。配送先を覆うウィンドウも含む）。各要素の鍵は次のとおりで、知らない鍵は読み飛ばす。
+      id (s)、pid (u)、title (s)、x, y, width, height (i。デスクトップの論理座標の枠)、
+      focused (b)、xwayland (b。Xwayland のウィンドウか)、minimized (b)。
+    -->
+    <method name="Windows">
+      <arg name="windows" type="aa{sv}" direction="out"/>
+    </method>
+    <!-- プロセス pid の通常のウィンドウのうち最も手前のものを前面にし、フォーカスを移す。移せたかを返す。 -->
+    <method name="Activate">
+      <arg name="pid" type="u" direction="in"/>
+      <arg name="activated" type="b" direction="out"/>
+    </method>
+    <!--
+      キーボードのフォーカス先へ、keysym のキーを押すか離す。配列からキーを引くのはコンポジタが行う。
+      押したまま呼び出し元がバスから消えたら、エージェントが離す（Button も同じ）。
+    -->
+    <method name="Key">
+      <arg name="keysym" type="u" direction="in"/>
+      <arg name="down" type="b" direction="in"/>
+    </method>
+    <!-- ポインタを、デスクトップの論理座標の (x, y) へ動かす。 -->
+    <method name="Pointer">
+      <arg name="x" type="d" direction="in"/>
+      <arg name="y" type="d" direction="in"/>
+    </method>
+    <!-- ポインタのボタン（1 が左、2 が中、3 が右）を押すか離す。 -->
+    <method name="Button">
+      <arg name="button" type="u" direction="in"/>
+      <arg name="down" type="b" direction="in"/>
+    </method>
+  </interface>
+</node>

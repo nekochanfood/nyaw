@@ -6,13 +6,11 @@ pub(super) mod apps;
 mod eis;
 pub(super) mod embedded;
 mod focus;
-mod hyprland;
 mod keyboard;
-mod kwin;
+mod native;
 mod paste;
 mod pipewire;
 mod portal;
-mod sway;
 pub(super) mod text;
 mod wayland;
 mod wlr;
@@ -44,70 +42,17 @@ pub(super) const CAPABILITIES: Capabilities = Capabilities {
     successor: false,
 };
 
-/// 外部コマンドを `wait` まで実行する。応答しない道具で、呼び出し側のスレッドが滞留しないようにする。
-/// 成功したときだけ標準出力を返す。
-pub(super) fn run_timed(
-    program: &str,
-    args: &[&str],
-    wait: std::time::Duration,
-) -> Option<Vec<u8>> {
-    run_timed_with(program, args, &[], wait)
-}
-
-/// 環境変数 `env` を付けて外部コマンドを `wait` まで実行する（[`run_timed`] と同じ）。
-pub(super) fn run_timed_with(
-    program: &str,
-    args: &[&str],
-    env: &[(&str, &str)],
-    wait: std::time::Duration,
-) -> Option<Vec<u8>> {
-    use std::{
-        io::Read as _,
-        process::{Command, Stdio},
-        thread,
-        time::{Duration, Instant},
-    };
-    let mut command = Command::new(program);
-    command
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    for (name, value) in env {
-        command.env(name, value);
-    }
-    let mut child = command.spawn().ok()?;
-    let mut stdout = child.stdout.take()?;
-    let reader = thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stdout.read_to_end(&mut buf);
-        buf
-    });
-    let deadline = Instant::now() + wait;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let out = reader.join().unwrap_or_default();
-                return status.success().then_some(out);
-            }
-            // 間隔は応答の速さに直結する（10ms では短い応答でも 10ms 近く待つため 1ms にする）。
-            Ok(None) if Instant::now() < deadline => {
-                thread::sleep(Duration::from_millis(1));
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
-}
-
 /// 取り込みに使う表示サーバーの仕組み。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Backend {
     X11,
     Wlr,
     Portal,
+}
+
+/// `NYAW_CAPTURE=portal` で portal を指定したか（KDE と GNOME でも、コンポジタ自身の取り込みを使わない）。
+fn forced_portal() -> bool {
+    std::env::var("NYAW_CAPTURE").as_deref() == Ok("portal")
 }
 
 /// 環境変数 `NYAW_CAPTURE`（`x11` / `wlr` / `portal`）で選ぶ。指定が無ければ、Wayland で wlr-screencopy を
@@ -177,7 +122,18 @@ pub(super) fn open(
     Ok(match backend()? {
         Backend::X11 => Box::new(x11::Capture::new(source, wake, import)?),
         Backend::Wlr => Box::new(wlr::Capture::new(source, wake, import)?),
-        Backend::Portal => Box::new(portal::Capture::new(source, wake, import)?),
+        // `NYAW_CAPTURE=portal` の指定は、その方式を必ず使う。
+        Backend::Portal if forced_portal() => Box::new(portal::Capture::new(source, wake, import)?),
+        // コンポジタ自身の取り込み（KDE と GNOME）が使えれば、確認画面を出さずに配信する。使えなければ portal を使う。
+        Backend::Portal => match native::Capture::new(&source, wake.clone(), import.clone()) {
+            Some(Ok(capture)) => Box::new(capture),
+            outcome => {
+                if let Some(Err(error)) = outcome {
+                    logger::warn!("cannot cast the screen without the portal", error = error);
+                }
+                Box::new(portal::Capture::new(source, wake, import)?)
+            }
+        },
     })
 }
 
@@ -192,18 +148,45 @@ fn drop_on_screen(onto: &Source, x: f32, y: f32, types: &[&str], data: &[u8]) ->
                 .ok_or_else(|| Error("nothing there accepts drops".into()))?;
             xdnd::drop_data(&conn, root, target, Some(at), types, data)
         }
-        Backend::Wlr => {
-            let mut roam = wlr_drag::Roam::new()?;
-            match roam.point_on(onto.target as u32, x, y) {
-                // 画面へのドロップは、利用者が指した場所が宛先なので、宛先の再確認はしない。
-                Some(at) => roam.drop_data(at, types, data, &|| true),
-                None => Ok(()),
+        // wlroots は仮想ポインタで、KDE と GNOME は wm のポインタで、ホストのドラッグを始める（`wlr_drag::Roam`）。
+        backend @ (Backend::Wlr | Backend::Portal) => {
+            if matches!(backend, Backend::Portal) && wm::Pointer::new(os::app().name).is_none() {
+                return Err(Error(
+                    "dropping onto a portal screen is not supported".into(),
+                ));
             }
+            let mut roam = wlr_drag::Roam::new()?;
+            let Some(at) = roam.point_on(onto.target as u32, x, y) else {
+                return Ok(());
+            };
+            if let Some(dropped) = drop_on_x11_at(at, types, data) {
+                return dropped;
+            }
+            // 画面へのドロップは、利用者が指した場所が宛先なので、宛先の再確認はしない。
+            roam.drop_data(at, types, data, &|| true)
         }
-        Backend::Portal => Err(Error(
-            "dropping onto a portal screen is not supported".into(),
-        )),
     }
+}
+
+/// Wayland のデスクトップで、`at`（論理座標）の最も手前のウィンドウが Xwayland のものなら、XDND で直接渡す。
+/// Wayland のドラッグから Xwayland のウィンドウへの受け渡しは、コンポジタによっては届かない（Hyprland で確認）。
+/// X11 のウィンドウでなければ `None`。X11 は Wayland のウィンドウを知らないので、X11 で `at` にあるウィンドウが、
+/// コンポジタの言う最も手前のウィンドウと同じプロセスのものであるときだけ渡す（手前の Wayland のウィンドウの
+/// 後ろにある、別のアプリの X11 のウィンドウへ渡さない）。
+fn drop_on_x11_at(at: (i32, i32), types: &[&str], data: &[u8]) -> Option<Result<(), Error>> {
+    let top = wm::window_at(at)?;
+    if !text::has_x11_window(top.pid) {
+        return None;
+    }
+    use x11rb::connection::Connection as _;
+    let at = (i16::try_from(at.0).ok()?, i16::try_from(at.1).ok()?);
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    let target = xdnd::window_at(&conn, root, at).ok()??;
+    if xdnd::owner_pid(&conn, root, target) != Some(top.pid) {
+        return None;
+    }
+    Some(xdnd::drop_data(&conn, root, target, Some(at), types, data))
 }
 
 /// nyaw の中のウィンドウからドラッグしたファイルを、プロセス `pid` のウィンドウへ落とす。X11（Xwayland を含む）の
@@ -213,14 +196,14 @@ fn drop_on_window(pid: u32, uris: &[String]) -> Result<(), Error> {
     if x11.is_ok() {
         return x11;
     }
-    // Wayland の送信元には受信先が通知されない。Hyprland の座標だけで配送しない。
-    match sway::drop_point(pid) {
+    // Wayland の送信元には受信先が通知されないので、wm がウィンドウの重なりを知っている環境でだけ、座標で配送する。
+    match wm::drop_point(pid) {
         // 照会と解放の間に別のウィンドウが中心を覆っていないか、離す直前にも確かめる。
         Some(at) => wlr_drag::Roam::new()?.drop_data(
             at,
             &[xdnd::URI_LIST],
             &text::uri_list(uris),
-            &move || sway::drop_point(pid) == Some(at),
+            &move || wm::drop_point(pid) == Some(at),
         ),
         None => x11,
     }
@@ -377,6 +360,9 @@ trait Inject {
 struct Pointer {
     pressed_by: Option<u32>,
     button: Option<Button>,
+    /// 押した位置（0〜1）。
+    pressed_at: Option<(f32, f32)>,
+    cancel_pending: bool,
     /// 1 ノッチ未満のホイール量の蓄積値（縦, 横）。
     wheel: [f32; 2],
 }
@@ -396,6 +382,7 @@ impl Pointer {
                 out.press(button, true)?;
                 self.pressed_by = Some(id);
                 self.button = Some(button);
+                self.pressed_at = Some((touch.x, touch.y));
             }
             TouchPhase::Up | TouchPhase::Cancel if self.pressed_by == Some(id) => {
                 if touch.phase == TouchPhase::Up {
@@ -404,6 +391,7 @@ impl Pointer {
                 out.press(self.button.unwrap_or(Button::Left), false)?;
                 self.pressed_by = None;
                 self.button = None;
+                self.pressed_at = None;
             }
             _ => {}
         }
@@ -429,10 +417,42 @@ impl Pointer {
 
     /// 押したまま終わる場合に離す。
     fn release(&mut self, out: &mut dyn Inject) {
+        if self.cancel_pending {
+            return;
+        }
         if let Some(button) = self.button.take() {
             let _ = out.press(button, false);
         }
         self.pressed_by = None;
+        self.pressed_at = None;
+    }
+
+    fn abandon(&mut self, out: &mut dyn Inject, output: u32) {
+        let Some((x, y)) = self.pressed_at else {
+            return;
+        };
+        self.cancel_pending = true;
+        if let Err(error) =
+            wlr_drag::Roam::discard(output, x, y, |confirmed| self.discard(out, confirmed))
+        {
+            logger::warn!("drag cancellation deferred", error = error);
+        }
+    }
+
+    /// 中止用の面へ動かし、ドラッグの受信か通常のポインタ入力がその面に届いた後にだけ離す。
+    fn discard(&mut self, out: &mut dyn Inject, confirmed: bool) -> Result<(), Error> {
+        if confirmed {
+            if let Some(button) = self.button {
+                out.press(button, false)?;
+            }
+            self.button = None;
+            self.pressed_at = None;
+            self.pressed_by = None;
+            self.cancel_pending = false;
+        } else if let Some((x, y)) = self.pressed_at {
+            out.motion(x, y)?;
+        }
+        Ok(())
     }
 }
 
@@ -504,29 +524,6 @@ mod tests {
         }
     }
 
-    /// 期限付き実行は環境変数を渡し、期限を過ぎたら処理を戻す（応答しない道具で滞留しない）。
-    #[test]
-    fn timed_commands_pass_the_environment_and_stop_at_the_deadline() {
-        use std::time::{Duration, Instant};
-        let out = run_timed_with(
-            "sh",
-            &["-c", "printf %s \"$NYAW_TEST_ENV\""],
-            &[("NYAW_TEST_ENV", "value")],
-            Duration::from_secs(2),
-        );
-        assert_eq!(out.as_deref(), Some(b"value".as_slice()));
-        let since = Instant::now();
-        assert_eq!(
-            run_timed_with("sleep", &["2"], &[], Duration::from_millis(100)),
-            None
-        );
-        assert!(
-            since.elapsed() < Duration::from_secs(1),
-            "期限を過ぎても戻らない: {:?}",
-            since.elapsed()
-        );
-    }
-
     fn touch(id: u32, phase: TouchPhase, x: f32) -> Touch {
         Touch {
             id,
@@ -558,6 +555,31 @@ mod tests {
                 "move 0.2 0.5",
                 "Right false",
                 "move 0.7 0.5"
+            ]
+        );
+    }
+
+    /// 中止用の面が確かめられるまで、通常の解放でもボタンを離さない。
+    #[test]
+    fn an_abandoned_drag_waits_for_receiver_confirmation() {
+        let (mut p, mut out) = (Pointer::default(), Recorder::default());
+        p.send(&mut out, touch(0, TouchPhase::Down, 0.25), Button::Left)
+            .unwrap();
+        p.send(&mut out, touch(0, TouchPhase::Move, 0.75), Button::Left)
+            .unwrap();
+        p.cancel_pending = true;
+        p.discard(&mut out, false).unwrap();
+        p.release(&mut out);
+        assert!(p.button.is_some());
+        p.discard(&mut out, true).unwrap();
+        assert_eq!(
+            out.0,
+            [
+                "move 0.25 0.5",
+                "Left true",
+                "move 0.75 0.5",
+                "move 0.25 0.5",
+                "Left false"
             ]
         );
     }

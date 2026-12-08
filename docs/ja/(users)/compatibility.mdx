@@ -103,7 +103,7 @@ Linux の検証の状況は、※1を参照してください。
 - **※9** Linux の通知連携: D-Bus を経由して通知を取得します。環境ごとの違いは[通知](#linux-notifications)を参照してください。
 - **※10** Linux のアプリの起動: アプリは、デスクトップではなく nyaw の中で動く Wayland コンポジタに表示されます。詳しくは[アプリの起動](#linux-apps)を参照してください。
 - **※12** Linux の OpenXR のゲームへの入力遮断: Monado 系のランタイム（Linux の WiVRn と Monado）で、libmonado の API 1.6 以上がある場合だけ動作します。遮断の設定と解除は確認していますが、ゲーム側で実際に入力が止まるかは未確認です。
-- **※13** 配信で選択した内容のドラッグによる転送: ゲームへ送るには、実行中のゲームを特定できる必要があります。OpenVR では常に特定できますが、OpenXR では候補が1つに絞れる場合だけ送れます。Linux では、GNOME、sway、Hyprland、X11 ごとに制限があります（Wayland ネイティブのゲームへは、文字は sway と Hyprland、ファイルと画像は sway だけ、Qt のアプリと Chromium の画像、Xwayland のアプリなど）。詳しくは[配信で選択した内容のドラッグ](/ja/docs/usage#drag)を参照してください。
+- **※13** 配信で選択した内容のドラッグによる転送: ゲームへ送るには、実行中のゲームを特定できる必要があります。OpenVR では常に特定できますが、OpenXR では候補が1つに絞れる場合だけ送れます。Linux では、GNOME、sway、Hyprland、X11 ごとに制限があります（GNOME で Wayland ネイティブのゲームへ送るには nyaw の GNOME Shell 拡張が要る、Qt のアプリと Chromium の画像、Xwayland のアプリなど）。詳しくは[配信で選択した内容のドラッグ](/ja/docs/usage#drag)を参照してください。
 
 ## Linux の画面ミラーリングと入力 [#linux-mirroring]
 
@@ -116,7 +116,7 @@ Linux の検証の状況は、※1を参照してください。
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | X11                                          | XSHM と XTest を使用します。                                                                                                                                                                      |
 | wlroots 系のコンポジタ                       | `ext-image-copy-capture`（非対応の場合は `wlr-screencopy`）と、仮想ポインタと仮想キーボードを使用します。`wlr-screencopy` では OS のカーソル画像を取得できないため、nyaw のポインタを表示します。 |
-| そのほかの Wayland（KDE Plasma、GNOME など） | `xdg-desktop-portal` と PipeWire を使用します。初回は、デスクトップの共有の許可画面でディスプレイを選択してください。ミラーリングするモニターが複数あるときは、画面で全部選んでください。GNOME では「Allow Remote Interaction」を有効にしてください。有効にしないと、画面は表示されますが操作できません。現在のキー配列にない文字は、入力できない場合があります。                     |
+| そのほかの Wayland（KDE Plasma、GNOME など） | KDE Plasma と GNOME では、デスクトップ自身の画面の取り込み（KWin の `zkde_screencast_unstable_v1`、Mutter の ScreenCast）と PipeWire を使い、入力も同じ手段（KWin の `org_kde_kwin_fake_input`、Mutter の RemoteDesktop）で送ります。共有の許可画面は出ません。使えない場合は `xdg-desktop-portal` と PipeWire を使用します。その場合は、初回にデスクトップの共有の許可画面でディスプレイを選択してください。ミラーリングするモニターが複数あるときは、画面で全部選んでください。GNOME では「Allow Remote Interaction」を有効にしてください。有効にしないと、画面は表示されますが操作できません。現在のキー配列にない文字は、入力できない場合があります。 |
 
 ## Linux のアプリの起動 [#linux-apps]
 

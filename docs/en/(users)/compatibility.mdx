@@ -103,7 +103,7 @@ See note ※1 for how Linux support was verified.
 - **※9** Notifications on Linux: Notifications are read through D-Bus. See [notifications](#linux-notifications) for the differences between environments.
 - **※10** Launching apps on Linux: Apps appear in a Wayland compositor that runs inside nyaw, not on the desktop. See [launching apps](#linux-apps).
 - **※12** Blocking game input with OpenXR on Linux: Works only with Monado-based runtimes (WiVRn and Monado on Linux) that provide libmonado API 1.6 or later. Setting and clearing the block are verified, but whether a game actually stops receiving input is not verified.
-- **※13** Forwarding a dragged selection: Sending to a game requires that the running game can be identified. OpenVR always can; with OpenXR it works only when a single candidate remains. On Linux, limits depend on GNOME, sway, Hyprland and X11 (Wayland-native games: text on sway and Hyprland, files and images only on sway; Qt apps and Chromium images, Xwayland apps). See [dragging a selection out of a mirrored view](/en/docs/usage#drag).
+- **※13** Forwarding a dragged selection: Sending to a game requires that the running game can be identified. OpenVR always can; with OpenXR it works only when a single candidate remains. On Linux, limits depend on GNOME, sway, Hyprland and X11 (Wayland-native games on GNOME need the nyaw GNOME Shell extension; Qt apps and Chromium images, Xwayland apps). See [dragging a selection out of a mirrored view](/en/docs/usage#drag).
 
 ## Mirroring and input on Linux [#linux-mirroring]
 
@@ -116,7 +116,7 @@ The method and limits depend on the display server.
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | X11                                        | Uses XSHM and XTest.                                                                                                                                                                                          |
 | wlroots-based compositors                  | Uses `ext-image-copy-capture` (or `wlr-screencopy` where it is not supported), a virtual pointer and a virtual keyboard. `wlr-screencopy` cannot read the system cursor image, so nyaw shows its own pointer. |
-| Other Wayland desktops (KDE Plasma, GNOME) | Uses `xdg-desktop-portal` and PipeWire. The first time, choose the monitors you want to mirror in your desktop's sharing prompt; select every monitor if you use more than one. On GNOME, turn on "Allow Remote Interaction" — without it the screen is shown but cannot be operated. Characters missing from the current keyboard layout may not be typed.                         |
+| Other Wayland desktops (KDE Plasma, GNOME) | On KDE Plasma and GNOME, nyaw uses the desktop's own screen capture (KWin's `zkde_screencast_unstable_v1`, Mutter's ScreenCast) with PipeWire, and sends input the same way (KWin's `org_kde_kwin_fake_input`, Mutter's RemoteDesktop). No sharing prompt appears. When these are unavailable, nyaw uses `xdg-desktop-portal` and PipeWire: the first time, choose the monitors you want to mirror in your desktop's sharing prompt; select every monitor if you use more than one. On GNOME, turn on "Allow Remote Interaction" — without it the screen is shown but cannot be operated. Characters missing from the current keyboard layout may not be typed. |
 
 ## Launching apps on Linux [#linux-apps]
 

@@ -29,6 +29,7 @@ members = [
     "crates/subsystems/keyboard",
     "crates/subsystems/desktop",
     "crates/subsystems/desktop/compositor",
+    "crates/subsystems/wm",
     "crates/subsystems/audio",
     "crates/subsystems/media",
     "crates/subsystems/notifications",
@@ -66,6 +67,7 @@ keyboard = { path = "crates/subsystems/keyboard" }
 desktop = { path = "crates/subsystems/desktop" }
 diagnostics = { path = "crates/subsystems/diagnostics" }
 compositor = { path = "crates/subsystems/desktop/compositor" }
+wm = { path = "crates/subsystems/wm" }
 audio = { path = "crates/subsystems/audio" }
 media = { path = "crates/subsystems/media" }
 notifications = { path = "crates/subsystems/notifications" }

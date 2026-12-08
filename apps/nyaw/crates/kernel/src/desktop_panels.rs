@@ -42,6 +42,8 @@ pub(super) struct DesktopPanel {
     hold: bool,
     /// 押している手の、文字のドラッグ（[`forward`]）。
     forward: Option<forward::Forward>,
+    /// 配信で運んだ中身を、ゲームへ送ったか（[`Kernel::take_game_drops`] が取り出すまで）。
+    game_dropped: bool,
 }
 
 /// 手の添字（[`DesktopPanel::contacts`]）。
@@ -274,6 +276,7 @@ impl<B: VrBackend> Kernel<B> {
                 base_limits,
                 hold,
                 forward: None,
+                game_dropped: false,
             },
         );
     }
@@ -1349,6 +1352,9 @@ mod tests {
             control.touches();
             drag_to(&mut kernel, release_at, false);
             assert_eq!(target(&kernel), None);
+            // ゲームへ送ったことは、一度だけ取り出せる（UI が、拡張が無いときの案内を出す）。
+            assert_eq!(kernel.take_game_drops().len(), usize::from(sent));
+            assert!(kernel.take_game_drops().is_empty());
             if sent {
                 // 押した点へ戻してから取り消す。
                 assert_eq!(phases(&control), [TouchPhase::Move, TouchPhase::Cancel]);
@@ -1358,6 +1364,58 @@ mod tests {
                 assert_eq!(control.typed(), []);
             }
             drag_to(&mut kernel, 0.9, false);
+        }
+    }
+
+    /// 送り先のゲームを特定できないとき（GNOME で拡張が動いていない）は、ゲームへ送るものとして表示し、離すと、
+    /// 入力せずに取得元の操作だけを取り消して、離したことを知らせる。特定できるときと違い、特定を待たない。
+    #[test]
+    fn a_release_without_a_findable_game_is_reported_not_typed() {
+        for blocked in [false, true] {
+            let (mut kernel, _, control) = setup();
+            kernel.set_game_blocked(blocked);
+            drag_to(&mut kernel, 0.0, false);
+            drag_to(&mut kernel, 0.0, true);
+            control.touches();
+            drag_to(&mut kernel, 0.9, true);
+            assert_eq!(control.answer_selection(&text("hello")), 1);
+            drag_to(&mut kernel, 0.9, true);
+            let expected = if blocked {
+                DropTarget::Game
+            } else {
+                DropTarget::Window
+            };
+            assert_eq!(target(&kernel), Some(expected));
+            control.touches();
+            drag_to(&mut kernel, 0.9, false);
+            assert_eq!(kernel.take_game_drops().len(), usize::from(blocked));
+            assert_eq!(control.typed(), []);
+            if blocked {
+                assert_eq!(phases(&control), [TouchPhase::Move, TouchPhase::Cancel]);
+            }
+        }
+    }
+
+    /// 送り先を特定できるかの最初の確認が終わる前に離しても、操作を捨てずに保持し、確認の結果で案内するか決める。
+    #[test]
+    fn a_release_before_the_first_check_is_held_for_the_result() {
+        for blocked in [false, true] {
+            let (mut kernel, _, control) = setup();
+            kernel.set_game_checking(true);
+            drag_to(&mut kernel, 0.0, false);
+            drag_to(&mut kernel, 0.0, true);
+            control.touches();
+            drag_to(&mut kernel, 0.9, true);
+            assert_eq!(control.answer_selection(&text("hello")), 1);
+            drag_to(&mut kernel, 0.9, true);
+            drag_to(&mut kernel, 0.9, false);
+            assert!(kernel.take_game_drops().is_empty());
+            assert!(!phases(&control).contains(&TouchPhase::Up));
+            kernel.set_game_checking(false);
+            kernel.set_game_blocked(blocked);
+            kernel.poll_forward();
+            assert_eq!(kernel.take_game_drops().len(), usize::from(blocked));
+            assert_eq!(control.typed(), []);
         }
     }
 

@@ -63,6 +63,8 @@ pub struct PanelControl {
     pub hold: HashMap<Hand, f32>,
     /// 手ごとの、ゲームへドラッグしている文字（[`Kernel::forwarding`]）。ドラッグの表示のパネルが描画する。
     pub forwarding: HashMap<Hand, kernel::Forwarding>,
+    /// 運んだ中身をゲームへ送った配信パネル。フレームループが [`sync_panel`] で書き込み、[`Shell::game_dropped`] へ渡して空にする。
+    pub game_drops: Vec<PanelId>,
     /// 手ごとのツールチップ文字列（ポイント先の要素が [`requests::tooltip::Tooltips`] に設定した内容）と、
     /// カーソルに対する表示位置（上下）。フレームループが [`sync_tooltips`] で書き込み、ツールチップパネルが描画する。
     pub tooltip: HashMap<Hand, gpui::SharedString>,
@@ -250,6 +252,13 @@ pub fn settings(cx: &App) -> Settings {
 pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut App) -> bool {
     sync_settings(kernel, cx);
     sync_docking(kernel, cx);
+    // 拡張が動いているかの確認は、配信の中身を運んでいる間だけ行う（確認は別スレッドで、D-Bus を待つ）。
+    let forwarding = kernel.forward_active();
+    let blocked = forwarding && shell(cx).game_blocked(cx);
+    kernel.set_game_blocked(blocked);
+    // 初めての確認が終わるまでは、離した操作を保持する（確認を始めるのは `game_blocked` なので、その後に問う）。
+    let checking = forwarding && shell(cx).game_checking(cx);
+    kernel.set_game_checking(checking);
     let ctl = cx.default_global::<PanelControl>();
     ctl.hands = kernel.hands().to_vec();
     ctl.hmd = kernel.hmd();
@@ -258,6 +267,7 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     ctl.media = kernel.now_playing();
     ctl.notifications = kernel.notifications();
     ctl.fov = kernel.fov();
+    ctl.game_drops.extend(kernel.take_game_drops());
     let seen = (ctl.settings, ctl.app_revision);
     // ドラッグの表示のパネルは、手の文字が変わったら描き直す。
     let mut carried = false;

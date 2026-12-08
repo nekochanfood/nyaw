@@ -26,6 +26,7 @@ audio.workspace = true
 media.workspace = true
 notifications.workspace = true
 update.workspace = true
+wm.workspace = true
 logger.workspace = true
 
 [dev-dependencies]

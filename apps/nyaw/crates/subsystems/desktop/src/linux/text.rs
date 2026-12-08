@@ -3,7 +3,10 @@
 
 use std::{
     path::Path,
-    sync::{Mutex, Once},
+    sync::{
+        Mutex, Once,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -61,8 +64,8 @@ pub(crate) fn drag_image() -> Option<Icon> {
     })
 }
 
+use super::wlr_drag;
 use super::xdnd::{TEXT, TEXT_SEND, URI_LIST};
-use super::{hyprland, kwin, sway, wlr_drag};
 
 /// 中身を持つ形式の名前（ブラウザーが、ドラッグした画像などに付ける）。
 fn file_name(mime: &str) -> Option<&str> {
@@ -100,6 +103,26 @@ fn host_types(pressed: Instant) -> Option<Vec<String>> {
     (*at == pressed).then(|| types.clone())
 }
 
+/// 押した後にホストの X11 のアプリ（Xwayland を含む）が始めたドラッグの中身を、XdndSelection から読んで `read` に
+/// 渡す。Wayland のセッションでも、コンポジタが Wayland のドラッグへ移すのを待たずに読める（KWin は、移す途中で
+/// 中身を落とすことがある）。X11 のドラッグでなければ `None`。
+pub(super) fn host_x11_dragged<T>(
+    read: impl FnOnce(&[String], &dyn Fn(&str) -> Option<Vec<u8>>) -> T,
+) -> Option<T> {
+    let pressed = (*PRESSED.lock().unwrap())?;
+    if *X11_DRAG.lock().unwrap() != Some(pressed) {
+        return None;
+    }
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    let types = super::xdnd::offered(&conn, root)
+        .ok()
+        .filter(|t| !t.is_empty())?;
+    Some(read(&types, &|mime| {
+        super::xdnd::read(&conn, root, mime).ok().flatten()
+    }))
+}
+
 /// ホストの X11 のアプリが運んでいるドラッグが、リンクの URL か。
 pub(super) fn host_link() -> Option<String> {
     let pressed = (*PRESSED.lock().unwrap())?;
@@ -118,27 +141,43 @@ pub(super) fn pointed_at(output: u32, x: f32, y: f32) {
     *POINTER.lock().unwrap() = Some((output, x, y));
 }
 
-/// wlroots の画面で、ホストの Wayland のアプリがドラッグ中の形式を、別のスレッドで調べる。1 回の押下につき 1 度。
+/// ホストの Wayland のドラッグの形式を、別のスレッドで調べる。押した直後はまだドラッグが始まっていないことがあるので、
+/// 見つかるまで、`PROBE_EVERY` ごとに調べ直す（調べる間は、ポインタの下に覆う面を出すため、間を空ける）。
 fn probe_wayland_drag(pressed: Instant) {
-    static PROBED: Mutex<Option<Instant>> = Mutex::new(None);
+    /// 最後に調べ始めた時刻と、その押下。
+    static PROBED: Mutex<Option<(Instant, Instant)>> = Mutex::new(None);
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    const PROBE_EVERY: Duration = Duration::from_millis(300);
     let Some((output, x, y)) = *POINTER.lock().unwrap() else {
         return;
     };
-    if PROBED.lock().unwrap().replace(pressed) == Some(pressed) {
-        return;
-    }
-    thread::spawn(move || {
-        let offered =
-            wlr_drag::Roam::new().and_then(|mut roam| match roam.point_on(output, x, y) {
-                Some(at) => roam.offered(at),
-                None => Ok(Vec::new()),
-            });
-        match offered {
-            Ok(types) if !types.is_empty() => host_drag(pressed, types),
-            Ok(_) => {}
-            Err(error) => logger::debug!("cannot probe the drag", error = error),
+    {
+        let mut probed = PROBED.lock().unwrap();
+        if probed.is_some_and(|(at, press)| press == pressed && at.elapsed() < PROBE_EVERY)
+            || RUNNING.swap(true, Ordering::AcqRel)
+        {
+            return;
         }
-    });
+        *probed = Some((Instant::now(), pressed));
+    }
+    let spawned = thread::Builder::new()
+        .name("drag-probe".into())
+        .spawn(move || {
+            let offered =
+                wlr_drag::Roam::new().and_then(|mut roam| match roam.point_on(output, x, y) {
+                    Some(at) => roam.offered(at),
+                    None => Ok(Vec::new()),
+                });
+            match offered {
+                Ok(types) if !types.is_empty() => host_drag(pressed, types),
+                Ok(_) => {}
+                Err(error) => logger::debug!("cannot probe the drag", error = error),
+            }
+            RUNNING.store(false, Ordering::Release);
+        });
+    if spawned.is_err() {
+        RUNNING.store(false, Ordering::Release);
+    }
 }
 
 /// ホストのアプリのドラッグの形式を記録する。
@@ -152,12 +191,14 @@ fn host_drag(pressed: Instant, types: Vec<String>) {
 /// 画面の配信で最後に押した時刻と、ホストのアプリが最後に始めたドラッグの時刻と形式。
 static PRESSED: Mutex<Option<Instant>> = Mutex::new(None);
 static HOST_DRAG: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+/// X11 のアプリがドラッグを始めた（XdndSelection を所有した）押下。
+static X11_DRAG: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// ホストの X11 のアプリがドラッグを始める（XdndSelection を所有する）のを見張る。X11 が無ければ何もしない。
-/// Wayland のセッションでは見張らない（`probe_wayland_drag` で分かる）。
+/// ホストの X11 のアプリ（Wayland のセッションでは Xwayland のアプリ）がドラッグを始める（XdndSelection を所有する）
+/// のを見張る。X11 が無ければ何もしない。Wayland のアプリのドラッグは `probe_wayland_drag` で分かる。
 fn watch_host_drags() {
     static WATCH: Once = Once::new();
-    if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) {
+    if std::env::var_os("DISPLAY").is_none_or(|v| v.is_empty()) {
         return;
     }
     WATCH.call_once(|| {
@@ -188,6 +229,7 @@ fn host_drags() -> Result<(), Error> {
         if let Event::XfixesSelectionNotify(_) = conn.wait_for_event()? {
             let pressed = *PRESSED.lock().unwrap();
             if let Some(pressed) = pressed {
+                *X11_DRAG.lock().unwrap() = Some(pressed);
                 host_drag(pressed, super::xdnd::offered(&asking, root)?);
             }
         }
@@ -375,9 +417,9 @@ pub(crate) fn has_x11_window(pid: u32) -> bool {
 }
 
 /// プロセス `pid` が、文字や項目を送れるウィンドウを持つか。X11 のウィンドウに加えて、
-/// sway と Hyprland の Wayland のウィンドウも数える（`type_text` がそちらへも送れるため）。
+/// コンポジタ（[`wm`]）が知る Wayland のウィンドウも数える（`type_text` がそちらへも送れるため）。
 /// 数えなければ、候補が複数あるときに、送れない候補（X11 のウィンドウを持つ別のプロセス）を選びかねない。
-/// sway と Hyprland への照会は外部コマンドで最大数秒かかるため、呼び出し元のスレッド（フレームループ）で
+/// コンポジタへの照会は最大数秒かかるため、呼び出し元のスレッド（フレームループ）で
 /// 待たず、ワーカーが調べた結果を返す。照会が終わっていないときは `None` を返し、「ウィンドウなし」と
 /// 区別する（呼び出し側は、未確認の候補がある間は候補を確定しない）。
 pub(crate) fn window_presence(pid: u32) -> Option<bool> {
@@ -403,14 +445,13 @@ pub(crate) fn unique_window_pid(candidates: &[u32]) -> Option<u32> {
     } else if std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty()) {
         return None;
     }
-    pids.extend(sway::window_pids()?);
-    pids.extend(hyprland::window_pids()?);
+    pids.extend(wm::window_pids()?);
     let mut matches = candidates.iter().copied().filter(|pid| pids.contains(pid));
     let pid = matches.next()?;
     matches.next().is_none().then_some(pid)
 }
 
-/// sway と Hyprland の照会結果を置く場所。問い合わせ中のプロセスも覚え、同じ照会を重ねない。
+/// コンポジタの照会結果を置く場所。問い合わせ中のプロセスも覚え、同じ照会を重ねない。
 /// 値の `None` は前回の照会が失敗したこと（時刻だけ覚え、再照会の間隔を空ける）。
 #[derive(Default)]
 struct WindowCache {
@@ -464,7 +505,7 @@ impl WindowCache {
 static WAYLAND_WINDOWS: std::sync::LazyLock<Mutex<WindowCache>> =
     std::sync::LazyLock::new(|| Mutex::new(WindowCache::default()));
 
-/// sway か Hyprland のウィンドウを持つか。照会はワーカーへ頼み、前回の結果をすぐに返す（未照会は `None`）。
+/// コンポジタの知る Wayland のウィンドウを持つか。照会はワーカーへ頼み、前回の結果をすぐに返す（未照会は `None`）。
 fn wayland_window(pid: u32) -> Option<bool> {
     let (cached, ask) = WAYLAND_WINDOWS
         .lock()
@@ -474,15 +515,6 @@ fn wayland_window(pid: u32) -> Option<bool> {
         ask_wayland_window(pid);
     }
     cached
-}
-
-/// 非稼働のコンポジタは「なし」、照会の失敗は未確認として合成する。
-fn combine_presence(sway: Option<bool>, hyprland: Option<bool>) -> Option<bool> {
-    match (sway, hyprland) {
-        (Some(true), _) | (_, Some(true)) => Some(true),
-        (Some(false), Some(false)) => Some(false),
-        _ => None,
-    }
 }
 
 /// ワーカーに `pid` の照会を頼む。ワーカーはチャンネルで受け取り、結果を置き場所へ戻す。
@@ -495,10 +527,7 @@ fn ask_wayland_window(pid: u32) {
             .spawn(move || {
                 while let Ok(pid) = rx.recv() {
                     // 照会に失敗したときは「持たない」とせず、未確認（`None`）のまま残す。
-                    let window = combine_presence(
-                        sway::window_presence(pid),
-                        hyprland::window_presence(pid),
-                    );
+                    let window = wm::window_presence(pid);
                     WAYLAND_WINDOWS
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -528,8 +557,9 @@ pub(crate) fn drop_uris(pid: u32, uris: &[String]) -> Result<(), Error> {
 /// 中身の `X11` は XTest の送信先。文字を割り当てたキーはアプリが後から読むので、入力した後も割り当てを残す。
 static TYPE_LOCK: Mutex<Option<X11>> = Mutex::new(None);
 
-/// 左 Shift の evdev のキー番号。
+/// 左 Shift の evdev のキー番号と keysym。
 const SHIFT: u16 = 42;
+const SHIFT_L: u32 = 0xffe1;
 
 /// プロセス `pid` のウィンドウを前に出して、`text` を入力する。ウィンドウが見つからないか前に出せない、または途中で
 /// フォーカスが移ったら、ほかのアプリに入力しないようにやめる。
@@ -547,33 +577,53 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     // フォーカスの移動から貼り付けと復元の終わりまで、ほかの要求と重ねない。
     let mut typing = TYPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // Wayland では、コンポジタのフォーカスも移す（Xwayland は、コンポジタのフォーカスが無いウィンドウに入力を渡さない）。
-    let sway = sway::window_center(pid).is_some() && sway::focus(pid);
-    let hyprland = !sway && hyprland::window_center(pid).is_some() && hyprland::focus(pid);
-    let compositor = sway || hyprland;
-    let moved = compositor || kwin::focus(pid);
+    // 手段はコンポジタごとに違う（sway と Hyprland は IPC、KWin はスクリプト、GNOME は拡張）ので、wm に頼む。
+    let moved = wm::focus(pid, FOREGROUND_WAIT);
     if moved {
         thread::sleep(Duration::from_millis(100));
         // ホスト側へフォーカスを移したら、nyaw の中のコンポジタ側のフォーカス調停も外す。
         super::focus::host_pressed();
     }
     let Ok(Some((conn, root, window))) = x11 else {
-        // Wayland のウィンドウは、仮想キーボードで `Ctrl+V` を送って貼り付ける。
+        // Wayland のウィンドウは、コンポジタに `Ctrl+V` を送らせて貼り付ける。
         // 送る直前に、目的のウィンドウがフォーカスを持っているか確かめる（クリップボードの保存の間に移ることがある）。
-        if !compositor {
+        if !moved {
             return Err(Error("cannot find the game window".into()));
         }
         return super::paste::paste(text, || {
-            super::keyboard::ctrl_v_wayland(KEY_HOLD, || {
-                if sway {
-                    sway::focused(pid)
-                } else {
-                    hyprland::focused(pid)
-                }
+            super::keyboard::host_ctrl_v(KEY_HOLD, || wm::focused(pid)).unwrap_or_else(|| {
+                Err(std::io::Error::other("the compositor cannot send keys").into())
             })
         });
     };
     activate(&conn, root, window)?;
     super::focus::host_pressed();
+    // コンポジタが許可の確認なしでキーを送れる（GNOME の拡張、KWin の fake_input）なら、XTest を使わずにそれで送る。
+    // XTest のキーは GNOME の Xwayland のウィンドウに届かず、KDE では「リモートコントロール」の確認画面が出る。
+    if moved && wm::chord_available() {
+        // Xwayland は、フォーカスが移った後の最初の入力を落とす。害の無いキーを先に打つ。
+        let shift = || Some(vec![SHIFT]);
+        wm::chord(
+            os::app().name,
+            wm::Chord {
+                keysyms: &[SHIFT_L],
+                codes: &shift,
+            },
+            Duration::ZERO,
+        )
+        .transpose()
+        .map_err(|e| Error(format!("compositor keys: {e}")))?;
+        thread::sleep(Duration::from_millis(100));
+        if !focused(&conn, root, window)? {
+            return Err(Error("the game window lost the focus".into()));
+        }
+        return super::paste::paste(text, || {
+            super::keyboard::host_ctrl_v(KEY_HOLD, || {
+                focused(&conn, root, window).unwrap_or(false) && wm::focused(pid)
+            })
+            .unwrap_or_else(|| Err(std::io::Error::other("the compositor cannot send keys").into()))
+        });
+    }
     if typing.is_none() {
         *typing = Some(X11::new().map_err(Error)?);
     }
@@ -819,14 +869,6 @@ mod tests {
         assert_eq!(unique_window_pid(&[101, 102]), None);
         conn.destroy_window(first).unwrap().check().unwrap();
         assert_eq!(unique_window_pid(&[101, 102]), Some(102));
-    }
-
-    #[test]
-    fn a_negative_result_does_not_mask_an_unconfirmed_compositor() {
-        assert_eq!(combine_presence(None, Some(false)), None);
-        assert_eq!(combine_presence(Some(false), None), None);
-        assert_eq!(combine_presence(Some(true), None), Some(true));
-        assert_eq!(combine_presence(Some(false), Some(false)), Some(false));
     }
 
     #[test]

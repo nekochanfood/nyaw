@@ -102,7 +102,10 @@ fn app(role: &str, backend: &str, title: &str, (x, y): (i32, i32)) -> App {
     let mut command = Command::new("python3");
     command
         .args([script, role, title, &x.to_string(), &y.to_string()])
-        .arg(path);
+        .arg(path)
+        // GTK の入力メソッドを使わない（XSETTINGS の無い環境では、GTK は動いていない ibus へつなごうとして、
+        // キーを入力欄へ渡さない）。
+        .env("GTK_IM_MODULE", "gtk-im-context-simple");
     if backend == "nyaw" {
         command
             .env("WAYLAND_DISPLAY", desktop::embedded_display().unwrap())
@@ -126,7 +129,7 @@ fn app(role: &str, backend: &str, title: &str, (x, y): (i32, i32)) -> App {
 /// 画面の上の位置: （画面の番号, 画面の左上からの画素）。
 type Place = (usize, (i32, i32));
 
-/// ホストの画面の配置。sway は 800x600 の出力が左右に 2 つ、X11 は 1280x800 の画面が 1 つ（番号は 0 と同じ画面）。
+/// ホストの画面の配置。sway は 800x600 の出力が左右に 2 つ、ほかは画面が 1 つ（番号は 0 と同じ画面）。
 struct Desk {
     screens: [Stream; 2],
     size: (f32, f32),
@@ -150,16 +153,14 @@ impl Desk {
                 screens.first()
             };
             let stream = Stream::start((*source.expect("a screen")).clone()).unwrap();
-            wait("the screen stream", || stream.poll()?.frame);
-            stream
+            let frame = wait("the screen stream", || stream.poll()?.frame);
+            (stream, (frame.width as f32, frame.height as f32))
         };
+        let ((first, size), (second, _)) = (screen(0), screen(1));
         Self {
-            screens: [screen(0), screen(1)],
-            size: if sway() {
-                (800.0, 600.0)
-            } else {
-                (1280.0, 800.0)
-            },
+            screens: [first, second],
+            // 画面の大きさは、映した画素の数から決める（倍率は 1 とする）。
+            size,
         }
     }
 
@@ -258,6 +259,48 @@ fn case1_app_on_screen_a_to_app_on_screen_b() {
     let _source = desk.source();
     start_drag(&desk.screens[0], desk.center(SOURCE));
     carry(&desk.screens[0], &desk.screens[screen], desk.center(at));
+    target.dropped();
+}
+
+#[test]
+#[ignore = "needs sway (linux_drag.sh sway)"]
+fn case1_input_recovers_after_discarding_an_ordinary_press() {
+    assert!(sway(), "needs sway");
+    let desk = Desk::new();
+    let from = &desk.screens[0];
+    let (target, (screen, at)) = desk.target("wayland");
+    let _source = desk.source();
+    // 左の出力の空き領域を押す。ここではアプリがドラッグを始めない。
+    let background = (0.95, 0.9);
+    from.touch(touch(TouchPhase::Down, background)).unwrap();
+    from.drop_into(touch(TouchPhase::Up, background), u32::MAX)
+        .unwrap();
+
+    // 保留が残ると、次の押下が送られず、このドラッグは届かない。
+    start_drag(from, desk.center(SOURCE));
+    carry(from, &desk.screens[screen], desk.center(at));
+    target.dropped();
+}
+
+#[test]
+#[ignore = "needs sway (linux_drag.sh sway)"]
+fn case1_input_recovers_after_the_drag_source_disappears() {
+    assert!(sway(), "needs sway");
+    let desk = Desk::new();
+    let from = &desk.screens[0];
+    let (target, (screen, at)) = desk.target("wayland");
+    let source = desk.source();
+    let origin = desk.center(SOURCE);
+    start_drag(from, origin);
+    wait("the item", || from.dragging_item().then_some(()));
+    drop(source);
+    pause();
+    from.drop_into(touch(TouchPhase::Up, origin), u32::MAX)
+        .unwrap();
+
+    let _source = desk.source();
+    start_drag(from, origin);
+    carry(from, &desk.screens[screen], desk.center(at));
     target.dropped();
 }
 
@@ -382,6 +425,11 @@ fn a_link_from_the_screen_is_typed_into_a_game() {
     let from = &desk.screens[0];
     let (game, _) = desk.target("x11");
     thread::sleep(Duration::from_secs(1));
+    // 利用者と同じく、先に一度押してウィンドウを選ぶ。GNOME の Xwayland は、フォーカスの無い X11 のウィンドウへの
+    // 最初の押下を、フォーカスの移動だけに使い、アプリへ渡さない（起動したばかりのセッションで確認）。
+    for phase in [TouchPhase::Down, TouchPhase::Up] {
+        from.touch(touch(phase, desk.center(SOURCE))).unwrap();
+    }
     start_drag(from, desk.center(SOURCE));
     wait("the item", || from.dragging_item().then_some(()));
     let up = touch(TouchPhase::Up, desk.center(SOURCE));

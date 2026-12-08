@@ -1,13 +1,16 @@
 # tests/linux_drag.rs の送り手と受け手の GTK アプリ。
-# 使い方: python3 app.py source|link|target <タイトル> <x> <y> <ファイル|ログ>
+# 使い方: python3 app.py source|link|image|target <タイトル> <x> <y> <ファイル|ログ>
 # link は、ブラウザーのリンクのドラッグと同じ形式（リンク先と、画像のアドレスを持つ HTML）を渡す。
+# image は、ブラウザーの画像のドラッグのように、ファイルの無い PNG の中身だけを渡す。渡す中身をファイルにも書く。
+import os
 import sys
 
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gtk
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk, GdkPixbuf, Gtk
 
 role, title, x, y, path = sys.argv[1:]
 window = Gtk.Window(title=title)
@@ -30,6 +33,17 @@ if role == "link":
         "drag-data-get",
         lambda w, c, data, i, t: data.set(data.get_target(), 8, LINK_DATA[data.get_target().name()].encode()),
     )
+elif role == "image":
+    pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 4, 4)
+    pixbuf.fill(0x3366CCFF)
+    _, png = pixbuf.save_to_bufferv("png", [], [])
+    with open(path, "wb") as f:
+        f.write(png)
+    box = Gtk.EventBox()
+    box.add(Gtk.Label(label="drag me"))
+    window.add(box)
+    box.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [Gtk.TargetEntry.new("image/png", 0, 0)], Gdk.DragAction.COPY)
+    box.connect("drag-data-get", lambda w, c, data, i, t: data.set(data.get_target(), 8, png))
 elif role == "source":
     box = Gtk.EventBox()
     box.add(Gtk.Label(label="drag me"))
@@ -56,6 +70,10 @@ else:
     window.connect("drag-data-received", lambda w, c, x, y, data, i, t: put("got " + " ".join(data.get_uris())))
     window.connect("key-press-event", lambda w, event: put("key " + event.string))
     window.connect("map-event", lambda w, event: put("ready"))
+    # NYAW_FOCUS_SELF があれば、表示したときに自分へフォーカスを移す（ウィンドウマネージャーの無い X サーバーでは、
+    # 利用者がフォーカスを移す手段が無い）。
+    if os.environ.get("NYAW_FOCUS_SELF"):
+        window.connect("map-event", lambda w, event: w.get_window().focus(Gdk.CURRENT_TIME))
 
 # ウィンドウマネージャーの無い X11 では、アプリが指定した位置に出る。sway では設定の規則が位置を決める。
 window.move(int(x), int(y))

@@ -26,6 +26,7 @@ OS やハードウェアの差異を本クレートおよび配下のサブシ�
         ├ audio/         音声出力・空間音響処理
         ├ desktop/       画面・ウィンドウキャプチャと OS 入力注入
         │  └ compositor/ desktop の内部部品（Linux の nyaw の中の Wayland コンポジタ。desktop だけが依存する）
+        ├ wm/            Linux のコンポジタごとの差（ウィンドウの一覧・前面化・キーとポインタ。GNOME と KDE には注入する）
         ├ media/         再生中メディアの取得・制御
         ├ notifications/ OS 通知の監視と起動連携
         ├ update/        リリースの取得・インストーラーの検証と起動
