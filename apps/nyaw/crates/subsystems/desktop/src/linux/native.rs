@@ -51,10 +51,11 @@ impl Capture {
                 .iter()
                 .find(|o| o.global as isize == source.target)?;
             let (x, y, w, h) = output.logical;
-            let cast = match wm::Cast::new(output.global, &output.connector, (x, y))? {
-                Ok(cast) => cast,
-                Err(error) => return Some(Err(Error(format!("screen cast: {error}")))),
-            };
+            let cast =
+                match wm::Cast::new(os::app().name, output.global, &output.connector, (x, y))? {
+                    Ok(cast) => cast,
+                    Err(error) => return Some(Err(Error(format!("screen cast: {error}")))),
+                };
             let result = UnixStream::connect(pipewire_socket())
                 .map_err(|e| Error(format!("PipeWire: {e}")))
                 .and_then(|socket| pipewire::Stream::open(socket.into(), cast.node(), wake, import))
@@ -123,10 +124,10 @@ impl Capture {
         });
     }
 
-    /// 押した位置へ戻してから離す（ホストのドラッグを渡せなかったとき）。
     fn abandon(&mut self) {
+        let output = self.output;
         let _ = self.with_pointer(|pointer, out| {
-            pointer.release_where_pressed(out);
+            pointer.abandon(out, output);
             Ok(())
         });
     }
@@ -174,16 +175,25 @@ impl super::Session for Capture {
     }
 
     fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
+        if self.pointer.cancel_pending && touch.phase == TouchPhase::Down {
+            self.abandon();
+        }
+        if self.pointer.cancel_pending {
+            return Ok(());
+        }
         super::text::pointed_at(self.output, touch.x, touch.y);
         self.with_pointer(|pointer, out| pointer.send(out, touch, button))
     }
 
     // ボタンは席で 1 つなので、押したまま別の画面へ動かせば、ドラッグ＆ドロップはコンポジタとアプリがそのまま行う。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
+        if self.pointer.cancel_pending {
+            return Ok(());
+        }
         let result = if onto.kind == SourceKind::Screen {
             wayland::outputs().and_then(|(outputs, _)| {
                 let Some(target) = outputs.iter().find(|o| o.global as isize == onto.target) else {
-                    return Ok(());
+                    return Err(Error("drag output disappeared".into()));
                 };
                 let (left, top, w, h) = target.logical;
                 let at = (
@@ -195,14 +205,20 @@ impl super::Session for Capture {
         } else {
             Ok(())
         };
-        if touch.phase == TouchPhase::Up {
+        if let Err(error) = result {
+            logger::warn!("cannot move drag to target output", error = error);
+            self.abandon();
+        } else if touch.phase == TouchPhase::Up {
             self.lift();
         }
-        result
+        Ok(())
     }
 
     // ホストのアプリが始めたドラッグは、受け取ってからゲームのウィンドウへ渡す（`wlr_drag::take_into`）。
     fn drop_into(&mut self, _: Touch, pid: u32) -> Result<(), Error> {
+        if self.pointer.cancel_pending {
+            return Ok(());
+        }
         let Some(at) = wm::window_center(pid) else {
             logger::warn!("cannot find the game window", pid = pid);
             self.abandon();
@@ -228,6 +244,9 @@ impl super::Session for Capture {
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
+        if self.pointer.cancel_pending {
+            return Ok(());
+        }
         self.with_pointer(|pointer, out| pointer.scroll(out, x, y, dx, dy))
     }
 }

@@ -224,7 +224,12 @@ fn the_vr_keyboard_types_into_the_focused_app() {
         });
         thread::sleep(Duration::from_secs(1));
         // 利用者がアプリを選ぶのと同じく、コンポジタにフォーカスを移させる。
-        wm::focus(app.pid(), Duration::from_secs(2));
+        if wm::backend().is_some() {
+            assert!(
+                wm::focus(app.pid(), Duration::from_secs(2)),
+                "cannot focus the test app"
+            );
+        }
         // 確認画面が出る環境では、答えが無いので送れない。
         let target = wait("the focused app", || {
             Some(keyboard.settings().foreground).filter(|&f| f != 0)

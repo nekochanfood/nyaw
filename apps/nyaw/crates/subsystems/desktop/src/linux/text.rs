@@ -578,7 +578,7 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     let mut typing = TYPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // Wayland では、コンポジタのフォーカスも移す（Xwayland は、コンポジタのフォーカスが無いウィンドウに入力を渡さない）。
     // 手段はコンポジタごとに違う（sway と Hyprland は IPC、KWin はスクリプト、GNOME は拡張）ので、wm に頼む。
-    let moved = wm::window_center(pid).is_some() && wm::focus(pid, FOREGROUND_WAIT);
+    let moved = wm::focus(pid, FOREGROUND_WAIT);
     if moved {
         thread::sleep(Duration::from_millis(100));
         // ホスト側へフォーカスを移したら、nyaw の中のコンポジタ側のフォーカス調停も外す。
@@ -604,6 +604,7 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
         // Xwayland は、フォーカスが移った後の最初の入力を落とす。害の無いキーを先に打つ。
         let shift = || Some(vec![SHIFT]);
         wm::chord(
+            os::app().name,
             wm::Chord {
                 keysyms: &[SHIFT_L],
                 codes: &shift,

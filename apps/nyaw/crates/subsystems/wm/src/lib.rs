@@ -118,12 +118,12 @@ pub fn focus(pid: u32, wait: Duration) -> bool {
 
 /// キーボードのフォーカスのある所へ、許可の確認画面を出さずに `chord` を `hold` のあいだ押す。
 /// 送る手段を持たない環境では `None`（呼び出し側は今までの手段を使う）。
-pub fn chord(chord: Chord, hold: Duration) -> Option<std::io::Result<()>> {
+pub fn chord(app: &str, chord: Chord, hold: Duration) -> Option<std::io::Result<()>> {
     #[cfg(target_os = "linux")]
-    return linux::chord(chord, hold);
+    return linux::chord(app, chord, hold);
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (chord, hold);
+        let _ = (app, chord, hold);
         None
     }
 }
@@ -143,11 +143,14 @@ pub struct Keyboard(#[cfg(target_os = "linux")] linux::Keyboard);
 
 impl Keyboard {
     /// 送る手段を持たない環境では `None`。
-    pub fn new() -> Option<std::io::Result<Self>> {
+    pub fn new(app: &str) -> Option<std::io::Result<Self>> {
         #[cfg(target_os = "linux")]
-        return linux::Keyboard::new().map(|k| k.map(Self));
+        return linux::Keyboard::new(app).map(|k| k.map(Self));
         #[cfg(not(target_os = "linux"))]
-        None
+        {
+            let _ = app;
+            None
+        }
     }
 
     /// evdev のキーコード `code` を押すか離す（コンポジタの配列で解釈される）。
@@ -169,11 +172,14 @@ pub struct Pointer(#[cfg(target_os = "linux")] linux::Pointer);
 
 impl Pointer {
     /// 手段を持たない環境では `None`。
-    pub fn new() -> Option<Self> {
+    pub fn new(app: &str) -> Option<Self> {
         #[cfg(target_os = "linux")]
-        return linux::Pointer::new().map(Self);
+        return linux::Pointer::new(app).map(Self);
         #[cfg(not(target_os = "linux"))]
-        None
+        {
+            let _ = app;
+            None
+        }
     }
 
     pub fn motion(&mut self, (x, y): (i32, i32)) -> std::io::Result<()> {
@@ -214,12 +220,17 @@ impl Cast {
 
     /// 出力（Wayland のグローバルの名前 `global`、コネクタの名前 `connector`、左上の論理座標 `origin`）を取り込む。
     /// 手段を持たない環境では `None`。
-    pub fn new(global: u32, connector: &str, origin: (i32, i32)) -> Option<std::io::Result<Self>> {
+    pub fn new(
+        app: &str,
+        global: u32,
+        connector: &str,
+        origin: (i32, i32),
+    ) -> Option<std::io::Result<Self>> {
         #[cfg(target_os = "linux")]
-        return linux::Cast::new(global, connector, origin).map(|cast| cast.map(Self));
+        return linux::Cast::new(app, global, connector, origin).map(|cast| cast.map(Self));
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = (global, connector, origin);
+            let _ = (app, global, connector, origin);
             None
         }
     }

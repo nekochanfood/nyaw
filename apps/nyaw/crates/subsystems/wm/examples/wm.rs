@@ -30,9 +30,14 @@ fn main() {
             println!("focused: {}", wm::focus(pid, Duration::from_secs(2)));
         }
         ["click", global, connector, x, y] => {
-            let mut cast = wm::Cast::new(global.parse().expect("a global"), connector, (0, 0))
-                .expect("a screen cast")
-                .expect("the screen cast starts");
+            let mut cast = wm::Cast::new(
+                env!("CARGO_PKG_NAME"),
+                global.parse().expect("a global"),
+                connector,
+                (0, 0),
+            )
+            .expect("a screen cast")
+            .expect("the screen cast starts");
             println!("node: {}", cast.node());
             let (x, y): (f64, f64) = (x.parse().unwrap(), y.parse().unwrap());
             cast.motion(x, y).unwrap();

@@ -128,9 +128,8 @@ pub(super) fn chord(keysyms: &[u32], hold: Duration) -> std::io::Result<()> {
     };
     let mut pressed = Vec::new();
     let result = keysyms.iter().try_for_each(|&keysym| {
-        key(keysym, true)?;
         pressed.push(keysym);
-        Ok(())
+        key(keysym, true)
     });
     if result.is_ok() {
         std::thread::sleep(hold);

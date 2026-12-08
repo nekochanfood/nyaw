@@ -125,6 +125,7 @@ enum Pointer {
     Virtual(virtual_pointer::ZwlrVirtualPointerV1),
     /// コンポジタに頼んで動かすポインタ（KDE と GNOME）。
     Host(wm::Pointer),
+    Capture,
 }
 
 /// 出力の配置の論理座標で指すポインタ。
@@ -162,6 +163,7 @@ struct State {
     pressed: Option<u32>,
     /// ほかのアプリのドラッグが面に入ったときの番号と中身、その形式。
     entered: Option<(u32, wl_data_offer::WlDataOffer)>,
+    drag_surface: Option<wl_surface::WlSurface>,
     offered: Vec<String>,
     dropped: bool,
     /// 自分が始めたドラッグの中身と、終わったか。送信スレッドと共有するため `Arc` で持つ。
@@ -171,6 +173,10 @@ struct State {
 
 impl Roam {
     pub(super) fn new() -> Result<Self, Error> {
+        Self::connect(false)
+    }
+
+    fn connect(capture_pointer: bool) -> Result<Self, Error> {
         let outputs = wayland::outputs()?.0;
         let (mut left, mut top, mut right, mut bottom) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
         for o in &outputs {
@@ -188,11 +194,12 @@ impl Roam {
         let mut state = State::default();
         queue.roundtrip(&mut state)?;
         let pointer = match &state.pointers {
+            _ if capture_pointer => Pointer::Capture,
             Some(manager) => {
                 Pointer::Virtual(manager.create_virtual_pointer(state.seat.as_ref(), &qh, ()))
             }
             None => Pointer::Host(
-                wm::Pointer::new()
+                wm::Pointer::new(os::app().name)
                     .ok_or_else(|| Error("this compositor has no virtual pointer".into()))?,
             ),
         };
@@ -230,6 +237,7 @@ impl Roam {
             let (x, y) = ((x - left + dx).clamp(0, w - 1), (y - top).clamp(0, h - 1));
             let time = self.time();
             match &mut self.pointer {
+                Pointer::Capture => return Err(Error("use the capture pointer".into())),
                 Pointer::Virtual(pointer) => {
                     pointer.motion_absolute(time, x as u32, y as u32, w as u32, h as u32);
                     pointer.frame();
@@ -251,6 +259,7 @@ impl Roam {
         };
         let time = self.time();
         match &mut self.pointer {
+            Pointer::Capture => return Err(Error("use the capture pointer".into())),
             Pointer::Virtual(pointer) => {
                 pointer.button(time, BTN_LEFT, state);
                 pointer.frame();
@@ -389,7 +398,10 @@ impl Roam {
         let shown = setup.and_then(|buffer| {
             self.queue.roundtrip(&mut self.state).map_err(Error::from)?;
             // ウィンドウは、手前に出てポインタの下に来るまで、押してもドラッグを始められない。
-            if matches!(cover, Cover::Toplevel(..)) && !wm::focus(std::process::id(), REPLY_WAIT) {
+            if matches!(cover, Cover::Toplevel(..))
+                && !matches!(self.pointer, Pointer::Capture)
+                && !wm::focus(std::process::id(), REPLY_WAIT)
+            {
                 buffer.destroy();
                 return Err(Error("cannot raise the drag surface".into()));
             }
@@ -405,6 +417,42 @@ impl Roam {
         }
     }
 
+    /// 中身を受け取らない自分の面の上でドラッグを終える。ポインタは取り込み元で動かすので、
+    /// 別の画面へ動かせるエージェントがなくても中止できる。
+    pub(super) fn discard(
+        output: u32,
+        x: f32,
+        y: f32,
+        mut input: impl FnMut(bool) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let mut roam = Self::connect(true)?;
+        let at = roam
+            .point_on(output, x, y)
+            .ok_or_else(|| Error("drag output disappeared".into()))?;
+        let qh = roam.queue.handle();
+        let (Some(data), Some(seat)) = (&roam.state.data, &roam.state.seat) else {
+            return Err(Error("cannot confirm drag receiver".into()));
+        };
+        let device = data.get_data_device(seat, &qh, ());
+        let (surface, cover, buffer) = roam.cover(at).inspect_err(|_| device.release())?;
+        let result = (|| {
+            input(false)?;
+            if !roam.dispatch(SETTLE, |s| s.drag_surface.as_ref() == Some(&surface))? {
+                return Err(Error("cannot confirm cancellation surface".into()));
+            }
+            input(true)?;
+            // ボタンは別の接続から離すので、その解放が届くまで面を残す。
+            roam.dispatch(REPLY_WAIT, |s| s.dropped || s.drag_surface.is_none())?;
+            Ok(())
+        })();
+        cover.destroy();
+        surface.destroy();
+        buffer.destroy();
+        device.release();
+        let _ = roam.conn.flush();
+        result
+    }
+
     /// `at` の上でドラッグ中の、ホストのアプリの中身の形式。ドラッグしていなければ空。
     pub(super) fn offered(&mut self, at: (i32, i32)) -> Result<Vec<String>, Error> {
         let qh = self.queue.handle();
@@ -414,7 +462,7 @@ impl Roam {
         let device = data.get_data_device(seat, &qh, ());
         self.state.entered = None;
         self.state.offered.clear();
-        let (surface, cover, buffer) = self.cover(at)?;
+        let (surface, cover, buffer) = self.cover(at).inspect_err(|_| device.release())?;
         let probed = (|| -> Result<Option<(u32, wl_data_offer::WlDataOffer)>, Error> {
             self.motion(at)?;
             self.dispatch(SETTLE, |s| s.entered.is_some())?;
@@ -439,8 +487,8 @@ impl Roam {
 
     /// `at` の上でドラッグ中の、ホストのアプリの中身を受け取る。`release` でボタンを離すと自分の面に落ちるので、
     /// `read` に形式の一覧と、形式ごとの中身を読む関数を渡す。ドラッグしていなければ `release` だけを呼んで `None`。
-    /// `release` には、ポインターを自分の面の上へ動かせたかを渡す（`false` なら、ポインターは別のアプリの上に
-    /// 残っているかもしれない）。
+    /// `release` には、ドラッグが自分の面に入ったことを確認できたかを渡す（`false` なら、ポインターは別の
+    /// アプリの上に残っているかもしれない）。
     pub(super) fn take<T>(
         &mut self,
         at: (i32, i32),
@@ -456,14 +504,13 @@ impl Roam {
         self.state.entered = None;
         self.state.offered.clear();
         self.state.dropped = false;
-        let (surface, cover, buffer) = self.cover(at)?;
+        self.state.drag_surface = None;
+        let (surface, cover, buffer) = self.cover(at).inspect_err(|_| device.release())?;
         // 失敗しても、面・レイヤー・バッファ・装置は必ず破棄し、`release` は必ず呼ぶ。
         let mut entered = None;
-        let mut moved = false;
         let step = (|| {
             self.motion(at)?;
-            moved = true;
-            self.dispatch(SETTLE, |s| s.entered.is_some())?;
+            self.dispatch(SETTLE, |s| s.drag_surface.as_ref() == Some(&surface))?;
             entered = self.state.entered.take();
             if let Some((serial, offer)) = &entered {
                 for mime in &self.state.offered {
@@ -475,22 +522,24 @@ impl Roam {
             }
             Ok::<(), Error>(())
         })();
-        release(moved);
+        let confirmed = step.is_ok() && self.state.drag_surface.as_ref() == Some(&surface);
+        release(confirmed);
         let mut result = None;
         let mut dispatch_error = None;
-        if step.is_ok()
-            && let Some((_, offer)) = &entered
-        {
+        if confirmed {
             // 送信の失敗を「届いていない」として握りつぶさず、後始末のあとで呼び出し側へ返す。
-            match self.dispatch(REPLY_WAIT, |s| s.dropped) {
-                Ok(true) => {
+            match self.dispatch(REPLY_WAIT, |s| s.dropped || s.drag_surface.is_none()) {
+                Ok(true)
+                    if self.state.dropped
+                        && let Some((_, offer)) = &entered =>
+                {
                     let conn = &self.conn;
                     result = Some(read(&self.state.offered, &|mime| {
                         receive(conn, offer, mime)
                     }));
                     offer.finish();
                 }
-                Ok(false) => {}
+                Ok(_) => {}
                 Err(error) => dispatch_error = Some(error),
             }
         }
@@ -604,7 +653,7 @@ enum Dropped {
 
 /// ホストのアプリが始めたドラッグを `at`（プロセス `pid` のウィンドウの中央）で受け取り、ゲームへ渡す。ボタンは
 /// `lift` で必ず離す。nyaw の面の上で受け取ったときは `lift(true)`、受け取れなかったときは `lift(false)` を呼ぶ
-/// （呼び出し側は、ポインターの残る位置の別のアプリへ落ちないよう、押した位置へ戻してから離す）。ブラウザーは画像をファイルの一覧として渡さないので、
+/// （呼び出し側は、ポインターの残る位置の別のアプリへ落ちないよう、受け取らない面の上で離す）。ブラウザーは画像をファイルの一覧として渡さないので、
 /// ファイルにしてから落とす。リンクは、URL を文字として入力する。Xwayland のウィンドウへは届かないアプリがあるので
 /// （GTK で確認）、X11 のウィンドウへは XDND で渡す。
 pub(super) fn take_into(
@@ -622,28 +671,24 @@ pub(super) fn take_into(
     // Xwayland のアプリのドラッグは、XdndSelection から読む（KWin は、Wayland のドラッグへ移す途中で中身を落とすことが
     // ある）。どちらでも、ドラッグは nyaw の面の上で離して終える（ポインターの残る位置で離すと、そこにある別の
     // アプリ（ほかの画面のファイルマネージャーなど）が受け取ってしまう）。
-    let x11 = super::text::host_x11_dragged(dropped);
-    let mut released = false;
+    let x11 = super::text::host_x11_dragged(dropped)
+        .filter(|data| !matches!(data, Dropped::Files(files) if files.is_empty()));
+    let mut confirmed = false;
     let taken = roam.take(
         at,
-        |moved| {
-            released = true;
-            lift(moved);
+        |on_cover| {
+            confirmed = on_cover;
+            if on_cover {
+                lift(true);
+            }
         },
-        |types, read| dropped(types, read),
+        dropped,
     );
-    if !released {
+    if !confirmed {
         lift(false);
+        return taken.map(drop);
     }
-    let taken = match (x11, taken) {
-        // 中身は XdndSelection から読めているので渡す。受け取れなかった理由は記録だけする。
-        (Some(x11), Err(error)) => {
-            logger::warn!("cannot take the host drag on the surface", error = error);
-            Ok(Some(x11))
-        }
-        (Some(x11), Ok(_)) => Ok(Some(x11)),
-        (None, taken) => taken,
-    };
+    let taken = x11.map_or(taken, |data| Ok(Some(data)));
     taken.and_then(|dropped| match dropped {
         Some(Dropped::Link(url)) => super::text::type_text(pid, &url),
         Some(Dropped::Files(uris)) if !uris.is_empty() => {
@@ -833,9 +878,14 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
         match event {
             wl_data_device::Event::Enter {
                 serial,
-                id: Some(offer),
+                surface,
+                id,
                 ..
-            } => state.entered = Some((serial, offer)),
+            } => {
+                state.drag_surface = Some(surface);
+                state.entered = id.map(|offer| (serial, offer));
+            }
+            wl_data_device::Event::Leave => state.drag_surface = None,
             wl_data_device::Event::Drop => state.dropped = true,
             _ => {}
         }

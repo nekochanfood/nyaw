@@ -114,9 +114,9 @@ fn within<T: Send + 'static>(
         .ok()
 }
 
-pub(crate) fn chord(chord: Chord, hold: Duration) -> Option<std::io::Result<()>> {
+pub(crate) fn chord(app: &str, chord: Chord, hold: Duration) -> Option<std::io::Result<()>> {
     match host()? {
-        Host::Kwin => kwin::chord(&(chord.codes)()?, hold),
+        Host::Kwin => kwin::chord(app, &(chord.codes)()?, hold),
         Host::Gnome => gnome::keys_available().then(|| gnome::chord(chord.keysyms, hold)),
         // wlroots 系は、desktop の仮想キーボード（zwp_virtual_keyboard_v1）で送る。
         Host::Sway | Host::Hyprland => None,
@@ -140,9 +140,9 @@ pub(crate) enum Pointer {
 const BTN_LEFT: u32 = 0x110;
 
 impl Pointer {
-    pub(crate) fn new() -> Option<Self> {
+    pub(crate) fn new(app: &str) -> Option<Self> {
         match host()? {
-            Host::Kwin => kwin::FakeInput::new("drop data into a window").map(Self::Kwin),
+            Host::Kwin => kwin::FakeInput::new(app, "drop data into a window").map(Self::Kwin),
             Host::Gnome => gnome::pointer_available().then_some(Self::Gnome),
             Host::Sway | Host::Hyprland => None,
         }
@@ -171,11 +171,12 @@ pub(crate) enum Keyboard {
 }
 
 impl Keyboard {
-    pub(crate) fn new() -> Option<std::io::Result<Self>> {
+    pub(crate) fn new(app: &str) -> Option<std::io::Result<Self>> {
         if !wayland() {
             None
         } else if desktop_is("KDE") {
-            kwin::FakeInput::new("type with the VR keyboard").map(|input| Ok(Self::Kwin(input)))
+            kwin::FakeInput::new(app, "type with the VR keyboard")
+                .map(|input| Ok(Self::Kwin(input)))
         } else if desktop_is("GNOME") && mutter::available() {
             Some(mutter::Remote::new().map(Self::Mutter))
         } else {
@@ -205,6 +206,7 @@ impl Cast {
     }
 
     pub(crate) fn new(
+        app: &str,
         global: u32,
         connector: &str,
         origin: (i32, i32),
@@ -212,7 +214,7 @@ impl Cast {
         if !wayland() {
             None
         } else if desktop_is("KDE") {
-            Some(kwin::Cast::new(global, origin)?.map(|cast| Self::Kwin(Box::new(cast))))
+            Some(kwin::Cast::new(app, global, origin)?.map(|cast| Self::Kwin(Box::new(cast))))
         } else if desktop_is("GNOME") && mutter::available() {
             Some(mutter::Cast::new(connector).map(Self::Mutter))
         } else {
