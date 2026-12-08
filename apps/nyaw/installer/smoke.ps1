@@ -71,7 +71,7 @@ if ($text -match 'panic') { throw 'nyaw panicked' }
 if ($text -match 'level=error') { throw 'nyaw logged errors' }
 # エミュレーターのウィンドウが開き、GPU での合成を開始したこと（画面の内容は確認しない）
 if ($text -notmatch 'emulator compositing on GPU') { throw 'the emulator did not start compositing' }
-if ($text -notmatch 'audio output state') { throw 'the audio thread did not start' }
+if ($text -notmatch 'Spatializer:\s+(SteamAudio|Panning|Unavailable)') { throw 'the audio thread did not start' }
 if ($text -match 'steam audio unavailable') { throw 'Steam Audio was not loaded' }
 
 Write-Host '== uninstall'

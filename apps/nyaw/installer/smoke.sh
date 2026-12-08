@@ -155,4 +155,4 @@ if grep 'level=error' "$work/novr.log" >&2; then
 fi
 # エミュレーターのウィンドウが開き、GPU での合成を開始したこと（画面の内容は確認しない）
 grep -q 'emulator compositing on GPU' "$work/novr.log"
-grep -q 'spatializer=SteamAudio' "$work/novr.log"
+grep -Eq 'Spatializer:[[:space:]]+SteamAudio' "$work/novr.log"
