@@ -14,6 +14,8 @@ use crate::{Rect, Window};
 const NAME: &str = "io.github.nekochanfood.Nyaw.Agent";
 const PATH: &str = "/io/github/nekochanfood/Nyaw/Agent";
 const INTERFACE: &str = "io.github.nekochanfood.Nyaw.Agent1";
+/// GNOME Shell 自身の名前。
+const SHELL: &str = "org.gnome.Shell";
 /// この版の契約。版が違うエージェントは使わない（メソッドの型が違う可能性がある）。
 const VERSION: u32 = 1;
 
@@ -30,12 +32,40 @@ fn bus() -> Option<&'static Connection> {
     .as_ref()
 }
 
+/// 名前の持ち主の一意名。
+fn owner(bus: &Connection, name: &str) -> zbus::Result<String> {
+    bus.call_method(
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        Some("org.freedesktop.DBus"),
+        "GetNameOwner",
+        &(name,),
+    )?
+    .body()
+    .deserialize()
+}
+
+/// エージェントの名前が、GNOME Shell の接続のものであるときだけ、その一意名を返す。拡張は Shell の接続で名前を
+/// 持つので、別の接続が同じ名前を持っていれば、偽のエージェントである。
+fn trusted(agent: &str, shell: &str) -> Option<String> {
+    (agent == shell).then(|| agent.to_owned())
+}
+
 fn call<B>(method: &str, body: &B) -> zbus::Result<zbus::message::Message>
 where
     B: zbus::export::serde::ser::Serialize + zbus::zvariant::DynamicType,
 {
     let bus = bus().ok_or_else(|| zbus::Error::Failure("no session bus".into()))?;
-    bus.call_method(Some(NAME), PATH, Some(INTERFACE), method, body)
+    // 持ち主を確かめた一意名へ送る。名前のまま送ると、確かめた後に持ち主が替わった場合に、別の接続へ届く。
+    let destination = trusted(&owner(bus, NAME)?, &owner(bus, SHELL)?)
+        .ok_or_else(|| zbus::Error::Failure("the agent is not owned by GNOME Shell".into()))?;
+    bus.call_method(
+        Some(destination.as_str()),
+        PATH,
+        Some(INTERFACE),
+        method,
+        body,
+    )
 }
 
 /// 拡張が動いていればその機能の名前、この版の契約を持たなければ `None`。
@@ -220,6 +250,12 @@ mod tests {
     }
 
     /// 契約（agents/interface.xml）に、ここで呼ぶメソッドが同じ型で書かれているか。
+    #[test]
+    fn only_the_shells_own_connection_is_trusted_as_the_agent() {
+        assert_eq!(trusted(":1.20", ":1.20").as_deref(), Some(":1.20"));
+        assert_eq!(trusted(":1.99", ":1.20"), None);
+    }
+
     #[test]
     fn the_contract_has_the_methods_called_here() {
         let xml = include_str!("../../agents/interface.xml");

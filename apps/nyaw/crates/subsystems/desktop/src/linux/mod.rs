@@ -431,12 +431,45 @@ impl Pointer {
         let Some((x, y)) = self.pressed_at else {
             return;
         };
+        self.abandon_with(out, |input| wlr_drag::Roam::discard(output, x, y, input));
+    }
+
+    /// `discard` に中止用の面での解放を頼む。面を出せないなど、面での解放を再試行しても成り立たないときは、
+    /// 押した位置で離す。そうしないと `cancel_pending` が残り、以後の入力が止まる。面を確かめられなかった
+    /// だけのときは、ドラッグが続いている可能性があるので離さず、次の押下で頼み直す。
+    fn abandon_with(
+        &mut self,
+        out: &mut dyn Inject,
+        discard: impl FnOnce(&mut dyn FnMut(bool) -> Result<(), Error>) -> Result<(), wlr_drag::Discard>,
+    ) {
         self.cancel_pending = true;
-        if let Err(error) =
-            wlr_drag::Roam::discard(output, x, y, |confirmed| self.discard(out, confirmed))
-        {
-            logger::warn!("drag cancellation deferred", error = error);
+        match discard(&mut |confirmed| self.discard(out, confirmed)) {
+            Ok(()) => {}
+            Err(wlr_drag::Discard::Unconfirmed) => {
+                logger::warn!("drag cancellation deferred until the surface is confirmed");
+            }
+            Err(wlr_drag::Discard::Failed(error)) => {
+                logger::warn!(
+                    "drag cancellation failed, releasing where pressed",
+                    error = error
+                );
+                self.release_where_pressed(out);
+            }
         }
+    }
+
+    /// ポインターを押した位置へ戻して、離す。その位置はドラッグを始めたアプリの上で、ほかのアプリではない。
+    fn release_where_pressed(&mut self, out: &mut dyn Inject) {
+        if let Some((x, y)) = self.pressed_at {
+            let _ = out.motion(x, y);
+        }
+        if let Some(button) = self.button {
+            let _ = out.press(button, false);
+        }
+        self.button = None;
+        self.pressed_at = None;
+        self.pressed_by = None;
+        self.cancel_pending = false;
     }
 
     /// 中止用の面へ動かし、ドラッグの受信か通常のポインタ入力がその面に届いた後にだけ離す。
@@ -582,6 +615,41 @@ mod tests {
                 "Left false"
             ]
         );
+    }
+
+    /// 面を出せないときは、押した位置で離して入力を再開する。面を確かめられないだけなら、離さず次の押下を待つ。
+    #[test]
+    fn a_failed_abandon_releases_where_pressed_and_an_unconfirmed_one_waits() {
+        let (mut p, mut out) = (Pointer::default(), Recorder::default());
+        p.send(&mut out, touch(0, TouchPhase::Down, 0.25), Button::Left)
+            .unwrap();
+        p.send(&mut out, touch(0, TouchPhase::Move, 0.75), Button::Left)
+            .unwrap();
+        p.abandon_with(&mut out, |input| {
+            input(false)?;
+            Err(wlr_drag::Discard::Unconfirmed)
+        });
+        assert!(p.cancel_pending && p.button.is_some());
+        p.abandon_with(&mut out, |_| {
+            Err(wlr_drag::Discard::Failed(Error(
+                "drag output disappeared".into(),
+            )))
+        });
+        assert!(!p.cancel_pending && p.button.is_none() && p.pressed_by.is_none());
+        assert_eq!(
+            out.0,
+            [
+                "move 0.25 0.5",
+                "Left true",
+                "move 0.75 0.5",
+                "move 0.25 0.5",
+                "move 0.25 0.5",
+                "Left false"
+            ]
+        );
+        p.send(&mut out, touch(0, TouchPhase::Down, 0.5), Button::Left)
+            .unwrap();
+        assert_eq!(out.0.last().unwrap(), "Left true");
     }
 
     #[test]

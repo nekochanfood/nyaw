@@ -128,6 +128,20 @@ enum Pointer {
     Capture,
 }
 
+/// [`Roam::discard`] の失敗。
+pub(super) enum Discard {
+    /// 面を出せたが、ドラッグの受信も通常のポインタ入力も確かめられなかった（ドラッグが続いているかもしれない）。
+    Unconfirmed,
+    /// 面を出せないなど、頼み直しても成り立たない。
+    Failed(Error),
+}
+
+impl From<Error> for Discard {
+    fn from(error: Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
 /// 出力の配置の論理座標で指すポインタ。
 pub(super) struct Roam {
     conn: Connection,
@@ -425,42 +439,45 @@ impl Roam {
         x: f32,
         y: f32,
         mut input: impl FnMut(bool) -> Result<(), Error>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Discard> {
         let mut roam = Self::connect(true)?;
         let at = roam
             .point_on(output, x, y)
             .ok_or_else(|| Error("drag output disappeared".into()))?;
         // 席を束縛した後の capabilities を受け取ってからポインタを作る。
-        roam.queue.roundtrip(&mut roam.state)?;
+        roam.queue.roundtrip(&mut roam.state).map_err(Error::from)?;
         let qh = roam.queue.handle();
         let (Some(data), Some(seat)) = (&roam.state.data, &roam.state.seat) else {
-            return Err(Error("cannot confirm drag receiver".into()));
+            return Err(Error("cannot confirm drag receiver".into()).into());
         };
         let device = data.get_data_device(seat, &qh, ());
         let pointer = roam.state.has_pointer.then(|| seat.get_pointer(&qh, ()));
-        let result = roam.cover(at).and_then(|(surface, cover, buffer)| {
-            let result = (|| {
-                input(false)?;
-                let drag_here = |s: &State| s.drag_surface.as_ref() == Some(&surface);
-                let ordinary_here = |s: &State| {
-                    s.drag_surface.is_none() && s.pointer_surface.as_ref() == Some(&surface)
-                };
-                if !roam.dispatch(SETTLE, |s| drag_here(s) || ordinary_here(s))? {
-                    // Enter が無いだけでは、ドラッグが終わったとは判断できない。
-                    return Err(Error("cannot confirm cancellation surface".into()));
-                }
-                input(true)?;
-                if drag_here(&roam.state) {
-                    // ボタンは別の接続から離すので、その解放が届くまで面を残す。
-                    roam.dispatch(REPLY_WAIT, |s| s.dropped || s.drag_surface.is_none())?;
-                }
-                Ok(())
-            })();
-            cover.destroy();
-            surface.destroy();
-            buffer.destroy();
-            result
-        });
+        let result = roam
+            .cover(at)
+            .map_err(Discard::from)
+            .and_then(|(surface, cover, buffer)| {
+                let result = (|| {
+                    input(false)?;
+                    let drag_here = |s: &State| s.drag_surface.as_ref() == Some(&surface);
+                    let ordinary_here = |s: &State| {
+                        s.drag_surface.is_none() && s.pointer_surface.as_ref() == Some(&surface)
+                    };
+                    if !roam.dispatch(SETTLE, |s| drag_here(s) || ordinary_here(s))? {
+                        // Enter が無いだけでは、ドラッグが終わったとは判断できない。
+                        return Err(Discard::Unconfirmed);
+                    }
+                    input(true)?;
+                    if drag_here(&roam.state) {
+                        // ボタンは別の接続から離すので、その解放が届くまで面を残す。
+                        roam.dispatch(REPLY_WAIT, |s| s.dropped || s.drag_surface.is_none())?;
+                    }
+                    Ok(())
+                })();
+                cover.destroy();
+                surface.destroy();
+                buffer.destroy();
+                result
+            });
         if let Some(pointer) = pointer
             && pointer.version() >= 3
         {
