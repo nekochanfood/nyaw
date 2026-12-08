@@ -27,7 +27,7 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 
 <!-- coderabbit-ai-generated-section:v1:b5a6bed492985df03d498cf2d7e9051506734e8a1102ad932ad0d85872a4ffb4 -->
 
-- `ui::agent`: GNOME 拡張（`wm::agent`）の導入の状態と導入の操作。確認と導入は別スレッドで行い、結果をここに持つ（描画は持っている結果を読むだけ）。`snapshot(cx)` は状態、導入の実行中か、最後の結果を返し、初めて呼ぶと確認を始める。`missing(cx)` は、GNOME で拡張が動いていないときだけ案内の種類（`NotInstalled`、`NeedsLogin`）を返す。`install(cx)` が導入する。
+- `ui::agent`: GNOME 拡張（`wm::agent`）の導入の状態と導入の操作。確認と導入は別スレッドで行い、結果をここに持つ（描画は持っている結果を読むだけ）。`snapshot(cx)` は状態、導入の実行中か、最後の結果を返し、初めて呼ぶと確認を始める。`missing(cx)` は、GNOME で使える拡張が動いていないときだけ案内の種類（`NotInstalled`、`NotEnabled`、`NeedsLogin`）を返す。状態は、描画で呼ばれるあいだ、5 秒ごとに別スレッドで確認し直す（GNOME の側の変更に追いつく）。`install(cx)` が導入する。
 - `ui::quit_dialog(window, cx, then, open)`: アプリケーション終了確認ダイアログの表示（後述の「終了確認ダイアログ」）。`then` は了承された後に呼ぶ処理で、終了なら `ui::quit_app` を渡す。
 - `ui::apps`: アプリの起動、実行中一覧、終了の操作。既定は desktop を使い、`install` でテスト用の実装に差し替えられる。
 

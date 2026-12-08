@@ -17,7 +17,6 @@ profiler.workspace = true
 design.workspace = true
 i18n.workspace = true
 logger.workspace = true
-wm.workspace = true
 
 [dev-dependencies]
 app_shell.workspace = true

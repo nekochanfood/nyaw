@@ -52,14 +52,24 @@ pub(crate) fn state() -> State {
         return State::NotApplicable;
     }
     let files = extensions_dir().map_or(Files::Missing, |dir| files_in(&dir.join(UUID)));
-    classify(files, gnome::running())
+    let running = gnome::running();
+    // 設定の確認（`gsettings` の起動）は、動いていない拡張に限る。
+    let enabled = if files == Files::Current && !running {
+        is_enabled(&Gsettings)
+    } else {
+        None
+    };
+    classify(files, running, enabled)
 }
 
-fn classify(files: Files, running: bool) -> State {
+/// `enabled` は、置いてある拡張が有効になっているか（確かめられなければ `None`）。
+fn classify(files: Files, running: bool, enabled: Option<bool>) -> State {
     match files {
         Files::Missing => State::NotInstalled,
-        Files::Different => State::Outdated,
+        Files::Different => State::Outdated { running },
         Files::Current if running => State::Running,
+        Files::Current if enabled == Some(false) => State::NotEnabled,
+        // 有効かどうかを確かめられないときは、再ログインを待つ状態として扱う。
         Files::Current => State::Installed,
     }
 }
@@ -113,21 +123,44 @@ fn files_in(dir: &Path) -> Files {
 }
 
 /// `dir` に拡張のファイルを置く。違うファイルだけを、一時ファイルを経て置き換える（読み込み中の Shell が
-/// 書きかけのファイルを読まないようにする）。
+/// 書きかけのファイルを読まないようにする）。途中で失敗したら、置き換え済みのファイルを元に戻す（古い版と
+/// 新しい版が混ざった状態を、Shell が読み込まないようにする）。
 fn write_files(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)?;
+    // 置き換えたファイルと、置き換える前の中身（元から無ければ `None`）。
+    let mut replaced: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
     for (name, content) in FILES {
         let path = dir.join(name);
-        if fs::read(&path).is_ok_and(|b| b == content.as_bytes()) {
+        let before = fs::read(&path).ok();
+        if before.as_deref() == Some(content.as_bytes()) {
             continue;
         }
-        let temp = dir.join(format!(".{name}.nyaw-tmp"));
-        fs::write(&temp, content)?;
-        fs::rename(&temp, &path).inspect_err(|_| {
-            let _ = fs::remove_file(&temp);
-        })?;
+        match replace(&path, content.as_bytes()) {
+            Ok(()) => replaced.push((path, before)),
+            Err(e) => {
+                for (path, before) in replaced.into_iter().rev() {
+                    let _ = match before {
+                        Some(bytes) => replace(&path, &bytes),
+                        None => fs::remove_file(&path),
+                    };
+                }
+                return Err(e);
+            }
+        }
     }
     Ok(())
+}
+
+/// `path` を、一時ファイルを経て置き換える。
+fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let temp = path.with_file_name(format!(".{name}.nyaw-tmp"));
+    fs::write(&temp, content)?;
+    fs::rename(&temp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&temp);
+    })
 }
 
 /// `org.gnome.shell` の設定の読み書き（テストでは、利用者の dconf に触れないよう差し替える）。
@@ -156,6 +189,49 @@ impl Settings for Gsettings {
     }
 }
 
+/// 書いた直後に読み直して、足した名前が残っているかを確かめる回数の上限。
+const ATTEMPTS: usize = 3;
+
+/// 設定の一覧（`enabled-extensions` など）。読めなければ `None`。
+fn read_list(settings: &impl Settings, key: &str) -> Option<Vec<String>> {
+    settings.get(key).as_deref().and_then(parse_list)
+}
+
+/// 置いてある拡張が、設定の上で有効か。読めない設定があれば `None`。
+fn is_enabled(settings: &impl Settings) -> Option<bool> {
+    let all_off = settings.get("disable-user-extensions")?;
+    if all_off.trim() != "false" {
+        return Some(false);
+    }
+    let enabled = read_list(settings, "enabled-extensions")?;
+    let disabled = read_list(settings, "disabled-extensions")?;
+    Some(enabled.iter().any(|n| n == UUID) && !disabled.iter().any(|n| n == UUID))
+}
+
+/// 一覧の `key` に、名前が入るか（`present`）、外れるように書く。すでにそうなっていれば書かない。
+/// 書いた後に読み直し、ほかの書き手に上書きされていたら、読み直してやり直す
+/// （`gsettings` は読み書きを一度に行えないので、完全には防げない）。
+fn settle(settings: &impl Settings, key: &str, present: bool) -> bool {
+    for _ in 0..ATTEMPTS {
+        let Some(mut list) = read_list(settings, key) else {
+            return false;
+        };
+        if list.iter().any(|n| n == UUID) == present {
+            return true;
+        }
+        if present {
+            list.push(UUID.to_owned());
+        } else {
+            list.retain(|n| n != UUID);
+        }
+        if !settings.set(key, &format_list(&list)) {
+            return false;
+        }
+    }
+    // 最後に書いた結果を確かめる。
+    read_list(settings, key).is_some_and(|l| l.iter().any(|n| n == UUID) == present)
+}
+
 fn enable(settings: &impl Settings) -> Enabled {
     // 利用者が、ユーザーの拡張をすべて無効にしているときは、その選択を変えない。
     match settings
@@ -167,18 +243,11 @@ fn enable(settings: &impl Settings) -> Enabled {
         Some("false") => {}
         _ => return Enabled::Unavailable,
     }
-    let Some(mut list) = settings
-        .get("enabled-extensions")
-        .as_deref()
-        .and_then(parse_list)
-    else {
-        return Enabled::Unavailable;
-    };
-    if list.iter().any(|name| name == UUID) {
-        return Enabled::Yes;
-    }
-    list.push(UUID.to_owned());
-    if settings.set("enabled-extensions", &format_list(&list)) {
+    // GNOME は、`disabled-extensions`（この拡張だけを無効にする設定）を `enabled-extensions` より優先する。
+    // ほかの名前と設定は変えない。
+    if settle(settings, "disabled-extensions", false)
+        && settle(settings, "enabled-extensions", true)
+    {
         Enabled::Yes
     } else {
         Enabled::Unavailable
@@ -309,12 +378,30 @@ mod tests {
     }
 
     #[test]
-    fn the_state_follows_the_files_and_whether_the_agent_answers() {
-        assert_eq!(classify(Files::Missing, false), State::NotInstalled);
-        assert_eq!(classify(Files::Missing, true), State::NotInstalled);
-        assert_eq!(classify(Files::Different, true), State::Outdated);
-        assert_eq!(classify(Files::Current, false), State::Installed);
-        assert_eq!(classify(Files::Current, true), State::Running);
+    fn the_state_follows_the_files_the_settings_and_whether_the_agent_answers() {
+        assert_eq!(classify(Files::Missing, false, None), State::NotInstalled);
+        assert_eq!(classify(Files::Missing, true, None), State::NotInstalled);
+        // 古い版は、動いているかどうかも持つ（動いていなければ、入れ直すまで使えない）。
+        assert_eq!(
+            classify(Files::Different, true, None),
+            State::Outdated { running: true }
+        );
+        assert_eq!(
+            classify(Files::Different, false, Some(true)),
+            State::Outdated { running: false }
+        );
+        assert_eq!(classify(Files::Current, true, None), State::Running);
+        // 有効にする設定が無ければ、再ログインではなく有効にする操作が要る。
+        assert_eq!(
+            classify(Files::Current, false, Some(false)),
+            State::NotEnabled
+        );
+        assert_eq!(
+            classify(Files::Current, false, Some(true)),
+            State::Installed
+        );
+        // 確かめられないときは、再ログインを待つ状態として扱う。
+        assert_eq!(classify(Files::Current, false, None), State::Installed);
     }
 
     #[test]
@@ -351,6 +438,8 @@ mod tests {
         values: RefCell<HashMap<String, String>>,
         writes: RefCell<Vec<(String, String)>>,
         fail_set: bool,
+        /// 最初の書き込みを、別の書き手に上書きされたように捨てる。
+        lose_first_write: std::cell::Cell<bool>,
     }
 
     impl Fake {
@@ -373,7 +462,13 @@ mod tests {
         }
         fn set(&self, key: &str, value: &str) -> bool {
             self.writes.borrow_mut().push((key.into(), value.into()));
-            !self.fail_set
+            if self.fail_set {
+                return false;
+            }
+            if !self.lose_first_write.replace(false) {
+                self.values.borrow_mut().insert(key.into(), value.into());
+            }
+            true
         }
     }
 
@@ -382,6 +477,7 @@ mod tests {
         let fake = Fake::with(&[
             ("disable-user-extensions", "false\n"),
             ("enabled-extensions", "['other@x']\n"),
+            ("disabled-extensions", "@as []\n"),
         ]);
         assert_eq!(enable(&fake), Enabled::Yes);
         assert_eq!(
@@ -394,6 +490,7 @@ mod tests {
         let empty = Fake::with(&[
             ("disable-user-extensions", "false\n"),
             ("enabled-extensions", "@as []\n"),
+            ("disabled-extensions", "@as []\n"),
         ]);
         assert_eq!(enable(&empty), Enabled::Yes);
         assert_eq!(empty.writes.borrow()[0].1, format!("['{UUID}']"));
@@ -404,6 +501,7 @@ mod tests {
         let fake = Fake::with(&[
             ("disable-user-extensions", "false\n"),
             ("enabled-extensions", &format!("['{UUID}']\n")),
+            ("disabled-extensions", "@as []\n"),
         ]);
         assert_eq!(enable(&fake), Enabled::Yes);
         assert!(fake.writes.borrow().is_empty());
@@ -427,6 +525,7 @@ mod tests {
         let odd = Fake::with(&[
             ("disable-user-extensions", "false\n"),
             ("enabled-extensions", "<unexpected>\n"),
+            ("disabled-extensions", "@as []\n"),
         ]);
         assert_eq!(enable(&odd), Enabled::Unavailable);
         assert!(odd.writes.borrow().is_empty());
@@ -434,8 +533,80 @@ mod tests {
         let mut failing = Fake::with(&[
             ("disable-user-extensions", "false\n"),
             ("enabled-extensions", "[]\n"),
+            ("disabled-extensions", "[]\n"),
         ]);
         failing.fail_set = true;
         assert_eq!(enable(&failing), Enabled::Unavailable);
+    }
+
+    #[test]
+    fn enabling_clears_the_per_extension_disable_and_nothing_else() {
+        let fake = Fake::with(&[
+            ("disable-user-extensions", "false\n"),
+            // すでに有効の一覧にあっても、無効の一覧が優先されるので、外す。
+            ("enabled-extensions", &format!("['{UUID}', 'keep@x']\n")),
+            ("disabled-extensions", &format!("['a@x', '{UUID}']\n")),
+        ]);
+        assert_eq!(enable(&fake), Enabled::Yes);
+        assert_eq!(
+            *fake.writes.borrow(),
+            [("disabled-extensions".into(), "['a@x']".into())]
+        );
+        assert_eq!(is_enabled(&fake), Some(true));
+    }
+
+    #[test]
+    fn an_extension_that_is_off_in_the_settings_is_not_enabled() {
+        let make = |all_off: &str, enabled: &str, disabled: &str| {
+            Fake::with(&[
+                ("disable-user-extensions", all_off),
+                ("enabled-extensions", enabled),
+                ("disabled-extensions", disabled),
+            ])
+        };
+        let on = format!("['{UUID}']\n");
+        assert_eq!(is_enabled(&make("false\n", &on, "[]\n")), Some(true));
+        assert_eq!(is_enabled(&make("false\n", "[]\n", "[]\n")), Some(false));
+        assert_eq!(is_enabled(&make("false\n", &on, &on)), Some(false));
+        assert_eq!(is_enabled(&make("true\n", &on, "[]\n")), Some(false));
+        // 読めなければ、分からない。
+        assert_eq!(is_enabled(&Fake::default()), None);
+        assert_eq!(is_enabled(&make("false\n", "<?>", "[]\n")), None);
+    }
+
+    #[test]
+    fn a_write_lost_to_another_writer_is_noticed_and_redone() {
+        let fake = Fake::with(&[
+            ("disable-user-extensions", "false\n"),
+            ("enabled-extensions", "['other@x']\n"),
+            ("disabled-extensions", "[]\n"),
+        ]);
+        fake.lose_first_write.set(true);
+        assert_eq!(enable(&fake), Enabled::Yes);
+        assert_eq!(fake.writes.borrow().len(), 2);
+        assert_eq!(is_enabled(&fake), Some(true));
+    }
+
+    #[test]
+    fn a_failed_update_puts_the_previous_files_back() {
+        let root = temp_dir("rollback");
+        let dir = root.join(UUID);
+        write_files(&dir).unwrap();
+        // 三つとも古い版にして、最後のファイル（interface.xml）の置き換えだけを失敗させる
+        // （同名のディレクトリがあると、置き換えられない）。
+        fs::write(dir.join("extension.js"), "old-js").unwrap();
+        fs::write(dir.join("metadata.json"), "old-meta").unwrap();
+        fs::remove_file(dir.join("interface.xml")).unwrap();
+        fs::create_dir(dir.join("interface.xml")).unwrap();
+        assert!(write_files(&dir).is_err());
+        assert_eq!(
+            fs::read_to_string(dir.join("extension.js")).unwrap(),
+            "old-js"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("metadata.json")).unwrap(),
+            "old-meta"
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 }

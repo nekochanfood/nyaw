@@ -53,6 +53,7 @@ fn allowed(from: &str, to: &str) -> bool {
                     | "update"
                     | "diagnostics"
                     | "apps"
+                    | "wm"
             ) | ("diagnostics", "os" | "vr" | "input" | "update" | "audio")
                 | ("vr", "os" | "openxr_scene" | "monado")
                 | ("monado", "openxr_scene")

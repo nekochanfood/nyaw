@@ -266,6 +266,7 @@ impl Render for DragLayer {
             // GNOME で拡張が動いていなければ、ゲームのウィンドウを特定できず、送れない。離す前に、入れ方を案内する。
             let label = match ui::agent::missing(cx) {
                 Some(ui::agent::Missing::NotInstalled) => i18n::t(cx, "forward.needs_agent"),
+                Some(ui::agent::Missing::NotEnabled) => i18n::t(cx, "forward.needs_enable"),
                 Some(ui::agent::Missing::NeedsLogin) => i18n::t(cx, "forward.needs_login"),
                 None => i18n::t(cx, "forward.send"),
             };

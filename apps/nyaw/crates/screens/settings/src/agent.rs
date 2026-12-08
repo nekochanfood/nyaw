@@ -22,7 +22,8 @@ fn status_key(state: Option<State>) -> &'static str {
     match state {
         None => "agent.checking",
         Some(State::NotApplicable | State::NotInstalled) => "agent.not_installed",
-        Some(State::Outdated) => "agent.outdated",
+        Some(State::Outdated { .. }) => "agent.outdated",
+        Some(State::NotEnabled) => "agent.not_enabled",
         Some(State::Installed) => "agent.installed",
         Some(State::Running) => "agent.running",
     }
@@ -32,10 +33,10 @@ fn status_key(state: Option<State>) -> &'static str {
 fn action_key(state: Option<State>) -> Option<&'static str> {
     match state? {
         State::NotInstalled => Some("agent.install"),
-        State::Outdated => Some("agent.update"),
-        // 置いてあるのに動いていない。有効にする設定が外れているかもしれないので、もう一度足せるようにする。
-        State::Installed => Some("agent.enable"),
-        State::NotApplicable | State::Running => None,
+        State::Outdated { .. } => Some("agent.update"),
+        State::NotEnabled => Some("agent.enable"),
+        // 有効になっている。動くには再ログインが要る。
+        State::NotApplicable | State::Installed | State::Running => None,
     }
 }
 
@@ -124,8 +125,14 @@ mod tests {
     fn the_button_fits_each_state() {
         assert_eq!(action_key(None), None);
         assert_eq!(action_key(Some(State::NotInstalled)), Some("agent.install"));
-        assert_eq!(action_key(Some(State::Outdated)), Some("agent.update"));
-        assert_eq!(action_key(Some(State::Installed)), Some("agent.enable"));
+        for running in [false, true] {
+            assert_eq!(
+                action_key(Some(State::Outdated { running })),
+                Some("agent.update")
+            );
+        }
+        assert_eq!(action_key(Some(State::NotEnabled)), Some("agent.enable"));
+        assert_eq!(action_key(Some(State::Installed)), None);
         assert_eq!(action_key(Some(State::Running)), None);
         assert_eq!(action_key(Some(State::NotApplicable)), None);
     }
@@ -135,7 +142,11 @@ mod tests {
         assert_eq!(status_key(None), "agent.checking");
         assert_eq!(status_key(Some(State::Installed)), "agent.installed");
         assert_eq!(status_key(Some(State::Running)), "agent.running");
-        assert_eq!(status_key(Some(State::Outdated)), "agent.outdated");
+        assert_eq!(
+            status_key(Some(State::Outdated { running: false })),
+            "agent.outdated"
+        );
+        assert_eq!(status_key(Some(State::NotEnabled)), "agent.not_enabled");
         assert_eq!(status_key(Some(State::NotInstalled)), "agent.not_installed");
     }
 }
