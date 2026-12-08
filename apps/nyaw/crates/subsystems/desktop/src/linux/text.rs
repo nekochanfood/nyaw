@@ -61,8 +61,8 @@ pub(crate) fn drag_image() -> Option<Icon> {
     })
 }
 
-use super::xdnd::{TEXT, TEXT_SEND, URI_LIST};
 use super::wlr_drag;
+use super::xdnd::{TEXT, TEXT_SEND, URI_LIST};
 
 /// 中身を持つ形式の名前（ブラウザーが、ドラッグした画像などに付ける）。
 fn file_name(mime: &str) -> Option<&str> {

@@ -656,8 +656,12 @@ pub(super) fn host_ctrl_v(
     };
     match wm::backend()? {
         "sway" | "hyprland" => Some(ctrl_v_wayland(hold, focused)),
-        _ if !focused() => Some(Err(io::Error::other("the game window lost the focus").into())),
-        _ => wm::chord(chord, hold).map(|sent| sent.map(|()| true).map_err(SendError::possibly_sent)),
+        _ if !focused() => Some(Err(
+            io::Error::other("the game window lost the focus").into()
+        )),
+        _ => {
+            wm::chord(chord, hold).map(|sent| sent.map(|()| true).map_err(SendError::possibly_sent))
+        }
     }
 }
 

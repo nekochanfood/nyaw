@@ -141,7 +141,15 @@ mod tests {
         let windows = windows_in(&clients).unwrap();
         assert_eq!(windows.iter().map(|w| w.pid).collect::<Vec<_>>(), [8, 7]);
         assert!(windows[0].focused && !windows[1].focused);
-        assert_eq!(windows[0].rect, Rect { x: 800, y: 100, width: 400, height: 300 });
+        assert_eq!(
+            windows[0].rect,
+            Rect {
+                x: 800,
+                y: 100,
+                width: 400,
+                height: 300
+            }
+        );
     }
 
     #[test]

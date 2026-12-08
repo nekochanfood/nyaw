@@ -103,7 +103,15 @@ mod tests {
         let pids: Vec<_> = windows.iter().map(|w| w.pid).collect();
         assert_eq!(pids, [8, 7]);
         assert!(windows[1].focused && !windows[0].focused);
-        assert_eq!(windows[0].rect, Rect { x: 800, y: 100, width: 400, height: 300 });
+        assert_eq!(
+            windows[0].rect,
+            Rect {
+                x: 800,
+                y: 100,
+                width: 400,
+                height: 300
+            }
+        );
     }
 
     #[test]
