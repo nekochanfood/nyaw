@@ -16,4 +16,4 @@ panels.workspace = true
 minifb = "0.29.0"
 logger.workspace = true
 # One in-process process snapshot instead of spawning tasklist/taskkill per name (cleanup polls fast)
-sysinfo = { version = "0.31", default-features = false, features = ["system"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }

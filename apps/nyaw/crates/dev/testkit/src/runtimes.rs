@@ -466,10 +466,13 @@ impl Drop for Launched {
 /// Processes (from one snapshot) whose executable name (without extension) is in `names`.
 /// Linux cuts the process name to 15 bytes, so the executable's file name is checked too.
 fn running(names: &[&str]) -> Vec<sysinfo::Pid> {
-    let mut sys = sysinfo::System::new();
+    let Ok(mut sys) = sysinfo::System::new() else {
+        return Vec::new();
+    };
     sys.refresh_processes_specifics(
         sysinfo::ProcessesToUpdate::All,
-        sysinfo::ProcessRefreshKind::new().with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
+        true,
+        sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
     );
     let matches = |name: &std::ffi::OsStr| {
         let n = name.to_string_lossy().to_lowercase();
@@ -491,8 +494,10 @@ pub fn is_running(name: &str) -> bool {
 }
 
 fn kill_all(pids: Vec<sysinfo::Pid>) {
-    let mut sys = sysinfo::System::new();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All);
+    let Ok(mut sys) = sysinfo::System::new() else {
+        return;
+    };
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     for pid in pids {
         if let Some(p) = sys.process(pid) {
             p.kill();
