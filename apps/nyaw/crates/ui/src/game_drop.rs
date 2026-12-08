@@ -16,9 +16,33 @@ fn body_key(missing: Missing) -> &'static str {
     }
 }
 
+/// 拡張の最初の確認が終わるのを待つ間隔と、その回数の上限。
+const CHECK_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+const CHECK_POLLS: usize = 200;
+
 /// `source`（運び始めた配信のパネル）の子として、案内のダイアログを開く。拡張が足りていなければ（[`agent::missing`]）出し、
-/// 足りていれば何もしない。
+/// 足りていれば何もしない。拡張の最初の確認が終わっていなければ、終わってから決める。
 pub(crate) fn dropped(source: PanelId, window: &Window, cx: &mut App) {
+    if !agent::checking(cx) {
+        open(source, window, cx);
+        return;
+    }
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        for _ in 0..CHECK_POLLS {
+            cx.background_executor().timer(CHECK_POLL).await;
+            if !cx.update(agent::checking) {
+                break;
+            }
+        }
+        cx.update(|cx| {
+            let _ = handle.update(cx, |_, window, cx| open(source, window, cx));
+        });
+    })
+    .detach();
+}
+
+fn open(source: PanelId, window: &Window, cx: &mut App) {
     let Some(missing) = agent::missing(cx) else {
         return;
     };
@@ -83,7 +107,6 @@ mod tests {
     fn the_dialog_opens_only_when_the_extension_is_missing(cx: &mut TestAppContext) {
         let (_, cx) = cx.add_window_view(|_, _| gpui::Empty);
         let cases = [
-            (None, false),
             (Some(State::NotApplicable), false),
             (Some(State::Running), false),
             (Some(State::Outdated { running: true }), false),
@@ -102,6 +125,26 @@ mod tests {
             if opens {
                 assert_eq!(specs[0].parent().map(|p| p.panel), Some(5));
             }
+        }
+    }
+
+    /// 最初の確認が終わる前の通知は、確認が終わってから、足りないときだけ出す。
+    #[gpui::test]
+    fn a_drop_before_the_first_check_is_decided_when_it_ends(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| gpui::Empty);
+        let take = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| std::mem::take(&mut cx.default_global::<PanelControl>().spawns))
+        };
+        for (after, opens) in [(State::Running, false), (State::NotInstalled, true)] {
+            cx.update(|window, cx| {
+                agent::set_state_for_test(None, cx);
+                dropped(5, window, cx);
+            });
+            assert!(take(cx).is_empty());
+            cx.update(|_, cx| agent::set_state_for_test(Some(after), cx));
+            cx.executor().advance_clock(CHECK_POLL * 2);
+            cx.run_until_parked();
+            assert_eq!(take(cx).len(), usize::from(opens), "{after:?}");
         }
     }
 }
