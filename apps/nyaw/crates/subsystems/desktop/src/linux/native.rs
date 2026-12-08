@@ -123,6 +123,14 @@ impl Capture {
         });
     }
 
+    /// 押した位置へ戻してから離す（ホストのドラッグを渡せなかったとき）。
+    fn abandon(&mut self) {
+        let _ = self.with_pointer(|pointer, out| {
+            pointer.release_where_pressed(out);
+            Ok(())
+        });
+    }
+
     fn roam(&mut self) -> Result<&mut wlr_drag::Roam, Error> {
         if self.roam.is_none() {
             self.roam = Some(wlr_drag::Roam::new()?);
@@ -197,18 +205,20 @@ impl super::Session for Capture {
     fn drop_into(&mut self, _: Touch, pid: u32) -> Result<(), Error> {
         let Some(at) = wm::window_center(pid) else {
             logger::warn!("cannot find the game window", pid = pid);
-            self.lift();
+            self.abandon();
             return Ok(());
         };
         let mut roam = match self.roam.take().map_or_else(wlr_drag::Roam::new, Ok) {
             Ok(roam) => roam,
             Err(error) => {
-                self.lift();
+                self.abandon();
                 logger::warn!("cannot drop onto the game window", pid = pid, error = error);
                 return Ok(());
             }
         };
-        let result = wlr_drag::take_into(&mut roam, pid, at, &mut || self.lift());
+        let result = wlr_drag::take_into(&mut roam, pid, at, &mut |done| {
+            if done { self.lift() } else { self.abandon() }
+        });
         self.roam = Some(roam);
         // 渡せなくても、配信は続ける。
         if let Err(error) = result {

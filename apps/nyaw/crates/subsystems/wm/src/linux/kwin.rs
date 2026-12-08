@@ -290,15 +290,22 @@ impl Dispatch<OrgKdeKwinFakeInput, ()> for State {
 
 /// KWin が fake_input（キーは版 4 から）を公開しているか。
 pub(super) fn fake_input_available() -> bool {
-    let Ok(wayland) = Wayland::connect_to_env() else {
-        return false;
-    };
-    registry_queue_init::<State>(&wayland).is_ok_and(|(globals, _)| {
+    connect().is_some_and(|(_, globals, _)| {
         globals.contents().with_list(|list| {
             list.iter()
                 .any(|g| g.interface == "org_kde_kwin_fake_input" && g.version >= 4)
         })
     })
+}
+
+/// つないでグローバルの一覧を受け取る。応答しない KWin でも `CAST_WAIT` で諦める（待つスレッドは、KWin が
+/// 応答するか接続が切れるまで残る）。
+fn connect() -> Option<(Wayland, GlobalList, wayland_client::EventQueue<State>)> {
+    super::within(Instant::now() + CAST_WAIT, || {
+        let wayland = Wayland::connect_to_env().ok()?;
+        let (globals, queue) = registry_queue_init::<State>(&wayland).ok()?;
+        Some((wayland, globals, queue))
+    })?
 }
 
 /// 束縛した fake_input。キーは版 4 から、ポインタの絶対位置は版 2 から使える。
@@ -313,8 +320,7 @@ pub(crate) struct FakeInput {
 impl FakeInput {
     /// fake_input（版 4）が無い KWin では `None`。
     pub(super) fn new(reason: &str) -> Option<Self> {
-        let wayland = Wayland::connect_to_env().ok()?;
-        let (globals, queue) = registry_queue_init::<State>(&wayland).ok()?;
+        let (wayland, globals, queue) = connect()?;
         let fake: OrgKdeKwinFakeInput = globals.bind(&queue.handle(), 4..=5, ()).ok()?;
         fake.authenticate("nyaw".into(), reason.into());
         Some(Self {
@@ -468,7 +474,8 @@ impl Drop for Cast {
     fn drop(&mut self) {
         self.stream.close();
         self.screencast.destroy();
-        let _ = self.input.flush();
+        // 送るだけにする（応答を待つと、応答しない KWin で止まる）。
+        let _ = self.input.wayland.flush();
     }
 }
 

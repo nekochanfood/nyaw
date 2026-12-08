@@ -360,6 +360,8 @@ trait Inject {
 struct Pointer {
     pressed_by: Option<u32>,
     button: Option<Button>,
+    /// 押した位置（0〜1）。
+    pressed_at: Option<(f32, f32)>,
     /// 1 ノッチ未満のホイール量の蓄積値（縦, 横）。
     wheel: [f32; 2],
 }
@@ -379,6 +381,7 @@ impl Pointer {
                 out.press(button, true)?;
                 self.pressed_by = Some(id);
                 self.button = Some(button);
+                self.pressed_at = Some((touch.x, touch.y));
             }
             TouchPhase::Up | TouchPhase::Cancel if self.pressed_by == Some(id) => {
                 if touch.phase == TouchPhase::Up {
@@ -387,6 +390,7 @@ impl Pointer {
                 out.press(self.button.unwrap_or(Button::Left), false)?;
                 self.pressed_by = None;
                 self.button = None;
+                self.pressed_at = None;
             }
             _ => {}
         }
@@ -416,6 +420,18 @@ impl Pointer {
             let _ = out.press(button, false);
         }
         self.pressed_by = None;
+        self.pressed_at = None;
+    }
+
+    /// 押した位置へ戻してから離す。ホストのドラッグを渡せなかったとき、ポインターの残る位置にある別のアプリへ
+    /// 落とさないよう、ドラッグを始めた所で終える。
+    fn release_where_pressed(&mut self, out: &mut dyn Inject) {
+        if self.button.is_some()
+            && let Some((x, y)) = self.pressed_at
+        {
+            let _ = out.motion(x, y);
+        }
+        self.release(out);
     }
 }
 
@@ -518,6 +534,29 @@ mod tests {
                 "move 0.2 0.5",
                 "Right false",
                 "move 0.7 0.5"
+            ]
+        );
+    }
+
+    /// 渡せなかったドラッグは、押した位置へ戻してから離す。
+    #[test]
+    fn an_abandoned_drag_is_released_where_it_was_pressed() {
+        let (mut p, mut out) = (Pointer::default(), Recorder::default());
+        p.send(&mut out, touch(0, TouchPhase::Down, 0.25), Button::Left)
+            .unwrap();
+        p.send(&mut out, touch(0, TouchPhase::Move, 0.75), Button::Left)
+            .unwrap();
+        p.release_where_pressed(&mut out);
+        // 押していなければ、動かさない。
+        p.release_where_pressed(&mut out);
+        assert_eq!(
+            out.0,
+            [
+                "move 0.25 0.5",
+                "Left true",
+                "move 0.75 0.5",
+                "move 0.25 0.5",
+                "Left false"
             ]
         );
     }

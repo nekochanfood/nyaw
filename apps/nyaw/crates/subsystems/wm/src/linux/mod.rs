@@ -66,28 +66,37 @@ pub(crate) fn windows() -> Option<Vec<Window>> {
 }
 
 pub(crate) fn focus(pid: u32, wait: Duration) -> bool {
-    let deadline = Instant::now() + wait;
+    retry(Instant::now() + wait, move |deadline| {
+        let host = host()?;
+        // コンポジタの判定が期限の後に終わったら、前面化を頼まない（呼び出し側はもう諦めている）。
+        if Instant::now() >= deadline {
+            return Some(false);
+        }
+        let moved = match host {
+            Host::Sway => sway::focus(pid),
+            Host::Hyprland => hyprland::focus(pid),
+            Host::Kwin => kwin::focus(pid),
+            Host::Gnome => gnome::focus(pid),
+        };
+        Some(moved && super::focused(pid))
+    })
+}
+
+/// `deadline` まで `ask` を繰り返し、`Some(true)` を返したら `true`。`None`（手段の無い環境）なら `false`。応答しない
+/// コンポジタでも期限を超えないよう、`ask` は別のスレッドで実行して期限までだけ待つ。`ask` には期限を渡すので、
+/// 期限の後に何かを頼む前にそれを確かめる。
+fn retry(deadline: Instant, ask: impl Fn(Instant) -> Option<bool> + Send + Copy + 'static) -> bool {
     loop {
-        // 応答しないコンポジタでも `wait` を超えないよう、問い合わせは別のスレッドで待つ。
-        let asked = within(deadline, move || {
-            let moved = match host()? {
-                Host::Sway => sway::focus(pid),
-                Host::Hyprland => hyprland::focus(pid),
-                Host::Kwin => kwin::focus(pid),
-                Host::Gnome => gnome::focus(pid),
-            };
-            Some(moved && super::focused(pid))
-        });
-        match asked {
+        match within(deadline, move || ask(deadline)) {
             Some(Some(true)) => return true,
-            // 手段の無い環境。
             Some(None) => return false,
             _ => {}
         }
-        if Instant::now() >= deadline {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
             return false;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(left.min(Duration::from_millis(50)));
     }
 }
 
@@ -318,5 +327,31 @@ mod tests {
             None
         );
         assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    /// 遅い問い合わせでも期限で戻り、期限の後には何も頼まない。
+    #[test]
+    fn retry_stops_at_the_deadline_and_asks_nothing_after_it() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static ASKED_LATE: AtomicU32 = AtomicU32::new(0);
+        let started = Instant::now();
+        let focused = retry(started + Duration::from_millis(100), |deadline| {
+            std::thread::sleep(Duration::from_millis(300));
+            if Instant::now() < deadline {
+                return Some(true);
+            }
+            ASKED_LATE.fetch_add(1, Ordering::SeqCst);
+            Some(false)
+        });
+        assert!(!focused);
+        assert!(started.elapsed() < Duration::from_millis(250));
+        // 期限の後には新しい問い合わせを始めないので、遅れて終わるのは最初の 1 つだけ。
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(ASKED_LATE.load(Ordering::SeqCst), 1);
+        // すぐ答える問い合わせは、そのまま結果を返す。
+        assert!(retry(Instant::now() + Duration::from_secs(1), |_| Some(
+            true
+        )));
+        assert!(!retry(Instant::now() + Duration::from_secs(1), |_| None));
     }
 }

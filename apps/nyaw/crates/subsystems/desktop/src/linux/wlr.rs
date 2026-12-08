@@ -815,6 +815,15 @@ impl Capture {
         self.buttons = buttons;
     }
 
+    /// 押した位置へ戻してから離す（ホストのドラッグを渡せなかったとき）。
+    fn abandon(&mut self) {
+        let mut buttons = std::mem::take(&mut self.buttons);
+        if let Some(mut out) = self.inject() {
+            buttons.release_where_pressed(&mut out);
+        }
+        self.buttons = buttons;
+    }
+
     fn inject(&mut self) -> Option<VirtualPointer<'_>> {
         Some(VirtualPointer {
             conn: &self.conn,
@@ -900,7 +909,7 @@ impl Session for Capture {
         let Some(at) = wm::window_center(pid) else {
             // 落とす先が分からなければ、押した位置で離す。
             logger::warn!("cannot find the game window", pid = pid);
-            self.lift();
+            self.abandon();
             return Ok(());
         };
         let mut roam = match self.roam.take() {
@@ -908,13 +917,15 @@ impl Session for Capture {
             None => match wlr_drag::Roam::new() {
                 Ok(roam) => roam,
                 Err(error) => {
-                    self.lift();
+                    self.abandon();
                     logger::warn!("cannot drop onto the game window", pid = pid, error = error);
                     return Ok(());
                 }
             },
         };
-        let result = wlr_drag::take_into(&mut roam, pid, at, &mut || self.lift());
+        let result = wlr_drag::take_into(&mut roam, pid, at, &mut |done| {
+            if done { self.lift() } else { self.abandon() }
+        });
         self.roam = Some(roam);
         // 渡せなくても、配信は続ける。
         if let Err(error) = result {

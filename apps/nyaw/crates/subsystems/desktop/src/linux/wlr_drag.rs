@@ -599,14 +599,15 @@ enum Dropped {
 }
 
 /// ホストのアプリが始めたドラッグを `at`（プロセス `pid` のウィンドウの中央）で受け取り、ゲームへ渡す。ボタンは
-/// 受け取った後に `lift` で離す（受け取れなくても必ず離す）。ブラウザーは画像をファイルの一覧として渡さないので、
+/// `lift` で必ず離す。nyaw の面の上で受け取ったときは `lift(true)`、受け取れなかったときは `lift(false)` を呼ぶ
+/// （呼び出し側は、ポインターの残る位置の別のアプリへ落ちないよう、押した位置へ戻してから離す）。ブラウザーは画像をファイルの一覧として渡さないので、
 /// ファイルにしてから落とす。リンクは、URL を文字として入力する。Xwayland のウィンドウへは届かないアプリがあるので
 /// （GTK で確認）、X11 のウィンドウへは XDND で渡す。
 pub(super) fn take_into(
     roam: &mut Roam,
     pid: u32,
     at: (i32, i32),
-    lift: &mut dyn FnMut(),
+    lift: &mut dyn FnMut(bool),
 ) -> Result<(), Error> {
     fn dropped(types: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Dropped {
         match super::text::link_of(types, read) {
@@ -623,16 +624,21 @@ pub(super) fn take_into(
         at,
         || {
             released = true;
-            lift();
+            lift(true);
         },
         |types, read| dropped(types, read),
     );
     if !released {
-        lift();
+        lift(false);
     }
-    let taken = match x11 {
-        Some(x11) => Ok(Some(x11)),
-        None => taken,
+    let taken = match (x11, taken) {
+        // 中身は XdndSelection から読めているので渡す。受け取れなかった理由は記録だけする。
+        (Some(x11), Err(error)) => {
+            logger::warn!("cannot take the host drag on the surface", error = error);
+            Ok(Some(x11))
+        }
+        (Some(x11), Ok(_)) => Ok(Some(x11)),
+        (None, taken) => taken,
     };
     taken.and_then(|dropped| match dropped {
         Some(Dropped::Link(url)) => super::text::type_text(pid, &url),
