@@ -471,6 +471,7 @@ fn extra_streams_move_into_the_overflow_popover(cx: &mut TestAppContext) {
         panel: 9,
         dashboard: bar.downgrade(),
         streams,
+        current: None,
     });
     mcx.run_until_parked();
     assert!(mcx.debug_bounds(stream_id(18)).is_none());

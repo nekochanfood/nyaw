@@ -114,6 +114,8 @@ pub trait Shell: 'static {
 pub struct Bar {
     /// タイトル（[`PanelSpec::titled`] / [`PanelSpec::titled_text`]）。
     pub title: Option<Title>,
+    /// タイトルを押せるボタンにする（[`PanelSpec::title_menu`]）。
+    pub title_menu: Option<TitleMenu>,
     /// OS キーボードのトグルを表示する（[`PanelSpec::with_os_keyboard`]）。
     pub os_keyboard: bool,
     /// ドックの着脱を操作できる（[`PanelSpec::dockable`]）。

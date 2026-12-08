@@ -15,6 +15,7 @@ pub mod prefs;
 mod quit;
 pub mod swipe;
 pub mod tour;
+pub use attach::{BAR_POPOVER_MAX_ROWS, BarSide, bar_popover};
 pub use nav_bar::*;
 pub use nyaw::*;
 pub use quit::{QuitDialog, QuitDialogBuild, ShowApp, ShowEmbeddedApp, quit_app, quit_dialog};

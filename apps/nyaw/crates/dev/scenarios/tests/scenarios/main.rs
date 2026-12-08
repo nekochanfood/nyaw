@@ -18,6 +18,7 @@ mod keyboard;
 mod layers;
 mod multi_panel;
 mod nav_bar;
+mod nav_title_menu;
 mod navigation;
 mod novr_emulator;
 mod panel_texture;

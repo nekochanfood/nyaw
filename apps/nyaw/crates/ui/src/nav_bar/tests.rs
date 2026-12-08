@@ -14,6 +14,7 @@ fn source_nav_bar_has_minimize_beside_close(cx: &mut TestAppContext) {
             id: 2,
             owner: 1,
             title: None,
+            title_menu: None,
             os_keyboard: false,
             dockable: false,
             minimize: None,
@@ -50,6 +51,7 @@ fn every_button_sits_on_the_right_ending_with_more(cx: &mut TestAppContext) {
             id: 2,
             owner: 1,
             title: None,
+            title_menu: None,
             os_keyboard: true,
             dockable: true,
             minimize: None,
@@ -84,4 +86,52 @@ fn every_button_sits_on_the_right_ending_with_more(cx: &mut TestAppContext) {
         cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
         1
     );
+}
+
+/// タイトルは既定では押せない。`title_menu` を渡したバーだけ、タイトルが Ghost のボタン（背景なし）になり、押すと持ち主を
+/// 渡して呼ぶ。
+#[gpui::test]
+fn title_is_a_button_only_when_asked(cx: &mut TestAppContext) {
+    let bar = |menu: Option<TitleMenu>| {
+        move |_: &mut Window, cx: &mut Context<NavBar>| {
+            cx.default_global::<PanelControl>()
+                .panels
+                .entry(2)
+                .or_default()
+                .status
+                .pointed = true;
+            NavBar {
+                id: 2,
+                owner: 1,
+                title: Some(Title::Text("Display 1".into())),
+                title_menu: menu,
+                os_keyboard: false,
+                dockable: false,
+                minimize: None,
+                source_minimize: None,
+                close_source: false,
+                open: design::animation::Transition::rest(1.0),
+                held: false,
+            }
+        }
+    };
+    let (_plain, pcx) = cx.add_window_view(bar(None));
+    pcx.run_until_parked();
+    assert!(pcx.debug_bounds("nav-title").is_none());
+
+    let opened = std::rc::Rc::new(std::cell::Cell::new(None));
+    let menu: TitleMenu = {
+        let opened = opened.clone();
+        std::rc::Rc::new(move |owner, _| opened.set(Some(owner)))
+    };
+    let (_bar, cx) = cx.add_window_view(bar(Some(menu)));
+    cx.run_until_parked();
+    let title = cx.debug_bounds("nav-title").unwrap();
+    let close = cx.debug_bounds("nav-close").unwrap();
+    assert!(
+        title.right() < close.left(),
+        "ボタンはタイトルの領域に収まる"
+    );
+    cx.simulate_click(title.center(), gpui::Modifiers::none());
+    assert_eq!(opened.get(), Some(1));
 }
