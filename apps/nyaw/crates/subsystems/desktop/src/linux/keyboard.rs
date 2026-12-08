@@ -113,7 +113,9 @@ fn connect(backend: Backend, since: Option<Duration>) -> Option<Result<Sender, S
         Backend::X11 => due.then(|| X11::new().map(|x| Sender::X11(Box::new(x)))),
         Backend::Wlr => due.then(|| Wlr::new().map(|w| Sender::Wlr(Box::new(w)))),
         // 確認画面を出さない手段があれば使う。
-        Backend::Portal if let Some(keyboard) = due.then(wm::Keyboard::new).flatten() => {
+        Backend::Portal
+            if let Some(keyboard) = due.then(|| wm::Keyboard::new(os::app().name)).flatten() =>
+        {
             Some(keyboard.map(Sender::Wm).map_err(|e| e.to_string()))
         }
         // 確認画面を繰り返し表示しないよう、セッションを開くのは初回だけにする。失敗した後は、画面の配信が
@@ -290,17 +292,10 @@ impl os::keyboard::Host for Keyboard {
                                 Err(io::Error::other("the compositor cannot send keys").into())
                             }),
                         };
-                        let mut unsent = String::new();
-                        for step in typed(layout.as_ref(), &text) {
-                            match step {
-                                Ok(keys) => {
-                                    paste_unsent(&mut unsent, || ctrl_v(w))?;
-                                    wm_keys(w, &keys)?;
-                                }
-                                Err(c) => unsent.push(c),
-                            }
-                        }
-                        return paste_unsent(&mut unsent, || ctrl_v(w));
+                        return match typed(layout.as_ref(), &text).collect::<Result<Vec<_>, _>>() {
+                            Ok(steps) => steps.iter().try_for_each(|keys| wm_keys(w, keys)),
+                            Err(_) => paste_unsent(&text, || ctrl_v(w)),
+                        };
                     }
                 };
                 wm_keys(w, &keys)
@@ -309,18 +304,14 @@ impl os::keyboard::Host for Keyboard {
     }
 }
 
-/// 配列に無い文字 `text` を、クリップボードを借りて貼り付け、空にする。KWin の fake_input は keysym を送れず、
+/// 配列に無い文字を含む `text` を、クリップボードを借りて貼り付ける。KWin の fake_input は keysym を送れず、
 /// Mutter の NotifyKeyboardKeysym は配列に無い keysym を、成功を返したまま打たない（GNOME 51 で確認）。
 /// `ctrl_v` は、つないでいるキーボードで `Ctrl+V` を押す。
-fn paste_unsent(
-    text: &mut String,
-    ctrl_v: impl FnOnce() -> super::paste::SendResult,
-) -> io::Result<()> {
+fn paste_unsent(text: &str, ctrl_v: impl FnOnce() -> super::paste::SendResult) -> io::Result<()> {
     if text.is_empty() {
         return Ok(());
     }
-    let text = std::mem::take(text);
-    super::paste::paste(&text, ctrl_v).map_err(|e| io::Error::other(e.to_string()))
+    super::paste::paste(text, ctrl_v).map_err(|e| io::Error::other(e.to_string()))
 }
 
 /// [`wm::Keyboard`] で、キーコード `ctrl` と `v` の `Ctrl+V` を押す。
@@ -752,9 +743,8 @@ pub(super) fn host_ctrl_v(
         _ if !focused() => Some(Err(
             io::Error::other("the game window lost the focus").into()
         )),
-        _ => {
-            wm::chord(chord, hold).map(|sent| sent.map(|()| true).map_err(SendError::possibly_sent))
-        }
+        _ => wm::chord(os::app().name, chord, hold)
+            .map(|sent| sent.map(|()| true).map_err(SendError::possibly_sent)),
     }
 }
 
@@ -765,44 +755,9 @@ pub(super) fn ctrl_v_wayland(
     hold: Duration,
     focused: impl FnOnce() -> bool,
 ) -> super::paste::SendResult {
-    use super::paste::SendError;
-
     let mut wlr = Wlr::new().map_err(io::Error::other)?;
-    let layout = Layout::parse(&wlr.system);
-    let chord = layout.as_ref().and_then(ctrl_v_codes);
-    // 配列に無いときは、evdev の 29（左 Ctrl）と 47（v のキー）を出す配列に上げ替える。
-    // キーが数個だけの配列では GTK の入力欄が Ctrl+V に気付けないことがあるので、標準の US 配列を上げる。
-    let (ctrl, v) = match chord {
-        Some([ctrl, v]) => (ctrl, v),
-        None => {
-            let keymap = us_keymap().unwrap_or_else(|| CHORD_KEYMAP.to_owned());
-            wlr.upload(&keymap)?;
-            (29, 47)
-        }
-    };
-
-    let sent = if focused() {
-        let keys = |down| [ctrl, v].map(|code| KeyEvent { code, down });
-        let pressed = wlr.send(Output::Keys(keys(true).into()));
-        if pressed.is_ok() {
-            std::thread::sleep(hold);
-        }
-        let released = wlr.send(Output::Keys(keys(false).into()));
-        pressed
-            .and(released)
-            .map(|()| true)
-            .map_err(SendError::possibly_sent)
-    } else {
-        Err(io::Error::other("the game window lost the focus").into())
-    };
-    if chord.is_none() {
-        let restored = wlr
-            .upload(&wlr.system.clone())
-            .and_then(|()| wlr.conn.flush().map_err(io::Error::other))
-            .map_err(SendError::possibly_sent);
-        return sent.and_then(|sent| restored.map(|()| sent));
-    }
-    sent
+    let codes = Layout::parse(&wlr.system).as_ref().and_then(ctrl_v_codes);
+    wlr.ctrl_v(codes, hold, focused)
 }
 
 struct Wlr {
@@ -931,21 +886,12 @@ impl Wlr {
         let (Some(seat), Some(manager)) = (state.seat.clone(), state.manager.clone()) else {
             return Err("this compositor has no virtual keyboard".into());
         };
-        let seated = compositor_keymap(SeatKeyboard::Optional);
-        // キーが数個だけの配列（画面の無い環境の wtype の仮想キーボードなど）では、文字を配列のキーで打てず、
-        // 配列の切り替えが要る（Xwayland のアプリには間に合わない）。席に配列が無いとき（sway は、最後に使った
-        // キーボードが消えると、配列を送らない）も含めて、そのときは標準の US 配列を使う。
-        let usable = seated
-            .as_ref()
-            .ok()
-            .and_then(|k| Layout::parse(k))
-            .as_ref()
-            .and_then(ctrl_v_codes)
-            .is_some();
-        let system = match (usable, seated) {
-            (true, Ok(seated)) => seated,
-            (_, seated) => us_keymap().map_or(seated, Ok)?,
-        };
+        let seated = compositor_keymap(SeatKeyboard::Optional).and_then(|map| {
+            compile(&map)
+                .map(|_| map)
+                .ok_or_else(|| "invalid compositor keymap".to_owned())
+        });
+        let system = seated.or_else(|error| us_keymap().ok_or(error))?;
         let virtual_keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
         let wlr = Self {
             conn,
@@ -1010,7 +956,7 @@ impl Wlr {
     fn send(&mut self, output: Output) -> io::Result<()> {
         match output {
             Output::Keys(keys) => self.keys(keys),
-            // 配列にある文字は配列のキーで打ち、無い文字は貼り付ける。配列を切り替えて打つと、Xwayland のアプリには
+            // 全文を配列のキーで打てないときは、全文を一度で貼り付ける。配列を切り替えて打つと、Xwayland のアプリには
             // 切り替えが間に合わず、文字の無いキーが届く（sway で確認）。
             Output::Text(text) => {
                 let layout = Layout::parse(&self.system);
@@ -1018,22 +964,13 @@ impl Wlr {
                 // 文字は Caps Lock に関わらずその文字にする（Caps Lock の間は「a」が「A」になる）。
                 let locked = std::mem::take(&mut self.locked);
                 self.modifiers();
-                let mut unsent = String::new();
-                let mut typing = || -> io::Result<()> {
-                    for step in typed(layout.as_ref(), &text) {
-                        match step {
-                            Ok(keys) => {
-                                self.flush_keys()?;
-                                paste_unsent(&mut unsent, || self.ctrl_v(codes))?;
-                                self.keys(keys);
-                            }
-                            Err(c) => unsent.push(c),
-                        }
-                    }
-                    self.flush_keys()?;
-                    paste_unsent(&mut unsent, || self.ctrl_v(codes))
+                let typed = match typed(layout.as_ref(), &text).collect::<Result<Vec<_>, _>>() {
+                    Ok(steps) => steps.into_iter().try_for_each(|keys| {
+                        self.keys(keys);
+                        self.flush_keys()
+                    }),
+                    Err(_) => paste_unsent(&text, || self.ctrl_v(codes, PASTE_HOLD, || true)),
                 };
-                let typed = typing();
                 self.locked = locked;
                 self.modifiers();
                 return typed.and(self.flush_keys());
@@ -1042,19 +979,47 @@ impl Wlr {
         self.flush_keys()
     }
 
-    /// この仮想キーボードで、配列のキーコード `codes`（Ctrl と V）の `Ctrl+V` を押す。
-    fn ctrl_v(&mut self, codes: Option<[u16; 2]>) -> super::paste::SendResult {
+    /// この仮想キーボードで、配列のキーコード `chord`（Ctrl と V）の `Ctrl+V` を押す。
+    fn ctrl_v(
+        &mut self,
+        chord: Option<[u16; 2]>,
+        hold: Duration,
+        focused: impl FnOnce() -> bool,
+    ) -> super::paste::SendResult {
         use super::paste::SendError;
-        let Some([ctrl, v]) = codes else {
-            return Err(io::Error::other("the keyboard layout has no Ctrl+V").into());
+        // 配列に無いときは、evdev の 29（左 Ctrl）と 47（v のキー）を出す配列に上げ替える。
+        // キーが数個だけの配列では GTK の入力欄が Ctrl+V に気付けないことがあるので、標準の US 配列を上げる。
+        let (ctrl, v) = match chord {
+            Some([ctrl, v]) => (ctrl, v),
+            None => {
+                let keymap = us_keymap().unwrap_or_else(|| CHORD_KEYMAP.to_owned());
+                self.upload(&keymap)?;
+                (29, 47)
+            }
         };
-        let key = |code, down| KeyEvent { code, down };
-        self.keys(vec![key(ctrl, true), key(v, true)]);
-        self.flush_keys().map_err(SendError::possibly_sent)?;
-        std::thread::sleep(PASTE_HOLD);
-        self.keys(vec![key(v, false), key(ctrl, false)]);
-        self.flush_keys().map_err(SendError::possibly_sent)?;
-        Ok(true)
+
+        let sent = if focused() {
+            let keys = |down| [ctrl, v].map(|code| KeyEvent { code, down });
+            let pressed = self.send(Output::Keys(keys(true).into()));
+            if pressed.is_ok() {
+                std::thread::sleep(hold);
+            }
+            let released = self.send(Output::Keys(keys(false).into()));
+            pressed
+                .and(released)
+                .map(|()| true)
+                .map_err(SendError::possibly_sent)
+        } else {
+            Err(io::Error::other("the game window lost the focus").into())
+        };
+        if chord.is_none() {
+            let restored = self
+                .upload(&self.system)
+                .and_then(|()| self.conn.flush().map_err(io::Error::other))
+                .map_err(SendError::possibly_sent);
+            return sent.and_then(|sent| restored.map(|()| sent));
+        }
+        sent
     }
 
     /// 送ったキーをコンポジタへ届け、処理されるのを待つ。

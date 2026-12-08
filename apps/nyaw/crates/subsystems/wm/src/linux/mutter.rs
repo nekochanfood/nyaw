@@ -2,7 +2,7 @@
 //! xdg-desktop-portal の GNOME の実装が使う、Mutter 自身の API である。portal と違い、確認画面を出さない
 //! （GNOME 51 で確かめた）。Shell の拡張（エージェント）は要らない。
 
-use std::{collections::HashMap, io, sync::mpsc, thread, time::Duration};
+use std::{collections::HashMap, io, time::Duration};
 
 use zbus::{
     blocking::{Connection, Proxy},
@@ -196,33 +196,45 @@ impl Cast {
             .call("RecordMonitor", &(connector, options))
             .map_err(other)?;
         // ノードは、セッションを始めた後にシグナルで届く。始める前に受け取りを用意する。
-        let stream = Proxy::new(
-            &bus,
-            CAST,
-            self.stream.clone().into_inner(),
-            format!("{CAST}.Stream"),
-        )
-        .map_err(other)?;
-        let mut added = stream
-            .receive_signal("PipeWireStreamAdded")
+        self.node = async_io::block_on(async {
+            use futures_lite::{StreamExt, future};
+            let stream = zbus::Proxy::new(
+                bus.inner(),
+                CAST,
+                self.stream.as_str(),
+                format!("{CAST}.Stream"),
+            )
+            .await
             .map_err(other)?;
-        let (send, node) = mpsc::channel();
-        // ponytail: 届かなければ、このスレッドはセッションが終わるまで残る。期限付きの受け取りが要るなら非同期の API にする。
-        thread::Builder::new()
-            .name("mutter-cast".into())
-            .spawn(move || {
-                if let Some(message) = added.next() {
-                    let _ = send.send(message.body().deserialize::<u32>());
-                }
-            })
-            .map_err(other)?;
-        remote.call::<_, _, ()>("Start", &()).map_err(other)?;
-        self.node = node
-            .recv_timeout(WAIT)
-            .map_err(|_| {
-                io::Error::new(io::ErrorKind::TimedOut, "Mutter did not start the stream")
-            })?
-            .map_err(other)?;
+            let mut added = stream
+                .receive_signal("PipeWireStreamAdded")
+                .await
+                .map_err(other)?;
+            remote
+                .inner()
+                .call::<_, _, ()>("Start", &())
+                .await
+                .map_err(other)?;
+            future::race(
+                async {
+                    added
+                        .next()
+                        .await
+                        .ok_or_else(|| io::Error::other("Mutter stream closed"))?
+                        .body()
+                        .deserialize::<u32>()
+                        .map_err(other)
+                },
+                async {
+                    async_io::Timer::after(WAIT).await;
+                    Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "Mutter did not start the stream",
+                    ))
+                },
+            )
+            .await
+        })?;
         Ok(())
     }
 

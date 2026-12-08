@@ -150,7 +150,7 @@ fn drop_on_screen(onto: &Source, x: f32, y: f32, types: &[&str], data: &[u8]) ->
         }
         // wlroots は仮想ポインタで、KDE と GNOME は wm のポインタで、ホストのドラッグを始める（`wlr_drag::Roam`）。
         backend @ (Backend::Wlr | Backend::Portal) => {
-            if matches!(backend, Backend::Portal) && wm::Pointer::new().is_none() {
+            if matches!(backend, Backend::Portal) && wm::Pointer::new(os::app().name).is_none() {
                 return Err(Error(
                     "dropping onto a portal screen is not supported".into(),
                 ));
@@ -362,6 +362,7 @@ struct Pointer {
     button: Option<Button>,
     /// 押した位置（0〜1）。
     pressed_at: Option<(f32, f32)>,
+    cancel_pending: bool,
     /// 1 ノッチ未満のホイール量の蓄積値（縦, 横）。
     wheel: [f32; 2],
 }
@@ -416,6 +417,9 @@ impl Pointer {
 
     /// 押したまま終わる場合に離す。
     fn release(&mut self, out: &mut dyn Inject) {
+        if self.cancel_pending {
+            return;
+        }
         if let Some(button) = self.button.take() {
             let _ = out.press(button, false);
         }
@@ -423,15 +427,32 @@ impl Pointer {
         self.pressed_at = None;
     }
 
-    /// 押した位置へ戻してから離す。ホストのドラッグを渡せなかったとき、ポインターの残る位置にある別のアプリへ
-    /// 落とさないよう、ドラッグを始めた所で終える。
-    fn release_where_pressed(&mut self, out: &mut dyn Inject) {
-        if self.button.is_some()
-            && let Some((x, y)) = self.pressed_at
+    fn abandon(&mut self, out: &mut dyn Inject, output: u32) {
+        let Some((x, y)) = self.pressed_at else {
+            return;
+        };
+        self.cancel_pending = true;
+        if let Err(error) =
+            wlr_drag::Roam::discard(output, x, y, |confirmed| self.discard(out, confirmed))
         {
-            let _ = out.motion(x, y);
+            logger::warn!("drag cancellation deferred", error = error);
         }
-        self.release(out);
+    }
+
+    /// 中止用の面へ動かし、その面に Enter が届いた後にだけ離す。
+    fn discard(&mut self, out: &mut dyn Inject, confirmed: bool) -> Result<(), Error> {
+        if confirmed {
+            if let Some(button) = self.button {
+                out.press(button, false)?;
+            }
+            self.button = None;
+            self.pressed_at = None;
+            self.pressed_by = None;
+            self.cancel_pending = false;
+        } else if let Some((x, y)) = self.pressed_at {
+            out.motion(x, y)?;
+        }
+        Ok(())
     }
 }
 
@@ -538,17 +559,19 @@ mod tests {
         );
     }
 
-    /// 渡せなかったドラッグは、押した位置へ戻してから離す。
+    /// 中止用の面が確かめられるまで、通常の解放でもボタンを離さない。
     #[test]
-    fn an_abandoned_drag_is_released_where_it_was_pressed() {
+    fn an_abandoned_drag_waits_for_receiver_confirmation() {
         let (mut p, mut out) = (Pointer::default(), Recorder::default());
         p.send(&mut out, touch(0, TouchPhase::Down, 0.25), Button::Left)
             .unwrap();
         p.send(&mut out, touch(0, TouchPhase::Move, 0.75), Button::Left)
             .unwrap();
-        p.release_where_pressed(&mut out);
-        // 押していなければ、動かさない。
-        p.release_where_pressed(&mut out);
+        p.cancel_pending = true;
+        p.discard(&mut out, false).unwrap();
+        p.release(&mut out);
+        assert!(p.button.is_some());
+        p.discard(&mut out, true).unwrap();
         assert_eq!(
             out.0,
             [

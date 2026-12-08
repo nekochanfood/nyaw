@@ -815,11 +815,11 @@ impl Capture {
         self.buttons = buttons;
     }
 
-    /// 押した位置へ戻してから離す（ホストのドラッグを渡せなかったとき）。
     fn abandon(&mut self) {
+        let output = self.output;
         let mut buttons = std::mem::take(&mut self.buttons);
         if let Some(mut out) = self.inject() {
-            buttons.release_where_pressed(&mut out);
+            buttons.abandon(&mut out, output);
         }
         self.buttons = buttons;
     }
@@ -873,6 +873,12 @@ impl Session for Capture {
     }
 
     fn button(&mut self, touch: Touch, button: Button) -> Result<(), Error> {
+        if self.buttons.cancel_pending && touch.phase == TouchPhase::Down {
+            self.abandon();
+        }
+        if self.buttons.cancel_pending {
+            return Ok(());
+        }
         super::text::pointed_at(self.output, touch.x, touch.y);
         let mut buttons = std::mem::take(&mut self.buttons);
         let result = match self.inject() {
@@ -885,6 +891,9 @@ impl Session for Capture {
 
     // ボタンは席で 1 つなので、押したまま別の画面へ動かせば、ドラッグ＆ドロップはコンポジタとアプリがそのまま行う。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
+        if self.buttons.cancel_pending {
+            return Ok(());
+        }
         if onto.kind != SourceKind::Screen {
             if touch.phase == TouchPhase::Up {
                 self.lift();
@@ -906,6 +915,9 @@ impl Session for Capture {
     // ホストのアプリが始めたドラッグは、ポインタをゲームのウィンドウの中央へ運んで離せば、そこに落ちる。ただし
     // Xwayland のウィンドウへは届かないアプリがあるので（GTK で確認）、いったん受け取って XDND で渡す。
     fn drop_into(&mut self, _: Touch, pid: u32) -> Result<(), Error> {
+        if self.buttons.cancel_pending {
+            return Ok(());
+        }
         let Some(at) = wm::window_center(pid) else {
             // 落とす先が分からなければ、押した位置で離す。
             logger::warn!("cannot find the game window", pid = pid);
@@ -935,6 +947,9 @@ impl Session for Capture {
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
+        if self.buttons.cancel_pending {
+            return Ok(());
+        }
         let mut buttons = std::mem::take(&mut self.buttons);
         let result = match self.inject() {
             Some(mut out) => buttons.scroll(&mut out, x, y, dx, dy),
