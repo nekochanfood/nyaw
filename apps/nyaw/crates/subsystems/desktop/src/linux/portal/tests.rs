@@ -394,6 +394,11 @@ struct Desktop {
 
 impl Desktop {
     fn open(setup: Setup) -> Self {
+        Self::open_for(setup, None)
+    }
+
+    /// `wake` の取り込みのために開く。
+    fn open_for(setup: Setup, wake: Option<&Wake>) -> Self {
         let bus = Bus::start();
         let calls = Calls::default();
         let (started, eis) = mpsc::channel();
@@ -417,7 +422,7 @@ impl Desktop {
                 .unwrap();
             let screencast = Screencast::with_connection(client).await.unwrap();
             let token = setup.restore_token.map(str::to_owned);
-            (service, Portal::open_on(screencast, token).await)
+            (service, Portal::open_on(screencast, token, wake).await)
         });
         Self {
             opened,
@@ -745,6 +750,23 @@ fn a_restored_session_is_kept_when_asking_again_is_refused() {
     let calls = desktop.calls();
     let selects = calls.iter().filter(|c| c.starts_with("SelectDevices"));
     assert_eq!(selects.count(), 2, "{calls:?}");
+}
+
+/// 復元を待つ間に閉じられた取り込みは、操作の許可が足りなくても確認画面を出し直さない。
+#[test]
+fn a_closed_capture_does_not_ask_again_for_missing_permissions() {
+    let setup = Setup {
+        devices: POINTER,
+        restore_token: Some("old-token"),
+        ..SETUP
+    };
+    for (stop, asks) in [(true, 1), (false, 2)] {
+        let desktop = Desktop::open_for(setup, Some(&wake(stop)));
+        assert!(desktop.portal().restored == stop);
+        let calls = desktop.calls();
+        let selects = calls.iter().filter(|c| c.starts_with("SelectDevices"));
+        assert_eq!(selects.count(), asks, "{calls:?}");
+    }
 }
 
 fn wake(stop: bool) -> Wake {

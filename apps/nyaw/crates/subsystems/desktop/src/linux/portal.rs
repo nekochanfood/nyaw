@@ -93,7 +93,7 @@ pub(super) fn shared(wake: Option<&Wake>) -> Result<Arc<Portal>, Error> {
         Instant::now(),
         None,
         &token_path(),
-        |token| pollster::block_on(Portal::open(token)),
+        |token| pollster::block_on(Portal::open(token, wake)),
     )
 }
 
@@ -112,7 +112,7 @@ pub(super) fn shared_replacing(
 ) -> Result<Arc<Portal>, Error> {
     let replace = Some((stale, wanted));
     open_in(&SHARED, wake, asked, replace, &token_path(), |_| {
-        pollster::block_on(Portal::open(None))
+        pollster::block_on(Portal::open(None, wake))
     })
 }
 
@@ -236,17 +236,22 @@ fn store_token(path: &Option<PathBuf>, token: Option<&str>, keep: bool) {
 }
 
 impl Portal {
-    async fn open(token: Option<String>) -> Result<Self, Error> {
-        Self::open_on(Screencast::new().await?, token).await
+    async fn open(token: Option<String>, wake: Option<&Wake>) -> Result<Self, Error> {
+        Self::open_on(Screencast::new().await?, token, wake).await
     }
 
     /// `screencast` の接続先のポータルで、セッションを開く。
     /// 復元した選択で操作の許可が足りなければ、トークンを使わず確認画面を出し直す。
     /// 出し直した確認画面が閉じられたときは、復元した選択をそのまま使う（許可された操作だけ使える）。
-    async fn open_on(screencast: Screencast, token: Option<String>) -> Result<Self, Error> {
+    /// 復元を待つ間に取り込みが閉じられていれば、出し直さない。
+    async fn open_on(
+        screencast: Screencast,
+        token: Option<String>,
+        wake: Option<&Wake>,
+    ) -> Result<Self, Error> {
         let connection = screencast.connection().clone();
         let portal = Self::open_once(screencast, token).await?;
-        if portal.restored && portal.lacks_permissions() {
+        if portal.restored && portal.lacks_permissions() && !wake.is_some_and(Wake::stopped) {
             logger::info!("the restored screen sharing does not allow all input; asking again");
             let again = async {
                 let screencast = Screencast::with_connection(connection).await?;
