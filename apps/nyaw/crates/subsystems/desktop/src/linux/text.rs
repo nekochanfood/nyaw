@@ -3,7 +3,10 @@
 
 use std::{
     path::Path,
-    sync::{Mutex, Once},
+    sync::{
+        Mutex, Once,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -100,6 +103,26 @@ fn host_types(pressed: Instant) -> Option<Vec<String>> {
     (*at == pressed).then(|| types.clone())
 }
 
+/// 押した後にホストの X11 のアプリ（Xwayland を含む）が始めたドラッグの中身を、XdndSelection から読んで `read` に
+/// 渡す。Wayland のセッションでも、コンポジタが Wayland のドラッグへ移すのを待たずに読める（KWin は、移す途中で
+/// 中身を落とすことがある）。X11 のドラッグでなければ `None`。
+pub(super) fn host_x11_dragged<T>(
+    read: impl FnOnce(&[String], &dyn Fn(&str) -> Option<Vec<u8>>) -> T,
+) -> Option<T> {
+    let pressed = (*PRESSED.lock().unwrap())?;
+    if *X11_DRAG.lock().unwrap() != Some(pressed) {
+        return None;
+    }
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    let types = super::xdnd::offered(&conn, root)
+        .ok()
+        .filter(|t| !t.is_empty())?;
+    Some(read(&types, &|mime| {
+        super::xdnd::read(&conn, root, mime).ok().flatten()
+    }))
+}
+
 /// ホストの X11 のアプリが運んでいるドラッグが、リンクの URL か。
 pub(super) fn host_link() -> Option<String> {
     let pressed = (*PRESSED.lock().unwrap())?;
@@ -118,27 +141,43 @@ pub(super) fn pointed_at(output: u32, x: f32, y: f32) {
     *POINTER.lock().unwrap() = Some((output, x, y));
 }
 
-/// wlroots の画面で、ホストの Wayland のアプリがドラッグ中の形式を、別のスレッドで調べる。1 回の押下につき 1 度。
+/// ホストの Wayland のドラッグの形式を、別のスレッドで調べる。押した直後はまだドラッグが始まっていないことがあるので、
+/// 見つかるまで、`PROBE_EVERY` ごとに調べ直す（調べる間は、ポインタの下に覆う面を出すため、間を空ける）。
 fn probe_wayland_drag(pressed: Instant) {
-    static PROBED: Mutex<Option<Instant>> = Mutex::new(None);
+    /// 最後に調べ始めた時刻と、その押下。
+    static PROBED: Mutex<Option<(Instant, Instant)>> = Mutex::new(None);
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    const PROBE_EVERY: Duration = Duration::from_millis(300);
     let Some((output, x, y)) = *POINTER.lock().unwrap() else {
         return;
     };
-    if PROBED.lock().unwrap().replace(pressed) == Some(pressed) {
-        return;
-    }
-    thread::spawn(move || {
-        let offered =
-            wlr_drag::Roam::new().and_then(|mut roam| match roam.point_on(output, x, y) {
-                Some(at) => roam.offered(at),
-                None => Ok(Vec::new()),
-            });
-        match offered {
-            Ok(types) if !types.is_empty() => host_drag(pressed, types),
-            Ok(_) => {}
-            Err(error) => logger::debug!("cannot probe the drag", error = error),
+    {
+        let mut probed = PROBED.lock().unwrap();
+        if probed.is_some_and(|(at, press)| press == pressed && at.elapsed() < PROBE_EVERY)
+            || RUNNING.swap(true, Ordering::AcqRel)
+        {
+            return;
         }
-    });
+        *probed = Some((Instant::now(), pressed));
+    }
+    let spawned = thread::Builder::new()
+        .name("drag-probe".into())
+        .spawn(move || {
+            let offered =
+                wlr_drag::Roam::new().and_then(|mut roam| match roam.point_on(output, x, y) {
+                    Some(at) => roam.offered(at),
+                    None => Ok(Vec::new()),
+                });
+            match offered {
+                Ok(types) if !types.is_empty() => host_drag(pressed, types),
+                Ok(_) => {}
+                Err(error) => logger::debug!("cannot probe the drag", error = error),
+            }
+            RUNNING.store(false, Ordering::Release);
+        });
+    if spawned.is_err() {
+        RUNNING.store(false, Ordering::Release);
+    }
 }
 
 /// ホストのアプリのドラッグの形式を記録する。
@@ -152,12 +191,14 @@ fn host_drag(pressed: Instant, types: Vec<String>) {
 /// 画面の配信で最後に押した時刻と、ホストのアプリが最後に始めたドラッグの時刻と形式。
 static PRESSED: Mutex<Option<Instant>> = Mutex::new(None);
 static HOST_DRAG: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+/// X11 のアプリがドラッグを始めた（XdndSelection を所有した）押下。
+static X11_DRAG: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// ホストの X11 のアプリがドラッグを始める（XdndSelection を所有する）のを見張る。X11 が無ければ何もしない。
-/// Wayland のセッションでは見張らない（`probe_wayland_drag` で分かる）。
+/// ホストの X11 のアプリ（Wayland のセッションでは Xwayland のアプリ）がドラッグを始める（XdndSelection を所有する）
+/// のを見張る。X11 が無ければ何もしない。Wayland のアプリのドラッグは `probe_wayland_drag` で分かる。
 fn watch_host_drags() {
     static WATCH: Once = Once::new();
-    if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) {
+    if std::env::var_os("DISPLAY").is_none_or(|v| v.is_empty()) {
         return;
     }
     WATCH.call_once(|| {
@@ -188,6 +229,7 @@ fn host_drags() -> Result<(), Error> {
         if let Event::XfixesSelectionNotify(_) = conn.wait_for_event()? {
             let pressed = *PRESSED.lock().unwrap();
             if let Some(pressed) = pressed {
+                *X11_DRAG.lock().unwrap() = Some(pressed);
                 host_drag(pressed, super::xdnd::offered(&asking, root)?);
             }
         }

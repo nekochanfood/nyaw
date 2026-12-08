@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # VR のゲームを模した受け手への転送のテスト（vr_games.rs）を実行する。
-# 使い方（apps/nyaw で）: bash crates/subsystems/desktop/tests/vr_games.sh x11|sway|hyprland|session
+# 使い方（apps/nyaw で）: bash crates/subsystems/desktop/tests/vr_games.sh x11|sway|hyprland|session [テストの絞り込み]
 # - x11、sway、hyprland: そのデスクトップを画面の無いモードで起動して、その中で実行する。
 # - session: 実行中のデスクトップ（GNOME、KDE Plasma など）の中で実行する。GNOME では、エージェント
 #   （wm/agents/gnome）を有効にしておく。
@@ -8,7 +8,7 @@
 set -euo pipefail
 
 test=(cargo test --locked -p desktop --test vr_games)
-run=("${test[@]}" -- --ignored --test-threads=1 --nocapture)
+run=("${test[@]}" -- --ignored --test-threads=1 --nocapture "${@:2}")
 "${test[@]}" --no-run
 
 # Hyprland と sway の中で実行し、終わったらデスクトップを閉じる。

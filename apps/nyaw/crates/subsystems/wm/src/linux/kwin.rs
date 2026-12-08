@@ -14,10 +14,14 @@ use std::{
 
 use wayland_client::{
     Connection as Wayland, Dispatch, QueueHandle,
-    globals::{GlobalListContents, registry_queue_init},
-    protocol::wl_registry,
+    globals::{GlobalList, GlobalListContents, registry_queue_init},
+    protocol::{wl_output::WlOutput, wl_registry},
 };
 use wayland_protocols_plasma::fake_input::client::org_kde_kwin_fake_input::OrgKdeKwinFakeInput;
+use wayland_protocols_plasma::screencast::v1::client::{
+    zkde_screencast_stream_unstable_v1::{self as cast_stream, ZkdeScreencastStreamUnstableV1},
+    zkde_screencast_unstable_v1::ZkdeScreencastUnstableV1,
+};
 use zbus::blocking::Connection;
 
 use crate::{Rect, Window};
@@ -243,7 +247,12 @@ fn run(bus: &Connection, path: &std::path::Path, name: &str) -> bool {
     .is_ok()
 }
 
-struct State;
+/// fake_input と取り込みのストリームのイベントの受け取り先。
+#[derive(Default)]
+struct State {
+    /// 取り込みのストリームの PipeWire のノード（失敗なら理由）。
+    cast: Option<Result<u32, String>>,
+}
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
     fn event(
@@ -285,7 +294,9 @@ pub(super) fn fake_input_available() -> bool {
 /// 束縛した fake_input。キーは版 4 から、ポインタの絶対位置は版 2 から使える。
 pub(crate) struct FakeInput {
     wayland: Wayland,
+    globals: GlobalList,
     queue: wayland_client::EventQueue<State>,
+    state: State,
     fake: OrgKdeKwinFakeInput,
 }
 
@@ -298,20 +309,39 @@ impl FakeInput {
         fake.authenticate("nyaw".into(), reason.into());
         Some(Self {
             wayland,
+            globals,
             queue,
+            state: State::default(),
             fake,
         })
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
         self.queue
-            .roundtrip(&mut State)
+            .roundtrip(&mut self.state)
             .map(drop)
             .map_err(std::io::Error::other)
     }
 
-    pub(super) fn motion(&mut self, x: i32, y: i32) -> std::io::Result<()> {
-        self.fake.pointer_motion_absolute(x.into(), y.into());
+    /// evdev のキーコード `code` を押すか離す（KWin の配列で解釈される）。
+    pub(super) fn key(&mut self, code: u16, down: bool) -> std::io::Result<()> {
+        self.fake.keyboard_key(code.into(), down.into());
+        self.flush()
+    }
+
+    /// デスクトップの配置の論理座標へ動かす。
+    pub(super) fn motion(&mut self, x: f64, y: f64) -> std::io::Result<()> {
+        self.fake.pointer_motion_absolute(x, y);
+        self.flush()
+    }
+
+    /// ホイールのノッチ数（上・右が正）。wl_pointer と同じく下・右が正で、1 ノッチは 15。
+    pub(super) fn scroll(&mut self, vertical: i32, horizontal: i32) -> std::io::Result<()> {
+        for (axis, steps) in [(0, -vertical), (1, horizontal)] {
+            if steps != 0 {
+                self.fake.axis(axis, f64::from(steps) * 15.0);
+            }
+        }
         self.flush()
     }
 
@@ -326,6 +356,126 @@ impl Drop for FakeInput {
     fn drop(&mut self) {
         self.fake.destroy();
         let _ = self.wayland.flush();
+    }
+}
+
+/// KWin の zkde_screencast での 1 つの出力の取り込みと、fake_input での入力。KWin は、この 2 つを確認画面なしで
+/// クライアントに公開している（KWin 6.8 で確かめた）。落とすと終える。
+pub(crate) struct Cast {
+    input: FakeInput,
+    screencast: ZkdeScreencastUnstableV1,
+    stream: ZkdeScreencastStreamUnstableV1,
+    node: u32,
+    /// 出力の左上の論理座標（fake_input の座標はデスクトップの配置全体のもの）。
+    origin: (i32, i32),
+}
+
+/// ストリームのノードが届くのを待つ上限。
+const CAST_WAIT: Duration = Duration::from_secs(5);
+/// カーソルを画像に描かず、PipeWire のメタデータで送る。
+const CURSOR_METADATA: u32 = 4;
+
+impl Cast {
+    /// グローバルの名前が `global` の出力を取り込む。zkde_screencast か fake_input が無い KWin では `None`。
+    pub(super) fn new(global: u32, origin: (i32, i32)) -> Option<std::io::Result<Self>> {
+        let mut input = FakeInput::new("control the mirrored screen")?;
+        let qh = input.queue.handle();
+        let screencast: ZkdeScreencastUnstableV1 = input.globals.bind(&qh, 1..=1, ()).ok()?;
+        let output: WlOutput = input.globals.registry().bind(global, 1, &qh, ());
+        let stream = screencast.stream_output(&output, CURSOR_METADATA, &qh, ());
+        let deadline = Instant::now() + CAST_WAIT;
+        let node = loop {
+            if let Err(error) = input.flush() {
+                break Err(error);
+            }
+            match input.state.cast.take() {
+                Some(Ok(node)) => break Ok(node),
+                Some(Err(reason)) => break Err(std::io::Error::other(reason)),
+                None if Instant::now() >= deadline => {
+                    break Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "KWin did not start the stream",
+                    ));
+                }
+                None => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
+        // wl_output の release は版 3 から。版 1 で束縛したので、接続を閉じるまで残す。
+        Some(node.map(|node| Self {
+            input,
+            screencast,
+            stream,
+            node,
+            origin,
+        }))
+    }
+
+    pub(super) fn node(&self) -> u32 {
+        self.node
+    }
+
+    /// 出力の左上からの論理座標へ動かす。
+    pub(super) fn motion(&mut self, x: f64, y: f64) -> std::io::Result<()> {
+        self.input
+            .motion(f64::from(self.origin.0) + x, f64::from(self.origin.1) + y)
+    }
+
+    pub(super) fn button(&mut self, button: u32, down: bool) -> std::io::Result<()> {
+        self.input.button(button, down)
+    }
+
+    pub(super) fn scroll(&mut self, vertical: i32, horizontal: i32) -> std::io::Result<()> {
+        self.input.scroll(vertical, horizontal)
+    }
+}
+
+impl Drop for Cast {
+    fn drop(&mut self) {
+        self.stream.close();
+        self.screencast.destroy();
+        let _ = self.input.flush();
+    }
+}
+
+impl Dispatch<ZkdeScreencastUnstableV1, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &ZkdeScreencastUnstableV1,
+        _: <ZkdeScreencastUnstableV1 as wayland_client::Proxy>::Event,
+        _: &(),
+        _: &Wayland,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlOutput, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &WlOutput,
+        _: <WlOutput as wayland_client::Proxy>::Event,
+        _: &(),
+        _: &Wayland,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &ZkdeScreencastStreamUnstableV1,
+        event: cast_stream::Event,
+        _: &(),
+        _: &Wayland,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            cast_stream::Event::Created { node } => state.cast = Some(Ok(node)),
+            cast_stream::Event::Failed { error } => state.cast = Some(Err(error)),
+            cast_stream::Event::Closed => state.cast = Some(Err("KWin closed the stream".into())),
+            _ => {}
+        }
     }
 }
 

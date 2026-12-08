@@ -776,7 +776,7 @@ impl Inject for Libei<'_> {
 
 /// 0〜1 の座標を、ストリームの論理座標の画素の位置にする。他の表示サーバーと同じく画素に丸める
 /// （小数のまま送ると KWin が切り捨て、1 画素手前に置く）。
-fn logical_pixel(x: f32, y: f32, (w, h): (i32, i32)) -> (f32, f32) {
+pub(super) fn logical_pixel(x: f32, y: f32, (w, h): (i32, i32)) -> (f32, f32) {
     (
         super::pixel(x, w.max(0) as u32) as f32,
         super::pixel(y, h.max(0) as u32) as f32,

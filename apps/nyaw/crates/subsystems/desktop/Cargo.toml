@@ -82,3 +82,5 @@ wayland-protocols-misc = { version = "0.3", features = ["server"] }
 # ポータルのセッションと入力の送信を、テスト専用の D-Bus に立てた偽のポータルで検証する（src/linux/portal/tests.rs）。
 # ashpd と同じ版を使う。
 zbus = { version = "6", default-features = false, features = ["default-rt", "service"] }
+# VR のキーボードの送り先（tests/vr_games.rs）。
+os.workspace = true

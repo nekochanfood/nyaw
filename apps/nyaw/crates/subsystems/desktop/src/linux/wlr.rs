@@ -825,12 +825,6 @@ impl Capture {
     }
 }
 
-/// ホストのドラッグから受け取った中身。
-enum Dropped {
-    Link(String),
-    Files(Vec<String>),
-}
-
 impl Session for Capture {
     fn frame(&mut self) -> Result<Option<Frame>, Error> {
         let Some(done) = self.shared.latest.lock().unwrap().take() else {
@@ -920,38 +914,7 @@ impl Session for Capture {
                 }
             },
         };
-        // ブラウザーは画像をファイルの一覧として渡さないので、ドラッグの中身を受け取ってから、ファイルにして落とす。
-        // リンクは、URL を文字として入力する。
-        let mut released = false;
-        let taken = roam.take(
-            at,
-            || {
-                released = true;
-                self.lift();
-            },
-            |types, read| match super::text::link_of(types, read) {
-                Some(url) => Dropped::Link(url),
-                None => Dropped::Files(super::text::uris_of(types, read)),
-            },
-        );
-        if !released {
-            self.lift();
-        }
-        let result = taken.and_then(|dropped| match dropped {
-            Some(Dropped::Link(url)) => super::text::type_text(pid, &url),
-            Some(Dropped::Files(uris)) if !uris.is_empty() => {
-                if super::text::has_x11_window(pid) {
-                    super::text::drop_uris(pid, &uris)
-                } else {
-                    let list = super::text::uri_list(&uris);
-                    // 中心が別のウィンドウに覆われていないか、離す直前にも確かめる。
-                    roam.drop_data(at, &[super::xdnd::URI_LIST], &list, &move || {
-                        wm::drop_point(pid) == Some(at)
-                    })
-                }
-            }
-            _ => Ok(()),
-        });
+        let result = wlr_drag::take_into(&mut roam, pid, at, &mut || self.lift());
         self.roam = Some(roam);
         // 渡せなくても、配信は続ける。
         if let Err(error) = result {

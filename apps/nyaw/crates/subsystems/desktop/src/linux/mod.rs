@@ -7,6 +7,7 @@ mod eis;
 pub(super) mod embedded;
 mod focus;
 mod keyboard;
+mod native;
 mod paste;
 mod pipewire;
 mod portal;
@@ -116,7 +117,16 @@ pub(super) fn open(
     Ok(match backend()? {
         Backend::X11 => Box::new(x11::Capture::new(source, wake, import)?),
         Backend::Wlr => Box::new(wlr::Capture::new(source, wake, import)?),
-        Backend::Portal => Box::new(portal::Capture::new(source, wake, import)?),
+        // コンポジタ自身の取り込み（KDE と GNOME）が使えれば、確認画面を出さずに配信する。使えなければ portal を使う。
+        Backend::Portal => match native::Capture::new(&source, wake.clone(), import.clone()) {
+            Some(Ok(capture)) => Box::new(capture),
+            outcome => {
+                if let Some(Err(error)) = outcome {
+                    logger::warn!("cannot cast the screen without the portal", error = error);
+                }
+                Box::new(portal::Capture::new(source, wake, import)?)
+            }
+        },
     })
 }
 
@@ -135,6 +145,14 @@ fn drop_on_screen(onto: &Source, x: f32, y: f32, types: &[&str], data: &[u8]) ->
             let mut roam = wlr_drag::Roam::new()?;
             match roam.point_on(onto.target as u32, x, y) {
                 // 画面へのドロップは、利用者が指した場所が宛先なので、宛先の再確認はしない。
+                Some(at) => roam.drop_data(at, types, data, &|| true),
+                None => Ok(()),
+            }
+        }
+        // KDE と GNOME では、wm のポインタでホストのドラッグを始める（`wlr_drag::Roam`）。
+        Backend::Portal if wm::Pointer::new().is_some() => {
+            let mut roam = wlr_drag::Roam::new()?;
+            match roam.point_on(onto.target as u32, x, y) {
                 Some(at) => roam.drop_data(at, types, data, &|| true),
                 None => Ok(()),
             }

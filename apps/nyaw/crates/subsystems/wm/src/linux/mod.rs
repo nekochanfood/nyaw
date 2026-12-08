@@ -4,6 +4,7 @@
 mod gnome;
 mod hyprland;
 mod kwin;
+mod mutter;
 mod sway;
 
 use std::time::{Duration, Instant};
@@ -122,7 +123,7 @@ impl Pointer {
 
     pub(crate) fn motion(&mut self, x: i32, y: i32) -> std::io::Result<()> {
         match self {
-            Self::Kwin(input) => input.motion(x, y),
+            Self::Kwin(input) => input.motion(x.into(), y.into()),
             Self::Gnome => gnome::motion(x, y),
         }
     }
@@ -132,6 +133,102 @@ impl Pointer {
             Self::Kwin(input) => input.button(BTN_LEFT, down),
             // Clutter のボタンの番号は X11 と同じで、1 が左。
             Self::Gnome => gnome::button(1, down),
+        }
+    }
+}
+
+/// 許可の確認画面を出さずに、フォーカスのある所へ送るキーボード。wlroots 系は desktop の仮想キーボードを使うので持たない。
+pub(crate) enum Keyboard {
+    Kwin(kwin::FakeInput),
+    Mutter(mutter::Remote),
+}
+
+impl Keyboard {
+    pub(crate) fn new() -> Option<std::io::Result<Self>> {
+        if !wayland() {
+            None
+        } else if desktop_is("KDE") {
+            kwin::FakeInput::new("type with the VR keyboard").map(|input| Ok(Self::Kwin(input)))
+        } else if desktop_is("GNOME") && mutter::available() {
+            Some(mutter::Remote::new().map(Self::Mutter))
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn key(&mut self, code: u16, down: bool) -> std::io::Result<()> {
+        match self {
+            Self::Kwin(input) => input.key(code, down),
+            Self::Mutter(remote) => remote.key(code, down),
+        }
+    }
+
+    pub(crate) fn keysym(&mut self, keysym: u32) -> std::io::Result<bool> {
+        match self {
+            // fake_input は keysym を送れない。
+            Self::Kwin(_) => Ok(false),
+            Self::Mutter(remote) => {
+                remote.keysym(keysym, true)?;
+                remote.keysym(keysym, false)?;
+                Ok(true)
+            }
+        }
+    }
+}
+
+/// 確認画面を出さずに取り込む、1 つの出力の PipeWire のストリームと、その出力への入力。
+pub(crate) enum Cast {
+    Kwin(kwin::Cast),
+    Mutter(mutter::Cast),
+}
+
+impl Cast {
+    pub(crate) fn available() -> bool {
+        // KWin が取り込みの手段を持たない版なら、作るときに `None` になり、呼び出し側は portal を使う。
+        wayland() && (desktop_is("KDE") || (desktop_is("GNOME") && mutter::available()))
+    }
+
+    pub(crate) fn new(
+        global: u32,
+        connector: &str,
+        origin: (i32, i32),
+    ) -> Option<std::io::Result<Self>> {
+        if !wayland() {
+            None
+        } else if desktop_is("KDE") {
+            Some(kwin::Cast::new(global, origin)?.map(Self::Kwin))
+        } else if desktop_is("GNOME") && mutter::available() {
+            Some(mutter::Cast::new(connector).map(Self::Mutter))
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn node(&self) -> u32 {
+        match self {
+            Self::Kwin(cast) => cast.node(),
+            Self::Mutter(cast) => cast.node(),
+        }
+    }
+
+    pub(crate) fn motion(&mut self, x: f64, y: f64) -> std::io::Result<()> {
+        match self {
+            Self::Kwin(cast) => cast.motion(x, y),
+            Self::Mutter(cast) => cast.motion(x, y),
+        }
+    }
+
+    pub(crate) fn button(&mut self, button: u32, down: bool) -> std::io::Result<()> {
+        match self {
+            Self::Kwin(cast) => cast.button(button, down),
+            Self::Mutter(cast) => cast.button(button, down),
+        }
+    }
+
+    pub(crate) fn scroll(&mut self, vertical: i32, horizontal: i32) -> std::io::Result<()> {
+        match self {
+            Self::Kwin(cast) => cast.scroll(vertical, horizontal),
+            Self::Mutter(cast) => cast.scroll(vertical, horizontal),
         }
     }
 }

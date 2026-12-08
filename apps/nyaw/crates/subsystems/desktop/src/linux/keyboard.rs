@@ -46,6 +46,8 @@ enum Sender {
     X11(Box<X11>),
     Wlr(Box<Wlr>),
     Portal(Arc<portal::Portal>),
+    /// KDE と GNOME で、確認画面を出さずに送る（[`wm::Keyboard`]）。
+    Wm(wm::Keyboard),
 }
 
 /// 入力先を特定できない表示サーバー（Wayland）で、入力先として報告する値（0 は「送信不可」）。
@@ -110,6 +112,10 @@ fn connect(backend: Backend, since: Option<Duration>) -> Option<Result<Sender, S
     match backend {
         Backend::X11 => due.then(|| X11::new().map(|x| Sender::X11(Box::new(x)))),
         Backend::Wlr => due.then(|| Wlr::new().map(|w| Sender::Wlr(Box::new(w)))),
+        // 確認画面を出さない手段があれば使う。
+        Backend::Portal if let Some(keyboard) = due.then(wm::Keyboard::new).flatten() => {
+            Some(keyboard.map(Sender::Wm).map_err(|e| e.to_string()))
+        }
         // 確認画面を繰り返し表示しないよう、セッションを開くのは初回だけにする。失敗した後は、画面の配信が
         // 開いたセッションがあれば使う。
         Backend::Portal => match since {
@@ -230,7 +236,7 @@ impl os::keyboard::Host for Keyboard {
         }
         let state = self.sender().map(|sender| match sender {
             Sender::X11(x) => x.state(),
-            Sender::Wlr(_) | Sender::Portal(_) => Focus {
+            Sender::Wlr(_) | Sender::Portal(_) | Sender::Wm(_) => Focus {
                 window: FOCUSED,
                 own_process: false,
                 caps_lock: false,
@@ -263,24 +269,68 @@ impl os::keyboard::Host for Keyboard {
             Sender::Wlr(w) => w.send(output),
             Sender::Portal(p) => match output {
                 Output::Keys(keys) => p.keys(&keys),
-                // NotifyKeyboardKeysym は Shift などの段を付けない（KDE で「H」が「h」になった）。配列でキーと段を引いて
-                // キーコードで送り、配列に無い文字だけ keysym で送る。
                 Output::Text(text) => {
-                    let layout = compositor_keymap(SeatKeyboard::Required)
-                        .ok()
-                        .and_then(|k| Layout::parse(&k));
-                    for c in text.chars() {
-                        let sym = keysym(c);
-                        match layout.as_ref().and_then(|l| l.find(sym)) {
-                            Some((code, level)) => p.keys(&level_tap(code, level))?,
-                            None => p.keysym(sym)?,
-                        }
-                    }
-                    Ok(())
+                    typed(compositor_xkb().as_ref(), &text).try_for_each(|step| match step {
+                        Ok(keys) => p.keys(&keys),
+                        Err(c) => p.keysym(keysym(c)),
+                    })
                 }
             },
+            Sender::Wm(w) => {
+                let keys = match output {
+                    Output::Keys(keys) => keys,
+                    Output::Text(text) => {
+                        for step in typed(compositor_xkb().as_ref(), &text) {
+                            match step {
+                                Ok(keys) => wm_keys(w, &keys)?,
+                                Err(c) if !w.keysym(keysym(c))? => logger::warn!(
+                                    "a character is not on the keyboard layout and was not typed"
+                                ),
+                                Err(_) => {}
+                            }
+                        }
+                        return Ok(());
+                    }
+                };
+                wm_keys(w, &keys)
+            }
         }
     }
+}
+
+/// 修飾キーの後に置く間。KWin は、修飾キーの直後のキーを、前の修飾子の状態のまま Wayland のアプリへ送ることがある
+/// （「!」の後の「42」が「$@」になった。10 回に 3 回）。
+const MODIFIER_SETTLE: Duration = Duration::from_millis(5);
+
+/// [`wm::Keyboard`] で `keys` を送る。
+fn wm_keys(w: &mut wm::Keyboard, keys: &[os::keyboard::KeyEvent]) -> io::Result<()> {
+    for k in keys {
+        w.key(k.code, k.down)?;
+        if MODIFIERS.iter().any(|(m, _)| *m == k.code) {
+            std::thread::sleep(MODIFIER_SETTLE);
+        }
+    }
+    Ok(())
+}
+
+/// コンポジタの配列。
+fn compositor_xkb() -> Option<Layout> {
+    compositor_keymap(SeatKeyboard::Required)
+        .ok()
+        .and_then(|k| Layout::parse(&k))
+}
+
+/// `text` を打つ手順。`layout` でキーと段を引けた文字はキーの列（`Ok`）、配列に無い文字はその文字（`Err`）。
+/// keysym の送信は Shift などの段を付けない（KDE の portal で「H」が「h」になった）ため、配列にある文字には使わない。
+fn typed<'a>(
+    layout: Option<&'a Layout>,
+    text: &'a str,
+) -> impl Iterator<Item = Result<Vec<os::keyboard::KeyEvent>, char>> + 'a {
+    text.chars()
+        .map(move |c| match layout.and_then(|l| l.find(keysym(c))) {
+            Some((code, level)) => Ok(level_tap(code, level)),
+            None => Err(c),
+        })
 }
 
 /// OS の入力先と、ロックキーの状態。
@@ -838,7 +888,21 @@ impl Wlr {
         let (Some(seat), Some(manager)) = (state.seat.clone(), state.manager.clone()) else {
             return Err("this compositor has no virtual keyboard".into());
         };
-        let system = compositor_keymap(SeatKeyboard::Optional)?;
+        let seated = compositor_keymap(SeatKeyboard::Optional);
+        // キーが数個だけの配列（画面の無い環境の wtype の仮想キーボードなど）では、文字を配列のキーで打てず、
+        // 配列の切り替えが要る（Xwayland のアプリには間に合わない）。席に配列が無いとき（sway は、最後に使った
+        // キーボードが消えると、配列を送らない）も含めて、そのときは標準の US 配列を使う。
+        let usable = seated
+            .as_ref()
+            .ok()
+            .and_then(|k| Layout::parse(k))
+            .as_ref()
+            .and_then(ctrl_v_codes)
+            .is_some();
+        let system = match (usable, seated) {
+            (true, Ok(seated)) => seated,
+            (_, seated) => us_keymap().map_or(seated, Ok)?,
+        };
         let virtual_keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
         let wlr = Self {
             conn,
@@ -884,40 +948,64 @@ impl Wlr {
         self.keyboard.modifiers(depressed, 0, self.locked, 0);
     }
 
+    fn keys(&mut self, keys: Vec<KeyEvent>) {
+        for KeyEvent { code, down } in keys {
+            self.key(code, down);
+            if MODIFIERS.iter().any(|(m, _)| *m == code) {
+                self.held.retain(|k| *k != code);
+                if down {
+                    self.held.push(code);
+                }
+                self.modifiers();
+            } else if code == CAPS_LOCK.0 && down {
+                self.locked ^= CAPS_LOCK.1;
+                self.modifiers();
+            }
+        }
+    }
+
+    /// 配列に無い文字 `text` を、その文字だけの配列に切り替えて打つ。
+    fn type_unmapped(&self, text: &[char]) -> io::Result<()> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let mut chars: Vec<char> = Vec::new();
+        for c in text {
+            if !chars.contains(c) {
+                chars.push(*c);
+            }
+        }
+        self.upload(&text_keymap(&chars))?;
+        self.keyboard.modifiers(0, 0, 0, 0);
+        for c in text {
+            let code = chars.iter().position(|x| x == c).unwrap() as u16 + 1;
+            self.key(code, true);
+            self.key(code, false);
+        }
+        // 次のキー操作に備えて、コンポジタの配列へ戻す。
+        self.upload(&self.system.clone())?;
+        self.modifiers();
+        Ok(())
+    }
+
     fn send(&mut self, output: Output) -> io::Result<()> {
         match output {
-            Output::Keys(keys) => {
-                for KeyEvent { code, down } in keys {
-                    self.key(code, down);
-                    if MODIFIERS.iter().any(|(m, _)| *m == code) {
-                        self.held.retain(|k| *k != code);
-                        if down {
-                            self.held.push(code);
-                        }
-                        self.modifiers();
-                    } else if code == CAPS_LOCK.0 && down {
-                        self.locked ^= CAPS_LOCK.1;
-                        self.modifiers();
-                    }
-                }
-            }
+            Output::Keys(keys) => self.keys(keys),
+            // 配列にある文字は、配列のキーで打つ。配列を切り替えると、Xwayland のアプリには切り替えが間に合わず、
+            // 文字の無いキーが届く（sway で確認）。
             Output::Text(text) => {
-                let mut chars: Vec<char> = Vec::new();
-                for c in text.chars() {
-                    if !chars.contains(&c) {
-                        chars.push(c);
+                let layout = Layout::parse(&self.system);
+                let mut unmapped = Vec::new();
+                for step in typed(layout.as_ref(), &text) {
+                    match step {
+                        Ok(keys) => {
+                            self.type_unmapped(&std::mem::take(&mut unmapped))?;
+                            self.keys(keys);
+                        }
+                        Err(c) => unmapped.push(c),
                     }
                 }
-                self.upload(&text_keymap(&chars))?;
-                self.keyboard.modifiers(0, 0, 0, 0);
-                for c in text.chars() {
-                    let code = chars.iter().position(|x| *x == c).unwrap() as u16 + 1;
-                    self.key(code, true);
-                    self.key(code, false);
-                }
-                // 次のキー操作に備えて、コンポジタの配列へ戻す。
-                self.upload(&self.system.clone())?;
-                self.modifiers();
+                self.type_unmapped(&unmapped)?;
             }
         }
         self.conn.flush().map_err(io::Error::other)?;

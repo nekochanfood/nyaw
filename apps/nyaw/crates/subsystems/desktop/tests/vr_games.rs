@@ -4,6 +4,7 @@
 //!
 //! - VRChat: Unity の uGUI の Input Field を選んだ状態で、文字列を貼り付けで受け取る。キーは毎フレームの状態で読む。
 //! - Resonite: ウィンドウに落としたファイルを取り込む（Proton では XDND がファイルのドロップになる）。
+//! - VR のキーボード: フォーカスのあるデスクトップのアプリへ、確認画面を出さずに打つ。
 //!
 //! ゲームは Proton で動く Xwayland のウィンドウ（`x11`）と、Wayland のウィンドウ（`wayland`）の両方を試す。
 //! `NYAW_GAME_BACKENDS`（`x11,wayland` など）で絞れる。
@@ -187,6 +188,46 @@ fn vrchat_input_field_receives_the_text() {
                 .next_back()
                 .filter(|text| *text == TEXT)
                 .map(drop)
+        });
+    });
+}
+
+#[test]
+#[ignore = "needs a desktop session (vr_games.sh)"]
+fn the_vr_keyboard_types_into_the_focused_app() {
+    // 大文字（Shift の段）と、記号を含める。
+    const TEXT: &str = "Hi nyaw! 42";
+    let dir = dir("keyboard");
+    let keyboard = desktop::os_keyboard();
+    each_backend(|backend| {
+        let log = dir.join(format!("target-{backend}.log"));
+        let _ = std::fs::remove_file(&log);
+        let app = App {
+            child: Command::new("python3")
+                .args([&script("app.py"), "target", "nyaw-keyboard", "0", "0"])
+                .arg(&log)
+                .env("GDK_BACKEND", backend)
+                .env("NYAW_FOCUS_SELF", "1")
+                .spawn()
+                .unwrap(),
+            log,
+        };
+        wait("the app window", || {
+            app.read().contains("ready").then_some(())
+        });
+        thread::sleep(Duration::from_secs(1));
+        // 確認画面が出る環境では、答えが無いので送れない。
+        let target = wait("the focused app", || {
+            Some(keyboard.settings().foreground).filter(|&f| f != 0)
+        });
+        keyboard
+            .send(target, os::keyboard::Output::Text(TEXT.into()))
+            .unwrap();
+        wait("the typed text", || {
+            app.read()
+                .lines()
+                .any(|l| l == format!("text {TEXT}"))
+                .then_some(())
         });
     });
 }

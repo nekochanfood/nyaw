@@ -29,6 +29,21 @@ fn main() {
             let pid = pid.parse().expect("a pid");
             println!("focused: {}", wm::focus(pid, Duration::from_secs(2)));
         }
-        _ => eprintln!("usage: wm windows | wm focus <pid>"),
+        ["click", global, connector, x, y] => {
+            let mut cast = wm::Cast::new(global.parse().expect("a global"), connector, (0, 0))
+                .expect("a screen cast")
+                .expect("the screen cast starts");
+            println!("node: {}", cast.node());
+            let (x, y): (f64, f64) = (x.parse().unwrap(), y.parse().unwrap());
+            cast.motion(x, y).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            cast.button(0x110, true).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            cast.button(0x110, false).unwrap();
+            println!("clicked");
+        }
+        _ => {
+            eprintln!("usage: wm windows | wm focus <pid> | wm click <global> <connector> <x> <y>")
+        }
     }
 }

@@ -592,6 +592,68 @@ impl Roam {
     }
 }
 
+/// ホストのドラッグから受け取った中身。
+enum Dropped {
+    Link(String),
+    Files(Vec<String>),
+}
+
+/// ホストのアプリが始めたドラッグを `at`（プロセス `pid` のウィンドウの中央）で受け取り、ゲームへ渡す。ボタンは
+/// 受け取った後に `lift` で離す（受け取れなくても必ず離す）。ブラウザーは画像をファイルの一覧として渡さないので、
+/// ファイルにしてから落とす。リンクは、URL を文字として入力する。Xwayland のウィンドウへは届かないアプリがあるので
+/// （GTK で確認）、X11 のウィンドウへは XDND で渡す。
+pub(super) fn take_into(
+    roam: &mut Roam,
+    pid: u32,
+    at: (i32, i32),
+    lift: &mut dyn FnMut(),
+) -> Result<(), Error> {
+    fn dropped(types: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Dropped {
+        match super::text::link_of(types, read) {
+            Some(url) => Dropped::Link(url),
+            None => Dropped::Files(super::text::uris_of(types, read)),
+        }
+    }
+    // Xwayland のアプリのドラッグは、XdndSelection から読む（KWin は、Wayland のドラッグへ移す途中で中身を落とすことが
+    // ある）。読んだ後は、押した位置で離して終える。
+    let taken = match super::text::host_x11_dragged(dropped) {
+        Some(x11) => {
+            lift();
+            Ok(Some(x11))
+        }
+        None => {
+            let mut released = false;
+            let taken = roam.take(
+                at,
+                || {
+                    released = true;
+                    lift();
+                },
+                |types, read| dropped(types, read),
+            );
+            if !released {
+                lift();
+            }
+            taken
+        }
+    };
+    taken.and_then(|dropped| match dropped {
+        Some(Dropped::Link(url)) => super::text::type_text(pid, &url),
+        Some(Dropped::Files(uris)) if !uris.is_empty() => {
+            if super::text::has_x11_window(pid) {
+                super::text::drop_uris(pid, &uris)
+            } else {
+                let list = super::text::uri_list(&uris);
+                // 中心が別のウィンドウに覆われていないか、離す直前にも確かめる。
+                roam.drop_data(at, &[super::xdnd::URI_LIST], &list, &move || {
+                    wm::drop_point(pid) == Some(at)
+                })
+            }
+        }
+        _ => Ok(()),
+    })
+}
+
 /// ドラッグの中身を `mime` の形式で読む。応答が無ければ `None`。
 fn receive(conn: &Connection, offer: &wl_data_offer::WlDataOffer, mime: &str) -> Option<Vec<u8>> {
     let (read, write) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC).ok()?;

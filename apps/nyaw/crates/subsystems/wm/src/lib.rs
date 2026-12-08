@@ -128,6 +128,43 @@ pub fn chord_available() -> bool {
     false
 }
 
+/// 許可の確認画面を出さずに、フォーカスのある所へ送るキーボード。KDE（fake_input）と GNOME（Mutter の
+/// RemoteDesktop）で使える。wlroots 系は仮想キーボード（zwp_virtual_keyboard_v1）をクライアントが直接使えるので、
+/// ここでは持たない。
+pub struct Keyboard(#[cfg(target_os = "linux")] linux::Keyboard);
+
+impl Keyboard {
+    /// 送る手段を持たない環境では `None`。
+    pub fn new() -> Option<std::io::Result<Self>> {
+        #[cfg(target_os = "linux")]
+        return linux::Keyboard::new().map(|k| k.map(Self));
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
+
+    /// evdev のキーコード `code` を押すか離す（コンポジタの配列で解釈される）。
+    pub fn key(&mut self, code: u16, down: bool) -> std::io::Result<()> {
+        #[cfg(target_os = "linux")]
+        return self.0.key(code, down);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (code, down);
+            Ok(())
+        }
+    }
+
+    /// 配列に無い文字を keysym で打つ。送る手段が無ければ `Ok(false)`。
+    pub fn keysym(&mut self, keysym: u32) -> std::io::Result<bool> {
+        #[cfg(target_os = "linux")]
+        return self.0.keysym(keysym);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = keysym;
+            Ok(false)
+        }
+    }
+}
+
 /// デスクトップの配置の論理座標で、許可の確認画面を出さずに動かすポインタ（左ボタンだけ）。
 /// 確かめた範囲では、KDE（fake_input）と GNOME（エージェント）で使える。wlroots 系は仮想ポインタ
 /// （zwlr_virtual_pointer_v1）をクライアントが直接使えるので、ここでは持たない。
@@ -159,6 +196,74 @@ impl Pointer {
         #[cfg(not(target_os = "linux"))]
         {
             let _ = down;
+            Ok(())
+        }
+    }
+}
+
+/// 確認画面を出さずに取り込む、1 つの出力の PipeWire のストリーム（KDE は zkde_screencast、GNOME は Mutter の
+/// ScreenCast）と、その出力へのポインタの入力。落とすと取り込みを終える。PipeWire のストリームは、利用者の
+/// PipeWire のデーモンにある。
+pub struct Cast(#[cfg(target_os = "linux")] linux::Cast);
+
+impl Cast {
+    /// この環境で作れそうか（作れなければ [`Cast::new`] が `None` か失敗を返す）。
+    pub fn available() -> bool {
+        #[cfg(target_os = "linux")]
+        return linux::Cast::available();
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
+    /// 出力（Wayland のグローバルの名前 `global`、コネクタの名前 `connector`、左上の論理座標 `origin`）を取り込む。
+    /// 手段を持たない環境では `None`。
+    pub fn new(global: u32, connector: &str, origin: (i32, i32)) -> Option<std::io::Result<Self>> {
+        #[cfg(target_os = "linux")]
+        return linux::Cast::new(global, connector, origin).map(|cast| cast.map(Self));
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (global, connector, origin);
+            None
+        }
+    }
+
+    /// PipeWire のノードの番号。
+    pub fn node(&self) -> u32 {
+        #[cfg(target_os = "linux")]
+        return self.0.node();
+        #[cfg(not(target_os = "linux"))]
+        0
+    }
+
+    /// 出力の左上からの論理座標へポインタを動かす。
+    pub fn motion(&mut self, x: f64, y: f64) -> std::io::Result<()> {
+        #[cfg(target_os = "linux")]
+        return self.0.motion(x, y);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (x, y);
+            Ok(())
+        }
+    }
+
+    /// evdev のボタンの番号 `button` を押すか離す。
+    pub fn button(&mut self, button: u32, down: bool) -> std::io::Result<()> {
+        #[cfg(target_os = "linux")]
+        return self.0.button(button, down);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (button, down);
+            Ok(())
+        }
+    }
+
+    /// ホイールのノッチ数（上・右が正）。
+    pub fn scroll(&mut self, vertical: i32, horizontal: i32) -> std::io::Result<()> {
+        #[cfg(target_os = "linux")]
+        return self.0.scroll(vertical, horizontal);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (vertical, horizontal);
             Ok(())
         }
     }

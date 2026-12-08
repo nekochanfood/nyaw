@@ -126,7 +126,7 @@ fn app(role: &str, backend: &str, title: &str, (x, y): (i32, i32)) -> App {
 /// 画面の上の位置: （画面の番号, 画面の左上からの画素）。
 type Place = (usize, (i32, i32));
 
-/// ホストの画面の配置。sway は 800x600 の出力が左右に 2 つ、X11 は 1280x800 の画面が 1 つ（番号は 0 と同じ画面）。
+/// ホストの画面の配置。sway は 800x600 の出力が左右に 2 つ、ほかは画面が 1 つ（番号は 0 と同じ画面）。
 struct Desk {
     screens: [Stream; 2],
     size: (f32, f32),
@@ -150,16 +150,14 @@ impl Desk {
                 screens.first()
             };
             let stream = Stream::start((*source.expect("a screen")).clone()).unwrap();
-            wait("the screen stream", || stream.poll()?.frame);
-            stream
+            let frame = wait("the screen stream", || stream.poll()?.frame);
+            (stream, (frame.width as f32, frame.height as f32))
         };
+        let ((first, size), (second, _)) = (screen(0), screen(1));
         Self {
-            screens: [screen(0), screen(1)],
-            size: if sway() {
-                (800.0, 600.0)
-            } else {
-                (1280.0, 800.0)
-            },
+            screens: [first, second],
+            // 画面の大きさは、映した画素の数から決める（倍率は 1 とする）。
+            size,
         }
     }
 
@@ -382,6 +380,11 @@ fn a_link_from_the_screen_is_typed_into_a_game() {
     let from = &desk.screens[0];
     let (game, _) = desk.target("x11");
     thread::sleep(Duration::from_secs(1));
+    // 利用者と同じく、先に一度押してウィンドウを選ぶ。GNOME の Xwayland は、フォーカスの無い X11 のウィンドウへの
+    // 最初の押下を、フォーカスの移動だけに使い、アプリへ渡さない（起動したばかりのセッションで確認）。
+    for phase in [TouchPhase::Down, TouchPhase::Up] {
+        from.touch(touch(phase, desk.center(SOURCE))).unwrap();
+    }
     start_drag(from, desk.center(SOURCE));
     wait("the item", || from.dragging_item().then_some(()));
     let up = touch(TouchPhase::Up, desk.center(SOURCE));
