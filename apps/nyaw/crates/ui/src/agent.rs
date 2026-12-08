@@ -91,6 +91,11 @@ pub fn missing(cx: &mut App) -> Option<Missing> {
     }
 }
 
+/// 最初の確認が終わっていないか（[`missing`] が `None` でも、拡張が要らないとは限らない）。
+pub fn checking(cx: &mut App) -> bool {
+    snapshot(cx).state.is_none()
+}
+
 /// 状態を持たせる（確認のスレッドは走らせない。テスト用）。
 #[cfg(test)]
 pub(crate) fn set_state_for_test(state: Option<State>, cx: &mut App) {

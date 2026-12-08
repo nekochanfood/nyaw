@@ -1396,6 +1396,29 @@ mod tests {
         }
     }
 
+    /// 送り先を特定できるかの最初の確認が終わる前に離しても、操作を捨てずに保持し、確認の結果で案内するか決める。
+    #[test]
+    fn a_release_before_the_first_check_is_held_for_the_result() {
+        for blocked in [false, true] {
+            let (mut kernel, _, control) = setup();
+            kernel.set_game_checking(true);
+            drag_to(&mut kernel, 0.0, false);
+            drag_to(&mut kernel, 0.0, true);
+            control.touches();
+            drag_to(&mut kernel, 0.9, true);
+            assert_eq!(control.answer_selection(&text("hello")), 1);
+            drag_to(&mut kernel, 0.9, true);
+            drag_to(&mut kernel, 0.9, false);
+            assert!(kernel.take_game_drops().is_empty());
+            assert!(!phases(&control).contains(&TouchPhase::Up));
+            kernel.set_game_checking(false);
+            kernel.set_game_blocked(blocked);
+            kernel.poll_forward();
+            assert_eq!(kernel.take_game_drops().len(), usize::from(blocked));
+            assert_eq!(control.typed(), []);
+        }
+    }
+
     /// 読み終える前に離しても、選択があれば入力する。
     #[test]
     fn releasing_before_the_selection_arrives_still_types() {

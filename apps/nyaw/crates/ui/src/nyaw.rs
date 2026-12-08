@@ -143,6 +143,10 @@ impl Shell for Nyaw {
         agent::missing(cx).is_some()
     }
 
+    fn game_checking(&self, cx: &mut App) -> bool {
+        agent::checking(cx)
+    }
+
     fn game_dropped(&self, source: PanelId, window: &Window, cx: &mut App) {
         game_drop::dropped(source, window, cx);
     }

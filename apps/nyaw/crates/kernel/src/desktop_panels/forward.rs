@@ -296,10 +296,13 @@ fn picked_game(vr: &mut dyn VrBackend, query: Option<&mut GameQuery>) -> PickedG
 }
 
 /// 送り先を特定できないとき（`blocked`）は、特定を待たずに [`PickedGame::Blocked`] にする。特定できたときはそのまま。
-fn blockable(blocked: bool, picked: PickedGame) -> PickedGame {
+/// 特定できるかを確認している間（`checking`）は、送り先が見つからなくても `Pending` にして、確認が終わるまで離した
+/// 操作を保持する（確認が終わってから、案内するか通常の解放かを決める）。
+fn blockable(blocked: bool, checking: bool, picked: PickedGame) -> PickedGame {
     match picked {
         PickedGame::One(_) => picked,
         _ if blocked => PickedGame::Blocked,
+        PickedGame::None if checking => PickedGame::Pending,
         _ => picked,
     }
 }
@@ -481,7 +484,7 @@ impl<B: VrBackend> Kernel<B> {
         });
         let size = self.face(source);
         let margin = MARGIN * size.x / self.overlay.panel(source).size.x;
-        let blocked = self.game_blocked;
+        let (blocked, checking) = (self.game_blocked, self.game_checking);
         let vr = &mut self.subsystems.backend;
         // 取得元と移動先を同時に借りるので、取得元を一度取り出す。戻し忘れは Held が落とすときに回収する。
         let Some(panel) = self.desktop_panels.remove(&source) else {
@@ -497,7 +500,7 @@ impl<B: VrBackend> Kernel<B> {
             return false;
         };
         route(
-            |query| blockable(blocked, picked_game(vr, query)),
+            |query| blockable(blocked, checking, picked_game(vr, query)),
             panel,
             &event,
             over.zip(onto),
@@ -509,8 +512,8 @@ impl<B: VrBackend> Kernel<B> {
 
     /// 読み終えた選択を反映する。
     pub(super) fn poll_forward(&mut self) {
-        let blocked = self.game_blocked;
-        self.poll_forward_with(|vr, query| blockable(blocked, picked_game(vr, query)));
+        let (blocked, checking) = (self.game_blocked, self.game_checking);
+        self.poll_forward_with(|vr, query| blockable(blocked, checking, picked_game(vr, query)));
     }
 
     /// 送り先のゲームを特定できないか（GNOME で拡張が動いていない）。真の間、運んだ中身はゲームへ送るものとして表示し、
@@ -530,6 +533,13 @@ impl<B: VrBackend> Kernel<B> {
             }
         }
         self.game_blocked = blocked;
+    }
+
+    /// 送り先のゲームを特定できるかを確認している間か（GNOME の拡張が動いているかの、最初の確認が終わっていない）。
+    /// 真の間、送り先が見つからなくても、離した操作を捨てずに保持する。確認が終わると [`Kernel::set_game_blocked`] で
+    /// 結果が届く。
+    pub fn set_game_checking(&mut self, checking: bool) {
+        self.game_checking = checking;
     }
 
     /// 配信の中身を運んでいる操作（押している間）があるか。
@@ -671,6 +681,10 @@ impl<B: VrBackend> Kernel<B> {
                             }
                             // 離してからの照会で送り先が確定したばかりなので、そのまま送る。
                             PickedGame::One(pid) => Some(pid),
+                            // 遅れた選択がまだ届かない間は、届いてから案内するか決める（`GAME_WAIT` まで待つ）。
+                            PickedGame::Blocked if !carried.sends() && carried.late.is_some() => {
+                                continue;
+                            }
                             PickedGame::Blocked => {
                                 blocked_drop = carried.sends();
                                 None
@@ -1309,6 +1323,56 @@ mod tests {
             PickedGame::One(42)
         });
         assert_eq!(control.typed(), [(42, "hello".into())]);
+    }
+
+    /// 送り先を特定できず（案内の対象）、選択が上限を超えて遅れている間に離しても、届くまで待ってから案内する。
+    #[test]
+    fn a_blocked_release_waits_for_a_late_selection() {
+        let (mut kernel, id, control) = setup();
+        let size = kernel.face(id);
+        let hand = Hand::Right;
+        let origin = size * 0.5;
+        let outside = Vec2::new(size.x * 2.0, origin.y);
+        let panel = kernel.desktop_panels.get_mut(&id).unwrap();
+        let dispatch = |panel: &mut DesktopPanel, event| {
+            route(
+                |_| PickedGame::Blocked,
+                panel,
+                &UiEvent {
+                    panel: id,
+                    hand,
+                    event,
+                },
+                None,
+                size,
+                0.0,
+                false,
+            )
+        };
+        dispatch(panel, PointerEvent::Down { pos: origin });
+        panel.contacts[index(hand)] = Some(origin);
+        dispatch(panel, PointerEvent::Move { pos: outside });
+        let f = panel.forward.as_mut().unwrap();
+        let State::Reading { since, .. } = &mut f.state else {
+            panic!("selection is still pending");
+        };
+        *since -= READ_WAIT;
+        kernel.poll_forward_with(|_, _| PickedGame::Blocked);
+        let panel = kernel.desktop_panels.get_mut(&id).unwrap();
+        dispatch(panel, PointerEvent::Up { pos: outside });
+        kernel.poll_forward_with(|_, _| PickedGame::Blocked);
+        assert!(kernel.take_game_drops().is_empty());
+        assert!(kernel.desktop_panels[&id].forward.is_some());
+        assert_eq!(
+            control.answer_selection(&Selection {
+                text: Some("hello".into()),
+                ..Default::default()
+            }),
+            1
+        );
+        kernel.poll_forward_with(|_, _| PickedGame::Blocked);
+        assert_eq!(kernel.take_game_drops().len(), 1);
+        assert!(control.typed().is_empty());
     }
 
     #[test]

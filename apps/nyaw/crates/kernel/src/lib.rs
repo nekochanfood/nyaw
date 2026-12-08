@@ -310,6 +310,8 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     forward_shown: [desktop_panels::CarryHold; 2],
     /// 送り先のゲームを特定できない（[`Kernel::set_game_blocked`]）。
     game_blocked: bool,
+    /// 送り先のゲームを特定できるかを確認している（[`Kernel::set_game_checking`]）。
+    game_checking: bool,
     /// 音声を再生・設定したパネルのスピーカー。
     speakers: std::collections::HashMap<PanelId, audio_panels::SpeakerConfig>,
     /// パネルごとの、次に使う点の音のスピーカー（[`PanelCommand::PlayAt`]）。
@@ -507,6 +509,7 @@ impl<B: VrBackend> Kernel<B> {
             desktop_panels: Default::default(),
             forward_shown: [None; 2],
             game_blocked: false,
+            game_checking: false,
             speakers: Default::default(),
             point_slots: Default::default(),
             close_sounds: Default::default(),

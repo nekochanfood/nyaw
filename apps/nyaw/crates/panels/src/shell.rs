@@ -110,6 +110,12 @@ pub trait Shell: 'static {
         false
     }
 
+    /// [`Shell::game_blocked`] を確認している最中か（[`Kernel::set_game_checking`]）。配信を押している間、毎フレーム呼ぶ。
+    fn game_checking(&self, cx: &mut App) -> bool {
+        let _ = cx;
+        false
+    }
+
     /// 配信で運んだ中身を、ゲームへ送った（送れずに離した場合を含む）。`source` は、運び始めた配信のパネル。`window` は、パネルの寸法を測るために使う。
     fn game_dropped(&self, source: PanelId, window: &Window, cx: &mut App) {
         let _ = (source, window, cx);

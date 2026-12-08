@@ -253,8 +253,12 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     sync_settings(kernel, cx);
     sync_docking(kernel, cx);
     // 拡張が動いているかの確認は、配信の中身を運んでいる間だけ行う（確認は別スレッドで、D-Bus を待つ）。
-    let blocked = kernel.forward_active() && shell(cx).game_blocked(cx);
+    let forwarding = kernel.forward_active();
+    let blocked = forwarding && shell(cx).game_blocked(cx);
     kernel.set_game_blocked(blocked);
+    // 初めての確認が終わるまでは、離した操作を保持する（確認を始めるのは `game_blocked` なので、その後に問う）。
+    let checking = forwarding && shell(cx).game_checking(cx);
+    kernel.set_game_checking(checking);
     let ctl = cx.default_global::<PanelControl>();
     ctl.hands = kernel.hands().to_vec();
     ctl.hmd = kernel.hmd();
