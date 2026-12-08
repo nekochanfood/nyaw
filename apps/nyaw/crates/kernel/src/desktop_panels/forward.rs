@@ -506,6 +506,8 @@ impl<B: VrBackend> Kernel<B> {
                 panel.forward = None;
                 continue;
             }
+            // 送れる中身が揃った瞬間。これより前に始めた照会の結果では送り先を確定しない。
+            let mut sendable = false;
             if let State::Reading {
                 selection: rx,
                 since,
@@ -553,6 +555,7 @@ impl<B: VrBackend> Kernel<B> {
                 if f.crossed {
                     observe(&mut carried, stream);
                 }
+                sendable = carried.sends();
                 f.state = State::Read(carried);
             }
             let State::Read(carried) = &mut f.state else {
@@ -563,6 +566,7 @@ impl<B: VrBackend> Kernel<B> {
                 let arrived = carried.late.as_ref().unwrap().try_recv();
                 match arrived {
                     Ok(selection) => {
+                        let before = carried.sends();
                         carried.late = None;
                         if !carried.item && carried.text.is_none() {
                             carried.text = selection.text.map(Into::into);
@@ -571,6 +575,7 @@ impl<B: VrBackend> Kernel<B> {
                             carried.image = selection.image.map(Arc::new);
                         }
                         carried.item |= selection.item;
+                        sendable = !before && carried.sends();
                         if f.crossed {
                             observe(carried, stream);
                         }
@@ -578,6 +583,9 @@ impl<B: VrBackend> Kernel<B> {
                     Err(TryRecvError::Empty) => {}
                     Err(_) => carried.late = None,
                 }
+            }
+            if sendable && matches!(f.released, Some((_, None))) {
+                f.lookup = GameQuery::default();
             }
             if let Some((at, game)) = f.released {
                 if carried.may_send() {
@@ -1163,6 +1171,53 @@ mod tests {
             assert!(kernel.desktop_panels[&id].forward.is_none());
             assert!(control.typed().is_empty());
         }
+    }
+
+    /// 選択を読む間に始まった照会は、選択が届いたら捨てて照会し直す（その間に候補のウィンドウが変わりうる）。
+    #[test]
+    fn a_lookup_started_before_the_selection_arrived_is_not_trusted() {
+        let (mut kernel, id, control) = setup();
+        let size = kernel.face(id);
+        let hand = Hand::Right;
+        let origin = size * 0.5;
+        let outside = Vec2::new(size.x * 2.0, origin.y);
+        let panel = kernel.desktop_panels.get_mut(&id).unwrap();
+        for event in [
+            PointerEvent::Down { pos: origin },
+            PointerEvent::Move { pos: outside },
+            PointerEvent::Up { pos: outside },
+        ] {
+            route(
+                |_| PickedGame::Pending,
+                panel,
+                &UiEvent {
+                    panel: id,
+                    hand,
+                    event,
+                },
+                None,
+                size,
+                0.0,
+                false,
+            );
+            panel.contacts[index(hand)] = Some(origin);
+        }
+        kernel.poll_forward_with(|_, query| {
+            query.unwrap().confirmed = Some(42);
+            PickedGame::Pending
+        });
+        assert_eq!(
+            control.answer_selection(&Selection {
+                text: Some("hello".into()),
+                ..Default::default()
+            }),
+            1
+        );
+        kernel.poll_forward_with(|_, query| {
+            assert_eq!(query.unwrap().confirmed, None);
+            PickedGame::One(42)
+        });
+        assert_eq!(control.typed(), [(42, "hello".into())]);
     }
 
     #[test]
