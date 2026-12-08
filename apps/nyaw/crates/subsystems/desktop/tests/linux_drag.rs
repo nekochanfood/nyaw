@@ -263,6 +263,48 @@ fn case1_app_on_screen_a_to_app_on_screen_b() {
 }
 
 #[test]
+#[ignore = "needs sway (linux_drag.sh sway)"]
+fn case1_input_recovers_after_discarding_an_ordinary_press() {
+    assert!(sway(), "needs sway");
+    let desk = Desk::new();
+    let from = &desk.screens[0];
+    let (target, (screen, at)) = desk.target("wayland");
+    let _source = desk.source();
+    // 左の出力の空き領域を押す。ここではアプリがドラッグを始めない。
+    let background = (0.95, 0.9);
+    from.touch(touch(TouchPhase::Down, background)).unwrap();
+    from.drop_into(touch(TouchPhase::Up, background), u32::MAX)
+        .unwrap();
+
+    // 保留が残ると、次の押下が送られず、このドラッグは届かない。
+    start_drag(from, desk.center(SOURCE));
+    carry(from, &desk.screens[screen], desk.center(at));
+    target.dropped();
+}
+
+#[test]
+#[ignore = "needs sway (linux_drag.sh sway)"]
+fn case1_input_recovers_after_the_drag_source_disappears() {
+    assert!(sway(), "needs sway");
+    let desk = Desk::new();
+    let from = &desk.screens[0];
+    let (target, (screen, at)) = desk.target("wayland");
+    let source = desk.source();
+    let origin = desk.center(SOURCE);
+    start_drag(from, origin);
+    wait("the item", || from.dragging_item().then_some(()));
+    drop(source);
+    pause();
+    from.drop_into(touch(TouchPhase::Up, origin), u32::MAX)
+        .unwrap();
+
+    let _source = desk.source();
+    start_drag(from, origin);
+    carry(from, &desk.screens[screen], desk.center(at));
+    target.dropped();
+}
+
+#[test]
 #[ignore = "needs a headless display (linux_drag.sh)"]
 fn case2_apps_on_the_same_screen() {
     let desk = Desk::new();

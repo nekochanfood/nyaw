@@ -439,7 +439,7 @@ impl Pointer {
         }
     }
 
-    /// 中止用の面へ動かし、その面に Enter が届いた後にだけ離す。
+    /// 中止用の面へ動かし、ドラッグの受信か通常のポインタ入力がその面に届いた後にだけ離す。
     fn discard(&mut self, out: &mut dyn Inject, confirmed: bool) -> Result<(), Error> {
         if confirmed {
             if let Some(button) = self.button {

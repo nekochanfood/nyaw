@@ -12,7 +12,7 @@ use std::{
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle, WEnum, event_created_child,
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, event_created_child,
     protocol::{
         wl_buffer, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer,
         wl_data_source, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool,
@@ -145,6 +145,7 @@ struct State {
     compositor: Option<wl_compositor::WlCompositor>,
     shm: Option<wl_shm::WlShm>,
     seat: Option<wl_seat::WlSeat>,
+    has_pointer: bool,
     data: Option<wl_data_device_manager::WlDataDeviceManager>,
     shell: Option<shell::ZwlrLayerShellV1>,
     /// layer-shell の無いコンポジタ（GNOME）で、覆う面に使う。
@@ -155,8 +156,8 @@ struct State {
     configured: Option<(u32, u32)>,
     /// xdg_toplevel の configure で届いた大きさ（xdg_surface の configure で確定する）。
     toplevel_size: Option<(u32, u32)>,
-    /// ポインタが自分の面の上にあるか。
-    hovered: bool,
+    /// 通常のポインタ入力を受け取っている面。
+    pointer_surface: Option<wl_surface::WlSurface>,
     /// 自分のドラッグを、ポインタの下の受信先が受け取ると答えたか。
     accepted: bool,
     /// 左ボタンを押したときの番号（ドラッグを始めるのに要る）。
@@ -417,8 +418,8 @@ impl Roam {
         }
     }
 
-    /// 中身を受け取らない自分の面の上でドラッグを終える。ポインタは取り込み元で動かすので、
-    /// 別の画面へ動かせるエージェントがなくても中止できる。
+    /// 中身を受け取らない自分の面の上でドラッグを終える。通常のポインタ入力が面に戻っていれば、押下だけを終える。
+    /// ポインタは取り込み元で動かすので、別の画面へ動かせるエージェントがなくても中止できる。
     pub(super) fn discard(
         output: u32,
         x: f32,
@@ -429,25 +430,42 @@ impl Roam {
         let at = roam
             .point_on(output, x, y)
             .ok_or_else(|| Error("drag output disappeared".into()))?;
+        // 席を束縛した後の capabilities を受け取ってからポインタを作る。
+        roam.queue.roundtrip(&mut roam.state)?;
         let qh = roam.queue.handle();
         let (Some(data), Some(seat)) = (&roam.state.data, &roam.state.seat) else {
             return Err(Error("cannot confirm drag receiver".into()));
         };
         let device = data.get_data_device(seat, &qh, ());
-        let (surface, cover, buffer) = roam.cover(at).inspect_err(|_| device.release())?;
-        let result = (|| {
-            input(false)?;
-            if !roam.dispatch(SETTLE, |s| s.drag_surface.as_ref() == Some(&surface))? {
-                return Err(Error("cannot confirm cancellation surface".into()));
-            }
-            input(true)?;
-            // ボタンは別の接続から離すので、その解放が届くまで面を残す。
-            roam.dispatch(REPLY_WAIT, |s| s.dropped || s.drag_surface.is_none())?;
-            Ok(())
-        })();
-        cover.destroy();
-        surface.destroy();
-        buffer.destroy();
+        let pointer = roam.state.has_pointer.then(|| seat.get_pointer(&qh, ()));
+        let result = roam.cover(at).and_then(|(surface, cover, buffer)| {
+            let result = (|| {
+                input(false)?;
+                let drag_here = |s: &State| s.drag_surface.as_ref() == Some(&surface);
+                let ordinary_here = |s: &State| {
+                    s.drag_surface.is_none() && s.pointer_surface.as_ref() == Some(&surface)
+                };
+                if !roam.dispatch(SETTLE, |s| drag_here(s) || ordinary_here(s))? {
+                    // Enter が無いだけでは、ドラッグが終わったとは判断できない。
+                    return Err(Error("cannot confirm cancellation surface".into()));
+                }
+                input(true)?;
+                if drag_here(&roam.state) {
+                    // ボタンは別の接続から離すので、その解放が届くまで面を残す。
+                    roam.dispatch(REPLY_WAIT, |s| s.dropped || s.drag_surface.is_none())?;
+                }
+                Ok(())
+            })();
+            cover.destroy();
+            surface.destroy();
+            buffer.destroy();
+            result
+        });
+        if let Some(pointer) = pointer
+            && pointer.version() >= 3
+        {
+            pointer.release();
+        }
         device.release();
         let _ = roam.conn.flush();
         result
@@ -572,13 +590,13 @@ impl Roam {
         let seat = self.state.seat.clone().ok_or_else(missing)?;
         let device = manager.get_data_device(&seat, &qh, ());
         // 前のポインタの出入りは数えない（覆いを出すとすぐに入ることがあるので、出す前に戻す）。
-        self.state.hovered = false;
+        self.state.pointer_surface = None;
         let pointer = seat.get_pointer(&qh, ());
         let (surface, cover, buffer) = self.cover(at)?;
         // 失敗しても、面・レイヤー・バッファ・ポインタ・装置は必ず破棄し、ボタンは必ず離す。
         let result = (|| {
             // 覆いがポインタの下に来る前に押すと、下のウィンドウをクリックしてしまう。
-            if !self.nudge(at, |s| s.hovered)? {
+            if !self.nudge(at, |s| s.pointer_surface.as_ref() == Some(&surface))? {
                 return Err(Error(
                     "the drag surface did not come under the pointer".into(),
                 ));
@@ -844,6 +862,25 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for State {
     }
 }
 
+impl Dispatch<wl_seat::WlSeat, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &wl_seat::WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities { capabilities } = event {
+            state.has_pointer =
+                matches!(capabilities, WEnum::Value(c) if c.contains(wl_seat::Capability::Pointer));
+            if !state.has_pointer {
+                state.pointer_surface = None;
+            }
+        }
+    }
+}
+
 impl Dispatch<wl_pointer::WlPointer, ()> for State {
     fn event(
         state: &mut Self,
@@ -854,8 +891,8 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            wl_pointer::Event::Enter { .. } => state.hovered = true,
-            wl_pointer::Event::Leave { .. } => state.hovered = false,
+            wl_pointer::Event::Enter { surface, .. } => state.pointer_surface = Some(surface),
+            wl_pointer::Event::Leave { .. } => state.pointer_surface = None,
             wl_pointer::Event::Button {
                 serial,
                 state: WEnum::Value(wl_pointer::ButtonState::Pressed),
@@ -882,6 +919,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                 id,
                 ..
             } => {
+                state.pointer_surface = None;
                 state.drag_surface = Some(surface);
                 state.entered = id.map(|offer| (serial, offer));
             }
@@ -969,7 +1007,6 @@ ignore_events!(
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
-    wl_seat::WlSeat,
     wayland_client::protocol::wl_output::WlOutput,
     wl_data_device_manager::WlDataDeviceManager,
     shell::ZwlrLayerShellV1,
