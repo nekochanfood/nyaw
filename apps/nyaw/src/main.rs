@@ -35,6 +35,7 @@ fn main() -> ExitCode {
     // novr はテスト用。リリースビルドでは VR ランタイムが見つからなくても自動的に novr へフォールバックせず、明示的な指定を必要とする。
     let Ok(mut kernel) = Kernel::boot(requested.as_deref(), config, cfg!(debug_assertions)) else {
         // コンソール非接続時にもユーザーへ通知するためダイアログを使用する。回避策は表示しない（novr を一般ユーザーに案内しない）。
+        log_diagnostics(None, &kernel::vr::DeviceNames::default(), None);
         os::error_dialog(identity::NYAW.name, "ランタイムが見つかりませんでした");
         return ExitCode::FAILURE;
     };

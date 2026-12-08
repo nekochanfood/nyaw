@@ -688,13 +688,18 @@ impl Controller {
     pub fn identify(raw: &RawController) -> Option<Controller> {
         let profile = profile(&raw.profile);
         (profile.id != HAND_PROFILE).then(|| Controller {
-            model: Model::from_render_model(&raw.model).unwrap_or(match profile.id {
-                "valve/index_controller" => Model::Index,
-                "htc/vive_controller" => Model::Vive,
-                FRAME_PROFILE => Model::Frame,
-                _ => Model::QuestPlus,
-            }),
+            model: Self::known_model(raw).unwrap_or(Model::QuestPlus),
             profile,
+        })
+    }
+
+    /// レンダーモデル名か割り当てから機種が実際に分かるときだけ返す（[`Self::identify`] の既定値は含めない）。
+    pub fn known_model(raw: &RawController) -> Option<Model> {
+        Model::from_render_model(&raw.model).or(match profile(&raw.profile).id {
+            "valve/index_controller" => Some(Model::Index),
+            "htc/vive_controller" => Some(Model::Vive),
+            FRAME_PROFILE => Some(Model::Frame),
+            _ => None,
         })
     }
 

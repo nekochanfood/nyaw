@@ -92,8 +92,12 @@ fn direct3d() -> (Option<String>, Option<String>) {
 }
 
 fn reg_output(key: &str, name: &str) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    // コンソールなしで起動したときに、reg.exe のウィンドウを出さない。
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let out = std::process::Command::new("reg")
         .args(["query", key, "/v", name])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
     Some(String::from_utf8_lossy(&out.stdout).into_owned())

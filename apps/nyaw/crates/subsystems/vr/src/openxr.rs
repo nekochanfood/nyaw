@@ -1103,6 +1103,11 @@ impl VrBackend for OpenXrBackend {
             }
         }
         if names.controllers.is_empty() {
+            // インタラクションプロファイルは xrSyncActions でしか選ばれない。起動直後で poll より前なので一度同期する
+            // （セッションにフォーカスが無ければ失敗し、その場合は名前が得られない）。
+            let _ = self
+                .session
+                .sync_actions(&[xr::ActiveActionSet::new(&self.action_set)]);
             names.controllers = self.interaction_profiles();
         }
         names

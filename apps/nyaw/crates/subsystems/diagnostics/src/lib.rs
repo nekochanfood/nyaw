@@ -82,10 +82,7 @@ impl Info {
         devices: &DeviceNames,
         audio: Option<&audio::Engine>,
     ) -> Self {
-        #[cfg(windows)]
-        let host = windows::host();
-        #[cfg(target_os = "linux")]
-        let host = linux::host();
+        let host = collect_host();
         let (audio_line, spatializer) = audio.map_or((None, None), audio_lines);
         Self {
             version,
@@ -219,6 +216,31 @@ fn is_source_build() -> bool {
     })
 }
 
+/// ホスト環境の収集は GPU ドライバや外部コマンドを呼ぶため、返らない場合に備えて別スレッドで待ち時間を区切る
+/// （更新の確認など、後続の起動処理を止めない）。間に合わなければ空にする。
+fn collect_host() -> Host {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("diagnostics".into())
+        .spawn(move || {
+            #[cfg(windows)]
+            let host = windows::host();
+            #[cfg(target_os = "linux")]
+            let host = linux::host();
+            let _ = tx.send(host);
+        });
+    if spawned.is_err() {
+        return Host::default();
+    }
+    rx.recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap_or_default()
+}
+
+/// 制御文字（改行・エスケープシーケンスなど）を外す。値が行や端末の状態を壊さないようにする。
+fn sanitize(value: &str) -> String {
+    value.chars().filter(|c| !c.is_control()).collect()
+}
+
 /// `label` の後にタブを付け、値の開始列を 16 に揃える（タブ幅は 8 の倍数として数える）。
 fn tabbed(label: &str, value: &str) -> String {
     let mut out = String::with_capacity(label.len() + value.len() + 2);
@@ -231,7 +253,7 @@ fn tabbed(label: &str, value: &str) -> String {
             break;
         }
     }
-    out.push_str(value);
+    out.push_str(&sanitize(value));
     out
 }
 
@@ -267,8 +289,8 @@ fn format_controllers(controllers: &[(Hand, String)]) -> Vec<String> {
                     aim: Pose::IDENTITY,
                     inputs: Vec::new(),
                 };
-                if let Some(controller) = input::Controller::identify(&raw_controller) {
-                    return Some(format!("{} ({label} Controller)", controller.model.name()));
+                if let Some(model) = input::Controller::known_model(&raw_controller) {
+                    return Some(format!("{} ({label} Controller)", model.name()));
                 }
             }
             // それ以外はランタイムの申告そのまま（名前自体に手を含むことがある）。
@@ -486,6 +508,18 @@ mod tests {
             .filter(|l| l.starts_with("Controller:"))
             .collect();
         assert_eq!(controllers.len(), 2, "{text}");
+    }
+
+    #[test]
+    fn control_characters_are_dropped_from_values() {
+        assert_eq!(
+            tabbed(
+                "WM:",
+                "a
+b[31mc"
+            ),
+            "WM:		ab[31mc"
+        );
     }
 
     #[test]
