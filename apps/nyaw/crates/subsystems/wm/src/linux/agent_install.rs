@@ -124,23 +124,33 @@ fn files_in(dir: &Path) -> Files {
 
 /// `dir` に拡張のファイルを置く。違うファイルだけを、一時ファイルを経て置き換える（読み込み中の Shell が
 /// 書きかけのファイルを読まないようにする）。途中で失敗したら、置き換え済みのファイルを元に戻す（古い版と
-/// 新しい版が混ざった状態を、Shell が読み込まないようにする）。
+/// 新しい版が混ざった状態を、Shell が読み込まないようにする）。元に戻すときに内容を書き直さなくて済むよう、
+/// 置き換える前のファイルは、ハードリンク（できなければ複製）のバックアップとして残し、成功したときに消す。
 fn write_files(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    // 置き換えたファイルと、置き換える前の中身（元から無ければ `None`）。
-    let mut replaced: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
+    // 置き換えたファイルと、そのバックアップ（元から無ければ `None`）。
+    let mut replaced: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
     for (name, content) in FILES {
         let path = dir.join(name);
-        let before = fs::read(&path).ok();
-        if before.as_deref() == Some(content.as_bytes()) {
+        if fs::read(&path).is_ok_and(|b| b == content.as_bytes()) {
             continue;
         }
-        match replace(&path, content.as_bytes()) {
-            Ok(()) => replaced.push((path, before)),
+        let result = backup(&path).and_then(|backup| {
+            replace(&path, content.as_bytes())
+                .inspect_err(|_| {
+                    if let Some(backup) = &backup {
+                        let _ = fs::remove_file(backup);
+                    }
+                })
+                .map(|()| backup)
+        });
+        match result {
+            Ok(backup) => replaced.push((path, backup)),
             Err(e) => {
-                for (path, before) in replaced.into_iter().rev() {
-                    let _ = match before {
-                        Some(bytes) => replace(&path, &bytes),
+                // 戻す操作は名前の付け替えだけで、書き込みの容量を使わない。
+                for (path, backup) in replaced.into_iter().rev() {
+                    let _ = match backup {
+                        Some(backup) => fs::rename(backup, &path),
                         None => fs::remove_file(&path),
                     };
                 }
@@ -148,7 +158,30 @@ fn write_files(dir: &Path) -> io::Result<()> {
             }
         }
     }
+    for (_, backup) in replaced {
+        if let Some(backup) = backup {
+            let _ = fs::remove_file(backup);
+        }
+    }
     Ok(())
+}
+
+/// `path` のバックアップを作る。ファイルが無ければ `None`。
+fn backup(path: &Path) -> io::Result<Option<PathBuf>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let backup = path.with_file_name(format!(".{name}.nyaw-bak"));
+    let _ = fs::remove_file(&backup);
+    fs::hard_link(path, &backup)
+        .or_else(|_| fs::copy(path, &backup).map(drop))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&backup);
+        })?;
+    Ok(Some(backup))
 }
 
 /// `path` を、一時ファイルを経て置き換える。
@@ -644,6 +677,13 @@ mod tests {
             fs::read_to_string(dir.join("metadata.json")).unwrap(),
             "old-meta"
         );
+        // バックアップは残さない。
+        let left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|n| n.ends_with(".nyaw-bak"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
         fs::remove_dir_all(root).unwrap();
     }
 }
