@@ -64,30 +64,56 @@ pub(crate) fn menu_spec(owner: PanelId, dockable: bool, cx: &App) -> PanelSpec {
     let hand = in_hand(owner, cx);
     let docked = dockable.then(|| dock_state(owner, cx)).flatten();
     let rows = 2 + hand.is_some() as usize + docked.is_some() as usize;
-    let margin = components::PANEL_MARGIN;
-    let height =
-        rows as f32 * components::MENU_ITEM_HEIGHT + 2.0 * (components::MENU_PADDING + margin);
-    let bar = Vec2::new(NAV_BAR_PX.0 as f32, NAV_BAR_PX.1 as f32);
-    // バーのウィンドウ中心から見たポップオーバーのウィンドウ中心（px、上が正）。
-    // 右端を揃えるとカード右端が帯の右端に合い、カード下端は帯上端の `SM` 上に位置する。
-    let at = Vec2::new(
-        (bar.x - MENU_WIDTH) / 2.0,
-        bar.y / 2.0 - margin + spacing::SM - margin + height / 2.0,
-    );
-    let m = NAV_BAR_M / bar.x;
-    PanelSpec::popover(owner, move |panel, _, _| NavMenu {
+    bar_popover(owner, BarSide::Right, rows, move |panel, _, _| NavMenu {
         panel,
         owner,
         hand,
         docked,
     })
-    .sized(
-        Vec2::new(MENU_WIDTH, height) * m,
-        (MENU_WIDTH as u32, height as u32),
-    )
-    .offset(Pose::new((at * m).extend(MENU_LIFT), Quat::IDENTITY))
-    .over_nav_bar(NAV_BAR_M)
-    .without_resize()
+}
+
+/// ポップオーバーを揃えるナビゲーションバーの端。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BarSide {
+    Left,
+    Right,
+}
+
+/// ポップオーバーの最大行数。これを超える分は呼び出し側の内容がスクロールする。
+pub const BAR_POPOVER_MAX_ROWS: usize = 8;
+
+/// `owner` のナビゲーションバー上に開く、`rows` 行（最大 [`BAR_POPOVER_MAX_ROWS`]）のメニューのポップオーバー。
+/// カードの `side` の端を帯の同じ端に揃え、帯の上端の `SM` 上に、やや手前に浮かせる。バーと同一密度で描画し、
+/// 頭からの距離に応じて拡大する（[`PanelSpec::over_nav_bar`]）。行の高さはメニュー行（[`components::menu_item`]）と同じ。
+pub fn bar_popover<V: Render>(
+    owner: PanelId,
+    side: BarSide,
+    rows: usize,
+    build: impl FnOnce(PanelId, &mut Window, &mut Context<V>) -> V + 'static,
+) -> PanelSpec {
+    let margin = components::PANEL_MARGIN;
+    let height = rows.min(BAR_POPOVER_MAX_ROWS) as f32 * components::MENU_ITEM_HEIGHT
+        + 2.0 * (components::MENU_PADDING + margin);
+    let bar = Vec2::new(NAV_BAR_PX.0 as f32, NAV_BAR_PX.1 as f32);
+    // バーのウィンドウ中心から見たポップオーバーのウィンドウ中心（px、上が正）。
+    // 端を揃えるとカードの端が帯の端に合い、カード下端は帯上端の `SM` 上に位置する。
+    let edge = (bar.x - MENU_WIDTH) / 2.0;
+    let at = Vec2::new(
+        match side {
+            BarSide::Left => -edge,
+            BarSide::Right => edge,
+        },
+        bar.y / 2.0 - margin + spacing::SM - margin + height / 2.0,
+    );
+    let m = NAV_BAR_M / bar.x;
+    PanelSpec::popover(owner, build)
+        .sized(
+            Vec2::new(MENU_WIDTH, height) * m,
+            (MENU_WIDTH as u32, height as u32),
+        )
+        .offset(Pose::new((at * m).extend(MENU_LIFT), Quat::IDENTITY))
+        .over_nav_bar(NAV_BAR_M)
+        .without_resize()
 }
 
 /// 「…」ポップオーバー。左手・右手への装着（装着中の手にマーク）、手からの取り外し（その場に残す）、ドック着脱を操作する。

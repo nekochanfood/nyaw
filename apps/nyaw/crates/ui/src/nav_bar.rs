@@ -30,6 +30,7 @@ pub(crate) fn spec(owner: PanelId, bar: Bar) -> PanelSpec {
             id,
             owner,
             title: bar.title,
+            title_menu: bar.title_menu,
             os_keyboard: bar.os_keyboard,
             dockable: bar.dockable,
             minimize: bar.minimize,
@@ -48,6 +49,8 @@ pub(crate) struct NavBar {
     pub(crate) id: PanelId,
     pub(crate) owner: PanelId,
     pub(crate) title: Option<Title>,
+    /// タイトルを押せるボタンにして、押したら呼ぶ処理（[`PanelSpec::title_menu`]）。
+    pub(crate) title_menu: Option<TitleMenu>,
     /// 「…」の左に OS キーボードのトグルボタンを表示する。
     pub(crate) os_keyboard: bool,
     /// 「…」ポップオーバーにドック着脱行を表示する。
@@ -146,6 +149,11 @@ impl Render for NavBar {
             )
             .on_click(move |_, _, cx| minimize(owner, cx))
         });
+        let title = design::components::NavTitle::new(title);
+        let title = match self.title_menu.clone() {
+            Some(menu) => title.on_click(move |_, _, cx| menu(owner, cx)),
+            None => title,
+        };
         div().size_full().child(design::components::nav_bar(
             &theme,
             open,

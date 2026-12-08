@@ -431,11 +431,30 @@ pub(crate) fn launch_spec(
         .dockable()
         .with_os_keyboard();
     match stash {
-        Some(dashboard) => spec.source_minimizable(move |id, cx| {
-            let _ = dashboard.update(cx, |d, cx| d.minimize(id, cx));
-        }),
+        Some(dashboard) => with_stream_menu(
+            spec.source_minimizable({
+                let dashboard = dashboard.clone();
+                move |id, cx| {
+                    let _ = dashboard.update(cx, |d, cx| d.minimize(id, cx));
+                }
+            }),
+            dashboard,
+            SourceKind::Window,
+        ),
         None => spec,
     }
+}
+
+/// ナビゲーションバーのタイトルを押すと、ダッシュボードの同じ種類（`kind`。ディスプレイかアプリ）の配信の一覧を開く
+/// （[`Dashboard::open_stream_menu`]）。ダッシュボードのバーに並ぶ配信だけが対象で、付属するウィンドウなどは押せない。
+fn with_stream_menu(
+    spec: PanelSpec,
+    dashboard: WeakEntity<Dashboard>,
+    kind: SourceKind,
+) -> PanelSpec {
+    spec.title_menu(move |owner, cx| {
+        let _ = dashboard.update(cx, |d, cx| d.open_stream_menu(owner, kind, cx));
+    })
 }
 
 /// 配信中パネルの一覧とそのソース・常駐フラグ。同一画面・ウィンドウは 1 枚のみ配信する（[`mirror_of`]）。
@@ -561,11 +580,20 @@ pub(crate) fn mirror_spec(
         // 配信中のデスクトップ・ウィンドウへ入力できるよう、ナビゲーションバーの左端に OS キーボードのトグルを表示する。
         .with_os_keyboard();
     match stash {
-        Some(dashboard) if source_kind == SourceKind::Window => window_controls(spec)
-            .source_minimizable(move |id, cx| {
-                let _ = dashboard.update(cx, |d, cx| d.minimize(id, cx));
-            }),
-        _ => spec,
+        Some(dashboard) => {
+            let spec = if source_kind == SourceKind::Window {
+                window_controls(spec).source_minimizable({
+                    let dashboard = dashboard.clone();
+                    move |id, cx| {
+                        let _ = dashboard.update(cx, |d, cx| d.minimize(id, cx));
+                    }
+                })
+            } else {
+                spec
+            };
+            with_stream_menu(spec, dashboard, source_kind)
+        }
+        None => spec,
     }
 }
 

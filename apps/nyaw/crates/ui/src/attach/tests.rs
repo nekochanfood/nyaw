@@ -225,3 +225,25 @@ fn the_menu_sits_over_the_nav_bar_at_its_scale(cx: &mut TestAppContext) {
         "{near:?} {far:?}"
     );
 }
+
+/// ナビゲーションバー上のポップオーバーの高さは行数に比例し、[`BAR_POPOVER_MAX_ROWS`] 行で頭打ちになる（それ以上はスクロール）。
+#[test]
+fn bar_popover_height_stops_growing_at_the_row_limit() {
+    let height = |rows| {
+        bar_popover(1, BarSide::Left, rows, |_, _, _| NavMenu {
+            panel: 3,
+            owner: 1,
+            hand: None,
+            docked: None,
+        })
+        .resolution()
+        .1
+    };
+    let row = components::MENU_ITEM_HEIGHT as u32;
+    assert_eq!(height(3) + row, height(4));
+    assert_eq!(
+        height(BAR_POPOVER_MAX_ROWS),
+        height(BAR_POPOVER_MAX_ROWS + 5)
+    );
+    assert!(height(BAR_POPOVER_MAX_ROWS - 1) < height(BAR_POPOVER_MAX_ROWS));
+}

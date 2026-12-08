@@ -28,6 +28,9 @@ type PanelBuilder = dyn FnOnce(PanelId, &mut Window, &mut App) -> AnyView;
 /// ナビゲーションバーの最小化ボタンで呼ぶ処理（[`PanelSpec::minimizable`]）。引数は最小化対象パネル。
 pub type Minimize = std::rc::Rc<dyn Fn(PanelId, &mut App)>;
 
+/// ナビゲーションバーのタイトルを押したときに呼ぶ処理（[`PanelSpec::title_menu`]）。引数は持ち主パネル。
+pub type TitleMenu = std::rc::Rc<dyn Fn(PanelId, &mut App)>;
+
 /// 画面と VR 空間での配置仕様。異なる画面型を同一の起動リストに格納できる。
 pub struct PanelSpec {
     pose: Pose,
@@ -74,6 +77,8 @@ pub struct PanelSpec {
     pointer: Option<(Hand, Pointer)>,
     /// ナビゲーションバーに表示するタイトル。
     title: Option<Title>,
+    /// タイトルを押したときの処理（[`Self::title_menu`]）。
+    title_menu: Option<TitleMenu>,
     /// ナビゲーションバーの有無（既定は有り。[`Self::without_nav_bar`] で無効化する）。
     nav_bar: bool,
     /// このパネル自身がナビゲーションバーの場合、その持ち主パネル。
@@ -125,6 +130,7 @@ impl PanelSpec {
             full_detail: false,
             pointer: None,
             title: None,
+            title_menu: None,
             nav_bar: true,
             nav_bar_of: None,
             os_keyboard: false,
@@ -433,6 +439,13 @@ impl PanelSpec {
         self
     }
 
+    /// ナビゲーションバーのタイトルを押せるボタンにし、押すと `menu` を呼ぶ（ポップオーバーで切り替え先を選ばせる等）。
+    /// 既定ではタイトルは押せない（オプトイン）。
+    pub fn title_menu(mut self, menu: impl Fn(PanelId, &mut App) + 'static) -> Self {
+        self.title_menu = Some(std::rc::Rc::new(menu));
+        self
+    }
+
     /// ナビゲーションバーを無効化する（オプトアウト）。常駐パネル、アタッチするパネル、
     /// ダイアログのように、閉じる・移動する対象でないパネルで使う。
     pub fn without_nav_bar(mut self) -> Self {
@@ -502,6 +515,7 @@ impl PanelSpec {
         }
         let bar = Bar {
             title: self.title.clone(),
+            title_menu: self.title_menu.clone(),
             os_keyboard: self.os_keyboard,
             dockable: self.dockable,
             minimize: self.minimize.clone(),

@@ -191,6 +191,7 @@ impl Dashboard {
                     panel: id,
                     dashboard,
                     streams,
+                    current: None,
                 }
             })
             .sized(size, res)
@@ -199,6 +200,35 @@ impl Dashboard {
             cx.default_global::<PanelControl>().spawns.push(spec);
         }
         ui::notify(self.panel, cx);
+    }
+
+    /// 配信パネル `owner` のナビゲーションバーのタイトルから、同じ種類（`kind`。ディスプレイかアプリ）の配信の一覧を開く。
+    /// 選ぶとその配信に切り替わる（[`Self::activate`]）。
+    pub(crate) fn open_stream_menu(
+        &mut self,
+        owner: PanelId,
+        kind: SourceKind,
+        cx: &mut Context<Self>,
+    ) {
+        let streams: Vec<_> = self
+            .streams
+            .iter()
+            .filter(|s| s.kind == kind)
+            .cloned()
+            .collect();
+        let dashboard = cx.weak_entity();
+        let spec = ui::bar_popover(
+            owner,
+            ui::BarSide::Left,
+            streams.len(),
+            move |id, _, _: &mut Context<StreamMenu>| StreamMenu {
+                panel: id,
+                dashboard,
+                streams,
+                current: Some(owner),
+            },
+        );
+        cx.default_global::<PanelControl>().spawns.push(spec);
     }
 
     /// メニューを開閉する。表示中にボタンを押下すると外側押下として扱われ、オーバーレイがクローズする。

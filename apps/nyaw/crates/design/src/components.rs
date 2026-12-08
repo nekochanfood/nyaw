@@ -975,6 +975,32 @@ pub const NAV_BAR_HEIGHT: f32 = BUTTON_HEIGHT + 2.0 * spacing::SM;
 const NAV_LINE_WIDTH: f32 = 0.4;
 const NAV_LINE_HEIGHT: f32 = spacing::MD;
 
+/// [`nav_bar`] のタイトル。[`Self::on_click`] を指定すると押せる Ghost ボタン（id は `nav-title`、右に `caret-up-down`）になる。
+pub struct NavTitle {
+    text: SharedString,
+    on_click: Option<Box<ClickHandler>>,
+}
+
+type ClickHandler = dyn Fn(&gpui::ClickEvent, &mut Window, &mut App);
+
+impl NavTitle {
+    pub fn new(text: impl Into<SharedString>) -> Self {
+        Self {
+            text: text.into(),
+            on_click: None,
+        }
+    }
+
+    /// タイトルを押せるボタンにする。
+    pub fn on_click(
+        mut self,
+        on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Box::new(on_click));
+        self
+    }
+}
+
 /// ナビゲーションバー: パネル下部に配置し、パネルを操作する帯。左にタイトル（左寄せ）、右端に閉じるボタン（アイコンのみ、
 /// id は `nav-close`）。`minimize` 指定時は最小化ボタン（マイナス、id は `nav-minimize`）に差し替わる。
 /// カード 1 枚の帯で角丸 `FULL`。押下時の処理（閉じる・最小化）は `on_close` で受け取る。
@@ -988,7 +1014,7 @@ const NAV_LINE_HEIGHT: f32 = spacing::MD;
 pub fn nav_bar(
     theme: &Theme,
     open: f32,
-    title: impl Into<SharedString>,
+    title: NavTitle,
     minimize: bool,
     close_tooltip: impl Into<SharedString>,
     on_close: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
@@ -1014,6 +1040,39 @@ pub fn nav_bar(
     let center_offset = lerp(-(NAV_BAR_HEIGHT - NAV_LINE_HEIGHT) / 2.0, 0.0, moved);
     // タイトルはバー左寄せ。長い場合もボタンに重ならないよう、右にボタン分の余白を確保して省略する。
     let buttons = (1 + trailing.len()) as f32 * (BUTTON_HEIGHT + spacing::SM) + spacing::SM;
+    // 押せるタイトルはボタンの形（右端のボタンと同じく縁から `SM`）。文字の左端は押せないタイトルと同じ `XL` に揃う。
+    let title_left = if title.on_click.is_some() {
+        spacing::SM
+    } else {
+        spacing::XL
+    };
+    let title = match title.on_click {
+        Some(on_click) => div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .child({
+                // 背景のないボタン: 通常は文字だけで、ホバー・押下時に背景が付く。ホバー・押下の色は、カードの上に置くバーの
+                // ほかのボタン（`Default`）と同じにする（`Ghost` の色は、背景の上に置くものでカードの上では 1 段ずれる）。
+                // 通常の色は、ホバー色の透明にして、背景の出入りの途中で色相がずれないようにする。
+                let mut button = content_button(theme, "nav-title", Variant::Default);
+                button.rest = theme.control_hover & !0xff;
+                button
+                    .min_w_0()
+                    .child(div().min_w_0().truncate().child(title.text))
+                    .child(crate::icon(&crate::icons::CARET_UP_DOWN).size(px(font_size::MD)))
+                    .on_click(on_click)
+            })
+            .into_any_element(),
+        None => div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_size(px(font_size::MD))
+            .font_weight(FontWeight::BOLD)
+            .child(title.text)
+            .into_any_element(),
+    };
     div().absolute().inset(px(PANEL_MARGIN)).child(
         div()
             .absolute()
@@ -1040,18 +1099,10 @@ pub fn nav_bar(
                             .opacity((grown * 2.0 - 1.0).clamp(0.0, 1.0))
                             .flex()
                             .items_center()
-                            .pl(px(spacing::XL))
+                            .pl(px(title_left))
                             .pr(px(buttons))
                             .text_color(rgba(theme.neutral_text))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(font_size::MD))
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(title.into()),
-                            )
+                            .child(title)
                             .child(
                                 div()
                                     .absolute()
