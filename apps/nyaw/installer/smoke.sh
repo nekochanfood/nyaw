@@ -133,6 +133,8 @@ grep -q 'cannot show an error dialog' "$work/no-runtime.log"
 # 音声は出力を破棄する ALSA のデバイスにして、同梱の Steam Audio を読み込めることも確認する
 echo "== emulator"
 export HOME=$work/home XDG_RUNTIME_DIR=$work/runtime
+# 音声の初期化が終わった時点のログ（debug）で確認する。起動時の診断情報は初期化の完了を待たずに出力される
+export NYAW_LOG=debug
 install -d -m 700 "$HOME" "$XDG_RUNTIME_DIR"
 printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$HOME/.asoundrc"
 # 展開して実行する AppImage では、timeout が親プロセスの終了だけで戻る。nyaw の終了より先に仮想ディスプレイが
@@ -155,4 +157,4 @@ if grep 'level=error' "$work/novr.log" >&2; then
 fi
 # エミュレーターのウィンドウが開き、GPU での合成を開始したこと（画面の内容は確認しない）
 grep -q 'emulator compositing on GPU' "$work/novr.log"
-grep -Eq 'Spatializer:[[:space:]]+SteamAudio' "$work/novr.log"
+grep -q 'spatializer=SteamAudio' "$work/novr.log"
