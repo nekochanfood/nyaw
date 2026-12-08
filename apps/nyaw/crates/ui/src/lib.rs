@@ -2,9 +2,11 @@
 //! 基盤の項目もこのクレートを通して参照する。
 
 pub use panels::*;
+pub mod agent;
 pub mod apps;
 mod attach;
 mod cue;
+mod game_drop;
 pub mod keyboard;
 mod link;
 pub mod mirror;

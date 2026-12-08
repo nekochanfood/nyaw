@@ -277,6 +277,59 @@ impl Cast {
     }
 }
 
+/// GNOME Shell のエージェント（拡張）の導入。GNOME の Wayland は、ほかのアプリのウィンドウを知る手段も、フォーカスを
+/// 移す手段もクライアントに与えないので、Shell の中で動く拡張に頼む（`agents/gnome`）。拡張は nyaw のバイナリに
+/// 埋め込んであり、利用者の拡張のディレクトリへ置く（root は要らない）。Shell は、起動中には後から置いた拡張を
+/// 見つけないので、動くのは次のログインからになる。
+pub mod agent {
+    /// 拡張の導入の状態。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum State {
+        /// この環境には要らない（GNOME の Wayland のセッションではない）。
+        NotApplicable,
+        /// 拡張が置かれていない。
+        NotInstalled,
+        /// 置いてある拡張が、この nyaw のものと違う。`running` は、その古い拡張が動いているか
+        /// （動いていれば、古い機能で使える。動いていなければ、入れ直すまで使えない）。
+        Outdated { running: bool },
+        /// この nyaw の拡張が置いてあるが、有効になっていない（有効にする設定が無い、拡張ごとに無効にしている、
+        /// 利用者がユーザーの拡張をすべて無効にしている）。有効にする操作が要る。
+        NotEnabled,
+        /// この nyaw の拡張が置いてあり、有効にする設定もあるが、動いていない。再ログインが要る。
+        Installed,
+        /// 拡張が動いている。
+        Running,
+    }
+
+    /// 拡張を置いた後に、有効にできたか。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Enabled {
+        /// 次のログインで有効になる（動いている Shell が拡張を知っていれば、すぐ有効になる）。
+        Yes,
+        /// 利用者が、ユーザーの拡張をすべて無効にしている。この設定は変えない。
+        UserExtensionsDisabled,
+        /// `gsettings` が使えない、または応答が読めない。
+        Unavailable,
+    }
+
+    /// 今の導入の状態。ファイルの確認と拡張への問い合わせを待つので、フレームループからは呼ばない。
+    pub fn state() -> State {
+        #[cfg(target_os = "linux")]
+        return crate::linux::agent_install::state();
+        #[cfg(not(target_os = "linux"))]
+        State::NotApplicable
+    }
+
+    /// 拡張を置き、次のログインで有効になるようにする。置くファイルが同じなら書き直さず、有効にする設定も
+    /// すでに足してあれば何もしない。GNOME の Wayland のセッションでなければ、`Unsupported` で失敗する。
+    pub fn install() -> std::io::Result<Enabled> {
+        #[cfg(target_os = "linux")]
+        return crate::linux::agent_install::install();
+        #[cfg(not(target_os = "linux"))]
+        Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+    }
+}
+
 /// 使っている手段の名前（ログ用）。手段を持たない環境では `None`。
 pub fn backend() -> Option<&'static str> {
     #[cfg(target_os = "linux")]

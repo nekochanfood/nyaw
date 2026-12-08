@@ -5,7 +5,7 @@
 
 pub use {
     apps, audio, desktop, diagnostics, input, keyboard, media, notifications, os, rendering,
-    update, vr,
+    update, vr, wm,
 };
 
 use std::collections::HashMap;

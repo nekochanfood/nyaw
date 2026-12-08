@@ -1,6 +1,7 @@
 //! Linux のコンポジタごとの手段の選択。sway と Hyprland は IPC（`swaymsg`、`hyprctl`）、KWin はスクリプトの注入と
 //! fake_input、GNOME は Shell の拡張（`agents/gnome`。セッションバスの `io.github.nekochanfood.Nyaw.Agent`）を使う。
 
+pub(crate) mod agent_install;
 mod gnome;
 mod hyprland;
 mod kwin;

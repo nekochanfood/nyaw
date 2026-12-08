@@ -42,8 +42,14 @@ pub(crate) fn page(
         )
         .on_click(change(Setting::AutoLaunch(!on)))
     });
+    // GNOME の Wayland のセッションだけ、拡張の導入の画面への行を出す。
+    let pages = if crate::agent::applicable(cx) {
+        s.page_rows(theme, [Page::Update, Page::Agent, Page::About], cx)
+    } else {
+        s.page_rows(theme, [Page::Update, Page::About], cx)
+    };
     vec![
         components::list(theme, std::iter::once(language).chain(auto_launch)),
-        s.page_rows(theme, [Page::Update, Page::About], cx),
+        pages,
     ]
 }

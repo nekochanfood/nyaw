@@ -321,8 +321,10 @@ struct Bridge;
 
 static BRIDGE: Bridge = Bridge;
 
-/// 内部の都合を info・warn で記録する外部クレート（D-Bus の zbus など）。error 未満は debug として扱う。
-const CHATTY: &[&str] = &["zbus"];
+/// 内部の都合を info・warn で記録する外部クレート（D-Bus の zbus、クリップボードの arboard など）。error 未満は
+/// debug として扱う。arboard は、Wayland の data-control が無いコンポジタ（GNOME など）で、`Clipboard::new` のたびに
+/// X11 へ切り替えた旨を warn で記録する。選択の読み取りが押すたびに呼ぶため、そのままでは同じ警告が並ぶ。
+const CHATTY: &[&str] = &["zbus", "arboard"];
 
 fn bridged_level(target: &str, level: log::Level) -> Level {
     let level = from_log_level(level);
@@ -478,6 +480,11 @@ mod tests {
         assert_eq!(bridged_level("zbus::conn", L::Trace), Level::Trace);
         assert_eq!(bridged_level("zbus::conn", L::Error), Level::Error);
         assert_eq!(bridged_level("zbusy", L::Warn), Level::Warn);
+        assert_eq!(
+            bridged_level("arboard::platform::linux", L::Warn),
+            Level::Debug
+        );
+        assert_eq!(bridged_level("arboard", L::Error), Level::Error);
         assert_eq!(bridged_level("gpui", L::Warn), Level::Warn);
     }
 

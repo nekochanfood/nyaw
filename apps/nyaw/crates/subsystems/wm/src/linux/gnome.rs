@@ -54,6 +54,11 @@ fn has(names: &[&str]) -> bool {
     capabilities().is_some_and(|c| names.iter().all(|name| c.iter().any(|c| c == name)))
 }
 
+/// 拡張が動いていて、この版の契約で応答するか。
+pub(super) fn running() -> bool {
+    capabilities().is_some()
+}
+
 /// 拡張がウィンドウの一覧と前面化を持つか（GNOME をコンポジタとして選ぶ条件）。
 pub(super) fn available() -> bool {
     has(&["windows", "activate"])

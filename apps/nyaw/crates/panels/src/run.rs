@@ -326,6 +326,11 @@ pub fn run_shell(
                             .map(|s| s.status.clone());
                         changed = sync_panel(&mut kernel, panel, cx);
                         redraw |= changed;
+                        let dropped =
+                            std::mem::take(&mut cx.default_global::<PanelControl>().game_drops);
+                        for source in dropped {
+                            self::shell(cx).game_dropped(source, window, cx);
+                        }
                         // LOD・ポインタ状態・ドックヒント・角の線の色はそのパネル固有の状態。変更のたびに他パネルまで再描画させない。
                         let status = kernel.status(panel);
                         others = changed
