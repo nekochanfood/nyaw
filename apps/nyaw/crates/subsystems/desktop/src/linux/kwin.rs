@@ -4,10 +4,7 @@
 
 use std::{
     io::Write as _,
-    sync::{
-        Mutex,
-        atomic::{AtomicU32, Ordering},
-    },
+    sync::atomic::{AtomicU32, Ordering},
     time::Duration,
 };
 
@@ -18,9 +15,9 @@ const WAIT: Duration = Duration::from_secs(5);
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
 /// KWin に登録するスクリプトの名前。プロセスによらず固定にして、解除できなかったものを次の呼び出しが（別のプロセスの
-/// ものも）名前で解除できるようにする。同じ名前は同時に登録できないので、呼び出しは直列にする。
+/// ものも）名前で解除できるようにする。同じ名前は同時に登録できないうえ、解除が動いている相手の登録に当たらない
+/// ように、呼び出しは（プロセスをまたいで）実行時ディレクトリのファイルロックで直列にする。
 const NAME: &str = "nyaw-focus";
-static BUSY: Mutex<()> = Mutex::new(());
 
 /// KWin の Wayland のセッションか。
 pub(super) fn available() -> bool {
@@ -34,12 +31,23 @@ pub(super) fn focus(pid: u32) -> bool {
     if !available() {
         return false;
     }
-    let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     // 実行時ディレクトリ（利用者専用）を優先し、排他作成でシンボリックリンクをたどらないようにする。
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
+    // 閉じるか、プロセスが終わると解ける。ほかの呼び出しが終わるまで待つ。
+    let Ok(lock) = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("nyaw-kwin-focus.lock"))
+    else {
+        return false;
+    };
+    if lock.lock().is_err() {
+        return false;
+    }
     let path = dir.join(format!("nyaw-kwin-focus-{}-{n}.js", std::process::id()));
     let written = std::fs::OpenOptions::new()
         .write(true)
@@ -55,6 +63,7 @@ pub(super) fn focus(pid: u32) -> bool {
     // 読み込めたが応答が届かなかった場合にも、名前で解除する。
     unload(NAME);
     let _ = std::fs::remove_file(&path);
+    drop(lock);
     ok
 }
 
