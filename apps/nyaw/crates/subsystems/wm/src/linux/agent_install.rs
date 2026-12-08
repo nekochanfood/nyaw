@@ -5,7 +5,7 @@
 //! 埋め込むので、nyaw と拡張の版は食い違わない。
 //!
 //! 起動中の GNOME Shell は、後から置いた拡張を見つけない（再ログインで読み込まれる）。置いた後は、
-//! `org.gnome.shell` の `enabled-extensions` に名前を足し、次のログインで有効になるようにする。
+//! `org.gnome.shell` の `enabled-extensions` に名前を足し、`disabled-extensions` から除いて、次のログインで有効になるようにする。
 
 use std::{
     fs, io,
@@ -52,14 +52,19 @@ pub(crate) fn state() -> State {
         return State::NotApplicable;
     }
     let files = extensions_dir().map_or(Files::Missing, |dir| files_in(&dir.join(UUID)));
-    classify(files, gnome::running())
+    classify(
+        files,
+        files != Files::Missing && gnome::running(),
+        &Gsettings,
+    )
 }
 
-fn classify(files: Files, running: bool) -> State {
+fn classify(files: Files, running: bool, settings: &impl Settings) -> State {
     match files {
         Files::Missing => State::NotInstalled,
-        Files::Different => State::Outdated,
+        Files::Different => State::Outdated { running },
         Files::Current if running => State::Running,
+        Files::Current if configured_enabled(settings) => State::NeedsLogin,
         Files::Current => State::Installed,
     }
 }
@@ -153,7 +158,25 @@ impl Settings for Gsettings {
             WAIT,
         )
         .is_some()
+            // dconf の書き込み失敗を、gsettings が警告だけで報告することがある。
+            && self.get(key).as_deref().and_then(parse_list) == parse_list(value)
     }
+}
+
+fn configured_enabled(settings: &impl Settings) -> bool {
+    settings
+        .get("disable-user-extensions")
+        .as_deref()
+        .map(str::trim)
+        == Some("false")
+        && extension_list(settings, "enabled-extensions")
+            .is_some_and(|list| list.iter().any(|name| name == UUID))
+        && extension_list(settings, "disabled-extensions")
+            .is_some_and(|list| list.iter().all(|name| name != UUID))
+}
+
+fn extension_list(settings: &impl Settings, key: &str) -> Option<Vec<String>> {
+    settings.get(key).as_deref().and_then(parse_list)
 }
 
 fn enable(settings: &impl Settings) -> Enabled {
@@ -167,22 +190,24 @@ fn enable(settings: &impl Settings) -> Enabled {
         Some("false") => {}
         _ => return Enabled::Unavailable,
     }
-    let Some(mut list) = settings
-        .get("enabled-extensions")
-        .as_deref()
-        .and_then(parse_list)
-    else {
+    let Some(mut enabled) = extension_list(settings, "enabled-extensions") else {
         return Enabled::Unavailable;
     };
-    if list.iter().any(|name| name == UUID) {
-        return Enabled::Yes;
+    let Some(mut disabled) = extension_list(settings, "disabled-extensions") else {
+        return Enabled::Unavailable;
+    };
+    if enabled.iter().all(|name| name != UUID) {
+        enabled.push(UUID.to_owned());
+        if !settings.set("enabled-extensions", &format_list(&enabled)) {
+            return Enabled::Unavailable;
+        }
     }
-    list.push(UUID.to_owned());
-    if settings.set("enabled-extensions", &format_list(&list)) {
-        Enabled::Yes
-    } else {
-        Enabled::Unavailable
+    let before = disabled.len();
+    disabled.retain(|name| name != UUID);
+    if disabled.len() != before && !settings.set("disabled-extensions", &format_list(&disabled)) {
+        return Enabled::Unavailable;
     }
+    Enabled::Yes
 }
 
 /// GVariant の文字列の配列の文字列表記（`['a', 'b']`、空は `@as []`）を読む。読めなければ `None`
@@ -204,7 +229,17 @@ fn parse_list(text: &str) -> Option<Vec<String>> {
         let mut item = String::new();
         loop {
             match chars.next()? {
-                '\\' => item.push(chars.next()?),
+                '\\' => item.push(match chars.next()? {
+                    'a' => '\x07',
+                    'b' => '\x08',
+                    'f' => '\x0c',
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    'v' => '\x0b',
+                    c @ ('\\' | '\'' | '"') => c,
+                    _ => return None,
+                }),
                 c if c == quote => break,
                 c => item.push(c),
             }
@@ -222,7 +257,25 @@ fn parse_list(text: &str) -> Option<Vec<String>> {
 fn format_list(items: &[String]) -> String {
     let quoted: Vec<String> = items
         .iter()
-        .map(|item| format!("'{}'", item.replace('\\', "\\\\").replace('\'', "\\'")))
+        .map(|item| {
+            let mut quoted = String::from("'");
+            for c in item.chars() {
+                match c {
+                    '\x07' => quoted.push_str(r"\a"),
+                    '\x08' => quoted.push_str(r"\b"),
+                    '\x0c' => quoted.push_str(r"\f"),
+                    '\n' => quoted.push_str(r"\n"),
+                    '\r' => quoted.push_str(r"\r"),
+                    '\t' => quoted.push_str(r"\t"),
+                    '\x0b' => quoted.push_str(r"\v"),
+                    '\\' => quoted.push_str(r"\\"),
+                    '\'' => quoted.push_str(r"\'"),
+                    c => quoted.push(c),
+                }
+            }
+            quoted.push('\'');
+            quoted
+        })
         .collect();
     format!("[{}]", quoted.join(", "))
 }
@@ -310,11 +363,42 @@ mod tests {
 
     #[test]
     fn the_state_follows_the_files_and_whether_the_agent_answers() {
-        assert_eq!(classify(Files::Missing, false), State::NotInstalled);
-        assert_eq!(classify(Files::Missing, true), State::NotInstalled);
-        assert_eq!(classify(Files::Different, true), State::Outdated);
-        assert_eq!(classify(Files::Current, false), State::Installed);
-        assert_eq!(classify(Files::Current, true), State::Running);
+        let settings = Fake::default();
+        assert_eq!(
+            classify(Files::Missing, false, &settings),
+            State::NotInstalled
+        );
+        assert_eq!(
+            classify(Files::Missing, true, &settings),
+            State::NotInstalled
+        );
+        for running in [false, true] {
+            assert_eq!(
+                classify(Files::Different, running, &settings),
+                State::Outdated { running }
+            );
+        }
+        assert_eq!(classify(Files::Current, false, &settings), State::Installed);
+        assert_eq!(classify(Files::Current, true, &settings), State::Running);
+    }
+
+    #[test]
+    fn only_a_configured_extension_waits_for_login() {
+        let listed = format!("['{UUID}']");
+        for (global, enabled, disabled, expected) in [
+            ("false", listed.as_str(), "[]", State::NeedsLogin),
+            ("true", listed.as_str(), "[]", State::Installed),
+            ("false", "[]", "[]", State::Installed),
+            ("false", listed.as_str(), listed.as_str(), State::Installed),
+            ("false", listed.as_str(), "unreadable", State::Installed),
+        ] {
+            let settings = Fake::with(&[
+                ("disable-user-extensions", global),
+                ("enabled-extensions", enabled),
+                ("disabled-extensions", disabled),
+            ]);
+            assert_eq!(classify(Files::Current, false, &settings), expected);
+        }
     }
 
     #[test]
@@ -381,6 +465,7 @@ mod tests {
     fn enabling_adds_the_name_and_keeps_the_others() {
         let fake = Fake::with(&[
             ("disable-user-extensions", "false\n"),
+            ("disabled-extensions", "@as []"),
             ("enabled-extensions", "['other@x']\n"),
         ]);
         assert_eq!(enable(&fake), Enabled::Yes);
@@ -393,6 +478,7 @@ mod tests {
         );
         let empty = Fake::with(&[
             ("disable-user-extensions", "false\n"),
+            ("disabled-extensions", "@as []"),
             ("enabled-extensions", "@as []\n"),
         ]);
         assert_eq!(enable(&empty), Enabled::Yes);
@@ -403,10 +489,51 @@ mod tests {
     fn enabling_twice_writes_nothing_the_second_time() {
         let fake = Fake::with(&[
             ("disable-user-extensions", "false\n"),
+            ("disabled-extensions", "@as []"),
             ("enabled-extensions", &format!("['{UUID}']\n")),
         ]);
         assert_eq!(enable(&fake), Enabled::Yes);
         assert!(fake.writes.borrow().is_empty());
+    }
+
+    #[test]
+    fn enabling_removes_only_the_target_from_the_disabled_list() {
+        let already_enabled = format!("['{UUID}', 'on@other']");
+        let disabled = format!("['before@other', '{UUID}', 'after@other', '{UUID}']");
+        for enabled in ["['on@other']", already_enabled.as_str()] {
+            let mut settings = Fake::with(&[
+                ("disable-user-extensions", "false"),
+                ("enabled-extensions", enabled),
+                ("disabled-extensions", &disabled),
+            ]);
+            assert_eq!(enable(&settings), Enabled::Yes);
+            let mut expected = Vec::new();
+            if enabled != already_enabled {
+                expected.push((
+                    "enabled-extensions".into(),
+                    format!("['on@other', '{UUID}']"),
+                ));
+            }
+            expected.push((
+                "disabled-extensions".into(),
+                "['before@other', 'after@other']".into(),
+            ));
+            assert_eq!(*settings.writes.borrow(), expected);
+            settings.fail_set = true;
+            assert_eq!(enable(&settings), Enabled::Unavailable);
+        }
+    }
+
+    #[test]
+    fn an_unreadable_disabled_list_prevents_even_an_already_enabled_extension_from_succeeding() {
+        for enabled in ["[]", &format!("['{UUID}']")] {
+            let settings = Fake::with(&[
+                ("disable-user-extensions", "false"),
+                ("enabled-extensions", enabled),
+            ]);
+            assert_eq!(enable(&settings), Enabled::Unavailable);
+            assert!(settings.writes.borrow().is_empty());
+        }
     }
 
     #[test]
@@ -426,6 +553,7 @@ mod tests {
         // 読めない形。
         let odd = Fake::with(&[
             ("disable-user-extensions", "false\n"),
+            ("disabled-extensions", "@as []"),
             ("enabled-extensions", "<unexpected>\n"),
         ]);
         assert_eq!(enable(&odd), Enabled::Unavailable);
@@ -433,6 +561,7 @@ mod tests {
         // 書けない。
         let mut failing = Fake::with(&[
             ("disable-user-extensions", "false\n"),
+            ("disabled-extensions", "@as []"),
             ("enabled-extensions", "[]\n"),
         ]);
         failing.fail_set = true;

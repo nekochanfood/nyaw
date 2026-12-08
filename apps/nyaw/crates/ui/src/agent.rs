@@ -2,6 +2,8 @@
 //! 要る旨の案内）が同じ状態を見る。状態の確認と導入は D-Bus とファイルを待つため、別スレッドで行い、結果をここに持つ。
 //! 描画からは、持っている結果を読むだけにする。
 
+use std::time::Duration;
+
 use gpui::{App, Global};
 use wm::agent::Enabled;
 
@@ -36,22 +38,28 @@ pub struct Snapshot {
 pub enum Missing {
     /// 拡張が置かれていない。設定から入れる。
     NotInstalled,
-    /// 置いてあるが動いていない。ログインし直すと動く。
+    /// 拡張を有効にする操作が要る。
+    NeedsEnable,
+    /// 動いていない旧版。更新して、ログインし直す。
+    NeedsUpdate,
+    /// 有効に設定されている。ログインし直す。
     NeedsLogin,
 }
 
 #[derive(Default)]
 struct Agent {
     state: Option<State>,
-    /// 確認を始めたか（描画のたびに始めない）。
+    /// 定期確認を始めたか。
     started: bool,
+    /// 導入前の確認結果を捨てるための番号。
+    install_revision: u64,
     busy: bool,
     result: Option<Outcome>,
 }
 
 impl Global for Agent {}
 
-/// 今の状態。初めて呼ぶと、状態の確認を始める（確認が終わるまで `state` は `None`）。
+/// 今の状態。初めて呼ぶと、バックグラウンドで定期確認を始める。
 pub fn snapshot(cx: &mut App) -> Snapshot {
     let agent = cx.default_global::<Agent>();
     let start = !agent.started;
@@ -62,7 +70,7 @@ pub fn snapshot(cx: &mut App) -> Snapshot {
         result: agent.result.clone(),
     };
     if start {
-        refresh(cx);
+        start_refreshing(cx);
     }
     snapshot
 }
@@ -70,20 +78,45 @@ pub fn snapshot(cx: &mut App) -> Snapshot {
 /// ゲームへ送れない理由が、拡張にあるか。GNOME で、拡張が動いていないときだけ `Some`（古い版が置いてあっても、
 /// 動いていれば送れるので、案内しない）。確認が終わるまでは `None`。
 pub fn missing(cx: &mut App) -> Option<Missing> {
-    match snapshot(cx).state? {
+    hint(snapshot(cx).state)
+}
+
+fn hint(state: Option<State>) -> Option<Missing> {
+    match state? {
         State::NotInstalled => Some(Missing::NotInstalled),
-        State::Installed => Some(Missing::NeedsLogin),
-        State::NotApplicable | State::Outdated | State::Running => None,
+        State::Installed => Some(Missing::NeedsEnable),
+        State::NeedsLogin => Some(Missing::NeedsLogin),
+        State::Outdated { running: false } => Some(Missing::NeedsUpdate),
+        State::NotApplicable | State::Outdated { running: true } | State::Running => None,
     }
 }
 
-/// 状態を確認し直す（別スレッド）。
-pub fn refresh(cx: &mut App) {
-    cx.default_global::<Agent>().started = true;
-    let task = cx.background_executor().spawn(async { wm::agent::state() });
+fn start_refreshing(cx: &mut App) {
+    const INTERVAL: Duration = Duration::from_secs(5);
     cx.spawn(async move |cx| {
-        let state = task.await;
-        cx.update(|cx| cx.default_global::<Agent>().state = Some(state))
+        loop {
+            let revision = cx.update(|cx| {
+                let agent = cx.default_global::<Agent>();
+                (!agent.busy).then_some(agent.install_revision)
+            });
+            if let Some(revision) = revision {
+                let state = cx
+                    .background_executor()
+                    .spawn(async { wm::agent::state() })
+                    .await;
+                cx.update(|cx| {
+                    let agent = cx.default_global::<Agent>();
+                    if agent.install_revision == revision && agent.state != Some(state) {
+                        agent.state = Some(state);
+                        cx.refresh_windows();
+                    }
+                });
+                if state == State::NotApplicable {
+                    break;
+                }
+            }
+            cx.background_executor().timer(INTERVAL).await;
+        }
     })
     .detach();
 }
@@ -95,12 +128,14 @@ pub fn install(cx: &mut App) {
         return;
     }
     agent.busy = true;
+    agent.install_revision += 1;
     agent.result = None;
+    cx.refresh_windows();
     let task = cx
         .background_executor()
-        .spawn(async { wm::agent::install() });
+        .spawn(async { (wm::agent::install(), wm::agent::state()) });
     cx.spawn(async move |cx| {
-        let result = task.await;
+        let (result, state) = task.await;
         cx.update(|cx| {
             let outcome = match result {
                 Ok(Enabled::Yes) => Outcome::Done,
@@ -114,7 +149,8 @@ pub fn install(cx: &mut App) {
             let agent = cx.default_global::<Agent>();
             agent.busy = false;
             agent.result = Some(outcome);
-            refresh(cx);
+            agent.state = Some(state);
+            cx.refresh_windows();
         })
     })
     .detach();
@@ -124,25 +160,23 @@ pub fn install(cx: &mut App) {
 mod tests {
     use super::*;
 
-    #[gpui::test]
-    fn only_a_gnome_without_a_running_extension_needs_a_hint(cx: &mut gpui::TestAppContext) {
+    #[test]
+    fn only_a_gnome_without_a_running_extension_needs_a_hint() {
         let cases = [
             (None, None),
             (Some(State::NotApplicable), None),
             (Some(State::Running), None),
-            (Some(State::Outdated), None),
+            (Some(State::Outdated { running: true }), None),
+            (
+                Some(State::Outdated { running: false }),
+                Some(Missing::NeedsUpdate),
+            ),
             (Some(State::NotInstalled), Some(Missing::NotInstalled)),
-            (Some(State::Installed), Some(Missing::NeedsLogin)),
+            (Some(State::Installed), Some(Missing::NeedsEnable)),
+            (Some(State::NeedsLogin), Some(Missing::NeedsLogin)),
         ];
         for (state, expected) in cases {
-            // 状態を持たせて引く（確認のスレッドは、この場では走らせない）。
-            let got = cx.update(|cx| {
-                let agent = cx.default_global::<Agent>();
-                agent.started = true;
-                agent.state = state;
-                missing(cx)
-            });
-            assert_eq!(got, expected, "{state:?}");
+            assert_eq!(hint(state), expected, "{state:?}");
         }
     }
 }

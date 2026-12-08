@@ -30,8 +30,14 @@ GNOME の Wayland は、ほかのウィンドウを知る手段も、入力を�
 
 拡張のファイル（`agents/gnome/extension.js`、`metadata.json`、`agents/interface.xml`）は nyaw のバイナリに埋め込み、`install()` が利用者の拡張のディレクトリ（`$XDG_DATA_HOME/gnome-shell/extensions/nyaw-agent@nekochanfood.github.io/`）へ置く。root が要らないので、AppImage、tar.gz、deb、rpm、pkg.tar.zst のどれでも同じ手順になる。埋め込むので、nyaw と拡張の版は食い違わず、拡張の zip をリリースに含める必要もない。
 
-- `state()`: `NotInstalled`（ディレクトリが無い）、`Outdated`（置いてあるファイルが、この nyaw のものと違う）、`Installed`（同じファイルがあるが、拡張が動いていない）、`Running`（`Describe` が応える）、`NotApplicable`（GNOME の Wayland ではない）。確認はファイルと D-Bus を待つので、フレームループからは呼ばない。
-- `install()`: 違うファイルだけを一時ファイルを経て置き換え、`gsettings` で `org.gnome.shell` の `enabled-extensions` に名前を足す。利用者が `disable-user-extensions` を有効にしているときは、その設定を変えず `Enabled::UserExtensionsDisabled` を返す。読めない形の設定は書き戻さない。
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5238860f68024bea14d45a5cb5c85a2f745d4e6eee9be0252a967220617e1233 -->
+
+- `state()`: `NotInstalled`（ディレクトリが無い）、`Outdated { running }`（ファイルが異なり、拡張が応答するかも保持する）、`Installed`（同じファイルがあるが応答せず、有効化を確認できない）、`NeedsLogin`（同じファイルがあり、有効に設定されているが応答しない）、`Running`（同じファイルがあり、`Describe` が応える）、`NotApplicable`（GNOME の Wayland ではない）。確認はファイル、D-Bus、GNOME の設定を待つので、フレームループからは呼ばない。
+- `install()`: 違うファイルだけを一時ファイルを経て置き換える。`gsettings` で `org.gnome.shell` の `enabled-extensions` に対象を足し、`disabled-extensions` から対象だけを除く。利用者が `disable-user-extensions` を有効にしているときは、その設定を変えず `Enabled::UserExtensionsDisabled` を返す。設定を読めない場合や、変更が反映されない場合は成功を返さない。
+
+<!-- /coderabbit-ai-generated:v1 -->
 - 起動中の GNOME Shell は、後から置いた拡張を読み込まない（置いて 17 秒待っても見つからず、`EnableExtension` は `false` を返した）。置いた後は、ログインし直すと動く。
 
 UI は `ui::agent` が状態を持ち（別スレッドで確認と導入を行う）、設定の「GNOME 拡張」のページ（`screens/settings`）と、ゲームへ運ぶ指先のカードのラベル（`screens/beam`。拡張が動いていないときだけ、入れ方を案内する）が使う。

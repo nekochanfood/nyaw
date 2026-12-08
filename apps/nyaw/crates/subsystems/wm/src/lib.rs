@@ -279,9 +279,11 @@ pub mod agent {
         /// 拡張が置かれていない。
         NotInstalled,
         /// 置いてある拡張が、この nyaw のものと違う。
-        Outdated,
-        /// この nyaw の拡張が置いてあるが、動いていない。再ログインか、有効にする操作が要る。
+        Outdated { running: bool },
+        /// この nyaw の拡張は動いておらず、有効になっていることも確認できない。
         Installed,
+        /// この nyaw の拡張は有効に設定されているが、まだ応答しない。
+        NeedsLogin,
         /// 拡張が動いている。
         Running,
     }
@@ -305,8 +307,8 @@ pub mod agent {
         State::NotApplicable
     }
 
-    /// 拡張を置き、次のログインで有効になるようにする。置くファイルが同じなら書き直さず、有効にする設定も
-    /// すでに足してあれば何もしない。GNOME の Wayland のセッションでなければ、`Unsupported` で失敗する。
+    /// 拡張を置き、次のログインで有効になるようにする。置くファイルが同じなら書き直さない。
+    /// 対象を有効の一覧に足し、無効の一覧から除く。GNOME の Wayland のセッションでなければ、`Unsupported` で失敗する。
     pub fn install() -> std::io::Result<Enabled> {
         #[cfg(target_os = "linux")]
         return crate::linux::agent_install::install();

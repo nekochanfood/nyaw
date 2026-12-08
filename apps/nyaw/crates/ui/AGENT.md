@@ -25,9 +25,9 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 - `ui::set(setting, cx)` と `preferences::set`: カーネルの設定と nyaw の設定の変更（[`preferences`](../preferences/AGENT.md)）。両方の変更を同じ部品で扱う場合は `ui::prefs::Change` を使う。
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:b5a6bed492985df03d498cf2d7e9051506734e8a1102ad932ad0d85872a4ffb4 -->
+<!-- coderabbit-ai-generated-section:v1:96dd552f092a104719ae4c4eb6523317c6e32707291235a0efc110fb2e4ddf82 -->
 
-- `ui::agent`: GNOME 拡張（`wm::agent`）の導入の状態と導入の操作。確認と導入は別スレッドで行い、結果をここに持つ（描画は持っている結果を読むだけ）。`snapshot(cx)` は状態、導入の実行中か、最後の結果を返し、初めて呼ぶと確認を始める。`missing(cx)` は、GNOME で拡張が動いていないときだけ案内の種類（`NotInstalled`、`NeedsLogin`）を返す。`install(cx)` が導入する。
+- `ui::agent`: GNOME 拡張（`wm::agent`）の導入の状態と導入の操作。`snapshot(cx)` は状態、導入の実行中か、最後の結果を返す。初めて呼ぶと別スレッドで定期確認を始め、状態が変わるとウィンドウを描き直す。`missing(cx)` は、GNOME で拡張が動いていないときにインストール、有効化、更新または再ログインを案内する。`install(cx)` が別スレッドで導入する。
 - `ui::quit_dialog(window, cx, then, open)`: アプリケーション終了確認ダイアログの表示（後述の「終了確認ダイアログ」）。`then` は了承された後に呼ぶ処理で、終了なら `ui::quit_app` を渡す。
 - `ui::apps`: アプリの起動、実行中一覧、終了の操作。既定は desktop を使い、`install` でテスト用の実装に差し替えられる。
 
