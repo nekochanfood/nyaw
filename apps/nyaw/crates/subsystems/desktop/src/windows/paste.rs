@@ -87,7 +87,9 @@ impl Borrowed {
         let Some(borrowed) = pending.as_mut() else {
             return Ok(());
         };
-        let _open = open(None).or_else(|_| open(None))?;
+        // 空にした所有者がなくなると、置き直せない。借りたときと同じ所有者で開く。
+        let owner = owner();
+        let _open = open(owner).or_else(|_| open(owner))?;
         // SAFETY: 確認と復元は同じオープンで行う。
         unsafe {
             let ours = if let Some(sequence) = borrowed.partial {
@@ -133,7 +135,20 @@ pub(super) fn paste(
 ) -> Result<(), Error> {
     let mut pending = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     TARGET.store(pid, Ordering::Release);
-    Borrowed::restore(&mut pending)?;
+    let result = borrow_and_paste(&mut pending, text, send);
+    // 戻し終えたら、借りた文字をこのプロセスに残さない（戻せなかったときは、描画を求められうるので残す）。
+    if pending.is_none() {
+        TEXT.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+    result
+}
+
+fn borrow_and_paste(
+    pending: &mut Option<Borrowed>,
+    text: &str,
+    send: impl FnOnce() -> Result<(), Error>,
+) -> Result<(), Error> {
+    Borrowed::restore(pending)?;
     let excluded = excluded_formats()?;
     let excluded_ids: Vec<u32> = excluded.iter().map(|(format, _)| *format).collect();
     let format = registered(::windows::core::w!("nyaw.ClipboardBorrow"))?;
@@ -202,7 +217,7 @@ pub(super) fn paste(
             }
         })
     }));
-    let restored = Borrowed::restore(&mut pending).or_else(|_| Borrowed::restore(&mut pending));
+    let restored = Borrowed::restore(pending).or_else(|_| Borrowed::restore(pending));
     match (result, restored) {
         (Ok(Ok(())), restored) => restored,
         (Ok(Err(error)), Ok(())) => Err(error),
