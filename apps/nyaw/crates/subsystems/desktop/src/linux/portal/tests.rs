@@ -6,7 +6,7 @@ use std::{
     io::{BufRead, BufReader},
     os::unix::net::UnixStream,
     process::{Child, Command, Stdio},
-    sync::mpsc,
+    sync::{atomic::AtomicUsize, mpsc},
 };
 
 use reis::request::EisRequest;
@@ -71,8 +71,18 @@ struct Setup {
     streams: &'static [(i32, i32)],
     /// 開始の要求の応答（0 は成功、1 は取り消し）。
     response: u32,
+    /// 2 回目以降の開始の要求の応答。`None` なら `response` と同じ。
+    then: Option<u32>,
+    /// 何回目（0 から）の `SelectSources` の応答で、取り込みが閉じられるか。
+    close_on_select: Option<usize>,
+    /// 最初の開始の要求の応答で、取り込みが閉じられる。
+    close_on_start: bool,
     /// libei で接続できる。
     eis: bool,
+    /// 開くときに渡す復元用のトークン。
+    restore_token: Option<&'static str>,
+    /// 開始の応答に復元用のトークンを含める。
+    return_token: bool,
     reject_release: Option<i32>,
 }
 
@@ -82,7 +92,12 @@ const SETUP: Setup = Setup {
     devices: KEYBOARD | POINTER,
     streams: &[(0, 0)],
     response: 0,
+    then: None,
+    close_on_select: None,
+    close_on_start: false,
     eis: true,
+    restore_token: None,
+    return_token: false,
     reject_release: None,
 };
 
@@ -97,6 +112,10 @@ struct Fake {
     setup: Setup,
     calls: Calls,
     eis: mpsc::Sender<Server>,
+    starts: Arc<AtomicUsize>,
+    selects: Arc<AtomicUsize>,
+    /// 取り込みの停止（`Wake` と共有する）。
+    stop: Option<Arc<AtomicBool>>,
 }
 
 fn number(options: &Options, key: &str) -> Option<u32> {
@@ -117,6 +136,30 @@ fn object(kind: &str, header: &Header<'_>, options: &Options, token: &str) -> St
 impl Fake {
     fn record(&self, call: String) {
         self.calls.lock().unwrap().push(call);
+    }
+
+    fn close(&self) {
+        if let Some(stop) = &self.stop {
+            stop.store(true, Ordering::Release);
+        }
+    }
+
+    fn selected(&self) {
+        let n = self.selects.fetch_add(1, Ordering::SeqCst);
+        if self.setup.close_on_select == Some(n) {
+            self.close();
+        }
+    }
+
+    /// 開始の要求の応答（2 回目以降は `then`）と、その結果。
+    fn start(&self) -> (u32, Results) {
+        let setup = &self.setup;
+        let first = self.starts.fetch_add(1, Ordering::SeqCst) == 0;
+        if first && setup.close_on_start {
+            self.close();
+        }
+        let response = if first { None } else { setup.then };
+        (response.unwrap_or(setup.response), self.started())
     }
 
     /// 要求の場所を返し、その場所の `Response` シグナルで結果を伝える。
@@ -168,10 +211,14 @@ impl Fake {
                 (node, properties)
             })
             .collect();
-        Results::from([
+        let mut results = Results::from([
             ("devices", Variant::new(self.setup.devices)),
             ("streams", Variant::new(streams)),
-        ])
+        ]);
+        if self.setup.return_token {
+            results.insert("restore_token", Variant::new("fake-token-123"));
+        }
+        results
     }
 }
 
@@ -221,6 +268,7 @@ impl FakeScreencast {
         self.0.record(format!(
             "SelectSources types={types:?} cursor={cursor:?} persist={persist:?}"
         ));
+        self.0.selected();
         self.0
             .respond(connection, &header, &options, 0, Results::new())
             .await
@@ -235,7 +283,7 @@ impl FakeScreencast {
         #[zbus(connection)] connection: &Connection,
     ) -> fdo::Result<OwnedObjectPath> {
         self.0.record("ScreenCast.Start".into());
-        let (response, results) = (self.0.setup.response, self.0.started());
+        let (response, results) = self.0.start();
         self.0
             .respond(connection, &header, &options, response, results)
             .await
@@ -275,8 +323,10 @@ impl FakeRemoteDesktop {
         #[zbus(connection)] connection: &Connection,
     ) -> fdo::Result<OwnedObjectPath> {
         let [types, persist] = ["types", "persist_mode"].map(|k| number(&options, k));
-        self.0
-            .record(format!("SelectDevices types={types:?} persist={persist:?}"));
+        let token = options.contains_key("restore_token");
+        self.0.record(format!(
+            "SelectDevices types={types:?} persist={persist:?} token={token}"
+        ));
         self.0
             .respond(connection, &header, &options, 0, Results::new())
             .await
@@ -291,7 +341,7 @@ impl FakeRemoteDesktop {
         #[zbus(connection)] connection: &Connection,
     ) -> fdo::Result<OwnedObjectPath> {
         self.0.record("RemoteDesktop.Start".into());
-        let (response, results) = (self.0.setup.response, self.0.started());
+        let (response, results) = self.0.start();
         self.0
             .respond(connection, &header, &options, response, results)
             .await
@@ -376,6 +426,11 @@ struct Desktop {
 
 impl Desktop {
     fn open(setup: Setup) -> Self {
+        Self::open_for(setup, None)
+    }
+
+    /// `wake` の取り込みのために開く。
+    fn open_for(setup: Setup, wake: Option<&Wake>) -> Self {
         let bus = Bus::start();
         let calls = Calls::default();
         let (started, eis) = mpsc::channel();
@@ -383,6 +438,9 @@ impl Desktop {
             setup,
             calls: calls.clone(),
             eis: started,
+            starts: Arc::default(),
+            selects: Arc::default(),
+            stop: wake.map(|w| w.stop.clone()),
         };
         let (service, opened) = pollster::block_on(async {
             let service = Builder::address(bus.address.as_str())
@@ -397,7 +455,8 @@ impl Desktop {
                 .await
                 .unwrap();
             let screencast = Screencast::with_connection(client).await.unwrap();
-            (service, Portal::open_on(screencast).await)
+            let token = setup.restore_token.map(str::to_owned);
+            (service, Portal::open_on(screencast, token, wake).await)
         });
         Self {
             opened,
@@ -410,6 +469,12 @@ impl Desktop {
 
     fn portal(&self) -> &Portal {
         self.opened.as_ref().unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// 開いたセッションを取り出す。偽のポータルより先に捨てること（捨てるときにセッションを閉じるため）。
+    fn take(&mut self) -> Arc<Portal> {
+        let opened = std::mem::replace(&mut self.opened, Err(Error(String::new())));
+        Arc::new(opened.unwrap_or_else(|e| panic!("{e}")))
     }
 
     /// ここまでに受けた呼び出しを取り出す。
@@ -446,8 +511,8 @@ fn a_remote_desktop_session_sends_input_over_libei() {
         desktop.calls(),
         [
             "RemoteDesktop.CreateSession",
+            "SelectDevices types=Some(3) persist=Some(2) token=false",
             "SelectSources types=Some(1) cursor=Some(4) persist=None",
-            "SelectDevices types=Some(3) persist=Some(2)",
             "RemoteDesktop.Start",
             "ConnectToEIS",
         ]
@@ -652,6 +717,414 @@ fn buttons_use_their_evdev_codes() {
     assert_eq!(evdev_button(Button::Left), 272);
     assert_eq!(evdev_button(Button::Right), 273);
     assert_eq!(evdev_button(Button::Middle), 274);
+}
+
+fn token_file(name: &str) -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("nyaw-portal-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    path
+}
+
+/// 操作を許可されなかった選択のトークンは保存せず、保存済みの選択も消す。
+/// 残すと、次回から確認画面なしで操作できない状態が続くためである。
+#[test]
+fn a_token_is_saved_only_when_the_pointer_is_allowed() {
+    let path = token_file("saved");
+    let desktop = Desktop::open(Setup {
+        return_token: true,
+        ..SETUP
+    });
+    // 開いただけでは保存しない。
+    assert!(!path.exists());
+    desktop.portal().save(&Some(path.clone()));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "fake-token-123");
+
+    let path = token_file("cleared");
+    std::fs::write(&path, "old-token").unwrap();
+    let desktop = Desktop::open(Setup {
+        devices: KEYBOARD,
+        return_token: true,
+        ..SETUP
+    });
+    desktop.portal().save(&Some(path.clone()));
+    assert!(!path.exists(), "a view-only choice must not be restored");
+}
+
+/// 復元した選択でキーボードが許可されていなければ、トークンを使わず開き直す。
+#[test]
+fn a_restored_session_without_all_permissions_asks_again_without_the_token() {
+    let desktop = Desktop::open(Setup {
+        devices: POINTER,
+        restore_token: Some("old-token"),
+        return_token: true,
+        ..SETUP
+    });
+    assert!(!desktop.portal().restored);
+    let calls = desktop.calls();
+    let selects: Vec<&String> = calls
+        .iter()
+        .filter(|c| c.starts_with("SelectDevices"))
+        .collect();
+    assert_eq!(selects.len(), 2, "{calls:?}");
+    assert!(selects[0].contains("token=true"), "{calls:?}");
+    assert!(selects[1].contains("token=false"), "{calls:?}");
+}
+
+/// 出し直した確認画面が閉じられても、復元した選択は使える（キーボードだけを求める呼び出しなど）。
+#[test]
+fn a_restored_session_is_kept_when_asking_again_is_refused() {
+    let desktop = Desktop::open(Setup {
+        devices: POINTER,
+        restore_token: Some("old-token"),
+        then: Some(1),
+        ..SETUP
+    });
+    assert!(desktop.portal().restored);
+    assert!(!desktop.portal().keyboard());
+    let calls = desktop.calls();
+    let selects = calls.iter().filter(|c| c.starts_with("SelectDevices"));
+    assert_eq!(selects.count(), 2, "{calls:?}");
+}
+
+/// 復元を待つ間に閉じられた取り込みは、操作の許可が足りなくても確認画面を出し直さない。
+#[test]
+fn a_capture_closed_while_restoring_does_not_ask_again_for_missing_permissions() {
+    let setup = Setup {
+        devices: POINTER,
+        restore_token: Some("old-token"),
+        ..SETUP
+    };
+    for (close_on_start, asks) in [(true, 1), (false, 2)] {
+        let setup = Setup {
+            close_on_start,
+            ..setup
+        };
+        let desktop = Desktop::open_for(setup, Some(&wake(false)));
+        assert!(desktop.portal().restored == close_on_start);
+        let calls = desktop.calls();
+        let selects = calls.iter().filter(|c| c.starts_with("SelectDevices"));
+        assert_eq!(selects.count(), asks, "{calls:?}");
+    }
+}
+
+/// 最初の開始の要求（確認画面を出す、トークンを使わない差し替えを含む）の直前にも、閉じられていれば開始しない。
+#[test]
+fn a_capture_closed_before_the_first_start_does_not_start() {
+    let desktop = Desktop::open_for(
+        Setup {
+            close_on_select: Some(0),
+            ..SETUP
+        },
+        Some(&wake(false)),
+    );
+    assert!(desktop.opened.is_err());
+    let calls = desktop.calls();
+    assert!(!calls.contains(&"RemoteDesktop.Start".into()), "{calls:?}");
+    assert!(calls.contains(&"Close".into()), "{calls:?}");
+}
+
+fn wake(stop: bool) -> Wake {
+    Wake {
+        tx: mpsc::sync_channel(1).0,
+        pending: Arc::default(),
+        update: Arc::default(),
+        asked: Arc::default(),
+        stop: Arc::new(AtomicBool::new(stop)),
+    }
+}
+
+fn replace<'a>(stale: &'a Arc<Portal>, wanted: &'a dyn Fn(&Portal) -> bool) -> Option<Replace<'a>> {
+    replace_for(1, stale, wanted)
+}
+
+fn replace_for<'a>(
+    monitor: isize,
+    stale: &'a Arc<Portal>,
+    wanted: &'a dyn Fn(&Portal) -> bool,
+) -> Option<Replace<'a>> {
+    Some(Replace {
+        stale,
+        wanted,
+        monitor,
+    })
+}
+
+fn state(portal: &Arc<Portal>, failure: Failure) -> Mutex<State> {
+    Mutex::new((Arc::downgrade(portal), failure))
+}
+
+fn denied() -> Error {
+    Error(crate::failure::DENIED.into())
+}
+
+fn not_reopened(_: Option<String>) -> Result<Portal, Error> {
+    panic!("the portal must not be opened");
+}
+
+fn live(state: &Mutex<State>) -> Option<Arc<Portal>> {
+    state.lock().unwrap().0.upgrade()
+}
+
+/// 差し替えを待っていた要求は、先に失敗した差し替えの結果を返し、確認画面を出し直さない。
+/// 共有中のセッションは残り、失敗の後に始まった要求は開き直せる。
+#[test]
+fn requests_waiting_for_a_failed_replacement_get_its_failure() {
+    let mut old = Desktop::open(SETUP);
+    let mut new = Desktop::open(SETUP);
+    let (old, new) = (old.take(), new.take());
+    let asked = Instant::now();
+    let state = state(&old, Some((Instant::now(), denied(), None)));
+    let any = |_: &Portal| true;
+
+    let waited = open_in(
+        &state,
+        Some(&wake(false)),
+        asked,
+        replace(&old, &any),
+        &None,
+        not_reopened,
+    );
+    assert_eq!(waited.err(), Some(denied()));
+    assert!(Arc::ptr_eq(&live(&state).unwrap(), &old));
+
+    // 失敗した後に始まった要求は、確認画面を出し直す。
+    std::thread::sleep(Duration::from_millis(5));
+    let opened = Arc::into_inner(new).unwrap();
+    let retried = open_in(
+        &state,
+        Some(&wake(false)),
+        Instant::now(),
+        replace(&old, &any),
+        &None,
+        |token| {
+            assert_eq!(
+                token, None,
+                "a replacement does not restore the saved choice"
+            );
+            Ok(opened)
+        },
+    )
+    .unwrap();
+    assert!(Arc::ptr_eq(&live(&state).unwrap(), &retried));
+    assert_eq!(state.lock().unwrap().1, None);
+}
+
+/// 共有しているセッションを求めるだけの要求は、差し替えの失敗に関わらずそれを受け取る。
+#[test]
+fn a_plain_request_gets_the_live_session_despite_a_failed_replacement() {
+    let mut desktop = Desktop::open(SETUP);
+    let portal = desktop.take();
+    let state = state(&portal, Some((Instant::now(), denied(), None)));
+    let got = open_in(&state, None, Instant::now(), None, &None, not_reopened);
+    assert!(Arc::ptr_eq(&got.unwrap(), &portal));
+}
+
+/// 差し替えが求めるモニターを含まなければ、共有中のセッションも保存した選択もそのままにする。
+#[test]
+fn a_replacement_without_the_wanted_monitor_is_not_kept() {
+    let mut old = Desktop::open(SETUP);
+    let old = old.take();
+    let path = token_file("replaced");
+    std::fs::write(&path, "old-token").unwrap();
+    let state = state(&old, None);
+    let two = |p: &Portal| p.streams.len() == 2;
+    let reopen = |streams| {
+        let mut desktop = Desktop::open(Setup {
+            streams,
+            return_token: true,
+            ..SETUP
+        });
+        let opened = std::mem::replace(&mut desktop.opened, Err(denied()));
+        (desktop, opened)
+    };
+
+    let (_one, opened) = reopen(&[(0, 0)]);
+    let rejected = open_in(
+        &state,
+        Some(&wake(false)),
+        Instant::now(),
+        replace(&old, &two),
+        &Some(path.clone()),
+        |_| opened,
+    );
+    assert_eq!(
+        rejected.err().map(|e| e.0),
+        Some(crate::failure::NOT_SHARED.into())
+    );
+    assert!(Arc::ptr_eq(&live(&state).unwrap(), &old));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "old-token");
+    // 同時に待っていた要求は、同じ失敗を受け取る。
+    assert!(state.lock().unwrap().1.is_some());
+
+    std::thread::sleep(Duration::from_millis(5));
+    let (_both, opened) = reopen(&[(0, 0), (100, 0)]);
+    let kept = open_in(
+        &state,
+        Some(&wake(false)),
+        Instant::now(),
+        replace(&old, &two),
+        &Some(path.clone()),
+        |_| opened,
+    )
+    .unwrap();
+    assert!(Arc::ptr_eq(&live(&state).unwrap(), &kept));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "fake-token-123");
+}
+
+/// 別のモニターを含まなかっただけの失敗は、そのモニターを求める要求にだけ返す。
+#[test]
+fn a_missing_monitor_failure_is_returned_only_for_that_monitor() {
+    let mut old = Desktop::open(SETUP);
+    let mut new = Desktop::open(SETUP);
+    let (old, new) = (old.take(), new.take());
+    let miss = Error(crate::failure::NOT_SHARED.into());
+    let state = state(&old, Some((Instant::now(), miss.clone(), Some(1))));
+    let asked = Instant::now() - Duration::from_secs(1);
+    let any = |_: &Portal| true;
+    let wake = wake(false);
+
+    let same = open_in(
+        &state,
+        Some(&wake),
+        asked,
+        replace_for(1, &old, &any),
+        &None,
+        not_reopened,
+    );
+    assert_eq!(same.err(), Some(miss));
+
+    // 別のモニターの要求は、確認画面を出して選び直せる。
+    let opened = Arc::into_inner(new).unwrap();
+    let other = open_in(
+        &state,
+        Some(&wake),
+        asked,
+        replace_for(2, &old, &any),
+        &None,
+        |_| Ok(opened),
+    );
+    assert!(other.is_ok());
+}
+
+/// 待っている間に別の差し替えが共有を置き換えていて、それが求めるモニターを含まなければ、もう一度開き直す。
+#[test]
+fn a_replaced_session_is_reused_only_if_it_has_the_wanted_monitor() {
+    let mut a = Desktop::open(SETUP);
+    let mut b = Desktop::open(SETUP);
+    let mut c = Desktop::open(SETUP);
+    let (a, b) = (a.take(), b.take());
+    let state = state(&b, None);
+    let wake = wake(false);
+    let (has, lacks) = (|_: &Portal| true, |_: &Portal| false);
+
+    let kept = open_in(
+        &state,
+        Some(&wake),
+        Instant::now(),
+        replace(&a, &has),
+        &None,
+        not_reopened,
+    );
+    assert!(Arc::ptr_eq(&kept.unwrap(), &b));
+
+    let opened = Arc::into_inner(c.take()).unwrap();
+    let reopened = open_in(
+        &state,
+        Some(&wake),
+        Instant::now(),
+        replace(&a, &lacks),
+        &None,
+        |_| Ok(opened),
+    );
+    // 開き直したセッションも `lacks` を満たさないため、共有は置き換わらない。
+    assert!(reopened.is_err());
+    assert!(Arc::ptr_eq(&live(&state).unwrap(), &b));
+}
+
+/// 確認画面を出す開始の要求の直前に取り込みが閉じられていれば、開始せずにセッションを閉じる。
+#[test]
+fn a_capture_closed_before_asking_again_does_not_start() {
+    let wake = wake(false);
+    let desktop = Desktop::open_for(
+        Setup {
+            devices: POINTER,
+            restore_token: Some("old-token"),
+            close_on_select: Some(1),
+            ..SETUP
+        },
+        Some(&wake),
+    );
+    assert!(desktop.portal().restored);
+    let calls = desktop.calls();
+    let starts = calls.iter().filter(|c| *c == "RemoteDesktop.Start");
+    assert_eq!(starts.count(), 1, "{calls:?}");
+    assert!(calls.contains(&"Close".into()), "{calls:?}");
+}
+
+/// 閉じられた取り込みは、確認画面を待たず、新たに出しもしない。
+#[test]
+fn a_closed_capture_does_not_ask_again() {
+    let mut desktop = Desktop::open(SETUP);
+    let portal = desktop.take();
+    let any = |_: &Portal| true;
+
+    let state = state(&portal, None);
+    let closed = open_in(
+        &state,
+        Some(&wake(true)),
+        Instant::now(),
+        replace(&portal, &any),
+        &None,
+        not_reopened,
+    );
+    assert!(closed.is_err());
+
+    let empty = Mutex::new((Weak::new(), None));
+    let closed = open_in(
+        &empty,
+        Some(&wake(true)),
+        Instant::now(),
+        None,
+        &None,
+        not_reopened,
+    );
+    assert!(closed.is_err());
+
+    // 開いている間に閉じられたら、結果は共有にも保存した選択にも反映しない。待っていた別の配信が開き直せる。
+    let mut late = Desktop::open(SETUP);
+    let opened = std::mem::replace(&mut late.opened, Err(denied())).unwrap();
+    let path = token_file("closed");
+    std::fs::write(&path, "old-token").unwrap();
+    let closing = wake(false);
+    let state = Mutex::new((Weak::new(), None));
+    let closed = open_in(
+        &state,
+        Some(&closing),
+        Instant::now(),
+        None,
+        &Some(path.clone()),
+        |_| {
+            closing.stop.store(true, Ordering::Release);
+            Ok(opened)
+        },
+    );
+    assert!(closed.is_err());
+    assert!(live(&state).is_none());
+    assert_eq!(state.lock().unwrap().1, None);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "old-token");
+
+    // 他の配信が開いている間に閉じられたときも、その完了を待たない。
+    let busy = empty.lock().unwrap();
+    let closed = open_in(
+        &empty,
+        Some(&wake(true)),
+        Instant::now(),
+        None,
+        &None,
+        not_reopened,
+    );
+    assert!(closed.is_err());
+    drop(busy);
 }
 
 #[test]

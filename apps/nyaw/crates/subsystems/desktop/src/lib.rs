@@ -893,6 +893,8 @@ struct Wake {
     /// 配信の状態の出口（開始前に [`Self::ask`] で許可待ちを知らせる）。
     update: Arc<Mutex<Option<Update>>>,
     asked: Arc<AtomicBool>,
+    /// 取り込みが閉じられた（確認画面の待ちを終えた後に、次の確認画面を出さないため）。
+    stop: Arc<AtomicBool>,
 }
 
 impl Wake {
@@ -901,6 +903,11 @@ impl Wake {
         if !self.pending.swap(true, Ordering::AcqRel) {
             let _ = self.tx.try_send(Input::Frame);
         }
+    }
+
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Acquire)
     }
 
     /// 取り込みを開始する前に、OS の確認画面で許可を待っていることを知らせる（[`Status::Permission`]）。
@@ -1200,6 +1207,7 @@ impl Stream {
             pending: Arc::new(AtomicBool::new(false)),
             update: update.clone(),
             asked: Arc::new(AtomicBool::new(false)),
+            stop: stop.clone(),
         };
         let output = update.clone();
         let stopping = stop.clone();
