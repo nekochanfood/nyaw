@@ -26,6 +26,16 @@ Linux のコンポジタごとに違う、ほかのアプリのウィンドウ�
 
 GNOME の Wayland は、ほかのウィンドウを知る手段も、入力を送る手段も、確認画面なしではクライアントに与えない。そこで、Shell の中で動く拡張（エージェント）が、D-Bus の契約 `agents/interface.xml` を公開する。拡張は Flatpak のサンドボックスからの呼び出しを断る。同じ利用者のプロセスは Mutter の RemoteDesktop を確認なしで使えるので、拡張が新しい権限を与えることはない。画面の取り込みと `Keyboard` は、その Mutter の D-Bus（`src/linux/mutter.rs`）を直接使うので、エージェントは要らない。
 
+### エージェントの導入（`wm::agent`）
+
+拡張のファイル（`agents/gnome/extension.js`、`metadata.json`、`agents/interface.xml`）は nyaw のバイナリに埋め込み、`install()` が利用者の拡張のディレクトリ（`$XDG_DATA_HOME/gnome-shell/extensions/nyaw-agent@nekochanfood.github.io/`）へ置く。root が要らないので、AppImage、tar.gz、deb、rpm、pkg.tar.zst のどれでも同じ手順になる。埋め込むので、nyaw と拡張の版は食い違わず、拡張の zip をリリースに含める必要もない。
+
+- `state()`: `NotInstalled`（ディレクトリが無い）、`Outdated`（置いてあるファイルが、この nyaw のものと違う）、`Installed`（同じファイルがあるが、拡張が動いていない）、`Running`（`Describe` が応える）、`NotApplicable`（GNOME の Wayland ではない）。確認はファイルと D-Bus を待つので、フレームループからは呼ばない。
+- `install()`: 違うファイルだけを一時ファイルを経て置き換え、`gsettings` で `org.gnome.shell` の `enabled-extensions` に名前を足す。利用者が `disable-user-extensions` を有効にしているときは、その設定を変えず `Enabled::UserExtensionsDisabled` を返す。読めない形の設定は書き戻さない。
+- 起動中の GNOME Shell は、後から置いた拡張を読み込まない（置いて 17 秒待っても見つからず、`EnableExtension` は `false` を返した）。置いた後は、ログインし直すと動く。
+
+UI は `ui::agent` が状態を持ち（別スレッドで確認と導入を行う）、設定の「GNOME 拡張」のページ（`screens/settings`）と、ゲームへ運ぶ指先のカードのラベル（`screens/beam`。拡張が動いていないときだけ、入れ方を案内する）が使う。
+
 ## 契約を広げるとき
 
 1. `agents/interface.xml` にメソッドを足し、`Describe` の機能の名前を 1 つ足す。既存のメソッドの型は変えない（変えるなら版を上げる）。

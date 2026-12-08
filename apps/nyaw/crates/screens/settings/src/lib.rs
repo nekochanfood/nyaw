@@ -14,6 +14,7 @@ use ui::PanelSpec;
 use ui::prefs::Change;
 
 mod about;
+mod agent;
 mod appearance;
 mod display;
 mod general;
@@ -106,6 +107,8 @@ pub enum Page {
     Keyboard,
     /// 一般 → アップデート。
     Update,
+    /// 一般 → GNOME 拡張（GNOME の Wayland のセッションだけ）。
+    Agent,
     /// 一般 → 情報。
     About,
     /// 情報 → ライセンス一覧。
@@ -135,6 +138,11 @@ impl Page {
                 "settings-update",
                 &design::icons::ARROW_CIRCLE_UP,
                 "settings.category.update",
+            ),
+            Self::Agent => (
+                "settings-agent",
+                &design::icons::PLUGS,
+                "settings.category.agent",
             ),
             Self::About => (
                 "settings-about",
@@ -315,6 +323,7 @@ impl Settings {
             Page::Pointer => pointer::page(self, theme, window, cx),
             Page::Keyboard => keyboard::page(self, theme, window, cx),
             Page::Update => update::page(self, theme, window, cx),
+            Page::Agent => agent::page(self, theme, window, cx),
             Page::About => about::page(self, theme, cx),
             Page::Licenses => about::licenses(self, theme),
         }

@@ -139,6 +139,8 @@ attach = "近づけて固定"
 
 [forward]
 send = "離して転送"
+needs_agent = "設定で GNOME 拡張を入れてください"
+needs_login = "ログインし直すと拡張が動きます"
 
 [hand]
 left = "左手に持つ"
@@ -481,6 +483,7 @@ dashboard = "ダッシュボード"
 notifications = "通知"
 update = "アップデート"
 about = "バージョン情報"
+agent = "GNOME 拡張"
 
 [update]
 current = "現在のバージョン"
@@ -501,6 +504,23 @@ release_page = "リリースページを開く"
 channel = "アップデートチャンネル"
 stable = "安定版"
 nightly = "ナイトリー（プレリリース版を含む）"
+
+[agent]
+intro = "GNOME は、ほかのアプリのウィンドウを見る手段も、フォーカスを移す手段もアプリに与えません。nyaw の GNOME 拡張を入れると、ウィンドウの一覧と前面化を拡張に頼み、Wayland のゲームへファイルや文字を送れるようになります。画面ミラーリングと VR のキーボードは、拡張が無くても使えます。"
+status = "状態"
+checking = "確認中…"
+not_installed = "未インストール"
+outdated = "古い版が入っています"
+installed = "インストール済み。ログインし直すと動きます"
+running = "動作中"
+install = "インストール"
+update = "更新"
+enable = "有効にする"
+installing = "インストール中…"
+done = "インストールしました。GNOME からログアウトして、もう一度ログインしてください。"
+user_extensions_disabled = "GNOME で拡張機能がすべて無効になっています。「拡張機能」アプリで有効にして、もう一度試してください"
+unavailable = "拡張を有効にできませんでした。「拡張機能」アプリで有効にしてください"
+failed = "拡張のインストールに失敗しました: {error}"
 
 [settings.lod]
 off = "オフ"

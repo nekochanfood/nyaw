@@ -263,7 +263,12 @@ impl Render for DragLayer {
             let theme = Theme::current(cx);
             self.window_copy(&forwarding, self.vis, &theme)
         } else {
-            let label = i18n::t(cx, "forward.send");
+            // GNOME で拡張が動いていなければ、ゲームのウィンドウを特定できず、送れない。離す前に、入れ方を案内する。
+            let label = match ui::agent::missing(cx) {
+                Some(ui::agent::Missing::NotInstalled) => i18n::t(cx, "forward.needs_agent"),
+                Some(ui::agent::Missing::NeedsLogin) => i18n::t(cx, "forward.needs_login"),
+                None => i18n::t(cx, "forward.send"),
+            };
             self.game_card(&forwarding, self.vis, label)
         }
     }
