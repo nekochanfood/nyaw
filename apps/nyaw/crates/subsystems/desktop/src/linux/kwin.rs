@@ -14,11 +14,13 @@ use std::{
 /// `busctl` の応答を待つ上限。
 const WAIT: Duration = Duration::from_secs(5);
 
-/// 一時ファイルとスクリプトの名前に付ける連番。呼び出しごとに別名にする（パスと KWin 側の名前を共有しない）。
+/// 一時ファイルの名前に付ける連番。呼び出しごとに別名にする。
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
-/// 解除を待つスクリプト名。解除できなかったものがあれば、次回に先に解除する（登録名は呼び出しごとに変えるため）。
-static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// KWin に登録するスクリプトの名前。プロセスによらず固定にして、解除できなかったものを次の呼び出しが（別のプロセスの
+/// ものも）名前で解除できるようにする。同じ名前は同時に登録できないので、呼び出しは直列にする。
+const NAME: &str = "nyaw-focus";
+static BUSY: Mutex<()> = Mutex::new(());
 
 /// KWin の Wayland のセッションか。
 pub(super) fn available() -> bool {
@@ -32,6 +34,7 @@ pub(super) fn focus(pid: u32) -> bool {
     if !available() {
         return false;
     }
+    let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     // 実行時ディレクトリ（利用者専用）を優先し、排他作成でシンボリックリンクをたどらないようにする。
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
@@ -46,19 +49,11 @@ pub(super) fn focus(pid: u32) -> bool {
     if written.is_err() {
         return false;
     }
-    // 前回の解除が届かなかったスクリプトがあれば、先に解除する。
-    let mut pending = std::mem::take(&mut *PENDING.lock().unwrap_or_else(|e| e.into_inner()));
-    pending.retain(|name| !unload(name));
-    let name = format!("nyaw-focus-{}-{n}", std::process::id());
-    let ok = run(&path, &name);
+    // 前回（前のプロセスを含む）の解除が届かなかったスクリプトがあれば、先に解除する。
+    unload(NAME);
+    let ok = run(&path, NAME);
     // 読み込めたが応答が届かなかった場合にも、名前で解除する。
-    if !unload(&name) {
-        pending.push(name);
-    }
-    PENDING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .extend(pending);
+    unload(NAME);
     let _ = std::fs::remove_file(&path);
     ok
 }
@@ -127,6 +122,12 @@ mod tests {
         assert!(s.contains("w.normalWindow"));
         // 複数の窓から最大のものを選ぶ（ほかの経路の窓の選び方に合わせる）。
         assert!(s.contains("best"));
+    }
+
+    /// 名前がプロセスごとに変わると、終了したプロセスが残した登録を、次のプロセスが解除できない。
+    #[test]
+    fn the_script_name_does_not_depend_on_the_process() {
+        assert!(!NAME.contains(&std::process::id().to_string()));
     }
 
     #[test]
