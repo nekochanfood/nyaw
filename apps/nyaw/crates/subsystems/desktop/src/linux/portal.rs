@@ -317,6 +317,47 @@ impl Portal {
         Ok(())
     }
 
+    /// コンポジタの配列で `Ctrl+V` を出す `codes` を、押して `hold` の間押したままにして送る。
+    /// 途中で送信が失敗しても、解放を試みてからエラーを返す。
+    fn send_chord(&self, codes: [u16; 2], hold: Duration) -> Result<(), super::paste::SendError> {
+        use super::paste::SendError;
+        let chord = |down: bool| codes.map(|code| os::keyboard::KeyEvent { code, down });
+        let [ctrl, v] = chord(true);
+        let ctrl = self.keys(&[ctrl]);
+        let pressed = ctrl.is_ok().then(|| self.keys(&[v]));
+        if matches!(pressed, Some(Ok(()))) {
+            std::thread::sleep(hold);
+        }
+        let mut released = Ok(());
+        for key in chord(false) {
+            let result = self.keys(&[key]);
+            if let Err(error) = &result {
+                logger::warn!(
+                    "cannot release a paste shortcut key",
+                    code = key.code,
+                    error = error
+                );
+            }
+            released = released.and(result);
+        }
+        ctrl?;
+        pressed
+            .unwrap_or(Ok(()))
+            .and(released)
+            .map_err(SendError::possibly_sent)
+    }
+
+    /// `codes` の `Ctrl+V` をフォーカスのある所へ送る。
+    pub(super) fn ctrl_v_with(&self, codes: [u16; 2], hold: Duration) -> super::paste::SendResult {
+        if !self.keyboard() {
+            return Err(
+                std::io::Error::other("the desktop portal did not allow the keyboard").into(),
+            );
+        }
+        self.send_chord(codes, hold)?;
+        Ok(true)
+    }
+
     fn keyboard_session(
         &self,
     ) -> std::io::Result<(&RemoteDesktop, &Session<RemoteDesktop>, Option<&Eis>)> {
@@ -333,6 +374,24 @@ impl Portal {
             )),
         }
     }
+}
+
+/// portal のキーボードの許可を先に確認し、セッションと `Ctrl+V` のキーコードを返す
+/// （セッションが無ければ開く。確認画面が出ることがある）。
+/// クリップボードを借りる前に呼び、許可されなければ借りずに失敗させる。
+/// キーコードもここで引く。フォーカスを確認してから引くと、その間にフォーカスが移る可能性があるため。
+/// 返したセッションとコードは、貼り付けの間保持して使う。
+pub(super) fn prepare_keys() -> std::io::Result<(Arc<Portal>, [u16; 2])> {
+    let portal = shared(None).map_err(std::io::Error::other)?;
+    if !portal.keyboard() {
+        return Err(std::io::Error::other(
+            "the desktop portal did not allow the keyboard",
+        ));
+    }
+    let Some(codes) = super::keyboard::compositor_ctrl_v_codes() else {
+        return Err(std::io::Error::other("the keyboard has no Ctrl+V"));
+    };
+    Ok((portal, codes))
 }
 
 /// 許可された操作の libei の接続。接続できなければ `None`（Notify* で送る）。

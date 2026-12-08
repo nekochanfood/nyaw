@@ -3,6 +3,9 @@
 //! ウィンドウを閉じると配信が終わること。ホストの表示サーバーは要らない。
 #![cfg(target_os = "linux")]
 
+#[path = "embedded_compositor/drag.rs"]
+mod drag;
+
 use std::{
     io::Write,
     os::{fd::AsFd, unix::net::UnixStream},
@@ -1204,6 +1207,7 @@ fn an_app_window_is_streamed_and_operated() {
     });
 
     nested_popups_are_streamed_and_operated(&display);
+    drag::between_windows(&display);
 }
 
 /// サブメニューの重なりと、子面だけの描画を、実際の Wayland 接続で確認する。

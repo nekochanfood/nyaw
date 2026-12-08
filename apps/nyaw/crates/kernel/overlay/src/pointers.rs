@@ -45,8 +45,16 @@ impl Overlay {
             };
             let ray = self.hands.get(&hand).and_then(|h| h.ray);
             let drag = self.hands.get(&hand).and_then(|h| h.drag);
+            let carry = self.hands.get(&hand).and_then(|h| h.carry.zip(h.drag_pose));
             let drawn = ray.map(|r| (r, r.aim, r.len));
+            // 行き先の面に張り付いている間は、カーソルの位置が分かるようカーソルを残す。
+            let stuck = carry.is_some_and(|(c, _)| {
+                drawn.is_some_and(|(r, _, _)| stuck_on(&self.panels, &c, &r))
+            });
             let placed = match (part, drawn) {
+                // 運んでいるものを表示している間は隠す（張り付き中はカーソルだけ出す）。
+                (Pointer::Cursor, _) if carry.is_some() && !stuck => None,
+                (Pointer::Tooltip, _) if carry.is_some() => None,
                 (Pointer::Laser, Some((r, aim, len))) => {
                     // 横から見て面が消えないよう、レーザー軸回りで面を頭方向へ回転させる。
                     let h = aim.inverse().transform_point(self.hmd.position);
@@ -87,6 +95,41 @@ impl Overlay {
                         (r, pose, width * scale)
                     })
                 }
+                // 運んでいるものの表示は、別の配信パネルの上ではその面に張り付き、それ以外では
+                // コントローラに従う（[`Overlay::update_hand`]）。
+                (Pointer::Drag, drawn_now) if carry.is_some() => {
+                    carry.map(|(carry, (hand, pose))| {
+                        // 行き先のパネル（その手前のポップアップを含む）を指していれば、その面に張り付く。
+                        if let Some((r, aim, len)) = drawn_now
+                            && stuck_on(&self.panels, &carry, &r)
+                        {
+                            let hit = aim.position + aim.forward() * len;
+                            let width = if carry.relative {
+                                carry.width * hit.distance(self.hmd.position)
+                            } else {
+                                carry.width
+                            };
+                            return (
+                                r,
+                                on_panel(&self.panels[r.hit.unwrap().0].pose, &aim, len, DRAG_LIFT),
+                                width,
+                            );
+                        }
+                        // 頭からの距離に比例させて、見かけの大きさを保つ。
+                        let width = if carry.relative {
+                            carry.width * pose.position.distance(self.hmd.position)
+                        } else {
+                            carry.width
+                        };
+                        let ray = Ray {
+                            hand,
+                            aim: hand,
+                            len: 0.0,
+                            hit: None,
+                        };
+                        (ray, pose, width)
+                    })
+                }
                 (Pointer::Drag, Some((r, aim, len))) => r.hit.zip(drag).map(|((target, _), w)| {
                     (
                         r,
@@ -123,11 +166,19 @@ impl Overlay {
     /// OS カーソルを持つパネルを指す手に、ホットスポットがヒット点に一致するよう OS カーソル画像を配置する。
     fn place_os_cursors(&mut self, vr: &mut dyn VrBackend, skeletal: &[Hand]) {
         for (&hand, h) in &self.hands {
-            let target = h.ray.and_then(|r| {
-                let t = r.hit?.0;
-                let (owner, cursor) = self.panels[t].os_cursor.clone()?;
-                (owner == hand).then_some((r, t, cursor))
-            });
+            // 張り付き中もカーソルを出す（浮いている間は隠す）。
+            let target = h
+                .ray
+                .filter(|r| {
+                    h.carry
+                        .zip(h.drag_pose)
+                        .is_none_or(|(c, _)| stuck_on(&self.panels, &c, r))
+                })
+                .and_then(|r| {
+                    let t = r.hit?.0;
+                    let (owner, cursor) = self.panels[t].os_cursor.clone()?;
+                    (owner == hand).then_some((r, t, cursor))
+                });
             let Some((r, target, cursor)) = target else {
                 if let Some((surface, _)) = self.os_cursors.get_mut(&hand) {
                     surface.show(vr, false, None, 0.0);
@@ -169,6 +220,14 @@ impl Overlay {
             surface.place(vr, pose, follow.as_ref());
         }
     }
+}
+
+/// 運んでいる表示が行き先パネルの面に張り付いているか（その手前のポップアップを含む）。
+fn stuck_on(panels: &[Panel], carry: &Carry, ray: &Ray) -> bool {
+    carry.over.is_some_and(|dest| {
+        ray.hit
+            .is_some_and(|(t, _)| t == dest || panels[t].parent.is_some_and(|q| q.panel == dest))
+    })
 }
 
 /// 両手ツールチップの前後関係を確定するため、右手側を描画順・浮かせ距離とも一段手前にする。

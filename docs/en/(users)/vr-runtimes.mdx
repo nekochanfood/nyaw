@@ -34,4 +34,5 @@ To start nyaw together with SteamVR, turn on [autostart](/en/docs/updates#autost
 - SteamVR connects through OpenVR even with `--openxr`.
 - WiVRn lists only `.desktop` files whose `Categories` include `X-WiVRn-VR`, and the installer registers nyaw that way.
 - Autostart registration is not available, because OpenXR has no standard API for it.
+- A selection dragged out of a mirrored view is sent to a game only when exactly one game can be identified. If the main application cannot be identified or more than one candidate remains, nothing is sent. With OpenVR, the running game can always be identified.
 - With Monado-based runtimes (WiVRn and Monado on Linux), battery levels are shown and game input is blocked while the dashboard is open, through the runtime's management library (libmonado). Only devices that report a battery level are shown. Blocking input requires libmonado API 1.6 or later.

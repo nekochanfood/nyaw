@@ -73,6 +73,7 @@ struct Setup {
     response: u32,
     /// libei で接続できる。
     eis: bool,
+    reject_release: Option<i32>,
 }
 
 const SETUP: Setup = Setup {
@@ -82,6 +83,7 @@ const SETUP: Setup = Setup {
     streams: &[(0, 0)],
     response: 0,
     eis: true,
+    reject_release: None,
 };
 
 type Calls = Arc<Mutex<Vec<String>>>;
@@ -344,8 +346,12 @@ impl FakeRemoteDesktop {
         _options: Options,
         code: i32,
         state: u32,
-    ) {
+    ) -> fdo::Result<()> {
         self.0.record(format!("Keycode {code} {state}"));
+        if state == 0 && self.0.setup.reject_release == Some(code) {
+            return Err(fdo::Error::Failed("release rejected".into()));
+        }
+        Ok(())
     }
 
     fn notify_keyboard_keysym(
@@ -663,4 +669,100 @@ fn the_portal_axes_are_positive_down_and_right() {
         axis_steps(0, 0),
         [(Axis::Vertical, 0), (Axis::Horizontal, 0)]
     ));
+}
+
+/// `Ctrl+V` のコードを引くための配列 (左 Ctrl と v)。
+const KEYMAP: &str = r#"xkb_keymap {
+    xkb_keycodes "t" { minimum = 8; maximum = 255; <LCTL> = 37; <AB04> = 55; };
+    xkb_types "t" { type "ONE_LEVEL" { modifiers = none; level_name[Level1] = "Any"; }; };
+    xkb_compatibility "t" { };
+    xkb_symbols "t" { key <LCTL> { [ Control_L ] }; key <AB04> { [ v ] }; };
+};"#;
+
+fn ctrl_v_codes() -> [u16; 2] {
+    let layout = os::keyboard::xkb::Layout::parse(KEYMAP).unwrap();
+    super::super::keyboard::ctrl_v_codes(&layout).unwrap()
+}
+
+/// evdev の 左 Ctrl (29) と V (47) を、配列から引いたコードで送る。
+#[test]
+fn ctrl_v_sends_the_chord_through_the_portal() {
+    let desktop = Desktop::open(Setup {
+        eis: false,
+        ..SETUP
+    });
+    let portal = desktop.portal();
+    desktop.calls();
+    let codes = ctrl_v_codes();
+    assert_eq!(codes, [29, 47]);
+    portal.send_chord(codes, Duration::ZERO).unwrap();
+    assert_eq!(
+        desktop.calls(),
+        [
+            "Keycode 29 1",
+            "Keycode 47 1",
+            "Keycode 29 0",
+            "Keycode 47 0"
+        ]
+    );
+}
+
+#[test]
+fn ctrl_v_releases_the_second_key_when_the_first_release_fails() {
+    let desktop = Desktop::open(Setup {
+        eis: false,
+        reject_release: Some(29),
+        ..SETUP
+    });
+    let portal = desktop.portal();
+    desktop.calls();
+    let error = portal.send_chord([29, 47], Duration::ZERO).unwrap_err();
+    assert!(error.to_string().contains("release rejected"));
+    assert_eq!(
+        desktop.calls(),
+        [
+            "Keycode 29 1",
+            "Keycode 47 1",
+            "Keycode 29 0",
+            "Keycode 47 0"
+        ]
+    );
+}
+
+#[test]
+fn ctrl_v_sends_the_chord_over_libei() {
+    let desktop = Desktop::open(SETUP);
+    let mut server = desktop.eis();
+    desktop.calls();
+    desktop
+        .portal()
+        .send_chord(ctrl_v_codes(), Duration::ZERO)
+        .unwrap();
+    for (code, down) in [(29, true), (47, true), (29, false), (47, false)] {
+        assert!(matches!(
+            server.input(),
+            (_, EisRequest::KeyboardKey(k))
+                if k.key == code
+                    && (k.state == reis::ei::keyboard::KeyState::Press) == down
+        ));
+    }
+    assert_eq!(desktop.calls(), [""; 0]);
+}
+
+/// キーボードが許可されていなければ、何も送らずに失敗する。
+#[test]
+fn ctrl_v_is_not_sent_when_the_keyboard_is_not_allowed() {
+    let desktop = Desktop::open(Setup {
+        devices: POINTER,
+        eis: false,
+        ..SETUP
+    });
+    desktop.calls();
+    assert!(
+        desktop
+            .portal()
+            .ctrl_v_with([29, 47], Duration::ZERO)
+            .is_err()
+    );
+    assert!(desktop.calls().is_empty());
 }

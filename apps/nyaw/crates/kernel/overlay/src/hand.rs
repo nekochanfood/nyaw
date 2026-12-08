@@ -44,6 +44,18 @@ impl Overlay {
                 q.slerp(c.aim.orientation, 1.0 - s)
             }),
         );
+        // 運んでいるものの表示は、掴んだパネルと同じく、コントローラの少し前に置いて頭を向け、なめらかに追う。
+        st.drag_pose = st.carry.map(|carry| {
+            let at = aim.transform_point(Vec3::NEG_Z * carry.distance);
+            let target = Pose::new(
+                at,
+                facing(at, frame.hmd.position, frame.hmd.panel_up()).unwrap_or(aim.orientation),
+            );
+            let pose = st
+                .drag_pose
+                .map_or(target, |(_, now)| approach(now, target, self.dt));
+            (c.aim, pose)
+        });
         let grab_started = c.grab && !st.grab_held;
         let press = c.select && !st.pressed;
         st.pressed = c.select;
@@ -308,8 +320,36 @@ impl Overlay {
                 }
             }
         }
+        // キャプチャするパネルを押したまま、別のキャプチャするパネルを指しているか。取得元の面より手前か、取得元の面を
+        // 外れていれば、レーザーとカーソルはそちらに出す（入力は押したパネルへ送り続ける）。
+        let over = captured
+            .filter(|&(from, ..)| self.panels[from].capture)
+            .and_then(|(from, pos, t)| {
+                let (w, h) = self.panels[from].resolution;
+                let inside =
+                    pos.cmpge(Vec2::ZERO).all() && pos.cmple(Vec2::new(w as f32, h as f32)).all();
+                self.present
+                    .iter()
+                    .filter(|&&id| id != from)
+                    .filter_map(|&id| {
+                        let p = &self.panels[id];
+                        (p.capture
+                            && !p.closed
+                            && !p.hidden
+                            && !self.panels[root(&self.panels, id)]
+                                .attached
+                                .as_ref()
+                                .is_some_and(|(d, _)| *d == own))
+                        .then(|| hit_test(p, &aim))
+                        .flatten()
+                        .map(|(pos, t)| (id, pos, t))
+                    })
+                    .min_by(|a, b| a.2.total_cmp(&b.2))
+                    .filter(|over| !inside || over.2 < t)
+            });
+        st.over = over.map(|(id, pos, _)| (id, pos));
         // 何も指していなければレーザーは出さない。
-        st.ray = hit.map(|(id, _, t)| Ray {
+        st.ray = over.or(hit).map(|(id, _, t)| Ray {
             hand: c.aim,
             aim,
             len: t,

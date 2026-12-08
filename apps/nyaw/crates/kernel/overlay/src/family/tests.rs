@@ -884,6 +884,30 @@ fn grabbing_an_over_child_grabs_the_parent() {
     assert!(local(&ov).abs_diff_eq(before, 1e-4));
 }
 
+/// キャプチャするパネルを押したまま別のキャプチャするパネルを指すと、入力は押したパネルへ送り、指しているパネルを
+/// `drag_over` で知らせる。
+#[test]
+fn a_captured_drag_reports_the_other_captured_panel_it_points_at() {
+    let (mut vr, mut ov) = with_child(false);
+    ov.set_panel_capture(0, true);
+    ov.set_panel_capture(1, true);
+    ov.set_content_resolution(1, (25, 50));
+    lay_over(&mut vr, &mut ov, 1, [0.5, 0.25, 0.25, 0.5]);
+    controller(&mut vr, at(-0.25, 0.0, 0.0), &[("trigger/value", 1.0)]);
+    ov.tick(&mut vr);
+    assert_eq!(ov.drag_over(Hand::Right), None);
+    controller(&mut vr, at(0.125, 0.0, 0.0), &[("trigger/value", 1.0)]);
+    let events = ov.tick(&mut vr);
+    assert!(events.iter().all(|e| e.panel == 0));
+    assert_eq!(ov.drag_over(Hand::Right).map(|o| o.0), Some(1));
+    // 離した tick も指している先を知らせる。
+    controller(&mut vr, at(0.125, 0.0, 0.0), &[]);
+    ov.tick(&mut vr);
+    assert_eq!(ov.drag_over(Hand::Right).map(|o| o.0), Some(1));
+    ov.tick(&mut vr);
+    assert_eq!(ov.drag_over(Hand::Right), None);
+}
+
 /// 範囲と縦横比が違っても引き伸ばさず収める。影の余白がある子は、余白を除いた面を範囲に合わせる。
 #[test]
 fn over_child_fits_its_face_into_the_area_without_stretching() {

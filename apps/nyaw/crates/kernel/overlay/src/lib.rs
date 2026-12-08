@@ -289,6 +289,19 @@ pub const POINTER_RELEASE_DEG_MAX: f32 = 45.0;
 /// トリガー操作時の手ブレでクリックの逸脱やスワイプ誤認を防止する。
 // ponytail: 固定値。感度が合わなければここを調整する。
 const CLICK_SLOP: f32 = 0.035;
+/// 運んでいるものの表示（[`Overlay::set_carry`]）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Carry {
+    /// 表示の幅（m）。`relative` なら、頭から 1m 先での幅。
+    pub width: f32,
+    /// コントローラの前に置く距離（m）。
+    pub distance: f32,
+    /// 頭からの距離に比例して大きさを変え、見かけの大きさを保つ（ナビゲーションバーと同じ）。偽なら `width` のまま。
+    pub relative: bool,
+    /// 指している別の配信パネル。あるときはその面に張り付け、無ければ（ゲームへ送るとき）指先に浮かせる。
+    pub over: Option<PanelId>,
+}
+
 /// 今 tick のレーザー情報。
 #[derive(Debug, Clone, Copy)]
 struct Ray {
@@ -407,6 +420,11 @@ struct HandState {
     before: (Vec2, Option<Pose>),
     /// ドラッグ表示の幅（m）。ドラッグ中のみ有効。
     drag: Option<f32>,
+    /// 運んでいるものの表示（[`Overlay::set_carry`]）。行き先の配信パネルの上ではその面に張り付き、
+    /// それ以外はコントローラに従う。張り付き中はカーソルを残し、それ以外はカーソルとツールチップを隠す。
+    carry: Option<Carry>,
+    /// 運んでいるものの表示の位置。コントローラの姿勢と、表示の姿勢（[`Overlay::update_hand`] が毎 tick なめらかに進める）。
+    drag_pose: Option<(Pose, Pose)>,
     /// グラブ中のトリガーリサイズ時における前 tick の手の位置。
     scaling: Option<Vec3>,
     /// 前 tick に描画したレーザーの向き。非表示時は `None`（次回表示時は補間せず即座に合わせる）。
@@ -415,6 +433,8 @@ struct HandState {
     ray: Option<Ray>,
     /// プレス中のキャプチャを解除した状態（リリースまで）。
     free: bool,
+    /// キャプチャしたパネルを押したまま指している、別のキャプチャするパネル（[`Overlay::drag_over`]）。
+    over: Option<(PanelId, Vec2)>,
     /// プレス位置（ピクセル）とトラッキング空間での点。[`CLICK_SLOP`] を超過するかリリースするまで保持。
     press: Option<(Vec2, Vec3)>,
     /// ツールチップの配置方向（毎 tick 更新）。

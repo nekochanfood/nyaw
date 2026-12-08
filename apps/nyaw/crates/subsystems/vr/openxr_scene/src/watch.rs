@@ -55,16 +55,19 @@ pub(crate) fn spawn(
                     block.wait(REFRESH);
                     continue;
                 }
+                let checks = block.take_forwarding_checks();
                 let processes = clients(&library, me);
                 let primary = probe.as_mut().map(|p| p.primary()).unwrap_or_default();
+                let snapshot = Shared { processes, primary: primary.clone() };
+                let pids = (!checks.is_empty()).then(|| snapshot.identified_pids()).flatten();
                 if let Ok(mut now) = shared.lock() {
-                    if now.processes != processes || now.primary != primary {
-                        logger::info!("OpenXR clients changed", processes = ?processes, primary = ?primary);
+                    if now.processes != snapshot.processes || now.primary != snapshot.primary {
+                        logger::info!("OpenXR clients changed", processes = ?snapshot.processes, primary = ?snapshot.primary);
                     }
-                    *now = Shared {
-                        processes,
-                        primary: primary.clone(),
-                    };
+                    *now = snapshot;
+                }
+                for check in checks {
+                    let _ = check.send(pids.clone());
                 }
                 let changed = primary != last_primary;
                 last_primary = primary;

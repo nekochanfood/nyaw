@@ -6,12 +6,19 @@ pub(super) mod apps;
 mod eis;
 pub(super) mod embedded;
 mod focus;
+mod hyprland;
 mod keyboard;
+mod kwin;
+mod paste;
 mod pipewire;
 mod portal;
+mod sway;
+pub(super) mod text;
 mod wayland;
 mod wlr;
+mod wlr_drag;
 mod x11;
+mod xdnd;
 
 use std::{
     os::fd::{AsFd, OwnedFd},
@@ -36,6 +43,64 @@ pub(super) const CAPABILITIES: Capabilities = Capabilities {
     resize: true,
     successor: false,
 };
+
+/// 外部コマンドを `wait` まで実行する。応答しない道具で、呼び出し側のスレッドが滞留しないようにする。
+/// 成功したときだけ標準出力を返す。
+pub(super) fn run_timed(
+    program: &str,
+    args: &[&str],
+    wait: std::time::Duration,
+) -> Option<Vec<u8>> {
+    run_timed_with(program, args, &[], wait)
+}
+
+/// 環境変数 `env` を付けて外部コマンドを `wait` まで実行する（[`run_timed`] と同じ）。
+pub(super) fn run_timed_with(
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    wait: std::time::Duration,
+) -> Option<Vec<u8>> {
+    use std::{
+        io::Read as _,
+        process::{Command, Stdio},
+        thread,
+        time::{Duration, Instant},
+    };
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    let mut child = command.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
+    });
+    let deadline = Instant::now() + wait;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let out = reader.join().unwrap_or_default();
+                return status.success().then_some(out);
+            }
+            // 間隔は応答の速さに直結する（10ms では短い応答でも 10ms 近く待つため 1ms にする）。
+            Ok(None) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(1));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
 
 /// 取り込みに使う表示サーバーの仕組み。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +179,51 @@ pub(super) fn open(
         Backend::Wlr => Box::new(wlr::Capture::new(source, wake, import)?),
         Backend::Portal => Box::new(portal::Capture::new(source, wake, import)?),
     })
+}
+
+/// nyaw の中のウィンドウからドラッグした `data` を、ホストの画面 `onto` の位置（0〜1）へ落とす。
+fn drop_on_screen(onto: &Source, x: f32, y: f32, types: &[&str], data: &[u8]) -> Result<(), Error> {
+    match backend()? {
+        Backend::X11 => {
+            let Some((conn, root, at)) = x11::point_on(onto, x, y)? else {
+                return Ok(());
+            };
+            let target = xdnd::window_at(&conn, root, at)?
+                .ok_or_else(|| Error("nothing there accepts drops".into()))?;
+            xdnd::drop_data(&conn, root, target, Some(at), types, data)
+        }
+        Backend::Wlr => {
+            let mut roam = wlr_drag::Roam::new()?;
+            match roam.point_on(onto.target as u32, x, y) {
+                // 画面へのドロップは、利用者が指した場所が宛先なので、宛先の再確認はしない。
+                Some(at) => roam.drop_data(at, types, data, &|| true),
+                None => Ok(()),
+            }
+        }
+        Backend::Portal => Err(Error(
+            "dropping onto a portal screen is not supported".into(),
+        )),
+    }
+}
+
+/// nyaw の中のウィンドウからドラッグしたファイルを、プロセス `pid` のウィンドウへ落とす。X11（Xwayland を含む）の
+/// ウィンドウには XDND で、Wayland のウィンドウには sway の上でホストのドラッグとして渡す。
+fn drop_on_window(pid: u32, uris: &[String]) -> Result<(), Error> {
+    let x11 = text::drop_uris(pid, uris);
+    if x11.is_ok() {
+        return x11;
+    }
+    // Wayland の送信元には受信先が通知されない。Hyprland の座標だけで配送しない。
+    match sway::drop_point(pid) {
+        // 照会と解放の間に別のウィンドウが中心を覆っていないか、離す直前にも確かめる。
+        Some(at) => wlr_drag::Roam::new()?.drop_data(
+            at,
+            &[xdnd::URI_LIST],
+            &text::uri_list(uris),
+            &move || sway::drop_point(pid) == Some(at),
+        ),
+        None => x11,
+    }
 }
 
 /// 画面を表示名で区別する。製品名（取れなければコネクタ名）を使い、同じ名前が複数あればコネクタ名を添える。
@@ -392,6 +502,29 @@ mod tests {
             self.0.push(format!("wheel {vertical} {horizontal}"));
             Ok(())
         }
+    }
+
+    /// 期限付き実行は環境変数を渡し、期限を過ぎたら処理を戻す（応答しない道具で滞留しない）。
+    #[test]
+    fn timed_commands_pass_the_environment_and_stop_at_the_deadline() {
+        use std::time::{Duration, Instant};
+        let out = run_timed_with(
+            "sh",
+            &["-c", "printf %s \"$NYAW_TEST_ENV\""],
+            &[("NYAW_TEST_ENV", "value")],
+            Duration::from_secs(2),
+        );
+        assert_eq!(out.as_deref(), Some(b"value".as_slice()));
+        let since = Instant::now();
+        assert_eq!(
+            run_timed_with("sleep", &["2"], &[], Duration::from_millis(100)),
+            None
+        );
+        assert!(
+            since.elapsed() < Duration::from_secs(1),
+            "期限を過ぎても戻らない: {:?}",
+            since.elapsed()
+        );
     }
 
     fn touch(id: u32, phase: TouchPhase, x: f32) -> Touch {

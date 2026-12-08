@@ -41,7 +41,11 @@ fn jittered_pitch() -> f32 {
         .build_hasher()
         .finish();
     let unit = (bits >> 40) as f32 / (1u64 << 24) as f32;
-    1. + PITCH_JITTER * (2. * unit - 1.)
+    // 端点では 1.1 のように範囲の外へ丸められるため、1ulp 内側で止める。
+    (1. + PITCH_JITTER * (2. * unit - 1.)).clamp(
+        (1. - PITCH_JITTER).next_up(),
+        (1. + PITCH_JITTER).next_down(),
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -971,6 +975,9 @@ mod tests {
         cx.run_until_parked();
         let a = cx.debug_bounds("key-AC01").unwrap();
         let s = cx.debug_bounds("key-AC02").unwrap();
+        // 開いた直後のポインタ（左上）が指すボタンの要求を捨て、最短間隔を過ぎさせる。残すと、実行の速さで数が変わる。
+        cx.update(|window, cx| design::cue::take(window, cx));
+        design::drive::advance(Duration::from_millis(100));
         let mut hovers = |at| {
             cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
             design::drive::advance(Duration::from_millis(100));

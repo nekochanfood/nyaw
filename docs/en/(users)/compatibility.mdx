@@ -36,6 +36,7 @@ Numbers marked with ※ refer to the [notes](#notes) on this page.
 | Operating system notifications as toasts                           | Yes         | Yes    | Yes        |
 | Screen and window mirroring                                        | Yes         | Yes    | Yes        |
 | Input to mirrored screens and windows                              | Yes         | Yes    | Yes        |
+| Forwarding a dragged selection from a mirrored view                | Yes         | Yes    | Partial ※13 |
 | Listing and launching apps                                         | Yes         | Yes    | Yes        |
 | Media information and playback control                             | Yes         | Yes    | Yes        |
 | Spatial audio (Steam Audio HRTF)                                   | Yes         | Yes    | Yes        |
@@ -73,6 +74,7 @@ See note ※1 for how Linux support was verified.
 | Operating system notifications as toasts                           | Partial ※9  | Partial | Partial    |
 | Screen and window mirroring                                        | Partial ※7  | Partial | Partial    |
 | Input to mirrored screens and windows                              | Partial ※7  | Partial | Partial    |
+| Forwarding a dragged selection from a mirrored view                | Partial ※13 | Partial | Partial ※13 |
 | Listing and launching apps                                         | Partial ※10 | Partial | Partial    |
 | Media information and playback control                             | Yes ※8      | Yes     | Partial    |
 | Spatial audio (Steam Audio HRTF)                                   | Yes         | Yes     | Partial    |
@@ -101,6 +103,7 @@ See note ※1 for how Linux support was verified.
 - **※9** Notifications on Linux: Notifications are read through D-Bus. See [notifications](#linux-notifications) for the differences between environments.
 - **※10** Launching apps on Linux: Apps appear in a Wayland compositor that runs inside nyaw, not on the desktop. See [launching apps](#linux-apps).
 - **※12** Blocking game input with OpenXR on Linux: Works only with Monado-based runtimes (WiVRn and Monado on Linux) that provide libmonado API 1.6 or later. Setting and clearing the block are verified, but whether a game actually stops receiving input is not verified.
+- **※13** Forwarding a dragged selection: Sending to a game requires that the running game can be identified. OpenVR always can; with OpenXR it works only when a single candidate remains. On Linux, limits depend on GNOME, sway, Hyprland and X11 (Wayland-native games: text on sway and Hyprland, files and images only on sway; Qt apps and Chromium images, Xwayland apps). See [dragging a selection out of a mirrored view](/en/docs/usage#drag).
 
 ## Mirroring and input on Linux [#linux-mirroring]
 
