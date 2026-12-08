@@ -26,7 +26,9 @@ use std::{
 
 use ::windows::{
     Win32::{
-        Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM},
+        Foundation::{
+            GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, SetLastError, WIN32_ERROR, WPARAM,
+        },
         System::LibraryLoader::GetModuleHandleW,
         System::{
             Com::CoCreateGuid,
@@ -502,6 +504,9 @@ impl Drop for NotPlaced {
 unsafe fn place_one(format: u32, mut memory: NotPlaced) -> Result<(), Error> {
     // メモリが無いときは遅延描画で置く（所有者が `WM_RENDERFORMAT` で渡す）。
     let handle = memory.0.map(|memory| HANDLE(memory.0));
+    // 遅延描画は成功しても NULL を返すので、失敗と見分けるために、先にエラーコードを 0 にする。
+    // SAFETY: このスレッドのエラーコードを書き換えるだけ。
+    unsafe { SetLastError(WIN32_ERROR(0)) };
     // SAFETY: 開いているクリップボードに置く。成功したらメモリの所有権はシステムに移る。
     match unsafe { SetClipboardData(format, handle) } {
         Ok(_) => {
@@ -509,7 +514,7 @@ unsafe fn place_one(format: u32, mut memory: NotPlaced) -> Result<(), Error> {
             memory.0 = None;
             Ok(())
         }
-        // 遅延描画は成功しても NULL を返すので、エラーコード 0 のときは成功として扱う。
+        // 遅延描画の NULL の戻り値で、エラーコードが 0 のままなら成功。
         Err(error) if handle.is_none() && error.code().is_ok() => Ok(()),
         // 置けなかったメモリは、まだ自分のものである（落とすときに解放される）。
         Err(error) => Err(clipboard_error(error)),
@@ -610,6 +615,9 @@ mod tests {
             .collect()
     }
 
+    /// 実機のテストは、本物のクリップボードを保存して戻すので、同時に走らせない。
+    static REAL: Mutex<()> = Mutex::new(());
+
     struct RestoreTestClipboard(Saved);
 
     impl Drop for RestoreTestClipboard {
@@ -634,6 +642,7 @@ mod tests {
     #[test]
     #[ignore = "manual: changes the real clipboard (restored afterwards)"]
     fn paste_borrows_and_restores_the_clipboard() {
+        let _real = REAL.lock().unwrap_or_else(|e| e.into_inner());
         let excluded = excluded_formats().unwrap();
         let excluded_ids: Vec<u32> = excluded.iter().map(|(f, _)| *f).collect();
         let current = {
@@ -711,6 +720,7 @@ mod tests {
     #[test]
     #[ignore = "manual: changes the real clipboard (restored afterwards)"]
     fn a_late_reader_still_gets_the_borrowed_text() {
+        let _real = REAL.lock().unwrap_or_else(|e| e.into_inner());
         let excluded_ids: Vec<u32> = excluded_formats()
             .unwrap()
             .iter()
