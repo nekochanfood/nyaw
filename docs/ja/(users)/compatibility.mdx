@@ -103,7 +103,7 @@ Linux の検証の状況は、※1を参照してください。
 - **※9** Linux の通知連携: D-Bus を経由して通知を取得します。環境ごとの違いは[通知](#linux-notifications)を参照してください。
 - **※10** Linux のアプリの起動: アプリは、デスクトップではなく nyaw の中で動く Wayland コンポジタに表示されます。詳しくは[アプリの起動](#linux-apps)を参照してください。
 - **※12** Linux の OpenXR のゲームへの入力遮断: Monado 系のランタイム（Linux の WiVRn と Monado）で、libmonado の API 1.6 以上がある場合だけ動作します。遮断の設定と解除は確認していますが、ゲーム側で実際に入力が止まるかは未確認です。
-- **※13** 配信で選択した内容のドラッグによる転送: ゲームへ送るには、実行中のゲームを特定できる必要があります。OpenVR では常に特定できますが、OpenXR では候補が1つに絞れる場合だけ送れます。Linux では、GNOME、sway、Hyprland、X11 ごとに制限があります（Wayland ネイティブのゲームへは sway と Hyprland だけ、Qt のアプリと Chromium の画像、Xwayland のアプリなど）。詳しくは[配信で選択した内容のドラッグ](/ja/docs/usage#drag)を参照してください。
+- **※13** 配信で選択した内容のドラッグによる転送: ゲームへ送るには、実行中のゲームを特定できる必要があります。OpenVR では常に特定できますが、OpenXR では候補が1つに絞れる場合だけ送れます。Linux では、GNOME、sway、Hyprland、X11 ごとに制限があります（Wayland ネイティブのゲームへは、文字は sway と Hyprland、ファイルと画像は sway だけ、Qt のアプリと Chromium の画像、Xwayland のアプリなど）。詳しくは[配信で選択した内容のドラッグ](/ja/docs/usage#drag)を参照してください。
 
 ## Linux の画面ミラーリングと入力 [#linux-mirroring]
 

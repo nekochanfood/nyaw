@@ -103,7 +103,7 @@ See note ※1 for how Linux support was verified.
 - **※9** Notifications on Linux: Notifications are read through D-Bus. See [notifications](#linux-notifications) for the differences between environments.
 - **※10** Launching apps on Linux: Apps appear in a Wayland compositor that runs inside nyaw, not on the desktop. See [launching apps](#linux-apps).
 - **※12** Blocking game input with OpenXR on Linux: Works only with Monado-based runtimes (WiVRn and Monado on Linux) that provide libmonado API 1.6 or later. Setting and clearing the block are verified, but whether a game actually stops receiving input is not verified.
-- **※13** Forwarding a dragged selection: Sending to a game requires that the running game can be identified. OpenVR always can; with OpenXR it works only when a single candidate remains. On Linux, limits depend on GNOME, sway, Hyprland and X11 (Wayland-native games only on sway and Hyprland, Qt apps and Chromium images, Xwayland apps). See [dragging a selection out of a mirrored view](/en/docs/usage#drag).
+- **※13** Forwarding a dragged selection: Sending to a game requires that the running game can be identified. OpenVR always can; with OpenXR it works only when a single candidate remains. On Linux, limits depend on GNOME, sway, Hyprland and X11 (Wayland-native games: text on sway and Hyprland, files and images only on sway; Qt apps and Chromium images, Xwayland apps). See [dragging a selection out of a mirrored view](/en/docs/usage#drag).
 
 ## Mirroring and input on Linux [#linux-mirroring]
 
