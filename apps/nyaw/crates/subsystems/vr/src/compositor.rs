@@ -117,6 +117,7 @@ impl Gpu {
         let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
             compatible_surface: Some(&surface),
         }))
         .map_err(|e| format!("no GPU: {e}"))?;
@@ -149,6 +150,7 @@ impl Gpu {
             present_mode,
             desired_maximum_frame_latency: 1,
             alpha_mode: caps.alpha_modes[0],
+            color_space: wgpu::SurfaceColorSpace::Auto,
             view_formats: vec![],
         };
         surface.configure(&device, &config);
@@ -422,7 +424,7 @@ impl Gpu {
             }
         }
         self.queue.submit([encoder.finish()]);
-        frame.present();
+        self.queue.present(frame);
         Ok(())
     }
 }

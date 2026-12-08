@@ -216,14 +216,7 @@ impl State {
     pub(super) fn remove_from_scene(&mut self, id: u64, destroyed: bool) {
         let old_root = self.root_of(id);
         let focused_root = self.shared.focused.load(Ordering::Acquire);
-        let focused = self.keyboard.current_focus().and_then(|surface| {
-            let root = self
-                .popups
-                .find_popup(&surface)
-                .and_then(|popup| find_popup_root_surface(&popup).ok())
-                .unwrap_or(surface);
-            self.managed_by_surface(&root)
-        });
+        let focused = self.focused_window();
         let Some(w) = self.window(id) else {
             return;
         };
@@ -236,6 +229,9 @@ impl State {
                 wake();
             }
             self.windows.retain(|w| w.id != id);
+            if self.primary_owner == Some(id) {
+                self.primary_owner = None;
+            }
         } else if let Some(surface) = w.window.toplevel() {
             set_role_parent(surface, None);
         }

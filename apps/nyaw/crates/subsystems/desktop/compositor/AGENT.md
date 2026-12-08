@@ -19,6 +19,9 @@ shared(host);                   // コンポジタ（無ければ始める）。
 windows(); generation();        // ウィンドウの一覧と、変わった回数
 Capture::new(host, id, wake);   // 1 つのウィンドウの配信（画像、ポインタ、フォーカス、閉じる、大きさ、メニュー、カーソル）
 focused(); blur(); send_keys(); // キーボードのフォーカスとキーの送信（OS キーボードと連携する）
+primary_selection(id);           // そのウィンドウのアプリが選択している文字（ドラッグの読み取り。応答を待つ）
+drag_icon(); drag_types();       // ドラッグ中のアプリの絵と、渡せる形式の一覧
+read_drag(mime);                 // ドラッグ中のアプリから、その形式の中身を読む（応答を待つ）
 connect_input_method(host);     // IME をつなぐ接続（テスト用）
 running_displays();             // アプリに渡す WAYLAND_DISPLAY と DISPLAY
 close(id);                      // ウィンドウを閉じるようアプリに頼む（配信していないウィンドウ向け）
@@ -78,6 +81,10 @@ Linux で起動するアプリは、nyaw の中で動く Wayland コンポジタ
 - **クリップボード**: ホストの表示サーバーがあれば、テキストをホストのクリップボード（arboard。X11 と data-control のある Wayland）と結ぶ（`src/clipboard.rs`）。アプリがコピーすると、選択が切り替わった後に中身を読んでホストに置き、書き込みに成功した場合に限ってコンポジタの選択をホストの代わりの選択に替える。アプリが貼り付けると、そのときのホストのテキストを別のスレッドで読んで渡す。テキストの無いコピー（画像など）はホストへ渡さず、nyaw の中のアプリの間でだけ貼り付けられる。Wayland では、キーボードのフォーカスのあるアプリだけが選択を読み書きできる（X11 のアプリは xwayland-satellite のウィンドウにフォーカスがあるとき）。
 
 <!-- /coderabbit-ai-generated:v1 -->
+
+- **選択した文字（primary selection）**: アプリが選択した文字を `primary_selection(window)` で読める。選択したクライアントがそのウィンドウのクライアントでなければ返さない。選択した実際のウィンドウを覚えておき、読むときは現在のルートで比べる（親が閉じて子のルートが変わっても、子の選択を読める）。
+- **ドラッグ＆ドロップ**: 押したまま別のウィンドウへポインタを送れば（`Capture::motion` の `window`）、Wayland のドラッグ＆ドロップがウィンドウをまたいで行われる。アプリがドラッグ中に出すアイコンのサーフェスは、配信の映像に入らないので、`drag_icon` で画像を返す。
+
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:ddcefbbebb47362433ec45b8f200a8160820aa4a9b0aae52eeb92d016fd79da7 -->

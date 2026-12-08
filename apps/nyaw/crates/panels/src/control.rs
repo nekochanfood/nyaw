@@ -61,6 +61,8 @@ pub struct PanelControl {
     pub profiling: bool,
     /// 手ごとのタッチ長押し進捗（0〜1、[`PointerBridge::hold_progress`]）。ポインタのリング表示に使用する。
     pub hold: HashMap<Hand, f32>,
+    /// 手ごとの、ゲームへドラッグしている文字（[`Kernel::forwarding`]）。ドラッグの表示のパネルが描画する。
+    pub forwarding: HashMap<Hand, kernel::Forwarding>,
     /// 手ごとのツールチップ文字列（ポイント先の要素が [`requests::tooltip::Tooltips`] に設定した内容）と、
     /// カーソルに対する表示位置（上下）。フレームループが [`sync_tooltips`] で書き込み、ツールチップパネルが描画する。
     pub tooltip: HashMap<Hand, gpui::SharedString>,
@@ -257,6 +259,28 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     ctl.notifications = kernel.notifications();
     ctl.fov = kernel.fov();
     let seen = (ctl.settings, ctl.app_revision);
+    // ドラッグの表示のパネルは、手の文字が変わったら描き直す。
+    let mut carried = false;
+    if let Some((hand, kernel::Pointer::Drag)) = kernel.panel(panel).pointer {
+        let now = kernel.forwarding(hand);
+        // 絵の画素全体を毎回比べない（同じ Arc なら同じ内容として扱う）。
+        carried = match (ctl.forwarding.get(&hand), &now) {
+            (Some(a), Some(b)) => {
+                !(a.target == b.target
+                    && a.text == b.text
+                    && match (&a.image, &b.image) {
+                        (None, None) => true,
+                        (Some(x), Some(y)) => std::sync::Arc::ptr_eq(x, y) || x == y,
+                        _ => false,
+                    })
+            }
+            (a, b) => a.is_some() != b.is_some(),
+        };
+        match now {
+            Some(forwarding) => ctl.forwarding.insert(hand, forwarding),
+            None => ctl.forwarding.remove(&hand),
+        };
+    }
     let shell = shell(cx);
     // レーザーなどの表示専用のパネルは暗くしない。
     let dim = shell.dims(panel, cx) && kernel.panel(panel).pointer.is_none();
@@ -283,7 +307,7 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
         lifted: p.lifted(),
     };
     let status = kernel.status(panel);
-    if ctl.status == status && ctl.seen == seen {
+    if ctl.status == status && ctl.seen == seen && !carried {
         return false;
     }
     let before = std::mem::replace(&mut ctl.status, status);

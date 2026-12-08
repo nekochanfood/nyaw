@@ -11,7 +11,7 @@
 mod watch;
 
 use std::path::Path;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 /// ランタイムが知らせる、主アプリの状態。
@@ -81,6 +81,7 @@ pub(crate) struct BlockState {
     /// 前回の失敗からの次回再試行の時刻。
     retry_at: Option<Instant>,
     stopping: bool,
+    forwarding: Vec<mpsc::Sender<Option<Vec<u32>>>>,
 }
 
 impl BlockState {
@@ -180,6 +181,13 @@ impl BlockControl {
         }
     }
 
+    fn take_forwarding_checks(&self) -> Vec<mpsc::Sender<Option<Vec<u32>>>> {
+        self.state
+            .lock()
+            .map(|mut s| std::mem::take(&mut s.forwarding))
+            .unwrap_or_default()
+    }
+
     fn stopping(&self) -> bool {
         self.state.lock().is_ok_and(|s| s.stopping)
     }
@@ -211,7 +219,10 @@ impl BlockControl {
         let deadline = Instant::now() + timeout;
         loop {
             let now = Instant::now();
-            if state.due(now) || now >= deadline {
+            if state.due(now)
+                || (!state.stopping && !state.forwarding.is_empty())
+                || now >= deadline
+            {
                 return;
             }
             let remaining = deadline - now;
@@ -266,6 +277,29 @@ impl Clients {
         narrow(&shared.processes, &shared.primary)
     }
 
+    /// 主アプリと名前が一致する候補だけを返す。未同定なら `None`。
+    pub fn identified_pids(&self) -> Option<Vec<u32>> {
+        self.shared.lock().ok()?.identified_pids()
+    }
+
+    /// 次の照会で調べた候補を返す。ランタイムの IPC とプロセスの走査は背景で行う。
+    pub fn check_forwarding_apps(&self) -> mpsc::Receiver<Option<Vec<u32>>> {
+        let (send, receive) = mpsc::channel();
+        if self
+            .thread
+            .as_ref()
+            .is_some_and(|thread| !thread.is_finished())
+            && let Ok(mut state) = self.block.state.lock()
+            && !state.stopping
+            && state.forwarding.len() < 8
+        {
+            state.forwarding.push(send);
+            drop(state);
+            self.block.wake.notify_all();
+        }
+        receive
+    }
+
     /// 主アプリへの入力の遮断を設定・解除する。実際にランタイムへ行うのは背景のスレッドなので、ここでは要求を記録するだけ。
     pub fn set_blocked(&self, blocked: bool) {
         self.block.set_desired(blocked);
@@ -278,6 +312,22 @@ impl Drop for Clients {
         self.block.request_stop();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
+        }
+    }
+}
+
+impl Shared {
+    fn identified_pids(&self) -> Option<Vec<u32>> {
+        match &self.primary {
+            Primary::Unknown => None,
+            Primary::Absent => Some(Vec::new()),
+            Primary::Named(name) => Some(
+                self.processes
+                    .iter()
+                    .filter(|(_, comm)| same_app(name, comm))
+                    .map(|(pid, _)| *pid)
+                    .collect(),
+            ),
         }
     }
 }
@@ -344,6 +394,24 @@ mod tests {
             narrow(&procs(), &Primary::Named("Other".into())),
             vec![10, 20]
         );
+    }
+
+    #[test]
+    fn forwarding_candidates_require_a_matching_primary() {
+        let clients = Clients {
+            shared: Arc::new(Mutex::new(Shared {
+                processes: vec![(20, "wayvr".into())],
+                primary: Primary::Unknown,
+            })),
+            block: Arc::new(BlockControl::default()),
+            thread: None,
+        };
+        assert_eq!(clients.pids(), vec![20]);
+        assert_eq!(clients.identified_pids(), None);
+        clients.shared.lock().unwrap().primary = Primary::Named("VRChat".into());
+        assert_eq!(clients.identified_pids(), Some(Vec::new()));
+        clients.shared.lock().unwrap().processes = procs();
+        assert_eq!(clients.identified_pids(), Some(vec![10]));
     }
 
     #[test]
@@ -503,6 +571,12 @@ mod tests {
     #[test]
     fn block_control_waits_for_the_retry_deadline_even_when_stopping() {
         let control = BlockControl::default();
+        let (check, _result) = mpsc::channel();
+        control.state.lock().unwrap().forwarding.push(check);
+        // 通常時はキューにある転送照会で待機を抜ける。
+        let queued = Instant::now();
+        control.wait(Duration::from_secs(5));
+        assert!(queued.elapsed() < Duration::from_secs(2));
         control.set_desired(true);
         assert_eq!(control.tick(false), Some(true));
         control.confirm(true, BlockOutcome::Done);

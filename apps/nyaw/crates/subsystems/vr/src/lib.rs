@@ -536,11 +536,24 @@ pub trait VrBackend {
     /// アクションセットをオーバーレイの全体優先度で更新する。OpenXR は Monado 系のランタイムで libmonado を使う
     /// （`openxr_scene` の背景のスレッドが設定する）。ほかのランタイムと主アプリとしての起動では何もしない。
     fn block_app_input(&mut self, _block: bool) {}
-    /// 実行中のゲーム（主アプリ）の候補のプロセス ID。OpenXR は、ランタイムが主アプリを知らせないので、ランタイムのライブラリを
-    /// 読み込んでいるプロセスから推定する（ほかのオーバーレイも含む。主アプリの名前が分かれば絞る）。呼び出し側が、
-    /// ウィンドウを持つものなどにさらに絞る。知る手段が無ければ空。
+    /// 実行中のシーンのアプリ（ゲーム）のプロセス ID。ゲームが無い場合と、ランタイムが知らせない場合は `None`
+    /// （知らせるのは OpenVR だけ。OpenXR と novr には知る手段が無い）。
+    fn scene_app(&mut self) -> Option<u32> {
+        None
+    }
+    /// 実行中のゲーム（主アプリ）の候補のプロセス ID。ランタイムが 1 つに決めて知らせる場合は [`Self::scene_app`] だけ。
+    /// OpenXR は知らせないので、ランタイムのライブラリを読み込んでいるプロセスから推定する（ほかのオーバーレイも含む。
+    /// 主アプリの名前が分かれば絞る）。呼び出し側が、ウィンドウを持つものなどにさらに絞る。
     fn scene_apps(&mut self) -> Vec<u32> {
-        Vec::new()
+        self.scene_app().into_iter().collect()
+    }
+    /// 転送先の候補。OpenXR では主アプリの名前に一致するものだけ（未同定なら `None`）。
+    fn forwarding_apps(&mut self) -> Option<Vec<u32>> {
+        None
+    }
+    /// 送信直前の候補照会。追加の照会が不要なランタイムは `None` を返す。
+    fn check_forwarding_apps(&mut self) -> Option<std::sync::mpsc::Receiver<Option<Vec<u32>>>> {
+        None
     }
     /// Monado 系の操作（デバイス一覧、リセンター、主アプリの切り替えなど）の入口。
     /// 対応するランタイムだけが返し、ほかは `None`。操作自体は [`MonadoControl`] に分ける。
@@ -665,8 +678,17 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     fn block_app_input(&mut self, block: bool) {
         (**self).block_app_input(block)
     }
+    fn scene_app(&mut self) -> Option<u32> {
+        (**self).scene_app()
+    }
     fn scene_apps(&mut self) -> Vec<u32> {
         (**self).scene_apps()
+    }
+    fn forwarding_apps(&mut self) -> Option<Vec<u32>> {
+        (**self).forwarding_apps()
+    }
+    fn check_forwarding_apps(&mut self) -> Option<std::sync::mpsc::Receiver<Option<Vec<u32>>>> {
+        (**self).check_forwarding_apps()
     }
     fn monado(&mut self) -> Option<&mut dyn MonadoControl> {
         (**self).monado()

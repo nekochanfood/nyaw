@@ -1,5 +1,5 @@
 //! Layer 6 パネル: コントローラのビーム。手ごとに、手元から伸びるレーザー、指示先パネルに貼り付く
-//! カーソル（小円）、ドラッグ中の要素の外観（中身は GPUI が描画する `ui::DragPreview`）、カーソル子要素のツールチップ（[`tooltip`]）、
+//! カーソル（小円）、ドラッグ中の要素の外観（中身は GPUI が描画する `ui::DragPreview`。ゲームへ送る文字は [`forward`]）、カーソル子要素のツールチップ（[`tooltip`]）、
 //! ドッキング可能パネル把持中のスロットゴースト（[`dock`]。角枠は [`bracket`]）、角で大きさを変えられるパネルの角を囲む線（[`corner`]）の計 6 枚。描画のみを担い、配置・長さ・表示制御はオーバーレイ層が毎 tick 決定する。
 
 use gpui::{
@@ -13,9 +13,11 @@ use ui::PanelSpec;
 pub mod bracket;
 pub mod corner;
 pub mod dock;
+mod forward;
 pub mod tooltip;
 pub use corner::CornerHandle;
 pub use dock::DockGhost;
+pub use forward::DragLayer;
 pub use tooltip::Tooltip;
 
 const COLOR: u32 = 0xffffffd0;
@@ -64,9 +66,13 @@ pub fn specs() -> Vec<PanelSpec> {
                 PanelSpec::root(Pose::IDENTITY, move |_, _, _| Cursor { hand })
                     .sized(Vec2::splat(CURSOR_M), CURSOR_PX)
                     .pointer(hand, Pointer::Cursor),
-                PanelSpec::root(Pose::IDENTITY, |_, _, _| DragLayer)
-                    .sized(Vec2::splat(0.4), DRAG_PX)
-                    .pointer(hand, Pointer::Drag),
+                PanelSpec::root(Pose::IDENTITY, move |panel, _, _| {
+                    DragLayer::new(hand, panel)
+                })
+                .sized(Vec2::splat(0.4), DRAG_PX)
+                .pointer(hand, Pointer::Drag)
+                // 運んでいるものは、距離によらず精細に描く（LOD0）。
+                .full_detail(),
                 tooltip::spec(hand),
                 dock::spec(hand),
                 corner::spec(hand),
@@ -207,15 +213,6 @@ fn ring(bounds: Bounds<Pixels>, progress: f32, fill: u32, window: &mut Window) {
     }
     if let Ok(fill_path) = arc(progress) {
         window.paint_path(fill_path, rgba(fill));
-    }
-}
-
-/// 空コンテナ。ドラッグ中は GPUI がドラッグプレビューをマウス位置（= 中心）にオーバーレイ描画する。
-pub struct DragLayer;
-
-impl Render for DragLayer {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full()
     }
 }
 

@@ -45,10 +45,14 @@ impl Pointing {
 
 impl State {
     pub(super) fn pointer(&mut self, id: u64, event: PointerEvent) {
-        let Some(w) = self.windows.iter().find(|w| w.id == id) else {
+        let window = self
+            .windows
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| w.window.clone());
+        if window.is_none() && !matches!(event, PointerEvent::Press(_, false)) {
             return;
-        };
-        let window = w.window.clone();
+        }
         let serial = SERIAL_COUNTER.next_serial();
         let time = self.time();
         let pointer = self.pointer.clone();
@@ -57,6 +61,7 @@ impl State {
                 self.shared.pointed.store(id, Ordering::Release);
                 self.pointing.window = Some(id);
                 let previous = self.pointing.last_motion.insert(id, (x, y));
+                let Some(window) = window else { return };
                 let geometry = window.geometry();
                 let at = Point::<f64, Logical>::from((
                     position(x, geometry.size.w),
@@ -80,7 +85,18 @@ impl State {
             PointerEvent::Press(button, down) => {
                 // シートのポインタは一つなので、別の手が別のウィンドウの上で動かしたあとは、そのウィンドウを指して
                 // いる。押す手のウィンドウへ戻してから押す（戻さないと、他方のウィンドウが押される）。
-                if self.pointing.window != Some(id)
+                if window.is_none() {
+                    // 移動先が閉じていたら、別の面へ落とさずにシートの押下を解放する。
+                    pointer.motion(
+                        self,
+                        None,
+                        &MotionEvent {
+                            location: pointer.current_location(),
+                            serial,
+                            time,
+                        },
+                    );
+                } else if self.pointing.window != Some(id)
                     && let Some((x, y)) = self.pointing.last_motion.get(&id).copied()
                 {
                     self.pointer(id, PointerEvent::Motion(x, y));

@@ -642,6 +642,10 @@ impl VrBackend for OpenVrBackend {
         }
     }
 
+    fn scene_app(&mut self) -> Option<u32> {
+        self.app.as_ref().and_then(App::scene_app)
+    }
+
     fn auto_launch(&self) -> Option<bool> {
         self.app.as_ref().map(App::auto_launch)
     }

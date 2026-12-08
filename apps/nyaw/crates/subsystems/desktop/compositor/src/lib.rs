@@ -22,14 +22,18 @@ mod types;
 mod xwayland;
 
 pub use capture::{
-    Capture, blur, close, focused, generation, running_displays, send_keys, windows,
+    Capture, blur, close, drag_icon, drag_types, focused, generation, primary_selection, read_drag,
+    running_displays, send_keys, windows,
 };
 pub use process::{Process, launched, shutdown, spawn, terminate};
 pub use types::{Button, Cursor, Error, Frame, Host, Image, Popup, SizeLimits, Wake, WindowInfo};
 
 use std::{
     collections::HashMap,
-    os::{fd::OwnedFd, unix::net::UnixStream},
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::net::UnixStream,
+    },
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -44,9 +48,9 @@ use smithay::{
     backend::renderer::utils::{
         RendererSurfaceStateUserData, on_commit_buffer_handler, with_renderer_surface_state,
     },
-    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
-    delegate_viewporter, delegate_virtual_keyboard_manager, delegate_xdg_decoration,
-    delegate_xdg_shell,
+    delegate_compositor, delegate_data_device, delegate_output, delegate_primary_selection,
+    delegate_seat, delegate_shm, delegate_viewporter, delegate_virtual_keyboard_manager,
+    delegate_xdg_decoration, delegate_xdg_shell,
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window,
         WindowSurfaceType, find_popup_root_surface, utils::bbox_from_surface_tree,
@@ -76,7 +80,9 @@ use smithay::{
             Client, DataInit, Dispatch, Display, DisplayHandle, Resource,
             backend::{ClientData, ClientId, DisconnectReason},
             delegate_dispatch, delegate_global_dispatch,
-            protocol::{wl_buffer, wl_seat, wl_shm, wl_surface::WlSurface},
+            protocol::{
+                wl_buffer, wl_data_source::WlDataSource, wl_seat, wl_shm, wl_surface::WlSurface,
+            },
         },
     },
     utils::{IsAlive, Logical, Point, Rectangle, SERIAL_COUNTER, Serial, Transform},
@@ -101,6 +107,10 @@ use smithay::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
                 request_data_device_client_selection, set_data_device_focus,
                 set_data_device_selection,
+            },
+            primary_selection::{
+                PrimarySelectionHandler, PrimarySelectionState, request_primary_client_selection,
+                set_primary_focus,
             },
         },
         shell::xdg::{
@@ -179,6 +189,16 @@ enum Command {
     OfferHost(u64),
     /// IME（input-method と仮想キーボードを使えるクライアント）をつなぐ。
     AddInputMethod(UnixStream),
+    /// `window` のアプリが選択している文字（primary selection）を返す。
+    PrimarySelection {
+        window: u64,
+        reply: mpsc::Sender<Option<String>>,
+    },
+    /// ドラッグ中のアプリから、`mime` の中身を読んで返す。
+    ReadDrag {
+        mime: String,
+        reply: mpsc::Sender<Option<Vec<u8>>>,
+    },
 }
 
 /// ホストとやり取りするクリップボードの形式（テキストだけ）。
@@ -201,6 +221,10 @@ enum PointerEvent {
 struct Shared {
     windows: Mutex<Vec<Listed>>,
     focused: AtomicU64,
+    /// ドラッグ＆ドロップ中のアプリの絵（[`drag_icon`]）。
+    drag_icon: Mutex<Option<Image>>,
+    /// ドラッグ＆ドロップ中のアプリが渡せる形式（[`drag_types`]）。
+    drag_types: Mutex<Vec<String>>,
     pending_blurs: AtomicU64,
     /// ポインタが最後に指したウィンドウ。カーソルはこのウィンドウの配信にだけ渡す。
     pointed: AtomicU64,
@@ -313,6 +337,8 @@ fn start(host: Host) -> Result<Handle, String> {
     let shared = Arc::new(Shared {
         windows: Mutex::new(Vec::new()),
         focused: AtomicU64::new(0),
+        drag_icon: Mutex::default(),
+        drag_types: Mutex::default(),
         pending_blurs: AtomicU64::new(0),
         pointed: AtomicU64::new(0),
         cursor: Mutex::new(None),
@@ -487,6 +513,12 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         _pointer_constraints: PointerConstraintsState::new::<State>(&dh),
         pointing: pointer::Pointing::default(),
         data_device: DataDeviceState::new::<State>(&dh),
+        primary_selection: PrimarySelectionState::new::<State>(&dh),
+        primary_owner: None,
+        drag_surface: None,
+        drag_frame_timer: false,
+        loop_handle: handle,
+        drag_source: None,
         seat_state,
         seat,
         pointer,
@@ -565,6 +597,15 @@ struct State {
     // ponytail: 画像を重ねるときに、viewport による拡大縮小と切り抜きは反映しない（倍率 1 の出力では使われない）。
     _viewporter: ViewporterState,
     data_device: DataDeviceState,
+    primary_selection: PrimarySelectionState,
+    /// 最後に文字を選択（primary selection）したウィンドウの ID。
+    primary_owner: Option<u64>,
+    /// ドラッグ＆ドロップ中のアプリが指定した絵のサーフェス。
+    drag_surface: Option<WlSurface>,
+    drag_frame_timer: bool,
+    loop_handle: smithay::reexports::calloop::LoopHandle<'static, State>,
+    /// ドラッグ＆ドロップ中のアプリのデータの送り元。
+    drag_source: Option<WlDataSource>,
     /// `zwp_relative_pointer_manager_v1` と `zwp_pointer_constraints_v1`（[`lock`]）。
     _relative_pointer: RelativePointerManagerState,
     _pointer_constraints: PointerConstraintsState,
@@ -783,6 +824,8 @@ impl State {
                     self.offer_host();
                 }
             }
+            Command::PrimarySelection { window, reply } => self.read_primary(window, reply),
+            Command::ReadDrag { mime, reply } => self.read_drag(mime, reply),
             Command::AddInputMethod(stream) => {
                 let client = Arc::new(ClientState {
                     ime: true,
@@ -825,11 +868,65 @@ impl State {
             .name("clipboard-copy".into())
             .spawn(move || {
                 let read = read_with_deadline(&mut reader, COPY_TIMEOUT, 16 << 20);
-                if let Some(text) = read
+                if let Some(text) = read.and_then(|b| String::from_utf8(b).ok())
                     && clipboard::write_if_current(&text, &selections, n)
                 {
                     let _ = commands.send(Command::OfferHost(n));
                 }
+            });
+    }
+
+    /// `window` のアプリが最後に選択した文字を読んで返す。ほかのウィンドウの選択や、読めなければ `None`。
+    fn read_primary(&self, window: u64, reply: mpsc::Sender<Option<String>>) {
+        let Ok((mut reader, writer)) = std::io::pipe() else {
+            return;
+        };
+        let mime = if self
+            .primary_owner
+            .is_some_and(|owner| self.root_of(owner) == self.root_of(window))
+        {
+            TEXT_TYPES.into_iter().find(|&mime| {
+                let Ok(fd) = writer.try_clone() else {
+                    return false;
+                };
+                request_primary_client_selection(&self.seat, mime.into(), fd.into()).is_ok()
+            })
+        } else {
+            None
+        };
+        drop(writer);
+        let Some(mime) = mime else {
+            let _ = reply.send(None);
+            return;
+        };
+        let _ = thread::Builder::new()
+            .name("selection-read".into())
+            .spawn(move || {
+                // 受け側（`primary_selection`）の待ち時間に合わせる。
+                let read = read_with_deadline(&mut reader, Duration::from_secs(2), 16 << 20);
+                let _ = reply.send(read.and_then(|bytes| match mime {
+                    "STRING" => Some(bytes.into_iter().map(char::from).collect()),
+                    _ => String::from_utf8(bytes).ok(),
+                }));
+            });
+    }
+
+    fn read_drag(&mut self, mime: String, reply: mpsc::Sender<Option<Vec<u8>>>) {
+        let (Some(source), Ok((mut reader, writer))) = (&self.drag_source, std::io::pipe()) else {
+            return;
+        };
+        // 送り元には複製が届くので、こちらの書き込み側は閉じる（閉じないと、読み終わりが分からない）。
+        source.send(mime, writer.as_fd());
+        drop(writer);
+        let _ = thread::Builder::new()
+            .name("drag-read".into())
+            .spawn(move || {
+                // 受け側（`read_drag`）の待ち時間に合わせる。
+                let _ = reply.send(read_with_deadline(
+                    &mut reader,
+                    Duration::from_secs(5),
+                    256 << 20,
+                ));
             });
     }
 
@@ -866,6 +963,17 @@ impl State {
         if let Some(id) = self.managed_by_surface(&root) {
             self.redrawn(id);
         }
+    }
+
+    /// キーボードのフォーカスを持つウィンドウ。ポップアップなら、そのウィンドウを返す。
+    fn focused_window(&self) -> Option<u64> {
+        let surface = self.keyboard.current_focus()?;
+        let root = self
+            .popups
+            .find_popup(&surface)
+            .and_then(|popup| find_popup_root_surface(&popup).ok())
+            .unwrap_or(surface);
+        self.managed_by_surface(&root)
     }
 
     /// 最上位の面が `root` のウィンドウ。
@@ -1087,6 +1195,51 @@ impl State {
 
     /// 配信に渡すカーソルを、アプリの指定に合わせる。名前で指定したカーソル（cursor-shape）は提供していないので、
     /// 届くのは画像か、隠す指定だけである。
+    fn update_drag_icon(&self) {
+        let image = self
+            .drag_surface
+            .as_ref()
+            .and_then(render::render_cursor)
+            .map(|cursor| cursor.image);
+        *self.shared.drag_icon.lock().unwrap() = image;
+    }
+
+    /// 開始時に静止画の通知を届け、その後は出力の表示周期で通知する。
+    fn start_drag_frames(&mut self) {
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        let Some(mode) = self.output.current_mode() else {
+            return;
+        };
+        let interval = Duration::from_nanos(1_000_000_000_000 / mode.refresh as u64);
+        self.send_drag_frame(interval);
+        if self.drag_surface.is_none() || self.drag_frame_timer {
+            return;
+        }
+        self.drag_frame_timer = self
+            .loop_handle
+            .insert_source(Timer::from_duration(interval), move |_, _, state| {
+                if state.drag_surface.is_none() {
+                    state.drag_frame_timer = false;
+                    return TimeoutAction::Drop;
+                }
+                state.send_drag_frame(interval);
+                TimeoutAction::ToDuration(interval)
+            })
+            .is_ok();
+    }
+
+    fn send_drag_frame(&self, interval: Duration) {
+        if let Some(surface) = &self.drag_surface {
+            smithay::desktop::utils::send_frames_surface_tree(
+                surface,
+                &self.output,
+                self.started.elapsed(),
+                Some(interval),
+                |_, _| Some(self.output.clone()),
+            );
+        }
+    }
+
     fn update_cursor(&self) {
         let cursor = match &self.cursor {
             CursorImageStatus::Surface(surface) => render::render_cursor(surface).map(Arc::new),
@@ -1187,6 +1340,14 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        if self.drag_surface.as_ref() == Some(&root) {
+            self.update_drag_icon();
+            return;
+        }
         if get_role(surface) == Some(smithay::wayland::seat::CURSOR_IMAGE_ROLE) {
             self.update_cursor();
             return;
@@ -1198,10 +1359,6 @@ impl CompositorHandler for State {
             return;
         }
         self.popups.commit(surface);
-        let mut root = surface.clone();
-        while let Some(parent) = get_parent(&root) {
-            root = parent;
-        }
         if let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(&root) {
             if !popup.is_initial_configure_sent() {
                 let _ = popup.send_configure();
@@ -1273,7 +1430,8 @@ impl SeatHandler for State {
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|s| self.display.get_client(s.id()).ok());
-        set_data_device_focus(&self.display, seat, client);
+        set_data_device_focus(&self.display, seat, client.clone());
+        set_primary_focus(&self.display, seat, client);
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
@@ -1346,7 +1504,7 @@ fn read_with_deadline(
     reader: &mut std::io::PipeReader,
     timeout: Duration,
     limit: usize,
-) -> Option<String> {
+) -> Option<Vec<u8>> {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use std::io::Read;
     let deadline = Instant::now() + timeout;
@@ -1365,7 +1523,7 @@ fn read_with_deadline(
         // 読める（か書き込み側が閉じた）ので、読みは待たずに戻る。
         let n = reader.read(&mut chunk).ok()?;
         if n == 0 {
-            return String::from_utf8(bytes).ok();
+            return Some(bytes);
         }
         bytes.extend_from_slice(&chunk[..n]);
         if bytes.len() > limit {
@@ -1379,6 +1537,7 @@ delegate_shm!(State);
 delegate_seat!(State);
 delegate_output!(State);
 delegate_viewporter!(State);
+delegate_primary_selection!(State);
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1417,6 +1576,8 @@ mod tests {
                     view: Arc::default(),
                 }]),
                 focused: AtomicU64::new(0),
+                drag_icon: Mutex::default(),
+                drag_types: Mutex::default(),
                 pending_blurs: AtomicU64::new(0),
                 pointed: AtomicU64::new(0),
                 cursor: Mutex::new(None),
@@ -1449,7 +1610,7 @@ mod tests {
         drop(writer);
         assert_eq!(
             read_with_deadline(&mut reader, Duration::from_secs(5), 1 << 10).as_deref(),
-            Some("こんにちは")
+            Some("こんにちは".as_bytes())
         );
     }
 
