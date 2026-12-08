@@ -39,6 +39,12 @@ impl Dashboard {
                 this.center_waiting = false;
                 this.dock_center(cx);
             }
+            if this.stream_waiting.is_some()
+                && !this.hidden(cx)
+                && let Some(key) = this.stream_waiting.take()
+            {
+                this.switch_to(&key, cx);
+            }
         })
         .detach();
         // 新規リリースの有無は起動時と、常駐して開いたままでも検知できるよう定期的に確認する（あればバーにボタンを表示。
@@ -123,6 +129,7 @@ impl Dashboard {
                 .try_global::<ui::notification::Center>()
                 .map_or(0, |c| c.asked),
             center_waiting: false,
+            stream_waiting: None,
             tutorial: None,
             tour_asked: cx.try_global::<ui::tour::Tour>().map_or(0, |t| t.asked),
             tour_waiting: false,
@@ -331,6 +338,27 @@ impl Dashboard {
                 let spec = mirror_spec(source, None, dashboard, self.panel, true, true);
                 cx.default_global::<PanelControl>().spawns.push(spec);
             }
+        }
+    }
+
+    /// 配信のボタン `key` の配信を表示する（ナビゲーションバーのタイトルの一覧から選んだとき）。バーのボタンと違い、
+    /// ドッキング中の配信を押しても格納しない。ダッシュボードが隠れていれば出し、そのあとでドッキングする。
+    pub(crate) fn switch_to(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(stream) = self.streams.iter().find(|s| s.key.as_ref() == key) else {
+            return;
+        };
+        let docked = stream
+            .panel()
+            .is_some_and(|id| ui::docked_panel(cx) == Some(id));
+        if self.hidden(cx) {
+            // ドッキング中の配信は、ダッシュボードと一緒に出る。
+            if !docked {
+                self.stream_waiting = Some(stream.key.clone());
+            }
+            show(self.panel, cx);
+            ui::notify(self.panel, cx);
+        } else if !docked {
+            self.activate(key, cx);
         }
     }
 

@@ -223,6 +223,9 @@ pub struct Dashboard {
     center_asked: u32,
     /// 通知センターを頼まれたときダッシュボードが隠れていた。出てからはめる（隠れている間ははめられない）。
     center_waiting: bool,
+    /// ナビゲーションバーのタイトルから配信を選んだとき、ダッシュボードが隠れていた。出てから、その配信（バーのボタンの
+    /// キー）に切り替える（隠れている間は、ドッキングできない）。
+    stream_waiting: Option<SharedString>,
     /// 進めているチュートリアル（`tutorial.rs`）。
     tutorial: Option<Tutorial>,
     /// 応えた、案内の頼みの回数（[`ui::tour::Tour::asked`]）と、頼まれたとき隠れていたか（出てから始める）。

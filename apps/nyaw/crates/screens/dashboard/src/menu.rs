@@ -131,7 +131,8 @@ impl Render for StreamMenu {
         let theme = Theme::current(cx);
         let items = self.streams.iter().map(|stream| {
             let (key, panel, dashboard) = (stream.key.clone(), self.panel, self.dashboard.clone());
-            let on = self.current.is_some() && stream.panel() == self.current;
+            let current = self.current;
+            let on = current.is_some() && stream.panel() == current;
             let glyph = match (stream.kind, &stream.icon) {
                 (SourceKind::Window, Some(icon)) => {
                     img(icon.clone()).size(px(font_size::LG)).into_any_element()
@@ -144,11 +145,20 @@ impl Render for StreamMenu {
                     .into_any_element(),
             };
             components::menu_item_with(&theme, key.clone(), glyph, stream.name.clone())
+                // 行が多いときも縮めず、超過分はスクロールで見せる。
+                .flex_shrink_0()
                 .children(on.then(|| design::icon(&icons::CHECK).size(px(font_size::MD))))
                 .on_click(move |_, _, cx| {
                     close(panel, cx);
-                    if !on {
-                        let _ = dashboard.update(cx, |d, cx| d.activate(&key, cx));
+                    // タイトルから開いた一覧は、選んだ配信へ切り替える（ドッキング中の配信も格納しない）。
+                    match current {
+                        Some(_) if on => {}
+                        Some(_) => {
+                            let _ = dashboard.update(cx, |d, cx| d.switch_to(&key, cx));
+                        }
+                        None => {
+                            let _ = dashboard.update(cx, |d, cx| d.activate(&key, cx));
+                        }
                     }
                 })
         });
