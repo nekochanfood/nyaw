@@ -77,8 +77,14 @@ const DIALOG_AFTER: Duration = Duration::from_millis(400);
 /// 確認画面の応答を待っている（同じセッションを待つ他の配信も許可待ちを知らせる）。
 static ASKING: AtomicBool = AtomicBool::new(false);
 
-/// 最後に失敗した要求の時刻とエラー。
-type Failure = Option<(Instant, Error)>;
+/// 最後に失敗した要求の時刻とエラー。モニターを添えたものは、そのモニターを求める要求にだけ返す
+/// （差し替えが別のモニターを含まなかっただけで、他のモニターの要求は選び直せるため）。
+type Failure = Option<(Instant, Error, Option<isize>)>;
+
+/// 取り込みが閉じられたため、確認画面を出さずに終える。
+fn closed() -> Error {
+    Error("the capture was closed".into())
+}
 
 /// 共有中のセッションと、最後に失敗した要求（同時に待っていた他の配信が確認画面を出し直さないため）。
 type State = (Weak<Portal>, Failure);
@@ -98,19 +104,32 @@ pub(super) fn shared(wake: Option<&Wake>) -> Result<Arc<Portal>, Error> {
 }
 
 /// 差し替える共有中のセッションと、差し替えたセッションが満たすべき条件。
-type Replace<'a> = (&'a Arc<Portal>, &'a dyn Fn(&Portal) -> bool);
+struct Replace<'a> {
+    stale: &'a Arc<Portal>,
+    /// 求めるモニターを含むか。
+    wanted: &'a dyn Fn(&Portal) -> bool,
+    /// 求めるモニター。
+    monitor: isize,
+}
 
 /// `stale` を共有から外して開き直す（復元した選択に求めるモニターが無かったとき）。
 /// 他の配信が保持する `stale` 自体は閉じない。
 /// `asked` は配信が共有を求め始めた時刻で、それ以降に差し替えが失敗していれば確認画面を出し直さずにその失敗を返す。
+/// ただし、別のモニターを含まなかっただけの失敗は、`monitor` が同じ要求にだけ返す。
 /// 開き直したセッションが `wanted` を満たさなければ、共有にも保存した選択にも反映せず、`NOT_SHARED` を返す。
+/// 待っている間に別の差し替えが共有を置き換えていても、`wanted` を満たさなければもう一度開き直す。
 pub(super) fn shared_replacing(
     wake: Option<&Wake>,
     asked: Instant,
     stale: &Arc<Portal>,
+    monitor: isize,
     wanted: &dyn Fn(&Portal) -> bool,
 ) -> Result<Arc<Portal>, Error> {
-    let replace = Some((stale, wanted));
+    let replace = Some(Replace {
+        stale,
+        wanted,
+        monitor,
+    });
     open_in(&SHARED, wake, asked, replace, &token_path(), |_| {
         pollster::block_on(Portal::open(None, wake))
     })
@@ -127,7 +146,6 @@ fn open_in(
     open: impl FnOnce(Option<String>) -> Result<Portal, Error>,
 ) -> Result<Arc<Portal>, Error> {
     let stopped = || wake.is_some_and(Wake::stopped);
-    let closed = || Error("the capture was closed".into());
     let mut guard = loop {
         match state.try_lock() {
             Ok(guard) => break guard,
@@ -148,17 +166,18 @@ fn open_in(
     };
     if let Some(portal) = guard.0.upgrade() {
         // 差し替えの指定が無く、既に開かれていればそれを使う。
-        // 差し替えの指定があり、なお共有中のものと一致すれば開き直す。
+        // 差し替えの指定があり、なお共有中のものと一致するか、求めるものを含まなければ開き直す。
         let replacing = replace
             .as_ref()
-            .is_some_and(|(stale, _)| Arc::ptr_eq(stale, &portal));
+            .is_some_and(|r| Arc::ptr_eq(r.stale, &portal) || !(r.wanted)(&portal));
         if !replacing {
             return Ok(portal);
         }
     }
     // 待っている間に終わった要求が失敗していれば、差し替えでも同じ結果を返す。
-    if let Some((at, error)) = &guard.1
+    if let Some((at, error, only)) = &guard.1
         && *at >= asked
+        && only.is_none_or(|m| replace.as_ref().is_some_and(|r| r.monitor == m))
     {
         return Err(error.clone());
     }
@@ -193,8 +212,12 @@ fn open_in(
         return Err(closed());
     }
     // 差し替えが求めるものを満たさなければ、共有中のセッションも保存した選択もそのままにする。
+    let mut unmet = None;
     let opened = opened.and_then(|portal| match &replace {
-        Some((_, wanted)) if !wanted(&portal) => Err(Error(crate::failure::NOT_SHARED.into())),
+        Some(r) if !(r.wanted)(&portal) => {
+            unmet = Some(r.monitor);
+            Err(Error(crate::failure::NOT_SHARED.into()))
+        }
         _ => Ok(portal),
     });
     match opened {
@@ -205,7 +228,7 @@ fn open_in(
             Ok(portal)
         }
         Err(error) => {
-            guard.1 = Some((Instant::now(), error.clone()));
+            guard.1 = Some((Instant::now(), error.clone(), unmet));
             Err(error)
         }
     }
@@ -255,12 +278,12 @@ impl Portal {
         wake: Option<&Wake>,
     ) -> Result<Self, Error> {
         let connection = screencast.connection().clone();
-        let portal = Self::open_once(screencast, token).await?;
+        let portal = Self::open_once(screencast, token, None).await?;
         if portal.restored && portal.lacks_permissions() && !wake.is_some_and(Wake::stopped) {
             logger::info!("the restored screen sharing does not allow all input; asking again");
             let again = async {
                 let screencast = Screencast::with_connection(connection).await?;
-                Self::open_once(screencast, None).await
+                Self::open_once(screencast, None, wake).await
             };
             match again.await {
                 Ok(portal) => return Ok(portal),
@@ -279,7 +302,12 @@ impl Portal {
         store_token(token_file, self.restore_token.as_deref(), self.keep_token);
     }
 
-    async fn open_once(screencast: Screencast, token: Option<String>) -> Result<Self, Error> {
+    /// `closing` の取り込みが、確認画面を出す開始の要求の前に閉じられていれば、開始せずに終える。
+    async fn open_once(
+        screencast: Screencast,
+        token: Option<String>,
+        closing: Option<&Wake>,
+    ) -> Result<Self, Error> {
         let restored = token.is_some();
         let modes = screencast
             .available_cursor_modes()
@@ -309,6 +337,10 @@ impl Portal {
                     .set_restore_token(token.as_deref());
                 portal.select_devices(&session, devices).await?;
                 screencast.select_sources(&session, sources).await?;
+                if closing.is_some_and(Wake::stopped) {
+                    let _ = session.close().await;
+                    return Err(closed());
+                }
                 let selected = portal
                     .start(&session, None, Default::default())
                     .await?
@@ -338,6 +370,10 @@ impl Portal {
                     .set_persist_mode(PersistMode::ExplicitlyRevoked)
                     .set_restore_token(token.as_deref());
                 screencast.select_sources(&session, sources).await?;
+                if closing.is_some_and(Wake::stopped) {
+                    let _ = session.close().await;
+                    return Err(closed());
+                }
                 let started = screencast
                     .start(&session, None, StartCastOptions::default())
                     .await?
@@ -610,7 +646,8 @@ impl Capture {
         if !shows_output(&portal) {
             // 共有中の選択（復元したものを含む）にこのモニターが無い。
             // 確認画面を出し直して選び直してもらう。
-            portal = shared_replacing(Some(&wake), asked, &portal, &shows_output)?;
+            let monitor = output.global as isize;
+            portal = shared_replacing(Some(&wake), asked, &portal, monitor, &shows_output)?;
         }
         let stream = portal
             .stream(output, outputs.len())

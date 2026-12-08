@@ -73,6 +73,8 @@ struct Setup {
     response: u32,
     /// 2 回目以降の開始の要求の応答。`None` なら `response` と同じ。
     then: Option<u32>,
+    /// 2 回目の `SelectSources` の応答で、取り込みが閉じられる。
+    close_on_second_select: bool,
     /// libei で接続できる。
     eis: bool,
     /// 開くときに渡す復元用のトークン。
@@ -89,6 +91,7 @@ const SETUP: Setup = Setup {
     streams: &[(0, 0)],
     response: 0,
     then: None,
+    close_on_second_select: false,
     eis: true,
     restore_token: None,
     return_token: false,
@@ -107,6 +110,9 @@ struct Fake {
     calls: Calls,
     eis: mpsc::Sender<Server>,
     starts: Arc<AtomicUsize>,
+    selects: Arc<AtomicUsize>,
+    /// 取り込みの停止（`Wake` と共有する）。
+    stop: Option<Arc<AtomicBool>>,
 }
 
 fn number(options: &Options, key: &str) -> Option<u32> {
@@ -127,6 +133,16 @@ fn object(kind: &str, header: &Header<'_>, options: &Options, token: &str) -> St
 impl Fake {
     fn record(&self, call: String) {
         self.calls.lock().unwrap().push(call);
+    }
+
+    fn selected(&self) {
+        let second = self.selects.fetch_add(1, Ordering::SeqCst) == 1;
+        if second
+            && self.setup.close_on_second_select
+            && let Some(stop) = &self.stop
+        {
+            stop.store(true, Ordering::Release);
+        }
     }
 
     /// 開始の要求の応答（2 回目以降は `then`）と、その結果。
@@ -243,6 +259,7 @@ impl FakeScreencast {
         self.0.record(format!(
             "SelectSources types={types:?} cursor={cursor:?} persist={persist:?}"
         ));
+        self.0.selected();
         self.0
             .respond(connection, &header, &options, 0, Results::new())
             .await
@@ -413,6 +430,8 @@ impl Desktop {
             calls: calls.clone(),
             eis: started,
             starts: Arc::default(),
+            selects: Arc::default(),
+            stop: wake.map(|w| w.stop.clone()),
         };
         let (service, opened) = pollster::block_on(async {
             let service = Builder::address(bus.address.as_str())
@@ -786,7 +805,19 @@ fn wake(stop: bool) -> Wake {
 }
 
 fn replace<'a>(stale: &'a Arc<Portal>, wanted: &'a dyn Fn(&Portal) -> bool) -> Option<Replace<'a>> {
-    Some((stale, wanted))
+    replace_for(1, stale, wanted)
+}
+
+fn replace_for<'a>(
+    monitor: isize,
+    stale: &'a Arc<Portal>,
+    wanted: &'a dyn Fn(&Portal) -> bool,
+) -> Option<Replace<'a>> {
+    Some(Replace {
+        stale,
+        wanted,
+        monitor,
+    })
 }
 
 fn state(portal: &Arc<Portal>, failure: Failure) -> Mutex<State> {
@@ -813,7 +844,7 @@ fn requests_waiting_for_a_failed_replacement_get_its_failure() {
     let mut new = Desktop::open(SETUP);
     let (old, new) = (old.take(), new.take());
     let asked = Instant::now();
-    let state = state(&old, Some((Instant::now(), denied())));
+    let state = state(&old, Some((Instant::now(), denied(), None)));
     let any = |_: &Portal| true;
 
     let waited = open_in(
@@ -854,7 +885,7 @@ fn requests_waiting_for_a_failed_replacement_get_its_failure() {
 fn a_plain_request_gets_the_live_session_despite_a_failed_replacement() {
     let mut desktop = Desktop::open(SETUP);
     let portal = desktop.take();
-    let state = state(&portal, Some((Instant::now(), denied())));
+    let state = state(&portal, Some((Instant::now(), denied(), None)));
     let got = open_in(&state, None, Instant::now(), None, &None, not_reopened);
     assert!(Arc::ptr_eq(&got.unwrap(), &portal));
 }
@@ -909,6 +940,96 @@ fn a_replacement_without_the_wanted_monitor_is_not_kept() {
     .unwrap();
     assert!(Arc::ptr_eq(&live(&state).unwrap(), &kept));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "fake-token-123");
+}
+
+/// 別のモニターを含まなかっただけの失敗は、そのモニターを求める要求にだけ返す。
+#[test]
+fn a_missing_monitor_failure_is_returned_only_for_that_monitor() {
+    let mut old = Desktop::open(SETUP);
+    let mut new = Desktop::open(SETUP);
+    let (old, new) = (old.take(), new.take());
+    let miss = Error(crate::failure::NOT_SHARED.into());
+    let state = state(&old, Some((Instant::now(), miss.clone(), Some(1))));
+    let asked = Instant::now() - Duration::from_secs(1);
+    let any = |_: &Portal| true;
+    let wake = wake(false);
+
+    let same = open_in(
+        &state,
+        Some(&wake),
+        asked,
+        replace_for(1, &old, &any),
+        &None,
+        not_reopened,
+    );
+    assert_eq!(same.err(), Some(miss));
+
+    // 別のモニターの要求は、確認画面を出して選び直せる。
+    let opened = Arc::into_inner(new).unwrap();
+    let other = open_in(
+        &state,
+        Some(&wake),
+        asked,
+        replace_for(2, &old, &any),
+        &None,
+        |_| Ok(opened),
+    );
+    assert!(other.is_ok());
+}
+
+/// 待っている間に別の差し替えが共有を置き換えていて、それが求めるモニターを含まなければ、もう一度開き直す。
+#[test]
+fn a_replaced_session_is_reused_only_if_it_has_the_wanted_monitor() {
+    let mut a = Desktop::open(SETUP);
+    let mut b = Desktop::open(SETUP);
+    let mut c = Desktop::open(SETUP);
+    let (a, b) = (a.take(), b.take());
+    let state = state(&b, None);
+    let wake = wake(false);
+    let (has, lacks) = (|_: &Portal| true, |_: &Portal| false);
+
+    let kept = open_in(
+        &state,
+        Some(&wake),
+        Instant::now(),
+        replace(&a, &has),
+        &None,
+        not_reopened,
+    );
+    assert!(Arc::ptr_eq(&kept.unwrap(), &b));
+
+    let opened = Arc::into_inner(c.take()).unwrap();
+    let reopened = open_in(
+        &state,
+        Some(&wake),
+        Instant::now(),
+        replace(&a, &lacks),
+        &None,
+        |_| Ok(opened),
+    );
+    // 開き直したセッションも `lacks` を満たさないため、共有は置き換わらない。
+    assert!(reopened.is_err());
+    assert!(Arc::ptr_eq(&live(&state).unwrap(), &b));
+}
+
+/// 確認画面を出す開始の要求の直前に取り込みが閉じられていれば、開始せずにセッションを閉じる。
+#[test]
+fn a_capture_closed_before_asking_again_does_not_start() {
+    let wake = wake(false);
+    let desktop = Desktop::open_for(
+        Setup {
+            devices: POINTER,
+            restore_token: Some("old-token"),
+            close_on_second_select: true,
+            ..SETUP
+        },
+        Some(&wake),
+    );
+    assert!(desktop.portal().restored);
+    let calls = desktop.calls();
+    let starts = calls.iter().filter(|c| *c == "RemoteDesktop.Start");
+    assert_eq!(starts.count(), 1, "{calls:?}");
+    assert!(calls.contains(&"Close".into()), "{calls:?}");
 }
 
 /// 閉じられた取り込みは、確認画面を待たず、新たに出しもしない。
