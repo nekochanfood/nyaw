@@ -934,6 +934,29 @@ fn a_closed_capture_does_not_ask_again() {
     );
     assert!(closed.is_err());
 
+    // 開いている間に閉じられたら、結果は共有にも保存した選択にも反映しない。待っていた別の配信が開き直せる。
+    let mut late = Desktop::open(SETUP);
+    let opened = std::mem::replace(&mut late.opened, Err(denied())).unwrap();
+    let path = token_file("closed");
+    std::fs::write(&path, "old-token").unwrap();
+    let closing = wake(false);
+    let state = Mutex::new((Weak::new(), None));
+    let closed = open_in(
+        &state,
+        Some(&closing),
+        Instant::now(),
+        None,
+        &Some(path.clone()),
+        |_| {
+            closing.stop.store(true, Ordering::Release);
+            Ok(opened)
+        },
+    );
+    assert!(closed.is_err());
+    assert!(live(&state).is_none());
+    assert_eq!(state.lock().unwrap().1, None);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "old-token");
+
     // 他の配信が開いている間に閉じられたときも、その完了を待たない。
     let busy = empty.lock().unwrap();
     let closed = open_in(

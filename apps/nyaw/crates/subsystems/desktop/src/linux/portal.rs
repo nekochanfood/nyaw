@@ -187,6 +187,11 @@ fn open_in(
     let opened = open(token);
     done.store(true, Ordering::Release);
     ASKING.store(false, Ordering::Release);
+    // 待っている間に閉じられていれば、結果を共有にも保存した選択にも反映しない
+    // （別の配信が、確認画面を含めて開き直せるようにする。この失敗は覚えない）。
+    if stopped() {
+        return Err(closed());
+    }
     // 差し替えが求めるものを満たさなければ、共有中のセッションも保存した選択もそのままにする。
     let opened = opened.and_then(|portal| match &replace {
         Some((_, wanted)) if !wanted(&portal) => Err(Error(crate::failure::NOT_SHARED.into())),
