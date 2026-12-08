@@ -90,6 +90,14 @@ pub fn drop_point(pid: u32) -> Option<(i32, i32)> {
     drop_point_in(&windows, pid)
 }
 
+/// `at` にある最も手前のウィンドウ。このプロセス自身の面は数えない。
+pub fn window_at(at: (i32, i32)) -> Option<Window> {
+    let own = std::process::id();
+    windows()?
+        .into_iter()
+        .find(|w| w.pid != own && w.rect.contains(at))
+}
+
 /// プロセス `pid` のウィンドウが、キーボードのフォーカスを持つか。
 pub fn focused(pid: u32) -> bool {
     windows().is_some_and(|windows| windows.iter().any(|w| w.pid == pid && w.focused))
@@ -150,17 +158,6 @@ impl Keyboard {
         {
             let _ = (code, down);
             Ok(())
-        }
-    }
-
-    /// 配列に無い文字を keysym で打つ。送る手段が無ければ `Ok(false)`。
-    pub fn keysym(&mut self, keysym: u32) -> std::io::Result<bool> {
-        #[cfg(target_os = "linux")]
-        return self.0.keysym(keysym);
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = keysym;
-            Ok(false)
         }
     }
 }

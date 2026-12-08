@@ -81,11 +81,6 @@ impl Remote {
     pub(super) fn key(&self, code: u16, down: bool) -> io::Result<()> {
         self.notify("NotifyKeyboardKeycode", &(u32::from(code), down))
     }
-
-    /// keysym を押すか離す（Mutter が配列から探す）。
-    pub(super) fn keysym(&self, keysym: u32, down: bool) -> io::Result<()> {
-        self.notify("NotifyKeyboardKeysym", &(keysym, down))
-    }
 }
 
 impl Drop for Remote {

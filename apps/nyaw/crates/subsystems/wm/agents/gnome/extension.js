@@ -51,6 +51,29 @@ class Agent {
         const seat = global.stage.get_context().get_backend().get_default_seat();
         this._keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         this._pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+        // 呼び出し元ごとの、押したままのキーとボタン（離す関数）。
+        this._held = new Map();
+    }
+
+    // 押したままのキーやボタンを覚え、呼び出し元がバスから消えたら（落ちたときも）離す。離さないと、
+    // 拡張の仮想デバイスは押したままになり、以後のキー入力すべてに修飾キーが付く。
+    _hold(sender, id, down, release) {
+        let held = this._held.get(sender);
+        if (!held && down) {
+            held = {releases: new Map()};
+            this._held.set(sender, held);
+            held.watch = Gio.bus_watch_name_on_connection(Gio.DBus.session, sender,
+                Gio.BusNameWatcherFlags.NONE, null, () => {
+                    Gio.bus_unwatch_name(held.watch);
+                    this._held.delete(sender);
+                    for (const up of held.releases.values())
+                        up();
+                });
+        }
+        if (down)
+            held.releases.set(id, release);
+        else
+            held?.releases.delete(id);
     }
 
     Describe() {
@@ -99,21 +122,26 @@ class Agent {
         return keyboardFocus() === window;
     }
 
-    Key(keysym, down) {
-        this._keyboard.notify_keyval(GLib.get_monotonic_time(), keysym,
-            down ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
+    Key(keysym, down, sender) {
+        const key = state => this._keyboard?.notify_keyval(GLib.get_monotonic_time(), keysym, state);
+        key(down ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
+        this._hold(sender, `key ${keysym}`, down, () => key(Clutter.KeyState.RELEASED));
     }
 
     Pointer(x, y) {
         this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
     }
 
-    Button(button, down) {
-        this._pointer.notify_button(GLib.get_monotonic_time(), button,
-            down ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED);
+    Button(button, down, sender) {
+        const press = state => this._pointer?.notify_button(GLib.get_monotonic_time(), button, state);
+        press(down ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED);
+        this._hold(sender, `button ${button}`, down, () => press(Clutter.ButtonState.RELEASED));
     }
 
     destroy() {
+        for (const held of this._held.values())
+            Gio.bus_unwatch_name(held.watch);
+        this._held.clear();
         this._keyboard?.run_dispose();
         this._pointer?.run_dispose();
         this._keyboard = this._pointer = null;
@@ -129,7 +157,8 @@ function guarded(agent, name) {
                     'sandboxed callers are not served');
                 return;
             }
-            const result = agent[name](...params);
+            // 呼び出し元の名前は、押したままのキーを離すため（Key、Button）に渡す。
+            const result = agent[name](...params, invocation.get_sender());
             invocation.return_value(result === undefined ? null : wrap(name, result));
         } catch (e) {
             invocation.return_dbus_error('org.freedesktop.DBus.Error.Failed', String(e));

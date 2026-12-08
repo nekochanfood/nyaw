@@ -57,7 +57,11 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("bash $work/test.sh")
 end)
 CONFIG
-  env -u DISPLAY AQ_BACKEND=headless \
+  # Wayland のセッションの中ではネストし、そうでなければ画面の無いモードで起動する。ネストした Hyprland の
+  # Xwayland は、GPU のバッファを渡すと落ちる（wl_surface.attach の引数の誤り）ので、glamor を使わせない。
+  headless=()
+  [ -n "${WAYLAND_DISPLAY-}" ] || headless=(AQ_BACKEND=headless)
+  env -u DISPLAY "${headless[@]}" XWAYLAND_NO_GLAMOR=1 \
     timeout 600 Hyprland -c "$work/hyprland.lua" >"$work/desktop.log" 2>&1 || true
   finish
   ;;

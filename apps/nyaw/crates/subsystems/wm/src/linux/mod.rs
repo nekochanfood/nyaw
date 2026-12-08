@@ -162,18 +162,6 @@ impl Keyboard {
             Self::Mutter(remote) => remote.key(code, down),
         }
     }
-
-    pub(crate) fn keysym(&mut self, keysym: u32) -> std::io::Result<bool> {
-        match self {
-            // fake_input は keysym を送れない。
-            Self::Kwin(_) => Ok(false),
-            Self::Mutter(remote) => {
-                remote.keysym(keysym, true)?;
-                remote.keysym(keysym, false)?;
-                Ok(true)
-            }
-        }
-    }
 }
 
 /// 確認画面を出さずに取り込む、1 つの出力の PipeWire のストリームと、その出力への入力。

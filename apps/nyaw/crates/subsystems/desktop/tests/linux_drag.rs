@@ -102,7 +102,10 @@ fn app(role: &str, backend: &str, title: &str, (x, y): (i32, i32)) -> App {
     let mut command = Command::new("python3");
     command
         .args([script, role, title, &x.to_string(), &y.to_string()])
-        .arg(path);
+        .arg(path)
+        // GTK の入力メソッドを使わない（XSETTINGS の無い環境では、GTK は動いていない ibus へつなごうとして、
+        // キーを入力欄へ渡さない）。
+        .env("GTK_IM_MODULE", "gtk-im-context-simple");
     if backend == "nyaw" {
         command
             .env("WAYLAND_DISPLAY", desktop::embedded_display().unwrap())

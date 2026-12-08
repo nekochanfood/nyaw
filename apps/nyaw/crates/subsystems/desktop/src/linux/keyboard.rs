@@ -12,7 +12,7 @@ use std::{
 
 use os::keyboard::{
     KeyEvent, Output, Settings,
-    xkb::{Layout, compile, keysym, level_tap, text_keymap, us_keymap},
+    xkb::{Layout, compile, keysym, level_tap, us_keymap},
 };
 use rustix::{fs, mm};
 use wayland_client::{
@@ -280,16 +280,17 @@ impl os::keyboard::Host for Keyboard {
                 let keys = match output {
                     Output::Keys(keys) => keys,
                     Output::Text(text) => {
+                        let mut unsent = String::new();
                         for step in typed(compositor_xkb().as_ref(), &text) {
                             match step {
-                                Ok(keys) => wm_keys(w, &keys)?,
-                                Err(c) if !w.keysym(keysym(c))? => logger::warn!(
-                                    "a character is not on the keyboard layout and was not typed"
-                                ),
-                                Err(_) => {}
+                                Ok(keys) => {
+                                    paste_unsent(&mut unsent)?;
+                                    wm_keys(w, &keys)?;
+                                }
+                                Err(c) => unsent.push(c),
                             }
                         }
-                        return Ok(());
+                        return paste_unsent(&mut unsent);
                     }
                 };
                 wm_keys(w, &keys)
@@ -297,6 +298,23 @@ impl os::keyboard::Host for Keyboard {
         }
     }
 }
+
+/// 配列に無い文字 `text` を、クリップボードを借りて貼り付け、空にする。KWin の fake_input は keysym を送れず、
+/// Mutter の NotifyKeyboardKeysym は配列に無い keysym を、成功を返したまま打たない（GNOME 51 で確認）。
+fn paste_unsent(text: &mut String) -> io::Result<()> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    let text = std::mem::take(text);
+    super::paste::paste(&text, || {
+        host_ctrl_v(PASTE_HOLD, || true)
+            .unwrap_or_else(|| Err(io::Error::other("the compositor cannot send keys").into()))
+    })
+    .map_err(|e| io::Error::other(e.to_string()))
+}
+
+/// 貼り付けの `Ctrl+V` を押したままにする間（ゲームはフレームごとにキーを読む）。
+const PASTE_HOLD: Duration = Duration::from_millis(60);
 
 /// 修飾キーの後に置く間。KWin は、修飾キーの直後のキーを、前の修飾子の状態のまま Wayland のアプリへ送ることがある
 /// （「!」の後の「42」が「$@」になった。10 回に 3 回）。
@@ -964,50 +982,34 @@ impl Wlr {
         }
     }
 
-    /// 配列に無い文字 `text` を、その文字だけの配列に切り替えて打つ。
-    fn type_unmapped(&self, text: &[char]) -> io::Result<()> {
-        if text.is_empty() {
-            return Ok(());
-        }
-        let mut chars: Vec<char> = Vec::new();
-        for c in text {
-            if !chars.contains(c) {
-                chars.push(*c);
-            }
-        }
-        self.upload(&text_keymap(&chars))?;
-        self.keyboard.modifiers(0, 0, 0, 0);
-        for c in text {
-            let code = chars.iter().position(|x| x == c).unwrap() as u16 + 1;
-            self.key(code, true);
-            self.key(code, false);
-        }
-        // 次のキー操作に備えて、コンポジタの配列へ戻す。
-        self.upload(&self.system.clone())?;
-        self.modifiers();
-        Ok(())
-    }
-
     fn send(&mut self, output: Output) -> io::Result<()> {
         match output {
             Output::Keys(keys) => self.keys(keys),
-            // 配列にある文字は、配列のキーで打つ。配列を切り替えると、Xwayland のアプリには切り替えが間に合わず、
-            // 文字の無いキーが届く（sway で確認）。
+            // 配列にある文字は配列のキーで打ち、無い文字は貼り付ける。配列を切り替えて打つと、Xwayland のアプリには
+            // 切り替えが間に合わず、文字の無いキーが届く（sway で確認）。
             Output::Text(text) => {
                 let layout = Layout::parse(&self.system);
-                let mut unmapped = Vec::new();
+                let mut unsent = String::new();
                 for step in typed(layout.as_ref(), &text) {
                     match step {
                         Ok(keys) => {
-                            self.type_unmapped(&std::mem::take(&mut unmapped))?;
+                            self.flush_keys()?;
+                            paste_unsent(&mut unsent)?;
                             self.keys(keys);
                         }
-                        Err(c) => unmapped.push(c),
+                        Err(c) => unsent.push(c),
                     }
                 }
-                self.type_unmapped(&unmapped)?;
+                self.flush_keys()?;
+                paste_unsent(&mut unsent)?;
+                return Ok(());
             }
         }
+        self.flush_keys()
+    }
+
+    /// 送ったキーをコンポジタへ届け、処理されるのを待つ。
+    fn flush_keys(&mut self) -> io::Result<()> {
         self.conn.flush().map_err(io::Error::other)?;
         self.queue
             .roundtrip(&mut WlrState::default())

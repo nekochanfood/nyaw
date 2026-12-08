@@ -141,26 +141,40 @@ fn drop_on_screen(onto: &Source, x: f32, y: f32, types: &[&str], data: &[u8]) ->
                 .ok_or_else(|| Error("nothing there accepts drops".into()))?;
             xdnd::drop_data(&conn, root, target, Some(at), types, data)
         }
-        Backend::Wlr => {
-            let mut roam = wlr_drag::Roam::new()?;
-            match roam.point_on(onto.target as u32, x, y) {
-                // 画面へのドロップは、利用者が指した場所が宛先なので、宛先の再確認はしない。
-                Some(at) => roam.drop_data(at, types, data, &|| true),
-                None => Ok(()),
+        // wlroots は仮想ポインタで、KDE と GNOME は wm のポインタで、ホストのドラッグを始める（`wlr_drag::Roam`）。
+        backend @ (Backend::Wlr | Backend::Portal) => {
+            if matches!(backend, Backend::Portal) && wm::Pointer::new().is_none() {
+                return Err(Error(
+                    "dropping onto a portal screen is not supported".into(),
+                ));
             }
-        }
-        // KDE と GNOME では、wm のポインタでホストのドラッグを始める（`wlr_drag::Roam`）。
-        Backend::Portal if wm::Pointer::new().is_some() => {
             let mut roam = wlr_drag::Roam::new()?;
-            match roam.point_on(onto.target as u32, x, y) {
-                Some(at) => roam.drop_data(at, types, data, &|| true),
-                None => Ok(()),
+            let Some(at) = roam.point_on(onto.target as u32, x, y) else {
+                return Ok(());
+            };
+            if let Some(dropped) = drop_on_x11_at(at, types, data) {
+                return dropped;
             }
+            // 画面へのドロップは、利用者が指した場所が宛先なので、宛先の再確認はしない。
+            roam.drop_data(at, types, data, &|| true)
         }
-        Backend::Portal => Err(Error(
-            "dropping onto a portal screen is not supported".into(),
-        )),
     }
+}
+
+/// Wayland のデスクトップで、`at`（論理座標）の最も手前のウィンドウが Xwayland のものなら、XDND で直接渡す。
+/// Wayland のドラッグから Xwayland のウィンドウへの受け渡しは、コンポジタによっては届かない（Hyprland で確認）。
+/// X11 のウィンドウでなければ `None`。
+fn drop_on_x11_at(at: (i32, i32), types: &[&str], data: &[u8]) -> Option<Result<(), Error>> {
+    let top = wm::window_at(at)?;
+    if !text::has_x11_window(top.pid) {
+        return None;
+    }
+    use x11rb::connection::Connection as _;
+    let at = (i16::try_from(at.0).ok()?, i16::try_from(at.1).ok()?);
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    let target = xdnd::window_at(&conn, root, at).ok()??;
+    Some(xdnd::drop_data(&conn, root, target, Some(at), types, data))
 }
 
 /// nyaw の中のウィンドウからドラッグしたファイルを、プロセス `pid` のウィンドウへ落とす。X11（Xwayland を含む）の

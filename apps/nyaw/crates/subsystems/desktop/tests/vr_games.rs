@@ -195,27 +195,35 @@ fn vrchat_input_field_receives_the_text() {
 #[test]
 #[ignore = "needs a desktop session (vr_games.sh)"]
 fn the_vr_keyboard_types_into_the_focused_app() {
-    // 大文字（Shift の段）と、記号を含める。
-    const TEXT: &str = "Hi nyaw! 42";
+    // 大文字（Shift の段）、記号、配列に無い文字（日本語、絵文字）を含める。
+    const TEXT: &str = "Hi nyaw! 42 語😀 ok";
     let dir = dir("keyboard");
     let keyboard = desktop::os_keyboard();
     each_backend(|backend| {
         let log = dir.join(format!("target-{backend}.log"));
         let _ = std::fs::remove_file(&log);
+        let mut command = Command::new("python3");
+        command
+            .args([&script("app.py"), "target", "nyaw-keyboard", "0", "0"])
+            .arg(&log)
+            .env("GDK_BACKEND", backend)
+            // GTK の入力メソッドを使わない（XSETTINGS の無い環境では、GTK は動いていない ibus へつなごうとして、
+            // キーを入力欄へ渡さない）。ゲームは入力メソッドを通さずにキーを読む。
+            .env("GTK_IM_MODULE", "gtk-im-context-simple");
+        // ウィンドウマネージャーの無い X11 では、利用者がフォーカスを移す手段が無いので、アプリが自分で移す。
+        if wm::backend().is_none() {
+            command.env("NYAW_FOCUS_SELF", "1");
+        }
         let app = App {
-            child: Command::new("python3")
-                .args([&script("app.py"), "target", "nyaw-keyboard", "0", "0"])
-                .arg(&log)
-                .env("GDK_BACKEND", backend)
-                .env("NYAW_FOCUS_SELF", "1")
-                .spawn()
-                .unwrap(),
+            child: command.spawn().unwrap(),
             log,
         };
         wait("the app window", || {
             app.read().contains("ready").then_some(())
         });
         thread::sleep(Duration::from_secs(1));
+        // 利用者がアプリを選ぶのと同じく、コンポジタにフォーカスを移させる。
+        wm::focus(app.pid(), Duration::from_secs(2));
         // 確認画面が出る環境では、答えが無いので送れない。
         let target = wait("the focused app", || {
             Some(keyboard.settings().foreground).filter(|&f| f != 0)

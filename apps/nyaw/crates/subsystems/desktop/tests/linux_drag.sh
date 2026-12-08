@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# ドラッグ＆ドロップの受け渡しのテスト（linux_drag.rs）を、画面の無い X サーバーか sway で実行する。
-# 文字の転送だけなら、実行中の GNOME か画面の無い Hyprland でも確かめられる。
+# ドラッグ＆ドロップの受け渡しのテスト（linux_drag.rs）を、画面の無い X サーバー、sway、Hyprland で実行する。
+# 文字の転送だけなら、実行中の GNOME でも確かめられる。
 # 使い方（apps/nyaw で）: bash crates/subsystems/desktop/tests/linux_drag.sh x11|sway|gnome|hyprland
 # 要るもの: python3 の GTK 3（gi）、xvfb-run（x11）、sway と Xwayland と wtype（sway）。
 # gnome は実行中の GNOME セッション（WAYLAND_DISPLAY と DISPLAY が入っていること）の中で実行する。
-# hyprland は Hyprland を画面の無いモードで起動して実行する。
+# hyprland は Hyprland を起動して実行する（Wayland のセッションの中ではネストし、そうでなければ画面の無いモード）。
 set -euo pipefail
 
 test=(cargo test --locked -p desktop --test linux_drag)
@@ -57,48 +57,32 @@ gnome)
   NYAW_TEXT_TARGET=wayland "${text_run[@]}"
   ;;
 hyprland)
-  command -v Hyprland >/dev/null || {
-    echo "Hyprland が見つかりません。インストールするか (pacman -S hyprland)、Wayland セッションの中でネストして実行してください。" >&2
-    exit 2
-  }
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   cat >"$work/test.sh" <<SCRIPT
-NYAW_TEXT_TARGET=x11 $(printf '%q ' "${text_run[@]}") >"$work/x11.log" 2>&1
-echo \$? >"$work/x11.status"
-NYAW_TEXT_TARGET=wayland $(printf '%q ' "${text_run[@]}") >"$work/wayland.log" 2>&1
-echo \$? >"$work/wayland.status"
+$(printf '%q ' "${run[@]}") --skip case1 >"$work/log" 2>&1
+echo \$? >"$work/status"
 hyprctl dispatch 'hl.dsp.exit()'
 SCRIPT
-  # 画面の無い出力の名前は WAYLAND-1。スケール 1 にしないと、出力の大きさと座標がずれる。
+  # 出力の名前は WAYLAND-1。スケール 1 にしないと、出力の大きさと座標がずれる。
+  # ウィンドウは、linux_drag.rs が決めた位置に浮かべる。
   cat >"$work/hyprland.lua" <<CONFIG
-hl.monitor({
-    output = "WAYLAND-1",
-    mode = "1280x720",
-    position = "0x0",
-    scale = 1,
-})
+hl.monitor({ output = "WAYLAND-1", mode = "1280x800", position = "0x0", scale = 1 })
+hl.config({ general = { border_size = 0 }, input = { follow_mouse = 0 } })
+hl.window_rule({ name = "source", match = { title = "^nyaw-source$" }, float = true, move = "40 100" })
+hl.window_rule({ name = "x11", match = { title = "^nyaw-x11$" }, float = true, move = "700 100" })
 hl.on("hyprland.start", function()
     hl.exec_cmd("bash $work/test.sh")
 end)
 CONFIG
-  env -u DISPLAY AQ_BACKEND=headless \
-    timeout 600 Hyprland -c "$work/hyprland.lua" >"$work/hyprland.log" 2>&1 &
-  hypr_pid=$!
-  # 起動直後に死ぬ環境では、600 秒待たずに前提条件を案内して終わる。
-  for _ in $(seq 1 30); do
-    [ -f "$work/wayland.status" ] && break
-    kill -0 $hypr_pid 2>/dev/null || {
-      echo "Hyprland が起動直後に終了しました。ログは $work/hyprland.log です。" >&2
-      cat "$work/hyprland.log" >&2
-      echo "画面の無い起動 (AQ_BACKEND=headless) ができない環境では、Wayland セッションの中でネストして実行してください。" >&2
-      exit 2
-    }
-    sleep 1
-  done
-  wait $hypr_pid || true
-  cat "$work/x11.log" "$work/wayland.log" 2>/dev/null || cat "$work/hyprland.log"
-  test "$(cat "$work/x11.status" 2>/dev/null)" = 0 && test "$(cat "$work/wayland.status" 2>/dev/null)" = 0
+  # Wayland のセッションの中ではネストし、そうでなければ画面の無いモードで起動する。ネストした Hyprland の
+  # Xwayland は、GPU のバッファを渡すと落ちる（wl_surface.attach の引数の誤り）ので、glamor を使わせない。
+  headless=()
+  [ -n "${WAYLAND_DISPLAY-}" ] || headless=(AQ_BACKEND=headless)
+  env -u DISPLAY -u NYAW_CAPTURE "${headless[@]}" XWAYLAND_NO_GLAMOR=1 \
+    timeout 600 Hyprland -c "$work/hyprland.lua" >"$work/hyprland.log" 2>&1 || true
+  cat "$work/log" 2>/dev/null || cat "$work/hyprland.log"
+  exit "$(cat "$work/status" 2>/dev/null || echo 1)"
   ;;
 *)
   echo "usage: $0 x11|sway|gnome|hyprland" >&2

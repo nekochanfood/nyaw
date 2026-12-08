@@ -32,7 +32,10 @@
       <arg name="pid" type="u" direction="in"/>
       <arg name="activated" type="b" direction="out"/>
     </method>
-    <!-- キーボードのフォーカス先へ、keysym のキーを押すか離す。配列からキーを引くのはコンポジタが行う。 -->
+    <!--
+      キーボードのフォーカス先へ、keysym のキーを押すか離す。配列からキーを引くのはコンポジタが行う。
+      押したまま呼び出し元がバスから消えたら、エージェントが離す（Button も同じ）。
+    -->
     <method name="Key">
       <arg name="keysym" type="u" direction="in"/>
       <arg name="down" type="b" direction="in"/>
