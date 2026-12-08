@@ -278,7 +278,7 @@ impl Portal {
         wake: Option<&Wake>,
     ) -> Result<Self, Error> {
         let connection = screencast.connection().clone();
-        let portal = Self::open_once(screencast, token, None).await?;
+        let portal = Self::open_once(screencast, token, wake).await?;
         if portal.restored && portal.lacks_permissions() && !wake.is_some_and(Wake::stopped) {
             logger::info!("the restored screen sharing does not allow all input; asking again");
             let again = async {

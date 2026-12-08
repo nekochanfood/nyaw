@@ -73,8 +73,10 @@ struct Setup {
     response: u32,
     /// 2 回目以降の開始の要求の応答。`None` なら `response` と同じ。
     then: Option<u32>,
-    /// 2 回目の `SelectSources` の応答で、取り込みが閉じられる。
-    close_on_second_select: bool,
+    /// 何回目（0 から）の `SelectSources` の応答で、取り込みが閉じられるか。
+    close_on_select: Option<usize>,
+    /// 最初の開始の要求の応答で、取り込みが閉じられる。
+    close_on_start: bool,
     /// libei で接続できる。
     eis: bool,
     /// 開くときに渡す復元用のトークン。
@@ -91,7 +93,8 @@ const SETUP: Setup = Setup {
     streams: &[(0, 0)],
     response: 0,
     then: None,
-    close_on_second_select: false,
+    close_on_select: None,
+    close_on_start: false,
     eis: true,
     restore_token: None,
     return_token: false,
@@ -135,13 +138,16 @@ impl Fake {
         self.calls.lock().unwrap().push(call);
     }
 
-    fn selected(&self) {
-        let second = self.selects.fetch_add(1, Ordering::SeqCst) == 1;
-        if second
-            && self.setup.close_on_second_select
-            && let Some(stop) = &self.stop
-        {
+    fn close(&self) {
+        if let Some(stop) = &self.stop {
             stop.store(true, Ordering::Release);
+        }
+    }
+
+    fn selected(&self) {
+        let n = self.selects.fetch_add(1, Ordering::SeqCst);
+        if self.setup.close_on_select == Some(n) {
+            self.close();
         }
     }
 
@@ -149,6 +155,9 @@ impl Fake {
     fn start(&self) -> (u32, Results) {
         let setup = &self.setup;
         let first = self.starts.fetch_add(1, Ordering::SeqCst) == 0;
+        if first && setup.close_on_start {
+            self.close();
+        }
         let response = if first { None } else { setup.then };
         (response.unwrap_or(setup.response), self.started())
     }
@@ -779,19 +788,39 @@ fn a_restored_session_is_kept_when_asking_again_is_refused() {
 
 /// 復元を待つ間に閉じられた取り込みは、操作の許可が足りなくても確認画面を出し直さない。
 #[test]
-fn a_closed_capture_does_not_ask_again_for_missing_permissions() {
+fn a_capture_closed_while_restoring_does_not_ask_again_for_missing_permissions() {
     let setup = Setup {
         devices: POINTER,
         restore_token: Some("old-token"),
         ..SETUP
     };
-    for (stop, asks) in [(true, 1), (false, 2)] {
-        let desktop = Desktop::open_for(setup, Some(&wake(stop)));
-        assert!(desktop.portal().restored == stop);
+    for (close_on_start, asks) in [(true, 1), (false, 2)] {
+        let setup = Setup {
+            close_on_start,
+            ..setup
+        };
+        let desktop = Desktop::open_for(setup, Some(&wake(false)));
+        assert!(desktop.portal().restored == close_on_start);
         let calls = desktop.calls();
         let selects = calls.iter().filter(|c| c.starts_with("SelectDevices"));
         assert_eq!(selects.count(), asks, "{calls:?}");
     }
+}
+
+/// 最初の開始の要求（確認画面を出す、トークンを使わない差し替えを含む）の直前にも、閉じられていれば開始しない。
+#[test]
+fn a_capture_closed_before_the_first_start_does_not_start() {
+    let desktop = Desktop::open_for(
+        Setup {
+            close_on_select: Some(0),
+            ..SETUP
+        },
+        Some(&wake(false)),
+    );
+    assert!(desktop.opened.is_err());
+    let calls = desktop.calls();
+    assert!(!calls.contains(&"RemoteDesktop.Start".into()), "{calls:?}");
+    assert!(calls.contains(&"Close".into()), "{calls:?}");
 }
 
 fn wake(stop: bool) -> Wake {
@@ -1020,7 +1049,7 @@ fn a_capture_closed_before_asking_again_does_not_start() {
         Setup {
             devices: POINTER,
             restore_token: Some("old-token"),
-            close_on_second_select: true,
+            close_on_select: Some(1),
             ..SETUP
         },
         Some(&wake),
