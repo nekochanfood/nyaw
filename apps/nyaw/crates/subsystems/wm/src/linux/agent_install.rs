@@ -273,7 +273,18 @@ fn parse_list(text: &str) -> Option<Vec<String>> {
         let mut item = String::new();
         loop {
             match chars.next()? {
-                '\\' => item.push(chars.next()?),
+                // GVariant の文字列のエスケープ。知らないものは、読めないとして書き戻さない。
+                '\\' => item.push(match chars.next()? {
+                    'a' => '\x07',
+                    'b' => '\x08',
+                    'f' => '\x0c',
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    'v' => '\x0b',
+                    c @ ('\\' | '\'' | '"') => c,
+                    _ => return None,
+                }),
                 c if c == quote => break,
                 c => item.push(c),
             }
@@ -291,7 +302,25 @@ fn parse_list(text: &str) -> Option<Vec<String>> {
 fn format_list(items: &[String]) -> String {
     let quoted: Vec<String> = items
         .iter()
-        .map(|item| format!("'{}'", item.replace('\\', "\\\\").replace('\'', "\\'")))
+        .map(|item| {
+            let mut quoted = String::from("'");
+            for c in item.chars() {
+                match c {
+                    '\x07' => quoted.push_str(r"\a"),
+                    '\x08' => quoted.push_str(r"\b"),
+                    '\x0c' => quoted.push_str(r"\f"),
+                    '\n' => quoted.push_str(r"\n"),
+                    '\r' => quoted.push_str(r"\r"),
+                    '\t' => quoted.push_str(r"\t"),
+                    '\x0b' => quoted.push_str(r"\v"),
+                    '\\' => quoted.push_str(r"\\"),
+                    '\'' => quoted.push_str(r"\'"),
+                    c => quoted.push(c),
+                }
+            }
+            quoted.push('\'');
+            quoted
+        })
         .collect();
     format!("[{}]", quoted.join(", "))
 }
@@ -428,7 +457,15 @@ mod tests {
         ] {
             assert_eq!(parse_list(bad), None, "{bad:?}");
         }
-        let items = vec!["a@b".to_owned(), "it's".to_owned(), r"x\y".to_owned()];
+        // 制御文字のエスケープ。知らないエスケープは、読めないとして扱う。
+        assert_eq!(parse_list(r"['a\nb\t']"), Some(vec!["a\nb\t".into()]));
+        assert_eq!(parse_list(r"['a\qb']"), None);
+        let items = vec![
+            "a@b".to_owned(),
+            "it's".to_owned(),
+            r"x\y".to_owned(),
+            "tab\tline\n".to_owned(),
+        ];
         assert_eq!(parse_list(&format_list(&items)), Some(items));
         assert_eq!(format_list(&[]), "[]");
     }
