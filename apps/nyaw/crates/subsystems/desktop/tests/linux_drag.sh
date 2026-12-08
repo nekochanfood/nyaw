@@ -18,7 +18,7 @@ text_run=("${text_test[@]}" -- --ignored --nocapture)
 case "${1-}" in
 x11)
   # 画面が 1 つの環境なので、2 つの画面が要る case1 は sway で確かめる。
-  env -u WAYLAND_DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE NYAW_CAPTURE=x11 \
+  env -u WAYLAND_DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE -u XDG_CURRENT_DESKTOP NYAW_CAPTURE=x11 \
     timeout 600 xvfb-run -a -s "-screen 0 1280x800x24" "${run[@]}" --skip case1
   ;;
 sway)
@@ -61,7 +61,10 @@ hyprland)
   trap 'rm -rf "$work"' EXIT
   cat >"$work/test.sh" <<SCRIPT
 $(printf '%q ' "${run[@]}") --skip case1 >"$work/log" 2>&1
-echo \$? >"$work/status"
+drag=\$?
+NYAW_TEXT_TARGET=wayland $(printf '%q ' "${text_run[@]}") >>"$work/log" 2>&1
+text=\$?
+echo \$((drag != 0 || text != 0)) >"$work/status"
 hyprctl dispatch 'hl.dsp.exit()'
 SCRIPT
   # 出力の名前は WAYLAND-1。スケール 1 にしないと、出力の大きさと座標がずれる。

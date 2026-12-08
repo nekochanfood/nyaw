@@ -20,7 +20,7 @@
       <arg name="capabilities" type="as" direction="out"/>
     </method>
     <!--
-      通常のウィンドウの一覧（手前から順）。各要素の鍵は次のとおりで、知らない鍵は読み飛ばす。
+      現在のワークスペースのウィンドウの一覧（手前から順。配送先を覆うウィンドウも含む）。各要素の鍵は次のとおりで、知らない鍵は読み飛ばす。
       id (s)、pid (u)、title (s)、x, y, width, height (i。デスクトップの論理座標の枠)、
       focused (b)、xwayland (b。Xwayland のウィンドウか)、minimized (b)。
     -->

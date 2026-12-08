@@ -8,6 +8,8 @@ license.workspace = true
 # KWin はスクリプトの注入と fake_input、GNOME は Shell の拡張（agents/gnome）に頼む。
 [target.'cfg(target_os = "linux")'.dependencies]
 logger.workspace = true
+async-io = "2"
+futures-lite = "2"
 # sway と Hyprland の IPC の応答、KWin のスクリプトが返す一覧の読み取り。
 serde_json = "1"
 # KWin のスクリプトの読み込みと応答の受け取り、GNOME のエージェントの呼び出し。media・notifications と同じ版。

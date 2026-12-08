@@ -26,13 +26,11 @@ function callerPid(invocation) {
     return pid;
 }
 
-function normalWindows() {
+function stackedWindows() {
     // 重なり順（奥から）を手前からに並べ替える。
     const windows = global.get_window_actors()
         .map(actor => actor.meta_window)
-        .filter(w => w && !w.is_skip_taskbar() &&
-            [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG]
-                .includes(w.get_window_type()));
+        .filter(Boolean);
     return global.display.sort_windows_by_stacking(windows).reverse();
 }
 
@@ -86,7 +84,7 @@ class Agent {
         const focus = keyboardFocus();
         // 見えているものだけ返す（前面化はほかのワークスペースのウィンドウにもできる）。
         const workspace = global.workspace_manager.get_active_workspace();
-        return normalWindows().filter(w => w.located_on_workspace(workspace)).map(w => {
+        return stackedWindows().filter(w => w.located_on_workspace(workspace)).map(w => {
             const r = w.get_frame_rect();
             return {
                 id: new GLib.Variant('s', String(w.get_id())),
@@ -104,7 +102,9 @@ class Agent {
     }
 
     Activate(pid) {
-        const window = normalWindows().find(w => w.get_pid() === pid);
+        const window = stackedWindows().find(w => w.get_pid() === pid && !w.is_skip_taskbar() &&
+            [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG]
+                .includes(w.get_window_type()));
         if (!window)
             return false;
         // オーバービュー（起動直後に出る）が閉じるまでは、Shell がキーを掴んでいる。閉じてから前面にする。

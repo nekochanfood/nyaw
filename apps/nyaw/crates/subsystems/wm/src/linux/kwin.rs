@@ -319,10 +319,10 @@ pub(crate) struct FakeInput {
 
 impl FakeInput {
     /// fake_input（版 4）が無い KWin では `None`。
-    pub(super) fn new(reason: &str) -> Option<Self> {
+    pub(super) fn new(app: &str, reason: &str) -> Option<Self> {
         let (wayland, globals, queue) = connect()?;
         let fake: OrgKdeKwinFakeInput = globals.bind(&queue.handle(), 4..=5, ()).ok()?;
-        fake.authenticate("nyaw".into(), reason.into());
+        fake.authenticate(app.into(), reason.into());
         Some(Self {
             wayland,
             globals,
@@ -418,8 +418,8 @@ const CURSOR_METADATA: u32 = 4;
 
 impl Cast {
     /// グローバルの名前が `global` の出力を取り込む。zkde_screencast か fake_input が無い KWin では `None`。
-    pub(super) fn new(global: u32, origin: (i32, i32)) -> Option<std::io::Result<Self>> {
-        let mut input = FakeInput::new("control the mirrored screen")?;
+    pub(super) fn new(app: &str, global: u32, origin: (i32, i32)) -> Option<std::io::Result<Self>> {
+        let mut input = FakeInput::new(app, "control the mirrored screen")?;
         let qh = input.queue.handle();
         let screencast: ZkdeScreencastUnstableV1 = input.globals.bind(&qh, 1..=1, ()).ok()?;
         let output: WlOutput = input.globals.registry().bind(global, 1, &qh, ());
@@ -526,8 +526,8 @@ impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for State {
 /// 修飾キーの後に置く間。
 const MODIFIER_SETTLE: Duration = Duration::from_millis(5);
 
-pub(super) fn chord(codes: &[u16], hold: Duration) -> Option<std::io::Result<()>> {
-    let mut input = FakeInput::new("paste text into a game")?;
+pub(super) fn chord(app: &str, codes: &[u16], hold: Duration) -> Option<std::io::Result<()>> {
+    let mut input = FakeInput::new(app, "paste text into a game")?;
     let mut send = || -> std::io::Result<()> {
         // 1 つずつ届け、間を置く。KWin は、修飾キーの直後のキーを、前の修飾子の状態のままアプリへ送ることがある
         // （desktop の VR のキーボードと同じ扱い）。
