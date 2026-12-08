@@ -233,3 +233,36 @@ fn switching_while_the_dashboard_is_hidden_shows_it_first(cx: &mut TestAppContex
         queued(cx, 8)
     );
 }
+
+/// ロックダウン中は、タイトルの一覧から選んでも、隠れたダッシュボードを出さない。出るのを待っていた切り替えも取りやめる。
+#[gpui::test]
+fn switching_is_refused_during_lockdown(cx: &mut TestAppContext) {
+    let set = |cx: &mut TestAppContext, lockdown: bool, hidden: bool| {
+        cx.update(|cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            ctl.settings.lockdown = lockdown;
+            ctl.panels.entry(1).or_default().status.hidden = hidden;
+        })
+    };
+    let bar = cx
+        .add_window(|_, cx| {
+            cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+            Dashboard::new(1, summon, summon, cx)
+        })
+        .root(cx)
+        .unwrap();
+    bar.update(cx, |d, _| d.streams.push(screen_stream(8)));
+
+    set(cx, true, true);
+    bar.update(cx, |d, cx| d.switch_to("dashboard-stream-8", cx));
+    assert!(!queued(cx, 1).contains(&PanelCommand::Hide(false)));
+    assert!(bar.read_with(cx, |d, _| d.stream_waiting.is_none()));
+
+    // 出るのを待つ間にロックダウンに入ったら、出ても切り替えない。
+    set(cx, false, true);
+    bar.update(cx, |d, cx| d.switch_to("dashboard-stream-8", cx));
+    assert!(bar.read_with(cx, |d, _| d.stream_waiting.is_some()));
+    set(cx, true, false);
+    cx.run_until_parked();
+    assert_eq!(queued(cx, 8), [], "ロックダウン中はドッキングしない");
+}

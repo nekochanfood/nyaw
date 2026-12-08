@@ -344,6 +344,11 @@ impl Dashboard {
     /// 配信のボタン `key` の配信を表示する（ナビゲーションバーのタイトルの一覧から選んだとき）。バーのボタンと違い、
     /// ドッキング中の配信を押しても格納しない。ダッシュボードが隠れていれば出し、そのあとでドッキングする。
     pub(crate) fn switch_to(&mut self, key: &str, cx: &mut Context<Self>) {
+        // ロックダウン中は、隠れたダッシュボードを出さない（出るのを待っていた切り替えも取りやめる）。
+        if cx.global::<PanelControl>().settings.lockdown {
+            self.stream_waiting = None;
+            return;
+        }
         let Some(stream) = self.streams.iter().find(|s| s.key.as_ref() == key) else {
             return;
         };
