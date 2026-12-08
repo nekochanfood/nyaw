@@ -15,3 +15,5 @@ zbus = { version = "5", default-features = false, features = ["async-io", "block
 # KWin の許可なしのキー入力（org_kde_kwin_fake_input）。
 wayland-client = "0.31"
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+# 応答しない KWin で止まらないよう、期限つきで Wayland の応答を待つ。desktop と同じ版。
+rustix = { version = "1", features = ["event"] }

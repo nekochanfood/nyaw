@@ -29,7 +29,7 @@ finish() {
 case "${1-}" in
 x11)
   # ウィンドウマネージャーの無い X サーバーなので、ゲームは X11 のウィンドウだけにする。
-  env -u WAYLAND_DISPLAY -u SWAYSOCK NYAW_GAME_BACKENDS=x11 \
+  env -u WAYLAND_DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE NYAW_GAME_BACKENDS=x11 \
     timeout 600 xvfb-run -a -s "-screen 0 1280x800x24" "${run[@]}"
   ;;
 sway)
@@ -61,7 +61,7 @@ CONFIG
   # Xwayland は、GPU のバッファを渡すと落ちる（wl_surface.attach の引数の誤り）ので、glamor を使わせない。
   headless=()
   [ -n "${WAYLAND_DISPLAY-}" ] || headless=(AQ_BACKEND=headless)
-  env -u DISPLAY "${headless[@]}" XWAYLAND_NO_GLAMOR=1 \
+  env -u DISPLAY -u SWAYSOCK "${headless[@]}" XWAYLAND_NO_GLAMOR=1 \
     timeout 600 Hyprland -c "$work/hyprland.lua" >"$work/desktop.log" 2>&1 || true
   finish
   ;;

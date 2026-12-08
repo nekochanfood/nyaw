@@ -66,19 +66,23 @@ pub(crate) fn windows() -> Option<Vec<Window>> {
 }
 
 pub(crate) fn focus(pid: u32, wait: Duration) -> bool {
-    let Some(host) = host() else {
-        return false;
-    };
-    let ask = || match host {
-        Host::Sway => sway::focus(pid),
-        Host::Hyprland => hyprland::focus(pid),
-        Host::Kwin => kwin::focus(pid),
-        Host::Gnome => gnome::focus(pid),
-    };
     let deadline = Instant::now() + wait;
     loop {
-        if ask() && super::focused(pid) {
-            return true;
+        // 応答しないコンポジタでも `wait` を超えないよう、問い合わせは別のスレッドで待つ。
+        let asked = within(deadline, move || {
+            let moved = match host()? {
+                Host::Sway => sway::focus(pid),
+                Host::Hyprland => hyprland::focus(pid),
+                Host::Kwin => kwin::focus(pid),
+                Host::Gnome => gnome::focus(pid),
+            };
+            Some(moved && super::focused(pid))
+        });
+        match asked {
+            Some(Some(true)) => return true,
+            // 手段の無い環境。
+            Some(None) => return false,
+            _ => {}
         }
         if Instant::now() >= deadline {
             return false;
@@ -87,10 +91,25 @@ pub(crate) fn focus(pid: u32, wait: Duration) -> bool {
     }
 }
 
+/// `f` を別のスレッドで実行し、`deadline` までに終われば結果を返す。終わらなければ `None` で、スレッドは
+/// 終わるまで残る（呼んだ手段それぞれの上限で終わる）。
+fn within<T: Send + 'static>(
+    deadline: Instant,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (sent, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sent.send(f());
+    });
+    received
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .ok()
+}
+
 pub(crate) fn chord(chord: Chord, hold: Duration) -> Option<std::io::Result<()>> {
     match host()? {
         Host::Kwin => kwin::chord(&(chord.codes)()?, hold),
-        Host::Gnome => Some(gnome::chord(chord.keysyms, hold)),
+        Host::Gnome => gnome::keys_available().then(|| gnome::chord(chord.keysyms, hold)),
         // wlroots 系は、desktop の仮想キーボード（zwp_virtual_keyboard_v1）で送る。
         Host::Sway | Host::Hyprland => None,
     }
@@ -99,7 +118,7 @@ pub(crate) fn chord(chord: Chord, hold: Duration) -> Option<std::io::Result<()>>
 pub(crate) fn chord_available() -> bool {
     match host() {
         Some(Host::Kwin) => kwin::fake_input_available(),
-        Some(Host::Gnome) => true,
+        Some(Host::Gnome) => gnome::keys_available(),
         _ => false,
     }
 }
@@ -166,7 +185,8 @@ impl Keyboard {
 
 /// 確認画面を出さずに取り込む、1 つの出力の PipeWire のストリームと、その出力への入力。
 pub(crate) enum Cast {
-    Kwin(kwin::Cast),
+    // KWin の取り込みは Wayland の接続を持ち、Mutter の何倍も大きいので、箱に入れる。
+    Kwin(Box<kwin::Cast>),
     Mutter(mutter::Cast),
 }
 
@@ -184,7 +204,7 @@ impl Cast {
         if !wayland() {
             None
         } else if desktop_is("KDE") {
-            Some(kwin::Cast::new(global, origin)?.map(Self::Kwin))
+            Some(kwin::Cast::new(global, origin)?.map(|cast| Self::Kwin(Box::new(cast))))
         } else if desktop_is("GNOME") && mutter::available() {
             Some(mutter::Cast::new(connector).map(Self::Mutter))
         } else {
@@ -244,16 +264,20 @@ fn run_timed(
     }
     let mut child = command.spawn().ok()?;
     let mut stdout = child.stdout.take()?;
-    let reader = thread::spawn(move || {
+    let (sent, read) = std::sync::mpsc::channel();
+    thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = stdout.read_to_end(&mut buf);
-        buf
+        let _ = sent.send(buf);
     });
     let deadline = Instant::now() + wait;
     loop {
         match child.try_wait() {
+            // 標準出力を引き継いだ子孫が残ると、終わっても出力の終わりが届かないので、読み取りにも同じ期限を使う。
             Ok(Some(status)) => {
-                let out = reader.join().unwrap_or_default();
+                let out = read
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .ok()?;
                 return status.success().then_some(out);
             }
             // 間隔は応答の速さに直結する（10ms では短い応答でも 10ms 近く待つため 1ms にする）。
@@ -287,5 +311,12 @@ mod tests {
             None
         );
         assert_eq!(run_timed("false", &[], &[], Duration::from_secs(5)), None);
+        // 標準出力を持ったまま残る子孫がいても、期限で戻る。
+        let started = Instant::now();
+        assert_eq!(
+            run_timed("sh", &["-c", "sleep 3 &"], &[], Duration::from_millis(300)),
+            None
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 }

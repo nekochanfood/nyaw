@@ -1,6 +1,7 @@
 //! VR のゲームへの転送を、ゲームを模した受け手（linux_drag/vrchat.py、linux_drag/resonite.py）で確かめる。
 //! 送り手は nyaw の中のコンポジタのアプリなので、ホストの画面の配信は要らず、どのデスクトップでも同じケースを
-//! 実行できる。`vr_games.sh x11|sway|hyprland|gnome|kde` で、デスクトップを画面の無いモードで起動して実行する。
+//! 実行できる。`vr_games.sh x11|sway|hyprland` でデスクトップを画面の無いモードで起動して、`vr_games.sh session` で
+//! 実行中のデスクトップ（GNOME、KDE Plasma など）の中で実行する。
 //!
 //! - VRChat: Unity の uGUI の Input Field を選んだ状態で、文字列を貼り付けで受け取る。キーは毎フレームの状態で読む。
 //! - Resonite: ウィンドウに落としたファイルを取り込む（Proton では XDND がファイルのドロップになる）。

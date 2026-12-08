@@ -18,7 +18,7 @@ text_run=("${text_test[@]}" -- --ignored --nocapture)
 case "${1-}" in
 x11)
   # 画面が 1 つの環境なので、2 つの画面が要る case1 は sway で確かめる。
-  env -u WAYLAND_DISPLAY -u SWAYSOCK NYAW_CAPTURE=x11 \
+  env -u WAYLAND_DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE NYAW_CAPTURE=x11 \
     timeout 600 xvfb-run -a -s "-screen 0 1280x800x24" "${run[@]}" --skip case1
   ;;
 sway)
@@ -79,7 +79,7 @@ CONFIG
   # Xwayland は、GPU のバッファを渡すと落ちる（wl_surface.attach の引数の誤り）ので、glamor を使わせない。
   headless=()
   [ -n "${WAYLAND_DISPLAY-}" ] || headless=(AQ_BACKEND=headless)
-  env -u DISPLAY -u NYAW_CAPTURE "${headless[@]}" XWAYLAND_NO_GLAMOR=1 \
+  env -u DISPLAY -u SWAYSOCK -u NYAW_CAPTURE "${headless[@]}" XWAYLAND_NO_GLAMOR=1 \
     timeout 600 Hyprland -c "$work/hyprland.lua" >"$work/hyprland.log" 2>&1 || true
   cat "$work/log" 2>/dev/null || cat "$work/hyprland.log"
   exit "$(cat "$work/status" 2>/dev/null || echo 1)"

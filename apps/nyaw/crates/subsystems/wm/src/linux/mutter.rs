@@ -6,7 +6,7 @@ use std::{collections::HashMap, io, sync::mpsc, thread, time::Duration};
 
 use zbus::{
     blocking::{Connection, Proxy},
-    zvariant::{OwnedObjectPath, Value},
+    zvariant::{OwnedObjectPath, OwnedValue, Value},
 };
 
 const REMOTE: &str = "org.gnome.Mutter.RemoteDesktop";
@@ -30,6 +30,74 @@ pub(super) fn available() -> bool {
                 .map_err(Into::into)
         })
         .unwrap_or(false)
+}
+
+/// 論理モニターの一覧の 1 件（`org.gnome.Mutter.DisplayConfig.GetCurrentState`）。
+type LogicalMonitor = (
+    i32,
+    i32,
+    f64,
+    u32,
+    bool,
+    Vec<(String, String, String, String)>,
+    HashMap<String, OwnedValue>,
+);
+/// `GetCurrentState` の応答（版、モニター、論理モニター、属性）。
+type DisplayState = (
+    u32,
+    Vec<Monitor>,
+    Vec<LogicalMonitor>,
+    HashMap<String, OwnedValue>,
+);
+type Mode = (
+    String,
+    i32,
+    i32,
+    f64,
+    f64,
+    Vec<f64>,
+    HashMap<String, OwnedValue>,
+);
+type Monitor = (
+    (String, String, String, String),
+    Vec<Mode>,
+    HashMap<String, OwnedValue>,
+);
+
+/// コネクタが `connector` のモニターの、論理座標からストリームの座標への倍率。Mutter は、論理の配置
+/// （layout-mode が 1。Wayland の既定）ではストリームの座標をモニターの倍率で割って論理座標にする。
+/// 物理の配置では、論理座標が画素なので 1。読めなければ 1 とする。
+fn stream_scale(bus: &Connection, connector: &str) -> f64 {
+    let state = || -> zbus::Result<DisplayState> {
+        Proxy::new(
+            bus,
+            "org.gnome.Mutter.DisplayConfig",
+            "/org/gnome/Mutter/DisplayConfig",
+            "org.gnome.Mutter.DisplayConfig",
+        )?
+        .call("GetCurrentState", &())
+    };
+    let Ok((_, _, logical, properties)) = state() else {
+        return 1.0;
+    };
+    let layout_mode = properties
+        .get("layout-mode")
+        .and_then(|mode| u32::try_from(mode).ok())
+        // 鍵が無い版は論理の配置。
+        .unwrap_or(1);
+    let scale = logical
+        .iter()
+        .find(|monitor| monitor.5.iter().any(|m| m.0 == connector))
+        .map_or(1.0, |monitor| monitor.2);
+    scale_for(layout_mode, scale)
+}
+
+fn scale_for(layout_mode: u32, scale: f64) -> f64 {
+    if layout_mode == 1 && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    }
 }
 
 /// 入力のセッション（RemoteDesktop）。落とすと終える。
@@ -94,6 +162,8 @@ pub(crate) struct Cast {
     remote: Remote,
     stream: OwnedObjectPath,
     node: u32,
+    /// モニターの論理座標から、ストリームの座標への倍率。
+    scale: f64,
 }
 
 impl Cast {
@@ -103,9 +173,11 @@ impl Cast {
             remote: Remote::create()?,
             stream: OwnedObjectPath::default(),
             node: 0,
+            scale: 1.0,
         };
         // 失敗しても、作ったセッションは落とすときに止める。
         cast.start(connector)?;
+        cast.scale = stream_scale(&cast.remote.bus, connector);
         Ok(cast)
     }
 
@@ -165,8 +237,9 @@ impl Cast {
         self.remote.notify(method, body)
     }
 
-    /// モニターの左上からの論理座標へ動かす。
+    /// モニターの左上からの論理座標へ動かす。Mutter はストリームの座標で受け取る。
     pub(super) fn motion(&self, x: f64, y: f64) -> io::Result<()> {
+        let (x, y) = (x * self.scale, y * self.scale);
         self.notify("NotifyPointerMotionAbsolute", &(self.stream.as_str(), x, y))
     }
 
@@ -183,5 +256,18 @@ impl Cast {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logical_layouts_scale_the_stream_and_physical_ones_do_not() {
+        assert_eq!(scale_for(1, 2.0), 2.0);
+        assert_eq!(scale_for(1, 1.5), 1.5);
+        assert_eq!(scale_for(2, 2.0), 1.0);
+        assert_eq!(scale_for(1, 0.0), 1.0);
     }
 }

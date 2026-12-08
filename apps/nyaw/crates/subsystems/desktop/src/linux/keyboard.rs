@@ -280,17 +280,27 @@ impl os::keyboard::Host for Keyboard {
                 let keys = match output {
                     Output::Keys(keys) => keys,
                     Output::Text(text) => {
+                        let layout = compositor_xkb();
+                        let codes = layout.as_ref().and_then(ctrl_v_codes);
+                        // 貼り付けの Ctrl+V も、同じ wm のキーボードで送る（GNOME の拡張が無くても送れる）。
+                        // 配列から Ctrl と V を引けなければ、コンポジタの手段に頼む。
+                        let ctrl_v = |w: &mut wm::Keyboard| match codes {
+                            Some([ctrl, v]) => wm_ctrl_v(w, ctrl, v),
+                            None => host_ctrl_v(PASTE_HOLD, || true).unwrap_or_else(|| {
+                                Err(io::Error::other("the compositor cannot send keys").into())
+                            }),
+                        };
                         let mut unsent = String::new();
-                        for step in typed(compositor_xkb().as_ref(), &text) {
+                        for step in typed(layout.as_ref(), &text) {
                             match step {
                                 Ok(keys) => {
-                                    paste_unsent(&mut unsent)?;
+                                    paste_unsent(&mut unsent, || ctrl_v(w))?;
                                     wm_keys(w, &keys)?;
                                 }
                                 Err(c) => unsent.push(c),
                             }
                         }
-                        return paste_unsent(&mut unsent);
+                        return paste_unsent(&mut unsent, || ctrl_v(w));
                     }
                 };
                 wm_keys(w, &keys)
@@ -301,16 +311,31 @@ impl os::keyboard::Host for Keyboard {
 
 /// 配列に無い文字 `text` を、クリップボードを借りて貼り付け、空にする。KWin の fake_input は keysym を送れず、
 /// Mutter の NotifyKeyboardKeysym は配列に無い keysym を、成功を返したまま打たない（GNOME 51 で確認）。
-fn paste_unsent(text: &mut String) -> io::Result<()> {
+/// `ctrl_v` は、つないでいるキーボードで `Ctrl+V` を押す。
+fn paste_unsent(
+    text: &mut String,
+    ctrl_v: impl FnOnce() -> super::paste::SendResult,
+) -> io::Result<()> {
     if text.is_empty() {
         return Ok(());
     }
     let text = std::mem::take(text);
-    super::paste::paste(&text, || {
-        host_ctrl_v(PASTE_HOLD, || true)
-            .unwrap_or_else(|| Err(io::Error::other("the compositor cannot send keys").into()))
-    })
-    .map_err(|e| io::Error::other(e.to_string()))
+    super::paste::paste(&text, ctrl_v).map_err(|e| io::Error::other(e.to_string()))
+}
+
+/// [`wm::Keyboard`] で、キーコード `ctrl` と `v` の `Ctrl+V` を押す。
+fn wm_ctrl_v(w: &mut wm::Keyboard, ctrl: u16, v: u16) -> super::paste::SendResult {
+    use super::paste::SendError;
+    w.key(ctrl, true)?;
+    std::thread::sleep(MODIFIER_SETTLE);
+    let pressed = w.key(v, true);
+    if pressed.is_ok() {
+        std::thread::sleep(PASTE_HOLD);
+    }
+    // 押したキーは、途中で失敗しても離す。
+    let released = w.key(v, false).and(w.key(ctrl, false));
+    pressed.and(released).map_err(SendError::possibly_sent)?;
+    Ok(true)
 }
 
 /// 貼り付けの `Ctrl+V` を押したままにする間（ゲームはフレームごとにキーを読む）。
@@ -989,23 +1014,47 @@ impl Wlr {
             // 切り替えが間に合わず、文字の無いキーが届く（sway で確認）。
             Output::Text(text) => {
                 let layout = Layout::parse(&self.system);
+                let codes = layout.as_ref().and_then(ctrl_v_codes);
+                // 文字は Caps Lock に関わらずその文字にする（Caps Lock の間は「a」が「A」になる）。
+                let locked = std::mem::take(&mut self.locked);
+                self.modifiers();
                 let mut unsent = String::new();
-                for step in typed(layout.as_ref(), &text) {
-                    match step {
-                        Ok(keys) => {
-                            self.flush_keys()?;
-                            paste_unsent(&mut unsent)?;
-                            self.keys(keys);
+                let mut typing = || -> io::Result<()> {
+                    for step in typed(layout.as_ref(), &text) {
+                        match step {
+                            Ok(keys) => {
+                                self.flush_keys()?;
+                                paste_unsent(&mut unsent, || self.ctrl_v(codes))?;
+                                self.keys(keys);
+                            }
+                            Err(c) => unsent.push(c),
                         }
-                        Err(c) => unsent.push(c),
                     }
-                }
-                self.flush_keys()?;
-                paste_unsent(&mut unsent)?;
-                return Ok(());
+                    self.flush_keys()?;
+                    paste_unsent(&mut unsent, || self.ctrl_v(codes))
+                };
+                let typed = typing();
+                self.locked = locked;
+                self.modifiers();
+                return typed.and(self.flush_keys());
             }
         }
         self.flush_keys()
+    }
+
+    /// この仮想キーボードで、配列のキーコード `codes`（Ctrl と V）の `Ctrl+V` を押す。
+    fn ctrl_v(&mut self, codes: Option<[u16; 2]>) -> super::paste::SendResult {
+        use super::paste::SendError;
+        let Some([ctrl, v]) = codes else {
+            return Err(io::Error::other("the keyboard layout has no Ctrl+V").into());
+        };
+        let key = |code, down| KeyEvent { code, down };
+        self.keys(vec![key(ctrl, true), key(v, true)]);
+        self.flush_keys().map_err(SendError::possibly_sent)?;
+        std::thread::sleep(PASTE_HOLD);
+        self.keys(vec![key(v, false), key(ctrl, false)]);
+        self.flush_keys().map_err(SendError::possibly_sent)?;
+        Ok(true)
     }
 
     /// 送ったキーをコンポジタへ届け、処理されるのを待つ。

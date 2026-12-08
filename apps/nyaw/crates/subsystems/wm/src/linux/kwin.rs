@@ -40,10 +40,11 @@ static NEXT: AtomicU32 = AtomicU32::new(0);
 /// 呼び出しは直列にする。
 static BUSY: Mutex<()> = Mutex::new(());
 
-/// スクリプトから届いた一覧（呼び出しの番号ごと）。
+/// 待っている呼び出しの番号と、スクリプトから届いた一覧。待っていない番号の応答（期限の後に届いたもの）は
+/// 受け取らず、溜めない。
 #[derive(Default)]
 struct Replies {
-    received: Mutex<HashMap<String, String>>,
+    received: Mutex<HashMap<String, Option<String>>>,
     arrived: Condvar,
 }
 
@@ -59,12 +60,11 @@ struct Receiver;
 impl Receiver {
     fn windows(&self, call: String, json: String) {
         let replies = replies();
-        replies
-            .received
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(call, json);
-        replies.arrived.notify_all();
+        let mut received = replies.received.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(slot) = received.get_mut(&call) {
+            *slot = Some(json);
+            replies.arrived.notify_all();
+        }
     }
 }
 
@@ -86,15 +86,25 @@ pub(super) fn windows() -> Option<Vec<Window>> {
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let call = format!("{}-{n}", std::process::id());
     let sender = bus.unique_name()?.to_string();
-    if !inject(bus, &windows_script(&sender, &call), "windows", n) {
-        return None;
-    }
     let replies = replies();
+    let lock = || replies.received.lock().unwrap_or_else(|e| e.into_inner());
+    lock().insert(call.clone(), None);
+    let json = if inject(bus, &windows_script(&sender, &call), "windows", n) {
+        wait_reply(replies, &call)
+    } else {
+        None
+    };
+    lock().remove(&call);
+    parse(&json?)
+}
+
+/// 呼び出し `call` の応答を `WAIT` まで待つ。
+fn wait_reply(replies: &Replies, call: &str) -> Option<String> {
     let deadline = Instant::now() + WAIT;
     let mut received = replies.received.lock().unwrap_or_else(|e| e.into_inner());
     loop {
-        if let Some(json) = received.remove(&call) {
-            return parse(&json);
+        if let Some(json) = received.get_mut(call).and_then(Option::take) {
+            return Some(json);
         }
         let left = deadline.checked_duration_since(Instant::now())?;
         received = replies
@@ -305,7 +315,7 @@ impl FakeInput {
     pub(super) fn new(reason: &str) -> Option<Self> {
         let wayland = Wayland::connect_to_env().ok()?;
         let (globals, queue) = registry_queue_init::<State>(&wayland).ok()?;
-        let fake: OrgKdeKwinFakeInput = globals.bind(&queue.handle(), 4..=4, ()).ok()?;
+        let fake: OrgKdeKwinFakeInput = globals.bind(&queue.handle(), 4..=5, ()).ok()?;
         fake.authenticate("nyaw".into(), reason.into());
         Some(Self {
             wayland,
@@ -319,6 +329,28 @@ impl FakeInput {
     fn flush(&mut self) -> std::io::Result<()> {
         self.queue
             .roundtrip(&mut self.state)
+            .map(drop)
+            .map_err(std::io::Error::other)
+    }
+
+    /// 送った要求を届け、`deadline` まで KWin からの出来事を待って処理する。応答しない KWin でも、期限で戻る。
+    fn dispatch_until(&mut self, deadline: Instant) -> std::io::Result<()> {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        self.queue.flush().map_err(std::io::Error::other)?;
+        if let Some(guard) = self.queue.prepare_read() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let timeout = Timespec {
+                tv_sec: left.as_secs() as i64,
+                tv_nsec: i64::from(left.subsec_nanos()),
+            };
+            let fd = guard.connection_fd();
+            let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+            if poll(&mut fds, Some(&timeout))? > 0 {
+                guard.read().map_err(std::io::Error::other)?;
+            }
+        }
+        self.queue
+            .dispatch_pending(&mut self.state)
             .map(drop)
             .map_err(std::io::Error::other)
     }
@@ -354,8 +386,11 @@ impl FakeInput {
 
 impl Drop for FakeInput {
     fn drop(&mut self) {
-        self.fake.destroy();
-        let _ = self.wayland.flush();
+        // destroy は版 5 から。版 4 では、接続を閉じれば KWin が片付ける。
+        if wayland_client::Proxy::version(&self.fake) >= 5 {
+            self.fake.destroy();
+            let _ = self.wayland.flush();
+        }
     }
 }
 
@@ -385,7 +420,7 @@ impl Cast {
         let stream = screencast.stream_output(&output, CURSOR_METADATA, &qh, ());
         let deadline = Instant::now() + CAST_WAIT;
         let node = loop {
-            if let Err(error) = input.flush() {
+            if let Err(error) = input.dispatch_until(deadline) {
                 break Err(error);
             }
             match input.state.cast.take() {
@@ -397,7 +432,7 @@ impl Cast {
                         "KWin did not start the stream",
                     ));
                 }
-                None => std::thread::sleep(Duration::from_millis(20)),
+                None => {}
             }
         };
         // wl_output の release は版 3 から。版 1 で束縛したので、接続を閉じるまで残す。
@@ -481,13 +516,21 @@ impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for State {
 
 /// フォーカスのある所へ、evdev のキーコード `codes` を順に押し、`hold` の後に逆順に離す。
 /// fake_input（キーは版 4 から）が無い KWin では `None`。
+/// 修飾キーの後に置く間。
+const MODIFIER_SETTLE: Duration = Duration::from_millis(5);
+
 pub(super) fn chord(codes: &[u16], hold: Duration) -> Option<std::io::Result<()>> {
     let mut input = FakeInput::new("paste text into a game")?;
     let mut send = || -> std::io::Result<()> {
-        for &code in codes {
+        // 1 つずつ届け、間を置く。KWin は、修飾キーの直後のキーを、前の修飾子の状態のままアプリへ送ることがある
+        // （desktop の VR のキーボードと同じ扱い）。
+        for (i, &code) in codes.iter().enumerate() {
+            if i > 0 {
+                std::thread::sleep(MODIFIER_SETTLE);
+            }
             input.fake.keyboard_key(code.into(), 1);
+            input.flush()?;
         }
-        input.flush()?;
         std::thread::sleep(hold);
         for &code in codes.iter().rev() {
             input.fake.keyboard_key(code.into(), 0);

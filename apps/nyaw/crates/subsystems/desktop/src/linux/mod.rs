@@ -50,6 +50,11 @@ enum Backend {
     Portal,
 }
 
+/// `NYAW_CAPTURE=portal` で portal を指定したか（KDE と GNOME でも、コンポジタ自身の取り込みを使わない）。
+fn forced_portal() -> bool {
+    std::env::var("NYAW_CAPTURE").as_deref() == Ok("portal")
+}
+
 /// 環境変数 `NYAW_CAPTURE`（`x11` / `wlr` / `portal`）で選ぶ。指定が無ければ、Wayland で wlr-screencopy を
 /// 提供していれば wlroots、提供していなければ portal、Wayland でなければ X11 を使う。
 fn backend() -> Result<Backend, Error> {
@@ -117,6 +122,8 @@ pub(super) fn open(
     Ok(match backend()? {
         Backend::X11 => Box::new(x11::Capture::new(source, wake, import)?),
         Backend::Wlr => Box::new(wlr::Capture::new(source, wake, import)?),
+        // `NYAW_CAPTURE=portal` の指定は、その方式を必ず使う。
+        Backend::Portal if forced_portal() => Box::new(portal::Capture::new(source, wake, import)?),
         // コンポジタ自身の取り込み（KDE と GNOME）が使えれば、確認画面を出さずに配信する。使えなければ portal を使う。
         Backend::Portal => match native::Capture::new(&source, wake.clone(), import.clone()) {
             Some(Ok(capture)) => Box::new(capture),
@@ -163,7 +170,9 @@ fn drop_on_screen(onto: &Source, x: f32, y: f32, types: &[&str], data: &[u8]) ->
 
 /// Wayland のデスクトップで、`at`（論理座標）の最も手前のウィンドウが Xwayland のものなら、XDND で直接渡す。
 /// Wayland のドラッグから Xwayland のウィンドウへの受け渡しは、コンポジタによっては届かない（Hyprland で確認）。
-/// X11 のウィンドウでなければ `None`。
+/// X11 のウィンドウでなければ `None`。X11 は Wayland のウィンドウを知らないので、X11 で `at` にあるウィンドウが、
+/// コンポジタの言う最も手前のウィンドウと同じプロセスのものであるときだけ渡す（手前の Wayland のウィンドウの
+/// 後ろにある、別のアプリの X11 のウィンドウへ渡さない）。
 fn drop_on_x11_at(at: (i32, i32), types: &[&str], data: &[u8]) -> Option<Result<(), Error>> {
     let top = wm::window_at(at)?;
     if !text::has_x11_window(top.pid) {
@@ -174,6 +183,9 @@ fn drop_on_x11_at(at: (i32, i32), types: &[&str], data: &[u8]) -> Option<Result<
     let (conn, screen) = x11rb::connect(None).ok()?;
     let root = conn.setup().roots[screen].root;
     let target = xdnd::window_at(&conn, root, at).ok()??;
+    if xdnd::owner_pid(&conn, root, target) != Some(top.pid) {
+        return None;
+    }
     Some(xdnd::drop_data(&conn, root, target, Some(at), types, data))
 }
 

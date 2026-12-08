@@ -17,9 +17,17 @@ const INTERFACE: &str = "io.github.nekochanfood.Nyaw.Agent1";
 /// この版の契約。版が違うエージェントは使わない（メソッドの型が違う可能性がある）。
 const VERSION: u32 = 1;
 
+/// 拡張の応答を待つ上限。固まった gnome-shell で、呼び出し側のスレッドが滞留しないようにする。
+const WAIT: Duration = Duration::from_secs(5);
+
 fn bus() -> Option<&'static Connection> {
     static BUS: OnceLock<Option<Connection>> = OnceLock::new();
-    BUS.get_or_init(|| Connection::session().ok()).as_ref()
+    BUS.get_or_init(|| {
+        zbus::blocking::connection::Builder::session()
+            .and_then(|builder| builder.method_timeout(WAIT).build())
+            .ok()
+    })
+    .as_ref()
 }
 
 fn call<B>(method: &str, body: &B) -> zbus::Result<zbus::message::Message>
@@ -40,14 +48,25 @@ fn capabilities() -> Option<Vec<String>> {
     (version == VERSION).then_some(capabilities)
 }
 
-/// 拡張が動いていて、この版の契約を持つか。
+/// 拡張が動いていて、この版の契約で `names` の機能をすべて持つか。古い拡張には無い機能があるので、
+/// 使う前に機能の名前を確かめる。
+fn has(names: &[&str]) -> bool {
+    capabilities().is_some_and(|c| names.iter().all(|name| c.iter().any(|c| c == name)))
+}
+
+/// 拡張がウィンドウの一覧と前面化を持つか（GNOME をコンポジタとして選ぶ条件）。
 pub(super) fn available() -> bool {
-    capabilities().is_some()
+    has(&["windows", "activate"])
+}
+
+/// 拡張がキーを送れるか。
+pub(super) fn keys_available() -> bool {
+    has(&["keys"])
 }
 
 /// 拡張がポインタを動かせるか（`pointer` の機能は、契約の版 1 の途中で足した）。
 pub(super) fn pointer_available() -> bool {
-    capabilities().is_some_and(|c| c.iter().any(|c| c == "pointer"))
+    has(&["pointer"])
 }
 
 pub(super) fn motion(x: i32, y: i32) -> std::io::Result<()> {
@@ -116,11 +135,14 @@ pub(super) fn chord(keysyms: &[u32], hold: Duration) -> std::io::Result<()> {
     if result.is_ok() {
         std::thread::sleep(hold);
     }
-    // 押したキーは、途中で失敗しても離す（押したままにしない）。
-    let released = pressed
-        .iter()
-        .rev()
-        .try_for_each(|&keysym| key(keysym, false));
+    // 押したキーは、途中で失敗しても、離すのに 1 つ失敗しても、すべて離す（押したままにしない）。
+    let mut released = Ok(());
+    for &keysym in pressed.iter().rev() {
+        let next = key(keysym, false);
+        if released.is_ok() {
+            released = next;
+        }
+    }
     result.and(released)
 }
 
@@ -198,14 +220,40 @@ mod tests {
     fn the_contract_has_the_methods_called_here() {
         let xml = include_str!("../../agents/interface.xml");
         assert!(xml.contains(&format!(r#"<interface name="{INTERFACE}">"#)));
-        for method in ["Describe", "Windows", "Activate", "Key"] {
-            assert!(
-                xml.contains(&format!(r#"<method name="{method}">"#)),
+        // ここで送る値と受け取る値の型（入力、出力の順）。
+        let methods = [
+            ("Describe", "", "usas"),
+            ("Windows", "", "aa{sv}"),
+            ("Activate", "u", "b"),
+            ("Key", "ub", ""),
+            ("Pointer", "dd", ""),
+            ("Button", "ub", ""),
+        ];
+        for (method, inputs, outputs) in methods {
+            let start = xml
+                .find(&format!(r#"<method name="{method}">"#))
+                .unwrap_or_else(|| panic!("{method}"));
+            let body = &xml[start..start + xml[start..].find("</method>").unwrap()];
+            let types = |direction: &str| -> String {
+                body.split("<arg ")
+                    .skip(1)
+                    .filter(|arg| arg.contains(&format!(r#"direction="{direction}""#)))
+                    .map(|arg| {
+                        arg.split(r#"type=""#)
+                            .nth(1)
+                            .unwrap()
+                            .split('"')
+                            .next()
+                            .unwrap()
+                    })
+                    .collect()
+            };
+            assert_eq!(
+                (types("in"), types("out")),
+                (inputs.into(), outputs.into()),
                 "{method}"
             );
         }
-        assert!(xml.contains(r#"<arg name="windows" type="aa{sv}" direction="out"/>"#));
-        assert!(xml.contains(r#"<arg name="keysym" type="u" direction="in"/>"#));
         let extension = include_str!("../../agents/gnome/extension.js");
         assert!(extension.contains(&format!("const NAME = '{NAME}';")));
         assert!(extension.contains(&format!("const PATH = '{PATH}';")));

@@ -59,6 +59,6 @@ nyaw --steamvr-autostart=off  # SteamVR と連動した起動を無効にする
   - X11 のディスプレイ: Qt のアプリと Chromium の画像は送れません。Firefox の画像は、ファイルではなく URL として渡ります。
   - sway のディスプレイ: Xwayland（X11）のアプリからは送れません。
 - Wayland ネイティブのゲームへは、sway、Hyprland、KDE Plasma で文字、ファイル、画像を送れます。GNOME では、nyaw の GNOME Shell 拡張を有効にしているときだけ送れます。拡張があれば、X11（Xwayland を含む）のゲームへの文字も、確認画面を出さずに送れます。
-- Linux では、ディスプレイ全体の配信から、nyaw から起動したアプリのウィンドウへはドラッグ＆ドロップできません。逆の向きは、X11、sway、KDE Plasma、GNOME のディスプレイで使えます。
+- Linux では、ディスプレイ全体の配信から、nyaw から起動したアプリのウィンドウへはドラッグ＆ドロップできません。逆の向きは、X11、sway、Hyprland、KDE Plasma、GNOME のディスプレイで使えます（GNOME では、nyaw の GNOME Shell 拡張を有効にしているときだけ）。
 - sway では、ディスプレイの配信で Wayland のアプリから Xwayland のウィンドウへドラッグすると、届かないことがあります。
 - Linux では、直前に選択した文字を送ります。選択を解除した後や、選択していない所を押した場合も、残っていれば送ります。

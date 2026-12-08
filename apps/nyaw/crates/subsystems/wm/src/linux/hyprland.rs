@@ -61,31 +61,59 @@ fn newest(dir: &Path) -> Option<String> {
 }
 
 pub(super) fn windows() -> Option<Vec<Window>> {
-    windows_in(&serde_json::from_str(&run(&["-j", "clients"])?).ok()?)
+    let clients = serde_json::from_str(&run(&["-j", "clients"])?).ok()?;
+    let monitors = serde_json::from_str(&run(&["-j", "monitors"])?).ok()?;
+    windows_in(&clients, &visible_workspaces(&monitors))
 }
 
-/// 見えているウィンドウを、フォーカスを持った新しい順（`focusHistoryID` の小さい順）に並べる。Hyprland は
-/// 重なり順を返さないので、最近フォーカスを持ったものほど手前にあるとみなす。フォーカスを移すときに使うので、
-/// 別のワークスペースのウィンドウも含める。
-fn windows_in(clients: &Value) -> Option<Vec<Window>> {
-    let mut windows: Vec<(i64, Window)> = clients
+/// 出力に映っているワークスペース（通常と special）の番号。
+fn visible_workspaces(monitors: &Value) -> Vec<i64> {
+    monitors
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|m| [&m["activeWorkspace"]["id"], &m["specialWorkspace"]["id"]])
+        .filter_map(Value::as_i64)
+        .filter(|id| *id != 0)
+        .collect()
+}
+
+/// 映っているワークスペースの見えているウィンドウを、手前から順に並べる。Hyprland は重なり順を返さないので、
+/// 全画面、浮動、タイルの層の順に置き、同じ層の中では最近フォーカスを持ったもの（`focusHistoryID` の小さい
+/// もの）ほど手前とみなす。タイルのウィンドウは重ならない。フォーカスの履歴に無いもの（-1）は層の最後に置く。
+fn windows_in(clients: &Value, visible: &[i64]) -> Option<Vec<Window>> {
+    let mut windows: Vec<((u8, i64), Window)> = clients
         .as_array()?
         .iter()
         .filter(|w| mapped(w))
+        .filter(|w| {
+            w["workspace"]["id"]
+                .as_i64()
+                .is_some_and(|id| visible.contains(&id))
+        })
         .filter_map(|w| {
             let pid = u32::try_from(w["pid"].as_u64()?).ok()?;
-            let history = w["focusHistoryID"].as_i64().unwrap_or(i64::MAX);
+            let history = w["focusHistoryID"].as_i64();
+            let fullscreen =
+                w["fullscreen"].as_i64().is_some_and(|f| f != 0) || w["fullscreen"] == true;
+            let layer = if fullscreen {
+                0
+            } else if w["floating"] == true {
+                1
+            } else {
+                2
+            };
             Some((
-                history,
+                (layer, history.filter(|h| *h >= 0).unwrap_or(i64::MAX)),
                 Window {
                     pid,
                     rect: rect_of(w)?,
-                    focused: history == 0,
+                    focused: history == Some(0),
                 },
             ))
         })
         .collect();
-    windows.sort_by_key(|(history, _)| *history);
+    windows.sort_by_key(|(order, _)| *order);
     Some(windows.into_iter().map(|(_, w)| w).collect())
 }
 
@@ -131,18 +159,32 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn mapped_windows_are_ordered_by_the_focus_history() {
+    fn visible_windows_are_ordered_by_layer_and_focus_history() {
+        let on = |id: i64| serde_json::json!({"id": id});
         let clients = serde_json::json!([
-            {"pid": 7, "mapped": true, "at": [0, 0], "size": [10, 10], "focusHistoryID": 1},
-            {"pid": 8, "mapped": true, "at": [800, 100], "size": [400, 300], "focusHistoryID": 0},
-            {"pid": 7, "mapped": false, "at": [0, 0], "size": [2000, 2000], "focusHistoryID": 2},
-            {"pid": 7, "mapped": true, "hidden": true, "at": [0, 0], "size": [3000, 3000]},
+            {"pid": 7, "mapped": true, "at": [0, 0], "size": [10, 10], "focusHistoryID": 1, "workspace": on(1)},
+            {"pid": 8, "mapped": true, "at": [800, 100], "size": [400, 300], "focusHistoryID": 0, "workspace": on(1)},
+            {"pid": 9, "mapped": true, "at": [0, 0], "size": [10, 10], "focusHistoryID": -1, "workspace": on(1)},
+            // 浮動のウィンドウは、最近フォーカスを持ったタイルのウィンドウより手前にある。
+            {"pid": 10, "mapped": true, "floating": true, "at": [0, 0], "size": [10, 10], "focusHistoryID": 3, "workspace": on(1)},
+            // 映っていないワークスペース、マップされていないもの、隠れたものは除く。
+            {"pid": 11, "mapped": true, "at": [0, 0], "size": [10, 10], "focusHistoryID": 2, "workspace": on(2)},
+            {"pid": 7, "mapped": false, "at": [0, 0], "size": [2000, 2000], "focusHistoryID": 4, "workspace": on(1)},
+            {"pid": 7, "mapped": true, "hidden": true, "at": [0, 0], "size": [3000, 3000], "workspace": on(1)},
         ]);
-        let windows = windows_in(&clients).unwrap();
-        assert_eq!(windows.iter().map(|w| w.pid).collect::<Vec<_>>(), [8, 7]);
-        assert!(windows[0].focused && !windows[1].focused);
+        let monitors = serde_json::json!([
+            {"activeWorkspace": {"id": 1}, "specialWorkspace": {"id": 0}},
+        ]);
+        let visible = visible_workspaces(&monitors);
+        assert_eq!(visible, [1]);
+        let windows = windows_in(&clients, &visible).unwrap();
         assert_eq!(
-            windows[0].rect,
+            windows.iter().map(|w| w.pid).collect::<Vec<_>>(),
+            [10, 8, 7, 9]
+        );
+        assert!(windows[1].focused && !windows[0].focused && !windows[3].focused);
+        assert_eq!(
+            windows[1].rect,
             Rect {
                 x: 800,
                 y: 100,

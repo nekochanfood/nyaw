@@ -95,6 +95,28 @@ pub(super) fn window_at(
     }
 }
 
+/// `window` か、その先祖のうち最初に `_NET_WM_PID` を持つウィンドウのプロセス。分からなければ `None`。
+pub(super) fn owner_pid(conn: &RustConnection, root: Window, mut window: Window) -> Option<u32> {
+    let wm_pid = conn
+        .intern_atom(false, b"_NET_WM_PID")
+        .ok()?
+        .reply()
+        .ok()?
+        .atom;
+    while window != root && window != x11rb::NONE {
+        let property = conn
+            .get_property(false, window, wm_pid, AtomEnum::CARDINAL, 0, 1)
+            .ok()?
+            .reply()
+            .ok()?;
+        if let Some(pid) = property.value32().and_then(|mut v| v.next()) {
+            return Some(pid);
+        }
+        window = conn.query_tree(window).ok()?.reply().ok()?.parent;
+    }
+    None
+}
+
 /// `data` を `types` の形式として、`target` の `at`（ルートの座標。`None` は中央）へのドロップとして渡す。
 pub(super) fn drop_data(
     conn: &RustConnection,

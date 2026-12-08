@@ -48,7 +48,9 @@ class Agent {
     constructor() {
         // 仮想キーボードは先に作っておく。席にキーボードが無い環境（ヘッドレス）では、作った後でアプリが
         // キーボードを掴むので、送る直前に作ると最初のキーが届かない。
-        const seat = global.stage.get_context().get_backend().get_default_seat();
+        // GNOME 45 の Clutter には Actor.get_context が無い（46 から）。
+        const backend = global.stage.get_context?.().get_backend() ?? Clutter.get_default_backend();
+        const seat = backend.get_default_seat();
         this._keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         this._pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
         // 呼び出し元ごとの、押したままのキーとボタン（離す関数）。
@@ -82,7 +84,9 @@ class Agent {
 
     Windows() {
         const focus = keyboardFocus();
-        return normalWindows().map(w => {
+        // 見えているものだけ返す（前面化はほかのワークスペースのウィンドウにもできる）。
+        const workspace = global.workspace_manager.get_active_workspace();
+        return normalWindows().filter(w => w.located_on_workspace(workspace)).map(w => {
             const r = w.get_frame_rect();
             return {
                 id: new GLib.Variant('s', String(w.get_id())),
@@ -111,8 +115,11 @@ class Agent {
                 global.stage.set_key_focus(null);
         };
         if (Main.overview.visible) {
-            const id = Main.overview.connect('hidden', () => {
-                Main.overview.disconnect(id);
+            if (this._overviewHidden)
+                Main.overview.disconnect(this._overviewHidden);
+            this._overviewHidden = Main.overview.connect('hidden', () => {
+                Main.overview.disconnect(this._overviewHidden);
+                this._overviewHidden = 0;
                 focus();
             });
             Main.overview.hide();
@@ -139,6 +146,10 @@ class Agent {
     }
 
     destroy() {
+        // 無効にした後で、待っていた前面化が起きないようにする。
+        if (this._overviewHidden)
+            Main.overview.disconnect(this._overviewHidden);
+        this._overviewHidden = 0;
         for (const held of this._held.values())
             Gio.bus_unwatch_name(held.watch);
         this._held.clear();

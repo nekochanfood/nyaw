@@ -8204,6 +8204,7 @@ name = "wm"
 version = "2026.0.5-dev.0"
 dependencies = [
  "logger",
+ "rustix",
  "serde_json",
  "wayland-client",
  "wayland-protocols-plasma",

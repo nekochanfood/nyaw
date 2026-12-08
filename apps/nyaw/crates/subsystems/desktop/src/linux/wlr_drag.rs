@@ -615,27 +615,24 @@ pub(super) fn take_into(
         }
     }
     // Xwayland のアプリのドラッグは、XdndSelection から読む（KWin は、Wayland のドラッグへ移す途中で中身を落とすことが
-    // ある）。読んだ後は、押した位置で離して終える。
-    let taken = match super::text::host_x11_dragged(dropped) {
-        Some(x11) => {
+    // ある）。どちらでも、ドラッグは nyaw の面の上で離して終える（ポインターの残る位置で離すと、そこにある別の
+    // アプリ（ほかの画面のファイルマネージャーなど）が受け取ってしまう）。
+    let x11 = super::text::host_x11_dragged(dropped);
+    let mut released = false;
+    let taken = roam.take(
+        at,
+        || {
+            released = true;
             lift();
-            Ok(Some(x11))
-        }
-        None => {
-            let mut released = false;
-            let taken = roam.take(
-                at,
-                || {
-                    released = true;
-                    lift();
-                },
-                |types, read| dropped(types, read),
-            );
-            if !released {
-                lift();
-            }
-            taken
-        }
+        },
+        |types, read| dropped(types, read),
+    );
+    if !released {
+        lift();
+    }
+    let taken = match x11 {
+        Some(x11) => Ok(Some(x11)),
+        None => taken,
     };
     taken.and_then(|dropped| match dropped {
         Some(Dropped::Link(url)) => super::text::type_text(pid, &url),
