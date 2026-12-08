@@ -12,7 +12,7 @@
     <!--
       version: 契約の版（このファイルは 1）。
       compositor: エージェントが動くコンポジタの名前と版（"gnome-shell 51.1" など。記録用）。
-      capabilities: 持つ機能の名前。windows（Windows）、activate（Activate）、keys（Key）。
+      capabilities: 持つ機能の名前。windows（Windows）、activate（Activate）、keys（Key）、pointer（Pointer、Button）。
     -->
     <method name="Describe">
       <arg name="version" type="u" direction="out"/>
@@ -35,6 +35,16 @@
     <!-- キーボードのフォーカス先へ、keysym のキーを押すか離す。配列からキーを引くのはコンポジタが行う。 -->
     <method name="Key">
       <arg name="keysym" type="u" direction="in"/>
+      <arg name="down" type="b" direction="in"/>
+    </method>
+    <!-- ポインタを、デスクトップの論理座標の (x, y) へ動かす。 -->
+    <method name="Pointer">
+      <arg name="x" type="d" direction="in"/>
+      <arg name="y" type="d" direction="in"/>
+    </method>
+    <!-- ポインタのボタン（1 が左、2 が中、3 が右）を押すか離す。 -->
+    <method name="Button">
+      <arg name="button" type="u" direction="in"/>
       <arg name="down" type="b" direction="in"/>
     </method>
   </interface>

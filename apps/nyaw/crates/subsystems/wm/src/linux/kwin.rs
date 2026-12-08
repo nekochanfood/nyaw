@@ -146,7 +146,12 @@ pub(super) fn focus(pid: u32) -> bool {
     let Some(bus) = bus() else {
         return false;
     };
-    inject(bus, &focus_script(pid), "focus", NEXT.fetch_add(1, Ordering::Relaxed))
+    inject(
+        bus,
+        &focus_script(pid),
+        "focus",
+        NEXT.fetch_add(1, Ordering::Relaxed),
+    )
 }
 
 fn focus_script(pid: u32) -> String {
@@ -189,7 +194,13 @@ fn script_name(what: &str) -> String {
     format!("nyaw-{what}")
 }
 
-fn scripting<B>(bus: &Connection, path: &str, interface: &str, method: &str, body: &B) -> zbus::Result<zbus::message::Message>
+fn scripting<B>(
+    bus: &Connection,
+    path: &str,
+    interface: &str,
+    method: &str,
+    body: &B,
+) -> zbus::Result<zbus::message::Message>
 where
     B: zbus::export::serde::ser::Serialize + zbus::zvariant::DynamicType,
 {
@@ -198,9 +209,15 @@ where
 
 /// 登録したスクリプトを解除する。存在しないときも解除済みとする。
 fn unload(bus: &Connection, name: &str) -> bool {
-    scripting(bus, "/Scripting", "org.kde.kwin.Scripting", "unloadScript", &(name,))
-        .and_then(|reply| reply.body().deserialize::<bool>())
-        .is_ok()
+    scripting(
+        bus,
+        "/Scripting",
+        "org.kde.kwin.Scripting",
+        "unloadScript",
+        &(name,),
+    )
+    .and_then(|reply| reply.body().deserialize::<bool>())
+    .is_ok()
 }
 
 fn run(bus: &Connection, path: &std::path::Path, name: &str) -> bool {
@@ -216,7 +233,14 @@ fn run(bus: &Connection, path: &std::path::Path, name: &str) -> bool {
     let Ok(id @ 0..) = id else {
         return false;
     };
-    scripting(bus, &format!("/Scripting/Script{id}"), "org.kde.kwin.Script", "run", &()).is_ok()
+    scripting(
+        bus,
+        &format!("/Scripting/Script{id}"),
+        "org.kde.kwin.Script",
+        "run",
+        &(),
+    )
+    .is_ok()
 }
 
 struct State;
@@ -251,35 +275,76 @@ pub(super) fn fake_input_available() -> bool {
         return false;
     };
     registry_queue_init::<State>(&wayland).is_ok_and(|(globals, _)| {
-        globals
-            .contents()
-            .with_list(|list| list.iter().any(|g| g.interface == "org_kde_kwin_fake_input" && g.version >= 4))
+        globals.contents().with_list(|list| {
+            list.iter()
+                .any(|g| g.interface == "org_kde_kwin_fake_input" && g.version >= 4)
+        })
     })
+}
+
+/// 束縛した fake_input。キーは版 4 から、ポインタの絶対位置は版 2 から使える。
+pub(crate) struct FakeInput {
+    wayland: Wayland,
+    queue: wayland_client::EventQueue<State>,
+    fake: OrgKdeKwinFakeInput,
+}
+
+impl FakeInput {
+    /// fake_input（版 4）が無い KWin では `None`。
+    pub(super) fn new(reason: &str) -> Option<Self> {
+        let wayland = Wayland::connect_to_env().ok()?;
+        let (globals, queue) = registry_queue_init::<State>(&wayland).ok()?;
+        let fake: OrgKdeKwinFakeInput = globals.bind(&queue.handle(), 4..=4, ()).ok()?;
+        fake.authenticate("nyaw".into(), reason.into());
+        Some(Self {
+            wayland,
+            queue,
+            fake,
+        })
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.queue
+            .roundtrip(&mut State)
+            .map(drop)
+            .map_err(std::io::Error::other)
+    }
+
+    pub(super) fn motion(&mut self, x: i32, y: i32) -> std::io::Result<()> {
+        self.fake.pointer_motion_absolute(x.into(), y.into());
+        self.flush()
+    }
+
+    /// evdev のボタンの番号 `button` を押すか離す。
+    pub(super) fn button(&mut self, button: u32, down: bool) -> std::io::Result<()> {
+        self.fake.button(button, down.into());
+        self.flush()
+    }
+}
+
+impl Drop for FakeInput {
+    fn drop(&mut self) {
+        self.fake.destroy();
+        let _ = self.wayland.flush();
+    }
 }
 
 /// フォーカスのある所へ、evdev のキーコード `codes` を順に押し、`hold` の後に逆順に離す。
 /// fake_input（キーは版 4 から）が無い KWin では `None`。
 pub(super) fn chord(codes: &[u16], hold: Duration) -> Option<std::io::Result<()>> {
-    let wayland = Wayland::connect_to_env().ok()?;
-    let (globals, mut queue) = registry_queue_init::<State>(&wayland).ok()?;
-    let fake: OrgKdeKwinFakeInput = globals.bind(&queue.handle(), 4..=4, ()).ok()?;
-    fake.authenticate("nyaw".into(), "paste text into a game".into());
-    let mut flush = || queue.roundtrip(&mut State).map(drop).map_err(std::io::Error::other);
+    let mut input = FakeInput::new("paste text into a game")?;
     let mut send = || -> std::io::Result<()> {
         for &code in codes {
-            fake.keyboard_key(code.into(), 1);
+            input.fake.keyboard_key(code.into(), 1);
         }
-        flush()?;
+        input.flush()?;
         std::thread::sleep(hold);
         for &code in codes.iter().rev() {
-            fake.keyboard_key(code.into(), 0);
+            input.fake.keyboard_key(code.into(), 0);
         }
-        flush()
+        input.flush()
     };
-    let result = send();
-    fake.destroy();
-    let _ = wayland.flush();
-    Some(result)
+    Some(send())
 }
 
 #[cfg(test)]
@@ -310,10 +375,20 @@ mod tests {
 
     #[test]
     fn a_reply_becomes_windows_in_the_same_order() {
-        let windows = parse("[[42, 10.4, 20, 300, 200, true], [0, 0, 0, 1, 1, false], [7, 0, 0, 800, 600, false]]")
-            .unwrap();
+        let windows = parse(
+            "[[42, 10.4, 20, 300, 200, true], [0, 0, 0, 1, 1, false], [7, 0, 0, 800, 600, false]]",
+        )
+        .unwrap();
         assert_eq!(windows.iter().map(|w| w.pid).collect::<Vec<_>>(), [42, 7]);
-        assert_eq!(windows[0].rect, Rect { x: 10, y: 20, width: 300, height: 200 });
+        assert_eq!(
+            windows[0].rect,
+            Rect {
+                x: 10,
+                y: 20,
+                width: 300,
+                height: 200
+            }
+        );
         assert!(windows[0].focused && !windows[1].focused);
         assert!(parse("garbage").is_none());
     }

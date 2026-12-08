@@ -48,12 +48,13 @@ class Agent {
     constructor() {
         // 仮想キーボードは先に作っておく。席にキーボードが無い環境（ヘッドレス）では、作った後でアプリが
         // キーボードを掴むので、送る直前に作ると最初のキーが届かない。
-        this._keyboard = global.stage.get_context().get_backend().get_default_seat()
-            .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        const seat = global.stage.get_context().get_backend().get_default_seat();
+        this._keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        this._pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
     }
 
     Describe() {
-        return [VERSION, `gnome-shell ${Config.PACKAGE_VERSION}`, ['windows', 'activate', 'keys']];
+        return [VERSION, `gnome-shell ${Config.PACKAGE_VERSION}`, ['windows', 'activate', 'keys', 'pointer']];
     }
 
     Windows() {
@@ -103,9 +104,19 @@ class Agent {
             down ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
     }
 
+    Pointer(x, y) {
+        this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+    }
+
+    Button(button, down) {
+        this._pointer.notify_button(GLib.get_monotonic_time(), button,
+            down ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED);
+    }
+
     destroy() {
         this._keyboard?.run_dispose();
-        this._keyboard = null;
+        this._pointer?.run_dispose();
+        this._keyboard = this._pointer = null;
     }
 }
 

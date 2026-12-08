@@ -83,9 +83,11 @@ pub fn window_center(pid: u32) -> Option<(i32, i32)> {
 }
 
 /// プロセス `pid` の最も大きいウィンドウの中央。手前のほかのウィンドウに中央が覆われていれば、そこへ落とすと
-/// そちらに届くため `None`。
+/// そちらに届くため `None`。このプロセス自身の面（ドラッグの間だけ出す、入力を受けない覆い）は数えない。
 pub fn drop_point(pid: u32) -> Option<(i32, i32)> {
-    drop_point_in(&windows()?, pid)
+    let own = std::process::id();
+    let windows: Vec<Window> = windows()?.into_iter().filter(|w| w.pid != own).collect();
+    drop_point_in(&windows, pid)
 }
 
 /// プロセス `pid` のウィンドウが、キーボードのフォーカスを持つか。
@@ -124,6 +126,42 @@ pub fn chord_available() -> bool {
     return linux::chord_available();
     #[cfg(not(target_os = "linux"))]
     false
+}
+
+/// デスクトップの配置の論理座標で、許可の確認画面を出さずに動かすポインタ（左ボタンだけ）。
+/// 確かめた範囲では、KDE（fake_input）と GNOME（エージェント）で使える。wlroots 系は仮想ポインタ
+/// （zwlr_virtual_pointer_v1）をクライアントが直接使えるので、ここでは持たない。
+pub struct Pointer(#[cfg(target_os = "linux")] linux::Pointer);
+
+impl Pointer {
+    /// 手段を持たない環境では `None`。
+    pub fn new() -> Option<Self> {
+        #[cfg(target_os = "linux")]
+        return linux::Pointer::new().map(Self);
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
+
+    pub fn motion(&mut self, (x, y): (i32, i32)) -> std::io::Result<()> {
+        #[cfg(target_os = "linux")]
+        return self.0.motion(x, y);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (x, y);
+            Ok(())
+        }
+    }
+
+    /// 左ボタンを押すか離す。
+    pub fn button(&mut self, down: bool) -> std::io::Result<()> {
+        #[cfg(target_os = "linux")]
+        return self.0.button(down);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = down;
+            Ok(())
+        }
+    }
 }
 
 /// 使っている手段の名前（ログ用）。手段を持たない環境では `None`。
@@ -168,7 +206,10 @@ mod tests {
     #[test]
     fn the_largest_window_of_the_process_is_chosen() {
         let windows = [window(7, 0, 0, 10, 10), window(7, 800, 100, 400, 300)];
-        assert_eq!(largest(&windows, 7).map(|w| w.rect.center()), Some((1000, 250)));
+        assert_eq!(
+            largest(&windows, 7).map(|w| w.rect.center()),
+            Some((1000, 250))
+        );
         assert!(largest(&windows, 8).is_none());
     }
 

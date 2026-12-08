@@ -152,11 +152,8 @@ fn drop_on_window(pid: u32, uris: &[String]) -> Result<(), Error> {
     if x11.is_ok() {
         return x11;
     }
-    // Wayland の送信元には受信先が通知されない。確かめた sway のほかは、座標だけで配送しない。
-    let point = (wm::backend() == Some("sway"))
-        .then(|| wm::drop_point(pid))
-        .flatten();
-    match point {
+    // Wayland の送信元には受信先が通知されないので、wm がウィンドウの重なりを知っている環境でだけ、座標で配送する。
+    match wm::drop_point(pid) {
         // 照会と解放の間に別のウィンドウが中心を覆っていないか、離す直前にも確かめる。
         Some(at) => wlr_drag::Roam::new()?.drop_data(
             at,

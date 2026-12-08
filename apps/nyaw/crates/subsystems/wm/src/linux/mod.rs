@@ -21,7 +21,8 @@ enum Host {
 }
 
 fn desktop_is(name: &str) -> bool {
-    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|d| d.eq_ignore_ascii_case(name)))
+    std::env::var("XDG_CURRENT_DESKTOP")
+        .is_ok_and(|d| d.split(':').any(|d| d.eq_ignore_ascii_case(name)))
 }
 
 fn wayland() -> bool {
@@ -102,9 +103,47 @@ pub(crate) fn chord_available() -> bool {
     }
 }
 
+/// 許可の確認画面を出さずに動かすポインタ。wlroots 系は desktop の仮想ポインタを使うので持たない。
+pub(crate) enum Pointer {
+    Kwin(kwin::FakeInput),
+    Gnome,
+}
+
+const BTN_LEFT: u32 = 0x110;
+
+impl Pointer {
+    pub(crate) fn new() -> Option<Self> {
+        match host()? {
+            Host::Kwin => kwin::FakeInput::new("drop data into a window").map(Self::Kwin),
+            Host::Gnome => gnome::pointer_available().then_some(Self::Gnome),
+            Host::Sway | Host::Hyprland => None,
+        }
+    }
+
+    pub(crate) fn motion(&mut self, x: i32, y: i32) -> std::io::Result<()> {
+        match self {
+            Self::Kwin(input) => input.motion(x, y),
+            Self::Gnome => gnome::motion(x, y),
+        }
+    }
+
+    pub(crate) fn button(&mut self, down: bool) -> std::io::Result<()> {
+        match self {
+            Self::Kwin(input) => input.button(BTN_LEFT, down),
+            // Clutter のボタンの番号は X11 と同じで、1 が左。
+            Self::Gnome => gnome::button(1, down),
+        }
+    }
+}
+
 /// 外部コマンドを `wait` まで実行する。応答しない道具で、呼び出し側のスレッドが滞留しないようにする。
 /// 成功したときだけ標準出力を返す。
-fn run_timed(program: &str, args: &[&str], env: &[(&str, &str)], wait: Duration) -> Option<Vec<u8>> {
+fn run_timed(
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    wait: Duration,
+) -> Option<Vec<u8>> {
     use std::{
         io::Read as _,
         process::{Command, Stdio},
@@ -151,9 +190,17 @@ mod tests {
 
     #[test]
     fn a_slow_command_is_cut_off_and_a_fast_one_returns_its_output() {
-        let out = run_timed("sh", &["-c", "printf $V"], &[("V", "ok")], Duration::from_secs(5));
+        let out = run_timed(
+            "sh",
+            &["-c", "printf $V"],
+            &[("V", "ok")],
+            Duration::from_secs(5),
+        );
         assert_eq!(out.as_deref(), Some(&b"ok"[..]));
-        assert_eq!(run_timed("sleep", &["2"], &[], Duration::from_millis(100)), None);
+        assert_eq!(
+            run_timed("sleep", &["2"], &[], Duration::from_millis(100)),
+            None
+        );
         assert_eq!(run_timed("false", &[], &[], Duration::from_secs(5)), None);
     }
 }

@@ -51,9 +51,10 @@ CONFIG
   exit "$(cat "$work/status" 2>/dev/null || echo 1)"
   ;;
 gnome)
-  # 実行中の GNOME セッションの中で、Xwayland の受け手へ文字を送る。
-  # Wayland の受け手への送信は GNOME では未対応なので確かめない。
+  # 実行中の GNOME セッションの中で、Xwayland と Wayland の受け手へ文字を送る。
+  # Wayland の受け手には、エージェント（wm/agents/gnome）が要る。
   NYAW_TEXT_TARGET=x11 "${text_run[@]}"
+  NYAW_TEXT_TARGET=wayland "${text_run[@]}"
   ;;
 hyprland)
   command -v Hyprland >/dev/null || {

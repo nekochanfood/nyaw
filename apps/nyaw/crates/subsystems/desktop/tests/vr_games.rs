@@ -90,7 +90,9 @@ fn game(name: &str, backend: &str, dir: &std::path::Path) -> App {
             .unwrap(),
         log,
     };
-    wait("the game window", || game.read().contains("ready").then_some(()));
+    wait("the game window", || {
+        game.read().contains("ready").then_some(())
+    });
     // 表示された直後は、コンポジタがまだウィンドウを一覧に載せていないことがある。
     thread::sleep(Duration::from_secs(1));
     game
@@ -145,7 +147,8 @@ fn drag_into(from: &Stream, game: &App) {
         from.touch(touch(TouchPhase::Move, moved)).unwrap();
     }
     wait("the dragged item", || from.dragging_item().then_some(()));
-    from.drop_into(touch(TouchPhase::Up, at), game.pid()).unwrap();
+    from.drop_into(touch(TouchPhase::Up, at), game.pid())
+        .unwrap();
 }
 
 fn sha256(path: &std::path::Path) -> String {
@@ -159,7 +162,8 @@ fn each_backend(case: impl Fn(&str)) {
         .into_iter()
         .filter(|backend| {
             println!("== {backend} game");
-            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| case(backend))).is_ok();
+            let ok =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| case(backend))).is_ok();
             !ok
         })
         .collect();
@@ -193,12 +197,18 @@ fn resonite_imports_a_dropped_file() {
     let dir = dir("resonite-file");
     let file = dir.join("nyaw-dropped.txt");
     std::fs::write(&file, CONTENT).unwrap();
-    let expected = format!("import nyaw-dropped.txt {} {}", CONTENT.len(), sha256(&file));
+    let expected = format!(
+        "import nyaw-dropped.txt {} {}",
+        CONTENT.len(),
+        sha256(&file)
+    );
     let (_app, stream) = sender("source", "nyaw-file", &file);
     each_backend(|backend| {
         let game = game("resonite.py", backend, &dir);
         drag_into(&stream, &game);
-        wait("the imported file", || game.read().contains(&expected).then_some(()));
+        wait("the imported file", || {
+            game.read().contains(&expected).then_some(())
+        });
     });
 }
 

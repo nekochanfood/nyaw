@@ -30,17 +30,37 @@ where
     bus.call_method(Some(NAME), PATH, Some(INTERFACE), method, body)
 }
 
+/// 拡張が動いていればその機能の名前、この版の契約を持たなければ `None`。
+fn capabilities() -> Option<Vec<String>> {
+    let reply = call("Describe", &()).ok()?;
+    let (version, _, capabilities) = reply
+        .body()
+        .deserialize::<(u32, String, Vec<String>)>()
+        .ok()?;
+    (version == VERSION).then_some(capabilities)
+}
+
 /// 拡張が動いていて、この版の契約を持つか。
 pub(super) fn available() -> bool {
-    let described = call("Describe", &()).and_then(|reply| {
-        reply
-            .body()
-            .deserialize::<(u32, String, Vec<String>)>()
-    });
-    match described {
-        Ok((version, _, _)) => version == VERSION,
-        Err(_) => false,
-    }
+    capabilities().is_some()
+}
+
+/// 拡張がポインタを動かせるか（`pointer` の機能は、契約の版 1 の途中で足した）。
+pub(super) fn pointer_available() -> bool {
+    capabilities().is_some_and(|c| c.iter().any(|c| c == "pointer"))
+}
+
+pub(super) fn motion(x: i32, y: i32) -> std::io::Result<()> {
+    call("Pointer", &(f64::from(x), f64::from(y)))
+        .map(drop)
+        .map_err(std::io::Error::other)
+}
+
+/// ボタン（1 が左）を押すか離す。
+pub(super) fn button(button: u32, down: bool) -> std::io::Result<()> {
+    call("Button", &(button, down))
+        .map(drop)
+        .map_err(std::io::Error::other)
 }
 
 pub(super) fn windows() -> Option<Vec<Window>> {
@@ -51,9 +71,15 @@ pub(super) fn windows() -> Option<Vec<Window>> {
 
 /// 一覧の 1 件。知らない鍵は読み飛ばし、要る鍵が無いものと最小化したものは除く。
 fn window(entry: &HashMap<String, OwnedValue>) -> Option<Window> {
-    let get = |key: &str| -> Option<Value<'static>> { Some(Value::from(entry.get(key)?.try_clone().ok()?)) };
+    let get = |key: &str| -> Option<Value<'static>> {
+        Some(Value::from(entry.get(key)?.try_clone().ok()?))
+    };
     let int = |key: &str| i32::try_from(get(key)?).ok();
-    let flag = |key: &str| get(key).and_then(|v| bool::try_from(v).ok()).unwrap_or(false);
+    let flag = |key: &str| {
+        get(key)
+            .and_then(|v| bool::try_from(v).ok())
+            .unwrap_or(false)
+    };
     if flag("minimized") {
         return None;
     }
@@ -91,7 +117,10 @@ pub(super) fn chord(keysyms: &[u32], hold: Duration) -> std::io::Result<()> {
         std::thread::sleep(hold);
     }
     // 押したキーは、途中で失敗しても離す（押したままにしない）。
-    let released = pressed.iter().rev().try_for_each(|&keysym| key(keysym, false));
+    let released = pressed
+        .iter()
+        .rev()
+        .try_for_each(|&keysym| key(keysym, false));
     result.and(released)
 }
 
@@ -102,7 +131,12 @@ mod tests {
     fn entry(pairs: &[(&str, Value)]) -> HashMap<String, OwnedValue> {
         pairs
             .iter()
-            .map(|(k, v)| ((*k).to_owned(), OwnedValue::try_from(v.try_clone().unwrap()).unwrap()))
+            .map(|(k, v)| {
+                (
+                    (*k).to_owned(),
+                    OwnedValue::try_from(v.try_clone().unwrap()).unwrap(),
+                )
+            })
             .collect()
     }
 
@@ -121,7 +155,12 @@ mod tests {
             window(&e),
             Some(Window {
                 pid: 42,
-                rect: Rect { x: 10, y: 20, width: 300, height: 200 },
+                rect: Rect {
+                    x: 10,
+                    y: 20,
+                    width: 300,
+                    height: 200
+                },
                 focused: true,
             })
         );
@@ -136,11 +175,20 @@ mod tests {
             ("height", Value::I32(1)),
         ];
         let with = |extra: &[(&str, Value)]| {
-            let mut pairs: Vec<(&str, Value)> = base.iter().map(|(k, v)| (*k, v.try_clone().unwrap())).collect();
+            let mut pairs: Vec<(&str, Value)> = base
+                .iter()
+                .map(|(k, v)| (*k, v.try_clone().unwrap()))
+                .collect();
             pairs.extend(extra.iter().map(|(k, v)| (*k, v.try_clone().unwrap())));
             entry(&pairs)
         };
-        assert!(window(&with(&[("pid", Value::U32(1)), ("minimized", Value::Bool(true))])).is_none());
+        assert!(
+            window(&with(&[
+                ("pid", Value::U32(1)),
+                ("minimized", Value::Bool(true))
+            ]))
+            .is_none()
+        );
         assert!(window(&with(&[("pid", Value::U32(0))])).is_none());
         assert!(window(&with(&[])).is_none());
     }
@@ -151,7 +199,10 @@ mod tests {
         let xml = include_str!("../../agents/interface.xml");
         assert!(xml.contains(&format!(r#"<interface name="{INTERFACE}">"#)));
         for method in ["Describe", "Windows", "Activate", "Key"] {
-            assert!(xml.contains(&format!(r#"<method name="{method}">"#)), "{method}");
+            assert!(
+                xml.contains(&format!(r#"<method name="{method}">"#)),
+                "{method}"
+            );
         }
         assert!(xml.contains(r#"<arg name="windows" type="aa{sv}" direction="out"/>"#));
         assert!(xml.contains(r#"<arg name="keysym" type="u" direction="in"/>"#));

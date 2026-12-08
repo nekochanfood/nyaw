@@ -1,5 +1,6 @@
-//! wlroots 系のホストの Wayland のドラッグ＆ドロップ。ドラッグはポインタの下の自分の面からしか始められず、
+//! ホストの Wayland のドラッグ＆ドロップ。ドラッグはポインタの下の自分の面からしか始められず、
 //! ドラッグ中の中身も自分の面の上でしか分からないので、出力を覆う透明な layer-shell の面を、その間だけ出す。
+//! ポインタは、wlroots 系では仮想ポインタ、KDE と GNOME では wm のポインタ（コンポジタに頼んで動かす）を使う。
 
 use std::{
     io::Read as _,
@@ -18,6 +19,7 @@ use wayland_client::{
         wl_surface,
     },
 };
+use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 use wayland_protocols_wlr::{
     layer_shell::v1::client::{zwlr_layer_shell_v1 as shell, zwlr_layer_surface_v1 as layer},
     virtual_pointer::v1::client::{
@@ -99,12 +101,38 @@ fn write_payload_until<W: std::io::Write + AsFd>(mut file: W, data: &[u8], deadl
     }
 }
 
-/// 出力の配置の論理座標で指すポインタ（出力に結び付けない仮想ポインタ）。
+/// 出力を覆う面の役割。
+enum Cover {
+    Layer(layer::ZwlrLayerSurfaceV1),
+    Toplevel(xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel),
+}
+
+impl Cover {
+    fn destroy(&self) {
+        match self {
+            Self::Layer(layer) => layer.destroy(),
+            Self::Toplevel(window, toplevel) => {
+                toplevel.destroy();
+                window.destroy();
+            }
+        }
+    }
+}
+
+/// ドラッグに使うポインタ。
+enum Pointer {
+    /// 出力に結び付けない仮想ポインタ（wlroots 系）。
+    Virtual(virtual_pointer::ZwlrVirtualPointerV1),
+    /// コンポジタに頼んで動かすポインタ（KDE と GNOME）。
+    Host(wm::Pointer),
+}
+
+/// 出力の配置の論理座標で指すポインタ。
 pub(super) struct Roam {
     conn: Connection,
     queue: EventQueue<State>,
     state: State,
-    pointer: virtual_pointer::ZwlrVirtualPointerV1,
+    pointer: Pointer,
     /// 配置全体の左上と大きさ。
     layout: (i32, i32, i32, i32),
     outputs: Vec<wayland::Output>,
@@ -118,10 +146,18 @@ struct State {
     seat: Option<wl_seat::WlSeat>,
     data: Option<wl_data_device_manager::WlDataDeviceManager>,
     shell: Option<shell::ZwlrLayerShellV1>,
+    /// layer-shell の無いコンポジタ（GNOME）で、覆う面に使う。
+    xdg: Option<xdg_wm_base::XdgWmBase>,
     pointers: Option<pointers::ZwlrVirtualPointerManagerV1>,
     /// 配置の順に束縛した出力（グローバル名, 出力）。
     outputs: Vec<(u32, wayland_client::protocol::wl_output::WlOutput)>,
     configured: Option<(u32, u32)>,
+    /// xdg_toplevel の configure で届いた大きさ（xdg_surface の configure で確定する）。
+    toplevel_size: Option<(u32, u32)>,
+    /// ポインタが自分の面の上にあるか。
+    hovered: bool,
+    /// 自分のドラッグを、ポインタの下の受信先が受け取ると答えたか。
+    accepted: bool,
     /// 左ボタンを押したときの番号（ドラッグを始めるのに要る）。
     pressed: Option<u32>,
     /// ほかのアプリのドラッグが面に入ったときの番号と中身、その形式。
@@ -151,11 +187,15 @@ impl Roam {
         conn.display().get_registry(&qh, ());
         let mut state = State::default();
         queue.roundtrip(&mut state)?;
-        let manager = state
-            .pointers
-            .as_ref()
-            .ok_or_else(|| Error("this compositor has no virtual pointer".into()))?;
-        let pointer = manager.create_virtual_pointer(state.seat.as_ref(), &qh, ());
+        let pointer = match &state.pointers {
+            Some(manager) => {
+                Pointer::Virtual(manager.create_virtual_pointer(state.seat.as_ref(), &qh, ()))
+            }
+            None => Pointer::Host(
+                wm::Pointer::new()
+                    .ok_or_else(|| Error("this compositor has no virtual pointer".into()))?,
+            ),
+        };
         Ok(Self {
             conn,
             queue,
@@ -187,14 +227,17 @@ impl Roam {
             return Err(Error("Wayland: no output to point at".into()));
         }
         for dx in [1, 0] {
-            self.pointer.motion_absolute(
-                self.time(),
-                (x - left + dx).clamp(0, w - 1) as u32,
-                (y - top).clamp(0, h - 1) as u32,
-                w as u32,
-                h as u32,
-            );
-            self.pointer.frame();
+            let (x, y) = ((x - left + dx).clamp(0, w - 1), (y - top).clamp(0, h - 1));
+            let time = self.time();
+            match &mut self.pointer {
+                Pointer::Virtual(pointer) => {
+                    pointer.motion_absolute(time, x as u32, y as u32, w as u32, h as u32);
+                    pointer.frame();
+                }
+                Pointer::Host(pointer) => pointer
+                    .motion((left + x, top + y))
+                    .map_err(|e| Error(format!("pointer: {e}")))?,
+            }
         }
         self.queue.roundtrip(&mut self.state)?;
         Ok(())
@@ -206,10 +249,33 @@ impl Roam {
         } else {
             wl_pointer::ButtonState::Released
         };
-        self.pointer.button(self.time(), BTN_LEFT, state);
-        self.pointer.frame();
+        let time = self.time();
+        match &mut self.pointer {
+            Pointer::Virtual(pointer) => {
+                pointer.button(time, BTN_LEFT, state);
+                pointer.frame();
+            }
+            Pointer::Host(pointer) => pointer
+                .button(down)
+                .map_err(|e| Error(format!("pointer: {e}")))?,
+        }
         self.queue.roundtrip(&mut self.state)?;
         Ok(())
+    }
+
+    /// `until` が真になるまで、`at` の上でポインタを少しずつ動かしながら待つ。コンポジタは、ポインタが
+    /// 動いたときに下の面を選び直す。
+    fn nudge(&mut self, at: (i32, i32), until: impl Fn(&State) -> bool) -> Result<bool, Error> {
+        let deadline = Instant::now() + REPLY_WAIT;
+        loop {
+            self.motion(at)?;
+            if self.dispatch(SETTLE, &until)? {
+                return Ok(true);
+            }
+            if Instant::now() >= deadline {
+                return Ok(false);
+            }
+        }
     }
 
     /// `until` が真になるまで、イベントを `wait` まで処理する。
@@ -240,28 +306,21 @@ impl Roam {
         }
     }
 
-    /// `at` のある出力を覆う透明な面を出す。返した面・レイヤー・バッファは、使い終わったら破棄する
+    /// `at` のある出力を覆う透明な面を出す。返した面・覆い・バッファは、使い終わったら破棄する
     /// （バッファは代理オブジェクトを落とすだけでは破棄要求が送られない）。
     fn cover(
         &mut self,
         (x, y): (i32, i32),
-    ) -> Result<
-        (
-            wl_surface::WlSurface,
-            layer::ZwlrLayerSurfaceV1,
-            wl_buffer::WlBuffer,
-        ),
-        Error,
-    > {
+    ) -> Result<(wl_surface::WlSurface, Cover, wl_buffer::WlBuffer), Error> {
         let missing = || Error("this compositor cannot start a drag".into());
-        let global = self
+        let (global, size) = self
             .outputs
             .iter()
             .find(|o| {
                 let (left, top, w, h) = o.logical;
                 (left..left + w).contains(&x) && (top..top + h).contains(&y)
             })
-            .map(|o| o.global)
+            .map(|o| (o.global, (o.logical.2, o.logical.3)))
             .ok_or_else(missing)?;
         let qh = self.queue.handle();
         let output = self
@@ -273,26 +332,40 @@ impl Roam {
         let Some(compositor) = self.state.compositor.clone() else {
             return Err(missing());
         };
-        let Some(shell) = self.state.shell.clone() else {
-            return Err(missing());
-        };
         let surface = compositor.create_surface(&qh, ());
-        let layer = shell.get_layer_surface(
-            &surface,
-            output.as_ref(),
-            shell::Layer::Overlay,
-            "nyaw-drag".into(),
-            &qh,
-            (),
-        );
-        // 途中で失敗しても、作った面とレイヤーは必ず破棄する。
-        let setup = (|| {
+        let cover = if let Some(shell) = self.state.shell.clone() {
+            let layer = shell.get_layer_surface(
+                &surface,
+                output.as_ref(),
+                shell::Layer::Overlay,
+                "nyaw-drag".into(),
+                &qh,
+                (),
+            );
             layer.set_anchor(layer::Anchor::all());
             layer.set_exclusive_zone(-1);
+            Cover::Layer(layer)
+        } else if let Some(xdg) = self.state.xdg.clone() {
+            // layer-shell が無ければ、出力の全画面のウィンドウにして、wm に前面へ出してもらう。
+            let window = xdg.get_xdg_surface(&surface, &qh, ());
+            let toplevel = window.get_toplevel(&qh, ());
+            toplevel.set_title("nyaw-drag".into());
+            toplevel.set_fullscreen(output.as_ref());
+            Cover::Toplevel(window, toplevel)
+        } else {
+            surface.destroy();
+            return Err(missing());
+        };
+        // 途中で失敗しても、作った面と覆いは必ず破棄する。
+        let setup = (|| {
             self.state.configured = None;
             surface.commit();
             self.dispatch(REPLY_WAIT, |s| s.configured.is_some())?;
-            let (w, h) = self.state.configured.ok_or_else(missing)?;
+            let (w, h) = match self.state.configured.ok_or_else(missing)? {
+                // 大きさを決めないコンポジタには、出力の大きさで出す。
+                (0, 0) => (size.0 as u32, size.1 as u32),
+                size => size,
+            };
             let size = w as usize * h as usize * 4;
             let fd = rustix::fs::memfd_create(c"nyaw-drag", rustix::fs::MemfdFlags::CLOEXEC)
                 .and_then(|fd| rustix::fs::ftruncate(&fd, size as u64).map(|()| fd))
@@ -313,15 +386,19 @@ impl Roam {
             surface.commit();
             Ok(buffer)
         })();
-        match setup.and_then(|buffer| {
-            self.queue
-                .roundtrip(&mut self.state)
-                .map(|_| buffer)
-                .map_err(Error::from)
-        }) {
-            Ok(buffer) => Ok((surface, layer, buffer)),
+        let shown = setup.and_then(|buffer| {
+            self.queue.roundtrip(&mut self.state).map_err(Error::from)?;
+            // ウィンドウは、手前に出てポインタの下に来るまで、押してもドラッグを始められない。
+            if matches!(cover, Cover::Toplevel(..)) && !wm::focus(std::process::id(), REPLY_WAIT) {
+                buffer.destroy();
+                return Err(Error("cannot raise the drag surface".into()));
+            }
+            Ok(buffer)
+        });
+        match shown {
+            Ok(buffer) => Ok((surface, cover, buffer)),
             Err(error) => {
-                layer.destroy();
+                cover.destroy();
                 surface.destroy();
                 Err(error)
             }
@@ -337,13 +414,13 @@ impl Roam {
         let device = data.get_data_device(seat, &qh, ());
         self.state.entered = None;
         self.state.offered.clear();
-        let (surface, layer, buffer) = self.cover(at)?;
+        let (surface, cover, buffer) = self.cover(at)?;
         let probed = (|| -> Result<Option<(u32, wl_data_offer::WlDataOffer)>, Error> {
             self.motion(at)?;
             self.dispatch(SETTLE, |s| s.entered.is_some())?;
             Ok(self.state.entered.take())
         })();
-        layer.destroy();
+        cover.destroy();
         surface.destroy();
         buffer.destroy();
         device.release();
@@ -377,7 +454,7 @@ impl Roam {
         self.state.entered = None;
         self.state.offered.clear();
         self.state.dropped = false;
-        let (surface, layer, buffer) = self.cover(at)?;
+        let (surface, cover, buffer) = self.cover(at)?;
         // 失敗しても、面・レイヤー・バッファ・装置は必ず破棄し、`release` は必ず呼ぶ。
         let mut entered = None;
         let step = (|| {
@@ -416,7 +493,7 @@ impl Roam {
         if let Some((_, offer)) = entered {
             offer.destroy();
         }
-        layer.destroy();
+        cover.destroy();
         surface.destroy();
         buffer.destroy();
         device.release();
@@ -441,11 +518,18 @@ impl Roam {
         let manager = self.state.data.clone().ok_or_else(missing)?;
         let seat = self.state.seat.clone().ok_or_else(missing)?;
         let device = manager.get_data_device(&seat, &qh, ());
+        // 前のポインタの出入りは数えない（覆いを出すとすぐに入ることがあるので、出す前に戻す）。
+        self.state.hovered = false;
         let pointer = seat.get_pointer(&qh, ());
-        let (surface, layer, buffer) = self.cover(at)?;
+        let (surface, cover, buffer) = self.cover(at)?;
         // 失敗しても、面・レイヤー・バッファ・ポインタ・装置は必ず破棄し、ボタンは必ず離す。
         let result = (|| {
-            self.motion(at)?;
+            // 覆いがポインタの下に来る前に押すと、下のウィンドウをクリックしてしまう。
+            if !self.nudge(at, |s| s.hovered)? {
+                return Err(Error(
+                    "the drag surface did not come under the pointer".into(),
+                ));
+            }
             self.state.pressed = None;
             self.button(true)?;
             self.dispatch(REPLY_WAIT, |s| s.pressed.is_some())?;
@@ -466,12 +550,18 @@ impl Roam {
                 .ok_or_else(missing)?
                 .create_region(&qh, ());
             surface.set_input_region(Some(&region));
+            // Mutter は、ドラッグ中に入力の範囲を変えても下のウィンドウへ移さないので、ウィンドウを隠す
+            // （面は残すので、ドラッグは続く）。
+            if matches!(cover, Cover::Toplevel(..)) {
+                surface.attach(None, 0, 0);
+            }
             surface.commit();
             region.destroy();
             let outcome = (|| {
-                self.motion(at)?;
-                self.dispatch(SETTLE, |_| false)?;
-                self.motion(at)?;
+                // 受信先が受け取ると答えるまで待つ（Mutter は、ドラッグ先を移すのに時間がかかる）。答えなくても、
+                // 離して受信先に任せる。
+                self.state.accepted = false;
+                self.nudge(at, |s| s.accepted)?;
                 // 離す直前に受信先がまだ `at` を受け取れるか確かめる。変わっていたら、取り消して渡さない
                 // （呼び出し側の後始末が送信元を破棄してドラッグを取り消し、その後にボタンを離す）。
                 if !still() {
@@ -492,7 +582,7 @@ impl Roam {
         if result.is_err() {
             let _ = self.button(false);
         }
-        layer.destroy();
+        cover.destroy();
         surface.destroy();
         buffer.destroy();
         pointer.release();
@@ -529,7 +619,9 @@ fn receive(conn: &Connection, offer: &wl_data_offer::WlDataOffer, mime: &str) ->
 
 impl Drop for Roam {
     fn drop(&mut self) {
-        self.pointer.destroy();
+        if let Pointer::Virtual(pointer) = &self.pointer {
+            pointer.destroy();
+        }
         let _ = self.conn.flush();
     }
 }
@@ -562,6 +654,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 state.data = Some(registry.bind(name, 3, qh, ()))
             }
             "zwlr_layer_shell_v1" => state.shell = Some(registry.bind(name, 1, qh, ())),
+            "xdg_wm_base" => state.xdg = Some(registry.bind(name, 1, qh, ())),
             "zwlr_virtual_pointer_manager_v1" => {
                 state.pointers = Some(registry.bind(name, 1, qh, ()))
             }
@@ -591,6 +684,52 @@ impl Dispatch<layer::ZwlrLayerSurfaceV1, ()> for State {
     }
 }
 
+impl Dispatch<xdg_wm_base::XdgWmBase, ()> for State {
+    fn event(
+        _: &mut Self,
+        base: &xdg_wm_base::XdgWmBase,
+        event: xdg_wm_base::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            base.pong(serial);
+        }
+    }
+}
+
+impl Dispatch<xdg_surface::XdgSurface, ()> for State {
+    fn event(
+        state: &mut Self,
+        window: &xdg_surface::XdgSurface,
+        event: xdg_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_surface::Event::Configure { serial } = event {
+            window.ack_configure(serial);
+            state.configured = Some(state.toplevel_size.take().unwrap_or((0, 0)));
+        }
+    }
+}
+
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &xdg_toplevel::XdgToplevel,
+        event: xdg_toplevel::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_toplevel::Event::Configure { width, height, .. } = event {
+            state.toplevel_size = Some((width.max(0) as u32, height.max(0) as u32));
+        }
+    }
+}
+
 impl Dispatch<wl_pointer::WlPointer, ()> for State {
     fn event(
         state: &mut Self,
@@ -600,13 +739,15 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_pointer::Event::Button {
-            serial,
-            state: WEnum::Value(wl_pointer::ButtonState::Pressed),
-            ..
-        } = event
-        {
-            state.pressed = Some(serial);
+        match event {
+            wl_pointer::Event::Enter { .. } => state.hovered = true,
+            wl_pointer::Event::Leave { .. } => state.hovered = false,
+            wl_pointer::Event::Button {
+                serial,
+                state: WEnum::Value(wl_pointer::ButtonState::Pressed),
+                ..
+            } => state.pressed = Some(serial),
+            _ => {}
         }
     }
 }
@@ -680,6 +821,10 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for State {
                         logger::debug!("cannot start the drag sender", error = error.to_string());
                     }
                 }
+            }
+            // KWin は、受け取らないときに空の形式を送る。
+            wl_data_source::Event::Target { mime_type } => {
+                state.accepted = mime_type.is_some_and(|m| !m.is_empty())
             }
             wl_data_source::Event::DndFinished => state.done = Some(true),
             // 完了の後にも届くコンポジタがある。
