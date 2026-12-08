@@ -21,8 +21,8 @@ use input::{HandActions, Input};
 
 use crate::gpu::{self, Gpu, vk_err};
 use crate::{
-    Battery, Device, Frame, Hand, OverlayId, Pose, Quat, RawController, Runtime, Vec3, VrBackend,
-    VrError,
+    Battery, Device, DeviceNames, Frame, Hand, OverlayId, Pose, Quat, RawController, Runtime, Vec3,
+    VrBackend, VrError,
 };
 
 pub(crate) fn available() -> bool {
@@ -654,6 +654,41 @@ impl VrBackend for OpenVrBackend {
         if let Some(app) = &mut self.app {
             log(app.set_auto_launch(on));
         }
+    }
+
+    fn device_names(&mut self) -> DeviceNames {
+        let model = |this: &Self, device: u32| {
+            let name = this.string_property(
+                device,
+                sys::ETrackedDeviceProperty_Prop_RenderModelName_String,
+            );
+            (!name.is_empty()).then_some(name)
+        };
+        let mut names = DeviceNames {
+            hmd: model(self, sys::k_unTrackedDeviceIndex_Hmd as _),
+            controllers: Vec::new(),
+        };
+        let s = self.system();
+        for (hand, role) in [
+            (
+                Hand::Left,
+                sys::ETrackedControllerRole_TrackedControllerRole_LeftHand,
+            ),
+            (
+                Hand::Right,
+                sys::ETrackedControllerRole_TrackedControllerRole_RightHand,
+            ),
+        ] {
+            let device = unsafe { f(s.GetTrackedDeviceIndexForControllerRole)(role) };
+            // `k_unTrackedDeviceIndexInvalid` は `u32::MAX`。
+            if device == u32::MAX {
+                continue;
+            }
+            if let Some(name) = model(self, device) {
+                names.controllers.push((hand, name));
+            }
+        }
+        names
     }
 
     fn display_interval(&self) -> Option<Duration> {

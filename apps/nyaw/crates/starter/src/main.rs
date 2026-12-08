@@ -23,13 +23,21 @@ fn main() -> ExitCode {
     os::set_app(APP);
     logger::init(Logger::new(Level::Info).sink(StderrSink)).expect("first thing in main");
     let requested = std::env::args().nth(1);
-    let kernel = match Kernel::boot(requested.as_deref(), Config::default(), true) {
+    let mut kernel = match Kernel::boot(requested.as_deref(), Config::default(), true) {
         Ok(kernel) => kernel,
         Err(e) => {
             logger::error!("cannot start the VR runtime", error = ?e);
             return ExitCode::FAILURE;
         }
     };
+    let devices = kernel.subsystems.backend.device_names();
+    diagnostics::log(
+        &format!("v{}", env!("CARGO_PKG_VERSION")),
+        None,
+        Some(kernel.runtime()),
+        &devices,
+        Some(&kernel.subsystems.audio),
+    );
     panels::run_shell(
         starter::Starter,
         kernel,

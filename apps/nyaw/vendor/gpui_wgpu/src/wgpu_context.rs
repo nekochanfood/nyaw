@@ -297,7 +297,8 @@ impl WgpuContext {
     ) -> Self {
         let errors = DeviceErrorState::install(&device);
 
-        log::info!(
+        // nyaw: the selected adapter is reported by the diagnostics crate at info level.
+        log::debug!(
             "Selected GPU adapter: {:?} ({:?})",
             adapter.get_info().name,
             adapter.get_info().backend
@@ -395,7 +396,7 @@ impl WgpuContext {
         let (device, queue, dual_source_blending, color_texture_format) =
             Self::create_device(&adapter).await?;
         let errors = DeviceErrorState::install(&device);
-        log::info!(
+        log::debug!(
             "Browser graphics initialized: requested={preference:?}, selected={backend:?}, \
              adapter={:?}, limits={:?}, dual_source_blending={dual_source_blending}",
             adapter_info.name,
@@ -520,16 +521,16 @@ impl WgpuContext {
         }
 
         if let Some(device_id) = device_id_filter {
-            log::info!("ZED_DEVICE_ID filter: {:#06x}", device_id);
+            log::debug!("ZED_DEVICE_ID filter: {:#06x}", device_id);
         }
 
         Self::sort_adapters(&mut adapters, device_id_filter, compositor_gpu);
 
         // Log all available adapters (in sorted order)
-        log::info!("Found {} GPU adapter(s):", adapters.len());
+        log::debug!("Found {} GPU adapter(s):", adapters.len());
         for adapter in &adapters {
             let info = adapter.get_info();
-            log::info!(
+            log::debug!(
                 "  - {} (vendor={:#06x}, device={:#06x}, backend={:?}, type={:?})",
                 info.name,
                 info.vendor,
@@ -544,7 +545,7 @@ impl WgpuContext {
             let info = adapter.get_info();
 
             if reject_software && info.device_type == wgpu::DeviceType::Cpu {
-                log::info!(
+                log::debug!(
                     "Skipping software renderer: {} ({:?})",
                     info.name,
                     info.backend
@@ -552,11 +553,11 @@ impl WgpuContext {
                 continue;
             }
 
-            log::info!("Testing adapter: {} ({:?})...", info.name, info.backend);
+            log::debug!("Testing adapter: {} ({:?})...", info.name, info.backend);
 
             match Self::try_adapter_with_surface(&adapter, surface).await {
                 Ok((device, queue, dual_source_blending, color_atlas_texture_format)) => {
-                    log::info!(
+                    log::debug!(
                         "Selected GPU (passed configuration test): {} ({:?})",
                         info.name,
                         info.backend
@@ -570,7 +571,7 @@ impl WgpuContext {
                     ));
                 }
                 Err(e) => {
-                    log::info!(
+                    log::debug!(
                         "  Adapter {} ({:?}) failed: {}, trying next...",
                         info.name,
                         info.backend,

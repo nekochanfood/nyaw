@@ -55,6 +55,8 @@ foreach ($file in $files) {
 # ランナーには音声の出力デバイスがないが、Steam Audio の読み込みはデバイスを開く前に行う
 Write-Host '== emulator'
 $env:LOCALAPPDATA = Join-Path $work 'localappdata'
+# 音声の初期化が終わった時点のログ（debug）で確認する。起動時の診断情報は初期化の完了を待たずに出力される
+$env:NYAW_LOG = 'debug'
 $nyaw = Start-Process -FilePath (Join-Path $app 'nyaw.exe') -ArgumentList '--novr' -PassThru
 $null = $nyaw.Handle
 $exited = $nyaw.WaitForExit(30000)

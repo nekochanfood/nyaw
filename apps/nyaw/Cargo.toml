@@ -19,6 +19,7 @@ members = [
     "crates/screens/*",
     "crates/dev/*",
     "crates/subsystems/apps",
+    "crates/subsystems/diagnostics",
     "crates/subsystems/os",
     "crates/subsystems/vr",
     "crates/subsystems/vr/openxr_scene",
@@ -63,6 +64,7 @@ os = { path = "crates/subsystems/os" }
 rendering = { path = "crates/subsystems/rendering" }
 keyboard = { path = "crates/subsystems/keyboard" }
 desktop = { path = "crates/subsystems/desktop" }
+diagnostics = { path = "crates/subsystems/diagnostics" }
 compositor = { path = "crates/subsystems/desktop/compositor" }
 audio = { path = "crates/subsystems/audio" }
 media = { path = "crates/subsystems/media" }
@@ -104,6 +106,7 @@ license = "MPL-2.0"
 
 [dependencies]
 app_shell.workspace = true
+diagnostics.workspace = true
 logger.workspace = true
 identity.workspace = true
 preferences.workspace = true
