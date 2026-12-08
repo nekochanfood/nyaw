@@ -14,9 +14,9 @@ pub use mixer::BLOCK;
 use mixer::{Command, Done, Lifecycle, Mixer};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+use std::sync::{Arc, Mutex};
 
 /// コマンドキューの上限。出力スレッドが止まっても、メインスレッド側の送信が無制限に積み上がらない。
 /// 満杯のときは、位置の更新（次のフレームに送り直される）を落とし、再生は終了として処理する。
@@ -291,6 +291,14 @@ pub enum Spatializer {
     Unavailable,
 }
 
+/// 開いている出力デバイスの情報（診断出力用）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputInfo {
+    pub device: String,
+    pub sample_rate: u32,
+    pub channels: u16,
+}
+
 impl Spatializer {
     fn from_u8(v: u8) -> Self {
         match v {
@@ -320,6 +328,8 @@ pub struct Engine {
     voices: HashMap<VoiceId, SpeakerId>,
     next: u64,
     spatializer: Arc<AtomicU8>,
+    /// 開いている出力デバイス（診断出力用。出力スレッドが開くたびに更新する）。
+    output: Arc<Mutex<Option<OutputInfo>>>,
     /// [`Self::offline`] 時のみ使用。出力スレッドの代わりに [`Self::render`] で処理を進める。
     offline: Option<Mixer>,
     /// ドロップすると出力スレッドが停止する。
@@ -345,10 +355,21 @@ impl Engine {
         let (stop, stopped) = mpsc::channel::<()>();
         let spatializer = Arc::new(AtomicU8::new(0));
         let state = spatializer.clone();
+        let output = Arc::new(Mutex::new(None));
+        let output_shared = output.clone();
         let done_sender = done_tx.clone();
         let spawned = std::thread::Builder::new()
             .name("audio".into())
-            .spawn(move || device::run(rx, lifecycle_rx, done_sender, &state, stopped));
+            .spawn(move || {
+                device::run(
+                    rx,
+                    lifecycle_rx,
+                    done_sender,
+                    &state,
+                    &output_shared,
+                    stopped,
+                )
+            });
         if let Err(e) = spawned {
             logger::warn!("failed to spawn audio thread", error = e);
             spatializer.store(Spatializer::Unavailable.to_u8(), Ordering::Relaxed);
@@ -360,6 +381,7 @@ impl Engine {
             voices: HashMap::new(),
             next: 0,
             spatializer,
+            output,
             offline: None,
             _stop: Some(stop),
             decode: spawn_decode_workers(),
@@ -385,6 +407,7 @@ impl Engine {
             voices: HashMap::new(),
             next: 0,
             spatializer,
+            output: Arc::new(Mutex::new(None)),
             offline: Some(mixer),
             _stop: None,
             decode: spawn_decode_workers(),
@@ -404,6 +427,14 @@ impl Engine {
 
     pub fn spatializer(&self) -> Spatializer {
         Spatializer::from_u8(self.spatializer.load(Ordering::Relaxed))
+    }
+
+    /// 開いている出力デバイスの情報。デバイスを開けていない（オフライン含む）場合は `None`。
+    pub fn output(&self) -> Option<OutputInfo> {
+        self.output
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// リスナー（頭部）の位置と向きを設定する。キューが満杯のときは落とす（次のフレームで送り直される）。
@@ -594,6 +625,7 @@ mod device {
         lifecycle: Receiver<Lifecycle>,
         done: Sender<Done>,
         state: &AtomicU8,
+        output: &Arc<Mutex<Option<OutputInfo>>>,
         stop: Receiver<()>,
     ) {
         let host = cpal::default_host();
@@ -611,15 +643,17 @@ mod device {
             let id = device.as_ref().and_then(|d| d.id().ok());
             let stream = device
                 .ok_or_else(|| "no default output device".to_string())
-                .and_then(|d| open(&d, &mixer, lost_tx.clone()));
+                .and_then(|d| open(&d, &mixer, output, lost_tx.clone()));
             let s = match &stream {
                 Ok(_) => lock(&mixer).spatializer(),
                 Err(e) => {
+                    *output.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     logger::warn!("audio output unavailable", error = e);
                     Spatializer::Unavailable
                 }
             };
-            logger::info!("audio output state", spatializer = ?s);
+            // 起動時の出力と方式は diagnostics が info でまとめるため、ここでは debug に留める。
+            logger::debug!("audio output state", spatializer = ?s);
             state.store(s.to_u8(), Ordering::Relaxed);
             loop {
                 match stop.recv_timeout(POLL) {
@@ -647,6 +681,7 @@ mod device {
     fn open(
         device: &cpal::Device,
         mixer: &Arc<Mutex<Mixer>>,
+        output: &Arc<Mutex<Option<OutputInfo>>>,
         lost: Sender<()>,
     ) -> Result<cpal::Stream, String> {
         let supported = device.default_output_config().map_err(|e| e.to_string())?;
@@ -697,12 +732,19 @@ mod device {
             )
             .map_err(|e| e.to_string())?;
         stream.play().map_err(|e| e.to_string())?;
-        logger::info!(
+        let name = device
+            .description()
+            .map(|d| d.name().to_owned())
+            .unwrap_or_default();
+        *output.lock().unwrap_or_else(|e| e.into_inner()) = Some(OutputInfo {
+            device: name.clone(),
+            sample_rate: config.sample_rate,
+            channels: channels as u16,
+        });
+        // 起動時の出力は diagnostics が info でまとめるため、ここでは debug に留める。
+        logger::debug!(
             "audio output device",
-            device = device
-                .description()
-                .map(|d| d.name().to_owned())
-                .unwrap_or_default(),
+            device = name,
             sample_rate = config.sample_rate,
             channels = channels
         );

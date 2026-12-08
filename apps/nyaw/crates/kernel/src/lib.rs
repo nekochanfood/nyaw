@@ -440,7 +440,6 @@ impl Kernel {
                 return Err(e);
             }
         };
-        logger::info!("runtime selected", runtime = ?vr.runtime());
         let mut kernel = Self::with_backend(vr, config);
         kernel.config_store = config::path().map(config::Store::new);
         kernel.subsystems.start_workers();

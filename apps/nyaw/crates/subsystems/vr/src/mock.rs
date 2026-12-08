@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use crate::{
-    ChromaKey, DeviceInfo, ExternalImage, Frame, ImportFormats, MonadoControl, OverlayId, Pose,
-    ReferenceSpace, Runtime, TrackingOrigin, VrBackend, VrError,
+    ChromaKey, DeviceInfo, DeviceNames, ExternalImage, Frame, Hand, ImportFormats, MonadoControl,
+    OverlayId, Pose, ReferenceSpace, Runtime, TrackingOrigin, VrBackend, VrError,
 };
 
 /// モックが記録するオーバーレイ1枚分の状態。
@@ -73,6 +73,10 @@ pub struct MockBackend {
     pub display_interval: Option<std::time::Duration>,
     /// `devices` が返すデバイスの一覧。
     pub devices: Vec<DeviceInfo>,
+    /// `device_names` が返す HMD の名前。
+    pub hmd_name: Option<String>,
+    /// `device_names` が返すコントローラの名前（手と名前の組）。
+    pub controller_names: Vec<(Hand, String)>,
     /// `recenter` を呼ばれた回数。
     pub recenter_calls: usize,
     /// 最後に設定された位置の基準の補正（基準, 補正）。
@@ -104,6 +108,13 @@ impl VrBackend for MockBackend {
 
     fn poll(&mut self) -> Frame {
         self.frame.clone()
+    }
+
+    fn device_names(&mut self) -> DeviceNames {
+        DeviceNames {
+            hmd: self.hmd_name.clone(),
+            controllers: self.controller_names.clone(),
+        }
     }
 
     fn auto_launch(&self) -> Option<bool> {

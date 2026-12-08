@@ -1549,6 +1549,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "diagnostics"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "ash",
+ "audio",
+ "input",
+ "logger",
+ "update",
+ "vr",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4013,6 +4026,7 @@ version = "2026.0.5-dev.0"
 dependencies = [
  "app_shell",
  "beam",
+ "diagnostics",
  "identity",
  "kernel",
  "logger",
@@ -6125,6 +6139,7 @@ name = "starter"
 version = "2026.0.5-dev.0"
 dependencies = [
  "appinfo",
+ "diagnostics",
  "gpui",
  "kernel",
  "logger",
@@ -6201,6 +6216,7 @@ dependencies = [
  "apps",
  "audio",
  "desktop",
+ "diagnostics",
  "input",
  "keyboard",
  "logger",

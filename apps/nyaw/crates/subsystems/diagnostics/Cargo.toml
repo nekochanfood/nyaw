@@ -1,0 +1,20 @@
+[package]
+name = "diagnostics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+audio.workspace = true
+input.workspace = true
+logger.workspace = true
+update.workspace = true
+vr.workspace = true
+
+# Linux の GPU 名と Vulkan の版を列挙する（実行時に Vulkan ローダーを読む）。
+[target.'cfg(target_os = "linux")'.dependencies]
+ash = "0.38"
+
+# Windows の GPU 名と実際に作れる Direct3D の feature level を調べる。
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi"] }

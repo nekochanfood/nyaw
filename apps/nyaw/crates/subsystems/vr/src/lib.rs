@@ -309,6 +309,15 @@ pub struct Battery {
     pub charging: bool,
 }
 
+/// 起動時の診断出力用の、ランタイムが申告するデバイスの名前。分からないものは載せない。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceNames {
+    /// HMD の名前（ランタイムの申告そのまま。整形は診断層が行う）。
+    pub hmd: Option<String>,
+    /// コントローラの名前（手と名前の組。名前の形式はランタイムによる）。
+    pub controllers: Vec<(Hand, String)>,
+}
+
 /// ランタイムが認識しているデバイス。姿勢は持たない（名前と分類だけの覧）。姿勢が要るものは
 /// [`Frame::trackers`] などから取る。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -564,6 +573,10 @@ pub trait VrBackend {
     fn fov(&self) -> Option<Fov> {
         None
     }
+    /// 起動時の診断出力用のデバイス名（HMD とコントローラ）。ランタイムが名前を知らなければ空。
+    fn device_names(&mut self) -> DeviceNames {
+        DeviceNames::default()
+    }
     /// ランタイムの起動と同時にこのアプリを起動するか。切り替え不可のランタイムは `None`（OpenVR のみが保持する）。
     fn auto_launch(&self) -> Option<bool> {
         None
@@ -695,6 +708,9 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     }
     fn fov(&self) -> Option<Fov> {
         (**self).fov()
+    }
+    fn device_names(&mut self) -> DeviceNames {
+        (**self).device_names()
     }
     fn auto_launch(&self) -> Option<bool> {
         (**self).auto_launch()
@@ -988,6 +1004,28 @@ mod tests {
         assert!(monado.set_primary_app(42));
         assert!(monado.set_focused_app(43));
         assert!(monado.set_chroma_key(key));
+    }
+
+    #[test]
+    fn device_names_come_from_the_backend_and_box_forwards_them() {
+        let names = DeviceNames {
+            hmd: Some("Meta Quest 3".into()),
+            controllers: vec![(Hand::Left, "touch_left".into())],
+        };
+        let mut mock = crate::mock::MockBackend {
+            hmd_name: names.hmd.clone(),
+            controller_names: names.controllers.clone(),
+            ..crate::mock::MockBackend::default()
+        };
+        assert_eq!(mock.device_names(), names);
+        let mut boxed: Box<dyn VrBackend> = Box::new(mock);
+        assert_eq!(boxed.device_names(), names);
+        // 名前を知らないバックエンド（novr）は空を返す。
+        #[cfg(feature = "novr")]
+        {
+            let mut b = connect(Some(Runtime::NoVr), true).unwrap();
+            assert_eq!(b.device_names(), DeviceNames::default());
+        }
     }
 
     #[test]

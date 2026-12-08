@@ -24,23 +24,26 @@ fn main() -> ExitCode {
         config::Config::default()
     });
     let args = Args::parse(std::env::args().skip(1));
-    logger::info!(
-        "starting nyaw",
-        version = updater::VERSION,
-        build = updater::BUILD
-    );
     if args.update {
+        // 更新だけの起動でも環境は記録する（ランタイムとデバイスは無い）。
+        log_diagnostics(None, &kernel::vr::DeviceNames::default(), None);
         return update(Preferences::load(&config.app).update_channel);
     }
     // ランタイムはコマンドラインでのみ指定する（novr は明示的な指定を必要とするため、設定ファイルには置かない）。
     let requested = args.runtime;
     kernel::vr::set_openxr_mode(args.openxr_mode.unwrap_or_default());
     // novr はテスト用。リリースビルドでは VR ランタイムが見つからなくても自動的に novr へフォールバックせず、明示的な指定を必要とする。
-    let Ok(kernel) = Kernel::boot(requested.as_deref(), config, cfg!(debug_assertions)) else {
+    let Ok(mut kernel) = Kernel::boot(requested.as_deref(), config, cfg!(debug_assertions)) else {
         // コンソール非接続時にもユーザーへ通知するためダイアログを使用する。回避策は表示しない（novr を一般ユーザーに案内しない）。
         os::error_dialog(identity::NYAW.name, "ランタイムが見つかりませんでした");
         return ExitCode::FAILURE;
     };
+    let devices = kernel.subsystems.backend.device_names();
+    log_diagnostics(
+        Some(kernel.runtime()),
+        &devices,
+        Some(&kernel.subsystems.audio),
+    );
     if let Some(on) = args.steamvr_autostart {
         return steamvr_autostart(kernel, on);
     }
@@ -67,6 +70,22 @@ fn main() -> ExitCode {
     let profiler = args.profile.map(start_profiler);
     ui::run(kernel, panels, profiler);
     ExitCode::SUCCESS
+}
+
+/// 起動時の診断情報（版・配布形式・環境・ランタイム・デバイス）を 1 つの塊として記録する。
+/// 版はリリース時の表示形（`updater::VERSION`）を使い、`v` を付ける。
+fn log_diagnostics(
+    runtime: Option<kernel::vr::Runtime>,
+    devices: &kernel::vr::DeviceNames,
+    audio: Option<&kernel::subsystems::audio::Engine>,
+) {
+    diagnostics::log(
+        &format!("v{}", updater::VERSION),
+        Some(updater::BUILD),
+        runtime,
+        devices,
+        audio,
+    );
 }
 
 /// `--update`: 画面を起動せずに更新する。適用した場合は、`--update` を除いた引数で更新後の版が起動する。

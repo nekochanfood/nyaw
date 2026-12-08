@@ -9,7 +9,7 @@ fn layer(name: &str) -> Option<u8> {
         "animation" | "appinfo" | "languages" | "logger" | "lottie" | "metrics" | "pixels" => 0,
         "subsystems" | "os" | "vr" | "openxr_scene" | "monado" | "input" | "rendering"
         | "audio" | "keyboard" | "desktop" | "compositor" | "media" | "notifications"
-        | "update" | "apps" => 1,
+        | "update" | "diagnostics" | "apps" => 1,
         "overlay" => 2,
         "kernel" => 3,
         "panels" | "ui" | "requests" | "design" | "profiler" | "i18n" | "guide" | "identity"
@@ -51,8 +51,10 @@ fn allowed(from: &str, to: &str) -> bool {
                     | "media"
                     | "notifications"
                     | "update"
+                    | "diagnostics"
                     | "apps"
-            ) | ("vr", "os" | "openxr_scene" | "monado")
+            ) | ("diagnostics", "os" | "vr" | "input" | "update" | "audio")
+                | ("vr", "os" | "openxr_scene" | "monado")
                 | ("monado", "openxr_scene")
                 | ("input" | "rendering", "vr")
                 | ("apps", "os")
@@ -112,5 +114,8 @@ fn rejects_reverse_and_unlisted_screen_dependencies() {
     assert!(!allowed("ui", "overlay"));
     assert!(!allowed("kernel", "compositor"));
     assert!(allowed("testing", "settings"));
+    assert!(allowed("diagnostics", "vr"));
+    assert!(allowed("diagnostics", "update"));
+    assert!(!allowed("vr", "diagnostics"));
     assert!(!allowed("new_crate", "kernel"));
 }
