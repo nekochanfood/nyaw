@@ -9,26 +9,39 @@
 //! クリップボードに触らずに貼り付けない。`CF_BITMAP` などハンドル形式は、変換元の
 //! `CF_DIB` などで保存して戻す。借りている間にほかのアプリがクリップボードの文字を
 //! 差し替えたら、元の中身を戻して上書きしない。
+//!
+//! 借りた文字は遅延描画で置き、受け取る側が読んだ（描画を求められた）ことで、戻してよい時を知る。
+//! 固定の時間だけ待つと、反応の遅いゲームが戻した後の中身を読んでしまう。
 
 use std::{
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
-    sync::Mutex,
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicU32, AtomicU64, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
 
 use ::windows::{
     Win32::{
-        Foundation::{GlobalFree, HANDLE, HGLOBAL},
+        Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM},
+        System::LibraryLoader::GetModuleHandleW,
         System::{
             Com::CoCreateGuid,
             DataExchange::{
                 CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-                GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
-                RegisterClipboardFormatW, SetClipboardData,
+                GetClipboardSequenceNumber, GetOpenClipboardWindow, IsClipboardFormatAvailable,
+                OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
             },
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
             Ole::CF_UNICODETEXT,
+        },
+        UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW,
+            GetWindowThreadProcessId, HWND_MESSAGE, MSG, RegisterClassW, WINDOW_EX_STYLE,
+            WINDOW_STYLE, WM_RENDERFORMAT, WNDCLASSW,
         },
     },
     core::PCWSTR,
@@ -36,8 +49,10 @@ use ::windows::{
 
 use crate::Error;
 
-/// `Ctrl+V` を送ってから、ゲームがクリップボードを読み終えるのを待つ時間。読む前に戻すと、元の中身が貼り付いてしまう。
+/// `Ctrl+V` を送ってから、最低限待つ時間。クリップボード管理ソフトが先に読んでも、ゲームが読む前に戻さない。
 const WAIT: Duration = Duration::from_millis(500);
+/// 最低限待った後、借りた文字が読まれるのを待つ上限。読まれなければ（貼り付けを受け付けないゲームなど）戻す。
+const READ_WAIT: Duration = Duration::from_secs(3);
 /// 保存する中身の合計の上限。超えるときは、戻せなくなるのを避けて、貼り付けない。
 const MAX_SAVED: usize = 64 * 1024 * 1024;
 /// ほかのアプリがクリップボードを開いている間、開けるようになるのを待つ時間。
@@ -45,6 +60,13 @@ const OPEN_WAIT: Duration = Duration::from_secs(1);
 
 /// 形式番号と、その中身。
 type Saved = Vec<(u32, Vec<u8>)>;
+
+/// 遅延描画で渡す、借りた文字（UTF-16）。`SERIAL` を持つ間だけ書き換える。
+static TEXT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+/// 借りた文字が、貼り付け先のプロセスから描画を求められた回数。
+static RENDERED: AtomicU64 = AtomicU64::new(0);
+/// 貼り付け先のプロセス。クリップボードの監視アプリなどが先に読んだことを、読み終えたことと取り違えない。
+static TARGET: AtomicU32 = AtomicU32::new(0);
 
 /// 貼り付けの直列化。借用と復元が重なると、戻す内容を取り違える。
 static SERIAL: Mutex<Option<Borrowed>> = Mutex::new(None);
@@ -63,7 +85,7 @@ impl Borrowed {
         let Some(borrowed) = pending.as_mut() else {
             return Ok(());
         };
-        let _open = open().or_else(|_| open())?;
+        let _open = open(None).or_else(|_| open(None))?;
         // SAFETY: 確認と復元は同じオープンで行う。
         unsafe {
             let ours = if let Some(sequence) = borrowed.partial {
@@ -87,7 +109,7 @@ impl Borrowed {
     /// 呼び出し側はクリップボードを開き、復元してよいことを確認しておくこと。
     unsafe fn restore_open(&mut self) -> Result<(), Error> {
         // SAFETY: クリップボードを開いたまま復元する。
-        match unsafe { set(&self.saved, &self.excluded) } {
+        match unsafe { set(&self.saved, &self.excluded, false) } {
             Ok(()) => Ok(()),
             Err(failure) => {
                 if failure.changed {
@@ -100,10 +122,15 @@ impl Borrowed {
     }
 }
 
-/// `text` を貼り付ける。`send` は貼り付けを起こすキー（`Ctrl+V`）を送る。クリップボードを借りられないときは、
-/// クリップボードに触らずにエラーを返す。借りた後は、失敗しても元の中身へ戻す。
-pub(super) fn paste(text: &str, send: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
+/// プロセス `pid` へ `text` を貼り付ける。`send` は貼り付けを起こすキー（`Ctrl+V`）を送る。クリップボードを
+/// 借りられないときは、クリップボードに触らずにエラーを返す。借りた後は、失敗しても元の中身へ戻す。
+pub(super) fn paste(
+    pid: u32,
+    text: &str,
+    send: impl FnOnce() -> Result<(), Error>,
+) -> Result<(), Error> {
     let mut pending = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    TARGET.store(pid, Ordering::Release);
     Borrowed::restore(&mut pending)?;
     let excluded = excluded_formats()?;
     let excluded_ids: Vec<u32> = excluded.iter().map(|(format, _)| *format).collect();
@@ -123,12 +150,16 @@ pub(super) fn paste(text: &str, send: impl FnOnce() -> Result<(), Error>) -> Res
         ),
     ];
     // 保存と借用は、クリップボードを 1 回だけ開く間に行う（開き直しの間に別のコピーを取り込まない）。
+    let owner = owner();
     {
-        let _open = open()?;
+        let _open = open(owner)?;
         // SAFETY: 開いたクリップボードの中身を保存する。
         let saved = unsafe { save(&excluded_ids) }?;
+        if owner.is_some() {
+            *TEXT.lock().unwrap_or_else(|e| e.into_inner()) = borrowed[1].1.clone();
+        }
         // SAFETY: クリップボードを開いている間だけ `set` を呼ぶ。
-        let result = unsafe { set(&borrowed, &excluded) };
+        let result = unsafe { set(&borrowed, &excluded, owner.is_some()) };
         if result.as_ref().is_err_and(|failure| !failure.changed) {
             return result.map_err(|failure| failure.error);
         }
@@ -155,9 +186,18 @@ pub(super) fn paste(text: &str, send: impl FnOnce() -> Result<(), Error>) -> Res
         }
         *pending = Some(state);
     }
+    let rendered = RENDERED.load(Ordering::Acquire);
     let result = catch_unwind(AssertUnwindSafe(|| {
         send().map(|()| {
             thread::sleep(WAIT);
+            // 遅いゲームが読むまで待つ。読んでいる間は、戻すためにクリップボードを開けない。
+            let since = Instant::now();
+            while owner.is_some()
+                && RENDERED.load(Ordering::Acquire) == rendered
+                && since.elapsed() < READ_WAIT
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
         })
     }));
     let restored = Borrowed::restore(&mut pending).or_else(|_| Borrowed::restore(&mut pending));
@@ -208,6 +248,87 @@ fn registered(name: PCWSTR) -> Result<u32, Error> {
         .ok_or_else(|| Error("clipboard: cannot register a clipboard format".into()))
 }
 
+/// 借りた文字の描画を求められたら、その場で渡す。
+unsafe extern "system" fn render(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if message == WM_RENDERFORMAT && wparam.0 == usize::from(CF_UNICODETEXT.0) {
+        let text = TEXT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // SAFETY: 描画を求められたときは、呼び出し側がクリップボードを開いている。ここでは開かずに置く。
+        if let Ok(memory) = unsafe { alloc_one(&text) } {
+            let _ = unsafe { place_one(u32::from(CF_UNICODETEXT.0), NotPlaced(Some(memory))) };
+        }
+        // SAFETY: クリップボードを開いている窓を調べるだけ。窓が無いとき（`OpenClipboard(NULL)`）は、貼り付け先とみなす。
+        let from_target = match unsafe { GetOpenClipboardWindow() } {
+            Ok(opener) => {
+                let mut process = 0;
+                // SAFETY: 窓のプロセス番号を調べるだけ。
+                unsafe { GetWindowThreadProcessId(opener, Some(&mut process)) };
+                process == TARGET.load(Ordering::Acquire)
+            }
+            Err(_) => true,
+        };
+        if from_target {
+            RENDERED.fetch_add(1, Ordering::Release);
+        }
+        return LRESULT(0);
+    }
+    // SAFETY: 既定の処理に任せる。
+    unsafe { DefWindowProcW(window, message, wparam, lparam) }
+}
+
+/// 遅延描画の所有者になる窓。専用のスレッドで作り、プロセスの終わりまで残す。作れなければ `None`（その場で描画する）。
+fn owner() -> Option<HWND> {
+    static OWNER: OnceLock<Option<usize>> = OnceLock::new();
+    OWNER
+        .get_or_init(|| {
+            let (ready, window) = mpsc::channel();
+            thread::Builder::new()
+                .name("clipboard-owner".into())
+                .spawn(move || {
+                    // SAFETY: このスレッドで作った窓を、このスレッドのメッセージループで処理する。
+                    unsafe {
+                        let created = (|| {
+                            let instance = GetModuleHandleW(None)?.into();
+                            let class = ::windows::core::w!("nyaw.ClipboardOwner");
+                            RegisterClassW(&WNDCLASSW {
+                                lpfnWndProc: Some(render),
+                                hInstance: instance,
+                                lpszClassName: class,
+                                ..Default::default()
+                            });
+                            CreateWindowExW(
+                                WINDOW_EX_STYLE(0),
+                                class,
+                                PCWSTR::null(),
+                                WINDOW_STYLE(0),
+                                0,
+                                0,
+                                0,
+                                0,
+                                Some(HWND_MESSAGE),
+                                None,
+                                Some(instance),
+                                None,
+                            )
+                        })();
+                        let ok = created.is_ok();
+                        let _ = ready.send(created.ok().map(|window| window.0 as usize));
+                        let mut message = MSG::default();
+                        while ok && GetMessageW(&mut message, None, 0, 0).0 > 0 {
+                            DispatchMessageW(&message);
+                        }
+                    }
+                })
+                .ok()?;
+            window.recv().ok().flatten()
+        })
+        .map(|window| HWND(window as *mut _))
+}
+
 struct Open;
 impl Drop for Open {
     fn drop(&mut self) {
@@ -217,11 +338,11 @@ impl Drop for Open {
 }
 
 /// クリップボードを開く。ほかのアプリが開いている間は、時間の間隔を空けて開き直す。
-fn open() -> Result<Open, Error> {
+fn open(owner: Option<HWND>) -> Result<Open, Error> {
     let since = Instant::now();
     loop {
-        // SAFETY: 所有者のウィンドウは指定せず、このスレッドで開いて閉じる。
-        match unsafe { OpenClipboard(None) } {
+        // SAFETY: このスレッドで開いて閉じる。`owner` は、遅延描画で置く間だけ指定する。
+        match unsafe { OpenClipboard(owner) } {
             Ok(()) => return Ok(Open),
             Err(error) if since.elapsed() < OPEN_WAIT => {
                 let _ = error;
@@ -300,10 +421,15 @@ struct SetFailure {
 
 /// 開いているクリップボードを空にして、`contents` と対象外にする形式を置く。
 /// 置く分のメモリは先にすべて確保する。確保に失敗したときは、クリップボードに触らない。
+/// `delayed` のときは、文字を中身ではなく遅延描画で置く（`TEXT` を先に用意し、所有者を指定して開くこと）。
 ///
 /// # Safety
 /// 呼び出し側はクリップボードを開いておくこと。
-unsafe fn set(contents: &[(u32, Vec<u8>)], excluded: &[(u32, u32)]) -> Result<(), SetFailure> {
+unsafe fn set(
+    contents: &[(u32, Vec<u8>)],
+    excluded: &[(u32, u32)],
+    delayed: bool,
+) -> Result<(), SetFailure> {
     let unchanged = |error| SetFailure {
         error,
         changed: false,
@@ -315,6 +441,10 @@ unsafe fn set(contents: &[(u32, Vec<u8>)], excluded: &[(u32, u32)]) -> Result<()
     // 置く前のメモリは RAII で持ち、途中で失敗しても残りをすべて解放する。
     let mut handles: Vec<(u32, NotPlaced)> = Vec::new();
     for (format, bytes) in contents.iter().chain(&excluded_bytes) {
+        if delayed && *format == u32::from(CF_UNICODETEXT.0) {
+            handles.push((*format, NotPlaced(None)));
+            continue;
+        }
         // SAFETY: 自分のメモリを確保するだけである。
         let memory = unsafe { alloc_one(bytes) }.map_err(unchanged)?;
         handles.push((*format, NotPlaced(Some(memory))));
@@ -370,13 +500,17 @@ impl Drop for NotPlaced {
 /// # Safety
 /// 呼び出し側はクリップボードを開いておくこと。
 unsafe fn place_one(format: u32, mut memory: NotPlaced) -> Result<(), Error> {
+    // メモリが無いときは遅延描画で置く（所有者が `WM_RENDERFORMAT` で渡す）。
+    let handle = memory.0.map(|memory| HANDLE(memory.0));
     // SAFETY: 開いているクリップボードに置く。成功したらメモリの所有権はシステムに移る。
-    match unsafe { SetClipboardData(format, Some(HANDLE(memory.0.unwrap().0))) } {
+    match unsafe { SetClipboardData(format, handle) } {
         Ok(_) => {
             // 所有権はシステムへ移ったため、落としても解放しない。
             memory.0 = None;
             Ok(())
         }
+        // 遅延描画は成功しても NULL を返すので、エラーコード 0 のときは成功として扱う。
+        Err(error) if handle.is_none() && error.code().is_ok() => Ok(()),
         // 置けなかったメモリは、まだ自分のものである（落とすときに解放される）。
         Err(error) => Err(clipboard_error(error)),
     }
@@ -421,7 +555,7 @@ mod tests {
 
     /// クリップボードの形式 `format` の中身。
     fn read(format: u32) -> Option<Vec<u8>> {
-        let _open = open().ok()?;
+        let _open = open(None).ok()?;
         // SAFETY: 開いているクリップボードから形式のデータを得る。
         let handle = unsafe { GetClipboardData(format) }.ok()?;
         let memory = HGLOBAL(handle.0);
@@ -442,7 +576,7 @@ mod tests {
 
     /// クリップボードにある形式の一覧。
     fn formats() -> Vec<u32> {
-        let Ok(_open) = open() else {
+        let Ok(_open) = open(None) else {
             return Vec::new();
         };
         let mut list = Vec::new();
@@ -480,9 +614,9 @@ mod tests {
 
     impl Drop for RestoreTestClipboard {
         fn drop(&mut self) {
-            let result = open().and_then(|_open| {
+            let result = open(None).and_then(|_open| {
                 // SAFETY: 開いたクリップボードに操作前の中身を戻す。
-                unsafe { set(&self.0, &[]) }.map_err(|failure| failure.error)
+                unsafe { set(&self.0, &[], false) }.map_err(|failure| failure.error)
             });
             if let Err(error) = result {
                 if std::thread::panicking() {
@@ -503,14 +637,14 @@ mod tests {
         let excluded = excluded_formats().unwrap();
         let excluded_ids: Vec<u32> = excluded.iter().map(|(f, _)| *f).collect();
         let current = {
-            let _open = open().unwrap();
+            let _open = open(None).unwrap();
             // SAFETY: 開いたクリップボードの中身を保存する。保存できなければ、触る前に失敗させる。
             unsafe { save(&excluded_ids) }.unwrap()
         };
         let restore = RestoreTestClipboard(current);
         let dib: Vec<u8> = (0..=255u8).cycle().take(4096).collect();
         {
-            let _open = open().unwrap();
+            let _open = open(None).unwrap();
             // SAFETY: 開いたクリップボードに、元の文字と `CF_DIB` を置く。
             unsafe {
                 set(
@@ -519,6 +653,7 @@ mod tests {
                         (8, dib.clone()),
                     ],
                     &[],
+                    false,
                 )
             }
             .unwrap();
@@ -526,7 +661,7 @@ mod tests {
         let unicode = u32::from(CF_UNICODETEXT.0);
         let mut seen = None;
         let mut history_excluded = false;
-        let result = paste("borrowed🐈", || {
+        let result = paste(std::process::id(), "borrowed🐈", || {
             seen = read(unicode).map(|bytes| text_of(&bytes));
             history_excluded = formats().contains(&excluded[1].0)
                 && read(excluded[1].0).as_deref() == Some(&0u32.to_le_bytes()[..]);
@@ -543,10 +678,11 @@ mod tests {
         assert_eq!(after_text.as_deref(), Some("before"));
         assert_eq!(after_dib.as_deref(), Some(dib.as_slice()));
 
-        paste("same text", || {
-            let _open = open()?;
+        paste(std::process::id(), "same text", || {
+            let _open = open(None)?;
             // SAFETY: 別のコピーが同じ文字を置いた状態を再現する。
-            unsafe { set(&[(unicode, utf16("same text"))], &[]) }.map_err(|failure| failure.error)
+            unsafe { set(&[(unicode, utf16("same text"))], &[], false) }
+                .map_err(|failure| failure.error)
         })
         .unwrap();
         assert_eq!(
@@ -555,17 +691,60 @@ mod tests {
         );
         assert!(read(8).is_none());
         let marker = registered(::windows::core::w!("nyaw.ClipboardBorrow")).unwrap();
-        paste("borrowed", || {
+        paste(std::process::id(), "borrowed", || {
             let token = read(marker).unwrap();
-            let _open = open()?;
+            let _open = open(None)?;
             // SAFETY: マーカーを残して文字だけが変わった状態を再現する。
-            unsafe { set(&[(marker, token), (unicode, utf16("changed"))], &[]) }
+            unsafe { set(&[(marker, token), (unicode, utf16("changed"))], &[], false) }
                 .map_err(|failure| failure.error)
         })
         .unwrap();
         assert_eq!(
             read(unicode).map(|b| text_of(&b)).as_deref(),
             Some("changed")
+        );
+        drop(restore);
+    }
+
+    /// 実機: 貼り付けを送ってから 1 秒以上遅れて読むゲームでも、借りた文字を読めて、読んだ後に元の中身へ戻る。
+    /// `cargo test -p desktop --lib windows::paste::tests -- --ignored --nocapture`
+    #[test]
+    #[ignore = "manual: changes the real clipboard (restored afterwards)"]
+    fn a_late_reader_still_gets_the_borrowed_text() {
+        let excluded_ids: Vec<u32> = excluded_formats()
+            .unwrap()
+            .iter()
+            .map(|(f, _)| *f)
+            .collect();
+        let current = {
+            let _open = open(None).unwrap();
+            // SAFETY: 開いたクリップボードの中身を保存する。
+            unsafe { save(&excluded_ids) }.unwrap()
+        };
+        let restore = RestoreTestClipboard(current);
+        let unicode = u32::from(CF_UNICODETEXT.0);
+        {
+            let _open = open(None).unwrap();
+            // SAFETY: 開いたクリップボードに、元の文字を置く。
+            unsafe { set(&[(unicode, utf16("before"))], &[], false) }.unwrap();
+        }
+        let mut reader = None;
+        paste(std::process::id(), "borrowed", || {
+            reader = Some(thread::spawn(move || {
+                thread::sleep(Duration::from_millis(1500));
+                read(unicode).map(|bytes| text_of(&bytes))
+            }));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            reader.unwrap().join().unwrap().as_deref(),
+            Some("borrowed"),
+            "a reader slower than the minimum wait must still see the borrowed text"
+        );
+        assert_eq!(
+            read(unicode).map(|b| text_of(&b)).as_deref(),
+            Some("before")
         );
         drop(restore);
     }
