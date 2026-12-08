@@ -307,7 +307,7 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
         }
         thread::sleep(Duration::from_millis(10));
     }
-    super::paste::paste(text, || {
+    super::paste::paste(pid, text, || {
         // SAFETY: 状態を調べるだけ。
         if unsafe { GetForegroundWindow() } != window {
             return Err(Error("the game window lost the focus".into()));
