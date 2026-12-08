@@ -6,13 +6,10 @@ pub(super) mod apps;
 mod eis;
 pub(super) mod embedded;
 mod focus;
-mod hyprland;
 mod keyboard;
-mod kwin;
 mod paste;
 mod pipewire;
 mod portal;
-mod sway;
 pub(super) mod text;
 mod wayland;
 mod wlr;
@@ -43,64 +40,6 @@ pub(super) const CAPABILITIES: Capabilities = Capabilities {
     resize: true,
     successor: false,
 };
-
-/// 外部コマンドを `wait` まで実行する。応答しない道具で、呼び出し側のスレッドが滞留しないようにする。
-/// 成功したときだけ標準出力を返す。
-pub(super) fn run_timed(
-    program: &str,
-    args: &[&str],
-    wait: std::time::Duration,
-) -> Option<Vec<u8>> {
-    run_timed_with(program, args, &[], wait)
-}
-
-/// 環境変数 `env` を付けて外部コマンドを `wait` まで実行する（[`run_timed`] と同じ）。
-pub(super) fn run_timed_with(
-    program: &str,
-    args: &[&str],
-    env: &[(&str, &str)],
-    wait: std::time::Duration,
-) -> Option<Vec<u8>> {
-    use std::{
-        io::Read as _,
-        process::{Command, Stdio},
-        thread,
-        time::{Duration, Instant},
-    };
-    let mut command = Command::new(program);
-    command
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    for (name, value) in env {
-        command.env(name, value);
-    }
-    let mut child = command.spawn().ok()?;
-    let mut stdout = child.stdout.take()?;
-    let reader = thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stdout.read_to_end(&mut buf);
-        buf
-    });
-    let deadline = Instant::now() + wait;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let out = reader.join().unwrap_or_default();
-                return status.success().then_some(out);
-            }
-            // 間隔は応答の速さに直結する（10ms では短い応答でも 10ms 近く待つため 1ms にする）。
-            Ok(None) if Instant::now() < deadline => {
-                thread::sleep(Duration::from_millis(1));
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
-}
 
 /// 取り込みに使う表示サーバーの仕組み。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,14 +152,17 @@ fn drop_on_window(pid: u32, uris: &[String]) -> Result<(), Error> {
     if x11.is_ok() {
         return x11;
     }
-    // Wayland の送信元には受信先が通知されない。Hyprland の座標だけで配送しない。
-    match sway::drop_point(pid) {
+    // Wayland の送信元には受信先が通知されない。確かめた sway のほかは、座標だけで配送しない。
+    let point = (wm::backend() == Some("sway"))
+        .then(|| wm::drop_point(pid))
+        .flatten();
+    match point {
         // 照会と解放の間に別のウィンドウが中心を覆っていないか、離す直前にも確かめる。
         Some(at) => wlr_drag::Roam::new()?.drop_data(
             at,
             &[xdnd::URI_LIST],
             &text::uri_list(uris),
-            &move || sway::drop_point(pid) == Some(at),
+            &move || wm::drop_point(pid) == Some(at),
         ),
         None => x11,
     }
@@ -502,29 +444,6 @@ mod tests {
             self.0.push(format!("wheel {vertical} {horizontal}"));
             Ok(())
         }
-    }
-
-    /// 期限付き実行は環境変数を渡し、期限を過ぎたら処理を戻す（応答しない道具で滞留しない）。
-    #[test]
-    fn timed_commands_pass_the_environment_and_stop_at_the_deadline() {
-        use std::time::{Duration, Instant};
-        let out = run_timed_with(
-            "sh",
-            &["-c", "printf %s \"$NYAW_TEST_ENV\""],
-            &[("NYAW_TEST_ENV", "value")],
-            Duration::from_secs(2),
-        );
-        assert_eq!(out.as_deref(), Some(b"value".as_slice()));
-        let since = Instant::now();
-        assert_eq!(
-            run_timed_with("sleep", &["2"], &[], Duration::from_millis(100)),
-            None
-        );
-        assert!(
-            since.elapsed() < Duration::from_secs(1),
-            "期限を過ぎても戻らない: {:?}",
-            since.elapsed()
-        );
     }
 
     fn touch(id: u32, phase: TouchPhase, x: f32) -> Touch {

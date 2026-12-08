@@ -1,0 +1,159 @@
+//! Linux のコンポジタごとの手段の選択。sway と Hyprland は IPC（`swaymsg`、`hyprctl`）、KWin はスクリプトの注入と
+//! fake_input、GNOME は Shell の拡張（`agents/gnome`。セッションバスの `io.github.nekochanfood.Nyaw.Agent`）を使う。
+
+mod gnome;
+mod hyprland;
+mod kwin;
+mod sway;
+
+use std::time::{Duration, Instant};
+
+use super::{Chord, Window};
+
+/// 今のセッションのコンポジタと、それに頼む手段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Host {
+    Sway,
+    Hyprland,
+    Kwin,
+    /// GNOME Shell。拡張が動いているときだけ選ぶ。
+    Gnome,
+}
+
+fn desktop_is(name: &str) -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|d| d.eq_ignore_ascii_case(name)))
+}
+
+fn wayland() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+}
+
+/// 環境変数とセッションバスから、今のコンポジタを決める。決められない（X11 や、手段の無いコンポジタ）ときは `None`。
+/// GNOME の拡張は後から有効にされることがあるので、毎回調べる。
+fn host() -> Option<Host> {
+    if sway::available() {
+        Some(Host::Sway)
+    } else if hyprland::available() {
+        Some(Host::Hyprland)
+    } else if wayland() && desktop_is("KDE") {
+        Some(Host::Kwin)
+    } else if wayland() && desktop_is("GNOME") && gnome::available() {
+        Some(Host::Gnome)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn backend() -> Option<&'static str> {
+    Some(match host()? {
+        Host::Sway => "sway",
+        Host::Hyprland => "hyprland",
+        Host::Kwin => "kwin",
+        Host::Gnome => "gnome-shell",
+    })
+}
+
+pub(crate) fn windows() -> Option<Vec<Window>> {
+    match host() {
+        Some(Host::Sway) => sway::windows(),
+        Some(Host::Hyprland) => hyprland::windows(),
+        Some(Host::Kwin) => kwin::windows(),
+        Some(Host::Gnome) => gnome::windows(),
+        None => Some(Vec::new()),
+    }
+}
+
+pub(crate) fn focus(pid: u32, wait: Duration) -> bool {
+    let Some(host) = host() else {
+        return false;
+    };
+    let ask = || match host {
+        Host::Sway => sway::focus(pid),
+        Host::Hyprland => hyprland::focus(pid),
+        Host::Kwin => kwin::focus(pid),
+        Host::Gnome => gnome::focus(pid),
+    };
+    let deadline = Instant::now() + wait;
+    loop {
+        if ask() && super::focused(pid) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+pub(crate) fn chord(chord: Chord, hold: Duration) -> Option<std::io::Result<()>> {
+    match host()? {
+        Host::Kwin => kwin::chord(&(chord.codes)()?, hold),
+        Host::Gnome => Some(gnome::chord(chord.keysyms, hold)),
+        // wlroots 系は、desktop の仮想キーボード（zwp_virtual_keyboard_v1）で送る。
+        Host::Sway | Host::Hyprland => None,
+    }
+}
+
+pub(crate) fn chord_available() -> bool {
+    match host() {
+        Some(Host::Kwin) => kwin::fake_input_available(),
+        Some(Host::Gnome) => true,
+        _ => false,
+    }
+}
+
+/// 外部コマンドを `wait` まで実行する。応答しない道具で、呼び出し側のスレッドが滞留しないようにする。
+/// 成功したときだけ標準出力を返す。
+fn run_timed(program: &str, args: &[&str], env: &[(&str, &str)], wait: Duration) -> Option<Vec<u8>> {
+    use std::{
+        io::Read as _,
+        process::{Command, Stdio},
+        thread,
+    };
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    let mut child = command.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
+    });
+    let deadline = Instant::now() + wait;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let out = reader.join().unwrap_or_default();
+                return status.success().then_some(out);
+            }
+            // 間隔は応答の速さに直結する（10ms では短い応答でも 10ms 近く待つため 1ms にする）。
+            Ok(None) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(1));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_command_is_cut_off_and_a_fast_one_returns_its_output() {
+        let out = run_timed("sh", &["-c", "printf $V"], &[("V", "ok")], Duration::from_secs(5));
+        assert_eq!(out.as_deref(), Some(&b"ok"[..]));
+        assert_eq!(run_timed("sleep", &["2"], &[], Duration::from_millis(100)), None);
+        assert_eq!(run_timed("false", &[], &[], Duration::from_secs(5)), None);
+    }
+}

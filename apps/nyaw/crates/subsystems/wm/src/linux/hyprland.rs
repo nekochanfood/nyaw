@@ -1,5 +1,4 @@
-//! Hyprland の IPC（`hyprctl`）。Wayland ではほかのアプリのウィンドウの位置が分からないので、コンポジタに聞く。
-//! フォーカスは sway と同じく、プロセスのウィンドウを指定して移す。
+//! Hyprland の IPC（`hyprctl`）。
 
 use std::{
     path::Path,
@@ -8,30 +7,37 @@ use std::{
 
 use serde_json::Value;
 
+use crate::{Rect, Window};
+
 /// `hyprctl` の応答を待つ上限。応答しないコンポジタで、呼び出し側（貼り付けの送信を含む）が滞留しないようにする。
 const WAIT: Duration = Duration::from_secs(5);
 
-fn run(args: &[&str]) -> Option<String> {
-    run_in(&signature()?, args)
+pub(super) fn available() -> bool {
+    signature().is_some()
 }
 
-fn run_in(signature: &str, args: &[&str]) -> Option<String> {
-    super::run_timed_with(
+fn run(args: &[&str]) -> Option<String> {
+    let signature = signature()?;
+    super::run_timed(
         "hyprctl",
         args,
-        &[("HYPRLAND_INSTANCE_SIGNATURE", signature)],
+        &[("HYPRLAND_INSTANCE_SIGNATURE", &signature)],
         WAIT,
     )
     .map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 
-/// 実行中の Hyprland のインスタンス。環境変数があればそれを使い、無ければ
-/// `$XDG_RUNTIME_DIR/hypr/` の中からソケットのある最新のものを探す。
+/// 実行中の Hyprland のインスタンス。環境変数があればそれを使う。無ければ、Hyprland のセッションに限り、
+/// `$XDG_RUNTIME_DIR/hypr/` の中からソケットのある最新のものを探す（ほかのデスクトップで、以前に動いた
+/// Hyprland の残りを拾わないようにする）。
 fn signature() -> Option<String> {
     if let Some(signature) =
         std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").filter(|value| !value.is_empty())
     {
         return Some(signature.to_string_lossy().into_owned());
+    }
+    if !super::desktop_is("Hyprland") {
+        return None;
     }
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
     newest(&Path::new(&runtime).join("hypr"))
@@ -54,68 +60,50 @@ fn newest(dir: &Path) -> Option<String> {
     best.map(|(_, name)| name)
 }
 
-/// プロセス `pid` のウィンドウのうち最も大きいものの中央（出力の配置の論理座標）。
-pub(super) fn window_center(pid: u32) -> Option<(i32, i32)> {
-    let clients = serde_json::from_str::<Value>(&run(&["-j", "clients"])?).ok()?;
-    center(&clients, pid)
+pub(super) fn windows() -> Option<Vec<Window>> {
+    windows_in(&serde_json::from_str(&run(&["-j", "clients"])?).ok()?)
 }
 
-/// プロセス `pid` が Hyprland のウィンドウを持つか。非稼働なら `Some(false)`、照会に失敗したときは `None`。
-pub(super) fn window_presence(pid: u32) -> Option<bool> {
-    Some(window_pids()?.contains(&pid))
+/// 見えているウィンドウを、フォーカスを持った新しい順（`focusHistoryID` の小さい順）に並べる。Hyprland は
+/// 重なり順を返さないので、最近フォーカスを持ったものほど手前にあるとみなす。フォーカスを移すときに使うので、
+/// 別のワークスペースのウィンドウも含める。
+fn windows_in(clients: &Value) -> Option<Vec<Window>> {
+    let mut windows: Vec<(i64, Window)> = clients
+        .as_array()?
+        .iter()
+        .filter(|w| mapped(w))
+        .filter_map(|w| {
+            let pid = u32::try_from(w["pid"].as_u64()?).ok()?;
+            let history = w["focusHistoryID"].as_i64().unwrap_or(i64::MAX);
+            Some((
+                history,
+                Window {
+                    pid,
+                    rect: rect_of(w)?,
+                    focused: history == 0,
+                },
+            ))
+        })
+        .collect();
+    windows.sort_by_key(|(history, _)| *history);
+    Some(windows.into_iter().map(|(_, w)| w).collect())
 }
 
-pub(super) fn window_pids() -> Option<Vec<u32>> {
-    let Some(signature) = signature() else {
-        return Some(Vec::new());
-    };
-    let clients = serde_json::from_str::<Value>(&run_in(&signature, &["-j", "clients"])?).ok()?;
-    Some(
-        clients
-            .as_array()?
-            .iter()
-            .filter(|w| mapped(w) && rect_of(w).is_some())
-            .filter_map(|w| u32::try_from(w["pid"].as_u64()?).ok())
-            .collect(),
-    )
-}
-
-/// ウィンドウの矩形 (x, y, 幅, 高さ)。
-fn rect_of(window: &Value) -> Option<(i64, i64, i64, i64)> {
+fn rect_of(window: &Value) -> Option<Rect> {
     let at = window["at"].as_array()?;
     let size = window["size"].as_array()?;
-    Some((
-        at.first()?.as_i64()?,
-        at.get(1)?.as_i64()?,
-        size.first()?.as_i64()?,
-        size.get(1)?.as_i64()?,
-    ))
+    let int = |v: &Value| v.as_i64().and_then(|v| i32::try_from(v).ok());
+    Some(Rect {
+        x: int(at.first()?)?,
+        y: int(at.get(1)?)?,
+        width: int(size.first()?)?,
+        height: int(size.get(1)?)?,
+    })
 }
 
 fn mapped(window: &Value) -> bool {
     // 新しい IPC は、入力できない窓や透明な窓を除く visible も返す。
     window["mapped"] == true && window["hidden"] != true && window["visible"] != false
-}
-
-fn center(clients: &Value, pid: u32) -> Option<(i32, i32)> {
-    // フォーカスを移すときは、別のワークスペースのウィンドウも候補にする。
-    clients
-        .as_array()?
-        .iter()
-        .filter(|window| mapped(window))
-        .filter(|window| window["pid"] == pid)
-        .filter_map(|window| {
-            rect_of(window).map(|(x, y, w, h)| (w * h, ((x + w / 2) as i32, (y + h / 2) as i32)))
-        })
-        .max_by_key(|(area, _)| *area)
-        .map(|(_, center)| center)
-}
-
-/// 今のキーボードフォーカスが `pid` のウィンドウにあるか。
-pub(super) fn focused(pid: u32) -> bool {
-    run(&["-j", "activewindow"])
-        .and_then(|output| serde_json::from_str::<Value>(&output).ok())
-        .is_some_and(|window| window["pid"] == pid)
 }
 
 /// プロセス `pid` のウィンドウにフォーカスを移す。
@@ -143,16 +131,17 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn the_largest_mapped_window_of_the_process_is_found() {
+    fn mapped_windows_are_ordered_by_the_focus_history() {
         let clients = serde_json::json!([
-            {"pid": 7, "mapped": true, "at": [0, 0], "size": [10, 10]},
-            {"pid": 7, "mapped": true, "at": [800, 100], "size": [400, 300]},
-            {"pid": 7, "mapped": false, "at": [0, 0], "size": [2000, 2000]},
+            {"pid": 7, "mapped": true, "at": [0, 0], "size": [10, 10], "focusHistoryID": 1},
+            {"pid": 8, "mapped": true, "at": [800, 100], "size": [400, 300], "focusHistoryID": 0},
+            {"pid": 7, "mapped": false, "at": [0, 0], "size": [2000, 2000], "focusHistoryID": 2},
             {"pid": 7, "mapped": true, "hidden": true, "at": [0, 0], "size": [3000, 3000]},
-            {"pid": 8, "mapped": true, "at": [0, 0], "size": [3000, 3000]},
         ]);
-        assert_eq!(center(&clients, 7), Some((1000, 250)));
-        assert_eq!(center(&clients, 9), None);
+        let windows = windows_in(&clients).unwrap();
+        assert_eq!(windows.iter().map(|w| w.pid).collect::<Vec<_>>(), [8, 7]);
+        assert!(windows[0].focused && !windows[1].focused);
+        assert_eq!(windows[0].rect, Rect { x: 800, y: 100, width: 400, height: 300 });
     }
 
     #[test]

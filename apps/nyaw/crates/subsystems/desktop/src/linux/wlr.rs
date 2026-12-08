@@ -33,7 +33,7 @@ use wayland_protocols_wlr::{
 
 use super::{
     Button, Cursor, Error, Frame, ImportFormats, Inject, PixelFormat, Pointer, Session, Shm,
-    Source, Touch, TouchPhase, Wake, sway, wlr_drag,
+    Source, Touch, TouchPhase, Wake, wlr_drag,
 };
 use crate::SourceKind;
 
@@ -903,7 +903,7 @@ impl Session for Capture {
     // ホストのアプリが始めたドラッグは、ポインタをゲームのウィンドウの中央へ運んで離せば、そこに落ちる。ただし
     // Xwayland のウィンドウへは届かないアプリがあるので（GTK で確認）、いったん受け取って XDND で渡す。
     fn drop_into(&mut self, _: Touch, pid: u32) -> Result<(), Error> {
-        let Some(at) = sway::window_center(pid) else {
+        let Some(at) = wm::window_center(pid) else {
             // 落とす先が分からなければ、押した位置で離す。
             logger::warn!("cannot find the game window", pid = pid);
             self.lift();
@@ -946,7 +946,7 @@ impl Session for Capture {
                     let list = super::text::uri_list(&uris);
                     // 中心が別のウィンドウに覆われていないか、離す直前にも確かめる。
                     roam.drop_data(at, &[super::xdnd::URI_LIST], &list, &move || {
-                        sway::drop_point(pid) == Some(at)
+                        wm::drop_point(pid) == Some(at)
                     })
                 }
             }

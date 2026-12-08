@@ -1,0 +1,17 @@
+[package]
+name = "wm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Linux のコンポジタ（ウィンドウマネージャー）ごとの違いを吸収する（src/linux/）。sway と Hyprland は IPC、
+# KWin はスクリプトの注入と fake_input、GNOME は Shell の拡張（agents/gnome）に頼む。
+[target.'cfg(target_os = "linux")'.dependencies]
+logger.workspace = true
+# sway と Hyprland の IPC の応答、KWin のスクリプトが返す一覧の読み取り。
+serde_json = "1"
+# KWin のスクリプトの読み込みと応答の受け取り、GNOME のエージェントの呼び出し。media・notifications と同じ版。
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# KWin の許可なしのキー入力（org_kde_kwin_fake_input）。
+wayland-client = "0.31"
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }

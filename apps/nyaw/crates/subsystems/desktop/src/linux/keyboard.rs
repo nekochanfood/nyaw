@@ -640,6 +640,27 @@ key <AB08> {[ v ]};\n\
 };\n\
 };\n";
 
+/// ホストのフォーカスのある所へ `Ctrl+V` を `hold` のあいだ押す。コンポジタが許可の確認なしで送れるなら
+/// （[`wm::chord`]。GNOME の拡張、KWin の fake_input）それを使い、wlroots 系では仮想キーボードで送る。
+/// どちらも無ければ `None`（呼び出し側が XTest か portal で送る）。送る直前に `focused` を確かめる。
+pub(super) fn host_ctrl_v(
+    hold: Duration,
+    focused: impl FnOnce() -> bool,
+) -> Option<super::paste::SendResult> {
+    use super::paste::SendError;
+
+    let codes = || compositor_ctrl_v_codes().map(Vec::from);
+    let chord = wm::Chord {
+        keysyms: &[CONTROL_L, u32::from('v')],
+        codes: &codes,
+    };
+    match wm::backend()? {
+        "sway" | "hyprland" => Some(ctrl_v_wayland(hold, focused)),
+        _ if !focused() => Some(Err(io::Error::other("the game window lost the focus").into())),
+        _ => wm::chord(chord, hold).map(|sent| sent.map(|()| true).map_err(SendError::possibly_sent)),
+    }
+}
+
 /// wlroots 系の仮想キーボードで、フォーカスのある所へ `Ctrl+V` を `hold` のあいだ押す。コンポジタの配列に
 /// （修飾キー無しで）出せる `Ctrl` と `v` があればそのキーを使い、無ければ標準の US 配列に上げ替えて
 /// そのキーを送り、終わったら元の配列に戻す。
