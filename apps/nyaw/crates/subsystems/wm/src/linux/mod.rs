@@ -67,9 +67,10 @@ pub(crate) fn windows() -> Option<Vec<Window>> {
 
 pub(crate) fn focus(pid: u32, wait: Duration) -> bool {
     retry(Instant::now() + wait, move |deadline| {
+        // 問い合わせのたびに期限を確かめ、期限の後には何も頼まない（呼び出し側はもう諦めている）。
+        let late = || Instant::now() >= deadline;
         let host = host()?;
-        // コンポジタの判定が期限の後に終わったら、前面化を頼まない（呼び出し側はもう諦めている）。
-        if Instant::now() >= deadline {
+        if late() {
             return Some(false);
         }
         let moved = match host {
@@ -78,7 +79,7 @@ pub(crate) fn focus(pid: u32, wait: Duration) -> bool {
             Host::Kwin => kwin::focus(pid),
             Host::Gnome => gnome::focus(pid),
         };
-        Some(moved && super::focused(pid))
+        Some(moved && !late() && super::focused(pid))
     })
 }
 
@@ -86,18 +87,16 @@ pub(crate) fn focus(pid: u32, wait: Duration) -> bool {
 /// コンポジタでも期限を超えないよう、`ask` は別のスレッドで実行して期限までだけ待つ。`ask` には期限を渡すので、
 /// 期限の後に何かを頼む前にそれを確かめる。
 fn retry(deadline: Instant, ask: impl Fn(Instant) -> Option<bool> + Send + Copy + 'static) -> bool {
-    loop {
+    while Instant::now() < deadline {
         match within(deadline, move || ask(deadline)) {
             Some(Some(true)) => return true,
             Some(None) => return false,
             _ => {}
         }
         let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return false;
-        }
         std::thread::sleep(left.min(Duration::from_millis(50)));
     }
+    false
 }
 
 /// `f` を別のスレッドで実行し、`deadline` までに終われば結果を返す。終わらなければ `None` で、スレッドは
@@ -347,6 +346,13 @@ mod tests {
         assert!(started.elapsed() < Duration::from_millis(250));
         // 期限の後には新しい問い合わせを始めないので、遅れて終わるのは最初の 1 つだけ。
         std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(ASKED_LATE.load(Ordering::SeqCst), 1);
+        // 期限を過ぎてから呼べば、問い合わせを始めない。
+        assert!(!retry(Instant::now(), |_| {
+            ASKED_LATE.fetch_add(1, Ordering::SeqCst);
+            Some(true)
+        }));
+        std::thread::sleep(Duration::from_millis(50));
         assert_eq!(ASKED_LATE.load(Ordering::SeqCst), 1);
         // すぐ答える問い合わせは、そのまま結果を返す。
         assert!(retry(Instant::now() + Duration::from_secs(1), |_| Some(

@@ -439,15 +439,17 @@ impl Roam {
 
     /// `at` の上でドラッグ中の、ホストのアプリの中身を受け取る。`release` でボタンを離すと自分の面に落ちるので、
     /// `read` に形式の一覧と、形式ごとの中身を読む関数を渡す。ドラッグしていなければ `release` だけを呼んで `None`。
+    /// `release` には、ポインターを自分の面の上へ動かせたかを渡す（`false` なら、ポインターは別のアプリの上に
+    /// 残っているかもしれない）。
     pub(super) fn take<T>(
         &mut self,
         at: (i32, i32),
-        release: impl FnOnce(),
+        release: impl FnOnce(bool),
         read: impl FnOnce(&[String], &dyn Fn(&str) -> Option<Vec<u8>>) -> T,
     ) -> Result<Option<T>, Error> {
         let qh = self.queue.handle();
         let (Some(data), Some(seat)) = (&self.state.data, &self.state.seat) else {
-            release();
+            release(false);
             return Ok(None);
         };
         let device = data.get_data_device(seat, &qh, ());
@@ -457,8 +459,10 @@ impl Roam {
         let (surface, cover, buffer) = self.cover(at)?;
         // 失敗しても、面・レイヤー・バッファ・装置は必ず破棄し、`release` は必ず呼ぶ。
         let mut entered = None;
+        let mut moved = false;
         let step = (|| {
             self.motion(at)?;
+            moved = true;
             self.dispatch(SETTLE, |s| s.entered.is_some())?;
             entered = self.state.entered.take();
             if let Some((serial, offer)) = &entered {
@@ -471,7 +475,7 @@ impl Roam {
             }
             Ok::<(), Error>(())
         })();
-        release();
+        release(moved);
         let mut result = None;
         let mut dispatch_error = None;
         if step.is_ok()
@@ -622,9 +626,9 @@ pub(super) fn take_into(
     let mut released = false;
     let taken = roam.take(
         at,
-        || {
+        |moved| {
             released = true;
-            lift(true);
+            lift(moved);
         },
         |types, read| dropped(types, read),
     );
