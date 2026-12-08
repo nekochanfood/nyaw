@@ -91,6 +91,14 @@ pub fn missing(cx: &mut App) -> Option<Missing> {
     }
 }
 
+/// 状態を持たせる（確認のスレッドは走らせない。テスト用）。
+#[cfg(test)]
+pub(crate) fn set_state_for_test(state: Option<State>, cx: &mut App) {
+    let agent = cx.default_global::<Agent>();
+    agent.checked = Some(Instant::now());
+    agent.state = state;
+}
+
 /// 状態を確認し直す（別スレッド）。確認の実行中は何もしない。
 pub fn refresh(cx: &mut App) {
     if cx.default_global::<Agent>().checking {

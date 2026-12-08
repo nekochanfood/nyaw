@@ -139,6 +139,14 @@ impl Shell for Nyaw {
         }
     }
 
+    fn game_blocked(&self, cx: &mut App) -> bool {
+        agent::missing(cx).is_some()
+    }
+
+    fn game_dropped(&self, source: PanelId, window: &Window, cx: &mut App) {
+        game_drop::dropped(source, window, cx);
+    }
+
     fn after_input(&self, panel: PanelId, window: &mut Window, cx: &mut App) {
         cue::flush(panel, window, cx);
         link::flush(panel, window, cx);

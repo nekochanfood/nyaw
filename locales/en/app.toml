@@ -139,9 +139,10 @@ attach = "Bring close to attach"
 
 [forward]
 send = "Release to send"
-needs_agent = "Install the GNOME extension in Settings"
-needs_enable = "Turn on the GNOME extension in Settings"
-needs_login = "Log out and back in to use the extension"
+needs_title = "Sending to the game needs the GNOME extension"
+needs_agent = "Install the extension in Settings, under “GNOME extension”."
+needs_enable = "The extension is installed but turned off. Turn it on in Settings, under “GNOME extension”."
+needs_login = "The extension is installed but not running yet. Log out of GNOME and log back in."
 
 [hand]
 left = "Hold in left hand"

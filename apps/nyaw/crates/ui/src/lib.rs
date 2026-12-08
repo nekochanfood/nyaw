@@ -6,6 +6,7 @@ pub mod agent;
 pub mod apps;
 mod attach;
 mod cue;
+mod game_drop;
 pub mod keyboard;
 mod link;
 pub mod mirror;

@@ -171,13 +171,16 @@ enum PickedGame {
     One(u32),
     None,
     Pending,
+    /// 送り先を特定できないが、離したら案内を出す（GNOME で拡張が動いていない。[`Kernel::set_game_blocked`]）。
+    /// 特定を待たず、ゲームがあるものとして扱う。
+    Blocked,
 }
 
 impl PickedGame {
     /// ゲームの有無だけにする（照会中は `None`）。
     fn flag(self) -> Option<bool> {
         match self {
-            PickedGame::One(_) => Some(true),
+            PickedGame::One(_) | PickedGame::Blocked => Some(true),
             PickedGame::None => Some(false),
             PickedGame::Pending => None,
         }
@@ -292,6 +295,15 @@ fn picked_game(vr: &mut dyn VrBackend, query: Option<&mut GameQuery>) -> PickedG
     )
 }
 
+/// 送り先を特定できないとき（`blocked`）は、特定を待たずに [`PickedGame::Blocked`] にする。特定できたときはそのまま。
+fn blockable(blocked: bool, picked: PickedGame) -> PickedGame {
+    match picked {
+        PickedGame::One(_) => picked,
+        _ if blocked => PickedGame::Blocked,
+        _ => picked,
+    }
+}
+
 fn pick_game(
     identified: Option<&[u32]>,
     windows: impl FnOnce(&[u32]) -> Option<Option<u32>>,
@@ -345,6 +357,21 @@ impl Drop for Held<'_> {
     }
 }
 
+/// 拡張が無く、ゲームへ送れないときの離し方。文字は、取得元の操作を押した点へ戻して取り消す（選択した文字を、アプリが
+/// 端へ移動させないようにする。ゲームへ送るときと同じ）。入力はしない。項目は何もせず、取得元の操作をそのまま離す。
+fn abandon(
+    stream: &Stream,
+    contact: &mut Option<Vec2>,
+    hand: Hand,
+    origin: Vec2,
+    carried: &Carried,
+) {
+    if !carried.item && contact.take().is_some() {
+        check(stream.touch(touch_at(hand, TouchPhase::Move, origin)));
+        check(stream.touch(touch_at(hand, TouchPhase::Cancel, origin)));
+    }
+}
+
 /// ゲームへ送る。文字は、取得元の操作を取り消して入力する。押した点へ戻してから取り消すのは、選択した文字をドラッグ
 /// しているアプリが、端へ移動させないようにするため。項目は、取得元の操作をゲームのウィンドウへ運んで離す。
 fn send_to_game(
@@ -370,6 +397,17 @@ fn send_to_game(
 }
 
 impl<B: VrBackend> Kernel<B> {
+    /// 配信で運んだ中身をゲームへ送った配信パネル（送った順。取り出すと空になる）。UI 層が、送れない環境で案内を出す。
+    pub fn take_game_drops(&mut self) -> Vec<PanelId> {
+        let mut dropped: Vec<PanelId> = self
+            .desktop_panels
+            .iter_mut()
+            .filter_map(|(&id, p)| std::mem::take(&mut p.game_dropped).then_some(id))
+            .collect();
+        dropped.sort_unstable();
+        dropped
+    }
+
     /// `hand` が指先で運んでいるもの。表示は UI 層が描く（`Pointer::Drag` のパネル）。
     /// 画面同士の移動では出さない。OS が描くドラッグの絵がカーソルに追従して映像に入るため、複製は要らない。
     pub fn forwarding(&self, hand: Hand) -> Option<Forwarding> {
@@ -443,6 +481,7 @@ impl<B: VrBackend> Kernel<B> {
         });
         let size = self.face(source);
         let margin = MARGIN * size.x / self.overlay.panel(source).size.x;
+        let blocked = self.game_blocked;
         let vr = &mut self.subsystems.backend;
         // 取得元と移動先を同時に借りるので、取得元を一度取り出す。戻し忘れは Held が落とすときに回収する。
         let Some(panel) = self.desktop_panels.remove(&source) else {
@@ -458,7 +497,7 @@ impl<B: VrBackend> Kernel<B> {
             return false;
         };
         route(
-            |query| picked_game(vr, query),
+            |query| blockable(blocked, picked_game(vr, query)),
             panel,
             &event,
             over.zip(onto),
@@ -470,7 +509,32 @@ impl<B: VrBackend> Kernel<B> {
 
     /// 読み終えた選択を反映する。
     pub(super) fn poll_forward(&mut self) {
-        self.poll_forward_with(|vr, query| picked_game(vr, query));
+        let blocked = self.game_blocked;
+        self.poll_forward_with(|vr, query| blockable(blocked, picked_game(vr, query)));
+    }
+
+    /// 送り先のゲームを特定できないか（GNOME で拡張が動いていない）。真の間、運んだ中身はゲームへ送るものとして表示し、
+    /// 離すと送らずに [`Kernel::take_game_drops`] へ載せる（UI 層が案内を出す）。ドラッグの途中で真になったときは、
+    /// 送り先がないと決めていた運び（ゲームの照会は拡張が動いていないと確定しない）も、送るものとして扱い直す。
+    pub fn set_game_blocked(&mut self, blocked: bool) {
+        if blocked && !self.game_blocked {
+            for f in self
+                .desktop_panels
+                .values_mut()
+                .filter_map(|p| p.forward.as_mut())
+            {
+                match &mut f.state {
+                    State::Reading { game, .. } => *game = Some(true),
+                    State::Read(carried) => carried.game = Some(true),
+                }
+            }
+        }
+        self.game_blocked = blocked;
+    }
+
+    /// 配信の中身を運んでいる操作（押している間）があるか。
+    pub fn forward_active(&self) -> bool {
+        self.desktop_panels.values().any(|p| p.forward.is_some())
     }
 
     fn poll_forward_with(
@@ -524,7 +588,7 @@ impl<B: VrBackend> Kernel<B> {
                                     // 選択が届いたら、新しい一覧で同じ送り先かを確認する。
                                     f.lookup = GameQuery::default();
                                 }
-                                PickedGame::Pending => {}
+                                PickedGame::Pending | PickedGame::Blocked => {}
                                 PickedGame::None => {
                                     if contact.take().is_some() {
                                         check(stream.touch(touch(
@@ -589,6 +653,7 @@ impl<B: VrBackend> Kernel<B> {
             }
             if let Some((at, game)) = f.released {
                 if carried.may_send() {
+                    let mut blocked_drop = false;
                     let target = match game {
                         // 選択が届く前に確定した送り先は、新しく照会して同じか確かめる。
                         Some(_) if !carried.sends() => continue,
@@ -606,11 +671,19 @@ impl<B: VrBackend> Kernel<B> {
                             }
                             // 離してからの照会で送り先が確定したばかりなので、そのまま送る。
                             PickedGame::One(pid) => Some(pid),
+                            PickedGame::Blocked => {
+                                blocked_drop = carried.sends();
+                                None
+                            }
                             PickedGame::None => None,
                         },
                     };
                     if let Some(pid) = target {
                         send_to_game(pid, stream, contact, f.hand, f.origin / size, carried);
+                        panel.game_dropped = true;
+                    } else if blocked_drop {
+                        abandon(stream, contact, f.hand, f.origin / size, carried);
+                        panel.game_dropped = true;
                     }
                 }
                 if contact.take().is_some() {
@@ -793,6 +866,7 @@ fn route(
                                     f.origin / size,
                                     carried,
                                 );
+                                panel.game_dropped = true;
                                 panel.forward = None;
                             } else {
                                 f.released = Some((Instant::now(), Some(pid)));
@@ -803,6 +877,23 @@ fn route(
                         PickedGame::Pending => {
                             f.released = Some((Instant::now(), None));
                             return true;
+                        }
+                        PickedGame::Blocked => {
+                            let State::Read(carried) = &f.state else {
+                                // 選択を読み終えるのを待って、案内を出すか決める。
+                                f.released = Some((Instant::now(), None));
+                                return true;
+                            };
+                            if !carried.sends() {
+                                f.released = Some((Instant::now(), None));
+                                return true;
+                            }
+                            abandon(stream, contact, f.hand, f.origin / size, carried);
+                            panel.game_dropped = true;
+                            // 項目は、取得元の操作をそのまま離す。
+                            let item = carried.item;
+                            panel.forward = None;
+                            return !item;
                         }
                         PickedGame::None => {}
                     }

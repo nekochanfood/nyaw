@@ -139,9 +139,10 @@ attach = "近づけて固定"
 
 [forward]
 send = "離して転送"
-needs_agent = "設定で GNOME 拡張を入れてください"
-needs_enable = "設定で GNOME 拡張を有効にしてください"
-needs_login = "ログインし直すと拡張が動きます"
+needs_title = "ゲームへ転送するには GNOME 拡張が必要です"
+needs_agent = "設定の「GNOME 拡張」で、拡張をインストールしてください。"
+needs_enable = "拡張はインストール済みですが、無効になっています。設定の「GNOME 拡張」で有効にしてください。"
+needs_login = "拡張はインストール済みですが、まだ動いていません。GNOME からログアウトして、もう一度ログインしてください。"
 
 [hand]
 left = "左手に持つ"
