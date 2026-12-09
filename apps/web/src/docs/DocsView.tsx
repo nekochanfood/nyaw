@@ -1,7 +1,7 @@
-import { findPath, type Node } from "fumadocs-core/page-tree";
+import type { Node } from "fumadocs-core/page-tree";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
-import { DocsBody, DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
+import { DocsBody, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
 import { use } from "react";
 
@@ -49,10 +49,6 @@ function Article({ path, nodes, url }: { path: string; nodes: Node[]; url: strin
   const MDX = page.body;
   const headings = outlineHeadings(toc);
   const reading = useReadingPosition(headings.map((heading) => heading.id));
-  // ページのあるカテゴリのうち、いちばん内側のもの
-  const category = findPath(nodes, (node) => node.type === "page" && node.url === url)
-    ?.filter((node) => node.type === "folder")
-    .at(-1);
   return (
     <DocsPage
       toc={toc}
@@ -63,16 +59,9 @@ function Article({ path, nodes, url }: { path: string; nodes: Node[]; url: strin
         component: <DocsBar nodes={nodes} url={url} headings={headings} reading={reading} />,
       }}
     >
-      <div data-docs-title className="relative">
-        {/* カテゴリの名前は題名の上の余白に置き、あってもなくても題名の位置を変えない */}
-        {category && (
-          <p className="absolute bottom-full mb-1 text-sm leading-5 text-neutral-text-low">
-            {category.name}
-          </p>
-        )}
+      <div data-docs-title>
         <DocsTitle>{page.title}</DocsTitle>
       </div>
-      <DocsDescription>{page.description}</DocsDescription>
       <DocsBody>
         <MDX components={mdxComponents} />
       </DocsBody>
