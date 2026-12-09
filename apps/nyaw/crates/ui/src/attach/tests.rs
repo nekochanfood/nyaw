@@ -15,7 +15,7 @@ fn a_panel_in_hand_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppC
         let mut held = Held::default();
         let mut step = |cx: &mut App, f: &dyn Fn(&mut PanelControl)| {
             f(cx.default_global::<PanelControl>());
-            hold(1, 2, &mut held, cx);
+            hold(1, &mut held, cx);
             take(1, cx)
         };
         let attach = |device: Option<Device>| {
@@ -43,65 +43,93 @@ fn a_panel_in_hand_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppC
     });
 }
 
-/// ピン留め中は手に持っているかによらず掴めない。手に持っていてダッシュボードが出ていない間のロックとは重ねて扱い、
-/// どちらかが続く間は解除しない。
+/// ピン留め中は、ダッシュボードが出ていない間は手に持っているかによらず掴めない。ダッシュボードが出ている間は掴める。
+/// 手に持っている間のロックとは重ねて扱い、どちらかが続く間は解除しない。
 #[gpui::test]
-fn a_pinned_panel_stays_locked(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        let mut held = Held::default();
-        let mut step = |cx: &mut App, f: &dyn Fn(&mut PanelState)| {
-            f(cx.default_global::<PanelControl>()
-                .panels
-                .entry(1)
-                .or_default());
-            hold(1, 2, &mut held, cx);
-            (take(1, cx), take(2, cx))
-        };
-        let lock = PanelCommand::Lock;
-        assert_eq!(step(cx, &|s| s.pinned = true), (vec![lock(true)], vec![]));
-        let left = Some(Device::Controller(Hand::Left));
-        assert_eq!(
-            step(cx, &|s| s.status.attached = left.clone()),
-            (vec![], vec![])
-        );
-        assert_eq!(step(cx, &|s| s.pinned = false), (vec![], vec![]), "in hand");
-        assert_eq!(
-            step(cx, &|s| s.status.attached = None),
-            (vec![lock(false)], vec![])
-        );
-    });
-}
-
-/// 入力をブロック中は持ち主にレーザーを素通りさせる。バーはダッシュボードが出ている間だけ消さずに出して操作でき、
-/// 出ていない間は素通りさせる。
-#[gpui::test]
-fn a_blocked_panel_lets_the_laser_through(cx: &mut TestAppContext) {
+fn a_pinned_panel_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let mut held = Held::default();
         let mut step = |cx: &mut App, f: &dyn Fn(&mut PanelControl)| {
             f(cx.default_global::<PanelControl>());
-            hold(1, 2, &mut held, cx);
-            (take(1, cx), take(2, cx))
+            hold(1, &mut held, cx);
+            take(1, cx)
         };
-        let through = PanelCommand::PassThrough;
-        let awake = PanelCommand::StayAwake;
+        let lock = PanelCommand::Lock;
+        let pin = |on| move |c: &mut PanelControl| c.panels.entry(1).or_default().pinned = on;
+        assert_eq!(step(cx, &pin(true)), [lock(true)]);
+        assert_eq!(step(cx, &|c| c.dock = Some((5, 0.0))), [lock(false)]);
+        let hidden =
+            |on| move |c: &mut PanelControl| c.panels.entry(5).or_default().status.hidden = on;
+        assert_eq!(step(cx, &hidden(true)), [lock(true)]);
+        let left = Some(Device::Controller(Hand::Left));
         assert_eq!(
-            step(cx, &|c| c.panels.entry(1).or_default().blocked = true),
-            (vec![through(true)], vec![through(true)])
+            step(cx, &|c| c.panels.entry(1).or_default().status.attached =
+                left.clone()),
+            []
         );
+        assert_eq!(step(cx, &pin(false)), [], "in hand");
         assert_eq!(
-            step(cx, &|c| c.dock = Some((5, 0.0))),
-            (vec![], vec![through(false), awake(true)])
-        );
-        assert_eq!(
-            step(cx, &|c| c.panels.entry(5).or_default().status.hidden = true),
-            (vec![], vec![through(true), awake(false)])
-        );
-        assert_eq!(
-            step(cx, &|c| c.panels.entry(1).or_default().blocked = false),
-            (vec![through(false)], vec![through(false)])
+            step(cx, &|c| c.panels.entry(1).or_default().status.attached =
+                None),
+            [lock(false)]
         );
     });
+}
+
+/// 入力をブロック中は、持ち主の中身の入力を止める（掴めるかは変えない）。
+#[gpui::test]
+fn a_blocked_panel_takes_no_input_but_can_be_grabbed(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let mut held = Held::default();
+        let mut step = |cx: &mut App, f: &dyn Fn(&mut PanelControl)| {
+            f(cx.default_global::<PanelControl>());
+            hold(1, &mut held, cx);
+            take(1, cx)
+        };
+        let block = |on| move |c: &mut PanelControl| c.panels.entry(1).or_default().blocked = on;
+        assert_eq!(step(cx, &block(true)), [PanelCommand::BlockInput(true)]);
+        assert_eq!(step(cx, &|c| c.dock = Some((5, 0.0))), []);
+        assert_eq!(step(cx, &block(false)), [PanelCommand::BlockInput(false)]);
+    });
+}
+
+/// ダッシュボードにアタッチされている間は、ピン留めも入力のブロックも使えない。指定は外し、メニューにも出さない。
+#[gpui::test]
+fn a_panel_on_the_dashboard_can_be_neither_pinned_nor_blocked(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let ctl = cx.default_global::<PanelControl>();
+        ctl.dock = Some((5, 0.0));
+        let state = ctl.panels.entry(1).or_default();
+        (state.pinned, state.blocked) = (true, true);
+        let mut held = Held::default();
+        hold(1, &mut held, cx);
+        assert_eq!(
+            take(1, cx),
+            [PanelCommand::BlockInput(true)],
+            "pinned alone is no lock while the dashboard shows"
+        );
+        cx.default_global::<PanelControl>()
+            .panels
+            .entry(1)
+            .or_default()
+            .status
+            .parent = Some(5);
+        assert!(attached_to_dock(1, cx));
+        hold(1, &mut held, cx);
+        let state = &cx.global::<PanelControl>().panels[&1];
+        assert!(!state.pinned && !state.blocked);
+        assert_eq!(take(1, cx), [PanelCommand::BlockInput(false)]);
+        assert_eq!(held, Held::default());
+    });
+    let (_, cx) = cx.add_window_view(|_, _| NavMenu {
+        panel: 3,
+        owner: 1,
+        dockable: true,
+        place: None,
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("nav-pin").is_none() && cx.debug_bounds("nav-block").is_none());
+    assert!(cx.debug_bounds("nav-place").is_some());
 }
 
 /// 「…」ポップオーバーはピン留め・入力のブロックを切り替えて閉じる。「配置…」は指すと（押しても）配置のメニューを開き、
@@ -293,7 +321,7 @@ fn the_menu_sits_over_the_nav_bar_at_its_scale() {
     let margin = design::components::PANEL_MARGIN;
     let place = |kernel: &mut Kernel<_>| {
         kernel.tick();
-        let spec = menu_spec(0, false);
+        let spec = menu_spec(0, false, false);
         let (size, res) = spec.size(kernel);
         let pose = spec.pose_for(kernel, 2);
         let b = kernel.panel(bar);

@@ -23,7 +23,7 @@ pub(crate) fn spec(owner: PanelId, bar: Bar) -> PanelSpec {
             .nav_bars
             .insert(owner, id);
         cx.observe_global::<PanelControl>(|bar: &mut NavBar, cx| {
-            attach::hold(bar.owner, bar.id, &mut bar.held, cx)
+            attach::hold(bar.owner, &mut bar.held, cx)
         })
         .detach();
         NavBar {
@@ -62,7 +62,7 @@ pub(crate) struct NavBar {
     pub(crate) close_source: bool,
     /// 展開度（0 = 線、1 = 帯）と、目標値・アニメーション状態。
     pub(crate) open: design::animation::Transition,
-    /// 持ち主とバーに送った、掴めなくする・レーザーを素通りさせる状態（[`attach::hold`]）。
+    /// 持ち主に送った、掴めなくする・入力を止める状態（[`attach::hold`]）。
     pub(crate) held: attach::Held,
 }
 
@@ -129,7 +129,7 @@ impl Render for NavBar {
             design::components::Variant::Default,
         )
         .on_click(move |_, _, cx| {
-            let spec = attach::menu_spec(owner, dockable);
+            let spec = attach::menu_spec(owner, dockable, attach::attached_to_dock(owner, cx));
             cx.default_global::<PanelControl>().spawns.push(spec);
         });
         let minimize = self.minimize.clone();

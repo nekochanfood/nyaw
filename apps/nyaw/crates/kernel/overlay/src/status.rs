@@ -1,6 +1,7 @@
 //! 状態照会。上位層が参照するパネル・HMD・コントローラ・ポインティング・グラブ・外側プレスの情報。
 
 use super::*;
+use crate::hand::blocks_input;
 
 /// [`Overlay::in_view`] 用の視野半角（rad）。実機より広め（70°）に設定。
 const VIEW_HALF_ANGLE: f32 = 1.221_730_5;
@@ -117,6 +118,9 @@ impl Overlay {
         };
         self.hands.values().any(|h| {
             h.hover.is_some_and(is)
+                || h.ray
+                    .and_then(|r| r.hit)
+                    .is_some_and(|(x, _)| blocks_input(&self.panels, x) && is(x))
                 || h.dragging.is_some_and(|d| is(d.0))
                 || h.stretch.is_some_and(|s| is(s.panel))
         })

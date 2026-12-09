@@ -337,6 +337,7 @@ impl Overlay {
                             && !p.closed
                             && !p.hidden
                             && !passes_through(&self.panels, id)
+                            && !blocks_input(&self.panels, id)
                             && !self.panels[root(&self.panels, id)]
                                 .attached
                                 .as_ref()
@@ -390,7 +391,8 @@ impl Overlay {
             })
         };
         // 子が開いている親（とそのナビゲーションバー）は入力を受けない（掴むことはできる）。HUD の子は塞がない。
-        let blocked = |id| has_child(&self.panels, &self.present, id);
+        let blocked =
+            |id| has_child(&self.panels, &self.present, id) || blocks_input(&self.panels, id);
         let swallow = st.swallow;
         let new_hover = hit.map(|h| h.0).filter(|&id| !blocked(id) && !swallow);
         if let Some(old) = st
@@ -514,6 +516,14 @@ fn passes_through(panels: &[Panel], id: PanelId) -> bool {
     p.pass_through
         || p.parent
             .is_some_and(|q| q.over.is_some() && panels[q.panel].pass_through)
+}
+
+/// 中身が入力を受けないか（[`Panel::input_blocked`]）。親の面に重ねた子は親と同じ。掴む操作は受ける。
+pub(crate) fn blocks_input(panels: &[Panel], id: PanelId) -> bool {
+    let p = &panels[id];
+    p.input_blocked
+        || p.parent
+            .is_some_and(|q| q.over.is_some() && panels[q.panel].input_blocked)
 }
 
 /// `grabbed` を掴んだとき、実際に手で動かすパネルと、基準（手で動かして頭へ向けるもの）から見たそのパネルの姿勢。

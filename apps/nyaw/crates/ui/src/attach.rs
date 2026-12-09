@@ -20,50 +20,54 @@ pub(crate) fn in_hand(panel: PanelId, cx: &App) -> Option<Hand> {
     }
 }
 
-/// ナビゲーションバーが持ち主とバー自身に送った状態（[`hold`]）。
+/// ナビゲーションバーが持ち主に送った状態（[`hold`]）。
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(crate) struct Held {
     /// 持ち主を掴めなくしている（[`PanelCommand::Lock`]）。
     locked: bool,
-    /// 持ち主にレーザーを素通りさせている（[`PanelCommand::PassThrough`]）。
+    /// 持ち主の中身の入力を止めている（[`PanelCommand::BlockInput`]）。
     blocked: bool,
-    /// バーにレーザーを素通りさせている。
-    bar_through: bool,
-    /// バーを指していなくても出している（[`PanelCommand::StayAwake`]）。
-    bar_awake: bool,
 }
 
-/// 持ち主 `owner` とそのバー `bar` に、掴めるか・レーザーを受けるかを反映する。`held` は送った状態（変わった分だけ送る）。
+/// `owner` がダッシュボードにアタッチされている（ドックの持ち主の子になっている）か。
+pub(crate) fn attached_to_dock(owner: PanelId, cx: &App) -> bool {
+    let Some(ctl) = cx.try_global::<PanelControl>() else {
+        return false;
+    };
+    let parent = ctl.panels.get(&owner).and_then(|p| p.status.parent);
+    parent.is_some() && parent == ctl.dock.map(|(o, _)| o)
+}
+
+/// 持ち主 `owner` に、掴めるか・中身が入力を受けるかを反映する。`held` は送った状態（変わった分だけ送る）。
 /// 持ち主のナビゲーションバーが状態変化するたびに呼び出す。
 ///
-/// - ピン留め中（[`PanelState::pinned`]）と、手に保持していてダッシュボードが出ていない間は掴めなくする（位置・向き・
-///   大きさを変えさせない）。掴んでいる最中にロックすると、ロックがその掴みを取り消して元に戻す（wrist と同一動作）。
-/// - 入力をブロック中（[`PanelState::blocked`]）は持ち主にレーザーを素通りさせる。バーはダッシュボードが出ている間だけ
-///   消さずに出して操作でき、ほかの間は素通りさせて畳んだままにする。
-pub(crate) fn hold(owner: PanelId, bar: PanelId, held: &mut Held, cx: &mut App) {
+/// - ダッシュボードにアタッチされている間はピン留めも入力のブロックも使えない（指定は外す）。
+/// - ピン留め中（[`PanelState::pinned`]）と、手に保持している間は、ダッシュボードが出ていない間だけ掴めなくする（位置・
+///   向き・大きさを変えさせない）。掴んでいる最中にロックすると、ロックがその掴みを取り消して元に戻す（wrist と同一動作）。
+/// - 入力をブロック中（[`PanelState::blocked`]）は中身の入力を止める。レーザーは指し、掴むことはできる
+///   （掴めなくするのはピン留め）。
+pub(crate) fn hold(owner: PanelId, held: &mut Held, cx: &mut App) {
     let shows = dock_slot(cx).is_some();
-    let (pinned, blocked) = cx
-        .try_global::<PanelControl>()
-        .and_then(|c| c.panels.get(&owner))
-        .map_or((false, false), |s| (s.pinned, s.blocked));
+    let in_hand = in_hand(owner, cx).is_some();
+    let docked = attached_to_dock(owner, cx);
+    let state = cx
+        .default_global::<PanelControl>()
+        .panels
+        .entry(owner)
+        .or_default();
+    if docked && (state.pinned || state.blocked) {
+        (state.pinned, state.blocked) = (false, false);
+    }
     let want = Held {
-        locked: pinned || (in_hand(owner, cx).is_some() && !shows),
-        blocked,
-        bar_through: blocked && !shows,
-        bar_awake: blocked && shows,
+        locked: (state.pinned || in_hand) && !shows,
+        blocked: state.blocked,
     };
     let was = std::mem::replace(held, want);
     if want.locked != was.locked {
         command(owner, PanelCommand::Lock(want.locked), cx);
     }
     if want.blocked != was.blocked {
-        command(owner, PanelCommand::PassThrough(want.blocked), cx);
-    }
-    if want.bar_through != was.bar_through {
-        command(bar, PanelCommand::PassThrough(want.bar_through), cx);
-    }
-    if want.bar_awake != was.bar_awake {
-        command(bar, PanelCommand::StayAwake(want.bar_awake), cx);
+        command(owner, PanelCommand::BlockInput(want.blocked), cx);
     }
 }
 
@@ -94,11 +98,15 @@ fn dock_state(owner: PanelId, cx: &App) -> Option<bool> {
 }
 
 /// 「…」ポップオーバーの起動仕様。`owner` のナビゲーションバー上に、カード左端を帯の左端（「…」側）に揃え、
-/// やや手前に浮かせて表示する（[`bar_popover`]）。`dockable` は「配置…」で開くメニューに渡す。
-pub(crate) fn menu_spec(owner: PanelId, dockable: bool) -> PanelSpec {
-    bar_popover(owner, BarSide::Left, 3, move |panel, _, cx| {
-        NavMenu::new(panel, owner, dockable, cx)
-    })
+/// やや手前に浮かせて表示する（[`bar_popover`]）。`dockable` は「配置…」で開くメニューに渡す。`docked`（ダッシュボードに
+/// アタッチされている）なら、ピン留めと入力のブロックは出さず、行は「配置…」だけ。
+pub(crate) fn menu_spec(owner: PanelId, dockable: bool, docked: bool) -> PanelSpec {
+    bar_popover(
+        owner,
+        BarSide::Left,
+        if docked { 1 } else { 3 },
+        move |panel, _, cx| NavMenu::new(panel, owner, dockable, cx),
+    )
 }
 
 /// 「配置…」のメニューの起動仕様。「…」メニュー `menu`（VR 上の大きさ `menu_size`、m）の子のポップオーバーとして、
@@ -293,6 +301,8 @@ impl Render for NavMenu {
             .entry(owner)
             .or_default();
         let (pinned, blocked) = (state.pinned, state.blocked);
+        // ダッシュボードにアタッチされている間は、ピン留めも入力のブロックも使えない。
+        let docked = attached_to_dock(owner, cx);
         let toggle = |id, glyph, key, on: bool, flag: fn(&mut PanelState) -> &mut bool| {
             components::menu_item(&theme, id, glyph, i18n::t(cx, key))
                 .children(on.then(|| design::icon(&icons::CHECK).size(px(font_size::MD))))
@@ -341,7 +351,14 @@ impl Render for NavMenu {
         }));
         components::card_panel(&theme)
             .rounded(px(components::MENU_RADIUS))
-            .child(components::menu(&theme, [pin, block, place]))
+            .child(components::menu(
+                &theme,
+                (!docked)
+                    .then_some([pin, block])
+                    .into_iter()
+                    .flatten()
+                    .chain([place]),
+            ))
     }
 }
 
