@@ -692,6 +692,13 @@ reopen_any = "Press the shortcut on the left controller twice to open the dashbo
 try = "Give it a try"
 
 [plugins]
+changed = "The plugin changed after you checked it. Look at the list again, then try again."
+removing = "This plugin is being removed."
+outside = "Cannot remove a folder outside the install folder: {error}"
+enable_unsaved = "Could not save that the plugin is enabled. It will be disabled again when nyaw restarts. ({error})"
+disable_unsaved = "Could not save that the plugin is disabled. It is stopped only until nyaw restarts, and then it runs again. ({error})"
+remove_unsaved = "Could not save that the permission was revoked, so the plugin was not removed. ({error})"
+remove_failed = "Could not delete the plugin's folder. ({error})"
 intro = "Plugins are programs that add screens and features to nyaw. Put a plugin's folder in the folder that Open folder shows, and it appears here. A plugin you add does not run until you enable it."
 open_folder = "Open folder"
 empty = "No plugins yet."

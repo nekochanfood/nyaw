@@ -33,12 +33,12 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut App) -> Vec<Div> {
             ),
         );
     // 最後の操作（許可の保存、削除）が失敗していたら、その理由を出す。
-    let notice = plugins::notice(cx).map(|e| {
+    let notice = plugins::notice(cx).map(|n| {
         components::card(theme)
             .p(px(spacing::LG))
             .text_color(rgba(theme.danger_text))
             .debug_selector(|| "plugins-notice".into())
-            .child(e)
+            .child(i18n::tf(cx, n.key, &[("error", &n.error)]))
     });
     let intro = std::iter::once(intro).chain(notice);
     let list = plugins::list(cx);
