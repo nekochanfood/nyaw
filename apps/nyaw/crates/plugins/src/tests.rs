@@ -264,7 +264,10 @@ fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
         apply(vec![failed()], cx);
         assert_eq!(cx.global::<Plugins>().list[0].stamp, UNREADABLE);
         assert_eq!(list(cx)[0].error.as_deref(), Some("denied"));
-        apply(vec![failed()], cx);
+        assert!(
+            !apply(vec![failed()], cx),
+            "同じ理由で失敗し続ける間は描き直さない"
+        );
         assert_eq!(list(cx).len(), 1);
         let files = os::read_tree(&dir, SIZE_LIMIT).map_err(|e| e.to_string());
         apply(

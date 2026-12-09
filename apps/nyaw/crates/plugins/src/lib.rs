@@ -141,7 +141,9 @@ pub fn start(cx: &mut App) {
                     (changes, failing)
                 })
                 .await;
-            cx.update(|cx| apply(changes, cx));
+            cx.update(|cx| {
+                apply(changes, cx);
+            });
             cx.background_executor().timer(POLL).await;
         }
     })
@@ -247,9 +249,10 @@ fn scan(
     changes
 }
 
-fn apply(changes: Vec<Change>, cx: &mut App) {
+/// 変更を一覧に当てる。変わったものがあれば、開いているページとウィンドウを描き直して `true` を返す。
+fn apply(changes: Vec<Change>, cx: &mut App) -> bool {
     if changes.is_empty() {
-        return;
+        return false;
     }
     let lang = i18n::current(cx).code();
     let mut touched = Vec::new();
@@ -299,10 +302,14 @@ fn apply(changes: Vec<Change>, cx: &mut App) {
     for (key, timers) in started {
         start_timers(&key, timers, cx);
     }
+    if touched.is_empty() {
+        return false;
+    }
     for key in touched {
         notify(&key, cx);
     }
     cx.refresh_windows();
+    true
 }
 
 /// 読んだファイルからプラグインを作る。失敗しても一覧に残し、理由を出す。`taken` は読み込み済みの ID。
