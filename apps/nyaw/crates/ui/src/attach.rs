@@ -96,11 +96,17 @@ fn dock_state(owner: PanelId, cx: &App) -> Option<bool> {
 /// 「…」ポップオーバーの起動仕様。`owner` のナビゲーションバー上に、カード左端を帯の左端（「…」側）に揃え、
 /// やや手前に浮かせて表示する（[`bar_popover`]）。`dockable` は「配置…」で開くメニューに渡す。
 pub(crate) fn menu_spec(owner: PanelId, dockable: bool) -> PanelSpec {
-    bar_popover(owner, BarSide::Left, 3, move |panel, _, _| NavMenu {
-        panel,
-        owner,
-        dockable,
-        place: None,
+    bar_popover(owner, BarSide::Left, 3, move |panel, _, cx| {
+        // 指している所はフレームループが状態に書き込む（変わると通知される）。
+        cx.observe_global::<PanelControl>(NavMenu::follow_pointer)
+            .detach();
+        NavMenu {
+            panel,
+            owner,
+            dockable,
+            place: None,
+            left: None,
+        }
     })
 }
 
@@ -196,14 +202,19 @@ pub fn bar_popover<V: Render>(
 }
 
 /// 「…」ポップオーバー。ピン留めと入力のブロックを切り替え（有効なら右にチェック）、閉じる。「配置…」は指すか押すと
-/// 横に [`PlaceMenu`] を開き、ほかの行を指すと閉じる。
+/// 横に [`PlaceMenu`] を開き、ほかの行を指すか、どちらのメニューも指さなくなると閉じる。
 struct NavMenu {
     panel: PanelId,
     owner: PanelId,
     dockable: bool,
     /// 開いた（開こうとしている）配置のメニュー（[`place_spec`] の `opened`）。
     place: Option<Rc<Cell<Option<PanelId>>>>,
+    /// どちらのメニューも指さなくなった時刻（[`Self::follow_pointer`]）。
+    left: Option<Instant>,
 }
+
+/// どちらのメニューも指さなくなってから、配置のメニューを閉じるまでの時間。レーザーの揺れで一瞬外れても閉じない。
+const PLACE_LINGER: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl NavMenu {
     /// 配置のメニューを開く。開いていれば何もしない（外を押して閉じていれば開き直す）。開いたか返す。
@@ -238,6 +249,26 @@ impl NavMenu {
         cx.default_global::<PanelControl>().spawns.push(spec);
         self.place = Some(opened);
         true
+    }
+
+    /// このメニューも配置のメニューも [`PLACE_LINGER`] の間指していなければ、配置のメニューを閉じる（「配置…」から
+    /// 外へ外れたとき）。指している所はパネルごとに順に書き込まれるため、「配置…」から配置のメニューへ移るフレームでは
+    /// どちらも指していないように見えることがある。すぐには閉じない。
+    fn follow_pointer(&mut self, cx: &mut Context<Self>) {
+        let Some(place) = self.place.as_ref().and_then(|p| p.get()) else {
+            return;
+        };
+        let ctl = cx.global::<PanelControl>();
+        let pointed = |id| ctl.panels.get(&id).is_some_and(|p| p.status.pointed);
+        if pointed(self.panel) || pointed(place) {
+            self.left = None;
+            return;
+        }
+        let left = *self.left.get_or_insert_with(Instant::now);
+        if left.elapsed() >= PLACE_LINGER && self.close_place(cx) {
+            self.left = None;
+            cx.notify();
+        }
     }
 
     /// 配置のメニューを閉じる。閉じたか返す。

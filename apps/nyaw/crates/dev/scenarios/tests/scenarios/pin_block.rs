@@ -73,7 +73,8 @@ fn a_blocked_panel_lets_the_laser_through(cx: &mut TestAppContext) {
 }
 
 /// Pointing at "Placement…" opens its menu beside the "…" menu, to the right where there is room, with their bottoms lined
-/// up. Pointing at another row closes it, and pointing back opens it again.
+/// up. Pointing at another row closes it, and pointing back opens it again. It stays while pointed at, and closes once the
+/// laser leaves both menus.
 #[gpui::test]
 fn the_placement_menu_opens_on_the_right_while_pointed(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, _| Testing::new(0));
@@ -102,4 +103,17 @@ fn the_placement_menu_opens_on_the_right_while_pointed(cx: &mut TestAppContext) 
     assert!(!kit.kernel.panel(menu).closed);
     kit.panel(menu).hover("nav-place").step();
     assert!(!kit.kernel.panel(place + 1).closed, "opens again");
+
+    kit.panel(place + 1).hover("hand-left").step();
+    assert!(!kit.kernel.panel(place + 1).closed, "pointed at");
+    // Off both menus, onto the far corner of the panel behind them.
+    let res = kit.kernel.panel(OWNER).resolution;
+    kit.panel(OWNER)
+        .point_at(testkit::Vec2::new(res.0 as f32 * 0.9, res.1 as f32 * 0.1))
+        .step();
+    assert!(!kit.kernel.panel(place + 1).closed, "not at once");
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    kit.step().step();
+    assert!(kit.kernel.panel(place + 1).closed, "left both menus");
+    assert!(!kit.kernel.panel(menu).closed, "the menu itself stays");
 }

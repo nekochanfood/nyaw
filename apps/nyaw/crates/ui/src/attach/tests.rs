@@ -119,6 +119,7 @@ fn the_menu_toggles_pin_and_block_and_opens_placement(cx: &mut TestAppContext) {
             owner: 1,
             dockable: false,
             place: None,
+            left: None,
         }
     });
     cx.run_until_parked();
