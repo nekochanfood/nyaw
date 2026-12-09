@@ -54,8 +54,8 @@ type SwitchProps = { id: string, on: boolean?, on_change: ((on: boolean) -> ())?
 type SliderProps = { id: string, value: number?, on_change: ((value: number) -> ())? }
 
 declare nyaw: {
-	-- ページを登録する。render は描き直すたびに呼ばれ、部品の木を返す。
-	page: (spec: { title: string, render: () -> Element }) -> (),
+	-- ページを登録する。render は描き直すたびに呼ばれ、部品の木を返す。icon はランチャーとバーのボタンのアイコン。
+	page: (spec: { title: string, icon: IconName?, render: () -> Element }) -> (),
 	-- プラグインの locales/<言語>.toml の文言。無ければ英語、それも無ければキーそのもの。
 	t: (key: string) -> string,
 	json: {

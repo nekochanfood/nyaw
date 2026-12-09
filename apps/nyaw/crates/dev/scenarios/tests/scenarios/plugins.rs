@@ -14,6 +14,7 @@ const ID: &str = "com.example.e2e";
 const STATE: &str = "plugin-state-com.example.e2e";
 const SWITCH: &str = "plugin-switch-com.example.e2e";
 const REMOVE: &str = "plugin-remove-com.example.e2e";
+const PIN: &str = "plugin-pin-com.example.e2e";
 
 /// An installed plugin with a page, in a fresh temporary folder (one per runtime, since the tests run in parallel).
 fn plugin(runtime: &str) -> PathBuf {
@@ -66,6 +67,17 @@ fn scenario<D: Driver<Settings>>(
     kit.app(|cx| plugins::load_now(&dir, Source::Installed, cx));
     assert!(!summary(kit).disabled);
     assert_eq!(summary(kit).page.as_deref(), Some("E2E"));
+
+    // A running plugin with a page can be pinned to the dashboard bar, and unpinned again.
+    on(kit, 0);
+    step(kit);
+    kit.click(PIN);
+    step(kit);
+    assert!(summary(kit).pinned);
+    assert_eq!(kit.app(|cx| plugins::bar(cx).len()), 1);
+    kit.click(PIN);
+    step(kit);
+    assert!(!summary(kit).pinned);
 
     // Turning it off stops it at once, without asking.
     on(kit, 0);

@@ -368,3 +368,20 @@ fn apps_running_on_the_desktop_cannot_be_launched(cx: &mut TestAppContext) {
             .is_none_or(|c| c.spawns.is_empty())
     }));
 }
+
+/// 動いていてページのあるプラグインを、ランチャーのプラグインの区画に並べる。
+#[gpui::test]
+fn plugins_with_pages_are_listed_in_the_launcher(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        let example = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../plugins/examples/counter"
+        );
+        plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
+        let mut list = Screen::new(2, Page::Launcher, WeakEntity::new_invalid(), cx);
+        (list.pending, list.apps_pending) = (None, false);
+        list
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("dashboard-plugin-tile-0").is_some());
+}

@@ -37,6 +37,8 @@ static NEXT_TIMER: AtomicU64 = AtomicU64::new(1);
 #[derive(Clone)]
 pub struct Page {
     pub title: String,
+    /// ランチャーとバーのボタンのアイコン（[`crate::ICONS`] の名前）。
+    pub icon: Option<String>,
     pub render: Function,
 }
 
@@ -167,8 +169,16 @@ impl Vm {
             "page",
             lua.create_function(move |_, spec: Table| {
                 let title: String = spec.get("title")?;
+                let icon: Option<String> = spec.get("icon")?;
+                if let Some(name) = &icon {
+                    crate::tree::icon(name).map_err(mlua::Error::runtime)?;
+                }
                 let render: Function = spec.get("render")?;
-                *shared.page.borrow_mut() = Some(Page { title, render });
+                *shared.page.borrow_mut() = Some(Page {
+                    title,
+                    icon,
+                    render,
+                });
                 Ok(())
             })?,
         )?;

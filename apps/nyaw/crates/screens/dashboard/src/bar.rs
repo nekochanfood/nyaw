@@ -476,7 +476,7 @@ impl Dashboard {
         self.pages
             .iter()
             .find(|&&(_, id)| id == docked)
-            .map(|&(page, _)| page)
+            .map(|(page, _)| page.clone())
     }
 
     /// `page` の未クローズ画面（ドッキング中でも、取り外して独立させた状態でも）。
@@ -495,21 +495,35 @@ impl Dashboard {
     /// `page` の画面をドッキングする（ドッキング中の画面はクローズする）。既にドッキング済みならクローズする。
     /// 取り外して独立させた画面が存在すれば、新規に開かずそれを再ドッキングする。
     pub fn toggle(&mut self, page: Page, cx: &mut Context<Self>) {
-        if self.current(cx) == Some(page) {
+        if self.current(cx).as_ref() == Some(&page) {
             if let Some(id) = ui::docked(cx) {
                 close(id, cx);
                 self.pages.retain(|&(_, p)| p != id);
             }
-        } else if let Some(id) = self.page_panel(page, cx) {
+        } else if let Some(id) = self.page_panel(page.clone(), cx) {
             self.stash_docked(cx);
             ui::dock(id, cx);
         } else {
+            // プラグインのページは、プラグインが動いていてページがあるときだけ開く。
+            let plugin = match &page {
+                Page::Plugin(key) => {
+                    let found = plugins::list(cx)
+                        .into_iter()
+                        .find(|p| p.key == key.as_ref() && !p.disabled);
+                    let Some((dir, title)) = found.and_then(|p| Some((p.dir, p.page?))) else {
+                        return;
+                    };
+                    Some((key.to_string(), dir, title))
+                }
+                _ => None,
+            };
             // ドッキング中の配信はクローズせず非表示化する（他の画面は、次の画面と入れ替わりにクローズする）。
             self.stash_docked(cx);
             let dashboard = cx.weak_entity();
+            let tracked = page.clone();
             let opened = Box::new(move |id, cx: &mut App| {
                 ui::dock(id, cx);
-                let _ = dashboard.update(cx, |d, cx| d.track(page, id, cx));
+                let _ = dashboard.update(cx, |d, cx| d.track(tracked, id, cx));
             });
             let spec = match page {
                 Page::QuickSettings | Page::NowPlaying | Page::Launcher => {
@@ -517,6 +531,10 @@ impl Dashboard {
                 }
                 Page::Debug => (self.debug)(self.panel, opened),
                 Page::Settings => (self.settings)(self.panel, opened),
+                Page::Plugin(_) => {
+                    let (key, dir, title) = plugin.expect("checked above");
+                    plugins::page_spec(self.panel, key, dir, title, opened).sized(SIZE_M, RES_PX)
+                }
             };
             // ドッキングする画面は、起動元（バー）の手前ではなく、ドッキング位置に合わせて正面に配置する。
             cx.default_global::<PanelControl>()
@@ -684,7 +702,7 @@ impl Dashboard {
 
     /// `panel` に `page` をドッキングした記録を保持する。
     fn track(&mut self, page: Page, panel: PanelId, cx: &mut Context<Self>) {
-        self.pages.retain(|&(p, _)| p != page);
+        self.pages.retain(|(p, _)| *p != page);
         self.pages.push((page, panel));
         ui::notify(self.panel, cx);
     }
@@ -967,7 +985,7 @@ impl Render for Dashboard {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_overflow(cx))),
             )
         });
-        let variant = |page| {
+        let variant = |page: Page| {
             if current == Some(page) {
                 Variant::Primary
             } else {
@@ -989,18 +1007,31 @@ impl Render for Dashboard {
                 window,
             ))
         });
-        let page_button = |id, glyph, tooltip, page| {
-            components::icon_button(&theme, id, glyph, tooltip, variant(page))
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle(page, cx)))
+        let page_button = |id: SharedString, glyph, tooltip: SharedString, page: Page| {
+            components::icon_button(&theme, id, glyph, tooltip, variant(page.clone()))
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle(page.clone(), cx)))
         };
+        // プラグインの区画: バーに固定したプラグインのページ（固定した順）。
+        let plugin_buttons: Vec<AnyElement> = plugins::bar(cx)
+            .into_iter()
+            .map(|p| {
+                let page = Page::Plugin(p.key.clone().into());
+                let glyph = (p.icon.as_deref())
+                    .and_then(plugins::icon)
+                    .unwrap_or(&icons::PUZZLE_PIECE);
+                let tooltip = p.page.unwrap_or(p.name);
+                let id = format!("dashboard-plugin-{}", p.key);
+                page_button(id.into(), glyph, tooltip.into(), page).into_any_element()
+            })
+            .collect();
         let mirror = page_button(
-            "dashboard-launcher",
+            "dashboard-launcher".into(),
             &icons::DOTS_NINE,
             i18n::t(cx, "dashboard.launcher"),
             Page::Launcher,
         );
         let now_playing = page_button(
-            "dashboard-now-playing",
+            "dashboard-now-playing".into(),
             &icons::PLAYLIST,
             i18n::t(cx, "dashboard.now_playing"),
             Page::NowPlaying,
@@ -1088,12 +1119,13 @@ impl Render for Dashboard {
             }))
             .on_click(cx.listener(|this, _, _, cx| this.toggle(Page::QuickSettings, cx))),
         );
-        // 左から: メニュー・クイック設定・再生中（メディア再生時のみ）・ランチャー・アップデート（新規リリース時のみ）・
+        // 左から: メニュー・クイック設定・再生中（メディア再生時のみ）・固定したプラグイン・ランチャー・アップデート（新規リリース時のみ）・
         // 区切り線＋開いた配信。
         let mut items: Vec<AnyElement> = vec![menu.into_any_element(), quick.into_any_element()];
         if self.prev_media {
             items.push(now_playing.into_any_element());
         }
+        items.extend(plugin_buttons);
         items.push(mirror.into_any_element());
         if self.prev_update {
             items.push(update_button.into_any_element());

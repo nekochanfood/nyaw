@@ -39,6 +39,7 @@ local count = 0
 
 nyaw.page({
 	title = nyaw.t("title"),
+	icon = "timer",
 	render = function()
 		return ui.column({
 			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
@@ -49,6 +50,8 @@ nyaw.page({
 	end,
 })
 ```
+
+`icon` is the icon on the page's buttons in the dashboard's launcher and bar. Without it, a puzzle piece is shown.
 
 The API:
 
@@ -83,6 +86,10 @@ Put the plugin's folder in the install folder, and nyaw finds it and lists it un
 A plugin you put there does not run until you enable it. Enabling it shows the permissions the plugin uses and asks first. When a new version of a plugin uses more permissions, it stays stopped until you enable it again. Removing a plugin deletes its folder.
 
 Plugins loaded with `--plugins` run without being enabled, because the person who started nyaw chose them.
+
+## Open it from the dashboard
+
+A running plugin with a page is listed under "Plugins" in the dashboard's launcher, and pressing it opens the page above the bar. Press the pin button under Plugins in the settings to also put a button for the page on the bar. Pinned pages follow the now-playing button, in the order you pinned them.
 
 ## Limits
 
