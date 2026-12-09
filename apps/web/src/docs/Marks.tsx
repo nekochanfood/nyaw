@@ -14,7 +14,7 @@ const MARK_GAP = 10;
 /** パネルの縁から、バッジの内側の端までの位置（絵の画素。絵の縁から内側へ） */
 const EDGE = PANEL_MARGIN - MARK_GAP;
 
-export type Side = "top" | "bottom" | "left" | "right";
+type Side = "top" | "bottom" | "left" | "right";
 
 /**
  * 絵に振る番号: 番号、バッジを置く辺（絵の外側）、その辺に沿った位置（上下の辺は横、左右の辺は縦。絵の画素。左上が原点）、

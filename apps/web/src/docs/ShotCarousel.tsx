@@ -81,29 +81,27 @@ export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
       aria-roledescription="carousel"
       className="my-6 rounded-(--radius-xl) bg-card p-4 dark:bg-[black]"
     >
-      <div>
-        <div
-          ref={track}
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- 横に動かせる領域は、キーボードでも矢印キーで動かせるようにフォーカスを受ける
-          tabIndex={0}
-          onScroll={follow}
-          className="flex snap-x snap-mandatory overflow-x-auto rounded-(--radius-md) [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-(--progress) [&::-webkit-scrollbar]:hidden"
-        >
-          {slides.map((slide) => (
-            <div
-              key={slide.name}
-              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- カルーセルの 1 枚の標準の書き方（aria-roledescription="slide" を付けた group）
-              role="group"
-              aria-roledescription="slide"
-              aria-label={slide.label}
-              className="flex w-full shrink-0 snap-center snap-always items-center justify-center"
-            >
-              <div style={{ width: `${(slide.width / widest) * 100}%` }}>
-                <ThemedImage {...slide} />
-              </div>
+      <div
+        ref={track}
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- 横に動かせる領域は、キーボードでも矢印キーで動かせるようにフォーカスを受ける
+        tabIndex={0}
+        onScroll={follow}
+        className="flex snap-x snap-mandatory overflow-x-auto rounded-(--radius-md) [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-(--progress) [&::-webkit-scrollbar]:hidden"
+      >
+        {slides.map((slide) => (
+          <div
+            key={slide.name}
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- カルーセルの 1 枚の標準の書き方（aria-roledescription="slide" を付けた group）
+            role="group"
+            aria-roledescription="slide"
+            aria-label={slide.label}
+            className="flex w-full shrink-0 snap-center snap-always items-center justify-center"
+          >
+            <div style={{ width: `${(slide.width / widest) * 100}%` }}>
+              <ThemedImage {...slide} />
             </div>
-          ))}
-        </div>
+          </div>
+        ))}
       </div>
       <div className="mt-4 flex items-center justify-center gap-1">
         <button
