@@ -79,6 +79,8 @@ impl Plugin {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Summary {
     pub key: String,
+    /// プラグインのフォルダー（ページを開くときに [`page_spec`] に渡す）。
+    pub dir: PathBuf,
     pub name: String,
     /// ページの題名（ページを登録していなければ `None`）。
     pub page: Option<String>,
@@ -156,6 +158,7 @@ pub fn list(cx: &App) -> Vec<Summary> {
         .iter()
         .map(|p| Summary {
             key: p.key(),
+            dir: p.dir.clone(),
             name: p.manifest.as_ref().map_or_else(
                 || {
                     p.dir
@@ -263,6 +266,16 @@ fn apply(changes: Vec<Change>, cx: &mut App) {
                     }
                 }
                 Change::Read { dir, stamp, files } => {
+                    // 中身を読めなかったときは印を UNREADABLE にし、次の見張りで読み直す（一時的に読めなかっただけなら戻る）。
+                    // 同じ理由で失敗し続ける間は、記録と描き直しを繰り返さない。
+                    let stamp = if files.is_err() { UNREADABLE } else { stamp };
+                    if let Err(e) = &files
+                        && let Some(p) = plugins.list.iter().find(|p| p.dir == dir)
+                        && p.stamp == UNREADABLE
+                        && p.error.as_ref() == Some(e)
+                    {
+                        continue;
+                    }
                     let old = plugins.list.iter().position(|p| p.dir == dir);
                     if let Some(i) = old {
                         // ID を変えたときも、前の ID のタイマーを捨てる。
@@ -396,16 +409,6 @@ pub(crate) fn render(key: &str, dir: &Path, cx: &mut App) -> Result<(Node, u64),
     });
     start_timers(key, timers, cx);
     result
-}
-
-/// プラグイン `key` のフォルダー（ページを開くときに、どのフォルダーのプラグインかを覚える）。
-pub(crate) fn dir(key: &str, cx: &App) -> Option<PathBuf> {
-    let plugins = cx.try_global::<Plugins>()?;
-    plugins
-        .list
-        .iter()
-        .find(|p| p.key() == key)
-        .map(|p| p.dir.clone())
 }
 
 /// 動き始めたタイマーを待つ。プラグインを止めたり読み直したりしたら、タスクを捨てて待つのをやめる（[`Plugins::prune`]）。

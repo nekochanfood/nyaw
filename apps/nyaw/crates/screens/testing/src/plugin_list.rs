@@ -27,7 +27,7 @@ fn plugin_row(theme: &Theme, panel: PanelId, p: ::plugins::Summary, cx: &App) ->
             .child(error.clone())
             .into_any_element(),
         (Some(title), None) => {
-            let (key, title) = (p.key.clone(), title.clone());
+            let (key, dir, title) = (p.key.clone(), p.dir.clone(), title.clone());
             button(
                 theme,
                 format!("plugin-open-{}", p.key),
@@ -35,7 +35,7 @@ fn plugin_row(theme: &Theme, panel: PanelId, p: ::plugins::Summary, cx: &App) ->
                 false,
             )
             .on_click(move |_, _, cx| {
-                let spec = ::plugins::page_spec(panel, key.clone(), title.clone());
+                let spec = ::plugins::page_spec(panel, key.clone(), dir.clone(), title.clone());
                 cx.default_global::<PanelControl>().spawns.push(spec);
             })
             .into_any_element()
