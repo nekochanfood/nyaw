@@ -244,6 +244,26 @@
   --layer-menu: 1;
   --layer-popup: 2;
   --layer-progress: 3;
+
+  /*
+    ページの地（帯の色）から透明へ溶かすグラデーションの色の並び。直線で変えると両端に境目が見えるので、不透明度を
+    緩急のカーブ（ease-in-out の正弦）に沿って変える。向きは使う側が決める（.scroll-fade、ドキュメントの本文の上下端）
+  */
+  --fade-stops:
+    var(--frame) 0%, color-mix(in oklab, var(--frame) 98.7%, transparent) 6.67%,
+    color-mix(in oklab, var(--frame) 95.1%, transparent) 13.33%,
+    color-mix(in oklab, var(--frame) 89.6%, transparent) 20%,
+    color-mix(in oklab, var(--frame) 82.5%, transparent) 26.67%,
+    color-mix(in oklab, var(--frame) 74.1%, transparent) 33.33%,
+    color-mix(in oklab, var(--frame) 64.8%, transparent) 40%,
+    color-mix(in oklab, var(--frame) 55%, transparent) 46.67%,
+    color-mix(in oklab, var(--frame) 45%, transparent) 53.33%,
+    color-mix(in oklab, var(--frame) 35.2%, transparent) 60%,
+    color-mix(in oklab, var(--frame) 25.9%, transparent) 66.67%,
+    color-mix(in oklab, var(--frame) 17.5%, transparent) 73.33%,
+    color-mix(in oklab, var(--frame) 10.4%, transparent) 80%,
+    color-mix(in oklab, var(--frame) 4.9%, transparent) 86.67%,
+    color-mix(in oklab, var(--frame) 1.3%, transparent) 93.33%, transparent 100%;
 }
 
 @supports (corner-shape: superellipse(1.4)) {
@@ -355,25 +375,7 @@
 .scroll-fade {
   opacity: 0;
   /* 帯の色から透明へ。直線で変えると両端に境目が見えるので、不透明度を緩急のカーブ（ease-in-out の正弦）に沿って変える */
-  background: linear-gradient(
-    to bottom,
-    var(--frame) 0%,
-    color-mix(in oklab, var(--frame) 98.7%, transparent) 6.67%,
-    color-mix(in oklab, var(--frame) 95.1%, transparent) 13.33%,
-    color-mix(in oklab, var(--frame) 89.6%, transparent) 20%,
-    color-mix(in oklab, var(--frame) 82.5%, transparent) 26.67%,
-    color-mix(in oklab, var(--frame) 74.1%, transparent) 33.33%,
-    color-mix(in oklab, var(--frame) 64.8%, transparent) 40%,
-    color-mix(in oklab, var(--frame) 55%, transparent) 46.67%,
-    color-mix(in oklab, var(--frame) 45%, transparent) 53.33%,
-    color-mix(in oklab, var(--frame) 35.2%, transparent) 60%,
-    color-mix(in oklab, var(--frame) 25.9%, transparent) 66.67%,
-    color-mix(in oklab, var(--frame) 17.5%, transparent) 73.33%,
-    color-mix(in oklab, var(--frame) 10.4%, transparent) 80%,
-    color-mix(in oklab, var(--frame) 4.9%, transparent) 86.67%,
-    color-mix(in oklab, var(--frame) 1.3%, transparent) 93.33%,
-    transparent 100%
-  );
+  background: linear-gradient(to bottom, var(--fade-stops));
 }
 @supports (animation-timeline: scroll()) {
   .scroll-fade {
@@ -530,8 +532,42 @@ html.lenis body {
   置けるように 2.5rem 以上空ける
 */
 #nd-page {
+  --docs-page-pad-top: 2.5rem;
   gap: 0;
-  padding: 2.5rem var(--content-pad-x) var(--content-pad-x);
+  padding: var(--docs-page-pad-top) var(--content-pad-x) var(--content-pad-x);
+}
+/*
+  本文の上下端は、スクロールした中身が急に切れないよう、ページの地へ溶かす（--fade-stops）。画面に固定した
+  箱（sticky。負の余白で、占める高さを 0 にする）にグラデーションを敷くので、DOM を増やさず、本文の列だけに
+  掛かる。上端は、ヘッダー（と、狭い画面では本文の上の帯）の下から始める。スクロール前は、箱が本文の余白の中
+  （題名より上、本文の最後より下）に収まるよう、余白の分だけずらして置く。下端は、本文の終わりで止まるので、
+  その先のフッターには掛からない
+*/
+#nd-docs-layout {
+  --docs-fade: 2.5rem;
+  /* 左の目次のパネルを、列の端から離す距離 */
+  --docs-panel-gap: 0.75rem;
+}
+#nd-page::before,
+#nd-page::after {
+  content: "";
+  position: sticky;
+  z-index: 10;
+  flex: none;
+  height: var(--docs-fade);
+  pointer-events: none;
+}
+#nd-page::before {
+  top: calc(var(--frame-top) + var(--fd-toc-popover-height, 0px));
+  margin-top: calc(-1 * var(--docs-page-pad-top));
+  margin-bottom: calc(var(--docs-page-pad-top) - var(--docs-fade));
+  background: linear-gradient(to bottom, var(--fade-stops));
+}
+#nd-page::after {
+  bottom: 0;
+  margin-top: calc(var(--content-pad-x) - var(--docs-fade));
+  margin-bottom: calc(-1 * var(--content-pad-x));
+  background: linear-gradient(to top, var(--fade-stops));
 }
 /* 題名の下の説明。本文との間は、左右の余白と同じにする */
 #nd-page > [data-docs-title] + p {
@@ -560,7 +596,7 @@ html.lenis body {
     --docs-pad-top: 5rem;
   }
   #nd-page {
-    padding-top: max(2.5rem, calc(var(--docs-pad-top) - var(--fd-toc-popover-height, 0px)));
+    --docs-page-pad-top: max(2.5rem, calc(var(--docs-pad-top) - var(--fd-toc-popover-height, 0px)));
   }
 }
 /* 箱の中の余白は 1rem にそろえる */
