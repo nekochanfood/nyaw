@@ -357,7 +357,7 @@ fn installed_plugins_run_only_when_enabled(cx: &mut TestAppContext) {
         assert!(list(cx)[0].disabled);
         assert_eq!(list(cx)[0].page, None, "有効にするまでコードを動かさない");
         enable(target(), &["network".into()], cx);
-        assert!(notice(cx).is_some(), "見せた権限と違えば有効にしない");
+        assert!(!notices(cx).is_empty(), "見せた権限と違えば有効にしない");
         assert!(cx.global::<Plugins>().approvals.is_empty());
         enable(target(), &[], cx);
         assert_eq!(cx.global::<Plugins>().list[0].stamp, RELOAD);
@@ -388,11 +388,14 @@ fn installed_plugins_run_only_when_enabled(cx: &mut TestAppContext) {
             dir: &dir,
         };
         enable(target, &[], cx);
-        assert_eq!(notice(cx).map(|n| n.key), Some("plugins.removing"));
+        assert_eq!(notices(cx)[0].key, "plugins.removing");
     });
     cx.run_until_parked();
     assert!(!dir.exists(), "フォルダーを消す");
-    cx.update(|cx| assert_eq!(notice(cx), None));
+    cx.update(|cx| {
+        let keys: Vec<_> = notices(cx).into_iter().map(|n| n.key).collect();
+        assert_eq!(keys, ["plugins.removing"], "削除は失敗していない");
+    });
 }
 
 /// 確かめた後に、同じ ID の別のフォルダーに替わっていたら、消さない。
@@ -411,7 +414,7 @@ fn a_changed_target_is_not_removed(cx: &mut TestAppContext) {
             },
             cx,
         );
-        assert!(notice(cx).is_some());
+        assert!(!notices(cx).is_empty());
     });
     cx.run_until_parked();
     assert!(b.exists(), "替わった先のフォルダーは消さない");
@@ -493,4 +496,64 @@ fn removing_an_unreadable_plugin_after_a_restart_revokes_its_grant(cx: &mut Test
     });
     cx.run_until_parked();
     assert!(!dir.exists());
+}
+
+/// ほかの操作が成功しても、関係のない失敗の通知は消さない。保存の失敗は、それより後の保存が成功したら消す。
+#[gpui::test]
+fn a_failure_stays_until_it_is_resolved(cx: &mut TestAppContext) {
+    let dir = PathBuf::from("plugins/a");
+    let unsaved = || Err(Notice::new("plugins.disable_unsaved", "denied"));
+    cx.update(|cx| {
+        cx.set_global(Plugins::default());
+        // 削除（保存 1）の途中で、無効にした保存 2 が失敗し、その後で削除が終わる。
+        finished(2, unsaved(), None, None, cx);
+        finished(1, Ok(()), Some(dir.clone()), Some(Ok(())), cx);
+        assert_eq!(notices(cx).len(), 1, "先の保存の成功では消さない");
+        finished(3, Ok(()), None, None, cx);
+        assert!(
+            notices(cx).is_empty(),
+            "後の保存が成功したら、失敗した変更も書かれている"
+        );
+        // 削除の失敗は、そのフォルダーの削除が成功するまで残す。
+        let failed = Some(Err(Notice::new("plugins.remove_failed", "busy")));
+        finished(4, Ok(()), Some(dir.clone()), failed, cx);
+        finished(5, Ok(()), None, None, cx);
+        assert_eq!(notices(cx).len(), 1);
+        finished(6, Ok(()), Some(dir), Some(Ok(())), cx);
+        assert!(notices(cx).is_empty());
+    });
+}
+
+/// 許可はファイルに保存され、起動し直すと読み戻せる。
+#[gpui::test]
+fn approvals_are_saved_and_read_back(cx: &mut TestAppContext) {
+    let dir = plugin_dir("saved", "com.example.saved", COUNTER);
+    let path = dir.parent().unwrap().join("saved-approvals.toml");
+    let _ = fs::remove_file(&path);
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            approvals_path: Some(path.clone()),
+            ..Plugins::default()
+        });
+        load_now(&dir, Source::Installed, cx);
+        let target = Target {
+            key: "com.example.saved",
+            dir: &dir,
+        };
+        enable(target, &[], cx);
+    });
+    cx.run_until_parked();
+    let saved = read_approvals(&path);
+    cx.update(|cx| assert_eq!(saved, cx.global::<Plugins>().approvals));
+    assert_eq!(saved["com.example.saved"].dir, dir);
+    cx.update(|cx| {
+        let target = Target {
+            key: "com.example.saved",
+            dir: &dir,
+        };
+        disable(target, cx);
+    });
+    cx.run_until_parked();
+    assert!(read_approvals(&path).is_empty());
+    let _ = fs::remove_file(&path);
 }

@@ -86,6 +86,19 @@ struct ApprovalFile {
     enabled: Approvals,
 }
 
+/// 許可のファイルを読む（無ければ空。読めなければ記録して空）。
+fn read_approvals(path: &Path) -> Approvals {
+    let Ok(text) = os::read_text(path) else {
+        return Approvals::new();
+    };
+    toml::from_str::<ApprovalFile>(&text)
+        .unwrap_or_else(|e| {
+            logger::warn!("cannot read the plugin approvals", error = e.message());
+            ApprovalFile::default()
+        })
+        .enabled
+}
+
 /// 読み込んだ（または読み込みに失敗した）プラグイン。
 pub struct Plugin {
     dir: PathBuf,
@@ -159,8 +172,10 @@ pub struct Plugins {
     requests: u64,
     /// 許可の保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）。
     saves: u64,
-    /// 管理の操作（許可の保存、削除）の最後の失敗。設定の画面に出す。
-    notice: Option<Notice>,
+    /// 管理の操作の失敗と、それが解けたと分かる出来事。設定の画面に出す。
+    notices: Vec<(Notice, Clears)>,
+    /// 書き終えた保存の番号（後から頼んだ保存が先に終わっていたら、先に頼んだ保存は書かない）。
+    saved: std::sync::Arc<std::sync::Mutex<u64>>,
     /// 削除している途中のフォルダー（終わるまで、ほかの操作を受け付けない）。
     removing: HashSet<PathBuf>,
 }
@@ -200,17 +215,7 @@ pub fn start(cx: &mut App) {
         return;
     }
     let path = approvals_path();
-    let approvals = path
-        .as_ref()
-        .and_then(|path| os::read_text(path).ok())
-        .map(|text| {
-            toml::from_str::<ApprovalFile>(&text).unwrap_or_else(|e| {
-                logger::warn!("cannot read the plugin approvals", error = e.message());
-                ApprovalFile::default()
-            })
-        })
-        .unwrap_or_default()
-        .enabled;
+    let approvals = path.as_deref().map(read_approvals).unwrap_or_default();
     cx.set_global(Plugins {
         approvals,
         approvals_path: path,
@@ -652,6 +657,7 @@ fn manage(
     change: impl FnOnce(&mut Plugins, &Manifest) -> Result<(), Notice>,
 ) {
     let result = cx.update_global::<Plugins, _>(|plugins, _| {
+        plugins.notices.retain(|(_, c)| *c != Clears::NextAction);
         let i = position(plugins, &target)?;
         let manifest = plugins.list[i].manifest.clone().ok_or_else(changed)?;
         change(plugins, &manifest)?;
@@ -669,7 +675,7 @@ fn manage(
             notify(&key, cx);
             persist(save, unsaved, None, cx);
         }
-        Err(e) => set_notice(Some(e), cx),
+        Err(e) => add_notice(e, Clears::NextAction, cx),
     }
 }
 
@@ -679,6 +685,7 @@ fn manage(
 pub fn remove(target: Target, cx: &mut App) {
     let dir = target.dir.to_path_buf();
     let result = cx.update_global::<Plugins, _>(|plugins, _| {
+        plugins.notices.retain(|(_, c)| *c != Clears::NextAction);
         let i = position(plugins, &target)?;
         // ponytail: 直下のフォルダーかはパスで確かめるだけで、インストール先の親をリンクへ差し替える競合は防いでいない。
         // インストール先の親を差し替えられる人は、利用者のファイルを自由に消せる。
@@ -705,54 +712,95 @@ pub fn remove(target: Target, cx: &mut App) {
             notify(&key, cx);
             persist(save, "plugins.remove_unsaved", Some(dir), cx);
         }
-        Err(e) => set_notice(Some(e), cx),
+        Err(e) => add_notice(e, Clears::NextAction, cx),
     }
+}
+
+/// 失敗の通知が解けたと分かる出来事。ほかの操作が成功しても、関係のない失敗の通知は消さない。
+#[derive(Debug, Clone, PartialEq)]
+enum Clears {
+    /// 次の操作（確かめた対象が替わっていたなど、その場の失敗）。
+    NextAction,
+    /// この番号より後の保存の成功（後の保存は許可の全体を書くので、失敗した変更も書かれる）。
+    SavedAfter(u64),
+    /// このフォルダーの削除の成功。
+    Removed(PathBuf),
 }
 
 /// 許可を保存し、`remove` があればそのフォルダーを消す（ファイルの操作なので別のスレッドで）。結果は設定の画面に出す。
 fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut App) {
     cx.spawn(async move |cx| {
-        let removing = remove.clone();
-        let result = cx
+        let (n, save) = save;
+        let dir = remove.clone();
+        let (saved, removed) = cx
             .background_executor()
             .spawn(async move {
-                save().map_err(|e| Notice::new(unsaved, e))?;
-                if let Some(dir) = remove {
-                    os::remove_tree(&dir).map_err(|e| Notice::new("plugins.remove_failed", e))?;
-                }
-                Ok::<_, Notice>(())
+                let saved = save().map_err(|e| Notice::new(unsaved, e));
+                // 許可を消せなかったら、フォルダーは消さない。
+                let removed = match (&saved, remove) {
+                    (Ok(()), Some(dir)) => Some(
+                        os::remove_tree(&dir).map_err(|e| Notice::new("plugins.remove_failed", e)),
+                    ),
+                    _ => None,
+                };
+                (saved, removed)
             })
             .await;
-        cx.update(|cx| {
-            if let Some(dir) = removing {
-                cx.global_mut::<Plugins>().removing.remove(&dir);
-            }
-            set_notice(result.err(), cx);
-        });
+        cx.update(|cx| finished(n, saved, dir, removed, cx));
     })
     .detach();
 }
 
-fn set_notice(notice: Option<Notice>, cx: &mut App) {
-    if let Some(n) = &notice {
-        logger::warn!("plugin management failed", reason = n.key, error = n.error);
+/// 保存 `n`（と削除）の結果を通知に当てる。
+fn finished(
+    n: u64,
+    saved: Result<(), Notice>,
+    dir: Option<PathBuf>,
+    removed: Option<Result<(), Notice>>,
+    cx: &mut App,
+) {
+    if let Some(dir) = &dir {
+        cx.global_mut::<Plugins>().removing.remove(dir);
     }
-    if cx.has_global::<Plugins>() {
-        cx.global_mut::<Plugins>().notice = notice;
+    match saved {
+        Ok(()) => cx
+            .global_mut::<Plugins>()
+            .notices
+            .retain(|(_, c)| !matches!(c, Clears::SavedAfter(m) if *m < n)),
+        Err(e) => add_notice(e, Clears::SavedAfter(n), cx),
+    }
+    match (dir, removed) {
+        (Some(dir), Some(Ok(()))) => cx
+            .global_mut::<Plugins>()
+            .notices
+            .retain(|(_, c)| *c != Clears::Removed(dir.clone())),
+        (Some(dir), Some(Err(e))) => add_notice(e, Clears::Removed(dir), cx),
+        _ => {}
     }
     cx.refresh_windows();
 }
 
-/// 管理の操作（有効、無効、削除）の最後の失敗（設定の画面に出す）。
-pub fn notice(cx: &App) -> Option<Notice> {
-    cx.try_global::<Plugins>()?.notice.clone()
+fn add_notice(notice: Notice, clears: Clears, cx: &mut App) {
+    logger::warn!(
+        "plugin management failed",
+        reason = notice.key,
+        error = notice.error
+    );
+    if cx.has_global::<Plugins>() {
+        cx.global_mut::<Plugins>().notices.push((notice, clears));
+    }
+    cx.refresh_windows();
 }
 
-/// 許可を書く処理。
-type Save = Box<dyn FnOnce() -> std::io::Result<()> + Send>;
+/// 管理の操作（有効、無効、削除）の、まだ解けていない失敗（設定の画面に出す）。
+pub fn notices(cx: &App) -> Vec<Notice> {
+    cx.try_global::<Plugins>()
+        .map(|p| p.notices.iter().map(|(n, _)| n.clone()).collect())
+        .unwrap_or_default()
+}
 
-/// 書いた保存の番号。後から頼んだ保存が先に終わっていたら、先に頼んだ保存は書かない。
-static SAVED: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+/// 許可を書く処理と、その保存の番号。
+type Save = (u64, Box<dyn FnOnce() -> std::io::Result<()> + Send>);
 
 impl Plugins {
     /// 許可を保存する処理（グローバルを借りている間は書かないので、返して別のスレッドで呼ぶ）。
@@ -761,9 +809,10 @@ impl Plugins {
         let n = self.saves;
         let path = self.approvals_path.clone();
         let enabled = self.approvals.clone();
-        Box::new(move || {
+        let saved = self.saved.clone();
+        let write = Box::new(move || {
             let Some(path) = path else { return Ok(()) };
-            let mut saved = SAVED.lock().unwrap_or_else(|e| e.into_inner());
+            let mut saved = saved.lock().unwrap_or_else(|e| e.into_inner());
             if *saved > n {
                 return Ok(());
             }
@@ -771,7 +820,8 @@ impl Plugins {
             os::write_file(&path, &text)?;
             *saved = n;
             Ok(())
-        })
+        });
+        (n, write)
     }
 }
 
