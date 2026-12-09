@@ -76,12 +76,12 @@ steps = [
   ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#000000", light = "#f0f0f0" } } },
 ]
 
-# パネルの操作: 映した画面を指して、ナビゲーションバーを出す
+# パネルの操作: 設定の画面にナビゲーションバーが付いた姿（ミラーリングのページの絵と重ならないよう、映した画面は使わない）
 [[shot]]
 name = "panels"
 config = { setup = { done = true } }
 steps = [
-  { run = "open_mirror" },
+  { run = "open_settings" },
   { still = { out = "features/panels-{theme}.webp", size = [
     1280,
     920,
@@ -89,10 +89,10 @@ steps = [
     "dashboard",
     "nav-bar",
     "screen",
-  ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#000000", light = "#f0f0f0" } } },
+  ], background = { dark = "#000000", light = "#f0f0f0" } } },
 ]
 
-# パネルの操作: ナビゲーションバーだけ（キーボード未使用時）
+# パネルの操作: ナビゲーションバーだけ。映した画面を指して開いたまま（ボタンは押さない）、描いた大きさ（528x118。影の余白込み）で書き出す
 [[shot]]
 name = "panels-nav"
 config = { setup = { done = true } }
@@ -100,15 +100,6 @@ steps = [
   { run = "open_mirror" },
   { panel = { role = "nav-bar", out = "features/panels-nav-{theme}.webp", size = 528 } },
 ]
-
-# パネルの操作: サイズ変更（角をつかんでいる状態）
-# TODO: resize ハンドルが見える状態を撮る
-#[[shot]]
-#name = "panels-resize"
-#config = { setup = { done = true } }
-#steps = [
-#  { run = "open_mirror" },
-#]
 
 # 手首の時計: 文字盤の 3 つの種類（スタンダード、デジタル、アナログ）から 1 つずつ
 [[shot]]

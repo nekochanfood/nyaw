@@ -1,4 +1,4 @@
-import { MarkLayer, type Marks, markMetrics, type Ring } from "@/docs/Marks";
+import { MarkLayer, type Marks, markMetrics, type Rect, type Ring } from "@/docs/Marks";
 import { cx } from "@/ui/variants";
 
 /** 絵のテーマ。ファイル名の `{theme}` に入る。台本（studio/features.toml）の `looks` と同じにする */
@@ -46,6 +46,8 @@ export function ThemedImage({
  * - `marks`: 絵の外側に、番号のバッジと尾を描く（部品は Marks.tsx。本文の説明は `Mark` で同じバッジを付けて対応させる）
  * - `anchor`: 番号 `n` のバッジを、見出しの id `<anchor><n>` へのリンクにする
  * - `ring`: 絵のその位置を丸で囲んで強調する
+ * - `rect`: 絵のその位置を角丸の四角で囲んで強調する
+ * - `bleed`: 絵の下端をカードの下端に揃え、はみ出す分をカードの角丸で切る（ズームして途中で切れる絵を、カードの縁で切るため）
  */
 export function Shot({
   name,
@@ -54,7 +56,9 @@ export function Shot({
   height,
   marks,
   ring,
+  rect,
   anchor,
+  bleed,
 }: {
   name: string;
   alt: string;
@@ -62,12 +66,20 @@ export function Shot({
   height: number;
   marks?: Marks;
   ring?: Ring;
+  rect?: Rect;
   anchor?: string;
+  bleed?: boolean;
 }) {
   const { pad } = markMetrics(width, Boolean(marks));
-  const [outerWidth, outerHeight] = [width + 2 * pad, height + 2 * pad];
+  const padBottom = bleed ? 0 : pad;
+  const [outerWidth, outerHeight] = [width + 2 * pad, height + pad + padBottom];
   return (
-    <figure className="my-6 flex rounded-(--radius-xl) bg-card p-4 dark:bg-[black]">
+    <figure
+      className={cx(
+        "my-6 flex rounded-(--radius-xl) bg-card p-4 dark:bg-[black]",
+        bleed && "overflow-hidden pb-0",
+      )}
+    >
       <div
         className="relative mx-auto w-full"
         style={{ maxWidth: outerWidth, aspectRatio: marks && `${outerWidth} / ${outerHeight}` }}
@@ -84,8 +96,16 @@ export function Shot({
         >
           <ThemedImage name={name} alt={alt} width={width} height={height} />
         </div>
-        {(marks || ring) && (
-          <MarkLayer width={width} height={height} marks={marks} ring={ring} anchor={anchor} />
+        {(marks || ring || rect) && (
+          <MarkLayer
+            width={width}
+            height={height}
+            marks={marks}
+            ring={ring}
+            rect={rect}
+            anchor={anchor}
+            bleed={bleed}
+          />
         )}
       </div>
     </figure>
