@@ -51,7 +51,7 @@ openxr_runtime_manifest();  // OpenXR アクティブランタイムマニフェ
 attach_console();           // 親コンソールへのアタッチ（--console 指定時）
 error_dialog(title, msg);   // 致命的エラー時のネイティブダイアログ表示
 write_file(path, contents);  // ファイルの書き込み（内容が同じなら書かない）
-read_tree(dir, limit);      // フォルダーの下のファイルを相対パスと中身で読む（合計の大きさに上限。リンクはたどらない）
+read_tree(dir, limit);      // フォルダーの下のファイルを相対パスと中身で読む（合計の大きさと項目の数に上限。リンクはたどらない）
 tree_stamp(dir);            // フォルダーの下の更新時刻と大きさから作る値（変更の検知に使う）
 subdirs(dir);               // 直下のディレクトリ
 ```
