@@ -47,8 +47,7 @@ export function ThemedImage({
  * - `anchor`: 番号 `n` のバッジを、見出しの id `<anchor><n>` へのリンクにする
  * - `ring`: 絵のその位置を丸で囲んで強調する
  * - `rect`: 絵のその位置を角丸の四角で囲んで強調する
- * - `bleed`: 絵の下端をカードの下端に揃え、はみ出す分をカードの角丸で切る（ズームして途中で切れる絵を、カードの縁で切るため）。
- *   `"all"` は、カードの余白もなくして、絵をカードいっぱいに敷く（番号は振れない）
+ * - `bleed`: 絵の下端をカードの下端に揃え、はみ出す分をカードの角丸で切る（ズームして途中で切れる絵を、カードの縁で切るため）
  */
 export function Shot({
   name,
@@ -69,7 +68,7 @@ export function Shot({
   ring?: Ring;
   rect?: Rect;
   anchor?: string;
-  bleed?: boolean | "all";
+  bleed?: boolean;
 }) {
   const { pad } = markMetrics(width, Boolean(marks));
   const padBottom = bleed ? 0 : pad;
@@ -77,8 +76,8 @@ export function Shot({
   return (
     <figure
       className={cx(
-        "my-6 flex rounded-(--radius-xl) bg-card dark:bg-[black]",
-        bleed === "all" ? "overflow-hidden" : bleed ? "overflow-hidden p-4 pb-0" : "p-4",
+        "my-6 flex rounded-(--radius-xl) bg-card p-4 dark:bg-[black]",
+        bleed && "overflow-hidden pb-0",
       )}
     >
       <div
@@ -105,7 +104,7 @@ export function Shot({
             ring={ring}
             rect={rect}
             anchor={anchor}
-            bleed={Boolean(bleed)}
+            bleed={bleed}
           />
         )}
       </div>
