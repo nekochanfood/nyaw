@@ -23,16 +23,18 @@ impl Render for Blank {
 /// 休止とホバーで、これだけ以上の画素が変わるボタン（ホバーで背景が付く）。
 const HOVER_PIXELS: usize = 1500;
 
+/// タイトルの左にある「…」ボタンの分（ボタンと間隔）。タイトルはその右から始まる。
+const LEADING: f32 = design::components::BUTTON_HEIGHT + design::spacing::SM;
 /// タイトルのボタンの中でポインタを置く点（画素）と、背景の色を読む点（文字より左で、ボタンの丸みの内側）。
-const TITLE_AT: (f32, f32) = (70.0, 0.0);
-const TITLE_BG_AT: f32 = 44.0;
+const TITLE_AT: (f32, f32) = (70.0 + LEADING, 0.0);
+const TITLE_BG_AT: f32 = 44.0 + LEADING;
 /// 「…」ボタンの背景の色を読む点の、ボタンの中心からの距離（記号を避ける）。
 const MORE_BG_OFFSET: f32 = 20.0;
 
-/// 「…」ボタンの中心の水平位置（画素）。右端の閉じるボタンの左隣。
-fn more_at(width: u32) -> f32 {
+/// 「…」ボタンの中心の水平位置（画素）。バーの左端。
+fn more_at() -> f32 {
     use design::{components::BUTTON_HEIGHT, components::PANEL_MARGIN, spacing};
-    width as f32 - PANEL_MARGIN - spacing::SM - BUTTON_HEIGHT - spacing::SM - BUTTON_HEIGHT / 2.0
+    PANEL_MARGIN + spacing::SM + BUTTON_HEIGHT / 2.0
 }
 
 pub fn main() {
@@ -93,7 +95,7 @@ pub fn main() {
                             // タイトルの上（左端のボタンの中）、または「…」ボタンの上にポインタを置く。休止は外す。
                             let at = match state {
                                 "hover" => point(px(TITLE_AT.0), px(res.1 as f32 / 2.0)),
-                                "more" => point(px(more_at(res.0)), px(res.1 as f32 / 2.0)),
+                                "more" => point(px(more_at()), px(res.1 as f32 / 2.0)),
                                 _ => point(px(-10.0), px(-10.0)),
                             };
                             let event = PlatformInput::MouseMove(MouseMoveEvent {
@@ -161,7 +163,7 @@ pub fn main() {
             let title = pixel(&format!("{name}-{theme}-hover"), TITLE_BG_AT, y);
             let more = pixel(
                 &format!("{name}-{theme}-more"),
-                more_at(shots[0].1.width) - MORE_BG_OFFSET,
+                more_at() + MORE_BG_OFFSET,
                 y,
             );
             println!("look_nav_title: {name}-{theme} hover title={title:?} more={more:?}");

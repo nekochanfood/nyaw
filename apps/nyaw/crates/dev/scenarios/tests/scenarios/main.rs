@@ -22,6 +22,7 @@ mod nav_title_menu;
 mod navigation;
 mod novr_emulator;
 mod panel_texture;
+mod pin_block;
 mod pointer_settings;
 mod prefs;
 mod setup;

@@ -149,6 +149,11 @@ left = "Hold in left hand"
 right = "Hold in right hand"
 detach = "Let go"
 
+[nav_menu]
+pin = "Pin"
+block_input = "Block input"
+place = "Placement…"
+
 [dashboard]
 running_on_desktop = "Open on the desktop"
 update = "Update available"

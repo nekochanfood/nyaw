@@ -21,6 +21,10 @@ pub struct PanelState {
     pub size: Vec2,
     /// 確定した重なり順と奥行き。毎フレーム更新する（変更時の再描画は不要。表示する検証画面は `live` にする）。
     pub layer: PanelLayer,
+    /// ナビゲーションバーの「…」で切り替える、利用者の指定。`pinned` は位置と大きさを変えさせない（掴む・角で大きさを
+    /// 変える操作を止め、中身の操作はできる）。`blocked` は中身の操作も止める（レーザーが素通りする）。バーが反映する。
+    pub pinned: bool,
+    pub blocked: bool,
     /// 最後の再描画時点の全体設定（[`PanelControl::settings`] と、アプリの設定の版 `app_revision`）。変更があれば再描画する。
     seen: (Settings, u64),
     /// アプリの指定（[`Shell::dims`]）で暗くしている（カーネルに送った [`PanelCommand::Dim`]）。

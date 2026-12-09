@@ -93,6 +93,8 @@ pub struct PanelSpec {
     source_minimize: Option<Minimize>,
     /// 閉じるボタンで、配信しているウィンドウを閉じるようアプリに頼む（[`Self::closes_source`]）。
     close_source: bool,
+    /// 開く直前に、まだ要るかを確かめる（[`Self::while_wanted`]）。
+    wanted: Option<Box<dyn Fn() -> bool>>,
     build: Box<PanelBuilder>,
 }
 
@@ -138,6 +140,7 @@ impl PanelSpec {
             minimize: None,
             source_minimize: None,
             close_source: false,
+            wanted: None,
             build: Box::new(move |panel, window, cx| cx.new(|cx| build(panel, window, cx)).into()),
         }
     }
@@ -541,9 +544,16 @@ impl PanelSpec {
         self.nav_bar_of
     }
 
-    /// 配置元が存在し、従属先が開いている場合に起動できる。
+    /// 開く直前に `wanted` が偽を返したら開かない（要求の後で要らなくなったもの。開けるパネルの数を使わない）。
+    pub fn while_wanted(mut self, wanted: impl Fn() -> bool + 'static) -> Self {
+        self.wanted = Some(Box::new(wanted));
+        self
+    }
+
+    /// 配置元が存在し、従属先が開いていて、まだ要る（[`Self::while_wanted`]）場合に起動できる。
     pub fn can_open<B: VrBackend>(&self, kernel: &Kernel<B>) -> bool {
-        self.from.is_none_or(|id| kernel.get_panel(id).is_some())
+        self.wanted.as_ref().is_none_or(|wanted| wanted())
+            && self.from.is_none_or(|id| kernel.get_panel(id).is_some())
             && self
                 .parent
                 .is_none_or(|p| kernel.get_panel(p.panel).is_some_and(|p| !p.closed))

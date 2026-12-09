@@ -396,6 +396,7 @@ impl Overlay {
 
     /// グラブ移動を禁止する（`false` で解除）。レーザー操作はそのまま使用可能。
     /// グラブ中にロックするとグラブを取り消す（アタッチ中ならグラブ前のオフセットに復帰。サイズもグラブ前に復帰）。
+    /// 角を掴んで大きさを変えている途中なら、その大きさは確定せずに捨てる。
     pub fn set_locked(&mut self, vr: &mut dyn VrBackend, id: PanelId, locked: bool) {
         self.panels[id].locked = locked;
         if !locked {
@@ -408,6 +409,9 @@ impl Overlay {
                 let p = &mut self.panels[id];
                 (p.size, p.grab_anchor) = h.before;
                 p.surface.set_width(vr, p.displayed_size().x);
+            }
+            if h.stretch.is_some_and(|s| s.panel == id) {
+                h.stretch = None;
             }
         }
     }

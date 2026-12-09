@@ -149,6 +149,11 @@ left = "左手に持つ"
 right = "右手に持つ"
 detach = "手から離す"
 
+[nav_menu]
+pin = "ピン留め"
+block_input = "入力をブロック"
+place = "配置…"
+
 [dashboard]
 running_on_desktop = "デスクトップで開いています"
 update = "アップデートがあります"

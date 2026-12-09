@@ -100,10 +100,21 @@ impl Overlay {
     }
 
     /// いずれかの手のレーザーが `id` を指しているか。ナビバーは持ち主またはバー自体を指していれば真
-    /// （持ち主→バー間で途切れない）。入力を受けない子パネルは指していない扱い。グラブ中も指している扱い。
+    /// （持ち主→バー間で途切れない）。ポップオーバー（[`Parent::popover`]）を指していれば、その親（たどれる先まで）も
+    /// 指している扱い（メニューから子のメニューへ移っても、親のメニューが指されていない瞬間がない）。
+    /// 入力を受けない子パネルは指していない扱い。グラブ中も指している扱い。
     pub fn pointed(&self, id: PanelId) -> bool {
         let owner = self.panels[id].nav_bar_of;
-        let is = |x: PanelId| x == id || Some(x) == owner;
+        let is = |x: PanelId| {
+            std::iter::successors(Some(x), |&c| {
+                self.panels[c]
+                    .parent
+                    .filter(Parent::popover)
+                    .map(|q| q.panel)
+            })
+            .take(self.panels.len())
+            .any(|c| c == id || Some(c) == owner)
+        };
         self.hands.values().any(|h| {
             h.hover.is_some_and(is)
                 || h.dragging.is_some_and(|d| is(d.0))
