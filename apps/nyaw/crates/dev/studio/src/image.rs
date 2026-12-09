@@ -95,6 +95,13 @@ impl Image {
         (0..self.width).find(|&x| (0..self.height).any(|y| self.pixel(x, y)[3] > 0))
     }
 
+    /// 描かれた（透明でない画素のある）いちばん右の列。何も描かれていなければ `None`
+    pub fn drawn_right(&self) -> Option<u32> {
+        (0..self.width)
+            .rev()
+            .find(|&x| (0..self.height).any(|y| self.pixel(x, y)[3] > 0))
+    }
+
     /// PNG で書き出す（フォルダがなければ作る）。
     pub fn write_png(&self, path: &Path) -> Result<(), String> {
         let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
@@ -196,9 +203,11 @@ mod tests {
     fn the_drawn_left_edge_is_the_first_column_with_alpha() {
         let mut image = Image::new(5, 3);
         assert_eq!(image.drawn_left(), None);
+        assert_eq!(image.drawn_right(), None);
         image.set_pixel(3, 2, [0, 0, 0, 1]);
         image.set_pixel(4, 0, [0, 0, 0, 255]);
         assert_eq!(image.drawn_left(), Some(3));
+        assert_eq!(image.drawn_right(), Some(4));
     }
 
     #[test]

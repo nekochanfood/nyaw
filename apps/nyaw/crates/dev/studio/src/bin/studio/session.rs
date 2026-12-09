@@ -109,11 +109,7 @@ impl<'a> Session<'a> {
                     });
                 }
             }
-            Step::Press(name) => {
-                let has_media = self.script.shots[self.shot].media.is_some();
-                let from_left = bar_button_x(name, has_media).unwrap();
-                self.press_bar(from_left);
-            }
+            Step::Press(name) => self.press_bar(name),
             Step::Point(target) => {
                 let at = self.locate(target);
                 self.emu.point(Some(at));
@@ -374,13 +370,16 @@ impl<'a> Session<'a> {
         self.emu.button(Button::Trigger, false);
     }
 
-    /// ダッシュボードのバーの、描かれた範囲の左端から `from_left`（px）の所を押す。押した後は待たない（次の指す手順が
+    /// ダッシュボードのバーのボタン `name` を、描かれた左右端から位置を求めて押す。押した後は待たない（次の指す手順が
     /// パネルの動き終わりを待つ。録画では、待った分だけ、はめた画面を指してナビゲーションバーを開くのが遅れる）。
-    fn press_bar(&self, from_left: u32) {
+    fn press_bar(&self, name: &str) {
         let bar = self.settled("dashboard");
         let texture = bar.texture.clone().unwrap();
         let left = texture.drawn_left().expect("the bar is drawn");
-        let at = [(left + from_left) as f32 / texture.width as f32, 0.5];
+        let right = texture.drawn_right().expect("the bar is drawn");
+        let has_media = self.script.shots[self.shot].media.is_some();
+        let x = bar_button_x(name, left, right, has_media).unwrap();
+        let at = [x as f32 / texture.width as f32, 0.5];
         self.pull(&Target::At {
             on: "dashboard".into(),
             at,
