@@ -12,7 +12,8 @@ width = 1.6
 
 [[role]]
 name = "keyboard"
-pixels = [[1552, 496]]
+# フルサイズ、テンキーレス、コンパクトの大きさ（コンパクトとテンキーレスは、閉じるボタンの段がある）
+pixels = [[1552, 496], [1264, 552], [1040, 456]]
 
 # 設定のサイドバーの項目は、パネルの左端から 0.115、上から 0.146（一般）、0.227、0.308、0.389、0.468
 [sequences]
@@ -106,7 +107,7 @@ steps = [
   { panel = { role = "wrist", out = "features/wrist-analog-{theme}.webp", size = 256 } },
 ]
 
-# 仮想キーボード: ナビゲーションバーのキーボードのボタンで出す。キーボードのパネルだけを撮る
+# 仮想キーボード: ナビゲーションバーのキーボードのボタンで出す。キーボードのパネルだけを撮る。種類ごとに 1 枚と、ボタンを押した後のナビゲーションバー
 [[shot]]
 name = "keyboard"
 each_look = true
@@ -119,6 +120,35 @@ steps = [
   ] } },
   { wait = 2000 },
   { panel = { role = "keyboard", out = "features/keyboard-{theme}.webp", size = 1552 } },
+  { panel = { role = "nav-bar", out = "features/keyboard-button-{theme}.webp", size = 528 } },
+]
+
+[[shot]]
+name = "keyboard-tenkeyless"
+each_look = true
+config = { setup = { done = true }, keyboard = { kind = "tenkeyless" } }
+steps = [
+  { run = "open_mirror" },
+  { click = { on = "nav-bar", at = [
+    0.795,
+    0.5,
+  ] } },
+  { wait = 2000 },
+  { panel = { role = "keyboard", out = "features/keyboard-tenkeyless-{theme}.webp", size = 1264 } },
+]
+
+[[shot]]
+name = "keyboard-compact"
+each_look = true
+config = { setup = { done = true }, keyboard = { kind = "compact" } }
+steps = [
+  { run = "open_mirror" },
+  { click = { on = "nav-bar", at = [
+    0.795,
+    0.5,
+  ] } },
+  { wait = 2000 },
+  { panel = { role = "keyboard", out = "features/keyboard-compact-{theme}.webp", size = 1040 } },
 ]
 
 # 設定: 一般、見た目、入力、画面、アクセシビリティ。入力からは、ポインターとキーボードの設定も開く

@@ -117,7 +117,7 @@ cargo run -p studio
 
 UI の新しい絵や動画が要るときも、画像を手で作らず、台本に撮影を足して撮る。
 
-「さまざまな機能」の個別のページ（`features/index` を除く）は、本文を置かず、実際の UI の絵だけを MDX の `<Shot name="…" alt="…" width={…} height={…} />` で並べる。絵は `studio/features.toml` が、テーマごと（dark、light）に英語で撮った `public/features/<名前>-<テーマ>.webp` で、`Shot` がサイトのテーマに合うほうをカードに載せて左右の中央に出す（絵の地の色はカードの色にそろえる）。絵を足すときは台本に撮影を足し、`cargo run -p studio -- features` で撮り直す。通知とコントローラーの操作は、撮れる UI がまだない（トーストは Windows の通知を受けて出す）ので、絵がない。
+「さまざまな機能」の個別のページ（`features/index` を除く）の絵は、MDX の `<Shot name="…" alt="…" width={…} height={…} />` で載せる（作り込む前のページは、本文を置かず絵だけを並べる）。絵は `studio/features.toml` が、テーマごと（dark、light）に英語で撮った `public/features/<名前>-<テーマ>.webp` で、`Shot` がサイトのテーマに合うほうをカードに載せて左右の中央に出す（絵の地の色はカードの色にそろえる）。絵に番号を振って本文で説明するときは、`marks={[[番号, 横, 縦], …]}`（絵の画素での位置）を渡し、本文には同じ丸の `<Mark n={…} />` を付ける（仮想キーボードのページが見本）。撮影に使うものに個人の情報が写らないよう、ランチャーのようにこの PC のアプリが並ぶパネルは撮らない。絵を足すときは台本に撮影を足し、`cargo run -p studio -- features` で撮り直す。通知とコントローラーの操作は、撮れる UI がまだない（トーストは Windows の通知を受けて出す）ので、絵がない。
 
 OGP の画像はまだない。用意したら、`src/seo.ts` の `seo` に og:image と twitter:image を足す。
 

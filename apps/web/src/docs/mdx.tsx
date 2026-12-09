@@ -3,12 +3,13 @@ import type { MDXComponents } from "mdx/types";
 
 import { Callout } from "@/docs/Callout";
 import { LicenseDiagram } from "@/docs/LicenseDiagram";
-import { Shot } from "@/docs/Shot";
+import { Mark, Shot } from "@/docs/Shot";
 
-/** MDX の本文で、import せずに使える部品（見出し、リンク、表、コード、Callout、Cards、LicenseDiagram、Shot など） */
+/** MDX の本文で、import せずに使える部品（見出し、リンク、表、コード、Callout、Cards、LicenseDiagram、Shot、Mark など） */
 export const mdxComponents = {
   ...defaultMdxComponents,
   Callout,
   LicenseDiagram,
   Shot,
+  Mark,
 } satisfies MDXComponents;
