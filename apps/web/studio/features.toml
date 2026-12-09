@@ -65,7 +65,22 @@ steps = [
   ], width = 0.72 }, panels = [
     "dashboard",
   ], background = { dark = "#000000", light = "#f0f0f0" } } },
+]
+
+# ダッシュボード: 再生中ボタンを含めたバーと、再生中パネル（見本の曲情報を差し込んで撮る）
+[[shot]]
+name = "dashboard-now-playing"
+config = { setup = { done = true } }
+media = { app = "Music", title = "Morning Light", artist = "Quiet Harbor", position_secs = 84, duration_secs = 225, playing = true, sessions = 2, art = "../../../assets/features/now-playing-art.webp" }
+steps = [
+  { wait = 3500 },
+  "dashboard",
+  { wait = 1500 },
   { panel = { role = "dashboard", out = "features/dashboard-bar-{theme}.webp" } },
+  { press = "now-playing" },
+  { until = "screen" },
+  { wait = 1500 },
+  { panel = { role = "screen", out = "features/dashboard-now-playing-{theme}.webp", size = 1024 } },
 ]
 
 # ダッシュボード: 左端のメニュー

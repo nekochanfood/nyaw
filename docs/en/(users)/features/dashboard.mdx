@@ -1,10 +1,10 @@
 ---
 title: Dashboard
-description: Open and close the dashboard, and use its bar, menu, quick settings and launcher.
+description: Open and close the dashboard, and use its bar, menu, quick settings, now playing and launcher.
 icon: SquaresFour
 ---
 
-The dashboard is the bar at the centre of nyaw in VR. Press its buttons to show and switch between the menu, quick settings, the app launcher and [screen and window mirroring](/en/docs/features/mirroring) above the bar.
+The dashboard is the bar at the centre of nyaw in VR. Press its buttons to show and switch between the menu, quick settings, now playing, the app launcher and [screen and window mirroring](/en/docs/features/mirroring) above the bar.
 
 <Shot name="dashboard" alt="The dashboard bar" width={1280} height={380} />
 
@@ -46,10 +46,11 @@ The dashboard bar holds its action buttons on the left and mirrored screens on t
   height={118}
   anchor="bar-"
   marks={[
-    [1, "top", 385, 385, 34],
-    [2, "top", 472, 472, 34],
-    [3, "top", 560, 560, 34],
-    [4, "top", 639, 639, 34],
+    [1, "top", 353, 353, 34],
+    [2, "top", 440, 440, 34],
+    [3, "top", 527, 527, 34],
+    [4, "top", 603, 603, 34],
+    [5, "top", 683, 683, 34],
   ]}
 />
 
@@ -61,18 +62,19 @@ Shows the [menu](#menu) above the left end of the bar, with shortcuts to Setting
 
 Shows the current time, and opens [Quick settings](#quick-settings) above the bar. When unread notifications are waiting, a bell icon and the unread count appear next to the time.
 
-### <Mark n={3} /> Launcher [!toc] [#bar-3]
+### <Mark n={3} /> Now playing [!toc] [#bar-3]
+
+Shown while audio or video is playing or paused on your PC. Press it to open [Now playing](#now-playing) above the bar.
+
+### <Mark n={4} /> Launcher [!toc] [#bar-4]
 
 Opens the [app launcher](#launcher) above the bar.
 
-### <Mark n={4} /> Monitor and window buttons [!toc] [#bar-4]
+### <Mark n={5} /> Monitor and window buttons [!toc] [#bar-5]
 
 To the right of the divider sit buttons for each connected monitor and open mirrored window. Press a button to show that screen above the bar, and press it again to put it away on the bar without stopping mirroring. Up to 10 buttons fit on the bar; any beyond that move into the “…” menu at the right end.
 
-Depending on what is happening on your PC, two more buttons may appear on the bar:
-
-- **Now playing**: Appears next to Quick settings while audio or video is playing on your PC. Press it to open the media controls to play, pause, skip tracks or seek.
-- **Update available**: Appears in the accent colour next to the Launcher when a new release is available. Press it to open Updates in Settings.
+When a new release is available, an **Update available** button also appears in the accent colour next to the Launcher. Press it to open Updates in Settings.
 
 ## Menu
 
@@ -131,7 +133,7 @@ Opens [Settings](/en/docs/features/settings) above the dashboard.
 
 ### <Mark n={4} /> Clear all [!toc] [#quick-4]
 
-Shown when notifications are listed. Press it to dismiss every notification from the list and remove them from the OS notification centre.
+Shown when notifications are listed. Press it to dismiss every notification from the list and remove them from the OS notification centre (standard GNOME notifications and KDE portal notifications are only cleared from nyaw's list).
 
 ### <Mark n={5} /> Notifications [!toc] [#quick-5]
 
@@ -139,7 +141,46 @@ Lists OS notifications from your PC, newest first. Notifications shown in Quick 
 
 - **Read details**: Point the laser at a notification card to expand its body up to 6 lines and reveal its action buttons and an option to open the app.
 - **Open a notification**: Press a notification card to open the app or link it belongs to.
-- **Dismiss one**: Swipe a notification card left or right to remove it from the list and from the OS notification centre.
+- **Dismiss one**: Swipe a notification card left or right to remove it from the list and from the OS notification centre (standard GNOME notifications and KDE portal notifications are only cleared from nyaw's list).
+
+## Now playing
+
+Now playing opens when you press the Now playing button on the bar while audio or video is playing or paused on your PC. It shows artwork and track details, and lets you seek, control playback and switch between media sessions.
+
+<Shot
+  name="dashboard-now-playing"
+  alt="The Now playing screen with numbered parts"
+  width={1024}
+  height={768}
+  anchor="now-playing-"
+  marks={[
+    [1, "top", 104, 104, 52],
+    [2, "top", 926, 926, 52],
+    [3, "left", 280, 368, 280],
+    [4, "right", 545, 796, 545],
+    [5, "bottom", 512, 512, 628],
+  ]}
+/>
+
+### <Mark n={1} /> Open app [!toc] [#now-playing-1]
+
+Shows the name and icon of the playing app. Press it to mirror that app's window above the dashboard, or bring the player window to the front on your PC if no window can be mirrored.
+
+### <Mark n={2} /> Switch media [!toc] [#now-playing-2]
+
+Shown when more than one audio or video session is playing or paused on your PC. Press the left or right button to switch to the previous or next media session.
+
+### <Mark n={3} /> Artwork and track details [!toc] [#now-playing-3]
+
+Shows the artwork, title and artist. When artwork is available, a blurred version fills the background and the text colour adjusts automatically to stay readable.
+
+### <Mark n={4} /> Seek bar [!toc] [#now-playing-4]
+
+Shows the current position and total length. When the playing app supports seeking, press anywhere along the bar to jump to that position.
+
+### <Mark n={5} /> Playback controls [!toc] [#now-playing-5]
+
+From left to right: Previous, Play / Pause and Next. Any control the playing app does not support appears dimmed and cannot be pressed.
 
 ## Launcher
 
