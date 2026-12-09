@@ -210,6 +210,7 @@ row = "Row {index} (scrolled {scrolled})"
 frame = "frame {count}"
 
 [testing.section]
+plugins = "Plugins"
 this_panel = "This panel"
 open = "Open next to this"
 interact = "Interact"
@@ -688,3 +689,8 @@ did = "Great!"
 reopen = "Press {button} on the left controller twice to open the dashboard"
 reopen_any = "Press the shortcut on the left controller twice to open the dashboard"
 try = "Give it a try"
+
+[plugins]
+error = "Plugin error"
+none = "No plugins. Start with --plugins=<folder> to load the plugins in the folder."
+open = "Open"

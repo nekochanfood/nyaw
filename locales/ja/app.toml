@@ -210,6 +210,7 @@ row = "{index}行目（スクロール: {scrolled}）"
 frame = "{count}フレーム"
 
 [testing.section]
+plugins = "プラグイン"
 this_panel = "このパネル"
 open = "隣に開く"
 interact = "操作"
@@ -688,3 +689,8 @@ did = "ナイス！"
 reopen = "左手コントローラの {button} を2回押して、ダッシュボードを開きます"
 reopen_any = "左手コントローラのショートカットを2回押して、ダッシュボードを開きます"
 try = "試してみましょう"
+
+[plugins]
+error = "プラグインのエラー"
+none = "プラグインはありません。--plugins=<フォルダー> を付けて起動すると、フォルダーの下のプラグインを読み込みます。"
+open = "開く"

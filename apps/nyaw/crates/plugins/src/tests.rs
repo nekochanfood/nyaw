@@ -1,0 +1,181 @@
+// テストはプラグインのフォルダーを一時ディレクトリに作って読む。
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+use super::*;
+use gpui::{AnyView, Context, Modifiers, Render, TestAppContext, VisualTestContext, Window};
+use std::fs;
+
+/// テスト用のプラグインのフォルダー（`name` ごとに別。前回の中身は消す）。
+fn plugin_dir(name: &str, id: &str, code: &str) -> PathBuf {
+    let dir = std::env::temp_dir()
+        .join(format!("nyaw-plugins-{}", std::process::id()))
+        .join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let manifest = format!("id = \"{id}\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\n");
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    fs::write(dir.join("init.luau"), code).unwrap();
+    dir
+}
+
+const COUNTER: &str = r#"
+local count = 0
+nyaw.page { title = "Counter", render = function()
+    return nyaw.ui.column {
+        nyaw.ui.text(tostring(count), { id = "count-" .. count }),
+        nyaw.ui.button { id = "inc", label = "+1", on_press = function() count += 1 end },
+        nyaw.ui.button { id = "later", label = "Later", on_press = function()
+            nyaw.timer.after(1, function() count += 10 end)
+        end },
+        nyaw.ui.button { id = "boom", label = "Boom", on_press = function() error("boom") end },
+    }
+end }
+"#;
+
+/// ページをウィンドウに出すための入れ物。
+struct Host(AnyView);
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.0.clone()
+    }
+}
+
+use gpui::IntoElement;
+
+fn open<'a>(cx: &'a mut TestAppContext, dir: &Path, key: &str) -> &'a mut VisualTestContext {
+    let dir = dir.to_path_buf();
+    let key = key.to_string();
+    let (_, cx) = cx.add_window_view(move |window, cx| {
+        load_now(&dir, cx);
+        Host(page_spec(1, key, "Counter".into()).build(2, window, cx))
+    });
+    cx.run_until_parked();
+    cx
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = cx.debug_bounds(selector).unwrap().center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_page_renders_and_handles_presses(cx: &mut TestAppContext) {
+    let dir = plugin_dir("counter", "com.example.counter", COUNTER);
+    let cx = open(cx, &dir, "com.example.counter");
+    assert!(cx.debug_bounds("count-0").is_some());
+    click(cx, "inc");
+    let error = cx.update(|_, cx| list(cx)[0].error.clone());
+    assert!(
+        cx.debug_bounds("count-1").is_some(),
+        "押すと描き直す: {error:?}"
+    );
+    let summary = cx.update(|_, cx| list(cx));
+    assert_eq!(
+        summary,
+        [Summary {
+            key: "com.example.counter".into(),
+            name: "Test".into(),
+            page: Some("Counter".into()),
+            error: None,
+        }]
+    );
+}
+
+#[gpui::test]
+fn timers_fire_and_redraw(cx: &mut TestAppContext) {
+    let dir = plugin_dir("timer", "com.example.timer", COUNTER);
+    let cx = open(cx, &dir, "com.example.timer");
+    click(cx, "later");
+    assert!(
+        cx.debug_bounds("count-0").is_some(),
+        "時間が来るまでは変わらない"
+    );
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("count-10").is_some(),
+        "時間が来たら呼んで描き直す"
+    );
+}
+
+/// ハンドラのエラーでプラグインを止め、理由をページに出す。ファイルを直して読み直すと戻る。
+#[gpui::test]
+fn errors_stop_the_plugin_until_it_is_reloaded(cx: &mut TestAppContext) {
+    let dir = plugin_dir("error", "com.example.error", COUNTER);
+    let cx = open(cx, &dir, "com.example.error");
+    click(cx, "boom");
+    assert!(cx.debug_bounds("plugin-error").is_some());
+    let error = cx.update(|_, cx| list(cx)[0].error.clone().unwrap());
+    assert!(error.contains("boom"), "{error}");
+    assert!(
+        error.contains("init.luau:10"),
+        "ファイルと行を示す: {error}"
+    );
+    cx.update(|_, cx| load_now(&dir, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("count-0").is_some(), "読み直すと動く");
+}
+
+#[gpui::test]
+fn a_broken_plugin_stays_in_the_list_with_the_reason(cx: &mut TestAppContext) {
+    let broken = plugin_dir("broken", "com.example.broken", "this is not luau");
+    let bad_id = plugin_dir("bad-id", "Bad", "");
+    cx.update(|cx| {
+        load_now(&broken, cx);
+        load_now(&bad_id, cx);
+        let list = list(cx);
+        assert_eq!(list.len(), 2);
+        assert!(list[0].error.as_ref().unwrap().contains("init.luau:1"));
+        assert_eq!(list[0].page, None);
+        assert_eq!(list[1].error.as_deref(), Some("invalid plugin id: \"Bad\""));
+        assert_eq!(list[1].name, "bad-id", "宣言を読めなければフォルダーの名前");
+    });
+}
+
+#[gpui::test]
+fn the_same_id_is_loaded_only_once(cx: &mut TestAppContext) {
+    let a = plugin_dir("dup-a", "com.example.dup", COUNTER);
+    let b = plugin_dir("dup-b", "com.example.dup", COUNTER);
+    cx.update(|cx| {
+        load_now(&a, cx);
+        load_now(&b, cx);
+        let list = list(cx);
+        assert_eq!(list[0].error, None);
+        assert_eq!(
+            list[1].error.as_deref(),
+            Some("another plugin already uses the id \"com.example.dup\"")
+        );
+    });
+}
+
+/// 見張り: 変わったフォルダーだけを読み、消えたフォルダーを知らせる。
+#[test]
+fn scanning_reads_only_changed_folders() {
+    let root = std::env::temp_dir().join(format!("nyaw-plugin-scan-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("a")).unwrap();
+    fs::create_dir_all(root.join("b")).unwrap();
+    fs::write(root.join("a/init.luau"), "").unwrap();
+    let roots = [root.clone()];
+    let first = scan(&roots, Vec::new());
+    assert_eq!(first.len(), 2);
+    let known: Vec<_> = first
+        .iter()
+        .map(|c| match c {
+            Change::Read { dir, stamp, .. } => (dir.clone(), *stamp),
+            Change::Removed(_) => unreachable!(),
+        })
+        .collect();
+    assert!(
+        scan(&roots, known.clone()).is_empty(),
+        "変わらなければ読まない"
+    );
+    fs::write(root.join("a/init.luau"), "-- changed").unwrap();
+    fs::remove_dir_all(root.join("b")).unwrap();
+    let changes = scan(&roots, known);
+    assert!(matches!(&changes[0], Change::Read { dir, .. } if dir.ends_with("a")));
+    assert!(matches!(&changes[1], Change::Removed(dir) if dir.ends_with("b")));
+    fs::remove_dir_all(&root).unwrap();
+}

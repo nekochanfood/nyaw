@@ -1,0 +1,33 @@
+-- nyaw.ui: 画面の部品を作る関数。部品は種類（kind）を持つテーブルで、nyaw が検査して描く。
+-- 配列の部分は子、名前の付いた項目は属性になる（ui.column{ gap = "lg", ui.text("a"), ui.text("b") }）。
+local ui = {}
+
+local function kind(name)
+	return function(props)
+		props = props or {}
+		props.kind = name
+		return props
+	end
+end
+
+ui.column = kind("column")
+ui.row = kind("row")
+ui.button = kind("button")
+ui.switch = kind("switch")
+ui.slider = kind("slider")
+
+function ui.text(text, props)
+	props = props or {}
+	props.kind = "text"
+	props.text = text
+	return props
+end
+
+function ui.icon(name, props)
+	props = props or {}
+	props.kind = "icon"
+	props.name = name
+	return props
+end
+
+return ui

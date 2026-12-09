@@ -38,6 +38,7 @@ GuideTest;           // コントローラガイド（機種の判定と、操�
 | `layers.rs` | `LayerTest` | パネルの重なりの検証。見本ごとに確定した描画順と、手前にずらした距離（mm）を表示する。 |
 | `guide.rs` | `GuideTest` | 使用中のコントローラの判定（手ごと）と、[`guide`](../../guide/AGENT.md) の表示。左に機種の一覧（`guide-in-use`・`guide-model-*`）と手（`guide-hand-*`）、右にガイドと割り当ての一覧（`guide-bind-<操作>`。ホバーで強調）。`guide-all-parts` で画像のすべてのボタンを囲む。 |
 | `stress.rs` | `StressTest` | パネルの大量生成と破棄による負荷・スタッター検証。 |
+| `plugin_list.rs` | （欄） | 読み込んだプラグイン（`--plugins=<dir>`）の一覧。ページを持つものは `plugin-open-<ID>` で隣に開き、止まったものは理由を出す（[`plugins`](../../plugins/AGENT.md)）。 |
 
 ## Testing パネルの要素一覧
 
@@ -61,6 +62,7 @@ GuideTest;           // コントローラガイド（機種の判定と、操�
 - `notification-test`: OS 通知連携画面（`NotificationTest`）の展開。テスト通知の発行とトースト表示の確認。
 - `attach-hmd` / `attach-left` / `attach-right` / `attach-tracker` / `detach`: デバイスへのアタッチおよび解除。
 - `lock`: パネルの空間固定（掴み禁止）の切り替え。
+- `plugin-open-<ID>`: 読み込んだプラグインのページ（[`plugins`](../../plugins/AGENT.md)）を隣に開く。プラグインが無ければ、`--plugins=<dir>` の案内を出す。
 - `resize-test` / `resize-test-aspect`: 角を掴んだサイズ変更の検証画面（`ResizeTest`）の展開。表示領域の大きさ（`resize-size`）と、幅に合わせて折り返すタイル（`resize-tile-N`）で、解像度が 400 × 300〜1600 × 1200 の範囲で変わり、中身が組み直されることを確認する。`resize-test-aspect` は縦横比を固定する。
 
 ### GPUI コアコンポーネントの検証

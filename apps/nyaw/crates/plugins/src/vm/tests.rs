@@ -1,0 +1,272 @@
+// テストはプラグインのフォルダーを一時ディレクトリに作って読む。
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+use super::*;
+
+fn files(code: &str) -> Vec<(String, Vec<u8>)> {
+    vec![("init.luau".into(), code.as_bytes().to_vec())]
+}
+
+fn start(code: &str) -> Result<Vm, String> {
+    Vm::start("com.example.test", &files(code), "en")
+}
+
+#[test]
+fn registers_a_page_and_renders_it() {
+    let vm = start(
+        r#"
+        local count = 0
+        nyaw.page { title = "Counter", render = function()
+            count += 1
+            return nyaw.ui.text(tostring(count), { size = "lg" })
+        end }
+        "#,
+    )
+    .unwrap();
+    let page = vm.page().expect("page is registered");
+    assert_eq!(page.title, "Counter");
+    let node: Table = vm.call(&page.render, (), "en").unwrap();
+    assert_eq!(node.get::<String>("kind").unwrap(), "text");
+    assert_eq!(node.get::<String>("text").unwrap(), "1");
+    assert_eq!(node.get::<String>("size").unwrap(), "lg");
+}
+
+/// 無限ループは時間の上限で打ち切る。
+#[test]
+fn stops_code_that_runs_too_long() {
+    let err = start("while true do end").err().unwrap();
+    assert!(err.contains("time limit exceeded"), "{err}");
+    let vm =
+        start("function spin() while true do end end nyaw.page { title = 'x', render = spin }")
+            .unwrap();
+    let render = vm.page().unwrap().render;
+    let started = Instant::now();
+    let err = vm.call::<()>(&render, (), "en").unwrap_err();
+    assert!(err.to_string().contains("time limit exceeded"), "{err}");
+    assert!(started.elapsed() < CALL_BUDGET * 10);
+    // pcall で受け止めても、外側のループで止まる。
+    let vm = start(
+        "nyaw.page { title = 'x', render = function() while true do pcall(function() while true do end end) end end }",
+    )
+    .unwrap();
+    assert!(vm.call::<()>(&vm.page().unwrap().render, (), "en").is_err());
+}
+
+#[test]
+fn limits_memory() {
+    // 1 MiB ずつ確保して、時間の上限より先にメモリーの上限に当てる。
+    let err = start("local t = {} for i = 1, 1000 do t[i] = string.rep('x', 1048576) .. i end")
+        .err()
+        .unwrap();
+    assert!(err.to_lowercase().contains("memory"), "{err}");
+}
+
+/// グローバルと nyaw の API は書き換えられず、OS に触れるライブラリは無い。
+#[test]
+fn the_sandbox_has_no_os_access() {
+    let vm = start("x = 1").unwrap();
+    assert!(vm.lua.used_memory() > 0);
+    for code in [
+        "nyaw.page = nil",
+        "nyaw.ui.text = nil",
+        "string.rep = nil",
+        "io.open('x')",
+        "os.execute('x')",
+        "require('x')",
+    ] {
+        assert!(start(code).is_err(), "{code}");
+    }
+    assert!(start("local t = os.time() local c = os.clock()").is_ok());
+}
+
+#[test]
+fn translates_with_the_plugin_locales() {
+    let mut files = files(
+        "nyaw.page { title = nyaw.t('title'), render = function() return nyaw.ui.text(nyaw.t('greeting.hello')) end }",
+    );
+    files.push((
+        "locales/en.toml".into(),
+        b"title = 'Clock'\n[greeting]\nhello = 'Hello'".to_vec(),
+    ));
+    files.push((
+        "locales/ja.toml".into(),
+        b"[greeting]\nhello = 'Konnichiwa'".to_vec(),
+    ));
+    let vm = Vm::start("com.example.test", &files, "en").unwrap();
+    let page = vm.page().unwrap();
+    assert_eq!(page.title, "Clock", "読み込みでは渡した言語");
+    let text = |lang| {
+        let node: Table = vm.call(&page.render, (), lang).unwrap();
+        node.get::<String>("text").unwrap()
+    };
+    assert_eq!(text("ja"), "Konnichiwa");
+    assert_eq!(text("en"), "Hello");
+    assert_eq!(text("fr"), "Hello", "無い言語は英語");
+    let missing = Vm::start(
+        "a.b.c",
+        &self::files("assert(nyaw.t('nope') == 'nope')"),
+        "en",
+    );
+    assert!(missing.is_ok(), "無いキーはキーそのもの");
+}
+
+#[test]
+fn json_round_trips() {
+    start(
+        r#"
+        local v = nyaw.json.decode('{"a":[1,2,3],"b":"x","c":true}')
+        assert(v.a[3] == 3 and v.b == "x" and v.c == true)
+        local s = nyaw.json.encode({ n = 1.5 })
+        assert(s == '{"n":1.5}', s)
+        "#,
+    )
+    .unwrap();
+    assert!(start("nyaw.json.decode('{')").is_err());
+}
+
+#[test]
+fn timers_start_fire_and_stop() {
+    let vm = start(
+        r#"
+        fired = 0
+        once = nyaw.timer.after(0.5, function() fired += 1 end)
+        tick = nyaw.timer.every(0, function() fired += 10 end)
+        "#,
+    )
+    .unwrap();
+    let started = vm.take_started();
+    assert_eq!(started.len(), 2);
+    assert_eq!(started[0].after, Duration::from_millis(500));
+    assert!(!started[0].repeat);
+    assert!(started[1].repeat);
+    assert_eq!(
+        started[1].after,
+        Duration::from_secs_f64(MIN_INTERVAL),
+        "繰り返しは最短の間隔まで広げる"
+    );
+    assert!(vm.take_started().is_empty());
+    let once = vm.timer(started[0].id).unwrap();
+    vm.call::<()>(&once, (), "en").unwrap();
+    assert!(vm.timer(started[0].id).is_none(), "1 回限り");
+    assert!(vm.timer(started[1].id).is_some());
+    assert!(vm.timer(started[1].id).is_some(), "繰り返しは残る");
+    let cancel = vm
+        .lua
+        .load("nyaw.timer.cancel(tick)")
+        .into_function()
+        .unwrap();
+    vm.call::<()>(&cancel, (), "en").unwrap();
+    assert!(vm.timer(started[1].id).is_none(), "止めたら呼ばない");
+    assert!(start("nyaw.timer.after(-1, function() end)").is_err());
+    assert!(start("nyaw.timer.after(0/0, function() end)").is_err());
+}
+
+#[test]
+fn reports_errors_with_the_file_and_line() {
+    let err = start("local x = 1\nerror('boom')").err().unwrap();
+    assert!(err.contains("init.luau:2"), "{err}");
+    assert_eq!(
+        Vm::start("a.b.c", &[], "en").err().unwrap(),
+        "init.luau is missing"
+    );
+}
+
+/// 型定義（`nyaw.d.luau`）に、nyaw の API の名前とアイコンの名前がすべて書かれている。
+#[test]
+fn the_type_definitions_cover_the_api() {
+    let defs = include_str!("../../../../plugins/nyaw.d.luau");
+    let vm = start("").unwrap();
+    let nyaw: Table = vm.lua.globals().get("nyaw").unwrap();
+    let mut names = Vec::new();
+    for pair in nyaw.pairs::<String, Value>() {
+        let (name, value) = pair.unwrap();
+        if let Value::Table(inner) = value {
+            for pair in inner.pairs::<String, Value>() {
+                names.push(pair.unwrap().0);
+            }
+        }
+        names.push(name);
+    }
+    assert!(names.len() > 10, "{names:?}");
+    for name in names {
+        assert!(
+            defs.contains(&format!("\t{name}:")),
+            "nyaw.d.luau に {name} が無い"
+        );
+    }
+    for (icon, _) in crate::tree::ICONS {
+        assert!(
+            defs.contains(&format!("\"{icon}\"")),
+            "nyaw.d.luau に {icon} が無い"
+        );
+    }
+}
+
+/// 例のプラグイン（文書と CI の型の検査が使う）が読み込めて、描画木が正しい。
+#[test]
+fn the_example_plugin_runs() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/examples/counter"
+    );
+    let read = |name: &str| std::fs::read(format!("{dir}/{name}")).unwrap();
+    let files = vec![
+        ("init.luau".to_string(), read("init.luau")),
+        ("locales/ja.toml".to_string(), read("locales/ja.toml")),
+    ];
+    let vm = Vm::start("io.github.example.counter", &files, "ja").unwrap();
+    let page = vm.page().unwrap();
+    assert_eq!(page.title, "カウンター");
+    let tree = vm.call::<Value>(&page.render, (), "ja").unwrap();
+    crate::tree::Node::parse(tree).unwrap();
+}
+
+/// CI の型の検査に使う Luau の版（ci.yml の LUAU_VERSION）は、mlua が組み込む Luau の版（Cargo.lock）と同じ。
+#[test]
+fn ci_checks_types_with_the_embedded_luau() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let lock = std::fs::read_to_string(format!("{root}/Cargo.lock")).unwrap();
+    let embedded = lock
+        .split("name = \"luau0-src\"\nversion = \"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .and_then(|v| v.split("+luau").nth(1))
+        .expect("luau0-src in Cargo.lock");
+    let ci = std::fs::read_to_string(format!("{root}/../../.github/workflows/ci.yml")).unwrap();
+    assert!(
+        ci.contains(&format!("LUAU_VERSION: \"0.{embedded}\"")),
+        "ci.yml の LUAU_VERSION を 0.{embedded} にする"
+    );
+}
+
+/// 計測: 200 個の部品（数字と目盛りの並ぶ計器ほど）を作って検査する 1 回の時間。記録に残す長さ（SLOW_CALL）との差を見る。
+/// `cargo test -p plugins --release -- --ignored --nocapture render_cost`
+#[test]
+#[ignore = "計測"]
+fn render_cost() {
+    let vm = start(
+        r#"
+        nyaw.page { title = "Gauge", render = function()
+            local rows = {}
+            for i = 1, 40 do
+                rows[i] = nyaw.ui.row {
+                    nyaw.ui.icon("timer"),
+                    nyaw.ui.text(string.format("%d: %.2f", i, os.clock()), { size = "sm" }),
+                    nyaw.ui.slider { id = "s" .. i, value = (i % 10) / 10 },
+                    nyaw.ui.switch { id = "w" .. i, on = i % 2 == 0 },
+                }
+            end
+            return nyaw.ui.column(rows)
+        end }
+        "#,
+    )
+    .unwrap();
+    let page = vm.page().unwrap();
+    let runs = 1000;
+    let begin = std::time::Instant::now();
+    for _ in 0..runs {
+        let tree = vm.call::<Value>(&page.render, (), "en").unwrap();
+        crate::tree::Node::parse(tree).unwrap();
+    }
+    println!("render + parse: {:?} / call", begin.elapsed() / runs);
+}

@@ -60,6 +60,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 4 | [`crates/guide`](crates/guide/AGENT.md) | コントローラの操作ガイド（レンダリング画像の操作部分を円で囲み、テールで説明と結ぶ）。 |
 | 4 | [`crates/identity`](crates/identity/AGENT.md) | nyaw の識別情報（名前、保存先、SteamVR のアプリキー、更新の取得元）。 |
 | 4 | [`crates/preferences`](crates/preferences/AGENT.md) | カーネルが解釈しない nyaw の設定（画面の見た目と動作）の定義、読み込み、保存。 |
+| 4 | [`crates/plugins`](crates/plugins/AGENT.md) | Luau で書いたプラグインの読み込み、実行（時間とメモリーの上限、サンドボックス）、ページの描画。 |
 | 5 | [`crates/screens/testing`](crates/screens/testing/AGENT.md) | 開発時の動作確認・E2E テスト用の各種検証画面。 |
 | 5 | [`crates/screens/wrist`](crates/screens/wrist/AGENT.md) | 手首に常駐する腕時計型パネル。 |
 | 5 | [`crates/screens/toast`](crates/screens/toast/AGENT.md) | OS 通知のトースト表示（HUD、手首、ダッシュボード間を移動）。 |

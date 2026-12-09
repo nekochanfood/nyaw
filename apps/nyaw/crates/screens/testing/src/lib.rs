@@ -69,6 +69,7 @@ mod locale;
 mod lod;
 mod nav;
 mod panel;
+mod plugin_list;
 mod pointer;
 mod resize;
 mod scrollbar;

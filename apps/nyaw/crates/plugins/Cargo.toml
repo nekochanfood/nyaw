@@ -1,0 +1,23 @@
+[package]
+name = "plugins"
+version.workspace = true
+edition.workspace = true
+license = "MPL-2.0"
+repository.workspace = true
+
+# Luau で書いたプラグインの読み込み、実行、画面の組み立て。
+[dependencies]
+design.workspace = true
+gpui.workspace = true
+i18n.workspace = true
+kernel.workspace = true
+logger.workspace = true
+mlua = { version = "0.12", features = ["luau", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+ui.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+kernel = { workspace = true, features = ["test-support"] }

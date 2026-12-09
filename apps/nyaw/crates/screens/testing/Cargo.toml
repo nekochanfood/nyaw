@@ -12,6 +12,7 @@ guide.workspace = true
 i18n.workspace = true
 gpui.workspace = true
 kernel.workspace = true
+plugins.workspace = true
 settings.workspace = true
 ui.workspace = true
 
