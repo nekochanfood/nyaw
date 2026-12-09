@@ -755,9 +755,9 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   // 目次の項目の左端は、ヘッダーのロゴと同じく、カードの端から --content-pad-x（2rem）
   expect(Math.abs(sidebarIcon!.x - card!.x - 32)).toBeLessThanOrEqual(1);
   expect(Math.abs(logo!.x - sidebarIcon!.x)).toBeLessThanOrEqual(1);
-  // 本文の題名と右の見出しの一覧は、カードの上端から --docs-pad-top（5rem）の同じ高さで始まる
+  // 本文の題名と右の見出しの一覧は、カードの上端から --docs-pad-top（2.5rem）の同じ高さで始まる
   for (const first of [title, tocTitle]) {
-    expect(Math.abs(first!.y - card!.y - 80)).toBeLessThanOrEqual(2);
+    expect(Math.abs(first!.y - card!.y - 40)).toBeLessThanOrEqual(2);
   }
   // 左の目次の 1 行目は、左右の余白と同じ高さから始まる
   expect(Math.abs(sidebarText!.y - card!.y - 32)).toBeLessThanOrEqual(2);
@@ -775,21 +775,18 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   }
 });
 
-test("カテゴリの名前の有無で、題名の位置は変わらない", async ({ page }) => {
-  const titleAt = async (path: string) => {
-    await gotoStill(page, path);
-    return boxOf(page, "#nd-page h1");
-  };
-  const plain = await titleAt("/en/docs");
+test("題名の上にカテゴリの名前を、下に説明を出さない", async ({ page }) => {
+  await gotoStill(page, "/en/docs/installation");
   await expect(page.locator("#nd-page [data-docs-title] p")).toHaveCount(0);
-  const grouped = await titleAt("/en/docs/installation");
-  expect(grouped.y).toBe(plain.y);
-  // 名前は題名の上の余白に収まる
-  const label = page.locator("#nd-page [data-docs-title] p");
-  await expect(label).toHaveText("For users");
-  const above = (await label.boundingBox())!;
-  expect(above.y + above.height).toBeLessThanOrEqual(grouped.y);
-  expect(above.y).toBeGreaterThanOrEqual((await boxOf(page, "#nd-page")).y);
+  // 題名の次は、すぐ本文
+  await expect(page.locator("#nd-page > [data-docs-title] + .prose")).toHaveCount(1);
+  // 題名は、節の見出しより大きい
+  const size = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(await size("#nd-page h1")).toBeGreaterThan(await size("#nd-page .prose h2"));
 });
 
 test("ドキュメントの部品の色は、ゆっくり変わる", async ({ page, isMobile }) => {

@@ -528,13 +528,21 @@ html.lenis body {
 }
 
 /*
-  本文の余白は、サイトの本文の左右の余白（--content-pad-x）にそろえる。題名の上は、カテゴリの名前を
-  置けるように 2.5rem 以上空ける
+  本文の余白は、サイトの本文の左右の余白（--content-pad-x）にそろえる。題名の上は --docs-pad-top だけ空ける。
+  題名は、節の見出し（h2、1.5rem）との差が付くよう、それより大きくする
 */
 #nd-page {
-  --docs-page-pad-top: 2.5rem;
   gap: 0;
-  padding: var(--docs-page-pad-top) var(--content-pad-x) var(--content-pad-x);
+  padding: var(--docs-pad-top) var(--content-pad-x) var(--content-pad-x);
+}
+#nd-page h1 {
+  font-size: 2rem;
+  line-height: 1.25;
+}
+@media (min-width: 48rem) {
+  #nd-page h1 {
+    font-size: 2.25rem;
+  }
 }
 /*
   本文の上下端は、スクロールした中身が急に切れないよう、ページの地へ溶かす（--fade-stops）。画面に固定した
@@ -544,6 +552,8 @@ html.lenis body {
   その先のフッターには掛からない
 */
 #nd-docs-layout {
+  /* 題名と右の見出しの一覧の 1 行目を、本文の領域（ヘッダー、狭い画面では上の帯の下）の上端から始める距離 */
+  --docs-pad-top: 2.5rem;
   --docs-fade: 2.5rem;
   /* 左の目次のパネルを、列の端から離す距離 */
   --docs-panel-gap: 0.75rem;
@@ -559,8 +569,8 @@ html.lenis body {
 }
 #nd-page::before {
   top: calc(var(--frame-top) + var(--fd-toc-popover-height, 0px));
-  margin-top: calc(-1 * var(--docs-page-pad-top));
-  margin-bottom: calc(var(--docs-page-pad-top) - var(--docs-fade));
+  margin-top: calc(-1 * var(--docs-pad-top));
+  margin-bottom: calc(var(--docs-pad-top) - var(--docs-fade));
   background: linear-gradient(to bottom, var(--fade-stops));
 }
 #nd-page::after {
@@ -568,10 +578,6 @@ html.lenis body {
   margin-top: calc(var(--content-pad-x) - var(--docs-fade));
   margin-bottom: calc(-1 * var(--content-pad-x));
   background: linear-gradient(to top, var(--fade-stops));
-}
-/* 題名の下の説明。本文との間は、左右の余白と同じにする */
-#nd-page > [data-docs-title] + p {
-  margin: 0.5rem 0 0;
 }
 #nd-page > .prose {
   margin-top: var(--content-pad-x);
@@ -585,19 +591,6 @@ html.lenis body {
 /* 本文の中の箱（コード、タブ、表、注意書き、カード）の上下の間隔は、段落と同じにする */
 #nd-page > .prose > :is(figure, div) {
   margin-block: 1.25rem;
-}
-/*
-  目次が左に出る幅では、ページの題名の上を広く空ける。題名と右の見出しの一覧の 1 行目は、カードの上端から
-  同じ --docs-pad-top の位置で始める。左の目次は広げない。本文の上に帯がある幅では、本文の余白から帯の
-  高さを引く（2.5rem より狭くはしない）
-*/
-@media (min-width: 48rem) {
-  #nd-docs-layout {
-    --docs-pad-top: 5rem;
-  }
-  #nd-page {
-    --docs-page-pad-top: max(2.5rem, calc(var(--docs-pad-top) - var(--fd-toc-popover-height, 0px)));
-  }
 }
 /* 箱の中の余白は 1rem にそろえる */
 #nd-page figure.shiki > div:last-child {
