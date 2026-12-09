@@ -382,6 +382,13 @@ fn installed_plugins_run_only_when_enabled(cx: &mut TestAppContext) {
             cx,
         );
         assert!(cx.global::<Plugins>().approvals.is_empty(), "許可も消す");
+        // 削除している途中は、有効にし直せない（許可が残らないように）。
+        let target = Target {
+            key: &broken,
+            dir: &dir,
+        };
+        enable(target, &[], cx);
+        assert_eq!(notice(cx).map(|n| n.key), Some("plugins.removing"));
     });
     cx.run_until_parked();
     assert!(!dir.exists(), "フォルダーを消す");
@@ -437,7 +444,7 @@ fn a_reload_requested_during_a_scan_is_kept(cx: &mut TestAppContext) {
     });
 }
 
-/// 版を上げて権限を増やしたら、もう一度有効にしてもらう。
+/// 版を上げて権限を増やしたら、もう一度有効にしてもらう。別のフォルダーに置いた同じ ID のプラグインにも求める。
 #[test]
 fn new_permissions_need_another_approval() {
     let mut manifest = Manifest::parse(
@@ -445,9 +452,45 @@ fn new_permissions_need_another_approval() {
         false,
     )
     .unwrap();
-    let approvals = Approvals::from([("com.example.p".to_string(), Vec::new())]);
-    assert!(approved(&manifest, &approvals));
+    let dir = Path::new("plugins/p");
+    let grant = Grant {
+        dir: dir.into(),
+        permissions: Vec::new(),
+    };
+    let approvals = Approvals::from([("com.example.p".to_string(), grant)]);
+    assert!(approved(&manifest, dir, &approvals));
+    assert!(!approved(&manifest, Path::new("plugins/other"), &approvals));
     manifest.permissions.push("network".into());
-    assert!(!approved(&manifest, &approvals));
-    assert!(!approved(&manifest, &Approvals::new()));
+    assert!(!approved(&manifest, dir, &approvals));
+    assert!(!approved(&manifest, dir, &Approvals::new()));
+}
+
+/// 宣言が壊れたまま起動し直しても、削除するとそのフォルダーへの許可を消す（許可にフォルダーを記録してある）。
+#[gpui::test]
+fn removing_an_unreadable_plugin_after_a_restart_revokes_its_grant(cx: &mut TestAppContext) {
+    let dir = plugin_dir("restart", "com.example.restart", COUNTER);
+    fs::write(dir.join("plugin.toml"), "broken").unwrap();
+    let grant = Grant {
+        dir: dir.clone(),
+        permissions: Vec::new(),
+    };
+    cx.update(|cx| {
+        // 起動し直した直後: 許可はファイルから読んだものだけで、このフォルダーの宣言は読めない。
+        cx.set_global(Plugins {
+            approvals: Approvals::from([("com.example.restart".to_string(), grant)]),
+            ..Plugins::default()
+        });
+        load_now(&dir, Source::Installed, cx);
+        let key = list(cx)[0].key.clone();
+        remove(
+            Target {
+                key: &key,
+                dir: &dir,
+            },
+            cx,
+        );
+        assert!(cx.global::<Plugins>().approvals.is_empty());
+    });
+    cx.run_until_parked();
+    assert!(!dir.exists());
 }
