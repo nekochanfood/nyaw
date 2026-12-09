@@ -98,6 +98,17 @@ impl Overlay {
         self.veil_opacity.unwrap_or(VEIL)
     }
 
+    /// 見ているとみなす角度（度。[`GAZE_ANGLE_DEG_MIN`] 〜 [`GAZE_ANGLE_DEG_MAX`]）。非数は既定値 [`GAZE_ANGLE_DEG`] に戻す。
+    pub fn set_gaze_angle(&mut self, deg: f32) {
+        self.gaze_deg =
+            Some(deg.clamp(GAZE_ANGLE_DEG_MIN, GAZE_ANGLE_DEG_MAX)).filter(|d| !d.is_nan());
+    }
+
+    /// 現在の見ているとみなす角度（度。未設定なら既定値 [`GAZE_ANGLE_DEG`]）。
+    pub fn gaze_angle(&self) -> f32 {
+        self.gaze_deg.unwrap_or(GAZE_ANGLE_DEG)
+    }
+
     /// 手ブレ抑制緩和角度（度。[`POINTER_RELEASE_DEG_MIN`] 〜 [`POINTER_RELEASE_DEG_MAX`]）。
     pub fn set_pointer_release(&mut self, deg: f32) {
         self.release_deg = Some(deg.clamp(POINTER_RELEASE_DEG_MIN, POINTER_RELEASE_DEG_MAX));

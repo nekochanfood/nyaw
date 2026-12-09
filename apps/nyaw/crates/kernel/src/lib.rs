@@ -188,6 +188,9 @@ pub enum Setting {
     /// ダッシュボード表示中の背景の暗さ（`overlay.veil_opacity`）。0 で暗くせず、1 で真っ黒になる。範囲に収め、刻みに丸める。
     /// 表示中に変更した場合も即座に反映される。
     DashboardDim(f32),
+    /// 腕時計を見ているとみなす角度（度。`overlay.gaze_angle_deg`）。頭の正面から時計までの角度がこれより小さいと、
+    /// 見ている（[`PanelStatus::gazed`]）。範囲に収め、刻みに丸める。
+    GazeAngle(f32),
     // `[kernel]`
     /// 利き手（`kernel.dominant_hand`）。カーネルは値を保持するのみで、パネルの配置は変更しない（解釈は左右で動作が変わる側が行う）。
     DominantHand(DominantHand),
@@ -218,6 +221,8 @@ pub struct Settings {
     pub block_input: bool,
     /// ダッシュボード表示中の背景の暗さ（黒の不透明度、0〜1）。
     pub dashboard_dim: f32,
+    /// 腕時計を見ているとみなす角度（度）。
+    pub gaze_angle_deg: f32,
     // `[kernel]`
     pub dominant_hand: DominantHand,
     pub pointer_mode: PointerMode,
@@ -240,6 +245,7 @@ impl Default for Settings {
             cursor_scale: 1.0,
             block_input: true,
             dashboard_dim: overlay::VEIL,
+            gaze_angle_deg: overlay::GAZE_ANGLE_DEG,
             dominant_hand: Default::default(),
             pointer_mode: Default::default(),
             lod_quality: Default::default(),
@@ -455,6 +461,18 @@ impl Kernel {
 }
 
 /// ランタイムの指定を比べられる形にする（`--NoVr` / `no-vr` / `no_vr` → `novr`）。
+/// 見ているとみなす角度（度）を範囲に収め、刻みに丸める（非数は既定値）。
+fn gaze_angle(deg: f32) -> f32 {
+    use overlay::{GAZE_ANGLE_DEG, GAZE_ANGLE_DEG_MAX, GAZE_ANGLE_DEG_MIN, GAZE_ANGLE_DEG_STEP};
+    config::snap(
+        deg,
+        GAZE_ANGLE_DEG_MIN,
+        GAZE_ANGLE_DEG_MAX,
+        GAZE_ANGLE_DEG_STEP,
+        GAZE_ANGLE_DEG,
+    )
+}
+
 fn runtime_name(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -489,6 +507,9 @@ impl<B: VrBackend> Kernel<B> {
         overlay.set_block_input(config.overlay.block_input.unwrap_or(true));
         if let Some(d) = config.overlay.veil_opacity {
             overlay.set_veil_opacity(config::snap(d, 0.0, 1.0, SCALE_STEP, overlay::VEIL));
+        }
+        if let Some(deg) = config.overlay.gaze_angle_deg {
+            overlay.set_gaze_angle(gaze_angle(deg));
         }
         if let Some(s) = config.overlay.ui_scale {
             let s = config::clamp_scale(s, UI_SCALE_MIN, UI_SCALE_MAX);
@@ -570,6 +591,7 @@ impl<B: VrBackend> Kernel<B> {
             cursor_scale: self.overlay.cursor_scale(),
             block_input: self.overlay.block_input(),
             dashboard_dim: self.overlay.veil_opacity(),
+            gaze_angle_deg: self.overlay.gaze_angle(),
             dominant_hand: self.config.kernel.dominant_hand,
             pointer_mode: self.pointer_mode,
             lod_quality: self.config.kernel.lod_quality,
@@ -672,6 +694,12 @@ impl<B: VrBackend> Kernel<B> {
                 self.overlay.set_veil_opacity(d);
                 self.config.overlay.veil_opacity = Some(d);
                 ("overlay", "veil_opacity", config::value(d))
+            }
+            Setting::GazeAngle(deg) => {
+                let deg = gaze_angle(deg);
+                self.overlay.set_gaze_angle(deg);
+                self.config.overlay.gaze_angle_deg = Some(deg);
+                ("overlay", "gaze_angle_deg", config::value(deg))
             }
             Setting::DominantHand(h) => {
                 self.config.kernel.dominant_hand = h;
@@ -1422,6 +1450,23 @@ mod tests {
 
     /// ダッシュボードの背景の暗さの既定値は `overlay::VEIL`。設定した値は 0〜1 の範囲と刻みに収めたうえで、暗転の幕の
     /// 濃さになる。設定ファイルから読んだ値も同様に収める。
+    /// 見ているとみなす角度は、範囲に収めて 5° に丸め、判定と設定ファイルに反映する。設定ファイルの値で起動する。
+    #[test]
+    fn gaze_angle_drives_the_watch_gaze_and_stays_in_range() {
+        let (mut k, _) = lod_kernel();
+        assert_eq!(k.settings().gaze_angle_deg, overlay::GAZE_ANGLE_DEG);
+        for (given, kept) in [(32.0, 30.0), (3.0, 15.0), (200.0, 90.0), (f32::NAN, 45.0)] {
+            k.set(Setting::GazeAngle(given));
+            assert_eq!(k.settings().gaze_angle_deg, kept, "{given}");
+            assert_eq!(k.overlay.gaze_angle(), kept);
+            assert_eq!(k.config.overlay.gaze_angle_deg, Some(kept));
+        }
+        let mut config = Config::default();
+        config.overlay.gaze_angle_deg = Some(62.0);
+        let k = Kernel::with_backend(vr::mock::MockBackend::default(), config);
+        assert_eq!(k.settings().gaze_angle_deg, 60.0);
+    }
+
     #[test]
     fn dashboard_dim_drives_the_veil_and_stays_in_range() {
         let (mut k, _) = lod_kernel();

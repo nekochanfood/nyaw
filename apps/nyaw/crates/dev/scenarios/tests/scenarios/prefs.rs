@@ -684,6 +684,32 @@ fn dashboard_dimming_applies_while_dragging(cx: &mut TestAppContext) {
     );
 }
 
+/// Below the watch faces, the wake angle sets how far off the front of the head the watch still lights up (45° by
+/// default, 15°–90° in steps of 5°). It does not move the screen, so it applies while the handle is held.
+#[gpui::test]
+fn the_wake_angle_sits_below_the_watch_faces(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    kit.click("settings-appearance").click("settings-watch");
+    let (set, angle) = (kit.bounds("watch-set"), kit.bounds("setting-gaze-angle"));
+    assert!(set.bottom() <= angle.top(), "under the faces");
+    assert_eq!(
+        kit.kernel.settings().gaze_angle_deg,
+        kernel::overlay::GAZE_ANGLE_DEG
+    );
+    let slider = (
+        "setting-gaze-angle-slider",
+        "setting-gaze-angle-slider-handle",
+    );
+    grab_to(&mut kit, slider.0, slider.1, 0.0);
+    assert_eq!(kit.kernel.settings().gaze_angle_deg, 15.0, "while dragging");
+    kit.release(Action::Select).step();
+    grab_to(&mut kit, slider.0, slider.1, 0.5);
+    kit.release(Action::Select).step();
+    // 15° + 0.5 × 75° = 52.5°, which snaps to a step of 5°.
+    let deg = kit.kernel.settings().gaze_angle_deg;
+    assert!(deg == 50.0 || deg == 55.0, "{deg}");
+}
+
 /// 動きを止めている間は、カテゴリの切り替えやスイッチの操作のような画面の変化が、描き直しを要求しない。
 /// 止めていなければ要求する（比較のため）。新しい動きが設定を迂回すると、このテストが失敗する。
 #[gpui::test]

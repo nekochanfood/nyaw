@@ -4,10 +4,9 @@ use super::*;
 
 /// [`Overlay::in_view`] 用の視野半角（rad）。実機より広め（70°）に設定。
 const VIEW_HALF_ANGLE: f32 = 1.221_730_5;
-/// [`Overlay::gazed`] 判定の閾値。正面→パネル中心の角度（45°、眼球運動の余裕込み）・
+/// [`Overlay::gazed`] 判定の閾値。正面→パネル中心の角度は設定（[`Overlay::set_gaze_angle`]）。ほかは
 /// 面↔頭方向の角度（65°、手首が回りきらない場合を許容）・頭からの距離（m）。腕時計注視姿勢の検出向け。
 // ponytail: 頭の向き基準。視線トラッキング対応 HMD なら視線方向で絞れる。
-const GAZE_ANGLE: f32 = 0.79;
 const GAZE_FACING: f32 = 1.13;
 const GAZE_REACH: f32 = 1.0;
 
@@ -60,7 +59,7 @@ impl Overlay {
             && !p.hidden
             && d > 1e-3
             && d < GAZE_REACH
-            && self.hmd.forward().angle_between(to) < GAZE_ANGLE
+            && self.hmd.forward().angle_between(to) < self.gaze_angle().to_radians()
             && (p.pose.orientation * Vec3::Z).angle_between(-to) < GAZE_FACING
     }
 

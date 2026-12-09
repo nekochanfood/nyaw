@@ -286,6 +286,12 @@ pub const POINTER_SMOOTHING_MAX: f32 = 0.998;
 pub const POINTER_RELEASE_DEG: f32 = 11.25;
 pub const POINTER_RELEASE_DEG_MIN: f32 = 0.5;
 pub const POINTER_RELEASE_DEG_MAX: f32 = 45.0;
+/// 腕時計を見ているとみなす角度（度。[`Overlay::gazed`]）の既定値・範囲・刻み。頭の正面からパネルの中心までの角度が
+/// これより小さいと見ている。既定は眼球運動の余裕を込めて 45°。
+pub const GAZE_ANGLE_DEG: f32 = 45.0;
+pub const GAZE_ANGLE_DEG_MIN: f32 = 15.0;
+pub const GAZE_ANGLE_DEG_MAX: f32 = 90.0;
+pub const GAZE_ANGLE_DEG_STEP: f32 = 5.0;
 /// プレス後、プレス点がレーザーからこの角度（rad、2°）ずれるまでプレス位置に固定する。
 /// トリガー操作時の手ブレでクリックの逸脱やスワイプ誤認を防止する。
 // ponytail: 固定値。感度が合わなければここを調整する。
@@ -510,6 +516,8 @@ pub struct Overlay {
     pass_input: bool,
     /// 暗転の濃さ（[`Overlay::set_veil_opacity`]）。`None` で既定値 [`VEIL`]。
     veil_opacity: Option<f32>,
+    /// 見ているとみなす角度（度。[`Overlay::set_gaze_angle`]）。`None` で既定値 [`GAZE_ANGLE_DEG`]。
+    gaze_deg: Option<f32>,
     /// UI スケール（[`Overlay::set_scale`]）。`None` で等倍。
     scale: Option<f32>,
     /// 動きを止める（[`Overlay::set_reduced_motion`]）。新しく開くパネルにも適用する。
