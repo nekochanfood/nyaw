@@ -47,6 +47,23 @@ pub fn write_file(path: &Path, contents: &str) -> io::Result<()> {
     fs::write(path, contents)
 }
 
+/// `path` を `contents` に置き換える。一時ファイルに書いてから名前を変えるので、途中で失敗しても、読む側には元の内容か
+/// 新しい内容のどちらかが見える。
+pub fn replace_file(path: &Path, contents: &str) -> io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(contents.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&tmp, path)
+}
+
 /// `path` のテキストファイルを読む。
 pub fn read_text(path: &Path) -> io::Result<String> {
     fs::read_to_string(path)
@@ -231,6 +248,19 @@ mod tests {
         assert_eq!(primary_language("C"), None);
         assert_eq!(primary_language("C.UTF-8"), None);
         assert_eq!(primary_language(""), None);
+    }
+
+    /// 置き換えは、元のファイルがあってもなくても、新しい内容だけを残す。
+    #[test]
+    fn replace_file_swaps_the_contents() {
+        let path = std::env::temp_dir().join(format!("os-replace-{}.toml", std::process::id()));
+        replace_file(&path, "a").unwrap();
+        replace_file(&path, "b").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "b");
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
+        assert!(!std::path::PathBuf::from(tmp).exists());
+        let _ = fs::remove_file(&path);
     }
 
     /// ロックを取っている間は、ほかのハンドル（ほかのプロセスと同じ扱い）からは取れない。放した後は取れる。

@@ -182,12 +182,10 @@ pub struct Plugins {
     installed_root: Option<PathBuf>,
     /// 読み直しの頼みの通し番号。
     requests: u64,
-    /// 許可の保存の通し番号（失敗の通知を、後の保存の成功で消すため）。
-    saves: u64,
     /// 管理の操作の失敗と、それが解けたと分かる出来事。設定の画面に出す。
     notices: Vec<(Notice, Clears)>,
-    /// 成功を受け取った保存の番号の最大（それより前の保存の失敗は、もう解けているので知らせない）。
-    saved_ok: u64,
+    /// ファイルに書けたと分かった変更の番号の最大（それまでの変更の保存の失敗は、もう解けているので知らせない）。
+    written: u64,
     /// 削除している途中のフォルダー（終わるまで、ほかの操作を受け付けない）。
     removing: HashSet<PathBuf>,
 }
@@ -636,7 +634,11 @@ pub fn enable(target: Target, permissions: &[String], cx: &mut App) {
             if manifest.permissions != permissions || !os::is_dir(&dir) {
                 return Err(changed());
             }
-            plugins.grant(&manifest.id, Some(Grant { dir, permissions }));
+            // 許可のファイルは UTF-8 なので、書けないパスは先に断る（書けない変更が残ると、後の保存がすべて失敗する）。
+            if dir.to_str().is_none() {
+                return Err(Notice::new("plugins.unsupported_path", dir.display()));
+            }
+            plugins.grant(&manifest.id, Grant { dir, permissions });
             Ok(())
         },
     );
@@ -644,12 +646,13 @@ pub fn enable(target: Target, permissions: &[String], cx: &mut App) {
 
 /// インストールしたプラグインを無効にし、すぐに止める。
 pub fn disable(target: Target, cx: &mut App) {
+    let dir = target.dir.to_path_buf();
     manage(
         target,
         "plugins.disable_unsaved",
         cx,
-        |plugins, manifest| {
-            plugins.grant(&manifest.id, None);
+        move |plugins, manifest| {
+            plugins.revoke(&manifest.id, dir);
             Ok(())
         },
     );
@@ -687,7 +690,7 @@ fn manage(
         let key = plugin.key();
         plugins.request_reload(&key);
         plugins.prune(&key);
-        Ok::<_, Notice>((key, plugins.save()))
+        Ok::<_, Notice>((key, plugins.save(None)))
     });
     match result {
         Ok((key, save)) => {
@@ -725,7 +728,7 @@ pub fn remove(target: Target, cx: &mut App) {
         lock(&plugins.pending).push(Edit::Removed(dir.clone()));
         plugins.removing.insert(dir.clone());
         plugins.prune(&key);
-        Ok((key, plugins.save()))
+        Ok((key, plugins.save(Some(dir.clone()))))
     });
     match result {
         Ok((key, save)) => {
@@ -741,40 +744,28 @@ pub fn remove(target: Target, cx: &mut App) {
 enum Clears {
     /// 次の操作（確かめた対象が替わっていたなど、その場の失敗）。
     NextAction,
-    /// この番号より後の保存の成功（後の保存は許可の全体を書くので、失敗した変更も書かれる）。
-    SavedAfter(u64),
+    /// この番号までの変更を書けた保存の成功（保存は、まだ書けていない変更をすべて書くので、失敗した変更も書かれる）。
+    Written(u64),
     /// このフォルダーの削除の成功。
     Removed(PathBuf),
 }
 
 /// 許可を保存し、`remove` があればそのフォルダーを消す（ファイルの操作なので別のスレッドで）。結果は設定の画面に出す。
 fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut App) {
+    let (upto, write) = save;
     cx.spawn(async move |cx| {
-        let (n, save) = save;
-        let dir = remove.clone();
-        let (saved, removed) = cx
-            .background_executor()
-            .spawn(async move {
-                let saved = save().map_err(|e| Notice::new(unsaved, e));
-                // 許可を消せなかったら、フォルダーは消さない。
-                let removed = match (&saved, remove) {
-                    (Ok(()), Some(dir)) => Some(
-                        os::remove_tree(&dir).map_err(|e| Notice::new("plugins.remove_failed", e)),
-                    ),
-                    _ => None,
-                };
-                (saved, removed)
-            })
-            .await;
-        cx.update(|cx| finished(n, saved, dir, removed, cx));
+        let (written, removed) = cx.background_executor().spawn(async move { write() }).await;
+        let written = written.map_err(|e| Notice::new(unsaved, e));
+        let removed = removed.map(|r| r.map_err(|e| Notice::new("plugins.remove_failed", e)));
+        cx.update(|cx| finished(upto, written, remove, removed, cx));
     })
     .detach();
 }
 
-/// 保存 `n`（と削除）の結果を通知に当てる。
+/// 番号 `upto` までの変更の保存（と削除）の結果を通知に当てる。成功なら、書けた変更の番号の上限が届く。
 fn finished(
-    n: u64,
-    saved: Result<(), Notice>,
+    upto: u64,
+    written: Result<u64, Notice>,
     dir: Option<PathBuf>,
     removed: Option<Result<(), Notice>>,
     cx: &mut App,
@@ -783,18 +774,18 @@ fn finished(
         cx.global_mut::<Plugins>().removing.remove(dir);
     }
     let plugins = cx.global_mut::<Plugins>();
-    match (saved, &dir) {
+    match (written, &dir) {
         // 削除をやめた失敗は、後の保存で許可の取り消しが書かれても、フォルダーを消すまで残す。
         (Err(e), Some(dir)) => add_notice(e, Clears::Removed(dir.clone()), cx),
-        (Ok(()), _) => {
-            plugins.saved_ok = plugins.saved_ok.max(n);
+        (Ok(w), _) => {
+            plugins.written = plugins.written.max(w);
             plugins
                 .notices
-                .retain(|(_, c)| !matches!(c, Clears::SavedAfter(m) if *m < n));
+                .retain(|(_, c)| !matches!(c, Clears::Written(m) if *m <= w));
         }
-        // 後の保存の成功が先に届いていたら、この失敗はもう解けている（結果は頼んだ順に届くとは限らない）。
-        (Err(_), None) if plugins.saved_ok > n => {}
-        (Err(e), None) => add_notice(e, Clears::SavedAfter(n), cx),
+        // ほかの保存がこの変更をもう書いていたら、この失敗は解けている（結果は頼んだ順に届くとは限らない）。
+        (Err(_), None) if plugins.written >= upto => {}
+        (Err(e), None) => add_notice(e, Clears::Written(upto), cx),
     }
     match (dir, removed) {
         (Some(dir), Some(Ok(()))) => cx
@@ -826,14 +817,19 @@ pub fn notices(cx: &App) -> Vec<Notice> {
         .unwrap_or_default()
 }
 
-/// 許可を書く処理と、その保存の番号。
-type Save = (u64, Box<dyn FnOnce() -> std::io::Result<()> + Send>);
+/// 許可を書く処理: 書けた変更の番号の上限と、フォルダーを消した結果（消すように頼んだときだけ）を返す。
+type Write = Box<dyn FnOnce() -> (std::io::Result<u64>, Option<std::io::Result<()>>) + Send>;
+
+/// 頼んだ時点の変更の番号と、許可を書く処理。
+type Save = (u64, Write);
 
 /// 許可の変更。
 #[derive(Debug, Clone, PartialEq)]
 enum Edit {
-    /// ID の許可を、この許可にする（`None` なら消す）。
-    Grant(String, Option<Grant>),
+    /// ID にこの許可を与える。
+    Grant(String, Grant),
+    /// ID のこのフォルダーへの許可を消す（同じ ID でも、別のフォルダーへの許可は残す）。
+    Revoke(String, PathBuf),
     /// このフォルダーへの許可を、すべて消す（削除）。
     Removed(PathBuf),
 }
@@ -853,15 +849,19 @@ impl Pending {
         self.changes.push((self.n, change));
     }
 
-    /// 許可 `enabled` に、変えた順に当てる。
+    /// 許可 `enabled` に、変えた順に当てる。無くなったフォルダーへの許可は書かない（ほかの nyaw が、このフォルダーを
+    /// 確かめた後で消した場合）。
     fn apply(&self, enabled: &mut Approvals) {
         for (_, change) in &self.changes {
             match change {
-                Edit::Grant(id, Some(grant)) => {
+                Edit::Grant(id, grant) if os::is_dir(&grant.dir) => {
                     enabled.insert(id.clone(), grant.clone());
                 }
-                Edit::Grant(id, None) => {
-                    enabled.remove(id);
+                Edit::Grant(..) => {}
+                Edit::Revoke(id, dir) => {
+                    if enabled.get(id).is_some_and(|grant| grant.dir == *dir) {
+                        enabled.remove(id);
+                    }
                 }
                 Edit::Removed(dir) => enabled.retain(|_, grant| grant.dir != *dir),
             }
@@ -883,47 +883,60 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 static WRITING: Mutex<()> = Mutex::new(());
 
 impl Plugins {
-    /// ID `id` の許可を変え、保存を待つ変更に加える。
-    fn grant(&mut self, id: &str, grant: Option<Grant>) {
-        match &grant {
-            Some(grant) => self.approvals.insert(id.to_string(), grant.clone()),
-            None => self.approvals.remove(id),
-        };
+    /// ID `id` に許可 `grant` を与え、保存を待つ変更に加える。
+    fn grant(&mut self, id: &str, grant: Grant) {
+        self.approvals.insert(id.to_string(), grant.clone());
         lock(&self.pending).push(Edit::Grant(id.to_string(), grant));
     }
 
+    /// ID `id` のフォルダー `dir` への許可を消し、保存を待つ変更に加える。
+    fn revoke(&mut self, id: &str, dir: PathBuf) {
+        if self.approvals.get(id).is_some_and(|grant| grant.dir == dir) {
+            self.approvals.remove(id);
+        }
+        lock(&self.pending).push(Edit::Revoke(id.to_string(), dir));
+    }
+
     /// 許可を保存する処理（グローバルを借りている間は書かないので、返して別のスレッドで呼ぶ）。どの保存も、その時点で
-    /// 書けていない変更をすべて書くので、頼んだ順に終わらなくても、最後に終わった保存の内容が新しい。
-    fn save(&mut self) -> Save {
-        self.saves += 1;
-        let store = self.store.clone();
+    /// 書けていない変更をすべて書くので、頼んだ順に終わらなくても、最後に終わった保存の内容が新しい。`remove` があれば、
+    /// 許可を書けた後に、同じロックの中でそのフォルダーを消す（ほかの nyaw が、その間にこのフォルダーへの許可を
+    /// 書かないように）。
+    fn save(&mut self, remove: Option<PathBuf>) -> Save {
         let pending = self.pending.clone();
-        let write = Box::new(move || {
+        let upto = lock(&pending).n;
+        let store = self.store.clone();
+        let write: Write = Box::new(move || {
             let _writing = lock(&WRITING);
             let snapshot = lock(&pending).clone();
             let path = match store {
                 Store::Memory => {
                     lock(&pending).forget(&snapshot);
-                    return Ok(());
+                    return (Ok(snapshot.n), remove.as_deref().map(os::remove_tree));
                 }
                 Store::Unknown => {
-                    return Err(std::io::Error::other("the config folder is unknown"));
+                    let e = std::io::Error::other("the config folder is unknown");
+                    return (Err(e), None);
                 }
                 Store::File(path) => path,
             };
             // ほかの nyaw が同じファイルを書いていても、その変更を戻さないよう、読み直してから、この nyaw の変更だけを
             // 当てる。読み直してから書くまでは、ほかの nyaw にも書かせない。
-            os::locked(&path.with_extension("lock"), || {
+            let mut removed = None;
+            let written = os::locked(&path.with_extension("lock"), || {
                 let mut enabled = read_approvals(&path).map_err(std::io::Error::other)?;
                 snapshot.apply(&mut enabled);
                 let text =
                     toml::to_string(&ApprovalFile { enabled }).map_err(std::io::Error::other)?;
-                os::write_file(&path, &text)
-            })?;
-            lock(&pending).forget(&snapshot);
-            Ok(())
+                os::replace_file(&path, &text)?;
+                removed = remove.as_deref().map(os::remove_tree);
+                Ok(snapshot.n)
+            });
+            if written.is_ok() {
+                lock(&pending).forget(&snapshot);
+            }
+            (written, removed)
         });
-        (self.saves, write)
+        (upto, write)
     }
 }
 
