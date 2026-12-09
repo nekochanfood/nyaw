@@ -174,6 +174,8 @@ pub struct Plugins {
     saves: u64,
     /// 管理の操作の失敗と、それが解けたと分かる出来事。設定の画面に出す。
     notices: Vec<(Notice, Clears)>,
+    /// 成功を受け取った保存の番号の最大（それより前の保存の失敗は、もう解けているので知らせない）。
+    saved_ok: u64,
     /// 書き終えた保存の番号（後から頼んだ保存が先に終わっていたら、先に頼んだ保存は書かない）。
     saved: std::sync::Arc<std::sync::Mutex<u64>>,
     /// 削除している途中のフォルダー（終わるまで、ほかの操作を受け付けない）。
@@ -762,11 +764,16 @@ fn finished(
     if let Some(dir) = &dir {
         cx.global_mut::<Plugins>().removing.remove(dir);
     }
+    let plugins = cx.global_mut::<Plugins>();
     match saved {
-        Ok(()) => cx
-            .global_mut::<Plugins>()
-            .notices
-            .retain(|(_, c)| !matches!(c, Clears::SavedAfter(m) if *m < n)),
+        Ok(()) => {
+            plugins.saved_ok = plugins.saved_ok.max(n);
+            plugins
+                .notices
+                .retain(|(_, c)| !matches!(c, Clears::SavedAfter(m) if *m < n));
+        }
+        // 後の保存の成功が先に届いていたら、この失敗はもう解けている（結果は頼んだ順に届くとは限らない）。
+        Err(_) if plugins.saved_ok > n => {}
         Err(e) => add_notice(e, Clears::SavedAfter(n), cx),
     }
     match (dir, removed) {

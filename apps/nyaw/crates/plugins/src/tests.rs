@@ -514,12 +514,16 @@ fn a_failure_stays_until_it_is_resolved(cx: &mut TestAppContext) {
             notices(cx).is_empty(),
             "後の保存が成功したら、失敗した変更も書かれている"
         );
+        // 結果が逆の順に届いても同じ（後の保存 8 の成功の後に、先の保存 7 の失敗が届く）。
+        finished(8, Ok(()), None, None, cx);
+        finished(7, unsaved(), None, None, cx);
+        assert!(notices(cx).is_empty(), "もう解けている失敗は知らせない");
         // 削除の失敗は、そのフォルダーの削除が成功するまで残す。
         let failed = Some(Err(Notice::new("plugins.remove_failed", "busy")));
-        finished(4, Ok(()), Some(dir.clone()), failed, cx);
-        finished(5, Ok(()), None, None, cx);
+        finished(9, Ok(()), Some(dir.clone()), failed, cx);
+        finished(10, Ok(()), None, None, cx);
         assert_eq!(notices(cx).len(), 1);
-        finished(6, Ok(()), Some(dir), Some(Ok(())), cx);
+        finished(11, Ok(()), Some(dir), Some(Ok(())), cx);
         assert!(notices(cx).is_empty());
     });
 }
