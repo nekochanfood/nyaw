@@ -1,0 +1,8 @@
+{
+  "title": "Virtual keyboard",
+  "icon": "Keyboard",
+  "pages": [
+    "index",
+    "os-keyboard"
+  ]
+}

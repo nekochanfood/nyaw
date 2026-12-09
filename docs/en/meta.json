@@ -1,4 +1,10 @@
 {
   "title": "Documentation",
-  "pages": ["index", "(users)", "(developers)"]
+  "pages": [
+    "index",
+    "(users)",
+    "(developers)",
+    "release-notes",
+    "brand-guidelines"
+  ]
 }

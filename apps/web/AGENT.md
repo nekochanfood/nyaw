@@ -55,11 +55,11 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 - 本文はルートの `docs/<言語>/` の MDX で、目次の並びは同じディレクトリの `meta.json` の `pages` で指定する。
 - カテゴリはディレクトリで作り、その `meta.json` の `title`、`icon`、`defaultOpen`（最初から開くか）、`pages` を指定する。名前を括弧で囲んだディレクトリ（`(users)` など）は、URL に含まれない。
-- カテゴリは、利用者向け（`(users)`）と開発者向け（`(developers)`）の二つである。アプリを使う人に必要な内容は利用者向けに、ソースコードを扱う人に必要な内容は開発者向けに置く。
+- カテゴリは、利用者向け（`(users)`）と開発者向け（`(developers)`）の二つである。アプリを使う人に必要な内容は利用者向けに、ソースコードを扱う人に必要な内容は開発者向けに置く。リリースノートとブランドガイドラインは、どちらのカテゴリにも入れずルートに置く。
+- 利用者向けの「さまざまな機能」（`features/`）は、画面の部品ごとにページを並べるカテゴリで、ダッシュボード、設定などはさらにカテゴリ（ディレクトリ）に分ける。機能を足すときは、対応する部品のページに書き、部品が無ければページを足す。
 - OS や VR ランタイムによって内容が異なる事項は、事項ごとに一つの節を設け、その中で区別して記載する。特定の環境を基準にして、ほかの環境を補足として書き足さない。
 - リポジトリのファイルは、`https://github.com/nekochanfood/nyaw/blob/main/…` の URL で参照する。テストはリンク先を確かめないため、参照するファイルを移動したら URL も直す。
-- 対応状況の表は `(users)/compatibility.mdx` を正本とする。
-- ライセンスのページの図は `license-diagram/` が生成する（手順は [`license-diagram/README.md`](license-diagram/README.md)）。
+- ライセンスの図（`LicenseDiagram`）は `license-diagram/` が生成する（手順は [`license-diagram/README.md`](license-diagram/README.md)）。
 - frontmatter の `title`、`description`、`icon` は必須で、ビルド時に検査する（定義は `src/docs/collection.ts`）。
 - `icon`（frontmatter とカテゴリの `meta.json`）は左の目次に並べるアイコンで、`src/docs/iconNames.ts` の名前から選ぶ。種類を増やすときは `src/docs/icons.tsx` にも足す。
 - ページを追加するときは、すべての言語に同じ名前のファイルを作り、それぞれの `meta.json` に追加する。

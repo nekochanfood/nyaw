@@ -3,19 +3,33 @@
  * アイコンを足す。コレクションの定義が読むので、React の部品はここに置かない
  */
 export const DOC_ICON_NAMES = [
+  "AppWindow",
   "ArrowsClockwise",
+  "Bell",
   "BookOpen",
   "Code",
+  "Cursor",
   "DownloadSimple",
+  "GameController",
+  "Gear",
   "GitPullRequest",
   "Hammer",
+  "Keyboard",
   "Lifebuoy",
   "ListChecks",
+  "Monitor",
+  "Newspaper",
   "Package",
+  "Palette",
   "Play",
+  "Question",
   "Scales",
+  "Shapes",
+  "Sparkle",
+  "SquaresFour",
   "Users",
   "VirtualReality",
+  "Watch",
 ] as const;
 
 export type DocIconName = (typeof DOC_ICON_NAMES)[number];

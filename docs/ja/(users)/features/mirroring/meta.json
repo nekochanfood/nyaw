@@ -1,0 +1,8 @@
+{
+  "title": "画面とウィンドウの配信",
+  "icon": "Monitor",
+  "pages": [
+    "index",
+    "drag-out"
+  ]
+}

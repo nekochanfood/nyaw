@@ -1,0 +1,10 @@
+{
+  "title": "Shared parts",
+  "icon": "Shapes",
+  "pages": [
+    "tooltips",
+    "quit-dialog",
+    "link-dialog",
+    "sounds"
+  ]
+}

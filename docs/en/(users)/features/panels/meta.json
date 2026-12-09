@@ -1,0 +1,13 @@
+{
+  "title": "Panels",
+  "icon": "AppWindow",
+  "pages": [
+    "index",
+    "navigation-bar",
+    "grab-and-move",
+    "docking",
+    "hold-in-hand",
+    "corner-resize",
+    "level-of-detail"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "title": "Settings",
+  "icon": "Gear",
+  "pages": [
+    "index",
+    "general",
+    "appearance",
+    "input",
+    "display",
+    "pointer",
+    "keyboard",
+    "accessibility",
+    "update",
+    "gnome-extension",
+    "about"
+  ]
+}

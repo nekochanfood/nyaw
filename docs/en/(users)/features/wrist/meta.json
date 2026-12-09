@@ -1,0 +1,8 @@
+{
+  "title": "Wrist clock",
+  "icon": "Watch",
+  "pages": [
+    "index",
+    "watch-faces"
+  ]
+}

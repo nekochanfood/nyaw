@@ -4,18 +4,60 @@ import { describe, expect, it } from "vitest";
 import { docsPagePaths, source } from "@/docs/source";
 import { locales } from "@/i18n/config";
 
-/** カテゴリの中のページ。目次の順に並べる */
+/** ルートの「はじめに」に続くページ。目次の順に並べる（カテゴリの中は URL に含めない） */
 const PAGES = [
   "/installation",
   "/usage",
-  "/vr-runtimes",
+  "/features",
+  "/features/dashboard",
+  "/features/dashboard/menu",
+  "/features/dashboard/launcher",
+  "/features/dashboard/now-playing",
+  "/features/dashboard/quick-settings",
+  "/features/mirroring",
+  "/features/mirroring/drag-out",
+  "/features/panels",
+  "/features/panels/navigation-bar",
+  "/features/panels/grab-and-move",
+  "/features/panels/docking",
+  "/features/panels/hold-in-hand",
+  "/features/panels/corner-resize",
+  "/features/panels/level-of-detail",
+  "/features/parts/tooltips",
+  "/features/parts/quit-dialog",
+  "/features/parts/link-dialog",
+  "/features/parts/sounds",
+  "/features/wrist",
+  "/features/wrist/watch-faces",
+  "/features/notifications",
+  "/features/keyboard",
+  "/features/keyboard/os-keyboard",
+  "/features/pointer",
+  "/features/controls",
+  "/features/controls/controllers",
+  "/features/controls/hand-tracking",
+  "/features/controls/controller-guide",
+  "/features/controls/emulator",
+  "/features/setup-wizard",
+  "/features/tutorial",
+  "/features/settings",
+  "/features/settings/general",
+  "/features/settings/appearance",
+  "/features/settings/input",
+  "/features/settings/display",
+  "/features/settings/pointer",
+  "/features/settings/keyboard",
+  "/features/settings/accessibility",
+  "/features/settings/update",
+  "/features/settings/gnome-extension",
+  "/features/settings/about",
   "/updates",
-  "/compatibility",
-  "/support",
-  "/licensing",
+  "/troubleshooting",
+  "/faq",
   "/building",
-  "/packaging",
   "/contributing",
+  "/release-notes",
+  "/brand-guidelines",
 ];
 
 /** 目次の項目を、カテゴリの中も含めて上から並べる */
@@ -54,8 +96,8 @@ describe("ドキュメントの source", () => {
         node.type === "folder" ? [[node.name, !!node.defaultOpen, node.children.length]] : [],
       );
     expect(categories).toEqual([
-      ["利用者向け", true, 7],
-      ["開発者向け", false, 3],
+      ["利用者向け", true, 6],
+      ["開発者向け", false, 2],
     ]);
     expect(source.getPage(["building"], "ja")?.url).toBe("/ja/docs/building");
   });
@@ -74,7 +116,8 @@ describe("ドキュメントの source", () => {
   it("本文と見出しの一覧を読み込める", async () => {
     const page = source.getPage(["installation"], "en");
     const { toc } = await page!.data.load();
-    expect(toc.map((item) => item.url)).toContain("#linux");
+    // ページはまだ空白なので、見出しの一覧も空である
+    expect(toc).toEqual([]);
   });
 
   it("サイトマップには、言語を除いたパスを渡す", () => {

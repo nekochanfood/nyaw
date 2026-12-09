@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { docsPagePaths } from "@/docs/source";
 import { seoFile } from "@/server/seoFiles";
 
 const get = (path: string) => seoFile(new Request(`https://nyaw.example${path}`));
@@ -25,8 +26,8 @@ describe("seoFile", () => {
       expect(xml).toContain(`<loc>https://nyaw.example${loc}</loc>`);
     }
     expect(xml).toContain('hreflang="ja" href="https://nyaw.example/ja/download"');
-    // 4 ページとドキュメントの 11 ページを、2 言語で載せる
-    expect(xml.match(/<url>/g)).toHaveLength(30);
+    // 4 ページとドキュメントのすべてのページを、2 言語で載せる
+    expect(xml.match(/<url>/g)).toHaveLength((4 + docsPagePaths().length) * 2);
   });
 
   it("ほかのパスには答えない", () => {

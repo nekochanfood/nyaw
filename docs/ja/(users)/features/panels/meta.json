@@ -1,0 +1,13 @@
+{
+  "title": "パネルの操作",
+  "icon": "AppWindow",
+  "pages": [
+    "index",
+    "navigation-bar",
+    "grab-and-move",
+    "docking",
+    "hold-in-hand",
+    "corner-resize",
+    "level-of-detail"
+  ]
+}

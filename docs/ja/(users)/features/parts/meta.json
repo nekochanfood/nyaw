@@ -1,0 +1,10 @@
+{
+  "title": "共通の部品",
+  "icon": "Shapes",
+  "pages": [
+    "tooltips",
+    "quit-dialog",
+    "link-dialog",
+    "sounds"
+  ]
+}

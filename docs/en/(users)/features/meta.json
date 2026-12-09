@@ -1,0 +1,19 @@
+{
+  "title": "Features",
+  "icon": "Sparkle",
+  "pages": [
+    "index",
+    "dashboard",
+    "mirroring",
+    "panels",
+    "parts",
+    "wrist",
+    "notifications",
+    "keyboard",
+    "pointer",
+    "controls",
+    "setup-wizard",
+    "tutorial",
+    "settings"
+  ]
+}

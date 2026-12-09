@@ -55,7 +55,7 @@ for (const [path, heading] of [
   ["/ja/docs", "はじめに"],
   ["/en/docs/building", "Build from source"],
   ["/ja/docs/installation", "インストール"],
-  ["/en/docs/updates", "Updates and autostart"],
+  ["/en/docs/updates", "How to update"],
 ] as const) {
   test(`${path} がエラーなく開く`, async ({ page }) => {
     const assertNoErrors = watchErrors(page);

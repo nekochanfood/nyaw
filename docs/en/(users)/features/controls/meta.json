@@ -1,0 +1,11 @@
+{
+  "title": "Controls",
+  "icon": "GameController",
+  "pages": [
+    "index",
+    "controllers",
+    "hand-tracking",
+    "controller-guide",
+    "emulator"
+  ]
+}

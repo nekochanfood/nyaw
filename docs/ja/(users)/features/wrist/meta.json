@@ -1,0 +1,8 @@
+{
+  "title": "手首の時計",
+  "icon": "Watch",
+  "pages": [
+    "index",
+    "watch-faces"
+  ]
+}
