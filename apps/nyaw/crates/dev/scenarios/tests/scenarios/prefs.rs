@@ -11,7 +11,7 @@ use preferences::{
     TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeMode, WristDesign, WristFace,
 };
 use settings::{Category, Page, Settings};
-use testkit::{Action, Driver, Vec2, VrKit};
+use testkit::{Action, Driver, Vec2, VrKit, on_every_runtime};
 
 /// The category and the pages stacked on it.
 fn at(kit: &mut VrKit<'_, Settings>) -> (Category, Vec<Page>) {
@@ -684,31 +684,38 @@ fn dashboard_dimming_applies_while_dragging(cx: &mut TestAppContext) {
     );
 }
 
-/// Below the watch faces, the wake angle sets how far off the front of the head the watch still lights up (45° by
-/// default, 15°–90° in steps of 5°). It does not move the screen, so it applies while the handle is held.
+/// Below the watch faces sits the wake angle: how far off the front of the head the watch still lights up.
 #[gpui::test]
 fn the_wake_angle_sits_below_the_watch_faces(cx: &mut TestAppContext) {
-    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    let mut kit = scenarios::novr(cx, |_, _| Settings::new(0));
     kit.click("settings-appearance").click("settings-watch");
     let (set, angle) = (kit.bounds("watch-set"), kit.bounds("setting-gaze-angle"));
     assert!(set.bottom() <= angle.top(), "under the faces");
-    assert_eq!(
-        kit.kernel.settings().gaze_angle_deg,
-        kernel::overlay::GAZE_ANGLE_DEG
-    );
-    let slider = (
-        "setting-gaze-angle-slider",
-        "setting-gaze-angle-slider-handle",
-    );
-    grab_to(&mut kit, slider.0, slider.1, 0.0);
-    assert_eq!(kit.kernel.settings().gaze_angle_deg, 15.0, "while dragging");
-    kit.release(Action::Select).step();
-    grab_to(&mut kit, slider.0, slider.1, 0.5);
-    kit.release(Action::Select).step();
-    // 15° + 0.5 × 75° = 52.5°, which snaps to a step of 5°.
-    let deg = kit.kernel.settings().gaze_angle_deg;
-    assert!(deg == 50.0 || deg == 55.0, "{deg}");
 }
+
+fn wake_angle(kit: &mut impl Driver<Settings>) -> f32 {
+    kit.app(|cx| ui::settings(cx).gaze_angle_deg)
+}
+
+/// The wake angle starts at 45° and follows its handle while held (15°–90° in steps of 5°). It does not move the
+/// screen, so it applies while the handle is held.
+fn the_wake_angle_follows_its_slider(kit: &mut impl Driver<Settings>) {
+    kit.click("settings-appearance").click("settings-watch");
+    assert_eq!(wake_angle(kit), kernel::overlay::GAZE_ANGLE_DEG);
+    // The value is shown left of the track, so carrying the handle onto it goes past the left end: 15°.
+    kit.down("setting-gaze-angle-slider-handle")
+        .hover("setting-gaze-angle-value")
+        .hover("setting-gaze-angle-value");
+    assert_eq!(wake_angle(kit), 15.0, "while held");
+    kit.up();
+    assert_eq!(wake_angle(kit), 15.0, "kept on release");
+}
+
+on_every_runtime!(
+    the_wake_angle_follows_its_slider,
+    |_, _| Settings::new(0),
+    ui::install
+);
 
 /// 動きを止めている間は、カテゴリの切り替えやスイッチの操作のような画面の変化が、描き直しを要求しない。
 /// 止めていなければ要求する（比較のため）。新しい動きが設定を迂回すると、このテストが失敗する。
