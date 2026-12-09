@@ -43,17 +43,29 @@ export function tween(
   return () => cancelAnimationFrame(frame);
 }
 
-/** `target` が変わると、前の値から ease-in-out（circ）で順に送る値。最初の描画では送らない */
-export function useSteppedValue(target: number) {
-  const [value, setValue] = useState(target);
-  const shown = useRef(target);
+/**
+ * `target` が変わると、前の値から ease-in-out（circ）で順に送る値。最初の描画では送らない。`delay`（ms）は、
+ * 動き出すまでの待ち時間で、ほかの値の動きが終わってから動かすのに使う。動きを減らす設定では待たない。
+ * `initial` は最初の値で、`target` と違えば、最初の描画のあとに `target` へ送る
+ */
+export function useSteppedValue(target: number, delay = 0, initial = target) {
+  const [value, setValue] = useState(initial);
+  const shown = useRef(initial);
   useEffect(() => {
     if (shown.current === target) return;
     const show = (next: number) => {
       shown.current = next;
       setValue(next);
     };
-    return tween(shown.current, target, show, { ease: easeInOutCirc, time: lineDuration });
-  }, [target]);
+    const run = () =>
+      tween(shown.current, target, show, { ease: easeInOutCirc, time: lineDuration });
+    if (!delay || reducedMotion()) return run();
+    let stop = () => {};
+    const timer = setTimeout(() => (stop = run()), delay);
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, [target, delay]);
   return value;
 }

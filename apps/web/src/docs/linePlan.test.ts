@@ -1,0 +1,45 @@
+import type { Node } from "fumadocs-core/page-tree";
+import { describe, expect, it } from "vitest";
+
+import { lineDelays } from "@/docs/linePlan";
+import { lineDuration } from "@/docs/tween";
+
+const page = (url: string) => ({ type: "page", $id: url, name: url, url }) as Node;
+const folder = (id: string, children: Node[]) =>
+  ({ type: "folder", $id: id, name: id, children }) as Node;
+
+// users: [/install, features: [/f1, /f2], /updates]、developers: [/build]
+const tree = [
+  folder("users", [
+    page("/install"),
+    folder("features", [page("/f1"), page("/f2")]),
+    page("/updates"),
+  ]),
+  folder("developers", [page("/build")]),
+];
+
+describe("lineDelays", () => {
+  it("入れ子の中から外へ移るときは、入れ子の線が戻ってから、親の線が戻る", () => {
+    const { delays, total } = lineDelays(tree, "/f2", "/install");
+    expect(delays.get("features")).toBe(0);
+    expect(delays.get("users")).toBe(lineDuration(-2));
+    expect(total).toBe(lineDuration(-2) + lineDuration(-1));
+  });
+
+  it("外から入れ子の中へ移るときは、親の線が伸びてから、入れ子の線が伸びる", () => {
+    const { delays } = lineDelays(tree, "/install", "/f2");
+    expect(delays.get("users")).toBe(0);
+    expect(delays.get("features")).toBe(lineDuration(1));
+  });
+
+  it("別のカテゴリへ移るときは、戻る線が先、伸びる線が後になる", () => {
+    const { delays } = lineDelays(tree, "/f1", "/build");
+    expect(delays.get("features")).toBe(0);
+    expect(delays.get("users")).toBe(lineDuration(-1));
+    expect(delays.get("developers")).toBe(lineDuration(-1) + lineDuration(-2));
+  });
+
+  it("同じページなら、動くカテゴリはない", () => {
+    expect(lineDelays(tree, "/f1", "/f1").delays.size).toBe(0);
+  });
+});
