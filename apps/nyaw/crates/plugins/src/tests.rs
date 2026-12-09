@@ -479,8 +479,15 @@ fn removing_an_unreadable_plugin_after_a_restart_revokes_its_grant(cx: &mut Test
         permissions: Vec::new(),
     };
     let path = dir.parent().unwrap().join("restart-approvals.toml");
+    let kept = Grant {
+        dir: dir.with_file_name("kept"),
+        permissions: Vec::new(),
+    };
     let file = ApprovalFile {
-        enabled: Approvals::from([("com.example.restart".to_string(), grant())]),
+        enabled: Approvals::from([
+            ("com.example.restart".to_string(), grant()),
+            ("com.example.kept".to_string(), kept),
+        ]),
     };
     fs::write(&path, toml::to_string(&file).unwrap()).unwrap();
     for memory in [
@@ -507,9 +514,11 @@ fn removing_an_unreadable_plugin_after_a_restart_revokes_its_grant(cx: &mut Test
         });
         cx.run_until_parked();
         assert!(!dir.exists());
-        assert!(
-            read_approvals(&path).unwrap().is_empty(),
-            "ファイルからも消す"
+        let ids: Vec<_> = read_approvals(&path).unwrap().into_keys().collect();
+        assert_eq!(
+            ids,
+            ["com.example.kept"],
+            "ファイルからも消し、ほかのフォルダーへの許可は残す"
         );
         // 次の回のために戻す。
         let dir = plugin_dir("restart", "com.example.restart", COUNTER);
@@ -528,29 +537,29 @@ fn a_failure_stays_until_it_is_resolved(cx: &mut TestAppContext) {
         cx.set_global(Plugins::default());
         // 削除（保存 1）の途中で、無効にした保存 2 が失敗し、その後で削除が終わる。
         finished(2, unsaved(), None, None, cx);
-        finished(1, Ok(()), Some(dir.clone()), Some(Ok(())), cx);
+        finished(1, Ok(1), Some(dir.clone()), Some(Ok(())), cx);
         assert_eq!(notices(cx).len(), 1, "先の保存の成功では消さない");
-        finished(3, Ok(()), None, None, cx);
+        finished(3, Ok(3), None, None, cx);
         assert!(
             notices(cx).is_empty(),
             "後の保存が成功したら、失敗した変更も書かれている"
         );
         // 結果が逆の順に届いても同じ（後の保存 8 の成功の後に、先の保存 7 の失敗が届く）。
-        finished(8, Ok(()), None, None, cx);
+        finished(8, Ok(8), None, None, cx);
         finished(7, unsaved(), None, None, cx);
         assert!(notices(cx).is_empty(), "もう解けている失敗は知らせない");
         // 削除をやめた失敗（許可を保存できなかった）は、後の保存が成功しても、フォルダーを消すまで残す。
         finished(12, unsaved(), Some(dir.clone()), None, cx);
-        finished(13, Ok(()), None, None, cx);
+        finished(13, Ok(13), None, None, cx);
         assert_eq!(notices(cx).len(), 1);
-        finished(14, Ok(()), Some(dir.clone()), Some(Ok(())), cx);
+        finished(14, Ok(14), Some(dir.clone()), Some(Ok(())), cx);
         assert!(notices(cx).is_empty());
         // 削除の失敗は、そのフォルダーの削除が成功するまで残す。
         let failed = Some(Err(Notice::new("plugins.remove_failed", "busy")));
-        finished(9, Ok(()), Some(dir.clone()), failed, cx);
-        finished(10, Ok(()), None, None, cx);
+        finished(9, Ok(9), Some(dir.clone()), failed, cx);
+        finished(10, Ok(10), None, None, cx);
         assert_eq!(notices(cx).len(), 1);
-        finished(11, Ok(()), Some(dir), Some(Ok(())), cx);
+        finished(11, Ok(11), Some(dir), Some(Ok(())), cx);
         assert!(notices(cx).is_empty());
     });
 }
@@ -609,6 +618,9 @@ fn approvals_are_saved_and_read_back(cx: &mut TestAppContext) {
     assert_eq!(fs::read_to_string(&path).unwrap(), "broken");
     cx.update(|cx| assert_eq!(notices(cx)[0].key, "plugins.enable_unsaved"));
     let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(path.with_extension("lock"));
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&second);
 }
 
 /// 設定のフォルダーが分からなければ、保存の失敗として知らせる（起動し直すと戻るため）。
@@ -629,6 +641,7 @@ fn an_unknown_config_folder_is_a_save_failure(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     cx.update(|cx| assert_eq!(notices(cx)[0].key, "plugins.enable_unsaved"));
+    let _ = fs::remove_dir_all(&dir);
 }
 
 /// 削除が終わった後、見張りが行を外す前に有効にしても、消したフォルダーへの許可は作らない。
@@ -652,4 +665,32 @@ fn a_removed_folder_cannot_be_enabled(cx: &mut TestAppContext) {
         assert!(cx.global::<Plugins>().approvals.is_empty());
         assert_eq!(notices(cx)[0].key, "plugins.changed");
     });
+}
+
+/// 変更は、名指ししたフォルダーへの許可だけを変える。無くなったフォルダーへの許可は書かない。
+#[test]
+fn edits_touch_only_the_folders_they_name() {
+    let here = std::env::temp_dir();
+    let grant = |dir: &Path| Grant {
+        dir: dir.into(),
+        permissions: Vec::new(),
+    };
+    let mut enabled = Approvals::from([("com.example.a".to_string(), grant(Path::new("other")))]);
+    let mut pending = Pending::default();
+    // 見せたのとは別のフォルダーへの許可は、無効にしても残る。
+    pending.push(Edit::Revoke("com.example.a".into(), here.clone()));
+    // 消えたフォルダーへの許可は書かない。
+    pending.push(Edit::Grant(
+        "com.example.b".into(),
+        grant(&here.join("nyaw-gone")),
+    ));
+    pending.push(Edit::Grant("com.example.c".into(), grant(&here)));
+    pending.apply(&mut enabled);
+    let ids: Vec<_> = enabled.keys().map(String::as_str).collect();
+    assert_eq!(ids, ["com.example.a", "com.example.c"]);
+    pending.push(Edit::Removed(here.clone()));
+    let written = pending.clone();
+    pending.push(Edit::Revoke("com.example.a".into(), "other".into()));
+    pending.forget(&written);
+    assert_eq!(pending.changes.len(), 1, "書いている間に増えた変更は残す");
 }
