@@ -57,7 +57,7 @@ pub fn read_tree(dir: &Path, limit: u64) -> io::Result<Vec<(String, Vec<u8>)>> {
         // 調べた後にファイルが伸びても上限を超えて読まないよう、残りの量までしか読まない。
         let mut contents = Vec::new();
         fs::File::open(path)?
-            .take(limit - total + 1)
+            .take((limit - total).saturating_add(1))
             .read_to_end(&mut contents)?;
         total += contents.len() as u64;
         if total > limit {

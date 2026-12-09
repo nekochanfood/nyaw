@@ -231,5 +231,19 @@ fn timer_tasks_end_with_the_timer(cx: &mut TestAppContext) {
             2,
             "読み直すと古いタイマーは捨てて、新しいタイマーを待つ"
         );
+        let manifest =
+            "id = \"com.example.renamed\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\n";
+        fs::write(dir.join("plugin.toml"), manifest).unwrap();
+        load_now(&dir, cx);
+        let keys: Vec<_> = cx
+            .global::<Plugins>()
+            .tasks
+            .values()
+            .map(|(k, _)| k.clone())
+            .collect();
+        assert_eq!(
+            keys, ["com.example.renamed"; 2],
+            "ID を変えても、前の ID のタイマーは捨てる"
+        );
     });
 }
