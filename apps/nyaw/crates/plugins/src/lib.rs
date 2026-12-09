@@ -925,6 +925,11 @@ impl Plugins {
             let written = os::locked(&path.with_extension("lock"), || {
                 let mut enabled = read_approvals(&path).map_err(std::io::Error::other)?;
                 snapshot.apply(&mut enabled);
+                // 消すフォルダーへの許可は、ここで必ず消す（取り消しの変更をほかの保存が先に書いた後で、ほかの nyaw が
+                // このフォルダーへの許可を書いていることがある）。
+                if let Some(dir) = &remove {
+                    enabled.retain(|_, grant| grant.dir != *dir);
+                }
                 let text =
                     toml::to_string(&ApprovalFile { enabled }).map_err(std::io::Error::other)?;
                 os::replace_file(&path, &text)?;

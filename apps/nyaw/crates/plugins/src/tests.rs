@@ -694,3 +694,52 @@ fn edits_touch_only_the_folders_they_name() {
     pending.forget(&written);
     assert_eq!(pending.changes.len(), 1, "書いている間に増えた変更は残す");
 }
+
+/// 削除の取り消しをほかの保存が先に書き、その後でほかの nyaw がそのフォルダーへの許可を書いても、削除はその許可を消して
+/// からフォルダーを消す。削除の後で、ほかの nyaw が古い一覧から有効にしても、消したフォルダーへの許可は書かれない。
+#[test]
+fn a_removal_revokes_its_folder_in_either_save_order() {
+    let dir = plugin_dir("race", "com.example.race", COUNTER);
+    let path = dir.parent().unwrap().join("race-approvals.toml");
+    let _ = fs::remove_file(&path);
+    let store = Store::File(path.clone());
+    let grant = Grant {
+        dir: dir.clone(),
+        permissions: Vec::new(),
+    };
+    let mut x = Plugins {
+        store: store.clone(),
+        ..Plugins::default()
+    };
+    lock(&x.pending).push(Edit::Removed(dir.clone()));
+    let (_, removal) = x.save(Some(dir.clone()));
+    let (_, other) = x.save(None);
+    assert!(other().0.is_ok(), "取り消しを先に書いて、列から外す");
+    // フォルダーが残っている間に、ほかの nyaw が有効にした。
+    let mut y = Plugins {
+        store: store.clone(),
+        ..Plugins::default()
+    };
+    y.grant("com.example.race", grant.clone());
+    assert!(y.save(None).1().0.is_ok());
+    assert_eq!(read_approvals(&path).unwrap().len(), 1);
+
+    let (written, removed) = removal();
+    assert!(written.is_ok());
+    assert!(matches!(removed, Some(Ok(()))));
+    assert!(
+        read_approvals(&path).unwrap().is_empty(),
+        "削除が許可を消す"
+    );
+    assert!(!dir.exists());
+
+    // 削除の後で、ほかの nyaw が古い一覧から有効にした。
+    y.grant("com.example.race", grant);
+    assert!(y.save(None).1().0.is_ok());
+    assert!(
+        read_approvals(&path).unwrap().is_empty(),
+        "消したフォルダーへの許可は書かない"
+    );
+    let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(path.with_extension("lock"));
+}
