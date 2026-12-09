@@ -125,6 +125,8 @@ fn a_panel_on_the_dashboard_can_be_neither_pinned_nor_blocked(cx: &mut TestAppCo
         panel: 3,
         owner: 1,
         dockable: true,
+        docked: true,
+        closing: false,
         place: None,
     });
     cx.run_until_parked();
@@ -146,6 +148,8 @@ fn the_menu_toggles_pin_and_block_and_opens_placement(cx: &mut TestAppContext) {
             panel: 3,
             owner: 1,
             dockable: false,
+            docked: false,
+            closing: false,
             place: None,
         }
     });
@@ -381,4 +385,29 @@ fn bar_popover_height_stops_growing_at_the_row_limit() {
         height(BAR_POPOVER_MAX_ROWS + 5)
     );
     assert!(height(BAR_POPOVER_MAX_ROWS - 1) < height(BAR_POPOVER_MAX_ROWS));
+}
+
+/// 開いている「…」メニューは、行数に合わせた大きさで開いているので、ダッシュボードにアタッチされる・外れると閉じる。
+#[gpui::test]
+fn the_menu_closes_when_the_owner_is_attached_or_detached(cx: &mut TestAppContext) {
+    let parent = |cx: &mut gpui::VisualTestContext, to| {
+        cx.update(|_, cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            ctl.dock = Some((5, 0.0));
+            ctl.panels.entry(1).or_default().status.parent = to;
+        })
+    };
+    for (open, then) in [(None, Some(5)), (Some(5), None)] {
+        let (_, cx) = cx.add_window_view(|_, cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            ctl.dock = Some((5, 0.0));
+            ctl.panels.entry(1).or_default().status.parent = open;
+            NavMenu::new(3, 1, true, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| take(3, cx)), [], "same state");
+        parent(cx, then);
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| take(3, cx)), [PanelCommand::Close]);
+    }
 }

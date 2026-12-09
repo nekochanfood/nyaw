@@ -212,6 +212,10 @@ pub struct NavMenu {
     panel: PanelId,
     owner: PanelId,
     dockable: bool,
+    /// 開いた時点でダッシュボードにアタッチされていたか（行数と解像度を決める。変わったら閉じる）。
+    docked: bool,
+    /// 閉じる要求を出した（出した後の通知で重ねて出さない）。
+    closing: bool,
     /// 開いた（開こうとしている）配置のメニュー（[`place_spec`] の `opened`）。
     place: Option<Rc<Cell<Option<PanelId>>>>,
 }
@@ -227,6 +231,8 @@ impl NavMenu {
             panel,
             owner,
             dockable,
+            docked: attached_to_dock(owner, cx),
+            closing: false,
             place: None,
         }
     }
@@ -273,6 +279,13 @@ impl NavMenu {
     /// このメニューを指していなければ、配置のメニューを閉じる（「配置…」から外へ外れたとき）。子のポップオーバーの
     /// 配置のメニューを指している間は、このメニューも指している扱い（`Overlay::pointed`）。
     fn follow_pointer(&mut self, cx: &mut Context<Self>) {
+        // 行数に合わせた大きさで開いているので、アタッチ状態が変わったら閉じる（開き直せば合う）。
+        if attached_to_dock(self.owner, cx) != self.docked {
+            if !std::mem::replace(&mut self.closing, true) {
+                command(self.panel, PanelCommand::Close, cx);
+            }
+            return;
+        }
         let pointed = cx
             .global::<PanelControl>()
             .panels
@@ -307,8 +320,8 @@ impl Render for NavMenu {
             .entry(owner)
             .or_default();
         let (pinned, blocked) = (state.pinned, state.blocked);
-        // ダッシュボードにアタッチされている間は、ピン留めも入力のブロックも使えない。
-        let docked = attached_to_dock(owner, cx);
+        // 開いた時点でダッシュボードにアタッチされていれば、ピン留めも入力のブロックも使えない（行は「配置…」だけ）。
+        let docked = self.docked;
         let toggle = |id, glyph, key, on: bool, flag: fn(&mut PanelState) -> &mut bool| {
             components::menu_item(&theme, id, glyph, i18n::t(cx, key))
                 .children(on.then(|| design::icon(&icons::CHECK).size(px(font_size::MD))))
