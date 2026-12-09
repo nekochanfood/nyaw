@@ -31,8 +31,9 @@ use vm::{Timer, Vm};
 const POLL: Duration = Duration::from_millis(500);
 /// 1 つのプラグインのファイルの大きさの合計の上限（バイト）。
 pub const SIZE_LIMIT: u64 = 8 << 20;
-/// 1 回の見張りで読むファイルの大きさの合計の上限（超えた分のフォルダーは次の見張りで読む）。
-const BATCH_LIMIT: u64 = 2 * SIZE_LIMIT;
+/// 1 回の見張りで読むフォルダーの数（残りは次の見張りで読む）。読んだ中身は描画のスレッドに渡るまで持つので、
+/// 持つ量を SIZE_LIMIT の 2 倍までに抑える。
+const READS_PER_SCAN: usize = 2;
 
 static DEV_DIRS: OnceLock<Vec<PathBuf>> = OnceLock::new();
 /// 読み込みの通し番号。古い VM の関数を新しい VM で呼ばないよう、ハンドラが持つ。
@@ -132,7 +133,7 @@ pub fn start(cx: &mut App) {
         return;
     }
     cx.spawn(async move |cx| {
-        let mut failing = HashSet::new();
+        let mut watch = Watch::default();
         loop {
             let known = cx.update(|cx| {
                 let p = cx.global::<Plugins>();
@@ -140,11 +141,11 @@ pub fn start(cx: &mut App) {
             });
             let roots = roots.clone();
             let changes;
-            (changes, failing) = cx
+            (changes, watch) = cx
                 .background_executor()
                 .spawn(async move {
-                    let changes = scan(&roots, known, &mut failing);
-                    (changes, failing)
+                    let changes = scan(&roots, known, &mut watch);
+                    (changes, watch)
                 })
                 .await;
             cx.update(|cx| {
@@ -196,27 +197,31 @@ enum Change {
     Removed(PathBuf),
 }
 
+/// 見張りが次の回に持ち越す状態。
+#[derive(Default)]
+struct Watch {
+    /// 読めなかった親のフォルダー（読めなくなったときと戻ったときだけ記録に残す）。
+    failing: HashSet<PathBuf>,
+    /// 前の回に最後に読んだフォルダー（次の回はその次から読み、後ろのフォルダーを待たせ続けない）。
+    last: Option<PathBuf>,
+}
+
 /// 変わったフォルダーを読む（ファイルを読むので、別のスレッドで呼ぶ）。`known` は読み込み済みのフォルダーと印。
 /// 消えたフォルダーを先に並べる（フォルダーの名前を変えたとき、同じ ID の新しいフォルダーを読み込めるように）。
-/// `failing` は読めなかった親のフォルダーで、読めなくなったときと戻ったときだけ記録に残す。
-fn scan(
-    roots: &[PathBuf],
-    known: Vec<(PathBuf, u64)>,
-    failing: &mut HashSet<PathBuf>,
-) -> Vec<Change> {
-    let mut reads = Vec::new();
+/// 1 回に読むのは [`READS_PER_SCAN`] 個までで、残りは次の回に読む。
+fn scan(roots: &[PathBuf], known: Vec<(PathBuf, u64)>, watch: &mut Watch) -> Vec<Change> {
+    let mut candidates = Vec::new();
     let mut seen = Vec::new();
-    let mut batch = 0;
     for root in roots {
         let dirs = match os::subdirs(root) {
             Ok(dirs) => {
-                if failing.remove(root) {
+                if watch.failing.remove(root) {
                     logger::info!("the plugin folder is readable again", path = root.display());
                 }
                 dirs
             }
             Err(e) => {
-                if failing.insert(root.clone()) {
+                if watch.failing.insert(root.clone()) {
                     logger::warn!(
                         "cannot read the plugin folder",
                         path = root.display(),
@@ -235,32 +240,33 @@ fn scan(
         };
         for dir in dirs {
             seen.push(dir.clone());
-            let (stamp, files) = match os::tree_stamp(&dir) {
+            let (stamp, failed) = match os::tree_stamp(&dir) {
                 Ok(stamp) => (stamp, None),
-                Err(e) => (UNREADABLE, Some(Err(e.to_string()))),
+                Err(e) => (UNREADABLE, Some(e.to_string())),
             };
-            if known.iter().any(|(d, s)| *d == dir && *s == stamp) {
-                continue;
+            if !known.iter().any(|(d, s)| *d == dir && *s == stamp) {
+                candidates.push((dir, stamp, failed));
             }
-            // 1 回に読む量の合計に上限を設け、残りは次の見張りで読む（読んだ中身は描画のスレッドに渡るまで持つため）。
-            // 1 つのフォルダーは SIZE_LIMIT までなので、その分の残りがなければ延ばす。読み取りに失敗した中身は持たない。
-            if batch > BATCH_LIMIT - SIZE_LIMIT {
-                continue;
-            }
-            let files =
-                files.unwrap_or_else(|| os::read_tree(&dir, SIZE_LIMIT).map_err(|e| e.to_string()));
-            if let Ok(files) = &files {
-                batch += files.iter().map(|(_, b)| b.len() as u64).sum::<u64>();
-            }
-            reads.push(Change::Read { dir, stamp, files });
         }
     }
+    // 前の回に最後に読んだフォルダーより後ろのものから読む。
+    candidates.sort_by(|a, b| a.0.cmp(&b.0));
+    let after_last = |d: &PathBuf| watch.last.as_ref().is_none_or(|last| d > last);
+    candidates.sort_by_key(|(d, _, _)| !after_last(d));
     let mut changes: Vec<Change> = known
         .into_iter()
         .filter(|(dir, _)| !seen.contains(dir))
         .map(|(dir, _)| Change::Removed(dir))
         .collect();
-    changes.extend(reads);
+    // 1 つのフォルダーは SIZE_LIMIT までしか読まないので、1 回に読む量（失敗した読み取りを含む）は数で抑えられる。
+    for (dir, stamp, failed) in candidates.into_iter().take(READS_PER_SCAN) {
+        let files = match failed {
+            Some(e) => Err(e),
+            None => os::read_tree(&dir, SIZE_LIMIT).map_err(|e| e.to_string()),
+        };
+        watch.last = Some(dir.clone());
+        changes.push(Change::Read { dir, stamp, files });
+    }
     changes
 }
 
