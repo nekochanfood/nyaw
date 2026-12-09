@@ -45,6 +45,15 @@
 | デジタル | `lcd`<br>`flip`<br>`terminal` | 数値による秒単位の表示。<br>・`lcd`: 消灯セグメントも薄く可視化された 7 セグメント液晶。<br>・`flip`: パタパタと切り替わるフリップ時計。<br>・`terminal`: 等幅フォントと点滅カーソル。 |
 | アナログ | `minimal`<br>`dress`<br>`railway` | 針による伝統的な運針表示。<br>・`minimal`: 極限まで装飾を排した針表示。<br>・`dress`: ローマ数字とセリフ書体。<br>・`railway`: 太いインデックスと特徴的な秒針。 |
 
+### 見ていない間の表示（AOD）
+
+腕時計を見ていない間は、常時表示（AOD）の暗い文字盤にする。見ているかはカーネルの判定（`PanelStatus::gazed`）を使い、掴んでいる間とレーザーで指している間も見ているものとして扱う。
+
+- **見た目**: 地は黒、文字や針はダークテーマの色で、時と分だけを出す（鉄道時計の時の目盛りのように、時刻を読むのに使うものは薄く残してよい）。秒・日付・アクセントカラーの飾りは出さない。
+- **描き直し**: AOD の間は分が変わったときだけパネルを描き直す（通常の表示は毎秒）。秒を出さないので、毎秒描き直す必要がない。
+- **移り変わり**: 見ると `Motion::Morph`（300ms）で通常の表示へ、目を離すと `Motion::Fade`（1 秒）で AOD へ戻る。色の移り変わり（`face::theme`）はどのデザインにも共通で、どの要素がどの順に現れるかはデザインごとに決める（`Face::awake` と `Face::phase`）。たとえば `dots` は点が 1 つずつふくらみ、`flip` はカードが折れ目から開き、`terminal` は行が打ち込まれ、`railway` は秒針が 12 時から今の秒まで回る。
+- **動きを止める設定**: 有効なら、移り変わりは動かさずに切り替える。
+
 ### カラーと寸法の規則
 
 - **テーマ連動**: 配色はテーマのセマンティックカラー（地色は `card`、針や文字は `neutral-text`）およびパーソナルカラー（秒針やアクセント表示は `accent-solid`）に自動追従する。
@@ -56,6 +65,7 @@
 wrist::spec(&settings, &saved); // 時計だけのパネル起動仕様
 wrist::spec_with(&settings, &saved, build); // 時計の配置を使い別のビューを載せる
 wrist::preview(design, diameter, cx); // 設定画面用の文字盤プレビュー
+wrist::preview_at(design, diameter, awake, cx); // AOD から通常の表示へ移る途中のプレビュー（見た目の確認用）
 Wrist;
 REACH;
 offset(hand, settings);               // 指定手首への装着姿勢の算出
@@ -65,6 +75,6 @@ watch_offset(hand);                   // 既定の装着姿勢
 ## 新規デザインの追加手順（デザインを足す）
 
 1. <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:982a2251ccd6284466c0c761374e229588f98ef5c6d429adec7abd9fe2684cee --> `crates/preferences/src/values.rs` のマクロ `wrist_designs!` に、該当種類の行へ `名前 = "キー"` を追加する。 <!-- /coderabbit-ai-generated:v1 -->
-2. `crates/screens/wrist/src/face/<種類>.rs` に描画関数 `pub fn キー(f: &Face) -> Div` を実装する。
+2. `crates/screens/wrist/src/face/<種類>.rs` に描画関数 `pub fn キー(f: &Face) -> Div` を実装する。`f.awake` が 0 のとき（AOD）は時と分だけを出し、0 から 1 へ移る間に残りの要素を出す。出し方はほかのデザインと重ならないものにする。
 3. `crates/screens/wrist/src/face.rs` の `dial` 関数内の `match` 式へ分岐を追加する。
 4. ルートの `locales/<言語>/app.toml` の `[wrist.design]` テーブルへ表示名を追加する。
