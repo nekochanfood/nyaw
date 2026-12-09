@@ -11,9 +11,11 @@ use serde::Deserialize;
 use crate::roles::{Role, Roles};
 
 /// ダッシュボードのバーのボタン: 名前と、描かれた範囲の左端からボタンの中心までの距離（px）。
-pub const BAR_BUTTONS: [(&str, u32); 4] = [
+/// `now-playing` はメディア再生中のみ時計の右に表示され、`launcher` の位置に入る。
+pub const BAR_BUTTONS: [(&str, u32); 5] = [
     ("menu", 56),
     ("clock", 143),
+    ("now-playing", 230),
     ("launcher", 230),
     ("monitor", 310),
 ];
@@ -85,6 +87,9 @@ pub struct Shot {
     /// 通知センターに並べる見本の通知（省くと空）
     #[serde(default)]
     pub notifications: Vec<SampleNotification>,
+    /// 再生中パネルとバーに表示する見本のメディア（省くとなし）
+    #[serde(default)]
+    pub media: Option<SampleMedia>,
     /// ランチャーの「すべてのアプリ」に並べる見本のアプリ（省くと OS の一覧）
     #[serde(default)]
     pub apps: Option<Vec<SampleApp>>,
@@ -123,6 +128,37 @@ pub struct SampleWindow {
     pub title: String,
     #[serde(default)]
     pub app: Option<String>,
+}
+
+/// 再生中パネルに表示する見本のメディア。
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SampleMedia {
+    pub app: String,
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub album: String,
+    #[serde(default)]
+    pub position_secs: u64,
+    #[serde(default)]
+    pub duration_secs: Option<u64>,
+    #[serde(default = "default_playing")]
+    pub playing: bool,
+    #[serde(default = "default_sessions")]
+    pub sessions: usize,
+    /// ジャケット画像（台本のフォルダからの相対パス）
+    #[serde(default)]
+    pub art: Option<String>,
+}
+
+fn default_playing() -> bool {
+    true
+}
+
+fn default_sessions() -> usize {
+    1
 }
 
 impl Shot {
@@ -966,6 +1002,7 @@ notifications = [
   { app = "Calendar", title = "Team sync", body = "Starts in 10 minutes", minutes_ago = 5 },
   { app = "Mail", title = "Release notes" },
 ]
+media = { app = "Music", title = "Morning Light", artist = "Quiet Harbor", position_secs = 84, duration_secs = 225, sessions = 2 }
 apps = [
   { name = "Browser", exe = "browser.exe" },
   { name = "Notes" },
@@ -974,7 +1011,12 @@ windows = [
   { title = "nyaw Docs", app = "browser.exe" },
   { title = "Scratchpad" },
 ]
-steps = [{ press = "menu" }, { press = "clock" }, { press = "launcher" }, { press = "monitor" }]
+steps = [{ press = "menu" }, { press = "clock" }, { press = "now-playing" }, { press = "launcher" }, { press = "monitor" }]
+
+[[shot]]
+name = "media-defaults"
+media = { app = "Music", title = "Night Breeze" }
+steps = [{ press = "now-playing" }]
 "##,
         )
         .unwrap();
@@ -982,8 +1024,15 @@ steps = [{ press = "menu" }, { press = "clock" }, { press = "launcher" }, { pres
         assert_eq!(shot.notifications.len(), 2);
         assert_eq!(shot.notifications[0].minutes_ago, 5);
         assert_eq!(shot.notifications[1].body, "");
+        let media = shot.media.as_ref().unwrap();
+        assert_eq!(media.title, "Morning Light");
+        assert!(media.playing);
+        assert_eq!(media.sessions, 2);
         assert_eq!(shot.apps.as_ref().unwrap().len(), 2);
         assert_eq!(shot.windows.as_ref().unwrap().len(), 2);
+        let defaults = s.shots[1].media.as_ref().unwrap();
+        assert!(defaults.playing);
+        assert_eq!(defaults.sessions, 1);
     }
 
     /// 実際の台本（apps/web/studio）が読めて、誤りがない。

@@ -270,6 +270,52 @@ pub fn run(run: &str) -> ExitCode {
         let (notifications, _rx) = Notifications::fixed(list);
         kernel.set_notifications(notifications);
     }
+    if let Some(sample) = &shot.media {
+        use kernel::subsystems::media::{App as MediaApp, Controls, Media, NowPlaying};
+        let (art, backdrop, light) = match &sample.art {
+            Some(rel) => {
+                let path = script.dir.join(rel);
+                let decoded = studio::media::decode(&path)
+                    .unwrap_or_else(|e| panic!("failed to load sample media art: {e}"));
+                let (art, backdrop, light) = kernel::subsystems::media::artwork_from_rgba(
+                    decoded.width,
+                    decoded.height,
+                    decoded.rgba,
+                )
+                .expect("valid sample media art");
+                (Some(art), Some(backdrop), Some(light))
+            }
+            None => (None, None, None),
+        };
+        let now = NowPlaying {
+            title: sample.title.clone(),
+            artist: sample.artist.clone(),
+            album: sample.album.clone(),
+            playing: sample.playing,
+            position: Duration::from_secs(sample.position_secs),
+            duration: sample.duration_secs.map(Duration::from_secs),
+            at: Instant::now(),
+            app: MediaApp {
+                id: "sample-media-app".into(),
+                name: sample.app.clone(),
+                icon: None,
+                exe: None,
+            },
+            art,
+            backdrop,
+            light,
+            controls: Controls {
+                play_pause: true,
+                next: true,
+                previous: true,
+                seek: sample.duration_secs.is_some(),
+                raise: true,
+            },
+            sessions: sample.sessions.max(1),
+        };
+        let (media, _rx) = Media::fixed(Some(now));
+        kernel.set_media(media);
+    }
     let saved = preferences::Preferences::load(kernel.app_config());
     // 本番（nyaw の src/main.rs）と同じパネル: wrist（ダッシュボードと通知を含む）、指す絵、初回だけセットアップ。
     let mut specs = vec![app_shell::spec(

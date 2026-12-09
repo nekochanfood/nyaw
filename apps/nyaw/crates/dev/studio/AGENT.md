@@ -6,7 +6,7 @@
 
 ウェブサイトなどに載せる UI の絵と動画を、nyaw を起動して台本（`apps/web/studio/*.toml`）のとおりに操作して撮る。開発専用で、本番のバイナリには含まれない。nyaw の画面を起動して操作するため、ライセンスは MPL-2.0 とする。
 
-関係は一方向にする。studio が nyaw のクレートに依存して nyaw を操作し、nyaw のクレートは studio を参照しない。nyaw の側にあるのは、どのテストからも使える差し込み口だけである（`i18n` の `test-support` の `set_override` と `set_now`、`desktop` の `test-support` の `show_one_screen`・`set_sample_apps`・`set_sample_windows`、`dashboard` の `test-support` の `hide_debug_menu`、`ui::run_with` の `Hooks`）。
+関係は一方向にする。studio が nyaw のクレートに依存して nyaw を操作し、nyaw のクレートは studio を参照しない。nyaw の側にあるのは、どのテストからも使える差し込み口だけである（`i18n` の `test-support` の `set_override` と `set_now`、`desktop` の `test-support` の `show_one_screen`・`set_sample_apps`・`set_sample_windows`、`dashboard` の `test-support` の `hide_debug_menu`、`Kernel::set_notifications`・`Kernel::set_media`、`ui::run_with` の `Hooks`）。
 
 台本の書き方と撮り方は [`apps/web/studio/README.md`](../../../../web/studio/README.md) にある。
 

@@ -877,6 +877,11 @@ impl<B: VrBackend> Kernel<B> {
         self.subsystems.notifications = Some(notifications);
     }
 
+    /// 再生中のメディアの監視を差し替える（`boot` は OS の監視を初期化する。見本・テスト用は固定状態 `Media::fixed`）。
+    pub fn set_media(&mut self, media: subsystems::media::Media) {
+        self.subsystems.media = Some(media);
+    }
+
     /// 両目に映る範囲（ランタイムが教えてくれなければ `None`）。頭に付けて視野の端に出すもの（HUD）は、
     /// これを [`vr::Fov::safe`] に通した範囲に置く。
     pub fn fov(&self) -> Option<vr::Fov> {
