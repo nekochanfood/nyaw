@@ -111,9 +111,6 @@ fn the_placement_menu_opens_on_the_right_while_pointed(cx: &mut TestAppContext) 
     kit.panel(OWNER)
         .point_at(testkit::Vec2::new(res.0 as f32 * 0.9, res.1 as f32 * 0.1))
         .step();
-    assert!(!kit.kernel.panel(place + 1).closed, "not at once");
-    std::thread::sleep(std::time::Duration::from_millis(350));
-    kit.step().step();
     assert!(kit.kernel.panel(place + 1).closed, "left both menus");
     assert!(!kit.kernel.panel(menu).closed, "the menu itself stays");
 }

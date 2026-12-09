@@ -53,6 +53,55 @@ fn nav_bar_hangs_under_its_owner_at_a_constant_apparent_size() {
     assert!(ov.panel(bar).closed);
 }
 
+/// ポップオーバーを指していれば、その親と、親のナビゲーションバーも指している扱い。ポップオーバーの子のポップオーバーでも
+/// 同じ（たどれる先まで）。ポップオーバーでない子（ダイアログ）は親を指している扱いにしない。
+#[test]
+fn pointing_a_popover_points_its_parents() {
+    let (mut vr, mut ov) = setup();
+    let mut add = |ov: &mut Overlay, name, z| {
+        ov.add_panel(
+            &mut vr.backend,
+            name,
+            at(0.0, 0.0, z),
+            Vec2::new(0.4, 0.4),
+            (40, 40),
+        )
+        .unwrap()
+    };
+    let bar = add(&mut ov, "bar", -1.0);
+    let menu = add(&mut ov, "menu", -0.9);
+    let sub = add(&mut ov, "sub", -0.8);
+    ov.set_nav_bar(&mut vr.backend, bar, 0);
+    let popover = |panel| Parent {
+        panel,
+        carry: true,
+        dismiss: true,
+        docked: true,
+        ..Default::default()
+    };
+    ov.set_parent(&mut vr.backend, menu, Some(popover(0)));
+    ov.set_parent(&mut vr.backend, sub, Some(popover(menu)));
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    ov.tick(&mut vr);
+    assert!(ov.pointed(sub));
+    assert!(ov.pointed(menu) && ov.pointed(0) && ov.pointed(bar));
+
+    ov.set_parent(
+        &mut vr.backend,
+        sub,
+        Some(Parent {
+            panel: menu,
+            dismiss: true,
+            ..Default::default()
+        }),
+    );
+    ov.tick(&mut vr);
+    assert!(
+        ov.pointed(sub) && !ov.pointed(menu),
+        "a dialog is not a popover"
+    );
+}
+
 #[test]
 fn nav_bar_enters_and_leaves_with_its_owner() {
     let (mut vr, mut ov) = setup();
