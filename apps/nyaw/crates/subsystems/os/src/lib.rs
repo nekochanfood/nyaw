@@ -52,6 +52,24 @@ pub fn read_text(path: &Path) -> io::Result<String> {
     fs::read_to_string(path)
 }
 
+/// ロックのファイル `lock` を（ほかのプロセスとも）取り合い、取れている間だけ `f` を呼ぶ。読み直してから書くまでの間に、
+/// 同じファイルをほかのプロセスに書かせないために使う。
+pub fn locked<T>(lock: &Path, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    if let Some(dir) = lock.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock)?;
+    file.lock()?;
+    // 閉じると放されるので、`file` を `f` の後まで残す。
+    let result = f();
+    drop(file);
+    result
+}
+
 /// `path` がディレクトリか（無ければ偽）。
 pub fn is_dir(path: &Path) -> bool {
     path.is_dir()
@@ -213,6 +231,20 @@ mod tests {
         assert_eq!(primary_language("C"), None);
         assert_eq!(primary_language("C.UTF-8"), None);
         assert_eq!(primary_language(""), None);
+    }
+
+    /// ロックを取っている間は、ほかのハンドル（ほかのプロセスと同じ扱い）からは取れない。放した後は取れる。
+    #[test]
+    fn a_lock_excludes_other_handles_until_released() {
+        let lock = std::env::temp_dir().join(format!("os-lock-{}", std::process::id()));
+        let try_other = || {
+            let file = fs::OpenOptions::new().write(true).open(&lock).unwrap();
+            file.try_lock().is_ok()
+        };
+        let held = locked(&lock, || Ok(try_other())).unwrap();
+        assert!(!held, "取っている間は取れない");
+        assert!(try_other(), "放した後は取れる");
+        let _ = fs::remove_file(&lock);
     }
 
     /// フォルダーの中身を相対パスで読み、変更で値の変わる印を作る。

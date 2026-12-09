@@ -14,10 +14,11 @@ pub use page::{PluginPage, page_spec};
 pub use tree::ICONS;
 pub use vm::{CALL_BUDGET, LOAD_BUDGET, MEMORY_LIMIT, SLOW_CALL};
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{App, BorrowAppContext, Global, Task, WeakEntity};
@@ -175,20 +176,18 @@ pub struct Plugins {
     /// 有効にしたプラグインと、それを保存する先。
     approvals: Approvals,
     store: Store,
-    /// この nyaw で許可を変えたプラグインの ID（保存では、この分だけをファイルに書く）。
-    touched: BTreeSet<String>,
+    /// まだファイルに書けていない、この nyaw での許可の変更。
+    pending: Arc<Mutex<Pending>>,
     /// インストール先。削除はこの直下のフォルダーに限る。
     installed_root: Option<PathBuf>,
     /// 読み直しの頼みの通し番号。
     requests: u64,
-    /// 許可の保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）。
+    /// 許可の保存の通し番号（失敗の通知を、後の保存の成功で消すため）。
     saves: u64,
     /// 管理の操作の失敗と、それが解けたと分かる出来事。設定の画面に出す。
     notices: Vec<(Notice, Clears)>,
     /// 成功を受け取った保存の番号の最大（それより前の保存の失敗は、もう解けているので知らせない）。
     saved_ok: u64,
-    /// 書き終えた保存の番号（後から頼んだ保存が先に終わっていたら、先に頼んだ保存は書かない）。
-    saved: std::sync::Arc<std::sync::Mutex<u64>>,
     /// 削除している途中のフォルダー（終わるまで、ほかの操作を受け付けない）。
     removing: HashSet<PathBuf>,
 }
@@ -637,9 +636,7 @@ pub fn enable(target: Target, permissions: &[String], cx: &mut App) {
             if manifest.permissions != permissions || !os::is_dir(&dir) {
                 return Err(changed());
             }
-            let grant = Grant { dir, permissions };
-            plugins.approvals.insert(manifest.id.clone(), grant);
-            plugins.touched.insert(manifest.id.clone());
+            plugins.grant(&manifest.id, Some(Grant { dir, permissions }));
             Ok(())
         },
     );
@@ -652,8 +649,7 @@ pub fn disable(target: Target, cx: &mut App) {
         "plugins.disable_unsaved",
         cx,
         |plugins, manifest| {
-            plugins.approvals.remove(&manifest.id);
-            plugins.touched.insert(manifest.id.clone());
+            plugins.grant(&manifest.id, None);
             Ok(())
         },
     );
@@ -723,16 +719,10 @@ pub fn remove(target: Target, cx: &mut App) {
         plugin.vm = None;
         plugin.disabled = true;
         let key = plugin.key();
-        // このフォルダーへの許可も消す。後から同じフォルダーに同じ ID の別のプラグインを置かれても、許可を求めずに
-        // 動かさないため。
-        let revoked: Vec<_> = (plugins.approvals.iter())
-            .filter(|(_, grant)| grant.dir == dir)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in revoked {
-            plugins.approvals.remove(&id);
-            plugins.touched.insert(id);
-        }
+        // このフォルダーへの許可も消す（ファイルにだけある許可も、保存で消す）。後から同じフォルダーに同じ ID の
+        // 別のプラグインを置かれても、許可を求めずに動かさないため。
+        plugins.approvals.retain(|_, grant| grant.dir != dir);
+        lock(&plugins.pending).push(Edit::Removed(dir.clone()));
         plugins.removing.insert(dir.clone());
         plugins.prune(&key);
         Ok((key, plugins.save()))
@@ -839,43 +829,101 @@ pub fn notices(cx: &App) -> Vec<Notice> {
 /// 許可を書く処理と、その保存の番号。
 type Save = (u64, Box<dyn FnOnce() -> std::io::Result<()> + Send>);
 
+/// 許可の変更。
+#[derive(Debug, Clone, PartialEq)]
+enum Edit {
+    /// ID の許可を、この許可にする（`None` なら消す）。
+    Grant(String, Option<Grant>),
+    /// このフォルダーへの許可を、すべて消す（削除）。
+    Removed(PathBuf),
+}
+
+/// まだファイルに書けていない許可の変更。保存はこれを読み直したファイルに当て、書けた分だけを外す。失敗した変更は
+/// 残るので、次の保存で書く。
+#[derive(Debug, Clone, Default)]
+struct Pending {
+    /// 変更の通し番号。
+    n: u64,
+    changes: Vec<(u64, Edit)>,
+}
+
+impl Pending {
+    fn push(&mut self, change: Edit) {
+        self.n += 1;
+        self.changes.push((self.n, change));
+    }
+
+    /// 許可 `enabled` に、変えた順に当てる。
+    fn apply(&self, enabled: &mut Approvals) {
+        for (_, change) in &self.changes {
+            match change {
+                Edit::Grant(id, Some(grant)) => {
+                    enabled.insert(id.clone(), grant.clone());
+                }
+                Edit::Grant(id, None) => {
+                    enabled.remove(id);
+                }
+                Edit::Removed(dir) => enabled.retain(|_, grant| grant.dir != *dir),
+            }
+        }
+    }
+
+    /// 書けた `written` の変更を外す（書いている間に増えた変更は残る）。
+    fn forget(&mut self, written: &Pending) {
+        self.changes.retain(|(n, _)| *n > written.n);
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// この nyaw の保存は 1 つずつ（書けた変更を列から外すまでを、ほかの保存と混ぜないため）。ほかの nyaw とは、ロックの
+/// ファイルで取り合う。
+static WRITING: Mutex<()> = Mutex::new(());
+
 impl Plugins {
-    /// 許可を保存する処理（グローバルを借りている間は書かないので、返して別のスレッドで呼ぶ）。
+    /// ID `id` の許可を変え、保存を待つ変更に加える。
+    fn grant(&mut self, id: &str, grant: Option<Grant>) {
+        match &grant {
+            Some(grant) => self.approvals.insert(id.to_string(), grant.clone()),
+            None => self.approvals.remove(id),
+        };
+        lock(&self.pending).push(Edit::Grant(id.to_string(), grant));
+    }
+
+    /// 許可を保存する処理（グローバルを借りている間は書かないので、返して別のスレッドで呼ぶ）。どの保存も、その時点で
+    /// 書けていない変更をすべて書くので、頼んだ順に終わらなくても、最後に終わった保存の内容が新しい。
     fn save(&mut self) -> Save {
         self.saves += 1;
-        let n = self.saves;
         let store = self.store.clone();
-        let mine: Vec<_> = (self.touched.iter())
-            .map(|id| (id.clone(), self.approvals.get(id).cloned()))
-            .collect();
-        let saved = self.saved.clone();
+        let pending = self.pending.clone();
         let write = Box::new(move || {
+            let _writing = lock(&WRITING);
+            let snapshot = lock(&pending).clone();
             let path = match store {
-                Store::Memory => return Ok(()),
+                Store::Memory => {
+                    lock(&pending).forget(&snapshot);
+                    return Ok(());
+                }
                 Store::Unknown => {
                     return Err(std::io::Error::other("the config folder is unknown"));
                 }
                 Store::File(path) => path,
             };
-            let mut saved = saved.lock().unwrap_or_else(|e| e.into_inner());
-            if *saved > n {
-                return Ok(());
-            }
-            // ほかの nyaw が同じファイルを書いていても、その変更を戻さないよう、読み直してから、この nyaw で変えた
-            // プラグインの分だけを書き換える。
-            let mut enabled = read_approvals(&path).map_err(std::io::Error::other)?;
-            for (id, grant) in mine {
-                match grant {
-                    Some(grant) => enabled.insert(id, grant),
-                    None => enabled.remove(&id),
-                };
-            }
-            let text = toml::to_string(&ApprovalFile { enabled }).map_err(std::io::Error::other)?;
-            os::write_file(&path, &text)?;
-            *saved = n;
+            // ほかの nyaw が同じファイルを書いていても、その変更を戻さないよう、読み直してから、この nyaw の変更だけを
+            // 当てる。読み直してから書くまでは、ほかの nyaw にも書かせない。
+            os::locked(&path.with_extension("lock"), || {
+                let mut enabled = read_approvals(&path).map_err(std::io::Error::other)?;
+                snapshot.apply(&mut enabled);
+                let text =
+                    toml::to_string(&ApprovalFile { enabled }).map_err(std::io::Error::other)?;
+                os::write_file(&path, &text)
+            })?;
+            lock(&pending).forget(&snapshot);
             Ok(())
         });
-        (n, write)
+        (self.saves, write)
     }
 }
 
