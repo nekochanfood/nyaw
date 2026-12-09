@@ -126,6 +126,9 @@ pub enum Step {
     Hide(String),
     /// 隠したパネルを出し、動き終わるまで待つ
     Show(String),
+    /// その役割のパネルの角を、掴んで大きさを変えられるようにする（ウィンドウを映したパネルと同じ。モニターを映したパネルは
+    /// 本番では角で変えられないので、角を囲む線を撮るために使う）
+    Resizable(String),
     /// 設定と時計を変える
     Set(Settings),
     /// 文言を差し替える（鍵と文言の表）
@@ -402,7 +405,10 @@ impl Script {
                         e(format!("no button {name} on the bar"));
                     }
                     Step::Point(target) | Step::Click(target) => role(target.role(), &mut e),
-                    Step::Until(name) | Step::Hide(name) | Step::Show(name) => role(name, &mut e),
+                    Step::Until(name)
+                    | Step::Hide(name)
+                    | Step::Show(name)
+                    | Step::Resizable(name) => role(name, &mut e),
                     Step::Tap(button)
                     | Step::Hold(Hold::Down(button) | Hold::Set { button, .. })
                         if !BUTTONS.contains(&button.as_str()) =>
@@ -854,6 +860,7 @@ name = "a"
 steps = [
   { hide = "ghost" },
   { show = "phantom" },
+  { resizable = "wraith" },
   { strip = { role = "spook", out = "s/{look}.webp" } },
   { strip = { role = "dashboard", out = "t/{look}.webp", fps = 30 } },
   "stop",
@@ -863,6 +870,7 @@ steps = [
         for wanted in [
             "no role ghost",
             "no role phantom",
+            "no role wraith",
             "no role spook",
             "a: strip while recording",
         ] {

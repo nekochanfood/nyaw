@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use kernel::vr::Vec3;
 use kernel::vr::novr::Button;
-use kernel::{PanelCommand, Vec2};
+use kernel::{PanelCommand, ResizeLimits, Vec2};
 use preferences::Preference;
 use serde::de::DeserializeOwned;
 use studio::film::Composer;
@@ -138,7 +138,7 @@ impl<'a> Session<'a> {
                 }
             }
             Step::Hide(role) => {
-                self.command(role, true);
+                self.command(role, true, PanelCommand::Hide(true));
                 let deadline = Instant::now() + TIMEOUT;
                 while self.find(role).is_some() {
                     assert!(Instant::now() < deadline, "{role} was not hidden");
@@ -146,8 +146,16 @@ impl<'a> Session<'a> {
                 }
             }
             Step::Show(role) => {
-                self.command(role, false);
+                self.command(role, false, PanelCommand::Hide(false));
                 self.settled(role);
+            }
+            Step::Resizable(role) => {
+                let limits = ResizeLimits {
+                    min: (320, 240),
+                    max: (3840, 2160),
+                    keep_aspect: false,
+                };
+                self.command(role, true, PanelCommand::CornerResize(Some(limits)));
             }
             Step::Set(settings) => self.set(settings),
             Step::Text(texts) => {
@@ -180,15 +188,15 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// 役割が `role` のパネルを隠す（`hide`）か、隠したパネルを出す。見えている（出すなら最後に隠れた）パネルと重なり順
-    /// （[`Panel::sort`]）が同じで、閉じておらず、今は隠れていない（出すなら隠れている）パネルを、アプリのパネルの一覧
-    /// （[`ui::PanelControl`]）から探して命令を送る。
-    fn command(&self, role: &str, hide: bool) {
+    /// 役割が `role` のパネルに命令 `command` を送る。見えている（`visible` でないなら最後に隠れた）パネルと重なり順
+    /// （[`Panel::sort`]）が同じで、閉じておらず、今は隠れていない（`visible` でないなら隠れている）パネルを、アプリのパネルの
+    /// 一覧（[`ui::PanelControl`]）から探す。
+    fn command(&self, role: &str, visible: bool, command: PanelCommand) {
         let sort = (self.panels.lock().unwrap().panels.values())
-            .rfind(|p| self.roles.of(p) == Some(role) && p.shown() == hide)
+            .rfind(|p| self.roles.of(p) == Some(role) && p.shown() == visible)
             .map(|p| p.sort);
-        let sort =
-            sort.unwrap_or_else(|| panic!("no {role} to {}", if hide { "hide" } else { "show" }));
+        let sort = sort
+            .unwrap_or_else(|| panic!("no {} {role}", if visible { "visible" } else { "hidden" }));
         let (tx, rx) = channel();
         let _ = self.remote.send(Box::new(move |cx| {
             let ctl = cx.default_global::<ui::PanelControl>();
@@ -196,12 +204,12 @@ impl<'a> Session<'a> {
                 .panels
                 .iter()
                 .filter(|(_, s)| {
-                    s.layer.order == sort && !s.status.closed && s.status.hidden != hide
+                    s.layer.order == sort && !s.status.closed && s.status.hidden != visible
                 })
                 .map(|(&id, _)| id)
                 .collect();
             if let [id] = ids[..] {
-                ui::command(id, PanelCommand::Hide(hide), cx);
+                ui::command(id, command, cx);
             }
             let _ = tx.send(ids.len());
         }));

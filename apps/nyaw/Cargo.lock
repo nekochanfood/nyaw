@@ -6199,6 +6199,7 @@ dependencies = [
  "i18n",
  "kernel",
  "logger",
+ "metrics",
  "png 0.18.1",
  "preferences",
  "serde",
