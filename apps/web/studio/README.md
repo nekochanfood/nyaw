@@ -126,6 +126,21 @@ skip = false # true なら写さない（決まった役割を写さないこと
 
 `strip` は、`stop` までの間、そのパネルのウィンドウを 2 倍の画素で描いて読み戻し続ける（チュートリアルが暗くしたり輪を描いたりしたオーバーレイの絵ではなく、パネルそのものの絵）。パネルが見えている間を `fps`（省くと 60）の等間隔のコマにし、始めと終わりの変わらないコマを除いて、縦に並べた 1 枚の WebP に書き出す。ウェブでは 1 コマずつ見せて、アプリの中の動き（バーが出る、ナビゲーションバーが開くなど）を再現する。`strip` を含む撮影は、見た目ごとに起動し直す。
 
+## 3D 合成動画（`forward/`）
+
+「画面とウィンドウの配信」の「ゲームに転送」動画（`public/features/mirroring-forward-{dark,light}.{webm,webp}`）は、2 段階で生成する。
+
+1. `forward.toml` で実際の nyaw からダッシュボードのバー・ナビゲーションバー・配置（`scene.json`）・ナビゲーションバーの開閉ストリップを `studio/forward/plates/` へ書き出す。
+2. `studio/forward/export.mjs` が Three.js（`studio/forward/scene.mjs`）で HMD 視点の無彩色の 3D 空間・`Gen Interface JP` と実写素材（`studio/forward/jellyfish.webp`）を用いたフルスクリーンブログパネル・nyaw 準拠のレーザーとカーソル・60 FPS モーフのナビゲーションバー・画像とテキストの 2 回の転送ループを合成し、VP9 WebM と WebP ポスターを書き出す。
+
+```sh
+# 1. apps/nyaw/ で UI 素材と動きのストリップを撮り直す（見た目を変えたとき）
+cargo run -p studio -- forward
+
+# 2. apps/web/ で Three.js 3D 合成動画とポスターを書き出す（Playwright Chromium と ffmpeg が要る）
+node studio/forward/export.mjs
+```
+
 ## 手順や書き出し方を足す
 
 台本で書けない操作や書き出しが要るときは、studio に足す（`apps/nyaw/crates/dev/studio/AGENT.md` の「広げる」）。

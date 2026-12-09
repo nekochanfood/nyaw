@@ -160,31 +160,25 @@ Choose from 30, 60, 90, 120, or 144 FPS; the default is 60 FPS (see [Settings](/
 
 Hold the trigger on selected text, a link, a file, or an image in a mirrored panel and drag it past the edge of the panel to send it to another mirrored panel or to a running VR game.
 
-<Shot
-  name="mirroring"
-  alt="Steps for selecting content, dragging outside the panel to forward, or returning inside to cancel"
+<Film
+  name="mirroring-forward"
+  alt="Video showing a laser dragging an image and selected text off a 3D mirrored panel in VR space until Release to send appears, then releasing to forward to the game"
   width={1280}
-  height={920}
-  anchor="forward-"
-  marks={[
-    [1, "top", 420, 420, 380],
-    [2, "right", 380, 1235, 380],
-    [3, "left", 380, 140, 380],
-  ]}
+  height={720}
 />
 
-### <Mark n={1} /> Select and hold [!toc] [#forward-1]
+### Select and hold
 
 To start forwarding, point the laser at selected text, a link, a file, or an image in the mirrored screen or window and hold the trigger down.
 
-### <Mark n={2} /> Drag outside the panel and release [!toc] [#forward-2]
+### Drag outside the panel and release
 
 While holding the trigger, move the laser past the edge of the panel and release:
 
 - **Release in empty space (forward to a running game)**: When a VR game is running, **Release to send** appears with the carried content. For text and links, nyaw cancels the drag on the source window, brings the game window to the front, and pastes the text using `Ctrl+V` by temporarily borrowing the clipboard (the original clipboard contents are restored afterwards and excluded from history and cloud sync; control characters become spaces, up to 1,000 characters). For files and images, nyaw drops them onto the game window as a file drop.
 - **Release over another mirrored panel**: Drops the content directly onto that mirrored window (on Linux, dropping from a host monitor stream into a window running in the built-in compositor is not supported).
 
-### <Mark n={3} /> Return inside the panel to cancel [!toc] [#forward-3]
+### Return inside the panel to cancel
 
 To cancel forwarding, move the laser back inside the original panel before releasing the trigger.
 
