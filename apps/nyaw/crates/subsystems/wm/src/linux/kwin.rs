@@ -6,8 +6,8 @@ use std::{
     collections::HashMap,
     io::Write as _,
     sync::{
-        Condvar, Mutex, OnceLock,
-        atomic::{AtomicU32, Ordering},
+        Arc, Condvar, Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -15,7 +15,7 @@ use std::{
 use wayland_client::{
     Connection as Wayland, Dispatch, QueueHandle,
     globals::{GlobalList, GlobalListContents, registry_queue_init},
-    protocol::{wl_output::WlOutput, wl_registry},
+    protocol::{wl_callback, wl_output::WlOutput, wl_registry},
 };
 use wayland_protocols_plasma::fake_input::client::org_kde_kwin_fake_input::OrgKdeKwinFakeInput;
 use wayland_protocols_plasma::screencast::v1::client::{
@@ -74,7 +74,7 @@ fn bus() -> Option<&'static Connection> {
     BUS.get_or_init(|| {
         zbus::blocking::connection::Builder::session()
             .and_then(|b| b.serve_at(REPLY_PATH, Receiver))
-            .and_then(|b| b.build())
+            .and_then(|b| b.method_timeout(WAIT).build())
             .map_err(|e| logger::warn!("cannot open the session bus for KWin", error = e))
             .ok()
     })
@@ -89,7 +89,7 @@ pub(super) fn windows() -> Option<Vec<Window>> {
     let replies = replies();
     let lock = || replies.received.lock().unwrap_or_else(|e| e.into_inner());
     lock().insert(call.clone(), None);
-    let json = if inject(bus, &windows_script(&sender, &call), "windows", n) {
+    let json = if inject(bus, &windows_script(&sender, &call), "windows", n, None) {
         wait_reply(replies, &call)
     } else {
         None
@@ -156,7 +156,7 @@ fn parse(json: &str) -> Option<Vec<Window>> {
 
 /// プロセス `pid` の通常のウィンドウのうち最も大きいものを前面にして、フォーカスを移すよう KWin に頼む。
 /// 頼めたかを返す（移ったかは、呼び出し側が一覧で確かめる）。
-pub(super) fn focus(pid: u32) -> bool {
+pub(super) fn focus(pid: u32, deadline: Instant) -> bool {
     let Some(bus) = bus() else {
         return false;
     };
@@ -165,6 +165,7 @@ pub(super) fn focus(pid: u32) -> bool {
         &focus_script(pid),
         "focus",
         NEXT.fetch_add(1, Ordering::Relaxed),
+        Some(deadline),
     )
 }
 
@@ -179,7 +180,12 @@ fn focus_script(pid: u32) -> String {
 }
 
 /// スクリプトを KWin に読み込ませて実行し、登録を解除する。実行まで頼めたかを返す。
-fn inject(bus: &Connection, script: &str, what: &str, n: u32) -> bool {
+fn inject(bus: &Connection, script: &str, what: &str, n: u32, deadline: Option<Instant>) -> bool {
+    let expired = || deadline.is_some_and(|at| Instant::now() >= at);
+    let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    if expired() {
+        return false;
+    }
     // 実行時ディレクトリ（利用者専用）を優先し、排他作成でシンボリックリンクをたどらないようにする。
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
@@ -194,10 +200,9 @@ fn inject(bus: &Connection, script: &str, what: &str, n: u32) -> bool {
         return false;
     }
     let name = script_name(what);
-    let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     // 前回（前のプロセスを含む）の解除が届かなかったスクリプトがあれば、先に解除する。
     unload(bus, &name);
-    let ok = run(bus, &path, &name);
+    let ok = !expired() && run(bus, &path, &name, expired);
     // 読み込めたが実行の応答が届かなかった場合にも、名前で解除する。
     unload(bus, &name);
     let _ = std::fs::remove_file(&path);
@@ -234,7 +239,7 @@ fn unload(bus: &Connection, name: &str) -> bool {
     .is_ok()
 }
 
-fn run(bus: &Connection, path: &std::path::Path, name: &str) -> bool {
+fn run(bus: &Connection, path: &std::path::Path, name: &str, expired: impl Fn() -> bool) -> bool {
     let id = scripting(
         bus,
         "/Scripting",
@@ -247,6 +252,9 @@ fn run(bus: &Connection, path: &std::path::Path, name: &str) -> bool {
     let Ok(id @ 0..) = id else {
         return false;
     };
+    if expired() {
+        return false;
+    }
     scripting(
         bus,
         &format!("/Scripting/Script{id}"),
@@ -257,11 +265,27 @@ fn run(bus: &Connection, path: &std::path::Path, name: &str) -> bool {
     .is_ok()
 }
 
+/// フレーム処理で入力確認を待つ上限。
+const INPUT_WAIT: Duration = Duration::from_millis(100);
+
 /// fake_input と取り込みのストリームのイベントの受け取り先。
 #[derive(Default)]
 struct State {
     /// 取り込みのストリームの PipeWire のノード（失敗なら理由）。
     cast: Option<Result<u32, String>>,
+}
+
+impl Dispatch<wl_callback::WlCallback, Arc<AtomicBool>> for State {
+    fn event(
+        _: &mut Self,
+        _: &wl_callback::WlCallback,
+        _: wl_callback::Event,
+        done: &Arc<AtomicBool>,
+        _: &Wayland,
+        _: &QueueHandle<Self>,
+    ) {
+        done.store(true, Ordering::Relaxed);
+    }
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
@@ -333,32 +357,12 @@ impl FakeInput {
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        self.queue
-            .roundtrip(&mut self.state)
-            .map(drop)
-            .map_err(std::io::Error::other)
-    }
-
-    /// 送った要求を届け、`deadline` まで KWin からの出来事を待って処理する。応答しない KWin でも、期限で戻る。
-    fn dispatch_until(&mut self, deadline: Instant) -> std::io::Result<()> {
-        use rustix::event::{PollFd, PollFlags, Timespec, poll};
-        self.queue.flush().map_err(std::io::Error::other)?;
-        if let Some(guard) = self.queue.prepare_read() {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let timeout = Timespec {
-                tv_sec: left.as_secs() as i64,
-                tv_nsec: i64::from(left.subsec_nanos()),
-            };
-            let fd = guard.connection_fd();
-            let mut fds = [PollFd::new(&fd, PollFlags::IN)];
-            if poll(&mut fds, Some(&timeout))? > 0 {
-                guard.read().map_err(std::io::Error::other)?;
-            }
-        }
-        self.queue
-            .dispatch_pending(&mut self.state)
-            .map(drop)
-            .map_err(std::io::Error::other)
+        sync_input(
+            &self.wayland,
+            &mut self.queue,
+            &mut self.state,
+            Instant::now() + INPUT_WAIT,
+        )
     }
 
     /// evdev のキーコード `code` を押すか離す（KWin の配列で解釈される）。
@@ -388,6 +392,59 @@ impl FakeInput {
         self.fake.button(button, down.into());
         self.flush()
     }
+}
+
+fn sync_input(
+    wayland: &Wayland,
+    queue: &mut wayland_client::EventQueue<State>,
+    state: &mut State,
+    deadline: Instant,
+) -> std::io::Result<()> {
+    let done = Arc::new(AtomicBool::new(false));
+    wayland.display().sync(&queue.handle(), done.clone());
+    while !done.load(Ordering::Relaxed) {
+        if Instant::now() >= deadline {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "KWin did not acknowledge input",
+            ));
+        }
+        dispatch_until(queue, state, deadline)?;
+    }
+    Ok(())
+}
+
+/// 送った要求を届け、`deadline` まで KWin からの出来事を待って処理する。応答しない KWin でも、期限で戻る。
+fn dispatch_until(
+    queue: &mut wayland_client::EventQueue<State>,
+    state: &mut State,
+    deadline: Instant,
+) -> std::io::Result<()> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    queue.flush().map_err(std::io::Error::other)?;
+    if queue
+        .dispatch_pending(state)
+        .map_err(std::io::Error::other)?
+        != 0
+    {
+        return Ok(());
+    }
+    if let Some(guard) = queue.prepare_read() {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let timeout = Timespec {
+            tv_sec: left.as_secs() as i64,
+            tv_nsec: i64::from(left.subsec_nanos()),
+        };
+        let fd = guard.connection_fd();
+        let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+        if poll(&mut fds, Some(&timeout))? > 0 {
+            guard.read().map_err(std::io::Error::other)?;
+        }
+    }
+    queue
+        .dispatch_pending(state)
+        .map(drop)
+        .map_err(std::io::Error::other)
 }
 
 impl Drop for FakeInput {
@@ -426,7 +483,7 @@ impl Cast {
         let stream = screencast.stream_output(&output, CURSOR_METADATA, &qh, ());
         let deadline = Instant::now() + CAST_WAIT;
         let node = loop {
-            if let Err(error) = input.dispatch_until(deadline) {
+            if let Err(error) = dispatch_until(&mut input.queue, &mut input.state, deadline) {
                 break Err(error);
             }
             match input.state.cast.take() {
@@ -550,6 +607,22 @@ pub(super) fn chord(app: &str, codes: &[u16], hold: Duration) -> Option<std::io:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_sync_times_out_when_the_wayland_peer_stays_silent() {
+        use std::os::unix::net::UnixStream;
+
+        let (client, _silent_peer) = UnixStream::pair().unwrap();
+        let wayland = Wayland::from_socket(client).unwrap();
+        let err = sync_input(
+            &wayland,
+            &mut wayland.new_event_queue(),
+            &mut State::default(),
+            Instant::now() + Duration::from_millis(20),
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+    }
 
     #[test]
     fn the_windows_script_replies_to_the_caller_with_the_visible_windows() {
