@@ -15,19 +15,19 @@ The keys follow your PC. They switch to the keyboard layout and input method of 
 
 ## Types of keyboard
 
-There are three types. Every type uses the same key size, and you choose the one you want in [the settings](#settings).
+There are three types. Every type uses the same key size, and you choose the one you want in [the settings](#settings). Switch between them below to compare.
 
-**Full size** has every key: the function keys, the navigation and arrow keys, and the numeric keypad. This is the default.
+<ShotCarousel
+  slides={[
+    { name: "keyboard", label: "Full size", alt: "The full size keyboard", width: 1552, height: 496 },
+    { name: "keyboard-tenkeyless", label: "Tenkeyless", alt: "The tenkeyless keyboard", width: 1264, height: 552 },
+    { name: "keyboard-compact", label: "Compact", alt: "The compact keyboard", width: 1040, height: 456 },
+  ]}
+/>
 
-<Shot name="keyboard" alt="The full size keyboard" width={1552} height={496} />
-
-**Tenkeyless** leaves out the numeric keypad, so it is narrower.
-
-<Shot name="keyboard-tenkeyless" alt="The tenkeyless keyboard" width={1264} height={552} />
-
-**Compact** keeps the letters, the numbers and the main modifier keys, and is the smallest.
-
-<Shot name="keyboard-compact" alt="The compact keyboard" width={1040} height={456} />
+- **Full size** has every key: the function keys, the navigation and arrow keys, and the numeric keypad. This is the default.
+- **Tenkeyless** leaves out the numeric keypad, so it is narrower.
+- **Compact** keeps the letters, the numbers and the main modifier keys, and is the smallest.
 
 ## Show the keyboard
 
@@ -39,7 +39,7 @@ To type into an app on your PC, open the keyboard from the screen that mirrors i
 2. Point at the mirrored screen. Its navigation bar appears below it.
 3. Press the keyboard button <Mark n={1} /> on the navigation bar. The button turns blue while the keyboard is open.
 
-<Shot name="keyboard-button" alt="The keyboard button on the navigation bar" width={528} height={118} marks={[[1, 406, 24]]} />
+<Shot name="keyboard-button" alt="The keyboard button on the navigation bar" width={528} height={118} marks={[[1, "top", 406, 406, 34]]} />
 
 The keyboard opens in front of you, below eye level and within reach of both hands. It stays open when you switch to another window or panel, and whatever you type goes to the app that is in front on your PC.
 
@@ -51,6 +51,8 @@ Select a text field in nyaw, such as the search field in the launcher. A keyboar
 
 Press the close button on the keyboard. The keyboard that you opened from a mirrored screen also closes when you press the keyboard button on the navigation bar again, or when that screen is closed or put away.
 
+<Shot name="keyboard-compact" alt="The compact keyboard with its close button circled" width={1040} height={456} ring={[976, 64, 38]} />
+
 ## Use the keyboard
 
 Press a key by pointing at it and pulling the trigger. The numbers in the picture match the numbered keys below. Keys that are not on your type of keyboard are left out.
@@ -61,14 +63,14 @@ Press a key by pointing at it and pulling the trigger. The numbers in the pictur
   width={1552}
   height={496}
   marks={[
-    [1, 136, 72],
-    [2, 996, 140],
-    [3, 46, 334],
-    [4, 456, 396],
-    [5, 600, 396],
-    [6, 1128, 296],
-    [7, 1262, 140],
-    [8, 1420, 72],
+    [1, "top", 200, 200, 44],
+    [2, "top", 440, 440, 140],
+    [3, "left", 360, 44, 360],
+    [4, "bottom", 456, 456, 452],
+    [5, "bottom", 600, 600, 452],
+    [6, "bottom", 1128, 1128, 452],
+    [7, "bottom", 1320, 1320, 452],
+    [8, "top", 1480, 1480, 48],
   ]}
 />
 
@@ -93,11 +95,11 @@ Open Settings, choose Input, and then choose Keyboard. The keyboard at the top i
   width={1024}
   height={768}
   marks={[
-    [1, 358, 347],
-    [2, 358, 403],
-    [3, 358, 458],
-    [4, 358, 514],
-    [5, 358, 568],
+    [1, "right", 347, 990, 347],
+    [2, "right", 403, 990, 403],
+    [3, "right", 458, 990, 458],
+    [4, "right", 514, 990, 514],
+    [5, "right", 568, 990, 568],
   ]}
 />
 
