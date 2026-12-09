@@ -743,3 +743,112 @@ fn a_removal_revokes_its_folder_in_either_save_order() {
     let _ = fs::remove_file(&path);
     let _ = fs::remove_file(path.with_extension("lock"));
 }
+
+/// [`approvals_survive_racing_processes`] が子のプロセスとして動かす役。環境変数で役と、許可のファイルとフォルダーを受け取る。
+#[test]
+#[ignore = "approvals_survive_racing_processes から子のプロセスとして呼ぶ"]
+fn race_child() {
+    let var = |name: &str| std::env::var(name).unwrap();
+    let path = PathBuf::from(var("NYAW_RACE_FILE"));
+    let dir = PathBuf::from(var("NYAW_RACE_DIR"));
+    let id = var("NYAW_RACE_ID");
+    let mut plugins = Plugins {
+        store: Store::File(path),
+        ..Plugins::default()
+    };
+    let save = |plugins: &mut Plugins, remove: Option<PathBuf>| {
+        let (written, removed) = plugins.save(remove).1();
+        written.unwrap();
+        if let Some(removed) = removed {
+            removed.unwrap();
+        }
+    };
+    let grant = || Grant {
+        dir: dir.clone(),
+        permissions: Vec::new(),
+    };
+    match var("NYAW_RACE_ROLE").as_str() {
+        // 有効と無効を繰り返し、無効で終わる。
+        "toggle" => {
+            for _ in 0..RACE_ROUNDS {
+                plugins.grant(&id, grant());
+                save(&mut plugins, None);
+                plugins.revoke(&id, dir.clone());
+                save(&mut plugins, None);
+            }
+        }
+        // 無効と有効を繰り返し、有効で終わる。
+        "keep" => {
+            for _ in 0..RACE_ROUNDS {
+                plugins.revoke(&id, dir.clone());
+                save(&mut plugins, None);
+                plugins.grant(&id, grant());
+                save(&mut plugins, None);
+            }
+        }
+        // ほかの役が動いている間に、フォルダーを削除する。
+        "remove" => {
+            std::thread::sleep(Duration::from_millis(50));
+            lock(&plugins.pending).push(Edit::Removed(dir.clone()));
+            save(&mut plugins, Some(dir));
+        }
+        // 削除と重なるように、同じフォルダーを有効にし続ける（古い一覧から有効にする）。
+        "enable" => {
+            for _ in 0..RACE_ROUNDS * 2 {
+                plugins.grant(&id, grant());
+                save(&mut plugins, None);
+            }
+        }
+        role => panic!("unknown role {role}"),
+    }
+}
+
+const RACE_ROUNDS: usize = 40;
+
+/// 4 つの nyaw（プロセス）が同じ許可のファイルに同時に保存しても、取り消した許可は戻らず、削除したフォルダーへの許可は
+/// 残らない。
+#[test]
+fn approvals_survive_racing_processes() {
+    let toggle = plugin_dir("race-toggle", "com.example.toggle", COUNTER);
+    let keep = plugin_dir("race-keep", "com.example.keep", COUNTER);
+    let removed = plugin_dir("race-removed", "com.example.removed", COUNTER);
+    let path = toggle.parent().unwrap().join("race-processes.toml");
+    let _ = fs::remove_file(&path);
+    let roles = [
+        ("toggle", &toggle, "com.example.toggle"),
+        ("keep", &keep, "com.example.keep"),
+        ("remove", &removed, "com.example.removed"),
+        ("enable", &removed, "com.example.removed"),
+    ];
+    let exe = std::env::current_exe().unwrap();
+    let children: Vec<_> = roles
+        .iter()
+        .map(|(role, dir, id)| {
+            std::process::Command::new(&exe)
+                .args(["--ignored", "--exact", "tests::race_child", "--quiet"])
+                .env("NYAW_RACE_ROLE", role)
+                .env("NYAW_RACE_FILE", &path)
+                .env("NYAW_RACE_DIR", dir)
+                .env("NYAW_RACE_ID", id)
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for (mut child, (role, ..)) in children.into_iter().zip(roles) {
+        assert!(child.wait().unwrap().success(), "{role} が失敗した");
+    }
+    let file: ApprovalFile = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let ids: Vec<_> = file.enabled.keys().map(String::as_str).collect();
+    assert_eq!(
+        ids,
+        ["com.example.keep"],
+        "取り消した許可も、削除したフォルダーへの許可も残らない"
+    );
+    assert_eq!(file.enabled["com.example.keep"].dir, keep);
+    assert!(!removed.exists());
+    let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(path.with_extension("lock"));
+    let _ = fs::remove_dir_all(&toggle);
+    let _ = fs::remove_dir_all(&keep);
+}
