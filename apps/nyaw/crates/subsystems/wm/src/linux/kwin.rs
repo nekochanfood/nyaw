@@ -588,18 +588,28 @@ pub(super) fn chord(app: &str, codes: &[u16], hold: Duration) -> Option<std::io:
     let mut send = || -> std::io::Result<()> {
         // 1 つずつ届け、間を置く。KWin は、修飾キーの直後のキーを、前の修飾子の状態のままアプリへ送ることがある
         // （desktop の VR のキーボードと同じ扱い）。
+        let mut pressed = 0;
+        let mut result = Ok(());
         for (i, &code) in codes.iter().enumerate() {
             if i > 0 {
                 std::thread::sleep(MODIFIER_SETTLE);
             }
             input.fake.keyboard_key(code.into(), 1);
-            input.flush()?;
+            // 応答が遅れて失敗しても、要求は KWin に届いていることがあるので、押したことにする。
+            pressed = i + 1;
+            result = input.flush();
+            if result.is_err() {
+                break;
+            }
         }
-        std::thread::sleep(hold);
-        for &code in codes.iter().rev() {
+        if result.is_ok() {
+            std::thread::sleep(hold);
+        }
+        // 途中で失敗しても、押したキーは離す。
+        for &code in codes[..pressed].iter().rev() {
             input.fake.keyboard_key(code.into(), 0);
         }
-        input.flush()
+        result.and(input.flush())
     };
     Some(send())
 }
