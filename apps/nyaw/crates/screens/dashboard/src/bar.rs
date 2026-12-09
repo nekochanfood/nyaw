@@ -252,7 +252,7 @@ impl Dashboard {
                     dashboard,
                 }
             })
-            .sized(MENU_M, MENU_PX)
+            .sized(menu_m(), menu_px())
             // バーは内容幅で中央配置され、幅は配信等で変動する。現在のバーの左端に合わせて開く。
             .offset(menu_offset(f32::from(self.scroll.bounds().left())))
             .without_resize();

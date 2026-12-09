@@ -201,10 +201,40 @@ pub fn run(run: &str) -> ExitCode {
         board: panels.clone(),
     };
     desktop::show_one_screen();
+    dashboard::hide_debug_menu();
+    let shot = &script.shots[index];
+    if let Some(apps) = &shot.apps {
+        let sample = apps
+            .iter()
+            .enumerate()
+            .map(|(i, app)| desktop::InstalledApp {
+                name: app.name.clone(),
+                id: format!("sample-app-{i}"),
+                exe: app.exe.clone(),
+                icon: None,
+            })
+            .collect();
+        desktop::set_sample_apps(Some(sample));
+    }
+    if let Some(windows) = &shot.windows {
+        let sample = windows
+            .iter()
+            .enumerate()
+            .map(|(i, win)| {
+                let mut source = desktop::mock::with_target(
+                    desktop::mock::source(&win.title, desktop::SourceKind::Window),
+                    (i + 1) as isize,
+                );
+                source.app = win.app.clone();
+                source
+            })
+            .collect();
+        desktop::set_sample_windows(Some(sample));
+    }
     // 遠いパネルの解像度を下げない。
     let mut config = Config::default();
     config.kernel.lod_quality = LodQuality::Off;
-    config.app = script.shots[index].config.clone();
+    config.app = shot.config.clone();
     // 見た目ごとに起動し直すときは、その見た目で始める。
     if let [look] = &looks[..] {
         put(&mut config.app, "design", "theme", &look.theme);
@@ -213,7 +243,33 @@ pub fn run(run: &str) -> ExitCode {
     if let Some(clock) = &script.clock {
         i18n::set_now(Some(script::clock(clock).expect("checked when loaded")));
     }
-    let kernel = Kernel::with_backend(Box::new(stage) as Box<dyn VrBackend>, config);
+    let mut kernel = Kernel::with_backend(Box::new(stage) as Box<dyn VrBackend>, config);
+    if !shot.notifications.is_empty() {
+        use kernel::subsystems::notifications::{App as NoteApp, Notification, Notifications};
+        let now = std::time::SystemTime::from(i18n::now());
+        let list = shot
+            .notifications
+            .iter()
+            .enumerate()
+            .map(|(i, note)| Notification {
+                id: (i + 1) as u32,
+                app: NoteApp {
+                    id: format!("sample-note-app-{i}"),
+                    name: note.app.clone(),
+                    icon: None,
+                },
+                title: note.title.clone(),
+                body: note.body.clone(),
+                arrived: now
+                    .checked_sub(Duration::from_secs(note.minutes_ago * 60))
+                    .unwrap_or(now),
+                url: None,
+                actions: Vec::new(),
+            })
+            .collect();
+        let (notifications, _rx) = Notifications::fixed(list);
+        kernel.set_notifications(notifications);
+    }
     let saved = preferences::Preferences::load(kernel.app_config());
     // 本番（nyaw の src/main.rs）と同じパネル: wrist（ダッシュボードと通知を含む）、指す絵、初回だけセットアップ。
     let mut specs = vec![app_shell::spec(

@@ -11,7 +11,12 @@ use serde::Deserialize;
 use crate::roles::{Role, Roles};
 
 /// ダッシュボードのバーのボタン: 名前と、描かれた範囲の左端からボタンの中心までの距離（px）。
-pub const BAR_BUTTONS: [(&str, u32); 2] = [("clock", 143), ("monitor", 310)];
+pub const BAR_BUTTONS: [(&str, u32); 4] = [
+    ("menu", 56),
+    ("clock", 143),
+    ("launcher", 230),
+    ("monitor", 310),
+];
 /// コントローラーのボタンの名前（`tap`、`hold`）。
 pub const BUTTONS: [&str; 3] = ["trigger", "grab", "x"];
 /// テーマの名前。
@@ -77,7 +82,47 @@ pub struct Shot {
     pub each_look: bool,
     /// この撮影だけで撮る見た目（省くと台本の `looks`）
     pub looks: Option<Vec<Look>>,
+    /// 通知センターに並べる見本の通知（省くと空）
+    #[serde(default)]
+    pub notifications: Vec<SampleNotification>,
+    /// ランチャーの「すべてのアプリ」に並べる見本のアプリ（省くと OS の一覧）
+    #[serde(default)]
+    pub apps: Option<Vec<SampleApp>>,
+    /// ランチャーの「実行中のアプリ」に並べる見本のウィンドウ（省くと OS の一覧）
+    #[serde(default)]
+    pub windows: Option<Vec<SampleWindow>>,
     pub steps: Vec<Step>,
+}
+
+/// 通知センターに並べる見本の通知。
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SampleNotification {
+    pub app: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    /// 現在の時計から何分前に届いたか（省くと 0）
+    #[serde(default)]
+    pub minutes_ago: u64,
+}
+
+/// ランチャーの「すべてのアプリ」に並べる見本のアプリ。
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SampleApp {
+    pub name: String,
+    #[serde(default)]
+    pub exe: Option<String>,
+}
+
+/// ランチャーの「実行中のアプリ」に並べる見本のウィンドウ。
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SampleWindow {
+    pub title: String,
+    #[serde(default)]
+    pub app: Option<String>,
 }
 
 impl Shot {
@@ -909,6 +954,36 @@ steps = [{ strip = { role = "nav-bar", out = "n/{look}.webp" } }, "stop"]
         );
         assert!(load(Path::new("no/such/file.toml")).is_err());
         assert!(scripts(Path::new("no/such/dir")).is_err());
+    }
+
+    #[test]
+    fn sample_data_and_bar_buttons_parse() {
+        let s = script(
+            r##"
+[[shot]]
+name = "samples"
+notifications = [
+  { app = "Calendar", title = "Team sync", body = "Starts in 10 minutes", minutes_ago = 5 },
+  { app = "Mail", title = "Release notes" },
+]
+apps = [
+  { name = "Browser", exe = "browser.exe" },
+  { name = "Notes" },
+]
+windows = [
+  { title = "nyaw Docs", app = "browser.exe" },
+  { title = "Scratchpad" },
+]
+steps = [{ press = "menu" }, { press = "clock" }, { press = "launcher" }, { press = "monitor" }]
+"##,
+        )
+        .unwrap();
+        let shot = &s.shots[0];
+        assert_eq!(shot.notifications.len(), 2);
+        assert_eq!(shot.notifications[0].minutes_ago, 5);
+        assert_eq!(shot.notifications[1].body, "");
+        assert_eq!(shot.apps.as_ref().unwrap().len(), 2);
+        assert_eq!(shot.windows.as_ref().unwrap().len(), 2);
     }
 
     /// 実際の台本（apps/web/studio）が読めて、誤りがない。
