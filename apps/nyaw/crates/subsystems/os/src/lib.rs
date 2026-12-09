@@ -97,17 +97,36 @@ pub fn subdirs(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
     Ok(dirs)
 }
 
+/// [`read_tree`] と [`tree_stamp`] が 1 つのフォルダーの下で調べる項目（ファイルとフォルダー）の数の上限。
+/// 小さなファイルが大量にあるフォルダーで、調べるだけで時間とメモリーを使い切らないようにする。
+pub const MAX_TREE_ENTRIES: usize = 4096;
+
 /// `dir` の下の通常のファイルを順に `visit` に渡す。シンボリックリンクはたどらない（フォルダーの外を読ませないため）。
+/// 項目が [`MAX_TREE_ENTRIES`] を超えたらエラーにする。
 fn walk(
     dir: &Path,
     visit: &mut dyn FnMut(&Path, &fs::Metadata) -> io::Result<()>,
 ) -> io::Result<()> {
+    walk_counted(dir, visit, &mut 0)
+}
+
+fn walk_counted(
+    dir: &Path,
+    visit: &mut dyn FnMut(&Path, &fs::Metadata) -> io::Result<()>,
+    seen: &mut usize,
+) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
+        *seen += 1;
+        if *seen > MAX_TREE_ENTRIES {
+            return Err(io::Error::other(format!(
+                "more than {MAX_TREE_ENTRIES} files and folders"
+            )));
+        }
         let entry = entry?;
         let kind = entry.file_type()?;
         let path = entry.path();
         if kind.is_dir() {
-            walk(&path, visit)?;
+            walk_counted(&path, visit, seen)?;
         } else if kind.is_file() {
             visit(&path, &entry.metadata()?)?;
         }
@@ -152,6 +171,16 @@ mod tests {
         assert_eq!(names, ["init.luau", "locales/ja.toml"]);
         assert_eq!(files[0].1, b"return 1");
         assert!(read_tree(&dir, 4).is_err(), "上限を超えたら読まない");
+        let many = dir.join("many");
+        fs::create_dir_all(&many).unwrap();
+        for i in 0..MAX_TREE_ENTRIES {
+            fs::write(many.join(i.to_string()), "").unwrap();
+        }
+        assert!(
+            tree_stamp(&dir).is_err(),
+            "項目が多すぎるフォルダーは調べない"
+        );
+        fs::remove_dir_all(&many).unwrap();
         let before = tree_stamp(&dir).unwrap();
         fs::write(dir.join("extra.luau"), "").unwrap();
         assert_ne!(tree_stamp(&dir).unwrap(), before, "ファイルを足すと変わる");

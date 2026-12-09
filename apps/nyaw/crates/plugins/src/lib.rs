@@ -31,12 +31,16 @@ use vm::{Timer, Vm};
 const POLL: Duration = Duration::from_millis(500);
 /// 1 つのプラグインのファイルの大きさの合計の上限（バイト）。
 pub const SIZE_LIMIT: u64 = 8 << 20;
+/// 1 回の見張りで読むファイルの大きさの合計の上限（超えた分のフォルダーは次の見張りで読む）。
+const BATCH_LIMIT: u64 = 2 * SIZE_LIMIT;
 
 static DEV_DIRS: OnceLock<Vec<PathBuf>> = OnceLock::new();
 /// 読み込みの通し番号。古い VM の関数を新しい VM で呼ばないよう、ハンドラが持つ。
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 /// 更新時刻を調べられなかったフォルダーの印（調べられるまで、読み直しを繰り返さない）。
 const UNREADABLE: u64 = u64::MAX;
+/// 次の見張りで読み直させる印。
+const RELOAD: u64 = u64::MAX - 1;
 
 /// 開発用に読み込むフォルダー（`--plugins=<dir>`。下の各フォルダーが 1 つのプラグイン）。[`start`] より前に一度だけ指定する。
 pub fn set_dev_dirs(dirs: Vec<PathBuf>) {
@@ -51,6 +55,8 @@ pub struct Plugin {
     error: Option<String>,
     stamp: u64,
     generation: u64,
+    /// ほかのプラグインが使っていたので読み込まなかった ID（そのプラグインが消えたら読み直す）。
+    wanted: Option<String>,
 }
 
 impl Plugin {
@@ -200,6 +206,7 @@ fn scan(
 ) -> Vec<Change> {
     let mut reads = Vec::new();
     let mut seen = Vec::new();
+    let mut batch = 0;
     for root in roots {
         let dirs = match os::subdirs(root) {
             Ok(dirs) => {
@@ -235,8 +242,15 @@ fn scan(
             if known.iter().any(|(d, s)| *d == dir && *s == stamp) {
                 continue;
             }
+            // 1 回に読む量の合計に上限を設け、残りは次の見張りで読む（読んだ中身は描画のスレッドに渡るまで持つため）。
+            if batch >= BATCH_LIMIT {
+                continue;
+            }
             let files =
                 files.unwrap_or_else(|| os::read_tree(&dir, SIZE_LIMIT).map_err(|e| e.to_string()));
+            if let Ok(files) = &files {
+                batch += files.iter().map(|(_, b)| b.len() as u64).sum::<u64>();
+            }
             reads.push(Change::Read { dir, stamp, files });
         }
     }
@@ -305,6 +319,20 @@ fn apply(changes: Vec<Change>, cx: &mut App) -> bool {
     if touched.is_empty() {
         return false;
     }
+    // ID が重なって読み込まなかったフォルダーは、その ID が空いたら次の見張りで読み直す。
+    cx.update_global::<Plugins, _>(|plugins, _| {
+        let taken: Vec<String> = plugins
+            .list
+            .iter()
+            .filter(|p| p.wanted.is_none())
+            .map(Plugin::key)
+            .collect();
+        for p in &mut plugins.list {
+            if p.wanted.as_ref().is_some_and(|id| !taken.contains(id)) {
+                p.stamp = RELOAD;
+            }
+        }
+    });
     for key in touched {
         notify(&key, cx);
     }
@@ -327,6 +355,7 @@ fn load(
         error: None,
         stamp,
         generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
+        wanted: None,
     };
     let result = files.and_then(|files| {
         let manifest = files
@@ -336,6 +365,7 @@ fn load(
         let text = std::str::from_utf8(&manifest.1).map_err(|_| "plugin.toml: not UTF-8")?;
         let manifest = Manifest::parse(text, false).map_err(|e| e.to_string())?;
         if taken.contains(&manifest.id) {
+            plugin.wanted = Some(manifest.id.clone());
             return Err(format!(
                 "another plugin already uses the id {:?}",
                 manifest.id

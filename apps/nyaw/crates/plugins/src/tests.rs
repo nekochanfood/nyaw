@@ -150,6 +150,9 @@ fn the_same_id_is_loaded_only_once(cx: &mut TestAppContext) {
             list[1].error.as_deref(),
             Some("another plugin already uses the id \"com.example.dup\"")
         );
+        // 先のプラグインが消えたら、後のフォルダーを次の見張りで読み直す。
+        assert!(apply(vec![Change::Removed(a.clone())], cx));
+        assert_eq!(cx.global::<Plugins>().list[0].stamp, RELOAD);
     });
 }
 
