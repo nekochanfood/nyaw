@@ -8,6 +8,7 @@ use gpui::{
 };
 use kernel::PanelId;
 use mlua::{Function, Value};
+use std::path::PathBuf;
 use std::rc::Rc;
 use ui::PanelSpec;
 
@@ -15,6 +16,8 @@ use crate::{Plugins, tree};
 
 pub struct PluginPage {
     key: Rc<str>,
+    /// 開いたときのプラグインのフォルダー（同じ ID を後から別のフォルダーが使っても、このページには出さない）。
+    dir: PathBuf,
 }
 
 /// パネル `from` の隣に、プラグイン `key` のページを開く。`title` はナビゲーションバーの題名。
@@ -22,26 +25,33 @@ pub fn page_spec(from: PanelId, key: String, title: String) -> PanelSpec {
     PanelSpec::spawn(from, move |panel, _, cx: &mut Context<PluginPage>| {
         let view = cx.weak_entity();
         let watched = key.clone();
+        let dir = crate::dir(&key, cx).unwrap_or_default();
         cx.update_global::<Plugins, _>(|p, _| p.views.push((watched, panel, view)));
-        PluginPage { key: key.into() }
+        PluginPage {
+            key: key.into(),
+            dir,
+        }
     })
     .titled_text(title)
 }
 
+/// ハンドラの呼び先（プラグインと、描画木を作った読み込みの番号）。
 #[derive(Clone)]
-struct Invoke(Rc<str>);
+struct Invoke(Rc<str>, u64);
 
 impl tree::Handler for Invoke {
     fn call(&self, f: &Function, args: Value, _: &mut Window, cx: &mut App) {
-        crate::call(&self.0, f, args, cx);
+        crate::call(&self.0, self.1, f, args, cx);
     }
 }
 
 impl Render for PluginPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let body = match crate::render(&self.key, cx) {
-            Ok(node) => tree::element(node, &theme, &Invoke(self.key.clone())),
+        let body = match crate::render(&self.key, &self.dir, cx) {
+            Ok((node, generation)) => {
+                tree::element(node, &theme, &Invoke(self.key.clone(), generation))
+            }
             Err(e) => error(&theme, i18n::t(cx, "plugins.error"), e),
         };
         components::card_panel(&theme)

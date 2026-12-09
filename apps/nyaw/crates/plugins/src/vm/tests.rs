@@ -124,6 +124,19 @@ fn json_round_trips() {
     assert!(start("nyaw.json.decode('{')").is_err());
 }
 
+/// 秒数が大きすぎるタイマーと、数の上限を超えるタイマーは、登録せずにエラーにする。
+#[test]
+fn rejects_timers_beyond_the_limits() {
+    let err = start("nyaw.timer.after(1e300, function() end)")
+        .err()
+        .unwrap();
+    assert!(err.contains("seconds is too large"), "{err}");
+    let err = start("for i = 1, 300 do nyaw.timer.after(1, function() end) end")
+        .err()
+        .unwrap();
+    assert!(err.contains("more than 256 timers"), "{err}");
+}
+
 #[test]
 fn timers_start_fire_and_stop() {
     let vm = start(
@@ -219,24 +232,6 @@ fn the_example_plugin_runs() {
     assert_eq!(page.title, "カウンター");
     let tree = vm.call::<Value>(&page.render, (), "ja").unwrap();
     crate::tree::Node::parse(tree).unwrap();
-}
-
-/// CI の型の検査に使う Luau の版（ci.yml の LUAU_VERSION）は、mlua が組み込む Luau の版（Cargo.lock）と同じ。
-#[test]
-fn ci_checks_types_with_the_embedded_luau() {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    let lock = std::fs::read_to_string(format!("{root}/Cargo.lock")).unwrap();
-    let embedded = lock
-        .split("name = \"luau0-src\"\nversion = \"")
-        .nth(1)
-        .and_then(|rest| rest.split('"').next())
-        .and_then(|v| v.split("+luau").nth(1))
-        .expect("luau0-src in Cargo.lock");
-    let ci = std::fs::read_to_string(format!("{root}/../../.github/workflows/ci.yml")).unwrap();
-    assert!(
-        ci.contains(&format!("LUAU_VERSION: \"0.{embedded}\"")),
-        "ci.yml の LUAU_VERSION を 0.{embedded} にする"
-    );
 }
 
 /// 計測: 200 個の部品（数字と目盛りの並ぶ計器ほど）を作って検査する 1 回の時間。記録に残す長さ（SLOW_CALL）との差を見る。

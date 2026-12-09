@@ -9,6 +9,7 @@ import { Lifebuoy } from "@phosphor-icons/react/dist/csr/Lifebuoy";
 import { ListChecks } from "@phosphor-icons/react/dist/csr/ListChecks";
 import { Package } from "@phosphor-icons/react/dist/csr/Package";
 import { Play } from "@phosphor-icons/react/dist/csr/Play";
+import { PuzzlePiece } from "@phosphor-icons/react/dist/csr/PuzzlePiece";
 import { Scales } from "@phosphor-icons/react/dist/csr/Scales";
 import { Users } from "@phosphor-icons/react/dist/csr/Users";
 import { VirtualReality } from "@phosphor-icons/react/dist/csr/VirtualReality";
@@ -26,6 +27,7 @@ const ICONS: Record<DocIconName, Icon> = {
   ListChecks,
   Package,
   Play,
+  PuzzlePiece,
   Scales,
   Users,
   VirtualReality,

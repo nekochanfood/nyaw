@@ -21,6 +21,8 @@ pub const LOAD_BUDGET: Duration = Duration::from_millis(200);
 pub const MEMORY_LIMIT: usize = 32 << 20;
 /// 繰り返すタイマーの最短の間隔。
 const MIN_INTERVAL: f64 = 0.01;
+/// 1 つのプラグインが同時に動かせるタイマーの数（ホストがタイマーごとにタスクで待つため）。
+const MAX_TIMERS: usize = 256;
 
 /// `nyaw.ui` の部品を作る関数。部品はただのテーブルで、ホストが検査して描く（`tree.rs`）。
 const UI: &str = include_str!("ui.luau");
@@ -178,9 +180,15 @@ impl Vm {
                 } else {
                     seconds
                 };
+                let after = Duration::try_from_secs_f64(seconds)
+                    .map_err(|_| mlua::Error::runtime("seconds is too large"))?;
+                if shared.timers.borrow().len() >= MAX_TIMERS {
+                    return Err(mlua::Error::runtime(format!(
+                        "more than {MAX_TIMERS} timers are running"
+                    )));
+                }
                 let id = NEXT_TIMER.fetch_add(1, Ordering::Relaxed);
                 shared.timers.borrow_mut().insert(id, (f, repeat));
-                let after = Duration::from_secs_f64(seconds);
                 shared
                     .started
                     .borrow_mut()
@@ -239,6 +247,17 @@ impl Vm {
     /// 前回から動き始めたタイマー。
     pub fn take_started(&self) -> Vec<Timer> {
         std::mem::take(&mut *self.shared.started.borrow_mut())
+    }
+
+    /// テスト用: `code` を実行する関数。
+    #[cfg(test)]
+    pub fn function(&self, code: &str) -> Function {
+        self.lua.load(code).into_function().unwrap()
+    }
+
+    /// タイマー `id` が動いているか（止めたか、1 回限りで呼び終えたものは `false`）。
+    pub fn has_timer(&self, id: u64) -> bool {
+        self.shared.timers.borrow().contains_key(&id)
     }
 
     /// 時間が来たタイマー `id` の関数（止めたか、1 回限りで呼び終えたものは `None`）。

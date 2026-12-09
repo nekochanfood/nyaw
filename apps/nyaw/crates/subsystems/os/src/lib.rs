@@ -50,14 +50,20 @@ pub fn write_file(path: &Path, contents: &str) -> io::Result<()> {
 /// `dir` の下のファイル（サブディレクトリを含む）を、`dir` からの相対パス（区切りは `/`）と中身の組で返す。並びはパスの順。
 /// 大きさの合計が `limit` バイトを超えたら読むのをやめてエラーにする（利用者が置いたフォルダーを読むため）。
 pub fn read_tree(dir: &Path, limit: u64) -> io::Result<Vec<(String, Vec<u8>)>> {
+    use std::io::Read;
     let mut files = Vec::new();
     let mut total = 0;
-    walk(dir, &mut |path, meta| {
-        total += meta.len();
+    walk(dir, &mut |path, _| {
+        // 調べた後にファイルが伸びても上限を超えて読まないよう、残りの量までしか読まない。
+        let mut contents = Vec::new();
+        fs::File::open(path)?
+            .take(limit - total + 1)
+            .read_to_end(&mut contents)?;
+        total += contents.len() as u64;
         if total > limit {
             return Err(io::Error::other(format!("larger than {limit} bytes")));
         }
-        files.push((relative(dir, path), fs::read(path)?));
+        files.push((relative(dir, path), contents));
         Ok(())
     })?;
     files.sort_by(|a, b| a.0.cmp(&b.0));

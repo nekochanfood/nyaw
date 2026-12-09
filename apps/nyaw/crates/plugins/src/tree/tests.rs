@@ -104,6 +104,31 @@ fn limits_the_size_of_a_tree() {
     assert_eq!(wide.unwrap_err(), "more than 2000 ui elements");
     let deep = parse("local n = ui.text('x') for i = 1, 40 do n = ui.column { n } end return n");
     assert_eq!(deep.unwrap_err(), "ui elements nested deeper than 32");
+    let long = parse("return ui.text(string.rep('x', 5000))");
+    assert_eq!(long.unwrap_err(), "text: text is longer than 4096 bytes");
+    // 同じ文字列を使い回しても、合計で数える。
+    let shared = parse(
+        "local s = string.rep('x', 4000) local c = ui.column {} for i = 1, 100 do c[i] = ui.text(s) end return c",
+    );
+    assert_eq!(
+        shared.unwrap_err(),
+        "the ui elements hold more than 262144 bytes of text"
+    );
+}
+
+/// 検査はメタメソッドを呼ばない（呼ぶと、時間の上限の外でプラグインのコードが動く）。
+#[test]
+fn parsing_does_not_run_metamethods() {
+    let trap = "setmetatable({}, { __index = function() while true do end end })";
+    assert_eq!(
+        parse(&format!("return {trap}")).unwrap_err(),
+        "ui element without kind"
+    );
+    let node = parse(
+        "local c = setmetatable(ui.column { ui.text('a') }, { __index = function() while true do end end }) return c",
+    )
+    .unwrap();
+    assert!(matches!(node, Node::Stack { children, .. } if children.len() == 1));
 }
 
 /// プラグインが名前で選べるアイコンは、名前の順に並び、重複しない（一覧を文書と型定義に写すため）。

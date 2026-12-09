@@ -13,6 +13,7 @@ export const DOC_ICON_NAMES = [
   "ListChecks",
   "Package",
   "Play",
+  "PuzzlePiece",
   "Scales",
   "Users",
   "VirtualReality",
