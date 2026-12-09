@@ -682,3 +682,32 @@ fn stream_button_goes_as_soon_as_its_panel_closes(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 0);
 }
+
+/// 例のプラグイン（数を数えるページ）を読み込む。
+fn load_counter(cx: &mut App) {
+    let example = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../plugins/examples/counter"
+    );
+    plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
+}
+
+/// バーに固定したプラグインのボタンだけを出し、押すとそのページをバーにはめる。
+#[gpui::test]
+fn a_pinned_plugin_opens_its_page_from_the_bar(cx: &mut TestAppContext) {
+    const BUTTON: &str = "dashboard-plugin-io.github.example.counter";
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+        load_counter(cx);
+        Dashboard::new(1, summon, summon, cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds(BUTTON).is_none(), "固定するまでは出さない");
+    cx.update(|_, cx| plugins::pin("io.github.example.counter", true, cx));
+    redraw_bar(cx);
+    click(cx, BUTTON);
+    open_spawned(cx, 2);
+    assert!(commands(cx, 2).iter().any(docked_to_bar));
+    let page = Page::Plugin("io.github.example.counter".into());
+    assert_eq!(cx.update(|_, cx| bar.read(cx).current(cx)), Some(page));
+}

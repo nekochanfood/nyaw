@@ -60,6 +60,17 @@ fn approvals_path() -> Option<PathBuf> {
     Some(os::config_dir()?.join("plugins.toml"))
 }
 
+/// バーに固定したプラグインを書くファイル（`pinned` に ID を並べた順）。
+fn pins_path() -> Option<PathBuf> {
+    Some(os::config_dir()?.join("plugin-pins.toml"))
+}
+
+#[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct PinFile {
+    #[serde(default)]
+    pinned: Vec<String>,
+}
+
 /// プラグインの出どころ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -163,6 +174,10 @@ pub struct Summary {
     pub disabled: bool,
     /// ページの題名（ページを登録していなければ `None`）。
     pub page: Option<String>,
+    /// ページのアイコンの名前（[`icon`] で引く）。
+    pub icon: Option<String>,
+    /// バーに固定している（[`pin`]）。
+    pub pinned: bool,
     pub error: Option<String>,
 }
 
@@ -178,6 +193,11 @@ pub struct Plugins {
     store: Store,
     /// まだファイルに書けていない、この nyaw での許可の変更。
     pending: Arc<Mutex<Pending>>,
+    /// バーに固定したプラグインの ID（並べる順）と、それを書くファイル（テストでは `None` で、書かない）。
+    pins: Vec<String>,
+    pins_path: Option<PathBuf>,
+    /// 固定の保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）。
+    pin_saves: u64,
     /// 最後に読んだ許可のファイルの中身（ほかの nyaw が変えたら、読み直して反映する）。
     on_disk: Option<Approvals>,
     /// インストール先。削除はこの直下のフォルダーに限る。
@@ -236,10 +256,14 @@ pub fn start(cx: &mut App) {
         read.inspect_err(|e| logger::warn!("cannot read the plugin approvals", error = e))
             .ok()
     });
+    let pins_path = pins_path();
+    let pins = pins_path.as_deref().map(read_pins).unwrap_or_default();
     cx.set_global(Plugins {
         approvals: on_disk.clone().unwrap_or_default(),
         on_disk,
         store,
+        pins,
+        pins_path,
         installed_root: installed_dir(),
         ..Plugins::default()
     });
@@ -325,7 +349,8 @@ pub fn list(cx: &App) -> Vec<Summary> {
     plugins
         .list
         .iter()
-        .map(|p| Summary {
+        .map(|p| (p, p.vm.as_ref().and_then(|vm| vm.page())))
+        .map(|(p, page)| Summary {
             key: p.key(),
             dir: p.dir.clone(),
             source: p.source,
@@ -346,14 +371,89 @@ pub fn list(cx: &App) -> Vec<Summary> {
                 },
                 |m| m.name.clone(),
             ),
-            page: p
-                .vm
-                .as_ref()
-                .and_then(|vm| vm.page())
-                .map(|page| page.title),
+            page: page.as_ref().map(|page| page.title.clone()),
+            icon: page.and_then(|page| page.icon),
+            pinned: plugins.pins.contains(&p.key()),
             error: p.error.clone(),
         })
         .collect()
+}
+
+/// バーに並べるプラグイン（固定した順）。動いていて、ページを登録しているものだけ。
+pub fn bar(cx: &App) -> Vec<Summary> {
+    let Some(plugins) = cx.try_global::<Plugins>() else {
+        return Vec::new();
+    };
+    let list = list(cx);
+    (plugins.pins.iter())
+        .filter_map(|key| list.iter().find(|p| &p.key == key))
+        .filter(|p| p.page.is_some() && p.error.is_none() && !p.disabled)
+        .cloned()
+        .collect()
+}
+
+/// アイコンの名前 `name` の絵（[`ICONS`] に無ければ `None`）。
+pub fn icon(name: &str) -> Option<&'static design::Icon> {
+    tree::icon(name).ok()
+}
+
+/// プラグイン `key` をバーに固定する（`on` が偽なら外す）。固定したものは末尾に足す。保存に失敗したら、設定の画面に
+/// 出す（固定は今回の起動の間は効く）。
+pub fn pin(key: &str, on: bool, cx: &mut App) {
+    let save = cx.update_global::<Plugins, _>(|plugins, _| {
+        plugins.pins.retain(|k| k != key);
+        if on {
+            plugins.pins.push(key.to_string());
+        }
+        plugins.pin_saves += 1;
+        let file = PinFile {
+            pinned: plugins.pins.clone(),
+        };
+        (plugins.pins_path.clone(), plugins.pin_saves, file)
+    });
+    cx.refresh_windows();
+    let (Some(path), n, file) = save else { return };
+    cx.spawn(async move |cx| {
+        let result = cx
+            .background_executor()
+            .spawn(async move { write_pins(&path, n, &file) })
+            .await;
+        if let Err(e) = result {
+            cx.update(|cx| {
+                add_notice(
+                    Notice::new("plugins.pin_unsaved", e),
+                    Clears::NextAction,
+                    cx,
+                )
+            });
+        }
+    })
+    .detach();
+}
+
+/// 書いた固定の保存の番号。後から頼んだ保存が先に終わっていたら、先に頼んだ保存は書かない。
+static PINS_WRITTEN: Mutex<u64> = Mutex::new(0);
+
+fn write_pins(path: &Path, n: u64, file: &PinFile) -> std::io::Result<()> {
+    let mut written = lock(&PINS_WRITTEN);
+    if *written > n {
+        return Ok(());
+    }
+    let text = toml::to_string(file).map_err(std::io::Error::other)?;
+    os::replace_file(path, &text)?;
+    *written = n;
+    Ok(())
+}
+
+/// 固定のファイルを読む（無いか読めなければ、何も固定していない）。
+fn read_pins(path: &Path) -> Vec<String> {
+    let Ok(text) = os::read_text(path) else {
+        return Vec::new();
+    };
+    toml::from_str::<PinFile>(&text)
+        .inspect_err(|e| logger::warn!("cannot read the plugin pins", error = e.message()))
+        .unwrap_or_default()
+        .pinned
 }
 
 enum Change {

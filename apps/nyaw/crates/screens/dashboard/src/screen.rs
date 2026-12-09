@@ -48,7 +48,7 @@ impl Screen {
         .detach();
         let mut this = Self {
             panel,
-            page,
+            page: page.clone(),
             dashboard,
             sources: Vec::new(),
             pending: None,

@@ -120,7 +120,7 @@ pub const ICONS: &[(&str, &design::Icon)] = &[
     ("x", &icons::X),
 ];
 
-fn icon(name: &str) -> Result<&'static design::Icon, String> {
+pub(crate) fn icon(name: &str) -> Result<&'static design::Icon, String> {
     ICONS
         .iter()
         .find(|(n, _)| *n == name)

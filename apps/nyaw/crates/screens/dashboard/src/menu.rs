@@ -70,11 +70,11 @@ pub struct Menu {
 impl Render for Menu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let item = |id, glyph, key, page| {
+        let item = |id, glyph, key, page: Page| {
             let (dashboard, panel) = (self.dashboard.clone(), self.panel);
             components::menu_item(&theme, id, glyph, i18n::t(cx, key)).on_click(move |_, _, cx| {
                 close(panel, cx);
-                let _ = dashboard.update(cx, |d, cx| d.toggle(page, cx));
+                let _ = dashboard.update(cx, |d, cx| d.toggle(page.clone(), cx));
             })
         };
         let panel = self.panel;

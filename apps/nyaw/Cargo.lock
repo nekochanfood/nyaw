@@ -1434,6 +1434,7 @@ dependencies = [
  "i18n",
  "kernel",
  "logger",
+ "plugins",
  "preferences",
  "ui",
  "updater",
