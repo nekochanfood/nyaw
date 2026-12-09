@@ -518,6 +518,12 @@ fn a_failure_stays_until_it_is_resolved(cx: &mut TestAppContext) {
         finished(8, Ok(()), None, None, cx);
         finished(7, unsaved(), None, None, cx);
         assert!(notices(cx).is_empty(), "もう解けている失敗は知らせない");
+        // 削除をやめた失敗（許可を保存できなかった）は、後の保存が成功しても、フォルダーを消すまで残す。
+        finished(12, unsaved(), Some(dir.clone()), None, cx);
+        finished(13, Ok(()), None, None, cx);
+        assert_eq!(notices(cx).len(), 1);
+        finished(14, Ok(()), Some(dir.clone()), Some(Ok(())), cx);
+        assert!(notices(cx).is_empty());
         // 削除の失敗は、そのフォルダーの削除が成功するまで残す。
         let failed = Some(Err(Notice::new("plugins.remove_failed", "busy")));
         finished(9, Ok(()), Some(dir.clone()), failed, cx);
@@ -528,36 +534,93 @@ fn a_failure_stays_until_it_is_resolved(cx: &mut TestAppContext) {
     });
 }
 
-/// 許可はファイルに保存され、起動し直すと読み戻せる。
+/// 許可はファイルに保存され、起動し直すと読み戻せる。ほかの nyaw が書いた許可は戻さず、読めないファイルは上書きしない。
 #[gpui::test]
 fn approvals_are_saved_and_read_back(cx: &mut TestAppContext) {
     let dir = plugin_dir("saved", "com.example.saved", COUNTER);
     let path = dir.parent().unwrap().join("saved-approvals.toml");
     let _ = fs::remove_file(&path);
+    let target = || Target {
+        key: "com.example.saved",
+        dir: &dir,
+    };
     cx.update(|cx| {
         cx.set_global(Plugins {
-            approvals_path: Some(path.clone()),
+            store: Store::File(path.clone()),
+            ..Plugins::default()
+        });
+        load_now(&dir, Source::Installed, cx);
+        enable(target(), &[], cx);
+    });
+    cx.run_until_parked();
+    let saved = read_approvals(&path).unwrap();
+    cx.update(|cx| assert_eq!(saved, cx.global::<Plugins>().approvals));
+    assert_eq!(saved["com.example.saved"].dir, dir);
+
+    // ほかの nyaw が、別のプラグインを有効にした。
+    let mut other = saved.clone();
+    let grant = Grant {
+        dir: "elsewhere".into(),
+        permissions: Vec::new(),
+    };
+    other.insert("com.example.other".into(), grant);
+    let text = toml::to_string(&ApprovalFile { enabled: other }).unwrap();
+    fs::write(&path, text).unwrap();
+    cx.update(|cx| disable(target(), cx));
+    cx.run_until_parked();
+    let file: ApprovalFile = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let ids: Vec<_> = file.enabled.keys().map(String::as_str).collect();
+    assert_eq!(ids, ["com.example.other"], "自分の分だけを書き換える");
+    cx.update(|cx| assert!(notices(cx).is_empty()));
+
+    // 読めないファイルは上書きせず、保存の失敗を知らせる。
+    fs::write(&path, "broken").unwrap();
+    cx.update(|cx| enable(target(), &[], cx));
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "broken");
+    cx.update(|cx| assert_eq!(notices(cx)[0].key, "plugins.enable_unsaved"));
+    let _ = fs::remove_file(&path);
+}
+
+/// 設定のフォルダーが分からなければ、保存の失敗として知らせる（起動し直すと戻るため）。
+#[gpui::test]
+fn an_unknown_config_folder_is_a_save_failure(cx: &mut TestAppContext) {
+    let dir = plugin_dir("unknown", "com.example.unknown", COUNTER);
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            store: Store::Unknown,
             ..Plugins::default()
         });
         load_now(&dir, Source::Installed, cx);
         let target = Target {
-            key: "com.example.saved",
+            key: "com.example.unknown",
             dir: &dir,
         };
         enable(target, &[], cx);
     });
     cx.run_until_parked();
-    let saved = read_approvals(&path);
-    cx.update(|cx| assert_eq!(saved, cx.global::<Plugins>().approvals));
-    assert_eq!(saved["com.example.saved"].dir, dir);
+    cx.update(|cx| assert_eq!(notices(cx)[0].key, "plugins.enable_unsaved"));
+}
+
+/// 削除が終わった後、見張りが行を外す前に有効にしても、消したフォルダーへの許可は作らない。
+#[gpui::test]
+fn a_removed_folder_cannot_be_enabled(cx: &mut TestAppContext) {
+    let dir = plugin_dir("removed", "com.example.removed", COUNTER);
+    let target = || Target {
+        key: "com.example.removed",
+        dir: &dir,
+    };
     cx.update(|cx| {
-        let target = Target {
-            key: "com.example.saved",
-            dir: &dir,
-        };
-        disable(target, cx);
+        cx.set_global(Plugins::default());
+        load_now(&dir, Source::Installed, cx);
+        remove(target(), cx);
     });
     cx.run_until_parked();
-    assert!(read_approvals(&path).is_empty());
-    let _ = fs::remove_file(&path);
+    assert!(!dir.exists());
+    cx.update(|cx| {
+        assert_eq!(list(cx).len(), 1, "見張りが動くまで、行は残る");
+        enable(target(), &[], cx);
+        assert!(cx.global::<Plugins>().approvals.is_empty());
+        assert_eq!(notices(cx)[0].key, "plugins.changed");
+    });
 }
