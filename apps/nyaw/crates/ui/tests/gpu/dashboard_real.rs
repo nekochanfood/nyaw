@@ -92,7 +92,7 @@ fn find_bar(cx: &mut gpui::App) -> Option<gpui::AnyWindowHandle> {
         .map(Into::into)
 }
 
-fn save(frame: &ui::Frame, path: &str) {
+pub(crate) fn save(frame: &ui::Frame, path: &str) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/tmp")
         .join(path);
