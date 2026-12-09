@@ -49,7 +49,8 @@ fn open<'a>(cx: &'a mut TestAppContext, dir: &Path, key: &str) -> &'a mut Visual
     let key = key.to_string();
     let (_, cx) = cx.add_window_view(move |window, cx| {
         load_now(&dir, cx);
-        Host(page_spec(1, key, "Counter".into()).build(2, window, cx))
+        let dir = dir.clone();
+        Host(page_spec(1, key, dir, "Counter".into()).build(2, window, cx))
     });
     cx.run_until_parked();
     cx
@@ -77,6 +78,7 @@ fn a_page_renders_and_handles_presses(cx: &mut TestAppContext) {
         summary,
         [Summary {
             key: "com.example.counter".into(),
+            dir: dir.clone(),
             name: "Test".into(),
             page: Some("Counter".into()),
             error: None,
@@ -245,5 +247,34 @@ fn timer_tasks_end_with_the_timer(cx: &mut TestAppContext) {
             keys, ["com.example.renamed"; 2],
             "ID を変えても、前の ID のタイマーは捨てる"
         );
+    });
+}
+
+/// 中身を読めなかったプラグインは、次の見張りで読み直す（印を UNREADABLE にする）。
+#[gpui::test]
+fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
+    let dir = plugin_dir("retry", "com.example.retry", COUNTER);
+    cx.update(|cx| {
+        cx.set_global(Plugins::default());
+        let failed = || Change::Read {
+            dir: dir.clone(),
+            stamp: 7,
+            files: Err("denied".into()),
+        };
+        apply(vec![failed()], cx);
+        assert_eq!(cx.global::<Plugins>().list[0].stamp, UNREADABLE);
+        assert_eq!(list(cx)[0].error.as_deref(), Some("denied"));
+        apply(vec![failed()], cx);
+        assert_eq!(list(cx).len(), 1);
+        let files = os::read_tree(&dir, SIZE_LIMIT).map_err(|e| e.to_string());
+        apply(
+            vec![Change::Read {
+                dir: dir.clone(),
+                stamp: 7,
+                files,
+            }],
+            cx,
+        );
+        assert_eq!(list(cx)[0].error, None, "読めるようになったら動く");
     });
 }

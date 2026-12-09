@@ -21,6 +21,9 @@ pub const LOAD_BUDGET: Duration = Duration::from_millis(200);
 pub const MEMORY_LIMIT: usize = 32 << 20;
 /// 繰り返すタイマーの最短の間隔。
 const MIN_INTERVAL: f64 = 0.01;
+/// 1 回の呼び出しで `print` できる行の数と、1 行の長さ（バイト）。
+const MAX_PRINTS: u32 = 100;
+const MAX_PRINT: usize = 1024;
 /// 1 つのプラグインが同時に動かせるタイマーの数（ホストがタイマーごとにタスクで待つため）。
 const MAX_TIMERS: usize = 256;
 
@@ -53,6 +56,8 @@ struct Shared {
     page: RefCell<Option<Page>>,
     timers: RefCell<HashMap<u64, (Function, bool)>>,
     started: RefCell<Vec<Timer>>,
+    /// この呼び出しで `print` した行の数。
+    printed: Cell<u32>,
 }
 
 pub struct Vm {
@@ -119,12 +124,31 @@ impl Vm {
         let globals = lua.globals();
         let tostring: Function = globals.get("tostring")?;
         let id = plugin.to_string();
+        let shared = self.shared.clone();
+        // ログはメインスレッドで書くので、1 回の呼び出しで出せる行と 1 行の長さに上限を設ける。
         let print = lua.create_function(move |_, args: mlua::Variadic<Value>| {
-            let mut parts = Vec::new();
-            for v in args {
-                parts.push(tostring.call::<String>(v)?);
+            let printed = shared.printed.get();
+            if printed >= MAX_PRINTS {
+                return Ok(());
             }
-            logger::info!("plugin output", plugin = id, text = parts.join("\t"));
+            shared.printed.set(printed + 1);
+            let mut line = Vec::new();
+            for (i, v) in args.into_iter().enumerate() {
+                if i > 0 {
+                    line.push(b'\t');
+                }
+                let text = tostring.call::<mlua::LuaString>(v)?;
+                let room = MAX_PRINT.saturating_sub(line.len());
+                line.extend_from_slice(&text.as_bytes()[..text.as_bytes().len().min(room)]);
+                if line.len() >= MAX_PRINT {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&line);
+            logger::info!("plugin output", plugin = id, text = text);
+            if printed + 1 == MAX_PRINTS {
+                logger::info!("plugin output suppressed until the next call", plugin = id);
+            }
             Ok(())
         })?;
         globals.set("print", print)?;
@@ -216,6 +240,7 @@ impl Vm {
         run: impl FnOnce() -> mlua::Result<R>,
     ) -> mlua::Result<R> {
         self.deadline.set(Some(Instant::now() + budget));
+        self.shared.printed.set(0);
         let result = run();
         self.deadline.set(None);
         result

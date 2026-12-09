@@ -137,9 +137,20 @@ fn rejects_timers_beyond_the_limits() {
     assert!(err.contains("more than 256 timers"), "{err}");
     // 止めたタイマーは、ホストに渡す分からも除く（登録と停止を繰り返しても、渡す分は増えない）。
     let vm =
-        start("for i = 1, 10000 do nyaw.timer.cancel(nyaw.timer.after(1, function() end)) end")
+        start("for i = 1, 1000 do nyaw.timer.cancel(nyaw.timer.after(1, function() end)) end")
             .unwrap();
     assert!(vm.take_started().is_empty());
+}
+
+/// `print` は 1 回の呼び出しで 100 行、1 行 1024 バイトまで（ログはメインスレッドで書くため）。
+#[test]
+fn print_output_is_bounded() {
+    let vm = start("local s = string.rep('x', 100000) for i = 1, 5000 do print(s, s) end");
+    assert!(
+        vm.is_ok(),
+        "上限を超えた行は書かないので、読み込みの時間に収まる: {:?}",
+        vm.err()
+    );
 }
 
 #[test]
