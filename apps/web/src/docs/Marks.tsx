@@ -1,0 +1,182 @@
+/*
+  絵（Shot）に振る番号の部品: 絵の上に重ねる SVG のバッジ（MarkBadge）、尾（MarkTail）、丸（MarkRing）と、
+  それを並べる層（MarkLayer）、本文の中の同じ見た目のバッジ（Mark）
+*/
+
+/** 番号の丸の色（背景は進み具合の色、数字はカードの色）。絵の上のバッジ（SVG）と本文のバッジ（[`Mark`]）で同じにする */
+const MARK_FILL = "var(--progress)";
+const MARK_TEXT = "var(--card)";
+
+/** studio が撮るパネルの絵が、パネルの外に持つ余白（影の分。絵の画素）。バッジはこの余白の中から外側へ置く */
+const PANEL_MARGIN = 24;
+/** バッジとパネルの縁との間を空ける幅（絵の画素） */
+const MARK_GAP = 10;
+/** パネルの縁から、バッジの内側の端までの位置（絵の画素。絵の縁から内側へ） */
+const EDGE = PANEL_MARGIN - MARK_GAP;
+
+export type Side = "top" | "bottom" | "left" | "right";
+
+/**
+ * 絵に振る番号: 番号、バッジを置く辺（絵の外側）、その辺に沿った位置（上下の辺は横、左右の辺は縦。絵の画素。左上が原点）、
+ * 尾（テール）が指す先の横と縦。バッジは UI に被せず、絵の外側に置く。尾は細い線で、指す先に小さな点を置く。
+ * バッジの大きさと外側の余白は絵の幅から決め、バッジも尾も絵と同じ縮尺で縮むので、幅が変わってもずれない
+ */
+export type Marks = readonly (readonly [
+  n: number,
+  side: Side,
+  along: number,
+  toX: number,
+  toY: number,
+])[];
+
+/** 絵の 1 か所を囲む丸: 中心の横と縦、半径（絵の画素） */
+export type Ring = readonly [cx: number, cy: number, r: number];
+
+/**
+ * 番号を振る絵の寸法（絵の画素）。バッジの半径は、幅の 2%（本文で 1 辺 20px ほど）を目安にして、読めなくなる小ささを避ける。
+ * `pad` は、バッジを絵の外側へ置くために絵のまわりへ足す余白で、バッジが絵の余白（影の分）を越えて出る分
+ */
+export function markMetrics(width: number, marked: boolean) {
+  const radius = Math.max(width * 0.021, 14);
+  return { radius, pad: marked ? Math.ceil(2 * radius - EDGE + 2) : 0 };
+}
+
+/** SVG のバッジ: 中心 `(x, y)`、半径 `r` の丸に番号 */
+function MarkBadge({ n, x, y, r }: { n: number; x: number; y: number; r: number }) {
+  return (
+    <>
+      <circle cx={x} cy={y} r={r} fill={MARK_FILL} />
+      <text
+        x={x}
+        y={y}
+        fill={MARK_TEXT}
+        fontSize={r * 1.2}
+        fontWeight={700}
+        textAnchor="middle"
+        dominantBaseline="central"
+      >
+        {n}
+      </text>
+    </>
+  );
+}
+
+/** SVG の尾: バッジの中心 `(x, y)` から、指す先 `(toX, toY)` まで細い線を引き、先に小さな点を置く。`r` はバッジの半径 */
+function MarkTail({
+  x,
+  y,
+  toX,
+  toY,
+  r,
+}: {
+  x: number;
+  y: number;
+  toX: number;
+  toY: number;
+  r: number;
+}) {
+  return (
+    <>
+      <line
+        x1={x}
+        y1={y}
+        x2={toX}
+        y2={toY}
+        stroke={MARK_FILL}
+        strokeWidth={r * 0.16}
+        strokeLinecap="round"
+      />
+      <circle cx={toX} cy={toY} r={r * 0.22} fill={MARK_FILL} />
+    </>
+  );
+}
+
+/** SVG の丸: 絵の 1 か所を囲んで強調する */
+function MarkRing({ ring: [cx, cy, r] }: { ring: Ring }) {
+  return <circle cx={cx} cy={cy} r={r} fill="none" stroke={MARK_FILL} strokeWidth={r * 0.14} />;
+}
+
+/** 辺の外側のバッジの中心。バッジの内側の端が、パネルの縁から MARK_GAP だけ離れる */
+function badgeCenter(
+  side: Side,
+  along: number,
+  [width, height]: [number, number],
+  radius: number,
+): [number, number] {
+  switch (side) {
+    case "top":
+      return [along, EDGE - radius];
+    case "bottom":
+      return [along, height - EDGE + radius];
+    case "left":
+      return [EDGE - radius, along];
+    case "right":
+      return [width - EDGE + radius, along];
+  }
+}
+
+/**
+ * 絵（`width` × `height` の画素）の上に重ねる層。尾とバッジ（`marks`）と丸（`ring`）を描く。絵の外側の余白（[`markMetrics`] の
+ * `pad`）も含めて、絵と同じ縮尺で、絵を載せた枠いっぱいに広がる。`anchor` を渡すと、番号 `n` のバッジと尾は、
+ * 見出しの id `<anchor><n>` へのリンクになる（押すと、その番号の説明へ移る）
+ */
+export function MarkLayer({
+  width,
+  height,
+  marks,
+  ring,
+  anchor,
+}: {
+  width: number;
+  height: number;
+  marks?: Marks;
+  ring?: Ring;
+  anchor?: string;
+}) {
+  const { radius, pad } = markMetrics(width, Boolean(marks));
+  return (
+    <svg
+      aria-hidden
+      viewBox={`${-pad} ${-pad} ${width + 2 * pad} ${height + 2 * pad}`}
+      className="pointer-events-none absolute inset-0 h-full w-full"
+    >
+      {ring && <MarkRing ring={ring} />}
+      {marks?.map(([n, side, along, toX, toY]) => {
+        const [x, y] = badgeCenter(side, along, [width, height], radius);
+        const pin = (
+          <>
+            <MarkTail x={x} y={y} toX={toX} toY={toY} r={radius} />
+            <MarkBadge n={n} x={x} y={y} r={radius} />
+          </>
+        );
+        return anchor === undefined ? (
+          <g key={n}>{pin}</g>
+        ) : (
+          // 層は押せないようにしてあるので、リンクだけ押せるようにする
+          <a
+            key={n}
+            href={`#${anchor}${n}`}
+            aria-label={String(n)}
+            style={{ pointerEvents: "auto" }}
+            className="cursor-pointer hover:opacity-75"
+          >
+            {pin}
+          </a>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** 本文の中の番号のバッジ。絵の上のバッジと同じ見た目で、絵の番号と説明を対応させる */
+export function Mark({ n }: { n: number }) {
+  return (
+    <span
+      aria-label={String(n)}
+      style={{ backgroundColor: MARK_FILL, color: MARK_TEXT }}
+      className="mr-1 inline-flex size-[1.5em] items-center justify-center rounded-full align-middle text-[0.8em] leading-none font-bold"
+    >
+      {n}
+    </span>
+  );
+}
