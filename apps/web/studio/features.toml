@@ -20,6 +20,11 @@ name = "keyboard"
 # フルサイズ、テンキーレス、コンパクトの大きさ（コンパクトとテンキーレスは、閉じるボタンの段がある）
 pixels = [[1552, 496], [1264, 552], [1040, 456]]
 
+# ダッシュボードのメニューのポップオーバー（設定・終了の 2 行）
+[[role]]
+name = "menu"
+pixels = [[320, 152]]
+
 # 設定のサイドバーの項目は、パネルの左端から 0.115、上から 0.146（一般）、0.227、0.308、0.389、0.468
 [sequences]
 open_settings = [
@@ -42,23 +47,86 @@ open_mirror = [
   { wait = 1200 },
 ]
 
-# ダッシュボード: 時計のボタンでクイック設定をはめる
+# ダッシュボード: バーだけを表示した姿
 [[shot]]
 name = "dashboard"
 config = { setup = { done = true } }
 steps = [
   { wait = 3000 },
   "dashboard",
-  { press = "clock" },
-  { until = "screen" },
   { wait = 1500 },
   { still = { out = "features/dashboard-{theme}.webp", size = [
     1280,
-    920,
-  ], view = "front", panels = [
+    380,
+  ], view = { center = [
+    0.0,
+    -0.55,
+    -1.3,
+  ], width = 0.72 }, panels = [
     "dashboard",
-    "screen",
   ], background = { dark = "#000000", light = "#f0f0f0" } } },
+  { panel = { role = "dashboard", out = "features/dashboard-bar-{theme}.webp" } },
+]
+
+# ダッシュボード: 左端のメニュー
+[[shot]]
+name = "dashboard-menu"
+config = { setup = { done = true } }
+steps = [
+  { wait = 3000 },
+  "dashboard",
+  { wait = 1000 },
+  { press = "menu" },
+  { until = "menu" },
+  { wait = 1000 },
+  { panel = { role = "menu", out = "features/dashboard-menu-{theme}.webp" } },
+]
+
+# ダッシュボード: クイック設定（見本の通知を並べて撮る）
+[[shot]]
+name = "dashboard-quick-settings"
+config = { setup = { done = true } }
+notifications = [
+  { app = "Mail", title = "Design review", body = "Updated notes are ready to check.", minutes_ago = 15 },
+  { app = "Calendar", title = "Team sync", body = "Starts in 10 minutes", minutes_ago = 2 },
+]
+steps = [
+  { wait = 3500 },
+  "dashboard",
+  { wait = 1000 },
+  { press = "clock" },
+  { until = "screen" },
+  { wait = 1500 },
+  { panel = { role = "screen", out = "features/dashboard-quick-settings-{theme}.webp", size = 1024 } },
+]
+
+# ダッシュボード: ランチャー（この PC のアプリが写らないよう、見本の一覧を差し込んで撮る）
+[[shot]]
+name = "dashboard-launcher"
+config = { setup = { done = true } }
+apps = [
+  { name = "Browser" },
+  { name = "Calculator" },
+  { name = "Calendar" },
+  { name = "Clock" },
+  { name = "Files" },
+  { name = "Mail", exe = "mail.exe" },
+  { name = "Music" },
+  { name = "Notes", exe = "notes.exe" },
+  { name = "Photos" },
+  { name = "Terminal" },
+  { name = "Text Editor" },
+  { name = "Weather" },
+]
+windows = [{ title = "Inbox", app = "mail.exe" }, { title = "Memo", app = "notes.exe" }]
+steps = [
+  { wait = 3500 },
+  "dashboard",
+  { wait = 1000 },
+  { press = "launcher" },
+  { until = "screen" },
+  { wait = 1500 },
+  { panel = { role = "screen", out = "features/dashboard-launcher-{theme}.webp", size = 1024 } },
 ]
 
 # 画面とウィンドウの配信: モニターのボタンでデスクトップを映し、画面を指してナビゲーションバーも表示する。
