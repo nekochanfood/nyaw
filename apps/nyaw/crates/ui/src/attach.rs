@@ -49,18 +49,24 @@ pub(crate) fn attached_to_dock(owner: PanelId, cx: &App) -> bool {
 pub(crate) fn hold(owner: PanelId, held: &mut Held, cx: &mut App) {
     let shows = dock_slot(cx).is_some();
     let in_hand = in_hand(owner, cx).is_some();
-    let docked = attached_to_dock(owner, cx);
-    let state = cx
-        .default_global::<PanelControl>()
-        .panels
-        .entry(owner)
-        .or_default();
-    if docked && (state.pinned || state.blocked) {
+    // 状態を書くのは変わるときだけ（書くとバーの再描画とこの関数がまた呼ばれる）。
+    let flags = |cx: &App| {
+        cx.try_global::<PanelControl>()
+            .and_then(|c| c.panels.get(&owner))
+            .map_or((false, false), |s| (s.pinned, s.blocked))
+    };
+    if attached_to_dock(owner, cx) && flags(cx) != (false, false) {
+        let state = cx
+            .default_global::<PanelControl>()
+            .panels
+            .entry(owner)
+            .or_default();
         (state.pinned, state.blocked) = (false, false);
     }
+    let (pinned, blocked) = flags(cx);
     let want = Held {
-        locked: (state.pinned || in_hand) && !shows,
-        blocked: state.blocked,
+        locked: (pinned || in_hand) && !shows,
+        blocked,
     };
     let was = std::mem::replace(held, want);
     if want.locked != was.locked {
