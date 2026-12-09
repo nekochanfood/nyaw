@@ -1,7 +1,8 @@
 //! Layer 4: プラグイン。Luau で書いたプラグインを読み込み、メインスレッドで動かし、ページを描く。
 //!
-//! プラグインは 1 つのフォルダー（`plugin.toml` と `init.luau`、任意で `locales/<言語>.toml`）。[`set_dev_dirs`] で
-//! 指定したフォルダーの下の各フォルダーを読み、ファイルが変わったら読み直す。設計は AGENT.md。
+//! プラグインは 1 つのフォルダー（`plugin.toml` と `init.luau`、任意で `locales/<言語>.toml`）。インストール先
+//! （[`installed_dir`]）と [`set_dev_dirs`] で指定したフォルダーの下の各フォルダーを読み、ファイルが変わったら読み直す。
+//! インストールしたプラグインは、利用者が有効にする（[`enable`]）まで動かさない。設計は AGENT.md。
 
 mod manifest;
 mod page;
@@ -13,7 +14,7 @@ pub use page::{PluginPage, page_spec};
 pub use tree::ICONS;
 pub use vm::{CALL_BUDGET, LOAD_BUDGET, MEMORY_LIMIT, SLOW_CALL};
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -48,9 +49,38 @@ pub fn set_dev_dirs(dirs: Vec<PathBuf>) {
     let _ = DEV_DIRS.set(dirs);
 }
 
+/// プラグインのインストール先（データの保存先の `plugins`。下の各フォルダーが 1 つのプラグイン）。
+pub fn installed_dir() -> Option<PathBuf> {
+    Some(os::data_dir()?.join("plugins"))
+}
+
+/// どの許可で動かすかを書いたファイル（設定の保存先の `plugins.toml`）。
+fn approvals_path() -> Option<PathBuf> {
+    Some(os::config_dir()?.join("plugins.toml"))
+}
+
+/// プラグインの出どころ。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// `--plugins=<dir>` で指定した開発中のもの。起動した人が指定したので、許可を求めずに動かす。
+    Dev,
+    /// インストール先に置いたもの。利用者が有効にするまで動かさない。
+    Installed,
+}
+
+/// 有効にしたプラグイン（ID → 許可した権限）。`plugins.toml` の `[enabled]`。
+type Approvals = BTreeMap<String, Vec<String>>;
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct ApprovalFile {
+    #[serde(default)]
+    enabled: Approvals,
+}
+
 /// 読み込んだ（または読み込みに失敗した）プラグイン。
 pub struct Plugin {
     dir: PathBuf,
+    source: Source,
     manifest: Option<Manifest>,
     vm: Option<Vm>,
     error: Option<String>,
@@ -58,6 +88,8 @@ pub struct Plugin {
     generation: u64,
     /// ほかのプラグインが使っていたので読み込まなかった ID（そのプラグインが消えたら読み直す）。
     wanted: Option<String>,
+    /// 利用者が有効にしていないので動かしていない。
+    disabled: bool,
 }
 
 impl Plugin {
@@ -88,7 +120,13 @@ pub struct Summary {
     pub key: String,
     /// プラグインのフォルダー（ページを開くときに [`page_spec`] に渡す）。
     pub dir: PathBuf,
+    pub source: Source,
     pub name: String,
+    /// 宣言を読めたときの版と、使う権限。
+    pub version: Option<String>,
+    pub permissions: Vec<String>,
+    /// 利用者が有効にしていないので動かしていない（[`enable`]）。
+    pub disabled: bool,
     /// ページの題名（ページを登録していなければ `None`）。
     pub page: Option<String>,
     pub error: Option<String>,
@@ -101,6 +139,9 @@ pub struct Plugins {
     views: Vec<(String, PanelId, WeakEntity<PluginPage>)>,
     /// 時間を待っているタイマー（ID → プラグイン、タスク）。止めたタイマーのタスクは捨てる。
     tasks: HashMap<u64, (String, Task<()>)>,
+    /// 有効にしたプラグインと、それを保存するファイル（テストでは `None` で、保存しない）。
+    approvals: Approvals,
+    approvals_path: Option<PathBuf>,
 }
 
 impl Global for Plugins {}
@@ -127,10 +168,39 @@ pub fn start(cx: &mut App) {
     if cx.has_global::<Plugins>() {
         return;
     }
-    cx.set_global(Plugins::default());
-    let roots = DEV_DIRS.get().cloned().unwrap_or_default();
-    if roots.is_empty() {
-        return;
+    let path = approvals_path();
+    let approvals = path
+        .as_ref()
+        .and_then(|path| os::read_text(path).ok())
+        .map(|text| {
+            toml::from_str::<ApprovalFile>(&text).unwrap_or_else(|e| {
+                logger::warn!("cannot read the plugin approvals", error = e.message());
+                ApprovalFile::default()
+            })
+        })
+        .unwrap_or_default()
+        .enabled;
+    cx.set_global(Plugins {
+        approvals,
+        approvals_path: path,
+        ..Plugins::default()
+    });
+    let mut roots: Vec<(PathBuf, Source)> = DEV_DIRS
+        .get()
+        .into_iter()
+        .flatten()
+        .map(|d| (d.clone(), Source::Dev))
+        .collect();
+    if let Some(dir) = installed_dir() {
+        // 利用者がファイルを置けるよう、先に作っておく。
+        if let Err(e) = os::create_dir(&dir) {
+            logger::warn!(
+                "cannot create the plugin folder",
+                path = dir.display(),
+                error = e
+            );
+        }
+        roots.push((dir, Source::Installed));
     }
     cx.spawn(async move |cx| {
         let mut watch = Watch::default();
@@ -168,6 +238,14 @@ pub fn list(cx: &App) -> Vec<Summary> {
         .map(|p| Summary {
             key: p.key(),
             dir: p.dir.clone(),
+            source: p.source,
+            version: p.manifest.as_ref().map(|m| m.version.clone()),
+            permissions: p
+                .manifest
+                .as_ref()
+                .map(|m| m.permissions.clone())
+                .unwrap_or_default(),
+            disabled: p.disabled,
             name: p.manifest.as_ref().map_or_else(
                 || {
                     p.dir
@@ -191,6 +269,7 @@ pub fn list(cx: &App) -> Vec<Summary> {
 enum Change {
     Read {
         dir: PathBuf,
+        source: Source,
         stamp: u64,
         files: Result<Vec<(String, Vec<u8>)>, String>,
     },
@@ -209,10 +288,10 @@ struct Watch {
 /// 変わったフォルダーを読む（ファイルを読むので、別のスレッドで呼ぶ）。`known` は読み込み済みのフォルダーと印。
 /// 消えたフォルダーを先に並べる（フォルダーの名前を変えたとき、同じ ID の新しいフォルダーを読み込めるように）。
 /// 1 回に読むのは [`READS_PER_SCAN`] 個までで、残りは次の回に読む。
-fn scan(roots: &[PathBuf], known: Vec<(PathBuf, u64)>, watch: &mut Watch) -> Vec<Change> {
+fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Watch) -> Vec<Change> {
     let mut candidates = Vec::new();
     let mut seen = Vec::new();
-    for root in roots {
+    for (root, source) in roots {
         let dirs = match os::subdirs(root) {
             Ok(dirs) => {
                 if watch.failing.remove(root) {
@@ -246,27 +325,32 @@ fn scan(roots: &[PathBuf], known: Vec<(PathBuf, u64)>, watch: &mut Watch) -> Vec
                 Err(e) => (UNREADABLE, Some(e.to_string())),
             };
             if !known.iter().any(|(d, s)| *d == dir && *s == stamp) {
-                candidates.push((dir, stamp, failed));
+                candidates.push((dir, *source, stamp, failed));
             }
         }
     }
     // 前の回に最後に読んだフォルダーより後ろのものから読む。
     candidates.sort_by(|a, b| a.0.cmp(&b.0));
     let after_last = |d: &PathBuf| watch.last.as_ref().is_none_or(|last| d > last);
-    candidates.sort_by_key(|(d, _, _)| !after_last(d));
+    candidates.sort_by_key(|(d, ..)| !after_last(d));
     let mut changes: Vec<Change> = known
         .into_iter()
         .filter(|(dir, _)| !seen.contains(dir))
         .map(|(dir, _)| Change::Removed(dir))
         .collect();
     // 1 つのフォルダーは SIZE_LIMIT までしか読まないので、1 回に読む量（失敗した読み取りを含む）は数で抑えられる。
-    for (dir, stamp, failed) in candidates.into_iter().take(READS_PER_SCAN) {
+    for (dir, source, stamp, failed) in candidates.into_iter().take(READS_PER_SCAN) {
         let files = match failed {
             Some(e) => Err(e),
             None => os::read_tree(&dir, SIZE_LIMIT).map_err(|e| e.to_string()),
         };
         watch.last = Some(dir.clone());
-        changes.push(Change::Read { dir, stamp, files });
+        changes.push(Change::Read {
+            dir,
+            source,
+            stamp,
+            files,
+        });
     }
     changes
 }
@@ -290,7 +374,12 @@ fn apply(changes: Vec<Change>, cx: &mut App) -> bool {
                         touched.push(gone.key());
                     }
                 }
-                Change::Read { dir, stamp, files } => {
+                Change::Read {
+                    dir,
+                    source,
+                    stamp,
+                    files,
+                } => {
                     // 中身を読めなかったときは印を UNREADABLE にし、次の見張りで読み直す（一時的に読めなかっただけなら戻る）。
                     // 同じ理由で失敗し続ける間は、記録と描き直しを繰り返さない。
                     let stamp = if files.is_err() { UNREADABLE } else { stamp };
@@ -309,7 +398,7 @@ fn apply(changes: Vec<Change>, cx: &mut App) -> bool {
                         touched.push(gone);
                     }
                     let taken: Vec<String> = plugins.list.iter().map(Plugin::key).collect();
-                    let plugin = load(dir, stamp, files, &taken, lang);
+                    let plugin = load(dir, source, stamp, files, &taken, &plugins.approvals, lang);
                     let key = plugin.key();
                     if let Some(vm) = &plugin.vm {
                         started.push((key.clone(), vm.take_started()));
@@ -349,21 +438,26 @@ fn apply(changes: Vec<Change>, cx: &mut App) -> bool {
 }
 
 /// 読んだファイルからプラグインを作る。失敗しても一覧に残し、理由を出す。`taken` は読み込み済みの ID。
+/// インストールしたプラグインは、宣言した権限をすべて許可して有効にしたときだけ動かす（`approvals`）。
 fn load(
     dir: PathBuf,
+    source: Source,
     stamp: u64,
     files: Result<Vec<(String, Vec<u8>)>, String>,
     taken: &[String],
+    approvals: &Approvals,
     lang: &'static str,
 ) -> Plugin {
     let mut plugin = Plugin {
         dir,
+        source,
         manifest: None,
         vm: None,
         error: None,
         stamp,
         generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
         wanted: None,
+        disabled: false,
     };
     let result = files.and_then(|files| {
         let manifest = files
@@ -380,10 +474,21 @@ fn load(
             ));
         }
         plugin.manifest = Some(manifest.clone());
-        Vm::start(&manifest.id, &files, lang)
+        if source == Source::Installed && !approved(&manifest, approvals) {
+            return Ok(None);
+        }
+        Vm::start(&manifest.id, &files, lang).map(Some)
     });
     match result {
-        Ok(vm) => {
+        Ok(None) => {
+            logger::info!(
+                "plugin is not enabled",
+                plugin = plugin.key(),
+                path = plugin.dir.display()
+            );
+            plugin.disabled = true;
+        }
+        Ok(Some(vm)) => {
             logger::info!(
                 "plugin loaded",
                 plugin = plugin.key(),
@@ -402,6 +507,111 @@ fn load(
         }
     }
     plugin
+}
+
+/// 有効にしてあり、宣言した権限をすべて許可しているか（版を上げて権限を増やしたら、もう一度有効にしてもらう）。
+fn approved(manifest: &Manifest, approvals: &Approvals) -> bool {
+    approvals
+        .get(&manifest.id)
+        .is_some_and(|granted| manifest.permissions.iter().all(|p| granted.contains(p)))
+}
+
+/// インストールしたプラグイン `key` を、宣言した権限を許可して有効にし、次の見張りで読み直す。
+pub fn enable(key: &str, cx: &mut App) {
+    set_approval(key, true, cx);
+}
+
+/// インストールしたプラグイン `key` を無効にし、すぐに止める。
+pub fn disable(key: &str, cx: &mut App) {
+    set_approval(key, false, cx);
+}
+
+fn set_approval(key: &str, on: bool, cx: &mut App) {
+    let saved = cx.update_global::<Plugins, _>(|plugins, _| {
+        let plugin = plugins.find_mut(key)?;
+        let manifest = plugin.manifest.clone()?;
+        if plugin.source != Source::Installed {
+            return None;
+        }
+        plugin.stamp = RELOAD;
+        if !on {
+            plugin.vm = None;
+            plugin.disabled = true;
+        }
+        if on {
+            plugins.approvals.insert(manifest.id, manifest.permissions);
+        } else {
+            plugins.approvals.remove(&manifest.id);
+        }
+        plugins.prune(key);
+        Some(plugins.save())
+    });
+    if let Some(save) = saved {
+        save();
+        notify(key, cx);
+        cx.refresh_windows();
+    }
+}
+
+impl Plugins {
+    /// 許可を保存する処理（グローバルを借りている間は書かないので、返して後で呼ぶ）。
+    fn save(&self) -> impl FnOnce() + use<> {
+        let path = self.approvals_path.clone();
+        let enabled = self.approvals.clone();
+        move || {
+            let Some(path) = path else { return };
+            let text = toml::to_string(&ApprovalFile { enabled }).unwrap_or_default();
+            if let Err(e) = os::write_file(&path, &text) {
+                logger::warn!(
+                    "cannot save the plugin approvals",
+                    path = path.display(),
+                    error = e
+                );
+            }
+        }
+    }
+}
+
+/// プラグイン `key` を次の見張りで読み直す（ファイルの更新時刻が変わらない差し替えにも使う）。
+pub fn reload(key: &str, cx: &mut App) {
+    cx.update_global::<Plugins, _>(|plugins, _| {
+        if let Some(p) = plugins.find_mut(key) {
+            p.stamp = RELOAD;
+        }
+    });
+}
+
+/// インストールしたプラグイン `key` を止め、フォルダーごと消す（見張りが一覧から外す）。
+pub fn remove(key: &str, cx: &mut App) -> std::io::Result<()> {
+    let dir = cx.update_global::<Plugins, _>(|plugins, _| {
+        let plugin = plugins.find_mut(key)?;
+        if plugin.source != Source::Installed {
+            return None;
+        }
+        plugin.vm = None;
+        let dir = plugin.dir.clone();
+        plugins.prune(key);
+        // 許可も消す。後から同じ ID の別のプラグインを置かれても、許可を求めずに動かさないため。
+        plugins.approvals.remove(key);
+        Some((dir, plugins.save()))
+    });
+    let Some((dir, save)) = dir else {
+        return Ok(());
+    };
+    save();
+    os::remove_tree(&dir)
+}
+
+/// インストール先を OS のファイルマネージャーで開く（利用者がプラグインのフォルダーを置く）。
+pub fn open_installed_dir() {
+    let Some(dir) = installed_dir() else { return };
+    if let Err(e) = os::create_dir(&dir).and_then(|_| os::open_folder(&dir)) {
+        logger::warn!(
+            "cannot open the plugin folder",
+            path = dir.display(),
+            error = e
+        );
+    }
 }
 
 /// プラグイン `key` の関数を呼ぶ（ハンドラとタイマー）。`generation` は関数を作った読み込みで、読み直した後に古い関数は呼ばない
@@ -518,8 +728,8 @@ fn notify(key: &str, cx: &mut App) {
     }
 }
 
-/// テストと検証用: フォルダー `dir` のプラグインをすぐに読み込む（見張りはしない）。
-pub fn load_now(dir: &Path, cx: &mut App) {
+/// テストと検証用: フォルダー `dir` のプラグインを、出どころ `source` としてすぐに読み込む（見張りはしない）。
+pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
     if !cx.has_global::<Plugins>() {
         cx.set_global(Plugins::default());
     }
@@ -527,6 +737,7 @@ pub fn load_now(dir: &Path, cx: &mut App) {
     let files = os::read_tree(dir, SIZE_LIMIT).map_err(|e| e.to_string());
     let changes = vec![Change::Read {
         dir: dir.to_path_buf(),
+        source,
         stamp,
         files,
     }];

@@ -172,7 +172,7 @@ fn plugins_are_listed_and_open_next_to_the_panel(cx: &mut TestAppContext) {
         "/../../../plugins/examples/counter"
     );
     let (_, cx) = cx.add_window_view(|_, cx| {
-        plugins::load_now(std::path::Path::new(example), cx);
+        plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
         Testing::default()
     });
     cx.run_until_parked();

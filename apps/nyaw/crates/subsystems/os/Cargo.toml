@@ -12,6 +12,8 @@ logger.workspace = true
 # Linux の XKB の配列の読み取りと加工（src/keyboard/xkb.rs）。
 [target.'cfg(target_os = "linux")'.dependencies]
 xkbcommon = { version = "0.9", default-features = false }
+# プラグインのファイルをリンクをたどらずに開く（O_NOFOLLOW。値はアーキテクチャーで違う）。
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Ime", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_Console"] }

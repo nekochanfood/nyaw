@@ -70,18 +70,43 @@ VM はプラグインごとに 1 つ作り、メインスレッドで動かす�
 
 API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義として渡すと、エディターでプラグインのコードを静的に検査できる。CI の `luau` ジョブは、`apps/nyaw/plugins/examples` の下の `.luau` を `luau-lsp analyze --definitions=@nyaw=plugins/nyaw.d.luau` で検査する。公式の `luau-analyze` は型定義のファイルを読めないので使わない。API の名前とアイコンの名前が型定義に書かれていることは、テスト `the_type_definitions_cover_the_api` が検査する。
 
+## インストールと許可
+
+プラグインの出どころ（`Source`）は 2 つある。
+
+| 出どころ | フォルダー | 動かす条件 |
+|---|---|---|
+| `Installed` | インストール先（`installed_dir`。`os::data_dir()` の `plugins`） | 利用者が有効にしたとき |
+| `Dev` | `--plugins=<dir>`（`set_dev_dirs`） | 常に（起動した人が指定したため） |
+
+インストールは、プラグインのフォルダーをインストール先に置くこと。設定の画面の「プラグイン」（`settings` の `plugins.rs`）が、一覧、有効と無効の切り替え、読み直し、削除、インストール先を開くボタンを持つ。
+
+- **許可**: 有効にしたプラグインと、許可した権限を `os::config_dir()` の `plugins.toml` の `[enabled]` に書く（ID → 権限の配列）。プラグインのフォルダーの外に置くのは、プラグインが自分で自分を許可できないようにするため。`preferences` に置かないのは、許可を読み込みの前に知る必要があり、フレームループの反映（`sync`）を待てないため。
+- **有効にしていないプラグイン**: 宣言だけを読み、コードは動かさない（`Summary::disabled`）。宣言した権限のうち 1 つでも許可していなければ、有効にしていないものとして扱う。版を上げて権限を増やしたら、もう一度有効にしてもらうためである。
+- **無効にする**: VM をすぐに捨てる。
+- **削除**: VM を捨て、許可を消してから、フォルダーを消す（`os::remove_tree`）。許可を残すと、後から同じ ID の別のプラグインを置かれたときに、許可を求めずに動いてしまう。
+- **読み直す**: 印を `RELOAD` にして、次の見張りで読み直す。ファイルの更新時刻と大きさを変えずに中身を差し替えた場合にも使う。
+- **リンク**: `os::read_tree` はシンボリックリンクをたどらない。調べた後にファイルをリンクへ差し替えられても、リンクの先は読まない（Linux は `O_NOFOLLOW`、Windows はリンクそのものを開いて種類を確かめる）。フォルダーを調べた後にリンクへ差し替える競合は防いでいない。インストール先に書き込める人は、プラグインそのものを置けるからである。
+- **同梱プラグイン**: まだ無い。最初の同梱プラグイン（再生中の画面）を足す段階で置き場所を決める。
+
 ## 読み込みと読み直し
 
-`set_dev_dirs` で指定したフォルダー（`--plugins=<dir>`）の下の各フォルダーを、1 つのプラグインとして読む。`start`（`app_shell` が呼ぶ）が、500ms ごとにファイルの更新時刻と大きさを別のスレッドで調べ、変わったフォルダーだけを読み直す（`os::tree_stamp`、`os::read_tree`）。`init.luau` の実行はメインスレッドで行う。読み直すと、開いているページは描き直す。
+インストール先と、`set_dev_dirs` で指定したフォルダー（`--plugins=<dir>`）の下の各フォルダーを、1 つのプラグインとして読む。`start`（`app_shell` が呼ぶ）が、500ms ごとにファイルの更新時刻と大きさを別のスレッドで調べ、変わったフォルダーだけを読み直す（`os::tree_stamp`、`os::read_tree`）。`init.luau` の実行はメインスレッドで行う。読み直すと、開いているページは描き直す。
 
 ## 主な公開 API
 
 ```rust
-plugins::set_dev_dirs(dirs);              // 読み込むフォルダー（起動の最初に一度だけ）
-plugins::start(cx);                       // 読み込みと見張りを始める
-plugins::list(cx) -> Vec<Summary>;        // 一覧（名前、ページの題名、止まった理由）
-plugins::page_spec(from, key, title);     // プラグインのページを開く起動仕様
-plugins::load_now(dir, cx);               // テストと検証用: すぐに読み込む
+plugins::set_dev_dirs(dirs);              // 開発用に読み込むフォルダー（起動の最初に一度だけ）
+plugins::installed_dir();                 // インストール先
+plugins::start(cx);                       // 許可の読み込み、読み込みと見張りを始める
+plugins::list(cx) -> Vec<Summary>;        // 一覧（名前、版、権限、出どころ、有効か、ページの題名、止まった理由）
+plugins::enable(key, cx);                 // 宣言した権限を許可して有効にする
+plugins::disable(key, cx);                // 無効にしてすぐに止める
+plugins::reload(key, cx);                 // 次の見張りで読み直す
+plugins::remove(key, cx);                 // 止めてフォルダーと許可を消す
+plugins::open_installed_dir();            // インストール先をファイルマネージャーで開く
+plugins::page_spec(from, key, dir, title); // プラグインのページを開く起動仕様
+plugins::load_now(dir, source, cx);       // テストと検証用: すぐに読み込む
 Manifest::parse(text, bundled);           // plugin.toml の検査
 valid_id(id);                             // 逆ドメインの ID か
 ```
@@ -99,5 +124,6 @@ valid_id(id);                             // 逆ドメインの ID か
 
 ## 検証
 
-- 単体テスト: `cargo test -p plugins`。VM の上限、サンドボックス、文言、タイマー、描画木の検査、ページの描画と操作、エラーで止まって読み直すと戻ること、見張りを検査する。
+- 単体テスト: `cargo test -p plugins`。VM の上限、サンドボックス、文言、タイマー、描画木の検査、ページの描画と操作、エラーで止まって読み直すと戻ること、見張り、有効にするまで動かさないこと、権限が増えたら許可し直すことを検査する。
+- E2E: `scenarios` の `plugins.rs`。設定の画面から、確かめるダイアログを通して有効にし、無効にし、削除する。
 - 手元での確認: `cargo run -- --novr --plugins=plugins/examples` で起動し、ダッシュボードのメニューの「デバッグ」の「プラグイン」から開く。`init.luau` を書き換えると、開いているページが描き直される。
