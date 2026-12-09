@@ -90,6 +90,10 @@ pub struct Plugin {
     wanted: Option<String>,
     /// 利用者が有効にしていないので動かしていない。
     disabled: bool,
+    /// このフォルダーで最後に読めた宣言の ID。宣言を読めなくなっても、削除するときに許可を消せるよう残す。
+    last_id: Option<String>,
+    /// 読み直しを頼まれた番号（[`Plugins::requests`]）。頼まれる前に始まった見張りの結果では、頼みを消さない。
+    requested: u64,
 }
 
 impl Plugin {
@@ -142,6 +146,14 @@ pub struct Plugins {
     /// 有効にしたプラグインと、それを保存するファイル（テストでは `None` で、保存しない）。
     approvals: Approvals,
     approvals_path: Option<PathBuf>,
+    /// インストール先。削除はこの直下のフォルダーに限る。
+    installed_root: Option<PathBuf>,
+    /// 読み直しの頼みの通し番号。
+    requests: u64,
+    /// 許可の保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）。
+    saves: u64,
+    /// 管理の操作（許可の保存、削除）の最後の失敗。設定の画面に出す。
+    notice: Option<String>,
 }
 
 impl Global for Plugins {}
@@ -149,6 +161,16 @@ impl Global for Plugins {}
 impl Plugins {
     fn find_mut(&mut self, key: &str) -> Option<&mut Plugin> {
         self.list.iter_mut().find(|p| p.key() == key)
+    }
+
+    /// 次の見張りでプラグイン `key` を読み直させる。
+    fn request_reload(&mut self, key: &str) {
+        self.requests += 1;
+        let n = self.requests;
+        if let Some(p) = self.find_mut(key) {
+            p.stamp = RELOAD;
+            p.requested = n;
+        }
     }
 
     /// 止めたタイマーと、止めたり読み直したりしたプラグイン `key` のタイマーのタスクを捨てる。
@@ -183,6 +205,7 @@ pub fn start(cx: &mut App) {
     cx.set_global(Plugins {
         approvals,
         approvals_path: path,
+        installed_root: installed_dir(),
         ..Plugins::default()
     });
     let mut roots: Vec<(PathBuf, Source)> = DEV_DIRS
@@ -205,9 +228,10 @@ pub fn start(cx: &mut App) {
     cx.spawn(async move |cx| {
         let mut watch = Watch::default();
         loop {
-            let known = cx.update(|cx| {
+            let (known, since) = cx.update(|cx| {
                 let p = cx.global::<Plugins>();
-                p.list.iter().map(|p| (p.dir.clone(), p.stamp)).collect()
+                let known = p.list.iter().map(|p| (p.dir.clone(), p.stamp)).collect();
+                (known, p.requests)
             });
             let roots = roots.clone();
             let changes;
@@ -219,7 +243,7 @@ pub fn start(cx: &mut App) {
                 })
                 .await;
             cx.update(|cx| {
-                apply(changes, cx);
+                apply_scan(changes, since, cx);
             });
             cx.background_executor().timer(POLL).await;
         }
@@ -355,8 +379,16 @@ fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Wat
     changes
 }
 
-/// 変更を一覧に当てる。変わったものがあれば、開いているページとウィンドウを描き直して `true` を返す。
+/// 変更を一覧に当てる（見張りを始めた後の読み直しの頼みは無い）。
 fn apply(changes: Vec<Change>, cx: &mut App) -> bool {
+    let since = cx.try_global::<Plugins>().map_or(0, |p| p.requests);
+    apply_scan(changes, since, cx)
+}
+
+/// 見張りの結果を一覧に当てる。`since` は見張りを始めたときの読み直しの頼みの番号で、それより後の頼みは、この結果で
+/// 消さずに次の見張りへ残す（頼む前の中身を読んだかもしれないため）。変わったものがあれば、開いているページと
+/// ウィンドウを描き直して `true` を返す。
+fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
     if changes.is_empty() {
         return false;
     }
@@ -391,14 +423,23 @@ fn apply(changes: Vec<Change>, cx: &mut App) -> bool {
                         continue;
                     }
                     let old = plugins.list.iter().position(|p| p.dir == dir);
+                    let mut carried = (None, 0);
                     if let Some(i) = old {
                         // ID を変えたときも、前の ID のタイマーを捨てる。
-                        let gone = plugins.list.remove(i).key();
+                        let gone = plugins.list.remove(i);
+                        carried = (gone.last_id.clone(), gone.requested);
+                        let gone = gone.key();
                         plugins.prune(&gone);
                         touched.push(gone);
                     }
                     let taken: Vec<String> = plugins.list.iter().map(Plugin::key).collect();
-                    let plugin = load(dir, source, stamp, files, &taken, &plugins.approvals, lang);
+                    let mut plugin =
+                        load(dir, source, stamp, files, &taken, &plugins.approvals, lang);
+                    plugin.last_id = plugin.manifest.as_ref().map(|m| m.id.clone()).or(carried.0);
+                    if carried.1 > since {
+                        plugin.stamp = RELOAD;
+                        plugin.requested = carried.1;
+                    }
                     let key = plugin.key();
                     if let Some(vm) = &plugin.vm {
                         started.push((key.clone(), vm.take_started()));
@@ -458,6 +499,8 @@ fn load(
         generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
         wanted: None,
         disabled: false,
+        last_id: None,
+        requested: 0,
     };
     let result = files.and_then(|files| {
         let manifest = files
@@ -516,90 +559,171 @@ fn approved(manifest: &Manifest, approvals: &Approvals) -> bool {
         .is_some_and(|granted| manifest.permissions.iter().all(|p| granted.contains(p)))
 }
 
-/// インストールしたプラグイン `key` を、宣言した権限を許可して有効にし、次の見張りで読み直す。
-pub fn enable(key: &str, cx: &mut App) {
-    set_approval(key, true, cx);
+/// 管理の操作の対象: 一覧（[`list`]）で利用者に見せたプラグイン。見せた後に一覧が変わっていたら（同じ ID の別の
+/// フォルダーに替わった、権限が増えたなど）、操作せずに失敗を返す。
+pub struct Target<'a> {
+    pub key: &'a str,
+    pub dir: &'a Path,
 }
 
-/// インストールしたプラグイン `key` を無効にし、すぐに止める。
-pub fn disable(key: &str, cx: &mut App) {
-    set_approval(key, false, cx);
-}
+/// 操作の対象が、見せたときから変わったときの失敗。
+const CHANGED: &str = "the plugin changed; check it again";
 
-fn set_approval(key: &str, on: bool, cx: &mut App) {
-    let saved = cx.update_global::<Plugins, _>(|plugins, _| {
-        let plugin = plugins.find_mut(key)?;
-        let manifest = plugin.manifest.clone()?;
-        if plugin.source != Source::Installed {
-            return None;
+/// インストールしたプラグインを、見せた権限 `permissions` を許可して有効にし、次の見張りで読み直す。
+pub fn enable(target: Target, permissions: &[String], cx: &mut App) {
+    let permissions = permissions.to_vec();
+    manage(target, cx, move |plugins, manifest| {
+        if manifest.permissions != permissions {
+            return Err(CHANGED.into());
         }
-        plugin.stamp = RELOAD;
-        if !on {
-            plugin.vm = None;
-            plugin.disabled = true;
-        }
-        if on {
-            plugins.approvals.insert(manifest.id, manifest.permissions);
-        } else {
-            plugins.approvals.remove(&manifest.id);
-        }
-        plugins.prune(key);
-        Some(plugins.save())
+        plugins.approvals.insert(manifest.id.clone(), permissions);
+        Ok(())
     });
-    if let Some(save) = saved {
-        save();
-        notify(key, cx);
-        cx.refresh_windows();
+}
+
+/// インストールしたプラグインを無効にし、すぐに止める。
+pub fn disable(target: Target, cx: &mut App) {
+    manage(target, cx, |plugins, manifest| {
+        plugins.approvals.remove(&manifest.id);
+        Ok(())
+    });
+}
+
+/// 一覧で見せたプラグイン `target` の位置（替わっていたら [`CHANGED`]）。
+fn position(plugins: &Plugins, target: &Target) -> Result<usize, String> {
+    plugins
+        .list
+        .iter()
+        .position(|p| p.dir == target.dir && p.key() == target.key && p.source == Source::Installed)
+        .ok_or_else(|| CHANGED.to_string())
+}
+
+/// 対象のプラグインの許可を `change` で変え、止めてから次の見張りで読み直させ、許可を保存する。
+fn manage(
+    target: Target,
+    cx: &mut App,
+    change: impl FnOnce(&mut Plugins, &Manifest) -> Result<(), String>,
+) {
+    let result = cx.update_global::<Plugins, _>(|plugins, _| {
+        let i = position(plugins, &target)?;
+        let manifest = plugins.list[i].manifest.clone().ok_or(CHANGED)?;
+        change(plugins, &manifest)?;
+        // 無効にするときは、保存を待たずにすぐ止める。有効にするときは、読み直して動かす。
+        let plugin = &mut plugins.list[i];
+        plugin.vm = None;
+        plugin.disabled = true;
+        let key = plugin.key();
+        plugins.request_reload(&key);
+        plugins.prune(&key);
+        Ok::<_, String>((key, plugins.save()))
+    });
+    match result {
+        Ok((key, save)) => {
+            notify(&key, cx);
+            persist(save, None, cx);
+        }
+        Err(e) => set_notice(Some(e), cx),
     }
 }
 
+/// インストールしたプラグインを止め、許可を消してから、フォルダーごと消す（見張りが一覧から外す）。宣言を読めなく
+/// なったプラグインも、最後に読めた宣言の ID の許可を消す。許可の保存に失敗したら、フォルダーは消さない。
+pub fn remove(target: Target, cx: &mut App) {
+    let dir = target.dir.to_path_buf();
+    let result = cx.update_global::<Plugins, _>(|plugins, _| {
+        let i = position(plugins, &target)?;
+        // ponytail: 直下のフォルダーかはパスで確かめるだけで、インストール先の親をリンクへ差し替える競合は防いでいない。
+        // インストール先の親を差し替えられる人は、利用者のファイルを自由に消せる。
+        let inside = plugins
+            .installed_root
+            .as_deref()
+            .is_some_and(|root| dir.parent() == Some(root));
+        if !inside {
+            return Err("the plugin is not in the plugin folder".to_string());
+        }
+        let plugin = &mut plugins.list[i];
+        plugin.vm = None;
+        plugin.disabled = true;
+        let key = plugin.key();
+        // 許可も消す。後から同じ ID の別のプラグインを置かれても、許可を求めずに動かさないため。
+        if let Some(id) = plugin.last_id.clone() {
+            plugins.approvals.remove(&id);
+        }
+        plugins.prune(&key);
+        Ok((key, plugins.save()))
+    });
+    match result {
+        Ok((key, save)) => {
+            notify(&key, cx);
+            persist(save, Some(dir), cx);
+        }
+        Err(e) => set_notice(Some(e), cx),
+    }
+}
+
+/// 許可を保存し、`remove` があればそのフォルダーを消す（ファイルの操作なので別のスレッドで）。結果は設定の画面に出す。
+fn persist(save: Save, remove: Option<PathBuf>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let result = cx
+            .background_executor()
+            .spawn(async move {
+                save().map_err(|e| format!("cannot save the plugin approvals: {e}"))?;
+                if let Some(dir) = remove {
+                    os::remove_tree(&dir).map_err(|e| format!("cannot remove the plugin: {e}"))?;
+                }
+                Ok::<_, String>(())
+            })
+            .await;
+        cx.update(|cx| set_notice(result.err(), cx));
+    })
+    .detach();
+}
+
+fn set_notice(notice: Option<String>, cx: &mut App) {
+    if let Some(e) = &notice {
+        logger::warn!("plugin management failed", error = e);
+    }
+    if cx.has_global::<Plugins>() {
+        cx.global_mut::<Plugins>().notice = notice;
+    }
+    cx.refresh_windows();
+}
+
+/// 管理の操作（有効、無効、削除）の最後の失敗（設定の画面に出す）。
+pub fn notice(cx: &App) -> Option<String> {
+    cx.try_global::<Plugins>()?.notice.clone()
+}
+
+/// 許可を書く処理。
+type Save = Box<dyn FnOnce() -> std::io::Result<()> + Send>;
+
+/// 書いた保存の番号。後から頼んだ保存が先に終わっていたら、先に頼んだ保存は書かない。
+static SAVED: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+
 impl Plugins {
-    /// 許可を保存する処理（グローバルを借りている間は書かないので、返して後で呼ぶ）。
-    fn save(&self) -> impl FnOnce() + use<> {
+    /// 許可を保存する処理（グローバルを借りている間は書かないので、返して別のスレッドで呼ぶ）。
+    fn save(&mut self) -> Save {
+        self.saves += 1;
+        let n = self.saves;
         let path = self.approvals_path.clone();
         let enabled = self.approvals.clone();
-        move || {
-            let Some(path) = path else { return };
-            let text = toml::to_string(&ApprovalFile { enabled }).unwrap_or_default();
-            if let Err(e) = os::write_file(&path, &text) {
-                logger::warn!(
-                    "cannot save the plugin approvals",
-                    path = path.display(),
-                    error = e
-                );
+        Box::new(move || {
+            let Some(path) = path else { return Ok(()) };
+            let mut saved = SAVED.lock().unwrap_or_else(|e| e.into_inner());
+            if *saved > n {
+                return Ok(());
             }
-        }
+            let text = toml::to_string(&ApprovalFile { enabled }).map_err(std::io::Error::other)?;
+            os::write_file(&path, &text)?;
+            *saved = n;
+            Ok(())
+        })
     }
 }
 
 /// プラグイン `key` を次の見張りで読み直す（ファイルの更新時刻が変わらない差し替えにも使う）。
 pub fn reload(key: &str, cx: &mut App) {
-    cx.update_global::<Plugins, _>(|plugins, _| {
-        if let Some(p) = plugins.find_mut(key) {
-            p.stamp = RELOAD;
-        }
-    });
-}
-
-/// インストールしたプラグイン `key` を止め、フォルダーごと消す（見張りが一覧から外す）。
-pub fn remove(key: &str, cx: &mut App) -> std::io::Result<()> {
-    let dir = cx.update_global::<Plugins, _>(|plugins, _| {
-        let plugin = plugins.find_mut(key)?;
-        if plugin.source != Source::Installed {
-            return None;
-        }
-        plugin.vm = None;
-        let dir = plugin.dir.clone();
-        plugins.prune(key);
-        // 許可も消す。後から同じ ID の別のプラグインを置かれても、許可を求めずに動かさないため。
-        plugins.approvals.remove(key);
-        Some((dir, plugins.save()))
-    });
-    let Some((dir, save)) = dir else {
-        return Ok(());
-    };
-    save();
-    os::remove_tree(&dir)
+    cx.update_global::<Plugins, _>(|plugins, _| plugins.request_reload(key));
 }
 
 /// インストール先を OS のファイルマネージャーで開く（利用者がプラグインのフォルダーを置く）。
@@ -729,9 +853,16 @@ fn notify(key: &str, cx: &mut App) {
 }
 
 /// テストと検証用: フォルダー `dir` のプラグインを、出どころ `source` としてすぐに読み込む（見張りはしない）。
+/// インストールしたものとして読み込むときは、`dir` の親をインストール先とする（まだ決まっていなければ）。
 pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
     if !cx.has_global::<Plugins>() {
         cx.set_global(Plugins::default());
+    }
+    if source == Source::Installed {
+        let plugins = cx.global_mut::<Plugins>();
+        if plugins.installed_root.is_none() {
+            plugins.installed_root = dir.parent().map(Path::to_path_buf);
+        }
     }
     let stamp = os::tree_stamp(dir).unwrap_or_default();
     let files = os::read_tree(dir, SIZE_LIMIT).map_err(|e| e.to_string());

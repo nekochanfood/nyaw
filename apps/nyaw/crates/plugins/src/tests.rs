@@ -351,30 +351,89 @@ fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
 fn installed_plugins_run_only_when_enabled(cx: &mut TestAppContext) {
     let dir = plugin_dir("installed", "com.example.installed", COUNTER);
     let key = "com.example.installed";
+    let target = || Target { key, dir: &dir };
+    cx.update(|cx| {
+        load_now(&dir, Source::Installed, cx);
+        assert!(list(cx)[0].disabled);
+        assert_eq!(list(cx)[0].page, None, "有効にするまでコードを動かさない");
+        enable(target(), &["network".into()], cx);
+        assert!(notice(cx).is_some(), "見せた権限と違えば有効にしない");
+        assert!(cx.global::<Plugins>().approvals.is_empty());
+        enable(target(), &[], cx);
+        assert_eq!(cx.global::<Plugins>().list[0].stamp, RELOAD);
+        load_now(&dir, Source::Installed, cx);
+        assert!(!list(cx)[0].disabled);
+        assert_eq!(list(cx)[0].page.as_deref(), Some("Counter"));
+        disable(target(), cx);
+        assert!(list(cx)[0].disabled);
+        assert_eq!(list(cx)[0].page, None, "無効にしたらすぐ止める");
+        enable(target(), &[], cx);
+        load_now(&dir, Source::Installed, cx);
+        // 宣言を読めなくなっても、最後に読めた ID の許可を消す。
+        fs::write(dir.join("plugin.toml"), "broken").unwrap();
+        load_now(&dir, Source::Installed, cx);
+        let broken = list(cx)[0].key.clone();
+        assert_ne!(broken, key);
+        remove(
+            Target {
+                key: &broken,
+                dir: &dir,
+            },
+            cx,
+        );
+        assert!(cx.global::<Plugins>().approvals.is_empty(), "許可も消す");
+    });
+    cx.run_until_parked();
+    assert!(!dir.exists(), "フォルダーを消す");
+    cx.update(|cx| assert_eq!(notice(cx), None));
+}
+
+/// 確かめた後に、同じ ID の別のフォルダーに替わっていたら、消さない。
+#[gpui::test]
+fn a_changed_target_is_not_removed(cx: &mut TestAppContext) {
+    let a = plugin_dir("target-a", "com.example.target", COUNTER);
+    let b = plugin_dir("target-b", "com.example.target", COUNTER);
+    cx.update(|cx| {
+        load_now(&a, Source::Installed, cx);
+        apply(vec![Change::Removed(a.clone())], cx);
+        load_now(&b, Source::Installed, cx);
+        remove(
+            Target {
+                key: "com.example.target",
+                dir: &a,
+            },
+            cx,
+        );
+        assert!(notice(cx).is_some());
+    });
+    cx.run_until_parked();
+    assert!(b.exists(), "替わった先のフォルダーは消さない");
+}
+
+/// 見張りを始めた後に頼まれた読み直しは、その見張りの結果で消さない（頼む前の中身を読んだかもしれない）。
+#[gpui::test]
+fn a_reload_requested_during_a_scan_is_kept(cx: &mut TestAppContext) {
+    let dir = plugin_dir("request", "com.example.request", COUNTER);
     let read = |dir: &Path| Change::Read {
         dir: dir.to_path_buf(),
-        source: Source::Installed,
-        stamp: 1,
+        source: Source::Dev,
+        stamp: 5,
         files: os::read_tree(dir, SIZE_LIMIT).map_err(|e| e.to_string()),
     };
     cx.update(|cx| {
-        cx.set_global(Plugins::default());
-        apply(vec![read(&dir)], cx);
-        assert!(list(cx)[0].disabled);
-        assert_eq!(list(cx)[0].page, None, "有効にするまでコードを動かさない");
-        enable(key, cx);
-        assert_eq!(cx.global::<Plugins>().list[0].stamp, RELOAD);
-        apply(vec![read(&dir)], cx);
-        assert!(!list(cx)[0].disabled);
-        assert_eq!(list(cx)[0].page.as_deref(), Some("Counter"));
-        disable(key, cx);
-        assert!(list(cx)[0].disabled);
-        assert_eq!(list(cx)[0].page, None, "無効にしたらすぐ止める");
-        enable(key, cx);
-        apply(vec![read(&dir)], cx);
-        remove(key, cx).unwrap();
-        assert!(!dir.exists());
-        assert!(cx.global::<Plugins>().approvals.is_empty(), "許可も消す");
+        load_now(&dir, Source::Dev, cx);
+        let since = cx.global::<Plugins>().requests;
+        let scanned = read(&dir);
+        reload("com.example.request", cx);
+        apply_scan(vec![scanned], since, cx);
+        assert_eq!(cx.global::<Plugins>().list[0].stamp, RELOAD, "頼みを残す");
+        let since = cx.global::<Plugins>().requests;
+        apply_scan(vec![read(&dir)], since, cx);
+        assert_eq!(
+            cx.global::<Plugins>().list[0].stamp,
+            5,
+            "頼んだ後の見張りで済む"
+        );
     });
 }
 
