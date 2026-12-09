@@ -36,7 +36,7 @@ export function Callout({
     <div
       data-callout={type}
       style={{ "--callout": color } as CSSProperties}
-      className="flex gap-3 rounded-md bg-[color-mix(in_oklab,var(--callout)_12%,var(--card))] p-4 text-sm leading-6 text-neutral-text"
+      className="flex gap-3 rounded-md bg-[color-mix(in_oklab,var(--callout)_12%,var(--frame))] p-4 text-sm leading-6 text-neutral-text"
     >
       <Icon aria-hidden weight="fill" className="mt-0.5 size-5 shrink-0 text-(--callout)" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">

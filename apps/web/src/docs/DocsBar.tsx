@@ -168,7 +168,7 @@ export function DocsBar({
   return (
     <div
       id="docs-bar"
-      className="sticky top-(--fd-docs-row-2) z-10 flex h-(--fd-toc-popover-height) items-center gap-2 border-b border-neutral-border-subtle bg-card px-[calc(var(--content-pad-x)-0.75rem)] [grid-area:toc-popover] md:pe-2 xl:hidden max-xl:layout:[--fd-toc-popover-height:--spacing(14)]"
+      className="sticky top-(--fd-docs-row-2) z-10 flex h-(--fd-toc-popover-height) items-center gap-2 border-b border-neutral-border-subtle bg-frame px-[calc(var(--content-pad-x)-0.75rem)] [grid-area:toc-popover] md:pe-2 xl:hidden max-xl:layout:[--fd-toc-popover-height:--spacing(14)]"
     >
       <div className="shrink-0 md:hidden">
         <PageSheet nodes={nodes} url={url} />
