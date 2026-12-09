@@ -48,6 +48,7 @@ fn main() -> ExitCode {
     if let Some(on) = args.steamvr_autostart {
         return steamvr_autostart(kernel, on);
     }
+    plugins::set_dev_dirs(args.plugins.clone());
     let saved = Preferences::load(kernel.app_config());
     // ダッシュボードのデバッグボタンで開く画面は Testing、設定ボタンで開く画面は Testing の設定画面（内容はプレースホルダー）。
     let mut panels = vec![app_shell::spec(
@@ -143,6 +144,8 @@ struct Args {
     steamvr_autostart: Option<bool>,
     /// `--profile` で `Some(None)`（既定のダンプ先）、`--profile=PATH` で `Some(Some(PATH))`。
     profile: Option<Option<PathBuf>>,
+    /// `--plugins=DIR`（複数可）: 下の各フォルダーをプラグインとして読み込み、変更を見張る（開発用）。
+    plugins: Vec<PathBuf>,
 }
 
 impl Args {
@@ -163,6 +166,10 @@ impl Args {
             }
             if a == "--update" {
                 out.update = true;
+                continue;
+            }
+            if let Some(dir) = a.strip_prefix("--plugins=") {
+                out.plugins.push(PathBuf::from(dir));
                 continue;
             }
             if let Some(value @ ("on" | "off")) = a.strip_prefix("--steamvr-autostart=") {
@@ -311,6 +318,14 @@ mod tests {
             Args {
                 runtime: Some("--openvr".into()),
                 steamvr_autostart: Some(false),
+                ..Args::default()
+            }
+        );
+        assert_eq!(
+            parse(&["--plugins=a", "--novr", "--plugins=b/c"]),
+            Args {
+                runtime: Some("--novr".into()),
+                plugins: vec![PathBuf::from("a"), PathBuf::from("b/c")],
                 ..Args::default()
             }
         );

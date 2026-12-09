@@ -47,6 +47,74 @@ pub fn write_file(path: &Path, contents: &str) -> io::Result<()> {
     fs::write(path, contents)
 }
 
+/// `dir` の下のファイル（サブディレクトリを含む）を、`dir` からの相対パス（区切りは `/`）と中身の組で返す。並びはパスの順。
+/// 大きさの合計が `limit` バイトを超えたら読むのをやめてエラーにする（利用者が置いたフォルダーを読むため）。
+pub fn read_tree(dir: &Path, limit: u64) -> io::Result<Vec<(String, Vec<u8>)>> {
+    let mut files = Vec::new();
+    let mut total = 0;
+    walk(dir, &mut |path, meta| {
+        total += meta.len();
+        if total > limit {
+            return Err(io::Error::other(format!("larger than {limit} bytes")));
+        }
+        files.push((relative(dir, path), fs::read(path)?));
+        Ok(())
+    })?;
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(files)
+}
+
+/// `dir` の下のファイルの更新時刻と大きさから作る値。ファイルを変える、足す、消すと値が変わる（読み直すかの判定に使う）。
+pub fn tree_stamp(dir: &Path) -> io::Result<u64> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut entries = Vec::new();
+    walk(dir, &mut |path, meta| {
+        entries.push((relative(dir, path), meta.len(), meta.modified().ok()));
+        Ok(())
+    })?;
+    entries.sort();
+    let mut hasher = DefaultHasher::new();
+    entries.hash(&mut hasher);
+    Ok(hasher.finish())
+}
+
+/// `dir` の直下のディレクトリ（名前の順）。
+pub fn subdirs(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
+    let mut dirs = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            dirs.push(entry.path());
+        }
+    }
+    dirs.sort();
+    Ok(dirs)
+}
+
+/// `dir` の下の通常のファイルを順に `visit` に渡す。シンボリックリンクはたどらない（フォルダーの外を読ませないため）。
+fn walk(
+    dir: &Path,
+    visit: &mut dyn FnMut(&Path, &fs::Metadata) -> io::Result<()>,
+) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let path = entry.path();
+        if kind.is_dir() {
+            walk(&path, visit)?;
+        } else if kind.is_file() {
+            visit(&path, &entry.metadata()?)?;
+        }
+    }
+    Ok(())
+}
+
+fn relative(dir: &Path, path: &Path) -> String {
+    let rest = path.strip_prefix(dir).unwrap_or(path);
+    let parts: Vec<_> = rest.iter().map(|p| p.to_string_lossy()).collect();
+    parts.join("/")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,6 +131,26 @@ mod tests {
         assert_eq!(primary_language("C"), None);
         assert_eq!(primary_language("C.UTF-8"), None);
         assert_eq!(primary_language(""), None);
+    }
+
+    /// フォルダーの中身を相対パスで読み、変更で値の変わる印を作る。
+    #[test]
+    fn reads_a_tree_and_notices_changes() {
+        let dir = std::env::temp_dir().join(format!("os-tree-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("locales")).unwrap();
+        fs::write(dir.join("init.luau"), "return 1").unwrap();
+        fs::write(dir.join("locales/ja.toml"), "a = 'b'").unwrap();
+        let files = read_tree(&dir, 1024).unwrap();
+        let names: Vec<_> = files.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(names, ["init.luau", "locales/ja.toml"]);
+        assert_eq!(files[0].1, b"return 1");
+        assert!(read_tree(&dir, 4).is_err(), "上限を超えたら読まない");
+        let before = tree_stamp(&dir).unwrap();
+        fs::write(dir.join("extra.luau"), "").unwrap();
+        assert_ne!(tree_stamp(&dir).unwrap(), before, "ファイルを足すと変わる");
+        assert_eq!(subdirs(&dir).unwrap(), [dir.join("locales")]);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     /// WiVRn は、`Categories` に `X-WiVRn-VR` を含む `.desktop` だけをアプリの一覧に載せる。

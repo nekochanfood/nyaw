@@ -1,0 +1,4 @@
+title = "Counter"
+add = "Add"
+reset = "Reset"
+auto = "Count every second"

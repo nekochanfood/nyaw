@@ -13,7 +13,7 @@ fn layer(name: &str) -> Option<u8> {
         "overlay" => 2,
         "kernel" => 3,
         "panels" | "ui" | "requests" | "design" | "profiler" | "i18n" | "guide" | "identity"
-        | "preferences" => 4,
+        | "preferences" | "plugins" => 4,
         "testing" | "wrist" | "toast" | "dashboard" | "settings" | "setup" | "beam" | "updater" => {
             5
         }
