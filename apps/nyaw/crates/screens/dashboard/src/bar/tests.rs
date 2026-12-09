@@ -682,3 +682,38 @@ fn stream_button_goes_as_soon_as_its_panel_closes(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 0);
 }
+
+/// 未読通知・メディア再生・追加配信ウィンドウがあっても、bar_button_u が各ボタンの実際の描画中心と一致する。
+#[gpui::test]
+fn bar_button_u_tracks_actual_layout_with_notifications_media_and_streams(cx: &mut TestAppContext) {
+    const PANEL: PanelId = 9001;
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        let control = cx.default_global::<PanelControl>();
+        control.dock = Some((PANEL, BAR_TILT));
+        control.media = Some(playing());
+        control.notifications = (0..3).map(|id| Arc::new(note(id))).collect();
+        Dashboard::new(PANEL, summon, summon, cx)
+    });
+    bar.update(cx, |d, cx| {
+        d.add_stream(2, SourceKind::Screen, "Display 1".into(), None, false, cx);
+        d.add_stream(3, SourceKind::Window, "Editor".into(), None, false, cx);
+    });
+    cx.run_until_parked();
+    let width = cx.update(|window, _| f32::from(window.viewport_size().width));
+    for (name, selector) in [
+        ("menu", "dashboard-menu"),
+        ("clock", "dashboard-quick-settings"),
+        ("now-playing", "dashboard-now-playing"),
+        ("launcher", "dashboard-launcher"),
+    ] {
+        let expected = f32::from(cx.debug_bounds(selector).unwrap().center().x) / width;
+        let actual = bar_button_u_for(PANEL, name).unwrap_or_else(|| panic!("missing {name}"));
+        assert!(
+            (actual - expected).abs() < 0.002,
+            "{name}: actual={actual}, expected={expected}"
+        );
+    }
+    let launcher = bar_button_u_for(PANEL, "launcher").unwrap();
+    let monitor = bar_button_u_for(PANEL, "monitor").unwrap();
+    assert!(monitor > launcher, "monitor={monitor}, launcher={launcher}");
+}

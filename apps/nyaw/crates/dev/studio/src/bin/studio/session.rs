@@ -15,9 +15,7 @@ use preferences::Preference;
 use serde::de::DeserializeOwned;
 use studio::film::Composer;
 use studio::roles::Roles;
-use studio::script::{
-    BAR_BUTTONS, Look, PanelShot, Picture, SceneShot, Script, Settings, Step, Strip, Target,
-};
+use studio::script::{Look, PanelShot, Picture, SceneShot, Script, Settings, Step, Strip, Target};
 use studio::{Image, Panel, Panels, media, scene};
 
 use crate::stage::{Emu, Shared, TIMEOUT};
@@ -109,10 +107,7 @@ impl<'a> Session<'a> {
                     });
                 }
             }
-            Step::Press(name) => {
-                let (_, from_left) = BAR_BUTTONS.iter().find(|(n, _)| n == name).unwrap();
-                self.press_bar(*from_left);
-            }
+            Step::Press(name) => self.press_bar(name),
             Step::Point(target) => {
                 let at = self.locate(target);
                 self.emu.point(Some(at));
@@ -373,16 +368,15 @@ impl<'a> Session<'a> {
         self.emu.button(Button::Trigger, false);
     }
 
-    /// ダッシュボードのバーの、描かれた範囲の左端から `from_left`（px）の所を押す。押した後は待たない（次の指す手順が
-    /// パネルの動き終わりを待つ。録画では、待った分だけ、はめた画面を指してナビゲーションバーを開くのが遅れる）。
-    fn press_bar(&self, from_left: u32) {
-        let bar = self.settled("dashboard");
-        let texture = bar.texture.clone().unwrap();
-        let left = texture.drawn_left().expect("the bar is drawn");
-        let at = [(left + from_left) as f32 / texture.width as f32, 0.5];
+    /// ダッシュボードのバーのボタン `name` を、実際の描画位置（[`dashboard::bar_button_u`]）で押す。押した後は待たない
+    /// （次の指す手順がパネルの動き終わりを待つ。録画では、待った分だけ、はめた画面を指してナビゲーションバーを開くのが遅れる）。
+    fn press_bar(&self, name: &str) {
+        let _ = self.settled("dashboard");
+        let u = dashboard::bar_button_u(name)
+            .unwrap_or_else(|| panic!("dashboard button {name} was not laid out"));
         self.pull(&Target::At {
             on: "dashboard".into(),
-            at,
+            at: [u, 0.5],
         });
         self.emu.point(None);
     }

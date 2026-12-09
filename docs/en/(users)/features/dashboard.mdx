@@ -1,7 +1,249 @@
 ---
 title: Dashboard
-description: "Open and close the dashboard, and use its bar: menu, launcher, now playing, quick settings and notifications."
+description: Open and close the dashboard, and use its bar, menu, quick settings, now playing and launcher.
 icon: SquaresFour
 ---
 
-<Shot name="dashboard" alt="The dashboard bar, with quick settings docked above it" width={1280} height={920} />
+The dashboard is the bar at the centre of nyaw in VR. Press its buttons to show and switch between the menu, quick settings, now playing, the app launcher and [screen and window mirroring](/en/docs/features/mirroring) above the bar.
+
+<Shot name="dashboard" alt="The dashboard bar" width={1280} height={380} />
+
+While the dashboard is open, a dark veil dims the background. Grab the bar to move it like any other panel, and any screens you have placed or mirrored keep running when the dashboard is closed (see [Panels](/en/docs/features/panels) for moving and detaching panels).
+
+## Open and close the dashboard
+
+To open or close the dashboard, press the shortcut button <Mark n={1} /> on the left controller twice.
+
+<Shot
+  name="controller-left"
+  alt="The left controller with the shortcut button numbered"
+  width={600}
+  height={634}
+  anchor="toggle-"
+  bleed
+  marks={[[1, "right", 275, 345, 213]]}
+/>
+
+### <Mark n={1} /> Shortcut button [!toc] [#toggle-1]
+
+Press the shortcut button on the left controller twice in quick succession to show or hide the dashboard. The button depends on the controller:
+
+- **Meta Quest Touch / PICO 4 / VIVE Focus 3**: Left X button
+- **Valve Index**: Left A button
+- **HTC VIVE**: Left trackpad click
+- **Steam Frame**: Left D-pad down
+
+With hand tracking, face your left palm towards your face and hold your thumb and little finger together (about 0.5 seconds) to open or close the dashboard. While the dashboard is shown, pointing the laser at empty space outside any panel and pulling the trigger also closes it.
+
+## Interface overview
+
+The dashboard bar holds its action buttons on the left and mirrored screens on the right. Press a button to show its screen above the bar, press another button to switch to it, and press the same button again to close it.
+
+<Shot
+  name="dashboard-bar"
+  alt="The dashboard bar with numbered buttons"
+  width={1024}
+  height={118}
+  anchor="bar-"
+  marks={[
+    [1, "top", 353, 353, 34],
+    [2, "top", 440, 440, 34],
+    [3, "top", 527, 527, 34],
+    [4, "top", 603, 603, 34],
+    [5, "top", 683, 683, 34],
+  ]}
+/>
+
+### <Mark n={1} /> Menu [!toc] [#bar-1]
+
+Shows the [menu](#menu) above the left end of the bar, with shortcuts to Settings and Quit nyaw.
+
+### <Mark n={2} /> Quick settings [!toc] [#bar-2]
+
+Shows the current time, and opens [Quick settings](#quick-settings) above the bar. When unread notifications are waiting, a bell icon and the unread count appear next to the time.
+
+### <Mark n={3} /> Now playing [!toc] [#bar-3]
+
+Shown while audio or video is playing or paused on your PC. Press it to open [Now playing](#now-playing) above the bar.
+
+### <Mark n={4} /> Launcher [!toc] [#bar-4]
+
+Opens the [app launcher](#launcher) above the bar.
+
+### <Mark n={5} /> Monitor and window buttons [!toc] [#bar-5]
+
+To the right of the divider sit buttons for each connected monitor and open mirrored window. Press a button to show that screen above the bar, and press it again to put it away on the bar without stopping mirroring. Up to 10 buttons fit on the bar; any beyond that move into the “…” menu at the right end.
+
+When a new release is available, an **Update available** button also appears in the accent colour next to the Launcher. Press it to open Updates in Settings.
+
+## Menu
+
+The menu opens above the left end of the bar when you press the Menu button. Press outside the menu or press the Menu button again to close it.
+
+<Shot
+  name="dashboard-menu"
+  alt="The dashboard menu with numbered items"
+  width={320}
+  height={152}
+  anchor="menu-"
+  marks={[
+    [1, "right", 52, 282, 52],
+    [2, "right", 100, 282, 100],
+  ]}
+/>
+
+### <Mark n={1} /> Settings [!toc] [#menu-1]
+
+Shows [Settings](/en/docs/features/settings) above the dashboard.
+
+### <Mark n={2} /> Quit nyaw [!toc] [#menu-2]
+
+Shows a confirmation dialog and quits nyaw when you press Quit. All open screens and mirroring close with it; on Linux, any apps launched inside nyaw's built-in compositor are closed first.
+
+## Quick settings
+
+Quick settings opens when you press the clock button on the bar. It brings together the current time and date, a shortcut to Settings and [notifications](/en/docs/features/notifications) from your PC.
+
+<Shot
+  name="dashboard-quick-settings"
+  alt="The Quick settings screen with numbered parts"
+  width={1024}
+  height={768}
+  anchor="quick-"
+  marks={[
+    [1, "top", 115, 115, 44],
+    [2, "top", 255, 255, 68],
+    [3, "right", 74, 974, 74],
+    [4, "right", 142, 968, 142],
+    [5, "right", 240, 956, 240],
+  ]}
+/>
+
+### <Mark n={1} /> Time [!toc] [#quick-1]
+
+Shows the current time.
+
+### <Mark n={2} /> Date [!toc] [#quick-2]
+
+Shows the current date and day of the week.
+
+### <Mark n={3} /> Settings button [!toc] [#quick-3]
+
+Opens [Settings](/en/docs/features/settings) above the dashboard.
+
+### <Mark n={4} /> Clear all [!toc] [#quick-4]
+
+Shown when notifications are listed. Press it to dismiss every notification from the list and remove them from the OS notification centre (standard GNOME notifications and KDE portal notifications are only cleared from nyaw's list).
+
+### <Mark n={5} /> Notifications [!toc] [#quick-5]
+
+Lists OS notifications from your PC, newest first. Notifications shown in Quick settings are marked as read and removed from the unread count on the bar. When there are none, the panel shows “No notifications”.
+
+- **Read details**: Point the laser at a notification card to expand its body up to 6 lines and reveal its action buttons and an option to open the app.
+- **Open a notification**: Press a notification card to open the app or link it belongs to.
+- **Dismiss one**: Swipe a notification card left or right to remove it from the list and from the OS notification centre (standard GNOME notifications and KDE portal notifications are only cleared from nyaw's list).
+
+## Now playing
+
+Now playing opens when you press the Now playing button on the bar while audio or video is playing or paused on your PC. It shows artwork and track details, and lets you seek, control playback and switch between media sessions.
+
+<Shot
+  name="dashboard-now-playing"
+  alt="The Now playing screen with numbered parts"
+  width={1024}
+  height={768}
+  anchor="now-playing-"
+  marks={[
+    [1, "top", 104, 104, 52],
+    [2, "top", 926, 926, 52],
+    [3, "left", 280, 368, 280],
+    [4, "right", 545, 796, 545],
+    [5, "bottom", 512, 512, 628],
+  ]}
+/>
+
+### <Mark n={1} /> Open app [!toc] [#now-playing-1]
+
+Shows the name and icon of the playing app. Press it to mirror that app's window above the dashboard. If no matching window can be mirrored, it brings the player to the front on your PC when supported (on Linux players that support raising); when there is no matching window on Windows or the player does not support raising, the button appears dimmed and cannot be pressed.
+
+### <Mark n={2} /> Switch media [!toc] [#now-playing-2]
+
+Shown when more than one audio or video session is playing or paused on your PC. Press the left or right button to switch to the previous or next media session.
+
+### <Mark n={3} /> Artwork and track details [!toc] [#now-playing-3]
+
+Shows the artwork, title and artist. When artwork is available, a blurred version fills the background and the text colour adjusts automatically to stay readable.
+
+### <Mark n={4} /> Seek bar [!toc] [#now-playing-4]
+
+Shows the current position and total length. When the playing app supports seeking, press anywhere along the bar to jump to that position.
+
+### <Mark n={5} /> Playback controls [!toc] [#now-playing-5]
+
+From left to right: Previous, Play / Pause and Next. Any control the playing app does not support appears dimmed and cannot be pressed.
+
+## Launcher
+
+The launcher opens when you press the Launcher button (the 9-dot icon) on the bar. It lists running windows and installed apps on your PC so you can search, launch and mirror them from VR.
+
+<Shot
+  name="dashboard-launcher"
+  alt="The Launcher screen with numbered parts"
+  width={1024}
+  height={768}
+  anchor="launcher-"
+  marks={[
+    [1, "top", 200, 200, 52],
+    [2, "right", 126, 974, 126],
+    [3, "left", 198, 84, 198],
+    [4, "left", 425, 68, 425],
+  ]}
+/>
+
+### <Mark n={1} /> Search field [!toc] [#launcher-1]
+
+Select the field to type with the [virtual keyboard](/en/docs/features/keyboard) and filter both Running apps and All apps by name. While text is entered, a clear button appears at the right end to clear the query.
+
+### <Mark n={2} /> Refresh list [!toc] [#launcher-2]
+
+Refreshes the list of running app windows.
+
+### <Mark n={3} /> Running apps [!toc] [#launcher-3]
+
+Lists app windows that can be mirrored now. Select a tile to show its window above the dashboard and add its button to the bar.
+
+### <Mark n={4} /> All apps [!toc] [#launcher-4]
+
+Lists installed apps on your PC in alphabetical order, with a dot under apps that are already running. Select an app that is not running to launch it and mirror its window above the dashboard once it appears.
+
+See [Screen and window mirroring](/en/docs/features/mirroring) for how apps behave on Windows and Linux.
+
+## Settings
+
+To adjust the dashboard's placement and background dimming, open Settings → Display → Dashboard.
+
+<Shot
+  name="settings-display"
+  alt="Display settings with the Dashboard items numbered"
+  width={1024}
+  height={768}
+  anchor="setting-"
+  rect={[350, 132, 644, 178, 16]}
+  marks={[
+    [1, "right", 165, 982, 165],
+    [2, "right", 221, 982, 221],
+    [3, "right", 277, 982, 277],
+  ]}
+/>
+
+### <Mark n={1} /> Dashboard distance [!toc] [#setting-1]
+
+Sets how far away the dashboard appears, from 0.60 m to 2.00 m in steps of 0.05 m. The default is 1.30 m.
+
+### <Mark n={2} /> Dashboard height [!toc] [#setting-2]
+
+Sets the height of the dashboard relative to its standard position, from -0.50 m to +0.50 m in steps of 0.05 m. The default is +0.00 m.
+
+### <Mark n={3} /> Background dimming [!toc] [#setting-3]
+
+Sets how dark the background veil becomes while the dashboard is open, from 0% to 100% in steps of 10%. The default is 50%.

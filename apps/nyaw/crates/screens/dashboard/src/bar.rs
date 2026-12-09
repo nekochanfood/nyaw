@@ -3,6 +3,62 @@
 
 use super::*;
 
+#[cfg(any(test, feature = "test-support"))]
+static BAR_BUTTON_U: std::sync::Mutex<
+    std::collections::BTreeMap<PanelId, std::collections::BTreeMap<&'static str, f32>>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+#[cfg(any(test, feature = "test-support"))]
+static LAST_BAR_PANEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// 最後に描画されたダッシュボードのバー上のボタン中心（ウィンドウ幅に対する 0..=1 の横位置。撮影・テスト用）。
+#[cfg(any(test, feature = "test-support"))]
+pub fn bar_button_u(name: &str) -> Option<f32> {
+    let panel = LAST_BAR_PANEL.load(std::sync::atomic::Ordering::Relaxed);
+    bar_button_u_for(panel, name)
+}
+
+/// 指定したパネル `panel` の最後に描画されたバー上のボタン中心（0..=1 の横位置。テスト用）。
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn bar_button_u_for(panel: PanelId, name: &str) -> Option<f32> {
+    BAR_BUTTON_U.lock().unwrap().get(&panel)?.get(name).copied()
+}
+
+/// 撮影・テスト用にボタンの実際の描画中心（横位置 0..=1）を記録するラッパー。本番ビルドでは素通しする。
+fn track_bar_button(
+    panel: PanelId,
+    name: Option<&'static str>,
+    el: impl IntoElement,
+) -> AnyElement {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(name) = name {
+        return div()
+            .relative()
+            .flex_none()
+            .child(
+                gpui::canvas(
+                    move |bounds, window, _| {
+                        let width = f32::from(window.viewport_size().width).max(1.0);
+                        let u = f32::from(bounds.center().x) / width;
+                        LAST_BAR_PANEL.store(panel, std::sync::atomic::Ordering::Relaxed);
+                        BAR_BUTTON_U
+                            .lock()
+                            .unwrap()
+                            .entry(panel)
+                            .or_default()
+                            .insert(name, u);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .child(el)
+            .into_any_element();
+    }
+    let _ = (panel, name);
+    el.into_any_element()
+}
+
 impl Dashboard {
     pub(crate) fn new(
         panel: PanelId,
@@ -252,7 +308,7 @@ impl Dashboard {
                     dashboard,
                 }
             })
-            .sized(MENU_M, MENU_PX)
+            .sized(menu_m(), menu_px())
             // バーは内容幅で中央配置され、幅は配信等で変動する。現在のバーの左端に合わせて開く。
             .offset(menu_offset(f32::from(self.scroll.bounds().left())))
             .without_resize();
@@ -906,6 +962,7 @@ impl Render for Dashboard {
                 live <= shown
             }
         });
+        let mut monitor_tracked = false;
         let streams: Vec<_> = visible
             .into_iter()
             .enumerate()
@@ -935,16 +992,40 @@ impl Render for Dashboard {
                 } else {
                     enter.progress(&key, stream_slot + 1 + i, now_at)
                 };
+                let track = if !*leaving && s.kind == SourceKind::Screen && !monitor_tracked {
+                    monitor_tracked = true;
+                    Some("monitor")
+                } else {
+                    None
+                };
                 slide_in(
                     t,
                     components::BUTTON_HEIGHT,
-                    components::round_button(&theme, key, s.name.clone(), variant)
-                        .flex_none()
-                        .child(glyph)
-                        .on_click(cx.listener(move |this, _, _, cx| this.activate(&pressed, cx))),
+                    track_bar_button(
+                        self.panel,
+                        track,
+                        components::round_button(&theme, key, s.name.clone(), variant)
+                            .flex_none()
+                            .child(glyph)
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.activate(&pressed, cx)),
+                            ),
+                    ),
                 )
             })
             .collect();
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            LAST_BAR_PANEL.store(self.panel, std::sync::atomic::Ordering::Relaxed);
+            let mut map = BAR_BUTTON_U.lock().unwrap();
+            let entry = map.entry(self.panel).or_default();
+            if !self.prev_media {
+                entry.remove("now-playing");
+            }
+            if !monitor_tracked {
+                entry.remove("monitor");
+            }
+        }
         let overflow_docked =
             docked.is_some() && self.overflow().iter().any(|s| docked == s.panel());
         let overflow_button = (!self.overflow().is_empty()).then(|| {
@@ -1012,9 +1093,17 @@ impl Render for Dashboard {
         } else {
             Slide::SHOWN
         };
-        let now_playing = slide_in(t, components::BUTTON_HEIGHT, now_playing);
+        let now_playing = slide_in(
+            t,
+            components::BUTTON_HEIGHT,
+            track_bar_button(self.panel, Some("now-playing"), now_playing),
+        );
         let t = enter.progress(&"dashboard-launcher".into(), 2 + media, now_at);
-        let mirror = slide_in(t, components::BUTTON_HEIGHT, mirror);
+        let mirror = slide_in(
+            t,
+            components::BUTTON_HEIGHT,
+            track_bar_button(self.panel, Some("launcher"), mirror),
+        );
         // 新規リリースがある場合のみ、ランチャーの右に強調色のボタンを表示。押下で設定のアップデート画面を開く。
         let t = if has_update {
             enter.progress(&update_key, 3 + media, now_at)
@@ -1064,29 +1153,37 @@ impl Render for Dashboard {
             },
         )
         .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(cx)));
-        let menu = slide_in(menu_t, components::BUTTON_HEIGHT, menu);
+        let menu = slide_in(
+            menu_t,
+            components::BUTTON_HEIGHT,
+            track_bar_button(self.panel, Some("menu"), menu),
+        );
         let quick = slide_in(
             quick_t,
             quick_w,
-            components::content_button(
-                &theme,
-                "dashboard-quick-settings",
-                variant(Page::QuickSettings),
-            )
-            .px(px(spacing::XL))
-            // 数字による幅変動を防ぐため、時刻表示の幅を固定する。
-            .child(fixed_clock(time_width))
-            .tooltip(i18n::t(cx, "dashboard.quick_settings"))
-            .children(count_width.map(|_| {
-                div()
-                    .debug_selector(|| "dashboard-notification-count".into())
-                    .flex()
-                    .items_center()
-                    .gap(px(spacing::XS))
-                    .child(design::icon(&icons::BELL).size(px(font_size::LG)))
-                    .child(div().font_weight(FontWeight::BOLD).child(count.to_string()))
-            }))
-            .on_click(cx.listener(|this, _, _, cx| this.toggle(Page::QuickSettings, cx))),
+            track_bar_button(
+                self.panel,
+                Some("clock"),
+                components::content_button(
+                    &theme,
+                    "dashboard-quick-settings",
+                    variant(Page::QuickSettings),
+                )
+                .px(px(spacing::XL))
+                // 数字による幅変動を防ぐため、時刻表示の幅を固定する。
+                .child(fixed_clock(time_width))
+                .tooltip(i18n::t(cx, "dashboard.quick_settings"))
+                .children(count_width.map(|_| {
+                    div()
+                        .debug_selector(|| "dashboard-notification-count".into())
+                        .flex()
+                        .items_center()
+                        .gap(px(spacing::XS))
+                        .child(design::icon(&icons::BELL).size(px(font_size::LG)))
+                        .child(div().font_weight(FontWeight::BOLD).child(count.to_string()))
+                }))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle(Page::QuickSettings, cx))),
+            ),
         );
         // 左から: メニュー・クイック設定・再生中（メディア再生時のみ）・ランチャー・アップデート（新規リリース時のみ）・
         // 区切り線＋開いた配信。
