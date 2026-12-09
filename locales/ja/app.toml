@@ -149,6 +149,11 @@ left = "左手に持つ"
 right = "右手に持つ"
 detach = "手から離す"
 
+[nav_menu]
+pin = "ピン留め"
+block_input = "入力をブロック"
+place = "配置…"
+
 [dashboard]
 running_on_desktop = "デスクトップで開いています"
 update = "アップデートがあります"
@@ -466,6 +471,8 @@ lod_quality = "距離に応じた描画品質（LOD）"
 dashboard_distance = "ダッシュボードの距離"
 dashboard_height = "ダッシュボードの高さ"
 dashboard_dim = "ダッシュボード表示時の背景の暗さ"
+gaze_angle = "点灯する角度"
+aod = "見ていないときの表示"
 notification_anchor = "視界端の通知位置"
 licenses = "ライセンス"
 source_code = "ソースコード"

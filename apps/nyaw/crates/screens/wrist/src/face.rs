@@ -2,6 +2,10 @@
 //! 色はテーマのロールのみを使用するため、テーマ（ライト / ダーク）とパーソナルカラー（塗りの `accent-solid` と、その上の `on-accent`）で変化する。
 //!
 //! デザインは 1 つ 1 関数（`fn(&Face) -> Div`）で、文字盤の種類ごとのファイルに配置する。追加方法は AGENT.md の「デザインを足す」。
+//!
+//! 見ていない間は常時表示（AOD）の文字盤にする: 地は黒、時と分だけを控えめに出し、秒は出さない（分が変わるまで描き直さない）。
+//! 通常の表示との間は [`Face::awake`]（0 が AOD、1 が通常）で移る。色の移り変わり（[`theme`]）は共通で、何がどの順に
+//! 現れるかはデザインごとに決める。
 
 mod analog;
 mod digital;
@@ -10,7 +14,7 @@ mod standard;
 use std::f32::consts::TAU;
 
 use chrono::{DateTime, Local, Timelike};
-use design::{Theme, radius};
+use design::{Mode, Theme, radius, scale};
 use gpui::{
     App, Div, Pixels, Point, SharedString, Window, canvas, div, point, prelude::*, px, rgba,
 };
@@ -20,18 +24,21 @@ use preferences::WristDesign;
 pub const BASE: f32 = 400.0;
 
 /// 文字盤の内容（一辺 `d` の正方形。背景の丸いカードは呼び出し側が配置する）。`date` は現在の言語での日付。
+/// `awake` は通常の表示へどこまで移ったか（0 が AOD、1 が通常）。`theme` は [`theme`] で移した後の色を渡す。
 pub fn dial(
     design: WristDesign,
     theme: &Theme,
     now: DateTime<Local>,
     date: SharedString,
     d: f32,
+    awake: f32,
 ) -> Div {
     let f = Face {
         theme,
         now,
         date,
         k: d / BASE,
+        awake: awake.clamp(0.0, 1.0),
     };
     // デザインを追加したら、ここに 1 行追加する（追加漏れがあるとコンパイルエラーになる）。
     match design {
@@ -47,9 +54,26 @@ pub fn dial(
     }
 }
 
+/// `awake`（[`dial`]）での文字盤の色。AOD はダークテーマの地を黒にした色で、どのテーマでも黒地に明るい文字になる。
+/// アクセントカラーはそのまま。
+pub fn theme(theme: &Theme, awake: f32) -> Theme {
+    let asleep = Theme {
+        card: scale::BLACK,
+        accent_solid: theme.accent_solid,
+        on_accent: theme.on_accent,
+        ..Theme::of(Mode::Dark)
+    };
+    asleep.blend(*theme, awake)
+}
+
 /// 選択画面に表示するプレビュー: 直径 `d` の丸いカードに、固定時刻（10:09:36）の文字盤。カードと区別可能な背景上に配置する。
 pub fn preview(design: WristDesign, d: f32, cx: &App) -> Div {
-    let theme = Theme::current(cx);
+    preview_at(design, d, 1.0, cx)
+}
+
+/// AOD から通常の表示へ `awake`（[`dial`]）まで移った時点の [`preview`]。移り変わりを画像で確かめるのに使う。
+pub fn preview_at(design: WristDesign, d: f32, awake: f32, cx: &App) -> Div {
+    let theme = theme(&Theme::current(cx), awake);
     let now = Local::now();
     let sample = now.with_hour(10).and_then(|t| t.with_minute(9));
     let sample = sample.and_then(|t| t.with_second(36)).unwrap_or(now);
@@ -65,6 +89,7 @@ pub fn preview(design: WristDesign, d: f32, cx: &App) -> Div {
             sample,
             i18n::date(cx, sample).into(),
             d,
+            awake,
         ))
 }
 
@@ -77,6 +102,8 @@ pub(crate) struct Face<'a> {
     date: SharedString,
     /// 基準に対する縮尺。
     k: f32,
+    /// 通常の表示へどこまで移ったか（0 が AOD、1 が通常）。デザインはこれで、AOD に無い要素の出し方を決める。
+    pub awake: f32,
 }
 
 impl Face<'_> {
@@ -116,6 +143,11 @@ impl Face<'_> {
         div()
             .debug_selector(|| "time".into())
             .child(self.clock("%H:%M"))
+    }
+
+    /// [`Self::awake`] のうち `from`〜`to` の区間の進み具合（0〜1）。要素ごとに区間をずらして、順に現れるようにする。
+    pub fn phase(&self, from: f32, to: f32) -> f32 {
+        ((self.awake - from) / (to - from)).clamp(0.0, 1.0)
     }
 
     /// 現在の時刻を chrono のフォーマットで取得する（`%H` / `%M` / `%S`）。
@@ -220,6 +252,12 @@ impl Pen<'_> {
             self.window.paint_path(path, rgba(color));
         }
     }
+}
+
+/// 0xRRGGBBAA の不透明度に `t`（0〜1）を掛けた色。[`Pen`] で描く線や円を薄くするのに使う。
+pub(crate) fn fade(color: u32, t: f32) -> u32 {
+    let alpha = ((color & 0xff) as f32 * t.clamp(0.0, 1.0)).round() as u32;
+    color & !0xff | alpha
 }
 
 /// 時針・分針・秒針の方向（12 時から時計回りの周の割合 0〜1）。時針は分で、分針は秒でスムーズに進む。

@@ -24,6 +24,7 @@ pub trait Driver<V> {
     fn scroll(&mut self, selector: &str, delta_y: f32);
     fn read<T>(&mut self, f: impl FnOnce(&V) -> T) -> T;
     fn color_at(&mut self, selector: &str) -> Rgba;
+    fn app<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> R; // GPUI のグローバル（`ui::settings` など）の読み書き
 }
 ```
 

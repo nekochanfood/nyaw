@@ -317,14 +317,18 @@ fn paste_unsent(text: &str, ctrl_v: impl FnOnce() -> super::paste::SendResult) -
 /// [`wm::Keyboard`] で、キーコード `ctrl` と `v` の `Ctrl+V` を押す。
 fn wm_ctrl_v(w: &mut wm::Keyboard, ctrl: u16, v: u16) -> super::paste::SendResult {
     use super::paste::SendError;
-    w.key(ctrl, true)?;
-    std::thread::sleep(MODIFIER_SETTLE);
-    let pressed = w.key(v, true);
+    let mut pressed = w.key(ctrl, true);
+    if pressed.is_ok() {
+        std::thread::sleep(MODIFIER_SETTLE);
+        pressed = w.key(v, true);
+    }
     if pressed.is_ok() {
         std::thread::sleep(PASTE_HOLD);
     }
-    // 押したキーは、途中で失敗しても離す。
-    let released = w.key(v, false).and(w.key(ctrl, false));
+    // 押したキーは、途中で失敗しても離す。要求は応答が遅れただけで KWin に届いていることがあるので、
+    // 押す側が失敗しても両方の解放を送り、1 つ目の解放が失敗しても 2 つ目を送る。
+    let released_v = w.key(v, false);
+    let released = released_v.and(w.key(ctrl, false));
     pressed.and(released).map_err(SendError::possibly_sent)?;
     Ok(true)
 }
@@ -338,13 +342,27 @@ const MODIFIER_SETTLE: Duration = Duration::from_millis(5);
 
 /// [`wm::Keyboard`] で `keys` を送る。
 fn wm_keys(w: &mut wm::Keyboard, keys: &[os::keyboard::KeyEvent]) -> io::Result<()> {
-    for k in keys {
+    let mut down = Vec::new();
+    let sent: io::Result<()> = keys.iter().try_for_each(|k| {
+        // 失敗した要求も KWin に届いていることがある（応答が遅れただけ）ので、送る前に記録する。
+        if k.down {
+            down.push(k.code);
+        } else {
+            down.retain(|&c| c != k.code);
+        }
         w.key(k.code, k.down)?;
         if MODIFIERS.iter().any(|(m, _)| *m == k.code) {
             std::thread::sleep(MODIFIER_SETTLE);
         }
+        Ok(())
+    });
+    if sent.is_err() {
+        // 途中で失敗しても、押したままのキーを残さない（接続は保持され、以後の入力に影響する）。
+        for code in down.into_iter().rev() {
+            let _ = w.key(code, false);
+        }
     }
-    Ok(())
+    sent
 }
 
 /// コンポジタの配列。

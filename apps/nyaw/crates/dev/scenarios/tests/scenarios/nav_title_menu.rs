@@ -1,5 +1,5 @@
 //! The title of a panel's navigation bar is a button only when the panel asks for it (`PanelSpec::title_menu`). Its popover
-//! stands over the bar with its left edge on the bar's left edge, while the "…" menu keeps to the right edge.
+//! stands over the bar with its left edge on the bar's left edge, as does the "…" menu.
 
 use design::components::{Variant, button};
 use gpui::{Context, IntoElement, Render, Window, div, prelude::*};
@@ -67,8 +67,8 @@ fn the_title_popover_stands_on_the_left_edge_of_the_bar(cx: &mut gpui::TestAppCo
 }
 
 #[gpui::test]
-fn the_more_menu_stands_on_the_right_edge_of_the_bar(cx: &mut gpui::TestAppContext) {
+fn the_more_menu_stands_on_the_left_edge_of_the_bar(cx: &mut gpui::TestAppContext) {
     let (left, right, width) = open_from_bar(cx, "nav-more");
-    assert!(right.abs() < 0.01 * width, "right edge off by {right} m");
-    assert!(left > 0.0, "the menu is narrower than the bar");
+    assert!(left.abs() < 0.01 * width, "left edge off by {left} m");
+    assert!(right < 0.0, "the menu is narrower than the bar");
 }

@@ -1,8 +1,9 @@
-//! ナビゲーションバーの「…」から開くポップオーバー（[`NavMenu`]）と、手に保持している間のグラブロック（[`hold`]）。
-//! ポップオーバーでは手への装着・ドックからの着脱を操作する。
+//! ナビゲーションバーの「…」から開くポップオーバー（[`NavMenu`]。ピン留め・入力のブロック・配置）と、その配置の
+//! メニュー（[`PlaceMenu`]。手への装着・ドックからの着脱）、それらの状態の反映（[`hold`]）。
 
 use super::*;
 use design::{Theme, components, font_size, icons, spacing};
+use std::{cell::Cell, rc::Rc};
 
 /// ポップオーバーのウィンドウ幅（px、バーと同一密度）。「ダッシュボードから外す」が省略なく収まる幅。
 const MENU_WIDTH: f32 = 380.0;
@@ -19,15 +20,50 @@ pub(crate) fn in_hand(panel: PanelId, cx: &App) -> Option<Hand> {
     }
 }
 
-/// 手に保持している `owner` を、ダッシュボード非表示時のみグラブロックする（配置・向き・大きさの変更を制限）。
-/// グラブ中にダッシュボードが消えると、ロックがグラブを取り消して元の状態に戻す（wrist と同一動作）。
-/// 手から外れた場合はロックも解除する。`locked` は現在のロック状態（変更時のみキューイングし、再呼び出しされる）。
+/// ナビゲーションバーが持ち主とバー自身に送った状態（[`hold`]）。
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(crate) struct Held {
+    /// 持ち主を掴めなくしている（[`PanelCommand::Lock`]）。
+    locked: bool,
+    /// 持ち主にレーザーを素通りさせている（[`PanelCommand::PassThrough`]）。
+    blocked: bool,
+    /// バーにレーザーを素通りさせている。
+    bar_through: bool,
+    /// バーを指していなくても出している（[`PanelCommand::StayAwake`]）。
+    bar_awake: bool,
+}
+
+/// 持ち主 `owner` とそのバー `bar` に、掴めるか・レーザーを受けるかを反映する。`held` は送った状態（変わった分だけ送る）。
 /// 持ち主のナビゲーションバーが状態変化するたびに呼び出す。
-pub(crate) fn hold(owner: PanelId, locked: &mut bool, cx: &mut App) {
-    let want = in_hand(owner, cx).is_some() && dock_slot(cx).is_none();
-    if want != *locked {
-        *locked = want;
-        command(owner, PanelCommand::Lock(want), cx);
+///
+/// - ピン留め中（[`PanelState::pinned`]）と、手に保持していてダッシュボードが出ていない間は掴めなくする（位置・向き・
+///   大きさを変えさせない）。掴んでいる最中にロックすると、ロックがその掴みを取り消して元に戻す（wrist と同一動作）。
+/// - 入力をブロック中（[`PanelState::blocked`]）は持ち主にレーザーを素通りさせる。バーはダッシュボードが出ている間だけ
+///   消さずに出して操作でき、ほかの間は素通りさせて畳んだままにする。
+pub(crate) fn hold(owner: PanelId, bar: PanelId, held: &mut Held, cx: &mut App) {
+    let shows = dock_slot(cx).is_some();
+    let (pinned, blocked) = cx
+        .try_global::<PanelControl>()
+        .and_then(|c| c.panels.get(&owner))
+        .map_or((false, false), |s| (s.pinned, s.blocked));
+    let want = Held {
+        locked: pinned || (in_hand(owner, cx).is_some() && !shows),
+        blocked,
+        bar_through: blocked && !shows,
+        bar_awake: blocked && shows,
+    };
+    let was = std::mem::replace(held, want);
+    if want.locked != was.locked {
+        command(owner, PanelCommand::Lock(want.locked), cx);
+    }
+    if want.blocked != was.blocked {
+        command(owner, PanelCommand::PassThrough(want.blocked), cx);
+    }
+    if want.bar_through != was.bar_through {
+        command(bar, PanelCommand::PassThrough(want.bar_through), cx);
+    }
+    if want.bar_awake != was.bar_awake {
+        command(bar, PanelCommand::StayAwake(want.bar_awake), cx);
     }
 }
 
@@ -57,19 +93,60 @@ fn dock_state(owner: PanelId, cx: &App) -> Option<bool> {
     (inside || slot.is_some()).then_some(inside)
 }
 
-/// 「…」ポップオーバーの起動仕様。`owner` のナビゲーションバー上に、カード右端を帯の右端（「…」側）に揃え、
-/// やや手前に浮かせて表示する。バーと同一密度で描画し、頭からの距離に応じて拡大する（[`PanelSpec::over_nav_bar`]）。
-/// `dockable` の場合はドック着脱行も表示する（操作可能な場合のみ）。
-pub(crate) fn menu_spec(owner: PanelId, dockable: bool, cx: &App) -> PanelSpec {
+/// 「…」ポップオーバーの起動仕様。`owner` のナビゲーションバー上に、カード左端を帯の左端（「…」側）に揃え、
+/// やや手前に浮かせて表示する（[`bar_popover`]）。`dockable` は「配置…」で開くメニューに渡す。
+pub(crate) fn menu_spec(owner: PanelId, dockable: bool) -> PanelSpec {
+    bar_popover(owner, BarSide::Left, 3, move |panel, _, cx| {
+        NavMenu::new(panel, owner, dockable, cx)
+    })
+}
+
+/// 「配置…」のメニューの起動仕様。「…」メニュー `menu`（VR 上の大きさ `menu_size`、m）の子のポップオーバーとして、
+/// カードの右に `SM` 空けて並べ、下端をそろえて開く（「…」メニューは帯の左端に開くので、空いているのは右）。
+/// 同じ密度で描く。`dockable` の場合はドック着脱行も表示する（操作可能な場合のみ）。
+/// `opened` には開いたメニューのパネルを入れる。開く前に `opened` を手放していれば（もう要らない）、開かない。
+pub(crate) fn place_spec(
+    owner: PanelId,
+    menu: PanelId,
+    menu_size: Vec2,
+    dockable: bool,
+    opened: Rc<Cell<Option<PanelId>>>,
+    cx: &App,
+) -> PanelSpec {
     let hand = in_hand(owner, cx);
     let docked = dockable.then(|| dock_state(owner, cx)).flatten();
     let rows = 2 + hand.is_some() as usize + docked.is_some() as usize;
-    bar_popover(owner, BarSide::Right, rows, move |panel, _, _| NavMenu {
-        panel,
-        owner,
-        hand,
-        docked,
+    let height = popover_height(rows);
+    let m = menu_size.x / MENU_WIDTH;
+    // 「…」メニューのウィンドウ中心から見たこのメニューのウィンドウ中心（px、上が正）。
+    let at = Vec2::new(
+        MENU_WIDTH - 2.0 * components::PANEL_MARGIN + spacing::SM,
+        (height - menu_size.y / m) / 2.0,
+    );
+    // 開く要求（このクロージャ）と `NavMenu` が持つ。`NavMenu` が手放したら要らない。
+    let wanted = Rc::downgrade(&opened);
+    PanelSpec::popover(menu, move |panel, _, _| {
+        opened.set(Some(panel));
+        PlaceMenu {
+            panel: menu,
+            owner,
+            hand,
+            docked,
+        }
     })
+    .sized(
+        Vec2::new(MENU_WIDTH, height) * m,
+        (MENU_WIDTH as u32, height as u32),
+    )
+    .offset(Pose::new((at * m).extend(0.0), Quat::IDENTITY))
+    .without_resize()
+    .while_wanted(move || wanted.strong_count() > 1)
+}
+
+/// `rows` 行（最大 [`BAR_POPOVER_MAX_ROWS`]）のメニューのポップオーバーのウィンドウの高さ（px、影の余白込み）。
+fn popover_height(rows: usize) -> f32 {
+    rows.min(BAR_POPOVER_MAX_ROWS) as f32 * components::MENU_ITEM_HEIGHT
+        + 2.0 * (components::MENU_PADDING + components::PANEL_MARGIN)
 }
 
 /// ポップオーバーを揃えるナビゲーションバーの端。
@@ -92,8 +169,7 @@ pub fn bar_popover<V: Render>(
     build: impl FnOnce(PanelId, &mut Window, &mut Context<V>) -> V + 'static,
 ) -> PanelSpec {
     let margin = components::PANEL_MARGIN;
-    let height = rows.min(BAR_POPOVER_MAX_ROWS) as f32 * components::MENU_ITEM_HEIGHT
-        + 2.0 * (components::MENU_PADDING + margin);
+    let height = popover_height(rows);
     let bar = Vec2::new(NAV_BAR_PX.0 as f32, NAV_BAR_PX.1 as f32);
     // バーのウィンドウ中心から見たポップオーバーのウィンドウ中心（px、上が正）。
     // 端を揃えるとカードの端が帯の端に合い、カード下端は帯上端の `SM` 上に位置する。
@@ -116,9 +192,163 @@ pub fn bar_popover<V: Render>(
         .without_resize()
 }
 
-/// 「…」ポップオーバー。左手・右手への装着（装着中の手にマーク）、手からの取り外し（その場に残す）、ドック着脱を操作する。
+/// 「…」ポップオーバー。ピン留めと入力のブロックを切り替え（有効なら右にチェック）、閉じる。「配置…」は指すか押すと
+/// 横に [`PlaceMenu`] を開き、ほかの行を指すか、どちらのメニューも指さなくなると閉じる（[`NavMenu::follow_pointer`]）。
+pub struct NavMenu {
+    panel: PanelId,
+    owner: PanelId,
+    dockable: bool,
+    /// 開いた（開こうとしている）配置のメニュー（[`place_spec`] の `opened`）。
+    place: Option<Rc<Cell<Option<PanelId>>>>,
+}
+
+impl NavMenu {
+    /// パネル `panel` に置く、持ち主 `owner` の「…」メニュー。`dockable` は配置のメニューに渡す。
+    /// ふだんは [`menu_spec`] がバーの上に開く。主パネルに置けば、どのランタイムでも同じ操作を確かめられる（シナリオ）。
+    pub fn new(panel: PanelId, owner: PanelId, dockable: bool, cx: &mut Context<Self>) -> Self {
+        // 指している所はフレームループが状態に書き込む（変わると通知される）。
+        cx.observe_global::<PanelControl>(Self::follow_pointer)
+            .detach();
+        Self {
+            panel,
+            owner,
+            dockable,
+            place: None,
+        }
+    }
+
+    /// 配置のメニューを開いている（開こうとしている）か。
+    pub fn placing(&self) -> bool {
+        self.place.is_some()
+    }
+
+    /// 配置のメニューを開く。開いているか開こうとしていれば何もしない。外を押して閉じていれば、また、開く要求が
+    /// 捨てられていれば（開けるパネルの数の上限。要求ごと `opened` が手放される）開き直す。開いたか返す。
+    fn open_place(&mut self, cx: &mut App) -> bool {
+        let ctl = cx.default_global::<PanelControl>();
+        let closed = |id: PanelId| ctl.panels.get(&id).is_some_and(|p| p.status.closed);
+        if self.place.as_ref().is_some_and(|p| match p.get() {
+            Some(id) => !closed(id),
+            None => Rc::strong_count(p) > 1,
+        }) {
+            return false;
+        }
+        // 大きさはフレームループが書き込む。まだ無ければ、開いたときの大きさ（バーの 1m 先での密度）。
+        let size = ctl
+            .panels
+            .get(&self.panel)
+            .map(|p| p.size)
+            .filter(|s| s.x > 0.0)
+            .unwrap_or(
+                Vec2::new(MENU_WIDTH, popover_height(3)) * (NAV_BAR_M / NAV_BAR_PX.0 as f32),
+            );
+        let opened = Rc::new(Cell::new(None));
+        let spec = place_spec(
+            self.owner,
+            self.panel,
+            size,
+            self.dockable,
+            opened.clone(),
+            cx,
+        );
+        cx.default_global::<PanelControl>().spawns.push(spec);
+        self.place = Some(opened);
+        true
+    }
+
+    /// このメニューを指していなければ、配置のメニューを閉じる（「配置…」から外へ外れたとき）。子のポップオーバーの
+    /// 配置のメニューを指している間は、このメニューも指している扱い（`Overlay::pointed`）。
+    fn follow_pointer(&mut self, cx: &mut Context<Self>) {
+        let pointed = cx
+            .global::<PanelControl>()
+            .panels
+            .get(&self.panel)
+            .is_some_and(|p| p.status.pointed);
+        // 開き終えるまでは待つ（指していないことを確かめる前に閉じない）。
+        let opened = self.place.as_ref().is_some_and(|p| p.get().is_some());
+        if opened && !pointed && self.close_place(cx) {
+            cx.notify();
+        }
+    }
+
+    /// 配置のメニューを閉じる。閉じたか返す。
+    fn close_place(&mut self, cx: &mut App) -> bool {
+        let Some(place) = self.place.take() else {
+            return false;
+        };
+        if let Some(id) = place.get() {
+            command(id, PanelCommand::Close, cx);
+        }
+        true
+    }
+}
+
+impl Render for NavMenu {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::current(cx);
+        let (panel, owner) = (self.panel, self.owner);
+        let state = cx
+            .default_global::<PanelControl>()
+            .panels
+            .entry(owner)
+            .or_default();
+        let (pinned, blocked) = (state.pinned, state.blocked);
+        let toggle = |id, glyph, key, on: bool, flag: fn(&mut PanelState) -> &mut bool| {
+            components::menu_item(&theme, id, glyph, i18n::t(cx, key))
+                .children(on.then(|| design::icon(&icons::CHECK).size(px(font_size::MD))))
+                .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, cx| {
+                    if this.close_place(cx) {
+                        cx.notify();
+                    }
+                }))
+                .on_click(move |_, _, cx| {
+                    *flag(
+                        cx.default_global::<PanelControl>()
+                            .panels
+                            .entry(owner)
+                            .or_default(),
+                    ) = !on;
+                    command(panel, PanelCommand::Close, cx);
+                })
+        };
+        let pin = toggle("nav-pin", &icons::PUSH_PIN, "nav_menu.pin", pinned, |s| {
+            &mut s.pinned
+        });
+        let block = toggle(
+            "nav-block",
+            &icons::PROHIBIT,
+            "nav_menu.block_input",
+            blocked,
+            |s| &mut s.blocked,
+        );
+        let place = components::list_item(
+            &theme,
+            "nav-place",
+            &icons::ARROWS_OUT_CARDINAL,
+            i18n::t(cx, "nav_menu.place"),
+        )
+        .selected(self.place.is_some())
+        // 指したことは `on_mouse_move` で受ける（`on_hover` はボタンがツールチップに使う）。押しても開く。
+        .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, cx| {
+            if this.open_place(cx) {
+                cx.notify();
+            }
+        }))
+        .on_click(cx.listener(|this, _, _, cx| {
+            if this.open_place(cx) {
+                cx.notify();
+            }
+        }));
+        components::card_panel(&theme)
+            .rounded(px(components::MENU_RADIUS))
+            .child(components::menu(&theme, [pin, block, place]))
+    }
+}
+
+/// 「配置…」のメニュー。左手・右手への装着（装着中の手にマーク）、手からの取り外し（その場に残す）、ドック着脱を操作する。
 /// 項目選択で自動的に閉じる。
-struct NavMenu {
+struct PlaceMenu {
+    /// 選んだら閉じるパネル（親の「…」メニュー。閉じると子のこのメニューも閉じる）。
     panel: PanelId,
     owner: PanelId,
     /// ポップオーバーを開いた時点で装着していた手。
@@ -127,7 +357,7 @@ struct NavMenu {
     docked: Option<bool>,
 }
 
-impl Render for NavMenu {
+impl Render for PlaceMenu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
         let (panel, owner) = (self.panel, self.owner);

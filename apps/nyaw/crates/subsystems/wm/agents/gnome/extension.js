@@ -107,25 +107,15 @@ class Agent {
                 .includes(w.get_window_type()));
         if (!window)
             return false;
-        // オーバービュー（起動直後に出る）が閉じるまでは、Shell がキーを掴んでいる。閉じてから前面にする。
-        // 閉じた後も検索欄がキーのフォーカスを持ち続けるので、外す。呼び出し側は、移るまで呼び直す。
-        const focus = () => {
-            Main.activateWindow(window);
-            if (Main.modalCount === 0)
-                global.stage.set_key_focus(null);
-        };
+        // オーバービューが閉じるまでは Shell がキーを掴んでいる。前面化を予約せず、
+        // 呼び出し側が期限内に呼び直すのを待つ。
         if (Main.overview.visible) {
-            if (this._overviewHidden)
-                Main.overview.disconnect(this._overviewHidden);
-            this._overviewHidden = Main.overview.connect('hidden', () => {
-                Main.overview.disconnect(this._overviewHidden);
-                this._overviewHidden = 0;
-                focus();
-            });
             Main.overview.hide();
             return false;
         }
-        focus();
+        Main.activateWindow(window);
+        if (Main.modalCount === 0)
+            global.stage.set_key_focus(null);
         return keyboardFocus() === window;
     }
 
@@ -146,10 +136,6 @@ class Agent {
     }
 
     destroy() {
-        // 無効にした後で、待っていた前面化が起きないようにする。
-        if (this._overviewHidden)
-            Main.overview.disconnect(this._overviewHidden);
-        this._overviewHidden = 0;
         for (const held of this._held.values())
             Gio.bus_unwatch_name(held.watch);
         this._held.clear();

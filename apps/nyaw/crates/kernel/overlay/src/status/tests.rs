@@ -43,3 +43,37 @@ fn a_panel_is_gazed_only_while_it_faces_the_head_in_front() {
     ov.set_hidden(&mut vr.backend, watch, true);
     assert!(!look(&mut vr, &mut ov, raised, -raised), "隠れている");
 }
+
+/// 見ているとみなす角度（頭の正面から時計まで）は設定で変わる。範囲の外は端に収める。
+#[test]
+fn the_gaze_angle_sets_how_far_off_the_front_the_watch_still_counts() {
+    let (mut vr, mut ov) = setup();
+    let watch = ov
+        .add_panel(
+            &mut vr.backend,
+            "watch",
+            Pose::IDENTITY,
+            Vec2::splat(0.1),
+            (40, 40),
+        )
+        .unwrap();
+    // 頭（原点、正面 −Z）から見て `deg` 度下、0.4m の所で、面が頭を向く。
+    let gazed_at = |deg: f32, vr: &mut Subsystems<MockBackend>, ov: &mut Overlay| {
+        let at = Quat::from_rotation_x(-deg.to_radians()) * Vec3::new(0.0, 0.0, -0.4);
+        let facing = Quat::from_rotation_arc(Vec3::Z, -at.normalize());
+        ov.set_pose(watch, Pose::new(at, facing));
+        ov.tick(vr);
+        ov.gazed(watch)
+    };
+    assert_eq!(ov.gaze_angle(), GAZE_ANGLE_DEG);
+    assert!(gazed_at(40.0, &mut vr, &mut ov));
+    assert!(!gazed_at(50.0, &mut vr, &mut ov));
+    ov.set_gaze_angle(30.0);
+    assert!(!gazed_at(40.0, &mut vr, &mut ov), "狭めると外れる");
+    ov.set_gaze_angle(60.0);
+    assert!(gazed_at(50.0, &mut vr, &mut ov), "広げると入る");
+    ov.set_gaze_angle(1.0);
+    assert_eq!(ov.gaze_angle(), GAZE_ANGLE_DEG_MIN);
+    ov.set_gaze_angle(f32::NAN);
+    assert_eq!(ov.gaze_angle(), GAZE_ANGLE_DEG);
+}

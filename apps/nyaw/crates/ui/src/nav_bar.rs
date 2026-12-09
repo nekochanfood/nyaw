@@ -23,7 +23,7 @@ pub(crate) fn spec(owner: PanelId, bar: Bar) -> PanelSpec {
             .nav_bars
             .insert(owner, id);
         cx.observe_global::<PanelControl>(|bar: &mut NavBar, cx| {
-            attach::hold(bar.owner, &mut bar.held, cx)
+            attach::hold(bar.owner, bar.id, &mut bar.held, cx)
         })
         .detach();
         NavBar {
@@ -37,7 +37,7 @@ pub(crate) fn spec(owner: PanelId, bar: Bar) -> PanelSpec {
             source_minimize: bar.source_minimize,
             close_source: bar.close_source,
             open: design::animation::Transition::rest(0.0),
-            held: false,
+            held: Default::default(),
         }
     })
     .sized(Vec2::new(NAV_BAR_M, NAV_BAR_HEIGHT_M), NAV_BAR_PX)
@@ -51,7 +51,7 @@ pub(crate) struct NavBar {
     pub(crate) title: Option<Title>,
     /// タイトルを押せるボタンにして、押したら呼ぶ処理（[`PanelSpec::title_menu`]）。
     pub(crate) title_menu: Option<TitleMenu>,
-    /// 「…」の左に OS キーボードのトグルボタンを表示する。
+    /// 閉じるボタンの左に OS キーボードのトグルボタンを表示する。
     pub(crate) os_keyboard: bool,
     /// 「…」ポップオーバーにドック着脱行を表示する。
     pub(crate) dockable: bool,
@@ -62,8 +62,8 @@ pub(crate) struct NavBar {
     pub(crate) close_source: bool,
     /// 展開度（0 = 線、1 = 帯）と、目標値・アニメーション状態。
     pub(crate) open: design::animation::Transition,
-    /// 手に保持中の持ち主をダッシュボード非表示時にグラブロックしている状態（[`attach::hold`]）。
-    pub(crate) held: bool,
+    /// 持ち主とバーに送った、掴めなくする・レーザーを素通りさせる状態（[`attach::hold`]）。
+    pub(crate) held: attach::Held,
 }
 
 impl Render for NavBar {
@@ -119,7 +119,7 @@ impl Render for NavBar {
                 keyboard::toggle_os_keyboard(owner, cx);
             })
         });
-        // 「…」: 手への装着・ドック着脱を選択するポップオーバーを起動する。全パネル共通。
+        // 「…」: ピン留め・入力のブロック・配置を選ぶポップオーバーを起動する。全パネル共通。
         let dockable = self.dockable;
         let more = design::components::icon_button(
             &theme,
@@ -129,7 +129,7 @@ impl Render for NavBar {
             design::components::Variant::Default,
         )
         .on_click(move |_, _, cx| {
-            let spec = attach::menu_spec(owner, dockable, cx);
+            let spec = attach::menu_spec(owner, dockable);
             cx.default_global::<PanelControl>().spawns.push(spec);
         });
         let minimize = self.minimize.clone();
@@ -138,7 +138,7 @@ impl Render for NavBar {
         } else {
             PanelCommand::Close
         };
-        // ボタンはすべて右寄せ。閉じるボタンの左に、左から「…」・OS キーボードトグル・配信元最小化ボタンの順に配置。
+        // 「…」は左端。ほかのボタンは右寄せで、閉じるボタンの左に、左から OS キーボードトグル・配信元最小化ボタンの順に配置。
         let beside_close = self.source_minimize.clone().map(|minimize| {
             design::components::icon_button(
                 &theme,
@@ -171,10 +171,8 @@ impl Render for NavBar {
                 Some(minimize) => minimize(owner, cx),
                 None => command(owner, close.clone(), cx),
             },
-            std::iter::once(more)
-                .chain(os_keyboard)
-                .chain(beside_close)
-                .collect(),
+            vec![more],
+            os_keyboard.into_iter().chain(beside_close).collect(),
         ))
     }
 }

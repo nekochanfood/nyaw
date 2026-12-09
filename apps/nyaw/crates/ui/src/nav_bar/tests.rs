@@ -23,7 +23,7 @@ fn source_nav_bar_has_minimize_beside_close(cx: &mut TestAppContext) {
             })),
             close_source: true,
             open: design::animation::Transition::rest(1.0),
-            held: false,
+            held: Default::default(),
         }
     });
     cx.run_until_parked();
@@ -39,10 +39,10 @@ fn source_nav_bar_has_minimize_beside_close(cx: &mut TestAppContext) {
     );
 }
 
-/// ボタンはすべて右寄せで、右から閉じる・配信元を最小化・OS キーボード・「…」の順に詰めて配置する。手に持つ・外す・戻すは
-/// バーに表示せず、「…」がポップオーバーを展開する。
+/// 「…」は左端に置き、ほかのボタンは右寄せで、右から閉じる・配信元を最小化・OS キーボードの順に詰めて配置する。
+/// 手に持つ・外す・戻すはバーに表示せず、「…」がポップオーバーを展開する。
 #[gpui::test]
-fn every_button_sits_on_the_right_ending_with_more(cx: &mut TestAppContext) {
+fn more_sits_on_the_left_and_the_rest_on_the_right(cx: &mut TestAppContext) {
     let (_bar, cx) = cx.add_window_view(|_, cx| {
         let ctl = cx.default_global::<PanelControl>();
         ctl.dock = Some((5, 0.0));
@@ -58,21 +58,18 @@ fn every_button_sits_on_the_right_ending_with_more(cx: &mut TestAppContext) {
             source_minimize: Some(std::rc::Rc::new(|_, _| {})),
             close_source: false,
             open: design::animation::Transition::rest(1.0),
-            held: false,
+            held: Default::default(),
         }
     });
     cx.run_until_parked();
     for id in ["nav-hand", "nav-dock", "nav-undock"] {
         assert!(cx.debug_bounds(id).is_none(), "{id}");
     }
-    let row = [
-        "nav-more",
-        "nav-keyboard",
-        "nav-minimize-source",
-        "nav-close",
-    ]
-    .map(|s| cx.debug_bounds(s).unwrap());
+    let more = cx.debug_bounds("nav-more").unwrap();
+    let row =
+        ["nav-keyboard", "nav-minimize-source", "nav-close"].map(|s| cx.debug_bounds(s).unwrap());
     let width = cx.update(|w, _| w.viewport_size().width);
+    assert!(more.right() < width / 4.0, "{more:?} {width:?}");
     assert!(row[0].left() > width / 2.0, "{:?} {width:?}", row[0]);
     for pair in row.windows(2) {
         let gap = pair[1].left() - pair[0].right();
@@ -81,7 +78,7 @@ fn every_button_sits_on_the_right_ending_with_more(cx: &mut TestAppContext) {
             "{gap:?}"
         );
     }
-    cx.simulate_click(row[0].center(), gpui::Modifiers::none());
+    cx.simulate_click(more.center(), gpui::Modifiers::none());
     assert_eq!(
         cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
         1
@@ -111,7 +108,7 @@ fn title_is_a_button_only_when_asked(cx: &mut TestAppContext) {
                 source_minimize: None,
                 close_source: false,
                 open: design::animation::Transition::rest(1.0),
-                held: false,
+                held: Default::default(),
             }
         }
     };
