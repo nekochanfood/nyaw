@@ -47,6 +47,58 @@ pub fn write_file(path: &Path, contents: &str) -> io::Result<()> {
     fs::write(path, contents)
 }
 
+/// `path` のテキストファイルを読む。
+pub fn read_text(path: &Path) -> io::Result<String> {
+    fs::read_to_string(path)
+}
+
+/// ディレクトリ `dir` を（親を含めて）作る。あれば何もしない。
+pub fn create_dir(dir: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)
+}
+
+/// ディレクトリ `dir` を中身ごと消す。中のシンボリックリンクはたどらず、リンクだけを消す。
+pub fn remove_tree(dir: &Path) -> io::Result<()> {
+    fs::remove_dir_all(dir)
+}
+
+/// ディレクトリ `dir` を OS のファイルマネージャーで開く（Windows はエクスプローラー、Linux は xdg-open）。
+pub fn open_folder(dir: &Path) -> io::Result<()> {
+    let program = if cfg!(windows) {
+        "explorer.exe"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program).arg(dir).spawn()?;
+    Ok(())
+}
+
+/// 通常のファイルとして開く。調べた後にシンボリックリンクへ差し替えられても、リンクの先は読まない
+/// （Linux は `O_NOFOLLOW`、Windows はリンクそのものを開いて種類を確かめる）。
+fn open_regular(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT
+        options.custom_flags(0x0020_0000);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.file_type().is_file() {
+        return Err(io::Error::other(format!(
+            "not a regular file: {}",
+            path.display()
+        )));
+    }
+    Ok(file)
+}
+
 /// `dir` の下のファイル（サブディレクトリを含む）を、`dir` からの相対パス（区切りは `/`）と中身の組で返す。並びはパスの順。
 /// 大きさの合計が `limit` バイトを超えたら読むのをやめてエラーにする（利用者が置いたフォルダーを読むため）。
 pub fn read_tree(dir: &Path, limit: u64) -> io::Result<Vec<(String, Vec<u8>)>> {
@@ -56,7 +108,7 @@ pub fn read_tree(dir: &Path, limit: u64) -> io::Result<Vec<(String, Vec<u8>)>> {
     walk(dir, &mut |path, _| {
         // 調べた後にファイルが伸びても上限を超えて読まないよう、残りの量までしか読まない。
         let mut contents = Vec::new();
-        fs::File::open(path)?
+        open_regular(path)?
             .take((limit - total).saturating_add(1))
             .read_to_end(&mut contents)?;
         total += contents.len() as u64;
@@ -181,6 +233,13 @@ mod tests {
             "項目が多すぎるフォルダーは調べない"
         );
         fs::remove_dir_all(&many).unwrap();
+        // リンクを指すパスは開かない（調べた後に差し替えられた場合）。
+        #[cfg(target_os = "linux")]
+        {
+            std::os::unix::fs::symlink(dir.join("init.luau"), dir.join("link")).unwrap();
+            assert!(open_regular(&dir.join("link")).is_err());
+            fs::remove_file(dir.join("link")).unwrap();
+        }
         let before = tree_stamp(&dir).unwrap();
         fs::write(dir.join("extra.luau"), "").unwrap();
         assert_ne!(tree_stamp(&dir).unwrap(), before, "ファイルを足すと変わる");

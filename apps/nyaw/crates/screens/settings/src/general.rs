@@ -1,5 +1,5 @@
 //! 一般（`settings-general`）: 言語選択（各言語名はその言語自身で表記し、どの表示言語でも判読可能）、
-//! SteamVR 自動起動（切替可能なランタイムの場合のみ表示）。アップデートと情報は詳細画面に分離。
+//! SteamVR 自動起動（切替可能なランタイムの場合のみ表示）。アップデート、プラグイン、情報は詳細画面に分離。
 
 use design::Theme;
 use design::components;
@@ -44,9 +44,13 @@ pub(crate) fn page(
     });
     // GNOME の Wayland のセッションだけ、拡張の導入の画面への行を出す。
     let pages = if crate::agent::applicable(cx) {
-        s.page_rows(theme, [Page::Update, Page::Agent, Page::About], cx)
+        s.page_rows(
+            theme,
+            [Page::Update, Page::Plugins, Page::Agent, Page::About],
+            cx,
+        )
     } else {
-        s.page_rows(theme, [Page::Update, Page::About], cx)
+        s.page_rows(theme, [Page::Update, Page::Plugins, Page::About], cx)
     };
     vec![
         components::list(theme, std::iter::once(language).chain(auto_launch)),

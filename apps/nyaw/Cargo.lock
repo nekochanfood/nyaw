@@ -4567,6 +4567,7 @@ name = "os"
 version = "2026.0.5-dev.0"
 dependencies = [
  "appinfo",
+ "libc",
  "logger",
  "windows 0.62.2",
  "xkbcommon 0.9.0",
@@ -5702,6 +5703,7 @@ dependencies = [
  "identity",
  "kernel",
  "logger",
+ "plugins",
  "preferences",
  "settings",
  "setup",
@@ -5970,6 +5972,8 @@ dependencies = [
  "gpui",
  "i18n",
  "kernel",
+ "logger",
+ "plugins",
  "preferences",
  "serde_json",
  "ui",

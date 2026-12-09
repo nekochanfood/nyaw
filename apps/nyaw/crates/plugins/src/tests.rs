@@ -47,7 +47,7 @@ fn open<'a>(cx: &'a mut TestAppContext, dir: &Path, key: &str) -> &'a mut Visual
     let dir = dir.to_path_buf();
     let key = key.to_string();
     let (_, cx) = cx.add_window_view(move |window, cx| {
-        load_now(&dir, cx);
+        load_now(&dir, Source::Dev, cx);
         let dir = dir.clone();
         Host(page_spec(1, key, dir, "Counter".into()).build(2, window, cx))
     });
@@ -78,7 +78,11 @@ fn a_page_renders_and_handles_presses(cx: &mut TestAppContext) {
         [Summary {
             key: "com.example.counter".into(),
             dir: dir.clone(),
+            source: Source::Dev,
             name: "Test".into(),
+            version: Some("1.0.0".into()),
+            permissions: Vec::new(),
+            disabled: false,
             page: Some("Counter".into()),
             error: None,
         }]
@@ -115,7 +119,7 @@ fn errors_stop_the_plugin_until_it_is_reloaded(cx: &mut TestAppContext) {
         error.contains("init.luau:10"),
         "ファイルと行を示す: {error}"
     );
-    cx.update(|_, cx| load_now(&dir, cx));
+    cx.update(|_, cx| load_now(&dir, Source::Dev, cx));
     cx.run_until_parked();
     assert!(cx.debug_bounds("count-0").is_some(), "読み直すと動く");
 }
@@ -125,8 +129,8 @@ fn a_broken_plugin_stays_in_the_list_with_the_reason(cx: &mut TestAppContext) {
     let broken = plugin_dir("broken", "com.example.broken", "this is not luau");
     let bad_id = plugin_dir("bad-id", "Bad", "");
     cx.update(|cx| {
-        load_now(&broken, cx);
-        load_now(&bad_id, cx);
+        load_now(&broken, Source::Dev, cx);
+        load_now(&bad_id, Source::Dev, cx);
         let list = list(cx);
         assert_eq!(list.len(), 2);
         assert!(list[0].error.as_ref().unwrap().contains("init.luau:1"));
@@ -141,8 +145,8 @@ fn the_same_id_is_loaded_only_once(cx: &mut TestAppContext) {
     let a = plugin_dir("dup-a", "com.example.dup", COUNTER);
     let b = plugin_dir("dup-b", "com.example.dup", COUNTER);
     cx.update(|cx| {
-        load_now(&a, cx);
-        load_now(&b, cx);
+        load_now(&a, Source::Dev, cx);
+        load_now(&b, Source::Dev, cx);
         let list = list(cx);
         assert_eq!(list[0].error, None);
         assert_eq!(
@@ -163,7 +167,7 @@ fn scanning_reads_only_changed_folders() {
     fs::create_dir_all(root.join("a")).unwrap();
     fs::create_dir_all(root.join("b")).unwrap();
     fs::write(root.join("a/init.luau"), "").unwrap();
-    let roots = [root.clone()];
+    let roots = [(root.clone(), Source::Dev)];
     let mut watch = Watch::default();
     let first = scan(&roots, Vec::new(), &mut watch);
     assert_eq!(first.len(), 2);
@@ -201,7 +205,11 @@ fn scanning_reads_only_changed_folders() {
         // root で動かすと権限を無視して一覧を読めるので、その環境ではこの確認を省く。
         let listable = fs::read_dir(&root).is_ok();
         let nested = vec![(inner.join("gone"), 1)];
-        let changes = scan(&[root.clone(), inner.clone()], nested, &mut watch);
+        let changes = scan(
+            &[(root.clone(), Source::Dev), (inner.clone(), Source::Dev)],
+            nested,
+            &mut watch,
+        );
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
         if !listable {
             assert!(matches!(&changes[..], [Change::Removed(d)] if d.ends_with("gone")));
@@ -219,7 +227,7 @@ fn scanning_reads_a_bounded_batch_in_turn() {
         fs::create_dir_all(root.join(name)).unwrap();
         fs::write(root.join(name).join("init.luau"), "").unwrap();
     }
-    let roots = [root.clone()];
+    let roots = [(root.clone(), Source::Dev)];
     let read = |changes: &[Change]| -> Vec<(PathBuf, u64)> {
         changes
             .iter()
@@ -249,7 +257,7 @@ fn scanning_reads_a_bounded_batch_in_turn() {
 fn handlers_of_a_reloaded_plugin_are_not_called(cx: &mut TestAppContext) {
     let dir = plugin_dir("reload", "com.example.reload", COUNTER);
     cx.update(|cx| {
-        load_now(&dir, cx);
+        load_now(&dir, Source::Dev, cx);
         let old = {
             let plugin = &cx.global::<Plugins>().list[0];
             (
@@ -257,7 +265,7 @@ fn handlers_of_a_reloaded_plugin_are_not_called(cx: &mut TestAppContext) {
                 plugin.generation,
             )
         };
-        load_now(&dir, cx);
+        load_now(&dir, Source::Dev, cx);
         call("com.example.reload", old.1, &old.0, Value::Nil, cx);
         assert_eq!(list(cx)[0].error, None);
     });
@@ -273,7 +281,7 @@ fn timer_tasks_end_with_the_timer(cx: &mut TestAppContext) {
     );
     let tasks = |cx: &mut App| cx.global::<Plugins>().tasks.len();
     cx.update(|cx| {
-        load_now(&dir, cx);
+        load_now(&dir, Source::Dev, cx);
         assert_eq!(tasks(cx), 2);
         let plugin = &cx.global::<Plugins>().list[0];
         let vm = plugin.vm.as_ref().unwrap();
@@ -281,7 +289,7 @@ fn timer_tasks_end_with_the_timer(cx: &mut TestAppContext) {
         let stop = vm.function("nyaw.timer.cancel(t)");
         call("com.example.tasks", generation, &stop, Value::Nil, cx);
         assert_eq!(tasks(cx), 1, "止めたタイマー");
-        load_now(&dir, cx);
+        load_now(&dir, Source::Dev, cx);
         assert_eq!(
             tasks(cx),
             2,
@@ -290,7 +298,7 @@ fn timer_tasks_end_with_the_timer(cx: &mut TestAppContext) {
         let manifest =
             "id = \"com.example.renamed\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\n";
         fs::write(dir.join("plugin.toml"), manifest).unwrap();
-        load_now(&dir, cx);
+        load_now(&dir, Source::Dev, cx);
         let keys: Vec<_> = cx
             .global::<Plugins>()
             .tasks
@@ -312,6 +320,7 @@ fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
         cx.set_global(Plugins::default());
         let failed = || Change::Read {
             dir: dir.clone(),
+            source: Source::Dev,
             stamp: 7,
             files: Err("denied".into()),
         };
@@ -327,6 +336,7 @@ fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
         apply(
             vec![Change::Read {
                 dir: dir.clone(),
+                source: Source::Dev,
                 stamp: 7,
                 files,
             }],
@@ -334,4 +344,51 @@ fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
         );
         assert_eq!(list(cx)[0].error, None, "読めるようになったら動く");
     });
+}
+
+/// インストールしたプラグインは、有効にするまで動かさない。無効にするとすぐに止め、消すとフォルダーと許可を消す。
+#[gpui::test]
+fn installed_plugins_run_only_when_enabled(cx: &mut TestAppContext) {
+    let dir = plugin_dir("installed", "com.example.installed", COUNTER);
+    let key = "com.example.installed";
+    let read = |dir: &Path| Change::Read {
+        dir: dir.to_path_buf(),
+        source: Source::Installed,
+        stamp: 1,
+        files: os::read_tree(dir, SIZE_LIMIT).map_err(|e| e.to_string()),
+    };
+    cx.update(|cx| {
+        cx.set_global(Plugins::default());
+        apply(vec![read(&dir)], cx);
+        assert!(list(cx)[0].disabled);
+        assert_eq!(list(cx)[0].page, None, "有効にするまでコードを動かさない");
+        enable(key, cx);
+        assert_eq!(cx.global::<Plugins>().list[0].stamp, RELOAD);
+        apply(vec![read(&dir)], cx);
+        assert!(!list(cx)[0].disabled);
+        assert_eq!(list(cx)[0].page.as_deref(), Some("Counter"));
+        disable(key, cx);
+        assert!(list(cx)[0].disabled);
+        assert_eq!(list(cx)[0].page, None, "無効にしたらすぐ止める");
+        enable(key, cx);
+        apply(vec![read(&dir)], cx);
+        remove(key, cx).unwrap();
+        assert!(!dir.exists());
+        assert!(cx.global::<Plugins>().approvals.is_empty(), "許可も消す");
+    });
+}
+
+/// 版を上げて権限を増やしたら、もう一度有効にしてもらう。
+#[test]
+fn new_permissions_need_another_approval() {
+    let mut manifest = Manifest::parse(
+        "id = \"com.example.p\"\nname = \"P\"\nversion = \"1\"\napi = 1\n",
+        false,
+    )
+    .unwrap();
+    let approvals = Approvals::from([("com.example.p".to_string(), Vec::new())]);
+    assert!(approved(&manifest, &approvals));
+    manifest.permissions.push("network".into());
+    assert!(!approved(&manifest, &approvals));
+    assert!(!approved(&manifest, &Approvals::new()));
 }

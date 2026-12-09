@@ -1,11 +1,11 @@
 ---
 title: Plugins
-description: Write a plugin in Luau and try it in a development build of nyaw.
+description: Write a plugin in Luau, try it in nyaw, and install it.
 icon: PuzzlePiece
 ---
 
 <Callout type="warn" title="Work in progress">
-  Plugins are under development, and the API may change. For now, nyaw only loads plugins from a folder given at startup, for development. There is no screen to install or manage plugins yet.
+  Plugins are under development, and the API may change. The only way to install a plugin is to put its folder in the install folder.
 </Callout>
 
 Plugins are written in [Luau](https://luau.org/). nyaw gives each plugin its own Luau environment, without the features that touch files or processes.
@@ -70,6 +70,19 @@ cargo run -- --plugins=plugins/examples
 ```
 
 The loaded plugins are listed under "Plugins" on the Testing screen, which opens from "Debug" in the dashboard menu ("Debug" appears only in debug builds). When you save a file, nyaw reloads the plugin and redraws its open pages.
+
+## Install it
+
+Put the plugin's folder in the install folder, and nyaw finds it and lists it under Plugins, which opens from General in the settings. Open folder on that screen opens the install folder.
+
+| OS      | Install folder                                                         |
+| ------- | ---------------------------------------------------------------------- |
+| Windows | `%LOCALAPPDATA%\nyaw\plugins`                                          |
+| Linux   | `$XDG_DATA_HOME/nyaw/plugins` (by default `~/.local/share/nyaw/plugins`) |
+
+A plugin you put there does not run until you enable it. Enabling it shows the permissions the plugin uses and asks first. When a new version of a plugin uses more permissions, it stays stopped until you enable it again. Removing a plugin deletes its folder.
+
+Plugins loaded with `--plugins` run without being enabled, because the person who started nyaw chose them.
 
 ## Limits
 
