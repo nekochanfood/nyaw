@@ -20,6 +20,7 @@ mod guide;
 mod intro_logo;
 mod keyboard;
 mod look;
+mod look_aod;
 mod look_nav_title;
 mod look_toast;
 mod nav_swipe;
@@ -68,6 +69,7 @@ const CASES: &[Case] = &[
     ("intro_logo", || report(intro_logo::main)),
     ("keyboard", || report(keyboard::main)),
     ("look", || report(look::main)),
+    ("look_aod", || report(look_aod::main)),
     ("look_nav_title", || report(look_nav_title::main)),
     ("look_toast", || report(look_toast::main)),
     ("nav_swipe", || report(nav_swipe::main)),
@@ -92,6 +94,7 @@ const PARALLEL: &[&str] = &[
     "font_weights",
     "gpu_capture",
     "look",
+    "look_aod",
     "rotation",
     "round_clip",
     "stroke_caps",
