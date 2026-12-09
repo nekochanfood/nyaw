@@ -11,11 +11,6 @@
     "keyboard",
     "pointer",
     "controls",
-    "sounds",
-    "dialogs",
-    "tooltips",
-    "setup-wizard",
-    "tutorial",
     "settings"
   ]
 }

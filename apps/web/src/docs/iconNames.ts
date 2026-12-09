@@ -24,7 +24,6 @@ export const DOC_ICON_NAMES = [
   "Play",
   "Question",
   "Scales",
-  "Shapes",
   "Sparkle",
   "SquaresFour",
   "Users",
