@@ -243,7 +243,8 @@ fn scan(
                 continue;
             }
             // 1 回に読む量の合計に上限を設け、残りは次の見張りで読む（読んだ中身は描画のスレッドに渡るまで持つため）。
-            if batch >= BATCH_LIMIT {
+            // 1 つのフォルダーは SIZE_LIMIT までなので、その分の残りがなければ延ばす。読み取りに失敗した中身は持たない。
+            if batch > BATCH_LIMIT - SIZE_LIMIT {
                 continue;
             }
             let files =
