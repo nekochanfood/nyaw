@@ -692,6 +692,7 @@ reopen_any = "Press the shortcut on the left controller twice to open the dashbo
 try = "Give it a try"
 
 [plugins]
+enable_gone = "The plugin folder disappeared before the approval was saved, so it was not saved. The plugin will be disabled again when nyaw restarts. Put the folder back and enable it again: {error}"
 unsupported_path = "This folder name has characters that cannot be written to the approvals file, so the plugin cannot be enabled. Rename the folder: {error}"
 changed = "The plugin changed after you checked it. Look at the list again, then try again."
 removing = "This plugin is being removed."

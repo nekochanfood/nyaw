@@ -178,6 +178,8 @@ pub struct Plugins {
     store: Store,
     /// まだファイルに書けていない、この nyaw での許可の変更。
     pending: Arc<Mutex<Pending>>,
+    /// 最後に読んだ許可のファイルの中身（ほかの nyaw が変えたら、読み直して反映する）。
+    on_disk: Option<Approvals>,
     /// インストール先。削除はこの直下のフォルダーに限る。
     installed_root: Option<PathBuf>,
     /// 読み直しの頼みの通し番号。
@@ -225,16 +227,18 @@ pub fn start(cx: &mut App) {
         return;
     }
     let store = approvals_path().map_or(Store::Unknown, Store::File);
-    let approvals = match &store {
-        // 読めなければ、どのプラグインも動かさない（保存のときに読み直すので、ファイルの許可は消えない）。
-        Store::File(path) => read_approvals(path).unwrap_or_else(|e| {
-            logger::warn!("cannot read the plugin approvals", error = e);
-            Approvals::new()
-        }),
-        _ => Approvals::new(),
+    let file = match &store {
+        Store::File(path) => Some(path.clone()),
+        _ => None,
     };
+    // 読めなければ、どのプラグインも動かさない（保存のときに読み直すので、ファイルの許可は消えない）。
+    let on_disk = file.as_deref().map(read_approvals).and_then(|read| {
+        read.inspect_err(|e| logger::warn!("cannot read the plugin approvals", error = e))
+            .ok()
+    });
     cx.set_global(Plugins {
-        approvals,
+        approvals: on_disk.clone().unwrap_or_default(),
+        on_disk,
         store,
         installed_root: installed_dir(),
         ..Plugins::default()
@@ -265,21 +269,52 @@ pub fn start(cx: &mut App) {
                 (known, p.requests)
             });
             let roots = roots.clone();
-            let changes;
-            (changes, watch) = cx
+            let file = file.clone();
+            let (changes, on_disk);
+            (changes, on_disk, watch) = cx
                 .background_executor()
                 .spawn(async move {
                     let changes = scan(&roots, known, &mut watch);
-                    (changes, watch)
+                    // ほかの nyaw が変えた許可も、次に読み込むプラグインに効かせる。
+                    let on_disk = file.as_deref().and_then(|f| read_approvals(f).ok());
+                    (changes, on_disk, watch)
                 })
                 .await;
             cx.update(|cx| {
+                if let Some(on_disk) = on_disk {
+                    refresh_approvals(on_disk, cx);
+                }
                 apply_scan(changes, since, cx);
             });
             cx.background_executor().timer(POLL).await;
         }
     })
     .detach();
+}
+
+/// 読み直した許可のファイル `on_disk` を反映する（ほかの nyaw が変えたとき）。まだ書けていないこの nyaw の変更は、その
+/// 上に当てて保つ。許可が変わったインストール済みのプラグインは、次の見張りで読み直す（取り消されたら止まる）。
+fn refresh_approvals(on_disk: Approvals, cx: &mut App) {
+    cx.update_global::<Plugins, _>(|plugins, _| {
+        if plugins.on_disk.as_ref() == Some(&on_disk) {
+            return;
+        }
+        let mut approvals = on_disk.clone();
+        plugins.on_disk = Some(on_disk);
+        lock(&plugins.pending).apply(&mut approvals);
+        let changed: Vec<String> = (plugins.list.iter())
+            .filter(|p| p.source == Source::Installed)
+            .filter(|p| {
+                let id = p.manifest.as_ref().map(|m| &m.id);
+                id.is_some_and(|id| approvals.get(id) != plugins.approvals.get(id))
+            })
+            .map(Plugin::key)
+            .collect();
+        plugins.approvals = approvals;
+        for key in changed {
+            plugins.request_reload(&key);
+        }
+    });
 }
 
 /// 読み込んだプラグインの一覧（読み込んだ順）。
@@ -755,9 +790,19 @@ fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut 
     let (upto, write) = save;
     cx.spawn(async move |cx| {
         let (written, removed) = cx.background_executor().spawn(async move { write() }).await;
-        let written = written.map_err(|e| Notice::new(unsaved, e));
+        let (written, gone) = match written {
+            Ok((n, gone)) => (Ok(n), gone),
+            Err(e) => (Err(Notice::new(unsaved, e)), Vec::new()),
+        };
         let removed = removed.map(|r| r.map_err(|e| Notice::new("plugins.remove_failed", e)));
-        cx.update(|cx| finished(upto, written, remove, removed, cx));
+        cx.update(|cx| {
+            finished(upto, written, remove, removed, cx);
+            // 有効にしてから書くまでの間にフォルダーが無くなったら、有効にしたことは書いていない。
+            if !gone.is_empty() {
+                let notice = Notice::new("plugins.enable_gone", gone.join(", "));
+                add_notice(notice, Clears::NextAction, cx);
+            }
+        });
     })
     .detach();
 }
@@ -817,8 +862,12 @@ pub fn notices(cx: &App) -> Vec<Notice> {
         .unwrap_or_default()
 }
 
-/// 許可を書く処理: 書けた変更の番号の上限と、フォルダーを消した結果（消すように頼んだときだけ）を返す。
-type Write = Box<dyn FnOnce() -> (std::io::Result<u64>, Option<std::io::Result<()>>) + Send>;
+/// 許可を書く処理: 書けた変更の番号の上限と、フォルダーが無くて書かなかった有効の ID、フォルダーを消した結果（消すように
+/// 頼んだときだけ）を返す。
+type Write = Box<dyn FnOnce() -> (std::io::Result<Written>, Option<std::io::Result<()>>) + Send>;
+
+/// 書けた変更の番号の上限と、フォルダーが無くて書かなかった有効の ID。
+type Written = (u64, Vec<String>);
 
 /// 頼んだ時点の変更の番号と、許可を書く処理。
 type Save = (u64, Write);
@@ -850,22 +899,32 @@ impl Pending {
     }
 
     /// 許可 `enabled` に、変えた順に当てる。無くなったフォルダーへの許可は書かない（ほかの nyaw が、このフォルダーを
-    /// 確かめた後で消した場合）。
-    fn apply(&self, enabled: &mut Approvals) {
+    /// 確かめた後で消した場合）。書かなかった許可のうち、後の変更で取り消されていないものの ID を返す。
+    fn apply(&self, enabled: &mut Approvals) -> Vec<String> {
+        let mut gone: Vec<(String, PathBuf)> = Vec::new();
         for (_, change) in &self.changes {
             match change {
-                Edit::Grant(id, grant) if os::is_dir(&grant.dir) => {
-                    enabled.insert(id.clone(), grant.clone());
+                Edit::Grant(id, grant) => {
+                    gone.retain(|(g, _)| g != id);
+                    if os::is_dir(&grant.dir) {
+                        enabled.insert(id.clone(), grant.clone());
+                    } else {
+                        gone.push((id.clone(), grant.dir.clone()));
+                    }
                 }
-                Edit::Grant(..) => {}
                 Edit::Revoke(id, dir) => {
+                    gone.retain(|(g, d)| !(g == id && d == dir));
                     if enabled.get(id).is_some_and(|grant| grant.dir == *dir) {
                         enabled.remove(id);
                     }
                 }
-                Edit::Removed(dir) => enabled.retain(|_, grant| grant.dir != *dir),
+                Edit::Removed(dir) => {
+                    gone.retain(|(_, d)| d != dir);
+                    enabled.retain(|_, grant| grant.dir != *dir);
+                }
             }
         }
+        gone.into_iter().map(|(id, _)| id).collect()
     }
 
     /// 書けた `written` の変更を外す（書いている間に増えた変更は残る）。
@@ -911,7 +970,10 @@ impl Plugins {
             let path = match store {
                 Store::Memory => {
                     lock(&pending).forget(&snapshot);
-                    return (Ok(snapshot.n), remove.as_deref().map(os::remove_tree));
+                    return (
+                        Ok((snapshot.n, Vec::new())),
+                        remove.as_deref().map(os::remove_tree),
+                    );
                 }
                 Store::Unknown => {
                     let e = std::io::Error::other("the config folder is unknown");
@@ -924,7 +986,7 @@ impl Plugins {
             let mut removed = None;
             let written = os::locked(&path.with_extension("lock"), || {
                 let mut enabled = read_approvals(&path).map_err(std::io::Error::other)?;
-                snapshot.apply(&mut enabled);
+                let gone = snapshot.apply(&mut enabled);
                 // 消すフォルダーへの許可は、ここで必ず消す（取り消しの変更をほかの保存が先に書いた後で、ほかの nyaw が
                 // このフォルダーへの許可を書いていることがある）。
                 if let Some(dir) = &remove {
@@ -934,7 +996,7 @@ impl Plugins {
                     toml::to_string(&ApprovalFile { enabled }).map_err(std::io::Error::other)?;
                 os::replace_file(&path, &text)?;
                 removed = remove.as_deref().map(os::remove_tree);
-                Ok(snapshot.n)
+                Ok((snapshot.n, gone))
             });
             if written.is_ok() {
                 lock(&pending).forget(&snapshot);
