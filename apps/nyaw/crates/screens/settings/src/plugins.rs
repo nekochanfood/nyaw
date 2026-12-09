@@ -32,13 +32,21 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut App) -> Vec<Div> {
                 .on_click(|_, _, _| plugins::open_installed_dir()),
             ),
         );
-    // 最後の操作（許可の保存、削除）が失敗していたら、その理由を出す。
-    let notice = plugins::notice(cx).map(|n| {
+    // 操作（許可の保存、削除）の失敗のうち、まだ解けていないものを出す。
+    let notices = plugins::notices(cx);
+    let notice = (!notices.is_empty()).then(|| {
         components::card(theme)
             .p(px(spacing::LG))
+            .flex()
+            .flex_col()
+            .gap(px(spacing::SM))
             .text_color(rgba(theme.danger_text))
             .debug_selector(|| "plugins-notice".into())
-            .child(i18n::tf(cx, n.key, &[("error", &n.error)]))
+            .children(
+                notices
+                    .into_iter()
+                    .map(|n| div().child(i18n::tf(cx, n.key, &[("error", &n.error)]))),
+            )
     });
     let intro = std::iter::once(intro).chain(notice);
     let list = plugins::list(cx);
