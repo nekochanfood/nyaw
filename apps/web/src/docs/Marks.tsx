@@ -176,20 +176,24 @@ export function MarkLayer({
   const padBottom = bleed ? 0 : pad;
   return (
     <svg
-      aria-hidden
+      aria-hidden={anchor === undefined || !marks?.length ? true : undefined}
       viewBox={`${-pad} ${-pad} ${width + 2 * pad} ${height + pad + padBottom}`}
       className="pointer-events-none absolute inset-0 h-full w-full"
     >
-      {ring && <MarkRing ring={ring} />}
-      {rect && <MarkRect rect={rect} />}
+      {(ring || rect) && (
+        <g aria-hidden>
+          {ring && <MarkRing ring={ring} />}
+          {rect && <MarkRect rect={rect} />}
+        </g>
+      )}
       {marks?.map((mark) => {
         const [n, side, along, toX, toY, dashed] = mark;
         const [x, y] = badgeCenter(side, along, [width, height], radius);
         const pin = (
-          <>
+          <g aria-hidden>
             <MarkTail x={x} y={y} toX={toX} toY={toY} r={radius} dashed={dashed} />
             <MarkBadge n={n} x={x} y={y} r={radius} />
-          </>
+          </g>
         );
         return anchor === undefined ? (
           <g key={n}>{pin}</g>

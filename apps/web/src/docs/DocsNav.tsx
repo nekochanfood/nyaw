@@ -170,7 +170,7 @@ function Category({
   // このカテゴリの縦線へつなぎ、1 本の線にする。縮む間も形を変えず（position が線の始まりに戻るまで）、線が途中で
   // 別の線に見えないようにする
   const shape = lineShape(depth > 0 && (active || position > -1));
-  const { ref, stops } = useStops(open, shape);
+  const { ref, stops, hasLineRoom } = useStops(open, shape);
   // 閉じる動きの間は position を使わない。線と点は開いたときのままにして、線は CategoryLine の maxHeight で
   // パネルの下端に合わせて縮める
   const shown = open ? position : current;
@@ -225,7 +225,7 @@ function Category({
         x={x}
         shape={shape}
         length={length}
-        bent={shape.head > 0 && open && length > 0}
+        bent={shape.head > 0 && (open || hasLineRoom) && length > 0}
       />
     </Collapsible.Root>
   );

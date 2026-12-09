@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { reducedMotion } from "@/motion/reducedMotion";
 
@@ -51,21 +51,24 @@ export function tween(
 export function useSteppedValue(target: number, delay = 0, initial = target) {
   const [value, setValue] = useState(initial);
   const shown = useRef(initial);
+  // 待ち時間は動きを始めるときに決め、親からの待ち時間が消えてもやり直さない
+  const readDelay = useEffectEvent(() => delay);
   useEffect(() => {
     if (shown.current === target) return;
+    const wait = readDelay();
     const show = (next: number) => {
       shown.current = next;
       setValue(next);
     };
     const run = () =>
       tween(shown.current, target, show, { ease: easeInOutCirc, time: lineDuration });
-    if (!delay || reducedMotion()) return run();
+    if (!wait || reducedMotion()) return run();
     let stop = () => {};
-    const timer = setTimeout(() => (stop = run()), delay);
+    const timer = setTimeout(() => (stop = run()), wait);
     return () => {
       clearTimeout(timer);
       stop();
     };
-  }, [target, delay]);
+  }, [target]);
   return value;
 }

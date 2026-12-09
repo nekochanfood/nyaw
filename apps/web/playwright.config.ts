@@ -21,7 +21,7 @@ export default defineConfig({
   webServer: {
     // 開発サーバーはページごとにモジュールを変換し直して遅いので、ビルドしたものを配信する。
     // Windows のコマンドプロンプトからも動くよう、pnpm を介さずに起動する
-    command: `node scripts/tokens.mjs && npx vite build && npx vite preview --host 127.0.0.1 --port ${port} --strictPort`,
+    command: `node scripts/tokens.mjs && npx vite build --mode e2e && npx vite preview --host 127.0.0.1 --port ${port} --strictPort`,
     url: `http://127.0.0.1:${port}/robots.txt`,
     reuseExistingServer: !process.env.CI,
     timeout: 300_000,

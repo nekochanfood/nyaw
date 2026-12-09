@@ -72,7 +72,11 @@ export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
     setIndex(next);
     // 着いた合図が来ない場合（すでにそこにいる、動きを減らす設定など）に備えて、選びなおしを再開する
     clearTimeout(arrive.current);
-    arrive.current = window.setTimeout(() => (heading.current = null), 800);
+    arrive.current = window.setTimeout(() => {
+      if (heading.current === null) return;
+      heading.current = null;
+      follow();
+    }, 800);
     el?.scrollTo({ left: next * el.clientWidth, behavior: smooth() });
   };
 

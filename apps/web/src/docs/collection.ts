@@ -22,3 +22,9 @@ export const docs = defineDocs({
   // meta.json は、目次の並びと、カテゴリ（ディレクトリ）の名前、アイコン、開閉の初期状態を持つ
   meta: { schema: metaSchema.extend({ icon: z.enum(DOC_ICON_NAMES).optional() }) },
 });
+
+// 検証用の本文は E2E のビルドだけで読む。公開する文書のコレクションには入れない
+export const e2eDocs =
+  import.meta.env.MODE === "e2e" ? (await import("@/docs/e2eCollection")).fixtures : undefined;
+
+export const getDocEntry = (path: string) => docs.getPage(path) ?? e2eDocs?.getPage(path);

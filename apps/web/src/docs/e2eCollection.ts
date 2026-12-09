@@ -1,0 +1,8 @@
+import { pageSchema } from "fumadocs-core/source/schema";
+import { defineDocs } from "fumadocs-mdx/macro";
+import { z } from "zod";
+
+export const fixtures = defineDocs({
+  dir: "e2e/fixtures/docs",
+  docs: { async: true, schema: pageSchema.extend({ description: z.string() }) },
+});

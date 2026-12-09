@@ -21,6 +21,7 @@ const LINE_TOP = 32;
 const DOT_MIDDLE = 18;
 /** カテゴリの行の高さ（px）。ROW の上下の余白と 1 行分の文字の高さ */
 const CATEGORY_ROW = 36;
+const lineInset = (top: number) => top + CATEGORY_ROW - LINE_TOP;
 
 /*
   親の線が、入れ子のカテゴリの線へ曲がる形。親の点から DROP だけ真っ直ぐ下りて、半径 BEND の角で右へ曲がり、RUN だけ
@@ -49,10 +50,12 @@ export const lineShape = (connected: boolean) =>
 export function useStops(open: boolean, { top, head }: ReturnType<typeof lineShape>) {
   const ref = useRef<HTMLDivElement>(null);
   const [stops, setStops] = useState<number[]>([]);
+  const [hasLineRoom, setHasLineRoom] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const measure = () => {
+      setHasLineRoom(el.getBoundingClientRect().height > lineInset(top));
       const items = [...el.querySelectorAll<HTMLElement>(":scope > div > ul > li")];
       // offsetTop は、位置の基準の el から項目の上端まで
       const next = items.map((item) => head + item.offsetTop + DOT_MIDDLE - top);
@@ -63,7 +66,7 @@ export function useStops(open: boolean, { top, head }: ReturnType<typeof lineSha
     observer.observe(el);
     return () => observer.disconnect();
   }, [open, top, head]);
-  return { ref, stops };
+  return { ref, stops, hasLineRoom };
 }
 
 /**
@@ -80,7 +83,7 @@ export function CategoryLine({
   x: number;
   shape: ReturnType<typeof lineShape>;
   length: number;
-  /** 曲がりを描くか（つなぐ形で、開いていて、線が伸びているとき） */
+  /** 曲がりを描くか（つなぐ形で、線を伸ばしているか、閉じる途中で縦線が残っているとき） */
   bent: boolean;
 }) {
   return (
@@ -109,7 +112,7 @@ export function CategoryLine({
           top,
           height: Math.max(0, length - head),
           // パネルの高さを超えない。開閉の動きの途中も、パネルの下端と一緒に動く
-          maxHeight: `calc(100% - ${top + CATEGORY_ROW - LINE_TOP}px)`,
+          maxHeight: `calc(100% - ${lineInset(top)}px)`,
         }}
       />
     </>

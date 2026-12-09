@@ -5,7 +5,7 @@ import { DocsBody, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
 import { use } from "react";
 
-import { docs } from "@/docs/collection";
+import { getDocEntry } from "@/docs/collection";
 import { DocsBar } from "@/docs/DocsBar";
 import { DocsSidebar } from "@/docs/DocsNav";
 import { DocsToc } from "@/docs/DocsToc";
@@ -42,7 +42,7 @@ export function DocsView({ data }: { data: Awaited<ReturnType<typeof getDocsPage
 }
 
 function Article({ path, nodes, url }: { path: string; nodes: Node[]; url: string }) {
-  const page = docs.getPage(path);
+  const page = getDocEntry(path);
   // path はサーバーが同じコレクションから返すので、見つからないのは配信中の版が入れ替わった場合に限る
   if (!page) throw new Error(`missing docs page: ${path}`);
   const { toc } = use(page.load());

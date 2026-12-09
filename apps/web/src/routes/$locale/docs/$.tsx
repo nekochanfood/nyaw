@@ -11,8 +11,8 @@ import { pageTitle, seo } from "@/seo";
  * 読み込ませないよう、ここで import する
  */
 async function preloadBody(path: string) {
-  const { docs } = await import("@/docs/collection");
-  await docs.getPage(path)?.preload();
+  const { getDocEntry } = await import("@/docs/collection");
+  await getDocEntry(path)?.preload();
 }
 
 export const Route = createFileRoute("/$locale/docs/$")({
