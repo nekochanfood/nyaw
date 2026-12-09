@@ -1,0 +1,181 @@
+# 「さまざまな機能」のページ（docs/<言語>/(users)/features/）の絵。書き方と撮り方は README.md
+# 絵はテーマごとに 1 枚で、言語は英語に固定する（ページの <Shot name="…"> が、サイトのテーマに合うほうを見せる）
+
+out_dir = "../public"
+looks = [{ theme = "dark", lang = "en" }, { theme = "light", lang = "en" }]
+clock = "10:09"
+
+# バー、ナビゲーションバー、はめた画面が収まる正面
+[views.front]
+center = [0.0, -0.114, -1.3]
+width = 1.6
+
+[[role]]
+name = "keyboard"
+pixels = [[1552, 496]]
+
+# 設定のサイドバーの項目は、パネルの左端から 0.115、上から 0.146（一般）、0.227、0.308、0.389、0.468
+[sequences]
+open_settings = [
+  { wait = 3000 },
+  "dashboard",
+  { press = "clock" },
+  { until = "screen" },
+  { wait = 1000 },
+  { click = { on = "screen", at = [
+    0.944,
+    0.07,
+  ] } },
+  { wait = 2000 },
+]
+open_mirror = [
+  { wait = 3000 },
+  "dashboard",
+  { press = "monitor" },
+  { point = "screen" },
+  { wait = 1200 },
+]
+
+# ダッシュボード: 時計のボタンでクイック設定をはめる
+[[shot]]
+name = "dashboard"
+config = { setup = { done = true } }
+steps = [
+  { wait = 3000 },
+  "dashboard",
+  { press = "clock" },
+  { until = "screen" },
+  { wait = 1500 },
+  { still = { out = "features/dashboard-{theme}.webp", size = [
+    1280,
+    920,
+  ], view = "front", panels = [
+    "dashboard",
+    "screen",
+  ], background = { dark = "#111111", light = "#ffffff" } } },
+]
+
+# 画面とウィンドウの配信: モニターのボタンでデスクトップを映す。映した画面には KDE Plasma のスクリーンショットを映す
+# （この PC のデスクトップは書き出さない）
+[[shot]]
+name = "mirroring"
+config = { setup = { done = true } }
+steps = [
+  { wait = 3000 },
+  "dashboard",
+  { press = "monitor" },
+  { until = "screen" },
+  { wait = 1500 },
+  { still = { out = "features/mirroring-{theme}.webp", size = [
+    1280,
+    920,
+  ], view = "front", panels = [
+    "dashboard",
+    "screen",
+  ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#111111", light = "#ffffff" } } },
+]
+
+# パネルの操作: 映した画面を指して、ナビゲーションバーを出す
+[[shot]]
+name = "panels"
+config = { setup = { done = true } }
+steps = [
+  { run = "open_mirror" },
+  { still = { out = "features/panels-{theme}.webp", size = [
+    1280,
+    920,
+  ], view = "front", panels = [
+    "dashboard",
+    "nav-bar",
+    "screen",
+  ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#111111", light = "#ffffff" } } },
+]
+
+# 手首の時計: 文字盤の 3 つの種類（スタンダード、デジタル、アナログ）から 1 つずつ
+[[shot]]
+name = "wrist"
+each_look = true
+config = { setup = { done = true }, design = { reduce_motion = true } }
+steps = [
+  { wait = 3000 },
+  { set = { wrist_design = "dots", clock = "10:09:30" } },
+  { panel = { role = "wrist", out = "features/wrist-standard-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "lcd", clock = "10:09:30" } },
+  { panel = { role = "wrist", out = "features/wrist-digital-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "railway", clock = "10:09:30" } },
+  { panel = { role = "wrist", out = "features/wrist-analog-{theme}.webp", size = 256 } },
+]
+
+# 仮想キーボード: ナビゲーションバーのキーボードのボタンで出す。キーボードのパネルだけを撮る
+[[shot]]
+name = "keyboard"
+each_look = true
+config = { setup = { done = true } }
+steps = [
+  { run = "open_mirror" },
+  { click = { on = "nav-bar", at = [
+    0.795,
+    0.5,
+  ] } },
+  { wait = 2000 },
+  { panel = { role = "keyboard", out = "features/keyboard-{theme}.webp", size = 1552 } },
+]
+
+# 設定: 一般、見た目、入力、画面、アクセシビリティ。入力からは、ポインターとキーボードの設定も開く
+[[shot]]
+name = "settings"
+each_look = true
+config = { setup = { done = true } }
+steps = [
+  { run = "open_settings" },
+  { panel = { role = "screen", out = "features/settings-general-{theme}.webp", size = 1024 } },
+  { click = { on = "screen", at = [
+    0.115,
+    0.227,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/settings-appearance-{theme}.webp", size = 1024 } },
+  { click = { on = "screen", at = [
+    0.115,
+    0.389,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/settings-display-{theme}.webp", size = 1024 } },
+  { click = { on = "screen", at = [
+    0.115,
+    0.468,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/settings-accessibility-{theme}.webp", size = 1024 } },
+  { click = { on = "screen", at = [
+    0.115,
+    0.308,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/settings-input-{theme}.webp", size = 1024 } },
+  { click = { on = "screen", at = [
+    0.43,
+    0.335,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/settings-pointer-{theme}.webp", size = 1024 } },
+]
+
+[[shot]]
+name = "keyboard-settings"
+each_look = true
+config = { setup = { done = true } }
+steps = [
+  { run = "open_settings" },
+  { click = { on = "screen", at = [
+    0.115,
+    0.308,
+  ] } },
+  { wait = 800 },
+  { click = { on = "screen", at = [
+    0.44,
+    0.406,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/settings-keyboard-{theme}.webp", size = 1024 } },
+]
