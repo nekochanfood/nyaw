@@ -228,11 +228,12 @@ fn scan(roots: &[PathBuf], known: Vec<(PathBuf, u64)>, watch: &mut Watch) -> Vec
                         error = e
                     );
                 }
-                // 読めないだけで消えたとは限らないので、読み込み済みのものは残す。
+                // 読めないだけで消えたとは限らないので、このフォルダーの直下の読み込み済みのものは残す
+                // （入れ子にしたほかのフォルダーが読めて、消えたと分かったものまでは残さない）。
                 seen.extend(
                     known
                         .iter()
-                        .filter(|(d, _)| d.starts_with(root))
+                        .filter(|(d, _)| d.parent() == Some(root.as_path()))
                         .map(|(d, _)| d.clone()),
                 );
                 continue;
