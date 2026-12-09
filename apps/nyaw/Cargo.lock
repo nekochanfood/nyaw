@@ -6914,6 +6914,7 @@ dependencies = [
  "kernel",
  "logger",
  "panels",
+ "plugins",
  "preferences",
  "profiler",
  "settings",

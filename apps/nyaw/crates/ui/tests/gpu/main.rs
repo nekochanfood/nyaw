@@ -10,6 +10,7 @@ mod a11y;
 mod anim_cost;
 mod common;
 mod dashboard_fade;
+mod dashboard_plugin;
 mod dashboard_real;
 mod dock_magnet;
 mod emoji;
@@ -59,6 +60,7 @@ const CASES: &[Case] = &[
     ("a11y", || report(a11y::main)),
     ("anim_cost", || report(anim_cost::main)),
     ("dashboard_fade", || report(dashboard_fade::main)),
+    ("dashboard_plugin", || report(dashboard_plugin::main)),
     ("dashboard_real", || report(dashboard_real::main)),
     ("dock_magnet", || report(dock_magnet::main)),
     ("emoji", || report(emoji::main)),
