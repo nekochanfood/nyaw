@@ -193,6 +193,38 @@ fn scanning_reads_only_changed_folders() {
     assert!(failing.contains(&root));
 }
 
+/// 1 回の見張りで読む量には上限があり、残りのフォルダーは次の見張りで読む。
+#[test]
+fn scanning_reads_a_bounded_batch() {
+    let root = std::env::temp_dir().join(format!("nyaw-plugin-batch-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let big = vec![b'x'; (SIZE_LIMIT - 1024) as usize];
+    for name in ["a", "b", "c"] {
+        fs::create_dir_all(root.join(name)).unwrap();
+        fs::write(root.join(name).join("data"), &big).unwrap();
+    }
+    let roots = [root.clone()];
+    let read = |changes: &[Change]| -> Vec<(PathBuf, u64)> {
+        changes
+            .iter()
+            .map(|c| match c {
+                Change::Read { dir, stamp, files } => {
+                    assert!(files.is_ok(), "延ばしたフォルダーを失敗にしない");
+                    (dir.clone(), *stamp)
+                }
+                Change::Removed(_) => unreachable!(),
+            })
+            .collect()
+    };
+    let mut failing = HashSet::new();
+    let first = read(&scan(&roots, Vec::new(), &mut failing));
+    assert_eq!(first.len(), 2, "2 つ目で上限に届くので、3 つ目は延ばす");
+    let second = read(&scan(&roots, first.clone(), &mut failing));
+    assert_eq!(second.len(), 1);
+    assert!(second[0].0.ends_with("c"));
+    fs::remove_dir_all(&root).unwrap();
+}
+
 /// 読み直した後は、古い VM の関数を呼ばない（呼ぶと mlua がパニックする）。
 #[gpui::test]
 fn handlers_of_a_reloaded_plugin_are_not_called(cx: &mut TestAppContext) {
