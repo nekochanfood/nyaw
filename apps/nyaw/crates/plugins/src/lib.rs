@@ -265,7 +265,10 @@ fn apply(changes: Vec<Change>, cx: &mut App) {
                 Change::Read { dir, stamp, files } => {
                     let old = plugins.list.iter().position(|p| p.dir == dir);
                     if let Some(i) = old {
-                        touched.push(plugins.list.remove(i).key());
+                        // ID を変えたときも、前の ID のタイマーを捨てる。
+                        let gone = plugins.list.remove(i).key();
+                        plugins.prune(&gone);
+                        touched.push(gone);
                     }
                     let taken: Vec<String> = plugins.list.iter().map(Plugin::key).collect();
                     let plugin = load(dir, stamp, files, &taken, lang);
