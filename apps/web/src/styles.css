@@ -488,6 +488,12 @@ html.lenis body {
 #nd-docs-layout {
   --fd-banner-height: var(--frame-top);
   --fd-docs-height: calc(100dvh - var(--frame-gutter));
+  /* 題名と右の見出しの一覧の 1 行目を、本文の領域（ヘッダー、狭い画面では上の帯の下）の上端から始める距離 */
+  --docs-pad-top: 2.5rem;
+  /* 本文の上下端を地へ溶かすグラデーションの高さ（下の #nd-page::before、::after） */
+  --docs-fade: 2.5rem;
+  /* 左の目次のパネルを、列の端から離す距離 */
+  --docs-panel-gap: 0.75rem;
   min-height: var(--frame-height);
   /* 中の重なり順を閉じ、目次などをヘッダーと帯より下に置く */
   position: relative;
@@ -551,13 +557,6 @@ html.lenis body {
   （題名より上、本文の最後より下）に収まるよう、余白の分だけずらして置く。下端は、本文の終わりで止まるので、
   その先のフッターには掛からない
 */
-#nd-docs-layout {
-  /* 題名と右の見出しの一覧の 1 行目を、本文の領域（ヘッダー、狭い画面では上の帯の下）の上端から始める距離 */
-  --docs-pad-top: 2.5rem;
-  --docs-fade: 2.5rem;
-  /* 左の目次のパネルを、列の端から離す距離 */
-  --docs-panel-gap: 0.75rem;
-}
 #nd-page::before,
 #nd-page::after {
   content: "";
