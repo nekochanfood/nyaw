@@ -52,6 +52,11 @@ pub fn read_text(path: &Path) -> io::Result<String> {
     fs::read_to_string(path)
 }
 
+/// `path` がディレクトリか（無ければ偽）。
+pub fn is_dir(path: &Path) -> bool {
+    path.is_dir()
+}
+
 /// ディレクトリ `dir` を（親を含めて）作る。あれば何もしない。
 pub fn create_dir(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)

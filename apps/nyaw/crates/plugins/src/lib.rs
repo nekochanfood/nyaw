@@ -14,7 +14,7 @@ pub use page::{PluginPage, page_spec};
 pub use tree::ICONS;
 pub use vm::{CALL_BUDGET, LOAD_BUDGET, MEMORY_LIMIT, SLOW_CALL};
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -86,17 +86,26 @@ struct ApprovalFile {
     enabled: Approvals,
 }
 
-/// 許可のファイルを読む（無ければ空。読めなければ記録して空）。
-fn read_approvals(path: &Path) -> Approvals {
-    let Ok(text) = os::read_text(path) else {
-        return Approvals::new();
-    };
-    toml::from_str::<ApprovalFile>(&text)
-        .unwrap_or_else(|e| {
-            logger::warn!("cannot read the plugin approvals", error = e.message());
-            ApprovalFile::default()
-        })
-        .enabled
+/// 許可を保存する先。
+#[derive(Debug, Clone, Default)]
+enum Store {
+    /// 保存しない（テスト）。
+    #[default]
+    Memory,
+    File(PathBuf),
+    /// 設定のフォルダーが分からない。保存は失敗にする（起動し直すと戻ることを知らせるため）。
+    Unknown,
+}
+
+/// 許可のファイルを読む（無ければ空）。読めないときや形が壊れているときは失敗にする（空として上書きしないため）。
+fn read_approvals(path: &Path) -> Result<Approvals, String> {
+    match os::read_text(path) {
+        Ok(text) => toml::from_str::<ApprovalFile>(&text)
+            .map(|file| file.enabled)
+            .map_err(|e| format!("{}: {}", path.display(), e.message())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Approvals::new()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
 }
 
 /// 読み込んだ（または読み込みに失敗した）プラグイン。
@@ -163,9 +172,11 @@ pub struct Plugins {
     views: Vec<(String, PanelId, WeakEntity<PluginPage>)>,
     /// 時間を待っているタイマー（ID → プラグイン、タスク）。止めたタイマーのタスクは捨てる。
     tasks: HashMap<u64, (String, Task<()>)>,
-    /// 有効にしたプラグインと、それを保存するファイル（テストでは `None` で、保存しない）。
+    /// 有効にしたプラグインと、それを保存する先。
     approvals: Approvals,
-    approvals_path: Option<PathBuf>,
+    store: Store,
+    /// この nyaw で許可を変えたプラグインの ID（保存では、この分だけをファイルに書く）。
+    touched: BTreeSet<String>,
     /// インストール先。削除はこの直下のフォルダーに限る。
     installed_root: Option<PathBuf>,
     /// 読み直しの頼みの通し番号。
@@ -216,11 +227,18 @@ pub fn start(cx: &mut App) {
     if cx.has_global::<Plugins>() {
         return;
     }
-    let path = approvals_path();
-    let approvals = path.as_deref().map(read_approvals).unwrap_or_default();
+    let store = approvals_path().map_or(Store::Unknown, Store::File);
+    let approvals = match &store {
+        // 読めなければ、どのプラグインも動かさない（保存のときに読み直すので、ファイルの許可は消えない）。
+        Store::File(path) => read_approvals(path).unwrap_or_else(|e| {
+            logger::warn!("cannot read the plugin approvals", error = e);
+            Approvals::new()
+        }),
+        _ => Approvals::new(),
+    };
     cx.set_global(Plugins {
         approvals,
-        approvals_path: path,
+        store,
         installed_root: installed_dir(),
         ..Plugins::default()
     });
@@ -615,11 +633,13 @@ pub fn enable(target: Target, permissions: &[String], cx: &mut App) {
         "plugins.enable_unsaved",
         cx,
         move |plugins, manifest| {
-            if manifest.permissions != permissions {
+            // 消したフォルダーの行が一覧に残っていても、そのフォルダーへの許可は作らない。
+            if manifest.permissions != permissions || !os::is_dir(&dir) {
                 return Err(changed());
             }
             let grant = Grant { dir, permissions };
             plugins.approvals.insert(manifest.id.clone(), grant);
+            plugins.touched.insert(manifest.id.clone());
             Ok(())
         },
     );
@@ -633,6 +653,7 @@ pub fn disable(target: Target, cx: &mut App) {
         cx,
         |plugins, manifest| {
             plugins.approvals.remove(&manifest.id);
+            plugins.touched.insert(manifest.id.clone());
             Ok(())
         },
     );
@@ -704,7 +725,14 @@ pub fn remove(target: Target, cx: &mut App) {
         let key = plugin.key();
         // このフォルダーへの許可も消す。後から同じフォルダーに同じ ID の別のプラグインを置かれても、許可を求めずに
         // 動かさないため。
-        plugins.approvals.retain(|_, grant| grant.dir != dir);
+        let revoked: Vec<_> = (plugins.approvals.iter())
+            .filter(|(_, grant)| grant.dir == dir)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in revoked {
+            plugins.approvals.remove(&id);
+            plugins.touched.insert(id);
+        }
         plugins.removing.insert(dir.clone());
         plugins.prune(&key);
         Ok((key, plugins.save()))
@@ -765,16 +793,18 @@ fn finished(
         cx.global_mut::<Plugins>().removing.remove(dir);
     }
     let plugins = cx.global_mut::<Plugins>();
-    match saved {
-        Ok(()) => {
+    match (saved, &dir) {
+        // 削除をやめた失敗は、後の保存で許可の取り消しが書かれても、フォルダーを消すまで残す。
+        (Err(e), Some(dir)) => add_notice(e, Clears::Removed(dir.clone()), cx),
+        (Ok(()), _) => {
             plugins.saved_ok = plugins.saved_ok.max(n);
             plugins
                 .notices
                 .retain(|(_, c)| !matches!(c, Clears::SavedAfter(m) if *m < n));
         }
         // 後の保存の成功が先に届いていたら、この失敗はもう解けている（結果は頼んだ順に届くとは限らない）。
-        Err(_) if plugins.saved_ok > n => {}
-        Err(e) => add_notice(e, Clears::SavedAfter(n), cx),
+        (Err(_), None) if plugins.saved_ok > n => {}
+        (Err(e), None) => add_notice(e, Clears::SavedAfter(n), cx),
     }
     match (dir, removed) {
         (Some(dir), Some(Ok(()))) => cx
@@ -814,14 +844,31 @@ impl Plugins {
     fn save(&mut self) -> Save {
         self.saves += 1;
         let n = self.saves;
-        let path = self.approvals_path.clone();
-        let enabled = self.approvals.clone();
+        let store = self.store.clone();
+        let mine: Vec<_> = (self.touched.iter())
+            .map(|id| (id.clone(), self.approvals.get(id).cloned()))
+            .collect();
         let saved = self.saved.clone();
         let write = Box::new(move || {
-            let Some(path) = path else { return Ok(()) };
+            let path = match store {
+                Store::Memory => return Ok(()),
+                Store::Unknown => {
+                    return Err(std::io::Error::other("the config folder is unknown"));
+                }
+                Store::File(path) => path,
+            };
             let mut saved = saved.lock().unwrap_or_else(|e| e.into_inner());
             if *saved > n {
                 return Ok(());
+            }
+            // ほかの nyaw が同じファイルを書いていても、その変更を戻さないよう、読み直してから、この nyaw で変えた
+            // プラグインの分だけを書き換える。
+            let mut enabled = read_approvals(&path).map_err(std::io::Error::other)?;
+            for (id, grant) in mine {
+                match grant {
+                    Some(grant) => enabled.insert(id, grant),
+                    None => enabled.remove(&id),
+                };
             }
             let text = toml::to_string(&ApprovalFile { enabled }).map_err(std::io::Error::other)?;
             os::write_file(&path, &text)?;
