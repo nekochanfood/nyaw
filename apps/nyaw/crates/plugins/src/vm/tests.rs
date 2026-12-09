@@ -141,14 +141,21 @@ fn rejects_timers_beyond_the_limits() {
     assert!(vm.take_started().is_empty());
 }
 
-/// `print` は 1 回の呼び出しで 100 行、1 行 1024 バイトまで（ログはメインスレッドで書くため）。
+/// `print` は 1 回の呼び出しで 100 行まで（ログはメインスレッドで書くため）。次の呼び出しでまた書ける。
 #[test]
 fn print_output_is_bounded() {
-    let vm = start("local s = string.rep('x', 100000) for i = 1, 5000 do print(s, s) end");
-    assert!(
-        vm.is_ok(),
-        "上限を超えた行は書かないので、読み込みの時間に収まる: {:?}",
-        vm.err()
+    let vm = start(
+        "nyaw.page { title = 'x', render = function() for i = 1, 1000 do print(i) end return nyaw.ui.text('x') end }
+         for i = 1, 1000 do print(i) end",
+    )
+    .unwrap();
+    assert_eq!(vm.shared.printed.get(), MAX_PRINTS);
+    let render = vm.page().unwrap().render;
+    vm.call::<Value>(&render, (), "en").unwrap();
+    assert_eq!(
+        vm.shared.printed.get(),
+        MAX_PRINTS,
+        "呼び出しごとに数え直す"
     );
 }
 
