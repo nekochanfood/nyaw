@@ -5,7 +5,7 @@ const THEMES = ["light", "dark"] as const;
 
 /**
  * nyaw の実際の UI の絵。studio（`studio/features.toml`）が撮った、テーマごとの 2 枚（`public/features/<名前>-<テーマ>.webp`）
- * のうち、サイトのテーマに合うほうだけを見せ、本文の左右の中央に置く。絵は英語で固定する。`width` と `height` は
+ * のうち、サイトのテーマに合うほうだけを、カードの中に載せて見せ、本文の左右の中央に置く（絵の地の色はカードの色にそろえてある）。絵は英語で固定する。`width` と `height` は
  * 絵の画素数で、読み込む前に場所を確保するために使う（絵は本文の幅に収まるよう縮む）
  */
 export function Shot({
@@ -20,7 +20,7 @@ export function Shot({
   height: number;
 }) {
   return (
-    <figure className="my-6 flex justify-center">
+    <figure className="my-6 flex justify-center rounded-(--radius-xl) bg-card p-4 dark:bg-[black]">
       {THEMES.map((theme) => (
         <img
           key={theme}

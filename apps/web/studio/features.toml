@@ -52,7 +52,7 @@ steps = [
   ], view = "front", panels = [
     "dashboard",
     "screen",
-  ], background = { dark = "#111111", light = "#ffffff" } } },
+  ], background = { dark = "#000000", light = "#f0f0f0" } } },
 ]
 
 # 画面とウィンドウの配信: モニターのボタンでデスクトップを映す。映した画面には KDE Plasma のスクリーンショットを映す
@@ -72,7 +72,7 @@ steps = [
   ], view = "front", panels = [
     "dashboard",
     "screen",
-  ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#111111", light = "#ffffff" } } },
+  ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#000000", light = "#f0f0f0" } } },
 ]
 
 # パネルの操作: 映した画面を指して、ナビゲーションバーを出す
@@ -88,7 +88,7 @@ steps = [
     "dashboard",
     "nav-bar",
     "screen",
-  ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#111111", light = "#ffffff" } } },
+  ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#000000", light = "#f0f0f0" } } },
 ]
 
 # 手首の時計: 文字盤の 3 つの種類（スタンダード、デジタル、アナログ）から 1 つずつ
