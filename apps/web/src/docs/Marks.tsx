@@ -157,7 +157,8 @@ export function MarkLayer({
             key={n}
             href={`#${anchor}${n}`}
             aria-label={String(n)}
-            style={{ pointerEvents: "auto" }}
+            // 本文のリンクの下線（#nd-page a）が、バッジの数字に付かないようにする
+            style={{ pointerEvents: "auto", textDecoration: "none" }}
             className="cursor-pointer hover:opacity-75"
           >
             {pin}
