@@ -526,6 +526,8 @@ fn removing_an_unreadable_plugin_after_a_restart_revokes_its_grant(cx: &mut Test
         fs::write(&path, toml::to_string(&file).unwrap()).unwrap();
     }
     let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(path.with_extension("lock"));
+    let _ = fs::remove_dir_all(&dir);
 }
 
 /// ほかの操作が成功しても、関係のない失敗の通知は消さない。保存の失敗は、それより後の保存が成功したら消す。
@@ -670,7 +672,7 @@ fn a_removed_folder_cannot_be_enabled(cx: &mut TestAppContext) {
 /// 変更は、名指ししたフォルダーへの許可だけを変える。無くなったフォルダーへの許可は書かない。
 #[test]
 fn edits_touch_only_the_folders_they_name() {
-    let here = std::env::temp_dir();
+    let here = plugin_dir("edits", "com.example.edits", COUNTER);
     let grant = |dir: &Path| Grant {
         dir: dir.into(),
         permissions: Vec::new(),
@@ -685,7 +687,8 @@ fn edits_touch_only_the_folders_they_name() {
         grant(&here.join("nyaw-gone")),
     ));
     pending.push(Edit::Grant("com.example.c".into(), grant(&here)));
-    pending.apply(&mut enabled);
+    let gone = pending.apply(&mut enabled);
+    assert_eq!(gone, ["com.example.b"], "書かなかった有効を知らせる");
     let ids: Vec<_> = enabled.keys().map(String::as_str).collect();
     assert_eq!(ids, ["com.example.a", "com.example.c"]);
     pending.push(Edit::Removed(here.clone()));
@@ -693,6 +696,7 @@ fn edits_touch_only_the_folders_they_name() {
     pending.push(Edit::Revoke("com.example.a".into(), "other".into()));
     pending.forget(&written);
     assert_eq!(pending.changes.len(), 1, "書いている間に増えた変更は残す");
+    let _ = fs::remove_dir_all(&here);
 }
 
 /// 削除の取り消しをほかの保存が先に書き、その後でほかの nyaw がそのフォルダーへの許可を書いても、削除はその許可を消して
@@ -851,4 +855,37 @@ fn approvals_survive_racing_processes() {
     let _ = fs::remove_file(path.with_extension("lock"));
     let _ = fs::remove_dir_all(&toggle);
     let _ = fs::remove_dir_all(&keep);
+}
+
+/// ほかの nyaw が許可のファイルを変えたら、読み直して反映する。まだ書けていないこの nyaw の変更は保ち、許可が変わった
+/// プラグインは読み直す。
+#[gpui::test]
+fn another_instances_changes_are_picked_up(cx: &mut TestAppContext) {
+    let dir = plugin_dir("refresh", "com.example.refresh", COUNTER);
+    let grant = |dir: &Path| Grant {
+        dir: dir.into(),
+        permissions: Vec::new(),
+    };
+    cx.update(|cx| {
+        let approvals = Approvals::from([("com.example.refresh".to_string(), grant(&dir))]);
+        cx.set_global(Plugins {
+            on_disk: Some(approvals.clone()),
+            approvals,
+            ..Plugins::default()
+        });
+        load_now(&dir, Source::Installed, cx);
+        assert!(!list(cx)[0].disabled);
+        // この nyaw で、まだ書けていない有効がある。
+        cx.update_global::<Plugins, _>(|p, _| p.grant("com.example.mine", grant(&dir)));
+        // ほかの nyaw が取り消した。
+        refresh_approvals(Approvals::new(), cx);
+        let plugins = cx.global::<Plugins>();
+        let ids: Vec<_> = plugins.approvals.keys().map(String::as_str).collect();
+        assert_eq!(ids, ["com.example.mine"]);
+        assert_eq!(
+            plugins.list[0].stamp, RELOAD,
+            "取り消されたプラグインは読み直す"
+        );
+    });
+    let _ = fs::remove_dir_all(&dir);
 }
