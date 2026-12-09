@@ -146,6 +146,9 @@ impl Wrist {
         cx.observe_global::<PanelControl>(Self::follow_gaze)
             .detach();
         cx.set_global(ui::prefs::FacePreview(face::preview));
+        // 時刻と見た目の変化は自分で知らせる（`tick` と `follow_gaze`）ので、推測で描き直させない（AOD の間は分に 1 回だけ描く）。
+        let control = cx.default_global::<PanelControl>();
+        control.panels.entry(panel).or_default().still = true;
         Self {
             panel,
             hand: off_hand(cx),
@@ -439,6 +442,14 @@ mod tests {
             set(|_| {}, cx);
             drive::advance(half(SLEEP) * 2);
         }
+    }
+
+    /// 時計は自分で描き直しを頼むので、フレームループの推測の描き直し（アイドル時）から外す。
+    #[gpui::test]
+    fn the_watch_opts_out_of_idle_redraws(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
+        let still = cx.update(|_, cx| cx.default_global::<PanelControl>().panels[&0].still);
+        assert!(still);
     }
 
     /// AOD の間は分が変わったときだけ描き直す（通常の表示は毎秒）。
