@@ -10,19 +10,14 @@ use serde::Deserialize;
 
 use crate::roles::{Role, Roles};
 
-/// ダッシュボードのバーのボタンの名前（[`bar_button_x`]）。
+/// ダッシュボードのバーのボタンの名前（[`is_bar_button`]）。
 pub const BAR_BUTTONS: [&str; 5] = ["menu", "clock", "now-playing", "launcher", "monitor"];
 
-/// ダッシュボードのバーのボタン `name` の中心位置（パネル左端からの px）を、描かれた左右端 `[left, right]` から求める。
-/// クイック設定ボタンは未読通知の有無や既読状態で幅が変わるため、その右に並ぶボタンは右端基準で算出する。
-pub fn bar_button_x(name: &str, left: u32, right: u32, has_media: bool) -> Option<u32> {
+/// `name` がその撮影で押せるバーのボタンかどうかを返す（`now-playing` は `media` 指定時のみ）。
+pub fn is_bar_button(name: &str, has_media: bool) -> bool {
     match name {
-        "menu" => Some(left + 56),
-        "clock" => Some(left + 143),
-        "now-playing" if has_media => Some(right.saturating_sub(212)),
-        "launcher" => Some(right.saturating_sub(136)),
-        "monitor" => Some(right.saturating_sub(56)),
-        _ => None,
+        "now-playing" => has_media,
+        _ => BAR_BUTTONS.contains(&name),
     }
 }
 /// コントローラーのボタンの名前（`tap`、`hold`）。
@@ -494,7 +489,7 @@ impl Script {
             let mut recording = false;
             for step in &shot.steps {
                 match step {
-                    Step::Press(name) if bar_button_x(name, 0, 1024, has_media).is_none() => {
+                    Step::Press(name) if !is_bar_button(name, has_media) => {
                         e(format!("no button {name} on the bar"));
                     }
                     Step::Point(target) | Step::Click(target) => role(target.role(), &mut e),
@@ -1045,18 +1040,13 @@ steps = [{ press = "now-playing" }]
         let defaults = s.shots[1].media.as_ref().unwrap();
         assert!(defaults.playing);
         assert_eq!(defaults.sessions, 1);
-        // 通常（4 ボタン）の左右端 [329, 695]
-        assert_eq!(bar_button_x("menu", 329, 695, false), Some(385));
-        assert_eq!(bar_button_x("clock", 329, 695, false), Some(472));
-        assert_eq!(bar_button_x("now-playing", 329, 695, false), None);
-        assert_eq!(bar_button_x("launcher", 329, 695, false), Some(559));
-        assert_eq!(bar_button_x("monitor", 329, 695, false), Some(639));
-        // メディアあり（5 ボタン）の左右端 [297, 739]、および未読通知で幅が広がった [273, 763]
-        assert_eq!(bar_button_x("now-playing", 297, 739, true), Some(527));
-        assert_eq!(bar_button_x("launcher", 297, 739, true), Some(603));
-        assert_eq!(bar_button_x("monitor", 297, 739, true), Some(683));
-        assert_eq!(bar_button_x("now-playing", 273, 763, true), Some(551));
-        assert_eq!(bar_button_x("unknown", 297, 739, true), None);
+        assert!(is_bar_button("menu", false));
+        assert!(is_bar_button("clock", false));
+        assert!(!is_bar_button("now-playing", false));
+        assert!(is_bar_button("now-playing", true));
+        assert!(is_bar_button("launcher", false));
+        assert!(is_bar_button("monitor", true));
+        assert!(!is_bar_button("unknown", true));
 
         let missing_art = errors(
             r#"

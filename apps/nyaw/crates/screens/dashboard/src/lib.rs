@@ -41,6 +41,8 @@ mod quick_settings;
 mod screen;
 mod tutorial;
 
+#[cfg(any(test, feature = "test-support"))]
+pub use bar::bar_button_u;
 use bar::*;
 use launcher::*;
 pub use menu::*;
