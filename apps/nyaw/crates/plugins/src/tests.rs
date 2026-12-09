@@ -3,7 +3,6 @@
 
 use super::*;
 use gpui::{AnyView, Context, Modifiers, Render, TestAppContext, VisualTestContext, Window};
-use std::collections::HashSet;
 use std::fs;
 
 /// テスト用のプラグインのフォルダー（`name` ごとに別。前回の中身は消す）。
@@ -165,8 +164,8 @@ fn scanning_reads_only_changed_folders() {
     fs::create_dir_all(root.join("b")).unwrap();
     fs::write(root.join("a/init.luau"), "").unwrap();
     let roots = [root.clone()];
-    let mut failing = HashSet::new();
-    let first = scan(&roots, Vec::new(), &mut failing);
+    let mut watch = Watch::default();
+    let first = scan(&roots, Vec::new(), &mut watch);
     assert_eq!(first.len(), 2);
     let known: Vec<_> = first
         .iter()
@@ -176,12 +175,12 @@ fn scanning_reads_only_changed_folders() {
         })
         .collect();
     assert!(
-        scan(&roots, known.clone(), &mut failing).is_empty(),
+        scan(&roots, known.clone(), &mut watch).is_empty(),
         "変わらなければ読まない"
     );
     fs::write(root.join("a/init.luau"), "-- changed").unwrap();
     fs::remove_dir_all(root.join("b")).unwrap();
-    let changes = scan(&roots, known.clone(), &mut failing);
+    let changes = scan(&roots, known.clone(), &mut watch);
     assert!(
         matches!(&changes[0], Change::Removed(dir) if dir.ends_with("b")),
         "消えたフォルダーを先に知らせる（名前を変えたとき、同じ ID を読み込めるように）"
@@ -189,39 +188,41 @@ fn scanning_reads_only_changed_folders() {
     assert!(matches!(&changes[1], Change::Read { dir, .. } if dir.ends_with("a")));
     fs::remove_dir_all(&root).unwrap();
     // 親のフォルダーが読めなくても、消えたとは見なさない。
-    assert!(scan(&roots, known, &mut failing).is_empty());
-    assert!(failing.contains(&root));
+    assert!(scan(&roots, known, &mut watch).is_empty());
+    assert!(watch.failing.contains(&root));
 }
 
-/// 1 回の見張りで読む量には上限があり、残りのフォルダーは次の見張りで読む。
+/// 1 回の見張りで読むフォルダーは 2 つまでで、次の回は前の回に最後に読んだフォルダーの次から読む。
 #[test]
-fn scanning_reads_a_bounded_batch() {
+fn scanning_reads_a_bounded_batch_in_turn() {
     let root = std::env::temp_dir().join(format!("nyaw-plugin-batch-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
-    let big = vec![b'x'; (SIZE_LIMIT - 1024) as usize];
     for name in ["a", "b", "c"] {
         fs::create_dir_all(root.join(name)).unwrap();
-        fs::write(root.join(name).join("data"), &big).unwrap();
+        fs::write(root.join(name).join("init.luau"), "").unwrap();
     }
     let roots = [root.clone()];
     let read = |changes: &[Change]| -> Vec<(PathBuf, u64)> {
         changes
             .iter()
             .map(|c| match c {
-                Change::Read { dir, stamp, files } => {
-                    assert!(files.is_ok(), "延ばしたフォルダーを失敗にしない");
-                    (dir.clone(), *stamp)
-                }
+                Change::Read { dir, stamp, .. } => (dir.clone(), *stamp),
                 Change::Removed(_) => unreachable!(),
             })
             .collect()
     };
-    let mut failing = HashSet::new();
-    let first = read(&scan(&roots, Vec::new(), &mut failing));
-    assert_eq!(first.len(), 2, "2 つ目で上限に届くので、3 つ目は延ばす");
-    let second = read(&scan(&roots, first.clone(), &mut failing));
-    assert_eq!(second.len(), 1);
-    assert!(second[0].0.ends_with("c"));
+    let mut watch = Watch::default();
+    let first = read(&scan(&roots, Vec::new(), &mut watch));
+    let names = |r: &[(PathBuf, u64)]| -> Vec<String> {
+        r.iter()
+            .map(|(d, _)| d.file_name().unwrap().to_string_lossy().into())
+            .collect()
+    };
+    assert_eq!(names(&first), ["a", "b"]);
+    // a が変わり続けても、待っている c を先に読む。
+    fs::write(root.join("a/init.luau"), "-- changed").unwrap();
+    let second = read(&scan(&roots, first, &mut watch));
+    assert_eq!(names(&second), ["c", "a"]);
     fs::remove_dir_all(&root).unwrap();
 }
 
