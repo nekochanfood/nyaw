@@ -25,8 +25,8 @@ describe("seoFile", () => {
       expect(xml).toContain(`<loc>https://nyaw.example${loc}</loc>`);
     }
     expect(xml).toContain('hreflang="ja" href="https://nyaw.example/ja/download"');
-    // 4 ページとドキュメントの 11 ページを、2 言語で載せる
-    expect(xml.match(/<url>/g)).toHaveLength(30);
+    // 4 ページとドキュメントの 12 ページを、2 言語で載せる
+    expect(xml.match(/<url>/g)).toHaveLength(32);
   });
 
   it("ほかのパスには答えない", () => {
