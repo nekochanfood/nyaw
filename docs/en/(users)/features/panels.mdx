@@ -4,4 +4,92 @@ description: "The basics shared by every screen in VR: navigation bar, moving, d
 icon: AppWindow
 ---
 
+A panel is the shared form of every screen that nyaw shows in VR, such as a mirrored PC screen, the settings and the launcher, and the basic controls are the same on every panel.
+
 <Shot name="panels" alt="The settings screen with its navigation bar below it" width={1280} height={920} />
+
+## Basic controls
+
+<Shot
+  name="controller-right"
+  alt="The right controller with numbered parts"
+  width={600}
+  height={634}
+  anchor="op-"
+  bleed
+  marks={[
+    [1, "left", 212, 167, 212, true],
+    [2, "right", 427, 302, 427],
+    [3, "top", 274, 274, 98],
+  ]}
+/>
+
+### <Mark n={1} /> Click and hold [!toc] [#op-1]
+
+To press a button or a link, point at the panel with the laser and pull the trigger. On a mirrored screen, this works like a left click of the mouse.
+
+To drag on a mirrored screen, move your hand while you hold the trigger.
+
+### <Mark n={2} /> Grab and resize [!toc] [#op-2]
+
+To place a panel where you like, point at it with the laser, squeeze the grip and move your hand while you hold on.
+
+If a panel is attached to the [dashboard](/en/docs/features/dashboard), grab it to detach it, or attach an independent panel to the dashboard.
+
+To resize a panel, pull the trigger while you grab it, then move your hand away from you to enlarge it, or towards you to shrink it.
+
+To resize a panel that mirrors a window, together with the window, point at a corner with the laser, squeeze the grip and pull the corner.
+
+<Shot name="panels-resize" alt="The bottom right corner of a mirrored screen, with the line around the corner shown" width={1280} height={920} bleed="all" />
+
+### <Mark n={3} /> Scroll [!toc] [#op-3]
+
+To scroll a screen or a list, tilt the stick. While you grab a panel, tilt the stick to move the panel away from you or towards you.
+
+## Navigation bar
+
+To show the navigation bar, point at the panel with the laser. When the laser moves away, the bar shrinks to a thin line.
+
+<Shot
+  name="panels-nav"
+  alt="The buttons of the navigation bar, numbered"
+  width={528}
+  height={118}
+  anchor="nav-"
+  marks={[
+    [1, "top", 90, 90, 46],
+    [2, "top", 345, 345, 34],
+    [3, "top", 406, 406, 34],
+    [4, "top", 468, 468, 34],
+  ]}
+/>
+
+### <Mark n={1} /> Title [!toc] [#nav-1]
+
+Shows the name of the panel. On a mirrored screen, it shows the name of the mirrored display or window.
+
+### <Mark n={2} /> More [!toc] [#nav-2]
+
+Press the button to open a menu of more actions for the panel.
+
+- **Hold in left hand / Hold in right hand**: Attaches the panel to the controller, so that it moves with your hand.
+- **Let go**: Leaves the panel where it is and releases it from your hand.
+- **Put back on the dashboard / Detach from the dashboard**: Puts the panel back on the [dashboard](/en/docs/features/dashboard), or detaches it from the dashboard.
+
+### <Mark n={3} /> Keyboard [!toc] [#nav-3]
+
+On a mirrored screen, press the button to open or close the [virtual keyboard](/en/docs/features/keyboard).
+
+### <Mark n={4} /> Minimise and close [!toc] [#nav-4]
+
+On a mirrored screen, press the Minimise button to put the screen away on the [dashboard](/en/docs/features/dashboard).
+
+On other panels, press the Close button to close the panel.
+
+## Detail by distance
+
+Panels far from you are drawn in less detail, which reduces the load.
+
+<Shot name="settings-display" alt="The Display settings, with the Distance LOD quality item outlined" width={1024} height={768} rect={[350, 443, 644, 66, 16]} />
+
+To change how much detail is removed, open Settings → Display → Distance LOD quality.

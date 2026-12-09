@@ -10,6 +10,11 @@ clock = "10:09"
 center = [0.0, -0.114, -1.3]
 width = 1.6
 
+# 角を囲む線（指した角に出る 240x240 の窓。決まった役割では、指したときの絵として写さない）
+[[role]]
+name = "corner"
+pixels = [[240, 240]]
+
 [[role]]
 name = "keyboard"
 # フルサイズ、テンキーレス、コンパクトの大きさ（コンパクトとテンキーレスは、閉じるボタンの段がある）
@@ -99,6 +104,31 @@ config = { setup = { done = true } }
 steps = [
   { run = "open_mirror" },
   { panel = { role = "nav-bar", out = "features/panels-nav-{theme}.webp", size = 528 } },
+]
+
+# パネルの操作: 映した画面の右下の角を指して、角を囲む線を出す（ウィンドウを映したパネルと同じに、角で大きさを変えられるようにする）
+[[shot]]
+name = "panels-resize"
+config = { setup = { done = true } }
+steps = [
+  { run = "open_mirror" },
+  { resizable = "screen" },
+  { point = { on = "screen", at = [
+    0.99,
+    0.98,
+  ] } },
+  { wait = 1500 },
+  { still = { out = "features/panels-resize-{theme}.webp", size = [
+    1280,
+    920,
+  ], view = { center = [
+    0.425,
+    -0.26,
+    -1.3,
+  ], width = 0.7 }, panels = [
+    "screen",
+    "corner",
+  ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#000000", light = "#f0f0f0" } } },
 ]
 
 # 手首の時計: 文字盤の 3 つの種類（スタンダード、デジタル、アナログ）から 1 つずつ
