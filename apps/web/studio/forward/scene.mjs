@@ -51,6 +51,24 @@ const easeInOutCubic = (t) => {
 };
 const easeOutCubic = (t) => 1 - (1 - clamp01(t)) ** 3;
 
+// 指先の動きの部品。(p, t) で p に位置を書く
+const hold = (at) => (p) => p.copy(at);
+/** a から b へ [t0, t1) で滑らかに動く。途中で (dx, dy) × sin(kπ) だけ膨らむ */
+const arc = (a, b, t0, t1, dx, dy) => (p, t) => {
+  const k = easeInOutCubic((t - t0) / (t1 - t0));
+  p.lerpVectors(a, b, k);
+  const bulge = Math.sin(k * Math.PI);
+  p.x += bulge * dx;
+  p.y += bulge * dy;
+};
+/** a から b へ 0.85 秒かけて着き、着いたあとも手が少し揺れる */
+const settle = (a, b, t0) => (p, t) => {
+  const k = easeOutCubic(clamp01((t - t0) / 0.85));
+  p.lerpVectors(a, b, k);
+  p.y += Math.sin((t - t0) * 2.1) * 0.007 * k;
+  p.x += Math.cos((t - t0) * 1.6) * 0.005 * k;
+};
+
 /**
  * Pure achromatic neutral tokens derived from apps/nyaw/crates/design/tokens.json (gray scale).
  * Zero accent colour and zero gradients on UI/panel/game-UI.
@@ -1068,67 +1086,33 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   const textEdgeWorld = panelUVToWorld(1.04, blog.textMidUV.v - 0.04, 0);
   const textDropWorld = new THREE.Vector3(0.67, -0.02, -1.24);
 
+  // 指先の動きを、区間（終わりの時刻）ごとに並べる。上から最初に当たった区間を使う
+  const pointerSegments = [
+    [T1_IMG_ARRIVE, arc(restWorld, imgWorld, 0, T1_IMG_ARRIVE, 0.05, -0.025)],
+    [T1_DRAG_START, hold(imgWorld)],
+    [T1_EXIT_PANEL, arc(imgWorld, imgEdgeWorld, T1_DRAG_START, T1_EXIT_PANEL, 0, 0.02)],
+    [T1_RELEASE, settle(imgEdgeWorld, imgDropWorld, T1_EXIT_PANEL)],
+    [T1_RETURN_START, hold(imgDropWorld)],
+    [T2_SEL_START, arc(imgDropWorld, textStartWorld, T1_RETURN_START, T2_SEL_START, 0, -0.045)],
+    // Smooth horizontal drag across the blog text line
+    [T2_SEL_END, arc(textStartWorld, textEndWorld, T2_SEL_START, T2_SEL_END, 0, 0)],
+    // Brief natural beat at the end of selection so spring cursor reaches the last character cleanly
+    [T2_SEL_LOCK, hold(textEndWorld)],
+    [T2_GRAB_READY, arc(textEndWorld, textMidWorld, T2_SEL_LOCK, T2_GRAB_READY, 0, 0.016)],
+    [T2_DRAG_START, hold(textMidWorld)],
+    [T2_EXIT_PANEL, arc(textMidWorld, textEdgeWorld, T2_DRAG_START, T2_EXIT_PANEL, 0, 0.02)],
+    [T2_RELEASE, settle(textEdgeWorld, textDropWorld, T2_EXIT_PANEL)],
+    [T2_BTN_MOVE_START, hold(textDropWorld)],
+    // Smoothly move pointer onto the bottom-right button of the VR game input panel
+    [T2_BTN_ARRIVE, arc(textDropWorld, gameBtnWorld, T2_BTN_MOVE_START, T2_BTN_ARRIVE, 0, -0.015)],
+    // Hold steady on the button to press & close the input panel
+    [T2_LOOP_RETURN, hold(gameBtnWorld)],
+    [Infinity, arc(gameBtnWorld, restWorld, T2_LOOP_RETURN, DURATION, 0, -0.05)],
+  ];
+
   function rawPointerTarget(t) {
     const p = new THREE.Vector3();
-    if (t < T1_IMG_ARRIVE) {
-      const k = easeInOutCubic(t / T1_IMG_ARRIVE);
-      p.lerpVectors(restWorld, imgWorld, k);
-      p.x += Math.sin(k * Math.PI) * 0.05;
-      p.y -= Math.sin(k * Math.PI) * 0.025;
-    } else if (t < T1_DRAG_START) {
-      p.copy(imgWorld);
-    } else if (t < T1_EXIT_PANEL) {
-      const k = easeInOutCubic((t - T1_DRAG_START) / (T1_EXIT_PANEL - T1_DRAG_START));
-      p.lerpVectors(imgWorld, imgEdgeWorld, k);
-      p.y += Math.sin(k * Math.PI) * 0.02;
-    } else if (t < T1_RELEASE) {
-      const k = easeOutCubic(clamp01((t - T1_EXIT_PANEL) / 0.85));
-      p.lerpVectors(imgEdgeWorld, imgDropWorld, k);
-      p.y += Math.sin((t - T1_EXIT_PANEL) * 2.1) * 0.007 * k;
-      p.x += Math.cos((t - T1_EXIT_PANEL) * 1.6) * 0.005 * k;
-    } else if (t < T1_RETURN_START) {
-      p.copy(imgDropWorld);
-    } else if (t < T2_SEL_START) {
-      const k = easeInOutCubic((t - T1_RETURN_START) / (T2_SEL_START - T1_RETURN_START));
-      p.lerpVectors(imgDropWorld, textStartWorld, k);
-      p.y -= Math.sin(k * Math.PI) * 0.045;
-    } else if (t < T2_SEL_END) {
-      // Smooth horizontal drag across the blog text line
-      const k = easeInOutCubic((t - T2_SEL_START) / (T2_SEL_END - T2_SEL_START));
-      p.lerpVectors(textStartWorld, textEndWorld, k);
-    } else if (t < T2_SEL_LOCK) {
-      // Brief natural beat at the end of selection so spring cursor reaches the last character cleanly
-      p.copy(textEndWorld);
-    } else if (t < T2_GRAB_READY) {
-      const k = easeInOutCubic((t - T2_SEL_LOCK) / (T2_GRAB_READY - T2_SEL_LOCK));
-      p.lerpVectors(textEndWorld, textMidWorld, k);
-      p.y += Math.sin(k * Math.PI) * 0.016;
-    } else if (t < T2_DRAG_START) {
-      p.copy(textMidWorld);
-    } else if (t < T2_EXIT_PANEL) {
-      const k = easeInOutCubic((t - T2_DRAG_START) / (T2_EXIT_PANEL - T2_DRAG_START));
-      p.lerpVectors(textMidWorld, textEdgeWorld, k);
-      p.y += Math.sin(k * Math.PI) * 0.02;
-    } else if (t < T2_RELEASE) {
-      const k = easeOutCubic(clamp01((t - T2_EXIT_PANEL) / 0.85));
-      p.lerpVectors(textEdgeWorld, textDropWorld, k);
-      p.y += Math.sin((t - T2_EXIT_PANEL) * 2.1) * 0.007 * k;
-      p.x += Math.cos((t - T2_EXIT_PANEL) * 1.6) * 0.005 * k;
-    } else if (t < T2_BTN_MOVE_START) {
-      p.copy(textDropWorld);
-    } else if (t < T2_BTN_ARRIVE) {
-      // Smoothly move pointer onto the bottom-right button of the VR game input panel
-      const k = easeInOutCubic((t - T2_BTN_MOVE_START) / (T2_BTN_ARRIVE - T2_BTN_MOVE_START));
-      p.lerpVectors(textDropWorld, gameBtnWorld, k);
-      p.y -= Math.sin(k * Math.PI) * 0.015;
-    } else if (t < T2_LOOP_RETURN) {
-      // Hold steady on the button to press & close the input panel
-      p.copy(gameBtnWorld);
-    } else {
-      const k = easeInOutCubic((t - T2_LOOP_RETURN) / (DURATION - T2_LOOP_RETURN));
-      p.lerpVectors(gameBtnWorld, restWorld, k);
-      p.y -= Math.sin(k * Math.PI) * 0.05;
-    }
+    pointerSegments.find(([end]) => t < end)[1](p, t);
     return p;
   }
 
@@ -1205,13 +1189,8 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   let lastHadGhost = false;
   let lastNavOpen = -1;
 
-  function render(timeSec) {
-    const t = ((timeSec % DURATION) + DURATION) % DURATION;
-    const frameIdx = Math.floor(t * FPS) % TOTAL_FRAMES;
-    const nextIdx = (frameIdx + 1) % TOTAL_FRAMES;
-    const frac = t * FPS - Math.floor(t * FPS);
-
-    // --- 1. Organic HMD Camera Pose ---
+  // 頭の揺れと視線から、HMD のカメラの姿勢を決める
+  function poseCamera(t) {
     const phase = (t / DURATION) * Math.PI * 2;
     const headSwayX = Math.sin(phase) * 0.01 + Math.sin(phase * 3 + 0.6) * 0.0035;
     const headSwayY = Math.cos(phase * 2) * 0.005 + Math.sin(phase * 4 + 1.1) * 0.002;
@@ -1220,8 +1199,11 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
     camera.position.set((lookTarget.x + 0.14) * 0.14 + headSwayX, 0.01 + headSwayY, 0.42);
     camera.lookAt(lookTarget);
     camera.updateMatrixWorld(true);
+    return { headSwayX, headSwayY };
+  }
 
-    // --- 2. Organic Pointer Tip & Laser Ray ---
+  // 指先と手の位置からレーザーの向きを決め、ブログのパネルに当たる所を求める
+  function aimLaser(t, { headSwayX, headSwayY }) {
     const tipWorld = sampleLoopTrack(pointerTrack, t);
     const handOrigin = new THREE.Vector3(
       0.26 + (tipWorld.x + 0.1) * 0.12 + headSwayX * 0.5,
@@ -1238,8 +1220,11 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
       new THREE.Ray(handOrigin, rayDir).intersectPlane(screenPlane, hitPoint) !== null;
     const hitUV = hitsPlane ? worldToPanelUV(hitPoint) : null;
     const onPanel = hitUV !== null && hitUV.u >= 0 && hitUV.u <= 1 && hitUV.v >= 0 && hitUV.v <= 1;
+    return { tipWorld, handOrigin, rayDir, tipDist, hitPoint, hitUV, onPanel };
+  }
 
-    // --- 3. Blog panel update (pixel-locked character selection + real OS translucent drag ghost inside panel) ---
+  // Blog panel update (pixel-locked character selection + real OS translucent drag ghost inside panel)
+  function updateBlog(t, frameIdx, hitUV) {
     const selChars = selTrack[frameIdx];
     const imgGhostAlpha =
       smoothstep(T1_DRAG_START, T1_DRAG_START + 0.08, t) *
@@ -1264,16 +1249,20 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
       blog.draw({ selectedChars: selChars, dragGhost });
       blogTex.needsUpdate = true;
     }
+  }
 
-    // --- 4. Native 60 FPS nyaw nav-bar morph ---
+  // Native 60 FPS nyaw nav-bar morph
+  function updateNavBar(frameIdx, nextIdx, frac) {
     const navOpen = lerp(navTrack[frameIdx], navTrack[nextIdx], frac);
     if (Math.abs(navOpen - lastNavOpen) > 0.0005) {
       lastNavOpen = navOpen;
       navBarUI.draw(navOpen);
       navTex.needsUpdate = true;
     }
+  }
 
-    // --- 5. nyaw DragLayer (Transfer #1 = Jellyfish photo, Transfer #2 = Selected text) ---
+  // nyaw DragLayer (Transfer #1 = Jellyfish photo, Transfer #2 = Selected text). 返り値は不透明度
+  function updateDragCard(t, tipWorld) {
     const imgIn = smoothstep(T1_CARD_IN, T1_CARD_IN + 0.2, t);
     const imgOut = 1 - smoothstep(T1_RELEASE, T1_RELEASE + 0.2, t);
     const imgAlpha = imgIn * imgOut;
@@ -1294,8 +1283,11 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
     } else {
       dragCardMesh.visible = false;
     }
+    return dragAlpha;
+  }
 
-    // --- 6. VR Game Transfer #1: Spawned 3D jellyfish photo in VR world space ---
+  // VR Game Transfer #1: Spawned 3D jellyfish photo in VR world space. 返り値は不透明度
+  function updateSpawnedPhoto(t) {
     const spawnIn = smoothstep(T1_RELEASE + 0.04, T1_RELEASE + 0.3, t);
     const spawnOut = 1 - smoothstep(T1_SPAWN_FADE_OUT, T1_SPAWN_FADE_OUT + 0.34, t);
     const spawnAlpha = spawnIn * spawnOut;
@@ -1309,55 +1301,51 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
         gameObjPos.z,
       );
     }
+    return spawnAlpha;
+  }
 
-    // --- 7. VR Game Transfer #2: In-world game text input field + instant paste + button press to close ---
-    const uiIn = smoothstep(T2_GAME_UI_IN, T2_GAME_UI_IN + 0.32, t);
-    const uiOut = 1 - smoothstep(T2_GAME_UI_OUT, T2_GAME_UI_OUT + 0.28, t);
-    const uiAlpha = uiIn * uiOut;
-
-    const gameHitPoint = new THREE.Vector3();
-    const hitsGameInput =
+  // ゲームの入力欄にレーザーが当たる所（欄の中に収まっているか）を求める
+  function aimGameInput(uiAlpha, handOrigin, rayDir) {
+    const point = new THREE.Vector3();
+    const hits =
       uiAlpha > 0.05 &&
-      new THREE.Ray(handOrigin, rayDir).intersectPlane(gameInputPlane, gameHitPoint) !== null;
-    const gameHitUV = hitsGameInput ? worldToGameInputUV(gameHitPoint) : null;
-    const onGameInput =
-      gameHitUV !== null &&
-      gameHitUV.u >= 0.03 &&
-      gameHitUV.u <= 0.97 &&
-      gameHitUV.v >= 0.08 &&
-      gameHitUV.v <= 0.92;
+      new THREE.Ray(handOrigin, rayDir).intersectPlane(gameInputPlane, point) !== null;
+    const uv = hits ? worldToGameInputUV(point) : null;
+    const onInput = uv !== null && uv.u >= 0.03 && uv.u <= 0.97 && uv.v >= 0.08 && uv.v <= 0.92;
+    return { point, onInput };
+  }
 
-    if (uiAlpha > 0.004) {
-      gameInput.mesh.visible = true;
-      const closeScale = lerp(0.95, 1.0, uiOut);
-      gameInput.mesh.scale.setScalar(closeScale);
-      const pasted = t >= T2_RELEASE + 0.03;
-      const pasteElapsed = t - (T2_RELEASE + 0.03);
-      const caretVisible = pasted
-        ? pasteElapsed < 0.55 || Math.floor(pasteElapsed * 2) % 2 === 0
-        : Math.floor(t * 2) % 2 === 0;
-      const btnHover = onGameInput && t >= T2_BTN_ARRIVE - 0.14 && t < T2_GAME_UI_OUT + 0.25;
-      const btnPressed = t >= T2_BTN_PRESS && t < T2_BTN_RELEASE;
-      gameInput.draw({ opacity: uiAlpha, pasted, caretVisible, btnHover, btnPressed });
-    } else {
+  // VR Game Transfer #2: In-world game text input field + instant paste + button press to close
+  function updateGameInput(t, uiAlpha, uiOut, onGameInput) {
+    if (uiAlpha <= 0.004) {
       gameInput.mesh.visible = false;
+      return;
     }
+    gameInput.mesh.visible = true;
+    gameInput.mesh.scale.setScalar(lerp(0.95, 1.0, uiOut));
+    const pasted = t >= T2_RELEASE + 0.03;
+    const pasteElapsed = t - (T2_RELEASE + 0.03);
+    const caretVisible = pasted
+      ? pasteElapsed < 0.55 || Math.floor(pasteElapsed * 2) % 2 === 0
+      : Math.floor(t * 2) % 2 === 0;
+    const btnHover = onGameInput && t >= T2_BTN_ARRIVE - 0.14 && t < T2_GAME_UI_OUT + 0.25;
+    const btnPressed = t >= T2_BTN_PRESS && t < T2_BTN_RELEASE;
+    gameInput.draw({ opacity: uiAlpha, pasted, caretVisible, btnHover, btnPressed });
+  }
 
-    // Update grounded shadow under right-side VR game object / input panel
-    floorMesh.material.uniforms.uGameShadow.value = Math.max(spawnAlpha, uiAlpha);
-
-    // --- 8. Exact nyaw panel cursor (on blog panel OR on VR game input panel when clicking its button) ---
+  // Exact nyaw panel cursor (on blog panel OR on VR game input panel when clicking its button)
+  function updateCursor(t, laser, game, dragAlpha, uiAlpha) {
     let cursorHit = null;
-    if (onPanel) {
+    if (laser.onPanel) {
       cursorHit = {
-        point: hitPoint,
+        point: laser.hitPoint,
         normal: screenWorldNormal,
         quat: screenWorldQuat,
         alpha: 1 - dragAlpha,
       };
-    } else if (onGameInput && t >= T2_RELEASE + 0.12) {
+    } else if (game.onInput && t >= T2_RELEASE + 0.12) {
       cursorHit = {
-        point: gameHitPoint,
+        point: game.point,
         normal: gameInputNormal,
         quat: gameInputQuat,
         alpha: Math.min(1 - dragAlpha, uiAlpha),
@@ -1374,11 +1362,44 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
     } else {
       cursorMesh.visible = false;
     }
+    return cursorHit;
+  }
 
-    // --- 9. Exact nyaw laser ---
-    const targetDist = cursorHit ? cursorHit.point.distanceTo(handOrigin) : tipDist;
+  function render(timeSec) {
+    const t = ((timeSec % DURATION) + DURATION) % DURATION;
+    const frameIdx = Math.floor(t * FPS) % TOTAL_FRAMES;
+    const nextIdx = (frameIdx + 1) % TOTAL_FRAMES;
+    const frac = t * FPS - Math.floor(t * FPS);
+
+    const sway = poseCamera(t);
+    const laser = aimLaser(t, sway);
+    updateBlog(t, frameIdx, laser.hitUV);
+    updateNavBar(frameIdx, nextIdx, frac);
+    const dragAlpha = updateDragCard(t, laser.tipWorld);
+    const spawnAlpha = updateSpawnedPhoto(t);
+
+    const uiIn = smoothstep(T2_GAME_UI_IN, T2_GAME_UI_IN + 0.32, t);
+    const uiOut = 1 - smoothstep(T2_GAME_UI_OUT, T2_GAME_UI_OUT + 0.28, t);
+    const uiAlpha = uiIn * uiOut;
+    const game = aimGameInput(uiAlpha, laser.handOrigin, laser.rayDir);
+    updateGameInput(t, uiAlpha, uiOut, game.onInput);
+
+    // Update grounded shadow under right-side VR game object / input panel
+    floorMesh.material.uniforms.uGameShadow.value = Math.max(spawnAlpha, uiAlpha);
+
+    const cursorHit = updateCursor(t, laser, game, dragAlpha, uiAlpha);
+
+    // Exact nyaw laser
+    const targetDist = cursorHit ? cursorHit.point.distanceTo(laser.handOrigin) : laser.tipDist;
     const visibleLen = Math.min(Math.max(targetDist - 0.03, 0.05), 1.25);
-    orientLaserRibbon(laserMesh, handOrigin, rayDir, visibleLen, camera.position, 0.0046);
+    orientLaserRibbon(
+      laserMesh,
+      laser.handOrigin,
+      laser.rayDir,
+      visibleLen,
+      camera.position,
+      0.0046,
+    );
 
     renderer.render(scene, camera);
   }
