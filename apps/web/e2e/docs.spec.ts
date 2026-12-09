@@ -502,14 +502,82 @@ test("左の目次の項目には、アイコンを付ける", async ({ page, is
   }
 });
 
-test("左の目次は、帯と本文の中間の色の面にする", async ({ page, isMobile }) => {
+test("左の目次は、カードの色の面を持つ角丸のパネルにする", async ({ page, isMobile }) => {
   test.skip(isMobile, "左の目次は広い画面だけに出る");
   await gotoStill(page, "/en/docs");
-  const list = await openPageList(page, isMobile);
-  // 標準の panel（帯と本文のカードの中間）
-  await expect(list).toHaveCSS("background-color", "oklch(0.9821 0 0)");
+  const list = (await openPageList(page, isMobile)).locator("nav");
+  // 標準の card（ページ全体の地より少し暗い）
+  await expect(list).toHaveCSS("background-color", "oklch(0.9551 0 0)");
+  // 角は、中の項目の半径に、項目までの余白（8px）を足した同心円にする
+  const radii = await list.evaluate((nav) => ({
+    panel: parseFloat(getComputedStyle(nav).borderTopLeftRadius),
+    item: parseFloat(getComputedStyle(nav.querySelector("a")!).borderTopLeftRadius),
+  }));
+  expect(radii.panel).toBeCloseTo(radii.item + 8, 0);
   await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
-  await expect(list).toHaveCSS("background-color", "oklch(0.252 0 0)");
+  await expect(list).toHaveCSS("background-color", "oklch(0.285 0 0)");
+  // 最後の項目から下端までの余白は、項目から左右の端までと同じにする
+  const inset = await list.evaluate((nav) => {
+    const box = nav.getBoundingClientRect();
+    const items = nav.querySelectorAll("a, button");
+    const first = items[0]!.getBoundingClientRect();
+    const last = items[items.length - 1]!.getBoundingClientRect();
+    return { side: first.left - box.left, bottom: box.bottom - last.bottom };
+  });
+  expect(inset.bottom).toBeCloseTo(inset.side, 0);
+  // 列の端から離れ、本文とは線ではなく余白で区切る
+  const gap = await page.locator("#docs-sidebar").evaluate((column) => {
+    const panel = column.querySelector("nav")!.getBoundingClientRect();
+    const box = column.getBoundingClientRect();
+    return { left: panel.left - box.left, right: box.right - panel.right };
+  });
+  expect(gap.left).toBeGreaterThan(0);
+  expect(gap.right).toBeGreaterThan(0);
+  await expect(page.locator("#docs-sidebar")).toHaveCSS("border-right-width", "0px");
+});
+
+test("左の目次のパネルは、目次の終わりで切れず、本文の終わりで止まる", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "左の目次は広い画面だけに出る");
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await gotoStill(page, "/en/docs/building");
+  const layout = page.locator("#nd-docs-layout");
+  const panel = page.locator("#docs-sidebar nav");
+  // 項目に合わせた高さで、列いっぱいには広げない
+  const box = (await panel.boundingBox())!;
+  expect(box.height).toBeLessThan(700 - 64 - 24);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  // 本文の終わりでは、パネルの下端が本文の領域の下端を越えない（越えると、フッターの手前で下が切れて見える）
+  await expect
+    .poll(async () => {
+      const end = (await layout.boundingBox())!;
+      const now = (await panel.boundingBox())!;
+      return now.y + now.height <= end.y + end.height + 1;
+    })
+    .toBe(true);
+});
+
+test("本文の上下端は、スクロールした中身をページの地へ溶かす", async ({ page }) => {
+  await gotoStill(page, "/en/docs");
+  const article = page.locator("#nd-page");
+  for (const edge of ["::before", "::after"]) {
+    const style = await article.evaluate((el, pseudo) => {
+      const s = getComputedStyle(el, pseudo);
+      return { position: s.position, image: s.backgroundImage, height: s.height };
+    }, edge);
+    expect(style.position).toBe("sticky");
+    expect(style.image).toContain("linear-gradient");
+    expect(style.height).not.toBe("0px");
+  }
+  // スクロール前は、題名にグラデーションを掛けない（本文の上の余白に収める）
+  const overlap = await article.evaluate((el) => {
+    const title = el.querySelector("[data-docs-title]")!.getBoundingClientRect();
+    const top = parseFloat(getComputedStyle(el, "::before").height);
+    return el.getBoundingClientRect().top + top - title.top;
+  });
+  expect(overlap).toBeLessThanOrEqual(0);
 });
 
 test("右の見出しの一覧は、読み進めた位置まで点と線を塗る", async ({ page, isMobile }) => {
@@ -597,9 +665,13 @@ test("表の見出しのセルは、本文のセルとも枠線とも違う面�
   expect(head!.fontWeight).toBe("700");
 });
 
-test("左右の列は、ページの末尾まで画面に留まる", async ({ page, isMobile }) => {
+test("列は、スクロール中は画面に留まり、右の列と狭い画面の帯は末尾まで留まる", async ({
+  page,
+  isMobile,
+}) => {
   if (!isMobile) await page.setViewportSize({ width: 1440, height: 700 });
   await gotoStill(page, "/en/docs/building");
+  // 左の目次は、パネルが本文の領域の下端で止まる（上へ押し上げられる）ので、末尾では位置を確かめない
   const columns = isMobile ? ["#docs-bar"] : ["#docs-sidebar", "#nd-toc"];
   for (const position of [0.5, 1]) {
     await page.evaluate(
@@ -607,14 +679,13 @@ test("左右の列は、ページの末尾まで画面に留まる", async ({ pa
       position,
     );
     for (const selector of columns) {
+      if (selector === "#docs-sidebar" && position === 1) continue;
       // ヘッダー（上辺の帯）の下に留まる
       await expect.poll(async () => Math.round((await boxOf(page, selector)).y), selector).toBe(64);
     }
   }
   if (!isMobile) {
-    for (const selector of columns) {
-      await expect(page.locator(selector).getByRole("link").first()).toBeInViewport();
-    }
+    await expect(page.locator("#nd-toc").getByRole("link").first()).toBeInViewport();
     // 本文の領域より下は切り取られ、フッターに重ならない。フッターの位置で手前にあるのはフッターになる
     const footerOnTop = await page.getByRole("contentinfo").evaluate((footer) => {
       const area = footer.getBoundingClientRect();
@@ -626,8 +697,8 @@ test("左右の列は、ページの末尾まで画面に留まる", async ({ pa
   }
 });
 
-test("左右の列は、スクロールの途中で揺れない", async ({ page, isMobile }) => {
-  test.skip(isMobile, "左右の列は広い画面だけに出る");
+test("右の列は、スクロールの途中で揺れない", async ({ page, isMobile }) => {
+  test.skip(isMobile, "右の列は広い画面だけに出る");
   await page.setViewportSize({ width: 1440, height: 700 });
   await gotoMoving(page, "/en/docs/building");
   // 描画のたびに列の位置と大きさを記録しながら、末尾までスクロールする
@@ -636,7 +707,7 @@ test("左右の列は、スクロールの途中で揺れない", async ({ page,
     (window as unknown as { seen: Set<string> }).seen = seen;
     const record = () => {
       seen.add(
-        ["#docs-sidebar", "#nd-toc"]
+        ["#nd-toc"]
           .map((selector) => {
             const box = document.querySelector(selector)!.getBoundingClientRect();
             return `${Math.round(box.y)}:${Math.round(box.height)}`;
@@ -655,7 +726,7 @@ test("左右の列は、スクロールの途中で揺れない", async ({ page,
     )
     .toBeGreaterThanOrEqual(0);
   const seen = await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]);
-  expect(seen).toEqual(["64:624 64:624"]);
+  expect(seen).toEqual(["64:624"]);
 });
 
 test("フッターは、ほかのページと同じく本文のカードの下に置く", async ({ page }) => {
@@ -684,9 +755,9 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   // 目次の項目の左端は、ヘッダーのロゴと同じく、カードの端から --content-pad-x（2rem）
   expect(Math.abs(sidebarIcon!.x - card!.x - 32)).toBeLessThanOrEqual(1);
   expect(Math.abs(logo!.x - sidebarIcon!.x)).toBeLessThanOrEqual(1);
-  // 本文の題名と右の見出しの一覧は、カードの上端から --docs-pad-top（5rem）の同じ高さで始まる
+  // 本文の題名と右の見出しの一覧は、カードの上端から --docs-pad-top（2.5rem）の同じ高さで始まる
   for (const first of [title, tocTitle]) {
-    expect(Math.abs(first!.y - card!.y - 80)).toBeLessThanOrEqual(2);
+    expect(Math.abs(first!.y - card!.y - 40)).toBeLessThanOrEqual(2);
   }
   // 左の目次の 1 行目は、左右の余白と同じ高さから始まる
   expect(Math.abs(sidebarText!.y - card!.y - 32)).toBeLessThanOrEqual(2);
@@ -704,21 +775,18 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   }
 });
 
-test("カテゴリの名前の有無で、題名の位置は変わらない", async ({ page }) => {
-  const titleAt = async (path: string) => {
-    await gotoStill(page, path);
-    return boxOf(page, "#nd-page h1");
-  };
-  const plain = await titleAt("/en/docs");
+test("題名の上にカテゴリの名前を、下に説明を出さない", async ({ page }) => {
+  await gotoStill(page, "/en/docs/installation");
   await expect(page.locator("#nd-page [data-docs-title] p")).toHaveCount(0);
-  const grouped = await titleAt("/en/docs/installation");
-  expect(grouped.y).toBe(plain.y);
-  // 名前は題名の上の余白に収まる
-  const label = page.locator("#nd-page [data-docs-title] p");
-  await expect(label).toHaveText("For users");
-  const above = (await label.boundingBox())!;
-  expect(above.y + above.height).toBeLessThanOrEqual(grouped.y);
-  expect(above.y).toBeGreaterThanOrEqual((await boxOf(page, "#nd-page")).y);
+  // 題名の次は、すぐ本文
+  await expect(page.locator("#nd-page > [data-docs-title] + .prose")).toHaveCount(1);
+  // 題名は、節の見出しより大きい
+  const size = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(await size("#nd-page h1")).toBeGreaterThan(await size("#nd-page .prose h2"));
 });
 
 test("ドキュメントの部品の色は、ゆっくり変わる", async ({ page, isMobile }) => {
@@ -817,7 +885,7 @@ test("fumadocs-ui の半透明の指定は使わない", async ({ page, isMobile
   );
   expect(blurred).toEqual([]);
   if (isMobile)
-    await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "oklch(0.9551 0 0)");
+    await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "oklch(1 0 0)");
 });
 
 test("狭い画面のページ一覧は、描画の重いぼかしを使わない", async ({ page, isMobile }) => {

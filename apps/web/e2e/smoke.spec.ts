@@ -67,6 +67,36 @@ for (const path of ["/en", "/ja", "/en/about", "/ja/download", "/en/support"]) {
   });
 }
 
+test("角丸のカードに本文を収めるのは、ランディングページだけにする", async ({ page }) => {
+  const card = page.locator("div.frame-x[data-card]");
+  await gotoStill(page, "/en");
+  await expect(card).toHaveCSS("border-bottom-left-radius", "24px");
+  await expect(card).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  for (const path of ["/en/about", "/en/download", "/en/support", "/en/docs"]) {
+    await gotoStill(page, path);
+    // 本文の箱は地も角丸も持たず、ページ全体の地がそのまま見える
+    await expect(card).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(card).toHaveCSS("border-bottom-left-radius", "0px");
+    // 画面に固定した帯も、角丸の枠ではなく上辺の覆いだけにする
+    await expect(page.locator("[data-frame-band]")).toHaveCSS("border-top-left-radius", "0px");
+  }
+});
+
+test("ランディングページから移ると、角丸のカードがなくなり、戻るとカードが戻る", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "狭い画面のヘッダーのリンクはメニューの中にある");
+  await gotoStill(page, "/en");
+  const card = page.locator("div.frame-x[data-card]");
+  await page.getByRole("banner").getByRole("link", { name: "Download" }).click();
+  await expect(page).toHaveURL(/\/en\/download$/);
+  await expect(card).toHaveCSS("border-bottom-left-radius", "0px");
+  await page.getByRole("banner").getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/en$/);
+  await expect(card).toHaveCSS("border-bottom-left-radius", "24px");
+});
+
 test("どのページも、帯の内側は高さから作る 3:2 になり、幅が足りなければ画面の幅いっぱいになる", async ({
   page,
   isMobile,

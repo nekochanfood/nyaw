@@ -4,7 +4,6 @@ import Link from "fumadocs-core/link";
 import type { Folder, Node } from "fumadocs-core/page-tree";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { columnClass } from "@/docs/column";
 import { dotClass, dotState, lineLength, reachedDot } from "@/docs/dot";
 import { useSteppedValue } from "@/docs/tween";
 import { useT } from "@/i18n/index";
@@ -236,15 +235,19 @@ export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
   return (
     <div
       id="docs-sidebar"
-      className={cx(
-        columnClass,
-        "z-20 justify-end border-r border-neutral-border-subtle bg-panel [grid-area:sidebar] max-md:hidden md:layout:[--fd-sidebar-width:268px]",
-      )}
+      className="sticky top-(--fd-docs-row-1) z-20 flex justify-end self-start p-(--docs-panel-gap) [grid-area:sidebar] max-md:hidden md:layout:[--fd-sidebar-width:268px]"
     >
-      {/* 項目の左端（アイコン）はカードの端から --content-pad-x、1 行目の文字は上端から同じ距離にする */}
+      {/*
+        目次は、本文から独立した角丸のパネルにする。パネルは列の端から --docs-panel-gap だけ内側に置くので、
+        項目の左端（アイコン）はヘッダーのロゴと同じく箱の端から --content-pad-x、1 行目の文字は上端から同じ距離に
+        なるよう、パネルの内側の余白からその分を引く。下の余白は左右と同じにする。角は、項目（rounded-md）の半径に、項目までの余白（0.5rem）を
+        足した同心の半径にする。高さは項目に合わせ、画面に収まらないときだけスクロールさせる。列は右の見出しの一覧
+        （column.ts）と違い、高さを 0 にせず、本文の領域の下端で止まる。下を切り取らせると、ページの末尾でパネルの
+        下が平らに切れて見える
+      */}
       <nav
         aria-label={t("pages")}
-        className="w-(--fd-sidebar-width) overflow-y-auto px-[calc(var(--content-pad-x)-0.75rem)] pt-[calc(var(--content-pad-x)-0.5rem)] pb-4"
+        className="max-h-[calc(var(--fd-docs-height)-var(--fd-docs-row-1)-2*var(--docs-panel-gap))] w-full self-start overflow-y-auto rounded-[calc(var(--radius-md)+0.5rem)] bg-card px-[calc(var(--content-pad-x)-0.75rem-var(--docs-panel-gap))] pt-[calc(var(--content-pad-x)-0.5rem-var(--docs-panel-gap))] pb-[calc(var(--content-pad-x)-0.75rem-var(--docs-panel-gap))]"
       >
         <PageList nodes={nodes} url={url} />
       </nav>
