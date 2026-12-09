@@ -3,6 +3,7 @@
 
 use super::*;
 use gpui::{AnyView, Context, Modifiers, Render, TestAppContext, VisualTestContext, Window};
+use std::collections::HashSet;
 use std::fs;
 
 /// テスト用のプラグインのフォルダー（`name` ごとに別。前回の中身は消す）。
@@ -159,7 +160,8 @@ fn scanning_reads_only_changed_folders() {
     fs::create_dir_all(root.join("b")).unwrap();
     fs::write(root.join("a/init.luau"), "").unwrap();
     let roots = [root.clone()];
-    let first = scan(&roots, Vec::new());
+    let mut failing = HashSet::new();
+    let first = scan(&roots, Vec::new(), &mut failing);
     assert_eq!(first.len(), 2);
     let known: Vec<_> = first
         .iter()
@@ -169,13 +171,65 @@ fn scanning_reads_only_changed_folders() {
         })
         .collect();
     assert!(
-        scan(&roots, known.clone()).is_empty(),
+        scan(&roots, known.clone(), &mut failing).is_empty(),
         "変わらなければ読まない"
     );
     fs::write(root.join("a/init.luau"), "-- changed").unwrap();
     fs::remove_dir_all(root.join("b")).unwrap();
-    let changes = scan(&roots, known);
-    assert!(matches!(&changes[0], Change::Read { dir, .. } if dir.ends_with("a")));
-    assert!(matches!(&changes[1], Change::Removed(dir) if dir.ends_with("b")));
+    let changes = scan(&roots, known.clone(), &mut failing);
+    assert!(
+        matches!(&changes[0], Change::Removed(dir) if dir.ends_with("b")),
+        "消えたフォルダーを先に知らせる（名前を変えたとき、同じ ID を読み込めるように）"
+    );
+    assert!(matches!(&changes[1], Change::Read { dir, .. } if dir.ends_with("a")));
     fs::remove_dir_all(&root).unwrap();
+    // 親のフォルダーが読めなくても、消えたとは見なさない。
+    assert!(scan(&roots, known, &mut failing).is_empty());
+    assert!(failing.contains(&root));
+}
+
+/// 読み直した後は、古い VM の関数を呼ばない（呼ぶと mlua がパニックする）。
+#[gpui::test]
+fn handlers_of_a_reloaded_plugin_are_not_called(cx: &mut TestAppContext) {
+    let dir = plugin_dir("reload", "com.example.reload", COUNTER);
+    cx.update(|cx| {
+        load_now(&dir, cx);
+        let old = {
+            let plugin = &cx.global::<Plugins>().list[0];
+            (
+                plugin.vm.as_ref().unwrap().page().unwrap().render,
+                plugin.generation,
+            )
+        };
+        load_now(&dir, cx);
+        call("com.example.reload", old.1, &old.0, Value::Nil, cx);
+        assert_eq!(list(cx)[0].error, None);
+    });
+}
+
+/// 止めたタイマーと、読み直したプラグインのタイマーは、待つのをやめる。
+#[gpui::test]
+fn timer_tasks_end_with_the_timer(cx: &mut TestAppContext) {
+    let dir = plugin_dir(
+        "tasks",
+        "com.example.tasks",
+        "t = nyaw.timer.every(1000, function() end) nyaw.timer.after(1000, function() end)",
+    );
+    let tasks = |cx: &mut App| cx.global::<Plugins>().tasks.len();
+    cx.update(|cx| {
+        load_now(&dir, cx);
+        assert_eq!(tasks(cx), 2);
+        let plugin = &cx.global::<Plugins>().list[0];
+        let vm = plugin.vm.as_ref().unwrap();
+        let generation = plugin.generation;
+        let stop = vm.function("nyaw.timer.cancel(t)");
+        call("com.example.tasks", generation, &stop, Value::Nil, cx);
+        assert_eq!(tasks(cx), 1, "止めたタイマー");
+        load_now(&dir, cx);
+        assert_eq!(
+            tasks(cx),
+            2,
+            "読み直すと古いタイマーは捨てて、新しいタイマーを待つ"
+        );
+    });
 }

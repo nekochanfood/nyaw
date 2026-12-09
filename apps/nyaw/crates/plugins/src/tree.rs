@@ -12,6 +12,9 @@ use mlua::{Function, Table, Value};
 /// 1 つの木の部品の数の上限と、入れ子の深さの上限。
 const MAX_NODES: usize = 2000;
 const MAX_DEPTH: usize = 32;
+/// 1 つの文字列の属性の長さの上限と、木の文字列の合計の上限（バイト）。
+const MAX_STRING: usize = 4096;
+const MAX_BYTES: usize = 256 << 10;
 
 #[derive(Debug)]
 pub enum Node {
@@ -150,15 +153,17 @@ fn gap(name: &str) -> Option<f32> {
 
 struct Parser {
     nodes: usize,
+    bytes: usize,
 }
 
 impl Node {
     /// `render` の戻り値を検査する。誤りは、どの部品のどの属性かを示す文にする。
     pub fn parse(value: Value) -> Result<Node, String> {
-        Parser { nodes: 0 }.node(value, 0)
+        Parser { nodes: 0, bytes: 0 }.node(value, 0)
     }
 }
 
+// 属性はメタメソッドを呼ばずに読む（`raw_get`）。`__index` を呼ぶと、時間の上限の外でプラグインのコードが動くため。
 impl Parser {
     fn node(&mut self, value: Value, depth: usize) -> Result<Node, String> {
         self.nodes += 1;
@@ -171,114 +176,166 @@ impl Parser {
         let Value::Table(t) = value else {
             return Err(format!("expected a ui element, got {}", value.type_name()));
         };
-        let kind: String = field(&t, "kind", "element")?.ok_or("ui element without kind")?;
+        let kind = self
+            .string(&t, "kind", "element")?
+            .ok_or("ui element without kind")?;
         let k = kind.as_str();
         Ok(match k {
             "column" | "row" => {
                 let mut children = Vec::new();
-                for child in t.sequence_values::<Value>() {
-                    let child = child.map_err(|e| format!("{k}: {e}"))?;
+                for i in 1.. {
+                    let child: Value = t.raw_get(i).map_err(|e| format!("{k}: {e}"))?;
+                    if child.is_nil() {
+                        break;
+                    }
                     children.push(self.node(child, depth + 1)?);
                 }
                 Node::Stack {
                     row: k == "row",
-                    gap: choice(&t, k, "gap", gap)?.unwrap_or(spacing::MD),
+                    gap: self.choice(&t, k, "gap", gap)?.unwrap_or(spacing::MD),
                     children,
                 }
             }
             "text" => Node::Text {
-                id: field(&t, "id", k)?,
-                text: field(&t, "text", k)?.unwrap_or_default(),
-                size: choice(&t, k, "size", text_size)?.unwrap_or(font_size::MD),
-                bold: choice(&t, k, "weight", |w| match w {
-                    "normal" => Some(false),
-                    "bold" => Some(true),
-                    _ => None,
-                })?
-                .unwrap_or(false),
-                color: choice(&t, k, "color", Color::parse)?.unwrap_or(Color::NeutralText),
+                id: self.string(&t, "id", k)?,
+                text: self.string(&t, "text", k)?.unwrap_or_default(),
+                size: self
+                    .choice(&t, k, "size", text_size)?
+                    .unwrap_or(font_size::MD),
+                bold: self
+                    .choice(&t, k, "weight", |w| match w {
+                        "normal" => Some(false),
+                        "bold" => Some(true),
+                        _ => None,
+                    })?
+                    .unwrap_or(false),
+                color: self
+                    .choice(&t, k, "color", Color::parse)?
+                    .unwrap_or(Color::NeutralText),
             },
             "icon" => Node::Icon {
-                icon: icon(&field::<String>(&t, "name", k)?.unwrap_or_default())?,
-                size: choice(&t, k, "size", text_size)?.unwrap_or(font_size::LG),
-                color: choice(&t, k, "color", Color::parse)?.unwrap_or(Color::NeutralText),
+                icon: icon(&self.string(&t, "name", k)?.unwrap_or_default())?,
+                size: self
+                    .choice(&t, k, "size", text_size)?
+                    .unwrap_or(font_size::LG),
+                color: self
+                    .choice(&t, k, "color", Color::parse)?
+                    .unwrap_or(Color::NeutralText),
             },
             "button" => Node::Button {
-                id: id(&t, k)?,
-                label: field(&t, "label", k)?.ok_or("button: label is required")?,
-                icon: field::<String>(&t, "icon", k)?
-                    .map(|n| icon(&n))
-                    .transpose()?,
-                variant: choice(&t, k, "variant", |v| {
-                    Some(match v {
-                        "default" => Variant::Default,
-                        "primary" => Variant::Primary,
-                        "danger" => Variant::Danger,
-                        "ghost" => Variant::Ghost,
-                        _ => return None,
-                    })
-                })?
-                .unwrap_or(Variant::Default),
+                id: self.id(&t, k)?,
+                label: self
+                    .string(&t, "label", k)?
+                    .ok_or("button: label is required")?,
+                icon: self.string(&t, "icon", k)?.map(|n| icon(&n)).transpose()?,
+                variant: self
+                    .choice(&t, k, "variant", |v| {
+                        Some(match v {
+                            "default" => Variant::Default,
+                            "primary" => Variant::Primary,
+                            "danger" => Variant::Danger,
+                            "ghost" => Variant::Ghost,
+                            _ => return None,
+                        })
+                    })?
+                    .unwrap_or(Variant::Default),
                 disabled: flag(&t, "disabled", k)?,
-                on_press: field(&t, "on_press", k)?,
+                on_press: function(&t, "on_press", k)?,
             },
             "switch" => Node::Switch {
-                id: id(&t, k)?,
+                id: self.id(&t, k)?,
                 on: flag(&t, "on", k)?,
-                on_change: field(&t, "on_change", k)?,
+                on_change: function(&t, "on_change", k)?,
             },
             "slider" => {
-                let value: f64 = field(&t, "value", k)?.unwrap_or(0.0);
+                let value = match raw(&t, "value", k)? {
+                    Value::Nil => 0.0,
+                    Value::Integer(i) => i as f64,
+                    Value::Number(n) => n,
+                    _ => return Err(format!("{k}: value has the wrong type")),
+                };
                 if !value.is_finite() {
                     return Err("slider: value must be a finite number".into());
                 }
                 Node::Slider {
-                    id: id(&t, k)?,
+                    id: self.id(&t, k)?,
                     value: value.clamp(0.0, 1.0) as f32,
-                    on_change: field(&t, "on_change", k)?,
+                    on_change: function(&t, "on_change", k)?,
                 }
             }
             _ => return Err(format!("unknown ui element kind {kind:?}")),
         })
     }
+
+    /// 文字列の属性。Rust に写す前に、1 つの長さと木の合計の長さを確かめる（同じ長い文字列を多くの部品で使い回せるため）。
+    fn string(&mut self, t: &Table, key: &str, kind: &str) -> Result<Option<String>, String> {
+        let s = match raw(t, key, kind)? {
+            Value::Nil => return Ok(None),
+            Value::String(s) => s,
+            _ => return Err(format!("{kind}: {key} has the wrong type")),
+        };
+        let len = s.as_bytes().len();
+        if len > MAX_STRING {
+            return Err(format!("{kind}: {key} is longer than {MAX_STRING} bytes"));
+        }
+        self.bytes += len;
+        if self.bytes > MAX_BYTES {
+            return Err(format!(
+                "the ui elements hold more than {MAX_BYTES} bytes of text"
+            ));
+        }
+        s.to_str()
+            .map(|s| Some(s.to_string()))
+            .map_err(|_| format!("{kind}: {key} is not UTF-8"))
+    }
+
+    /// 名前で選ぶ属性（`size = "lg"` など）。
+    fn choice<T>(
+        &mut self,
+        t: &Table,
+        kind: &str,
+        key: &str,
+        parse: impl Fn(&str) -> Option<T>,
+    ) -> Result<Option<T>, String> {
+        match self.string(t, key, kind)? {
+            None => Ok(None),
+            Some(name) => parse(&name)
+                .map(Some)
+                .ok_or_else(|| format!("{kind}: unknown {key} {name:?}")),
+        }
+    }
+
+    /// 操作できる部品の ID。テストが `debug_selector` で探すのに使う。
+    fn id(&mut self, t: &Table, kind: &str) -> Result<String, String> {
+        let id = self
+            .string(t, "id", kind)?
+            .ok_or_else(|| format!("{kind}: id is required"))?;
+        if id.is_empty() || id.len() > 64 {
+            return Err(format!("{kind}: id must be 1 to 64 bytes"));
+        }
+        Ok(id)
+    }
 }
 
-fn field<T: mlua::FromLua>(t: &Table, key: &str, kind: &str) -> Result<Option<T>, String> {
-    t.get::<Option<T>>(key)
-        .map_err(|_| format!("{kind}: {key} has the wrong type"))
+fn raw(t: &Table, key: &str, kind: &str) -> Result<Value, String> {
+    t.raw_get(key).map_err(|e| format!("{kind}: {key}: {e}"))
 }
 
-/// 真偽の属性。mlua の変換はどの値も真偽にするので、真偽と nil だけを受け付ける。
+/// 真偽の属性。真偽と nil だけを受け付ける（mlua の変換は、どの値も真偽にするため）。
 fn flag(t: &Table, key: &str, kind: &str) -> Result<bool, String> {
-    match t.get::<Value>(key) {
-        Ok(Value::Nil) => Ok(false),
-        Ok(Value::Boolean(b)) => Ok(b),
+    match raw(t, key, kind)? {
+        Value::Nil => Ok(false),
+        Value::Boolean(b) => Ok(b),
         _ => Err(format!("{kind}: {key} has the wrong type")),
     }
 }
 
-/// 名前で選ぶ属性（`size = "lg"` など）。
-fn choice<T>(
-    t: &Table,
-    kind: &str,
-    key: &str,
-    parse: impl Fn(&str) -> Option<T>,
-) -> Result<Option<T>, String> {
-    match field::<String>(t, key, kind)? {
-        None => Ok(None),
-        Some(name) => parse(&name)
-            .map(Some)
-            .ok_or_else(|| format!("{kind}: unknown {key} {name:?}")),
+fn function(t: &Table, key: &str, kind: &str) -> Result<Option<Function>, String> {
+    match raw(t, key, kind)? {
+        Value::Nil => Ok(None),
+        Value::Function(f) => Ok(Some(f)),
+        _ => Err(format!("{kind}: {key} has the wrong type")),
     }
-}
-
-/// 操作できる部品の ID。テストが `debug_selector` で探すのに使う。
-fn id(t: &Table, kind: &str) -> Result<String, String> {
-    let id: String = field(t, "id", kind)?.ok_or_else(|| format!("{kind}: id is required"))?;
-    if id.is_empty() || id.len() > 64 {
-        return Err(format!("{kind}: id must be 1 to 64 bytes"));
-    }
-    Ok(id)
 }
 
 /// 部品の操作を受け取る（押下、切り替え、値の変化）。

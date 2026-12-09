@@ -66,7 +66,7 @@ VM はプラグインごとに 1 つ作り、メインスレッドで動かす�
 
 ## 型定義
 
-API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp と `luau-analyze` に `--definitions` で渡すと、プラグインのコードを静的に検査できる。CI の `luau` ジョブは、`apps/nyaw/plugins` の下の `.luau` をこの定義で検査する。Luau の版は mlua が組み込むもの（`Cargo.lock` の `luau0-src` の `+luau` の番号）に合わせ、テスト `ci_checks_types_with_the_embedded_luau` が一致を検査する。API の名前とアイコンの名前が型定義に書かれていることは、テスト `the_type_definitions_cover_the_api` が検査する。
+API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義として渡すと、エディターでプラグインのコードを静的に検査できる。CI の `luau` ジョブは、`apps/nyaw/plugins/examples` の下の `.luau` を `luau-lsp analyze --definitions=@nyaw=plugins/nyaw.d.luau` で検査する。公式の `luau-analyze` は型定義のファイルを読めないので使わない。API の名前とアイコンの名前が型定義に書かれていることは、テスト `the_type_definitions_cover_the_api` が検査する。
 
 ## 読み込みと読み直し
 

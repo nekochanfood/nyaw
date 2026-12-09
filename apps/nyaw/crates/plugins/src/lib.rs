@@ -13,11 +13,13 @@ pub use page::{PluginPage, page_spec};
 pub use tree::ICONS;
 pub use vm::{CALL_BUDGET, LOAD_BUDGET, MEMORY_LIMIT, SLOW_CALL};
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use gpui::{App, BorrowAppContext, Global, WeakEntity};
+use gpui::{App, BorrowAppContext, Global, Task, WeakEntity};
 use kernel::PanelId;
 use kernel::subsystems::os;
 use mlua::{Function, Value};
@@ -31,6 +33,10 @@ const POLL: Duration = Duration::from_millis(500);
 pub const SIZE_LIMIT: u64 = 8 << 20;
 
 static DEV_DIRS: OnceLock<Vec<PathBuf>> = OnceLock::new();
+/// 読み込みの通し番号。古い VM の関数を新しい VM で呼ばないよう、ハンドラが持つ。
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+/// 更新時刻を調べられなかったフォルダーの印（調べられるまで、読み直しを繰り返さない）。
+const UNREADABLE: u64 = u64::MAX;
 
 /// 開発用に読み込むフォルダー（`--plugins=<dir>`。下の各フォルダーが 1 つのプラグイン）。[`start`] より前に一度だけ指定する。
 pub fn set_dev_dirs(dirs: Vec<PathBuf>) {
@@ -44,6 +50,7 @@ pub struct Plugin {
     vm: Option<Vm>,
     error: Option<String>,
     stamp: u64,
+    generation: u64,
 }
 
 impl Plugin {
@@ -60,6 +67,11 @@ impl Plugin {
         logger::warn!("plugin stopped", plugin = self.key(), error = error);
         self.error = Some(error);
         self.vm = None;
+    }
+
+    /// `generation` の読み込みのまま動いている VM。
+    fn running(&self, generation: u64) -> Option<&Vm> {
+        self.vm.as_ref().filter(|_| self.generation == generation)
     }
 }
 
@@ -78,6 +90,8 @@ pub struct Summary {
 pub struct Plugins {
     list: Vec<Plugin>,
     views: Vec<(String, PanelId, WeakEntity<PluginPage>)>,
+    /// 時間を待っているタイマー（ID → プラグイン、タスク）。止めたタイマーのタスクは捨てる。
+    tasks: HashMap<u64, (String, Task<()>)>,
 }
 
 impl Global for Plugins {}
@@ -85,6 +99,17 @@ impl Global for Plugins {}
 impl Plugins {
     fn find_mut(&mut self, key: &str) -> Option<&mut Plugin> {
         self.list.iter_mut().find(|p| p.key() == key)
+    }
+
+    /// 止めたタイマーと、止めたり読み直したりしたプラグイン `key` のタイマーのタスクを捨てる。
+    fn prune(&mut self, key: &str) {
+        let plugin = self.list.iter().find(|p| p.key() == key);
+        self.tasks.retain(|id, (k, _)| {
+            k != key
+                || plugin
+                    .and_then(|p| p.vm.as_ref())
+                    .is_some_and(|vm| vm.has_timer(*id))
+        });
     }
 }
 
@@ -95,28 +120,24 @@ pub fn start(cx: &mut App) {
     }
     cx.set_global(Plugins::default());
     let roots = DEV_DIRS.get().cloned().unwrap_or_default();
-    for root in &roots {
-        if let Err(e) = os::subdirs(root) {
-            logger::warn!(
-                "cannot read the plugin folder",
-                path = root.display(),
-                error = e
-            );
-        }
-    }
     if roots.is_empty() {
         return;
     }
     cx.spawn(async move |cx| {
+        let mut failing = HashSet::new();
         loop {
             let known = cx.update(|cx| {
                 let p = cx.global::<Plugins>();
                 p.list.iter().map(|p| (p.dir.clone(), p.stamp)).collect()
             });
             let roots = roots.clone();
-            let changes = cx
+            let changes;
+            (changes, failing) = cx
                 .background_executor()
-                .spawn(async move { scan(&roots, known) })
+                .spawn(async move {
+                    let changes = scan(&roots, known, &mut failing);
+                    (changes, failing)
+                })
                 .await;
             cx.update(|cx| apply(changes, cx));
             cx.background_executor().timer(POLL).await;
@@ -165,27 +186,61 @@ enum Change {
 }
 
 /// 変わったフォルダーを読む（ファイルを読むので、別のスレッドで呼ぶ）。`known` は読み込み済みのフォルダーと印。
-fn scan(roots: &[PathBuf], known: Vec<(PathBuf, u64)>) -> Vec<Change> {
-    let mut changes = Vec::new();
+/// 消えたフォルダーを先に並べる（フォルダーの名前を変えたとき、同じ ID の新しいフォルダーを読み込めるように）。
+/// `failing` は読めなかった親のフォルダーで、読めなくなったときと戻ったときだけ記録に残す。
+fn scan(
+    roots: &[PathBuf],
+    known: Vec<(PathBuf, u64)>,
+    failing: &mut HashSet<PathBuf>,
+) -> Vec<Change> {
+    let mut reads = Vec::new();
     let mut seen = Vec::new();
     for root in roots {
-        for dir in os::subdirs(root).unwrap_or_default() {
-            seen.push(dir.clone());
-            let Ok(stamp) = os::tree_stamp(&dir) else {
+        let dirs = match os::subdirs(root) {
+            Ok(dirs) => {
+                if failing.remove(root) {
+                    logger::info!("the plugin folder is readable again", path = root.display());
+                }
+                dirs
+            }
+            Err(e) => {
+                if failing.insert(root.clone()) {
+                    logger::warn!(
+                        "cannot read the plugin folder",
+                        path = root.display(),
+                        error = e
+                    );
+                }
+                // 読めないだけで消えたとは限らないので、読み込み済みのものは残す。
+                seen.extend(
+                    known
+                        .iter()
+                        .filter(|(d, _)| d.starts_with(root))
+                        .map(|(d, _)| d.clone()),
+                );
                 continue;
+            }
+        };
+        for dir in dirs {
+            seen.push(dir.clone());
+            let (stamp, files) = match os::tree_stamp(&dir) {
+                Ok(stamp) => (stamp, None),
+                Err(e) => (UNREADABLE, Some(Err(e.to_string()))),
             };
             if known.iter().any(|(d, s)| *d == dir && *s == stamp) {
                 continue;
             }
-            let files = os::read_tree(&dir, SIZE_LIMIT).map_err(|e| e.to_string());
-            changes.push(Change::Read { dir, stamp, files });
+            let files =
+                files.unwrap_or_else(|| os::read_tree(&dir, SIZE_LIMIT).map_err(|e| e.to_string()));
+            reads.push(Change::Read { dir, stamp, files });
         }
     }
-    for (dir, _) in known {
-        if !seen.contains(&dir) {
-            changes.push(Change::Removed(dir));
-        }
-    }
+    let mut changes: Vec<Change> = known
+        .into_iter()
+        .filter(|(dir, _)| !seen.contains(dir))
+        .map(|(dir, _)| Change::Removed(dir))
+        .collect();
+    changes.extend(reads);
     changes
 }
 
@@ -203,6 +258,7 @@ fn apply(changes: Vec<Change>, cx: &mut App) {
                     if let Some(i) = plugins.list.iter().position(|p| p.dir == dir) {
                         let gone = plugins.list.remove(i);
                         logger::info!("plugin removed", plugin = gone.key());
+                        plugins.prune(&gone.key());
                         touched.push(gone.key());
                     }
                 }
@@ -213,11 +269,13 @@ fn apply(changes: Vec<Change>, cx: &mut App) {
                     }
                     let taken: Vec<String> = plugins.list.iter().map(Plugin::key).collect();
                     let plugin = load(dir, stamp, files, &taken, lang);
+                    let key = plugin.key();
                     if let Some(vm) = &plugin.vm {
-                        started.push((plugin.key(), vm.take_started()));
+                        started.push((key.clone(), vm.take_started()));
                     }
-                    touched.push(plugin.key());
                     plugins.list.push(plugin);
+                    plugins.prune(&key);
+                    touched.push(key);
                 }
             }
         }
@@ -245,6 +303,7 @@ fn load(
         vm: None,
         error: None,
         stamp,
+        generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
     };
     let result = files.and_then(|files| {
         let manifest = files
@@ -274,6 +333,7 @@ fn load(
         Err(e) => {
             logger::warn!(
                 "plugin failed to load",
+                plugin = plugin.key(),
                 path = plugin.dir.display(),
                 error = e
             );
@@ -283,28 +343,31 @@ fn load(
     plugin
 }
 
-/// プラグイン `key` の関数を呼ぶ（ハンドラとタイマー）。エラーなら止め、開いているページを描き直す。
-pub(crate) fn call(key: &str, f: &Function, args: Value, cx: &mut App) {
+/// プラグイン `key` の関数を呼ぶ（ハンドラとタイマー）。`generation` は関数を作った読み込みで、読み直した後に古い関数は呼ばない
+/// （古い VM の関数を呼ぶと mlua がパニックする）。エラーなら止め、開いているページを描き直す。
+pub(crate) fn call(key: &str, generation: u64, f: &Function, args: Value, cx: &mut App) {
     let lang = i18n::current(cx).code();
     let timers = cx.update_global::<Plugins, _>(|plugins, _| {
         let plugin = plugins.find_mut(key)?;
-        let vm = plugin.vm.as_ref()?;
+        let vm = plugin.running(generation)?;
         let result = vm.call::<()>(f, args, lang);
         let timers = vm.take_started();
         if let Err(e) = result {
             plugin.fail(e.to_string());
         }
+        plugins.prune(key);
         Some(timers)
     });
     start_timers(key, timers.unwrap_or_default(), cx);
     notify(key, cx);
 }
 
-/// ページの描画木（`render` を呼ぶ）。返すのは題名と木。描画中に呼ぶので、ほかのページは描き直さない。
-pub(crate) fn render(key: &str, cx: &mut App) -> Result<Node, String> {
+/// ページの描画木と、それを作った読み込みの番号（ハンドラに渡す）。描画中に呼ぶので、ほかのページは描き直さない。
+/// `dir` はページを開いたときのプラグインのフォルダー。同じ ID を別のフォルダーのプラグインが使っても、そのページには出さない。
+pub(crate) fn render(key: &str, dir: &Path, cx: &mut App) -> Result<(Node, u64), String> {
     let lang = i18n::current(cx).code();
     let (result, timers) = cx.update_global::<Plugins, _>(|plugins, _| {
-        let Some(plugin) = plugins.find_mut(key) else {
+        let Some(plugin) = plugins.find_mut(key).filter(|p| p.dir == dir) else {
             return (Err("the plugin was removed".to_string()), Vec::new());
         };
         if let Some(e) = &plugin.error {
@@ -319,42 +382,66 @@ pub(crate) fn render(key: &str, cx: &mut App) -> Result<Node, String> {
         let result = vm
             .call::<Value>(&page.render, (), lang)
             .map_err(|e| e.to_string())
-            .and_then(Node::parse);
+            .and_then(Node::parse)
+            .map(|node| (node, plugin.generation));
         let timers = vm.take_started();
         if let Err(e) = &result {
             plugin.fail(e.clone());
         }
+        plugins.prune(key);
         (result, timers)
     });
     start_timers(key, timers, cx);
     result
 }
 
+/// プラグイン `key` のフォルダー（ページを開くときに、どのフォルダーのプラグインかを覚える）。
+pub(crate) fn dir(key: &str, cx: &App) -> Option<PathBuf> {
+    let plugins = cx.try_global::<Plugins>()?;
+    plugins
+        .list
+        .iter()
+        .find(|p| p.key() == key)
+        .map(|p| p.dir.clone())
+}
+
+/// 動き始めたタイマーを待つ。プラグインを止めたり読み直したりしたら、タスクを捨てて待つのをやめる（[`Plugins::prune`]）。
 fn start_timers(key: &str, timers: Vec<Timer>, cx: &mut App) {
     for timer in timers {
-        let key = key.to_string();
-        cx.spawn(async move |cx| {
+        let owner = key.to_string();
+        let task = cx.spawn(async move |cx| {
             loop {
                 cx.background_executor().timer(timer.after).await;
-                let alive = cx.update(|cx| fire(&key, timer.id, cx));
+                let alive = cx.update(|cx| fire(&owner, timer.id, cx));
                 if !alive || !timer.repeat {
                     break;
                 }
             }
-        })
-        .detach();
+        });
+        cx.update_global::<Plugins, _>(|plugins, _| {
+            // 呼んだ関数がエラーでプラグインを止めていたら、待たない。
+            let running = plugins
+                .list
+                .iter()
+                .find(|p| p.key() == key)
+                .and_then(|p| p.vm.as_ref())
+                .is_some_and(|vm| vm.has_timer(timer.id));
+            if running {
+                plugins.tasks.insert(timer.id, (key.to_string(), task));
+            }
+        });
     }
 }
 
 /// 時間が来たタイマーを呼ぶ。止めたタイマーと、読み直したり止めたりしたプラグインのタイマーは `false`。
 fn fire(key: &str, id: u64, cx: &mut App) -> bool {
-    let f = cx.try_global::<Plugins>().and_then(|plugins| {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| {
         let plugin = plugins.list.iter().find(|p| p.key() == key)?;
-        plugin.vm.as_ref()?.timer(id)
+        Some((plugin.vm.as_ref()?.timer(id)?, plugin.generation))
     });
-    match f {
-        Some(f) => {
-            call(key, &f, Value::Nil, cx);
+    match found {
+        Some((f, generation)) => {
+            call(key, generation, &f, Value::Nil, cx);
             true
         }
         None => false,
