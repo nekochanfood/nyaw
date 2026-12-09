@@ -238,7 +238,7 @@ export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
       id="docs-sidebar"
       className={cx(
         columnClass,
-        "z-20 justify-end border-r border-neutral-border-subtle bg-panel [grid-area:sidebar] max-md:hidden md:layout:[--fd-sidebar-width:268px]",
+        "z-20 justify-end border-r border-neutral-border-subtle [grid-area:sidebar] max-md:hidden md:layout:[--fd-sidebar-width:268px]",
       )}
     >
       {/* 項目の左端（アイコン）はカードの端から --content-pad-x、1 行目の文字は上端から同じ距離にする */}

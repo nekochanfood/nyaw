@@ -502,14 +502,12 @@ test("左の目次の項目には、アイコンを付ける", async ({ page, is
   }
 });
 
-test("左の目次は、帯と本文の中間の色の面にする", async ({ page, isMobile }) => {
+test("左の目次は面を持たず、ページ全体の地の上に線だけを引く", async ({ page, isMobile }) => {
   test.skip(isMobile, "左の目次は広い画面だけに出る");
   await gotoStill(page, "/en/docs");
   const list = await openPageList(page, isMobile);
-  // 標準の panel（帯と本文のカードの中間）
-  await expect(list).toHaveCSS("background-color", "oklch(0.9821 0 0)");
-  await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
-  await expect(list).toHaveCSS("background-color", "oklch(0.252 0 0)");
+  await expect(list).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(list).toHaveCSS("border-right-width", "1px");
 });
 
 test("右の見出しの一覧は、読み進めた位置まで点と線を塗る", async ({ page, isMobile }) => {
@@ -817,7 +815,7 @@ test("fumadocs-ui の半透明の指定は使わない", async ({ page, isMobile
   );
   expect(blurred).toEqual([]);
   if (isMobile)
-    await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "oklch(0.9551 0 0)");
+    await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "oklch(1 0 0)");
 });
 
 test("狭い画面のページ一覧は、描画の重いぼかしを使わない", async ({ page, isMobile }) => {
