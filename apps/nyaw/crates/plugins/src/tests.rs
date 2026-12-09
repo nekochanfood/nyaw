@@ -188,8 +188,22 @@ fn scanning_reads_only_changed_folders() {
     assert!(matches!(&changes[1], Change::Read { dir, .. } if dir.ends_with("a")));
     fs::remove_dir_all(&root).unwrap();
     // 親のフォルダーが読めなくても、消えたとは見なさない。
-    assert!(scan(&roots, known, &mut watch).is_empty());
+    assert!(scan(&roots, known.clone(), &mut watch).is_empty());
     assert!(watch.failing.contains(&root));
+    // ただし入れ子にしたほかのフォルダーが読めて消えたと分かったものは、読めない親のせいで残さない。
+    // 一覧だけを読めなくする（中には入れる）権限は Unix にしか無いので、Unix で確かめる。
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let inner = root.join("inner");
+        fs::create_dir_all(&inner).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o300)).unwrap();
+        let nested = vec![(inner.join("gone"), 1)];
+        let changes = scan(&[root.clone(), inner.clone()], nested, &mut watch);
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(matches!(&changes[..], [Change::Removed(d)] if d.ends_with("gone")));
+        fs::remove_dir_all(&root).unwrap();
+    }
 }
 
 /// 1 回の見張りで読むフォルダーは 2 つまでで、次の回は前の回に最後に読んだフォルダーの次から読む。

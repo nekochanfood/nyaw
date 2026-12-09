@@ -145,18 +145,14 @@ fn rejects_timers_beyond_the_limits() {
 #[test]
 fn print_output_is_bounded() {
     let vm = start(
-        "nyaw.page { title = 'x', render = function() for i = 1, 1000 do print(i) end return nyaw.ui.text('x') end }
+        "nyaw.page { title = 'x', render = function() print('once') return nyaw.ui.text('x') end }
          for i = 1, 1000 do print(i) end",
     )
     .unwrap();
     assert_eq!(vm.shared.printed.get(), MAX_PRINTS);
     let render = vm.page().unwrap().render;
     vm.call::<Value>(&render, (), "en").unwrap();
-    assert_eq!(
-        vm.shared.printed.get(),
-        MAX_PRINTS,
-        "呼び出しごとに数え直す"
-    );
+    assert_eq!(vm.shared.printed.get(), 1, "呼び出しごとに数え直す");
 }
 
 #[test]
