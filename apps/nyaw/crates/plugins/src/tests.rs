@@ -468,34 +468,55 @@ fn new_permissions_need_another_approval() {
     assert!(!approved(&manifest, dir, &Approvals::new()));
 }
 
-/// 宣言が壊れたまま起動し直しても、削除するとそのフォルダーへの許可を消す（許可にフォルダーを記録してある）。
+/// 宣言が壊れたまま起動し直しても、削除するとそのフォルダーへの許可を消す（許可にフォルダーを記録してある）。起動時に
+/// 許可のファイルを読めず、許可がファイルにしか無くても消す。
 #[gpui::test]
 fn removing_an_unreadable_plugin_after_a_restart_revokes_its_grant(cx: &mut TestAppContext) {
     let dir = plugin_dir("restart", "com.example.restart", COUNTER);
     fs::write(dir.join("plugin.toml"), "broken").unwrap();
-    let grant = Grant {
+    let grant = || Grant {
         dir: dir.clone(),
         permissions: Vec::new(),
     };
-    cx.update(|cx| {
-        // 起動し直した直後: 許可はファイルから読んだものだけで、このフォルダーの宣言は読めない。
-        cx.set_global(Plugins {
-            approvals: Approvals::from([("com.example.restart".to_string(), grant)]),
-            ..Plugins::default()
+    let path = dir.parent().unwrap().join("restart-approvals.toml");
+    let file = ApprovalFile {
+        enabled: Approvals::from([("com.example.restart".to_string(), grant())]),
+    };
+    fs::write(&path, toml::to_string(&file).unwrap()).unwrap();
+    for memory in [
+        Approvals::from([("com.example.restart".to_string(), grant())]),
+        Approvals::new(),
+    ] {
+        cx.update(|cx| {
+            // 起動し直した直後: このフォルダーの宣言は読めない。
+            cx.set_global(Plugins {
+                approvals: memory,
+                store: Store::File(path.clone()),
+                ..Plugins::default()
+            });
+            load_now(&dir, Source::Installed, cx);
+            let key = list(cx)[0].key.clone();
+            remove(
+                Target {
+                    key: &key,
+                    dir: &dir,
+                },
+                cx,
+            );
+            assert!(cx.global::<Plugins>().approvals.is_empty());
         });
-        load_now(&dir, Source::Installed, cx);
-        let key = list(cx)[0].key.clone();
-        remove(
-            Target {
-                key: &key,
-                dir: &dir,
-            },
-            cx,
+        cx.run_until_parked();
+        assert!(!dir.exists());
+        assert!(
+            read_approvals(&path).unwrap().is_empty(),
+            "ファイルからも消す"
         );
-        assert!(cx.global::<Plugins>().approvals.is_empty());
-    });
-    cx.run_until_parked();
-    assert!(!dir.exists());
+        // 次の回のために戻す。
+        let dir = plugin_dir("restart", "com.example.restart", COUNTER);
+        fs::write(dir.join("plugin.toml"), "broken").unwrap();
+        fs::write(&path, toml::to_string(&file).unwrap()).unwrap();
+    }
+    let _ = fs::remove_file(&path);
 }
 
 /// ほかの操作が成功しても、関係のない失敗の通知は消さない。保存の失敗は、それより後の保存が成功したら消す。
@@ -534,7 +555,7 @@ fn a_failure_stays_until_it_is_resolved(cx: &mut TestAppContext) {
     });
 }
 
-/// 許可はファイルに保存され、起動し直すと読み戻せる。ほかの nyaw が書いた許可は戻さず、読めないファイルは上書きしない。
+/// 許可はファイルに保存され、起動し直すと読み戻せる。ほかの nyaw が変えた許可は書き戻さず、読めないファイルは上書きしない。
 #[gpui::test]
 fn approvals_are_saved_and_read_back(cx: &mut TestAppContext) {
     let dir = plugin_dir("saved", "com.example.saved", COUNTER);
@@ -557,20 +578,28 @@ fn approvals_are_saved_and_read_back(cx: &mut TestAppContext) {
     cx.update(|cx| assert_eq!(saved, cx.global::<Plugins>().approvals));
     assert_eq!(saved["com.example.saved"].dir, dir);
 
-    // ほかの nyaw が、別のプラグインを有効にした。
-    let mut other = saved.clone();
+    // ほかの nyaw が、このプラグインを無効にし、別のプラグインを有効にした。
     let grant = Grant {
         dir: "elsewhere".into(),
         permissions: Vec::new(),
     };
-    other.insert("com.example.other".into(), grant);
+    let other = Approvals::from([("com.example.other".to_string(), grant)]);
     let text = toml::to_string(&ApprovalFile { enabled: other }).unwrap();
     fs::write(&path, text).unwrap();
-    cx.update(|cx| disable(target(), cx));
+    // この nyaw で別のプラグインを有効にしても、書けた変更は書き直さないので、取り消された許可は戻らない。
+    let second = plugin_dir("saved-second", "com.example.second", COUNTER);
+    cx.update(|cx| {
+        load_now(&second, Source::Installed, cx);
+        let target = Target {
+            key: "com.example.second",
+            dir: &second,
+        };
+        enable(target, &[], cx);
+    });
     cx.run_until_parked();
     let file: ApprovalFile = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     let ids: Vec<_> = file.enabled.keys().map(String::as_str).collect();
-    assert_eq!(ids, ["com.example.other"], "自分の分だけを書き換える");
+    assert_eq!(ids, ["com.example.other", "com.example.second"]);
     cx.update(|cx| assert!(notices(cx).is_empty()));
 
     // 読めないファイルは上書きせず、保存の失敗を知らせる。
