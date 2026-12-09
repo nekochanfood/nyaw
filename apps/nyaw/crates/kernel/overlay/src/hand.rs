@@ -298,6 +298,8 @@ impl Overlay {
                         && !p.hidden
                         && p.pointer.is_none()
                         && !p.pass_through
+                        // 親の面に重ねた子（配信元のメニューなど）は親の一部なので、親が素通りなら素通りする。
+                        && !p.parent.is_some_and(|q| q.over.is_some() && self.panels[q.panel].pass_through)
                         && !p.parent.is_some_and(|q| q.hud)
                         && !p.nav_bar_of.is_some_and(|o| self.panels[o].hidden)
                         && !self.panels[root(&self.panels, id)]

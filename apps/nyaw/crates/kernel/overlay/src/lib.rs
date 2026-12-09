@@ -127,7 +127,8 @@ pub struct Panel {
     /// ナビゲーションバーを、指していなくても消さずに出しておく（[`Overlay::set_stay_awake`]。案内がバーのボタンを
     /// 説明している間）。
     pub stay_awake: bool,
-    /// レーザーが素通りする（[`Overlay::set_pass_through`]）。ヒット判定をスキップする。
+    /// レーザーが素通りする（[`Overlay::set_pass_through`]）。ヒット判定をスキップする。面に重ねた子（[`Parent::over`]）も
+    /// 素通りする。
     pub pass_through: bool,
     /// イン・アウトを不透明度のみで行う（[`Overlay::set_fade_only`]）。
     pub fade_only: bool,

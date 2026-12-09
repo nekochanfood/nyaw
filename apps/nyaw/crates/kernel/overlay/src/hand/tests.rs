@@ -1,6 +1,36 @@
 use super::*;
 use crate::test_util::*;
 
+/// レーザーを素通りさせたパネルでは、その面に重ねた子（配信元のメニューなど）も素通りする。
+#[test]
+fn a_child_over_a_pass_through_parent_lets_the_laser_through() {
+    let (mut vr, mut ov) = setup();
+    let popup = ov
+        .add_panel(
+            &mut vr.backend,
+            "popup",
+            at(0.0, 0.0, -1.0),
+            Vec2::new(0.5, 0.5),
+            (50, 50),
+        )
+        .unwrap();
+    ov.set_parent(
+        &mut vr.backend,
+        popup,
+        Some(Parent {
+            panel: 0,
+            over: Some([0.25, 0.25, 0.5, 0.5]),
+            ..Default::default()
+        }),
+    );
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    ov.tick(&mut vr);
+    assert!(ov.pointed(popup));
+    ov.set_pass_through(0, true);
+    ov.tick(&mut vr);
+    assert!(!ov.pointed(popup) && !ov.pointed(0));
+}
+
 #[test]
 fn laser_click_on_panel() {
     let (mut vr, mut ov) = setup();

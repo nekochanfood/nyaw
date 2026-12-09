@@ -104,7 +104,7 @@ pub(crate) fn menu_spec(owner: PanelId, dockable: bool) -> PanelSpec {
 /// 「配置…」のメニューの起動仕様。「…」メニュー `menu`（VR 上の大きさ `menu_size`、m）の子のポップオーバーとして、
 /// カードの右に `SM` 空けて並べ、下端をそろえて開く（「…」メニューは帯の左端に開くので、空いているのは右）。
 /// 同じ密度で描く。`dockable` の場合はドック着脱行も表示する（操作可能な場合のみ）。
-/// `opened` には開いたメニューのパネルを入れる。開く前に `opened` を手放していれば（もう要らない）、開いてすぐ閉じる。
+/// `opened` には開いたメニューのパネルを入れる。開く前に `opened` を手放していれば（もう要らない）、開かない。
 pub(crate) fn place_spec(
     owner: PanelId,
     menu: PanelId,
@@ -123,10 +123,9 @@ pub(crate) fn place_spec(
         MENU_WIDTH - 2.0 * components::PANEL_MARGIN + spacing::SM,
         (height - menu_size.y / m) / 2.0,
     );
-    PanelSpec::popover(menu, move |panel, _, cx| {
-        if Rc::strong_count(&opened) == 1 {
-            command(panel, PanelCommand::Close, cx);
-        }
+    // 開く要求（このクロージャ）と `NavMenu` が持つ。`NavMenu` が手放したら要らない。
+    let wanted = Rc::downgrade(&opened);
+    PanelSpec::popover(menu, move |panel, _, _| {
         opened.set(Some(panel));
         PlaceMenu {
             panel: menu,
@@ -141,6 +140,7 @@ pub(crate) fn place_spec(
     )
     .offset(Pose::new((at * m).extend(0.0), Quat::IDENTITY))
     .without_resize()
+    .while_wanted(move || wanted.strong_count() > 1)
 }
 
 /// `rows` 行（最大 [`BAR_POPOVER_MAX_ROWS`]）のメニューのポップオーバーのウィンドウの高さ（px、影の余白込み）。
