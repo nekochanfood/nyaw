@@ -10,8 +10,8 @@ use serde::Deserialize;
 
 use crate::roles::{Role, Roles};
 
-/// ダッシュボードのバーのボタン: 名前と、描かれた範囲の左端からボタンの中心までの距離（px）。
-/// `now-playing` はメディア再生中のみ時計の右に表示され、`launcher` の位置に入る。
+/// ダッシュボードのバーのボタン: 名前と、メディア非表示時に描かれた範囲の左端からボタンの中心までの距離（px）。
+/// `now-playing` はメディア再生中のみ時計の右に表示され、`launcher` 以降のボタンが [`MEDIA_BUTTON_SHIFT`] だけ右へずれる。
 pub const BAR_BUTTONS: [(&str, u32); 5] = [
     ("menu", 56),
     ("clock", 143),
@@ -19,6 +19,22 @@ pub const BAR_BUTTONS: [(&str, u32); 5] = [
     ("launcher", 230),
     ("monitor", 310),
 ];
+/// メディア再生中に `now-playing` ボタンが挿入されたときの、後続ボタンの右方向へのずれ（px）。
+const MEDIA_BUTTON_SHIFT: u32 = 76;
+
+/// バーのボタン `name` の中心位置（左端からの px）を、メディア表示の有無に応じて返す。
+pub fn bar_button_x(name: &str, has_media: bool) -> Option<u32> {
+    if name == "now-playing" && !has_media {
+        return None;
+    }
+    let (_, x) = BAR_BUTTONS.iter().find(|(n, _)| *n == name)?;
+    let shift = if has_media && matches!(name, "launcher" | "monitor") {
+        MEDIA_BUTTON_SHIFT
+    } else {
+        0
+    };
+    Some(x + shift)
+}
 /// コントローラーのボタンの名前（`tap`、`hold`）。
 pub const BUTTONS: [&str; 3] = ["trigger", "grab", "x"];
 /// テーマの名前。
@@ -479,10 +495,16 @@ impl Script {
                     }
                 }
             };
+            if let Some(art) = shot.media.as_ref().and_then(|m| m.art.as_deref())
+                && !self.dir.join(art).is_file()
+            {
+                e(format!("no image for media.art: {art}"));
+            }
+            let has_media = shot.media.is_some();
             let mut recording = false;
             for step in &shot.steps {
                 match step {
-                    Step::Press(name) if !BAR_BUTTONS.iter().any(|(n, _)| n == name) => {
+                    Step::Press(name) if bar_button_x(name, has_media).is_none() => {
                         e(format!("no button {name} on the bar"));
                     }
                     Step::Point(target) | Step::Click(target) => role(target.role(), &mut e),
@@ -1033,6 +1055,35 @@ steps = [{ press = "now-playing" }]
         let defaults = s.shots[1].media.as_ref().unwrap();
         assert!(defaults.playing);
         assert_eq!(defaults.sessions, 1);
+        assert_eq!(bar_button_x("menu", false), Some(56));
+        assert_eq!(bar_button_x("now-playing", false), None);
+        assert_eq!(bar_button_x("now-playing", true), Some(230));
+        assert_eq!(bar_button_x("launcher", false), Some(230));
+        assert_eq!(bar_button_x("launcher", true), Some(306));
+        assert_eq!(bar_button_x("monitor", false), Some(310));
+        assert_eq!(bar_button_x("monitor", true), Some(386));
+        assert_eq!(bar_button_x("unknown", true), None);
+
+        let missing_art = errors(
+            r#"
+[[shot]]
+name = "bad-media"
+media = { app = "Music", title = "Song", art = "missing.webp" }
+steps = []
+
+[[shot]]
+name = "no-media-press"
+steps = [{ press = "now-playing" }]
+"#,
+        );
+        assert!(
+            missing_art.contains("bad-media: no image for media.art: missing.webp"),
+            "{missing_art}"
+        );
+        assert!(
+            missing_art.contains("no-media-press: no button now-playing on the bar"),
+            "{missing_art}"
+        );
     }
 
     /// 実際の台本（apps/web/studio）が読めて、誤りがない。

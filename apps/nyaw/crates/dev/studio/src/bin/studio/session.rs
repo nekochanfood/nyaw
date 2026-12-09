@@ -16,7 +16,7 @@ use serde::de::DeserializeOwned;
 use studio::film::Composer;
 use studio::roles::Roles;
 use studio::script::{
-    BAR_BUTTONS, Look, PanelShot, Picture, SceneShot, Script, Settings, Step, Strip, Target,
+    Look, PanelShot, Picture, SceneShot, Script, Settings, Step, Strip, Target, bar_button_x,
 };
 use studio::{Image, Panel, Panels, media, scene};
 
@@ -110,8 +110,9 @@ impl<'a> Session<'a> {
                 }
             }
             Step::Press(name) => {
-                let (_, from_left) = BAR_BUTTONS.iter().find(|(n, _)| n == name).unwrap();
-                self.press_bar(*from_left);
+                let has_media = self.script.shots[self.shot].media.is_some();
+                let from_left = bar_button_x(name, has_media).unwrap();
+                self.press_bar(from_left);
             }
             Step::Point(target) => {
                 let at = self.locate(target);
