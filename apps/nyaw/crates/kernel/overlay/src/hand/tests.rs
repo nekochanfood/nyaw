@@ -737,6 +737,58 @@ fn a_pass_through_panel_lets_the_laser_reach_what_is_behind() {
     assert!(events.iter().any(|e| e.panel == 0), "{events:?}");
 }
 
+/// 入力を止めたパネルは、レーザーが指すが（ナビゲーションバーが出る）入力は受けず、掴んで動かせる。ロックすれば掴めない。
+#[test]
+fn an_input_blocked_panel_is_pointed_at_and_grabbed_but_takes_no_input() {
+    let (mut vr, mut ov) = setup();
+    ov.set_pointer_smoothing(0.0);
+    ov.set_input_blocked(0, true);
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    let events = ov.tick(&mut vr);
+    assert!(
+        events.iter().all(|e| e.event == PointerEvent::Leave),
+        "{events:?}"
+    );
+    assert!(ov.pointed(0), "the bar still wakes");
+    // 押しても何も届かない。
+    controller(&mut vr, Pose::IDENTITY, &[("trigger/value", 1.0)]);
+    assert!(ov.tick(&mut vr).is_empty());
+    // ロックすると掴めない。外すと掴んで動かせる。
+    ov.set_locked(&mut vr.backend, 0, true);
+    let grab = [("squeeze/value", 1.0)];
+    controller(&mut vr, Pose::IDENTITY, &grab);
+    ov.tick(&mut vr);
+    controller(
+        &mut vr,
+        Pose::new(Vec3::new(1.0, 0.0, 0.0), Quat::IDENTITY),
+        &grab,
+    );
+    settle(&mut vr, &mut ov);
+    assert!(
+        ov.panel(0)
+            .pose
+            .position
+            .abs_diff_eq(Vec3::new(0.0, 0.0, -1.0), 1e-5)
+    );
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    ov.tick(&mut vr);
+    ov.set_locked(&mut vr.backend, 0, false);
+    controller(&mut vr, Pose::IDENTITY, &grab);
+    ov.tick(&mut vr);
+    controller(
+        &mut vr,
+        Pose::new(Vec3::new(1.0, 0.0, 0.0), Quat::IDENTITY),
+        &grab,
+    );
+    settle(&mut vr, &mut ov);
+    assert!(
+        ov.panel(0)
+            .pose
+            .position
+            .abs_diff_eq(Vec3::new(1.0, 0.0, -1.0), 1e-5)
+    );
+}
+
 /// 親の面に吸い付く子は、面の近くで掴むと面に沿って動き、手前へ引くか面の外へ出すと離れる。着脱の通知は出さない。
 #[test]
 fn a_surface_child_sticks_to_its_parent_until_pulled_away() {
@@ -937,4 +989,34 @@ fn menus_are_in_front_of_the_surface_children() {
     let lower_menu = add(&mut vr, &mut ov, menu(lower));
     assert_eq!(hover(&mut vr, &mut ov), Some(lower_menu), "lower menu");
     assert!(ov.panels[lower_menu].surface.sort() > ov.panels[upper].surface.sort());
+}
+
+/// 入力を止める前に押し始めた操作は、離すまで送り続ける。止めてから押したものは受けない。
+#[test]
+fn input_blocked_while_pressed_keeps_the_gesture_until_release() {
+    let (mut vr, mut ov) = setup();
+    ov.set_panel_capture(0, true);
+    let center = Vec2::new(50.0, 50.0);
+    controller(&mut vr, Pose::IDENTITY, &[("trigger/value", 1.0)]);
+    ov.tick(&mut vr);
+    ov.set_input_blocked(0, true);
+    assert_eq!(
+        kinds(&ov.tick(&mut vr)),
+        [PointerEvent::Move { pos: center }],
+        "still pressed"
+    );
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    assert_eq!(
+        kinds(&ov.tick(&mut vr)),
+        [
+            PointerEvent::Move { pos: center },
+            PointerEvent::Up { pos: center }
+        ]
+    );
+    controller(&mut vr, Pose::IDENTITY, &[("trigger/value", 1.0)]);
+    let events = ov.tick(&mut vr);
+    assert!(
+        events.iter().all(|e| e.event == PointerEvent::Leave),
+        "a new press is not taken: {events:?}"
+    );
 }

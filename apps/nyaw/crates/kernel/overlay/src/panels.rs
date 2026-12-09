@@ -55,6 +55,7 @@ impl Overlay {
             dimmed: false,
             stay_awake: false,
             pass_through: false,
+            input_blocked: false,
             fade_only: false,
             capture: false,
             os_cursor: None,
@@ -500,6 +501,11 @@ impl Overlay {
     /// レーザーを透過させる（ポイント不可、背後のパネルをポイント可能）。視界端に出す表示専用 HUD 用。
     pub fn set_pass_through(&mut self, id: PanelId, pass: bool) {
         self.panels[id].pass_through = pass;
+    }
+
+    /// 中身の入力を止める（レーザーは指し、掴む・角で大きさを変える操作はできる。`false` で解除）。
+    pub fn set_input_blocked(&mut self, id: PanelId, blocked: bool) {
+        self.panels[id].input_blocked = blocked;
     }
 
     /// 出入り（開く・クローズ・非表示・再表示）を不透明度のみにする（`false` で解除）。サイズを 75%〜100% に変えず
