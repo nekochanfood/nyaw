@@ -135,6 +135,11 @@ fn rejects_timers_beyond_the_limits() {
         .err()
         .unwrap();
     assert!(err.contains("more than 256 timers"), "{err}");
+    // 止めたタイマーは、ホストに渡す分からも除く（登録と停止を繰り返しても、渡す分は増えない）。
+    let vm =
+        start("for i = 1, 10000 do nyaw.timer.cancel(nyaw.timer.after(1, function() end)) end")
+            .unwrap();
+    assert!(vm.take_started().is_empty());
 }
 
 #[test]

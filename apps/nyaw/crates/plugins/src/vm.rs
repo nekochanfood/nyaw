@@ -202,6 +202,8 @@ impl Vm {
             "cancel",
             lua.create_function(move |_, id: u64| {
                 shared.timers.borrow_mut().remove(&id);
+                // まだホストに渡していなければ、渡す分からも除く（待つタスクを作らない）。
+                shared.started.borrow_mut().retain(|t| t.id != id);
                 Ok(())
             })?,
         )?;

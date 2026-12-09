@@ -411,6 +411,18 @@ pub(crate) fn dir(key: &str, cx: &App) -> Option<PathBuf> {
 /// 動き始めたタイマーを待つ。プラグインを止めたり読み直したりしたら、タスクを捨てて待つのをやめる（[`Plugins::prune`]）。
 fn start_timers(key: &str, timers: Vec<Timer>, cx: &mut App) {
     for timer in timers {
+        // 呼んだ関数がエラーでプラグインを止めていたら、待たない。
+        let running = cx.try_global::<Plugins>().is_some_and(|plugins| {
+            plugins
+                .list
+                .iter()
+                .find(|p| p.key() == key)
+                .and_then(|p| p.vm.as_ref())
+                .is_some_and(|vm| vm.has_timer(timer.id))
+        });
+        if !running {
+            continue;
+        }
         let owner = key.to_string();
         let task = cx.spawn(async move |cx| {
             loop {
@@ -422,16 +434,7 @@ fn start_timers(key: &str, timers: Vec<Timer>, cx: &mut App) {
             }
         });
         cx.update_global::<Plugins, _>(|plugins, _| {
-            // 呼んだ関数がエラーでプラグインを止めていたら、待たない。
-            let running = plugins
-                .list
-                .iter()
-                .find(|p| p.key() == key)
-                .and_then(|p| p.vm.as_ref())
-                .is_some_and(|vm| vm.has_timer(timer.id));
-            if running {
-                plugins.tasks.insert(timer.id, (key.to_string(), task));
-            }
+            plugins.tasks.insert(timer.id, (key.to_string(), task));
         });
     }
 }
