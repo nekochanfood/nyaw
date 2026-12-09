@@ -516,6 +516,15 @@ test("左の目次は、カードの色の面を持つ角丸のパネルにす�
   expect(radii.panel).toBeCloseTo(radii.item + 8, 0);
   await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
   await expect(list).toHaveCSS("background-color", "oklch(0.285 0 0)");
+  // 最後の項目から下端までの余白は、項目から左右の端までと同じにする
+  const inset = await list.evaluate((nav) => {
+    const box = nav.getBoundingClientRect();
+    const items = nav.querySelectorAll("a, button");
+    const first = items[0]!.getBoundingClientRect();
+    const last = items[items.length - 1]!.getBoundingClientRect();
+    return { side: first.left - box.left, bottom: box.bottom - last.bottom };
+  });
+  expect(inset.bottom).toBeCloseTo(inset.side, 0);
   // 列の端から離れ、本文とは線ではなく余白で区切る
   const gap = await page.locator("#docs-sidebar").evaluate((column) => {
     const panel = column.querySelector("nav")!.getBoundingClientRect();
