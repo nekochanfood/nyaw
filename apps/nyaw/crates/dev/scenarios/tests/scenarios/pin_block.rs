@@ -5,7 +5,8 @@
 use gpui::TestAppContext;
 use kernel::PanelCommand;
 use testing::Testing;
-use testkit::{Driver, VrKit};
+use testkit::{Driver, VrKit, on_every_runtime};
+use ui::NavMenu;
 
 /// Spawned Testing panel and its navigation bar.
 const OWNER: usize = 1;
@@ -114,3 +115,19 @@ fn the_placement_menu_opens_on_the_right_while_pointed(cx: &mut TestAppContext) 
     assert!(kit.kernel.panel(place + 1).closed, "left both menus");
     assert!(!kit.kernel.panel(menu).closed, "the menu itself stays");
 }
+
+/// The "…" menu answers the pointer the same way on every runtime: pointing at "Placement…" opens its menu, pointing at
+/// another row closes it, and clicking "Placement…" opens it again. The menu stands as the main panel here.
+fn placement_opens_while_pointed(kit: &mut impl Driver<NavMenu>) {
+    kit.hover("nav-place");
+    assert!(kit.read(NavMenu::placing), "pointing opens it");
+    kit.hover("nav-pin");
+    assert!(!kit.read(NavMenu::placing), "another row closes it");
+    kit.click("nav-place");
+    assert!(kit.read(NavMenu::placing), "clicking opens it");
+}
+on_every_runtime!(
+    placement_opens_while_pointed,
+    |_, cx| NavMenu::new(0, 0, false, cx),
+    ui::install
+);

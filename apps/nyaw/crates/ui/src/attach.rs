@@ -97,15 +97,7 @@ fn dock_state(owner: PanelId, cx: &App) -> Option<bool> {
 /// やや手前に浮かせて表示する（[`bar_popover`]）。`dockable` は「配置…」で開くメニューに渡す。
 pub(crate) fn menu_spec(owner: PanelId, dockable: bool) -> PanelSpec {
     bar_popover(owner, BarSide::Left, 3, move |panel, _, cx| {
-        // 指している所はフレームループが状態に書き込む（変わると通知される）。
-        cx.observe_global::<PanelControl>(NavMenu::follow_pointer)
-            .detach();
-        NavMenu {
-            panel,
-            owner,
-            dockable,
-            place: None,
-        }
+        NavMenu::new(panel, owner, dockable, cx)
     })
 }
 
@@ -202,7 +194,7 @@ pub fn bar_popover<V: Render>(
 
 /// 「…」ポップオーバー。ピン留めと入力のブロックを切り替え（有効なら右にチェック）、閉じる。「配置…」は指すか押すと
 /// 横に [`PlaceMenu`] を開き、ほかの行を指すか、どちらのメニューも指さなくなると閉じる（[`NavMenu::follow_pointer`]）。
-struct NavMenu {
+pub struct NavMenu {
     panel: PanelId,
     owner: PanelId,
     dockable: bool,
@@ -211,15 +203,34 @@ struct NavMenu {
 }
 
 impl NavMenu {
-    /// 配置のメニューを開く。開いていれば何もしない（外を押して閉じていれば開き直す）。開いたか返す。
+    /// パネル `panel` に置く、持ち主 `owner` の「…」メニュー。`dockable` は配置のメニューに渡す。
+    /// ふだんは [`menu_spec`] がバーの上に開く。主パネルに置けば、どのランタイムでも同じ操作を確かめられる（シナリオ）。
+    pub fn new(panel: PanelId, owner: PanelId, dockable: bool, cx: &mut Context<Self>) -> Self {
+        // 指している所はフレームループが状態に書き込む（変わると通知される）。
+        cx.observe_global::<PanelControl>(Self::follow_pointer)
+            .detach();
+        Self {
+            panel,
+            owner,
+            dockable,
+            place: None,
+        }
+    }
+
+    /// 配置のメニューを開いている（開こうとしている）か。
+    pub fn placing(&self) -> bool {
+        self.place.is_some()
+    }
+
+    /// 配置のメニューを開く。開いているか開こうとしていれば何もしない。外を押して閉じていれば、また、開く要求が
+    /// 捨てられていれば（開けるパネルの数の上限。要求ごと `opened` が手放される）開き直す。開いたか返す。
     fn open_place(&mut self, cx: &mut App) -> bool {
         let ctl = cx.default_global::<PanelControl>();
         let closed = |id: PanelId| ctl.panels.get(&id).is_some_and(|p| p.status.closed);
-        if self
-            .place
-            .as_ref()
-            .is_some_and(|p| p.get().is_none_or(|id| !closed(id)))
-        {
+        if self.place.as_ref().is_some_and(|p| match p.get() {
+            Some(id) => !closed(id),
+            None => Rc::strong_count(p) > 1,
+        }) {
             return false;
         }
         // 大きさはフレームループが書き込む。まだ無ければ、開いたときの大きさ（バーの 1m 先での密度）。
