@@ -198,10 +198,14 @@ fn scanning_reads_only_changed_folders() {
         let inner = root.join("inner");
         fs::create_dir_all(&inner).unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o300)).unwrap();
+        // root で動かすと権限を無視して一覧を読めるので、その環境ではこの確認を省く。
+        let listable = fs::read_dir(&root).is_ok();
         let nested = vec![(inner.join("gone"), 1)];
         let changes = scan(&[root.clone(), inner.clone()], nested, &mut watch);
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(matches!(&changes[..], [Change::Removed(d)] if d.ends_with("gone")));
+        if !listable {
+            assert!(matches!(&changes[..], [Change::Removed(d)] if d.ends_with("gone")));
+        }
         fs::remove_dir_all(&root).unwrap();
     }
 }
