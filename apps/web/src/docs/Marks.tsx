@@ -117,7 +117,18 @@ function MarkRing({ ring: [cx, cy, r] }: { ring: Ring }) {
 
 /** SVG の角丸四角: 絵の 1 か所を囲んで強調する */
 function MarkRect({ rect: [x, y, w, h, rx = 0] }: { rect: Rect }) {
-  return <rect x={x} y={y} width={w} height={h} rx={rx} fill="none" stroke={MARK_FILL} strokeWidth={Math.min(w, h) * 0.06} />;
+  return (
+    <rect
+      x={x}
+      y={y}
+      width={w}
+      height={h}
+      rx={rx}
+      fill="none"
+      stroke={MARK_FILL}
+      strokeWidth={Math.min(w, h) * 0.06}
+    />
+  );
 }
 
 /** 辺の外側のバッジの中心。バッジの内側の端が、パネルの縁から MARK_GAP だけ離れる */

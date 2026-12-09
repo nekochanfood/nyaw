@@ -61,24 +61,32 @@ steps = [
   ], background = { dark = "#000000", light = "#f0f0f0" } } },
 ]
 
-# 画面とウィンドウの配信: モニターのボタンでデスクトップを映す。映した画面には KDE Plasma のスクリーンショットを映す
-# （この PC のデスクトップは書き出さない）
+# 画面とウィンドウの配信: モニターのボタンでデスクトップを映し、画面を指してナビゲーションバーも表示する。
+# 映した画面には KDE Plasma のスクリーンショットを映す（この PC のデスクトップは書き出さない）
 [[shot]]
 name = "mirroring"
 config = { setup = { done = true } }
 steps = [
-  { wait = 3000 },
-  "dashboard",
-  { press = "monitor" },
-  { until = "screen" },
-  { wait = 1500 },
+  { run = "open_mirror" },
   { still = { out = "features/mirroring-{theme}.webp", size = [
     1280,
     920,
   ], view = "front", panels = [
     "dashboard",
+    "nav-bar",
     "screen",
   ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#000000", light = "#f0f0f0" } } },
+]
+
+# 画面とウィンドウの配信: ダッシュボードのバーだけ（ランチャーボタンとモニターボタンを示す）
+[[shot]]
+name = "mirroring-bar"
+config = { setup = { done = true } }
+steps = [
+  { wait = 3000 },
+  "dashboard",
+  { wait = 1500 },
+  { panel = { role = "dashboard", out = "features/mirroring-bar-{theme}.webp" } },
 ]
 
 # パネルの操作: 設定の画面にナビゲーションバーが付いた姿（ミラーリングのページの絵と重ならないよう、映した画面は使わない）
