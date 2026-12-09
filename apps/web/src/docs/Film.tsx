@@ -2,6 +2,7 @@ import { Pause } from "@phosphor-icons/react/dist/csr/Pause";
 import { Play } from "@phosphor-icons/react/dist/csr/Play";
 import { useEffect, useRef, useState } from "react";
 
+import { useT } from "@/i18n/index";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { useTheme } from "@/theme";
 
@@ -21,6 +22,7 @@ export function Film({
   width: number;
   height: number;
 }) {
+  const t = useT("docs");
   const theme = useTheme();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [pausedByUser, setPausedByUser] = useState<boolean | null>(null);
@@ -115,7 +117,7 @@ export function Film({
             <button
               type="button"
               onClick={toggle}
-              aria-label={playing ? "Pause" : "Play"}
+              aria-label={playing ? t("film_pause") : t("film_play")}
               className="absolute right-3 bottom-3 grid size-9 cursor-pointer place-items-center rounded-full border border-neutral-border-subtle bg-card text-neutral-text shadow-sm transition-colors hover:bg-control-on-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               {playing ? (

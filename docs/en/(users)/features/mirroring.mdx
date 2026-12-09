@@ -175,7 +175,9 @@ To start forwarding, point the laser at selected text, a link, a file, or an ima
 
 While holding the trigger, move the laser past the edge of the panel and release:
 
-- **Release in empty space (forward to a running game)**: When a VR game is running, **Release to send** appears with the carried content. For text and links, nyaw cancels the drag on the source window, brings the game window to the front, and pastes the text using `Ctrl+V` by temporarily borrowing the clipboard (the original clipboard contents are restored afterwards and excluded from history and cloud sync; control characters become spaces, up to 1,000 characters). For files and images, nyaw drops them onto the game window as a file drop.
+- **Release in empty space (forward to a running game)**: When a VR game is running, **Release to send** appears with the carried content. For text and links, nyaw cancels the drag on the source window, brings the game window to the front, and pastes the text using `Ctrl+V` by temporarily borrowing the clipboard (the temporary text is excluded from history and cloud sync; control characters become spaces, up to 1,000 characters). For files and images, nyaw drops them onto the game window as a file drop.
+
+  On X11, clipboard restoration is limited to plain text or a PNG image. If the original clipboard contained both text and HTML, only the plain text is restored. If it contained neither text nor a PNG image, the clipboard is cleared.
 - **Release over another mirrored panel**: Drops the content directly onto that mirrored window (on Linux, dropping from a host monitor stream into a window running in the built-in compositor is not supported).
 
 ### Return inside the panel to cancel
