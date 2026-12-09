@@ -4,7 +4,7 @@
 
 OS、VR ランタイム、コントローラ入力機器、および描画環境の差異を吸収するサブシステム群の入口となるクレート。配下のサブシステムを再エクスポートし、VR ランタイムの生入力を機種別に変換して入力履歴を保持し、上位層に対して生入力を含まない正規化された共通フレーム（`Frame`）を供給する。
 
-本クレートの `Subsystems` 構造体が所有するのは VR ランタイムと入力の状態だけである。音声（`audio::Engine`）、再生中のメディア（`media::Media`）、OS の通知（`notifications::Notifications`）、OS キーボード（`os::keyboard::Watcher`）、デスクトップ配信（`desktop::Stream`）のワーカーは、カーネルが起動して保持する（`Kernel::boot` など）。
+本クレートの `Subsystems` 構造体が所有するのは VR ランタイムと入力の状態に加え、音声（`audio::Engine`）、再生中のメディア（`media::Media`）、OS の通知（`notifications::Notifications`）である。これらのワーカーは `Subsystems::start_workers` が起動し、カーネルは起動時にそれを呼び、操作はフィールドへの委譲で行う（テスト用のカーネルは起動しない）。OS キーボード（`os::keyboard::Watcher`）とデスクトップ配信（`desktop::Stream`）は、使用開始時にカーネルが起動して保持する。
 
 上位の設定管理、パネル管理、UI ロジックには一切依存しない。
 
@@ -18,6 +18,7 @@ OS やハードウェアの差異を本クレートおよび配下のサブシ�
 ├ オーバーレイ（3次元空間パネル管理・姿勢計算）
 └ カーネル（設定・フレーム進行・全体統括）
     └ Subsystems（crates/subsystems）
+        ├ apps/          アプリの解決（名前・実行ファイル名・アイコン。Windows では起動も）
         ├ os/            OS 差異（パス、高精度タイマー、OS 入力）
         ├ vr/            VR ランタイム（OpenVR / OpenXR / novr）
         ├ input/         コントローラ機種プロファイルと共通アクション変換
@@ -25,6 +26,7 @@ OS やハードウェアの差異を本クレートおよび配下のサブシ�
         ├ audio/         音声出力・空間音響処理
         ├ desktop/       画面・ウィンドウキャプチャと OS 入力注入
         │  └ compositor/ desktop の内部部品（Linux の nyaw の中の Wayland コンポジタ。desktop だけが依存する）
+        ├ wm/            Linux のコンポジタごとの差（ウィンドウの一覧・前面化・キーとポインタ。GNOME と KDE には注入する）
         ├ media/         再生中メディアの取得・制御
         ├ notifications/ OS 通知の監視と起動連携
         ├ update/        リリースの取得・インストーラーの検証と起動

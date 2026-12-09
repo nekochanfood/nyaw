@@ -16,10 +16,11 @@ use x11rb::{
     protocol::{
         Event,
         xproto::{
-            ChangeWindowAttributesAux, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask,
-            InputFocus, Rectangle, WindowClass,
+            AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, CreateGCAux, CreateWindowAux,
+            EventMask, InputFocus, PropMode, Rectangle, WindowClass,
         },
     },
+    wrapper::ConnectionExt as _,
 };
 
 fn until<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) -> T {
@@ -434,6 +435,125 @@ fn x11_types_keys_and_text_into_the_focused_window() {
     let got = events(8);
     assert_eq!(typed(&conn, &got), [u32::from(b'H'), 0xe9, 0x0100_8a9e]);
     assert!(keyboard.settings().error.is_none());
+}
+
+/// X11: ゲームへの入力は、指定したプロセスのウィンドウにフォーカスして、クリップボードを借りて貼り付ける。改行は空白にする。
+#[test]
+#[ignore = "starts a rootful Xwayland on the desktop"]
+fn x11_types_into_the_window_of_a_process() {
+    let display = ":59";
+    let _server = Server::start(display);
+    let (conn, screen) = until("the X server", Duration::from_secs(10), || {
+        x11rb::connect(Some(display)).ok()
+    });
+    // SAFETY: このテストは単独で実行する（--test-threads=1）。
+    unsafe {
+        std::env::set_var("DISPLAY", display);
+        std::env::set_var("NYAW_CAPTURE", "x11");
+    }
+    let root = conn.setup().roots[screen].root;
+    let window = conn.generate_id().unwrap();
+    conn.create_window(
+        x11rb::COPY_DEPTH_FROM_PARENT,
+        window,
+        root,
+        0,
+        0,
+        100,
+        80,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        x11rb::COPY_FROM_PARENT,
+        &CreateWindowAux::new()
+            .event_mask(EventMask::KEY_PRESS | EventMask::KEY_RELEASE | EventMask::BUTTON_RELEASE),
+    )
+    .unwrap();
+    let pid = conn
+        .intern_atom(false, b"_NET_WM_PID")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    conn.change_property32(
+        PropMode::REPLACE,
+        window,
+        pid,
+        AtomEnum::CARDINAL,
+        &[std::process::id()],
+    )
+    .unwrap();
+    conn.map_window(window).unwrap();
+    conn.get_input_focus().unwrap().reply().unwrap();
+
+    let stream = Stream::start(sources().remove(0)).unwrap();
+    stream.type_into(std::process::id(), "ab\n語");
+    // 貼り付けで届く: クリップボードを借りて Ctrl+V が送られるので、受け手のアプリのように選択を取りに行く。
+    let clipboard = conn
+        .intern_atom(false, b"CLIPBOARD")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let utf8 = conn
+        .intern_atom(false, b"UTF8_STRING")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let property = conn
+        .intern_atom(false, b"NYAW_PASTE")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let mut got = Vec::new();
+    let mut pasted: Option<String> = None;
+    let mut asked = false;
+    until("the pasted text", Duration::from_secs(10), || {
+        while let Some(e) = conn.poll_for_event().unwrap() {
+            match e {
+                Event::KeyPress(_) | Event::KeyRelease(_) => got.push(e),
+                Event::SelectionNotify(n) if n.property != x11rb::NONE && pasted.is_none() => {
+                    let reply = conn
+                        .get_property(false, window, property, AtomEnum::ANY, 0, 4096)
+                        .unwrap()
+                        .reply()
+                        .unwrap();
+                    pasted = Some(String::from_utf8_lossy(&reply.value).into_owned());
+                }
+                _ => {}
+            }
+        }
+        // Ctrl+V の v が来たら、借りている間（元へ戻すまで）に選択を要求する。
+        if !asked && typed(&conn, &got).contains(&u32::from(b'v')) {
+            conn.convert_selection(window, clipboard, utf8, property, x11rb::CURRENT_TIME)
+                .unwrap();
+            conn.flush().unwrap();
+            asked = true;
+        }
+        pasted.clone()
+    });
+    assert_eq!(pasted.as_deref(), Some("ab 語"));
+    assert_eq!(typed(&conn, &got), [0xffe3, u32::from(b'v')]);
+
+    // ファイルなどのドロップは、ポインタをウィンドウの中央へ運んで離す。
+    let touch = |phase| Touch {
+        id: 0,
+        phase,
+        x: 0.9,
+        y: 0.9,
+    };
+    stream.touch(touch(TouchPhase::Down)).unwrap();
+    stream
+        .drop_into(touch(TouchPhase::Up), std::process::id())
+        .unwrap();
+    let released = until("the release", Duration::from_secs(5), || {
+        match conn.poll_for_event().unwrap() {
+            Some(Event::ButtonRelease(e)) => Some((e.event_x, e.event_y)),
+            _ => None,
+        }
+    });
+    assert_eq!(released, (50, 40));
 }
 
 /// portal（KDE など）の一連の流れ: 保存した選択を消して確認画面を出させ、許可待ちが報告されることと、許可したら

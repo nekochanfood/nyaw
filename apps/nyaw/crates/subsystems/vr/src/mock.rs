@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use crate::{
-    ChromaKey, DeviceInfo, ExternalImage, Frame, ImportFormats, OverlayId, Pose, ReferenceSpace,
-    Runtime, TrackingOrigin, VrBackend, VrError,
+    ChromaKey, DeviceInfo, DeviceNames, ExternalImage, Frame, Hand, ImportFormats, MonadoControl,
+    OverlayId, Pose, ReferenceSpace, Runtime, TrackingOrigin, VrBackend, VrError,
 };
 
 /// モックが記録するオーバーレイ1枚分の状態。
@@ -59,6 +59,8 @@ pub struct MockBackend {
     pub app_input_blocked: bool,
     /// 自動起動（[`VrBackend::auto_launch`]）。`None` は切り替え不可のランタイム。
     pub auto_launch: Option<bool>,
+    /// 実行中のゲームのプロセス ID（[`VrBackend::scene_app`]）。
+    pub scene_app: Option<u32>,
     /// 両目に映る範囲（[`VrBackend::fov`]）。
     pub fov: Option<crate::Fov>,
     /// 取り込める外部の画像（[`VrBackend::import_formats`]）。`None` なら RGBA だけを受け付ける。
@@ -71,6 +73,10 @@ pub struct MockBackend {
     pub display_interval: Option<std::time::Duration>,
     /// `devices` が返すデバイスの一覧。
     pub devices: Vec<DeviceInfo>,
+    /// `device_names` が返す HMD の名前。
+    pub hmd_name: Option<String>,
+    /// `device_names` が返すコントローラの名前（手と名前の組）。
+    pub controller_names: Vec<(Hand, String)>,
     /// `recenter` を呼ばれた回数。
     pub recenter_calls: usize,
     /// 最後に設定された位置の基準の補正（基準, 補正）。
@@ -96,8 +102,19 @@ impl VrBackend for MockBackend {
         Runtime::OpenXr
     }
 
+    fn scene_app(&mut self) -> Option<u32> {
+        self.scene_app
+    }
+
     fn poll(&mut self) -> Frame {
         self.frame.clone()
+    }
+
+    fn device_names(&mut self) -> DeviceNames {
+        DeviceNames {
+            hmd: self.hmd_name.clone(),
+            controllers: self.controller_names.clone(),
+        }
     }
 
     fn auto_launch(&self) -> Option<bool> {
@@ -122,46 +139,8 @@ impl VrBackend for MockBackend {
         self.app_input_blocked = block;
     }
 
-    fn devices(&mut self) -> Vec<DeviceInfo> {
-        self.devices.clone()
-    }
-
-    fn recenter(&mut self) -> bool {
-        self.recenter_calls += 1;
-        true
-    }
-
-    fn reference_space_offset(&mut self, _space: ReferenceSpace) -> Option<Pose> {
-        self.reference_offset.map(|(_, offset)| offset)
-    }
-
-    fn set_reference_space_offset(&mut self, space: ReferenceSpace, offset: Pose) -> bool {
-        self.reference_offset = Some((space, offset));
-        true
-    }
-
-    fn tracking_origins(&mut self) -> Vec<TrackingOrigin> {
-        self.tracking_origins.clone()
-    }
-
-    fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool {
-        self.tracking_offset = Some((index, offset));
-        true
-    }
-
-    fn set_primary_app(&mut self, pid: u32) -> bool {
-        self.primary_app = Some(pid);
-        true
-    }
-
-    fn set_focused_app(&mut self, pid: u32) -> bool {
-        self.focused_app = Some(pid);
-        true
-    }
-
-    fn set_chroma_key(&mut self, key: ChromaKey) -> bool {
-        self.chroma_key = Some(key);
-        true
+    fn monado(&mut self) -> Option<&mut dyn MonadoControl> {
+        Some(self)
     }
 
     fn create_overlay(&mut self, key: &str, width_m: f32) -> Result<OverlayId, VrError> {
@@ -282,5 +261,49 @@ impl VrBackend for MockBackend {
         });
         self.held = Some(image.clone());
         Ok(())
+    }
+}
+
+impl MonadoControl for MockBackend {
+    fn devices(&mut self) -> Vec<DeviceInfo> {
+        self.devices.clone()
+    }
+
+    fn recenter(&mut self) -> bool {
+        self.recenter_calls += 1;
+        true
+    }
+
+    fn reference_space_offset(&mut self, _space: ReferenceSpace) -> Option<Pose> {
+        self.reference_offset.map(|(_, offset)| offset)
+    }
+
+    fn set_reference_space_offset(&mut self, space: ReferenceSpace, offset: Pose) -> bool {
+        self.reference_offset = Some((space, offset));
+        true
+    }
+
+    fn tracking_origins(&mut self) -> Vec<TrackingOrigin> {
+        self.tracking_origins.clone()
+    }
+
+    fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool {
+        self.tracking_offset = Some((index, offset));
+        true
+    }
+
+    fn set_primary_app(&mut self, pid: u32) -> bool {
+        self.primary_app = Some(pid);
+        true
+    }
+
+    fn set_focused_app(&mut self, pid: u32) -> bool {
+        self.focused_app = Some(pid);
+        true
+    }
+
+    fn set_chroma_key(&mut self, key: ChromaKey) -> bool {
+        self.chroma_key = Some(key);
+        true
     }
 }

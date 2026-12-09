@@ -39,6 +39,12 @@ impl Dashboard {
                 this.center_waiting = false;
                 this.dock_center(cx);
             }
+            if this.stream_waiting.is_some()
+                && !this.hidden(cx)
+                && let Some(key) = this.stream_waiting.take()
+            {
+                this.switch_to(&key, cx);
+            }
         })
         .detach();
         // 新規リリースの有無は起動時と、常駐して開いたままでも検知できるよう定期的に確認する（あればバーにボタンを表示。
@@ -123,6 +129,7 @@ impl Dashboard {
                 .try_global::<ui::notification::Center>()
                 .map_or(0, |c| c.asked),
             center_waiting: false,
+            stream_waiting: None,
             tutorial: None,
             tour_asked: cx.try_global::<ui::tour::Tour>().map_or(0, |t| t.asked),
             tour_waiting: false,
@@ -191,6 +198,7 @@ impl Dashboard {
                     panel: id,
                     dashboard,
                     streams,
+                    current: None,
                 }
             })
             .sized(size, res)
@@ -199,6 +207,35 @@ impl Dashboard {
             cx.default_global::<PanelControl>().spawns.push(spec);
         }
         ui::notify(self.panel, cx);
+    }
+
+    /// 配信パネル `owner` のナビゲーションバーのタイトルから、同じ種類（`kind`。ディスプレイかアプリ）の配信の一覧を開く。
+    /// 選ぶとその配信に切り替わる（[`Self::activate`]）。
+    pub(crate) fn open_stream_menu(
+        &mut self,
+        owner: PanelId,
+        kind: SourceKind,
+        cx: &mut Context<Self>,
+    ) {
+        let streams: Vec<_> = self
+            .streams
+            .iter()
+            .filter(|s| s.kind == kind)
+            .cloned()
+            .collect();
+        let dashboard = cx.weak_entity();
+        let spec = ui::bar_popover(
+            owner,
+            ui::BarSide::Left,
+            streams.len(),
+            move |id, _, _: &mut Context<StreamMenu>| StreamMenu {
+                panel: id,
+                dashboard,
+                streams,
+                current: Some(owner),
+            },
+        );
+        cx.default_global::<PanelControl>().spawns.push(spec);
     }
 
     /// メニューを開閉する。表示中にボタンを押下すると外側押下として扱われ、オーバーレイがクローズする。
@@ -301,6 +338,32 @@ impl Dashboard {
                 let spec = mirror_spec(source, None, dashboard, self.panel, true, true);
                 cx.default_global::<PanelControl>().spawns.push(spec);
             }
+        }
+    }
+
+    /// 配信のボタン `key` の配信を表示する（ナビゲーションバーのタイトルの一覧から選んだとき）。バーのボタンと違い、
+    /// ドッキング中の配信を押しても格納しない。ダッシュボードが隠れていれば出し、そのあとでドッキングする。
+    pub(crate) fn switch_to(&mut self, key: &str, cx: &mut Context<Self>) {
+        // ロックダウン中は、隠れたダッシュボードを出さない（出るのを待っていた切り替えも取りやめる）。
+        if cx.global::<PanelControl>().settings.lockdown {
+            self.stream_waiting = None;
+            return;
+        }
+        let Some(stream) = self.streams.iter().find(|s| s.key.as_ref() == key) else {
+            return;
+        };
+        let docked = stream
+            .panel()
+            .is_some_and(|id| ui::docked_panel(cx) == Some(id));
+        if self.hidden(cx) {
+            // ドッキング中の配信は、ダッシュボードと一緒に出る。
+            if !docked {
+                self.stream_waiting = Some(stream.key.clone());
+            }
+            show(self.panel, cx);
+            ui::notify(self.panel, cx);
+        } else if !docked {
+            self.activate(key, cx);
         }
     }
 
@@ -407,9 +470,9 @@ impl Dashboard {
         });
     }
 
-    /// 現在ドッキング中の画面。
+    /// 現在ドッキング中の画面（表示用。隠している間も選択中として扱う）。
     pub fn current(&self, cx: &App) -> Option<Page> {
-        let docked = ui::docked(cx)?;
+        let docked = ui::docked_panel(cx)?;
         self.pages
             .iter()
             .find(|&&(_, id)| id == docked)
@@ -833,7 +896,8 @@ impl Render for Dashboard {
         let stream_slot = 3 + media + update;
         let theme = Theme::current(cx);
         let current = self.current(cx);
-        let docked = ui::docked(cx);
+        // 選択中の表示は隠している間も変えない（[`ui::docked_panel`]）。
+        let docked = ui::docked_panel(cx);
         // 並べきれない配信は末尾のボタンの一覧ポップオーバーにまとめる（消えていく最中のものは、滑り出るため並べたままにする）。
         let (mut live, shown) = (0, shown_streams(self.streams.len()));
         let (visible, _): (Vec<_>, Vec<_>) = streams_now.iter().partition(|(_, leaving)| {

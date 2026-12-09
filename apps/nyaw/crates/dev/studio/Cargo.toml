@@ -15,6 +15,7 @@ publish = false
 [features]
 default = ["app"]
 app = [
+    "dep:app_shell",
     "dep:beam",
     "dep:dashboard",
     "dep:design",
@@ -29,7 +30,6 @@ app = [
     "dep:setup",
     "dep:testing",
     "dep:ui",
-    "dep:wrist",
 ]
 
 [dependencies]
@@ -38,6 +38,7 @@ png = "0.18"
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 
+app_shell = { workspace = true, optional = true }
 beam = { workspace = true, optional = true }
 dashboard = { workspace = true, optional = true }
 design = { workspace = true, optional = true }
@@ -53,7 +54,6 @@ settings = { workspace = true, optional = true }
 setup = { workspace = true, optional = true }
 testing = { workspace = true, optional = true }
 ui = { workspace = true, optional = true }
-wrist = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # パネルを高い密度で描画する（描画の倍率を変えられるのは Windows の GPUI だけ）

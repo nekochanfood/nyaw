@@ -93,6 +93,21 @@ fn os_cursor_replaces_the_cursor_at_its_hotspot() {
     let at = |x: usize, y: usize| &t.rgba[(y * 512 + x) * 4..][..4];
     assert_eq!((at(256, 256), at(383, 383)), (&red[..], &red[..]));
     assert_eq!((at(255, 256), at(384, 256)), (&[0; 4][..], &[0; 4][..]));
+    ov.set_carry(
+        Hand::Right,
+        Some(Carry {
+            width: 0.25,
+            distance: 0.9,
+            relative: true,
+            over: None,
+        }),
+    );
+    ov.tick(&mut vr);
+    assert!(!vr.backend.overlays.last().unwrap().visible);
+    ov.set_carry(Hand::Right, None);
+    ov.tick(&mut vr);
+    assert!(vr.backend.overlays.last().unwrap().visible);
+    let os = vr.backend.overlays.last().unwrap();
     // 形状が変わっても（ホットスポット位置が異なっても）位置とサイズは不変。
     let before = (os.pose, os.width_m);
     let image = subsystems::desktop::Icon {
@@ -224,6 +239,197 @@ fn drag_visual_shows_only_while_dragging_at_given_width() {
     ov.set_drag(Hand::Right, None);
     ov.tick(&mut vr);
     assert!(!vr.backend.overlays[drag].visible);
+}
+
+#[test]
+fn carry_visual_follows_the_controller_and_hides_the_cursor() {
+    let (mut vr, mut ov, _, cursor) = with_pointers();
+    let carry = ov
+        .add_panel(
+            &mut vr.backend,
+            "c",
+            Pose::IDENTITY,
+            Vec2::splat(0.4),
+            (400, 400),
+        )
+        .unwrap();
+    ov.set_pointer(&mut vr.backend, carry, Hand::Right, Pointer::Drag);
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    ov.tick(&mut vr);
+    assert!(vr.backend.overlays[cursor].visible);
+    ov.set_carry(
+        Hand::Right,
+        Some(Carry {
+            width: 0.25,
+            distance: 0.9,
+            relative: true,
+            over: None,
+        }),
+    );
+    ov.tick(&mut vr);
+    let c = &vr.backend.overlays[carry];
+    // 頭からの距離に比例する。
+    let far = c.pose.position.distance(ov.hmd().position);
+    assert!(c.visible && (c.width_m - 0.25 * far).abs() < 1e-5);
+    // パネルの面ではなく、コントローラの前（指定の距離）にある。
+    assert!(c.pose.position.abs_diff_eq(Vec3::new(0.0, 0.0, -0.9), 1e-5));
+    assert!(!vr.backend.overlays[cursor].visible);
+    ov.set_carry(Hand::Right, None);
+    ov.tick(&mut vr);
+    assert!(!vr.backend.overlays[carry].visible && vr.backend.overlays[cursor].visible);
+}
+
+/// 別の配信パネルの上では転送表示はその面に張り付き、行き先が無ければ（ゲームへ送るとき）指先に浮く。
+#[test]
+fn carry_sticks_to_the_destination_panel_and_floats_elsewhere() {
+    let (mut vr, mut ov, _, _) = with_pointers();
+    let dest = ov
+        .add_panel(
+            &mut vr.backend,
+            "dest",
+            Pose::new(Vec3::new(1.5, 0.0, -2.0), Quat::IDENTITY),
+            Vec2::new(1.0, 0.5),
+            (100, 50),
+        )
+        .unwrap();
+    let drag = ov
+        .add_panel(
+            &mut vr.backend,
+            "d",
+            Pose::IDENTITY,
+            Vec2::splat(0.4),
+            (400, 400),
+        )
+        .unwrap();
+    ov.set_pointer(&mut vr.backend, drag, Hand::Right, Pointer::Drag);
+    // 手は行き先の正面 (x=1.5) から -Z を指す。頭からの距離は行き先面まで 2m。
+    controller(
+        &mut vr,
+        Pose::new(Vec3::new(1.5, 0.0, 0.0), Quat::IDENTITY),
+        &[],
+    );
+    ov.set_carry(
+        Hand::Right,
+        Some(Carry {
+            width: 0.25,
+            distance: 1.0,
+            relative: true,
+            over: Some(dest),
+        }),
+    );
+    ov.tick(&mut vr);
+    let d = &vr.backend.overlays[drag];
+    assert!(d.visible);
+    assert!(
+        d.pose
+            .position
+            .abs_diff_eq(Vec3::new(1.5, 0.0, -2.0 + DRAG_LIFT), 1e-5),
+        "行き先の面に張り付く: {}",
+        d.pose.position
+    );
+    assert_eq!(d.pose.orientation, Quat::IDENTITY, "行き先と同じ向き");
+    assert!(
+        (d.width_m - 0.25 * (1.5f32.powi(2) + 2.0f32.powi(2)).sqrt()).abs() < 1e-5,
+        "見かけの大きさは頭からの距離で保つ: {}",
+        d.width_m
+    );
+    // 行き先が無ければ、コントローラの 1m 前に浮く。
+    ov.set_carry(
+        Hand::Right,
+        Some(Carry {
+            width: 0.25,
+            distance: 1.0,
+            relative: true,
+            over: None,
+        }),
+    );
+    settle(&mut vr, &mut ov);
+    let d = &vr.backend.overlays[drag];
+    assert!(
+        d.pose.position.abs_diff_eq(Vec3::new(1.5, 0.0, -1.0), 1e-4),
+        "指先に浮く: {}",
+        d.pose.position
+    );
+}
+
+/// 行き先の面に張り付いている間はカーソル（OS カーソルを含む）を出し、浮いている間は隠す。
+#[test]
+fn the_cursor_stays_visible_while_the_carry_sticks_to_a_panel() {
+    let (mut vr, mut ov, _, cursor) = with_pointers();
+    let dest = ov
+        .add_panel(
+            &mut vr.backend,
+            "dest",
+            Pose::new(Vec3::new(1.5, 0.0, -2.0), Quat::IDENTITY),
+            Vec2::new(1.0, 0.5),
+            (100, 50),
+        )
+        .unwrap();
+    let drag = ov
+        .add_panel(
+            &mut vr.backend,
+            "d",
+            Pose::IDENTITY,
+            Vec2::splat(0.4),
+            (400, 400),
+        )
+        .unwrap();
+    ov.set_pointer(&mut vr.backend, drag, Hand::Right, Pointer::Drag);
+    controller(
+        &mut vr,
+        Pose::new(Vec3::new(1.5, 0.0, 0.0), Quat::IDENTITY),
+        &[],
+    );
+    let carry = |over| {
+        Some(Carry {
+            width: 0.25,
+            distance: 1.0,
+            relative: true,
+            over,
+        })
+    };
+    ov.set_carry(Hand::Right, carry(Some(dest)));
+    ov.tick(&mut vr);
+    assert!(vr.backend.overlays[drag].visible, "張り付く");
+    assert!(
+        vr.backend.overlays[cursor].visible,
+        "張り付き中はカーソルを出す"
+    );
+    ov.set_carry(Hand::Right, carry(None));
+    settle(&mut vr, &mut ov);
+    assert!(vr.backend.overlays[drag].visible, "指先に浮く");
+    assert!(
+        !vr.backend.overlays[cursor].visible,
+        "浮いている間はカーソルを隠す"
+    );
+    // OS カーソルを持つ行き先でも、張り付き中は OS カーソルを出す。
+    let image = subsystems::desktop::Icon {
+        width: 2,
+        height: 2,
+        rgba: vec![255; 16].into(),
+    };
+    ov.set_os_cursor(
+        dest,
+        Some((
+            Hand::Right,
+            Arc::new(Cursor {
+                image,
+                hotspot: (0, 0),
+            }),
+        )),
+    );
+    ov.set_carry(Hand::Right, carry(Some(dest)));
+    ov.tick(&mut vr);
+    assert!(
+        vr.backend.overlays.last().unwrap().visible,
+        "張り付き中は OS カーソルを出す"
+    );
+    ov.set_carry(Hand::Right, carry(None));
+    settle(&mut vr, &mut ov);
+    assert!(
+        !vr.backend.overlays.last().unwrap().visible,
+        "浮いている間は OS カーソルを隠す"
+    );
 }
 
 #[test]

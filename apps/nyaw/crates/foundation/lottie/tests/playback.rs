@@ -28,3 +28,59 @@ fn rejects_unsupported_features() {
         Err(lottie::Error::Unsupported(_))
     ));
 }
+
+#[test]
+fn the_front_layer_wins_only_during_its_visible_interval() {
+    let anim = Animation::from_json(
+        r#"{"w":10,"h":10,"fr":60,"ip":0,"op":4,"layers":[
+        {"ty":4,"ip":1,"op":3,"ks":{},"shapes":[
+            {"ty":"rc","p":{"k":[5,5]},"s":{"k":[6,6]}},
+            {"ty":"fl","cl":"front","c":{"k":[1,0,0,1]},"o":{"k":100}}]},
+        {"ty":4,"ip":0,"op":4,"ks":{},"shapes":[
+            {"ty":"rc","p":{"k":[5,5]},"s":{"k":[10,10]}},
+            {"ty":"fl","cl":"back","c":{"k":[0,0,1,1]},"o":{"k":100}}]}
+        ]}"#,
+    )
+    .unwrap();
+
+    for (frame, class, color) in [
+        (0.5, "back", [0, 0, 255, 255]),
+        (1., "front", [255, 0, 0, 255]),
+        (2.5, "front", [255, 0, 0, 255]),
+        (3., "back", [0, 0, 255, 255]),
+    ] {
+        assert_eq!(anim.hit(frame, 5., 5.).as_deref(), Some(class), "{frame}");
+        let pixel = anim.render(frame, 10, 10).unwrap().pixel(5, 5).unwrap();
+        assert_eq!(
+            [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()],
+            color,
+            "{frame}"
+        );
+    }
+}
+
+#[test]
+fn alpha_mattes_clip_rendering_without_drawing_the_source_or_clipping_hits() {
+    // 型の層は左半分だけを緑で塗る。実際に描く層は全体を赤で塗る。
+    let json = r#"{"w":10,"h":10,"fr":60,"ip":0,"op":2,"layers":[
+        {"ty":4,"td":1,"ks":{},"shapes":[
+            {"ty":"rc","p":{"k":[2.5,5]},"s":{"k":[5,10]}},
+            {"ty":"fl","cl":"matte","c":{"k":[0,1,0,1]},"o":{"k":100}}]},
+        {"ty":4,"tt":MODE,"ks":{},"shapes":[
+            {"ty":"rc","p":{"k":[5,5]},"s":{"k":[10,10]}},
+            {"ty":"fl","cl":"target","c":{"k":[1,0,0,1]},"o":{"k":100}}]}
+        ]}"#;
+    for (mode, visible_x, clipped_x) in [("1", 2, 7), ("2", 7, 2)] {
+        let anim = Animation::from_json(&json.replace("MODE", mode)).unwrap();
+        let pixmap = anim.render(0., 10, 10).unwrap();
+        let visible = pixmap.pixel(visible_x, 5).unwrap();
+        assert_eq!(
+            (visible.red(), visible.green(), visible.alpha()),
+            (255, 0, 255)
+        );
+        assert_eq!(pixmap.pixel(clipped_x, 5).unwrap().alpha(), 0);
+        for x in [2., 7.] {
+            assert_eq!(anim.hit(0., x, 5.).as_deref(), Some("target"));
+        }
+    }
+}

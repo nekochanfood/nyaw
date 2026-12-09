@@ -6,11 +6,11 @@
 
 use std::time::{Duration, Instant};
 
+use app_shell::AppShell as Wrist;
 use gpui::TestAppContext;
 use kernel::desktop::{self, Source, SourceKind, Sources};
 use kernel::subsystems::os::keyboard::{Output, chord};
 use testkit::{Button, Driver, NoVrKit};
-use wrist::Wrist;
 
 fn settle(kit: &mut NoVrKit<Wrist>) {
     for _ in 0..12 {

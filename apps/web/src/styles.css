@@ -167,7 +167,7 @@
   static を付けて、ユーティリティで使わない色も変数として書き出す。上の --color-*: initial より後に置く
 */
 @theme static {
-  --color-fd-background: var(--card);
+  --color-fd-background: var(--frame);
   --color-fd-foreground: var(--neutral-text);
   --color-fd-card: var(--panel);
   --color-fd-card-foreground: var(--neutral-text);
@@ -389,8 +389,9 @@
 }
 
 /*
-  About とダウンロードのページは地が帯と同じ色で、帯の左右と下の辺は見えない。画面の端まで広げた特徴のカルーセルを左右の帯が隠さないよう、
-  帯は上辺（ヘッダーの下）だけにする。角は丸めない
+  ランディングページ以外は、本文の箱が地を持たず、ページ全体の地（帯と同じ色）がそのまま見えるので、帯の左右と下の辺は見えない。About ページの画面の端まで広げた
+  特徴のカルーセルを左右の帯が隠さないよう、帯は上辺（ヘッダーの下）だけにする。角は丸めない。上辺は、
+  スクロールで上へ抜ける本文をヘッダーの後ろで隠す
 */
 :root:has([data-card][data-flat]) [data-frame-band] {
   width: auto;
@@ -589,10 +590,10 @@ html.lenis body {
   灰色の枠線（Surface0）とは色味で見分ける
 */
 #nd-page .prose table {
-  background-color: var(--card);
+  background-color: var(--frame);
 }
 #nd-page .prose th {
-  background-color: color-mix(in oklab, var(--accent) 18%, var(--card));
+  background-color: color-mix(in oklab, var(--accent) 18%, var(--frame));
   color: var(--neutral-text);
   font-weight: 700;
 }

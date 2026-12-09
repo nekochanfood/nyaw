@@ -24,29 +24,33 @@ fn main() -> ExitCode {
         config::Config::default()
     });
     let args = Args::parse(std::env::args().skip(1));
-    logger::info!(
-        "starting nyaw",
-        version = updater::VERSION,
-        build = updater::BUILD
-    );
     if args.update {
+        // 更新だけの起動でも環境は記録する（ランタイムとデバイスは無い）。
+        log_diagnostics(None, &kernel::vr::DeviceNames::default(), None);
         return update(Preferences::load(&config.app).update_channel);
     }
     // ランタイムはコマンドラインでのみ指定する（novr は明示的な指定を必要とするため、設定ファイルには置かない）。
     let requested = args.runtime;
     kernel::vr::set_openxr_mode(args.openxr_mode.unwrap_or_default());
     // novr はテスト用。リリースビルドでは VR ランタイムが見つからなくても自動的に novr へフォールバックせず、明示的な指定を必要とする。
-    let Ok(kernel) = Kernel::boot(requested.as_deref(), config, cfg!(debug_assertions)) else {
+    let Ok(mut kernel) = Kernel::boot(requested.as_deref(), config, cfg!(debug_assertions)) else {
         // コンソール非接続時にもユーザーへ通知するためダイアログを使用する。回避策は表示しない（novr を一般ユーザーに案内しない）。
+        log_diagnostics(None, &kernel::vr::DeviceNames::default(), None);
         os::error_dialog(identity::NYAW.name, "ランタイムが見つかりませんでした");
         return ExitCode::FAILURE;
     };
+    let devices = kernel.subsystems.backend.device_names();
+    log_diagnostics(
+        Some(kernel.runtime()),
+        &devices,
+        Some(&kernel.subsystems.audio),
+    );
     if let Some(on) = args.steamvr_autostart {
         return steamvr_autostart(kernel, on);
     }
     let saved = Preferences::load(kernel.app_config());
     // ダッシュボードのデバッグボタンで開く画面は Testing、設定ボタンで開く画面は Testing の設定画面（内容はプレースホルダー）。
-    let mut panels = vec![wrist::spec(
+    let mut panels = vec![app_shell::spec(
         &kernel.settings(),
         &saved,
         |from, opened| {
@@ -67,6 +71,22 @@ fn main() -> ExitCode {
     let profiler = args.profile.map(start_profiler);
     ui::run(kernel, panels, profiler);
     ExitCode::SUCCESS
+}
+
+/// 起動時の診断情報（版・配布形式・環境・ランタイム・デバイス）を 1 つの塊として記録する。
+/// 版はリリース時の表示形（`updater::VERSION`）を使い、`v` を付ける。
+fn log_diagnostics(
+    runtime: Option<kernel::vr::Runtime>,
+    devices: &kernel::vr::DeviceNames,
+    audio: Option<&kernel::subsystems::audio::Engine>,
+) {
+    diagnostics::log(
+        &format!("v{}", updater::VERSION),
+        Some(updater::BUILD),
+        runtime,
+        devices,
+        audio,
+    );
 }
 
 /// `--update`: 画面を起動せずに更新する。適用した場合は、`--update` を除いた引数で更新後の版が起動する。
@@ -188,7 +208,10 @@ fn start_profiler(path: Option<PathBuf>) -> profiler::Profiler {
 
 /// 標準エラー出力と `os::log_dir()/nyaw.log` に出力するロガーを初期化する。レベルの優先順位は `NYAW_LOG` > 設定ファイルの `logger.level`（既定 info）。
 fn init_logger(from_config: Option<String>) {
-    let requested = config::log_level().or(from_config);
+    let requested = std::env::var("NYAW_LOG")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .or(from_config);
     let level = requested.as_deref().and_then(|s| s.parse().ok());
     let path = os::log_dir().map(|d| d.join("nyaw.log"));
     let file = path.as_ref().map(logger::FileSink::create);

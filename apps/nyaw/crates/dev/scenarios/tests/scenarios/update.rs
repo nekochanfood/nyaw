@@ -106,6 +106,7 @@ fn check_shows_the_new_release_with_its_notes_and_installs_only_on_request(
             feed,
             dir: download_dir,
             launch,
+            incomplete_attempt: None,
             ..Default::default()
         });
         Settings::new(0)
@@ -173,6 +174,7 @@ fn the_channel_decides_whether_pre_releases_are_offered(cx: &mut TestAppContext)
         cx.set_global(updater::Updater {
             build: 655,
             feed,
+            incomplete_attempt: None,
             ..Default::default()
         });
         Settings::new(0)

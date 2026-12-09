@@ -1,9 +1,12 @@
 //! カーネルの最下部。OS・ランタイム・コントローラ入力・描画の差を吸収するサブシステム群の入口。
 //! 各サブシステムを再エクスポートし、[`Subsystems`] は VR ランタイムの入力を共通フレームへ変換する。
-//! 音声・メディア・通知などのワーカーはカーネルが起動して保持する。上位のパネル管理や設定には依存しない。
+//! 音声・メディア・通知などのワーカーも所有し、起動は [`Subsystems::start_workers`] が行う。上位のパネル管理や設定には依存しない。
 //! 新しい環境への対応は各サブシステム内に閉じ、上位層で環境ごとに分岐しない。
 
-pub use {audio, desktop, input, keyboard, media, notifications, os, rendering, update, vr};
+pub use {
+    apps, audio, desktop, diagnostics, input, keyboard, media, notifications, os, rendering,
+    update, vr, wm,
+};
 
 use std::collections::HashMap;
 
@@ -69,6 +72,13 @@ pub struct Subsystems<B: VrBackend = Box<dyn VrBackend>> {
     sources: HashMap<Hand, Source>,
     /// 骨格で操作中の手ごとの、取り付け先の姿勢の揺れ抑制フィルタ。
     grips: HashMap<Hand, input::PoseFilter>,
+    /// 音声出力。`with_backend` ではデバイスを開かず（テスト用に [`audio::Engine::render`] で駆動する）、
+    /// [`Self::start_workers`] で本番の出力スレッドに切り替える。
+    pub audio: audio::Engine,
+    /// 再生中のメディアの監視。`start_workers` でのみ起動する。
+    pub media: Option<media::Media>,
+    /// OS の通知の監視。`start_workers` でのみ起動する。
+    pub notifications: Option<notifications::Notifications>,
 }
 
 /// 手の入力の元（[`Subsystems::poll`]）。
@@ -96,7 +106,18 @@ impl<B: VrBackend> Subsystems<B> {
             last_poll: None,
             sources: HashMap::new(),
             grips: HashMap::new(),
+            audio: audio::Engine::offline(48_000, false),
+            media: None,
+            notifications: None,
         }
+    }
+
+    /// 音声・メディア監視・OS 通知監視のワーカーを起動する。本番の起動時のみ呼ぶ
+    /// （テスト用のカーネルは OS に触れないよう、呼ばない）。
+    pub fn start_workers(&mut self) {
+        self.audio = audio::Engine::open();
+        self.media = Some(media::Media::start());
+        self.notifications = Some(notifications::Notifications::start());
     }
 
     /// 待機・生入力の取得・機種別変換・押下のヒステリシスを一括処理する。
@@ -237,6 +258,15 @@ mod tests {
             aim: Pose::IDENTITY,
             inputs: inputs.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
         }
+    }
+
+    /// ワーカー（音声・メディア・通知）は `with_backend` では起動せず、`start_workers` でだけ起動する。
+    #[test]
+    fn workers_start_only_on_request() {
+        let mut systems = Subsystems::with_backend(MockBackend::default());
+        assert!(systems.media.is_none() && systems.notifications.is_none());
+        systems.start_workers();
+        assert!(systems.media.is_some() && systems.notifications.is_some());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! OS のキャプチャ・入力注入を使わず、上位層から本番と同一のインターフェースで検証する。
 use super::*;
+use std::sync::mpsc::Sender;
 
 pub fn source(name: &str, kind: SourceKind) -> Source {
     Source {
@@ -27,6 +28,34 @@ pub struct Controller {
     cursor: Arc<Mutex<Option<Arc<Cursor>>>>,
     popups: Arc<Mutex<Arc<[Popup]>>>,
     size_limits: Arc<Mutex<Option<SizeLimits>>>,
+    text: Arc<Text>,
+}
+
+/// 選択の読み取りと貼り付けの記録（OS には触れない）。
+#[derive(Default)]
+struct Text {
+    asked: Mutex<Vec<Sender<Selection>>>,
+    drag_image: Mutex<Option<Icon>>,
+    dragging_item: Mutex<bool>,
+    typed: Mutex<Vec<(u32, String)>>,
+}
+
+impl crate::text::TextHost for Text {
+    fn drag_is_item(&self, _source: &Source) -> bool {
+        *self.dragging_item.lock().unwrap()
+    }
+
+    fn drag_image(&self, _source: &Source) -> Option<Icon> {
+        self.drag_image.lock().unwrap().clone()
+    }
+
+    fn selection(&self, _source: Option<Source>, _press: [f32; 2], reply: Sender<Selection>) {
+        self.asked.lock().unwrap().push(reply);
+    }
+
+    fn type_text(&self, pid: u32, text: String) {
+        self.typed.lock().unwrap().push((pid, text));
+    }
 }
 
 pub fn stream() -> (Stream, Controller) {
@@ -55,8 +84,19 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
     let popups = Arc::new(Mutex::new(Arc::from([])));
     let size_limits = Arc::new(Mutex::new(None));
     let (tx, rx) = mpsc::sync_channel(64);
+    let text = Arc::new(Text::default());
+    let source = Source {
+        name: "mock".into(),
+        kind: window.map_or(SourceKind::Screen, |_| SourceKind::Window),
+        icon: None,
+        app: None,
+        floating: false,
+        target: window.unwrap_or(1) as isize,
+    };
     (
         Stream {
+            source: Some(source),
+            text: text.clone(),
             update: update.clone(),
             input: tx,
             stop: stop.clone(),
@@ -69,8 +109,11 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
             size_limits: size_limits.clone(),
             window,
             standard_width: None,
+            thread: None,
+            finished: None,
         },
         Controller {
+            text,
             update,
             input: rx,
             stop,
@@ -126,6 +169,48 @@ impl Controller {
                 _ => None,
             })
             .collect()
+    }
+    /// 届いた選択の読み取り（[`Stream::selection`]）に `selection` を返し、返した件数を返す。
+    pub fn answer_selection(&self, selection: &Selection) -> usize {
+        let asked = std::mem::take(&mut *self.text.asked.lock().unwrap());
+        for reply in &asked {
+            let _ = reply.send(selection.clone());
+        }
+        asked.len()
+    }
+    /// ドラッグ中の中身がファイルか（[`Stream::dragging_item`]）を差し替える。
+    pub fn set_dragging_item(&self, item: bool) {
+        *self.text.dragging_item.lock().unwrap() = item;
+    }
+
+    /// ドラッグ中のアプリが出す絵（[`Stream::drag_image`]）を差し替える。
+    pub fn set_drag_image(&self, image: Option<Icon>) {
+        *self.text.drag_image.lock().unwrap() = image;
+    }
+    /// 届いた接点と、別の取得元の上へ操作した場合（[`Stream::drag_to`]）はその取得元の識別子。
+    /// 届いた、プロセスのウィンドウへのドロップ（[`Stream::drop_into`]）の（接点, プロセス）。
+    pub fn drops(&self) -> Vec<(u32, u32)> {
+        self.input
+            .try_iter()
+            .filter_map(|input| match input {
+                Input::DropInto(touch, pid) => Some((touch.id, pid)),
+                _ => None,
+            })
+            .collect()
+    }
+    pub fn drags(&self) -> Vec<(Touch, Option<isize>)> {
+        self.input
+            .try_iter()
+            .filter_map(|input| match input {
+                Input::Touch(touch) | Input::Button(touch, _) => Some((touch, None)),
+                Input::Over(touch, onto) => Some((touch, Some(onto.target))),
+                _ => None,
+            })
+            .collect()
+    }
+    /// 入力した（[`Stream::type_into`]）プロセスと文字。
+    pub fn typed(&self) -> Vec<(u32, String)> {
+        std::mem::take(&mut *self.text.typed.lock().unwrap())
     }
     /// フォーカス要求を受けた回数（[`Stream::focus`]）。
     pub fn focuses(&self) -> usize {

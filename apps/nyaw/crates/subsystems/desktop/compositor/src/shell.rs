@@ -20,8 +20,7 @@ impl XdgShellHandler for State {
         // 出力に入ったことは、最初のバッファが付くまで伝えない（[`CompositorHandler::commit`]）。最初のコミットの前に
         // 伝えると、mpv は初期化の途中で画面の大きさが変わったと見て、まだ決まっていない 0×0 のウィンドウの大きさを
         // `wp_viewport` に指定し、プロトコルエラーで切断される。
-        let id = self.next_id;
-        self.next_id += 1;
+        let id = NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed);
         let satellite = process::SATELLITE.load(Ordering::Relaxed);
         let process = surface.wl_surface().client().and_then(|client| {
             let pid = u32::try_from(client.get_credentials(&self.display).ok()?.pid).ok()?;
@@ -217,14 +216,7 @@ impl State {
     pub(super) fn remove_from_scene(&mut self, id: u64, destroyed: bool) {
         let old_root = self.root_of(id);
         let focused_root = self.shared.focused.load(Ordering::Acquire);
-        let focused = self.keyboard.current_focus().and_then(|surface| {
-            let root = self
-                .popups
-                .find_popup(&surface)
-                .and_then(|popup| find_popup_root_surface(&popup).ok())
-                .unwrap_or(surface);
-            self.managed_by_surface(&root)
-        });
+        let focused = self.focused_window();
         let Some(w) = self.window(id) else {
             return;
         };
@@ -237,6 +229,9 @@ impl State {
                 wake();
             }
             self.windows.retain(|w| w.id != id);
+            if self.primary_owner == Some(id) {
+                self.primary_owner = None;
+            }
         } else if let Some(surface) = w.window.toplevel() {
             set_role_parent(surface, None);
         }

@@ -61,6 +61,10 @@ pub struct PanelControl {
     pub profiling: bool,
     /// 手ごとのタッチ長押し進捗（0〜1、[`PointerBridge::hold_progress`]）。ポインタのリング表示に使用する。
     pub hold: HashMap<Hand, f32>,
+    /// 手ごとの、ゲームへドラッグしている文字（[`Kernel::forwarding`]）。ドラッグの表示のパネルが描画する。
+    pub forwarding: HashMap<Hand, kernel::Forwarding>,
+    /// 運んだ中身をゲームへ送った配信パネル。フレームループが [`sync_panel`] で書き込み、[`Shell::game_dropped`] へ渡して空にする。
+    pub game_drops: Vec<PanelId>,
     /// 手ごとのツールチップ文字列（ポイント先の要素が [`requests::tooltip::Tooltips`] に設定した内容）と、
     /// カーソルに対する表示位置（上下）。フレームループが [`sync_tooltips`] で書き込み、ツールチップパネルが描画する。
     pub tooltip: HashMap<Hand, gpui::SharedString>,
@@ -90,7 +94,7 @@ pub struct PanelControl {
     pub nav_bars: HashMap<PanelId, PanelId>,
     /// ドック: 持ち主パネルと、上端に立てる角度（[`kernel::Parent::slot`]）。[`dock`] で使用する。
     pub dock: Option<(PanelId, f32)>,
-    /// 現在ドックに装着されている画面（[`docked`] で有効性を検証してから参照する）。
+    /// 現在ドックに装着されている画面（[`docked`] / [`docked_panel`] で有効性を検証してから参照する）。
     docked: Option<PanelId>,
 }
 
@@ -108,6 +112,22 @@ pub fn dock_slot(cx: &App) -> Option<(PanelId, f32)> {
 pub fn docked(cx: &App) -> Option<PanelId> {
     let (owner, _) = dock_slot(cx)?;
     let ctl = cx.global::<PanelControl>();
+    ctl.docked.filter(|id| {
+        ctl.panels
+            .get(id)
+            .is_none_or(|p| !p.status.closed && p.status.parent.is_none_or(|p| p == owner))
+    })
+}
+
+/// 現在ドックに装着されている画面（表示用）。持ち主が隠れていても、閉じていない装着中の画面を返す。
+/// ドッキング操作の可否は [`docked`]（隠れた持ち主では無効）が担い、こちらは選択中の表示だけに使う。
+/// 隠している間も選択中であることには変わりがないため、非表示アニメーションの最中や、
+/// 出し直しの最中に選択表示が外れない。
+pub fn docked_panel(cx: &App) -> Option<PanelId> {
+    let ctl = cx.try_global::<PanelControl>()?;
+    let (owner, _) = ctl
+        .dock
+        .filter(|(owner, _)| !ctl.panels.get(owner).is_some_and(|p| p.status.closed))?;
     ctl.docked.filter(|id| {
         ctl.panels
             .get(id)
@@ -232,6 +252,13 @@ pub fn settings(cx: &App) -> Settings {
 pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut App) -> bool {
     sync_settings(kernel, cx);
     sync_docking(kernel, cx);
+    // 拡張が動いているかの確認は、配信の中身を運んでいる間だけ行う（確認は別スレッドで、D-Bus を待つ）。
+    let forwarding = kernel.forward_active();
+    let blocked = forwarding && shell(cx).game_blocked(cx);
+    kernel.set_game_blocked(blocked);
+    // 初めての確認が終わるまでは、離した操作を保持する（確認を始めるのは `game_blocked` なので、その後に問う）。
+    let checking = forwarding && shell(cx).game_checking(cx);
+    kernel.set_game_checking(checking);
     let ctl = cx.default_global::<PanelControl>();
     ctl.hands = kernel.hands().to_vec();
     ctl.hmd = kernel.hmd();
@@ -240,7 +267,30 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     ctl.media = kernel.now_playing();
     ctl.notifications = kernel.notifications();
     ctl.fov = kernel.fov();
+    ctl.game_drops.extend(kernel.take_game_drops());
     let seen = (ctl.settings, ctl.app_revision);
+    // ドラッグの表示のパネルは、手の文字が変わったら描き直す。
+    let mut carried = false;
+    if let Some((hand, kernel::Pointer::Drag)) = kernel.panel(panel).pointer {
+        let now = kernel.forwarding(hand);
+        // 絵の画素全体を毎回比べない（同じ Arc なら同じ内容として扱う）。
+        carried = match (ctl.forwarding.get(&hand), &now) {
+            (Some(a), Some(b)) => {
+                !(a.target == b.target
+                    && a.text == b.text
+                    && match (&a.image, &b.image) {
+                        (None, None) => true,
+                        (Some(x), Some(y)) => std::sync::Arc::ptr_eq(x, y) || x == y,
+                        _ => false,
+                    })
+            }
+            (a, b) => a.is_some() != b.is_some(),
+        };
+        match now {
+            Some(forwarding) => ctl.forwarding.insert(hand, forwarding),
+            None => ctl.forwarding.remove(&hand),
+        };
+    }
     let shell = shell(cx);
     // レーザーなどの表示専用のパネルは暗くしない。
     let dim = shell.dims(panel, cx) && kernel.panel(panel).pointer.is_none();
@@ -267,7 +317,7 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
         lifted: p.lifted(),
     };
     let status = kernel.status(panel);
-    if ctl.status == status && ctl.seen == seen {
+    if ctl.status == status && ctl.seen == seen && !carried {
         return false;
     }
     let before = std::mem::replace(&mut ctl.status, status);
@@ -294,7 +344,7 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     let settings = kernel.settings();
     let changed = ctl.settings != settings;
     ctl.settings = settings;
-    let app_changed = shell(cx).sync_settings(kernel.app_config(), kernel.config_path(), cx);
+    let app_changed = shell(cx).sync_settings(kernel.app_config(), kernel.config_store(), cx);
     if app_changed {
         cx.default_global::<PanelControl>().app_revision += 1;
     }

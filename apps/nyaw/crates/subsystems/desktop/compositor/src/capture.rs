@@ -21,6 +21,38 @@ pub fn windows() -> Vec<WindowInfo> {
         .collect()
 }
 
+/// `window` のアプリが選択している文字（primary selection）。選択が無い・読めなければ `None`。応答を待つので、UI の
+/// スレッドから呼ばない。
+pub fn primary_selection(window: u64) -> Option<String> {
+    let (reply, text) = std::sync::mpsc::channel();
+    running()?
+        .send(Command::PrimarySelection { window, reply })
+        .ok()?;
+    text.recv_timeout(Duration::from_secs(2)).ok()?
+}
+
+/// ドラッグ＆ドロップ中のアプリが、指先に出すために用意した絵。
+pub fn drag_icon() -> Option<Image> {
+    running()?.shared.drag_icon.lock().unwrap().clone()
+}
+
+/// ドラッグ＆ドロップ中のアプリが渡せる形式。ドラッグしていなければ空。
+pub fn drag_types() -> Vec<String> {
+    running().map_or_else(Vec::new, |h| h.shared.drag_types.lock().unwrap().clone())
+}
+
+/// ドラッグ中のアプリから、`mime` の中身を読む。ドラッグの間だけ読める。応答を待つので、UI のスレッドから呼ばない。
+pub fn read_drag(mime: &str) -> Option<Vec<u8>> {
+    let (reply, bytes) = std::sync::mpsc::channel();
+    running()?
+        .send(Command::ReadDrag {
+            mime: mime.into(),
+            reply,
+        })
+        .ok()?;
+    bytes.recv_timeout(Duration::from_secs(5)).ok()?
+}
+
 /// `window` を閉じるようアプリに頼む（[`Capture::close`] の、配信していないウィンドウ向け）。
 pub fn close(window: u64) {
     if let Some(handle) = running() {
@@ -31,7 +63,9 @@ pub fn close(window: u64) {
 /// ウィンドウの一覧（ウィンドウの出入り、タイトル）が変わった回数。始まっていなければ 0。上位層は、これが変わった
 /// ときだけ一覧を取り直す。
 pub fn generation() -> u64 {
-    running().map_or(0, |h| h.shared.generation.load(Ordering::Acquire))
+    running().map_or(0, |h| {
+        (h.shared.epoch << 32) | (h.shared.generation.load(Ordering::Acquire) & 0xFFFF_FFFF)
+    })
 }
 
 /// 始まっていれば、アプリに渡す `WAYLAND_DISPLAY` と `DISPLAY`（xwayland-satellite が無ければ `None`）。
@@ -42,16 +76,23 @@ pub fn running_displays() -> Option<(String, Option<String>)> {
 
 /// キーボードのフォーカスがあるウィンドウ。
 pub fn focused() -> Option<u64> {
-    let id = running()?.shared.focused.load(Ordering::Acquire);
-    (id != 0).then_some(id)
+    let handle = running()?;
+    let shared = &handle.shared;
+    if shared.pending_blurs.load(Ordering::Acquire) != 0 {
+        return None;
+    }
+    let id = shared.focused.load(Ordering::Acquire);
+    (id != 0 && shared.pending_blurs.load(Ordering::Acquire) == 0).then_some(id)
 }
 
 /// ホストの画面を操作したので、コンポジタのウィンドウからフォーカスを外す（キーがホストへ届くようにする）。
 pub fn blur() {
-    if let Some(handle) = running()
-        && handle.shared.focused.swap(0, Ordering::AcqRel) != 0
-    {
-        let _ = handle.send(Command::Blur);
+    if let Some(handle) = running() {
+        // キューに残っている Focus / Press の後にも解除を適用する。適用を待つ間、キーはホストに送る。
+        handle.shared.pending_blurs.fetch_add(1, Ordering::AcqRel);
+        if handle.send(Command::Blur).is_err() {
+            handle.shared.pending_blurs.fetch_sub(1, Ordering::AcqRel);
+        }
     }
 }
 
@@ -70,7 +111,7 @@ pub struct Capture {
     window: u64,
     id: u64,
     view: Arc<View>,
-    handle: &'static Handle,
+    handle: Arc<Handle>,
 }
 
 impl Capture {
@@ -112,13 +153,25 @@ impl Capture {
         Ok(frame)
     }
 
-    /// ポインタを動かす。座標は、ウィンドウの左上を原点、幅・高さを 1 とする。
-    pub fn motion(&self, x: f32, y: f32) -> Result<(), Error> {
-        self.pointer(PointerEvent::Motion(x, y))
+    /// 配信しているウィンドウ。
+    pub fn window(&self) -> u64 {
+        self.window
     }
 
-    pub fn press(&self, button: Button, down: bool) -> Result<(), Error> {
-        self.pointer(PointerEvent::Press(button, down))
+    /// `window`（ドラッグ中は、配信しているウィンドウと別でもよい）の上でポインタを動かす。座標は、ウィンドウの左上を
+    /// 原点、幅・高さを 1 とする。
+    pub fn motion(&self, window: u64, x: f32, y: f32) -> Result<(), Error> {
+        self.handle.send(Command::Pointer {
+            window,
+            event: PointerEvent::Motion(x, y),
+        })
+    }
+
+    pub fn press(&self, window: u64, button: Button, down: bool) -> Result<(), Error> {
+        self.handle.send(Command::Pointer {
+            window,
+            event: PointerEvent::Press(button, down),
+        })
     }
 
     /// ホイールのノッチ数（上・右が正）。

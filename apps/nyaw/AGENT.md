@@ -27,13 +27,18 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 |---|---|---|
 | 0 | [`crates/foundation/logger`](crates/foundation/logger/AGENT.md) | logfmt 形式に対応した横断的構造化ロガー。 |
 | 0 | [`crates/foundation/animation`](crates/foundation/animation/AGENT.md) | アニメーション計算と遷移状態の管理。GPUI や UI 部品には依存しない。 |
+| 0 | [`crates/foundation/appinfo`](crates/foundation/appinfo/AGENT.md) | アプリの識別情報の定義（名前、識別子、登録キー、バージョン、取得元）。保持は `os` が行う。 |
 | 0 | [`crates/foundation/lottie`](crates/foundation/lottie/AGENT.md) | Lottie の再生（指定フレームの描画、押した位置の部品の判定、区間の名前）。GPUI には依存しない。 |
 | 0 | [`crates/foundation/languages`](crates/foundation/languages/AGENT.md) | 対応する言語（コードと自称名）。一覧はルートの `locales/languages.json` から生成する。 |
 | 0 | `crates/foundation/metrics` | オーバーレイ層とデザイン層が共有するパネルの寸法。 |
 | 0 | [`crates/foundation/pixels`](crates/foundation/pixels/AGENT.md) | 画面を取り込む側と VR ランタイムが受け渡す、画素の並びと画像の型。 |
 | 1 | [`crates/subsystems`](crates/subsystems/AGENT.md) | 各サブシステムの再エクスポートと、VR ランタイムの入力から共通フレーム情報を作る処理。 |
+| 1 | [`crates/subsystems/apps`](crates/subsystems/apps/AGENT.md) | インストール済みアプリの解決（名前・実行ファイル名・アイコン）と Windows での起動。Linux の起動は `desktop` が行う。 |
 | 1 | [`crates/subsystems/os`](crates/subsystems/os/AGENT.md) | データ保存先パス、ランタイム検出、高精度タイマーなどの OS 差異の吸収。 |
-| 1 | [`crates/subsystems/vr`](crates/subsystems/vr/AGENT.md) | OpenVR、OpenXR、および非 VR 用エミュレーター（novr）のランタイム抽象化。 |
+| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:53d1f9f6f18853fe4c5fcf7954c8b928c89477ade78083c13c26cf92dfe856af -->  1 | [`crates/subsystems/vr`](crates/subsystems/vr/AGENT.md) | OpenVR、OpenXR、および非 VR 用エミュレーター（novr）のランタイム抽象化。 |
+| 1 | [`crates/subsystems/vr/openxr_scene`](crates/subsystems/vr/openxr_scene/AGENT.md) | OpenXR の主アプリ候補を探す内部部品。 |
+| 1 | [`crates/subsystems/vr/monado`](crates/subsystems/vr/monado/AGENT.md) | Monado 系ランタイム固有の処理。 <!-- /coderabbit-ai-generated:v1 --> |
+
 | 1 | [`crates/subsystems/input`](crates/subsystems/input/AGENT.md) | コントローラの機種別入力マッピングと骨格ハンドトラッキングの処理。 |
 | 1 | [`crates/subsystems/rendering`](crates/subsystems/rendering/AGENT.md) | GPUI のオフスクリーン描画、ピクセル読み戻し、VR ランタイムへの転送。 |
 | 1 | [`crates/subsystems/audio`](crates/subsystems/audio/AGENT.md) | 音声出力および Steam Audio による空間音響処理。 |
@@ -43,6 +48,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 1 | [`crates/subsystems/media`](crates/subsystems/media/AGENT.md) | システム内で再生中のメディア情報の取得と再生制御。 |
 | 1 | [`crates/subsystems/notifications`](crates/subsystems/notifications/AGENT.md) | OS 通知の取得と、通知クリック時の対象アプリ起動連携。 |
 | 1 | [`crates/subsystems/update`](crates/subsystems/update/AGENT.md) | リリース一覧の取得、インストーラーのダウンロードと検証、インストーラーの起動。 |
+| 1 | [`crates/subsystems/diagnostics`](crates/subsystems/diagnostics/AGENT.md) | 起動時の診断情報（版、配布形式、OS、CPU、GPU、ランタイム、デバイス）の収集とログ出力。 |
 | 2 | [`crates/kernel/overlay`](crates/kernel/overlay/AGENT.md) | パネル配置、アタッチ処理、光線交差判定、掴み移動、親子関係、暗転演出の制御（`kernel` の内部部品。`kernel` だけが依存する）。 |
 | 3 | [`crates/kernel`](crates/kernel/AGENT.md) | 設定管理、毎フレームの更新サイクル、パネル操作を統合する中核。 |
 | 4 | [`crates/panels`](crates/panels/AGENT.md) | パネルの基盤。GPUI のオフスクリーンウィンドウによる描画、ポインタイベント変換、フレームループ。 |
@@ -62,7 +68,9 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 5 | [`crates/screens/setup`](crates/screens/setup/AGENT.md) | 初回起動時や設定リセット時に表示するセットアップウィザード。 |
 | 5 | [`crates/screens/beam`](crates/screens/beam/AGENT.md) | コントローラのレーザー光線、カーソル表示、ドラッグ挙動、ツールチップ。 |
 | 5 | [`crates/updater`](crates/updater/AGENT.md) | 更新の状態と、更新確認・インストールの操作（ダッシュボードと設定画面が共有する。画面ではない）。 |
-| 6 | `src/main.rs` | アプリケーション起動処理。ロガー初期化、設定読み込み、初期パネル生成を担う。 |
+| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:23f39358ad0758d09c0b65c3919e5091928960da6d83f701927f1cbdec1289c5 -->  6 | [`crates/app_shell`](crates/app_shell/AGENT.md) | 常駐パネルと画面の生成・開閉を調停する。 |
+| 6 | `src/main.rs` | アプリケーション起動処理。ロガー初期化、設定読み込み、初期パネル生成を担う。 <!-- /coderabbit-ai-generated:v1 --> |
+
 | 6 | [`crates/starter`](crates/starter/AGENT.md) | MIT のクレートだけで作る最小の VR アプリ。ライセンスの境界の検査を持つ。 |
 | 7 | [`crates/dev/testkit`](crates/dev/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
 | 7 | [`crates/dev/scenarios`](crates/dev/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
@@ -82,14 +90,20 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 
 ### 依存の方向性
 
-依存関係は原則として上位層から下位層への単方向とする。逆方向の依存や循環依存は禁止する。
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:509047235509123a196ad98b49fd192f0c99f2ac6c08c984fa4b59dbfb28d9c2 -->
+
+依存関係は原則として上位層から下位層への単方向とする。逆方向の依存や循環依存は禁止する。本番のワークスペース内依存と所属の一覧は `crates/starter/tests/architecture_boundary.rs` で検査する。テスト用依存のライセンスは別の検査で確認する。
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```
 subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wrist など) ← main
 ```
 
-- **カーネルとサブシステムの関係**: カーネルは設定およびフレーム進行の目的で `subsystems` を参照する。Subsystems 内部の依存順序は `os ← vr ← input / rendering`、`os ← keyboard`、`os ← desktop / update / media / notifications`、`desktop ← media / notifications`（アプリ情報の解決と起動を `desktop` にまとめるため）とし、上位層への逆参照は行わない。`audio` は他サブシステムに依存せず、位置計算には `glam` を用いる。`desktop` は `vr` に依存せず、画像の型は基盤の `pixels` を `vr` と共有する。
-- **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル（内部部品の `kernel/overlay` を除く）・`logger`・`testkit`・`scenarios`・`studio` だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
+- **カーネルとサブシステムの関係**: カーネルは設定およびフレーム進行の目的で `subsystems` を参照する。Subsystems 内部の依存順序は `os ← vr ← input / rendering`、`os ← keyboard`、`os ← apps / desktop / update`、`os ← media / notifications`、`apps ← desktop / media / notifications`（アプリ情報の解決は `apps` にまとめ、Linux の起動だけ `desktop` が持つため）とし、上位層への逆参照は行わない。`audio` は他サブシステムに依存せず、位置計算には `glam` を用いる。`desktop` は `vr` に依存せず、画像の型は基盤の `pixels` を `vr` と共有する。部分クレート同士では、`compositor` が `os` に、`monado` が `openxr_scene` に、`diagnostics` が `vr`・`input`・`update`・`audio` に依存する（いずれも下位への依存）。`media` と `notifications` の `os` 依存は Linux 限定である。
+- **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル（内部部品の `kernel/overlay` を除く）・`logger`・`testkit`・`scenarios`・`studio`・ブート層（`src/main.rs` の `windows_subsystem` 属性と `build.rs` の Windows 資源の埋め込みに限る）だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
 - **型の共通語彙**: UI 層、画面、`testkit` が参照する下位の型は、`kernel` の再エクスポート経由で取得する。`overlay` は `vr` の型（`Pose` など）を共通語彙として直接利用してよい。
 - **横断クレートの例外**: `logger` はすべての層から直接参照できる唯一の横断クレートである。ただし、`logger` 自体はワークスペース内の自前クレートに一切依存しない。
 - **OS キーボードの依存**: Linux の `desktop` は、コンポジタの配列を配列データベースで特定するため `keyboard` を参照する（`keyboard ← desktop`）。
@@ -126,6 +140,7 @@ MIT OR Apache-2.0 のクレート（Subsystems、オーバーレイ層、カー�
 - **出力フォーマット**: 1 行 1 件の logfmt 形式を採用する。先頭は `ts=... level=... target=... msg=...` で固定し、以降に任意のキー・値フィールドを記述順で続ける。キー名は snake_case とし、`target` には `module_path!()` を記録する。
 - **出力先とログ退避**: 出力先は標準エラー出力（`logger::StderrSink`）とローカルログファイル（`logger::FileSink`、Windows 環境では `%LOCALAPPDATA%\nyaw\logs\nyaw.log`、Linux 環境では `$XDG_STATE_HOME/nyaw/logs/nyaw.log`）の 2 系統とする。起動時に前回のログを `nyaw-prev.log` に 1 世代のみ退避し、新規にファイルを作成する。
 - **ログレベルの制御**: 環境変数 `NYAW_LOG`（`trace` / `debug` / `info` / `warn` / `error`、既定値は `info`）で動的に制御する。初期化完了前のログは標準エラー出力へ `info` レベル以上で出力される。外部ライブラリ（GPUI など）のログも同ロガーへ転送し、パニック時もフックを通じて `error` として記録する。
+- **起動時の環境情報**: 版、配布形式（ソース実行か、どの配布物か）、OS、カーネル、ウィンドウマネージャ、CPU、GPU、グラフィックス API、ランタイム、デバイス、コントローラは [`diagnostics`](crates/subsystems/diagnostics/AGENT.md) が集めて 1 つの塊として出力する。版やランタイム選択だけを散らして記録しない。
 
 ## ランタイムの設計思想
 
@@ -176,10 +191,22 @@ panels::run_shell
 
 パネルの基盤（`crates/panels`）と、nyaw の画面で共有する部品（`crates/ui`）は、特定の画面の個別仕様を知らない。基盤は nyaw の見た目、素材、画面も参照せず、`ui` が実装する `Shell` を通して呼び出す。各画面は独立したクレート（`crates/screens/dashboard`、`crates/screens/wrist` など）として実装され、実行時に `PanelSpec` の集合として渡される。
 
-画面どうしは原則として依存しない。複数の画面が使う部品は UI 層に置く（トーストとダッシュボードが使う `ui::notification` など）。例外は次の 2 つである。
+<!-- coderabbit-ai-generated:v1 -->
 
-- **シェルとしての `wrist`**: `wrist` は腕時計の表示に加えて、シェルの役割（ダッシュボードの開閉、トーストの生成、ロックダウンへの対応）を兼ねる。そのため `dashboard` と `toast` に依存する。
+<!-- coderabbit-ai-generated-section:v1:13484ddfb83117ed0766debf8c9684188f0c0fa26bba2b2ee3a38e10c54d69f5 -->
+
+画面どうしは原則として依存しない。複数の画面が使う部品は UI 層に置く（トーストとダッシュボードが使う `ui::notification` など）。画面の組み立てと開発用の例外は次のとおり。
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c1889fc49404f3fe9fe85f6bd7a061957b1baa146256f49486418af47509d811 -->
+
+- **アプリの調停**: `app_shell` は腕時計、ダッシュボード、通知を組み立て、開閉とロックダウンを調停する。各画面は互いに依存しない。
 - **開発用の `testing`**: 設定画面の部品を検証するため `settings` に依存する。
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### 画面とカーネル間の通信
 
@@ -245,7 +272,7 @@ panels::run_shell
 
 - **ワークスペース全体のテスト実行**: `cargo test --workspace` を実行する。ビルドには cmake および C++ コンパイラが必要となる。CI 環境では `cargo fmt --check`、`cargo clippy`、`cargo test` が並列ジョブとして実行される。`cargo clippy` と `cargo test` は Windows と Linux の両方で実行する。OS ごとの実装はその OS でしかコンパイルされないためである。
 - **vendor のテスト**: `vendor/` はワークスペースに含まれないため、CI の `test` ジョブが `.github/scripts/vendor-tests.sh <クレート名>` で個別に実行する。対象は、両方の OS では `vendor/gpui`、Linux では `vendor/gpui_wgpu`、Windows では `vendor/gpui_windows` であり、いずれも直列（`--test-threads=1`）で実行する。`vendor/gpui` のテストが読み込む上流の素材は複製せず、スクリプトが cargo の取得先から一時的に配置する。Zed を更新する際は、`vendor/gpui` の開発用の依存の版も合わせる。
-- **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` と、Linux の `monado` の `fake_libmonado`（C コンパイラが必要で、背景スレッドの検証は Linux のみ）と `audio` の `fake_phonon`、Linux の `vr` の `gpu` の取り込みと転送（DMA-BUF の取り込みは lavapipe に拡張が無くスキップされる）と novr の `hidden_panel_upload_replaces_gpu_texture`（Xvfb）、`desktop` の `tests/linux_capture.rs` の X11 のテスト（Xvfb。`NYAW_X11_SERVER=xvfb`）、`ui/tests/gpu` の一部のケース（lavapipe。`.github/workflows/ci.yml` の「Test GPU rendering」）だけである。
+- **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` と、Linux の `monado` の `fake_libmonado`（C コンパイラが必要で、背景スレッドの検証は Linux のみ）と `audio` の `fake_phonon`、Linux の `vr` の `gpu` の取り込みと転送（DMA-BUF の取り込みは lavapipe に拡張が無くスキップされる）と novr の `hidden_panel_upload_replaces_gpu_texture`（Xvfb）、`desktop` の `tests/linux_capture.rs` の X11 のテスト（Xvfb。`NYAW_X11_SERVER=xvfb`）、`desktop` のドラッグ＆ドロップのテスト（Linux は `tests/linux_drag.sh` を Xvfb と画面の無い sway で、Windows は `tests/windows_drag.rs`）、`ui/tests/gpu` の一部のケース（lavapipe。`.github/workflows/ci.yml` の「Test GPU rendering」）だけである。
   - 実際の VR ランタイムを起動する: `scenarios/tests/runtimes.rs`、`kernel/overlay/tests/animation_runtime.rs`
   - 実際の描画先（GPU）を使う: `ui/tests/gpu` のうち CI で実行しないケース（`site`（描画の倍率を変えられるのは Windows だけで、Linux ではスキップする）、`stress`、`anim_cost`、Windows でしか動かない `guide` と `novr_keys`）
   - 対話中のデスクトップ、表示サーバー、OS の状態を使う: `desktop` の `tests/windows_capture.rs`、`tests/linux_capture.rs` の portal のテスト、`tests/wayland_compositor.rs` の `#[ignore]` のテストと起動のテスト、`scenarios` の `desktop_stream`、`os` のキーボード、`notifications` の実機検証

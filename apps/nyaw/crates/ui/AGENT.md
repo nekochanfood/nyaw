@@ -23,7 +23,15 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 ```
 
 - `ui::set(setting, cx)` と `preferences::set`: カーネルの設定と nyaw の設定の変更（[`preferences`](../preferences/AGENT.md)）。両方の変更を同じ部品で扱う場合は `ui::prefs::Change` を使う。
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b5a6bed492985df03d498cf2d7e9051506734e8a1102ad932ad0d85872a4ffb4 -->
+
+- `ui::agent`: GNOME 拡張（`wm::agent`）の導入の状態と導入の操作。確認と導入は別スレッドで行い、結果をここに持つ（描画は持っている結果を読むだけ）。`snapshot(cx)` は状態、導入の実行中か、最後の結果を返し、初めて呼ぶと確認を始める。`missing(cx)` は、GNOME で使える拡張が動いていないときだけ案内の種類（`NotInstalled`、`NotEnabled`、`NeedsLogin`）を返す。状態は、描画で呼ばれるあいだ、5 秒ごとに別スレッドで確認し直す（GNOME の側の変更に追いつく）。`install(cx)` が導入する。
 - `ui::quit_dialog(window, cx, then, open)`: アプリケーション終了確認ダイアログの表示（後述の「終了確認ダイアログ」）。`then` は了承された後に呼ぶ処理で、終了なら `ui::quit_app` を渡す。
+- `ui::apps`: アプリの起動、実行中一覧、終了の操作。既定は desktop を使い、`install` でテスト用の実装に差し替えられる。
+
+<!-- /coderabbit-ai-generated:v1 -->
 - `ui::tour::{start, set, running, may_toggle}`: チュートリアルの案内（後述の「案内（ツアー）」）の依頼と焦点の設定。
 
 ## ファイル構成と責務
@@ -79,6 +87,15 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 2. OS 仮想キーボード呼び出しボタン（設定時のみ）
 3. 配信元最小化ボタン（ミラーリング時のみ）
 4. 閉じるボタン（または格納ボタン）
+
+### タイトルのポップオーバー
+
+`PanelSpec::title_menu` を指定したパネルのバーでは、タイトルが押せる Ghost ボタン（`nav-title`。右に `caret-up-down`）になる。ホバー・押下の色は、バーのほかのボタン（`Default`）と同じ。指定しないパネルのタイトルは押せない。
+
+押したときの処理は、`ui::bar_popover(owner, side, rows, build)` でバー上にポップオーバーを開く。「…」のメニュー（`NavMenu`）も同じ関数で開く。
+
+- `side`（`BarSide`）: ポップオーバーのカードの左端か右端を、バーの同じ端に揃える。タイトルは左端、「…」は右端。
+- `rows`: メニュー行（`components::menu_item`）の行数。ポップオーバーの高さは `BAR_POPOVER_MAX_ROWS`（8 行）で頭打ちになる。それを超える行は、呼び出し側の内容がスクロールで見せる（行を縮めない）。
 
 ### パネルの手首把持（手に持つ）
 

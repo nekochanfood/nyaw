@@ -327,23 +327,23 @@ test("カテゴリの線は 1 本で、開いているページの点で終わ�
 });
 
 /**
- * 以後の描画の時刻を、実際の間隔にかかわらず 1 回につき 16ms ずつ進める。実際の時刻で動かすと、遅い実行環境
+ * 以後の描画の時刻を、実際の間隔にかかわらず一定の刻みで進める。実際の時刻で動かすと、遅い実行環境
  * ではコマが飛び、途中の状態や長さが現れない
  */
-const fixFrameTime = (page: Page) =>
-  page.evaluate(() => {
+const fixFrameTime = (page: Page, stepMs = 16) =>
+  page.evaluate((stepMs) => {
     const frame = window.requestAnimationFrame.bind(window);
     let time = performance.now();
     let last = 0;
     window.requestAnimationFrame = (callback) =>
       frame((real) => {
         // 同じ描画で呼ぶ関数には、同じ時刻を渡す
-        if (real !== last) time += 16;
+        if (real !== last) time += stepMs;
         last = real;
         callback(time);
       });
     performance.now = () => time;
-  });
+  }, stepMs);
 
 test("カテゴリの外のページへ移ると、点を下から 1 つずつ消灯して線を戻す", async ({
   page,
@@ -353,21 +353,25 @@ test("カテゴリの外のページへ移ると、点を下から 1 つずつ�
   await gotoMoving(page, "/en/docs/updates");
   const list = page.locator("#docs-sidebar");
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
-  await fixFrameTime(page);
-  // 描画のたびに「For users」の先頭の 4 つの点の状態を、変わった順に記録する
+  // 線が速く動く中ほどでも、各状態を描画できるよう、時刻を細かく進める
+  await fixFrameTime(page, 8);
+  // 「For users」の先頭の 4 つの点の状態を、DOM に反映された順に記録する
   await list.evaluate((el) => {
     const seen: string[] = ((window as unknown as { states: string[] }).states = []);
     const record = () => {
       const dots = [...el.querySelectorAll("[data-dot]")].slice(0, 4);
       const states = dots.map((dot) => dot.getAttribute("data-dot")).join(",");
       if (seen.at(-1) !== states) seen.push(states);
-      requestAnimationFrame(record);
     };
     record();
+    new MutationObserver(record).observe(el, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-dot"],
+    });
   });
   await list.getByRole("link", { name: "Introduction" }).click();
   await expect(list.locator("[data-category-line]").first()).toHaveCSS("height", "0px");
-  // 最後の状態は、線が戻った次の描画で記録する
   const states = () => page.evaluate(() => (window as unknown as { states: string[] }).states);
   await expect
     .poll(states)
@@ -498,14 +502,12 @@ test("左の目次の項目には、アイコンを付ける", async ({ page, is
   }
 });
 
-test("左の目次は、帯と本文の中間の色の面にする", async ({ page, isMobile }) => {
+test("左の目次は面を持たず、ページ全体の地の上に線だけを引く", async ({ page, isMobile }) => {
   test.skip(isMobile, "左の目次は広い画面だけに出る");
   await gotoStill(page, "/en/docs");
   const list = await openPageList(page, isMobile);
-  // 標準の panel（帯と本文のカードの中間）
-  await expect(list).toHaveCSS("background-color", "oklch(0.9821 0 0)");
-  await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
-  await expect(list).toHaveCSS("background-color", "oklch(0.252 0 0)");
+  await expect(list).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(list).toHaveCSS("border-right-width", "1px");
 });
 
 test("右の見出しの一覧は、読み進めた位置まで点と線を塗る", async ({ page, isMobile }) => {
@@ -813,7 +815,7 @@ test("fumadocs-ui の半透明の指定は使わない", async ({ page, isMobile
   );
   expect(blurred).toEqual([]);
   if (isMobile)
-    await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "oklch(0.9551 0 0)");
+    await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "oklch(1 0 0)");
 });
 
 test("狭い画面のページ一覧は、描画の重いぼかしを使わない", async ({ page, isMobile }) => {

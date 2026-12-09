@@ -14,6 +14,8 @@ rendering-host = ["rendering/gpui"]
 test-support = ["vr/test-support", "desktop/test-support"]
 
 [dependencies]
+apps.workspace = true
+diagnostics.workspace = true
 keyboard.workspace = true
 os.workspace = true
 vr.workspace = true
@@ -24,6 +26,7 @@ audio.workspace = true
 media.workspace = true
 notifications.workspace = true
 update.workspace = true
+wm.workspace = true
 logger.workspace = true
 
 [dev-dependencies]

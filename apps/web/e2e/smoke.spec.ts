@@ -12,6 +12,15 @@ test.describe("言語の振り分け", () => {
     expect(res.headers().location).toBe("/ja");
   });
 
+  test("Accept-Language の * は明示的に拒否された言語を選ばない", async ({ request }) => {
+    const res = await request.get("/", {
+      headers: { "Accept-Language": "en;q=0, *;q=0.5" },
+      maxRedirects: 0,
+    });
+    expect(res.status()).toBe(308);
+    expect(res.headers().location).toBe("/ja");
+  });
+
   test("cookie の言語を Accept-Language より優先する", async ({ request }) => {
     const res = await request.get("/download", {
       headers: { "Accept-Language": "ja", Cookie: "locale=en" },
@@ -20,11 +29,26 @@ test.describe("言語の振り分け", () => {
     expect(res.headers().location).toBe("/en/download");
   });
 
-  test("末尾にスラッシュがある旧 URL も新しいページへ転送する", async ({ request }) => {
-    const res = await request.get("/ja/features/?ref=x", { maxRedirects: 0 });
-    expect(res.status()).toBe(308);
-    expect(res.headers().location).toBe("/ja/about?ref=x");
-  });
+  for (const [path, location, negotiates] of [
+    ["/ja/features/?ref=x", "/ja/about?ref=x", false],
+    ["/jp/features/?ref=x", "/ja/about?ref=x", false],
+    ["/features?ref=x", "/en/about?ref=x", true],
+    ["/ja/features//?ref=x", "/ja/about?ref=x", false],
+    ["/jp/features//?ref=x", "/ja/about?ref=x", false],
+    ["/features//?ref=x", "/en/about?ref=x", true],
+  ] as const) {
+    test(`旧 URL ${path} は新しいページへ直接転送する`, async ({ request }) => {
+      const res = await request.get(path, {
+        headers: { "Accept-Language": "ja", Cookie: "locale=en" },
+        maxRedirects: 0,
+      });
+      expect(res.status()).toBe(308);
+      expect(res.headers().location).toBe(location);
+      const vary = (res.headers().vary ?? "").toLowerCase().split(/,\s*/);
+      expect(vary.includes("cookie")).toBe(negotiates);
+      expect(vary.includes("accept-language")).toBe(negotiates);
+    });
+  }
 
   test("対応していない言語のパスは 404 のページを出す", async ({ page }) => {
     await gotoStill(page, "/fr");
@@ -42,6 +66,36 @@ for (const path of ["/en", "/ja", "/en/about", "/ja/download", "/en/support"]) {
     assertNoErrors();
   });
 }
+
+test("角丸のカードに本文を収めるのは、ランディングページだけにする", async ({ page }) => {
+  const card = page.locator("div.frame-x[data-card]");
+  await gotoStill(page, "/en");
+  await expect(card).toHaveCSS("border-bottom-left-radius", "24px");
+  await expect(card).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  for (const path of ["/en/about", "/en/download", "/en/support", "/en/docs"]) {
+    await gotoStill(page, path);
+    // 本文の箱は地も角丸も持たず、ページ全体の地がそのまま見える
+    await expect(card).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(card).toHaveCSS("border-bottom-left-radius", "0px");
+    // 画面に固定した帯も、角丸の枠ではなく上辺の覆いだけにする
+    await expect(page.locator("[data-frame-band]")).toHaveCSS("border-top-left-radius", "0px");
+  }
+});
+
+test("ランディングページから移ると、角丸のカードがなくなり、戻るとカードが戻る", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "狭い画面のヘッダーのリンクはメニューの中にある");
+  await gotoStill(page, "/en");
+  const card = page.locator("div.frame-x[data-card]");
+  await page.getByRole("banner").getByRole("link", { name: "Download" }).click();
+  await expect(page).toHaveURL(/\/en\/download$/);
+  await expect(card).toHaveCSS("border-bottom-left-radius", "0px");
+  await page.getByRole("banner").getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/en$/);
+  await expect(card).toHaveCSS("border-bottom-left-radius", "24px");
+});
 
 test("どのページも、帯の内側は高さから作る 3:2 になり、幅が足りなければ画面の幅いっぱいになる", async ({
   page,

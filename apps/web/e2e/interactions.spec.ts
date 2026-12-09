@@ -22,12 +22,12 @@ test("言語メニューで言語を替え、cookie に残し、メニューは�
   isMobile,
 }) => {
   test.skip(isMobile, "言語メニューの操作はデスクトップで確かめる");
-  await gotoStill(page, "/en/about");
+  await gotoStill(page, "/en/about?ref=release%2Fnotes&source=docs#details");
   await page.getByRole("button", { name: "Change language" }).click();
   const menu = page.getByRole("menu");
   await expect(menu).toBeVisible();
   await page.getByRole("menuitemradio", { name: "日本語" }).click();
-  await expect(page).toHaveURL(/\/ja\/about$/);
+  await expect(page).toHaveURL(/\/ja\/about\?ref=release%2Fnotes&source=docs#details$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "ja");
   // 退場の動きのために引き止めたポップアップが、終わったあとに外れる
   await expect(menu).toHaveCount(0);

@@ -3,7 +3,11 @@
 //! ウィンドウを閉じると配信が終わること。ホストの表示サーバーは要らない。
 #![cfg(target_os = "linux")]
 
+#[path = "embedded_compositor/drag.rs"]
+mod drag;
+
 use std::{
+    io::Write,
     os::{fd::AsFd, unix::net::UnixStream},
     path::PathBuf,
     sync::{
@@ -21,7 +25,7 @@ use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum,
     protocol::{
         wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat,
-        wl_shm, wl_shm_pool, wl_surface,
+        wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
     },
 };
 use wayland_protocols::{
@@ -45,6 +49,7 @@ fn color(x: i32, y: i32, n: u8) -> [u8; 3] {
 #[derive(Default)]
 struct Client {
     compositor: Option<wl_compositor::WlCompositor>,
+    subcompositor: Option<wl_subcompositor::WlSubcompositor>,
     shm: Option<wl_shm::WlShm>,
     wm: Option<xdg_wm_base::XdgWmBase>,
     seat: Option<wl_seat::WlSeat>,
@@ -83,6 +88,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
             state.globals.push(interface.clone());
             match interface.as_str() {
                 "wl_compositor" => state.compositor = Some(registry.bind(name, 4, qh, ())),
+                "wl_subcompositor" => state.subcompositor = Some(registry.bind(name, 1, qh, ())),
                 "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
                 "xdg_wm_base" => state.wm = Some(registry.bind(name, 1, qh, ())),
                 "wl_seat" => state.seat = Some(registry.bind(name, 9, qh, ())),
@@ -345,6 +351,8 @@ ignore!(
     wl_compositor::WlCompositor,
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
+    wl_subcompositor::WlSubcompositor,
+    wl_subsurface::WlSubsurface,
     wl_buffer::WlBuffer,
     wl_surface::WlSurface,
     xdg_positioner::XdgPositioner,
@@ -1197,4 +1205,162 @@ fn an_app_window_is_streamed_and_operated() {
     wait("the focus to leave", Duration::from_secs(5), || {
         (keyboard.settings().foreground != id).then_some(())
     });
+
+    nested_popups_are_streamed_and_operated(&display);
+    drag::between_windows(&display);
+}
+
+/// サブメニューの重なりと、子面だけの描画を、実際の Wayland 接続で確認する。
+fn nested_popups_are_streamed_and_operated(display: &str) {
+    const ID: &str = "nyaw-nested-popup-test";
+    const PARENT: [u8; 3] = [10, 20, 30];
+    const CHILD: [u8; 3] = [40, 50, 60];
+    const PIXELS: [[u8; 3]; 2] = [[70, 80, 90], [100, 110, 120]];
+    let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
+    let conn =
+        Connection::from_socket(UnixStream::connect(runtime.join(display)).unwrap()).unwrap();
+    let mut queue = conn.new_event_queue();
+    let qh = queue.handle();
+    let mut state = Client::default();
+    conn.display().get_registry(&qh, ());
+    queue.roundtrip(&mut state).unwrap();
+
+    let mut file =
+        std::fs::File::from(fs::memfd_create(c"nested-popups", fs::MemfdFlags::CLOEXEC).unwrap());
+    let buffers = [
+        (WIDTH, HEIGHT, [0; 3]),
+        (18, 16, PARENT),
+        (12, 10, CHILD),
+        (1, 1, PIXELS[0]),
+        (1, 1, PIXELS[1]),
+    ]
+    .into_iter()
+    .map(|(w, h, [r, g, b])| {
+        let offset = file.metadata().unwrap().len() as i32;
+        file.write_all(&[b, g, r, 255].repeat((w * h) as usize))
+            .unwrap();
+        (offset, w, h)
+    })
+    .collect::<Vec<_>>();
+    let pool = state.shm.as_ref().unwrap().create_pool(
+        file.as_fd(),
+        file.metadata().unwrap().len() as i32,
+        &qh,
+        (),
+    );
+    let mut buffers = buffers.into_iter().map(|(offset, w, h)| {
+        pool.create_buffer(offset, w, h, w * 4, wl_shm::Format::Xrgb8888, &qh, ())
+    });
+    let root_buffer = buffers.next().unwrap();
+    let parent_buffer = buffers.next().unwrap();
+    let child_buffer = buffers.next().unwrap();
+    let pixels: Vec<_> = buffers.collect();
+
+    let compositor = state.compositor.clone().unwrap();
+    let wm = state.wm.clone().unwrap();
+    let root = compositor.create_surface(&qh, ());
+    let root_xdg = wm.get_xdg_surface(&root, &qh, ());
+    let toplevel = root_xdg.get_toplevel(&qh, ());
+    toplevel.set_app_id(ID.into());
+    root.commit();
+    queue.roundtrip(&mut state).unwrap();
+    root.attach(Some(&root_buffer), 0, 0);
+    root.commit();
+    queue.roundtrip(&mut state).unwrap();
+
+    let mut menu = |parent, at: (i32, i32), size: (i32, i32), buffer| {
+        let surface = compositor.create_surface(&qh, ());
+        let xdg = wm.get_xdg_surface(&surface, &qh, ());
+        let positioner = wm.create_positioner(&qh, ());
+        positioner.set_size(size.0, size.1);
+        positioner.set_anchor_rect(at.0 - 1, at.1 - 1, 1, 1);
+        positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
+        positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
+        let popup = xdg.get_popup(Some(parent), &positioner, &qh, ());
+        positioner.destroy();
+        surface.commit();
+        queue.roundtrip(&mut state).unwrap();
+        surface.attach(Some(buffer), 0, 0);
+        surface.commit();
+        queue.roundtrip(&mut state).unwrap();
+        (surface, xdg, popup)
+    };
+    let (parent, parent_xdg, parent_popup) = menu(&root_xdg, (4, 5), (18, 16), &parent_buffer);
+    let (child, child_xdg, child_popup) = menu(&parent_xdg, (2, 3), (12, 10), &child_buffer);
+
+    let stream = Stream::start(window(ID)).unwrap();
+    let popups = wait("both nested popups", Duration::from_secs(5), || {
+        let popups = stream.popups();
+        (popups.len() == 2).then_some(popups)
+    });
+    assert_eq!(popups[0].image.rgba[..3], CHILD);
+    assert_eq!(popups[1].image.rgba[..3], PARENT);
+
+    let seen = state.events.lock().unwrap().len();
+    stream
+        .touch(touch(
+            TouchPhase::Move,
+            10.0 / WIDTH as f32,
+            12.0 / HEIGHT as f32,
+        ))
+        .unwrap();
+    wait(
+        "the pointer to enter the topmost popup",
+        Duration::from_secs(5),
+        || {
+            queue.roundtrip(&mut state).unwrap();
+            state.events.lock().unwrap()[seen..]
+                .iter()
+                .any(|e| e == "enter 4 4")
+                .then_some(())
+        },
+    );
+
+    let pixel = compositor.create_surface(&qh, ());
+    let sub = state
+        .subcompositor
+        .as_ref()
+        .unwrap()
+        .get_subsurface(&pixel, &child, &qh, ());
+    sub.set_desync();
+    let mut latency = Vec::new();
+    for i in 0..20 {
+        let k = i % pixels.len();
+        pixel.attach(Some(&pixels[k]), 0, 0);
+        pixel.damage_buffer(0, 0, 1, 1);
+        let started = Instant::now();
+        pixel.commit();
+        conn.flush().unwrap();
+        wait(
+            "the popup pixel after a subsurface-only commit",
+            Duration::from_secs(5),
+            || {
+                let popups = stream.popups();
+                (popups[0].image.rgba[..3] == PIXELS[k]).then_some(())
+            },
+        );
+        latency.push(started.elapsed());
+        queue.roundtrip(&mut state).unwrap();
+    }
+    latency.sort_unstable();
+    eprintln!(
+        "popup commit to captured pixels (n={}): p50={:?}, p95={:?}, max={:?}",
+        latency.len(),
+        latency[9],
+        latency[18],
+        latency[19]
+    );
+
+    sub.destroy();
+    pixel.destroy();
+    child_popup.destroy();
+    child_xdg.destroy();
+    child.destroy();
+    parent_popup.destroy();
+    parent_xdg.destroy();
+    parent.destroy();
+    toplevel.destroy();
+    root_xdg.destroy();
+    root.destroy();
+    queue.roundtrip(&mut state).unwrap();
 }

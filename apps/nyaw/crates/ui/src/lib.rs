@@ -2,8 +2,11 @@
 //! 基盤の項目もこのクレートを通して参照する。
 
 pub use panels::*;
+pub mod agent;
+pub mod apps;
 mod attach;
 mod cue;
+mod game_drop;
 pub mod keyboard;
 mod link;
 pub mod mirror;
@@ -14,6 +17,7 @@ pub mod prefs;
 mod quit;
 pub mod swipe;
 pub mod tour;
+pub use attach::{BAR_POPOVER_MAX_ROWS, BarSide, bar_popover};
 pub use nav_bar::*;
 pub use nyaw::*;
 pub use quit::{QuitDialog, QuitDialogBuild, ShowApp, ShowEmbeddedApp, quit_app, quit_dialog};

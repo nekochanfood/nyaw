@@ -36,6 +36,7 @@ Numbers marked with ※ refer to the [notes](#notes) on this page.
 | Operating system notifications as toasts                           | Yes         | Yes    | Yes        |
 | Screen and window mirroring                                        | Yes         | Yes    | Yes        |
 | Input to mirrored screens and windows                              | Yes         | Yes    | Yes        |
+| Forwarding a dragged selection from a mirrored view                | Yes         | Yes    | Partial ※13 |
 | Listing and launching apps                                         | Yes         | Yes    | Yes        |
 | Media information and playback control                             | Yes         | Yes    | Yes        |
 | Spatial audio (Steam Audio HRTF)                                   | Yes         | Yes    | Yes        |
@@ -73,6 +74,7 @@ See note ※1 for how Linux support was verified.
 | Operating system notifications as toasts                           | Partial ※9  | Partial | Partial    |
 | Screen and window mirroring                                        | Partial ※7  | Partial | Partial    |
 | Input to mirrored screens and windows                              | Partial ※7  | Partial | Partial    |
+| Forwarding a dragged selection from a mirrored view                | Partial ※13 | Partial | Partial ※13 |
 | Listing and launching apps                                         | Partial ※10 | Partial | Partial    |
 | Media information and playback control                             | Yes ※8      | Yes     | Partial    |
 | Spatial audio (Steam Audio HRTF)                                   | Yes         | Yes     | Partial    |
@@ -101,6 +103,7 @@ See note ※1 for how Linux support was verified.
 - **※9** Notifications on Linux: Notifications are read through D-Bus. See [notifications](#linux-notifications) for the differences between environments.
 - **※10** Launching apps on Linux: Apps appear in a Wayland compositor that runs inside nyaw, not on the desktop. See [launching apps](#linux-apps).
 - **※12** Blocking game input with OpenXR on Linux: Works only with Monado-based runtimes (WiVRn and Monado on Linux) that provide libmonado API 1.6 or later. Setting and clearing the block are verified, but whether a game actually stops receiving input is not verified.
+- **※13** Forwarding a dragged selection: Sending to a game requires that the running game can be identified. OpenVR always can; with OpenXR it works only when a single candidate remains. On Linux, limits depend on GNOME, sway, Hyprland and X11 (Wayland-native games on GNOME need the nyaw GNOME Shell extension; Qt apps and Chromium images, Xwayland apps). See [dragging a selection out of a mirrored view](/en/docs/usage#drag).
 
 ## Mirroring and input on Linux [#linux-mirroring]
 
@@ -113,7 +116,7 @@ The method and limits depend on the display server.
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | X11                                        | Uses XSHM and XTest.                                                                                                                                                                                          |
 | wlroots-based compositors                  | Uses `ext-image-copy-capture` (or `wlr-screencopy` where it is not supported), a virtual pointer and a virtual keyboard. `wlr-screencopy` cannot read the system cursor image, so nyaw shows its own pointer. |
-| Other Wayland desktops (KDE Plasma, GNOME) | Uses `xdg-desktop-portal` and PipeWire. The first time, choose a display in the sharing prompt of your desktop. Characters missing from the current keyboard layout may not be typed.                         |
+| Other Wayland desktops (KDE Plasma, GNOME) | On KDE Plasma and GNOME, nyaw uses the desktop's own screen capture (KWin's `zkde_screencast_unstable_v1`, Mutter's ScreenCast) with PipeWire, and sends input the same way (KWin's `org_kde_kwin_fake_input`, Mutter's RemoteDesktop). No sharing prompt appears. When these are unavailable, nyaw uses `xdg-desktop-portal` and PipeWire: the first time, choose the monitors you want to mirror in your desktop's sharing prompt; select every monitor if you use more than one. On GNOME, turn on "Allow Remote Interaction" — without it the screen is shown but cannot be operated. Characters missing from the current keyboard layout may not be typed. |
 
 ## Launching apps on Linux [#linux-apps]
 
@@ -129,6 +132,7 @@ A launched app connects to a Wayland compositor that runs inside nyaw instead of
   - When an X11 app opens an extra window that is not a dialog, such as a window detached in the Unity Editor, it appears on a panel on the surface of the main window's panel and moves with it. When you grab it, it slides along that surface until you pull it towards you or move it outside the main panel. Where such panels overlap, the one you last pressed or grabbed is in front. Its navigation bar has a close button, and it cannot be minimized. A small window gets a small panel. You cannot drag across panels (for example, to dock a tab back into another window).
   - The panel's close button closes the app's window, and when the app's window closes, its panel closes too. If the app does not close (for example, it asks to save), pressing the close button again closes only the panel.
   - Minimising an app's window puts its panel away on the bar. The bar's button brings it back.
+  - On a panel that has a button on the dashboard's bar (a display or an app's window), pressing the title in the navigation bar opens a list of the same kind. Choosing an item switches to that stream, showing the dashboard first if it is hidden. The panel's own stream is marked, and pressing it does nothing. The title of a window that has no button on the bar, such as a window attached to its main window, cannot be pressed.
   - Resizing a panel by its corner resizes the app's window as well, within the minimum and maximum sizes the app sets. A panel on the dashboard keeps its bottom edge in place while resizing.
   - The panel's navigation bar takes the place of the title bar, so many apps (such as KDE and Qt apps) do not show one. Apps that draw their own title bar, such as GTK4 apps, keep it, and its close and minimise buttons work too.
 - **More windows**: Launching an app such as a browser again while it runs in nyaw opens a new window, as on the desktop, and that window also appears in nyaw. An app that already runs on the desktop may open its window on the desktop when launched from nyaw (Firefox does), so the launcher greys it out and it can't be pressed. Close it on the desktop first.

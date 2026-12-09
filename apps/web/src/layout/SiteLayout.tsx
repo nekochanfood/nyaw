@@ -20,13 +20,8 @@ export function SiteLayout({ children }: { children: ReactNode }) {
     select: (s) => s.matches.some((m) => m.routeId === "/$locale/docs/$" && m.status === "success"),
   });
   const Main = docsPage ? "div" : "main";
-  // ブランディングページ（ランディングページ）だけ、本文のカードにブランドのテーマを当て、後ろに丸を出す
+  // ブランディングページ（ランディングページ）だけ、角丸のカードに本文を収め、ブランドのテーマを当てて、後ろに丸を出す
   const landing = useBubblesPage();
-  // About とダウンロードのページは、本文のカードを帯と同じ色にして、帯の内側と外側を一続きに見せる
-  const flat = useRouterState({
-    select: (s) =>
-      s.matches.some((m) => m.routeId === "/$locale/about" || m.routeId === "/$locale/download"),
-  });
   // ページを移っても <html> は描き直されないので、言語を切り替えたら合わせる
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -42,21 +37,23 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       {/* ヘッダーは上辺の帯に載せる。本文のカードの外に置き、フッターと同じく帯の色の上に並ぶ */}
       <Header />
       {/*
-        帯の内側に載る本文のカード。幅は frame-x が決め（高さから 3:2 を作れるときは 3:2、幅が足りないときは画面の幅いっぱい）、
-        高さは帯の内側の高さを下限にして、中身が収まらないときは縦に伸びる。下端だけを丸め、その先の帯の色にフッターが続く。
-        上端の角は、画面に固定した
+        本文を載せる箱。幅は frame-x が決め（高さから 3:2 を作れるときは 3:2、幅が足りないときは画面の幅いっぱい）、
+        高さは帯の内側の高さを下限にして、中身が収まらないときは縦に伸びる。
+        角丸のカードにするのはランディングページだけで、ほかのページは地を持たない平らな箱にする（ページ全体の地がそのまま見え、角も帯も見えない）。
+        ランディングページでは、下端だけを丸め、その先の帯の色にフッターが続く。上端の角は、画面に固定した
         帯（__root）が丸める。clip は hidden と違いスクロールの箱を作らないので、中の sticky が効いたまま角で切り取れる。
-        角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする。About とダウンロードのページは地が帯と同じ色で角が見えないので、横は
-        切らない（特徴のカルーセルを画面の左右の端まで広げる）
+        角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする。平らな箱は、横は切らない（About ページの特徴のカルーセルを
+        画面の左右の端まで広げる）
       */}
       <div
         data-card
-        data-flat={flat ? "" : undefined}
+        data-flat={landing ? undefined : ""}
         data-brand={landing ? "" : undefined}
         className={cx(
-          "frame-x relative isolate flex min-h-(--frame-height) flex-col rounded-b-(--frame-radius-base) [corner-shape:round]",
-          flat ? "bg-frame overflow-y-clip" : "bg-card overflow-clip",
-          landing && "brand-wipe",
+          "frame-x relative isolate flex min-h-(--frame-height) flex-col",
+          landing
+            ? "brand-wipe overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]"
+            : "overflow-y-clip",
         )}
       >
         {landing && <Bubbles />}

@@ -10,8 +10,9 @@ use openxr as xr;
 
 use crate::gpu::{self, Gpu};
 use crate::{
-    Battery, Device, DeviceInfo, Frame, Hand, HandSkeleton, OpenXrMode, OverlayId, Pose, Quat,
-    RawController, ReferenceSpace, Runtime, TrackingOrigin, Vec3, VrBackend, VrError,
+    Battery, Device, DeviceInfo, DeviceNames, Frame, Hand, HandSkeleton, MonadoControl, OpenXrMode,
+    OverlayId, Pose, Quat, RawController, ReferenceSpace, Runtime, TrackingOrigin, Vec3, VrBackend,
+    VrError,
 };
 
 static MODE: AtomicU8 = AtomicU8::new(OpenXrMode::Auto as u8);
@@ -254,6 +255,8 @@ pub(crate) struct OpenXrBackend {
     /// 最後に libmonado から読んだ時刻と、デバイス一覧・電池（[`MONADO_REFRESH`] ごとに読み直す）。
     monado_snapshot: (Option<std::time::Instant>, Vec<DeviceInfo>, Vec<Battery>),
     runtime_name: String,
+    /// システム（HMD）の名前。診断出力で使う。
+    system_name: String,
     /// 両目に映る範囲（最初に目の位置が取得できたフレームで読み取る）。
     fov: Option<crate::Fov>,
     gpu: Gpu,
@@ -307,11 +310,10 @@ impl OpenXrBackend {
             .system(xr::FormFactor::HEAD_MOUNTED_DISPLAY)
             .map_err(xr_err("xrGetSystem"))?;
 
-        let max_layers = instance
+        let system_props = instance
             .system_properties(system)
-            .map_err(xr_err("xrGetSystemProperties"))?
-            .graphics_properties
-            .max_layer_count as usize;
+            .map_err(xr_err("xrGetSystemProperties"))?;
+        let max_layers = system_props.graphics_properties.max_layer_count as usize;
         let gpu = create_gpu(&instance, system)?;
         let session = create_session(&instance, system, &gpu, standalone)?;
         let (session, waiter, stream) = session;
@@ -501,6 +503,7 @@ impl OpenXrBackend {
             monado: monado::connect_loaded(),
             monado_snapshot: (None, Vec::new(), Vec::new()),
             runtime_name,
+            system_name: system_props.system_name,
             gpu,
             instance,
         })
@@ -735,6 +738,28 @@ impl OpenXrBackend {
             });
         }
         out
+    }
+
+    /// いま各手に割り当たっているインタラクションプロファイル（診断出力用。姿勢や入力は含まない）。
+    fn interaction_profiles(&self) -> Vec<(Hand, String)> {
+        HANDS
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, (hand, _))| {
+                let profile_path = self
+                    .session
+                    .current_interaction_profile(self.hand_paths[i])
+                    .ok()?;
+                if profile_path == xr::Path::NULL {
+                    return None;
+                }
+                let profile = self.instance.path_to_string(profile_path).ok()?;
+                let profile = profile
+                    .trim_start_matches("/interaction_profiles/")
+                    .to_owned();
+                (!profile.is_empty()).then_some((hand, profile))
+            })
+            .collect()
     }
 
     /// libmonado からデバイスの一覧と電池を読み直す（間隔が過ぎたときだけ）。
@@ -1064,6 +1089,30 @@ fn from_posef(p: xr::Posef) -> Pose {
 }
 
 impl VrBackend for OpenXrBackend {
+    fn device_names(&mut self) -> DeviceNames {
+        self.refresh_monado_devices();
+        let mut names = DeviceNames {
+            hmd: (!self.system_name.is_empty()).then(|| self.system_name.clone()),
+            controllers: Vec::new(),
+        };
+        for info in &self.monado_snapshot.1 {
+            match &info.device {
+                Device::Hmd => names.hmd = Some(info.name.clone()),
+                Device::Controller(hand) => names.controllers.push((*hand, info.name.clone())),
+                Device::Tracker(_) => {}
+            }
+        }
+        if names.controllers.is_empty() {
+            // インタラクションプロファイルは xrSyncActions でしか選ばれない。起動直後で poll より前なので一度同期する
+            // （セッションにフォーカスが無ければ失敗し、その場合は名前が得られない）。
+            let _ = self
+                .session
+                .sync_actions(&[xr::ActiveActionSet::new(&self.action_set)]);
+            names.controllers = self.interaction_profiles();
+        }
+        names
+    }
+
     fn fov(&self) -> Option<crate::Fov> {
         self.fov
     }
@@ -1072,70 +1121,18 @@ impl VrBackend for OpenXrBackend {
         self.clients.pids()
     }
 
-    fn devices(&mut self) -> Vec<DeviceInfo> {
-        self.refresh_monado_devices();
-        self.monado_snapshot.1.clone()
+    fn forwarding_apps(&mut self) -> Option<Vec<u32>> {
+        self.clients.identified_pids()
     }
 
-    fn recenter(&mut self) -> bool {
-        self.monado.as_mut().is_some_and(|c| c.recenter())
+    fn check_forwarding_apps(&mut self) -> Option<std::sync::mpsc::Receiver<Option<Vec<u32>>>> {
+        Some(self.clients.check_forwarding_apps())
     }
 
-    fn reference_space_offset(&mut self, space: ReferenceSpace) -> Option<Pose> {
-        self.monado
-            .as_mut()
-            .and_then(|c| c.reference_space_offset(to_monado_space(space)))
-            .map(from_monado_pose)
-    }
-
-    fn set_reference_space_offset(&mut self, space: ReferenceSpace, offset: Pose) -> bool {
-        self.monado.as_mut().is_some_and(|c| {
-            c.set_reference_space_offset(to_monado_space(space), to_monado_pose(offset))
-        })
-    }
-
-    fn tracking_origins(&mut self) -> Vec<TrackingOrigin> {
-        self.monado
-            .as_mut()
-            .and_then(|c| c.tracking_origins())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|o| TrackingOrigin {
-                name: o.name,
-                offset: o.offset.map(from_monado_pose),
-            })
-            .collect()
-    }
-
-    fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool {
-        self.monado
-            .as_mut()
-            .is_some_and(|c| c.set_tracking_origin_offset(index, to_monado_pose(offset)))
-    }
-
-    fn set_primary_app(&mut self, pid: u32) -> bool {
-        match (self.monado.as_mut(), comm_of(pid)) {
-            (Some(conn), Some(comm)) => conn.set_primary_by_name(&comm),
-            _ => false,
-        }
-    }
-
-    fn set_focused_app(&mut self, pid: u32) -> bool {
-        match (self.monado.as_mut(), comm_of(pid)) {
-            (Some(conn), Some(comm)) => conn.set_focused_by_name(&comm),
-            _ => false,
-        }
-    }
-
-    fn set_chroma_key(&mut self, key: crate::ChromaKey) -> bool {
-        self.monado.as_mut().is_some_and(|c| {
-            c.set_chroma_key(monado::ChromaKey {
-                min: key.min,
-                max: key.max,
-                curve: key.curve,
-                despill: key.despill,
-            })
-        })
+    fn monado(&mut self) -> Option<&mut dyn MonadoControl> {
+        // libmonado に接続できていないランタイムでは、操作の入口自体を返さない。
+        self.monado.as_ref()?;
+        Some(self)
     }
 
     fn block_app_input(&mut self, block: bool) {
@@ -1378,6 +1375,74 @@ impl VrBackend for OpenXrBackend {
         }
         self.submit_with(id.0, image.width(), image.height(), true, |gpu, target| {
             gpu.convert(target, image, vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+        })
+    }
+}
+
+impl MonadoControl for OpenXrBackend {
+    fn devices(&mut self) -> Vec<DeviceInfo> {
+        self.refresh_monado_devices();
+        self.monado_snapshot.1.clone()
+    }
+
+    fn recenter(&mut self) -> bool {
+        self.monado.as_mut().is_some_and(|c| c.recenter())
+    }
+
+    fn reference_space_offset(&mut self, space: ReferenceSpace) -> Option<Pose> {
+        self.monado
+            .as_mut()
+            .and_then(|c| c.reference_space_offset(to_monado_space(space)))
+            .map(from_monado_pose)
+    }
+
+    fn set_reference_space_offset(&mut self, space: ReferenceSpace, offset: Pose) -> bool {
+        self.monado.as_mut().is_some_and(|c| {
+            c.set_reference_space_offset(to_monado_space(space), to_monado_pose(offset))
+        })
+    }
+
+    fn tracking_origins(&mut self) -> Vec<TrackingOrigin> {
+        self.monado
+            .as_mut()
+            .and_then(|c| c.tracking_origins())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|o| TrackingOrigin {
+                name: o.name,
+                offset: o.offset.map(from_monado_pose),
+            })
+            .collect()
+    }
+
+    fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool {
+        self.monado
+            .as_mut()
+            .is_some_and(|c| c.set_tracking_origin_offset(index, to_monado_pose(offset)))
+    }
+
+    fn set_primary_app(&mut self, pid: u32) -> bool {
+        match (self.monado.as_mut(), comm_of(pid)) {
+            (Some(conn), Some(comm)) => conn.set_primary_by_name(&comm),
+            _ => false,
+        }
+    }
+
+    fn set_focused_app(&mut self, pid: u32) -> bool {
+        match (self.monado.as_mut(), comm_of(pid)) {
+            (Some(conn), Some(comm)) => conn.set_focused_by_name(&comm),
+            _ => false,
+        }
+    }
+
+    fn set_chroma_key(&mut self, key: crate::ChromaKey) -> bool {
+        self.monado.as_mut().is_some_and(|c| {
+            c.set_chroma_key(monado::ChromaKey {
+                min: key.min,
+                max: key.max,
+                curve: key.curve,
+                despill: key.despill,
+            })
         })
     }
 }

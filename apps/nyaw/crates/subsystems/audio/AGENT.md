@@ -41,6 +41,7 @@ Speaker;             // パネルスピーカーの定義
 Layout;              // スピーカー配置（Auto, Mono, Stereo）
 Sound;               // 音声リソース指定（ファイルパスまたはインライン WAV）
 Spatializer;         // 空間音響バックエンド（Hrtf または Panning）
+OutputInfo;          // 開いている出力デバイス（名前・サンプルレート・チャンネル数。診断出力用）
 ```
 
 ## テスト手法

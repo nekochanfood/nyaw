@@ -79,6 +79,12 @@ pub struct Record<'a> {
     pub target: &'a str,
     pub msg: &'a str,
     pub fields: &'a [(&'a str, String)],
+    /// ブロックとして出す。`true` では先頭に `msg` を見出しとする logfmt の 1 行
+    /// （タイムスタンプ・レベル・ターゲット付き）を出し、続けて `body` をそのまま複数行で出力する
+    /// （診断情報のように、貼り付けてそのまま使える形で見せたい塊用）。
+    pub block: bool,
+    /// ブロックの本体。`block` が `false` では空。
+    pub body: &'a str,
 }
 
 /// ログの出力先。`line` は改行を含まない logfmt の 1 行。
@@ -199,6 +205,7 @@ pub fn dispatch(record: &Record) {
 }
 
 /// `level=info msg=...` のような logfmt の 1 行を生成する。先頭は常に `ts level target msg`、以降 `fields` を順に出力する。
+/// ブロック（`block`）では、見出しの行の後に改行と本体を続ける。
 pub fn format(record: &Record, ts: SystemTime) -> String {
     let mut out = String::with_capacity(96);
     out.push_str("ts=");
@@ -209,6 +216,10 @@ pub fn format(record: &Record, ts: SystemTime) -> String {
     push_pair(&mut out, "msg", record.msg);
     for (k, v) in record.fields {
         push_pair(&mut out, k, v);
+    }
+    if record.block && !record.body.is_empty() {
+        out.push('\n');
+        out.push_str(record.body);
     }
     out
 }
@@ -235,6 +246,10 @@ fn format_terminal(record: &Record, ts: SystemTime, color: bool) -> String {
     push_value(&mut out, record.msg);
     for (k, v) in record.fields {
         push_pair(&mut out, k, v);
+    }
+    if record.block && !record.body.is_empty() {
+        out.push('\n');
+        out.push_str(record.body);
     }
     out
 }
@@ -306,8 +321,10 @@ struct Bridge;
 
 static BRIDGE: Bridge = Bridge;
 
-/// 内部の都合を info・warn で記録する外部クレート（D-Bus の zbus など）。error 未満は debug として扱う。
-const CHATTY: &[&str] = &["zbus"];
+/// 内部の都合を info・warn で記録する外部クレート（D-Bus の zbus、クリップボードの arboard など）。error 未満は
+/// debug として扱う。arboard は、Wayland の data-control が無いコンポジタ（GNOME など）で、`Clipboard::new` のたびに
+/// X11 へ切り替えた旨を warn で記録する。選択の読み取りが押すたびに呼ぶため、そのままでは同じ警告が並ぶ。
+const CHATTY: &[&str] = &["zbus", "arboard"];
 
 fn bridged_level(target: &str, level: log::Level) -> Level {
     let level = from_log_level(level);
@@ -337,6 +354,8 @@ impl log::Log for Bridge {
             target: record.target(),
             msg: &msg,
             fields: &[],
+            block: false,
+            body: "",
         });
     }
 
@@ -383,6 +402,8 @@ macro_rules! log {
                 target: ::std::module_path!(),
                 msg: ::std::convert::AsRef::<str>::as_ref(&$msg),
                 fields: &fields,
+                block: false,
+                body: "",
             });
         }
     }};
@@ -417,6 +438,23 @@ macro_rules! info {
     ($($t:tt)*) => { $crate::log!($crate::Level::Info, $($t)*) };
 }
 
+/// 見出しの行（通常の logfmt）の後に本体を複数行で続けて出力する。起動時の診断情報用。
+#[macro_export]
+macro_rules! info_block {
+    ($msg:expr, $body:expr) => {{
+        if $crate::enabled($crate::Level::Info) {
+            $crate::dispatch(&$crate::Record {
+                level: $crate::Level::Info,
+                target: ::std::module_path!(),
+                msg: ::std::convert::AsRef::<str>::as_ref(&$msg),
+                fields: &[],
+                block: true,
+                body: ::std::convert::AsRef::<str>::as_ref(&$body),
+            });
+        }
+    }};
+}
+
 #[macro_export]
 macro_rules! warn {
     ($($t:tt)*) => { $crate::log!($crate::Level::Warn, $($t)*) };
@@ -442,6 +480,11 @@ mod tests {
         assert_eq!(bridged_level("zbus::conn", L::Trace), Level::Trace);
         assert_eq!(bridged_level("zbus::conn", L::Error), Level::Error);
         assert_eq!(bridged_level("zbusy", L::Warn), Level::Warn);
+        assert_eq!(
+            bridged_level("arboard::platform::linux", L::Warn),
+            Level::Debug
+        );
+        assert_eq!(bridged_level("arboard", L::Error), Level::Error);
         assert_eq!(bridged_level("gpui", L::Warn), Level::Warn);
     }
 
@@ -460,6 +503,8 @@ mod tests {
             target: "vr",
             msg,
             fields,
+            block: false,
+            body: "",
         }
     }
 
@@ -474,6 +519,39 @@ mod tests {
         assert_eq!(
             line,
             "ts=1970-01-01T00:00:00.000Z level=info target=vr msg=\"runtime selected\" runtime=NoVr fallback=true"
+        );
+    }
+
+    #[test]
+    fn block_records_keep_the_heading_line_then_the_body() {
+        let body = "Version:\tv1\nOS:\t\tLinux x86_64";
+        let record = Record {
+            block: true,
+            body,
+            ..rec(Level::Info, "environment", &[])
+        };
+        let expected = "ts=1970-01-01T00:00:00.000Z level=info target=vr msg=environment\nVersion:\tv1\nOS:\t\tLinux x86_64";
+        assert_eq!(format(&record, at(0)), expected);
+        // 端末表示でも見出し行の後に本体が続く。
+        let terminal = format_terminal(&record, at(0), false);
+        assert!(
+            terminal.contains("INFO") && terminal.contains("vr"),
+            "{terminal}"
+        );
+        assert!(
+            terminal.ends_with(&format!("environment\n{body}")),
+            "{terminal:?}"
+        );
+        // シンクへも同じ形で届く。
+        let capture = Capture::default();
+        let logger = Logger::new(Level::Info).sink(capture.clone());
+        logger.log(&record);
+        let lines = capture.0.lock().unwrap();
+        assert_eq!(lines.len(), 1);
+        assert!(
+            lines[0].ends_with(&format!("msg=environment\n{body}")),
+            "{:?}",
+            lines[0]
         );
     }
 

@@ -14,7 +14,9 @@ GPUI の非表示（オフスクリーン）ウィンドウを用いてパネル
 
 | メソッド | 呼ぶ時点と用途 |
 |---|---|
-| `start` | フレームループの開始時に一度。書体の登録など。 |
+| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:c5942dc041ea0b9f10c7da2711fc43afef97f2fd65f2b841d9e3fbceb4c205a3 -->  `termination_requested` | アプリ側の終了要求を毎フレーム確認する。既定は `false`。 |
+| `start` | フレームループの開始時に一度。書体の登録など。 <!-- /coderabbit-ai-generated:v1 --> |
+
 | `sync_settings` | 毎フレーム、パネルごと。`kernel` が解釈しない設定の反映。`true` を返すと全パネルを描き直す。 |
 | `tooltips_shown` | ツールチップを手に振り分けるとき。 |
 | `redraws_all` | パネルの描画を判断するとき。`true` の間は表示中の全パネルを毎フレーム描き直す。 |
@@ -52,6 +54,7 @@ panels::capture(window, cx);
 - `titled`, `titled_text`, `with_title`, `without_nav_bar`: ナビゲーションバーのタイトルおよび表示制御。バーはアプリが作成する（`Shell::nav_bar`）。
 - `dockable`, `docked_to`: ドックへの着脱の可否および初期ドッキング先。
 - `with_os_keyboard`, `typing`: 仮想キーボード連携の指定。
+- `title_menu`: ナビゲーションバーのタイトルを、押すと渡した処理を呼ぶ Ghost ボタン（右に `caret-up-down`）にする。既定では押せない（オプトイン）。処理は、ポップオーバーを `ui::bar_popover` で開く（[`../ui/AGENT.md`](../ui/AGENT.md) の「タイトルのポップオーバー」）。
 - `minimizable`, `source_minimizable`, `closes_source`: ナビゲーションバーの最小化ボタンと閉じるボタンの動作。`closes_source` の閉じるボタンは `PanelCommand::CloseSource` を送り、配信しているウィンドウを閉じるようアプリに頼む（[`../kernel/AGENT.md`](../kernel/AGENT.md)）。
 - `with_veil`: 開いている間の空間暗転演出の付与。
 - `full_detail`: 距離によらず最高の精細さ（LOD0）で描く（いつも読ませたいパネル）。

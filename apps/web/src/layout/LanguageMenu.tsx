@@ -12,13 +12,13 @@ import { buttonClass, menuItemClass } from "@/ui/variants";
 /** 言語を切り替え、次にルート（`/`）を開いたときのために cookie に残す */
 export function useChangeLocale() {
   const navigate = useNavigate();
-  const { pathname, hash } = useLocation();
+  const { pathname, searchStr, hash } = useLocation();
   return (locale: string) => {
     if (!isLocale(locale)) return;
     document.cookie = `${LOCALE_COOKIE}=${locale}; path=/; max-age=31536000; samesite=lax`;
     // 同じページの言語を替えるだけなので、スクロールの位置は保つ
     void navigate({
-      href: switchLocale(pathname, locale) + (hash ? `#${hash}` : ""),
+      href: switchLocale(pathname, locale) + searchStr + (hash ? `#${hash}` : ""),
       resetScroll: false,
     });
   };

@@ -377,3 +377,130 @@ fn opening_a_mirrored_app_apart_moves_its_panel(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
 }
+
+/// ダッシュボードのバーに並ぶ配信のナビゲーションバーでは、タイトルが押せるボタンになり、押すと同じ種類の配信だけの一覧が
+/// 開く（ディスプレイならディスプレイ、アプリならアプリ）。付属するウィンドウなど、バーに並ばない配信のタイトルは押せない。
+#[gpui::test]
+fn title_opens_the_streams_of_its_own_kind(cx: &mut TestAppContext) {
+    let bar = cx
+        .add_window(|_, cx| {
+            cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+            Dashboard::new(1, summon, summon, cx)
+        })
+        .root(cx)
+        .unwrap();
+    let screen = |name: &str, n| {
+        kernel::desktop::mock::with_target(
+            kernel::desktop::mock::source(name, SourceKind::Screen),
+            n,
+        )
+    };
+    bar.update(cx, |d, cx| {
+        d.add_stream(7, SourceKind::Window, "Editor".into(), None, false, cx);
+        d.add_stream(8, SourceKind::Window, "Browser".into(), None, false, cx);
+        d.add_stream(4, SourceKind::Screen, "Display 1".into(), None, true, cx);
+        d.streams.push(Stream {
+            key: "dashboard-screen-0".into(),
+            target: Target::Screen(screen("Display 2", 2)),
+            kind: SourceKind::Screen,
+            name: "Display 2".into(),
+            icon: None,
+            stashed: true,
+        });
+    });
+    let spec = mirror_spec(
+        screen("Display 1", 1),
+        None,
+        Some(bar.downgrade()),
+        1,
+        true,
+        true,
+    );
+    let nav_spec = cx.update(|cx| {
+        ui::install(cx);
+        spec.nav_bar_spec(4, cx).unwrap()
+    });
+    let (_nav, ncx) =
+        cx.add_window_view(|window, cx| ui::PanelRoot::new(nav_spec.build(5, window, cx)));
+    ncx.update(|window, cx| {
+        cx.default_global::<PanelControl>()
+            .panels
+            .entry(5)
+            .or_default()
+            .status
+            .pointed = true;
+        window.refresh();
+    });
+    ncx.run_until_parked();
+    click(ncx, "nav-title");
+    let popover = ncx.update(|_, cx| cx.default_global::<PanelControl>().spawns.pop().unwrap());
+    assert!(
+        popover.parent().is_some_and(|p| p.panel == 4 && p.dismiss),
+        "配信パネルの上に開き、外側押下で閉じるはず"
+    );
+    let (_menu, mcx) =
+        cx.add_window_view(|window, cx| ui::PanelRoot::new(popover.build(9, window, cx)));
+    mcx.run_until_parked();
+    for shown in ["dashboard-stream-4", "dashboard-screen-0"] {
+        assert!(mcx.debug_bounds(shown).is_some(), "{shown}");
+    }
+    for hidden in ["dashboard-stream-7", "dashboard-stream-8"] {
+        assert!(mcx.debug_bounds(hidden).is_none(), "{hidden}");
+    }
+
+    // アプリの配信からは、アプリの一覧が開く。
+    let spec = mirror_spec(
+        kernel::desktop::mock::source("Editor", SourceKind::Window),
+        None,
+        Some(bar.downgrade()),
+        1,
+        false,
+        false,
+    );
+    let nav_spec = cx.update(|cx| spec.nav_bar_spec(7, cx).unwrap());
+    let (_nav, ncx) =
+        cx.add_window_view(|window, cx| ui::PanelRoot::new(nav_spec.build(5, window, cx)));
+    ncx.update(|window, cx| {
+        cx.default_global::<PanelControl>()
+            .panels
+            .entry(5)
+            .or_default()
+            .status
+            .pointed = true;
+        window.refresh();
+    });
+    ncx.run_until_parked();
+    click(ncx, "nav-title");
+    let popover = ncx.update(|_, cx| cx.default_global::<PanelControl>().spawns.pop().unwrap());
+    let (_menu, mcx) =
+        cx.add_window_view(|window, cx| ui::PanelRoot::new(popover.build(10, window, cx)));
+    mcx.run_until_parked();
+    for shown in ["dashboard-stream-7", "dashboard-stream-8"] {
+        assert!(mcx.debug_bounds(shown).is_some(), "{shown}");
+    }
+    assert!(mcx.debug_bounds("dashboard-stream-4").is_none());
+
+    // ダッシュボードのない配信と付属するウィンドウは、タイトルを押せない。
+    let main = kernel::desktop::mock::source("Editor", SourceKind::Window);
+    let specs = [
+        mirror_spec(main.clone(), None, None, 1, false, false),
+        attached_spec(main, None, 7, 0),
+    ];
+    for spec in specs {
+        let nav_spec = cx.update(|cx| spec.nav_bar_spec(7, cx).unwrap());
+        let (_nav, ncx) =
+            cx.add_window_view(|window, cx| ui::PanelRoot::new(nav_spec.build(5, window, cx)));
+        ncx.update(|window, cx| {
+            cx.default_global::<PanelControl>()
+                .panels
+                .entry(5)
+                .or_default()
+                .status
+                .pointed = true;
+            window.refresh();
+        });
+        ncx.run_until_parked();
+        assert!(ncx.debug_bounds("nav-close").is_some());
+        assert!(ncx.debug_bounds("nav-title").is_none());
+    }
+}

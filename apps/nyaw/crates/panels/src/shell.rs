@@ -1,22 +1,32 @@
 //! アプリがフレームループに差し込む動作（[`Shell`]）。UI の基盤は、見た目、素材、アプリ固有の設定と画面をここを通して扱い、
 //! 直接は参照しない。
 
-use std::{path::Path, rc::Rc};
+use std::rc::Rc;
 
 use super::*;
 
 /// アプリがフレームループに差し込む動作。どのメソッドも既定では何もしないため、アプリは必要なものだけを実装する。
 /// [`set_shell`] で差し込む。差し込まなければ、すべて既定の動作になる。
 pub trait Shell: 'static {
+    /// アプリ側の終了要求（シグナルなど）。フレームループが毎フレーム確認する。
+    fn termination_requested(&self) -> bool {
+        false
+    }
+
     /// フレームループの開始時に一度呼ぶ（最初の設定の反映の後、パネルを開く前）。フォントの登録などを行う。
     fn start(&self, cx: &mut App) {
         let _ = cx;
     }
 
-    /// アプリの設定を反映する。`app` は `kernel` が解釈しない設定のテーブル、`path` は書き戻し先（テスト用のカーネルでは
-    /// `None`）。値が変わった場合は `true` を返す（全パネルを描き直す）。毎フレーム、パネルごとに呼ぶ。
-    fn sync_settings(&self, app: &toml::Table, path: Option<&Path>, cx: &mut App) -> bool {
-        let _ = (app, path, cx);
+    /// アプリの設定を反映する。`app` は `kernel` が解釈しない設定のテーブル、`store` は共有の保存担当（テスト用の
+    /// カーネルでは `None`）。値が変わった場合は `true` を返す。毎フレーム、パネルごとに呼ぶ。
+    fn sync_settings(
+        &self,
+        app: &toml::Table,
+        store: Option<&kernel::config::Store>,
+        cx: &mut App,
+    ) -> bool {
+        let _ = (app, store, cx);
         false
     }
 
@@ -94,6 +104,23 @@ pub trait Shell: 'static {
         let _ = (panel, input, cx);
     }
 
+    /// 配信で運んだ中身を送るゲームを、特定できないか（[`Kernel::set_game_blocked`]）。配信を押している間、毎フレーム呼ぶ。
+    fn game_blocked(&self, cx: &mut App) -> bool {
+        let _ = cx;
+        false
+    }
+
+    /// [`Shell::game_blocked`] を確認している最中か（[`Kernel::set_game_checking`]）。配信を押している間、毎フレーム呼ぶ。
+    fn game_checking(&self, cx: &mut App) -> bool {
+        let _ = cx;
+        false
+    }
+
+    /// 配信で運んだ中身を、ゲームへ送った（送れずに離した場合を含む）。`source` は、運び始めた配信のパネル。`window` は、パネルの寸法を測るために使う。
+    fn game_dropped(&self, source: PanelId, window: &Window, cx: &mut App) {
+        let _ = (source, window, cx);
+    }
+
     /// `panel` に入力を配送した直後に呼ぶ。部品が登録した依頼（`requests`）を取り出す。
     fn after_input(&self, panel: PanelId, window: &mut Window, cx: &mut App) {
         let _ = (panel, window, cx);
@@ -104,6 +131,8 @@ pub trait Shell: 'static {
 pub struct Bar {
     /// タイトル（[`PanelSpec::titled`] / [`PanelSpec::titled_text`]）。
     pub title: Option<Title>,
+    /// タイトルを押せるボタンにする（[`PanelSpec::title_menu`]）。
+    pub title_menu: Option<TitleMenu>,
     /// OS キーボードのトグルを表示する（[`PanelSpec::with_os_keyboard`]）。
     pub os_keyboard: bool,
     /// ドックの着脱を操作できる（[`PanelSpec::dockable`]）。

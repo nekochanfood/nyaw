@@ -2,9 +2,9 @@
 //! screen, even though the bar it belongs to is farther from the head than the screen. Runs the real wrist and
 //! dashboard on the novr emulator.
 
+use app_shell::AppShell as Wrist;
 use gpui::TestAppContext;
 use testkit::{Button, Driver, NoVrKit};
-use wrist::Wrist;
 
 fn settle(kit: &mut NoVrKit<Wrist>) {
     for _ in 0..40 {

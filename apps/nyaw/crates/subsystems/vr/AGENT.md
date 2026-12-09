@@ -8,7 +8,8 @@ OpenVR、OpenXR、およびデスクトップウィンドウ上で動作する�
 
 ```rust
 connect(runtime);                 // 指定ランタイムへの接続
-VrBackend;                        // ランタイム抽象化トレイト
+VrBackend;                        // ランタイム抽象化トレイト（VrBackend::monado が Monado 系操作を返す）
+MonadoControl;                    // libmonado の操作（デバイス一覧、リセンター、主アプリ切り替え、クロマキー）
 Runtime;                          // ランタイム種別（Novr, OpenVr, OpenXr）
 novr::Emulator;                   // デスクトップエミュレーター実装
 Fov;                              // 視野角情報（両目重複範囲とセーフエリア）
@@ -39,6 +40,12 @@ VR 機器が接続されていない環境や日常的な開発・テストの�
 次の vsync までの待機時間は、ドライバが返す表示周波数・vsync からの経過時間・表示までの遅延から求める。Linux の null ドライバは範囲外の表示周波数を返すため、これらの値は範囲（10〜1000Hz、1 周期以内、0〜1 秒）を検査し、範囲外であれば 90Hz・1 周期・0 とみなす。
 
 SteamVR の OpenXR ランタイムは `XR_EXTX_overlay` を提供しない。そのため SteamVR では、`--openxr` を指定しても OpenXR のオーバーレイセッションは生成できず、OpenVR に接続する（`connect` のフォールバック）。
+
+### 実行中のゲーム
+
+`VrBackend::scene_app` は、ランタイムが 1 つに決めて知らせる、実行中のゲーム（シーンアプリ）のプロセス ID を返す。OpenVR は `GetCurrentSceneProcessId` で調べる。OpenXR と novr には知らせる手段が無いので `None` を返す。
+
+`VrBackend::scene_apps` は、ゲームの候補のプロセス ID を返す。既定は `scene_app` の 1 件で、OpenXR だけは推定する（推定の方法は「OpenXR のセッションの種類」と並ぶ「実行中のゲームの候補」の項）。呼び出し側（`kernel` の `desktop_panels/forward.rs` の `game`）は、候補が 1 つならそれを使い、複数なら、ウィンドウを持つものがちょうど 1 つの場合だけ決める。決められなければ送らない。
 
 ### アクションバインディング
 
@@ -79,12 +86,12 @@ OpenVR 環境における操作は、SteamVR Input システム（`openvr/action
 - **背景の合成方式**: 主アプリのセッションでは、`xrEndFrame` の合成方式をランタイムが返す一覧から `ALPHA_BLEND`、`ADDITIVE`、`OPAQUE` の順に選ぶ（`pick_blend`）。オーバーレイのセッションの背景は主アプリが決めるため、主アプリがないと黒になる。
 - **フェードの色の拡大率**: 描画は事前乗算アルファである。不透明度（`set_overlay_alpha`）で薄めるときは、RGB も alpha と同じ割合で減らす（`layer_scale`）。alpha だけを減らすと、半透明の間は RGB が alpha より明るくなり、パネルを閉じるフェードの途中で表示が乱れる（WiVRn で確認した）。
 - **実行中のゲームの候補**（`VrBackend::scene_apps`。OpenXR のみ。実装は `openxr_scene` と `monado`）: OpenXR にはランタイムが主アプリのプロセスを知らせる API が無いので、次の 2 つから推定する。呼び出し側は、候補をウィンドウを持つものなどに絞って使う。
-  - **ランタイムのライブラリを読み込んでいるプロセス**（`openxr_scene`。どのランタイムにも共通。Linux のみ）: `/proc/<pid>/maps` に使用中のランタイムのライブラリ（`libopenxr_wivrn.so` など）があるプロセスから、自分を除く。主アプリのほか、ほかのオーバーレイも含む。2 秒ごとに背景のスレッドが探し直す。
+  - **ランタイムのライブラリを読み込んでいるプロセス**（`openxr_scene`。どのランタイムにも共通。Linux のみ）: `/proc/<pid>/maps` に使用中のランタイムのライブラリ（`libopenxr_wivrn.so` など）があるプロセスから、自分を除く。主アプリのほか、ほかのオーバーレイも含む。2 秒ごとに背景のスレッドが探し直す。転送の確定では、背景スレッドに追加の照会を頼み（`check_forwarding_apps`）、新しい結果で同じ候補か確かめる。
   - **主アプリの有無と名前**（ランタイム固有。`openxr_scene::PrimaryProbe`）: 主アプリが無ければ候補は空になる。名前が分かり、プロセス名（`/proc/<pid>/comm`）がちょうど 1 つに一致すれば、そのプロセスだけにする。Monado 系（Monado 本体と WiVRn）は、`monado` クレートが libmonado（WiVRn は `libmonado_wivrn.so`）から調べる。libmonado のクライアントの識別子はプロセス ID ではないので、分かるのは名前までである。判別の手段を持たないランタイムは、この絞り込みを行わない。
   - **ランタイム固有の処理は `openxr_scene` に入れず、ランタイムごとのクレートに分ける**。新しい派閥に対応するときは、`PrimaryProbe` を実装して `openxr_scene::Opener` を作り、`openxr.rs` の `Clients::watch` の引数へ足す。
 - **libmonado の機能**（OpenXR、Monado 系のみ。実装は `monado` クレート、配線は `openxr.rs`）: OpenXR の標準 API に無いものを libmonado から取る。
   - **電池の残量**: `Frame::batteries` へ流す。5 秒ごとに読み直し、ランタイムが申告するデバイスだけを載せる。
-  - **デバイスの一覧**: `VrBackend::devices` が名前と分類を返す。姿勢は含まないため、取り付けには使えない（足がかり）。
+  - **デバイスの一覧**: `MonadoControl::devices（VrBackend::monado 経由）` が名前と分類を返す。姿勢は含まないため、取り付けには使えない（足がかり）。
   - **位置の基準**: `recenter`（ローカル空間の取り直し）と、基準・トラッキング原点への補正の読み書き（`reference_space_offset`、`set_reference_space_offset`、`tracking_origins`、`set_tracking_origin_offset`）。
   - **主アプリの切り替え**: `set_primary_app` と `set_focused_app`。候補のプロセス名でクライアントを引くため、名前がちょうど 1 つに一致するときだけ効く。
   - **クロマキー**: `set_chroma_key` で、主アプリのパススルーに掛けるパラメータを渡す。

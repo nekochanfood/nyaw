@@ -16,6 +16,17 @@ pub fn compile(keymap: &str) -> Option<xkbcommon::xkb::Keymap> {
     )
 }
 
+/// 標準の US 配列の文字列。コンポジタの配列に `Ctrl` や `v` が無いときに一時的に上げる用
+/// （キーが数個だけの配列では、GTK の入力欄が `Ctrl+V` の割り当てに気付けないことがある）。
+pub fn us_keymap() -> Option<String> {
+    use xkbcommon::xkb;
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    // None は XKB_DEFAULT_OPTIONS を継承するため、明示的に空のオプションを指定する。
+    let keymap =
+        xkb::Keymap::new_from_names(&context, "evdev", "pc105", "us", "", Some(String::new()), 0)?;
+    Some(keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1))
+}
+
 /// 文字の keysym（X11 の `keysymdef.h`）。Latin-1 はそのままの値、それ以外は Unicode の keysym。
 pub fn keysym(c: char) -> u32 {
     match c as u32 {
@@ -67,23 +78,6 @@ pub fn level_tap(code: u16, level: u32) -> Vec<KeyEvent> {
         held.push(100);
     }
     chord(&held, code)
-}
-
-/// `chars` をキーコード 9 から順に割り当てた配列（文字列の送信用。wtype と同じ作り）。
-pub fn text_keymap(chars: &[char]) -> String {
-    let mut keycodes = String::new();
-    let mut symbols = String::new();
-    for (i, c) in chars.iter().enumerate() {
-        keycodes.push_str(&format!("<K{i}> = {};\n", i + 9));
-        symbols.push_str(&format!("key <K{i}> {{[ U{:04X} ]}};\n", *c as u32));
-    }
-    format!(
-        "xkb_keymap {{\nxkb_keycodes \"(unnamed)\" {{\nminimum = 8;\nmaximum = {};\n{keycodes}}};\n\
-         xkb_types \"(unnamed)\" {{ include \"complete\" }};\n\
-         xkb_compatibility \"(unnamed)\" {{ include \"complete\" }};\n\
-         xkb_symbols \"(unnamed)\" {{\n{symbols}}};\n}};\n",
-        (chars.len() + 9).max(255)
-    )
 }
 
 /// `base` の配列の、文字の無いキー（X11 で使えるキーコード 255 まで）に `extra` を 1 文字ずつ足した配列。
@@ -176,12 +170,14 @@ mod tests {
     }
 
     #[test]
-    fn text_keymaps_put_each_character_on_its_own_key() {
-        let keymap = text_keymap(&['h', 'あ']);
-        assert!(keymap.contains("<K0> = 9;") && keymap.contains("<K1> = 10;"));
-        assert!(keymap.contains("key <K0> {[ U0068 ]};"));
-        assert!(keymap.contains("key <K1> {[ U3042 ]};"));
-        assert!(keymap.contains("include \"complete\""));
+    fn the_us_keymap_has_ctrl_and_v_at_the_standard_positions() {
+        let Some(us) = us_keymap() else {
+            eprintln!("skip: no XKB data");
+            return;
+        };
+        let layout = Layout::parse(&us).unwrap();
+        assert_eq!(layout.find(0xffe3), Some((29, 0)));
+        assert_eq!(layout.find(u32::from('v')), Some((47, 0)));
     }
 
     #[test]

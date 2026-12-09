@@ -42,6 +42,7 @@ pub fn capabilities() -> Capabilities {
 mod linux;
 #[cfg(any(test, feature = "test-support"))]
 pub mod mock;
+mod text;
 #[cfg(windows)]
 mod windows;
 
@@ -65,6 +66,11 @@ pub struct Source {
 }
 
 impl Source {
+    /// この取得元が `app` のウィンドウか（判定は [`InstalledApp::owns_window`]）。
+    pub fn owned_by(&self, app: &InstalledApp) -> bool {
+        self.kind == SourceKind::Window && app.owns_window(self.app.as_deref(), &self.name)
+    }
+
     /// 特定の画面・ウィンドウを指す。
     pub fn concrete(&self) -> bool {
         self.target != 0
@@ -126,18 +132,18 @@ impl Source {
     }
 }
 
-/// 実行ファイル名を照合するためのキー（小文字化して拡張子 `.exe` を除去する。"Chrome.exe" → "chrome"）。
-pub fn app_key(exe: &str) -> String {
-    let exe = exe.to_ascii_lowercase();
-    exe.strip_suffix(".exe").map(str::to_owned).unwrap_or(exe)
-}
+pub use apps::{Icon, app_key};
 
-/// アイコンの画像（RGBA、ストレートアルファ）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Icon {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Arc<[u8]>,
+/// ドラッグしているものの複製（[`Stream::selection`]）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Selection {
+    /// 取得元で選択されている文字。
+    pub text: Option<String>,
+    /// 選択部分の見た目。取れなければ `None`（ホストの画面の配信では、OS の描くドラッグの絵が映像に入る）。
+    pub image: Option<Icon>,
+    /// 文字の選択ではなく、ファイルや画像などの項目を運ぶ（Windows だけが分かる）。ゲームへは [`Stream::drop_into`]
+    /// で落とす。
+    pub item: bool,
 }
 
 /// OS のマウスカーソル。映像には含めず、上位層がポインタの代わりに描画する。
@@ -481,109 +487,108 @@ impl Sources {
     }
 }
 
-/// インストールされているアプリ。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InstalledApp {
-    pub name: String,
-    /// 起動に使うバックエンド固有の ID。
-    pub id: String,
-    /// 実行ファイル名（"chrome.exe" など）。起動中のウィンドウ（[`Source::app`]）と照合する。取得不可であれば `None`。
-    pub exe: Option<String>,
-    pub icon: Option<Icon>,
-}
-
-impl InstalledApp {
-    /// `source` がこのアプリのウィンドウか。実行ファイル名で判定し、判定不可のアプリ（ストアのアプリなど）は
-    /// ウィンドウの名前にアプリの名前を含むかで判定する。Linux では、ウィンドウの app_id が ID（`.desktop` の
-    /// ファイル名）と一致するものも含める。Qt は app_id を `.desktop` のファイル名にするので、`StartupWMClass` と
-    /// 違うことがある（Kate は `StartupWMClass=kate` で、app_id は `org.kde.kate`）。
-    pub fn owns(&self, source: &Source) -> bool {
-        source.kind == SourceKind::Window
-            && match &self.exe {
-                Some(exe) => source.app.as_deref().is_some_and(|a| {
-                    a.eq_ignore_ascii_case(exe) || a.eq_ignore_ascii_case(&self.id)
-                }),
-                None => {
-                    let name = self.name.to_lowercase();
-                    !name.is_empty() && source.name.to_lowercase().contains(&name)
-                }
-            }
-    }
-}
+pub use apps::InstalledApp;
 
 /// アプリの一覧の取得。アイコンを読み込むため時間を要する。フレームループで待機しない。
-pub struct InstalledApps(Receiver<Result<Vec<InstalledApp>, Error>>);
+pub struct InstalledApps(apps::InstalledApps);
 
 impl InstalledApps {
     pub fn refresh() -> Result<Self, Error> {
-        let (tx, rx) = mpsc::sync_channel(1);
-        thread::Builder::new()
-            .name("installed-apps".into())
-            .spawn(move || {
-                #[cfg(windows)]
-                let result = windows::installed_apps();
-                #[cfg(target_os = "linux")]
-                let result = linux::apps::installed_apps();
-                #[cfg(not(any(windows, target_os = "linux")))]
-                let result: Result<Vec<InstalledApp>, Error> = Err(Error(
-                    "listing apps is not available on this platform yet".into(),
-                ));
-                let _ = tx.send(result.map(|mut apps| {
-                    apps.sort_by_key(|a| a.name.to_lowercase());
-                    apps
-                }));
-            })
-            .map_err(|e| Error(e.to_string()))?;
-        Ok(Self(rx))
+        // 一覧を開いた利用者が最初のアプリを押すまでに、コンポジタを起動しておく（Linux）。
+        #[cfg(target_os = "linux")]
+        linux::embedded::warm_up();
+        Ok(Self(
+            apps::InstalledApps::refresh().map_err(|e| Error(e.0))?,
+        ))
     }
 
     pub fn poll(&self) -> Option<Result<Vec<InstalledApp>, Error>> {
-        match self.0.try_recv() {
-            Ok(result) => Some(result),
-            Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Some(Err(Error("installed app worker stopped".into())))
-            }
-        }
+        self.0.poll().map(|r| r.map_err(|e| Error(e.0)))
     }
 }
 
 /// アプリ（[`InstalledApp::id`] と同じ ID）のスタートメニューのアイコン（64px）。シェルに問い合わせて待機するため、
 /// フレームループでは呼び出さない。
 pub fn app_icon(id: &str) -> Option<Icon> {
-    #[cfg(windows)]
-    return windows::app_icon(id);
-    #[cfg(not(windows))]
-    {
-        let _ = id;
-        None
-    }
+    apps::app_icon(id)
 }
 
 /// アプリ（[`InstalledApp::id`] と同じ ID）の名前・実行ファイル名・アイコン。一覧（[`InstalledApps`]）に無いアプリは `None`。
 /// Linux では `.desktop` ファイルから引き、ファイル名に一致しなければ `StartupWMClass` か名前が `id` に一致するものを返す。
 /// シェルへの問い合わせやファイルの読み込みで待機するため、フレームループでは呼び出さない。
 pub fn installed_app(id: &str) -> Option<InstalledApp> {
-    #[cfg(windows)]
-    return windows::installed_app(id);
-    #[cfg(target_os = "linux")]
-    return linux::apps::installed_app(id);
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        let _ = id;
-        None
-    }
+    apps::installed_app(id)
 }
 
 /// `.desktop` の `Icon` と同じ形式の値（画像の絶対パス、またはアイコン名）が指す画像（64px 以内）。Linux 以外では `None`。
 /// ファイルの読み込みで待機するため、フレームループでは呼び出さない。
 pub fn themed_icon(value: &str) -> Option<Icon> {
+    apps::themed_icon(value)
+}
+
+/// プロセス `pid` が、文字や項目を送れるウィンドウを持つか。OpenXR のゲームの候補（ランタイムのライブラリを読み込んでいる
+/// プロセス。ほかのオーバーレイも含む）を、ウィンドウを持つものに絞るために使う。Linux の sway と Hyprland への
+/// 問い合わせはワーカーが行い、ここではその結果を返すため、呼び出しは待たない。照会が終わっていないときは
+/// `None` を返すため、呼び出し側は未確認の候補がある間、候補を確定しないこと。
+pub fn window_presence(pid: u32) -> Option<bool> {
+    #[cfg(windows)]
+    return Some(windows::main_window(pid).is_some());
     #[cfg(target_os = "linux")]
-    return linux::apps::themed_icon(value);
-    #[cfg(not(target_os = "linux"))]
+    return linux::text::window_presence(pid);
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
-        let _ = value;
-        None
+        let _ = pid;
+        Some(false)
+    }
+}
+
+/// 離した後の候補全体を、キャッシュを使わずに照会する。
+pub struct WindowQuery {
+    #[cfg(target_os = "linux")]
+    candidates: Vec<u32>,
+    #[cfg(target_os = "linux")]
+    result: mpsc::Receiver<Option<u32>>,
+}
+
+impl WindowQuery {
+    /// `None` は照会中、`Some(None)` は一意に確定できなかったことを表す。
+    pub fn poll_for(query: &mut Option<Self>, candidates: &[u32]) -> Option<Option<u32>> {
+        #[cfg(target_os = "linux")]
+        {
+            if query.as_ref().is_some_and(|q| q.candidates != candidates) {
+                return Some(None);
+            }
+            if query.is_none() {
+                let candidates = candidates.to_vec();
+                let checked = candidates.clone();
+                let (send, result) = mpsc::channel();
+                if let Err(error) = std::thread::Builder::new()
+                    .name("forward-window-check".into())
+                    .spawn(move || {
+                        let _ = send.send(linux::text::unique_window_pid(&checked));
+                    })
+                {
+                    logger::warn!("cannot query forwarding windows", error = error);
+                    return Some(None);
+                }
+                *query = Some(Self { candidates, result });
+            }
+            match query.as_ref()?.result.try_recv() {
+                Ok(pid) => Some(pid),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(None),
+            }
+        }
+        #[cfg(windows)]
+        {
+            let _ = query;
+            Some(windows::unique_window_pid(candidates))
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            let _ = (query, candidates);
+            Some(None)
+        }
     }
 }
 
@@ -591,7 +596,7 @@ pub fn themed_icon(value: &str) -> Option<Icon> {
 /// Linux では、アプリを nyaw の中のコンポジタへ接続させる（ウィンドウは取得元の一覧に [`SourceKind::Window`] で出る）。
 pub fn launch(id: &str) -> Result<(), Error> {
     #[cfg(windows)]
-    return windows::launch(id);
+    return apps::launch(id).map_err(|e| Error(e.0));
     #[cfg(target_os = "linux")]
     return linux::apps::launch(id);
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -722,6 +727,131 @@ pub fn os_keyboard() -> os::keyboard::Watcher {
     os::keyboard::Watcher::new()
 }
 
+/// 中身をファイルにして渡すときに書き出すフォルダ。受け取った側が後で読むので消さず、最近のフォルダーだけを残す。
+/// 利用者ごとのアプリ用ディレクトリを使う。Linux では利用者専用の実行時ディレクトリを優先する。
+/// フォルダーは排他的に作るため、再起動後に連番が戻っても既存のフォルダーを再利用しない。
+pub(crate) fn drop_folder() -> Option<std::path::PathBuf> {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    #[cfg(target_os = "linux")]
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute() && own_dir(path))
+    {
+        let base = runtime.join(os::app().id);
+        ensure_drop_root(&base)?;
+        return drop_folder_in(&base, &NEXT);
+    }
+
+    let base = os::data_dir()?;
+    std::fs::create_dir_all(base.parent()?).ok()?;
+    match create_drop_dir(&base) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && own_dir(&base) => {}
+        Err(_) => return None,
+    }
+    drop_folder_in(&base, &NEXT)
+}
+
+/// `base` の下の `nyaw-drop-v2` に、未使用の番号のフォルダーを排他的に作る。
+/// 旧ビルドは同名の `nyaw-drop` を初回の書き出しで丸ごと消すため、ルート名を分ける
+/// （戻した旧ビルドや並行して動く旧ビルドに、新しいビルドのパスを消させない）。
+fn drop_folder_in(
+    base: &std::path::Path,
+    next: &std::sync::atomic::AtomicU32,
+) -> Option<std::path::PathBuf> {
+    let root = base.join("nyaw-drop-v2");
+    ensure_drop_root(&root)?;
+    loop {
+        let folder = root.join(next.fetch_add(1, Ordering::Relaxed).to_string());
+        match create_drop_dir(&folder) {
+            Ok(()) => {
+                sweep_drop_folders(&root, &folder);
+                return Some(folder);
+            }
+            // 再起動後など、同じ番号が既にあるときは次の番号を試す（既存の中身を上書きしない）。
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return None,
+        }
+    }
+}
+
+/// 書き出し用フォルダーの親を作る。既にあるときは、リンクではなく現在の利用者のフォルダーであることを確かめる。
+fn ensure_drop_root(root: &std::path::Path) -> Option<()> {
+    match create_drop_dir(root) {
+        Ok(()) => Some(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && own_dir(root) => {
+            #[cfg(target_os = "linux")]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                let _ = std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700));
+            }
+            Some(())
+        }
+        _ => None,
+    }
+}
+
+/// フォルダーを一つ作る。Linux では現在の利用者だけが入れる権限にする。
+fn create_drop_dir(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        std::fs::DirBuilder::new().mode(0o700).create(path)
+    }
+    #[cfg(not(target_os = "linux"))]
+    std::fs::create_dir(path)
+}
+
+/// `path` がリンクではなく、現在の利用者のフォルダーか。確かめられないときは偽。
+fn own_dir(path: &std::path::Path) -> bool {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    let file_type = metadata.file_type();
+    if file_type.is_symlink() || !file_type.is_dir() {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        // SAFETY: ユーザー番号を読むだけである。
+        if metadata.uid() != unsafe { libc::geteuid() } {
+            return false;
+        }
+    }
+    true
+}
+
+/// 書き出し用フォルダーのうち、最近の数件より古いものを消す（セッション中にも積み上げない）。
+fn sweep_drop_folders(root: &std::path::Path, keep: &std::path::Path) {
+    const KEEP: usize = 32;
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let mut folders: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            // 連番のフォルダーだけを対象にする（ほかのファイルには触らない）。
+            path.file_name()?.to_str()?.parse::<u32>().ok()?;
+            if path == keep {
+                return None;
+            }
+            // リンクや、現在の利用者でないフォルダーは消さない。
+            let file_type = entry.file_type().ok()?;
+            if file_type.is_symlink() || !file_type.is_dir() || !own_dir(&path) {
+                return None;
+            }
+            let modified = entry.metadata().ok()?.modified().ok()?;
+            Some((modified, path))
+        })
+        .collect();
+    folders.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
+    for (_, path) in folders.into_iter().skip(KEEP) {
+        let _ = std::fs::remove_dir_all(path);
+    }
+}
+
 /// `items` を、名前に `query` を含むもの（大文字小文字を区別しない）に絞る。空なら全部。
 pub fn matching<'a, T>(items: &'a [T], name: impl Fn(&T) -> &str, query: &str) -> Vec<&'a T> {
     let query = query.trim().to_lowercase();
@@ -741,6 +871,10 @@ enum Input {
         dx: f32,
         dy: f32,
     },
+    /// 押したまま、別の取得元の上へ操作する（[`Stream::drag_to`]）。
+    Over(Touch, Source),
+    /// 押したまま、プロセスのウィンドウへ運んで離す（[`Stream::drop_into`]）。
+    DropInto(Touch, u32),
     /// 取得元のウィンドウを前に出してフォーカスする（[`Stream::focus`]）。
     Focus,
     Minimize,
@@ -759,6 +893,8 @@ struct Wake {
     /// 配信の状態の出口（開始前に [`Self::ask`] で許可待ちを知らせる）。
     update: Arc<Mutex<Option<Update>>>,
     asked: Arc<AtomicBool>,
+    /// 取り込みが閉じられた（確認画面の待ちを終えた後に、次の確認画面を出さないため）。
+    stop: Arc<AtomicBool>,
 }
 
 impl Wake {
@@ -767,6 +903,11 @@ impl Wake {
         if !self.pending.swap(true, Ordering::AcqRel) {
             let _ = self.tx.try_send(Input::Frame);
         }
+    }
+
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Acquire)
     }
 
     /// 取り込みを開始する前に、OS の確認画面で許可を待っていることを知らせる（[`Status::Permission`]）。
@@ -793,6 +934,21 @@ trait Session {
         self.touch(touch)
     }
     fn scroll(&mut self, _x: f32, _y: f32, _dx: f32, _dy: f32) -> Result<(), Error> {
+        Ok(())
+    }
+    /// この取得元で押した接点を、取得元 `onto` の上の位置で動かす・離す。届けられない場合は解放時に取り消す。
+    fn touch_over(&mut self, touch: Touch, _onto: &Source) -> Result<(), Error> {
+        if touch.phase == TouchPhase::Up {
+            return self.touch(Touch {
+                phase: TouchPhase::Cancel,
+                ..touch
+            });
+        }
+        Ok(())
+    }
+    /// この取得元で押した接点を、プロセス `pid` のウィンドウの上へ運んで離す。項目を運べる（[`Selection::item`]）
+    /// バックエンドだけが実装する。
+    fn drop_into(&mut self, _touch: Touch, _pid: u32) -> Result<(), Error> {
         Ok(())
     }
     fn heartbeat(&mut self) -> Result<(), Error> {
@@ -856,6 +1012,12 @@ impl<S: Session + ?Sized> Session for Box<S> {
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
         (**self).scroll(x, y, dx, dy)
     }
+    fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
+        (**self).touch_over(touch, onto)
+    }
+    fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
+        (**self).drop_into(touch, pid)
+    }
     fn heartbeat(&mut self) -> Result<(), Error> {
         (**self).heartbeat()
     }
@@ -912,10 +1074,22 @@ pub struct Stream {
     /// ウィンドウの標準の幅（画素）。これより狭いウィンドウは、パネルも同じ割合で狭くする（Linux の nyaw の中の
     /// コンポジタ。ほかは `None`）。
     standard_width: Option<u32>,
+    /// 取得元（[`Self::start_with`] で開いたもの）。
+    source: Option<Source>,
+    /// 選択部分の読み取りと、ゲームへの貼り付け（[`text`]）。
+    text: Arc<dyn text::TextHost>,
+    /// 配信ワーカー。破棄するときに終了を待つ（上限付き。待たなければ、ブロックされたワーカーがセッションごと残る）。
+    thread: Option<thread::JoinHandle<()>>,
+    /// ワーカー終了の通知。送信は、セッションを解放した後の最後に行う。
+    finished: Option<Receiver<()>>,
 }
 
 /// 接点の維持と停止要求の処理のため、待ちはこれより長くしない。
 const POLL: Duration = Duration::from_millis(8);
+/// 破棄時にワーカーの終了を待つ上限。許可待ち（portal の確認画面）などで返らないワーカーは切り離し、
+/// 呼び出し側（フレームループ）を止めない。切り離したワーカーは、戻ったときにセッションを閉じる。
+/// フレーム内で複数の配信を閉じることがあるため、1 回の待ちは小さくする（通常の終了は POLL 間隔で収まる）。
+const WORKER_JOIN_TIMEOUT: Duration = Duration::from_millis(20);
 /// メニューを調べ直す間隔の上限。FPS を下げていても、メニューが出た・消えた・指している項目が変わったのを遅れずに映す。
 const POPUP_INTERVAL: Duration = Duration::from_millis(33);
 
@@ -940,11 +1114,13 @@ impl Stream {
         {
             let window = (source.kind == SourceKind::Window && source.concrete())
                 .then_some(source.target as u64);
+            let opened = source.clone();
             let mut stream = Self::spawn_lending(frame_rate, move |_, wake, lend| {
-                linux::open(source.clone(), wake, import.clone().filter(|_| lend))
+                linux::open(opened.clone(), wake, import.clone().filter(|_| lend))
             })?;
             stream.window = window;
             stream.standard_width = window.map(|_| compositor::DEFAULT_SIZE.0 as u32);
+            stream.source = Some(source);
             Ok(stream)
         }
         // ponytail: Windows は WGC の画像を CPU へ読み戻す。共有テクスチャで渡すなら import を使う。
@@ -953,10 +1129,12 @@ impl Stream {
             let _ = import;
             let window = (source.kind == SourceKind::Window && source.concrete())
                 .then_some(source.target as usize as u64);
+            let opened = source.clone();
             let mut stream = Self::spawn(frame_rate, move |_, wake| {
-                windows::Capture::new(source, wake)
+                windows::Capture::new(opened, wake)
             })?;
             stream.window = window;
+            stream.source = Some(source);
             Ok(stream)
         }
         #[cfg(not(any(windows, target_os = "linux")))]
@@ -1029,10 +1207,12 @@ impl Stream {
             pending: Arc::new(AtomicBool::new(false)),
             update: update.clone(),
             asked: Arc::new(AtomicBool::new(false)),
+            stop: stop.clone(),
         };
         let output = update.clone();
         let stopping = stop.clone();
-        thread::Builder::new()
+        let (finished_tx, finished_rx) = mpsc::sync_channel(1);
+        let joined = thread::Builder::new()
             .name("desktop-stream".into())
             .spawn(move || {
                 let result = (|| {
@@ -1088,6 +1268,14 @@ impl Stream {
                                 {
                                     *last = touch
                                 }
+                                (Some(Input::Over(last, from)), Input::Over(touch, onto))
+                                    if last.id == touch.id
+                                        && last.phase == TouchPhase::Move
+                                        && touch.phase == TouchPhase::Move
+                                        && from.same_target(&onto) =>
+                                {
+                                    *last = touch
+                                }
                                 (_, input) => inputs.push(input),
                             }
                         }
@@ -1096,6 +1284,8 @@ impl Stream {
                                 Input::Touch(touch) => session.touch(touch)?,
                                 Input::Button(touch, button) => session.button(touch, button)?,
                                 Input::Scroll { x, y, dx, dy } => session.scroll(x, y, dx, dy)?,
+                                Input::Over(touch, onto) => session.touch_over(touch, &onto)?,
+                                Input::DropInto(touch, pid) => session.drop_into(touch, pid)?,
                                 // 前に出せなくても配信は続ける（操作のときにもう一度前に出す）。
                                 Input::Focus => {
                                     let _ = session.focus();
@@ -1165,6 +1355,7 @@ impl Stream {
                     },
                     frame: None,
                 });
+                let _ = finished_tx.send(());
             })
             .map_err(|e| Error(e.to_string()))?;
         Ok(Self {
@@ -1180,6 +1371,10 @@ impl Stream {
             size_limits,
             window: None,
             standard_width: None,
+            source: None,
+            text: Arc::new(text::Os),
+            thread: Some(joined),
+            finished: Some(finished_rx),
         })
     }
 
@@ -1249,6 +1444,49 @@ impl Stream {
         self.send(Input::Focus)
     }
 
+    /// 取得元の `press`（左上原点、0〜1）を押した所で選択されている部分を読む。結果は受信側に届く。アプリはドラッグ中
+    /// には応答しないことがあるので、押した直後に呼ぶ。画面の配信では、OS の入力フォーカスのあるアプリの選択を読む。
+    pub fn selection(&self, press: [f32; 2]) -> Receiver<Selection> {
+        let (reply, selection) = mpsc::channel();
+        self.text.selection(self.source.clone(), press, reply);
+        selection
+    }
+
+    /// ドラッグ中のアプリが指先に出している絵（Linux の nyaw の中のコンポジタだけが分かる）。待たない。
+    pub fn drag_image(&self) -> Option<Icon> {
+        self.text.drag_image(self.source.as_ref()?)
+    }
+
+    /// アプリがドラッグしている中身が、文字ではなくファイルや画像か。nyaw から起動した Linux のアプリだけが分かる
+    /// （Windows は押した時点の [`Selection::item`] で分かる）。
+    pub fn dragging_item(&self) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(|source| self.text.drag_is_item(source))
+    }
+
+    /// この取得元で押した接点を、`onto` の取得元の上の位置 `touch` で動かす・離す。ウィンドウをまたぐドラッグ
+    /// ＆ドロップは、アプリと OS（Linux の nyaw の中のウィンドウはコンポジタ）がそのまま行う。
+    pub fn drag_to(&self, touch: Touch, onto: &Stream) -> Result<(), Error> {
+        match &onto.source {
+            Some(source) => self.send(Input::Over(touch.validated()?, source.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// この取得元で押した接点を、プロセス `pid` のウィンドウへ運んで離す。アプリが始めたドラッグ＆ドロップ（ファイル
+    /// など）が、そのウィンドウに落ちる。クリップボードは使わない。
+    pub fn drop_into(&self, touch: Touch, pid: u32) -> Result<(), Error> {
+        self.send(Input::DropInto(touch.validated()?, pid))
+    }
+
+    /// プロセス `pid` のウィンドウを前に出して、`text` を文字の入力として送る。待たない。一時的に
+    /// クリップボードを借りて貼り付け、元の中身へ戻す（借りた文字は履歴に残らない）。
+    /// 改行は空白にする。
+    pub fn type_into(&self, pid: u32, text: &str) {
+        self.text.type_text(pid, text.to_owned());
+    }
+
     /// 映しているウィンドウ（画面や特定できないものは `None`）。
     pub fn window(&self) -> Option<u64> {
         self.window
@@ -1292,6 +1530,20 @@ impl Stream {
 impl Drop for Stream {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        // ワーカーがセッション（D3D 装置、PipeWire、portal セッション）を保持したまま残らないよう終了を待つ。
+        // ただし portal の許可待ちのように返らない呼び出しがありうるため、上限を過ぎたら切り離す
+        // （呼び出し側を止めない。ワーカーは戻ったときにセッションを閉じる）。
+        if let Some(finished) = self.finished.take() {
+            let _ = finished.recv_timeout(WORKER_JOIN_TIMEOUT);
+        }
+        if let Some(thread) = self.thread.take()
+            && !thread.is_finished()
+        {
+            logger::warn!(
+                "desktop stream worker did not stop in time; detaching it",
+                timeout_ms = WORKER_JOIN_TIMEOUT.as_millis() as u64
+            );
+        }
     }
 }
 
@@ -1392,10 +1644,10 @@ mod tests {
             exe: exe.map(Into::into),
             icon: None,
         };
-        assert!(app(Some("spotify.exe")).owns(&window("Song", "Spotify.exe", 1)));
-        assert!(!app(Some("spotify.exe")).owns(&window("Spotify", "chrome.exe", 1)));
-        assert!(app(None).owns(&window("Spotify Premium", "store.exe", 1)));
-        assert!(!app(None).owns(&mock::source("Spotify", SourceKind::Screen)));
+        assert!(window("Song", "Spotify.exe", 1).owned_by(&app(Some("spotify.exe"))));
+        assert!(!window("Spotify", "chrome.exe", 1).owned_by(&app(Some("spotify.exe"))));
+        assert!(window("Spotify Premium", "store.exe", 1).owned_by(&app(None)));
+        assert!(!mock::source("Spotify", SourceKind::Screen).owned_by(&app(None)));
         // Linux の app_id が `.desktop` のファイル名（ID）で、`StartupWMClass` と違うアプリ。
         let kate = InstalledApp {
             name: "Kate".into(),
@@ -1403,9 +1655,9 @@ mod tests {
             exe: Some("kate".into()),
             icon: None,
         };
-        assert!(kate.owns(&window("Untitled", "org.kde.kate", 1)));
-        assert!(kate.owns(&window("Untitled", "kate", 1)));
-        assert!(!kate.owns(&window("Kate", "org.kde.kwrite", 1)));
+        assert!(window("Untitled", "org.kde.kate", 1).owned_by(&kate));
+        assert!(window("Untitled", "kate", 1).owned_by(&kate));
+        assert!(!window("Kate", "org.kde.kwrite", 1).owned_by(&kate));
     }
 
     #[test]
@@ -1511,6 +1763,105 @@ mod tests {
         );
     }
 
+    #[test]
+    fn sweeping_drop_folders_keeps_only_the_recent_numbered_ones() {
+        let root =
+            std::env::temp_dir().join(format!("nyaw-drop-sweep-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        for n in 0..40 {
+            std::fs::create_dir_all(root.join(n.to_string())).unwrap();
+        }
+        std::fs::create_dir_all(root.join("keep-me")).unwrap();
+        std::fs::write(root.join("a-file"), b"x").unwrap();
+        sweep_drop_folders(&root, &root.join("not-there"));
+        let remaining: Vec<String> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        let numbered = remaining
+            .iter()
+            .filter(|n| n.parse::<u32>().is_ok())
+            .count();
+        assert_eq!(numbered, 32, "{remaining:?}");
+        assert!(remaining.iter().any(|n| n == "keep-me"), "{remaining:?}");
+        assert!(remaining.iter().any(|n| n == "a-file"), "{remaining:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn drop_folders_are_never_reused_across_restarts() {
+        let base =
+            std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-reuse", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let previous = base.join("nyaw-drop-v2").join("0");
+        std::fs::create_dir_all(&previous).unwrap();
+        std::fs::write(previous.join("image.png"), b"previous").unwrap();
+        let next = std::sync::atomic::AtomicU32::new(0);
+        let folder = drop_folder_in(&base, &next).unwrap();
+        assert_ne!(folder, previous);
+        // 連番を 0 に戻したとき（再起動後）も、既存のフォルダーを再利用しない。
+        let restarted = std::sync::atomic::AtomicU32::new(0);
+        let again = drop_folder_in(&base, &restarted).unwrap();
+        assert_ne!(again, previous);
+        assert_ne!(again, folder);
+        assert_eq!(
+            std::fs::read(previous.join("image.png")).unwrap(),
+            b"previous"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn drop_folder_refuses_a_root_that_is_a_file() {
+        let base =
+            std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-file", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("nyaw-drop-v2"), b"not a directory").unwrap();
+        let next = std::sync::atomic::AtomicU32::new(0);
+        assert_eq!(drop_folder_in(&base, &next), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn drop_folder_refuses_a_symlinked_root() {
+        let base =
+            std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-link", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let target = base.join("elsewhere");
+        std::fs::create_dir_all(&target).unwrap();
+        std::os::unix::fs::symlink(&target, base.join("nyaw-drop-v2")).unwrap();
+        let next = std::sync::atomic::AtomicU32::new(0);
+        assert_eq!(drop_folder_in(&base, &next), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn drop_folders_are_private_to_the_user() {
+        use std::os::unix::fs::MetadataExt as _;
+        let base =
+            std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-mode", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let next = std::sync::atomic::AtomicU32::new(0);
+        let folder = drop_folder_in(&base, &next).unwrap();
+        assert_eq!(
+            std::fs::metadata(&folder).unwrap().mode() & 0o777,
+            0o700,
+            "{}",
+            folder.display()
+        );
+        assert_eq!(
+            std::fs::metadata(folder.parent().unwrap()).unwrap().mode() & 0o777,
+            0o700
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     struct Fake {
         dropped: Arc<AtomicBool>,
         input: SyncSender<Touch>,
@@ -1530,6 +1881,48 @@ mod tests {
             self.input.send(touch).unwrap();
             Ok(())
         }
+    }
+
+    #[test]
+    fn unsupported_drag_releases_the_source_contact() {
+        let (tx, rx) = mpsc::sync_channel(4);
+        let mut session = Fake {
+            dropped: Arc::new(AtomicBool::new(false)),
+            input: tx,
+            frame: 0,
+        };
+        let onto = Source {
+            name: "destination".into(),
+            kind: SourceKind::Window,
+            icon: None,
+            app: None,
+            floating: false,
+            target: 1,
+        };
+        let touch = Touch {
+            id: 0,
+            phase: TouchPhase::Move,
+            x: 0.5,
+            y: 0.5,
+        };
+        session.touch_over(touch, &onto).unwrap();
+        assert!(rx.try_recv().is_err());
+        session
+            .touch_over(
+                Touch {
+                    phase: TouchPhase::Up,
+                    ..touch
+                },
+                &onto,
+            )
+            .unwrap();
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Touch {
+                phase: TouchPhase::Cancel,
+                ..touch
+            }
+        );
     }
 
     fn until(mut predicate: impl FnMut() -> bool) {
@@ -1564,6 +1957,117 @@ mod tests {
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), touch);
         drop(stream);
         until(|| observer.load(Ordering::Acquire));
+    }
+
+    /// 押したまま配信が終わったとき、セッションを落とすことで接点が解放される。
+    /// 実際のセッション（Linux の `Capture` や Windows の `MouseDevice`）は落とすときにボタンを離すため、
+    /// ワーカーがセッションを手放すことがその前提になる。
+    #[test]
+    fn dropping_the_stream_drops_the_session_holding_a_contact() {
+        struct Holder {
+            pressed: Arc<AtomicBool>,
+            released: Arc<AtomicBool>,
+            down: bool,
+        }
+        impl Session for Holder {
+            fn frame(&mut self) -> Result<Option<Frame>, Error> {
+                Ok(Some(Frame::new(1, 1, vec![0; 4])?))
+            }
+            fn touch(&mut self, touch: Touch) -> Result<(), Error> {
+                if touch.phase == TouchPhase::Down {
+                    self.down = true;
+                    self.pressed.store(true, Ordering::Release);
+                }
+                Ok(())
+            }
+        }
+        impl Drop for Holder {
+            fn drop(&mut self) {
+                if self.down {
+                    self.released.store(true, Ordering::Release);
+                }
+            }
+        }
+        let pressed = Arc::new(AtomicBool::new(false));
+        let released = Arc::new(AtomicBool::new(false));
+        let seen_pressed = pressed.clone();
+        let seen_released = released.clone();
+        let stream = Stream::spawn(DEFAULT_FRAME_RATE, move |_, _| {
+            Ok(Holder {
+                pressed: seen_pressed.clone(),
+                released: seen_released.clone(),
+                down: false,
+            })
+        })
+        .unwrap();
+        until(|| stream.poll().is_some_and(|u| u.frame.is_some()));
+        stream
+            .touch(Touch {
+                id: 1,
+                phase: TouchPhase::Down,
+                x: 0.5,
+                y: 0.5,
+            })
+            .unwrap();
+        until(|| pressed.load(Ordering::Acquire));
+        drop(stream);
+        until(|| released.load(Ordering::Acquire));
+    }
+
+    /// ブロック中のワーカーが返らなくても、破棄は上限で切り離して戻る（呼び出し側を止めない）。
+    /// ワーカーは後で戻ったときにセッションを解放する。
+    #[test]
+    fn dropping_the_stream_detaches_a_blocked_worker_after_the_timeout() {
+        struct Blocking {
+            gate: Arc<AtomicBool>,
+            entered: Arc<AtomicBool>,
+            dropped: Arc<AtomicBool>,
+        }
+        impl Drop for Blocking {
+            fn drop(&mut self) {
+                self.dropped.store(true, Ordering::Release);
+            }
+        }
+        impl Session for Blocking {
+            fn frame(&mut self) -> Result<Option<Frame>, Error> {
+                self.entered.store(true, Ordering::Release);
+                while !self.gate.load(Ordering::Acquire) {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Ok(None)
+            }
+            fn touch(&mut self, _touch: Touch) -> Result<(), Error> {
+                Ok(())
+            }
+        }
+        let gate = Arc::new(AtomicBool::new(false));
+        let entered = Arc::new(AtomicBool::new(false));
+        let dropped = Arc::new(AtomicBool::new(false));
+        let stream = Stream::spawn(DEFAULT_FRAME_RATE, {
+            let gate = gate.clone();
+            let entered = entered.clone();
+            let dropped = dropped.clone();
+            move |_, _| {
+                Ok(Blocking {
+                    gate,
+                    entered,
+                    dropped,
+                })
+            }
+        })
+        .unwrap();
+        until(|| entered.load(Ordering::Acquire));
+        let dropping = thread::spawn(move || drop(stream));
+        // 上限を過ぎれば、ブロックされたまま切り離して戻る。
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !dropping.is_finished() {
+            assert!(Instant::now() < deadline, "drop must not wait forever");
+            thread::sleep(Duration::from_millis(1));
+        }
+        dropping.join().unwrap();
+        assert!(!dropped.load(Ordering::Acquire), "worker is still blocked");
+        gate.store(true, Ordering::Release);
+        until(|| dropped.load(Ordering::Acquire));
     }
 
     #[test]
@@ -1662,6 +2166,14 @@ mod tests {
                 self.called("scroll");
                 Ok(())
             }
+            fn touch_over(&mut self, _: Touch, _: &Source) -> Result<(), Error> {
+                self.called("touch_over");
+                Ok(())
+            }
+            fn drop_into(&mut self, _: Touch, _: u32) -> Result<(), Error> {
+                self.called("drop_into");
+                Ok(())
+            }
             fn heartbeat(&mut self) -> Result<(), Error> {
                 self.called("heartbeat");
                 Ok(())
@@ -1707,6 +2219,16 @@ mod tests {
             s.touch(touch).unwrap();
             s.button(touch, Button::Left).unwrap();
             s.scroll(0.0, 0.0, 0.0, 0.0).unwrap();
+            let onto = Source {
+                name: String::new(),
+                kind: SourceKind::Screen,
+                icon: None,
+                app: None,
+                floating: false,
+                target: 1,
+            };
+            s.touch_over(touch, &onto).unwrap();
+            s.drop_into(touch, 1).unwrap();
             s.heartbeat().unwrap();
             s.focus().unwrap();
             s.minimize().unwrap();
@@ -1727,6 +2249,8 @@ mod tests {
                 "touch",
                 "button",
                 "scroll",
+                "touch_over",
+                "drop_into",
                 "heartbeat",
                 "focus",
                 "minimize",

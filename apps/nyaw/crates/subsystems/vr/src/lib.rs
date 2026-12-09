@@ -1,5 +1,6 @@
 //! ランタイムサブシステム。OpenVR / OpenXR / novr（VR なし）の違いを1つのトレイト [`VrBackend`] の裏に隠す。
 //! どれも対等な「手段」で、上位層は [`connect`] から得た `Box<dyn VrBackend>` だけを扱う。
+//! libmonado の操作だけは共通トレイトに置かず [`MonadoControl`] に分け、`VrBackend::monado` が返すときだけ使える。
 //! novr もデスクトップのウィンドウで VR をエミュレートするエミュレーター（[`novr::Emulator`]）なので、上位層から見た違いは無い。
 //!
 //! 語彙は OpenXR に揃える: コントローラのプロファイルは `"vendor/name"`（例 `"valve/index_controller"`）、
@@ -308,6 +309,15 @@ pub struct Battery {
     pub charging: bool,
 }
 
+/// 起動時の診断出力用の、ランタイムが申告するデバイスの名前。分からないものは載せない。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceNames {
+    /// HMD の名前（ランタイムの申告そのまま。整形は診断層が行う）。
+    pub hmd: Option<String>,
+    /// コントローラの名前（手と名前の組。名前の形式はランタイムによる）。
+    pub controllers: Vec<(Hand, String)>,
+}
+
 /// ランタイムが認識しているデバイス。姿勢は持たない（名前と分類だけの覧）。姿勢が要るものは
 /// [`Frame::trackers`] などから取る。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -535,57 +545,37 @@ pub trait VrBackend {
     /// アクションセットをオーバーレイの全体優先度で更新する。OpenXR は Monado 系のランタイムで libmonado を使う
     /// （`openxr_scene` の背景のスレッドが設定する）。ほかのランタイムと主アプリとしての起動では何もしない。
     fn block_app_input(&mut self, _block: bool) {}
-    /// 実行中のゲーム（主アプリ）の候補のプロセス ID。OpenXR は、ランタイムが主アプリを知らせないので、ランタイムのライブラリを
-    /// 読み込んでいるプロセスから推定する（ほかのオーバーレイも含む。主アプリの名前が分かれば絞る）。呼び出し側が、
-    /// ウィンドウを持つものなどにさらに絞る。知る手段が無ければ空。
-    fn scene_apps(&mut self) -> Vec<u32> {
-        Vec::new()
-    }
-    /// ランタイムが認識しているデバイスの一覧（名前と分類）。OpenXR の標準 API には無く、
-    /// libmonado を持つランタイム（Monado 系）だけが返す。姿勢は含まない。知る手段が無ければ空。
-    fn devices(&mut self) -> Vec<DeviceInfo> {
-        Vec::new()
-    }
-    /// ローカル空間の位置の基準を、いまの向きで取り直す（リセンター）。成功したら `true`。
-    /// 未対応のランタイムでは `false`。
-    fn recenter(&mut self) -> bool {
-        false
-    }
-    /// 位置の基準 `space` の現在の補正。未対応であれば `None`。
-    fn reference_space_offset(&mut self, _space: ReferenceSpace) -> Option<Pose> {
+    /// 実行中のシーンのアプリ（ゲーム）のプロセス ID。ゲームが無い場合と、ランタイムが知らせない場合は `None`
+    /// （知らせるのは OpenVR だけ。OpenXR と novr には知る手段が無い）。
+    fn scene_app(&mut self) -> Option<u32> {
         None
     }
-    /// 位置の基準 `space` に補正を掛ける。成功したら `true`。
-    fn set_reference_space_offset(&mut self, _space: ReferenceSpace, _offset: Pose) -> bool {
-        false
+    /// 実行中のゲーム（主アプリ）の候補のプロセス ID。ランタイムが 1 つに決めて知らせる場合は [`Self::scene_app`] だけ。
+    /// OpenXR は知らせないので、ランタイムのライブラリを読み込んでいるプロセスから推定する（ほかのオーバーレイも含む。
+    /// 主アプリの名前が分かれば絞る）。呼び出し側が、ウィンドウを持つものなどにさらに絞る。
+    fn scene_apps(&mut self) -> Vec<u32> {
+        self.scene_app().into_iter().collect()
     }
-    /// トラッキング原点の一覧（名前と現在の補正）。未対応であれば空。
-    fn tracking_origins(&mut self) -> Vec<TrackingOrigin> {
-        Vec::new()
+    /// 転送先の候補。OpenXR では主アプリの名前に一致するものだけ（未同定なら `None`）。
+    fn forwarding_apps(&mut self) -> Option<Vec<u32>> {
+        None
     }
-    /// トラッキング原点 `index`（[`tracking_origins`](Self::tracking_origins) の位置）に補正を掛ける。
-    /// 成功したら `true`。
-    fn set_tracking_origin_offset(&mut self, _index: u32, _offset: Pose) -> bool {
-        false
+    /// 送信直前の候補照会。追加の照会が不要なランタイムは `None` を返す。
+    fn check_forwarding_apps(&mut self) -> Option<std::sync::mpsc::Receiver<Option<Vec<u32>>>> {
+        None
     }
-    /// プロセス `pid`（[`scene_apps`](Self::scene_apps) の候補）を主アプリにする。成功したら `true`。
-    /// ランタイムが主アプリを切り替えられるときだけ効く（Monado 系。プロセスとクライアントの
-    /// 対応づけは名前で行うため、名前がちょうど 1 つに一致するときに限る）。
-    fn set_primary_app(&mut self, _pid: u32) -> bool {
-        false
-    }
-    /// プロセス `pid` のクライアントをフォーカスする。成功したら `true`。対応づけの条件は
-    /// [`set_primary_app`](Self::set_primary_app) と同じ。
-    fn set_focused_app(&mut self, _pid: u32) -> bool {
-        false
-    }
-    /// 主アプリのパススルーにクロマキーを掛ける。成功したら `true`。未対応であれば `false`。
-    fn set_chroma_key(&mut self, _key: ChromaKey) -> bool {
-        false
+    /// Monado 系の操作（デバイス一覧、リセンター、主アプリの切り替えなど）の入口。
+    /// 対応するランタイムだけが返し、ほかは `None`。操作自体は [`MonadoControl`] に分ける。
+    fn monado(&mut self) -> Option<&mut dyn MonadoControl> {
+        None
     }
     /// 両目に映る範囲（両目の視野の重なり）。ランタイムが提供しなければ `None`（呼び出し側は [`Fov::NARROW`] を想定する）。
     fn fov(&self) -> Option<Fov> {
         None
+    }
+    /// 起動時の診断出力用のデバイス名（HMD とコントローラ）。ランタイムが名前を知らなければ空。
+    fn device_names(&mut self) -> DeviceNames {
+        DeviceNames::default()
     }
     /// ランタイムの起動と同時にこのアプリを起動するか。切り替え不可のランタイムは `None`（OpenVR のみが保持する）。
     fn auto_launch(&self) -> Option<bool> {
@@ -598,6 +588,32 @@ pub trait VrBackend {
     fn overlay_image(&mut self, _id: OverlayId) -> Option<(u32, u32, Vec<u8>)> {
         None
     }
+}
+
+/// libmonado を持つランタイム（Monado 系）の操作。OpenXR の標準 API には無く、共通トレイトには置かない。
+/// [`VrBackend::monado`] が返すときだけ使える。個々の操作は、未対応であれば `false` や空を返す。
+pub trait MonadoControl {
+    /// ランタイムが認識しているデバイスの一覧（名前と分類）。姿勢は含まない。知る手段が無ければ空。
+    fn devices(&mut self) -> Vec<DeviceInfo>;
+    /// ローカル空間の位置の基準を、いまの向きで取り直す（リセンター）。成功したら `true`。
+    fn recenter(&mut self) -> bool;
+    /// 位置の基準 `space` の現在の補正。未対応であれば `None`。
+    fn reference_space_offset(&mut self, space: ReferenceSpace) -> Option<Pose>;
+    /// 位置の基準 `space` に補正を掛ける。成功したら `true`。
+    fn set_reference_space_offset(&mut self, space: ReferenceSpace, offset: Pose) -> bool;
+    /// トラッキング原点の一覧（名前と現在の補正）。未対応であれば空。
+    fn tracking_origins(&mut self) -> Vec<TrackingOrigin>;
+    /// トラッキング原点 `index`（[`tracking_origins`](Self::tracking_origins) の位置）に補正を掛ける。
+    /// 成功したら `true`。
+    fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool;
+    /// プロセス `pid`（[`VrBackend::scene_apps`] の候補）を主アプリにする。成功したら `true`。
+    /// プロセスとクライアントの対応づけは名前で行うため、名前がちょうど 1 つに一致するときに限る。
+    fn set_primary_app(&mut self, pid: u32) -> bool;
+    /// プロセス `pid` のクライアントをフォーカスする。成功したら `true`。対応づけの条件は
+    /// [`set_primary_app`](Self::set_primary_app) と同じ。
+    fn set_focused_app(&mut self, pid: u32) -> bool;
+    /// 主アプリのパススルーにクロマキーを掛ける。成功したら `true`。未対応であれば `false`。
+    fn set_chroma_key(&mut self, key: ChromaKey) -> bool;
 }
 
 /// `Box<dyn VrBackend>` もそのままバックエンドとして使用可能（カーネルが具象型・動的型の両方を保持できるように）。
@@ -675,38 +691,26 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     fn block_app_input(&mut self, block: bool) {
         (**self).block_app_input(block)
     }
+    fn scene_app(&mut self) -> Option<u32> {
+        (**self).scene_app()
+    }
     fn scene_apps(&mut self) -> Vec<u32> {
         (**self).scene_apps()
     }
-    fn devices(&mut self) -> Vec<DeviceInfo> {
-        (**self).devices()
+    fn forwarding_apps(&mut self) -> Option<Vec<u32>> {
+        (**self).forwarding_apps()
     }
-    fn recenter(&mut self) -> bool {
-        (**self).recenter()
+    fn check_forwarding_apps(&mut self) -> Option<std::sync::mpsc::Receiver<Option<Vec<u32>>>> {
+        (**self).check_forwarding_apps()
     }
-    fn reference_space_offset(&mut self, space: ReferenceSpace) -> Option<Pose> {
-        (**self).reference_space_offset(space)
-    }
-    fn set_reference_space_offset(&mut self, space: ReferenceSpace, offset: Pose) -> bool {
-        (**self).set_reference_space_offset(space, offset)
-    }
-    fn tracking_origins(&mut self) -> Vec<TrackingOrigin> {
-        (**self).tracking_origins()
-    }
-    fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool {
-        (**self).set_tracking_origin_offset(index, offset)
-    }
-    fn set_primary_app(&mut self, pid: u32) -> bool {
-        (**self).set_primary_app(pid)
-    }
-    fn set_focused_app(&mut self, pid: u32) -> bool {
-        (**self).set_focused_app(pid)
-    }
-    fn set_chroma_key(&mut self, key: ChromaKey) -> bool {
-        (**self).set_chroma_key(key)
+    fn monado(&mut self) -> Option<&mut dyn MonadoControl> {
+        (**self).monado()
     }
     fn fov(&self) -> Option<Fov> {
         (**self).fov()
+    }
+    fn device_names(&mut self) -> DeviceNames {
+        (**self).device_names()
     }
     fn auto_launch(&self) -> Option<bool> {
         (**self).auto_launch()
@@ -796,6 +800,22 @@ mod tests {
     use super::*;
 
     /// HUD を置いてよい範囲は、狭い HMD では視野の内側に縮み、広い HMD でも上限を超えない。どれも両目の重なりの内側。
+    /// Monado 系の操作は共通トレイトではなく [`MonadoControl`] を通して行う（`Box<dyn VrBackend>` 経由でも届く）。
+    #[test]
+    fn monado_operations_come_through_the_separate_trait() {
+        let mut mock = crate::mock::MockBackend::default();
+        {
+            let monado = mock.monado().expect("the mock offers monado operations");
+            assert!(monado.recenter());
+            assert!(monado.set_chroma_key(ChromaKey::default()));
+        }
+        assert_eq!(mock.recenter_calls, 1);
+        assert_eq!(mock.chroma_key, Some(ChromaKey::default()));
+
+        let mut boxed: Box<dyn VrBackend> = Box::new(crate::mock::MockBackend::default());
+        assert!(boxed.monado().is_some());
+    }
+
     #[test]
     fn the_hud_safe_area_fits_every_headset() {
         let deg = f32::to_radians;
@@ -923,20 +943,12 @@ mod tests {
         assert_eq!(b.runtime(), Runtime::NoVr);
     }
 
-    /// libmonado 経由の読み取りと操作は、持たないバックエンドでは何もしない、という既定の約束。
+    /// libmonado 経由の読み取りと操作は、持たないバックエンドでは入口自体がない、という既定の約束。
     #[cfg(feature = "novr")]
     #[test]
     fn backends_without_monado_support_do_nothing() {
         let mut b = connect(Some(Runtime::NoVr), true).unwrap();
-        assert!(b.devices().is_empty());
-        assert!(!b.recenter());
-        assert_eq!(b.reference_space_offset(ReferenceSpace::Local), None);
-        assert!(!b.set_reference_space_offset(ReferenceSpace::Local, Pose::IDENTITY));
-        assert!(b.tracking_origins().is_empty());
-        assert!(!b.set_tracking_origin_offset(0, Pose::IDENTITY));
-        assert!(!b.set_primary_app(1));
-        assert!(!b.set_focused_app(1));
-        assert!(!b.set_chroma_key(ChromaKey::default()));
+        assert!(b.monado().is_none());
     }
 
     /// 模擬ランタイムは libmonado 経由の読み取りと操作を記録し、`Box<dyn VrBackend>` でも同じように委譲する。
@@ -977,20 +989,43 @@ mod tests {
         assert!(mock.set_chroma_key(key));
         assert_eq!(mock.chroma_key, Some(key));
 
-        // `Box<dyn VrBackend>` 越しでも同じメソッドが届く。
+        // `Box<dyn VrBackend>` 越しでも `monado()` 経由で同じメソッドが届く。
         let mut backend: Box<dyn VrBackend> = Box::new(mock);
-        assert_eq!(backend.devices().len(), 1);
-        assert!(backend.recenter());
-        assert!(backend.set_reference_space_offset(ReferenceSpace::Stage, at));
+        let monado = backend.monado().expect("the mock offers monado operations");
+        assert_eq!(monado.devices().len(), 1);
+        assert!(monado.recenter());
+        assert!(monado.set_reference_space_offset(ReferenceSpace::Stage, at));
         assert_eq!(
-            backend.reference_space_offset(ReferenceSpace::Stage),
+            monado.reference_space_offset(ReferenceSpace::Stage),
             Some(at)
         );
-        assert_eq!(backend.tracking_origins().len(), 1);
-        assert!(backend.set_tracking_origin_offset(0, at));
-        assert!(backend.set_primary_app(42));
-        assert!(backend.set_focused_app(43));
-        assert!(backend.set_chroma_key(key));
+        assert_eq!(monado.tracking_origins().len(), 1);
+        assert!(monado.set_tracking_origin_offset(0, at));
+        assert!(monado.set_primary_app(42));
+        assert!(monado.set_focused_app(43));
+        assert!(monado.set_chroma_key(key));
+    }
+
+    #[test]
+    fn device_names_come_from_the_backend_and_box_forwards_them() {
+        let names = DeviceNames {
+            hmd: Some("Meta Quest 3".into()),
+            controllers: vec![(Hand::Left, "touch_left".into())],
+        };
+        let mut mock = crate::mock::MockBackend {
+            hmd_name: names.hmd.clone(),
+            controller_names: names.controllers.clone(),
+            ..crate::mock::MockBackend::default()
+        };
+        assert_eq!(mock.device_names(), names);
+        let mut boxed: Box<dyn VrBackend> = Box::new(mock);
+        assert_eq!(boxed.device_names(), names);
+        // 名前を知らないバックエンド（novr）は空を返す。
+        #[cfg(feature = "novr")]
+        {
+            let mut b = connect(Some(Runtime::NoVr), true).unwrap();
+            assert_eq!(b.device_names(), DeviceNames::default());
+        }
     }
 
     #[test]

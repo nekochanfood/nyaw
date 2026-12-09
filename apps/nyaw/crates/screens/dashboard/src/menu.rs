@@ -114,12 +114,16 @@ impl Render for Menu {
     }
 }
 
-/// バーに並べきれない配信の一覧ポップオーバー。選択するとその配信をドッキング（ドッキング中なら非表示化）してクローズする。
+/// 配信の一覧ポップオーバー。バーに並べきれない配信と、配信パネルのナビゲーションバーのタイトルから開く、同じ種類の配信の
+/// 切り替え先を表示する。選択するとその配信をドッキング（ドッキング中なら非表示化）してクローズする。
+/// 行が多い（[`ui::BAR_POPOVER_MAX_ROWS`] を超える）ときは、ポップオーバーの高さに収めてスクロールする。
 pub struct StreamMenu {
     pub(crate) panel: PanelId,
     pub(crate) dashboard: WeakEntity<Dashboard>,
-    /// 並べきれなかった配信。
+    /// 並べた配信。
     pub(crate) streams: Vec<Stream>,
+    /// タイトルから開いたときの、開いた元の配信パネル。その配信は選択中のしるしを付け、押してもクローズするだけ。
+    pub(crate) current: Option<PanelId>,
 }
 
 impl Render for StreamMenu {
@@ -127,6 +131,8 @@ impl Render for StreamMenu {
         let theme = Theme::current(cx);
         let items = self.streams.iter().map(|stream| {
             let (key, panel, dashboard) = (stream.key.clone(), self.panel, self.dashboard.clone());
+            let current = self.current;
+            let on = current.is_some() && stream.panel() == current;
             let glyph = match (stream.kind, &stream.icon) {
                 (SourceKind::Window, Some(icon)) => {
                     img(icon.clone()).size(px(font_size::LG)).into_any_element()
@@ -138,16 +144,32 @@ impl Render for StreamMenu {
                     .size(px(font_size::LG))
                     .into_any_element(),
             };
-            components::menu_item_with(&theme, key.clone(), glyph, stream.name.clone()).on_click(
-                move |_, _, cx| {
+            components::menu_item_with(&theme, key.clone(), glyph, stream.name.clone())
+                // 行が多いときも縮めず、超過分はスクロールで見せる。
+                .flex_shrink_0()
+                .children(on.then(|| design::icon(&icons::CHECK).size(px(font_size::MD))))
+                .on_click(move |_, _, cx| {
                     close(panel, cx);
-                    let _ = dashboard.update(cx, |d, cx| d.activate(&key, cx));
-                },
-            )
+                    // タイトルから開いた一覧は、選んだ配信へ切り替える（ドッキング中の配信も格納しない）。
+                    match current {
+                        Some(_) if on => {}
+                        Some(_) => {
+                            let _ = dashboard.update(cx, |d, cx| d.switch_to(&key, cx));
+                        }
+                        None => {
+                            let _ = dashboard.update(cx, |d, cx| d.activate(&key, cx));
+                        }
+                    }
+                })
         });
         components::card_panel(&theme)
             .rounded(px(components::MENU_RADIUS))
-            .child(components::menu(&theme, items))
+            .child(
+                components::menu(&theme, items)
+                    .id("stream-menu")
+                    .max_h_full()
+                    .overflow_y_scroll(),
+            )
     }
 }
 

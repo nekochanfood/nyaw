@@ -137,6 +137,13 @@ pull = "Pull to detach"
 release = "Let go to attach"
 attach = "Bring close to attach"
 
+[forward]
+send = "Release to send"
+needs_title = "Sending to the game needs the GNOME extension"
+needs_agent = "Install the extension in Settings, under “GNOME extension”."
+needs_enable = "The extension is installed but turned off. Turn it on in Settings, under “GNOME extension”."
+needs_login = "The extension is installed but not running yet. Log out of GNOME and log back in."
+
 [hand]
 left = "Hold in left hand"
 right = "Hold in right hand"
@@ -478,6 +485,7 @@ dashboard = "Dashboard"
 notifications = "Notifications"
 update = "Updates"
 about = "About"
+agent = "GNOME extension"
 
 [update]
 current = "Current version"
@@ -498,6 +506,24 @@ release_page = "Open the release page"
 channel = "Update channel"
 stable = "Stable"
 nightly = "Nightly (includes pre-releases)"
+
+[agent]
+intro = "GNOME gives apps no way to see other windows or move focus to them. With nyaw's GNOME extension, nyaw asks the extension for the window list and for focus, so it can send files and text to Wayland games. Screen mirroring and the VR keyboard work without it."
+status = "Status"
+checking = "Checking…"
+not_installed = "Not installed"
+outdated = "An older version is installed"
+not_enabled = "Installed, but turned off"
+installed = "Installed and turned on. Log out and back in to start it"
+running = "Running"
+install = "Install"
+update = "Update"
+enable = "Turn on"
+installing = "Installing…"
+done = "The extension is turned on. Log out of GNOME and log back in to start it."
+user_extensions_disabled = "Extensions are turned off in GNOME. Turn them on in the Extensions app, then try again"
+unavailable = "Couldn't turn the extension on. Turn it on in the Extensions app"
+failed = "Couldn't install the extension: {error}"
 
 [settings.lod]
 off = "Off"

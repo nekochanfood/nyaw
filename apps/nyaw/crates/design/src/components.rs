@@ -5,12 +5,12 @@
 use std::time::Instant;
 
 use gpui::{
-    App, Bounds, ContentMask, Div, FontWeight, InteractiveElement, Interactivity, IntoElement,
-    MouseButton, Pixels, Point, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
-    StyleRefinement, Styled, Window, anchored, canvas, deferred, div, fill, point, prelude::*, px,
-    rgba, size,
+    App, Bounds, ContentMask, Div, FontWeight, Hsla, InteractiveElement, Interactivity,
+    IntoElement, MouseButton, Pixels, Point, RenderOnce, Rgba, SharedString, Stateful,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, anchored, canvas, deferred, div,
+    fill, point, prelude::*, px, rgba, size,
 };
-use palette::{FromColor, Mix, Oklab, Srgb};
+use palette::{FromColor, Mix, Oklab, Srgb, color_difference::Wcag21RelativeContrast};
 
 mod carousel;
 mod color;
@@ -75,6 +75,34 @@ impl Fade {
     }
 }
 
+/// 不透明な背景に前景色を重ねたときのコントラスト比（WCAG）。
+fn contrast(ink: Hsla, background: Rgba) -> f32 {
+    let rgb = |c: Rgba| Srgb::new(c.r, c.g, c.b);
+    rgb(background.blend(ink.into())).relative_contrast(rgb(background))
+}
+
+/// 背景色の遷移中に表示する前景色（文字・アイコン）。
+///
+/// 遷移先の背景色との組ではコントラストが保たれる色でも、遷移中の背景色では保たれないため、
+/// `target` が今の背景に対して 3:1 以上（太字の大きい文字の要件）か、`shown` より強い
+/// コントラストになるまでは `shown` を保つ。ただし次の場合は判定せず `target` を表示する。
+///
+/// - 遷移が終わったとき（`settled`）。
+/// - 背景が半透明なとき。背後の色が分からないため、背景色だけからコントラストを判定できない。
+/// - Ghost のとき。画像など未知の背景上に置かれるボタンで、合成後の背景色をここでは求められない。
+///   背景色の RGB を不透明色として判定すると、背景が変わった後も古い前景色が残ってしまう。
+fn ink_to_show(target: Hsla, shown: Hsla, background: Rgba, settled: bool, ghost: bool) -> Hsla {
+    if ghost || settled || background.a < 1.0 || target == shown {
+        return target;
+    }
+    let ratio = contrast(target, background);
+    if ratio >= 3.0 || ratio > contrast(shown, background) {
+        target
+    } else {
+        shown
+    }
+}
+
 /// 0xRRGGBBAA のアルファ値に `opacity`（0..=1）を乗算する。
 fn scale_alpha(color: u32, opacity: f32) -> u32 {
     let alpha = ((color & 0xff) as f32 * opacity).round() as u32;
@@ -97,6 +125,9 @@ pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
 struct State {
     pointer: Pointer,
     fade: Fade,
+    /// 今表示している前景色（文字・アイコン）。背景色の遷移中は、切り替え先の色と比べて
+    /// 背景色とのコントラストが保てる間は切り替えない（[`Button::render`]）。
+    ink: Hsla,
     /// 押下位置（ウィンドウ座標）と時刻。波紋エフェクトの起点。
     ripple: Option<(Point<Pixels>, Instant)>,
 }
@@ -412,6 +443,11 @@ impl ParentElement for Button {
 impl RenderOnce for Button {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (rest, hover, active) = self.colors();
+        let target_ink = self
+            .base
+            .text_style()
+            .color
+            .unwrap_or_else(|| rgba(self.ink).into());
         let state = window.use_keyed_state(self.id.clone(), cx, move |_, _| State {
             pointer: Pointer::default(),
             fade: Fade {
@@ -419,12 +455,14 @@ impl RenderOnce for Button {
                 to: rest,
                 start: None,
             },
+            ink: target_ink,
             ripple: None,
         });
         let State {
             pointer: p,
             fade: f,
             ripple,
+            ink: shown_ink,
         } = *state.read(cx);
         let target = if p.pressed {
             active
@@ -464,6 +502,20 @@ impl RenderOnce for Button {
             target
         };
 
+        // 前景色（文字・アイコン）は、背景色の遷移中に切り替え先の色へ即座に変えない
+        // （[`ink_to_show`]。Ghost と半透明の背景では保持判定を行わない）。
+        let background = rgba(color);
+        let ink = ink_to_show(
+            target_ink,
+            shown_ink,
+            background,
+            color == target,
+            self.ghost,
+        );
+        if ink != shown_ink {
+            state.update(cx, |s, _| s.ink = ink);
+        }
+
         // ポインタの状態を更新し再描画を要求する。
         let press = state.clone();
         // ツールチップの所有者。このボタンが描画されなくなり状態が破棄されると、要求も消滅する。
@@ -487,7 +539,7 @@ impl RenderOnce for Button {
             }
         };
         let animated = crate::drive::animated(cx);
-        let (ink, enabled) = (self.ink, self.ripple && animated);
+        let enabled = self.ripple && animated;
         let (over, leave) = (set(Some(true), None), set(Some(false), None));
         let (id, tip, quiet) = (self.id, self.tooltip.clone(), self.quiet);
         let disabled = self.disabled;
@@ -535,7 +587,7 @@ impl RenderOnce for Button {
                             size(px(r * 2.0), px(r * 2.0)),
                         );
                         let quad =
-                            fill(circle, rgba(ink & !0xff | u32::from(a))).corner_radii(px(r));
+                            fill(circle, ink.alpha(f32::from(a) / 255.0)).corner_radii(px(r));
                         // 角丸でクリッピングする。GPUI のマスクは矩形のみのため、角丸部分は 1px 幅の帯に分割し
                         // 帯ごとに角丸内側をマスクとして描画し、中間の矩形部分は一括描画する。
                         let (width, height) = (f32::from(b.size.width), f32::from(b.size.height));
@@ -576,7 +628,8 @@ impl RenderOnce for Button {
         // GPUI の on_hover はウィンドウにつき一つのため、マウス移動ごとに要求を更新する。
         let (move_id, move_tip, move_owner) = (id.clone(), tip.clone(), owner.clone());
         self.base
-            .bg(rgba(color))
+            .bg(background)
+            .text_color(ink)
             .children(wave)
             .children(spot)
             .on_mouse_move(move |_, w, cx| {
@@ -922,6 +975,32 @@ pub const NAV_BAR_HEIGHT: f32 = BUTTON_HEIGHT + 2.0 * spacing::SM;
 const NAV_LINE_WIDTH: f32 = 0.4;
 const NAV_LINE_HEIGHT: f32 = spacing::MD;
 
+/// [`nav_bar`] のタイトル。[`Self::on_click`] を指定すると押せる Ghost ボタン（id は `nav-title`、右に `caret-up-down`）になる。
+pub struct NavTitle {
+    text: SharedString,
+    on_click: Option<Box<ClickHandler>>,
+}
+
+type ClickHandler = dyn Fn(&gpui::ClickEvent, &mut Window, &mut App);
+
+impl NavTitle {
+    pub fn new(text: impl Into<SharedString>) -> Self {
+        Self {
+            text: text.into(),
+            on_click: None,
+        }
+    }
+
+    /// タイトルを押せるボタンにする。
+    pub fn on_click(
+        mut self,
+        on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Box::new(on_click));
+        self
+    }
+}
+
 /// ナビゲーションバー: パネル下部に配置し、パネルを操作する帯。左にタイトル（左寄せ）、右端に閉じるボタン（アイコンのみ、
 /// id は `nav-close`）。`minimize` 指定時は最小化ボタン（マイナス、id は `nav-minimize`）に差し替わる。
 /// カード 1 枚の帯で角丸 `FULL`。押下時の処理（閉じる・最小化）は `on_close` で受け取る。
@@ -935,7 +1014,7 @@ const NAV_LINE_HEIGHT: f32 = spacing::MD;
 pub fn nav_bar(
     theme: &Theme,
     open: f32,
-    title: impl Into<SharedString>,
+    title: NavTitle,
     minimize: bool,
     close_tooltip: impl Into<SharedString>,
     on_close: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
@@ -961,6 +1040,39 @@ pub fn nav_bar(
     let center_offset = lerp(-(NAV_BAR_HEIGHT - NAV_LINE_HEIGHT) / 2.0, 0.0, moved);
     // タイトルはバー左寄せ。長い場合もボタンに重ならないよう、右にボタン分の余白を確保して省略する。
     let buttons = (1 + trailing.len()) as f32 * (BUTTON_HEIGHT + spacing::SM) + spacing::SM;
+    // 押せるタイトルはボタンの形（右端のボタンと同じく縁から `SM`）。文字の左端は押せないタイトルと同じ `XL` に揃う。
+    let title_left = if title.on_click.is_some() {
+        spacing::SM
+    } else {
+        spacing::XL
+    };
+    let title = match title.on_click {
+        Some(on_click) => div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .child({
+                // 背景のないボタン: 通常は文字だけで、ホバー・押下時に背景が付く。ホバー・押下の色は、カードの上に置くバーの
+                // ほかのボタン（`Default`）と同じにする（`Ghost` の色は、背景の上に置くものでカードの上では 1 段ずれる）。
+                // 通常の色は、ホバー色の透明にして、背景の出入りの途中で色相がずれないようにする。
+                let mut button = content_button(theme, "nav-title", Variant::Default);
+                button.rest = theme.control_hover & !0xff;
+                button
+                    .min_w_0()
+                    .child(div().min_w_0().truncate().child(title.text))
+                    .child(crate::icon(&crate::icons::CARET_UP_DOWN).size(px(font_size::MD)))
+                    .on_click(on_click)
+            })
+            .into_any_element(),
+        None => div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_size(px(font_size::MD))
+            .font_weight(FontWeight::BOLD)
+            .child(title.text)
+            .into_any_element(),
+    };
     div().absolute().inset(px(PANEL_MARGIN)).child(
         div()
             .absolute()
@@ -987,18 +1099,10 @@ pub fn nav_bar(
                             .opacity((grown * 2.0 - 1.0).clamp(0.0, 1.0))
                             .flex()
                             .items_center()
-                            .pl(px(spacing::XL))
+                            .pl(px(title_left))
                             .pr(px(buttons))
                             .text_color(rgba(theme.neutral_text))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(font_size::MD))
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(title.into()),
-                            )
+                            .child(title)
                             .child(
                                 div()
                                     .absolute()
@@ -2062,6 +2166,28 @@ mod tests {
         // Ghost: 静止色は透明。ホバーへの遷移途中の背景は半透明であるべき。
         let mid = mix(0x80808000, 0x808080ff, 0.5);
         assert_eq!(mid & 0xff, 0x80, "{mid:08x}");
+    }
+
+    #[test]
+    fn ink_to_show_holds_previous_until_target_is_readable() {
+        let ink = |c: u32| -> Hsla { rgba(c).into() };
+        let (dark, white) = (ink(0x111111ff), ink(0xffffffff));
+        let light_bg = rgba(0xf0f0f0ff);
+        // 明るい背景に白は読めないため、暗い表示中の色を保つ（Default / Primary の遷移中）。
+        assert_eq!(ink_to_show(white, dark, light_bg, false, false), dark);
+        // 背景が半透明なら背後が分からないため判定せず、指定色を表示する。
+        assert_eq!(
+            ink_to_show(white, dark, rgba(0xf0f0f020), false, false),
+            white
+        );
+        // Ghost は不透明な背景でも判定しない。背後の画像が変わっても古い暗い前景色が残らない。
+        assert_eq!(ink_to_show(white, dark, light_bg, false, true), white);
+        // 遷移が終わったら、コントラストによらず指定色を表示する。
+        assert_eq!(ink_to_show(white, dark, light_bg, true, false), white);
+        // 遷移先が今の背景でも読めるなら、遷移の途中でも切り替える。
+        assert_eq!(ink_to_show(dark, white, light_bg, false, false), dark);
+        // 指定色が表示中の色と変わらない場合はその色のまま。
+        assert_eq!(ink_to_show(dark, dark, light_bg, false, false), dark);
     }
 
     #[test]

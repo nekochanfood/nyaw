@@ -534,6 +534,19 @@ impl Overlay {
         self.hands.entry(hand).or_default().drag = width_m;
     }
 
+    /// `hand` が運んでいるものを `carry` で表示する（[`Pointer::Drag`] パネル）。`None` で非表示。行き先の配信パネルを
+    /// 指していればその面に張り付き、無ければコントローラの前で頭を向く。張り付き中はカーソルを残し、
+    /// それ以外はカーソルとツールチップを隠す。
+    pub fn set_carry(&mut self, hand: Hand, carry: Option<Carry>) {
+        self.hands.entry(hand).or_default().carry = carry;
+    }
+
+    /// `hand` がキャプチャするパネルを押したまま指している、別のキャプチャするパネルと、その上の位置（画素）。離した
+    /// tick も返す。
+    pub fn drag_over(&self, hand: Hand) -> Option<(PanelId, Vec2)> {
+        self.hands.get(&hand)?.over
+    }
+
     /// パネルをクローズする。入力を即座に停止し、最終描画をフェードアウトしてから非表示にする。
     /// フェードアウト完了後にランタイム側のオーバーレイも破棄する（[`VrBackend::destroy_overlay`]）。
     pub fn close(&mut self, vr: &mut dyn VrBackend, id: PanelId) {

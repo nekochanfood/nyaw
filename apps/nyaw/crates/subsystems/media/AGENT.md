@@ -18,7 +18,7 @@ Windows 環境では Global System Media Transport Controls (GSMTC) セッショ
 
 - **一覧に含めるプレイヤー**: 再生中と一時停止中のものだけを、バス名の順に並べる。他のプレイヤーを中継する `playerctld` は、中継元と重複するため除外する。
 - **表示するプレイヤーの選び方**: MPRIS には、OS が現在のプレイヤーを定める仕組みが無い。切り替えで選んだものがなければ、再生中のものを優先する。すべて一時停止している場合と、複数が再生中の場合は、直前に表示していたものを保つ。
-- **アプリの ID と表示名**: ID は `DesktopEntry`、`Identity`、バス名の順に、最初に得られるものを使う。表示名はプレイヤーが申告する `Identity` を優先する。アイコンは `desktop::installed_app` を `DesktopEntry`、`Identity` の順に引いて得る。Chromium 系は `DesktopEntry` を持たない場合があり、`spotify-launcher` で導入した Spotify は `DesktopEntry` と `.desktop` のファイル名が異なる。
+- **アプリの ID と表示名**: ID は `DesktopEntry`、`Identity`、バス名の順に、最初に得られるものを使う。表示名はプレイヤーが申告する `Identity` を優先する。アイコンは `apps::installed_app` を `DesktopEntry`、`Identity` の順に引いて得る。Chromium 系は `DesktopEntry` を持たない場合があり、`spotify-launcher` で導入した Spotify は `DesktopEntry` と `.desktop` のファイル名が異なる。
 - **値の型**: 仕様と異なる型を返すプレイヤーがあるため、整数の型は区別せず、曲の ID は文字列も受け付ける。Spotify は `mpris:trackid` を文字列、`mpris:length` を符号なし整数で返す。
 - **操作の可否**: 再生・一時停止、曲送り、曲戻し、シークは `CanControl` と各操作の `Can*` の両方が真の場合だけ有効にする。シークは `SetPosition` で行うため、曲の ID（オブジェクトパスとして正しいもの）と曲の長さも必要とする。前面化は `CanRaise` に従う。ウィンドウが実際に前面へ出るかは、コンポジタとプレイヤーによる。
 - **ジャケット**: `mpris:artUrl` はプレイヤーが申告する値であるため、`file`（通常のファイルに限る）と `https`（リダイレクト先を含む）だけを読み、大きさを 10 MiB までにする。`https` の取得は数秒かかる場合があるため別のスレッドで行う。取得中はジャケット無しで曲の情報を表示し、完了後の問い合わせで画像を読み込む。取得を待つ上限は 5 秒で、失敗した URL は取得し直さない。
