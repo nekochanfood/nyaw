@@ -4,6 +4,7 @@
 //! 実時間に依存する判定（長押し・効果音の終了待ち）を含むテスト（`tests/audio.rs`・`tests/pointer_mode.rs`）はここに含めない。
 //! 同一バイナリに含めると全コアで並列実行されて CPU 競合が発生し、タイムアウトで判定が不安定になる。
 
+mod aod;
 mod attach;
 mod corner_resize;
 mod dashboard;

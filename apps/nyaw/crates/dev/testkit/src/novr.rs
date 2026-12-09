@@ -219,4 +219,8 @@ impl<V: Render> Driver<V> for NoVrKit<'_, V> {
         let at = self.on_screen(selector);
         self.color_on_screen(at)
     }
+
+    fn app<R>(&mut self, f: impl FnOnce(&mut gpui::App) -> R) -> R {
+        NoVrKit::app(self, f)
+    }
 }

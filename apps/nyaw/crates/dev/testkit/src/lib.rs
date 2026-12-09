@@ -67,6 +67,8 @@ pub trait Driver<V> {
     fn read<R>(&mut self, f: impl FnOnce(&V) -> R) -> R;
     /// Color (0xRRGGBB) at the center of an element as visible to the user. novr: emulator screen; VR: panel texture.
     fn color_at(&mut self, selector: &'static str) -> u32;
+    /// Reads or writes GPUI globals (such as the settings the frame loop copies from the kernel, `ui::settings`).
+    fn app<R>(&mut self, f: impl FnOnce(&mut gpui::App) -> R) -> R;
 }
 
 /// Creates tests that run a basic-operation scenario `scenario(&mut impl Driver<V>)` with the kit of every runtime.

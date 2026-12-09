@@ -235,4 +235,8 @@ impl<V: Render> Driver<V> for DesktopKit<'_, V> {
         let i = ((y * frame.width + x) * 4) as usize;
         u32::from_be_bytes([0, frame.rgba[i], frame.rgba[i + 1], frame.rgba[i + 2]])
     }
+
+    fn app<R>(&mut self, f: impl FnOnce(&mut gpui::App) -> R) -> R {
+        self.cx.update(|_, cx| f(cx))
+    }
 }

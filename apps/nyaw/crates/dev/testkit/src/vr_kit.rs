@@ -340,4 +340,8 @@ impl<V: Render> Driver<V> for VrKit<'_, V> {
         let c = self.bounds(selector).center();
         self.vr_color_at_px(Vec2::new(c.x.into(), c.y.into()))
     }
+
+    fn app<R>(&mut self, f: impl FnOnce(&mut gpui::App) -> R) -> R {
+        VrKit::app(self, f)
+    }
 }
