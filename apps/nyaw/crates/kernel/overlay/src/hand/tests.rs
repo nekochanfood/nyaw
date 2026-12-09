@@ -990,3 +990,33 @@ fn menus_are_in_front_of_the_surface_children() {
     assert_eq!(hover(&mut vr, &mut ov), Some(lower_menu), "lower menu");
     assert!(ov.panels[lower_menu].surface.sort() > ov.panels[upper].surface.sort());
 }
+
+/// 入力を止める前に押し始めた操作は、離すまで送り続ける。止めてから押したものは受けない。
+#[test]
+fn input_blocked_while_pressed_keeps_the_gesture_until_release() {
+    let (mut vr, mut ov) = setup();
+    ov.set_panel_capture(0, true);
+    let center = Vec2::new(50.0, 50.0);
+    controller(&mut vr, Pose::IDENTITY, &[("trigger/value", 1.0)]);
+    ov.tick(&mut vr);
+    ov.set_input_blocked(0, true);
+    assert_eq!(
+        kinds(&ov.tick(&mut vr)),
+        [PointerEvent::Move { pos: center }],
+        "still pressed"
+    );
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    assert_eq!(
+        kinds(&ov.tick(&mut vr)),
+        [
+            PointerEvent::Move { pos: center },
+            PointerEvent::Up { pos: center }
+        ]
+    );
+    controller(&mut vr, Pose::IDENTITY, &[("trigger/value", 1.0)]);
+    let events = ov.tick(&mut vr);
+    assert!(
+        events.iter().all(|e| e.event == PointerEvent::Leave),
+        "a new press is not taken: {events:?}"
+    );
+}

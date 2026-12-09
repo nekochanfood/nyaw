@@ -391,8 +391,11 @@ impl Overlay {
             })
         };
         // 子が開いている親（とそのナビゲーションバー）は入力を受けない（掴むことはできる）。HUD の子は塞がない。
-        let blocked =
-            |id| has_child(&self.panels, &self.present, id) || blocks_input(&self.panels, id);
+        // 入力を止める前に押し始めた操作（キャプチャ中）は、離すまで送り続ける（途中で切らない）。
+        let blocked = |id| {
+            has_child(&self.panels, &self.present, id)
+                || (captured.is_none() && blocks_input(&self.panels, id))
+        };
         let swallow = st.swallow;
         let new_hover = hit.map(|h| h.0).filter(|&id| !blocked(id) && !swallow);
         if let Some(old) = st
