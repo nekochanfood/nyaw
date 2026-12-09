@@ -8,7 +8,7 @@ use design::components::{self, Variant};
 use design::{Theme, font_size, spacing};
 use gpui::{App, Context, Div, Render, SharedString, Window, div, prelude::*, px, rgba};
 use kernel::{PanelCommand, PanelId, Vec2};
-use plugins::{Source, Summary};
+use plugins::{Source, Summary, Target};
 use ui::{PanelControl, PanelSpec};
 
 use crate::Settings;
@@ -32,6 +32,15 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut App) -> Vec<Div> {
                 .on_click(|_, _, _| plugins::open_installed_dir()),
             ),
         );
+    // 最後の操作（許可の保存、削除）が失敗していたら、その理由を出す。
+    let notice = plugins::notice(cx).map(|e| {
+        components::card(theme)
+            .p(px(spacing::LG))
+            .text_color(rgba(theme.danger_text))
+            .debug_selector(|| "plugins-notice".into())
+            .child(e)
+    });
+    let intro = std::iter::once(intro).chain(notice);
     let list = plugins::list(cx);
     if list.is_empty() {
         let empty = components::card(theme)
@@ -39,7 +48,7 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut App) -> Vec<Div> {
             .text_color(low)
             .debug_selector(|| "plugins-empty".into())
             .child(i18n::t(cx, "plugins.empty"));
-        return vec![intro, empty];
+        return intro.chain([empty]).collect();
     }
     let last = list.len() - 1;
     let rows = list.into_iter().enumerate().flat_map(|(i, p)| {
@@ -47,10 +56,9 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut App) -> Vec<Div> {
         std::iter::once(row(s.panel, theme, p, cx)).chain(line)
     });
     let rows: Vec<Div> = rows.collect();
-    vec![
-        intro,
-        components::card(theme).flex().flex_col().children(rows),
-    ]
+    intro
+        .chain([components::card(theme).flex().flex_col().children(rows)])
+        .collect()
 }
 
 /// プラグイン 1 つの行: 名前、版と ID、状態（止まった理由など）、操作。
@@ -94,7 +102,11 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
         let on = !p.disabled;
         components::switch(theme, id("switch"), on).on_click(move |_, window, cx| {
             if on {
-                plugins::disable(&p.key, cx);
+                let target = Target {
+                    key: &p.key,
+                    dir: &p.dir,
+                };
+                plugins::disable(target, cx);
             } else {
                 confirm_enable(panel, &p, window, cx);
             }
@@ -149,21 +161,32 @@ fn confirm_enable(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
         )
     };
     let body = format!("{}\n\n{permissions}", i18n::t(cx, "plugins.enable_body"));
-    let key = p.key.clone();
+    // 見せたフォルダーと権限で有効にする（開いている間に替わっていたら、有効にしない）。
+    let (key, dir, shown) = (p.key.clone(), p.dir.clone(), p.permissions.clone());
     let confirm = Confirm {
         panel: PanelId::default(),
         title: i18n::tf(cx, "plugins.enable_title", &[("name", &p.name)]),
         body: body.into(),
         ok: i18n::t(cx, "plugins.enable"),
         variant: Variant::Primary,
-        action: Rc::new(move |cx| plugins::enable(&key, cx)),
+        action: Rc::new(move |cx| {
+            plugins::enable(
+                Target {
+                    key: &key,
+                    dir: &dir,
+                },
+                &shown,
+                cx,
+            )
+        }),
     };
     open(panel, confirm, window, cx);
 }
 
 /// 削除する前に確かめる（元に戻せない）。
 fn confirm_remove(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App) {
-    let key = p.key.clone();
+    // 見せたフォルダーを消す（開いている間に替わっていたら、消さない）。
+    let (key, dir) = (p.key.clone(), p.dir.clone());
     let confirm = Confirm {
         panel: PanelId::default(),
         title: i18n::tf(cx, "plugins.remove_title", &[("name", &p.name)]),
@@ -171,9 +194,13 @@ fn confirm_remove(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
         ok: i18n::t(cx, "plugins.remove"),
         variant: Variant::Danger,
         action: Rc::new(move |cx| {
-            if let Err(e) = plugins::remove(&key, cx) {
-                logger::warn!("cannot remove the plugin", plugin = key, error = e);
-            }
+            plugins::remove(
+                Target {
+                    key: &key,
+                    dir: &dir,
+                },
+                cx,
+            )
         }),
     };
     open(panel, confirm, window, cx);

@@ -5972,7 +5972,6 @@ dependencies = [
  "gpui",
  "i18n",
  "kernel",
- "logger",
  "plugins",
  "preferences",
  "serde_json",
