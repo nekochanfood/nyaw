@@ -1,9 +1,8 @@
 //! Pinning and blocking input from the navigation bar's "…" popover. A pinned panel still takes the laser but cannot be
-//! grabbed (moved or resized); a panel with its input blocked lets the laser through, and its bar is usable only while the
-//! dashboard shows.
+//! grabbed (moved or resized) unless the dashboard is open; a panel with its input blocked is still pointed at and can be
+//! grabbed, but takes no presses, and its bar stays usable so the block can be lifted.
 
 use gpui::TestAppContext;
-use kernel::PanelCommand;
 use testing::Testing;
 use testkit::{Driver, VrKit, on_every_runtime};
 use ui::NavMenu;
@@ -22,8 +21,17 @@ fn choose(kit: &mut VrKit<Testing>, menu: usize, item: &'static str) {
     assert!(kit.kernel.panel(menu).closed, "choosing closes the popover");
 }
 
+/// Moves the panel by dragging it, and returns whether it moved.
+fn moves(kit: &mut VrKit<Testing>) -> bool {
+    let pose = kit.kernel.panel(OWNER).pose;
+    kit.panel(OWNER)
+        .drag_panel(testkit::Vec3::new(0.2, 0.1, -0.6));
+    kit.kernel.panel(OWNER).pose != pose
+}
+
 #[gpui::test]
-fn a_pinned_panel_works_but_does_not_move(cx: &mut TestAppContext) {
+fn a_pinned_panel_works_but_does_not_move_unless_the_dashboard_is_open(cx: &mut TestAppContext) {
+    // Panel 0 stands in for the dashboard once it is the dock.
     let mut kit = scenarios::vr(cx, |_, _| Testing::new(0));
     kit.click("spawn-panel").step();
     choose(&mut kit, 3, "nav-pin");
@@ -31,44 +39,39 @@ fn a_pinned_panel_works_but_does_not_move(cx: &mut TestAppContext) {
 
     kit.panel(OWNER).click("click-me");
     assert_eq!(kit.read(|t| t.clicks), 1, "still takes the laser");
-    let pose = kit.kernel.panel(OWNER).pose;
-    kit.panel(OWNER)
-        .drag_panel(testkit::Vec3::new(0.2, 0.1, -0.6));
-    assert_eq!(kit.kernel.panel(OWNER).pose, pose, "not grabbed");
+    assert!(!moves(&mut kit), "not grabbed");
+
+    // With the dashboard open it can be grabbed, and it is locked again when the dashboard goes.
+    kit.app(|cx| cx.default_global::<ui::PanelControl>().dock = Some((0, 0.0)));
+    kit.step().step();
+    assert!(!kit.kernel.panel(OWNER).locked);
+    assert!(moves(&mut kit), "grabbed while the dashboard is open");
+    kit.kernel.apply(0, kernel::PanelCommand::Hide(true));
+    kit.step().step();
+    assert!(kit.kernel.panel(OWNER).locked);
+    kit.kernel.apply(0, kernel::PanelCommand::Hide(false));
+    kit.step().step();
 
     // Unpinning lets it be grabbed again.
+    kit.app(|cx| cx.default_global::<ui::PanelControl>().dock = None);
     choose(&mut kit, 4, "nav-pin");
     assert!(!kit.kernel.panel(OWNER).locked);
 }
 
 #[gpui::test]
-fn a_blocked_panel_lets_the_laser_through(cx: &mut TestAppContext) {
-    // Panel 0 stands in for the dashboard once it is the dock.
+fn a_blocked_panel_takes_no_input_but_can_be_grabbed(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, _| Testing::new(0));
     kit.click("spawn-panel").step();
     choose(&mut kit, 3, "nav-block");
-    assert!(kit.kernel.panel(OWNER).pass_through);
-    // Without the dashboard, the bar stays folded and lets the laser through too.
-    assert!(kit.kernel.panel(BAR).pass_through);
-    assert!(!kit.kernel.panel(BAR).stay_awake);
+    assert!(kit.kernel.panel(OWNER).input_blocked);
+    assert!(!kit.kernel.panel(OWNER).pass_through, "still pointed at");
     kit.panel(OWNER).click("click-me");
-    assert_eq!(kit.read(|t| t.clicks), 0, "the laser passes through");
+    assert_eq!(kit.read(|t| t.clicks), 0, "no input");
+    assert!(moves(&mut kit), "can be grabbed");
 
-    // With the dashboard showing, the bar stays out and takes the laser, so the block can be lifted.
-    kit.app(|cx| cx.default_global::<ui::PanelControl>().dock = Some((0, 0.0)));
-    kit.step().step();
-    assert!(!kit.kernel.panel(BAR).pass_through);
-    assert!(kit.kernel.panel(BAR).stay_awake);
-    kit.kernel.apply(0, PanelCommand::Hide(true));
-    kit.step().step();
-    assert!(kit.kernel.panel(BAR).pass_through, "dashboard hidden");
-    kit.kernel.apply(0, PanelCommand::Hide(false));
-    kit.step().step();
-
+    // Its bar still opens, so the block can be lifted.
     choose(&mut kit, 4, "nav-block");
-    assert!(!kit.kernel.panel(OWNER).pass_through);
-    assert!(!kit.kernel.panel(BAR).pass_through);
-    assert!(!kit.kernel.panel(BAR).stay_awake);
+    assert!(!kit.kernel.panel(OWNER).input_blocked);
     kit.panel(OWNER).click("click-me");
     assert_eq!(kit.read(|t| t.clicks), 1);
 }
