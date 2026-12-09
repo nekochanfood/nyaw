@@ -94,6 +94,9 @@ pub fn spec_with<V: Render>(
         .locked()
         .reach(REACH)
         .without_nav_bar()
+        // 小さく高精細なパネルなので、LOD の距離（密度で換算）は実際の 4 倍になり、腕の長さの 0.5m でも解像度が下がる
+        // （`kernel.lod_quality` が Mid のとき）。手首の時計はいつも読めるよう、距離で解像度を下げない。
+        .full_detail()
 }
 
 /// 時計だけを表示するパネル。
