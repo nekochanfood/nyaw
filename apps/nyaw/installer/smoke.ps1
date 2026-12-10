@@ -101,4 +101,5 @@ $installed = Join-Path $app 'nyaw.exe'
 for ($i = 0; $i -lt 60 -and (Test-Path $installed); $i++) { Start-Sleep -Seconds 1 }
 if (Test-Path $installed) { throw 'uninstalling did not remove nyaw.exe' }
 if (Test-Path "$classes\nyaw.plugin") { throw 'uninstalling did not remove the plugin package association' }
+if (Test-Path "$classes\.nyawplugin") { throw 'uninstalling did not remove the .nyawplugin extension' }
 Write-Host 'ok'
