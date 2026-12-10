@@ -1,3 +1,5 @@
+import { useNavigate } from "@tanstack/react-router";
+
 import { scrollToAnchor } from "@/motion/useSmoothScroll";
 
 /*
@@ -174,6 +176,7 @@ export function MarkLayer({
   anchor?: string;
   bleed?: boolean;
 }) {
+  const navigate = useNavigate();
   const { radius, pad } = markMetrics(width, Boolean(marks));
   const padBottom = bleed ? 0 : pad;
   return (
@@ -214,7 +217,10 @@ export function MarkLayer({
                 event.button !== 0
               )
                 return;
-              if (scrollToAnchor(`${anchor}${n}`)) event.preventDefault();
+              if (scrollToAnchor(`${anchor}${n}`)) {
+                event.preventDefault();
+                void navigate({ to: ".", hash: `${anchor}${n}`, resetScroll: false });
+              }
             }}
             // 本文のリンクの下線（#nd-page a）が、バッジの数字に付かないようにする
             style={{ pointerEvents: "auto", textDecoration: "none" }}

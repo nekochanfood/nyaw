@@ -260,12 +260,21 @@ try {
           await rename(webmStage, webmOut);
           await rename(posterStage, posterOut);
         } catch (err) {
-          if (hadWebm) await rename(webmBak, webmOut).catch(() => {});
-          else await rm(webmOut, { force: true }).catch(() => {});
+          if (hadWebm) {
+            try {
+              await rename(webmBak, webmOut);
+            } catch (restoreErr) {
+              throw new Error(
+                `Failed to publish poster (${err.message}); rollback of ${webmOut} from ${webmBak} also failed (${restoreErr.message})`,
+              );
+            }
+          } else {
+            await rm(webmOut, { force: true }).catch(() => {});
+          }
           throw err;
         }
-      } finally {
         await rm(webmBak, { force: true }).catch(() => {});
+      } finally {
         await rm(webmStage, { force: true }).catch(() => {});
         await rm(posterStage, { force: true }).catch(() => {});
       }

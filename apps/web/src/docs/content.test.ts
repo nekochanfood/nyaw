@@ -48,8 +48,11 @@ describe("ドキュメントの本文", () => {
           const numbers = [...shot.matchAll(/\[(\d+), "/g)].map((match) => match[1]);
           expect(numbers.length, file).toBeGreaterThan(0);
           for (const n of numbers) {
-            expect(text, `${file} #${anchor}${n}`).toContain(`<Mark n={${n}} /> `);
-            expect(text, `${file} #${anchor}${n}`).toContain(`[#${anchor}${n}]`);
+            const heading = new RegExp(
+              `^#{1,6}\\s+.*<Mark n=\\{${n}\\} />.*\\[#${anchor}${n}\\]`,
+              "m",
+            );
+            expect(text, `${file} #${anchor}${n}`).toMatch(heading);
           }
         }
   });

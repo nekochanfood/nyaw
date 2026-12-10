@@ -25,13 +25,14 @@ export function scrollToTop(duration?: number) {
   }
 }
 
-/** ページ内リンク（`#id`）へ移る。lenis が動いているときは慣性を止めて滑らかに移り、true を返す */
+/** ページ内リンク（`#id`）へ移る。lenis が動いているときは慣性を止めて滑らかに移り、フォーカスも見出しへ移して true を返す */
 export function scrollToAnchor(id: string) {
   if (!current) return false;
   const target = document.getElementById(id);
   if (!target) return false;
   current.scrollTo(target, { force: true });
-  history.pushState(null, "", `#${id}`);
+  if (target.tabIndex < 0) target.setAttribute("tabindex", "-1");
+  target.focus({ preventScroll: true });
   return true;
 }
 

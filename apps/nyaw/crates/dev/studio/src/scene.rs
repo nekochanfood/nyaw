@@ -52,38 +52,75 @@ pub fn write(
     density: u32,
 ) -> Result<Vec<String>, String> {
     let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", dir.display());
-    let _ = std::fs::remove_dir_all(dir);
-    std::fs::create_dir_all(dir).map_err(|e| fail(&e))?;
-    let mut entries = Vec::new();
-    let mut written: Vec<String> = Vec::new();
-    for panel in panels.values().filter(|p| p.shown()) {
-        let (Some(role), Some(texture), Some(height)) =
-            (roles.of(panel), &panel.texture, panel.height())
-        else {
-            continue;
-        };
-        if written.iter().any(|r| r == role) {
-            return Err(fail(&format!("two panels are {role}")));
-        }
-        written.push(role.into());
-        if images.iter().any(|p| p == role) {
-            let sharp = crate::image::sharp_of(frames, texture, density)
-                .ok_or_else(|| fail(&format!("{role}: no window was drawn at {density}x")))?;
-            crate::media::lossless(sharp, &dir.join(format!("{role}.webp")))?;
-        }
-        let (p, o) = (panel.position, panel.orientation);
-        // ウェブサイトの整形（oxfmt）と同じ形: 鍵を 1 行ずつ、配列は 1 行に
-        entries.push(format!(
-            "  {{\n    \"role\": \"{role}\",\n    \"width\": {},\n    \"height\": {height},\n    \
-             \"position\": [{}, {}, {}],\n    \"orientation\": [{}, {}, {}, {}],\n    \"sort\": {}\n  }}",
-            panel.width_m, p.x, p.y, p.z, o.x, o.y, o.z, o.w, panel.sort
-        ));
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| fail(&e))?;
     }
-    if let Some(missing) = images.iter().find(|r| !written.contains(r)) {
-        return Err(fail(&format!("no {missing} is shown")));
+    let name = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("scene");
+    let pid = std::process::id();
+    let parent = dir.parent().unwrap_or_else(|| Path::new("."));
+    let stage = parent.join(format!(".{name}.tmp-{pid}"));
+    let backup = parent.join(format!(".{name}.bak-{pid}"));
+    let _ = std::fs::remove_dir_all(&stage);
+    std::fs::create_dir_all(&stage).map_err(|e| fail(&e))?;
+    let build = (|| -> Result<Vec<String>, String> {
+        let mut entries = Vec::new();
+        let mut written: Vec<String> = Vec::new();
+        for panel in panels.values().filter(|p| p.shown()) {
+            let (Some(role), Some(texture), Some(height)) =
+                (roles.of(panel), &panel.texture, panel.height())
+            else {
+                continue;
+            };
+            if written.iter().any(|r| r == role) {
+                return Err(fail(&format!("two panels are {role}")));
+            }
+            written.push(role.into());
+            if images.iter().any(|p| p == role) {
+                let sharp = crate::image::sharp_of(frames, texture, density)
+                    .ok_or_else(|| fail(&format!("{role}: no window was drawn at {density}x")))?;
+                crate::media::lossless(sharp, &stage.join(format!("{role}.webp")))?;
+            }
+            let (p, o) = (panel.position, panel.orientation);
+            // ウェブサイトの整形（oxfmt）と同じ形: 鍵を 1 行ずつ、配列は 1 行に
+            entries.push(format!(
+                "  {{\n    \"role\": \"{role}\",\n    \"width\": {},\n    \"height\": {height},\n    \
+                 \"position\": [{}, {}, {}],\n    \"orientation\": [{}, {}, {}, {}],\n    \"sort\": {}\n  }}",
+                panel.width_m, p.x, p.y, p.z, o.x, o.y, o.z, o.w, panel.sort
+            ));
+        }
+        if let Some(missing) = images.iter().find(|r| !written.contains(r)) {
+            return Err(fail(&format!("no {missing} is shown")));
+        }
+        let json = format!("[\n{}\n]\n", entries.join(",\n"));
+        std::fs::write(stage.join("scene.json"), json).map_err(|e| fail(&e))?;
+        Ok(written)
+    })();
+    let written = match build {
+        Ok(written) => written,
+        Err(err) => {
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err(err);
+        }
+    };
+    let _ = std::fs::remove_dir_all(&backup);
+    let had_dir = dir.exists();
+    if had_dir && let Err(e) = std::fs::rename(dir, &backup) {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(fail(&e));
     }
-    let json = format!("[\n{}\n]\n", entries.join(",\n"));
-    std::fs::write(dir.join("scene.json"), json).map_err(|e| fail(&e))?;
+    if let Err(e) = std::fs::rename(&stage, dir) {
+        if had_dir {
+            let _ = std::fs::rename(&backup, dir);
+        }
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(fail(&e));
+    }
+    if had_dir {
+        let _ = std::fs::remove_dir_all(&backup);
+    }
     Ok(written)
 }
 
@@ -174,6 +211,9 @@ mod tests {
         two.insert(9, panel("app.panel.30", 1.2, (1280, 720)));
         let e = write(&dir, &two, &roles, &[], &frames, 2).unwrap_err();
         assert!(e.contains("two panels are screen"), "{e}");
+        // 途中で失敗しても既存の scene.json と画像は残る
+        assert!(dir.join("scene.json").is_file());
+        assert!(dir.join("dashboard.webp").is_file());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

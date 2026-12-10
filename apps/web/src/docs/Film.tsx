@@ -25,15 +25,18 @@ export function Film({
   const t = useT("docs");
   const theme = useTheme();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const pausedRef = useRef<boolean | null>(null);
   const [pausedByUser, setPausedByUser] = useState<boolean | null>(null);
   const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    let active = true;
 
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
+    setPlaying(!video.paused);
     video.addEventListener("play", onPlay);
     video.addEventListener("pause", onPause);
 
@@ -41,6 +44,7 @@ export function Film({
     if (!shouldAutoPlay) {
       video.pause();
       return () => {
+        active = false;
         video.removeEventListener("play", onPlay);
         video.removeEventListener("pause", onPause);
       };
@@ -49,6 +53,7 @@ export function Film({
     if (typeof IntersectionObserver === "undefined") {
       video.play().catch(() => {});
       return () => {
+        active = false;
         video.removeEventListener("play", onPlay);
         video.removeEventListener("pause", onPause);
         video.pause();
@@ -57,6 +62,7 @@ export function Film({
 
     const observer = new IntersectionObserver(
       (entries) => {
+        if (!active || pausedRef.current === true) return;
         for (const entry of entries) {
           if (entry.isIntersecting) {
             video.play().catch(() => {});
@@ -69,6 +75,7 @@ export function Film({
     );
     observer.observe(video);
     return () => {
+      active = false;
       observer.disconnect();
       video.removeEventListener("play", onPlay);
       video.removeEventListener("pause", onPause);
@@ -80,9 +87,11 @@ export function Film({
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) {
+      pausedRef.current = false;
       setPausedByUser(false);
       video.play().catch(() => {});
     } else {
+      pausedRef.current = true;
       setPausedByUser(true);
       video.pause();
     }
