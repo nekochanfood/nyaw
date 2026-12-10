@@ -30,12 +30,17 @@ pub(crate) fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     unpack(&bytes)
 }
 
-/// パッケージ `package` を検査して、インストール先 `root` に写し、写した先を返す。同じ ID のパッケージがインストール先に
+/// パッケージ `package` を検査して（宣言と `init.luau` があるか）、インストール先 `root` に写し、写した先を返す。同じ ID のパッケージがインストール先に
 /// あれば（名前が違っても）それを置き換えて更新し、無ければ `<ID>.nyawplugin` の名前で置く。同じ ID のプラグインを
 /// フォルダーで置いてあるときと、`<ID>.nyawplugin` の名前をほかのプラグインが使っているときは、置き換えずに失敗にする（利用者が
 /// 手で置いたものを消さないため）。
 pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
-    let manifest = manifest(&read(package)?)?;
+    let files = read(package)?;
+    let manifest = manifest(&files)?;
+    // 動かせないと分かっているパッケージで、動いている版を置き換えない。
+    if !files.iter().any(|(p, _)| p == "init.luau") {
+        return Err("init.luau is missing".into());
+    }
     let to = match installed(root, &manifest.id) {
         Some(dir) if os::is_dir(&dir) => {
             return Err(format!(

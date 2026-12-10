@@ -399,7 +399,12 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
-        assert!(super::read_file(&path, 10).is_err());
+        // 待って止まったら、テストごと止まらないよう、期限で失敗にする。
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reading = path.clone();
+        std::thread::spawn(move || tx.send(super::read_file(&reading, 10).is_err()));
+        let refused = rx.recv_timeout(std::time::Duration::from_secs(5));
+        assert_eq!(refused, Ok(true), "名前付きパイプを待たずに断る");
         let _ = std::fs::remove_file(&path);
     }
 
