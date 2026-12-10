@@ -113,6 +113,9 @@ case $format in
     [ "$installed" = "$expected" ]
     check_info /usr/lib/nyaw/update-info "${suffix//./\\.}"
     [ "$(readlink -f /usr/bin/nyaw)" = /usr/lib/nyaw/nyaw ]
+    # プラグインのパッケージ（.nyawplugin）を nyaw で開く関連付け
+    [ -f /usr/share/mime/packages/nyaw-plugin.xml ]
+    grep -qx 'MimeType=application/x-nyaw-plugin;' /usr/share/applications/nyaw.desktop
     nyaw=/usr/bin/nyaw
     ;;
   *)

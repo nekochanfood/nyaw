@@ -30,6 +30,9 @@ contents:
     dst: /usr/share/applications/nyaw.desktop
   - src: ./nyaw.svg
     dst: /usr/share/icons/hicolor/scalable/apps/nyaw.svg
+  # プラグインのパッケージの MIME の型。MIME と .desktop のデータベースは、各ディストリビューションのフック（トリガー）が作り直す
+  - src: ./nyaw-plugin.xml
+    dst: /usr/share/mime/packages/nyaw-plugin.xml
   - src: ./LICENSE-MPL
     dst: /usr/share/doc/nyaw/LICENSE-MPL
   - src: ./LICENSE-BRAND

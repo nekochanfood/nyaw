@@ -3,7 +3,9 @@ Type=Application
 Name=nyaw
 Comment=VR overlay
 Comment[ja]=VR オーバーレイ
-Exec=nyaw
+Exec=nyaw %f
 Icon=nyaw
 Categories=Utility;X-WiVRn-VR;
 Terminal=false
+# プラグインのパッケージ（.nyawplugin。nyaw-plugin.xml）を開くと、インストール先に写す
+MimeType=application/x-nyaw-plugin;
