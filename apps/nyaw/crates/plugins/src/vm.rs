@@ -60,6 +60,9 @@ struct Shared {
     started: RefCell<Vec<Timer>>,
     /// この呼び出しで `print` した行の数。
     printed: Cell<u32>,
+    /// 呼んだ時点の再生中のメディアと、頼まれた操作（`nyaw.media`）。
+    media: RefCell<Option<crate::media::Snapshot>>,
+    calls: RefCell<Vec<crate::media::Call>>,
 }
 
 pub struct Vm {
@@ -71,11 +74,12 @@ pub struct Vm {
 
 impl Vm {
     /// `init.luau` を実行してプラグインを動かす。`plugin` はログに載せる ID、`files` はプラグインのフォルダーの中身、
-    /// `lang` は今の言語のコード。
+    /// `lang` は今の言語のコード、`permissions` は宣言した権限（その権限の API だけを入れる）。
     pub fn start(
         plugin: &str,
         files: &[(String, Vec<u8>)],
         lang: &'static str,
+        permissions: &[String],
     ) -> Result<Self, String> {
         let file = |name: &str| files.iter().find(|(p, _)| p == name).map(|(_, b)| b);
         let code = file("init.luau").ok_or("init.luau is missing")?;
@@ -106,7 +110,7 @@ impl Vm {
             deadline,
             shared,
         };
-        vm.prepare(plugin).map_err(|e| e.to_string())?;
+        vm.prepare(plugin, permissions).map_err(|e| e.to_string())?;
         vm.with_budget(LOAD_BUDGET, || {
             vm.lua.load(code.as_slice()).set_name("@init.luau").exec()
         })
@@ -115,7 +119,7 @@ impl Vm {
     }
 
     /// 上限を設け、API を入れてから、グローバルを読み取り専用にする。
-    fn prepare(&self, plugin: &str) -> mlua::Result<()> {
+    fn prepare(&self, plugin: &str, permissions: &[String]) -> mlua::Result<()> {
         let lua = &self.lua;
         lua.set_memory_limit(MEMORY_LIMIT)?;
         let deadline = self.deadline.clone();
@@ -157,11 +161,11 @@ impl Vm {
         // mlua の既定の require はファイルシステムを読むので外す。
         // ponytail: 複数ファイルのプラグインは未対応。プラグインのファイルだけを読む require を足せばよい。
         globals.set("require", Value::Nil)?;
-        globals.set("nyaw", self.api()?)?;
+        globals.set("nyaw", self.api(permissions)?)?;
         lua.sandbox(true)
     }
 
-    fn api(&self) -> mlua::Result<Table> {
+    fn api(&self, permissions: &[String]) -> mlua::Result<Table> {
         let lua = &self.lua;
         let nyaw = lua.create_table()?;
         let shared = self.shared.clone();
@@ -190,6 +194,9 @@ impl Vm {
         nyaw.set("json", json(lua)?)?;
         nyaw.set("timer", self.timers()?)?;
         nyaw.set("ui", lua.load(UI).set_name("@ui.luau").eval::<Table>()?)?;
+        if permissions.iter().any(|p| p == crate::media::PERMISSION) {
+            nyaw.set("media", self.media()?)?;
+        }
         // sandbox は標準ライブラリとグローバルだけを読み取り専用にするので、API の表は自分で閉じる。
         for pair in nyaw.pairs::<String, Value>() {
             if let (_, Value::Table(t)) = pair? {
@@ -242,6 +249,99 @@ impl Vm {
             })?,
         )?;
         Ok(timer)
+    }
+
+    /// `nyaw.media`: 再生中のメディアを読み、操作を頼む（操作は呼び終えてからホストが行う）。
+    fn media(&self) -> mlua::Result<Table> {
+        use crate::media::Call;
+        use kernel::subsystems::media::Command;
+        let lua = &self.lua;
+        let media = lua.create_table()?;
+        let shared = self.shared.clone();
+        media.set(
+            "current",
+            lua.create_function(move |lua, ()| {
+                let Some(m) = shared.media.borrow().clone() else {
+                    return Ok(Value::Nil);
+                };
+                let now = &m.now;
+                let app = lua.create_table()?;
+                app.set("name", now.app.name.as_str())?;
+                app.set("can_open", m.can_open)?;
+                let controls = lua.create_table()?;
+                controls.set("play_pause", now.controls.play_pause)?;
+                controls.set("next", now.controls.next)?;
+                controls.set("previous", now.controls.previous)?;
+                controls.set("seek", now.controls.seek && now.duration.is_some())?;
+                let t = lua.create_table()?;
+                t.set("title", now.title.as_str())?;
+                t.set("artist", now.artist.as_str())?;
+                t.set("album", now.album.as_str())?;
+                t.set("playing", now.playing)?;
+                t.set("position", m.position.as_secs_f64())?;
+                t.set("duration", now.duration.map(|d| d.as_secs_f64()))?;
+                t.set("light", now.light)?;
+                t.set("sessions", now.sessions)?;
+                t.set("app", app)?;
+                t.set("controls", controls)?;
+                Ok(Value::Table(t))
+            })?,
+        )?;
+        let simple = [
+            ("play_pause", Command::PlayPause),
+            ("next", Command::Next),
+            ("previous", Command::Previous),
+        ];
+        for (name, command) in simple {
+            let shared = self.shared.clone();
+            media.set(
+                name,
+                lua.create_function(move |_, ()| {
+                    shared.calls.borrow_mut().push(Call::Command(command));
+                    Ok(())
+                })?,
+            )?;
+        }
+        let shared = self.shared.clone();
+        media.set(
+            "seek",
+            lua.create_function(move |_, seconds: f64| {
+                let to = Duration::try_from_secs_f64(seconds)
+                    .map_err(|_| mlua::Error::runtime("seconds must be a finite number >= 0"))?;
+                shared
+                    .calls
+                    .borrow_mut()
+                    .push(Call::Command(Command::Seek(to)));
+                Ok(())
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        media.set(
+            "switch",
+            lua.create_function(move |_, forward: bool| {
+                (shared.calls.borrow_mut()).push(Call::Command(Command::Switch(forward)));
+                Ok(())
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        media.set(
+            "open_app",
+            lua.create_function(move |_, ()| {
+                shared.calls.borrow_mut().push(Call::OpenApp);
+                Ok(())
+            })?,
+        )?;
+        Ok(media)
+    }
+
+    /// 次の呼び出しで `nyaw.media.current` が返す、再生中のメディア。
+    pub fn set_media(&self, media: Option<crate::media::Snapshot>) {
+        *self.shared.media.borrow_mut() = media;
+    }
+
+    /// 前回から頼まれた `nyaw.media` の操作。
+    pub fn take_media_calls(&self) -> Vec<crate::media::Call> {
+        std::mem::take(&mut *self.shared.calls.borrow_mut())
     }
 
     fn with_budget<R>(

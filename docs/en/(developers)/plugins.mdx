@@ -16,7 +16,7 @@ A plugin is one folder with these files.
 
 | File                  | Contents                                                                   |
 | --------------------- | -------------------------------------------------------------------------- |
-| `plugin.toml`         | ID, name, version, and the API version it supports                         |
+| `plugin.toml`         | ID, name, version, the API version it supports, and its permissions        |
 | `init.luau`           | Code that runs when the plugin loads. It registers pages and timers        |
 | `locales/<lang>.toml` | Optional. Strings for `nyaw.t` (`en.toml`, `ja.toml`, and so on)           |
 
@@ -55,14 +55,33 @@ nyaw.page({
 
 The API:
 
-- `nyaw.ui`: `column`, `row`, `text`, `icon`, `button`, `switch`, `slider`
+- `nyaw.ui`: `column`, `row`, `layers`, `text`, `icon`, `image`, `button`, `switch`, `slider`, `progress`
 - `nyaw.t`: looks up a string. If the current language does not have it, English is used, and then the key itself
 - `nyaw.timer`: `after` (once), `every` (repeating), `cancel`
 - `nyaw.json`: `encode`, `decode`
+- `nyaw.media`: what is playing (`current`) and playback control (`play_pause`, `next`, `previous`, `seek`, `switch`, `open_app`). Needs the `media` permission
+
+`column` and `row` take alignment (`align`, `justify`), whether to fill their parent (`fill`), padding (`padding`), and width (`width`). Set `theme` to `light` or `dark` to draw the elements inside with that theme's colors, for example to match a background image. `layers` stacks its children; as the outermost element of a page, it covers the whole page without padding.
+
+`ui.image` shows only images nyaw has: `media:art` (the cover art), `media:backdrop` (the cover art blurred), and `media:app-icon` (the icon of the app that is playing).
 
 Colors are given by theme role (`neutral_text`, `neutral_text_low`, `accent_text`, `danger_text`), not by value, so that text stays readable when the theme changes. Icons are also chosen by name from the ones built into nyaw.
 
 The types and the list of names are in `apps/nyaw/plugins/nyaw.d.luau` in the repository. Give it to [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) as a definitions file to check types in your editor. An example plugin is in `apps/nyaw/plugins/examples`.
+
+## Permissions
+
+APIs that read from or control nyaw are only available to plugins that declare a permission in `permissions` in `plugin.toml`. When you enable an installed plugin, nyaw shows the permissions it declares and asks first.
+
+| Permission | APIs                                                   |
+| ---------- | ------------------------------------------------------ |
+| `media`    | `nyaw.media`, and `ui.image` images starting with `media:` |
+
+```toml title="plugin.toml"
+permissions = ["media"]
+```
+
+`nyaw.media` actions run after the handler that asked for them returns. Actions asked for inside `render` are not run.
 
 ## Load and try it
 

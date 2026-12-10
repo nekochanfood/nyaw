@@ -268,7 +268,7 @@ fn handlers_of_a_reloaded_plugin_are_not_called(cx: &mut TestAppContext) {
             )
         };
         load_now(&dir, Source::Dev, cx);
-        call("com.example.reload", old.1, &old.0, Value::Nil, cx);
+        call("com.example.reload", old.1, &old.0, Value::Nil, None, cx);
         assert_eq!(list(cx)[0].error, None);
     });
 }
@@ -289,7 +289,7 @@ fn timer_tasks_end_with_the_timer(cx: &mut TestAppContext) {
         let vm = plugin.vm.as_ref().unwrap();
         let generation = plugin.generation;
         let stop = vm.function("nyaw.timer.cancel(t)");
-        call("com.example.tasks", generation, &stop, Value::Nil, cx);
+        call("com.example.tasks", generation, &stop, Value::Nil, None, cx);
         assert_eq!(tasks(cx), 1, "止めたタイマー");
         load_now(&dir, Source::Dev, cx);
         assert_eq!(
@@ -982,4 +982,160 @@ fn a_broken_pin_file_is_an_error() {
         Ok(Vec::new()),
         "無いのは、何も固定していないこと"
     );
+}
+
+/// `media` の権限を宣言したプラグインのフォルダー。
+fn media_plugin(name: &str, code: &str) -> PathBuf {
+    let dir = plugin_dir(name, &format!("com.example.{name}"), code);
+    let manifest = format!(
+        "id = \"com.example.{name}\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\npermissions = [\"media\"]\n"
+    );
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    dir
+}
+
+fn playing(raise: bool) -> std::sync::Arc<kernel::subsystems::media::NowPlaying> {
+    use kernel::subsystems::media;
+    std::sync::Arc::new(media::NowPlaying {
+        title: "Song".into(),
+        artist: "Artist".into(),
+        album: "Album".into(),
+        playing: false,
+        position: Duration::from_secs(65),
+        duration: Some(Duration::from_secs(200)),
+        at: std::time::Instant::now(),
+        app: media::App {
+            id: "Player.exe".into(),
+            name: "Player".into(),
+            icon: None,
+            exe: None,
+        },
+        art: None,
+        backdrop: None,
+        light: Some(true),
+        controls: media::Controls {
+            play_pause: true,
+            next: true,
+            previous: false,
+            seek: true,
+            raise,
+        },
+        sessions: 2,
+    })
+}
+
+const PLAYER: &str = r#"
+local ui = nyaw.ui
+nyaw.page { title = "Player", render = function()
+    local m = nyaw.media.current()
+    -- 描画の中で頼んだ操作は捨てる。
+    nyaw.media.next()
+    if not m then
+        return ui.text("nothing", { id = "nothing" })
+    end
+    return ui.layers { theme = m.light and "light" or "dark",
+        ui.image("media:backdrop", { dim = true }),
+        ui.column { align = "center", justify = "center", fill = true,
+            ui.text(m.title .. " " .. m.app.name .. " " .. m.position .. "/" .. m.duration, { id = "title" }),
+            ui.progress { id = "seek", value = m.position / m.duration, on_seek = function(at)
+                nyaw.media.seek(at * m.duration)
+            end },
+            ui.button { id = "play", icon = "play", tooltip = "Play", on_press = nyaw.media.play_pause },
+            ui.button { id = "switch", icon = "skip-forward", on_press = function() nyaw.media.switch(true) end },
+            ui.button { id = "app", image = "media:app-icon", icon = "x", variant = "glass",
+                disabled = not m.app.can_open, on_press = nyaw.media.open_app },
+        },
+    }
+end }
+"#;
+
+fn requests(cx: &mut VisualTestContext) -> Vec<kernel::Request> {
+    cx.update(|_, cx| std::mem::take(&mut cx.default_global::<ui::PanelControl>().requests))
+}
+
+/// `media` の権限があれば、再生中のメディアを読んで描き、ハンドラから頼んだ操作をホストが行う。描画の中で頼んだ操作は捨てる。
+#[gpui::test]
+fn a_media_page_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
+    use kernel::subsystems::media::Command;
+    let dir = media_plugin("player", PLAYER);
+    cx.update(|cx| cx.default_global::<ui::PanelControl>().media = Some(playing(true)));
+    let cx = open(cx, &dir, "com.example.player");
+    assert_eq!(cx.update(|_, cx| list(cx)[0].error.clone()), None);
+    assert!(cx.debug_bounds("title").is_some());
+    assert_eq!(requests(cx), [], "描画の中の next は捨てる");
+    click(cx, "play");
+    click(cx, "switch");
+    assert_eq!(
+        requests(cx),
+        [
+            kernel::Request::Media(Command::PlayPause),
+            kernel::Request::Media(Command::Switch(true)),
+        ]
+    );
+    // 右端の近くを押すと、曲の終わりの近くへ。
+    let bar = cx.debug_bounds("seek").unwrap();
+    cx.simulate_click(
+        gpui::point(bar.right() - gpui::px(1.0), bar.center().y),
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    let last = requests(cx).pop();
+    assert!(
+        matches!(last, Some(kernel::Request::Media(Command::Seek(d))) if d > Duration::from_secs(190)),
+        "{last:?}"
+    );
+    // ウィンドウを探す処理が無ければ、プレイヤーに前面化を頼む。
+    click(cx, "app");
+    assert_eq!(requests(cx), [kernel::Request::Media(Command::Raise)]);
+    // 何も再生していなければ nil。
+    cx.update(|_, cx| cx.default_global::<ui::PanelControl>().media = None);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("nothing").is_some());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// アプリのウィンドウを開く処理は、ダッシュボードが入れたものを、押したページのパネルで呼ぶ。
+#[gpui::test]
+fn opening_the_app_goes_to_the_dashboard(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    #[derive(Clone, Default)]
+    struct Apps(Rc<RefCell<Vec<Option<PanelId>>>>);
+    impl MediaApps for Apps {
+        fn window(&self, app: &kernel::subsystems::media::App, _: &mut App) -> Option<AppWindow> {
+            (app.name == "Player").then_some(AppWindow { icon: None })
+        }
+        fn open(&self, from: Option<PanelId>, _: &mut App) {
+            self.0.borrow_mut().push(from);
+        }
+    }
+    let apps = Apps::default();
+    let dir = media_plugin("opener", PLAYER);
+    let host = apps.clone();
+    cx.update(move |cx| {
+        // 前面化はできなくても、ウィンドウがあれば開ける。
+        cx.default_global::<ui::PanelControl>().media = Some(playing(false));
+        set_media_apps(host, cx);
+    });
+    let cx = open(cx, &dir, "com.example.opener");
+    click(cx, "app");
+    assert_eq!(*apps.0.borrow(), [Some(2)]);
+    assert_eq!(requests(cx), []);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// `media` の権限を宣言していなければ、`nyaw.media` は無い。
+#[gpui::test]
+fn the_media_api_needs_the_permission(cx: &mut TestAppContext) {
+    let dir = plugin_dir(
+        "no-media",
+        "com.example.no-media",
+        "assert(nyaw.media == nil)",
+    );
+    cx.update(|cx| {
+        load_now(&dir, Source::Dev, cx);
+        assert_eq!(list(cx)[0].error, None);
+    });
+    let _ = fs::remove_dir_all(&dir);
 }

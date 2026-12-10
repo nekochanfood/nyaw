@@ -5,11 +5,13 @@
 //! インストールしたプラグインは、利用者が有効にする（[`enable`]）まで動かさない。設計は AGENT.md。
 
 mod manifest;
+mod media;
 mod page;
 mod tree;
 mod vm;
 
-pub use manifest::{API, Manifest, RESERVED, valid_id};
+pub use manifest::{API, Manifest, PERMISSIONS, RESERVED, valid_id};
+pub use media::{AppWindow, MediaApps, set_apps as set_media_apps};
 pub use page::{PluginPage, page_spec};
 pub use tree::ICONS;
 pub use vm::{CALL_BUDGET, LOAD_BUDGET, MEMORY_LIMIT, SLOW_CALL};
@@ -730,7 +732,7 @@ fn load(
         if source == Source::Installed && !approved(&manifest, &plugin.dir, approvals) {
             return Ok(None);
         }
-        Vm::start(&manifest.id, &files, lang).map(Some)
+        Vm::start(&manifest.id, &files, lang, &manifest.permissions).map(Some)
     });
     match result {
         Ok(None) => {
@@ -1173,28 +1175,66 @@ pub fn open_installed_dir() {
 }
 
 /// プラグイン `key` の関数を呼ぶ（ハンドラとタイマー）。`generation` は関数を作った読み込みで、読み直した後に古い関数は呼ばない
-/// （古い VM の関数を呼ぶと mlua がパニックする）。エラーなら止め、開いているページを描き直す。
-pub(crate) fn call(key: &str, generation: u64, f: &Function, args: Value, cx: &mut App) {
+/// （古い VM の関数を呼ぶと mlua がパニックする）。エラーなら止め、開いているページを描き直す。`from` は操作したページの
+/// パネル（タイマーなら `None`）。
+pub(crate) fn call(
+    key: &str,
+    generation: u64,
+    f: &Function,
+    args: Value,
+    from: Option<PanelId>,
+    cx: &mut App,
+) {
     let lang = i18n::current(cx).code();
-    let timers = cx.update_global::<Plugins, _>(|plugins, _| {
+    let media = media_for(key, cx);
+    let done = cx.update_global::<Plugins, _>(|plugins, _| {
         let plugin = plugins.find_mut(key)?;
         let vm = plugin.running(generation)?;
+        vm.set_media(media);
         let result = vm.call::<()>(f, args, lang);
-        let timers = vm.take_started();
+        let done = (vm.take_started(), vm.take_media_calls());
         if let Err(e) = result {
             plugin.fail(e.to_string());
         }
         plugins.prune(key);
-        Some(timers)
+        Some(done)
     });
-    start_timers(key, timers.unwrap_or_default(), cx);
+    let (timers, calls) = done.unwrap_or_default();
+    start_timers(key, timers, cx);
+    media::dispatch(calls, from, cx);
     notify(key, cx);
 }
 
-/// ページの描画木と、それを作った読み込みの番号（ハンドラに渡す）。描画中に呼ぶので、ほかのページは描き直さない。
-/// `dir` はページを開いたときのプラグインのフォルダー。同じ ID を別のフォルダーのプラグインが使っても、そのページには出さない。
-pub(crate) fn render(key: &str, dir: &Path, cx: &mut App) -> Result<(Node, u64), String> {
+/// プラグイン `key` が `media` の権限を宣言していれば、今の再生中のメディア（呼ぶ前に VM へ渡す）。
+fn media_for(key: &str, cx: &mut App) -> Option<media::Snapshot> {
+    uses_media(key, cx).then(|| media::snapshot(cx)).flatten()
+}
+
+fn uses_media(key: &str, cx: &App) -> bool {
+    cx.try_global::<Plugins>().is_some_and(|plugins| {
+        (plugins.list.iter()).any(|p| {
+            p.key() == key
+                && (p.manifest.as_ref())
+                    .is_some_and(|m| m.permissions.iter().any(|p| p == media::PERMISSION))
+        })
+    })
+}
+
+/// ページの描画木と、それを作った読み込みの番号（ハンドラに渡す）、`ui.image` に出す画像。描画中に呼ぶので、ほかのページは
+/// 描き直さない。`dir` はページを開いたときのプラグインのフォルダー。同じ ID を別のフォルダーのプラグインが使っても、そのページ
+/// には出さない。描画の中で頼まれた `nyaw.media` の操作は捨てる（描くたびに操作が起きないよう、操作はハンドラから頼む）。
+pub(crate) fn render(
+    key: &str,
+    dir: &Path,
+    cx: &mut App,
+) -> Result<(Node, u64, tree::Images), String> {
     let lang = i18n::current(cx).code();
+    let media = media_for(key, cx);
+    let images = if uses_media(key, cx) {
+        media::images(cx)
+    } else {
+        tree::Images::default()
+    };
     let (result, timers) = cx.update_global::<Plugins, _>(|plugins, _| {
         let Some(plugin) = plugins.find_mut(key).filter(|p| p.dir == dir) else {
             return (Err("the plugin was removed".to_string()), Vec::new());
@@ -1208,12 +1248,14 @@ pub(crate) fn render(key: &str, dir: &Path, cx: &mut App) -> Result<(Node, u64),
         let Some(page) = vm.page() else {
             return (Err("the plugin has no page".to_string()), Vec::new());
         };
+        vm.set_media(media);
         let result = vm
             .call::<Value>(&page.render, (), lang)
             .map_err(|e| e.to_string())
             .and_then(Node::parse)
-            .map(|node| (node, plugin.generation));
+            .map(|node| (node, plugin.generation, images));
         let timers = vm.take_started();
+        vm.take_media_calls();
         if let Err(e) = &result {
             plugin.fail(e.clone());
         }
@@ -1263,7 +1305,7 @@ fn fire(key: &str, id: u64, cx: &mut App) -> bool {
     });
     match found {
         Some((f, generation)) => {
-            call(key, generation, &f, Value::Nil, cx);
+            call(key, generation, &f, Value::Nil, None, cx);
             true
         }
         None => false,

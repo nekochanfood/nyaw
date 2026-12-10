@@ -4,7 +4,7 @@ use design::components;
 use design::{Theme, font, font_size, spacing};
 use gpui::{
     App, BorrowAppContext, Context, InteractiveElement, IntoElement, ParentElement, Render, Styled,
-    Window, div, px, rgba,
+    Window, div, prelude::FluentBuilder, px, rgba,
 };
 use kernel::PanelId;
 use mlua::{Function, Value};
@@ -16,6 +16,7 @@ use crate::{Plugins, tree};
 
 pub struct PluginPage {
     key: Rc<str>,
+    panel: PanelId,
     /// 開いたときのプラグインのフォルダー（同じ ID を後から別のフォルダーが使っても、このページには出さない）。
     dir: PathBuf,
 }
@@ -37,33 +38,38 @@ pub fn page_spec(
         cx.update_global::<Plugins, _>(|p, _| p.views.push((watched, panel, view)));
         PluginPage {
             key: key.into(),
+            panel,
             dir,
         }
     })
     .titled_text(title)
 }
 
-/// ハンドラの呼び先（プラグインと、描画木を作った読み込みの番号）。
+/// ハンドラの呼び先（プラグインと、描画木を作った読み込みの番号、ページのパネル）。
 #[derive(Clone)]
-struct Invoke(Rc<str>, u64);
+struct Invoke(Rc<str>, u64, PanelId);
 
 impl tree::Handler for Invoke {
     fn call(&self, f: &Function, args: Value, _: &mut Window, cx: &mut App) {
-        crate::call(&self.0, self.1, f, args, cx);
+        crate::call(&self.0, self.1, f, args, Some(self.2), cx);
     }
 }
 
 impl Render for PluginPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
+        // 一番外が `ui.layers` なら、余白を取らずにページ全体に重ねる（背景の画像など）。
+        let mut padded = true;
         let body = match crate::render(&self.key, &self.dir, cx) {
-            Ok((node, generation)) => {
-                tree::element(node, &theme, &Invoke(self.key.clone(), generation))
+            Ok((node, generation, images)) => {
+                padded = !matches!(node, tree::Node::Layers { .. });
+                let invoke = Invoke(self.key.clone(), generation, self.panel);
+                tree::element(node, &theme, &invoke, &images)
             }
             Err(e) => error(&theme, i18n::t(cx, "plugins.error"), e),
         };
         components::card_panel(&theme)
-            .p(px(spacing::XL))
+            .when(padded, |d| d.p(px(spacing::XL)))
             .flex()
             .flex_col()
             .child(body)

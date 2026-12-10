@@ -8,7 +8,7 @@ fn files(code: &str) -> Vec<(String, Vec<u8>)> {
 }
 
 fn start(code: &str) -> Result<Vm, String> {
-    Vm::start("com.example.test", &files(code), "en")
+    Vm::start("com.example.test", &files(code), "en", &[])
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn translates_with_the_plugin_locales() {
         "locales/ja.toml".into(),
         b"[greeting]\nhello = 'Konnichiwa'".to_vec(),
     ));
-    let vm = Vm::start("com.example.test", &files, "en").unwrap();
+    let vm = Vm::start("com.example.test", &files, "en", &[]).unwrap();
     let page = vm.page().unwrap();
     assert_eq!(page.title, "Clock", "読み込みでは渡した言語");
     let text = |lang| {
@@ -106,6 +106,7 @@ fn translates_with_the_plugin_locales() {
         "a.b.c",
         &self::files("assert(nyaw.t('nope') == 'nope')"),
         "en",
+        &[],
     );
     assert!(missing.is_ok(), "無いキーはキーそのもの");
 }
@@ -197,7 +198,7 @@ fn reports_errors_with_the_file_and_line() {
     let err = start("local x = 1\nerror('boom')").err().unwrap();
     assert!(err.contains("init.luau:2"), "{err}");
     assert_eq!(
-        Vm::start("a.b.c", &[], "en").err().unwrap(),
+        Vm::start("a.b.c", &[], "en", &[]).err().unwrap(),
         "init.luau is missing"
     );
 }
@@ -206,7 +207,7 @@ fn reports_errors_with_the_file_and_line() {
 #[test]
 fn the_type_definitions_cover_the_api() {
     let defs = include_str!("../../../../plugins/nyaw.d.luau");
-    let vm = start("").unwrap();
+    let vm = Vm::start("a.b.c", &files(""), "en", &["media".into()]).unwrap();
     let nyaw: Table = vm.lua.globals().get("nyaw").unwrap();
     let mut names = Vec::new();
     for pair in nyaw.pairs::<String, Value>() {
@@ -245,7 +246,7 @@ fn the_example_plugin_runs() {
         ("init.luau".to_string(), read("init.luau")),
         ("locales/ja.toml".to_string(), read("locales/ja.toml")),
     ];
-    let vm = Vm::start("io.github.example.counter", &files, "ja").unwrap();
+    let vm = Vm::start("io.github.example.counter", &files, "ja", &[]).unwrap();
     let page = vm.page().unwrap();
     assert_eq!(page.title, "カウンター");
     let tree = vm.call::<Value>(&page.render, (), "ja").unwrap();

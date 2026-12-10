@@ -182,16 +182,23 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
         .children(toggle)
 }
 
+/// 権限の名前を、利用者に分かる言葉にする（知らない名前はそのまま）。
+fn permission(name: &str, cx: &App) -> String {
+    match name {
+        "media" => i18n::t(cx, "plugins.permission_media").to_string(),
+        other => other.to_string(),
+    }
+}
+
 /// 有効にする前に、何が動くのかと、使う権限を示して確かめる。
 fn confirm_enable(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App) {
     let permissions = if p.permissions.is_empty() {
         i18n::t(cx, "plugins.no_permissions")
     } else {
-        i18n::tf(
-            cx,
-            "plugins.permissions",
-            &[("list", &p.permissions.join(", "))],
-        )
+        let names: Vec<String> = (p.permissions.iter())
+            .map(|name| permission(name, cx))
+            .collect();
+        i18n::tf(cx, "plugins.permissions", &[("list", &names.join(", "))])
     };
     let body = format!("{}\n\n{permissions}", i18n::t(cx, "plugins.enable_body"));
     // 見せたフォルダーと権限で有効にする（開いている間に替わっていたら、有効にしない）。
