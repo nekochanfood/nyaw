@@ -6,6 +6,12 @@ out_dir = "forward/plates"
 looks = [{ theme = "dark", lang = "en" }, { theme = "light", lang = "en" }]
 clock = "10:09"
 
+# 32:9 など超横長のモニターを配信したとき、既定の nav-bar（wide = true）より先に screen として識別する
+[[role]]
+name = "screen"
+wide = true
+height = [0.15, 5.0]
+
 [sequences]
 open_mirror = [
   { wait = 3000 },

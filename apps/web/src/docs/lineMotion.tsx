@@ -1,5 +1,5 @@
 import type { Node } from "fumadocs-core/page-tree";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 
 import { lineDelays } from "@/docs/linePlan";
 import { lineDuration, useSteppedValue } from "@/docs/tween";
@@ -9,8 +9,8 @@ import { lineDuration, useSteppedValue } from "@/docs/tween";
   線を持つので、動き出すまでの待ち時間で順番をつける（同じときに 2 本が動かない）
 */
 
-/** ページを移る間の、各カテゴリの線が動き出すまでの待ち時間（ms）を読む関数（effect 内から呼ぶ） */
-const DelayReaderContext = createContext<(id: string) => number>(() => 0);
+/** ページを移る間の、各カテゴリの線が動き出すまでの待ち時間（ms。カテゴリの $id で引く） */
+const DelaysContext = createContext<Map<string, number>>(new Map());
 
 /**
  * 親のカテゴリが開くのと同時に作られた中のカテゴリが、線を伸ばし始めるまでの待ち時間（ms）。親の線が点に着いて
@@ -34,39 +34,32 @@ export function LineMotionProvider({
   url: string;
   children: ReactNode;
 }) {
-  const planRef = useRef<{
+  const [motion, setMotion] = useState<{
     url: string;
     delays: Map<string, number>;
     total: number;
     ends: Map<string, number>;
-  }>({ url, delays: new Map(), total: 0, ends: new Map() });
-
-  const ensurePlan = () => {
-    const prev = planRef.current;
-    if (prev.url !== url) {
-      const next = lineDelays(nodes, prev.url, url, prev.ends, Date.now());
-      planRef.current = { url, ...next };
-    }
-    return planRef.current;
-  };
-
-  const readDelay = (id: string) => ensurePlan().delays.get(id) ?? 0;
-
+  }>(() => ({ url, delays: new Map(), total: 0, ends: new Map() }));
+  if (motion.url !== url) {
+    // oxlint-disable-next-line react/purity -- URL が変わったときだけ現在時刻を読む
+    const plan = lineDelays(nodes, motion.url, url, motion.ends, Date.now());
+    setMotion({ url, ...plan });
+  }
   useEffect(() => {
-    const plan = ensurePlan();
-    if (!plan.total) return;
-    const timer = setTimeout(() => {
-      planRef.current = {
-        url: planRef.current.url,
-        delays: new Map(),
-        total: 0,
-        ends: new Map(),
-      };
-    }, plan.total + SETTLE);
+    if (!motion.total) return;
+    const timer = setTimeout(
+      () =>
+        setMotion((prev) => ({
+          url: prev.url,
+          delays: new Map(),
+          total: 0,
+          ends: new Map(),
+        })),
+      motion.total + SETTLE,
+    );
     return () => clearTimeout(timer);
-  });
-
-  return <DelayReaderContext.Provider value={readDelay}>{children}</DelayReaderContext.Provider>;
+  }, [motion]);
+  return <DelaysContext.Provider value={motion.delays}>{children}</DelaysContext.Provider>;
 }
 
 /**
@@ -79,13 +72,9 @@ export function LineMotionProvider({
  */
 export function useLineMotion(id: string, open: boolean, current: number) {
   const intro = useContext(IntroContext);
-  const readPlanned = useContext(DelayReaderContext);
-  const position = useSteppedValue(
-    open ? current : -1,
-    () => intro ?? readPlanned(id),
-    intro === null ? undefined : -1,
-  );
-  const delay = intro ?? 0;
+  const planned = useContext(DelaysContext).get(id) ?? 0;
+  const delay = intro ?? planned;
+  const position = useSteppedValue(open ? current : -1, delay, intro === null ? undefined : -1);
   // 線が点に着くまでの時間。中のカテゴリは、これが過ぎてから伸ばす
   const drawing = delay + (current >= 0 ? lineDuration(current + 1) : 0);
   const [revealed, setRevealed] = useState(false);

@@ -48,15 +48,11 @@ export function tween(
  * 動き出すまでの待ち時間で、ほかの値の動きが終わってから動かすのに使う。動きを減らす設定では待たない。
  * `initial` は最初の値で、`target` と違えば、最初の描画のあとに `target` へ送る
  */
-export function useSteppedValue(
-  target: number,
-  delay: number | (() => number) = 0,
-  initial = target,
-) {
+export function useSteppedValue(target: number, delay = 0, initial = target) {
   const [value, setValue] = useState(initial);
   const shown = useRef(initial);
   // 待ち時間は動きを始めるときに決め、親からの待ち時間が消えてもやり直さない
-  const readDelay = useEffectEvent(() => (typeof delay === "function" ? delay() : delay));
+  const readDelay = useEffectEvent(() => delay);
   useEffect(() => {
     if (shown.current === target) return;
     const wait = readDelay();
