@@ -77,16 +77,6 @@ pub(crate) fn fixed_clock(width: gpui::Pixels) -> Div {
         .child(i18n::now().format("%H:%M").to_string())
 }
 
-/// 再生位置・長さを `分:秒` 形式で返す（1 時間以上の場合は `時:分:秒`）。
-pub(crate) fn clock(d: Duration) -> String {
-    let s = d.as_secs();
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
-    } else {
-        format!("{}:{:02}", s / 60, s % 60)
-    }
-}
-
 /// 1 秒間隔で再描画する（時計・電池・ソース一覧の到着確認用）。ビューが破棄されると停止する。
 pub(crate) fn tick_every_second<V: 'static>(panel: PanelId, cx: &mut Context<V>) {
     cx.spawn(async move |this, cx| {

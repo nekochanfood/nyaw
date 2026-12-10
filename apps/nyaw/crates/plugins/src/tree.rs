@@ -194,10 +194,13 @@ impl Color {
 
 /// プラグインが名前で選べるアイコン。ここに書いたものだけがバイナリに入る（`design` の build_icons.rs）。
 pub const ICONS: &[(&str, &design::Icon)] = &[
+    ("app-window", &icons::APP_WINDOW),
     ("arrow-clockwise", &icons::ARROW_CLOCKWISE),
     ("bell", &icons::BELL),
     ("broadcast", &icons::BROADCAST),
     ("camera", &icons::CAMERA),
+    ("caret-left", &icons::CARET_LEFT),
+    ("caret-right", &icons::CARET_RIGHT),
     ("check", &icons::CHECK),
     ("clock", &icons::CLOCK),
     ("gear", &icons::GEAR),
@@ -208,6 +211,7 @@ pub const ICONS: &[(&str, &design::Icon)] = &[
     ("microphone", &icons::MICROPHONE),
     ("minus", &icons::MINUS),
     ("music-note", &icons::MUSIC_NOTE),
+    ("music-notes", &icons::MUSIC_NOTES),
     ("palette", &icons::PALETTE),
     ("pause", &icons::PAUSE),
     ("play", &icons::PLAY),
@@ -666,7 +670,8 @@ fn build(
                     .into_any_element(),
                 (None, None) => sized(div()).into_any_element(),
             };
-            sized(div().relative())
+            // 広げた画像（`Cover`）は箱からはみ出して描かれるので、箱で切り抜く。
+            sized(div().relative().overflow_hidden())
                 .child(picture)
                 .when(dim, |d| {
                     d.child(
@@ -736,6 +741,26 @@ fn build(
             on_press,
         } => {
             let picture = match (image.and_then(|i| images.get(i)), icon) {
+                // 文字も画像も無いアイコンだけのボタンは、丸いボタンにする（ツールチップで何のボタンかを示す）。
+                (None, Some(glyph)) if label.is_empty() => {
+                    let mut b = components::icon_button(
+                        theme,
+                        id,
+                        glyph,
+                        tooltip.unwrap_or_default(),
+                        variant,
+                    );
+                    if glass {
+                        b = glass_button(b, theme);
+                    }
+                    if disabled {
+                        b = b.disabled();
+                    } else if let Some(f) = on_press {
+                        let h = handler.clone();
+                        b = b.on_click(move |_, window, cx| h.call(&f, Value::Nil, window, cx));
+                    }
+                    return b.into_any_element();
+                }
                 (Some(image), _) => Some(img(image).size(px(font_size::LG)).into_any_element()),
                 (None, Some(glyph)) => Some(
                     design::icon(glyph)
@@ -751,15 +776,7 @@ fn build(
                 (None, _) => components::button(theme, id, label, variant),
             };
             if glass {
-                // 背景の画像に埋もれないよう、反対のテーマの色を薄く敷く。
-                let contrast = if *theme == Theme::LIGHT {
-                    Theme::DARK
-                } else {
-                    Theme::LIGHT
-                };
-                b = b
-                    .ghost_background(&contrast)
-                    .background_opacity(GLASS_OPACITY);
+                b = glass_button(b, theme);
             }
             if let Some(tooltip) = tooltip {
                 b = b.tooltip(tooltip);
@@ -794,6 +811,17 @@ fn build(
             .into_any_element()
         }
     }
+}
+
+/// 背景の画像の上に置くボタン: 画像に埋もれないよう、反対のテーマの色を薄く敷く。
+fn glass_button(b: components::Button, theme: &Theme) -> components::Button {
+    let contrast = if *theme == Theme::LIGHT {
+        Theme::DARK
+    } else {
+        Theme::LIGHT
+    };
+    b.ghost_background(&contrast)
+        .background_opacity(GLASS_OPACITY)
 }
 
 /// `tone` を指定した部品の中で使うテーマ。

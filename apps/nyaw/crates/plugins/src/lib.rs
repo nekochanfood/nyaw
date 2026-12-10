@@ -88,10 +88,81 @@ struct PinFile {
 /// プラグインの出どころ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
+    /// nyaw に埋め込んだもの（`apps/nyaw/plugins/bundled`）。許可を求めずに動かし、見張らない。
+    Bundled,
     /// `--plugins=<dir>` で指定した開発中のもの。起動した人が指定したので、許可を求めずに動かす。
     Dev,
     /// インストール先に置いたもの。利用者が有効にするまで動かさない。
     Installed,
+}
+
+/// 再生中の画面のプラグインの ID（ダッシュボードのバーのボタンが開く）。
+pub const NOW_PLAYING: &str = "net.chanfoo.nyaw.now-playing";
+
+/// 埋め込んだファイル（フォルダーの中の場所と中身）。
+type Files = &'static [(&'static str, &'static [u8])];
+
+/// nyaw に埋め込んだプラグイン（フォルダーの名前と、フォルダーの中のファイル）。
+const BUNDLED: &[(&str, Files)] = &[(
+    "now-playing",
+    &[
+        (
+            "plugin.toml",
+            include_bytes!("../../../plugins/bundled/now-playing/plugin.toml"),
+        ),
+        (
+            "init.luau",
+            include_bytes!("../../../plugins/bundled/now-playing/init.luau"),
+        ),
+        (
+            "locales/en.toml",
+            include_bytes!("../../../plugins/bundled/now-playing/locales/en.toml"),
+        ),
+        (
+            "locales/ja.toml",
+            include_bytes!("../../../plugins/bundled/now-playing/locales/ja.toml"),
+        ),
+    ],
+)];
+
+/// 埋め込んだプラグイン `name` の、一覧での場所（実際のフォルダーではない）。
+pub fn bundled_dir(name: &str) -> PathBuf {
+    PathBuf::from(format!("<bundled>/{name}"))
+}
+
+/// 埋め込んだプラグインを読む変更（`only` を渡せば、その場所のものだけ）。
+fn bundled(only: Option<&Path>) -> Vec<Change> {
+    (BUNDLED.iter())
+        .map(|(name, files)| (bundled_dir(name), files))
+        .filter(|(dir, _)| only.is_none_or(|only| only == dir))
+        .map(|(dir, files)| Change::Read {
+            dir,
+            source: Source::Bundled,
+            stamp: 0,
+            files: Ok((files.iter())
+                .map(|(path, bytes)| (path.to_string(), bytes.to_vec()))
+                .collect()),
+        })
+        .collect()
+}
+
+/// 埋め込んだプラグインをすぐに読み込む（[`start`] が呼ぶ。テストでも使う）。
+pub fn load_bundled(cx: &mut App) {
+    if !cx.has_global::<Plugins>() {
+        cx.set_global(Plugins::default());
+    }
+    apply(bundled(None), cx);
+}
+
+/// 読み直しを頼まれた埋め込みのプラグインを読み直す（見張りはフォルダーを読むので、埋め込みのものはここで読む）。
+fn reload_bundled(cx: &mut App) {
+    let dirs: Vec<PathBuf> = (cx.global::<Plugins>().list.iter())
+        .filter(|p| p.source == Source::Bundled && p.stamp == RELOAD)
+        .map(|p| p.dir.clone())
+        .collect();
+    for dir in dirs {
+        apply(bundled(Some(&dir)), cx);
+    }
 }
 
 /// 有効にしたプラグイン（ID → 許可）。`plugins.toml` の `[enabled]`。
@@ -294,6 +365,8 @@ pub fn start(cx: &mut App) {
         installed_root: installed_dir(),
         ..Plugins::default()
     });
+    // 埋め込んだプラグインを先に読み、その ID を利用者のプラグインに使わせない。
+    load_bundled(cx);
     let mut roots: Vec<(PathBuf, Source)> = DEV_DIRS
         .get()
         .into_iter()
@@ -316,7 +389,11 @@ pub fn start(cx: &mut App) {
         loop {
             let (known, since) = cx.update(|cx| {
                 let p = cx.global::<Plugins>();
-                let known = p.list.iter().map(|p| (p.dir.clone(), p.stamp)).collect();
+                // 埋め込んだプラグインはフォルダーに無いので、見張りに渡さない（渡すと消えたものとして扱う）。
+                let known = (p.list.iter())
+                    .filter(|p| p.source != Source::Bundled)
+                    .map(|p| (p.dir.clone(), p.stamp))
+                    .collect();
                 (known, p.requests)
             });
             let roots = roots.clone();
@@ -336,6 +413,7 @@ pub fn start(cx: &mut App) {
                     refresh_approvals(on_disk, cx);
                 }
                 apply_scan(changes, since, cx);
+                reload_bundled(cx);
             });
             cx.background_executor().timer(POLL).await;
         }
@@ -720,7 +798,8 @@ fn load(
             .find(|(p, _)| p == "plugin.toml")
             .ok_or("plugin.toml is missing")?;
         let text = std::str::from_utf8(&manifest.1).map_err(|_| "plugin.toml: not UTF-8")?;
-        let manifest = Manifest::parse(text, false).map_err(|e| e.to_string())?;
+        let manifest =
+            Manifest::parse(text, source == Source::Bundled).map_err(|e| e.to_string())?;
         if taken.contains(&manifest.id) {
             plugin.wanted = Some(manifest.id.clone());
             return Err(format!(
