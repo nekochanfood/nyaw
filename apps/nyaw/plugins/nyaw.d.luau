@@ -114,7 +114,8 @@ declare nyaw: {
 		every: (seconds: number, callback: () -> ()) -> number,
 		cancel: (id: number) -> (),
 	},
-	-- media の権限が要る。操作は、呼んだハンドラが終わってから行う（render の中で頼んだ操作は捨てる）。
+	-- media の権限が要る。操作は、ページの操作（ハンドラ）から頼み、ハンドラがエラーなく終わってから行う。
+	-- render、タイマー、読み込みの中で頼んだ操作は行わない。1 回の呼び出しで頼める操作は 8 件まで。
 	media: {
 		-- 再生中のメディア（何も再生していなければ nil）。
 		current: () -> Media?,

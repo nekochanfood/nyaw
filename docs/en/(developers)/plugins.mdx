@@ -81,7 +81,7 @@ APIs that read from or control nyaw are only available to plugins that declare a
 permissions = ["media"]
 ```
 
-`nyaw.media` actions run after the handler that asked for them returns. Actions asked for inside `render` are not run.
+Ask for `nyaw.media` actions from page handlers (such as a button's). They run after the handler returns without an error. Actions asked for inside `render`, a timer, or while loading are not run. One handler can ask for up to 8 actions.
 
 ## Load and try it
 

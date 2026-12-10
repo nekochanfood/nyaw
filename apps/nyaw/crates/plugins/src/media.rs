@@ -91,10 +91,11 @@ pub(crate) fn dispatch(calls: Vec<Call>, from: Option<PanelId>, cx: &mut App) {
     }
 }
 
-/// 画像を GPUI の画像にしたもの。元の画像が替わったとき（位置で比べる）だけ作り直す。
+/// 画像を GPUI の画像にしたもの。元の画像が替わったときだけ作り直す。元の画像を持っておき、同じものかを `Arc` で比べる
+/// （位置だけを覚えると、元の画像が解放された後に同じ位置に置かれた別の画像を、同じものと見なしてしまう）。
 #[derive(Default)]
 struct Cache {
-    key: [usize; 3],
+    sources: [Option<Arc<[u8]>>; 3],
     images: Images,
 }
 
@@ -105,16 +106,21 @@ pub(crate) fn images(cx: &mut App) -> Images {
     let Some(m) = now(cx) else {
         return Images::default();
     };
-    let place = |i: &Option<media::Image>| i.as_ref().map_or(0, |i| i.rgba.as_ptr() as usize);
-    let key = [place(&m.art), place(&m.backdrop), place(&m.app.icon)];
+    let source = |i: &Option<media::Image>| i.as_ref().map(|i| i.rgba.clone());
+    let sources = [source(&m.art), source(&m.backdrop), source(&m.app.icon)];
     let cache = cx.default_global::<Cache>();
-    if cache.key != key || key == [0; 3] {
+    let same = |a: &Option<Arc<[u8]>>, b: &Option<Arc<[u8]>>| match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    };
+    if !(cache.sources.iter().zip(&sources)).all(|(a, b)| same(a, b)) {
         let convert = |i: &Option<media::Image>| {
             i.as_ref()
                 .and_then(|i| ui::render_image(i.width, i.height, i.rgba.to_vec()))
         };
         *cache = Cache {
-            key,
+            sources,
             images: Images {
                 art: convert(&m.art),
                 backdrop: convert(&m.backdrop),

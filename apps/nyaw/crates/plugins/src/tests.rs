@@ -1074,6 +1074,11 @@ fn a_media_page_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
     );
     // 右端の近くを押すと、曲の終わりの近くへ。
     let bar = cx.debug_bounds("seek").unwrap();
+    assert_eq!(
+        bar.size.height,
+        gpui::px(32.0),
+        "縦に並べても、残りの高さまで広げない"
+    );
     cx.simulate_click(
         gpui::point(bar.right() - gpui::px(1.0), bar.center().y),
         Modifiers::none(),
@@ -1137,5 +1142,42 @@ fn the_media_api_needs_the_permission(cx: &mut TestAppContext) {
         load_now(&dir, Source::Dev, cx);
         assert_eq!(list(cx)[0].error, None);
     });
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// タイマーとエラーで終わったハンドラが頼んだ操作は行わない。1 回に頼める操作の数には上限がある。
+#[gpui::test]
+fn media_actions_need_a_handler_that_succeeds(cx: &mut TestAppContext) {
+    let dir = media_plugin(
+        "guarded",
+        r#"
+nyaw.media.next() -- 読み込みの中
+local ui = nyaw.ui
+nyaw.page { title = "Guarded", render = function()
+    return ui.column {
+        ui.button { id = "timer", label = "t", on_press = function()
+            nyaw.timer.after(0.1, function() nyaw.media.next() end)
+        end },
+        ui.button { id = "many", label = "m", on_press = function()
+            for i = 1, 9 do nyaw.media.play_pause() end
+        end },
+    }
+end }
+"#,
+    );
+    cx.update(|cx| cx.default_global::<ui::PanelControl>().media = Some(playing(true)));
+    let cx = open(cx, &dir, "com.example.guarded");
+    click(cx, "timer");
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    assert_eq!(requests(cx), [], "読み込みとタイマーの操作は行わない");
+    click(cx, "many");
+    assert_eq!(
+        requests(cx),
+        [],
+        "上限を超えたらエラーで、頼んだ分も行わない"
+    );
+    let error = cx.update(|_, cx| list(cx)[0].error.clone()).unwrap();
+    assert!(error.contains("more than 8 nyaw.media actions"), "{error}");
     let _ = fs::remove_dir_all(&dir);
 }

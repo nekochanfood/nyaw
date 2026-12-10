@@ -1176,7 +1176,8 @@ pub fn open_installed_dir() {
 
 /// プラグイン `key` の関数を呼ぶ（ハンドラとタイマー）。`generation` は関数を作った読み込みで、読み直した後に古い関数は呼ばない
 /// （古い VM の関数を呼ぶと mlua がパニックする）。エラーなら止め、開いているページを描き直す。`from` は操作したページの
-/// パネル（タイマーなら `None`）。
+/// パネル（タイマーなら `None`）。`nyaw.media` の操作は、ページの操作から呼んで、エラーなく終わったときだけ行う。タイマー
+/// から頼めると、利用者の操作と関係なく、プラグインが再生の操作を送り続けられるためである。
 pub(crate) fn call(
     key: &str,
     generation: u64,
@@ -1192,7 +1193,11 @@ pub(crate) fn call(
         let vm = plugin.running(generation)?;
         vm.set_media(media);
         let result = vm.call::<()>(f, args, lang);
-        let done = (vm.take_started(), vm.take_media_calls());
+        let mut calls = vm.take_media_calls();
+        if from.is_none() || result.is_err() {
+            calls.clear();
+        }
+        let done = (vm.take_started(), calls);
         if let Err(e) = result {
             plugin.fail(e.to_string());
         }
