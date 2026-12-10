@@ -1,0 +1,151 @@
+---
+title: Plugins
+description: Install plugins, review permissions when enabling them, open and pin plugin pages on the dashboard, and manage them in Settings.
+icon: PuzzlePiece
+---
+
+<Callout type="warn" title="Work in progress">
+  Plugins are under active development. Currently, plugins are installed by placing a plugin folder or package (`.nyawplugin`) in the install directory, or by opening a `.nyawplugin` package with nyaw.
+</Callout>
+
+Plugins are programs that add screens and features to nyaw. A plugin's screen opens above the [dashboard](/en/docs/features/dashboard) as a standard [panel](/en/docs/features/panels), so it can be moved, detached, pinned in space, or closed just like any other screen.
+
+<ShotCarousel
+  slides={[
+    {
+      name: "plugins-counter",
+      label: "Plugin page",
+      alt: "The Counter plugin page rendered in nyaw",
+      width: 1024,
+      height: 768,
+    },
+    {
+      name: "dashboard-now-playing",
+      label: "Now playing (bundled)",
+      alt: "The bundled Now playing screen",
+      width: 1024,
+      height: 768,
+    },
+  ]}
+/>
+
+Plugins run inside a sandboxed environment without access to local files or external processes, and nyaw asks for confirmation before granting access to sensitive features.
+
+## Types of plugin
+
+There are two kinds of plugin:
+
+- **Bundled plugins**: Built into nyaw as part of the app, such as the Now playing screen. They run automatically without asking for permissions and open from their dedicated buttons on the dashboard bar.
+- **Installed plugins**: Added by placing a plugin folder or package (`.nyawplugin`) into the install directory. Installed plugins stay disabled until enabled in Settings.
+
+## Install and enable a plugin
+
+To add a plugin, install its folder or package (`.nyawplugin`) and enable it in Settings.
+
+1. Add the plugin using either method:
+   - **Open a `.nyawplugin` package with nyaw**: Opening a package file with nyaw (`nyaw <file>`) validates the archive and copies it into the install directory. If a package with the same ID is already installed, nyaw replaces it to update the plugin (if a manually placed folder uses the same ID, installation fails rather than overwriting it). When nyaw is already running, the newly launched process exits after copying and the running instance lists the plugin automatically.
+   - **Place it in the install directory manually**: Open Settings → General → Plugins, press **Open folder**, and copy the plugin folder or `.nyawplugin` file inside.
+
+<Tabs groupId="os" persist items={["Windows", "Linux"]}>
+  <Tab value="Windows">`%LOCALAPPDATA%\nyaw\plugins`</Tab>
+  <Tab value="Linux">`$XDG_DATA_HOME/nyaw/plugins` (default `~/.local/share/nyaw/plugins`)</Tab>
+</Tabs>
+
+2. Under Settings → General → Plugins, turn on the switch next to the plugin to open the confirmation dialog.
+3. Review the notice and requested permissions, then press **Enable**.
+
+<Shot
+  name="plugins-confirm"
+  alt="The confirmation dialog shown before enabling an installed plugin"
+  width={560}
+  height={376}
+/>
+
+If an updated version of a plugin requests additional permissions, nyaw disables the plugin automatically until you turn the switch on again and approve the new permissions.
+
+## Open a plugin page
+
+Enabled plugins with a page can be opened from the dashboard launcher or from the dashboard bar.
+
+### Open from the launcher
+
+To open a plugin from the launcher, press the launcher button on the dashboard bar and select a tile under Plugins.
+
+<Shot
+  name="plugins-launcher"
+  alt="The Plugins section in the dashboard launcher"
+  width={1024}
+  height={768}
+  rect={[36, 290, 952, 185, 16]}
+/>
+
+Typing in the launcher search field filters plugins alongside apps. The bundled Now playing screen is omitted from the launcher because it opens from the now-playing button on the bar.
+
+### Pin to the dashboard bar
+
+Press the pin button under Settings → General → Plugins to keep a shortcut button for that plugin on the dashboard bar.
+
+<Shot
+  name="plugins-bar"
+  alt="A pinned plugin button on the dashboard bar"
+  width={1024}
+  height={118}
+  anchor="bar-"
+  marks={[[1, "top", 563, 563, 34]]}
+/>
+
+### <Mark n={1} /> Pinned plugin button [!toc] [#bar-1]
+
+Pinned plugin buttons appear immediately after the now-playing button in the order they were pinned. Press the button to open the plugin page above the bar, and press it again to close the page.
+
+## Manage plugins
+
+Manage all bundled and installed plugins under Settings → General → Plugins.
+
+<Shot
+  name="plugins-settings"
+  alt="Settings → General → Plugins with numbered controls"
+  width={1024}
+  height={768}
+  anchor="setting-"
+  marks={[
+    [1, "right", 238, 970, 238],
+    [2, "bottom", 460, 460, 582],
+    [3, "bottom", 757, 757, 474],
+    [4, "bottom", 823, 823, 566],
+    [5, "bottom", 889, 889, 566],
+    [6, "right", 445, 976, 445],
+  ]}
+/>
+
+### <Mark n={1} /> Open folder [!toc] [#setting-1]
+
+Opens the plugin install directory in the system file manager.
+
+### <Mark n={2} /> Plugin list [!toc] [#setting-2]
+
+Lists bundled and installed plugins with their name, version, ID, and current status (`Enabled`, `Disabled`, `Bundled with nyaw`, or an error message).
+
+### <Mark n={3} /> Pin to the dashboard bar [!toc] [#setting-3]
+
+Pins or unpins an enabled plugin's page button on the dashboard bar. The button is highlighted in the accent colour while pinned. Bundled plugins do not show this button because they use dedicated bar buttons.
+
+### <Mark n={4} /> Reload [!toc] [#setting-4]
+
+Reloads the plugin's files. If a bundled plugin stops on an error, press Reload to restore it from the files built into nyaw.
+
+### <Mark n={5} /> Remove [!toc] [#setting-5]
+
+Opens a confirmation dialog and, when confirmed, revokes approvals and permanently deletes the plugin's folder (or package file). This action cannot be undone and is not shown for bundled plugins.
+
+### <Mark n={6} /> Enable / Disable switch [!toc] [#setting-6]
+
+Turns an installed plugin on or off. Turning it on opens the permission confirmation dialog, and turning it off stops the plugin immediately. Not shown for bundled plugins.
+
+## Developing plugins
+
+To build your own nyaw plugins, see the developer documentation:
+
+- [Plugin overview](/en/docs/plugins/overview): architecture, folder layout, and API summary
+- [Getting started](/en/docs/plugins/getting-started): step-by-step guide to creating and running a plugin
+- [API reference (`nyaw`)](/en/docs/plugins/api/nyaw): detailed reference for pages, UI components, timers, JSON, and media APIs

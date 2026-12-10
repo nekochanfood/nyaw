@@ -1,0 +1,72 @@
+---
+title: nyaw.json
+description: API reference for converting between Luau values and JSON strings with encode and decode.
+icon: BracketsCurly
+---
+
+`nyaw.json` converts between Luau values and JSON strings.
+
+## Functions
+
+| Function | Signature | Description |
+| --- | --- | --- |
+| `nyaw.json.encode` | `(value: any) -> string` | Serialises a Luau value into a JSON string. |
+| `nyaw.json.decode` | `(text: string) -> any` | Parses a JSON string into a Luau value. |
+
+## `nyaw.json.encode(value)`
+
+Serialises a Luau value (table, string, number, boolean, or `nil`) into a JSON string.
+
+```luau
+nyaw.json.encode(value: any) -> string
+```
+
+| Item | Type | Description |
+| --- | --- | --- |
+| `value` | `any` | The Luau value to serialise. |
+| Return value | `string` | The encoded JSON string. |
+
+### Conversion rules and caveats
+
+- Tables with consecutive integer keys starting at 1 are encoded as JSON arrays (`[...]`).
+- Tables with string keys are encoded as JSON objects (`{...}`).
+- Passing unsupported values—such as functions, threads, or cyclic tables—raises a runtime error.
+
+## `nyaw.json.decode(text)`
+
+Parses a JSON string and returns the corresponding Luau value.
+
+```luau
+nyaw.json.decode(text: string) -> any
+```
+
+| Item | Type | Description |
+| --- | --- | --- |
+| `text` | `string` | The JSON string to parse. |
+| Return value | `any` | The decoded Luau value (table, string, number, boolean, or `nil`). |
+
+### Error handling
+
+Malformed JSON raises a runtime error. Wrap `nyaw.json.decode` in `pcall` when parsing untrusted input.
+
+```luau
+local ok, data = pcall(nyaw.json.decode, rawText)
+if not ok then
+	print("failed to decode json:", data)
+end
+```
+
+## Example
+
+```luau title="init.luau"
+--!strict
+local payload = {
+	name = "Counter",
+	count = 42,
+	tags = { "vr", "utility" },
+}
+
+local encoded = nyaw.json.encode(payload)
+local decoded = nyaw.json.decode(encoded)
+print(decoded.name, decoded.count)
+```

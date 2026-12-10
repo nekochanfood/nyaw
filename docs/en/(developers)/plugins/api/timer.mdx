@@ -1,0 +1,98 @@
+---
+title: nyaw.timer
+description: API reference for one-shot (after), repeating (every), and cancellable (cancel) timers.
+icon: Timer
+---
+
+`nyaw.timer` schedules callbacks to run once or repeatedly after a delay. When a timer callback finishes, nyaw automatically redraws any open page belonging to that plugin.
+
+## Functions
+
+| Function | Signature | Description |
+| --- | --- | --- |
+| `nyaw.timer.after` | `(seconds: number, callback: () -> ()) -> number` | Calls `callback` once after `seconds`. |
+| `nyaw.timer.every` | `(seconds: number, callback: () -> ()) -> number` | Calls `callback` repeatedly every `seconds`. |
+| `nyaw.timer.cancel` | `(id: number) -> ()` | Stops the timer with the given ID. |
+
+## `nyaw.timer.after(seconds, callback)`
+
+Calls `callback` once after `seconds` seconds.
+
+```luau
+nyaw.timer.after(seconds: number, callback: () -> ()) -> number
+```
+
+| Item | Type | Description |
+| --- | --- | --- |
+| `seconds` | `number` | Delay in seconds. Must be a finite number greater than or equal to 0. |
+| `callback` | `() -> ()` | Function invoked when the timer fires. |
+| Return value | `number` | Unique timer ID that can be passed to `nyaw.timer.cancel`. |
+
+## `nyaw.timer.every(seconds, callback)`
+
+Calls `callback` repeatedly every `seconds` seconds.
+
+```luau
+nyaw.timer.every(seconds: number, callback: () -> ()) -> number
+```
+
+| Item | Type | Description |
+| --- | --- | --- |
+| `seconds` | `number` | Interval in seconds. Must be a finite number greater than or equal to 0. Values below 0.01 s are clamped up to 0.01 s. |
+| `callback` | `() -> ()` | Function invoked on every tick. |
+| Return value | `number` | Unique timer ID that can be passed to `nyaw.timer.cancel`. |
+
+## `nyaw.timer.cancel(id)`
+
+Cancels the timer identified by `id`. Passing an ID that has already finished or does not exist is a no-op.
+
+```luau
+nyaw.timer.cancel(id: number) -> ()
+```
+
+## Behaviour and limits
+
+- **Concurrent timer limit**: Each plugin can have at most 256 active timers at once. Calling `after` or `every` when at the limit raises a runtime error.
+- **Execution budget**: Each timer callback has a 50 ms time limit. Calls taking longer than 4 ms are logged as `slow plugin call`.
+- **Automatic redraw**: After a timer callback returns without an error, nyaw calls `render` on the plugin's open page. An empty repeating callback (`nyaw.timer.every(1, function() end)`) can be used to refresh time-based displays such as playback position.
+- **Cleanup on reload or error**: When a plugin reloads or stops on an error, all timers created by the previous VM are discarded. Timer IDs are globally sequential across all plugins so stale timers never fire in a reloaded VM.
+- **Media actions**: Calling `nyaw.media` actions (`play_pause`, `seek`, and so on) inside a timer callback has no effect. Media actions are only dispatched from page interaction handlers.
+
+## Example
+
+Start and stop a 1-second counter with a switch.
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+local ticking: number? = nil
+
+nyaw.page({
+	title = "Counter",
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
+			ui.row({
+				ui.text("Count every second", { color = "neutral_text_low" }),
+				ui.switch({
+					id = "auto-count",
+					on = ticking ~= nil,
+					on_change = function(on: boolean)
+						if on then
+							ticking = nyaw.timer.every(1, function()
+								count += 1
+							end)
+						elseif ticking then
+							nyaw.timer.cancel(ticking)
+							ticking = nil
+						end
+					end,
+				}),
+			}),
+		})
+	end,
+})
+```

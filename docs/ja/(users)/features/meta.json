@@ -9,6 +9,7 @@
     "wrist",
     "notifications",
     "keyboard",
-    "pointer"
+    "pointer",
+    "plugins"
   ]
 }
