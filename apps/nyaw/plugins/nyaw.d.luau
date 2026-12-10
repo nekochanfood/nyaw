@@ -110,7 +110,7 @@ declare nyaw: {
 	-- ページを登録する。render は描き直すたびに呼ばれ、部品の木を返す。icon はランチャーとバーのボタンのアイコン。
 	page: (spec: { title: string, icon: IconName?, render: () -> Element }) -> (),
 	watch: {
-		-- 腕時計の文字盤を登録する（16 個まで）。id は英小文字、数字、ハイフンで、設定では <プラグインの ID>/<id> で選ぶ。
+		-- 腕時計の文字盤を登録する（16 個まで。init.luau を実行している間だけ）。id は英小文字、数字、ハイフンで、設定では <プラグインの ID>/<id> で選ぶ。
 		-- render は 400px 四方の文字盤を描く木を返し、実際の大きさへ縮めて描く。地の色は nyaw が塗り、文字盤は操作を受け付けない。
 		face: (spec: { id: string, name: string, render: (time: FaceTime) -> Element }) -> (),
 	},

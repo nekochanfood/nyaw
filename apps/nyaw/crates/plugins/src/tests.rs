@@ -1522,3 +1522,26 @@ fn watch_face_names_are_bounded(cx: &mut TestAppContext) {
     let error = cx.update(|cx| list(cx).into_iter().find(|p| p.dir == dir).unwrap().error);
     assert!(error.is_some_and(|e| e.contains("watch face name")));
 }
+
+/// 文字盤は読み込み（`init.luau`）の間だけ登録できる（後から増やすと、選ぶ画面と腕時計が知らないままになるため）。
+#[gpui::test]
+fn watch_faces_are_registered_only_while_loading(cx: &mut TestAppContext) {
+    let code = r#"nyaw.page { title = "Late", render = function()
+        nyaw.watch.face { id = "late", name = "Late", render = function() end }
+        return nyaw.ui.text("x")
+    end }"#;
+    let dir = plugin_dir("face-late", "com.example.face-late", code);
+    let cx = open(cx, &dir, "com.example.face-late");
+    let error = cx.update(|_, cx| list(cx)[0].error.clone());
+    assert!(error.is_some_and(|e| e.contains("only be registered while init.luau runs")));
+    assert_eq!(cx.update(|_, cx| faces(cx)), []);
+}
+
+/// 読み込みを始める前に文字盤の変化を頼んでも、読み込みは始まる（[`start`] は [`Plugins`] があれば何もしない）。
+#[gpui::test]
+fn listening_before_start_does_not_block_loading(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        on_faces_changed(cx, |_| {});
+        assert!(!cx.has_global::<Plugins>());
+    });
+}

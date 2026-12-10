@@ -268,7 +268,16 @@ pub struct Summary {
     pub error: Option<String>,
 }
 
-/// 文字盤の一覧が変わったら呼ぶもの（[`on_faces_changed`]）。
+/// 文字盤の一覧が変わったら呼ぶもの（[`on_faces_changed`]）と、最後に知らせた一覧の名前。[`Plugins`] とは別に持つ
+/// （[`start`] は [`Plugins`] があれば何もしないので、読み込みを始める前に頼まれても、[`Plugins`] を作らないため）。
+#[derive(Default)]
+struct FaceListeners {
+    listeners: Vec<FaceListener>,
+    names: Vec<String>,
+}
+
+impl Global for FaceListeners {}
+
 type FaceListener = std::rc::Rc<dyn Fn(&mut App)>;
 
 /// 読み込んだプラグインと、開いているページ。
@@ -276,9 +285,6 @@ type FaceListener = std::rc::Rc<dyn Fn(&mut App)>;
 pub struct Plugins {
     list: Vec<Plugin>,
     views: Vec<(String, PanelId, WeakEntity<PluginPage>)>,
-    /// 文字盤の一覧が変わったら呼ぶもの（[`on_faces_changed`]）と、最後に知らせた一覧の名前。
-    face_listeners: Vec<FaceListener>,
-    face_names: Vec<String>,
     /// 時間を待っているタイマー（ID → プラグイン、タスク）。止めたタイマーのタスクは捨てる。
     tasks: HashMap<u64, (String, Task<()>)>,
     /// 有効にしたプラグインと、それを保存する先。
@@ -1463,6 +1469,9 @@ fn run(
     parse: fn(Value) -> Result<Node, String>,
     call: impl FnOnce(&Vm, &'static str) -> mlua::Result<Option<Value>>,
 ) -> Result<(Node, u64, tree::Images), String> {
+    if !cx.has_global::<Plugins>() {
+        return Err("the plugin was removed".to_string());
+    }
     let lang = i18n::current(cx).code();
     let media = media_for(key, cx);
     let images = if uses_media(key, cx) {
@@ -1571,20 +1580,19 @@ fn notify(key: &str, cx: &mut App) {
 /// 文字盤の一覧（[`faces`]）が変わったら `f` を呼ぶ（腕時計が、選んだ文字盤のプラグインが止まったり戻ったりしたときに描き直す
 /// のに使う）。プラグインの描画中にも呼ぶので、`f` は描いているビューを更新せず、描き直しを頼むだけにする。
 pub fn on_faces_changed(cx: &mut App, f: impl Fn(&mut App) + 'static) {
-    let plugins = cx.default_global::<Plugins>();
-    plugins.face_listeners.push(std::rc::Rc::new(f));
+    let listeners = cx.default_global::<FaceListeners>();
+    listeners.listeners.push(std::rc::Rc::new(f));
 }
 
 /// 文字盤の一覧が前に知らせたときと違えば、[`on_faces_changed`] で頼まれたものを呼ぶ。
 fn faces_changed(cx: &mut App) {
     let names: Vec<String> = faces(cx).into_iter().map(|f| f.name).collect();
-    let listeners = cx.update_global::<Plugins, _>(|plugins, _| {
-        if plugins.face_names == names {
-            return Vec::new();
-        }
-        plugins.face_names = names;
-        plugins.face_listeners.clone()
-    });
+    let state = cx.default_global::<FaceListeners>();
+    if state.names == names {
+        return;
+    }
+    state.names = names;
+    let listeners = state.listeners.clone();
     for f in listeners {
         f(cx);
     }
