@@ -1254,3 +1254,47 @@ fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
     });
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// パッケージのまま置いたプラグインも、フォルダーと同じく一覧に出て、有効にするまで動かさない。有効にすると展開せずに
+/// 動き、削除するとパッケージのファイルを消す。
+#[gpui::test]
+fn a_package_runs_without_unpacking(cx: &mut TestAppContext) {
+    let root = std::env::temp_dir()
+        .join(format!("nyaw-plugins-{}", std::process::id()))
+        .join("packages");
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    let manifest = "id = \"com.example.packed\"\nname = \"Packed\"\nversion = \"1.0.0\"\napi = 1\n";
+    let file = root.join("com.example.packed.nyawplugin");
+    let bytes = package::tests::zip(&[
+        ("packed/plugin.toml", manifest),
+        ("packed/init.luau", COUNTER),
+    ]);
+    fs::write(&file, bytes).unwrap();
+    let mut watch = Watch::default();
+    let changes = scan(&[(root.clone(), Source::Installed)], Vec::new(), &mut watch);
+    let target = || Target {
+        key: "com.example.packed",
+        dir: &file,
+    };
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            installed_root: Some(root.clone()),
+            ..Plugins::default()
+        });
+        apply(changes, cx);
+        assert!(list(cx)[0].disabled, "インストールしただけでは動かさない");
+        enable(target(), &[], cx);
+        load_now(&file, Source::Installed, cx);
+        assert!(!list(cx)[0].disabled);
+        assert_eq!(list(cx)[0].page.as_deref(), Some("Counter"));
+        remove(target(), cx);
+    });
+    cx.run_until_parked();
+    assert!(!file.exists(), "パッケージを消す");
+    assert!(
+        fs::read_dir(&root).unwrap().next().is_none(),
+        "展開したものは無い"
+    );
+    let _ = fs::remove_dir_all(&root);
+}

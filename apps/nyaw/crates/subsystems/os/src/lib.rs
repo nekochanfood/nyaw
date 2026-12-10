@@ -88,6 +88,32 @@ pub fn locked<T>(lock: &Path, f: impl FnOnce() -> io::Result<T>) -> io::Result<T
     result
 }
 
+/// 動いている間だけ持つロック（[`hold_instance`]）。捨てると放す。
+pub struct Instance(#[allow(dead_code)] fs::File);
+
+/// ロックのファイル `lock` を、ほかのプロセスが持っていなければ持つ（同じ利用者の nyaw が 1 つだけ動くようにする）。
+/// ほかのプロセスが持っていれば `Ok(None)`。プロセスが終わると OS が放すので、落ちても残らない。
+pub fn hold_instance(lock: &Path) -> io::Result<Option<Instance>> {
+    if let Some(dir) = lock.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(Instance(file))),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
+/// `path` が通常のファイルか（無ければ偽）。
+pub fn is_file(path: &Path) -> bool {
+    path.is_file()
+}
+
 /// `path` がディレクトリか（無ければ偽）。
 pub fn is_dir(path: &Path) -> bool {
     path.is_dir()
@@ -163,6 +189,66 @@ pub fn read_tree(dir: &Path, limit: u64) -> io::Result<Vec<(String, Vec<u8>)>> {
     Ok(files)
 }
 
+/// `path` のファイルを読む。`limit` バイトを超えたら読むのをやめてエラーにする（利用者が置いたファイルを読むため）。
+/// シンボリックリンクはたどらない。
+pub fn read_file(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut contents = Vec::new();
+    open_regular(path)?
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut contents)?;
+    if contents.len() as u64 > limit {
+        return Err(io::Error::other(format!("larger than {limit} bytes")));
+    }
+    Ok(contents)
+}
+
+/// `dir` の直下の通常のファイル（名前の順。シンボリックリンクは含めない）。`dir` が無ければ空。
+pub fn files(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            files.push(entry.path());
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// ファイル `path` を消す。
+pub fn remove_file(path: &Path) -> io::Result<()> {
+    fs::remove_file(path)
+}
+
+/// ファイル `from` を `to` に写す（`to` の親ディレクトリが無ければ作る）。
+pub fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::copy(from, to).map(|_| ())
+}
+
+/// 通常のファイル `path` の更新時刻と大きさから作る値（シンボリックリンクはたどらない）。ファイルを変えると値が変わる。
+pub fn file_stamp(path: &Path) -> io::Result<u64> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() {
+        return Err(io::Error::other(format!(
+            "not a regular file: {}",
+            path.display()
+        )));
+    }
+    let mut hasher = DefaultHasher::new();
+    (meta.len(), meta.modified().ok()).hash(&mut hasher);
+    Ok(hasher.finish())
+}
+
 /// `dir` の下のファイルの更新時刻と大きさから作る値。ファイルを変える、足す、消すと値が変わる（読み直すかの判定に使う）。
 pub fn tree_stamp(dir: &Path) -> io::Result<u64> {
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -235,6 +321,19 @@ fn relative(dir: &Path, path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+    /// ロックを持てるのは 1 つだけで、放せばまた持てる。
+    #[test]
+    fn only_one_holds_the_instance_lock() {
+        let lock = std::env::temp_dir().join(format!("nyaw-os-lock-{}", std::process::id()));
+        let first = super::hold_instance(&lock).unwrap();
+        assert!(first.is_some());
+        assert!(super::hold_instance(&lock).unwrap().is_none());
+        drop(first);
+        assert!(super::hold_instance(&lock).unwrap().is_some());
+        let _ = std::fs::remove_file(&lock);
+    }
     use super::*;
 
     #[test]
