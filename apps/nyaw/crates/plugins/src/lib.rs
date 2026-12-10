@@ -208,9 +208,10 @@ pub struct Plugins {
     /// バーに固定したプラグインの ID（並べる順）と、それを書く先。
     pins: Vec<String>,
     pin_store: PinStore,
-    /// 固定の保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）と、書けた保存の番号の上限。
+    /// 固定の保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）と、書けた保存の番号の上限（保存の
+    /// スレッドと分け合う）。
     pin_saves: u64,
-    pins_written: u64,
+    pins_written: Arc<Mutex<u64>>,
     /// 最後に読んだ許可のファイルの中身（ほかの nyaw が変えたら、読み直して反映する）。
     on_disk: Option<Approvals>,
     /// インストール先。削除はこの直下のフォルダーに限る。
@@ -433,19 +434,20 @@ pub fn pin(key: &str, on: bool, cx: &mut App) {
         let file = PinFile {
             pinned: plugins.pins.clone(),
         };
-        (plugins.pin_store.clone(), plugins.pin_saves, file)
+        let written = plugins.pins_written.clone();
+        (plugins.pin_store.clone(), plugins.pin_saves, file, written)
     });
     cx.refresh_windows();
-    let path = match save {
-        (PinStore::Memory, ..) => return,
-        (PinStore::Broken(e), n, _) => return pinned(n, Err(e), cx),
-        (PinStore::File(path), ..) => path,
+    let (store, n, file, written) = save;
+    let path = match store {
+        PinStore::Memory => return,
+        PinStore::Broken(e) => return pinned(n, Err(e), cx),
+        PinStore::File(path) => path,
     };
-    let (n, file) = (save.1, save.2);
     cx.spawn(async move |cx| {
         let result = cx
             .background_executor()
-            .spawn(async move { write_pins(&path, n, &file).map_err(|e| e.to_string()) })
+            .spawn(async move { write_pins(&path, n, &file, &written).map_err(|e| e.to_string()) })
             .await;
         cx.update(|cx| pinned(n, result, cx));
     })
@@ -461,11 +463,10 @@ fn pinned(n: u64, result: Result<(), String>, cx: &mut App) {
     };
     match result {
         Ok(()) => {
-            plugins.pins_written = plugins.pins_written.max(n);
             solved(plugins, n);
             cx.refresh_windows();
         }
-        Err(_) if plugins.pins_written >= n => {}
+        Err(_) if *lock(&plugins.pins_written) >= n => {}
         Err(e) => {
             // 同じ失敗を固定のたびに重ねない。
             solved(plugins, n);
@@ -474,11 +475,10 @@ fn pinned(n: u64, result: Result<(), String>, cx: &mut App) {
     }
 }
 
-/// 書いた固定の保存の番号。後から頼んだ保存が先に終わっていたら、先に頼んだ保存は書かない。
-static PINS_WRITTEN: Mutex<u64> = Mutex::new(0);
-
-fn write_pins(path: &Path, n: u64, file: &PinFile) -> std::io::Result<()> {
-    let mut written = lock(&PINS_WRITTEN);
+/// `n` 番の固定の保存で `file` を書く。`written` は書けた保存の番号の上限で、後から頼んだ保存が先に書けていたら、
+/// 先に頼んだ保存は書かない。
+fn write_pins(path: &Path, n: u64, file: &PinFile, written: &Mutex<u64>) -> std::io::Result<()> {
+    let mut written = lock(written);
     if *written > n {
         return Ok(());
     }
