@@ -49,7 +49,7 @@ pub fn write_file(path: &Path, contents: &str) -> io::Result<()> {
 
 /// `path` を `contents` に置き換える。一時ファイルに書いてから名前を変えるので、途中で失敗しても、読む側には元の内容か
 /// 新しい内容のどちらかが見える。
-pub fn replace_file(path: &Path, contents: &str) -> io::Result<()> {
+pub fn replace_file(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     use std::io::Write;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -59,7 +59,7 @@ pub fn replace_file(path: &Path, contents: &str) -> io::Result<()> {
     tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
     let mut file = fs::File::create(&tmp)?;
-    file.write_all(contents.as_bytes())?;
+    file.write_all(contents.as_ref())?;
     file.sync_all()?;
     drop(file);
     fs::rename(&tmp, path)
@@ -228,34 +228,6 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
-/// ファイル `from` を `to` に写す（`to` の親ディレクトリが無ければ作る）。同じディレクトリーの一時ファイルに写してから
-/// 名前を変えるので、途中で失敗しても `to` には元の内容が残る。`from` と `to` が同じファイルなら何もしない。
-/// 中身だけを新しいファイルに書くので、`from` の更新時刻、属性（読み取り専用など）、権限は引き継がない（写した後の
-/// ファイルは、写した利用者の既定の権限で、更新時刻は写した時刻になる）。
-pub fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
-    if let Some(dir) = to.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    if fs::canonicalize(to).is_ok_and(|to| fs::canonicalize(from).is_ok_and(|from| from == to)) {
-        return Ok(());
-    }
-    let mut tmp = to.as_os_str().to_owned();
-    tmp.push(format!(".{}.tmp", std::process::id()));
-    let tmp = std::path::PathBuf::from(tmp);
-    let copied = (|| {
-        let mut source = open_regular(from)?;
-        let mut file = fs::File::create(&tmp)?;
-        io::copy(&mut source, &mut file)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&tmp, to)
-    })();
-    if copied.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    copied
-}
-
 /// 通常のファイル `path` の更新時刻と大きさから作る値（シンボリックリンクはたどらない）。ファイルを変えると値が変わる。
 pub fn file_stamp(path: &Path) -> io::Result<u64> {
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -344,51 +316,6 @@ fn relative(dir: &Path, path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
-
-    /// 写すときは、写し終えてから置き換え、同じファイルへは写さない（切り詰めない）。
-    #[test]
-    fn copy_file_replaces_and_keeps_the_same_file() {
-        let dir = std::env::temp_dir().join(format!("nyaw-os-copy-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let (from, to) = (dir.join("from"), dir.join("sub/to"));
-        std::fs::write(&from, "new").unwrap();
-        super::copy_file(&from, &to).unwrap();
-        assert_eq!(std::fs::read_to_string(&to).unwrap(), "new");
-        super::copy_file(&to, &to).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&to).unwrap(),
-            "new",
-            "同じファイルは切り詰めない"
-        );
-        // 元の更新時刻と読み取り専用の属性は引き継がない（更新に気付けるように、消せるように）。
-        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
-        let source = std::fs::File::options().write(true).open(&from).unwrap();
-        source.set_modified(old).unwrap();
-        let mut permissions = source.metadata().unwrap().permissions();
-        drop(source);
-        permissions.set_readonly(true);
-        std::fs::set_permissions(&from, permissions.clone()).unwrap();
-        super::copy_file(&from, &to).unwrap();
-        let meta = std::fs::metadata(&to).unwrap();
-        assert!(!meta.permissions().readonly());
-        assert!(meta.modified().unwrap() > old);
-        #[allow(clippy::permissions_set_readonly_false)]
-        permissions.set_readonly(false);
-        std::fs::set_permissions(&from, permissions).unwrap();
-        assert!(super::copy_file(&dir.join("missing"), &to).is_err());
-        assert_eq!(
-            std::fs::read_to_string(&to).unwrap(),
-            "new",
-            "失敗したら元の内容を残す"
-        );
-        assert_eq!(
-            std::fs::read_dir(dir.join("sub")).unwrap().count(),
-            1,
-            "一時ファイルを残さない"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     /// 名前付きパイプは、書き手を待たずに断る。
     #[cfg(target_os = "linux")]

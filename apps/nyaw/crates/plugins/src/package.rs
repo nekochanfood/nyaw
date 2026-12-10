@@ -26,8 +26,11 @@ pub(crate) fn stamp(path: &Path) -> std::io::Result<u64> {
 
 /// パッケージ `path` のファイル（プラグインのフォルダーからの相対パスと中身）。
 pub(crate) fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let bytes = os::read_file(path, SIZE_LIMIT).map_err(|e| e.to_string())?;
-    unpack(&bytes)
+    unpack(&read_bytes(path)?)
+}
+
+fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    os::read_file(path, SIZE_LIMIT).map_err(|e| e.to_string())
 }
 
 /// パッケージ `package` を検査して（宣言と `init.luau` があるか）、インストール先 `root` に写し、写した先を返す。同じ ID のパッケージがインストール先に
@@ -35,7 +38,9 @@ pub(crate) fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
 /// フォルダーで置いてあるときと、`<ID>.nyawplugin` の名前をほかのプラグインが使っているときは、置き換えずに失敗にする（利用者が
 /// 手で置いたものを消さないため）。
 pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
-    let files = read(package)?;
+    // 確かめた中身をそのまま書く（確かめた後に元のファイルが替わっても、確かめていない中身を書かない）。
+    let bytes = read_bytes(package)?;
+    let files = unpack(&bytes)?;
     let manifest = manifest(&files)?;
     // 動かせないと分かっているパッケージで、動いている版を置き換えない。
     if !files.iter().any(|(p, _)| p == "init.luau") {
@@ -58,7 +63,7 @@ pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
             to
         }
     };
-    os::copy_file(package, &to).map_err(|e| e.to_string())?;
+    os::replace_file(&to, &bytes).map_err(|e| e.to_string())?;
     Ok(to)
 }
 

@@ -34,8 +34,9 @@ fn main() -> ExitCode {
     let args = Args::parse(std::env::args().skip(1));
     if !args.packages.is_empty() {
         install_packages(&args.packages);
-        // 動いている nyaw があれば、その見張りが一覧に出すので、画面は起動しない（更新も頼まれていれば、更新に進む）。
-        if copy_only && !args.update {
+        // 動いている nyaw があれば、その見張りが一覧に出すので、画面は起動しない（更新や SteamVR の自動起動の切り替えも
+        // 頼まれていれば、それに進む）。
+        if copy_only && !args.update && args.steamvr_autostart.is_none() {
             return ExitCode::SUCCESS;
         }
     }
