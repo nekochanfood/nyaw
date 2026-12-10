@@ -49,10 +49,7 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut App) -> Vec<Div> {
             )
     });
     let intro = std::iter::once(intro).chain(notice);
-    // 同梱のプラグイン（再生中の画面）は nyaw の一部なので、管理の一覧には出さない。
-    let list: Vec<Summary> = (plugins::list(cx).into_iter())
-        .filter(|p| p.source != Source::Bundled)
-        .collect();
+    let list = plugins::list(cx);
     if list.is_empty() {
         let empty = components::card(theme)
             .p(px(spacing::LG))
@@ -81,6 +78,7 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
     };
     let (state, danger): (SharedString, bool) = match (&p.error, p.source, p.disabled) {
         (Some(e), ..) => (e.clone().into(), true),
+        (None, Source::Bundled, _) => (i18n::t(cx, "plugins.bundled"), false),
         (None, Source::Dev, _) => (i18n::t(cx, "plugins.dev"), false),
         (None, _, true) => (i18n::t(cx, "plugins.disabled"), false),
         (None, _, false) => (i18n::t(cx, "plugins.running"), false),
@@ -95,9 +93,11 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
         Variant::Default,
     )
     .on_click(move |_, _, cx| plugins::reload(&key, cx));
-    // ページのある動いているプラグインは、ダッシュボードのバーに固定できる。
+    // ページのある動いているプラグインは、ダッシュボードのバーに固定できる。同梱のプラグイン（再生中の画面）は、
+    // バーに専用のボタンがあるので固定しない。同梱のプラグインは nyaw の一部なので、読み直しだけを出す（止まったときに
+    // 起動し直さずに戻せるように）。
     let running = p.error.is_none() && !p.disabled;
-    let pin = (running && p.page.is_some()).then(|| {
+    let pin = (running && p.page.is_some() && p.source != Source::Bundled).then(|| {
         let (key, pinned) = (p.key.clone(), p.pinned);
         components::icon_button(
             theme,

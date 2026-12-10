@@ -106,9 +106,11 @@ A plugin you put there does not run until you enable it. Enabling it shows the p
 
 Plugins loaded with `--plugins` run without being enabled, because the person who started nyaw chose them.
 
+Plugins bundled with nyaw (the now-playing screen) are part of nyaw, so they run without being enabled and without asking for permissions. They are listed under Plugins in the settings, but the only thing you can do there is reload them. Reloading reads the files built into nyaw again. The IDs bundled plugins use (those starting with `net.chanfoo.nyaw`) are not available to other plugins.
+
 ## Open it from the dashboard
 
-A running plugin with a page is listed under "Plugins" in the dashboard's launcher, and pressing it opens the page above the bar. Press the pin button under Plugins in the settings to also put a button for the page on the bar. Pinned pages follow the now-playing button, in the order you pinned them.
+A running plugin with a page is listed under "Plugins" in the dashboard's launcher, and pressing it opens the page above the bar. Bundled plugins (the now-playing screen) are not listed in the launcher; the now-playing button on the bar opens their page. Press the pin button under Plugins in the settings to also put a button for the page on the bar. Pinned pages follow the now-playing button, in the order you pinned them.
 
 ## Limits
 

@@ -5,6 +5,20 @@ local media = nyaw.media
 
 -- シークバーの行の幅（px）。曲名とアーティストもこの幅で省略する。
 local WIDTH = 560
+-- 部品に渡せる文字の長さの上限（バイト）。曲名などがこれより長いと描画木が拒まれ、プラグインが止まる。
+local MAX_TEXT = 4096
+
+-- `s` を MAX_TEXT バイトまでに切り詰める。UTF-8 の文字の途中（続きのバイト 10xxxxxx の手前）では切らない。
+local function clip(s: string): string
+	if #s <= MAX_TEXT then
+		return s
+	end
+	local n = MAX_TEXT
+	while n > 0 and bit32.band(string.byte(s, n + 1), 0xC0) == 0x80 do
+		n -= 1
+	end
+	return string.sub(s, 1, n)
+end
 
 -- 秒を「分:秒」（1 時間以上なら「時:分:秒」）にする。
 local function clock(seconds: number): string
@@ -46,7 +60,7 @@ local function render()
 		justify = "between",
 		ui.button({
 			id = "now-playing-app",
-			label = m.app.name,
+			label = clip(m.app.name),
 			image = "media:app-icon",
 			icon = "app-window",
 			variant = "glass",
@@ -83,8 +97,8 @@ local function render()
 			justify = "center",
 			gap = "sm",
 			ui.image("media:art", { size = 280, rounded = true, fallback = "music-notes" }),
-			ui.text(m.title, { id = "now-playing-title", size = "lg", weight = "bold", truncate = true, max_width = WIDTH }),
-			ui.text(m.artist, { color = "neutral_text_low", truncate = true, max_width = WIDTH }),
+			ui.text(clip(m.title), { id = "now-playing-title", size = "lg", weight = "bold", truncate = true, max_width = WIDTH }),
+			ui.text(clip(m.artist), { color = "neutral_text_low", truncate = true, max_width = WIDTH }),
 			ui.row({
 				gap = "sm",
 				width = WIDTH,

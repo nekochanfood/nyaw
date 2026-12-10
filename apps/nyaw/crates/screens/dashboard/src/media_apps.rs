@@ -9,7 +9,8 @@ use std::time::Instant;
 /// ウィンドウの一覧を取り直す間隔（プラグインは 1 秒ごとに描き直すので、毎回は取り直さない）。
 const REFRESH: Duration = Duration::from_secs(5);
 
-/// 再生中のアプリのウィンドウを探して開く。一覧は別のスレッドで取り直し、届くまでは前の一覧で探す。
+/// 再生中のアプリのウィンドウを探して開く。一覧は別のスレッドで取り直し、届くまでは前の一覧で探す（ボタンの表示だけ。
+/// 開くときは取り直した一覧で決める）。
 pub(crate) struct MediaWindows {
     dashboard: WeakEntity<Dashboard>,
     /// ダッシュボードのパネル（開いたページのパネルが分からないときに、その手前に開く）。
@@ -22,6 +23,11 @@ struct Windows {
     sources: Vec<(Source, Option<Arc<RenderImage>>)>,
     fetched: Option<Instant>,
     pending: bool,
+    /// 一覧が届いたら開く（押したページのパネル）。待っている間に押されても、開くのは 1 回だけにする。
+    open: Option<Option<PanelId>>,
+    /// テスト用: 取り直さない。
+    #[cfg(test)]
+    fixed: bool,
 }
 
 impl MediaWindows {
@@ -38,17 +44,24 @@ impl MediaWindows {
     pub(crate) fn with_sources(self, sources: Vec<Source>) -> Self {
         *self.windows.borrow_mut() = Windows {
             sources: sources.into_iter().map(|s| (s, None)).collect(),
-            fetched: Some(Instant::now() + Duration::from_secs(3600)),
-            pending: false,
+            fetched: Some(Instant::now()),
+            fixed: true,
+            ..Windows::default()
         };
         self
     }
 
-    /// 一覧が古ければ、取り直しを始める（届いたらウィンドウを描き直す）。
-    fn refresh(&self, cx: &mut App) {
+    /// 一覧を取り直す（`force` でなければ、古いときだけ）。届いたらウィンドウを描き直し、待っている「開く」を行う。
+    fn refresh(&self, force: bool, cx: &mut App) {
         {
             let mut w = self.windows.borrow_mut();
-            if w.pending || w.fetched.is_some_and(|t| t.elapsed() < REFRESH) {
+            #[cfg(test)]
+            if w.fixed {
+                drop(w);
+                self.opened(cx);
+                return;
+            }
+            if w.pending || (!force && w.fetched.is_some_and(|t| t.elapsed() < REFRESH)) {
                 return;
             }
             // 取り直せなくても、次の取り直しまでは待つ（描くたびに頼まない）。
@@ -58,11 +71,13 @@ impl MediaWindows {
             Ok(pending) => pending,
             Err(e) => {
                 logger::warn!("cannot list windows for now playing", error = e);
+                self.windows.borrow_mut().sources.clear();
+                self.opened(cx);
                 return;
             }
         };
         self.windows.borrow_mut().pending = true;
-        let windows = self.windows.clone();
+        let this = self.clone();
         cx.spawn(async move |cx| {
             let result = loop {
                 if let Some(result) = pending.poll() {
@@ -72,22 +87,28 @@ impl MediaWindows {
                     .timer(Duration::from_millis(100))
                     .await;
             };
-            let mut w = windows.borrow_mut();
-            w.pending = false;
-            match result {
-                Ok(sources) => {
-                    w.sources = (sources.into_iter())
+            {
+                let mut w = this.windows.borrow_mut();
+                w.pending = false;
+                // 取り直せなければ、古い一覧では開かない（もう再生中のアプリのものではないかもしれない）。
+                w.sources = match result {
+                    Ok(sources) => (sources.into_iter())
                         .filter(|s| s.kind == SourceKind::Window)
                         .map(|s| {
                             let icon = s.icon.as_ref().and_then(render_image);
                             (s, icon)
                         })
-                        .collect();
-                    drop(w);
-                    cx.update(|cx| cx.refresh_windows());
-                }
-                Err(e) => logger::warn!("cannot list windows for now playing", error = e),
+                        .collect(),
+                    Err(e) => {
+                        logger::warn!("cannot list windows for now playing", error = e);
+                        Vec::new()
+                    }
+                };
             }
+            cx.update(|cx| {
+                this.opened(cx);
+                cx.refresh_windows();
+            });
         })
         .detach();
     }
@@ -106,17 +127,13 @@ impl MediaWindows {
             })
             .cloned()
     }
-}
 
-impl plugins::MediaApps for MediaWindows {
-    fn window(&self, app: &media::App, cx: &mut App) -> Option<plugins::AppWindow> {
-        self.refresh(cx);
-        self.find(app).map(|(_, icon)| plugins::AppWindow { icon })
-    }
-
-    /// ウィンドウを配信する。配信中なら新しく開かず、ダッシュボードで隠している配信なら出す。ウィンドウが無ければ、
-    /// プレイヤーに前面化を頼む（頼めるときだけ）。
-    fn open(&self, from: Option<PanelId>, cx: &mut App) {
+    /// 一覧が届いた。待っている「開く」があれば、届いた一覧で行う。配信中なら新しく開かず、ダッシュボードで隠している
+    /// 配信なら出す。ウィンドウが無ければ、プレイヤーに前面化を頼む（頼めるときだけ）。
+    fn opened(&self, cx: &mut App) {
+        let Some(from) = self.windows.borrow_mut().open.take() else {
+            return;
+        };
         let Some(m) = cx
             .try_global::<PanelControl>()
             .and_then(|c| c.media.clone())
@@ -145,6 +162,35 @@ impl plugins::MediaApps for MediaWindows {
             None if m.controls.raise => ui::request(Request::Media(media::Command::Raise), cx),
             None => {}
         }
+    }
+}
+
+impl Clone for MediaWindows {
+    fn clone(&self) -> Self {
+        Self {
+            dashboard: self.dashboard.clone(),
+            panel: self.panel,
+            windows: self.windows.clone(),
+        }
+    }
+}
+
+impl plugins::MediaApps for MediaWindows {
+    fn window(&self, app: &media::App, cx: &mut App) -> Option<plugins::AppWindow> {
+        self.refresh(false, cx);
+        self.find(app).map(|(_, icon)| plugins::AppWindow { icon })
+    }
+
+    /// 押したときの一覧で決めるため、取り直してから開く（[`MediaWindows::opened`]）。
+    fn open(&self, from: Option<PanelId>, cx: &mut App) {
+        {
+            let mut w = self.windows.borrow_mut();
+            if w.open.is_some() {
+                return;
+            }
+            w.open = Some(from);
+        }
+        self.refresh(true, cx);
     }
 }
 
