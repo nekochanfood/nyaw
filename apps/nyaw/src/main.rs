@@ -20,9 +20,7 @@ fn main() -> ExitCode {
     // 動いている間はロックを持つ（パッケージを開いたときに、動いている nyaw があるかを知るため）。パッケージを写すだけの
     // 起動（動いている nyaw があるとき）は、ログのファイルを開かない（動いている nyaw のログを入れ替えないため）。
     let instance = os::data_dir().and_then(|d| os::hold_instance(&d.join("instance.lock")).ok());
-    let opens_package = std::env::args()
-        .skip(1)
-        .any(|a| !a.starts_with('-') && plugins::is_package(std::path::Path::new(&a)));
+    let opens_package = std::env::args().skip(1).any(|a| is_package_arg(&a));
     let copy_only = opens_package && matches!(instance, Some(None));
     let config = config::load();
     init_logger(
@@ -91,6 +89,11 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 引数 `a` がプラグインのパッケージのパスか（ファイルの関連付けで渡される）。
+fn is_package_arg(a: &str) -> bool {
+    !a.starts_with('-') && plugins::is_package(std::path::Path::new(a))
+}
+
 /// パッケージ（`.nyawplugin`。ファイルの関連付けで開かれたもの）を検査して、インストール先に写す。一覧に出すのは
 /// プラグインの見張り（動いている nyaw があればその nyaw、無ければこれから起動する nyaw）。有効にするのは利用者。
 fn install_packages(packages: &[PathBuf]) {
@@ -138,11 +141,12 @@ fn log_diagnostics(
     );
 }
 
-/// `--update`: 画面を起動せずに更新する。適用した場合は、`--update` を除いた引数で更新後の版が起動する。
+/// `--update`: 画面を起動せずに更新する。適用した場合は、`--update` とパッケージ（もうインストールしたので、更新の間に
+/// 入れた新しい版を古い版で置き換えないよう）を除いた引数で、更新後の版が起動する。
 fn update(channel: preferences::UpdateChannel) -> ExitCode {
     let relaunch = std::env::args()
         .skip(1)
-        .filter(|a| a != "--update")
+        .filter(|a| a != "--update" && !is_package_arg(a))
         .collect();
     match updater::update_headless(channel, relaunch) {
         Ok(Some(release)) => {
@@ -218,7 +222,7 @@ impl Args {
                 out.update = true;
                 continue;
             }
-            if !a.starts_with('-') && plugins::is_package(std::path::Path::new(&a)) {
+            if is_package_arg(&a) {
                 out.packages.push(PathBuf::from(a));
                 continue;
             }
