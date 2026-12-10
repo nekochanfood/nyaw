@@ -43,18 +43,23 @@ nyaw.json.decode(text: string) -> any
 | Item | Type | Description |
 | --- | --- | --- |
 | `text` | `string` | The JSON string to parse. |
-| Return value | `any` | The decoded Luau value (table, string, number, boolean, or `nil`). |
+| Return value | `any` | The decoded Luau value (table, string, number, boolean, or a dedicated `userdata` sentinel for JSON `null`). |
 
-### Error handling
+### Handling `null` and errors
 
-Malformed JSON raises a runtime error. Wrap `nyaw.json.decode` in `pcall` when parsing untrusted input.
+JSON `null` decodes to a dedicated lightuserdata sentinel (`type(value) == "userdata"`), not Luau `nil`, so checking `decoded.field == nil` does not match JSON `null`. Compare against `nyaw.json.decode("null")` to detect JSON `null` values.
 
 ```luau
+local JSON_NULL = nyaw.json.decode("null")
 local ok, data = pcall(nyaw.json.decode, rawText)
 if not ok then
 	print("failed to decode json:", data)
+elseif data.value == nil or data.value == JSON_NULL then
+	print("value is missing or null")
 end
 ```
+
+Malformed JSON raises a runtime error. Wrap `nyaw.json.decode` in `pcall` when parsing untrusted input.
 
 ## Example
 

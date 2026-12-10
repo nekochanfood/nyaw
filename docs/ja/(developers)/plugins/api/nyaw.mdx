@@ -23,7 +23,7 @@ nyaw.page(spec: {
 | フィールド | 型 | 必須 | 説明 |
 | --- | --- | --- | --- |
 | `title` | `string` | 必須 | ページのタイトル。ナビゲーションバーの見出し、ランチャーのタイル名、バーのツールチップに表示されます。 |
-| `icon` | `IconName?` | 任意 | ランチャーのタイルとバーのボタンに表示するアイコン名。省略すると `"puzzle-piece"` になります。一覧は [`nyaw.ui`](/ja/docs/plugins/api/ui#アイコン一覧) を参照してください。 |
+| `icon` | `IconName?` | 任意 | ランチャーのタイルとバーのボタンに表示するアイコン名。省略すると `"puzzle-piece"` になります。一覧は [`nyaw.ui`](/ja/docs/plugins/api/ui#icons) を参照してください。 |
 | `render` | `() -> Element` | 必須 | ページを描画するたびに呼ばれる関数。[`nyaw.ui`](/ja/docs/plugins/api/ui) の関数で組み立てた要素ツリーを返します。 |
 
 ### 動作
@@ -60,7 +60,7 @@ nyaw.page({
 })
 ```
 
-## `nyaw.t(key)`
+## `nyaw.t(key)` [#nyaw-t]
 
 プラグインの `locales/<言語>.toml` から、現在の nyaw の表示言語に対応する文字列を取得します。
 

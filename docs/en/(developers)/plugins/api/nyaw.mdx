@@ -23,7 +23,7 @@ nyaw.page(spec: {
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `title` | `string` | Required | Page title shown on the navigation bar, the launcher tile, and the bar button tooltip. |
-| `icon` | `IconName?` | Optional | Icon name for the launcher tile and dashboard bar button. Defaults to `"puzzle-piece"`. See the full list in [`nyaw.ui`](/en/docs/plugins/api/ui#icon-list). |
+| `icon` | `IconName?` | Optional | Icon name for the launcher tile and dashboard bar button. Defaults to `"puzzle-piece"`. See the full list in [`nyaw.ui`](/en/docs/plugins/api/ui#icons). |
 | `render` | `() -> Element` | Required | Called each time the page is drawn. Returns an element tree built with [`nyaw.ui`](/en/docs/plugins/api/ui). |
 
 ### Behaviour
@@ -60,7 +60,7 @@ nyaw.page({
 })
 ```
 
-## `nyaw.t(key)`
+## `nyaw.t(key)` [#nyaw-t]
 
 Looks up a localised string from `locales/<lang>.toml` for nyaw's current display language.
 

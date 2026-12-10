@@ -46,7 +46,7 @@ luau-lsp analyze --platform=standard --definitions=@nyaw=apps/nyaw/plugins/nyaw.
 
 ## 3. 多言語テキストを用意する
 
-`locales/` フォルダーに言語ごとの TOML ファイルを置くと、[`nyaw.t`](/ja/docs/plugins/api/nyaw#nyawtkey) で現在の表示言語に合った文言を取得できます。
+`locales/` フォルダーに言語ごとの TOML ファイルを置くと、[`nyaw.t`](/ja/docs/plugins/api/nyaw#nyaw-t) で現在の表示言語に合った文言を取得できます。
 
 ```toml title="my-plugins/counter/locales/en.toml"
 title = "Counter"
@@ -124,10 +124,10 @@ nyaw.page({
 
 ## 5. nyaw で読み込んで試す
 
-[ソースからビルド](/ja/docs/building)した nyaw を、`--plugins` オプションでプラグインの親フォルダーを指定して起動します。VR ヘッドセットがない環境では `--novr` を付けてエミュレーターで起動できます。
+[ソースからビルド](/ja/docs/building)した nyaw を、リポジトリの `apps/nyaw/` ディレクトリから、`--plugins` オプションに手順1で作成した親フォルダー（`my-plugins`）へのパスを指定して起動します。VR ヘッドセットがない環境では `--novr` を付けてエミュレーターで起動できます（リポジトリ同梱の完成例を試す場合は `--plugins=plugins/examples` を指定します）。
 
 ```sh
-cargo run -- --novr --plugins=plugins/examples
+cargo run -- --novr --plugins=/path/to/my-plugins
 ```
 
 `--plugins` で指定したプラグインは開発中プラグインとして扱われ、承認ダイアログなしで即座に起動します。ページは次のどちらかから開けます。

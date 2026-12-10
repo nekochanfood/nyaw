@@ -398,10 +398,12 @@ fn setup_plugins(script_dir: &Path, list: &[script::SamplePlugin]) {
             .unwrap_or_else(|e| panic!("{}: {e}", src.display()));
         let manifest = plugins::Manifest::parse(&text, false)
             .unwrap_or_else(|e| panic!("{}: {e}", src.display()));
-        let folder = src
+        let base = src
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| format!("plugin-{i}"));
+            .unwrap_or_else(|| "plugin".into());
+        // 異なるパスの同名フォルダー（a/widget と b/widget など）が重ならないよう連番を付ける。
+        let folder = format!("{i}-{base}");
         let dst = if item.dev {
             has_dev = true;
             dev_root.join(&folder)

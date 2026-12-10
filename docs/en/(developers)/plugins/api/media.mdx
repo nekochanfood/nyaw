@@ -90,13 +90,13 @@ type Media = {
 To ensure plugins only control media in response to explicit user input, actions follow these rules.
 
 - **Handlers only**: Actions are dispatched only when requested inside a page interaction handler (such as a button's `on_press` or a progress bar's `on_seek`) that returns without an error. Calls made inside `render`, a timer callback, or during `init.luau` loading are discarded.
-- **Per-call limit**: A single handler call can queue at most 8 actions. A 9th call raises a runtime error and none of the queued actions are executed.
+- **Per-call limit**: A single handler call can queue at most 8 actions. A 9th call raises a runtime error; when that error propagates out of the handler, all queued actions for that call are discarded (if the 9th error is caught with `pcall` and the handler returns normally, the 8 previously queued actions still run).
 - **Supported controls**: Actions whose corresponding `controls` flag is `false`, and `switch` when `sessions <= 1`, are ignored.
 - **Seek clamping**: `nyaw.media.seek(seconds)` requires a finite number `>= 0` (negative numbers or `NaN` raise a runtime error). Positions are clamped to `duration`, and seek requests are ignored if `duration` is `nil`.
 
 ## Media image sources
 
-Plugins declaring the `media` permission can use these built-in image sources with [`ui.image`](/en/docs/plugins/api/ui#uiimage) and [`ui.button`](/en/docs/plugins/api/ui#uibutton).
+Plugins declaring the `media` permission can use these built-in image sources with [`ui.image`](/en/docs/plugins/api/ui#ui-image) and [`ui.button`](/en/docs/plugins/api/ui#ui-button).
 
 | Image source | Description |
 | --- | --- |

@@ -38,6 +38,8 @@ pub struct Session<'a> {
     /// この回で書き出す見た目。2 つ以上なら、書き出すたびに切り替える
     looks: Vec<Look>,
     film: Option<Recording<'a>>,
+    /// `open_plugin` で直前に開いたプラグインのパネル（次に別のページを開く前に閉じる）
+    open_plugin_panel: Option<kernel::PanelId>,
 }
 
 impl<'a> Session<'a> {
@@ -58,6 +60,7 @@ impl<'a> Session<'a> {
             roles: script.roles(),
             looks,
             film: None,
+            open_plugin_panel: None,
         }
     }
 
@@ -383,10 +386,25 @@ impl<'a> Session<'a> {
     }
 
     /// 読み込んだプラグイン `key` のページを開く（同じ画面サイズ 1024x768）。開いていた前の画面があれば閉じる。
-    fn open_plugin(&self, key: &str) {
+    fn open_plugin(&mut self, key: &str) {
+        if let Some(prev) = self.open_plugin_panel.take() {
+            let _ = self.remote.send(Box::new(move |cx| {
+                ui::command(prev, PanelCommand::Close, cx);
+            }));
+            let deadline = Instant::now() + TIMEOUT;
+            while self.find("screen").is_some() {
+                assert!(
+                    Instant::now() < deadline,
+                    "previous plugin page did not close"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
         let deadline = Instant::now() + TIMEOUT;
+        let (opened_tx, opened_rx) = channel();
         loop {
             let wanted = key.to_string();
+            let opened = opened_tx.clone();
             let (tx, rx) = channel();
             let _ = self.remote.send(Box::new(move |cx| {
                 let found = plugins::list(cx).into_iter().find(|p| p.key == wanted);
@@ -402,8 +420,10 @@ impl<'a> Session<'a> {
                     .next()
                     .unwrap_or(kernel::PanelId::default());
                 let title = p.page.unwrap_or(p.name);
-                let spec = plugins::page_spec(from, p.key, p.dir, title, |_, _| {})
-                    .sized(Vec2::new(1.024, 0.768), (1024, 768));
+                let spec = plugins::page_spec(from, p.key, p.dir, title, move |id, _| {
+                    let _ = opened.send(id);
+                })
+                .sized(Vec2::new(1.024, 0.768), (1024, 768));
                 ctl.spawns.push(spec);
                 let _ = tx.send(true);
             }));
@@ -413,6 +433,10 @@ impl<'a> Session<'a> {
             assert!(Instant::now() < deadline, "plugin {key} was not loaded");
             std::thread::sleep(Duration::from_millis(100));
         }
+        let id = opened_rx
+            .recv_timeout(TIMEOUT)
+            .unwrap_or_else(|_| panic!("plugin {key} page did not open"));
+        self.open_plugin_panel = Some(id);
         let _ = self.settled("screen");
     }
 

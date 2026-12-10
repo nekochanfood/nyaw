@@ -46,7 +46,7 @@ luau-lsp analyze --platform=standard --definitions=@nyaw=apps/nyaw/plugins/nyaw.
 
 ## 3. Add localised strings
 
-Place language TOML files under `locales/` so [`nyaw.t`](/en/docs/plugins/api/nyaw#nyawtkey) returns strings matching nyaw's active language.
+Place language TOML files under `locales/` so [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t) returns strings matching nyaw's active language.
 
 ```toml title="my-plugins/counter/locales/en.toml"
 title = "Counter"
@@ -124,10 +124,10 @@ Every interactive component (`button`, `switch`, `slider`, and `progress`) requi
 
 ## 5. Load and try it in nyaw
 
-Start nyaw [built from source](/en/docs/building) with `--plugins` pointing at the directory that holds your plugin folders. Without a VR headset, pass `--novr` to use the desktop emulator.
+From the `apps/nyaw/` directory, start nyaw [built from source](/en/docs/building) with `--plugins` pointing at the `my-plugins` parent folder created in step 1. Without a VR headset, pass `--novr` to use the desktop emulator (to run the completed repository example instead, pass `--plugins=plugins/examples`).
 
 ```sh
-cargo run -- --novr --plugins=plugins/examples
+cargo run -- --novr --plugins=/path/to/my-plugins
 ```
 
 Plugins loaded with `--plugins` run immediately without asking for approval. Open the page in either of two ways:

@@ -48,7 +48,7 @@ nyaw の状態を読み取ったり操作したりする API は、`permissions`
 
 | 権限名 | 許可される API と機能 | 承認ダイアログでの表示 |
 | --- | --- | --- |
-| `media` | [`nyaw.media`](/ja/docs/plugins/api/media)、および [`ui.image`](/ja/docs/plugins/api/ui#uiimage)・[`ui.button`](/ja/docs/plugins/api/ui#uibutton) の `media:` で始まる画像ソース | 再生中のメディアの情報を読み、再生を操作し、再生中のアプリのウィンドウを開く |
+| `media` | [`nyaw.media`](/ja/docs/plugins/api/media)、および [`ui.image`](/ja/docs/plugins/api/ui#ui-image)・[`ui.button`](/ja/docs/plugins/api/ui#ui-button) の `media:` で始まる画像ソース | 再生中のメディアの情報を読み、再生を操作し、再生中のアプリのウィンドウを開く |
 
 未知の権限名を指定すると `plugin.toml` の検証で失敗します。
 
@@ -71,4 +71,4 @@ nyaw の状態を読み取ったり操作したりする API は、`permissions`
 
 - ファイルは UTF-8 エンコーディングである必要があります。
 - TOML の入れ子テーブルはドット区切りのキー（例: `[actions]` の `start` → `"actions.start"`）へフラット化されます。
-- [`nyaw.t(key)`](/ja/docs/plugins/api/nyaw#nyawtkey) は「現在の nyaw の表示言語 → 英語（`en.toml`）→ キー文字列そのまま」の順で検索します。フォールバック先として `locales/en.toml` を用意しておくと、未翻訳の言語でもキー名が露出しません。
+- [`nyaw.t(key)`](/ja/docs/plugins/api/nyaw#nyaw-t) は「現在の nyaw の表示言語 → 英語（`en.toml`）→ キー文字列そのまま」の順で検索します。フォールバック先として `locales/en.toml` を用意しておくと、未翻訳の言語でもキー名が露出しません。
