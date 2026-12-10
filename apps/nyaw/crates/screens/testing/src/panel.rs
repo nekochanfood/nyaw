@@ -667,7 +667,8 @@ impl Render for Testing {
                             .child(
                                 section(&theme, i18n::t(cx, "testing.section.open"))
                                     .child(open_row),
-                            ),
+                            )
+                            .child(plugin_list::plugin_section(&theme, self.panel, cx)),
                     )
                     .child(
                         section(&theme, i18n::t(cx, "testing.section.interact"))

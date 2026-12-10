@@ -10,8 +10,8 @@
 
 use gpui::{
     App, Bounds, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, RenderOnce, ScrollDelta, ScrollWheelEvent, TouchPhase, Window, canvas, div, prelude::*,
-    px, relative, rgba,
+    Point, RenderOnce, ScrollDelta, ScrollWheelEvent, SharedString, TouchPhase, Window, canvas,
+    div, prelude::*, px, relative, rgba,
 };
 use std::rc::Rc;
 
@@ -39,7 +39,7 @@ type OnRelease = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[derive(IntoElement)]
 pub struct Slider {
-    id: &'static str,
+    id: SharedString,
     value: f32,
     vertical: bool,
     /// 軸に沿った長さ（px）。`None` は親いっぱい（[`Slider::fill`]）。
@@ -57,12 +57,12 @@ pub struct Slider {
 /// 全体は `{id}`、ハンドルは `{id}-handle` で指せる。
 pub fn slider(
     theme: &Theme,
-    id: &'static str,
+    id: impl Into<SharedString>,
     value: f32,
     on_change: impl Fn(f32, &mut Window, &mut App) + 'static,
 ) -> Slider {
     Slider {
-        id,
+        id: id.into(),
         value: value.clamp(0.0, 1.0),
         vertical: false,
         length: Some(200.0),
@@ -146,7 +146,7 @@ impl RenderOnce for Slider {
                 on_release(window, cx)
             }
         };
-        let state = window.use_keyed_state(id, cx, |_, _| State::default());
+        let state = window.use_keyed_state(id.clone(), cx, |_, _| State::default());
         // つかんでいる間は自分の値が正（呼び出し側が反映するまでの間に戻らない）。
         let (shown, grabbed) = state.update(cx, |s, _| {
             if s.grab.is_none() {
@@ -305,8 +305,8 @@ impl RenderOnce for Slider {
         };
 
         let root = div()
-            .id(id)
-            .debug_selector(move || id.into())
+            .id(id.clone())
+            .debug_selector(move || id.to_string())
             .relative()
             .flex_none();
         let root = match (vertical, length) {

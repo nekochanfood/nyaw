@@ -70,6 +70,27 @@ jobs:
         # コードフォーマットの検証
       - run: cargo fmt --all --check
 
+  # プラグインの型の検査（apps/nyaw/plugins/examples の .luau を nyaw.d.luau の型で検査する）。
+  # 公式の luau-analyze は型定義のファイルを読めないので、型定義を読める luau-lsp の analyze を使う
+  luau:
+    needs: changes
+    timeout-minutes: 10
+    if: needs.changes.outputs.nyaw == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    env:
+      LUAU_LSP_VERSION: "1.70.1"
+      LUAU_LSP_SHA256: 1a2ea1ae4f98f8946cefd970a4b54853e11ab4775e6932faa7f60cf920346567
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install luau-lsp
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/luau-lsp.zip" "https://github.com/JohnnyMorganz/luau-lsp/releases/download/${LUAU_LSP_VERSION}/luau-lsp-linux-x86_64.zip"
+          echo "${LUAU_LSP_SHA256}  $RUNNER_TEMP/luau-lsp.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/luau-lsp.zip" -d "$RUNNER_TEMP/luau-lsp"
+      - run: '"$RUNNER_TEMP/luau-lsp/luau-lsp" analyze --platform=standard --definitions=@nyaw=plugins/nyaw.d.luau plugins/examples'
+
   # Clippy による静的解析
   # OS ごとの実装（#[cfg] で分岐するコード）はその OS でしかコンパイルされないため、Windows と Linux の両方で実行する
   clippy:

@@ -22,6 +22,7 @@ export const DOC_ICON_NAMES = [
   "Package",
   "Palette",
   "Play",
+  "PuzzlePiece",
   "Question",
   "Scales",
   "Sparkle",

@@ -3,6 +3,7 @@
   "icon": "Code",
   "pages": [
     "building",
+    "plugins",
     "contributing"
   ]
 }

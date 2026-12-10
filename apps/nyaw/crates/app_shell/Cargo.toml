@@ -8,6 +8,7 @@ license = "MPL-2.0"
 dashboard.workspace = true
 gpui.workspace = true
 kernel.workspace = true
+plugins.workspace = true
 preferences.workspace = true
 toast.workspace = true
 ui.workspace = true

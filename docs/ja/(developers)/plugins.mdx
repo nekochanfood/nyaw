@@ -1,0 +1,96 @@
+---
+title: プラグイン
+description: Luau でプラグインを書き、nyaw に読み込んで試し、インストールします。
+icon: PuzzlePiece
+---
+
+<Callout type="warn" title="開発中の機能">
+  プラグインは開発中の機能で、API は変わることがあります。インストールは、プラグインのフォルダーをインストール先に置く方法だけです。
+</Callout>
+
+プラグインは [Luau](https://luau.org/) で書きます。nyaw はプラグインごとに Luau の実行環境を用意し、ファイルとプロセスを扱う機能を外して動かします。
+
+## プラグインのフォルダー
+
+プラグインは1つのフォルダーで、次のファイルを置きます。
+
+| ファイル              | 内容                                                       |
+| --------------------- | ---------------------------------------------------------- |
+| `plugin.toml`         | ID、名前、版、対応する API の版                            |
+| `init.luau`           | 読み込むと実行するコード。ページやタイマーを登録します     |
+| `locales/<言語>.toml` | 任意。`nyaw.t` で引く文言です（`en.toml`、`ja.toml` など） |
+
+```toml title="plugin.toml"
+id = "io.github.example.counter"
+name = "Counter"
+version = "1.0.0"
+api = 1
+```
+
+ID は逆ドメインの形で、ドットで区切った3つ以上の部分で書きます。各部分には英小文字、数字、ハイフンを使えます。ドメインを持っていない場合は `io.github.<ユーザー名>.<名前>` にしてください。`net.chanfoo.nyaw` で始まる ID は同梱のプラグインのためのもので、使えません。
+
+## ページを作る
+
+`nyaw.page` でページを登録します。`render` は描き直すたびに呼ばれ、`nyaw.ui` の部品で作った木を返します。ボタンを押すなどの操作の後は、nyaw が `render` を呼び直します。
+
+```luau title="init.luau"
+local ui = nyaw.ui
+local count = 0
+
+nyaw.page({
+	title = nyaw.t("title"),
+	render = function()
+		return ui.column({
+			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
+			ui.button({ id = "add", label = nyaw.t("add"), on_press = function()
+				count += 1
+			end }),
+		})
+	end,
+})
+```
+
+使える API:
+
+- `nyaw.ui`: `column`、`row`、`text`、`icon`、`button`、`switch`、`slider`
+- `nyaw.t`: 文言を引きます。今の言語になければ英語、それもなければキーを返します
+- `nyaw.timer`: `after`（1回）、`every`（繰り返し）、`cancel`
+- `nyaw.json`: `encode`、`decode`
+
+色はテーマの役割名（`neutral_text`、`neutral_text_low`、`accent_text`、`danger_text`）で指定します。色の値は指定できません。テーマを切り替えても読みやすい色になるようにするためです。アイコンも、nyaw に入っているものから名前で選びます。
+
+型と名前の一覧は、リポジトリの `apps/nyaw/plugins/nyaw.d.luau` にあります。[luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) に型定義として渡すと、エディターで型を検査できます。例のプラグインは `apps/nyaw/plugins/examples` にあります。
+
+## 読み込んで試す
+
+[ソースからビルド](/ja/docs/building)した nyaw を、プラグインのフォルダーを並べたフォルダーを指定して起動します。
+
+```sh
+cargo run -- --plugins=plugins/examples
+```
+
+ダッシュボードのメニューの「デバッグ」から開く「テスト」画面の「プラグイン」に、読み込んだプラグインが並びます（「デバッグ」はデバッグビルドだけに出ます）。ファイルを保存すると、nyaw がプラグインを読み直し、開いているページを描き直します。
+
+## インストールする
+
+プラグインのフォルダーをインストール先に置くと、nyaw が見つけて、設定の「一般」から開く「プラグイン」に並べます。インストール先は、同じ画面の「フォルダーを開く」で開けます。
+
+| OS      | インストール先                                                       |
+| ------- | -------------------------------------------------------------------- |
+| Windows | `%LOCALAPPDATA%\nyaw\plugins`                                        |
+| Linux   | `$XDG_DATA_HOME/nyaw/plugins`（既定は `~/.local/share/nyaw/plugins`） |
+
+置いたプラグインは、有効にするまで動きません。有効にするときは、プラグインが使う権限を示して確かめます。版を上げて使う権限が増えたプラグインは、もう一度有効にするまで止まります。削除すると、フォルダーごと消えます。
+
+`--plugins` で読み込んだプラグインは、起動した人が指定したものなので、有効にしなくても動きます。
+
+## 制限
+
+プラグインは nyaw の画面と同じスレッドで動くので、次の制限があります。
+
+- 1回の呼び出し（`render`、操作、タイマー）は50ms まで。超えるとプラグインを止めます。4ms を超えると、フレームを落とす可能性があるので、ログに残します
+- 読み込み（`init.luau` の実行）は200ms まで
+- メモリーは32 MiB まで、フォルダーのファイルは合計8 MiB まで
+- タイマーは同時に256個まで
+
+エラーで止まったプラグインは、ファイルと行を含む理由をページに出します。ファイルを直して保存すると、読み直して動き出します。

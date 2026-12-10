@@ -36,6 +36,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> Self {
         let wrist = cx.new(|cx| wrist::Wrist::new(panel, cx));
+        plugins::start(cx);
         cx.observe_global::<PanelControl>(Self::sync_dashboard)
             .detach();
         open_dashboard(settings, debug, true, cx);

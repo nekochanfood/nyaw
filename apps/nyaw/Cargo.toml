@@ -8,6 +8,7 @@ members = [
     "crates/kernel",
     "crates/kernel/overlay",
     "crates/panels",
+    "crates/plugins",
     "crates/preferences",
     "crates/profiler",
     "crates/requests",
@@ -80,6 +81,7 @@ monado = { path = "crates/subsystems/vr/monado" }
 input = { path = "crates/subsystems/input" }
 overlay = { path = "crates/kernel/overlay" }
 panels = { path = "crates/panels" }
+plugins = { path = "crates/plugins" }
 ui = { path = "crates/ui" }
 design = { path = "crates/design" }
 i18n = { path = "crates/i18n" }
@@ -112,6 +114,7 @@ diagnostics.workspace = true
 logger.workspace = true
 identity.workspace = true
 preferences.workspace = true
+plugins.workspace = true
 kernel = { workspace = true, features = ["novr", "openvr", "openxr"] }
 ui.workspace = true
 profiler.workspace = true

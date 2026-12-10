@@ -1,0 +1,96 @@
+---
+title: Plugins
+description: Write a plugin in Luau, try it in nyaw, and install it.
+icon: PuzzlePiece
+---
+
+<Callout type="warn" title="Work in progress">
+  Plugins are under development, and the API may change. The only way to install a plugin is to put its folder in the install folder.
+</Callout>
+
+Plugins are written in [Luau](https://luau.org/). nyaw gives each plugin its own Luau environment, without the features that touch files or processes.
+
+## The plugin folder
+
+A plugin is one folder with these files.
+
+| File                  | Contents                                                                   |
+| --------------------- | -------------------------------------------------------------------------- |
+| `plugin.toml`         | ID, name, version, and the API version it supports                         |
+| `init.luau`           | Code that runs when the plugin loads. It registers pages and timers        |
+| `locales/<lang>.toml` | Optional. Strings for `nyaw.t` (`en.toml`, `ja.toml`, and so on)           |
+
+```toml title="plugin.toml"
+id = "io.github.example.counter"
+name = "Counter"
+version = "1.0.0"
+api = 1
+```
+
+The ID is a reverse domain name with three or more parts separated by dots. Each part may use lowercase letters, digits, and hyphens. If you do not own a domain, use `io.github.<username>.<name>`. IDs starting with `net.chanfoo.nyaw` are reserved for bundled plugins.
+
+## Make a page
+
+Register a page with `nyaw.page`. nyaw calls `render` each time it draws the page, and `render` returns a tree built with `nyaw.ui`. After an action such as a button press, nyaw calls `render` again.
+
+```luau title="init.luau"
+local ui = nyaw.ui
+local count = 0
+
+nyaw.page({
+	title = nyaw.t("title"),
+	render = function()
+		return ui.column({
+			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
+			ui.button({ id = "add", label = nyaw.t("add"), on_press = function()
+				count += 1
+			end }),
+		})
+	end,
+})
+```
+
+The API:
+
+- `nyaw.ui`: `column`, `row`, `text`, `icon`, `button`, `switch`, `slider`
+- `nyaw.t`: looks up a string. If the current language does not have it, English is used, and then the key itself
+- `nyaw.timer`: `after` (once), `every` (repeating), `cancel`
+- `nyaw.json`: `encode`, `decode`
+
+Colors are given by theme role (`neutral_text`, `neutral_text_low`, `accent_text`, `danger_text`), not by value, so that text stays readable when the theme changes. Icons are also chosen by name from the ones built into nyaw.
+
+The types and the list of names are in `apps/nyaw/plugins/nyaw.d.luau` in the repository. Give it to [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) as a definitions file to check types in your editor. An example plugin is in `apps/nyaw/plugins/examples`.
+
+## Load and try it
+
+Start nyaw [built from source](/en/docs/building) with the folder that holds your plugin folders.
+
+```sh
+cargo run -- --plugins=plugins/examples
+```
+
+The loaded plugins are listed under "Plugins" on the Testing screen, which opens from "Debug" in the dashboard menu ("Debug" appears only in debug builds). When you save a file, nyaw reloads the plugin and redraws its open pages.
+
+## Install it
+
+Put the plugin's folder in the install folder, and nyaw finds it and lists it under Plugins, which opens from General in the settings. Open folder on that screen opens the install folder.
+
+| OS      | Install folder                                                         |
+| ------- | ---------------------------------------------------------------------- |
+| Windows | `%LOCALAPPDATA%\nyaw\plugins`                                          |
+| Linux   | `$XDG_DATA_HOME/nyaw/plugins` (by default `~/.local/share/nyaw/plugins`) |
+
+A plugin you put there does not run until you enable it. Enabling it shows the permissions the plugin uses and asks first. When a new version of a plugin uses more permissions, it stays stopped until you enable it again. Removing a plugin deletes its folder.
+
+Plugins loaded with `--plugins` run without being enabled, because the person who started nyaw chose them.
+
+## Limits
+
+Plugins run on the same thread as the nyaw UI, so they have these limits.
+
+- One call (`render`, an action, or a timer) may take up to 50 ms. Past that, nyaw stops the plugin. Calls over 4 ms are logged, because they can drop frames
+- Loading (running `init.luau`) may take up to 200 ms
+- Memory is limited to 32 MiB, and the files in the folder to 8 MiB in total
+- Up to 256 timers can run at once
+
+When a plugin stops on an error, its page shows the reason with the file and line. Fix the file and save it, and nyaw reloads the plugin.

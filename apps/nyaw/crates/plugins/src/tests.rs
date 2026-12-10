@@ -1,0 +1,891 @@
+// テストはプラグインのフォルダーを一時ディレクトリに作って読む。
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+use super::*;
+use gpui::{AnyView, Context, Modifiers, Render, TestAppContext, VisualTestContext, Window};
+use std::fs;
+
+/// テスト用のプラグインのフォルダー（`name` ごとに別。前回の中身は消す）。
+fn plugin_dir(name: &str, id: &str, code: &str) -> PathBuf {
+    let dir = std::env::temp_dir()
+        .join(format!("nyaw-plugins-{}", std::process::id()))
+        .join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let manifest = format!("id = \"{id}\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\n");
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    fs::write(dir.join("init.luau"), code).unwrap();
+    dir
+}
+
+const COUNTER: &str = r#"
+local count = 0
+nyaw.page { title = "Counter", render = function()
+    return nyaw.ui.column {
+        nyaw.ui.text(tostring(count), { id = "count-" .. count }),
+        nyaw.ui.button { id = "inc", label = "+1", on_press = function() count += 1 end },
+        nyaw.ui.button { id = "later", label = "Later", on_press = function()
+            nyaw.timer.after(1, function() count += 10 end)
+        end },
+        nyaw.ui.button { id = "boom", label = "Boom", on_press = function() error("boom") end },
+    }
+end }
+"#;
+
+/// ページをウィンドウに出すための入れ物。
+struct Host(AnyView);
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.0.clone()
+    }
+}
+
+use gpui::IntoElement;
+
+fn open<'a>(cx: &'a mut TestAppContext, dir: &Path, key: &str) -> &'a mut VisualTestContext {
+    let dir = dir.to_path_buf();
+    let key = key.to_string();
+    let (_, cx) = cx.add_window_view(move |window, cx| {
+        load_now(&dir, Source::Dev, cx);
+        let dir = dir.clone();
+        Host(page_spec(1, key, dir, "Counter".into()).build(2, window, cx))
+    });
+    cx.run_until_parked();
+    cx
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = cx.debug_bounds(selector).unwrap().center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_page_renders_and_handles_presses(cx: &mut TestAppContext) {
+    let dir = plugin_dir("counter", "com.example.counter", COUNTER);
+    let cx = open(cx, &dir, "com.example.counter");
+    assert!(cx.debug_bounds("count-0").is_some());
+    click(cx, "inc");
+    let error = cx.update(|_, cx| list(cx)[0].error.clone());
+    assert!(
+        cx.debug_bounds("count-1").is_some(),
+        "押すと描き直す: {error:?}"
+    );
+    let summary = cx.update(|_, cx| list(cx));
+    assert_eq!(
+        summary,
+        [Summary {
+            key: "com.example.counter".into(),
+            dir: dir.clone(),
+            source: Source::Dev,
+            name: "Test".into(),
+            version: Some("1.0.0".into()),
+            permissions: Vec::new(),
+            disabled: false,
+            page: Some("Counter".into()),
+            error: None,
+        }]
+    );
+}
+
+#[gpui::test]
+fn timers_fire_and_redraw(cx: &mut TestAppContext) {
+    let dir = plugin_dir("timer", "com.example.timer", COUNTER);
+    let cx = open(cx, &dir, "com.example.timer");
+    click(cx, "later");
+    assert!(
+        cx.debug_bounds("count-0").is_some(),
+        "時間が来るまでは変わらない"
+    );
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("count-10").is_some(),
+        "時間が来たら呼んで描き直す"
+    );
+}
+
+/// ハンドラのエラーでプラグインを止め、理由をページに出す。ファイルを直して読み直すと戻る。
+#[gpui::test]
+fn errors_stop_the_plugin_until_it_is_reloaded(cx: &mut TestAppContext) {
+    let dir = plugin_dir("error", "com.example.error", COUNTER);
+    let cx = open(cx, &dir, "com.example.error");
+    click(cx, "boom");
+    assert!(cx.debug_bounds("plugin-error").is_some());
+    let error = cx.update(|_, cx| list(cx)[0].error.clone().unwrap());
+    assert!(error.contains("boom"), "{error}");
+    assert!(
+        error.contains("init.luau:10"),
+        "ファイルと行を示す: {error}"
+    );
+    cx.update(|_, cx| load_now(&dir, Source::Dev, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("count-0").is_some(), "読み直すと動く");
+}
+
+#[gpui::test]
+fn a_broken_plugin_stays_in_the_list_with_the_reason(cx: &mut TestAppContext) {
+    let broken = plugin_dir("broken", "com.example.broken", "this is not luau");
+    let bad_id = plugin_dir("bad-id", "Bad", "");
+    cx.update(|cx| {
+        load_now(&broken, Source::Dev, cx);
+        load_now(&bad_id, Source::Dev, cx);
+        let list = list(cx);
+        assert_eq!(list.len(), 2);
+        assert!(list[0].error.as_ref().unwrap().contains("init.luau:1"));
+        assert_eq!(list[0].page, None);
+        assert_eq!(list[1].error.as_deref(), Some("invalid plugin id: \"Bad\""));
+        assert_eq!(list[1].name, "bad-id", "宣言を読めなければフォルダーの名前");
+    });
+}
+
+#[gpui::test]
+fn the_same_id_is_loaded_only_once(cx: &mut TestAppContext) {
+    let a = plugin_dir("dup-a", "com.example.dup", COUNTER);
+    let b = plugin_dir("dup-b", "com.example.dup", COUNTER);
+    cx.update(|cx| {
+        load_now(&a, Source::Dev, cx);
+        load_now(&b, Source::Dev, cx);
+        let list = list(cx);
+        assert_eq!(list[0].error, None);
+        assert_eq!(
+            list[1].error.as_deref(),
+            Some("another plugin already uses the id \"com.example.dup\"")
+        );
+        // 先のプラグインが消えたら、後のフォルダーを次の見張りで読み直す。
+        assert!(apply(vec![Change::Removed(a.clone())], cx));
+        assert_eq!(cx.global::<Plugins>().list[0].stamp, RELOAD);
+    });
+}
+
+/// 見張り: 変わったフォルダーだけを読み、消えたフォルダーを知らせる。
+#[test]
+fn scanning_reads_only_changed_folders() {
+    let root = std::env::temp_dir().join(format!("nyaw-plugin-scan-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("a")).unwrap();
+    fs::create_dir_all(root.join("b")).unwrap();
+    fs::write(root.join("a/init.luau"), "").unwrap();
+    let roots = [(root.clone(), Source::Dev)];
+    let mut watch = Watch::default();
+    let first = scan(&roots, Vec::new(), &mut watch);
+    assert_eq!(first.len(), 2);
+    let known: Vec<_> = first
+        .iter()
+        .map(|c| match c {
+            Change::Read { dir, stamp, .. } => (dir.clone(), *stamp),
+            Change::Removed(_) => unreachable!(),
+        })
+        .collect();
+    assert!(
+        scan(&roots, known.clone(), &mut watch).is_empty(),
+        "変わらなければ読まない"
+    );
+    fs::write(root.join("a/init.luau"), "-- changed").unwrap();
+    fs::remove_dir_all(root.join("b")).unwrap();
+    let changes = scan(&roots, known.clone(), &mut watch);
+    assert!(
+        matches!(&changes[0], Change::Removed(dir) if dir.ends_with("b")),
+        "消えたフォルダーを先に知らせる（名前を変えたとき、同じ ID を読み込めるように）"
+    );
+    assert!(matches!(&changes[1], Change::Read { dir, .. } if dir.ends_with("a")));
+    fs::remove_dir_all(&root).unwrap();
+    // 親のフォルダーが読めなくても、消えたとは見なさない。
+    assert!(scan(&roots, known.clone(), &mut watch).is_empty());
+    assert!(watch.failing.contains(&root));
+    // ただし入れ子にしたほかのフォルダーが読めて消えたと分かったものは、読めない親のせいで残さない。
+    // 一覧だけを読めなくする（中には入れる）権限は Unix にしか無いので、Unix で確かめる。
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let inner = root.join("inner");
+        fs::create_dir_all(&inner).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o300)).unwrap();
+        // root で動かすと権限を無視して一覧を読めるので、その環境ではこの確認を省く。
+        let listable = fs::read_dir(&root).is_ok();
+        let nested = vec![(inner.join("gone"), 1)];
+        let changes = scan(
+            &[(root.clone(), Source::Dev), (inner.clone(), Source::Dev)],
+            nested,
+            &mut watch,
+        );
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        if !listable {
+            assert!(matches!(&changes[..], [Change::Removed(d)] if d.ends_with("gone")));
+        }
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+/// 1 回の見張りで読むフォルダーは 2 つまでで、次の回は前の回に最後に読んだフォルダーの次から読む。
+#[test]
+fn scanning_reads_a_bounded_batch_in_turn() {
+    let root = std::env::temp_dir().join(format!("nyaw-plugin-batch-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    for name in ["a", "b", "c"] {
+        fs::create_dir_all(root.join(name)).unwrap();
+        fs::write(root.join(name).join("init.luau"), "").unwrap();
+    }
+    let roots = [(root.clone(), Source::Dev)];
+    let read = |changes: &[Change]| -> Vec<(PathBuf, u64)> {
+        changes
+            .iter()
+            .map(|c| match c {
+                Change::Read { dir, stamp, .. } => (dir.clone(), *stamp),
+                Change::Removed(_) => unreachable!(),
+            })
+            .collect()
+    };
+    let mut watch = Watch::default();
+    let first = read(&scan(&roots, Vec::new(), &mut watch));
+    let names = |r: &[(PathBuf, u64)]| -> Vec<String> {
+        r.iter()
+            .map(|(d, _)| d.file_name().unwrap().to_string_lossy().into())
+            .collect()
+    };
+    assert_eq!(names(&first), ["a", "b"]);
+    // a が変わり続けても、待っている c を先に読む。
+    fs::write(root.join("a/init.luau"), "-- changed").unwrap();
+    let second = read(&scan(&roots, first, &mut watch));
+    assert_eq!(names(&second), ["c", "a"]);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// 読み直した後は、古い VM の関数を呼ばない（呼ぶと mlua がパニックする）。
+#[gpui::test]
+fn handlers_of_a_reloaded_plugin_are_not_called(cx: &mut TestAppContext) {
+    let dir = plugin_dir("reload", "com.example.reload", COUNTER);
+    cx.update(|cx| {
+        load_now(&dir, Source::Dev, cx);
+        let old = {
+            let plugin = &cx.global::<Plugins>().list[0];
+            (
+                plugin.vm.as_ref().unwrap().page().unwrap().render,
+                plugin.generation,
+            )
+        };
+        load_now(&dir, Source::Dev, cx);
+        call("com.example.reload", old.1, &old.0, Value::Nil, cx);
+        assert_eq!(list(cx)[0].error, None);
+    });
+}
+
+/// 止めたタイマーと、読み直したプラグインのタイマーは、待つのをやめる。
+#[gpui::test]
+fn timer_tasks_end_with_the_timer(cx: &mut TestAppContext) {
+    let dir = plugin_dir(
+        "tasks",
+        "com.example.tasks",
+        "t = nyaw.timer.every(1000, function() end) nyaw.timer.after(1000, function() end)",
+    );
+    let tasks = |cx: &mut App| cx.global::<Plugins>().tasks.len();
+    cx.update(|cx| {
+        load_now(&dir, Source::Dev, cx);
+        assert_eq!(tasks(cx), 2);
+        let plugin = &cx.global::<Plugins>().list[0];
+        let vm = plugin.vm.as_ref().unwrap();
+        let generation = plugin.generation;
+        let stop = vm.function("nyaw.timer.cancel(t)");
+        call("com.example.tasks", generation, &stop, Value::Nil, cx);
+        assert_eq!(tasks(cx), 1, "止めたタイマー");
+        load_now(&dir, Source::Dev, cx);
+        assert_eq!(
+            tasks(cx),
+            2,
+            "読み直すと古いタイマーは捨てて、新しいタイマーを待つ"
+        );
+        let manifest =
+            "id = \"com.example.renamed\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\n";
+        fs::write(dir.join("plugin.toml"), manifest).unwrap();
+        load_now(&dir, Source::Dev, cx);
+        let keys: Vec<_> = cx
+            .global::<Plugins>()
+            .tasks
+            .values()
+            .map(|(k, _)| k.clone())
+            .collect();
+        assert_eq!(
+            keys, ["com.example.renamed"; 2],
+            "ID を変えても、前の ID のタイマーは捨てる"
+        );
+    });
+}
+
+/// 中身を読めなかったプラグインは、次の見張りで読み直す（印を UNREADABLE にする）。
+#[gpui::test]
+fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
+    let dir = plugin_dir("retry", "com.example.retry", COUNTER);
+    cx.update(|cx| {
+        cx.set_global(Plugins::default());
+        let failed = || Change::Read {
+            dir: dir.clone(),
+            source: Source::Dev,
+            stamp: 7,
+            files: Err("denied".into()),
+        };
+        apply(vec![failed()], cx);
+        assert_eq!(cx.global::<Plugins>().list[0].stamp, UNREADABLE);
+        assert_eq!(list(cx)[0].error.as_deref(), Some("denied"));
+        assert!(
+            !apply(vec![failed()], cx),
+            "同じ理由で失敗し続ける間は描き直さない"
+        );
+        assert_eq!(list(cx).len(), 1);
+        let files = os::read_tree(&dir, SIZE_LIMIT).map_err(|e| e.to_string());
+        apply(
+            vec![Change::Read {
+                dir: dir.clone(),
+                source: Source::Dev,
+                stamp: 7,
+                files,
+            }],
+            cx,
+        );
+        assert_eq!(list(cx)[0].error, None, "読めるようになったら動く");
+    });
+}
+
+/// インストールしたプラグインは、有効にするまで動かさない。無効にするとすぐに止め、消すとフォルダーと許可を消す。
+#[gpui::test]
+fn installed_plugins_run_only_when_enabled(cx: &mut TestAppContext) {
+    let dir = plugin_dir("installed", "com.example.installed", COUNTER);
+    let key = "com.example.installed";
+    let target = || Target { key, dir: &dir };
+    cx.update(|cx| {
+        load_now(&dir, Source::Installed, cx);
+        assert!(list(cx)[0].disabled);
+        assert_eq!(list(cx)[0].page, None, "有効にするまでコードを動かさない");
+        enable(target(), &["network".into()], cx);
+        assert!(!notices(cx).is_empty(), "見せた権限と違えば有効にしない");
+        assert!(cx.global::<Plugins>().approvals.is_empty());
+        enable(target(), &[], cx);
+        assert_eq!(cx.global::<Plugins>().list[0].stamp, RELOAD);
+        load_now(&dir, Source::Installed, cx);
+        assert!(!list(cx)[0].disabled);
+        assert_eq!(list(cx)[0].page.as_deref(), Some("Counter"));
+        disable(target(), cx);
+        assert!(list(cx)[0].disabled);
+        assert_eq!(list(cx)[0].page, None, "無効にしたらすぐ止める");
+        enable(target(), &[], cx);
+        load_now(&dir, Source::Installed, cx);
+        // 宣言を読めなくなっても、最後に読めた ID の許可を消す。
+        fs::write(dir.join("plugin.toml"), "broken").unwrap();
+        load_now(&dir, Source::Installed, cx);
+        let broken = list(cx)[0].key.clone();
+        assert_ne!(broken, key);
+        remove(
+            Target {
+                key: &broken,
+                dir: &dir,
+            },
+            cx,
+        );
+        assert!(cx.global::<Plugins>().approvals.is_empty(), "許可も消す");
+        // 削除している途中は、有効にし直せない（許可が残らないように）。
+        let target = Target {
+            key: &broken,
+            dir: &dir,
+        };
+        enable(target, &[], cx);
+        assert_eq!(notices(cx)[0].key, "plugins.removing");
+    });
+    cx.run_until_parked();
+    assert!(!dir.exists(), "フォルダーを消す");
+    cx.update(|cx| {
+        let keys: Vec<_> = notices(cx).into_iter().map(|n| n.key).collect();
+        assert_eq!(keys, ["plugins.removing"], "削除は失敗していない");
+    });
+}
+
+/// 確かめた後に、同じ ID の別のフォルダーに替わっていたら、消さない。
+#[gpui::test]
+fn a_changed_target_is_not_removed(cx: &mut TestAppContext) {
+    let a = plugin_dir("target-a", "com.example.target", COUNTER);
+    let b = plugin_dir("target-b", "com.example.target", COUNTER);
+    cx.update(|cx| {
+        load_now(&a, Source::Installed, cx);
+        apply(vec![Change::Removed(a.clone())], cx);
+        load_now(&b, Source::Installed, cx);
+        remove(
+            Target {
+                key: "com.example.target",
+                dir: &a,
+            },
+            cx,
+        );
+        assert!(!notices(cx).is_empty());
+    });
+    cx.run_until_parked();
+    assert!(b.exists(), "替わった先のフォルダーは消さない");
+}
+
+/// 見張りを始めた後に頼まれた読み直しは、その見張りの結果で消さない（頼む前の中身を読んだかもしれない）。
+#[gpui::test]
+fn a_reload_requested_during_a_scan_is_kept(cx: &mut TestAppContext) {
+    let dir = plugin_dir("request", "com.example.request", COUNTER);
+    let read = |dir: &Path| Change::Read {
+        dir: dir.to_path_buf(),
+        source: Source::Dev,
+        stamp: 5,
+        files: os::read_tree(dir, SIZE_LIMIT).map_err(|e| e.to_string()),
+    };
+    cx.update(|cx| {
+        load_now(&dir, Source::Dev, cx);
+        let since = cx.global::<Plugins>().requests;
+        let scanned = read(&dir);
+        reload("com.example.request", cx);
+        apply_scan(vec![scanned], since, cx);
+        assert_eq!(cx.global::<Plugins>().list[0].stamp, RELOAD, "頼みを残す");
+        let since = cx.global::<Plugins>().requests;
+        apply_scan(vec![read(&dir)], since, cx);
+        assert_eq!(
+            cx.global::<Plugins>().list[0].stamp,
+            5,
+            "頼んだ後の見張りで済む"
+        );
+    });
+}
+
+/// 版を上げて権限を増やしたら、もう一度有効にしてもらう。別のフォルダーに置いた同じ ID のプラグインにも求める。
+#[test]
+fn new_permissions_need_another_approval() {
+    let mut manifest = Manifest::parse(
+        "id = \"com.example.p\"\nname = \"P\"\nversion = \"1\"\napi = 1\n",
+        false,
+    )
+    .unwrap();
+    let dir = Path::new("plugins/p");
+    let grant = Grant {
+        dir: dir.into(),
+        permissions: Vec::new(),
+    };
+    let approvals = Approvals::from([("com.example.p".to_string(), grant)]);
+    assert!(approved(&manifest, dir, &approvals));
+    assert!(!approved(&manifest, Path::new("plugins/other"), &approvals));
+    manifest.permissions.push("network".into());
+    assert!(!approved(&manifest, dir, &approvals));
+    assert!(!approved(&manifest, dir, &Approvals::new()));
+}
+
+/// 宣言が壊れたまま起動し直しても、削除するとそのフォルダーへの許可を消す（許可にフォルダーを記録してある）。起動時に
+/// 許可のファイルを読めず、許可がファイルにしか無くても消す。
+#[gpui::test]
+fn removing_an_unreadable_plugin_after_a_restart_revokes_its_grant(cx: &mut TestAppContext) {
+    let dir = plugin_dir("restart", "com.example.restart", COUNTER);
+    fs::write(dir.join("plugin.toml"), "broken").unwrap();
+    let grant = || Grant {
+        dir: dir.clone(),
+        permissions: Vec::new(),
+    };
+    let path = dir.parent().unwrap().join("restart-approvals.toml");
+    let kept = Grant {
+        dir: dir.with_file_name("kept"),
+        permissions: Vec::new(),
+    };
+    let file = ApprovalFile {
+        enabled: Approvals::from([
+            ("com.example.restart".to_string(), grant()),
+            ("com.example.kept".to_string(), kept),
+        ]),
+    };
+    fs::write(&path, toml::to_string(&file).unwrap()).unwrap();
+    for memory in [
+        Approvals::from([("com.example.restart".to_string(), grant())]),
+        Approvals::new(),
+    ] {
+        cx.update(|cx| {
+            // 起動し直した直後: このフォルダーの宣言は読めない。
+            cx.set_global(Plugins {
+                approvals: memory,
+                store: Store::File(path.clone()),
+                ..Plugins::default()
+            });
+            load_now(&dir, Source::Installed, cx);
+            let key = list(cx)[0].key.clone();
+            remove(
+                Target {
+                    key: &key,
+                    dir: &dir,
+                },
+                cx,
+            );
+            assert!(cx.global::<Plugins>().approvals.is_empty());
+        });
+        cx.run_until_parked();
+        assert!(!dir.exists());
+        let ids: Vec<_> = read_approvals(&path).unwrap().into_keys().collect();
+        assert_eq!(
+            ids,
+            ["com.example.kept"],
+            "ファイルからも消し、ほかのフォルダーへの許可は残す"
+        );
+        // 次の回のために戻す。
+        let dir = plugin_dir("restart", "com.example.restart", COUNTER);
+        fs::write(dir.join("plugin.toml"), "broken").unwrap();
+        fs::write(&path, toml::to_string(&file).unwrap()).unwrap();
+    }
+    let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(path.with_extension("lock"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// ほかの操作が成功しても、関係のない失敗の通知は消さない。保存の失敗は、それより後の保存が成功したら消す。
+#[gpui::test]
+fn a_failure_stays_until_it_is_resolved(cx: &mut TestAppContext) {
+    let dir = PathBuf::from("plugins/a");
+    let unsaved = || Err(Notice::new("plugins.disable_unsaved", "denied"));
+    cx.update(|cx| {
+        cx.set_global(Plugins::default());
+        // 削除（保存 1）の途中で、無効にした保存 2 が失敗し、その後で削除が終わる。
+        finished(2, unsaved(), None, None, cx);
+        finished(1, Ok(1), Some(dir.clone()), Some(Ok(())), cx);
+        assert_eq!(notices(cx).len(), 1, "先の保存の成功では消さない");
+        finished(3, Ok(3), None, None, cx);
+        assert!(
+            notices(cx).is_empty(),
+            "後の保存が成功したら、失敗した変更も書かれている"
+        );
+        // 結果が逆の順に届いても同じ（後の保存 8 の成功の後に、先の保存 7 の失敗が届く）。
+        finished(8, Ok(8), None, None, cx);
+        finished(7, unsaved(), None, None, cx);
+        assert!(notices(cx).is_empty(), "もう解けている失敗は知らせない");
+        // 削除をやめた失敗（許可を保存できなかった）は、後の保存が成功しても、フォルダーを消すまで残す。
+        finished(12, unsaved(), Some(dir.clone()), None, cx);
+        finished(13, Ok(13), None, None, cx);
+        assert_eq!(notices(cx).len(), 1);
+        finished(14, Ok(14), Some(dir.clone()), Some(Ok(())), cx);
+        assert!(notices(cx).is_empty());
+        // 削除の失敗は、そのフォルダーの削除が成功するまで残す。
+        let failed = Some(Err(Notice::new("plugins.remove_failed", "busy")));
+        finished(9, Ok(9), Some(dir.clone()), failed, cx);
+        finished(10, Ok(10), None, None, cx);
+        assert_eq!(notices(cx).len(), 1);
+        finished(11, Ok(11), Some(dir), Some(Ok(())), cx);
+        assert!(notices(cx).is_empty());
+    });
+}
+
+/// 許可はファイルに保存され、起動し直すと読み戻せる。ほかの nyaw が変えた許可は書き戻さず、読めないファイルは上書きしない。
+#[gpui::test]
+fn approvals_are_saved_and_read_back(cx: &mut TestAppContext) {
+    let dir = plugin_dir("saved", "com.example.saved", COUNTER);
+    let path = dir.parent().unwrap().join("saved-approvals.toml");
+    let _ = fs::remove_file(&path);
+    let target = || Target {
+        key: "com.example.saved",
+        dir: &dir,
+    };
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            store: Store::File(path.clone()),
+            ..Plugins::default()
+        });
+        load_now(&dir, Source::Installed, cx);
+        enable(target(), &[], cx);
+    });
+    cx.run_until_parked();
+    let saved = read_approvals(&path).unwrap();
+    cx.update(|cx| assert_eq!(saved, cx.global::<Plugins>().approvals));
+    assert_eq!(saved["com.example.saved"].dir, dir);
+
+    // ほかの nyaw が、このプラグインを無効にし、別のプラグインを有効にした。
+    let grant = Grant {
+        dir: "elsewhere".into(),
+        permissions: Vec::new(),
+    };
+    let other = Approvals::from([("com.example.other".to_string(), grant)]);
+    let text = toml::to_string(&ApprovalFile { enabled: other }).unwrap();
+    fs::write(&path, text).unwrap();
+    // この nyaw で別のプラグインを有効にしても、書けた変更は書き直さないので、取り消された許可は戻らない。
+    let second = plugin_dir("saved-second", "com.example.second", COUNTER);
+    cx.update(|cx| {
+        load_now(&second, Source::Installed, cx);
+        let target = Target {
+            key: "com.example.second",
+            dir: &second,
+        };
+        enable(target, &[], cx);
+    });
+    cx.run_until_parked();
+    let file: ApprovalFile = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let ids: Vec<_> = file.enabled.keys().map(String::as_str).collect();
+    assert_eq!(ids, ["com.example.other", "com.example.second"]);
+    cx.update(|cx| assert!(notices(cx).is_empty()));
+
+    // 読めないファイルは上書きせず、保存の失敗を知らせる。
+    fs::write(&path, "broken").unwrap();
+    cx.update(|cx| enable(target(), &[], cx));
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "broken");
+    cx.update(|cx| assert_eq!(notices(cx)[0].key, "plugins.enable_unsaved"));
+    let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(path.with_extension("lock"));
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&second);
+}
+
+/// 設定のフォルダーが分からなければ、保存の失敗として知らせる（起動し直すと戻るため）。
+#[gpui::test]
+fn an_unknown_config_folder_is_a_save_failure(cx: &mut TestAppContext) {
+    let dir = plugin_dir("unknown", "com.example.unknown", COUNTER);
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            store: Store::Unknown,
+            ..Plugins::default()
+        });
+        load_now(&dir, Source::Installed, cx);
+        let target = Target {
+            key: "com.example.unknown",
+            dir: &dir,
+        };
+        enable(target, &[], cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| assert_eq!(notices(cx)[0].key, "plugins.enable_unsaved"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 削除が終わった後、見張りが行を外す前に有効にしても、消したフォルダーへの許可は作らない。
+#[gpui::test]
+fn a_removed_folder_cannot_be_enabled(cx: &mut TestAppContext) {
+    let dir = plugin_dir("removed", "com.example.removed", COUNTER);
+    let target = || Target {
+        key: "com.example.removed",
+        dir: &dir,
+    };
+    cx.update(|cx| {
+        cx.set_global(Plugins::default());
+        load_now(&dir, Source::Installed, cx);
+        remove(target(), cx);
+    });
+    cx.run_until_parked();
+    assert!(!dir.exists());
+    cx.update(|cx| {
+        assert_eq!(list(cx).len(), 1, "見張りが動くまで、行は残る");
+        enable(target(), &[], cx);
+        assert!(cx.global::<Plugins>().approvals.is_empty());
+        assert_eq!(notices(cx)[0].key, "plugins.changed");
+    });
+}
+
+/// 変更は、名指ししたフォルダーへの許可だけを変える。無くなったフォルダーへの許可は書かない。
+#[test]
+fn edits_touch_only_the_folders_they_name() {
+    let here = plugin_dir("edits", "com.example.edits", COUNTER);
+    let grant = |dir: &Path| Grant {
+        dir: dir.into(),
+        permissions: Vec::new(),
+    };
+    let mut enabled = Approvals::from([("com.example.a".to_string(), grant(Path::new("other")))]);
+    let mut pending = Pending::default();
+    // 見せたのとは別のフォルダーへの許可は、無効にしても残る。
+    pending.push(Edit::Revoke("com.example.a".into(), here.clone()));
+    // 消えたフォルダーへの許可は書かない。
+    pending.push(Edit::Grant(
+        "com.example.b".into(),
+        grant(&here.join("nyaw-gone")),
+    ));
+    pending.push(Edit::Grant("com.example.c".into(), grant(&here)));
+    let gone = pending.apply(&mut enabled);
+    assert_eq!(gone, ["com.example.b"], "書かなかった有効を知らせる");
+    let ids: Vec<_> = enabled.keys().map(String::as_str).collect();
+    assert_eq!(ids, ["com.example.a", "com.example.c"]);
+    pending.push(Edit::Removed(here.clone()));
+    let written = pending.clone();
+    pending.push(Edit::Revoke("com.example.a".into(), "other".into()));
+    pending.forget(&written);
+    assert_eq!(pending.changes.len(), 1, "書いている間に増えた変更は残す");
+    let _ = fs::remove_dir_all(&here);
+}
+
+/// 削除の取り消しをほかの保存が先に書き、その後でほかの nyaw がそのフォルダーへの許可を書いても、削除はその許可を消して
+/// からフォルダーを消す。削除の後で、ほかの nyaw が古い一覧から有効にしても、消したフォルダーへの許可は書かれない。
+#[test]
+fn a_removal_revokes_its_folder_in_either_save_order() {
+    let dir = plugin_dir("race", "com.example.race", COUNTER);
+    let path = dir.parent().unwrap().join("race-approvals.toml");
+    let _ = fs::remove_file(&path);
+    let store = Store::File(path.clone());
+    let grant = Grant {
+        dir: dir.clone(),
+        permissions: Vec::new(),
+    };
+    let mut x = Plugins {
+        store: store.clone(),
+        ..Plugins::default()
+    };
+    lock(&x.pending).push(Edit::Removed(dir.clone()));
+    let (_, removal) = x.save(Some(dir.clone()));
+    let (_, other) = x.save(None);
+    assert!(other().0.is_ok(), "取り消しを先に書いて、列から外す");
+    // フォルダーが残っている間に、ほかの nyaw が有効にした。
+    let mut y = Plugins {
+        store: store.clone(),
+        ..Plugins::default()
+    };
+    y.grant("com.example.race", grant.clone());
+    assert!(y.save(None).1().0.is_ok());
+    assert_eq!(read_approvals(&path).unwrap().len(), 1);
+
+    let (written, removed) = removal();
+    assert!(written.is_ok());
+    assert!(matches!(removed, Some(Ok(()))));
+    assert!(
+        read_approvals(&path).unwrap().is_empty(),
+        "削除が許可を消す"
+    );
+    assert!(!dir.exists());
+
+    // 削除の後で、ほかの nyaw が古い一覧から有効にした。
+    y.grant("com.example.race", grant);
+    assert!(y.save(None).1().0.is_ok());
+    assert!(
+        read_approvals(&path).unwrap().is_empty(),
+        "消したフォルダーへの許可は書かない"
+    );
+    let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(path.with_extension("lock"));
+}
+
+/// [`approvals_survive_racing_processes`] が子のプロセスとして動かす役。環境変数で役と、許可のファイルとフォルダーを受け取る。
+#[test]
+#[ignore = "approvals_survive_racing_processes から子のプロセスとして呼ぶ"]
+fn race_child() {
+    let var = |name: &str| std::env::var(name).unwrap();
+    let path = PathBuf::from(var("NYAW_RACE_FILE"));
+    let dir = PathBuf::from(var("NYAW_RACE_DIR"));
+    let id = var("NYAW_RACE_ID");
+    let mut plugins = Plugins {
+        store: Store::File(path),
+        ..Plugins::default()
+    };
+    let save = |plugins: &mut Plugins, remove: Option<PathBuf>| {
+        let (written, removed) = plugins.save(remove).1();
+        written.unwrap();
+        if let Some(removed) = removed {
+            removed.unwrap();
+        }
+    };
+    let grant = || Grant {
+        dir: dir.clone(),
+        permissions: Vec::new(),
+    };
+    match var("NYAW_RACE_ROLE").as_str() {
+        // 有効と無効を繰り返し、無効で終わる。
+        "toggle" => {
+            for _ in 0..RACE_ROUNDS {
+                plugins.grant(&id, grant());
+                save(&mut plugins, None);
+                plugins.revoke(&id, dir.clone());
+                save(&mut plugins, None);
+            }
+        }
+        // 無効と有効を繰り返し、有効で終わる。
+        "keep" => {
+            for _ in 0..RACE_ROUNDS {
+                plugins.revoke(&id, dir.clone());
+                save(&mut plugins, None);
+                plugins.grant(&id, grant());
+                save(&mut plugins, None);
+            }
+        }
+        // ほかの役が動いている間に、フォルダーを削除する。
+        "remove" => {
+            std::thread::sleep(Duration::from_millis(50));
+            lock(&plugins.pending).push(Edit::Removed(dir.clone()));
+            save(&mut plugins, Some(dir));
+        }
+        // 削除と重なるように、同じフォルダーを有効にし続ける（古い一覧から有効にする）。
+        "enable" => {
+            for _ in 0..RACE_ROUNDS * 2 {
+                plugins.grant(&id, grant());
+                save(&mut plugins, None);
+            }
+        }
+        role => panic!("unknown role {role}"),
+    }
+}
+
+const RACE_ROUNDS: usize = 40;
+
+/// 4 つの nyaw（プロセス）が同じ許可のファイルに同時に保存しても、取り消した許可は戻らず、削除したフォルダーへの許可は
+/// 残らない。
+#[test]
+fn approvals_survive_racing_processes() {
+    let toggle = plugin_dir("race-toggle", "com.example.toggle", COUNTER);
+    let keep = plugin_dir("race-keep", "com.example.keep", COUNTER);
+    let removed = plugin_dir("race-removed", "com.example.removed", COUNTER);
+    let path = toggle.parent().unwrap().join("race-processes.toml");
+    let _ = fs::remove_file(&path);
+    let roles = [
+        ("toggle", &toggle, "com.example.toggle"),
+        ("keep", &keep, "com.example.keep"),
+        ("remove", &removed, "com.example.removed"),
+        ("enable", &removed, "com.example.removed"),
+    ];
+    let exe = std::env::current_exe().unwrap();
+    let children: Vec<_> = roles
+        .iter()
+        .map(|(role, dir, id)| {
+            std::process::Command::new(&exe)
+                .args(["--ignored", "--exact", "tests::race_child", "--quiet"])
+                .env("NYAW_RACE_ROLE", role)
+                .env("NYAW_RACE_FILE", &path)
+                .env("NYAW_RACE_DIR", dir)
+                .env("NYAW_RACE_ID", id)
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for (mut child, (role, ..)) in children.into_iter().zip(roles) {
+        assert!(child.wait().unwrap().success(), "{role} が失敗した");
+    }
+    let file: ApprovalFile = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let ids: Vec<_> = file.enabled.keys().map(String::as_str).collect();
+    assert_eq!(
+        ids,
+        ["com.example.keep"],
+        "取り消した許可も、削除したフォルダーへの許可も残らない"
+    );
+    assert_eq!(file.enabled["com.example.keep"].dir, keep);
+    assert!(!removed.exists());
+    let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(path.with_extension("lock"));
+    let _ = fs::remove_dir_all(&toggle);
+    let _ = fs::remove_dir_all(&keep);
+}
+
+/// ほかの nyaw が許可のファイルを変えたら、読み直して反映する。まだ書けていないこの nyaw の変更は保ち、許可が変わった
+/// プラグインは読み直す。
+#[gpui::test]
+fn another_instances_changes_are_picked_up(cx: &mut TestAppContext) {
+    let dir = plugin_dir("refresh", "com.example.refresh", COUNTER);
+    let grant = |dir: &Path| Grant {
+        dir: dir.into(),
+        permissions: Vec::new(),
+    };
+    cx.update(|cx| {
+        let approvals = Approvals::from([("com.example.refresh".to_string(), grant(&dir))]);
+        cx.set_global(Plugins {
+            on_disk: Some(approvals.clone()),
+            approvals,
+            ..Plugins::default()
+        });
+        load_now(&dir, Source::Installed, cx);
+        assert!(!list(cx)[0].disabled);
+        // この nyaw で、まだ書けていない有効がある。
+        cx.update_global::<Plugins, _>(|p, _| p.grant("com.example.mine", grant(&dir)));
+        // ほかの nyaw が取り消した。
+        refresh_approvals(Approvals::new(), cx);
+        let plugins = cx.global::<Plugins>();
+        let ids: Vec<_> = plugins.approvals.keys().map(String::as_str).collect();
+        assert_eq!(ids, ["com.example.mine"]);
+        assert_eq!(
+            plugins.list[0].stamp, RELOAD,
+            "取り消されたプラグインは読み直す"
+        );
+    });
+    let _ = fs::remove_dir_all(&dir);
+}

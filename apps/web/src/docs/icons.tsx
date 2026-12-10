@@ -18,6 +18,7 @@ import { Newspaper } from "@phosphor-icons/react/dist/csr/Newspaper";
 import { Package } from "@phosphor-icons/react/dist/csr/Package";
 import { Palette } from "@phosphor-icons/react/dist/csr/Palette";
 import { Play } from "@phosphor-icons/react/dist/csr/Play";
+import { PuzzlePiece } from "@phosphor-icons/react/dist/csr/PuzzlePiece";
 import { Question } from "@phosphor-icons/react/dist/csr/Question";
 import { Scales } from "@phosphor-icons/react/dist/csr/Scales";
 import { Sparkle } from "@phosphor-icons/react/dist/csr/Sparkle";
@@ -48,6 +49,7 @@ const ICONS: Record<DocIconName, Icon> = {
   Package,
   Palette,
   Play,
+  PuzzlePiece,
   Question,
   Scales,
   Sparkle,

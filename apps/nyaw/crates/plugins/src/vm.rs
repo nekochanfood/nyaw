@@ -1,0 +1,353 @@
+//! Luau の VM（1 つのプラグインに 1 つ）と、プラグインに渡す API（`nyaw`）。API の型は `apps/nyaw/plugins/nyaw.d.luau`。
+//! 呼び出しはメインスレッドで行い、1 回の時間とメモリーに上限を設ける（AGENT.md の「実行モデル」）。
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use mlua::{FromLuaMulti, Function, IntoLuaMulti, Lua, LuaSerdeExt, Table, Value, VmState};
+
+/// 呼び出し 1 回（描画、ハンドラ、タイマー）の時間の上限。超えたら打ち切ってエラーにする。
+/// 時間は実時間で測るので、OS がメインスレッドを止めた分も含む。止まった分で正しいプラグインを止めないよう、
+/// 無限ループと見なせる長さにする。
+pub const CALL_BUDGET: Duration = Duration::from_millis(50);
+/// 呼び出し 1 回がこれより長ければ、フレームを落としうるので記録に残す。
+pub const SLOW_CALL: Duration = Duration::from_millis(4);
+/// 読み込み（`init.luau` の実行）の時間の上限。
+pub const LOAD_BUDGET: Duration = Duration::from_millis(200);
+/// VM が使えるメモリーの上限（バイト）。
+pub const MEMORY_LIMIT: usize = 32 << 20;
+/// 繰り返すタイマーの最短の間隔。
+const MIN_INTERVAL: f64 = 0.01;
+/// 1 回の呼び出しで `print` できる行の数と、1 行の長さ（バイト）。
+const MAX_PRINTS: u32 = 100;
+const MAX_PRINT: usize = 1024;
+/// 1 つのプラグインが同時に動かせるタイマーの数（ホストがタイマーごとにタスクで待つため）。
+const MAX_TIMERS: usize = 256;
+
+/// `nyaw.ui` の部品を作る関数。部品はただのテーブルで、ホストが検査して描く（`tree.rs`）。
+const UI: &str = include_str!("ui.luau");
+
+/// タイマーの ID。読み直したプラグインのタイマーと混ざらないよう、全プラグインで通しの番号にする。
+static NEXT_TIMER: AtomicU64 = AtomicU64::new(1);
+
+/// プラグインが登録したページ。
+#[derive(Clone)]
+pub struct Page {
+    pub title: String,
+    pub render: Function,
+}
+
+/// 動き始めたタイマー（ホストが待ち、時間が来たら [`Vm::timer`] で呼ぶ）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Timer {
+    pub id: u64,
+    pub after: Duration,
+    pub repeat: bool,
+}
+
+#[derive(Default)]
+struct Shared {
+    lang: Cell<&'static str>,
+    /// 言語のコード → キー → 文言（`locales/<言語>.toml`）。
+    texts: HashMap<String, HashMap<String, String>>,
+    page: RefCell<Option<Page>>,
+    timers: RefCell<HashMap<u64, (Function, bool)>>,
+    started: RefCell<Vec<Timer>>,
+    /// この呼び出しで `print` した行の数。
+    printed: Cell<u32>,
+}
+
+pub struct Vm {
+    plugin: String,
+    lua: Lua,
+    deadline: Rc<Cell<Option<Instant>>>,
+    shared: Rc<Shared>,
+}
+
+impl Vm {
+    /// `init.luau` を実行してプラグインを動かす。`plugin` はログに載せる ID、`files` はプラグインのフォルダーの中身、
+    /// `lang` は今の言語のコード。
+    pub fn start(
+        plugin: &str,
+        files: &[(String, Vec<u8>)],
+        lang: &'static str,
+    ) -> Result<Self, String> {
+        let file = |name: &str| files.iter().find(|(p, _)| p == name).map(|(_, b)| b);
+        let code = file("init.luau").ok_or("init.luau is missing")?;
+        let mut texts = HashMap::new();
+        for (path, bytes) in files {
+            let Some(lang) = path
+                .strip_prefix("locales/")
+                .and_then(|p| p.strip_suffix(".toml"))
+            else {
+                continue;
+            };
+            let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8"))?;
+            let table: toml::Table = toml::from_str(text).map_err(|e| format!("{path}: {e}"))?;
+            let mut flat = HashMap::new();
+            flatten("", &table, &mut flat);
+            texts.insert(lang.to_string(), flat);
+        }
+        let shared = Rc::new(Shared {
+            lang: Cell::new(lang),
+            texts,
+            ..Default::default()
+        });
+        let deadline = Rc::new(Cell::new(None));
+        let lua = Lua::new();
+        let vm = Self {
+            plugin: plugin.to_string(),
+            lua,
+            deadline,
+            shared,
+        };
+        vm.prepare(plugin).map_err(|e| e.to_string())?;
+        vm.with_budget(LOAD_BUDGET, || {
+            vm.lua.load(code.as_slice()).set_name("@init.luau").exec()
+        })
+        .map_err(|e| e.to_string())?;
+        Ok(vm)
+    }
+
+    /// 上限を設け、API を入れてから、グローバルを読み取り専用にする。
+    fn prepare(&self, plugin: &str) -> mlua::Result<()> {
+        let lua = &self.lua;
+        lua.set_memory_limit(MEMORY_LIMIT)?;
+        let deadline = self.deadline.clone();
+        lua.set_interrupt(move |_| match deadline.get() {
+            Some(d) if Instant::now() > d => Err(mlua::Error::runtime("time limit exceeded")),
+            _ => Ok(VmState::Continue),
+        });
+        let globals = lua.globals();
+        let tostring: Function = globals.get("tostring")?;
+        let id = plugin.to_string();
+        let shared = self.shared.clone();
+        // ログはメインスレッドで書くので、1 回の呼び出しで出せる行と 1 行の長さに上限を設ける。
+        let print = lua.create_function(move |_, args: mlua::Variadic<Value>| {
+            let printed = shared.printed.get();
+            if printed >= MAX_PRINTS {
+                return Ok(());
+            }
+            shared.printed.set(printed + 1);
+            let mut line = Vec::new();
+            for (i, v) in args.into_iter().enumerate() {
+                if i > 0 {
+                    line.push(b'\t');
+                }
+                let text = tostring.call::<mlua::LuaString>(v)?;
+                let room = MAX_PRINT.saturating_sub(line.len());
+                line.extend_from_slice(&text.as_bytes()[..text.as_bytes().len().min(room)]);
+                if line.len() >= MAX_PRINT {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&line);
+            logger::info!("plugin output", plugin = id, text = text);
+            if printed + 1 == MAX_PRINTS {
+                logger::info!("plugin output suppressed until the next call", plugin = id);
+            }
+            Ok(())
+        })?;
+        globals.set("print", print)?;
+        // mlua の既定の require はファイルシステムを読むので外す。
+        // ponytail: 複数ファイルのプラグインは未対応。プラグインのファイルだけを読む require を足せばよい。
+        globals.set("require", Value::Nil)?;
+        globals.set("nyaw", self.api()?)?;
+        lua.sandbox(true)
+    }
+
+    fn api(&self) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let nyaw = lua.create_table()?;
+        let shared = self.shared.clone();
+        nyaw.set(
+            "page",
+            lua.create_function(move |_, spec: Table| {
+                let title: String = spec.get("title")?;
+                let render: Function = spec.get("render")?;
+                *shared.page.borrow_mut() = Some(Page { title, render });
+                Ok(())
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        nyaw.set(
+            "t",
+            lua.create_function(move |_, key: String| Ok(shared.text(&key)))?,
+        )?;
+        nyaw.set("json", json(lua)?)?;
+        nyaw.set("timer", self.timers()?)?;
+        nyaw.set("ui", lua.load(UI).set_name("@ui.luau").eval::<Table>()?)?;
+        // sandbox は標準ライブラリとグローバルだけを読み取り専用にするので、API の表は自分で閉じる。
+        for pair in nyaw.pairs::<String, Value>() {
+            if let (_, Value::Table(t)) = pair? {
+                t.set_readonly(true);
+            }
+        }
+        nyaw.set_readonly(true);
+        Ok(nyaw)
+    }
+
+    fn timers(&self) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let timer = lua.create_table()?;
+        for (name, repeat) in [("after", false), ("every", true)] {
+            let shared = self.shared.clone();
+            let start = move |_: &Lua, (seconds, f): (f64, Function)| {
+                if !seconds.is_finite() || seconds < 0.0 {
+                    return Err(mlua::Error::runtime("seconds must be a finite number >= 0"));
+                }
+                let seconds = if repeat {
+                    seconds.max(MIN_INTERVAL)
+                } else {
+                    seconds
+                };
+                let after = Duration::try_from_secs_f64(seconds)
+                    .map_err(|_| mlua::Error::runtime("seconds is too large"))?;
+                if shared.timers.borrow().len() >= MAX_TIMERS {
+                    return Err(mlua::Error::runtime(format!(
+                        "more than {MAX_TIMERS} timers are running"
+                    )));
+                }
+                let id = NEXT_TIMER.fetch_add(1, Ordering::Relaxed);
+                shared.timers.borrow_mut().insert(id, (f, repeat));
+                shared
+                    .started
+                    .borrow_mut()
+                    .push(Timer { id, after, repeat });
+                Ok(id)
+            };
+            timer.set(name, lua.create_function(start)?)?;
+        }
+        let shared = self.shared.clone();
+        timer.set(
+            "cancel",
+            lua.create_function(move |_, id: u64| {
+                shared.timers.borrow_mut().remove(&id);
+                // まだホストに渡していなければ、渡す分からも除く（待つタスクを作らない）。
+                shared.started.borrow_mut().retain(|t| t.id != id);
+                Ok(())
+            })?,
+        )?;
+        Ok(timer)
+    }
+
+    fn with_budget<R>(
+        &self,
+        budget: Duration,
+        run: impl FnOnce() -> mlua::Result<R>,
+    ) -> mlua::Result<R> {
+        self.deadline.set(Some(Instant::now() + budget));
+        self.shared.printed.set(0);
+        let result = run();
+        self.deadline.set(None);
+        result
+    }
+
+    /// `f` を時間の上限付きで呼ぶ。`lang` は [`Self::t`] に使う今の言語のコード。
+    pub fn call<R: FromLuaMulti>(
+        &self,
+        f: &Function,
+        args: impl IntoLuaMulti,
+        lang: &'static str,
+    ) -> mlua::Result<R> {
+        self.shared.lang.set(lang);
+        let begin = Instant::now();
+        let result = self.with_budget(CALL_BUDGET, || f.call(args));
+        let took = begin.elapsed();
+        if took > SLOW_CALL {
+            logger::warn!(
+                "slow plugin call",
+                plugin = self.plugin,
+                ms = took.as_secs_f64() * 1000.0
+            );
+        }
+        result
+    }
+
+    pub fn page(&self) -> Option<Page> {
+        self.shared.page.borrow().clone()
+    }
+
+    /// 前回から動き始めたタイマー。
+    pub fn take_started(&self) -> Vec<Timer> {
+        std::mem::take(&mut *self.shared.started.borrow_mut())
+    }
+
+    /// テスト用: `code` を実行する関数。
+    #[cfg(test)]
+    pub fn function(&self, code: &str) -> Function {
+        self.lua.load(code).into_function().unwrap()
+    }
+
+    /// タイマー `id` が動いているか（止めたか、1 回限りで呼び終えたものは `false`）。
+    pub fn has_timer(&self, id: u64) -> bool {
+        self.shared.timers.borrow().contains_key(&id)
+    }
+
+    /// 時間が来たタイマー `id` の関数（止めたか、1 回限りで呼び終えたものは `None`）。
+    pub fn timer(&self, id: u64) -> Option<Function> {
+        let mut timers = self.shared.timers.borrow_mut();
+        let (f, repeat) = timers.get(&id).cloned()?;
+        if !repeat {
+            timers.remove(&id);
+        }
+        Some(f)
+    }
+}
+
+impl Shared {
+    /// 今の言語の文言。無ければ英語、それも無ければキーそのもの。
+    fn text(&self, key: &str) -> String {
+        [self.lang.get(), "en"]
+            .iter()
+            .find_map(|l| self.texts.get(*l)?.get(key))
+            .cloned()
+            .unwrap_or_else(|| key.to_string())
+    }
+}
+
+/// 入れ子のテーブルを、`a.b` のようにドットでつないだキーにする。
+fn flatten(prefix: &str, table: &toml::Table, out: &mut HashMap<String, String>) {
+    for (k, v) in table {
+        let key = if prefix.is_empty() {
+            k.clone()
+        } else {
+            format!("{prefix}.{k}")
+        };
+        match v {
+            toml::Value::Table(t) => flatten(&key, t, out),
+            toml::Value::String(s) => {
+                out.insert(key, s.clone());
+            }
+            other => {
+                out.insert(key, other.to_string());
+            }
+        }
+    }
+}
+
+fn json(lua: &Lua) -> mlua::Result<Table> {
+    let json = lua.create_table()?;
+    json.set(
+        "encode",
+        lua.create_function(|lua, v: Value| {
+            let value: serde_json::Value = lua.from_value(v)?;
+            serde_json::to_string(&value).map_err(mlua::Error::external)
+        })?,
+    )?;
+    json.set(
+        "decode",
+        lua.create_function(|lua, text: String| {
+            let value: serde_json::Value =
+                serde_json::from_str(&text).map_err(mlua::Error::external)?;
+            lua.to_value(&value)
+        })?,
+    )?;
+    Ok(json)
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,6 @@
 //! Layer 5 画面: 設定画面。GNOME 設定風のツートーン構成で、左サイドバー（背景色 `sidebar`）にカテゴリ一覧、
 //! 右側（背景色 `background`）に選択カテゴリの設定を表示する。内容はカテゴリ・詳細画面ごとにファイル分割する
-//! （[`general`] / [`appearance`] / [`input`] / [`display`] / [`pointer`] / [`keyboard`] / [`update`] / [`about`]）。
+//! （[`general`] / [`appearance`] / [`input`] / [`display`] / [`pointer`] / [`keyboard`] / [`update`] / [`plugins`] / [`about`]）。
 //! 本ファイルは画面の骨格（サイドバー・ナビゲーションスタック・遷移アニメーション）と共通部品（選択行・詳細画面遷移行）のみを持つ。
 
 use design::components::{self, Variant};
@@ -20,6 +20,7 @@ mod display;
 mod general;
 mod input;
 mod keyboard;
+mod plugins;
 mod pointer;
 mod update;
 
@@ -109,6 +110,8 @@ pub enum Page {
     Update,
     /// 一般 → GNOME 拡張（GNOME の Wayland のセッションだけ）。
     Agent,
+    /// 一般 → プラグイン。
+    Plugins,
     /// 一般 → 情報。
     About,
     /// 情報 → ライセンス一覧。
@@ -143,6 +146,11 @@ impl Page {
                 "settings-agent",
                 &design::icons::PLUGS,
                 "settings.category.agent",
+            ),
+            Self::Plugins => (
+                "settings-plugins",
+                &design::icons::PUZZLE_PIECE,
+                "settings.category.plugins",
             ),
             Self::About => (
                 "settings-about",
@@ -324,6 +332,7 @@ impl Settings {
             Page::Keyboard => keyboard::page(self, theme, window, cx),
             Page::Update => update::page(self, theme, window, cx),
             Page::Agent => agent::page(self, theme, window, cx),
+            Page::Plugins => plugins::page(self, theme, cx),
             Page::About => about::page(self, theme, cx),
             Page::Licenses => about::licenses(self, theme),
         }

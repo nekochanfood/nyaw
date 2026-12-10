@@ -22,6 +22,7 @@ const PAGES = [
   "/troubleshooting",
   "/faq",
   "/building",
+  "/plugins",
   "/contributing",
   "/release-notes",
   "/brand-guidelines",
@@ -64,7 +65,7 @@ describe("ドキュメントの source", () => {
       );
     expect(categories).toEqual([
       ["利用者向け", true, 6],
-      ["開発者向け", false, 2],
+      ["開発者向け", false, 3],
     ]);
     expect(source.getPage(["building"], "ja")?.url).toBe("/ja/docs/building");
   });
