@@ -226,12 +226,23 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
-/// ファイル `from` を `to` に写す（`to` の親ディレクトリが無ければ作る）。
+/// ファイル `from` を `to` に写す（`to` の親ディレクトリが無ければ作る）。同じディレクトリーの一時ファイルに写してから
+/// 名前を変えるので、途中で失敗しても `to` には元の内容が残る。`from` と `to` が同じファイルなら何もしない。
 pub fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
     if let Some(dir) = to.parent() {
         fs::create_dir_all(dir)?;
     }
-    fs::copy(from, to).map(|_| ())
+    if fs::canonicalize(to).is_ok_and(|to| fs::canonicalize(from).is_ok_and(|from| from == to)) {
+        return Ok(());
+    }
+    let mut tmp = to.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    let tmp = std::path::PathBuf::from(tmp);
+    let copied = fs::copy(from, &tmp).and_then(|_| fs::rename(&tmp, to));
+    if copied.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    copied
 }
 
 /// 通常のファイル `path` の更新時刻と大きさから作る値（シンボリックリンクはたどらない）。ファイルを変えると値が変わる。
@@ -322,6 +333,36 @@ fn relative(dir: &Path, path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+    /// 写すときは、写し終えてから置き換え、同じファイルへは写さない（切り詰めない）。
+    #[test]
+    fn copy_file_replaces_and_keeps_the_same_file() {
+        let dir = std::env::temp_dir().join(format!("nyaw-os-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (from, to) = (dir.join("from"), dir.join("sub/to"));
+        std::fs::write(&from, "new").unwrap();
+        super::copy_file(&from, &to).unwrap();
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "new");
+        super::copy_file(&to, &to).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&to).unwrap(),
+            "new",
+            "同じファイルは切り詰めない"
+        );
+        assert!(super::copy_file(&dir.join("missing"), &to).is_err());
+        assert_eq!(
+            std::fs::read_to_string(&to).unwrap(),
+            "new",
+            "失敗したら元の内容を残す"
+        );
+        assert_eq!(
+            std::fs::read_dir(dir.join("sub")).unwrap().count(),
+            1,
+            "一時ファイルを残さない"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// ロックを持てるのは 1 つだけで、放せばまた持てる。
     #[test]

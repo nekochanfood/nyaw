@@ -679,9 +679,14 @@ fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Wat
     changes
 }
 
+/// `path` のプラグインがパッケージか（拡張子がパッケージのものでも、フォルダーならフォルダーとして扱う）。
+fn packed(path: &Path) -> bool {
+    package::is_package(path) && !os::is_dir(path)
+}
+
 /// プラグインのフォルダーかパッケージ `path` の、変わったかを見る値（[`os::tree_stamp`]、[`package::stamp`]）。
 fn stamp(path: &Path) -> std::io::Result<u64> {
-    if package::is_package(path) {
+    if packed(path) {
         package::stamp(path)
     } else {
         os::tree_stamp(path)
@@ -690,7 +695,7 @@ fn stamp(path: &Path) -> std::io::Result<u64> {
 
 /// プラグインのフォルダーかパッケージ `path` のファイル（相対パスと中身）。
 fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
-    if package::is_package(path) {
+    if packed(path) {
         package::read(path)
     } else {
         os::read_tree(path, SIZE_LIMIT).map_err(|e| e.to_string())
@@ -699,7 +704,7 @@ fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
 
 /// プラグインのフォルダーかパッケージ `path` があるか。
 fn exists(path: &Path) -> bool {
-    if package::is_package(path) {
+    if packed(path) {
         os::is_file(path)
     } else {
         os::is_dir(path)
@@ -708,7 +713,7 @@ fn exists(path: &Path) -> bool {
 
 /// プラグインのフォルダーかパッケージ `path` を消す。
 fn remove_entry(path: &Path) -> std::io::Result<()> {
-    if package::is_package(path) {
+    if packed(path) {
         os::remove_file(path)
     } else {
         os::remove_tree(path)

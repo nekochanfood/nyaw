@@ -56,6 +56,29 @@ fn installs_under_the_id() {
     assert!(to.exists());
     std::fs::write(&from, zip(&[("init.luau", "")])).unwrap();
     assert_eq!(install(&from, &root).unwrap_err(), "plugin.toml is missing");
+    // 別の名前で置いた同じ ID のパッケージは、その名前のまま置き換える。インストール先のものを開いても、切り詰めない。
+    let renamed = root.join("old name.nyawplugin");
+    std::fs::rename(&to, &renamed).unwrap();
+    std::fs::write(&from, zip(&[("plugin.toml", MANIFEST), ("init.luau", "")])).unwrap();
+    assert_eq!(install(&from, &root).unwrap(), renamed);
+    assert_eq!(
+        names(&read(&renamed).unwrap()),
+        ["init.luau", "plugin.toml"]
+    );
+    assert_eq!(install(&renamed, &root).unwrap(), renamed);
+    assert_eq!(
+        names(&read(&renamed).unwrap()),
+        ["init.luau", "plugin.toml"]
+    );
+    // 同じ ID のフォルダーがあれば、置き換えずに失敗にする。
+    std::fs::remove_file(&renamed).unwrap();
+    std::fs::create_dir_all(root.join("pack")).unwrap();
+    std::fs::write(root.join("pack/plugin.toml"), MANIFEST).unwrap();
+    assert!(
+        install(&from, &root)
+            .unwrap_err()
+            .contains("remove it first")
+    );
     let reserved = MANIFEST.replace("com.example.pack", "net.chanfoo.nyaw.fake");
     std::fs::write(&from, zip(&[("plugin.toml", &reserved)])).unwrap();
     assert!(install(&from, &root).unwrap_err().contains("reserved"));
