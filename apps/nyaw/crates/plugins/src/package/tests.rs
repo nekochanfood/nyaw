@@ -70,8 +70,21 @@ fn installs_under_the_id() {
         names(&read(&renamed).unwrap()),
         ["init.luau", "plugin.toml"]
     );
+    // ID の名前を別の ID のパッケージが使っていたら、上書きしない。
+    let other = MANIFEST.replace("com.example.pack", "com.example.other");
+    std::fs::write(&renamed, zip(&[("plugin.toml", &other)])).unwrap();
+    std::fs::rename(&renamed, &to).unwrap();
+    assert!(
+        install(&from, &root)
+            .unwrap_err()
+            .contains("another plugin uses the name")
+    );
+    assert_eq!(
+        manifest(&read(&to).unwrap()).unwrap().id,
+        "com.example.other"
+    );
     // 同じ ID のフォルダーがあれば、置き換えずに失敗にする。
-    std::fs::remove_file(&renamed).unwrap();
+    std::fs::remove_file(&to).unwrap();
     std::fs::create_dir_all(root.join("pack")).unwrap();
     std::fs::write(root.join("pack/plugin.toml"), MANIFEST).unwrap();
     assert!(

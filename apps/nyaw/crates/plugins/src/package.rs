@@ -32,7 +32,8 @@ pub(crate) fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
 
 /// パッケージ `package` を検査して、インストール先 `root` に写し、写した先を返す。同じ ID のパッケージがインストール先に
 /// あれば（名前が違っても）それを置き換えて更新し、無ければ `<ID>.nyawplugin` の名前で置く。同じ ID のプラグインを
-/// フォルダーで置いてあるときは、置き換えずに失敗にする（フォルダーは利用者が手で置いたもので、消せないため）。
+/// フォルダーで置いてあるときと、`<ID>.nyawplugin` の名前をほかのプラグインが使っているときは、置き換えずに失敗にする（利用者が
+/// 手で置いたものを消さないため）。
 pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
     let manifest = manifest(&read(package)?)?;
     let to = match installed(root, &manifest.id) {
@@ -43,7 +44,14 @@ pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
             ));
         }
         Some(file) => file,
-        None => root.join(format!("{}.{EXTENSION}", manifest.id)),
+        // 名前を手で変えた別のプラグインがその名前を使っていたら、上書きしない。
+        None => {
+            let to = root.join(format!("{}.{EXTENSION}", manifest.id));
+            if os::is_file(&to) || os::is_dir(&to) {
+                return Err(format!("another plugin uses the name: {}", to.display()));
+            }
+            to
+        }
     };
     os::copy_file(package, &to).map_err(|e| e.to_string())?;
     Ok(to)
