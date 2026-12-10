@@ -75,11 +75,29 @@ pub(crate) fn snapshot(cx: &mut App) -> Option<Snapshot> {
     })
 }
 
+/// プレイヤーが受け付けると示した操作だけを通す（ダッシュボードの画面が出すのと同じ範囲）。シークは曲の長さに収める。
+fn allowed(command: media::Command, m: &media::NowPlaying) -> Option<media::Command> {
+    use media::Command::*;
+    let c = &m.controls;
+    match command {
+        PlayPause if c.play_pause => Some(command),
+        Next if c.next => Some(command),
+        Previous if c.previous => Some(command),
+        Seek(to) if c.seek => m.duration.map(|d| Seek(to.min(d))),
+        Switch(_) if m.sessions > 1 => Some(command),
+        _ => None,
+    }
+}
+
 /// 頼まれた操作を行う。`from` は操作したページのパネル（タイマーからなら `None`）。
 pub(crate) fn dispatch(calls: Vec<Call>, from: Option<PanelId>, cx: &mut App) {
     for call in calls {
         match call {
-            Call::Command(command) => ui::request(Request::Media(command), cx),
+            Call::Command(command) => {
+                if let Some(command) = now(cx).and_then(|m| allowed(command, &m)) {
+                    ui::request(Request::Media(command), cx)
+                }
+            }
             Call::OpenApp => match host(cx) {
                 Some(host) => host.open(from, cx),
                 None if now(cx).is_some_and(|m| m.controls.raise) => {
