@@ -97,7 +97,27 @@ pub struct Shot {
     /// ランチャーの「実行中のアプリ」に並べる見本のウィンドウ（省くと OS の一覧）
     #[serde(default)]
     pub windows: Option<Vec<SampleWindow>>,
+    /// 撮影に使う見本のプラグイン（台本のフォルダからの相対パス）
+    #[serde(default)]
+    pub plugins: Vec<SamplePlugin>,
     pub steps: Vec<Step>,
+}
+
+/// 撮影に使う見本のプラグイン。
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SamplePlugin {
+    /// プラグインのフォルダー（`plugin.toml` を置く場所。台本のフォルダからの相対パス）
+    pub path: PathBuf,
+    /// インストール済みのプラグインを有効にした状態で始めるか
+    #[serde(default)]
+    pub enabled: bool,
+    /// ダッシュボードのバーに固定した状態で始めるか
+    #[serde(default)]
+    pub pinned: bool,
+    /// `--plugins` の開発用プラグインとして読み込むか（`false` ならインストール先に置く）
+    #[serde(default)]
+    pub dev: bool,
 }
 
 /// 通知センターに並べる見本の通知。
@@ -188,6 +208,8 @@ pub enum Step {
     Tutorial(usize),
     /// ダッシュボードのバーのボタンを押す（[`BAR_BUTTONS`]）
     Press(String),
+    /// 読み込んだプラグインのページを開く（プラグインの ID）
+    OpenPlugin(String),
     /// パネルの 1 点を指す
     Point(Target),
     /// パネルの 1 点をトリガーで押す
@@ -484,6 +506,14 @@ impl Script {
                 && !self.dir.join(art).is_file()
             {
                 e(format!("no image for media.art: {art}"));
+            }
+            for plugin in &shot.plugins {
+                let dir = self.dir.join(&plugin.path);
+                if !dir.is_dir() {
+                    e(format!("no plugin folder: {}", plugin.path.display()));
+                } else if !dir.join("plugin.toml").is_file() {
+                    e(format!("no plugin.toml in {}", plugin.path.display()));
+                }
             }
             let has_media = shot.media.is_some();
             let mut recording = false;
@@ -1068,6 +1098,57 @@ steps = [{ press = "now-playing" }]
             missing_art.contains("no-media-press: no button now-playing on the bar"),
             "{missing_art}"
         );
+    }
+
+    #[test]
+    fn sample_plugins_and_open_plugin_parse_and_check() {
+        let dir = std::env::temp_dir().join(format!("studio-plugin-test-{}", std::process::id()));
+        let good = dir.join("good");
+        let empty = dir.join("empty");
+        std::fs::create_dir_all(&good).unwrap();
+        std::fs::create_dir_all(&empty).unwrap();
+        std::fs::write(good.join("plugin.toml"), "id = \"com.example.a\"\n").unwrap();
+
+        let s = parse(
+            &format!(
+                r#"{HEAD}
+[[shot]]
+name = "ok"
+plugins = [
+  {{ path = "good", enabled = true, pinned = true }},
+  {{ path = "good", dev = true }},
+]
+steps = [{{ open_plugin = "com.example.a" }}]
+"#
+            ),
+            &dir,
+        )
+        .unwrap();
+        assert_eq!(s.shots[0].plugins.len(), 2);
+        assert!(s.shots[0].plugins[0].enabled);
+        assert!(s.shots[0].plugins[0].pinned);
+        assert!(!s.shots[0].plugins[0].dev);
+        assert!(s.shots[0].plugins[1].dev);
+        assert_eq!(s.shots[0].steps, [Step::OpenPlugin("com.example.a".into())]);
+
+        let err = parse(
+            &format!(
+                r#"{HEAD}
+[[shot]]
+name = "bad"
+plugins = [
+  {{ path = "missing" }},
+  {{ path = "empty" }},
+]
+steps = []
+"#
+            ),
+            &dir,
+        )
+        .unwrap_err();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(err.contains("bad: no plugin folder: missing"), "{err}");
+        assert!(err.contains("bad: no plugin.toml in empty"), "{err}");
     }
 
     /// 実際の台本（apps/web/studio）が読めて、誤りがない。

@@ -1,6 +1,7 @@
 //! 舞台: novr のエミュレーター（窓なし）で nyaw を本番と同じパネルで起動し、オーバーレイの状態を写し取りながら、
 //! 台本の手順を別のスレッドで実行する。
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -317,6 +318,7 @@ pub fn run(run: &str) -> ExitCode {
         kernel.set_media(media);
     }
     let saved = preferences::Preferences::load(kernel.app_config());
+    setup_plugins(&script.dir, &shot.plugins);
     // 本番（nyaw の src/main.rs）と同じパネル: wrist（ダッシュボードと通知を含む）、指す絵、初回だけセットアップ。
     let mut specs = vec![app_shell::spec(
         &kernel.settings(),
@@ -375,4 +377,87 @@ fn put(table: &mut toml::Table, section: &str, key: &str, value: &str) {
         .or_insert_with(|| toml::Value::Table(toml::Table::new()));
     let section = section.as_table_mut().expect("not a table");
     section.insert(key.into(), value.into());
+}
+
+/// 撮影に使う見本のプラグインを、隔離したインストール先や開発用フォルダーへ配置し、許可とバー固定を書く。
+fn setup_plugins(script_dir: &Path, list: &[script::SamplePlugin]) {
+    if list.is_empty() {
+        return;
+    }
+    let installed = plugins::installed_dir().expect("installed plugin folder");
+    let config = kernel::subsystems::os::config_dir().expect("config folder");
+    std::fs::create_dir_all(&installed).unwrap();
+    std::fs::create_dir_all(&config).unwrap();
+    let dev_root = installed.parent().unwrap().join("studio-dev-plugins");
+    let mut has_dev = false;
+    let mut enabled: BTreeMap<String, toml::Table> = BTreeMap::new();
+    let mut pinned: Vec<String> = Vec::new();
+    for (i, item) in list.iter().enumerate() {
+        let src = script_dir.join(&item.path);
+        let text = std::fs::read_to_string(src.join("plugin.toml"))
+            .unwrap_or_else(|e| panic!("{}: {e}", src.display()));
+        let manifest = plugins::Manifest::parse(&text, false)
+            .unwrap_or_else(|e| panic!("{}: {e}", src.display()));
+        let folder = src
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| format!("plugin-{i}"));
+        let dst = if item.dev {
+            has_dev = true;
+            dev_root.join(&folder)
+        } else {
+            installed.join(&folder)
+        };
+        copy_tree(&src, &dst);
+        if !item.dev && item.enabled {
+            let mut grant = toml::Table::new();
+            grant.insert("dir".into(), dst.to_string_lossy().into_owned().into());
+            let perms: Vec<toml::Value> = manifest
+                .permissions
+                .iter()
+                .map(|p| toml::Value::String(p.clone()))
+                .collect();
+            grant.insert("permissions".into(), toml::Value::Array(perms));
+            enabled.insert(manifest.id.clone(), grant);
+        }
+        if item.pinned {
+            pinned.push(manifest.id);
+        }
+    }
+    if has_dev {
+        plugins::set_dev_dirs(vec![dev_root]);
+    }
+    if !enabled.is_empty() {
+        let mut root = toml::Table::new();
+        let mut table = toml::Table::new();
+        for (id, grant) in enabled {
+            table.insert(id, toml::Value::Table(grant));
+        }
+        root.insert("enabled".into(), toml::Value::Table(table));
+        std::fs::write(config.join("plugins.toml"), toml::to_string(&root).unwrap()).unwrap();
+    }
+    if !pinned.is_empty() {
+        let mut root = toml::Table::new();
+        let ids: Vec<toml::Value> = pinned.into_iter().map(toml::Value::String).collect();
+        root.insert("pinned".into(), toml::Value::Array(ids));
+        std::fs::write(
+            config.join("plugin-pins.toml"),
+            toml::to_string(&root).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+fn copy_tree(src: &Path, dst: &Path) {
+    std::fs::create_dir_all(dst).unwrap();
+    for entry in std::fs::read_dir(src).unwrap() {
+        let entry = entry.unwrap();
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            copy_tree(&from, &to);
+        } else {
+            std::fs::copy(&from, &to).unwrap();
+        }
+    }
 }

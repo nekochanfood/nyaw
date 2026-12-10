@@ -25,6 +25,7 @@ app = [
     "dep:i18n",
     "dep:kernel",
     "dep:logger",
+    "dep:plugins",
     "dep:preferences",
     "dep:settings",
     "dep:setup",
@@ -51,6 +52,7 @@ gpui = { workspace = true, optional = true }
 i18n = { workspace = true, optional = true, features = ["test-support"] }
 kernel = { workspace = true, optional = true, features = ["novr"] }
 logger = { workspace = true, optional = true }
+plugins = { workspace = true, optional = true }
 preferences = { workspace = true, optional = true }
 settings = { workspace = true, optional = true }
 setup = { workspace = true, optional = true }
