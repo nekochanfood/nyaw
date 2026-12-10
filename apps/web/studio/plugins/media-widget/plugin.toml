@@ -1,0 +1,5 @@
+id = "io.github.example.media-widget"
+name = "Media Widget"
+version = "1.2.0"
+api = 1
+permissions = ["media"]

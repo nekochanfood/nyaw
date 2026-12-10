@@ -6311,6 +6311,7 @@ dependencies = [
  "kernel",
  "logger",
  "metrics",
+ "plugins",
  "png 0.18.1",
  "preferences",
  "serde",

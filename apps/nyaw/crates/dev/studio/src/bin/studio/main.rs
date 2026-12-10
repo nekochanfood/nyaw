@@ -80,13 +80,20 @@ fn main() -> ExitCode {
     }
     let exe = std::env::current_exe().expect("cannot find the studio binary");
     let mut failed = Vec::new();
-    for (path, run) in runs {
+    for (i, (path, run)) in runs.into_iter().enumerate() {
         println!("studio: {}", run.name);
         let look = run.look.map_or("all".into(), |l| l.to_string());
+        let isolated = std::env::temp_dir().join(format!("nyaw-studio-{}-{i}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&isolated);
+        std::fs::create_dir_all(&isolated).expect("cannot create the isolated data folder");
         let status = Command::new(&exe)
             .env(RUN, format!("{}|{}|{look}", path.display(), run.shot))
+            .env("LOCALAPPDATA", &isolated)
+            .env("XDG_DATA_HOME", &isolated)
+            .env("XDG_CONFIG_HOME", &isolated)
             .status()
             .expect("cannot start the shot");
+        let _ = std::fs::remove_dir_all(&isolated);
         if !status.success() {
             failed.push(run.name);
         }

@@ -108,6 +108,7 @@ impl<'a> Session<'a> {
                 }
             }
             Step::Press(name) => self.press_bar(name),
+            Step::OpenPlugin(key) => self.open_plugin(key),
             Step::Point(target) => {
                 let at = self.locate(target);
                 self.emu.point(Some(at));
@@ -379,6 +380,40 @@ impl<'a> Session<'a> {
             at: [u, 0.5],
         });
         self.emu.point(None);
+    }
+
+    /// 読み込んだプラグイン `key` のページを開く（同じ画面サイズ 1024x768）。開いていた前の画面があれば閉じる。
+    fn open_plugin(&self, key: &str) {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let wanted = key.to_string();
+            let (tx, rx) = channel();
+            let _ = self.remote.send(Box::new(move |cx| {
+                let found = plugins::list(cx).into_iter().find(|p| p.key == wanted);
+                let Some(p) = found else {
+                    let _ = tx.send(false);
+                    return;
+                };
+                let ctl = cx.default_global::<ui::PanelControl>();
+                let from = ctl
+                    .panels
+                    .keys()
+                    .copied()
+                    .next()
+                    .unwrap_or(kernel::PanelId::default());
+                let title = p.page.unwrap_or(p.name);
+                let spec = plugins::page_spec(from, p.key, p.dir, title, |_, _| {})
+                    .sized(Vec2::new(1.024, 0.768), (1024, 768));
+                ctl.spawns.push(spec);
+                let _ = tx.send(true);
+            }));
+            if rx.recv_timeout(TIMEOUT).expect("nyaw is not responding") {
+                break;
+            }
+            assert!(Instant::now() < deadline, "plugin {key} was not loaded");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = self.settled("screen");
     }
 
     fn scene(&self, scene: &SceneShot) {

@@ -51,7 +51,7 @@ each_look = false # 見た目ごとに起動し直すか
 steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{look}.webp" } }]
 ```
 
-`config` には、nyaw の設定ファイル（`apps/nyaw/crates/preferences` の表）と同じ形で何でも書ける。たとえば `design = { reduce_motion = true }` で動きを止め、`wrist = { design = "ring" }` で文字盤を決める。また、この PC のアプリ・通知・再生中メディアが写らないよう、`[[shot]]` には見本の通知（`notifications`）、見本の再生中メディア（`media`）、見本のアプリ一覧（`apps`）、見本の実行中ウィンドウ（`windows`）を指定できる。
+`config` には、nyaw の設定ファイル（`apps/nyaw/crates/preferences` の表）と同じ形で何でも書ける。たとえば `design = { reduce_motion = true }` で動きを止め、`wrist = { design = "ring" }` で文字盤を決める。また、この PC のアプリ・通知・再生中メディア・プラグインが写らないよう、`[[shot]]` には見本の通知（`notifications`）、見本の再生中メディア（`media`）、見本のアプリ一覧（`apps`）、見本の実行中ウィンドウ（`windows`）、見本のプラグイン（`plugins`）を指定できる。
 
 ### 手順（`steps`）
 
@@ -63,6 +63,7 @@ steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{loo
 | `"dashboard"`                                                                                           | X の二回押しでダッシュボードを開く（開いていれば閉じる）                                                                                                                                                                       |
 | `{ tutorial = 10 }`                                                                                     | チュートリアルの案内の「次へ」を 10 回押す                                                                                                                                                                                     |
 | `{ press = "monitor" }`                                                                                 | ダッシュボードのバーのボタンを押す（`menu`、`clock`、`now-playing`、`launcher`、`monitor`）。`now-playing` を使うときは、PC で再生中でも `[[shot]]` に見本の `media` が要る（省くと台本の検査でボタンが見つからない）          |
+| `{ open_plugin = "id" }`                                                                                | 読み込んだプラグインのページ（ID で指定）を 1024×768 のパネルとして開く                                                                                                                                                        |
 | `{ point = "screen" }`                                                                                  | パネルの中央を指す。`{ point = { on = "dashboard", at = [0.2, 0.5] } }` は、パネルの左上を 0、右下を 1 とした位置                                                                                                              |
 | `{ click = ... }`                                                                                       | `point` と同じ所をトリガーで押す                                                                                                                                                                                               |
 | `"release"`                                                                                             | 指すのをやめる                                                                                                                                                                                                                 |
