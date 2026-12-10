@@ -66,6 +66,19 @@ pub struct Source {
 }
 
 impl Source {
+    /// テスト用: アプリ `app` の、名前が `name` のウィンドウ（`target` は区別のための番号）。
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_window(name: &str, app: &str, target: isize) -> Self {
+        Self {
+            name: name.into(),
+            kind: SourceKind::Window,
+            icon: None,
+            app: Some(app.into()),
+            floating: false,
+            target,
+        }
+    }
+
     /// この取得元が `app` のウィンドウか（判定は [`InstalledApp::owns_window`]）。
     pub fn owned_by(&self, app: &InstalledApp) -> bool {
         self.kind == SourceKind::Window && app.owns_window(self.app.as_deref(), &self.name)

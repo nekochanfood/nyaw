@@ -16,7 +16,7 @@ A plugin is one folder with these files.
 
 | File                  | Contents                                                                   |
 | --------------------- | -------------------------------------------------------------------------- |
-| `plugin.toml`         | ID, name, version, and the API version it supports                         |
+| `plugin.toml`         | ID, name, version, the API version it supports, and its permissions        |
 | `init.luau`           | Code that runs when the plugin loads. It registers pages and timers        |
 | `locales/<lang>.toml` | Optional. Strings for `nyaw.t` (`en.toml`, `ja.toml`, and so on)           |
 
@@ -55,14 +55,33 @@ nyaw.page({
 
 The API:
 
-- `nyaw.ui`: `column`, `row`, `text`, `icon`, `button`, `switch`, `slider`
+- `nyaw.ui`: `column`, `row`, `layers`, `text`, `icon`, `image`, `button`, `switch`, `slider`, `progress`
 - `nyaw.t`: looks up a string. If the current language does not have it, English is used, and then the key itself
 - `nyaw.timer`: `after` (once), `every` (repeating), `cancel`
 - `nyaw.json`: `encode`, `decode`
+- `nyaw.media`: what is playing (`current`) and playback control (`play_pause`, `next`, `previous`, `seek`, `switch`, `open_app`). Needs the `media` permission
+
+`column` and `row` take alignment (`align`, `justify`), whether to fill their parent (`fill`), padding (`padding`), and width (`width`). Set `theme` to `light` or `dark` to draw the elements inside with that theme's colors, for example to match a background image. `layers` stacks its children; as the outermost element of a page, it covers the whole page without padding.
+
+`ui.image` shows only images nyaw has: `media:art` (the cover art), `media:backdrop` (the cover art blurred), and `media:app-icon` (the icon of the app that is playing).
 
 Colors are given by theme role (`neutral_text`, `neutral_text_low`, `accent_text`, `danger_text`), not by value, so that text stays readable when the theme changes. Icons are also chosen by name from the ones built into nyaw.
 
 The types and the list of names are in `apps/nyaw/plugins/nyaw.d.luau` in the repository. Give it to [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) as a definitions file to check types in your editor. An example plugin is in `apps/nyaw/plugins/examples`.
+
+## Permissions
+
+APIs that read from or control nyaw are only available to plugins that declare a permission in `permissions` in `plugin.toml`. When you enable an installed plugin, nyaw shows the permissions it declares and asks first.
+
+| Permission | APIs                                                   |
+| ---------- | ------------------------------------------------------ |
+| `media`    | `nyaw.media`, and `ui.image` images starting with `media:` |
+
+```toml title="plugin.toml"
+permissions = ["media"]
+```
+
+Ask for `nyaw.media` actions from page handlers (such as a button's). They run after the handler returns without an error. Actions asked for inside `render`, a timer, or while loading are not run. One handler can ask for up to 8 actions. Actions the player does not accept (those whose `controls` flag in `current` is `false`) are not run, and seek positions are capped at the track length.
 
 ## Load and try it
 
@@ -87,9 +106,11 @@ A plugin you put there does not run until you enable it. Enabling it shows the p
 
 Plugins loaded with `--plugins` run without being enabled, because the person who started nyaw chose them.
 
+Plugins bundled with nyaw (the now-playing screen) are part of nyaw, so they run without being enabled and without asking for permissions. They are listed under Plugins in the settings, but the only thing you can do there is reload them. Reloading reads the files built into nyaw again. The IDs bundled plugins use (those starting with `net.chanfoo.nyaw`) are not available to other plugins.
+
 ## Open it from the dashboard
 
-A running plugin with a page is listed under "Plugins" in the dashboard's launcher, and pressing it opens the page above the bar. Press the pin button under Plugins in the settings to also put a button for the page on the bar. Pinned pages follow the now-playing button, in the order you pinned them.
+A running plugin with a page is listed under "Plugins" in the dashboard's launcher, and pressing it opens the page above the bar. Bundled plugins (the now-playing screen) are not listed in the launcher; the now-playing button on the bar opens their page. Press the pin button under Plugins in the settings to also put a button for the page on the bar. Pinned pages follow the now-playing button, in the order you pinned them.
 
 ## Limits
 

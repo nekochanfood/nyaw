@@ -78,6 +78,7 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
     };
     let (state, danger): (SharedString, bool) = match (&p.error, p.source, p.disabled) {
         (Some(e), ..) => (e.clone().into(), true),
+        (None, Source::Bundled, _) => (i18n::t(cx, "plugins.bundled"), false),
         (None, Source::Dev, _) => (i18n::t(cx, "plugins.dev"), false),
         (None, _, true) => (i18n::t(cx, "plugins.disabled"), false),
         (None, _, false) => (i18n::t(cx, "plugins.running"), false),
@@ -92,9 +93,11 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
         Variant::Default,
     )
     .on_click(move |_, _, cx| plugins::reload(&key, cx));
-    // ページのある動いているプラグインは、ダッシュボードのバーに固定できる。
+    // ページのある動いているプラグインは、ダッシュボードのバーに固定できる。同梱のプラグイン（再生中の画面）は、
+    // バーに専用のボタンがあるので固定しない。同梱のプラグインは nyaw の一部なので、読み直しだけを出す（止まったときに
+    // 起動し直さずに戻せるように）。
     let running = p.error.is_none() && !p.disabled;
-    let pin = (running && p.page.is_some()).then(|| {
+    let pin = (running && p.page.is_some() && p.source != Source::Bundled).then(|| {
         let (key, pinned) = (p.key.clone(), p.pinned);
         components::icon_button(
             theme,
@@ -182,16 +185,23 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
         .children(toggle)
 }
 
+/// 権限の名前を、利用者に分かる言葉にする（知らない名前はそのまま）。
+fn permission(name: &str, cx: &App) -> String {
+    match name {
+        "media" => i18n::t(cx, "plugins.permission_media").to_string(),
+        other => other.to_string(),
+    }
+}
+
 /// 有効にする前に、何が動くのかと、使う権限を示して確かめる。
 fn confirm_enable(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App) {
     let permissions = if p.permissions.is_empty() {
         i18n::t(cx, "plugins.no_permissions")
     } else {
-        i18n::tf(
-            cx,
-            "plugins.permissions",
-            &[("list", &p.permissions.join(", "))],
-        )
+        let names: Vec<String> = (p.permissions.iter())
+            .map(|name| permission(name, cx))
+            .collect();
+        i18n::tf(cx, "plugins.permissions", &[("list", &names.join(", "))])
     };
     let body = format!("{}\n\n{permissions}", i18n::t(cx, "plugins.enable_body"));
     // 見せたフォルダーと権限で有効にする（開いている間に替わっていたら、有効にしない）。

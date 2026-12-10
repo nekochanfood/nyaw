@@ -1,5 +1,6 @@
 //! E2E: 本番のフレームループ（`ui::run_with`）で実物のダッシュボードを描き、バーに固定したプラグイン（例の数を数えるページ）の
-//! ボタンを押したときと同じくページをはめて、バーとページを実 GPU で描けることを確かめる。
+//! ボタンを押したときと同じくページをはめて、バーとページを実 GPU で描けることを確かめる。続けて、同梱のプラグインの
+//! 再生中の画面を、見本の曲で開いて描く。
 //!
 //! 画像を `target/tmp/dashboard-plugin-*.bmp` に書き出す。`--ignored` のときのみ実行する。
 
@@ -104,8 +105,12 @@ fn windows(cx: &mut gpui::App) -> Vec<(&'static str, gpui::AnyWindowHandle)> {
     found
 }
 
-/// フレームループのタスクで、バーとページを 1 枚ずつ撮る（Remote の中ではパネルを更新中のため描けない）。
-fn capture(remote: &Sender<ui::Remote>) -> Vec<(&'static str, ui::Frame)> {
+/// フレームループのタスクで、バーとページを 1 枚ずつ撮る（Remote の中ではパネルを更新中のため描けない）。`media` があれば、
+/// 撮る直前に再生中のメディアにする（フレームループは毎フレーム OS の再生中のメディアで上書きするため）。
+fn capture(
+    remote: &Sender<ui::Remote>,
+    media: Option<Arc<kernel::subsystems::media::NowPlaying>>,
+) -> Vec<(&'static str, ui::Frame)> {
     let shots = Arc::new(Mutex::new(Vec::new()));
     let out = shots.clone();
     on_app(remote, move |cx| {
@@ -114,7 +119,14 @@ fn capture(remote: &Sender<ui::Remote>) -> Vec<(&'static str, ui::Frame)> {
                 .timer(Duration::from_millis(50))
                 .await;
             for (name, h) in cx.update(windows) {
-                if let Ok(Ok(f)) = cx.update_window(h, |_, window, cx| ui::capture(window, cx)) {
+                let media = media.clone();
+                let shot = cx.update(|cx| {
+                    if media.is_some() {
+                        cx.default_global::<ui::PanelControl>().media = media;
+                    }
+                    cx.update_window(h, |_, window, cx| ui::capture(window, cx))
+                });
+                if let Ok(Ok(f)) = shot {
                     out.lock().unwrap().push((name, f));
                 }
             }
@@ -154,14 +166,83 @@ fn scenario(remote: &Sender<ui::Remote>) {
         (bar.read(cx).current(cx), counter(cx))
     });
     assert_eq!(current, Some(page), "the page is docked");
-    let shots = capture(remote);
+    save(capture(remote, None), "dashboard-plugin");
+    // 再生中のボタンを押したときと同じく、同梱のプラグインの再生中の画面を開く。
+    on_app(remote, |cx| {
+        plugins::load_bundled(cx);
+        cx.default_global::<ui::PanelControl>().media = Some(song());
+        let bar = dashboard(cx);
+        bar.update(cx, |d, cx| d.toggle(now_playing(), cx));
+    });
+    std::thread::sleep(Duration::from_millis(1500));
+    let current = on_app(remote, |cx| dashboard(cx).read(cx).current(cx));
+    assert_eq!(
+        current,
+        Some(now_playing()),
+        "the now playing page is docked"
+    );
+    save(capture(remote, Some(song())), "dashboard-now-playing");
+}
+
+fn now_playing() -> Page {
+    Page::Plugin {
+        key: plugins::NOW_PLAYING.into(),
+        dir: plugins::bundled_dir("now-playing"),
+    }
+}
+
+/// 見本の曲（ジャケットは色の段階）。
+fn song() -> Arc<kernel::subsystems::media::NowPlaying> {
+    use kernel::subsystems::media;
+    let size = 64u32;
+    let rgba: Vec<u8> = (0..size * size)
+        .flat_map(|i| {
+            let (x, y) = (i % size, i / size);
+            [(x * 4) as u8, (y * 4) as u8, 160, 255]
+        })
+        .collect();
+    let image = media::Image {
+        width: size,
+        height: size,
+        rgba: rgba.into(),
+    };
+    Arc::new(media::NowPlaying {
+        title: "Sample Song".into(),
+        artist: "Sample Artist".into(),
+        album: "Album".into(),
+        playing: true,
+        position: Duration::from_secs(65),
+        duration: Some(Duration::from_secs(200)),
+        at: std::time::Instant::now(),
+        app: media::App {
+            id: "Player.exe".into(),
+            name: "Player".into(),
+            icon: None,
+            exe: None,
+        },
+        art: Some(image.clone()),
+        backdrop: Some(image),
+        light: Some(false),
+        controls: media::Controls {
+            play_pause: true,
+            next: true,
+            previous: true,
+            seek: true,
+            raise: true,
+        },
+        sessions: 2,
+    })
+}
+
+/// バーとページの画像を `<prefix>-<名前>.bmp` に書き出し、何か描けていることを確かめる。
+fn save(shots: Vec<(&'static str, ui::Frame)>, prefix: &str) {
     let names: Vec<_> = shots.iter().map(|(n, _)| *n).collect();
     assert!(
         names.contains(&"bar") && names.contains(&"page"),
         "{names:?}"
     );
     for (name, frame) in &shots {
-        crate::dashboard_real::save(frame, &format!("dashboard-plugin-{name}.bmp"));
+        crate::dashboard_real::save(frame, &format!("{prefix}-{name}.bmp"));
         // 何か描けている（地の色だけではない）。
         let first = &frame.rgba[..4];
         let varied = frame.rgba.as_chunks::<4>().0.iter().any(|p| p != first);

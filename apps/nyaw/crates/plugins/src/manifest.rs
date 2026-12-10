@@ -8,6 +8,8 @@ use serde::Deserialize;
 pub const API: u32 = 1;
 /// 同梱プラグインのために予約した ID の名前空間。利用者のプラグインには使わせない。
 pub const RESERVED: &str = "net.chanfoo.nyaw";
+/// 宣言できる権限（AGENT.md の「権限」）。
+pub const PERMISSIONS: &[&str] = &[crate::media::PERMISSION];
 /// ID の長さの上限（バイト）。
 const MAX_ID: usize = 128;
 
@@ -60,8 +62,7 @@ impl Manifest {
         if m.api != API {
             return Err(Error::Api(m.api));
         }
-        // ponytail: 権限の種類はまだ無い。API を足す段階で、ここに種類の一覧を加える。
-        if let Some(p) = m.permissions.first() {
+        if let Some(p) = (m.permissions.iter()).find(|p| !PERMISSIONS.contains(&p.as_str())) {
             return Err(Error::Permission(p.clone()));
         }
         Ok(m)
