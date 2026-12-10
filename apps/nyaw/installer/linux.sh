@@ -64,6 +64,8 @@ install -m644 -t "$files" \
 # Qt SVG は clipPath に対応しないので、元のロゴのままでは背景の丸がロゴの外へはみ出す
 # ponytail: 一度だけ手で変換した。ロゴを変えたら作り直す。頻繁に変わるなら、パッケージングの時に生成する
 install -m644 "$root/assets/icons/nyaw.svg" "$files/nyaw.svg"
+# プラグインのパッケージ（.nyawplugin）のファイルのアイコン（MIME の型の名前にする）
+install -m644 "$root/assets/icons/nyaw-plugin.svg" "$files/application-x-nyaw-plugin.svg"
 docs=(steamaudio-THIRDPARTY.md LICENSE-{MPL,BRAND,MIT,APACHE})
 
 # 更新情報の対象とするリリースの範囲。`latest` は正式版だけを対象とするため、プレリリース版は
@@ -91,6 +93,7 @@ build_appimage() {
   install -Dm644 -t "$dir/usr/share/applications" "$files/nyaw.desktop"
   install -Dm644 -t "$dir/usr/share/icons/hicolor/scalable/apps" "$files/nyaw.svg"
   install -Dm644 -t "$dir/usr/share/mime/packages" "$files/nyaw-plugin.xml"
+  install -Dm644 -t "$dir/usr/share/icons/hicolor/scalable/mimetypes" "$files/application-x-nyaw-plugin.svg"
   install -m644 -t "$dir" "$files/nyaw.desktop" "$files/nyaw.svg"
   ln -s nyaw.svg "$dir/.DirIcon"
   # nyaw と子プロセスの環境変数を変えないよう、AppRun はスクリプトではなく実行ファイルへのリンクにする

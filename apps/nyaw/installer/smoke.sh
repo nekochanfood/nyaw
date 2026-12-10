@@ -115,6 +115,7 @@ case $format in
     [ "$(readlink -f /usr/bin/nyaw)" = /usr/lib/nyaw/nyaw ]
     # プラグインのパッケージ（.nyawplugin）を nyaw で開く関連付け
     [ -f /usr/share/mime/packages/nyaw-plugin.xml ]
+    [ -f /usr/share/icons/hicolor/scalable/mimetypes/application-x-nyaw-plugin.svg ]
     grep -qx 'MimeType=application/x-nyaw-plugin;' /usr/share/applications/nyaw.desktop
     nyaw=/usr/bin/nyaw
     ;;
