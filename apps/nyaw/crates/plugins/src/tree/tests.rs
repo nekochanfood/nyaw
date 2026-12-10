@@ -20,7 +20,10 @@ fn reads_a_tree() {
         }"#,
     )
     .unwrap();
-    let Node::Stack { row, gap, children } = node else {
+    let Node::Stack {
+        row, gap, children, ..
+    } = node
+    else {
         panic!("{node:?}")
     };
     assert!(!row);
@@ -56,6 +59,84 @@ fn reads_a_tree() {
     );
 }
 
+/// 重ね、画像、進み具合、配置とテーマの属性を読む。
+#[test]
+fn reads_layout_and_media_elements() {
+    let node = parse(
+        r#"return ui.layers { theme = "dark",
+            ui.image("media:backdrop", { dim = true, rounded = true }),
+            ui.column { align = "center", justify = "between", fill = true, padding = "lg", width = 9999,
+                ui.image("media:art", { size = 280, fallback = "music-note" }),
+                ui.text("Song", { truncate = true, max_width = 560 }),
+                ui.progress { id = "seek", value = 1.5, on_seek = function() end },
+                ui.button { id = "app", image = "media:app-icon", icon = "x", variant = "glass", tooltip = "Open" },
+            },
+        }"#,
+    )
+    .unwrap();
+    let Node::Layers { children, tone } = node else {
+        panic!("{node:?}")
+    };
+    assert_eq!(tone, Some(Tone::Dark));
+    assert!(matches!(
+        children[0],
+        Node::Image {
+            src: ImageSource::Backdrop,
+            size: None,
+            dim: true,
+            rounded: true,
+            ..
+        }
+    ));
+    let Node::Stack {
+        align,
+        justify,
+        fill,
+        padding,
+        width,
+        children,
+        ..
+    } = &children[1]
+    else {
+        panic!()
+    };
+    assert_eq!(
+        (*align, *justify, *fill),
+        (Some(Align::Center), Some(Align::Between), true)
+    );
+    assert_eq!(*padding, spacing::LG);
+    assert_eq!(*width, Some(4096.0), "大きさは上限に収める");
+    assert!(matches!(
+        children[0],
+        Node::Image {
+            src: ImageSource::Art,
+            size: Some(280.0),
+            fallback: Some(_),
+            ..
+        }
+    ));
+    assert!(matches!(
+        children[1],
+        Node::Text {
+            truncate: true,
+            max_width: Some(560.0),
+            ..
+        }
+    ));
+    assert!(matches!(
+        children[2],
+        Node::Progress {
+            value: 1.0,
+            on_seek: Some(_),
+            ..
+        }
+    ));
+    assert!(matches!(
+        &children[3],
+        Node::Button { image: Some(ImageSource::AppIcon), glass: true, tooltip: Some(t), variant: Variant::Ghost, .. } if t == "Open"
+    ));
+}
+
 /// 誤った木は、どの部品のどの属性かを示す文で拒む。
 #[test]
 fn rejects_bad_trees() {
@@ -72,7 +153,7 @@ fn rejects_bad_trees() {
     );
     assert_eq!(
         err("return ui.button { id = 'x' }"),
-        "button: label is required"
+        "button: label or icon is required"
     );
     assert_eq!(
         err("return ui.text('x', { size = 'huge' })"),
@@ -95,6 +176,24 @@ fn rejects_bad_trees() {
     assert_eq!(
         err("return ui.button { id = string.rep('x', 65), label = 'x' }"),
         "button: id must be 1 to 64 bytes"
+    );
+    assert_eq!(
+        err("return ui.image('https://example.com/a.png')"),
+        "image: unknown src \"https://example.com/a.png\"",
+        "画像は nyaw が持つものだけ"
+    );
+    assert_eq!(err("return ui.image()"), "image: src is required");
+    assert_eq!(
+        err("return ui.column { width = 'wide' }"),
+        "column: width has the wrong type"
+    );
+    assert_eq!(
+        err("return ui.row { theme = 'blue' }"),
+        "row: unknown theme \"blue\""
+    );
+    assert_eq!(
+        err("return ui.progress { value = 0.5 }"),
+        "progress: id is required"
     );
 }
 

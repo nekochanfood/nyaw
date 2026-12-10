@@ -12,6 +12,8 @@ end
 
 ui.column = kind("column")
 ui.row = kind("row")
+ui.layers = kind("layers")
+ui.progress = kind("progress")
 ui.button = kind("button")
 ui.switch = kind("switch")
 ui.slider = kind("slider")
@@ -27,6 +29,13 @@ function ui.icon(name, props)
 	props = props or {}
 	props.kind = "icon"
 	props.name = name
+	return props
+end
+
+function ui.image(src, props)
+	props = props or {}
+	props.kind = "image"
+	props.src = src
 	return props
 end
 

@@ -1,11 +1,14 @@
 //! 描画木: プラグインの `render` が返すテーブルを検査して [`Node`] にし、`design` の部品で描く。
 //! プラグインの値は実行時には型が保証されないので、ここで種類・属性・大きさを確かめる。
 
+use std::sync::Arc;
+
 use design::components::{self, Variant};
 use design::{Theme, font_size, icons, spacing};
 use gpui::{
-    AnyElement, App, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, rgba,
+    AnyElement, App, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderImage,
+    StatefulInteractiveElement, Styled, StyledImage, Window, div, img, prelude::FluentBuilder, px,
+    rgba,
 };
 use mlua::{Function, Table, Value};
 
@@ -15,6 +18,72 @@ const MAX_DEPTH: usize = 32;
 /// 1 つの文字列の属性の長さの上限と、木の文字列の合計の上限（バイト）。
 const MAX_STRING: usize = 4096;
 const MAX_BYTES: usize = 256 << 10;
+/// 大きさの属性（`width`、`size`）の上限（px）。
+const MAX_LENGTH: f64 = 4096.0;
+/// `ui.progress` のトラックの太さと、押せる範囲の高さ（px）。
+const PROGRESS_BAR_PX: f32 = 6.0;
+const PROGRESS_HIT_PX: f32 = 32.0;
+/// `ui.image` の `dim` で画像に重ねる、背景の色の濃さ（0..=255）。
+const DIM: u32 = 0x8c;
+/// `glass` のボタンを押したときなどに付く背景の濃さ。画像の上でも見えるよう、反対のテーマの色を使う。
+const GLASS_OPACITY: f32 = 0.125;
+
+/// 並べる部品の、横（`row`）または縦（`column`）と直交する向きの揃え方と、並べる向きの詰め方。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Align {
+    Start,
+    Center,
+    End,
+    /// 詰め方だけ: 両端に寄せて間を空ける。
+    Between,
+}
+
+/// 部品の中で使うテーマ（背景の画像の明暗に合わせるとき）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Tone {
+    Light,
+    Dark,
+}
+
+/// `ui.image` で出せる画像（`media:` は `media` の権限が要る）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ImageSource {
+    /// 再生中のメディアのジャケット。
+    Art,
+    /// ジャケットをぼかした背景。
+    Backdrop,
+    /// 再生中のアプリのアイコン。
+    AppIcon,
+}
+
+impl ImageSource {
+    fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "media:art" => ImageSource::Art,
+            "media:backdrop" => ImageSource::Backdrop,
+            "media:app-icon" => ImageSource::AppIcon,
+            _ => return None,
+        })
+    }
+}
+
+/// 描くときに `ui.image` へ渡す画像（無いものは `None`）。
+#[derive(Default, Clone)]
+pub struct Images {
+    pub art: Option<Arc<RenderImage>>,
+    pub backdrop: Option<Arc<RenderImage>>,
+    pub app_icon: Option<Arc<RenderImage>>,
+}
+
+impl Images {
+    fn get(&self, source: ImageSource) -> Option<Arc<RenderImage>> {
+        match source {
+            ImageSource::Art => self.art.clone(),
+            ImageSource::Backdrop => self.backdrop.clone(),
+            ImageSource::AppIcon => self.app_icon.clone(),
+        }
+    }
+}
 
 #[derive(Debug)]
 pub enum Node {
@@ -22,6 +91,19 @@ pub enum Node {
         row: bool,
         gap: f32,
         children: Vec<Node>,
+        /// 並べる向きと直交する向きの揃え方と、並べる向きの詰め方。
+        align: Option<Align>,
+        justify: Option<Align>,
+        /// 親の大きさいっぱいに広げる。
+        fill: bool,
+        padding: f32,
+        width: Option<f32>,
+        tone: Option<Tone>,
+    },
+    /// 子を重ねる（後の子ほど手前）。子はどれも重ねる範囲いっぱいに広がる。
+    Layers {
+        children: Vec<Node>,
+        tone: Option<Tone>,
     },
     Text {
         /// テストが `debug_selector` で探すための名前（任意）。
@@ -30,6 +112,25 @@ pub enum Node {
         size: f32,
         bold: bool,
         color: Color,
+        /// 収まらなければ末尾を省く。
+        truncate: bool,
+        max_width: Option<f32>,
+    },
+    Image {
+        src: ImageSource,
+        /// 一辺の長さ。省くと、親の大きさいっぱいに広げて切り抜く。
+        size: Option<f32>,
+        rounded: bool,
+        /// 文字が読めるよう、背景の色を重ねて暗く（明るく）する。
+        dim: bool,
+        /// 画像が無いときに代わりに出すアイコン（省くと何も出さない）。
+        fallback: Option<&'static design::Icon>,
+    },
+    /// 進み具合のバー。`on_seek` があれば、押した位置（0..=1）を渡す。
+    Progress {
+        id: String,
+        value: f32,
+        on_seek: Option<Function>,
     },
     Icon {
         icon: &'static design::Icon,
@@ -40,7 +141,12 @@ pub enum Node {
         id: String,
         label: String,
         icon: Option<&'static design::Icon>,
+        /// アイコンの代わりに出す画像（無ければ `icon`）。
+        image: Option<ImageSource>,
         variant: Variant,
+        /// `glass`: 画像の上に置くゴーストのボタン。
+        glass: bool,
+        tooltip: Option<String>,
         disabled: bool,
         on_press: Option<Function>,
     },
@@ -181,22 +287,41 @@ impl Parser {
             .ok_or("ui element without kind")?;
         let k = kind.as_str();
         Ok(match k {
-            "column" | "row" => {
-                let mut children = Vec::new();
-                for i in 1.. {
-                    let child: Value = t.raw_get(i).map_err(|e| format!("{k}: {e}"))?;
-                    if child.is_nil() {
-                        break;
-                    }
-                    children.push(self.node(child, depth + 1)?);
-                }
-                Node::Stack {
-                    row: k == "row",
-                    gap: self.choice(&t, k, "gap", gap)?.unwrap_or(spacing::MD),
-                    children,
-                }
-            }
+            "column" | "row" => Node::Stack {
+                row: k == "row",
+                gap: self.choice(&t, k, "gap", gap)?.unwrap_or(spacing::MD),
+                children: self.children(&t, k, depth)?,
+                align: self.choice(&t, k, "align", align)?,
+                justify: self.choice(&t, k, "justify", justify)?,
+                fill: flag(&t, "fill", k)?,
+                padding: self.choice(&t, k, "padding", gap)?.unwrap_or(0.0),
+                width: length(&t, "width", k)?,
+                tone: self.choice(&t, k, "theme", tone)?,
+            },
+            "layers" => Node::Layers {
+                children: self.children(&t, k, depth)?,
+                tone: self.choice(&t, k, "theme", tone)?,
+            },
+            "image" => Node::Image {
+                src: self
+                    .choice(&t, k, "src", ImageSource::parse)?
+                    .ok_or("image: src is required")?,
+                size: length(&t, "size", k)?,
+                rounded: flag(&t, "rounded", k)?,
+                dim: flag(&t, "dim", k)?,
+                fallback: self
+                    .string(&t, "fallback", k)?
+                    .map(|n| icon(&n))
+                    .transpose()?,
+            },
+            "progress" => Node::Progress {
+                id: self.id(&t, k)?,
+                value: fraction(&t, k)?,
+                on_seek: function(&t, "on_seek", k)?,
+            },
             "text" => Node::Text {
+                truncate: flag(&t, "truncate", k)?,
+                max_width: length(&t, "max_width", k)?,
                 id: self.string(&t, "id", k)?,
                 text: self.string(&t, "text", k)?.unwrap_or_default(),
                 size: self
@@ -222,49 +347,62 @@ impl Parser {
                     .choice(&t, k, "color", Color::parse)?
                     .unwrap_or(Color::NeutralText),
             },
-            "button" => Node::Button {
-                id: self.id(&t, k)?,
-                label: self
-                    .string(&t, "label", k)?
-                    .ok_or("button: label is required")?,
-                icon: self.string(&t, "icon", k)?.map(|n| icon(&n)).transpose()?,
-                variant: self
+            "button" => {
+                let (variant, glass) = self
                     .choice(&t, k, "variant", |v| {
                         Some(match v {
-                            "default" => Variant::Default,
-                            "primary" => Variant::Primary,
-                            "danger" => Variant::Danger,
-                            "ghost" => Variant::Ghost,
+                            "default" => (Variant::Default, false),
+                            "primary" => (Variant::Primary, false),
+                            "danger" => (Variant::Danger, false),
+                            "ghost" => (Variant::Ghost, false),
+                            "glass" => (Variant::Ghost, true),
                             _ => return None,
                         })
                     })?
-                    .unwrap_or(Variant::Default),
-                disabled: flag(&t, "disabled", k)?,
-                on_press: function(&t, "on_press", k)?,
-            },
+                    .unwrap_or((Variant::Default, false));
+                let label = self.string(&t, "label", k)?.unwrap_or_default();
+                let icon = self.string(&t, "icon", k)?.map(|n| icon(&n)).transpose()?;
+                let image = self.choice(&t, k, "image", ImageSource::parse)?;
+                if label.is_empty() && icon.is_none() && image.is_none() {
+                    return Err("button: label or icon is required".into());
+                }
+                Node::Button {
+                    id: self.id(&t, k)?,
+                    label,
+                    icon,
+                    image,
+                    variant,
+                    glass,
+                    tooltip: self.string(&t, "tooltip", k)?,
+                    disabled: flag(&t, "disabled", k)?,
+                    on_press: function(&t, "on_press", k)?,
+                }
+            }
             "switch" => Node::Switch {
                 id: self.id(&t, k)?,
                 on: flag(&t, "on", k)?,
                 on_change: function(&t, "on_change", k)?,
             },
-            "slider" => {
-                let value = match raw(&t, "value", k)? {
-                    Value::Nil => 0.0,
-                    Value::Integer(i) => i as f64,
-                    Value::Number(n) => n,
-                    _ => return Err(format!("{k}: value has the wrong type")),
-                };
-                if !value.is_finite() {
-                    return Err("slider: value must be a finite number".into());
-                }
-                Node::Slider {
-                    id: self.id(&t, k)?,
-                    value: value.clamp(0.0, 1.0) as f32,
-                    on_change: function(&t, "on_change", k)?,
-                }
-            }
+            "slider" => Node::Slider {
+                id: self.id(&t, k)?,
+                value: fraction(&t, k)?,
+                on_change: function(&t, "on_change", k)?,
+            },
             _ => return Err(format!("unknown ui element kind {kind:?}")),
         })
+    }
+
+    /// 配列の部分（子の部品）。
+    fn children(&mut self, t: &Table, kind: &str, depth: usize) -> Result<Vec<Node>, String> {
+        let mut children = Vec::new();
+        for i in 1.. {
+            let child: Value = t.raw_get(i).map_err(|e| format!("{kind}: {e}"))?;
+            if child.is_nil() {
+                break;
+            }
+            children.push(self.node(child, depth + 1)?);
+        }
+        Ok(children)
     }
 
     /// 文字列の属性。Rust に写す前に、1 つの長さと木の合計の長さを確かめる（同じ長い文字列を多くの部品で使い回せるため）。
@@ -317,6 +455,53 @@ impl Parser {
     }
 }
 
+fn align(name: &str) -> Option<Align> {
+    Some(match name {
+        "start" => Align::Start,
+        "center" => Align::Center,
+        "end" => Align::End,
+        _ => return None,
+    })
+}
+
+fn justify(name: &str) -> Option<Align> {
+    match name {
+        "between" => Some(Align::Between),
+        _ => align(name),
+    }
+}
+
+fn tone(name: &str) -> Option<Tone> {
+    Some(match name {
+        "light" => Tone::Light,
+        "dark" => Tone::Dark,
+        _ => return None,
+    })
+}
+
+fn number(t: &Table, key: &str, kind: &str) -> Result<Option<f64>, String> {
+    let n = match raw(t, key, kind)? {
+        Value::Nil => return Ok(None),
+        Value::Integer(i) => i as f64,
+        Value::Number(n) => n,
+        _ => return Err(format!("{kind}: {key} has the wrong type")),
+    };
+    if !n.is_finite() {
+        return Err(format!("{kind}: {key} must be a finite number"));
+    }
+    Ok(Some(n))
+}
+
+/// 大きさの属性（px。0 から [`MAX_LENGTH`] に収める）。
+fn length(t: &Table, key: &str, kind: &str) -> Result<Option<f32>, String> {
+    Ok(number(t, key, kind)?.map(|n| n.clamp(0.0, MAX_LENGTH) as f32))
+}
+
+/// `value` の属性（0..=1 に収める）。
+fn fraction(t: &Table, kind: &str) -> Result<f32, String> {
+    Ok(number(t, "value", kind)?.unwrap_or(0.0).clamp(0.0, 1.0) as f32)
+}
+
 fn raw(t: &Table, key: &str, kind: &str) -> Result<Value, String> {
     t.raw_get(key).map_err(|e| format!("{kind}: {key}: {e}"))
 }
@@ -343,17 +528,62 @@ pub trait Handler: Clone + 'static {
     fn call(&self, f: &Function, args: Value, window: &mut Window, cx: &mut App);
 }
 
-/// [`Node`] を GPUI の要素にする。
-pub fn element(node: Node, theme: &Theme, handler: &impl Handler) -> AnyElement {
+/// [`Node`] を GPUI の要素にする。`images` は `ui.image` に出す画像。
+pub fn element(node: Node, theme: &Theme, handler: &impl Handler, images: &Images) -> AnyElement {
+    let children = |children: Vec<Node>, theme: &Theme| -> Vec<AnyElement> {
+        (children.into_iter())
+            .map(|c| element(c, theme, handler, images))
+            .collect()
+    };
     match node {
-        Node::Stack { row, gap, children } => {
+        Node::Stack {
+            row,
+            gap,
+            children: nodes,
+            align,
+            justify,
+            fill,
+            padding,
+            width,
+            tone,
+        } => {
+            let theme = &toned(theme, tone);
             let base = if row {
                 div().flex().flex_row().items_center()
             } else {
                 div().flex().flex_col()
             };
             base.gap(px(gap))
-                .children(children.into_iter().map(|c| element(c, theme, handler)))
+                .p(px(padding))
+                .when(fill, |d| d.size_full())
+                .when_some(width, |d, w| d.w(px(w)))
+                .when_some(align, |d, a| match a {
+                    Align::Start | Align::Between => d.items_start(),
+                    Align::Center => d.items_center(),
+                    Align::End => d.items_end(),
+                })
+                .when_some(justify, |d, j| match j {
+                    Align::Start => d.justify_start(),
+                    Align::Center => d.justify_center(),
+                    Align::End => d.justify_end(),
+                    Align::Between => d.justify_between(),
+                })
+                .children(children(nodes, theme))
+                .into_any_element()
+        }
+        Node::Layers {
+            children: nodes,
+            tone,
+        } => {
+            let theme = &toned(theme, tone);
+            div()
+                .relative()
+                .size_full()
+                .children(
+                    children(nodes, theme)
+                        .into_iter()
+                        .map(|c| div().absolute().inset_0().child(c)),
+                )
                 .into_any_element()
         }
         Node::Text {
@@ -362,6 +592,8 @@ pub fn element(node: Node, theme: &Theme, handler: &impl Handler) -> AnyElement 
             size,
             bold,
             color,
+            truncate,
+            max_width,
         } => {
             let weight = if bold {
                 FontWeight::BOLD
@@ -372,6 +604,8 @@ pub fn element(node: Node, theme: &Theme, handler: &impl Handler) -> AnyElement 
                 .text_size(px(size))
                 .font_weight(weight)
                 .text_color(rgba(color.of(theme)))
+                .when(truncate, |d| d.min_w_0().truncate())
+                .when_some(max_width, |d, w| d.max_w(px(w)))
                 .when_some(id, |d, id| d.debug_selector(move || id))
                 .child(text)
                 .into_any_element()
@@ -380,20 +614,139 @@ pub fn element(node: Node, theme: &Theme, handler: &impl Handler) -> AnyElement 
             .size(px(size))
             .color(rgba(color.of(theme)))
             .into_any_element(),
+        Node::Image {
+            src,
+            size,
+            rounded,
+            dim,
+            fallback,
+        } => {
+            // 広げた画像は、ページの角に合わせて丸める。
+            let radius = px(match (rounded, size) {
+                (false, _) => 0.0,
+                (true, Some(_)) => design::radius::LG,
+                (true, None) => design::radius::XL,
+            });
+            let sized = |d: gpui::Div| match size {
+                Some(s) => d.size(px(s)),
+                None => d.size_full(),
+            };
+            let picture = match (images.get(src), fallback) {
+                (Some(image), _) => {
+                    let i = img(image).rounded(radius);
+                    match size {
+                        Some(s) => i.size(px(s)),
+                        None => i.size_full().object_fit(gpui::ObjectFit::Cover),
+                    }
+                    .into_any_element()
+                }
+                (None, Some(glyph)) => sized(div())
+                    .rounded(radius)
+                    .bg(rgba(theme.control))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(design::icon(glyph).size(px(48.0)))
+                    .into_any_element(),
+                (None, None) => sized(div()).into_any_element(),
+            };
+            sized(div().relative())
+                .child(picture)
+                .when(dim, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(radius)
+                            .bg(rgba(theme.background & !0xff | DIM)),
+                    )
+                })
+                .into_any_element()
+        }
+        Node::Progress { id, value, on_seek } => {
+            let bounds = std::rc::Rc::new(std::cell::Cell::new(gpui::Bounds::default()));
+            let measured = bounds.clone();
+            div()
+                .id(gpui::SharedString::from(id.clone()))
+                .debug_selector(move || id)
+                // 横に並べると残りの幅、縦に並べると親の幅いっぱいに広がる。
+                .flex_1()
+                .w_full()
+                .min_w_0()
+                .h(px(PROGRESS_HIT_PX))
+                .relative()
+                .flex()
+                .items_center()
+                .child(
+                    gpui::canvas(move |b, _, _| measured.set(b), |_, _, _, _| {})
+                        .absolute()
+                        .inset_0(),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(PROGRESS_BAR_PX))
+                        .rounded(px(design::radius::FULL))
+                        .bg(rgba(theme.neutral_text_low & !0xff | 0x55))
+                        .child(
+                            div()
+                                .h_full()
+                                .w(gpui::relative(value))
+                                .rounded(px(design::radius::FULL))
+                                .bg(rgba(theme.neutral_text)),
+                        ),
+                )
+                .when_some(on_seek, |d, f| {
+                    let h = handler.clone();
+                    d.on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
+                        let b = bounds.get();
+                        let at =
+                            f32::from(e.position.x - b.origin.x) / f32::from(b.size.width).max(1.0);
+                        h.call(&f, Value::Number(at.clamp(0.0, 1.0) as f64), window, cx);
+                    })
+                })
+                .into_any_element()
+        }
         Node::Button {
             id,
             label,
             icon,
+            image,
             variant,
+            glass,
+            tooltip,
             disabled,
             on_press,
         } => {
-            let mut b = match icon {
-                Some(glyph) => components::content_button(theme, id, variant)
-                    .child(design::icon(glyph).size(px(font_size::LG)))
-                    .child(label),
-                None => components::button(theme, id, label, variant),
+            let picture = match (image.and_then(|i| images.get(i)), icon) {
+                (Some(image), _) => Some(img(image).size(px(font_size::LG)).into_any_element()),
+                (None, Some(glyph)) => Some(
+                    design::icon(glyph)
+                        .size(px(font_size::LG))
+                        .into_any_element(),
+                ),
+                (None, None) => None,
             };
+            let mut b = match (picture, label.is_empty()) {
+                (Some(picture), _) => components::content_button(theme, id, variant)
+                    .child(picture)
+                    .when(!label.is_empty(), |b| b.child(label)),
+                (None, _) => components::button(theme, id, label, variant),
+            };
+            if glass {
+                // 背景の画像に埋もれないよう、反対のテーマの色を薄く敷く。
+                let contrast = if *theme == Theme::LIGHT {
+                    Theme::DARK
+                } else {
+                    Theme::LIGHT
+                };
+                b = b
+                    .ghost_background(&contrast)
+                    .background_opacity(GLASS_OPACITY);
+            }
+            if let Some(tooltip) = tooltip {
+                b = b.tooltip(tooltip);
+            }
             if disabled {
                 b = b.disabled();
             } else if let Some(f) = on_press {
@@ -423,6 +776,15 @@ pub fn element(node: Node, theme: &Theme, handler: &impl Handler) -> AnyElement 
             })
             .into_any_element()
         }
+    }
+}
+
+/// `tone` を指定した部品の中で使うテーマ。
+fn toned(theme: &Theme, tone: Option<Tone>) -> Theme {
+    match tone {
+        Some(Tone::Light) => Theme::LIGHT,
+        Some(Tone::Dark) => Theme::DARK,
+        None => *theme,
     }
 }
 
