@@ -521,14 +521,16 @@ impl Script {
                     e(format!("no plugin.toml in {}", plugin.path.display()));
                 } else {
                     match std::fs::read_to_string(&manifest)
-                        .ok()
-                        .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
-                        .and_then(|t| t.get("id").and_then(|v| v.as_str()).map(str::to_string))
+                        .map_err(|err| err.to_string())
+                        .and_then(|t| check_plugin_manifest(&t))
                     {
-                        Some(id) => {
+                        Ok(id) => {
                             known_plugins.insert(id);
                         }
-                        None => e(format!("invalid plugin.toml in {}", plugin.path.display())),
+                        Err(reason) => e(format!(
+                            "invalid plugin.toml in {}: {reason}",
+                            plugin.path.display()
+                        )),
                     }
                 }
             }
@@ -720,6 +722,49 @@ pub fn scripts(dir: &Path) -> Result<Vec<PathBuf>, String> {
         .collect();
     paths.sort();
     Ok(paths)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PluginManifest {
+    id: String,
+    #[allow(dead_code)]
+    name: String,
+    #[allow(dead_code)]
+    version: String,
+    api: u32,
+    #[serde(default)]
+    permissions: Vec<String>,
+}
+
+/// `plugin.toml` の書式を、`plugins::Manifest::parse` と同じ規則で確かめる（`studio` のライブラリは `plugins` に依存しないため）。
+fn check_plugin_manifest(text: &str) -> Result<String, String> {
+    const API: u32 = 1;
+    const RESERVED: &str = "net.chanfoo.nyaw";
+    const PERMISSIONS: &[&str] = &["media"];
+    const MAX_ID: usize = 128;
+
+    let m: PluginManifest = toml::from_str(text).map_err(|e| e.message().to_string())?;
+    let valid_part = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with('-')
+            && !s.ends_with('-')
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    if m.id.len() > MAX_ID || m.id.split('.').count() < 3 || !m.id.split('.').all(valid_part) {
+        return Err(format!("invalid plugin id: {:?}", m.id));
+    }
+    if m.id == RESERVED || m.id.starts_with(&format!("{RESERVED}.")) {
+        return Err(format!("plugin id {:?} is reserved", m.id));
+    }
+    if m.api != API {
+        return Err(format!("plugin api {} is not supported", m.api));
+    }
+    if let Some(p) = (m.permissions.iter()).find(|p| !PERMISSIONS.contains(&p.as_str())) {
+        return Err(format!("unknown permission: {p:?}"));
+    }
+    Ok(m.id)
 }
 
 #[cfg(test)]
@@ -1129,8 +1174,32 @@ steps = [{ press = "now-playing" }]
         std::fs::create_dir_all(&good).unwrap();
         std::fs::create_dir_all(&empty).unwrap();
         std::fs::create_dir_all(&invalid).unwrap();
-        std::fs::write(good.join("plugin.toml"), "id = \"com.example.a\"\n").unwrap();
-        std::fs::write(invalid.join("plugin.toml"), "name = \"No ID\"\n").unwrap();
+        std::fs::write(
+            good.join("plugin.toml"),
+            "id = \"com.example.a\"\nname = \"A\"\nversion = \"1.0.0\"\napi = 1\npermissions = [\"media\"]\n",
+        )
+        .unwrap();
+        std::fs::write(invalid.join("plugin.toml"), "id = \"com.example.a\"\n").unwrap();
+
+        assert!(
+            check_plugin_manifest("id = \"bad\"\nname = \"A\"\nversion = \"1\"\napi = 1").is_err()
+        );
+        assert!(
+            check_plugin_manifest(
+                "id = \"net.chanfoo.nyaw.x\"\nname = \"A\"\nversion = \"1\"\napi = 1"
+            )
+            .is_err()
+        );
+        assert!(
+            check_plugin_manifest("id = \"com.example.a\"\nname = \"A\"\nversion = \"1\"\napi = 2")
+                .is_err()
+        );
+        assert!(
+            check_plugin_manifest(
+                "id = \"com.example.a\"\nname = \"A\"\nversion = \"1\"\napi = 1\npermissions = [\"net\"]"
+            )
+            .is_err()
+        );
 
         let s = parse(
             &format!(

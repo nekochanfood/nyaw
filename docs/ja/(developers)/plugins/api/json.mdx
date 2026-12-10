@@ -29,7 +29,7 @@ nyaw.json.encode(value: any) -> string
 ### 変換規則と注意点
 
 - 1から連番の整数キーのみを持つテーブルは JSON 配列（`[...]`）としてエンコードされます。
-- 文字列キーを持つテーブルは JSON オブジェクト（`{...}`）としてエンコードされます。
+- 文字列キーのみを持つテーブルは JSON オブジェクト（`{...}`）としてエンコードされます。1から連番の整数キーと文字列キーが混在するテーブルは JSON 配列として扱われ、文字列キーは出力されません。
 - 関数、スレッド、循環参照を含むテーブルなど JSON で表現できない値を渡すと実行時エラーになります。
 
 ## `nyaw.json.decode(text)`
@@ -54,6 +54,8 @@ local JSON_NULL = nyaw.json.decode("null")
 local ok, data = pcall(nyaw.json.decode, rawText)
 if not ok then
 	print("failed to decode json:", data)
+elseif type(data) ~= "table" then
+	print("expected a JSON object")
 elseif data.value == nil or data.value == JSON_NULL then
 	print("value is missing or null")
 end

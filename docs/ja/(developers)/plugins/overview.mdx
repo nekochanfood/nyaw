@@ -8,7 +8,7 @@ icon: BookOpen
   プラグイン機能は開発中であり、API や仕様は今後変更される場合があります。
 </Callout>
 
-nyaw のプラグインは [Luau](https://luau.org/) で記述し、nyaw の VR 空間内に独自のページ（パネル）や機能を追加する仕組みです。nyaw はプラグインごとに独立したサンドボックス済みの Luau 実行環境を用意し、宣言的な UI ツリーを nyaw 本体のデザインシステムで直接描画します。
+nyaw のプラグインは [Luau](https://luau.org/) で記述し、nyaw の VR 空間内に独自のページ（パネル）や手首の時計のカスタム文字盤を追加する仕組みです。nyaw はプラグインごとに独立したサンドボックス済みの Luau 実行環境を用意し、宣言的な UI ツリーを nyaw 本体のデザインシステムで直接描画します。
 
 <ShotCarousel
   slides={[
@@ -43,7 +43,7 @@ nyaw のプラグインは [Luau](https://luau.org/) で記述し、nyaw の VR 
 | ファイル | 必須 | 内容 |
 | --- | --- | --- |
 | `plugin.toml` | 必須 | プラグイン ID、名前、バージョン、対応 API バージョン、使用する権限の宣言 |
-| `init.luau` | 必須 | 読み込み時に実行される Luau コード。ページの登録（`nyaw.page`）やタイマーの開始を行います |
+| `init.luau` | 必須 | 読み込み時に実行される Luau コード。ページの登録（`nyaw.page`）、文字盤の登録（`nyaw.watch.face`）、タイマーの開始を行います |
 | `locales/<言語>.toml` | 任意 | [`nyaw.t`](/ja/docs/plugins/api/nyaw#nyaw-t) で参照する多言語テキスト（`en.toml`、`ja.toml` など） |
 
 ## プラグインの読み込み元
@@ -64,6 +64,7 @@ nyaw は次の3つの読み込み元からプラグインを扱います。
 | --- | --- | --- |
 | [`nyaw`](/ja/docs/plugins/api/nyaw) | ページ登録（`page`）、多言語テキスト取得（`t`）、ログ出力（`print`） | なし |
 | [`nyaw.ui`](/ja/docs/plugins/api/ui) | レイアウト、テキスト、アイコン、画像、ボタン、スイッチ、スライダー、プログレスバー | なし（`media:*` 画像のみ `media`） |
+| [`nyaw.watch`](/ja/docs/plugins/api/watch) | 手首の時計のカスタム文字盤登録（`face`） | なし |
 | [`nyaw.timer`](/ja/docs/plugins/api/timer) | 遅延実行（`after`）、定期実行（`every`）、停止（`cancel`） | なし |
 | [`nyaw.json`](/ja/docs/plugins/api/json) | JSON のエンコード・デコード（`encode`、`decode`） | なし |
 | [`nyaw.media`](/ja/docs/plugins/api/media) | 再生中メディアの情報取得（`current`）と再生操作 | `media` |

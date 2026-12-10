@@ -90,7 +90,7 @@ nyaw.ui.text(text: string, props: TextProps?) -> Element
 | --- | --- | --- | --- |
 | `text` (1st arg) | `string` | Required | String to render (up to 4096 bytes). |
 | `id` | `string?` | None | Optional identifier for debugging and testing. |
-| `size` | `Size?` | `"md"` | Font size (`"sm"`, `"md"`, `"lg"`, `"xl"`, `"xxl"`). |
+| `size` | `(Size \| number)?` | `"md"` | Font size as a named token (`"sm"`, `"md"`, `"lg"`, `"xl"`, `"xxl"`) or a pixel number (0–4096, useful for large watch face numerals). |
 | `weight` | `("normal" \| "bold")?` | `"normal"` | Font weight. |
 | `color` | `Color?` | `"neutral_text"` | Semantic theme colour role (`"neutral_text"`, `"neutral_text_low"`, `"accent_text"`, `"danger_text"`). |
 | `truncate` | `boolean?` | `false` | Clips overflow onto a single line with an ellipsis when `true`. |

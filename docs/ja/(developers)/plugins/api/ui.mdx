@@ -90,7 +90,7 @@ nyaw.ui.text(text: string, props: TextProps?) -> Element
 | --- | --- | --- | --- |
 | `text`（第1引数） | `string` | 必須 | 表示する文字列（最大4096バイト）。 |
 | `id` | `string?` | なし | デバッグ・テスト用の識別子（任意）。 |
-| `size` | `Size?` | `"md"` | 文字サイズ（`"sm"` / `"md"` / `"lg"` / `"xl"` / `"xxl"`）。 |
+| `size` | `(Size \| number)?` | `"md"` | 文字サイズ。サイズ名（`"sm"` / `"md"` / `"lg"` / `"xl"` / `"xxl"`）または px 数値（0〜4096。文字盤の大きな数字などに利用）。 |
 | `weight` | `("normal" \| "bold")?` | `"normal"` | 文字の太さ。 |
 | `color` | `Color?` | `"neutral_text"` | テーマの色役割（`"neutral_text"` / `"neutral_text_low"` / `"accent_text"` / `"danger_text"`）。 |
 | `truncate` | `boolean?` | `false` | `true` にすると1行に収まらない末尾を省略記号で切り詰めます。 |
