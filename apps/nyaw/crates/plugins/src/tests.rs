@@ -916,7 +916,7 @@ fn pinned_plugins_line_up_on_the_bar(cx: &mut TestAppContext) {
     let _ = fs::remove_file(&path);
     cx.update(|cx| {
         cx.set_global(Plugins {
-            pins_path: Some(path.clone()),
+            pin_store: PinStore::File(path.clone()),
             ..Plugins::default()
         });
         for dir in [&first, &second, &pageless] {
@@ -934,11 +934,52 @@ fn pinned_plugins_line_up_on_the_bar(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(
-        read_pins(&path),
+        read_pins(&path).unwrap(),
         ["com.example.first", "com.example.pageless"]
     );
     for dir in [&first, &second, &pageless] {
         let _ = fs::remove_dir_all(dir);
     }
     let _ = fs::remove_file(&path);
+}
+
+/// 固定を書けなければ設定の画面で知らせ（固定のたびに重ねない）、後の保存が書けたら消す。
+#[gpui::test]
+fn an_unsaved_pin_is_reported_until_a_later_save_succeeds(cx: &mut TestAppContext) {
+    let path = std::env::temp_dir().join(format!("nyaw-pins-{}.toml", std::process::id()));
+    let _ = fs::remove_file(&path);
+    let unsaved = |cx: &mut App| {
+        (notices(cx).iter())
+            .filter(|n| n.key == "plugins.pin_unsaved")
+            .count()
+    };
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            pin_store: PinStore::Broken("the config folder is unknown".into()),
+            ..Plugins::default()
+        });
+        pin("com.example.a", true, cx);
+        pin("com.example.b", true, cx);
+        assert_eq!(unsaved(cx), 1);
+        cx.global_mut::<Plugins>().pin_store = PinStore::File(path.clone());
+        pin("com.example.a", false, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| assert_eq!(unsaved(cx), 0));
+    assert_eq!(read_pins(&path).unwrap(), ["com.example.b"]);
+    let _ = fs::remove_file(&path);
+}
+
+/// 読めない固定のファイルは、空から始めた固定で上書きしない。
+#[test]
+fn a_broken_pin_file_is_an_error() {
+    let path = std::env::temp_dir().join(format!("nyaw-pins-broken-{}.toml", std::process::id()));
+    fs::write(&path, "pinned = 3").unwrap();
+    assert!(read_pins(&path).is_err());
+    let _ = fs::remove_file(&path);
+    assert_eq!(
+        read_pins(&path),
+        Ok(Vec::new()),
+        "無いのは、何も固定していないこと"
+    );
 }

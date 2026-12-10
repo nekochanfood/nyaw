@@ -54,8 +54,9 @@ pub fn replace_file(path: &Path, contents: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
+    // 一時ファイルはプロセスごとに分ける（同じファイルを置き換えるほかの nyaw と、書きかけを混ぜないため）。
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
     let mut file = fs::File::create(&tmp)?;
     file.write_all(contents.as_bytes())?;
@@ -258,7 +259,7 @@ mod tests {
         replace_file(&path, "b").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "b");
         let mut tmp = path.as_os_str().to_owned();
-        tmp.push(".tmp");
+        tmp.push(format!(".{}.tmp", std::process::id()));
         assert!(!std::path::PathBuf::from(tmp).exists());
         let _ = fs::remove_file(&path);
     }

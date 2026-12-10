@@ -473,7 +473,10 @@ impl Screen {
                 let glyph = (p.icon.as_deref())
                     .and_then(plugins::icon)
                     .unwrap_or(&icons::PUZZLE_PIECE);
-                let page = Page::Plugin(p.key.clone().into());
+                let page = Page::Plugin {
+                    key: p.key.clone().into(),
+                    dir: p.dir.clone(),
+                };
                 app_tile(
                     theme,
                     format!("dashboard-plugin-tile-{n}"),

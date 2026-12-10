@@ -185,8 +185,11 @@ pub enum Page {
     Launcher,
     Debug,
     Settings,
-    /// プラグインのページ（プラグインのキー。`plugins::page_spec`）。
-    Plugin(SharedString),
+    /// プラグインのページ（`plugins::page_spec`）。同じ ID でも、別のフォルダーのプラグインは別のページにする。
+    Plugin {
+        key: SharedString,
+        dir: std::path::PathBuf,
+    },
 }
 
 /// ダッシュボード（バー）。左からメニュー（デバッグ・設定のポップオーバー）・時刻と電池（クイック設定）・
