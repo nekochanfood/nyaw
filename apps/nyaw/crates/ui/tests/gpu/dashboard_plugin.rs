@@ -122,6 +122,8 @@ fn capture(remote: &Sender<ui::Remote>) -> Vec<(&'static str, ui::Frame)> {
 }
 
 fn scenario(remote: &Sender<ui::Remote>) {
+    // フレームループが回り出すまで待つ（`dashboard_real` と同じ）。
+    std::thread::sleep(Duration::from_secs(2));
     on_app(remote, |cx| {
         let example = concat!(
             env!("CARGO_MANIFEST_DIR"),
