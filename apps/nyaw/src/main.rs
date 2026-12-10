@@ -17,19 +17,27 @@ fn main() -> ExitCode {
     if std::env::args().any(|a| a == "--console") {
         os::attach_console();
     }
+    // 動いている間はロックを持つ（パッケージを開いたときに、動いている nyaw があるかを知るため）。パッケージを写すだけの
+    // 起動（動いている nyaw があるとき）は、ログのファイルを開かない（動いている nyaw のログを入れ替えないため）。
+    let instance = os::data_dir().and_then(|d| os::hold_instance(&d.join("instance.lock")).ok());
+    let opens_package = std::env::args()
+        .skip(1)
+        .any(|a| !a.starts_with('-') && plugins::is_package(std::path::Path::new(&a)));
+    let copy_only = opens_package && matches!(instance, Some(None));
     let config = config::load();
-    init_logger(config.as_ref().ok().and_then(|c| c.logger.level.clone()));
+    init_logger(
+        config.as_ref().ok().and_then(|c| c.logger.level.clone()),
+        !copy_only,
+    );
     let config = config.unwrap_or_else(|e| {
         logger::warn!("failed to read config file, starting with defaults", path = ?config::path(), error = e);
         config::Config::default()
     });
     let args = Args::parse(std::env::args().skip(1));
-    // 動いている間はロックを持つ（パッケージを開いたときに、動いている nyaw があるかを知るため）。
-    let instance = os::data_dir().and_then(|d| os::hold_instance(&d.join("instance.lock")).ok());
     if !args.packages.is_empty() {
         install_packages(&args.packages);
-        // 動いている nyaw があれば、その見張りがインストールするので、画面は起動しない。
-        if matches!(instance, Some(None)) {
+        // 動いている nyaw があれば、その見張りが一覧に出すので、画面は起動しない。
+        if copy_only {
             return ExitCode::SUCCESS;
         }
     }
@@ -260,13 +268,14 @@ fn start_profiler(path: Option<PathBuf>) -> profiler::Profiler {
 }
 
 /// 標準エラー出力と `os::log_dir()/nyaw.log` に出力するロガーを初期化する。レベルの優先順位は `NYAW_LOG` > 設定ファイルの `logger.level`（既定 info）。
-fn init_logger(from_config: Option<String>) {
+/// `to_file` が偽なら、ログのファイルには書かない（標準エラーだけ）。
+fn init_logger(from_config: Option<String>, to_file: bool) {
     let requested = std::env::var("NYAW_LOG")
         .ok()
         .filter(|value| !value.is_empty())
         .or(from_config);
     let level = requested.as_deref().and_then(|s| s.parse().ok());
-    let path = os::log_dir().map(|d| d.join("nyaw.log"));
+    let path = os::log_dir().filter(|_| to_file).map(|d| d.join("nyaw.log"));
     let file = path.as_ref().map(logger::FileSink::create);
 
     let mut logger = Logger::new(level.unwrap_or(Level::Info)).sink(StderrSink);
@@ -294,7 +303,8 @@ fn init_logger(from_config: Option<String>) {
             path = p.display(),
             error = e
         ),
-        (None, _) => logger::warn!("no log file location, using stderr only"),
+        (None, _) if to_file => logger::warn!("no log file location, using stderr only"),
+        (None, _) => {}
     }
 }
 

@@ -30,18 +30,48 @@ pub(crate) fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     unpack(&bytes)
 }
 
-/// パッケージ `package` を検査して、インストール先 `root` に `<ID>.nyawplugin` の名前で写す（同じ名前のものは置き換える
-/// ので、同じプラグインの新しい版で更新できる）。写した先を返す。
+/// パッケージ `package` を検査して、インストール先 `root` に写し、写した先を返す。同じ ID のパッケージがインストール先に
+/// あれば（名前が違っても）それを置き換えて更新し、無ければ `<ID>.nyawplugin` の名前で置く。同じ ID のプラグインを
+/// フォルダーで置いてあるときは、置き換えずに失敗にする（フォルダーは利用者が手で置いたもので、消せないため）。
 pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
-    let files = read(package)?;
+    let manifest = manifest(&read(package)?)?;
+    let to = match installed(root, &manifest.id) {
+        Some(dir) if os::is_dir(&dir) => {
+            return Err(format!(
+                "a folder with the same id is installed; remove it first: {}",
+                dir.display()
+            ));
+        }
+        Some(file) => file,
+        None => root.join(format!("{}.{EXTENSION}", manifest.id)),
+    };
+    os::copy_file(package, &to).map_err(|e| e.to_string())?;
+    Ok(to)
+}
+
+/// ファイル `files` の宣言（`plugin.toml`）。
+fn manifest(files: &[(String, Vec<u8>)]) -> Result<Manifest, String> {
     let manifest = (files.iter())
         .find(|(p, _)| p == "plugin.toml")
         .ok_or("plugin.toml is missing")?;
     let text = std::str::from_utf8(&manifest.1).map_err(|_| "plugin.toml: not UTF-8")?;
-    let manifest = Manifest::parse(text, false).map_err(|e| e.to_string())?;
-    let to = root.join(format!("{}.{EXTENSION}", manifest.id));
-    os::copy_file(package, &to).map_err(|e| e.to_string())?;
-    Ok(to)
+    Manifest::parse(text, false).map_err(|e| e.to_string())
+}
+
+/// インストール先 `root` に置いた、ID が `id` のプラグイン（フォルダーかパッケージ）。宣言を読めないものは見ない。
+fn installed(root: &Path, id: &str) -> Option<PathBuf> {
+    let dirs = os::subdirs(root).unwrap_or_default();
+    let packages = (os::files(root).unwrap_or_default().into_iter()).filter(|f| is_package(f));
+    dirs.into_iter().chain(packages).find(|entry| {
+        let files = if os::is_dir(entry) {
+            os::read_file(&entry.join("plugin.toml"), SIZE_LIMIT)
+                .map(|text| vec![("plugin.toml".to_string(), text)])
+                .map_err(|e| e.to_string())
+        } else {
+            read(entry)
+        };
+        files.and_then(|f| manifest(&f)).is_ok_and(|m| m.id == id)
+    })
 }
 
 /// zip の中身を、プラグインのフォルダーからの相対パス（区切りは `/`、並びはパスの順）と中身の組にする。`plugin.toml`

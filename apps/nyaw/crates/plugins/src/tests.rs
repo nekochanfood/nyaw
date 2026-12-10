@@ -1298,3 +1298,14 @@ fn a_package_runs_without_unpacking(cx: &mut TestAppContext) {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+/// 拡張子がパッケージのものでも、フォルダーならフォルダーとして読む。
+#[gpui::test]
+fn a_folder_with_the_package_extension_is_a_folder(cx: &mut TestAppContext) {
+    let dir = plugin_dir("folder.nyawplugin", "com.example.folder", COUNTER);
+    cx.update(|cx| {
+        load_now(&dir, Source::Dev, cx);
+        assert_eq!(list(cx)[0].page.as_deref(), Some("Counter"));
+    });
+    assert!(exists(&dir));
+}
