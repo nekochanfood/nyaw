@@ -178,7 +178,7 @@ pub fn show(dashboard: PanelId, cx: &mut App) {
 }
 
 /// ダッシュボードにドッキングする画面の種類。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
     QuickSettings,
     /// メディア再生中画面（[`Screen`]）。
@@ -187,6 +187,11 @@ pub enum Page {
     Launcher,
     Debug,
     Settings,
+    /// プラグインのページ（`plugins::page_spec`）。同じ ID でも、別のフォルダーのプラグインは別のページにする。
+    Plugin {
+        key: SharedString,
+        dir: std::path::PathBuf,
+    },
 }
 
 /// ダッシュボード（バー）。左からメニュー（デバッグ・設定のポップオーバー）・時刻と電池（クイック設定）・

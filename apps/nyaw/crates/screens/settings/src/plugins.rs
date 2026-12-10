@@ -92,6 +92,30 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
         Variant::Default,
     )
     .on_click(move |_, _, cx| plugins::reload(&key, cx));
+    // ページのある動いているプラグインは、ダッシュボードのバーに固定できる。
+    let running = p.error.is_none() && !p.disabled;
+    let pin = (running && p.page.is_some()).then(|| {
+        let (key, pinned) = (p.key.clone(), p.pinned);
+        components::icon_button(
+            theme,
+            id("pin"),
+            &design::icons::PUSH_PIN,
+            i18n::t(
+                cx,
+                if pinned {
+                    "plugins.unpin"
+                } else {
+                    "plugins.pin"
+                },
+            ),
+            if pinned {
+                Variant::Primary
+            } else {
+                Variant::Default
+            },
+        )
+        .on_click(move |_, _, cx| plugins::pin(&key, !pinned, cx))
+    });
     let installed = p.source == Source::Installed;
     let remove = installed.then(|| {
         let p = p.clone();
@@ -152,6 +176,7 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
                         .child(state),
                 ),
         )
+        .children(pin)
         .child(reload)
         .children(remove)
         .children(toggle)

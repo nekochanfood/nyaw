@@ -35,7 +35,8 @@ fn plugin_row(theme: &Theme, panel: PanelId, p: ::plugins::Summary, cx: &App) ->
                 false,
             )
             .on_click(move |_, _, cx| {
-                let spec = ::plugins::page_spec(panel, key.clone(), dir.clone(), title.clone());
+                let spec =
+                    ::plugins::page_spec(panel, key.clone(), dir.clone(), title.clone(), |_, _| {});
                 cx.default_global::<PanelControl>().spawns.push(spec);
             })
             .into_any_element()

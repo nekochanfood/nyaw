@@ -8,6 +8,7 @@ license = "MPL-2.0"
 test-support = []
 
 [dependencies]
+plugins.workspace = true
 preferences.workspace = true
 chrono.workspace = true
 design.workspace = true

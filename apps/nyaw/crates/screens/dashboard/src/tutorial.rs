@@ -583,13 +583,13 @@ impl Dashboard {
         let gone: Vec<PanelId> = self
             .pages
             .iter()
-            .filter(|&&(page, id)| Some(page) != keep && !closed(id, cx))
+            .filter(|(page, id)| Some(page) != keep.as_ref() && !closed(*id, cx))
             .map(|&(_, id)| id)
             .collect();
         for id in gone {
             close(id, cx);
         }
-        self.pages.retain(|&(page, _)| Some(page) == keep);
+        self.pages.retain(|(page, _)| Some(page) == keep.as_ref());
     }
 
     /// 練習用のウィンドウを閉じる（バーのボタンも消える）。

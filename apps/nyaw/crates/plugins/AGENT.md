@@ -91,6 +91,10 @@ API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義�
 - **リンク**: `os::read_tree` はシンボリックリンクをたどらない。調べた後にファイルをリンクへ差し替えられても、リンクの先は読まない（Linux は `O_NOFOLLOW`、Windows はリンクそのものを開いて種類を確かめる）。フォルダーを調べた後にリンクへ差し替える競合は防いでいない。インストール先に書き込める人は、プラグインそのものを置けるからである。
 - **同梱プラグイン**: まだ無い。最初の同梱プラグイン（再生中の画面）を足す段階で置き場所を決める。
 
+## ダッシュボードのボタン
+
+ページのある動いているプラグインは、ダッシュボード（`dashboard`）のランチャーの「プラグイン」に並び、バーに固定したものはバーにも並ぶ（`bar`。再生中のボタンの後に、固定した順）。ボタンのアイコンは `nyaw.page` の `icon`（無ければパズルのピース）。固定は設定の画面の「プラグイン」のピンのボタンで切り替え、`os::config_dir()` の `plugin-pins.toml` に ID の列として書く。許可と違って安全に関わらないので、ロックはかけず、別のスレッドで一時ファイルから置き換える（`write_pins`。後から頼んだ保存がもう書いていたら、古い列では上書きしない）。書けなかったら設定の画面で知らせる（`plugins.pin_unsaved`）。設定のフォルダーが分からないときと、起動時にファイルを読めなかったときも、保存は失敗にする（読めなかったファイルを、空から始めた固定で上書きしないため）。保存は固定の列をすべて書くので、後の保存が書けたら、前の失敗の通知を消す。固定はプラグインの ID で持つので、動いていないプラグインの固定も残し、動き出せばまた並ぶ。
+
 ## 読み込みと読み直し
 
 インストール先と、`set_dev_dirs` で指定したフォルダー（`--plugins=<dir>`）の下の各フォルダーを、1 つのプラグインとして読む。`start`（`app_shell` が呼ぶ）が、500ms ごとにファイルの更新時刻と大きさを別のスレッドで調べ、変わったフォルダーだけを読み直す（`os::tree_stamp`、`os::read_tree`）。`init.luau` の実行はメインスレッドで行う。読み直すと、開いているページは描き直す。
@@ -101,14 +105,17 @@ API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義�
 plugins::set_dev_dirs(dirs);              // 開発用に読み込むフォルダー（起動の最初に一度だけ）
 plugins::installed_dir();                 // インストール先
 plugins::start(cx);                       // 許可の読み込み、読み込みと見張りを始める
-plugins::list(cx) -> Vec<Summary>;        // 一覧（名前、版、権限、出どころ、有効か、ページの題名、止まった理由）
+plugins::list(cx) -> Vec<Summary>;        // 一覧（名前、版、権限、出どころ、有効か、ページの題名とアイコン、固定、止まった理由）
+plugins::bar(cx) -> Vec<Summary>;         // バーに並べるもの（固定した順。ページがあって動いているもの）
+plugins::pin(key, on, cx);                // バーへの固定を切り替える
+plugins::icon(name);                      // `nyaw.page` の `icon` の名前からアイコン
 plugins::enable(target, permissions, cx); // 見せた権限を許可して有効にする
 plugins::disable(target, cx);             // 無効にしてすぐに止める
 plugins::reload(key, cx);                 // 次の見張りで読み直す
 plugins::remove(target, cx);              // 止めて許可を消し、フォルダーを消す
 plugins::notices(cx);                     // 管理の操作の、まだ解けていない失敗
 plugins::open_installed_dir();            // インストール先をファイルマネージャーで開く
-plugins::page_spec(from, key, dir, title); // プラグインのページを開く起動仕様
+plugins::page_spec(from, key, dir, title, opened); // プラグインのページを開く起動仕様（開いたら opened を呼ぶ）
 plugins::load_now(dir, source, cx);       // テストと検証用: すぐに読み込む
 Manifest::parse(text, bundled);           // plugin.toml の検査
 valid_id(id);                             // 逆ドメインの ID か

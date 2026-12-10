@@ -20,7 +20,7 @@ fn plugin_dir(name: &str, id: &str, code: &str) -> PathBuf {
 
 const COUNTER: &str = r#"
 local count = 0
-nyaw.page { title = "Counter", render = function()
+nyaw.page { title = "Counter", icon = "plus", render = function()
     return nyaw.ui.column {
         nyaw.ui.text(tostring(count), { id = "count-" .. count }),
         nyaw.ui.button { id = "inc", label = "+1", on_press = function() count += 1 end },
@@ -49,7 +49,7 @@ fn open<'a>(cx: &'a mut TestAppContext, dir: &Path, key: &str) -> &'a mut Visual
     let (_, cx) = cx.add_window_view(move |window, cx| {
         load_now(&dir, Source::Dev, cx);
         let dir = dir.clone();
-        Host(page_spec(1, key, dir, "Counter".into()).build(2, window, cx))
+        Host(page_spec(1, key, dir, "Counter".into(), |_, _| {}).build(2, window, cx))
     });
     cx.run_until_parked();
     cx
@@ -84,6 +84,8 @@ fn a_page_renders_and_handles_presses(cx: &mut TestAppContext) {
             permissions: Vec::new(),
             disabled: false,
             page: Some("Counter".into()),
+            icon: Some("plus".into()),
+            pinned: false,
             error: None,
         }]
     );
@@ -888,4 +890,96 @@ fn another_instances_changes_are_picked_up(cx: &mut TestAppContext) {
         );
     });
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// 知らないアイコンの名前は、読み込みの失敗にする。
+#[gpui::test]
+fn an_unknown_page_icon_fails_the_load(cx: &mut TestAppContext) {
+    let code = r#"nyaw.page { title = "X", icon = "nope", render = function() return nyaw.ui.column {} end }"#;
+    let dir = plugin_dir("bad-icon", "com.example.bad-icon", code);
+    cx.update(|cx| {
+        cx.set_global(Plugins::default());
+        load_now(&dir, Source::Dev, cx);
+        let error = list(cx)[0].error.clone().unwrap_or_default();
+        assert!(error.contains("unknown icon"), "{error}");
+    });
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// バーには、固定した順に、ページのあるプラグインだけを並べる。固定はファイルに書き、読み戻せる。
+#[gpui::test]
+fn pinned_plugins_line_up_on_the_bar(cx: &mut TestAppContext) {
+    let first = plugin_dir("pin-first", "com.example.first", COUNTER);
+    let second = plugin_dir("pin-second", "com.example.second", COUNTER);
+    let pageless = plugin_dir("pin-pageless", "com.example.pageless", "local x = 1");
+    let path = first.parent().unwrap().join("pins.toml");
+    let _ = fs::remove_file(&path);
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            pin_store: PinStore::File(path.clone()),
+            ..Plugins::default()
+        });
+        for dir in [&first, &second, &pageless] {
+            load_now(dir, Source::Dev, cx);
+        }
+        assert!(bar(cx).is_empty(), "固定するまでは並べない");
+        pin("com.example.second", true, cx);
+        pin("com.example.first", true, cx);
+        pin("com.example.pageless", true, cx);
+        let keys: Vec<_> = bar(cx).into_iter().map(|p| p.key).collect();
+        assert_eq!(keys, ["com.example.second", "com.example.first"]);
+        pin("com.example.second", false, cx);
+        let keys: Vec<_> = bar(cx).into_iter().map(|p| p.key).collect();
+        assert_eq!(keys, ["com.example.first"]);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        read_pins(&path).unwrap(),
+        ["com.example.first", "com.example.pageless"]
+    );
+    for dir in [&first, &second, &pageless] {
+        let _ = fs::remove_dir_all(dir);
+    }
+    let _ = fs::remove_file(&path);
+}
+
+/// 固定を書けなければ設定の画面で知らせ（固定のたびに重ねない）、後の保存が書けたら消す。
+#[gpui::test]
+fn an_unsaved_pin_is_reported_until_a_later_save_succeeds(cx: &mut TestAppContext) {
+    let path = std::env::temp_dir().join(format!("nyaw-pins-{}.toml", std::process::id()));
+    let _ = fs::remove_file(&path);
+    let unsaved = |cx: &mut App| {
+        (notices(cx).iter())
+            .filter(|n| n.key == "plugins.pin_unsaved")
+            .count()
+    };
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            pin_store: PinStore::Broken("the config folder is unknown".into()),
+            ..Plugins::default()
+        });
+        pin("com.example.a", true, cx);
+        pin("com.example.b", true, cx);
+        assert_eq!(unsaved(cx), 1);
+        cx.global_mut::<Plugins>().pin_store = PinStore::File(path.clone());
+        pin("com.example.a", false, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| assert_eq!(unsaved(cx), 0));
+    assert_eq!(read_pins(&path).unwrap(), ["com.example.b"]);
+    let _ = fs::remove_file(&path);
+}
+
+/// 読めない固定のファイルは、空から始めた固定で上書きしない。
+#[test]
+fn a_broken_pin_file_is_an_error() {
+    let path = std::env::temp_dir().join(format!("nyaw-pins-broken-{}.toml", std::process::id()));
+    fs::write(&path, "pinned = 3").unwrap();
+    assert!(read_pins(&path).is_err());
+    let _ = fs::remove_file(&path);
+    assert_eq!(
+        read_pins(&path),
+        Ok(Vec::new()),
+        "無いのは、何も固定していないこと"
+    );
 }

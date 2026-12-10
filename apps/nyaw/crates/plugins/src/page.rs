@@ -22,8 +22,16 @@ pub struct PluginPage {
 
 /// パネル `from` の隣に、フォルダー `dir` のプラグイン `key` のページを開く（[`crate::Summary`] の値）。
 /// `title` はナビゲーションバーの題名。開くまでに同じ ID を別のフォルダーが使っても、そのプラグインは出さない。
-pub fn page_spec(from: PanelId, key: String, dir: PathBuf, title: String) -> PanelSpec {
+/// 開いたら、そのパネルを `opened` に渡す。
+pub fn page_spec(
+    from: PanelId,
+    key: String,
+    dir: PathBuf,
+    title: String,
+    opened: impl FnOnce(PanelId, &mut App) + 'static,
+) -> PanelSpec {
     PanelSpec::spawn(from, move |panel, _, cx: &mut Context<PluginPage>| {
+        opened(panel, cx);
         let view = cx.weak_entity();
         let watched = key.clone();
         cx.update_global::<Plugins, _>(|p, _| p.views.push((watched, panel, view)));

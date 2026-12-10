@@ -7,6 +7,7 @@ local ticking: number? = nil
 
 nyaw.page({
 	title = nyaw.t("title"),
+	icon = "timer",
 	render = function()
 		return ui.column({
 			gap = "lg",

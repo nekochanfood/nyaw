@@ -49,6 +49,8 @@ pub(crate) struct Launcher {
     tiles: Vec<Tile>,
     /// 起動中のアプリ（[`Tile::Running`] が参照）。
     running: Vec<RunningApp>,
+    /// ページのあるプラグイン（[`Tile::Plugin`] が参照）。
+    plugins: Vec<plugins::Summary>,
 }
 
 impl Launcher {
@@ -69,6 +71,7 @@ impl Launcher {
 #[derive(Debug, Clone, PartialEq)]
 enum LauncherRow {
     RunningHeader,
+    PluginsHeader,
     AllAppsHeader,
     Note(SharedString),
     /// 読み込み中（スピナー付き注記）。
@@ -92,6 +95,8 @@ enum Tile {
     },
     /// チュートリアルの練習用のウィンドウ（案内の最中だけ、起動中のアプリの先頭に置く）。
     Practice,
+    /// [`Launcher::plugins`] のインデックス。押すとそのページをはめる。
+    Plugin { at: usize, n: usize },
 }
 
 impl Screen {
@@ -238,6 +243,23 @@ impl Screen {
             l.push_tiles(running);
         }
 
+        // 動いていてページのあるプラグイン。無ければ見出しごと出さない。
+        l.plugins = plugins::list(cx)
+            .into_iter()
+            .filter(|p| p.page.is_some() && p.error.is_none() && !p.disabled)
+            .collect();
+        let plugin_tiles: Vec<_> = (l.plugins.iter())
+            .enumerate()
+            .filter(|(_, p)| matches(p.page.as_deref().unwrap_or(&p.name)))
+            .enumerate()
+            .map(|(n, (at, _))| Tile::Plugin { at, n })
+            .collect();
+        if !plugin_tiles.is_empty() {
+            l.rows
+                .extend([LauncherRow::Separator, LauncherRow::PluginsHeader]);
+            l.push_tiles(plugin_tiles);
+        }
+
         l.rows
             .extend([LauncherRow::Separator, LauncherRow::AllAppsHeader]);
         // 起動中判定（ドット表示）は、ウィンドウの実行ファイル名・名前を 1 回だけ小文字化して照合する。
@@ -364,6 +386,9 @@ impl Screen {
             LauncherRow::AllAppsHeader => {
                 section(&theme, i18n::t(cx, "dashboard.all_apps")).into_any_element()
             }
+            LauncherRow::PluginsHeader => {
+                section(&theme, i18n::t(cx, "dashboard.plugins")).into_any_element()
+            }
             LauncherRow::Note(text) => div()
                 .px(px(spacing::SM))
                 .pb(px(spacing::SM))
@@ -443,6 +468,29 @@ impl Screen {
                 let _ = this.dashboard.update(cx, |d, cx| d.open_practice(cx));
             }))
             .into_any_element(),
+            Tile::Plugin { at, n } => {
+                let p = &self.launcher.plugins[at];
+                let glyph = (p.icon.as_deref())
+                    .and_then(plugins::icon)
+                    .unwrap_or(&icons::PUZZLE_PIECE);
+                let page = Page::Plugin {
+                    key: p.key.clone().into(),
+                    dir: p.dir.clone(),
+                };
+                app_tile(
+                    theme,
+                    format!("dashboard-plugin-tile-{n}"),
+                    tile_icon(glyph),
+                    p.page.as_deref().unwrap_or(&p.name),
+                    false,
+                    window,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let page = page.clone();
+                    let _ = this.dashboard.update(cx, |d, cx| d.toggle(page, cx));
+                }))
+                .into_any_element()
+            }
             Tile::App {
                 at,
                 n,
