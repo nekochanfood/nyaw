@@ -96,14 +96,20 @@ impl<'a> Pen<'a> {
         }
         // 1 周を 96 本の線で近似する（文字盤の大きさでは折れ目が見えない）。
         let steps = ((span * 96.0).ceil() as usize).max(1);
-        let mut path = self.line(width, round);
-        for i in 0..=steps {
+        // 1 周なら輪として閉じる（終わりを始まりに重ねて描くと、半透明のとき継ぎ目が濃くなる）。
+        let ring = span >= 1.0;
+        let mut path = self.line(width, round && !ring);
+        let last = if ring { steps - 1 } else { steps };
+        for i in 0..=last {
             let p = self.at(from + span * i as f32 / steps as f32, reach);
             if i == 0 {
                 path.move_to(p)
             } else {
                 path.line_to(p)
             }
+        }
+        if ring {
+            path.close();
         }
         if let Ok(path) = path.build() {
             self.window.paint_path(path, rgba(color));
