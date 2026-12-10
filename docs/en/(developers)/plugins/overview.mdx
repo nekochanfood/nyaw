@@ -8,7 +8,7 @@ icon: BookOpen
   Plugins are under active development, and the API may change.
 </Callout>
 
-nyaw plugins are written in [Luau](https://luau.org/) and add custom pages (panels) and features inside VR. nyaw gives each plugin an isolated, sandboxed Luau runtime and renders its declarative UI tree directly using nyaw's native design system.
+nyaw plugins are written in [Luau](https://luau.org/) and add custom pages (panels) and wrist clock watch faces inside VR. nyaw gives each plugin an isolated, sandboxed Luau runtime and renders its declarative UI tree directly using nyaw's native design system.
 
 <ShotCarousel
   slides={[
@@ -43,7 +43,7 @@ A plugin can be distributed either as a folder or as a `.nyawplugin` package (a 
 | File | Required | Purpose |
 | --- | --- | --- |
 | `plugin.toml` | Required | Declares plugin ID, name, version, supported API version, and requested permissions |
-| `init.luau` | Required | Entry-point Luau script executed on load to register a page (`nyaw.page`) and timers |
+| `init.luau` | Required | Entry-point Luau script executed on load to register a page (`nyaw.page`), watch faces (`nyaw.watch.face`), and timers |
 | `locales/<lang>.toml` | Optional | Localised strings looked up with [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t) (`en.toml`, `ja.toml`, and so on) |
 
 ## Plugin sources
@@ -64,6 +64,7 @@ The plugin API is organised into namespaces by responsibility.
 | --- | --- | --- |
 | [`nyaw`](/en/docs/plugins/api/nyaw) | Page registration (`page`), localisation (`t`), logging (`print`) | None |
 | [`nyaw.ui`](/en/docs/plugins/api/ui) | Layouts, text, icons, images, buttons, switches, sliders, progress bars | None (`media` for `media:*` images) |
+| [`nyaw.watch`](/en/docs/plugins/api/watch) | Custom wrist clock watch face registration (`face`) | None |
 | [`nyaw.timer`](/en/docs/plugins/api/timer) | One-shot (`after`), repeating (`every`), and cancellable (`cancel`) timers | None |
 | [`nyaw.json`](/en/docs/plugins/api/json) | JSON serialisation and parsing (`encode`, `decode`) | None |
 | [`nyaw.media`](/en/docs/plugins/api/media) | Active media metadata (`current`) and playback control | `media` |

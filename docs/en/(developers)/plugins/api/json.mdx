@@ -28,8 +28,8 @@ nyaw.json.encode(value: any) -> string
 
 ### Conversion rules and caveats
 
-- Tables with consecutive integer keys starting at 1 are encoded as JSON arrays (`[...]`).
-- Tables with string keys are encoded as JSON objects (`{...}`).
+- Tables with only consecutive integer keys starting at 1 are encoded as JSON arrays (`[...]`).
+- Tables with only string keys are encoded as JSON objects (`{...}`). Mixed tables that contain both consecutive 1-based integer keys and string keys are encoded as JSON arrays, dropping the string keys.
 - Passing unsupported values—such as functions, threads, or cyclic tables—raises a runtime error.
 
 ## `nyaw.json.decode(text)`
@@ -54,6 +54,8 @@ local JSON_NULL = nyaw.json.decode("null")
 local ok, data = pcall(nyaw.json.decode, rawText)
 if not ok then
 	print("failed to decode json:", data)
+elseif type(data) ~= "table" then
+	print("expected a JSON object")
 elseif data.value == nil or data.value == JSON_NULL then
 	print("value is missing or null")
 end

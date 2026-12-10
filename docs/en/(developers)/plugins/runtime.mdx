@@ -19,8 +19,8 @@ Right after populating the `nyaw` API, nyaw enables Luau sandbox mode and marks 
 
 Plugin code runs synchronously on the same main thread as the nyaw UI.
 
-1. **Load**: nyaw executes `init.luau` to register a page (`nyaw.page`) and initial timers.
-2. **Render**: While a page is open, nyaw calls `render` on the initial draw, after every interaction handler, after every timer tick, and after a hot reload, validating the returned element tree before drawing.
+1. **Load**: nyaw executes `init.luau` to register a page (`nyaw.page`), watch faces (`nyaw.watch.face`), and initial timers.
+2. **Render**: While a page is open, nyaw calls `render` on the initial draw, after every interaction handler, after every timer tick, and after a hot reload. For an active watch face, nyaw calls `render` every second while awake and only on minute changes in AOD, validating the returned element tree before drawing.
 3. **Interaction**: When the user clicks a button, toggles a switch, drags a slider, or seeks a progress bar, nyaw invokes the callback, dispatches any queued `nyaw.media` actions if the handler succeeded, and calls `render` again.
 4. **Hot reload**: A background watcher checks plugin folders every 500 ms for timestamp or size changes (reading up to 2 folders per scan). Changed folders are reloaded into a fresh VM and open pages redraw immediately.
 
@@ -55,6 +55,8 @@ Execution time is measured in wall-clock time via Luau interrupt hooks, so catch
 | Single string property length | 4096 bytes (UTF-8) |
 | Total text bytes across one UI tree | 256 KiB |
 | `width`, `size`, and `max_width` range | 0–4096 px (clamped) |
+| Watch faces per plugin | 16 |
+| Watch face ID / name length | 1–64 bytes / 1–256 bytes |
 | Concurrent active timers | 256 |
 | Minimum `nyaw.timer.every` interval | 0.01 s |
 | `nyaw.media` actions per handler call | 8 |
@@ -66,7 +68,7 @@ Execution time is measured in wall-clock time via Luau interrupt hooks, so catch
 
 ## Errors and recovery
 
-When a syntax error, runtime error, UI validation error, or budget violation occurs, nyaw drops the plugin's VM, cancels its timers, and displays the error message with file name and line number on the plugin page.
+When a syntax error, runtime error, UI validation error, or budget violation occurs, nyaw drops the plugin's VM, cancels its timers, and displays the error message with file name and line number on the plugin page. If an active watch face fails, nyaw automatically falls back to the default built-in watch face so the time stays legible.
 
 <Shot
   name="plugins-error"

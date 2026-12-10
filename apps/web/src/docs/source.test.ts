@@ -27,6 +27,7 @@ const PAGES = [
   "/plugins/runtime",
   "/plugins/api/nyaw",
   "/plugins/api/ui",
+  "/plugins/api/watch",
   "/plugins/api/timer",
   "/plugins/api/json",
   "/plugins/api/media",

@@ -181,3 +181,36 @@ steps = [
   { wait = 800 },
   { panel = { role = "screen", out = "features/plugins-ui-image-{theme}.webp", size = 1024 } },
 ]
+
+# 腕時計の文字盤プラグイン（examples/big-clock）: 文字盤の描画と、設定の選択画面
+[[shot]]
+name = "watch-face"
+each_look = true
+config = { setup = { done = true }, design = { reduce_motion = true } }
+plugins = [{ path = "../../../apps/nyaw/plugins/examples/big-clock", enabled = true }]
+steps = [
+  { wait = 3000 },
+  { set = { wrist_design = "io.github.example.big-clock/big", clock = "10:09:30" } },
+  { panel = { role = "wrist", out = "features/plugins-watch-face-{theme}.webp", size = 256 } },
+  "dashboard",
+  { press = "clock" },
+  { until = "screen" },
+  { wait = 1000 },
+  { click = { on = "screen", at = [
+    0.944,
+    0.07,
+  ] } },
+  { wait = 2000 },
+  # 外観 → 時計・文字盤
+  { click = { on = "screen", at = [
+    0.115,
+    0.227,
+  ] } },
+  { wait = 800 },
+  { click = { on = "screen", at = [
+    0.55,
+    0.74,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/plugins-watch-settings-{theme}.webp", size = 1024 } },
+]

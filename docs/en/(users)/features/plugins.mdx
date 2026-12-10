@@ -1,6 +1,6 @@
 ---
 title: Plugins
-description: Install plugins, review permissions when enabling them, open and pin plugin pages on the dashboard, and manage them in Settings.
+description: Install plugins, review permissions when enabling them, use plugin pages and watch faces, and manage them in Settings.
 icon: PuzzlePiece
 ---
 
@@ -8,7 +8,7 @@ icon: PuzzlePiece
   Plugins are under active development. Currently, plugins are installed by placing a plugin folder or package (`.nyawplugin`) in the install directory, or by opening a `.nyawplugin` package with nyaw.
 </Callout>
 
-Plugins are programs that add screens and features to nyaw. A plugin's screen opens above the [dashboard](/en/docs/features/dashboard) as a standard [panel](/en/docs/features/panels), so it can be moved, detached, pinned in space, or closed just like any other screen.
+Plugins are programs that add screens, [wrist clock](/en/docs/features/wrist) watch faces, and other features to nyaw. A plugin's screen opens above the [dashboard](/en/docs/features/dashboard) as a standard [panel](/en/docs/features/panels), so it can be moved, detached, pinned in space, or closed just like any other screen.
 
 <ShotCarousel
   slides={[
@@ -98,6 +98,19 @@ Press the pin button under Settings → General → Plugins to keep a shortcut b
 
 Pinned plugin buttons appear immediately after the now-playing button in the order they were pinned. Press the button to open the plugin page above the bar, and press it again to close the page.
 
+## Choose a plugin watch face
+
+When an enabled plugin provides watch faces for the [wrist clock](/en/docs/features/wrist), they appear after the built-in faces under Settings → Appearance → Watch when the filter is set to All, labelled as **Plugin**.
+
+<Shot
+  name="plugins-watch-settings"
+  alt="Selecting a plugin watch face under Settings → Appearance → Watch"
+  width={1024}
+  height={768}
+/>
+
+Press **Set** to switch to it just like any built-in face. If the plugin is disabled, removed, or fails to render, nyaw automatically falls back to the default built-in watch face so the time remains legible; the saved selection is preserved and returns automatically once the plugin is active again.
+
 ## Manage plugins
 
 Manage all bundled and installed plugins under Settings → General → Plugins.
@@ -148,4 +161,4 @@ To build your own nyaw plugins, see the developer documentation:
 
 - [Plugin overview](/en/docs/plugins/overview): architecture, folder layout, and API summary
 - [Getting started](/en/docs/plugins/getting-started): step-by-step guide to creating and running a plugin
-- [API reference (`nyaw`)](/en/docs/plugins/api/nyaw): detailed reference for pages, UI components, timers, JSON, and media APIs
+- [API reference (`nyaw`)](/en/docs/plugins/api/nyaw): detailed reference for pages, UI components, watch faces, timers, JSON, and media APIs
