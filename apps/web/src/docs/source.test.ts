@@ -16,8 +16,6 @@ const PAGES = [
   "/features/notifications",
   "/features/keyboard",
   "/features/pointer",
-  "/features/controls",
-  "/features/settings",
   "/updates",
   "/troubleshooting",
   "/faq",

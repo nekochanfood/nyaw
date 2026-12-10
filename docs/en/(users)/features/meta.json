@@ -9,8 +9,6 @@
     "wrist",
     "notifications",
     "keyboard",
-    "pointer",
-    "controls",
-    "settings"
+    "pointer"
   ]
 }
