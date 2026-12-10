@@ -5,8 +5,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Language, NotificationAnchor, PersonalColor, PointerTuning, ThemeMode, UpdateChannel,
-    WristChoice, WristOffset,
+    Language, NotificationAnchor, PersonalColor, PointerTuning, ThemeChoice, ThemeMode,
+    UpdateChannel, WristChoice, WristOffset,
 };
 
 /// `config.toml` のうち、このクレートが読むテーブル。フィールドの名前がテーブルの名前で、その値を受け取って動作を変える
@@ -101,6 +101,9 @@ pub struct DesignTable {
     pub bold_text: bool,
     /// 画面の動きを止めるか。省略で `false`。画面での切り替えはここへ書き戻される。
     pub reduce_motion: bool,
+    /// 色のテーマ（[`ThemeChoice::key`]。`standard` か、プラグインのテーマの `<プラグインの ID>/<テーマの ID>`）。省略で
+    /// `standard`。画面での切り替えはここへ書き戻される。
+    pub plugin_theme: ThemeChoice,
 }
 
 /// `[i18n]`: 画面の言語。

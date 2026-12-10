@@ -25,6 +25,7 @@ mod novr_emulator;
 mod panel_texture;
 mod pin_block;
 mod plugin_bar;
+mod plugin_theme;
 mod plugins;
 mod pointer_settings;
 mod prefs;

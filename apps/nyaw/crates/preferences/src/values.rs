@@ -195,14 +195,7 @@ impl PartialEq<WristDesign> for WristChoice {
 impl WristChoice {
     /// プラグインの文字盤 `name`（`<プラグインの ID>/<文字盤の ID>`）。名前の形でなければ `None`。
     pub fn plugin(name: &str) -> Option<Self> {
-        let (id, face) = name.split_once('/')?;
-        let part = |s: &str| {
-            !s.is_empty()
-                && (s.bytes())
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.".contains(&b))
-        };
-        (name.len() <= MAX_FACE_NAME && part(id) && part(face) && !face.contains('.'))
-            .then(|| Self::Plugin(intern(name)))
+        plugin_item(name).map(Self::Plugin)
     }
 
     /// 設定ファイルの値（組み込みのデザインのキーか、プラグインの文字盤の名前）。
@@ -222,8 +215,65 @@ impl WristChoice {
     }
 }
 
-/// プラグインの文字盤の名前の長さの上限（プラグインの ID の 128 文字と、文字盤の ID の 64 文字）。
-const MAX_FACE_NAME: usize = 128 + 1 + 64;
+/// プラグインが出すもの（文字盤やテーマ）の名前の長さの上限（プラグインの ID の 128 文字と、中の ID の 64 文字）。
+const MAX_ITEM_NAME: usize = 128 + 1 + 64;
+
+/// プラグインが出すもの（文字盤やテーマ）の名前 `<プラグインの ID>/<中の ID>` を `'static` にする。名前の形でなければ `None`。
+fn plugin_item(name: &str) -> Option<&'static str> {
+    let (id, item) = name.split_once('/')?;
+    let part = |s: &str| {
+        !s.is_empty()
+            && (s.bytes())
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.".contains(&b))
+    };
+    (name.len() <= MAX_ITEM_NAME && part(id) && part(item) && !item.contains('.'))
+        .then(|| intern(name))
+}
+
+/// 色のテーマに選んだもの（`design.plugin_theme`）: 組み込み（`standard`）か、プラグインのテーマ
+/// （`<プラグインの ID>/<テーマの ID>`）。ダークとライトの切り替え（`design.theme`）とパーソナルカラーは、その上にかかる。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ThemeChoice {
+    #[default]
+    Standard,
+    /// プラグインのテーマ。プラグインを無効にしたり消したりしても、選んだまま残す（組み込みのテーマで代わりに描く）。
+    Plugin(&'static str),
+}
+
+impl ThemeChoice {
+    /// プラグインのテーマ `name`（`<プラグインの ID>/<テーマの ID>`）。名前の形でなければ `None`。
+    pub fn plugin(name: &str) -> Option<Self> {
+        plugin_item(name).map(Self::Plugin)
+    }
+
+    /// 設定ファイルの値。
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Plugin(name) => name,
+        }
+    }
+}
+
+impl Serialize for ThemeChoice {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.key())
+    }
+}
+
+impl<'de> Deserialize<'de> for ThemeChoice {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(d)?;
+        if name == "standard" {
+            return Ok(Self::Standard);
+        }
+        Self::plugin(&name).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "unknown theme `{name}` (`standard` or `<plugin id>/<theme id>`)"
+            ))
+        })
+    }
+}
 
 /// 名前を `'static` にする（[`WristChoice`] を `Copy` のまま設定に置くため）。同じ名前は 1 回だけ確保する。
 // ponytail: 選んだり読み込んだりした名前は終了まで解放しない。名前は短く、数は入れた文字盤の数に限られる。

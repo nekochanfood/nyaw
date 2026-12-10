@@ -112,6 +112,10 @@ API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義�
 
 プラグインは腕時計（`wrist`）の文字盤を登録できる（1 つのプラグインで `MAX_FACES` 個まで。登録は `init.luau` を実行している間だけで、後から増やすと選ぶ画面と腕時計が知らないままになるため）。一覧が変わったら `on_faces_changed` で頼まれたものを呼ぶ（腕時計が描き直す）。頼みは `Plugins` とは別のグローバルに置く（`start` は `Plugins` があれば何もしないため）。文字盤の ID は英小文字、数字、ハイフンで、設定の `wrist.design` には `<プラグインの ID>/<文字盤の ID>` で書く（`preferences::WristChoice::Plugin`）。`render` は時刻（時、分、秒、今の言語での日付）と、AOD から通常の表示へどこまで移ったか（`awake`）を受け取り、ページと同じ描画木を返す。文字盤は `FACE_SIZE`（400px）四方の座標で書き、描くときに実際の大きさへ縮める（`Node::scale`）。文字の大きさは、大きな数字を書けるよう px でも指定できる。針や輪は図形（`ui.hand`、`ui.dot`、`ui.arc`。`Node::Shape`）で描く。図形は文字盤でだけ使え、文字盤全体（`ui.layers` の中ならその範囲）に重ねて、組み込みの文字盤と同じ `design::dial::Pen` で描く。`render` には針の向き（`turns`）も渡す。文字盤は操作を受け付けないので、ハンドラは呼ばない（`Inert`）。描くたびに呼ぶのはページと同じで、エラーならプラグインを止める。描けないときに代わりの文字盤を出すのは `wrist` が行う（既定のデザイン）。一覧（`faces`）には、動いているプラグインの文字盤だけを出す。
 
+## 色のテーマ（`themes/<ID>.toml`）
+
+プラグインは、`themes/` の直下の `.toml` で色のテーマを出せる（`theme.rs`。1 つのプラグインで 16 個まで）。ファイルは `name` と、`[dark]` と `[light]` の役割の色（tokens.json の名前。`#rrggbb`）で、書かなかった役割は組み込みの色のまま。読み込むときに、組み込みのテーマと同じコントラストの規則（`design::CONTRAST_RULES`）で検査し、満たさなければ読み込みを失敗にする（理由は一覧に出る）。テーマはファイルだけで決まるので、読み込んだ後にコードがエラーで止まっても出し続け、無効にしたプラグインのものは出さない（`themes`）。設定の `design.plugin_theme`（`preferences::ThemeChoice`）で選んだテーマを、`sync_theme` が `design::Theme::set_custom` で今のテーマにする（設定の変化と、プラグインの読み込みや停止のたびに呼ぶ）。選んだテーマのプラグインが無ければ、組み込みのテーマで描く。
+
 ## 読み込みと読み直し
 
 インストール先と、`set_dev_dirs` で指定したフォルダー（`--plugins=<dir>`）の下の各フォルダーとパッケージを、1 つのプラグインとして読む。`start`（`app_shell` が呼ぶ）が、500ms ごとにファイルの更新時刻と大きさを別のスレッドで調べ、変わったものだけを読み直す（フォルダーは `os::tree_stamp`、`os::read_tree`、パッケージは `os::file_stamp`、`os::read_file`）。`init.luau` の実行はメインスレッドで行う。読み直すと、開いているページは描き直す。
@@ -138,6 +142,7 @@ plugins::bundled_dir(name);               // 同梱のプラグインの一覧�
 plugins::set_media_apps(apps, cx);        // 再生中のアプリのウィンドウを探して開く処理（ダッシュボード）
 plugins::faces(cx) -> Vec<FaceInfo>;      // 動いているプラグインの文字盤（`<ID>/<文字盤の ID>` と名前）
 plugins::face(name, at, theme, d, cx);    // プラグインの文字盤を一辺 d で描く（描けなければ理由）
+plugins::themes(cx) -> Vec<ThemeInfo>;    // 読み込めたプラグインの色のテーマ（`<ID>/<テーマの ID>`、名前、ダークとライトの色）
 plugins::load_now(dir, source, cx);       // テストと検証用: すぐに読み込む
 Manifest::parse(text, bundled);           // plugin.toml の検査
 valid_id(id);                             // 逆ドメインの ID か

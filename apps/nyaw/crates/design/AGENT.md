@@ -22,6 +22,10 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 3. **Components（コンポーネント層）**:
    - テーマ定義を利用して組み立てられた各種 UI パーツ。
 
+### プラグインのテーマ
+
+`Theme::set_custom` で、プラグインのテーマ（ダークとライトの役割の色）を今のテーマにできる（`custom.rs`）。`Theme::current` はその上にダークとライトの切り替えとパーソナルカラー（`Theme::accented`）をかける。プラグインのテーマは実行時に作るので、ビルド時と同じ規則（`CONTRAST_RULES`。`build.rs` が tokens.json から作る）を `Theme::check` で当てる（式はビルド時と同じ WCAG のコントラスト比。組み込みのテーマが実行時の検査も通ることをテストで確かめる）。役割の名前（`ROLES`）で色を上書きするのは `Theme::with_roles`。`Theme::of` は組み込みのテーマを返すので、AOD の黒地などの固定の色はプラグインのテーマの影響を受けない。
+
 ### ブランド化されたテーマ
 
 `Theme::branded(mode)` は、ウェブサイトの配色（Catppuccin。ライトは Latte、ダークは Frappé）を役割の色に当てはめた `Theme` を返す（`brand.rs`。値と割り当ては `apps/web/src/styles.css` の写しで、サイトが使わない役割は通常のテーマのまま）。tokens.json には含めず、コントラストの検査を受けない。使うのはセットアップウィザードの最初の画面だけで、グローバルの状態は持たない。画面が引いて部品に渡し、通常のテーマとの間は `Theme::blend` でつなぐ。`Theme::current` を内部で引く部品には反映されない。

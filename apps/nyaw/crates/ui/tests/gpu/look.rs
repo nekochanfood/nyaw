@@ -37,13 +37,18 @@ impl Render for Faces {
     }
 }
 
-/// 書き出す状態: 名前、テーマ、パーソナルカラー（[`Accent::PRESETS`] の名前）。ダークは英語、ライトは日本語で描画する。
-const STATES: [(&str, Mode, &str); 4] = [
-    ("dark-blue", Mode::Dark, "blue"),
-    ("dark-yellow", Mode::Dark, "yellow"),
-    ("light-yellow", Mode::Light, "yellow"),
-    ("light-pink", Mode::Light, "pink"),
+/// 書き出す状態: 名前、テーマ、パーソナルカラー（[`Accent::PRESETS`] の名前）、例のプラグインの色のテーマを使うか。
+/// ダークは英語、ライトは日本語で描画する。
+const STATES: [(&str, Mode, &str, bool); 6] = [
+    ("dark-blue", Mode::Dark, "blue", false),
+    ("dark-yellow", Mode::Dark, "yellow", false),
+    ("light-yellow", Mode::Light, "yellow", false),
+    ("light-pink", Mode::Light, "pink", false),
+    ("dark-ocean", Mode::Dark, "blue", true),
+    ("light-ocean", Mode::Light, "pink", true),
 ];
+/// 例のプラグインの色のテーマ。
+const OCEAN: &str = "io.github.example.ocean-theme/ocean";
 
 fn preset(name: &str) -> Accent {
     let found = Accent::PRESETS.iter().find(|(n, _)| *n == name);
@@ -63,6 +68,12 @@ pub fn main() {
         design::corner::install();
         // 本番では wrist が設定する、文字盤プレビューの描画方法。
         cx.set_global(wrist::FACE_PREVIEW);
+        // 色のテーマを選べるよう、例のプラグインを読み込む（外観の画面に「色のテーマ」の行が出る）。
+        let example = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../plugins/examples/ocean-theme"
+        );
+        plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
         // 設定画面のカテゴリ `category`（`page` があればその上に詳細画面を表示して）を開いたウィンドウ。
         let screen = |category: Category, page: Option<Page>, cx: &mut gpui::App| {
             open_panel_window(cx, settings::PX, move |_, cx| {
@@ -146,7 +157,7 @@ pub fn main() {
         }
 
         cx.spawn(async move |cx| {
-            for (i, (name, mode, color)) in STATES.into_iter().enumerate() {
+            for (i, (name, mode, color, ocean)) in STATES.into_iter().enumerate() {
                 let accent = preset(color);
                 cx.update(|cx| {
                     cx.set_global(mode);
@@ -177,6 +188,14 @@ pub fn main() {
                         chroma: accent.chroma,
                         hue: accent.hue,
                     });
+                    current.plugin_theme = if ocean {
+                        preferences::ThemeChoice::plugin(OCEAN).unwrap()
+                    } else {
+                        preferences::ThemeChoice::Standard
+                    };
+                    let colors = plugins::themes(cx).into_iter().find(|t| t.name == OCEAN);
+                    let colors = colors.expect("the example theme is loaded").colors;
+                    design::Theme::set_custom(ocean.then_some(colors), cx);
                     // ウィザードの SteamVR 手順は OpenVR 使用時のみ表示されるため、OpenVR として描画する。
                     cx.default_global::<PanelControl>().settings.auto_launch = Some(false);
                 });

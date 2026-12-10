@@ -225,7 +225,43 @@ fn main() {
     for f in &fields {
         writeln!(out, "            {0}: f(self.{0}, other.{0}),", field(f)).unwrap();
     }
-    out += "        }\n    }\n}\n";
+    out += "        }\n    }\n\n";
+    out += "    /// 役割 `name`（tokens.json の名前。`neutral-text` など）の色。知らない名前なら `None`。\n";
+    out += "    pub fn role_mut(&mut self, name: &str) -> Option<&mut u32> {\n        Some(match name {\n";
+    for f in &fields {
+        writeln!(out, "            {f:?} => &mut self.{},", field(f)).unwrap();
+    }
+    out += "            _ => return None,\n        })\n    }\n}\n";
+    // 役割の名前と、実行時にも同じ検査をするためのコントラストの規則（前景, 地, ダークの下限, ライトの下限）。
+    out += "/// 役割の名前（tokens.json の名前。プラグインのテーマが色を上書きするときに使う）。\n";
+    out += "pub const ROLES: &[&str] = &[\n";
+    for f in &fields {
+        writeln!(out, "    {f:?},").unwrap();
+    }
+    out += "];\n";
+    out += "/// コントラストの規則（tokens.json の contrast・surface・distinct）: 前景、地、ダークとライトの下限。\n";
+    out += "pub const CONTRAST_RULES: &[(&str, &str, [f32; 2])] = &[\n";
+    for rule in ["contrast", "surface", "distinct"]
+        .iter()
+        .flat_map(|kind| root[*kind].as_array().unwrap())
+    {
+        let min = |theme: &str| {
+            rule["min"]
+                .as_f64()
+                .or_else(|| rule["min"][theme].as_f64())
+                .unwrap()
+        };
+        writeln!(
+            out,
+            "    ({:?}, {:?}, [{:?}, {:?}]),",
+            rule["fg"].as_str().unwrap(),
+            rule["bg"].as_str().unwrap(),
+            min("dark") as f32,
+            min("light") as f32
+        )
+        .unwrap();
+    }
+    out += "];\n";
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 
     fs::write(
