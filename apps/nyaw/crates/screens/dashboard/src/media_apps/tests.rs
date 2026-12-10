@@ -121,3 +121,25 @@ fn nothing_playing_says_so(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("now-playing-title").is_none());
 }
+
+/// ウィンドウが無くても、プレイヤーに前面化を頼めれば、アプリのボタンで頼む。
+#[gpui::test]
+fn the_app_button_raises_the_player_without_a_window(cx: &mut TestAppContext) {
+    let mut m = (*playing()).clone();
+    m.controls.raise = true;
+    let cx = open(cx, m, Vec::new());
+    click(cx, "now-playing-app");
+    assert_eq!(take_requests(cx), [Request::Media(media::Command::Raise)]);
+}
+
+/// 部品に渡せる長さを超える曲名でも、切り詰めて出し、プラグインは止まらない（文字の途中では切らない）。
+#[gpui::test]
+fn very_long_titles_are_clipped(cx: &mut TestAppContext) {
+    let mut m = (*playing()).clone();
+    m.title = "あ".repeat(3000);
+    m.artist = "x".repeat(5000);
+    let cx = open(cx, m, Vec::new());
+    let error = cx.update(|_, cx| plugins::list(cx)[0].error.clone());
+    assert_eq!(error, None);
+    assert!(cx.debug_bounds("now-playing-title").is_some());
+}
