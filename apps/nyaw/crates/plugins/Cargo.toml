@@ -17,6 +17,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.9"
 ui.workspace = true
+# プラグインのパッケージ（.nyawplugin。zip）の展開。展開だけなので、圧縮（zopfli）は入れない。
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

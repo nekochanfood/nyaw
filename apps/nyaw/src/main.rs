@@ -24,6 +24,15 @@ fn main() -> ExitCode {
         config::Config::default()
     });
     let args = Args::parse(std::env::args().skip(1));
+    // 動いている間はロックを持つ（パッケージを開いたときに、動いている nyaw があるかを知るため）。
+    let instance = os::data_dir().and_then(|d| os::hold_instance(&d.join("instance.lock")).ok());
+    if !args.packages.is_empty() {
+        install_packages(&args.packages);
+        // 動いている nyaw があれば、その見張りがインストールするので、画面は起動しない。
+        if matches!(instance, Some(None)) {
+            return ExitCode::SUCCESS;
+        }
+    }
     if args.update {
         // 更新だけの起動でも環境は記録する（ランタイムとデバイスは無い）。
         log_diagnostics(None, &kernel::vr::DeviceNames::default(), None);
@@ -72,6 +81,37 @@ fn main() -> ExitCode {
     let profiler = args.profile.map(start_profiler);
     ui::run(kernel, panels, profiler);
     ExitCode::SUCCESS
+}
+
+/// パッケージ（`.nyawplugin`。ファイルの関連付けで開かれたもの）を検査して、インストール先に写す。一覧に出すのは
+/// プラグインの見張り（動いている nyaw があればその nyaw、無ければこれから起動する nyaw）。有効にするのは利用者。
+fn install_packages(packages: &[PathBuf]) {
+    let Some(root) = plugins::installed_dir() else {
+        os::error_dialog(
+            identity::NYAW.name,
+            "プラグインのインストール先が分かりませんでした",
+        );
+        return;
+    };
+    for package in packages {
+        match plugins::install(package, &root) {
+            Ok(to) => logger::info!(
+                "plugin package installed",
+                from = package.display(),
+                to = to.display()
+            ),
+            Err(e) => {
+                logger::warn!(
+                    "cannot install the plugin package",
+                    path = package.display(),
+                    error = e
+                );
+                let name = package.file_name().unwrap_or_default().to_string_lossy();
+                let message = format!("プラグインをインストールできませんでした（{name}）\n{e}");
+                os::error_dialog(identity::NYAW.name, &message);
+            }
+        }
+    }
 }
 
 /// 起動時の診断情報（版・配布形式・環境・ランタイム・デバイス）を 1 つの塊として記録する。
@@ -146,6 +186,8 @@ struct Args {
     profile: Option<Option<PathBuf>>,
     /// `--plugins=DIR`（複数可）: 下の各フォルダーをプラグインとして読み込み、変更を見張る（開発用）。
     plugins: Vec<PathBuf>,
+    /// プラグインのパッケージ（`.nyawplugin`。ファイルの関連付けで渡される）。
+    packages: Vec<PathBuf>,
 }
 
 impl Args {
@@ -166,6 +208,10 @@ impl Args {
             }
             if a == "--update" {
                 out.update = true;
+                continue;
+            }
+            if !a.starts_with('-') && plugins::is_package(std::path::Path::new(&a)) {
+                out.packages.push(PathBuf::from(a));
                 continue;
             }
             if let Some(dir) = a.strip_prefix("--plugins=") {
@@ -258,6 +304,19 @@ mod tests {
 
     fn parse(args: &[&str]) -> Args {
         Args::parse(args.iter().map(|s| s.to_string()))
+    }
+
+    /// 関連付けで渡されたパッケージは、ランタイムの指定と取り違えない。
+    #[test]
+    fn package_paths_are_not_a_runtime() {
+        assert_eq!(
+            parse(&["C:\\Downloads\\clock.NyawPlugin", "--novr"]),
+            Args {
+                runtime: Some("--novr".into()),
+                packages: vec![PathBuf::from("C:\\Downloads\\clock.NyawPlugin")],
+                ..Args::default()
+            }
+        );
     }
 
     #[test]

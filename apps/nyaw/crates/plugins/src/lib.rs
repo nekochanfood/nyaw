@@ -6,12 +6,14 @@
 
 mod manifest;
 mod media;
+mod package;
 mod page;
 mod tree;
 mod vm;
 
 pub use manifest::{API, Manifest, PERMISSIONS, RESERVED, valid_id};
 pub use media::{AppWindow, MediaApps, set_apps as set_media_apps};
+pub use package::{EXTENSION, install, is_package};
 pub use page::{PluginPage, page_spec};
 pub use tree::ICONS;
 pub use vm::{CALL_BUDGET, LOAD_BUDGET, MEMORY_LIMIT, SLOW_CALL};
@@ -604,11 +606,17 @@ struct Watch {
 /// 変わったフォルダーを読む（ファイルを読むので、別のスレッドで呼ぶ）。`known` は読み込み済みのフォルダーと印。
 /// 消えたフォルダーを先に並べる（フォルダーの名前を変えたとき、同じ ID の新しいフォルダーを読み込めるように）。
 /// 1 回に読むのは [`READS_PER_SCAN`] 個までで、残りは次の回に読む。
+/// プラグインはフォルダーか、パッケージ（[`package`]）のファイルとして置く。
 fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Watch) -> Vec<Change> {
     let mut candidates = Vec::new();
     let mut seen = Vec::new();
     for (root, source) in roots {
-        let dirs = match os::subdirs(root) {
+        let entries = os::subdirs(root).and_then(|mut dirs| {
+            let files = os::files(root)?;
+            dirs.extend(files.into_iter().filter(|f| package::is_package(f)));
+            Ok(dirs)
+        });
+        let dirs = match entries {
             Ok(dirs) => {
                 if watch.failing.remove(root) {
                     logger::info!("the plugin folder is readable again", path = root.display());
@@ -636,7 +644,7 @@ fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Wat
         };
         for dir in dirs {
             seen.push(dir.clone());
-            let (stamp, failed) = match os::tree_stamp(&dir) {
+            let (stamp, failed) = match stamp(&dir) {
                 Ok(stamp) => (stamp, None),
                 Err(e) => (UNREADABLE, Some(e.to_string())),
             };
@@ -658,7 +666,7 @@ fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Wat
     for (dir, source, stamp, failed) in candidates.into_iter().take(READS_PER_SCAN) {
         let files = match failed {
             Some(e) => Err(e),
-            None => os::read_tree(&dir, SIZE_LIMIT).map_err(|e| e.to_string()),
+            None => read(&dir),
         };
         watch.last = Some(dir.clone());
         changes.push(Change::Read {
@@ -669,6 +677,42 @@ fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Wat
         });
     }
     changes
+}
+
+/// プラグインのフォルダーかパッケージ `path` の、変わったかを見る値（[`os::tree_stamp`]、[`package::stamp`]）。
+fn stamp(path: &Path) -> std::io::Result<u64> {
+    if package::is_package(path) {
+        package::stamp(path)
+    } else {
+        os::tree_stamp(path)
+    }
+}
+
+/// プラグインのフォルダーかパッケージ `path` のファイル（相対パスと中身）。
+fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    if package::is_package(path) {
+        package::read(path)
+    } else {
+        os::read_tree(path, SIZE_LIMIT).map_err(|e| e.to_string())
+    }
+}
+
+/// プラグインのフォルダーかパッケージ `path` があるか。
+fn exists(path: &Path) -> bool {
+    if package::is_package(path) {
+        os::is_file(path)
+    } else {
+        os::is_dir(path)
+    }
+}
+
+/// プラグインのフォルダーかパッケージ `path` を消す。
+fn remove_entry(path: &Path) -> std::io::Result<()> {
+    if package::is_package(path) {
+        os::remove_file(path)
+    } else {
+        os::remove_tree(path)
+    }
 }
 
 /// 変更を一覧に当てる（見張りを始めた後の読み直しの頼みは無い）。
@@ -893,7 +937,7 @@ pub fn enable(target: Target, permissions: &[String], cx: &mut App) {
         cx,
         move |plugins, manifest| {
             // 消したフォルダーの行が一覧に残っていても、そのフォルダーへの許可は作らない。
-            if manifest.permissions != permissions || !os::is_dir(&dir) {
+            if manifest.permissions != permissions || !exists(&dir) {
                 return Err(changed());
             }
             // 許可のファイルは UTF-8 なので、書けないパスは先に断る（書けない変更が残ると、後の保存がすべて失敗する）。
@@ -1135,7 +1179,7 @@ impl Pending {
             match change {
                 Edit::Grant(id, grant) => {
                     gone.retain(|(g, _)| g != id);
-                    if os::is_dir(&grant.dir) {
+                    if exists(&grant.dir) {
                         enabled.insert(id.clone(), grant.clone());
                     } else {
                         gone.push((id.clone(), grant.dir.clone()));
@@ -1201,7 +1245,7 @@ impl Plugins {
                     lock(&pending).forget(&snapshot);
                     return (
                         Ok((snapshot.n, Vec::new())),
-                        remove.as_deref().map(os::remove_tree),
+                        remove.as_deref().map(remove_entry),
                     );
                 }
                 Store::Unknown => {
@@ -1224,7 +1268,7 @@ impl Plugins {
                 let text =
                     toml::to_string(&ApprovalFile { enabled }).map_err(std::io::Error::other)?;
                 os::replace_file(&path, &text)?;
-                removed = remove.as_deref().map(os::remove_tree);
+                removed = remove.as_deref().map(remove_entry);
                 Ok((snapshot.n, gone))
             });
             if written.is_ok() {
@@ -1424,8 +1468,8 @@ pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
             plugins.installed_root = dir.parent().map(Path::to_path_buf);
         }
     }
-    let stamp = os::tree_stamp(dir).unwrap_or_default();
-    let files = os::read_tree(dir, SIZE_LIMIT).map_err(|e| e.to_string());
+    let stamp = stamp(dir).unwrap_or_default();
+    let files = read(dir);
     let changes = vec![Change::Read {
         dir: dir.to_path_buf(),
         source,
