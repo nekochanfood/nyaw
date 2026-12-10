@@ -69,6 +69,8 @@ pub struct FaceTime {
     pub date: String,
     /// 0 が AOD、1 が通常の表示。
     pub awake: f32,
+    /// 時針、分針、秒針の向き（12 時から時計回りの周の割合。時針は分で、分針は秒で進む）。
+    pub turns: [f32; 3],
 }
 
 /// 動き始めたタイマー（ホストが待ち、時間が来たら [`Vm::timer`] で呼ぶ）。
@@ -486,6 +488,13 @@ impl Vm {
         t.set("second", at.second)?;
         t.set("date", at.date.as_str())?;
         t.set("awake", at.awake)?;
+        let turns = self.lua.create_table()?;
+        let [hour, minute, second] = at.turns;
+        turns.set("hour", hour)?;
+        turns.set("minute", minute)?;
+        turns.set("second", second)?;
+        turns.set_readonly(true);
+        t.set("turns", turns)?;
         t.set_readonly(true);
         self.call(&face.render, t, lang).map(Some)
     }

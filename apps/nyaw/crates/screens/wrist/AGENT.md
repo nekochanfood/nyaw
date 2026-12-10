@@ -81,6 +81,6 @@ watch_offset(hand);                   // 既定の装着姿勢
 ## 新規デザインの追加手順（デザインを足す）
 
 1. <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:982a2251ccd6284466c0c761374e229588f98ef5c6d429adec7abd9fe2684cee --> `crates/preferences/src/values.rs` のマクロ `wrist_designs!` に、該当種類の行へ `名前 = "キー"` を追加する。 <!-- /coderabbit-ai-generated:v1 -->
-2. `crates/screens/wrist/src/face/<種類>.rs` に描画関数 `pub fn キー(f: &Face) -> Div` を実装する。`f.awake` が 0 のとき（AOD）は時と分だけを出し、0 から 1 へ移る間に残りの要素を出す。出し方はほかのデザインと重ならないものにする。
+2. `crates/screens/wrist/src/face/<種類>.rs` に描画関数（線、円、円弧は `Face::paint` に渡る `design::dial::Pen` で描く） `pub fn キー(f: &Face) -> Div` を実装する。`f.awake` が 0 のとき（AOD）は時と分だけを出し、0 から 1 へ移る間に残りの要素を出す。出し方はほかのデザインと重ならないものにする。
 3. `crates/screens/wrist/src/face.rs` の `dial` 関数内の `match` 式へ分岐を追加する。
 4. ルートの `locales/<言語>/app.toml` の `[wrist.design]` テーブルへ表示名を追加する。

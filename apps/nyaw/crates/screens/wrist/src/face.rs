@@ -14,11 +14,10 @@ mod standard;
 use std::f32::consts::TAU;
 
 use chrono::{DateTime, Local, Timelike};
+use design::dial::Pen;
+pub(crate) use design::dial::fade;
 use design::{Mode, Theme, radius, scale};
-use gpui::{
-    AnyElement, App, Div, Pixels, Point, SharedString, Window, canvas, div, point, prelude::*, px,
-    rgba,
-};
+use gpui::{AnyElement, App, Div, Pixels, SharedString, canvas, div, prelude::*, px, rgba};
 use preferences::{WristChoice, WristDesign};
 
 /// 寸法を決定する基準の直径（実物の文字盤）。デザインはこのサイズを前提に記述し、他のサイズには [`Face`] がスケーリングする。
@@ -75,6 +74,7 @@ pub fn draw(
                 second: now.second(),
                 date: date.to_string(),
                 awake: awake.clamp(0.0, 1.0),
+                turns: turns(now.hour(), now.minute(), now.second()),
             };
             match plugins::face(name, &at, theme, d, cx) {
                 Ok(face) => return face,
@@ -231,78 +231,10 @@ impl Face<'_> {
         let k = self.k;
         let surface = canvas(
             |_, _, _| {},
-            move |bounds, _, window, _| {
-                draw(&mut Pen {
-                    window,
-                    center: bounds.center(),
-                    radius: f32::from(bounds.size.width) / 2.0,
-                    k,
-                })
-            },
+            move |bounds, _, window, _| draw(&mut Pen::new(window, bounds, k)),
         );
         div().absolute().size_full().child(surface.size_full())
     }
-}
-
-/// 文字盤に線や円を描画するユーティリティ（[`Face::paint`]）。方向は 12 時から時計回りの周の割合、中心からの距離は半径に対する割合
-/// （負は反対側）、太さ・半径は基準の寸法。
-pub(crate) struct Pen<'a> {
-    window: &'a mut Window,
-    center: Point<Pixels>,
-    radius: f32,
-    k: f32,
-}
-
-impl Pen<'_> {
-    fn at(&self, turn: f32, reach: f32) -> Point<Pixels> {
-        let (a, r) = (turn * TAU, self.radius * reach);
-        point(
-            self.center.x + px(r * a.sin()),
-            self.center.y - px(r * a.cos()),
-        )
-    }
-
-    /// 方向 `turn` の放射状の線（中心からの距離 `from`〜`to`）。両端は角のまま。目盛りや直線の針に使用する。
-    pub fn spoke(&mut self, turn: f32, from: f32, to: f32, width: f32, color: u32) {
-        let mut path = gpui::PathBuilder::stroke(px(width * self.k));
-        path.move_to(self.at(turn, from));
-        path.line_to(self.at(turn, to));
-        if let Ok(path) = path.build() {
-            self.window.paint_path(path, rgba(color));
-        }
-    }
-
-    /// 両端の丸い [`Self::spoke`]。
-    pub fn rounded_spoke(&mut self, turn: f32, from: f32, to: f32, width: f32, color: u32) {
-        self.spoke(turn, from, to, width, color);
-        for end in [from, to] {
-            self.disc(turn, end, width / 2.0, color);
-        }
-    }
-
-    /// 方向 `turn`・距離 `reach` の点を中心とした円。
-    pub fn disc(&mut self, turn: f32, reach: f32, radius: f32, color: u32) {
-        let (c, r) = (self.at(turn, reach), px(radius * self.k));
-        let mut path = gpui::PathBuilder::fill();
-        for i in 0..=32 {
-            let a = i as f32 / 32.0 * TAU;
-            let p = point(c.x + r * a.cos(), c.y + r * a.sin());
-            if i == 0 {
-                path.move_to(p)
-            } else {
-                path.line_to(p)
-            }
-        }
-        if let Ok(path) = path.build() {
-            self.window.paint_path(path, rgba(color));
-        }
-    }
-}
-
-/// 0xRRGGBBAA の不透明度に `t`（0〜1）を掛けた色。[`Pen`] で描く線や円を薄くするのに使う。
-pub(crate) fn fade(color: u32, t: f32) -> u32 {
-    let alpha = ((color & 0xff) as f32 * t.clamp(0.0, 1.0)).round() as u32;
-    color & !0xff | alpha
 }
 
 /// 時針・分針・秒針の方向（12 時から時計回りの周の割合 0〜1）。時針は分で、分針は秒でスムーズに進む。

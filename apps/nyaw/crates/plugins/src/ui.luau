@@ -17,6 +17,10 @@ ui.progress = kind("progress")
 ui.button = kind("button")
 ui.switch = kind("switch")
 ui.slider = kind("slider")
+-- 文字盤の図形（文字盤でだけ使える）。
+ui.hand = kind("hand")
+ui.dot = kind("dot")
+ui.arc = kind("arc")
 
 function ui.text(text, props)
 	props = props or {}
