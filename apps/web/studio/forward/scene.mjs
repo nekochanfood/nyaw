@@ -4,7 +4,6 @@ export const DURATION = 13.0;
 export const FPS = 60;
 export const POSTER_TIME = 3.25;
 
-const SHADOW_MM = 24;
 const NAV_MORPH_SEC = 0.24;
 
 // Seamless 13.0s loop with 2 complete transfers:
@@ -940,8 +939,8 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   rig.rotation.y = 0.21;
   scene.add(rig);
 
-  const visibleW = screenQuad.width - (SHADOW_MM * 2) / 1000;
-  const visibleH = screenQuad.height - (SHADOW_MM * 2) / 1000;
+  const visibleW = screenQuad.width;
+  const visibleH = screenQuad.height;
   const blog = createBlogCanvas(theme, pal, photoImg, visibleW / visibleH);
   const blogTex = new THREE.CanvasTexture(blog.canvas);
   blogTex.colorSpace = THREE.SRGBColorSpace;

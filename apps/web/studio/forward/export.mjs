@@ -8,7 +8,7 @@
 
 import { spawn } from "node:child_process";
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
@@ -243,8 +243,32 @@ try {
         posterTmp,
       ]);
 
-      await copyFile(webmTmp, webmOut);
-      await copyFile(posterTmp, posterOut);
+      const webmStage = join(outDir, `.mirroring-forward-${theme}.webm.${process.pid}.tmp`);
+      const posterStage = join(outDir, `.mirroring-forward-${theme}.webp.${process.pid}.tmp`);
+      const webmBak = join(outDir, `.mirroring-forward-${theme}.webm.${process.pid}.bak`);
+      let hadWebm = false;
+      try {
+        hadWebm = (await stat(webmOut)).isFile();
+      } catch {
+        hadWebm = false;
+      }
+      try {
+        await copyFile(webmTmp, webmStage);
+        await copyFile(posterTmp, posterStage);
+        if (hadWebm) await rename(webmOut, webmBak);
+        try {
+          await rename(webmStage, webmOut);
+          await rename(posterStage, posterOut);
+        } catch (err) {
+          if (hadWebm) await rename(webmBak, webmOut).catch(() => {});
+          else await rm(webmOut, { force: true }).catch(() => {});
+          throw err;
+        }
+      } finally {
+        await rm(webmBak, { force: true }).catch(() => {});
+        await rm(webmStage, { force: true }).catch(() => {});
+        await rm(posterStage, { force: true }).catch(() => {});
+      }
 
       console.log(`wrote ${webmOut}`);
       console.log(`wrote ${posterOut}`);
