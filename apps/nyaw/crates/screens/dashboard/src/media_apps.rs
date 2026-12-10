@@ -25,6 +25,8 @@ struct Windows {
     pending: bool,
     /// 一覧が届いたら開く（押したページのパネル）。待っている間に押されても、開くのは 1 回だけにする。
     open: Option<Option<PanelId>>,
+    /// 取り直しの途中で押された。今の取り直しは押す前に始めたので、終わったらもう一度取り直し、その一覧で開く。
+    again: bool,
     /// テスト用: 取り直さない。
     #[cfg(test)]
     fixed: bool,
@@ -61,7 +63,11 @@ impl MediaWindows {
                 self.opened(cx);
                 return;
             }
-            if w.pending || (!force && w.fetched.is_some_and(|t| t.elapsed() < REFRESH)) {
+            if w.pending {
+                w.again |= force;
+                return;
+            }
+            if !force && w.fetched.is_some_and(|t| t.elapsed() < REFRESH) {
                 return;
             }
             // 取り直せなくても、次の取り直しまでは待つ（描くたびに頼まない）。
@@ -87,7 +93,7 @@ impl MediaWindows {
                     .timer(Duration::from_millis(100))
                     .await;
             };
-            {
+            let again = {
                 let mut w = this.windows.borrow_mut();
                 w.pending = false;
                 // 取り直せなければ、古い一覧では開かない（もう再生中のアプリのものではないかもしれない）。
@@ -104,9 +110,14 @@ impl MediaWindows {
                         Vec::new()
                     }
                 };
-            }
+                std::mem::take(&mut w.again)
+            };
             cx.update(|cx| {
-                this.opened(cx);
+                if again {
+                    this.refresh(true, cx);
+                } else {
+                    this.opened(cx);
+                }
                 cx.refresh_windows();
             });
         })
@@ -129,11 +140,17 @@ impl MediaWindows {
     }
 
     /// 一覧が届いた。待っている「開く」があれば、届いた一覧で行う。配信中なら新しく開かず、ダッシュボードで隠している
-    /// 配信なら出す。ウィンドウが無ければ、プレイヤーに前面化を頼む（頼めるときだけ）。
+    /// 配信なら出す。ウィンドウが無ければ、プレイヤーに前面化を頼む（頼めるときだけ）。待つ間に押したページが閉じて
+    /// いたら、何もしない（その後に開いた別の画面を、配信で置き換えないように）。
     fn opened(&self, cx: &mut App) {
         let Some(from) = self.windows.borrow_mut().open.take() else {
             return;
         };
+        let panels = cx.try_global::<PanelControl>().map(|c| &c.panels);
+        let closed = |id| panels.is_some_and(|p| p.get(&id).is_some_and(|p| p.status.closed));
+        if from.is_some_and(closed) {
+            return;
+        }
         let Some(m) = cx
             .try_global::<PanelControl>()
             .and_then(|c| c.media.clone())
