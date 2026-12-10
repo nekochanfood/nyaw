@@ -140,7 +140,7 @@ pub fn open_folder(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// 通常のファイルとして開く。調べた後にシンボリックリンクへ差し替えられても、リンクの先は読まない
+/// 通常のファイルとして開く（名前付きパイプなどは、待たずに断る）。調べた後にシンボリックリンクへ差し替えられても、リンクの先は読まない
 /// （Linux は `O_NOFOLLOW`、Windows はリンクそのものを開いて種類を確かめる）。
 fn open_regular(path: &Path) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
@@ -148,7 +148,9 @@ fn open_regular(path: &Path) -> io::Result<fs::File> {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
+        // O_NONBLOCK: 名前付きパイプ（FIFO）を開いても、書き手を待って止まらない（開いた後の種類の確認で断る）。
+        // 通常のファイルの読み取りには効かない。
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     #[cfg(windows)]
     {
@@ -386,6 +388,19 @@ mod tests {
             "一時ファイルを残さない"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 名前付きパイプは、書き手を待たずに断る。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_fifo_is_refused_without_waiting() {
+        let path =
+            std::env::temp_dir().join(format!("nyaw-os-fifo-{}.nyawplugin", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        assert!(super::read_file(&path, 10).is_err());
+        let _ = std::fs::remove_file(&path);
     }
 
     /// ロックを持てるのは 1 つだけで、放せばまた持てる。
