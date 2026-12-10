@@ -109,6 +109,14 @@ pub fn hold_instance(lock: &Path) -> io::Result<Option<Instance>> {
     }
 }
 
+/// `a` と `b` が同じ場所を指すか（リンクや `..` を解いて比べる。どちらかが無ければ、書いたとおりに比べる）。
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
 /// `path` が通常のファイルか（無ければ偽）。
 pub fn is_file(path: &Path) -> bool {
     path.is_file()
