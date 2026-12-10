@@ -119,7 +119,7 @@ nyaw.ui.icon(name: IconName, props: IconProps?) -> Element
 | `size` | `Size?` | `"lg"` | Icon size (`"sm"`, `"md"`, `"lg"`, `"xl"`, `"xxl"`). |
 | `color` | `Color?` | `"neutral_text"` | Semantic theme colour role. |
 
-#### Icon list
+#### Icon list [#icons]
 
 All 34 icon names below work in `ui.icon`, `ui.button`'s `icon`, `ui.image`'s `fallback`, and `nyaw.page`'s `icon`.
 
@@ -130,7 +130,45 @@ All 34 icon names below work in `ui.icon`, `ui.button`'s `icon`, `ui.image`'s `f
   height={768}
 />
 
-### `ui.image(src, props?)`
+```luau
+type IconName =
+	"app-window"
+	| "arrow-clockwise"
+	| "bell"
+	| "broadcast"
+	| "camera"
+	| "caret-left"
+	| "caret-right"
+	| "check"
+	| "clock"
+	| "gear"
+	| "heart"
+	| "house"
+	| "info"
+	| "link"
+	| "microphone"
+	| "minus"
+	| "music-note"
+	| "music-notes"
+	| "palette"
+	| "pause"
+	| "play"
+	| "playlist"
+	| "plus"
+	| "puzzle-piece"
+	| "qr-code"
+	| "record"
+	| "skip-back"
+	| "skip-forward"
+	| "speaker-high"
+	| "star"
+	| "timer"
+	| "video-camera"
+	| "warning"
+	| "x"
+```
+
+### `ui.image(src, props?)` [#ui-image]
 
 Renders a nyaw-managed image identified by `ImageSource`. All `"media:*"` sources require the `media` permission in `plugin.toml`.
 
@@ -157,7 +195,7 @@ nyaw.ui.image(src: ImageSource, props: ImageProps?) -> Element
 
 Every interactive control (`button`, `switch`, `slider`, and `progress`) requires a unique `id` of 1 to 64 bytes. When an interaction callback finishes without an error, nyaw automatically calls `render` again.
 
-### `ui.button(props)`
+### `ui.button(props)` [#ui-button]
 
 Renders a clickable button. At least one of `label`, `icon`, or `image` is required. Providing only `icon` (without `label` or `image`) renders a circular icon button.
 

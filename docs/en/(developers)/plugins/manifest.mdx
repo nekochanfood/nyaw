@@ -48,7 +48,7 @@ APIs that read or control nyaw state are only exposed to plugins that declare th
 
 | Permission | APIs unlocked | Description shown in confirmation dialog |
 | --- | --- | --- |
-| `media` | [`nyaw.media`](/en/docs/plugins/api/media), plus `media:*` image sources in [`ui.image`](/en/docs/plugins/api/ui#uiimage) and [`ui.button`](/en/docs/plugins/api/ui#uibutton) | read what is playing, control playback, and open the window of the app that is playing |
+| `media` | [`nyaw.media`](/en/docs/plugins/api/media), plus `media:*` image sources in [`ui.image`](/en/docs/plugins/api/ui#ui-image) and [`ui.button`](/en/docs/plugins/api/ui#ui-button) | read what is playing, control playback, and open the window of the app that is playing |
 
 Declaring an unrecognised permission fails manifest validation.
 
@@ -67,7 +67,7 @@ Declaring an unrecognised permission fails manifest validation.
 
 ## Localisation files (`locales/<lang>.toml`)
 
-Optional TOML files under `locales/` (such as `en.toml` and `ja.toml`) supply strings for [`nyaw.t`](/en/docs/plugins/api/nyaw#nyawtkey).
+Optional TOML files under `locales/` (such as `en.toml` and `ja.toml`) supply strings for [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t).
 
 - Files must be valid UTF-8.
 - Nested TOML tables are flattened into dot-separated keys (`[actions]` with `start` becomes `"actions.start"`).

@@ -13,6 +13,9 @@ use crate::roles::{Role, Roles};
 /// ダッシュボードのバーのボタンの名前（[`is_bar_button`]）。
 pub const BAR_BUTTONS: [&str; 5] = ["menu", "clock", "now-playing", "launcher", "monitor"];
 
+/// nyaw に同梱しているプラグインの ID（`open_plugin` の事前検査用）。
+const BUNDLED_PLUGINS: [&str; 1] = ["net.chanfoo.nyaw.now-playing"];
+
 /// `name` がその撮影で押せるバーのボタンかどうかを返す（`now-playing` は `media` 指定時のみ）。
 pub fn is_bar_button(name: &str, has_media: bool) -> bool {
     match name {
@@ -507,12 +510,26 @@ impl Script {
             {
                 e(format!("no image for media.art: {art}"));
             }
+            let mut known_plugins: BTreeSet<String> =
+                BUNDLED_PLUGINS.iter().map(|id| (*id).to_string()).collect();
             for plugin in &shot.plugins {
                 let dir = self.dir.join(&plugin.path);
+                let manifest = dir.join("plugin.toml");
                 if !dir.is_dir() {
                     e(format!("no plugin folder: {}", plugin.path.display()));
-                } else if !dir.join("plugin.toml").is_file() {
+                } else if !manifest.is_file() {
                     e(format!("no plugin.toml in {}", plugin.path.display()));
+                } else {
+                    match std::fs::read_to_string(&manifest)
+                        .ok()
+                        .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+                        .and_then(|t| t.get("id").and_then(|v| v.as_str()).map(str::to_string))
+                    {
+                        Some(id) => {
+                            known_plugins.insert(id);
+                        }
+                        None => e(format!("invalid plugin.toml in {}", plugin.path.display())),
+                    }
                 }
             }
             let has_media = shot.media.is_some();
@@ -521,6 +538,9 @@ impl Script {
                 match step {
                     Step::Press(name) if !is_bar_button(name, has_media) => {
                         e(format!("no button {name} on the bar"));
+                    }
+                    Step::OpenPlugin(id) if !known_plugins.contains(id) => {
+                        e(format!("no plugin {id} (add it to plugins)"));
                     }
                     Step::Point(target) | Step::Click(target) => role(target.role(), &mut e),
                     Step::Until(name)
@@ -1105,9 +1125,12 @@ steps = [{ press = "now-playing" }]
         let dir = std::env::temp_dir().join(format!("studio-plugin-test-{}", std::process::id()));
         let good = dir.join("good");
         let empty = dir.join("empty");
+        let invalid = dir.join("invalid");
         std::fs::create_dir_all(&good).unwrap();
         std::fs::create_dir_all(&empty).unwrap();
+        std::fs::create_dir_all(&invalid).unwrap();
         std::fs::write(good.join("plugin.toml"), "id = \"com.example.a\"\n").unwrap();
+        std::fs::write(invalid.join("plugin.toml"), "name = \"No ID\"\n").unwrap();
 
         let s = parse(
             &format!(
@@ -1118,7 +1141,7 @@ plugins = [
   {{ path = "good", enabled = true, pinned = true }},
   {{ path = "good", dev = true }},
 ]
-steps = [{{ open_plugin = "com.example.a" }}]
+steps = [{{ open_plugin = "com.example.a" }}, {{ open_plugin = "net.chanfoo.nyaw.now-playing" }}]
 "#
             ),
             &dir,
@@ -1129,7 +1152,13 @@ steps = [{{ open_plugin = "com.example.a" }}]
         assert!(s.shots[0].plugins[0].pinned);
         assert!(!s.shots[0].plugins[0].dev);
         assert!(s.shots[0].plugins[1].dev);
-        assert_eq!(s.shots[0].steps, [Step::OpenPlugin("com.example.a".into())]);
+        assert_eq!(
+            s.shots[0].steps,
+            [
+                Step::OpenPlugin("com.example.a".into()),
+                Step::OpenPlugin("net.chanfoo.nyaw.now-playing".into()),
+            ]
+        );
 
         let err = parse(
             &format!(
@@ -1139,8 +1168,9 @@ name = "bad"
 plugins = [
   {{ path = "missing" }},
   {{ path = "empty" }},
+  {{ path = "invalid" }},
 ]
-steps = []
+steps = [{{ open_plugin = "com.example.typo" }}]
 "#
             ),
             &dir,
@@ -1149,6 +1179,11 @@ steps = []
         let _ = std::fs::remove_dir_all(&dir);
         assert!(err.contains("bad: no plugin folder: missing"), "{err}");
         assert!(err.contains("bad: no plugin.toml in empty"), "{err}");
+        assert!(err.contains("bad: invalid plugin.toml in invalid"), "{err}");
+        assert!(
+            err.contains("bad: no plugin com.example.typo (add it to plugins)"),
+            "{err}"
+        );
     }
 
     /// 実際の台本（apps/web/studio）が読めて、誤りがない。

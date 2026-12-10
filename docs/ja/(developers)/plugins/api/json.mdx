@@ -43,18 +43,23 @@ nyaw.json.decode(text: string) -> any
 | 項目 | 型 | 説明 |
 | --- | --- | --- |
 | `text` | `string` | 解析する JSON 文字列。 |
-| 戻り値 | `any` | 解析結果の Luau の値（テーブル、文字列、数値、真偽値、または `nil`）。 |
+| 戻り値 | `any` | 解析結果の Luau の値（テーブル、文字列、数値、真偽値、または JSON の `null` を表す専用の `userdata` 値）。 |
 
-### エラー処理
+### `null` の扱いとエラー処理
 
-不正な JSON 文字列を渡すと実行時エラーが発生します。外部入力や不確実な文字列を扱う場合は `pcall` で囲んで安全に処理してください。
+JSON の `null` は Luau の `nil` ではなく、専用の lightuserdata（`type(value) == "userdata"`）として返されます。そのため、`decoded.field == nil` では `null` を判定できません。JSON の `null` を判定するには、`nyaw.json.decode("null")` が返す値と比較してください。
 
 ```luau
+local JSON_NULL = nyaw.json.decode("null")
 local ok, data = pcall(nyaw.json.decode, rawText)
 if not ok then
 	print("failed to decode json:", data)
+elseif data.value == nil or data.value == JSON_NULL then
+	print("value is missing or null")
 end
 ```
+
+不正な JSON 文字列を渡すと実行時エラーが発生します。外部入力や不確実な文字列を扱う場合は `pcall` で囲んで安全に処理してください。
 
 ## 使用例
 

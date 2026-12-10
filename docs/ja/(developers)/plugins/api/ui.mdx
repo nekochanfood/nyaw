@@ -119,7 +119,7 @@ nyaw.ui.icon(name: IconName, props: IconProps?) -> Element
 | `size` | `Size?` | `"lg"` | アイコンの大きさ（`"sm"` / `"md"` / `"lg"` / `"xl"` / `"xxl"`）。 |
 | `color` | `Color?` | `"neutral_text"` | テーマの色役割。 |
 
-#### アイコン一覧
+#### アイコン一覧 [#icons]
 
 `ui.icon`、`ui.button` の `icon`、`ui.image` の `fallback`、`nyaw.page` の `icon` では、次の34種類の名前を使えます。
 
@@ -130,7 +130,45 @@ nyaw.ui.icon(name: IconName, props: IconProps?) -> Element
   height={768}
 />
 
-### `ui.image(src, props?)`
+```luau
+type IconName =
+	"app-window"
+	| "arrow-clockwise"
+	| "bell"
+	| "broadcast"
+	| "camera"
+	| "caret-left"
+	| "caret-right"
+	| "check"
+	| "clock"
+	| "gear"
+	| "heart"
+	| "house"
+	| "info"
+	| "link"
+	| "microphone"
+	| "minus"
+	| "music-note"
+	| "music-notes"
+	| "palette"
+	| "pause"
+	| "play"
+	| "playlist"
+	| "plus"
+	| "puzzle-piece"
+	| "qr-code"
+	| "record"
+	| "skip-back"
+	| "skip-forward"
+	| "speaker-high"
+	| "star"
+	| "timer"
+	| "video-camera"
+	| "warning"
+	| "x"
+```
+
+### `ui.image(src, props?)` [#ui-image]
 
 nyaw が管理する画像を名前（`ImageSource`）で指定して描画します。現在利用できる `"media:*"` 画像はいずれも `plugin.toml` に `media` 権限の宣言が必要です。
 
@@ -157,7 +195,7 @@ nyaw.ui.image(src: ImageSource, props: ImageProps?) -> Element
 
 すべての操作コンポーネント（`button`、`switch`、`slider`、`progress`）では、1〜64バイトの一意な `id` 属性が必須です。操作ハンドラがエラーなく終了すると、nyaw が `render` を自動で呼び直します。
 
-### `ui.button(props)`
+### `ui.button(props)` [#ui-button]
 
 押下できるボタンを描画します。`label`、`icon`、`image` のうち少なくとも1つを指定する必要があります。`label` と `image` を省略して `icon` だけを指定すると、丸いアイコンボタンになります。
 

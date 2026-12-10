@@ -43,7 +43,7 @@ There are two kinds of plugin:
 To add a plugin, install its folder or package (`.nyawplugin`) and enable it in Settings.
 
 1. Add the plugin using either method:
-   - **Open a `.nyawplugin` package with nyaw**: Opening a package file with nyaw (`nyaw <file>`) validates the archive and copies it into the install directory. If a package with the same ID is already installed, nyaw replaces it to update the plugin (if a manually placed folder uses the same ID, installation fails rather than overwriting it). When nyaw is already running, the newly launched process exits after copying and the running instance lists the plugin automatically.
+   - **Open a `.nyawplugin` package with nyaw**: When installed via the Windows installer or a Linux system package (deb, rpm, or pkg.tar.zst), `.nyawplugin` files are associated with nyaw so opening the file installs it directly (you can also run `nyaw <file>`). nyaw validates the archive and copies it into the install directory, replacing any existing package with the same ID to update it (if a manually placed folder uses the same ID, installation fails rather than overwriting it). When nyaw is already running, the newly launched process exits after copying and the running instance lists the plugin automatically.
    - **Place it in the install directory manually**: Open Settings → General → Plugins, press **Open folder**, and copy the plugin folder or `.nyawplugin` file inside.
 
 <Tabs groupId="os" persist items={["Windows", "Linux"]}>
