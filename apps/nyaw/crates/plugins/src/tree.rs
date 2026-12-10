@@ -530,9 +530,21 @@ pub trait Handler: Clone + 'static {
 
 /// [`Node`] を GPUI の要素にする。`images` は `ui.image` に出す画像。
 pub fn element(node: Node, theme: &Theme, handler: &impl Handler, images: &Images) -> AnyElement {
+    build(node, theme, handler, images, false)
+}
+
+/// `in_row` は親が横に並べるか（進み具合のバーの広げ方に使う）。
+fn build(
+    node: Node,
+    theme: &Theme,
+    handler: &impl Handler,
+    images: &Images,
+    in_row: bool,
+) -> AnyElement {
+    let row_parent = matches!(node, Node::Stack { row: true, .. });
     let children = |children: Vec<Node>, theme: &Theme| -> Vec<AnyElement> {
         (children.into_iter())
-            .map(|c| element(c, theme, handler, images))
+            .map(|c| build(c, theme, handler, images, row_parent))
             .collect()
     };
     match node {
@@ -646,7 +658,11 @@ pub fn element(node: Node, theme: &Theme, handler: &impl Handler, images: &Image
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(design::icon(glyph).size(px(48.0)))
+                    .child(
+                        design::icon(glyph)
+                            .size(px(48.0))
+                            .color(rgba(theme.neutral_text)),
+                    )
                     .into_any_element(),
                 (None, None) => sized(div()).into_any_element(),
             };
@@ -669,9 +685,10 @@ pub fn element(node: Node, theme: &Theme, handler: &impl Handler, images: &Image
             div()
                 .id(gpui::SharedString::from(id.clone()))
                 .debug_selector(move || id)
-                // 横に並べると残りの幅、縦に並べると親の幅いっぱいに広がる。
-                .flex_1()
-                .w_full()
+                // 横に並べると残りの幅、縦に並べると親の幅いっぱいに広がる。縦に並べたときに `flex_1` を付けると、
+                // 残りの高さまで広がってしまう。
+                .when(in_row, |d| d.flex_1())
+                .when(!in_row, |d| d.w_full())
                 .min_w_0()
                 .h(px(PROGRESS_HIT_PX))
                 .relative()

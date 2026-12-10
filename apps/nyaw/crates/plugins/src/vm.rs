@@ -26,6 +26,8 @@ const MAX_PRINTS: u32 = 100;
 const MAX_PRINT: usize = 1024;
 /// 1 つのプラグインが同時に動かせるタイマーの数（ホストがタイマーごとにタスクで待つため）。
 const MAX_TIMERS: usize = 256;
+/// 1 回の呼び出しで頼める `nyaw.media` の操作の数。
+const MEDIA_CALLS: usize = 8;
 
 /// `nyaw.ui` の部品を作る関数。部品はただのテーブルで、ホストが検査して描く（`tree.rs`）。
 const UI: &str = include_str!("ui.luau");
@@ -287,6 +289,17 @@ impl Vm {
                 Ok(Value::Table(t))
             })?,
         )?;
+        // 1 回の呼び出しで頼める操作は MEDIA_CALLS 件まで（超えるとエラー）。
+        let push = |shared: &Rc<Shared>, call: Call| {
+            let mut calls = shared.calls.borrow_mut();
+            if calls.len() >= MEDIA_CALLS {
+                return Err(mlua::Error::runtime(format!(
+                    "more than {MEDIA_CALLS} nyaw.media actions in one call"
+                )));
+            }
+            calls.push(call);
+            Ok(())
+        };
         let simple = [
             ("play_pause", Command::PlayPause),
             ("next", Command::Next),
@@ -296,10 +309,7 @@ impl Vm {
             let shared = self.shared.clone();
             media.set(
                 name,
-                lua.create_function(move |_, ()| {
-                    shared.calls.borrow_mut().push(Call::Command(command));
-                    Ok(())
-                })?,
+                lua.create_function(move |_, ()| push(&shared, Call::Command(command)))?,
             )?;
         }
         let shared = self.shared.clone();
@@ -308,38 +318,32 @@ impl Vm {
             lua.create_function(move |_, seconds: f64| {
                 let to = Duration::try_from_secs_f64(seconds)
                     .map_err(|_| mlua::Error::runtime("seconds must be a finite number >= 0"))?;
-                shared
-                    .calls
-                    .borrow_mut()
-                    .push(Call::Command(Command::Seek(to)));
-                Ok(())
+                push(&shared, Call::Command(Command::Seek(to)))
             })?,
         )?;
         let shared = self.shared.clone();
         media.set(
             "switch",
             lua.create_function(move |_, forward: bool| {
-                (shared.calls.borrow_mut()).push(Call::Command(Command::Switch(forward)));
-                Ok(())
+                push(&shared, Call::Command(Command::Switch(forward)))
             })?,
         )?;
         let shared = self.shared.clone();
         media.set(
             "open_app",
-            lua.create_function(move |_, ()| {
-                shared.calls.borrow_mut().push(Call::OpenApp);
-                Ok(())
-            })?,
+            lua.create_function(move |_, ()| push(&shared, Call::OpenApp))?,
         )?;
         Ok(media)
     }
 
-    /// 次の呼び出しで `nyaw.media.current` が返す、再生中のメディア。
+    /// 次の呼び出しで `nyaw.media.current` が返す、再生中のメディア。呼び出しの前に呼び、前の呼び出し（読み込みを含む）で
+    /// 頼まれて残った操作を捨てる。操作は、頼んだ呼び出しのものとして扱うためである。
     pub fn set_media(&self, media: Option<crate::media::Snapshot>) {
         *self.shared.media.borrow_mut() = media;
+        self.shared.calls.borrow_mut().clear();
     }
 
-    /// 前回から頼まれた `nyaw.media` の操作。
+    /// この呼び出しで頼まれた `nyaw.media` の操作。
     pub fn take_media_calls(&self) -> Vec<crate::media::Call> {
         std::mem::take(&mut *self.shared.calls.borrow_mut())
     }
