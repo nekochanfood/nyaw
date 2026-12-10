@@ -86,6 +86,8 @@ struct Shared {
     texts: HashMap<String, HashMap<String, String>>,
     page: RefCell<Option<Page>>,
     faces: RefCell<Vec<Face>>,
+    /// `init.luau` を実行している間（文字盤はこの間だけ登録できる）。
+    loading: Cell<bool>,
     timers: RefCell<HashMap<u64, (Function, bool)>>,
     started: RefCell<Vec<Timer>>,
     /// この呼び出しで `print` した行の数。
@@ -141,10 +143,12 @@ impl Vm {
             shared,
         };
         vm.prepare(plugin, permissions).map_err(|e| e.to_string())?;
-        vm.with_budget(LOAD_BUDGET, || {
+        vm.shared.loading.set(true);
+        let loaded = vm.with_budget(LOAD_BUDGET, || {
             vm.lua.load(code.as_slice()).set_name("@init.luau").exec()
-        })
-        .map_err(|e| e.to_string())?;
+        });
+        vm.shared.loading.set(false);
+        loaded.map_err(|e| e.to_string())?;
         Ok(vm)
     }
 
@@ -246,6 +250,12 @@ impl Vm {
         watch.set(
             "face",
             lua.create_function(move |_, spec: Table| {
+                // 読み込みの後に増えると、選ぶ画面と腕時計が知らないままになるので、読み込みの間だけ受け付ける。
+                if !shared.loading.get() {
+                    return Err(mlua::Error::runtime(
+                        "watch faces can only be registered while init.luau runs",
+                    ));
+                }
                 let id: String = spec.get("id")?;
                 let name: String = spec.get("name")?;
                 let render: Function = spec.get("render")?;
