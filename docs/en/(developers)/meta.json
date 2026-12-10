@@ -1,5 +1,9 @@
 {
   "title": "For developers",
   "icon": "Code",
-  "pages": ["building", "packaging", "plugins", "contributing"]
+  "pages": [
+    "building",
+    "plugins",
+    "contributing"
+  ]
 }

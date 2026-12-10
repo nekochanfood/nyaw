@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-test-support = []
+test-support = ["apps/test-support"]
 
 [dependencies]
 # 表示サーバーの画像をランタイムの GPU へ直接渡す型。

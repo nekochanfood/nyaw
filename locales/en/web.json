@@ -71,7 +71,11 @@
     "copy_anchor": "Copy link to this section",
     "copied_anchor": "Link copied",
     "pages": "Pages",
-    "close_pages": "Close page list"
+    "close_pages": "Close page list",
+    "film_play": "Play",
+    "film_pause": "Pause",
+    "carousel_previous": "Previous",
+    "carousel_next": "Next"
   },
   "not_found": {
     "title": "Page not found",

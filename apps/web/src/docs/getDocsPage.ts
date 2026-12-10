@@ -2,7 +2,7 @@ import { notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 
 import { parseDocsRequest } from "@/docs/request";
-import { source } from "@/docs/source";
+import { fixtureSource, source } from "@/docs/source";
 
 /**
  * 表示するページと、その言語の目次。本文は含めない（ブラウザが docs/collection から読み込む）。
@@ -11,7 +11,7 @@ import { source } from "@/docs/source";
 export const getDocsPage = createServerFn()
   .validator(parseDocsRequest)
   .handler(async ({ data: { locale, slugs } }) => {
-    const page = source.getPage(slugs, locale);
+    const page = source.getPage(slugs, locale) ?? fixtureSource?.getPage(slugs, locale);
     if (!page) throw notFound();
     return {
       path: page.path,

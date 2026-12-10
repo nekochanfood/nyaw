@@ -39,6 +39,24 @@ function prose(mdx: string) {
 }
 
 describe("ドキュメントの本文", () => {
+  it("絵のバッジは、同じ番号の見出し（[#anchor+番号]）と本文のバッジ（Mark）に対応する", () => {
+    for (const locale of locales)
+      for (const { file, text } of pages(locale))
+        for (const [shot] of text.matchAll(/<Shot\b[\s\S]*?\/>/g)) {
+          const anchor = /anchor="([^"]+)"/.exec(shot)?.[1];
+          if (!anchor) continue;
+          const numbers = [...shot.matchAll(/\[(\d+), "/g)].map((match) => match[1]);
+          expect(numbers.length, file).toBeGreaterThan(0);
+          for (const n of numbers) {
+            const heading = new RegExp(
+              `^#{1,6}\\s+.*<Mark n=\\{${n}\\} />.*\\[#${anchor}${n}\\]`,
+              "m",
+            );
+            expect(text, `${file} #${anchor}${n}`).toMatch(heading);
+          }
+        }
+  });
+
   it("すべての言語に同じファイルがある", () => {
     for (const locale of locales) expect(files(locale), locale).toEqual(files("en"));
   });

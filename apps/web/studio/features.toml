@@ -1,0 +1,342 @@
+# 「さまざまな機能」のページ（docs/<言語>/(users)/features/）の絵。書き方と撮り方は README.md
+# 絵はテーマごとに 1 枚で、言語は英語に固定する（ページの <Shot name="…"> が、サイトのテーマに合うほうを見せる）
+
+out_dir = "../public"
+looks = [{ theme = "dark", lang = "en" }, { theme = "light", lang = "en" }]
+clock = "10:09"
+
+# バー、ナビゲーションバー、はめた画面が収まる正面
+[views.front]
+center = [0.0, -0.114, -1.3]
+width = 1.6
+
+# 角を囲む線（指した角に出る 240x240 の窓。720p〜4K で幅 0.085〜0.24m になり、通常カーソル ~0.05m と区別できる）
+[[role]]
+name = "corner"
+pixels = [[240, 240]]
+width = [0.07, 0.4]
+
+[[role]]
+name = "keyboard"
+# フルサイズ、テンキーレス、コンパクトの大きさ（コンパクトとテンキーレスは、閉じるボタンの段がある）
+pixels = [[1552, 496], [1264, 552], [1040, 456]]
+
+# ダッシュボードのメニューのポップオーバー（設定・終了の 2 行）
+[[role]]
+name = "menu"
+pixels = [[320, 152]]
+
+# 設定のサイドバーの項目は、パネルの左端から 0.115、上から 0.146（一般）、0.227、0.308、0.389、0.468
+[sequences]
+open_settings = [
+  { wait = 3000 },
+  "dashboard",
+  { press = "clock" },
+  { until = "screen" },
+  { wait = 1000 },
+  { click = { on = "screen", at = [
+    0.944,
+    0.07,
+  ] } },
+  { wait = 2000 },
+]
+open_mirror = [
+  { wait = 3000 },
+  "dashboard",
+  { press = "monitor" },
+  { point = "screen" },
+  { wait = 1200 },
+]
+
+# ダッシュボード: バーだけを表示した姿
+[[shot]]
+name = "dashboard"
+config = { setup = { done = true } }
+steps = [
+  { wait = 3000 },
+  "dashboard",
+  { wait = 1500 },
+  { still = { out = "features/dashboard-{theme}.webp", size = [
+    1280,
+    380,
+  ], view = { center = [
+    0.0,
+    -0.55,
+    -1.3,
+  ], width = 0.72 }, panels = [
+    "dashboard",
+  ], background = { dark = "#000000", light = "#f0f0f0" } } },
+]
+
+# ダッシュボード: 再生中ボタンを含めたバーと、再生中パネル（見本の曲情報を差し込んで撮る）
+[[shot]]
+name = "dashboard-now-playing"
+config = { setup = { done = true } }
+media = { app = "Music", title = "Morning Light", artist = "Quiet Harbor", position_secs = 84, duration_secs = 225, playing = true, sessions = 2, art = "../../../assets/features/now-playing-art.webp" }
+steps = [
+  { wait = 3500 },
+  "dashboard",
+  { wait = 1500 },
+  { panel = { role = "dashboard", out = "features/dashboard-bar-{theme}.webp" } },
+  { press = "now-playing" },
+  { until = "screen" },
+  { wait = 1500 },
+  { panel = { role = "screen", out = "features/dashboard-now-playing-{theme}.webp", size = 1024 } },
+]
+
+# ダッシュボード: 左端のメニュー
+[[shot]]
+name = "dashboard-menu"
+config = { setup = { done = true } }
+steps = [
+  { wait = 3000 },
+  "dashboard",
+  { wait = 1000 },
+  { press = "menu" },
+  { until = "menu" },
+  { wait = 1000 },
+  { panel = { role = "menu", out = "features/dashboard-menu-{theme}.webp" } },
+]
+
+# ダッシュボード: クイック設定（見本の通知を並べて撮る）
+[[shot]]
+name = "dashboard-quick-settings"
+config = { setup = { done = true } }
+notifications = [
+  { app = "Mail", title = "Design review", body = "Updated notes are ready to check.", minutes_ago = 15 },
+  { app = "Calendar", title = "Team sync", body = "Starts in 10 minutes", minutes_ago = 2 },
+]
+steps = [
+  { wait = 3500 },
+  "dashboard",
+  { wait = 1000 },
+  { press = "clock" },
+  { until = "screen" },
+  { wait = 1500 },
+  { panel = { role = "screen", out = "features/dashboard-quick-settings-{theme}.webp", size = 1024 } },
+]
+
+# ダッシュボード: ランチャー（この PC のアプリが写らないよう、見本の一覧を差し込んで撮る）
+[[shot]]
+name = "dashboard-launcher"
+config = { setup = { done = true } }
+apps = [
+  { name = "Browser" },
+  { name = "Calculator" },
+  { name = "Calendar" },
+  { name = "Clock" },
+  { name = "Files" },
+  { name = "Mail", exe = "mail.exe" },
+  { name = "Music" },
+  { name = "Notes", exe = "notes.exe" },
+  { name = "Photos" },
+  { name = "Terminal" },
+  { name = "Text Editor" },
+  { name = "Weather" },
+]
+windows = [{ title = "Inbox", app = "mail.exe" }, { title = "Memo", app = "notes.exe" }]
+steps = [
+  { wait = 3500 },
+  "dashboard",
+  { wait = 1000 },
+  { press = "launcher" },
+  { until = "screen" },
+  { wait = 1500 },
+  { panel = { role = "screen", out = "features/dashboard-launcher-{theme}.webp", size = 1024 } },
+]
+
+# 画面とウィンドウの配信: モニターのボタンでデスクトップを映し、画面を指してナビゲーションバーも表示する。
+# 映した画面には KDE Plasma のスクリーンショットを映す（この PC のデスクトップは書き出さない）
+[[shot]]
+name = "mirroring"
+config = { setup = { done = true } }
+steps = [
+  { run = "open_mirror" },
+  { still = { out = "features/mirroring-{theme}.webp", size = [
+    1280,
+    920,
+  ], view = "front", panels = [
+    "dashboard",
+    "nav-bar",
+    "screen",
+  ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#000000", light = "#f0f0f0" } } },
+]
+
+# 画面とウィンドウの配信: ダッシュボードのバーだけ（ランチャーボタンとモニターボタンを示す）
+[[shot]]
+name = "mirroring-bar"
+config = { setup = { done = true } }
+steps = [
+  { wait = 3000 },
+  "dashboard",
+  { wait = 1500 },
+  { panel = { role = "dashboard", out = "features/mirroring-bar-{theme}.webp" } },
+]
+
+# パネルの操作: 設定の画面にナビゲーションバーが付いた姿（ミラーリングのページの絵と重ならないよう、映した画面は使わない）
+[[shot]]
+name = "panels"
+config = { setup = { done = true } }
+steps = [
+  { run = "open_settings" },
+  { still = { out = "features/panels-{theme}.webp", size = [
+    1280,
+    920,
+  ], view = "front", panels = [
+    "dashboard",
+    "nav-bar",
+    "screen",
+  ], background = { dark = "#000000", light = "#f0f0f0" } } },
+]
+
+# パネルの操作: ナビゲーションバーだけ。映した画面を指して開いたまま（ボタンは押さない）、描いた大きさ（528x118。影の余白込み）で書き出す
+[[shot]]
+name = "panels-nav"
+config = { setup = { done = true } }
+steps = [
+  { run = "open_mirror" },
+  { panel = { role = "nav-bar", out = "features/panels-nav-{theme}.webp", size = 528 } },
+]
+
+# パネルの操作: 映した画面の右下の角を指して、角を囲む線を出す（ウィンドウを映したパネルと同じに、角で大きさを変えられるようにする）
+[[shot]]
+name = "panels-resize"
+config = { setup = { done = true } }
+steps = [
+  { run = "open_mirror" },
+  { resizable = "screen" },
+  { point = { on = "screen", at = [
+    0.99,
+    0.98,
+  ] } },
+  { wait = 1500 },
+  { still = { out = "features/panels-resize-{theme}.webp", size = [
+    1280,
+    920,
+  ], view = { center = [
+    0.425,
+    -0.26,
+    -1.3,
+  ], width = 0.7 }, panels = [
+    "screen",
+    "corner",
+  ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#000000", light = "#f0f0f0" } } },
+]
+
+# 手首の時計: 文字盤の 3 つの種類（スタンダード、デジタル、アナログ）から 1 つずつ
+[[shot]]
+name = "wrist"
+each_look = true
+config = { setup = { done = true }, design = { reduce_motion = true } }
+steps = [
+  { wait = 3000 },
+  { set = { wrist_design = "dots", clock = "10:09:30" } },
+  { panel = { role = "wrist", out = "features/wrist-standard-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "lcd", clock = "10:09:30" } },
+  { panel = { role = "wrist", out = "features/wrist-digital-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "railway", clock = "10:09:30" } },
+  { panel = { role = "wrist", out = "features/wrist-analog-{theme}.webp", size = 256 } },
+]
+
+# 仮想キーボード: ナビゲーションバーのキーボードのボタンで出す。キーボードのパネルだけを撮る。種類ごとに 1 枚と、ボタンを押した後のナビゲーションバー
+[[shot]]
+name = "keyboard"
+each_look = true
+config = { setup = { done = true } }
+steps = [
+  { run = "open_mirror" },
+  { click = { on = "nav-bar", at = [
+    0.795,
+    0.5,
+  ] } },
+  { wait = 2000 },
+  { panel = { role = "keyboard", out = "features/keyboard-{theme}.webp", size = 1552 } },
+  { panel = { role = "nav-bar", out = "features/keyboard-button-{theme}.webp", size = 528 } },
+]
+
+[[shot]]
+name = "keyboard-tenkeyless"
+each_look = true
+config = { setup = { done = true }, keyboard = { kind = "tenkeyless" } }
+steps = [
+  { run = "open_mirror" },
+  { click = { on = "nav-bar", at = [
+    0.795,
+    0.5,
+  ] } },
+  { wait = 2000 },
+  { panel = { role = "keyboard", out = "features/keyboard-tenkeyless-{theme}.webp", size = 1264 } },
+]
+
+[[shot]]
+name = "keyboard-compact"
+each_look = true
+config = { setup = { done = true }, keyboard = { kind = "compact" } }
+steps = [
+  { run = "open_mirror" },
+  { click = { on = "nav-bar", at = [
+    0.795,
+    0.5,
+  ] } },
+  { wait = 2000 },
+  { panel = { role = "keyboard", out = "features/keyboard-compact-{theme}.webp", size = 1040 } },
+]
+
+# 設定: 一般、見た目、入力、画面、アクセシビリティ。入力からは、ポインターとキーボードの設定も開く
+[[shot]]
+name = "settings"
+each_look = true
+config = { setup = { done = true } }
+steps = [
+  { run = "open_settings" },
+  { panel = { role = "screen", out = "features/settings-general-{theme}.webp", size = 1024 } },
+  { click = { on = "screen", at = [
+    0.115,
+    0.227,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/settings-appearance-{theme}.webp", size = 1024 } },
+  { click = { on = "screen", at = [
+    0.115,
+    0.389,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/settings-display-{theme}.webp", size = 1024 } },
+  { click = { on = "screen", at = [
+    0.115,
+    0.468,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/settings-accessibility-{theme}.webp", size = 1024 } },
+  { click = { on = "screen", at = [
+    0.115,
+    0.308,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/settings-input-{theme}.webp", size = 1024 } },
+  { click = { on = "screen", at = [
+    0.43,
+    0.335,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/settings-pointer-{theme}.webp", size = 1024 } },
+]
+
+[[shot]]
+name = "keyboard-settings"
+each_look = true
+config = { setup = { done = true } }
+steps = [
+  { run = "open_settings" },
+  { click = { on = "screen", at = [
+    0.115,
+    0.308,
+  ] } },
+  { wait = 800 },
+  { click = { on = "screen", at = [
+    0.44,
+    0.406,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/settings-keyboard-{theme}.webp", size = 1024 } },
+]

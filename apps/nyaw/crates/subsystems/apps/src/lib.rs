@@ -7,6 +7,8 @@ mod linux;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(any(test, feature = "test-support"))]
+use std::sync::Mutex;
 use std::{
     fmt,
     sync::{Arc, mpsc},
@@ -98,9 +100,22 @@ impl InstalledApps {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+static SAMPLE_APPS: Mutex<Option<Vec<InstalledApp>>> = Mutex::new(None);
+
+/// これ以降の [`installed_apps`] / [`InstalledApps`] が返すアプリ一覧を差し替える（撮影やテスト用）。
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_installed_apps(apps: Option<Vec<InstalledApp>>) {
+    *SAMPLE_APPS.lock().unwrap() = apps;
+}
+
 /// メニューに表示するアプリの一覧（アイコン込み）。シェルへの問い合わせやファイルの読み込みで待機するため、
 /// フレームループでは呼び出さない（別スレッドの [`InstalledApps`] を使う）。
 pub fn installed_apps() -> Result<Vec<InstalledApp>, Error> {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(apps) = SAMPLE_APPS.lock().unwrap().clone() {
+        return Ok(apps);
+    }
     #[cfg(windows)]
     return windows::installed_apps();
     #[cfg(target_os = "linux")]
@@ -167,3 +182,22 @@ pub use linux::exec_args;
 /// [`desktop_entry`] の結果。
 #[cfg(target_os = "linux")]
 pub use linux::DesktopEntry;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sample_apps_override_installed_apps() {
+        let sample = vec![InstalledApp {
+            name: "Notes".into(),
+            id: "notes".into(),
+            exe: Some("notes.exe".into()),
+            icon: None,
+        }];
+        set_installed_apps(Some(sample.clone()));
+        let got = installed_apps().unwrap();
+        set_installed_apps(None);
+        assert_eq!(got, sample);
+    }
+}

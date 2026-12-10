@@ -11,7 +11,8 @@ use crate::roles::Roles;
 use crate::script::{Picture, Script, View};
 use crate::{Image, Panel, Panels};
 
-/// 代わりに写す画像の角の半径と、影のぼかし（m）。ウェブサイトのパネルとそろえる（apps/web/src/features/scene.ts）
+/// 代わりに写す画像の角の半径（m。パネルの画素数が分からないときだけ使う）と、影のぼかし（m）。
+/// ウェブサイトのパネルとそろえる（apps/web/src/features/scene.ts）
 const RADIUS: f32 = 0.024;
 const SHADOW: f32 = 0.016;
 /// 影の濃さ
@@ -130,7 +131,7 @@ fn paint(camera: &Camera, layer: &Layer, out: &mut [f32]) {
             if layer.framed {
                 // 1 画素の長さ（m）で縁をぼかす
                 let pixel = depth / camera.focal;
-                let edge = rounded(local.x, local.y, half, RADIUS);
+                let edge = rounded(local.x, local.y, half, radius(q).min(half.0.min(half.1)));
                 coverage = (0.5 - edge / pixel).clamp(0.0, 1.0);
                 let shade = 1.0 - (edge / SHADOW).clamp(0.0, 1.0);
                 let shadow = SHADOW_ALPHA * shade * shade * q.alpha * (1.0 - coverage);
@@ -151,6 +152,18 @@ fn paint(camera: &Camera, layer: &Layer, out: &mut [f32]) {
                 *c = *c * (1.0 - a) + s * a;
             }
         }
+    }
+}
+
+/// 代わりに写す画像の角の半径（m）。アプリのパネルの角は、パネルの画素数で `PANEL_RADIUS`（px）なので、
+/// 密度（1m あたりの画素数）が違うパネル（ミラーリングした画面など）でも、角を囲む線と同心になるようにする。
+/// 代わりの画像の絵は元のパネルの高さのまま写すので、元の絵の高さとの比で密度が分かる。
+fn radius(panel: &Panel) -> f32 {
+    match (panel.height(), panel.texture.as_deref()) {
+        (Some(height), Some(texture)) if height > 0.0 && texture.height > 0 => {
+            metrics::PANEL_RADIUS * height / texture.height as f32
+        }
+        _ => RADIUS,
     }
 }
 
@@ -471,7 +484,8 @@ mod tests {
     #[test]
     fn framed_images_get_rounded_corners_and_a_shadow() {
         let camera = Camera::new(&VIEW, [200, 200]);
-        let screen = panel(0.5, -1.0, Image::filled(2, 2, [255, 255, 255, 255]));
+        // 1m あたり 1000 画素（アプリのパネルと同じ密度）
+        let screen = panel(0.5, -1.0, Image::filled(500, 500, [255, 255, 255, 255]));
         let mut layers = [Layer {
             panel: &screen,
             image: screen.texture.as_ref().unwrap(),
@@ -486,6 +500,20 @@ mod tests {
         let shadow = at(&frame, size, 100, 152)[0];
         assert!(shadow < 100, "{shadow}");
         assert_eq!(at(&frame, size, 100, 199), [100, 100, 100, 255]);
+    }
+
+    #[test]
+    fn the_corner_radius_follows_the_panel_density() {
+        // 1m あたり 1000 画素なら、PANEL_RADIUS（px）がそのまま m になり、密度が倍なら半分になる
+        let sparse = panel(1.0, -1.0, Image::new(1000, 1000));
+        let dense = panel(1.0, -1.0, Image::new(2000, 2000));
+        assert!((radius(&sparse) - 0.024).abs() < 1e-6);
+        assert!((radius(&dense) - 0.012).abs() < 1e-6);
+        let bare = Panel {
+            texture: None,
+            ..sparse
+        };
+        assert_eq!(radius(&bare), RADIUS);
     }
 
     #[test]
@@ -535,7 +563,10 @@ steps = [{ still = { out = "a.png", size = [10, 10], view = "front", panels = ["
         assert_eq!(composer.size(), (10, 10));
         let mut panels = Panels::new();
         // 画面は代わりの画像（緑）で描く。ダッシュボードは写す役割ではないので描かない
-        panels.insert(0, panel(1.0, -1.0, Image::filled(4, 4, [255, 0, 0, 255])));
+        panels.insert(
+            0,
+            panel(1.0, -1.0, Image::filled(1000, 1000, [255, 0, 0, 255])),
+        );
         panels.insert(
             1,
             Panel {
@@ -564,7 +595,10 @@ steps = [{ still = { out = "a.png", size = [10, 10], view = "front", panels = ["
         // 代わりの画像（横長 2:1）は、パネルの高さ（正方形の絵で 0.3m）のまま、画像の縦横比の幅（0.6m）で写す
         let wide = |_: &Path| Ok(Image::filled(4, 2, [0, 255, 0, 255]));
         let composer = Composer::new(&script, picture, "dark", wide).unwrap();
-        let square = Panels::from([(0, panel(0.3, -1.0, Image::filled(4, 4, [255, 0, 0, 255])))]);
+        let square = Panels::from([(
+            0,
+            panel(0.3, -1.0, Image::filled(300, 300, [255, 0, 0, 255])),
+        )]);
         let frame = composer.draw(&square);
         assert_eq!(at(&frame, (10, 10), 2, 5), [0, 255, 0, 255]);
         assert_eq!(at(&frame, (10, 10), 5, 2), [0, 0, 0, 255]);

@@ -638,6 +638,7 @@ html.lenis body {
   padding: 0.25rem;
 }
 #nd-page [role="tab"] {
+  border-bottom: none;
   border-radius: var(--radius-sm);
   padding: 0.375rem 0.75rem;
   cursor: pointer;
@@ -646,6 +647,7 @@ html.lenis body {
   background-color: color-mix(in oklab, var(--neutral-text) 8%, var(--panel));
 }
 #nd-page [role="tab"][data-active] {
+  border-color: transparent;
   background-color: var(--control-on-background);
   color: var(--neutral-text);
 }

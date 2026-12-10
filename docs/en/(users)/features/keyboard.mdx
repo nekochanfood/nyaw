@@ -1,0 +1,155 @@
+---
+title: Virtual keyboard
+description: Type into nyaw and into other apps with the keyboard that nyaw shows in VR.
+icon: Keyboard
+---
+
+The virtual keyboard is a keyboard that nyaw shows in VR. Point at a key with the laser and pull the trigger to type, without taking off the headset or using the PC keyboard.
+
+There are two places to type into:
+
+- **Apps on your PC.** Open the keyboard from a mirrored monitor to type into the foreground app on your PC, or from a mirrored window to type into that window.
+- **Text fields in nyaw.** Select a field, such as the search field in the launcher, to open the keyboard.
+
+The keys follow the keyboard layout and input method of your PC. On Windows and Linux X11, Caps Lock and Num Lock stay in step with the PC (on Linux Wayland paths—wlroots, `xdg-desktop-portal`, and built-in compositor windows—they are not synced and are always treated as off).
+
+## Types of keyboard
+
+There are three types, all with the same key size, and the type is chosen in [the settings](#settings).
+
+<ShotCarousel
+  slides={[
+    { name: "keyboard", label: "Full size", alt: "The full size keyboard", width: 1552, height: 496 },
+    { name: "keyboard-tenkeyless", label: "Tenkeyless", alt: "The tenkeyless keyboard", width: 1264, height: 552 },
+    { name: "keyboard-compact", label: "Compact", alt: "The compact keyboard", width: 1040, height: 456 },
+  ]}
+/>
+
+- **Full size** has every key: the function keys, the navigation and arrow keys, and the numeric keypad. This is the default.
+- **Tenkeyless** leaves out the numeric keypad, so it is narrower.
+- **Compact** keeps the letters, the numbers and the main modifier keys, and is the smallest.
+
+## Show the keyboard
+
+### <Mark n={1} /> Show the keyboard from a mirrored screen [!toc] [#show-1]
+
+To type into an app on your PC, open the keyboard from the screen that mirrors it.
+
+1. [Mirror a screen](/en/docs/features/mirroring) of your PC.
+2. Point at the mirrored screen to show its navigation bar below it.
+3. Press the keyboard button <Mark n={1} /> on the navigation bar to open the keyboard.
+
+<Shot name="keyboard-button" alt="The keyboard button on the navigation bar" width={528} height={118} anchor="show-" marks={[[1, "top", 406, 406, 34]]} />
+
+### Show the keyboard from a text field in nyaw
+
+To type into a text field in nyaw, such as the search field in the launcher, select the field to open the keyboard. The keyboard closes by itself when you select something outside it.
+
+### Close the keyboard
+
+To close the keyboard, press its close button. A keyboard that you opened from a mirrored screen can also be closed by pressing the keyboard button on the navigation bar again, or by closing or putting away that screen.
+
+<Shot name="keyboard-compact" alt="The compact keyboard with its close button circled" width={1040} height={456} ring={[976, 64, 38]} />
+
+## Use the keyboard
+
+Press a key by pointing at it and pulling the trigger.
+
+<Shot
+  name="keyboard"
+  alt="The full size keyboard with numbered parts"
+  width={1552}
+  height={496}
+  anchor="key-"
+  marks={[
+    [1, "top", 200, 200, 44],
+    [2, "top", 440, 440, 140],
+    [3, "left", 360, 44, 360],
+    [4, "bottom", 456, 456, 452],
+    [5, "bottom", 600, 600, 452],
+    [6, "bottom", 1128, 1128, 452],
+    [7, "bottom", 1320, 1320, 452],
+    [8, "top", 1480, 1480, 48],
+    [9, "top", 1300, 1300, 66],
+  ]}
+/>
+
+### <Mark n={1} /> Function keys [!toc] [#key-1]
+
+Esc, F1 to F12, Print, Scroll and Pause, on the full size and tenkeyless keyboards only.
+
+### <Mark n={2} /> Letter and number keys [!toc] [#key-2]
+
+Press a key to type its character, or hold it to repeat the character.
+
+### <Mark n={3} /> Modifier keys [!toc] [#key-3]
+
+After you press Shift, Ctrl, Alt or Super, the next key you press is pressed together with it. Press the key again to turn it off. Press Shift twice to keep it on, like Caps Lock.
+
+### <Mark n={4} /> Space bar [!toc] [#key-4]
+
+Types a space.
+
+### <Mark n={5} /> Input method keys [!toc] [#key-5]
+
+Keys such as Han/Zen, 英数 and かな on a Japanese layout, and the Convert and No conversion keys on either side of the space bar. They work like the same keys on a physical keyboard.
+
+### <Mark n={6} /> Navigation keys [!toc] [#key-6]
+
+Insert, Delete, Home, End, Prior and Next (Page Up and Page Down), and the arrow keys, on the full size and tenkeyless keyboards only.
+
+### <Mark n={7} /> Numeric keypad [!toc] [#key-7]
+
+The numeric keypad is on the full size keyboard only, and Num turns Num Lock on and off.
+
+### <Mark n={8} /> Close button [!toc] [#key-8]
+
+Closes the keyboard. On the tenkeyless and compact keyboards, it sits above the keys.
+
+### <Mark n={9} /> Keyboard body [!toc] [#key-9]
+
+Grab the keyboard to move it, like any other panel.
+
+## Settings
+
+Open Settings → Input → Keyboard.
+
+<Shot
+  name="settings-keyboard"
+  alt="The keyboard settings with numbered items"
+  width={1024}
+  height={768}
+  anchor="setting-"
+  marks={[
+    [1, "right", 205, 986, 205],
+    [2, "right", 347, 990, 347],
+    [3, "right", 403, 990, 403],
+    [4, "right", 458, 990, 458],
+    [5, "right", 514, 990, 514],
+    [6, "right", 568, 990, 568],
+  ]}
+/>
+
+### <Mark n={1} /> Preview [!toc] [#setting-1]
+
+Shows a keyboard with the chosen type and key spacing.
+
+### <Mark n={2} /> Keyboard type [!toc] [#setting-2]
+
+Chooses which keys the keyboard has: Full size (the default), Tenkeyless or Compact.
+
+### <Mark n={3} /> Keyboard size [!toc] [#setting-3]
+
+Sets the size of the keyboard in VR, from 50% to 200% in steps of 10%. The default is 100%.
+
+### <Mark n={4} /> Key spacing [!toc] [#setting-4]
+
+Sets the gap between keys, as a share of the standard gap, from 0% to 200% in steps of 10%. The default is 100%.
+
+### <Mark n={5} /> Key sounds [!toc] [#setting-5]
+
+Plays a click when a key is pressed. It is on by default.
+
+### <Mark n={6} /> Key sound volume [!toc] [#setting-6]
+
+Sets the volume of the key sounds, from 0% to 100% in steps of 10%. The default is 100%.
