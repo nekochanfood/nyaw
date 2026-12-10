@@ -506,14 +506,13 @@ impl Dashboard {
         } else {
             // プラグインのページは、プラグインが動いていてページがあるときだけ開く。
             let plugin = match &page {
-                Page::Plugin(key) => {
-                    let found = plugins::list(cx)
-                        .into_iter()
-                        .find(|p| p.key == key.as_ref() && !p.disabled);
-                    let Some((dir, title)) = found.and_then(|p| Some((p.dir, p.page?))) else {
+                Page::Plugin { key, dir } => {
+                    let found = (plugins::list(cx).into_iter())
+                        .find(|p| p.key == key.as_ref() && p.dir == *dir && !p.disabled);
+                    let Some(title) = found.and_then(|p| p.page) else {
                         return;
                     };
-                    Some((key.to_string(), dir, title))
+                    Some((key.to_string(), dir.clone(), title))
                 }
                 _ => None,
             };
@@ -531,7 +530,7 @@ impl Dashboard {
                 }
                 Page::Debug => (self.debug)(self.panel, opened),
                 Page::Settings => (self.settings)(self.panel, opened),
-                Page::Plugin(_) => {
+                Page::Plugin { .. } => {
                     let (key, dir, title) = plugin.expect("checked above");
                     plugins::page_spec(self.panel, key, dir, title, opened).sized(SIZE_M, RES_PX)
                 }
@@ -911,7 +910,10 @@ impl Render for Dashboard {
         let update_exit = !has_update && self.prev_update && enter.start_exit(&update_key, now_at);
         self.prev_update = has_update || update_exit;
         let update = usize::from(self.prev_update);
-        let stream_slot = 3 + media + update;
+        // 固定したプラグインのボタンは、再生中のボタンの後に並ぶ（以降の子の番号がその数だけずれる）。
+        let pinned = plugins::bar(cx);
+        let pins = pinned.len();
+        let stream_slot = 3 + media + pins + update;
         let theme = Theme::current(cx);
         let current = self.current(cx);
         // 選択中の表示は隠している間も変えない（[`ui::docked_panel`]）。
@@ -1012,10 +1014,13 @@ impl Render for Dashboard {
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle(page.clone(), cx)))
         };
         // プラグインの区画: バーに固定したプラグインのページ（固定した順）。
-        let plugin_buttons: Vec<AnyElement> = plugins::bar(cx)
+        let plugin_buttons: Vec<AnyElement> = pinned
             .into_iter()
             .map(|p| {
-                let page = Page::Plugin(p.key.clone().into());
+                let page = Page::Plugin {
+                    key: p.key.clone().into(),
+                    dir: p.dir,
+                };
                 let glyph = (p.icon.as_deref())
                     .and_then(plugins::icon)
                     .unwrap_or(&icons::PUZZLE_PIECE);
@@ -1044,11 +1049,11 @@ impl Render for Dashboard {
             Slide::SHOWN
         };
         let now_playing = slide_in(t, components::BUTTON_HEIGHT, now_playing);
-        let t = enter.progress(&"dashboard-launcher".into(), 2 + media, now_at);
+        let t = enter.progress(&"dashboard-launcher".into(), 2 + media + pins, now_at);
         let mirror = slide_in(t, components::BUTTON_HEIGHT, mirror);
         // 新規リリースがある場合のみ、ランチャーの右に強調色のボタンを表示。押下で設定のアップデート画面を開く。
         let t = if has_update {
-            enter.progress(&update_key, 3 + media, now_at)
+            enter.progress(&update_key, 3 + media + pins, now_at)
         } else if update_exit {
             enter.progress_out(&update_key, now_at)
         } else {

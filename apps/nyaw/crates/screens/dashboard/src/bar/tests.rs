@@ -708,6 +708,9 @@ fn a_pinned_plugin_opens_its_page_from_the_bar(cx: &mut TestAppContext) {
     click(cx, BUTTON);
     open_spawned(cx, 2);
     assert!(commands(cx, 2).iter().any(docked_to_bar));
-    let page = Page::Plugin("io.github.example.counter".into());
+    let page = Page::Plugin {
+        key: "io.github.example.counter".into(),
+        dir: cx.update(|_, cx| plugins::list(cx)[0].dir.clone()),
+    };
     assert_eq!(cx.update(|_, cx| bar.read(cx).current(cx)), Some(page));
 }

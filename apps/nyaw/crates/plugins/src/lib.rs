@@ -65,6 +65,18 @@ fn pins_path() -> Option<PathBuf> {
     Some(os::config_dir()?.join("plugin-pins.toml"))
 }
 
+/// 固定を保存する先。
+#[derive(Debug, Clone, Default)]
+enum PinStore {
+    /// 保存しない（テスト）。
+    #[default]
+    Memory,
+    File(PathBuf),
+    /// 書けない（設定のフォルダーが分からないか、ファイルを読めなかった）。読めなかったファイルを、空から始めた固定で
+    /// 上書きしないため、保存は失敗にする。
+    Broken(String),
+}
+
 #[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct PinFile {
     #[serde(default)]
@@ -193,11 +205,12 @@ pub struct Plugins {
     store: Store,
     /// まだファイルに書けていない、この nyaw での許可の変更。
     pending: Arc<Mutex<Pending>>,
-    /// バーに固定したプラグインの ID（並べる順）と、それを書くファイル（テストでは `None` で、書かない）。
+    /// バーに固定したプラグインの ID（並べる順）と、それを書く先。
     pins: Vec<String>,
-    pins_path: Option<PathBuf>,
-    /// 固定の保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）。
+    pin_store: PinStore,
+    /// 固定の保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）と、書けた保存の番号の上限。
     pin_saves: u64,
+    pins_written: u64,
     /// 最後に読んだ許可のファイルの中身（ほかの nyaw が変えたら、読み直して反映する）。
     on_disk: Option<Approvals>,
     /// インストール先。削除はこの直下のフォルダーに限る。
@@ -256,14 +269,25 @@ pub fn start(cx: &mut App) {
         read.inspect_err(|e| logger::warn!("cannot read the plugin approvals", error = e))
             .ok()
     });
-    let pins_path = pins_path();
-    let pins = pins_path.as_deref().map(read_pins).unwrap_or_default();
+    let (pins, pin_store) = match pins_path() {
+        None => (
+            Vec::new(),
+            PinStore::Broken("the config folder is unknown".into()),
+        ),
+        Some(path) => match read_pins(&path) {
+            Ok(pins) => (pins, PinStore::File(path)),
+            Err(e) => {
+                logger::warn!("cannot read the plugin pins", error = e);
+                (Vec::new(), PinStore::Broken(e))
+            }
+        },
+    };
     cx.set_global(Plugins {
         approvals: on_disk.clone().unwrap_or_default(),
         on_disk,
         store,
         pins,
-        pins_path,
+        pin_store,
         installed_root: installed_dir(),
         ..Plugins::default()
     });
@@ -409,26 +433,45 @@ pub fn pin(key: &str, on: bool, cx: &mut App) {
         let file = PinFile {
             pinned: plugins.pins.clone(),
         };
-        (plugins.pins_path.clone(), plugins.pin_saves, file)
+        (plugins.pin_store.clone(), plugins.pin_saves, file)
     });
     cx.refresh_windows();
-    let (Some(path), n, file) = save else { return };
+    let path = match save {
+        (PinStore::Memory, ..) => return,
+        (PinStore::Broken(e), n, _) => return pinned(n, Err(e), cx),
+        (PinStore::File(path), ..) => path,
+    };
+    let (n, file) = (save.1, save.2);
     cx.spawn(async move |cx| {
         let result = cx
             .background_executor()
-            .spawn(async move { write_pins(&path, n, &file) })
+            .spawn(async move { write_pins(&path, n, &file).map_err(|e| e.to_string()) })
             .await;
-        if let Err(e) = result {
-            cx.update(|cx| {
-                add_notice(
-                    Notice::new("plugins.pin_unsaved", e),
-                    Clears::NextAction,
-                    cx,
-                )
-            });
-        }
+        cx.update(|cx| pinned(n, result, cx));
     })
     .detach();
+}
+
+/// `n` 番の固定の保存の結果を反映する。成功したら、それまでの保存の失敗の通知を消す（保存は固定の列をすべて書くので、
+/// 前の失敗も解ける）。後の保存がもう書けていたら、遅れて届いた失敗は出さない。
+fn pinned(n: u64, result: Result<(), String>, cx: &mut App) {
+    let plugins = cx.global_mut::<Plugins>();
+    let solved = |plugins: &mut Plugins, n| {
+        (plugins.notices).retain(|(_, c)| !matches!(c, Clears::Pinned(m) if *m <= n));
+    };
+    match result {
+        Ok(()) => {
+            plugins.pins_written = plugins.pins_written.max(n);
+            solved(plugins, n);
+            cx.refresh_windows();
+        }
+        Err(_) if plugins.pins_written >= n => {}
+        Err(e) => {
+            // 同じ失敗を固定のたびに重ねない。
+            solved(plugins, n);
+            add_notice(Notice::new("plugins.pin_unsaved", e), Clears::Pinned(n), cx);
+        }
+    }
 }
 
 /// 書いた固定の保存の番号。後から頼んだ保存が先に終わっていたら、先に頼んだ保存は書かない。
@@ -445,15 +488,15 @@ fn write_pins(path: &Path, n: u64, file: &PinFile) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 固定のファイルを読む（無いか読めなければ、何も固定していない）。
-fn read_pins(path: &Path) -> Vec<String> {
-    let Ok(text) = os::read_text(path) else {
-        return Vec::new();
-    };
-    toml::from_str::<PinFile>(&text)
-        .inspect_err(|e| logger::warn!("cannot read the plugin pins", error = e.message()))
-        .unwrap_or_default()
-        .pinned
+/// 固定のファイルを読む（無ければ何も固定していない）。読めないときや形が壊れているときは失敗にする。
+fn read_pins(path: &Path) -> Result<Vec<String>, String> {
+    match os::read_text(path) {
+        Ok(text) => toml::from_str::<PinFile>(&text)
+            .map(|file| file.pinned)
+            .map_err(|e| format!("{}: {}", path.display(), e.message())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
 }
 
 enum Change {
@@ -883,6 +926,8 @@ enum Clears {
     Written(u64),
     /// このフォルダーの削除の成功。
     Removed(PathBuf),
+    /// この番号以降の固定の保存の成功。
+    Pinned(u64),
 }
 
 /// 許可を保存し、`remove` があればそのフォルダーを消す（ファイルの操作なので別のスレッドで）。結果は設定の画面に出す。

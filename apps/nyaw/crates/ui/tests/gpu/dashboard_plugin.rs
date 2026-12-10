@@ -66,6 +66,13 @@ fn on_app<R: Send + 'static>(
         .expect("frame loop answers")
 }
 
+fn counter(cx: &gpui::App) -> Page {
+    Page::Plugin {
+        key: COUNTER.into(),
+        dir: plugins::list(cx)[0].dir.clone(),
+    }
+}
+
 fn dashboard(cx: &mut gpui::App) -> gpui::Entity<Dashboard> {
     cx.windows()
         .into_iter()
@@ -138,18 +145,15 @@ fn scenario(remote: &Sender<ui::Remote>) {
     // バーのボタンを押したときと同じく、ページを開いてはめる。
     on_app(remote, |cx| {
         let bar = dashboard(cx);
-        bar.update(cx, |d, cx| d.toggle(Page::Plugin(COUNTER.into()), cx));
+        let page = counter(cx);
+        bar.update(cx, |d, cx| d.toggle(page, cx));
     });
     std::thread::sleep(Duration::from_millis(1500));
-    let current = on_app(remote, |cx| {
+    let (current, page) = on_app(remote, |cx| {
         let bar = dashboard(cx);
-        bar.read(cx).current(cx)
+        (bar.read(cx).current(cx), counter(cx))
     });
-    assert_eq!(
-        current,
-        Some(Page::Plugin(COUNTER.into())),
-        "the page is docked"
-    );
+    assert_eq!(current, Some(page), "the page is docked");
     let shots = capture(remote);
     let names: Vec<_> = shots.iter().map(|(n, _)| *n).collect();
     assert!(
