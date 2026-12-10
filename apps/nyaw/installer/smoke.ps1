@@ -100,6 +100,9 @@ Invoke-Checked (Join-Path $app 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOX
 $installed = Join-Path $app 'nyaw.exe'
 for ($i = 0; $i -lt 60 -and (Test-Path $installed); $i++) { Start-Sleep -Seconds 1 }
 if (Test-Path $installed) { throw 'uninstalling did not remove nyaw.exe' }
+# 関連付けを消すのはアンインストーラーの第 2 段階で、nyaw.exe が消えた後のこともあるので、期限まで待つ
+$association = "$classes\nyaw.plugin", "$classes\.nyawplugin"
+for ($i = 0; $i -lt 30 -and ($association | Where-Object { Test-Path $_ }); $i++) { Start-Sleep -Seconds 1 }
 if (Test-Path "$classes\nyaw.plugin") { throw 'uninstalling did not remove the plugin package association' }
 if (Test-Path "$classes\.nyawplugin") { throw 'uninstalling did not remove the .nyawplugin extension' }
 Write-Host 'ok'
