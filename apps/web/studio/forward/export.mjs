@@ -7,11 +7,11 @@
 //   node studio/forward/export.mjs --keyframes  # 検証用に代表フレームのみ書き出す（WebM は作らない）
 
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, extname, join, resolve } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -76,38 +76,61 @@ function run(command, args) {
   });
 }
 
+function isInside(root, target) {
+  const rel = relative(root, target);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
 function startServer() {
   return new Promise((resolvePromise) => {
     const server = createServer((req, res) => {
-      const url = new URL(req.url ?? "/", "http://127.0.0.1");
-      const pathname = decodeURIComponent(url.pathname);
-      let filePath;
-      if (pathname.startsWith("/three/")) {
-        filePath = resolve(THREE_BUILD, pathname.slice("/three/".length));
-        if (!filePath.startsWith(THREE_BUILD)) {
-          res.writeHead(403).end();
-          return;
-        }
-      } else if (pathname.startsWith("/fonts/")) {
-        filePath = resolve(FONTS_DIR, pathname.slice("/fonts/".length));
-        if (!filePath.startsWith(FONTS_DIR)) {
-          res.writeHead(403).end();
-          return;
-        }
-      } else {
-        const rel = pathname === "/" ? "index.html" : pathname.slice(1);
-        filePath = resolve(HERE, rel);
-        if (!filePath.startsWith(HERE)) {
-          res.writeHead(403).end();
-          return;
-        }
+      let pathname;
+      try {
+        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        pathname = decodeURIComponent(url.pathname);
+      } catch {
+        res.writeHead(400).end();
+        return;
       }
-      if (!existsSync(filePath)) {
+      let root;
+      let rel;
+      if (pathname.startsWith("/three/")) {
+        root = THREE_BUILD;
+        rel = pathname.slice("/three/".length);
+      } else if (pathname.startsWith("/fonts/")) {
+        root = FONTS_DIR;
+        rel = pathname.slice("/fonts/".length);
+      } else {
+        root = HERE;
+        rel = pathname === "/" ? "index.html" : pathname.slice(1);
+      }
+      const filePath = resolve(root, rel);
+      if (!isInside(root, filePath)) {
+        res.writeHead(403).end();
+        return;
+      }
+      let st;
+      try {
+        st = statSync(filePath);
+      } catch {
         res.writeHead(404).end();
         return;
       }
-      res.writeHead(200, { "Content-Type": MIME[extname(filePath)] ?? "application/octet-stream" });
-      createReadStream(filePath).pipe(res);
+      if (!st.isFile()) {
+        res.writeHead(404).end();
+        return;
+      }
+      const stream = createReadStream(filePath);
+      stream.on("error", () => {
+        if (!res.headersSent) res.writeHead(500).end();
+        else res.destroy();
+      });
+      stream.once("open", () => {
+        res.writeHead(200, {
+          "Content-Type": MIME[extname(filePath)] ?? "application/octet-stream",
+        });
+        stream.pipe(res);
+      });
     });
     server.listen(0, "127.0.0.1", () => resolvePromise(server));
   });
@@ -121,19 +144,25 @@ const browser = await chromium.launch({
 });
 
 try {
-  await mkdir(OUT_DIR, { recursive: true });
+  const outDir = values.outDir ? resolve(values.outDir) : OUT_DIR;
+  if (!values.keyframes) await mkdir(outDir, { recursive: true });
   for (const theme of themes) {
     const page = await browser.newPage({
       viewport: { width: WIDTH, height: HEIGHT },
       deviceScaleFactor: 1,
     });
-    page.on("pageerror", (err) => {
-      throw err;
+    const pageError = new Promise((_, reject) => {
+      page.on("pageerror", reject);
     });
-    await page.goto(`http://127.0.0.1:${port}/index.html?theme=${theme}`, {
-      waitUntil: "networkidle",
-    });
-    await page.waitForFunction(() => Boolean(window.__forward));
+    await Promise.race([
+      (async () => {
+        await page.goto(`http://127.0.0.1:${port}/index.html?theme=${theme}`, {
+          waitUntil: "networkidle",
+        });
+        await page.waitForFunction(() => Boolean(window.__forward), undefined, { timeout: 30_000 });
+      })(),
+      pageError,
+    ]);
 
     if (values.keyframes) {
       const kfDir = values.outDir ? resolve(values.outDir) : join(tmpdir(), "forward-keyframes");
@@ -157,8 +186,7 @@ try {
     try {
       console.log(`${theme}: rendering ${TOTAL_FRAMES} frames (${DURATION}s @ ${FPS} FPS)...`);
       for (let i = 0; i < TOTAL_FRAMES; i++) {
-        const t = i / FPS;
-        await page.evaluate((sec) => window.__forward.render(sec), t);
+        await page.evaluate((frame) => window.__forward.renderFrame(frame), i);
         const dataUrl = await page.evaluate(() =>
           document.getElementById("stage").toDataURL("image/png"),
         );
@@ -172,8 +200,10 @@ try {
         }
       }
 
-      const webmOut = join(OUT_DIR, `mirroring-forward-${theme}.webm`);
-      const posterOut = join(OUT_DIR, `mirroring-forward-${theme}.webp`);
+      const webmTmp = join(work, `mirroring-forward-${theme}.webm`);
+      const posterTmp = join(work, `mirroring-forward-${theme}.webp`);
+      const webmOut = join(outDir, `mirroring-forward-${theme}.webm`);
+      const posterOut = join(outDir, `mirroring-forward-${theme}.webp`);
 
       console.log(`${theme}: encoding VP9 WebM...`);
       await run("ffmpeg", [
@@ -196,7 +226,7 @@ try {
         "good",
         "-cpu-used",
         "2",
-        webmOut,
+        webmTmp,
       ]);
 
       console.log(`${theme}: encoding WebP poster (frame ${POSTER_FRAME})...`);
@@ -206,10 +236,15 @@ try {
         join(framesDir, `${String(POSTER_FRAME).padStart(4, "0")}.png`),
         "-c:v",
         "libwebp",
+        "-lossless",
+        "1",
         "-quality",
         "90",
-        posterOut,
+        posterTmp,
       ]);
+
+      await copyFile(webmTmp, webmOut);
+      await copyFile(posterTmp, posterOut);
 
       console.log(`wrote ${webmOut}`);
       console.log(`wrote ${posterOut}`);

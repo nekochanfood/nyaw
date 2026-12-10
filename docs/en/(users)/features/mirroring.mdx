@@ -19,13 +19,14 @@ nyaw mirrors two kinds of sources: entire PC monitors and individual app windows
   alt="The monitor button and launcher button on the dashboard bar"
   width={1024}
   height={118}
+  anchor="bar-"
   marks={[
     [1, "top", 639, 639, 34],
     [2, "top", 560, 560, 34],
   ]}
 />
 
-### Mirror a screen
+### <Mark n={1} /> Mirror a screen [!toc] [#bar-1]
 
 When nyaw starts, every connected monitor appears as a monitor button <Mark n={1} /> on the right side of the dashboard bar. When there are more streams than fit on the bar, the remaining items appear in the overflow list under the `…` button at the right end.
 
@@ -37,11 +38,11 @@ To show a monitor, press its monitor button on the dashboard bar. To put it away
   </Tab>
   <Tab value="Linux">
     - **X11 and wlroots compositors (sway, Hyprland, niri, and similar)**: Mirroring starts immediately without a confirmation dialog.
-    - **Wayland on KDE Plasma, GNOME, and similar**: Uses `xdg-desktop-portal`. The first time a monitor is shown, an OS sharing dialog appears on the PC desktop; select the monitors to share and allow pointer and keyboard control to start mirroring. Because nyaw shares one session across all monitors, the dialog appears once regardless of the number of monitors, and the choice is saved and restored automatically on future launches. If pointer control is not allowed, the selection is not saved and the dialog appears again next time.
+    - **Wayland (KDE Plasma, GNOME, and similar)**: nyaw tries direct compositor capture first (such as on KDE Plasma), which starts mirroring immediately without a sharing dialog or permission prompt. When direct capture is unavailable or `NYAW_CAPTURE=portal` is set, nyaw uses `xdg-desktop-portal`. With portal, the first time a monitor is shown, an OS sharing dialog appears on the PC desktop; select the monitors to share and allow pointer and keyboard control to start mirroring. Because portal shares one session across all monitors, the dialog appears once regardless of the number of monitors, and the choice is saved and restored automatically on future launches (if pointer control is not allowed, the selection is not saved and the dialog appears again next time).
   </Tab>
 </Tabs>
 
-### Mirror a window
+### <Mark n={2} /> Mirror a window [!toc] [#bar-2]
 
 To show an individual app, press the launcher button <Mark n={2} /> (nine-dot grid) on the dashboard bar. The launcher lists **Running apps** that are ready to mirror and **All apps** installed on the PC. Selecting an app that is not running launches it and waits up to 20 seconds for its window to appear before mirroring starts.
 
@@ -56,7 +57,7 @@ To show an individual app, press the launcher button <Mark n={2} /> (nine-dot gr
       - **Existing desktop windows cannot be mirrored individually**: Windows already open on the host desktop environment do not appear in the launcher and cannot be mirrored individually. Use screen mirroring to view windows on the host desktop.
       - **Apps already running on the desktop cannot be launched from the launcher**: Apps that open new windows in an existing process (such as browsers or text editors) open on the desktop if they are already running outside nyaw, so they appear disabled in the launcher with the note "Open on the desktop". Close the desktop instance first to launch the app inside nyaw.
       - **Built-in compositor support**: Terminal apps (`Terminal=true`) are hidden from the launcher. X11-only apps require `xwayland-satellite` to run inside the built-in compositor, and IME input such as Japanese uses the host's running `fcitx5` service (`ibus` is not supported). Clipboard sharing with the host supports text only; images and other non-text data can only be pasted between apps running inside the built-in compositor.
-      - **When nyaw exits**: Apps running inside the built-in compositor depend on nyaw, so when nyaw quits or restarts for an update, those apps are asked to close (with prompts for unsaved work) before shutting down.
+      - **When nyaw exits**: Apps running inside the built-in compositor depend on nyaw. When nyaw quits normally or restarts for an update, those apps are asked to close (with prompts for unsaved work) before shutting down. When the VR runtime itself exits (such as exiting SteamVR on Linux), nyaw shuts down without showing an exit dialog and remaining processes may be terminated without waiting for save prompts, so save your work before exiting the runtime.
       - **OS cursor on wlroots**: Compositors that only provide `wlr-screencopy` do not expose the OS cursor image, so nyaw shows its standard pointer instead.
     </Callout>
   </Tab>
@@ -89,11 +90,11 @@ To left-click, point the laser at the screen and pull the trigger (or pinch your
 
 ### <Mark n={2} /> Right click [!toc] [#ctrl-2]
 
-To right-click on controllers with thumb touch sensors (such as Meta Quest Touch), hold your thumb on **A** (right hand) or **X** (left hand) while pulling the trigger. On controllers without thumb touch sensors or with hand tracking, pulling the trigger or pinching performs a left click.
+To right-click on Touch controllers (`oculus/touch_controller`, such as Meta Quest Touch), hold your thumb on **A** (right hand) or **X** (left hand) while pulling the trigger. On other controllers or with hand tracking, pulling the trigger or pinching performs a left click.
 
 ### <Mark n={3} /> Middle click [!toc] [#ctrl-3]
 
-To middle-click on controllers with thumb touch sensors, hold your thumb on **B** (right hand) or **Y** (left hand) while pulling the trigger.
+To middle-click on Touch controllers (`oculus/touch_controller`), hold your thumb on **B** (right hand) or **Y** (left hand) while pulling the trigger.
 
 ### <Mark n={4} /> Scroll [!toc] [#ctrl-4]
 
@@ -129,7 +130,7 @@ To detach or dock the panel, or hold it in your left or right hand, press `…` 
 
 ### <Mark n={3} /> Keyboard [!toc] [#nav-3]
 
-To type into a mirrored screen or window, press the keyboard button to open the [virtual keyboard](/en/docs/features/keyboard). Text goes to the foreground app on the PC (or the active window in the built-in compositor on Linux). Switching to another mirrored stream on the dashboard keeps the keyboard open and transfers input to the newly selected stream.
+To type into a mirrored screen or window, press the keyboard button to open the [virtual keyboard](/en/docs/features/keyboard). Text goes to the foreground app on the PC (on Linux, monitor mirroring sends input to the foreground app on the host, while built-in compositor window mirroring sends input to that target window). Switching to another mirrored stream on the dashboard keeps the keyboard open and transfers input to the newly selected stream.
 
 ### <Mark n={4} /> Minimise and close [!toc] [#nav-4]
 
@@ -144,7 +145,7 @@ To close mirroring, press the close button (`×`) shown on window panels. Window
   </Tab>
   <Tab value="Linux">
     - **Close button**: On screen mirroring, closes only the panel. On window mirroring inside the built-in compositor, the first press asks the app to close the window so save prompts can be answered; if the app does not close, pressing `×` a second time closes the panel.
-    - **Resizing**: On window mirroring inside the built-in compositor, grab any corner of the panel to change the window's resolution and size (from 320×240 px to 3840×2160 px, constrained to the app's minimum and maximum size). Screen mirroring resolution cannot be resized by corners.
+    - **Resizing**: On window mirroring inside the built-in compositor, grab any corner of the panel to change the window's resolution and size (normally from 320×240 px to 3840×2160 px, constrained to the app's minimum and maximum size; if the normal range and the app's declared range do not overlap, the app's declared range takes precedence). Screen mirroring resolution cannot be resized by corners.
   </Tab>
 </Tabs>
 
@@ -177,7 +178,7 @@ While holding the trigger, move the laser past the edge of the panel and release
 
 - **Release in empty space (forward to a running game)**: When a VR game is running, **Release to send** appears with the carried content. For text and links, nyaw cancels the drag on the source window, brings the game window to the front, and pastes the text using `Ctrl+V` by temporarily borrowing the clipboard (the temporary text is excluded from history and cloud sync; control characters become spaces, up to 1,000 characters). For files and images, nyaw drops them onto the game window as a file drop.
 
-  On X11, clipboard restoration is limited to plain text or a PNG image. If the original clipboard contained both text and HTML, only the plain text is restored. If it contained neither text nor a PNG image, the clipboard is cleared.
+  On X11, or on Wayland without `data-control` (such as GNOME Wayland), clipboard restoration is limited to plain text or a PNG image. If the original clipboard contained both text and HTML, only the plain text is restored. If it contained neither text nor a PNG image, the clipboard is cleared.
 - **Release over another mirrored panel**: Drops the content directly onto that mirrored window (on Linux, dropping from a host monitor stream into a window running in the built-in compositor is not supported).
 
 ### Return inside the panel to cancel

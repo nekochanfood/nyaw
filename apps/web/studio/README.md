@@ -62,7 +62,7 @@ steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{loo
 | `"setup"`                                                                                               | セットアップの画面を「次へ」で最後まで進める（次に開くダッシュボードがチュートリアルを始める）                                                                                                                                 |
 | `"dashboard"`                                                                                           | X の二回押しでダッシュボードを開く（開いていれば閉じる）                                                                                                                                                                       |
 | `{ tutorial = 10 }`                                                                                     | チュートリアルの案内の「次へ」を 10 回押す                                                                                                                                                                                     |
-| `{ press = "monitor" }`                                                                                 | ダッシュボードのバーのボタンを押す（`menu`、`clock`、`now-playing`、`launcher`、`monitor`）                                                                                                                                    |
+| `{ press = "monitor" }`                                                                                 | ダッシュボードのバーのボタンを押す（`menu`、`clock`、`now-playing`、`launcher`、`monitor`）。`now-playing` を使うときは、PC で再生中でも `[[shot]]` に見本の `media` が要る（省くと台本の検査でボタンが見つからない）          |
 | `{ point = "screen" }`                                                                                  | パネルの中央を指す。`{ point = { on = "dashboard", at = [0.2, 0.5] } }` は、パネルの左上を 0、右下を 1 とした位置                                                                                                              |
 | `{ click = ... }`                                                                                       | `point` と同じ所をトリガーで押す                                                                                                                                                                                               |
 | `"release"`                                                                                             | 指すのをやめる                                                                                                                                                                                                                 |
@@ -131,11 +131,11 @@ skip = false # true なら写さない（決まった役割を写さないこと
 
 「画面とウィンドウの配信」の「ゲームに転送」動画（`public/features/mirroring-forward-{dark,light}.{webm,webp}`）は、2 段階で生成する。
 
-1. `forward.toml` で実際の nyaw からダッシュボードのバー・ナビゲーションバー・配置（`scene.json`）・ナビゲーションバーの開閉ストリップを `studio/forward/plates/` へ書き出す。
-2. `studio/forward/export.mjs` が Three.js（`studio/forward/scene.mjs`）で HMD 視点の無彩色の 3D 空間・`Gen Interface JP` と実写素材（`studio/forward/jellyfish.webp`）を用いたフルスクリーンブログパネル・nyaw 準拠のレーザーとカーソル・60 FPS モーフのナビゲーションバー・画像とテキストの 2 回の転送ループを合成し、VP9 WebM と WebP ポスターを書き出す。
+1. `forward.toml` で実際の nyaw からダッシュボードのバー・ナビゲーションバー（`nav-bar.webp`）・配置（`scene.json`）を `studio/forward/plates/` へ書き出す。
+2. `studio/forward/export.mjs` が Three.js（`studio/forward/scene.mjs`）で HMD 視点の無彩色の 3D 空間・`Gen Interface JP` と実写素材（`studio/forward/jellyfish.webp`）を用いたフルスクリーンブログパネル・nyaw 準拠のレーザーとカーソル・`nav-bar.webp` から独自の計算で描く 60 FPS モーフのナビゲーションバー・画像とテキストの 2 回の転送ループを合成し、VP9 WebM と WebP ポスターを書き出す。ナビゲーションバーの開閉の動きを変えたときは、`scene.mjs` 側の計算も合わせて直す。
 
 ```sh
-# 1. apps/nyaw/ で UI 素材と動きのストリップを撮り直す（見た目を変えたとき）
+# 1. apps/nyaw/ で UI 素材を撮り直す（見た目を変えたとき）
 cargo run -p studio -- forward
 
 # 2. apps/web/ で Three.js 3D 合成動画とポスターを書き出す（Playwright Chromium と ffmpeg が要る）

@@ -119,7 +119,8 @@ export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
         <div
           ref={strip}
           // 帯はラベルの幅だけにして、前後のボタンをラベルのすぐ左右に付ける。収まらないときは、帯が幅いっぱいになって動かせる
-          className="flex min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          // offsetLeft が帯の左端を基準にするよう relative を付ける
+          className="relative flex min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {slides.map((slide, i) => (
             <button

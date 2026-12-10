@@ -168,10 +168,10 @@ function drawPhotoCover(ctx, img, x, y, w, h, radius) {
  * Displays the real jellyfish photograph (100% static on grab) and precomputes exact per-character
  * metrics so text selection tracks the rendered cursor dot pixel-for-pixel.
  */
-function createBlogCanvas(theme, pal, photoImg) {
+function createBlogCanvas(theme, pal, photoImg, aspect = 16 / 9) {
   const PAD = 48;
-  const W = 1600;
-  const H = 900;
+  const W = aspect >= 16 / 9 ? Math.round(900 * aspect) : 1600;
+  const H = aspect >= 16 / 9 ? 900 : Math.round(1600 / aspect);
   const canvas = document.createElement("canvas");
   canvas.width = W + PAD * 2;
   canvas.height = H + PAD * 2;
@@ -327,7 +327,7 @@ function createNavBarCanvas(navImg, pal) {
   const BAR_W = W - MARGIN * 2;
   const BAR_H = H - MARGIN * 2;
   const LINE_W = BAR_W * 0.4;
-  const LINE_H = 16;
+  const LINE_H = 24;
   const MOVE_END = 0.35;
 
   const canvas = document.createElement("canvas");
@@ -464,25 +464,39 @@ function createDragCardCanvas(photoImg) {
  * Frameless rounded-corner jellyfish photograph that appears cleanly in VR world space
  * when released outside the mirrored panel (no border frame, subtle soft shadow).
  */
-function createSpawnedPhotoObject(photoImg, theme) {
+function createSpawnedPhotoObject(photoImg, theme, pal) {
   const PAD = 36;
-  const W = 800;
-  const H = 600; // exact 4:3 matching blog thumbnail
+  const HEADER_H = 72;
+  const INSET = 24;
+  const IMG_W = 752;
+  const IMG_H = 564; // exact 4:3 matching blog thumbnail
+  const W = IMG_W + INSET * 2;
+  const H = HEADER_H + IMG_H + INSET;
   const canvas = document.createElement("canvas");
   canvas.width = W + PAD * 2;
   canvas.height = H + PAD * 2;
   const ctx = canvas.getContext("2d");
 
+  // VR ゲーム側ウィンドウの例として、入力 UI と同じカード枠の中にドロップされた画像を表示する
   ctx.save();
-  ctx.shadowColor = theme === "dark" ? "rgba(0, 0, 0, 0.52)" : "rgba(0, 0, 0, 0.18)";
-  ctx.shadowBlur = 28;
-  ctx.shadowOffsetY = 8;
-  ctx.fillStyle = "#000000";
+  ctx.shadowColor = theme === "dark" ? "rgba(0, 0, 0, 0.48)" : "rgba(0, 0, 0, 0.14)";
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = pal.gamePanelBg;
   roundRectPath(ctx, PAD, PAD, W, H, 28);
   ctx.fill();
   ctx.restore();
 
-  drawPhotoCover(ctx, photoImg, PAD, PAD, W, H, 28);
+  ctx.save();
+  ctx.translate(PAD, PAD);
+  ctx.fillStyle = pal.muted;
+  roundRectPath(ctx, INSET, 25, 22, 22, 6);
+  ctx.fill();
+  ctx.fillStyle = pal.textLow;
+  roundRectPath(ctx, INSET + 36, 30, 148, 12, 6);
+  ctx.fill();
+  drawPhotoCover(ctx, photoImg, INSET, HEADER_H, IMG_W, IMG_H, 18);
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -495,7 +509,7 @@ function createSpawnedPhotoObject(photoImg, theme) {
     depthWrite: false,
   });
   const planeW = 0.52 * ((W + PAD * 2) / W);
-  const planeH = 0.39 * ((H + PAD * 2) / H);
+  const planeH = 0.52 * (H / W) * ((H + PAD * 2) / H);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), mat);
   mesh.renderOrder = 12;
 
@@ -926,14 +940,13 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   rig.rotation.y = 0.21;
   scene.add(rig);
 
-  // 1. Mirrored full-screen blog panel with real jellyfish photo
-  const blog = createBlogCanvas(theme, pal, photoImg);
+  const visibleW = screenQuad.width - (SHADOW_MM * 2) / 1000;
+  const visibleH = screenQuad.height - (SHADOW_MM * 2) / 1000;
+  const blog = createBlogCanvas(theme, pal, photoImg, visibleW / visibleH);
   const blogTex = new THREE.CanvasTexture(blog.canvas);
   blogTex.colorSpace = THREE.SRGBColorSpace;
   blogTex.anisotropy = maxAniso;
 
-  const visibleW = screenQuad.width - (SHADOW_MM * 2) / 1000;
-  const visibleH = visibleW * (9 / 16);
   const panelPlaneW = visibleW * (1 + blog.padFracX * 2);
   const panelPlaneH = visibleH * (1 + blog.padFracY * 2);
 
@@ -977,7 +990,7 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   rig.add(barMesh);
 
   // 4. In-world VR game spawned frameless rounded jellyfish photo (Transfer #1 destination)
-  const spawnedPhoto = createSpawnedPhotoObject(photoImg, theme);
+  const spawnedPhoto = createSpawnedPhotoObject(photoImg, theme, pal);
   spawnedPhoto.setAnisotropy(maxAniso);
   const gameObjPos = new THREE.Vector3(0.76, 0.02, -1.56);
   spawnedPhoto.mesh.position.copy(gameObjPos);
@@ -1365,12 +1378,7 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
     return cursorHit;
   }
 
-  function render(timeSec) {
-    const t = ((timeSec % DURATION) + DURATION) % DURATION;
-    const frameIdx = Math.floor(t * FPS) % TOTAL_FRAMES;
-    const nextIdx = (frameIdx + 1) % TOTAL_FRAMES;
-    const frac = t * FPS - Math.floor(t * FPS);
-
+  function renderAt(t, frameIdx, nextIdx, frac) {
     const sway = poseCamera(t);
     const laser = aimLaser(t, sway);
     updateBlog(t, frameIdx, laser.hitUV);
@@ -1404,7 +1412,20 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
     renderer.render(scene, camera);
   }
 
-  render(0);
+  function renderFrame(frame) {
+    const frameIdx = ((Math.round(frame) % TOTAL_FRAMES) + TOTAL_FRAMES) % TOTAL_FRAMES;
+    renderAt(frameIdx / FPS, frameIdx, frameIdx, 0);
+  }
 
-  return { render, duration: DURATION, fps: FPS, posterTime: POSTER_TIME };
+  function render(timeSec) {
+    const t = ((timeSec % DURATION) + DURATION) % DURATION;
+    const frameIdx = Math.floor(t * FPS) % TOTAL_FRAMES;
+    const nextIdx = (frameIdx + 1) % TOTAL_FRAMES;
+    const frac = t * FPS - Math.floor(t * FPS);
+    renderAt(t, frameIdx, nextIdx, frac);
+  }
+
+  renderFrame(0);
+
+  return { render, renderFrame, duration: DURATION, fps: FPS, posterTime: POSTER_TIME };
 }

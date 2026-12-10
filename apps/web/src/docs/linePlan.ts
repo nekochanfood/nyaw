@@ -13,9 +13,17 @@ export const contains = (node: Node, url: string): boolean =>
  * ページを `from` から `to` に移すとき、各カテゴリの線が動き出すまでの待ち時間（ms。カテゴリの `$id` で引く）。
  * 線を 1 本のつながりとしてたどるため、動きを 1 つずつ順に行う。縮む動き（開いているページが前へ移る、
  * カテゴリから出る）は、深いカテゴリから先に行う。そのあとの伸びる動き（後ろへ移る、カテゴリに入る）は、
- * 浅いカテゴリから先に行う。動かないカテゴリは含まない
+ * 浅いカテゴリから先に行う。動かないカテゴリは含まない。
+ *
+ * 前の移動で動いたまま target が変わらずに動き続けるカテゴリがある場合は、それが終わってから始める
  */
-export function lineDelays(nodes: Node[], from: string, to: string) {
+export function lineDelays(
+  nodes: Node[],
+  from: string,
+  to: string,
+  prevEnds: ReadonlyMap<string, number> = new Map(),
+  now = 0,
+) {
   const moves: { id: string; depth: number; steps: number }[] = [];
   const visit = (list: Node[], depth: number) => {
     for (const node of list) {
@@ -31,11 +39,21 @@ export function lineDelays(nodes: Node[], from: string, to: string) {
     ...moves.filter((move) => move.steps < 0).sort((a, b) => b.depth - a.depth),
     ...moves.filter((move) => move.steps > 0).sort((a, b) => a.depth - b.depth),
   ];
+  const movingIds = new Set(ordered.map((move) => move.id));
+  let baseDelay = 0;
+  const ends = new Map<string, number>();
+  for (const [id, end] of prevEnds) {
+    if (!movingIds.has(id) && end > now) {
+      baseDelay = Math.max(baseDelay, end - now);
+      ends.set(id, end);
+    }
+  }
   const delays = new Map<string, number>();
-  let elapsed = 0;
+  let elapsed = baseDelay;
   for (const move of ordered) {
     delays.set(move.id, elapsed);
     elapsed += lineDuration(move.steps);
+    ends.set(move.id, now + elapsed);
   }
-  return { delays, total: elapsed };
+  return { delays, total: ordered.length ? elapsed : baseDelay, ends };
 }

@@ -11,7 +11,7 @@ There are two places to type into:
 - **Apps on your PC.** Open the keyboard from a mirrored screen, and what you type goes to the app that is in front on your PC.
 - **Text fields in nyaw.** Select a field, such as the search field in the launcher, to open the keyboard.
 
-The keys follow the keyboard layout and input method of your PC, and Caps Lock and Num Lock stay in step with it.
+The keys follow the keyboard layout and input method of your PC. On Windows and Linux X11, Caps Lock and Num Lock stay in step with the PC (on Linux Wayland paths—wlroots, `xdg-desktop-portal`, and built-in compositor windows—they are not synced and are always treated as off).
 
 ## Types of keyboard
 
@@ -31,7 +31,7 @@ There are three types, all with the same key size, and the type is chosen in [th
 
 ## Show the keyboard
 
-### Show the keyboard from a mirrored screen
+### <Mark n={1} /> Show the keyboard from a mirrored screen [!toc] [#show-1]
 
 To type into an app on your PC, open the keyboard from the screen that mirrors it.
 
@@ -39,7 +39,7 @@ To type into an app on your PC, open the keyboard from the screen that mirrors i
 2. Point at the mirrored screen to show its navigation bar below it.
 3. Press the keyboard button <Mark n={1} /> on the navigation bar to open the keyboard.
 
-<Shot name="keyboard-button" alt="The keyboard button on the navigation bar" width={528} height={118} marks={[[1, "top", 406, 406, 34]]} />
+<Shot name="keyboard-button" alt="The keyboard button on the navigation bar" width={528} height={118} anchor="show-" marks={[[1, "top", 406, 406, 34]]} />
 
 ### Show the keyboard from a text field in nyaw
 

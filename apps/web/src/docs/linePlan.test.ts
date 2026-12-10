@@ -42,4 +42,12 @@ describe("lineDelays", () => {
   it("同じページなら、動くカテゴリはない", () => {
     expect(lineDelays(tree, "/f1", "/f1").delays.size).toBe(0);
   });
+
+  it("前の移動で縮み続けている線があるときは、それが終わってから次の移動を始める", () => {
+    const first = lineDelays(tree, "/f1", "/install", new Map(), 1000);
+    const second = lineDelays(tree, "/install", "/build", first.ends, 1100);
+    const remaining = first.ends.get("features")! - 1100;
+    expect(second.delays.get("users")).toBe(remaining);
+    expect(second.delays.get("developers")).toBe(remaining + lineDuration(-1));
+  });
 });

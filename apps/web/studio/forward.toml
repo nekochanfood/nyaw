@@ -1,5 +1,5 @@
-# 「ゲームに転送」の 3D 合成動画（studio/forward/）で使う、実際の nyaw の UI 素材と動き。
-# ここで書き出した絵と動きのストリップを、studio/forward/export.mjs が Three.js で 3D 合成して
+# 「ゲームに転送」の 3D 合成動画（studio/forward/）で使う、実際の nyaw の UI 素材。
+# ここで書き出した絵と配置を、studio/forward/export.mjs が Three.js で 3D 合成して
 # public/features/mirroring-forward-{dark,light}.{webm,webp} を生成する。
 
 out_dir = "forward/plates"
@@ -26,19 +26,4 @@ steps = [
     "dashboard",
     "nav-bar",
   ] } },
-]
-
-# ナビゲーションバーが開閉する動き（60 FPS の 2 倍画素ストリップ）
-[[shot]]
-name = "motion"
-each_look = true
-config = { setup = { done = true } }
-steps = [
-  { run = "open_mirror" },
-  "release",
-  { wait = 2000 },
-  { strip = { role = "nav-bar", out = "{theme}/nav-bar-strip.webp" } },
-  { point = "screen" },
-  { wait = 700 },
-  "stop",
 ]

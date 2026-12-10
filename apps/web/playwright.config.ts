@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const port = 4173;
+// 通常の vite preview (4173) を再利用しないよう、E2E 専用のポートを使う
+const port = 4174;
 
 export default defineConfig({
   testDir: "./e2e",
