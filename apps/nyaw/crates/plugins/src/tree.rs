@@ -20,6 +20,8 @@ const MAX_STRING: usize = 4096;
 const MAX_BYTES: usize = 256 << 10;
 /// 大きさの属性（`width`、`size`）の上限（px）。
 const MAX_LENGTH: f64 = 4096.0;
+/// 文字盤の図形の、中心からの距離の上限（半径に対する割合）。
+const MAX_REACH: f64 = 4.0;
 /// `ui.progress` のトラックの太さと、押せる範囲の高さ（px）。
 const PROGRESS_BAR_PX: f32 = 6.0;
 const PROGRESS_HIT_PX: f32 = 32.0;
@@ -305,6 +307,9 @@ struct Parser {
     bytes: usize,
     /// 文字盤の木。操作を受け付ける部品と、大きさが決まっている部品（進み具合のバー）を拒む。
     face: bool,
+    /// 次に読む部品の親が、図形を置ける所か（文字盤の一番外か `ui.layers`）。図形は親いっぱいに重ねて描くので、
+    /// 子の大きさで大きさが決まる `ui.column` や `ui.row` の中では、文字盤を覆えない。
+    shapes_here: bool,
 }
 
 impl Node {
@@ -355,6 +360,7 @@ impl Node {
             nodes: 0,
             bytes: 0,
             face: false,
+            shapes_here: false,
         }
         .node(value, 0)
     }
@@ -365,6 +371,7 @@ impl Node {
             nodes: 0,
             bytes: 0,
             face: true,
+            shapes_here: true,
         }
         .node(value, 0)
     }
@@ -389,8 +396,16 @@ impl Parser {
         if self.face && matches!(kind.as_str(), "progress" | "button" | "switch" | "slider") {
             return Err(format!("{kind} cannot be used in a watch face"));
         }
-        if !self.face && matches!(kind.as_str(), "hand" | "dot" | "arc") {
-            return Err(format!("{kind} can only be used in a watch face"));
+        let shapes_here = std::mem::replace(&mut self.shapes_here, false);
+        if matches!(kind.as_str(), "hand" | "dot" | "arc") {
+            if !self.face {
+                return Err(format!("{kind} can only be used in a watch face"));
+            }
+            if !shapes_here {
+                return Err(format!(
+                    "{kind} must be returned by render or placed directly in ui.layers"
+                ));
+            }
         }
         let k = kind.as_str();
         Ok(match k {
@@ -451,31 +466,43 @@ impl Parser {
                     .unwrap_or(Color::NeutralText),
             },
             "hand" | "dot" | "arc" => {
-                let at = |key: &str| -> Result<f32, String> {
-                    Ok(number(&t, key, k)?.unwrap_or(0.0) as f32)
+                // 方向は 1 周の中へ、距離は半径の 4 倍までに収める（大きな値は座標の計算で有限でなくなるため）。
+                let turn = |key: &str, or: f64| -> Result<f32, String> {
+                    Ok(number(&t, key, k)?.unwrap_or(or).rem_euclid(1.0) as f32)
+                };
+                let reach = |key: &str, or: f64| -> Result<f32, String> {
+                    Ok(number(&t, key, k)?
+                        .unwrap_or(or)
+                        .clamp(-MAX_REACH, MAX_REACH) as f32)
                 };
                 let width = length(&t, "width", k)?.unwrap_or(4.0);
                 let rounded = flag(&t, "rounded", k)?;
                 let shape = match k {
                     "hand" => Shape::Hand {
-                        turn: at("turn")?,
-                        from: at("from")?,
-                        to: number(&t, "to", k)?.map_or(1.0, |n| n as f32),
+                        turn: turn("turn", 0.0)?,
+                        from: reach("from", 0.0)?,
+                        to: reach("to", 1.0)?,
                         width,
                         rounded,
                     },
                     "dot" => Shape::Dot {
-                        turn: at("turn")?,
-                        reach: at("reach")?,
+                        turn: turn("turn", 0.0)?,
+                        reach: reach("reach", 0.0)?,
                         radius: length(&t, "radius", k)?.unwrap_or(4.0),
                     },
-                    _ => Shape::Arc {
-                        from: at("from")?,
-                        to: number(&t, "to", k)?.map_or(1.0, |n| n as f32),
-                        reach: number(&t, "reach", k)?.map_or(1.0, |n| n as f32),
-                        width,
-                        rounded,
-                    },
+                    _ => {
+                        // 円弧は始まりを 1 周の中へ、長さを 0〜1 周に収める。
+                        let from = number(&t, "from", k)?.unwrap_or(0.0);
+                        let span = number(&t, "to", k)?.unwrap_or(1.0) - from;
+                        let from = from.rem_euclid(1.0);
+                        Shape::Arc {
+                            from: from as f32,
+                            to: (from + span.clamp(0.0, 1.0)) as f32,
+                            reach: reach("reach", 1.0)?,
+                            width,
+                            rounded,
+                        }
+                    }
                 };
                 Node::Shape {
                     shape,
@@ -548,6 +575,7 @@ impl Parser {
             if child.is_nil() {
                 break;
             }
+            self.shapes_here = kind == "layers";
             children.push(self.node(child, depth + 1)?);
         }
         Ok(children)
@@ -818,9 +846,11 @@ fn build(
                     }
                 },
             );
+            // 文字盤（`ui.layers` の中なら、その範囲）の外には描かない（選ぶ画面で隣の文字盤に重ならないように）。
             div()
                 .absolute()
                 .inset_0()
+                .overflow_hidden()
                 .child(paint.size_full())
                 .into_any_element()
         }
