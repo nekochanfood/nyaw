@@ -211,7 +211,7 @@ pub struct Plugins {
     /// 固定の保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）と、書けた保存の番号の上限（保存の
     /// スレッドと分け合う）。
     pin_saves: u64,
-    pins_written: Arc<Mutex<u64>>,
+    pins_written: Arc<AtomicU64>,
     /// 最後に読んだ許可のファイルの中身（ほかの nyaw が変えたら、読み直して反映する）。
     on_disk: Option<Approvals>,
     /// インストール先。削除はこの直下のフォルダーに限る。
@@ -466,7 +466,7 @@ fn pinned(n: u64, result: Result<(), String>, cx: &mut App) {
             solved(plugins, n);
             cx.refresh_windows();
         }
-        Err(_) if *lock(&plugins.pins_written) >= n => {}
+        Err(_) if plugins.pins_written.load(Ordering::Acquire) >= n => {}
         Err(e) => {
             // 同じ失敗を固定のたびに重ねない。
             solved(plugins, n);
@@ -475,16 +475,19 @@ fn pinned(n: u64, result: Result<(), String>, cx: &mut App) {
     }
 }
 
+/// 固定の保存を 1 つずつ行うためのロック（UI のスレッドは取らない）。
+static WRITING_PINS: Mutex<()> = Mutex::new(());
+
 /// `n` 番の固定の保存で `file` を書く。`written` は書けた保存の番号の上限で、後から頼んだ保存が先に書けていたら、
 /// 先に頼んだ保存は書かない。
-fn write_pins(path: &Path, n: u64, file: &PinFile, written: &Mutex<u64>) -> std::io::Result<()> {
-    let mut written = lock(written);
-    if *written > n {
+fn write_pins(path: &Path, n: u64, file: &PinFile, written: &AtomicU64) -> std::io::Result<()> {
+    let _writing = lock(&WRITING_PINS);
+    if written.load(Ordering::Acquire) > n {
         return Ok(());
     }
     let text = toml::to_string(file).map_err(std::io::Error::other)?;
     os::replace_file(path, &text)?;
-    *written = n;
+    written.fetch_max(n, Ordering::AcqRel);
     Ok(())
 }
 
