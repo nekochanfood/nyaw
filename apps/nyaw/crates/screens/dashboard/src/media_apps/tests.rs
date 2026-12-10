@@ -143,3 +143,28 @@ fn very_long_titles_are_clipped(cx: &mut TestAppContext) {
     assert_eq!(error, None);
     assert!(cx.debug_bounds("now-playing-title").is_some());
 }
+
+/// 押したページが、一覧を待つ間に閉じていたら開かない。
+#[gpui::test]
+fn a_closed_page_does_not_open_the_app(cx: &mut TestAppContext) {
+    let window = Source::test_window("Spotify Premium", "Spotify.exe", 7);
+    let cx = open(cx, (*playing()).clone(), vec![window]);
+    cx.update(|_, cx| {
+        panels_closed(cx, true);
+        let window = Source::test_window("Spotify Premium", "Spotify.exe", 7);
+        let apps = MediaWindows::new(WeakEntity::new_invalid(), 1).with_sources(vec![window]);
+        apps.windows.borrow_mut().open = Some(Some(2));
+        apps.opened(cx);
+        assert!(cx.default_global::<PanelControl>().spawns.is_empty());
+        // 開いたままなら開く。
+        panels_closed(cx, false);
+        apps.windows.borrow_mut().open = Some(Some(2));
+        apps.opened(cx);
+        assert_eq!(cx.default_global::<PanelControl>().spawns.len(), 1);
+    });
+}
+
+fn panels_closed(cx: &mut App, closed: bool) {
+    let panels = &mut cx.default_global::<PanelControl>().panels;
+    panels.entry(2).or_default().status.closed = closed;
+}
