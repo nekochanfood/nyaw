@@ -369,11 +369,27 @@ function createNavBarCanvas(navImg, pal) {
 
     const contentAlpha = clamp01(grown * 2.0 - 1.0);
     if (contentAlpha > 0.005) {
+      const closeW = Math.min(72, BAR_W * 0.25);
+      const splitX = W - MARGIN - closeW;
+      const rightW = MARGIN + closeW;
       ctx.save();
       roundRectPath(ctx, x, y, curW, curH, r);
       ctx.clip();
       ctx.globalAlpha = contentAlpha;
-      ctx.drawImage(navImg, 0, centerOffset, W, H);
+
+      // Left-anchored title & leading icon (clipped before the right-anchored close button)
+      const leftClipW = Math.max(0, curW - closeW);
+      if (leftClipW > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, 0, leftClipW, H);
+        ctx.clip();
+        ctx.drawImage(navImg, 0, 0, splitX, H, x - MARGIN, centerOffset, splitX, H);
+        ctx.restore();
+      }
+
+      // Right-anchored close button pinned to the right edge of the morphing pill
+      ctx.drawImage(navImg, splitX, 0, rightW, H, x + curW - closeW, centerOffset, rightW, H);
       ctx.restore();
     }
   }
@@ -541,9 +557,17 @@ function createGameInputPanel(theme, pal) {
 
   const inputFont = '400 30px "Gen Interface JP", sans-serif';
   const btnRect = { x: W - 188, y: 208, w: 152, h: 56 };
+  const totalW = W + PAD * 2;
+  const totalH = H + PAD * 2;
   const btnCenterUV = {
-    u: (PAD + btnRect.x + btnRect.w / 2) / (W + PAD * 2),
-    v: (PAD + btnRect.y + btnRect.h / 2) / (H + PAD * 2),
+    u: (PAD + btnRect.x + btnRect.w / 2) / totalW,
+    v: (PAD + btnRect.y + btnRect.h / 2) / totalH,
+  };
+  const btnUVRect = {
+    uMin: (PAD + btnRect.x) / totalW,
+    uMax: (PAD + btnRect.x + btnRect.w) / totalW,
+    vMin: (PAD + btnRect.y) / totalH,
+    vMax: (PAD + btnRect.y + btnRect.h) / totalH,
   };
 
   function draw({ opacity, pasted, caretVisible, btnHover, btnPressed }) {
@@ -647,6 +671,7 @@ function createGameInputPanel(theme, pal) {
     planeW,
     planeH,
     btnCenterUV,
+    btnUVRect,
     draw,
     setAnisotropy(aniso) {
       tex.anisotropy = aniso;
@@ -1316,7 +1341,7 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
     return spawnAlpha;
   }
 
-  // ゲームの入力欄にレーザーが当たる所（欄の中に収まっているか）を求める
+  // ゲームの入力欄にレーザーが当たる所（欄・ボタンの中に収まっているか）を求める
   function aimGameInput(uiAlpha, handOrigin, rayDir) {
     const point = new THREE.Vector3();
     const hits =
@@ -1324,11 +1349,13 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
       new THREE.Ray(handOrigin, rayDir).intersectPlane(gameInputPlane, point) !== null;
     const uv = hits ? worldToGameInputUV(point) : null;
     const onInput = uv !== null && uv.u >= 0.03 && uv.u <= 0.97 && uv.v >= 0.08 && uv.v <= 0.92;
-    return { point, onInput };
+    const { uMin, uMax, vMin, vMax } = gameInput.btnUVRect;
+    const onButton = uv !== null && uv.u >= uMin && uv.u <= uMax && uv.v >= vMin && uv.v <= vMax;
+    return { point, onInput, onButton };
   }
 
   // VR Game Transfer #2: In-world game text input field + instant paste + button press to close
-  function updateGameInput(t, uiAlpha, uiOut, onGameInput) {
+  function updateGameInput(t, uiAlpha, uiOut, onButton) {
     if (uiAlpha <= 0.004) {
       gameInput.mesh.visible = false;
       return;
@@ -1340,7 +1367,7 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
     const caretVisible = pasted
       ? pasteElapsed < 0.55 || Math.floor(pasteElapsed * 2) % 2 === 0
       : Math.floor(t * 2) % 2 === 0;
-    const btnHover = onGameInput && t >= T2_BTN_ARRIVE - 0.14 && t < T2_GAME_UI_OUT + 0.25;
+    const btnHover = onButton && t >= T2_BTN_ARRIVE - 0.14 && t < T2_GAME_UI_OUT + 0.25;
     const btnPressed = t >= T2_BTN_PRESS && t < T2_BTN_RELEASE;
     gameInput.draw({ opacity: uiAlpha, pasted, caretVisible, btnHover, btnPressed });
   }
@@ -1389,7 +1416,7 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
     const uiOut = 1 - smoothstep(T2_GAME_UI_OUT, T2_GAME_UI_OUT + 0.28, t);
     const uiAlpha = uiIn * uiOut;
     const game = aimGameInput(uiAlpha, laser.handOrigin, laser.rayDir);
-    updateGameInput(t, uiAlpha, uiOut, game.onInput);
+    updateGameInput(t, uiAlpha, uiOut, game.onButton);
 
     // Update grounded shadow under right-side VR game object / input panel
     floorMesh.material.uniforms.uGameShadow.value = Math.max(spawnAlpha, uiAlpha);
