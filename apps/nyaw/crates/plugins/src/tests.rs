@@ -1546,3 +1546,44 @@ fn listening_before_start_does_not_block_loading(cx: &mut TestAppContext) {
         assert!(!cx.has_global::<Plugins>());
     });
 }
+
+/// プラグインのテーマを設定で選ぶと、今のテーマになる。組み込みに戻すと、組み込みの色に戻る。テーマはプラグインの
+/// コードが止まっても残り、無効にしたプラグインのものは出さない。
+#[gpui::test]
+fn a_chosen_plugin_theme_becomes_the_current_theme(cx: &mut TestAppContext) {
+    let dir = plugin_dir(
+        "themed",
+        "com.example.themed",
+        "nyaw.page { title = \"x\", render = function() error(\"boom\") end }",
+    );
+    fs::create_dir_all(dir.join("themes")).unwrap();
+    fs::write(
+        dir.join("themes/ocean.toml"),
+        "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n",
+    )
+    .unwrap();
+    let choose = |choice, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            cx.default_global::<preferences::State>()
+                .current
+                .plugin_theme = choice;
+            notify("com.example.themed", cx);
+            design::Theme::current(cx).background
+        })
+    };
+    cx.update(|cx| load_now(&dir, Source::Dev, cx));
+    let names: Vec<_> = cx.update(|cx| themes(cx).into_iter().map(|t| (t.name, t.title)).collect());
+    assert_eq!(names, [("com.example.themed/ocean".into(), "Ocean".into())]);
+    let ocean = preferences::ThemeChoice::plugin("com.example.themed/ocean").unwrap();
+    assert_eq!(choose(ocean, cx), 0x0a1420ff);
+    assert_eq!(
+        choose(preferences::ThemeChoice::Standard, cx),
+        design::Theme::DARK.background
+    );
+    // ページの描画のエラーでコードが止まっても、テーマは残る。
+    cx.update(|cx| {
+        let _ = render("com.example.themed", &dir, cx);
+        assert!(list(cx)[0].error.is_some());
+    });
+    assert_eq!(choose(ocean, cx), 0x0a1420ff);
+}

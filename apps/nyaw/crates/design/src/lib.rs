@@ -19,6 +19,8 @@ pub use ::animation;
 pub use animation::duration_ms;
 mod accent;
 pub use accent::{Accent, Fill, fill};
+mod custom;
+pub use custom::contrast;
 #[cfg(feature = "gpui")]
 mod brand;
 #[cfg(feature = "gpui")]
@@ -104,10 +106,12 @@ impl gpui::Global for ThemeFade {}
 impl Theme {
     /// 画面が描くときの今のテーマ。テーマの切り替え中は前の色から補間した色になるので、`render` で毎回引く。
     pub fn current(cx: &gpui::App) -> Theme {
-        let to = Theme::with(
-            cx.try_global::<Mode>().copied().unwrap_or_default(),
-            cx.try_global::<Accent>().copied().unwrap_or_default(),
-        );
+        let mode = cx.try_global::<Mode>().copied().unwrap_or_default();
+        let accent = cx.try_global::<Accent>().copied().unwrap_or_default();
+        let to = match Theme::base(mode, cx) {
+            Some(base) => base.accented(mode, accent),
+            None => Theme::with(mode, accent),
+        };
         match Theme::fade_progress(cx) {
             Some(t) => cx.global::<ThemeFade>().from.zip(to, |a, b| {
                 components::mix(a, b, animation::Motion::Enter.ease(t))
@@ -169,6 +173,21 @@ impl Theme {
         }
     }
 
+    /// アクセントの塗りと上に載る色を `accent` にしたもの（[`fill`]）。既定の色なら、そのまま。
+    pub fn accented(self, mode: Mode, accent: Accent) -> Theme {
+        if accent == Accent::DEFAULT {
+            return self;
+        }
+        let f = fill(mode, accent);
+        Theme {
+            accent_solid: f.solid,
+            accent_solid_hover: f.hover,
+            accent_solid_active: f.active,
+            on_accent: f.on,
+            ..self
+        }
+    }
+
     /// `mode` のテーマの、アクセントの塗りと上に載る色を `accent` にしたもの（[`fill`]）。毎回の描画で引けるよう、作ったものは覚えておく。
     pub fn with(mode: Mode, accent: Accent) -> Theme {
         // 直前の色の（ダーク, ライト）。画面は描くたびに同じ色で引くので、1 つ覚えれば足りる。
@@ -178,16 +197,7 @@ impl Theme {
         if accent == Accent::DEFAULT {
             return Theme::of(mode);
         }
-        let make = |m| {
-            let f = fill(m, accent);
-            Theme {
-                accent_solid: f.solid,
-                accent_solid_hover: f.hover,
-                accent_solid_active: f.active,
-                on_accent: f.on,
-                ..Theme::of(m)
-            }
-        };
+        let make = |m| Theme::of(m).accented(m, accent);
         let themes = match LAST.get() {
             Some((a, themes)) if a == accent => themes,
             _ => {

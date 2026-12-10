@@ -8,6 +8,7 @@ mod manifest;
 mod media;
 mod package;
 mod page;
+mod theme;
 mod tree;
 mod vm;
 
@@ -15,6 +16,7 @@ pub use manifest::{API, Manifest, PERMISSIONS, RESERVED, valid_id};
 pub use media::{AppWindow, MediaApps, set_apps as set_media_apps};
 pub use package::{EXTENSION, install, is_package};
 pub use page::{PluginPage, page_spec};
+pub use theme::PluginTheme;
 pub use tree::ICONS;
 pub use vm::{CALL_BUDGET, FaceTime, LOAD_BUDGET, MEMORY_LIMIT, SLOW_CALL};
 
@@ -220,6 +222,8 @@ pub struct Plugin {
     wanted: Option<String>,
     /// 利用者が有効にしていないので動かしていない。
     disabled: bool,
+    /// プラグインのテーマ（読み込めたときだけ）。
+    themes: Vec<PluginTheme>,
     /// 読み直しを頼まれた番号（[`Plugins::requests`]）。頼まれる前に始まった見張りの結果では、頼みを消さない。
     requested: u64,
 }
@@ -347,6 +351,7 @@ pub fn start(cx: &mut App) {
     if cx.has_global::<Plugins>() {
         return;
     }
+    follow_theme(cx);
     let store = approvals_path().map_or(Store::Unknown, Store::File);
     let file = match &store {
         Store::File(path) => Some(path.clone()),
@@ -854,6 +859,7 @@ fn load(
         wanted: None,
         disabled: false,
         requested: 0,
+        themes: Vec::new(),
     };
     let result = files.and_then(|files| {
         let manifest = files
@@ -874,7 +880,8 @@ fn load(
         if source == Source::Installed && !approved(&manifest, &plugin.dir, approvals) {
             return Ok(None);
         }
-        Vm::start(&manifest.id, &files, lang, &manifest.permissions).map(Some)
+        let themes = theme::read(&files)?;
+        Vm::start(&manifest.id, &files, lang, &manifest.permissions).map(|vm| Some((vm, themes)))
     });
     match result {
         Ok(None) => {
@@ -885,13 +892,14 @@ fn load(
             );
             plugin.disabled = true;
         }
-        Ok(Some(vm)) => {
+        Ok(Some((vm, themes))) => {
             logger::info!(
                 "plugin loaded",
                 plugin = plugin.key(),
                 path = plugin.dir.display()
             );
             plugin.vm = Some(vm);
+            plugin.themes = themes;
         }
         Err(e) => {
             logger::warn!(
@@ -1577,6 +1585,55 @@ fn notify(key: &str, cx: &mut App) {
         let _ = view.update(cx, |_, cx| ui::notify(panel, cx));
     }
     faces_changed(cx);
+    sync_theme(cx);
+}
+
+/// 選べるプラグインのテーマ（[`themes`]）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThemeInfo {
+    /// `<プラグインの ID>/<テーマの ID>`（設定の `design.plugin_theme` の値）。
+    pub name: String,
+    /// 選ぶ画面に出す名前。
+    pub title: String,
+    /// ダークとライトの役割の色。
+    pub colors: [design::Theme; 2],
+}
+
+/// 読み込めたプラグインのテーマ（プラグインの並び順、ID の順）。テーマはファイルだけで決まるので、読み込んだ後に
+/// プラグインのコードがエラーで止まっても出す（無効にしたプラグインと、読み込めなかったプラグインのテーマは出さない）。
+pub fn themes(cx: &App) -> Vec<ThemeInfo> {
+    let Some(plugins) = cx.try_global::<Plugins>() else {
+        return Vec::new();
+    };
+    (plugins.list.iter())
+        .filter(|p| !p.disabled)
+        .flat_map(|p| {
+            let key = p.key();
+            p.themes.iter().map(move |t| ThemeInfo {
+                name: format!("{key}/{}", t.id),
+                title: t.name.clone(),
+                colors: t.colors,
+            })
+        })
+        .collect()
+}
+
+/// 選んだテーマが変わったら、今のテーマにする（プラグインの読み込みや停止では `notify` から）。[`Plugins`] を作るときに
+/// 一度だけ呼ぶ。
+fn follow_theme(cx: &mut App) {
+    cx.observe_global::<preferences::State>(sync_theme).detach();
+}
+
+/// 設定で選んだテーマ（`design.plugin_theme`）を今のテーマにする。そのテーマのプラグインが動いていなければ、組み込みの
+/// テーマで描く（選んだテーマは設定に残す）。
+fn sync_theme(cx: &mut App) {
+    let colors = match preferences::get(cx).plugin_theme {
+        preferences::ThemeChoice::Standard => None,
+        preferences::ThemeChoice::Plugin(name) => (themes(cx).into_iter())
+            .find(|t| t.name == name)
+            .map(|t| t.colors),
+    };
+    design::Theme::set_custom(colors, cx);
 }
 
 /// 文字盤の一覧（[`faces`]）が変わったら `f` を呼ぶ（腕時計が、選んだ文字盤のプラグインが止まったり戻ったりしたときに描き直す
@@ -1605,6 +1662,7 @@ fn faces_changed(cx: &mut App) {
 pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
     if !cx.has_global::<Plugins>() {
         cx.set_global(Plugins::default());
+        follow_theme(cx);
     }
     if source == Source::Installed {
         let plugins = cx.global_mut::<Plugins>();
