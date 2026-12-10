@@ -68,7 +68,7 @@ Type: files; Name: "{localappdata}\nyaw\openvr\nekochanfood.nyaw.vrmanifest"
 [Registry]
 Root: HKA; Subkey: "Software\Classes\.nyawplugin"; ValueType: string; ValueName: ""; ValueData: "nyaw.plugin"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\nyaw.plugin"; ValueType: string; ValueName: ""; ValueData: "nyaw plugin"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\nyaw.plugin\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\nyaw.exe,0"
+Root: HKA; Subkey: "Software\Classes\nyaw.plugin\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\nyaw.exe,-3"
 Root: HKA; Subkey: "Software\Classes\nyaw.plugin\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\nyaw.exe"" ""%1"""
 
 [Icons]

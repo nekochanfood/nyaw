@@ -58,6 +58,8 @@ $type = (Get-ItemProperty "$classes\.nyawplugin").'(default)'
 if ($type -ne 'nyaw.plugin') { throw ".nyawplugin is associated with '$type'" }
 $open = (Get-ItemProperty "$classes\nyaw.plugin\shell\open\command").'(default)'
 if ($open -ne "`"$(Join-Path $app 'nyaw.exe')`" `"%1`"") { throw "unexpected open command: $open" }
+$icon = (Get-ItemProperty "$classes\nyaw.plugin\DefaultIcon").'(default)'
+if ($icon -ne "$(Join-Path $app 'nyaw.exe'),-3") { throw "unexpected icon: $icon" }
 
 # エミュレーターは自分では終了しないため、30 秒間動き続ければ成功とする。
 # ランナーには音声の出力デバイスがないが、Steam Audio の読み込みはデバイスを開く前に行う
