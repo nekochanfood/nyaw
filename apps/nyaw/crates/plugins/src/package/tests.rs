@@ -51,6 +51,8 @@ fn installs_under_the_id() {
     let from = dir.join("Downloaded (1).NYAWPLUGIN");
     std::fs::write(&from, zip(&[("plugin.toml", MANIFEST)])).unwrap();
     let root = dir.join("plugins");
+    assert_eq!(install(&from, &root).unwrap_err(), "init.luau is missing");
+    std::fs::write(&from, zip(&[("plugin.toml", MANIFEST), ("init.luau", "")])).unwrap();
     let to = install(&from, &root).unwrap();
     assert_eq!(to, root.join("com.example.pack.nyawplugin"));
     assert!(to.exists());
@@ -72,7 +74,7 @@ fn installs_under_the_id() {
     );
     // ID の名前を別の ID のパッケージが使っていたら、上書きしない。
     let other = MANIFEST.replace("com.example.pack", "com.example.other");
-    std::fs::write(&renamed, zip(&[("plugin.toml", &other)])).unwrap();
+    std::fs::write(&renamed, zip(&[("plugin.toml", &other), ("init.luau", "")])).unwrap();
     std::fs::rename(&renamed, &to).unwrap();
     assert!(
         install(&from, &root)
@@ -93,7 +95,7 @@ fn installs_under_the_id() {
             .contains("remove it first")
     );
     let reserved = MANIFEST.replace("com.example.pack", "net.chanfoo.nyaw.fake");
-    std::fs::write(&from, zip(&[("plugin.toml", &reserved)])).unwrap();
+    std::fs::write(&from, zip(&[("plugin.toml", &reserved), ("init.luau", "")])).unwrap();
     assert!(install(&from, &root).unwrap_err().contains("reserved"));
     let _ = std::fs::remove_dir_all(&dir);
 }
