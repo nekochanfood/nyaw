@@ -162,6 +162,39 @@ pub enum Node {
         value: f32,
         on_change: Option<Function>,
     },
+    /// 文字盤の図形（文字盤でだけ使える）。文字盤全体（`ui.layers` の中なら、その範囲）に重ねて描く。
+    Shape {
+        shape: Shape,
+        color: Color,
+        /// 不透明度（0〜1）。
+        opacity: f32,
+        /// 太さと半径に掛ける倍率（文字盤を縮めて描くとき）。
+        scale: f32,
+    },
+}
+
+/// 文字盤の図形（[`design::dial::Pen`] で描く）。方向は 12 時から時計回りの周の割合、中心からの距離は半径に対する割合、
+/// 太さと半径は文字盤の座標（400px 四方）での px。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Shape {
+    /// 方向 `turn` の、中心からの距離 `from`〜`to` の線（針や目盛り）。
+    Hand {
+        turn: f32,
+        from: f32,
+        to: f32,
+        width: f32,
+        rounded: bool,
+    },
+    /// 方向 `turn`・距離 `reach` を中心とする円。
+    Dot { turn: f32, reach: f32, radius: f32 },
+    /// 距離 `reach` の円周の、方向 `from` から `to` までの円弧（進み具合のリング）。
+    Arc {
+        from: f32,
+        to: f32,
+        reach: f32,
+        width: f32,
+        rounded: bool,
+    },
 }
 
 /// 文字とアイコンの色（テーマの役割）。
@@ -171,6 +204,8 @@ pub enum Color {
     NeutralTextLow,
     AccentText,
     DangerText,
+    /// 塗りのアクセントカラー（文字盤の秒針など）。
+    AccentSolid,
 }
 
 impl Color {
@@ -180,6 +215,7 @@ impl Color {
             "neutral_text_low" => Color::NeutralTextLow,
             "accent_text" => Color::AccentText,
             "danger_text" => Color::DangerText,
+            "accent_solid" => Color::AccentSolid,
             _ => return None,
         })
     }
@@ -190,6 +226,7 @@ impl Color {
             Color::NeutralTextLow => t.neutral_text_low,
             Color::AccentText => t.accent_text,
             Color::DangerText => t.danger_text,
+            Color::AccentSolid => t.accent_solid,
         }
     }
 }
@@ -304,6 +341,7 @@ impl Node {
                 *scale *= k;
             }
             Node::Icon { size, .. } => *size *= k,
+            Node::Shape { scale, .. } => *scale *= k,
             Node::Progress { .. }
             | Node::Button { .. }
             | Node::Switch { .. }
@@ -350,6 +388,9 @@ impl Parser {
             .ok_or("ui element without kind")?;
         if self.face && matches!(kind.as_str(), "progress" | "button" | "switch" | "slider") {
             return Err(format!("{kind} cannot be used in a watch face"));
+        }
+        if !self.face && matches!(kind.as_str(), "hand" | "dot" | "arc") {
+            return Err(format!("{kind} can only be used in a watch face"));
         }
         let k = kind.as_str();
         Ok(match k {
@@ -409,6 +450,42 @@ impl Parser {
                     .choice(&t, k, "color", Color::parse)?
                     .unwrap_or(Color::NeutralText),
             },
+            "hand" | "dot" | "arc" => {
+                let at = |key: &str| -> Result<f32, String> {
+                    Ok(number(&t, key, k)?.unwrap_or(0.0) as f32)
+                };
+                let width = length(&t, "width", k)?.unwrap_or(4.0);
+                let rounded = flag(&t, "rounded", k)?;
+                let shape = match k {
+                    "hand" => Shape::Hand {
+                        turn: at("turn")?,
+                        from: at("from")?,
+                        to: number(&t, "to", k)?.map_or(1.0, |n| n as f32),
+                        width,
+                        rounded,
+                    },
+                    "dot" => Shape::Dot {
+                        turn: at("turn")?,
+                        reach: at("reach")?,
+                        radius: length(&t, "radius", k)?.unwrap_or(4.0),
+                    },
+                    _ => Shape::Arc {
+                        from: at("from")?,
+                        to: number(&t, "to", k)?.map_or(1.0, |n| n as f32),
+                        reach: number(&t, "reach", k)?.map_or(1.0, |n| n as f32),
+                        width,
+                        rounded,
+                    },
+                };
+                Node::Shape {
+                    shape,
+                    color: self
+                        .choice(&t, k, "color", Color::parse)?
+                        .unwrap_or(Color::NeutralText),
+                    opacity: number(&t, "opacity", k)?.map_or(1.0, |n| n.clamp(0.0, 1.0) as f32),
+                    scale: 1.0,
+                }
+            }
             "icon" => Node::Icon {
                 icon: icon(&self.string(&t, "name", k)?.unwrap_or_default())?,
                 size: self
@@ -691,6 +768,60 @@ fn build(
                 .when_some(max_width, |d, w| d.max_w(px(w)))
                 .when_some(id, |d, id| d.debug_selector(move || id))
                 .child(text)
+                .into_any_element()
+        }
+        Node::Shape {
+            shape,
+            color,
+            opacity,
+            scale,
+        } => {
+            let color = design::dial::fade(color.of(theme), opacity);
+            let paint = gpui::canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let pen = &mut design::dial::Pen::new(window, bounds, scale);
+                    match shape {
+                        Shape::Hand {
+                            turn,
+                            from,
+                            to,
+                            width,
+                            rounded: true,
+                        } => pen.rounded_spoke(turn, from, to, width, color),
+                        Shape::Hand {
+                            turn,
+                            from,
+                            to,
+                            width,
+                            ..
+                        } => pen.spoke(turn, from, to, width, color),
+                        Shape::Dot {
+                            turn,
+                            reach,
+                            radius,
+                        } => pen.disc(turn, reach, radius, color),
+                        Shape::Arc {
+                            from,
+                            to,
+                            reach,
+                            width,
+                            rounded: true,
+                        } => pen.rounded_arc(from, to, reach, width, color),
+                        Shape::Arc {
+                            from,
+                            to,
+                            reach,
+                            width,
+                            ..
+                        } => pen.arc(from, to, reach, width, color),
+                    }
+                },
+            );
+            div()
+                .absolute()
+                .inset_0()
+                .child(paint.size_full())
                 .into_any_element()
         }
         Node::Icon { icon, size, color } => design::icon(icon)

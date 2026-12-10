@@ -3,10 +3,84 @@ use mlua::Lua;
 
 /// `code` が返す描画木を検査する（`nyaw.ui` と同じ部品の関数を使う）。
 fn parse(code: &str) -> Result<Node, String> {
+    parse_with(code, Node::parse)
+}
+
+fn parse_with(code: &str, parse: fn(Value) -> Result<Node, String>) -> Result<Node, String> {
     let lua = Lua::new();
     let ui: Table = lua.load(include_str!("../ui.luau")).eval().unwrap();
     lua.globals().set("ui", ui).unwrap();
-    Node::parse(lua.load(code).eval::<Value>().unwrap())
+    parse(lua.load(code).eval::<Value>().unwrap())
+}
+
+/// 文字盤の図形は文字盤でだけ使える。省いた値は既定（線は中心から縁まで、円弧は縁の 1 周、太さと半径は 4px、不透明）。
+#[test]
+fn shapes_are_read_only_in_watch_faces() {
+    let code = r#"return ui.layers {
+        ui.hand { turn = 0.25, to = 0.7, width = 8, rounded = true, color = "accent_solid", opacity = 3 },
+        ui.dot { turn = 0.5, reach = 0.2, radius = 6 },
+        ui.arc { to = 0.5 },
+    }"#;
+    assert_eq!(
+        parse(code).unwrap_err(),
+        "hand can only be used in a watch face"
+    );
+    let Node::Layers { children, .. } = parse_with(code, Node::parse_face).unwrap() else {
+        panic!()
+    };
+    let shapes: Vec<_> = (children.iter())
+        .map(|c| match c {
+            Node::Shape {
+                shape,
+                color,
+                opacity,
+                ..
+            } => (*shape, *color, *opacity),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        shapes,
+        [
+            (
+                Shape::Hand {
+                    turn: 0.25,
+                    from: 0.0,
+                    to: 0.7,
+                    width: 8.0,
+                    rounded: true
+                },
+                Color::AccentSolid,
+                1.0
+            ),
+            (
+                Shape::Dot {
+                    turn: 0.5,
+                    reach: 0.2,
+                    radius: 6.0
+                },
+                Color::NeutralText,
+                1.0
+            ),
+            (
+                Shape::Arc {
+                    from: 0.0,
+                    to: 0.5,
+                    reach: 1.0,
+                    width: 4.0,
+                    rounded: false
+                },
+                Color::NeutralText,
+                1.0
+            ),
+        ]
+    );
+    let bad = parse_with(r#"return ui.hand { turn = 0/0 }"#, Node::parse_face).unwrap_err();
+    assert!(bad.contains("finite"), "{bad}");
+    // 縮めて描くときは、太さと半径も縮める。
+    let mut node = parse_with(r#"return ui.dot { radius = 6 }"#, Node::parse_face).unwrap();
+    node.scale(0.5);
+    assert!(matches!(node, Node::Shape { scale: 0.5, .. }));
 }
 
 #[test]

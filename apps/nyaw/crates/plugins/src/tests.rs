@@ -1345,6 +1345,7 @@ fn at(awake: f32) -> FaceTime {
         second: 36,
         date: "12/10".into(),
         awake,
+        turns: [0.3, 0.16, 0.6],
     }
 }
 

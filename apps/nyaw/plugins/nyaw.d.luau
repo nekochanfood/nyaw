@@ -3,7 +3,7 @@
 
 type Size = "sm" | "md" | "lg" | "xl" | "xxl"
 type Gap = "none" | "xs" | "sm" | "md" | "lg" | "xl"
-type Color = "neutral_text" | "neutral_text_low" | "accent_text" | "danger_text"
+type Color = "neutral_text" | "neutral_text_low" | "accent_text" | "danger_text" | "accent_solid"
 type Align = "start" | "center" | "end"
 type Tone = "light" | "dark"
 -- ui.image で出せる画像（media: は media の権限が要る）。
@@ -102,7 +102,39 @@ type Media = {
 }
 -- 文字盤を描く時刻。awake は AOD（見ていない間の暗い表示）から通常の表示へどこまで移ったか（0 が AOD、1 が通常）。
 -- AOD は時と分だけを出し、秒や日付は出さない（AOD の間は分が変わったときだけ描き直す）。0 から 1 へ移る間に残りを出す。
-type FaceTime = { hour: number, minute: number, second: number, date: string, awake: number }
+-- turns は時針、分針、秒針の向き（12 時から時計回りの周の割合。時針は分で、分針は秒で進む）。ui.hand の turn に渡せる。
+type FaceTime = {
+	hour: number,
+	minute: number,
+	second: number,
+	date: string,
+	awake: number,
+	turns: { hour: number, minute: number, second: number },
+}
+-- 文字盤の図形（文字盤でだけ使える）。文字盤全体（ui.layers の中なら、その範囲）に重ねて描く。方向（turn、from、to）は
+-- 12 時から時計回りの周の割合、中心からの距離（from、to、reach）は半径に対する割合（負は反対側）、太さと半径は px。
+-- 針や目盛り: 方向 turn の、中心からの距離 from（既定 0）〜 to（既定 1）の線。rounded なら両端を丸める。
+type HandProps = {
+	turn: number,
+	from: number?,
+	to: number?,
+	width: number?,
+	rounded: boolean?,
+	color: Color?,
+	opacity: number?,
+}
+-- 方向 turn・距離 reach を中心とする円。
+type DotProps = { turn: number?, reach: number?, radius: number?, color: Color?, opacity: number? }
+-- 距離 reach（既定 1）の円周の、方向 from（既定 0）から to（既定 1）までの円弧。
+type ArcProps = {
+	from: number?,
+	to: number?,
+	reach: number?,
+	width: number?,
+	rounded: boolean?,
+	color: Color?,
+	opacity: number?,
+}
 type SwitchProps = { id: string, on: boolean?, on_change: ((on: boolean) -> ())? }
 type SliderProps = { id: string, value: number?, on_change: ((value: number) -> ())? }
 
@@ -152,5 +184,8 @@ declare nyaw: {
 		button: (props: ButtonProps) -> Element,
 		switch: (props: SwitchProps) -> Element,
 		slider: (props: SliderProps) -> Element,
+		hand: (props: HandProps) -> Element,
+		dot: (props: DotProps) -> Element,
+		arc: (props: ArcProps) -> Element,
 	},
 }

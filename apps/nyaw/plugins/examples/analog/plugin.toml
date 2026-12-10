@@ -1,0 +1,4 @@
+id = "io.github.example.analog"
+name = "Analog"
+version = "1.0.0"
+api = 1

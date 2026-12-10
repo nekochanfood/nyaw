@@ -1437,6 +1437,8 @@ pub fn face(
     let (mut node, _, images) = run(key, None, cx, &missing, Node::parse_face, call)?;
     node.scale(d / FACE_SIZE);
     Ok(gpui::div()
+        // 図形（`ui.hand` など）は文字盤全体に重ねる。
+        .relative()
         .flex_none()
         .size(gpui::px(d))
         .flex()

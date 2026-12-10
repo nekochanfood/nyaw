@@ -28,6 +28,8 @@ pub mod components;
 #[cfg(feature = "gpui")]
 pub mod corner;
 #[cfg(feature = "gpui")]
+pub mod dial;
+#[cfg(feature = "gpui")]
 pub mod emoji;
 #[cfg(feature = "gpui")]
 pub mod font;
