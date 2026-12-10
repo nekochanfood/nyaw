@@ -41,6 +41,38 @@ pub fn describe(panels: &Panels, roles: &Roles) -> String {
     out
 }
 
+fn resolve_output_dir(dir: &Path) -> Result<std::path::PathBuf, String> {
+    if dir.exists() {
+        return std::fs::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()));
+    }
+    let abs = if dir.is_absolute() {
+        dir.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|e| format!("{}: {e}", dir.display()))?
+            .join(dir)
+    };
+    let mut normalized = std::path::PathBuf::new();
+    for comp in abs.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if matches!(
+                    normalized.components().next_back(),
+                    Some(std::path::Component::Normal(_))
+                ) {
+                    normalized.pop();
+                }
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    if normalized.exists() {
+        return std::fs::canonicalize(&normalized).map_err(|e| format!("{}: {e}", dir.display()));
+    }
+    Ok(normalized)
+}
+
 /// 見えているパネルを `dir` に書き出す: 並び（`scene.json`。長さはメートル）と、`images` の役割の絵（可逆の WebP。`frames` の
 /// うち、パネルの絵を `density` 倍で描いたもの）。書き出した役割を返す。
 pub fn write(
@@ -51,7 +83,7 @@ pub fn write(
     frames: &[Image],
     density: u32,
 ) -> Result<Vec<String>, String> {
-    let dir_buf: std::path::PathBuf = dir.components().collect();
+    let dir_buf = resolve_output_dir(dir)?;
     let dir = dir_buf.as_path();
     let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", dir.display());
     if let Some(parent) = dir.parent() {

@@ -334,6 +334,45 @@ function createNavBarCanvas(navImg, pal) {
   canvas.height = H;
   const ctx = canvas.getContext("2d");
 
+  // Extract foreground (icon, title, close button) without the opaque pill background or outer shadow
+  const fgCanvas = document.createElement("canvas");
+  fgCanvas.width = W;
+  fgCanvas.height = H;
+  const fgCtx = fgCanvas.getContext("2d");
+  fgCtx.drawImage(navImg, 0, 0, W, H);
+  const imgData = fgCtx.getImageData(0, 0, W, H);
+  const d = imgData.data;
+  const [r0, g0, b0] = pal.navCardHex;
+  for (let py = 0; py < H; py++) {
+    const inY = py >= MARGIN && py < H - MARGIN;
+    for (let px = 0; px < W; px++) {
+      const idx = (py * W + px) * 4;
+      if (!inY || px < MARGIN || px >= W - MARGIN) {
+        d[idx + 3] = 0;
+        continue;
+      }
+      const r = d[idx];
+      const g = d[idx + 1];
+      const b = d[idx + 2];
+      const tr =
+        r > r0 ? (r - r0) / Math.max(1, 255 - r0) : r < r0 ? (r0 - r) / Math.max(1, r0) : 0;
+      const tg =
+        g > g0 ? (g - g0) / Math.max(1, 255 - g0) : g < g0 ? (g0 - g) / Math.max(1, g0) : 0;
+      const tb =
+        b > b0 ? (b - b0) / Math.max(1, 255 - b0) : b < b0 ? (b0 - b) / Math.max(1, b0) : 0;
+      const t = Math.max(tr, tg, tb);
+      if (t <= 0.004) {
+        d[idx + 3] = 0;
+      } else {
+        d[idx] = Math.min(255, Math.max(0, Math.round(r0 + (r - r0) / t)));
+        d[idx + 1] = Math.min(255, Math.max(0, Math.round(g0 + (g - g0) / t)));
+        d[idx + 2] = Math.min(255, Math.max(0, Math.round(b0 + (b - b0) / t)));
+        d[idx + 3] = Math.round(d[idx + 3] * t);
+      }
+    }
+  }
+  fgCtx.putImageData(imgData, 0, 0);
+
   function draw(open) {
     ctx.clearRect(0, 0, W, H);
     const o = clamp01(open);
@@ -384,12 +423,12 @@ function createNavBarCanvas(navImg, pal) {
         ctx.beginPath();
         ctx.rect(x, 0, leftClipW, H);
         ctx.clip();
-        ctx.drawImage(navImg, 0, 0, splitX, H, x - MARGIN, centerOffset, splitX, H);
+        ctx.drawImage(fgCanvas, 0, 0, splitX, H, x - MARGIN, centerOffset, splitX, H);
         ctx.restore();
       }
 
       // Right-anchored close button pinned to the right edge of the morphing pill
-      ctx.drawImage(navImg, splitX, 0, rightW, H, x + curW - closeW, centerOffset, rightW, H);
+      ctx.drawImage(fgCanvas, splitX, 0, rightW, H, x + curW - closeW, centerOffset, rightW, H);
       ctx.restore();
     }
   }

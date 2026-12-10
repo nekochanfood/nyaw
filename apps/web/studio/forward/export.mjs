@@ -10,7 +10,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { connect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -125,6 +125,9 @@ function startServer() {
         return;
       }
       const stream = createReadStream(filePath);
+      res.once("close", () => {
+        if (!res.writableFinished) stream.destroy();
+      });
       stream.on("error", () => {
         if (!res.headersSent) res.writeHead(500).end();
         else res.destroy();
@@ -332,21 +335,59 @@ try {
 
       const webmStage = join(outDir, `.mirroring-forward-${theme}.webm.${process.pid}.tmp`);
       const posterStage = join(outDir, `.mirroring-forward-${theme}.webp.${process.pid}.tmp`);
-      const webmBak = join(outDir, `.mirroring-forward-${theme}.webm.${process.pid}.bak`);
+      const webmBak = join(outDir, `.mirroring-forward-${theme}.webm.bak`);
+      const publishMarker = join(outDir, `.mirroring-forward-${theme}.publishing`);
       await withThemeLock(outDir, theme, async () => {
-        let hadWebm = false;
+        // 前回の公開が途中で終了していた場合、退避済みの旧 WebM を復元して WebM/WebP の組を揃える
+        let hasMarker = false;
         try {
-          hadWebm = (await stat(webmOut)).isFile();
+          await lstat(publishMarker);
+          hasMarker = true;
         } catch {
-          hadWebm = false;
+          hasMarker = false;
         }
+        if (hasMarker) {
+          let hasBak = false;
+          try {
+            hasBak = (await lstat(webmBak)).isFile();
+          } catch {
+            hasBak = false;
+          }
+          if (hasBak) {
+            await rename(webmBak, webmOut);
+          } else {
+            await rm(webmOut, { force: true }).catch(() => {});
+          }
+          await rm(publishMarker, { force: true });
+        }
+
+        const inspectOutput = async (targetPath) => {
+          try {
+            const st = await lstat(targetPath);
+            if (st.isSymbolicLink()) {
+              throw new Error(`Refusing to overwrite symlink output: ${targetPath}`);
+            }
+            if (st.isDirectory()) {
+              throw new Error(`Output path is a directory: ${targetPath}`);
+            }
+            return st.isFile();
+          } catch (err) {
+            if (err.code === "ENOENT") return false;
+            throw err;
+          }
+        };
+        const hadWebm = await inspectOutput(webmOut);
+        await inspectOutput(posterOut);
+
         try {
           await copyFile(webmTmp, webmStage);
           await copyFile(posterTmp, posterStage);
           if (hadWebm) await copyFile(webmOut, webmBak);
+          await writeFile(publishMarker, `${process.pid}\n`);
           try {
             await rename(webmStage, webmOut);
             await rename(posterStage, posterOut);
+            await rm(publishMarker, { force: true });
           } catch (err) {
             if (hadWebm) {
               try {
@@ -359,6 +400,7 @@ try {
             } else {
               await rm(webmOut, { force: true }).catch(() => {});
             }
+            await rm(publishMarker, { force: true }).catch(() => {});
             throw err;
           }
           await rm(webmBak, { force: true }).catch(() => {});
