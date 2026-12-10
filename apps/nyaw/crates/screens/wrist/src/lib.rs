@@ -6,7 +6,7 @@
 //! 分が変わるときだけ描き直す。見ると、デザインごとの動きで通常の表示に戻る。
 
 mod face;
-pub use face::{preview, preview_at};
+pub use face::{FACE_PREVIEW, preview, preview_at};
 
 use std::f32::consts::FRAC_1_SQRT_2;
 use std::time::Duration;
@@ -145,7 +145,7 @@ impl Wrist {
             .detach();
         cx.observe_global::<PanelControl>(Self::follow_gaze)
             .detach();
-        cx.set_global(ui::prefs::FacePreview(face::preview));
+        cx.set_global(FACE_PREVIEW);
         // 時刻と見た目の変化は自分で知らせる（`tick` と `follow_gaze`）ので、推測で描き直させない（AOD の間は分に 1 回だけ描く）。
         let control = cx.default_global::<PanelControl>();
         control.panels.entry(panel).or_default().still = true;
@@ -234,13 +234,14 @@ impl Render for Wrist {
             .rounded(px(radius::FULL))
             // 腕時計の文字盤は正円。全域のスーパーエリプスからは外す。
             .circular_corners()
-            .child(face::dial(
+            .child(face::draw(
                 design,
                 &theme,
                 now,
                 i18n::date(cx, now).into(),
                 face::BASE,
                 awake,
+                cx,
             ))
     }
 }
@@ -377,7 +378,7 @@ mod tests {
                 cx.update(|window, cx| {
                     cx.default_global::<preferences::State>()
                         .current
-                        .wrist_design = design;
+                        .wrist_design = design.into();
                     window.refresh();
                 });
                 cx.run_until_parked();
@@ -386,6 +387,47 @@ mod tests {
                 assert_eq!(digits, face != WristFace::Analog, "{design:?}");
             }
         }
+    }
+
+    /// プラグインの文字盤を選ぶと、プラグインが描く。プラグインが無ければ（無効にした、消したなど）、既定のデザインで代わりに描く。
+    #[gpui::test]
+    #[allow(clippy::disallowed_methods)]
+    fn a_plugin_face_is_drawn_by_the_plugin_or_replaced_by_the_default(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
+        let choose = |name: &str, cx: &mut gpui::VisualTestContext| {
+            let choice = preferences::WristChoice::plugin(name).unwrap();
+            cx.update(|window, cx| {
+                cx.default_global::<preferences::State>()
+                    .current
+                    .wrist_design = choice;
+                window.refresh();
+            });
+            cx.run_until_parked();
+        };
+        choose("com.example.wrist-face/plain", cx);
+        assert!(
+            cx.debug_bounds("date").is_some(),
+            "既定のデザインで代わりに描く"
+        );
+        assert!(cx.debug_bounds("plugin-face").is_none());
+
+        let dir = std::env::temp_dir()
+            .join(format!("nyaw-wrist-{}", std::process::id()))
+            .join("face");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest =
+            "id = \"com.example.wrist-face\"\nname = \"Face\"\nversion = \"1.0.0\"\napi = 1\n";
+        std::fs::write(dir.join("plugin.toml"), manifest).unwrap();
+        let code = r#"nyaw.watch.face { id = "plain", name = "Plain", render = function(t)
+            return nyaw.ui.text(string.format("%02d:%02d", t.hour, t.minute), { id = "plugin-face", size = 96 })
+        end }"#;
+        std::fs::write(dir.join("init.luau"), code).unwrap();
+        cx.update(|_, cx| plugins::load_now(&dir, plugins::Source::Dev, cx));
+        choose("com.example.wrist-face/plain", cx);
+        assert!(cx.debug_bounds("plugin-face").is_some());
+        assert!(cx.debug_bounds("date").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 見ている・掴んでいる・指している間だけ通常の表示へ、ほかは AOD へ、動きを付けて移る。動いている間は毎フレーム描き直す。
@@ -489,7 +531,7 @@ mod tests {
                     cx.update(|window, cx| {
                         cx.default_global::<preferences::State>()
                             .current
-                            .wrist_design = design;
+                            .wrist_design = design.into();
                         window.refresh();
                     });
                     cx.run_until_parked();

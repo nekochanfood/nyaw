@@ -8,7 +8,7 @@ use kernel::subsystems::keyboard::{Database, KeyboardType, Layout};
 use kernel::{PointerMode, Setting};
 use preferences::{
     DASHBOARD_DISTANCE, DASHBOARD_DISTANCE_MAX, DASHBOARD_HEIGHT_MIN, KEYBOARD_SCALE_MAX,
-    TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeMode, WristDesign, WristFace,
+    TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeMode, WristChoice, WristDesign, WristFace,
 };
 use settings::{Category, Page, Settings};
 use testkit::{Action, Driver, Vec2, VrKit, on_every_runtime};
@@ -125,9 +125,9 @@ fn drag(kit: &mut VrKit<'_, Settings>, dx: f32) {
     kit.release(Action::Select).step().step();
 }
 
-fn shown(kit: &mut VrKit<'_, Settings>) -> WristDesign {
+fn shown(kit: &mut VrKit<'_, Settings>) -> WristChoice {
     let used = kit.app(|cx| preferences::get(cx)).wrist_design;
-    kit.read(|v| v.watch.shown(used))
+    kit.read(|v| v.watch.shown(used, &[]))
 }
 
 #[gpui::test]

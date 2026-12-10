@@ -8349,6 +8349,7 @@ dependencies = [
  "gpui",
  "i18n",
  "kernel",
+ "plugins",
  "preferences",
  "ui",
 ]

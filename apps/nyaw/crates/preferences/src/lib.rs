@@ -46,7 +46,7 @@ pub struct Preferences {
     // `[i18n]`
     pub language: Language,
     // `[wrist]`
-    pub wrist_design: WristDesign,
+    pub wrist_design: WristChoice,
     /// wrist を掴んで置き直した姿勢（左手首での値）。置き直していない・設定ファイルの値が壊れていれば `None`。
     pub wrist_offset: Option<Pose>,
     /// wrist の大きさの倍率（等倍 = 1）。
@@ -105,7 +105,7 @@ pub enum Preference {
     /// 画面の言語（`i18n.language`）。
     Language(Language),
     /// wrist の文字盤のデザイン（`wrist.design`）。
-    WristDesign(WristDesign),
+    WristDesign(WristChoice),
     /// wrist を掴んで再配置した姿勢（`wrist.offset`。左手首での値）。取り付けは wrist が行う。
     WristOffset(Pose),
     /// wrist の大きさの倍率（`wrist.scale`。範囲に収める）。

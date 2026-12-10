@@ -398,6 +398,8 @@ lightness = "Lightness"
 custom = "Custom colour"
 
 [watch]
+# プラグインの文字盤の種類（選ぶ画面で、文字盤の名前の下に出す）。
+plugin = "Plugin"
 all = "All"
 set = "Set"
 in_use = "In use"

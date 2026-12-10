@@ -10,7 +10,7 @@ use gpui::{
 };
 use kernel::{PanelCommand, PanelId, SCALE_STEP, Setting, UI_SCALE_MAX, UI_SCALE_MIN, Vec2};
 use preferences::{
-    PersonalColor, Preference, TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeMode, WristDesign, WristFace,
+    PersonalColor, Preference, TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeMode, WristChoice, WristFace,
 };
 
 use crate::keyboard::KeyboardView;
@@ -34,10 +34,14 @@ impl Change for Preference {
     }
 }
 
-/// wrist の文字盤プレビュー（デザインと直径 px）を描画する関数。画面間で直接依存しないため、文字盤を持つ wrist が GPUI の
-/// グローバルに設定し、選択画面（[`watch_faces`]）が参照する。未設定の場合、プレビューは背景色の円のみとなる。
+/// wrist の文字盤プレビュー（文字盤と直径 px）を描画する関数と、選べるプラグインの文字盤（文字盤と名前）。画面間で直接依存
+/// しないため、文字盤を持つ wrist が GPUI のグローバルに設定し、選択画面（[`watch_faces`]）が参照する。未設定の場合、
+/// プレビューは背景色の円のみで、プラグインの文字盤は並べない。
 #[derive(Clone, Copy)]
-pub struct FacePreview(pub fn(WristDesign, f32, &App) -> Div);
+pub struct FacePreview {
+    pub draw: fn(WristChoice, f32, &mut App) -> Div,
+    pub plugins: fn(&App) -> Vec<(WristChoice, SharedString)>,
+}
 
 impl gpui::Global for FacePreview {}
 
@@ -444,38 +448,41 @@ const FACE_RING_GAP: f32 = 6.0;
 pub struct WatchFaces {
     /// フィルタする種類（`None` = 全種類）。
     pub face: Option<WristFace>,
-    /// 中央に表示中のデザイン（`None` = 現在使用中のもの）。
-    pub at: Option<WristDesign>,
+    /// 中央に表示中の文字盤（`None` = 現在使用中のもの）。
+    pub at: Option<WristChoice>,
     /// 種類選択ドロップダウンが展開中。
     pub open: bool,
 }
 
 impl WatchFaces {
-    /// 表示するデザイン一覧（種類でフィルタ済み。定義順）。
-    pub fn designs(&self) -> Vec<WristDesign> {
+    /// 表示する文字盤の一覧（種類でフィルタ済み。組み込みのデザインを定義順に並べ、すべての種類を出すときは後ろにプラグインの
+    /// 文字盤 `plugins` を並べる）。
+    pub fn designs(&self, plugins: &[WristChoice]) -> Vec<WristChoice> {
         let kinds = WristFace::ALL.iter();
         let kinds = kinds.filter(|&&f| self.face.is_none_or(|only| only == f));
-        kinds.flat_map(|f| f.designs().iter().copied()).collect()
+        let builtin = kinds.flat_map(|f| f.designs().iter().copied().map(WristChoice::from));
+        let plugins = plugins.iter().copied().filter(|_| self.face.is_none());
+        builtin.chain(plugins).collect()
     }
 
-    /// 中央に表示するデザイン: 閲覧中のもの。一覧にない場合（フィルタ変更時）は使用中の `used`、それもなければ先頭。
-    pub fn shown(&self, used: WristDesign) -> WristDesign {
-        let designs = self.designs();
+    /// 中央に表示する文字盤: 閲覧中のもの。一覧にない場合（フィルタ変更時）は使用中の `used`、それもなければ先頭。
+    pub fn shown(&self, used: WristChoice, plugins: &[WristChoice]) -> WristChoice {
+        let designs = self.designs(plugins);
         let wanted = [self.at, Some(used)].into_iter().flatten();
         let found = wanted.into_iter().find(|d| designs.contains(d));
         found.unwrap_or(designs[0])
     }
 }
 
-/// 文字盤プレビュー 1 つ（一辺 `side` の正方形。`watch-face-<名前>`）。使用中のものは控えめなテキスト色のリングで囲む（ライトは
+/// 文字盤プレビュー 1 つ（一辺 `side` の正方形。`watch-face-<設定の値>`）。使用中のものは控えめなテキスト色のリングで囲む（ライトは
 /// 濃い灰、ダークは明るい灰。塗り色だと文字盤デザインの一部に見えるものがあり、テキスト色そのままでは文字盤より目立つ）。
-fn face(design: WristDesign, used: bool, side: f32, theme: &Theme, cx: &App) -> Div {
+fn face(design: WristChoice, used: bool, side: f32, theme: &Theme, cx: &mut App) -> Div {
     let k = side / FACE_PX;
     let (ring, gap) = (FACE_RING * k, FACE_RING_GAP * k);
     let color = if used { theme.neutral_text_low } else { 0 };
     let d = side - 2.0 * (ring + gap);
-    let dial = match cx.try_global::<FacePreview>() {
-        Some(preview) => preview.0(design, d, cx),
+    let dial = match cx.try_global::<FacePreview>().copied() {
+        Some(preview) => (preview.draw)(design, d, cx),
         None => div()
             .size(px(d))
             .rounded(px(radius::FULL))
@@ -507,8 +514,13 @@ pub fn watch_faces(
 ) -> Div {
     let theme = Theme::current(cx);
     let used = preferences::get(cx).wrist_design;
-    let designs = state.designs();
-    let shown = state.shown(used);
+    let plugins = match cx.try_global::<FacePreview>() {
+        Some(preview) => (preview.plugins)(cx),
+        None => Vec::new(),
+    };
+    let choices: Vec<_> = plugins.iter().map(|(c, _)| *c).collect();
+    let designs = state.designs(&choices);
+    let shown = state.shown(used, &choices);
     let at = designs.iter().position(|&d| d == shown).unwrap_or(0);
     let len = designs.len();
 
@@ -631,13 +643,22 @@ pub fn watch_faces(
                 .truncate()
                 .text_size(px(font_size::LG))
                 .font_weight(FontWeight::BOLD)
-                .child(i18n::t(cx, &format!("wrist.design.{}", shown.key()))),
+                .child(match shown {
+                    WristChoice::Builtin(d) => i18n::t(cx, &format!("wrist.design.{}", d.key())),
+                    WristChoice::Plugin(_) => (plugins.iter())
+                        .find(|(c, _)| *c == shown)
+                        .map(|(_, title)| title.clone())
+                        .unwrap_or_default(),
+                }),
         )
         .child(
             div()
                 .text_size(px(font_size::SM))
                 .text_color(rgba(theme.neutral_text_low))
-                .child(kind(Some(shown.face()), cx)),
+                .child(match shown {
+                    WristChoice::Builtin(d) => kind(Some(d.face()), cx),
+                    WristChoice::Plugin(_) => i18n::t(cx, "watch.plugin"),
+                }),
         );
     // プレビューの上下に同じ余白を設ける（上は中央プレビューの上端、下は弧で下がった隣接プレビューの下端から）。
     div()
@@ -661,30 +682,43 @@ pub fn watch_faces(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use preferences::WristDesign;
 
     #[test]
     fn faces_are_filtered_by_kind_and_keep_what_is_shown() {
+        let c = WristChoice::from;
         let all = WatchFaces::default();
-        assert_eq!(all.designs().len(), 9);
+        assert_eq!(all.designs(&[]).len(), 9);
         assert_eq!(
-            all.shown(WristDesign::Lcd),
+            all.shown(c(WristDesign::Lcd), &[]),
             WristDesign::Lcd,
             "使用中のデザイン"
         );
         let looking = WatchFaces {
-            at: Some(WristDesign::Railway),
+            at: Some(c(WristDesign::Railway)),
             ..all
         };
-        assert_eq!(looking.shown(WristDesign::Lcd), WristDesign::Railway);
+        assert_eq!(
+            looking.shown(c(WristDesign::Lcd), &[]),
+            WristDesign::Railway
+        );
         // フィルタすると、該当種類のデザインのみが定義順に並ぶ。
         let digital = WatchFaces {
             face: Some(WristFace::Digital),
             ..looking
         };
-        assert_eq!(digital.designs(), WristFace::Digital.designs());
+        let want: Vec<_> = WristFace::Digital.designs().iter().map(|&d| c(d)).collect();
+        assert_eq!(digital.designs(&[]), want);
         // 閲覧中のものが一覧から外れた場合は使用中のもの、それもなければ先頭を表示する。
-        assert_eq!(digital.shown(WristDesign::Flip), WristDesign::Flip);
-        assert_eq!(digital.shown(WristDesign::Dots), WristDesign::Lcd);
+        assert_eq!(digital.shown(c(WristDesign::Flip), &[]), WristDesign::Flip);
+        assert_eq!(digital.shown(c(WristDesign::Dots), &[]), WristDesign::Lcd);
+        // プラグインの文字盤は、すべての種類を出すときだけ、組み込みの後ろに並ぶ。
+        let plugin = WristChoice::plugin("com.example.faces/big").unwrap();
+        assert_eq!(all.designs(&[plugin]).last(), Some(&plugin));
+        assert_eq!(all.shown(plugin, &[plugin]), plugin);
+        assert!(!digital.designs(&[plugin]).contains(&plugin));
+        // 使っているプラグインの文字盤が一覧に無ければ（プラグインを無効にしたなど）、先頭を表示する。
+        assert_eq!(all.shown(plugin, &[]), WristDesign::Dots);
     }
 
     /// スライダー位置と倍率は、範囲の端から端まで刻みごとに往復可能（任意の位置で範囲内の刻みにスナップする）。

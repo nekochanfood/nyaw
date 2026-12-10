@@ -108,6 +108,10 @@ API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義�
 
 ページのある動いているプラグイン（同梱のものを除く）は、ダッシュボード（`dashboard`）のランチャーの「プラグイン」に並び、バーに固定したものはバーにも並ぶ（`bar`。再生中のボタンの後に、固定した順）。ボタンのアイコンは `nyaw.page` の `icon`（無ければパズルのピース）。固定は設定の画面の「プラグイン」のピンのボタンで切り替え、`os::config_dir()` の `plugin-pins.toml` に ID の列として書く。許可と違って安全に関わらないので、ロックはかけず、別のスレッドで一時ファイルから置き換える（`write_pins`。後から頼んだ保存がもう書いていたら、古い列では上書きしない）。書けなかったら設定の画面で知らせる（`plugins.pin_unsaved`）。設定のフォルダーが分からないときと、起動時にファイルを読めなかったときも、保存は失敗にする（読めなかったファイルを、空から始めた固定で上書きしないため）。保存は固定の列をすべて書くので、後の保存が書けたら、前の失敗の通知を消す。固定はプラグインの ID で持つので、動いていないプラグインの固定も残し、動き出せばまた並ぶ。
 
+## 文字盤（`nyaw.watch.face`）
+
+プラグインは腕時計（`wrist`）の文字盤を登録できる（1 つのプラグインで `MAX_FACES` 個まで）。文字盤の ID は英小文字、数字、ハイフンで、設定の `wrist.design` には `<プラグインの ID>/<文字盤の ID>` で書く（`preferences::WristChoice::Plugin`）。`render` は時刻（時、分、秒、今の言語での日付）と、AOD から通常の表示へどこまで移ったか（`awake`）を受け取り、ページと同じ描画木を返す。文字盤は `FACE_SIZE`（400px）四方の座標で書き、描くときに実際の大きさへ縮める（`Node::scale`）。文字の大きさは、大きな数字を書けるよう px でも指定できる。文字盤は操作を受け付けないので、ハンドラは呼ばない（`Inert`）。描くたびに呼ぶのはページと同じで、エラーならプラグインを止める。描けないときに代わりの文字盤を出すのは `wrist` が行う（既定のデザイン）。一覧（`faces`）には、動いているプラグインの文字盤だけを出す。
+
 ## 読み込みと読み直し
 
 インストール先と、`set_dev_dirs` で指定したフォルダー（`--plugins=<dir>`）の下の各フォルダーとパッケージを、1 つのプラグインとして読む。`start`（`app_shell` が呼ぶ）が、500ms ごとにファイルの更新時刻と大きさを別のスレッドで調べ、変わったものだけを読み直す（フォルダーは `os::tree_stamp`、`os::read_tree`、パッケージは `os::file_stamp`、`os::read_file`）。`init.luau` の実行はメインスレッドで行う。読み直すと、開いているページは描き直す。
@@ -132,6 +136,8 @@ plugins::page_spec(from, key, dir, title, opened); // プラグインのペー�
 plugins::load_bundled(cx);                // 同梱のプラグインを読み込む（start が呼ぶ。テスト用）
 plugins::bundled_dir(name);               // 同梱のプラグインの一覧での場所（NOW_PLAYING は "now-playing"）
 plugins::set_media_apps(apps, cx);        // 再生中のアプリのウィンドウを探して開く処理（ダッシュボード）
+plugins::faces(cx) -> Vec<FaceInfo>;      // 動いているプラグインの文字盤（`<ID>/<文字盤の ID>` と名前）
+plugins::face(name, at, theme, d, cx);    // プラグインの文字盤を一辺 d で描く（描けなければ理由）
 plugins::load_now(dir, source, cx);       // テストと検証用: すぐに読み込む
 Manifest::parse(text, bundled);           // plugin.toml の検査
 valid_id(id);                             // 逆ドメインの ID か

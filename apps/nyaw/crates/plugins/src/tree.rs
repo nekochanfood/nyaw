@@ -267,6 +267,45 @@ struct Parser {
 }
 
 impl Node {
+    /// 大きさ（間隔、余白、幅、文字、画像、アイコン）を `k` 倍にする。文字盤を描く大きさに合わせるのに使う。
+    pub fn scale(&mut self, k: f32) {
+        match self {
+            Node::Stack {
+                gap,
+                padding,
+                width,
+                children,
+                ..
+            } => {
+                *gap *= k;
+                *padding *= k;
+                if let Some(w) = width {
+                    *w *= k;
+                }
+                children.iter_mut().for_each(|c| c.scale(k));
+            }
+            Node::Layers { children, .. } => children.iter_mut().for_each(|c| c.scale(k)),
+            Node::Text {
+                size, max_width, ..
+            } => {
+                *size *= k;
+                if let Some(w) = max_width {
+                    *w *= k;
+                }
+            }
+            Node::Image { size, .. } => {
+                if let Some(s) = size {
+                    *s *= k;
+                }
+            }
+            Node::Icon { size, .. } => *size *= k,
+            Node::Progress { .. }
+            | Node::Button { .. }
+            | Node::Switch { .. }
+            | Node::Slider { .. } => {}
+        }
+    }
+
     /// `render` の戻り値を検査する。誤りは、どの部品のどの属性かを示す文にする。
     pub fn parse(value: Value) -> Result<Node, String> {
         Parser { nodes: 0, bytes: 0 }.node(value, 0)
@@ -328,9 +367,13 @@ impl Parser {
                 max_width: length(&t, "max_width", k)?,
                 id: self.string(&t, "id", k)?,
                 text: self.string(&t, "text", k)?.unwrap_or_default(),
-                size: self
-                    .choice(&t, k, "size", text_size)?
-                    .unwrap_or(font_size::MD),
+                size: match raw(&t, "size", k)? {
+                    // 文字盤は大きな数字を使うので、名前のほかに px でも書ける。
+                    Value::Integer(_) | Value::Number(_) => length(&t, "size", k)?.unwrap_or(0.0),
+                    _ => self
+                        .choice(&t, k, "size", text_size)?
+                        .unwrap_or(font_size::MD),
+                },
                 bold: self
                     .choice(&t, k, "weight", |w| match w {
                         "normal" => Some(false),

@@ -22,7 +22,7 @@ impl Render for Faces {
         let theme = design::Theme::current(cx);
         let rows = preferences::WristFace::ALL.iter().map(|face| {
             let designs = face.designs().iter();
-            let previews = designs.map(|&design| wrist::preview(design, 268.0, cx));
+            let previews = designs.map(|&design| wrist::preview(design.into(), 268.0, cx));
             div().flex().gap(px(24.0)).children(previews)
         });
         div()
@@ -62,7 +62,7 @@ pub fn main() {
         design::font::install(cx);
         design::corner::install();
         // 本番では wrist が設定する、文字盤プレビューの描画方法。
-        cx.set_global(ui::prefs::FacePreview(wrist::preview));
+        cx.set_global(wrist::FACE_PREVIEW);
         // 設定画面のカテゴリ `category`（`page` があればその上に詳細画面を表示して）を開いたウィンドウ。
         let screen = |category: Category, page: Option<Page>, cx: &mut gpui::App| {
             open_panel_window(cx, settings::PX, move |_, cx| {

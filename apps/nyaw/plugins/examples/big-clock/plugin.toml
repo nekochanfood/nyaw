@@ -1,0 +1,4 @@
+id = "io.github.example.big-clock"
+name = "Big Clock"
+version = "1.0.0"
+api = 1

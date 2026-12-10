@@ -104,6 +104,21 @@ fn values_parse_and_reject_unknown_names() {
     assert_eq!(corner.side(), (1.0, -1.0));
     assert!(rejects("toast.anchor = \"center\""));
     assert!(rejects("wrist.design = \"sundial\""));
+    // プラグインの文字盤は `<プラグインの ID>/<文字盤の ID>` で選ぶ（プラグインが無くても選んだまま残す）。
+    let face = load("wrist.design = \"io.github.someone.faces/big\"").wrist_design;
+    assert_eq!(
+        face,
+        WristChoice::plugin("io.github.someone.faces/big").unwrap()
+    );
+    assert_eq!(face.key(), "io.github.someone.faces/big");
+    assert_eq!(face.builtin(), None);
+    assert_eq!(
+        load("wrist.design = \"ring\"").wrist_design,
+        WristDesign::Ring
+    );
+    for bad in ["a/", "/b", "A.b/c", "a.b/c.d", "a.b/c/d", "a b/c"] {
+        assert!(rejects(&format!("wrist.design = \"{bad}\"")), "{bad}");
+    }
     let nightly = load("updater.channel = \"nightly\"").update_channel;
     assert_eq!(nightly, UpdateChannel::Nightly);
     assert!(rejects("updater.channel = \"beta\""));

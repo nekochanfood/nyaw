@@ -1,5 +1,6 @@
 //! 見た目の確認用: wrist の文字盤が AOD から通常の表示へ移る途中を、デザインごとに 5 段階（`awake` が 0・0.25・0.5・0.75・1）
-//! 並べて実 GPU で描画し、`target/tmp/look-aod-<テーマ>.bmp` に書き出す（1 行が 1 デザイン、左が AOD）。
+//! 並べて実 GPU で描画し、`target/tmp/look-aod-<テーマ>.bmp` に書き出す（1 行が 1 デザイン、左が AOD）。最後の行は、例の
+//! プラグイン（大きな数字の文字盤）の文字盤。
 //! AOD の地がどのテーマでも黒く、通常の表示ではテーマのカードの色になることを検査する（動きの見た目は画像を目視確認する）。
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -14,8 +15,11 @@ const D: f32 = 120.0;
 const GAP: f32 = 8.0;
 const PX: (u32, u32) = (
     (STAGES.len() as f32 * (D + GAP) + GAP) as u32,
-    (9.0 * (D + GAP) + GAP) as u32,
+    (ROWS as f32 * (D + GAP) + GAP) as u32,
 );
+/// 組み込みの 9 つのデザインと、例のプラグインの文字盤。
+const ROWS: usize = 10;
+const PLUGIN_FACE: &str = "io.github.example.big-clock/big";
 
 struct Stages;
 
@@ -23,7 +27,9 @@ impl Render for Stages {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
         let designs = preferences::WristFace::ALL.iter().flat_map(|f| f.designs());
-        let rows = designs.map(|&design| {
+        let plugin = preferences::WristChoice::plugin(PLUGIN_FACE).unwrap();
+        let choices = designs.map(|&d| d.into()).chain([plugin]);
+        let rows = choices.map(|design| {
             let stages = STAGES.map(|awake| wrist::preview_at(design, D, awake, cx));
             div().flex().gap(px(GAP)).children(stages)
         });
@@ -47,6 +53,15 @@ pub fn main() {
     ui::application().run(move |cx| {
         design::font::install(cx);
         design::corner::install();
+        let example = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../plugins/examples/big-clock"
+        );
+        plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
+        assert!(
+            plugins::faces(cx).iter().any(|f| f.name == PLUGIN_FACE),
+            "the example watch face is loaded"
+        );
         let window = open_panel_window(cx, PX, |_, cx| cx.new(|_| Stages))
             .expect("cannot open panel window");
         cx.spawn(async move |cx| {
@@ -83,7 +98,7 @@ pub fn main() {
             u32::from_be_bytes(frame.rgba[at..at + 4].try_into().unwrap()) | 0xff
         };
         let card = Theme::of(mode).card | 0xff;
-        for row in 0..9 {
+        for row in 0..ROWS {
             assert_eq!(
                 pixel(0, row),
                 design::scale::BLACK | 0xff,

@@ -16,7 +16,7 @@ pub use media::{AppWindow, MediaApps, set_apps as set_media_apps};
 pub use package::{EXTENSION, install, is_package};
 pub use page::{PluginPage, page_spec};
 pub use tree::ICONS;
-pub use vm::{CALL_BUDGET, LOAD_BUDGET, MEMORY_LIMIT, SLOW_CALL};
+pub use vm::{CALL_BUDGET, FaceTime, LOAD_BUDGET, MEMORY_LIMIT, SLOW_CALL};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -1363,6 +1363,92 @@ pub(crate) fn render(
     dir: &Path,
     cx: &mut App,
 ) -> Result<(Node, u64, tree::Images), String> {
+    run(key, Some(dir), cx, |vm, lang| {
+        let page = vm.page().ok_or("the plugin has no page")?;
+        vm.call::<Value>(&page.render, (), lang)
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// 文字盤を書く座標の一辺（px）。描くときに実際の大きさへ縮める（wrist の組み込みの文字盤と同じ基準）。
+pub const FACE_SIZE: f32 = 400.0;
+
+/// 選べるプラグインの文字盤（[`faces`]）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceInfo {
+    /// `<プラグインの ID>/<文字盤の ID>`（設定の `wrist.design` の値）。
+    pub name: String,
+    /// 選ぶ画面に出す名前。
+    pub title: String,
+}
+
+/// 動いているプラグインが登録した文字盤（プラグインの並び順、登録した順）。
+pub fn faces(cx: &App) -> Vec<FaceInfo> {
+    let Some(plugins) = cx.try_global::<Plugins>() else {
+        return Vec::new();
+    };
+    (plugins.list.iter())
+        .filter(|p| !p.disabled && p.error.is_none())
+        .filter_map(|p| Some((p.key(), p.vm.as_ref()?.faces())))
+        .flat_map(|(key, faces)| {
+            faces.into_iter().map(move |f| FaceInfo {
+                name: format!("{key}/{}", f.id),
+                title: f.name,
+            })
+        })
+        .collect()
+}
+
+/// プラグインの文字盤 `name`（[`FaceInfo::name`]）を、時刻 `at` で一辺 `d` の正方形に描く（背景の丸いカードは呼び出し側が
+/// 置く）。文字盤は [`FACE_SIZE`] の座標で書かれたものを縮めて描く。操作は受け付けない。無いか、動いていないか、描けなければ
+/// 理由を返す（描くときのエラーではプラグインを止める）。
+pub fn face(
+    name: &str,
+    at: &FaceTime,
+    theme: &design::Theme,
+    d: f32,
+    cx: &mut App,
+) -> Result<gpui::AnyElement, String> {
+    use gpui::{IntoElement, ParentElement, Styled};
+    if !faces(cx).iter().any(|f| f.name == name) {
+        return Err(format!("no watch face {name:?}"));
+    }
+    let (key, id) = name.rsplit_once('/').unwrap_or_default();
+    let (mut node, _, images) = run(key, None, cx, |vm, lang| {
+        (vm.render_face(id, at, lang).map_err(|e| e.to_string())?)
+            .ok_or_else(|| format!("no watch face {id:?}"))
+    })?;
+    node.scale(d / FACE_SIZE);
+    Ok(gpui::div()
+        .flex_none()
+        .size(gpui::px(d))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .text_color(gpui::rgba(theme.neutral_text))
+        // 文字盤の文字の大きさは文字盤の大きさで決めるので、全域の文字の大きさと太字には従わない（組み込みの文字盤と同じ）。
+        .text_exact()
+        .child(tree::element(node, theme, &Inert, &images))
+        .into_any_element())
+}
+
+/// 操作を受け付けない描画木のハンドラ（文字盤）。
+#[derive(Clone)]
+struct Inert;
+
+impl tree::Handler for Inert {
+    fn call(&self, _: &Function, _: Value, _: &mut gpui::Window, _: &mut App) {}
+}
+
+/// プラグイン `key` の VM で `call` を呼び、戻り値を描画木にする（[`render`] と [`face`]）。`dir` があれば、そのフォルダーの
+/// プラグインに限る。エラーならプラグインを止める。
+fn run(
+    key: &str,
+    dir: Option<&Path>,
+    cx: &mut App,
+    call: impl FnOnce(&Vm, &'static str) -> Result<Value, String>,
+) -> Result<(Node, u64, tree::Images), String> {
     let lang = i18n::current(cx).code();
     let media = media_for(key, cx);
     let images = if uses_media(key, cx) {
@@ -1371,7 +1457,8 @@ pub(crate) fn render(
         tree::Images::default()
     };
     let (result, timers) = cx.update_global::<Plugins, _>(|plugins, _| {
-        let Some(plugin) = plugins.find_mut(key).filter(|p| p.dir == dir) else {
+        let Some(plugin) = (plugins.find_mut(key)).filter(|p| dir.is_none_or(|d| p.dir == d))
+        else {
             return (Err("the plugin was removed".to_string()), Vec::new());
         };
         if let Some(e) = &plugin.error {
@@ -1380,13 +1467,8 @@ pub(crate) fn render(
         let Some(vm) = plugin.vm.as_ref() else {
             return (Err("the plugin is not running".to_string()), Vec::new());
         };
-        let Some(page) = vm.page() else {
-            return (Err("the plugin has no page".to_string()), Vec::new());
-        };
         vm.set_media(media);
-        let result = vm
-            .call::<Value>(&page.render, (), lang)
-            .map_err(|e| e.to_string())
+        let result = call(vm, lang)
             .and_then(Node::parse)
             .map(|node| (node, plugin.generation, images));
         let timers = vm.take_started();
