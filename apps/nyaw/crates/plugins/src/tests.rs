@@ -1181,3 +1181,33 @@ end }
     assert!(error.contains("more than 8 nyaw.media actions"), "{error}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// プレイヤーが受け付けない操作は送らず、シークは曲の長さに収める。
+#[gpui::test]
+fn media_actions_follow_the_player_controls(cx: &mut TestAppContext) {
+    use kernel::subsystems::media::Command;
+    let dir = media_plugin(
+        "bounded",
+        r#"
+nyaw.page { title = "Bounded", render = function()
+    return nyaw.ui.button { id = "go", label = "go", on_press = function()
+        nyaw.media.previous()
+        nyaw.media.seek(1e12)
+        nyaw.media.next()
+    end }
+end }
+"#,
+    );
+    cx.update(|cx| cx.default_global::<ui::PanelControl>().media = Some(playing(true)));
+    let cx = open(cx, &dir, "com.example.bounded");
+    click(cx, "go");
+    assert_eq!(
+        requests(cx),
+        [
+            kernel::Request::Media(Command::Seek(Duration::from_secs(200))),
+            kernel::Request::Media(Command::Next),
+        ],
+        "previous は受け付けない"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

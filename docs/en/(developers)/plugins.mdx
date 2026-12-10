@@ -81,7 +81,7 @@ APIs that read from or control nyaw are only available to plugins that declare a
 permissions = ["media"]
 ```
 
-Ask for `nyaw.media` actions from page handlers (such as a button's). They run after the handler returns without an error. Actions asked for inside `render`, a timer, or while loading are not run. One handler can ask for up to 8 actions.
+Ask for `nyaw.media` actions from page handlers (such as a button's). They run after the handler returns without an error. Actions asked for inside `render`, a timer, or while loading are not run. One handler can ask for up to 8 actions. Actions the player does not accept (those whose `controls` flag in `current` is `false`) are not run, and seek positions are capped at the track length.
 
 ## Load and try it
 
