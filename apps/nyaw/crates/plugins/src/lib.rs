@@ -268,11 +268,17 @@ pub struct Summary {
     pub error: Option<String>,
 }
 
+/// 文字盤の一覧が変わったら呼ぶもの（[`on_faces_changed`]）。
+type FaceListener = std::rc::Rc<dyn Fn(&mut App)>;
+
 /// 読み込んだプラグインと、開いているページ。
 #[derive(Default)]
 pub struct Plugins {
     list: Vec<Plugin>,
     views: Vec<(String, PanelId, WeakEntity<PluginPage>)>,
+    /// 文字盤の一覧が変わったら呼ぶもの（[`on_faces_changed`]）と、最後に知らせた一覧の名前。
+    face_listeners: Vec<FaceListener>,
+    face_names: Vec<String>,
     /// 時間を待っているタイマー（ID → プラグイン、タスク）。止めたタイマーのタスクは捨てる。
     tasks: HashMap<u64, (String, Task<()>)>,
     /// 有効にしたプラグインと、それを保存する先。
@@ -1363,11 +1369,20 @@ pub(crate) fn render(
     dir: &Path,
     cx: &mut App,
 ) -> Result<(Node, u64, tree::Images), String> {
-    run(key, Some(dir), cx, |vm, lang| {
-        let page = vm.page().ok_or("the plugin has no page")?;
-        vm.call::<Value>(&page.render, (), lang)
-            .map_err(|e| e.to_string())
-    })
+    // ページが無いのは、読み直してページを外したときなど。開いたままのページには理由を出すが、プラグインは止めない。
+    let call = |vm: &Vm, lang| {
+        (vm.page())
+            .map(|p| vm.call::<Value>(&p.render, (), lang))
+            .transpose()
+    };
+    run(
+        key,
+        Some(dir),
+        cx,
+        "the plugin has no page",
+        Node::parse,
+        call,
+    )
 }
 
 /// 文字盤を書く座標の一辺（px）。描くときに実際の大きさへ縮める（wrist の組み込みの文字盤と同じ基準）。
@@ -1410,14 +1425,10 @@ pub fn face(
     cx: &mut App,
 ) -> Result<gpui::AnyElement, String> {
     use gpui::{IntoElement, ParentElement, Styled};
-    if !faces(cx).iter().any(|f| f.name == name) {
-        return Err(format!("no watch face {name:?}"));
-    }
     let (key, id) = name.rsplit_once('/').unwrap_or_default();
-    let (mut node, _, images) = run(key, None, cx, |vm, lang| {
-        (vm.render_face(id, at, lang).map_err(|e| e.to_string())?)
-            .ok_or_else(|| format!("no watch face {id:?}"))
-    })?;
+    let missing = format!("no watch face {name:?}");
+    let call = |vm: &Vm, lang| vm.render_face(id, at, lang);
+    let (mut node, _, images) = run(key, None, cx, &missing, Node::parse_face, call)?;
     node.scale(d / FACE_SIZE);
     Ok(gpui::div()
         .flex_none()
@@ -1441,13 +1452,16 @@ impl tree::Handler for Inert {
     fn call(&self, _: &Function, _: Value, _: &mut gpui::Window, _: &mut App) {}
 }
 
-/// プラグイン `key` の VM で `call` を呼び、戻り値を描画木にする（[`render`] と [`face`]）。`dir` があれば、そのフォルダーの
-/// プラグインに限る。エラーならプラグインを止める。
+/// プラグイン `key` の VM で `call` を呼び、戻り値を `parse` で描画木にする（[`render`] と [`face`]）。`dir` があれば、
+/// そのフォルダーのプラグインに限る。呼ぶものが無ければ（`call` が `None`）、`missing` を返し、プラグインは止めない。
+/// 呼んだ関数のエラーと、描画木の誤りでは、プラグインを止める。
 fn run(
     key: &str,
     dir: Option<&Path>,
     cx: &mut App,
-    call: impl FnOnce(&Vm, &'static str) -> Result<Value, String>,
+    missing: &str,
+    parse: fn(Value) -> Result<Node, String>,
+    call: impl FnOnce(&Vm, &'static str) -> mlua::Result<Option<Value>>,
 ) -> Result<(Node, u64, tree::Images), String> {
     let lang = i18n::current(cx).code();
     let media = media_for(key, cx);
@@ -1468,11 +1482,15 @@ fn run(
             return (Err("the plugin is not running".to_string()), Vec::new());
         };
         vm.set_media(media);
-        let result = call(vm, lang)
-            .and_then(Node::parse)
-            .map(|node| (node, plugin.generation, images));
+        let called = call(vm, lang).map_err(|e| e.to_string());
         let timers = vm.take_started();
         vm.take_media_calls();
+        let result = match called {
+            Ok(None) => return (Err(missing.to_string()), timers),
+            Ok(Some(value)) => parse(value),
+            Err(e) => Err(e),
+        };
+        let result = result.map(|node| (node, plugin.generation, images));
         if let Err(e) = &result {
             plugin.fail(e.clone());
         }
@@ -1480,6 +1498,10 @@ fn run(
         (result, timers)
     });
     start_timers(key, timers, cx);
+    if result.is_err() {
+        // 止めたプラグインの文字盤は一覧から外れるので、腕時計に知らせる。
+        faces_changed(cx);
+    }
     result
 }
 
@@ -1542,6 +1564,29 @@ fn notify(key: &str, cx: &mut App) {
     });
     for (panel, view) in views {
         let _ = view.update(cx, |_, cx| ui::notify(panel, cx));
+    }
+    faces_changed(cx);
+}
+
+/// 文字盤の一覧（[`faces`]）が変わったら `f` を呼ぶ（腕時計が、選んだ文字盤のプラグインが止まったり戻ったりしたときに描き直す
+/// のに使う）。プラグインの描画中にも呼ぶので、`f` は描いているビューを更新せず、描き直しを頼むだけにする。
+pub fn on_faces_changed(cx: &mut App, f: impl Fn(&mut App) + 'static) {
+    let plugins = cx.default_global::<Plugins>();
+    plugins.face_listeners.push(std::rc::Rc::new(f));
+}
+
+/// 文字盤の一覧が前に知らせたときと違えば、[`on_faces_changed`] で頼まれたものを呼ぶ。
+fn faces_changed(cx: &mut App) {
+    let names: Vec<String> = faces(cx).into_iter().map(|f| f.name).collect();
+    let listeners = cx.update_global::<Plugins, _>(|plugins, _| {
+        if plugins.face_names == names {
+            return Vec::new();
+        }
+        plugins.face_names = names;
+        plugins.face_listeners.clone()
+    });
+    for f in listeners {
+        f(cx);
     }
 }
 

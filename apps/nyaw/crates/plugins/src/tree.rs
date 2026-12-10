@@ -125,6 +125,8 @@ pub enum Node {
         dim: bool,
         /// 画像が無いときに代わりに出すアイコン（省くと何も出さない）。
         fallback: Option<&'static design::Icon>,
+        /// 角の丸みと代わりのアイコンの大きさに掛ける倍率（文字盤を縮めて描くとき。ページでは 1）。
+        scale: f32,
     },
     /// 進み具合のバー。`on_seek` があれば、押した位置（0..=1）を渡す。
     Progress {
@@ -264,6 +266,8 @@ fn gap(name: &str) -> Option<f32> {
 struct Parser {
     nodes: usize,
     bytes: usize,
+    /// 文字盤の木。操作を受け付ける部品と、大きさが決まっている部品（進み具合のバー）を拒む。
+    face: bool,
 }
 
 impl Node {
@@ -293,10 +297,11 @@ impl Node {
                     *w *= k;
                 }
             }
-            Node::Image { size, .. } => {
+            Node::Image { size, scale, .. } => {
                 if let Some(s) = size {
                     *s *= k;
                 }
+                *scale *= k;
             }
             Node::Icon { size, .. } => *size *= k,
             Node::Progress { .. }
@@ -308,7 +313,22 @@ impl Node {
 
     /// `render` の戻り値を検査する。誤りは、どの部品のどの属性かを示す文にする。
     pub fn parse(value: Value) -> Result<Node, String> {
-        Parser { nodes: 0, bytes: 0 }.node(value, 0)
+        Parser {
+            nodes: 0,
+            bytes: 0,
+            face: false,
+        }
+        .node(value, 0)
+    }
+
+    /// 文字盤の `render` の戻り値を検査する（[`Self::parse`] と同じ。ただし操作を受け付ける部品と進み具合のバーは使えない）。
+    pub fn parse_face(value: Value) -> Result<Node, String> {
+        Parser {
+            nodes: 0,
+            bytes: 0,
+            face: true,
+        }
+        .node(value, 0)
     }
 }
 
@@ -328,6 +348,9 @@ impl Parser {
         let kind = self
             .string(&t, "kind", "element")?
             .ok_or("ui element without kind")?;
+        if self.face && matches!(kind.as_str(), "progress" | "button" | "switch" | "slider") {
+            return Err(format!("{kind} cannot be used in a watch face"));
+        }
         let k = kind.as_str();
         Ok(match k {
             "column" | "row" => Node::Stack {
@@ -356,6 +379,7 @@ impl Parser {
                     .string(&t, "fallback", k)?
                     .map(|n| icon(&n))
                     .transpose()?,
+                scale: 1.0,
             },
             "progress" => Node::Progress {
                 id: self.id(&t, k)?,
@@ -679,13 +703,15 @@ fn build(
             rounded,
             dim,
             fallback,
+            scale,
         } => {
             // 広げた画像は、ページの角に合わせて丸める。
-            let radius = px(match (rounded, size) {
-                (false, _) => 0.0,
-                (true, Some(_)) => design::radius::LG,
-                (true, None) => design::radius::XL,
-            });
+            let radius = px(scale
+                * match (rounded, size) {
+                    (false, _) => 0.0,
+                    (true, Some(_)) => design::radius::LG,
+                    (true, None) => design::radius::XL,
+                });
             let sized = |d: gpui::Div| match size {
                 Some(s) => d.size(px(s)),
                 None => d.size_full(),
@@ -707,7 +733,7 @@ fn build(
                     .justify_center()
                     .child(
                         design::icon(glyph)
-                            .size(px(48.0))
+                            .size(px(48.0 * scale))
                             .color(rgba(theme.neutral_text)),
                     )
                     .into_any_element(),

@@ -146,6 +146,15 @@ impl Wrist {
         cx.observe_global::<PanelControl>(Self::follow_gaze)
             .detach();
         cx.set_global(FACE_PREVIEW);
+        // 選んだプラグインの文字盤のプラグインが止まったり戻ったりしたら、AOD の間でも分を待たずに描き直す。描いている最中にも
+        // 呼ばれるので、描き終えてから頼む。
+        let this = cx.weak_entity();
+        plugins::on_faces_changed(cx, move |cx| {
+            let this = this.clone();
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |w, cx| ui::notify(w.panel, cx));
+            });
+        });
         // 時刻と見た目の変化は自分で知らせる（`tick` と `follow_gaze`）ので、推測で描き直させない（AOD の間は分に 1 回だけ描く）。
         let control = cx.default_global::<PanelControl>();
         control.panels.entry(panel).or_default().still = true;

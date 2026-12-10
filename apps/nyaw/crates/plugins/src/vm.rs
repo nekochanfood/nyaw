@@ -31,6 +31,8 @@ const MEDIA_CALLS: usize = 8;
 /// 1 つのプラグインが登録できる文字盤の数と、文字盤の ID の長さ（バイト）。
 const MAX_FACES: usize = 16;
 const MAX_FACE_ID: usize = 64;
+/// 文字盤の名前の長さ（バイト。選ぶ画面に出すたびに複製するので、上限を設ける）。
+const MAX_FACE_NAME: usize = 256;
 
 /// `nyaw.ui` の部品を作る関数。部品はただのテーブルで、ホストが検査して描く（`tree.rs`）。
 const UI: &str = include_str!("ui.luau");
@@ -250,6 +252,11 @@ impl Vm {
                 if !valid_face_id(&id) {
                     return Err(mlua::Error::runtime(format!(
                         "watch face id {id:?} must be 1 to {MAX_FACE_ID} lowercase letters, digits or hyphens"
+                    )));
+                }
+                if name.is_empty() || name.len() > MAX_FACE_NAME {
+                    return Err(mlua::Error::runtime(format!(
+                        "watch face name must be 1 to {MAX_FACE_NAME} bytes"
                     )));
                 }
                 let mut faces = shared.faces.borrow_mut();
