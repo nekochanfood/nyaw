@@ -369,21 +369,23 @@ pub fn start(cx: &mut App) {
     });
     // 埋め込んだプラグインを先に読み、その ID を利用者のプラグインに使わせない。
     load_bundled(cx);
-    let mut roots: Vec<(PathBuf, Source)> = DEV_DIRS
-        .get()
-        .into_iter()
-        .flatten()
-        .map(|d| (d.clone(), Source::Dev))
-        .collect();
-    if let Some(dir) = installed_dir() {
+    let installed = installed_dir();
+    if let Some(dir) = &installed {
         // 利用者がファイルを置けるよう、先に作っておく。
-        if let Err(e) = os::create_dir(&dir) {
+        if let Err(e) = os::create_dir(dir) {
             logger::warn!(
                 "cannot create the plugin folder",
                 path = dir.display(),
                 error = e
             );
         }
+    }
+    // インストール先を `--plugins` にも指定されたら、インストール先として扱う（有効にしたものだけを動かす）。
+    let mut roots: Vec<(PathBuf, Source)> = (DEV_DIRS.get().into_iter().flatten())
+        .filter(|d| !installed.as_deref().is_some_and(|i| os::same_path(d, i)))
+        .map(|d| (d.clone(), Source::Dev))
+        .collect();
+    if let Some(dir) = installed {
         roots.push((dir, Source::Installed));
     }
     cx.spawn(async move |cx| {
