@@ -51,6 +51,8 @@ pub fn write(
     frames: &[Image],
     density: u32,
 ) -> Result<Vec<String>, String> {
+    let dir_buf: std::path::PathBuf = dir.components().collect();
+    let dir = dir_buf.as_path();
     let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", dir.display());
     if let Some(parent) = dir.parent() {
         std::fs::create_dir_all(parent).map_err(|e| fail(&e))?;

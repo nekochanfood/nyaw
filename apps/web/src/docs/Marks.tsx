@@ -219,7 +219,12 @@ export function MarkLayer({
                 return;
               if (scrollToAnchor(`${anchor}${n}`)) {
                 event.preventDefault();
-                void navigate({ to: ".", hash: `${anchor}${n}`, resetScroll: false });
+                void navigate({
+                  to: ".",
+                  hash: `${anchor}${n}`,
+                  resetScroll: false,
+                  hashScrollIntoView: false,
+                });
               }
             }}
             // 本文のリンクの下線（#nd-page a）が、バッジの数字に付かないようにする

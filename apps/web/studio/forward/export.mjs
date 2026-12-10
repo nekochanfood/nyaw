@@ -9,7 +9,17 @@
 
 import { spawn } from "node:child_process";
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, open, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
@@ -138,6 +148,15 @@ function startServer() {
   });
 }
 
+function isPidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
+}
+
 async function withThemeLock(outDir, theme, fn) {
   const lockPath = join(outDir, `.mirroring-forward-${theme}.lock`);
   const deadline = Date.now() + 30_000;
@@ -145,9 +164,27 @@ async function withThemeLock(outDir, theme, fn) {
   while (true) {
     try {
       handle = await open(lockPath, "wx");
+      await handle.writeFile(`${process.pid}\n`);
       break;
     } catch (err) {
       if (err.code !== "EEXIST" || Date.now() >= deadline) throw err;
+      try {
+        const text = (await readFile(lockPath, "utf8")).trim();
+        const ownerPid = Number.parseInt(text, 10);
+        if (Number.isInteger(ownerPid) && ownerPid > 0 && !isPidAlive(ownerPid)) {
+          await rm(lockPath, { force: true });
+          continue;
+        }
+        if (text === "") {
+          const st = await stat(lockPath);
+          if (Date.now() - st.mtimeMs > 5_000) {
+            await rm(lockPath, { force: true });
+            continue;
+          }
+        }
+      } catch {
+        // 別プロセスがロックを解放した直後など
+      }
       await new Promise((r) => setTimeout(r, 50));
     }
   }

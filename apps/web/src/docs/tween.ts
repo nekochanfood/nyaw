@@ -61,14 +61,7 @@ export function useSteppedValue(
   const shown = useRef(initial);
   const started = useRef(false);
   // 待ち時間は動きを始めるときに決め、親からの待ち時間が消えてもやり直さない
-  const readDelay = useEffectEvent(() => {
-    if (!started.current && intro !== null) {
-      started.current = true;
-      return intro;
-    }
-    started.current = true;
-    return delay;
-  });
+  const readDelay = useEffectEvent(() => (!started.current && intro !== null ? intro : delay));
   useEffect(() => {
     if (shown.current === target) return;
     const wait = readDelay();
@@ -76,8 +69,10 @@ export function useSteppedValue(
       shown.current = next;
       setValue(next);
     };
-    const run = () =>
-      tween(shown.current, target, show, { ease: easeInOutCirc, time: lineDuration });
+    const run = () => {
+      started.current = true;
+      return tween(shown.current, target, show, { ease: easeInOutCirc, time: lineDuration });
+    };
     if (!wait || reducedMotion()) return run();
     let stop = () => {};
     const timer = setTimeout(() => (stop = run()), wait);
