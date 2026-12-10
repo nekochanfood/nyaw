@@ -1,0 +1,72 @@
+---
+title: nyaw.json
+description: Luau の値と JSON 文字列を相互に変換する encode・decode の API リファレンスです。
+icon: BracketsCurly
+---
+
+`nyaw.json` は、Luau のテーブルや基本型と JSON 文字列を相互に変換する API です。
+
+## 関数一覧
+
+| 関数 | シグネチャ | 説明 |
+| --- | --- | --- |
+| `nyaw.json.encode` | `(value: any) -> string` | Luau の値を JSON 文字列へシリアライズします。 |
+| `nyaw.json.decode` | `(text: string) -> any` | JSON 文字列を Luau の値へデシリアライズします。 |
+
+## `nyaw.json.encode(value)`
+
+Luau の値（テーブル、文字列、数値、真偽値、`nil`）を JSON 文字列へ変換します。
+
+```luau
+nyaw.json.encode(value: any) -> string
+```
+
+| 項目 | 型 | 説明 |
+| --- | --- | --- |
+| `value` | `any` | JSON に変換する Luau の値。 |
+| 戻り値 | `string` | エンコードされた JSON 文字列。 |
+
+### 変換規則と注意点
+
+- 1から連番の整数キーのみを持つテーブルは JSON 配列（`[...]`）としてエンコードされます。
+- 文字列キーを持つテーブルは JSON オブジェクト（`{...}`）としてエンコードされます。
+- 関数、スレッド、循環参照を含むテーブルなど JSON で表現できない値を渡すと実行時エラーになります。
+
+## `nyaw.json.decode(text)`
+
+JSON 文字列を解析して対応する Luau の値を返します。
+
+```luau
+nyaw.json.decode(text: string) -> any
+```
+
+| 項目 | 型 | 説明 |
+| --- | --- | --- |
+| `text` | `string` | 解析する JSON 文字列。 |
+| 戻り値 | `any` | 解析結果の Luau の値（テーブル、文字列、数値、真偽値、または `nil`）。 |
+
+### エラー処理
+
+不正な JSON 文字列を渡すと実行時エラーが発生します。外部入力や不確実な文字列を扱う場合は `pcall` で囲んで安全に処理してください。
+
+```luau
+local ok, data = pcall(nyaw.json.decode, rawText)
+if not ok then
+	print("failed to decode json:", data)
+end
+```
+
+## 使用例
+
+```luau title="init.luau"
+--!strict
+local payload = {
+	name = "Counter",
+	count = 42,
+	tags = { "vr", "utility" },
+}
+
+local encoded = nyaw.json.encode(payload)
+local decoded = nyaw.json.decode(encoded)
+print(decoded.name, decoded.count)
+```

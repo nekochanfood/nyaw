@@ -1,0 +1,98 @@
+---
+title: nyaw.timer
+description: 遅延実行（after）、定期実行（every）、キャンセル（cancel）を扱うタイマー API のリファレンスです。
+icon: Timer
+---
+
+`nyaw.timer` は、指定した時間後にコールバックを1回または繰り返し実行する API です。タイマーのコールバックが完了すると、開いているプラグインページが自動で再描画されます。
+
+## 関数一覧
+
+| 関数 | シグネチャ | 説明 |
+| --- | --- | --- |
+| `nyaw.timer.after` | `(seconds: number, callback: () -> ()) -> number` | `seconds` 秒後に `callback` を1回実行します。 |
+| `nyaw.timer.every` | `(seconds: number, callback: () -> ()) -> number` | `seconds` 秒ごとに `callback` を繰り返し実行します。 |
+| `nyaw.timer.cancel` | `(id: number) -> ()` | 指定した ID のタイマーを停止します。 |
+
+## `nyaw.timer.after(seconds, callback)`
+
+`seconds` 秒後に `callback` を1回だけ呼び出します。
+
+```luau
+nyaw.timer.after(seconds: number, callback: () -> ()) -> number
+```
+
+| 項目 | 型 | 説明 |
+| --- | --- | --- |
+| `seconds` | `number` | 待機時間（秒）。0以上の有限数である必要があります。 |
+| `callback` | `() -> ()` | 指定時間後に呼ばれる関数。 |
+| 戻り値 | `number` | `nyaw.timer.cancel` に渡せる一意のタイマー ID。 |
+
+## `nyaw.timer.every(seconds, callback)`
+
+`seconds` 秒ごとに `callback` を繰り返し呼び出します。
+
+```luau
+nyaw.timer.every(seconds: number, callback: () -> ()) -> number
+```
+
+| 項目 | 型 | 説明 |
+| --- | --- | --- |
+| `seconds` | `number` | 実行間隔（秒）。0以上の有限数。0.01秒未満の値は自動で0.01秒へ切り上げられます。 |
+| `callback` | `() -> ()` | 間隔ごとに呼ばれる関数。 |
+| 戻り値 | `number` | `nyaw.timer.cancel` に渡せる一意のタイマー ID。 |
+
+## `nyaw.timer.cancel(id)`
+
+指定した `id` のタイマーを停止します。既に完了しているか存在しない ID を渡してもエラーになりません。
+
+```luau
+nyaw.timer.cancel(id: number) -> ()
+```
+
+## 動作と制限
+
+- **同時実行数の上限**: 1つのプラグインが同時に保持できるタイマーは最大256個です。上限に達した状態で `after` または `every` を呼ぶと実行時エラーになります。
+- **時間の上限**: コールバック1回の実行時間上限は50 ms です。4 ms を超えると警告ログ（`slow plugin call`）が記録されます。
+- **自動再描画**: コールバックがエラーなく終了すると、nyaw は開いているプラグインページの `render` を呼び直します。そのため、再生位置の更新のように時刻経過に合わせて再描画したい場合は、空のコールバックを渡した `nyaw.timer.every(1, function() end)` も利用できます。
+- **リロードとエラー時の停止**: プラグインが再読み込みされたりエラーで停止したりすると、古い VM で登録されたタイマーはすべて自動で破棄されます。タイマー ID は全プラグイン共通の通し番号で管理されるため、再読み込み前のタイマーが新しい VM に届くことはありません。
+- **メディア操作の制限**: タイマーのコールバック内から `nyaw.media` の操作（`play_pause` や `seek` など）を呼んでも実行されません。メディア操作はページの操作ハンドラ内から呼んでください。
+
+## 使用例
+
+スイッチで1秒ごとの自動カウントを開始・停止する例です。
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+local ticking: number? = nil
+
+nyaw.page({
+	title = "Counter",
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
+			ui.row({
+				ui.text("Count every second", { color = "neutral_text_low" }),
+				ui.switch({
+					id = "auto-count",
+					on = ticking ~= nil,
+					on_change = function(on: boolean)
+						if on then
+							ticking = nyaw.timer.every(1, function()
+								count += 1
+							end)
+						elseif ticking then
+							nyaw.timer.cancel(ticking)
+							ticking = nil
+						end
+					end,
+				}),
+			}),
+		})
+	end,
+})
+```

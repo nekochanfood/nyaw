@@ -1,0 +1,184 @@
+---
+title: nyaw.media
+description: 再生中のメディア情報の取得と再生操作を行う API のリファレンスです。
+icon: MusicNotes
+---
+
+<Callout type="info" title="必要な権限: media">
+  `nyaw.media` を使うには、`plugin.toml` に `permissions = ["media"]` を宣言する必要があります。権限を宣言していないプラグインでは `nyaw.media` は `nil` になります。
+</Callout>
+
+`nyaw.media` は、PC で再生中または一時停止中のメディア情報の取得と再生制御を提供する API です。nyaw に同梱されている「再生中」画面自体も、`nyaw.media` と `nyaw.ui` を使ったプラグインとして実装されています（[`apps/nyaw/plugins/bundled/now-playing/init.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/bundled/now-playing/init.luau)）。
+
+<Shot
+  name="dashboard-now-playing"
+  alt="nyaw.media と nyaw.ui を使って描画された、同梱の「再生中」プラグイン"
+  width={1024}
+  height={768}
+/>
+
+## 関数一覧
+
+| 関数 | シグネチャ | 説明 |
+| --- | --- | --- |
+| `nyaw.media.current` | `() -> Media?` | 現在再生中・一時停止中のメディア情報を返します。何も再生していないときは `nil` です。 |
+| `nyaw.media.play_pause` | `() -> ()` | 再生と一時停止を切り替えます。 |
+| `nyaw.media.next` | `() -> ()` | 次のトラックへ進みます。 |
+| `nyaw.media.previous` | `() -> ()` | 前のトラックへ戻ります。 |
+| `nyaw.media.seek` | `(seconds: number) -> ()` | 再生位置を `seconds` 秒の位置へ移動します。 |
+| `nyaw.media.switch` | `(forward: boolean) -> ()` | 複数のメディアセッションがあるとき、次（`true`）または前（`false`）のセッションへ切り替えます。 |
+| `nyaw.media.open_app` | `() -> ()` | 再生中のアプリのウィンドウをパネルとして開くか、プレイヤーの前面化を要求します。 |
+
+## `nyaw.media.current()`
+
+呼び出し時点での再生中メディアのスナップショットを返します。何も再生していないときは `nil` を返します。
+
+```luau
+nyaw.media.current() -> Media?
+```
+
+### `Media` 型
+
+時間はすべて秒（`number`）です。
+
+```luau
+type Media = {
+	title: string,
+	artist: string,
+	album: string,
+	playing: boolean,
+	position: number,
+	duration: number?,
+	light: boolean?,
+	sessions: number,
+	app: {
+		name: string,
+		can_open: boolean,
+	},
+	controls: {
+		play_pause: boolean,
+		next: boolean,
+		previous: boolean,
+		seek: boolean,
+	},
+}
+```
+
+| フィールド | 型 | 説明 |
+| --- | --- | --- |
+| `title` | `string` | 曲や動画のタイトル。 |
+| `artist` | `string` | アーティスト名。 |
+| `album` | `string` | アルバム名。 |
+| `playing` | `boolean` | 再生中なら `true`、一時停止中なら `false`。 |
+| `position` | `number` | 呼び出し時点の再生位置（秒）。経過時間に合わせて自動で進みます。 |
+| `duration` | `number?` | 全体の長さ（秒）。不明な場合は `nil`。 |
+| `light` | `boolean?` | ジャケット背景画像が明るければ `true`、暗ければ `false`。画像がない場合は `nil`。`ui.layers` などの `theme` 選択に使えます。 |
+| `sessions` | `number` | 検出しているメディアセッションの総数。2以上のとき `nyaw.media.switch` で切り替えられます。 |
+| `app.name` | `string` | 再生中のアプリ名。 |
+| `app.can_open` | `boolean` | `nyaw.media.open_app` でウィンドウを開くか前面化できるかどうか。 |
+| `controls.play_pause` | `boolean` | プレイヤーが再生・一時停止に対応しているか。 |
+| `controls.next` | `boolean` | プレイヤーが次のトラックへの移動に対応しているか。 |
+| `controls.previous` | `boolean` | プレイヤーが前のトラックへの移動に対応しているか。 |
+| `controls.seek` | `boolean` | プレイヤーがシークに対応しており、かつ `duration` が取得できているか。 |
+
+## 再生操作の関数
+
+`play_pause`、`next`、`previous`、`seek`、`switch`、`open_app` は、再生中のプレイヤーへ操作を要求します。
+
+### 実行の条件と制限
+
+利用者の操作と無関係にプラグインが再生操作を送り続けることを防ぐため、操作の実行には次の規則があります。
+
+- **ハンドラからのみ実行**: 操作はページの操作ハンドラ（`button` の `on_press`、`progress` の `on_seek` など）の中で呼び出し、かつハンドラがエラーなく終了した場合にのみ実行されます。`render`、タイマー、`init.luau` の読み込み時に呼んだ操作は破棄されます。
+- **1回の呼び出しの上限**: 1回のハンドラ呼び出しで要求できる操作は最大8件です。9件目を呼ぶと実行時エラーになり、その呼び出しで積んだ操作も実行されません。
+- **プレイヤーの対応範囲**: `controls` で `false` になっている操作や、`sessions <= 1` のときの `switch` は実行されません。
+- **シーク位置の補正**: `nyaw.media.seek(seconds)` は `seconds` に0以上の有限数を要求します（負数や `NaN` は実行時エラー）。実際のシーク位置は `duration` までに収められ、`duration` が `nil` のときは実行されません。
+
+## 画像との連携
+
+`media` 権限を宣言したプラグインは、[`ui.image`](/ja/docs/plugins/api/ui#uiimage) および [`ui.button`](/ja/docs/plugins/api/ui#uibutton) で次の画像ソースを利用できます。
+
+| 画像ソース | 内容 |
+| --- | --- |
+| `"media:art"` | 再生中メディアのジャケット画像 |
+| `"media:backdrop"` | ジャケット画像をぼかした背景用画像 |
+| `"media:app-icon"` | 再生中アプリのアイコン（メディア側になければウィンドウのアイコンで代替） |
+
+## 使用例
+
+再生中の曲名と再生・一時停止ボタンを表示し、1秒ごとに再生位置を更新する最小の例です。
+
+```toml title="plugin.toml"
+id = "io.github.example.mini-player"
+name = "Mini Player"
+version = "1.0.0"
+api = 1
+permissions = ["media"]
+```
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local media = nyaw.media
+
+nyaw.page({
+	title = "Mini Player",
+	icon = "music-notes",
+	render = function()
+		local m = media.current()
+		if not m then
+			return ui.column({
+				fill = true,
+				align = "center",
+				justify = "center",
+				ui.text("Nothing playing", { color = "neutral_text_low" }),
+			})
+		end
+
+		local theme: ("light" | "dark")? = if m.light == true
+			then "light"
+			elseif m.light == false then "dark"
+			else nil
+
+		return ui.layers({
+			theme = theme,
+			ui.image("media:backdrop", { dim = true }),
+			ui.column({
+				fill = true,
+				align = "center",
+				justify = "center",
+				gap = "md",
+				ui.image("media:art", { size = 200, rounded = true, fallback = "music-notes" }),
+				ui.text(m.title, { size = "lg", weight = "bold", truncate = true, max_width = 520 }),
+				ui.text(m.artist, { color = "neutral_text_low", truncate = true, max_width = 520 }),
+				ui.row({
+					gap = "md",
+					ui.button({
+						id = "prev",
+						icon = "skip-back",
+						variant = "glass",
+						disabled = not m.controls.previous,
+						on_press = media.previous,
+					}),
+					ui.button({
+						id = "play-pause",
+						icon = if m.playing then "pause" else "play",
+						variant = "glass",
+						disabled = not m.controls.play_pause,
+						on_press = media.play_pause,
+					}),
+					ui.button({
+						id = "next",
+						icon = "skip-forward",
+						variant = "glass",
+						disabled = not m.controls.next,
+						on_press = media.next,
+					}),
+				}),
+			}),
+		})
+	end,
+})
+
+nyaw.timer.every(1, function() end)
+```

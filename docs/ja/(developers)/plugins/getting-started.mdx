@@ -1,0 +1,171 @@
+---
+title: 作り方
+description: 最初の Luau プラグインを作成し、型検査・ホットリロード・インストールまでを一通り試します。
+icon: Play
+---
+
+このガイドでは、ボタンを押して数を増やし、スイッチで1秒ごとの自動カウントを切り替えられる「Counter」プラグインを作成して nyaw 上で動かします。完成版はリポジトリの [`apps/nyaw/plugins/examples/counter`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/counter) にあります。
+
+<Shot
+  name="plugins-counter"
+  alt="完成した Counter プラグインを nyaw で描画した画面"
+  width={1024}
+  height={768}
+/>
+
+## 1. フォルダーと `plugin.toml` を作る
+
+任意の親フォルダー（例: `my-plugins/`）の下に、プラグイン用のフォルダー `counter/` を作成し、`plugin.toml` を置きます。
+
+```toml title="my-plugins/counter/plugin.toml"
+id = "io.github.example.counter"
+name = "Counter"
+version = "1.0.0"
+api = 1
+```
+
+`id` はドットで3つ以上に区切った逆ドメイン形式で指定します（英小文字・数字・ハイフンのみ）。詳しくは[マニフェストと権限](/ja/docs/plugins/manifest)を参照してください。
+
+## 2. 型検査と補完を設定する
+
+リポジトリに含まれる [`apps/nyaw/plugins/nyaw.d.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau) を [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) に渡すと、エディター上で API の型検査と入力補完が効きます。
+
+`.luaurc` を親フォルダーに置いて厳格モードを有効にします。
+
+```json title="my-plugins/.luaurc"
+{
+	"languageMode": "strict"
+}
+```
+
+コマンドラインから静的に検査するには次を実行します。
+
+```sh
+luau-lsp analyze --platform=standard --definitions=@nyaw=apps/nyaw/plugins/nyaw.d.luau my-plugins
+```
+
+## 3. 多言語テキストを用意する
+
+`locales/` フォルダーに言語ごとの TOML ファイルを置くと、[`nyaw.t`](/ja/docs/plugins/api/nyaw#nyawtkey) で現在の表示言語に合った文言を取得できます。
+
+```toml title="my-plugins/counter/locales/en.toml"
+title = "Counter"
+add = "Add"
+reset = "Reset"
+auto = "Count every second"
+```
+
+```toml title="my-plugins/counter/locales/ja.toml"
+title = "カウンター"
+add = "増やす"
+reset = "0 に戻す"
+auto = "1 秒ごとに数える"
+```
+
+## 4. `init.luau` でページを登録する
+
+`nyaw.page` にタイトル、アイコン、`render` 関数を渡してページを登録します。ボタンやスイッチの操作ハンドラで状態を更新すると、nyaw が `render` を自動で呼び直して画面を更新します。
+
+```luau title="my-plugins/counter/init.luau"
+--!strict
+local ui = nyaw.ui
+
+local count = 0
+local ticking: number? = nil
+
+nyaw.page({
+	title = nyaw.t("title"),
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "lg",
+			ui.text(tostring(count), { id = "counter-value", size = "xxl", weight = "bold" }),
+			ui.row({
+				ui.button({
+					id = "counter-add",
+					label = nyaw.t("add"),
+					icon = "plus",
+					variant = "primary",
+					on_press = function()
+						count += 1
+					end,
+				}),
+				ui.button({
+					id = "counter-reset",
+					label = nyaw.t("reset"),
+					on_press = function()
+						count = 0
+					end,
+				}),
+			}),
+			ui.row({
+				ui.text(nyaw.t("auto"), { color = "neutral_text_low" }),
+				ui.switch({
+					id = "counter-auto",
+					on = ticking ~= nil,
+					on_change = function(on: boolean)
+						if on then
+							ticking = nyaw.timer.every(1, function()
+								count += 1
+							end)
+						elseif ticking then
+							nyaw.timer.cancel(ticking)
+							ticking = nil
+						end
+					end,
+				}),
+			}),
+		})
+	end,
+})
+```
+
+操作できる部品（`button`、`switch`、`slider`、`progress`）には1〜64バイトの `id` が必須です。
+
+## 5. nyaw で読み込んで試す
+
+[ソースからビルド](/ja/docs/building)した nyaw を、`--plugins` オプションでプラグインの親フォルダーを指定して起動します。VR ヘッドセットがない環境では `--novr` を付けてエミュレーターで起動できます。
+
+```sh
+cargo run -- --novr --plugins=plugins/examples
+```
+
+`--plugins` で指定したプラグインは開発中プラグインとして扱われ、承認ダイアログなしで即座に起動します。ページは次のどちらかから開けます。
+
+- **ダッシュボードのランチャー**: バーのランチャーボタンを押し、「プラグイン」セクションのタイルを押して開きます。
+- **デバッグのテスト画面**: デバッグビルドでは、ダッシュボードのメニューの「デバッグ」から開く「テスト」画面の「プラグイン」タブにも一覧が表示されます。
+
+<Shot
+  name="plugins-launcher"
+  alt="ダッシュボードのランチャーに表示されたプラグインのセクション"
+  width={1024}
+  height={768}
+/>
+
+## 6. ホットリロードとエラーの確認
+
+nyaw はプラグインフォルダーの更新を500 ms ごとに監視しています。`init.luau` や `locales/*.toml` を編集して保存すると、プラグインが自動で読み直され、開いているページが即座に更新されます。
+
+構文エラーや実行時エラー、時間・メモリーの上限超過が起きるとプラグインは停止し、開いているページにファイル名と行番号を含むエラー理由が表示されます。
+
+<Shot
+  name="plugins-error"
+  alt="実行時エラーで停止し、原因のファイルと行番号を表示したプラグインのページ"
+  width={1024}
+  height={768}
+/>
+
+ファイルを修正して保存すると、nyaw が自動で読み込み直して正常な表示へ復帰します。
+
+## 7. パッケージ化とインストール
+
+開発中はフォルダーのまま編集するとホットリロードが効くため便利です。配布するときは、プラグインのフォルダー（またはその中身）を ZIP で圧縮し、拡張子を `.nyawplugin` に変更したパッケージファイルにします。
+
+作成したフォルダーまたは `.nyawplugin` ファイルを通常のインストール先へコピーするか、`nyaw <ファイル>.nyawplugin` で開いて、エンドユーザーと同じ手順で有効化とバーへのピン留めを確認します。
+
+<Tabs groupId="os" persist items={["Windows", "Linux"]}>
+  <Tab value="Windows">`%LOCALAPPDATA%\nyaw\plugins`</Tab>
+  <Tab value="Linux">`$XDG_DATA_HOME/nyaw/plugins`（標準は `~/.local/share/nyaw/plugins`）</Tab>
+</Tabs>
+
+インストール先に追加したプラグインは、nyaw の「設定」→「一般」→「プラグイン」に表示され、スイッチをオンにして権限を確認すると動作します。詳しい管理方法は利用者向けの[プラグイン](/ja/docs/features/plugins)を参照してください。
