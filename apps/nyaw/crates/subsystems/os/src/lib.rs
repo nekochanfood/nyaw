@@ -228,6 +228,8 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
 
 /// ファイル `from` を `to` に写す（`to` の親ディレクトリが無ければ作る）。同じディレクトリーの一時ファイルに写してから
 /// 名前を変えるので、途中で失敗しても `to` には元の内容が残る。`from` と `to` が同じファイルなら何もしない。
+/// 中身だけを新しいファイルに書くので、`from` の更新時刻、属性（読み取り専用など）、権限は引き継がない（写した後の
+/// ファイルは、写した利用者の既定の権限で、更新時刻は写した時刻になる）。
 pub fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
     if let Some(dir) = to.parent() {
         fs::create_dir_all(dir)?;
@@ -238,7 +240,14 @@ pub fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
     let mut tmp = to.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
-    let copied = fs::copy(from, &tmp).and_then(|_| fs::rename(&tmp, to));
+    let copied = (|| {
+        let mut source = open_regular(from)?;
+        let mut file = fs::File::create(&tmp)?;
+        io::copy(&mut source, &mut file)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, to)
+    })();
     if copied.is_err() {
         let _ = fs::remove_file(&tmp);
     }
@@ -350,6 +359,21 @@ mod tests {
             "new",
             "同じファイルは切り詰めない"
         );
+        // 元の更新時刻と読み取り専用の属性は引き継がない（更新に気付けるように、消せるように）。
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let source = std::fs::File::options().write(true).open(&from).unwrap();
+        source.set_modified(old).unwrap();
+        let mut permissions = source.metadata().unwrap().permissions();
+        drop(source);
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&from, permissions.clone()).unwrap();
+        super::copy_file(&from, &to).unwrap();
+        let meta = std::fs::metadata(&to).unwrap();
+        assert!(!meta.permissions().readonly());
+        assert!(meta.modified().unwrap() > old);
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&from, permissions).unwrap();
         assert!(super::copy_file(&dir.join("missing"), &to).is_err());
         assert_eq!(
             std::fs::read_to_string(&to).unwrap(),
