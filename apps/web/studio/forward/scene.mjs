@@ -1130,7 +1130,11 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
     [T1_EXIT_PANEL, arc(imgWorld, imgEdgeWorld, T1_DRAG_START, T1_EXIT_PANEL, 0, 0.02)],
     [T1_RELEASE, settle(imgEdgeWorld, imgDropWorld, T1_EXIT_PANEL)],
     [T1_RETURN_START, hold(imgDropWorld)],
-    [T2_SEL_START, arc(imgDropWorld, textStartWorld, T1_RETURN_START, T2_SEL_START, 0, -0.045)],
+    [
+      T2_SEL_START - 0.17,
+      arc(imgDropWorld, textStartWorld, T1_RETURN_START, T2_SEL_START - 0.17, 0, -0.045),
+    ],
+    [T2_SEL_START, hold(textStartWorld)],
     // Smooth horizontal drag across the blog text line
     [T2_SEL_END, arc(textStartWorld, textEndWorld, T2_SEL_START, T2_SEL_END, 0, 0)],
     // Brief natural beat at the end of selection so spring cursor reaches the last character cleanly
@@ -1203,23 +1207,18 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   for (let i = 0; i < TOTAL_FRAMES; i++) stepNav(i / FPS);
 
   // Compute exact cursor-locked character selection across the cycle
-  let runningSel = 0;
   for (let i = 0; i < TOTAL_FRAMES; i++) {
     const t = i / FPS;
     navTrack[i] = stepNav(t);
 
     if (t < T2_SEL_START || t >= T2_RELEASE + 0.3) {
-      runningSel = 0;
+      selTrack[i] = 0;
     } else if (t <= T2_SEL_LOCK) {
       const uv = computeHitUVAt(t);
-      if (uv) {
-        const chars = blog.cursorUToCharCount(uv.u);
-        runningSel = Math.max(runningSel, chars);
-      }
+      selTrack[i] = uv ? blog.cursorUToCharCount(uv.u) : 0;
     } else {
-      runningSel = BLOG_DRAG_TEXT.length;
+      selTrack[i] = BLOG_DRAG_TEXT.length;
     }
-    selTrack[i] = runningSel;
   }
 
   let lastSelChars = -1;

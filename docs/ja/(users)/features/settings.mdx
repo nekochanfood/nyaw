@@ -4,8 +4,162 @@ description: nyaw のすべての設定を、カテゴリ（一般、外観、�
 icon: Gear
 ---
 
-<Shot name="settings-general" alt="一般の設定" width={1024} height={768} />
-<Shot name="settings-appearance" alt="見た目の設定" width={1024} height={768} />
-<Shot name="settings-input" alt="入力の設定" width={1024} height={768} />
-<Shot name="settings-display" alt="画面の設定" width={1024} height={768} />
-<Shot name="settings-accessibility" alt="アクセシビリティの設定" width={1024} height={768} />
+## 一般
+
+<Shot
+  name="settings-general"
+  alt="一般の設定"
+  width={1024}
+  height={768}
+  anchor="general"
+  marks={[
+    [1, "right", 132, 920, 132],
+    [2, "right", 202, 920, 202],
+    [3, "right", 258, 920, 258],
+  ]}
+/>
+
+### <Mark n={1} /> 言語 [!toc] [#general1]
+
+表示言語を切り替えます。対応している言語の一覧から選べます（既定: システム言語または英語）。
+
+### <Mark n={2} /> アップデート [!toc] [#general2]
+
+新しいバージョンの確認や更新設定の画面を開きます。
+
+### <Mark n={3} /> 情報 [!toc] [#general3]
+
+nyaw のバージョンやライセンスなどの情報を表示します。
+
+## 外観
+
+<Shot
+  name="settings-appearance"
+  alt="見た目の設定"
+  width={1024}
+  height={768}
+  anchor="appearance"
+  marks={[
+    [4, "right", 376, 920, 376],
+    [5, "right", 486, 920, 486],
+    [6, "right", 572, 920, 572],
+  ]}
+/>
+
+### <Mark n={4} /> テーマ [!toc] [#appearance4]
+
+UI の配色テーマを切り替えます。ライトとダークから選べます（既定: ライト）。
+
+### <Mark n={5} /> アクセントカラー [!toc] [#appearance5]
+
+ボタンや選択状態に使われるアクセントカラーを、8色のプリセットまたは「+」からのカスタム色で選びます（既定: 青）。
+
+### <Mark n={6} /> 時計 [!toc] [#appearance6]
+
+手首の時計の文字盤デザインや、視線を向けたときに点灯する角度を設定する画面を開きます。
+
+## 入力
+
+<Shot
+  name="settings-input"
+  alt="入力の設定"
+  width={1024}
+  height={768}
+  anchor="input"
+  marks={[
+    [7, "right", 132, 920, 132],
+    [8, "right", 188, 920, 188],
+    [9, "right", 258, 920, 258],
+    [10, "right", 312, 920, 312],
+  ]}
+/>
+
+### <Mark n={7} /> 利き手 [!toc] [#input7]
+
+主な操作に使うコントローラ（右・左）を選びます（既定: 右）。
+
+### <Mark n={8} /> 操作中はゲーム入力をブロック [!toc] [#input8]
+
+nyaw のパネルを操作している間、背後の VR ゲームに入力が渡らないようにするかどうかを切り替えます（既定: オン）。
+
+### <Mark n={9} /> ポインター [!toc] [#input9]
+
+レーザーやカーソルの手ぶれ補正・サイズ・操作音の設定画面を開きます（詳しくは[レーザーとカーソル](/ja/docs/features/pointer)を参照してください）。
+
+### <Mark n={10} /> キーボード [!toc] [#input10]
+
+仮想キーボードのレイアウトや入力音を設定する画面を開きます。
+
+## 表示
+
+<Shot
+  name="settings-display"
+  alt="画面の設定"
+  width={1024}
+  height={768}
+  anchor="display"
+  marks={[
+    [11, "right", 162, 920, 162],
+    [12, "right", 216, 920, 216],
+    [13, "right", 272, 920, 272],
+    [14, "right", 378, 920, 378],
+    [15, "right", 482, 920, 482],
+    [16, "right", 576, 920, 576],
+  ]}
+/>
+
+### <Mark n={11} /> ダッシュボードの距離 [!toc] [#display11]
+
+目元からダッシュボードまでの距離を0.60 m〜2.00 m の範囲で調整します（既定: 1.30 m）。
+
+### <Mark n={12} /> ダッシュボードの高さ [!toc] [#display12]
+
+目線の高さを基準としたダッシュボードの上下位置を -0.50 m〜+0.50 m の範囲で調整します（既定: +0.00 m）。
+
+### <Mark n={13} /> 背景の暗さ [!toc] [#display13]
+
+ダッシュボード表示中に周囲の VR 空間を暗くする割合を0%〜100% の範囲で調整します（既定: 50%）。
+
+### <Mark n={14} /> 画面端の通知位置 [!toc] [#display14]
+
+HUD 通知を表示する視野内の位置（上・下・左・右および四隅）を選びます（既定: 下）。
+
+### <Mark n={15} /> 距離 LOD 品質 [!toc] [#display15]
+
+距離に応じた描画品質の自動調整を「オフ」「低」「中」「高」から選びます（既定: オフ）。
+
+### <Mark n={16} /> フレームレート [!toc] [#display16]
+
+ミラーリングの上限フレームレートを30 / 60 / 90 / 120 / 144 FPS から選びます（既定: 60 FPS）。
+
+## アクセシビリティ
+
+<Shot
+  name="settings-accessibility"
+  alt="アクセシビリティの設定"
+  width={1024}
+  height={768}
+  anchor="accessibility"
+  marks={[
+    [17, "right", 348, 920, 348],
+    [18, "right", 404, 920, 404],
+    [19, "right", 458, 920, 458],
+    [20, "right", 514, 920, 514],
+  ]}
+/>
+
+### <Mark n={17} /> 文字の大きさ [!toc] [#accessibility17]
+
+UI に表示される文字の大きさを80%〜150% の範囲で調整します（既定: 100%）。
+
+### <Mark n={18} /> UI スケール [!toc] [#accessibility18]
+
+パネルやボタンなど UI 全体の拡大率を70%〜150% の範囲で調整します（既定: 100%）。
+
+### <Mark n={19} /> 太字テキスト [!toc] [#accessibility19]
+
+UI のテキストを太字で表示して視認性を高めるかどうかを切り替えます（既定: オフ）。
+
+### <Mark n={20} /> 動きを減らす [!toc] [#accessibility20]
+
+パネル開閉や画面遷移などのアニメーションを抑えるかどうかを切り替えます（既定: オフ）。

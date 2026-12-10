@@ -6,7 +6,12 @@ icon: Monitor
 
 Screen and window mirroring shows PC monitors and app windows as panels inside VR. Point at a mirrored panel with the laser or hand tracking to use it like a mouse, type with the virtual keyboard, and drag selected text, links, files, or images to another mirrored panel or into a running VR game.
 
-<Shot name="mirroring" alt="A PC desktop mirrored in VR with its navigation bar and dashboard bar" width={1280} height={920} />
+<Shot
+  name="mirroring"
+  alt="A PC desktop mirrored in VR with its navigation bar and dashboard bar"
+  width={1280}
+  height={920}
+/>
 
 Mirrored panels keep running when the dashboard is closed, and panels detached from the dashboard bar stay visible in space. For moving and docking panels, see [Panels](/en/docs/features/panels).
 
@@ -37,8 +42,16 @@ To show a monitor, press its monitor button on the dashboard bar. To put it away
     Starts mirroring the chosen monitor immediately without a confirmation dialog.
   </Tab>
   <Tab value="Linux">
-    - **X11 and wlroots compositors (sway, Hyprland, niri, and similar)**: Mirroring starts immediately without a confirmation dialog.
-    - **Wayland (KDE Plasma, GNOME, and similar)**: nyaw tries direct compositor capture first (such as on KDE Plasma), which starts mirroring immediately without a sharing dialog or permission prompt. When direct capture is unavailable or `NYAW_CAPTURE=portal` is set, nyaw uses `xdg-desktop-portal`. With portal, the first time a monitor is shown, an OS sharing dialog appears on the PC desktop; select the monitors to share and allow pointer and keyboard control to start mirroring. Because portal shares one session across all monitors, the dialog appears once regardless of the number of monitors, and the choice is saved and restored automatically on future launches (if pointer control is not allowed, the selection is not saved and the dialog appears again next time).
+    - **X11 and wlroots compositors (sway, Hyprland, niri, and similar)**: Mirroring starts
+    immediately without a confirmation dialog. - **Wayland (KDE Plasma, GNOME, and similar)**: nyaw
+    tries direct compositor capture first (such as on KDE Plasma), which starts mirroring
+    immediately without a sharing dialog or permission prompt. When direct capture is unavailable or
+    `NYAW_CAPTURE=portal` is set, nyaw uses `xdg-desktop-portal`. With portal, the first time a
+    monitor is shown, an OS sharing dialog appears on the PC desktop; select the monitors to share
+    and allow pointer and keyboard control to start mirroring. Because portal shares one session
+    across all monitors, the dialog appears once regardless of the number of monitors, and the
+    choice is saved and restored automatically on future launches (if pointer control is not
+    allowed, the selection is not saved and the dialog appears again next time).
   </Tab>
 </Tabs>
 
@@ -60,6 +73,7 @@ To show an individual app, press the launcher button <Mark n={2} /> (nine-dot gr
       - **When nyaw exits**: Apps running inside the built-in compositor depend on nyaw. When nyaw quits normally or restarts for an update, those apps are asked to close (with prompts for unsaved work) before shutting down. When the VR runtime itself exits (such as exiting SteamVR on Linux), nyaw shuts down without showing an exit dialog and remaining processes may be terminated without waiting for save prompts, so save your work before exiting the runtime.
       - **OS cursor on wlroots**: Compositors that only provide `wlr-screencopy` do not expose the OS cursor image, so nyaw shows its standard pointer instead.
     </Callout>
+
   </Tab>
 </Tabs>
 
@@ -130,7 +144,7 @@ To detach or dock the panel, or hold it in your left or right hand, press `…` 
 
 ### <Mark n={3} /> Keyboard [!toc] [#nav-3]
 
-To type into a mirrored screen or window, press the keyboard button to open the [virtual keyboard](/en/docs/features/keyboard). Regardless of OS, monitor mirroring sends input to the foreground app on the PC, while window mirroring sends input to that mirrored window. Switching to another mirrored stream on the dashboard keeps the keyboard open and transfers input to the newly selected stream.
+To type into a mirrored screen or window, press the keyboard button to open the [virtual keyboard](/en/docs/features/keyboard). Regardless of OS, monitor mirroring sends input to the foreground app on the PC, while window mirroring sends input to that mirrored window. Switching to another mirrored stream on the dashboard keeps the keyboard open and transfers input to the newly selected stream only when the previously open stream was docked; if the keyboard was open on a detached window, open the keyboard from the new window's navigation bar instead.
 
 ### <Mark n={4} /> Minimise and close [!toc] [#nav-4]
 
@@ -140,12 +154,18 @@ To close mirroring, press the close button (`×`) shown on window panels (monito
 
 <Tabs groupId="os" persist items={["Windows", "Linux"]}>
   <Tab value="Windows">
-    - **Close button** (window panels only): Closes only the panel and leaves the PC app open.
-    - **Resizing**: Both screens and windows display at their original resolution; resizing window resolution by grabbing panel corners is not available.
+    - **Close button** (window panels only): Closes only the panel and leaves the PC app open. -
+    **Resizing**: Both screens and windows display at their original resolution; resizing window
+    resolution by grabbing panel corners is not available.
   </Tab>
   <Tab value="Linux">
-    - **Close button** (window panels only): On window mirroring inside the built-in compositor, the first press asks the app to close the window so save prompts can be answered; if the app does not close, pressing `×` a second time closes the panel.
-    - **Resizing**: On window mirroring inside the built-in compositor, grab any corner of the panel to change the window's resolution and size (normally from 320×240 px to 3840×2160 px, constrained to the app's minimum and maximum size; if the normal range and the app's declared range do not overlap, the app's declared range takes precedence). Screen mirroring resolution cannot be resized by corners.
+    - **Close button** (window panels only): On window mirroring inside the built-in compositor, the
+    first press asks the app to close the window so save prompts can be answered; if the app does
+    not close, pressing `×` a second time closes the panel. - **Resizing**: On window mirroring
+    inside the built-in compositor, grab any corner of the panel to change the window's resolution
+    and size (normally from 320×240 px to 3840×2160 px, constrained to the app's minimum and maximum
+    size; if the normal range and the app's declared range do not overlap, the app's declared range
+    takes precedence). Screen mirroring resolution cannot be resized by corners.
   </Tab>
 </Tabs>
 
@@ -153,7 +173,13 @@ To close mirroring, press the close button (`×`) shown on window panels (monito
 
 To change the mirroring frame rate limit, open Settings → Display, under Frame rate.
 
-<Shot name="settings-display" alt="Display settings with the Frame rate row highlighted" width={1024} height={768} rect={[350, 544, 644, 66, 16]} />
+<Shot
+  name="settings-display"
+  alt="Display settings with the Frame rate row highlighted"
+  width={1024}
+  height={768}
+  rect={[350, 544, 644, 66, 16]}
+/>
 
 Choose from 30, 60, 90, 120, or 144 FPS; the default is 60 FPS (see [Settings](/en/docs/features/settings)). When distance LOD is enabled, distant panels lower their capture refresh rate without reducing image resolution.
 
@@ -179,6 +205,7 @@ While holding the trigger, move the laser past the edge of the panel and release
 - **Release in empty space (forward to a running game)**: When a VR game is running, **Release to send** appears with the carried content. For text and links, nyaw cancels the drag on the source window, brings the game window to the front, and pastes the text using `Ctrl+V` by temporarily borrowing the clipboard (the temporary text is excluded from history and cloud sync; control characters become spaces, up to 1,000 characters). For files and images, nyaw drops them onto the game window as a file drop.
 
   On X11, or on Wayland without `data-control` (such as GNOME Wayland), clipboard restoration is limited to plain text or a PNG image. If the original clipboard contained both text and HTML, only the plain text is restored. If it contained neither text nor a PNG image, the clipboard is cleared.
+
 - **Release over another mirrored panel**: Drops the content directly onto that mirrored window (on Linux, dropping from a host monitor stream into a window running in the built-in compositor is not supported).
 
 ### Return inside the panel to cancel
@@ -194,12 +221,15 @@ Forwarding behaviour depends on the VR runtime and the OS:
 - **Desktop emulator (novr)**: No VR game is running, so forwarding to a game is inactive.
 
 <Tabs groupId="os" persist items={["Windows", "Linux"]}>
-  <Tab value="Windows">
-    Supports both text pasting and file/image drops.
-  </Tab>
+  <Tab value="Windows">Supports both text pasting and file/image drops.</Tab>
   <Tab value="Linux">
-    - **X11 and wlroots compositors (sway, Hyprland)**: Supports forwarding to both Xwayland and Wayland-native games.
-    - **KDE Plasma (Wayland)**: Supports forwarding to Xwayland games. On the first input, KDE may show a desktop "Remote control" permission prompt; allow it on the desktop beforehand.
-    - **GNOME (Wayland)**: GNOME does not let apps list or focus other windows, so forwarding to Xwayland games requires nyaw's GNOME extension. Dropping into empty space without the extension active opens a prompt to install or enable it under Settings → General → GNOME extension, then log out and back in (screen mirroring and the virtual keyboard work without the extension).
+    - **X11 and wlroots compositors (sway, Hyprland)**: Supports forwarding to both Xwayland and
+    Wayland-native games. - **KDE Plasma (Wayland)**: Supports forwarding to Xwayland games. On the
+    first input, KDE may show a desktop "Remote control" permission prompt; allow it on the desktop
+    beforehand. - **GNOME (Wayland)**: GNOME does not let apps list or focus other windows, so
+    forwarding to Xwayland games requires nyaw's GNOME extension. Dropping into empty space without
+    the extension active opens a prompt to install or enable it under Settings → General → GNOME
+    extension, then log out and back in (screen mirroring and the virtual keyboard work without the
+    extension).
   </Tab>
 </Tabs>

@@ -10,7 +10,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { connect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -204,9 +204,6 @@ async function withThemeLock(outDir, theme, fn) {
     return await fn();
   } finally {
     await new Promise((resolveClose) => server.close(() => resolveClose()));
-    if (usesSocketFile) {
-      await rm(endpoint, { force: true }).catch(() => {});
-    }
   }
 }
 
@@ -231,8 +228,11 @@ const browser = await chromium.launch({
 });
 
 try {
-  const outDir = values.outDir ? resolve(values.outDir) : OUT_DIR;
-  if (!values.keyframes) await mkdir(outDir, { recursive: true });
+  let outDir = values.outDir ? resolve(values.outDir) : OUT_DIR;
+  if (!values.keyframes) {
+    await mkdir(outDir, { recursive: true });
+    outDir = await realpath(outDir);
+  }
   for (const theme of themes) {
     const page = await browser.newPage({
       viewport: { width: WIDTH, height: HEIGHT },
