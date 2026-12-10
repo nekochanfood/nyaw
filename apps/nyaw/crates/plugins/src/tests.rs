@@ -1444,3 +1444,81 @@ fn bad_watch_face_ids_fail_the_load(cx: &mut TestAppContext) {
         assert!(error.is_some_and(|e| e.contains("watch face")), "{name}");
     }
 }
+
+/// ページの無いプラグインのページを開いても（読み直してページを外したときなど）、理由を出すだけで、プラグインは止めない
+/// （文字盤は動き続ける）。
+#[gpui::test]
+fn a_page_without_a_page_does_not_stop_the_plugin(cx: &mut TestAppContext) {
+    let dir = plugin_dir("face-only", "com.example.face-only", FACES);
+    let cx = open(cx, &dir, "com.example.face-only");
+    assert!(cx.debug_bounds("plugin-error").is_some());
+    assert_eq!(cx.update(|_, cx| list(cx)[0].error.clone()), None);
+    assert_eq!(cx.update(|_, cx| faces(cx).len()), 2);
+}
+
+/// 文字盤には、操作を受け付ける部品と進み具合のバーを置けない（置けばプラグインを止める）。
+#[gpui::test]
+fn watch_faces_cannot_hold_controls(cx: &mut TestAppContext) {
+    let code = r#"nyaw.watch.face { id = "slider", name = "Slider", render = function()
+        return nyaw.ui.column { nyaw.ui.slider { id = "s", value = 0.5 } }
+    end }"#;
+    let dir = plugin_dir("face-slider", "com.example.face-slider", code);
+    let error = cx.update(|cx| {
+        load_now(&dir, Source::Dev, cx);
+        let theme = design::Theme::current(cx);
+        face(
+            "com.example.face-slider/slider",
+            &at(1.0),
+            &theme,
+            FACE_SIZE,
+            cx,
+        )
+        .err()
+    });
+    assert!(
+        error
+            .unwrap()
+            .contains("slider cannot be used in a watch face")
+    );
+    assert_eq!(cx.update(|cx| faces(cx)), []);
+}
+
+/// 文字盤の一覧が変わったら（プラグインが止まったときも）、頼まれたものを呼ぶ。変わらなければ呼ばない。
+#[gpui::test]
+fn face_listeners_hear_when_the_faces_change(cx: &mut TestAppContext) {
+    let dir = plugin_dir("face-listen", "com.example.face-listen", FACES);
+    let heard = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = heard.clone();
+    cx.update(|cx| {
+        on_faces_changed(cx, move |_| count.set(count.get() + 1));
+        load_now(&dir, Source::Dev, cx);
+        notify("com.example.face-listen", cx);
+    });
+    assert_eq!(heard.get(), 1, "文字盤が増えた");
+    cx.update(|cx| notify("com.example.face-listen", cx));
+    assert_eq!(heard.get(), 1, "変わっていなければ呼ばない");
+    cx.update(|cx| {
+        let theme = design::Theme::current(cx);
+        let _ = face(
+            "com.example.face-listen/broken",
+            &at(1.0),
+            &theme,
+            FACE_SIZE,
+            cx,
+        );
+    });
+    assert_eq!(heard.get(), 2, "止まって文字盤が消えた");
+}
+
+/// 文字盤の名前は 1〜256 バイト（読み込みのエラー）。
+#[gpui::test]
+fn watch_face_names_are_bounded(cx: &mut TestAppContext) {
+    let code = format!(
+        r#"nyaw.watch.face {{ id = "a", name = "{}", render = function() end }}"#,
+        "x".repeat(257)
+    );
+    let dir = plugin_dir("face-name", "com.example.face-name", &code);
+    cx.update(|cx| load_now(&dir, Source::Dev, cx));
+    let error = cx.update(|cx| list(cx).into_iter().find(|p| p.dir == dir).unwrap().error);
+    assert!(error.is_some_and(|e| e.contains("watch face name")));
+}
