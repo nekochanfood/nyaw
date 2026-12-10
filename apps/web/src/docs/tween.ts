@@ -6,7 +6,9 @@ import { reducedMotion } from "@/motion/reducedMotion";
 export const outlineDuration = (steps: number) => Math.min(700, 150 + 120 * Math.abs(steps));
 
 /** 左の目次の線を伸び縮みさせる時間（ms）。ease-in-out の緩急がわかる長さにする */
-export const lineDuration = (steps: number) => Math.min(900, 380 + 120 * Math.abs(steps));
+export const MAX_LINE_DURATION = 900;
+export const lineDuration = (steps: number) =>
+  Math.min(MAX_LINE_DURATION, 380 + 120 * Math.abs(steps));
 
 /** 時間の割合（0 から 1）を、進み具合の割合にする */
 type Ease = (progress: number) => number;
@@ -46,13 +48,27 @@ export function tween(
 /**
  * `target` が変わると、前の値から ease-in-out（circ）で順に送る値。最初の描画では送らない。`delay`（ms）は、
  * 動き出すまでの待ち時間で、ほかの値の動きが終わってから動かすのに使う。動きを減らす設定では待たない。
- * `initial` は最初の値で、`target` と違えば、最初の描画のあとに `target` へ送る
+ * `initial` は最初の値で、`target` と違えば、最初の描画のあとに `target` へ送る。
+ * `intro` が指定された場合は、最初の動きだけに `intro` を使い、以降の動きでは `delay` を使う
  */
-export function useSteppedValue(target: number, delay = 0, initial = target) {
+export function useSteppedValue(
+  target: number,
+  delay = 0,
+  initial = target,
+  intro: number | null = null,
+) {
   const [value, setValue] = useState(initial);
   const shown = useRef(initial);
+  const started = useRef(false);
   // 待ち時間は動きを始めるときに決め、親からの待ち時間が消えてもやり直さない
-  const readDelay = useEffectEvent(() => delay);
+  const readDelay = useEffectEvent(() => {
+    if (!started.current && intro !== null) {
+      started.current = true;
+      return intro;
+    }
+    started.current = true;
+    return delay;
+  });
   useEffect(() => {
     if (shown.current === target) return;
     const wait = readDelay();

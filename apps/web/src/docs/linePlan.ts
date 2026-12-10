@@ -1,6 +1,6 @@
 import type { Node } from "fumadocs-core/page-tree";
 
-import { lineDuration } from "@/docs/tween";
+import { lineDuration, MAX_LINE_DURATION } from "@/docs/tween";
 
 /** `node` が `url` のページ、または `url` のページを含むカテゴリか */
 export const contains = (node: Node, url: string): boolean =>
@@ -52,7 +52,8 @@ export function lineDelays(
   let elapsed = baseDelay;
   for (const move of ordered) {
     delays.set(move.id, elapsed);
-    elapsed += lineDuration(move.steps);
+    const retargeted = (prevEnds.get(move.id) ?? 0) > now;
+    elapsed += retargeted ? MAX_LINE_DURATION : lineDuration(move.steps);
     ends.set(move.id, now + elapsed);
   }
   return { delays, total: ordered.length ? elapsed : baseDelay, ends };

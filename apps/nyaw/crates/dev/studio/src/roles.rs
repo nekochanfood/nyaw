@@ -98,7 +98,7 @@ impl Role {
                 .as_ref()
                 .is_none_or(|p| size.is_some_and(|s| p.contains(&s)))
             && within(self.width, Some(panel.width_m))
-            && within(self.height, panel.height_m)
+            && within(self.height, panel.height())
             && self
                 .wide
                 .is_none_or(|wide| size.is_some_and(|[w, h]| (w > h * 3) == wide))
@@ -204,6 +204,22 @@ mod tests {
             Some("keyboard")
         );
         assert_eq!(roles.of(&panel("app.panel.21", 0.4, (640, 640))), None);
+        // 32:9 の超横長モニター（height_m は None）でも、画像から算出した高さで nav-bar より先に screen と識別できる
+        let wide_screen = Role {
+            name: "screen".into(),
+            wide: Some(true),
+            height: Some([0.15, 5.0]),
+            ..Role::default()
+        };
+        let roles_with_wide = Roles::new(&[wide_screen]);
+        assert_eq!(
+            roles_with_wide.of(&panel("app.panel.22", 1.0, (5120, 1440))),
+            Some("screen")
+        );
+        assert_eq!(
+            roles_with_wide.of(&panel("app.panel.23", 0.362, (528, 118))),
+            Some("nav-bar")
+        );
         assert!(roles.contains("keyboard") && roles.contains("screen"));
         assert!(!roles.contains("veil"));
     }

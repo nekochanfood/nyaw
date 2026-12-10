@@ -5,10 +5,11 @@
 //   node studio/forward/export.mjs              # dark と light の両方を書き出す
 //   node studio/forward/export.mjs dark         # dark のみ書き出す
 //   node studio/forward/export.mjs --keyframes  # 検証用に代表フレームのみ書き出す（WebM は作らない）
+//   node studio/forward/export.mjs --preview    # 書き出さずにプレビュー用の URL を表示して待機する
 
 import { spawn } from "node:child_process";
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, open, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
@@ -45,6 +46,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     keyframes: { type: "boolean", default: false },
+    preview: { type: "boolean", default: false },
     outDir: { type: "string" },
   },
 });
@@ -136,8 +138,42 @@ function startServer() {
   });
 }
 
+async function withThemeLock(outDir, theme, fn) {
+  const lockPath = join(outDir, `.mirroring-forward-${theme}.lock`);
+  const deadline = Date.now() + 30_000;
+  let handle;
+  while (true) {
+    try {
+      handle = await open(lockPath, "wx");
+      break;
+    } catch (err) {
+      if (err.code !== "EEXIST" || Date.now() >= deadline) throw err;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    await handle.close().catch(() => {});
+    await rm(lockPath, { force: true }).catch(() => {});
+  }
+}
+
 const server = await startServer();
 const { port } = server.address();
+
+if (values.preview) {
+  for (const theme of themes) {
+    console.log(`http://127.0.0.1:${port}/index.html?theme=${theme}&preview=1`);
+  }
+  await new Promise((resolvePromise) => {
+    process.once("SIGINT", resolvePromise);
+    process.once("SIGTERM", resolvePromise);
+  });
+  server.close();
+  process.exit(0);
+}
+
 const browser = await chromium.launch({
   headless: true,
   args: ["--use-gl=angle", "--enable-webgl", "--ignore-gpu-blocklist", "--disable-gpu-sandbox"],
@@ -246,38 +282,40 @@ try {
       const webmStage = join(outDir, `.mirroring-forward-${theme}.webm.${process.pid}.tmp`);
       const posterStage = join(outDir, `.mirroring-forward-${theme}.webp.${process.pid}.tmp`);
       const webmBak = join(outDir, `.mirroring-forward-${theme}.webm.${process.pid}.bak`);
-      let hadWebm = false;
-      try {
-        hadWebm = (await stat(webmOut)).isFile();
-      } catch {
-        hadWebm = false;
-      }
-      try {
-        await copyFile(webmTmp, webmStage);
-        await copyFile(posterTmp, posterStage);
-        if (hadWebm) await rename(webmOut, webmBak);
+      await withThemeLock(outDir, theme, async () => {
+        let hadWebm = false;
         try {
-          await rename(webmStage, webmOut);
-          await rename(posterStage, posterOut);
-        } catch (err) {
-          if (hadWebm) {
-            try {
-              await rename(webmBak, webmOut);
-            } catch (restoreErr) {
-              throw new Error(
-                `Failed to publish poster (${err.message}); rollback of ${webmOut} from ${webmBak} also failed (${restoreErr.message})`,
-              );
-            }
-          } else {
-            await rm(webmOut, { force: true }).catch(() => {});
-          }
-          throw err;
+          hadWebm = (await stat(webmOut)).isFile();
+        } catch {
+          hadWebm = false;
         }
-        await rm(webmBak, { force: true }).catch(() => {});
-      } finally {
-        await rm(webmStage, { force: true }).catch(() => {});
-        await rm(posterStage, { force: true }).catch(() => {});
-      }
+        try {
+          await copyFile(webmTmp, webmStage);
+          await copyFile(posterTmp, posterStage);
+          if (hadWebm) await rename(webmOut, webmBak);
+          try {
+            await rename(webmStage, webmOut);
+            await rename(posterStage, posterOut);
+          } catch (err) {
+            if (hadWebm) {
+              try {
+                await rename(webmBak, webmOut);
+              } catch (restoreErr) {
+                throw new Error(
+                  `Failed to publish poster (${err.message}); rollback of ${webmOut} from ${webmBak} also failed (${restoreErr.message})`,
+                );
+              }
+            } else {
+              await rm(webmOut, { force: true }).catch(() => {});
+            }
+            throw err;
+          }
+          await rm(webmBak, { force: true }).catch(() => {});
+        } finally {
+          await rm(webmStage, { force: true }).catch(() => {});
+          await rm(posterStage, { force: true }).catch(() => {});
+        }
+      });
 
       console.log(`wrote ${webmOut}`);
       console.log(`wrote ${posterOut}`);

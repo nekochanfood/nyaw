@@ -2,7 +2,7 @@ import type { Node } from "fumadocs-core/page-tree";
 import { describe, expect, it } from "vitest";
 
 import { lineDelays } from "@/docs/linePlan";
-import { lineDuration } from "@/docs/tween";
+import { lineDuration, MAX_LINE_DURATION } from "@/docs/tween";
 
 const page = (url: string) => ({ type: "page", $id: url, name: url, url }) as Node;
 const folder = (id: string, children: Node[]) =>
@@ -48,6 +48,12 @@ describe("lineDelays", () => {
     const second = lineDelays(tree, "/install", "/build", first.ends, 1100);
     const remaining = first.ends.get("features")! - 1100;
     expect(second.delays.get("users")).toBe(remaining);
-    expect(second.delays.get("developers")).toBe(remaining + lineDuration(-1));
+    expect(second.delays.get("developers")).toBe(remaining + MAX_LINE_DURATION);
+  });
+
+  it("縮み途中のカテゴリを再ターゲットするときは、最大時間を確保して親が先に動かないようにする", () => {
+    const first = lineDelays(tree, "/f2", "/f1", new Map(), 1000);
+    const second = lineDelays(tree, "/f1", "/updates", first.ends, 1100);
+    expect(second.delays.get("users")).toBe(MAX_LINE_DURATION);
   });
 });

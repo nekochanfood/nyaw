@@ -74,7 +74,12 @@ export function useLineMotion(id: string, open: boolean, current: number) {
   const intro = useContext(IntroContext);
   const planned = useContext(DelaysContext).get(id) ?? 0;
   const delay = intro ?? planned;
-  const position = useSteppedValue(open ? current : -1, delay, intro === null ? undefined : -1);
+  const position = useSteppedValue(
+    open ? current : -1,
+    planned,
+    intro === null ? undefined : -1,
+    intro,
+  );
   // 線が点に着くまでの時間。中のカテゴリは、これが過ぎてから伸ばす
   const drawing = delay + (current >= 0 ? lineDuration(current + 1) : 0);
   const [revealed, setRevealed] = useState(false);
