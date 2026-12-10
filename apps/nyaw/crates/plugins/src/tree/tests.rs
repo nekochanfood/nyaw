@@ -77,6 +77,35 @@ fn shapes_are_read_only_in_watch_faces() {
     );
     let bad = parse_with(r#"return ui.hand { turn = 0/0 }"#, Node::parse_face).unwrap_err();
     assert!(bad.contains("finite"), "{bad}");
+    // 図形は文字盤の一番外か `ui.layers` の直下に置く（`ui.column` の中では文字盤を覆えない）。
+    let nested = r#"return ui.column { ui.dot { radius = 6 } }"#;
+    let nested = parse_with(nested, Node::parse_face).unwrap_err();
+    assert!(nested.contains("placed directly in ui.layers"), "{nested}");
+    // 大きな値は、方向を 1 周の中へ、距離を半径の 4 倍までに、円弧の長さを 1 周までに収める。
+    let huge = r#"return ui.layers {
+        ui.hand { turn = 1e300 + 0.25, from = -1e300, to = 1e300 },
+        ui.arc { from = 2.25, to = 1e300 },
+    }"#;
+    let Node::Layers { children, .. } = parse_with(huge, Node::parse_face).unwrap() else {
+        panic!()
+    };
+    let Node::Shape {
+        shape: Shape::Hand { turn, from, to, .. },
+        ..
+    } = children[0]
+    else {
+        panic!()
+    };
+    assert!((0.0..1.0).contains(&turn), "{turn}");
+    assert_eq!((from, to), (-4.0, 4.0));
+    let Node::Shape {
+        shape: Shape::Arc { from, to, .. },
+        ..
+    } = children[1]
+    else {
+        panic!()
+    };
+    assert_eq!((from, to), (0.25, 1.25));
     // 縮めて描くときは、太さと半径も縮める。
     let mut node = parse_with(r#"return ui.dot { radius = 6 }"#, Node::parse_face).unwrap();
     node.scale(0.5);

@@ -9,7 +9,8 @@ use lyon::tessellation::{
 };
 
 pub use lyon::math::Transform;
-pub use lyon::tessellation::{FillOptions, FillRule, StrokeOptions};
+// nyaw: 丸い端の線（文字盤の針）を描くため、`LineCap` も公開する。
+pub use lyon::tessellation::{FillOptions, FillRule, LineCap, StrokeOptions};
 
 use crate::{Path, Pixels, Point, point, px};
 

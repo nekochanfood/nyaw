@@ -4,7 +4,9 @@
 
 use std::f32::consts::TAU;
 
-use gpui::{Bounds, Pixels, Point, Window, point, px, rgba};
+use gpui::{
+    Bounds, LineCap, PathBuilder, PathStyle, Pixels, Point, StrokeOptions, Window, point, px, rgba,
+};
 
 pub struct Pen<'a> {
     window: &'a mut Window,
@@ -24,6 +26,13 @@ impl<'a> Pen<'a> {
         }
     }
 
+    /// 太さ `width` の線。`round` なら両端を丸める（端の円を重ねずに 1 本の線で描くので、半透明でも重なりが濃くならない）。
+    fn line(&self, width: f32, round: bool) -> PathBuilder {
+        let options = StrokeOptions::default().with_line_width(width * self.k);
+        let cap = if round { LineCap::Round } else { LineCap::Butt };
+        PathBuilder::default().with_style(PathStyle::Stroke(options.with_line_cap(cap)))
+    }
+
     fn at(&self, turn: f32, reach: f32) -> Point<Pixels> {
         let (a, r) = (turn * TAU, self.radius * reach);
         point(
@@ -34,19 +43,20 @@ impl<'a> Pen<'a> {
 
     /// 方向 `turn` の放射状の線（中心からの距離 `from`〜`to`）。両端は角のまま。目盛りや直線の針に使用する。
     pub fn spoke(&mut self, turn: f32, from: f32, to: f32, width: f32, color: u32) {
-        let mut path = gpui::PathBuilder::stroke(px(width * self.k));
-        path.move_to(self.at(turn, from));
-        path.line_to(self.at(turn, to));
-        if let Ok(path) = path.build() {
-            self.window.paint_path(path, rgba(color));
-        }
+        self.stroke_spoke(turn, from, to, width, false, color);
     }
 
     /// 両端の丸い [`Self::spoke`]。
     pub fn rounded_spoke(&mut self, turn: f32, from: f32, to: f32, width: f32, color: u32) {
-        self.spoke(turn, from, to, width, color);
-        for end in [from, to] {
-            self.disc(turn, end, width / 2.0, color);
+        self.stroke_spoke(turn, from, to, width, true, color);
+    }
+
+    fn stroke_spoke(&mut self, turn: f32, from: f32, to: f32, width: f32, round: bool, color: u32) {
+        let mut path = self.line(width, round);
+        path.move_to(self.at(turn, from));
+        path.line_to(self.at(turn, to));
+        if let Ok(path) = path.build() {
+            self.window.paint_path(path, rgba(color));
         }
     }
 
@@ -71,13 +81,22 @@ impl<'a> Pen<'a> {
     /// 中心から `reach` の円周のうち、方向 `from` から時計回りに `to` までの円弧（太さ `width`）。`to` が `from` 以下なら
     /// 描かない。進み具合のリングなどに使う。
     pub fn arc(&mut self, from: f32, to: f32, reach: f32, width: f32, color: u32) {
+        self.stroke_arc(from, to, reach, width, false, color);
+    }
+
+    /// 両端の丸い [`Self::arc`]。
+    pub fn rounded_arc(&mut self, from: f32, to: f32, reach: f32, width: f32, color: u32) {
+        self.stroke_arc(from, to, reach, width, true, color);
+    }
+
+    fn stroke_arc(&mut self, from: f32, to: f32, reach: f32, width: f32, round: bool, color: u32) {
         let span = (to - from).min(1.0);
         if span <= 0.0 {
             return;
         }
         // 1 周を 96 本の線で近似する（文字盤の大きさでは折れ目が見えない）。
         let steps = ((span * 96.0).ceil() as usize).max(1);
-        let mut path = gpui::PathBuilder::stroke(px(width * self.k));
+        let mut path = self.line(width, round);
         for i in 0..=steps {
             let p = self.at(from + span * i as f32 / steps as f32, reach);
             if i == 0 {
@@ -88,17 +107,6 @@ impl<'a> Pen<'a> {
         }
         if let Ok(path) = path.build() {
             self.window.paint_path(path, rgba(color));
-        }
-    }
-
-    /// 両端の丸い [`Self::arc`]。
-    pub fn rounded_arc(&mut self, from: f32, to: f32, reach: f32, width: f32, color: u32) {
-        if to <= from {
-            return;
-        }
-        self.arc(from, to, reach, width, color);
-        for end in [from, from + (to - from).min(1.0)] {
-            self.disc(end, reach, width / 2.0, color);
         }
     }
 }
