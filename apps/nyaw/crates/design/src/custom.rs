@@ -82,6 +82,8 @@ impl Theme {
                 cx.remove_global::<CustomTheme>();
             }
         }
+        // 動きを止めている（移り変わりが始まらない）ときも、描画の後に変わったことがあるので、すぐに描き直す。
+        cx.refresh_windows();
     }
 
     /// 今の地のテーマ（プラグインのテーマがあればそれ、無ければ組み込み）。
@@ -110,6 +112,15 @@ mod tests {
     fn the_built_in_themes_pass_the_runtime_check() {
         assert_eq!(Theme::DARK.check(Mode::Dark), Ok(()));
         assert_eq!(Theme::LIGHT.check(Mode::Light), Ok(()));
+    }
+
+    /// パーソナルカラーの押下色は、そのテーマのスクロールバーのつまみ（`track`）と区別できる（組み込みの `track` では
+    /// なく、プラグインのテーマの `track` で調べる）。
+    #[test]
+    fn the_pressed_accent_stands_apart_from_the_themes_track() {
+        let theme = Theme::DARK.with_roles([("track", 0x828282ff)]).unwrap();
+        let t = theme.accented(crate::Accent::new(0.8, 0.0, 0.0));
+        assert!(contrast(t.accent_solid_active, t.track) >= 1.05);
     }
 
     #[test]

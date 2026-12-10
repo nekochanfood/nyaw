@@ -52,6 +52,19 @@ fn installs_under_the_id() {
     std::fs::write(&from, zip(&[("plugin.toml", MANIFEST)])).unwrap();
     let root = dir.join("plugins");
     assert_eq!(install(&from, &root).unwrap_err(), "init.luau is missing");
+    // 読み込めないテーマを持つ版は、置き換える前に拒む。
+    let bad_theme = [
+        ("plugin.toml", MANIFEST),
+        ("init.luau", ""),
+        ("themes/a.toml", ""),
+    ];
+    std::fs::write(&from, zip(&bad_theme)).unwrap();
+    assert!(
+        install(&from, &root)
+            .unwrap_err()
+            .contains("name is required")
+    );
+    assert!(!root.join("com.example.pack.nyawplugin").exists());
     std::fs::write(&from, zip(&[("plugin.toml", MANIFEST), ("init.luau", "")])).unwrap();
     let to = install(&from, &root).unwrap();
     assert_eq!(to, root.join("com.example.pack.nyawplugin"));
