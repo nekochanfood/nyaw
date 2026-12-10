@@ -18,7 +18,7 @@ include!(concat!(env!("OUT_DIR"), "/tokens.rs"));
 pub use ::animation;
 pub use animation::duration_ms;
 mod accent;
-pub use accent::{Accent, Fill, fill};
+pub use accent::{Accent, Fill, fill, fill_on};
 mod custom;
 pub use custom::contrast;
 #[cfg(feature = "gpui")]
@@ -109,7 +109,7 @@ impl Theme {
         let mode = cx.try_global::<Mode>().copied().unwrap_or_default();
         let accent = cx.try_global::<Accent>().copied().unwrap_or_default();
         let to = match Theme::base(mode, cx) {
-            Some(base) => base.accented(mode, accent),
+            Some(base) => base.accented(accent),
             None => Theme::with(mode, accent),
         };
         match Theme::fade_progress(cx) {
@@ -174,11 +174,12 @@ impl Theme {
     }
 
     /// アクセントの塗りと上に載る色を `accent` にしたもの（[`fill`]）。既定の色なら、そのまま。
-    pub fn accented(self, mode: Mode, accent: Accent) -> Theme {
+    pub fn accented(self, accent: Accent) -> Theme {
         if accent == Accent::DEFAULT {
             return self;
         }
-        let f = fill(mode, accent);
+        // 押下色は、このテーマの `track` と区別できるようにずらす（プラグインのテーマでは組み込みと違いうる）。
+        let f = fill_on(self, accent);
         Theme {
             accent_solid: f.solid,
             accent_solid_hover: f.hover,
@@ -197,7 +198,7 @@ impl Theme {
         if accent == Accent::DEFAULT {
             return Theme::of(mode);
         }
-        let make = |m| Theme::of(m).accented(m, accent);
+        let make = |m| Theme::of(m).accented(accent);
         let themes = match LAST.get() {
             Some((a, themes)) if a == accent => themes,
             _ => {

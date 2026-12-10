@@ -1547,6 +1547,31 @@ fn listening_before_start_does_not_block_loading(cx: &mut TestAppContext) {
     });
 }
 
+/// 埋め込みのプラグインを先に読み込んでも、設定のテーマの変化を見張る（どの入口でも 1 回だけ登録する）。
+#[gpui::test]
+fn the_theme_is_followed_whichever_loads_first(cx: &mut TestAppContext) {
+    let dir = plugin_dir("themed-first", "com.example.themed-first", "");
+    fs::create_dir_all(dir.join("themes")).unwrap();
+    fs::write(
+        dir.join("themes/ocean.toml"),
+        "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n",
+    )
+    .unwrap();
+    cx.update(|cx| {
+        load_bundled(cx);
+        load_now(&dir, Source::Dev, cx);
+        let choice = preferences::ThemeChoice::plugin("com.example.themed-first/ocean").unwrap();
+        cx.default_global::<preferences::State>()
+            .current
+            .plugin_theme = choice;
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|cx| design::Theme::current(cx).background),
+        0x0a1420ff
+    );
+}
+
 /// プラグインのテーマを設定で選ぶと、今のテーマになる。組み込みに戻すと、組み込みの色に戻る。テーマはプラグインの
 /// コードが止まっても残り、無効にしたプラグインのものは出さない。
 #[gpui::test]

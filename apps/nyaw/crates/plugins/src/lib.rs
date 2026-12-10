@@ -155,6 +155,7 @@ pub fn load_bundled(cx: &mut App) {
     if !cx.has_global::<Plugins>() {
         cx.set_global(Plugins::default());
     }
+    follow_theme(cx);
     apply(bundled(None), cx);
 }
 
@@ -1618,11 +1619,20 @@ pub fn themes(cx: &App) -> Vec<ThemeInfo> {
         .collect()
 }
 
-/// 選んだテーマが変わったら、今のテーマにする（プラグインの読み込みや停止では `notify` から）。[`Plugins`] を作るときに
-/// 一度だけ呼ぶ。
+/// 選んだテーマが変わったら、今のテーマにする（プラグインの読み込みや停止では `notify` から）。プラグインを読み込む入口
+/// （[`start`]、[`load_bundled`]、[`load_now`]）がどれも呼び、見張りは 1 回だけ登録する。
 fn follow_theme(cx: &mut App) {
+    if cx.has_global::<FollowingTheme>() {
+        return;
+    }
+    cx.set_global(FollowingTheme);
     cx.observe_global::<preferences::State>(sync_theme).detach();
 }
+
+/// 設定のテーマの見張りを登録した印（[`follow_theme`]）。
+struct FollowingTheme;
+
+impl Global for FollowingTheme {}
 
 /// 設定で選んだテーマ（`design.plugin_theme`）を今のテーマにする。そのテーマのプラグインが動いていなければ、組み込みの
 /// テーマで描く（選んだテーマは設定に残す）。
@@ -1662,8 +1672,8 @@ fn faces_changed(cx: &mut App) {
 pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
     if !cx.has_global::<Plugins>() {
         cx.set_global(Plugins::default());
-        follow_theme(cx);
     }
+    follow_theme(cx);
     if source == Source::Installed {
         let plugins = cx.global_mut::<Plugins>();
         if plugins.installed_root.is_none() {

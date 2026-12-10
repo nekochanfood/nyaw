@@ -109,7 +109,12 @@ const DISTINCT: f32 = 1.06;
 
 /// `mode` のテーマにおいて、塗りを `accent` にした場合の色セットを算出する。塗りは選択色をそのまま使用し（色域クランプのみ）、他の状態色がそれに追従する。
 pub fn fill(mode: Mode, accent: Accent) -> Fill {
-    let base = Theme::of(mode);
+    fill_on(Theme::of(mode), accent)
+}
+
+/// テーマ `base`（プラグインのテーマも）において、塗りを `accent` にした場合の色セット（[`fill`]）。押下色は、`base` の
+/// スクロールバーのつまみ（`track`）と区別できるようにずらす。
+pub fn fill_on(base: Theme, accent: Accent) -> Fill {
     let a = accent.clamped();
     // (輝度 + 0.05) の比が WCAG コントラスト比となるため、加算済みの値で計算する。
     let lit = |c: Srgb| luminance(c.into_linear()) + 0.05;
