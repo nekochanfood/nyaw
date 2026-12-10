@@ -5,7 +5,7 @@ icon: PuzzlePiece
 ---
 
 <Callout type="warn" title="Work in progress">
-  Plugins are under development, and the API may change. To install a plugin, put its folder or package in the install folder, or open the package with nyaw.
+  Plugins are under development, and the API may change. The only way to install a plugin is to put its folder in the install folder.
 </Callout>
 
 Plugins are written in [Luau](https://luau.org/). nyaw gives each plugin its own Luau environment, without the features that touch files or processes.
@@ -95,16 +95,14 @@ The loaded plugins are listed under "Plugins" on the Testing screen, which opens
 
 ## Install it
 
-A plugin can be a folder or a package. A package is the plugin's folder zipped, with the extension `.nyawplugin` (put `plugin.toml` at the top of the zip, or zip the whole folder). nyaw reads a package as it is, without unpacking it. A package is easier to hand out, and a folder is easier to work on.
-
-Put the folder or the package in the install folder, and nyaw finds it and lists it under Plugins, which opens from General in the settings. Open folder on that screen opens the install folder. Opening a package with nyaw (`nyaw <file>`) also checks it and copies it to the install folder as `<ID>.nyawplugin`. If the install folder has a package with the same ID (even under another name), that package is replaced, so opening a new version updates the plugin. If a plugin with the same ID is there as a folder, nothing is replaced and opening fails. Delete the folder and open the package again. If nyaw is already running, the nyaw you opened quits without showing anything, and the plugin appears in the running nyaw's list.
+Put the plugin's folder in the install folder, and nyaw finds it and lists it under Plugins, which opens from General in the settings. Open folder on that screen opens the install folder.
 
 | OS      | Install folder                                                         |
 | ------- | ---------------------------------------------------------------------- |
 | Windows | `%LOCALAPPDATA%\nyaw\plugins`                                          |
 | Linux   | `$XDG_DATA_HOME/nyaw/plugins` (by default `~/.local/share/nyaw/plugins`) |
 
-An installed plugin does not run until you enable it. Enabling it shows the permissions the plugin uses and asks first. When a new version of a plugin uses more permissions, it stays stopped until you enable it again. Removing a plugin deletes its folder (or its package file).
+A plugin you put there does not run until you enable it. Enabling it shows the permissions the plugin uses and asks first. When a new version of a plugin uses more permissions, it stays stopped until you enable it again. Removing a plugin deletes its folder.
 
 Plugins loaded with `--plugins` run without being enabled, because the person who started nyaw chose them.
 
