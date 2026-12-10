@@ -55,10 +55,7 @@ pub fn write(
     if let Some(parent) = dir.parent() {
         std::fs::create_dir_all(parent).map_err(|e| fail(&e))?;
     }
-    let name = dir
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("scene");
+    let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or("scene");
     let pid = std::process::id();
     let parent = dir.parent().unwrap_or_else(|| Path::new("."));
     let stage = parent.join(format!(".{name}.tmp-{pid}"));
