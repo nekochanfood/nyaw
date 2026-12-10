@@ -1211,3 +1211,46 @@ end }
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// 同梱のプラグインは許可を求めずに動き、その ID は利用者のプラグインに使わせない。読み直しを頼むと、埋め込んだ
+/// ファイルから読み直す。
+#[gpui::test]
+fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
+    let dir = plugin_dir(
+        "impostor",
+        NOW_PLAYING,
+        "nyaw.page { title = 'x', render = function() return nyaw.ui.text('x') end }",
+    );
+    cx.update(|cx| {
+        load_bundled(cx);
+        let bundled = &list(cx)[0];
+        assert_eq!(bundled.key, NOW_PLAYING);
+        assert_eq!(bundled.source, Source::Bundled);
+        assert_eq!((bundled.error.clone(), bundled.disabled), (None, false));
+        assert!(bundled.page.is_some());
+        load_now(&dir, Source::Dev, cx);
+        let impostor = &list(cx)[1];
+        assert!(
+            impostor
+                .error
+                .as_ref()
+                .is_some_and(|e| e.contains("reserved")),
+            "{impostor:?}"
+        );
+        let bundled = |cx: &App| {
+            let p = cx
+                .global::<Plugins>()
+                .list
+                .iter()
+                .find(|p| p.source == Source::Bundled);
+            p.map(|p| (p.generation, p.error.clone())).unwrap()
+        };
+        let before = bundled(cx).0;
+        reload(NOW_PLAYING, cx);
+        reload_bundled(cx);
+        let (after, error) = bundled(cx);
+        assert_ne!(after, before);
+        assert_eq!(error, None);
+    });
+    let _ = fs::remove_dir_all(&dir);
+}

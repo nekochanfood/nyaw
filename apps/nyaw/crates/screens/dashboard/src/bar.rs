@@ -79,6 +79,8 @@ impl Dashboard {
         } else {
             Sources::refresh().ok()
         };
+        // 再生中の画面（同梱のプラグイン）から、再生中のアプリのウィンドウを開けるようにする。
+        plugins::set_media_apps(MediaWindows::new(cx.weak_entity(), panel), cx);
         if let Some(pending) = preload {
             cx.spawn(async move |this, cx| {
                 let sources = loop {
@@ -525,7 +527,7 @@ impl Dashboard {
                 let _ = dashboard.update(cx, |d, cx| d.track(tracked, id, cx));
             });
             let spec = match page {
-                Page::QuickSettings | Page::NowPlaying | Page::Launcher => {
+                Page::QuickSettings | Page::Launcher => {
                     screen_spec(self.panel, page, cx.weak_entity(), opened)
                 }
                 Page::Debug => (self.debug)(self.panel, opened),
@@ -1035,11 +1037,15 @@ impl Render for Dashboard {
             i18n::t(cx, "dashboard.launcher"),
             Page::Launcher,
         );
+        // 再生中の画面は、同梱のプラグインのページ。
         let now_playing = page_button(
             "dashboard-now-playing".into(),
             &icons::PLAYLIST,
             i18n::t(cx, "dashboard.now_playing"),
-            Page::NowPlaying,
+            Page::Plugin {
+                key: plugins::NOW_PLAYING.into(),
+                dir: plugins::bundled_dir("now-playing"),
+            },
         );
         let t = if has_media {
             enter.progress(&media_key, 2, now_at)

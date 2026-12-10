@@ -49,7 +49,10 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut App) -> Vec<Div> {
             )
     });
     let intro = std::iter::once(intro).chain(notice);
-    let list = plugins::list(cx);
+    // 同梱のプラグイン（再生中の画面）は nyaw の一部なので、管理の一覧には出さない。
+    let list: Vec<Summary> = (plugins::list(cx).into_iter())
+        .filter(|p| p.source != Source::Bundled)
+        .collect();
     if list.is_empty() {
         let empty = components::card(theme)
             .p(px(spacing::LG))

@@ -1,0 +1,122 @@
+--!strict
+-- 再生中の画面。ジャケットをぼかした背景に、アプリのボタン、ジャケット、曲名、アーティスト、シークバー、再生の操作を置く。
+local ui = nyaw.ui
+local media = nyaw.media
+
+-- シークバーの行の幅（px）。曲名とアーティストもこの幅で省略する。
+local WIDTH = 560
+
+-- 秒を「分:秒」（1 時間以上なら「時:分:秒」）にする。
+local function clock(seconds: number): string
+	local s = math.floor(seconds)
+	if s >= 3600 then
+		return string.format("%d:%02d:%02d", s // 3600, s // 60 % 60, s % 60)
+	end
+	return string.format("%d:%02d", s // 60, s % 60)
+end
+
+-- 操作のボタンのアイコン（型定義の名前はプラグインからは参照できないので、使うものをここに書く）。
+type Icon = "caret-left" | "caret-right" | "skip-back" | "skip-forward" | "play" | "pause"
+
+-- 背景の画像の上に置く、アイコンだけのボタン。押せないときは薄く出す。
+local function control(id: string, icon: Icon, key: string, enabled: boolean, press: () -> ())
+	return ui.button({
+		id = id,
+		icon = icon,
+		variant = "glass",
+		tooltip = nyaw.t(key),
+		disabled = not enabled,
+		on_press = press,
+	})
+end
+
+local function render()
+	local m = media.current()
+	if not m then
+		return ui.column({
+			fill = true,
+			align = "center",
+			justify = "center",
+			ui.text(nyaw.t("nothing_playing"), { color = "neutral_text_low" }),
+		})
+	end
+	-- 背景の画像が明るければライトテーマ（暗い文字）、暗ければダークテーマで描く。
+	local theme: ("light" | "dark")? = if m.light == true then "light" elseif m.light == false then "dark" else nil
+	local top = ui.row({
+		justify = "between",
+		ui.button({
+			id = "now-playing-app",
+			label = m.app.name,
+			image = "media:app-icon",
+			icon = "app-window",
+			variant = "glass",
+			tooltip = nyaw.t(if m.app.can_open then "open_app" else "app_unavailable"),
+			disabled = not m.app.can_open,
+			on_press = media.open_app,
+		}),
+		-- メディアのセッションが複数あるときだけ、前後のメディアへの切り替えを出す。
+		if m.sessions > 1
+			then ui.row({
+				gap = "sm",
+				control("now-playing-previous-media", "caret-left", "previous_media", true, function()
+					media.switch(false)
+				end),
+				control("now-playing-next-media", "caret-right", "next_media", true, function()
+					media.switch(true)
+				end),
+			})
+			else ui.row({}),
+	})
+	local duration = m.duration
+	local seek = if duration and m.controls.seek
+		then function(at: number)
+			media.seek(at * duration)
+		end
+		else nil
+	return ui.layers({
+		theme = theme,
+		ui.image("media:backdrop", { dim = true }),
+		ui.column({ fill = true, padding = "lg", top }),
+		ui.column({
+			fill = true,
+			align = "center",
+			justify = "center",
+			gap = "sm",
+			ui.image("media:art", { size = 280, rounded = true, fallback = "music-notes" }),
+			ui.text(m.title, { id = "now-playing-title", size = "lg", weight = "bold", truncate = true, max_width = WIDTH }),
+			ui.text(m.artist, { color = "neutral_text_low", truncate = true, max_width = WIDTH }),
+			ui.row({
+				gap = "sm",
+				width = WIDTH,
+				ui.text(clock(m.position), { id = "now-playing-position", size = "sm", color = "neutral_text_low" }),
+				ui.progress({
+					id = "now-playing-seek",
+					value = if duration then m.position / math.max(duration, 0.001) else 0,
+					on_seek = seek,
+				}),
+				ui.text(if duration then clock(duration) else "--:--", {
+					id = "now-playing-duration",
+					size = "sm",
+					color = "neutral_text_low",
+				}),
+			}),
+			ui.row({
+				gap = "lg",
+				control("now-playing-previous", "skip-back", "previous", m.controls.previous, media.previous),
+				control(
+					"now-playing-play-pause",
+					if m.playing then "pause" else "play",
+					if m.playing then "pause" else "play",
+					m.controls.play_pause,
+					media.play_pause
+				),
+				control("now-playing-next", "skip-forward", "next", m.controls.next, media.next),
+			}),
+		}),
+	})
+end
+
+nyaw.page({ title = nyaw.t("title"), icon = "music-notes", render = render })
+
+-- 再生位置を進めるため、1 秒ごとに描き直す（タイマーの後に、開いているページを描き直す）。
+nyaw.timer.every(1, function() end)

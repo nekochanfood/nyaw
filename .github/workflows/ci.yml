@@ -70,7 +70,7 @@ jobs:
         # コードフォーマットの検証
       - run: cargo fmt --all --check
 
-  # プラグインの型の検査（apps/nyaw/plugins/examples の .luau を nyaw.d.luau の型で検査する）。
+  # プラグインの型の検査（apps/nyaw/plugins の examples と bundled の .luau を nyaw.d.luau の型で検査する）。
   # 公式の luau-analyze は型定義のファイルを読めないので、型定義を読める luau-lsp の analyze を使う
   luau:
     needs: changes
@@ -89,7 +89,7 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/luau-lsp.zip" "https://github.com/JohnnyMorganz/luau-lsp/releases/download/${LUAU_LSP_VERSION}/luau-lsp-linux-x86_64.zip"
           echo "${LUAU_LSP_SHA256}  $RUNNER_TEMP/luau-lsp.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/luau-lsp.zip" -d "$RUNNER_TEMP/luau-lsp"
-      - run: '"$RUNNER_TEMP/luau-lsp/luau-lsp" analyze --platform=standard --definitions=@nyaw=plugins/nyaw.d.luau plugins/examples'
+      - run: '"$RUNNER_TEMP/luau-lsp/luau-lsp" analyze --platform=standard --definitions=@nyaw=plugins/nyaw.d.luau plugins/examples plugins/bundled'
 
   # Clippy による静的解析
   # OS ごとの実装（#[cfg] で分岐するコード）はその OS でしかコンパイルされないため、Windows と Linux の両方で実行する
