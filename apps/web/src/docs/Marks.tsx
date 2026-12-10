@@ -1,3 +1,5 @@
+import { scrollToAnchor } from "@/motion/useSmoothScroll";
+
 /*
   絵（Shot）に振る番号の部品: 絵の上に重ねる SVG のバッジ（MarkBadge）、尾（MarkTail）、丸（MarkRing）と、
   それを並べる層（MarkLayer）、本文の中の同じ見た目のバッジ（Mark）
@@ -203,6 +205,17 @@ export function MarkLayer({
             key={n}
             href={`#${anchor}${n}`}
             aria-label={String(n)}
+            onClick={(event) => {
+              if (
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey ||
+                event.button !== 0
+              )
+                return;
+              if (scrollToAnchor(`${anchor}${n}`)) event.preventDefault();
+            }}
             // 本文のリンクの下線（#nd-page a）が、バッジの数字に付かないようにする
             style={{ pointerEvents: "auto", textDecoration: "none" }}
             className="cursor-pointer hover:opacity-75"

@@ -136,15 +136,15 @@ To type into a mirrored screen or window, press the keyboard button to open the 
 
 To put the panel away on the dashboard bar without stopping mirroring, press the minimise button (`−`). Press its button on the bar again to reopen it, restoring the window if it was minimised in the app.
 
-To close mirroring, press the close button (`×`) shown on window panels. Window resizing and close button behaviour depend on the OS:
+To close mirroring, press the close button (`×`) shown on window panels (monitor panels do not have a close button; use the minimise button to put them away on the bar). Window resizing and close button behaviour depend on the OS:
 
 <Tabs groupId="os" persist items={["Windows", "Linux"]}>
   <Tab value="Windows">
-    - **Close button**: Closes only the panel and leaves the PC app open.
+    - **Close button** (window panels only): Closes only the panel and leaves the PC app open.
     - **Resizing**: Both screens and windows display at their original resolution; resizing window resolution by grabbing panel corners is not available.
   </Tab>
   <Tab value="Linux">
-    - **Close button**: On screen mirroring, closes only the panel. On window mirroring inside the built-in compositor, the first press asks the app to close the window so save prompts can be answered; if the app does not close, pressing `×` a second time closes the panel.
+    - **Close button** (window panels only): On window mirroring inside the built-in compositor, the first press asks the app to close the window so save prompts can be answered; if the app does not close, pressing `×` a second time closes the panel.
     - **Resizing**: On window mirroring inside the built-in compositor, grab any corner of the panel to change the window's resolution and size (normally from 320×240 px to 3840×2160 px, constrained to the app's minimum and maximum size; if the normal range and the app's declared range do not overlap, the app's declared range takes precedence). Screen mirroring resolution cannot be resized by corners.
   </Tab>
 </Tabs>

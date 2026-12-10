@@ -25,6 +25,16 @@ export function scrollToTop(duration?: number) {
   }
 }
 
+/** ページ内リンク（`#id`）へ移る。lenis が動いているときは慣性を止めて滑らかに移り、true を返す */
+export function scrollToAnchor(id: string) {
+  if (!current) return false;
+  const target = document.getElementById(id);
+  if (!target) return false;
+  current.scrollTo(target, { force: true });
+  history.pushState(null, "", `#${id}`);
+  return true;
+}
+
 /** ページのスクロールを lenis で滑らかにする。視差効果を減らす設定のときは使わない */
 export function useSmoothScroll() {
   useEffect(() => {
