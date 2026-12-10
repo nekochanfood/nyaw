@@ -275,7 +275,9 @@ fn init_logger(from_config: Option<String>, to_file: bool) {
         .filter(|value| !value.is_empty())
         .or(from_config);
     let level = requested.as_deref().and_then(|s| s.parse().ok());
-    let path = os::log_dir().filter(|_| to_file).map(|d| d.join("nyaw.log"));
+    let path = os::log_dir()
+        .filter(|_| to_file)
+        .map(|d| d.join("nyaw.log"));
     let file = path.as_ref().map(logger::FileSink::create);
 
     let mut logger = Logger::new(level.unwrap_or(Level::Info)).sink(StderrSink);
