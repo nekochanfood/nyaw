@@ -67,11 +67,16 @@ wrist::spec(&settings, &saved); // 時計だけのパネル起動仕様
 wrist::spec_with(&settings, &saved, build); // 時計の配置を使い別のビューを載せる
 wrist::preview(design, diameter, cx); // 設定画面用の文字盤プレビュー
 wrist::preview_at(design, diameter, awake, cx); // AOD から通常の表示へ移る途中のプレビュー（見た目の確認用）
+wrist::FACE_PREVIEW;                  // 選ぶ画面（ui::prefs::watch_faces）に渡すプレビューと、プラグインの文字盤の一覧
 Wrist;
 REACH;
 offset(hand, settings);               // 指定手首への装着姿勢の算出
 watch_offset(hand);                   // 既定の装着姿勢
 ```
+
+### プラグインの文字盤
+
+設定の `wrist.design` がプラグインの文字盤（`WristChoice::Plugin`）なら、プラグインが描く（`face::draw` から `plugins::face`）。色の移り変わりと描き直しの間隔は組み込みのデザインと同じで、AOD の間は分が変わったときだけ描く。プラグインを無効にした、消した、描けないなどのときは、時刻が読めるよう既定のデザインで代わりに描き、選んだ文字盤は設定に残す（プラグインが戻れば、また描く）。選ぶ画面では、「すべて」のときだけ組み込みの後ろに並べる。
 
 ## 新規デザインの追加手順（デザインを足す）
 

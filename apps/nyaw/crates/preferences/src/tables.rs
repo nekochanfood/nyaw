@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Language, NotificationAnchor, PersonalColor, PointerTuning, ThemeMode, UpdateChannel,
-    WristDesign, WristOffset,
+    WristChoice, WristOffset,
 };
 
 /// `config.toml` のうち、このクレートが読むテーブル。フィールドの名前がテーブルの名前で、その値を受け取って動作を変える
@@ -115,8 +115,9 @@ pub struct I18nTable {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WristTable {
-    /// 文字盤のデザイン（[`WristDesign::key`]。`dots` / `lcd` / `minimal` など）。省略で `dots`。画面での切り替えはここへ書き戻される。
-    pub design: WristDesign,
+    /// 文字盤のデザイン（[`WristChoice::key`]。組み込みの `dots` / `lcd` / `minimal` など、またはプラグインの文字盤の
+    /// `<プラグインの ID>/<文字盤の ID>`）。省略で `dots`。画面での切り替えはここへ書き戻される。
+    pub design: WristChoice,
     /// 掴んで置き直した姿勢（`position` / `orientation` の表。[`WristOffset`]）。省略で手首の既定の位置。
     /// 掴んで離すとここへ書き戻される。
     pub offset: Option<WristOffset>,

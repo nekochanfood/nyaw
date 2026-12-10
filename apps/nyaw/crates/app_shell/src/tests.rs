@@ -197,7 +197,7 @@ fn wrist_view_updates_when_the_design_changes(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         cx.default_global::<preferences::State>()
             .current
-            .wrist_design = preferences::WristDesign::Minimal;
+            .wrist_design = preferences::WristDesign::Minimal.into();
         window.refresh();
     });
     cx.run_until_parked();

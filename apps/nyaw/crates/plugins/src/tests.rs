@@ -41,7 +41,7 @@ impl Render for Host {
     }
 }
 
-use gpui::IntoElement;
+use gpui::{InteractiveElement, IntoElement};
 
 fn open<'a>(cx: &'a mut TestAppContext, dir: &Path, key: &str) -> &'a mut VisualTestContext {
     let dir = dir.to_path_buf();
@@ -1308,4 +1308,139 @@ fn a_folder_with_the_package_extension_is_a_folder(cx: &mut TestAppContext) {
         assert_eq!(list(cx)[0].page.as_deref(), Some("Counter"));
     });
     assert!(exists(&dir));
+}
+
+const FACES: &str = r#"
+nyaw.watch.face { id = "big", name = "Big", render = function(t)
+    if t.awake < 1 then
+        return nyaw.ui.text(string.format("%02d:%02d", t.hour, t.minute), { id = "aod", size = 96 })
+    end
+    return nyaw.ui.column {
+        nyaw.ui.text(t.date, { id = "face-date" }),
+        nyaw.ui.text(string.format("%02d:%02d:%02d", t.hour, t.minute, t.second), { id = "face-time", size = 96 }),
+    }
+end }
+nyaw.watch.face { id = "broken", name = "Broken", render = function() error("bad face") end }
+"#;
+
+/// 文字盤をウィンドウに出す入れ物（`d` は一辺）。
+struct FaceHost(&'static str, FaceTime, f32);
+
+impl Render for FaceHost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = design::Theme::current(cx);
+        match face(self.0, &self.1, &theme, self.2, cx) {
+            Ok(face) => face,
+            Err(e) => gpui::div()
+                .debug_selector(move || format!("error: {e}"))
+                .into_any_element(),
+        }
+    }
+}
+
+fn at(awake: f32) -> FaceTime {
+    FaceTime {
+        hour: 10,
+        minute: 9,
+        second: 36,
+        date: "12/10".into(),
+        awake,
+    }
+}
+
+/// プラグインが登録した文字盤を一覧に出し、時刻と AOD の度合いを渡して描く。大きさは文字盤の大きさに合わせて縮める。
+#[gpui::test]
+fn plugin_watch_faces_draw_the_time(cx: &mut TestAppContext) {
+    let dir = plugin_dir("faces", "com.example.faces", FACES);
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        load_now(&dir, Source::Dev, cx);
+        FaceHost("com.example.faces/big", at(1.0), FACE_SIZE / 2.0)
+    });
+    cx.run_until_parked();
+    let names = cx.update(|_, cx| faces(cx));
+    assert_eq!(
+        names,
+        [
+            FaceInfo {
+                name: "com.example.faces/big".into(),
+                title: "Big".into()
+            },
+            FaceInfo {
+                name: "com.example.faces/broken".into(),
+                title: "Broken".into()
+            },
+        ]
+    );
+    assert!(cx.debug_bounds("face-date").is_some());
+    assert!(cx.debug_bounds("face-time").is_some());
+    // AOD では、プラグインが AOD の見た目を描く。
+    cx.update(|window, cx| {
+        let host = window.root::<FaceHost>().flatten().unwrap();
+        host.update(cx, |h, cx| {
+            h.1 = at(0.0);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let aod = cx.debug_bounds("aod").unwrap();
+    // 96px の文字を、半分の大きさの文字盤では半分の大きさで描く。
+    assert!(aod.size.height < gpui::px(96.0), "{aod:?}");
+}
+
+/// 描けない文字盤は理由を返してプラグインを止める（止めたプラグインの文字盤は一覧から外す）。無い文字盤も理由を返す。
+#[gpui::test]
+fn a_failing_watch_face_stops_the_plugin(cx: &mut TestAppContext) {
+    let dir = plugin_dir("broken-face", "com.example.broken-face", FACES);
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        load_now(&dir, Source::Dev, cx);
+        FaceHost("com.example.broken-face/missing", at(1.0), FACE_SIZE)
+    });
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("error: no watch face \"com.example.broken-face/missing\"")
+            .is_some()
+    );
+    assert_eq!(
+        cx.update(|_, cx| faces(cx).len()),
+        2,
+        "無い文字盤ではプラグインを止めない"
+    );
+    let error = cx.update(|_, cx| {
+        let theme = design::Theme::current(cx);
+        face(
+            "com.example.broken-face/broken",
+            &at(1.0),
+            &theme,
+            FACE_SIZE,
+            cx,
+        )
+        .err()
+    });
+    assert!(error.unwrap().contains("bad face"));
+    assert_eq!(cx.update(|_, cx| faces(cx)), []);
+    assert!(cx.update(|_, cx| list(cx)[0].error.clone()).is_some());
+}
+
+/// 文字盤の ID は英小文字、数字、ハイフンだけで、同じ ID は 2 回登録できない（どちらも読み込みのエラー）。
+#[gpui::test]
+fn bad_watch_face_ids_fail_the_load(cx: &mut TestAppContext) {
+    for (name, code) in [
+        (
+            "face-upper",
+            r#"nyaw.watch.face { id = "Big", name = "x", render = function() end }"#,
+        ),
+        (
+            "face-slash",
+            r#"nyaw.watch.face { id = "a/b", name = "x", render = function() end }"#,
+        ),
+        (
+            "face-twice",
+            r#"for _ = 1, 2 do nyaw.watch.face { id = "a", name = "x", render = function() end } end"#,
+        ),
+    ] {
+        let dir = plugin_dir(name, &format!("com.example.{name}"), code);
+        cx.update(|cx| load_now(&dir, Source::Dev, cx));
+        let error = cx.update(|cx| list(cx).into_iter().find(|p| p.dir == dir).unwrap().error);
+        assert!(error.is_some_and(|e| e.contains("watch face")), "{name}");
+    }
 }

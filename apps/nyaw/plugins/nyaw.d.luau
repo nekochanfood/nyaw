@@ -63,7 +63,8 @@ type StackProps = {
 type LayersProps = { theme: Tone?, [number]: Element }
 type TextProps = {
 	id: string?,
-	size: Size?,
+	-- 名前か px（文字盤の大きな数字などに使う）。
+	size: (Size | number)?,
 	weight: ("normal" | "bold")?,
 	color: Color?,
 	truncate: boolean?,
@@ -99,12 +100,20 @@ type Media = {
 	app: { name: string, can_open: boolean },
 	controls: { play_pause: boolean, next: boolean, previous: boolean, seek: boolean },
 }
+-- 文字盤を描く時刻。awake は AOD（見ていない間の暗い表示）から通常の表示へどこまで移ったか（0 が AOD、1 が通常）。
+-- AOD は時と分だけを出し、秒や日付は出さない（AOD の間は分が変わったときだけ描き直す）。0 から 1 へ移る間に残りを出す。
+type FaceTime = { hour: number, minute: number, second: number, date: string, awake: number }
 type SwitchProps = { id: string, on: boolean?, on_change: ((on: boolean) -> ())? }
 type SliderProps = { id: string, value: number?, on_change: ((value: number) -> ())? }
 
 declare nyaw: {
 	-- ページを登録する。render は描き直すたびに呼ばれ、部品の木を返す。icon はランチャーとバーのボタンのアイコン。
 	page: (spec: { title: string, icon: IconName?, render: () -> Element }) -> (),
+	watch: {
+		-- 腕時計の文字盤を登録する（16 個まで）。id は英小文字、数字、ハイフンで、設定では <プラグインの ID>/<id> で選ぶ。
+		-- render は 400px 四方の文字盤を描く木を返し、実際の大きさへ縮めて描く。地の色は nyaw が塗り、文字盤は操作を受け付けない。
+		face: (spec: { id: string, name: string, render: (time: FaceTime) -> Element }) -> (),
+	},
 	-- プラグインの locales/<言語>.toml の文言。無ければ英語、それも無ければキーそのもの。
 	t: (key: string) -> string,
 	json: {

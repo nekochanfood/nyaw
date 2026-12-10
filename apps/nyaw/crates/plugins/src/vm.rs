@@ -28,6 +28,9 @@ const MAX_PRINT: usize = 1024;
 const MAX_TIMERS: usize = 256;
 /// 1 回の呼び出しで頼める `nyaw.media` の操作の数。
 const MEDIA_CALLS: usize = 8;
+/// 1 つのプラグインが登録できる文字盤の数と、文字盤の ID の長さ（バイト）。
+const MAX_FACES: usize = 16;
+const MAX_FACE_ID: usize = 64;
 
 /// `nyaw.ui` の部品を作る関数。部品はただのテーブルで、ホストが検査して描く（`tree.rs`）。
 const UI: &str = include_str!("ui.luau");
@@ -44,6 +47,28 @@ pub struct Page {
     pub render: Function,
 }
 
+/// プラグインが登録した文字盤（`nyaw.watch.face`）。
+#[derive(Clone)]
+pub struct Face {
+    /// プラグインの中での ID（英小文字、数字、ハイフン）。
+    pub id: String,
+    /// 選ぶ画面に出す名前。
+    pub name: String,
+    pub render: Function,
+}
+
+/// 文字盤を描く時刻と、AOD から通常の表示へどこまで移ったか（`render` に渡す）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceTime {
+    pub hour: u32,
+    pub minute: u32,
+    pub second: u32,
+    /// 今の言語での日付。
+    pub date: String,
+    /// 0 が AOD、1 が通常の表示。
+    pub awake: f32,
+}
+
 /// 動き始めたタイマー（ホストが待ち、時間が来たら [`Vm::timer`] で呼ぶ）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Timer {
@@ -58,6 +83,7 @@ struct Shared {
     /// 言語のコード → キー → 文言（`locales/<言語>.toml`）。
     texts: HashMap<String, HashMap<String, String>>,
     page: RefCell<Option<Page>>,
+    faces: RefCell<Vec<Face>>,
     timers: RefCell<HashMap<u64, (Function, bool)>>,
     started: RefCell<Vec<Timer>>,
     /// この呼び出しで `print` した行の数。
@@ -194,6 +220,7 @@ impl Vm {
             lua.create_function(move |_, key: String| Ok(shared.text(&key)))?,
         )?;
         nyaw.set("json", json(lua)?)?;
+        nyaw.set("watch", self.watch()?)?;
         nyaw.set("timer", self.timers()?)?;
         nyaw.set("ui", lua.load(UI).set_name("@ui.luau").eval::<Table>()?)?;
         if permissions.iter().any(|p| p == crate::media::PERMISSION) {
@@ -207,6 +234,36 @@ impl Vm {
         }
         nyaw.set_readonly(true);
         Ok(nyaw)
+    }
+
+    /// `nyaw.watch`: 文字盤の登録。
+    fn watch(&self) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let watch = lua.create_table()?;
+        let shared = self.shared.clone();
+        watch.set(
+            "face",
+            lua.create_function(move |_, spec: Table| {
+                let id: String = spec.get("id")?;
+                let name: String = spec.get("name")?;
+                let render: Function = spec.get("render")?;
+                if !valid_face_id(&id) {
+                    return Err(mlua::Error::runtime(format!(
+                        "watch face id {id:?} must be 1 to {MAX_FACE_ID} lowercase letters, digits or hyphens"
+                    )));
+                }
+                let mut faces = shared.faces.borrow_mut();
+                if faces.iter().any(|f| f.id == id) {
+                    return Err(mlua::Error::runtime(format!("watch face {id:?} is already registered")));
+                }
+                if faces.len() >= MAX_FACES {
+                    return Err(mlua::Error::runtime(format!("too many watch faces (at most {MAX_FACES})")));
+                }
+                faces.push(Face { id, name, render });
+                Ok(())
+            })?,
+        )?;
+        Ok(watch)
     }
 
     fn timers(&self) -> mlua::Result<Table> {
@@ -385,6 +442,37 @@ impl Vm {
         self.shared.page.borrow().clone()
     }
 
+    pub fn faces(&self) -> Vec<Face> {
+        self.shared.faces.borrow().clone()
+    }
+
+    /// 文字盤 `id` を、時刻 `at` で描く（`render` の戻り値。その文字盤が無ければ `None`）。
+    pub fn render_face(
+        &self,
+        id: &str,
+        at: &FaceTime,
+        lang: &'static str,
+    ) -> mlua::Result<Option<Value>> {
+        let Some(face) = self
+            .shared
+            .faces
+            .borrow()
+            .iter()
+            .find(|f| f.id == id)
+            .cloned()
+        else {
+            return Ok(None);
+        };
+        let t = self.lua.create_table()?;
+        t.set("hour", at.hour)?;
+        t.set("minute", at.minute)?;
+        t.set("second", at.second)?;
+        t.set("date", at.date.as_str())?;
+        t.set("awake", at.awake)?;
+        t.set_readonly(true);
+        self.call(&face.render, t, lang).map(Some)
+    }
+
     /// 前回から動き始めたタイマー。
     pub fn take_started(&self) -> Vec<Timer> {
         std::mem::take(&mut *self.shared.started.borrow_mut())
@@ -424,6 +512,13 @@ impl Shared {
 }
 
 /// 入れ子のテーブルを、`a.b` のようにドットでつないだキーにする。
+/// 文字盤の ID: 英小文字、数字、ハイフンで 1〜[`MAX_FACE_ID`] バイト（`wrist.design` に `<プラグインの ID>/<文字盤の ID>` で書く）。
+fn valid_face_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_FACE_ID
+        && (id.bytes()).all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 fn flatten(prefix: &str, table: &toml::Table, out: &mut HashMap<String, String>) {
     for (k, v) in table {
         let key = if prefix.is_empty() {

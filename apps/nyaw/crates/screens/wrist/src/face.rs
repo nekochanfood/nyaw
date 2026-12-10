@@ -16,9 +16,10 @@ use std::f32::consts::TAU;
 use chrono::{DateTime, Local, Timelike};
 use design::{Mode, Theme, radius, scale};
 use gpui::{
-    App, Div, Pixels, Point, SharedString, Window, canvas, div, point, prelude::*, px, rgba,
+    AnyElement, App, Div, Pixels, Point, SharedString, Window, canvas, div, point, prelude::*, px,
+    rgba,
 };
-use preferences::WristDesign;
+use preferences::{WristChoice, WristDesign};
 
 /// 寸法を決定する基準の直径（実物の文字盤）。デザインはこのサイズを前提に記述し、他のサイズには [`Face`] がスケーリングする。
 pub const BASE: f32 = 400.0;
@@ -54,6 +55,49 @@ pub fn dial(
     }
 }
 
+/// 選んだ文字盤 `choice` を描く（[`dial`] と同じ引数）。プラグインの文字盤は、プラグインが描く。無効にした、消した、描けない
+/// などで描けなければ、時刻が読めるよう既定のデザインで代わりに描く。
+pub fn draw(
+    choice: WristChoice,
+    theme: &Theme,
+    now: DateTime<Local>,
+    date: SharedString,
+    d: f32,
+    awake: f32,
+    cx: &mut App,
+) -> AnyElement {
+    let design = match choice {
+        WristChoice::Builtin(design) => design,
+        WristChoice::Plugin(name) => {
+            let at = plugins::FaceTime {
+                hour: now.hour(),
+                minute: now.minute(),
+                second: now.second(),
+                date: date.to_string(),
+                awake: awake.clamp(0.0, 1.0),
+            };
+            match plugins::face(name, &at, theme, d, cx) {
+                Ok(face) => return face,
+                Err(_) => WristDesign::default(),
+            }
+        }
+    };
+    dial(design, theme, now, date, d, awake).into_any_element()
+}
+
+/// 選ぶ画面（`ui::prefs::watch_faces`）に渡すプレビューと、選べるプラグインの文字盤。
+pub const FACE_PREVIEW: ui::prefs::FacePreview = ui::prefs::FacePreview {
+    draw: preview,
+    plugins: plugin_faces,
+};
+
+/// 動いているプラグインの文字盤と、その名前。
+fn plugin_faces(cx: &App) -> Vec<(WristChoice, SharedString)> {
+    (plugins::faces(cx).into_iter())
+        .filter_map(|f| Some((WristChoice::plugin(&f.name)?, f.title.into())))
+        .collect()
+}
+
 /// `awake`（[`dial`]）での文字盤の色。AOD はダークテーマの地を黒にした色で、どのテーマでも黒地に明るい文字になる。
 /// アクセントカラーはそのまま。
 pub fn theme(theme: &Theme, awake: f32) -> Theme {
@@ -67,12 +111,12 @@ pub fn theme(theme: &Theme, awake: f32) -> Theme {
 }
 
 /// 選択画面に表示するプレビュー: 直径 `d` の丸いカードに、固定時刻（10:09:36）の文字盤。カードと区別可能な背景上に配置する。
-pub fn preview(design: WristDesign, d: f32, cx: &App) -> Div {
+pub fn preview(design: WristChoice, d: f32, cx: &mut App) -> Div {
     preview_at(design, d, 1.0, cx)
 }
 
 /// AOD から通常の表示へ `awake`（[`dial`]）まで移った時点の [`preview`]。移り変わりを画像で確かめるのに使う。
-pub fn preview_at(design: WristDesign, d: f32, awake: f32, cx: &App) -> Div {
+pub fn preview_at(design: WristChoice, d: f32, awake: f32, cx: &mut App) -> Div {
     let theme = theme(&Theme::current(cx), awake);
     let now = Local::now();
     let sample = now.with_hour(10).and_then(|t| t.with_minute(9));
@@ -83,13 +127,14 @@ pub fn preview_at(design: WristDesign, d: f32, awake: f32, cx: &App) -> Div {
         .rounded(px(radius::FULL))
         .circular_corners()
         .bg(rgba(theme.card))
-        .child(dial(
+        .child(draw(
             design,
             &theme,
             sample,
             i18n::date(cx, sample).into(),
             d,
             awake,
+            cx,
         ))
 }
 

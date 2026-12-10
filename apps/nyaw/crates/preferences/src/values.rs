@@ -165,6 +165,100 @@ impl Default for WristDesign {
     }
 }
 
+/// wrist の文字盤に選んだもの（`wrist.design`）: 組み込みのデザインか、プラグインの文字盤（`<プラグインの ID>/<文字盤の ID>`）。
+/// 設定ファイルには組み込みのデザインのキー（[`WristDesign::key`]）か、プラグインの文字盤の名前を書く。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WristChoice {
+    Builtin(WristDesign),
+    /// プラグインの文字盤。プラグインを無効にしたり消したりしても、選んだまま残す（wrist は既定のデザインで代わりに描く）。
+    Plugin(&'static str),
+}
+
+impl Default for WristChoice {
+    fn default() -> Self {
+        Self::Builtin(WristDesign::default())
+    }
+}
+
+impl From<WristDesign> for WristChoice {
+    fn from(d: WristDesign) -> Self {
+        Self::Builtin(d)
+    }
+}
+
+impl PartialEq<WristDesign> for WristChoice {
+    fn eq(&self, d: &WristDesign) -> bool {
+        *self == Self::Builtin(*d)
+    }
+}
+
+impl WristChoice {
+    /// プラグインの文字盤 `name`（`<プラグインの ID>/<文字盤の ID>`）。名前の形でなければ `None`。
+    pub fn plugin(name: &str) -> Option<Self> {
+        let (id, face) = name.split_once('/')?;
+        let part = |s: &str| {
+            !s.is_empty()
+                && (s.bytes())
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.".contains(&b))
+        };
+        (name.len() <= MAX_FACE_NAME && part(id) && part(face) && !face.contains('.'))
+            .then(|| Self::Plugin(intern(name)))
+    }
+
+    /// 設定ファイルの値（組み込みのデザインのキーか、プラグインの文字盤の名前）。
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Builtin(d) => d.key(),
+            Self::Plugin(name) => name,
+        }
+    }
+
+    /// 組み込みのデザイン（プラグインの文字盤なら `None`）。
+    pub fn builtin(self) -> Option<WristDesign> {
+        match self {
+            Self::Builtin(d) => Some(d),
+            Self::Plugin(_) => None,
+        }
+    }
+}
+
+/// プラグインの文字盤の名前の長さの上限（プラグインの ID の 128 文字と、文字盤の ID の 64 文字）。
+const MAX_FACE_NAME: usize = 128 + 1 + 64;
+
+/// 名前を `'static` にする（[`WristChoice`] を `Copy` のまま設定に置くため）。同じ名前は 1 回だけ確保する。
+// ponytail: 選んだり読み込んだりした名前は終了まで解放しない。名前は短く、数は入れた文字盤の数に限られる。
+fn intern(name: &str) -> &'static str {
+    static NAMES: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&found) = names.iter().find(|&&n| n == name) {
+        return found;
+    }
+    let leaked: &'static str = Box::leak(name.into());
+    names.push(leaked);
+    leaked
+}
+
+impl Serialize for WristChoice {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.key())
+    }
+}
+
+impl<'de> Deserialize<'de> for WristChoice {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(d)?;
+        let builtin = WristFace::ALL.iter().flat_map(|f| f.designs());
+        if let Some(&design) = builtin.into_iter().find(|d| d.key() == name) {
+            return Ok(Self::Builtin(design));
+        }
+        Self::plugin(&name).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "unknown watch face `{name}` (a built-in design or `<plugin id>/<face id>`)"
+            ))
+        })
+    }
+}
+
 /// 通知を視界の端に表示する位置（HUD。`top_left` / `top` / `top_right` / `left` / `right` / `bottom_left` / `bottom` /
 /// `bottom_right`）。視界の上下左右の端と四隅の 8 か所。配置は通知画面が行う。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
