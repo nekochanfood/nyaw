@@ -7,11 +7,9 @@ use kernel::{PanelCommand, PanelId, Vec2, subsystems::keyboard::KeyboardType};
 /// F キーの段の右端（F12 の右端。1u）。ここからメインのキーの右端まで（1u と右端を伸ばした分）に閉じるボタンを置く。
 const FUNCTION_ROW_END_U: f32 = 14.;
 
-/// 閉じるボタン。F12 の右、メインのキーの右端の列（1u と右端を伸ばした分 `stretch`）に、キーと同じ形・隙間（`gap`）・
-/// 角丸（`radius`）・色で置く。右端を伸ばすと、右端のキー（Backspace など）と一緒に伸びる。キー 1u の大きさは `unit`
-/// （px）、`inset` はキーの並びの左上の、親の中での位置（px）。親の子としてキーより後（上に重ねる）に置く。
-/// 押す・ホバーの振る舞い（パネルでは赤くして閉じる、設定のプレビューでは押せない見本）と、見分けるための `id` は
-/// 呼び出し側が付ける。
+/// 閉じるボタン。F12 の右、右端の列（1u と右端を伸ばした分 `stretch`）に、キーと同じ形で置く。キー 1u は `unit`（px）、
+/// `inset` はキーの並びの左上の親の中での位置（px）。押す・ホバーの振る舞いと `id` は呼び出し側が付ける
+/// （ui の AGENT.md の「閉じるボタン」「色」）。
 fn close_key(
     theme: &design::Theme,
     id: &'static str,

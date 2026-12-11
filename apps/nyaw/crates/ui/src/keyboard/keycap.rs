@@ -17,13 +17,8 @@ pub(super) struct Swaps<'a> {
     pub moving: bool,
 }
 
-/// キーの刻印（`width`×`height` のキー、縮尺 `k`）。
-///
-/// - 文字のキー: 主字を中央に、補助の字（Shift・AltGr・かな等）を薄く小さく空きに置く（[`legend::arrange`]）。
-///   Shift などで字が入れ替わるときは、字ごとに元の場所から新しい場所へ動かす（[`swap`]）。
-/// - Tab・Caps Lock・Shift・Backspace・Enter など: 文字ではなくアイコンを薄く下の角に置く（文字のキーの塊の左半分の
-///   キーは左下、右半分のキーは右下）。効いている間（単押しの Shift 等）はアイコンを塗りにする。
-/// - 固定（ロック）できるキー: アイコンと同じ側の上の角に点を出し、固定している間だけ点ける。
+/// キーの刻印（`width`×`height` のキー、縮尺 `k`）。[`legend::decorate`] の計画のとおりに置き、字の入れ替えは
+/// [`swap`] で動かす（置き方は ui の AGENT.md の「キートップの刻印」）。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn key_legend(
     keyboard: &Keyboard,

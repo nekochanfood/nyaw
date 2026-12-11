@@ -763,15 +763,21 @@ mod tests {
 
     #[test]
     fn keypad_keys_put_the_digit_in_the_middle_even_where_num_lock_swaps_the_levels() {
-        // de(neo) の `KP7` は、修飾キーを押していない状態で `KP_7`、Num Lock 中に `KP_Home`。
+        // de(neo) の `KP7` は、修飾キーを押していない状態で `KP_7`、第 5 水準（LSGT。Num Lock の代わり）で `KP_Home`。
         let mut neo = keyboard("de", "neo");
-        for numlock in [true, false] {
-            neo.sync_locks(false, numlock);
+        let kp7 = neo.code("KP7").unwrap();
+        for level5 in [false, true] {
+            if level5 {
+                neo.click(neo.code("LSGT").unwrap());
+            }
+            // 水準が実際に変わったことを先に確かめる。
+            let want = if level5 { "KP_Home" } else { "KP_7" };
+            assert_eq!(neo.symbol_name(kp7), Some(want));
             let seven = legend(&neo, "KP7");
             assert_eq!(
                 (seven.main.as_str(), seven.corner.as_deref()),
                 ("7", Some("Home")),
-                "{seven:?}"
+                "level5={level5} {seven:?}"
             );
             assert!(seven.has_extras());
             // 小数点キーも、区切り記号（`KP_Separator`）を中央に、`Del` を角に置く。

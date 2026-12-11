@@ -175,6 +175,8 @@ pub fn run_shell(
             // 読み戻しに失敗し、残ったかもしれない読み戻しをまだ捨てていないパネル。失敗した反復では待たず（後続の
             // パネルを止めない）、次に描く前か、描かない反復で受け取って捨てる。
             let mut discarding = std::collections::HashSet::new();
+            // 読み戻しの失敗が続いているパネル。続けて失敗する間は、毎フレームではなくふだんの間隔で描き直す。
+            let mut failing = std::collections::HashSet::new();
             let mut render_sizes = HashMap::new();
             let limit = kernel
                 .max_overlays()
@@ -511,6 +513,7 @@ pub fn run_shell(
                         // ピクセルが変化した場合のみ送出する（GPU 書き込みと完了待ちを省略する）。
                         // 返る絵がない描画は、直前の絵から変わっていないとみなす（結果は次のフレームで判定する）。
                         Some(Ok(f)) => {
+                            failing.remove(&panel);
                             slots.drawn[panel] = Some(Instant::now());
                             // 大きさの合う絵が届いた。読み戻しに失敗した絵があっても、後の絵が届けば数えが進む。
                             if let (Some(_), Some(from)) = (&f, from) {
@@ -545,8 +548,12 @@ pub fn run_shell(
                         }
                         Some(Err(e)) => {
                             // 失敗した描画の絵は捨てたため、次のフレームで描き直して最新の絵を出す（時刻の更新まで
-                            // 再描画しないパネルでも、古い絵を残さない）。
-                            slots.drawn[panel] = None;
+                            // 再描画しないパネルでも、古い絵を残さない）。続けて失敗する間は、ふだんの間隔に任せる。
+                            slots.drawn[panel] = if failing.insert(panel) {
+                                None
+                            } else {
+                                Some(Instant::now())
+                            };
                             if !warned {
                                 logger::error!("cannot get panel render", error = e, panel = panel);
                                 warned = true;
@@ -561,6 +568,7 @@ pub fn run_shell(
                 collecting.retain(|p| !kernel.panel(*p).closed);
                 pending.retain(|p, _| !kernel.panel(*p).closed);
                 discarding.retain(|p| !kernel.panel(*p).closed);
+                failing.retain(|p| !kernel.panel(*p).closed);
                 if cx.update(|cx| cx.default_global::<PanelControl>().quit)
                     || slots.opened > 0 && slots.open.is_empty()
                 {

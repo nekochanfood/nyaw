@@ -14,8 +14,8 @@ pub const KEYBOARD_SCALE_MAX: f32 = 2.0;
 pub const KEY_GAP_MIN: f32 = 0.0;
 pub const KEY_GAP_MAX: f32 = 2.0;
 /// 6 角形の Enter（ISO / JIS）の右側を伸ばす量（1u。[`crate::KeyboardTable::enter_stretch`]）の範囲と刻み。最小（0）が
-/// 標準の幅。伸ばすと右端に並ぶキーも同じだけ伸びる。
-pub const ENTER_STRETCH_MAX: f32 = 1.0;
+/// 標準の幅。伸ばすと右端に並ぶキーも同じだけ伸びる。上限は配置（`keyboard::MAX_STRETCH`）と共有する。
+pub const ENTER_STRETCH_MAX: f32 = kernel::subsystems::keyboard::MAX_STRETCH;
 pub const ENTER_STRETCH_STEP: f32 = 0.25;
 
 /// ダッシュボードの置き場所（[`crate::DashboardTable::distance`] / [`crate::DashboardTable::height`]）の既定・範囲と刻み（m）。
