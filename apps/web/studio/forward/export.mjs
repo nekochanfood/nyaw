@@ -11,21 +11,9 @@
 //   node studio/forward/export.mjs --preview          # 書き出さずにプレビュー用の URL を表示して待機する
 
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";
-import {
-  copyFile,
-  lstat,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { connect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -175,163 +163,6 @@ function startServer() {
   });
 }
 
-function getThemeLockEndpoint(outDir, prefix, theme) {
-  const key = createHash("sha256")
-    .update(`${resolve(outDir)}:${prefix}:${theme}`)
-    .digest("hex")
-    .slice(0, 24);
-  if (process.platform === "win32") return `\\\\.\\pipe\\nyaw-forward-${key}`;
-  if (process.platform === "linux") return `\0nyaw-forward-${key}`;
-  return join(outDir, `.${prefix}-${theme}.sock`);
-}
-
-function listenEndpoint(server, endpoint) {
-  return new Promise((resolveListen, rejectListen) => {
-    const onError = (err) => {
-      server.off("listening", onListening);
-      rejectListen(err);
-    };
-    const onListening = () => {
-      server.off("error", onError);
-      resolveListen();
-    };
-    server.once("error", onError);
-    server.once("listening", onListening);
-    server.listen(endpoint);
-  });
-}
-
-function isSocketDead(endpoint) {
-  return new Promise((resolveDead) => {
-    const client = connect(endpoint);
-    const finish = (dead) => {
-      client.destroy();
-      resolveDead(dead);
-    };
-    client.once("connect", () => finish(false));
-    client.once("error", (err) => finish(err.code === "ECONNREFUSED" || err.code === "ENOENT"));
-  });
-}
-
-// 同一テーマ・種別への同時書き出しが公開ファイルやロールバック用ファイルを壊さないよう排他制御する
-async function withThemeLock(outDir, prefix, theme, fn) {
-  const endpoint = getThemeLockEndpoint(outDir, prefix, theme);
-  const usesSocketFile = process.platform !== "win32" && process.platform !== "linux";
-  const deadline = Date.now() + 30_000;
-  const server = createNetServer();
-  while (true) {
-    try {
-      await listenEndpoint(server, endpoint);
-      break;
-    } catch (err) {
-      if (err.code !== "EADDRINUSE" || Date.now() >= deadline) {
-        server.close();
-        throw err;
-      }
-      if (usesSocketFile && (await isSocketDead(endpoint))) {
-        await rm(endpoint, { force: true }).catch(() => {});
-        continue;
-      }
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  }
-  try {
-    return await fn();
-  } finally {
-    await new Promise((resolveClose) => server.close(() => resolveClose()));
-  }
-}
-
-async function inspectOutput(path) {
-  try {
-    const st = await lstat(path);
-    if (st.isSymbolicLink()) throw new Error(`Refusing to overwrite symlink output: ${path}`);
-    if (st.isDirectory()) throw new Error(`Output path is a directory: ${path}`);
-    if (!st.isFile()) throw new Error(`Output path is not a regular file: ${path}`);
-    return true;
-  } catch (err) {
-    if (err.code === "ENOENT") return false;
-    throw err;
-  }
-}
-
-function publication(outDir, prefix, theme) {
-  const base = join(outDir, `${prefix}-${theme}`);
-  const hidden = join(outDir, `.${prefix}-${theme}`);
-  const files = [".webm", ".webp"].map((ext) => ({
-    out: base + ext,
-    backup: `${hidden}${ext}.bak`,
-    stage: `${hidden}${ext}.${process.pid}.tmp`,
-  }));
-  const marker = `${hidden}.publishing`;
-  const markerStage = `${marker}.${process.pid}.tmp`;
-  const clean = (path) => rm(path, { force: true }).catch(() => {});
-
-  async function recover() {
-    if (!(await inspectOutput(marker))) return;
-    const saved = await readFile(marker, "utf8");
-    const flags = /^v2:([01])([01])\n$/.exec(saved);
-    if (!flags) {
-      throw new Error(
-        `Cannot recover ${marker}: the old marker does not record the poster. Restore a matching WebM/WebP pair (or remove both for a first publication) before removing the marker.`,
-      );
-    }
-
-    // 先に両方を確認し、途中で止まっても再試行できるように退避ファイルは残す。
-    for (const [i, file] of files.entries()) {
-      await inspectOutput(file.out);
-      if (flags[i + 1] === "1" && !(await inspectOutput(file.backup))) {
-        throw new Error(`Missing publication backup: ${file.backup}`);
-      }
-    }
-    try {
-      for (const [i, file] of files.entries()) {
-        if (flags[i + 1] === "1") {
-          await copyFile(file.backup, file.stage);
-          await rename(file.stage, file.out);
-        } else {
-          await rm(file.out, { force: true });
-        }
-      }
-      await rm(marker);
-      for (const file of files) await clean(file.backup);
-    } finally {
-      for (const file of files) await clean(file.stage);
-    }
-  }
-
-  async function publish(sources) {
-    await recover();
-    const previous = await Promise.all(files.map((file) => inspectOutput(file.out)));
-    try {
-      for (const [i, file] of files.entries()) {
-        await copyFile(sources[i], file.stage);
-        if (previous[i]) await copyFile(file.out, file.backup);
-      }
-      // マーカーが見えるのは、旧ファイルの退避がすべて終わった後だけ。
-      await writeFile(markerStage, `v2:${previous.map(Number).join("")}\n`);
-      await rename(markerStage, marker);
-      try {
-        for (const file of files) await rename(file.stage, file.out);
-        await rm(marker);
-      } catch (err) {
-        try {
-          await recover();
-        } catch (restoreErr) {
-          throw new AggregateError([err, restoreErr], `Publication and rollback failed: ${base}`);
-        }
-        throw err;
-      }
-      for (const file of files) await clean(file.backup);
-    } finally {
-      for (const file of files) await clean(file.stage);
-      await clean(markerStage);
-    }
-  }
-
-  return { recover, publish };
-}
-
 const server = await startServer();
 const { port } = server.address();
 
@@ -359,14 +190,9 @@ const browser = await chromium.launch({
 try {
   for (const variantName of variantNames) {
     const spec = VARIANTS[variantName];
-    let outDir = values.outDir ? resolve(values.outDir) : spec.outDir;
-    if (!values.keyframes) {
-      await mkdir(outDir, { recursive: true });
-      outDir = await realpath(outDir);
-    }
+    const outDir = values.outDir ? resolve(values.outDir) : spec.outDir;
+    if (!values.keyframes) await mkdir(outDir, { recursive: true });
     for (const theme of themes) {
-      const { recover, publish } = publication(outDir, spec.prefix, theme);
-      if (!values.keyframes) await withThemeLock(outDir, spec.prefix, theme, recover);
       const page = await browser.newPage({
         viewport: { width: spec.width, height: spec.height },
         deviceScaleFactor: 1,
@@ -470,7 +296,9 @@ try {
           posterTmp,
         ]);
 
-        await withThemeLock(outDir, spec.prefix, theme, () => publish([webmTmp, posterTmp]));
+        // 出力は git で管理しているので、コピーの途中で失敗しても git か再実行で戻せる
+        await copyFile(webmTmp, webmOut);
+        await copyFile(posterTmp, posterOut);
 
         console.log(`wrote ${webmOut}`);
         console.log(`wrote ${posterOut}`);
