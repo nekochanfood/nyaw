@@ -242,6 +242,13 @@ fn case_pair(a: &str, b: &str) -> bool {
     a != b && (a.to_uppercase() == b || a.to_lowercase() == b || b.to_lowercase() == a)
 }
 
+/// 同じキーの Shift の有無の水準どうしで、大きさだけが違う対か。[`case_pair`] に加えて、トルコ語の点の有無の対
+/// （tr の `ı` と `I`、`i` と `İ`）も対にする。同じキーの Shift で入れ替わるなら、別の字ではなく大文字・小文字の組。
+fn shift_pair(a: &str, b: &str) -> bool {
+    let fold = |s: &str| s.to_lowercase().replace('\u{307}', "").replace('ı', "i");
+    case_pair(a, b) || (a != b && fold(a) == fold(b))
+}
+
 /// カタカナをひらがなに直す（長音符などのほかの文字はそのまま）。
 pub fn hiragana(text: &str) -> String {
     text.chars()
@@ -418,7 +425,7 @@ impl Keyboard {
         };
         legend.shift = glyphs(&self.lookup, group, shifted, key)
             .map(|t| kana(t, false))
-            .filter(|t| differs(t, &[]));
+            .filter(|t| differs(t, &[]) && !shift_pair(&main, t));
         if mods.0 & ModifierMask::MOD5.0 == 0 {
             let level3 = ModifierMask(mods.0 | ModifierMask::MOD5.0);
             legend.alt_gr = glyphs(&self.lookup, group, level3, key)
@@ -757,6 +764,15 @@ mod tests {
         assert!(case_pair("a", "A") && case_pair("A", "a"));
         assert!(case_pair("ß", "ẞ") && case_pair("ẞ", "ß"));
         assert!(!case_pair("I", "ı"));
+        // tr の `ı` と `I`、`i` と `İ` は同じキーの Shift の対なので、どちらの状態でも重ねない。
+        let mut tr = keyboard("tr", "");
+        for shifted in [false, true] {
+            for key in ["AD08", "AC11"] {
+                let l = legend(&tr, key);
+                assert_eq!(l.shift, None, "{key} shifted={shifted}: {l:?}");
+            }
+            tr.click(tr.code("LFSH").unwrap());
+        }
         // de の `I` のキーは、Shift 中も AltGr と Shift の `ı` を刻印する。
         let mut de = keyboard("de", "");
         de.click(de.code("LFSH").unwrap());

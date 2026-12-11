@@ -144,8 +144,8 @@ impl ShapedButton {
         self.inks = [theme.neutral_text, theme.on_danger, theme.on_danger];
         self
     }
-    /// 押せない見本にする（設定のプレビューの閉じるボタンなど）。ふだんの見た目だけを描き、ホバー・押下・波紋・
-    /// ツールチップに反応しない。
+    /// 押せない見本にする（設定のプレビューの閉じるボタンなど）。ホバー・押下・波紋・ツールチップに反応しない。
+    /// 選択中（[`ShapedButton::selected`]）は操作ではなく状態なので、見本でも押下色で描く。
     pub fn inert(mut self) -> Self {
         self.inert = true;
         self
@@ -293,6 +293,21 @@ impl RenderOnce for ShapedButton {
             base = base.child(content);
         }
         if self.inert {
+            // 押せるボタンをホバー中に押せない見本へ描き直したときは、置いていたツールチップとホバーを片付ける。
+            let owner = state.entity_id();
+            if let Some(tips) = cx.try_global::<super::Tooltips>()
+                && tips.0.values().any(|(_, _, o)| o.entity_id() == owner)
+            {
+                cx.global_mut::<super::Tooltips>()
+                    .0
+                    .retain(|_, (_, _, o)| o.entity_id() != owner);
+            }
+            if current.hover || current.pressed {
+                state.update(cx, |s, _| {
+                    s.hover = false;
+                    s.pressed = false;
+                });
+            }
             return base;
         }
         let outline = self.outline.clone();
@@ -494,6 +509,42 @@ mod tests {
         assert_eq!(presses.get(), 0);
         // 波紋も出さない。
         assert!(cx.update(|_, cx| cx.global::<crate::Motion>().animating.is_empty()));
+    }
+    #[gpui::test]
+    fn turning_inert_while_hovered_drops_the_tooltip(cx: &mut gpui::TestAppContext) {
+        struct Sample(Rc<Cell<bool>>);
+        impl Render for Sample {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let button = shaped_button(
+                    &Theme::DARK,
+                    "sample",
+                    vec![(0., 0.), (80., 0.), (80., 80.), (0., 80.)],
+                    8.,
+                )
+                .w(px(80.))
+                .h(px(80.))
+                .tooltip("tip");
+                div().child(if self.0.get() { button.inert() } else { button })
+            }
+        }
+        cx.update(|cx| cx.set_global(crate::Motion::default()));
+        let inert = Rc::new(Cell::new(false));
+        let (view, cx) = cx.add_window_view(|_, _| Sample(inert.clone()));
+        cx.run_until_parked();
+        let at = cx.debug_bounds("sample").unwrap().center();
+        cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+        cx.run_until_parked();
+        let tips = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| {
+                cx.try_global::<super::super::Tooltips>()
+                    .map_or(0, |t| t.0.len())
+            })
+        };
+        assert_eq!(tips(cx), 1);
+        inert.set(true);
+        cx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+        cx.run_until_parked();
+        assert_eq!(tips(cx), 0);
     }
     #[test]
     fn corners_and_notch_use_the_same_rounded_outline() {

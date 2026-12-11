@@ -153,12 +153,12 @@ pub fn main() -> ExitCode {
             std::thread::sleep(Duration::from_millis(500));
             let hovered = shade();
             hand.set("trigger/value", 1.);
-            // 押している間は、押下色（ホバーより沈む）と波紋（明るく広がって消える）のどちらかでホバーと見分けがつく。
-            // 押下色は離すまで続くため、波紋の広がる途中の形（数フレームで過ぎる）を捉えられなくても判定できる。
+            // 押している間は押下色（ホバーより沈む）になる。波紋（明るく広がって消える）は明るくするだけなので、
+            // 沈んだことで見れば波紋だけでは通らない。押したまま、波紋が過ぎて押下色が見えるまで待つ。
             // 波紋は数フレームで過ぎ、ソフトウェアの GPU では描く間隔によって写らないので、ここでは押下だけを確かめる
             // （押すと波紋が始まることは design の `press_starts_a_ripple_unless_opted_out` が確かめる）。写すのも押下中の絵。
             wait(&format!("press (hovered shade {hovered})"), || {
-                shade().abs_diff(hovered) > 5
+                shade() + 5 < hovered
             });
             save(
                 observer.lock().unwrap().overlays[2]

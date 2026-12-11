@@ -1616,6 +1616,12 @@ mod tests {
                         let at = cx.debug_bounds("key-LFSH").unwrap().center();
                         cx.simulate_click(at, gpui::Modifiers::none());
                         cx.run_until_parked();
+                        // クリックが届いて Shift が掛かったこと（届かないと、押す前と同じ計画と描画で通ってしまう）。
+                        let latch = view.read_with(cx, |view, _| {
+                            let keyboard = view.keyboard.as_ref().unwrap();
+                            keyboard.latch(keyboard.code("LFSH").unwrap())
+                        });
+                        assert_eq!(latch, Latch::Once, "{name} {kind:?}");
                     }
                     let keys = view.read_with(cx, |view, _| {
                         view.keyboard.as_ref().unwrap().keycaps(kind, 0.)

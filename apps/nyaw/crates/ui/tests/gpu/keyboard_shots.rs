@@ -75,12 +75,17 @@ fn redraw(
                 .map_or(0, |state| state.received)
         })
     };
+    // 期限は、届いたと分かった問い合わせの答えにも掛ける（期限を過ぎて届いたコマは使わない）。
     let deadline = Instant::now() + Duration::from_secs(5);
-    while received() <= drawn {
+    loop {
+        let arrived = received() > drawn;
         assert!(
             Instant::now() < deadline,
-            "{what}: the keyboard was not drawn"
+            "{what}: the keyboard was not drawn in time"
         );
+        if arrived {
+            break;
+        }
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -158,6 +163,28 @@ fn os_layout(remote: &Sender<ui::Remote>) -> Option<(String, String)> {
         );
     }
     layout
+}
+
+/// `target/tmp` にある、印 `tag` の動きのコマ（`keyboard-swap-{tag}-start.bmp` と `keyboard-swap-{tag}-0000.bmp` の
+/// 連番）を消す。別の印（`us` に対する `us-dark` など）のコマは残す。
+fn forget_swap_frames(tag: &str) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    let prefix = format!("keyboard-swap-{tag}-");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(rest) = name.to_str().and_then(|n| n.strip_prefix(&prefix)) else {
+            continue;
+        };
+        let frame = rest.strip_suffix(".bmp").is_some_and(|n| {
+            n == "start" || (n.len() == 4 && n.bytes().all(|b| b.is_ascii_digit()))
+        });
+        if frame {
+            std::fs::remove_file(entry.path()).unwrap();
+        }
+    }
 }
 
 /// OS の配列が分からないときにキーボードが見せる US 配列。
@@ -370,6 +397,8 @@ pub fn main() -> ExitCode {
                 );
             }
             println!("keyboard_shots: {tag} stretched: {stepped}");
+            // 前回この印で撮った動きのコマを消す（撮らない実行や、コマ数が減った実行に古いコマを混ぜない）。
+            forget_swap_frames(&tag);
             // OS の配列が分からなければ、キーボードはキーを受け付けない（押した字が OS の配列とずれるため）。
             // Shift を押しても変わらないので、動きは撮らない。
             if os.is_none() {

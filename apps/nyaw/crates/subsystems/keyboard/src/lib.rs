@@ -342,25 +342,25 @@ impl Keyboard {
         // 合わせるのは、OS で値が変わったロックだけ。OS の別の設定（配列や別のロック）が変わっただけで、仮想
         // キーボードで切り替えたロックを OS の値に戻さないため。打つかどうかは、前回の OS の値ではなく今のロックの
         // 状態と比べて決める。仮想キーボードで先にロックしていたキーを、OS が後から追い付いたときに打って解除しないため。
-        let locked = self.components.mods_locked.0;
         let (was_caps, was_num) = self.system_locks;
-        for (code, changed, before, after, lock) in [
+        for (code, changed, mask, after, lock) in [
             (
                 CAPS_LOCK,
                 was_caps != caps,
-                locked & ModifierMask::LOCK.0 != 0,
+                ModifierMask::LOCK,
                 caps,
                 "Caps_Lock",
             ),
             (
                 NUM_LOCK,
                 was_num != num,
-                locked & ModifierMask::MOD2.0 != 0,
+                ModifierMask::MOD2,
                 num,
                 "Num_Lock",
             ),
         ] {
-            if changed && before != after {
+            let differs = |k: &Self| (k.components.mods_locked.0 & mask.0 != 0) != after;
+            if changed && differs(self) {
                 // JIS 配列のこのキーは英数で、Shift を押しているときだけ Caps Lock になる。今の状態でロックを
                 // 切り替えないキーなら、Shift を押した状態で打つ。どちらでもロックにならない配列（Caps のキーが
                 // 別の働きをする配列）では打たない。
@@ -376,11 +376,15 @@ impl Keyboard {
                 }
                 let key = Keycode::from_evdev(u32::from(code));
                 let shift = shifted.then(|| self.keys.get("LFSH").copied()).flatten();
-                // 仮想キーボードで押したままのロックキー（押した時点でロックしている）は、離してから打ち直す。
-                // 押したまま打つと、ロックの解除は次に離すまで起きない。
+                // 仮想キーボードで押したままのロックキーは、離してから打ち直す。押したまま打つと、ロックの解除は次に
+                // 離すまで起きない。押した時点でロックしていたキーは離すだけで解除されるので、離した後のロックが
+                // OS と同じなら打たない。
                 if let Some(index) = self.held.iter().position(|(k, _)| *k == key) {
                     self.held.remove(index);
                     self.event(key, Direction::Up);
+                    if !differs(self) {
+                        continue;
+                    }
                 }
                 if let Some(shift) = shift {
                     self.event(shift, Direction::Down);
@@ -860,6 +864,12 @@ mod tests {
         assert_eq!(keyboard.click(a).unwrap().text, "a");
         keyboard.reset();
         assert_eq!(keyboard.click(a).unwrap().text, "A");
+        // ロックしている Caps Lock を仮想キーボードで押したまま、OS で外したら、離すだけで外れる（打ち直さない）。
+        keyboard.click(58);
+        assert!(keyboard.is_on(58));
+        keyboard.sync_locks(false, false);
+        assert!(!keyboard.is_on(58));
+        assert_eq!(keyboard.click(a).unwrap().text, "a");
     }
 
     #[test]
