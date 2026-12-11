@@ -138,7 +138,7 @@ fn dot_mark(placed: &Placed, lit: bool, name: &str, theme: &Theme) -> gpui::Div 
         .bg(rgba(color))
 }
 
-/// 字 1 つ。矢印はキャレットのアイコン（主字は太線、補助の字は細線で薄く）。
+/// 字 1 つ。移動の機能の矢印はキャレットのアイコン（主字は太線、補助の字は細線で薄く）。
 fn ink_mark(ink: swap::Ink, name: &str) -> gpui::AnyElement {
     let selector = format!("{}-{name}-{}", ink.role.selector(), ink.text);
     let place = div()
@@ -146,7 +146,7 @@ fn ink_mark(ink: swap::Ink, name: &str) -> gpui::AnyElement {
         .absolute()
         .left(px(ink.left))
         .top(px(ink.top));
-    if let Some(icon) = legend::caret(&ink.text) {
+    if let Some(icon) = legend::caret(&ink.text).filter(|_| ink.caret) {
         let weight = if ink.bold() {
             design::Weight::Bold
         } else {

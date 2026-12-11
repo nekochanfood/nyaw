@@ -1256,6 +1256,29 @@ mod tests {
         "key-HKTG",
     ];
 
+    /// キャレットで描くのは移動の機能の矢印だけ。字として入力する矢印（de の `AD06` の AltGr の `←`、AltGr を固定した
+    /// ときの主字）は字として測って描く。
+    #[test]
+    fn arrows_typed_as_characters_stay_characters() {
+        let db = Database::load().unwrap();
+        let glyphs = |keyboard: &Keyboard, name: &str| {
+            let keys = keyboard.keycaps(KeyboardType::Full, 1.);
+            let key = keys.iter().find(|k| k.name == name).unwrap();
+            let mut measure = |text: &str, size: f32, _| text.chars().count() as f32 * size * 0.6;
+            legend::decorate(keyboard, key, 60., 60., 1., &mut measure)
+                .into_iter()
+                .filter_map(|p| p.glyph().cloned())
+                .map(|g| (g.text, g.caret))
+                .collect::<Vec<_>>()
+        };
+        let mut de = db.keyboard(&Layout::new("de", "")).unwrap();
+        assert!(glyphs(&de, "AD06").contains(&("←".into(), false)));
+        assert!(glyphs(&de, "LEFT").contains(&("←".into(), true)));
+        assert!(glyphs(&de, "KP4").contains(&("←".into(), true)));
+        de.click(de.code("RALT").unwrap());
+        assert!(glyphs(&de, "AD06").contains(&("←".into(), false)));
+    }
+
     /// 矢印キーとテンキーの移動の機能の矢印は、字ではなくキャレットのアイコン（正方形）で、キーの内側に描く。
     /// 矢印キーは中央。
     #[gpui::test]
@@ -1349,8 +1372,8 @@ mod tests {
             if g.role == Role::Corner && g.top < DOT_INSET + DOT_SIZE {
                 fail(format!("{g:?} reaches the lock dot's band"));
             }
-            // 矢印はキャレットのアイコン（字の大きさの正方形）。
-            if legend::caret(&g.text).is_some() && !near(g.width, g.size) {
+            // 移動の機能の矢印はキャレットのアイコン（字の大きさの正方形）。
+            if g.caret && !near(g.width, g.size) {
                 fail(format!("{g:?} is not a square caret"));
             }
         }

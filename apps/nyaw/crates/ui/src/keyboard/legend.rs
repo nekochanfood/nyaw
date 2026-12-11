@@ -69,8 +69,10 @@ pub struct Glyph {
     pub bold: bool,
     pub left: f32,
     pub top: f32,
-    /// 実測の幅。
+    /// 実測の幅（キャレットは大きさと同じ）。
     pub width: f32,
+    /// 移動の機能の矢印で、字ではなくキャレットのアイコン（[`caret`]）で描くか。字として入力する矢印は字で描く。
+    pub caret: bool,
 }
 
 impl Glyph {
@@ -86,8 +88,9 @@ impl Glyph {
 /// 字の幅の測り方: `(字, 大きさ, 太字か) → 幅`。
 pub type Measure<'a> = dyn FnMut(&str, f32, bool) -> f32 + 'a;
 
-/// 矢印（←→↑↓。矢印キーとテンキーの移動の機能）は、字ではなく線のキャレット（山型）のアイコンで描く。
-/// アイコンは字の大きさの正方形として配置する。
+/// 矢印（←→↑↓）のキャレット（山型）のアイコン。移動の機能（矢印キーとテンキーの移動の機能）の矢印は、字ではなく
+/// このアイコンで描き（[`Glyph::caret`]）、字の大きさの正方形として配置する。字として入力する矢印（de の `AD06` の
+/// AltGr の `←` 等）は字のまま描く。
 pub fn caret(text: &str) -> Option<&'static design::Icon> {
     Some(match text {
         "↑" => &design::icons::CARET_UP,
@@ -98,16 +101,16 @@ pub fn caret(text: &str) -> Option<&'static design::Icon> {
     })
 }
 
-/// 幅 `room` と高さ `limit` に収まるまで縮めた大きさと、その実測の幅（キャレットは大きさと同じ幅）。
+/// 幅 `room` と高さ `limit` に収まるまで縮めた大きさと、その実測の幅（キャレット `icon` は大きさと同じ幅）。
 fn fit(
     text: &str,
+    icon: bool,
     base: f32,
     bold: bool,
     room: f32,
     limit: f32,
     measure: &mut Measure,
 ) -> (f32, f32) {
-    let icon = caret(text).is_some();
     let mut measure = |text: &str, size: f32, bold: bool| {
         if icon {
             size
@@ -175,7 +178,15 @@ pub fn arrange(
 
     // 右（主字の右）。主字の場所を残すため幅を制限してから置く。
     let side = side.map(|text| {
-        let (size, w) = fit(text, sub, false, inner * SIDE_SHARE, y1 - y0, measure);
+        let (size, w) = fit(
+            text,
+            false,
+            sub,
+            false,
+            inner * SIDE_SHARE,
+            y1 - y0,
+            measure,
+        );
         Glyph {
             role: side_role,
             text: text.into(),
@@ -184,12 +195,15 @@ pub fn arrange(
             left: x1 - w,
             top: center.1 - size / 2.,
             width: w,
+            caret: false,
         }
     });
     // 主字: 中央に置き、左右対称に右の字の分を空ける。
     let reserve = side.as_ref().map_or(0., |g| g.width + gap);
+    let arrow = legend.moves && caret(&legend.main).is_some();
     let (size, w) = fit(
         &legend.main,
+        arrow,
         MAIN_SIZE * k,
         true,
         inner - 2. * reserve,
@@ -205,11 +219,13 @@ pub fn arrange(
         // 角の名前の上に収まらなければ、その分だけ上げる。
         top: (center.1 - size / 2.).min(y1 - size).max(y0),
         width: w,
+        caret: arrow,
     };
     // 右上（上の帯の右端）。上の字は左右対称にこの分を空ける。
     let corner = corner.map(|text| {
         let (size, w) = fit(
             text,
+            false,
             sub,
             false,
             inner * SIDE_SHARE,
@@ -224,11 +240,20 @@ pub fn arrange(
             left: x1 - w,
             top: y0,
             width: w,
+            caret: false,
         }
     });
     // 上の帯・下の帯の中央。帯の高さの中央に置く。
     let band = |text: &str, role, from: f32, to: f32, reserve: f32, measure: &mut Measure| {
-        let (size, w) = fit(text, sub, false, inner - 2. * reserve, to - from, measure);
+        let (size, w) = fit(
+            text,
+            false,
+            sub,
+            false,
+            inner - 2. * reserve,
+            to - from,
+            measure,
+        );
         Glyph {
             role,
             text: text.into(),
@@ -237,6 +262,7 @@ pub fn arrange(
             left: center.0 - w / 2.,
             top: (from + to) / 2. - size / 2.,
             width: w,
+            caret: false,
         }
     };
     let corner_reserve = corner.as_ref().map_or(0., |g| g.width + gap);
@@ -280,7 +306,8 @@ pub const DOT_INSET: f32 = 8.;
 /// 角に寄せる名前の字の大きさ（キー実寸基準の px）。
 pub const CORNER_SIZE: f32 = 13.;
 
-/// 名前 `text` を、アイコンと同じ下の角（`on_left` なら左下、でなければ右下）に置く。収まらなければ縮める。
+/// 名前 `text` を、アイコンと同じ下の角（`on_left` なら左下、でなければ右下）に置く。収まらなければ縮める。名前は
+/// 字を入力しないので、矢印（テンキーの移動の機能）はキャレットで描く。
 pub fn corner(
     text: &str,
     width: f32,
@@ -290,8 +317,10 @@ pub fn corner(
     measure: &mut Measure,
 ) -> Glyph {
     let inset = ICON_INSET * k;
+    let arrow = caret(text).is_some();
     let (size, w) = fit(
         text,
+        arrow,
         CORNER_SIZE * k,
         false,
         width - inset * 2.,
@@ -306,6 +335,7 @@ pub fn corner(
         left: side_left(on_left, inset, width, w),
         top: height - inset - size,
         width: w,
+        caret: arrow,
     }
 }
 

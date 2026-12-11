@@ -18,6 +18,10 @@ pub struct Ink {
     pub top: f32,
     /// 字の大きさ（行の高さも同じ）。
     pub size: f32,
+    /// 字の幅（大きさに比例する。キャレットは大きさと同じ）。
+    pub width: f32,
+    /// キャレットのアイコンで描く移動の機能の矢印か（[`super::legend::Glyph::caret`]）。
+    pub caret: bool,
     /// 太さ（400〜700）。
     pub weight: f32,
     /// 0xRRGGBBAA（出入りの途中は透明度を含む）。
@@ -36,14 +40,14 @@ impl Ink {
         self.weight >= (BOLD + NORMAL) / 2.
     }
 
-    /// 中心を保ったまま `scale` 倍にし、不透明度を `opacity` 倍にした字。
+    /// 中心を保ったまま `scale` 倍にし、不透明度を `opacity` 倍にした字。横は字の幅、縦は字の大きさで中心を保つ。
     fn faded(&self, scale: f32, opacity: f32) -> Self {
-        let size = self.size * scale;
-        let grow = (self.size - size) / 2.;
+        let (size, width) = (self.size * scale, self.width * scale);
         Self {
-            left: self.left + grow,
-            top: self.top + grow,
+            left: self.left + (self.width - width) / 2.,
+            top: self.top + (self.size - size) / 2.,
             size,
+            width,
             color: with_opacity(self.color, opacity),
             ..self.clone()
         }
@@ -90,6 +94,8 @@ pub fn inks(marks: &[Placed], strong: u32, weak: u32) -> Vec<Ink> {
                 left: glyph.left,
                 top: glyph.top,
                 size: glyph.size,
+                width: glyph.width,
+                caret: glyph.caret,
                 weight: if glyph.bold { BOLD } else { NORMAL },
                 color: if dark { strong } else { weak },
             })
@@ -121,6 +127,8 @@ pub fn blend(from: &[Ink], to: &[Ink], t: f32) -> Vec<Ink> {
                         left: lerp(from.left, to.left),
                         top: lerp(from.top, to.top),
                         size: lerp(from.size, to.size),
+                        width: lerp(from.width, to.width),
+                        caret: to.caret,
                         weight: lerp(from.weight, to.weight),
                         color: design::components::mix(from.color, to.color, t),
                     }
@@ -212,6 +220,8 @@ mod tests {
             left,
             top,
             size,
+            width: size,
+            caret: false,
             weight: if bold { BOLD } else { NORMAL },
             color: if bold { STRONG } else { WEAK },
         }
@@ -282,6 +292,14 @@ mod tests {
         assert_eq!(small.color & 0xff, 0x80);
         let gone = find(&mid, "e");
         assert_eq!(gone.color & 0xff, 0x80);
+        // 字の幅が大きさと違う字も、横の中心を字の幅で保つ。
+        let wide = Ink {
+            width: 6.,
+            ..ink(Role::Script, "e", 40., 40., 10., false)
+        };
+        let half = blend(std::slice::from_ref(&wide), &[], 0.5);
+        assert_eq!((half[0].left, half[0].width), (40.75, 4.5));
+        assert_eq!((half[0].top, half[0].size), (41.25, 7.5));
         assert_eq!(blend(&from, &to, 1.), to, "動き終えると消える字は残らない");
     }
 

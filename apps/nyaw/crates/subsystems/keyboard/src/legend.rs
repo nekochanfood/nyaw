@@ -34,6 +34,9 @@ pub struct Legend {
     pub scripted: bool,
     /// 角に寄せる名前（テンキーの移動の機能）。
     pub corner: Option<String>,
+    /// 主（`main`）が移動の機能（矢印キー）の矢印か。同じ矢印でも、字として入力する矢印（de の `AD06` の AltGr の
+    /// `←` 等）とは描き方を分けるために使う。
+    pub moves: bool,
 }
 
 impl Legend {
@@ -123,11 +126,31 @@ pub enum Latch {
     Locked,
 }
 
-/// 書式文字（ゼロ幅の結合子、方向の制御など）。刻印しても見えないため出さない。
+/// 刻印しても見えない文字。制御文字と空白と、Unicode の Default_Ignorable_Code_Point（ゼロ幅の結合子、方向の制御、
+/// 異体字セレクタ、モンゴル文字の自由異体字セレクタ・母音分離記号、ソフトハイフンなど）。出さない。
 fn invisible(c: char) -> bool {
     c.is_control()
         || c.is_whitespace()
-        || matches!(c, '\u{034F}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF0}'..='\u{FFF8}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                | '\u{E0000}'..='\u{E0FFF}'
+        )
 }
 
 /// デッドキーの刻印（結合する記号の、単独で書ける形）。
@@ -178,6 +201,14 @@ fn dead_glyph(name: &str) -> Option<&'static str> {
         "capital_schwa" => "Ə",
         _ => "◌",
     })
+}
+
+/// 移動の機能（矢印キーとテンキーの矢印）の記号か。
+fn moves(symbol: Keysym) -> bool {
+    matches!(
+        symbol.name(),
+        Some("Left" | "Right" | "Up" | "Down" | "KP_Left" | "KP_Right" | "KP_Up" | "KP_Down")
+    )
 }
 
 /// 記号 1 つの刻印。文字を入力しない記号（修飾キー、移動キーなど）は `None`。
@@ -277,6 +308,7 @@ impl Keyboard {
         // 今の水準の字。`NoSymbol` の水準は kbvm が字の列から除くので、列が空でも、ほかの水準に字があれば刻印する
         // （fi の `AE01` は AltGr で `NoSymbol`、AltGr と Shift で `¡`）。どの水準にも字の無いキーは名前だけ。
         let first = self.symbols(code).first().copied();
+        legend.moves = first.is_some_and(moves);
         if first.is_none() {
             let level3 = ModifierMask(mods.0 ^ ModifierMask::MOD5.0);
             let others = [
@@ -316,13 +348,16 @@ impl Keyboard {
                     .lookup(group, ModifierMask(mods), key)
                     .into_iter()
                     .next()
-                    .map(|s| Self::symbol_label(s.keysym()))
-                    .filter(|label| !label.is_empty())
+                    .map(|s| (Self::symbol_label(s.keysym()), moves(s.keysym())))
+                    .filter(|(label, _)| !label.is_empty())
             };
-            if let Some(digit) = label(ModifierMask::NUM_LOCK.0) {
+            if let Some((digit, arrow)) = label(ModifierMask::NUM_LOCK.0) {
                 legend.main = digit;
+                legend.moves = arrow;
             }
-            legend.corner = label(ModifierMask::NONE.0).filter(|nav| *nav != legend.main);
+            legend.corner = label(ModifierMask::NONE.0)
+                .map(|(nav, _)| nav)
+                .filter(|nav| *nav != legend.main);
             return legend;
         }
         // 文字を入力しないキー（Tab・Enter 等の制御文字と、文字の無いキー）は名前だけ。主の字が見えない文字
@@ -545,6 +580,19 @@ mod tests {
         let biblical = keyboard("il", "biblical");
         let seven = legend(&biblical, "AE07");
         assert_eq!(seven.alt_gr, None, "{seven:?}");
+        // `cn(mon_trad)` の `AE11` の Shift は U+180E（モンゴル文字の母音分離記号）、`AC11` は自由異体字セレクタ。
+        let mongolian = keyboard("cn", "mon_trad");
+        let minus = legend(&mongolian, "AE11");
+        assert_eq!(minus.shift, None, "{minus:?}");
+        assert!(legend(&mongolian, "AC11").main.is_empty());
+        // `ara` の `AD12` の Shift と AltGr は U+061C（アラビア文字の方向の記号）。
+        let mut ara = keyboard("ara", "");
+        ara.click(ara.code("LFSH").unwrap());
+        let bracket = legend(&ara, "AD12");
+        assert_eq!(bracket.alt_gr, None, "{bracket:?}");
+        // `al(plisi)` の `AE11` の AltGr はソフトハイフン。
+        let plisi = keyboard("al", "plisi");
+        assert_eq!(legend(&plisi, "AE11").alt_gr, None);
         let us = keyboard("us", "");
         assert!(!legend(&us, "TAB").has_extras());
         assert!(!legend(&us, "RTRN").has_extras());
