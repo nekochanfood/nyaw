@@ -33,6 +33,8 @@ export interface Handoff {
   flights: Flight[][];
   /** 再生中のまま持ち出したロゴ。置き場所にまだなかったときは null（パネルには静止画を出す） */
   logo: IntroLogo | null;
+  /** ランディングページのロゴの幅（px）。パネルのロゴはこの大きさから動き出す */
+  logoWidth: number | undefined;
   scene: Scene;
 }
 
@@ -83,6 +85,7 @@ export async function handOffLanding(locale: string) {
       ),
     ),
     logo: takeIntroLogo(),
+    logoWidth: card.querySelector<HTMLElement>("[data-intro-static]")?.offsetWidth,
     scene,
   };
 }
