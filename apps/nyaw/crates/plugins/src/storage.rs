@@ -1,8 +1,9 @@
 //! `nyaw.storage` の値の読み書き。ファイル（`<設定のフォルダー>/plugin-data/<ID>.json`）は別のスレッドで読み書きする。
 //!
 //! 読む: 読み込むプラグインの値を覚えていなければ、空の値で動かし始め、別のスレッドで読む（[`Stored::Reading`]）。
-//! 読めたら覚えて、そのプラグインを読み直す（`init.luau` から残した値を読めるように）。読めなかったら、その起動の間は
-//! 書かない（読めなかったファイルを、空から始めた値で上書きしないため）。
+//! 読めたら覚えて、値があればそのプラグインを読み直す（`init.luau` から残した値を読めるように）。読んでいる間に
+//! 変えた値は、読んだ値に重ねて書く。読めなかったら、その起動の間は書かない（読めなかったファイルを、空から始めた値で
+//! 上書きしないため）。削除したプラグインの値は、フォルダーを消せてから消す（`forget_storage`）。
 //!
 //! 書く: 変えた値は、呼び終えてから別のスレッドで書く。頼んだ順に番号を振り、後の番号をもう書いていたら、前の番号は
 //! 書かない。書けなかったら、次の呼び出しでもう一度書く（[`crate::vm::Vm::retry_storage`]）。
@@ -18,8 +19,9 @@ pub(crate) type Values = BTreeMap<String, String>;
 /// 覚えている値。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Stored {
-    /// 別のスレッドで読んでいる途中（読み終えたら、そのプラグインを読み直す）。
-    Reading,
+    /// 別のスレッドで読んでいる途中（`token` はこの読み取りの番号。読み終えたとき、同じ番号の読み取りが残っていなければ
+    /// 結果を捨てる）。`changed` は読んでいる間にプラグインが変えた値（読み終えたら、読んだ値に重ねて書く）。
+    Reading { token: u64, changed: Option<Values> },
     /// 読めた（無かったなら空）。`writable` が偽なら、読めなかったので書かない。
     Ready { values: Values, writable: bool },
 }
@@ -54,7 +56,8 @@ pub(crate) fn write(path: &Path, id: &str, n: u64, write: &Write) -> Result<(), 
     let result = match write {
         Some(values) => {
             let text = serde_json::to_string(values).map_err(|e| e.to_string())?;
-            os::replace_file(path, text).map_err(|e| e.to_string())
+            // パスワードも入るので、ほかの利用者に読めないファイルにする。
+            os::replace_private_file(path, text).map_err(|e| e.to_string())
         }
         None => match os::remove_file(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
