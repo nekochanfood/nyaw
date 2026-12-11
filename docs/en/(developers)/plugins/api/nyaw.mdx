@@ -4,11 +4,11 @@ description: API reference for registering pages (nyaw.page), looking up localis
 icon: Cube
 ---
 
-The global `nyaw` table is the root namespace for plugin entry points and core features. Both `nyaw` and every namespace table under it are marked read-only by the sandbox, so fields cannot be modified or added.
+The global `nyaw` table is the root namespace for core plugin APIs. Both `nyaw` and all sub-tables under it are read-only.
 
 ## `nyaw.page(spec)`
 
-Registers a page for the plugin. Registered pages can be opened as panels from the Plugins section of the dashboard launcher or from the dashboard bar when pinned.
+Registers a plugin page that users can open from the launcher's Plugins section or pin to the dashboard bar.
 
 ```luau
 nyaw.page(spec: {
@@ -18,22 +18,18 @@ nyaw.page(spec: {
 }) -> ()
 ```
 
-### Parameters (`spec`)
-
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `title` | `string` | Required | Page title shown on the navigation bar, the launcher tile, and the bar button tooltip. |
-| `icon` | `IconName?` | Optional | Icon name for the launcher tile and dashboard bar button. Defaults to `"puzzle-piece"`. See the full list in [`nyaw.ui`](/en/docs/plugins/api/ui#icons). |
-| `render` | `() -> Element` | Required | Called each time the page is drawn. Returns an element tree built with [`nyaw.ui`](/en/docs/plugins/api/ui). |
+| `title` | `string` | Required | Title shown on the navigation bar, launcher tile, and bar tooltip. |
+| `icon` | `IconName?` | Optional | Icon name for the launcher and bar. Defaults to `"puzzle-piece"` (see [`nyaw.ui`](/en/docs/plugins/api/ui#icons)). |
+| `render` | `() -> Element` | Required | Called on each draw to return a [`nyaw.ui`](/en/docs/plugins/api/ui) element tree. |
 
-### Behaviour
-
-- Each plugin registers at most one page. Calling `nyaw.page` again replaces the previous registration.
-- Passing an unrecognised name in `icon` raises a runtime error.
-- nyaw calls `render` on the initial draw, after any interaction handler (`on_press`, `on_change`, `on_seek`), after any timer callback, and after a hot reload.
-- When the root element returned by `render` is `ui.layers`, nyaw omits the outer page padding so the layers cover the entire panel. For any other root element, standard outer padding (24 px) is applied.
-
-### Example
+<Details title="Registration and rendering rules">
+  - Each plugin registers at most one page; calling `nyaw.page` again replaces the previous registration.
+  - Passing an unrecognised `icon` name raises a runtime error.
+  - `render` runs on initial draw, after interaction handlers, after timer callbacks, and after hot reloads.
+  - Returning `ui.layers` as the root element removes the default 24 px outer page padding for edge-to-edge layouts.
+</Details>
 
 ```luau title="init.luau"
 --!strict
@@ -62,29 +58,22 @@ nyaw.page({
 
 ## `nyaw.t(key)` [#nyaw-t]
 
-Looks up a localised string from `locales/<lang>.toml` for nyaw's current display language.
+Looks up a localised string from `locales/<lang>.toml` for nyaw's active display language.
 
 ```luau
 nyaw.t(key: string) -> string
 ```
 
-### Parameters and return value
-
 | Item | Type | Description |
 | --- | --- | --- |
-| `key` | `string` | Lookup key. Nested TOML tables are flattened into dot-separated keys (such as `"section.heading"`). |
-| Return value | `string` | The matching string. Falls back to English (`locales/en.toml`) if missing in the active language, and then to `key` itself. |
-
-### Fallback and flattening
-
-Nested tables in `locales/<lang>.toml` are flattened into dot-separated keys when the plugin loads. Non-string values are converted to strings.
+| `key` | `string` | Lookup key. Nested TOML tables flatten with dots (such as `"section.heading"`). |
+| Return value | `string` | First match across active language → `locales/en.toml` → `key` itself. |
 
 ```toml title="locales/en.toml"
 title = "Timer"
 
 [actions]
 start = "Start"
-stop = "Stop"
 ```
 
 ```luau title="init.luau"
@@ -93,24 +82,17 @@ local start = nyaw.t("actions.start")  -- "Start"
 local missing = nyaw.t("unknown.key")  -- "unknown.key"
 ```
 
-When nyaw's display language changes in Settings, subsequent calls to `nyaw.t` immediately return strings for the new language. Calling `nyaw.t` inside `render` ensures the page body updates as soon as the language changes.
+Call `nyaw.t` inside `render` so page text updates immediately when the user switches nyaw's display language.
 
 ## `print(...)`
 
-The global `print` function writes plugin debug output to nyaw's structured logger at the `info` level with message `plugin output`, the plugin ID in `plugin`, and tab-separated arguments in `text`.
+Writes debug output to nyaw's structured log (`info` level, message `plugin output`).
 
 ```luau
 print(...any) -> ()
 ```
 
-### Limits
-
-To keep main-thread logging bounded, each call (load, `render`, handler, or timer) enforces the following limits.
-
-| Limit | Value |
-| --- | --- |
-| Maximum lines per call | 100 (further output is suppressed until the next call) |
-| Maximum line length | 1024 bytes (excess bytes are truncated) |
+<Spec items={[{ label: "Limit per VM invocation (load, render, handler, timer)", value: "100 lines" }, { label: "Line limit", value: "1024 bytes" }]} />
 
 ```luau
 print("count updated:", count)

@@ -2,4 +2,103 @@
 title: Troubleshooting
 description: What to check when nyaw does not work as expected.
 icon: Lifebuoy
+env: [os, wm, runtime]
 ---
+
+Check the symptom matching your issue below. If the problem persists, attach your log file when reporting on [GitHub Issues](https://github.com/nekochanfood/nyaw/issues).
+
+## Startup and VR runtime
+
+<Env runtime="steamvr">
+  <Details title="Runtime not found error on startup">
+    1. Confirm that SteamVR is running and detects your headset.
+    2. If another runtime is active, launch explicitly with `nyaw --openvr`.
+  </Details>
+
+  <Details title="nyaw does not auto-launch with SteamVR">
+    Check SteamVR's Startup Overlay Apps settings. If you moved the nyaw executable or AppImage, run `nyaw --steamvr-autostart=off` followed by `on` to re-register the path.
+  </Details>
+</Env>
+
+<Env runtime="openxr">
+  <Details title="Runtime not found or overlay does not appear">
+    1. Verify that your OpenXR runtime (Monado, WiVRn, etc.) is running and set as the active OpenXR runtime.
+    2. SteamVR's OpenXR runtime does not support `XR_EXTX_overlay`; use `--openvr` on SteamVR instead.
+    3. If the view is black with no main VR app running, try `nyaw --openxr-standalone`.
+  </Details>
+</Env>
+
+## Screen mirroring, input, and notifications
+
+<Env os="windows">
+  <Details title="Mirrored window is black or ignores clicks">
+    - nyaw running as a standard user cannot send clicks or keystrokes into elevated (administrator) windows.
+    - DRM-protected video streams appear black by OS design.
+  </Details>
+
+  <Details title="Notifications do not appear">
+    - Check that Windows **Settings → System → Notifications** is enabled and Do Not Disturb is off.
+    - Notifications already present before nyaw launched are treated as read; test with a newly arriving notification.
+  </Details>
+</Env>
+
+<Env os="linux" wm="kde">
+  <Details title="Screen mirroring or input does not work">
+    - Approve the xdg-desktop-portal (KDE) share prompt shown on your desktop when starting a stream for the first time.
+    - Verify that `xdg-desktop-portal-kde` and PipeWire are running.
+  </Details>
+</Env>
+
+<Env os="linux" wm="gnome">
+  <Details title="Screen mirroring and notification limits">
+    - Approve the GNOME portal share dialog on your desktop the first time you mirror a screen.
+    - Standard GNOME notifications cannot expose action buttons or be dismissed on the desktop by external processes (GTK notifications support both).
+  </Details>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  <Details title="Screen mirroring or notifications do not work">
+    - Compositors that expose screencopy (such as sway) capture directly over Wayland without using xdg-desktop-portal or PipeWire. Verify that your compositor provides screencopy and virtual input protocols (`zwlr_virtual_pointer_manager_v1` and `zwp_virtual_keyboard_manager_v1`).
+    - When using the portal fallback path instead of direct capture, verify that `xdg-desktop-portal-wlr` (or your compositor's portal backend) and PipeWire are running.
+    - Confirm that your notification daemon (such as mako or swaync) is running.
+  </Details>
+</Env>
+
+<Env os="linux" wm="x11">
+  <Details title="Screen mirroring or input does not work">
+    - X11 capture and input rely on XShm and XTest; confirm that access to the X11 socket is not blocked by a sandbox.
+    - Confirm that your notification daemon (such as dunst) is running.
+  </Details>
+</Env>
+
+<Env os="linux">
+  <Details title="X11 apps fail to open from the launcher">
+    Launching X11-only applications inside nyaw requires `xwayland-satellite` to be installed.
+  </Details>
+</Env>
+
+## Checking logs
+
+Logs help diagnose issues and should be included in bug reports. The previous run is automatically preserved as `nyaw-prev.log`.
+
+<Env os="windows">
+  - **Log file**: `%LOCALAPPDATA%\nyaw\logs\nyaw.log`
+  - **Config folder**: `%LOCALAPPDATA%\nyaw`
+
+  To capture debug logs in PowerShell, run the executable at its install path (adjust the path if you chose a custom install location, as the installer does not add `nyaw` to `PATH`):
+
+  ```powershell
+  $env:NYAW_LOG = "debug"; & "$env:LOCALAPPDATA\Programs\nyaw\nyaw.exe" --console
+  ```
+</Env>
+
+<Env os="linux">
+  - **Log file**: `$XDG_STATE_HOME/nyaw/logs/nyaw.log` (default `~/.local/state/nyaw/logs/nyaw.log`)
+  - **Config folder**: `$XDG_CONFIG_HOME/nyaw` (default `~/.config/nyaw`)
+
+  To capture debug logs from a terminal:
+
+  ```bash
+  NYAW_LOG=debug nyaw
+  ```
+</Env>

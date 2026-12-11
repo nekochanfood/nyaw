@@ -4,6 +4,8 @@ description: The laser that comes out of your controller, the cursor and how ste
 icon: Cursor
 ---
 
+Adjust laser steadiness, cursor size, tooltips, and feedback sounds under **Settings → Input → Pointer**.
+
 <Shot
   name="settings-pointer"
   alt="The pointer settings"
@@ -22,24 +24,36 @@ icon: Cursor
 
 ### <Mark n={1} /> Pointer adjustment [!toc] [#pointer1]
 
-Switches how pointer steadiness and responsiveness are configured. Choose between **Simple** and **Detailed** (default: **Simple**).
+Switches how pointer steadiness and responsiveness are configured.
+
+<Spec options="Simple / Detailed" defaultValue="Simple" />
 
 ### <Mark n={2} /> Smoothing [!toc] [#pointer2]
 
-Shown when **Simple** is selected. Move left to follow your hand more quickly, or right to reduce shake and keep the pointer steady (default: middle).
+Shown when **Simple** is selected. Move left for faster response, or right to reduce shake and keep the cursor steady.
+
+<Spec defaultValue="Middle" />
 
 ### <Mark n={3} /> Cursor size [!toc] [#pointer3]
 
-Adjusts the size of the cursor shown on panels, from 50% to 200% (default: 100%).
+Sets the size of the cursor shown on panels.
+
+<Spec range="50%–200%" defaultValue="100%" />
 
 ### <Mark n={4} /> Show tooltips [!toc] [#pointer4]
 
-Toggles whether helpful tooltips appear when pointing at controls (default: on).
+Shows tooltips when pointing at controls.
+
+<Spec options="On / Off" defaultValue="On" />
 
 ### <Mark n={5} /> Tap sound [!toc] [#pointer5]
 
-Toggles the sound played when pressing controls (default: on).
+Plays a sound when pressing controls.
+
+<Spec options="On / Off" defaultValue="On" />
 
 ### <Mark n={6} /> Hover sound [!toc] [#pointer6]
 
-Toggles the sound played when the pointer moves onto an interactive control (default: on).
+Plays a sound when moving onto an interactive control.
+
+<Spec options="On / Off" defaultValue="On" />

@@ -26,7 +26,7 @@ export function PageSheet({ nodes, url }: { nodes: Node[]; url: string }) {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger
-        className={buttonClass({ variant: "onFrame", size: "md", className: "px-3" })}
+        className={buttonClass({ variant: "onFrame", size: "md", className: "px-2.5!" })}
       >
         <span className="inline-flex items-baseline gap-2">
           <ListBullets aria-hidden size={20} className={textIconClass} />

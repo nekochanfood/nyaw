@@ -4,63 +4,25 @@ description: 遅延実行（after）、定期実行（every）、キャンセル
 icon: Timer
 ---
 
-`nyaw.timer` は、指定した時間後にコールバックを1回または繰り返し実行する API です。タイマーのコールバックが完了すると、開いているプラグインページが自動で再描画されます。
+`nyaw.timer` は、指定時間後にコールバックを1回または繰り返し実行します。コールバック完了後に開いているプラグインページが自動で再描画されます。
 
 ## 関数一覧
 
 | 関数 | シグネチャ | 説明 |
 | --- | --- | --- |
-| `nyaw.timer.after` | `(seconds: number, callback: () -> ()) -> number` | `seconds` 秒後に `callback` を1回実行します。 |
-| `nyaw.timer.every` | `(seconds: number, callback: () -> ()) -> number` | `seconds` 秒ごとに `callback` を繰り返し実行します。 |
-| `nyaw.timer.cancel` | `(id: number) -> ()` | 指定した ID のタイマーを停止します。 |
+| `nyaw.timer.after` | `(seconds: number, callback: () -> ()) -> number` | `seconds` 秒後に1回実行し、タイマー ID を返します（0以上の有限数）。 |
+| `nyaw.timer.every` | `(seconds: number, callback: () -> ()) -> number` | `seconds` 秒ごとに繰り返し実行し、タイマー ID を返します（0以上の有限数。0以上0.01秒未満は0.01秒へ切り上げ）。 |
+| `nyaw.timer.cancel` | `(id: number) -> ()` | 指定した ID のタイマーを停止します（存在しない ID でもエラーになりません）。 |
 
-## `nyaw.timer.after(seconds, callback)`
-
-`seconds` 秒後に `callback` を1回だけ呼び出します。
-
-```luau
-nyaw.timer.after(seconds: number, callback: () -> ()) -> number
-```
-
-| 項目 | 型 | 説明 |
-| --- | --- | --- |
-| `seconds` | `number` | 待機時間（秒）。0以上の有限数である必要があります。 |
-| `callback` | `() -> ()` | 指定時間後に呼ばれる関数。 |
-| 戻り値 | `number` | `nyaw.timer.cancel` に渡せる一意のタイマー ID。 |
-
-## `nyaw.timer.every(seconds, callback)`
-
-`seconds` 秒ごとに `callback` を繰り返し呼び出します。
-
-```luau
-nyaw.timer.every(seconds: number, callback: () -> ()) -> number
-```
-
-| 項目 | 型 | 説明 |
-| --- | --- | --- |
-| `seconds` | `number` | 実行間隔（秒）。0以上の有限数。0.01秒未満の値は自動で0.01秒へ切り上げられます。 |
-| `callback` | `() -> ()` | 間隔ごとに呼ばれる関数。 |
-| 戻り値 | `number` | `nyaw.timer.cancel` に渡せる一意のタイマー ID。 |
-
-## `nyaw.timer.cancel(id)`
-
-指定した `id` のタイマーを停止します。既に完了しているか存在しない ID を渡してもエラーになりません。
-
-```luau
-nyaw.timer.cancel(id: number) -> ()
-```
+<Spec items={[{ label: "同時上限", value: "256個" }, { label: "最短間隔", value: "0.01秒" }, { label: "1回の実行上限", value: "50 ms" }]} />
 
 ## 動作と制限
 
-- **同時実行数の上限**: 1つのプラグインが同時に保持できるタイマーは最大256個です。上限に達した状態で `after` または `every` を呼ぶと実行時エラーになります。
-- **時間の上限**: コールバック1回の実行時間上限は50 ms です。4 ms を超えると警告ログ（`slow plugin call`）が記録されます。
-- **自動再描画**: コールバックがエラーなく終了すると、nyaw は開いているプラグインページの `render` を呼び直します。そのため、再生位置の更新のように時刻経過に合わせて再描画したい場合は、空のコールバックを渡した `nyaw.timer.every(1, function() end)` も利用できます。
-- **リロードとエラー時の停止**: プラグインが再読み込みされたりエラーで停止したりすると、古い VM で登録されたタイマーはすべて自動で破棄されます。タイマー ID は全プラグイン共通の通し番号で管理されるため、再読み込み前のタイマーが新しい VM に届くことはありません。
-- **メディア操作の制限**: タイマーのコールバック内から `nyaw.media` の操作（`play_pause` や `seek` など）を呼んでも実行されません。メディア操作はページの操作ハンドラ内から呼んでください。
+- **自動再描画**: 経過時間に合わせて画面を更新したい場合は、空のコールバックを渡した `nyaw.timer.every(1, function() end)` も利用できます。
+- **リロード時の破棄**: 再読み込みやエラー停止が起きると、古い VM のタイマーはすべて自動で破棄されます。
+- **メディア操作の制限**: タイマー内から `nyaw.media` の操作を呼んでも実行されません。再生操作はページの操作ハンドラから呼び出してください。
 
 ## 使用例
-
-スイッチで1秒ごとの自動カウントを開始・停止する例です。
 
 ```luau title="init.luau"
 --!strict

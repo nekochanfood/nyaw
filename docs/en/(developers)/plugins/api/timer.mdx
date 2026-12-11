@@ -4,63 +4,25 @@ description: API reference for one-shot (after), repeating (every), and cancella
 icon: Timer
 ---
 
-`nyaw.timer` schedules callbacks to run once or repeatedly after a delay. When a timer callback finishes, nyaw automatically redraws any open page belonging to that plugin.
+`nyaw.timer` schedules one-shot or repeating callbacks. After each callback finishes without error, nyaw automatically redraws the plugin's open page.
 
 ## Functions
 
 | Function | Signature | Description |
 | --- | --- | --- |
-| `nyaw.timer.after` | `(seconds: number, callback: () -> ()) -> number` | Calls `callback` once after `seconds`. |
-| `nyaw.timer.every` | `(seconds: number, callback: () -> ()) -> number` | Calls `callback` repeatedly every `seconds`. |
-| `nyaw.timer.cancel` | `(id: number) -> ()` | Stops the timer with the given ID. |
+| `nyaw.timer.after` | `(seconds: number, callback: () -> ()) -> number` | Runs `callback` once after `seconds` (finite number `>= 0`) and returns a timer ID. |
+| `nyaw.timer.every` | `(seconds: number, callback: () -> ()) -> number` | Runs `callback` every `seconds` (finite number `>= 0`; values in `[0, 0.01)` are clamped up to 0.01 s) and returns a timer ID. |
+| `nyaw.timer.cancel` | `(id: number) -> ()` | Stops the timer with `id` (safe to call on finished or unknown IDs). |
 
-## `nyaw.timer.after(seconds, callback)`
-
-Calls `callback` once after `seconds` seconds.
-
-```luau
-nyaw.timer.after(seconds: number, callback: () -> ()) -> number
-```
-
-| Item | Type | Description |
-| --- | --- | --- |
-| `seconds` | `number` | Delay in seconds. Must be a finite number greater than or equal to 0. |
-| `callback` | `() -> ()` | Function invoked when the timer fires. |
-| Return value | `number` | Unique timer ID that can be passed to `nyaw.timer.cancel`. |
-
-## `nyaw.timer.every(seconds, callback)`
-
-Calls `callback` repeatedly every `seconds` seconds.
-
-```luau
-nyaw.timer.every(seconds: number, callback: () -> ()) -> number
-```
-
-| Item | Type | Description |
-| --- | --- | --- |
-| `seconds` | `number` | Interval in seconds. Must be a finite number greater than or equal to 0. Values below 0.01 s are clamped up to 0.01 s. |
-| `callback` | `() -> ()` | Function invoked on every tick. |
-| Return value | `number` | Unique timer ID that can be passed to `nyaw.timer.cancel`. |
-
-## `nyaw.timer.cancel(id)`
-
-Cancels the timer identified by `id`. Passing an ID that has already finished or does not exist is a no-op.
-
-```luau
-nyaw.timer.cancel(id: number) -> ()
-```
+<Spec items={[{ label: "Concurrent limit", value: "256" }, { label: "Minimum interval", value: "0.01 s" }, { label: "Callback budget", value: "50 ms" }]} />
 
 ## Behaviour and limits
 
-- **Concurrent timer limit**: Each plugin can have at most 256 active timers at once. Calling `after` or `every` when at the limit raises a runtime error.
-- **Execution budget**: Each timer callback has a 50 ms time limit. Calls taking longer than 4 ms are logged as `slow plugin call`.
-- **Automatic redraw**: After a timer callback returns without an error, nyaw calls `render` on the plugin's open page. An empty repeating callback (`nyaw.timer.every(1, function() end)`) can be used to refresh time-based displays such as playback position.
-- **Cleanup on reload or error**: When a plugin reloads or stops on an error, all timers created by the previous VM are discarded. Timer IDs are globally sequential across all plugins so stale timers never fire in a reloaded VM.
-- **Media actions**: Calling `nyaw.media` actions (`play_pause`, `seek`, and so on) inside a timer callback has no effect. Media actions are only dispatched from page interaction handlers.
+- **Automatic redraw**: Pass an empty callback (`nyaw.timer.every(1, function() end)`) to refresh time-based displays such as playback progress.
+- **Cleanup on reload or error**: Reloading or stopping a plugin automatically discards all timers from the previous VM.
+- **No media actions**: Calling `nyaw.media` controls inside a timer callback has no effect; dispatch them from page interaction handlers instead.
 
 ## Example
-
-Start and stop a 1-second counter with a switch.
 
 ```luau title="init.luau"
 --!strict

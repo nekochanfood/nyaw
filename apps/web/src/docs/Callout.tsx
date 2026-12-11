@@ -36,11 +36,15 @@ export function Callout({
     <div
       data-callout={type}
       style={{ "--callout": color } as CSSProperties}
-      className="flex gap-3 rounded-md bg-[color-mix(in_oklab,var(--callout)_12%,var(--frame))] p-4 text-sm leading-6 text-neutral-text"
+      className="flex gap-2.5 rounded-md bg-[color-mix(in_oklab,var(--callout)_10%,var(--frame))] p-3.5 text-[0.8125rem] leading-[1.68] text-neutral-text sm:gap-3 sm:p-4 sm:text-sm sm:leading-6"
     >
-      <Icon aria-hidden weight="fill" className="mt-0.5 size-5 shrink-0 text-(--callout)" />
+      <Icon
+        aria-hidden
+        weight="fill"
+        className="mt-0.5 size-4 shrink-0 text-(--callout) sm:size-5"
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        {title && <div className="font-bold">{title}</div>}
+        {title && <div className="font-bold text-neutral-text">{title}</div>}
         <div className="prose-no-margin">{children}</div>
       </div>
     </div>

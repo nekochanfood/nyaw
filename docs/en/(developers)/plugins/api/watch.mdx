@@ -4,7 +4,7 @@ description: API reference for registering custom watch faces for the wrist cloc
 icon: Watch
 ---
 
-`nyaw.watch` registers custom watch faces for the [wrist clock](/en/docs/features/wrist). Registered faces can be selected under Settings → Appearance → Watch.
+`nyaw.watch` registers custom watch faces for the [wrist clock](/en/docs/features/wrist). Registered faces appear in Settings → Appearance → Watch.
 
 <Shot
   name="plugins-watch-face"
@@ -13,15 +13,9 @@ icon: Watch
   height={256}
 />
 
-## Functions
-
-| Function | Signature | Description |
-| --- | --- | --- |
-| `nyaw.watch.face` | `(spec: { id: string, name: string, render: (time: FaceTime) -> Element }) -> ()` | Registers a custom watch face for the wrist clock. |
-
 ## `nyaw.watch.face(spec)`
 
-Registers a custom watch face. A single plugin can register up to 16 watch faces.
+Registers a watch face. Each plugin can register up to 16 faces.
 
 ```luau
 nyaw.watch.face(spec: {
@@ -33,13 +27,11 @@ nyaw.watch.face(spec: {
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `id` | `string` | Required | Unique watch face identifier within the plugin (1–64 bytes; ASCII lowercase letters, digits, and hyphens only). Stored in preferences (`wrist.design`) as `<plugin-id>/<face-id>`. |
-| `name` | `string` | Required | Display name shown in the watch face picker under Settings → Appearance → Watch (1–256 bytes). Can be localised with [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t). |
-| `render` | `(time: FaceTime) -> Element` | Required | Called on every redraw; receives `FaceTime` and returns a [`nyaw.ui`](/en/docs/plugins/api/ui) element tree. |
+| `id` | `string` | Required | Unique face ID within the plugin (1–64 bytes; ASCII lowercase letters, digits, hyphens). Saved in `wrist.design` as `<plugin-id>/<face-id>`. |
+| `name` | `string` | Required | Display name shown in Settings → Appearance → Watch (1–256 bytes). Supports [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t). |
+| `render` | `(time: FaceTime) -> Element` | Required | Called on each redraw with `FaceTime`; returns a [`nyaw.ui`](/en/docs/plugins/api/ui) element tree. |
 
 ### `FaceTime` type
-
-`render` receives a read-only table containing the current time and display state.
 
 ```luau
 type FaceTime = {
@@ -53,23 +45,26 @@ type FaceTime = {
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `hour` | `number` | Current hour (0–23). |
-| `minute` | `number` | Current minute (0–59). |
-| `second` | `number` | Current second (0–59). |
-| `date` | `string` | Date string formatted in nyaw's active language. |
-| `awake` | `number` | Transition progress from always-on display (`0`) to the full display (`1`). Rises smoothly from `0` to `1` when looking at the wrist and fades back to `0` when looking away (switches immediately when Reduce motion is enabled). |
+| `hour`, `minute`, `second` | `number` | Current hour (0–23), minute (0–59), and second (0–59). |
+| `date` | `string` | Date formatted in nyaw's active language. |
+| `awake` | `number` | Transition from always-on display (`0`) to active display (`1`). |
 
 ## Drawing rules and constraints
 
-- **Registration window**: `nyaw.watch.face` can only be called while `init.luau` runs on load. Calling it later from a timer or handler raises a runtime error, as do duplicate `id` values or registering more than 16 faces.
-- **Coordinate space and scaling**: `render` lays out its tree inside a centred 400×400 px coordinate space, and nyaw scales the result proportionally to the actual wrist clock diameter (including gaps, padding, widths, text sizes, images, and icons). nyaw paints the circular face background and handles AOD colour transitions, and global text enlargement/bold accessibility settings are not applied—matching built-in watch faces.
-- **Allowed UI components**: Watch faces are non-interactive and only allow layout and display elements (`ui.column`, `ui.row`, `ui.layers`, `ui.text`, `ui.icon`, and `ui.image`). Returning `ui.button`, `ui.switch`, `ui.slider`, or `ui.progress` fails tree validation and stops the plugin. Pass a numeric pixel `size` (such as `size = 120`) to `ui.text` for large numerals.
-- **Always-on display (AOD)**: While `awake == 0`, nyaw only calls `render` when the minute changes, not every second. Display only the hour and minute in AOD, and reveal elements such as the date and seconds as `awake` rises towards `1`.
-- **Fallback on error or disable**: If `render` raises an error, exceeds a budget, or returns an invalid tree, nyaw stops the plugin and falls back to the default built-in watch face so the time stays readable. The chosen face remains saved in `wrist.design` and reappears automatically once the plugin is fixed and reloaded or enabled again.
+- **Registration window**: Call only while `init.luau` loads. Calls from timers or handlers, duplicate IDs, and registering more than 16 faces raise an error.
+- **Allowed components**: Only layout and display components (`ui.column`, `ui.row`, `ui.layers`, `ui.text`, `ui.icon`, `ui.image`) are permitted. Returning interactive controls stops the plugin.
+- **Always-on display (AOD)**: While `awake == 0`, `render` runs only when the minute changes. Show only hours and minutes in AOD, revealing dates or seconds as `awake` approaches `1`.
+- **Now-playing media**: Plugins with the `media` permission can call [`nyaw.media.current()`](/en/docs/plugins/api/media) and render `media:*` images inside watch faces.
+
+<Details title="Coordinate space, scaling, and fallback">
+  - `render` lays out inside a centred 400×400 px canvas, which nyaw scales proportionally to the clock diameter. Use numeric pixel sizes on `ui.text` (such as `size = 120`) for large numerals.
+  - nyaw paints the circular face background and AOD colour transition; global text-size and bold accessibility settings are not applied, matching built-in faces.
+  - On any `render` error or limit violation, nyaw stops the plugin and falls back to the default built-in face. The saved `wrist.design` ID is kept and resumes automatically once fixed or re-enabled.
+</Details>
 
 ## Example
 
-The bundled example [`apps/nyaw/plugins/examples/big-clock`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/big-clock) shows only hours and minutes in AOD, then reveals the date and seconds as the wrist is raised.
+The bundled example [`apps/nyaw/plugins/examples/big-clock`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/big-clock) shows only hours and minutes in AOD, then reveals the date and seconds as the wrist turns into view.
 
 ```toml title="plugin.toml"
 id = "io.github.example.big-clock"
@@ -80,10 +75,6 @@ api = 1
 
 ```toml title="locales/en.toml"
 name = "Big digits"
-```
-
-```toml title="locales/ja.toml"
-name = "大きな数字"
 ```
 
 ```luau title="init.luau"

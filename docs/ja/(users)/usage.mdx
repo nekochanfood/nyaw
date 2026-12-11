@@ -2,4 +2,75 @@
 title: 使い方
 description: nyaw を起動して、VR の中で使います。
 icon: Play
+env: [os, runtime, device]
 ---
+
+VR ランタイムを起動した状態で nyaw を立ち上げ、初回セットアップを済ませると VR 空間でダッシュボードや手首の時計が使えます。
+
+<Shot name="dashboard" alt="VR 空間に表示されるダッシュボードのバー" width={1280} height={380} />
+
+## 基本の流れ
+
+<Steps>
+  <Step title="VR ランタイムを起動する">
+    <Env runtime="steamvr">
+      ヘッドセットを接続して SteamVR を起動します。
+    </Env>
+    <Env runtime="openxr">
+      ヘッドセットを接続して OpenXR ランタイム（Monado・WiVRn など）を起動します。
+    </Env>
+  </Step>
+  <Step title="nyaw を起動する">
+    <Env os="windows">
+      スタートメニューから **nyaw** を開きます。
+    </Env>
+    <Env os="linux">
+      アプリケーション一覧、または端末から `nyaw`（AppImage の場合は `.AppImage` ファイル）を起動します。
+    </Env>
+  </Step>
+  <Step title="初回セットアップを完了する">
+    初回起動時は VR 空間にセットアップウィザードが表示されます。利き手・言語・基本操作を確認して完了します。
+  </Step>
+  <Step title="ダッシュボードを開く">
+    <Env device="touch">
+      左手の **X ボタン**を2回連続で押します。
+    </Env>
+    <Env device="index">
+      左手の **A ボタン**を2回連続で押します。
+    </Env>
+    <Env device="vive">
+      左手の**トラックパッド**を2回連続で押し込みます。
+    </Env>
+    <Env device="steam-frame">
+      左手の**十字キーの下**を2回連続で押します。
+    </Env>
+    <Env device="hand">
+      左手の手のひらを顔に向けて、親指と小指を約0.5秒合わせます。
+    </Env>
+  </Step>
+</Steps>
+
+ダッシュボードの操作は[ダッシュボード](/ja/docs/features/dashboard)、画面の取り込みは[画面とウィンドウの配信](/ja/docs/features/mirroring)、レーザー操作は[ポインタ](/ja/docs/features/pointer)を参照してください。
+
+## ランタイムと起動オプション
+
+<Env runtime="steamvr">
+  SteamVR と併用する場合は、「設定」→「一般」の自動起動をオンにしておくと SteamVR の起動に合わせて nyaw が自動で立ち上がります（詳細は[更新と自動起動](/ja/docs/updates#autostart)）。
+</Env>
+
+<Env runtime="openxr">
+  WiVRn などでは、ほかに VR ゲームが起動していないときに nyaw が自動でスタンドアロンセッションとして起動します。セッション方式を固定したい場合は `--openxr-overlay` または `--openxr-standalone` を指定できます。
+</Env>
+
+<Details title="コマンドラインオプション一覧">
+  | オプション | 説明 |
+  | --- | --- |
+  | `--openvr` / `--openxr` | 使用する VR ランタイムを明示指定します。 |
+  | `--openxr-overlay` / `--openxr-standalone` | OpenXR のオーバーレイまたはスタンドアロン動作を固定します。 |
+  | `--update` | 画面を開かずに更新を確認・適用し、更新があれば自動で再起動します。 |
+  | `--steamvr-autostart=on\|off` | 画面を開かずに SteamVR の自動起動を切り替えます（起動中の SteamVR が必要）。 |
+  | `<ファイル>.nyawplugin` | プラグインパッケージを検証してインストール先へコピーします。既に nyaw が起動中ならコピー後に終了し、実行中の nyaw が一覧へ反映します。`--update` や `--steamvr-autostart` と同時指定した場合はコピー後にその処理へ進みます。 |
+  | `--console` | 起動時のログを端末またはコンソールウィンドウへ出力します。 |
+
+  `.nyawplugin` と `--update` や `--steamvr-autostart` を併用した場合、片方の失敗はもう片方を取り消しません。コピーに失敗しても後続処理へ進むため終了コードだけで導入成功は判断できず、逆にコピー後に更新が失敗・キャンセルされてもパッケージの置き換えは残ります（稼働中の nyaw は既存の承認範囲内なら再読込後に更新後のコードを実行します）。両方の結果を個別に確認し、更新だけを再試行するときはパッケージを再指定しないでください。
+</Details>

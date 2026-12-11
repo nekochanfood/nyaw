@@ -92,8 +92,8 @@ describe("ドキュメントの source", () => {
   it("本文と見出しの一覧を読み込める", async () => {
     const page = source.getPage(["installation"], "en");
     const { toc } = await page!.data.load();
-    // ページはまだ空白なので、見出しの一覧も空である
-    expect(toc).toEqual([]);
+    expect(toc.length).toBeGreaterThan(0);
+    expect(toc.map((item) => item.url)).toContain("#requirements");
   });
 
   it("サイトマップには、言語を除いたパスを渡す", () => {

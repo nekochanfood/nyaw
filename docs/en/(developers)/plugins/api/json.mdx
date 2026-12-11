@@ -10,44 +10,34 @@ icon: BracketsCurly
 
 | Function | Signature | Description |
 | --- | --- | --- |
-| `nyaw.json.encode` | `(value: any) -> string` | Serialises a Luau value into a JSON string. |
+| `nyaw.json.encode` | `(value: any) -> string` | Serialises a Luau value into JSON. |
 | `nyaw.json.decode` | `(text: string) -> any` | Parses a JSON string into a Luau value. |
 
 ## `nyaw.json.encode(value)`
 
-Serialises a Luau value (table, string, number, boolean, or `nil`) into a JSON string.
+Serialises a table, string, number, boolean, or `nil` into a JSON string.
 
 ```luau
 nyaw.json.encode(value: any) -> string
 ```
 
-| Item | Type | Description |
-| --- | --- | --- |
-| `value` | `any` | The Luau value to serialise. |
-| Return value | `string` | The encoded JSON string. |
-
-### Conversion rules and caveats
-
-- Tables with only consecutive integer keys starting at 1 are encoded as JSON arrays (`[...]`).
-- Tables with only string keys are encoded as JSON objects (`{...}`). Mixed tables that contain both consecutive 1-based integer keys and string keys are encoded as JSON arrays, dropping the string keys.
-- Passing unsupported values—such as functions, threads, or cyclic tables—raises a runtime error.
+<Details title="Conversion rules and errors">
+  - Tables with consecutive 1-based integer keys encode as JSON arrays (`[...]`).
+  - Tables with string keys encode as JSON objects (`{...}`). Mixed tables with both encode as JSON arrays and drop string keys.
+  - Functions, threads, and cyclic tables raise a runtime error.
+</Details>
 
 ## `nyaw.json.decode(text)`
 
-Parses a JSON string and returns the corresponding Luau value.
+Parses a JSON string into a Luau value. Malformed JSON raises a runtime error, so wrap untrusted input in `pcall`.
 
 ```luau
 nyaw.json.decode(text: string) -> any
 ```
 
-| Item | Type | Description |
-| --- | --- | --- |
-| `text` | `string` | The JSON string to parse. |
-| Return value | `any` | The decoded Luau value (table, string, number, boolean, or a dedicated `userdata` sentinel for JSON `null`). |
+### Checking for `null`
 
-### Handling `null` and errors
-
-JSON `null` decodes to a dedicated lightuserdata sentinel (`type(value) == "userdata"`), not Luau `nil`, so checking `decoded.field == nil` does not match JSON `null`. Compare against `nyaw.json.decode("null")` to detect JSON `null` values.
+JSON `null` decodes to a dedicated `userdata` sentinel rather than Luau `nil`. Compare against `nyaw.json.decode("null")` to detect it.
 
 ```luau
 local JSON_NULL = nyaw.json.decode("null")
@@ -60,8 +50,6 @@ elseif data.value == nil or data.value == JSON_NULL then
 	print("value is missing or null")
 end
 ```
-
-Malformed JSON raises a runtime error. Wrap `nyaw.json.decode` in `pcall` when parsing untrusted input.
 
 ## Example
 

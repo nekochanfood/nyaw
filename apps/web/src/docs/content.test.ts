@@ -113,4 +113,25 @@ describe("ドキュメントの本文", () => {
       expect(text, file).not.toMatch(new RegExp(`${japanese}\n[ \t]*${japanese}`));
     }
   });
+
+  it("環境切り替え（<Env>）で使う軸と frontmatter の env 宣言が一致する", () => {
+    for (const locale of locales) {
+      for (const { file, text } of pages(locale)) {
+        const declared =
+          /^env:\s*\[([^\]]*)\]/m
+            .exec(text)?.[1]
+            ?.split(",")
+            .map((item) => item.trim())
+            .filter(Boolean)
+            .sort() ?? [];
+        const used = new Set<string>();
+        for (const [tag] of text.matchAll(/<Env\b[^>]*>/g)) {
+          for (const axis of ["os", "wm", "runtime", "device"]) {
+            if (new RegExp(`\\b${axis}=`).test(tag)) used.add(axis);
+          }
+        }
+        expect(declared, file).toEqual([...used].sort());
+      }
+    }
+  });
 });
