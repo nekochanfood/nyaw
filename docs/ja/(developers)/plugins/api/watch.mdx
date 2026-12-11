@@ -49,7 +49,7 @@ type FaceTime = {
 | `hour` / `minute` / `second` | `number` | 現在の時（0〜23）・分（0〜59）・秒（0〜59）。 |
 | `date` | `string` | nyaw の表示言語で書式化された日付文字列。 |
 | `awake` | `number` | 常時表示（AOD）の `0` から通常表示の `1` への遷移度合い。 |
-| `turns` | `{ hour, minute, second }` | 時針・分針・秒針の向き（12時基準の時計回りの周の割合。時針は分で、分針は秒で滑らかに進みます）。[`ui.hand`](/ja/docs/plugins/api/ui#watch-shapes) の `turn` にそのまま渡せます。 |
+| `turns` | `{ hour, minute, second }` | 時針・分針・秒針の向き（12時基準の時計回りの周の割合。時針は分で、分針は秒で滑らかに進みます）。各フィールド（`time.turns.hour`・`time.turns.minute`・`time.turns.second`）を [`ui.hand`](/ja/docs/plugins/api/ui#watch-shapes) の `turn` にそのまま渡せます。 |
 
 ## 描画規則と制約
 

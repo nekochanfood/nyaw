@@ -49,7 +49,7 @@ type FaceTime = {
 | `hour`, `minute`, `second` | `number` | Current hour (0–23), minute (0–59), and second (0–59). |
 | `date` | `string` | Date formatted in nyaw's active language. |
 | `awake` | `number` | Transition from always-on display (`0`) to active display (`1`). |
-| `turns` | `{ hour, minute, second }` | Clockwise turn fractions from 12 o'clock for hour, minute, and second hands (hour advances smoothly with minutes, minute with seconds). Pass directly to [`ui.hand`](/en/docs/plugins/api/ui#watch-shapes). |
+| `turns` | `{ hour, minute, second }` | Clockwise turn fractions from 12 o'clock for hour, minute, and second hands (hour advances smoothly with minutes, minute with seconds). Pass `time.turns.hour`, `time.turns.minute`, or `time.turns.second` to [`ui.hand`](/en/docs/plugins/api/ui#watch-shapes)'s `turn`. |
 
 ## Drawing rules and constraints
 
