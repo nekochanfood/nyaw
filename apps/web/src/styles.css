@@ -784,20 +784,19 @@ html.lenis body {
   }
 }
 /*
-  機能と状況を並べる表（対応状況）は、状況の列を語の途中で折り返さない。狭い画面では日本語が 1 文字ずつに
-  分かれるので、セルの左右の余白と文字も小さくする
+  表のセルは語の途中で折り返さない（body の overflow-wrap: anywhere のままだと、列が 1 文字の幅まで縮む）。
+  長い式を除くコードは 1 語として扱い、文章の長いセルには読める幅を残す。収まらない表は横にスクロールする
+  （data-wrap と data-long は src/docs/mdx.tsx が付ける）
 */
-#nd-page .prose .docs-matrix :is(th, td):not(:first-child) {
+#nd-page .prose table {
   overflow-wrap: normal;
-  word-break: keep-all;
 }
-@media (width < 40rem) {
-  #nd-page .prose .docs-matrix :is(th, td) {
-    padding-inline: 0.375rem;
-    font-size: 0.75rem;
-  }
+#nd-page .prose :is(th, td) code:not([data-wrap]) {
+  white-space: nowrap;
 }
-
+#nd-page .prose td[data-long] {
+  min-width: 12em;
+}
 /*
   表の見出しのセルは、Lavender を薄く敷いた面と太字にする。本文のセル（カードと同じ面）とは濃さで、
   灰色の枠線（Surface0）とは色味で見分ける
