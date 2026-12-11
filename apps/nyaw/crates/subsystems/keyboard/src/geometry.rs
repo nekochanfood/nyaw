@@ -348,6 +348,19 @@ mod tests {
                 }
             }
         }
+        // 直に呼んでも、伸ばすのは上限（1u）まで。大きすぎる値でキーが重ならない。
+        let keyboard = db.keyboard(&Layout::new("de", "")).unwrap();
+        for (asked, stretch) in [(-1., 0.), (f32::NAN, 0.), (1.5, 1.), (16_777_216., 1.)] {
+            assert_eq!(keyboard.stretch(asked), stretch, "{asked}");
+        }
+        let place = |stretch: f32| -> Vec<_> {
+            keyboard
+                .keycaps(KeyboardType::Full, stretch)
+                .into_iter()
+                .map(|k| (k.name, k.x, k.width))
+                .collect()
+        };
+        assert_eq!(place(16_777_216.), place(1.));
         let keyboard = db.keyboard(&Layout::new("us", "")).unwrap();
         assert!(!keyboard.stepped_enter());
         assert_eq!(keyboard.stretch(1.), 0.);

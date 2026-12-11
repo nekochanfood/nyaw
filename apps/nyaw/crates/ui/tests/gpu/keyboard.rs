@@ -155,6 +155,8 @@ pub fn main() -> ExitCode {
             hand.set("trigger/value", 1.);
             // 押している間は、押下色（ホバーより沈む）と波紋（明るく広がって消える）のどちらかでホバーと見分けがつく。
             // 押下色は離すまで続くため、波紋の広がる途中の形（数フレームで過ぎる）を捉えられなくても判定できる。
+            // 波紋は数フレームで過ぎ、ソフトウェアの GPU では描く間隔によって写らないので、ここでは押下だけを確かめる
+            // （押すと波紋が始まることは design の `press_starts_a_ripple_unless_opted_out` が確かめる）。写すのも押下中の絵。
             wait(&format!("press (hovered shade {hovered})"), || {
                 shade().abs_diff(hovered) > 5
             });
@@ -163,7 +165,7 @@ pub fn main() -> ExitCode {
                     .texture
                     .as_ref()
                     .unwrap(),
-                "keyboard-ripple.bmp",
+                "keyboard-pressed.bmp",
             );
             hand.set("trigger/value", 0.);
             // 閉じるボタン（F12 の右）は、ホバーで赤くなる。X を避けた、ボタンの左寄りの画素で見る。

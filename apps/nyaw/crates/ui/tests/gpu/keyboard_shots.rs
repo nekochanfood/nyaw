@@ -85,6 +85,27 @@ fn redraw(
     }
 }
 
+/// [`redraw`] と同じく描き直させ、その描画の絵が届くのを待つ。頼む前と届いた後の両方でキーボードが `layout` を
+/// 表示していることを確かめ、届いた絵がその配列の絵であることを保証する（途中で別の配列に替わって戻っても、
+/// 別の配列の絵をこの配列の名前で残さない）。
+fn redraw_in(
+    remote: &Sender<ui::Remote>,
+    layout: &(String, String),
+    what: &str,
+    prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
+) {
+    let check = |when: &str| {
+        assert_eq!(
+            on_app(remote, shown_layout).as_ref(),
+            Some(layout),
+            "{what}: the keyboard changed its layout ({when} drawing)"
+        );
+    };
+    check("before");
+    redraw(remote, what, prepare);
+    check("after");
+}
+
 /// 表示中の（読み込みの済んだ）キーボードの配列（配列名とバリアント）。
 fn shown_layout(cx: &mut gpui::App) -> Option<(String, String)> {
     ui::keyboard::shown_keyboard(cx, |k| (k.layout.name.clone(), k.layout.variant.clone()))
@@ -290,14 +311,9 @@ pub fn main() -> ExitCode {
                         }
                     };
                     if still {
-                        // OS の配列が遅れて届くと、撮る間に配列が替わりうる。替わっていれば、別の配列の絵をこの配列の
-                        // 名前で残さない。確かめた後も同じ絵なら、確かめた配列の絵。
-                        let shown = on_app(&remote, shown_layout);
-                        assert_eq!(
-                            shown.as_ref(),
-                            Some(&layout),
-                            "{name}: the keyboard changed its layout while being shot"
-                        );
+                        // OS の配列が遅れて届くと、撮る間に配列が替わりうる。その配列のまま描き直した絵も同じなら、
+                        // 確かめた配列の絵（替わっていれば失敗にし、別の配列の絵をこの配列の名前で残さない）。
+                        redraw_in(&remote, &layout, name, |_| {});
                         let m = observer.lock().unwrap();
                         let texture = m.overlays[KEYBOARD].texture.as_ref().unwrap();
                         if last.as_ref().is_some_and(|(rgba, _)| *rgba == texture.rgba) {
@@ -383,8 +399,9 @@ pub fn main() -> ExitCode {
             on_app(&remote, |_| design::drive::hold());
             let mut frames: Vec<Vec<u8>> = Vec::new();
             // 時計を 1 コマ進めて描き直させ、その描画の絵が届くのを待って写す（届かなければコマの番号で失敗にする）。
+            // 各コマが撮っている配列の絵であることも確かめる（録る間に配列が替わって戻っても、混ざらない）。
             let step = |frames: &mut Vec<Vec<u8>>| {
-                redraw(&remote, &format!("frame {}", frames.len()), |_| {
+                redraw_in(&remote, &layout, &format!("frame {}", frames.len()), |_| {
                     design::drive::advance(Duration::from_micros(16_667));
                 });
                 let m = observer.lock().unwrap();
@@ -423,11 +440,6 @@ pub fn main() -> ExitCode {
                 }
             }
             println!("keyboard_shots: {} frames", frames.len());
-            assert_eq!(
-                on_app(&remote, shown_layout).as_ref(),
-                Some(&layout),
-                "the keyboard changed its layout while the Shift recording was made"
-            );
             for (i, rgba) in frames.into_iter().enumerate() {
                 let texture = kernel::vr::mock::MockTexture {
                     width: w,

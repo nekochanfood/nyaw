@@ -23,6 +23,9 @@ mod legend;
 pub use geometry::{KeyShape, KeyboardType, Keycap};
 pub use legend::{KeyIcon, Latch, Legend, Script, hiragana};
 
+/// 6 角形の Enter の右端を伸ばせる上限（1u。[`Keyboard::stretch`]）。設定の上限（`preferences::ENTER_STRETCH_MAX`）と同じ。
+pub const MAX_STRETCH: f32 = 1.;
+
 include!(concat!(env!("OUT_DIR"), "/data.rs"));
 
 /// プロセスで共有する配列データベース（最初の呼び出しで読み込む）。読み込みは XKB の数百ファイルのディスク I/O を伴い、
@@ -418,12 +421,12 @@ impl Keyboard {
         geometry::stepped_enter(self)
     }
 
-    /// 右端を伸ばす量（1u）。Enter が 6 角形のときだけ `stretch`（負と数でない値は 0）、長方形の Enter（ANSI）では 0。
-    /// 伸ばすと Enter の右側と、同じ右端に並ぶキー（Backspace・右 Shift・右 Ctrl）が伸び、その右の
-    /// キー（矢印・ナビゲーション・テンキー）はその分右へずれる。
+    /// 右端を伸ばす量（1u）。Enter が 6 角形のときだけ `stretch` を 0〜[`MAX_STRETCH`] に収めた値（数でない値は 0）、
+    /// 長方形の Enter（ANSI）では 0。伸ばすと Enter の右側と、同じ右端に並ぶキー（Backspace・右 Shift・右 Ctrl）が
+    /// 伸び、その右のキー（矢印・ナビゲーション・テンキー）はその分右へずれる。
     pub fn stretch(&self, stretch: f32) -> f32 {
         if self.stepped_enter() && stretch.is_finite() {
-            stretch.max(0.)
+            stretch.clamp(0., MAX_STRETCH)
         } else {
             0.
         }
