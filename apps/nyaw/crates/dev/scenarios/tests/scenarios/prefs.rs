@@ -585,9 +585,9 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
     assert_eq!(kit.bounds("keyboard-preview-card"), shown);
     let key = kit.bounds("key-AC01");
     let next = kit.bounds("key-AC02");
-    // 位置と大きさはピクセルに丸められるため、接するキーの間は 1px 未満ずれる。
+    // 左端と幅はそれぞれピクセルに丸められるため、接するキーの間は 1px までずれる。
     assert!(
-        f32::from(next.left() - key.right()).abs() < 1.0,
+        f32::from(next.left() - key.right()).abs() <= 1.0,
         "{key:?} {next:?}"
     );
 }

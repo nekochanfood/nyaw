@@ -219,9 +219,10 @@ pub(crate) fn glyph(symbol: Keysym) -> Option<String> {
     symbol.char().filter(|c| !invisible(*c)).map(String::from)
 }
 
-/// 大きさだけが違う対（`a` と `A`、`ф` と `Ф`）。
+/// 大きさだけが違う対（`a` と `A`、`ф` と `Ф`）。`b` の小文字が `a` の対も含める（`ß` の大文字は `SS` だが、`ẞ` の
+/// 小文字は `ß`）。`b` の大文字が `a` になるだけの字は別の字とみなす（de の `I` のキーの AltGr と Shift の `ı`）。
 fn case_pair(a: &str, b: &str) -> bool {
-    a != b && (a.to_uppercase() == b || a.to_lowercase() == b)
+    a != b && (a.to_uppercase() == b || a.to_lowercase() == b || b.to_lowercase() == a)
 }
 
 /// カタカナをひらがなに直す（長音符などのほかの文字はそのまま）。
@@ -276,7 +277,8 @@ pub(crate) const LETTER_KEYS: [&str; 26] = [
 ];
 
 impl Keyboard {
-    /// キー `code` の刻印。文字を入力しないキー（修飾キー、移動キーなど）は主（キーの名前）だけを持つ。
+    /// キー `code` の刻印。文字を入力しないキー（修飾キー、移動キーなど）は主にキーの名前を持ち、ほかの水準に字が
+    /// あるときだけ Shift と AltGr の字も持つ。
     pub fn legend(&self, code: u16) -> Legend {
         let key = Keycode::from_evdev(u32::from(code));
         let (group, mods) = (self.components.group, self.components.mods);
@@ -360,16 +362,16 @@ impl Keyboard {
                 .filter(|nav| *nav != legend.main);
             return legend;
         }
-        // 文字を入力しないキー（Tab・Enter 等の制御文字と、文字の無いキー）は名前だけ。主の字が見えない文字
-        // （ゼロ幅の結合子など）のキーも、ほかの水準の字は刻印する。今の水準に割り当てが無いだけのキー（fr(mac) の
-        // `AE01` は AltGr で `VoidSymbol`）も、Shift と AltGr の字は刻印する。
+        // 今の水準が文字を入力しないキー（Tab・Enter 等の制御文字、修飾キー）は主に名前を刻印する。ほかの水準に
+        // 字があれば、Shift と AltGr の字は刻印する（lv(apostrophe) の `AC11` は AltGr のラッチで、Shift で `"`、
+        // AltGr で `'`）。Tab や Enter は、ほかの水準も制御文字なので名前だけになる。主の字が見えない文字（ゼロ幅の
+        // 結合子など）のキーと、今の水準に割り当てが無いだけのキー（fr(mac) の `AE01` は AltGr で `VoidSymbol`）も、
+        // Shift と AltGr の字は刻印する。
         let empty = first.is_none_or(|f| matches!(f.name(), Some("VoidSymbol" | "NoSymbol")));
         let character = first.is_some_and(|f| {
             f.name().and_then(dead_glyph).is_some() || f.char().is_some_and(|c| !c.is_control())
         });
-        if !character && !empty {
-            return legend;
-        }
+        let named = !character && !empty;
         let main = legend.main.clone();
         let differs = |text: &String, others: &[&Option<String>]| {
             *text != main
@@ -387,6 +389,10 @@ impl Keyboard {
                     differs(t, &[&legend.shift])
                         && !legend.shift.as_deref().is_some_and(|s| case_pair(s, t))
                 });
+        }
+        // 併記する文字体系の字は、文字を入力するキーにだけ刻印する。
+        if named {
+            return legend;
         }
         if let Some((plain, shifted)) = self
             .script
@@ -685,6 +691,41 @@ mod tests {
         assert_eq!(seen[0], seen[1]);
         // 角は通常の水準（`comma`）に従う。
         assert_eq!(seen[0], (".".to_owned(), Some(",".to_owned())));
+    }
+
+    #[test]
+    fn case_pairs_include_the_capital_sharp_s_but_not_the_dotless_i() {
+        assert!(case_pair("a", "A") && case_pair("A", "a"));
+        assert!(case_pair("ß", "ẞ") && case_pair("ẞ", "ß"));
+        assert!(!case_pair("I", "ı"));
+        // de の `I` のキーは、Shift 中も AltGr と Shift の `ı` を刻印する。
+        let mut de = keyboard("de", "");
+        de.click(de.code("LFSH").unwrap());
+        let i = legend(&de, "AD08");
+        assert_eq!(
+            (i.main.as_str(), i.alt_gr.as_deref()),
+            ("I", Some("ı")),
+            "{i:?}"
+        );
+    }
+
+    #[test]
+    fn a_modifier_key_still_shows_the_characters_on_its_other_levels() {
+        // lv(apostrophe) の `AC11` は AltGr のラッチだが、Shift で `"`、AltGr で `'` を入力する。
+        let lv = keyboard("lv", "apostrophe");
+        let quote = legend(&lv, "AC11");
+        assert_eq!(
+            (
+                quote.main.as_str(),
+                quote.shift.as_deref(),
+                quote.alt_gr.as_deref()
+            ),
+            ("AltGr", Some("\""), Some("'")),
+            "{quote:?}"
+        );
+        // ほかの水準も制御文字のキーは名前だけ。
+        let tab = legend(&lv, "TAB");
+        assert!(!tab.has_extras(), "{tab:?}");
     }
 
     #[test]

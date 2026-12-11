@@ -390,6 +390,9 @@ impl KeyboardView {
             if let Some(keyboard) = &mut self.keyboard {
                 keyboard.reset();
             }
+            // 種類を変えると押している状態を解くので、前の種類の刻印から動き出さない（大きさの同じキーでも、解いた後の
+            // 字をすぐに見せる）。
+            self.swaps.clear();
         }
     }
 
@@ -1665,19 +1668,40 @@ mod tests {
                             );
                         }
                     }
-                    // 計画にない刻印（Shift を押す前の字など）は残っていない。
-                    if shifted {
-                        for selector in before.difference(&planned) {
-                            assert!(
-                                cx.debug_bounds(Box::leak(selector.clone().into_boxed_str()))
-                                    .is_none(),
-                                "{name}({variant}) {kind:?}: {selector} is still drawn after Shift"
-                            );
-                        }
-                        if name == "us" {
-                            assert!(before.contains("legend-AE01-1"));
-                            assert!(!planned.contains("legend-AE01-1"));
-                        }
+                    // 描かれた刻印は計画のとおりで、計画にない刻印（Shift を押す前の字や、計画に一度もない字）は無い。
+                    let drawn: std::collections::HashSet<String> = cx
+                        .debug_selectors()
+                        .into_iter()
+                        .filter(|selector| {
+                            keys.iter().any(|key| {
+                                [
+                                    legend::Role::Main,
+                                    legend::Role::Shift,
+                                    legend::Role::AltGr,
+                                    legend::Role::Script,
+                                    legend::Role::ScriptShift,
+                                    legend::Role::Corner,
+                                ]
+                                .into_iter()
+                                .any(|role| {
+                                    selector.starts_with(&format!(
+                                        "{}-{}-",
+                                        role.selector(),
+                                        key.name
+                                    ))
+                                }) || *selector == format!("latch-{}", key.name)
+                                    || *selector == format!("latch-off-{}", key.name)
+                            })
+                        })
+                        .collect();
+                    assert_eq!(
+                        drawn.difference(&planned).collect::<Vec<_>>(),
+                        Vec::<&String>::new(),
+                        "{name}({variant}) {kind:?} shifted: {shifted}: legends drawn but not planned"
+                    );
+                    if shifted && name == "us" {
+                        assert!(before.contains("legend-AE01-1"));
+                        assert!(!planned.contains("legend-AE01-1"));
                     }
                     before = planned;
                 }

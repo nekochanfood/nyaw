@@ -530,11 +530,16 @@ pub fn run_shell(
                                 slots.last[panel] = Some(f);
                             }
                         }
-                        Some(Err(e)) if !warned => {
-                            logger::error!("cannot get panel render", error = e, panel = panel);
-                            warned = true;
+                        Some(Err(e)) => {
+                            // 失敗した描画の絵は捨てたため、次のフレームで描き直して最新の絵を出す（時刻の更新まで
+                            // 再描画しないパネルでも、古い絵を残さない）。
+                            slots.drawn[panel] = None;
+                            if !warned {
+                                logger::error!("cannot get panel render", error = e, panel = panel);
+                                warned = true;
+                            }
                         }
-                        _ => {}
+                        None => {}
                     }
                 }
                 slots.forget_closed(|p| kernel.panel(p).closed);

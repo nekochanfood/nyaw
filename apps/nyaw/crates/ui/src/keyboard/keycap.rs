@@ -60,7 +60,7 @@ pub(super) fn key_legend(
             Mark::Dot { lit } => content = content.child(dot_mark(placed, *lit, name, theme)),
         }
     }
-    let to = swap::inks(&marks, theme.neutral_text, theme.neutral_text_low);
+    let to = swap::inks(&marks);
     let mut slot = motion.swaps.remove(name);
     let (inks, moving) = swap::Swap::show(
         &mut slot,
@@ -74,7 +74,10 @@ pub(super) fn key_legend(
         motion.swaps.insert(name.clone(), slot);
     }
     content
-        .children(inks.into_iter().map(|ink| ink_mark(ink, name)))
+        .children(inks.into_iter().map(|ink| {
+            let color = ink.color(theme.neutral_text, theme.neutral_text_low);
+            ink_mark(ink, color, name)
+        }))
         .into_any_element()
 }
 
@@ -138,8 +141,8 @@ fn dot_mark(placed: &Placed, lit: bool, name: &str, theme: &Theme) -> gpui::Div 
         .bg(rgba(color))
 }
 
-/// 字 1 つ。移動の機能の矢印はキャレットのアイコン（主字は太線、補助の字は細線で薄く）。
-fn ink_mark(ink: swap::Ink, name: &str) -> gpui::AnyElement {
+/// 字 1 つを `color` で描く。移動の機能の矢印はキャレットのアイコン（主字は太線、補助の字は細線で薄く）。
+fn ink_mark(ink: swap::Ink, color: u32, name: &str) -> gpui::AnyElement {
     let selector = format!("{}-{name}-{}", ink.role.selector(), ink.text);
     let place = div()
         .debug_selector(move || selector)
@@ -158,7 +161,7 @@ fn ink_mark(ink: swap::Ink, name: &str) -> gpui::AnyElement {
                 design::icon(icon)
                     .weight(weight)
                     .size(px(ink.size))
-                    .color(rgba(ink.color)),
+                    .color(rgba(color)),
             )
             .into_any_element();
     }
@@ -167,7 +170,7 @@ fn ink_mark(ink: swap::Ink, name: &str) -> gpui::AnyElement {
         .text_size(px(ink.size))
         .line_height(px(ink.size))
         .font_weight(gpui::FontWeight(ink.weight))
-        .text_color(rgba(ink.color))
+        .text_color(rgba(color))
         .child(ink.text)
         .into_any_element()
 }

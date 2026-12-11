@@ -24,8 +24,11 @@ pub struct Ink {
     pub caret: bool,
     /// 太さ（400〜700）。
     pub weight: f32,
-    /// 0xRRGGBBAA（出入りの途中は透明度を含む）。
-    pub color: u32,
+    /// 字の色の濃さ（0 で補助の字の色、1 で主字の色。入れ替えの途中は間）。色そのものは描くときにテーマから求めるので、
+    /// 動いている途中にテーマが変わっても、ほかの字と同じ色に移る。
+    pub tone: f32,
+    /// 不透明度（出入りの途中は 1 未満）。
+    pub opacity: f32,
 }
 
 /// 太字・通常の太さ。
@@ -40,6 +43,18 @@ impl Ink {
         self.weight >= (BOLD + NORMAL) / 2.
     }
 
+    /// 今のテーマの主字の色（`strong`）と補助の字の色（`weak`）で求めた、描く色（0xRRGGBBAA）。
+    pub fn color(&self, strong: u32, weak: u32) -> u32 {
+        let base = if self.tone >= 1. {
+            strong
+        } else if self.tone <= 0. {
+            weak
+        } else {
+            design::components::mix(weak, strong, self.tone)
+        };
+        with_opacity(base, self.opacity)
+    }
+
     /// 中心を保ったまま `scale` 倍にし、不透明度を `opacity` 倍にした字。横は字の幅、縦は字の大きさで中心を保つ。
     fn faded(&self, scale: f32, opacity: f32) -> Self {
         let (size, width) = (self.size * scale, self.width * scale);
@@ -48,7 +63,7 @@ impl Ink {
             top: self.top + (self.size - size) / 2.,
             size,
             width,
-            color: with_opacity(self.color, opacity),
+            opacity: self.opacity * opacity,
             ..self.clone()
         }
     }
@@ -74,9 +89,9 @@ impl Ink {
     }
 }
 
-/// 置いた刻印のうち字（[`Mark::Text`]）を、描く見た目にする。主字（太字）と効いている間の角の名前は `strong`、
-/// 補助の字と角の名前は `weak` の色。
-pub fn inks(marks: &[Placed], strong: u32, weak: u32) -> Vec<Ink> {
+/// 置いた刻印のうち字（[`Mark::Text`]）を、描く見た目にする。主字（太字）と効いている間の角の名前は主字の色、
+/// 補助の字と角の名前は補助の字の色（[`Ink::color`]）。
+pub fn inks(marks: &[Placed]) -> Vec<Ink> {
     marks
         .iter()
         .filter_map(|placed| {
@@ -97,7 +112,8 @@ pub fn inks(marks: &[Placed], strong: u32, weak: u32) -> Vec<Ink> {
                 width: glyph.width,
                 caret: glyph.caret,
                 weight: if glyph.bold { BOLD } else { NORMAL },
-                color: if dark { strong } else { weak },
+                tone: if dark { 1. } else { 0. },
+                opacity: 1.,
             })
         })
         .collect()
@@ -130,7 +146,8 @@ pub fn blend(from: &[Ink], to: &[Ink], t: f32) -> Vec<Ink> {
                         width: lerp(from.width, to.width),
                         caret: to.caret,
                         weight: lerp(from.weight, to.weight),
-                        color: design::components::mix(from.color, to.color, t),
+                        tone: lerp(from.tone, to.tone),
+                        opacity: lerp(from.opacity, to.opacity),
                     }
                 }
                 // 新しく出る字: 縮めて透明な状態から膨らませる。
@@ -223,7 +240,8 @@ mod tests {
             width: size,
             caret: false,
             weight: if bold { BOLD } else { NORMAL },
-            color: if bold { STRONG } else { WEAK },
+            tone: if bold { 1. } else { 0. },
+            opacity: 1.,
         }
     }
 
@@ -252,8 +270,8 @@ mod tests {
         for text in ["1", "!"] {
             let (a, b) = (find(&start, text), find(&before, text));
             assert_eq!(
-                (a.left, a.top, a.size, a.weight, a.color),
-                (b.left, b.top, b.size, b.weight, b.color)
+                (a.left, a.top, a.size, a.weight, a.tone, a.opacity),
+                (b.left, b.top, b.size, b.weight, b.tone, b.opacity)
             );
         }
     }
@@ -266,7 +284,8 @@ mod tests {
         let one = find(&mid, "1");
         assert_eq!((one.left, one.top, one.size), (23., 28., 16.5));
         assert_eq!(one.weight, 550.);
-        assert!(one.color != STRONG && one.color != WEAK);
+        let color = one.color(STRONG, WEAK);
+        assert!(color != STRONG && color != WEAK);
         let bang = find(&mid, "!");
         assert_eq!((bang.left, bang.top, bang.size), (24., 28., 16.5));
         assert_eq!(bang.role, Role::Main, "行き先の役割で呼ぶ");
@@ -289,9 +308,9 @@ mod tests {
         let small = find(&mid, "ぃ");
         assert_eq!(small.size, 15.);
         assert_eq!((small.left, small.top), (22.5, 18.5), "中心を保って縮める");
-        assert_eq!(small.color & 0xff, 0x80);
+        assert_eq!(small.color(STRONG, WEAK) & 0xff, 0x80);
         let gone = find(&mid, "e");
-        assert_eq!(gone.color & 0xff, 0x80);
+        assert_eq!(gone.color(STRONG, WEAK) & 0xff, 0x80);
         // 字の幅が大きさと違う字も、横の中心を字の幅で保つ。
         let wide = Ink {
             width: 6.,
@@ -315,11 +334,11 @@ mod tests {
             (plain(), false),
             "初めて置くときは動かさない"
         );
-        // 色だけ変わっても動かさない。
+        // 色だけ変わっても（効いている間の角の名前の点灯など）動かさない。
         let recolored: Vec<_> = plain()
             .into_iter()
             .map(|i| Ink {
-                color: 0x112233ff,
+                tone: 1. - i.tone,
                 ..i
             })
             .collect();
@@ -333,6 +352,9 @@ mod tests {
         let (mid, _) = Swap::show(&mut swap, shifted(), frame, later, true);
         let size = find(&mid, "1").size;
         assert!(11. < size && size < 22., "{size}");
+        // 動いている途中も、色は描くときのテーマの色から求める（途中でテーマが変わっても古い色が混ざらない）。
+        let theme = 0x445566ff;
+        assert_eq!(find(&mid, "1").color(theme, theme), theme);
         // 途中で Shift を離す: 今の大きさから戻り始める。
         let (back, moving) = Swap::show(&mut swap, plain(), frame, later, true);
         assert!(moving);
