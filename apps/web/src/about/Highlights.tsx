@@ -8,13 +8,22 @@ import { WatchIcon } from "@phosphor-icons/react/dist/csr/Watch";
 import { animate, utils } from "animejs";
 import useEmblaCarousel from "embla-carousel-react";
 import { WheelGesturesPlugin } from "embla-carousel-wheel-gestures";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { DesktopFilm } from "@/about/DesktopFilm";
 import { ForwardFilm } from "@/about/ForwardFilm";
 import { RustLogo } from "@/about/RustLogo";
 import { WristDots } from "@/about/WristDots";
-import { useT } from "@/i18n/index";
+import { translate, useLocale, useT } from "@/i18n/index";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
 import {
@@ -32,78 +41,86 @@ import {
  */
 type Slide = { icon: ReactNode; art?: (active: boolean) => ReactNode; title: string; body: string };
 
+/**
+ * 言語が変わるまで同じ配列を返す。スライドは選ばれているかどうかが変わったものだけを描き直し（SlideItem）、入れ替えの
+ * たびに全部の絵（文字盤の画像など）を描き直さない
+ */
 function useSlides(): Slide[] {
-  const t = useT("about");
-  return [
-    {
-      icon: (
-        <CodeIcon
-          aria-hidden
-          weight="fill"
-          viewBox="24 40 208 176"
-          className={cx(decorIconClass, "aspect-13/11")}
-        />
-      ),
-      art: () => <RustLogo className="h-2/5 w-auto" />,
-      title: t("highlight_rust_title"),
-      body: t("highlight_rust_body"),
-    },
-    {
-      icon: (
-        <DesktopIcon
-          aria-hidden
-          weight="fill"
-          viewBox="24 40 208 192"
-          className={cx(decorIconClass, "aspect-13/12")}
-        />
-      ),
-      // ダッシュボードを開き、デスクトップ（KDE Plasma のスクリーンショット）を映す動き
-      art: (active) => <DesktopFilm active={active} />,
-      title: t("highlight_desktop_title"),
-      body: t("highlight_desktop_body"),
-    },
-    {
-      icon: (
-        <WatchIcon
-          aria-hidden
-          weight="fill"
-          viewBox="48 16 160 224"
-          className={cx(decorIconClass, "aspect-5/7")}
-        />
-      ),
-      // デザイン、時刻、色の違う wrist の文字盤を水玉のように並べる
-      art: () => <WristDots />,
-      title: t("highlight_wrist_title"),
-      body: t("highlight_wrist_body"),
-    },
-    {
-      icon: (
-        <PaperPlaneTiltIcon
-          aria-hidden
-          weight="fill"
-          viewBox="8 24 224 224"
-          className={cx(decorIconClass, "aspect-square")}
-        />
-      ),
-      // 映した画面から画像や文字をパネルの外へドラッグして VR ゲームへ送る動き
-      art: (active) => <ForwardFilm active={active} />,
-      title: t("highlight_forward_title"),
-      body: t("highlight_forward_body"),
-    },
-    // ponytail: 残りはまだ仮。機能が決まったら、ここに足す
-    {
-      icon: (
-        <StarIcon
-          aria-hidden
-          weight="fill"
-          viewBox="16 16 224 216"
-          className={cx(decorIconClass, "aspect-28/27")}
-        />
-      ),
-      title: t("highlight_title", { n: 5 }),
-      body: t("highlight_body"),
-    },
-  ];
+  const locale = useLocale();
+  return useMemo<Slide[]>(() => {
+    const t = (key: Parameters<typeof translate<"about">>[2], vars?: Record<string, number>) =>
+      translate(locale, "about", key, vars);
+    return [
+      {
+        icon: (
+          <CodeIcon
+            aria-hidden
+            weight="fill"
+            viewBox="24 40 208 176"
+            className={cx(decorIconClass, "aspect-13/11")}
+          />
+        ),
+        art: () => <RustLogo className="h-2/5 w-auto" />,
+        title: t("highlight_rust_title"),
+        body: t("highlight_rust_body"),
+      },
+      {
+        icon: (
+          <DesktopIcon
+            aria-hidden
+            weight="fill"
+            viewBox="24 40 208 192"
+            className={cx(decorIconClass, "aspect-13/12")}
+          />
+        ),
+        // ダッシュボードを開き、デスクトップ（KDE Plasma のスクリーンショット）を映す動き
+        art: (active) => <DesktopFilm active={active} />,
+        title: t("highlight_desktop_title"),
+        body: t("highlight_desktop_body"),
+      },
+      {
+        icon: (
+          <WatchIcon
+            aria-hidden
+            weight="fill"
+            viewBox="48 16 160 224"
+            className={cx(decorIconClass, "aspect-5/7")}
+          />
+        ),
+        // デザイン、時刻、色の違う wrist の文字盤を水玉のように並べる
+        art: () => <WristDots />,
+        title: t("highlight_wrist_title"),
+        body: t("highlight_wrist_body"),
+      },
+      {
+        icon: (
+          <PaperPlaneTiltIcon
+            aria-hidden
+            weight="fill"
+            viewBox="8 24 224 224"
+            className={cx(decorIconClass, "aspect-square")}
+          />
+        ),
+        // 映した画面から画像や文字をパネルの外へドラッグして VR ゲームへ送る動き
+        art: (active) => <ForwardFilm active={active} />,
+        title: t("highlight_forward_title"),
+        body: t("highlight_forward_body"),
+      },
+      // ponytail: 残りはまだ仮。機能が決まったら、ここに足す
+      {
+        icon: (
+          <StarIcon
+            aria-hidden
+            weight="fill"
+            viewBox="16 16 224 216"
+            className={cx(decorIconClass, "aspect-28/27")}
+          />
+        ),
+        title: t("highlight_title", { n: 5 }),
+        body: t("highlight_body"),
+      },
+    ];
+  }, [locale]);
 }
 
 /**
@@ -129,13 +146,49 @@ const CARETS = { prev: CaretLeftIcon, next: CaretRightIcon };
 /** 説明を入れ替えるときに横へ動かす量（px） */
 const SHIFT = 64;
 
+/** 選ばれているかどうかが変わったときだけ描き直すスライド（絵の枠）。キーボードでは前後のボタンで選ぶので、フォーカスは受けない */
+const SlideItem = memo(function SlideItem({
+  slide,
+  index,
+  active,
+  onPick,
+}: {
+  slide: Slide;
+  index: number;
+  active: boolean;
+  onPick: (i: number) => void;
+}) {
+  return (
+    <li className={`@container min-w-0 shrink-0 grow-0 ${slideWidth}`}>
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={slide.title}
+        onClick={() => onPick(index)}
+        className={cx(
+          "relative flex w-full items-center justify-center rounded-(--radius-xl) bg-card text-neutral-text transition-opacity dark:bg-[black] duration-(--duration-slow)",
+          imageSize,
+          // 選んでいないスライドは薄くして目立たせない
+          !active && "cursor-pointer opacity-40 hover:opacity-60",
+        )}
+      >
+        {slide.art?.(active)}
+      </button>
+    </li>
+  );
+});
+
 /**
  * About ページの特徴のカルーセル。見出しの下に、特徴の絵（大きさは imageSize）を横に並べ、選んだものを
  * 列の左端に止める。説明が左にそろうので、最後のスライドも右に空きを出して列の左端に止める（containScroll を切る）。
  * スワイプ、ドラッグ、タッチパッドの横のスワイプは Embla Carousel が受け持ち、スライドごとにぴったり止める（途中で止めず、
  * 飛ばさない）。列の外のスライドも画面の左右の端まで見せ、端は地の色へ溶かす（styles.css の .highlights-fade）。選んでいない
  * スライドは薄くし、押すと選ぶ。アイコン、題名、説明は絵の下の左に 1 組だけ置き、選んだスライドのものに替える。前後のボタンは、
- * キーボードとマウスでは見出しの横に、主にタッチで操作する端末（pointer: coarse）では絵の並びの左右の端に重ねて出す
+ * キーボードとマウスでは見出しの横に、主にタッチで操作する端末（pointer: coarse）では絵の並びの左右の端に重ねて出す。
+ *
+ * 全体を画面の幅に広げ、横にはみ出した分を切る（overflow-x: clip）。入れ替えで横へ動く説明や、端に重ねたボタンが画面の
+ * 右の外へ出ると、ページが横に広がる。Android の Chrome は、body が横を切っていても、その幅まで画面を横に動かせるように
+ * して、横のスクロールバーを一瞬出す
  */
 export function Highlights() {
   const t = useT("about");
@@ -147,8 +200,8 @@ export function Highlights() {
     plugins,
   );
   const [selected, setSelected] = useState(0);
-  // 抜けていく前の説明（動きを減らす設定では出さない）と、進んだ向き（次へ 1、前へ -1）
-  const [leaving, setLeaving] = useState<number | null>(null);
+  // 抜けていく途中の説明（動きを減らす設定では出さない）と、進んだ向き（次へ 1、前へ -1）
+  const [leaving, setLeaving] = useState<number[]>([]);
   const step = useRef<1 | -1>(1);
   const last = useRef(0);
   const [edges, setEdges] = useState({ prev: false, next: true });
@@ -158,11 +211,16 @@ export function Highlights() {
       const i = api.selectedScrollSnap();
       if (i !== last.current) {
         step.current = i > last.current ? 1 : -1;
-        setLeaving(reducedMotion() ? null : last.current);
+        const from = last.current;
+        setLeaving((l) =>
+          reducedMotion() ? [] : [...l.filter((n) => n !== i && n !== from), from],
+        );
         last.current = i;
       }
       setSelected(i);
-      setEdges({ prev: api.canScrollPrev(), next: api.canScrollNext() });
+      const prev = api.canScrollPrev();
+      const next = api.canScrollNext();
+      setEdges((e) => (e.prev === prev && e.next === next ? e : { prev, next }));
     };
     update();
     api.on("select", update).on("reInit", update);
@@ -171,39 +229,73 @@ export function Highlights() {
     };
   }, [api]);
 
-  // 説明の入れ替え。前の説明が進んだ向きと逆の側へ抜けて消えてから、新しい説明が進んだ向きの側から入る（重ならないように、
-  // 入りは抜けの長さだけ遅らせ、それまでは隠す）。抜けた説明は消す。最初の表示と、動きを減らす設定では動かさない
-  const outRef = useRef<HTMLDivElement>(null);
-  const inRef = useRef<HTMLDivElement>(null);
+  /*
+    説明の入れ替え。前の説明が進んだ向きと逆の側へ抜けて消えてから、新しい説明が進んだ向きの側から入る（重ならないように、
+    入りは抜けの長さだけ遅らせ、それまでは隠す）。抜けた説明は消す。最初の表示と、動きを減らす設定では動かさない。
+    説明はスライドの数だけ最初から置いておき、抜ける間も入る間も同じ要素を使い続け、動きは今の濃さと位置から続ける。続けて
+    入れ替えると、まだ隠れたままの説明が抜ける側に回るが、要素を作り直すと濃さが戻って一瞬見えるので、作り直さない
+  */
+  const nodes = useRef(new Map<number, HTMLDivElement>());
+  const anims = useRef(new Map<number, { cancel: () => void }>());
+  const shown = useRef(selected);
   useLayoutEffect(() => {
-    const out = outRef.current;
-    const incoming = inRef.current;
-    if (!out || !incoming) return;
+    const from = shown.current;
+    shown.current = selected;
+    if (from === selected) return;
+    if (reducedMotion()) {
+      // 動きの途中で設定が変わっても、前の説明を消して選んだ説明を出す
+      for (const i of [from, selected]) anims.current.get(i)?.cancel();
+      const out = nodes.current.get(from);
+      const incoming = nodes.current.get(selected);
+      if (out) utils.set(out, { opacity: 0, x: 0 });
+      if (incoming) utils.set(incoming, { opacity: 1, x: 0 });
+      return;
+    }
     const shift = step.current * SHIFT;
     const outTime = duration("normal");
-    const anims = [
-      animate(out, {
-        opacity: 0,
-        x: -shift,
-        duration: outTime,
-        ease: "in(2)",
-        onComplete: () => setLeaving(null),
-      }),
-      utils.set(incoming, { opacity: 0, x: shift }),
+    const out = nodes.current.get(from);
+    if (out) {
+      anims.current.get(from)?.cancel();
+      anims.current.set(
+        from,
+        animate(out, {
+          opacity: 0,
+          x: -shift,
+          duration: outTime,
+          ease: "in(2)",
+          onComplete: () => {
+            anims.current.delete(from);
+            setLeaving((l) => l.filter((n) => n !== from));
+          },
+        }),
+      );
+    }
+    const incoming = nodes.current.get(selected);
+    if (!incoming) return;
+    anims.current.get(selected)?.cancel();
+    // 抜けている途中で戻ってきた説明は、見えている濃さと位置からそのまま戻す。隠れていた説明は進んだ向きの側から入れる
+    const visible = Number(incoming.style.opacity || 0) > 0;
+    if (!visible) utils.set(incoming, { opacity: 0, x: shift });
+    anims.current.set(
+      selected,
       animate(incoming, {
         opacity: 1,
         x: 0,
-        delay: outTime,
+        delay: visible ? 0 : outTime,
         duration: duration("slow"),
         ease: "out(2)",
       }),
-    ];
-    return () => anims.forEach((a) => a.cancel());
+    );
   }, [selected]);
+  useEffect(() => {
+    const running = anims.current;
+    return () => running.forEach((a) => a.cancel());
+  }, []);
+
   // 動きを減らす設定では、滑らせずに切り替える。ドラッグの終わりの押し上げは、Embla が押したことにしない
   const go = (dir: Dir) =>
     dir === "prev" ? api?.scrollPrev(reducedMotion()) : api?.scrollNext(reducedMotion());
-  const pick = (i: number) => api?.scrollTo(i, reducedMotion());
+  const pick = useCallback((i: number) => api?.scrollTo(i, reducedMotion()), [api]);
 
   const caret = (dir: Dir, { disabled, className }: { disabled?: boolean; className?: string }) => {
     const Icon = CARETS[dir];
@@ -232,7 +324,11 @@ export function Highlights() {
   );
 
   return (
-    <section aria-labelledby="highlights" aria-roledescription="carousel">
+    <section
+      aria-labelledby="highlights"
+      aria-roledescription="carousel"
+      className="ml-[calc(50%-50vw)] w-screen overflow-x-clip px-[calc(50vw-50%)]"
+    >
       <div className="flex items-end justify-between gap-6">
         <h2 id="highlights" className={sectionHeadingClass}>
           {t("highlights_heading")}
@@ -255,23 +351,7 @@ export function Highlights() {
           <div ref={viewport}>
             <ul className={`flex touch-pan-y ${gapOffset}`}>
               {slides.map((slide, i) => (
-                <li key={i} className={`@container min-w-0 shrink-0 grow-0 ${slideWidth}`}>
-                  {/* キーボードでは前後のボタンで選ぶので、フォーカスは受けない */}
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    aria-label={slide.title}
-                    onClick={() => pick(i)}
-                    className={cx(
-                      "relative flex w-full items-center justify-center rounded-(--radius-xl) bg-card text-neutral-text transition-opacity dark:bg-[black] duration-(--duration-slow)",
-                      imageSize,
-                      // 選んでいないスライドは薄くして目立たせない
-                      i !== selected && "cursor-pointer opacity-40 hover:opacity-60",
-                    )}
-                  >
-                    {slide.art?.(i === selected)}
-                  </button>
-                </li>
+                <SlideItem key={i} slide={slide} index={i} active={i === selected} onPick={pick} />
               ))}
             </ul>
           </div>
@@ -296,22 +376,28 @@ export function Highlights() {
       </div>
       {/*
         選んだスライドの説明。切り替わったら読み上げる。幅はスライドの並びと同じ組で測る。切り替えでは、前の説明を進んだ向きと
-        逆へ抜き、新しい説明を進んだ向きから入れる。2 つは同じ升に重ねる
+        逆へ抜き、新しい説明を進んだ向きから入れる。抜けていくものと入ってくるものは同じ升に重ね、入ってくるものを上に置く。
+        選んでいない説明も最初から隠して置く（高さには数えない）。和文の書体（Adobe Fonts）はページにある字の分だけを後から
+        読み足すので、初めて出す説明を入れ替えのたびに足すと、その場で書体を読み足して組み直し、動きが止まる
       */}
-      <div aria-live="polite" className={cx("grid", gapOffset)}>
-        {leaving !== null && (
+      <div aria-live="polite" className={cx("relative grid", gapOffset)}>
+        {slides.map((_, i) => (
           <div
-            key={`out-${leaving}`}
-            ref={outRef}
-            aria-hidden
-            className={`pointer-events-none col-start-1 row-start-1 ${slideWidth}`}
+            key={i}
+            ref={(el) => {
+              if (el) nodes.current.set(i, el);
+              else nodes.current.delete(i);
+            }}
+            aria-hidden={i !== selected || undefined}
+            className={cx(
+              `col-start-1 row-start-1 ${slideWidth}`,
+              i === selected ? "z-10" : "pointer-events-none",
+              i !== selected && !leaving.includes(i) && "invisible absolute top-0 left-0 opacity-0",
+            )}
           >
-            {description(leaving)}
+            {description(i)}
           </div>
-        )}
-        <div ref={inRef} key={selected} className={`col-start-1 row-start-1 ${slideWidth}`}>
-          {description(selected)}
-        </div>
+        ))}
       </div>
     </section>
   );
