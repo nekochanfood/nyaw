@@ -77,9 +77,7 @@ fn only_the_grabbing_hand_releases(cx: &mut TestAppContext) {
     let from = |cx: &mut gpui::VisualTestContext, hand: u8| {
         cx.update(|_, cx| cx.set_global(InputSource(Some(hand), Default::default())));
     };
-    from(cx, 1);
-    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
-    // 描き直し（覆い）より先に届いたもう一方の手の押下は、つかんだ手を替えず、値も動かさない。
+    // 手 1 の押下の後、描き直し（覆い）より先に届いたもう一方の手の押下は、つかんだ手を替えず、値も動かさない。
     let s = cx.debug_bounds("s").unwrap();
     cx.update(|window, cx| {
         for (hand, x) in [(1, at.x), (0, s.origin.x + px(1.0))] {
