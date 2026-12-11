@@ -4,8 +4,8 @@
 //!
 //! - **主（`main`）**: 今の修飾キーの状態で押すと入力される文字（[`Keyboard::label`]）。
 //! - **Shift（`shift`）**: Shift を切り替えると入力される文字。英字の大文字と小文字のように、大きさだけが違う対は省く
-//!   （どの配列のキーボードも、英字・キリル文字・ギリシャ文字は片方だけを刻印する）。テンキーでは、Shift（と NumLock）で
-//!   切り替わる数字と移動の機能の組（`7` と `Home`）。
+//!   （どの配列のキーボードも、英字・キリル文字・ギリシャ文字は片方だけを刻印する）。テンキーは持たない。
+//! - **角（`corner`）**: テンキーの移動の機能（`7` のキーの `Home`）。テンキーの主は、Num Lock と修飾キーの状態によらず数字。
 //! - **AltGr（`alt_gr`）**: 第 3 水準（AltGr）で入力される文字。ISO 配列のキーボードがキーの右下に刻印するもの。
 //! - **別の文字体系（`script`、`script_shift`）**: 配列が入力する文字とは別に、その国のキーボードが併記する文字体系。
 //!   日本語の配列（`jp`）はかな（かな入力の配列なら英字）、ラテン文字以外の配列（キリル文字、ギリシャ文字、アラビア文字など）は
@@ -272,12 +272,20 @@ impl Keyboard {
             return legend;
         };
         legend.scripted = self.script.is_some();
+        // スペースキーとテンキーは、修飾キーの状態によらない刻印にする。AltGr 中に別の字（ノーブレークスペースなど）を
+        // 入力する配列でも、キーの見た目は変えない。判定は修飾キーを押していない状態の字で行う。
+        let base = self
+            .lookup
+            .lookup(group, ModifierMask::NONE, key)
+            .into_iter()
+            .next()
+            .and_then(|s| s.keysym().name());
         // スペースキーは無地にする。
-        if first.name() == Some("space") {
+        if base == Some("space") {
             legend.main.clear();
             return legend;
         }
-        if first.name().is_some_and(|n| n.starts_with("KP_")) {
+        if base.is_some_and(|n| n.starts_with("KP_")) {
             legend.scripted = false;
             // テンキーは、刻印のとおり Num Lock の状態によらず数字を主に、移動の機能を角に刻印する。
             let label = |mods: u32| {
@@ -288,12 +296,10 @@ impl Keyboard {
                     .map(|s| Self::symbol_label(s.keysym()))
                     .filter(|label| !label.is_empty())
             };
-            let plain = mods.0 & !ModifierMask::SHIFT.0;
-            if let Some(digit) = label(plain | ModifierMask::NUM_LOCK.0) {
+            if let Some(digit) = label(ModifierMask::NUM_LOCK.0) {
                 legend.main = digit;
             }
-            legend.corner =
-                label(plain & !ModifierMask::NUM_LOCK.0).filter(|nav| *nav != legend.main);
+            legend.corner = label(ModifierMask::NONE.0).filter(|nav| *nav != legend.main);
             return legend;
         }
         // 文字を入力しないキー（Tab・Enter 等の制御文字と、文字の無いキー）は名前だけ。主の字が見えない文字
@@ -545,6 +551,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn alt_gr_does_not_change_the_space_and_keypad_legends() {
+        // de(e1) は AltGr でノーブレークスペースを入力する。刻印は無地のまま、テンキーも数字と移動の機能のまま。
+        let mut de = keyboard("de", "e1");
+        de.click(de.code("RALT").unwrap());
+        let space = legend(&de, "SPCE");
+        assert!(space.main.is_empty() && !space.has_extras(), "{space:?}");
+        let seven = legend(&de, "KP7");
+        assert_eq!(
+            (seven.main.as_str(), seven.corner.as_deref()),
+            ("7", Some("Home"))
+        );
     }
 
     #[test]

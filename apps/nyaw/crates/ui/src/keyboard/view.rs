@@ -772,10 +772,20 @@ fn key_legend(
                 .right(px(legend::DOT_INSET * k))
                 .size(px(dot))
                 .rounded(px(dot / 2.))
-                .bg(rgba(theme.accent_solid)),
+                .bg(rgba(latch_dot_color(theme))),
         );
     }
     content.into_any_element()
+}
+
+/// 固定の点の色。点は押下中の色のキーに載るため、その色と 3:1（WCAG の図形のコントラスト）以上の差がある色を選ぶ。
+/// アクセントの塗りの色、アクセントの字の色の順に試し、どちらも見分けにくいとき（パーソナルカラーを無彩色にした
+/// 場合など）は、キーの字の色にする。
+fn latch_dot_color(theme: &Theme) -> u32 {
+    [theme.accent_solid, theme.accent_text]
+        .into_iter()
+        .find(|&color| design::contrast(color, theme.key_active) >= 3.0)
+        .unwrap_or(theme.neutral_text)
 }
 
 #[cfg(test)]
@@ -784,6 +794,31 @@ mod tests {
     use gpui::TestAppContext;
     use kernel::subsystems::keyboard::Database;
     use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn the_latch_dot_stays_visible_on_the_pressed_key_whatever_the_accent() {
+        for mode in [design::Mode::Light, design::Mode::Dark] {
+            // 既定のアクセントでは、点はアクセントの色のまま、押下中のキーと見分けられる。
+            let theme = Theme::of(mode);
+            let dot = latch_dot_color(&theme);
+            assert!(
+                dot == theme.accent_solid || dot == theme.accent_text,
+                "{mode:?}"
+            );
+            assert!(design::contrast(dot, theme.key_active) >= 3.0, "{mode:?}");
+            // 押下中のキーと同じ色のアクセント（無彩色のパーソナルカラー）では、点をキーの字の色にする。
+            let grey = Theme {
+                accent_solid: theme.key_active,
+                accent_text: theme.key_active,
+                ..theme
+            };
+            assert_eq!(latch_dot_color(&grey), grey.neutral_text, "{mode:?}");
+            assert!(
+                design::contrast(grey.neutral_text, grey.key_active) >= 3.0,
+                "{mode:?}"
+            );
+        }
+    }
 
     fn ready(db: &Database, layout: &str, kind: KeyboardType) -> KeyboardView {
         let layout = Layout::new(layout, "");
