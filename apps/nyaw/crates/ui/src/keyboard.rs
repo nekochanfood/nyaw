@@ -6,7 +6,7 @@ use gpui::{
 use kernel::{
     PanelCommand, PanelId,
     subsystems::{
-        keyboard::{KeyboardType, Layout, Stroke},
+        keyboard::{Keyboard, KeyboardType, Layout, Stroke},
         os::keyboard::Settings,
     },
 };
@@ -53,7 +53,7 @@ pub struct InputRouting {
     pub active: Option<Session>,
     generation: u64,
     pub error: Option<String>,
-    /// 出したキーボードのパネルと、その中身（[`shown_layout`] が読む）。
+    /// 出したキーボードのパネルと、その中身（[`shown_keyboard`] が読む）。
     view: Option<(PanelId, gpui::WeakEntity<KeyboardView>)>,
 }
 impl gpui::Global for InputRouting {}
@@ -290,9 +290,9 @@ pub fn keyboard_visible(target: PanelId, cx: &App) -> bool {
         .is_some_and(|s| s.target == target)
 }
 
-/// 出しているキーボードが読み込み終えて描いている配列（配列名とバリアント）。キーボードを出していない間と、
+/// 出しているキーボードが読み込み終えた配列（[`Keyboard`]）を `read` で読む。キーボードを出していない間と、
 /// 配列を読み込んでいる間は `None`。キーボードは US 配列で始まり、OS の配列が分かると読み込みなおす。
-pub fn shown_layout(cx: &App) -> Option<(String, String)> {
+pub fn shown_keyboard<R>(cx: &App, read: impl FnOnce(&Keyboard) -> R) -> Option<R> {
     let routing = cx.try_global::<InputRouting>()?;
     let panel = routing.active?.panel?;
     let view = routing
@@ -302,8 +302,7 @@ pub fn shown_layout(cx: &App) -> Option<(String, String)> {
         .1
         .upgrade()?;
     let view = view.read(cx);
-    let layout = &view.keyboard.as_ref().filter(|_| !view.loading)?.layout;
-    Some((layout.name.clone(), layout.variant.clone()))
+    view.keyboard.as_ref().filter(|_| !view.loading).map(read)
 }
 
 /// ポインタで別の場所を選択した場合のみ一時キーボードを閉じる。
@@ -766,12 +765,14 @@ mod tests {
         (cx, resolution)
     }
 
-    /// 出したキーボードが読み込み終えた配列を返す。読み込み中と、閉じた後は返さない。
+    /// 出したキーボードが読み込み終えた配列を読める。読み込み中と、閉じた後は読めない。
     #[gpui::test]
-    fn the_shown_layout_is_the_one_the_keyboard_finished_loading(cx: &mut TestAppContext) {
+    fn the_shown_keyboard_is_the_one_that_finished_loading(cx: &mut TestAppContext) {
         let (cx, _) = open(cx, KeyboardType::Compact, "de", 0.);
-        let shown = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| shown_layout(cx));
-        assert_eq!(shown(cx), Some(("de".into(), String::new())));
+        let shown = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| shown_keyboard(cx, |k| k.layout.name.clone()))
+        };
+        assert_eq!(shown(cx).as_deref(), Some("de"));
         cx.update(|_, cx| {
             let routing = cx.global::<InputRouting>();
             let view = routing.view.as_ref().unwrap().1.upgrade().unwrap();

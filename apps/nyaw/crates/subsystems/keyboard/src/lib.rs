@@ -517,13 +517,15 @@ impl Keyboard {
             name if name.starts_with("braille_dot_") => {
                 format!("Dot {}", name.trim_start_matches("braille_dot_"))
             }
-            name => legend::glyph(sym)
-                .or_else(|| sym.char().filter(|c| !c.is_control()).map(String::from))
-                .unwrap_or_else(|| {
-                    name.trim_start_matches("KP_")
-                        .trim_start_matches("XF86")
-                        .replace('_', " ")
-                }),
+            name => legend::glyph(sym).unwrap_or_else(|| {
+                // 見えない字（ゼロ幅の結合子・空白など。`af` の `TLDE` は U+200D）は刻印しない。
+                if sym.char().is_some_and(|c| !c.is_control()) {
+                    return String::new();
+                }
+                name.trim_start_matches("KP_")
+                    .trim_start_matches("XF86")
+                    .replace('_', " ")
+            }),
         }
     }
 

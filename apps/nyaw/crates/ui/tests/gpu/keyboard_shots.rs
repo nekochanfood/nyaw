@@ -10,7 +10,10 @@ use crate::{
 };
 
 use common::SharedMock;
-use kernel::{Kernel, VrBackend, subsystems::keyboard::KeyboardType};
+use kernel::{
+    Kernel, VrBackend,
+    subsystems::keyboard::{KeyboardType, Latch},
+};
 use std::{
     process::ExitCode,
     sync::{
@@ -82,20 +85,18 @@ fn redraw(
     }
 }
 
-/// キーボードが読み込むはずの OS の配列（配列名とバリアント）。Linux では `XKB_DEFAULT_LAYOUT` を先に見る。
-/// 分からなければ、キーボードは US 配列のまま。
+/// キーボードが読み込むはずの OS の配列（配列名とバリアント）。分からなければ、キーボードは US 配列のまま。
 fn os_layout(cx: &mut gpui::App) -> (String, String) {
+    // キーボードが従う、アプリが受け取った OS の配列（Wayland ではコンポジタの配列）。受け取る前は、Linux では
+    // 同じ順で調べた配列を見込む（外部コマンドを実行するので 1 回だけ調べる）。
+    let layout = ui::keyboard::system_keyboard(cx).layout;
     #[cfg(target_os = "linux")]
-    let layout = {
-        // 外部コマンドを実行するので 1 回だけ調べる。
+    let layout = layout.or_else(|| {
         static DETECTED: std::sync::OnceLock<Option<(String, String)>> = std::sync::OnceLock::new();
-        let _ = cx;
         DETECTED
             .get_or_init(kernel::subsystems::os::keyboard::detect_layout)
             .clone()
-    };
-    #[cfg(not(target_os = "linux"))]
-    let layout = ui::keyboard::system_keyboard(cx).layout;
+    });
     layout.unwrap_or_else(|| ("us".into(), String::new()))
 }
 
@@ -212,7 +213,10 @@ pub fn main() -> ExitCode {
                 let deadline = Instant::now() + Duration::from_secs(10);
                 loop {
                     let (shown, wanted) = on_app(&remote, |cx| {
-                        (ui::keyboard::shown_layout(cx), os_layout(cx))
+                        let shown = ui::keyboard::shown_keyboard(cx, |k| {
+                            (k.layout.name.clone(), k.layout.variant.clone())
+                        });
+                        (shown, os_layout(cx))
                     });
                     if shown.as_ref() == Some(&wanted) {
                         break;
@@ -266,12 +270,23 @@ pub fn main() -> ExitCode {
             }
             // 6 角形の Enter の配列だけが、右端を伸ばすと広がる。
             let max = preferences::ENTER_STRETCH_MAX;
-            let stretched = shoot(
-                KeyboardType::Tenkeyless,
-                max,
-                &format!("keyboard-{tag}-tenkeyless-stretched.bmp"),
-            );
-            println!("keyboard_shots: {tag} stretched: {stretched}");
+            let stepped = on_app(&remote, |cx| {
+                ui::keyboard::shown_keyboard(cx, |k| k.stepped_enter())
+            })
+            .expect("the keyboard is loaded");
+            if stepped {
+                assert!(
+                    shoot(
+                        KeyboardType::Tenkeyless,
+                        max,
+                        &format!("keyboard-{tag}-tenkeyless-stretched.bmp"),
+                    ),
+                    "stretched: the panel never became {:?} (now {:?})",
+                    resolution(KeyboardType::Tenkeyless, max),
+                    size()
+                );
+            }
+            println!("keyboard_shots: {tag} stretched: {stepped}");
 
             // 動き: コンパクトで左の Shift を 3 回押す（次の 1 打だけ → 固定 → 解除）。
             assert!(shoot(
@@ -311,19 +326,35 @@ pub fn main() -> ExitCode {
                 let m = observer.lock().unwrap();
                 frames.push(m.overlays[KEYBOARD].texture.as_ref().unwrap().rgba.clone());
             };
-            let click = |hand: &mut common::Vr| {
-                // 押す・離すは実時間で読まれる（止めた時計は進まない）。
+            // 押す・離すは実時間で読まれる（止めた時計は進まない）。押したら Shift がその状態（`want`）に変わるのを待って
+            // から離し（読まれる前に離すと、押したことが届かない）、離したことをフレームループが読み終えるのを待つ。
+            let click = |hand: &mut common::Vr, want: Latch| {
                 hand.set("trigger/value", 1.);
-                std::thread::sleep(Duration::from_millis(150));
+                let deadline = Instant::now() + Duration::from_secs(5);
+                loop {
+                    let latch = on_app(&remote, |cx| {
+                        ui::keyboard::shown_keyboard(cx, |k| k.latch(k.code("LFSH").unwrap()))
+                    });
+                    if latch == Some(want) {
+                        break;
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "Shift never became {want:?} (now {latch:?})"
+                    );
+                    std::thread::sleep(Duration::from_millis(5));
+                }
                 hand.set("trigger/value", 0.);
-                std::thread::sleep(Duration::from_millis(150));
+                // `on_app` はフレームの初めに動くので、2 回目が返れば、離した後のフレームを 1 周まるごと終えている。
+                on_app(&remote, |_| ());
+                on_app(&remote, |_| ());
             };
             // 0.4 秒待ってから Shift（入れ替わる）、0.8 秒後にもう一度（固定。点が点く）、0.8 秒後にもう一度（解除。戻る）。
             for _ in 0..24 {
                 step(&mut frames);
             }
-            for _ in 0..3 {
-                click(&mut hand);
+            for want in [Latch::Once, Latch::Locked, Latch::Off] {
+                click(&mut hand, want);
                 for _ in 0..48 {
                     step(&mut frames);
                 }

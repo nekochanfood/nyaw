@@ -535,6 +535,8 @@ mod tests {
         let af = keyboard("af", "");
         let tilde = legend(&af, "TLDE");
         assert_eq!(tilde.shift.as_deref(), Some("÷"), "{tilde:?}");
+        // 主の字（U+200D）は見えないので刻印しない。打てば U+200D を入力する。
+        assert!(tilde.main.is_empty(), "{tilde:?}");
         let us = keyboard("us", "");
         assert!(!legend(&us, "TAB").has_extras());
         assert!(!legend(&us, "RTRN").has_extras());
