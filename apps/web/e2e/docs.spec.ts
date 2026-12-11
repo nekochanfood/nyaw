@@ -99,11 +99,15 @@ test("サーバーが描画した本文は、ハイドレーションの間も�
   await expect(page.locator("html")).not.toHaveAttribute("data-blanked");
 });
 
-test("言語のないパスと jp のパスは、言語のパスへ転送する", async ({ request }) => {
+test("言語のないパス、jp のパス、古いパスは、対応するページへ転送する", async ({ request }) => {
   for (const [from, to] of [
     ["/docs", "/ja/docs"],
     ["/jp/docs", "/ja/docs"],
     ["/jp/docs/installation", "/ja/docs/installation"],
+    ["/en/docs/faq", "/en/docs/support"],
+    ["/en/docs/troubleshooting", "/en/docs/support"],
+    ["/ja/docs/faq", "/ja/docs/support"],
+    ["/ja/docs/troubleshooting", "/ja/docs/support"],
   ] as const) {
     const res = await request.get(from, {
       headers: { "Accept-Language": "ja" },
@@ -262,7 +266,7 @@ test("カテゴリの線と点は項目のボタンの中に置き、線の上�
   page,
   isMobile,
 }) => {
-  await gotoStill(page, "/en/docs/updates");
+  await gotoStill(page, "/en/docs/usage");
   const list = await openPageList(page, isMobile);
   const category = usersCategory(list);
   const layout = await category.evaluate((el) => {
@@ -306,8 +310,8 @@ test("カテゴリの線と点は項目のボタンの中に置き、線の上�
     return covered;
   });
   expect(hidden).toEqual([]);
-  // 「For users」の 6 項目のうち、開いている 4 番目までを塗る
-  expect(layout.states).toEqual(["lit", "lit", "lit", "current", "next", "ahead"]);
+  // 「For users」の 5 項目のうち、開いている 2 番目までを塗る
+  expect(layout.states).toEqual(["lit", "current", "next", "ahead", "ahead"]);
   expect(layout.inside).toEqual(layout.states.map(() => true));
   expect(layout.gap).toBeGreaterThanOrEqual(5);
   expect(layout.radius).toBeGreaterThan(0);
@@ -1036,7 +1040,9 @@ test("注釈の番号は見出しへのリンクとして利用できる", async
     .getByRole("link", { name: "1", exact: true })
     .and(article(page).locator('svg a[href="#key-1"]'));
   await expect(badge).toBeVisible();
-  await expect(article(page).locator("#key-1")).toBeAttached();
+  await expect(
+    article(page).locator("#key-1").getByRole("link", { name: "1 Function keys", exact: true }),
+  ).toBeVisible();
 });
 
 test("カルーセルが行き先に着かなかったときは、表示中の枚数を選び直す", async ({ page }) => {

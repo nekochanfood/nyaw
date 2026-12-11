@@ -46,7 +46,7 @@ env: [os, wm]
 
   <Check title="コンポジタは screencopy に対応していますか？">
 
-    コンポジタで `zwlr_screencopy_manager_v1` が有効になっているか確認します。
+    直接取り込むには、コンポジタで後継の `ext_image_copy_capture_manager_v1` と出力ソースの `ext_output_image_capture_source_manager_v1` の組み合わせか、従来の `zwlr_screencopy_manager_v1` のどちらかが使えることを確認します。nyaw は後継方式を優先し、後継方式が使える場合は従来のプロトコルは不要です。
 
   </Check>
 

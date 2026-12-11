@@ -46,7 +46,7 @@ env: [os, wm]
 
   <Check title="Does your compositor support screencopy?">
 
-    Check that `zwlr_screencopy_manager_v1` is enabled in your compositor.
+    For direct capture, check that your compositor provides either `ext_image_copy_capture_manager_v1` together with `ext_output_image_capture_source_manager_v1`, or the older `zwlr_screencopy_manager_v1`. nyaw prefers the newer method when available; either method is sufficient.
 
   </Check>
 
