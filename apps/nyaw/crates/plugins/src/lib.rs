@@ -1,6 +1,6 @@
 //! Layer 4: プラグイン。Luau で書いたプラグインを読み込み、メインスレッドで動かし、ページを描く。
 //!
-//! プラグインは 1 つのフォルダー（`plugin.toml` と `init.luau`、任意で `locales/<言語>.toml`）。インストール先
+//! プラグインは 1 つのフォルダー（`plugin.toml`、任意で `init.luau`、`locales/<言語>.toml`、`themes/<ID>.toml`）。インストール先
 //! （[`installed_dir`]）と [`set_dev_dirs`] で指定したフォルダーの下の各フォルダーを読み、ファイルが変わったら読み直す。
 //! インストールしたプラグインは、利用者が有効にする（[`enable`]）まで動かさない。設計は AGENT.md。
 

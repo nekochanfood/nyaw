@@ -12,7 +12,7 @@ use testkit::Driver;
 const NAME: &str = "com.example.theme/ocean";
 const BACKGROUND: u32 = 0x0a1420ff;
 
-/// A development plugin with one theme, in a fresh temporary folder (one per runtime).
+/// A development plugin with one theme and no code (no `init.luau`), in a fresh temporary folder (one per runtime).
 fn plugin(runtime: &str) -> PathBuf {
     let dir = std::env::temp_dir()
         .join(format!("nyaw-e2e-theme-{}-{runtime}", std::process::id()))
@@ -21,7 +21,6 @@ fn plugin(runtime: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("themes")).unwrap();
     let manifest = "id = \"com.example.theme\"\nname = \"Theme\"\nversion = \"1.0.0\"\napi = 1\n";
     std::fs::write(dir.join("plugin.toml"), manifest).unwrap();
-    std::fs::write(dir.join("init.luau"), "").unwrap();
     std::fs::write(
         dir.join("themes/ocean.toml"),
         "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n",
