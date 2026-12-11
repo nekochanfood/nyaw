@@ -85,19 +85,22 @@ fn redraw(
     }
 }
 
-/// [`redraw`] と同じく描き直させ、その描画の絵が届くのを待つ。頼む前と届いた後の両方でキーボードが `layout` を
-/// 表示していることを確かめ、届いた絵がその配列の絵であることを保証する（途中で別の配列に替わって戻っても、
-/// 別の配列の絵をこの配列の名前で残さない）。
+/// [`redraw`] と同じく描き直させ、その描画の絵が届くのを待つ。頼む前と届いた後の両方で、キーボードが `layout` を
+/// 世代 `generation` のまま表示していることを確かめる。途中で別の配列に替わって戻っても世代は戻らないので、
+/// 別の配列の絵をこの配列の名前で残さない。
 fn redraw_in(
     remote: &Sender<ui::Remote>,
-    layout: &(String, String),
+    (layout, generation): &((String, String), u64),
     what: &str,
     prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
 ) {
     let check = |when: &str| {
+        let shown = on_app(remote, |cx| {
+            (shown_layout(cx), ui::keyboard::shown_generation(cx))
+        });
         assert_eq!(
-            on_app(remote, shown_layout).as_ref(),
-            Some(layout),
+            shown,
+            (Some(layout.clone()), Some(*generation)),
             "{what}: the keyboard changed its layout ({when} drawing)"
         );
     };
@@ -253,6 +256,12 @@ pub fn main() -> ExitCode {
             wait("theme", || !on_app(&remote, |cx| design::Theme::fading(cx)));
             let os = os_layout(&remote);
             let layout = os.clone().unwrap_or_else(us);
+            // 写す間に配列を読み込み直していないことを、読み込みの世代で確かめる。
+            let shown = (
+                layout.clone(),
+                on_app(&remote, |cx| ui::keyboard::shown_generation(cx))
+                    .expect("the keyboard is shown"),
+            );
             let tag = file_tag(&layout, theme);
             let size = || {
                 observer
@@ -313,7 +322,7 @@ pub fn main() -> ExitCode {
                     if still {
                         // OS の配列が遅れて届くと、撮る間に配列が替わりうる。その配列のまま描き直した絵も同じなら、
                         // 確かめた配列の絵（替わっていれば失敗にし、別の配列の絵をこの配列の名前で残さない）。
-                        redraw_in(&remote, &layout, name, |_| {});
+                        redraw_in(&remote, &shown, name, |_| {});
                         let m = observer.lock().unwrap();
                         let texture = m.overlays[KEYBOARD].texture.as_ref().unwrap();
                         if last.as_ref().is_some_and(|(rgba, _)| *rgba == texture.rgba) {
@@ -401,7 +410,7 @@ pub fn main() -> ExitCode {
             // 時計を 1 コマ進めて描き直させ、その描画の絵が届くのを待って写す（届かなければコマの番号で失敗にする）。
             // 各コマが撮っている配列の絵であることも確かめる（録る間に配列が替わって戻っても、混ざらない）。
             let step = |frames: &mut Vec<Vec<u8>>| {
-                redraw_in(&remote, &layout, &format!("frame {}", frames.len()), |_| {
+                redraw_in(&remote, &shown, &format!("frame {}", frames.len()), |_| {
                     design::drive::advance(Duration::from_micros(16_667));
                 });
                 let m = observer.lock().unwrap();

@@ -165,6 +165,11 @@ impl KeyboardView {
         }
     }
 
+    /// 配列を選んだ回数（[`super::shown_generation`]）。
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// `layout` をバックグラウンドスレッドで構築し、完了時に（その間に他の配列を要求していなければ）即座に反映して再描画する。
     pub fn select_layout(&mut self, layout: Layout, cx: &mut Context<Self>) {
         self.generation += 1;
@@ -1455,6 +1460,15 @@ mod tests {
             let want = usize::from(!keyboard.legend(code).main.is_empty());
             if icons > 0 || mains != want {
                 fail(format!("character key shows {marks:?}"));
+            }
+            // 主字はキーの中央（角の名前のあるテンキーでは、その上に上げるので横だけ）。
+            let corner = keyboard.legend(code).corner.is_some();
+            for g in texts.iter().filter(|g| g.role == Role::Main) {
+                if (g.left + g.right() - width).abs() > 0.5
+                    || (!corner && (g.top + g.bottom() - height).abs() > 0.5)
+                {
+                    fail(format!("main {g:?} is not centred"));
+                }
             }
         }
         failures

@@ -305,6 +305,20 @@ pub fn shown_keyboard<R>(cx: &App, read: impl FnOnce(&Keyboard) -> R) -> Option<
     view.keyboard.as_ref().filter(|_| !view.loading).map(read)
 }
 
+/// 出しているキーボードが配列を選んだ回数（読み込みの世代）。配列が替わって戻っても数は戻らないので、前後で比べれば
+/// 間に別の配列を読み込んだことが分かる。キーボードを出していない間は `None`。
+pub fn shown_generation(cx: &App) -> Option<u64> {
+    let routing = cx.try_global::<InputRouting>()?;
+    let panel = routing.active?.panel?;
+    let view = routing
+        .view
+        .as_ref()
+        .filter(|(p, _)| *p == panel)?
+        .1
+        .upgrade()?;
+    Some(view.read(cx).generation())
+}
+
 /// ポインタで別の場所を選択した場合のみ一時キーボードを閉じる。
 pub fn pointer_selected(panel: Option<PanelId>, cx: &mut App) {
     if cx
