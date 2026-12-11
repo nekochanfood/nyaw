@@ -1,12 +1,16 @@
 ---
-title: Notifications do not appear.
+title: Notifications do not appear
 description: What to check when PC notifications do not appear in VR.
 icon: Bell
 env: [os, wm]
 ---
 
 <Env os="windows">
-  Check the following in order.
+  <Answer>
+
+  Check your Windows notification settings and when the notification you are testing with arrived, in the following order.
+
+  </Answer>
 
   <Steps>
     <Step title="Are Windows notifications turned on?">
@@ -19,19 +23,37 @@ env: [os, wm]
 </Env>
 
 <Env os="linux" wm="kde">
-  If KDE notifications do not appear, report it by following [I want to report a bug.](/en/docs/support/reports/report)
+  <Answer>
+
+  If KDE notifications do not appear, report it as described in [How to report a bug](/en/docs/support/reports/report).
+
+  </Answer>
 </Env>
 
 <Env os="linux" wm="gnome">
-  On GNOME, nyaw cannot show the action buttons of standard notifications or dismiss notifications on your PC. Notifications from GTK apps support both.
+  <Answer>
+
+  Even when notifications arrive, on GNOME nyaw cannot show the action buttons of standard notifications or dismiss notifications on your PC.
+
+  </Answer>
+
+  Notifications from GTK apps support both.
 </Env>
 
 <Env os="linux" wm="wlroots">
+  <Answer>
+
   Check that your notification daemon (such as mako or swaync) is running.
+
+  </Answer>
 </Env>
 
 <Env os="linux" wm="x11">
+  <Answer>
+
   Check that your notification daemon (such as dunst) is running.
+
+  </Answer>
 </Env>
 
 ## Related information

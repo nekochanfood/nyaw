@@ -1,11 +1,13 @@
 ---
-title: ログファイルはどこにありますか？
+title: ログファイルはどこにある？
 description: nyaw のログファイルと設定フォルダーの場所を説明します。
 icon: ListChecks
 env: [os]
 ---
 
-ログファイルと設定フォルダーは次の場所にあります。前回起動したときのログは、同じフォルダーの `nyaw-prev.log` に1回分だけ残ります。
+<Answer>
+
+ログファイルと設定フォルダーは次の場所にあります。
 
 <Env os="windows">
   - **ログファイル**: `%LOCALAPPDATA%\nyaw\logs\nyaw.log`
@@ -17,9 +19,13 @@ env: [os]
   - **設定フォルダー**: `$XDG_CONFIG_HOME/nyaw`（既定 `~/.config/nyaw`）
 </Env>
 
+</Answer>
+
+前回起動したときのログは、同じフォルダーの `nyaw-prev.log` に1回分だけ残ります。
+
 ログには、ファイルやプラグインのパスとしてユーザー名が含まれることがあります。人に見せるときは、該当する箇所だけを抜き出し、個人のパスを伏せてください。
 
 ## 関連する情報
 
-- [詳しいログを記録したい。](/ja/docs/support/reports/debug-log)
-- [不具合を報告したい。](/ja/docs/support/reports/report)
+- [詳しいログを記録するには？](/ja/docs/support/reports/debug-log)
+- [不具合を報告するには？](/ja/docs/support/reports/report)

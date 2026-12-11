@@ -1,16 +1,26 @@
 ---
-title: The screen is not mirrored, or it is black.
+title: The screen is not mirrored, or is shown black
 description: What to check when a PC screen or window does not appear in VR.
 icon: Monitor
 env: [os, wm]
 ---
 
 <Env os="windows">
-  DRM-protected video, such as streaming services, appears black because of how Windows works. If unprotected screens do not appear either, report it by following [I want to report a bug.](/en/docs/support/reports/report)
+  <Answer>
+
+  DRM-protected video, such as streaming services, appears black because of how Windows works.
+
+  </Answer>
+
+  If unprotected screens do not appear either, report it as described in [How to report a bug](/en/docs/support/reports/report).
 </Env>
 
 <Env os="linux" wm="kde gnome">
+  <Answer>
+
   Screen sharing has not been allowed, or a service it needs is not running. Check the following in order.
+
+  </Answer>
 
   <Steps>
     <Step title="Did you allow sharing in the prompt on your PC?">
@@ -23,7 +33,13 @@ env: [os, wm]
 </Env>
 
 <Env os="linux" wm="wlroots">
-  On compositors that support screen capture (screencopy), such as sway, nyaw captures the screen directly over Wayland. Check the following in order.
+  <Answer>
+
+  Check whether your compositor's screen capture (screencopy) or portal sharing is available, in the following order.
+
+  </Answer>
+
+  On compositors that support screencopy, such as sway, nyaw captures the screen directly over Wayland.
 
   <Steps>
     <Step title="Does your compositor support screencopy?">
@@ -36,10 +52,16 @@ env: [os, wm]
 </Env>
 
 <Env os="linux" wm="x11">
-  On X11, nyaw captures the screen with XShm. Check that a sandbox or similar is not blocking access to the X11 socket.
+  <Answer>
+
+  Check that a sandbox or similar is not blocking access to the X11 socket.
+
+  </Answer>
+
+  On X11, nyaw captures the screen with XShm.
 </Env>
 
 ## Related information
 
-- [Clicks and key presses do not reach the mirrored screen.](/en/docs/support/mirroring/input)
+- [Clicks and key presses do not reach the mirrored screen](/en/docs/support/mirroring/input)
 - [Screen and window mirroring](/en/docs/features/mirroring)
