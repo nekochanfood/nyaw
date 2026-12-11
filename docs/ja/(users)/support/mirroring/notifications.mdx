@@ -1,12 +1,16 @@
 ---
-title: 通知が届きません。
+title: 通知が届かない
 description: PC の通知が VR の中に表示されないときの確認手順です。
 icon: Bell
 env: [os, wm]
 ---
 
 <Env os="windows">
-  次の順に確認してください。
+  <Answer>
+
+  Windows の通知の設定と、確かめに使っている通知が届いた時刻を、次の順に確認してください。
+
+  </Answer>
 
   <Steps>
     <Step title="Windows の通知はオンになっていますか？">
@@ -19,19 +23,37 @@ env: [os, wm]
 </Env>
 
 <Env os="linux" wm="kde">
-  KDE の通知が届かない場合は、[不具合を報告したい。](/ja/docs/support/reports/report)の手順で報告してください。
+  <Answer>
+
+  KDE の通知が届かない場合は、[不具合の報告](/ja/docs/support/reports/report)の手順で報告してください。
+
+  </Answer>
 </Env>
 
 <Env os="linux" wm="gnome">
-  GNOME では、一般の通知のアクションボタンを表示できず、nyaw から PC 側の通知を消すこともできません。GTK のアプリの通知は、どちらにも対応します。
+  <Answer>
+
+  通知が届いていても、GNOME では一般の通知のアクションボタンを表示できず、nyaw から PC 側の通知を消すこともできません。
+
+  </Answer>
+
+  GTK のアプリの通知は、どちらにも対応します。
 </Env>
 
 <Env os="linux" wm="wlroots">
+  <Answer>
+
   通知サーバー（mako、swaync など）が起動しているか確認してください。
+
+  </Answer>
 </Env>
 
 <Env os="linux" wm="x11">
+  <Answer>
+
   通知サーバー（dunst など）が起動しているか確認してください。
+
+  </Answer>
 </Env>
 
 ## 関連する情報

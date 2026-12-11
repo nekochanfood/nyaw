@@ -1,12 +1,16 @@
 ---
-title: SteamVR を起動しても nyaw が自動で起動しません。
+title: SteamVR を起動しても nyaw が自動で起動しない
 description: 自動起動を設定したのに nyaw が起動しないときの確認手順です。
 icon: Lifebuoy
 env: [runtime]
 ---
 
 <Env runtime="steamvr">
-  自動起動の登録が無効になっているか、登録したパスが古くなっています。次の順に確認してください。
+  <Answer>
+
+  自動起動の登録が無効になっているか、登録したパスが古くなっています。次の順に確認して、必要なら登録し直してください。
+
+  </Answer>
 
   <Steps>
     <Step title="SteamVR の設定で nyaw は有効ですか？">
@@ -24,9 +28,15 @@ env: [runtime]
 </Env>
 
 <Env runtime="openxr">
-  OpenXR では nyaw が自動起動を登録しないため、お使いのランタイムまたはデスクトップ環境の自動起動の設定を確認してください。
+  <Answer>
+
+  お使いのランタイムまたはデスクトップ環境の自動起動の設定に、nyaw が登録されているか確認してください。
+
+  </Answer>
+
+  OpenXR では、nyaw は自動起動を登録しません。
 </Env>
 
 ## 関連する情報
 
-- [SteamVR と一緒に自動で起動させたい。](/ja/docs/support/startup/autostart)
+- [SteamVR と一緒に自動で起動できる？](/ja/docs/support/startup/autostart)

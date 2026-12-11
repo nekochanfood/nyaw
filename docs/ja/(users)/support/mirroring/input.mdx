@@ -1,16 +1,26 @@
 ---
-title: 配信した画面でクリックやキー入力が効きません。
+title: 配信した画面でクリックやキー入力が効かない
 description: VR の中に表示した画面やウィンドウを操作できないときの確認手順です。
 icon: Cursor
 env: [os, wm]
 ---
 
 <Env os="windows">
-  管理者として実行しているアプリには、通常の権限で動く nyaw からクリックやキー入力を送れません。操作したいアプリを、管理者としてではなく通常どおり起動してください。
+  <Answer>
+
+  操作したいアプリを、管理者としてではなく通常どおり起動してください。
+
+  </Answer>
+
+  管理者として実行しているアプリには、通常の権限で動く nyaw からクリックやキー入力を送れません。
 </Env>
 
 <Env os="linux" wm="kde gnome">
+  <Answer>
+
   入力の送信が許可されていないか、必要なサービスが動いていません。次の順に確認してください。
+
+  </Answer>
 
   <Steps>
     <Step title="PC 側の確認画面で許可しましたか？">
@@ -23,13 +33,23 @@ env: [os, wm]
 </Env>
 
 <Env os="linux" wm="wlroots">
+  <Answer>
+
   コンポジタで仮想入力のプロトコル（`zwlr_virtual_pointer_manager_v1`、`zwp_virtual_keyboard_manager_v1`）が有効になっているか確認してください。
+
+  </Answer>
 </Env>
 
 <Env os="linux" wm="x11">
-  X11 では、XTest を使って入力を送ります。サンドボックスなどで X11 のソケットへの接続が制限されていないか確認してください。
+  <Answer>
+
+  サンドボックスなどで X11 のソケットへの接続が制限されていないか確認してください。
+
+  </Answer>
+
+  X11 では、XTest を使って入力を送ります。
 </Env>
 
 ## 関連する情報
 
-- [画面が配信されない、または真っ黒になります。](/ja/docs/support/mirroring/screen)
+- [画面が配信されない、または真っ黒に表示される](/ja/docs/support/mirroring/screen)
