@@ -185,14 +185,18 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
         .children(toggle)
 }
 
-/// 権限の名前を、利用者に分かる言葉にする（知らない名前はそのまま）。つなぐ先（`connect:<オリジン>`）は、どこへ
-/// つなぐかをそのまま見せる。
+/// 権限の名前を、利用者に分かる言葉にする（知らない名前はそのまま）。つなぐ先（`connect:<オリジン>`）と OSC の送り先
+/// （`oscquery:<サービス名>`）は、どこへつなぐかをそのまま見せる。
 fn permission(name: &str, cx: &App) -> String {
     if let Some(origin) = name.strip_prefix("connect:") {
         return i18n::tf(cx, "plugins.permission_connect", &[("origin", &origin)]).to_string();
     }
+    if let Some(service) = name.strip_prefix("oscquery:") {
+        return i18n::tf(cx, "plugins.permission_osc_send", &[("service", &service)]).to_string();
+    }
     match name {
         "media" => i18n::t(cx, "plugins.permission_media").to_string(),
+        "oscquery" => i18n::t(cx, "plugins.permission_oscquery").to_string(),
         other => other.to_string(),
     }
 }

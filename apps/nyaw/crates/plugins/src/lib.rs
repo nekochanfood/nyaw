@@ -322,6 +322,8 @@ pub struct Plugins {
     removing: HashSet<PathBuf>,
     /// 開いている WebSocket（ID → 開いたプラグインと読み込み、つないでいるもの）。落とすと閉じる。
     sockets: HashMap<u64, (String, u64, net::websocket::WebSocket)>,
+    /// 開いている OSCQuery のサーバー（プラグイン → 開いた読み込みと、サーバー）。落とすと止まる。
+    osc_servers: HashMap<String, (u64, net::oscquery::Server)>,
 }
 
 impl Global for Plugins {}
@@ -354,6 +356,9 @@ impl Plugins {
         let running = plugin.filter(|p| p.vm.is_some()).map(|p| p.generation);
         self.sockets
             .retain(|_, (k, generation, _)| k != key || running == Some(*generation));
+        // OSCQuery のサーバーも同じ。
+        self.osc_servers
+            .retain(|k, (generation, _)| k != key || running == Some(*generation));
     }
 }
 
@@ -479,6 +484,11 @@ fn refresh_approvals(on_disk: Approvals, cx: &mut App) {
         let list = &plugins.list;
         let approvals = &plugins.approvals;
         plugins.sockets.retain(|_, (key, _, _)| {
+            list.iter()
+                .find(|p| &p.key() == key)
+                .is_some_and(|p| allowed_by(p, approvals))
+        });
+        plugins.osc_servers.retain(|key, _| {
             list.iter()
                 .find(|p| &p.key() == key)
                 .is_some_and(|p| allowed_by(p, approvals))
@@ -833,6 +843,8 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
         start_timers(&key, timers, cx);
         send_requests(&key, cx);
         open_sockets(&key, cx);
+        send_osc(&key, cx);
+        serve_osc(&key, cx);
     }
     if touched.is_empty() {
         return false;
@@ -1383,6 +1395,7 @@ pub(crate) fn call(
     start_timers(key, timers, cx);
     send_requests(key, cx);
     open_sockets(key, cx);
+    send_osc(key, cx);
     media::dispatch(calls, from, cx);
     notify(key, cx);
 }
@@ -1628,6 +1641,137 @@ fn allowed_by(plugin: &Plugin, approvals: &Approvals) -> bool {
 }
 
 /// プラグイン `key` が頼んだ WebSocket を開き、送信と閉じる頼みを渡す。知らせ（つながった、受け取った、閉じた）は、
+/// 同時に送っている OSC のまとまりの数（プラグインごと。読み直しをまたいで数える）。
+#[derive(Default)]
+struct OscInFlight(HashMap<String, usize>);
+impl Global for OscInFlight {}
+
+/// 1 つのプラグインが同時に送れる OSC のまとまりの数。超えた分は捨てる（UDP なので、届かないこともある前提）。
+const MAX_OSC_IN_FLIGHT: usize = 4;
+
+/// プラグイン `key` が頼んだ OSC のメッセージを、別のスレッドで、mDNS で見つけた受け口へ送る（呼び出し 1 回分を 1 つの
+/// まとまりにする）。許可が無いか、送っているまとまりが多すぎれば捨てる。送れなかったことは、プラグインには知らせない。
+fn send_osc(key: &str, cx: &mut App) {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        let messages = plugin.vm.as_ref()?.take_osc();
+        Some((messages, may_connect(plugin, plugins)))
+    });
+    let Some((messages, true)) = found else {
+        return;
+    };
+    if messages.is_empty() {
+        return;
+    }
+    let busy = cx
+        .default_global::<OscInFlight>()
+        .0
+        .entry(key.to_string())
+        .or_default();
+    if *busy >= MAX_OSC_IN_FLIGHT {
+        logger::warn!(
+            "dropped OSC messages (too many in flight)",
+            plugin = key,
+            count = messages.len()
+        );
+        return;
+    }
+    *busy += 1;
+    let owner = key.to_string();
+    let sent = cx.background_executor().spawn(async move {
+        let mut by_service: Vec<(String, Vec<Vec<u8>>)> = Vec::new();
+        for (service, packet) in messages {
+            match by_service.iter_mut().find(|(s, _)| *s == service) {
+                Some((_, packets)) => packets.push(packet),
+                None => by_service.push((service, vec![packet])),
+            }
+        }
+        for (service, packets) in by_service {
+            if let Err(e) = net::oscquery::send(&service, &packets) {
+                logger::warn!("cannot send OSC messages", service = service, error = e);
+            }
+        }
+    });
+    cx.spawn(async move |cx| {
+        sent.await;
+        cx.update(|cx| {
+            if let Some(n) = cx.default_global::<OscInFlight>().0.get_mut(&owner) {
+                *n = n.saturating_sub(1);
+            }
+        })
+    })
+    .detach();
+}
+
+/// 読み込んだプラグイン `key` が `[oscquery]` を書いていて、許可されていれば、その OSCQuery のサーバーを開く（受け取る
+/// アドレスは `nyaw.osc.listen` で登録したもの）。受け取ったメッセージは、WebSocket の知らせと同じく、メインスレッドで
+/// [`SOCKET_POLL`] ごとに取りに行き、開いた読み込みのまま動いていれば、登録した関数を呼ぶ。
+fn serve_osc(key: &str, cx: &mut App) {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        let manifest = plugin.manifest.as_ref()?;
+        manifest.oscquery.as_ref()?;
+        let addresses = plugin.vm.as_ref()?.osc_addresses();
+        let allowed = may_connect(plugin, plugins);
+        Some((
+            format!("nyaw {}", manifest.name),
+            addresses,
+            plugin.generation,
+            allowed,
+        ))
+    });
+    let Some((name, addresses, generation, true)) = found else {
+        return;
+    };
+    let (server, rx) = match net::oscquery::serve(&name, addresses) {
+        Ok(opened) => opened,
+        Err(e) => {
+            logger::warn!("cannot open the OSCQuery server", plugin = key, error = e);
+            return;
+        }
+    };
+    cx.update_global::<Plugins, _>(|plugins, _| {
+        plugins
+            .osc_servers
+            .insert(key.to_string(), (generation, server));
+    });
+    let owner = key.to_string();
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(SOCKET_POLL).await;
+            for _ in 0..SOCKET_EVENTS {
+                let (address, args) = match rx.try_recv() {
+                    Ok(message) => message,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                };
+                cx.update(|cx| osc_message(&owner, generation, &address, args, cx));
+            }
+        }
+    })
+    .detach();
+}
+
+/// 受け取った OSC のメッセージを、プラグイン `key` の登録した関数に渡す（開いた読み込みのまま動いているときだけ）。
+fn osc_message(key: &str, generation: u64, address: &str, args: Vec<net::osc::Arg>, cx: &mut App) {
+    let reply = cx.try_global::<Plugins>().is_some().then(|| {
+        cx.update_global::<Plugins, _>(|plugins, _| {
+            let plugin = plugins.find_mut(key)?;
+            match plugin.running(generation)?.osc_message(address, args) {
+                Ok(reply) => reply,
+                Err(e) => {
+                    plugin.fail(e.to_string());
+                    plugins.prune(key);
+                    None
+                }
+            }
+        })
+    });
+    if let Some((f, args)) = reply.flatten() {
+        call(key, generation, &f, args, None, cx);
+    }
+}
+
 /// 開いた読み込みのまま動いていれば、その関数を呼ぶ。許可が無ければ開かず、閉じた知らせを（少し待ってから）渡す。
 fn open_sockets(key: &str, cx: &mut App) {
     let found = cx.try_global::<Plugins>().and_then(|plugins| {
