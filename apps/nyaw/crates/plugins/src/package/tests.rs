@@ -59,6 +59,19 @@ fn installs_under_the_id() {
     std::fs::write(&from, zip(&theme_only)).unwrap();
     let installed = install(&from, &root).unwrap();
     let before = std::fs::read(&installed).unwrap();
+    // 読めない文言を持つ版も、置き換える前に拒む。
+    let bad_locale = [
+        ("plugin.toml", MANIFEST),
+        ("init.luau", ""),
+        ("locales/en.toml", "= x"),
+    ];
+    std::fs::write(&from, zip(&bad_locale)).unwrap();
+    assert!(
+        install(&from, &root)
+            .unwrap_err()
+            .starts_with("locales/en.toml: ")
+    );
+    assert_eq!(std::fs::read(&installed).unwrap(), before);
     // 読み込めないテーマを持つ版は、置き換える前に拒む。
     let bad_theme = [
         ("plugin.toml", MANIFEST),

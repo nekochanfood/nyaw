@@ -58,14 +58,13 @@ fn plugin_theme(
             ));
         }
     }
-    // 同じ名前のテーマが並ぶときは、プラグインの ID を添えて見分けられるようにする。
+    // 同じ名前のテーマが並ぶときは、設定に書く名前（`<プラグインの ID>/<テーマの ID>`。どれも違う）を添えて見分けられるようにする。
     let labels: Vec<SharedString> = options.iter().map(|(_, l, _)| l.clone()).collect();
     for (_, label, choice) in &mut options {
         if let ThemeChoice::Plugin(name) = choice
             && labels.iter().filter(|l| *l == label).count() > 1
         {
-            let id = name.rsplit_once('/').map_or(*name, |(id, _)| id);
-            *label = format!("{label} ({id})").into();
+            *label = format!("{label} ({name})").into();
         }
     }
     if options.len() == 1 && now == ThemeChoice::Standard {

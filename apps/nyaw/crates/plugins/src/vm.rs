@@ -118,20 +118,7 @@ impl Vm {
         let file = |name: &str| files.iter().find(|(p, _)| p == name).map(|(_, b)| b);
         // コードの無いプラグイン（テーマだけのものなど）は、`init.luau` を置かなくてよい（何も実行しない）。
         let code: &[u8] = file("init.luau").map_or(&[], |b| b.as_slice());
-        let mut texts = HashMap::new();
-        for (path, bytes) in files {
-            let Some(lang) = path
-                .strip_prefix("locales/")
-                .and_then(|p| p.strip_suffix(".toml"))
-            else {
-                continue;
-            };
-            let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8"))?;
-            let table: toml::Table = toml::from_str(text).map_err(|e| format!("{path}: {e}"))?;
-            let mut flat = HashMap::new();
-            flatten("", &table, &mut flat);
-            texts.insert(lang.to_string(), flat);
-        }
+        let texts = texts(files)?;
         let shared = Rc::new(Shared {
             lang: Cell::new(lang),
             texts,
@@ -544,6 +531,28 @@ fn valid_face_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_FACE_ID
         && (id.bytes()).all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// プラグインの文言（`locales/<言語>.toml`）: 言語のコード → キー → 文言。読めないファイルがあれば理由を返す
+/// （パッケージのインストールでも、置き換える前に同じ検査をする）。
+pub(crate) fn texts(
+    files: &[(String, Vec<u8>)],
+) -> Result<HashMap<String, HashMap<String, String>>, String> {
+    let mut texts = HashMap::new();
+    for (path, bytes) in files {
+        let Some(lang) = path
+            .strip_prefix("locales/")
+            .and_then(|p| p.strip_suffix(".toml"))
+        else {
+            continue;
+        };
+        let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8"))?;
+        let table: toml::Table = toml::from_str(text).map_err(|e| format!("{path}: {e}"))?;
+        let mut flat = HashMap::new();
+        flatten("", &table, &mut flat);
+        texts.insert(lang.to_string(), flat);
+    }
+    Ok(texts)
 }
 
 fn flatten(prefix: &str, table: &toml::Table, out: &mut HashMap<String, String>) {
