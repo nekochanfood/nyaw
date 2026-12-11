@@ -1,0 +1,11 @@
+[package]
+name = "net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# User-Agent のアプリ名
+os.workspace = true
+# プラグインの HTTP(S) の通信（rustls 使用のため OS の TLS に非依存。更新の取得と同じ版）
+ureq = { version = "3", default-features = false, features = ["rustls"] }

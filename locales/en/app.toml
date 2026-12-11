@@ -717,6 +717,7 @@ enable_body = "When enabled, this plugin's code runs inside nyaw. Only enable pl
 permissions = "Permissions: {list}"
 no_permissions = "Uses no special permissions."
 permission_media = "read what is playing, control playback, and open the window of the app that is playing"
+permission_connect = "connect to {origin}"
 remove_title = "Remove \"{name}\"?"
 remove_body = "This deletes the plugin's folder (or its package file). You cannot undo this."
 error = "Plugin error"

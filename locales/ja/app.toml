@@ -717,6 +717,7 @@ enable_body = "有効にすると、このプラグインのコードが nyaw �
 permissions = "使う権限: {list}"
 no_permissions = "特別な権限は使いません。"
 permission_media = "再生中のメディアの情報を読み、再生を操作し、再生中のアプリのウィンドウを開く"
+permission_connect = "{origin} につなぐ"
 remove_title = "「{name}」を削除しますか？"
 remove_body = "プラグインのフォルダー（パッケージならそのファイル）を削除します。元に戻せません。"
 error = "プラグインのエラー"

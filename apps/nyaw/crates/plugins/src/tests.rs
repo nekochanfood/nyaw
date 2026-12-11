@@ -1656,3 +1656,77 @@ fn a_chosen_plugin_font_becomes_the_ui_font(cx: &mut TestAppContext) {
     let standard = choose(preferences::ThemeChoice::Standard, cx);
     assert_eq!(standard.family.as_ref(), design::font::FAMILY);
 }
+
+/// 1 回だけ `reply` を返す、ループバックの HTTP サーバー（オリジンと、受け取った要求の先頭）。
+fn http_server(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let handle = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 4096];
+        let n = stream.read(&mut buf).unwrap();
+        stream.write_all(reply.as_bytes()).unwrap();
+        String::from_utf8_lossy(&buf[..n]).into_owned()
+    });
+    (origin, handle)
+}
+
+/// 宣言したつなぐ先へ HTTP の要求を送り、応答を渡して関数を呼ぶ。宣言していない先へは送らない（呼んだところでエラー）。
+#[gpui::test]
+fn http_requests_go_only_to_declared_origins(cx: &mut TestAppContext) {
+    let (origin, server) = http_server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi");
+    let code = format!(
+        r#"
+local got = "none"
+nyaw.page {{ title = "Net", render = function()
+    return nyaw.ui.column {{
+        nyaw.ui.text(got, {{ id = "got-" .. got }}),
+        nyaw.ui.button {{ id = "fetch", label = "Fetch", on_press = function()
+            nyaw.http.request({{ url = "{origin}/hello", headers = {{ ["X-Test"] = "1" }} }}, function(r)
+                got = tostring(r.status) .. "-" .. r.body
+            end)
+        end }},
+        nyaw.ui.button {{ id = "elsewhere", label = "Elsewhere", on_press = function()
+            nyaw.http.request({{ url = "http://127.0.0.1:9/" }}, function() end)
+        end }},
+    }}
+end }}
+"#
+    );
+    let dir = plugin_dir("net", "com.example.net", &code);
+    let manifest = format!(
+        "id = \"com.example.net\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\nconnect = [\"{origin}\"]\n"
+    );
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    let cx = open(cx, &dir, "com.example.net");
+    assert!(cx.debug_bounds("got-none").is_some());
+    click(cx, "fetch");
+    let seen = server.join().unwrap();
+    assert!(seen.starts_with("GET /hello HTTP/1.1"), "{seen}");
+    for _ in 0..50 {
+        cx.run_until_parked();
+        if cx.debug_bounds("got-200-hi").is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        cx.debug_bounds("got-200-hi").is_some(),
+        "応答を渡して関数を呼ぶ"
+    );
+    click(cx, "elsewhere");
+    let error = cx.update(|_, cx| list(cx)[0].error.clone());
+    assert!(
+        error.is_some_and(|e| e.contains("connect")),
+        "宣言していない先は呼んだところでエラー"
+    );
+}
+
+/// つなぐ先を宣言していないプラグインには、`nyaw.http` が無い。
+#[gpui::test]
+fn plugins_without_origins_have_no_http(cx: &mut TestAppContext) {
+    let dir = plugin_dir("no-net", "com.example.no-net", "assert(nyaw.http == nil)");
+    cx.update(|cx| load_now(&dir, Source::Dev, cx));
+    assert_eq!(cx.update(|cx| list(cx)[0].error.clone()), None);
+}

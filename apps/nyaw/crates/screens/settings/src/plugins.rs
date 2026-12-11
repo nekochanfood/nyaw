@@ -185,8 +185,12 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
         .children(toggle)
 }
 
-/// 権限の名前を、利用者に分かる言葉にする（知らない名前はそのまま）。
+/// 権限の名前を、利用者に分かる言葉にする（知らない名前はそのまま）。つなぐ先（`connect:<オリジン>`）は、どこへ
+/// つなぐかをそのまま見せる。
 fn permission(name: &str, cx: &App) -> String {
+    if let Some(origin) = name.strip_prefix("connect:") {
+        return i18n::tf(cx, "plugins.permission_connect", &[("origin", &origin)]).to_string();
+    }
     match name {
         "media" => i18n::t(cx, "plugins.permission_media").to_string(),
         other => other.to_string(),
