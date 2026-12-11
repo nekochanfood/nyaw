@@ -167,6 +167,15 @@ fn name_table(bytes: &[u8], family: &str) -> Option<(usize, usize, Vec<u8>)> {
         u32_at(bytes, record + 12)? as usize,
     );
     let name = bytes.get(start..start + len)?;
+    // 書体全体のチェックサムを直す先（最初の head の checkSumAdjustment）が、ファイルの中にあること（[`renamed`] が
+    // 書き換えるのと同じ head を見る）。書き換えるときに初めて失敗しないよう、ここで確かめる。
+    let head = (0..tables)
+        .map(|i| 12 + 16 * i)
+        .find(|&r| bytes.get(r..r + 4) == Some(b"head"));
+    if let Some(head) = head {
+        let adjust = (u32_at(bytes, head + 8)? as usize).checked_add(8)?;
+        bytes.get(adjust..adjust.checked_add(4)?)?;
+    }
     let (count, storage) = (usize::from(u16_at(name, 2)?), usize::from(u16_at(name, 4)?));
     // (platform, encoding, language, name ID, 文字列)
     // 元の文字列は借りたまま持ち、書き換える名前だけを作る。名前表の文字列の位置は 16 ビットなので、作る名前表の文字列の
@@ -281,6 +290,14 @@ mod tests {
             assert!(face.number_of_glyphs() > 0);
         }
         assert_eq!(renamed(b"not a font", "x"), None);
+        // 最初の head が範囲の外を指す書体は、事前の検査（名前表だけを作る）でも拒む。
+        let mut broken = REGULAR.to_vec();
+        let tables = usize::from(u16::from_be_bytes([broken[4], broken[5]]));
+        let first = (0..tables).map(|i| 12 + 16 * i).next().unwrap();
+        broken[first..first + 4].copy_from_slice(b"head");
+        broken[first + 8..first + 12].copy_from_slice(&0xffff_fff0u32.to_be_bytes());
+        assert_eq!(name_table(&broken, "x"), None);
+        assert_eq!(renamed(&broken, "x"), None);
     }
 
     /// 登録するときの名前は、プラグインと書体と中身で決まる（中身が変われば変わる）。
