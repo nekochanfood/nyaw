@@ -12,18 +12,22 @@ env: [runtime]
 
   </Answer>
 
-  ### Is nyaw enabled in SteamVR's settings? [!toc]
+  <Check title="Is nyaw enabled in SteamVR's settings?">
 
-  In SteamVR's settings, make sure nyaw is enabled as a startup overlay app.
+    In SteamVR's settings, make sure nyaw is enabled as a startup overlay app.
 
-  ### Did you move or rename nyaw? [!toc]
+  </Check>
 
-  If so, the registered path is out of date. While SteamVR is running, run the following commands in order to register it again:
+  <Check title="Did you move or rename nyaw?">
 
-  ```bash
-  nyaw --steamvr-autostart=off
-  nyaw --steamvr-autostart=on
-  ```
+    If so, the registered path is out of date. While SteamVR is running, run the following commands in order to register it again:
+
+    ```bash
+    nyaw --steamvr-autostart=off
+    nyaw --steamvr-autostart=on
+    ```
+
+  </Check>
 </Env>
 
 <Env runtime="openxr">

@@ -22,13 +22,17 @@ env: [os, wm]
 
   </Answer>
 
-  ### Did you allow sharing in the prompt on your PC? [!toc]
+  <Check title="Did you allow sharing in the prompt on your PC?">
 
-  The first time you mirror a screen, a sharing prompt appears on your PC. Choose the screen to mirror and allow it.
+    The first time you mirror a screen, a sharing prompt appears on your PC. Choose the screen to mirror and allow it.
 
-  ### Are the portal and PipeWire running? [!toc]
+  </Check>
 
-  Check that <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> and PipeWire are running.
+  <Check title="Are the portal and PipeWire running?">
+
+    Check that <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> and PipeWire are running.
+
+  </Check>
 </Env>
 
 <Env os="linux" wm="wlroots">
@@ -40,13 +44,17 @@ env: [os, wm]
 
   On compositors that support screencopy, such as sway, nyaw captures the screen directly over Wayland.
 
-  ### Does your compositor support screencopy? [!toc]
+  <Check title="Does your compositor support screencopy?">
 
-  Check that `zwlr_screencopy_manager_v1` is enabled in your compositor.
+    Check that `zwlr_screencopy_manager_v1` is enabled in your compositor.
 
-  ### Are you sharing through a portal? [!toc]
+  </Check>
 
-  If so, check that `xdg-desktop-portal-wlr` (or your compositor's portal) and PipeWire are running.
+  <Check title="Are you sharing through a portal?">
+
+    If so, check that `xdg-desktop-portal-wlr` (or your compositor's portal) and PipeWire are running.
+
+  </Check>
 </Env>
 
 <Env os="linux" wm="x11">

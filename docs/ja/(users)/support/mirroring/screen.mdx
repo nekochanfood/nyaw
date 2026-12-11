@@ -22,13 +22,17 @@ env: [os, wm]
 
   </Answer>
 
-  ### PC 側の確認画面で共有を許可しましたか？ [!toc]
+  <Check title="PC 側の確認画面で共有を許可しましたか？">
 
-  初めて画面を配信するときは、PC 側に共有の確認画面が表示されます。配信する画面を選んで許可します。
+    初めて画面を配信するときは、PC 側に共有の確認画面が表示されます。配信する画面を選んで許可します。
 
-  ### ポータルと PipeWire は動いていますか？ [!toc]
+  </Check>
 
-  <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> と PipeWire が動作しているか確認します。
+  <Check title="ポータルと PipeWire は動いていますか？">
+
+    <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> と PipeWire が動作しているか確認します。
+
+  </Check>
 </Env>
 
 <Env os="linux" wm="wlroots">
@@ -40,13 +44,17 @@ env: [os, wm]
 
   sway など、screencopy に対応したコンポジタでは、nyaw が Wayland から直接画面を取り込みます。
 
-  ### コンポジタは screencopy に対応していますか？ [!toc]
+  <Check title="コンポジタは screencopy に対応していますか？">
 
-  コンポジタで `zwlr_screencopy_manager_v1` が有効になっているか確認します。
+    コンポジタで `zwlr_screencopy_manager_v1` が有効になっているか確認します。
 
-  ### ポータル経由で共有していますか？ [!toc]
+  </Check>
 
-  ポータル経由で共有する場合は、`xdg-desktop-portal-wlr`（またはコンポジタに対応したポータル）と PipeWire が動作しているか確認します。
+  <Check title="ポータル経由で共有していますか？">
+
+    ポータル経由で共有する場合は、`xdg-desktop-portal-wlr`（またはコンポジタに対応したポータル）と PipeWire が動作しているか確認します。
+
+  </Check>
 </Env>
 
 <Env os="linux" wm="x11">

@@ -12,18 +12,22 @@ env: [runtime]
 
   </Answer>
 
-  ### SteamVR の設定で nyaw は有効ですか？ [!toc]
+  <Check title="SteamVR の設定で nyaw は有効ですか？">
 
-  SteamVR の設定で、スタートアップオーバーレイアプリとして nyaw が有効になっているか確認します。
+    SteamVR の設定で、スタートアップオーバーレイアプリとして nyaw が有効になっているか確認します。
 
-  ### nyaw の場所やファイル名を変えていませんか？ [!toc]
+  </Check>
 
-  変えた場合は登録したパスが古くなっています。SteamVR を起動した状態で次のコマンドを順に実行し、登録し直します。
+  <Check title="nyaw の場所やファイル名を変えていませんか？">
 
-  ```bash
-  nyaw --steamvr-autostart=off
-  nyaw --steamvr-autostart=on
-  ```
+    変えた場合は登録したパスが古くなっています。SteamVR を起動した状態で次のコマンドを順に実行し、登録し直します。
+
+    ```bash
+    nyaw --steamvr-autostart=off
+    nyaw --steamvr-autostart=on
+    ```
+
+  </Check>
 </Env>
 
 <Env runtime="openxr">
