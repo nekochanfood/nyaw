@@ -202,6 +202,14 @@ for (const from of ["直接開いた", "ランディングページから移っ�
       });
     await expect.poll(async () => (await state()).spin, { timeout: 15_000 }).toBe("paused");
     expect((await state()).ratio).toBeCloseTo(0.4, 2);
+
+    // CSS の回転が作り直されても、止まったままになる
+    await layer.evaluate((el: HTMLElement) => {
+      el.style.animationName = "none";
+      el.getAnimations();
+      el.style.removeProperty("animation-name");
+    });
+    await expect.poll(async () => (await state()).spin).toBe("paused");
   });
 }
 
