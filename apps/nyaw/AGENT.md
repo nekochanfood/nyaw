@@ -48,6 +48,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | 1 | [`crates/subsystems/media`](crates/subsystems/media/AGENT.md) | システム内で再生中のメディア情報の取得と再生制御。 |
 | 1 | [`crates/subsystems/notifications`](crates/subsystems/notifications/AGENT.md) | OS 通知の取得と、通知クリック時の対象アプリ起動連携。 |
 | 1 | [`crates/subsystems/update`](crates/subsystems/update/AGENT.md) | リリース一覧の取得、インストーラーのダウンロードと検証、インストーラーの起動。 |
+| 1 | [`crates/subsystems/net`](crates/subsystems/net/AGENT.md) | プラグインの通信（HTTP(S)）。本文の大きさ、時間、リダイレクトの上限。 |
 | 1 | [`crates/subsystems/diagnostics`](crates/subsystems/diagnostics/AGENT.md) | 起動時の診断情報（版、配布形式、OS、CPU、GPU、ランタイム、デバイス）の収集とログ出力。 |
 | 2 | [`crates/kernel/overlay`](crates/kernel/overlay/AGENT.md) | パネル配置、アタッチ処理、光線交差判定、掴み移動、親子関係、暗転演出の制御（`kernel` の内部部品。`kernel` だけが依存する）。 |
 | 3 | [`crates/kernel`](crates/kernel/AGENT.md) | 設定管理、毎フレームの更新サイクル、パネル操作を統合する中核。 |
