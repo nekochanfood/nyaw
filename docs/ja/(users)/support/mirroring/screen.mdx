@@ -10,9 +10,9 @@ env: [os, wm]
 
   動画配信サービスの映像など、DRM で保護された映像は、Windows の仕様により真っ黒に表示されます。
 
-  </Answer>
-
   保護されていない画面でも表示されない場合は、[不具合の報告](/ja/docs/support/reports/report)の手順で報告してください。
+
+  </Answer>
 </Env>
 
 <Env os="linux" wm="kde gnome">
@@ -40,9 +40,9 @@ env: [os, wm]
 
   コンポジタの画面の取り込み（screencopy）か、ポータルによる共有が使えるかを確認してください。
 
-  </Answer>
-
   sway など、screencopy に対応したコンポジタでは、nyaw が Wayland から直接画面を取り込みます。
+
+  </Answer>
 
   <Check title="コンポジタは screencopy に対応していますか？">
 
@@ -62,12 +62,16 @@ env: [os, wm]
 
   サンドボックスなどで X11 のソケットへの接続が制限されていないか確認してください。
 
-  </Answer>
-
   X11 では、XShm を使って画面を取り込みます。
+
+  </Answer>
 </Env>
 
 ## 関連する情報
 
+<Questions>
+
 - [配信した画面でクリックやキー入力が効かない](/ja/docs/support/mirroring/input)
 - [画面とウィンドウの配信](/ja/docs/features/mirroring)
+
+</Questions>
