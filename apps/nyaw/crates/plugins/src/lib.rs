@@ -9,6 +9,7 @@ mod manifest;
 mod media;
 mod package;
 mod page;
+mod storage;
 mod theme;
 mod tree;
 mod vm;
@@ -34,6 +35,7 @@ use kernel::PanelId;
 use kernel::subsystems::{net, os};
 use mlua::{Function, Value};
 
+use storage::Stored;
 use tree::Node;
 use vm::{Timer, Vm};
 
@@ -328,7 +330,9 @@ pub struct Plugins {
     osc_servers: HashMap<String, (u64, net::oscquery::Server)>,
     /// `nyaw.storage` を書く先（`None` なら書かず、この起動の間だけ残す）と、読んだ値（プラグインの ID → 値）。
     data_dir: Option<PathBuf>,
-    stored: HashMap<String, BTreeMap<String, String>>,
+    stored: HashMap<String, Stored>,
+    /// 値のファイルを書く頼みの通し番号（後の頼みを、先の頼みで上書きしないため）。
+    storage_saves: u64,
 }
 
 impl Global for Plugins {}
@@ -794,6 +798,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
     let lang = i18n::current(cx).code();
     let mut touched = Vec::new();
     let mut started = Vec::new();
+    let mut reads = Vec::new();
     cx.update_global::<Plugins, _>(|plugins, _| {
         for change in changes {
             match change {
@@ -833,7 +838,8 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                     }
                     let taken: Vec<String> = plugins.list.iter().map(Plugin::key).collect();
                     let (stored, data_dir) = (&mut plugins.stored, &plugins.data_dir);
-                    let mut storage = |id: &str| read_storage(stored, data_dir.as_deref(), id);
+                    let mut storage =
+                        |id: &str| stored_values(stored, data_dir.as_deref(), &mut reads, id);
                     let mut plugin = load(
                         dir,
                         source,
@@ -859,6 +865,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
             }
         }
     });
+    read_storages(reads, cx);
     for (key, timers) in started {
         start_timers(&key, timers, cx);
         send_requests(&key, cx);
@@ -1132,6 +1139,7 @@ pub fn remove(target: Target, cx: &mut App) {
     });
     match result {
         Ok((key, save)) => {
+            forget_storage(&key, cx);
             notify(&key, cx);
             persist(save, "plugins.remove_unsaved", Some(dir), cx);
         }
@@ -1431,64 +1439,160 @@ pub(crate) fn call(
     notify(key, cx);
 }
 
-/// プラグイン `id` の `nyaw.storage` の値（読んだことがあればそれを、無ければファイルから読む。読めなければ空）。
-fn read_storage(
-    stored: &mut HashMap<String, BTreeMap<String, String>>,
+/// プラグイン `id` の、VM に渡す `nyaw.storage` の値。覚えていなければ空を渡し、書く先があれば読む頼みを `reads` に
+/// 足す（[`read_storages`] が別のスレッドで読み、読めたら読み直す）。
+fn stored_values(
+    stored: &mut HashMap<String, Stored>,
     dir: Option<&Path>,
+    reads: &mut Vec<String>,
     id: &str,
-) -> BTreeMap<String, String> {
-    stored
-        .entry(id.to_string())
-        .or_insert_with(|| {
-            let Some(path) = dir.map(|d| d.join(format!("{id}.json"))) else {
-                return BTreeMap::new();
-            };
-            match os::read_text(&path) {
-                Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                    logger::warn!("cannot read the plugin storage", plugin = id, error = e);
-                    BTreeMap::new()
-                }),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
-                Err(e) => {
-                    logger::warn!("cannot read the plugin storage", plugin = id, error = e);
-                    BTreeMap::new()
-                }
+) -> storage::Values {
+    match stored.get(id) {
+        Some(Stored::Ready { values, .. }) => values.clone(),
+        Some(Stored::Reading) => storage::Values::new(),
+        None => {
+            if dir.is_some() {
+                stored.insert(id.to_string(), Stored::Reading);
+                reads.push(id.to_string());
+            } else {
+                // 書く先が無ければ（試験）、この起動の間だけ覚える。
+                let ready = Stored::Ready {
+                    values: storage::Values::new(),
+                    writable: true,
+                };
+                stored.insert(id.to_string(), ready);
             }
-        })
-        .clone()
+            storage::Values::new()
+        }
+    }
 }
 
-/// プラグイン `key` が `nyaw.storage` を変えていれば、覚えている値を変え、ファイルに書く。バーに出すかを変えていれば、
-/// 描き直す。
-// ponytail: メインスレッドで書く（書くのは利用者の操作のときくらいで、ファイルは 64 KiB まで）。頻繁に書くプラグインが
-// 出てきたら、固定と同じく別のスレッドで書く。
+/// プラグイン `ids` の残した値を、別のスレッドで読む。読めたら覚え、値があれば、そのプラグインを読み直す
+/// （`init.luau` から読めるように）。読めなければ、その起動の間は書かない。
+fn read_storages(ids: Vec<String>, cx: &mut App) {
+    let Some(dir) = cx.try_global::<Plugins>().and_then(|p| p.data_dir.clone()) else {
+        return;
+    };
+    for id in ids {
+        let path = storage::path(&dir, &id);
+        let read = cx
+            .background_executor()
+            .spawn(async move { storage::read(&path) });
+        cx.spawn(async move |cx| {
+            let result = read.await;
+            cx.update(|cx| {
+                if let Err(e) = &result {
+                    logger::warn!("cannot read the plugin storage", plugin = id, error = e);
+                }
+                let reload = matches!(&result, Ok(values) if !values.is_empty());
+                let ready = match result {
+                    Ok(values) => Stored::Ready {
+                        values,
+                        writable: true,
+                    },
+                    Err(_) => Stored::Ready {
+                        values: storage::Values::new(),
+                        writable: false,
+                    },
+                };
+                cx.update_global::<Plugins, _>(|plugins, _| {
+                    plugins.stored.insert(id.clone(), ready);
+                    if reload {
+                        plugins.request_reload(&id);
+                    }
+                });
+            })
+        })
+        .detach();
+    }
+}
+
+/// プラグイン `key` が `nyaw.storage` を変えていれば、覚えている値を変え、別のスレッドでファイルに書く。書けなければ、
+/// 次の呼び出しでもう一度書く。バーに出すかを変えていれば、描き直す。
 fn save_storage(key: &str, cx: &mut App) {
     let changed = cx.try_global::<Plugins>().and_then(|plugins| {
         let plugin = plugins.list.iter().find(|p| p.key() == key)?;
         let vm = plugin.vm.as_ref()?;
         Some((vm.take_storage(), vm.take_bar_changed()))
     });
-    let Some((storage, bar)) = changed else {
+    let Some((values, bar)) = changed else {
         return;
     };
     if bar {
         cx.refresh_windows();
     }
-    let Some(map) = storage else {
+    let Some(values) = values else {
         return;
     };
-    let path = cx.update_global::<Plugins, _>(|plugins, _| {
-        plugins.stored.insert(key.to_string(), map.clone());
-        plugins
-            .data_dir
-            .as_ref()
-            .map(|d| d.join(format!("{key}.json")))
-    });
-    if let Some(path) = path {
-        let text = serde_json::to_string(&map).unwrap_or_default();
-        if let Err(e) = os::replace_file(&path, text) {
-            logger::warn!("cannot save the plugin storage", plugin = key, error = e);
+    let job = cx.update_global::<Plugins, _>(|plugins, _| {
+        match plugins.stored.get_mut(key) {
+            Some(Stored::Ready {
+                values: kept,
+                writable,
+            }) => {
+                *kept = values.clone();
+                if !*writable {
+                    logger::warn!(
+                        "the plugin storage is not saved (it could not be read)",
+                        plugin = key
+                    );
+                    return None;
+                }
+            }
+            // 読み終えたら読み直すので、読む前に変えた値は残さない。
+            Some(Stored::Reading) => return None,
+            None => {
+                let ready = Stored::Ready {
+                    values: values.clone(),
+                    writable: true,
+                };
+                plugins.stored.insert(key.to_string(), ready);
+            }
         }
+        let dir = plugins.data_dir.clone()?;
+        plugins.storage_saves += 1;
+        Some((storage::path(&dir, key), plugins.storage_saves))
+    });
+    if let Some((path, n)) = job {
+        write_storage(key, path, n, Some(values), cx);
+    }
+}
+
+/// `n` 番の頼みとして、プラグイン `key` の値のファイルを別のスレッドで書く（`None` なら消す）。書けなければ記録に残し、
+/// 動いていれば次の呼び出しでもう一度書く。
+fn write_storage(key: &str, path: PathBuf, n: u64, write: storage::Write, cx: &mut App) {
+    let id = key.to_string();
+    let written = cx
+        .background_executor()
+        .spawn(async move { storage::write(&path, &id, n, &write) });
+    let key = key.to_string();
+    cx.spawn(async move |cx| {
+        let Err(e) = written.await else {
+            return;
+        };
+        cx.update(|cx| {
+            logger::warn!("cannot save the plugin storage", plugin = key, error = e);
+            if let Some(vm) = (cx.try_global::<Plugins>())
+                .and_then(|p| p.list.iter().find(|p| p.key() == key))
+                .and_then(|p| p.vm.as_ref())
+            {
+                vm.retry_storage();
+            }
+        })
+    })
+    .detach();
+}
+
+/// 削除したプラグイン `key` の残した値を忘れ、ファイルを消す（後から同じ ID の別のプラグインに渡さないため）。
+fn forget_storage(key: &str, cx: &mut App) {
+    let job = cx.update_global::<Plugins, _>(|plugins, _| {
+        plugins.stored.remove(key);
+        let dir = plugins.data_dir.clone()?;
+        plugins.storage_saves += 1;
+        Some((storage::path(&dir, key), plugins.storage_saves))
+    });
+    if let Some((path, n)) = job {
+        write_storage(key, path, n, None, cx);
     }
 }
 
@@ -1662,7 +1766,9 @@ fn run(
             return (Err("the plugin is not running".to_string()), Vec::new());
         };
         vm.set_media(media);
+        vm.set_rendering(true);
         let called = call(vm, lang).map_err(|e| e.to_string());
+        vm.set_rendering(false);
         let timers = vm.take_started();
         vm.take_media_calls();
         vm.drop_requests();

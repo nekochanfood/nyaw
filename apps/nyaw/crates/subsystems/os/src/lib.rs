@@ -58,11 +58,18 @@ pub fn replace_file(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
-    let mut file = fs::File::create(&tmp)?;
-    file.write_all(contents.as_ref())?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(&tmp, path)
+    let written = (|| {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(contents.as_ref())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, path)
+    })();
+    // 書けなかったら、書きかけの一時ファイルを残さない（秘密を含む値でも残らないように）。
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// `path` のテキストファイルを読む。

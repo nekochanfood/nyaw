@@ -1106,6 +1106,17 @@ fn build(
     }
 }
 
+/// 入力欄に出す文字: 空なら `placeholder`、伏せるなら値の文字数だけの `•`、そうでなければ値。
+fn shown_text(value: &str, placeholder: Option<String>, secret: bool) -> String {
+    if value.is_empty() {
+        placeholder.unwrap_or_default()
+    } else if secret {
+        "•".repeat(value.chars().count())
+    } else {
+        value.to_string()
+    }
+}
+
 /// 文字の入力欄。押すとフォーカスを移して仮想キーボードを出し、打った文字で値を変えて `on_change` に渡す。
 #[allow(clippy::too_many_arguments)]
 fn input(
@@ -1119,13 +1130,7 @@ fn input(
     on_submit: Option<Function>,
 ) -> AnyElement {
     let empty = value.is_empty();
-    let shown = if empty {
-        placeholder.unwrap_or_default()
-    } else if secret {
-        "•".repeat(value.chars().count())
-    } else {
-        value.clone()
-    };
+    let shown = shown_text(&value, placeholder, secret);
     let mut field = div()
         .id(gpui::SharedString::from(id.clone()))
         .debug_selector({

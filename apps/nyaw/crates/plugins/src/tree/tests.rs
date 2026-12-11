@@ -342,3 +342,12 @@ fn icon_names_are_sorted_and_unique() {
     sorted.dedup();
     assert_eq!(names, sorted);
 }
+
+/// 伏せた入力欄は、値の文字数だけの `•` を出し、値そのものは出さない。
+#[test]
+fn secret_inputs_show_dots() {
+    assert_eq!(shown_text("pw", None, true), "••");
+    assert_eq!(shown_text("パス", None, true), "••");
+    assert_eq!(shown_text("pw", None, false), "pw");
+    assert_eq!(shown_text("", Some("Password".into()), true), "Password");
+}
