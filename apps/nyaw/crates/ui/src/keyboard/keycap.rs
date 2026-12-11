@@ -185,7 +185,8 @@ const DOT_LIT_VS_OFF: f32 = 1.5;
 /// 単押し（押下中の色で点は消灯）と見分けられるよう、消灯中の点の色（キーボードの地の色）とも差のある色にする。
 /// アクセントの塗りの色、アクセントの字の色、キーの字の色の順に試す（パーソナルカラーを無彩色にした場合などは、
 /// キーの字の色になる）。どれも見分けにくいとき（テーマを切り替えている途中など）は、押下中の色との差が大きいほうの
-/// 白か黒から灰色を順に試し、両方の差がある色にする。それも無ければ、その白か黒にする。
+/// 白か黒から灰色を順に試し（17 刻みで試してから、間の灰色も 1 刻みで試す）、両方の差がある色にする。
+/// それも無ければ、その白か黒にする。
 fn latch_dot_color(theme: &Theme) -> u32 {
     let visible = |color: u32| {
         design::contrast(color, theme.key_active) >= 3.0
@@ -199,14 +200,11 @@ fn latch_dot_color(theme: &Theme) -> u32 {
             let from_white = design::contrast(white, theme.key_active)
                 >= design::contrast(black, theme.key_active);
             let grey = |level: u32| level << 24 | level << 16 | level << 8 | 0xff;
+            let level = |step: u32| if from_white { 255 - step } else { step };
             (0..=15)
-                .map(|step| {
-                    grey(if from_white {
-                        255 - step * 17
-                    } else {
-                        step * 17
-                    })
-                })
+                .map(|step| step * 17)
+                .chain(0..=255)
+                .map(|step| grey(level(step)))
                 .find(|&color| visible(color))
                 .unwrap_or(if from_white { white } else { black })
         })
@@ -278,6 +276,22 @@ mod tests {
         assert!(design::contrast(dot, pale.key_active) >= 3.0, "{dot:08x}");
         assert!(
             design::contrast(dot, pale.key_deck) >= DOT_LIT_VS_OFF,
+            "{dot:08x}"
+        );
+        // 両方と差のある灰色が 17 刻みの間にしか無いときも、その灰色にする（`#959595` の押下色と `#292929` の地では
+        // `#454545`〜`#494949` だけが通る）。
+        let narrow = Theme {
+            key_active: 0x9595_95ff,
+            key_deck: 0x2929_29ff,
+            accent_solid: 0x2929_29ff,
+            accent_text: 0x2929_29ff,
+            neutral_text: 0x2929_29ff,
+            ..theme
+        };
+        let dot = latch_dot_color(&narrow);
+        assert!(design::contrast(dot, narrow.key_active) >= 3.0, "{dot:08x}");
+        assert!(
+            design::contrast(dot, narrow.key_deck) >= DOT_LIT_VS_OFF,
             "{dot:08x}"
         );
     }

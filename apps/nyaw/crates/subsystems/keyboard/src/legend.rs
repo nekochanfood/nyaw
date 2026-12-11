@@ -5,7 +5,9 @@
 //! - **主（`main`）**: 今の修飾キーの状態で押すと入力される文字（[`Keyboard::label`]）。
 //! - **Shift（`shift`）**: Shift を切り替えると入力される文字。英字の大文字と小文字のように、大きさだけが違う対は省く
 //!   （どの配列のキーボードも、英字・キリル文字・ギリシャ文字は片方だけを刻印する）。テンキーは持たない。
-//! - **角（`corner`）**: テンキーの移動の機能（`7` のキーの `Home`）。テンキーの主は、Num Lock と修飾キーの状態によらず数字。
+//! - **角（`corner`）**: テンキーの、主と違うもう一方の状態（Num Lock の有無）の字。ふつうは移動の機能（`7` のキーの
+//!   `Home`）だが、通常の水準が文字を入力する配列ではその文字（`fr(mac)` の小数点キーの `,`）。テンキーの主は、
+//!   Num Lock と修飾キーの状態によらず数字。
 //! - **AltGr（`alt_gr`）**: 第 3 水準（AltGr）で入力される文字。ISO 配列のキーボードがキーの右下に刻印するもの。
 //! - **別の文字体系（`script`、`script_shift`）**: 配列が入力する文字とは別に、その国のキーボードが併記する文字体系。
 //!   日本語の配列（`jp`）はかな（かな入力の配列なら英字）、ラテン文字以外の配列（キリル文字、ギリシャ文字、アラビア文字など）は
@@ -32,7 +34,8 @@ pub struct Legend {
     /// キーボードが別の文字体系を併記する、テンキー以外のキーか。刻印の配置をキーボード全体で揃えるため、
     /// 併記する字の無いキーにも立つ（Shift の字を、併記する字のあるキーと同じ位置に置く）。
     pub scripted: bool,
-    /// 角に寄せる名前（テンキーの移動の機能）。
+    /// テンキーの角に寄せる字。ふつうは移動の機能（`Home` 等）だが、通常の水準が文字を入力する配列では
+    /// その文字（`fr(mac)` の小数点キーの `,`）。
     pub corner: Option<String>,
     /// 主（`main`）が移動の機能（矢印キー）の矢印か。同じ矢印でも、字として入力する矢印（de の `AD06` の AltGr の
     /// `←` 等）とは描き方を分けるために使う。
@@ -182,8 +185,8 @@ fn dead_glyph(name: &str) -> Option<&'static str> {
         "belowmacron" => "ˍ",
         "belowcircumflex" => "‸",
         "belowtilde" => "˷",
-        "belowbreve" => "˘",
-        "belowdiaeresis" => "¨",
+        "belowbreve" => "◌̮",
+        "belowdiaeresis" => "◌̤",
         "invertedbreve" => "◌̑",
         "belowcomma" => "◌̦",
         "currency" => "¤",
@@ -644,6 +647,14 @@ mod tests {
         }
         let fi = keyboard("fi", "");
         assert_eq!(legend(&fi, "AB09").alt_gr.as_deref(), Some("◌̣"));
+        // 上と下に付く同じ記号（de(T3) の第 7 水準の `AD03` のブレーヴェと `AC03` の下付きのブレーヴェ）も見分ける。
+        for (above, below) in [("breve", "belowbreve"), ("diaeresis", "belowdiaeresis")] {
+            let glyph = |name: &str| dead_glyph(&format!("dead_{name}"));
+            assert!(
+                glyph(above).is_some() && glyph(above) != glyph(below),
+                "{below}"
+            );
+        }
     }
 
     #[test]

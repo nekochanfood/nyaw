@@ -126,11 +126,17 @@ fn redraw_in(
     prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
 ) -> kernel::vr::mock::MockTexture {
     let want = (Some(layout.clone()), Some(*generation));
-    let shown = on_app(remote, |cx| {
+    let left = deadline.saturating_duration_since(Instant::now());
+    let shown = on_app_within(remote, left, |cx| {
         (shown_layout(cx), ui::keyboard::shown_generation(cx))
     });
+    assert!(
+        shown.is_some() && Instant::now() < deadline,
+        "{what}: the keyboard did not answer in time (before drawing)"
+    );
     assert_eq!(
-        shown, want,
+        shown.unwrap(),
+        want,
         "{what}: the keyboard changed its layout (before drawing)"
     );
     let observer = observer.clone();
