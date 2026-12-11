@@ -122,6 +122,10 @@ html:not(.motion) [data-loading-bubbles] {
   transform: none;
   transition: none;
 }
+/* 直接開いた About ページのパネルは静止画なので、丸を回さず、描き直さない */
+.motion .bubbles-settled .bubble-layer {
+  animation-play-state: paused;
+}
 @keyframes bubble-spin {
   to {
     rotate: 1turn;

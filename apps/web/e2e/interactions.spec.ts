@@ -180,3 +180,27 @@ test("動きがあるときに言語を替えても、ヘッダーのリンク�
     "1",
   );
 });
+
+// About ページのパネルは、画面の大きさによらず同じ比率でロゴを映し、はまった後は丸を回さない（描き直し続けない）
+for (const from of ["直接開いた", "ランディングページから移った"]) {
+  test(`${from} About ページのパネルは、ロゴの比率をそろえ、丸を止める`, async ({ page }) => {
+    if (from === "直接開いた") await page.goto("/en/about");
+    else {
+      await page.goto("/en");
+      await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });
+      await page.locator("#main").getByRole("link", { name: "What is nyaw?" }).click();
+    }
+    const layer = page.locator("section .bubble-layer");
+    const state = () =>
+      layer.evaluate((el) => {
+        const face = el.closest("[data-brand]")!;
+        const logo = face.lastElementChild!;
+        return {
+          spin: el.getAnimations()[0]?.playState,
+          ratio: logo.getBoundingClientRect().width / face.getBoundingClientRect().width,
+        };
+      });
+    await expect.poll(async () => (await state()).spin, { timeout: 15_000 }).toBe("paused");
+    expect((await state()).ratio).toBeCloseTo(0.4, 2);
+  });
+}
