@@ -34,6 +34,15 @@ describe("pickReleases", () => {
     expect(picked.nightly?.tag).toBe("v2026.0.5-beta.3");
   });
 
+  it("リリース本文の最後のビルド番号を使う", () => {
+    const picked = pickReleases([
+      release("v2026.0.4", 8),
+      release("v2026.0.5", 9, { body: "例: <!-- nyaw-build: 1 -->\n<!-- nyaw-build: 9 -->" }),
+    ]);
+    expect(picked.stable?.tag).toBe("v2026.0.5");
+    expect(picked.nightly?.tag).toBe("v2026.0.5");
+  });
+
   it("ナイトリーは、安定版が新しければ安定版になる", () => {
     const picked = pickReleases([release("v2026.0.5", 1100), release("v2026.0.5-beta.3", 1010)]);
     expect(picked.nightly?.tag).toBe("v2026.0.5");

@@ -7,12 +7,15 @@ import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { LinuxLogo } from "@phosphor-icons/react/dist/csr/LinuxLogo";
 import { WindowsLogo } from "@phosphor-icons/react/dist/csr/WindowsLogo";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { animate } from "animejs";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { getDownloads } from "@/download/getDownloads";
 import { linuxPackages, type Os, type Release, windowsInstaller } from "@/download/releases";
 import { translate, useLocale, useT } from "@/i18n/index";
 import { RELEASES_URL } from "@/links";
+import { duration } from "@/motion/duration";
+import { reducedMotion } from "@/motion/reducedMotion";
 import { pageTitle, seo } from "@/seo";
 import { ButtonAnchor } from "@/ui/Button";
 import { MenuPopup } from "@/ui/Popup";
@@ -57,6 +60,28 @@ function Switch<T extends string>({
   onChange: (value: T) => void;
   items: { value: T; label: ReactNode }[];
 }) {
+  const offset = items.findIndex((item) => item.value === value) * 100;
+  const [initialOffset] = useState(offset);
+  const previousOffset = useRef(offset);
+  const indicator = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = indicator.current;
+    if (!el || previousOffset.current === offset) return;
+    previousOffset.current = offset;
+    if (reducedMotion()) {
+      el.style.transform = `translateX(${offset}%)`;
+      return;
+    }
+    const animation = animate(el, {
+      translateX: `${offset}%`,
+      duration: duration("slow"),
+      ease: "inOutSine",
+    });
+    return () => {
+      animation.cancel();
+    };
+  }, [offset]);
+
   return (
     <ToggleGroup
       data-no-ripple
@@ -67,11 +92,12 @@ function Switch<T extends string>({
     >
       {/* 項目の幅はすべて同じなので、自分の幅の整数倍だけずらせば選んだ項目に重なる */}
       <span
+        ref={indicator}
         aria-hidden
-        className="absolute inset-y-1 left-1 rounded-full bg-card transition-transform duration-(--duration-slow) ease-in-out motion-reduce:transition-none"
+        className="absolute inset-y-1 left-1 rounded-full bg-card"
         style={{
           width: `calc((100% - 0.5rem) / ${items.length})`,
-          transform: `translateX(${items.findIndex((item) => item.value === value) * 100}%)`,
+          transform: `translateX(${initialOffset}%)`,
         }}
       />
       {items.map((item) => (
@@ -124,7 +150,7 @@ function LinuxMenu({ packages }: { packages: ReturnType<typeof linuxPackages> })
   );
 }
 
-function ReleaseCard({ release, os, channel }: { release: Release; os: Os; channel: Channel }) {
+function ReleaseDetails({ release, os, channel }: { release: Release; os: Os; channel: Channel }) {
   const t = useT("download");
   const locale = useLocale();
   // サーバーとブラウザで日付がずれないように、UTC で書く
@@ -153,7 +179,7 @@ function ReleaseCard({ release, os, channel }: { release: Release; os: Os; chann
   const order: Os[] = os === "linux" ? ["linux", "windows"] : ["windows", "linux"];
   const missing = order.filter((o) => !buttons[o]);
   return (
-    <section className="flex flex-col items-center gap-6 self-stretch rounded-2xl bg-card p-6 md:p-8">
+    <section className="flex flex-col items-center gap-6 self-stretch py-6 md:py-8">
       <div className="flex flex-wrap items-baseline justify-center gap-x-4 gap-y-1">
         <h2 className="font-mono text-2xl font-bold md:text-3xl">{release.tag}</h2>
         <p className={sectionBodyClass}>{t("released", { date })}</p>
@@ -183,12 +209,7 @@ function Download() {
   return (
     <>
       <ScrollFade />
-      <div
-        className={cx(
-          containerClass,
-          "mx-auto flex max-w-3xl flex-col items-center gap-8 py-16 text-center",
-        )}
-      >
+      <div className={cx(containerClass, "flex flex-col items-center gap-8 py-16 text-center")}>
         <div className="flex flex-col items-center gap-3">
           <h1 className={sectionHeadingClass}>{translate(locale, "meta", "download_title")}</h1>
           <p className={sectionBodyClass}>{t("lead")}</p>
@@ -205,7 +226,7 @@ function Download() {
           />
         </div>
         {release ? (
-          <ReleaseCard release={release} os={data.os} channel={channel} />
+          <ReleaseDetails release={release} os={data.os} channel={channel} />
         ) : (
           <p className={sectionBodyClass}>{t("unavailable")}</p>
         )}

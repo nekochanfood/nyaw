@@ -33,6 +33,7 @@ describe("getDownloads", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -52,6 +53,35 @@ describe("getDownloads", () => {
     expect(fetch.mock.calls.slice(1).map(([url]) => url)).toEqual([page2, page3]);
     expect(put.mock.calls[0][1].headers.get("cache-control")).toBe("max-age=600");
   });
+
+  it.each(["headers", "body"] as const)(
+    "応答の %s が止まったら中断し、失敗をキャッシュする",
+    async (phase) => {
+      vi.useFakeTimers();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      fetch.mockImplementationOnce(async (_, init) => {
+        const signal = init!.signal!;
+        const stalled = () =>
+          new Promise<never>((_, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+        if (phase === "headers") return stalled();
+        const response = new Response();
+        vi.spyOn(response, "json").mockImplementation(stalled);
+        return response;
+      });
+
+      const result = getDownloads();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect((await result).releases).toBeNull();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("request timed out"));
+      const cached = put.mock.calls[0][1];
+      expect(cached.headers.get("cache-control")).toBe("max-age=60");
+      match.mockResolvedValueOnce(cached);
+      expect((await getDownloads()).releases).toBeNull();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it.each([
     ["JSON が壊れている", () => new Response("{"), 60],

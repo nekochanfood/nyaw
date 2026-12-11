@@ -12,6 +12,8 @@ import {
 const API_URL = "https://api.github.com/repos/nekochanfood/nyaw/releases?per_page=100";
 /** 選んだリリースを Workers のキャッシュに保つ時間（秒）。GitHub の API は、認証なしでは 1 時間に 60 回、認証ありでは 5000 回まで */
 const CACHE_SECONDS = 600;
+// 全ページの取得と本文の読み取りに使う共通の期限（ミリ秒）
+const FETCH_TIMEOUT_MS = 5_000;
 
 /**
  * 安定版とナイトリーのリリース。キャッシュにあれば GitHub に問い合わせない。取得できなければ null。
@@ -33,6 +35,8 @@ async function fetchReleases(): Promise<Releases | null> {
   let res: Response | null = null;
   let picked: Releases | null = null;
   let invalidResponse = false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     const list: GitHubRelease[] = [];
     const visited = new Set<string>();
@@ -43,7 +47,7 @@ async function fetchReleases(): Promise<Releases | null> {
       }
       visited.add(url);
       res = null;
-      res = await fetch(url, { headers });
+      res = await fetch(url, { headers, signal: controller.signal });
       if (!res.ok) break;
       const page: GitHubRelease[] = await res.json();
       if (!Array.isArray(page)) throw new Error("Invalid release list");
@@ -53,11 +57,17 @@ async function fetchReleases(): Promise<Releases | null> {
     if (res?.ok) picked = pickReleases(list);
   } catch {
     invalidResponse = res?.ok === true;
+  } finally {
+    clearTimeout(timer);
   }
   const seconds = picked ? CACHE_SECONDS : backoffSeconds(res, Date.now());
   // 認証の失敗などは、運用者が気付けるようにログ（Workers の observability）へ残す
   if (!picked) {
-    const failure = invalidResponse ? "invalid release response" : (res?.status ?? "network error");
+    const failure = controller.signal.aborted
+      ? "request timed out"
+      : invalidResponse
+        ? "invalid release response"
+        : (res?.status ?? "network error");
     console.warn(`GitHub releases: ${failure}, retry in ${seconds}s`);
   }
   await cache.put(

@@ -22,7 +22,13 @@ export type Release = {
 export type Os = "windows" | "linux";
 
 /** リリースノートの末尾のビルド番号（release.yml が付ける）。新旧はバージョンの文字列ではなく、これで比べる */
-const buildOf = (r: GitHubRelease) => Number(r.body?.match(/<!-- nyaw-build: (\d+) -->/)?.[1] ?? 0);
+function buildOf(r: GitHubRelease) {
+  const marker = "<!-- nyaw-build:";
+  const last = r.body?.lastIndexOf(marker) ?? -1;
+  return last < 0
+    ? 0
+    : Number(r.body?.slice(last).match(/^<!-- nyaw-build:\s*(\d+)\s*-->/)?.[1] ?? 0);
+}
 
 /** ビルド番号が最大のもの。同じなら、先のもの（API の並びは新しい順） */
 const newest = (rs: GitHubRelease[]) =>
