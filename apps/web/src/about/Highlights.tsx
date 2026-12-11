@@ -2,6 +2,7 @@ import { CaretLeftIcon } from "@phosphor-icons/react/dist/csr/CaretLeft";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { CodeIcon } from "@phosphor-icons/react/dist/csr/Code";
 import { DesktopIcon } from "@phosphor-icons/react/dist/csr/Desktop";
+import { PaperPlaneTiltIcon } from "@phosphor-icons/react/dist/csr/PaperPlaneTilt";
 import { StarIcon } from "@phosphor-icons/react/dist/csr/Star";
 import { WatchIcon } from "@phosphor-icons/react/dist/csr/Watch";
 import { animate, utils } from "animejs";
@@ -10,6 +11,7 @@ import { WheelGesturesPlugin } from "embla-carousel-wheel-gestures";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { DesktopFilm } from "@/about/DesktopFilm";
+import { ForwardFilm } from "@/about/ForwardFilm";
 import { RustLogo } from "@/about/RustLogo";
 import { WristDots } from "@/about/WristDots";
 import { useT } from "@/i18n/index";
@@ -74,8 +76,22 @@ function useSlides(): Slide[] {
       title: t("highlight_wrist_title"),
       body: t("highlight_wrist_body"),
     },
+    {
+      icon: (
+        <PaperPlaneTiltIcon
+          aria-hidden
+          weight="fill"
+          viewBox="8 24 224 224"
+          className={cx(decorIconClass, "aspect-square")}
+        />
+      ),
+      // 映した画面から画像や文字をパネルの外へドラッグして VR ゲームへ送る動き
+      art: (active) => <ForwardFilm active={active} />,
+      title: t("highlight_forward_title"),
+      body: t("highlight_forward_body"),
+    },
     // ponytail: 残りはまだ仮。機能が決まったら、ここに足す
-    ...Array.from({ length: 2 }, (_, i) => ({
+    {
       icon: (
         <StarIcon
           aria-hidden
@@ -84,9 +100,9 @@ function useSlides(): Slide[] {
           className={cx(decorIconClass, "aspect-28/27")}
         />
       ),
-      title: t("highlight_title", { n: i + 4 }),
+      title: t("highlight_title", { n: 5 }),
       body: t("highlight_body"),
-    })),
+    },
   ];
 }
 

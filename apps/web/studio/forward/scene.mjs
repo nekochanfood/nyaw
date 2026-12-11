@@ -38,6 +38,67 @@ const BLOG_DRAG_TEXT = "Moon jellyfish drifting in calm water";
 const BLOG_DRAG_SNIPPET =
   BLOG_DRAG_TEXT.length > 40 ? `${BLOG_DRAG_TEXT.slice(0, 40)}…` : BLOG_DRAG_TEXT;
 
+const VARIANTS = {
+  wide: {
+    fov: 47,
+    cameraZ: 0.42,
+    cameraFollowX: 0.14,
+    handY: -0.31,
+    handZ: -0.16,
+    gameObjPos: [0.76, 0.02, -1.56],
+    gameInputPos: [0.74, -0.03, -1.56],
+    imgDropWorld: [0.66, 0.04, -1.24],
+    textDropWorld: [0.67, -0.02, -1.24],
+    gazeStiffness: 24,
+    gazeDamping: 9.6,
+  },
+  // About ページのカルーセル向け（16:9〜2:1 に加え、左右端が切れる 1:1・4:5 枠でも中央の 4:5 領域に被写体を収める）
+  about: {
+    fov: 50,
+    cameraZ: 0.62,
+    cameraFollowX: 0.24,
+    handY: -0.48,
+    handZ: 0.08,
+    gameObjPos: [0.58, 0.02, -1.52],
+    gameInputPos: [0.58, -0.02, -1.52],
+    imgDropWorld: [0.5, 0.04, -1.22],
+    textDropWorld: [0.5, -0.02, -1.22],
+    gazeStiffness: 34,
+    gazeDamping: 11.7,
+  },
+};
+
+function aboutFocusX(t) {
+  const panelX = -0.58;
+  const imgX = 0.36;
+  const textX = 0.38;
+  const t1Return = T1_SPAWN_FADE_OUT - 0.1;
+  const t2Return = T2_GAME_UI_OUT + 0.12;
+  if (t >= T1_DRAG_START && t < T1_EXIT_PANEL) {
+    return lerp(
+      panelX,
+      imgX,
+      easeInOutCubic((t - T1_DRAG_START) / (T1_EXIT_PANEL - T1_DRAG_START)),
+    );
+  }
+  if (t >= T1_EXIT_PANEL && t < t1Return) return imgX;
+  if (t >= t1Return && t < T2_SEL_START) {
+    return lerp(imgX, panelX, easeInOutCubic((t - t1Return) / (T2_SEL_START - t1Return)));
+  }
+  if (t >= T2_DRAG_START && t < T2_EXIT_PANEL) {
+    return lerp(
+      panelX,
+      textX,
+      easeInOutCubic((t - T2_DRAG_START) / (T2_EXIT_PANEL - T2_DRAG_START)),
+    );
+  }
+  if (t >= T2_EXIT_PANEL && t < t2Return) return textX;
+  if (t >= t2Return) {
+    return lerp(textX, panelX, easeInOutCubic((t - t2Return) / (DURATION - t2Return)));
+  }
+  return panelX;
+}
+
 const clamp01 = (v) => Math.min(Math.max(v, 0), 1);
 const lerp = (a, b, t) => a + (b - a) * t;
 const smoothstep = (a, b, x) => {
@@ -518,39 +579,25 @@ function createDragCardCanvas(photoImg) {
  * Frameless rounded-corner jellyfish photograph that appears cleanly in VR world space
  * when released outside the mirrored panel (no border frame, subtle soft shadow).
  */
-function createSpawnedPhotoObject(photoImg, theme, pal) {
+function createSpawnedPhotoObject(photoImg, theme) {
   const PAD = 36;
-  const HEADER_H = 72;
-  const INSET = 24;
-  const IMG_W = 752;
-  const IMG_H = 564; // exact 4:3 matching blog thumbnail
-  const W = IMG_W + INSET * 2;
-  const H = HEADER_H + IMG_H + INSET;
+  const W = 800;
+  const H = 600; // exact 4:3 matching blog thumbnail
   const canvas = document.createElement("canvas");
   canvas.width = W + PAD * 2;
   canvas.height = H + PAD * 2;
   const ctx = canvas.getContext("2d");
 
-  // VR ゲーム側ウィンドウの例として、入力 UI と同じカード枠の中にドロップされた画像を表示する
   ctx.save();
-  ctx.shadowColor = theme === "dark" ? "rgba(0, 0, 0, 0.48)" : "rgba(0, 0, 0, 0.14)";
-  ctx.shadowBlur = 24;
-  ctx.shadowOffsetY = 6;
-  ctx.fillStyle = pal.gamePanelBg;
-  roundRectPath(ctx, PAD, PAD, W, H, 28);
+  ctx.shadowColor = theme === "dark" ? "rgba(0, 0, 0, 0.52)" : "rgba(0, 0, 0, 0.18)";
+  ctx.shadowBlur = 28;
+  ctx.shadowOffsetY = 8;
+  ctx.fillStyle = "#000000";
+  roundRectPath(ctx, PAD + 1, PAD + 1, W - 2, H - 2, 27);
   ctx.fill();
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(PAD, PAD);
-  ctx.fillStyle = pal.muted;
-  roundRectPath(ctx, INSET, 25, 22, 22, 6);
-  ctx.fill();
-  ctx.fillStyle = pal.textLow;
-  roundRectPath(ctx, INSET + 36, 30, 148, 12, 6);
-  ctx.fill();
-  drawPhotoCover(ctx, photoImg, INSET, HEADER_H, IMG_W, IMG_H, 18);
-  ctx.restore();
+  drawPhotoCover(ctx, photoImg, PAD, PAD, W, H, 28);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -784,7 +831,7 @@ function createSkyDome(pal) {
  * Plain solid achromatic matte floor (NO grid) with soft grounded shadows underneath the
  * floating 3D nyaw panels and the right-side in-game VR objects.
  */
-function createPlainFloor(pal) {
+function createPlainFloor(pal, gameShadowXZ) {
   const geo = new THREE.PlaneGeometry(44, 44);
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.ShaderMaterial({
@@ -796,6 +843,7 @@ function createPlainFloor(pal) {
       uFog: { value: new THREE.Color(pal.fog) },
       uShadowAlpha: { value: pal.floorShadowAlpha },
       uGameShadow: { value: 0.0 },
+      uGameShadowXZ: { value: new THREE.Vector2(...gameShadowXZ) },
     },
     vertexShader: `
       varying vec3 vWorld;
@@ -811,6 +859,7 @@ function createPlainFloor(pal) {
       uniform vec3 uFog;
       uniform float uShadowAlpha;
       uniform float uGameShadow;
+      uniform vec2 uGameShadowXZ;
       varying vec3 vWorld;
 
       void main() {
@@ -824,7 +873,7 @@ function createPlainFloor(pal) {
         float shadow = exp(-dot(sh, sh) * 1.45) * uShadowAlpha;
 
         // Soft grounded shadow beneath the right-side VR game photo / input panel when visible
-        vec2 gsh = (vWorld.xz - vec2(0.76, -1.56)) / vec2(0.52, 0.24);
+        vec2 gsh = (vWorld.xz - uGameShadowXZ) / vec2(0.52, 0.24);
         shadow += exp(-dot(gsh, gsh) * 1.6) * uShadowAlpha * 0.55 * uGameShadow;
 
         col *= (1.0 - clamp(shadow, 0.0, 0.78));
@@ -955,9 +1004,16 @@ function sampleLoopTrack(samples, timeSec) {
   return new THREE.Vector3().lerpVectors(samples[i0], samples[i1], frac);
 }
 
-export async function createForwardScene({ canvas, theme = "dark", platesBase = "./plates" }) {
+export async function createForwardScene({
+  canvas,
+  theme = "dark",
+  variant = "wide",
+  platesBase = "./plates",
+}) {
   const pal = PALETTES[theme];
   if (!pal) throw new Error(`Unknown theme: ${theme}`);
+  const cfg = VARIANTS[variant];
+  if (!cfg) throw new Error(`Unknown variant: ${variant}`);
 
   const base = `${platesBase}/${theme}`;
   const [sceneQuads, barImg, navImg, photoImg] = await Promise.all([
@@ -990,11 +1046,11 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(47, canvas.width / canvas.height, 0.05, 80);
+  const camera = new THREE.PerspectiveCamera(cfg.fov, canvas.width / canvas.height, 0.05, 80);
 
   // Simple achromatic 3D environment: sky cyclorama + plain matte floor
   scene.add(createSkyDome(pal));
-  const floorMesh = createPlainFloor(pal);
+  const floorMesh = createPlainFloor(pal, [cfg.gameObjPos[0], cfg.gameObjPos[2]]);
   scene.add(floorMesh);
 
   // 3D-arranged nyaw panel rig
@@ -1003,8 +1059,20 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   rig.rotation.y = 0.21;
   scene.add(rig);
 
-  const visibleW = screenQuad.width;
-  const visibleH = screenQuad.height;
+  // nyaw anchors the nav-bar quad top edge to the visible bottom edge of its owner panel
+  // (`anchor = screen.pos - up * (screen.height / 2 - face_margin)`). Derive `faceMargin`
+  // directly from `scene.json` so the blog panel never overlaps the nav-bar regardless of
+  // whether the captured screen quad included `PANEL_MARGIN`.
+  const screenQuat = new THREE.Quaternion(...screenQuad.orientation);
+  const screenUp = new THREE.Vector3(0, 1, 0).applyQuaternion(screenQuat);
+  const navPos = new THREE.Vector3(...navQuad.position);
+  const screenPos = new THREE.Vector3(...screenQuad.position);
+  const navTopAlongUp = navPos.clone().sub(screenPos).dot(screenUp) + navQuad.height / 2;
+  const rawMargin = Math.max(0, navTopAlongUp + screenQuad.height / 2);
+  const maxMargin = Math.min(screenQuad.width, screenQuad.height) * 0.25;
+  const faceMargin = Math.min(rawMargin, maxMargin);
+  const visibleW = screenQuad.width - faceMargin * 2;
+  const visibleH = screenQuad.height - faceMargin * 2;
   const blog = createBlogCanvas(theme, pal, photoImg, visibleW / visibleH);
   const blogTex = new THREE.CanvasTexture(blog.canvas);
   blogTex.colorSpace = THREE.SRGBColorSpace;
@@ -1053,9 +1121,9 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   rig.add(barMesh);
 
   // 4. In-world VR game spawned frameless rounded jellyfish photo (Transfer #1 destination)
-  const spawnedPhoto = createSpawnedPhotoObject(photoImg, theme, pal);
+  const spawnedPhoto = createSpawnedPhotoObject(photoImg, theme);
   spawnedPhoto.setAnisotropy(maxAniso);
-  const gameObjPos = new THREE.Vector3(0.76, 0.02, -1.56);
+  const gameObjPos = new THREE.Vector3(...cfg.gameObjPos);
   spawnedPhoto.mesh.position.copy(gameObjPos);
   spawnedPhoto.mesh.rotation.y = -0.22;
   scene.add(spawnedPhoto.mesh);
@@ -1063,7 +1131,7 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   // 5. In-world VR game input field UI (Transfer #2 destination — instant paste!)
   const gameInput = createGameInputPanel(theme, pal);
   gameInput.setAnisotropy(maxAniso);
-  gameInput.mesh.position.set(0.74, -0.03, -1.56);
+  gameInput.mesh.position.set(...cfg.gameInputPos);
   gameInput.mesh.rotation.y = -0.22;
   scene.add(gameInput.mesh);
 
@@ -1154,13 +1222,13 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   const restWorld = panelUVToWorld(0.68, 0.88, 0);
   const imgWorld = panelUVToWorld(blog.imageCenterUV.u, blog.imageCenterUV.v, 0);
   const imgEdgeWorld = panelUVToWorld(1.04, blog.imageCenterUV.v - 0.03, 0);
-  const imgDropWorld = new THREE.Vector3(0.66, 0.04, -1.24);
+  const imgDropWorld = new THREE.Vector3(...cfg.imgDropWorld);
 
   const textStartWorld = panelUVToWorld(blog.textStartUV.u, blog.textStartUV.v, 0);
   const textEndWorld = panelUVToWorld(blog.textEndUV.u, blog.textEndUV.v, 0);
   const textMidWorld = panelUVToWorld(blog.textMidUV.u, blog.textMidUV.v, 0);
   const textEdgeWorld = panelUVToWorld(1.04, blog.textMidUV.v - 0.04, 0);
-  const textDropWorld = new THREE.Vector3(0.67, -0.02, -1.24);
+  const textDropWorld = new THREE.Vector3(...cfg.textDropWorld);
 
   // 指先の動きを、区間（終わりの時刻）ごとに並べる。上から最初に当たった区間を使う
   const pointerSegments = [
@@ -1203,28 +1271,35 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   const gazeTrack = buildPeriodicSpringTrack(
     (t) => {
       const ptr = sampleLoopTrack(pointerTrack, t);
+      if (variant === "about") {
+        return new THREE.Vector3(aboutFocusX(t), lerp(-0.08, ptr.y, 0.2), -1.3);
+      }
       return new THREE.Vector3(lerp(-0.14, ptr.x, 0.24), lerp(-0.1, ptr.y, 0.18), -1.3);
     },
     TOTAL_FRAMES,
     FPS,
-    24,
-    9.6,
+    cfg.gazeStiffness,
+    cfg.gazeDamping,
   );
 
   // Precompute per-frame nav-bar state and EXACT cursor-locked text selection character counts
   const navTrack = new Float32Array(TOTAL_FRAMES);
   const selTrack = new Int32Array(TOTAL_FRAMES);
 
+  function computeHandOrigin(tipWorld, headSwayX, headSwayY) {
+    return new THREE.Vector3(
+      0.26 + (tipWorld.x + 0.1) * 0.12 + headSwayX * 0.5,
+      cfg.handY + (tipWorld.y + 0.05) * 0.08 + headSwayY * 0.5,
+      cfg.handZ,
+    );
+  }
+
   function computeHitUVAt(t) {
     const phase = (t / DURATION) * Math.PI * 2;
     const headSwayX = Math.sin(phase) * 0.01 + Math.sin(phase * 3 + 0.6) * 0.0035;
     const headSwayY = Math.cos(phase * 2) * 0.005 + Math.sin(phase * 4 + 1.1) * 0.002;
     const tipWorld = sampleLoopTrack(pointerTrack, t);
-    const handOrigin = new THREE.Vector3(
-      0.26 + (tipWorld.x + 0.1) * 0.12 + headSwayX * 0.5,
-      -0.31 + (tipWorld.y + 0.05) * 0.08 + headSwayY * 0.5,
-      -0.16,
-    );
+    const handOrigin = computeHandOrigin(tipWorld, headSwayX, headSwayY);
     const rayDir = new THREE.Vector3().subVectors(tipWorld, handOrigin).normalize();
     const hitPoint = new THREE.Vector3();
     const hitsPlane =
@@ -1271,7 +1346,11 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
     const headSwayY = Math.cos(phase * 2) * 0.005 + Math.sin(phase * 4 + 1.1) * 0.002;
     const lookTarget = sampleLoopTrack(gazeTrack, t);
 
-    camera.position.set((lookTarget.x + 0.14) * 0.14 + headSwayX, 0.01 + headSwayY, 0.42);
+    camera.position.set(
+      (lookTarget.x + 0.14) * cfg.cameraFollowX + headSwayX,
+      0.01 + headSwayY,
+      cfg.cameraZ,
+    );
     camera.lookAt(lookTarget);
     camera.updateMatrixWorld(true);
     return { headSwayX, headSwayY };
@@ -1280,11 +1359,7 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   // 指先と手の位置からレーザーの向きを決め、ブログのパネルに当たる所を求める
   function aimLaser(t, { headSwayX, headSwayY }) {
     const tipWorld = sampleLoopTrack(pointerTrack, t);
-    const handOrigin = new THREE.Vector3(
-      0.26 + (tipWorld.x + 0.1) * 0.12 + headSwayX * 0.5,
-      -0.31 + (tipWorld.y + 0.05) * 0.08 + headSwayY * 0.5,
-      -0.16,
-    );
+    const handOrigin = computeHandOrigin(tipWorld, headSwayX, headSwayY);
 
     const rayDir = new THREE.Vector3().subVectors(tipWorld, handOrigin);
     const tipDist = Math.max(rayDir.length(), 0.05);

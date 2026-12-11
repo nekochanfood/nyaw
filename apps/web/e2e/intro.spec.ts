@@ -49,14 +49,14 @@ test("ページのハイドレーションが再生より遅れても、イン�
 test("別のページからランディングページへ移ったときは、塗り替えを見せず、はじめからブランドの色にする", async ({
   page,
 }) => {
-  await page.goto("/en/docs");
-  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+  // イントロの確認は Adobe Fonts の応答を待たない（書体は fonts.spec.ts で確かめる）
+  await page.route("https://use.typekit.net/*.js", (route) => route.abort());
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/en/docs", { waitUntil: "domcontentloaded" });
+  await page.locator("html[data-hydrated][data-header-ready]").waitFor({ state: "attached" });
   const root = page.locator("html");
-  // ヘッダーの登場が終わる前は押しても受け付けないので、移るまで押し直す
-  await expect(async () => {
-    await page.getByRole("banner").locator('a[href="/en"]').first().click({ timeout: 2000 });
-    await expect(page).toHaveURL(/\/en\/?$/, { timeout: 1000 });
-  }).toPass();
+  await page.getByRole("banner").getByRole("link", { name: "nyaw home" }).click();
+  await expect(page).toHaveURL(/\/en\/?$/);
   // 再生の始めから、地の色はブランドの色で、塗り替えは進めない
   await expect(root).toHaveAttribute("data-brand-in", "");
   await expect(root).not.toHaveAttribute("data-brand-wiping", "");

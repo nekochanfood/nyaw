@@ -50,6 +50,8 @@
     "highlight_desktop_body": "Mirror your desktop into VR and use your apps with the controllers, without taking off your headset.",
     "highlight_wrist_title": "time on your wrist",
     "highlight_wrist_body": "Glance at your wrist to check the time without taking off your headset. Pick the watch face design and colour you like.",
+    "highlight_forward_title": "drag into your game",
+    "highlight_forward_body": "Drag selected text, files, or images off a mirrored screen to send them straight into your VR game.",
     "highlight_title": "Feature {n} name goes here.",
     "highlight_body": "Placeholder text. This will describe the feature. Lorem ipsum dolor sit amet, consectetur adipiscing elit."
   },
