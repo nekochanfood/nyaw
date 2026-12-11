@@ -118,7 +118,12 @@ impl Vm {
         let file = |name: &str| files.iter().find(|(p, _)| p == name).map(|(_, b)| b);
         // コードの無いプラグイン（テーマだけのものなど）は、`init.luau` を置かなくてよい（何も実行しない）。
         let code: &[u8] = file("init.luau").map_or(&[], |b| b.as_slice());
-        let texts = texts(files)?;
+        // コードが無ければ文言は使わないので、キーを展開した表は作らない。
+        let texts = if code.is_empty() {
+            HashMap::new()
+        } else {
+            texts(files)?
+        };
         let shared = Rc::new(Shared {
             lang: Cell::new(lang),
             texts,
