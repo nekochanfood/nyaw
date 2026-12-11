@@ -268,23 +268,24 @@ impl Keyboard {
             main: kana(self.label(code), false),
             ..Legend::default()
         };
+        // スペースキーは無地にする。キーコードで判定するので、通常時に別の字を入力する配列（ゾンカ語の `bt` はツェク）や
+        // AltGr 中の字にも左右されない。
+        if self.code("SPCE") == Some(code) {
+            legend.main.clear();
+            return legend;
+        }
         let Some(first) = self.symbols(code).first().copied() else {
             return legend;
         };
         legend.scripted = self.script.is_some();
-        // スペースキーとテンキーは、修飾キーの状態によらない刻印にする。AltGr 中に別の字（ノーブレークスペースなど）を
-        // 入力する配列でも、キーの見た目は変えない。判定は修飾キーを押していない状態の字で行う。
+        // テンキーは、修飾キーの状態によらない刻印にする。AltGr 中に別の字を入力する配列でも、キーの見た目は変えない。
+        // 判定は修飾キーを押していない状態の字で行う。
         let base = self
             .lookup
             .lookup(group, ModifierMask::NONE, key)
             .into_iter()
             .next()
             .and_then(|s| s.keysym().name());
-        // スペースキーは無地にする。
-        if base == Some("space") {
-            legend.main.clear();
-            return legend;
-        }
         if base.is_some_and(|n| n.starts_with("KP_")) {
             legend.scripted = false;
             // テンキーは、刻印のとおり Num Lock の状態によらず数字を主に、移動の機能を角に刻印する。
@@ -598,7 +599,13 @@ mod tests {
             assert_eq!(us.icon(us.code(key).unwrap()), Some(icon), "{key}");
         }
         assert_eq!(us.icon(us.code("LCTL").unwrap()), None);
-        for (layout, variant) in [("us", ""), ("jp", ""), ("jp", "kana"), ("ru", "")] {
+        for (layout, variant) in [
+            ("us", ""),
+            ("jp", ""),
+            ("jp", "kana"),
+            ("ru", ""),
+            ("bt", ""),
+        ] {
             let space = legend(&keyboard(layout, variant), "SPCE");
             assert!(
                 space.main.is_empty() && !space.has_extras(),
