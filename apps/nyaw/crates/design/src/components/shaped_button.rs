@@ -121,7 +121,7 @@ pub fn shaped_button(
             .font_weight(gpui::FontWeight::BOLD),
         outline,
         radius,
-        colors: [theme.control, theme.control_hover, theme.control_active],
+        colors: [theme.key, theme.key_hover, theme.key_active],
         ink: theme.neutral_text,
         selected: false,
         click: None,

@@ -1,4 +1,4 @@
-use super::{InputRouting, KeyboardInput, send_key, system_keyboard};
+use super::{InputRouting, KeyboardInput, legend, send_key, system_keyboard};
 use design::{
     Theme,
     components::{self, Variant},
@@ -8,7 +8,7 @@ use gpui::{App, Context, Window, div, prelude::*, px, rgba, uniform_list};
 use kernel::{
     PanelId,
     subsystems::{
-        keyboard::{self, Keyboard, KeyboardType, Layout},
+        keyboard::{self, KeyIcon, Keyboard, KeyboardType, Keycap, Latch, Layout},
         os::keyboard::Settings,
     },
 };
@@ -360,7 +360,7 @@ impl KeyboardView {
 }
 
 impl Render for KeyboardView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let want = cx
             .try_global::<preferences::State>()
             .map_or(self.seen_kind, |s| s.current.keyboard);
@@ -546,50 +546,9 @@ impl Render for KeyboardView {
                 .children(keys.into_iter().flat_map(|key| {
                     let code = key.code;
                     let sound = key_sound(&key.name);
-                    let label = keyboard.label(code);
-                    let selector = format!("legend-{}-{label}", key.name);
-                    let mut content = div()
-                        .relative()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(2. * k))
-                        .text_size(px(k * if label.chars().count() > 5 {
-                            font_size::SM
-                        } else {
-                            font_size::MD
-                        }));
-                    let glyph = match keyboard.symbol_name(code) {
-                        Some("Muhenkan") => Some((&design::icons::PROHIBIT, "keyboard.noconvert")),
-                        Some("Henkan_Mode") => {
-                            Some((&design::icons::ARROWS_CLOCKWISE, "keyboard.convert"))
-                        }
-                        _ => None,
-                    };
-                    if let Some((glyph, _)) = glyph {
-                        content = content.child(
-                            design::icon(glyph)
-                                .weight(design::Weight::Bold)
-                                .size(px(24. * k)),
-                        );
-                    } else {
-                        content =
-                            content.child(div().debug_selector(move || selector).child(label));
-                    }
-                    if let Some(alphabet) = keyboard.alphabet_label(code) {
-                        let selector = format!("alphabet-{}-{alphabet}", key.name);
-                        content = content.child(
-                            div()
-                                .debug_selector(move || selector)
-                                .text_size(px(font_size::SM * k))
-                                .text_color(rgba(theme.neutral_text_low))
-                                .child(alphabet),
-                        );
-                    }
-                    if key.shape == kernel::subsystems::keyboard::KeyShape::SteppedEnter {
-                        content = content.ml(px(16. * k));
-                    }
+                    let (width, height) = (key.width * unit - gap, key.height * unit - gap);
+                    let content =
+                        key_legend(keyboard, &key, width, height, k, self.kind, &theme, window);
                     let button = components::shaped_button(
                         &theme,
                         format!("key-{}", key.name),
@@ -597,16 +556,16 @@ impl Render for KeyboardView {
                         corner_radius,
                     )
                     .content(content)
-                    .selected(keyboard.is_on(code))
+                    .selected(keyboard.is_on(code) || keyboard.latch(code) != Latch::Off)
                     .absolute()
                     .left(px(key.x * unit + gap / 2.))
                     .top(px(key.y * unit + gap / 2.))
                     .w(px(key.width * unit - gap))
                     .h(px(key.height * unit - gap));
-                    let button = if let Some((_, tooltip)) = glyph {
-                        button.tooltip(i18n::t(cx, tooltip))
-                    } else {
-                        button
+                    let button = match keyboard.symbol_name(code) {
+                        Some("Muhenkan") => button.tooltip(i18n::t(cx, "keyboard.noconvert")),
+                        Some("Henkan_Mode") => button.tooltip(i18n::t(cx, "keyboard.convert")),
+                        _ => button,
                     };
                     // 押下判定はキーの見た目（隙間・角丸を除く）ではなく、隙間の半分を含むキーのセル全体で取る。
                     // レーザーは手ブレするため、隙間や角への当たりによる押下失敗を防止する。
@@ -668,6 +627,134 @@ impl Render for KeyboardView {
                 )
             })
     }
+}
+
+/// キーの刻印（`width`×`height` のキー、縮尺 `k`）。
+///
+/// - 文字のキー: 主字を中央に、補助の字（Shift・AltGr・かな等）を薄く小さく空きに置く（[`legend::arrange`]）。
+/// - Tab・Caps Lock・Shift・Backspace・Enter: 文字ではなくアイコンを薄く角に置く。キーボードの左半分のキーは左下、
+///   右半分のキーは右下。効いている間（単押しの Shift 等）はアイコンを塗りにし、
+/// - 固定（ロック）している間は、加えて右上に点を出す（アイコンのないロックキーも同じ）。
+#[allow(clippy::too_many_arguments)]
+fn key_legend(
+    keyboard: &Keyboard,
+    key: &Keycap,
+    width: f32,
+    height: f32,
+    k: f32,
+    kind: KeyboardType,
+    theme: &Theme,
+    window: &Window,
+) -> gpui::AnyElement {
+    let (name, code) = (key.name.clone(), key.code);
+    let latch = keyboard.latch(code);
+    let selector = format!("legend-{name}-{}", keyboard.label(code));
+    let mut content = div().absolute().inset_0();
+    let convert = match keyboard.symbol_name(code) {
+        Some("Muhenkan") => Some(&design::icons::PROHIBIT),
+        Some("Henkan_Mode") => Some(&design::icons::ARROWS_CLOCKWISE),
+        _ => None,
+    };
+    if let Some(glyph) = convert {
+        content = content.child(
+            div()
+                .debug_selector(move || selector)
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    design::icon(glyph)
+                        .weight(design::Weight::Bold)
+                        .size(px(24. * k)),
+                ),
+        );
+    } else if let Some(icon) = keyboard.icon(code) {
+        let glyph = match icon {
+            KeyIcon::Tab => &design::icons::ARROW_LINE_RIGHT,
+            KeyIcon::CapsLock => &design::icons::ARROW_FAT_LINES_UP,
+            KeyIcon::Shift => &design::icons::ARROW_FAT_UP,
+            KeyIcon::Backspace => &design::icons::BACKSPACE,
+            KeyIcon::Enter => &design::icons::ARROW_ELBOW_DOWN_LEFT,
+        };
+        let on = latch != Latch::Off;
+        let state = format!("icon-{name}-{}", if on { "fill" } else { "regular" });
+        let inset = px(legend::ICON_INSET * k);
+        let corner = div()
+            .debug_selector(move || selector)
+            .absolute()
+            .bottom(inset);
+        let corner = if legend::icon_on_left(key.x + key.width / 2., kind.width()) {
+            corner.left(inset)
+        } else {
+            corner.right(inset)
+        };
+        content = content.child(
+            corner.child(
+                div().debug_selector(move || state).child(
+                    design::icon(glyph)
+                        .weight(if on {
+                            design::Weight::Fill
+                        } else {
+                            design::Weight::Regular
+                        })
+                        .size(px(legend::ICON_SIZE * k))
+                        .color(rgba(if on {
+                            theme.neutral_text
+                        } else {
+                            theme.neutral_text_low
+                        })),
+                ),
+            ),
+        );
+    } else {
+        let legend = keyboard.legend(code);
+        // キーの字は描画と同じく全域の文字の拡大・太字に従わないため、測るときも外す。
+        let mut measure = |text: &str, size: f32, bold: bool| {
+            let weight = if bold {
+                gpui::FontWeight::BOLD
+            } else {
+                gpui::FontWeight::NORMAL
+            };
+            f32::from(gpui::with_text_exact(true, || {
+                design::font::width(text.to_string(), size, weight, window)
+            }))
+        };
+        for glyph in legend::arrange(&legend, width, height, k, &mut measure) {
+            let selector = format!("{}-{name}-{}", glyph.role.selector(), glyph.text);
+            let element = div()
+                .debug_selector(move || selector)
+                .absolute()
+                .left(px(glyph.left))
+                .top(px(glyph.top))
+                .whitespace_nowrap()
+                .text_size(px(glyph.size))
+                .line_height(px(glyph.size))
+                .child(glyph.text);
+            content = content.child(if glyph.bold {
+                element.font_weight(gpui::FontWeight::BOLD)
+            } else {
+                element
+                    .font_weight(gpui::FontWeight::NORMAL)
+                    .text_color(rgba(theme.neutral_text_low))
+            });
+        }
+    }
+    if latch == Latch::Locked {
+        let dot = legend::DOT_SIZE * k;
+        content = content.child(
+            div()
+                .debug_selector(move || format!("latch-{name}"))
+                .absolute()
+                .top(px(legend::DOT_INSET * k))
+                .right(px(legend::DOT_INSET * k))
+                .size(px(dot))
+                .rounded(px(dot / 2.))
+                .bg(rgba(theme.accent_solid)),
+        );
+    }
+    content.into_any_element()
 }
 
 #[cfg(test)]
@@ -1084,21 +1171,30 @@ mod tests {
             cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
             cx.run_until_parked();
             if layout == "jp" {
-                assert!(cx.debug_bounds("legend-AD03-イ").is_some());
-                assert!(cx.debug_bounds("alphabet-AD03-e").is_some());
+                // かな入力の配列: かな（ひらがなの刻印）が主、Shift のかなを上、英字を下に併記する。
+                assert!(cx.debug_bounds("legend-AD03-い").is_some());
+                assert!(cx.debug_bounds("shift-AD03-ぃ").is_some());
+                assert!(cx.debug_bounds("script-AD03-e").is_some());
             } else {
                 assert!(cx.debug_bounds("legend-AC01-a").is_some());
+                // Shift で打つ記号を、主字の下に薄く添える。
+                assert!(cx.debug_bounds("shift-AE01-!").is_some());
             }
+            assert!(cx.debug_bounds("icon-LFSH-regular").is_some());
             let at = cx.debug_bounds("key-LFSH").unwrap().center();
             cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
             cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
             cx.run_until_parked();
+            // 単押しの Shift（次の 1 打だけ）: アイコンが塗りになり、固定の点は出ない。
+            assert!(cx.debug_bounds("icon-LFSH-fill").is_some());
+            assert!(cx.debug_bounds("latch-LFSH").is_none());
             if layout == "jp" {
-                assert!(cx.debug_bounds("legend-AD03-ィ").is_some());
-                assert!(cx.debug_bounds("alphabet-AD03-E").is_some());
+                assert!(cx.debug_bounds("legend-AD03-ぃ").is_some());
+                assert!(cx.debug_bounds("script-AD03-E").is_some());
             } else {
                 assert!(cx.debug_bounds("legend-AC01-A").is_some());
                 assert!(cx.debug_bounds("legend-AE01-!").is_some());
+                assert!(cx.debug_bounds("shift-AE01-1").is_some());
                 assert!(
                     cx.debug_bounds(if layout == "us" {
                         "legend-AE02-@"
@@ -1108,7 +1204,149 @@ mod tests {
                     .is_some()
                 );
             }
+            // 二度押しで固定: 塗りのまま、右上に点。
+            cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+            cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("icon-LFSH-fill").is_some());
+            let dot = cx.debug_bounds("latch-LFSH").unwrap();
+            let key = cx.debug_bounds("key-LFSH").unwrap();
+            assert!(dot.center().x > key.center().x && dot.center().y < key.center().y);
+            // 三度押しで解除。
+            cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+            cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("icon-LFSH-regular").is_some());
+            assert!(cx.debug_bounds("latch-LFSH").is_none());
         }
+    }
+
+    #[gpui::test]
+    fn icons_sit_in_the_bottom_corner_on_their_side_of_the_keyboard(cx: &mut TestAppContext) {
+        let db = Database::load().unwrap();
+        // JIS の英数キーは Caps Lock ではない（英数の切り替え）ため、名前を刻印する。
+        for (layout, caps) in [("us", true), ("jp", false)] {
+            let (_, cx) = cx.add_window_view(|_, _| ready(&db, layout, KeyboardType::Full));
+            cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
+            cx.run_until_parked();
+            for (name, key, icon, left) in [
+                ("TAB", "key-TAB", "icon-TAB-regular", true),
+                ("CAPS", "key-CAPS", "icon-CAPS-regular", true),
+                ("LFSH", "key-LFSH", "icon-LFSH-regular", true),
+                ("RTSH", "key-RTSH", "icon-RTSH-regular", false),
+                ("BKSP", "key-BKSP", "icon-BKSP-regular", false),
+                ("RTRN", "key-RTRN", "icon-RTRN-regular", false),
+            ] {
+                if name == "CAPS" && !caps {
+                    assert!(cx.debug_bounds("legend-CAPS-英数").is_some());
+                    continue;
+                }
+                let key = cx.debug_bounds(key).unwrap();
+                let icon = cx
+                    .debug_bounds(icon)
+                    .unwrap_or_else(|| panic!("{layout}: {name} has no icon"));
+                assert!(icon.center().y > key.center().y, "{layout}: {name}");
+                assert_eq!(icon.center().x < key.center().x, left, "{layout}: {name}");
+                assert!(
+                    icon.origin.x >= key.origin.x
+                        && icon.origin.y >= key.origin.y
+                        && icon.bottom_right().x <= key.bottom_right().x
+                        && icon.bottom_right().y <= key.bottom_right().y,
+                    "{layout}: {name}"
+                );
+            }
+        }
+    }
+
+    /// 全配列・全種類・Shift の有無で、刻印の字がキーの内側に収まり、互いに重ならない（実際の書体の字幅で測る）。
+    #[test]
+    fn legends_fit_inside_their_keys_on_every_layout() {
+        let text_system = gpui_platform::current_platform(true).text_system();
+        let mut app =
+            TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, text_system);
+        app.update(design::font::install);
+        let db = Database::load().unwrap();
+        let cx = app.add_empty_window();
+        let failures = cx.update(|window, _| {
+            let mut measure = |text: &str, size: f32, bold: bool| {
+                let weight = if bold {
+                    gpui::FontWeight::BOLD
+                } else {
+                    gpui::FontWeight::NORMAL
+                };
+                f32::from(gpui::with_text_exact(true, || {
+                    design::font::width(text.to_string(), size, weight, window)
+                }))
+            };
+            let mut failures = Vec::new();
+            let mut checked = 0;
+            for layout in &db.layouts {
+                let Ok(mut keyboard) = db.keyboard(layout) else {
+                    continue;
+                };
+                for shifted in [false, true] {
+                    if shifted {
+                        let shift = keyboard
+                            .keycaps(KeyboardType::Compact)
+                            .into_iter()
+                            .find(|key| key.name == "LFSH")
+                            .map(|key| key.code);
+                        if let Some(code) = shift {
+                            keyboard.click(code);
+                        }
+                    }
+                    for kind in KeyboardType::ALL {
+                        let gap = KeyAppearance::for_type(kind).gap;
+                        for key in keyboard.keycaps(kind) {
+                            if keyboard.icon(key.code).is_some() {
+                                continue;
+                            }
+                            let (width, height) =
+                                (key.width * KEY_UNIT - gap, key.height * KEY_UNIT - gap);
+                            let glyphs = legend::arrange(
+                                &keyboard.legend(key.code),
+                                width,
+                                height,
+                                1.,
+                                &mut measure,
+                            );
+                            checked += glyphs.len();
+                            let place = format!(
+                                "{}({}) {kind:?} {}{}",
+                                layout.name,
+                                layout.variant,
+                                key.name,
+                                if shifted { " +Shift" } else { "" }
+                            );
+                            for (i, g) in glyphs.iter().enumerate() {
+                                let floor = if g.role == legend::Role::Main { 9. } else { 7. };
+                                if g.left < 0.
+                                    || g.top < 0.
+                                    || g.right() > width
+                                    || g.bottom() > height
+                                    || g.size < floor
+                                {
+                                    failures.push(format!("{place}: {g:?} does not fit"));
+                                }
+                                for other in &glyphs[i + 1..] {
+                                    if g.overlaps(other) {
+                                        failures.push(format!("{place}: {g:?} overlaps {other:?}"));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(checked > 100_000, "only {checked} glyphs were checked");
+            failures
+        });
+        assert!(
+            failures.is_empty(),
+            "{} glyphs do not fit:\n{}",
+            failures.len(),
+            failures[..failures.len().min(200)].join("\n")
+        );
     }
 
     #[gpui::test]

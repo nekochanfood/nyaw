@@ -27,4 +27,21 @@ Keyboard;        // キーボードインスタンスとレイアウト状態
 Layout;          // 配列定義（キーの位置とサイズ）
 Stroke;          // 打鍵結果（生成文字、修飾キー状態）
 KeyboardType;    // キーボード種別（Full, Tenkeyless, Compact）
+Legend;          // キートップの刻印（Keyboard::legend）
+KeyIcon;         // 文字ではなくアイコンで表すキー（Keyboard::icon）
+Latch;           // 修飾キー・ロックキーの状態（Keyboard::latch）
 ```
+
+## キートップの刻印（`legend.rs`）
+
+`Keyboard::legend` は、キーに刻印する字を役割ごとに返す。配置（どこにどの大きさで置くか）は UI（`ui::keyboard`）が決める。
+
+- **主（`main`）**: 今の状態で入力される字（`Keyboard::label`）。文字を入力しないキーは名前だけを持ち、補助の字は持たない。
+- **Shift（`shift`）**: Shift を切り替えたときの字。英字の大文字・小文字の組は重ねて出さない。テンキーは数字と移動の機能（`Home` 等）のもう一方。
+- **AltGr（`alt_gr`）**: 第 3 水準の字（ISO 配列の刻印）。AltGr が効いている間は主に出るため持たない。
+- **別の文字体系（`script` / `script_shift`）**: 日本語の配列はかな（XKB のかなはカタカナのため、JIS のキートップと同じくひらがなに直す）、かな入力の配列（`jp` / `kana`）は英字、文字キーの過半がラテン文字でない配列（キリル文字・ギリシャ文字・ヘブライ文字など）は英字（`us` の配列）を併記する。ハングルは XKB の配列にハングルの割り当てが無いため併記しない。`scripted` は、キーボードが併記する配列のテンキー以外のキーに立つ（併記する字の無いキーも、UI が配置を揃えるため）。
+- 字はデッドキーも見える形（`dead_acute` → `´` 等）で返し、ゼロ幅の書式文字は出さない。
+
+`Keyboard::label` の名前は、キーに収まるよう省略形にする（`Insert` → `Ins`、`Prior` → `PgUp`、`Print` → `PrtSc`、`Num_Lock` → `NumLk` など）。
+
+`Keyboard::icon` は Tab・Caps Lock・Shift・Backspace・Enter を返す（UI は名前の代わりにアイコンを描く）。`Keyboard::latch` は Shift の単押し（次の 1 打だけ）を `Once`、二度押しを `Locked`、Ctrl・Alt 等の押下中を `Once`、ロックキー（Caps Lock・Num Lock・Scroll Lock）のロック中を `Locked` として返す。

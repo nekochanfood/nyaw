@@ -12,6 +12,7 @@ use kernel::{
 };
 use std::{collections::HashMap, rc::Rc};
 
+mod legend;
 mod view;
 pub use view::{KeyAppearance, KeyboardView};
 
@@ -448,7 +449,7 @@ impl Render for KeyboardPanel {
             "close-keyboard",
             &design::icons::X,
             i18n::t(cx, "common.close"),
-            design::components::Variant::Default,
+            design::components::Variant::Key,
         )
         .w(gpui::px(ACTION_SIZE))
         .h(gpui::px(ACTION_SIZE))
@@ -456,7 +457,9 @@ impl Render for KeyboardPanel {
             crate::command(panel, PanelCommand::Close, cx);
         });
         let actions = action_area(self.kind).child(close);
+        // キーを明るく浮かせるため、地はカードではなくキーボードの地（`key_deck`）。
         let card = design::components::card_panel(&theme)
+            .bg(gpui::rgba(theme.key_deck))
             .flex()
             .flex_col()
             .gap(gpui::px(design::spacing::SM))
@@ -491,6 +494,7 @@ pub fn preview(keys: &gpui::Entity<KeyboardView>, cx: &App) -> impl IntoElement 
             let unit = k * view::KEY_UNIT;
             keys.update(cx, |keys, _| keys.unit = unit);
             let card = design::components::card(&theme)
+                .bg(gpui::rgba(theme.key_deck))
                 .debug_selector(|| "keyboard-preview-card".into())
                 .flex_none()
                 .rounded(gpui::px(design::radius::XL * k))

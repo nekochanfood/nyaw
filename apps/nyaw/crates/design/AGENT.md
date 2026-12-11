@@ -18,6 +18,7 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 2. **Utilities（テーマ層）**:
    - 役割に応じたセマンティックカラー（`Theme`）。
    - パネル地（`background`）、カード背景（`card`）、ボタン既定色（`control`）、スライダー空き領域（`groove`）、アクセント塗り（`accent_solid`）など。
+   - 仮想キーボードのキー（`key` / `key_hover` / `key_active`）と地（`key_deck`）。キーは地より明るく浮かせ、キーに薄く添える補助の字（`neutral_text_low`）とのコントラストを保つ（ダークのホバーだけは一時的な表示のため 4 以上）。
    - テーマ切り替え（`Mode::{Dark, Light}`）時は、`duration_ms::SLOW` をかけて OKLab 色空間で滑らかに補間遷移する。
 3. **Components（コンポーネント層）**:
    - テーマ定義を利用して組み立てられた各種 UI パーツ。
@@ -36,7 +37,7 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 
 ### 基本操作コンポーネント
 
-- **ボタン群 (`button`, `icon_button`, `round_button`, `content_button`)**: バリアント（`Variant::{Default, Primary, Danger, OnBackground, Ghost}`）に応じたスタイルを提供する。中にボタンを配置した親カード要素は `Button::still` を指定し、ホバーや押下による背景変色を抑制して子要素の視認性を保つ。
+- **ボタン群 (`button`, `icon_button`, `round_button`, `content_button`)**: バリアント（`Variant::{Default, Primary, Danger, OnBackground, Ghost, Key}`。`Key` は仮想キーボードの地に置く、キーと同じ色）に応じたスタイルを提供する。中にボタンを配置した親カード要素は `Button::still` を指定し、ホバーや押下による背景変色を抑制して子要素の視認性を保つ。
 - **選択・入力パーツ (`switch`, `slider`, `progress_ring`)**: オン/オフ切り替えスイッチ、連続値スライダー、および円形プログレスインジケーター。
 - **無効状態表示 (`disabled_button`)**: 設定中の状態を示すカプセル型枠線とチェックマークの表示。ホバー音や波紋演出は発生しない。
 

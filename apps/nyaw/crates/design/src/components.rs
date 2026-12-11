@@ -47,6 +47,8 @@ pub enum Variant {
     OnBackground,
     /// 背景のないボタン（画像上に配置する操作等）。通常は透明で、ホバー・押下時のみ背景色が付く。
     Ghost,
+    /// キーボードの地（`key_deck`）に配置する場合。キーと同じ色（`key*`）で、キーと並んで浮く。
+    Key,
 }
 
 /// 色の遷移: `from` から `to` へ `start` 時点から遷移中。`start` が `None` なら静止状態。
@@ -382,6 +384,12 @@ fn base_button(theme: &Theme, id: SharedString, variant: Variant) -> Button {
             theme.control_on_background,
             theme.control_on_background_hover,
             theme.control_on_background_active,
+            theme.neutral_text,
+        ),
+        Variant::Key => (
+            theme.key,
+            theme.key_hover,
+            theme.key_active,
             theme.neutral_text,
         ),
         Variant::Ghost => (

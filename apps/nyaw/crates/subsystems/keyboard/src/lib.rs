@@ -19,7 +19,9 @@ use kbvm::{
 };
 
 pub mod geometry;
+mod legend;
 pub use geometry::{KeyShape, KeyboardType, Keycap};
+pub use legend::{KeyIcon, Latch, Legend, Script, hiragana};
 
 include!(concat!(env!("OUT_DIR"), "/data.rs"));
 
@@ -219,20 +221,13 @@ impl Database {
         let mut keys = self.physical_keys.clone();
         keys.extend(source_keys);
         let builder = keymap.to_builder();
-        let alphabet = if layout.name == "jp" && layout.variant == "kana" {
-            Some(
-                compile(&self.context, &Layout::new("jp", ""), "jp106")?
-                    .to_builder()
-                    .build_lookup_table(),
-            )
-        } else {
-            None
-        };
+        let lookup = builder.build_lookup_table();
+        let script = self.script(layout, &lookup, &keys)?;
         let machine = builder.build_state_machine();
         let state = machine.create_state();
         Ok(Keyboard {
             layout: layout.clone(),
-            lookup: builder.build_lookup_table(),
+            lookup,
             machine,
             state,
             components: Components::default(),
@@ -242,8 +237,40 @@ impl Database {
             compose: self.compose.clone(),
             compose_state: self.compose.create_state(),
             system_locks: (false, false),
-            alphabet,
+            script,
         })
+    }
+
+    /// 配列 `layout` に併記する文字体系（[`Script`]）。日本語の配列はかな（かな入力の配列は英字）、ラテン文字以外の
+    /// 配列は US 配列の英字。
+    fn script(
+        &self,
+        layout: &Layout,
+        lookup: &LookupTable,
+        keys: &BTreeMap<String, Keycode>,
+    ) -> Result<Option<legend::ScriptTable>, String> {
+        let (other, model, script) = if layout.name == "jp" {
+            if layout.variant == "kana" {
+                (Layout::new("jp", ""), "jp106", Script::Latin)
+            } else {
+                (Layout::new("jp", "kana"), "jp106", Script::Kana)
+            }
+        } else if legend::non_latin(
+            lookup,
+            legend::LETTER_KEYS
+                .iter()
+                .filter_map(|name| keys.get(*name).copied()),
+        ) {
+            (Layout::new("us", ""), "pc105", Script::Latin)
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(legend::ScriptTable {
+            table: compile(&self.context, &other, model)?
+                .to_builder()
+                .build_lookup_table(),
+            script,
+        }))
     }
 }
 
@@ -279,7 +306,7 @@ pub struct Keyboard {
     compose: Arc<kbvm::xkb::compose::ComposeTable>,
     compose_state: kbvm::xkb::compose::State,
     system_locks: (bool, bool),
-    alphabet: Option<LookupTable>,
+    script: Option<legend::ScriptTable>,
 }
 
 impl Keyboard {
@@ -328,63 +355,84 @@ impl Keyboard {
             .collect()
     }
 
+    /// キーの名前（今の状態で入力される文字）。長い名前は、キーに収まるよう一般的な刻印の略称にする。
     pub fn label(&self, code: u16) -> String {
         self.symbols(code)
             .into_iter()
-            .map(|sym| match sym.name().unwrap_or("") {
-                "space" => "Space".into(),
-                "Tab" | "ISO_Left_Tab" => "Tab".into(),
-                "Return" => "Enter".into(),
-                "BackSpace" => "⌫".into(),
-                "Shift_L" | "Shift_R" => "Shift".into(),
-                "Control_L" | "Control_R" => "Ctrl".into(),
-                "Super_L" | "Super_R" => "Super".into(),
-                "Alt_L" | "Alt_R" => "Alt".into(),
-                "ISO_Level3_Shift" => "AltGr".into(),
-                "ISO_Level5_Shift" => "Level 5".into(),
-                "Caps_Lock" => "Caps Lock".into(),
-                "Num_Lock" => "Num".into(),
-                "Scroll_Lock" => "Scroll".into(),
-                "Zenkaku_Hankaku" | "Kanji" => "Han/Zen".into(),
-                "Muhenkan" => "無変換".into(),
-                "Henkan_Mode" => "変換".into(),
-                "Hiragana_Katakana" => "かな".into(),
-                "Eisu_toggle" => "英数".into(),
-                "Escape" => "Esc".into(),
-                "Left" | "KP_Left" => "←".into(),
-                "Right" | "KP_Right" => "→".into(),
-                "Up" | "KP_Up" => "↑".into(),
-                "Down" | "KP_Down" => "↓".into(),
-                "KP_Enter" => "Enter".into(),
-                "KP_Divide" => "/".into(),
-                "KP_Multiply" => "*".into(),
-                "KP_Add" => "+".into(),
-                "KP_Subtract" => "−".into(),
-                name => sym
-                    .char()
-                    .filter(|c| !c.is_control())
-                    .map(|c| c.to_string())
-                    .unwrap_or_else(|| name.trim_start_matches("KP_").replace('_', " ")),
-            })
+            .map(Self::symbol_label)
             .collect::<Vec<_>>()
             .join(" ")
     }
 
-    /// かな入力中に限り、優先するかな表記とは別にローマ字のラベルも返す。
-    pub fn alphabet_label(&self, code: u16) -> Option<String> {
-        let alphabet = self.alphabet.as_ref()?;
-        let label: String = alphabet
-            .lookup(
-                self.components.group,
-                self.components.mods,
-                Keycode::from_evdev(u32::from(code)),
-            )
-            .into_iter()
-            .filter_map(|s| s.keysym().char())
-            .filter(|c| !c.is_control())
-            .collect();
-        let primary = self.label(code);
-        (!label.is_empty() && label != primary).then_some(label)
+    pub(crate) fn symbol_label(sym: Keysym) -> String {
+        match sym.name().unwrap_or("") {
+            // 割り当ての無いキーは何も刻印しない。
+            "VoidSymbol" | "NoSymbol" => String::new(),
+            "space" => "Space".into(),
+            "Tab" | "ISO_Left_Tab" => "Tab".into(),
+            "Return" | "ISO_Enter" => "Enter".into(),
+            "BackSpace" => "⌫".into(),
+            "Shift_L" | "Shift_R" => "Shift".into(),
+            "Control_L" | "Control_R" => "Ctrl".into(),
+            "Super_L" | "Super_R" => "Super".into(),
+            "Hyper_L" | "Hyper_R" => "Hyper".into(),
+            "Meta_L" | "Meta_R" => "Meta".into(),
+            "Alt_L" | "Alt_R" => "Alt".into(),
+            "ISO_Level3_Shift" | "ISO_Level3_Latch" | "ISO_Level3_Lock" | "Mode_switch" => {
+                "AltGr".into()
+            }
+            "ISO_Level5_Shift" | "ISO_Level5_Latch" | "ISO_Level5_Lock" => "Lv5".into(),
+            "ISO_Group_Shift" | "ISO_Group_Latch" | "ISO_Group_Lock" | "ISO_Next_Group"
+            | "ISO_Prev_Group" | "ISO_First_Group" | "ISO_Last_Group" => "Grp".into(),
+            "Kana_Lock" | "Kana_Shift" => "かな".into(),
+            // X サーバーの操作（画面モードの切り替えと入力の掴みの解除）。
+            "XF86Prev_VMode" => "VM−".into(),
+            "XF86Next_VMode" => "VM+".into(),
+            "XF86Ungrab" | "XF86ClearGrab" => "Grab".into(),
+            "Caps_Lock" => "Caps Lock".into(),
+            "Shift_Lock" => "Lock".into(),
+            "Num_Lock" => "NumLk".into(),
+            "Scroll_Lock" => "ScrLk".into(),
+            "Zenkaku_Hankaku" | "Kanji" => "Han/Zen".into(),
+            "Muhenkan" => "無変換".into(),
+            "Henkan_Mode" => "変換".into(),
+            "Hiragana_Katakana" => "かな".into(),
+            "Eisu_toggle" => "英数".into(),
+            "Hangul" => "한/영".into(),
+            "Hangul_Hanja" => "한자".into(),
+            "Escape" => "Esc".into(),
+            "Multi_key" => "Cmps".into(),
+            "Print" => "PrtSc".into(),
+            "Sys_Req" => "SysRq".into(),
+            "Break" => "Brk".into(),
+            "Insert" | "KP_Insert" => "Ins".into(),
+            "Delete" | "KP_Delete" => "Del".into(),
+            "KP_Home" => "Home".into(),
+            "KP_End" => "End".into(),
+            "Prior" | "Page_Up" | "KP_Prior" | "KP_Page_Up" => "PgUp".into(),
+            "Next" | "Page_Down" | "KP_Next" | "KP_Page_Down" => "PgDn".into(),
+            "KP_Begin" => "Clear".into(),
+            "Left" | "KP_Left" => "←".into(),
+            "Right" | "KP_Right" => "→".into(),
+            "Up" | "KP_Up" => "↑".into(),
+            "Down" | "KP_Down" => "↓".into(),
+            "KP_Enter" => "Enter".into(),
+            "KP_Divide" => "/".into(),
+            "KP_Multiply" => "*".into(),
+            "KP_Add" => "+".into(),
+            "KP_Subtract" => "−".into(),
+            // 点字の配列（braille）の点のキー。点の番号を刻印する。
+            name if name.starts_with("braille_dot_") => {
+                format!("Dot {}", name.trim_start_matches("braille_dot_"))
+            }
+            name => legend::glyph(sym)
+                .or_else(|| sym.char().filter(|c| !c.is_control()).map(String::from))
+                .unwrap_or_else(|| {
+                    name.trim_start_matches("KP_")
+                        .trim_start_matches("XF86")
+                        .replace('_', " ")
+                }),
+        }
     }
 
     pub fn symbol_name(&self, code: u16) -> Option<&'static str> {
