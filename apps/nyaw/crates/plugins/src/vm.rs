@@ -33,9 +33,10 @@ const MEDIA_CALLS: usize = 8;
 pub(crate) const MAX_REQUESTS: usize = 4;
 const MAX_HEADERS: usize = 32;
 const MAX_HEADER: usize = 4096;
-/// 1 つのプラグインが同時に開ける WebSocket の数と、1 回の呼び出しで頼める送信と閉じる頼みの数。
+/// 1 つのプラグインが同時に開ける WebSocket の数と、1 回の呼び出しで頼める送信の数。1 つの文は 1 MiB まであり、
+/// 頼みは Luau のメモリーの上限の外で持つので、数で量も抑える（`net` の送る側の待ち行列と同じ 16 で、16 MiB まで）。
 pub(crate) const MAX_SOCKETS: usize = 4;
-const MAX_SOCKET_OPS: usize = 256;
+const MAX_SOCKET_OPS: usize = 16;
 
 /// プラグインが開いた WebSocket の知らせを受ける関数（`nyaw.ws.connect` の `handlers`）。
 #[derive(Clone, Default)]
