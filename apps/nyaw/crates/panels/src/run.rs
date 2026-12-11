@@ -168,6 +168,10 @@ pub fn run_shell(
             let mut hover_pending = std::collections::HashSet::new();
             // 描画して読み戻しを発行したが、まだ結果を受け取っていないパネル。
             let mut collecting = std::collections::HashSet::new();
+            // 読み戻しを発行して、まだ受け取っていない絵が何枚目に描き始めた絵か（[`PanelState::received`] を数える）。
+            // GPUI は前に発行した読み戻しを次の描画か `collect` で返す。前のものがなければ、開いた直後と大きさを変えた
+            // 直後はいま描いた絵を返し、それ以外は発行だけして何も返さない。
+            let mut pending = HashMap::new();
             let mut render_sizes = HashMap::new();
             let limit = kernel
                 .max_overlays()
@@ -321,6 +325,8 @@ pub fn run_shell(
                     let mut asked = false;
                     let mut others = false;
                     let mut collected = false;
+                    // 返った絵が何枚目に描き始めた絵か。
+                    let mut from = None;
                     let Ok(frame) = cx.update_window(window, |_, window, cx| {
                         let t = Instant::now();
                         for (hand, input) in inputs {
@@ -418,21 +424,33 @@ pub fn run_shell(
                             }
                             window.draw(cx).clear(cx);
                             let scene = Instant::now();
-                            if let Some(state) =
-                                cx.default_global::<PanelControl>().panels.get_mut(&panel)
-                            {
-                                state.drawn += 1;
-                            }
+                            let drawn = cx
+                                .default_global::<PanelControl>()
+                                .panels
+                                .get_mut(&panel)
+                                .map(|state| {
+                                    state.drawn += 1;
+                                    state.drawn
+                                });
+                            let previous = pending.remove(&panel);
                             // 読み戻しは GPU 完了を待たず 1 フレーム遅れで返す。描画結果は次のフレームで受け取る。
                             // 前の結果を受け取り済みなら、この描画で返る絵はない（`None`）。
                             let frame = read_back(window);
                             collecting.insert(panel);
+                            if let Some(drawn) = drawn {
+                                from = previous
+                                    .or_else(|| matches!(frame, Ok(Some(_))).then_some(drawn));
+                                if previous.is_some() || matches!(frame, Ok(None)) {
+                                    pending.insert(panel, drawn);
+                                }
+                            }
                             stages.draw += scene - t;
                             stages.render += scene.elapsed();
                             Some(frame)
                         } else if collecting.remove(&panel) {
                             let t = Instant::now();
                             let frame = collect(window);
+                            from = pending.remove(&panel);
                             stages.render += t.elapsed();
                             collected = true;
                             frame.map(|f| Ok(Some(f)))
@@ -461,15 +479,6 @@ pub fn run_shell(
                             }
                         }
                     }
-                    if matches!(frame, Some(Ok(Some(_)))) {
-                        cx.update(|cx| {
-                            if let Some(state) =
-                                cx.default_global::<PanelControl>().panels.get_mut(&panel)
-                            {
-                                state.received += 1;
-                            }
-                        });
-                    }
                     match frame {
                         // 開直後はウィンドウサイズの反映が間に合わず 1x1 で描画される。送出せず次フレームで再描画する。
                         Some(Ok(Some(f)))
@@ -484,6 +493,16 @@ pub fn run_shell(
                         // 返る絵がない描画は、直前の絵から変わっていないとみなす（結果は次のフレームで判定する）。
                         Some(Ok(f)) => {
                             slots.drawn[panel] = Some(Instant::now());
+                            // 大きさの合う絵が届いた。読み戻しに失敗した絵があっても、後の絵が届けば数えが進む。
+                            if let (Some(_), Some(from)) = (&f, from) {
+                                cx.update(|cx| {
+                                    if let Some(state) =
+                                        cx.default_global::<PanelControl>().panels.get_mut(&panel)
+                                    {
+                                        state.received = state.received.max(from);
+                                    }
+                                });
+                            }
                             let same = f
                                 .as_ref()
                                 .is_none_or(|f| slots.last[panel].as_ref() == Some(f));
@@ -516,6 +535,7 @@ pub fn run_shell(
                 // 終了が要求されたか、全ウィンドウが（OS の閉じるボタン等で）閉じられた場合に終了する。
                 hover_pending.retain(|p| !kernel.panel(*p).closed);
                 collecting.retain(|p| !kernel.panel(*p).closed);
+                pending.retain(|p, _| !kernel.panel(*p).closed);
                 if cx.update(|cx| cx.default_global::<PanelControl>().quit)
                     || slots.opened > 0 && slots.open.is_empty()
                 {
