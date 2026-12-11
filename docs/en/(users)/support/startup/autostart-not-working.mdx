@@ -8,23 +8,22 @@ env: [runtime]
 <Env runtime="steamvr">
   <Answer>
 
-  The registration is disabled, or the registered path is out of date. Check the following in order, and register again if needed.
+  The registration is disabled, or the registered path is out of date. Check the following, and register again if needed.
 
   </Answer>
 
-  <Steps>
-    <Step title="Is nyaw enabled in SteamVR's settings?">
-      In SteamVR's settings, make sure nyaw is enabled as a startup overlay app.
-    </Step>
-    <Step title="Did you move or rename nyaw?">
-      If so, the registered path is out of date. While SteamVR is running, run the following commands in order to register it again:
+  ### Is nyaw enabled in SteamVR's settings? [!toc]
 
-      ```bash
-      nyaw --steamvr-autostart=off
-      nyaw --steamvr-autostart=on
-      ```
-    </Step>
-  </Steps>
+  In SteamVR's settings, make sure nyaw is enabled as a startup overlay app.
+
+  ### Did you move or rename nyaw? [!toc]
+
+  If so, the registered path is out of date. While SteamVR is running, run the following commands in order to register it again:
+
+  ```bash
+  nyaw --steamvr-autostart=off
+  nyaw --steamvr-autostart=on
+  ```
 </Env>
 
 <Env runtime="openxr">

@@ -18,37 +18,35 @@ env: [os, wm]
 <Env os="linux" wm="kde gnome">
   <Answer>
 
-  画面の共有が許可されていないか、共有に必要なサービスが動いていません。次の順に確認してください。
+  画面の共有が許可されていないか、共有に必要なサービスが動いていません。次の点を確認してください。
 
   </Answer>
 
-  <Steps>
-    <Step title="PC 側の確認画面で共有を許可しましたか？">
-      初めて画面を配信するときは、PC 側に共有の確認画面が表示されます。配信する画面を選んで許可します。
-    </Step>
-    <Step title="ポータルと PipeWire は動いていますか？">
-      <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> と PipeWire が動作しているか確認します。
-    </Step>
-  </Steps>
+  ### PC 側の確認画面で共有を許可しましたか？ [!toc]
+
+  初めて画面を配信するときは、PC 側に共有の確認画面が表示されます。配信する画面を選んで許可します。
+
+  ### ポータルと PipeWire は動いていますか？ [!toc]
+
+  <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> と PipeWire が動作しているか確認します。
 </Env>
 
 <Env os="linux" wm="wlroots">
   <Answer>
 
-  コンポジタの画面の取り込み（screencopy）か、ポータルによる共有が使えるか、次の順に確認してください。
+  コンポジタの画面の取り込み（screencopy）か、ポータルによる共有が使えるかを確認してください。
 
   </Answer>
 
   sway など、screencopy に対応したコンポジタでは、nyaw が Wayland から直接画面を取り込みます。
 
-  <Steps>
-    <Step title="コンポジタは screencopy に対応していますか？">
-      コンポジタで `zwlr_screencopy_manager_v1` が有効になっているか確認します。
-    </Step>
-    <Step title="ポータル経由で共有していますか？">
-      ポータル経由で共有する場合は、`xdg-desktop-portal-wlr`（またはコンポジタに対応したポータル）と PipeWire が動作しているか確認します。
-    </Step>
-  </Steps>
+  ### コンポジタは screencopy に対応していますか？ [!toc]
+
+  コンポジタで `zwlr_screencopy_manager_v1` が有効になっているか確認します。
+
+  ### ポータル経由で共有していますか？ [!toc]
+
+  ポータル経由で共有する場合は、`xdg-desktop-portal-wlr`（またはコンポジタに対応したポータル）と PipeWire が動作しているか確認します。
 </Env>
 
 <Env os="linux" wm="x11">

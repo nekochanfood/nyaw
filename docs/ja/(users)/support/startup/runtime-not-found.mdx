@@ -7,38 +7,36 @@ env: [runtime]
 
 <Answer>
 
-VR ランタイムを起動してから、nyaw を起動し直してください。それでも表示される場合は、次の順に確認します。
+VR ランタイムを起動してから、nyaw を起動し直してください。それでも表示される場合は、次の点を確認します。
 
 </Answer>
 
 <Env runtime="steamvr">
-  <Steps>
-    <Step title="SteamVR は起動していますか？">
-      SteamVR を起動し、ヘッドセットが認識されていることを確認してから、nyaw を起動し直します。
-    </Step>
-    <Step title="ほかの VR ランタイムが選ばれていませんか？">
-      複数のランタイムをインストールしている場合は、次のコマンドで SteamVR を指定して起動します。
+  ### SteamVR は起動していますか？ [!toc]
 
-      ```bash
-      nyaw --openvr
-      ```
-    </Step>
-  </Steps>
+  SteamVR を起動し、ヘッドセットが認識されていることを確認してから、nyaw を起動し直します。
+
+  ### ほかの VR ランタイムが選ばれていませんか？ [!toc]
+
+  複数のランタイムをインストールしている場合は、次のコマンドで SteamVR を指定して起動します。
+
+  ```bash
+  nyaw --openvr
+  ```
 </Env>
 
 <Env runtime="openxr">
-  <Steps>
-    <Step title="OpenXR ランタイムは起動していますか？">
-      Monado・WiVRn などのランタイムを起動し、アクティブなランタイムとして登録されていることを確認します。
-    </Step>
-    <Step title="SteamVR の OpenXR を使っていませんか？">
-      SteamVR の OpenXR はオーバーレイ（`XR_EXTX_overlay`）に対応していません。SteamVR を使うときは、次のコマンドで OpenVR として起動します。
+  ### OpenXR ランタイムは起動していますか？ [!toc]
 
-      ```bash
-      nyaw --openvr
-      ```
-    </Step>
-  </Steps>
+  Monado・WiVRn などのランタイムを起動し、アクティブなランタイムとして登録されていることを確認します。
+
+  ### SteamVR の OpenXR を使っていませんか？ [!toc]
+
+  SteamVR の OpenXR はオーバーレイ（`XR_EXTX_overlay`）に対応していません。SteamVR を使うときは、次のコマンドで OpenVR として起動します。
+
+  ```bash
+  nyaw --openvr
+  ```
 </Env>
 
 ## 関連する情報
