@@ -94,6 +94,8 @@ pub struct ShapedButton {
     /// 字とアイコンの色、波紋の色（ふだん・ホバー・押下）。
     inks: [u32; 3],
     selected: bool,
+    /// 押せない見本（[`ShapedButton::inert`]）。
+    inert: bool,
     click: Option<Click>,
     press: Option<Press>,
     release: Option<Release>,
@@ -126,6 +128,7 @@ pub fn shaped_button(
         colors: [theme.key, theme.key_hover, theme.key_active],
         inks: [theme.neutral_text; 3],
         selected: false,
+        inert: false,
         click: None,
         press: None,
         release: None,
@@ -139,6 +142,12 @@ impl ShapedButton {
     pub fn danger_on_hover(mut self, theme: &Theme) -> Self {
         self.colors = [theme.key, theme.danger_solid, theme.danger_solid_active];
         self.inks = [theme.neutral_text, theme.on_danger, theme.on_danger];
+        self
+    }
+    /// 押せない見本にする（設定のプレビューの閉じるボタンなど）。ふだんの見た目だけを描き、ホバー・押下・波紋・
+    /// ツールチップに反応しない。
+    pub fn inert(mut self) -> Self {
+        self.inert = true;
         self
     }
     pub fn selected(mut self, selected: bool) -> Self {
@@ -191,9 +200,11 @@ impl RenderOnce for ShapedButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| State::default());
         let current = *state.read(cx);
-        let state_index = if current.pressed || self.selected {
+        // 押せない見本は、ホバーと押下の色にしない。
+        let live = !self.inert;
+        let state_index = if self.selected || (live && current.pressed) {
             2
-        } else if current.hover {
+        } else if live && current.hover {
             1
         } else {
             0
@@ -276,6 +287,9 @@ impl RenderOnce for ShapedButton {
         );
         if let Some(content) = self.content {
             base = base.child(content);
+        }
+        if self.inert {
+            return base;
         }
         let outline = self.outline.clone();
         let hover_state = state.clone();
@@ -444,6 +458,38 @@ mod tests {
             gpui::Modifiers::none(),
         );
         assert_eq!(presses.get(), 1);
+    }
+    #[gpui::test]
+    fn an_inert_button_ignores_presses(cx: &mut gpui::TestAppContext) {
+        struct Sample(Rc<Cell<usize>>);
+        impl Render for Sample {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let presses = self.0.clone();
+                div().child(
+                    shaped_button(
+                        &Theme::DARK,
+                        "sample",
+                        vec![(0., 0.), (80., 0.), (80., 80.), (0., 80.)],
+                        8.,
+                    )
+                    .w(px(80.))
+                    .h(px(80.))
+                    .on_press(move |_, _, _| presses.set(presses.get() + 1))
+                    .inert(),
+                )
+            }
+        }
+        cx.update(|cx| cx.set_global(crate::Motion::default()));
+        let presses = Rc::new(Cell::new(0));
+        let (_, cx) = cx.add_window_view(|_, _| Sample(presses.clone()));
+        cx.run_until_parked();
+        let at = cx.debug_bounds("sample").unwrap().center();
+        cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+        cx.simulate_mouse_down(at, MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(presses.get(), 0);
+        // 波紋も出さない。
+        assert!(cx.update(|_, cx| cx.global::<crate::Motion>().animating.is_empty()));
     }
     #[test]
     fn corners_and_notch_use_the_same_rounded_outline() {
