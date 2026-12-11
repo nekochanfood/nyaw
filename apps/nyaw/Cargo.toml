@@ -35,6 +35,7 @@ members = [
     "crates/subsystems/media",
     "crates/subsystems/notifications",
     "crates/subsystems/update",
+    "crates/subsystems/net",
 ]
 # vendor/ は改変した zed クレートのコピー（個別の Cargo.toml を参照）。ワークスペースには含めない
 exclude = ["vendor"]
@@ -73,6 +74,7 @@ audio = { path = "crates/subsystems/audio" }
 media = { path = "crates/subsystems/media" }
 notifications = { path = "crates/subsystems/notifications" }
 update = { path = "crates/subsystems/update" }
+net = { path = "crates/subsystems/net" }
 kernel = { path = "crates/kernel", default-features = false }
 subsystems = { path = "crates/subsystems", default-features = false }
 vr = { path = "crates/subsystems/vr", default-features = false }

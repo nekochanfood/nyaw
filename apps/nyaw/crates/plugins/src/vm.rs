@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use kernel::subsystems::net;
 use mlua::{FromLuaMulti, Function, IntoLuaMulti, Lua, LuaSerdeExt, Table, Value, VmState};
 
 /// 呼び出し 1 回（描画、ハンドラ、タイマー）の時間の上限。超えたら打ち切ってエラーにする。
@@ -28,6 +29,10 @@ const MAX_PRINT: usize = 1024;
 const MAX_TIMERS: usize = 256;
 /// 1 回の呼び出しで頼める `nyaw.media` の操作の数。
 const MEDIA_CALLS: usize = 8;
+/// 1 つのプラグインが同時に送れる HTTP の要求の数と、要求のヘッダーの数と長さ（バイト）。
+pub(crate) const MAX_REQUESTS: usize = 4;
+const MAX_HEADERS: usize = 32;
+const MAX_HEADER: usize = 4096;
 /// 1 つのプラグインが登録できる文字盤の数と、文字盤の ID の長さ（バイト）。
 const MAX_FACES: usize = 16;
 const MAX_FACE_ID: usize = 64;
@@ -88,6 +93,9 @@ struct Shared {
     texts: HashMap<String, HashMap<String, String>>,
     page: RefCell<Option<Page>>,
     faces: RefCell<Vec<Face>>,
+    /// 応答を待っている HTTP の要求（ID → 応答で呼ぶ関数）と、まだホストに渡していない要求。
+    requests: RefCell<HashMap<u64, Function>>,
+    sent: RefCell<Vec<(u64, net::Request)>>,
     /// `init.luau` を実行している間（文字盤はこの間だけ登録できる）。
     loading: Cell<bool>,
     timers: RefCell<HashMap<u64, (Function, bool)>>,
@@ -228,6 +236,15 @@ impl Vm {
         if permissions.iter().any(|p| p == crate::media::PERMISSION) {
             nyaw.set("media", self.media()?)?;
         }
+        // HTTP(S) のつなぐ先を宣言したプラグインにだけ、`nyaw.http` を入れる。
+        let web: Vec<String> = (permissions.iter())
+            .filter_map(|p| p.strip_prefix(crate::manifest::CONNECT))
+            .filter(|o| o.starts_with("http://") || o.starts_with("https://"))
+            .map(str::to_string)
+            .collect();
+        if !web.is_empty() {
+            nyaw.set("http", self.http(web)?)?;
+        }
         // sandbox は標準ライブラリとグローバルだけを読み取り専用にするので、API の表は自分で閉じる。
         for pair in nyaw.pairs::<String, Value>() {
             if let (_, Value::Table(t)) = pair? {
@@ -321,6 +338,100 @@ impl Vm {
             })?,
         )?;
         Ok(timer)
+    }
+
+    /// `nyaw.http`: 宣言したつなぐ先（`origins`。オリジン）への HTTP(S) の要求。要求は呼び終えてからホストが別の
+    /// スレッドで送り、応答（か失敗）が来たら、渡された関数を呼ぶ。
+    fn http(&self, origins: Vec<String>) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let http = lua.create_table()?;
+        let shared = self.shared.clone();
+        let request = move |_: &Lua, (spec, f): (Table, Function)| {
+            let fail = |m: String| Err(mlua::Error::runtime(m));
+            let url: String = spec.get("url")?;
+            let allowed = crate::manifest::origin(&url, true).is_some_and(|o| origins.contains(&o));
+            if !allowed {
+                return fail(format!(
+                    "{url:?} is not one of the origins in plugin.toml connect"
+                ));
+            }
+            let method: Option<String> = spec.get("method")?;
+            let method = method.unwrap_or_else(|| "GET".into()).to_ascii_uppercase();
+            if !["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].contains(&method.as_str()) {
+                return fail(format!("unsupported method {method:?}"));
+            }
+            let mut headers = Vec::new();
+            if let Some(table) = spec.get::<Option<Table>>("headers")? {
+                for pair in table.pairs::<String, String>() {
+                    let (name, value) = pair?;
+                    if name.len() + value.len() > MAX_HEADER || headers.len() >= MAX_HEADERS {
+                        return fail(format!(
+                            "at most {MAX_HEADERS} headers of {MAX_HEADER} bytes each"
+                        ));
+                    }
+                    headers.push((name, value));
+                }
+            }
+            let body: Option<mlua::LuaString> = spec.get("body")?;
+            let body = body.map(|b| b.as_bytes().to_vec()).unwrap_or_default();
+            if body.len() > net::MAX_BODY {
+                return fail(format!("the body is larger than {} bytes", net::MAX_BODY));
+            }
+            if shared.requests.borrow().len() >= MAX_REQUESTS {
+                return fail(format!("more than {MAX_REQUESTS} requests are pending"));
+            }
+            let id = NEXT_TIMER.fetch_add(1, Ordering::Relaxed);
+            shared.requests.borrow_mut().insert(id, f);
+            let request = net::Request {
+                method,
+                url,
+                headers,
+                body,
+            };
+            shared.sent.borrow_mut().push((id, request));
+            Ok(id)
+        };
+        http.set("request", lua.create_function(request)?)?;
+        Ok(http)
+    }
+
+    /// 前回から頼まれた HTTP の要求（ホストが別のスレッドで送る）。
+    pub fn take_requests(&self) -> Vec<(u64, net::Request)> {
+        std::mem::take(&mut *self.shared.sent.borrow_mut())
+    }
+
+    /// まだ送っていない要求を捨てる（描画の中で頼まれた要求。描くたびに送らないため）。
+    pub fn drop_requests(&self) {
+        let dropped = self.take_requests();
+        let mut waiting = self.shared.requests.borrow_mut();
+        for (id, _) in dropped {
+            waiting.remove(&id);
+        }
+    }
+
+    /// 要求 `id` の結果を渡して呼ぶ関数と引数（`{ status, headers, body }` か `{ error }`）。もう待っていなければ `None`。
+    pub fn response(
+        &self,
+        id: u64,
+        result: Result<net::Response, String>,
+    ) -> mlua::Result<Option<(Function, Value)>> {
+        let Some(f) = self.shared.requests.borrow_mut().remove(&id) else {
+            return Ok(None);
+        };
+        let t = self.lua.create_table()?;
+        match result {
+            Ok(r) => {
+                t.set("status", r.status)?;
+                let headers = self.lua.create_table()?;
+                for (name, value) in r.headers {
+                    headers.set(name, value)?;
+                }
+                t.set("headers", headers)?;
+                t.set("body", self.lua.create_string(&r.body)?)?;
+            }
+            Err(e) => t.set("error", e)?,
+        }
+        Ok(Some((f, Value::Table(t))))
     }
 
     /// `nyaw.media`: 再生中のメディアを読み、操作を頼む（操作は呼び終えてからホストが行う）。
