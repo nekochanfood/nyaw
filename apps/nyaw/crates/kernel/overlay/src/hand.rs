@@ -61,10 +61,10 @@ impl Overlay {
         st.pressed = c.select;
         if !c.select {
             st.swallow = false;
-            // 離した tick は固定したままにして、押していたパネルへ離しを届ける。
-            if !st.select {
-                st.hide_laser = false;
-            }
+        }
+        // 離した tick は固定したままにして、押していたパネルへ離しを届ける。次の押下へは持ち越さない。
+        if press || (!c.select && !st.select) {
+            st.hide_laser = false;
         }
         st.grab_held = c.grab;
         st.menu = c.menu;

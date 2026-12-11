@@ -26,7 +26,8 @@ pub struct PointerBridge {
     pub(crate) rehover: bool,
     /// スワイプと判定する移動量（論理 px）。[`pump`] がパネルの距離と密度から毎フレーム算出する（[`SWIPE_SLOP`] を下回らない）。
     pub slop: f32,
-    /// この手が、長押しを待たずに押下する要素（スライダー）を指している。[`sync_press`] が毎フレーム写す。
+    /// この手が、長押しを待たずに押下する要素（スライダー）を指している。[`sync_press`] が毎フレーム写し、押下の次の
+    /// 移動でマウス押下に遷移する（押下と同じ tick に届いた移動の結果で決まる）。
     pub immediate: bool,
 }
 
@@ -73,21 +74,25 @@ impl PointerBridge {
                     let (last, pos) = (self.pos, at(pos));
                     let d = pos - t.start;
                     let was_swiping = t.swiping;
-                    t.swiping |= f32::from(d.x).hypot(f32::from(d.y)) > self.slop.max(SWIPE_SLOP);
+                    let immediate = self.immediate;
+                    t.swiping |= !immediate
+                        && f32::from(d.x).hypot(f32::from(d.y)) > self.slop.max(SWIPE_SLOP);
                     if !t.swiping {
-                        if t.at.elapsed() < LONG_PRESS {
+                        if !immediate && t.at.elapsed() < LONG_PRESS {
                             return Vec::new();
                         }
-                        // 長押し: 押下位置でマウス押下に遷移する。以降はマウスと同様に動作する（移動すればドラッグ）。
+                        // 長押し（長押しを待たない要素はすぐ）: 押下位置でマウス押下に遷移する。以降はマウスと同様に動作する（移動すればドラッグ）。
                         // GPUI のドラッグ閾値（2px）を超える移動を挿入し、カーソルを動かさなくても即座にドラッグ開始の
-                        // 見た目を表示する。最後に現在位置へ復帰する。
+                        // 見た目を表示する。最後に現在位置へ復帰する。長押しを待たない要素には挿入しない（値が揺れる）。
                         t.held = true;
                         let start = Vec2::new(t.start.x.into(), t.start.y.into());
                         let mut out = self.mouse(PointerEvent::Move { pos: start });
                         out.extend(self.mouse(PointerEvent::Down { pos: start }));
-                        out.extend(self.mouse(PointerEvent::Move {
-                            pos: start + Vec2::new(DRAG_NUDGE, 0.0),
-                        }));
+                        if !immediate {
+                            out.extend(self.mouse(PointerEvent::Move {
+                                pos: start + Vec2::new(DRAG_NUDGE, 0.0),
+                            }));
+                        }
                         out.extend(self.mouse(ev));
                         return out;
                     }
@@ -156,9 +161,6 @@ impl PointerBridge {
         } else if let (PointerMode::Touch, PointerEvent::Down { pos }) = (mode, ev) {
             // タッチ開始で慣性スクロールを停止する。
             self.momentum = None;
-            if self.immediate {
-                return self.mouse(ev);
-            }
             self.touch = Some(Touch {
                 start: at(pos),
                 at: Instant::now(),
@@ -347,6 +349,7 @@ pub fn dispatch_input(
 }
 
 /// 直近の移動で指していた要素が長押しを待たないかを、変換（[`pump`]）の前に写す。本番と testkit で共通。
+/// 押下と同じ tick の移動は配送済みになった次のフレームで反映される。
 pub fn sync_press(bridges: &mut HashMap<(PanelId, Hand), PointerBridge>, cx: &mut App) {
     let immediate = &cx.default_global::<PanelControl>().immediate;
     for (key, bridge) in bridges {

@@ -1,8 +1,9 @@
 use design::{Theme, components::slider};
 use gpui::{
-    Context, IntoElement, Modifiers, MouseButton, Render, ScrollDelta, ScrollWheelEvent,
-    TestAppContext, TouchPhase, Window, div, point, prelude::*, px,
+    Context, IntoElement, Modifiers, MouseButton, MouseExitEvent, Render, ScrollDelta,
+    ScrollWheelEvent, TestAppContext, TouchPhase, Window, div, point, prelude::*, px,
 };
+use requests::InputSource;
 
 /// 値と、離した知らせ（`on_release`）の回数。
 struct View(f32, u32);
@@ -64,6 +65,29 @@ fn grab_follows_outside_the_window_until_release(cx: &mut TestAppContext) {
     );
     assert_eq!(view.read_with(cx, |v, _| v.0), held);
     // 離した知らせは、動かしている間は来ず、離したときに 1 回だけ。
+    assert_eq!(view.read_with(cx, |v, _| v.1), 1);
+}
+
+/// VR では、もう一方の手の移動や離しでつかみは終わらない。つかんだ手がパネルを失ったら終わる。
+#[gpui::test]
+fn only_the_grabbing_hand_releases(cx: &mut TestAppContext) {
+    let (view, cx) = setup(cx);
+    let at = cx.debug_bounds("s-handle").unwrap().center();
+    let from = |cx: &mut gpui::VisualTestContext, hand: u8| {
+        cx.update(|_, cx| cx.set_global(InputSource(Some(hand), Default::default())));
+    };
+    from(cx, 1);
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    from(cx, 0);
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.1), 0);
+    from(cx, 1);
+    cx.simulate_event(MouseExitEvent {
+        position: at,
+        pressed_button: Some(MouseButton::Left),
+        modifiers: Modifiers::none(),
+    });
     assert_eq!(view.read_with(cx, |v, _| v.1), 1);
 }
 

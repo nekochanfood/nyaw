@@ -350,25 +350,22 @@ fn primary_turns_aux_buttons_into_a_click() {
     );
 }
 
-/// 長押しを待たない要素の上では、タッチでも押下がその場で届き、動かすとスクロールではなくドラッグになる。
+/// 長押しを待たない要素の上では、タッチでも次の移動で押下が届き、動かすとスクロールではなくドラッグになる。
+/// 要素の上かどうかは押下の後に写した値で決まる（押下と同じ tick に移ってきた場合を含む）。
 #[test]
 fn touch_press_on_an_immediate_element_is_a_mouse_press() {
     let touch = PointerMode::Touch;
-    let mut b = PointerBridge {
-        immediate: true,
-        ..Default::default()
-    };
+    let mut b = PointerBridge::default();
     let pos = Vec2::new(10.0, 10.0);
-    let down = b.translate(PointerEvent::Down { pos }, touch);
-    assert!(matches!(&down[..], [PlatformInput::MouseDown(_)]));
-    assert!(b.hold_progress().is_none(), "長押しのリングは出ない");
+    assert!(b.translate(PointerEvent::Down { pos }, touch).is_empty());
+    b.immediate = true;
     let drag = b.translate(
         PointerEvent::Move {
             pos: Vec2::new(80.0, 10.0),
         },
         touch,
     );
-    let [PlatformInput::MouseMove(m)] = &drag[..] else {
+    let [.., PlatformInput::MouseDown(_), PlatformInput::MouseMove(m)] = &drag[..] else {
         panic!("{drag:?}")
     };
     assert_eq!(m.pressed_button, Some(MouseButton::Left));

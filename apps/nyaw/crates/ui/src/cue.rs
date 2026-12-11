@@ -153,14 +153,20 @@ mod tests {
         let silent = (vec![], false);
 
         assert_eq!(send(cx, moved(0.0, false)), one(Cue::Hover));
-        // 指している間は、タッチ操作の押下がその場で届く（長押しを待たない）。
+        // 指している間は、タッチ操作の押下が次の移動で届く（長押しを待たない）。
         let mut bridges = std::collections::HashMap::new();
         bridges.insert((0, Hand::Right), crate::PointerBridge::default());
         cx.update(|_, cx| crate::sync_press(&mut bridges, cx));
         let bridge = bridges.get_mut(&(0, Hand::Right)).unwrap();
         let pos = Vec2::new(at.x.into(), at.y.into());
-        let mut down = bridge.translate(PointerEvent::Down { pos }, PointerMode::Touch);
-        assert!(matches!(&down[..], [PlatformInput::MouseDown(_)]));
+        assert!(
+            bridge
+                .translate(PointerEvent::Down { pos }, PointerMode::Touch)
+                .is_empty()
+        );
+        let mut down = bridge.translate(PointerEvent::Move { pos }, PointerMode::Touch);
+        // 押下位置への移動は直前の移動と同じなので、押下と現在位置への移動だけが届く。
+        down.retain(|i| matches!(i, PlatformInput::MouseDown(_)));
         assert_eq!(
             send(cx, down.remove(0)),
             (vec![sound(Cue::Grab)], true),

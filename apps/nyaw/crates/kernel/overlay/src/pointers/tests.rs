@@ -476,9 +476,7 @@ fn hidden_laser_fades_out_stays_on_its_panel_and_comes_back() {
         [laser, cursor].map(|id| (o[id].visible, o[id].alpha))
     };
     let fade = |motion: Motion| {
-        std::thread::sleep(std::time::Duration::from_millis(
-            motion.duration_ms() as u64 + 20,
-        ));
+        std::thread::sleep(std::time::Duration::from_millis(motion.duration_ms() + 20));
     };
     let trigger = [("trigger/value", 1.0)];
     tick(&mut vr, &mut ov, Pose::IDENTITY, &trigger);
@@ -513,4 +511,12 @@ fn hidden_laser_fades_out_stays_on_its_panel_and_comes_back() {
     fade(Motion::Return);
     tick(&mut vr, &mut ov, aside, &[]);
     assert_eq!(drawn(&vr), [(true, 1.0), (true, 1.0)]);
+
+    // 離した次の tick で押し直しても、前の押下で隠したことは持ち越さない。
+    tick(&mut vr, &mut ov, Pose::IDENTITY, &trigger);
+    ov.hide_laser(Hand::Right);
+    tick(&mut vr, &mut ov, Pose::IDENTITY, &[]);
+    tick(&mut vr, &mut ov, Pose::IDENTITY, &trigger);
+    let events = tick(&mut vr, &mut ov, aside, &trigger);
+    assert!(events.iter().any(|e| e.panel == other), "{events:?}");
 }

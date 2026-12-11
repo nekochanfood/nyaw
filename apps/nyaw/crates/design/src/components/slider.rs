@@ -2,6 +2,7 @@
 //!
 //! - つかんだら、ポインタがスライダーやパネルの外へ出ても離すまで追従する（ウィンドウ全体で動きとボタンの離しを見る）。
 //!   離したのに知らせが来なかったときは、ボタンを押していない動きが来た時点で離したとみなす。
+//! - VR では、つかんだ手の入力だけで追従して離す。その手がパネルを指せなくなった（追跡が切れた等）ときも離す。
 //! - ハンドルを押すと値は動かさずにつかむ。溝を押すとハンドルがそこへ移り、そのままつかむ。値はポインタの絶対位置から
 //!   決まり、相対的な動き量では動かさない。
 //! - タッチ操作でも長押しを待たずに押下する（`press::immediate`）。つかんでいる間は、その手のレーザーを隠し、
@@ -14,10 +15,12 @@
 //! - 埋まった側（始点からハンドルまで）は `accent_solid`、残りは色を付けない。
 
 use gpui::{
-    App, Bounds, BoxShadow, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, RenderOnce, ScrollDelta, ScrollWheelEvent, SharedString, TouchPhase, Window,
-    anchored, canvas, deferred, div, prelude::*, px, relative, rgba,
+    App, Bounds, BoxShadow, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderOnce, ScrollDelta, ScrollWheelEvent,
+    SharedString, TouchPhase, Window, anchored, canvas, deferred, div, prelude::*, px, relative,
+    rgba,
 };
+use requests::InputSource;
 use std::rc::Rc;
 
 use crate::{
@@ -39,6 +42,8 @@ struct State {
     bounds: Bounds<Pixels>,
     /// つかんでいる（ハンドルの中心からポインタまでの px）。
     grab: Option<f32>,
+    /// つかんだ手（[`source`]）。
+    hand: Option<u8>,
     /// 指のスライド中: (始めたときのハンドルの中心, 始点からの指の移動量の合計)。
     slide: Option<(f32, f32)>,
     /// 今の値（同じフレームで続けて届く入力が、描き直し前の値に戻らないように持つ）。
@@ -135,6 +140,11 @@ fn value_at(length: f32, along: f32) -> f32 {
     ((along - HANDLE / 2.0) / (length - HANDLE)).clamp(0.0, 1.0)
 }
 
+/// 配送中の入力を送った VR の手。ウィンドウの入力は `None`。
+fn source(cx: &App) -> Option<u8> {
+    cx.try_global::<InputSource>().and_then(|s| s.0)
+}
+
 /// 値がいる目盛り（0..=[`TICKS`]）。
 fn tick(value: f32) -> u8 {
     (value * f32::from(TICKS)).round() as u8
@@ -189,7 +199,8 @@ impl RenderOnce for Slider {
         let begin = {
             let state = state.clone();
             move |offset: f32, window: &mut Window, cx: &mut App| {
-                state.update(cx, |s, _| s.grab = Some(offset));
+                let hand = source(cx);
+                state.update(cx, |s, _| (s.grab, s.hand) = (Some(offset), hand));
                 cue::emit(Cue::Grab, window, cx);
                 press::grabbed(cx);
                 cx.stop_propagation();
@@ -354,8 +365,13 @@ impl RenderOnce for Slider {
                 move |_, _, window, _| {
                     let (s, set, lost) = (state.clone(), set.clone(), released.clone());
                     let handle_id = handle_id.clone();
+                    // つかんでいる手の入力のときだけ、つかんでいる位置を返す（もう一方の手の移動や離しは無視する）。
+                    let held =
+                        |state: &State, cx: &App| state.grab.filter(|_| state.hand == source(cx));
                     window.on_mouse_event(move |e: &MouseMoveEvent, _, window, cx| {
-                        let Some(grab) = s.read(cx).grab else { return };
+                        let Some(grab) = held(s.read(cx), cx) else {
+                            return;
+                        };
                         if e.pressed_button != Some(MouseButton::Left) {
                             s.update(cx, |s, _| s.grab = None);
                             lost(window, cx);
@@ -368,9 +384,18 @@ impl RenderOnce for Slider {
                         let p = along(&b, vertical, e.position);
                         set(value_at(span(&b, vertical), p - grab), window, cx);
                     });
+                    let (s, exited) = (state.clone(), released.clone());
+                    window.on_mouse_event(move |_: &MouseExitEvent, _, window, cx| {
+                        // ウィンドウの外へ出ただけのマウスは追従し続ける。手は、パネルを失うと離しが届かない。
+                        if source(cx).is_some() && held(s.read(cx), cx).is_some() {
+                            s.update(cx, |s, _| s.grab = None);
+                            exited(window, cx);
+                            window.refresh();
+                        }
+                    });
                     let (s, released) = (state.clone(), released.clone());
                     window.on_mouse_event(move |e: &MouseUpEvent, _, window, cx| {
-                        if e.button == MouseButton::Left && s.read(cx).grab.is_some() {
+                        if e.button == MouseButton::Left && held(s.read(cx), cx).is_some() {
                             s.update(cx, |s, _| s.grab = None);
                             released(window, cx);
                             window.refresh();
