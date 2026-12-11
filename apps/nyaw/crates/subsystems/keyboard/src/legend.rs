@@ -350,16 +350,23 @@ impl Keyboard {
         // テンキーは、修飾キーの状態によらない刻印にする。AltGr 中に別の字を入力する配列でも、キーの見た目は変えない。
         // 判定は修飾キーを押していない状態と Num Lock 中の字で行う（fr(mac) の小数点キーは、Num Lock を外すと
         // テンキーの記号ではない `comma` を入力する）。
-        let keypad = [ModifierMask::NONE, ModifierMask::NUM_LOCK]
-            .into_iter()
-            .any(|mods| {
-                self.lookup
-                    .lookup(group, mods, key)
-                    .into_iter()
-                    .next()
-                    .and_then(|s| s.keysym().name())
-                    .is_some_and(|n| n.starts_with("KP_"))
-            });
+        // 物理的なテンキー（キーの名前が `KP` で始まる）に限る。de(neo) の `AC07` は Num Lock の水準で `KP_4` を
+        // 入力するが、文字のキーなので今の字を刻印する。
+        let physical = self
+            .keys
+            .iter()
+            .any(|(name, k)| name.starts_with("KP") && *k == key);
+        let keypad = physical
+            && [ModifierMask::NONE, ModifierMask::NUM_LOCK]
+                .into_iter()
+                .any(|mods| {
+                    self.lookup
+                        .lookup(group, mods, key)
+                        .into_iter()
+                        .next()
+                        .and_then(|s| s.keysym().name())
+                        .is_some_and(|n| n.starts_with("KP_"))
+                });
         if keypad {
             legend.scripted = false;
             // テンキーは、刻印のとおり Num Lock の状態によらず数字（小数点と区切り記号を含む）を主に、移動の機能を角に刻印する。
@@ -785,6 +792,18 @@ mod tests {
             assert_eq!(separator.corner.as_deref(), Some("Del"), "{separator:?}");
             assert_ne!(separator.main, "Del", "{separator:?}");
         }
+    }
+
+    #[test]
+    fn a_letter_key_with_a_keypad_level_still_shows_what_it_types() {
+        // de(neo) の `AC07` は `n` を入力し、Num Lock の水準（第 4 水準）でだけ `KP_4` を入力する。
+        let mut neo = keyboard("de", "neo");
+        let n = legend(&neo, "AC07");
+        assert_eq!((n.main.as_str(), n.corner.as_deref()), ("n", None), "{n:?}");
+        neo.click(neo.code("LFSH").unwrap());
+        assert_eq!(legend(&neo, "AC07").main, "N");
+        // 物理的なテンキーは今までどおり。
+        assert_eq!(legend(&neo, "KP7").main, "7");
     }
 
     #[test]

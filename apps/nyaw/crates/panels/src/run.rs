@@ -514,7 +514,10 @@ pub fn run_shell(
                         // ピクセルが変化した場合のみ送出する（GPU 書き込みと完了待ちを省略する）。
                         // 返る絵がない描画は、直前の絵から変わっていないとみなす（結果は次のフレームで判定する）。
                         Some(Ok(f)) => {
-                            failing.remove(&panel);
+                            // 絵を受け取るまでは、失敗が続いているとみなす（発行だけの描画や回収の失敗では解かない）。
+                            if f.is_some() {
+                                failing.remove(&panel);
+                            }
                             slots.drawn[panel] = Some(Instant::now());
                             // 大きさの合う絵が届いた。読み戻しに失敗した絵があっても、後の絵が届けば数えが進む。
                             if let (Some(_), Some(from)) = (&f, from) {

@@ -1735,27 +1735,19 @@ mod tests {
                         .debug_selectors()
                         .into_iter()
                         .filter(|selector| {
-                            keys.iter().any(|key| {
-                                [
-                                    legend::Role::Main,
-                                    legend::Role::Shift,
-                                    legend::Role::AltGr,
-                                    legend::Role::Script,
-                                    legend::Role::ScriptShift,
-                                    legend::Role::Corner,
-                                ]
-                                .into_iter()
-                                .any(|role| {
-                                    selector.starts_with(&format!(
-                                        "{}-{}-",
-                                        role.selector(),
-                                        key.name
-                                    ))
-                                }) || *selector == format!("latch-{}", key.name)
-                                    || *selector == format!("latch-off-{}", key.name)
-                                    || *selector == icon_state(&key.name, true)
-                                    || *selector == icon_state(&key.name, false)
-                            })
+                            // 刻印の名前の接頭辞で選ぶ（今の種類に無いキーの刻印が残っていても見つける）。
+                            [
+                                legend::Role::Main,
+                                legend::Role::Shift,
+                                legend::Role::AltGr,
+                                legend::Role::Script,
+                                legend::Role::ScriptShift,
+                                legend::Role::Corner,
+                            ]
+                            .into_iter()
+                            .map(legend::Role::selector)
+                            .chain(["latch", "latch-off", "icon"])
+                            .any(|prefix| selector.starts_with(&format!("{prefix}-")))
                         })
                         .collect();
                     assert_eq!(
