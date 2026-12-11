@@ -235,11 +235,12 @@ function Category({
 export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
   const t = useT("docs");
   return (
-    <div
-      id="docs-sidebar"
-      className="sticky top-(--fd-docs-row-1) z-20 flex justify-end self-start p-(--docs-panel-gap) [grid-area:sidebar] max-md:hidden md:layout:[--fd-sidebar-width:268px]"
-    >
-      {/*
+    <>
+      <div
+        id="docs-sidebar"
+        className="sticky top-(--fd-docs-row-1) z-20 flex justify-end self-start p-(--docs-panel-gap) [grid-area:sidebar] max-md:hidden md:layout:[--fd-sidebar-width:268px]"
+      >
+        {/*
         目次は、本文から独立した角丸のパネルにする。パネルは列の端から --docs-panel-gap だけ内側に置くので、
         項目の左端（アイコン）はヘッダーのロゴと同じく箱の端から --content-pad-x、1 行目の文字は上端から同じ距離に
         なるよう、パネルの内側の余白からその分を引く。下の余白は左右と同じにする。角は、項目（rounded-md）の半径に、項目までの余白（0.5rem）を
@@ -247,12 +248,28 @@ export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
         （column.ts）と違い、高さを 0 にせず、本文の領域の下端で止まる。下を切り取らせると、ページの末尾でパネルの
         下が平らに切れて見える
       */}
-      <nav
-        aria-label={t("pages")}
-        className="max-h-[calc(var(--fd-docs-height)-var(--fd-docs-row-1)-2*var(--docs-panel-gap))] w-full self-start overflow-y-auto rounded-[calc(var(--radius-md)+0.5rem)] bg-card px-[calc(var(--content-pad-x)-0.75rem-var(--docs-panel-gap))] pt-[calc(var(--content-pad-x)-0.5rem-var(--docs-panel-gap))] pb-[calc(var(--content-pad-x)-0.75rem-var(--docs-panel-gap))]"
+        <nav
+          aria-label={t("pages")}
+          data-own-scroll
+          className="max-h-[calc(var(--fd-docs-height)-var(--fd-docs-row-1)-2*var(--docs-panel-gap))] w-full self-start overflow-y-auto overscroll-contain rounded-[calc(var(--radius-md)+0.5rem)] bg-card px-[calc(var(--content-pad-x)-0.75rem-var(--docs-panel-gap))] pt-[calc(var(--content-pad-x)-0.5rem-var(--docs-panel-gap))] pb-[calc(var(--content-pad-x)-0.75rem-var(--docs-panel-gap))]"
+        >
+          <PageList nodes={nodes} url={url} />
+        </nav>
+      </div>
+      {/*
+        ページの末尾でパネルが上へ押し上げられても、上端が平らに切れて見えないように、パネルの上端の位置に
+        固定して、すき間を地の色で塗り、パネルと同じ丸みの上の角を描く。中身は面の色へ短く溶かす。先頭では
+        パネルの角と上の余白にぴったり重なるので、見た目は変わらない。押す操作は、下の項目に通す
+      */}
+      <div
+        aria-hidden
+        data-panel-cap
+        className="pointer-events-none sticky top-(--fd-docs-row-1) z-20 self-start overflow-hidden px-(--docs-panel-gap) [grid-area:sidebar] max-md:hidden"
       >
-        <PageList nodes={nodes} url={url} />
-      </nav>
-    </div>
+        {/* すき間に隠れた項目は押せないようにする */}
+        <div className="pointer-events-auto h-(--docs-panel-gap)" />
+        <div className="h-[calc(var(--radius-md)+0.5rem)] rounded-t-[calc(var(--radius-md)+0.5rem)] bg-linear-to-b from-card to-transparent to-60% shadow-[0_0_0_2rem_var(--frame)]" />
+      </div>
+    </>
   );
 }
