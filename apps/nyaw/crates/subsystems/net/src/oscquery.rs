@@ -68,10 +68,22 @@ fn mdns() -> Result<&'static Mdns, String> {
     .map_err(Clone::clone)
 }
 
-/// `<名前>._osc._udp.local.` の、読める名前。
+/// `<名前>._osc._udp.local.` の、読める名前（名前の中の `.` は `\.` と書かれているので、区切りの `.` だけを外す）。
 fn instance(fullname: &str) -> String {
-    let name = fullname.strip_suffix(OSC_TYPE).unwrap_or(fullname);
-    mdns_sd::instance_name_unescaped(name.trim_end_matches('.'))
+    let name = fullname
+        .strip_suffix(OSC_TYPE)
+        .and_then(|n| n.strip_suffix('.'))
+        .unwrap_or(fullname);
+    mdns_sd::instance_name_unescaped(name)
+}
+
+/// 試験用に、待ち受けを 127.0.0.1 だけにし、mDNS で知らせない（LAN に開かず、実機へも届かない）。
+static LOOPBACK_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// 以後に開くサーバーを、127.0.0.1 だけで待ち受け、mDNS で知らせないものにする（試験用）。
+#[doc(hidden)]
+pub fn loopback_only() {
+    LOOPBACK_ONLY.store(true, Ordering::Relaxed);
 }
 
 /// mDNS で見つけた OSC の受け口のサービス名（名前の順）。見つけ始めるのは、初めてこの関数か [`serve`] か [`send`] を
@@ -107,6 +119,12 @@ pub struct Server {
 }
 
 impl Server {
+    /// サーバーが動いているかを返す関数（落とすと偽になる。別のスレッドで、送る直前に確かめるため）。
+    pub fn alive(&self) -> impl Fn() -> bool + Send + 'static {
+        let stop = self.stop.clone();
+        move || !stop.load(Ordering::Relaxed)
+    }
+
     /// mDNS で知らせているサービス名。
     pub fn name(&self) -> &str {
         &self.name
@@ -133,46 +151,70 @@ impl Drop for Server {
 /// ポートを付けたもの。受け取ったメッセージ（`addresses` にあるものだけ）は返す受け口に入れる（[`RECEIVED`] まで）。
 /// mDNS が使えなければ、知らせずに開く（ポートを直接指定すれば届く）。
 pub fn serve(name: &str, addresses: Vec<String>) -> Result<(Server, Receiver<Message>), String> {
-    let udp = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
+    serve_on(name, addresses, !LOOPBACK_ONLY.load(Ordering::Relaxed))
+}
+
+/// [`serve`] の本体。`lan` が偽なら、127.0.0.1 だけで待ち受け、mDNS で知らせない。
+fn serve_on(
+    name: &str,
+    addresses: Vec<String>,
+    lan: bool,
+) -> Result<(Server, Receiver<Message>), String> {
+    let local = !lan;
+    let any = if local { "127.0.0.1:0" } else { "0.0.0.0:0" };
+    let udp = UdpSocket::bind(any).map_err(|e| e.to_string())?;
     let osc_port = udp.local_addr().map_err(|e| e.to_string())?.port();
-    let http = TcpListener::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
+    let http = TcpListener::bind(any).map_err(|e| e.to_string())?;
     let http_port = http.local_addr().map_err(|e| e.to_string())?.port();
+    udp.set_read_timeout(Some(POLL))
+        .map_err(|e| e.to_string())?;
+    http.set_nonblocking(true).map_err(|e| e.to_string())?;
     let suffix = format!("-{osc_port}");
     let mut base: String = name.chars().filter(|c| !c.is_control()).collect();
     while base.len() + suffix.len() > MAX_NAME {
         base.pop();
     }
     let name = format!("{base}{suffix}");
-    let host = format!("nyaw-{osc_port}.local.");
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = sync_channel(RECEIVED);
     let tree = Arc::new(tree(&addresses));
     let flag = stop.clone();
-    let known = addresses.clone();
-    udp.set_read_timeout(Some(POLL))
-        .map_err(|e| e.to_string())?;
-    std::thread::spawn(move || receive(&udp, &known, &tx, &flag));
+    std::thread::spawn(move || receive(&udp, &addresses, &tx, &flag));
     let flag = stop.clone();
     let (info_name, info_tree) = (name.clone(), tree.clone());
-    http.set_nonblocking(true).map_err(|e| e.to_string())?;
     std::thread::spawn(move || answer(&http, &info_name, osc_port, &info_tree, &flag));
-    let mut fullnames = Vec::new();
-    if let Ok(mdns) = mdns() {
-        for (ty, port) in [(OSC_TYPE, osc_port), (HTTP_TYPE, http_port)] {
-            let info =
-                ServiceInfo::new(ty, &name, &host, "", port, None::<HashMap<String, String>>)
-                    .map_err(|e| e.to_string())?
-                    .enable_addr_auto();
-            fullnames.push(info.get_fullname().to_string());
-            mdns.daemon.register(info).map_err(|e| e.to_string())?;
-        }
-    }
-    let server = Server {
+    let mut server = Server {
         stop,
-        fullnames,
+        fullnames: Vec::new(),
         name,
         osc_port,
     };
+    // mDNS で知らせる。知らせられなくても、ポートを直接指定すれば届くので、開いたままにする（知らせられた分は、落とす
+    // ときに取り下げる）。
+    if let (false, Ok(mdns)) = (local, mdns()) {
+        let id: String = (os::app().id.chars())
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let host = format!("{id}-{osc_port}.local.");
+        for (ty, port) in [(OSC_TYPE, osc_port), (HTTP_TYPE, http_port)] {
+            let info = ServiceInfo::new(
+                ty,
+                &server.name,
+                &host,
+                "",
+                port,
+                None::<HashMap<String, String>>,
+            );
+            let Ok(info) = info else {
+                continue;
+            };
+            let info = info.enable_addr_auto();
+            let fullname = info.get_fullname().to_string();
+            if mdns.daemon.register(info).is_ok() {
+                server.fullnames.push(fullname);
+            }
+        }
+    }
     Ok((server, rx))
 }
 
@@ -200,21 +242,48 @@ fn answer(http: &TcpListener, name: &str, osc_port: u16, tree: &Value, stop: &At
     while !stop.load(Ordering::Relaxed) {
         match http.accept() {
             Ok((stream, _)) => {
-                let _ = respond(stream, name, osc_port, tree);
+                let _ = respond(stream, name, osc_port, tree, stop);
             }
             Err(_) => std::thread::sleep(Duration::from_millis(20)),
         }
     }
 }
 
-fn respond(mut stream: TcpStream, name: &str, osc_port: u16, tree: &Value) -> std::io::Result<()> {
+/// 1 つの接続に答える。読み書きの全体を [`HTTP_TIMEOUT`] までにし、止める頼みも読むたびに見る。
+fn respond(
+    mut stream: TcpStream,
+    name: &str,
+    osc_port: u16,
+    tree: &Value,
+    stop: &AtomicBool,
+) -> std::io::Result<()> {
+    let deadline = std::time::Instant::now() + HTTP_TIMEOUT;
+    let left = || {
+        deadline
+            .checked_duration_since(std::time::Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::TimedOut))
+    };
     stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(HTTP_TIMEOUT))?;
-    stream.set_write_timeout(Some(HTTP_TIMEOUT))?;
     let mut request = Vec::new();
     let mut buf = [0u8; 1024];
     while !request.windows(4).any(|w| w == b"\r\n\r\n") {
-        let n = stream.read(&mut buf)?;
+        if stop.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        stream.set_read_timeout(Some(left()?.min(POLL)))?;
+        let n = match stream.read(&mut buf) {
+            Ok(n) => n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         if n == 0 || request.len() + n > MAX_REQUEST {
             break;
         }
@@ -239,6 +308,7 @@ fn respond(mut stream: TcpStream, name: &str, osc_port: u16, tree: &Value) -> st
     } else {
         node(tree, path).cloned()
     };
+    stream.set_write_timeout(Some(left()?))?;
     let (status, body) = match body {
         Some(v) => ("200 OK", v.to_string()),
         None => ("404 Not Found", String::new()),
@@ -309,7 +379,7 @@ mod tests {
     /// 様子で変わるので、ここでは確かめない。
     #[test]
     fn serves_http_and_receives_osc() {
-        let (server, rx) = serve("nyaw-test", vec!["/a/b".into()]).unwrap();
+        let (server, rx) = serve_on("nyaw-test", vec!["/a/b".into()], false).unwrap();
         let osc_port = server.osc_port();
         assert!(server.name().ends_with(&format!("-{osc_port}")));
         let packet = crate::osc::encode("/a/b", &[Arg::Int(7)]).unwrap();
@@ -330,7 +400,7 @@ mod tests {
         std::thread::spawn(move || {
             for _ in 0..3 {
                 let (s, _) = listener.accept().unwrap();
-                respond(s, "svc", 9001, &t).unwrap();
+                respond(s, "svc", 9001, &t, &AtomicBool::new(false)).unwrap();
             }
         });
         let info = get(port, "/?HOST_INFO");

@@ -476,8 +476,12 @@ impl Vm {
                 ));
             }
             // OSC のアドレスの、パターンに使う文字は書けない（受け取るアドレスそのものを書く）。
-            let valid = address.starts_with('/')
+            // 空の区切り（`//` や末尾の `/`）も書けない（HTTP の木に載せる道と、受け取って比べるアドレスをそろえる）。
+            let valid = address.len() > 1
                 && address.len() <= 256
+                && address.starts_with('/')
+                && !address.ends_with('/')
+                && !address.contains("//")
                 && !address
                     .chars()
                     .any(|c| c.is_control() || " #*,?[]{}".contains(c));
@@ -516,9 +520,25 @@ impl Vm {
                     "{service:?} is not one of the services in plugin.toml oscquery.send"
                 ));
             }
+            // 引数を Rust の値に写す前に、メッセージの大きさ（アドレス、種類の並び、引数。埋める分も含む）を数え、上限を
+            // 超えたらやめる（同じ大きな文字列を何度も並べても、上限の分しか写さない）。
+            let pad = |n: usize| (n / 4 + 1) * 4;
+            let mut size = pad(address.len()) + 4;
             let mut list = Vec::new();
             for value in args.iter().flat_map(|t| t.sequence_values::<Value>()) {
-                list.push(match value? {
+                let value = value?;
+                size += 1 + match &value {
+                    Value::String(s) => pad(s.as_bytes().len()),
+                    Value::Boolean(_) => 0,
+                    _ => 4,
+                };
+                if size > net::osc::MAX_PACKET {
+                    return fail(format!(
+                        "the message is larger than {} bytes",
+                        net::osc::MAX_PACKET
+                    ));
+                }
+                list.push(match value {
                     Value::Number(x) => net::osc::Arg::Float(x as f32),
                     Value::Integer(n) => net::osc::Arg::Float(n as f32),
                     Value::Boolean(b) => net::osc::Arg::Bool(b),

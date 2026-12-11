@@ -16,7 +16,7 @@ WebSocket（`websocket::connect`。ws と wss。wss は rustls と同梱のル�
 
 OSC（`osc`）は、OSC 1.0 のメッセージを作り（`encode`。引数は `i`、`f`、`s`、`T`、`F`）、読み（`decode`。バンドルも読み、時刻は見ない。`h` と `d` も読む）、UDP で送る（`send`）。1 つのメッセージは `osc::MAX_PACKET`（8 KiB）まで。
 
-OSCQuery（`oscquery`）は、プロセスで 1 つの mDNS（`mdns-sd`）で、OSC の受け口（`_osc._udp`）を見つけ続け（`services`、`send`）、`serve` でサーバーを開く。サーバーは、OSC を受け取る UDP と、受け取るアドレスの木（`/?HOST_INFO` も）を返す HTTP を、どちらも `0.0.0.0` の空いているポートで開き、mDNS で LAN に知らせる。HTTP は 1 つずつ、2 秒の上限で答える。`HOST_INFO` の `OSC_IP` は、要求が届いた IP を返す。受け取ったメッセージは、登録したアドレスのものだけを返す受け口に入れ（256 件まで。あふれたら捨てる）、`Server` を落とすと mDNS の知らせを取り下げて止まる。mDNS が使えなければ、知らせずに開く。
+OSCQuery（`oscquery`）は、プロセスで 1 つの mDNS（`mdns-sd`）で、OSC の受け口（`_osc._udp`）を見つけ続け（`services`、`send`）、`serve` でサーバーを開く。サーバーは、OSC を受け取る UDP と、受け取るアドレスの木（`/?HOST_INFO` も）を返す HTTP を、どちらも `0.0.0.0` の空いているポートで開き、mDNS で LAN に知らせる。HTTP は 1 つずつ、1 つの接続の全体を 2 秒までにして答え、読むたびに止める頼みを見る。`HOST_INFO` の `OSC_IP` は、要求が届いた IP を返す。受け取ったメッセージは、登録したアドレスのものだけを返す受け口に入れ（256 件まで。あふれたら捨てる）、`Server` を落とすと mDNS の知らせを取り下げて止まる。mDNS が使えないか、知らせられなければ、知らせずに開く（ポートを直接指定すれば届く）。mDNS のホスト名は `os::app()` の ID から作る。受け取るときも、1 つのメッセージは 8 KiB まで。`loopback_only` は試験用で、以後のサーバーを 127.0.0.1 だけで待ち受け、mDNS で知らせない。
 
 ## 検証
 

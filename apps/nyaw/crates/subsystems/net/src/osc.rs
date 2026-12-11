@@ -40,6 +40,10 @@ pub fn encode(address: &str, args: &[Arg]) -> Result<Vec<u8>, String> {
         .collect();
     string(&mut out, &tags);
     for arg in args {
+        // 上限を超えたら、それ以上は伸ばさない。
+        if out.len() > MAX_PACKET {
+            break;
+        }
         match arg {
             Arg::Int(n) => out.extend(n.to_be_bytes()),
             Arg::Float(x) => out.extend(x.to_be_bytes()),
@@ -98,6 +102,10 @@ fn unpack(packet: &[u8], depth: usize, out: &mut Vec<(String, Vec<Arg>)>) {
             unpack(element, depth + 1, out);
             rest = &rest[4 + size..];
         }
+        return;
+    }
+    // 受け取るときも、1 つのメッセージは送るときと同じ上限まで。
+    if packet.len() > MAX_PACKET {
         return;
     }
     if let Some(message) = message(packet) {
@@ -195,6 +203,10 @@ mod tests {
         bundle.extend(b"bad");
         assert_eq!(decode(&bundle).len(), 1);
         assert!(decode(b"/x\0\0,q\0\0").is_empty());
+        let mut large = b"/x\0\0,s\0\0".to_vec();
+        large.extend(vec![b'a'; MAX_PACKET]);
+        large.extend(b"\0\0\0\0");
+        assert!(decode(&large).is_empty());
 
         let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
         let addr = receiver.local_addr().unwrap();

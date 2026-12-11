@@ -1800,6 +1800,7 @@ local got = "none"
 nyaw.osc.listen("/avatar/parameters/x", function(args)
     got = tostring(args[1]) .. "_" .. tostring(args[2])
 end)
+local empty = pcall(nyaw.osc.listen, "/a//b", function() end)
 local refused = "no"
 nyaw.page { title = "Osc", render = function()
     return nyaw.ui.column {
@@ -1808,20 +1809,28 @@ nyaw.page { title = "Osc", render = function()
         nyaw.ui.button { id = "try", label = "Try", on_press = function()
             local send = pcall(nyaw.osc.send, "other", "/x")
             local listen = pcall(nyaw.osc.listen, "/late", function() end)
-            refused = if not send and not listen then "yes" else "no"
-            nyaw.osc.send("VRChat-Client-ABC", "/x", { 1 })
+            refused = if not send and not listen and not empty then "yes" else "no"
+            nyaw.osc.send("nyaw-test-none-1", "/x", { 1 })
+            local big = string.rep("a", 1024)
+            local list = {}
+            for i = 1, 16 do list[i] = big end
+            local large = pcall(nyaw.osc.send, "nyaw-test-none-1", "/x", list)
+            if large then refused = "no" end
         end },
     }
 end }
 "#;
+    // 試験では LAN に開かず、mDNS で見つけた実機へも送らない。
+    net::oscquery::loopback_only();
     let dir = plugin_dir("osc", "com.example.osc", code);
-    let manifest = "id = \"com.example.osc\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\n[oscquery]\nsend = [\"VRChat-Client-*\"]\n";
+    let manifest = "id = \"com.example.osc\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\n[oscquery]\nsend = [\"nyaw-test-none-*\"]\n";
     fs::write(dir.join("plugin.toml"), manifest).unwrap();
     let cx = open(cx, &dir, "com.example.osc");
     let port = cx.update(|_, cx| {
         let plugins = cx.global::<Plugins>();
         let (_, server) = plugins.osc_servers.values().next().expect("a server");
-        assert_eq!(server.name(), format!("nyaw Test-{}", server.osc_port()));
+        let app = os::app().name;
+        assert_eq!(server.name(), format!("{app} Test-{}", server.osc_port()));
         server.osc_port()
     });
     let packet = net::osc::encode(
