@@ -91,8 +91,19 @@ fn installed(root: &Path, id: &str) -> Option<PathBuf> {
         } else {
             read(entry)
         };
-        files.and_then(|f| manifest(&f)).is_ok_and(|m| m.id == id)
+        // 宣言は ID だけを読む（古い版の宣言が今の検査を通らなくても、同じ ID の版として置き換えられるように）。
+        files
+            .ok()
+            .and_then(|f| declared_id(&f))
+            .is_some_and(|found| found == id)
     })
+}
+
+/// `plugin.toml` の `id`（ほかの項目は検査しない）。
+fn declared_id(files: &[(String, Vec<u8>)]) -> Option<String> {
+    let (_, bytes) = files.iter().find(|(p, _)| p == "plugin.toml")?;
+    let table: toml::Table = toml::from_str(std::str::from_utf8(bytes).ok()?).ok()?;
+    table.get("id")?.as_str().map(str::to_string)
 }
 
 /// zip の中身を、プラグインのフォルダーからの相対パス（区切りは `/`、並びはパスの順）と中身の組にする。`plugin.toml`

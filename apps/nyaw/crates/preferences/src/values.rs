@@ -228,6 +228,7 @@ fn plugin_item(name: &str) -> Option<&'static str> {
     };
     (name.len() <= MAX_ITEM_NAME && part(id) && part(item) && !item.contains('.'))
         .then(|| intern(name))
+        .flatten()
 }
 
 /// 色のテーマに選んだもの（`design.plugin_theme`）: 組み込み（`standard`）か、プラグインのテーマ
@@ -275,18 +276,25 @@ impl<'de> Deserialize<'de> for ThemeChoice {
     }
 }
 
-/// 名前を `'static` にする（[`WristChoice`] を `Copy` のまま設定に置くため）。同じ名前は 1 回だけ確保する。
-// ponytail: 選んだり読み込んだりした名前は終了まで解放しない。名前は短く、数は入れた文字盤の数に限られる。
-fn intern(name: &str) -> &'static str {
+/// 名前を `'static` にする（[`WristChoice`] と [`ThemeChoice`] を `Copy` のまま設定に置くため）。同じ名前は 1 回だけ
+/// 確保する。確保した名前が [`MAX_INTERNED`] に達したら、新しい名前は確保せずに `None` を返す（選ぶ画面には出さない）。
+// ponytail: 確保した名前は終了まで解放しない。上限までの量（1 つ 193 バイトまで）に抑える。
+fn intern(name: &str) -> Option<&'static str> {
     static NAMES: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
     let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(&found) = names.iter().find(|&&n| n == name) {
-        return found;
+        return Some(found);
+    }
+    if names.len() >= MAX_INTERNED {
+        return None;
     }
     let leaked: &'static str = Box::leak(name.into());
     names.push(leaked);
-    leaked
+    Some(leaked)
 }
+
+/// [`intern`] で確保する名前の数の上限（プラグインを何度も読み直して、違う名前の文字盤やテーマが出続けても増え続けない）。
+const MAX_INTERNED: usize = 4096;
 
 impl Serialize for WristChoice {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
