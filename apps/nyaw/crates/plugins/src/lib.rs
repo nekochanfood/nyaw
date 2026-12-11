@@ -4,6 +4,7 @@
 //! （[`installed_dir`]）と [`set_dev_dirs`] で指定したフォルダーの下の各フォルダーを読み、ファイルが変わったら読み直す。
 //! インストールしたプラグインは、利用者が有効にする（[`enable`]）まで動かさない。設計は AGENT.md。
 
+mod font;
 mod manifest;
 mod media;
 mod package;
@@ -12,6 +13,7 @@ mod theme;
 mod tree;
 mod vm;
 
+pub use font::PluginFont;
 pub use manifest::{API, Manifest, PERMISSIONS, RESERVED, valid_id};
 pub use media::{AppWindow, MediaApps, set_apps as set_media_apps};
 pub use package::{EXTENSION, install, is_package};
@@ -37,8 +39,9 @@ use vm::{Timer, Vm};
 
 /// フォルダーの変更を調べる間隔。
 const POLL: Duration = Duration::from_millis(500);
-/// 1 つのプラグインのファイルの大きさの合計の上限（バイト）。
-pub const SIZE_LIMIT: u64 = 8 << 20;
+/// 1 つのプラグインのファイルの大きさの合計の上限（バイト）。和文の書体はウェイトごとに数 MB あるので、書体を入れられる
+/// 大きさにする。
+pub const SIZE_LIMIT: u64 = 64 << 20;
 /// 1 回の見張りで読むフォルダーの数（残りは次の見張りで読む）。読んだ中身は描画のスレッドに渡るまで持つので、
 /// 持つ量を SIZE_LIMIT の 2 倍までに抑える。
 const READS_PER_SCAN: usize = 2;
@@ -223,8 +226,9 @@ pub struct Plugin {
     wanted: Option<String>,
     /// 利用者が有効にしていないので動かしていない。
     disabled: bool,
-    /// プラグインのテーマ（読み込めたときだけ）。
+    /// プラグインのテーマと書体（読み込めたときだけ）。
     themes: Vec<PluginTheme>,
+    fonts: Vec<PluginFont>,
     /// 読み直しを頼まれた番号（[`Plugins::requests`]）。頼まれる前に始まった見張りの結果では、頼みを消さない。
     requested: u64,
 }
@@ -861,6 +865,7 @@ fn load(
         disabled: false,
         requested: 0,
         themes: Vec::new(),
+        fonts: Vec::new(),
     };
     let result = files.and_then(|files| {
         let manifest = files
@@ -882,7 +887,9 @@ fn load(
             return Ok(None);
         }
         let themes = theme::read(&files)?;
-        Vm::start(&manifest.id, &files, lang, &manifest.permissions).map(|vm| Some((vm, themes)))
+        let fonts = font::read(&files)?;
+        let vm = Vm::start(&manifest.id, &files, lang, &manifest.permissions)?;
+        Ok(Some((vm, themes, fonts)))
     });
     match result {
         Ok(None) => {
@@ -893,7 +900,7 @@ fn load(
             );
             plugin.disabled = true;
         }
-        Ok(Some((vm, themes))) => {
+        Ok(Some((vm, themes, fonts))) => {
             logger::info!(
                 "plugin loaded",
                 plugin = plugin.key(),
@@ -901,6 +908,7 @@ fn load(
             );
             plugin.vm = Some(vm);
             plugin.themes = themes;
+            plugin.fonts = fonts;
         }
         Err(e) => {
             logger::warn!(
@@ -1586,7 +1594,88 @@ fn notify(key: &str, cx: &mut App) {
         let _ = view.update(cx, |_, cx| ui::notify(panel, cx));
     }
     faces_changed(cx);
+    sync_looks(cx);
+}
+
+/// 設定で選んだ色のテーマと書体を、今のものにする。
+fn sync_looks(cx: &mut App) {
     sync_theme(cx);
+    sync_font(cx);
+}
+
+/// 選べるプラグインの書体（[`fonts`]）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct FontInfo {
+    /// `<プラグインの ID>/<書体の ID>`（設定の `design.plugin_font` の値）。
+    pub name: String,
+    /// 書体の名前（選ぶ画面に出す）。
+    pub family: String,
+    /// 書体を出したプラグインの名前。
+    pub plugin: String,
+}
+
+/// 読み込めたプラグインの書体（プラグインの並び順、ID の順）。無効にしたプラグインのものは出さない。
+pub fn fonts(cx: &App) -> Vec<FontInfo> {
+    let Some(plugins) = cx.try_global::<Plugins>() else {
+        return Vec::new();
+    };
+    (plugins.list.iter())
+        .filter(|p| !p.disabled)
+        .flat_map(|p| {
+            let key = p.key();
+            let plugin = (p.manifest.as_ref()).map_or_else(|| key.clone(), |m| m.name.clone());
+            p.fonts.iter().map(move |f| FontInfo {
+                name: format!("{key}/{}", f.id),
+                family: f.family.clone(),
+                plugin: plugin.clone(),
+            })
+        })
+        .collect()
+}
+
+/// テキストシステムに登録した書体のファイル（中身の指紋）。登録したものは外せないので、同じファイルを何度も登録しない。
+#[derive(Default)]
+struct RegisteredFonts(HashSet<u64>);
+
+impl Global for RegisteredFonts {}
+
+/// 設定で選んだ書体（`design.plugin_font`）を画面の本文の書体にする。選んだときに初めて、その書体のファイルを
+/// テキストシステムに登録する。そのプラグインが無ければ、組み込みの書体で描く（選んだ書体は設定に残す）。
+// ponytail: 登録した書体は外せない（GPUI に外す手段が無い）。中身が変わったファイルを選ぶたびに増える。
+fn sync_font(cx: &mut App) {
+    let chosen = match preferences::get(cx).plugin_font {
+        preferences::ThemeChoice::Standard => None,
+        preferences::ThemeChoice::Plugin(name) => cx.try_global::<Plugins>().and_then(|plugins| {
+            let (key, id) = name.rsplit_once('/')?;
+            let plugin = (plugins.list.iter()).find(|p| !p.disabled && p.key() == key)?;
+            plugin.fonts.iter().find(|f| f.id == id).cloned()
+        }),
+    };
+    let Some(font) = chosen else {
+        design::font::set_family(None, cx);
+        return;
+    };
+    let fresh: Vec<_> = (font.files.iter())
+        .filter(|bytes| {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            std::hash::Hash::hash(&bytes[..], &mut hasher);
+            let seen = cx.default_global::<RegisteredFonts>();
+            seen.0.insert(std::hash::Hasher::finish(&hasher))
+        })
+        .map(|bytes| std::borrow::Cow::Owned(bytes.to_vec()))
+        .collect();
+    if !fresh.is_empty()
+        && let Err(e) = cx.text_system().add_fonts(fresh)
+    {
+        logger::warn!(
+            "cannot register a plugin font",
+            family = font.family,
+            error = e
+        );
+        design::font::set_family(None, cx);
+        return;
+    }
+    design::font::set_family(Some(font.family.into()), cx);
 }
 
 /// 選べるプラグインのテーマ（[`themes`]）。
@@ -1630,7 +1719,7 @@ fn follow_theme(cx: &mut App) {
         return;
     }
     cx.set_global(FollowingTheme);
-    cx.observe_global::<preferences::State>(sync_theme).detach();
+    cx.observe_global::<preferences::State>(sync_looks).detach();
 }
 
 /// 設定のテーマの見張りを登録した印（[`follow_theme`]）。

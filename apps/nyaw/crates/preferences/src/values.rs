@@ -231,8 +231,9 @@ fn plugin_item(name: &str) -> Option<&'static str> {
         .flatten()
 }
 
-/// 色のテーマに選んだもの（`design.plugin_theme`）: 組み込み（`standard`）か、プラグインのテーマ
-/// （`<プラグインの ID>/<テーマの ID>`）。ダークとライトの切り替え（`design.theme`）とパーソナルカラーは、その上にかかる。
+/// 色のテーマ（`design.plugin_theme`）と画面の書体（`design.plugin_font`）に選んだもの: 組み込み（`standard`）か、
+/// プラグインが出したもの（`<プラグインの ID>/<テーマや書体の ID>`）。色のテーマでは、ダークとライトの切り替え
+/// （`design.theme`）とパーソナルカラーが、その上にかかる。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeChoice {
     #[default]
@@ -270,7 +271,7 @@ impl<'de> Deserialize<'de> for ThemeChoice {
         }
         Self::plugin(&name).ok_or_else(|| {
             serde::de::Error::custom(format!(
-                "unknown theme `{name}` (`standard` or `<plugin id>/<theme id>`)"
+                "`{name}` is neither `standard` nor `<plugin id>/<id>`"
             ))
         })
     }

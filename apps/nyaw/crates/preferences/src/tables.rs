@@ -104,6 +104,9 @@ pub struct DesignTable {
     /// 色のテーマ（[`ThemeChoice::key`]。`standard` か、プラグインのテーマの `<プラグインの ID>/<テーマの ID>`）。省略で
     /// `standard`。画面での切り替えはここへ書き戻される。
     pub plugin_theme: ThemeChoice,
+    /// 画面の本文の書体（`standard` か、プラグインの書体の `<プラグインの ID>/<書体の ID>`）。省略で `standard`。
+    /// 画面での切り替えはここへ書き戻される。
+    pub plugin_font: ThemeChoice,
 }
 
 /// `[i18n]`: 画面の言語。

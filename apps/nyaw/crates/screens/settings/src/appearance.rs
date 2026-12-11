@@ -29,63 +29,128 @@ pub(crate) fn page(
         window,
         cx,
     )];
-    groups.extend(plugin_theme(s, theme, window, cx));
+    groups.extend(plugin_looks(s, theme, window, cx));
     groups.push(s.page_rows(theme, [Page::Watch], cx));
     groups
 }
 
-/// プラグインのテーマの選択行（`setting-plugin-theme`）。標準と、読み込めたプラグインのテーマから選ぶ。プラグインのテーマは
-/// 「テーマの名前 — プラグインの名前」と出す（組み込みと同じ名前のテーマでも、どこから来たかが分かるように）。プラグインのテーマが
-/// 無く、標準を使っていれば出さない。選んだテーマのプラグインが無ければ、その名前を選択肢に残す（組み込みの色で描いている）。
-fn plugin_theme(
+/// プラグインのテーマの選択行（`setting-plugin-theme`）と、プラグインの書体の選択行（`setting-plugin-font`）。どちらも
+/// 出すプラグインが無く、標準を使っていれば出さない。
+fn plugin_looks(
     s: &Settings,
     theme: &Theme,
     window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> Option<Div> {
-    let now = preferences::get(cx).plugin_theme;
+    let themes = (plugins::themes(cx).into_iter())
+        .map(|t| (t.name, format!("{} — {}", t.title, t.plugin)))
+        .collect();
+    let fonts = (plugins::fonts(cx).into_iter())
+        .map(|f| (f.name, format!("{} — {}", f.family, f.plugin)))
+        .collect();
+    let now = preferences::get(cx);
+    let rows: Vec<_> = [
+        plugin_choice(
+            s,
+            theme,
+            window,
+            cx,
+            Choice {
+                id: "setting-plugin-theme",
+                glyph: &design::icons::PALETTE,
+                label: "settings.plugin_theme",
+                now: now.plugin_theme,
+                items: themes,
+                set: Preference::PluginTheme,
+            },
+        ),
+        plugin_choice(
+            s,
+            theme,
+            window,
+            cx,
+            Choice {
+                id: "setting-plugin-font",
+                glyph: &design::icons::TEXT_AA,
+                label: "settings.plugin_font",
+                now: now.plugin_font,
+                items: fonts,
+                set: Preference::PluginFont,
+            },
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!rows.is_empty()).then(|| components::list(theme, rows))
+}
+
+/// プラグインが出すものから選ぶ行（[`plugin_looks`]）の中身。
+struct Choice {
+    id: &'static str,
+    glyph: &'static design::Icon,
+    /// 行の名前の文言のキー。
+    label: &'static str,
+    now: ThemeChoice,
+    /// 設定に書く名前と、選択肢に出す名前。
+    items: Vec<(String, String)>,
+    set: fn(ThemeChoice) -> Preference,
+}
+
+/// 標準と、プラグインが出したもの（`items`）から選ぶ行。選択肢は「名前 — プラグインの名前」と出し、同じ名前が並ぶときは
+/// 設定に書く名前（どれも違う）を添える。出すものが無く、標準を使っていれば出さない。選んだもののプラグインが無ければ、
+/// その名前を選択肢に残す（組み込みのもので描いている）。
+fn plugin_choice(
+    s: &Settings,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+    choice: Choice,
+) -> Option<components::Button> {
+    let Choice {
+        id,
+        glyph,
+        label,
+        now,
+        items,
+        set,
+    } = choice;
     let mut options = vec![(
-        "setting-plugin-theme-standard".to_string(),
-        i18n::t(cx, "settings.plugin_theme_standard"),
+        format!("{id}-standard"),
+        i18n::t(cx, "settings.plugin_standard"),
         ThemeChoice::Standard,
     )];
-    for t in plugins::themes(cx) {
-        if let Some(choice) = ThemeChoice::plugin(&t.name) {
-            options.push((
-                format!("setting-plugin-theme-{}", t.name),
-                format!("{} — {}", t.title, t.plugin).into(),
-                choice,
-            ));
+    for (name, title) in items {
+        if let Some(c) = ThemeChoice::plugin(&name) {
+            options.push((format!("{id}-{name}"), title.into(), c));
         }
     }
-    // 同じ名前のテーマが並ぶときは、設定に書く名前（`<プラグインの ID>/<テーマの ID>`。どれも違う）を添えて見分けられるようにする。
     let labels: Vec<SharedString> = options.iter().map(|(_, l, _)| l.clone()).collect();
-    for (_, label, choice) in &mut options {
-        if let ThemeChoice::Plugin(name) = choice
-            && labels.iter().filter(|l| *l == label).count() > 1
+    for (_, shown, c) in &mut options {
+        if let ThemeChoice::Plugin(name) = c
+            && labels.iter().filter(|l| *l == shown).count() > 1
         {
-            *label = format!("{label} ({name})").into();
+            *shown = format!("{shown} ({name})").into();
         }
     }
     if options.len() == 1 && now == ThemeChoice::Standard {
         return None;
     }
     if !options.iter().any(|(_, _, c)| *c == now) {
-        let label = SharedString::from(now.key());
-        options.push((format!("setting-plugin-theme-{}", now.key()), label, now));
+        let shown = SharedString::from(now.key());
+        options.push((format!("{id}-{}", now.key()), shown, now));
     }
-    let row = s.select(
+    Some(s.select(
         theme,
         window,
         cx,
-        "setting-plugin-theme",
-        &design::icons::PALETTE,
-        i18n::t(cx, "settings.plugin_theme"),
+        id,
+        glyph,
+        i18n::t(cx, label),
         now,
         options,
-        Preference::PluginTheme,
-    );
-    Some(components::list(theme, vec![row]))
+        set,
+    ))
 }
 
 /// 時計の文字盤選択。選択肢は `kernel` のテーブルから生成される（文字盤追加時もここの変更は不要）。

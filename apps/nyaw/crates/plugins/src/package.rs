@@ -44,11 +44,12 @@ pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
     let manifest = manifest(&files)?;
     // 置き換えた後に読み込めないと分かっている版で、動いている版を上書きしないよう、テーマと文言も先に検査する。
     let themes = crate::theme::read(&files)?;
+    let fonts = crate::font::read(&files)?;
     crate::vm::locales(&files)?;
     // コードもテーマも無いパッケージは何もしないので、動いている版を置き換えない（空白だけの `init.luau` もコードが無い）。
     let code = (files.iter()).any(|(p, b)| p == "init.luau" && !b.trim_ascii().is_empty());
-    if themes.is_empty() && !code {
-        return Err("the package has neither init.luau nor themes".into());
+    if themes.is_empty() && fonts.is_empty() && !code {
+        return Err("the package has no init.luau, themes or fonts".into());
     }
     let to = match installed(root, &manifest.id) {
         Some(dir) if os::is_dir(&dir) => {
