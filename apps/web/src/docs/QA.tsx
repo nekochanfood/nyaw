@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /** Q&A の印（Q は問い、A は答え）。形と色は styles.css の .docs-qa-badge */
 export function QABadge({ kind }: { kind: "Q" | "A" }) {
-  return <span className="docs-qa-badge" data-kind={kind} role="img" aria-label={kind} />;
+  return <span className="docs-qa-badge" data-kind={kind} aria-hidden />;
 }
 
 /** Q&A の質問の一覧。中の箇条書き（Markdown のリスト）の点の代わりに、問いの印（Q）を並べる */
