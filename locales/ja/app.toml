@@ -432,9 +432,10 @@ sample_body = "指定したサイズと太さで表示されます"
 sample_caption = "小さな文字はこのように表示されます"
 
 [settings]
-# 色のテーマの選択行（プラグインのテーマがあるときだけ出す）と、組み込みのテーマの名前。
+# 色のテーマと書体の選択行（プラグインが出すものがあるときだけ出す）と、組み込みのものの名前。
 plugin_theme = "色のテーマ"
-plugin_theme_standard = "標準"
+plugin_standard = "標準"
+plugin_font = "書体"
 title = "設定"
 language = "言語"
 block_input = "操作中のゲーム入力を遮断"

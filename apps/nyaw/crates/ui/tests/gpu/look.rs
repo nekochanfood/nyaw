@@ -39,14 +39,31 @@ impl Render for Faces {
 
 /// 書き出す状態: 名前、テーマ、パーソナルカラー（[`Accent::PRESETS`] の名前）、例のプラグインの色のテーマを使うか。
 /// ダークは英語、ライトは日本語で描画する。
-const STATES: [(&str, Mode, &str, bool); 6] = [
+const STATES: [(&str, Mode, &str, bool); 7] = [
     ("dark-blue", Mode::Dark, "blue", false),
     ("dark-yellow", Mode::Dark, "yellow", false),
     ("light-yellow", Mode::Light, "yellow", false),
     ("light-pink", Mode::Light, "pink", false),
     ("dark-ocean", Mode::Dark, "blue", true),
     ("light-ocean", Mode::Light, "pink", true),
+    ("dark-serif", Mode::Dark, "blue", false),
 ];
+/// 画面の本文の書体を、プラグインの書体に替えて描く状態（書体は Geist Serif を写したプラグインが出す）。
+const SERIF: &str = "dark-serif";
+const SERIF_FONT: &str = "com.example.look-font/serif";
+
+/// Geist Serif（OFL）を書体として出すプラグインを、一時フォルダーに作って読み込む。
+fn load_serif_plugin(cx: &mut gpui::App) {
+    let dir = std::env::temp_dir().join(format!("nyaw-look-font-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("fonts/serif")).unwrap();
+    let manifest =
+        "id = \"com.example.look-font\"\nname = \"Look\"\nversion = \"1.0.0\"\napi = 1\n";
+    std::fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    let serif = include_bytes!("../../../design/fonts/GeistSerif-Regular.ttf");
+    std::fs::write(dir.join("fonts/serif/GeistSerif-Regular.ttf"), serif).unwrap();
+    plugins::load_now(&dir, plugins::Source::Dev, cx);
+}
 /// 例のプラグインの色のテーマ。
 const OCEAN: &str = "io.github.example.ocean-theme/ocean";
 
@@ -74,6 +91,7 @@ pub fn main() {
             "/../../plugins/examples/ocean-theme"
         );
         plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
+        load_serif_plugin(cx);
         // 設定画面のカテゴリ `category`（`page` があればその上に詳細画面を表示して）を開いたウィンドウ。
         let screen = |category: Category, page: Option<Page>, cx: &mut gpui::App| {
             open_panel_window(cx, settings::PX, move |_, cx| {
@@ -188,6 +206,11 @@ pub fn main() {
                         chroma: accent.chroma,
                         hue: accent.hue,
                     });
+                    current.plugin_font = if name == SERIF {
+                        preferences::ThemeChoice::plugin(SERIF_FONT).unwrap()
+                    } else {
+                        preferences::ThemeChoice::Standard
+                    };
                     current.plugin_theme = if ocean {
                         preferences::ThemeChoice::plugin(OCEAN).unwrap()
                     } else {

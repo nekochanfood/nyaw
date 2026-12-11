@@ -116,6 +116,12 @@ fn values_parse_and_reject_unknown_names() {
         ThemeChoice::Standard
     );
     assert!(rejects("design.plugin_theme = \"ocean\""));
+    let font = load("design.plugin_font = \"io.github.someone.fonts/round\"").plugin_font;
+    assert_eq!(
+        font,
+        ThemeChoice::plugin("io.github.someone.fonts/round").unwrap()
+    );
+    assert_eq!(load("").plugin_font, ThemeChoice::Standard);
     // プラグインの文字盤は `<プラグインの ID>/<文字盤の ID>` で選ぶ（プラグインが無くても選んだまま残す）。
     let face = load("wrist.design = \"io.github.someone.faces/big\"").wrist_design;
     assert_eq!(

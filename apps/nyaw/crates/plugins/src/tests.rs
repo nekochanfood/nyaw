@@ -1622,3 +1622,36 @@ fn a_chosen_plugin_theme_becomes_the_current_theme(cx: &mut TestAppContext) {
     });
     assert_eq!(choose(ocean, cx), 0x0a1420ff);
 }
+
+/// プラグインの書体を設定で選ぶと、画面の本文の書体になる（無い文字は組み込みの書体で描く）。組み込みに戻すと戻る。
+#[gpui::test]
+fn a_chosen_plugin_font_becomes_the_ui_font(cx: &mut TestAppContext) {
+    let dir = plugin_dir("fonted", "com.example.fonted", "");
+    fs::create_dir_all(dir.join("fonts/mono")).unwrap();
+    let mono = include_bytes!("../../design/fonts/0xProto-Regular.ttf");
+    fs::write(dir.join("fonts/mono/Regular.ttf"), mono).unwrap();
+    let choose = |choice, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            cx.default_global::<preferences::State>()
+                .current
+                .plugin_font = choice;
+            notify("com.example.fonted", cx);
+            design::font::font()
+        })
+    };
+    cx.update(|cx| load_now(&dir, Source::Dev, cx));
+    let listed: Vec<_> =
+        cx.update(|cx| fonts(cx).into_iter().map(|f| (f.name, f.family)).collect());
+    assert_eq!(
+        listed,
+        [("com.example.fonted/mono".into(), "0xProto".into())]
+    );
+    let chosen = choose(
+        preferences::ThemeChoice::plugin("com.example.fonted/mono").unwrap(),
+        cx,
+    );
+    assert_eq!(chosen.family.as_ref(), "0xProto");
+    assert!(chosen.fallbacks.is_some(), "無い文字は組み込みの書体で描く");
+    let standard = choose(preferences::ThemeChoice::Standard, cx);
+    assert_eq!(standard.family.as_ref(), design::font::FAMILY);
+}
