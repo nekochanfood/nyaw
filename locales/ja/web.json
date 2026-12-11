@@ -85,9 +85,7 @@
     "env_device_touch": "Meta Quest / PICO / VIVE Focus",
     "env_device_hand": "ハンドトラッキング",
     "spec_range": "範囲",
-    "spec_step": "刻み",
-    "spec_options": "選択肢",
-    "spec_default": "標準"
+    "spec_step": "刻み"
   },
   "not_found": {
     "title": "ページが見つかりません",
