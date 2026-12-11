@@ -32,6 +32,10 @@ KeyIcon;         // 文字ではなくアイコンで表すキー（Keyboard::ic
 Latch;           // 修飾キー・ロックキーの状態（Keyboard::latch）
 ```
 
+## キーの並び（`geometry.rs`）
+
+`Keyboard::keycaps(kind, stretch)` はキーの位置と大きさ（1u）を返す。どの種類も F キーの段があり、フルサイズとテンキーレスは 4 つずつの組の間を 0.5u 空け、コンパクトは間を詰めて並べる（Esc と F1〜F12 の 13 キーでは 2u 余るので Esc を 2u にし、右端の 1u は UI が閉じるボタンに使う）。`stretch` は Enter が 6 角形（ISO / JIS。`Keyboard::stepped_enter`）のときだけ効き、Enter の右側と、同じ右端に並ぶ Backspace・右 Shift・右 Ctrl を伸ばし、その右のキー（矢印・ナビゲーション・テンキー）を右へずらす。F キーの段は伸ばさない。幅は `Keyboard::width(kind, stretch)`。
+
 ## キートップの刻印（`legend.rs`）
 
 `Keyboard::legend` は、キーに刻印する字を役割ごとに返す。配置（どこにどの大きさで置くか）は UI（`ui::keyboard`）が決める。

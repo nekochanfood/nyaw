@@ -266,6 +266,20 @@ impl KeyboardView {
     }
 
     /// 配列が読み込み済みでキー入力を受け付け可能。プレビューは送出先がないため、OS 配列が未取得でも押下可能。
+    /// 種類（`kind`）のキーの並びの幅（1u）。6 角形の Enter の配列では設定（`enter_stretch`）の分だけ右端を伸ばす。
+    /// 配列を読み込む前は種類の標準の幅。
+    pub fn width_for(&self, kind: KeyboardType, cx: &App) -> f32 {
+        let stretch = preferences::get(cx).enter_stretch;
+        self.keyboard
+            .as_ref()
+            .map_or(kind.width(), |k| k.width(kind, stretch))
+    }
+
+    /// 読み込んだ配列の Enter が 6 角形（ISO / JIS）か。右端を伸ばす設定はこのときだけ効く。
+    pub fn stepped_enter(&self) -> bool {
+        self.keyboard.as_ref().is_some_and(|k| k.stepped_enter())
+    }
+
     fn ready(&self) -> bool {
         let unmatched = self.automatic && self.settings.layout.is_none();
         !self.loading && self.error.is_none() && (self.preview || !unmatched)
@@ -532,13 +546,14 @@ impl Render for KeyboardView {
                 })
                 .normalized();
             let (gap, corner_radius) = (appearance.gap * k, appearance.corner_radius * k);
-            let keys = keyboard.keycaps(self.kind);
+            let stretch = preferences::get(cx).enter_stretch;
+            let keys = keyboard.keycaps(self.kind, stretch);
             let canvas = div()
                 .id("virtual-keyboard")
                 .debug_selector(|| "virtual-keyboard".into())
                 .relative()
                 .flex_shrink_0()
-                .w(px(self.kind.width() * unit))
+                .w(px(keyboard.width(self.kind, stretch) * unit))
                 .h(px(self.kind.height() * unit))
                 // キーの文字サイズはキーサイズに合わせて決定済み（拡大するとはみ出す）。全域のフォントサイズ・太字設定には
                 // 従わず、全体の拡大は UI スケールに委ねる。
@@ -731,6 +746,29 @@ fn key_legend(
         let legend = keyboard.legend(code);
         for glyph in legend::arrange(&legend, width, height, k, on_left, &mut measure) {
             let selector = format!("{}-{name}-{}", glyph.role.selector(), glyph.text);
+            // 矢印はキャレットのアイコン（主字は太線、補助の字は細線で薄く）。
+            if let Some(icon) = legend::caret(&glyph.text) {
+                let (weight, color) = if glyph.bold {
+                    (design::Weight::Bold, theme.neutral_text)
+                } else {
+                    (design::Weight::Regular, theme.neutral_text_low)
+                };
+                content = content.child(
+                    div()
+                        .debug_selector(move || selector)
+                        .absolute()
+                        .left(px(glyph.left))
+                        .top(px(glyph.top))
+                        .size(px(glyph.size))
+                        .child(
+                            design::icon(icon)
+                                .weight(weight)
+                                .size(px(glyph.size))
+                                .color(rgba(color)),
+                        ),
+                );
+                continue;
+            }
             let element = div()
                 .debug_selector(move || selector)
                 .absolute()
@@ -848,11 +886,7 @@ mod tests {
                 cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
                 cx.run_until_parked();
                 let origin = cx.debug_bounds("virtual-keyboard").unwrap().origin;
-                let y = if kind == KeyboardType::Compact {
-                    0.
-                } else {
-                    96.
-                };
+                let y = 64.;
                 // キーのセル（隙間を含む）。見た目はセルから種類固有の隙間を除いた領域。
                 let expected = [
                     ("key-TLDE", 0., y, 64., 64.),
@@ -897,8 +931,9 @@ mod tests {
                     cx.debug_bounds("key-KP7").is_some(),
                     kind == KeyboardType::Full
                 );
+                assert!(cx.debug_bounds("key-FK12").is_some());
                 assert_eq!(
-                    cx.debug_bounds("key-FK01").is_some(),
+                    cx.debug_bounds("key-PRSC").is_some(),
                     kind != KeyboardType::Compact
                 );
                 assert_eq!(cx.debug_bounds("key-LSGT").is_some(), layout == "de");
@@ -1065,7 +1100,7 @@ mod tests {
         for key in db
             .keyboard(&Layout::new("jp", ""))
             .unwrap()
-            .keycaps(KeyboardType::Full)
+            .keycaps(KeyboardType::Full, 0.)
         {
             let name = Box::leak(format!("key-{}", key.name).into_boxed_str());
             let b = cx.debug_bounds(name).unwrap();
@@ -1370,6 +1405,48 @@ mod tests {
         "key-HKTG",
     ];
 
+    /// 矢印キーとテンキーの移動の機能の矢印は、字ではなくキャレットのアイコン（正方形）で、キーの内側に描く。
+    /// 矢印キーは中央。
+    #[gpui::test]
+    fn arrows_are_drawn_as_carets(cx: &mut TestAppContext) {
+        let db = Database::load().unwrap();
+        let (_, cx) = cx.add_window_view(|_, _| ready(&db, "us", KeyboardType::Full));
+        cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
+        cx.run_until_parked();
+        for (key, glyph, centred) in [
+            ("UP", "legend-UP-↑", true),
+            ("DOWN", "legend-DOWN-↓", true),
+            ("LEFT", "legend-LEFT-←", true),
+            ("RGHT", "legend-RGHT-→", true),
+            ("KP8", "corner-KP8-↑", false),
+            ("KP4", "corner-KP4-←", false),
+        ] {
+            let bounds = cx.debug_bounds(glyph).unwrap_or_else(|| panic!("{glyph}"));
+            let cap = cx
+                .debug_bounds(Box::leak(format!("key-{key}").into_boxed_str()))
+                .unwrap();
+            assert!(
+                (f32::from(bounds.size.width) - f32::from(bounds.size.height)).abs() < 0.01,
+                "{glyph}: {bounds:?}"
+            );
+            assert!(bounds.size.width > px(4.), "{glyph}");
+            assert!(
+                bounds.left() >= cap.left()
+                    && bounds.right() <= cap.right()
+                    && bounds.top() >= cap.top()
+                    && bounds.bottom() <= cap.bottom(),
+                "{glyph}: {bounds:?} in {cap:?}"
+            );
+            if centred {
+                let off = bounds.center() - cap.center();
+                assert!(
+                    f32::from(off.x).abs() < 0.5 && f32::from(off.y).abs() < 0.5,
+                    "{glyph}: {off:?}"
+                );
+            }
+        }
+    }
+
     /// 全配列・全種類・Shift の有無で、刻印の字がキーの内側に収まり、互いに重ならない（実際の書体の字幅で測る）。
     #[test]
     fn legends_fit_inside_their_keys_on_every_layout() {
@@ -1405,7 +1482,7 @@ mod tests {
                 for shifted in [false, true] {
                     if shifted {
                         let shift = keyboard
-                            .keycaps(KeyboardType::Compact)
+                            .keycaps(KeyboardType::Compact, 0.)
                             .into_iter()
                             .find(|key| key.name == "LFSH")
                             .map(|key| key.code);
@@ -1413,9 +1490,12 @@ mod tests {
                             keyboard.click(code);
                         }
                     }
-                    for kind in KeyboardType::ALL {
+                    // 右端をいちばん伸ばした並び（6 角形の Enter の配列だけ変わる）も確かめる。
+                    let kinds = KeyboardType::ALL.map(|kind| (kind, 0.));
+                    let stretched = (KeyboardType::Compact, preferences::ENTER_STRETCH_MAX);
+                    for (kind, stretch) in kinds.into_iter().chain([stretched]) {
                         let gap = KeyAppearance::for_type(kind).gap;
-                        for key in keyboard.keycaps(kind) {
+                        for key in keyboard.keycaps(kind, stretch) {
                             if keyboard.icon(key.code).is_some() {
                                 continue;
                             }

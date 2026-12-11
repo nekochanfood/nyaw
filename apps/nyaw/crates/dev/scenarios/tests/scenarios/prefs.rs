@@ -519,7 +519,8 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
         assert_eq!(kit.bounds("keyboard-preview"), preview);
         assert_eq!(kit.bounds("setting-keyboard"), kind);
     }
-    assert!(kit.try_bounds("key-KP7").is_none() && kit.try_bounds("key-FK01").is_none());
+    assert!(kit.try_bounds("key-KP7").is_none() && kit.try_bounds("key-PRSC").is_none());
+    assert!(kit.try_bounds("key-FK01").is_some());
 
     // A key of the preview can be pressed and sounds. It is a dummy: no keyboard is summoned and nothing is typed.
     let overlays = kit.kernel.subsystems.backend.overlays.len();
@@ -576,7 +577,12 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
     );
     assert_eq!(kit.bounds("keyboard-preview-card"), shown);
     let key = kit.bounds("key-AC01");
-    assert!(f32::from(kit.bounds("key-AC02").left() - key.right()).abs() < 0.01);
+    let next = kit.bounds("key-AC02");
+    // 位置と大きさはピクセルに丸められるため、接するキーの間は 1px 未満ずれる。
+    assert!(
+        f32::from(next.left() - key.right()).abs() < 1.0,
+        "{key:?} {next:?}"
+    );
 }
 
 /// With touch (the default on the Settings screen), a tap on a key of the preview presses it, and it sounds.

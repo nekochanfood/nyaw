@@ -23,6 +23,8 @@ pub struct Preferences {
     pub keyboard_scale: f32,
     /// 仮想キーボードのキーの間隔の倍率（等倍 = 1。0 でキーが接する）。
     pub key_gap: f32,
+    /// 6 角形の Enter（ISO / JIS）の右側を伸ばす量（1u。0 で標準の幅）。右端に並ぶキーも同じだけ伸びる。
+    pub enter_stretch: f32,
     /// 仮想キーボードのキーを押した音を鳴らす。
     pub key_sound: bool,
     /// キーを押した音の音量（0〜1）。
@@ -83,6 +85,8 @@ pub enum Preference {
     KeyboardScale(f32),
     /// 仮想キーボードのキーの間隔の倍率（`keyboard.key_gap`。範囲に収め、刻みに丸める）。
     KeyGap(f32),
+    /// 6 角形の Enter の右側を伸ばす量（1u。`keyboard.enter_stretch`。範囲に収め、刻みに丸める）。
+    EnterStretch(f32),
     /// 仮想キーボードのキー押下音を再生するか（`keyboard.key_sound`）。
     KeySound(bool),
     /// キー押下音の音量（`keyboard.key_sound_volume`。0〜1 に収め、刻みに丸める）。
@@ -158,6 +162,10 @@ fn key_gap(v: f32) -> f32 {
     clamp_scale(v, KEY_GAP_MIN, KEY_GAP_MAX)
 }
 
+fn enter_stretch(v: f32) -> f32 {
+    snap(v, 0.0, ENTER_STRETCH_MAX, ENTER_STRETCH_STEP, 0.0)
+}
+
 fn volume(v: f32) -> f32 {
     clamp_scale(v, 0.0, 1.0)
 }
@@ -177,6 +185,7 @@ impl Preferences {
             keyboard: t.keyboard.kind,
             keyboard_scale: t.keyboard.scale.map_or(1.0, keyboard_scale),
             key_gap: t.keyboard.key_gap.map_or(1.0, key_gap),
+            enter_stretch: t.keyboard.enter_stretch.map_or(0.0, enter_stretch),
             key_sound: t.keyboard.key_sound.unwrap_or(true),
             key_sound_volume: t.keyboard.key_sound_volume.map_or(1.0, volume),
             tooltips: t.ui.tooltips.unwrap_or(true),
@@ -221,6 +230,11 @@ impl Preferences {
             Preference::KeyGap(g) => {
                 self.key_gap = key_gap(g);
                 ("keyboard", "key_gap", config::value(self.key_gap))
+            }
+            Preference::EnterStretch(e) => {
+                self.enter_stretch = enter_stretch(e);
+                let e = config::value(self.enter_stretch);
+                ("keyboard", "enter_stretch", e)
             }
             Preference::KeySound(b) => {
                 self.key_sound = b;

@@ -13,6 +13,10 @@ pub const KEYBOARD_SCALE_MAX: f32 = 2.0;
 /// 仮想キーボードのキーの間隔の倍率（[`crate::KeyboardTable::key_gap`]。種類の既定の隙間に掛ける）の範囲。刻みは [`kernel::SCALE_STEP`]。
 pub const KEY_GAP_MIN: f32 = 0.0;
 pub const KEY_GAP_MAX: f32 = 2.0;
+/// 6 角形の Enter（ISO / JIS）の右側を伸ばす量（1u。[`crate::KeyboardTable::enter_stretch`]）の範囲と刻み。最小（0）が
+/// 標準の幅。伸ばすと右端に並ぶキーも同じだけ伸びる。
+pub const ENTER_STRETCH_MAX: f32 = 1.0;
+pub const ENTER_STRETCH_STEP: f32 = 0.25;
 
 /// ダッシュボードの置き場所（[`crate::DashboardTable::distance`] / [`crate::DashboardTable::height`]）の既定・範囲と刻み（m）。
 /// 距離ははめた画面の中心まで。高さは目の高さの 0.05m 下（ダッシュボードの `HEIGHT_ORIGIN`）を 0 とする相対（上が +）。

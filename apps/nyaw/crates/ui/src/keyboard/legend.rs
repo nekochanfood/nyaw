@@ -94,7 +94,19 @@ impl Glyph {
 /// 字の幅の測り方: `(字, 大きさ, 太字か) → 幅`。
 pub type Measure<'a> = dyn FnMut(&str, f32, bool) -> f32 + 'a;
 
-/// 幅 `room` と高さ `limit` に収まるまで縮めた大きさと、その実測の幅。
+/// 矢印（←→↑↓。矢印キーとテンキーの移動の機能）は、字ではなく線のキャレット（山型）のアイコンで描く。
+/// アイコンは字の大きさの正方形として配置する。
+pub fn caret(text: &str) -> Option<&'static design::Icon> {
+    Some(match text {
+        "↑" => &design::icons::CARET_UP,
+        "↓" => &design::icons::CARET_DOWN,
+        "←" => &design::icons::CARET_LEFT,
+        "→" => &design::icons::CARET_RIGHT,
+        _ => return None,
+    })
+}
+
+/// 幅 `room` と高さ `limit` に収まるまで縮めた大きさと、その実測の幅（キャレットは大きさと同じ幅）。
 fn fit(
     text: &str,
     base: f32,
@@ -103,6 +115,14 @@ fn fit(
     limit: f32,
     measure: &mut Measure,
 ) -> (f32, f32) {
+    let icon = caret(text).is_some();
+    let mut measure = |text: &str, size: f32, bold: bool| {
+        if icon {
+            size
+        } else {
+            measure(text, size, bold)
+        }
+    };
     let mut size = base.min(limit).max(0.);
     let mut width = measure(text, size, bold);
     // 字の幅は大きさにほぼ比例するが、ヒンティング等で丸められるため数回詰める。

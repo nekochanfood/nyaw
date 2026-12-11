@@ -379,8 +379,31 @@ impl Keyboard {
         self.keys.get(name).map(|k| k.to_evdev() as u16)
     }
 
-    pub fn keycaps(&self, kind: KeyboardType) -> Vec<Keycap> {
-        geometry::keycaps(self, kind)
+    /// 種類（`kind`）のキーの並び。Enter が 6 角形（ISO / JIS）なら、右端を `stretch`（1u）だけ伸ばす
+    /// （[`Keyboard::stretch`]）。
+    pub fn keycaps(&self, kind: KeyboardType, stretch: f32) -> Vec<Keycap> {
+        geometry::keycaps(self, kind, self.stretch(stretch))
+    }
+
+    /// Enter が 6 角形（ISO / JIS の 2 段の Enter）か。
+    pub fn stepped_enter(&self) -> bool {
+        geometry::stepped_enter(self)
+    }
+
+    /// 右端を伸ばす量（1u）。Enter が 6 角形のときだけ `stretch`（負と数でない値は 0）、長方形の Enter（ANSI）では 0。
+    /// 伸ばすと Enter の右側と、同じ右端に並ぶキー（Backspace・右 Shift・右 Ctrl）が伸び、その右の
+    /// キー（矢印・ナビゲーション・テンキー）はその分右へずれる。
+    pub fn stretch(&self, stretch: f32) -> f32 {
+        if self.stepped_enter() && stretch.is_finite() {
+            stretch.max(0.)
+        } else {
+            0.
+        }
+    }
+
+    /// 種類（`kind`）で右端を `stretch` 伸ばした、キーの並びの幅（1u）。
+    pub fn width(&self, kind: KeyboardType, stretch: f32) -> f32 {
+        kind.width() + self.stretch(stretch)
     }
 
     pub fn is_on(&self, code: u16) -> bool {
@@ -703,7 +726,7 @@ mod tests {
                 for kind in KeyboardType::ALL {
                     assert!(
                         keyboard
-                            .keycaps(kind)
+                            .keycaps(kind, 0.)
                             .iter()
                             .any(|k| k.name == name && k.code == code)
                     );
@@ -804,7 +827,7 @@ mod tests {
                 }
             };
             for kind in KeyboardType::ALL {
-                let keys = keyboard.keycaps(kind);
+                let keys = keyboard.keycaps(kind, 0.);
                 assert!(
                     keys.len() >= 50,
                     "{} / {}: {kind:?}",
