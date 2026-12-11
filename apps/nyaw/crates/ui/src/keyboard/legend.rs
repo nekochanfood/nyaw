@@ -496,7 +496,18 @@ pub fn readable_subs_left_out(
     let scripted = legend.scripted || legend.script.is_some() || legend.script_shift.is_some();
     // （字, 役割, 置き場の幅, 置き場の高さ）。
     let slots = if scripted {
-        let reserve = placed(Role::AltGr).map_or(0., |g| g.width + gap);
+        // 上の字は、右上の字の分を左右対称に空ける。右上の字が抜けても `arrange` はその幅を空けるので、同じ計算で求める。
+        let reserve = legend.alt_gr.as_deref().map_or(0., |text| {
+            let (_, width) = fit_sub(
+                text,
+                SUB_SIZE * k,
+                SUB_MIN * k,
+                inner * SIDE_SHARE,
+                above,
+                measure,
+            );
+            width + gap
+        });
         vec![
             (&legend.shift, Role::Shift, inner - 2. * reserve, above),
             (&legend.script, Role::Script, inner, below),
@@ -514,8 +525,8 @@ pub fn readable_subs_left_out(
             (&legend.alt_gr, Role::AltGr, inner * SIDE_SHARE, y1 - y0),
         ]
     };
-    // 縮める計算の丸めの分だけ、読める大きさより少し大きめで確かめる。
-    let readable = SUB_MIN * k * 1.05;
+    // `arrange` は、読める大きさ（`SUB_MIN`）で置き場に収まる補助の字を、それより小さくしない（`fit_sub`）。
+    let readable = SUB_MIN * k;
     slots
         .into_iter()
         .filter_map(|(text, role, room, tall)| {
@@ -653,6 +664,23 @@ mod tests {
         assert_eq!(fit_sub("x", 12., 7., 13., 60., &mut squared), (7., 12.25));
         // 読める大きさでも収まらないなら、従来どおり縮めて落とす。
         assert!(fit_sub("x", 12., 7., 10., 60., &mut squared).0 < 7.);
+    }
+
+    #[test]
+    fn a_sub_glyph_that_fits_just_at_the_readable_size_is_checked_at_that_size() {
+        // 幅 56 のキーの右の置き場は 13.2。字幅が大きさの 2 乗に比例する字は、7 で 12.25 なので収まる。
+        let mut squared = |_: &str, size: f32, _: bool| size * size / 4.;
+        let mut l = legend("a");
+        l.alt_gr = Some("x".into());
+        let g = arrange(&l, 56., 60., 1., false, &mut squared);
+        let side = g.iter().find(|g| g.role == Role::AltGr).unwrap();
+        assert_eq!(side.size, SUB_MIN);
+        let refs: Vec<_> = g.iter().collect();
+        let found = readable_subs_left_out(&l, &refs, 56., 60., 1., &mut squared);
+        assert!(found.is_empty(), "{found:?}");
+        let without: Vec<_> = g.iter().filter(|g| g.role != Role::AltGr).collect();
+        let found = readable_subs_left_out(&l, &without, 56., 60., 1., &mut squared);
+        assert_eq!(found.len(), 1, "{found:?}");
     }
 
     #[test]

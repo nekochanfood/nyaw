@@ -240,6 +240,7 @@ impl Database {
             state,
             components: Components::default(),
             held: Vec::new(),
+            held_as_caps: Vec::new(),
             shift_once: false,
             keys,
             compose: self.compose.clone(),
@@ -328,6 +329,8 @@ pub struct Keyboard {
     state: State,
     components: Components,
     held: Vec<(Keycode, bool)>,
+    /// 押した時点で `Caps_Lock` だった Shift（de(neo) の両 Shift）。押している間の役割は、この記録で決める。
+    held_as_caps: Vec<Keycode>,
     shift_once: bool,
     keys: BTreeMap<String, Keycode>,
     compose: Arc<kbvm::xkb::compose::ComposeTable>,
@@ -545,6 +548,20 @@ impl Keyboard {
         self.symbols(code).first().and_then(|s| s.name())
     }
 
+    /// 修飾を除いた状態の記号の名前。Alt などで記号が変わるキー（jp の PrtSc は Alt と押すと `Execute`）も、
+    /// キーの種類はこれで見分ける。
+    pub(crate) fn base_symbol_name(&self, code: u16) -> Option<&'static str> {
+        self.lookup
+            .lookup(
+                self.components.group,
+                ModifierMask::NONE,
+                Keycode::from_evdev(u32::from(code)),
+            )
+            .into_iter()
+            .next()
+            .and_then(|s| s.keysym().name())
+    }
+
     /// Shift のキーか。Shift を押している間は別の記号になるキーもある（de(neo) の左 Shift は、Shift と押すと
     /// `Caps_Lock`）ため、Shift を除いた状態の記号で見分ける。押している Shift を離す・固定する判定がこれに従う。
     pub fn is_shift(&self, code: u16) -> bool {
@@ -559,6 +576,12 @@ impl Keyboard {
             .next()
             .and_then(|s| s.keysym().name())
             .is_some_and(|name| matches!(name, "Shift_L" | "Shift_R"))
+    }
+
+    /// Caps Lock として押したまま保持している Shift か（de(neo) で、反対側の Shift を押した状態で押した Shift）。
+    pub(crate) fn is_held_as_caps(&self, code: u16) -> bool {
+        let key = Keycode::from_evdev(u32::from(code));
+        self.held_as_caps.contains(&key) && self.held.iter().any(|(k, _)| *k == key)
     }
 
     pub fn is_toggle(&self, code: u16) -> bool {
@@ -624,12 +647,15 @@ impl Keyboard {
     pub fn click(&mut self, code: u16) -> Option<Stroke> {
         let key = Keycode::from_evdev(u32::from(code));
         // 押していない反対側の Shift が今 `Caps_Lock` なら（de(neo) の両 Shift）、Shift の固定ではなく Caps Lock の
-        // 操作として XKB に渡す。押している Shift の再押下は、`Caps_Lock` でも固定の操作のまま。
-        let caps = !self.held.iter().any(|(k, _)| *k == key)
-            && self
-                .symbols(code)
+        // 操作として XKB に渡す。押している Shift の再押下は、押した時点の役割に従う（Shift として押したキーは、
+        // 今 `Caps_Lock` でも固定の操作。Caps Lock として押したキーは、Caps Lock キーとして離す）。
+        let caps = if self.held.iter().any(|(k, _)| *k == key) {
+            self.held_as_caps.contains(&key)
+        } else {
+            self.symbols(code)
                 .iter()
-                .any(|s| s.name() == Some("Caps_Lock"));
+                .any(|s| s.name() == Some("Caps_Lock"))
+        };
         let shift = self.is_shift(code) && !caps;
         if shift
             && self
@@ -666,6 +692,10 @@ impl Keyboard {
         if self.is_toggle(code) {
             self.event(key, Direction::Down);
             self.held.push((key, false));
+            self.held_as_caps.retain(|k| *k != key);
+            if caps {
+                self.held_as_caps.push(key);
+            }
             if shift {
                 self.shift_once = true;
             }
@@ -909,6 +939,13 @@ mod tests {
         neo.click(right);
         assert_ne!(neo.components.mods.0 & ModifierMask::LOCK.0, 0);
         assert_ne!(neo.latch(left), Latch::Locked);
+        // Caps Lock として押した右 Shift の再押下は、左 Shift を固定せず、Caps Lock キーとして離す。
+        neo.click(right);
+        assert_eq!(neo.latch(left), Latch::Once);
+        assert!(!neo.is_on(right));
+        neo.click(right);
+        assert_ne!(neo.components.mods.0 & ModifierMask::LOCK.0, 0);
+        assert_eq!(neo.latch(right), Latch::Locked);
         // 次の 1 打で Shift の単押しが外れた後も、Caps Lock は残る。
         let a = neo.code("AC01").unwrap();
         neo.click(a);

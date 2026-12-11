@@ -517,8 +517,9 @@ impl Keyboard {
 
     /// 角の名前と同じ色・大きさで、下の中央に刻印するキーの名前。ファンクションキー（F1〜F35）と、矢印キーの上の
     /// 9 キー（PrtSc・ScrLk・Pause・Ins・Home・PgUp・Del・End・PgDn）。テンキーの移動の機能（`KP_Home` など）は含まない。
+    /// キーの種類は修飾を除いた記号で見分け、名前は今の状態の記号から取る（jp で Alt を押すと PrtSc の位置に `Execute`）。
     pub fn bottom_label(&self, code: u16) -> Option<String> {
-        let name = self.symbol_name(code)?;
+        let name = self.base_symbol_name(code)?;
         let function = name
             .strip_prefix('F')
             .and_then(|n| n.parse::<u8>().ok())
@@ -560,7 +561,8 @@ impl Keyboard {
     /// ロックキーは、押したかどうかによらず、OS と同期したロックの状態でも固定になる。
     pub fn latch(&self, code: u16) -> Latch {
         // Shift のキーは、Shift を押している間の記号（de(neo) の左 Shift は `Caps_Lock`）によらず Shift の状態を返す。
-        if self.is_shift(code) {
+        // Caps Lock として押したまま保持している Shift は、Caps Lock の状態を返す。
+        if self.is_shift(code) && !self.is_held_as_caps(code) {
             return match (self.is_on(code), self.shift_once) {
                 (false, _) => Latch::Off,
                 (true, true) => Latch::Once,
@@ -1102,6 +1104,16 @@ mod tests {
         for key in ["KP7", "KP9", "KPDL", "KP0"] {
             assert_eq!(us.bottom_label(us.code(key).unwrap()), None, "{key}");
         }
+    }
+
+    #[test]
+    fn a_key_whose_symbol_changes_with_alt_keeps_its_name_at_the_bottom() {
+        let mut jp = keyboard("jp", "");
+        let prsc = jp.code("PRSC").unwrap();
+        assert_eq!(jp.bottom_label(prsc).as_deref(), Some("PrtSc"));
+        jp.click(jp.code("LALT").unwrap());
+        assert_eq!(jp.symbol_name(prsc), Some("Execute"));
+        assert_eq!(jp.bottom_label(prsc), Some(jp.label(prsc)));
     }
 
     #[test]

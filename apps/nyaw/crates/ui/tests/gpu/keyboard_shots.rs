@@ -55,6 +55,17 @@ fn redraw(
     what: &str,
     prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
 ) {
+    redraw_then(remote, what, prepare, |_| ());
+}
+
+/// [`redraw`] と同じく描き直させ、絵が届いたと分かった UI の呼び出しの中で `take` を呼んで、その答えを返す。`take` の
+/// 答えにも、描き直しと同じ期限を当てる。
+fn redraw_then<T: Send + 'static>(
+    remote: &Sender<ui::Remote>,
+    what: &str,
+    prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
+    take: impl Fn(&mut gpui::App) -> T + Clone + Send + 'static,
+) -> T {
     // 期限は描き直しを頼む前から数え、頼む呼び出しの答えも、届いたと分かった問い合わせの答えも残り時間しか待たない
     // （期限を過ぎて届いたコマは使わない）。
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -77,18 +88,21 @@ fn redraw(
     .unwrap_or_else(|| panic!("{what}: the redraw request was not answered in time"));
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        let received = on_app_within(remote, left, |cx| {
-            cx.default_global::<PanelControl>()
+        let take = take.clone();
+        let answer = on_app_within(remote, left, move |cx| {
+            let received = cx
+                .default_global::<PanelControl>()
                 .panels
                 .get(&KEYBOARD)
-                .map_or(0, |state| state.received)
+                .map_or(0, |state| state.received);
+            (received > drawn).then(|| take(cx))
         });
         assert!(
-            received.is_some() && Instant::now() < deadline,
+            answer.is_some() && Instant::now() < deadline,
             "{what}: the keyboard was not drawn in time"
         );
-        if received.is_some_and(|received| received > drawn) {
-            break;
+        if let Some(Some(taken)) = answer {
+            return taken;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -113,9 +127,8 @@ fn redraw_in(
         shown, want,
         "{what}: the keyboard changed its layout (before drawing)"
     );
-    redraw(remote, what, prepare);
     let observer = observer.clone();
-    let (shown, texture) = on_app(remote, move |cx| {
+    let (shown, texture) = redraw_then(remote, what, prepare, move |cx| {
         let shown = (shown_layout(cx), ui::keyboard::shown_generation(cx));
         let m = observer.lock().unwrap();
         (shown, m.overlays[KEYBOARD].texture.clone())
@@ -130,6 +143,31 @@ fn redraw_in(
 /// 表示中の（読み込みの済んだ）キーボードの配列（配列名とバリアント）。
 fn shown_layout(cx: &mut gpui::App) -> Option<(String, String)> {
     ui::keyboard::shown_keyboard(cx, |k| (k.layout.name.clone(), k.layout.variant.clone()))
+}
+
+/// キーボードが `want` の配列を表示するまで、`within` の間だけ待つ。問い合わせの答えも残り時間しか待たず、答えが届いた
+/// 時刻でも期限を確かめる（期限を過ぎて届いた一致は使わない）。間に合わなければ、最後に見えた配列を返す。
+fn wait_for_layout(
+    remote: &Sender<ui::Remote>,
+    want: &(String, String),
+    within: Duration,
+) -> Result<(), Option<(String, String)>> {
+    let deadline = Instant::now() + within;
+    let mut shown = None;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let answer = on_app_within(remote, left, shown_layout);
+        if Instant::now() >= deadline {
+            return Err(answer.flatten().or(shown));
+        }
+        if let Some(answer) = answer {
+            if answer.as_ref() == Some(want) {
+                return Ok(());
+            }
+            shown = answer;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// キーボードが従う OS の配列（Wayland ではコンポジタの配列）を受け取り、キーボードがそれを読み込み終えるのを待って、
@@ -151,17 +189,8 @@ fn os_layout(remote: &Sender<ui::Remote>) -> Option<(String, String)> {
     };
     // 受け取った配列（受け取れなければ US 配列）を読み込み終えるのは、別に待つ。
     let want = layout.clone().unwrap_or_else(us);
-    let loaded = Instant::now() + Duration::from_secs(10);
-    loop {
-        let shown = on_app(remote, shown_layout);
-        if shown.as_ref() == Some(&want) {
-            break;
-        }
-        assert!(
-            Instant::now() < loaded,
-            "the keyboard never loaded the OS layout {layout:?} (shows {shown:?})"
-        );
-        std::thread::sleep(Duration::from_millis(20));
+    if let Err(shown) = wait_for_layout(remote, &want, Duration::from_secs(10)) {
+        panic!("the keyboard never loaded the OS layout {layout:?} (shows {shown:?})");
     }
     // 検出側と同じく、複数の配列（`us,jp`）は先頭の配列と同じ位置のバリアントを使い、空の指定は指定なしとする。
     if let Ok(names) = std::env::var("XKB_DEFAULT_LAYOUT")
@@ -356,17 +385,8 @@ pub fn main() -> ExitCode {
                 }
                 // 大きさは配列を読み込む前から決まるので、OS の配列を読み込み終えた（読み込みなおしていない）のを
                 // 確かめ、その後に描いた絵が届くのを待つ。
-                let deadline = Instant::now() + Duration::from_secs(10);
-                loop {
-                    let shown = on_app(&remote, shown_layout);
-                    if shown.as_ref() == Some(&layout) {
-                        break;
-                    }
-                    assert!(
-                        Instant::now() < deadline,
-                        "{name}: the keyboard does not show {layout:?} (shows {shown:?})"
-                    );
-                    std::thread::sleep(Duration::from_millis(20));
+                if let Err(shown) = wait_for_layout(&remote, &layout, Duration::from_secs(10)) {
+                    panic!("{name}: the keyboard does not show {layout:?} (shows {shown:?})");
                 }
                 redraw(&remote, name, |_| {});
                 // 左上の Esc の中ほどがキーの色になり、キーボードの地（カードの上の余白）の色と違えば描けている。
