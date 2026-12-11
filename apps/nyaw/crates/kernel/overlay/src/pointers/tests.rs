@@ -450,28 +450,65 @@ fn missing_panel_hides_laser_and_cursor() {
     assert!(vr.backend.overlays[laser].visible);
 }
 
-/// つまみをつかんでいる間はレーザーとカーソルを描かず、トリガーを離すと戻る。
+/// つまみをつかんでいる間はレーザーとカーソルをフェードで消し、ほかのパネルは指さず、グリップでも掴まない。
+/// トリガーを離すとフェードで戻る。
 #[test]
-fn hidden_pointer_comes_back_when_the_trigger_is_released() {
+fn hidden_pointer_fades_out_stays_on_its_panel_and_comes_back() {
     let (mut vr, mut ov, laser, cursor) = with_pointers();
-    ov.add_panel(
-        &mut vr.backend,
-        "target",
-        Pose::new(Vec3::new(0.0, 0.0, -1.0), Quat::IDENTITY),
-        Vec2::new(1.0, 1.0),
-        (100, 100),
-    )
-    .unwrap();
-    let mut drawn = |ov: &mut Overlay, inputs: &[(&str, f32)]| {
-        controller(&mut vr, Pose::IDENTITY, inputs);
-        ov.tick(&mut vr);
+    // 正面は setup の幅 1m のパネル。その右隣にもう 1 枚置き、そちらへ向けた姿勢を作る。
+    let own = 0;
+    let other = ov
+        .add_panel(
+            &mut vr.backend,
+            "other",
+            Pose::new(Vec3::new(0.9, 0.0, -1.0), Quat::IDENTITY),
+            Vec2::new(0.5, 0.5),
+            (100, 100),
+        )
+        .unwrap();
+    let aside = Pose::new(Vec3::ZERO, Quat::from_rotation_y(-0.73));
+    let tick = |vr: &mut Subsystems<MockBackend>, ov: &mut Overlay, aim, inputs: &[(&str, f32)]| {
+        controller(vr, aim, inputs);
+        ov.tick(vr)
+    };
+    let drawn = |vr: &Subsystems<MockBackend>| {
         let o = &vr.backend.overlays;
-        (o[laser].visible, o[cursor].visible)
+        [laser, cursor].map(|id| (o[id].visible, o[id].alpha))
+    };
+    let fade = |motion: Motion| {
+        std::thread::sleep(std::time::Duration::from_millis(
+            motion.duration_ms() as u64 + 20,
+        ));
     };
     let trigger = [("trigger/value", 1.0)];
-    assert_eq!(drawn(&mut ov, &trigger), (true, true));
+    tick(&mut vr, &mut ov, Pose::IDENTITY, &trigger);
     ov.hide_pointer(Hand::Right);
-    assert_eq!(drawn(&mut ov, &trigger), (false, false));
-    assert_eq!(drawn(&mut ov, &[]), (true, true));
-    assert_eq!(drawn(&mut ov, &trigger), (true, true), "次の押下は隠さない");
+    tick(&mut vr, &mut ov, Pose::IDENTITY, &trigger);
+    assert!(
+        drawn(&vr)
+            .iter()
+            .all(|&(visible, alpha)| visible && alpha > 0.5),
+        "消え始めはまだ見える: {:?}",
+        drawn(&vr)
+    );
+    fade(Motion::Exit);
+    let held = [("trigger/value", 1.0), ("squeeze/value", 1.0)];
+    let events = tick(&mut vr, &mut ov, aside, &held);
+    assert!(drawn(&vr).iter().all(|&(visible, _)| !visible));
+    assert!(
+        !events.is_empty() && events.iter().all(|e| e.panel == own),
+        "隣を指しても、押したパネルにだけ届く: {events:?}"
+    );
+    // 離しは押したパネルへ届き、次の tick で戻り始める。
+    let events = tick(&mut vr, &mut ov, aside, &[]);
+    assert!(
+        events
+            .iter()
+            .any(|e| e.panel == own && matches!(e.event, PointerEvent::Up { .. }))
+    );
+    let events = tick(&mut vr, &mut ov, aside, &[]);
+    assert!(events.iter().any(|e| e.panel == other));
+    fade(Motion::Return);
+    tick(&mut vr, &mut ov, aside, &[]);
+    assert_eq!(drawn(&vr), [(true, 1.0), (true, 1.0)]);
 }

@@ -4,7 +4,8 @@
 //!   離したのに知らせが来なかったときは、ボタンを押していない動きが来た時点で離したとみなす。
 //! - ハンドルを押すと値は動かさずにつかむ。溝を押すとハンドルがそこへ移り、そのままつかむ。値はポインタの絶対位置から
 //!   決まり、相対的な動き量では動かさない。
-//! - タッチ操作でも長押しを待たずに押下する（`press::immediate`）。つかんでいる間は、その手のポインタを隠す。
+//! - タッチ操作でも長押しを待たずに押下する（`press::immediate`）。つかんでいる間は、その手のポインタを隠し、
+//!   同じウィンドウのほかの要素はポインタに反応しない。
 //! - 指のスライド: 押下より先にスクロールとして届く入力（届く位置は押した所に固定）は、ハンドルの上で始まったものだけが
 //!   ハンドルを動かし、外側のスクロールやスクロールバーへは流さない。動き量は始点からの合計を指の位置とみなし、
 //!   ハンドルが指に付いてくる（行き過ぎても指が戻れば戻る）。ハンドル以外の場所のスクロールはそのままページへ流れる。
@@ -15,7 +16,7 @@
 use gpui::{
     App, Bounds, BoxShadow, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, RenderOnce, ScrollDelta, ScrollWheelEvent, SharedString, TouchPhase, Window,
-    canvas, div, prelude::*, px, relative, rgba,
+    anchored, canvas, deferred, div, prelude::*, px, relative, rgba,
 };
 use std::rc::Rc;
 
@@ -139,21 +140,6 @@ fn value_at(length: f32, along: f32) -> f32 {
 /// 値がいる目盛り（0..=[`TICKS`]）。
 fn tick(value: f32) -> u8 {
     (value * f32::from(TICKS)).round() as u8
-}
-
-/// ハンドルの影。`halo` の色の輪を足せる。
-fn shadows(halo: Option<u32>) -> Vec<BoxShadow> {
-    let shadow = |color: gpui::Hsla, y: f32, blur: f32, spread: f32| BoxShadow {
-        color,
-        offset: gpui::point(px(0.0), px(y)),
-        blur_radius: px(blur),
-        spread_radius: px(spread),
-        inset: false,
-    };
-    halo.map(|c| shadow(rgba(c).into(), 0.0, 0.0, HALO))
-        .into_iter()
-        .chain([shadow(gpui::hsla(0.0, 0.0, 0.0, 0.25), 1.0, 4.0, 0.0)])
-        .collect()
 }
 
 impl RenderOnce for Slider {
@@ -296,7 +282,20 @@ impl RenderOnce for Slider {
         let half = px(HANDLE / 2.0);
         let rest = relative(1.0 - shown);
         let groove = (HANDLE - GROOVE) / 2.0;
-        let halo = (fill & !0xff) | 0x59;
+        // ハンドルの外側の輪。影の広がりは角の丸みが追従せず、全体の角丸もスーパーエリプスなので、円の枠で描く。
+        let ring = div()
+            .absolute()
+            .top(px(-HALO - 1.0))
+            .left(px(-HALO - 1.0))
+            .size(px(HANDLE + HALO * 2.0))
+            .rounded(px(radius::FULL))
+            .circular_corners()
+            .border(px(HALO))
+            .border_color(rgba((fill & !0xff) | 0x59))
+            .when(!grabbed, |ring| {
+                ring.invisible()
+                    .group_hover(handle_id.clone(), |s| s.visible())
+            });
         let mut track = div()
             .absolute()
             .rounded(px(radius::FULL))
@@ -310,14 +309,22 @@ impl RenderOnce for Slider {
                 let n = handle_id.clone();
                 move || n.to_string()
             })
+            .group(handle_id.clone())
             .absolute()
             .size(px(HANDLE))
             .rounded(px(radius::FULL))
+            .circular_corners()
             .border_1()
             .border_color(rgba(0x0000001f))
-            .shadow(shadows(grabbed.then_some(halo)))
+            .shadow(vec![BoxShadow {
+                color: gpui::hsla(0.0, 0.0, 0.0, 0.25),
+                offset: gpui::point(px(0.0), px(1.0)),
+                blur_radius: px(4.0),
+                spread_radius: px(0.0),
+                inset: false,
+            }])
             .bg(rgba(if grabbed { knob_active } else { knob }))
-            .hover(move |s| s.shadow(shadows(Some(halo))))
+            .child(ring)
             .on_mouse_down(MouseButton::Left, press)
             .on_mouse_move(move |_, window, cx| touch(window, cx))
             .on_hover(move |hovered, window, cx| {
@@ -389,7 +396,16 @@ impl RenderOnce for Slider {
             (true, Some(l)) => root.w(px(HANDLE)).h(px(l)),
             (true, None) => root.w(px(HANDLE)).h_full(),
         };
-        root.on_mouse_down(MouseButton::Left, jump)
+        // つかんでいる間は、ウィンドウ全体を覆って、ほかの要素がホバーやスクロールに反応しないようにする
+        // （追従と離しはウィンドウ全体の `watch` が受けるので、覆っても届く）。
+        let shield = grabbed.then(|| {
+            let size = window.viewport_size();
+            let cover = div().w(size.width).h(size.height).occlude();
+            deferred(anchored().position(Point::default()).child(cover)).with_priority(usize::MAX)
+        });
+
+        root.children(shield)
+            .on_mouse_down(MouseButton::Left, jump)
             .on_mouse_move(|_, _, cx| press::immediate(cx))
             .on_scroll_wheel(slide)
             .child(track)

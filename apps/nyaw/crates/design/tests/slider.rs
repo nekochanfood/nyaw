@@ -152,3 +152,39 @@ fn grabbing_does_not_move_the_value(cx: &mut TestAppContext) {
     );
     assert!((view.read_with(cx, |v, _| v.0) - 0.6).abs() < 0.01);
 }
+
+/// スライダーと、その下の要素が受けた移動の回数。
+struct Beside(u32);
+
+impl Render for Beside {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.entity();
+        let other = div()
+            .id("other")
+            .debug_selector(|| "other".into())
+            .w(px(100.0))
+            .h(px(40.0))
+            .on_mouse_move(move |_, _, cx| this.update(cx, |s, _| s.0 += 1));
+        let slider = slider(&Theme::DARK, "s", 0.5, |_, _, _| {});
+        div().p(px(40.0)).child(slider).child(other)
+    }
+}
+
+#[gpui::test]
+fn other_elements_ignore_the_pointer_while_grabbed(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, _| Beside(0));
+    cx.run_until_parked();
+    let handle = cx.debug_bounds("s-handle").unwrap().center();
+    let other = cx.debug_bounds("other").unwrap().center();
+    let moved = |cx: &mut gpui::VisualTestContext, button: Option<MouseButton>| {
+        cx.simulate_mouse_move(other, button, Modifiers::none());
+        view.read_with(cx, |v, _| v.0)
+    };
+    assert_eq!(moved(cx, None), 1);
+    cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(moved(cx, Some(MouseButton::Left)), 1, "つかんでいる間");
+    cx.simulate_mouse_up(other, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(moved(cx, None), 2, "離した後");
+}

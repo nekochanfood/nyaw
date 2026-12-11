@@ -10,18 +10,22 @@ use crate::{
     nyaw::{HOLD_SOUND, RELEASE_SOUND},
 };
 
-/// 効果音の種類に対応する音声データと再生速度（1.0 = 等速）。
-fn sound(cue: Cue) -> (&'static [u8], f32) {
+/// 刻み音の音量。素材はほかの効果音より大きい（ピーク −1.8 dBFS）ので、クリック音とホバー音の間まで下げる。
+const TICK_VOLUME: f32 = 0.12;
+
+/// 効果音の種類に対応する音声データ、再生速度（1.0 = 等速）、音量（1.0 = 素材のまま）。
+fn sound(cue: Cue) -> (&'static [u8], f32, f32) {
     match cue {
-        Cue::Hover => (include_bytes!("../assets/pointer/hover.wav"), 1.),
-        Cue::Click => (include_bytes!("../assets/pointer/click.wav"), 1.),
+        Cue::Hover => (include_bytes!("../assets/pointer/hover.wav"), 1., 1.),
+        Cue::Click => (include_bytes!("../assets/pointer/click.wav"), 1., 1.),
         // つまみはパネルを掴む・離す音を使う。
-        Cue::Grab => (HOLD_SOUND, 1.),
-        Cue::Release => (RELEASE_SOUND, 1.),
+        Cue::Grab => (HOLD_SOUND, 1., 1.),
+        Cue::Release => (RELEASE_SOUND, 1., 1.),
         // 目盛りが高いほど高い音（中央が等速、両端で半オクターブずつ）。
         Cue::Tick(step) => (
             include_bytes!("../assets/slider/tick.wav"),
             (f32::from(step) / f32::from(TICKS) - 0.5).exp2(),
+            TICK_VOLUME,
         ),
     }
 }
@@ -49,12 +53,12 @@ pub(crate) fn flush(panel: PanelId, window: &Window, cx: &mut App) {
         .or_default()
         .commands;
     commands.extend(cues.map(|(cue, at)| {
-        let (wav, pitch) = sound(cue);
+        let (wav, pitch, volume) = sound(cue);
         PanelCommand::PlayAt {
             sound: Sound::Wav(wav),
             at: Vec2::new(f32::from(at.x), f32::from(at.y)),
             pitch,
-            volume: 1.,
+            volume,
         }
     }));
 }
@@ -114,7 +118,7 @@ mod tests {
         let (_view, cx) = cx.add_window_view(|_, _| View(0.5));
         cx.run_until_parked();
         let at = cx.debug_bounds("s-handle").unwrap().center();
-        // 入力を 1 つ配送して、鳴った (音, 再生速度) と、ポインタを隠すよう頼んだかを返す。
+        // 入力を 1 つ配送して、鳴った (音, 再生速度, 音量) と、ポインタを隠すよう頼んだかを返す。
         let send = |cx: &mut gpui::VisualTestContext, input: PlatformInput| {
             design::drive::advance(std::time::Duration::from_millis(100));
             let sent = cx.update(|window, cx| {
@@ -126,8 +130,9 @@ mod tests {
                         PanelCommand::PlayAt {
                             sound: Sound::Wav(wav),
                             pitch,
+                            volume,
                             ..
-                        } => played.push((wav, pitch)),
+                        } => played.push((wav, pitch, volume)),
                         PanelCommand::HidePointer(Hand::Right) => hid = true,
                         other => panic!("{other:?}"),
                     }
