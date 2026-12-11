@@ -603,6 +603,8 @@ html.lenis body {
   margin-top: 1.25rem;
   font-size: 0.875rem;
   line-height: 1.75;
+  /* 本文の 1 行の高さ。行の横に置く印（Q&A の Q と A）を 1 行目の中央に揃えるのに使う */
+  --docs-line: calc(0.875rem * 1.75);
   color: var(--docs-body-ink);
 }
 @media (min-width: 48rem) {
@@ -610,6 +612,7 @@ html.lenis body {
     margin-top: 1.5rem;
     font-size: 0.9375rem;
     line-height: 1.78;
+    --docs-line: calc(0.9375rem * 1.78);
   }
 }
 #nd-page > .prose > :first-child {
@@ -817,15 +820,81 @@ html.lenis body {
   display: none;
 }
 
+/*
+  Q&A の印（src/docs/QA.tsx）。質問の Q は進み具合の色で塗り、答えの A は手順の番号と同じ淡い色にして見分ける。
+  丸の大きさは --qa-size（rem）で決める。文字は丸の半分ほどの大きさで、大文字の高さ（cap）で上下を切り詰めて丸の中央に置く
+*/
+.docs-qa-badge,
+.docs-questions li::before {
+  --qa-size: 1.375rem;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--qa-size);
+  height: var(--qa-size);
+  border-radius: 9999px;
+  /* 真円にする（全体の角はスーパーエリプス） */
+  corner-shape: round;
+  background-color: var(--progress);
+  color: var(--card);
+  font-size: calc(var(--qa-size) * 0.54);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  text-box: trim-both cap alphabetic;
+}
+.docs-qa-badge[data-kind="A"] {
+  background-color: color-mix(in oklab, var(--progress) 14%, var(--frame));
+  color: var(--progress);
+}
+/* 質問の一覧: 箇条書きの点の代わりに Q を置き、本文の 1 行目の中央に揃える */
+#nd-page .prose .docs-questions ul {
+  list-style: none;
+  padding-inline-start: 0;
+}
+#nd-page .prose .docs-questions li {
+  display: flex;
+  gap: 0.625rem;
+  text-spacing-trim: trim-start;
+  margin-block: 0.5rem;
+}
+.docs-questions li::before {
+  content: "Q";
+  margin-top: calc((var(--docs-line) - var(--qa-size)) / 2);
+}
+/*
+  1 問のページの題名の Q と答えの A。2 つは同じ大きさで、右の文との間も同じにして、それぞれの 1 行目の中央に揃える。
+  題名の 1 行の高さ（1lh）は題名の要素で px に確定させてから、中の Q に渡す
+*/
+@property --docs-title-line {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+#nd-page h1:has(> .docs-qa-badge) {
+  --docs-title-line: 1lh;
+  display: flex;
+  gap: 0.625rem;
+  /* 行頭のかぎかっこの空きを詰めて、印との間を答えと同じに見せる */
+  text-spacing-trim: trim-start;
+}
+.docs-answer {
+  display: flex;
+  gap: 0.625rem;
+}
+:is(#nd-page h1, .docs-answer) > .docs-qa-badge {
+  --qa-size: 1.5rem;
+}
+#nd-page h1 > .docs-qa-badge {
+  margin-top: calc((var(--docs-title-line) - var(--qa-size)) / 2);
+}
+.docs-answer > .docs-qa-badge {
+  margin-top: calc((var(--docs-line) - var(--qa-size)) / 2);
+}
+
 /* 手順のステップリスト（src/docs/Steps.tsx） */
-.docs-steps {
-  counter-reset: docs-step;
-}
-.docs-step {
-  counter-increment: docs-step;
-}
-.docs-step::before {
-  content: counter(docs-step);
+.docs-step-number {
   position: absolute;
   /* タイトル・本文の 1 行目（leading-6 = 24px）の垂直中央に 22px の丸を揃える */
   top: 0.0625rem;
@@ -836,12 +905,10 @@ html.lenis body {
   width: 1.375rem;
   height: 1.375rem;
   border-radius: 9999px;
+  /* 真円にする（全体の角はスーパーエリプス） */
+  corner-shape: round;
   background-color: color-mix(in oklab, var(--progress) 14%, var(--frame));
   color: var(--progress);
-  font-size: 0.75rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
 }
 .docs-step:not(:last-child)::after {
   content: "";
