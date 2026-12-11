@@ -1596,6 +1596,8 @@ pub struct ThemeInfo {
     pub name: String,
     /// 選ぶ画面に出す名前。
     pub title: String,
+    /// テーマを出したプラグインの名前（選ぶ画面で、どこから来たテーマかを示す）。
+    pub plugin: String,
     /// ダークとライトの役割の色。
     pub colors: [design::Theme; 2],
 }
@@ -1610,9 +1612,11 @@ pub fn themes(cx: &App) -> Vec<ThemeInfo> {
         .filter(|p| !p.disabled)
         .flat_map(|p| {
             let key = p.key();
+            let plugin = (p.manifest.as_ref()).map_or_else(|| key.clone(), |m| m.name.clone());
             p.themes.iter().map(move |t| ThemeInfo {
                 name: format!("{key}/{}", t.id),
                 title: t.name.clone(),
+                plugin: plugin.clone(),
                 colors: t.colors,
             })
         })

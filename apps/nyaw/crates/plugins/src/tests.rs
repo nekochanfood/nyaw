@@ -1597,8 +1597,18 @@ fn a_chosen_plugin_theme_becomes_the_current_theme(cx: &mut TestAppContext) {
         })
     };
     cx.update(|cx| load_now(&dir, Source::Dev, cx));
-    let names: Vec<_> = cx.update(|cx| themes(cx).into_iter().map(|t| (t.name, t.title)).collect());
-    assert_eq!(names, [("com.example.themed/ocean".into(), "Ocean".into())]);
+    let names: Vec<_> = cx.update(|cx| {
+        (themes(cx).into_iter())
+            .map(|t| (t.name, t.title, t.plugin))
+            .collect()
+    });
+    // どのプラグインのテーマかを選ぶ画面に出せるよう、プラグインの名前も持つ。
+    let want = (
+        "com.example.themed/ocean".into(),
+        "Ocean".into(),
+        "Test".into(),
+    );
+    assert_eq!(names, [want]);
     let ocean = preferences::ThemeChoice::plugin("com.example.themed/ocean").unwrap();
     assert_eq!(choose(ocean, cx), 0x0a1420ff);
     assert_eq!(

@@ -34,7 +34,8 @@ pub(crate) fn page(
     groups
 }
 
-/// プラグインのテーマの選択行（`setting-plugin-theme`）。標準と、読み込めたプラグインのテーマから選ぶ。プラグインのテーマが
+/// プラグインのテーマの選択行（`setting-plugin-theme`）。標準と、読み込めたプラグインのテーマから選ぶ。プラグインのテーマは
+/// 「テーマの名前 — プラグインの名前」と出す（組み込みと同じ名前のテーマでも、どこから来たかが分かるように）。プラグインのテーマが
 /// 無く、標準を使っていれば出さない。選んだテーマのプラグインが無ければ、その名前を選択肢に残す（組み込みの色で描いている）。
 fn plugin_theme(
     s: &Settings,
@@ -52,7 +53,7 @@ fn plugin_theme(
         if let Some(choice) = ThemeChoice::plugin(&t.name) {
             options.push((
                 format!("setting-plugin-theme-{}", t.name),
-                t.title.into(),
+                format!("{} — {}", t.title, t.plugin).into(),
                 choice,
             ));
         }
