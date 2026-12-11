@@ -59,6 +59,14 @@ pub(crate) fn read(files: &[(String, Vec<u8>)]) -> Result<Vec<PluginFont>, Strin
             ));
         }
         let family = family(bytes).ok_or_else(|| format!("{path}: not a readable font"))?;
+        // 画面の本文の書体にするので、欧文の基本の文字を持ち、登録用の名前に書き換えられるものに限る（選んでから
+        // 初めて失敗が分からないよう、読み込みとインストールの前に確かめる）。
+        if !has_latin(bytes) {
+            return Err(format!("{path}: the font has no basic Latin letters"));
+        }
+        if renamed(bytes, "nyaw-0000000000000000").is_none() {
+            return Err(format!("{path}: the font's name table cannot be rewritten"));
+        }
         if family.is_empty() || family.len() > MAX_FAMILY {
             return Err(format!(
                 "{path}: the font family name must be 1 to {MAX_FAMILY} bytes"
@@ -122,7 +130,12 @@ pub fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
     let name = bytes.get(start..start + len)?;
     let (count, storage) = (usize::from(u16_at(name, 2)?), usize::from(u16_at(name, 4)?));
     // (platform, encoding, language, name ID, 文字列)
-    let mut records = Vec::new();
+    // 元の文字列は借りたまま持ち、書き換える名前だけを作る。名前表の文字列の位置は 16 ビットなので、作る名前表の文字列の
+    // 合計は 64 KiB 未満でなければならない。複製する前に合計を数えて、超えるものは拒む（同じ文字列を多くのレコードが指す
+    // 書体で、大量に複製しないため）。
+    let utf16: Vec<u8> = family.encode_utf16().flat_map(u16::to_be_bytes).collect();
+    let mut records: Vec<([u16; 4], &[u8])> = Vec::new();
+    let mut total = 0usize;
     for i in 0..count {
         let r = 6 + 12 * i;
         let ids = [
@@ -135,22 +148,18 @@ pub fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
             usize::from(u16_at(name, r + 8)?),
             usize::from(u16_at(name, r + 10)?),
         );
-        let text = name
-            .get(storage + offset..storage + offset + length)?
-            .to_vec();
-        match ids[3] {
-            1 | 16 => {
-                // Unicode と Windows は UTF-16BE、ほかは 1 バイト（名前は ASCII なので、どちらでも同じ文字）。
-                let text = if ids[0] == 0 || ids[0] == 3 {
-                    family.encode_utf16().flat_map(u16::to_be_bytes).collect()
-                } else {
-                    family.as_bytes().to_vec()
-                };
-                records.push((ids, text));
-            }
-            21 | 22 => {}
-            _ => records.push((ids, text)),
+        let text: &[u8] = match ids[3] {
+            21 | 22 => continue,
+            // Unicode と Windows は UTF-16BE、ほかは 1 バイト（名前は ASCII なので、どちらでも同じ文字）。
+            1 | 16 if ids[0] == 0 || ids[0] == 3 => &utf16,
+            1 | 16 => family.as_bytes(),
+            _ => name.get(storage + offset..storage + offset + length)?,
+        };
+        total += text.len();
+        if total > usize::from(u16::MAX) {
+            return None;
         }
+        records.push((ids, text));
     }
     records.sort_by_key(|(ids, _)| *ids);
     let mut table = Vec::new();
@@ -197,6 +206,12 @@ pub fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
         out[adjust..adjust + 4].copy_from_slice(&whole.to_be_bytes());
     }
     Some(out)
+}
+
+/// 欧文の基本の文字（`m` など）を持つか。持たない書体は、描画の基盤が本文の書体の候補から外すことがある。
+fn has_latin(bytes: &[u8]) -> bool {
+    ttf_parser::Face::parse(bytes, 0)
+        .is_ok_and(|face| "mnoaeA0".chars().all(|c| face.glyph_index(c).is_some()))
 }
 
 /// 書体のファイルの、書体のまとまりの名前（名前表の Typographic Family、無ければ Family）。読めなければ `None`。
