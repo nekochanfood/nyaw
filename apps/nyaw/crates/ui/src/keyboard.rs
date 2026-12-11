@@ -17,34 +17,39 @@ mod swap;
 mod view;
 pub use view::{KeyAppearance, KeyboardView};
 
-/// アクション（閉じる等、パネル操作ボタン）の一辺。
-const ACTION_SIZE: f32 = 48.;
-/// F キーの段の右端（F12 の右端。1u）。ここからメインのキーの右端まで（1u と右端を伸ばした分）が空き領域で、
-/// アクションを置く。
+/// F キーの段の右端（F12 の右端。1u）。ここからメインのキーの右端まで（1u と右端を伸ばした分）に閉じるボタンを置く。
 const FUNCTION_ROW_END_U: f32 = 14.;
-/// メインのキーの塊の幅（右端を伸ばす前。1u）。
-const MAIN_BLOCK_U: f32 = 15.;
 
-/// アクションを右寄せで配置する領域。子として [`ACTION_SIZE`] 角のボタンを追加する。`stretch` は右端を伸ばした量（1u）。
-/// どの種類も F12 の右の空き（メインのキーの右端まで）に F キーの段の高さで重ね、右端のボタンがその右端の 1u の列の
-/// 中央に来る。カードの子としてキーより後（上に重ねる）に置く。
-fn action_area(stretch: f32) -> gpui::Div {
-    let free = (MAIN_BLOCK_U + stretch - FUNCTION_ROW_END_U) * view::KEY_UNIT;
-    gpui::div()
-        .flex()
-        .flex_row()
-        .justify_end()
-        .items_center()
-        .gap(gpui::px(design::spacing::SM))
-        .flex_shrink_0()
-        .absolute()
-        .top(gpui::px(design::spacing::LG))
-        .left(gpui::px(
-            design::spacing::LG + FUNCTION_ROW_END_U * view::KEY_UNIT,
-        ))
-        .w(gpui::px(free))
-        .h(gpui::px(view::KEY_UNIT))
-        .px(gpui::px((view::KEY_UNIT - ACTION_SIZE) / 2.))
+/// 閉じるボタン。F12 の右、メインのキーの右端の列（1u と右端を伸ばした分 `stretch`）に、キーと同じ形・隙間（`gap`）・
+/// 角丸（`radius`）・色で置く。右端を伸ばすと、右端のキー（Backspace など）と一緒に伸びる。カードの子としてキーより後
+/// （上に重ねる）に置く。
+fn close_key(
+    theme: &design::Theme,
+    stretch: f32,
+    gap: f32,
+    radius: f32,
+    tooltip: gpui::SharedString,
+) -> design::components::ShapedButton {
+    let (width, height) = ((1. + stretch) * view::KEY_UNIT - gap, view::KEY_UNIT - gap);
+    design::components::shaped_button(
+        theme,
+        "close-keyboard",
+        vec![(0., 0.), (width, 0.), (width, height), (0., height)],
+        radius,
+    )
+    .content(
+        design::icon(&design::icons::X)
+            .weight(design::Weight::Bold)
+            .size(gpui::px(design::font_size::LG)),
+    )
+    .tooltip(tooltip)
+    .absolute()
+    .left(gpui::px(
+        design::spacing::LG + FUNCTION_ROW_END_U * view::KEY_UNIT + gap / 2.,
+    ))
+    .top(gpui::px(design::spacing::LG + gap / 2.))
+    .w(gpui::px(width))
+    .h(gpui::px(height))
 }
 
 /// 種類（`kind`）で幅 `width`（1u。右端を伸ばせば `kind.width()` より広い）のキーがちょうど収まるパネル解像度。
@@ -403,7 +408,7 @@ pub fn panel_hidden(panel: PanelId, cx: &mut App) {
 
 struct KeyboardPanel {
     panel: PanelId,
-    /// パネルサイズを合わせてある種類（アクションの配置位置もこれで決まる）とキーの並びの幅（1u）、設定のサイズ。
+    /// パネルサイズを合わせてある種類（閉じるボタンの幅もこれで決まる）とキーの並びの幅（1u）、設定のサイズ。
     kind: KeyboardType,
     width: f32,
     scale: f32,
@@ -448,19 +453,17 @@ impl Render for KeyboardPanel {
                 cx,
             );
         }
-        let close = design::components::icon_button(
+        let key = self.keyboard.read(cx).appearance(cx);
+        let close = close_key(
             &theme,
-            "close-keyboard",
-            &design::icons::X,
+            self.width - self.kind.width(),
+            key.gap,
+            key.corner_radius,
             i18n::t(cx, "common.close"),
-            design::components::Variant::Key,
         )
-        .w(gpui::px(ACTION_SIZE))
-        .h(gpui::px(ACTION_SIZE))
         .on_click(move |_, _, cx| {
             crate::command(panel, PanelCommand::Close, cx);
         });
-        let actions = action_area(self.width - self.kind.width()).child(close);
         // キーを明るく浮かせるため、地はカードではなくキーボードの地（`key_deck`）。
         let card = design::components::card_panel(&theme)
             .bg(gpui::rgba(theme.key_deck))
@@ -468,7 +471,7 @@ impl Render for KeyboardPanel {
             .flex_col()
             .gap(gpui::px(design::spacing::SM))
             .p(gpui::px(design::spacing::LG));
-        card.child(self.keyboard.clone()).child(actions)
+        card.child(self.keyboard.clone()).child(close)
     }
 }
 
@@ -828,7 +831,11 @@ mod tests {
                 .spawns
                 .pop()
                 .unwrap();
-            assert_eq!(spec.resolution(), panel_resolution(KeyboardType::Full, 23.));
+            // 種類を選んでいなければテンキーレス。
+            assert_eq!(
+                spec.resolution(),
+                panel_resolution(KeyboardType::Tenkeyless, 18.5)
+            );
             opened = Some((spec.base_size(), spec.resolution()));
             crate::PanelRoot::new(spec.build(1, window, cx))
         });
@@ -857,8 +864,8 @@ mod tests {
         let fixed = home(&kernel);
         for (kind, scale) in [
             (KeyboardType::Compact, 1.),
-            (KeyboardType::Tenkeyless, 1.),
-            (KeyboardType::Tenkeyless, 2.),
+            (KeyboardType::Full, 1.),
+            (KeyboardType::Full, 2.),
         ] {
             cx.update(|window, cx| {
                 let current = &mut cx.default_global::<preferences::State>().current;
@@ -940,8 +947,8 @@ mod tests {
     }
 
     /// どの種類も Esc と F1〜F12 を詰めて並べ（13 キーで 2u 余るので Esc を 2u に伸ばす）、F12 の右の 1u（右端を伸ばせば
-    /// その分広い）の右端の列の中央、F キーの段の高さの中央に閉じるボタンを置く。キーの上に段は設けず、F キーの段の下に
-    /// 隙間なく数字の段が続く。右端の列はメインのキーの右端（Backspace の右端）に揃う。
+    /// その分広い）に、キーの形の閉じるボタンを置く。キーの上に段は設けず、F キーの段の下に隙間なく数字の段が続く。
+    /// 閉じるボタンの右端はメインのキーの右端（Backspace の右端）に揃い、右端を伸ばすと一緒に伸びる。
     #[gpui::test]
     fn the_function_row_is_packed_and_closes_from_its_right_end(cx: &mut TestAppContext) {
         cx.update(crate::install);
@@ -971,12 +978,19 @@ mod tests {
                     (f32::from(digit.origin.y - f1.bottom()) - gap).abs() < 0.01,
                     "{at}"
                 );
+                // 閉じるボタンはキーと同じ隙間で F12 の右に並び、右端は Backspace の右端（伸ばせば一緒に伸びる）に揃う。
                 let close = cx.debug_bounds("close-keyboard").unwrap();
-                let column = f32::from(backspace.right()) + gap / 2. - view::KEY_UNIT / 2.;
-                assert!((f32::from(close.center().x) - column).abs() < 0.5, "{at}");
-                assert!(close.left() >= f12.right(), "{at}");
                 assert!(
-                    (f32::from(close.center().y) - f32::from(f12.center().y)).abs() < 0.5,
+                    (f32::from(close.left() - f12.right()) - gap).abs() < 0.01,
+                    "{at}"
+                );
+                assert!(
+                    (f32::from(close.right() - backspace.right())).abs() < 0.01,
+                    "{at}"
+                );
+                assert_eq!(
+                    (close.top(), close.size.height),
+                    (f12.top(), f12.size.height),
                     "{at}"
                 );
                 let wide = kind.width() + if layout == "jp" { stretch } else { 0. };
@@ -1038,11 +1052,11 @@ mod tests {
         let db = kernel::subsystems::keyboard::Database::load().unwrap();
         let keyboard = db.keyboard(&Layout::new("jp", "")).unwrap();
         let names: Vec<_> = keyboard
-            .keycaps(kernel::subsystems::keyboard::KeyboardType::Full, 0.)
+            .keycaps(KeyboardType::Tenkeyless, 0.)
             .into_iter()
             .map(|k| k.name)
             .collect();
-        let resolution = panel_resolution(KeyboardType::Full, 23.);
+        let resolution = panel_resolution(KeyboardType::Tenkeyless, 18.5);
         let (_, cx) = cx.add_window_view(|window, cx| {
             show_keyboard(0, KeyboardMode::Persistent, cx);
             let spec = cx
@@ -1083,7 +1097,7 @@ mod tests {
                 "{name}"
             );
         }
-        // フルサイズの X ボタンはキーの並びの右上（テンキーの上の空き）に収まり、どのキーにも重ならない。
+        // 閉じるボタンはキーの並びの中（F12 の右）に収まり、どのキーにも重ならない。
         let close = cx.debug_bounds("close-keyboard").unwrap();
         assert!(close.top_right().x <= keys.right() && close.origin.y >= keys.origin.y);
         for name in &names {

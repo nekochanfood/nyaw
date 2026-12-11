@@ -5,8 +5,9 @@ use super::Keyboard;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KeyboardType {
-    #[default]
     Full,
+    /// 既定。設定ファイルで種類を選んでいなければこれ。
+    #[default]
     Tenkeyless,
     Compact,
 }

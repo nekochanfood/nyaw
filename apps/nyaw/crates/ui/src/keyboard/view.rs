@@ -129,6 +129,18 @@ pub struct KeyboardView {
 }
 
 impl KeyboardView {
+    /// キーの隙間と角丸（実寸 [`KEY_UNIT`] 基準）。種類の既定に、全体設定のキー間隔（`key_gap`）の倍率を掛ける。
+    /// キーボードのパネルの閉じるボタンも、キーと同じ形にするためこれを使う。
+    pub fn appearance(&self, cx: &App) -> KeyAppearance {
+        self.appearance
+            .unwrap_or_else(|| {
+                let mut appearance = KeyAppearance::for_type(self.kind);
+                appearance.gap *= preferences::get(cx).key_gap;
+                appearance
+            })
+            .normalized()
+    }
+
     pub fn new(panel: PanelId, cx: &mut Context<Self>) -> Self {
         let kind = preferences::get(cx).keyboard;
         cx.spawn(async move |this, cx| {
@@ -547,14 +559,7 @@ impl Render for KeyboardView {
             let unit = self.unit;
             let k = unit / KEY_UNIT;
             // 既定の見た目はキーボード種類に基づき、隙間には全体設定のキー間隔（`key_gap`）倍率を適用する。
-            let appearance = self
-                .appearance
-                .unwrap_or_else(|| {
-                    let mut appearance = KeyAppearance::for_type(self.kind);
-                    appearance.gap *= preferences::get(cx).key_gap;
-                    appearance
-                })
-                .normalized();
+            let appearance = self.appearance(cx);
             let (gap, corner_radius) = (appearance.gap * k, appearance.corner_radius * k);
             let stretch = preferences::get(cx).enter_stretch;
             let keys = keyboard.keycaps(self.kind, stretch);

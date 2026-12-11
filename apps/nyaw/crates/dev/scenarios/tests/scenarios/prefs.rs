@@ -501,8 +501,14 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
         assert!(unit < 64.0, "{kind:?}: smaller than life-size (1u = 64 px)");
         assert!((f32::from(keys.size.height) - kind.height() * unit).abs() < 1.0);
     };
-    fits(&mut kit, KeyboardType::Full);
-    assert!(kit.try_bounds("key-KP7").is_some() && kit.try_bounds("key-FK01").is_some());
+    // Tenkeyless by default: the function keys and the arrows, no numeric keypad.
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).keyboard,
+        KeyboardType::Tenkeyless
+    );
+    fits(&mut kit, KeyboardType::Tenkeyless);
+    assert!(kit.try_bounds("key-KP7").is_none() && kit.try_bounds("key-FK01").is_some());
+    assert!(kit.try_bounds("key-UP").is_some());
     // Only the keys and their card: the controls of the keyboard test screen and the close button of the summoned
     // keyboard are not here.
     assert!(kit.try_bounds("keyboard-auto").is_none());
@@ -510,7 +516,7 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
 
     // Choosing a type reshapes the preview to fit again, and neither its box nor the rows under the laser move.
     for (option, chosen) in [
-        ("setting-keyboard-tkl", KeyboardType::Tenkeyless),
+        ("setting-keyboard-full", KeyboardType::Full),
         ("setting-keyboard-compact", KeyboardType::Compact),
     ] {
         kit.click("setting-keyboard").click(option);

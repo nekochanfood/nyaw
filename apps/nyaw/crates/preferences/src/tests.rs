@@ -59,7 +59,7 @@ fn every_table_is_a_crate_table() {
 fn defaults_match_an_empty_file() {
     let d = Preferences::default();
     assert_eq!(load(""), d);
-    assert_eq!(d.keyboard, KeyboardType::Full);
+    assert_eq!(d.keyboard, KeyboardType::Tenkeyless);
     assert_eq!((d.keyboard_scale, d.key_gap), (1.0, 1.0));
     assert_eq!((d.key_sound, d.key_sound_volume), (true, 1.0));
     assert_eq!((d.tooltips, d.tap_sound, d.hover_sound), (true, true, true));

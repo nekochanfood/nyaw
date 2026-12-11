@@ -116,15 +116,15 @@ pub fn main() -> ExitCode {
             });
             // 初回のローディング画像ではなく、実際のキーが描画されるまで待機する。
             std::thread::sleep(Duration::from_millis(500));
-            let pose = {
+            let (pose, width_m) = {
                 let m = observer.lock().unwrap();
                 save(m.overlays[1].texture.as_ref().unwrap(), "keyboard-test.bmp");
                 let keyboard = &m.overlays[2];
                 let texture = keyboard.texture.as_ref().unwrap();
-                // X ボタンは F キー段の右の空き（Esc から右へ詰めた F キーの右）に置くため、キーの上に追加の段がない。
-                assert_eq!((texture.width, texture.height), (1552, 464));
+                // 既定の種類はテンキーレス。閉じるボタンは F キー段の右（F12 の右）に置くため、キーの上に追加の段がない。
+                assert_eq!((texture.width, texture.height), (1264, 464));
                 save(texture, "keyboard.bmp");
-                keyboard.pose
+                (keyboard.pose, keyboard.width_m)
             };
             assert!(!on_app(&remote, |cx| cx.global::<PanelControl>().panels
                 [&2]
@@ -132,8 +132,8 @@ pub fn main() -> ExitCode {
                 .locked));
             let mut hand = common::Vr::new(mock);
             let key = pose.transform_point(kernel::vr::Vec3::new(
-                184. / 1552. - 0.5,
-                (0.5 - 264. / 464.) * 464. / 1552.,
+                (184. / 1264. - 0.5) * width_m,
+                (0.5 - 264. / 464.) * 464. / 1264. * width_m,
                 0.,
             ));
             hand.aim.orientation = kernel::vr::Quat::from_rotation_arc(

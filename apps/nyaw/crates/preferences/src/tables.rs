@@ -62,7 +62,7 @@ impl Tables {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeyboardTable {
-    /// 種類（`full` / `tenkeyless` / `compact`）。省略で `full`。画面での切り替えはここへ書き戻される。
+    /// 種類（`full` / `tenkeyless` / `compact`）。省略で `tenkeyless`。画面での切り替えはここへ書き戻される。
     pub kind: subsystems::keyboard::KeyboardType,
     /// 大きさの倍率（[`crate::KEYBOARD_SCALE_MIN`]〜[`crate::KEYBOARD_SCALE_MAX`]）。省略で等倍。画面での切り替えはここへ書き戻される。
     pub scale: Option<f32>,

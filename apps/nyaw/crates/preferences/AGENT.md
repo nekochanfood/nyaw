@@ -28,7 +28,7 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 
 | テーブル | キー | 型 / 設定列挙型 | 既定値 | 内容 |
 |---|---|---|---|---|
-| `[keyboard]` | `kind` | `"full" \| "tenkeyless" \| "compact"`<br>`Preference::Keyboard` | `"full"` | 仮想キーボードの種類。 |
+| `[keyboard]` | `kind` | `"full" \| "tenkeyless" \| "compact"`<br>`Preference::Keyboard` | `"tenkeyless"` | 仮想キーボードの種類。 |
 | `[keyboard]` | `scale` | 浮動小数点数 (`0.5`〜`2.0`)<br>`Preference::KeyboardScale` | `1.0` | 仮想キーボードの表示倍率（0.1 刻み）。 |
 | `[keyboard]` | `key_gap` | 浮動小数点数 (`0.0`〜`2.0`)<br>`Preference::KeyGap` | `1.0` | キー間の間隔倍率（0.1 刻み）。 |
 | `[keyboard]` | `enter_stretch` | 浮動小数点数 (`0.0`〜`1.0`)<br>`Preference::EnterStretch` | `0.0` | 6 角形の Enter（ISO / JIS）の右側を伸ばす量（1u。0.25 刻み）。右端に並ぶキー（Backspace・右 Shift・右 Ctrl）も同じだけ伸び、その右のキーはずれる。長方形の Enter（ANSI）では効かない。 |
