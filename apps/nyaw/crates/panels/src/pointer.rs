@@ -10,7 +10,8 @@ use super::*;
 /// [`PointerMode::Touch`] では、押したまま移動するとスワイプ（ピクセル単位のスクロール。離すと慣性で滑る）となり、
 /// 移動せず離すとタップ（押下→解放）、移動せず [`LONG_PRESS`] 保持するとマウス押下（そのまま移動すれば
 /// ドラッグ＆ドロップ）となる。GPUI にはタッチ入力がないため、方式が確定するまで押下イベントの送出を保留する。
-/// 方式は押下時点で決定し、解放まで変更しない。
+/// 方式は押下時点で決定し、解放まで変更しない。スライダーのように長押しを待たない要素（[`PointerBridge::immediate`]）の
+/// 上で押した場合は、[`PointerMode::Mouse`] と同じく、その場で押下する。
 #[derive(Debug, Default)]
 pub struct PointerBridge {
     pos: Point<Pixels>,
@@ -25,6 +26,8 @@ pub struct PointerBridge {
     pub(crate) rehover: bool,
     /// スワイプと判定する移動量（論理 px）。[`pump`] がパネルの距離と密度から毎フレーム算出する（[`SWIPE_SLOP`] を下回らない）。
     pub slop: f32,
+    /// この手が、長押しを待たずに押下する要素（スライダー）を指している。[`sync_press`] が毎フレーム写す。
+    pub immediate: bool,
 }
 
 /// タッチ押下中の内部状態。
@@ -153,6 +156,9 @@ impl PointerBridge {
         } else if let (PointerMode::Touch, PointerEvent::Down { pos }) = (mode, ev) {
             // タッチ開始で慣性スクロールを停止する。
             self.momentum = None;
+            if self.immediate {
+                return self.mouse(ev);
+            }
             self.touch = Some(Touch {
                 start: at(pos),
                 at: Instant::now(),
@@ -314,12 +320,38 @@ pub fn dispatch_input(
             .retain(|&(window, hand), _| window != id || hand != source);
         requests::cue::begin_hover(window, source, cx);
     }
+    let moved = matches!(
+        input,
+        PlatformInput::MouseMove(_) | PlatformInput::MouseExited(_)
+    );
     let context = cx.default_global::<InputSource>();
     context.0 = Some(source);
     context.1.insert(window.window_handle().window_id());
+    requests::press::take(cx);
     window.dispatch_event(input, cx);
     cx.default_global::<InputSource>().0 = None;
+    let press = requests::press::take(cx);
+    let ctl = cx.default_global::<PanelControl>();
+    if moved {
+        if press.immediate {
+            ctl.immediate.insert((panel, hand));
+        } else {
+            ctl.immediate.remove(&(panel, hand));
+        }
+    }
+    if press.grabbed {
+        let commands = &mut ctl.panels.entry(panel).or_default().commands;
+        commands.push(PanelCommand::HidePointer(hand));
+    }
     shell.after_input(panel, window, cx);
+}
+
+/// 直近の移動で指していた要素が長押しを待たないかを、変換（[`pump`]）の前に写す。本番と testkit で共通。
+pub fn sync_press(bridges: &mut HashMap<(PanelId, Hand), PointerBridge>, cx: &mut App) {
+    let immediate = &cx.default_global::<PanelControl>().immediate;
+    for (key, bridge) in bridges {
+        bridge.immediate = immediate.contains(key);
+    }
 }
 
 #[cfg(test)]

@@ -75,6 +75,7 @@ impl<V: Render> Panels<V> {
     ) {
         let mut inputs: Vec<Vec<(kernel::vr::Hand, PlatformInput)>> =
             (0..self.windows.len()).map(|_| Vec::new()).collect();
+        cx.cx.update(|cx| panels::sync_press(&mut self.bridges, cx));
         for (panel, hand, input) in panels::pump(kernel, &mut self.bridges) {
             inputs[panel].push((hand, input));
         }

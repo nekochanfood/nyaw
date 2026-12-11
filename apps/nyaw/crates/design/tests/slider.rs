@@ -80,19 +80,18 @@ fn lost_release_is_noticed_on_the_next_move(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn only_the_handle_can_be_grabbed(cx: &mut TestAppContext) {
+fn pressing_the_groove_moves_the_handle_there_and_grabs_it(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx);
     let s = cx.debug_bounds("s").unwrap();
-    // 溝を押してそのまま動かしても何も起きない。
-    let groove = point(s.origin.x + px(180.0), s.center().y);
-    cx.simulate_mouse_down(groove, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(
-        point(s.origin.x + px(20.0), s.center().y),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
-    cx.simulate_mouse_up(groove, MouseButton::Left, Modifiers::none());
-    assert_eq!(view.read_with(cx, |v, _| v.0), 0.5);
+    let at = |x: f32| point(s.origin.x + px(x), s.center().y);
+    // 移動幅 180px、始点はハンドルの半径（10px）の位置: x = 172px は値 0.9。
+    cx.simulate_mouse_down(at(172.0), MouseButton::Left, Modifiers::none());
+    assert!((view.read_with(cx, |v, _| v.0) - 0.9).abs() < 0.01);
+    // そのままつかんでいる。
+    cx.simulate_mouse_move(at(46.0), MouseButton::Left, Modifiers::none());
+    assert!((view.read_with(cx, |v, _| v.0) - 0.2).abs() < 0.01);
+    cx.simulate_mouse_up(at(46.0), MouseButton::Left, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.1), 1);
 }
 
 fn slide(at: gpui::Point<gpui::Pixels>, dx: f32, phase: TouchPhase) -> ScrollWheelEvent {

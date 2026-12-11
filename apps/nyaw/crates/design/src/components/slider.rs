@@ -2,25 +2,35 @@
 //!
 //! - つかんだら、ポインタがスライダーやパネルの外へ出ても離すまで追従する（ウィンドウ全体で動きとボタンの離しを見る）。
 //!   離したのに知らせが来なかったときは、ボタンを押していない動きが来た時点で離したとみなす。
-//! - つかめるのはハンドルだけ（溝を押しても何も起きない）。値はポインタの絶対位置から決まり、相対的な動き量では動かさない。
-//! - 指のスライド: 押してそのまま動かすとタッチはスクロールとして届く（届く位置は押した所に固定）。ハンドルの上で始まったものは
-//!   長押しなしでハンドルを動かし、外側のスクロールやスクロールバーへは流さない。動き量は始点からの合計を指の位置とみなし、
+//! - ハンドルを押すと値は動かさずにつかむ。溝を押すとハンドルがそこへ移り、そのままつかむ。値はポインタの絶対位置から
+//!   決まり、相対的な動き量では動かさない。
+//! - タッチ操作でも長押しを待たずに押下する（`press::immediate`）。つかんでいる間は、その手のポインタを隠す。
+//! - 指のスライド: 押下より先にスクロールとして届く入力（届く位置は押した所に固定）は、ハンドルの上で始まったものだけが
+//!   ハンドルを動かし、外側のスクロールやスクロールバーへは流さない。動き量は始点からの合計を指の位置とみなし、
 //!   ハンドルが指に付いてくる（行き過ぎても指が戻れば戻る）。ハンドル以外の場所のスクロールはそのままページへ流れる。
+//! - ハンドルに触れるかつかんでいる間は、ハンドルの周りに輪を出す。
+//! - 効果音（`design::cue`）: ハンドルに触れるとホバー音、つかむ・離すでそれぞれの音、動かして目盛りを越えるたびに刻み音。
 //! - 埋まった側（始点からハンドルまで）は `accent_solid`、残りは色を付けない。
 
 use gpui::{
-    App, Bounds, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, RenderOnce, ScrollDelta, ScrollWheelEvent, SharedString, TouchPhase, Window, canvas,
-    div, prelude::*, px, relative, rgba,
+    App, Bounds, BoxShadow, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, RenderOnce, ScrollDelta, ScrollWheelEvent, SharedString, TouchPhase, Window,
+    canvas, div, prelude::*, px, relative, rgba,
 };
 use std::rc::Rc;
 
-use crate::{Theme, radius};
+use crate::{
+    Theme,
+    cue::{self, Cue, TICKS},
+    press, radius,
+};
 
 /// ハンドルの直径。
 const HANDLE: f32 = 20.0;
 /// 溝の太さ。
 const GROOVE: f32 = 6.0;
+/// 触れている・つかんでいるハンドルの周りの輪の太さ。
+const HALO: f32 = 5.0;
 
 #[derive(Clone, Copy, Default)]
 struct State {
@@ -126,6 +136,26 @@ fn value_at(length: f32, along: f32) -> f32 {
     ((along - HANDLE / 2.0) / (length - HANDLE)).clamp(0.0, 1.0)
 }
 
+/// 値がいる目盛り（0..=[`TICKS`]）。
+fn tick(value: f32) -> u8 {
+    (value * f32::from(TICKS)).round() as u8
+}
+
+/// ハンドルの影。`halo` の色の輪を足せる。
+fn shadows(halo: Option<u32>) -> Vec<BoxShadow> {
+    let shadow = |color: gpui::Hsla, y: f32, blur: f32, spread: f32| BoxShadow {
+        color,
+        offset: gpui::point(px(0.0), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    };
+    halo.map(|c| shadow(rgba(c).into(), 0.0, 0.0, HALO))
+        .into_iter()
+        .chain([shadow(gpui::hsla(0.0, 0.0, 0.0, 0.25), 1.0, 4.0, 0.0)])
+        .collect()
+}
+
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Slider {
@@ -142,6 +172,7 @@ impl RenderOnce for Slider {
         } = self;
         // 離した（つかんでいた・滑らせていたのが終わった）ことを知らせる。
         let released = move |window: &mut Window, cx: &mut App| {
+            cue::emit(Cue::Release, window, cx);
             if let Some(on_release) = &on_release {
                 on_release(window, cx)
             }
@@ -160,25 +191,48 @@ impl RenderOnce for Slider {
             let (state, on_change) = (state.clone(), on_change.clone());
             move |v: f32, window: &mut Window, cx: &mut App| {
                 let v = v.clamp(0.0, 1.0);
-                if state.update(cx, |s, _| std::mem::replace(&mut s.value, v)) != v {
+                let old = state.update(cx, |s, _| std::mem::replace(&mut s.value, v));
+                if old != v {
+                    if tick(old) != tick(v) {
+                        cue::emit(Cue::Tick(tick(v)), window, cx);
+                    }
                     on_change(v, window, cx);
                 }
                 window.refresh();
             }
         };
 
+        // つかみ始める（ハンドルの中心からポインタまでが `offset` px）。
+        let begin = {
+            let state = state.clone();
+            move |offset: f32, window: &mut Window, cx: &mut App| {
+                state.update(cx, |s, _| s.grab = Some(offset));
+                cue::emit(Cue::Grab, window, cx);
+                press::grabbed(cx);
+                cx.stop_propagation();
+                window.refresh();
+            }
+        };
         // ハンドルを掴む。ポインタがハンドルの中心からずれていた分は保つ（掴んだ瞬間に値は動かない）。
         let press = {
-            let state = state.clone();
-            move |e: &MouseDownEvent, _: &mut Window, cx: &mut App| {
+            let (state, begin) = (state.clone(), begin.clone());
+            move |e: &MouseDownEvent, window: &mut Window, cx: &mut App| {
                 let (b, v) = {
                     let s = state.read(cx);
                     (s.bounds, s.value)
                 };
                 let center = HANDLE / 2.0 + v * (span(&b, vertical) - HANDLE);
-                let grab = along(&b, vertical, e.position) - center;
-                state.update(cx, |s, _| s.grab = Some(grab));
-                cx.stop_propagation();
+                begin(along(&b, vertical, e.position) - center, window, cx);
+            }
+        };
+        // 溝を押したら、ハンドルの中心をそこへ移してつかむ。
+        let jump = {
+            let (state, set) = (state.clone(), set.clone());
+            move |e: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+                let b = state.read(cx).bounds;
+                begin(0.0, window, cx);
+                let at = along(&b, vertical, e.position);
+                set(value_at(span(&b, vertical), at), window, cx);
             }
         };
         // 指のスライド（ハンドルの上で始まったもの）。ホイールの目盛りはページへ流す。
@@ -201,6 +255,9 @@ impl RenderOnce for Slider {
                 cx.stop_propagation();
                 match e.touch_phase {
                     TouchPhase::Started | TouchPhase::Moved => {
+                        if !sliding {
+                            cue::emit(Cue::Grab, window, cx);
+                        }
                         let d = f32::from(if vertical { -d.y } else { d.x });
                         let (base, moved) = state.update(cx, |s, _| {
                             let (base, moved) = s
@@ -221,12 +278,25 @@ impl RenderOnce for Slider {
             }
         };
 
+        // ハンドルに触れたら鳴らす。つかんでいる間は下の `watch` が指したままにする。
+        let handle_id: SharedString = format!("{id}-handle").into();
+        let touch = {
+            let (state, id) = (state.clone(), handle_id.clone());
+            move |window: &mut Window, cx: &mut App| {
+                if state.read(cx).grab.is_none() {
+                    cue::hover(&id, window, cx);
+                }
+            }
+        };
+        let entered = touch.clone();
+
         // 長さが決まっていなくても描けるよう、位置は割合で置く。ハンドルの中心が動く範囲（両端から半径だけ内側）を
         // `travel` とし、その中で始点から値の割合までを `done`（埋まった側。始点の端まで伸ばす）にして、ハンドルは
         // `done` の終わり（= ハンドルの中心）に置く。
         let half = px(HANDLE / 2.0);
         let rest = relative(1.0 - shown);
         let groove = (HANDLE - GROOVE) / 2.0;
+        let halo = (fill & !0xff) | 0x59;
         let mut track = div()
             .absolute()
             .rounded(px(radius::FULL))
@@ -235,25 +305,26 @@ impl RenderOnce for Slider {
         let mut done = div().absolute();
         let mut filled = div().absolute().rounded(px(radius::FULL)).bg(rgba(fill));
         let mut handle = div()
-            .id(format!("{id}-handle"))
+            .id(handle_id.clone())
             .debug_selector({
-                let n = format!("{id}-handle");
-                move || n.clone()
+                let n = handle_id.clone();
+                move || n.to_string()
             })
             .absolute()
             .size(px(HANDLE))
             .rounded(px(radius::FULL))
             .border_1()
             .border_color(rgba(0x0000001f))
-            .shadow(vec![gpui::BoxShadow {
-                color: gpui::hsla(0.0, 0.0, 0.0, 0.25),
-                offset: gpui::point(px(0.0), px(1.0)),
-                blur_radius: px(4.0),
-                spread_radius: px(0.0),
-                inset: false,
-            }])
+            .shadow(shadows(grabbed.then_some(halo)))
             .bg(rgba(if grabbed { knob_active } else { knob }))
-            .on_mouse_down(MouseButton::Left, press);
+            .hover(move |s| s.shadow(shadows(Some(halo))))
+            .on_mouse_down(MouseButton::Left, press)
+            .on_mouse_move(move |_, window, cx| touch(window, cx))
+            .on_hover(move |hovered, window, cx| {
+                if *hovered {
+                    entered(window, cx)
+                }
+            });
         if vertical {
             track = track.left(px(groove)).w(px(GROOVE)).top_0().bottom_0();
             travel = travel.left_0().right_0().top(half).bottom(half);
@@ -278,6 +349,7 @@ impl RenderOnce for Slider {
                 },
                 move |_, _, window, _| {
                     let (s, set, lost) = (state.clone(), set.clone(), released.clone());
+                    let handle_id = handle_id.clone();
                     window.on_mouse_event(move |e: &MouseMoveEvent, _, window, cx| {
                         let Some(grab) = s.read(cx).grab else { return };
                         if e.pressed_button != Some(MouseButton::Left) {
@@ -286,6 +358,8 @@ impl RenderOnce for Slider {
                             window.refresh();
                             return;
                         }
+                        // ハンドルはポインタに遅れて付いてくるので、ホバー音を繰り返さないよう指したままにする。
+                        cue::hold(&handle_id, window, cx);
                         let b = s.read(cx).bounds;
                         let p = along(&b, vertical, e.position);
                         set(value_at(span(&b, vertical), p - grab), window, cx);
@@ -315,7 +389,9 @@ impl RenderOnce for Slider {
             (true, Some(l)) => root.w(px(HANDLE)).h(px(l)),
             (true, None) => root.w(px(HANDLE)).h_full(),
         };
-        root.on_scroll_wheel(slide)
+        root.on_mouse_down(MouseButton::Left, jump)
+            .on_mouse_move(|_, _, cx| press::immediate(cx))
+            .on_scroll_wheel(slide)
             .child(track)
             .child(travel.child(done.child(filled).child(handle)))
             .child(watch)

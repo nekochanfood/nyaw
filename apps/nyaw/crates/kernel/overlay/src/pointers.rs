@@ -47,11 +47,13 @@ impl Overlay {
             let drag = self.hands.get(&hand).and_then(|h| h.drag);
             let carry = self.hands.get(&hand).and_then(|h| h.carry.zip(h.drag_pose));
             let drawn = ray.map(|r| (r, r.aim, r.len));
+            let hidden = self.hands.get(&hand).is_some_and(|h| h.hide_pointer);
             // 行き先の面に張り付いている間は、カーソルの位置が分かるようカーソルを残す。
             let stuck = carry.is_some_and(|(c, _)| {
                 drawn.is_some_and(|(r, _, _)| stuck_on(&self.panels, &c, &r))
             });
             let placed = match (part, drawn) {
+                (Pointer::Laser | Pointer::Cursor | Pointer::Tooltip, _) if hidden => None,
                 // 運んでいるものを表示している間は隠す（張り付き中はカーソルだけ出す）。
                 (Pointer::Cursor, _) if carry.is_some() && !stuck => None,
                 (Pointer::Tooltip, _) if carry.is_some() => None,
@@ -170,9 +172,10 @@ impl Overlay {
             let target = h
                 .ray
                 .filter(|r| {
-                    h.carry
-                        .zip(h.drag_pose)
-                        .is_none_or(|(c, _)| stuck_on(&self.panels, &c, r))
+                    !h.hide_pointer
+                        && h.carry
+                            .zip(h.drag_pose)
+                            .is_none_or(|(c, _)| stuck_on(&self.panels, &c, r))
                 })
                 .and_then(|r| {
                     let t = r.hit?.0;

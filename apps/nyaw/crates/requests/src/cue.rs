@@ -3,7 +3,12 @@
 //! （nyaw では `ui::cue`）。
 //! 新しい種類は [`Cue`] に追加する。nyaw の割り当て（`ui::cue::sound`）は網羅 `match` のため、追加漏れはビルドエラーになる。
 
-use std::{collections::HashMap, time::Duration, time::Instant};
+use std::{
+    collections::HashMap,
+    mem::{Discriminant, discriminant},
+    time::Duration,
+    time::Instant,
+};
 
 use gpui::{App, Pixels, Point, SharedString, Window, WindowId};
 
@@ -16,15 +21,24 @@ pub enum Cue {
     Hover,
     /// 操作可能な要素を押下した。
     Click,
+    /// つまみをつかんだ。
+    Grab,
+    /// つかんでいたつまみを離した。
+    Release,
+    /// つまみを動かして目盛りを越えた。値は越えた先の目盛り（0..=[`TICKS`]）。
+    Tick(u8),
 }
 
-impl Cue {
-    pub const ALL: [Cue; 2] = [Cue::Hover, Cue::Click];
+/// [`Cue::Tick`] の目盛りの数。
+pub const TICKS: u8 = 20;
 
+impl Cue {
     /// 同一種別の音の最短間隔。連続再生すると聴感が悪化するため。
     pub const fn min_gap(self) -> Duration {
         match self {
-            Cue::Hover | Cue::Click => Duration::from_millis(50),
+            Cue::Hover | Cue::Click | Cue::Grab | Cue::Release => Duration::from_millis(50),
+            // 速く動かしても刻みが分かるように、ほかより詰める。
+            Cue::Tick(_) => Duration::from_millis(30),
         }
     }
 }
@@ -33,7 +47,8 @@ impl Cue {
 #[derive(Default)]
 struct Cues {
     queue: Vec<(WindowId, Cue, Point<Pixels>)>,
-    last: HashMap<Cue, Instant>,
+    /// 種別ごと（[`Cue::Tick`] は目盛りによらず 1 種別）の、直前の要求の時刻。
+    last: HashMap<Discriminant<Cue>, Instant>,
 }
 impl gpui::Global for Cues {}
 
@@ -43,12 +58,12 @@ pub fn emit(cue: Cue, window: &Window, cx: &mut App) {
     let cues = cx.default_global::<Cues>();
     if cues
         .last
-        .get(&cue)
+        .get(&discriminant(&cue))
         .is_some_and(|&t| now.saturating_duration_since(t) < cue.min_gap())
     {
         return;
     }
-    cues.last.insert(cue, now);
+    cues.last.insert(discriminant(&cue), now);
     cues.queue.push((
         window.window_handle().window_id(),
         cue,
@@ -84,6 +99,16 @@ pub fn begin_hover(window: &Window, hand: u8, cx: &mut App) {
     if let Some(id) = h.now.remove(&key) {
         h.prev.insert(key, id);
     }
+}
+
+/// 要素 `id` を指したままとして扱う（[`Cue::Hover`] は要求しない）。つまみをつかんで動かしている間は、つまみがポインタに
+/// 遅れて付いてくるため、移動のたびに呼んで、再進入とみなされるのを防ぐ。
+pub fn hold(id: &SharedString, window: &Window, cx: &mut App) {
+    let w = window.window_handle().window_id();
+    let hand = cx.default_global::<InputSource>().0.unwrap_or(1);
+    cx.default_global::<Hovers>()
+        .now
+        .insert((w, hand), id.clone());
 }
 
 /// 要素 `id` をポインタが指していることを通知する（入力のたびに呼んでよい）。新規進入時のみ [`Cue::Hover`] を要求する。

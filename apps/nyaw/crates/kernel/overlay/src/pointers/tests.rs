@@ -449,3 +449,29 @@ fn missing_panel_hides_laser_and_cursor() {
     ov.tick(&mut vr);
     assert!(vr.backend.overlays[laser].visible);
 }
+
+/// つまみをつかんでいる間はレーザーとカーソルを描かず、トリガーを離すと戻る。
+#[test]
+fn hidden_pointer_comes_back_when_the_trigger_is_released() {
+    let (mut vr, mut ov, laser, cursor) = with_pointers();
+    ov.add_panel(
+        &mut vr.backend,
+        "target",
+        Pose::new(Vec3::new(0.0, 0.0, -1.0), Quat::IDENTITY),
+        Vec2::new(1.0, 1.0),
+        (100, 100),
+    )
+    .unwrap();
+    let mut drawn = |ov: &mut Overlay, inputs: &[(&str, f32)]| {
+        controller(&mut vr, Pose::IDENTITY, inputs);
+        ov.tick(&mut vr);
+        let o = &vr.backend.overlays;
+        (o[laser].visible, o[cursor].visible)
+    };
+    let trigger = [("trigger/value", 1.0)];
+    assert_eq!(drawn(&mut ov, &trigger), (true, true));
+    ov.hide_pointer(Hand::Right);
+    assert_eq!(drawn(&mut ov, &trigger), (false, false));
+    assert_eq!(drawn(&mut ov, &[]), (true, true));
+    assert_eq!(drawn(&mut ov, &trigger), (true, true), "次の押下は隠さない");
+}

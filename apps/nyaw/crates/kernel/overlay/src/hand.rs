@@ -61,6 +61,7 @@ impl Overlay {
         st.pressed = c.select;
         if !c.select {
             st.swallow = false;
+            st.hide_pointer = false;
         }
         st.grab_held = c.grab;
         st.menu = c.menu;
