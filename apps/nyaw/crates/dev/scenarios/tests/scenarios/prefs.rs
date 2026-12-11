@@ -510,9 +510,10 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
     assert!(kit.try_bounds("key-KP7").is_none() && kit.try_bounds("key-FK01").is_some());
     assert!(kit.try_bounds("key-UP").is_some());
     // Only the keys and their card: the controls of the keyboard test screen and the close button of the summoned
-    // keyboard are not here.
+    // keyboard are not here. The preview draws the close key only as a picture that can't be pressed.
     assert!(kit.try_bounds("keyboard-auto").is_none());
     assert!(kit.try_bounds("close-keyboard").is_none());
+    assert!(kit.try_bounds("keyboard-preview-close").is_some());
 
     // Choosing a type reshapes the preview to fit again, and neither its box nor the rows under the laser move.
     for (option, chosen) in [

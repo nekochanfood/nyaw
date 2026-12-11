@@ -252,7 +252,9 @@ mod tests {
                     "{at}: {keys:?}"
                 );
                 // 押せない閉じるボタンも、召喚したキーボードと同じく F キーの段の F12 の右（1u）にある。
-                let close = cx.debug_bounds("close-keyboard").expect("close-keyboard");
+                let close = cx
+                    .debug_bounds("keyboard-preview-close")
+                    .expect("keyboard-preview-close");
                 let near = |a: gpui::Pixels, b: gpui::Pixels| (a - b).abs() < px(unit * 0.2);
                 assert!(
                     near(close.left(), keys.left() + px(14. * unit)),

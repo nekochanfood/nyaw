@@ -21,13 +21,7 @@ const CARET =
  * 絵は、いちばん幅のある絵を枠いっぱいにした縮尺でそろえて見せる（種類によらず、実物の大きさの違いがそのまま見える）
  * `raised` は `Shot` と同じ（ダークテーマでもカードを黒にしない）
  */
-export function ShotCarousel({
-  slides,
-  raised,
-}: {
-  slides: readonly Slide[];
-  raised?: boolean;
-}) {
+export function ShotCarousel({ slides, raised }: { slides: readonly Slide[]; raised?: boolean }) {
   const t = useT("docs");
   const track = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
