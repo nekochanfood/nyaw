@@ -2,7 +2,7 @@
 
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_channel};
 use std::time::{Duration, Instant};
 
@@ -16,9 +16,16 @@ use crate::MAX_BODY;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// 受け取りを待つ間隔（この間隔で、送る文と閉じる頼みを見る）。
 const POLL: Duration = Duration::from_millis(50);
-/// まだ送っていない文と、まだ渡していない知らせの数の上限（接続ごと）。送る側があふれたら閉じる。受け取る側は、
+/// まだ送っていない文と、まだ渡していない知らせの数の上限（接続ごと）。1 つの文は [`MAX_BODY`] まであるので、数で
+/// 量も抑える（受け取る側 8、送る側 16 で、接続ごとに 24 MiB まで）。送る側があふれたら閉じる。受け取る側は、
 /// 渡し先が取りに来るまで、つないだ先からの読み取りを止める。
-const QUEUE: usize = 256;
+const RECEIVED: usize = 8;
+const SENDING: usize = 16;
+
+/// ハンドシェイクの状態（見張りと分け合う）: 途中、終わった、打ち切った。
+const SHAKING: u8 = 0;
+const SHAKEN: u8 = 1;
+const CUT: u8 = 2;
 
 /// 同時に行う名前の解決の数（プロセス全体）。解決は止められないので、待つのをやめた後も終わるまで数え、これを
 /// 超えたら新しくつながない。
@@ -71,10 +78,10 @@ impl Drop for WebSocket {
 }
 
 /// `url`（`ws://` か `wss://`）につなぐ。つなぐことも読み書きも別のスレッドで行い、知らせは返す受け口に入れる
-/// （[`QUEUE`] まで。取りに来るまで、つないだ先からの読み取りを止める）。最後に必ず [`Event::Closed`] を入れる。
+/// （[`RECEIVED`] まで。取りに来るまで、つないだ先からの読み取りを止める）。最後に必ず [`Event::Closed`] を入れる。
 pub fn connect(url: String) -> (WebSocket, Receiver<Event>) {
-    let (out, outgoing) = sync_channel(QUEUE);
-    let (events, received) = sync_channel(QUEUE);
+    let (out, outgoing) = sync_channel(SENDING);
+    let (events, received) = sync_channel(RECEIVED);
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     std::thread::spawn(move || {
@@ -260,13 +267,19 @@ fn open(url: &str, stop: Arc<AtomicBool>) -> Result<Socket<MaybeTlsStream<TcpStr
         .map_err(|e| e.to_string())?;
     // ハンドシェイクは読み取りを何度も待つので、読み取りごとの時間の上限では全体を抑えられない。見張りのスレッドが、
     // 期限を過ぎるか止められたら、つないだ TCP を閉じてハンドシェイクを終わらせる。
-    let done = Arc::new(AtomicBool::new(false));
+    // ハンドシェイクの終わりと打ち切りは、共有の状態を 1 回だけ書き換えて決める（先に決めた側だけが効く。終わった後に
+    // 見張りが閉じることはない）。
+    let state = Arc::new(AtomicU8::new(SHAKING));
     let watch = stream.try_clone().map_err(|e| e.to_string())?;
-    let (finished, stopped) = (done.clone(), stop.clone());
+    let (shared, stopped) = (state.clone(), stop.clone());
     std::thread::spawn(move || {
-        while !finished.load(Ordering::Relaxed) {
+        while shared.load(Ordering::Acquire) == SHAKING {
             if Instant::now() >= deadline || stopped.load(Ordering::Relaxed) {
-                let _ = watch.shutdown(std::net::Shutdown::Both);
+                let cut =
+                    shared.compare_exchange(SHAKING, CUT, Ordering::AcqRel, Ordering::Acquire);
+                if cut.is_ok() {
+                    let _ = watch.shutdown(std::net::Shutdown::Both);
+                }
                 return;
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -281,7 +294,18 @@ fn open(url: &str, stop: Arc<AtomicBool>) -> Result<Socket<MaybeTlsStream<TcpStr
         &url[url.find("://").ok_or("not a websocket url")?..]
     );
     let shaken = tungstenite::client_tls_with_config(normalized, stream, Some(config), None);
-    done.store(true, Ordering::Relaxed);
+    let finished = state.compare_exchange(SHAKING, SHAKEN, Ordering::AcqRel, Ordering::Acquire);
+    // 見張りが先に打ち切っていたら、ハンドシェイクが終わっていても使わない（閉じられている）。
+    let shaken = match finished {
+        Ok(_) => shaken,
+        Err(_) => {
+            return Err(if stop.load(Ordering::Relaxed) {
+                "stopped".into()
+            } else {
+                "timed out while connecting".into()
+            });
+        }
+    };
     let (socket, _) = shaken.map_err(|e| {
         if stop.load(Ordering::Relaxed) {
             "stopped".to_string()
