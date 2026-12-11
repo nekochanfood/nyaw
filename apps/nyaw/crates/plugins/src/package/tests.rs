@@ -136,3 +136,24 @@ fn installs_under_the_id() {
     assert!(install(&from, &root).unwrap_err().contains("reserved"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 今の検査を通らない宣言（空の名前など）の古い版も、同じ ID の版として置き換える（宣言は ID だけを見て探す）。
+#[test]
+fn an_old_package_with_a_now_invalid_manifest_is_still_updated() {
+    let dir = std::env::temp_dir().join(format!("nyaw-package-old-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let root = dir.join("plugins");
+    std::fs::create_dir_all(&root).unwrap();
+    let old = MANIFEST.replace("name = \"Pack\"", "name = \"\"");
+    assert_ne!(old, MANIFEST, "the manifest has a name to empty");
+    let renamed = root.join("old-name.nyawplugin");
+    std::fs::write(&renamed, zip(&[("plugin.toml", &old), ("init.luau", "")])).unwrap();
+    let from = dir.join("update.nyawplugin");
+    std::fs::write(&from, zip(&[("plugin.toml", MANIFEST), ("init.luau", "")])).unwrap();
+    assert_eq!(
+        install(&from, &root).unwrap(),
+        renamed,
+        "同じ ID の古い版を置き換える"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
