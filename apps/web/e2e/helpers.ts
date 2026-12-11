@@ -16,7 +16,8 @@ export function watchErrors(page: Page) {
  */
 export async function gotoStill(page: Page, path: string) {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto(path);
+  // 外部のフォントが応答しなくても、操作可能になるまで待つ
+  await page.goto(path, { waitUntil: "domcontentloaded" });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 
