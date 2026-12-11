@@ -5,7 +5,7 @@ icon: Lifebuoy
 env: [os, wm, runtime]
 ---
 
-症状ごとに確認する項目をまとめています。解決しない場合はログを添えて [GitHub Issues](https://github.com/nekochanfood/nyaw/issues) へ報告してください。
+症状ごとに確認する項目をまとめています。解決しない場合は、ログの該当箇所（ユーザー名や個人パスは伏せて）を添えて [GitHub Issues](https://github.com/nekochanfood/nyaw/issues) へ報告してください。
 
 ## 起動しない・ランタイムが見つからない
 
@@ -79,7 +79,7 @@ env: [os, wm, runtime]
 
 ## ログを確認する
 
-不具合の報告や原因調査にはログファイルを確認してください。前回の起動分は `nyaw-prev.log` に1世代保存されます。
+不具合の原因調査にはログファイルを確認してください。前回の起動分は `nyaw-prev.log` に1世代保存されます。ログにはプラグインやファイルのパスにユーザー名が含まれる場合があるため、Issue へ共有するときはファイル全体ではなく該当箇所のみを抜粋し、個人パスを伏せてください。
 
 <Env os="windows">
   - **ログファイル**: `%LOCALAPPDATA%\nyaw\logs\nyaw.log`
