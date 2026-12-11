@@ -10,8 +10,12 @@ const section = (page: Page) => page.locator("section[aria-labelledby=highlights
 /** 前後のボタン。見出しの横と絵の並びの端に 1 つずつあり、端末に合う方だけが見える */
 const caret = (page: Page, name: string) =>
   section(page).getByRole("button", { name, exact: true }).filter({ visible: true });
-/** 説明（アイコン、題名、文章の組）。入れ替えの間は、抜けていくものと入ってくるものが重なる */
-const descriptions = (page: Page) => section(page).locator("[aria-live] > div");
+/**
+ * 見えている説明（アイコン、題名、文章の組）。入れ替えの間は、抜けていくものと入ってくるものが重なる。選んでいない説明も
+ * 隠して置いてあるので、見えているものだけを数える
+ */
+const descriptions = (page: Page) =>
+  section(page).locator("[aria-live] > div").filter({ visible: true });
 
 /** 動きのある設定で About ページを開き、カルーセルを画面に入れる */
 async function openCarousel(page: Page) {
@@ -82,7 +86,8 @@ test("説明を続けて入れ替えても、まだ見えていない説明は�
         "section[aria-labelledby=highlights] [aria-live] h3",
       )) {
         if (h.textContent !== title) continue;
-        const opacity = Number(getComputedStyle(h.parentElement!).opacity);
+        const style = getComputedStyle(h.parentElement!);
+        const opacity = style.visibility === "hidden" ? 0 : Number(style.opacity);
         max.opacity = Math.max(max.opacity, opacity);
       }
       requestAnimationFrame(tick);
@@ -95,7 +100,9 @@ test("説明を続けて入れ替えても、まだ見えていない説明は�
     button.click();
     setTimeout(() => button.click(), 30);
   });
-  await expect(section(page).locator("[aria-live] h3").last()).toHaveText("time on your wrist");
+  await expect(section(page).locator("[aria-live] > div:not([aria-hidden]) h3")).toHaveText(
+    "time on your wrist",
+  );
   await settled(page);
   const max = await page.evaluate(
     () => (window as unknown as { secondMax: { opacity: number } }).secondMax.opacity,

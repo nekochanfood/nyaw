@@ -232,8 +232,8 @@ export function Highlights() {
   /*
     説明の入れ替え。前の説明が進んだ向きと逆の側へ抜けて消えてから、新しい説明が進んだ向きの側から入る（重ならないように、
     入りは抜けの長さだけ遅らせ、それまでは隠す）。抜けた説明は消す。最初の表示と、動きを減らす設定では動かさない。
-    説明はスライドの番号を key にして、抜ける間も入る間も同じ要素を使い続け、動きは今の濃さと位置から続ける。続けて
-    入れ替えると、まだ隠れたままの説明が抜ける側に回るが、要素を作り直すと濃さが戻って一瞬見えるので、隠れたまま消す
+    説明はスライドの数だけ最初から置いておき、抜ける間も入る間も同じ要素を使い続け、動きは今の濃さと位置から続ける。続けて
+    入れ替えると、まだ隠れたままの説明が抜ける側に回るが、要素を作り直すと濃さが戻って一瞬見えるので、作り直さない
   */
   const nodes = useRef(new Map<number, HTMLDivElement>());
   const anims = useRef(new Map<number, { cancel: () => void }>());
@@ -241,7 +241,16 @@ export function Highlights() {
   useLayoutEffect(() => {
     const from = shown.current;
     shown.current = selected;
-    if (from === selected || reducedMotion()) return;
+    if (from === selected) return;
+    if (reducedMotion()) {
+      // 動きの途中で設定が変わっても、前の説明を消して選んだ説明を出す
+      for (const i of [from, selected]) anims.current.get(i)?.cancel();
+      const out = nodes.current.get(from);
+      const incoming = nodes.current.get(selected);
+      if (out) utils.set(out, { opacity: 0, x: 0 });
+      if (incoming) utils.set(incoming, { opacity: 1, x: 0 });
+      return;
+    }
     const shift = step.current * SHIFT;
     const outTime = duration("normal");
     const out = nodes.current.get(from);
@@ -367,10 +376,12 @@ export function Highlights() {
       </div>
       {/*
         選んだスライドの説明。切り替わったら読み上げる。幅はスライドの並びと同じ組で測る。切り替えでは、前の説明を進んだ向きと
-        逆へ抜き、新しい説明を進んだ向きから入れる。抜けていくものと入ってくるものは同じ升に重ね、入ってくるものを上に置く
+        逆へ抜き、新しい説明を進んだ向きから入れる。抜けていくものと入ってくるものは同じ升に重ね、入ってくるものを上に置く。
+        選んでいない説明も最初から隠して置く（高さには数えない）。和文の書体（Adobe Fonts）はページにある字の分だけを後から
+        読み足すので、初めて出す説明を入れ替えのたびに足すと、その場で書体を読み足して組み直し、動きが止まる
       */}
-      <div aria-live="polite" className={cx("grid", gapOffset)}>
-        {[...leaving.filter((n) => n !== selected), selected].map((i) => (
+      <div aria-live="polite" className={cx("relative grid", gapOffset)}>
+        {slides.map((_, i) => (
           <div
             key={i}
             ref={(el) => {
@@ -380,7 +391,8 @@ export function Highlights() {
             aria-hidden={i !== selected || undefined}
             className={cx(
               `col-start-1 row-start-1 ${slideWidth}`,
-              i !== selected && "pointer-events-none",
+              i === selected ? "z-10" : "pointer-events-none",
+              i !== selected && !leaving.includes(i) && "invisible absolute top-0 left-0 opacity-0",
             )}
           >
             {description(i)}
