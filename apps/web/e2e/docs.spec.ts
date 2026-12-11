@@ -171,6 +171,25 @@ test("目次からページを移り、言語を保つ", async ({ page, isMobile
   assertNoErrors();
 });
 
+test("ドキュメントの中で移るときは、サーバーに問い合わせず、本文だけを読み込む", async ({
+  page,
+  isMobile,
+}) => {
+  const assertNoErrors = watchErrors(page);
+  await gotoStill(page, "/en/docs");
+  // 最初のページで受け取った目次とページの一覧から、移る先の本文のファイルを引く（pageIndex.ts）
+  const serverFns: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/_serverFn/")) serverFns.push(request.url());
+  });
+  const list = await openPageList(page, isMobile);
+  await list.getByRole("link", { name: "Installation" }).click();
+  await expect(title(page)).toHaveText("Installation");
+  await expect(page).toHaveTitle("Installation / nyaw");
+  expect(serverFns).toEqual([]);
+  assertNoErrors();
+});
+
 test("言語を替えると、同じページの訳を出す", async ({ page, isMobile }) => {
   test.skip(isMobile, "言語メニューの操作はデスクトップで確かめる");
   const assertNoErrors = watchErrors(page);

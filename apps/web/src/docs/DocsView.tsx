@@ -1,9 +1,9 @@
 import type { Node } from "fumadocs-core/page-tree";
-import { useFumadocsLoader } from "fumadocs-core/source/client";
+import { deserializePageTree } from "fumadocs-core/source/client";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import { DocsBody, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
-import { use } from "react";
+import { use, useMemo } from "react";
 
 import { getDocEntry } from "@/docs/collection";
 import { DocsBar } from "@/docs/DocsBar";
@@ -27,7 +27,9 @@ import { useLocale } from "@/i18n/index";
  */
 export function DocsView({ data }: { data: Awaited<ReturnType<typeof getDocsPage>> }) {
   const locale = useLocale();
-  const { path, slugs, pageTree } = useFumadocsLoader(data);
+  const { path, slugs } = data;
+  // 目次は、同じ言語の中で移る間は同じオブジェクトが届く（pageIndex.ts）。作り直さず、目次の状態を保つ
+  const pageTree = useMemo(() => deserializePageTree(data.pageTree), [data.pageTree]);
   const url = ["", locale, "docs", ...slugs].join("/");
   return (
     <RootProvider
