@@ -533,12 +533,22 @@ fn valid_face_id(id: &str) -> bool {
         && (id.bytes()).all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// プラグインの文言（`locales/<言語>.toml`）: 言語のコード → キー → 文言。読めないファイルがあれば理由を返す
-/// （パッケージのインストールでも、置き換える前に同じ検査をする）。
-pub(crate) fn texts(
-    files: &[(String, Vec<u8>)],
-) -> Result<HashMap<String, HashMap<String, String>>, String> {
+/// プラグインの文言（`locales/<言語>.toml`）: 言語のコード → キー → 文言。読めないファイルがあれば理由を返す。
+fn texts(files: &[(String, Vec<u8>)]) -> Result<HashMap<String, HashMap<String, String>>, String> {
     let mut texts = HashMap::new();
+    for (lang, table) in locales(files)? {
+        let mut flat = HashMap::new();
+        flatten("", &table, &mut flat);
+        texts.insert(lang.to_string(), flat);
+    }
+    Ok(texts)
+}
+
+/// 文言のファイル（`locales/<言語>.toml`）を TOML として読む（言語のコードと表）。読めないファイルがあれば理由を返す。
+/// パッケージのインストールは、置き換える前にこれだけを呼ぶ（キーを展開して文言の表は作らない。展開は共通の接頭辞を
+/// 項目ごとに複製するので、動かすと決めていないパッケージのために大きな表を作らないため）。
+pub(crate) fn locales(files: &[(String, Vec<u8>)]) -> Result<Vec<(&str, toml::Table)>, String> {
+    let mut out = Vec::new();
     for (path, bytes) in files {
         let Some(lang) = path
             .strip_prefix("locales/")
@@ -548,11 +558,9 @@ pub(crate) fn texts(
         };
         let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8"))?;
         let table: toml::Table = toml::from_str(text).map_err(|e| format!("{path}: {e}"))?;
-        let mut flat = HashMap::new();
-        flatten("", &table, &mut flat);
-        texts.insert(lang.to_string(), flat);
+        out.push((lang, table));
     }
-    Ok(texts)
+    Ok(out)
 }
 
 fn flatten(prefix: &str, table: &toml::Table, out: &mut HashMap<String, String>) {
