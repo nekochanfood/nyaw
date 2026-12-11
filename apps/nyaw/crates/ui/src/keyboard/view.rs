@@ -1,7 +1,9 @@
 use super::{
     InputRouting, KeyboardInput,
-    legend::{self, Mark},
-    send_key, swap, system_keyboard,
+    keycap::{Swaps, key_legend},
+    send_key,
+    sound::{jittered_pitch, key_sound},
+    swap, system_keyboard,
 };
 use design::{
     Theme,
@@ -12,45 +14,13 @@ use gpui::{App, Context, Window, div, prelude::*, px, rgba, uniform_list};
 use kernel::{
     PanelId,
     subsystems::{
-        keyboard::{self, KeyIcon, Keyboard, KeyboardType, Keycap, Latch, Layout},
+        keyboard::{self, Keyboard, KeyboardType, Latch, Layout},
         os::keyboard::Settings,
     },
 };
 use std::{collections::HashMap, time::Duration};
 
 pub(super) const KEY_UNIT: f32 = 64.;
-
-/// キー押下音。押下したキーの位置（パネル内座標）から再生する。
-const TAP_SOUND: &[u8] = include_bytes!("../../assets/keyboard/tap.wav");
-const ENTER_SOUND: &[u8] = include_bytes!("../../assets/keyboard/enter.wav");
-const BACKSPACE_SOUND: &[u8] = include_bytes!("../../assets/keyboard/backspace.wav");
-const SPACEBAR_SOUND: &[u8] = include_bytes!("../../assets/keyboard/spacebar.wav");
-/// 押下ごとのピッチ揺らぎ幅（再生速度倍率 1 ± この値）。同一音の反復が機械的に聞こえることを防ぐ。
-const PITCH_JITTER: f32 = 0.1;
-
-/// XKB キー名に対応する音素。Enter・Backspace・Space のみ専用音、他は共通音。
-fn key_sound(name: &str) -> &'static [u8] {
-    match name {
-        "RTRN" | "KPEN" => ENTER_SOUND,
-        "BKSP" => BACKSPACE_SOUND,
-        "SPCE" => SPACEBAR_SOUND,
-        _ => TAP_SOUND,
-    }
-}
-
-/// 1 ± [`PITCH_JITTER`] の範囲の一様乱数。乱数クレートを使用せず、標準ライブラリのハッシュ乱数シードを利用する。
-fn jittered_pitch() -> f32 {
-    use std::hash::{BuildHasher, Hasher};
-    let bits = std::collections::hash_map::RandomState::new()
-        .build_hasher()
-        .finish();
-    let unit = (bits >> 40) as f32 / (1u64 << 24) as f32;
-    // 端点では 1.1 のように範囲の外へ丸められるため、1ulp 内側で止める。
-    (1. + PITCH_JITTER * (2. * unit - 1.)).clamp(
-        (1. - PITCH_JITTER).next_up(),
-        (1. + PITCH_JITTER).next_down(),
-    )
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KeyAppearance {
@@ -284,7 +254,6 @@ impl KeyboardView {
         }
     }
 
-    /// 配列が読み込み済みでキー入力を受け付け可能。プレビューは送出先がないため、OS 配列が未取得でも押下可能。
     /// 種類（`kind`）のキーの並びの幅（1u）。6 角形の Enter の配列では設定（`enter_stretch`）の分だけ右端を伸ばす。
     /// 配列を読み込む前は種類の標準の幅。
     pub fn width_for(&self, kind: KeyboardType, cx: &App) -> f32 {
@@ -299,6 +268,7 @@ impl KeyboardView {
         self.keyboard.as_ref().is_some_and(|k| k.stepped_enter())
     }
 
+    /// 配列が読み込み済みでキー入力を受け付け可能。プレビューは送出先がないため、OS 配列が未取得でも押下可能。
     fn ready(&self) -> bool {
         let unmatched = self.automatic && self.settings.layout.is_none();
         !self.loading && self.error.is_none() && (self.preview || !unmatched)
@@ -334,6 +304,7 @@ impl KeyboardView {
         }
     }
 
+    /// 押したキー（`code`）を打ち、音（`sound`）を押した位置（`at`）から鳴らす。文字を打つキーなら長押しで繰り返す。
     fn press_down(
         &mut self,
         code: u16,
@@ -362,6 +333,11 @@ impl KeyboardView {
         let Some(input) = input.filter(|i| !self.preview && repeats(i)) else {
             return;
         };
+        self.start_repeat(code, input, cx);
+    }
+
+    /// 長押ししたキー（`code`）の入力（`input`）を、離すまで繰り返し送る（0.5 秒後から 0.05 秒ごと）。
+    fn start_repeat(&mut self, code: u16, input: KeyboardInput, cx: &mut Context<Self>) {
         self.repeat_id = self.repeat_id.wrapping_add(1);
         let repeat_id = self.repeat_id;
         self.repeating = Some((code, input, repeat_id));
@@ -392,8 +368,18 @@ impl KeyboardView {
     }
 }
 
-impl Render for KeyboardView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+/// 種類の切り替えボタンの名前（`debug_selector`）と表示名のキー（i18n）。
+fn kind_button(kind: KeyboardType) -> (&'static str, &'static str) {
+    match kind {
+        KeyboardType::Full => ("keyboard-full", "keyboard.full"),
+        KeyboardType::Tenkeyless => ("keyboard-tkl", "keyboard.tkl"),
+        KeyboardType::Compact => ("keyboard-compact", "keyboard.compact"),
+    }
+}
+
+impl KeyboardView {
+    /// 全体設定の種類が変わっていたら、それに切り替えて押している状態を解く。
+    fn follow_kind(&mut self, cx: &App) {
         let want = cx
             .try_global::<preferences::State>()
             .map_or(self.seen_kind, |s| s.current.keyboard);
@@ -403,21 +389,24 @@ impl Render for KeyboardView {
                 keyboard.reset();
             }
         }
-        let theme = Theme::current(cx);
+    }
+
+    /// 設定の操作の列: OS の配列に従う、配列を選ぶ、種類、押している状態を解く。
+    fn controls(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let selected = self
             .layouts
             .iter()
             .find(|l| l.name == self.requested.name && l.variant == self.requested.variant)
             .map(|l| l.description.clone())
             .unwrap_or_else(|| self.requested.description.clone());
-        let controls = div()
+        div()
             .flex()
             .items_center()
             .flex_wrap()
             .gap(px(spacing::SM))
             .child(
                 components::button(
-                    &theme,
+                    theme,
                     "keyboard-auto",
                     i18n::t(cx, "keyboard.follow"),
                     Variant::Default,
@@ -432,7 +421,7 @@ impl Render for KeyboardView {
                 })),
             )
             .child(
-                components::button(&theme, "keyboard-layout", selected, Variant::Default)
+                components::button(theme, "keyboard-layout", selected, Variant::Default)
                     .selected(self.picker)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.picker = !this.picker;
@@ -440,13 +429,9 @@ impl Render for KeyboardView {
                     })),
             )
             .children(KeyboardType::ALL.map(|kind| {
-                let (id, label) = match kind {
-                    KeyboardType::Full => ("keyboard-full", "keyboard.full"),
-                    KeyboardType::Tenkeyless => ("keyboard-tkl", "keyboard.tkl"),
-                    KeyboardType::Compact => ("keyboard-compact", "keyboard.compact"),
-                };
+                let (id, label) = kind_button(kind);
                 // 全体設定を変更する（フレームループが反映し、再描画時に [`Self::kind`] へ伝播する）。
-                components::button(&theme, id, i18n::t(cx, label), Variant::Default)
+                components::button(theme, id, i18n::t(cx, label), Variant::Default)
                     .selected(self.kind == kind)
                     .on_click(move |_, _, cx| {
                         preferences::set(preferences::Preference::Keyboard(kind), cx)
@@ -454,7 +439,7 @@ impl Render for KeyboardView {
             }))
             .child(
                 components::button(
-                    &theme,
+                    theme,
                     "keyboard-reset",
                     i18n::t(cx, "keyboard.reset"),
                     Variant::Default,
@@ -465,66 +450,205 @@ impl Render for KeyboardView {
                     }
                     cx.notify();
                 })),
-            );
-        let target = i18n::tf(cx, "keyboard.target", &[("panel", &self.target)]);
-        let mut root = div()
-            .flex()
-            .flex_col()
-            .gap(px(spacing::SM))
-            .when(self.show_settings, |root| root.child(controls))
-            .when(self.show_settings, |root| {
-                root.child(
+            )
+    }
+
+    /// 配列の一覧。選ぶと OS の配列に従うのをやめ、その配列にする。
+    fn layout_picker(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        uniform_list(
+            "keyboard-layout-list",
+            self.layouts.len(),
+            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                let theme = Theme::current(cx);
+                range
+                    .map(|index| {
+                        let layout = this.layouts[index].clone();
+                        let id = format!("layout-{}-{}", layout.name, layout.variant);
+                        let label = format!(
+                            "{} · {}{}",
+                            layout.description,
+                            layout.name,
+                            if layout.variant.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" / {}", layout.variant)
+                            }
+                        );
+                        div().h(px(62.)).w_full().child(
+                            components::button(&theme, id, label, Variant::Default)
+                                .w_full()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.automatic = false;
+                                    this.picker = false;
+                                    this.select_layout(layout.clone(), cx);
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .collect()
+            }),
+        )
+        .h(px(248.))
+        .w_full()
+    }
+
+    /// キーを並べた面（横にはみ出せばスクロールする）。配列を読み込む前は無い。
+    fn keys(
+        &mut self,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Stateful<gpui::Div>> {
+        let keyboard = self.keyboard.as_ref()?;
+        // 見た目の値は実寸（[`KEY_UNIT`]）基準で定義されているため、キーサイズに比例させる。
+        let unit = self.unit;
+        let k = unit / KEY_UNIT;
+        // 既定の見た目はキーボード種類に基づき、隙間には全体設定のキー間隔（`key_gap`）倍率を適用する。
+        let appearance = self.appearance(cx);
+        let (gap, corner_radius) = (appearance.gap * k, appearance.corner_radius * k);
+        let stretch = preferences::get(cx).enter_stretch;
+        let keys = keyboard.keycaps(self.kind, stretch);
+        let mut swaps = std::mem::take(&mut self.swaps);
+        swaps.retain(|name, _| keys.iter().any(|key| key.name == *name));
+        let mut motion = Swaps {
+            swaps: &mut swaps,
+            now: design::drive::now(),
+            animated: design::drive::animated(cx),
+            moving: false,
+        };
+        let contents: Vec<_> = keys
+            .iter()
+            .map(|key| {
+                let (width, height) = (key.width * unit - gap, key.height * unit - gap);
+                key_legend(keyboard, key, width, height, k, theme, window, &mut motion)
+            })
+            .collect();
+        let moving = motion.moving;
+        self.swaps = swaps;
+        // 動いている間は、描くたびに次のフレームの描き直しを頼む。頼むのは描いたときだけなので、動きの途中で描かれなく
+        // なった（設定のプレビューのページを離れた）ときも、パネルを描き続けることはない。
+        if moving {
+            design::drive::keep_drawing(window, cx);
+        }
+        let keyboard = self.keyboard.as_ref()?;
+        let canvas = div()
+            .id("virtual-keyboard")
+            .debug_selector(|| "virtual-keyboard".into())
+            .relative()
+            .flex_shrink_0()
+            .w(px(keyboard.width(self.kind, stretch) * unit))
+            .h(px(self.kind.height() * unit))
+            // キーの文字サイズはキーサイズに合わせて決定済み（拡大するとはみ出す）。全域のフォントサイズ・太字設定には
+            // 従わず、全体の拡大は UI スケールに委ねる。
+            .text_exact()
+            .children(keys.into_iter().zip(contents).flat_map(|(key, content)| {
+                let code = key.code;
+                let button = components::shaped_button(
+                    theme,
+                    format!("key-{}", key.name),
+                    key.outline(unit, gap),
+                    corner_radius,
+                )
+                .content(content)
+                .selected(keyboard.is_on(code) || keyboard.latch(code) != Latch::Off)
+                .absolute()
+                .left(px(key.x * unit + gap / 2.))
+                .top(px(key.y * unit + gap / 2.))
+                .w(px(key.width * unit - gap))
+                .h(px(key.height * unit - gap));
+                let button = match keyboard.symbol_name(code) {
+                    Some("Muhenkan") => button.tooltip(i18n::t(cx, "keyboard.noconvert")),
+                    Some("Henkan_Mode") => button.tooltip(i18n::t(cx, "keyboard.convert")),
+                    _ => button,
+                };
+                std::iter::once(button.into_any_element())
+                    .chain(key_cells(&key, unit, cx))
+                    .collect::<Vec<_>>()
+            }));
+        Some(
+            div()
+                .id("keyboard-scroll")
+                .flex_shrink_0()
+                .h(px(self.kind.height() * unit))
+                .overflow_x_scroll()
+                .w_full()
+                .child(canvas),
+        )
+    }
+}
+
+/// キー `key` を押す場所（キー 1u の大きさ `unit`）。
+///
+/// 押下判定はキーの見た目（隙間・角丸を除く）ではなく、隙間の半分を含むキーのセル全体で取る。レーザーは手ブレするため、
+/// 隙間や角への当たりによる押下失敗を防止する。ホバー音もセル単位で鳴らす（セルは隙間なく並ぶため、隙間付近の手ブレで
+/// 鳴り直さない）。
+fn key_cells(
+    key: &keyboard::Keycap,
+    unit: f32,
+    cx: &mut Context<KeyboardView>,
+) -> Vec<gpui::AnyElement> {
+    let code = key.code;
+    let sound = key_sound(&key.name);
+    let hover: gpui::SharedString = format!("key-{}", key.name).into();
+    key.regions()
+        .into_iter()
+        .map(|(x, y, w, h)| {
+            let hover = hover.clone();
+            div()
+                .absolute()
+                .left(px(x * unit))
+                .top(px(y * unit))
+                .w(px(w * unit))
+                .h(px(h * unit))
+                .on_mouse_move(move |_, window, cx| design::cue::hover(&hover, window, cx))
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                        let at = event.position;
+                        this.press_down(
+                            code,
+                            sound,
+                            kernel::Vec2::new(f32::from(at.x), f32::from(at.y)),
+                            cx,
+                        );
+                    }),
+                )
+                .on_mouse_up(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, _, _, _| this.release(code)),
+                )
+                .on_mouse_up_out(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, _, _, _| this.release(code)),
+                )
+                .into_any_element()
+        })
+        .collect()
+}
+
+impl Render for KeyboardView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.follow_kind(cx);
+        let theme = Theme::current(cx);
+        let mut root = div().flex().flex_col().gap(px(spacing::SM));
+        if self.show_settings {
+            let target = i18n::tf(cx, "keyboard.target", &[("panel", &self.target)]);
+            root = root
+                .child(self.controls(&theme, cx))
+                .child(
                     div()
                         .debug_selector(|| "keyboard-target".into())
                         .child(target),
                 )
-            })
-            .when(self.show_settings, |root| {
-                root.child(
+                .child(
                     div()
                         .debug_selector(|| "keyboard-ime".into())
                         .text_size(px(font_size::SM))
                         .child(self.settings.input_method.clone()),
-                )
-            });
+                );
+        }
         if self.picker {
-            root = root.child(
-                uniform_list(
-                    "keyboard-layout-list",
-                    self.layouts.len(),
-                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                        let theme = Theme::current(cx);
-                        range
-                            .map(|index| {
-                                let layout = this.layouts[index].clone();
-                                let id = format!("layout-{}-{}", layout.name, layout.variant);
-                                let label = format!(
-                                    "{} · {}{}",
-                                    layout.description,
-                                    layout.name,
-                                    if layout.variant.is_empty() {
-                                        String::new()
-                                    } else {
-                                        format!(" / {}", layout.variant)
-                                    }
-                                );
-                                div().h(px(62.)).w_full().child(
-                                    components::button(&theme, id, label, Variant::Default)
-                                        .w_full()
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.automatic = false;
-                                            this.picker = false;
-                                            this.select_layout(layout.clone(), cx);
-                                            cx.notify();
-                                        })),
-                                )
-                            })
-                            .collect()
-                    }),
-                )
-                .h(px(248.))
-                .w_full(),
-            );
+            root = root.child(self.layout_picker(cx));
         }
         if self.show_settings && self.loading {
             root = root.child(
@@ -551,118 +675,8 @@ impl Render for KeyboardView {
         if self.show_settings && self.automatic && self.settings.layout.is_none() {
             root = root.child(div().child(i18n::t(cx, "keyboard.unmatched")));
         }
-        if let Some(keyboard) = &self.keyboard {
-            // 見た目の値は実寸（[`KEY_UNIT`]）基準で定義されているため、キーサイズに比例させる。
-            let unit = self.unit;
-            let k = unit / KEY_UNIT;
-            // 既定の見た目はキーボード種類に基づき、隙間には全体設定のキー間隔（`key_gap`）倍率を適用する。
-            let appearance = self.appearance(cx);
-            let (gap, corner_radius) = (appearance.gap * k, appearance.corner_radius * k);
-            let stretch = preferences::get(cx).enter_stretch;
-            let keys = keyboard.keycaps(self.kind, stretch);
-            let mut swaps = std::mem::take(&mut self.swaps);
-            swaps.retain(|name, _| keys.iter().any(|key| key.name == *name));
-            let mut motion = Swaps {
-                swaps: &mut swaps,
-                now: design::drive::now(),
-                animated: design::drive::animated(cx),
-                moving: false,
-            };
-            let contents: Vec<_> = keys
-                .iter()
-                .map(|key| {
-                    let (width, height) = (key.width * unit - gap, key.height * unit - gap);
-                    key_legend(keyboard, key, width, height, k, &theme, window, &mut motion)
-                })
-                .collect();
-            let moving = motion.moving;
-            self.swaps = swaps;
-            // 動いている間は、描くたびに次のフレームの描き直しを頼む。頼むのは描いたときだけなので、動きの途中で描かれなく
-            // なった（設定のプレビューのページを離れた）ときも、パネルを描き続けることはない。
-            if moving {
-                design::drive::keep_drawing(window, cx);
-            }
-            let canvas = div()
-                .id("virtual-keyboard")
-                .debug_selector(|| "virtual-keyboard".into())
-                .relative()
-                .flex_shrink_0()
-                .w(px(keyboard.width(self.kind, stretch) * unit))
-                .h(px(self.kind.height() * unit))
-                // キーの文字サイズはキーサイズに合わせて決定済み（拡大するとはみ出す）。全域のフォントサイズ・太字設定には
-                // 従わず、全体の拡大は UI スケールに委ねる。
-                .text_exact()
-                .children(keys.into_iter().zip(contents).flat_map(|(key, content)| {
-                    let code = key.code;
-                    let sound = key_sound(&key.name);
-                    let button = components::shaped_button(
-                        &theme,
-                        format!("key-{}", key.name),
-                        key.outline(unit, gap),
-                        corner_radius,
-                    )
-                    .content(content)
-                    .selected(keyboard.is_on(code) || keyboard.latch(code) != Latch::Off)
-                    .absolute()
-                    .left(px(key.x * unit + gap / 2.))
-                    .top(px(key.y * unit + gap / 2.))
-                    .w(px(key.width * unit - gap))
-                    .h(px(key.height * unit - gap));
-                    let button = match keyboard.symbol_name(code) {
-                        Some("Muhenkan") => button.tooltip(i18n::t(cx, "keyboard.noconvert")),
-                        Some("Henkan_Mode") => button.tooltip(i18n::t(cx, "keyboard.convert")),
-                        _ => button,
-                    };
-                    // 押下判定はキーの見た目（隙間・角丸を除く）ではなく、隙間の半分を含むキーのセル全体で取る。
-                    // レーザーは手ブレするため、隙間や角への当たりによる押下失敗を防止する。
-                    // ホバー音もセル単位で鳴らす（セルは隙間なく並ぶため、隙間付近の手ブレで鳴り直さない）。
-                    let hover: gpui::SharedString = format!("key-{}", key.name).into();
-                    let cells = key.regions().into_iter().map(|(x, y, w, h)| {
-                        let hover = hover.clone();
-                        div()
-                            .absolute()
-                            .left(px(x * unit))
-                            .top(px(y * unit))
-                            .w(px(w * unit))
-                            .h(px(h * unit))
-                            .on_mouse_move(move |_, window, cx| {
-                                design::cue::hover(&hover, window, cx)
-                            })
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
-                                    let at = event.position;
-                                    this.press_down(
-                                        code,
-                                        sound,
-                                        kernel::Vec2::new(f32::from(at.x), f32::from(at.y)),
-                                        cx,
-                                    );
-                                }),
-                            )
-                            .on_mouse_up(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, _, _, _| this.release(code)),
-                            )
-                            .on_mouse_up_out(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, _, _, _| this.release(code)),
-                            )
-                            .into_any_element()
-                    });
-                    std::iter::once(button.into_any_element())
-                        .chain(cells.collect::<Vec<_>>())
-                        .collect::<Vec<_>>()
-                }));
-            root = root.child(
-                div()
-                    .id("keyboard-scroll")
-                    .flex_shrink_0()
-                    .h(px(self.kind.height() * unit))
-                    .overflow_x_scroll()
-                    .w_full()
-                    .child(canvas),
-            );
+        if let Some(keys) = self.keys(&theme, window, cx) {
+            root = root.child(keys);
         }
         root.text_color(rgba(theme.neutral_text))
             .when(self.show_settings, |root| {
@@ -675,204 +689,18 @@ impl Render for KeyboardView {
     }
 }
 
-/// 刻印の字の入れ替えの動き（[`swap::Swap`]）に要るもの。
-struct Swaps<'a> {
-    swaps: &'a mut HashMap<String, swap::Swap>,
-    now: std::time::Instant,
-    animated: bool,
-    /// 動いている途中のキーがあるか（次のフレームも描く）。
-    moving: bool,
-}
-
-/// キーの刻印（`width`×`height` のキー、縮尺 `k`）。置き方は [`legend::decorate`] が決め、ここはそのとおりに描く。
-///
-/// - 文字のキー: 主字を中央に、補助の字（Shift・AltGr・かな等）を薄く小さく空きに置く（[`legend::arrange`]）。
-///   Shift などで字が入れ替わるときは、字ごとに元の場所から新しい場所へ動かす（[`swap`]）。
-/// - Tab・Caps Lock・Shift・Backspace・Enter: 文字ではなくアイコンを薄く角に置く。キーボードの左半分のキーは左下、
-///   右半分のキーは右下。効いている間（単押しの Shift 等）はアイコンを塗りにし、
-/// - 固定（ロック）している間は、加えて右上に点を出す（アイコンのないロックキーも同じ）。
-#[allow(clippy::too_many_arguments)]
-fn key_legend(
-    keyboard: &Keyboard,
-    key: &Keycap,
-    width: f32,
-    height: f32,
-    k: f32,
-    theme: &Theme,
-    window: &Window,
-    motion: &mut Swaps,
-) -> gpui::AnyElement {
-    let (name, code) = (key.name.clone(), key.code);
-    let mut content = div().absolute().inset_0();
-    // キーの字は描画と同じく全域の文字の拡大・太字に従わないため、測るときも外す。
-    let mut measure = |text: &str, size: f32, bold: bool| {
-        let weight = if bold {
-            gpui::FontWeight::BOLD
-        } else {
-            gpui::FontWeight::NORMAL
-        };
-        f32::from(gpui::with_text_exact(true, || {
-            design::font::width(text.to_string(), size, weight, window)
-        }))
-    };
-    let marks = legend::decorate(keyboard, key, width, height, k, &mut measure);
-    for placed in &marks {
-        match &placed.mark {
-            Mark::Icon { icon, on } => {
-                let glyph = match icon {
-                    KeyIcon::Tab => &design::icons::ARROW_LINE_RIGHT,
-                    KeyIcon::CapsLock => &design::icons::ARROW_FAT_LINES_UP,
-                    KeyIcon::Shift => &design::icons::ARROW_FAT_UP,
-                    KeyIcon::Backspace => &design::icons::BACKSPACE,
-                    KeyIcon::Enter => &design::icons::ARROW_ELBOW_DOWN_LEFT,
-                    KeyIcon::Menu => &design::icons::LIST,
-                    KeyIcon::ZenkakuHankaku => &design::icons::TRANSLATE,
-                };
-                let selector = format!("legend-{name}-{}", keyboard.label(code));
-                let state = format!("icon-{name}-{}", if *on { "fill" } else { "regular" });
-                let color = if *on {
-                    theme.neutral_text
-                } else {
-                    theme.neutral_text_low
-                };
-                content = content.child(
-                    div()
-                        .debug_selector(move || selector)
-                        .absolute()
-                        .left(px(placed.left))
-                        .top(px(placed.top))
-                        .child(
-                            div().debug_selector(move || state).child(
-                                design::icon(glyph)
-                                    .weight(if *on {
-                                        design::Weight::Fill
-                                    } else {
-                                        design::Weight::Regular
-                                    })
-                                    .size(px(placed.width))
-                                    .color(rgba(color)),
-                            ),
-                        ),
-                );
-            }
-            // 字はまとめて、入れ替えの動きを通して描く。
-            Mark::Text { .. } => {}
-            // 固定を示す点。点のあるキーでは消灯中もキーより暗い点を出し、点く場所を示す。
-            Mark::Dot { lit } => {
-                let (selector, color) = if *lit {
-                    (format!("latch-{name}"), latch_dot_color(theme))
-                } else {
-                    (format!("latch-off-{name}"), theme.key_deck)
-                };
-                content = content.child(
-                    div()
-                        .debug_selector(move || selector)
-                        .absolute()
-                        .left(px(placed.left))
-                        .top(px(placed.top))
-                        .size(px(placed.width))
-                        .rounded(px(placed.width / 2.))
-                        .bg(rgba(color)),
-                );
-            }
-        }
-    }
-    let to = swap::inks(&marks, theme.neutral_text, theme.neutral_text_low);
-    let mut slot = motion.swaps.remove(&name);
-    let (inks, moving) = swap::Swap::show(
-        &mut slot,
-        to,
-        (width, height, k),
-        motion.now,
-        motion.animated,
-    );
-    motion.moving |= moving;
-    if let Some(slot) = slot {
-        motion.swaps.insert(name.clone(), slot);
-    }
-    for ink in inks {
-        let selector = format!("{}-{name}-{}", ink.role.selector(), ink.text);
-        // 矢印はキャレットのアイコン（主字は太線、補助の字は細線で薄く）。
-        if let Some(icon) = legend::caret(&ink.text) {
-            let weight = if ink.bold() {
-                design::Weight::Bold
-            } else {
-                design::Weight::Regular
-            };
-            content = content.child(
-                div()
-                    .debug_selector(move || selector)
-                    .absolute()
-                    .left(px(ink.left))
-                    .top(px(ink.top))
-                    .size(px(ink.size))
-                    .child(
-                        design::icon(icon)
-                            .weight(weight)
-                            .size(px(ink.size))
-                            .color(rgba(ink.color)),
-                    ),
-            );
-            continue;
-        }
-        content = content.child(
-            div()
-                .debug_selector(move || selector)
-                .absolute()
-                .left(px(ink.left))
-                .top(px(ink.top))
-                .whitespace_nowrap()
-                .text_size(px(ink.size))
-                .line_height(px(ink.size))
-                .font_weight(gpui::FontWeight(ink.weight))
-                .text_color(rgba(ink.color))
-                .child(ink.text),
-        );
-    }
-    content.into_any_element()
-}
-
-/// 固定の点の色。点は押下中の色のキーに載るため、その色と 3:1（WCAG の図形のコントラスト）以上の差がある色を選ぶ。
-/// アクセントの塗りの色、アクセントの字の色の順に試し、どちらも見分けにくいとき（パーソナルカラーを無彩色にした
-/// 場合など）は、キーの字の色にする。
-fn latch_dot_color(theme: &Theme) -> u32 {
-    [theme.accent_solid, theme.accent_text]
-        .into_iter()
-        .find(|&color| design::contrast(color, theme.key_active) >= 3.0)
-        .unwrap_or(theme.neutral_text)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        super::{
+            legend::{self, Mark},
+            sound::{PITCH_JITTER, SPACEBAR_SOUND, TAP_SOUND},
+        },
+        *,
+    };
     use gpui::TestAppContext;
-    use kernel::subsystems::keyboard::Database;
+    use kernel::subsystems::keyboard::{Database, Keycap};
     use std::{cell::Cell, rc::Rc};
-
-    #[test]
-    fn the_latch_dot_stays_visible_on_the_pressed_key_whatever_the_accent() {
-        for mode in [design::Mode::Light, design::Mode::Dark] {
-            // 既定のアクセントでは、点はアクセントの色のまま、押下中のキーと見分けられる。
-            let theme = Theme::of(mode);
-            let dot = latch_dot_color(&theme);
-            assert!(
-                dot == theme.accent_solid || dot == theme.accent_text,
-                "{mode:?}"
-            );
-            assert!(design::contrast(dot, theme.key_active) >= 3.0, "{mode:?}");
-            // 押下中のキーと同じ色のアクセント（無彩色のパーソナルカラー）では、点をキーの字の色にする。
-            let grey = Theme {
-                accent_solid: theme.key_active,
-                accent_text: theme.key_active,
-                ..theme
-            };
-            assert_eq!(latch_dot_color(&grey), grey.neutral_text, "{mode:?}");
-            assert!(
-                design::contrast(grey.neutral_text, grey.key_active) >= 3.0,
-                "{mode:?}"
-            );
-        }
-    }
 
     fn ready(db: &Database, layout: &str, kind: KeyboardType) -> KeyboardView {
         let layout = Layout::new(layout, "");
@@ -964,15 +792,6 @@ mod tests {
                 assert_eq!(cx.debug_bounds("key-HENK").is_some(), layout == "jp");
             }
         }
-    }
-
-    #[test]
-    fn key_sounds_vary_in_pitch_within_the_jitter() {
-        let pitches: Vec<f32> = (0..64).map(|_| jittered_pitch()).collect();
-        assert!(pitches.iter().all(|p| (p - 1.).abs() <= PITCH_JITTER));
-        assert!(pitches.iter().any(|p| *p != pitches[0]));
-        assert_eq!(key_sound("SPCE"), SPACEBAR_SOUND);
-        assert_eq!(key_sound("AC01"), TAP_SOUND);
     }
 
     /// キー押下時に、配置先パネルに対して該当キーの位置から音を再生する要求を発行する。

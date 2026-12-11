@@ -1,0 +1,213 @@
+//! キー 1 つの刻印を描く。置き方は [`legend::decorate`] が決め、ここはそのとおりに描く。
+use super::{
+    legend::{self, Mark, Placed},
+    swap,
+};
+use design::Theme;
+use gpui::{Window, div, prelude::*, px, rgba};
+use kernel::subsystems::keyboard::{KeyIcon, Keyboard, Keycap};
+use std::collections::HashMap;
+
+/// 刻印の字の入れ替えの動き（[`swap::Swap`]）に要るもの。
+pub(super) struct Swaps<'a> {
+    pub swaps: &'a mut HashMap<String, swap::Swap>,
+    pub now: std::time::Instant,
+    pub animated: bool,
+    /// 動いている途中のキーがあるか（次のフレームも描く）。
+    pub moving: bool,
+}
+
+/// キーの刻印（`width`×`height` のキー、縮尺 `k`）。
+///
+/// - 文字のキー: 主字を中央に、補助の字（Shift・AltGr・かな等）を薄く小さく空きに置く（[`legend::arrange`]）。
+///   Shift などで字が入れ替わるときは、字ごとに元の場所から新しい場所へ動かす（[`swap`]）。
+/// - Tab・Caps Lock・Shift・Backspace・Enter など: 文字ではなくアイコンを薄く下の角に置く（文字のキーの塊の左半分の
+///   キーは左下、右半分のキーは右下）。効いている間（単押しの Shift 等）はアイコンを塗りにする。
+/// - 固定（ロック）できるキー: アイコンと同じ側の上の角に点を出し、固定している間だけ点ける。
+#[allow(clippy::too_many_arguments)]
+pub(super) fn key_legend(
+    keyboard: &Keyboard,
+    key: &Keycap,
+    width: f32,
+    height: f32,
+    k: f32,
+    theme: &Theme,
+    window: &Window,
+    motion: &mut Swaps,
+) -> gpui::AnyElement {
+    let name = &key.name;
+    // キーの字は描画と同じく全域の文字の拡大・太字に従わないため、測るときも外す。
+    let mut measure = |text: &str, size: f32, bold: bool| {
+        let weight = if bold {
+            gpui::FontWeight::BOLD
+        } else {
+            gpui::FontWeight::NORMAL
+        };
+        f32::from(gpui::with_text_exact(true, || {
+            design::font::width(text.to_string(), size, weight, window)
+        }))
+    };
+    let marks = legend::decorate(keyboard, key, width, height, k, &mut measure);
+    let mut content = div().absolute().inset_0();
+    for placed in &marks {
+        match &placed.mark {
+            Mark::Icon { icon, on } => {
+                let selector = format!("legend-{name}-{}", keyboard.label(key.code));
+                content = content.child(icon_mark(placed, *icon, *on, selector, name, theme));
+            }
+            // 字はまとめて、入れ替えの動きを通して描く。
+            Mark::Text { .. } => {}
+            Mark::Dot { lit } => content = content.child(dot_mark(placed, *lit, name, theme)),
+        }
+    }
+    let to = swap::inks(&marks, theme.neutral_text, theme.neutral_text_low);
+    let mut slot = motion.swaps.remove(name);
+    let (inks, moving) = swap::Swap::show(
+        &mut slot,
+        to,
+        (width, height, k),
+        motion.now,
+        motion.animated,
+    );
+    motion.moving |= moving;
+    if let Some(slot) = slot {
+        motion.swaps.insert(name.clone(), slot);
+    }
+    content
+        .children(inks.into_iter().map(|ink| ink_mark(ink, name)))
+        .into_any_element()
+}
+
+/// 刻印のアイコン（[`KeyIcon`]）の図柄。
+fn icon_glyph(icon: KeyIcon) -> &'static design::Icon {
+    match icon {
+        KeyIcon::Tab => &design::icons::ARROW_LINE_RIGHT,
+        KeyIcon::CapsLock => &design::icons::ARROW_FAT_LINES_UP,
+        KeyIcon::Shift => &design::icons::ARROW_FAT_UP,
+        KeyIcon::Backspace => &design::icons::BACKSPACE,
+        KeyIcon::Enter => &design::icons::ARROW_ELBOW_DOWN_LEFT,
+        KeyIcon::Menu => &design::icons::LIST,
+        KeyIcon::ZenkakuHankaku => &design::icons::TRANSLATE,
+    }
+}
+
+/// 名前の代わりのアイコン。効いている間（`on`）は塗りにして濃くする。
+fn icon_mark(
+    placed: &Placed,
+    icon: KeyIcon,
+    on: bool,
+    selector: String,
+    name: &str,
+    theme: &Theme,
+) -> gpui::Div {
+    let state = format!("icon-{name}-{}", if on { "fill" } else { "regular" });
+    let (weight, color) = if on {
+        (design::Weight::Fill, theme.neutral_text)
+    } else {
+        (design::Weight::Regular, theme.neutral_text_low)
+    };
+    div()
+        .debug_selector(move || selector)
+        .absolute()
+        .left(px(placed.left))
+        .top(px(placed.top))
+        .child(
+            div().debug_selector(move || state).child(
+                design::icon(icon_glyph(icon))
+                    .weight(weight)
+                    .size(px(placed.width))
+                    .color(rgba(color)),
+            ),
+        )
+}
+
+/// 固定を示す点。点のあるキーでは消灯中もキーより暗い点を出し、点く場所を示す。
+fn dot_mark(placed: &Placed, lit: bool, name: &str, theme: &Theme) -> gpui::Div {
+    let (selector, color) = if lit {
+        (format!("latch-{name}"), latch_dot_color(theme))
+    } else {
+        (format!("latch-off-{name}"), theme.key_deck)
+    };
+    div()
+        .debug_selector(move || selector)
+        .absolute()
+        .left(px(placed.left))
+        .top(px(placed.top))
+        .size(px(placed.width))
+        .rounded(px(placed.width / 2.))
+        .bg(rgba(color))
+}
+
+/// 字 1 つ。矢印はキャレットのアイコン（主字は太線、補助の字は細線で薄く）。
+fn ink_mark(ink: swap::Ink, name: &str) -> gpui::AnyElement {
+    let selector = format!("{}-{name}-{}", ink.role.selector(), ink.text);
+    let place = div()
+        .debug_selector(move || selector)
+        .absolute()
+        .left(px(ink.left))
+        .top(px(ink.top));
+    if let Some(icon) = legend::caret(&ink.text) {
+        let weight = if ink.bold() {
+            design::Weight::Bold
+        } else {
+            design::Weight::Regular
+        };
+        return place
+            .size(px(ink.size))
+            .child(
+                design::icon(icon)
+                    .weight(weight)
+                    .size(px(ink.size))
+                    .color(rgba(ink.color)),
+            )
+            .into_any_element();
+    }
+    place
+        .whitespace_nowrap()
+        .text_size(px(ink.size))
+        .line_height(px(ink.size))
+        .font_weight(gpui::FontWeight(ink.weight))
+        .text_color(rgba(ink.color))
+        .child(ink.text)
+        .into_any_element()
+}
+
+/// 固定の点の色。点は押下中の色のキーに載るため、その色と 3:1（WCAG の図形のコントラスト）以上の差がある色を選ぶ。
+/// アクセントの塗りの色、アクセントの字の色の順に試し、どちらも見分けにくいとき（パーソナルカラーを無彩色にした
+/// 場合など）は、キーの字の色にする。
+fn latch_dot_color(theme: &Theme) -> u32 {
+    [theme.accent_solid, theme.accent_text]
+        .into_iter()
+        .find(|&color| design::contrast(color, theme.key_active) >= 3.0)
+        .unwrap_or(theme.neutral_text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_latch_dot_stays_visible_on_the_pressed_key_whatever_the_accent() {
+        for mode in [design::Mode::Light, design::Mode::Dark] {
+            // 既定のアクセントでは、点はアクセントの色のまま、押下中のキーと見分けられる。
+            let theme = Theme::of(mode);
+            let dot = latch_dot_color(&theme);
+            assert!(
+                dot == theme.accent_solid || dot == theme.accent_text,
+                "{mode:?}"
+            );
+            assert!(design::contrast(dot, theme.key_active) >= 3.0, "{mode:?}");
+            // 押下中のキーと同じ色のアクセント（無彩色のパーソナルカラー）では、点をキーの字の色にする。
+            let grey = Theme {
+                accent_solid: theme.key_active,
+                accent_text: theme.key_active,
+                ..theme
+            };
+            assert_eq!(latch_dot_color(&grey), grey.neutral_text, "{mode:?}");
+            assert!(
+                design::contrast(grey.neutral_text, grey.key_active) >= 3.0,
+                "{mode:?}"
+            );
+        }
+    }
+}

@@ -1,0 +1,259 @@
+//! 召喚したキーボードのパネル（地にキーと閉じるボタンを載せる）と、その大きさ・置き方。設定の見本（[`preview`]）も
+//! 同じ地に描く。
+use super::{InputRouting, KeyboardView, keyboard_kind, view::KEY_UNIT};
+use gpui::{App, AppContext, Context, Window, prelude::*};
+use kernel::{PanelCommand, PanelId, Vec2, subsystems::keyboard::KeyboardType};
+
+/// F キーの段の右端（F12 の右端。1u）。ここからメインのキーの右端まで（1u と右端を伸ばした分）に閉じるボタンを置く。
+const FUNCTION_ROW_END_U: f32 = 14.;
+
+/// 閉じるボタン。F12 の右、メインのキーの右端の列（1u と右端を伸ばした分 `stretch`）に、キーと同じ形・隙間（`gap`）・
+/// 角丸（`radius`）・色で置く。右端を伸ばすと、右端のキー（Backspace など）と一緒に伸びる。キー 1u の大きさは `unit`
+/// （px）、`inset` はキーの並びの左上の、親の中での位置（px）。親の子としてキーより後（上に重ねる）に置く。
+/// 押す・ホバーの振る舞い（パネルでは赤くして閉じる、設定のプレビューでは押せない見本）は呼び出し側が付ける。
+fn close_key(
+    theme: &design::Theme,
+    stretch: f32,
+    gap: f32,
+    radius: f32,
+    unit: f32,
+    inset: f32,
+) -> design::components::ShapedButton {
+    let (width, height) = ((1. + stretch) * unit - gap, unit - gap);
+    let k = unit / KEY_UNIT;
+    design::components::shaped_button(
+        theme,
+        "close-keyboard",
+        vec![(0., 0.), (width, 0.), (width, height), (0., height)],
+        radius,
+    )
+    .content(
+        design::icon(&design::icons::X)
+            .weight(design::Weight::Bold)
+            .size(gpui::px(design::font_size::LG * k)),
+    )
+    .absolute()
+    .left(gpui::px(inset + FUNCTION_ROW_END_U * unit + gap / 2.))
+    .top(gpui::px(inset + gap / 2.))
+    .w(gpui::px(width))
+    .h(gpui::px(height))
+}
+
+/// 地の内側の、キーの並びのまわりの余白（px）。召喚したキーボードも設定の見本も同じ。
+const PADDING: f32 = design::spacing::LG;
+/// パネルの縁からキーの並びまで（px）。パネルの影の余白と地の内側の余白。
+pub(super) const INSET: f32 = design::components::PANEL_MARGIN + PADDING;
+
+/// 種類（`kind`）で幅 `width`（1u。右端を伸ばせば `kind.width()` より広い）のキーがちょうど収まるパネル解像度。
+pub(super) fn panel_resolution(kind: KeyboardType, width: f32) -> (u32, u32) {
+    let inset = 2. * INSET;
+    (
+        (width * KEY_UNIT + inset).ceil() as u32,
+        (kind.height() * KEY_UNIT + inset).ceil() as u32,
+    )
+}
+
+/// ホームポジション（F と J の間、G と H の境目）の、キー列左端からの位置（1u。`geometry::keycaps` の AC 段）。
+const HOME_U: f32 = 6.75;
+
+/// コントローラを握ったまま、手首を手の甲側（外側）へ無理なく傾けられる角度（rad）。
+const WRIST_TILT: f32 = 22.5 * std::f32::consts::PI / 180.;
+/// タイピング時の手（コントローラ先端）からキーボードまでの距離（m）。キーボードは頭の前方 0.8m（`TYPING_AT`）、手はその約 35cm 手前。
+// ponytail: 目安の固定値で、合わなければここを調整する。個人に合わせる場合は、起動時の手との距離からサイズを決定する。
+pub(super) const HAND_DISTANCE: f32 = 0.45;
+/// 等倍（設定のサイズ `keyboard_scale` = 1）の、手首で端まで届くサイズに対する倍率（実機で調整した値）。
+pub(super) const SIZE_SCALE: f32 = 3.75;
+
+/// 種類（`kind`）と幅 `width`（1u）、設定のサイズ（`scale`）での標準サイズ（m。UI スケール適用前）。キーサイズは種類と
+/// 幅によらず統一する。
+/// 等倍は、既定で最も幅広いフルサイズで、ホームポジションに向けた手首を外側へ [`WRIST_TILT`] 傾けると遠い方のキー端に届く
+/// サイズの [`SIZE_SCALE`] 倍。
+pub(super) fn panel_size(kind: KeyboardType, width: f32, scale: f32) -> Vec2 {
+    let (w, h) = panel_resolution(kind, width);
+    let full = KeyboardType::Full.width();
+    let far = HOME_U.max(full - HOME_U) * KEY_UNIT;
+    Vec2::new(w as f32, h as f32) * (scale * SIZE_SCALE * HAND_DISTANCE * WRIST_TILT.tan() / far)
+}
+
+/// パネル幅に対する、中心基準のホームポジション横位置（割合）。キー列はパネル左余白の内側から始まる。
+pub(super) fn home_offset(resolution: (u32, u32)) -> f32 {
+    (INSET + HOME_U * KEY_UNIT) / resolution.0 as f32 - 0.5
+}
+
+/// グラブするとパネル中心ではなくホームポジションを手で移動して頭へ向ける（ホームポジションを中心に角度が付く）。
+/// 位置は幅 `width_m`（m）のパネルのローカル座標（m）。
+pub(super) fn grab_anchor(resolution: (u32, u32), width_m: f32) -> kernel::Pose {
+    kernel::Pose::new(
+        kernel::vr::Vec3::X * home_offset(resolution) * width_m,
+        kernel::vr::Quat::IDENTITY,
+    )
+}
+
+pub(super) struct KeyboardPanel {
+    panel: PanelId,
+    /// パネルサイズを合わせてある種類（閉じるボタンの幅もこれで決まる）とキーの並びの幅（1u）、設定のサイズ。
+    kind: KeyboardType,
+    width: f32,
+    scale: f32,
+    pub(super) keyboard: gpui::Entity<KeyboardView>,
+}
+
+impl KeyboardPanel {
+    /// パネル `panel` に、`target` へ打つキーボードを、種類 `kind`・幅 `width`（1u）・設定のサイズ `scale` で載せる。
+    pub(super) fn new(
+        panel: PanelId,
+        target: PanelId,
+        kind: KeyboardType,
+        width: f32,
+        scale: f32,
+        cx: &mut App,
+    ) -> Self {
+        Self {
+            panel,
+            kind,
+            width,
+            scale,
+            keyboard: cx.new(|cx| {
+                let mut keyboard = KeyboardView::new(panel, cx);
+                keyboard.target = target;
+                keyboard.show_settings = false;
+                keyboard
+            }),
+        }
+    }
+}
+
+impl Render for KeyboardPanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = design::Theme::current(cx);
+        let panel = self.panel;
+        // 譲られたら（[`hand_over_os_keyboard`]）打つ先を合わせる。
+        let target = cx
+            .try_global::<InputRouting>()
+            .and_then(|r| r.active)
+            .filter(|s| s.panel == Some(panel))
+            .map(|s| s.target);
+        if let Some(target) = target {
+            self.keyboard.update(cx, |keyboard, cx| {
+                if keyboard.target != target {
+                    keyboard.target = target;
+                    cx.notify();
+                }
+            });
+        }
+        // 種類か幅（右端の伸ばし）か設定の大きさが変わったら、キーがちょうど収まる解像度と、その標準の大きさに
+        // パネルを変える。ホームポジションは空間で動かさない（打っている手の下からキーが逃げない）。
+        let (kind, scale) = (keyboard_kind(cx), preferences::get(cx).keyboard_scale);
+        let width = self.keyboard.read(cx).width_for(kind, cx);
+        if (kind, width, scale) != (self.kind, self.width, self.scale) {
+            let (to, size) = (
+                panel_resolution(kind, width),
+                panel_size(kind, width, scale),
+            );
+            (self.kind, self.width, self.scale) = (kind, width, scale);
+            crate::commands(
+                panel,
+                [
+                    PanelCommand::Resize(to.0, to.1),
+                    PanelCommand::FitHeight(size.y),
+                    // 中心を基準に大きさが変わってずれたホームポジションを、元の所へ戻す。
+                    PanelCommand::MoveGrabAnchor(grab_anchor(to, size.x)),
+                ],
+                cx,
+            );
+        }
+        let key = self.keyboard.read(cx).appearance(cx);
+        let close = close_key(
+            &theme,
+            self.width - self.kind.width(),
+            key.gap,
+            key.corner_radius,
+            KEY_UNIT,
+            PADDING,
+        )
+        .tooltip(i18n::t(cx, "common.close"))
+        // ホバーと押下で赤くし、X を赤の上で読める色にする（閉じる操作の印）。
+        .danger_on_hover(&theme)
+        .on_click(move |_, _, cx| {
+            crate::command(panel, PanelCommand::Close, cx);
+        });
+        // キーを明るく浮かせるため、地はカードではなくキーボードの地（`key_deck`）。
+        let card = design::components::card_panel(&theme)
+            .bg(gpui::rgba(theme.key_deck))
+            .flex()
+            .flex_col()
+            .gap(gpui::px(design::spacing::SM))
+            .p(gpui::px(PADDING));
+        card.child(self.keyboard.clone()).child(close)
+    }
+}
+
+/// 見本: 召喚したキーボードと同じ地（カードと余白）に `keys`（[`KeyboardView::preview`]）と押せない閉じるボタンを
+/// 載せ、置かれた場所に収まるいちばん大きい縮尺（実寸まで）で、その中央に描く。場所の大きさは呼び出し側が決める。
+/// 地は `keyboard-preview-card`。場所を測ってから組むので、種類や場所の幅が変わってもはみ出さない。
+pub fn preview(keys: &gpui::Entity<KeyboardView>, cx: &App) -> impl IntoElement + use<> {
+    let (theme, kind, keys) = (design::Theme::current(cx), keyboard_kind(cx), keys.clone());
+    gpui::canvas(
+        move |bounds, window, cx| {
+            // 実寸の地（キー + 四方の余白）が場所に収まる倍率。場所が無ければ（開いた直後の窓など）描かない。
+            let pad = PADDING;
+            let fit =
+                |room: gpui::Pixels, units: f32| f32::from(room) / (units * KEY_UNIT + 2. * pad);
+            let (width, height) = (bounds.size.width, bounds.size.height);
+            let units = keys.read(cx).width_for(kind, cx);
+            let k = fit(width, units).min(fit(height, kind.height())).min(1.);
+            if k.is_nan() || k <= 0. {
+                return None;
+            }
+            let unit = k * KEY_UNIT;
+            let appearance = keys.update(cx, |keys, cx| {
+                keys.unit = unit;
+                keys.appearance(cx)
+            });
+            // 召喚したキーボードと同じ所に閉じるボタンを描く（押せない見本）。
+            let close = close_key(
+                &theme,
+                units - kind.width(),
+                appearance.gap * k,
+                appearance.corner_radius * k,
+                unit,
+                0.,
+            )
+            .inert();
+            let card = design::components::card(&theme)
+                .bg(gpui::rgba(theme.key_deck))
+                // キーボードの地は設定の背景に近い色のため、影で浮かせ、細い縁を添えて輪郭を見せる。
+                .shadow(design::components::raised_shadow(
+                    theme.neutral_border_subtle,
+                ))
+                .debug_selector(|| "keyboard-preview-card".into())
+                .flex_none()
+                .rounded(gpui::px(design::radius::XL * k))
+                .p(gpui::px(pad * k))
+                .child(
+                    gpui::div()
+                        .relative()
+                        .w(gpui::px(units * unit))
+                        .h(gpui::px(kind.height() * unit))
+                        .child(keys)
+                        .child(close),
+                );
+            let mut place = gpui::div()
+                .w(width)
+                .h(height)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(card)
+                .into_any_element();
+            place.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+            Some(place)
+        },
+        |_, place, window, cx| {
+            if let Some(mut place) = place {
+                place.paint(window, cx)
+            }
+        },
+    )
+    .size_full()
+}

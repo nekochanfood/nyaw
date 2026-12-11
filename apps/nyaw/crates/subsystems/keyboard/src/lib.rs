@@ -309,6 +309,10 @@ impl Stroke {
     }
 }
 
+/// Caps Lock と Num Lock のキーの evdev のキーコード。
+const CAPS_LOCK: u16 = 58;
+const NUM_LOCK: u16 = 69;
+
 pub struct Keyboard {
     pub layout: Layout,
     lookup: LookupTable,
@@ -334,14 +338,14 @@ impl Keyboard {
         let (was_caps, was_num) = self.system_locks;
         for (code, changed, before, after, lock) in [
             (
-                58,
+                CAPS_LOCK,
                 was_caps != caps,
                 locked & ModifierMask::LOCK.0 != 0,
                 caps,
                 "Caps_Lock",
             ),
             (
-                69,
+                NUM_LOCK,
                 was_num != num,
                 locked & ModifierMask::MOD2.0 != 0,
                 num,
@@ -544,7 +548,8 @@ impl Keyboard {
 
     fn stroke(&mut self, code: u16) -> Stroke {
         let symbols = self.symbols(code);
-        let mods = self.components.mods.0;
+        let mods = self.components.mods;
+        let has = |mask: ModifierMask| mods.0 & mask.0 != 0;
         let mut stroke = Stroke {
             code,
             held: self
@@ -554,10 +559,10 @@ impl Keyboard {
                 .filter(|k| *k != code)
                 .collect(),
             symbols,
-            control: mods & 4 != 0,
-            alt: mods & 8 != 0,
-            super_key: mods & 64 != 0,
-            shift: mods & 1 != 0,
+            control: has(ModifierMask::CONTROL),
+            alt: has(ModifierMask::MOD1),
+            super_key: has(ModifierMask::MOD4),
+            shift: has(ModifierMask::SHIFT),
             ..Stroke::default()
         };
         if !stroke.shortcut() {

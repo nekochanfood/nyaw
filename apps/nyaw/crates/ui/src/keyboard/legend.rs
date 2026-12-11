@@ -303,7 +303,7 @@ pub fn corner(
         text: text.to_string(),
         size,
         bold: false,
-        left: if on_left { inset } else { width - inset - w },
+        left: side_left(on_left, inset, width, w),
         top: height - inset - size,
         width: w,
     }
@@ -323,6 +323,11 @@ const MAIN_BLOCK_WIDTH: f32 = 15.;
 /// フルサイズでもスペースの右の Alt・AltGr が右下になるよう、キーボード全体ではなく文字のキーの塊で分ける。
 pub fn icon_on_left(key_center_x: f32) -> bool {
     key_center_x < MAIN_BLOCK_WIDTH / 2.
+}
+
+/// 幅 `width` のキーの、縁から `inset` 離した左（`on_left`）か右の角に置く、幅 `size` のものの左端。
+fn side_left(on_left: bool, inset: f32, width: f32, size: f32) -> f32 {
+    if on_left { inset } else { width - inset - size }
 }
 
 /// キーに置く刻印の 1 つ。
@@ -370,7 +375,7 @@ impl Placed {
     }
 }
 
-/// キー `key`（見た目の大きさ `width`×`height`、縮尺 `k`）に置く刻印のすべて。描画（`view::key_legend`）はこのとおりに
+/// キー `key`（見た目の大きさ `width`×`height`、縮尺 `k`）に置く刻印のすべて。描画（`keycap::key_legend`）はこのとおりに
 /// 置くため、配置の検証（全配列・全種類のテスト）もこれを確かめる。
 ///
 /// - アイコンのキー（[`Keyboard::icon`]）: アイコンを下の角（[`icon_on_left`]）に。
@@ -404,7 +409,7 @@ pub fn decorate(
         let (size, inset) = (ICON_SIZE * k, ICON_INSET * k);
         vec![Placed {
             mark: Mark::Icon { icon, on },
-            left: if on_left { inset } else { width - inset - size },
+            left: side_left(on_left, inset, width, size),
             top: height - inset - size,
             width: size,
             height: size,
@@ -426,7 +431,7 @@ pub fn decorate(
             mark: Mark::Dot {
                 lit: keyboard.latch(code) == Latch::Locked,
             },
-            left: if on_left { inset } else { width - inset - size },
+            left: side_left(on_left, inset, width, size),
             top: inset,
             width: size,
             height: size,

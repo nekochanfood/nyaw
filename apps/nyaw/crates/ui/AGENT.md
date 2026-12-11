@@ -42,7 +42,11 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 |---|---|
 | `nyaw.rs` | nyaw の `Shell` の実装（`Nyaw`）、`run` / `run_with`、掴む音とドックの音、言語の設定の変換。 |
 | `cue.rs` / `link.rs` | 部品の依頼を受けて、効果音を再生し、リンクの確認を表示する。 |
-| `keyboard.rs` | 仮想キーボード。 |
+| `keyboard.rs` | 仮想キーボード: 入力の送り先（`InputRouting`）、キーボードの召喚と片付け。 |
+| `keyboard/panel.rs` | 召喚したキーボードのパネル（`KeyboardPanel`）と閉じるボタン、パネルの大きさと置き方、設定の見本（`preview`）。 |
+| `keyboard/view.rs` | キーを並べて押させるビュー（`KeyboardView`）: 配列の読み込みと OS への追従、押下・リピート、設定の操作。 |
+| `keyboard/keycap.rs` / `keyboard/legend.rs` / `keyboard/swap.rs` | キー 1 つの刻印の描画 / 刻印の置き方（描画から切り離した計算） / 刻印の字の入れ替えの動き。 |
+| `keyboard/sound.rs` | キーを押したときの音。 |
 | `mirror.rs` | 画面配信のパネル。 |
 | `prefs.rs` | 設定画面とセットアップで共有する部品。 |
 | `nav_bar.rs` | パネル共通ナビゲーションバー（`NavBar`）の実装と寸法。 |
@@ -129,7 +133,7 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 
 ### キートップの刻印
 
-キーに置く刻印のすべて（字・アイコン・固定の点）は `keyboard/legend.rs` の `decorate` が決める（描画から切り離した純粋な関数。字の配置は `arrange`・`corner`・`bottom_center`）。描画（`view::key_legend`）はこの計画のとおりに置くだけにし、置き方の検証は計画に対して行う。
+キーに置く刻印のすべて（字・アイコン・固定の点）は `keyboard/legend.rs` の `decorate` が決める（描画から切り離した純粋な関数。字の配置は `arrange`・`corner`・`bottom_center`）。描画（`keycap::key_legend`）はこの計画のとおりに置くだけにし、置き方の検証は計画に対して行う。
 
 - **テスト**: `view` の `legends_fit_inside_their_keys_on_every_layout` は、全配列・全種類（6 角形の Enter は右端をいちばん伸ばした並びも）・Shift の 3 状態（そのまま・次の 1 打だけ・固定）で、刻印がキーの内側（6 角形の Enter の切り欠きを除く）に収まり互いに重ならないこと、字が読める大きさ以上であること、アイコン・角の名前の左右の角、ファンクションキーと 9 キーの名前が下の中央にあること、固定の点が点のあるキーにだけアイコンと同じ側の上の角に 1 つあり固定中だけ点くこと、キャレットが正方形であること、スペースが無地であることを確かめる（`decoration_failures`）。字幅はパネルの描画と同じ文字処理 `kernel::rendering::gpui::text_system` で測る（ヘッドレスのプラットフォームの文字処理は字幅を一律にする代替のため使わない）。`the_drawn_legends_follow_the_plan` は、代表的な配列（ANSI・JIS・ISO・韓国・キリル）×3 種類×Shift の有無で、描いた刻印の位置が計画と一致することを確かめる。
 - **画像**: GPU のテスト `keyboard_shots`（`XKB_DEFAULT_LAYOUT` の配列）が 3 種類の大きさと右端を伸ばした並び、Shift の入れ替えの連番画像（止めた時計を 1/60 秒ずつ進めて写す）を `target/tmp` に書き出す。画像の比較による回帰テストは、書体と GPU の差で画素が揺れるため設けず、配置は上の計画のテストで守る。
