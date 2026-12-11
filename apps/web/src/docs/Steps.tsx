@@ -29,7 +29,7 @@ export function Step({
   return (
     <li className="docs-step relative pb-5 pl-8 last:pb-0">
       <span className="docs-step-number" aria-hidden>
-        <Digit n={n} size="1.0625rem" />
+        <Digit n={n} size="0.9375rem" />
       </span>
       {title && (
         <div className="mb-1 text-base leading-6 font-bold text-neutral-text sm:text-[1.0625rem]">

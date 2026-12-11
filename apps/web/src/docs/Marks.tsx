@@ -238,7 +238,7 @@ export function Mark({ n }: { n: number }) {
       style={{ backgroundColor: MARK_FILL, color: MARK_TEXT }}
       className="mr-1.5 inline-flex size-[1.4em] -translate-y-[0.06em] items-center justify-center rounded-full align-middle text-[0.78em] leading-none font-bold tabular-nums"
     >
-      <Digit n={n} size="1.3em" />
+      <Digit n={n} size="1.1em" />
     </span>
   );
 }

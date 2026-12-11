@@ -77,6 +77,7 @@
     "carousel_previous": "前へ",
     "carousel_next": "次へ",
     "env_label": "表示中の環境",
+    "env_target": "対象の環境",
     "env_os": "OS",
     "env_wm": "デスクトップ環境",
     "env_runtime": "VR ランタイム",

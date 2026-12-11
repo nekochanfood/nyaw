@@ -9,8 +9,8 @@ import { getDocEntry } from "@/docs/collection";
 import { DocsBar } from "@/docs/DocsBar";
 import { DocsSidebar } from "@/docs/DocsNav";
 import { DocsToc } from "@/docs/DocsToc";
-import { type EnvAxis } from "@/docs/docEnv";
-import { EnvBar } from "@/docs/EnvSwitch";
+import { type DocEnv, type EnvAxis } from "@/docs/docEnv";
+import { EnvBar, EnvTarget } from "@/docs/EnvSwitch";
 import type { getDocsPage } from "@/docs/getDocsPage";
 import { mdxComponents } from "@/docs/mdx";
 import { QABadge } from "@/docs/QA";
@@ -71,6 +71,7 @@ function Article({
   const MDX = page.body;
   const headings = outlineHeadings(toc);
   const reading = useReadingPosition(headings.map((heading) => heading.id));
+  const target = "target" in page && page.target ? (page.target as Partial<DocEnv>) : undefined;
   const env = "env" in page && Array.isArray(page.env) ? (page.env as readonly EnvAxis[]) : [];
   return (
     <DocsPage
@@ -87,6 +88,7 @@ function Article({
           {question && <QABadge kind="Q" />}
           {page.title}
         </DocsTitle>
+        {target && <EnvTarget target={target} />}
         {env.length > 0 && <EnvBar axes={env} />}
       </div>
       <DocsBody>
