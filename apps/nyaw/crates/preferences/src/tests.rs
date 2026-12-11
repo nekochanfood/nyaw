@@ -104,6 +104,18 @@ fn values_parse_and_reject_unknown_names() {
     assert_eq!(corner.side(), (1.0, -1.0));
     assert!(rejects("toast.anchor = \"center\""));
     assert!(rejects("wrist.design = \"sundial\""));
+    assert_eq!(load("").plugin_theme, ThemeChoice::Standard);
+    let ocean = load("design.plugin_theme = \"io.github.someone.themes/ocean\"").plugin_theme;
+    assert_eq!(
+        ocean,
+        ThemeChoice::plugin("io.github.someone.themes/ocean").unwrap()
+    );
+    assert_eq!(ocean.key(), "io.github.someone.themes/ocean");
+    assert_eq!(
+        load("design.plugin_theme = \"standard\"").plugin_theme,
+        ThemeChoice::Standard
+    );
+    assert!(rejects("design.plugin_theme = \"ocean\""));
     // プラグインの文字盤は `<プラグインの ID>/<文字盤の ID>` で選ぶ（プラグインが無くても選んだまま残す）。
     let face = load("wrist.design = \"io.github.someone.faces/big\"").wrist_design;
     assert_eq!(

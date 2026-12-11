@@ -179,7 +179,7 @@ function Details() {
 /**
  * 説明の段落（ミッション、ビジョン、サポート）。小見出し、見出し、文章。幅に余裕があれば、文章を右の列に置き、見出しの
  * 下端から 1 段下げて始める。aside は文章の上の枠に、見出しの下端とそろえて置く（狭い画面では見出しと文章の間）。
- * action は見出しの下に置く（幅に余裕があれば、文章の左に、文章の 1 行目とそろえる）
+ * action は文章の下に置く（幅に余裕があれば、見出しの下、文章の左に、文章の 1 行目とそろえる）
  */
 function Statement({
   id,
@@ -210,9 +210,9 @@ function Statement({
           ))}
         </h2>
       </div>
-      {action && <div className="lg:col-start-1 lg:row-start-2 lg:self-start">{action}</div>}
       {aside && <div className="lg:col-start-2 lg:row-start-1 lg:self-end">{aside}</div>}
       <p className={cx(sectionBodyClass, "lg:col-start-2 lg:row-start-2")}>{body}</p>
+      {action && <div className="lg:col-start-1 lg:row-start-2 lg:self-start">{action}</div>}
     </section>
   );
 }

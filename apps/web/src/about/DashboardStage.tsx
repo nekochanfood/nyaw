@@ -27,6 +27,8 @@ const DISTANCE = 5000;
 const FIT = { x: 0.86, y: 0.72 };
 /** パネルとバーの中心を、舞台の中心から上へずらす割合（舞台の高さに対して）。下の見出しとボタンから離す */
 const RAISE = 0.05;
+/** 3:2 のパネルの幅に対するロゴの幅。画面の大きさによらず同じ見え方にする */
+const LOGO_RATIO = 0.4;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
@@ -106,6 +108,33 @@ function makePlate() {
   sprite.style.backgroundRepeat = "no-repeat";
   root.append(sprite, still);
   return { object: new CSS3DObject(root), root, sprite, still };
+}
+
+/**
+ * パネルの中身（ロゴと丸）を置く。width は 3:2 にしたパネルの幅、t はパネルになる進み、settled はパネルがはまって
+ * から落ち着くまでの進み（どれも 0〜1）
+ */
+function furnish(
+  panel: HTMLElement,
+  handoff: Handoff | null,
+  width: number,
+  t: number,
+  settled: number,
+) {
+  // ロゴはパネルの幅に合わせた大きさで置き、移ってきたときはランディングページの大きさから拡大縮小で寄せる
+  // （毎フレーム大きさを変えると、再生中のロゴの SVG を描き直し続ける）
+  const logoWidth = width * LOGO_RATIO;
+  const from = (handoff?.logoWidth ?? logoWidth) / logoWidth;
+  panel.style.setProperty("--logo-width", `${logoWidth}px`);
+  panel.style.setProperty("--logo-scale", `${lerp(from, 1, t)}`);
+  // 丸は回り続けると静止画のパネルを描き直し続けるので、パネルがはまったら減速して止める。直接開いたときは CSS で止める
+  if (!handoff) return;
+  if (settled < 1) {
+    const spin = panel.querySelector(".bubble-layer")?.getAnimations()[0];
+    spin?.updatePlaybackRate(1 - settled);
+  } else {
+    panel.toggleAttribute("data-bubble-spin-paused", true);
+  }
 }
 
 /**
@@ -214,6 +243,7 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
         borderRadius: `calc(var(--frame-radius) * ${1 - t} + ${(PANEL_RADIUS_MM / k) * t}px)`,
         boxShadow: `0 0 ${PANEL_SHADOW_MM / k}px rgb(0 0 0 / ${0.25 * t})`,
       });
+      furnish(panel, handoff, end.w, t, since(tl.docked, tl.end - tl.docked));
 
       // バー: 出ながら（ボタンが順に滑り込む）。移ってきたときは、パネルが上がる間に出る
       const b = outCubic(since(tl.bar, enter));
@@ -352,7 +382,11 @@ function LandingFace({ handoff }: { handoff: Handoff | null }) {
       className="relative isolate grid h-full w-full place-items-center bg-card"
     >
       <BubbleField masked={handoff !== null} settled={handoff === null} />
-      <div ref={box} className={introLogoClass}>
+      <div
+        ref={box}
+        className={introLogoClass}
+        style={{ width: "var(--logo-width)", scale: "var(--logo-scale)" }}
+      >
         <div className={cx("absolute inset-0", showLive && "invisible")}>
           <Logo className="h-full w-full" />
         </div>

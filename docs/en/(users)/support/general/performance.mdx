@@ -1,0 +1,16 @@
+---
+title: Does nyaw affect game frame rates?
+description: How nyaw avoids slowing games down, and the settings that reduce its load.
+icon: GameController
+---
+
+<Answer>
+
+nyaw reduces its load by sending only changed panel frames and updating the wrist clock less often while you are not looking at it.
+
+</Answer>
+
+- **Panels**: Visible panels can redraw at adaptive intervals even when their content is unchanged. If the new image matches the last one sent, nyaw skips sending that frame.
+- **Wrist clock**: While you are not looking at it, the clock switches to an always-on display (AOD) that updates once a minute.
+
+If nyaw still feels heavy, lower the frame rate limit for all mirrored screens and windows in Settings → Display → Frame rate (see [Screen and window mirroring](/en/docs/features/mirroring)).

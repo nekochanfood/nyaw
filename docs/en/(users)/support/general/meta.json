@@ -1,0 +1,11 @@
+{
+  "title": "General",
+  "icon": "BookOpen",
+  "pages": [
+    "requirements",
+    "license",
+    "network",
+    "performance",
+    "plugin-safety"
+  ]
+}

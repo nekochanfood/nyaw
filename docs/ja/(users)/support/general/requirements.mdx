@@ -1,0 +1,21 @@
+---
+title: どの OS と VR ランタイムで使える？
+description: nyaw が動作する OS と VR ランタイムを説明します。
+icon: VirtualReality
+---
+
+<Answer>
+
+nyaw は次の OS と VR ランタイムで動作します。
+
+- **OS**: Windows 10以降（64ビット）、64ビット Linux（glibc 2.36以降）
+- **VR ランタイム**: SteamVR（OpenVR）、オーバーレイ（`XR_EXTX_overlay`）に対応した OpenXR ランタイム（Monado、WiVRn など）
+
+</Answer>
+
+SteamVR の OpenXR はオーバーレイに対応していないため、SteamVR では OpenVR として接続します。
+
+## 関連する情報
+
+- [「ランタイムが見つかりませんでした」と表示される](/ja/docs/support/startup/runtime-not-found)
+- [インストール](/ja/docs/installation)

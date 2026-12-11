@@ -116,21 +116,15 @@ impl Vm {
         permissions: &[String],
     ) -> Result<Self, String> {
         let file = |name: &str| files.iter().find(|(p, _)| p == name).map(|(_, b)| b);
-        let code = file("init.luau").ok_or("init.luau is missing")?;
-        let mut texts = HashMap::new();
-        for (path, bytes) in files {
-            let Some(lang) = path
-                .strip_prefix("locales/")
-                .and_then(|p| p.strip_suffix(".toml"))
-            else {
-                continue;
-            };
-            let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8"))?;
-            let table: toml::Table = toml::from_str(text).map_err(|e| format!("{path}: {e}"))?;
-            let mut flat = HashMap::new();
-            flatten("", &table, &mut flat);
-            texts.insert(lang.to_string(), flat);
-        }
+        // コードの無いプラグイン（テーマだけのものなど）は、`init.luau` を置かなくてよい（何も実行しない）。
+        let code: &[u8] = file("init.luau").map_or(&[], |b| b.as_slice());
+        // コードが無ければ文言は使わないので、キーを展開した表は作らない（ファイルの形は検査する）。
+        let texts = if code.is_empty() {
+            locales(files)?;
+            HashMap::new()
+        } else {
+            texts(files)?
+        };
         let shared = Rc::new(Shared {
             lang: Cell::new(lang),
             texts,
@@ -147,7 +141,7 @@ impl Vm {
         vm.prepare(plugin, permissions).map_err(|e| e.to_string())?;
         vm.shared.loading.set(true);
         let loaded = vm.with_budget(LOAD_BUDGET, || {
-            vm.lua.load(code.as_slice()).set_name("@init.luau").exec()
+            vm.lua.load(code).set_name("@init.luau").exec()
         });
         vm.shared.loading.set(false);
         loaded.map_err(|e| e.to_string())?;
@@ -543,6 +537,36 @@ fn valid_face_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_FACE_ID
         && (id.bytes()).all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// プラグインの文言（`locales/<言語>.toml`）: 言語のコード → キー → 文言。読めないファイルがあれば理由を返す。
+fn texts(files: &[(String, Vec<u8>)]) -> Result<HashMap<String, HashMap<String, String>>, String> {
+    let mut texts = HashMap::new();
+    for (lang, table) in locales(files)? {
+        let mut flat = HashMap::new();
+        flatten("", &table, &mut flat);
+        texts.insert(lang.to_string(), flat);
+    }
+    Ok(texts)
+}
+
+/// 文言のファイル（`locales/<言語>.toml`）を TOML として読む（言語のコードと表）。読めないファイルがあれば理由を返す。
+/// パッケージのインストールは、置き換える前にこれだけを呼ぶ（キーを展開して文言の表は作らない。展開は共通の接頭辞を
+/// 項目ごとに複製するので、動かすと決めていないパッケージのために大きな表を作らないため）。
+pub(crate) fn locales(files: &[(String, Vec<u8>)]) -> Result<Vec<(&str, toml::Table)>, String> {
+    let mut out = Vec::new();
+    for (path, bytes) in files {
+        let Some(lang) = path
+            .strip_prefix("locales/")
+            .and_then(|p| p.strip_suffix(".toml"))
+        else {
+            continue;
+        };
+        let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8"))?;
+        let table: toml::Table = toml::from_str(text).map_err(|e| format!("{path}: {e}"))?;
+        out.push((lang, table));
+    }
+    Ok(out)
 }
 
 fn flatten(prefix: &str, table: &toml::Table, out: &mut HashMap<String, String>) {

@@ -45,9 +45,17 @@ export function useSmoothScroll() {
     void import("lenis").then(({ default: Lenis }) => {
       if (destroyed) return;
       // ページ内リンクも滑らかに移動する。飛び先は、ブラウザと同じく scroll-padding-top（styles.css）と
-      // 見出しの scroll-margin-top だけ下がる（lenis が読む）。中でスクロールする要素（ドキュメントの目次、
-      // 長いコード）の上では、その要素を先にスクロールする
-      const lenis = new Lenis({ autoRaf: true, anchors: true, allowNestedScroll: true });
+      // 見出しの scroll-margin-top だけ下がる（lenis が読む）。中でスクロールする要素（長いコードなど）の上では、
+      // その要素を先にスクロールする。data-own-scroll を付けた要素（ドキュメントのページ一覧）は、スクロールできる
+      // 間は lenis が手を出さず、端でもページへ抜けないよう、要素の側で overscroll-behavior を contain にする。
+      // allowNestedScroll はスクロールできるかを 2 秒覚えるので、一覧は開いた直後でも判定できる prevent で見る
+      const lenis = new Lenis({
+        autoRaf: true,
+        anchors: true,
+        allowNestedScroll: true,
+        prevent: (node) =>
+          node.hasAttribute("data-own-scroll") && node.scrollHeight > node.clientHeight,
+      });
       current = lenis;
       destroy = () => {
         lenis.destroy();

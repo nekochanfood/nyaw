@@ -1,0 +1,10 @@
+{
+  "title": "起動・自動起動関連",
+  "icon": "Play",
+  "pages": [
+    "runtime-not-found",
+    "black-background",
+    "autostart",
+    "autostart-not-working"
+  ]
+}

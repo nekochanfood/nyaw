@@ -79,6 +79,7 @@
     "carousel_previous": "Previous",
     "carousel_next": "Next",
     "env_label": "Environment",
+    "env_target": "Applies to",
     "env_os": "OS",
     "env_wm": "Desktop environment",
     "env_runtime": "VR runtime",
@@ -87,9 +88,7 @@
     "env_device_touch": "Meta Quest / PICO / VIVE Focus",
     "env_device_hand": "Hand tracking",
     "spec_range": "Range",
-    "spec_step": "Step",
-    "spec_options": "Options",
-    "spec_default": "Default"
+    "spec_step": "Step"
   },
   "not_found": {
     "title": "Page not found",

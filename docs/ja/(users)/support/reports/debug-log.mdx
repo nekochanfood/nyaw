@@ -1,0 +1,55 @@
+---
+title: 詳しいログを記録するには？
+description: 不具合の原因を調べるために、詳しいログを記録して nyaw を起動する手順です。
+icon: Code
+env: [os]
+---
+
+<Answer>
+
+環境変数 `NYAW_LOG` を `debug` にして nyaw を起動すると、詳しいログを記録します。
+
+</Answer>
+
+通常のログで原因が分からないときに、次の手順で記録します。
+
+<Env os="windows">
+  <Steps>
+    <Step title="nyaw を終了する">
+      起動中の nyaw を終了します。
+    </Step>
+    <Step title="PowerShell で起動する">
+      PowerShell で次のコマンドを実行します。インストール先を変更した場合は、パスを読み替えてください。
+
+      ```powershell
+      $env:NYAW_LOG = "debug"; & "$env:LOCALAPPDATA\Programs\nyaw\nyaw.exe" --console
+      ```
+    </Step>
+    <Step title="不具合を再現する">
+      不具合が起きる操作をもう一度行います。詳しいログが、いつものログファイルに記録されます。
+    </Step>
+  </Steps>
+</Env>
+
+<Env os="linux">
+  <Steps>
+    <Step title="nyaw を終了する">
+      起動中の nyaw を終了します。
+    </Step>
+    <Step title="端末で起動する">
+      端末で次のコマンドを実行します。
+
+      ```bash
+      NYAW_LOG=debug nyaw
+      ```
+    </Step>
+    <Step title="不具合を再現する">
+      不具合が起きる操作をもう一度行います。詳しいログが、いつものログファイルに記録されます。
+    </Step>
+  </Steps>
+</Env>
+
+## 関連する情報
+
+- [ログファイルはどこにある？](/ja/docs/support/reports/logs)
+- [不具合を報告するには？](/ja/docs/support/reports/report)

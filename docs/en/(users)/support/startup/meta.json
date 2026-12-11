@@ -1,0 +1,10 @@
+{
+  "title": "Startup and auto-launch",
+  "icon": "Play",
+  "pages": [
+    "runtime-not-found",
+    "black-background",
+    "autostart",
+    "autostart-not-working"
+  ]
+}

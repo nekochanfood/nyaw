@@ -1,0 +1,73 @@
+---
+title: The screen is not mirrored, or is shown black
+description: What to check when a PC screen or window does not appear in VR.
+icon: Monitor
+env: [os, wm]
+---
+
+<Env os="windows">
+  <Answer>
+
+  DRM-protected video, such as streaming services, appears black because of how Windows works.
+
+  </Answer>
+
+  If unprotected screens do not appear either, report it as described in [How to report a bug](/en/docs/support/reports/report).
+</Env>
+
+<Env os="linux" wm="kde gnome">
+  <Answer>
+
+  Screen sharing has not been allowed, or a service it needs is not running. Check the following.
+
+  </Answer>
+
+  <Check title="Did you allow sharing in the prompt on your PC?">
+
+    The first time you mirror a screen, a sharing prompt appears on your PC. Choose the screen to mirror and allow it.
+
+  </Check>
+
+  <Check title="Are the portal and PipeWire running?">
+
+    Check that <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> and PipeWire are running.
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  <Answer>
+
+  Check whether your compositor's screen capture (screencopy) or portal sharing is available.
+
+  </Answer>
+
+  On compositors that support screencopy, such as sway, nyaw captures the screen directly over Wayland.
+
+  <Check title="Does your compositor support screencopy?">
+
+    For direct capture, check that your compositor provides either `ext_image_copy_capture_manager_v1` together with `ext_output_image_capture_source_manager_v1`, or the older `zwlr_screencopy_manager_v1`. nyaw prefers the newer method when available; either method is sufficient.
+
+  </Check>
+
+  <Check title="Are you sharing through a portal?">
+
+    If so, check that `xdg-desktop-portal-wlr` (or your compositor's portal) and PipeWire are running.
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="x11">
+  <Answer>
+
+  Check that a sandbox or similar is not blocking access to the X11 socket.
+
+  </Answer>
+
+  On X11, nyaw captures the screen with XShm.
+</Env>
+
+## Related information
+
+- [Clicks and key presses do not reach the mirrored screen](/en/docs/support/mirroring/input)
+- [Screen and window mirroring](/en/docs/features/mirroring)

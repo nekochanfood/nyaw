@@ -1,0 +1,73 @@
+---
+title: 画面が配信されない、または真っ黒に表示される
+description: PC の画面やウィンドウが VR の中に表示されないときの確認手順です。
+icon: Monitor
+env: [os, wm]
+---
+
+<Env os="windows">
+  <Answer>
+
+  動画配信サービスの映像など、DRM で保護された映像は、Windows の仕様により真っ黒に表示されます。
+
+  </Answer>
+
+  保護されていない画面でも表示されない場合は、[不具合の報告](/ja/docs/support/reports/report)の手順で報告してください。
+</Env>
+
+<Env os="linux" wm="kde gnome">
+  <Answer>
+
+  画面の共有が許可されていないか、共有に必要なサービスが動いていません。次の点を確認してください。
+
+  </Answer>
+
+  <Check title="PC 側の確認画面で共有を許可しましたか？">
+
+    初めて画面を配信するときは、PC 側に共有の確認画面が表示されます。配信する画面を選んで許可します。
+
+  </Check>
+
+  <Check title="ポータルと PipeWire は動いていますか？">
+
+    <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> と PipeWire が動作しているか確認します。
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  <Answer>
+
+  コンポジタの画面の取り込み（screencopy）か、ポータルによる共有が使えるかを確認してください。
+
+  </Answer>
+
+  sway など、screencopy に対応したコンポジタでは、nyaw が Wayland から直接画面を取り込みます。
+
+  <Check title="コンポジタは screencopy に対応していますか？">
+
+    直接取り込むには、コンポジタで後継の `ext_image_copy_capture_manager_v1` と出力ソースの `ext_output_image_capture_source_manager_v1` の組み合わせか、従来の `zwlr_screencopy_manager_v1` のどちらかが使えることを確認します。nyaw は後継方式を優先し、後継方式が使える場合は従来のプロトコルは不要です。
+
+  </Check>
+
+  <Check title="ポータル経由で共有していますか？">
+
+    ポータル経由で共有する場合は、`xdg-desktop-portal-wlr`（またはコンポジタに対応したポータル）と PipeWire が動作しているか確認します。
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="x11">
+  <Answer>
+
+  サンドボックスなどで X11 のソケットへの接続が制限されていないか確認してください。
+
+  </Answer>
+
+  X11 では、XShm を使って画面を取り込みます。
+</Env>
+
+## 関連する情報
+
+- [配信した画面でクリックやキー入力が効かない](/ja/docs/support/mirroring/input)
+- [画面とウィンドウの配信](/ja/docs/features/mirroring)

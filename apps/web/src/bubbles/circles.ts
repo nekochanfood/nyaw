@@ -21,11 +21,20 @@ export const BUBBLES = [
   [219.3, 56.6, 15.33, "soft", false],
 ] as const;
 
+/**
+ * 縦長の画面だけに足す丸。置いた向きではカードの左右の外にあり（最初に見える構図は変わらない）、層の回転で
+ * 入ってくる。縦長の画面は出す丸が少なく、これがないと回った向きによってカードの上下が大きく空く
+ */
+export const TALL_BUBBLES = [
+  [254, 217, 54.14, "strong"],
+  [56, -77, 54.14, "strong"],
+] as const;
+
 /** ロゴの中心。並びはここをカードの中央に合わせる */
 export const CENTER = { x: 176.245, y: 75.095 };
 
 /** 丸の中心の、ロゴの中心からの距離 */
-export const fromCenter = ([x, y]: (typeof BUBBLES)[number]) =>
+export const fromCenter = ([x, y]: readonly [number, number, ...unknown[]]) =>
   Math.hypot(x - CENTER.x, y - CENTER.y);
 
 /** 丸のイントロで入る順番（BUBBLES と同じ並び）。中央に近い丸が先で、0 から数える */

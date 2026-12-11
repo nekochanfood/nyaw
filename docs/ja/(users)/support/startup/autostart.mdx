@@ -1,0 +1,35 @@
+---
+title: SteamVR と一緒に自動で起動できる？
+description: VR ランタイムの起動に合わせて nyaw を自動で起動する設定です。
+icon: Play
+env: [runtime]
+---
+
+<Env runtime="steamvr">
+  <Answer>
+
+  「設定」→「一般」の「SteamVR と連動して起動」をオンにしてください。次に SteamVR を起動したときから、nyaw も一緒に起動します。
+
+  </Answer>
+
+  SteamVR を起動した状態で次のコマンドを実行しても、同じように登録できます。やめるときは `on` を `off` にして実行します。
+
+  ```bash
+  nyaw --steamvr-autostart=on
+  ```
+</Env>
+
+<Env runtime="openxr">
+  <Answer>
+
+  お使いのランタイム（WiVRn、Monado など）またはデスクトップ環境の自動起動の設定に、nyaw を登録してください。
+
+  </Answer>
+
+  OpenXR には共通の自動起動の登録先がないため、nyaw からは登録できません。
+</Env>
+
+## 関連する情報
+
+- [SteamVR を起動しても nyaw が自動で起動しない](/ja/docs/support/startup/autostart-not-working)
+- [更新するには？](/ja/docs/updates#autostart)

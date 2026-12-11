@@ -33,7 +33,7 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
     os::read_file(path, SIZE_LIMIT).map_err(|e| e.to_string())
 }
 
-/// パッケージ `package` を検査して（宣言と `init.luau` があるか）、インストール先 `root` に写し、写した先を返す。同じ ID のパッケージがインストール先に
+/// パッケージ `package` を検査して（宣言とテーマ）、インストール先 `root` に写し、写した先を返す。同じ ID のパッケージがインストール先に
 /// あれば（名前が違っても）それを置き換えて更新し、無ければ `<ID>.nyawplugin` の名前で置く。同じ ID のプラグインを
 /// フォルダーで置いてあるときと、`<ID>.nyawplugin` の名前をほかのプラグインが使っているときは、置き換えずに失敗にする（利用者が
 /// 手で置いたものを消さないため）。
@@ -42,9 +42,13 @@ pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
     let bytes = read_bytes(package)?;
     let files = unpack(&bytes)?;
     let manifest = manifest(&files)?;
-    // 動かせないと分かっているパッケージで、動いている版を置き換えない。
-    if !files.iter().any(|(p, _)| p == "init.luau") {
-        return Err("init.luau is missing".into());
+    // 置き換えた後に読み込めないと分かっている版で、動いている版を上書きしないよう、テーマと文言も先に検査する。
+    let themes = crate::theme::read(&files)?;
+    crate::vm::locales(&files)?;
+    // コードもテーマも無いパッケージは何もしないので、動いている版を置き換えない（空白だけの `init.luau` もコードが無い）。
+    let code = (files.iter()).any(|(p, b)| p == "init.luau" && !b.trim_ascii().is_empty());
+    if themes.is_empty() && !code {
+        return Err("the package has neither init.luau nor themes".into());
     }
     let to = match installed(root, &manifest.id) {
         Some(dir) if os::is_dir(&dir) => {
@@ -88,8 +92,19 @@ fn installed(root: &Path, id: &str) -> Option<PathBuf> {
         } else {
             read(entry)
         };
-        files.and_then(|f| manifest(&f)).is_ok_and(|m| m.id == id)
+        // 宣言は ID だけを読む（古い版の宣言が今の検査を通らなくても、同じ ID の版として置き換えられるように）。
+        files
+            .ok()
+            .and_then(|f| declared_id(&f))
+            .is_some_and(|found| found == id)
     })
+}
+
+/// `plugin.toml` の `id`（ほかの項目は検査しない）。
+fn declared_id(files: &[(String, Vec<u8>)]) -> Option<String> {
+    let (_, bytes) = files.iter().find(|(p, _)| p == "plugin.toml")?;
+    let table: toml::Table = toml::from_str(std::str::from_utf8(bytes).ok()?).ok()?;
+    table.get("id")?.as_str().map(str::to_string)
 }
 
 /// zip の中身を、プラグインのフォルダーからの相対パス（区切りは `/`、並びはパスの順）と中身の組にする。`plugin.toml`

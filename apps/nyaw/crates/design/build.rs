@@ -225,7 +225,13 @@ fn main() {
     for f in &fields {
         writeln!(out, "            {0}: f(self.{0}, other.{0}),", field(f)).unwrap();
     }
-    out += "        }\n    }\n}\n";
+    out += "        }\n    }\n\n";
+    out += "    /// 役割 `name`（tokens.json の名前。`neutral-text` など）の色。知らない名前なら `None`。\n";
+    out += "    pub fn role_mut(&mut self, name: &str) -> Option<&mut u32> {\n        Some(match name {\n";
+    for f in &fields {
+        writeln!(out, "            {f:?} => &mut self.{},", field(f)).unwrap();
+    }
+    out += "            _ => return None,\n        })\n    }\n}\n";
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 
     fs::write(

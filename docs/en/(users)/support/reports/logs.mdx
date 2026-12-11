@@ -1,0 +1,31 @@
+---
+title: Where is the log file?
+description: Where nyaw keeps its log file and settings folder.
+icon: ListChecks
+env: [os]
+---
+
+<Answer>
+
+The log file and settings folder are in the following locations.
+
+<Env os="windows">
+  - **Log file**: `%LOCALAPPDATA%\nyaw\logs\nyaw.log`
+  - **Settings folder**: `%LOCALAPPDATA%\nyaw`
+</Env>
+
+<Env os="linux">
+  - **Log file**: `$XDG_STATE_HOME/nyaw/logs/nyaw.log` (default `~/.local/state/nyaw/logs/nyaw.log`)
+  - **Settings folder**: `$XDG_CONFIG_HOME/nyaw` (default `~/.config/nyaw`)
+</Env>
+
+</Answer>
+
+The log from the previous run is kept once, as `nyaw-prev.log` in the same folder.
+
+Logs can include your user name in file and plugin paths. When sharing a log, copy only the relevant part and hide personal paths.
+
+## Related information
+
+- [How to record a detailed log](/en/docs/support/reports/debug-log)
+- [How to report a bug](/en/docs/support/reports/report)

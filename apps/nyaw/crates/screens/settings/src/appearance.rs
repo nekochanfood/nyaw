@@ -2,9 +2,10 @@
 //! 時計の文字盤は詳細画面（`settings-watch`）に分離。文字盤の下に、見ていない間の表示（AOD）から点灯する角度を置く。
 
 use design::{Theme, components};
-use gpui::{App, Context, Div, Window};
+use gpui::{App, Context, Div, SharedString, Window};
 use kernel::Setting;
 use kernel::overlay::{GAZE_ANGLE_DEG_MAX, GAZE_ANGLE_DEG_MIN, GAZE_ANGLE_DEG_STEP};
+use preferences::{Preference, ThemeChoice};
 
 use crate::{Page, ROW_SLIDER_PX, Settings};
 
@@ -21,10 +22,70 @@ pub(crate) fn page(
             cx.notify();
         })
     };
-    vec![
-        ui::prefs::appearance(s.panel, s.appearance, set, window, cx),
-        s.page_rows(theme, [Page::Watch], cx),
-    ]
+    let mut groups = vec![ui::prefs::appearance(
+        s.panel,
+        s.appearance,
+        set,
+        window,
+        cx,
+    )];
+    groups.extend(plugin_theme(s, theme, window, cx));
+    groups.push(s.page_rows(theme, [Page::Watch], cx));
+    groups
+}
+
+/// プラグインのテーマの選択行（`setting-plugin-theme`）。標準と、読み込めたプラグインのテーマから選ぶ。プラグインのテーマは
+/// 「テーマの名前 — プラグインの名前」と出す（組み込みと同じ名前のテーマでも、どこから来たかが分かるように）。プラグインのテーマが
+/// 無く、標準を使っていれば出さない。選んだテーマのプラグインが無ければ、その名前を選択肢に残す（組み込みの色で描いている）。
+fn plugin_theme(
+    s: &Settings,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Option<Div> {
+    let now = preferences::get(cx).plugin_theme;
+    let mut options = vec![(
+        "setting-plugin-theme-standard".to_string(),
+        i18n::t(cx, "settings.plugin_theme_standard"),
+        ThemeChoice::Standard,
+    )];
+    for t in plugins::themes(cx) {
+        if let Some(choice) = ThemeChoice::plugin(&t.name) {
+            options.push((
+                format!("setting-plugin-theme-{}", t.name),
+                format!("{} — {}", t.title, t.plugin).into(),
+                choice,
+            ));
+        }
+    }
+    // 同じ名前のテーマが並ぶときは、設定に書く名前（`<プラグインの ID>/<テーマの ID>`。どれも違う）を添えて見分けられるようにする。
+    let labels: Vec<SharedString> = options.iter().map(|(_, l, _)| l.clone()).collect();
+    for (_, label, choice) in &mut options {
+        if let ThemeChoice::Plugin(name) = choice
+            && labels.iter().filter(|l| *l == label).count() > 1
+        {
+            *label = format!("{label} ({name})").into();
+        }
+    }
+    if options.len() == 1 && now == ThemeChoice::Standard {
+        return None;
+    }
+    if !options.iter().any(|(_, _, c)| *c == now) {
+        let label = SharedString::from(now.key());
+        options.push((format!("setting-plugin-theme-{}", now.key()), label, now));
+    }
+    let row = s.select(
+        theme,
+        window,
+        cx,
+        "setting-plugin-theme",
+        &design::icons::PALETTE,
+        i18n::t(cx, "settings.plugin_theme"),
+        now,
+        options,
+        Preference::PluginTheme,
+    );
+    Some(components::list(theme, vec![row]))
 }
 
 /// 時計の文字盤選択。選択肢は `kernel` のテーブルから生成される（文字盤追加時もここの変更は不要）。

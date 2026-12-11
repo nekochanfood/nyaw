@@ -1,0 +1,10 @@
+{
+  "title": "画面配信・入力・通知関連",
+  "icon": "Monitor",
+  "pages": [
+    "screen",
+    "input",
+    "x11-apps",
+    "notifications"
+  ]
+}

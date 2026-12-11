@@ -99,11 +99,15 @@ test("サーバーが描画した本文は、ハイドレーションの間も�
   await expect(page.locator("html")).not.toHaveAttribute("data-blanked");
 });
 
-test("言語のないパスと jp のパスは、言語のパスへ転送する", async ({ request }) => {
+test("言語のないパス、jp のパス、古いパスは、対応するページへ転送する", async ({ request }) => {
   for (const [from, to] of [
     ["/docs", "/ja/docs"],
     ["/jp/docs", "/ja/docs"],
     ["/jp/docs/installation", "/ja/docs/installation"],
+    ["/en/docs/faq", "/en/docs/support"],
+    ["/en/docs/troubleshooting", "/en/docs/support"],
+    ["/ja/docs/faq", "/ja/docs/support"],
+    ["/ja/docs/troubleshooting", "/ja/docs/support"],
   ] as const) {
     const res = await request.get(from, {
       headers: { "Accept-Language": "ja" },
@@ -262,7 +266,7 @@ test("カテゴリの線と点は項目のボタンの中に置き、線の上�
   page,
   isMobile,
 }) => {
-  await gotoStill(page, "/en/docs/updates");
+  await gotoStill(page, "/en/docs/usage");
   const list = await openPageList(page, isMobile);
   const category = usersCategory(list);
   const layout = await category.evaluate((el) => {
@@ -306,8 +310,8 @@ test("カテゴリの線と点は項目のボタンの中に置き、線の上�
     return covered;
   });
   expect(hidden).toEqual([]);
-  // 「For users」の 6 項目のうち、開いている 4 番目までを塗る
-  expect(layout.states).toEqual(["lit", "lit", "lit", "current", "next", "ahead"]);
+  // 「For users」の 5 項目のうち、開いている 2 番目までを塗る
+  expect(layout.states).toEqual(["lit", "current", "next", "ahead", "ahead"]);
   expect(layout.inside).toEqual(layout.states.map(() => true));
   expect(layout.gap).toBeGreaterThanOrEqual(5);
   expect(layout.radius).toBeGreaterThan(0);
@@ -572,6 +576,36 @@ test("左の目次のパネルは、目次の終わりで切れず、本文の�
       return now.y + now.height <= end.y + end.height + 1;
     })
     .toBe(true);
+});
+
+test("左の目次の上でのホイールは、端まで来てもページを動かさない", async ({ page, isMobile }) => {
+  test.skip(isMobile, "左の目次は広い画面だけに出る");
+  await page.setViewportSize({ width: 1440, height: 480 });
+  // 動きを減らさない設定で開き、lenis（ページの滑らかなスクロール）が動いている状態で確かめる
+  await gotoMoving(page, "/en/docs/building");
+  // Windows の WebKit は overscroll-behavior に未対応（実機の Safari は 16 から対応）
+  test.skip(!(await page.evaluate(() => CSS.supports("overscroll-behavior", "contain"))));
+  await expect(page.locator("html")).toHaveClass(/lenis/);
+  const panel = page.locator("#docs-sidebar nav");
+  const room = await panel.evaluate((nav) => nav.scrollHeight - nav.clientHeight);
+  expect(room).toBeGreaterThan(0);
+  await panel.hover();
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 400);
+  await expect.poll(() => panel.evaluate((nav) => Math.round(nav.scrollTop))).toBe(room);
+  // 端の先へ回しても、ページは動かない
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 400);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test("左の目次のパネルは、押し上げられても上の角を丸く保つ", async ({ page, isMobile }) => {
+  test.skip(isMobile, "左の目次は広い画面だけに出る");
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await gotoStill(page, "/en/docs/building");
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  // パネルはヘッダーの下へ押し上げられ、上の角を描く部品はヘッダーのすぐ下に留まる
+  await expect.poll(async () => (await boxOf(page, "#docs-sidebar nav")).y).toBeLessThan(64);
+  expect(Math.round((await boxOf(page, "[data-panel-cap]")).y)).toBe(64);
 });
 
 test("本文の上下端は、スクロールした中身をページの地へ溶かす", async ({ page }) => {
@@ -1036,7 +1070,9 @@ test("注釈の番号は見出しへのリンクとして利用できる", async
     .getByRole("link", { name: "1", exact: true })
     .and(article(page).locator('svg a[href="#key-1"]'));
   await expect(badge).toBeVisible();
-  await expect(article(page).locator("#key-1")).toBeAttached();
+  await expect(
+    article(page).locator("#key-1").getByRole("link", { name: "1 Function keys", exact: true }),
+  ).toBeVisible();
 });
 
 test("カルーセルが行き先に着かなかったときは、表示中の枚数を選び直す", async ({ page }) => {

@@ -19,20 +19,21 @@ Right after registering `nyaw`, the VM enters Luau sandbox mode, making the glob
 
 Plugin code runs synchronously on the same main thread as the nyaw UI.
 
-<Steps>
-  <Step title="Load">
-    Executes `init.luau` to register `nyaw.page`, `nyaw.watch.face`, and initial timers.
-  </Step>
-  <Step title="Render">
-    Calls `render` on initial draw, after interactions, after timers, and after hot reload for open pages; for active watch faces, calls `render` every second while awake and only on minute changes in AOD.
-  </Step>
-  <Step title="Handle interaction">
-    Runs the control callback, dispatches any queued `nyaw.media` actions on success, and invokes `render` again.
-  </Step>
-  <Step title="Hot reload">
-    Scans plugin folders every 500 ms (up to 2 folders per cycle) and reloads changed plugins into a fresh VM.
-  </Step>
-</Steps>
+### Load
+
+Executes `init.luau` to register `nyaw.page`, `nyaw.watch.face`, and initial timers.
+
+### Render
+
+Calls `render` on initial draw, after interactions, after timers, and after hot reload for open pages; for active watch faces, calls `render` every second while awake and only on minute changes in AOD.
+
+### Handle interaction
+
+Runs the control callback, dispatches any queued `nyaw.media` actions on success, and invokes `render` again.
+
+### Hot reload
+
+Scans plugin folders every 500 ms (up to 2 folders per cycle) and reloads changed plugins into a fresh VM.
 
 ## Budgets and limits
 
