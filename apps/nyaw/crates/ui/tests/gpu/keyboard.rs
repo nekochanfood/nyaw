@@ -46,12 +46,23 @@ pub(crate) fn on_app<R: Send + 'static>(
     remote: &Sender<ui::Remote>,
     f: impl FnOnce(&mut gpui::App) -> R + Send + 'static,
 ) -> R {
+    on_app_within(remote, Duration::from_secs(10), f).expect("UI thread stopped responding")
+}
+
+/// [`on_app`] と同じく UI のスレッドで `f` を実行し、答えを `timeout` まで待つ。間に合わなければ `None`。
+pub(crate) fn on_app_within<R: Send + 'static>(
+    remote: &Sender<ui::Remote>,
+    timeout: Duration,
+    f: impl FnOnce(&mut gpui::App) -> R + Send + 'static,
+) -> Option<R> {
     let (tx, rx) = channel();
     remote
-        .send(Box::new(move |cx| tx.send(f(cx)).unwrap()))
+        .send(Box::new(move |cx| {
+            // 待つ側が先に諦めた後の答えは捨てる。
+            let _ = tx.send(f(cx));
+        }))
         .unwrap();
-    rx.recv_timeout(Duration::from_secs(10))
-        .expect("UI thread stopped responding")
+    rx.recv_timeout(timeout).ok()
 }
 
 pub fn main() -> ExitCode {

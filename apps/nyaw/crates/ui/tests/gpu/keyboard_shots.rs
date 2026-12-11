@@ -6,7 +6,7 @@
 //! `cargo test -p ui --test gpu -- --ignored keyboard_shots`
 use crate::{
     common,
-    keyboard::{on_app, save, wait},
+    keyboard::{on_app, on_app_within, save, wait},
 };
 
 use common::SharedMock;
@@ -67,23 +67,22 @@ fn redraw(
         cx.refresh_windows();
         drawn
     });
-    let received = || {
-        on_app(remote, |cx| {
+    // 期限は、届いたと分かった問い合わせの答えにも掛ける（期限を過ぎて届いたコマは使わない）。問い合わせの答えも
+    // 残り時間しか待たない。
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let received = on_app_within(remote, left, |cx| {
             cx.default_global::<PanelControl>()
                 .panels
                 .get(&KEYBOARD)
                 .map_or(0, |state| state.received)
-        })
-    };
-    // 期限は、届いたと分かった問い合わせの答えにも掛ける（期限を過ぎて届いたコマは使わない）。
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let arrived = received() > drawn;
+        });
         assert!(
-            Instant::now() < deadline,
+            received.is_some() && Instant::now() < deadline,
             "{what}: the keyboard was not drawn in time"
         );
-        if arrived {
+        if received.is_some_and(|received| received > drawn) {
             break;
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -170,10 +169,14 @@ fn os_layout(remote: &Sender<ui::Remote>) -> Option<(String, String)> {
 fn forget_swap_frames(tag: &str) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     let prefix = format!("keyboard-swap-{tag}-");
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return;
+    // 一覧を読めなければ、古いコマが残ったまま撮らないよう失敗にする（出力先がまだ無いだけなら消すものも無い）。
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        Err(error) => panic!("cannot list {}: {error}", dir.display()),
     };
-    for entry in entries.flatten() {
+    for entry in entries {
+        let entry = entry.unwrap_or_else(|error| panic!("cannot list {}: {error}", dir.display()));
         let name = entry.file_name();
         let Some(rest) = name.to_str().and_then(|n| n.strip_prefix(&prefix)) else {
             continue;
