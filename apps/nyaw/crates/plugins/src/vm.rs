@@ -1,0 +1,588 @@
+//! Luau の VM（1 つのプラグインに 1 つ）と、プラグインに渡す API（`nyaw`）。API の型は `apps/nyaw/plugins/nyaw.d.luau`。
+//! 呼び出しはメインスレッドで行い、1 回の時間とメモリーに上限を設ける（AGENT.md の「実行モデル」）。
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use mlua::{FromLuaMulti, Function, IntoLuaMulti, Lua, LuaSerdeExt, Table, Value, VmState};
+
+/// 呼び出し 1 回（描画、ハンドラ、タイマー）の時間の上限。超えたら打ち切ってエラーにする。
+/// 時間は実時間で測るので、OS がメインスレッドを止めた分も含む。止まった分で正しいプラグインを止めないよう、
+/// 無限ループと見なせる長さにする。
+pub const CALL_BUDGET: Duration = Duration::from_millis(50);
+/// 呼び出し 1 回がこれより長ければ、フレームを落としうるので記録に残す。
+pub const SLOW_CALL: Duration = Duration::from_millis(4);
+/// 読み込み（`init.luau` の実行）の時間の上限。
+pub const LOAD_BUDGET: Duration = Duration::from_millis(200);
+/// VM が使えるメモリーの上限（バイト）。
+pub const MEMORY_LIMIT: usize = 32 << 20;
+/// 繰り返すタイマーの最短の間隔。
+const MIN_INTERVAL: f64 = 0.01;
+/// 1 回の呼び出しで `print` できる行の数と、1 行の長さ（バイト）。
+const MAX_PRINTS: u32 = 100;
+const MAX_PRINT: usize = 1024;
+/// 1 つのプラグインが同時に動かせるタイマーの数（ホストがタイマーごとにタスクで待つため）。
+const MAX_TIMERS: usize = 256;
+/// 1 回の呼び出しで頼める `nyaw.media` の操作の数。
+const MEDIA_CALLS: usize = 8;
+/// 1 つのプラグインが登録できる文字盤の数と、文字盤の ID の長さ（バイト）。
+const MAX_FACES: usize = 16;
+const MAX_FACE_ID: usize = 64;
+/// 文字盤の名前の長さ（バイト。選ぶ画面に出すたびに複製するので、上限を設ける）。
+const MAX_FACE_NAME: usize = 256;
+
+/// `nyaw.ui` の部品を作る関数。部品はただのテーブルで、ホストが検査して描く（`tree.rs`）。
+const UI: &str = include_str!("ui.luau");
+
+/// タイマーの ID。読み直したプラグインのタイマーと混ざらないよう、全プラグインで通しの番号にする。
+static NEXT_TIMER: AtomicU64 = AtomicU64::new(1);
+
+/// プラグインが登録したページ。
+#[derive(Clone)]
+pub struct Page {
+    pub title: String,
+    /// ランチャーとバーのボタンのアイコン（[`crate::ICONS`] の名前）。
+    pub icon: Option<String>,
+    pub render: Function,
+}
+
+/// プラグインが登録した文字盤（`nyaw.watch.face`）。
+#[derive(Clone)]
+pub struct Face {
+    /// プラグインの中での ID（英小文字、数字、ハイフン）。
+    pub id: String,
+    /// 選ぶ画面に出す名前。
+    pub name: String,
+    pub render: Function,
+}
+
+/// 文字盤を描く時刻と、AOD から通常の表示へどこまで移ったか（`render` に渡す）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceTime {
+    pub hour: u32,
+    pub minute: u32,
+    pub second: u32,
+    /// 今の言語での日付。
+    pub date: String,
+    /// 0 が AOD、1 が通常の表示。
+    pub awake: f32,
+    /// 時針、分針、秒針の向き（12 時から時計回りの周の割合。時針は分で、分針は秒で進む）。
+    pub turns: [f32; 3],
+}
+
+/// 動き始めたタイマー（ホストが待ち、時間が来たら [`Vm::timer`] で呼ぶ）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Timer {
+    pub id: u64,
+    pub after: Duration,
+    pub repeat: bool,
+}
+
+#[derive(Default)]
+struct Shared {
+    lang: Cell<&'static str>,
+    /// 言語のコード → キー → 文言（`locales/<言語>.toml`）。
+    texts: HashMap<String, HashMap<String, String>>,
+    page: RefCell<Option<Page>>,
+    faces: RefCell<Vec<Face>>,
+    /// `init.luau` を実行している間（文字盤はこの間だけ登録できる）。
+    loading: Cell<bool>,
+    timers: RefCell<HashMap<u64, (Function, bool)>>,
+    started: RefCell<Vec<Timer>>,
+    /// この呼び出しで `print` した行の数。
+    printed: Cell<u32>,
+    /// 呼んだ時点の再生中のメディアと、頼まれた操作（`nyaw.media`）。
+    media: RefCell<Option<crate::media::Snapshot>>,
+    calls: RefCell<Vec<crate::media::Call>>,
+}
+
+pub struct Vm {
+    plugin: String,
+    lua: Lua,
+    deadline: Rc<Cell<Option<Instant>>>,
+    shared: Rc<Shared>,
+}
+
+impl Vm {
+    /// `init.luau` を実行してプラグインを動かす。`plugin` はログに載せる ID、`files` はプラグインのフォルダーの中身、
+    /// `lang` は今の言語のコード、`permissions` は宣言した権限（その権限の API だけを入れる）。
+    pub fn start(
+        plugin: &str,
+        files: &[(String, Vec<u8>)],
+        lang: &'static str,
+        permissions: &[String],
+    ) -> Result<Self, String> {
+        let file = |name: &str| files.iter().find(|(p, _)| p == name).map(|(_, b)| b);
+        let code = file("init.luau").ok_or("init.luau is missing")?;
+        let mut texts = HashMap::new();
+        for (path, bytes) in files {
+            let Some(lang) = path
+                .strip_prefix("locales/")
+                .and_then(|p| p.strip_suffix(".toml"))
+            else {
+                continue;
+            };
+            let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8"))?;
+            let table: toml::Table = toml::from_str(text).map_err(|e| format!("{path}: {e}"))?;
+            let mut flat = HashMap::new();
+            flatten("", &table, &mut flat);
+            texts.insert(lang.to_string(), flat);
+        }
+        let shared = Rc::new(Shared {
+            lang: Cell::new(lang),
+            texts,
+            ..Default::default()
+        });
+        let deadline = Rc::new(Cell::new(None));
+        let lua = Lua::new();
+        let vm = Self {
+            plugin: plugin.to_string(),
+            lua,
+            deadline,
+            shared,
+        };
+        vm.prepare(plugin, permissions).map_err(|e| e.to_string())?;
+        vm.shared.loading.set(true);
+        let loaded = vm.with_budget(LOAD_BUDGET, || {
+            vm.lua.load(code.as_slice()).set_name("@init.luau").exec()
+        });
+        vm.shared.loading.set(false);
+        loaded.map_err(|e| e.to_string())?;
+        Ok(vm)
+    }
+
+    /// 上限を設け、API を入れてから、グローバルを読み取り専用にする。
+    fn prepare(&self, plugin: &str, permissions: &[String]) -> mlua::Result<()> {
+        let lua = &self.lua;
+        lua.set_memory_limit(MEMORY_LIMIT)?;
+        let deadline = self.deadline.clone();
+        lua.set_interrupt(move |_| match deadline.get() {
+            Some(d) if Instant::now() > d => Err(mlua::Error::runtime("time limit exceeded")),
+            _ => Ok(VmState::Continue),
+        });
+        let globals = lua.globals();
+        let tostring: Function = globals.get("tostring")?;
+        let id = plugin.to_string();
+        let shared = self.shared.clone();
+        // ログはメインスレッドで書くので、1 回の呼び出しで出せる行と 1 行の長さに上限を設ける。
+        let print = lua.create_function(move |_, args: mlua::Variadic<Value>| {
+            let printed = shared.printed.get();
+            if printed >= MAX_PRINTS {
+                return Ok(());
+            }
+            shared.printed.set(printed + 1);
+            let mut line = Vec::new();
+            for (i, v) in args.into_iter().enumerate() {
+                if i > 0 {
+                    line.push(b'\t');
+                }
+                let text = tostring.call::<mlua::LuaString>(v)?;
+                let room = MAX_PRINT.saturating_sub(line.len());
+                line.extend_from_slice(&text.as_bytes()[..text.as_bytes().len().min(room)]);
+                if line.len() >= MAX_PRINT {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&line);
+            logger::info!("plugin output", plugin = id, text = text);
+            if printed + 1 == MAX_PRINTS {
+                logger::info!("plugin output suppressed until the next call", plugin = id);
+            }
+            Ok(())
+        })?;
+        globals.set("print", print)?;
+        // mlua の既定の require はファイルシステムを読むので外す。
+        // ponytail: 複数ファイルのプラグインは未対応。プラグインのファイルだけを読む require を足せばよい。
+        globals.set("require", Value::Nil)?;
+        globals.set("nyaw", self.api(permissions)?)?;
+        lua.sandbox(true)
+    }
+
+    fn api(&self, permissions: &[String]) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let nyaw = lua.create_table()?;
+        let shared = self.shared.clone();
+        nyaw.set(
+            "page",
+            lua.create_function(move |_, spec: Table| {
+                let title: String = spec.get("title")?;
+                let icon: Option<String> = spec.get("icon")?;
+                if let Some(name) = &icon {
+                    crate::tree::icon(name).map_err(mlua::Error::runtime)?;
+                }
+                let render: Function = spec.get("render")?;
+                *shared.page.borrow_mut() = Some(Page {
+                    title,
+                    icon,
+                    render,
+                });
+                Ok(())
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        nyaw.set(
+            "t",
+            lua.create_function(move |_, key: String| Ok(shared.text(&key)))?,
+        )?;
+        nyaw.set("json", json(lua)?)?;
+        nyaw.set("watch", self.watch()?)?;
+        nyaw.set("timer", self.timers()?)?;
+        nyaw.set("ui", lua.load(UI).set_name("@ui.luau").eval::<Table>()?)?;
+        if permissions.iter().any(|p| p == crate::media::PERMISSION) {
+            nyaw.set("media", self.media()?)?;
+        }
+        // sandbox は標準ライブラリとグローバルだけを読み取り専用にするので、API の表は自分で閉じる。
+        for pair in nyaw.pairs::<String, Value>() {
+            if let (_, Value::Table(t)) = pair? {
+                t.set_readonly(true);
+            }
+        }
+        nyaw.set_readonly(true);
+        Ok(nyaw)
+    }
+
+    /// `nyaw.watch`: 文字盤の登録。
+    fn watch(&self) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let watch = lua.create_table()?;
+        let shared = self.shared.clone();
+        watch.set(
+            "face",
+            lua.create_function(move |_, spec: Table| {
+                // 読み込みの後に増えると、選ぶ画面と腕時計が知らないままになるので、読み込みの間だけ受け付ける。
+                if !shared.loading.get() {
+                    return Err(mlua::Error::runtime(
+                        "watch faces can only be registered while init.luau runs",
+                    ));
+                }
+                let id: String = spec.get("id")?;
+                let name: String = spec.get("name")?;
+                let render: Function = spec.get("render")?;
+                if !valid_face_id(&id) {
+                    return Err(mlua::Error::runtime(format!(
+                        "watch face id {id:?} must be 1 to {MAX_FACE_ID} lowercase letters, digits or hyphens"
+                    )));
+                }
+                if name.is_empty() || name.len() > MAX_FACE_NAME {
+                    return Err(mlua::Error::runtime(format!(
+                        "watch face name must be 1 to {MAX_FACE_NAME} bytes"
+                    )));
+                }
+                let mut faces = shared.faces.borrow_mut();
+                if faces.iter().any(|f| f.id == id) {
+                    return Err(mlua::Error::runtime(format!("watch face {id:?} is already registered")));
+                }
+                if faces.len() >= MAX_FACES {
+                    return Err(mlua::Error::runtime(format!("too many watch faces (at most {MAX_FACES})")));
+                }
+                faces.push(Face { id, name, render });
+                Ok(())
+            })?,
+        )?;
+        Ok(watch)
+    }
+
+    fn timers(&self) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let timer = lua.create_table()?;
+        for (name, repeat) in [("after", false), ("every", true)] {
+            let shared = self.shared.clone();
+            let start = move |_: &Lua, (seconds, f): (f64, Function)| {
+                if !seconds.is_finite() || seconds < 0.0 {
+                    return Err(mlua::Error::runtime("seconds must be a finite number >= 0"));
+                }
+                let seconds = if repeat {
+                    seconds.max(MIN_INTERVAL)
+                } else {
+                    seconds
+                };
+                let after = Duration::try_from_secs_f64(seconds)
+                    .map_err(|_| mlua::Error::runtime("seconds is too large"))?;
+                if shared.timers.borrow().len() >= MAX_TIMERS {
+                    return Err(mlua::Error::runtime(format!(
+                        "more than {MAX_TIMERS} timers are running"
+                    )));
+                }
+                let id = NEXT_TIMER.fetch_add(1, Ordering::Relaxed);
+                shared.timers.borrow_mut().insert(id, (f, repeat));
+                shared
+                    .started
+                    .borrow_mut()
+                    .push(Timer { id, after, repeat });
+                Ok(id)
+            };
+            timer.set(name, lua.create_function(start)?)?;
+        }
+        let shared = self.shared.clone();
+        timer.set(
+            "cancel",
+            lua.create_function(move |_, id: u64| {
+                shared.timers.borrow_mut().remove(&id);
+                // まだホストに渡していなければ、渡す分からも除く（待つタスクを作らない）。
+                shared.started.borrow_mut().retain(|t| t.id != id);
+                Ok(())
+            })?,
+        )?;
+        Ok(timer)
+    }
+
+    /// `nyaw.media`: 再生中のメディアを読み、操作を頼む（操作は呼び終えてからホストが行う）。
+    fn media(&self) -> mlua::Result<Table> {
+        use crate::media::Call;
+        use kernel::subsystems::media::Command;
+        let lua = &self.lua;
+        let media = lua.create_table()?;
+        let shared = self.shared.clone();
+        media.set(
+            "current",
+            lua.create_function(move |lua, ()| {
+                let Some(m) = shared.media.borrow().clone() else {
+                    return Ok(Value::Nil);
+                };
+                let now = &m.now;
+                let app = lua.create_table()?;
+                app.set("name", now.app.name.as_str())?;
+                app.set("can_open", m.can_open)?;
+                let controls = lua.create_table()?;
+                controls.set("play_pause", now.controls.play_pause)?;
+                controls.set("next", now.controls.next)?;
+                controls.set("previous", now.controls.previous)?;
+                controls.set("seek", now.controls.seek && now.duration.is_some())?;
+                let t = lua.create_table()?;
+                t.set("title", now.title.as_str())?;
+                t.set("artist", now.artist.as_str())?;
+                t.set("album", now.album.as_str())?;
+                t.set("playing", now.playing)?;
+                t.set("position", m.position.as_secs_f64())?;
+                t.set("duration", now.duration.map(|d| d.as_secs_f64()))?;
+                t.set("light", now.light)?;
+                t.set("sessions", now.sessions)?;
+                t.set("app", app)?;
+                t.set("controls", controls)?;
+                Ok(Value::Table(t))
+            })?,
+        )?;
+        // 1 回の呼び出しで頼める操作は MEDIA_CALLS 件まで（超えるとエラー）。
+        let push = |shared: &Rc<Shared>, call: Call| {
+            let mut calls = shared.calls.borrow_mut();
+            if calls.len() >= MEDIA_CALLS {
+                return Err(mlua::Error::runtime(format!(
+                    "more than {MEDIA_CALLS} nyaw.media actions in one call"
+                )));
+            }
+            calls.push(call);
+            Ok(())
+        };
+        let simple = [
+            ("play_pause", Command::PlayPause),
+            ("next", Command::Next),
+            ("previous", Command::Previous),
+        ];
+        for (name, command) in simple {
+            let shared = self.shared.clone();
+            media.set(
+                name,
+                lua.create_function(move |_, ()| push(&shared, Call::Command(command)))?,
+            )?;
+        }
+        let shared = self.shared.clone();
+        media.set(
+            "seek",
+            lua.create_function(move |_, seconds: f64| {
+                let to = Duration::try_from_secs_f64(seconds)
+                    .map_err(|_| mlua::Error::runtime("seconds must be a finite number >= 0"))?;
+                push(&shared, Call::Command(Command::Seek(to)))
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        media.set(
+            "switch",
+            lua.create_function(move |_, forward: bool| {
+                push(&shared, Call::Command(Command::Switch(forward)))
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        media.set(
+            "open_app",
+            lua.create_function(move |_, ()| push(&shared, Call::OpenApp))?,
+        )?;
+        Ok(media)
+    }
+
+    /// 次の呼び出しで `nyaw.media.current` が返す、再生中のメディア。呼び出しの前に呼び、前の呼び出し（読み込みを含む）で
+    /// 頼まれて残った操作を捨てる。操作は、頼んだ呼び出しのものとして扱うためである。
+    pub fn set_media(&self, media: Option<crate::media::Snapshot>) {
+        *self.shared.media.borrow_mut() = media;
+        self.shared.calls.borrow_mut().clear();
+    }
+
+    /// この呼び出しで頼まれた `nyaw.media` の操作。
+    pub fn take_media_calls(&self) -> Vec<crate::media::Call> {
+        std::mem::take(&mut *self.shared.calls.borrow_mut())
+    }
+
+    fn with_budget<R>(
+        &self,
+        budget: Duration,
+        run: impl FnOnce() -> mlua::Result<R>,
+    ) -> mlua::Result<R> {
+        self.deadline.set(Some(Instant::now() + budget));
+        self.shared.printed.set(0);
+        let result = run();
+        self.deadline.set(None);
+        result
+    }
+
+    /// `f` を時間の上限付きで呼ぶ。`lang` は [`Self::t`] に使う今の言語のコード。
+    pub fn call<R: FromLuaMulti>(
+        &self,
+        f: &Function,
+        args: impl IntoLuaMulti,
+        lang: &'static str,
+    ) -> mlua::Result<R> {
+        self.shared.lang.set(lang);
+        let begin = Instant::now();
+        let result = self.with_budget(CALL_BUDGET, || f.call(args));
+        let took = begin.elapsed();
+        if took > SLOW_CALL {
+            logger::warn!(
+                "slow plugin call",
+                plugin = self.plugin,
+                ms = took.as_secs_f64() * 1000.0
+            );
+        }
+        result
+    }
+
+    pub fn page(&self) -> Option<Page> {
+        self.shared.page.borrow().clone()
+    }
+
+    pub fn faces(&self) -> Vec<Face> {
+        self.shared.faces.borrow().clone()
+    }
+
+    /// 文字盤 `id` を、時刻 `at` で描く（`render` の戻り値。その文字盤が無ければ `None`）。
+    pub fn render_face(
+        &self,
+        id: &str,
+        at: &FaceTime,
+        lang: &'static str,
+    ) -> mlua::Result<Option<Value>> {
+        let Some(face) = self
+            .shared
+            .faces
+            .borrow()
+            .iter()
+            .find(|f| f.id == id)
+            .cloned()
+        else {
+            return Ok(None);
+        };
+        let t = self.lua.create_table()?;
+        t.set("hour", at.hour)?;
+        t.set("minute", at.minute)?;
+        t.set("second", at.second)?;
+        t.set("date", at.date.as_str())?;
+        t.set("awake", at.awake)?;
+        let turns = self.lua.create_table()?;
+        let [hour, minute, second] = at.turns;
+        turns.set("hour", hour)?;
+        turns.set("minute", minute)?;
+        turns.set("second", second)?;
+        turns.set_readonly(true);
+        t.set("turns", turns)?;
+        t.set_readonly(true);
+        self.call(&face.render, t, lang).map(Some)
+    }
+
+    /// 前回から動き始めたタイマー。
+    pub fn take_started(&self) -> Vec<Timer> {
+        std::mem::take(&mut *self.shared.started.borrow_mut())
+    }
+
+    /// テスト用: `code` を実行する関数。
+    #[cfg(test)]
+    pub fn function(&self, code: &str) -> Function {
+        self.lua.load(code).into_function().unwrap()
+    }
+
+    /// タイマー `id` が動いているか（止めたか、1 回限りで呼び終えたものは `false`）。
+    pub fn has_timer(&self, id: u64) -> bool {
+        self.shared.timers.borrow().contains_key(&id)
+    }
+
+    /// 時間が来たタイマー `id` の関数（止めたか、1 回限りで呼び終えたものは `None`）。
+    pub fn timer(&self, id: u64) -> Option<Function> {
+        let mut timers = self.shared.timers.borrow_mut();
+        let (f, repeat) = timers.get(&id).cloned()?;
+        if !repeat {
+            timers.remove(&id);
+        }
+        Some(f)
+    }
+}
+
+impl Shared {
+    /// 今の言語の文言。無ければ英語、それも無ければキーそのもの。
+    fn text(&self, key: &str) -> String {
+        [self.lang.get(), "en"]
+            .iter()
+            .find_map(|l| self.texts.get(*l)?.get(key))
+            .cloned()
+            .unwrap_or_else(|| key.to_string())
+    }
+}
+
+/// 入れ子のテーブルを、`a.b` のようにドットでつないだキーにする。
+/// 文字盤の ID: 英小文字、数字、ハイフンで 1〜[`MAX_FACE_ID`] バイト（`wrist.design` に `<プラグインの ID>/<文字盤の ID>` で書く）。
+fn valid_face_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_FACE_ID
+        && (id.bytes()).all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn flatten(prefix: &str, table: &toml::Table, out: &mut HashMap<String, String>) {
+    for (k, v) in table {
+        let key = if prefix.is_empty() {
+            k.clone()
+        } else {
+            format!("{prefix}.{k}")
+        };
+        match v {
+            toml::Value::Table(t) => flatten(&key, t, out),
+            toml::Value::String(s) => {
+                out.insert(key, s.clone());
+            }
+            other => {
+                out.insert(key, other.to_string());
+            }
+        }
+    }
+}
+
+fn json(lua: &Lua) -> mlua::Result<Table> {
+    let json = lua.create_table()?;
+    json.set(
+        "encode",
+        lua.create_function(|lua, v: Value| {
+            let value: serde_json::Value = lua.from_value(v)?;
+            serde_json::to_string(&value).map_err(mlua::Error::external)
+        })?,
+    )?;
+    json.set(
+        "decode",
+        lua.create_function(|lua, text: String| {
+            let value: serde_json::Value =
+                serde_json::from_str(&text).map_err(mlua::Error::external)?;
+            lua.to_value(&value)
+        })?,
+    )?;
+    Ok(json)
+}
+
+#[cfg(test)]
+mod tests;

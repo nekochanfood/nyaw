@@ -1,0 +1,104 @@
+---
+title: nyaw.watch
+description: 手首の時計に表示するカスタム文字盤を登録する API のリファレンスです。
+icon: Watch
+---
+
+`nyaw.watch` は、[手首の時計](/ja/docs/features/wrist)にカスタム文字盤を登録する API です。登録した文字盤は「設定」→「外観」→「時計・文字盤」から選べます。
+
+<Shot
+  name="plugins-watch-face"
+  alt="nyaw.watch.face で登録したサンプルプラグイン Big Clock の文字盤"
+  width={256}
+  height={256}
+/>
+
+## `nyaw.watch.face(spec)`
+
+手首の時計に文字盤を登録します。1つのプラグインで最大16個まで登録できます。
+
+```luau
+nyaw.watch.face(spec: {
+	id: string,
+	name: string,
+	render: (time: FaceTime) -> Element,
+}) -> ()
+```
+
+| フィールド | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必須 | プラグイン内で一意の文字盤 ID（1〜64バイト、英小文字・数字・ハイフン）。設定（`wrist.design`）では `<プラグイン ID>/<文字盤 ID>` として保存されます。 |
+| `name` | `string` | 必須 | 設定画面に表示する名前（1〜256バイト）。[`nyaw.t`](/ja/docs/plugins/api/nyaw#nyaw-t) で多言語化できます。 |
+| `render` | `(time: FaceTime) -> Element` | 必須 | `FaceTime` を受け取り [`nyaw.ui`](/ja/docs/plugins/api/ui) の要素ツリーを返す関数。 |
+
+### `FaceTime` 型
+
+```luau
+type FaceTime = {
+	hour: number,
+	minute: number,
+	second: number,
+	date: string,
+	awake: number,
+}
+```
+
+| フィールド | 型 | 説明 |
+| --- | --- | --- |
+| `hour` / `minute` / `second` | `number` | 現在の時（0〜23）・分（0〜59）・秒（0〜59）。 |
+| `date` | `string` | nyaw の表示言語で書式化された日付文字列。 |
+| `awake` | `number` | 常時表示（AOD）の `0` から通常表示の `1` への遷移度合い。 |
+
+## 描画規則と制約
+
+- **登録タイミング**: `init.luau` の読み込み時にのみ呼べます。タイマーやハンドラからの呼び出し、重複 ID、17個目の登録はエラーになります。
+- **使用できる UI 要素**: 配置と表示用（`ui.column`、`ui.row`、`ui.layers`、`ui.text`、`ui.icon`、`ui.image`）のみ利用できます。操作部品（`ui.button` など）を返すとプラグインが停止します。
+- **常時表示（AOD）**: `awake == 0` の間は分が変わったときのみ `render` が呼ばれます。AOD では時・分だけを表示し、`awake` が1に近づくにつれて日付や秒を出してください。
+- **再生中メディアの表示**: `media` 権限を宣言したプラグインは、文字盤の `render` 内でも [`nyaw.media.current()`](/ja/docs/plugins/api/media) や `media:*` 画像を利用できます。
+
+<Details title="座標系・スケーリング・フォールバックの詳細">
+  - `render` は400×400 px の中央揃えキャンバスを基準にレイアウトし、nyaw が時計のサイズへ比例縮小します。大きな数字には `ui.text` の `size` に px 数値（例: `size = 120`）を指定してください。
+  - 円形の背景カードと AOD の配色遷移は nyaw が描画し、アクセシビリティの文字拡大・太字設定は適用されません。
+  - `render` でエラーが起きるとプラグインは停止し、時刻が読めるよう既定の組み込み文字盤へ自動で切り替わります。選択中の ID は設定に保持され、復旧すると自動で戻ります。
+</Details>
+
+## 使用例
+
+同梱の [`apps/nyaw/plugins/examples/big-clock`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/big-clock) では、AOD で時と分だけを表示し、手首を見ると日付と秒を段階的に表示します。
+
+```toml title="plugin.toml"
+id = "io.github.example.big-clock"
+name = "Big Clock"
+version = "1.0.0"
+api = 1
+```
+
+```toml title="locales/ja.toml"
+name = "大きな数字"
+```
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+
+nyaw.watch.face({
+	id = "big",
+	name = nyaw.t("name"),
+	render = function(time)
+		local clock = ui.text(string.format("%02d:%02d", time.hour, time.minute), {
+			id = "big-clock-time",
+			size = 120,
+			weight = "bold",
+		})
+		if time.awake < 0.3 then
+			return clock
+		end
+		local date = ui.text(time.date, { size = 28, color = "neutral_text_low" })
+		if time.awake < 0.7 then
+			return ui.column({ align = "center", gap = "sm", date, clock })
+		end
+		local second = ui.text(string.format("%02d", time.second), { size = 40, color = "accent_text" })
+		return ui.column({ align = "center", gap = "sm", date, clock, second })
+	end,
+})
+```

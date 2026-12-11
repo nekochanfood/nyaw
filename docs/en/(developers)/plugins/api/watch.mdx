@@ -1,0 +1,104 @@
+---
+title: nyaw.watch
+description: API reference for registering custom watch faces for the wrist clock.
+icon: Watch
+---
+
+`nyaw.watch` registers custom watch faces for the [wrist clock](/en/docs/features/wrist). Registered faces appear in Settings → Appearance → Watch.
+
+<Shot
+  name="plugins-watch-face"
+  alt="The Big Clock example plugin watch face registered with nyaw.watch.face"
+  width={256}
+  height={256}
+/>
+
+## `nyaw.watch.face(spec)`
+
+Registers a watch face. Each plugin can register up to 16 faces.
+
+```luau
+nyaw.watch.face(spec: {
+	id: string,
+	name: string,
+	render: (time: FaceTime) -> Element,
+}) -> ()
+```
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Required | Unique face ID within the plugin (1–64 bytes; ASCII lowercase letters, digits, hyphens). Saved in `wrist.design` as `<plugin-id>/<face-id>`. |
+| `name` | `string` | Required | Display name shown in Settings → Appearance → Watch (1–256 bytes). Supports [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t). |
+| `render` | `(time: FaceTime) -> Element` | Required | Called on each redraw with `FaceTime`; returns a [`nyaw.ui`](/en/docs/plugins/api/ui) element tree. |
+
+### `FaceTime` type
+
+```luau
+type FaceTime = {
+	hour: number,
+	minute: number,
+	second: number,
+	date: string,
+	awake: number,
+}
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `hour`, `minute`, `second` | `number` | Current hour (0–23), minute (0–59), and second (0–59). |
+| `date` | `string` | Date formatted in nyaw's active language. |
+| `awake` | `number` | Transition from always-on display (`0`) to active display (`1`). |
+
+## Drawing rules and constraints
+
+- **Registration window**: Call only while `init.luau` loads. Calls from timers or handlers, duplicate IDs, and registering more than 16 faces raise an error.
+- **Allowed components**: Only layout and display components (`ui.column`, `ui.row`, `ui.layers`, `ui.text`, `ui.icon`, `ui.image`) are permitted. Returning interactive controls stops the plugin.
+- **Always-on display (AOD)**: While `awake == 0`, `render` runs only when the minute changes. Show only hours and minutes in AOD, revealing dates or seconds as `awake` approaches `1`.
+- **Now-playing media**: Plugins with the `media` permission can call [`nyaw.media.current()`](/en/docs/plugins/api/media) and render `media:*` images inside watch faces.
+
+<Details title="Coordinate space, scaling, and fallback">
+  - `render` lays out inside a centred 400×400 px canvas, which nyaw scales proportionally to the clock diameter. Use numeric pixel sizes on `ui.text` (such as `size = 120`) for large numerals.
+  - nyaw paints the circular face background and AOD colour transition; global text-size and bold accessibility settings are not applied, matching built-in faces.
+  - On any `render` error or limit violation, nyaw stops the plugin and falls back to the default built-in face. The saved `wrist.design` ID is kept and resumes automatically once fixed or re-enabled.
+</Details>
+
+## Example
+
+The bundled example [`apps/nyaw/plugins/examples/big-clock`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/big-clock) shows only hours and minutes in AOD, then reveals the date and seconds as the wrist turns into view.
+
+```toml title="plugin.toml"
+id = "io.github.example.big-clock"
+name = "Big Clock"
+version = "1.0.0"
+api = 1
+```
+
+```toml title="locales/en.toml"
+name = "Big digits"
+```
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+
+nyaw.watch.face({
+	id = "big",
+	name = nyaw.t("name"),
+	render = function(time)
+		local clock = ui.text(string.format("%02d:%02d", time.hour, time.minute), {
+			id = "big-clock-time",
+			size = 120,
+			weight = "bold",
+		})
+		if time.awake < 0.3 then
+			return clock
+		end
+		local date = ui.text(time.date, { size = 28, color = "neutral_text_low" })
+		if time.awake < 0.7 then
+			return ui.column({ align = "center", gap = "sm", date, clock })
+		end
+		local second = ui.text(string.format("%02d", time.second), { size = 40, color = "accent_text" })
+		return ui.column({ align = "center", gap = "sm", date, clock, second })
+	end,
+})
+```

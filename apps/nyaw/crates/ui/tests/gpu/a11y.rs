@@ -68,7 +68,7 @@ pub fn main() {
         ui::install(cx);
         design::font::install(cx);
         design::corner::install();
-        cx.set_global(ui::prefs::FacePreview(wrist::preview));
+        cx.set_global(wrist::FACE_PREVIEW);
         let mut windows: Vec<(String, gpui::AnyWindowHandle, u32)> = Vec::new();
         let mut open = |name: &str, handle: gpui::AnyWindowHandle, width: u32| {
             windows.push((name.to_owned(), handle, width));

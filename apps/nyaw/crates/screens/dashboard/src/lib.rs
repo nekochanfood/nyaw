@@ -33,19 +33,21 @@ use ui::{PanelControl, PanelSpec, commands};
 
 mod bar;
 mod launcher;
+mod media_apps;
 mod menu;
 mod mirror;
-mod now_playing;
 mod parts;
 mod quick_settings;
 mod screen;
 mod tutorial;
 
+#[cfg(any(test, feature = "test-support"))]
+pub use bar::bar_button_u;
 use bar::*;
 use launcher::*;
+use media_apps::*;
 pub use menu::*;
 use mirror::*;
-use now_playing::*;
 use parts::*;
 use screen::*;
 use tutorial::*;
@@ -176,15 +178,18 @@ pub fn show(dashboard: PanelId, cx: &mut App) {
 }
 
 /// ダッシュボードにドッキングする画面の種類。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
     QuickSettings,
-    /// メディア再生中画面（[`Screen`]）。
-    NowPlaying,
     /// ランチャー: アプリを検索・起動し、そのウィンドウを配信する（[`Screen`]）。
     Launcher,
     Debug,
     Settings,
+    /// プラグインのページ（`plugins::page_spec`）。同じ ID でも、別のフォルダーのプラグインは別のページにする。
+    Plugin {
+        key: SharedString,
+        dir: std::path::PathBuf,
+    },
 }
 
 /// ダッシュボード（バー）。左からメニュー（デバッグ・設定のポップオーバー）・時刻と電池（クイック設定）・
@@ -245,10 +250,6 @@ pub struct Screen {
     /// ランチャーの中身（見出し・タイルの行を並べた仮想化したリスト。見えている行だけを組み立てる）と、その行。
     list: ListState,
     launcher: Launcher,
-    /// 再生中の画面の画像（ジャケット・背景・アプリのアイコン）。元の画像が変わったときだけ作り直す。
-    media_images: Option<MediaImages>,
-    /// 取得元の一覧が届いたら、再生中のアプリのウィンドウを開く。
-    open_app: bool,
     /// アプリ一覧（名前の順）と、そのアイコンの画像。前に読んだもの（[`AppCatalog`]）を出しておき、取り直したら替える。
     apps: Vec<(InstalledApp, Option<Arc<RenderImage>>)>,
     /// アプリ一覧を取り直している最中か。

@@ -4,7 +4,7 @@ import { cx } from "@/ui/variants";
  * 点の状態。`current` は読んでいる（開いている）項目、`lit` はそこまでの項目、`next` は次の項目、
  * `ahead` はその先の項目
  */
-type DotState = "current" | "lit" | "next" | "ahead";
+export type DotState = "current" | "lit" | "next" | "ahead";
 
 const SHAPES: Record<DotState, string> = {
   // ほかの点と同じ大きさのまま、周りを薄く光らせる

@@ -37,6 +37,8 @@ Compression=lzma2
 SolidCompression=yes
 ; 終了確認で更新を中止した場合の理由を記録する（実際の更新では /LOG の指定が優先される）
 SetupLogging=yes
+; プラグインのパッケージ（.nyawplugin）の関連付けを登録したことを、エクスプローラーに知らせる
+ChangesAssociations=yes
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
@@ -60,6 +62,15 @@ Type: files; Name: "{app}\LICENSE-EXCEPTION"
 ; SteamVR に登録した vrmanifest（crates/subsystems/vr/AGENT.md の「SteamVR のアプリ登録」）。削除された nyaw を SteamVR が自動起動しないように
 [UninstallDelete]
 Type: files; Name: "{localappdata}\nyaw\openvr\nekochanfood.nyaw.vrmanifest"
+
+; プラグインのパッケージ（.nyawplugin）を開くと、nyaw がインストール先に写す（crates/plugins/AGENT.md の「インストールと許可」）。
+; 利用者ごとのインストールなので HKCU（HKA）に書く
+[Registry]
+; 拡張子の既定値は、アンインストールのときに、まだ nyaw の値なら消す（CurUninstallStepChanged。ほかのアプリが後から登録した値は残す）
+Root: HKA; Subkey: "Software\Classes\.nyawplugin"; ValueType: string; ValueName: ""; ValueData: "nyaw.plugin"
+Root: HKA; Subkey: "Software\Classes\nyaw.plugin"; ValueType: string; ValueName: ""; ValueData: "nyaw plugin"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\nyaw.plugin\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\nyaw.exe,-3"
+Root: HKA; Subkey: "Software\Classes\nyaw.plugin\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\nyaw.exe"" ""%1"""
 
 [Icons]
 Name: "{autoprograms}\nyaw"; Filename: "{app}\nyaw.exe"
@@ -108,4 +119,18 @@ end;
 function Relaunch: Boolean;
 begin
   Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
+// プラグインのパッケージ（.nyawplugin）の関連付けの既定値は、nyaw の値のままのときだけ消す
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Value: String;
+begin
+  if CurUninstallStep <> usPostUninstall then
+    Exit;
+  if RegQueryStringValue(HKA, 'Software\Classes\.nyawplugin', '', Value) and (Value = 'nyaw.plugin') then
+  begin
+    RegDeleteValue(HKA, 'Software\Classes\.nyawplugin', '');
+    RegDeleteKeyIfEmpty(HKA, 'Software\Classes\.nyawplugin');
+  end;
 end;

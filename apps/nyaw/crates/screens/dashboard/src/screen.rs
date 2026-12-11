@@ -1,9 +1,9 @@
-//! ダッシュボード内部画面（[`Screen`]）: クイック設定・ランチャー・再生中。各画面の実装は
-//! `quick_settings.rs` / `launcher.rs` / `now_playing.rs` の `impl Screen` にある。本モジュールは生成とソース一覧の監視のみ。
+//! ダッシュボード内部画面（[`Screen`]）: クイック設定・ランチャー。各画面の実装は
+//! `quick_settings.rs` / `launcher.rs` の `impl Screen` にある。本モジュールは生成とソース一覧の監視のみ。
 
 use super::*;
 
-/// クイック設定・ランチャー・再生中の起動仕様（`page` でいずれかを指定）。開くと `opened` でダッシュボードにドッキングする。
+/// クイック設定・ランチャーの起動仕様（`page` でいずれかを指定）。開くと `opened` でダッシュボードにドッキングする。
 /// クローズはナビゲーションバーまたはバーの同じボタンで行う。
 pub(crate) fn screen_spec(
     from: PanelId,
@@ -13,7 +13,6 @@ pub(crate) fn screen_spec(
 ) -> PanelSpec {
     let title = match page {
         Page::Launcher => "dashboard.launcher",
-        Page::NowPlaying => "dashboard.now_playing",
         _ => "dashboard.quick_settings",
     };
     PanelSpec::spawn(from, move |id, _, cx: &mut Context<Screen>| {
@@ -31,7 +30,7 @@ impl Screen {
         dashboard: WeakEntity<Dashboard>,
         cx: &mut Context<Self>,
     ) -> Self {
-        // 時計・電池・再生位置は 1 秒間隔で再描画する。ランチャーはソース到着待ちの間のみ。
+        // 時計・電池は 1 秒間隔で再描画する。ランチャーはソース到着待ちの間のみ。
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -48,15 +47,13 @@ impl Screen {
         .detach();
         let mut this = Self {
             panel,
-            page,
+            page: page.clone(),
             dashboard,
             sources: Vec::new(),
             pending: None,
             error: None,
             list: ListState::new(0, ListAlignment::Top, px(2.0 * TILE_PX)),
             launcher: Launcher::default(),
-            media_images: None,
-            open_app: false,
             apps: cx
                 .try_global::<AppCatalog>()
                 .map(|c| c.0.clone())
@@ -76,11 +73,8 @@ impl Screen {
         if page == Page::QuickSettings {
             this.answer_center(panel, cx);
         }
-        // 再生中画面では、OS からアプリアイコンを取得できない場合（デスクトップアプリ）にウィンドウアイコンで代替する。
-        if matches!(page, Page::Launcher | Page::NowPlaying) {
-            this.refresh();
-        }
         if page == Page::Launcher {
+            this.refresh();
             this.check_outside(cx);
             this.apps_pending = true;
             let fetch = fetch_apps(cx);
@@ -140,7 +134,6 @@ impl Render for Screen {
         let theme = Theme::current(cx);
         match self.page {
             Page::Launcher => self.apps_page(&theme, cx),
-            Page::NowPlaying => self.now_playing(cx),
             // デバッグ・設定は main が渡す別画面であり、Screen にはならない。
             _ => {
                 let width = clock_width(window, QUICK_TIME_PX);

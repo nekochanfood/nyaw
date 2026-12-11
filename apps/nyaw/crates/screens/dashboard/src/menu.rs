@@ -1,28 +1,52 @@
 //! メニューのポップオーバー（[`Menu`]。デバッグ・設定・終了。終了は確認ダイアログ `ui::QuitDialog` を表示する）。
 
+#[cfg(any(test, feature = "test-support"))]
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use super::*;
 
-/// メニューポップオーバーのサイズと解像度（2 行のリストが収まる）。
-pub(crate) const MENU_PX: (u32, u32) = (
-    320,
-    (MENU_ROWS * components::MENU_ITEM_HEIGHT
-        + 2.0 * components::MENU_PADDING
-        + 2.0 * components::PANEL_MARGIN) as u32,
-);
+/// メニューポップオーバーの幅（px）。
+const MENU_WIDTH_PX: u32 = 320;
 
-/// メニューの行数（デバッグ・設定・終了。デバッグはリリースビルドでは非表示）。
-const MENU_ROWS: f32 = if DEBUG_MENU { 3.0 } else { 2.0 };
+#[cfg(any(test, feature = "test-support"))]
+static HIDE_DEBUG_MENU: AtomicBool = AtomicBool::new(false);
+
+/// 開発ビルドでもメニューの「デバッグ」を隠して本番と同じ項目にする（撮影やテスト用）。
+#[cfg(any(test, feature = "test-support"))]
+pub fn hide_debug_menu() {
+    HIDE_DEBUG_MENU.store(true, Ordering::Relaxed);
+}
 
 /// メニューにデバッグ（Testing）を表示するか。開発用画面のため、リリースビルドでは無効化する。
-const DEBUG_MENU: bool = cfg!(debug_assertions);
+fn debug_menu() -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    if HIDE_DEBUG_MENU.load(Ordering::Relaxed) {
+        return false;
+    }
+    cfg!(debug_assertions)
+}
+
+/// メニューポップオーバーのサイズと解像度（2 行のリストが収まる）。
+pub(crate) fn menu_px() -> (u32, u32) {
+    let rows = if debug_menu() { 3.0 } else { 2.0 };
+    (
+        MENU_WIDTH_PX,
+        (rows * components::MENU_ITEM_HEIGHT
+            + 2.0 * components::MENU_PADDING
+            + 2.0 * components::PANEL_MARGIN) as u32,
+    )
+}
 
 /// 終了確認ダイアログの視界内における配置位置。
 const QUIT_DIALOG_POSE: Pose = Pose::new(Vec3::new(0.0, 0.0, -1.0), Quat::IDENTITY);
 
-pub(crate) const MENU_M: Vec2 = Vec2::new(
-    MENU_PX.0 as f32 * SIZE_M.x / RES_PX.0 as f32,
-    MENU_PX.1 as f32 * SIZE_M.x / RES_PX.0 as f32,
-);
+pub(crate) fn menu_m() -> Vec2 {
+    let px = menu_px();
+    Vec2::new(
+        px.0 as f32 * SIZE_M.x / RES_PX.0 as f32,
+        px.1 as f32 * SIZE_M.x / RES_PX.0 as f32,
+    )
+}
 
 /// メニューをドッキング画面よりどれだけ手前に配置するか（m）。
 const MENU_LIFT: f32 = 0.03;
@@ -30,8 +54,9 @@ const MENU_LIFT: f32 = 0.03;
 /// メニューポップオーバーのバーからの相対位置: バーのカプセル左端（ウィンドウ左端から `bar_left` px）の上に、
 /// ドッキング画面と同じく垂直に立て、画面よりわずかに手前に配置する。
 pub(crate) fn menu_offset(bar_left: f32) -> Pose {
+    let (size, res) = (menu_m(), menu_px());
     let shift = (bar_left - components::PANEL_MARGIN).max(0.0) * BAR_M.x / BAR_PX.0 as f32;
-    popover_offset((MENU_M.x - BAR_M.x) / 2.0 + shift, MENU_M, MENU_PX)
+    popover_offset((size.x - BAR_M.x) / 2.0 + shift, size, res)
 }
 
 /// 配信の一覧ポップオーバーの位置: バーのカプセル右端（ウィンドウ右端から `bar_right_gap` px）に右端を揃える。
@@ -55,7 +80,7 @@ pub(crate) fn overflow_size(rows: usize) -> (Vec2, (u32, u32)) {
     let height = rows as f32 * components::MENU_ITEM_HEIGHT
         + 2.0 * components::MENU_PADDING
         + 2.0 * components::PANEL_MARGIN;
-    let res = (MENU_PX.0, height as u32);
+    let res = (MENU_WIDTH_PX, height as u32);
     let scale = SIZE_M.x / RES_PX.0 as f32;
     (Vec2::new(res.0 as f32 * scale, res.1 as f32 * scale), res)
 }
@@ -70,11 +95,11 @@ pub struct Menu {
 impl Render for Menu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let item = |id, glyph, key, page| {
+        let item = |id, glyph, key, page: Page| {
             let (dashboard, panel) = (self.dashboard.clone(), self.panel);
             components::menu_item(&theme, id, glyph, i18n::t(cx, key)).on_click(move |_, _, cx| {
                 close(panel, cx);
-                let _ = dashboard.update(cx, |d, cx| d.toggle(page, cx));
+                let _ = dashboard.update(cx, |d, cx| d.toggle(page.clone(), cx));
             })
         };
         let panel = self.panel;
@@ -98,7 +123,7 @@ impl Render for Menu {
             .child(components::menu(
                 &theme,
                 [
-                    DEBUG_MENU
+                    debug_menu()
                         .then(|| item("menu-debug", &icons::BUG, "dashboard.debug", Page::Debug)),
                     Some(item(
                         "menu-settings",

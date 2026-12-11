@@ -85,24 +85,25 @@ pub fn lossless(image: &Image, out: &Path) -> Result<(), String> {
     ffmpeg((image.width, image.height), 1, frame, &args, out)
 }
 
-/// 画像を読む。PNG はそのまま、ほかの形式（WebP、JPEG など）は ffmpeg で読む。
+/// 画像を読む。RGBA の PNG はそのまま、RGB などの PNG やほかの形式（WebP、JPEG など）は ffmpeg で RGBA にして読む。
 pub fn decode(path: &Path) -> Result<Image, String> {
-    let bytes = if path.extension().is_some_and(|e| e == "png") {
-        std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?
-    } else {
-        let output = Command::new("ffmpeg")
-            .args(["-loglevel", "error", "-i"])
-            .arg(path)
-            .args(["-f", "image2pipe", "-c:v", "png", "-pix_fmt", "rgba", "-"])
-            .output()
-            .map_err(|e| format!("ffmpeg is needed (put it on PATH): {e}"))?;
-        if !output.status.success() {
-            let error = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("{}: {}", path.display(), error.trim()));
+    if path.extension().is_some_and(|e| e == "png") {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if let Ok(image) = Image::read_png(&bytes) {
+            return Ok(image);
         }
-        output.stdout
-    };
-    Image::read_png(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+    }
+    let output = Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-i"])
+        .arg(path)
+        .args(["-f", "image2pipe", "-c:v", "png", "-pix_fmt", "rgba", "-"])
+        .output()
+        .map_err(|e| format!("ffmpeg is needed (put it on PATH): {e}"))?;
+    if !output.status.success() {
+        let error = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("{}: {}", path.display(), error.trim()));
+    }
+    Image::read_png(&output.stdout).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 #[cfg(test)]
@@ -146,6 +147,18 @@ mod tests {
         assert!(std::fs::metadata(dir.join("v/a.webm")).unwrap().len() > 0);
         lossless(&frame, &dir.join("l.webp")).unwrap();
         assert_eq!(decode(&dir.join("l.webp")).unwrap(), frame);
+        // RGB PNG も ffmpeg 経由で RGBA に揃えて読める
+        let mut rgb_png = Vec::new();
+        let mut enc = png::Encoder::new(&mut rgb_png, 2, 1);
+        enc.set_color(png::ColorType::Rgb);
+        enc.write_header()
+            .unwrap()
+            .write_image_data(&[10, 20, 30, 40, 50, 60])
+            .unwrap();
+        std::fs::write(dir.join("rgb.png"), &rgb_png).unwrap();
+        let rgb = decode(&dir.join("rgb.png")).unwrap();
+        assert_eq!(rgb.pixel(0, 0), [10, 20, 30, 255]);
+        assert_eq!(rgb.pixel(1, 0), [40, 50, 60, 255]);
         // 読めない画像と、大きさの合わないコマは誤りとして返す
         std::fs::write(dir.join("bad.webp"), b"nope").unwrap();
         assert!(decode(&dir.join("bad.webp")).is_err());

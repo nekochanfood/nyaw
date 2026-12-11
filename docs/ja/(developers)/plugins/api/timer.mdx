@@ -1,0 +1,60 @@
+---
+title: nyaw.timer
+description: 遅延実行（after）、定期実行（every）、キャンセル（cancel）を扱うタイマー API のリファレンスです。
+icon: Timer
+---
+
+`nyaw.timer` は、指定時間後にコールバックを1回または繰り返し実行します。コールバック完了後に開いているプラグインページが自動で再描画されます。
+
+## 関数一覧
+
+| 関数 | シグネチャ | 説明 |
+| --- | --- | --- |
+| `nyaw.timer.after` | `(seconds: number, callback: () -> ()) -> number` | `seconds` 秒後に1回実行し、タイマー ID を返します（0以上の有限数）。 |
+| `nyaw.timer.every` | `(seconds: number, callback: () -> ()) -> number` | `seconds` 秒ごとに繰り返し実行し、タイマー ID を返します（0以上の有限数。0以上0.01秒未満は0.01秒へ切り上げ）。 |
+| `nyaw.timer.cancel` | `(id: number) -> ()` | 指定した ID のタイマーを停止します（存在しない ID でもエラーになりません）。 |
+
+<Spec items={[{ label: "同時上限", value: "256個" }, { label: "最短間隔", value: "0.01秒" }, { label: "1回の実行上限", value: "50 ms" }]} />
+
+## 動作と制限
+
+- **自動再描画**: 経過時間に合わせて画面を更新したい場合は、空のコールバックを渡した `nyaw.timer.every(1, function() end)` も利用できます。
+- **リロード時の破棄**: 再読み込みやエラー停止が起きると、古い VM のタイマーはすべて自動で破棄されます。
+- **メディア操作の制限**: タイマー内から `nyaw.media` の操作を呼んでも実行されません。再生操作はページの操作ハンドラから呼び出してください。
+
+## 使用例
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+local ticking: number? = nil
+
+nyaw.page({
+	title = "Counter",
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
+			ui.row({
+				ui.text("Count every second", { color = "neutral_text_low" }),
+				ui.switch({
+					id = "auto-count",
+					on = ticking ~= nil,
+					on_change = function(on: boolean)
+						if on then
+							ticking = nyaw.timer.every(1, function()
+								count += 1
+							end)
+						elseif ticking then
+							nyaw.timer.cancel(ticking)
+							ticking = nil
+						end
+					end,
+				}),
+			}),
+		})
+	end,
+})
+```

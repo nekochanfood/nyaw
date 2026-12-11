@@ -8,6 +8,7 @@ import { bubbleTurnScript } from "@/bubbles/intro";
 import { defaultLocale, isLocale } from "@/i18n/config";
 import { adobeFontsScripts } from "@/fonts";
 import appCss from "@/styles.css?url";
+import { envScript } from "@/docs/docEnv";
 import { motionScript } from "@/motion/stage";
 import { themeScript } from "@/theme";
 import { useRipple } from "@/ui/ripple";
@@ -56,7 +57,7 @@ function Shell({ children }: { children: ReactNode }) {
         {/* oxlint-disable-next-line react/no-danger -- 保存したテーマなどを描画の前に反映する。中身は固定の文字列 */}
         <script
           dangerouslySetInnerHTML={{
-            __html: [themeScript, motionScript, bubbleTurnScript].join(";"),
+            __html: [themeScript, envScript, motionScript, bubbleTurnScript].join(";"),
           }}
         />
         <HeadContent />

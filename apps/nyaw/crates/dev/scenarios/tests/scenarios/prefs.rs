@@ -8,10 +8,10 @@ use kernel::subsystems::keyboard::{Database, KeyboardType, Layout};
 use kernel::{PointerMode, Setting};
 use preferences::{
     DASHBOARD_DISTANCE, DASHBOARD_DISTANCE_MAX, DASHBOARD_HEIGHT_MIN, KEYBOARD_SCALE_MAX,
-    TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeMode, WristDesign, WristFace,
+    TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeMode, WristChoice, WristDesign, WristFace,
 };
 use settings::{Category, Page, Settings};
-use testkit::{Action, Driver, Vec2, VrKit};
+use testkit::{Action, Driver, Vec2, VrKit, on_every_runtime};
 
 /// The category and the pages stacked on it.
 fn at(kit: &mut VrKit<'_, Settings>) -> (Category, Vec<Page>) {
@@ -125,9 +125,9 @@ fn drag(kit: &mut VrKit<'_, Settings>, dx: f32) {
     kit.release(Action::Select).step().step();
 }
 
-fn shown(kit: &mut VrKit<'_, Settings>) -> WristDesign {
+fn shown(kit: &mut VrKit<'_, Settings>) -> WristChoice {
     let used = kit.app(|cx| preferences::get(cx)).wrist_design;
-    kit.read(|v| v.watch.shown(used))
+    kit.read(|v| v.watch.shown(used, &[]))
 }
 
 #[gpui::test]
@@ -683,6 +683,39 @@ fn dashboard_dimming_applies_while_dragging(cx: &mut TestAppContext) {
         "the placement stays"
     );
 }
+
+/// Below the watch faces sits the wake angle: how far off the front of the head the watch still lights up.
+#[gpui::test]
+fn the_wake_angle_sits_below_the_watch_faces(cx: &mut TestAppContext) {
+    let mut kit = scenarios::novr(cx, |_, _| Settings::new(0));
+    kit.click("settings-appearance").click("settings-watch");
+    let (set, angle) = (kit.bounds("watch-set"), kit.bounds("setting-gaze-angle"));
+    assert!(set.bottom() <= angle.top(), "under the faces");
+}
+
+fn wake_angle(kit: &mut impl Driver<Settings>) -> f32 {
+    kit.app(|cx| ui::settings(cx).gaze_angle_deg)
+}
+
+/// The wake angle starts at 45° and follows its handle while held (15°–90° in steps of 5°). It does not move the
+/// screen, so it applies while the handle is held.
+fn the_wake_angle_follows_its_slider(kit: &mut impl Driver<Settings>) {
+    kit.click("settings-appearance").click("settings-watch");
+    assert_eq!(wake_angle(kit), kernel::overlay::GAZE_ANGLE_DEG);
+    // The value is shown left of the track, so carrying the handle onto it goes past the left end: 15°.
+    kit.down("setting-gaze-angle-slider-handle")
+        .hover("setting-gaze-angle-value")
+        .hover("setting-gaze-angle-value");
+    assert_eq!(wake_angle(kit), 15.0, "while held");
+    kit.up();
+    assert_eq!(wake_angle(kit), 15.0, "kept on release");
+}
+
+on_every_runtime!(
+    the_wake_angle_follows_its_slider,
+    |_, _| Settings::new(0),
+    ui::install
+);
 
 /// 動きを止めている間は、カテゴリの切り替えやスイッチの操作のような画面の変化が、描き直しを要求しない。
 /// 止めていなければ要求する（比較のため）。新しい動きが設定を迂回すると、このテストが失敗する。

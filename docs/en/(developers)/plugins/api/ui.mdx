@@ -1,0 +1,277 @@
+---
+title: nyaw.ui
+description: API reference for layout, display, and interactive UI components and shared design tokens.
+icon: Layout
+---
+
+`nyaw.ui` provides the components used to build the element tree returned by `render`. nyaw validates every property and draws the tree with its native design system.
+
+## Functions
+
+| Category | Functions | Summary |
+| --- | --- | --- |
+| Layout | `ui.column`, `ui.row`, `ui.layers` | Vertical stack, horizontal stack, and overlay layers |
+| Display | `ui.text`, `ui.icon`, `ui.image` | Text, built-in icons, and managed images |
+| Controls | `ui.button`, `ui.switch`, `ui.slider`, `ui.progress` | Buttons, toggle switches, sliders, and progress bars |
+
+## Layout
+
+Place child elements in the array part of the table (`[1]`, `[2]`, ...) and layout properties in named fields.
+
+<Shot
+  name="plugins-ui-layout"
+  alt="Examples of ui.row and ui.column justify, gap, and align rendered in nyaw"
+  width={1024}
+  height={768}
+/>
+
+### `ui.column(props)` / `ui.row(props)`
+
+Arranges children vertically (`column`) or horizontally (`row`). `ui.row` centres children vertically by default.
+
+```luau
+nyaw.ui.column(props: StackProps) -> Element
+nyaw.ui.row(props: StackProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `[number]` | `Element` | None | Child elements. |
+| `gap` | `Gap?` | `"md"` | Spacing between children (`"none"`, `"xs"`, `"sm"`, `"md"`, `"lg"`, `"xl"`). |
+| `align` | `Align?` | `column`: none, `row`: `"center"` | Cross-axis alignment (`"start"`, `"center"`, `"end"`). |
+| `justify` | `(Align \| "between")?` | None | Main-axis distribution (`"start"`, `"center"`, `"end"`, `"between"`). |
+| `fill` | `boolean?` | `false` | Expands to fill the parent's width and height. |
+| `padding` | `Gap?` | `"none"` | Inner padding. |
+| `width` | `number?` | None | Explicit width (0–4096 px). |
+| `theme` | `Tone?` | Inherited | Overrides theme colours (`"light"` or `"dark"`) for descendants. |
+
+```luau
+ui.row({
+	justify = "between",
+	width = 560,
+	ui.text("Left"),
+	ui.button({ id = "ok", label = "OK", variant = "primary" }),
+})
+```
+
+### `ui.layers(props)`
+
+Stacks child elements in the same bounds; later children appear in front.
+
+```luau
+nyaw.ui.layers(props: LayersProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `[number]` | `Element` | None | Layered children (each fills the container). |
+| `theme` | `Tone?` | Inherited | Overrides theme colours (`"light"` or `"dark"`) over image backdrops. |
+
+Returning `ui.layers` as the root element removes the default 24 px outer page padding so backgrounds span edge-to-edge.
+
+## Display components
+
+### `ui.text(text, props?)`
+
+Renders styled text.
+
+```luau
+nyaw.ui.text(text: string, props: TextProps?) -> Element
+```
+
+<Shot
+  name="plugins-ui-text"
+  alt="ui.text sizes, weights, theme colours, and truncation rendered in nyaw"
+  width={1024}
+  height={768}
+/>
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `text` (1st arg) | `string` | Required | String to display (up to 4096 bytes). |
+| `id` | `string?` | None | Optional identifier for debugging and testing. |
+| `size` | `(Size \| number)?` | `"md"` | Named token (`"sm"`–`"xxl"`) or pixel number (0–4096). |
+| `weight` | `("normal" \| "bold")?` | `"normal"` | Font weight. |
+| `color` | `Color?` | `"neutral_text"` | Semantic colour role. |
+| `truncate` | `boolean?` | `false` | Clips overflow to one line with an ellipsis. |
+| `max_width` | `number?` | None | Maximum width (0–4096 px). Pair with `truncate = true`. |
+
+### `ui.icon(name, props?)`
+
+Renders one of the 34 built-in icons by name.
+
+```luau
+nyaw.ui.icon(name: IconName, props: IconProps?) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` (1st arg) | `IconName` | Required | Built-in icon name. Unknown names raise a runtime error. |
+| `size` | `Size?` | `"lg"` | Icon size (`"sm"`–`"xxl"`). |
+| `color` | `Color?` | `"neutral_text"` | Semantic colour role. |
+
+#### Icon list [#icons]
+
+All 34 names below work in `ui.icon`, `ui.button`'s `icon`, `ui.image`'s `fallback`, and `nyaw.page`'s `icon`.
+
+<Shot
+  name="plugins-ui-icons"
+  alt="Visual catalogue of all 34 built-in plugin icons"
+  width={1024}
+  height={768}
+/>
+
+<Details title="All 34 icon names (IconName)">
+```luau
+type IconName =
+	"app-window"
+	| "arrow-clockwise"
+	| "bell"
+	| "broadcast"
+	| "camera"
+	| "caret-left"
+	| "caret-right"
+	| "check"
+	| "clock"
+	| "gear"
+	| "heart"
+	| "house"
+	| "info"
+	| "link"
+	| "microphone"
+	| "minus"
+	| "music-note"
+	| "music-notes"
+	| "palette"
+	| "pause"
+	| "play"
+	| "playlist"
+	| "plus"
+	| "puzzle-piece"
+	| "qr-code"
+	| "record"
+	| "skip-back"
+	| "skip-forward"
+	| "speaker-high"
+	| "star"
+	| "timer"
+	| "video-camera"
+	| "warning"
+	| "x"
+```
+</Details>
+
+### `ui.image(src, props?)` [#ui-image]
+
+Renders a nyaw-managed image (`ImageSource`). All `"media:*"` sources require the `media` permission.
+
+```luau
+nyaw.ui.image(src: ImageSource, props: ImageProps?) -> Element
+```
+
+<Shot
+  name="plugins-ui-image"
+  alt="ui.layers with dimmed media:backdrop, rounded and square media:art, and fallback icon"
+  width={1024}
+  height={768}
+/>
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `src` (1st arg) | `ImageSource` | Required | `"media:art"`, `"media:backdrop"`, or `"media:app-icon"`. |
+| `size` | `number?` | None | Square side length (0–4096 px). Omitting fills the parent with cover cropping. |
+| `rounded` | `boolean?` | `false` | Rounds corners (12 px with `size`, 24 px when filling). |
+| `dim` | `boolean?` | `false` | Adds a semi-transparent tint to keep foreground text legible. |
+| `fallback` | `IconName?` | None | Centred 48 px icon shown when the image is unavailable. |
+
+## Interactive controls
+
+Every interactive control requires a unique `id` of 1 to 64 bytes. When a callback returns without error, nyaw automatically calls `render` again.
+
+### `ui.button(props)` [#ui-button]
+
+Requires at least one of `label`, `icon`, or `image`. Supplying only `icon` renders a circular icon button.
+
+```luau
+nyaw.ui.button(props: ButtonProps) -> Element
+```
+
+<Shot
+  name="plugins-ui-buttons"
+  alt="All five ui.button variants, icon buttons, and disabled states rendered in nyaw"
+  width={1024}
+  height={768}
+/>
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Required | Identifier of 1 to 64 bytes. |
+| `label` | `string?` | None | Button text label. |
+| `icon` | `IconName?` | None | Icon name (also acts as fallback when `image` is unavailable). |
+| `image` | `ImageSource?` | None | Image shown in place of `icon` (requires `media` permission). |
+| `variant` | `("default" \| "primary" \| "danger" \| "ghost" \| "glass")?` | `"default"` | Visual style. `"glass"` is translucent for image backdrops. |
+| `tooltip` | `string?` | None | Hover tooltip text (recommended for icon-only buttons). |
+| `disabled` | `boolean?` | `false` | Dims the button and ignores presses. |
+| `on_press` | `(() -> ())?` | None | Press callback. |
+
+### `ui.switch(props)`
+
+Renders a binary toggle switch.
+
+```luau
+nyaw.ui.switch(props: SwitchProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Required | Identifier of 1 to 64 bytes. |
+| `on` | `boolean?` | `false` | Current on/off state. |
+| `on_change` | `((on: boolean) -> ())?` | None | Receives the toggled boolean (`not on`). |
+
+### `ui.slider(props)`
+
+Renders a draggable slider for values from 0 to 1.
+
+```luau
+nyaw.ui.slider(props: SliderProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Required | Identifier of 1 to 64 bytes. |
+| `value` | `number?` | `0` | Current value (clamped to 0–1). |
+| `on_change` | `((value: number) -> ())?` | None | Receives the new 0–1 value. |
+
+### `ui.progress(props)`
+
+Renders a progress bar from 0 to 1. Supply `on_seek` to accept seek clicks along the bar.
+
+```luau
+nyaw.ui.progress(props: ProgressProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Required | Identifier of 1 to 64 bytes. |
+| `value` | `number?` | `0` | Current progress (clamped to 0–1). |
+| `on_seek` | `((at: number) -> ())?` | None | Receives the clicked position from 0 (left) to 1 (right). |
+
+<Shot
+  name="plugins-ui-controls"
+  alt="ui.switch, ui.slider, and ui.progress rendered in nyaw"
+  width={1024}
+  height={768}
+/>
+
+## Shared types and design tokens
+
+Sizes, spacing, and colours use semantic tokens that automatically follow light/dark themes and personal accent colours.
+
+| Token | Values |
+| --- | --- |
+| `Size` | `"sm"` (14 px), `"md"` (19 px), `"lg"` (24 px), `"xl"` (32 px), `"xxl"` (48 px) |
+| `Gap` | `"none"` (0 px), `"xs"` (4 px), `"sm"` (8 px), `"md"` (12 px), `"lg"` (16 px), `"xl"` (24 px) |
+| `Color` | `"neutral_text"` (primary), `"neutral_text_low"` (secondary), `"accent_text"` (accent), `"danger_text"` (danger) |
+| `Align` | `"start"`, `"center"`, `"end"` |
+| `Tone` | `"light"`, `"dark"` |
+| `ImageSource` | `"media:art"`, `"media:backdrop"`, `"media:app-icon"` |

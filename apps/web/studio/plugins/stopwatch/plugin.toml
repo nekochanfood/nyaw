@@ -1,0 +1,4 @@
+id = "io.github.example.stopwatch"
+name = "Stopwatch"
+version = "1.0.0"
+api = 1

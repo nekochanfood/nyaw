@@ -1,76 +1,113 @@
 ---
 title: インストール
-description: nyaw をダウンロードして、Windows か Linux にインストールします。
+description: nyaw を PC にインストールします。
 icon: DownloadSimple
+env: [os, runtime]
 ---
 
-[GitHub Releases](https://github.com/nekochanfood/nyaw/releases) から、環境に合うファイルをダウンロードします。ファイル名の `<版>` には、バージョン番号が入ります。
+[GitHub Releases](https://github.com/nekochanfood/nyaw/releases) からお使いの環境に合わせた配布物を取得してインストールします。
 
 ## 動作要件
 
-SteamVR か、対応する OpenXR ランタイムが必要です。条件と使える機能の違いは、[VR ランタイム](/ja/docs/vr-runtimes)を参照してください。
+<Env os="windows">
+  - Windows 10以降（64ビット）
+  - Direct3D / Vulkan 対応 GPU
+</Env>
 
-| OS      | 要件                                            |
-| ------- | ----------------------------------------------- |
-| Windows | x64 版の Windows                                |
-| Linux   | x86_64 の環境と、Vulkan に対応した GPU ドライバ |
+<Env os="linux">
+  - 64ビット Linux（glibc 2.36 以降）
+  - Vulkan および EGL 対応 GPU ドライバ
+  - PipeWire、ALSA、libxkbcommon（ディストリビューションのパッケージでは自動で導入されます）
+</Env>
 
-## Windows
+<Env runtime="steamvr">
+  - **SteamVR（OpenVR）**: Steam から SteamVR を導入し、起動できる状態にしておきます。
+</Env>
 
-`nyaw-<版>-setup.exe` をダウンロードして実行します。現在のユーザーのフォルダ（`%LOCALAPPDATA%\Programs\nyaw`）にインストールするため、管理者権限は不要です。インストール後は、スタートメニューから起動します。
+<Env runtime="openxr">
+  - **OpenXR ランタイム**: `XR_EXTX_overlay` 拡張に対応したランタイム（Monado、WiVRn など）が必要です。SteamVR の OpenXR はこの拡張を持たないため、SteamVR 環境では OpenVR 側へ接続してください。
+</Env>
 
-## Linux
+## インストール手順
 
-Linux の配布物は、バージョン2026.0.5-beta.3以降のリリースに含まれます。
+<Env os="windows">
+  <Steps>
+    <Step title="インストーラーを取得する">
+      [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) から最新の `nyaw-<バージョン>-setup.exe` をダウンロードします。
+    </Step>
+    <Step title="インストーラーを実行する">
+      ダウンロードした `.exe` を開き、画面の案内に従ってインストールします。管理者権限は不要です。
+    </Step>
+    <Step title="起動を確認する">
+      スタートメニューから **nyaw** を起動します。アンインストールも Windows の「設定」→「アプリ」から行えます。
+    </Step>
+  </Steps>
 
-| ファイル                       | 対象                       | 動作要件       |
-| ------------------------------ | -------------------------- | -------------- |
-| `nyaw-<版>-x86_64.AppImage`    | ディストリビューション全般 | glibc 2.36以降 |
-| `nyaw-<版>-x86_64.tar.gz`      | ディストリビューション全般 | glibc 2.36以降 |
-| `nyaw-<版>-amd64.deb`          | Debian、Ubuntu             | Debian 12以降  |
-| `nyaw-<版>-x86_64.rpm`         | Fedora など                | Fedora 44以降  |
-| `nyaw-<版>-x86_64.pkg.tar.zst` | Arch Linux                 | 更新済みの環境 |
+  <Details title=".nyawplugin ファイルの関連付け">
+    インストーラーは `.nyawplugin` ファイルを現在のユーザー（HKCU）の nyaw に関連付けます。配布されたプラグインパッケージをダブルクリックするだけでインストールでき、アンインストール時に関連付けも削除されます。
+  </Details>
+</Env>
 
-配布形式に合わせて、次のコマンドを実行します。`AppImage` は実行権限を付与してから起動し、`tar.gz` は展開してから `nyaw/nyaw` を起動します。
+<Env os="linux">
+  お使いのディストリビューションまたは利用方法に合わせて形式を選びます。
 
-```sh tab="AppImage"
-chmod +x nyaw-<版>-x86_64.AppImage
-./nyaw-<版>-x86_64.AppImage
-```
+  <Tabs items={["AppImage", "Debian / Ubuntu (.deb)", "Fedora (.rpm)", "Arch Linux (.pkg.tar.zst)", "アーカイブ (.tar.gz)"]}>
+    <Tab value="AppImage">
+      <Steps>
+        <Step title="AppImage を取得する">
+          [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) から `nyaw-<バージョン>-x86_64.AppImage` をダウンロードします。
+        </Step>
+        <Step title="実行権限を付けて起動する">
+          任意のフォルダーへ配置し、実行権限を付与します。
 
-```sh tab="tar.gz"
-tar -xzf nyaw-<版>-x86_64.tar.gz
-./nyaw/nyaw
-```
+          ```bash
+          chmod +x nyaw-*.AppImage
+          ./nyaw-*.AppImage
+          ```
+        </Step>
+      </Steps>
 
-```sh tab="Debian / Ubuntu"
-sudo apt install ./nyaw-<版>-amd64.deb
-```
+      <Details title="AppImage 実行時の注意">
+        - 実行に `libfuse2` は不要ですが、マウントのため FUSE が利用できる必要があります。
+        - アプリ内更新や `appimageupdatetool` による差分更新に対応しています。
+      </Details>
+    </Tab>
 
-```sh tab="Fedora"
-sudo dnf install ./nyaw-<版>-x86_64.rpm
-```
+    <Tab value="Debian / Ubuntu (.deb)">
+      ```bash
+      sudo apt install ./nyaw-*.deb
+      ```
+    </Tab>
 
-```sh tab="Arch Linux"
-sudo pacman -U nyaw-<版>-x86_64.pkg.tar.zst
-```
+    <Tab value="Fedora (.rpm)">
+      ```bash
+      sudo dnf install ./nyaw-*.rpm
+      ```
+    </Tab>
 
-### AppImage と tar.gz に必要なライブラリ
+    <Tab value="Arch Linux (.pkg.tar.zst)">
+      ```bash
+      sudo pacman -U ./nyaw-*.pkg.tar.zst
+      ```
+    </Tab>
 
-`deb`、`rpm`、`pkg.tar.zst` は、依存するライブラリを自動で導入します。`AppImage` と `tar.gz` を利用する場合は、次のライブラリをシステムに導入してください。
+    <Tab value="アーカイブ (.tar.gz)">
+      任意のディレクトリへ展開し、中の `nyaw` を実行します。展開したディレクトリ内の `update-info` によりアプリ内更新にも対応します。
 
-- ALSA
-- PipeWire
-- libxkbcommon
-- Vulkan ローダー
-- libX11、libXcursor
-- libwayland-client、libwayland-cursor
+      ```bash
+      tar -xzf nyaw-*.tar.gz
+      cd nyaw
+      ./nyaw
+      ```
+    </Tab>
+  </Tabs>
 
-<Callout type="info" title="AppImage と FUSE">
-  AppImage の起動には FUSE も必要です。FUSE を利用できない環境では、`--appimage-extract-and-run`
-  オプションを付けて起動してください。
-</Callout>
+  <Details title="ファイルの関連付けと X11 アプリの起動について">
+    - `deb`・`rpm`・`pkg.tar.zst`（およびデスクトップ統合された `AppImage`）は MIME タイプ `application/x-nyaw-plugin` と `.desktop` エントリを登録します。`.nyawplugin` をファイルマネージャーから開いてプラグインをインストールできます（`tar.gz` は関連付けを登録しません）。
+    - nyaw のランチャーから X11 専用アプリを起動するには、`xwayland-satellite` が導入されている必要があります（Wayland アプリは不要です）。
+  </Details>
+</Env>
 
-## 次の手順
+## 次のステップ
 
-[使い方](/ja/docs/usage)で、起動の方法を確認します。
+インストールが終わったら、[使い方](/ja/docs/usage)で初回セットアップとダッシュボードの開き方を確認してください。

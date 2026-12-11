@@ -1,5 +1,9 @@
 {
   "title": "開発者向け",
   "icon": "Code",
-  "pages": ["building", "packaging", "contributing"]
+  "pages": [
+    "building",
+    "plugins",
+    "contributing"
+  ]
 }

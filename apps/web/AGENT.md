@@ -66,27 +66,19 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 ### 書き方
 
-- 本文はルートの `docs/<言語>/` の MDX で、目次の並びは同じディレクトリの `meta.json` の `pages` で指定する。
-- カテゴリはディレクトリで作り、その `meta.json` の `title`、`icon`、`defaultOpen`（最初から開くか）、`pages` を指定する。名前を括弧で囲んだディレクトリ（`(users)` など）は、URL に含まれない。
-- カテゴリは、利用者向け（`(users)`）と開発者向け（`(developers)`）の二つである。アプリを使う人に必要な内容は利用者向けに、ソースコードを扱う人に必要な内容は開発者向けに置く。
-- OS や VR ランタイムによって内容が異なる事項は、事項ごとに一つの節を設け、その中で区別して記載する。特定の環境を基準にして、ほかの環境を補足として書き足さない。
-- リポジトリのファイルは、`https://github.com/nekochanfood/nyaw/blob/main/…` の URL で参照する。テストはリンク先を確かめないため、参照するファイルを移動したら URL も直す。
-- 対応状況の表は `(users)/compatibility.mdx` を正本とする。
-- ライセンスのページの図は `license-diagram/` が生成する（手順は [`license-diagram/README.md`](license-diagram/README.md)）。
-- frontmatter の `title`、`description`、`icon` は必須で、ビルド時に検査する（定義は `src/docs/collection.ts`）。
-- `icon`（frontmatter とカテゴリの `meta.json`）は左の目次に並べるアイコンで、`src/docs/iconNames.ts` の名前から選ぶ。種類を増やすときは `src/docs/icons.tsx` にも足す。
-- ページを追加するときは、すべての言語に同じ名前のファイルを作り、それぞれの `meta.json` に追加する。
-- サイト内のリンクは、同じ言語のパス（`/ja/docs/…`）で書く。
-- 本文で `import` せずに使える部品は `src/docs/mdx.tsx` にある。`Callout`、`Cards`、コードのタブ（コードブロックの `tab="…"`）などを使う。
-- 文章は翻訳の方針とガイドラインに従う。ファイルの一致、リンク先、日本語の和欧文の間隔と文中の改行は `src/docs/content.test.ts` が確かめる。
+ドキュメントの執筆ルール、読みやすさの原則、環境差分（`<Env>` と frontmatter の `env`）の書き方、MDX コンポーネントの使い分け、機能ページ（`features/`）の構成と表記規則は、ルートの [`docs/GUIDELINES.md`](../../docs/GUIDELINES.md) を正本とする。
+
+ファイルの一致、リンク先、`<Env>` と `env` の整合性、絵のバッジと番号見出しの対応、日本語の和欧文の間隔と文中の改行は `src/docs/content.test.ts` が確かめる。
 
 ### 構成
 
 - fumadocs-core、Fumadocs MDX、fumadocs-ui を使う。`fumadocs-ui` の中身は、サイトの部品と同じ Base UI で作られた版（`@fumadocs/base-ui`）である。
-- コレクションは Fumadocs MDX のマクロ API（`fumadocs-mdx/macro`）で定義するため、型検査の前のコード生成は要らない。Vite と Vitest の両方に `fumadocsMdx` のプラグインが要る。MDX 全体の設定（コードの配色など）は `source.config.ts` に置く。
+- コレクションは Fumadocs MDX のマクロ API（`fumadocs-mdx/macro`）で定義するため、型検査の前のコード生成は要らない。`files: ["**/*.mdx"]` によりルートの `docs/GUIDELINES.md` など補助文書を除外し、言語ディレクトリの MDX だけを対象にする。Vite と Vitest の両方に `fumadocsMdx` のプラグインが要る。MDX 全体の設定（コードの配色など）は `source.config.ts` に置く。
+- 対象環境（OS / WM / VR ランタイム / コントローラ）の切り替えは `src/docs/docEnv.ts` と `src/docs/EnvSwitch.tsx` が担う。`envScript`（`__root.tsx` の `<head>`）が描画前に `<html data-os data-wm data-runtime data-device>` を設定し、`styles.css` の属性セレクタが非一致要素を `display: none` にして、利用者の範囲外である記述のノイズとちらつきを防ぐ。frontmatter の `env` に宣言した軸だけを `[data-docs-title]` 内の `EnvBar` に表示し、WM は `os="linux"` のときだけ出す。
 - 目次はサーバー関数（`src/docs/getDocsPage.ts`）が組み立て、本文はブラウザがページごとに読み込む。本文はルートの `loader` に加えて `head` でも読み込む。ハイドレーションでは `loader` がブラウザで実行されず、読み込みを待たないと、サーバーが描画した本文がいったん消える。
 - fumadocs-ui からは本文の配置と部品を使う。左の目次（`DocsNav.tsx`）、右の見出しの一覧（`DocsToc.tsx`）、右の一覧が出ない幅で本文の上に固定する帯（`DocsBar.tsx`）、狭い画面のページ一覧（`PageSheet.tsx`）は、サイトの部品である。
 - 目次と見出しの一覧は、項目に点を並べ（`dot.ts`）、現在の位置まで Blue で塗って線でつなぐ。その先には線を引かない。点と線の形は左右でそろえる。帯（`DocsBar.tsx`）から開く一覧は、点と線を右に置き、見出しを右にそろえる。
+- 左の目次の入れ子のカテゴリでは、親の点から曲がって入れ子の縦線へつなぎ、線を 1 本のつながりにする。線の形と寸法は `categoryLine.tsx`、動かす順番は `lineMotion.tsx` と `linePlan.ts` が決める。カテゴリごとに線を持つので、動き出すまでの待ち時間で順番をつけ、同じときに 2 本が動かないようにする。縮む動きは深いカテゴリから、伸びる動きは浅いカテゴリから行う。親が開くのと同時に作られた中のカテゴリは、親の線が点に着いてから伸ばす。縮む間は、曲がりを外さない。
 - 文字と並べるアイコンは、枠の中央ではなく文字のベースラインにそろえる（`ui/variants.ts` の `textIconClass`）。本文の書体は閲覧者の環境で変わり（キットが読み込めない場合を含む）、中央にそろえると上下にずれる。
 - テーマと言語の切り替えはサイトのヘッダーを使い、fumadocs-ui の同じ機能は止めている。検索はまだない。
 - 部品の文言は `locales/<言語>/web.json` の `docs` に置き、`src/docs/translations.ts` で fumadocs-ui のキーに割り当てる。
@@ -94,13 +86,14 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 ### 見た目
 
-- 色は `src/styles.css` の `@theme static` で、fumadocs-ui の色の役割（`--color-fd-*`）に標準のテーマの色の役割を割り当てる。本文と左の目次の地はページ全体の地（`--frame`）で、左の目次は面を持たず、右に線だけを引く。コードなどの面は、帯とカードの中間の色（`--panel`）にする。
+- 色は `src/styles.css` の `@theme static` で、fumadocs-ui の色の役割（`--color-fd-*`）に標準のテーマの色の役割を割り当てる。本文の地はページ全体の地（`--frame`）にする。左の目次だけは、カードの色（`--card`）の面を持つ角丸のパネルとして、本文から独立させる（列の端から `--docs-panel-gap` だけ離す）。コードなどの面は、帯とカードの中間の色（`--panel`）にする。
 - サイトの部品の見た目はクラスで指定し、fumadocs-ui の部品への指定は `src/styles.css` の末尾の「ドキュメント」の節に置く。fumadocs-ui の半透明の指定（背景のぼかし、薄く透ける面）は使わない。
 - 狭い画面のページ一覧（`PageSheet.tsx`）には、背景のぼかしとぼかした影を使わない。スマートフォンでフレームが落ちる。
-- 左右の余白は本文の左右の余白（`--content-pad-x`）にそろえる。目次が左に出る幅では、題名と右の見出しの一覧をカードの上端から `--docs-pad-top` の位置にする（左の目次は広げない）。カテゴリの名前は題名の上の余白に置き、題名の位置を変えない。本文の箱の角は `--radius-md` にする。
+- 本文の上下端は、スクロールした中身が急に切れないよう、ページの地へ溶かす（`styles.css` の `#nd-page::before` と `::after`、色の並びは `--fade-stops`）。画面に固定した箱に敷くので、本文の列だけに掛かり、フッターには掛からない。上端はヘッダー（狭い画面では本文の上の帯）の下から始める。
+- 左右の余白は本文の左右の余白（`--content-pad-x`）にそろえる。題名と右の見出しの一覧は、本文の領域の上端から `--docs-pad-top`（2.5rem）の位置で始める。題名の上にカテゴリの名前を、下に説明（frontmatter の `description`）を出さない（`description` は `meta` のために残す）。題名は節の見出しより大きくする。本文の箱の角は `--radius-md` にする。
 - 機能と状況を並べる表は `<div className="docs-matrix">` で囲み、状況の列を語の途中で折り返さない。
 - fumadocs-ui への指定は要素の id と属性に当てているため、fumadocs-ui を更新したら E2E テストと画面で確かめる。
-- 左右の固定した列（`column.ts`）は、高さの分の負の余白で固定の範囲の高さを 0 にし、本文のカードの下端で切り取らせる。スクロールのたびに JavaScript で高さを変えると、列が揺れる。
+- 右の固定した列（見出しの一覧。`column.ts`）は、高さの分の負の余白で固定の範囲の高さを 0 にし、本文の箱の下端で切り取らせる。スクロールのたびに JavaScript で高さを変えると、列が揺れる。左の目次のパネルは、下を切り取らせると末尾で平らに切れて見えるので、この仕組みを使わず、項目に合わせた高さで本文の領域の下端まで止まる通常の固定にする（末尾では、フッターが現れるのに合わせて上へ押し上げられる）。パネルの角は、中の項目の半径に項目までの余白を足した同心の半径にする。
 
 ## 見た目
 
@@ -120,13 +113,24 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 
 ## アプリの撮影
 
-サイトに載せる UI の絵と動画は、開発専用のコマンド studio（`apps/nyaw/crates/dev/studio`）が nyaw を起動して操作して撮る。台本は `studio/*.toml`（書き方と撮り方は `studio/README.md`）で、設定（テーマ、言語、時計の時刻、文字盤、色）と操作と書き出しを順に書く。書き出したもの（`public/scene/`、`public/wrist/`、`public/about/`）はコミットしておく。アプリの見た目（ダッシュボード、ナビゲーションバー、文字盤、文言）を変えたら、`apps/nyaw/` で次を実行して撮り直す（Windows、GPU、ffmpeg が要る）。
+サイトに載せる UI の絵と動画は、開発専用のコマンド studio（`apps/nyaw/crates/dev/studio`）が nyaw を起動して操作して撮る。台本は `studio/*.toml`（書き方と撮り方は `studio/README.md`）で、設定（テーマ、言語、時計の時刻、文字盤、色）と操作と書き出しを順に書く。書き出したもの（`public/scene/`、`public/wrist/`、`public/about/`、`public/features/`）はコミットしておく。アプリの見た目（ダッシュボード、ナビゲーションバー、文字盤、文言）を変えたら、`apps/nyaw/` で次を実行して撮り直す（Windows、GPU、ffmpeg が要る）。
 
 ```sh
 cargo run -p studio
 ```
 
 UI の新しい絵や動画が要るときも、画像を手で作らず、台本に撮影を足して撮る。
+
+「さまざまな機能」の個別のページ（`features/index` を除く）の絵は、MDX の `<Shot name="…" alt="…" width={…} height={…} />` で載せる（作り込む前のページは、本文を置かず絵だけを並べる）。
+
+- 絵は `studio/features.toml` が、テーマごと（dark、light）に英語で撮った `public/features/<名前>-<テーマ>.webp` で、`Shot` がサイトのテーマに合うほうをカードに載せて左右の中央に表示する（絵の地の色はカードの色にそろえる）。絵を足すときは台本に撮影を足し、`cargo run -p studio -- features` で撮り直す。
+- `marks={[[番号, 辺, 辺に沿った位置, 尾の先の横, 尾の先の縦], …]}`: 絵の外側（辺は `top`、`bottom`、`left`、`right`）にバッジを置いて尾で指す。位置は絵の画素で、UI には被せない。本文の同じ番号には `<Mark n={…} />` を付ける。
+- `anchor="key-"`: バッジを、番号つきの見出し（`[#key-1]`）へのリンクにする。
+- `ring={[横, 縦, 半径]}`: 絵の 1 か所を丸で囲む。
+- `<ShotCarousel slides={[…]} />`: 複数の絵を切り替えて見せる、ドキュメント専用のカルーセル。モバイルでは前後のボタンを表示しない。
+- バッジ、尾、丸の部品は `src/docs/Marks.tsx` にある。本文の `img` に付く上下の余白（32px）は、バッジや丸との位置をずらすので、`ThemedImage` で 0 にしている。
+- 撮影に使うものに個人の情報が写らないよう、ランチャーや通知センターを撮るときは台本に見本の一覧（`apps`、`windows`、`notifications`）を差し込み、この PC のアプリや通知は写さない。
+- 通知とコントローラーの操作は、撮れる UI がまだない（トーストは Windows の通知を受けて表示する）ので、絵がない。
 
 OGP の画像はまだない。用意したら、`src/seo.ts` の `seo` に og:image と twitter:image を足す。
 

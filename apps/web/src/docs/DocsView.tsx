@@ -1,14 +1,16 @@
-import { findPath, type Node } from "fumadocs-core/page-tree";
+import type { Node } from "fumadocs-core/page-tree";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
-import { DocsBody, DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
+import { DocsBody, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
 import { use } from "react";
 
-import { docs } from "@/docs/collection";
+import { getDocEntry } from "@/docs/collection";
 import { DocsBar } from "@/docs/DocsBar";
 import { DocsSidebar } from "@/docs/DocsNav";
 import { DocsToc } from "@/docs/DocsToc";
+import { type EnvAxis } from "@/docs/docEnv";
+import { EnvBar } from "@/docs/EnvSwitch";
 import type { getDocsPage } from "@/docs/getDocsPage";
 import { mdxComponents } from "@/docs/mdx";
 import { outlineHeadings } from "@/docs/outline";
@@ -42,17 +44,14 @@ export function DocsView({ data }: { data: Awaited<ReturnType<typeof getDocsPage
 }
 
 function Article({ path, nodes, url }: { path: string; nodes: Node[]; url: string }) {
-  const page = docs.getPage(path);
+  const page = getDocEntry(path);
   // path はサーバーが同じコレクションから返すので、見つからないのは配信中の版が入れ替わった場合に限る
   if (!page) throw new Error(`missing docs page: ${path}`);
   const { toc } = use(page.load());
   const MDX = page.body;
   const headings = outlineHeadings(toc);
   const reading = useReadingPosition(headings.map((heading) => heading.id));
-  // ページのあるカテゴリのうち、いちばん内側のもの
-  const category = findPath(nodes, (node) => node.type === "page" && node.url === url)
-    ?.filter((node) => node.type === "folder")
-    .at(-1);
+  const env = "env" in page && Array.isArray(page.env) ? (page.env as readonly EnvAxis[]) : [];
   return (
     <DocsPage
       toc={toc}
@@ -63,16 +62,10 @@ function Article({ path, nodes, url }: { path: string; nodes: Node[]; url: strin
         component: <DocsBar nodes={nodes} url={url} headings={headings} reading={reading} />,
       }}
     >
-      <div data-docs-title className="relative">
-        {/* カテゴリの名前は題名の上の余白に置き、あってもなくても題名の位置を変えない */}
-        {category && (
-          <p className="absolute bottom-full mb-1 text-sm leading-5 text-neutral-text-low">
-            {category.name}
-          </p>
-        )}
+      <div data-docs-title className="flex flex-col gap-3">
         <DocsTitle>{page.title}</DocsTitle>
+        {env.length > 0 && <EnvBar axes={env} />}
       </div>
-      <DocsDescription>{page.description}</DocsDescription>
       <DocsBody>
         <MDX components={mdxComponents} />
       </DocsBody>

@@ -1,0 +1,73 @@
+---
+title: Manifest and permissions
+description: Specification for plugin.toml fields, ID naming rules, permission approval, and localisation files.
+icon: ListChecks
+---
+
+Every plugin must have a `plugin.toml` file at the root of its folder. Missing required fields or unrecognised keys cause loading to fail.
+
+## `plugin.toml` schema
+
+```toml title="plugin.toml"
+id = "io.github.example.media-widget"
+name = "Media Widget"
+version = "1.2.0"
+api = 1
+permissions = ["media"]
+```
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Required | Unique reverse-domain plugin identifier. |
+| `name` | `string` | Required | Display name in Settings and confirmation dialogs. |
+| `version` | `string` | Required | Version string shown in Settings. |
+| `api` | `integer` | Required | Target plugin API version. Currently only `1` is supported. |
+| `permissions` | `string[]` | Optional | Requested permissions. Defaults to `[]`. |
+
+## Plugin ID rules
+
+`id` identifies the plugin and keys permission approvals, so it must satisfy these rules.
+
+- At least three dot-separated (`.`) segments.
+- Only ASCII lowercase letters (`a`–`z`), digits (`0`–`9`), and hyphens (`-`).
+- No leading or trailing hyphen in any segment.
+- At most 128 bytes in total.
+
+Without a personal domain, use `io.github.<username>.<plugin-name>`.
+
+<Details title="Reserved namespace and duplicate IDs">
+  - **Reserved `net.chanfoo.nyaw`**: `net.chanfoo.nyaw` and `net.chanfoo.nyaw.*` are reserved for bundled plugins and rejected in user plugins.
+  - **Duplicate IDs**: A second plugin sharing an already-loaded ID is rejected with an error. Removing the first allows the second to load on the next scan.
+</Details>
+
+## Permissions
+
+APIs that read or control nyaw state are only exposed when declared in `permissions`. Undeclared APIs are `nil`, and unknown permission names fail validation.
+
+| Permission | APIs unlocked |
+| --- | --- |
+| `media` | [`nyaw.media`](/en/docs/plugins/api/media), plus `media:*` image sources in [`ui.image`](/en/docs/plugins/api/ui#ui-image) and [`ui.button`](/en/docs/plugins/api/ui#ui-button) |
+
+### Approval flow
+
+Newly installed plugins remain disabled until enabled in Settings. Switching a plugin on opens a confirmation dialog showing its requested permissions; code runs only after approval.
+
+<Shot
+  name="plugins-confirm"
+  alt="The confirmation dialog shown when enabling an installed plugin"
+  width={560}
+  height={376}
+/>
+
+<Details title="How approvals are stored and reset">
+  - Approvals are saved in nyaw's config directory (`plugins.toml`) keyed by plugin ID, folder path, and approved permission list.
+  - Moving a plugin to a different folder or adding new permissions resets it to disabled until approved again.
+  - Plugins loaded via `--plugins` during development and bundled plugins run without a confirmation dialog.
+</Details>
+
+## Localisation files (`locales/<lang>.toml`)
+
+Optional UTF-8 TOML files under `locales/` (such as `en.toml` and `ja.toml`) provide strings for [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t).
+
+- Nested tables flatten into dot-separated keys (for example, `start` under `[actions]` becomes `"actions.start"`).
+- `nyaw.t(key)` resolves in order: active nyaw language → `en.toml` → `key` itself. Including `locales/en.toml` avoids showing raw keys in untranslated languages.

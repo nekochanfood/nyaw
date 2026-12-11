@@ -5,10 +5,9 @@
   "pages": [
     "installation",
     "usage",
-    "vr-runtimes",
+    "features",
     "updates",
-    "compatibility",
-    "support",
-    "licensing"
+    "troubleshooting",
+    "faq"
   ]
 }

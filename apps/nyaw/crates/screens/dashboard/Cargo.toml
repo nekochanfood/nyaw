@@ -4,7 +4,11 @@ version.workspace = true
 edition.workspace = true
 license = "MPL-2.0"
 
+[features]
+test-support = []
+
 [dependencies]
+plugins.workspace = true
 preferences.workspace = true
 chrono.workspace = true
 design.workspace = true

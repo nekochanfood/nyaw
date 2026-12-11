@@ -1,0 +1,262 @@
+---
+title: Screen and window mirroring
+description: Show a screen or a window of your PC in VR, operate it, and drag a selection out of it.
+icon: Monitor
+env: [os, wm, runtime, device]
+---
+
+Display your PC monitors and app windows as panels inside VR and operate them like a mouse. You can also type with the virtual keyboard and drag selected text, files, or images to other windows or games.
+
+<Shot
+  name="mirroring"
+  alt="A PC desktop mirrored in VR with its navigation bar and dashboard bar"
+  width={1280}
+  height={920}
+/>
+
+Mirrored panels keep running when the dashboard is closed. For moving and pinning panels, see [Panels](/en/docs/features/panels).
+
+## Types of mirroring and how to start
+
+nyaw mirrors two kinds of sources: **entire monitors** and **individual windows**. Use the monitor button <Mark n={1} /> on the dashboard bar for screens and the launcher button <Mark n={2} /> for windows.
+
+<Shot
+  name="mirroring-bar"
+  alt="The monitor button and launcher button on the dashboard bar"
+  width={1024}
+  height={118}
+  anchor="bar-"
+  marks={[
+    [1, "top", 639, 639, 34],
+    [2, "top", 560, 560, 34],
+  ]}
+/>
+
+### <Mark n={1} /> Mirror a screen [!toc] [#bar-1]
+
+Press a monitor button <Mark n={1} /> on the dashboard bar to show that screen. Press the same button again to put it away on the bar without stopping mirroring.
+
+<Env os="windows">
+  Mirroring starts immediately without a confirmation dialog.
+</Env>
+
+<Env os="linux" wm="x11 wlroots">
+  Mirroring starts immediately without a confirmation dialog.
+</Env>
+
+<Env os="linux" wm="kde">
+  When KDE Plasma direct capture is available, mirroring starts immediately without a sharing dialog.
+
+  <Details title="When using xdg-desktop-portal">
+    If direct capture is unavailable or `NYAW_CAPTURE=portal` is set, an OS sharing dialog appears on your desktop the first time. Select the monitors to share and allow pointer and keyboard control; the choice is saved and restored automatically on future launches.
+  </Details>
+</Env>
+
+<Env os="linux" wm="gnome">
+  The first time you show a monitor, an OS sharing dialog appears on your desktop. Select the monitors to share and allow pointer and keyboard control; the choice is saved and restored automatically on future launches.
+</Env>
+
+### <Mark n={2} /> Mirror a window [!toc] [#bar-2]
+
+Press the launcher button <Mark n={2} /> on the dashboard bar and select an app from **Running apps** or **All apps**. Selecting an app that is not running launches it and starts mirroring automatically.
+
+<Env os="windows">
+  Mirror windows already open on the desktop or launch new ones from the launcher. Pop-up menus such as right-click menus appear layered above the panel and remain clickable.
+</Env>
+
+<Env os="linux">
+  Apps launched from **All apps** open inside nyaw's built-in Wayland compositor in VR only, without a sharing dialog. Dialogs and secondary windows opened by those apps are mirrored as panels too.
+
+  <Details title="Linux limitations and behaviour">
+    - **Existing desktop windows**: Windows already open on the host desktop cannot be mirrored individually. Use screen mirroring instead.
+    - **Apps already running on the desktop**: Browsers and editors already open outside nyaw appear disabled with "Open on the desktop". Close the desktop instance first to launch them inside nyaw.
+    - **Support scope**: Terminal apps (`Terminal=true`) are hidden from the launcher. X11-only apps require `xwayland-satellite`, and IME input uses the host's `fcitx5` service (`ibus` is not supported). Host clipboard sharing supports text only.
+    - **Exiting**: Normal shutdown prompts built-in apps to save unsaved work, but exiting the VR runtime itself may terminate them without waiting. Save your work before closing the runtime.
+  </Details>
+</Env>
+
+## Using a mirrored panel
+
+### Pointer controls
+
+Point the laser at a mirrored screen or window to operate it like a mouse.
+
+<Shot
+  name="controller-right"
+  alt="The right controller with numbered controls for mirrored screens"
+  width={600}
+  height={634}
+  anchor="ctrl-"
+  bleed
+  marks={[
+    [1, "left", 212, 167, 212, true],
+    [2, "right", 213, 255, 213],
+    [3, "left", 150, 168, 183],
+    [4, "top", 274, 274, 98],
+  ]}
+/>
+
+### <Mark n={1} /> Left click and drag [!toc] [#ctrl-1]
+
+<Env device="touch index vive steam-frame">
+  Pull the trigger to left-click. Hold the trigger while moving the laser to drag or swipe.
+</Env>
+
+<Env device="hand">
+  Pinch your thumb and index finger to left-click. Hold the pinch while moving your hand to drag or swipe.
+</Env>
+
+### <Mark n={2} /> Right click [!toc] [#ctrl-2]
+
+<Env device="touch">
+  Rest your thumb on **A** (right hand) or **X** (left hand) while pulling the trigger.
+</Env>
+
+<Env device="index vive steam-frame hand">
+  Right click via modifier touch is only supported on Meta Quest Touch controllers. Pulling the trigger or pinching performs a left click.
+</Env>
+
+### <Mark n={3} /> Middle click [!toc] [#ctrl-3]
+
+<Env device="touch">
+  Rest your thumb on **B** (right hand) or **Y** (left hand) while pulling the trigger.
+</Env>
+
+<Env device="index vive steam-frame hand">
+  Middle click via modifier touch is only supported on Meta Quest Touch controllers.
+</Env>
+
+### <Mark n={4} /> Scroll [!toc] [#ctrl-4]
+
+<Env device="touch index steam-frame">
+  Tilt the thumbstick up, down, left, or right to scroll.
+</Env>
+
+<Env device="vive">
+  Swipe or press the trackpad up, down, left, or right to scroll.
+</Env>
+
+<Env device="hand">
+  Hand tracking does not generate mouse-wheel scroll input. To scroll a mirrored window, pinch and drag its scrollbar.
+</Env>
+
+One hand operates a mirrored panel at a time. Pull the trigger with your other hand to switch control to it.
+
+### Navigation bar controls
+
+Point the laser at a mirrored panel to show its navigation bar underneath.
+
+<Shot
+  name="panels-nav"
+  alt="The navigation bar of a mirrored panel with numbered buttons"
+  width={528}
+  height={118}
+  anchor="nav-"
+  marks={[
+    [1, "top", 90, 90, 46],
+    [2, "top", 345, 345, 34],
+    [3, "top", 406, 406, 34],
+    [4, "top", 468, 468, 34],
+  ]}
+/>
+
+### <Mark n={1} /> Title [!toc] [#nav-1]
+
+Press the title to switch to another mirrored monitor or window.
+
+### <Mark n={2} /> More [!toc] [#nav-2]
+
+Press `…` to detach, pin, or hold the panel in your hand. See [Panels](/en/docs/features/panels) for details.
+
+### <Mark n={3} /> Keyboard [!toc] [#nav-3]
+
+Press the keyboard button to open the [virtual keyboard](/en/docs/features/keyboard). Monitor panels type into the foreground PC app, while window panels type into that specific window.
+
+### <Mark n={4} /> Minimise and close [!toc] [#nav-4]
+
+Press the minimise button (`−`) to put the panel away on the bar without stopping mirroring. Press its bar button again to reopen it.
+
+<Env os="windows">
+  Pressing the close button (`×`) on a window panel closes only the panel and leaves the PC app running.
+</Env>
+
+<Env os="linux">
+  Pressing the close button (`×`) on a window panel asks the app to close so you can answer save prompts; pressing `×` a second time closes the panel if the app does not respond.
+
+  For windows inside the built-in compositor, grab any corner of the panel to resize both its size and resolution (not available on monitor streams).
+</Env>
+
+### Frame rate settings
+
+Open **Settings → Display → Frame rate** to change the mirroring frame rate limit.
+
+<Shot
+  name="settings-display"
+  alt="Display settings with the Frame rate row highlighted"
+  width={1024}
+  height={768}
+  rect={[350, 544, 644, 66, 16]}
+/>
+
+<Spec options="30 / 60 / 90 / 120 / 144 FPS" defaultValue="60 FPS" />
+
+## Forwarding to a game
+
+Drag selected text, a link, a file, or an image past the edge of a mirrored panel to send it to another mirrored panel or to a running VR game.
+
+<Film
+  name="mirroring-forward"
+  alt="Video showing a laser dragging an image and selected text off a 3D mirrored panel in VR space until Release to send appears, then releasing to forward to the game"
+  width={1280}
+  height={720}
+/>
+
+<Steps>
+  <Step title="Select and hold">
+    Point the laser at selected text, a link, a file, or an image in the mirrored panel and hold the trigger down.
+  </Step>
+  <Step title="Drag outside and release">
+    **Release in empty space** to forward to a running VR game (**Release to send** appears). **Release over another mirrored panel** to drop the content directly onto that window.
+  </Step>
+  <Step title="Return inside to cancel">
+    Move the laser back inside the original panel before releasing the trigger to cancel forwarding.
+  </Step>
+</Steps>
+
+Text and links are limited to 1,000 characters and are excluded from clipboard history and cloud sync.
+
+<Env runtime="steamvr">
+  SteamVR identifies the running game directly from the runtime.
+</Env>
+
+<Env runtime="openxr">
+  OpenXR forwards only when a single target game can be identified unambiguously; otherwise forwarding is skipped to prevent sending to the wrong app.
+</Env>
+
+<Env os="windows">
+  Windows supports both text pasting and file or image drops.
+</Env>
+
+<Env os="linux" wm="wlroots">
+  wlroots compositors support forwarding to both Xwayland and Wayland-native games. Dropping from a host monitor stream into a built-in compositor window is not supported.
+</Env>
+
+<Env os="linux" wm="kde">
+  KDE Plasma supports forwarding to Xwayland games. On the first input, KDE may show a desktop "Remote control" permission prompt; allow it on the desktop beforehand.
+</Env>
+
+<Env os="linux" wm="gnome">
+  Forwarding to Xwayland games on GNOME requires nyaw's GNOME extension. Install and enable it under **Settings → General → GNOME extension**, then log out and back in.
+
+  <Details title="Clipboard restoration on GNOME Wayland">
+    After forwarding, clipboard restoration is limited to plain text and PNG images. If the original clipboard contained neither, it is cleared.
+  </Details>
+</Env>
+
+<Env os="linux" wm="x11">
+  X11 supports forwarding to both Xwayland and Wayland-native games.
+
+  <Details title="Clipboard restoration on X11">
+    After forwarding, clipboard restoration is limited to plain text and PNG images. If the original clipboard contained neither, it is cleared.
+  </Details>
+</Env>

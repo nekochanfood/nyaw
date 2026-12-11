@@ -21,6 +21,7 @@ dashboard.workspace = true
 design.workspace = true
 guide.workspace = true
 logger.workspace = true
+plugins.workspace = true
 preferences.workspace = true
 settings.workspace = true
 setup.workspace = true

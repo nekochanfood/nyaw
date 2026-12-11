@@ -24,6 +24,11 @@ async function openPageList(page: Page, isMobile: boolean, button = "Pages") {
   return sheet;
 }
 
+const usersCategory = (list: ReturnType<Page["locator"]>) =>
+  list.getByRole("button", { name: "For users", exact: true }).locator("../..");
+const usersLine = (list: ReturnType<Page["locator"]>) =>
+  usersCategory(list).locator("> [data-category-line]");
+
 /** 閉じているカテゴリを開く */
 async function openCategory(list: ReturnType<Page["locator"]>, name: string) {
   const category = list.getByRole("button", { name });
@@ -51,11 +56,11 @@ async function expectSheetOnTop(page: Page) {
 }
 
 for (const [path, heading] of [
-  ["/en/docs", "Introduction"],
-  ["/ja/docs", "はじめに"],
+  ["/en/docs", "About nyaw"],
+  ["/ja/docs", "nyaw について"],
   ["/en/docs/building", "Build from source"],
   ["/ja/docs/installation", "インストール"],
-  ["/en/docs/updates", "Updates and autostart"],
+  ["/en/docs/updates", "How to update"],
 ] as const) {
   test(`${path} がエラーなく開く`, async ({ page }) => {
     const assertNoErrors = watchErrors(page);
@@ -85,12 +90,12 @@ test("サーバーが描画した本文は、ハイドレーションの間も�
     }).observe(document, { subtree: true, childList: true, attributes: true });
   });
   // 本文のファイルの読み込みが遅い回線を模す
-  await page.route(/\/assets\/building-[\w-]+\.js$/, async (route) => {
+  await page.route(/\/assets\/e2e-components-[\w-]+\.js$/, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     await route.continue();
   });
-  await gotoStill(page, "/en/docs/building");
-  await expect(title(page)).toHaveText("Build from source");
+  await gotoStill(page, "/en/docs/e2e-components");
+  await expect(title(page)).toHaveText("Docs component fixture");
   await expect(page.locator("html")).not.toHaveAttribute("data-blanked");
 });
 
@@ -123,7 +128,7 @@ test("head に SEO のタグがあり、サイトマップに載る", async ({ p
   await expect(page).toHaveTitle("インストール / nyaw");
   await expect(page.locator('meta[name="description"]')).toHaveAttribute(
     "content",
-    "nyaw をダウンロードして、Windows か Linux にインストールします。",
+    "nyaw を PC にインストールします。",
   );
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     "href",
@@ -139,7 +144,7 @@ test("head に SEO のタグがあり、サイトマップに載る", async ({ p
 });
 
 test("fumadocs-ui の部品の文言は、ページの言語で出る", async ({ page, isMobile }) => {
-  await gotoStill(page, "/ja/docs/building");
+  await gotoStill(page, "/ja/docs/e2e-components");
   await expect(article(page).getByRole("button", { name: "コードをコピー" }).first()).toBeVisible();
   await expect(page.getByText("次のページ")).toHaveCount(0);
   await expect(page.getByText("前のページ")).toHaveCount(0);
@@ -170,7 +175,9 @@ test("言語を替えると、同じページの訳を出す", async ({ page, is
   await page.getByRole("menuitemradio", { name: "日本語" }).click();
   await expect(page).toHaveURL(/\/ja\/docs\/installation$/);
   await expect(title(page)).toHaveText("インストール");
-  await expect(page.locator("#docs-sidebar").getByRole("link", { name: "はじめに" })).toBeVisible();
+  await expect(
+    page.locator("#docs-sidebar").getByRole("link", { name: "nyaw について" }),
+  ).toBeVisible();
   assertNoErrors();
 });
 
@@ -184,12 +191,12 @@ test("ヘッダーかメニューから、ドキュメントを開ける", async
     await page.getByRole("banner").getByRole("link", { name: "Docs" }).click();
   }
   await expect(page).toHaveURL(/\/en\/docs$/);
-  await expect(title(page)).toHaveText("Introduction");
+  await expect(title(page)).toHaveText("About nyaw");
   assertNoErrors();
 });
 
 test("色はサイトのテーマに従う", async ({ page }) => {
-  await gotoStill(page, "/en/docs/building");
+  await gotoStill(page, "/en/docs/e2e-components");
   const colours = () =>
     page.evaluate(() => {
       const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
@@ -215,14 +222,15 @@ test("色はサイトのテーマに従う", async ({ page }) => {
   expect(dark.callout).not.toBe(light.callout);
 });
 
-test("ライセンスの図は、テーマに合う 1 枚を表示する", async ({ page }) => {
+test("検証用ページの図は、テーマに合う 1 枚を表示する", async ({ page }) => {
   const assertNoErrors = watchErrors(page);
-  await gotoStill(page, "/en/docs/licensing");
+  await gotoStill(page, "/en/docs/e2e-components");
   // 表示しないほうの画像は、役割では見つからない
   const diagram = article(page).getByRole("img", { name: /Diagram of the licences/ });
   await expect(diagram).toHaveCount(1);
   const loaded = () => diagram.evaluate((el: HTMLImageElement) => el.naturalWidth);
   await expect(diagram).toHaveAttribute("src", /license-en-light/);
+  await diagram.scrollIntoViewIfNeeded();
   await expect.poll(loaded).toBe(840);
   await page.getByRole("button", { name: "Toggle theme" }).click();
   await expect(diagram).toHaveAttribute("src", /license-en-dark/);
@@ -256,14 +264,15 @@ test("カテゴリの線と点は項目のボタンの中に置き、線の上�
 }) => {
   await gotoStill(page, "/en/docs/updates");
   const list = await openPageList(page, isMobile);
-  const layout = await list.evaluate((el) => {
+  const category = usersCategory(list);
+  const layout = await category.evaluate((el) => {
     const box = (node: Element) => node.getBoundingClientRect();
-    const items = [...el.querySelectorAll("li")].filter((li) =>
+    const items = [...el.querySelectorAll(":scope > div > ul > li")].filter((li) =>
       li.querySelector(":scope > [data-dot]"),
     );
     // 点が、その項目のボタンの中にあるか
     const inside = items.map((li) => {
-      const link = box(li.querySelector(":scope > a")!);
+      const link = box(li.querySelector(":scope > a, :scope > div > div > button")!);
       const dot = box(li.querySelector(":scope > [data-dot] > span")!);
       return (
         dot.left >= link.left &&
@@ -272,7 +281,7 @@ test("カテゴリの線と点は項目のボタンの中に置き、線の上�
         dot.bottom <= link.bottom
       );
     });
-    const start = el.querySelector("[data-category-line]")!;
+    const start = el.querySelector(":scope > [data-category-line]")!;
     const icon = start.parentElement!.querySelector("button svg")!;
     return {
       inside,
@@ -283,10 +292,10 @@ test("カテゴリの線と点は項目のボタンの中に置き、線の上�
   });
   // 線は、下の項目の面（開いているページの面）より手前に描く。押す操作を通す指定を一時的に外して、
   // カテゴリの線の上端から開いているページの点まで、いちばん手前の要素が線か点であることを確かめる
-  const hidden = await list.evaluate((el) => {
+  const hidden = await category.evaluate((el) => {
     const parts = [...el.querySelectorAll<HTMLElement>("span.pointer-events-none")];
     for (const part of parts) part.style.pointerEvents = "auto";
-    const start = el.querySelector("[data-category-line]")!.getBoundingClientRect();
+    const start = el.querySelector(":scope > [data-category-line]")!.getBoundingClientRect();
     const dot = el.querySelector('[data-dot="current"]')!.getBoundingClientRect();
     const x = start.left + start.width / 2;
     const covered: number[] = [];
@@ -297,8 +306,8 @@ test("カテゴリの線と点は項目のボタンの中に置き、線の上�
     return covered;
   });
   expect(hidden).toEqual([]);
-  // 「For users」の 7 項目のうち、開いている 4 番目までを塗る
-  expect(layout.states).toEqual(["lit", "lit", "lit", "current", "next", "ahead", "ahead"]);
+  // 「For users」の 6 項目のうち、開いている 4 番目までを塗る
+  expect(layout.states).toEqual(["lit", "lit", "lit", "current", "next", "ahead"]);
   expect(layout.inside).toEqual(layout.states.map(() => true));
   expect(layout.gap).toBeGreaterThanOrEqual(5);
   expect(layout.radius).toBeGreaterThan(0);
@@ -306,8 +315,8 @@ test("カテゴリの線と点は項目のボタンの中に置き、線の上�
 
 /** 最初のカテゴリの線の下端と、開いているページの点の中心の、上下の差（px） */
 const lineEnd = (list: ReturnType<Page["locator"]>) =>
-  list.evaluate((el) => {
-    const line = el.querySelector("[data-category-line]")!.getBoundingClientRect();
+  usersCategory(list).evaluate((el) => {
+    const line = el.querySelector(":scope > [data-category-line]")!.getBoundingClientRect();
     const dot = el.querySelector('[data-dot="current"]')!.getBoundingClientRect();
     return Math.abs(line.bottom - (dot.top + dot.height / 2));
   });
@@ -323,7 +332,12 @@ test("カテゴリの線は 1 本で、開いているページの点で終わ�
   await expect(lines).toHaveCount(await list.locator("button[aria-expanded]").count());
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
   // 開いているページがないカテゴリには、線を引かない
-  await expect(lines.nth(1)).toHaveCSS("height", "0px");
+  await expect(
+    list
+      .getByRole("button", { name: "For developers" })
+      .locator("../..")
+      .locator("> [data-category-line]"),
+  ).toHaveCSS("height", "0px");
 });
 
 /**
@@ -370,8 +384,9 @@ test("カテゴリの外のページへ移ると、点を下から 1 つずつ�
       attributeFilter: ["data-dot"],
     });
   });
-  await list.getByRole("link", { name: "Introduction" }).click();
-  await expect(list.locator("[data-category-line]").first()).toHaveCSS("height", "0px");
+  await list.getByRole("link", { name: "About nyaw" }).click();
+  // 1 コマを 8ms ずつ進めるため、描画の遅い環境では完了まで実時間がかかる
+  await expect(usersLine(list)).toHaveCSS("height", "0px", { timeout: 20_000 });
   const states = () => page.evaluate(() => (window as unknown as { states: string[] }).states);
   await expect
     .poll(states)
@@ -390,8 +405,8 @@ test("カテゴリを折りたたむと、線はパネルの下端と一緒に�
   const list = page.locator("#docs-sidebar");
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
   // 描画のたびに、線の長さとカテゴリの高さを記録する
-  await list.evaluate((el) => {
-    const line = el.querySelector("[data-category-line]")!;
+  await usersCategory(list).evaluate((el) => {
+    const line = el.querySelector(":scope > [data-category-line]")!;
     const seen: [number, number][] = ((
       window as unknown as { heights: [number, number][] }
     ).heights = []);
@@ -405,7 +420,7 @@ test("カテゴリを折りたたむと、線はパネルの下端と一緒に�
     record();
   });
   await list.getByRole("button", { name: "For users" }).click();
-  await expect(list.locator("[data-category-line]").first()).toHaveCSS("height", "0px");
+  await expect(usersLine(list)).toHaveCSS("height", "0px");
   const frames = await page.evaluate(
     () => (window as unknown as { heights: [number, number][] }).heights,
   );
@@ -423,7 +438,7 @@ test("左の目次の線は、開いているページが変わると長さを�
   test.skip(isMobile, "左の目次は広い画面だけに出る");
   await gotoMoving(page, "/en/docs/installation");
   const list = page.locator("#docs-sidebar");
-  const line = list.locator("[data-category-line]").first();
+  const line = usersLine(list);
   const height = () => line.evaluate((el) => el.getBoundingClientRect().height);
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
   const before = await height();
@@ -466,7 +481,7 @@ test("左の目次の線は、開いているページが変わると長さを�
 test("左の目次に、題名のリンクを置かない", async ({ page, isMobile }) => {
   await gotoStill(page, "/ja/docs/installation");
   const list = await openPageList(page, isMobile, "ページ一覧");
-  await expect(list.getByRole("link", { name: "はじめに" })).toBeVisible();
+  await expect(list.getByRole("link", { name: "nyaw について" })).toBeVisible();
   // 下のフッターのリンクは、本文の領域の外にある
   await expect(
     page.locator("#nd-docs-layout").getByRole("link", { name: "ドキュメント" }),
@@ -478,12 +493,12 @@ test("左の目次の項目には、アイコンを付ける", async ({ page, is
   const list = await openPageList(page, isMobile, "ページ一覧");
   await openCategory(list, "開発者向け");
   for (const [role, name] of [
-    ["link", "はじめに"],
+    ["link", "nyaw について"],
     ["button", "利用者向け"],
     ["link", "インストール"],
-    ["link", "アップデートと自動起動"],
+    ["link", "更新するには？"],
     ["button", "開発者向け"],
-    ["link", "ソースからのビルド"],
+    ["link", "ビルド方法"],
   ] as const) {
     const item = list.getByRole(role, { name });
     await expect(item.locator("svg").first()).toBeVisible();
@@ -502,19 +517,89 @@ test("左の目次の項目には、アイコンを付ける", async ({ page, is
   }
 });
 
-test("左の目次は面を持たず、ページ全体の地の上に線だけを引く", async ({ page, isMobile }) => {
+test("左の目次は、カードの色の面を持つ角丸のパネルにする", async ({ page, isMobile }) => {
   test.skip(isMobile, "左の目次は広い画面だけに出る");
   await gotoStill(page, "/en/docs");
-  const list = await openPageList(page, isMobile);
-  await expect(list).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(list).toHaveCSS("border-right-width", "1px");
+  const list = (await openPageList(page, isMobile)).locator("nav");
+  // 標準の card（ページ全体の地より少し暗い）
+  await expect(list).toHaveCSS("background-color", "oklch(0.9551 0 0)");
+  // 角は、中の項目の半径に、項目までの余白（8px）を足した同心円にする
+  const radii = await list.evaluate((nav) => ({
+    panel: parseFloat(getComputedStyle(nav).borderTopLeftRadius),
+    item: parseFloat(getComputedStyle(nav.querySelector("a")!).borderTopLeftRadius),
+  }));
+  expect(radii.panel).toBeCloseTo(radii.item + 8, 0);
+  await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
+  await expect(list).toHaveCSS("background-color", "oklch(0.285 0 0)");
+  // 最後の項目から下端までの余白は、項目から左右の端までと同じにする
+  const inset = await list.evaluate((nav) => {
+    const box = nav.getBoundingClientRect();
+    const items = nav.querySelectorAll("a, button");
+    const first = items[0]!.getBoundingClientRect();
+    const last = items[items.length - 1]!.getBoundingClientRect();
+    return { side: first.left - box.left, bottom: box.bottom - last.bottom };
+  });
+  expect(inset.bottom).toBeCloseTo(inset.side, 0);
+  // 列の端から離れ、本文とは線ではなく余白で区切る
+  const gap = await page.locator("#docs-sidebar").evaluate((column) => {
+    const panel = column.querySelector("nav")!.getBoundingClientRect();
+    const box = column.getBoundingClientRect();
+    return { left: panel.left - box.left, right: box.right - panel.right };
+  });
+  expect(gap.left).toBeGreaterThan(0);
+  expect(gap.right).toBeGreaterThan(0);
+  await expect(page.locator("#docs-sidebar")).toHaveCSS("border-right-width", "0px");
+});
+
+test("左の目次のパネルは、目次の終わりで切れず、本文の終わりで止まる", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "左の目次は広い画面だけに出る");
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await gotoStill(page, "/en/docs/building");
+  const layout = page.locator("#nd-docs-layout");
+  const panel = page.locator("#docs-sidebar nav");
+  // 項目に合わせた高さで、列いっぱいには広げない
+  const box = (await panel.boundingBox())!;
+  expect(box.height).toBeLessThan(700 - 64 - 24);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  // 本文の終わりでは、パネルの下端が本文の領域の下端を越えない（越えると、フッターの手前で下が切れて見える）
+  await expect
+    .poll(async () => {
+      const end = (await layout.boundingBox())!;
+      const now = (await panel.boundingBox())!;
+      return now.y + now.height <= end.y + end.height + 1;
+    })
+    .toBe(true);
+});
+
+test("本文の上下端は、スクロールした中身をページの地へ溶かす", async ({ page }) => {
+  await gotoStill(page, "/en/docs");
+  const article = page.locator("#nd-page");
+  for (const edge of ["::before", "::after"]) {
+    const style = await article.evaluate((el, pseudo) => {
+      const s = getComputedStyle(el, pseudo);
+      return { position: s.position, image: s.backgroundImage, height: s.height };
+    }, edge);
+    expect(style.position).toBe("sticky");
+    expect(style.image).toContain("linear-gradient");
+    expect(style.height).not.toBe("0px");
+  }
+  // スクロール前は、題名にグラデーションを掛けない（本文の上の余白に収める）
+  const overlap = await article.evaluate((el) => {
+    const title = el.querySelector("[data-docs-title]")!.getBoundingClientRect();
+    const top = parseFloat(getComputedStyle(el, "::before").height);
+    return el.getBoundingClientRect().top + top - title.top;
+  });
+  expect(overlap).toBeLessThanOrEqual(0);
 });
 
 test("右の見出しの一覧は、読み進めた位置まで点と線を塗る", async ({ page, isMobile }) => {
   test.skip(isMobile, "右の一覧は広い画面だけに出る");
   const assertNoErrors = watchErrors(page);
   await page.setViewportSize({ width: 1440, height: 700 });
-  await gotoStill(page, "/en/docs/building");
+  await gotoStill(page, "/en/docs/e2e-components");
   const toc = page.locator("#nd-toc");
   const lit = toc.locator("li[data-lit]");
   const current = toc.locator('[aria-current="location"]');
@@ -538,12 +623,8 @@ test("右の見出しの一覧は、読み進めた位置まで点と線を塗�
   await expect(current).toHaveText("Packages for Linux");
   await expect(lit).toHaveCount(2);
   // 読んでいる見出しの点は、左の目次の開いているページの点と同じく、大きくしない（直径 10px）
-  for (const dot of [
-    toc.locator("li[data-lit]").last().locator("a[aria-hidden] > span"),
-    page.locator('#docs-sidebar [data-dot="current"] > span'),
-  ]) {
-    await expect.poll(async () => (await dot.boundingBox())!.width).toBe(10);
-  }
+  const dot = toc.locator("li[data-lit]").last().locator("a[aria-hidden] > span");
+  await expect.poll(async () => (await dot.boundingBox())!.width).toBe(10);
   // 読んだ区間の線は最後まで引き、先端は丸くする
   await expect(lines.first()).toHaveCSS("stroke-dashoffset", "0px");
   await expect(lines.first()).toHaveCSS("stroke-linecap", "round");
@@ -563,7 +644,7 @@ test("右の見出しの一覧は、読み進めた位置まで点と線を塗�
 test("右の見出しの一覧の項目を押すと、その見出しまで塗る", async ({ page, isMobile }) => {
   test.skip(isMobile, "右の一覧は広い画面だけに出る");
   await page.setViewportSize({ width: 1440, height: 700 });
-  await gotoMoving(page, "/en/docs/building");
+  await gotoMoving(page, "/en/docs/e2e-components");
   const toc = page.locator("#nd-toc");
   await toc.getByRole("link", { name: "Build and run" }).click();
   await expect(page).toHaveURL(/#build-and-run$/);
@@ -576,7 +657,7 @@ test("右の見出しの一覧の項目を押すと、その見出しまで塗�
 });
 
 test("表の見出しのセルは、本文のセルとも枠線とも違う面にする", async ({ page }) => {
-  await gotoStill(page, "/en/docs/building");
+  await gotoStill(page, "/en/docs/e2e-components");
   const style = (selector: string) =>
     page
       .locator(selector)
@@ -595,9 +676,13 @@ test("表の見出しのセルは、本文のセルとも枠線とも違う面�
   expect(head!.fontWeight).toBe("700");
 });
 
-test("左右の列は、ページの末尾まで画面に留まる", async ({ page, isMobile }) => {
+test("列は、スクロール中は画面に留まり、右の列と狭い画面の帯は末尾まで留まる", async ({
+  page,
+  isMobile,
+}) => {
   if (!isMobile) await page.setViewportSize({ width: 1440, height: 700 });
-  await gotoStill(page, "/en/docs/building");
+  await gotoStill(page, "/en/docs/e2e-components");
+  // 左の目次は、パネルが本文の領域の下端で止まる（上へ押し上げられる）ので、末尾では位置を確かめない
   const columns = isMobile ? ["#docs-bar"] : ["#docs-sidebar", "#nd-toc"];
   for (const position of [0.5, 1]) {
     await page.evaluate(
@@ -605,14 +690,13 @@ test("左右の列は、ページの末尾まで画面に留まる", async ({ pa
       position,
     );
     for (const selector of columns) {
+      if (selector === "#docs-sidebar" && position === 1) continue;
       // ヘッダー（上辺の帯）の下に留まる
       await expect.poll(async () => Math.round((await boxOf(page, selector)).y), selector).toBe(64);
     }
   }
   if (!isMobile) {
-    for (const selector of columns) {
-      await expect(page.locator(selector).getByRole("link").first()).toBeInViewport();
-    }
+    await expect(page.locator("#nd-toc").getByRole("link").first()).toBeInViewport();
     // 本文の領域より下は切り取られ、フッターに重ならない。フッターの位置で手前にあるのはフッターになる
     const footerOnTop = await page.getByRole("contentinfo").evaluate((footer) => {
       const area = footer.getBoundingClientRect();
@@ -624,17 +708,17 @@ test("左右の列は、ページの末尾まで画面に留まる", async ({ pa
   }
 });
 
-test("左右の列は、スクロールの途中で揺れない", async ({ page, isMobile }) => {
-  test.skip(isMobile, "左右の列は広い画面だけに出る");
+test("右の列は、スクロールの途中で揺れない", async ({ page, isMobile }) => {
+  test.skip(isMobile, "右の列は広い画面だけに出る");
   await page.setViewportSize({ width: 1440, height: 700 });
-  await gotoMoving(page, "/en/docs/building");
+  await gotoMoving(page, "/en/docs/e2e-components");
   // 描画のたびに列の位置と大きさを記録しながら、末尾までスクロールする
   await page.evaluate(() => {
     const seen = new Set<string>();
     (window as unknown as { seen: Set<string> }).seen = seen;
     const record = () => {
       seen.add(
-        ["#docs-sidebar", "#nd-toc"]
+        ["#nd-toc"]
           .map((selector) => {
             const box = document.querySelector(selector)!.getBoundingClientRect();
             return `${Math.round(box.y)}:${Math.round(box.height)}`;
@@ -653,7 +737,7 @@ test("左右の列は、スクロールの途中で揺れない", async ({ page,
     )
     .toBeGreaterThanOrEqual(0);
   const seen = await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]);
-  expect(seen).toEqual(["64:624 64:624"]);
+  expect(seen).toEqual(["64:624"]);
 });
 
 test("フッターは、ほかのページと同じく本文のカードの下に置く", async ({ page }) => {
@@ -668,7 +752,7 @@ test("フッターは、ほかのページと同じく本文のカードの下�
 test("目次と本文の余白は、サイトの本文の左右の余白にそろう", async ({ page, isMobile }) => {
   test.skip(isMobile, "3 つの列が並ぶのは広い画面だけ");
   await page.setViewportSize({ width: 1440, height: 800 });
-  await gotoStill(page, "/en/docs/building");
+  await gotoStill(page, "/en/docs/e2e-components");
   const [card, logo, sidebarIcon, sidebarText, title, tocTitle] = await Promise.all(
     [
       "#nd-docs-layout",
@@ -682,9 +766,9 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   // 目次の項目の左端は、ヘッダーのロゴと同じく、カードの端から --content-pad-x（2rem）
   expect(Math.abs(sidebarIcon!.x - card!.x - 32)).toBeLessThanOrEqual(1);
   expect(Math.abs(logo!.x - sidebarIcon!.x)).toBeLessThanOrEqual(1);
-  // 本文の題名と右の見出しの一覧は、カードの上端から --docs-pad-top（5rem）の同じ高さで始まる
+  // 本文の題名と右の見出しの一覧は、カードの上端から --docs-pad-top（2.5rem）の同じ高さで始まる
   for (const first of [title, tocTitle]) {
-    expect(Math.abs(first!.y - card!.y - 80)).toBeLessThanOrEqual(2);
+    expect(Math.abs(first!.y - card!.y - 40)).toBeLessThanOrEqual(2);
   }
   // 左の目次の 1 行目は、左右の余白と同じ高さから始まる
   expect(Math.abs(sidebarText!.y - card!.y - 32)).toBeLessThanOrEqual(2);
@@ -702,25 +786,22 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   }
 });
 
-test("カテゴリの名前の有無で、題名の位置は変わらない", async ({ page }) => {
-  const titleAt = async (path: string) => {
-    await gotoStill(page, path);
-    return boxOf(page, "#nd-page h1");
-  };
-  const plain = await titleAt("/en/docs");
+test("題名の上にカテゴリの名前を、下に説明を出さない", async ({ page }) => {
+  await gotoStill(page, "/en/docs/e2e-components");
   await expect(page.locator("#nd-page [data-docs-title] p")).toHaveCount(0);
-  const grouped = await titleAt("/en/docs/installation");
-  expect(grouped.y).toBe(plain.y);
-  // 名前は題名の上の余白に収まる
-  const label = page.locator("#nd-page [data-docs-title] p");
-  await expect(label).toHaveText("For users");
-  const above = (await label.boundingBox())!;
-  expect(above.y + above.height).toBeLessThanOrEqual(grouped.y);
-  expect(above.y).toBeGreaterThanOrEqual((await boxOf(page, "#nd-page")).y);
+  // 題名の次は、すぐ本文
+  await expect(page.locator("#nd-page > [data-docs-title] + .prose")).toHaveCount(1);
+  // 題名は、節の見出しより大きい
+  const size = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(await size("#nd-page h1")).toBeGreaterThan(await size("#nd-page .prose h2"));
 });
 
 test("ドキュメントの部品の色は、ゆっくり変わる", async ({ page, isMobile }) => {
-  await gotoStill(page, "/en/docs/building");
+  await gotoStill(page, "/en/docs/e2e-components");
   const duration = (selector: string) =>
     page
       .locator(selector)
@@ -735,7 +816,7 @@ test("ドキュメントの部品の色は、ゆっくり変わる", async ({ pa
 });
 
 test("タブの波紋は、箱の中に収まる", async ({ page }) => {
-  await gotoStill(page, "/en/docs/building");
+  await gotoStill(page, "/en/docs/e2e-components");
   const box = page.locator("#nd-page :has(> [role='tablist'])");
   await expect(box).toHaveCSS("overflow", "clip");
   await page.getByRole("tab", { name: "Debian / Ubuntu" }).click();
@@ -783,7 +864,7 @@ test("動きがあるときも、スクロールしてからページ一覧を�
 
 test("狭い画面の帯のボタンと中の文字は、上下の中央に置く", async ({ page, isMobile }) => {
   test.skip(!isMobile, "ページ一覧のボタンは狭い画面だけに出る");
-  await gotoStill(page, "/ja/docs/updates");
+  await gotoStill(page, "/ja/docs/e2e-components");
   const offsets = await page.locator("#docs-bar button").evaluateAll((buttons) =>
     buttons.map((button) => {
       const middle = (box: DOMRect) => box.top + box.height / 2;
@@ -807,7 +888,7 @@ test("狭い画面の帯のボタンと中の文字は、上下の中央に置�
 });
 
 test("fumadocs-ui の半透明の指定は使わない", async ({ page, isMobile }) => {
-  await gotoStill(page, "/en/docs/building");
+  await gotoStill(page, "/en/docs/e2e-components");
   const blurred = await page.evaluate(() =>
     [...document.querySelectorAll("#nd-docs-layout *")]
       .filter((el) => getComputedStyle(el).backdropFilter !== "none")
@@ -840,7 +921,7 @@ test("幅の狭い画面では、帯のボタンから見出しの一覧を開�
 }) => {
   const assertNoErrors = watchErrors(page);
   await page.setViewportSize({ width: 900, height: 700 });
-  await gotoStill(page, "/ja/docs/building");
+  await gotoStill(page, "/ja/docs/e2e-components");
   const trigger = page.locator("[data-outline-trigger]");
   await expect(trigger).toHaveText("目次");
   const ringX = async () => (await trigger.locator("svg").first().boundingBox())!.x;
@@ -894,7 +975,7 @@ test("幅の狭い画面では、帯のボタンから見出しの一覧を開�
 });
 
 test("見出しへのリンクは、固定した帯の下に見出しを出す", async ({ page, isMobile }) => {
-  await gotoMoving(page, "/en/docs/building");
+  await gotoMoving(page, "/en/docs/e2e-components");
   if (isMobile) await page.locator("[data-outline-trigger]").click();
   const toc = isMobile ? page.getByRole("dialog") : page.locator("#nd-toc");
   const link = toc.getByRole("link", { name: "Build and run" });
@@ -922,4 +1003,95 @@ test("見出しへのリンクは、固定した帯の下に見出しを出す",
       return top >= covered && top <= covered + 48;
     })
     .toBe(true);
+});
+
+test("入れ子のカテゴリは、閉じる途中も縦線が曲がりにつながる", async ({ page, isMobile }) => {
+  test.skip(isMobile, "左の目次は広い画面だけに出る");
+  await gotoMoving(page, "/en/docs/features/keyboard");
+  const trigger = page.locator("#docs-sidebar").getByRole("button", { name: "Features" });
+  const category = trigger.locator("../..");
+  const line = category.locator("> [data-category-line]");
+  const bend = category.locator("> [data-category-bend]");
+  const height = () => line.evaluate((el) => el.getBoundingClientRect().height);
+  await expect(bend).toBeVisible();
+  const full = await height();
+  expect(full).toBeGreaterThan(0);
+  await category.locator("> div[id]").evaluate((panel) => {
+    (panel as HTMLElement).style.transitionDuration = "1s";
+  });
+  await trigger.click();
+  await expect
+    .poll(async () => {
+      const now = await height();
+      return now > 0 && now < full && (await bend.isVisible());
+    })
+    .toBe(true);
+  await expect(line).toHaveCSS("height", "0px");
+  await expect(bend).toHaveCount(0);
+});
+
+test("注釈の番号は見出しへのリンクとして利用できる", async ({ page }) => {
+  await gotoStill(page, "/en/docs/features/keyboard");
+  const badge = article(page)
+    .getByRole("link", { name: "1", exact: true })
+    .and(article(page).locator('svg a[href="#key-1"]'));
+  await expect(badge).toBeVisible();
+  await expect(article(page).locator("#key-1")).toBeAttached();
+});
+
+test("カルーセルが行き先に着かなかったときは、表示中の枚数を選び直す", async ({ page }) => {
+  await gotoStill(page, "/en/docs/features/keyboard");
+  const carousel = article(page).locator('[aria-roledescription="carousel"]');
+  const track = carousel.locator("> div").first();
+  const first = carousel.getByRole("button", { name: "Full size" });
+  const last = carousel.getByRole("button", { name: "Compact" });
+  // 送りがキャンセルされ、スクロールの通知が来ない場合を再現する
+  const original = await track.evaluateHandle((el) => el.scrollTo);
+  await track.evaluate((el) => {
+    el.scrollTo = () => {};
+  });
+  await last.click();
+  await expect(last).toHaveAttribute("aria-current", "true");
+  await expect(first).toHaveAttribute("aria-current", "true");
+
+  await track.evaluate((el, scrollTo) => (el.scrollTo = scrollTo), original);
+  await last.click();
+  await expect.poll(() => track.evaluate((el) => el.scrollLeft / el.clientWidth)).toBeCloseTo(2);
+  await expect(last).toHaveAttribute("aria-current", "true");
+});
+
+test("対象環境のスイッチャーで選んだ OS・WM・コントローラの内容だけを表示し、ページをまたいで保つ", async ({
+  page,
+}) => {
+  const assertNoErrors = watchErrors(page);
+  await gotoStill(page, "/en/docs/features/mirroring");
+  const envBar = article(page).locator("[data-env-bar]");
+  await expect(envBar).toBeVisible();
+  // 既定（Windows）では Linux 固有の記述と WM チップが見えない
+  await expect(envBar.locator('[data-env-trigger="wm"]')).toBeHidden();
+  await expect(article(page).getByText(/built-in Wayland compositor/)).toBeHidden();
+  await expect(article(page).getByText(/Mirror windows already open on the desktop/)).toBeVisible();
+
+  // Linux へ切り替えると、Windows 固有の記述が隠れて Linux 記述と WM チップが現れる
+  await envBar.locator('[data-env-trigger="os"]').click();
+  await page.getByRole("menuitemradio", { name: "Linux" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-os", "linux");
+  await expect(envBar.locator('[data-env-trigger="wm"]')).toBeVisible();
+  await expect(article(page).getByText(/built-in Wayland compositor/)).toBeVisible();
+  await expect(article(page).getByText(/Mirror windows already open on the desktop/)).toBeHidden();
+
+  // WM を GNOME へ切り替えると GNOME 向けの内容だけが表示される
+  await envBar.locator('[data-env-trigger="wm"]').click();
+  await page.getByRole("menuitemradio", { name: "GNOME (Wayland)" }).click();
+  await expect(article(page).getByText(/nyaw's GNOME extension/)).toBeVisible();
+
+  // コントローラを Valve Index へ切り替えて別ページへ移動しても、環境設定が保たれる
+  await envBar.locator('[data-env-trigger="device"]').click();
+  await page.getByRole("menuitemradio", { name: "Valve Index" }).click();
+  await gotoStill(page, "/en/docs/features/dashboard");
+  await expect(page.locator("html")).toHaveAttribute("data-os", "linux");
+  await expect(page.locator("html")).toHaveAttribute("data-device", "index");
+  await expect(article(page).getByText(/Press the left A button twice/)).toBeVisible();
+  await expect(article(page).getByText(/Press the left X button twice/)).toBeHidden();
+  assertNoErrors();
 });

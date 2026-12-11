@@ -1,0 +1,182 @@
+---
+title: Plugins
+description: Install, enable, and manage plugins, open plugin pages, and select plugin watch faces.
+icon: PuzzlePiece
+env: [os]
+---
+
+<Callout type="warn" title="Work in progress">
+  Plugin APIs and behaviour may change. Install plugins by placing a folder or `.nyawplugin` package in the install folder, or by opening a package with nyaw.
+</Callout>
+
+Plugins extend nyaw with custom screens and [wrist clock](/en/docs/features/wrist) faces. Plugin screens appear as standard [panels](/en/docs/features/panels) above the [dashboard](/en/docs/features/dashboard).
+
+<ShotCarousel
+  slides={[
+    {
+      name: "plugins-counter",
+      label: "Plugin screen",
+      alt: "The Counter plugin screen displayed above the dashboard",
+      width: 1024,
+      height: 768,
+    },
+    {
+      name: "dashboard-now-playing",
+      label: "Now playing (bundled)",
+      alt: "The bundled Now playing screen",
+      width: 1024,
+      height: 768,
+    },
+  ]}
+/>
+
+Each plugin runs in a sandboxed environment without file or process access, and asks for your approval before accessing nyaw features.
+
+## Types of plugins
+
+- **Bundled plugins**: Built into nyaw (such as Now playing). Always active and opened from their dedicated bar button.
+- **Installed plugins**: Added as a folder or `.nyawplugin` package. Disabled by default until you enable them in Settings.
+
+## Install and enable
+
+<Steps>
+  <Step title="Add the plugin">
+    **Open a `.nyawplugin` package** with nyaw, or **place a folder or package** in the install folder.
+
+    <Env os="windows">
+      When installed via the Windows installer, `.nyawplugin` files are associated with nyaw—double-click a package to install it (or run `nyaw <file>`). To install manually, copy into:
+
+      ```text title="Install folder (Windows)"
+      %LOCALAPPDATA%\nyaw\plugins
+      ```
+    </Env>
+
+    <Env os="linux">
+      On `deb`, `rpm`, and `pkg.tar.zst` installs—as well as desktop-integrated `AppImage` installs—`.nyawplugin` files are associated with nyaw. For `tar.gz` or non-integrated `AppImage` files, run `nyaw <file>` (or `./nyaw-*.AppImage <file>`) or copy manually into:
+
+      ```text title="Install folder (Linux)"
+      $XDG_DATA_HOME/nyaw/plugins
+      # Default when unset: ~/.local/share/nyaw/plugins
+      ```
+    </Env>
+
+    <Details title="How opening a package works and update security">
+      - nyaw checks the archive structure (`plugin.toml` and `init.luau`) before copying it to the install folder. This check does not verify the publisher or signature, so only open packages from sources you trust.
+      - On first install, or when an update requests new permissions not covered by an existing approval, the plugin stays disabled until you approve it in Settings.
+      - An existing package with the same ID is replaced even if the filename differs. If a folder shares the same ID, or if `<id>.nyawplugin` is already used by a different plugin, nyaw refuses to overwrite it and shows an error dialog explaining why.
+      - Replacing an already-approved package with the same ID at the same path runs the updated code without prompting again as long as its requested permissions stay within those already approved.
+      - If nyaw is already running, the new process copies the package and exits while the running instance picks it up automatically.
+    </Details>
+  </Step>
+  <Step title="Turn on the switch in Settings">
+    Open **Settings → General → Plugins** and toggle the switch for the plugin.
+  </Step>
+  <Step title="Review permissions and enable">
+    Review the requested permissions in the confirmation dialog and press **Enable**.
+  </Step>
+</Steps>
+
+<Shot
+  name="plugins-confirm"
+  alt="Confirmation dialog shown when enabling a plugin"
+  width={560}
+  height={376}
+/>
+
+If an update requests additional permissions, nyaw disables the plugin until you review and re-enable it.
+
+## Open a plugin screen
+
+### From the launcher
+
+Press the Launcher button on the dashboard bar and select a tile under **Plugins**. You can also filter plugins by name in the search field.
+
+<Shot
+  name="plugins-launcher"
+  alt="The Plugins section inside the dashboard launcher"
+  width={1024}
+  height={768}
+  rect={[36, 290, 952, 185, 16]}
+/>
+
+### Pin to the dashboard bar
+
+Press the pin button under **Settings → General → Plugins** to add a shortcut to the dashboard bar.
+
+<Shot
+  name="plugins-bar"
+  alt="A pinned plugin button on the dashboard bar"
+  width={1024}
+  height={118}
+  anchor="bar-"
+  marks={[[1, "top", 563, 563, 34]]}
+/>
+
+### <Mark n={1} /> Pinned plugin button [!toc] [#bar-1]
+
+Pinned plugins appear to the right of Now playing in the order pinned. Press to open the screen above the bar, and press again to close it.
+
+## Choose a plugin watch face
+
+Enabled watch-face plugins appear under **Settings → Appearance → Watch** in the **All** list after the built-in faces, labelled **Plugin**.
+
+<Shot
+  name="plugins-watch-settings"
+  alt="Selecting a plugin watch face under Settings → Appearance → Watch"
+  width={1024}
+  height={768}
+/>
+
+Press **Use** as with any other face. If the plugin is disabled, removed, or hits a render error, nyaw falls back to the default face while remembering your choice so it returns once the plugin is active again.
+
+## Manage plugins
+
+Open **Settings → General → Plugins**.
+
+<Shot
+  name="plugins-settings"
+  alt="Settings → General → Plugins with numbered controls"
+  width={1024}
+  height={768}
+  anchor="setting-"
+  marks={[
+    [1, "right", 238, 970, 238],
+    [2, "bottom", 460, 460, 582],
+    [3, "bottom", 757, 757, 474],
+    [4, "bottom", 823, 823, 566],
+    [5, "bottom", 889, 889, 566],
+    [6, "right", 445, 976, 445],
+  ]}
+/>
+
+### <Mark n={1} /> Open folder [!toc] [#setting-1]
+
+Opens the plugin install folder in your PC file manager.
+
+### <Mark n={2} /> Plugin list [!toc] [#setting-2]
+
+Lists bundled and installed plugins with their name, version, ID, and status (`Enabled`, `Disabled`, `Bundled`, or error reason).
+
+### <Mark n={3} /> Pin to dashboard bar [!toc] [#setting-3]
+
+Pins or unpins an enabled plugin screen on the dashboard bar (hidden for bundled plugins).
+
+### <Mark n={4} /> Reload [!toc] [#setting-4]
+
+Reloads the plugin files. Also recovers a bundled plugin if it stopped on an error.
+
+### <Mark n={5} /> Remove [!toc] [#setting-5]
+
+Revokes permissions and permanently deletes the plugin folder or package file after confirmation.
+
+### <Mark n={6} /> Enable / disable switch [!toc] [#setting-6]
+
+Opens the permission dialog when turned on, or stops the plugin immediately when turned off.
+
+## Develop plugins
+
+To build your own plugins, see the developer guides:
+
+- [Plugin overview](/en/docs/plugins/overview): Architecture, layout, and API map
+- [Getting started](/en/docs/plugins/getting-started): Create and run your first plugin
+- [API reference (`nyaw`)](/en/docs/plugins/api/nyaw): Pages, UI, watch faces, timers, JSON, and media

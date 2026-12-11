@@ -39,6 +39,24 @@ function prose(mdx: string) {
 }
 
 describe("ドキュメントの本文", () => {
+  it("絵のバッジは、同じ番号の見出し（[#anchor+番号]）と本文のバッジ（Mark）に対応する", () => {
+    for (const locale of locales)
+      for (const { file, text } of pages(locale))
+        for (const [shot] of text.matchAll(/<Shot\b[\s\S]*?\/>/g)) {
+          const anchor = /anchor="([^"]+)"/.exec(shot)?.[1];
+          if (!anchor) continue;
+          const numbers = [...shot.matchAll(/\[(\d+), "/g)].map((match) => match[1]);
+          expect(numbers.length, file).toBeGreaterThan(0);
+          for (const n of numbers) {
+            const heading = new RegExp(
+              `^#{1,6}\\s+.*<Mark n=\\{${n}\\} />.*\\[#${anchor}${n}\\]`,
+              "m",
+            );
+            expect(text, `${file} #${anchor}${n}`).toMatch(heading);
+          }
+        }
+  });
+
   it("すべての言語に同じファイルがある", () => {
     for (const locale of locales) expect(files(locale), locale).toEqual(files("en"));
   });
@@ -93,6 +111,27 @@ describe("ドキュメントの本文", () => {
     const japanese = String.raw`[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]`;
     for (const { file, text } of pages("ja")) {
       expect(text, file).not.toMatch(new RegExp(`${japanese}\n[ \t]*${japanese}`));
+    }
+  });
+
+  it("環境切り替え（<Env>）で使う軸と frontmatter の env 宣言が一致する", () => {
+    for (const locale of locales) {
+      for (const { file, text } of pages(locale)) {
+        const declared =
+          /^env:\s*\[([^\]]*)\]/m
+            .exec(text)?.[1]
+            ?.split(",")
+            .map((item) => item.trim())
+            .filter(Boolean)
+            .sort() ?? [];
+        const used = new Set<string>();
+        for (const [tag] of text.matchAll(/<Env\b[^>]*>/g)) {
+          for (const axis of ["os", "wm", "runtime", "device"]) {
+            if (new RegExp(`\\b${axis}=`).test(tag)) used.add(axis);
+          }
+        }
+        expect(declared, file).toEqual([...used].sort());
+      }
     }
   });
 });

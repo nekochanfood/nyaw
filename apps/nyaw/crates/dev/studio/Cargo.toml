@@ -25,6 +25,7 @@ app = [
     "dep:i18n",
     "dep:kernel",
     "dep:logger",
+    "dep:plugins",
     "dep:preferences",
     "dep:settings",
     "dep:setup",
@@ -34,13 +35,15 @@ app = [
 
 [dependencies]
 glam.workspace = true
+# パネルの角の半径（PANEL_RADIUS）
+metrics.workspace = true
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 
 app_shell = { workspace = true, optional = true }
 beam = { workspace = true, optional = true }
-dashboard = { workspace = true, optional = true }
+dashboard = { workspace = true, optional = true, features = ["test-support"] }
 design = { workspace = true, optional = true }
 # 撮る PC のモニターの代わりに 1 台だけを並べる（show_one_screen）
 desktop = { workspace = true, optional = true, features = ["test-support"] }
@@ -49,6 +52,7 @@ gpui = { workspace = true, optional = true }
 i18n = { workspace = true, optional = true, features = ["test-support"] }
 kernel = { workspace = true, optional = true, features = ["novr"] }
 logger = { workspace = true, optional = true }
+plugins = { workspace = true, optional = true }
 preferences = { workspace = true, optional = true }
 settings = { workspace = true, optional = true }
 setup = { workspace = true, optional = true }

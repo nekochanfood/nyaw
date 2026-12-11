@@ -55,6 +55,7 @@ impl Overlay {
             dimmed: false,
             stay_awake: false,
             pass_through: false,
+            input_blocked: false,
             fade_only: false,
             capture: false,
             os_cursor: None,
@@ -396,6 +397,7 @@ impl Overlay {
 
     /// グラブ移動を禁止する（`false` で解除）。レーザー操作はそのまま使用可能。
     /// グラブ中にロックするとグラブを取り消す（アタッチ中ならグラブ前のオフセットに復帰。サイズもグラブ前に復帰）。
+    /// 角を掴んで大きさを変えている途中なら、その大きさは確定せずに捨てる。
     pub fn set_locked(&mut self, vr: &mut dyn VrBackend, id: PanelId, locked: bool) {
         self.panels[id].locked = locked;
         if !locked {
@@ -408,6 +410,9 @@ impl Overlay {
                 let p = &mut self.panels[id];
                 (p.size, p.grab_anchor) = h.before;
                 p.surface.set_width(vr, p.displayed_size().x);
+            }
+            if h.stretch.is_some_and(|s| s.panel == id) {
+                h.stretch = None;
             }
         }
     }
@@ -496,6 +501,11 @@ impl Overlay {
     /// レーザーを透過させる（ポイント不可、背後のパネルをポイント可能）。視界端に出す表示専用 HUD 用。
     pub fn set_pass_through(&mut self, id: PanelId, pass: bool) {
         self.panels[id].pass_through = pass;
+    }
+
+    /// 中身の入力を止める（レーザーは指し、掴む・角で大きさを変える操作はできる。`false` で解除）。
+    pub fn set_input_blocked(&mut self, id: PanelId, blocked: bool) {
+        self.panels[id].input_blocked = blocked;
     }
 
     /// 出入り（開く・クローズ・非表示・再表示）を不透明度のみにする（`false` で解除）。サイズを 75%〜100% に変えず

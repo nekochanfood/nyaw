@@ -12,10 +12,10 @@ fn take(panel: PanelId, cx: &mut App) -> Vec<PanelCommand> {
 #[gpui::test]
 fn a_panel_in_hand_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        let mut locked = false;
+        let mut held = Held::default();
         let mut step = |cx: &mut App, f: &dyn Fn(&mut PanelControl)| {
             f(cx.default_global::<PanelControl>());
-            hold(1, &mut locked, cx);
+            hold(1, &mut held, cx);
             take(1, cx)
         };
         let attach = |device: Option<Device>| {
@@ -43,6 +43,140 @@ fn a_panel_in_hand_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppC
     });
 }
 
+/// ピン留め中は、ダッシュボードが出ていない間は手に持っているかによらず掴めない。ダッシュボードが出ている間は掴める。
+/// 手に持っている間のロックとは重ねて扱い、どちらかが続く間は解除しない。
+#[gpui::test]
+fn a_pinned_panel_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let mut held = Held::default();
+        let mut step = |cx: &mut App, f: &dyn Fn(&mut PanelControl)| {
+            f(cx.default_global::<PanelControl>());
+            hold(1, &mut held, cx);
+            take(1, cx)
+        };
+        let lock = PanelCommand::Lock;
+        let pin = |on| move |c: &mut PanelControl| c.panels.entry(1).or_default().pinned = on;
+        assert_eq!(step(cx, &pin(true)), [lock(true)]);
+        assert_eq!(step(cx, &|c| c.dock = Some((5, 0.0))), [lock(false)]);
+        let hidden =
+            |on| move |c: &mut PanelControl| c.panels.entry(5).or_default().status.hidden = on;
+        assert_eq!(step(cx, &hidden(true)), [lock(true)]);
+        let left = Some(Device::Controller(Hand::Left));
+        assert_eq!(
+            step(cx, &|c| c.panels.entry(1).or_default().status.attached =
+                left.clone()),
+            []
+        );
+        assert_eq!(step(cx, &pin(false)), [], "in hand");
+        assert_eq!(
+            step(cx, &|c| c.panels.entry(1).or_default().status.attached =
+                None),
+            [lock(false)]
+        );
+    });
+}
+
+/// 入力をブロック中は、持ち主の中身の入力を止める（掴めるかは変えない）。
+#[gpui::test]
+fn a_blocked_panel_takes_no_input_but_can_be_grabbed(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let mut held = Held::default();
+        let mut step = |cx: &mut App, f: &dyn Fn(&mut PanelControl)| {
+            f(cx.default_global::<PanelControl>());
+            hold(1, &mut held, cx);
+            take(1, cx)
+        };
+        let block = |on| move |c: &mut PanelControl| c.panels.entry(1).or_default().blocked = on;
+        assert_eq!(step(cx, &block(true)), [PanelCommand::BlockInput(true)]);
+        assert_eq!(step(cx, &|c| c.dock = Some((5, 0.0))), []);
+        assert_eq!(step(cx, &block(false)), [PanelCommand::BlockInput(false)]);
+    });
+}
+
+/// ダッシュボードにアタッチされている間は、ピン留めも入力のブロックも使えない。指定は外し、メニューにも出さない。
+#[gpui::test]
+fn a_panel_on_the_dashboard_can_be_neither_pinned_nor_blocked(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let ctl = cx.default_global::<PanelControl>();
+        ctl.dock = Some((5, 0.0));
+        let state = ctl.panels.entry(1).or_default();
+        (state.pinned, state.blocked) = (true, true);
+        let mut held = Held::default();
+        hold(1, &mut held, cx);
+        assert_eq!(
+            take(1, cx),
+            [PanelCommand::BlockInput(true)],
+            "pinned alone is no lock while the dashboard shows"
+        );
+        cx.default_global::<PanelControl>()
+            .panels
+            .entry(1)
+            .or_default()
+            .status
+            .parent = Some(5);
+        assert!(attached_to_dock(1, cx));
+        hold(1, &mut held, cx);
+        let state = &cx.global::<PanelControl>().panels[&1];
+        assert!(!state.pinned && !state.blocked);
+        assert_eq!(take(1, cx), [PanelCommand::BlockInput(false)]);
+        assert_eq!(held, Held::default());
+    });
+    let (_, cx) = cx.add_window_view(|_, _| NavMenu {
+        panel: 3,
+        owner: 1,
+        dockable: true,
+        docked: true,
+        closing: false,
+        place: None,
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("nav-pin").is_none() && cx.debug_bounds("nav-block").is_none());
+    assert!(cx.debug_bounds("nav-place").is_some());
+}
+
+/// 「…」ポップオーバーはピン留め・入力のブロックを切り替えて閉じる。「配置…」は指すと（押しても）配置のメニューを開き、
+/// 自分は閉じない。開いている間に指し直しても重ねて開かない。
+#[gpui::test]
+fn the_menu_toggles_pin_and_block_and_opens_placement(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>()
+            .panels
+            .entry(1)
+            .or_default()
+            .blocked = true;
+        NavMenu {
+            panel: 3,
+            owner: 1,
+            dockable: false,
+            docked: false,
+            closing: false,
+            place: None,
+        }
+    });
+    cx.run_until_parked();
+    let flags = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let s = &cx.global::<PanelControl>().panels[&1];
+            (s.pinned, s.blocked)
+        })
+    };
+    for (id, want) in [("nav-pin", (true, true)), ("nav-block", (true, false))] {
+        let row = cx.debug_bounds(id).unwrap();
+        cx.simulate_click(row.center(), gpui::Modifiers::none());
+        assert_eq!(flags(cx), want, "{id}");
+        assert_eq!(cx.update(|_, cx| take(3, cx)), [PanelCommand::Close]);
+    }
+    let spawns = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| cx.global::<PanelControl>().spawns.len())
+    };
+    let place = cx.debug_bounds("nav-place").unwrap();
+    cx.simulate_mouse_move(place.center(), None, gpui::Modifiers::none());
+    assert_eq!(spawns(cx), 1, "pointing opens it");
+    cx.simulate_click(place.center(), gpui::Modifiers::none());
+    assert_eq!(spawns(cx), 1, "already open");
+    assert_eq!(cx.update(|_, cx| take(3, cx)), []);
+}
+
 /// 手を選択すると持ち主をその手に装着し、ポップオーバーは閉じる。ドック中の画面は取り外して独立させてから装着する。
 /// 未保持時は「手から外す」は表示されない。
 #[gpui::test]
@@ -54,7 +188,7 @@ fn choosing_a_hand_holds_the_owner_in_it(cx: &mut TestAppContext) {
             .entry(1)
             .or_default();
         state.status.parent = Some(0);
-        NavMenu {
+        PlaceMenu {
             panel: 3,
             owner: 1,
             hand: None,
@@ -78,7 +212,7 @@ fn choosing_a_hand_holds_the_owner_in_it(cx: &mut TestAppContext) {
 /// 装着中の手を再選択しても何もしない（ポップオーバーを閉じるのみ）。
 #[gpui::test]
 fn choosing_the_held_hand_again_changes_nothing(cx: &mut TestAppContext) {
-    let (_, cx) = cx.add_window_view(|_, _| NavMenu {
+    let (_, cx) = cx.add_window_view(|_, _| PlaceMenu {
         panel: 4,
         owner: 1,
         hand: Some(Hand::Right),
@@ -94,7 +228,7 @@ fn choosing_the_held_hand_again_changes_nothing(cx: &mut TestAppContext) {
 /// 「手から外す」は持ち主をその場に残して手から取り外し、ポップオーバーを閉じる。
 #[gpui::test]
 fn letting_go_detaches_the_owner(cx: &mut TestAppContext) {
-    let (_, cx) = cx.add_window_view(|_, _| NavMenu {
+    let (_, cx) = cx.add_window_view(|_, _| PlaceMenu {
         panel: 3,
         owner: 1,
         hand: Some(Hand::Left),
@@ -112,7 +246,12 @@ fn letting_go_detaches_the_owner(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_menu_docks_and_undocks_the_owner(cx: &mut TestAppContext) {
     let rows = |cx: &mut TestAppContext, dockable| {
-        cx.update(|cx| menu_spec(1, dockable, cx)).resolution().1
+        cx.update(|cx| {
+            let opened = Rc::new(Cell::new(None));
+            place_spec(1, 3, Vec2::ONE, dockable, opened, cx)
+        })
+        .resolution()
+        .1
     };
     let two = rows(cx, true);
     cx.update(|cx| cx.default_global::<PanelControl>().dock = Some((5, 0.0)));
@@ -134,7 +273,7 @@ fn the_menu_docks_and_undocks_the_owner(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| dock_state(1, cx)), Some(true));
 
     let menu = |docked| {
-        move |_: &mut Window, _: &mut Context<NavMenu>| NavMenu {
+        move |_: &mut Window, _: &mut Context<PlaceMenu>| PlaceMenu {
             panel: 3,
             owner: 1,
             hand: None,
@@ -164,10 +303,10 @@ fn the_menu_docks_and_undocks_the_owner(cx: &mut TestAppContext) {
     assert_eq!(dock.update(|_, cx| take(3, cx)), [PanelCommand::Close]);
 }
 
-/// ポップオーバーはナビゲーションバー上に、カード右端をバーの帯の右端（「…」側）に揃えて表示する。
+/// ポップオーバーはナビゲーションバー上に、カード左端をバーの帯の左端（「…」側）に揃えて表示する。
 /// バーは頭からの距離に比例して拡大するため、ポップオーバーも同じ比率で拡大する（見た目の比率が一定）。
-#[gpui::test]
-fn the_menu_sits_over_the_nav_bar_at_its_scale(cx: &mut TestAppContext) {
+#[test]
+fn the_menu_sits_over_the_nav_bar_at_its_scale() {
     let mut kernel =
         Kernel::with_backend(kernel::vr::mock::MockBackend::default(), Default::default());
     let owner = Pose::new(Vec3::new(0.0, 0.0, -1.0), Quat::IDENTITY);
@@ -184,22 +323,22 @@ fn the_menu_sits_over_the_nav_bar_at_its_scale(cx: &mut TestAppContext) {
         .unwrap();
     kernel.apply(bar, PanelCommand::NavBar(0));
     let margin = design::components::PANEL_MARGIN;
-    let place = |kernel: &mut Kernel<_>, cx: &mut TestAppContext| {
+    let place = |kernel: &mut Kernel<_>| {
         kernel.tick();
-        let spec = cx.update(|cx| menu_spec(0, false, cx));
+        let spec = menu_spec(0, false, false);
         let (size, res) = spec.size(kernel);
         let pose = spec.pose_for(kernel, 2);
         let b = kernel.panel(bar);
-        // 1px あたりの大きさ（m）、ポップオーバー・帯の右端座標、カード下端・帯上端（バー面上の座標）。
+        // 1px あたりの大きさ（m）、ポップオーバー・帯の左端座標、カード下端・帯上端（バー面上の座標）。
         let (m, n) = (size.x / res.0 as f32, b.size.x / NAV_BAR_PX.0 as f32);
         let local = b.pose.inverse().transform_point(pose.position);
-        let card_right = local.x + size.x / 2.0 - margin * m;
-        let band_right = b.size.x / 2.0 - margin * n;
+        let card_left = local.x - size.x / 2.0 + margin * m;
+        let band_left = -b.size.x / 2.0 + margin * n;
         let card_bottom = local.y - size.y / 2.0 + margin * m;
         let band_top = b.size.y / 2.0 - margin * n;
         assert!(
-            (card_right - band_right).abs() < 1e-5,
-            "{card_right} {band_right}"
+            (card_left - band_left).abs() < 1e-5,
+            "{card_left} {band_left}"
         );
         assert!(
             (card_bottom - band_top - design::spacing::SM * n).abs() < 1e-5,
@@ -213,12 +352,12 @@ fn the_menu_sits_over_the_nav_bar_at_its_scale(cx: &mut TestAppContext) {
         assert!((m - n).abs() < 1e-7, "same density as the bar");
         (size.x, b.size.x)
     };
-    let near = place(&mut kernel, cx);
+    let near = place(&mut kernel);
     kernel.apply(
         0,
         PanelCommand::Place(Pose::new(Vec3::new(0.0, 0.0, -2.0), Quat::IDENTITY)),
     );
-    let far = place(&mut kernel, cx);
+    let far = place(&mut kernel);
     assert!(far.1 > near.1 * 1.8, "the bar grows with the distance");
     assert!(
         (far.0 / near.0 - far.1 / near.1).abs() < 1e-4,
@@ -230,7 +369,7 @@ fn the_menu_sits_over_the_nav_bar_at_its_scale(cx: &mut TestAppContext) {
 #[test]
 fn bar_popover_height_stops_growing_at_the_row_limit() {
     let height = |rows| {
-        bar_popover(1, BarSide::Left, rows, |_, _, _| NavMenu {
+        bar_popover(1, BarSide::Left, rows, |_, _, _| PlaceMenu {
             panel: 3,
             owner: 1,
             hand: None,
@@ -246,4 +385,29 @@ fn bar_popover_height_stops_growing_at_the_row_limit() {
         height(BAR_POPOVER_MAX_ROWS + 5)
     );
     assert!(height(BAR_POPOVER_MAX_ROWS - 1) < height(BAR_POPOVER_MAX_ROWS));
+}
+
+/// 開いている「…」メニューは、行数に合わせた大きさで開いているので、ダッシュボードにアタッチされる・外れると閉じる。
+#[gpui::test]
+fn the_menu_closes_when_the_owner_is_attached_or_detached(cx: &mut TestAppContext) {
+    let parent = |cx: &mut gpui::VisualTestContext, to| {
+        cx.update(|_, cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            ctl.dock = Some((5, 0.0));
+            ctl.panels.entry(1).or_default().status.parent = to;
+        })
+    };
+    for (open, then) in [(None, Some(5)), (Some(5), None)] {
+        let (_, cx) = cx.add_window_view(|_, cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            ctl.dock = Some((5, 0.0));
+            ctl.panels.entry(1).or_default().status.parent = open;
+            NavMenu::new(3, 1, true, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| take(3, cx)), [], "same state");
+        parent(cx, then);
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| take(3, cx)), [PanelCommand::Close]);
+    }
 }

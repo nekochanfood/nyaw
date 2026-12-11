@@ -94,6 +94,24 @@ fn grabbing_a_corner_resizes_both_sides_of_the_moved_axis_on_release() {
     assert_at(&ov, &vr, Vec3::new(0.0, 0.0, -1.0));
 }
 
+/// 角を掴んで大きさを変えている途中でロックすると、その大きさは確定しない（離しても元の解像度のまま）。
+#[test]
+fn locking_mid_resize_drops_the_new_size() {
+    let (mut vr, mut ov) = resizable();
+    controller(&mut vr, aim(0.45, -0.2), &GRAB);
+    ov.tick(&mut vr);
+    controller(&mut vr, aim(0.55, -0.2), &GRAB);
+    settle(&mut vr, &mut ov);
+    assert!(ov.corner_held(Hand::Right));
+    ov.set_locked(&mut vr.backend, 0, true);
+    settle(&mut vr, &mut ov);
+    assert!(!ov.corner_held(Hand::Right), "the stretch is dropped");
+    controller(&mut vr, aim(0.55, -0.2), &[]);
+    ov.tick(&mut vr);
+    assert_eq!(ov.panel(0).resolution, (1000, 500));
+    assert!(ov.panel(0).size.abs_diff_eq(Vec2::new(1.0, 0.5), 1e-4));
+}
+
 #[test]
 fn the_grabbed_corner_follows_the_hand_on_every_corner() {
     for (x, y) in [(0.45, 0.2), (-0.45, 0.2), (-0.45, -0.2), (0.45, -0.2)] {

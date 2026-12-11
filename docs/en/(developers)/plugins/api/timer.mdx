@@ -1,0 +1,60 @@
+---
+title: nyaw.timer
+description: API reference for one-shot (after), repeating (every), and cancellable (cancel) timers.
+icon: Timer
+---
+
+`nyaw.timer` schedules one-shot or repeating callbacks. After each callback finishes without error, nyaw automatically redraws the plugin's open page.
+
+## Functions
+
+| Function | Signature | Description |
+| --- | --- | --- |
+| `nyaw.timer.after` | `(seconds: number, callback: () -> ()) -> number` | Runs `callback` once after `seconds` (finite number `>= 0`) and returns a timer ID. |
+| `nyaw.timer.every` | `(seconds: number, callback: () -> ()) -> number` | Runs `callback` every `seconds` (finite number `>= 0`; values in `[0, 0.01)` are clamped up to 0.01 s) and returns a timer ID. |
+| `nyaw.timer.cancel` | `(id: number) -> ()` | Stops the timer with `id` (safe to call on finished or unknown IDs). |
+
+<Spec items={[{ label: "Concurrent limit", value: "256" }, { label: "Minimum interval", value: "0.01 s" }, { label: "Callback budget", value: "50 ms" }]} />
+
+## Behaviour and limits
+
+- **Automatic redraw**: Pass an empty callback (`nyaw.timer.every(1, function() end)`) to refresh time-based displays such as playback progress.
+- **Cleanup on reload or error**: Reloading or stopping a plugin automatically discards all timers from the previous VM.
+- **No media actions**: Calling `nyaw.media` controls inside a timer callback has no effect; dispatch them from page interaction handlers instead.
+
+## Example
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+local ticking: number? = nil
+
+nyaw.page({
+	title = "Counter",
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
+			ui.row({
+				ui.text("Count every second", { color = "neutral_text_low" }),
+				ui.switch({
+					id = "auto-count",
+					on = ticking ~= nil,
+					on_change = function(on: boolean)
+						if on then
+							ticking = nyaw.timer.every(1, function()
+								count += 1
+							end)
+						elseif ticking then
+							nyaw.timer.cancel(ticking)
+							ticking = nil
+						end
+					end,
+				}),
+			}),
+		})
+	end,
+})
+```

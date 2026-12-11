@@ -1,0 +1,99 @@
+---
+title: nyaw
+description: API reference for registering pages (nyaw.page), looking up localised strings (nyaw.t), and writing log output (print).
+icon: Cube
+---
+
+The global `nyaw` table is the root namespace for core plugin APIs. Both `nyaw` and all sub-tables under it are read-only.
+
+## `nyaw.page(spec)`
+
+Registers a plugin page that users can open from the launcher's Plugins section or pin to the dashboard bar.
+
+```luau
+nyaw.page(spec: {
+	title: string,
+	icon: IconName?,
+	render: () -> Element,
+}) -> ()
+```
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | Required | Title shown on the navigation bar, launcher tile, and bar tooltip. |
+| `icon` | `IconName?` | Optional | Icon name for the launcher and bar. Defaults to `"puzzle-piece"` (see [`nyaw.ui`](/en/docs/plugins/api/ui#icons)). |
+| `render` | `() -> Element` | Required | Called on each draw to return a [`nyaw.ui`](/en/docs/plugins/api/ui) element tree. |
+
+<Details title="Registration and rendering rules">
+  - Each plugin registers at most one page; calling `nyaw.page` again replaces the previous registration.
+  - Passing an unrecognised `icon` name raises a runtime error.
+  - `render` runs on initial draw, after interaction handlers, after timer callbacks, and after hot reloads.
+  - Returning `ui.layers` as the root element removes the default 24 px outer page padding for edge-to-edge layouts.
+</Details>
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+
+nyaw.page({
+	title = nyaw.t("title"),
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
+			ui.button({
+				id = "increment",
+				label = nyaw.t("add"),
+				variant = "primary",
+				on_press = function()
+					count += 1
+				end,
+			}),
+		})
+	end,
+})
+```
+
+## `nyaw.t(key)` [#nyaw-t]
+
+Looks up a localised string from `locales/<lang>.toml` for nyaw's active display language.
+
+```luau
+nyaw.t(key: string) -> string
+```
+
+| Item | Type | Description |
+| --- | --- | --- |
+| `key` | `string` | Lookup key. Nested TOML tables flatten with dots (such as `"section.heading"`). |
+| Return value | `string` | First match across active language → `locales/en.toml` → `key` itself. |
+
+```toml title="locales/en.toml"
+title = "Timer"
+
+[actions]
+start = "Start"
+```
+
+```luau title="init.luau"
+local title = nyaw.t("title")          -- "Timer"
+local start = nyaw.t("actions.start")  -- "Start"
+local missing = nyaw.t("unknown.key")  -- "unknown.key"
+```
+
+Call `nyaw.t` inside `render` so page text updates immediately when the user switches nyaw's display language.
+
+## `print(...)`
+
+Writes debug output to nyaw's structured log (`info` level, message `plugin output`).
+
+```luau
+print(...any) -> ()
+```
+
+<Spec items={[{ label: "Limit per VM invocation (load, render, handler, timer)", value: "100 lines" }, { label: "Line limit", value: "1024 bytes" }]} />
+
+```luau
+print("count updated:", count)
+```

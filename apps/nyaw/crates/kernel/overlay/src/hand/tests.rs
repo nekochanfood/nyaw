@@ -1,6 +1,75 @@
 use super::*;
 use crate::test_util::*;
 
+/// レーザーを素通りさせたパネルでは、その面に重ねた子（配信元のメニューなど）も素通りする。
+#[test]
+fn a_child_over_a_pass_through_parent_lets_the_laser_through() {
+    let (mut vr, mut ov) = setup();
+    let popup = ov
+        .add_panel(
+            &mut vr.backend,
+            "popup",
+            at(0.0, 0.0, -1.0),
+            Vec2::new(0.5, 0.5),
+            (50, 50),
+        )
+        .unwrap();
+    ov.set_parent(
+        &mut vr.backend,
+        popup,
+        Some(Parent {
+            panel: 0,
+            over: Some([0.25, 0.25, 0.5, 0.5]),
+            ..Default::default()
+        }),
+    );
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    ov.tick(&mut vr);
+    assert!(ov.pointed(popup));
+    ov.set_pass_through(0, true);
+    ov.tick(&mut vr);
+    assert!(!ov.pointed(popup) && !ov.pointed(0));
+}
+
+/// レーザーを素通りさせたパネルとその面に重ねた子は、キャプチャするパネルを押したまま運ぶ先（`drag_over`）にもならない。
+#[test]
+fn a_captured_drag_skips_pass_through_panels() {
+    let (mut vr, mut ov) = setup();
+    let mut add = |ov: &mut Overlay, name, size| {
+        ov.add_panel(
+            &mut vr.backend,
+            name,
+            at(2.0, 0.0, -1.0),
+            Vec2::splat(size),
+            (100, 100),
+        )
+        .unwrap()
+    };
+    let other = add(&mut ov, "other", 1.0);
+    let popup = add(&mut ov, "popup", 0.5);
+    ov.set_parent(
+        &mut vr.backend,
+        popup,
+        Some(Parent {
+            panel: other,
+            over: Some([0.25, 0.25, 0.5, 0.5]),
+            ..Default::default()
+        }),
+    );
+    for id in [0, other, popup] {
+        ov.set_panel_capture(id, true);
+    }
+    let trigger = [("trigger/value", 1.0)];
+    controller(&mut vr, at(0.0, 0.0, 0.0), &trigger);
+    ov.tick(&mut vr);
+    controller(&mut vr, at(2.0, 0.0, 0.0), &trigger);
+    ov.tick(&mut vr);
+    assert_eq!(ov.drag_over(Hand::Right).map(|o| o.0), Some(popup));
+    ov.set_pass_through(other, true);
+    ov.tick(&mut vr);
+    assert_eq!(ov.drag_over(Hand::Right), None);
+}
+
 #[test]
 fn laser_click_on_panel() {
     let (mut vr, mut ov) = setup();
@@ -668,6 +737,58 @@ fn a_pass_through_panel_lets_the_laser_reach_what_is_behind() {
     assert!(events.iter().any(|e| e.panel == 0), "{events:?}");
 }
 
+/// 入力を止めたパネルは、レーザーが指すが（ナビゲーションバーが出る）入力は受けず、掴んで動かせる。ロックすれば掴めない。
+#[test]
+fn an_input_blocked_panel_is_pointed_at_and_grabbed_but_takes_no_input() {
+    let (mut vr, mut ov) = setup();
+    ov.set_pointer_smoothing(0.0);
+    ov.set_input_blocked(0, true);
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    let events = ov.tick(&mut vr);
+    assert!(
+        events.iter().all(|e| e.event == PointerEvent::Leave),
+        "{events:?}"
+    );
+    assert!(ov.pointed(0), "the bar still wakes");
+    // 押しても何も届かない。
+    controller(&mut vr, Pose::IDENTITY, &[("trigger/value", 1.0)]);
+    assert!(ov.tick(&mut vr).is_empty());
+    // ロックすると掴めない。外すと掴んで動かせる。
+    ov.set_locked(&mut vr.backend, 0, true);
+    let grab = [("squeeze/value", 1.0)];
+    controller(&mut vr, Pose::IDENTITY, &grab);
+    ov.tick(&mut vr);
+    controller(
+        &mut vr,
+        Pose::new(Vec3::new(1.0, 0.0, 0.0), Quat::IDENTITY),
+        &grab,
+    );
+    settle(&mut vr, &mut ov);
+    assert!(
+        ov.panel(0)
+            .pose
+            .position
+            .abs_diff_eq(Vec3::new(0.0, 0.0, -1.0), 1e-5)
+    );
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    ov.tick(&mut vr);
+    ov.set_locked(&mut vr.backend, 0, false);
+    controller(&mut vr, Pose::IDENTITY, &grab);
+    ov.tick(&mut vr);
+    controller(
+        &mut vr,
+        Pose::new(Vec3::new(1.0, 0.0, 0.0), Quat::IDENTITY),
+        &grab,
+    );
+    settle(&mut vr, &mut ov);
+    assert!(
+        ov.panel(0)
+            .pose
+            .position
+            .abs_diff_eq(Vec3::new(1.0, 0.0, -1.0), 1e-5)
+    );
+}
+
 /// 親の面に吸い付く子は、面の近くで掴むと面に沿って動き、手前へ引くか面の外へ出すと離れる。着脱の通知は出さない。
 #[test]
 fn a_surface_child_sticks_to_its_parent_until_pulled_away() {
@@ -868,4 +989,34 @@ fn menus_are_in_front_of_the_surface_children() {
     let lower_menu = add(&mut vr, &mut ov, menu(lower));
     assert_eq!(hover(&mut vr, &mut ov), Some(lower_menu), "lower menu");
     assert!(ov.panels[lower_menu].surface.sort() > ov.panels[upper].surface.sort());
+}
+
+/// 入力を止める前に押し始めた操作は、離すまで送り続ける。止めてから押したものは受けない。
+#[test]
+fn input_blocked_while_pressed_keeps_the_gesture_until_release() {
+    let (mut vr, mut ov) = setup();
+    ov.set_panel_capture(0, true);
+    let center = Vec2::new(50.0, 50.0);
+    controller(&mut vr, Pose::IDENTITY, &[("trigger/value", 1.0)]);
+    ov.tick(&mut vr);
+    ov.set_input_blocked(0, true);
+    assert_eq!(
+        kinds(&ov.tick(&mut vr)),
+        [PointerEvent::Move { pos: center }],
+        "still pressed"
+    );
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    assert_eq!(
+        kinds(&ov.tick(&mut vr)),
+        [
+            PointerEvent::Move { pos: center },
+            PointerEvent::Up { pos: center }
+        ]
+    );
+    controller(&mut vr, Pose::IDENTITY, &[("trigger/value", 1.0)]);
+    let events = ov.tick(&mut vr);
+    assert!(
+        events.iter().all(|e| e.event == PointerEvent::Leave),
+        "a new press is not taken: {events:?}"
+    );
 }

@@ -1,0 +1,81 @@
+---
+title: Runtime and limits
+description: Luau sandbox rules, main-thread execution lifecycle, resource budgets, and error recovery.
+icon: ShieldCheck
+---
+
+nyaw runs each plugin in an isolated Luau VM with sandboxing and resource budgets to keep VR frame pacing smooth and safe.
+
+## Sandbox
+
+Right after registering `nyaw`, the VM enters Luau sandbox mode, making the global environment, standard libraries, and all `nyaw` tables read-only.
+
+- Filesystem and process APIs (`io`, `os.execute`, and similar) are removed.
+- `require` is disabled; all plugin code lives in `init.luau`.
+- Folder scanning and `.nyawplugin` loading reject symbolic links, `..` traversal, and absolute paths.
+- Images are restricted to nyaw-managed sources such as `media:*`; arbitrary paths and URLs are not allowed.
+
+## Lifecycle
+
+Plugin code runs synchronously on the same main thread as the nyaw UI.
+
+<Steps>
+  <Step title="Load">
+    Executes `init.luau` to register `nyaw.page`, `nyaw.watch.face`, and initial timers.
+  </Step>
+  <Step title="Render">
+    Calls `render` on initial draw, after interactions, after timers, and after hot reload for open pages; for active watch faces, calls `render` every second while awake and only on minute changes in AOD.
+  </Step>
+  <Step title="Handle interaction">
+    Runs the control callback, dispatches any queued `nyaw.media` actions on success, and invokes `render` again.
+  </Step>
+  <Step title="Hot reload">
+    Scans plugin folders every 500 ms (up to 2 folders per cycle) and reloads changed plugins into a fresh VM.
+  </Step>
+</Steps>
+
+## Budgets and limits
+
+Every call is bounded in time and memory to keep the main thread responsive.
+
+| Budget | Limit | When exceeded |
+| --- | --- | --- |
+| Load time (`init.luau`) | 200 ms | Load fails (plugin stops) |
+| Single call (`render`, handler, timer) | 50 ms | Call aborted (plugin stops) |
+| Slow call warning | 4 ms | Continues; logs `slow plugin call` |
+| VM memory | 32 MiB | Call aborted (plugin stops) |
+
+Time budgets are enforced in wall-clock time via interrupt hooks, so `pcall` cannot bypass a timeout.
+
+<Details title="Folder, UI, timer, and logging limits">
+  | Limit | Value |
+  | --- | --- |
+  | Folder (or unpacked package) total size / entries | 8 MiB / 4096 |
+  | UI elements per `render` / nesting depth | 2000 / 32 |
+  | Single string property / total tree text bytes | 4096 bytes / 256 KiB |
+  | `width`, `size`, and `max_width` range | 0–4096 px (clamped) |
+  | Watch faces per plugin / ID length / name length | 16 / 1–64 bytes / 1–256 bytes |
+  | Concurrent timers / minimum `every` interval | 256 / 0.01 s |
+  | `nyaw.media` actions per handler call | 8 |
+  | `print` lines per call / bytes per line | 100 / 1024 bytes |
+</Details>
+
+<Callout type="idea" title="Clipping long strings safely">
+  Strings over 4096 bytes (such as long media titles) fail UI validation and stop the plugin. Clip dynamic text on a UTF-8 character boundary to 4096 bytes or fewer before passing it to `ui.text` or `ui.button`, as in the bundled `now-playing` plugin.
+</Callout>
+
+## Errors and recovery
+
+On a syntax error, runtime error, UI validation error, or budget violation, nyaw drops the VM and cancels all timers. Open plugin pages display the error message and line number, and active watch faces fall back to the default built-in face.
+
+<Shot
+  name="plugins-error"
+  alt="Error details displayed on a plugin page after a runtime failure"
+  width={1024}
+  height={768}
+/>
+
+Recover in either of two ways:
+
+- **Fix and save**: Saving the corrected file triggers hot reload automatically.
+- **Reload manually**: Press Reload on the plugin's row in Settings → General → Plugins (also works for bundled plugins).

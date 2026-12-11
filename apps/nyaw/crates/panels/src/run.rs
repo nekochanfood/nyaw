@@ -303,7 +303,13 @@ pub fn run_shell(
                     // 遠距離（LOD1 以上）のパネルはフレームを間引いて描画する。
                     let due = kernel.panel_frame_due(panel);
                     // 配信中のパネルは GPUI で描画せず描画時刻が進まないため、1 枚の枠を毎フレーム消費させない。
+                    let still = cx.update(|cx| {
+                        cx.try_global::<PanelControl>()
+                            .and_then(|c| c.panels.get(&panel))
+                            .is_some_and(|s| s.still)
+                    });
                     let idle_due = !forced
+                        && !still
                         && visible
                         && !kernel.desktop_showing(panel)
                         && due

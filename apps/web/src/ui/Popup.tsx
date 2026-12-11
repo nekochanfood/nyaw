@@ -8,7 +8,7 @@ import { cx, panelClass, POPUP_INSET } from "@/ui/variants";
 type PopupProps = {
   /** Root に渡している open。出入りのアニメーションに使う */
   open: boolean;
-  /** トリガーとのそろえ方。既定は右端 */
+  /** トリガーに対する横方向の揃え（既定は右端） */
   align?: "start" | "center" | "end";
   className?: string;
   children: ReactNode;
@@ -16,7 +16,7 @@ type PopupProps = {
 
 /**
  * Menu.Root の中に置く。Portal から Popup までと、出入りのアニメーションをまとめたもの。
- * トリガーの下に開く。既定では右端をそろえる
+ * トリガーの下に、指定した端（既定は右端）をそろえて開く
  */
 export function MenuPopup({ open, align = "end", className, children }: PopupProps) {
   const ref = usePopupPresence<HTMLDivElement>(open, DROPDOWN_PRESENCE);

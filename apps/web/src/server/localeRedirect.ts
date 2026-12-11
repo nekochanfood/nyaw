@@ -1,7 +1,10 @@
 import { isLocale, type Locale, negotiateLocale, switchLocale } from "@/i18n/config";
 
 /** 名前を変えたページの、言語を除いた古いパスと新しいパス */
-const MOVED: Record<string, string> = { "/features": "/about" };
+const MOVED: Record<string, string> = {
+  "/features": "/about",
+  "/docs/plugins": "/docs/plugins/overview",
+};
 
 /** 言語コードではなく国コードで書いたパス。対応する言語のパスへ転送する */
 const ALIASES: Record<string, Locale> = { jp: "ja" };

@@ -100,8 +100,8 @@ function Outline({ headings, reading }: { headings: Heading[]; reading: Reading 
         className={buttonClass({
           variant: "onFrame",
           size: "md",
-          // 名前の幅が変わっても輪が動かないよう、帯の右端に置く
-          className: "ms-auto min-w-0",
+          // 名前の幅が変わっても輪が動かないよう、帯の右端に置く。md 未満では輪の右端をヘッダーのアイコン端と本文右端（10px）にそろえる
+          className: "ms-auto min-w-0 max-md:-me-1.5",
         })}
       >
         {/* 名前の右端と輪の中心を、開く一覧の見出しと点の X 座標にそろえる。ボタンと一覧の左右の余白は同じで、間隔は
@@ -168,7 +168,7 @@ export function DocsBar({
   return (
     <div
       id="docs-bar"
-      className="sticky top-(--fd-docs-row-2) z-10 flex h-(--fd-toc-popover-height) items-center gap-2 border-b border-neutral-border-subtle bg-frame px-[calc(var(--content-pad-x)-0.75rem)] [grid-area:toc-popover] md:pe-2 xl:hidden max-xl:layout:[--fd-toc-popover-height:--spacing(14)]"
+      className="sticky top-(--fd-docs-row-2) z-10 flex h-(--fd-toc-popover-height) items-center gap-2 border-b border-neutral-border-subtle bg-frame px-0 [grid-area:toc-popover] md:ps-[calc(var(--content-pad-x)-0.75rem)] md:pe-2 xl:hidden max-xl:layout:[--fd-toc-popover-height:--spacing(14)]"
     >
       <div className="shrink-0 md:hidden">
         <PageSheet nodes={nodes} url={url} />

@@ -1,0 +1,98 @@
+---
+title: Notifications
+description: "How notifications reach you: at the edge of your view, on your wrist and above the dashboard."
+icon: Bell
+env: [os, wm]
+---
+
+OS notifications from your PC appear inside VR and move automatically according to what you are doing so you notice them without interrupting your session.
+
+## How notifications move
+
+Unread notifications flow through three stages. Opening the notification centre or clicking a card marks it as read and ends toast display.
+
+<Steps>
+  <Step title="Edge of view (HUD)">
+    For 10 seconds after arrival, a compact capsule shows the app icon and title at the edge of view. The laser passes straight through so it never blocks gameplay.
+  </Step>
+  <Step title="Above the wrist clock">
+    Glancing at your wrist shows cards with the icon, app name, and two-line body preview (up to 3 cards at once).
+  </Step>
+  <Step title="Above the dashboard and notification centre">
+    Opening the dashboard collects unread cards above it; Quick settings opens the full list where you can read details or run actions.
+  </Step>
+</Steps>
+
+Swipe any card horizontally on your wrist or above the dashboard to dismiss the toast while keeping the entry in the notification centre.
+
+<Shot
+  name="dashboard-quick-settings"
+  alt="Notification list inside the dashboard Quick settings panel"
+  width={1024}
+  height={768}
+/>
+
+## Actions and platform behaviour
+
+<Env os="windows">
+  Notifications stay synchronised with the Windows notification centre. Clicking a card or an app action button activates the app and clears the notification from Windows.
+
+  Clicking an `http://` or `https://` link button opens a confirmation dialog and launches your browser after confirmation without activating the source app or clearing the Windows notification.
+
+  <Details title="Windows notes">
+    - Notifications already present before nyaw starts are treated as read; only newly arriving notifications trigger toasts.
+    - Inline reply boxes and OS-specific system buttons are omitted in VR.
+  </Details>
+</Env>
+
+<Env os="linux" wm="kde">
+  KDE Plasma supports receiving standard and portal notifications and invoking body and action buttons. Dismissing clears standard notifications from both nyaw and the desktop server, whereas portal notifications are removed from nyaw's list only.
+
+  <Details title="KDE Plasma notes">
+    - Only notifications sent after nyaw starts monitoring appear in the list.
+    - Sandboxed environments that block D-Bus session monitoring cannot receive notifications.
+  </Details>
+</Env>
+
+<Env os="linux" wm="gnome">
+  GNOME supports receiving standard and GTK notifications and activating apps by clicking a notification. GTK notifications also support action buttons and desktop removal.
+
+  <Details title="GNOME limitations">
+    - For standard notifications, GNOME restricts action invocation and dismissal by other processes, so action buttons are hidden and dismissal clears only nyaw's list.
+    - Only notifications sent after nyaw starts monitoring appear in the list.
+  </Details>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  Notifications are received through your notification daemon (such as mako, swaync, or Quickshell). With mako, action buttons also work while the notification is active on screen.
+
+  <Details title="wlroots notes">
+    - With daemons other than mako (such as swaync or Quickshell), clicking opens the app and dismissal clears the notification, while action buttons are omitted.
+    - Only notifications sent after nyaw starts monitoring appear in the list.
+  </Details>
+</Env>
+
+<Env os="linux" wm="x11">
+  Notifications are received through your notification daemon (such as dunst). Clicking opens the app and dismissal removes the notification from both nyaw and daemon history.
+
+  <Details title="X11 notes">
+    - Due to daemon limitations in dunst, notification action buttons are not shown.
+    - Only notifications sent after nyaw starts monitoring appear in the list.
+  </Details>
+</Env>
+
+## HUD edge position
+
+Choose where the HUD capsule appears under **Settings → Display → Notification position at view edge**.
+
+<Shot
+  name="settings-display"
+  alt="Notification position at view edge setting in Settings → Display"
+  width={1024}
+  height={768}
+  rect={[350, 343, 644, 66, 16]}
+/>
+
+<Spec options="Top-left, Top, Top-right, Left, Right, Bottom-left, Bottom, Bottom-right" defaultValue="Bottom" />
+
+The capsule stays automatically inside your headset's comfortable binocular safe area, and stays hidden during lockdown or the setup tour.

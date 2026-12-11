@@ -1,0 +1,277 @@
+---
+title: nyaw.ui
+description: プラグインのページを組み立てるレイアウト・表示・操作コンポーネントと共通型の API リファレンスです。
+icon: Layout
+---
+
+`nyaw.ui` は、`render` 関数から返す UI ツリー（`Element`）を組み立てるコンポーネント群です。nyaw が属性を検証したうえで本体のデザインシステムで描画します。
+
+## 関数一覧
+
+| 分類 | 関数 | 概要 |
+| --- | --- | --- |
+| 配置 | `ui.column`、`ui.row`、`ui.layers` | 縦並び・横並び・重ね合わせ |
+| 表示 | `ui.text`、`ui.icon`、`ui.image` | テキスト・組み込みアイコン・管理画像 |
+| 操作 | `ui.button`、`ui.switch`、`ui.slider`、`ui.progress` | ボタン・スイッチ・スライダー・プログレスバー |
+
+## レイアウト
+
+`ui.column`、`ui.row`、`ui.layers` は配列要素（`[1]`, `[2]`, ...）に子要素を並べ、名前付きフィールドに属性を指定します。
+
+<Shot
+  name="plugins-ui-layout"
+  alt="nyaw の UI で描画された ui.row と ui.column の配置（justify・gap・align）の例"
+  width={1024}
+  height={768}
+/>
+
+### `ui.column(props)` / `ui.row(props)`
+
+子要素を縦（`column`）または横（`row`）に並べます。`ui.row` は縦方向の既定揃えが中央揃え（`"center"`）です。
+
+```luau
+nyaw.ui.column(props: StackProps) -> Element
+nyaw.ui.row(props: StackProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `[number]` | `Element` | なし | 子要素。 |
+| `gap` | `Gap?` | `"md"` | 子要素の間隔（`"none"` / `"xs"` / `"sm"` / `"md"` / `"lg"` / `"xl"`）。 |
+| `align` | `Align?` | `column`: なし、`row`: `"center"` | 交差軸の揃え方（`"start"` / `"center"` / `"end"`）。 |
+| `justify` | `(Align \| "between")?` | なし | 主軸の配置（`"start"` / `"center"` / `"end"` / `"between"`）。 |
+| `fill` | `boolean?` | `false` | 親の幅・高さいっぱいに広げます。 |
+| `padding` | `Gap?` | `"none"` | 内側の余白。 |
+| `width` | `number?` | なし | 幅（0〜4096 px）。 |
+| `theme` | `Tone?` | 親を継承 | 子孫のテーマ色（`"light"` / `"dark"`）を上書きします。 |
+
+```luau
+ui.row({
+	justify = "between",
+	width = 560,
+	ui.text("Left"),
+	ui.button({ id = "ok", label = "OK", variant = "primary" }),
+})
+```
+
+### `ui.layers(props)`
+
+子要素を同じ領域へ重ねます。後ろの要素ほど手前に描画されます。
+
+```luau
+nyaw.ui.layers(props: LayersProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `[number]` | `Element` | なし | 重ねる子要素（領域いっぱいに広がります）。 |
+| `theme` | `Tone?` | 親を継承 | 背景画像に合わせて `"light"` / `"dark"` を上書きします。 |
+
+ルート要素として `ui.layers` を返すとページ外側の標準余白（24 px）が外れ、背景を全面へ広げられます。
+
+## 表示コンポーネント
+
+### `ui.text(text, props?)`
+
+テキストを描画します。
+
+```luau
+nyaw.ui.text(text: string, props: TextProps?) -> Element
+```
+
+<Shot
+  name="plugins-ui-text"
+  alt="nyaw の UI で描画された ui.text のサイズ・太さ・色・省略表示の一覧"
+  width={1024}
+  height={768}
+/>
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `text`（第1引数） | `string` | 必須 | 表示する文字列（最大4096バイト）。 |
+| `id` | `string?` | なし | デバッグ・テスト用の識別子。 |
+| `size` | `(Size \| number)?` | `"md"` | サイズ名（`"sm"`〜`"xxl"`）または px 数値（0〜4096）。 |
+| `weight` | `("normal" \| "bold")?` | `"normal"` | 文字の太さ。 |
+| `color` | `Color?` | `"neutral_text"` | テーマの色役割。 |
+| `truncate` | `boolean?` | `false` | 1行に収まらない末尾を省略記号で切ります。 |
+| `max_width` | `number?` | なし | 最大幅（0〜4096 px）。`truncate = true` と併用します。 |
+
+### `ui.icon(name, props?)`
+
+内蔵の34種類のアイコンを名前で指定して描画します。
+
+```luau
+nyaw.ui.icon(name: IconName, props: IconProps?) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `name`（第1引数） | `IconName` | 必須 | アイコン名。未知の名前は実行時エラーになります。 |
+| `size` | `Size?` | `"lg"` | アイコンの大きさ（`"sm"`〜`"xxl"`）。 |
+| `color` | `Color?` | `"neutral_text"` | テーマの色役割。 |
+
+#### アイコン一覧 [#icons]
+
+`ui.icon`、`ui.button` の `icon`、`ui.image` の `fallback`、`nyaw.page` の `icon` で次の34種類を使えます。
+
+<Shot
+  name="plugins-ui-icons"
+  alt="プラグインで利用できる全34種類のアイコン一覧"
+  width={1024}
+  height={768}
+/>
+
+<Details title="全34種類のアイコン名（IconName）">
+```luau
+type IconName =
+	"app-window"
+	| "arrow-clockwise"
+	| "bell"
+	| "broadcast"
+	| "camera"
+	| "caret-left"
+	| "caret-right"
+	| "check"
+	| "clock"
+	| "gear"
+	| "heart"
+	| "house"
+	| "info"
+	| "link"
+	| "microphone"
+	| "minus"
+	| "music-note"
+	| "music-notes"
+	| "palette"
+	| "pause"
+	| "play"
+	| "playlist"
+	| "plus"
+	| "puzzle-piece"
+	| "qr-code"
+	| "record"
+	| "skip-back"
+	| "skip-forward"
+	| "speaker-high"
+	| "star"
+	| "timer"
+	| "video-camera"
+	| "warning"
+	| "x"
+```
+</Details>
+
+### `ui.image(src, props?)` [#ui-image]
+
+nyaw が管理する画像を名前（`ImageSource`）で描画します。`"media:*"` ソースには `media` 権限が必要です。
+
+```luau
+nyaw.ui.image(src: ImageSource, props: ImageProps?) -> Element
+```
+
+<Shot
+  name="plugins-ui-image"
+  alt="ui.layers と ui.image を使った背景ぼかし・ジャケット画像（角丸あり / なし）・代替アイコンの表示例"
+  width={1024}
+  height={768}
+/>
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `src`（第1引数） | `ImageSource` | 必須 | `"media:art"` / `"media:backdrop"` / `"media:app-icon"`。 |
+| `size` | `number?` | なし | 正方形の一辺（0〜4096 px）。省略時は親いっぱいへ Cover 表示。 |
+| `rounded` | `boolean?` | `false` | 角を丸めます（`size` 指定時は12 px、全面表示時は24 px）。 |
+| `dim` | `boolean?` | `false` | 半透明の背景色を重ねて前面の文字を読みやすくします。 |
+| `fallback` | `IconName?` | なし | 画像がないときに中央へ表示する代替アイコン（48 px）。 |
+
+## 操作コンポーネント
+
+すべての操作コンポーネントには1〜64バイトの一意な `id` が必須です。操作ハンドラが正常終了すると `render` が自動で呼ばれます。
+
+### `ui.button(props)` [#ui-button]
+
+`label`、`icon`、`image` のうち少なくとも1つを指定します。`icon` のみを指定すると丸いアイコンボタンになります。
+
+```luau
+nyaw.ui.button(props: ButtonProps) -> Element
+```
+
+<Shot
+  name="plugins-ui-buttons"
+  alt="ui.button の全5種類のバリアント、アイコン付き・アイコン専用ボタン、無効状態の表示例"
+  width={1024}
+  height={768}
+/>
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必須 | 1〜64バイトの識別子。 |
+| `label` | `string?` | なし | ラベル文字列。 |
+| `icon` | `IconName?` | なし | アイコン名（`image` 併用時は代替アイコン）。 |
+| `image` | `ImageSource?` | なし | アイコンの代わりに表示する画像（`media` 権限が必要）。 |
+| `variant` | `("default" \| "primary" \| "danger" \| "ghost" \| "glass")?` | `"default"` | 見た目。`"glass"` は背景画像向けの半透明ボタン。 |
+| `tooltip` | `string?` | なし | ポインタを合わせたときの説明（アイコン専用ボタンで推奨）。 |
+| `disabled` | `boolean?` | `false` | 無効化し押下を無視します。 |
+| `on_press` | `(() -> ())?` | なし | 押下時のハンドラ。 |
+
+### `ui.switch(props)`
+
+オン・オフを切り替えるスイッチを描画します。
+
+```luau
+nyaw.ui.switch(props: SwitchProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必須 | 1〜64バイトの識別子。 |
+| `on` | `boolean?` | `false` | 現在の状態。 |
+| `on_change` | `((on: boolean) -> ())?` | なし | 反転後の値（`not on`）を受け取るハンドラ。 |
+
+### `ui.slider(props)`
+
+0から1の範囲をドラッグで調整できるスライダーを描画します。
+
+```luau
+nyaw.ui.slider(props: SliderProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必須 | 1〜64バイトの識別子。 |
+| `value` | `number?` | `0` | 現在の値（0〜1にクランプ）。 |
+| `on_change` | `((value: number) -> ())?` | なし | 新しい値（0〜1）を受け取るハンドラ。 |
+
+### `ui.progress(props)`
+
+0から1の進捗バーを描画します。`on_seek` を渡すとバー上の押下でシーク操作を受け取れます。
+
+```luau
+nyaw.ui.progress(props: ProgressProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必須 | 1〜64バイトの識別子。 |
+| `value` | `number?` | `0` | 現在の進捗（0〜1にクランプ）。 |
+| `on_seek` | `((at: number) -> ())?` | なし | 押下位置（左端0〜右端1）を受け取るハンドラ。 |
+
+<Shot
+  name="plugins-ui-controls"
+  alt="nyaw の UI で描画された ui.switch・ui.slider・ui.progress の表示例"
+  width={1024}
+  height={768}
+/>
+
+## 共通型とデザイントークン
+
+サイズ・余白・色はトークン名で指定し、ライト / ダークテーマやパーソナルカラーへ自動で追従させます。
+
+| トークン | 値と対応 |
+| --- | --- |
+| `Size` | `"sm"`（14 px）/ `"md"`（19 px）/ `"lg"`（24 px）/ `"xl"`（32 px）/ `"xxl"`（48 px） |
+| `Gap` | `"none"`（0 px）/ `"xs"`（4 px）/ `"sm"`（8 px）/ `"md"`（12 px）/ `"lg"`（16 px）/ `"xl"`（24 px） |
+| `Color` | `"neutral_text"`（標準）/ `"neutral_text_low"`（補助）/ `"accent_text"`（強調）/ `"danger_text"`（警告） |
+| `Align` | `"start"` / `"center"` / `"end"` |
+| `Tone` | `"light"` / `"dark"` |
+| `ImageSource` | `"media:art"` / `"media:backdrop"` / `"media:app-icon"` |

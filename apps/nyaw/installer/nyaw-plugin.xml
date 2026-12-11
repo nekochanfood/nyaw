@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- nyaw のプラグインのパッケージ（プラグインのフォルダーを zip にしたもの。crates/plugins/src/package.rs） -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-nyaw-plugin">
+    <comment>nyaw plugin</comment>
+    <comment xml:lang="ja">nyaw のプラグイン</comment>
+    <sub-class-of type="application/zip"/>
+    <!-- アイコンのテーマの mimetypes に置く（assets/icons/nyaw-plugin.svg） -->
+    <icon name="application-x-nyaw-plugin"/>
+    <glob pattern="*.nyawplugin"/>
+  </mime-type>
+</mime-info>

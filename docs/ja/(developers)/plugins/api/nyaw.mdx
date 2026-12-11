@@ -1,0 +1,99 @@
+---
+title: nyaw
+description: ページの登録（nyaw.page）、多言語テキストの取得（nyaw.t）、ログ出力（print）の API リファレンスです。
+icon: Cube
+---
+
+グローバルテーブル `nyaw` はプラグインの基本機能を提供するルート名前空間です。`nyaw` と配下のテーブルはすべて読み取り専用です。
+
+## `nyaw.page(spec)`
+
+プラグインのページを登録します。登録したページはランチャーの「プラグイン」やバー（ピン留め時）からパネルとして開けます。
+
+```luau
+nyaw.page(spec: {
+	title: string,
+	icon: IconName?,
+	render: () -> Element,
+}) -> ()
+```
+
+| フィールド | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| `title` | `string` | 必須 | ナビゲーションバー・ランチャー・バーのツールチップに表示するタイトル。 |
+| `icon` | `IconName?` | 任意 | ランチャーとバーのアイコン名。省略時は `"puzzle-piece"`（一覧は [`nyaw.ui`](/ja/docs/plugins/api/ui#icons)）。 |
+| `render` | `() -> Element` | 必須 | 描画ごとに呼ばれ、[`nyaw.ui`](/ja/docs/plugins/api/ui) の要素ツリーを返す関数。 |
+
+<Details title="登録と描画の規則">
+  - 1プラグインにつき1ページまでです。複数回呼ぶと最後の登録で上書きされます。
+  - 未知の `icon` 名は実行時エラーになります。
+  - `render` は初回、操作ハンドラ後、タイマー発火後、ホットリロード後に自動で呼ばれます。
+  - ルート要素が `ui.layers` のときはページ外側の標準余白（24 px）が外れ、全面へ描画できます。
+</Details>
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+
+nyaw.page({
+	title = nyaw.t("title"),
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
+			ui.button({
+				id = "increment",
+				label = nyaw.t("add"),
+				variant = "primary",
+				on_press = function()
+					count += 1
+				end,
+			}),
+		})
+	end,
+})
+```
+
+## `nyaw.t(key)` [#nyaw-t]
+
+`locales/<言語>.toml` から、現在の nyaw の表示言語に対応する文字列を取得します。
+
+```luau
+nyaw.t(key: string) -> string
+```
+
+| 項目 | 型 | 説明 |
+| --- | --- | --- |
+| `key` | `string` | 翻訳キー。入れ子テーブルはドット区切り（例: `"section.heading"`）で参照します。 |
+| 戻り値 | `string` | 現在の言語 → `locales/en.toml` → `key` の順に見つかった文字列。 |
+
+```toml title="locales/ja.toml"
+title = "タイマー"
+
+[actions]
+start = "開始"
+```
+
+```luau title="init.luau"
+local title = nyaw.t("title")          -- "タイマー"
+local start = nyaw.t("actions.start")  -- "開始"
+local missing = nyaw.t("unknown.key")  -- "unknown.key"
+```
+
+表示言語の切り替えへ即座に追従させるには、ページ本文の文字列を `render` 内で `nyaw.t` から取得します。
+
+## `print(...)`
+
+デバッグ出力を nyaw の構造化ログ（レベル `info`、メッセージ `plugin output`）へ書き込みます。
+
+```luau
+print(...any) -> ()
+```
+
+<Spec items={[{ label: "1回の VM 呼び出し上限（読み込み・render・ハンドラ・タイマー）", value: "100行" }, { label: "1行の上限", value: "1024バイト" }]} />
+
+```luau
+print("count updated:", count)
+```

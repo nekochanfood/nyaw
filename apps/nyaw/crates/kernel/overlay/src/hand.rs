@@ -297,7 +297,7 @@ impl Overlay {
                     !p.closed
                         && !p.hidden
                         && p.pointer.is_none()
-                        && !p.pass_through
+                        && !passes_through(&self.panels, id)
                         && !p.parent.is_some_and(|q| q.hud)
                         && !p.nav_bar_of.is_some_and(|o| self.panels[o].hidden)
                         && !self.panels[root(&self.panels, id)]
@@ -336,6 +336,8 @@ impl Overlay {
                         (p.capture
                             && !p.closed
                             && !p.hidden
+                            && !passes_through(&self.panels, id)
+                            && !blocks_input(&self.panels, id)
                             && !self.panels[root(&self.panels, id)]
                                 .attached
                                 .as_ref()
@@ -389,7 +391,11 @@ impl Overlay {
             })
         };
         // 子が開いている親（とそのナビゲーションバー）は入力を受けない（掴むことはできる）。HUD の子は塞がない。
-        let blocked = |id| has_child(&self.panels, &self.present, id);
+        // 入力を止める前に押し始めた操作（キャプチャ中）は、離すまで送り続ける（途中で切らない）。
+        let blocked = |id| {
+            has_child(&self.panels, &self.present, id)
+                || (captured.is_none() && blocks_input(&self.panels, id))
+        };
         let swallow = st.swallow;
         let new_hover = hit.map(|h| h.0).filter(|&id| !blocked(id) && !swallow);
         if let Some(old) = st
@@ -504,6 +510,23 @@ fn steadiness(base: f32, moved: f32, release: f32, c: &ControllerState) -> f32 {
         return s;
     }
     s.max(TRIGGER_STEADY * c.select_progress())
+}
+
+/// レーザーが素通りするか（[`Panel::pass_through`]）。親の面に重ねた子（[`Parent::over`]。配信元のメニューなど）は
+/// 親の一部なので、親が素通りなら素通りする。指す先にも、押したまま運ぶ先にもならない。
+fn passes_through(panels: &[Panel], id: PanelId) -> bool {
+    let p = &panels[id];
+    p.pass_through
+        || p.parent
+            .is_some_and(|q| q.over.is_some() && panels[q.panel].pass_through)
+}
+
+/// 中身が入力を受けないか（[`Panel::input_blocked`]）。親の面に重ねた子は親と同じ。掴む操作は受ける。
+pub(crate) fn blocks_input(panels: &[Panel], id: PanelId) -> bool {
+    let p = &panels[id];
+    p.input_blocked
+        || p.parent
+            .is_some_and(|q| q.over.is_some() && panels[q.panel].input_blocked)
 }
 
 /// `grabbed` を掴んだとき、実際に手で動かすパネルと、基準（手で動かして頭へ向けるもの）から見たそのパネルの姿勢。

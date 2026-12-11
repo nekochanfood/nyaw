@@ -1,0 +1,81 @@
+---
+title: 概要
+description: nyaw のプラグインのしくみ、フォルダー構成、API の全体像を説明します。
+icon: BookOpen
+---
+
+<Callout type="warn" title="開発中の機能">
+  プラグイン API と仕様は変更される場合があります。
+</Callout>
+
+nyaw のプラグインは [Luau](https://luau.org/) で記述し、VR 空間に独自のページや手首の時計の文字盤を追加できます。各プラグインはサンドボックス化された Luau VM で動き、宣言的な UI ツリーを nyaw のデザインシステムでネイティブ描画します。
+
+<ShotCarousel
+  slides={[
+    {
+      name: "plugins-counter",
+      label: "Counter（サンプル）",
+      alt: "nyaw の UI で描画されたサンプルプラグイン Counter のページ",
+      width: 1024,
+      height: 768,
+    },
+    {
+      name: "dashboard-now-playing",
+      label: "再生中（同梱プラグイン）",
+      alt: "nyaw.media と nyaw.ui で作られた同梱の再生中プラグイン",
+      width: 1024,
+      height: 768,
+    },
+  ]}
+/>
+
+## 主な特徴
+
+- **Luau サンドボックス**: ファイル操作・プロセス起動を除外し、実行時間・メモリー・要素数に上限を設けています。
+- **デザインシステム統合**: [`nyaw.ui`](/ja/docs/plugins/api/ui) の色はテーマ役割名で指定するため、ライト / ダークやパーソナルカラーへ自動で追従します。
+- **権限モデル**: メディア取得など nyaw の状態へ触れる API は、`plugin.toml` での宣言と利用者の承認が必要です。
+- **ホットリロード**: ファイルを保存すると自動で読み直され、開いているページが再描画されます。
+
+## フォルダーとパッケージの構成
+
+1つのプラグインは1つのフォルダー、またはそれを ZIP 圧縮して拡張子を `.nyawplugin` にしたパッケージで配置します。現在 `require` には未対応のため、コードは `init.luau` の1ファイルに書きます。
+
+| ファイル | 必須 | 役割 |
+| --- | --- | --- |
+| `plugin.toml` | 必須 | ID、名前、版、API 版、権限の宣言 |
+| `init.luau` | 必須 | 読み込み時に実行する Luau コード（ページ・文字盤・タイマーの登録） |
+| `locales/<言語>.toml` | 任意 | [`nyaw.t`](/ja/docs/plugins/api/nyaw#nyaw-t) で引く多言語テキスト |
+
+<Details title="パッケージ（.nyawplugin）の配置ルール">
+  - 拡張子 `.nyawplugin` は大文字と小文字を区別しません。
+  - ディスクへ展開せず、読み込み時にメモリー上で直接展開します（`.nyawplugin` ファイル本体と展開後の合計サイズはそれぞれ8 MiB 以内、項目数上限は4096件です）。
+  - `plugin.toml` は ZIP のルート直下、または単一のトップレベルフォルダー直下に置きます。`..`・絶対パス・シンボリックリンクを含むパッケージは読み込まれません。
+  - 開発中はフォルダー、配布時は `.nyawplugin` が扱いやすく、どちらでもそのまま読み込めます。
+</Details>
+
+## 読み込み元
+
+| 読み込み元 | 配置先 | 動作条件 |
+| --- | --- | --- |
+| **同梱** | バイナリ内（`apps/nyaw/plugins/bundled`） | 常に動作（予約名前空間 `net.chanfoo.nyaw`） |
+| **開発中** | `--plugins=<フォルダー>` 指定先 | 承認なしで動作（インストール先と同パスはインストール済み扱い） |
+| **インストール済み** | OS ごとのインストール先 | 設定で利用者が有効化するまで停止 |
+
+## API の全体像
+
+| 名前空間 | 主な機能 | 必要な権限 |
+| --- | --- | --- |
+| [`nyaw`](/ja/docs/plugins/api/nyaw) | ページ登録（`page`）、翻訳（`t`）、ログ（`print`） | なし |
+| [`nyaw.ui`](/ja/docs/plugins/api/ui) | レイアウト、テキスト、アイコン、画像、ボタン、スイッチ、スライダー、進捗バー | なし（`media:*` のみ `media`） |
+| [`nyaw.watch`](/ja/docs/plugins/api/watch) | 手首の時計のカスタム文字盤（`face`） | なし |
+| [`nyaw.timer`](/ja/docs/plugins/api/timer) | 遅延（`after`）、定期（`every`）、停止（`cancel`） | なし |
+| [`nyaw.json`](/ja/docs/plugins/api/json) | JSON の変換（`encode`、`decode`） | なし |
+| [`nyaw.media`](/ja/docs/plugins/api/media) | 再生中メディアの情報取得（`current`）と操作 | `media` |
+
+型定義は [`apps/nyaw/plugins/nyaw.d.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau)、サンプルは [`apps/nyaw/plugins/examples`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples) にあります。
+
+## 次のステップ
+
+- [作り方](/ja/docs/plugins/getting-started): 最初のプラグインを作成して動かす
+- [マニフェストと権限](/ja/docs/plugins/manifest): `plugin.toml` と承認の仕様
+- [実行環境と制限](/ja/docs/plugins/runtime): サンドボックス・リソース上限・エラー復旧

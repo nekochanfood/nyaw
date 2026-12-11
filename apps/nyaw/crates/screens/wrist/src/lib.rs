@@ -2,15 +2,19 @@
 //! グラブして、手から [`REACH`] 以内に再配置・リサイズ可能。リリースすると設定に保存し、次回起動でも同一位置・同一サイズでアタッチする。
 //! グラブしたままダッシュボードが非表示になれば元に戻る）。丸い文字盤に日付・時刻を表示する（デザインは設定の `wrist_design`。[`face`]）。
 //! 利き手の設定が変更されれば、自動で反対の手首へ再アタッチする。
+//! 見ていない間（[`kernel::PanelStatus::gazed`] でも、掴んでも指してもいない間）は常時表示（AOD）の暗い文字盤にし、
+//! 分が変わるときだけ描き直す。見ると、デザインごとの動きで通常の表示に戻る。
 
 mod face;
-pub use face::preview;
+pub use face::{FACE_PREVIEW, preview, preview_at};
 
 use std::f32::consts::FRAC_1_SQRT_2;
 use std::time::Duration;
 
+use chrono::Timelike;
+use design::animation::{Motion, Transition};
 use design::components;
-use design::{Theme, radius};
+use design::{Theme, drive, radius};
 use gpui::{Context, Window, prelude::*, px};
 use kernel::vr::{Device, Hand, Pose, Quat, Vec2, Vec3};
 use kernel::{PanelCommand, PanelId, Settings};
@@ -90,6 +94,9 @@ pub fn spec_with<V: Render>(
         .locked()
         .reach(REACH)
         .without_nav_bar()
+        // 小さく高精細なパネルなので、LOD の距離（密度で換算）は実際の 4 倍になり、腕の長さの 0.5m でも解像度が下がる
+        // （`kernel.lod_quality` が Mid のとき）。手首の時計はいつも読めるよう、距離で解像度を下げない。
+        .full_detail()
 }
 
 /// 時計だけを表示するパネル。
@@ -104,7 +111,15 @@ pub struct Wrist {
     hand: Hand,
     /// 前回見たときに掴まれていたか（離した瞬間に置き場所を覚える）。
     grabbed: bool,
+    /// 通常の表示へどこまで移ったか（0 が AOD、1 が通常。[`face::dial`] の `awake`）。
+    awake: Transition,
+    /// 最後に時刻で描き直した時の、0 時からの分。AOD では、これが変わるまで描き直さない。
+    minute: u32,
 }
+
+/// 見たときに通常の表示へ移る動きと、目を離したときに AOD へ戻る動き。戻るほうはゆっくり消える。
+const WAKE: Motion = Motion::Morph;
+const SLEEP: Motion = Motion::Fade;
 
 impl Wrist {
     pub fn new(panel: PanelId, cx: &mut Context<Self>) -> Self {
@@ -112,9 +127,10 @@ impl Wrist {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 if this
-                    .update(cx, |_, cx| {
-                        cx.notify();
-                        ui::notify(panel, cx);
+                    .update(cx, |wrist, cx| {
+                        if wrist.tick(i18n::now()) {
+                            ui::notify(panel, cx);
+                        }
                     })
                     .is_err()
                 {
@@ -127,12 +143,52 @@ impl Wrist {
             .detach();
         cx.observe_global::<PanelControl>(Self::remember_placement)
             .detach();
-        cx.set_global(ui::prefs::FacePreview(face::preview));
+        cx.observe_global::<PanelControl>(Self::follow_gaze)
+            .detach();
+        cx.set_global(FACE_PREVIEW);
+        // 選んだプラグインの文字盤のプラグインが止まったり戻ったりしたら、AOD の間でも分を待たずに描き直す。描いている最中にも
+        // 呼ばれるので、描き終えてから頼む。
+        let this = cx.weak_entity();
+        plugins::on_faces_changed(cx, move |cx| {
+            let this = this.clone();
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |w, cx| ui::notify(w.panel, cx));
+            });
+        });
+        // 時刻と見た目の変化は自分で知らせる（`tick` と `follow_gaze`）ので、推測で描き直させない（AOD の間は分に 1 回だけ描く）。
+        let control = cx.default_global::<PanelControl>();
+        control.panels.entry(panel).or_default().still = true;
         Self {
             panel,
             hand: off_hand(cx),
             grabbed: false,
+            awake: Transition::rest(0.0),
+            minute: u32::MAX,
         }
+    }
+
+    /// 毎秒の時刻の更新。描き直すなら `true`: 通常の表示（と移っている途中）は毎秒、AOD は分が変わったときだけ。
+    fn tick(&mut self, now: chrono::DateTime<chrono::Local>) -> bool {
+        let minute = now.hour() * 60 + now.minute();
+        let changed = std::mem::replace(&mut self.minute, minute) != minute;
+        changed || self.awake.at(drive::now()) != (0.0, false)
+    }
+
+    /// 見ている（掴んでいる・指している）間は通常の表示へ、目を離したら AOD へ移す。
+    /// フレームループが状態を書き戻すたびに呼ばれるので、変わっていなければ何もしない。
+    fn follow_gaze(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = cx.global::<PanelControl>().panels.get(&self.panel) else {
+            return;
+        };
+        let status = &state.status;
+        let looking = status.gazed || status.grabbed || status.pointed;
+        let to = if looking { 1.0 } else { 0.0 };
+        if self.awake.target() == to {
+            return;
+        }
+        let motion = if looking { WAKE } else { SLEEP };
+        self.awake.go(to, motion, drive::now(), drive::animated(cx));
+        ui::notify(self.panel, cx);
     }
 
     /// 掴んで離したら、置き直した姿勢（左手首での値に直して）と大きさを設定に書き戻す（次の起動も同じ所・同じ大きさに付く）。
@@ -174,21 +230,27 @@ fn off_hand(cx: &gpui::App) -> Hand {
 }
 
 impl Render for Wrist {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = i18n::now();
-        let theme = Theme::current(cx);
+        let (awake, moving) = self.awake.at(drive::now());
+        if moving {
+            drive::keep_drawing(window, cx);
+        }
+        let theme = face::theme(&Theme::current(cx), awake);
         let design = preferences::get(cx).wrist_design;
         // 腕時計の文字盤: 丸いカード 1 枚がパネル全体（地は敷かない）。中身は選んだデザイン。
         components::card_panel(&theme)
             .rounded(px(radius::FULL))
             // 腕時計の文字盤は正円。全域のスーパーエリプスからは外す。
             .circular_corners()
-            .child(face::dial(
+            .child(face::draw(
                 design,
                 &theme,
                 now,
                 i18n::date(cx, now).into(),
                 face::BASE,
+                awake,
+                cx,
             ))
     }
 }
@@ -325,13 +387,169 @@ mod tests {
                 cx.update(|window, cx| {
                     cx.default_global::<preferences::State>()
                         .current
-                        .wrist_design = design;
+                        .wrist_design = design.into();
                     window.refresh();
                 });
                 cx.run_until_parked();
                 assert!(cx.debug_bounds("date").is_some(), "{design:?}");
                 let digits = cx.debug_bounds("time").is_some();
                 assert_eq!(digits, face != WristFace::Analog, "{design:?}");
+            }
+        }
+    }
+
+    /// プラグインの文字盤を選ぶと、プラグインが描く。プラグインが無ければ（無効にした、消したなど）、既定のデザインで代わりに描く。
+    #[gpui::test]
+    #[allow(clippy::disallowed_methods)]
+    fn a_plugin_face_is_drawn_by_the_plugin_or_replaced_by_the_default(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
+        let choose = |name: &str, cx: &mut gpui::VisualTestContext| {
+            let choice = preferences::WristChoice::plugin(name).unwrap();
+            cx.update(|window, cx| {
+                cx.default_global::<preferences::State>()
+                    .current
+                    .wrist_design = choice;
+                window.refresh();
+            });
+            cx.run_until_parked();
+        };
+        choose("com.example.wrist-face/plain", cx);
+        assert!(
+            cx.debug_bounds("date").is_some(),
+            "既定のデザインで代わりに描く"
+        );
+        assert!(cx.debug_bounds("plugin-face").is_none());
+
+        let dir = std::env::temp_dir()
+            .join(format!("nyaw-wrist-{}", std::process::id()))
+            .join("face");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest =
+            "id = \"com.example.wrist-face\"\nname = \"Face\"\nversion = \"1.0.0\"\napi = 1\n";
+        std::fs::write(dir.join("plugin.toml"), manifest).unwrap();
+        let code = r#"nyaw.watch.face { id = "plain", name = "Plain", render = function(t)
+            return nyaw.ui.text(string.format("%02d:%02d", t.hour, t.minute), { id = "plugin-face", size = 96 })
+        end }"#;
+        std::fs::write(dir.join("init.luau"), code).unwrap();
+        cx.update(|_, cx| plugins::load_now(&dir, plugins::Source::Dev, cx));
+        choose("com.example.wrist-face/plain", cx);
+        assert!(cx.debug_bounds("plugin-face").is_some());
+        assert!(cx.debug_bounds("date").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 見ている・掴んでいる・指している間だけ通常の表示へ、ほかは AOD へ、動きを付けて移る。動いている間は毎フレーム描き直す。
+    #[gpui::test]
+    fn wakes_while_looked_at_and_fades_back_to_aod(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, cx| wrist(cx));
+        cx.update(|_, cx| cx.set_global(design::Motion::default()));
+        drive::hold();
+        let set = |looked: fn(&mut kernel::PanelStatus), cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| {
+                let status = &mut cx
+                    .default_global::<PanelControl>()
+                    .panels
+                    .entry(0)
+                    .or_default()
+                    .status;
+                *status = Default::default();
+                looked(status);
+            });
+            cx.run_until_parked();
+        };
+        let awake =
+            |cx: &mut gpui::VisualTestContext| view.read_with(cx, |w, _| w.awake.at(drive::now()));
+        let half = |m: Motion| Duration::from_millis(m.duration_ms() / 2);
+        assert_eq!(awake(cx), (0.0, false), "見ていない間は AOD");
+
+        set(|s| s.gazed = true, cx);
+        let asked = cx.update(|_, cx| cx.global::<design::Motion>().asked);
+        drive::advance(half(WAKE));
+        let (mid, moving) = awake(cx);
+        assert!(moving && mid > 0.0 && mid < 1.0, "{mid}");
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert!(
+            cx.update(|_, cx| cx.global::<design::Motion>().asked) > asked,
+            "動いている間は描き直しを頼む"
+        );
+        drive::advance(half(WAKE) * 2);
+        assert_eq!(awake(cx), (1.0, false));
+
+        set(|_| {}, cx);
+        drive::advance(half(SLEEP));
+        assert!(awake(cx).1, "目を離すとゆっくり AOD へ戻る");
+        drive::advance(half(SLEEP) * 2);
+        assert_eq!(awake(cx), (0.0, false));
+
+        for looked in [
+            |s: &mut kernel::PanelStatus| s.grabbed = true,
+            |s: &mut kernel::PanelStatus| s.pointed = true,
+        ] {
+            set(looked, cx);
+            drive::advance(half(WAKE) * 2);
+            assert_eq!(awake(cx), (1.0, false), "掴んでも指しても通常の表示になる");
+            set(|_| {}, cx);
+            drive::advance(half(SLEEP) * 2);
+        }
+    }
+
+    /// 時計は自分で描き直しを頼むので、フレームループの推測の描き直し（アイドル時）から外す。
+    #[gpui::test]
+    fn the_watch_opts_out_of_idle_redraws(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
+        let still = cx.update(|_, cx| cx.default_global::<PanelControl>().panels[&0].still);
+        assert!(still);
+    }
+
+    /// AOD の間は分が変わったときだけ描き直す（通常の表示は毎秒）。
+    #[gpui::test]
+    fn aod_redraws_only_when_the_minute_changes(cx: &mut TestAppContext) {
+        use chrono::TimeZone;
+        let (view, cx) = cx.add_window_view(|_, cx| wrist(cx));
+        let at = |h, m, s| {
+            chrono::Local
+                .with_ymd_and_hms(2026, 12, 9, h, m, s)
+                .unwrap()
+        };
+        let mut tick = |t, awake: f32| {
+            view.update(cx, |w, _| {
+                w.awake = Transition::rest(awake);
+                w.tick(t)
+            })
+        };
+        assert!(tick(at(10, 9, 0), 0.0), "最初は描く");
+        assert!(!tick(at(10, 9, 1), 0.0));
+        assert!(!tick(at(10, 9, 59), 0.0));
+        assert!(tick(at(10, 10, 0), 0.0), "分が変わった");
+        assert!(tick(at(10, 10, 1), 1.0), "通常の表示は毎秒");
+        assert!(tick(at(10, 10, 2), 0.5));
+    }
+
+    /// どのデザインも、AOD から通常の表示までのどの段階でも描ける（日付の中心は動かない。リングのタグは中心から広がる）。
+    #[gpui::test]
+    fn every_design_draws_through_the_fade(cx: &mut TestAppContext) {
+        use preferences::WristFace;
+        let (view, cx) = cx.add_window_view(|_, cx| wrist(cx));
+        for &face in WristFace::ALL {
+            for &design in face.designs() {
+                let mut places = Vec::new();
+                for awake in [0.0, 0.3, 0.6, 1.0] {
+                    view.update(cx, |w, _| w.awake = Transition::rest(awake));
+                    cx.update(|window, cx| {
+                        cx.default_global::<preferences::State>()
+                            .current
+                            .wrist_design = design.into();
+                        window.refresh();
+                    });
+                    cx.run_until_parked();
+                    places.push(cx.debug_bounds("date").map(|b| b.center()));
+                }
+                assert!(
+                    places.windows(2).all(|p| p[0] == p[1]),
+                    "{design:?}: {places:?}"
+                );
             }
         }
     }

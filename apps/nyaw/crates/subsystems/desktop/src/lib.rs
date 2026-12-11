@@ -66,6 +66,19 @@ pub struct Source {
 }
 
 impl Source {
+    /// テスト用: アプリ `app` の、名前が `name` のウィンドウ（`target` は区別のための番号）。
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_window(name: &str, app: &str, target: isize) -> Self {
+        Self {
+            name: name.into(),
+            kind: SourceKind::Window,
+            icon: None,
+            app: Some(app.into()),
+            floating: false,
+            target,
+        }
+    }
+
     /// この取得元が `app` のウィンドウか（判定は [`InstalledApp::owns_window`]）。
     pub fn owned_by(&self, app: &InstalledApp) -> bool {
         self.kind == SourceKind::Window && app.owns_window(self.app.as_deref(), &self.name)
@@ -424,11 +437,26 @@ pub struct Update {
 #[cfg(any(test, feature = "test-support"))]
 static ONE_SCREEN: AtomicBool = AtomicBool::new(false);
 
+#[cfg(any(test, feature = "test-support"))]
+static SAMPLE_WINDOWS: Mutex<Option<Vec<Source>>> = Mutex::new(None);
+
 /// これ以降の [`Sources`] の画面を 1 台（名前は「Display 1」）にする。撮影（studio）の結果が、撮る PC のモニターの台数と
 /// 製品名で変わらないようにする。
 #[cfg(any(test, feature = "test-support"))]
 pub fn show_one_screen() {
     ONE_SCREEN.store(true, Ordering::Relaxed);
+}
+
+/// これ以降の [`InstalledApps`] が返すアプリ一覧を差し替える（撮影やテスト用）。
+#[cfg(feature = "test-support")]
+pub fn set_sample_apps(apps: Option<Vec<InstalledApp>>) {
+    apps::set_installed_apps(apps);
+}
+
+/// これ以降の [`Sources`] が返すウィンドウの一覧を差し替える（撮影やテスト用。画面の項目はそのまま残す）。
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_sample_windows(windows: Option<Vec<Source>>) {
+    *SAMPLE_WINDOWS.lock().unwrap() = windows;
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -444,6 +472,13 @@ fn one_screen(mut sources: Vec<Source>) -> Vec<Source> {
         }
         first
     });
+    sources
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn replace_windows(mut sources: Vec<Source>, windows: Vec<Source>) -> Vec<Source> {
+    sources.retain(|source| source.kind != SourceKind::Window);
+    sources.extend(windows);
     sources
 }
 
@@ -467,6 +502,12 @@ impl Sources {
                 #[cfg(any(test, feature = "test-support"))]
                 let result = if ONE_SCREEN.load(Ordering::Relaxed) {
                     result.map(one_screen)
+                } else {
+                    result
+                };
+                #[cfg(any(test, feature = "test-support"))]
+                let result = if let Some(windows) = SAMPLE_WINDOWS.lock().unwrap().clone() {
+                    result.map(|sources| replace_windows(sources, windows))
                 } else {
                     result
                 };
@@ -2610,5 +2651,14 @@ mod tests {
                 .is_some_and(|u| u.status == Status::Failed(Error("injection denied".into())))
         });
         assert!(observer.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn replace_windows_keeps_screens_and_swaps_windows() {
+        let screen = mock::with_target(mock::source("Display 1", SourceKind::Screen), 1);
+        let old_win = mock::with_target(mock::source("Private", SourceKind::Window), 2);
+        let sample_win = mock::with_target(mock::source("Notes", SourceKind::Window), 3);
+        let result = replace_windows(vec![screen.clone(), old_win], vec![sample_win.clone()]);
+        assert_eq!(result, vec![screen, sample_win]);
     }
 }

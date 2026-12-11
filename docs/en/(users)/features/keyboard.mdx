@@ -1,0 +1,184 @@
+---
+title: Virtual keyboard
+description: Type into nyaw and into other apps with the keyboard that nyaw shows in VR.
+icon: Keyboard
+env: [os, wm]
+---
+
+Display a keyboard in VR to type without taking off your headset or reaching for your PC keyboard.
+
+There are two places to type into:
+
+- **PC apps**: Open the keyboard from a mirrored monitor to type into the foreground app, or from a mirrored window to type into that window.
+- **nyaw text fields**: Select a field such as the launcher search bar to open the keyboard automatically.
+
+The keys follow your PC's keyboard layout and input method.
+
+<Env os="windows">
+  Caps Lock and Num Lock stay in sync with your PC.
+</Env>
+
+<Env os="linux" wm="x11">
+  Caps Lock and Num Lock stay in sync with your PC.
+</Env>
+
+<Env os="linux" wm="kde gnome wlroots">
+  On Wayland paths (wlroots, `xdg-desktop-portal`, and built-in compositor windows), Caps Lock and Num Lock are not synced and are always treated as off.
+</Env>
+
+## Types of keyboard
+
+Three layouts are available with the same key size. Switch layouts in [Settings](#settings).
+
+<ShotCarousel
+  slides={[
+    { name: "keyboard", label: "Full size", alt: "The full size keyboard", width: 1552, height: 496 },
+    { name: "keyboard-tenkeyless", label: "Tenkeyless", alt: "The tenkeyless keyboard", width: 1264, height: 552 },
+    { name: "keyboard-compact", label: "Compact", alt: "The compact keyboard", width: 1040, height: 456 },
+  ]}
+/>
+
+- **Full size** (default): Includes function keys, navigation keys, arrow keys, and the numeric keypad.
+- **Tenkeyless**: Removes the numeric keypad for a narrower width.
+- **Compact**: Keeps letters, numbers, and main modifier keys for the smallest footprint.
+
+## Show the keyboard
+
+### <Mark n={1} /> Show the keyboard from a mirrored screen [!toc] [#show-1]
+
+<Steps>
+  <Step>
+    [Mirror a screen](/en/docs/features/mirroring) of your PC.
+  </Step>
+  <Step>
+    Point the laser at the mirrored screen to show its navigation bar underneath.
+  </Step>
+  <Step>
+    Press the keyboard button <Mark n={1} /> to open the keyboard.
+  </Step>
+</Steps>
+
+<Shot name="keyboard-button" alt="The keyboard button on the navigation bar" width={528} height={118} anchor="show-" marks={[[1, "top", 406, 406, 34]]} />
+
+### Show the keyboard from a text field in nyaw
+
+Select a text field such as the launcher search bar to open the keyboard. Selecting outside closes it automatically.
+
+### Close the keyboard
+
+Press the close button on the keyboard. A keyboard opened from a mirrored screen can also be closed by pressing the keyboard button on its navigation bar again.
+
+<Shot name="keyboard-compact" alt="The compact keyboard with its close button circled" width={1040} height={456} ring={[976, 64, 38]} />
+
+## Use the keyboard
+
+Point the laser at a key and pull the trigger to type.
+
+<Shot
+  name="keyboard"
+  alt="The full size keyboard with numbered parts"
+  width={1552}
+  height={496}
+  anchor="key-"
+  marks={[
+    [1, "top", 200, 200, 44],
+    [2, "top", 440, 440, 140],
+    [3, "left", 360, 44, 360],
+    [4, "bottom", 456, 456, 452],
+    [5, "bottom", 600, 600, 452],
+    [6, "bottom", 1128, 1128, 452],
+    [7, "bottom", 1320, 1320, 452],
+    [8, "top", 1480, 1480, 48],
+    [9, "top", 1300, 1300, 66],
+  ]}
+/>
+
+### <Mark n={1} /> Function keys [!toc] [#key-1]
+
+Esc, F1 to F12, Print, Scroll, and Pause (full size and tenkeyless).
+
+### <Mark n={2} /> Letter and number keys [!toc] [#key-2]
+
+Press to type a character, or hold to repeat it.
+
+### <Mark n={3} /> Modifier keys [!toc] [#key-3]
+
+Press Shift, Ctrl, Alt, or Super before the next key to press them together. Press Shift twice to lock it on like Caps Lock.
+
+### <Mark n={4} /> Space bar [!toc] [#key-4]
+
+Types a space.
+
+### <Mark n={5} /> Input method keys [!toc] [#key-5]
+
+Japanese layout keys (Han/Zen, 英数, かな, Convert, No conversion), working just like on a physical keyboard.
+
+### <Mark n={6} /> Navigation keys [!toc] [#key-6]
+
+Insert, Delete, Home, End, Page Up / Down, and arrow keys (full size and tenkeyless).
+
+### <Mark n={7} /> Numeric keypad [!toc] [#key-7]
+
+Numeric entry and Num Lock toggle (full size).
+
+### <Mark n={8} /> Close button [!toc] [#key-8]
+
+Closes the keyboard. On tenkeyless and compact layouts, it sits above the keys.
+
+### <Mark n={9} /> Keyboard body [!toc] [#key-9]
+
+Grab and move the keyboard like any other panel.
+
+## Settings
+
+Open **Settings → Input → Keyboard**.
+
+<Shot
+  name="settings-keyboard"
+  alt="The keyboard settings with numbered items"
+  width={1024}
+  height={768}
+  anchor="setting-"
+  marks={[
+    [1, "right", 205, 986, 205],
+    [2, "right", 347, 990, 347],
+    [3, "right", 403, 990, 403],
+    [4, "right", 458, 990, 458],
+    [5, "right", 514, 990, 514],
+    [6, "right", 568, 990, 568],
+  ]}
+/>
+
+### <Mark n={1} /> Preview [!toc] [#setting-1]
+
+Shows a keyboard with the chosen type and key spacing.
+
+### <Mark n={2} /> Keyboard type [!toc] [#setting-2]
+
+Chooses which keys the keyboard includes.
+
+<Spec options="Full size / Tenkeyless / Compact" defaultValue="Full size" />
+
+### <Mark n={3} /> Keyboard size [!toc] [#setting-3]
+
+Sets the size of the keyboard in VR.
+
+<Spec range="50%–200%" step="10%" defaultValue="100%" />
+
+### <Mark n={4} /> Key spacing [!toc] [#setting-4]
+
+Sets the gap between keys relative to the standard gap.
+
+<Spec range="0%–200%" step="10%" defaultValue="100%" />
+
+### <Mark n={5} /> Key sounds [!toc] [#setting-5]
+
+Plays a click sound when a key is pressed.
+
+<Spec options="On / Off" defaultValue="On" />
+
+### <Mark n={6} /> Key sound volume [!toc] [#setting-6]
+
+Sets the volume of the key sounds.
+
+<Spec range="0%–100%" step="10%" defaultValue="100%" />

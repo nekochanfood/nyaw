@@ -1,0 +1,172 @@
+---
+title: 作り方
+description: 最初の Luau プラグインを作成し、型検査・ホットリロード・インストールまでを一通り試します。
+icon: Play
+env: [os]
+---
+
+ボタンを押して数を増やし、スイッチで1秒ごとの自動カウントを切り替えられる「Counter」プラグインを作って動かします。完成版は [`apps/nyaw/plugins/examples/counter`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/counter) にあります。
+
+<Shot
+  name="plugins-counter"
+  alt="完成した Counter プラグインを nyaw で描画した画面"
+  width={1024}
+  height={768}
+/>
+
+## 1. フォルダーと `plugin.toml` を作る
+
+親フォルダー（例: `my-plugins/`）の下に `counter/` を作り、`plugin.toml` を置きます。
+
+```toml title="my-plugins/counter/plugin.toml"
+id = "io.github.example.counter"
+name = "Counter"
+version = "1.0.0"
+api = 1
+```
+
+`id` はドット区切り3部以上の逆ドメイン形式で指定します。規則の詳細は[マニフェストと権限](/ja/docs/plugins/manifest)を参照してください。
+
+## 2. 型検査と補完を設定する
+
+[`apps/nyaw/plugins/nyaw.d.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau) を [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) に渡すと、型検査と補完が使えます。
+
+```json title="my-plugins/.luaurc"
+{
+	"languageMode": "strict"
+}
+```
+
+```sh
+luau-lsp analyze --platform=standard --definitions=@nyaw=apps/nyaw/plugins/nyaw.d.luau my-plugins
+```
+
+## 3. 多言語テキストを用意する
+
+`locales/` に言語ごとの TOML を置くと、[`nyaw.t`](/ja/docs/plugins/api/nyaw#nyaw-t) で表示言語に合った文言を引けます。
+
+```toml title="my-plugins/counter/locales/en.toml"
+title = "Counter"
+add = "Add"
+reset = "Reset"
+auto = "Count every second"
+```
+
+```toml title="my-plugins/counter/locales/ja.toml"
+title = "カウンター"
+add = "増やす"
+reset = "0 に戻す"
+auto = "1 秒ごとに数える"
+```
+
+## 4. `init.luau` でページを登録する
+
+`nyaw.page` にタイトル、アイコン、`render` を渡します。ハンドラで状態を更新すると `render` が自動で再実行されます。
+
+```luau title="my-plugins/counter/init.luau"
+--!strict
+local ui = nyaw.ui
+
+local count = 0
+local ticking: number? = nil
+
+nyaw.page({
+	title = nyaw.t("title"),
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "lg",
+			ui.text(tostring(count), { id = "counter-value", size = "xxl", weight = "bold" }),
+			ui.row({
+				ui.button({
+					id = "counter-add",
+					label = nyaw.t("add"),
+					icon = "plus",
+					variant = "primary",
+					on_press = function()
+						count += 1
+					end,
+				}),
+				ui.button({
+					id = "counter-reset",
+					label = nyaw.t("reset"),
+					on_press = function()
+						count = 0
+					end,
+				}),
+			}),
+			ui.row({
+				ui.text(nyaw.t("auto"), { color = "neutral_text_low" }),
+				ui.switch({
+					id = "counter-auto",
+					on = ticking ~= nil,
+					on_change = function(on: boolean)
+						if on then
+							ticking = nyaw.timer.every(1, function()
+								count += 1
+							end)
+						elseif ticking then
+							nyaw.timer.cancel(ticking)
+							ticking = nil
+						end
+					end,
+				}),
+			}),
+		})
+	end,
+})
+```
+
+操作できる部品（`button`、`switch`、`slider`、`progress`）には1〜64バイトの `id` が必須です。
+
+## 5. nyaw で読み込んで試す
+
+<Steps>
+  <Step title="--plugins を付けて起動する">
+    [ソースからビルド](/ja/docs/building)した nyaw を `apps/nyaw/` から起動します。VR ヘッドセットがない環境では `--novr` を付けます。
+
+    ```sh
+    cargo run -- --novr --plugins=/path/to/my-plugins
+    ```
+  </Step>
+  <Step title="ランチャーから開く">
+    `--plugins` で指定したプラグインは承認なしで動作します。ランチャーの「プラグイン」セクション、またはデバッグビルドの「デバッグ」→「テスト」→「プラグイン」から開きます。
+  </Step>
+</Steps>
+
+<Shot
+  name="plugins-launcher"
+  alt="ダッシュボードのランチャーに表示されたプラグインのセクション"
+  width={1024}
+  height={768}
+/>
+
+## 6. ホットリロードとエラーの確認
+
+フォルダーの更新は500 ms ごとに監視され、保存すると自動で再読み込みされます。エラーや上限超過が起きるとページにファイル名と行番号が表示され、修正して保存すると復帰します。
+
+<Shot
+  name="plugins-error"
+  alt="実行時エラーで停止し、原因のファイルと行番号を表示したプラグインのページ"
+  width={1024}
+  height={768}
+/>
+
+## 7. パッケージ化とインストール
+
+配布するときはプラグインフォルダーを ZIP 圧縮し、拡張子を `.nyawplugin` に変更します。完成したら通常のインストール先へコピーするか `nyaw <ファイル>.nyawplugin` で開き、利用者と同じ手順で動作を確認します。
+
+<Env os="windows">
+  ```text title="インストール先（Windows）"
+  %LOCALAPPDATA%\nyaw\plugins
+  ```
+</Env>
+
+<Env os="linux">
+  ```text title="インストール先（Linux）"
+  $XDG_DATA_HOME/nyaw/plugins
+  # 未設定時の既定: ~/.local/share/nyaw/plugins
+  ```
+</Env>
+
+インストール後の有効化とバーへのピン留めは、利用者向けの[プラグイン](/ja/docs/features/plugins)を参照してください。

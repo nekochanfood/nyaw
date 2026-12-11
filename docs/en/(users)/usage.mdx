@@ -1,64 +1,76 @@
 ---
 title: Usage
-description: Start nyaw and pass options on the command line.
+description: Start nyaw and use it in VR.
 icon: Play
+env: [os, runtime, device]
 ---
 
-The first time you start nyaw, it shows the setup wizard.
+Start your VR runtime, launch nyaw, and finish the brief first-run setup to use the dashboard, mirrored screens, and wrist clock inside VR.
 
-## Start nyaw
+<Shot name="dashboard" alt="The nyaw dashboard bar floating in VR" width={1280} height={380} />
 
-How you start nyaw depends on the operating system and the package.
+## Getting started
 
-### Windows
+<Steps>
+  <Step title="Start your VR runtime">
+    <Env runtime="steamvr">
+      Connect your headset and launch SteamVR.
+    </Env>
+    <Env runtime="openxr">
+      Connect your headset and start your OpenXR runtime (such as Monado or WiVRn).
+    </Env>
+  </Step>
+  <Step title="Launch nyaw">
+    <Env os="windows">
+      Open **nyaw** from the Start menu.
+    </Env>
+    <Env os="linux">
+      Launch **nyaw** from your application menu, or run `nyaw` (or the `.AppImage` file) from a terminal.
+    </Env>
+  </Step>
+  <Step title="Complete first-run setup">
+    On the first launch, the setup wizard appears in VR. Choose your dominant hand and language, and try the basic pointer gesture.
+  </Step>
+  <Step title="Open the dashboard">
+    <Env device="touch">
+      Double-press the **X button** on the left controller.
+    </Env>
+    <Env device="index">
+      Double-press the **A button** on the left controller.
+    </Env>
+    <Env device="vive">
+      Double-press the **trackpad** on the left controller.
+    </Env>
+    <Env device="steam-frame">
+      Double-press **D-pad down** on the left controller.
+    </Env>
+    <Env device="hand">
+      Face your left palm towards your head and pinch your thumb and little finger together for about 0.5 seconds.
+    </Env>
+  </Step>
+</Steps>
 
-Start nyaw from the Start menu. To start it from a command line, the executable is `%LOCALAPPDATA%\Programs\nyaw\nyaw.exe`.
+Next, see [Dashboard](/en/docs/features/dashboard), [Mirroring screens and windows](/en/docs/features/mirroring), and [Pointer](/en/docs/features/pointer).
 
-### Linux
+## Runtime behaviour and CLI options
 
-| Package                     | Executable                                      |
-| --------------------------- | ----------------------------------------------- |
-| `deb`, `rpm`, `pkg.tar.zst` | `nyaw` (also listed with your applications)     |
-| `AppImage`                  | The `AppImage` file you downloaded              |
-| `tar.gz`                    | `nyaw/nyaw` in the folder you extracted it into |
+<Env runtime="steamvr">
+  Enable automatic launch under **Settings → General** so SteamVR starts nyaw automatically alongside VR (see [Automatic launch](/en/docs/updates#autostart)).
+</Env>
 
-## Command line
+<Env runtime="openxr">
+  On runtimes such as WiVRn, nyaw starts automatically as a standalone session when no main VR app is running. Pass `--openxr-overlay` or `--openxr-standalone` to force a specific mode.
+</Env>
 
-In the examples below, replace `nyaw` with the executable on your system.
+<Details title="Command-line options">
+  | Option | Description |
+  | --- | --- |
+  | `--openvr` / `--openxr` | Select a specific VR runtime explicitly. |
+  | `--openxr-overlay` / `--openxr-standalone` | Force OpenXR overlay or standalone session mode. |
+  | `--update` | Check and apply updates without opening the UI, relaunching automatically if updated. |
+  | `--steamvr-autostart=on\|off` | Toggle SteamVR auto-launch without opening the UI (requires SteamVR running). |
+  | `<file>.nyawplugin` | Validate and copy a plugin package into the install directory. If nyaw is already running, it exits after copying so the running instance picks it up. When combined with `--update` or `--steamvr-autostart`, nyaw copies the package first and then proceeds to that action. |
+  | `--console` | Attach to a console window to print live log output. |
 
-```sh
-nyaw                          # Pick an available VR runtime automatically
-nyaw --openvr                 # Prefer SteamVR (OpenVR)
-nyaw --openxr                 # Prefer OpenXR
-nyaw --openxr-overlay         # Start as an OpenXR overlay
-nyaw --openxr-standalone      # Start as the OpenXR main application (draws over the passthrough)
-nyaw --update                 # Check for an update and apply it
-nyaw --steamvr-autostart=on   # Start nyaw together with SteamVR
-nyaw --steamvr-autostart=off  # Stop starting nyaw with SteamVR
-```
-
-See [VR runtimes](/en/docs/vr-runtimes) for how the runtime is chosen, and [updates and autostart](/en/docs/updates) for updating and autostart.
-
-## Drag a selection out of a mirrored view [#drag]
-
-In a mirrored screen or window, press the trigger on selected text or on a file, and keep holding it while you move off the panel. A copy of what you are dragging is shown on the panel you are over, or follows your pointer over empty space. Between two mirrored screens no copy is shown, because the drag image following the cursor is already in the captured screens. What happens depends on where you let go.
-
-| Where you let go         | Result                                    |
-| ------------------------ | ----------------------------------------- |
-| Another mirrored panel   | It is dragged and dropped on that window. |
-| Empty space              | It is sent to the running game.           |
-| The panel you started on | Sending to the game is cancelled.         |
-
-- Sending to a game works when the running game can be identified. SteamVR (OpenVR) always identifies it. With OpenXR it works only when the candidates narrow down to one. If the game cannot be identified, nothing is sent.
-- Text is sent by pasting. The clipboard is borrowed briefly, filled with the text, and restored afterwards. The borrowed text carries a marker that asks clipboard managers not to record it in history, so it is not recorded when the manager honors the marker. Select a text field in the game first. On X11, and on Wayland environments without data-control such as GNOME (where the X11 clipboard is used instead), only text or an image (PNG) is restored afterwards: other contents, such as a file list, are cleared, and when the clipboard holds several formats, only one of them comes back. If there is no text format, Nyaw checks and saves the PNG within a 64 MiB limit. If it cannot read or check the PNG, the transfer times out, or the PNG exceeds the limit, Nyaw leaves the clipboard alone, stops sending, and records the reason in the log. Copy different clipboard contents and try again. If the clipboard was empty, the borrowed text may be left behind (KDE's Klipper does not accept an empty clipboard), so pasting later may insert it again. On Wayland with data-control and on Windows, the text is not sent if the saved clipboard contents total more than 64 MiB, or if a format cannot be read (Wayland), or an application format cannot be read or its memory cannot be locked (Windows). The failure is only written to the log, so make the clipboard contents smaller and try again.
-- Line breaks are replaced with spaces. Up to 1,000 characters are sent at a time.
-- Files and images are sent as a drop onto the game window. This works with games that accept dropped files, such as Resonite.
-- A link in a browser (including an image wrapped in a link) is typed into the game as its URL. An image without a link is saved to a temporary file and then sent.
-- On Linux, you can send files and images from apps started from nyaw, or from a mirrored display on X11, sway, KDE Plasma or GNOME.
-- On Linux, start browsers and Qt apps from nyaw to send from them. A mirrored display has these limitations:
-  - X11 display: you cannot send from Qt apps or send images from Chromium. An image from Firefox arrives as a URL, not as a file.
-  - sway display: you cannot send from Xwayland (X11) apps.
-- Text, files and images can be sent to Wayland-native games on sway, Hyprland and KDE Plasma. On GNOME, this works only while the nyaw GNOME Shell extension is enabled. With the extension, text is also sent to X11 games (Xwayland included) without a confirmation dialog. nyaw installs the extension from "GNOME extension" in Settings → General. After installing it, log out of GNOME and log back in (a running GNOME Shell does not load an extension installed later).
-- On Linux, you cannot drag and drop from a mirrored display onto a window of an app started from nyaw. The other direction works with X11, sway, Hyprland, KDE Plasma and GNOME displays (on GNOME, only while the nyaw GNOME Shell extension is enabled).
-- On sway, a drag in a mirrored display from a Wayland app onto an Xwayland window may not arrive.
-- On Linux, nyaw sends the text you selected last. It is sent even if you cleared the selection or pressed somewhere else.
+  When combining `<file>.nyawplugin` with `--update` or `--steamvr-autostart`, a failure in one step does not roll back the other: a failed package copy still proceeds to the update or auto-launch action (so the exit code alone does not confirm plugin installation), and if the update fails or administrator authentication is cancelled after copying, the replaced package stays on disk (a running nyaw reloads it and runs the updated code if existing approvals still cover its ID, path, and permissions). Verify each operation separately, and omit the package path when retrying `--update` alone.
+</Details>

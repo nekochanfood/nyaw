@@ -1,0 +1,170 @@
+use super::*;
+use crate::test_util::*;
+use gpui::AnyView;
+
+/// ページをウィンドウに出すための入れ物。
+struct Host(AnyView);
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.0.clone()
+    }
+}
+
+/// 同梱の再生中のプラグインのページを、ウィンドウの一覧 `windows` で開く（パネル 2）。
+fn open(
+    cx: &mut TestAppContext,
+    media: media::NowPlaying,
+    windows: Vec<Source>,
+) -> &mut VisualTestContext {
+    let (_, cx) = cx.add_window_view(move |window, cx| {
+        cx.default_global::<PanelControl>().media = Some(Arc::new(media));
+        plugins::load_bundled(cx);
+        plugins::set_media_apps(
+            MediaWindows::new(WeakEntity::new_invalid(), 1).with_sources(windows),
+            cx,
+        );
+        let spec = plugins::page_spec(
+            1,
+            plugins::NOW_PLAYING.into(),
+            plugins::bundled_dir("now-playing"),
+            "Now playing".into(),
+            |_, _| {},
+        );
+        Host(spec.build(2, window, cx))
+    });
+    cx.run_until_parked();
+    cx
+}
+
+/// 再生中の画面: 曲名と再生位置を出し、操作のボタンとシークバーはカーネルへの要求を出す。プレイヤーが受け付けない操作
+/// （前へ）は送らない。
+#[gpui::test]
+fn now_playing_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
+    let cx = open(cx, (*playing()).clone(), Vec::new());
+    let error = cx.update(|_, cx| plugins::list(cx)[0].error.clone());
+    assert_eq!(error, None);
+    assert!(cx.debug_bounds("now-playing-title").is_some());
+    assert!(cx.debug_bounds("now-playing-position").is_some());
+    click(cx, "now-playing-play-pause");
+    click(cx, "now-playing-next");
+    click(cx, "now-playing-previous");
+    assert_eq!(
+        take_requests(cx),
+        [
+            Request::Media(media::Command::PlayPause),
+            Request::Media(media::Command::Next),
+        ]
+    );
+    // シークバーの右端の近くを押すと、曲の終わりの近くへシークする。
+    let bar = cx.debug_bounds("now-playing-seek").unwrap();
+    cx.simulate_click(
+        gpui::point(bar.right() - px(1.0), bar.center().y),
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    let last = take_requests(cx).pop();
+    assert!(
+        matches!(last, Some(Request::Media(media::Command::Seek(d))) if d > Duration::from_secs(190)),
+        "{last:?}"
+    );
+    // セッションが 1 つなら、メディアの切り替えは出さない。
+    assert!(cx.debug_bounds("now-playing-next-media").is_none());
+}
+
+/// メディアのセッションが複数あれば、右上の前後のボタンで切り替える。
+#[gpui::test]
+fn media_switch_shows_only_with_several_sessions(cx: &mut TestAppContext) {
+    let mut m = (*playing()).clone();
+    m.sessions = 2;
+    let cx = open(cx, m, Vec::new());
+    click(cx, "now-playing-previous-media");
+    click(cx, "now-playing-next-media");
+    assert_eq!(
+        take_requests(cx),
+        [
+            Request::Media(media::Command::Switch(false)),
+            Request::Media(media::Command::Switch(true)),
+        ]
+    );
+}
+
+/// アプリのウィンドウがあれば、アプリのボタンでその配信を開く。
+#[gpui::test]
+fn the_app_button_mirrors_the_app_window(cx: &mut TestAppContext) {
+    let window = Source::test_window("Spotify Premium", "Spotify.exe", 7);
+    let cx = open(cx, (*playing()).clone(), vec![window]);
+    click(cx, "now-playing-app");
+    let spawns = cx.update(|_, cx| cx.default_global::<PanelControl>().spawns.len());
+    assert_eq!(spawns, 1, "配信のパネルを開く");
+    assert_eq!(take_requests(cx), []);
+}
+
+/// ウィンドウが無く、プレイヤーに前面化も頼めなければ、アプリのボタンは押せない。
+#[gpui::test]
+fn unavailable_app_window_is_not_clickable(cx: &mut TestAppContext) {
+    let cx = open(cx, (*playing()).clone(), Vec::new());
+    click(cx, "now-playing-app");
+    let spawns = cx.update(|_, cx| cx.default_global::<PanelControl>().spawns.len());
+    assert_eq!(spawns, 0);
+    assert_eq!(take_requests(cx), []);
+}
+
+/// 何も再生していなければ、そう出す。
+#[gpui::test]
+fn nothing_playing_says_so(cx: &mut TestAppContext) {
+    let cx = open(cx, (*playing()).clone(), Vec::new());
+    cx.update(|window, cx| {
+        cx.default_global::<PanelControl>().media = None;
+        window.refresh();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("now-playing-title").is_none());
+}
+
+/// ウィンドウが無くても、プレイヤーに前面化を頼めれば、アプリのボタンで頼む。
+#[gpui::test]
+fn the_app_button_raises_the_player_without_a_window(cx: &mut TestAppContext) {
+    let mut m = (*playing()).clone();
+    m.controls.raise = true;
+    let cx = open(cx, m, Vec::new());
+    click(cx, "now-playing-app");
+    assert_eq!(take_requests(cx), [Request::Media(media::Command::Raise)]);
+}
+
+/// 部品に渡せる長さを超える曲名でも、切り詰めて出し、プラグインは止まらない（文字の途中では切らない）。
+#[gpui::test]
+fn very_long_titles_are_clipped(cx: &mut TestAppContext) {
+    let mut m = (*playing()).clone();
+    m.title = "あ".repeat(3000);
+    m.artist = "x".repeat(5000);
+    let cx = open(cx, m, Vec::new());
+    let error = cx.update(|_, cx| plugins::list(cx)[0].error.clone());
+    assert_eq!(error, None);
+    assert!(cx.debug_bounds("now-playing-title").is_some());
+}
+
+/// 押したページが、一覧を待つ間に閉じていたら開かない。
+#[gpui::test]
+fn a_closed_page_does_not_open_the_app(cx: &mut TestAppContext) {
+    let window = Source::test_window("Spotify Premium", "Spotify.exe", 7);
+    let cx = open(cx, (*playing()).clone(), vec![window]);
+    cx.update(|_, cx| {
+        panels_closed(cx, true);
+        let window = Source::test_window("Spotify Premium", "Spotify.exe", 7);
+        let apps = MediaWindows::new(WeakEntity::new_invalid(), 1).with_sources(vec![window]);
+        apps.windows.borrow_mut().open = Some(Some(2));
+        apps.opened(cx);
+        assert!(cx.default_global::<PanelControl>().spawns.is_empty());
+        // 開いたままなら開く。
+        panels_closed(cx, false);
+        apps.windows.borrow_mut().open = Some(Some(2));
+        apps.opened(cx);
+        assert_eq!(cx.default_global::<PanelControl>().spawns.len(), 1);
+    });
+}
+
+fn panels_closed(cx: &mut App, closed: bool) {
+    let panels = &mut cx.default_global::<PanelControl>().panels;
+    panels.entry(2).or_default().status.closed = closed;
+}

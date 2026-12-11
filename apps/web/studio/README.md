@@ -51,7 +51,7 @@ each_look = false # 見た目ごとに起動し直すか
 steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{look}.webp" } }]
 ```
 
-`config` には、nyaw の設定ファイル（`apps/nyaw/crates/preferences` の表）と同じ形で何でも書ける。たとえば `design = { reduce_motion = true }` で動きを止め、`wrist = { design = "ring" }` で文字盤を決める。
+`config` には、nyaw の設定ファイル（`apps/nyaw/crates/preferences` の表）と同じ形で何でも書ける。たとえば `design = { reduce_motion = true }` で動きを止め、`wrist = { design = "ring" }` で文字盤を決める。また、この PC のアプリ・通知・再生中メディア・プラグインが写らないよう、`[[shot]]` には見本の通知（`notifications`）、見本の再生中メディア（`media`）、見本のアプリ一覧（`apps`）、見本の実行中ウィンドウ（`windows`）、見本のプラグイン（`plugins`）を指定できる。
 
 ### 手順（`steps`）
 
@@ -62,7 +62,8 @@ steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{loo
 | `"setup"`                                                                                               | セットアップの画面を「次へ」で最後まで進める（次に開くダッシュボードがチュートリアルを始める）                                                                                                                                 |
 | `"dashboard"`                                                                                           | X の二回押しでダッシュボードを開く（開いていれば閉じる）                                                                                                                                                                       |
 | `{ tutorial = 10 }`                                                                                     | チュートリアルの案内の「次へ」を 10 回押す                                                                                                                                                                                     |
-| `{ press = "monitor" }`                                                                                 | ダッシュボードのバーのボタンを押す（`clock`、`monitor`）                                                                                                                                                                       |
+| `{ press = "monitor" }`                                                                                 | ダッシュボードのバーのボタンを押す（`menu`、`clock`、`now-playing`、`launcher`、`monitor`）。`now-playing` を使うときは、PC で再生中でも `[[shot]]` に見本の `media` が要る（省くと台本の検査でボタンが見つからない）          |
+| `{ open_plugin = "id" }`                                                                                | 読み込んだプラグインのページ（ID で指定）を 1024×768 のパネルとして開く                                                                                                                                                        |
 | `{ point = "screen" }`                                                                                  | パネルの中央を指す。`{ point = { on = "dashboard", at = [0.2, 0.5] } }` は、パネルの左上を 0、右下を 1 とした位置                                                                                                              |
 | `{ click = ... }`                                                                                       | `point` と同じ所をトリガーで押す                                                                                                                                                                                               |
 | `"release"`                                                                                             | 指すのをやめる                                                                                                                                                                                                                 |
@@ -73,6 +74,7 @@ steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{loo
 | `{ until = "nav-bar" }`                                                                                 | その役割のパネルが見えるまで待つ（15 秒まで）                                                                                                                                                                                  |
 | `{ hide = "dashboard" }`                                                                                | その役割のパネルを隠し、消えるまで待つ（チュートリアルの最中のように X で開け閉めできないときにも使える）                                                                                                                      |
 | `{ show = "dashboard" }`                                                                                | `hide` で隠したパネルを出し、動き終わるまで待つ                                                                                                                                                                                |
+| `{ resizable = "screen" }`                                                                              | その役割のパネルの角を、掴んで大きさを変えられるようにする（ウィンドウを映したパネルと同じ。モニターを映したパネルは本番では変えられないが、角を囲む線を撮るために使う）。`point` で角を指すと、線が出る                       |
 | `{ set = { theme = "light", lang = "ja", wrist_design = "ring", color = "pink", clock = "06:26:13" } }` | 設定と時計を変える（どれも省ける。`color` は `design::Accent::PRESETS` の名前）                                                                                                                                                |
 | `{ text = { "tutorial.practice_title" = "nyaw" } }`                                                     | 文言を差し替える                                                                                                                                                                                                               |
 | `"panels"`                                                                                              | 見えているパネル（鍵、役割、幅、画素数）を表示する。役割の決まりを書く手がかり                                                                                                                                                 |
@@ -125,6 +127,21 @@ skip = false # true なら写さない（決まった役割を写さないこと
 ### 絵の移り変わり
 
 `strip` は、`stop` までの間、そのパネルのウィンドウを 2 倍の画素で描いて読み戻し続ける（チュートリアルが暗くしたり輪を描いたりしたオーバーレイの絵ではなく、パネルそのものの絵）。パネルが見えている間を `fps`（省くと 60）の等間隔のコマにし、始めと終わりの変わらないコマを除いて、縦に並べた 1 枚の WebP に書き出す。ウェブでは 1 コマずつ見せて、アプリの中の動き（バーが出る、ナビゲーションバーが開くなど）を再現する。`strip` を含む撮影は、見た目ごとに起動し直す。
+
+## 3D 合成動画（`forward/`）
+
+「画面とウィンドウの配信」の「ゲームに転送」動画（`public/features/mirroring-forward-{dark,light}.{webm,webp}`）は、2 段階で生成する。
+
+1. `forward.toml` で実際の nyaw からダッシュボードのバー・ナビゲーションバー（`nav-bar.webp`）・配置（`scene.json`）を `studio/forward/plates/` へ書き出す。
+2. `studio/forward/export.mjs` が Three.js（`studio/forward/scene.mjs`）で HMD 視点の無彩色の 3D 空間・`Gen Interface JP` と実写素材（`studio/forward/jellyfish.webp`）を用いたフルスクリーンブログパネル・nyaw 準拠のレーザーとカーソル・`nav-bar.webp` から独自の計算で描く 60 FPS モーフのナビゲーションバー・画像とテキストの 2 回の転送ループを合成し、VP9 WebM と WebP ポスターを書き出す。ナビゲーションバーの開閉の動きを変えたときは、`scene.mjs` 側の計算も合わせて直す。
+
+```sh
+# 1. apps/nyaw/ で UI 素材を撮り直す（見た目を変えたとき）
+cargo run -p studio -- forward
+
+# 2. apps/web/ で Three.js 3D 合成動画とポスターを書き出す（Playwright Chromium と ffmpeg が要る）
+node studio/forward/export.mjs
+```
 
 ## 手順や書き出し方を足す
 

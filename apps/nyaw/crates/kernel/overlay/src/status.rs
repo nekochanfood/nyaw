@@ -1,13 +1,13 @@
 //! 状態照会。上位層が参照するパネル・HMD・コントローラ・ポインティング・グラブ・外側プレスの情報。
 
 use super::*;
+use crate::hand::blocks_input;
 
 /// [`Overlay::in_view`] 用の視野半角（rad）。実機より広め（70°）に設定。
 const VIEW_HALF_ANGLE: f32 = 1.221_730_5;
-/// [`Overlay::gazed`] 判定の閾値。正面→パネル中心の角度（45°、眼球運動の余裕込み）・
+/// [`Overlay::gazed`] 判定の閾値。正面→パネル中心の角度は設定（[`Overlay::set_gaze_angle`]）。ほかは
 /// 面↔頭方向の角度（65°、手首が回りきらない場合を許容）・頭からの距離（m）。腕時計注視姿勢の検出向け。
 // ponytail: 頭の向き基準。視線トラッキング対応 HMD なら視線方向で絞れる。
-const GAZE_ANGLE: f32 = 0.79;
 const GAZE_FACING: f32 = 1.13;
 const GAZE_REACH: f32 = 1.0;
 
@@ -60,7 +60,7 @@ impl Overlay {
             && !p.hidden
             && d > 1e-3
             && d < GAZE_REACH
-            && self.hmd.forward().angle_between(to) < GAZE_ANGLE
+            && self.hmd.forward().angle_between(to) < self.gaze_angle().to_radians()
             && (p.pose.orientation * Vec3::Z).angle_between(-to) < GAZE_FACING
     }
 
@@ -100,12 +100,26 @@ impl Overlay {
     }
 
     /// いずれかの手のレーザーが `id` を指しているか。ナビバーは持ち主またはバー自体を指していれば真
-    /// （持ち主→バー間で途切れない）。入力を受けない子パネルは指していない扱い。グラブ中も指している扱い。
+    /// （持ち主→バー間で途切れない）。ポップオーバー（[`Parent::popover`]）を指していれば、その親（たどれる先まで）も
+    /// 指している扱い（メニューから子のメニューへ移っても、親のメニューが指されていない瞬間がない）。
+    /// 入力を受けない子パネルは指していない扱い。グラブ中も指している扱い。
     pub fn pointed(&self, id: PanelId) -> bool {
         let owner = self.panels[id].nav_bar_of;
-        let is = |x: PanelId| x == id || Some(x) == owner;
+        let is = |x: PanelId| {
+            std::iter::successors(Some(x), |&c| {
+                self.panels[c]
+                    .parent
+                    .filter(Parent::popover)
+                    .map(|q| q.panel)
+            })
+            .take(self.panels.len())
+            .any(|c| c == id || Some(c) == owner)
+        };
         self.hands.values().any(|h| {
             h.hover.is_some_and(is)
+                || h.ray
+                    .and_then(|r| r.hit)
+                    .is_some_and(|(x, _)| blocks_input(&self.panels, x) && is(x))
                 || h.dragging.is_some_and(|d| is(d.0))
                 || h.stretch.is_some_and(|s| is(s.panel))
         })

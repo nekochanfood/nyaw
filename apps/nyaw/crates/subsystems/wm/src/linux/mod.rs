@@ -77,7 +77,7 @@ pub(crate) fn focus(pid: u32, wait: Duration) -> bool {
         let moved = match host {
             Host::Sway => sway::focus(pid),
             Host::Hyprland => hyprland::focus(pid),
-            Host::Kwin => kwin::focus(pid),
+            Host::Kwin => kwin::focus(pid, deadline),
             Host::Gnome => gnome::focus(pid),
         };
         Some(moved && !late() && super::focused(pid))

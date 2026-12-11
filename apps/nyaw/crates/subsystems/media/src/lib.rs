@@ -244,6 +244,17 @@ impl Media {
         }
     }
 
+    /// OS を見ずに、決まった再生情報 `now` をそのまま返す（E2E・見本用）。操作は受け口に届く。
+    pub fn fixed(now: Option<NowPlaying>) -> (Self, mpsc::Receiver<Command>) {
+        let (commands, received) = mpsc::channel();
+        let media = Self {
+            latest: Arc::new(Mutex::new(now.map(Arc::new))),
+            commands,
+            stop: Arc::new(AtomicBool::new(false)),
+        };
+        (media, received)
+    }
+
     /// 最後に読んだ再生中のメディア。何も再生していなければ `None`。
     pub fn now(&self) -> Option<Arc<NowPlaying>> {
         self.latest.try_lock().ok()?.clone()
@@ -277,6 +288,31 @@ struct Cache {
     app: Option<App>,
 }
 
+/// 画像からジャケット・ぼかし背景・背景の明暗を作る（本番・見本共通）。
+fn prepare_artwork(decoded: &image::DynamicImage) -> (Image, Image, bool) {
+    let art = to_image(fit(decoded, ART_PX));
+    let small = decoded.resize_exact(
+        BACKDROP_PX,
+        BACKDROP_PX,
+        image::imageops::FilterType::Triangle,
+    );
+    // 小さいまま渡すと、表示で引き伸ばすときに縁の半画素が外（透明）と混ざって暗い帯になる。
+    // ぼかした後なので、大きくしても見た目は変わらない。
+    let backdrop = to_image(blur_mirrored(&small).resize_exact(
+        BACKDROP_OUT_PX,
+        BACKDROP_OUT_PX,
+        image::imageops::FilterType::Triangle,
+    ));
+    let light = luminance(&backdrop) > LIGHT_LUMINANCE;
+    (art, backdrop, light)
+}
+
+/// RGBA 画像からジャケット・ぼかし背景・背景の明暗を作る（見本・テスト用。本番と同じ処理を通す）。
+pub fn artwork_from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Option<(Image, Image, bool)> {
+    let image = image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(width, height, rgba)?);
+    Some(prepare_artwork(&image))
+}
+
 impl Cache {
     fn resolve(&mut self, raw: Raw, backend: &mut dyn Backend) -> NowPlaying {
         if self
@@ -284,24 +320,14 @@ impl Cache {
             .as_ref()
             .is_none_or(|(key, _, _)| *key != raw.art_key)
         {
-            let decoded = backend
+            let (art, backdrop) = backend
                 .art()
-                .and_then(|bytes| image::load_from_memory(&bytes).ok());
-            let art = decoded.as_ref().map(|i| to_image(fit(i, ART_PX)));
-            let backdrop = decoded.as_ref().map(|i| {
-                let small = i.resize_exact(
-                    BACKDROP_PX,
-                    BACKDROP_PX,
-                    image::imageops::FilterType::Triangle,
-                );
-                // 小さいまま渡すと、表示で引き伸ばすときに縁の半画素が外（透明）と混ざって暗い帯になる。
-                // ぼかした後なので、大きくしても見た目は変わらない。
-                to_image(blur_mirrored(&small).resize_exact(
-                    BACKDROP_OUT_PX,
-                    BACKDROP_OUT_PX,
-                    image::imageops::FilterType::Triangle,
-                ))
-            });
+                .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                .map(|i| {
+                    let (art, backdrop, _) = prepare_artwork(&i);
+                    (Some(art), Some(backdrop))
+                })
+                .unwrap_or((None, None));
             self.art = Some((raw.art_key.clone(), art, backdrop));
         }
         if self.app.as_ref().is_none_or(|a| a.id != raw.app_id) {
@@ -535,5 +561,29 @@ mod tests {
             fallback_name("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"),
             "ZuneMusic"
         );
+    }
+
+    #[test]
+    fn fixed_media_returns_given_state_and_records_commands() {
+        let now = Cache::default().resolve(
+            raw("A"),
+            &mut Fake {
+                raw: raw("A"),
+                art_reads: 0,
+                app_reads: 0,
+            },
+        );
+        let (media, rx) = Media::fixed(Some(now.clone()));
+        assert_eq!(media.now().as_deref(), Some(&now));
+        media.send(Command::PlayPause);
+        assert_eq!(rx.try_recv().unwrap(), Command::PlayPause);
+        let (art, backdrop, light) =
+            artwork_from_rgba(2, 2, [240, 240, 240, 255].repeat(4)).expect("valid rgba");
+        assert_eq!((art.width, art.height), (2, 2));
+        assert_eq!(
+            (backdrop.width, backdrop.height),
+            (BACKDROP_OUT_PX, BACKDROP_OUT_PX)
+        );
+        assert!(light);
     }
 }

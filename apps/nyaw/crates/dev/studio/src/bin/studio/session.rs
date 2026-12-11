@@ -10,14 +10,12 @@ use std::time::{Duration, Instant};
 
 use kernel::vr::Vec3;
 use kernel::vr::novr::Button;
-use kernel::{PanelCommand, Vec2};
+use kernel::{PanelCommand, ResizeLimits, Vec2};
 use preferences::Preference;
 use serde::de::DeserializeOwned;
 use studio::film::Composer;
 use studio::roles::Roles;
-use studio::script::{
-    BAR_BUTTONS, Look, PanelShot, Picture, SceneShot, Script, Settings, Step, Strip, Target,
-};
+use studio::script::{Look, PanelShot, Picture, SceneShot, Script, Settings, Step, Strip, Target};
 use studio::{Image, Panel, Panels, media, scene};
 
 use crate::stage::{Emu, Shared, TIMEOUT};
@@ -40,6 +38,8 @@ pub struct Session<'a> {
     /// この回で書き出す見た目。2 つ以上なら、書き出すたびに切り替える
     looks: Vec<Look>,
     film: Option<Recording<'a>>,
+    /// `open_plugin` で直前に開いたプラグインのパネル（次に別のページを開く前に閉じる）
+    open_plugin_panel: Option<kernel::PanelId>,
 }
 
 impl<'a> Session<'a> {
@@ -60,6 +60,7 @@ impl<'a> Session<'a> {
             roles: script.roles(),
             looks,
             film: None,
+            open_plugin_panel: None,
         }
     }
 
@@ -109,10 +110,8 @@ impl<'a> Session<'a> {
                     });
                 }
             }
-            Step::Press(name) => {
-                let (_, from_left) = BAR_BUTTONS.iter().find(|(n, _)| n == name).unwrap();
-                self.press_bar(*from_left);
-            }
+            Step::Press(name) => self.press_bar(name),
+            Step::OpenPlugin(key) => self.open_plugin(key),
             Step::Point(target) => {
                 let at = self.locate(target);
                 self.emu.point(Some(at));
@@ -138,7 +137,7 @@ impl<'a> Session<'a> {
                 }
             }
             Step::Hide(role) => {
-                self.command(role, true);
+                self.command(role, true, PanelCommand::Hide(true));
                 let deadline = Instant::now() + TIMEOUT;
                 while self.find(role).is_some() {
                     assert!(Instant::now() < deadline, "{role} was not hidden");
@@ -146,8 +145,16 @@ impl<'a> Session<'a> {
                 }
             }
             Step::Show(role) => {
-                self.command(role, false);
+                self.command(role, false, PanelCommand::Hide(false));
                 self.settled(role);
+            }
+            Step::Resizable(role) => {
+                let limits = ResizeLimits {
+                    min: (320, 240),
+                    max: (3840, 2160),
+                    keep_aspect: false,
+                };
+                self.command(role, true, PanelCommand::CornerResize(Some(limits)));
             }
             Step::Set(settings) => self.set(settings),
             Step::Text(texts) => {
@@ -180,15 +187,15 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// 役割が `role` のパネルを隠す（`hide`）か、隠したパネルを出す。見えている（出すなら最後に隠れた）パネルと重なり順
-    /// （[`Panel::sort`]）が同じで、閉じておらず、今は隠れていない（出すなら隠れている）パネルを、アプリのパネルの一覧
-    /// （[`ui::PanelControl`]）から探して命令を送る。
-    fn command(&self, role: &str, hide: bool) {
+    /// 役割が `role` のパネルに命令 `command` を送る。見えている（`visible` でないなら最後に隠れた）パネルと重なり順
+    /// （[`Panel::sort`]）が同じで、閉じておらず、今は隠れていない（`visible` でないなら隠れている）パネルを、アプリのパネルの
+    /// 一覧（[`ui::PanelControl`]）から探す。
+    fn command(&self, role: &str, visible: bool, command: PanelCommand) {
         let sort = (self.panels.lock().unwrap().panels.values())
-            .rfind(|p| self.roles.of(p) == Some(role) && p.shown() == hide)
+            .rfind(|p| self.roles.of(p) == Some(role) && p.shown() == visible)
             .map(|p| p.sort);
-        let sort =
-            sort.unwrap_or_else(|| panic!("no {role} to {}", if hide { "hide" } else { "show" }));
+        let sort = sort
+            .unwrap_or_else(|| panic!("no {} {role}", if visible { "visible" } else { "hidden" }));
         let (tx, rx) = channel();
         let _ = self.remote.send(Box::new(move |cx| {
             let ctl = cx.default_global::<ui::PanelControl>();
@@ -196,12 +203,12 @@ impl<'a> Session<'a> {
                 .panels
                 .iter()
                 .filter(|(_, s)| {
-                    s.layer.order == sort && !s.status.closed && s.status.hidden != hide
+                    s.layer.order == sort && !s.status.closed && s.status.hidden != visible
                 })
                 .map(|(&id, _)| id)
                 .collect();
             if let [id] = ids[..] {
-                ui::command(id, PanelCommand::Hide(hide), cx);
+                ui::command(id, command, cx);
             }
             let _ = tx.send(ids.len());
         }));
@@ -365,18 +372,72 @@ impl<'a> Session<'a> {
         self.emu.button(Button::Trigger, false);
     }
 
-    /// ダッシュボードのバーの、描かれた範囲の左端から `from_left`（px）の所を押す。押した後は待たない（次の指す手順が
-    /// パネルの動き終わりを待つ。録画では、待った分だけ、はめた画面を指してナビゲーションバーを開くのが遅れる）。
-    fn press_bar(&self, from_left: u32) {
-        let bar = self.settled("dashboard");
-        let texture = bar.texture.clone().unwrap();
-        let left = texture.drawn_left().expect("the bar is drawn");
-        let at = [(left + from_left) as f32 / texture.width as f32, 0.5];
+    /// ダッシュボードのバーのボタン `name` を、実際の描画位置（[`dashboard::bar_button_u`]）で押す。押した後は待たない
+    /// （次の指す手順がパネルの動き終わりを待つ。録画では、待った分だけ、はめた画面を指してナビゲーションバーを開くのが遅れる）。
+    fn press_bar(&self, name: &str) {
+        let _ = self.settled("dashboard");
+        let u = dashboard::bar_button_u(name)
+            .unwrap_or_else(|| panic!("dashboard button {name} was not laid out"));
         self.pull(&Target::At {
             on: "dashboard".into(),
-            at,
+            at: [u, 0.5],
         });
         self.emu.point(None);
+    }
+
+    /// 読み込んだプラグイン `key` のページを開く（同じ画面サイズ 1024x768）。開いていた前の画面があれば閉じる。
+    fn open_plugin(&mut self, key: &str) {
+        if let Some(prev) = self.open_plugin_panel.take() {
+            let _ = self.remote.send(Box::new(move |cx| {
+                ui::command(prev, PanelCommand::Close, cx);
+            }));
+            let deadline = Instant::now() + TIMEOUT;
+            while self.find("screen").is_some() {
+                assert!(
+                    Instant::now() < deadline,
+                    "previous plugin page did not close"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        let deadline = Instant::now() + TIMEOUT;
+        let (opened_tx, opened_rx) = channel();
+        loop {
+            let wanted = key.to_string();
+            let opened = opened_tx.clone();
+            let (tx, rx) = channel();
+            let _ = self.remote.send(Box::new(move |cx| {
+                let found = plugins::list(cx).into_iter().find(|p| p.key == wanted);
+                let Some(p) = found else {
+                    let _ = tx.send(false);
+                    return;
+                };
+                let ctl = cx.default_global::<ui::PanelControl>();
+                let from = ctl
+                    .panels
+                    .keys()
+                    .copied()
+                    .next()
+                    .unwrap_or(kernel::PanelId::default());
+                let title = p.page.unwrap_or(p.name);
+                let spec = plugins::page_spec(from, p.key, p.dir, title, move |id, _| {
+                    let _ = opened.send(id);
+                })
+                .sized(Vec2::new(1.024, 0.768), (1024, 768));
+                ctl.spawns.push(spec);
+                let _ = tx.send(true);
+            }));
+            if rx.recv_timeout(TIMEOUT).expect("nyaw is not responding") {
+                break;
+            }
+            assert!(Instant::now() < deadline, "plugin {key} was not loaded");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let id = opened_rx
+            .recv_timeout(TIMEOUT)
+            .unwrap_or_else(|_| panic!("plugin {key} page did not open"));
+        self.open_plugin_panel = Some(id);
+        let _ = self.settled("screen");
     }
 
     fn scene(&self, scene: &SceneShot) {

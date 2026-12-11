@@ -1,0 +1,4 @@
+id = "io.github.example.counter"
+name = "Counter"
+version = "1.0.0"
+api = 1

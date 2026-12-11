@@ -1,0 +1,159 @@
+---
+title: nyaw.media
+description: API reference for reading currently playing media metadata and controlling playback.
+icon: MusicNotes
+---
+
+<Callout type="info" title="Required permission: media">
+  Declare `permissions = ["media"]` in `plugin.toml`. Without it, `nyaw.media` is `nil`.
+</Callout>
+
+`nyaw.media` reads currently playing or paused media metadata and dispatches playback controls. The bundled Now playing screen ([`now-playing/init.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/bundled/now-playing/init.luau)) is built with this API.
+
+<Shot
+  name="dashboard-now-playing"
+  alt="The bundled Now playing plugin rendered using nyaw.media and nyaw.ui"
+  width={1024}
+  height={768}
+/>
+
+## Functions
+
+| Function | Signature | Description |
+| --- | --- | --- |
+| `nyaw.media.current` | `() -> Media?` | Returns the active media snapshot, or `nil` when nothing is playing. |
+| `nyaw.media.play_pause` | `() -> ()` | Toggles play and pause. |
+| `nyaw.media.next` / `previous` | `() -> ()` | Skips to the next or previous track. |
+| `nyaw.media.seek` | `(seconds: number) -> ()` | Seeks to `seconds` in the current track. |
+| `nyaw.media.switch` | `(forward: boolean) -> ()` | Switches to the next (`true`) or previous (`false`) session. |
+| `nyaw.media.open_app` | `() -> ()` | Opens the playing app's window or asks it to raise itself. |
+
+## `nyaw.media.current()`
+
+Returns a snapshot of the active media session. Always returns `nil` during top-level `init.luau` loading, so call it inside `render`, handlers, or timers.
+
+```luau
+nyaw.media.current() -> Media?
+```
+
+```luau
+type Media = {
+	title: string,
+	artist: string,
+	album: string,
+	playing: boolean,
+	position: number,
+	duration: number?,
+	light: boolean?,
+	sessions: number,
+	app: { name: string, can_open: boolean },
+	controls: { play_pause: boolean, next: boolean, previous: boolean, seek: boolean },
+}
+```
+
+<Details title="Media type fields">
+  | Field | Type | Description |
+  | --- | --- | --- |
+  | `title`, `artist`, `album` | `string` | Track title, artist, and album. |
+  | `playing` | `boolean` | `true` while playing, `false` while paused. |
+  | `position`, `duration` | `number`, `number?` | Current playback position and total length in seconds. |
+  | `light` | `boolean?` | `true` for a bright artwork backdrop, `false` for dark, `nil` when unavailable. Useful for `ui.layers`'s `theme`. |
+  | `sessions` | `number` | Number of active media sessions (`switch` works when > 1). |
+  | `app.name`, `app.can_open` | `string`, `boolean` | Playing app name and whether `open_app` is supported. |
+  | `controls.*` | `boolean` | Which playback actions the player supports. |
+</Details>
+
+## Playback action rules
+
+To prevent background control without user input, playback actions (`play_pause`, `next`, `previous`, `seek`, `switch`, `open_app`) follow strict dispatch rules.
+
+- **Handlers only**: Actions run only when called inside a page interaction handler (`on_press`, `on_seek`, etc.) that returns without error. Calls in `render`, timers, or load time are discarded.
+- **At most 8 per call**: A 9th call raises a runtime error; if it propagates out of the handler, all queued actions for that call are discarded.
+- **Clamping and support**: `seek` requires a finite number `>= 0` and clamps to `duration`. Unsupported actions (`controls.* == false`) and `switch` with `sessions <= 1` are ignored.
+
+## Media image sources
+
+With the `media` permission, plugins can pass these sources to [`ui.image`](/en/docs/plugins/api/ui#ui-image) and [`ui.button`](/en/docs/plugins/api/ui#ui-button).
+
+| Image source | Description |
+| --- | --- |
+| `"media:art"` | Cover artwork |
+| `"media:backdrop"` | Blurred cover artwork for backdrops |
+| `"media:app-icon"` | Playing app icon |
+
+## Example
+
+```toml title="plugin.toml"
+id = "io.github.example.mini-player"
+name = "Mini Player"
+version = "1.0.0"
+api = 1
+permissions = ["media"]
+```
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local media = nyaw.media
+
+nyaw.page({
+	title = "Mini Player",
+	icon = "music-notes",
+	render = function()
+		local m = media.current()
+		if not m then
+			return ui.column({
+				fill = true,
+				align = "center",
+				justify = "center",
+				ui.text("Nothing playing", { color = "neutral_text_low" }),
+			})
+		end
+
+		local theme: ("light" | "dark")? = if m.light == true
+			then "light"
+			elseif m.light == false then "dark"
+			else nil
+
+		return ui.layers({
+			theme = theme,
+			ui.image("media:backdrop", { dim = true }),
+			ui.column({
+				fill = true,
+				align = "center",
+				justify = "center",
+				gap = "md",
+				ui.image("media:art", { size = 200, rounded = true, fallback = "music-notes" }),
+				ui.text(m.title, { size = "lg", weight = "bold", truncate = true, max_width = 520 }),
+				ui.text(m.artist, { color = "neutral_text_low", truncate = true, max_width = 520 }),
+				ui.row({
+					gap = "md",
+					ui.button({
+						id = "prev",
+						icon = "skip-back",
+						variant = "glass",
+						disabled = not m.controls.previous,
+						on_press = media.previous,
+					}),
+					ui.button({
+						id = "play-pause",
+						icon = if m.playing then "pause" else "play",
+						variant = "glass",
+						disabled = not m.controls.play_pause,
+						on_press = media.play_pause,
+					}),
+					ui.button({
+						id = "next",
+						icon = "skip-forward",
+						variant = "glass",
+						disabled = not m.controls.next,
+						on_press = media.next,
+					}),
+				}),
+			}),
+		})
+	end,
+})
+
+nyaw.timer.every(1, function() end)
+```

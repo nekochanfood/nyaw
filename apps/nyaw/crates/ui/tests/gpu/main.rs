@@ -10,6 +10,7 @@ mod a11y;
 mod anim_cost;
 mod common;
 mod dashboard_fade;
+mod dashboard_plugin;
 mod dashboard_real;
 mod dock_magnet;
 mod emoji;
@@ -20,6 +21,7 @@ mod guide;
 mod intro_logo;
 mod keyboard;
 mod look;
+mod look_aod;
 mod look_nav_title;
 mod look_toast;
 mod nav_swipe;
@@ -58,6 +60,7 @@ const CASES: &[Case] = &[
     ("a11y", || report(a11y::main)),
     ("anim_cost", || report(anim_cost::main)),
     ("dashboard_fade", || report(dashboard_fade::main)),
+    ("dashboard_plugin", || report(dashboard_plugin::main)),
     ("dashboard_real", || report(dashboard_real::main)),
     ("dock_magnet", || report(dock_magnet::main)),
     ("emoji", || report(emoji::main)),
@@ -68,6 +71,7 @@ const CASES: &[Case] = &[
     ("intro_logo", || report(intro_logo::main)),
     ("keyboard", || report(keyboard::main)),
     ("look", || report(look::main)),
+    ("look_aod", || report(look_aod::main)),
     ("look_nav_title", || report(look_nav_title::main)),
     ("look_toast", || report(look_toast::main)),
     ("nav_swipe", || report(nav_swipe::main)),
@@ -92,6 +96,7 @@ const PARALLEL: &[&str] = &[
     "font_weights",
     "gpu_capture",
     "look",
+    "look_aod",
     "rotation",
     "round_clip",
     "stroke_caps",

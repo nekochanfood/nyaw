@@ -1,39 +1,30 @@
 ---
-title: Introduction
+title: About nyaw
 description: What nyaw brings into VR, and where to start.
 icon: BookOpen
 ---
 
-nyaw is a simple VR overlay app for SteamVR and OpenXR. Mirror windows, read notifications and
-control media without taking off your headset.
+nyaw is an open-source VR overlay application for working with PC screens, windows, notifications, a wrist clock, a virtual keyboard, and plugins inside VR.
 
-## Features
+<Shot
+  name="mirroring"
+  alt="A PC screen mirrored as a floating panel in VR with nyaw"
+  width={1024}
+  height={768}
+/>
 
-- **Screen mirroring**: show a desktop in VR and operate it with your controllers
-- **Notifications**: read the notifications of your operating system as they arrive
-- **Media**: see what is playing and control playback
-- **Wrist clock**: check the time on your wrist
-- **Virtual keyboard**: type into nyaw and other apps
+## What nyaw provides
 
-<Callout type="warn" title="Support differs by platform">
-  Features differ between Windows and Linux, and between VR runtimes. On Linux, mirroring covers
-  whole displays and the windows of apps launched from nyaw. See
-  [compatibility](/en/docs/compatibility).
-</Callout>
+- **Screens and windows in VR**: Place PC displays and apps in 3D space and control them with a laser pointer and virtual keyboard.
+- **Notifications and wrist clock**: Receive OS notifications from the edge of view to your wrist and dashboard, and glance at your wrist for the time.
+- **Cross-platform support**: Works on Windows and Linux with SteamVR and OpenXR across major controllers and hand tracking.
+- **Extensible with plugins**: Add custom dashboard pages and wrist watch faces written in Luau.
 
-## Next steps
+## Where to start
 
 <Cards>
-  <Card title="Installation" href="/en/docs/installation">
-    Install nyaw on Windows or Linux
-  </Card>
-  <Card title="Usage" href="/en/docs/usage">
-    Start nyaw and pass options
-  </Card>
-  <Card title="Updates and autostart" href="/en/docs/updates">
-    Keep nyaw up to date and start it with SteamVR
-  </Card>
-  <Card title="Build from source" href="/en/docs/building">
-    Build and run nyaw yourself
-  </Card>
+  <Card title="Installation" href="/en/docs/installation" description="Install nyaw for your OS and VR runtime." />
+  <Card title="Usage" href="/en/docs/usage" description="Launch nyaw, complete setup, and open the dashboard." />
+  <Card title="Features" href="/en/docs/features" description="Explore dashboard, mirroring, notifications, keyboard, and more." />
+  <Card title="Plugin development" href="/en/docs/plugins/overview" description="Build custom panels and watch faces in Luau." />
 </Cards>

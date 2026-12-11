@@ -1,83 +1,98 @@
 ---
 title: Build from source
-description: Set up the build tools and run nyaw from its source code.
+description: Build and run nyaw from the source code.
 icon: Hammer
+env: [os]
 ---
+
+Steps to build and run nyaw from source. See [`AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md) and [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) for architecture and conventions.
 
 ## Prerequisites
 
-- Rust (stable)
-- CMake
-- A C++ compiler
+Install the Rust toolchain (Cargo 1.95 or later), Git, CMake, and a C++ compiler.
 
-<Callout type="info" title="CMake on Windows">
-  If `cmake` is not on your `PATH`, set the `CMAKE` environment variable to the absolute path of
-  `cmake.exe`.
-</Callout>
+<Env os="windows">
+  - [Rust](https://www.rust-lang.org/) (`rustup`)
+  - Visual Studio Build Tools ("Desktop development with C++" workload)
+  - CMake
+</Env>
 
-### Packages for Linux
+<Env os="linux">
+  Install the development libraries for your distribution.
 
-Linux also needs a GPU driver with Vulkan support, and these development packages.
+  <Tabs items={["Debian / Ubuntu", "Fedora", "Arch Linux"]}>
+    <Tab value="Debian / Ubuntu">
+      ```bash
+      sudo apt update
+      sudo apt install -y build-essential cmake pkg-config \
+        libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev \
+        libpipewire-0.3-dev libx11-dev libxkbcommon-dev
+      ```
 
-```sh tab="Arch Linux"
-sudo pacman -S --needed pkgconf alsa-lib fontconfig libx11 curl unzip pipewire libxkbcommon clang
-```
+      <Callout type="info" title="Debian 12 (Bookworm)">
+        The default PipeWire headers in Debian 12 are too old; install `libpipewire-0.3-dev` from `bookworm-backports`.
+      </Callout>
+    </Tab>
 
-```sh tab="Debian / Ubuntu"
-sudo apt install pkg-config libasound2-dev libfontconfig1-dev libx11-dev curl unzip libpipewire-0.3-dev libxkbcommon-dev libclang-dev
-```
+    <Tab value="Fedora">
+      ```bash
+      sudo dnf install -y cmake gcc gcc-c++ make pkgconf-pkg-config \
+        alsa-lib-devel clang-devel fontconfig-devel freetype-devel \
+        libX11-devel libxkbcommon-devel pipewire-devel
+      ```
+    </Tab>
 
-<Callout type="warn" title="PipeWire on Debian 12">
-  The build fails with `libpipewire-0.3-dev` (0.3.65) from Debian 12. Add `bookworm-backports` and
-  install the version from backports.
-</Callout>
+    <Tab value="Arch Linux">
+      ```bash
+      sudo pacman -S --needed base-devel cmake \
+        alsa-lib clang fontconfig freetype2 libx11 libxkbcommon pipewire
+      ```
+    </Tab>
+  </Tabs>
+</Env>
 
 ## Build and run
 
-```sh
-git clone https://github.com/nekochanfood/nyaw.git
-cd nyaw/apps/nyaw
-cargo run --release
-```
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/nekochanfood/nyaw.git
+    cd nyaw/apps/nyaw
+    ```
+  </Step>
+  <Step title="Build and launch">
+    Pass `--novr` to run in the desktop emulator without a VR headset connected.
 
-### Choose a runtime
+    ```bash
+    cargo run -- --novr
+    ```
+  </Step>
+  <Step title="Run checks and tests">
+    ```bash
+    cargo fmt --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
+    ```
+  </Step>
+</Steps>
 
-nyaw detects the VR runtime automatically, preferring SteamVR. To choose one, pass an option after `--`:
+## Developer runtime flags
 
-```sh
-cargo run --release -- --novr
-```
+| Flag | Description |
+| --- | --- |
+| `--novr` | Launch the desktop window emulator without VR hardware. |
+| `--plugins=<dir>` | Load plugins from a development directory separate from the install directory without approval dialogs, with hot reload enabled (repeatable; pointing at the install directory still requires approval). |
+| `--profile[=<path>]` | Enable frame-time profiling and write CSV output (defaults to `profile.csv` in the log directory). |
+| `--console` | Attach to a terminal or console window to view logs on release builds. |
 
-| Option     | Behaviour                                |
-| ---------- | ---------------------------------------- |
-| `--openvr` | Prefers SteamVR (OpenVR)                 |
-| `--openxr` | Prefers OpenXR                           |
-| `--openxr-overlay`    | Starts as an OpenXR overlay           |
-| `--openxr-standalone` | Starts as the OpenXR main application |
-| `--novr`   | Starts the emulator, without VR hardware |
+<Details title="Log levels and dev config paths">
+  <Env os="windows">
+    - Debug builds store configuration separately under `%LOCALAPPDATA%\nyaw-dev`.
+    - Set `$env:NYAW_LOG = "debug"` (`trace`, `debug`, `info`, `warn`, or `error`) to adjust verbosity.
+  </Env>
 
-The emulator (novr) is for development and testing without VR hardware. A debug build started without a runtime option falls back to the emulator when it cannot connect to a VR runtime. A release build needs `--novr` to use the emulator.
-
-<Callout type="info" title="OpenXR runtimes">
-  OpenXR needs a runtime that supports `XR_EXTX_overlay`, such as Monado. SteamVR connects through
-  OpenVR even with `--openxr`.
-</Callout>
-
-## Logs
-
-nyaw writes logs to standard error and to a log file. Set the log level with the `NYAW_LOG` environment variable (`trace`, `debug`, `info`, `warn` or `error`; the default is `info`).
-
-| Operating system | Log file                                                                             |
-| ---------------- | ------------------------------------------------------------------------------------ |
-| Windows          | `%LOCALAPPDATA%\nyaw\logs\nyaw.log`                                                  |
-| Linux            | `$XDG_STATE_HOME/nyaw/logs/nyaw.log` (`XDG_STATE_HOME` defaults to `~/.local/state`) |
-
-Release builds on Windows do not show a console. To read standard error in your terminal or in a new console, pass `--console`.
-
-## Profiler
-
-Pass `--profile` to turn on the profiler. It writes the measurements to `profile.csv`, next to the log file. To write somewhere else, pass `--profile=<path>`.
-
-## Design documents
-
-The architecture, the logging design and the testing approach are described in [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) (in Japanese). For fetching Cargo dependencies with `pnpm install`, and the Cargo version it needs, see the [root `AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md) (in Japanese).
+  <Env os="linux">
+    - Debug builds store configuration separately under `$XDG_CONFIG_HOME/nyaw-dev`.
+    - Set `NYAW_LOG=debug` (`trace`, `debug`, `info`, `warn`, or `error`) to adjust verbosity.
+  </Env>
+</Details>

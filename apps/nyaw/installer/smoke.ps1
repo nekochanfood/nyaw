@@ -51,6 +51,16 @@ foreach ($file in $files) {
     if (-not (Test-Path (Join-Path $app $file))) { throw "$file was not installed" }
 }
 
+# プラグインのパッケージ（.nyawplugin）を nyaw で開く関連付け
+Write-Host '== plugin package association'
+$classes = 'HKCU:\Software\Classes'
+$type = (Get-ItemProperty "$classes\.nyawplugin").'(default)'
+if ($type -ne 'nyaw.plugin') { throw ".nyawplugin is associated with '$type'" }
+$open = (Get-ItemProperty "$classes\nyaw.plugin\shell\open\command").'(default)'
+if ($open -ne "`"$(Join-Path $app 'nyaw.exe')`" `"%1`"") { throw "unexpected open command: $open" }
+$icon = (Get-ItemProperty "$classes\nyaw.plugin\DefaultIcon").'(default)'
+if ($icon -ne "$(Join-Path $app 'nyaw.exe'),-3") { throw "unexpected icon: $icon" }
+
 # エミュレーターは自分では終了しないため、30 秒間動き続ければ成功とする。
 # ランナーには音声の出力デバイスがないが、Steam Audio の読み込みはデバイスを開く前に行う
 Write-Host '== emulator'
@@ -59,7 +69,15 @@ $env:LOCALAPPDATA = Join-Path $work 'localappdata'
 $env:NYAW_LOG = 'debug'
 $nyaw = Start-Process -FilePath (Join-Path $app 'nyaw.exe') -ArgumentList '--novr' -PassThru
 $null = $nyaw.Handle
-$exited = $nyaw.WaitForExit(30000)
+# 動いている nyaw があるときにパッケージを開くと、インストール先に写して、画面を出さずに終わる
+Start-Sleep -Seconds 5
+$package = Join-Path $work 'Counter Download.nyawplugin'
+Compress-Archive -Path (Join-Path $PSScriptRoot '..\plugins\examples\counter') -DestinationPath (Join-Path $work 'counter.zip')
+Move-Item (Join-Path $work 'counter.zip') $package
+Invoke-Checked (Join-Path $app 'nyaw.exe') @("`"$package`"")
+$installedPackage = Join-Path $env:LOCALAPPDATA 'nyaw\plugins\io.github.example.counter.nyawplugin'
+if (-not (Test-Path $installedPackage)) { throw 'opening the plugin package did not install it' }
+$exited = $nyaw.WaitForExit(25000)
 if (-not $exited) {
     $nyaw.Kill()
     $nyaw.WaitForExit()
@@ -82,4 +100,9 @@ Invoke-Checked (Join-Path $app 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOX
 $installed = Join-Path $app 'nyaw.exe'
 for ($i = 0; $i -lt 60 -and (Test-Path $installed); $i++) { Start-Sleep -Seconds 1 }
 if (Test-Path $installed) { throw 'uninstalling did not remove nyaw.exe' }
+# 関連付けを消すのはアンインストーラーの第 2 段階で、nyaw.exe が消えた後のこともあるので、期限まで待つ
+$association = "$classes\nyaw.plugin", "$classes\.nyawplugin"
+for ($i = 0; $i -lt 30 -and ($association | Where-Object { Test-Path $_ }); $i++) { Start-Sleep -Seconds 1 }
+if (Test-Path "$classes\nyaw.plugin") { throw 'uninstalling did not remove the plugin package association' }
+if (Test-Path "$classes\.nyawplugin") { throw 'uninstalling did not remove the .nyawplugin extension' }
 Write-Host 'ok'

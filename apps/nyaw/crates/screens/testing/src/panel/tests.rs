@@ -163,3 +163,24 @@ fn keyboard_test_opens_in_front_of_the_view_instead_of_inheriting_the_source_til
         assert!(spec.parent().is_none());
     });
 }
+
+/// 読み込んだプラグインが一覧に出て、ページを持つものは隣に開ける。
+#[gpui::test]
+fn plugins_are_listed_and_open_next_to_the_panel(cx: &mut TestAppContext) {
+    let example = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../plugins/examples/counter"
+    );
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
+        Testing::default()
+    });
+    cx.run_until_parked();
+    let at = cx
+        .debug_bounds("plugin-open-io.github.example.counter")
+        .unwrap()
+        .center();
+    cx.simulate_click(at, Modifiers::none());
+    let spawns = cx.update(|_, cx| cx.global::<PanelControl>().spawns.len());
+    assert_eq!(spawns, 1);
+}

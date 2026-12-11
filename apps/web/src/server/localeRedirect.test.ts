@@ -52,9 +52,14 @@ describe("localeRedirect", () => {
     for (const [from, to] of [
       ["/en/features", "/en/about"],
       ["/ja/features?ref=x", "/ja/about?ref=x"],
+      ["/en/docs/plugins", "/en/docs/plugins/overview"],
+      ["/ja/docs/plugins/", "/ja/docs/plugins/overview"],
     ] as const) {
       expect(get(from)?.headers.get("location"), from).toBe(to);
     }
+    expect(get("/docs/plugins", { "accept-language": "ja" })?.headers.get("location")).toBe(
+      "/ja/docs/plugins/overview",
+    );
   });
 
   it("言語のあるページ・ファイル・内部のパスは転送しない", () => {

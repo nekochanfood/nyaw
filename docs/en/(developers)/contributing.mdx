@@ -1,26 +1,39 @@
 ---
 title: Contributing
-description: How to propose a change, and what a pull request needs.
+description: How to contribute to nyaw.
 icon: GitPullRequest
 ---
 
-## Propose a change
+Bug reports, feature proposals, code changes, documentation improvements, and translations are all welcome. Please review the [Code of Conduct](https://github.com/nekochanfood/nyaw/blob/main/CODE_OF_CONDUCT.md) before participating.
 
-Discuss your change in [Issues on GitHub](https://github.com/nekochanfood/nyaw/issues) before you open a pull request.
+## Contribution workflow
 
-## Pull request requirements
+<Steps>
+  <Step title="Open or check an issue">
+    For larger changes or new features, discuss the approach on [GitHub Issues](https://github.com/nekochanfood/nyaw/issues) first.
+  </Step>
+  <Step title="Implement and verify locally">
+    Follow the guidelines for the area you are changing and ensure formatting, linting, and tests pass.
+  </Step>
+  <Step title="Open a pull request">
+    Use Conventional Commits (such as `feat:`, `fix:`, `docs:`) for commit messages and PR titles. PRs merge into `main` once CI checks pass and review approval is complete.
+  </Step>
+</Steps>
 
-- Write commit messages in the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) format.
-- All CI checks must pass.
+## Repository guidelines
 
-See the [development rules and code of conduct](https://github.com/nekochanfood/nyaw/blob/main/CODE_OF_CONDUCT.md) (in Japanese) for details.
+Refer to the relevant guide for the part of the monorepo you are working on:
 
-## Set up for development
+| Area | Guide |
+| --- | --- |
+| Monorepo layout and CI | [`AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md) |
+| Desktop / VR app (`apps/nyaw/`) | [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) |
+| Website (`apps/web/`) | [`apps/web/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/web/AGENT.md) |
+| Documentation (`docs/`) | [`docs/GUIDELINES.md`](https://github.com/nekochanfood/nyaw/blob/main/docs/GUIDELINES.md) |
+| Localisation (`locales/`) | [`locales/GUIDELINES.md`](https://github.com/nekochanfood/nyaw/blob/main/locales/GUIDELINES.md) |
 
-See [build from source](/en/docs/building) for how to build and run nyaw. Design notes and development rules are in the `AGENT.md` files of the repository (in Japanese).
+## Pull request rules
 
-| Scope      | Document                                                                                  | Contents                             |
-| ---------- | ----------------------------------------------------------------------------------------- | ------------------------------------ |
-| Repository | [`AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md)                     | Layout, CI and releases, commits     |
-| App        | [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) | Architecture, testing and code rules |
-| Website    | [`apps/web/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/web/AGENT.md)   | Layout, commands and publishing      |
+- `main` requires linear history.
+- When changing user-facing behaviour, update the matching documentation and locales (`ja` and `en`) in the same PR.
+- If you plan to distribute a modified build or fork, review the [Brand guidelines](/en/docs/brand-guidelines) first.

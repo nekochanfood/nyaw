@@ -1001,7 +1001,8 @@ impl NavTitle {
     }
 }
 
-/// ナビゲーションバー: パネル下部に配置し、パネルを操作する帯。左にタイトル（左寄せ）、右端に閉じるボタン（アイコンのみ、
+/// ナビゲーションバー: パネル下部に配置し、パネルを操作する帯。左端に `leading` のボタン、その右にタイトル（左寄せ）、
+/// 右端に閉じるボタン（アイコンのみ、
 /// id は `nav-close`）。`minimize` 指定時は最小化ボタン（マイナス、id は `nav-minimize`）に差し替わる。
 /// カード 1 枚の帯で角丸 `FULL`。押下時の処理（閉じる・最小化）は `on_close` で受け取る。
 /// ボタンはすべて右寄せ: `trailing`（パネル固有の操作）は閉じるボタンの左に、指定順で左から配置する。
@@ -1011,6 +1012,7 @@ impl NavTitle {
 /// 展開時はまず線がバーの上下中央へ降り、そこを中心に上下左右へ広がる（縮小時は逆に、縮んでから上がる）。
 /// 配置アンカー（バー上端の左右中央。所有者に付与・先頭からの距離で拡大に使用）とは別に、
 /// 展開アンカー（バーの中心）を持つ。中身はバー内に配置してバーと連動し、展開後半で不透明度のみで出現する。
+#[allow(clippy::too_many_arguments)]
 pub fn nav_bar(
     theme: &Theme,
     open: f32,
@@ -1018,6 +1020,7 @@ pub fn nav_bar(
     minimize: bool,
     close_tooltip: impl Into<SharedString>,
     on_close: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+    leading: Vec<Button>,
     trailing: Vec<Button>,
 ) -> Div {
     let (close_id, close_glyph) = if minimize {
@@ -1041,7 +1044,8 @@ pub fn nav_bar(
     // タイトルはバー左寄せ。長い場合もボタンに重ならないよう、右にボタン分の余白を確保して省略する。
     let buttons = (1 + trailing.len()) as f32 * (BUTTON_HEIGHT + spacing::SM) + spacing::SM;
     // 押せるタイトルはボタンの形（右端のボタンと同じく縁から `SM`）。文字の左端は押せないタイトルと同じ `XL` に揃う。
-    let title_left = if title.on_click.is_some() {
+    // 左端にボタンがあれば、その右に `SM` 空けて続ける。
+    let title_left = if title.on_click.is_some() || !leading.is_empty() {
         spacing::SM
     } else {
         spacing::XL
@@ -1102,6 +1106,8 @@ pub fn nav_bar(
                             .pl(px(title_left))
                             .pr(px(buttons))
                             .text_color(rgba(theme.neutral_text))
+                            .gap(px(spacing::SM))
+                            .children(leading)
                             .child(title)
                             .child(
                                 div()

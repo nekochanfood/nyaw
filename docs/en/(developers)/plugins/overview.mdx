@@ -1,0 +1,81 @@
+---
+title: Overview
+description: Architecture, folder layout, loading sources, and API map for nyaw plugins.
+icon: BookOpen
+---
+
+<Callout type="warn" title="Work in progress">
+  Plugin APIs and behaviour may change.
+</Callout>
+
+nyaw plugins are written in [Luau](https://luau.org/) to add custom VR panels and wrist watch faces. Each plugin runs inside a sandboxed Luau VM and renders declarative UI trees natively with nyaw's design system.
+
+<ShotCarousel
+  slides={[
+    {
+      name: "plugins-counter",
+      label: "Counter (example)",
+      alt: "The Counter example plugin rendered with nyaw UI",
+      width: 1024,
+      height: 768,
+    },
+    {
+      name: "dashboard-now-playing",
+      label: "Now playing (bundled)",
+      alt: "The bundled Now playing plugin built with nyaw.media and nyaw.ui",
+      width: 1024,
+      height: 768,
+    },
+  ]}
+/>
+
+## Key features
+
+- **Luau sandbox**: Excludes file and process APIs and enforces strict time, memory, and element budgets.
+- **Design system integration**: [`nyaw.ui`](/en/docs/plugins/api/ui) uses semantic theme roles so colours adapt automatically to light/dark themes and accent colours.
+- **Permission model**: APIs touching nyaw state require declarations in `plugin.toml` and explicit user approval.
+- **Hot reload**: Saving files reloads the plugin and redraws open pages automatically.
+
+## Folder and package layout
+
+A plugin is either a single folder or a ZIP archive renamed to `.nyawplugin`. Because `require` is not supported yet, all code lives in `init.luau`.
+
+| File | Required | Purpose |
+| --- | --- | --- |
+| `plugin.toml` | Required | ID, name, version, API version, and declared permissions |
+| `init.luau` | Required | Entry script that registers pages, watch faces, and timers |
+| `locales/<lang>.toml` | Optional | Translated strings for [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t) |
+
+<Details title="Package (.nyawplugin) layout rules">
+  - The `.nyawplugin` file extension is matched case-insensitively.
+  - Packages are read directly in memory without extracting to disk (both the `.nyawplugin` file itself and the unpacked total must be 8 MiB or less, with at most 4096 entries).
+  - Place `plugin.toml` at the archive root or inside a single top-level folder. Archives containing `..`, absolute paths, or symbolic links are rejected.
+  - Use a folder during development for hot reload, and a `.nyawplugin` package for distribution.
+</Details>
+
+## Loading sources
+
+| Source | Location | Activation |
+| --- | --- | --- |
+| **Bundled** | Embedded in nyaw (`apps/nyaw/plugins/bundled`) | Always active (reserved namespace `net.chanfoo.nyaw`) |
+| **Development** | `--plugins=<dir>` | Runs without approval (unless pointing at the install folder) |
+| **Installed** | OS plugin install folder | Paused until enabled by the user in Settings |
+
+## API map
+
+| Namespace | Purpose | Permission |
+| --- | --- | --- |
+| [`nyaw`](/en/docs/plugins/api/nyaw) | Page registration (`page`), translations (`t`), logging (`print`) | None |
+| [`nyaw.ui`](/en/docs/plugins/api/ui) | Layout, text, icons, images, buttons, switches, sliders, progress | None (`media` for `media:*`) |
+| [`nyaw.watch`](/en/docs/plugins/api/watch) | Custom wrist watch faces (`face`) | None |
+| [`nyaw.timer`](/en/docs/plugins/api/timer) | Delayed (`after`), repeating (`every`), cancel (`cancel`) | None |
+| [`nyaw.json`](/en/docs/plugins/api/json) | JSON serialisation (`encode`, `decode`) | None |
+| [`nyaw.media`](/en/docs/plugins/api/media) | Playback state (`current`) and controls | `media` |
+
+Type definitions live in [`apps/nyaw/plugins/nyaw.d.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau) and examples in [`apps/nyaw/plugins/examples`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples).
+
+## Next steps
+
+- [Getting started](/en/docs/plugins/getting-started): Create and run your first plugin
+- [Manifest and permissions](/en/docs/plugins/manifest): `plugin.toml` fields and approval flow
+- [Runtime and limits](/en/docs/plugins/runtime): Sandbox rules, budgets, and recovery

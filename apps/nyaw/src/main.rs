@@ -17,13 +17,29 @@ fn main() -> ExitCode {
     if std::env::args().any(|a| a == "--console") {
         os::attach_console();
     }
+    // 動いている間はロックを持つ（パッケージを開いたときに、動いている nyaw があるかを知るため）。パッケージを写すだけの
+    // 起動（動いている nyaw があるとき）は、ログのファイルを開かない（動いている nyaw のログを入れ替えないため）。
+    let instance = os::data_dir().and_then(|d| os::hold_instance(&d.join("instance.lock")).ok());
+    let opens_package = std::env::args().skip(1).any(|a| is_package_arg(&a));
+    let copy_only = opens_package && matches!(instance, Some(None));
     let config = config::load();
-    init_logger(config.as_ref().ok().and_then(|c| c.logger.level.clone()));
+    init_logger(
+        config.as_ref().ok().and_then(|c| c.logger.level.clone()),
+        !copy_only,
+    );
     let config = config.unwrap_or_else(|e| {
         logger::warn!("failed to read config file, starting with defaults", path = ?config::path(), error = e);
         config::Config::default()
     });
     let args = Args::parse(std::env::args().skip(1));
+    if !args.packages.is_empty() {
+        install_packages(&args.packages);
+        // 動いている nyaw があれば、その見張りが一覧に出すので、画面は起動しない（更新や SteamVR の自動起動の切り替えも
+        // 頼まれていれば、それに進む）。
+        if copy_only && !args.update && args.steamvr_autostart.is_none() {
+            return ExitCode::SUCCESS;
+        }
+    }
     if args.update {
         // 更新だけの起動でも環境は記録する（ランタイムとデバイスは無い）。
         log_diagnostics(None, &kernel::vr::DeviceNames::default(), None);
@@ -48,6 +64,7 @@ fn main() -> ExitCode {
     if let Some(on) = args.steamvr_autostart {
         return steamvr_autostart(kernel, on);
     }
+    plugins::set_dev_dirs(args.plugins.clone());
     let saved = Preferences::load(kernel.app_config());
     // ダッシュボードのデバッグボタンで開く画面は Testing、設定ボタンで開く画面は Testing の設定画面（内容はプレースホルダー）。
     let mut panels = vec![app_shell::spec(
@@ -73,6 +90,42 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 引数 `a` がプラグインのパッケージのパスか（ファイルの関連付けで渡される）。
+fn is_package_arg(a: &str) -> bool {
+    !a.starts_with('-') && plugins::is_package(std::path::Path::new(a))
+}
+
+/// パッケージ（`.nyawplugin`。ファイルの関連付けで開かれたもの）を検査して、インストール先に写す。一覧に出すのは
+/// プラグインの見張り（動いている nyaw があればその nyaw、無ければこれから起動する nyaw）。有効にするのは利用者。
+fn install_packages(packages: &[PathBuf]) {
+    let Some(root) = plugins::installed_dir() else {
+        os::error_dialog(
+            identity::NYAW.name,
+            "プラグインのインストール先が分かりませんでした",
+        );
+        return;
+    };
+    for package in packages {
+        match plugins::install(package, &root) {
+            Ok(to) => logger::info!(
+                "plugin package installed",
+                from = package.display(),
+                to = to.display()
+            ),
+            Err(e) => {
+                logger::warn!(
+                    "cannot install the plugin package",
+                    path = package.display(),
+                    error = e
+                );
+                let name = package.file_name().unwrap_or_default().to_string_lossy();
+                let message = format!("プラグインをインストールできませんでした（{name}）\n{e}");
+                os::error_dialog(identity::NYAW.name, &message);
+            }
+        }
+    }
+}
+
 /// 起動時の診断情報（版・配布形式・環境・ランタイム・デバイス）を 1 つの塊として記録する。
 /// 版はリリース時の表示形（`updater::VERSION`）を使い、`v` を付ける。
 fn log_diagnostics(
@@ -89,11 +142,12 @@ fn log_diagnostics(
     );
 }
 
-/// `--update`: 画面を起動せずに更新する。適用した場合は、`--update` を除いた引数で更新後の版が起動する。
+/// `--update`: 画面を起動せずに更新する。適用した場合は、`--update` とパッケージ（もうインストールしたので、更新の間に
+/// 入れた新しい版を古い版で置き換えないよう）を除いた引数で、更新後の版が起動する。
 fn update(channel: preferences::UpdateChannel) -> ExitCode {
     let relaunch = std::env::args()
         .skip(1)
-        .filter(|a| a != "--update")
+        .filter(|a| a != "--update" && !is_package_arg(a))
         .collect();
     match updater::update_headless(channel, relaunch) {
         Ok(Some(release)) => {
@@ -143,6 +197,10 @@ struct Args {
     steamvr_autostart: Option<bool>,
     /// `--profile` で `Some(None)`（既定のダンプ先）、`--profile=PATH` で `Some(Some(PATH))`。
     profile: Option<Option<PathBuf>>,
+    /// `--plugins=DIR`（複数可）: 下の各フォルダーをプラグインとして読み込み、変更を見張る（開発用）。
+    plugins: Vec<PathBuf>,
+    /// プラグインのパッケージ（`.nyawplugin`。ファイルの関連付けで渡される）。
+    packages: Vec<PathBuf>,
 }
 
 impl Args {
@@ -163,6 +221,14 @@ impl Args {
             }
             if a == "--update" {
                 out.update = true;
+                continue;
+            }
+            if is_package_arg(&a) {
+                out.packages.push(PathBuf::from(a));
+                continue;
+            }
+            if let Some(dir) = a.strip_prefix("--plugins=") {
+                out.plugins.push(PathBuf::from(dir));
                 continue;
             }
             if let Some(value @ ("on" | "off")) = a.strip_prefix("--steamvr-autostart=") {
@@ -207,13 +273,16 @@ fn start_profiler(path: Option<PathBuf>) -> profiler::Profiler {
 }
 
 /// 標準エラー出力と `os::log_dir()/nyaw.log` に出力するロガーを初期化する。レベルの優先順位は `NYAW_LOG` > 設定ファイルの `logger.level`（既定 info）。
-fn init_logger(from_config: Option<String>) {
+/// `to_file` が偽なら、ログのファイルには書かない（標準エラーだけ）。
+fn init_logger(from_config: Option<String>, to_file: bool) {
     let requested = std::env::var("NYAW_LOG")
         .ok()
         .filter(|value| !value.is_empty())
         .or(from_config);
     let level = requested.as_deref().and_then(|s| s.parse().ok());
-    let path = os::log_dir().map(|d| d.join("nyaw.log"));
+    let path = os::log_dir()
+        .filter(|_| to_file)
+        .map(|d| d.join("nyaw.log"));
     let file = path.as_ref().map(logger::FileSink::create);
 
     let mut logger = Logger::new(level.unwrap_or(Level::Info)).sink(StderrSink);
@@ -241,7 +310,8 @@ fn init_logger(from_config: Option<String>) {
             path = p.display(),
             error = e
         ),
-        (None, _) => logger::warn!("no log file location, using stderr only"),
+        (None, _) if to_file => logger::warn!("no log file location, using stderr only"),
+        (None, _) => {}
     }
 }
 
@@ -251,6 +321,19 @@ mod tests {
 
     fn parse(args: &[&str]) -> Args {
         Args::parse(args.iter().map(|s| s.to_string()))
+    }
+
+    /// 関連付けで渡されたパッケージは、ランタイムの指定と取り違えない。
+    #[test]
+    fn package_paths_are_not_a_runtime() {
+        assert_eq!(
+            parse(&["C:\\Downloads\\clock.NyawPlugin", "--novr"]),
+            Args {
+                runtime: Some("--novr".into()),
+                packages: vec![PathBuf::from("C:\\Downloads\\clock.NyawPlugin")],
+                ..Args::default()
+            }
+        );
     }
 
     #[test]
@@ -311,6 +394,14 @@ mod tests {
             Args {
                 runtime: Some("--openvr".into()),
                 steamvr_autostart: Some(false),
+                ..Args::default()
+            }
+        );
+        assert_eq!(
+            parse(&["--plugins=a", "--novr", "--plugins=b/c"]),
+            Args {
+                runtime: Some("--novr".into()),
+                plugins: vec![PathBuf::from("a"), PathBuf::from("b/c")],
                 ..Args::default()
             }
         );

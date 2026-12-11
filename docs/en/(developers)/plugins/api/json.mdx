@@ -1,0 +1,67 @@
+---
+title: nyaw.json
+description: API reference for converting between Luau values and JSON strings with encode and decode.
+icon: BracketsCurly
+---
+
+`nyaw.json` converts between Luau values and JSON strings.
+
+## Functions
+
+| Function | Signature | Description |
+| --- | --- | --- |
+| `nyaw.json.encode` | `(value: any) -> string` | Serialises a Luau value into JSON. |
+| `nyaw.json.decode` | `(text: string) -> any` | Parses a JSON string into a Luau value. |
+
+## `nyaw.json.encode(value)`
+
+Serialises a table, string, number, boolean, or `nil` into a JSON string.
+
+```luau
+nyaw.json.encode(value: any) -> string
+```
+
+<Details title="Conversion rules and errors">
+  - Tables with consecutive 1-based integer keys encode as JSON arrays (`[...]`).
+  - Tables with string keys encode as JSON objects (`{...}`). Mixed tables with both encode as JSON arrays and drop string keys.
+  - Functions, threads, and cyclic tables raise a runtime error.
+</Details>
+
+## `nyaw.json.decode(text)`
+
+Parses a JSON string into a Luau value. Malformed JSON raises a runtime error, so wrap untrusted input in `pcall`.
+
+```luau
+nyaw.json.decode(text: string) -> any
+```
+
+### Checking for `null`
+
+JSON `null` decodes to a dedicated `userdata` sentinel rather than Luau `nil`. Compare against `nyaw.json.decode("null")` to detect it.
+
+```luau
+local JSON_NULL = nyaw.json.decode("null")
+local ok, data = pcall(nyaw.json.decode, rawText)
+if not ok then
+	print("failed to decode json:", data)
+elseif type(data) ~= "table" then
+	print("expected a JSON object")
+elseif data.value == nil or data.value == JSON_NULL then
+	print("value is missing or null")
+end
+```
+
+## Example
+
+```luau title="init.luau"
+--!strict
+local payload = {
+	name = "Counter",
+	count = 42,
+	tags = { "vr", "utility" },
+}
+
+local encoded = nyaw.json.encode(payload)
+local decoded = nyaw.json.decode(encoded)
+print(decoded.name, decoded.count)
+```

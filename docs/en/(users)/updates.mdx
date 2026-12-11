@@ -1,51 +1,67 @@
 ---
-title: Updates and autostart
-description: Update nyaw, and start it together with SteamVR.
+title: How to update
+description: Update nyaw to the latest version.
 icon: ArrowsClockwise
+env: [os, runtime]
 ---
 
-In the examples below, replace `nyaw` with the executable shown in [usage](/en/docs/usage).
+nyaw checks GitHub Releases, verifies downloads with SHA-256, applies updates for your package format, and relaunches automatically.
 
-## Update nyaw
+## Update inside VR
 
-Update from the settings screen in the app, or from the command line:
+<Steps>
+  <Step title="Open update settings">
+    Go to **Settings → General → Updates**. When a newer build is available, a notice also appears on the dashboard.
+  </Step>
+  <Step title="Download and apply">
+    Select the update button to download, verify, apply the matching installer or package, and relaunch automatically.
+  </Step>
+</Steps>
 
-```sh
-nyaw --update
-```
-
-The command updates nyaw without opening its panels. After applying an update, it starts the new version with the remaining arguments.
+<Shot
+  name="settings-general"
+  alt="The Updates row in Settings → General"
+  width={1024}
+  height={768}
+  rect={[350, 165, 644, 64, 16]}
+/>
 
 ### Update channel
 
-To receive pre-releases as well, choose "Nightly (includes pre-releases)" under "Update channel" in the settings.
+Choose which release stream to follow under **Settings → General → Updates**.
 
-### How Windows is updated
+<Spec options="Stable, Nightly" defaultValue="Stable" />
 
-nyaw downloads the new installer and applies it without showing its windows. Administrator rights are not needed.
+## How updates are applied
 
-### How Linux packages are updated
+<Env os="windows">
+  The Windows installer runs silently, waits for the nyaw process that started the update to exit, replaces the files, and relaunches nyaw automatically.
+</Env>
 
-| Package                     | How it is updated        | Requirement                           |
-| --------------------------- | ------------------------ | ------------------------------------- |
-| `AppImage`, `tar.gz`        | Replaces the files       | Write access to their location        |
-| `deb`, `rpm`, `pkg.tar.zst` | Uses the package manager | A running polkit authentication agent |
+<Env os="linux">
+  Updates match the package format you installed:
 
-<Callout type="info" title="appimageupdatetool">
-  If you use `appimageupdatetool`, pass `--overwrite` to replace the same file. Saving under another
-  name leaves the old path registered for SteamVR autostart.
-</Callout>
+  - **AppImage**: Replaces the AppImage file in place so paths and auto-launch entries stay valid (also works with `appimageupdatetool` for delta updates).
+  - **tar.gz**: Replaces files inside the extracted directory and relaunches.
+  - **deb / rpm / pkg.tar.zst**: Prompts for administrator authentication via polkit (`pkexec`), updates through the system package manager, and relaunches.
+</Env>
 
-## Start with SteamVR [#autostart]
+<Details title="Updating from the command line (--update)">
+  Run `nyaw --update` to check and apply updates without opening the UI. When an update is installed, nyaw relaunches automatically without `--update` or any `.nyawplugin` package arguments that were passed. On Windows, arguments containing whitespace or double quotes are also excluded on relaunch; if you need those arguments, relaunch nyaw manually with them after the update completes. When combined with a `.nyawplugin` argument, the two steps are independent: a failed package copy still proceeds to update, and a failed or cancelled update leaves the copied package on disk (verify both results separately, and omit the package path if retrying `nyaw --update` alone). On Windows, if another nyaw instance is already running, the installer only waits for the `--update` process itself and the command exits once the installer launches—verify success from the relaunched build version, or check `nyaw-update\installer.log` in your temporary directory (`%TEMP%\nyaw-update\installer.log`) if nyaw does not relaunch.
+</Details>
 
-Turn autostart on or off with "Launch with SteamVR" in the settings screen. While SteamVR is running, you can also use these commands:
+## Automatic launch [#autostart]
 
-```sh
-nyaw --steamvr-autostart=on   # Turn on
-nyaw --steamvr-autostart=off  # Turn off
-```
+<Env runtime="steamvr">
+  Enable automatic launch in **Settings → General** so SteamVR starts nyaw automatically, or run the following while SteamVR is running:
 
-<Callout type="warn">
-  SteamVR keeps the file path from the moment you turn autostart on. After moving or renaming the
-  executable, turn it on again.
-</Callout>
+  ```bash
+  nyaw --steamvr-autostart=on
+  ```
+
+  Pass `off` to disable it. If you manually move or rename an AppImage, toggle auto-launch off and back on to update the registered path.
+</Env>
+
+<Env runtime="openxr">
+  OpenXR does not define a standard auto-launch registry. Configure automatic launch through your OpenXR runtime (such as WiVRn or Monado) or your desktop environment's startup settings.
+</Env>

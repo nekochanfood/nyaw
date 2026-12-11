@@ -10,8 +10,19 @@ use serde::Deserialize;
 
 use crate::roles::{Role, Roles};
 
-/// ダッシュボードのバーのボタン: 名前と、描かれた範囲の左端からボタンの中心までの距離（px）。
-pub const BAR_BUTTONS: [(&str, u32); 2] = [("clock", 143), ("monitor", 310)];
+/// ダッシュボードのバーのボタンの名前（[`is_bar_button`]）。
+pub const BAR_BUTTONS: [&str; 5] = ["menu", "clock", "now-playing", "launcher", "monitor"];
+
+/// nyaw に同梱しているプラグインの ID（`open_plugin` の事前検査用）。
+const BUNDLED_PLUGINS: [&str; 1] = ["net.chanfoo.nyaw.now-playing"];
+
+/// `name` がその撮影で押せるバーのボタンかどうかを返す（`now-playing` は `media` 指定時のみ）。
+pub fn is_bar_button(name: &str, has_media: bool) -> bool {
+    match name {
+        "now-playing" => has_media,
+        _ => BAR_BUTTONS.contains(&name),
+    }
+}
 /// コントローラーのボタンの名前（`tap`、`hold`）。
 pub const BUTTONS: [&str; 3] = ["trigger", "grab", "x"];
 /// テーマの名前。
@@ -77,7 +88,101 @@ pub struct Shot {
     pub each_look: bool,
     /// この撮影だけで撮る見た目（省くと台本の `looks`）
     pub looks: Option<Vec<Look>>,
+    /// 通知センターに並べる見本の通知（省くと空）
+    #[serde(default)]
+    pub notifications: Vec<SampleNotification>,
+    /// 再生中パネルとバーに表示する見本のメディア（省くとなし）
+    #[serde(default)]
+    pub media: Option<SampleMedia>,
+    /// ランチャーの「すべてのアプリ」に並べる見本のアプリ（省くと OS の一覧）
+    #[serde(default)]
+    pub apps: Option<Vec<SampleApp>>,
+    /// ランチャーの「実行中のアプリ」に並べる見本のウィンドウ（省くと OS の一覧）
+    #[serde(default)]
+    pub windows: Option<Vec<SampleWindow>>,
+    /// 撮影に使う見本のプラグイン（台本のフォルダからの相対パス）
+    #[serde(default)]
+    pub plugins: Vec<SamplePlugin>,
     pub steps: Vec<Step>,
+}
+
+/// 撮影に使う見本のプラグイン。
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SamplePlugin {
+    /// プラグインのフォルダー（`plugin.toml` を置く場所。台本のフォルダからの相対パス）
+    pub path: PathBuf,
+    /// インストール済みのプラグインを有効にした状態で始めるか
+    #[serde(default)]
+    pub enabled: bool,
+    /// ダッシュボードのバーに固定した状態で始めるか
+    #[serde(default)]
+    pub pinned: bool,
+    /// `--plugins` の開発用プラグインとして読み込むか（`false` ならインストール先に置く）
+    #[serde(default)]
+    pub dev: bool,
+}
+
+/// 通知センターに並べる見本の通知。
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SampleNotification {
+    pub app: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    /// 現在の時計から何分前に届いたか（省くと 0）
+    #[serde(default)]
+    pub minutes_ago: u64,
+}
+
+/// ランチャーの「すべてのアプリ」に並べる見本のアプリ。
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SampleApp {
+    pub name: String,
+    #[serde(default)]
+    pub exe: Option<String>,
+}
+
+/// ランチャーの「実行中のアプリ」に並べる見本のウィンドウ。
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SampleWindow {
+    pub title: String,
+    #[serde(default)]
+    pub app: Option<String>,
+}
+
+/// 再生中パネルに表示する見本のメディア。
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SampleMedia {
+    pub app: String,
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub album: String,
+    #[serde(default)]
+    pub position_secs: u64,
+    #[serde(default)]
+    pub duration_secs: Option<u64>,
+    #[serde(default = "default_playing")]
+    pub playing: bool,
+    #[serde(default = "default_sessions")]
+    pub sessions: usize,
+    /// ジャケット画像（台本のフォルダからの相対パス）
+    #[serde(default)]
+    pub art: Option<String>,
+}
+
+fn default_playing() -> bool {
+    true
+}
+
+fn default_sessions() -> usize {
+    1
 }
 
 impl Shot {
@@ -106,6 +211,8 @@ pub enum Step {
     Tutorial(usize),
     /// ダッシュボードのバーのボタンを押す（[`BAR_BUTTONS`]）
     Press(String),
+    /// 読み込んだプラグインのページを開く（プラグインの ID）
+    OpenPlugin(String),
     /// パネルの 1 点を指す
     Point(Target),
     /// パネルの 1 点をトリガーで押す
@@ -126,6 +233,9 @@ pub enum Step {
     Hide(String),
     /// 隠したパネルを出し、動き終わるまで待つ
     Show(String),
+    /// その役割のパネルの角を、掴んで大きさを変えられるようにする（ウィンドウを映したパネルと同じ。モニターを映したパネルは
+    /// 本番では角で変えられないので、角を囲む線を撮るために使う）
+    Resizable(String),
     /// 設定と時計を変える
     Set(Settings),
     /// 文言を差し替える（鍵と文言の表）
@@ -395,14 +505,50 @@ impl Script {
                     }
                 }
             };
+            if let Some(art) = shot.media.as_ref().and_then(|m| m.art.as_deref())
+                && !self.dir.join(art).is_file()
+            {
+                e(format!("no image for media.art: {art}"));
+            }
+            let mut known_plugins: BTreeSet<String> =
+                BUNDLED_PLUGINS.iter().map(|id| (*id).to_string()).collect();
+            for plugin in &shot.plugins {
+                let dir = self.dir.join(&plugin.path);
+                let manifest = dir.join("plugin.toml");
+                if !dir.is_dir() {
+                    e(format!("no plugin folder: {}", plugin.path.display()));
+                } else if !manifest.is_file() {
+                    e(format!("no plugin.toml in {}", plugin.path.display()));
+                } else {
+                    match std::fs::read_to_string(&manifest)
+                        .map_err(|err| err.to_string())
+                        .and_then(|t| check_plugin_manifest(&t))
+                    {
+                        Ok(id) => {
+                            known_plugins.insert(id);
+                        }
+                        Err(reason) => e(format!(
+                            "invalid plugin.toml in {}: {reason}",
+                            plugin.path.display()
+                        )),
+                    }
+                }
+            }
+            let has_media = shot.media.is_some();
             let mut recording = false;
             for step in &shot.steps {
                 match step {
-                    Step::Press(name) if !BAR_BUTTONS.iter().any(|(n, _)| n == name) => {
+                    Step::Press(name) if !is_bar_button(name, has_media) => {
                         e(format!("no button {name} on the bar"));
                     }
+                    Step::OpenPlugin(id) if !known_plugins.contains(id) => {
+                        e(format!("no plugin {id} (add it to plugins)"));
+                    }
                     Step::Point(target) | Step::Click(target) => role(target.role(), &mut e),
-                    Step::Until(name) | Step::Hide(name) | Step::Show(name) => role(name, &mut e),
+                    Step::Until(name)
+                    | Step::Hide(name)
+                    | Step::Show(name)
+                    | Step::Resizable(name) => role(name, &mut e),
                     Step::Tap(button)
                     | Step::Hold(Hold::Down(button) | Hold::Set { button, .. })
                         if !BUTTONS.contains(&button.as_str()) =>
@@ -576,6 +722,49 @@ pub fn scripts(dir: &Path) -> Result<Vec<PathBuf>, String> {
         .collect();
     paths.sort();
     Ok(paths)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PluginManifest {
+    id: String,
+    #[allow(dead_code)]
+    name: String,
+    #[allow(dead_code)]
+    version: String,
+    api: u32,
+    #[serde(default)]
+    permissions: Vec<String>,
+}
+
+/// `plugin.toml` の書式を、`plugins::Manifest::parse` と同じ規則で確かめる（`studio` のライブラリは `plugins` に依存しないため）。
+fn check_plugin_manifest(text: &str) -> Result<String, String> {
+    const API: u32 = 1;
+    const RESERVED: &str = "net.chanfoo.nyaw";
+    const PERMISSIONS: &[&str] = &["media"];
+    const MAX_ID: usize = 128;
+
+    let m: PluginManifest = toml::from_str(text).map_err(|e| e.message().to_string())?;
+    let valid_part = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with('-')
+            && !s.ends_with('-')
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    if m.id.len() > MAX_ID || m.id.split('.').count() < 3 || !m.id.split('.').all(valid_part) {
+        return Err(format!("invalid plugin id: {:?}", m.id));
+    }
+    if m.id == RESERVED || m.id.starts_with(&format!("{RESERVED}.")) {
+        return Err(format!("plugin id {:?} is reserved", m.id));
+    }
+    if m.api != API {
+        return Err(format!("plugin api {} is not supported", m.api));
+    }
+    if let Some(p) = (m.permissions.iter()).find(|p| !PERMISSIONS.contains(&p.as_str())) {
+        return Err(format!("unknown permission: {p:?}"));
+    }
+    Ok(m.id)
 }
 
 #[cfg(test)]
@@ -854,6 +1043,7 @@ name = "a"
 steps = [
   { hide = "ghost" },
   { show = "phantom" },
+  { resizable = "wraith" },
   { strip = { role = "spook", out = "s/{look}.webp" } },
   { strip = { role = "dashboard", out = "t/{look}.webp", fps = 30 } },
   "stop",
@@ -863,6 +1053,7 @@ steps = [
         for wanted in [
             "no role ghost",
             "no role phantom",
+            "no role wraith",
             "no role spook",
             "a: strip while recording",
         ] {
@@ -901,6 +1092,167 @@ steps = [{ strip = { role = "nav-bar", out = "n/{look}.webp" } }, "stop"]
         );
         assert!(load(Path::new("no/such/file.toml")).is_err());
         assert!(scripts(Path::new("no/such/dir")).is_err());
+    }
+
+    #[test]
+    fn sample_data_and_bar_buttons_parse() {
+        let s = script(
+            r##"
+[[shot]]
+name = "samples"
+notifications = [
+  { app = "Calendar", title = "Team sync", body = "Starts in 10 minutes", minutes_ago = 5 },
+  { app = "Mail", title = "Release notes" },
+]
+media = { app = "Music", title = "Morning Light", artist = "Quiet Harbor", position_secs = 84, duration_secs = 225, sessions = 2 }
+apps = [
+  { name = "Browser", exe = "browser.exe" },
+  { name = "Notes" },
+]
+windows = [
+  { title = "nyaw Docs", app = "browser.exe" },
+  { title = "Scratchpad" },
+]
+steps = [{ press = "menu" }, { press = "clock" }, { press = "now-playing" }, { press = "launcher" }, { press = "monitor" }]
+
+[[shot]]
+name = "media-defaults"
+media = { app = "Music", title = "Night Breeze" }
+steps = [{ press = "now-playing" }]
+"##,
+        )
+        .unwrap();
+        let shot = &s.shots[0];
+        assert_eq!(shot.notifications.len(), 2);
+        assert_eq!(shot.notifications[0].minutes_ago, 5);
+        assert_eq!(shot.notifications[1].body, "");
+        let media = shot.media.as_ref().unwrap();
+        assert_eq!(media.title, "Morning Light");
+        assert!(media.playing);
+        assert_eq!(media.sessions, 2);
+        assert_eq!(shot.apps.as_ref().unwrap().len(), 2);
+        assert_eq!(shot.windows.as_ref().unwrap().len(), 2);
+        let defaults = s.shots[1].media.as_ref().unwrap();
+        assert!(defaults.playing);
+        assert_eq!(defaults.sessions, 1);
+        assert!(is_bar_button("menu", false));
+        assert!(is_bar_button("clock", false));
+        assert!(!is_bar_button("now-playing", false));
+        assert!(is_bar_button("now-playing", true));
+        assert!(is_bar_button("launcher", false));
+        assert!(is_bar_button("monitor", true));
+        assert!(!is_bar_button("unknown", true));
+
+        let missing_art = errors(
+            r#"
+[[shot]]
+name = "bad-media"
+media = { app = "Music", title = "Song", art = "missing.webp" }
+steps = []
+
+[[shot]]
+name = "no-media-press"
+steps = [{ press = "now-playing" }]
+"#,
+        );
+        assert!(
+            missing_art.contains("bad-media: no image for media.art: missing.webp"),
+            "{missing_art}"
+        );
+        assert!(
+            missing_art.contains("no-media-press: no button now-playing on the bar"),
+            "{missing_art}"
+        );
+    }
+
+    #[test]
+    fn sample_plugins_and_open_plugin_parse_and_check() {
+        let dir = std::env::temp_dir().join(format!("studio-plugin-test-{}", std::process::id()));
+        let good = dir.join("good");
+        let empty = dir.join("empty");
+        let invalid = dir.join("invalid");
+        std::fs::create_dir_all(&good).unwrap();
+        std::fs::create_dir_all(&empty).unwrap();
+        std::fs::create_dir_all(&invalid).unwrap();
+        std::fs::write(
+            good.join("plugin.toml"),
+            "id = \"com.example.a\"\nname = \"A\"\nversion = \"1.0.0\"\napi = 1\npermissions = [\"media\"]\n",
+        )
+        .unwrap();
+        std::fs::write(invalid.join("plugin.toml"), "id = \"com.example.a\"\n").unwrap();
+
+        assert!(
+            check_plugin_manifest("id = \"bad\"\nname = \"A\"\nversion = \"1\"\napi = 1").is_err()
+        );
+        assert!(
+            check_plugin_manifest(
+                "id = \"net.chanfoo.nyaw.x\"\nname = \"A\"\nversion = \"1\"\napi = 1"
+            )
+            .is_err()
+        );
+        assert!(
+            check_plugin_manifest("id = \"com.example.a\"\nname = \"A\"\nversion = \"1\"\napi = 2")
+                .is_err()
+        );
+        assert!(
+            check_plugin_manifest(
+                "id = \"com.example.a\"\nname = \"A\"\nversion = \"1\"\napi = 1\npermissions = [\"net\"]"
+            )
+            .is_err()
+        );
+
+        let s = parse(
+            &format!(
+                r#"{HEAD}
+[[shot]]
+name = "ok"
+plugins = [
+  {{ path = "good", enabled = true, pinned = true }},
+  {{ path = "good", dev = true }},
+]
+steps = [{{ open_plugin = "com.example.a" }}, {{ open_plugin = "net.chanfoo.nyaw.now-playing" }}]
+"#
+            ),
+            &dir,
+        )
+        .unwrap();
+        assert_eq!(s.shots[0].plugins.len(), 2);
+        assert!(s.shots[0].plugins[0].enabled);
+        assert!(s.shots[0].plugins[0].pinned);
+        assert!(!s.shots[0].plugins[0].dev);
+        assert!(s.shots[0].plugins[1].dev);
+        assert_eq!(
+            s.shots[0].steps,
+            [
+                Step::OpenPlugin("com.example.a".into()),
+                Step::OpenPlugin("net.chanfoo.nyaw.now-playing".into()),
+            ]
+        );
+
+        let err = parse(
+            &format!(
+                r#"{HEAD}
+[[shot]]
+name = "bad"
+plugins = [
+  {{ path = "missing" }},
+  {{ path = "empty" }},
+  {{ path = "invalid" }},
+]
+steps = [{{ open_plugin = "com.example.typo" }}]
+"#
+            ),
+            &dir,
+        )
+        .unwrap_err();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(err.contains("bad: no plugin folder: missing"), "{err}");
+        assert!(err.contains("bad: no plugin.toml in empty"), "{err}");
+        assert!(err.contains("bad: invalid plugin.toml in invalid"), "{err}");
+        assert!(
+            err.contains("bad: no plugin com.example.typo (add it to plugins)"),
+            "{err}"
+        );
     }
 
     /// 実際の台本（apps/web/studio）が読めて、誤りがない。

@@ -1,6 +1,7 @@
 //! 舞台: novr のエミュレーター（窓なし）で nyaw を本番と同じパネルで起動し、オーバーレイの状態を写し取りながら、
 //! 台本の手順を別のスレッドで実行する。
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -201,10 +202,40 @@ pub fn run(run: &str) -> ExitCode {
         board: panels.clone(),
     };
     desktop::show_one_screen();
+    dashboard::hide_debug_menu();
+    let shot = &script.shots[index];
+    if let Some(apps) = &shot.apps {
+        let sample = apps
+            .iter()
+            .enumerate()
+            .map(|(i, app)| desktop::InstalledApp {
+                name: app.name.clone(),
+                id: format!("sample-app-{i}"),
+                exe: app.exe.clone(),
+                icon: None,
+            })
+            .collect();
+        desktop::set_sample_apps(Some(sample));
+    }
+    if let Some(windows) = &shot.windows {
+        let sample = windows
+            .iter()
+            .enumerate()
+            .map(|(i, win)| {
+                let mut source = desktop::mock::with_target(
+                    desktop::mock::source(&win.title, desktop::SourceKind::Window),
+                    (i + 1) as isize,
+                );
+                source.app = win.app.clone();
+                source
+            })
+            .collect();
+        desktop::set_sample_windows(Some(sample));
+    }
     // 遠いパネルの解像度を下げない。
     let mut config = Config::default();
     config.kernel.lod_quality = LodQuality::Off;
-    config.app = script.shots[index].config.clone();
+    config.app = shot.config.clone();
     // 見た目ごとに起動し直すときは、その見た目で始める。
     if let [look] = &looks[..] {
         put(&mut config.app, "design", "theme", &look.theme);
@@ -213,8 +244,81 @@ pub fn run(run: &str) -> ExitCode {
     if let Some(clock) = &script.clock {
         i18n::set_now(Some(script::clock(clock).expect("checked when loaded")));
     }
-    let kernel = Kernel::with_backend(Box::new(stage) as Box<dyn VrBackend>, config);
+    let mut kernel = Kernel::with_backend(Box::new(stage) as Box<dyn VrBackend>, config);
+    if !shot.notifications.is_empty() {
+        use kernel::subsystems::notifications::{App as NoteApp, Notification, Notifications};
+        let now = std::time::SystemTime::from(i18n::now());
+        let list = shot
+            .notifications
+            .iter()
+            .enumerate()
+            .map(|(i, note)| Notification {
+                id: (i + 1) as u32,
+                app: NoteApp {
+                    id: format!("sample-note-app-{i}"),
+                    name: note.app.clone(),
+                    icon: None,
+                },
+                title: note.title.clone(),
+                body: note.body.clone(),
+                arrived: now
+                    .checked_sub(Duration::from_secs(note.minutes_ago * 60))
+                    .unwrap_or(now),
+                url: None,
+                actions: Vec::new(),
+            })
+            .collect();
+        let (notifications, _rx) = Notifications::fixed(list);
+        kernel.set_notifications(notifications);
+    }
+    if let Some(sample) = &shot.media {
+        use kernel::subsystems::media::{App as MediaApp, Controls, Media, NowPlaying};
+        let (art, backdrop, light) = match &sample.art {
+            Some(rel) => {
+                let path = script.dir.join(rel);
+                let decoded = studio::media::decode(&path)
+                    .unwrap_or_else(|e| panic!("failed to load sample media art: {e}"));
+                let (art, backdrop, light) = kernel::subsystems::media::artwork_from_rgba(
+                    decoded.width,
+                    decoded.height,
+                    decoded.rgba,
+                )
+                .expect("valid sample media art");
+                (Some(art), Some(backdrop), Some(light))
+            }
+            None => (None, None, None),
+        };
+        let now = NowPlaying {
+            title: sample.title.clone(),
+            artist: sample.artist.clone(),
+            album: sample.album.clone(),
+            playing: sample.playing,
+            position: Duration::from_secs(sample.position_secs),
+            duration: sample.duration_secs.map(Duration::from_secs),
+            at: Instant::now(),
+            app: MediaApp {
+                id: "sample-media-app".into(),
+                name: sample.app.clone(),
+                icon: None,
+                exe: None,
+            },
+            art,
+            backdrop,
+            light,
+            controls: Controls {
+                play_pause: true,
+                next: true,
+                previous: true,
+                seek: sample.duration_secs.is_some(),
+                raise: true,
+            },
+            sessions: sample.sessions.max(1),
+        };
+        let (media, _rx) = Media::fixed(Some(now));
+        kernel.set_media(media);
+    }
     let saved = preferences::Preferences::load(kernel.app_config());
+    setup_plugins(&script.dir, &shot.plugins);
     // 本番（nyaw の src/main.rs）と同じパネル: wrist（ダッシュボードと通知を含む）、指す絵、初回だけセットアップ。
     let mut specs = vec![app_shell::spec(
         &kernel.settings(),
@@ -273,4 +377,89 @@ fn put(table: &mut toml::Table, section: &str, key: &str, value: &str) {
         .or_insert_with(|| toml::Value::Table(toml::Table::new()));
     let section = section.as_table_mut().expect("not a table");
     section.insert(key.into(), value.into());
+}
+
+/// 撮影に使う見本のプラグインを、隔離したインストール先や開発用フォルダーへ配置し、許可とバー固定を書く。
+fn setup_plugins(script_dir: &Path, list: &[script::SamplePlugin]) {
+    if list.is_empty() {
+        return;
+    }
+    let installed = plugins::installed_dir().expect("installed plugin folder");
+    let config = kernel::subsystems::os::config_dir().expect("config folder");
+    std::fs::create_dir_all(&installed).unwrap();
+    std::fs::create_dir_all(&config).unwrap();
+    let dev_root = installed.parent().unwrap().join("studio-dev-plugins");
+    let mut has_dev = false;
+    let mut enabled: BTreeMap<String, toml::Table> = BTreeMap::new();
+    let mut pinned: Vec<String> = Vec::new();
+    for (i, item) in list.iter().enumerate() {
+        let src = script_dir.join(&item.path);
+        let text = std::fs::read_to_string(src.join("plugin.toml"))
+            .unwrap_or_else(|e| panic!("{}: {e}", src.display()));
+        let manifest = plugins::Manifest::parse(&text, false)
+            .unwrap_or_else(|e| panic!("{}: {e}", src.display()));
+        let base = src
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "plugin".into());
+        // 異なるパスの同名フォルダー（a/widget と b/widget など）が重ならないよう連番を付ける。
+        let folder = format!("{i}-{base}");
+        let dst = if item.dev {
+            has_dev = true;
+            dev_root.join(&folder)
+        } else {
+            installed.join(&folder)
+        };
+        copy_tree(&src, &dst);
+        if !item.dev && item.enabled {
+            let mut grant = toml::Table::new();
+            grant.insert("dir".into(), dst.to_string_lossy().into_owned().into());
+            let perms: Vec<toml::Value> = manifest
+                .permissions
+                .iter()
+                .map(|p| toml::Value::String(p.clone()))
+                .collect();
+            grant.insert("permissions".into(), toml::Value::Array(perms));
+            enabled.insert(manifest.id.clone(), grant);
+        }
+        if item.pinned {
+            pinned.push(manifest.id);
+        }
+    }
+    if has_dev {
+        plugins::set_dev_dirs(vec![dev_root]);
+    }
+    if !enabled.is_empty() {
+        let mut root = toml::Table::new();
+        let mut table = toml::Table::new();
+        for (id, grant) in enabled {
+            table.insert(id, toml::Value::Table(grant));
+        }
+        root.insert("enabled".into(), toml::Value::Table(table));
+        std::fs::write(config.join("plugins.toml"), toml::to_string(&root).unwrap()).unwrap();
+    }
+    if !pinned.is_empty() {
+        let mut root = toml::Table::new();
+        let ids: Vec<toml::Value> = pinned.into_iter().map(toml::Value::String).collect();
+        root.insert("pinned".into(), toml::Value::Array(ids));
+        std::fs::write(
+            config.join("plugin-pins.toml"),
+            toml::to_string(&root).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+fn copy_tree(src: &Path, dst: &Path) {
+    std::fs::create_dir_all(dst).unwrap();
+    for entry in std::fs::read_dir(src).unwrap() {
+        let entry = entry.unwrap();
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            copy_tree(&from, &to);
+        } else {
+            std::fs::copy(&from, &to).unwrap();
+        }
+    }
 }

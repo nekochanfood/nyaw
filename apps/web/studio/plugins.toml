@@ -1,0 +1,216 @@
+# プラグインのドキュメント（利用者向けと開発者向け）の絵。書き方と撮り方は README.md
+# 絵はテーマごとに 1 枚で、言語は英語に固定する（ページの <Shot name="…"> が、サイトのテーマに合うほうを見せる）
+
+out_dir = "../public"
+looks = [{ theme = "dark", lang = "en" }, { theme = "light", lang = "en" }]
+clock = "10:09"
+
+# 確認ダイアログ（settings/src/plugins.rs の Confirm。DIALOG_WIDTH = 560px = 0.56m）
+[[role]]
+name = "dialog"
+width = [0.55, 0.57]
+wide = false
+
+[sequences]
+open_settings = [
+  { wait = 3000 },
+  "dashboard",
+  { press = "clock" },
+  { until = "screen" },
+  { wait = 1000 },
+  { click = { on = "screen", at = [
+    0.944,
+    0.07,
+  ] } },
+  { wait = 2000 },
+]
+
+# 設定 → 一般 → プラグイン（同梱・有効＆固定・無効の 3 つを並べた一覧）と、有効化の確認ダイアログ
+[[shot]]
+name = "settings"
+each_look = true
+config = { setup = { done = true } }
+plugins = [
+  { path = "../../../apps/nyaw/plugins/examples/counter", enabled = true, pinned = true },
+  { path = "plugins/media-widget", enabled = false },
+]
+steps = [
+  { run = "open_settings" },
+  # 一般 → プラグイン（Updates の下の 2 行目）
+  { click = { on = "screen", at = [0.55, 0.335] } },
+  { wait = 1000 },
+  { panel = { role = "screen", out = "features/plugins-settings-{theme}.webp", size = 1024 } },
+  # Media Widget（3 行目）のスイッチを押して有効化の確認ダイアログを開く
+  { click = { on = "screen", at = [0.928, 0.703] } },
+  { until = "dialog" },
+  { wait = 800 },
+  { panel = { role = "dialog", out = "features/plugins-confirm-{theme}.webp" } },
+]
+
+# ダッシュボード: ランチャーの「Plugins」セクションと、固定したプラグインを含むバー
+[[shot]]
+name = "dashboard"
+each_look = true
+config = { setup = { done = true } }
+media = { app = "Music", title = "Morning Light", artist = "Quiet Harbor", position_secs = 84, duration_secs = 225, playing = true, sessions = 2, art = "../../../assets/features/now-playing-art.webp" }
+apps = [
+  { name = "Browser" },
+  { name = "Calculator" },
+  { name = "Calendar" },
+  { name = "Clock" },
+  { name = "Files" },
+  { name = "Mail", exe = "mail.exe" },
+]
+windows = [{ title = "Inbox", app = "mail.exe" }]
+plugins = [
+  { path = "../../../apps/nyaw/plugins/examples/counter", enabled = true, pinned = true },
+  { path = "plugins/stopwatch", enabled = true },
+]
+steps = [
+  { wait = 3500 },
+  "dashboard",
+  { wait = 1500 },
+  { panel = { role = "dashboard", out = "features/plugins-bar-{theme}.webp" } },
+  { press = "launcher" },
+  { until = "screen" },
+  { wait = 1500 },
+  { panel = { role = "screen", out = "features/plugins-launcher-{theme}.webp", size = 1024 } },
+]
+
+# Counter プラグインのページ（開発者ガイドと利用者ガイド用）
+[[shot]]
+name = "counter"
+each_look = true
+config = { setup = { done = true } }
+plugins = [{ path = "../../../apps/nyaw/plugins/examples/counter", dev = true }]
+steps = [
+  { wait = 3000 },
+  { open_plugin = "io.github.example.counter" },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/plugins-counter-{theme}.webp", size = 1024 } },
+]
+
+# エラーで止まったプラグインのページ
+[[shot]]
+name = "error"
+each_look = true
+config = { setup = { done = true } }
+plugins = [{ path = "plugins/error-demo", dev = true }]
+steps = [
+  { wait = 3000 },
+  { open_plugin = "io.github.example.error-demo" },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/plugins-error-{theme}.webp", size = 1024 } },
+]
+
+# API リファレンス（nyaw.ui）: レイアウト（column / row / gap / align / justify）
+[[shot]]
+name = "ui-layout"
+each_look = true
+config = { setup = { done = true } }
+plugins = [{ path = "plugins/ui-layout", dev = true }]
+steps = [
+  { wait = 3000 },
+  { open_plugin = "io.github.example.ui-layout" },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/plugins-ui-layout-{theme}.webp", size = 1024 } },
+]
+
+# API リファレンス（nyaw.ui）: テキスト（size / weight / color / truncate）
+[[shot]]
+name = "ui-text"
+each_look = true
+config = { setup = { done = true } }
+plugins = [{ path = "plugins/ui-text", dev = true }]
+steps = [
+  { wait = 3000 },
+  { open_plugin = "io.github.example.ui-text" },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/plugins-ui-text-{theme}.webp", size = 1024 } },
+]
+
+# API リファレンス（nyaw.ui）: アイコン一覧（全 34 種）
+[[shot]]
+name = "ui-icons"
+each_look = true
+config = { setup = { done = true } }
+plugins = [{ path = "plugins/ui-icons", dev = true }]
+steps = [
+  { wait = 3000 },
+  { open_plugin = "io.github.example.ui-icons" },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/plugins-ui-icons-{theme}.webp", size = 1024 } },
+]
+
+# API リファレンス（nyaw.ui）: ボタン（variant / icon / disabled）
+[[shot]]
+name = "ui-buttons"
+each_look = true
+config = { setup = { done = true } }
+plugins = [{ path = "plugins/ui-buttons", dev = true }]
+steps = [
+  { wait = 3000 },
+  { open_plugin = "io.github.example.ui-buttons" },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/plugins-ui-buttons-{theme}.webp", size = 1024 } },
+]
+
+# API リファレンス（nyaw.ui）: 操作部品（switch / slider / progress）
+[[shot]]
+name = "ui-controls"
+each_look = true
+config = { setup = { done = true } }
+plugins = [{ path = "plugins/ui-controls", dev = true }]
+steps = [
+  { wait = 3000 },
+  { open_plugin = "io.github.example.ui-controls" },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/plugins-ui-controls-{theme}.webp", size = 1024 } },
+]
+
+# API リファレンス（nyaw.ui）: 画像とレイヤー（layers / media:backdrop / media:art / fallback）
+[[shot]]
+name = "ui-image"
+each_look = true
+config = { setup = { done = true } }
+media = { app = "Music", title = "Morning Light", artist = "Quiet Harbor", position_secs = 84, duration_secs = 225, playing = true, sessions = 2, art = "../../../assets/features/now-playing-art.webp" }
+plugins = [{ path = "plugins/ui-image", dev = true }]
+steps = [
+  { wait = 3000 },
+  { open_plugin = "io.github.example.ui-image" },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/plugins-ui-image-{theme}.webp", size = 1024 } },
+]
+
+# 腕時計の文字盤プラグイン（examples/big-clock）: 文字盤の描画と、設定の選択画面
+[[shot]]
+name = "watch-face"
+each_look = true
+config = { setup = { done = true }, design = { reduce_motion = true } }
+plugins = [{ path = "../../../apps/nyaw/plugins/examples/big-clock", enabled = true }]
+steps = [
+  { wait = 3000 },
+  { set = { wrist_design = "io.github.example.big-clock/big", clock = "10:09:30" } },
+  { panel = { role = "wrist", out = "features/plugins-watch-face-{theme}.webp", size = 256 } },
+  "dashboard",
+  { press = "clock" },
+  { until = "screen" },
+  { wait = 1000 },
+  { click = { on = "screen", at = [
+    0.944,
+    0.07,
+  ] } },
+  { wait = 2000 },
+  # 外観 → 時計・文字盤
+  { click = { on = "screen", at = [
+    0.115,
+    0.227,
+  ] } },
+  { wait = 800 },
+  { click = { on = "screen", at = [
+    0.55,
+    0.74,
+  ] } },
+  { wait = 800 },
+  { panel = { role = "screen", out = "features/plugins-watch-settings-{theme}.webp", size = 1024 } },
+]

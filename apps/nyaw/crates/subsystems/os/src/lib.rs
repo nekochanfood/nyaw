@@ -47,8 +47,313 @@ pub fn write_file(path: &Path, contents: &str) -> io::Result<()> {
     fs::write(path, contents)
 }
 
+/// `path` を `contents` に置き換える。一時ファイルに書いてから名前を変えるので、途中で失敗しても、読む側には元の内容か
+/// 新しい内容のどちらかが見える。
+pub fn replace_file(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    // 一時ファイルはプロセスごとに分ける（同じファイルを置き換えるほかの nyaw と、書きかけを混ぜないため）。
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    let tmp = std::path::PathBuf::from(tmp);
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(contents.as_ref())?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&tmp, path)
+}
+
+/// `path` のテキストファイルを読む。
+pub fn read_text(path: &Path) -> io::Result<String> {
+    fs::read_to_string(path)
+}
+
+/// ロックのファイル `lock` を（ほかのプロセスとも）取り合い、取れている間だけ `f` を呼ぶ。読み直してから書くまでの間に、
+/// 同じファイルをほかのプロセスに書かせないために使う。
+pub fn locked<T>(lock: &Path, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    if let Some(dir) = lock.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock)?;
+    file.lock()?;
+    // 閉じると放されるので、`file` を `f` の後まで残す。
+    let result = f();
+    drop(file);
+    result
+}
+
+/// 動いている間だけ持つロック（[`hold_instance`]）。捨てると放す。
+pub struct Instance(#[allow(dead_code)] fs::File);
+
+/// ロックのファイル `lock` を、ほかのプロセスが持っていなければ持つ（同じ利用者の nyaw が 1 つだけ動くようにする）。
+/// ほかのプロセスが持っていれば `Ok(None)`。プロセスが終わると OS が放すので、落ちても残らない。
+pub fn hold_instance(lock: &Path) -> io::Result<Option<Instance>> {
+    if let Some(dir) = lock.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(Instance(file))),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
+/// `a` と `b` が同じ場所を指すか（リンクや `..` を解いて比べる。どちらかが無ければ、書いたとおりに比べる）。
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// `path` が通常のファイルか（無ければ偽）。
+pub fn is_file(path: &Path) -> bool {
+    path.is_file()
+}
+
+/// `path` がディレクトリか（無ければ偽）。
+pub fn is_dir(path: &Path) -> bool {
+    path.is_dir()
+}
+
+/// ディレクトリ `dir` を（親を含めて）作る。あれば何もしない。
+pub fn create_dir(dir: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)
+}
+
+/// ディレクトリ `dir` を中身ごと消す。中のシンボリックリンクはたどらず、リンクだけを消す。
+pub fn remove_tree(dir: &Path) -> io::Result<()> {
+    fs::remove_dir_all(dir)
+}
+
+/// ディレクトリ `dir` を OS のファイルマネージャーで開く（Windows はエクスプローラー、Linux は xdg-open）。
+pub fn open_folder(dir: &Path) -> io::Result<()> {
+    let program = if cfg!(windows) {
+        "explorer.exe"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program).arg(dir).spawn()?;
+    Ok(())
+}
+
+/// 通常のファイルとして開く（名前付きパイプなどは、待たずに断る）。調べた後にシンボリックリンクへ差し替えられても、リンクの先は読まない
+/// （Linux は `O_NOFOLLOW`、Windows はリンクそのものを開いて種類を確かめる）。
+fn open_regular(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NONBLOCK: 名前付きパイプ（FIFO）を開いても、書き手を待って止まらない（開いた後の種類の確認で断る）。
+        // 通常のファイルの読み取りには効かない。
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT
+        options.custom_flags(0x0020_0000);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.file_type().is_file() {
+        return Err(io::Error::other(format!(
+            "not a regular file: {}",
+            path.display()
+        )));
+    }
+    Ok(file)
+}
+
+/// `dir` の下のファイル（サブディレクトリを含む）を、`dir` からの相対パス（区切りは `/`）と中身の組で返す。並びはパスの順。
+/// 大きさの合計が `limit` バイトを超えたら読むのをやめてエラーにする（利用者が置いたフォルダーを読むため）。
+pub fn read_tree(dir: &Path, limit: u64) -> io::Result<Vec<(String, Vec<u8>)>> {
+    use std::io::Read;
+    let mut files = Vec::new();
+    let mut total = 0;
+    walk(dir, &mut |path, _| {
+        // 調べた後にファイルが伸びても上限を超えて読まないよう、残りの量までしか読まない。
+        let mut contents = Vec::new();
+        open_regular(path)?
+            .take((limit - total).saturating_add(1))
+            .read_to_end(&mut contents)?;
+        total += contents.len() as u64;
+        if total > limit {
+            return Err(io::Error::other(format!("larger than {limit} bytes")));
+        }
+        files.push((relative(dir, path), contents));
+        Ok(())
+    })?;
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(files)
+}
+
+/// `path` のファイルを読む。`limit` バイトを超えたら読むのをやめてエラーにする（利用者が置いたファイルを読むため）。
+/// シンボリックリンクはたどらない。
+pub fn read_file(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut contents = Vec::new();
+    open_regular(path)?
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut contents)?;
+    if contents.len() as u64 > limit {
+        return Err(io::Error::other(format!("larger than {limit} bytes")));
+    }
+    Ok(contents)
+}
+
+/// `dir` の直下の通常のファイル（名前の順。シンボリックリンクは含めない）。`dir` が無ければ空。
+pub fn files(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            files.push(entry.path());
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// ファイル `path` を消す。
+pub fn remove_file(path: &Path) -> io::Result<()> {
+    fs::remove_file(path)
+}
+
+/// 通常のファイル `path` の更新時刻と大きさから作る値（シンボリックリンクはたどらない）。ファイルを変えると値が変わる。
+pub fn file_stamp(path: &Path) -> io::Result<u64> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() {
+        return Err(io::Error::other(format!(
+            "not a regular file: {}",
+            path.display()
+        )));
+    }
+    let mut hasher = DefaultHasher::new();
+    (meta.len(), meta.modified().ok()).hash(&mut hasher);
+    Ok(hasher.finish())
+}
+
+/// `dir` の下のファイルの更新時刻と大きさから作る値。ファイルを変える、足す、消すと値が変わる（読み直すかの判定に使う）。
+pub fn tree_stamp(dir: &Path) -> io::Result<u64> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut entries = Vec::new();
+    walk(dir, &mut |path, meta| {
+        entries.push((relative(dir, path), meta.len(), meta.modified().ok()));
+        Ok(())
+    })?;
+    entries.sort();
+    let mut hasher = DefaultHasher::new();
+    entries.hash(&mut hasher);
+    Ok(hasher.finish())
+}
+
+/// `dir` の直下のディレクトリ（名前の順）。
+pub fn subdirs(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
+    let mut dirs = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            dirs.push(entry.path());
+        }
+    }
+    dirs.sort();
+    Ok(dirs)
+}
+
+/// [`read_tree`] と [`tree_stamp`] が 1 つのフォルダーの下で調べる項目（ファイルとフォルダー）の数の上限。
+/// 小さなファイルが大量にあるフォルダーで、調べるだけで時間とメモリーを使い切らないようにする。
+pub const MAX_TREE_ENTRIES: usize = 4096;
+
+/// `dir` の下の通常のファイルを順に `visit` に渡す。シンボリックリンクはたどらない（フォルダーの外を読ませないため）。
+/// 項目が [`MAX_TREE_ENTRIES`] を超えたらエラーにする。
+fn walk(
+    dir: &Path,
+    visit: &mut dyn FnMut(&Path, &fs::Metadata) -> io::Result<()>,
+) -> io::Result<()> {
+    walk_counted(dir, visit, &mut 0)
+}
+
+fn walk_counted(
+    dir: &Path,
+    visit: &mut dyn FnMut(&Path, &fs::Metadata) -> io::Result<()>,
+    seen: &mut usize,
+) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        *seen += 1;
+        if *seen > MAX_TREE_ENTRIES {
+            return Err(io::Error::other(format!(
+                "more than {MAX_TREE_ENTRIES} files and folders"
+            )));
+        }
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let path = entry.path();
+        if kind.is_dir() {
+            walk_counted(&path, visit, seen)?;
+        } else if kind.is_file() {
+            visit(&path, &entry.metadata()?)?;
+        }
+    }
+    Ok(())
+}
+
+fn relative(dir: &Path, path: &Path) -> String {
+    let rest = path.strip_prefix(dir).unwrap_or(path);
+    let parts: Vec<_> = rest.iter().map(|p| p.to_string_lossy()).collect();
+    parts.join("/")
+}
+
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+    /// 名前付きパイプは、書き手を待たずに断る。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_fifo_is_refused_without_waiting() {
+        let path =
+            std::env::temp_dir().join(format!("nyaw-os-fifo-{}.nyawplugin", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        // 待って止まったら、テストごと止まらないよう、期限で失敗にする。
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reading = path.clone();
+        std::thread::spawn(move || tx.send(super::read_file(&reading, 10).is_err()));
+        let refused = rx.recv_timeout(std::time::Duration::from_secs(5));
+        assert_eq!(refused, Ok(true), "名前付きパイプを待たずに断る");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// ロックを持てるのは 1 つだけで、放せばまた持てる。
+    #[test]
+    fn only_one_holds_the_instance_lock() {
+        let lock = std::env::temp_dir().join(format!("nyaw-os-lock-{}", std::process::id()));
+        let first = super::hold_instance(&lock).unwrap();
+        assert!(first.is_some());
+        assert!(super::hold_instance(&lock).unwrap().is_none());
+        drop(first);
+        assert!(super::hold_instance(&lock).unwrap().is_some());
+        let _ = std::fs::remove_file(&lock);
+    }
     use super::*;
 
     #[test]
@@ -63,6 +368,70 @@ mod tests {
         assert_eq!(primary_language("C"), None);
         assert_eq!(primary_language("C.UTF-8"), None);
         assert_eq!(primary_language(""), None);
+    }
+
+    /// 置き換えは、元のファイルがあってもなくても、新しい内容だけを残す。
+    #[test]
+    fn replace_file_swaps_the_contents() {
+        let path = std::env::temp_dir().join(format!("os-replace-{}.toml", std::process::id()));
+        replace_file(&path, "a").unwrap();
+        replace_file(&path, "b").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "b");
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(format!(".{}.tmp", std::process::id()));
+        assert!(!std::path::PathBuf::from(tmp).exists());
+        let _ = fs::remove_file(&path);
+    }
+
+    /// ロックを取っている間は、ほかのハンドル（ほかのプロセスと同じ扱い）からは取れない。放した後は取れる。
+    #[test]
+    fn a_lock_excludes_other_handles_until_released() {
+        let lock = std::env::temp_dir().join(format!("os-lock-{}", std::process::id()));
+        let try_other = || {
+            let file = fs::OpenOptions::new().write(true).open(&lock).unwrap();
+            file.try_lock().is_ok()
+        };
+        let held = locked(&lock, || Ok(try_other())).unwrap();
+        assert!(!held, "取っている間は取れない");
+        assert!(try_other(), "放した後は取れる");
+        let _ = fs::remove_file(&lock);
+    }
+
+    /// フォルダーの中身を相対パスで読み、変更で値の変わる印を作る。
+    #[test]
+    fn reads_a_tree_and_notices_changes() {
+        let dir = std::env::temp_dir().join(format!("os-tree-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("locales")).unwrap();
+        fs::write(dir.join("init.luau"), "return 1").unwrap();
+        fs::write(dir.join("locales/ja.toml"), "a = 'b'").unwrap();
+        let files = read_tree(&dir, 1024).unwrap();
+        let names: Vec<_> = files.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(names, ["init.luau", "locales/ja.toml"]);
+        assert_eq!(files[0].1, b"return 1");
+        assert!(read_tree(&dir, 4).is_err(), "上限を超えたら読まない");
+        let many = dir.join("many");
+        fs::create_dir_all(&many).unwrap();
+        for i in 0..MAX_TREE_ENTRIES {
+            fs::write(many.join(i.to_string()), "").unwrap();
+        }
+        assert!(
+            tree_stamp(&dir).is_err(),
+            "項目が多すぎるフォルダーは調べない"
+        );
+        fs::remove_dir_all(&many).unwrap();
+        // リンクを指すパスは開かない（調べた後に差し替えられた場合）。
+        #[cfg(target_os = "linux")]
+        {
+            std::os::unix::fs::symlink(dir.join("init.luau"), dir.join("link")).unwrap();
+            assert!(open_regular(&dir.join("link")).is_err());
+            fs::remove_file(dir.join("link")).unwrap();
+        }
+        let before = tree_stamp(&dir).unwrap();
+        fs::write(dir.join("extra.luau"), "").unwrap();
+        assert_ne!(tree_stamp(&dir).unwrap(), before, "ファイルを足すと変わる");
+        assert_eq!(subdirs(&dir).unwrap(), [dir.join("locales")]);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     /// WiVRn は、`Categories` に `X-WiVRn-VR` を含む `.desktop` だけをアプリの一覧に載せる。

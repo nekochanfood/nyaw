@@ -1,4 +1,5 @@
-//! Holding a panel in a hand: the navigation bar's "…" button opens a popover that picks the left or right hand. The panel
+//! Holding a panel in a hand: the navigation bar's "…" button opens a popover; pointing at its "Placement…" opens a menu
+//! beside it that picks the left or right hand. The panel
 //! then rides on that controller, laid ahead of where its laser comes out, and stands up facing the user when the controller is
 //! raised. While it is held, it can be grabbed (moved, turned, resized) only while the dashboard shows; if the dashboard goes
 //! away mid-grab, the grab is undone (as with the wrist).
@@ -10,10 +11,11 @@ use kernel::PanelCommand;
 use testing::Testing;
 use testkit::{Action, Device, Driver, Hand, Pose, Quat, Vec2, Vec3, VrKit};
 
-/// Spawned Testing panel, its navigation bar and the "…" popover opened from it.
+/// Spawned Testing panel, its navigation bar, the "…" popover opened from it and the placement menu opened from that.
 const OWNER: usize = 1;
 const BAR: usize = 2;
 const MENU: usize = 3;
+const PLACE: usize = 4;
 
 /// The left controller raised so that its laser points straight up.
 fn raised_left() -> Pose {
@@ -35,8 +37,14 @@ fn hold_in_left_hand(kit: &mut VrKit<Testing>) -> Vec2 {
     let size = kit.kernel.panel(OWNER).size;
     kit.panel(BAR).click("nav-more").step();
     assert_eq!(kit.kernel.panel(MENU).parent.map(|p| p.panel), Some(OWNER));
-    kit.panel(MENU).click("hand-left").step();
-    assert!(kit.kernel.panel(MENU).closed, "choosing closes the popover");
+    kit.panel(MENU).hover("nav-place").step();
+    assert_eq!(kit.kernel.panel(PLACE).parent.map(|p| p.panel), Some(MENU));
+    kit.panel(PLACE).click("hand-left").step();
+    assert!(
+        kit.kernel.panel(PLACE).closed,
+        "choosing closes the popover"
+    );
+    assert!(kit.kernel.panel(MENU).closed, "and the menu it came from");
     assert!(matches!(
         kit.kernel.panel(OWNER).attached,
         Some((Device::Controller(Hand::Left), _))
@@ -77,8 +85,8 @@ fn nav_bar_puts_a_panel_in_the_left_hand(cx: &mut TestAppContext) {
     assert_eq!(kit.read(|t| t.clicks), 1);
     // Letting go restores its size and backs it away from the head by the same factor, so it looks no bigger.
     kit.panel(BAR).click("nav-more").step();
-    let menu = MENU + 1;
-    kit.panel(menu).click("hand-detach").step().step();
+    kit.panel(PLACE + 1).hover("nav-place").step();
+    kit.panel(PLACE + 2).click("hand-detach").step().step();
     assert_eq!(kit.kernel.panel(OWNER).attached, None);
     assert!(kit.kernel.panel(OWNER).size.abs_diff_eq(before, 1e-4));
     let back = kit.kernel.panel(OWNER).pose.position;
