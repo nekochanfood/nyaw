@@ -326,9 +326,12 @@ pub struct Keyboard {
 
 impl Keyboard {
     pub fn sync_locks(&mut self, caps: bool, num: bool) {
+        // 前回の OS の値ではなく、今のロックの状態と比べる。仮想キーボードで先にロックしていたキーを、OS が後から
+        // 追い付いたときに打って解除しないため。
+        let locked = self.components.mods_locked.0;
         for (code, before, after, lock) in [
-            (58, self.system_locks.0, caps, "Caps_Lock"),
-            (69, self.system_locks.1, num, "Num_Lock"),
+            (58, locked & ModifierMask::LOCK.0 != 0, caps, "Caps_Lock"),
+            (69, locked & ModifierMask::MOD2.0 != 0, num, "Num_Lock"),
         ] {
             if before != after {
                 let held = self.is_on(code);

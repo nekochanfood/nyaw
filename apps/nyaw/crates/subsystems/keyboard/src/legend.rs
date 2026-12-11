@@ -760,7 +760,18 @@ mod tests {
         // 状態を戻しても（reset）OS のロックは保たれる。
         jp.sync_locks(true, false);
         jp.reset();
+        assert_eq!(jp.latch(eisu), Latch::Locked); // 仮想キーボードの Shift+英数 で先にロックしてから OS が追い付いても、解除しない。
+        let mut jp = keyboard("jp", "");
+        jp.click(shift);
+        jp.click(eisu);
         assert_eq!(jp.latch(eisu), Latch::Locked);
+        jp.sync_locks(true, false);
+        assert_eq!(jp.latch(eisu), Latch::Locked);
+        let mut us = keyboard("us", "");
+        let caps = us.code("CAPS").unwrap();
+        us.click(caps);
+        us.sync_locks(true, false);
+        assert_eq!(us.latch(caps), Latch::Locked);
     }
 
     #[test]
