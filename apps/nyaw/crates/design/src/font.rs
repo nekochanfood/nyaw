@@ -74,12 +74,37 @@ pub fn width(
     line.width
 }
 
-/// 既定の書体。
+thread_local! {
+    /// 画面の本文の書体として、プラグインが出した書体を使うときの書体の名前（[`set_family`]）。`None` なら [`FAMILY`]。
+    /// GPUI のアプリはスレッドごとに 1 つなので、スレッドごとに持つ（並べて動かすテストのアプリどうしで混ざらない）。
+    static UI_FAMILY: std::cell::RefCell<Option<SharedString>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 画面の本文の書体を、プラグインが出した書体（[`App::text_system`] に登録済みのもの）にする（`None` で既定の書体に
+/// 戻す）。変われば全ウィンドウを描き直し、`true` を返す。その書体に無い文字は既定の書体で描く。
+pub fn set_family(family: Option<SharedString>, cx: &mut App) -> bool {
+    let changed = UI_FAMILY.with_borrow_mut(|now| {
+        let changed = *now != family;
+        *now = family;
+        changed
+    });
+    if changed {
+        cx.refresh_windows();
+    }
+    changed
+}
+
+/// 既定の書体（プラグインの書体を選んでいれば、その書体。無い文字は [`FAMILY`] で描く）。
 pub fn font() -> Font {
+    let chosen = UI_FAMILY.with_borrow(Clone::clone);
+    let (family, fallbacks) = match chosen {
+        Some(family) => (family, Some(FontFallbacks::from_fonts(vec![FAMILY.into()]))),
+        None => (FAMILY.into(), None),
+    };
     Font {
-        family: FAMILY.into(),
+        family,
         features: FontFeatures::default(),
-        fallbacks: None,
+        fallbacks,
         weight: FontWeight::NORMAL,
         style: FontStyle::Normal,
     }
@@ -90,8 +115,9 @@ fn with_fallback(family: &'static str, weight: FontWeight) -> Font {
     Font {
         family: family.into(),
         fallbacks: Some(FontFallbacks::from_fonts(vec![FAMILY.into()])),
+        features: FontFeatures::default(),
         weight,
-        ..font()
+        style: FontStyle::Normal,
     }
 }
 

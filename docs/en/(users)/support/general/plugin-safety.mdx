@@ -8,6 +8,12 @@ icon: PuzzlePiece
 
 Plugins run in an isolated environment inside nyaw (a Luau sandbox) and cannot read or write files or access the network.
 
+<Callout type="warning" title="Points to note">
+
+Replacing an approved plugin with a file that has the same ID at the same location runs it without asking again, as long as its permissions stay within what you approved. nyaw's package checks do not verify the publisher, so only open files from sources you trust.
+
+</Callout>
+
 </Answer>
 
 ## Before a plugin runs
@@ -24,10 +30,10 @@ Review the permissions the plugin requests and approve them to let it run.
 
 If an update requests permissions you have not approved, the plugin stays disabled until you approve them.
 
-## Points to note
-
-Replacing an approved plugin with a file that has the same ID at the same location runs it without asking again, as long as its permissions stay within what you approved. nyaw's package checks do not verify the publisher, so only open files from sources you trust.
-
 ## Related information
 
+<Questions>
+
 - [Plugins](/en/docs/features/plugins)
+
+</Questions>

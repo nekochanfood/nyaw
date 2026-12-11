@@ -39,14 +39,49 @@ impl Render for Faces {
 
 /// 書き出す状態: 名前、テーマ、パーソナルカラー（[`Accent::PRESETS`] の名前）、例のプラグインの色のテーマを使うか。
 /// ダークは英語、ライトは日本語で描画する。
-const STATES: [(&str, Mode, &str, bool); 6] = [
+const STATES: [(&str, Mode, &str, bool); 8] = [
     ("dark-blue", Mode::Dark, "blue", false),
     ("dark-yellow", Mode::Dark, "yellow", false),
     ("light-yellow", Mode::Light, "yellow", false),
     ("light-pink", Mode::Light, "pink", false),
     ("dark-ocean", Mode::Dark, "blue", true),
     ("light-ocean", Mode::Light, "pink", true),
+    ("dark-serif", Mode::Dark, "blue", false),
+    ("light-serif", Mode::Light, "pink", false),
 ];
+/// 画面の本文の書体を、プラグインの書体に替えて描く状態（書体は Geist Serif を写したプラグインが出す）。ライトは日本語
+/// で描くので、Geist Serif に無い和文が組み込みの書体で描かれることも確かめられる。
+const SERIF: [&str; 2] = ["dark-serif", "light-serif"];
+const SERIF_FONT: &str = "com.example.look-font/serif";
+
+/// 一時フォルダー（落とすと消す）。
+struct TempDir(std::path::PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Geist Serif（OFL）を書体として出すプラグインを、一時フォルダーに作って読み込む。フォルダーは、返したものを落とすと消す。
+fn load_serif_plugin(cx: &mut gpui::App) -> TempDir {
+    // 名前に時刻も入れ、新しく作れたフォルダーだけを使う（ほかの誰かが先に置いた中身を読み込まない）。
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("nyaw-look-font-{}-{nanos}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    std::fs::create_dir(&dir).expect("a fresh folder for the font plugin");
+    std::fs::create_dir_all(dir.join("fonts/serif")).unwrap();
+    let manifest =
+        "id = \"com.example.look-font\"\nname = \"Look\"\nversion = \"1.0.0\"\napi = 1\n";
+    std::fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    let serif = include_bytes!("../../../design/fonts/GeistSerif-Regular.ttf");
+    std::fs::write(dir.join("fonts/serif/GeistSerif-Regular.ttf"), serif).unwrap();
+    plugins::load_now(&dir, plugins::Source::Dev, cx);
+    TempDir(dir)
+}
 /// 例のプラグインの色のテーマ。
 const OCEAN: &str = "io.github.example.ocean-theme/ocean";
 
@@ -74,6 +109,7 @@ pub fn main() {
             "/../../plugins/examples/ocean-theme"
         );
         plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
+        let font_dir = load_serif_plugin(cx);
         // 設定画面のカテゴリ `category`（`page` があればその上に詳細画面を表示して）を開いたウィンドウ。
         let screen = |category: Category, page: Option<Page>, cx: &mut gpui::App| {
             open_panel_window(cx, settings::PX, move |_, cx| {
@@ -157,6 +193,8 @@ pub fn main() {
         }
 
         cx.spawn(async move |cx| {
+            // 書体のプラグインのフォルダーは、描き終えるまで残し、終えたら消す。
+            let _font_dir = font_dir;
             for (i, (name, mode, color, ocean)) in STATES.into_iter().enumerate() {
                 let accent = preset(color);
                 cx.update(|cx| {
@@ -188,6 +226,11 @@ pub fn main() {
                         chroma: accent.chroma,
                         hue: accent.hue,
                     });
+                    current.plugin_font = if SERIF.contains(&name) {
+                        preferences::ThemeChoice::plugin(SERIF_FONT).unwrap()
+                    } else {
+                        preferences::ThemeChoice::Standard
+                    };
                     current.plugin_theme = if ocean {
                         preferences::ThemeChoice::plugin(OCEAN).unwrap()
                     } else {

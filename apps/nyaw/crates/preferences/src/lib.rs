@@ -47,6 +47,8 @@ pub struct Preferences {
     pub reduce_motion: bool,
     /// 色のテーマ（組み込みか、プラグインのテーマ）。
     pub plugin_theme: ThemeChoice,
+    /// 画面の本文の書体（組み込みか、プラグインの書体）。
+    pub plugin_font: ThemeChoice,
     // `[i18n]`
     pub language: Language,
     // `[wrist]`
@@ -112,6 +114,8 @@ pub enum Preference {
     Language(Language),
     /// 色のテーマ（`design.plugin_theme`）。
     PluginTheme(ThemeChoice),
+    /// 画面の本文の書体（`design.plugin_font`）。
+    PluginFont(ThemeChoice),
     /// wrist の文字盤のデザイン（`wrist.design`）。
     WristDesign(WristChoice),
     /// wrist を掴んで再配置した姿勢（`wrist.offset`。左手首での値）。取り付けは wrist が行う。
@@ -201,6 +205,7 @@ impl Preferences {
             bold_text: t.design.bold_text,
             reduce_motion: t.design.reduce_motion,
             plugin_theme: t.design.plugin_theme,
+            plugin_font: t.design.plugin_font,
             language: t.i18n.language.unwrap_or_default(),
             wrist_design: t.wrist.design,
             wrist_offset: t.wrist.offset.and_then(WristOffset::pose),
@@ -264,6 +269,10 @@ impl Preferences {
             Preference::PluginTheme(t) => {
                 self.plugin_theme = t;
                 ("design", "plugin_theme", config::value(t))
+            }
+            Preference::PluginFont(f) => {
+                self.plugin_font = f;
+                ("design", "plugin_font", config::value(f))
             }
             Preference::PersonalColor(c) => {
                 let c = c.clamped();

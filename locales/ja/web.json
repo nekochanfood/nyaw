@@ -50,6 +50,8 @@
     "highlight_desktop_body": "デスクトップの画面を VR に映して、ヘッドセットを着けたまま、コントローラでアプリを操作できます。",
     "highlight_wrist_title": "time on your wrist",
     "highlight_wrist_body": "手首を見るだけで、ヘッドセットを着けたまま時刻を確認できます。文字盤のデザインや色は、好みに合わせて選べます。",
+    "highlight_forward_title": "drag into your game",
+    "highlight_forward_body": "映した画面から選んだ文字や画像、ファイルをパネルの外へドラッグして、そのまま VR ゲームへ送れます。",
     "highlight_title": "機能{n}の名前が入ります。",
     "highlight_body": "ここには機能の説明が入ります。文章の長さや折り返しを確かめるための仮の文章です。"
   },
@@ -84,9 +86,7 @@
     "env_device": "コントローラ",
     "env_device_touch_short": "Quest / Touch",
     "env_device_touch": "Meta Quest / PICO / VIVE Focus",
-    "env_device_hand": "ハンドトラッキング",
-    "spec_range": "範囲",
-    "spec_step": "刻み"
+    "env_device_hand": "ハンドトラッキング"
   },
   "not_found": {
     "title": "ページが見つかりません",

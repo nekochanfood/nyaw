@@ -116,6 +116,10 @@ API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義�
 
 プラグインは、`themes/` の直下の `.toml` で色のテーマを出せる（`theme.rs`。1 つのプラグインで 16 個まで）。テーマは nyaw の画面全体の色のテーマとして使う（プラグインのページだけのものではない）。ファイルは `name` と、`[dark]` と `[light]` の役割の色（tokens.json の名前。`#rrggbb`）で、書かなかった役割は組み込みの色のまま。色の組み合わせは検査しない（どんな配色にするかはテーマの作者に任せる。メンテナーの決定）。ファイルの形の誤り（知らない役割、色の書き方など）だけを読み込みの失敗にし、パッケージのインストールでも置き換える前に同じ検査をする。テーマはファイルだけで決まるので、読み込んだ後にコードがエラーで止まっても出し続け、無効にしたプラグインのものは出さない（`themes`）。設定の `design.plugin_theme`（`preferences::ThemeChoice`）で選んだテーマを、`sync_theme` が `design::Theme::set_custom` で今のテーマにする（設定の変化と、プラグインの読み込みや停止のたびに呼ぶ）。選んだテーマのプラグインが無ければ、組み込みのテーマで描く。
 
+## 書体（`fonts/<ID>/`）
+
+プラグインは、`fonts/<ID>/` の `.ttf` と `.otf` で書体を出せる（`font.rs`。1 つのプラグインで 8 書体、1 書体で 8 ファイルまで）。1 つのフォルダーが 1 つの書体で、ウェイトごとのファイルを並べてよい。書体の名前は、ファイルの名前表（Typographic Family、無ければ Family）から読み、同じフォルダーのファイルは同じ名前でなければならない。選べるのは画面の本文の書体だけで、等幅、セリフ、文字盤の数字の書体は組み込みのまま（メンテナーの決定）。設定の `design.plugin_font` で選んだ書体を、`sync_font` が初めて選んだときにテキストシステムへ登録し（同じ中身は 1 回だけ。登録したものは外せない）、`design::font::set_family` で本文の書体にする。その書体に無い文字は組み込みの書体で描く。和文の書体は大きいので、プラグインの大きさの上限（`SIZE_LIMIT`）は 64 MiB にした。
+
 ## 読み込みと読み直し
 
 インストール先と、`set_dev_dirs` で指定したフォルダー（`--plugins=<dir>`）の下の各フォルダーとパッケージを、1 つのプラグインとして読む。`start`（`app_shell` が呼ぶ）が、500ms ごとにファイルの更新時刻と大きさを別のスレッドで調べ、変わったものだけを読み直す（フォルダーは `os::tree_stamp`、`os::read_tree`、パッケージは `os::file_stamp`、`os::read_file`）。`init.luau` の実行はメインスレッドで行う。読み直すと、開いているページは描き直す。
@@ -142,6 +146,7 @@ plugins::bundled_dir(name);               // 同梱のプラグインの一覧�
 plugins::set_media_apps(apps, cx);        // 再生中のアプリのウィンドウを探して開く処理（ダッシュボード）
 plugins::faces(cx) -> Vec<FaceInfo>;      // 動いているプラグインの文字盤（`<ID>/<文字盤の ID>` と名前）
 plugins::face(name, at, theme, d, cx);    // プラグインの文字盤を一辺 d で描く（描けなければ理由）
+plugins::fonts(cx) -> Vec<FontInfo>;      // 読み込めたプラグインの書体（`<ID>/<書体の ID>`、書体の名前、プラグインの名前）
 plugins::themes(cx) -> Vec<ThemeInfo>;    // 読み込めたプラグインの色のテーマ（`<ID>/<テーマの ID>`、名前、ダークとライトの色）
 plugins::load_now(dir, source, cx);       // テストと検証用: すぐに読み込む
 Manifest::parse(text, bundled);           // plugin.toml の検査

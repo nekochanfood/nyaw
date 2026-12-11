@@ -432,9 +432,10 @@ sample_body = "Text is shown at this size and weight"
 sample_caption = "Small text looks like this"
 
 [settings]
-# 色のテーマの選択行（プラグインのテーマがあるときだけ出す）と、組み込みのテーマの名前。
+# 色のテーマと書体の選択行（プラグインが出すものがあるときだけ出す）と、組み込みのものの名前。
 plugin_theme = "Colour theme"
-plugin_theme_standard = "Standard"
+plugin_standard = "Standard"
+plugin_font = "Font"
 title = "Settings"
 language = "Language"
 block_input = "Block game input while interacting"
