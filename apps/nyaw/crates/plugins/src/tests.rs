@@ -326,6 +326,7 @@ fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
             source: Source::Dev,
             stamp: 7,
             files: Err("denied".into()),
+            disk: None,
         };
         apply(vec![failed()], cx);
         assert_eq!(cx.global::<Plugins>().list[0].stamp, UNREADABLE);
@@ -342,6 +343,7 @@ fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
                 source: Source::Dev,
                 stamp: 7,
                 files,
+                disk: None,
             }],
             cx,
         );
@@ -432,6 +434,7 @@ fn a_reload_requested_during_a_scan_is_kept(cx: &mut TestAppContext) {
         source: Source::Dev,
         stamp: 5,
         files: os::read_tree(dir, SIZE_LIMIT).map_err(|e| e.to_string()),
+        disk: None,
     };
     cx.update(|cx| {
         load_now(&dir, Source::Dev, cx);
@@ -1897,10 +1900,8 @@ end }
     // 読み直しても、残した値を読める。
     cx.update(|_, cx| {
         let kept = &cx.global::<Plugins>().stored["com.example.form"];
-        assert!(
-            matches!(kept, storage::Stored::Ready { values, writable: true }
-            if values.get("name").map(String::as_str) == Some("ac"))
-        );
+        assert!(kept.writable);
+        assert_eq!(kept.values.get("name").map(String::as_str), Some("ac"));
         load_now(&dir, Source::Dev, cx);
     });
     cx.run_until_parked();
@@ -1912,4 +1913,44 @@ end }
     cx.update(|_, cx| pin("com.example.form", true, cx));
     click(cx, "hide");
     assert!(cx.update(|_, cx| bar(cx).is_empty()));
+}
+
+/// 残した値は、プラグインを動かす前に読み、`init.luau` から読める。読めないファイルは、変えても上書きしない。
+#[gpui::test]
+fn stored_values_are_read_before_init(cx: &mut TestAppContext) {
+    let data = std::env::temp_dir().join(format!("nyaw-plugin-data-{}", std::process::id()));
+    let _ = os::remove_tree(&data);
+    os::replace_file(&data.join("com.example.kept.json"), r#"{"host":"custom"}"#).unwrap();
+    os::replace_file(&data.join("com.example.broken.json"), "{").unwrap();
+    let kept = plugin_dir(
+        "kept",
+        "com.example.kept",
+        r#"
+local host = nyaw.storage.get("host") or "none"
+nyaw.page { title = "Kept", render = function() return nyaw.ui.text(host, { id = "host-" .. host }) end }
+"#,
+    );
+    let broken = plugin_dir(
+        "broken",
+        "com.example.broken",
+        r#"nyaw.page { title = "B", render = function()
+    return nyaw.ui.button { id = "set", label = "Set", on_press = function() nyaw.storage.set("k", "v") end }
+end }"#,
+    );
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            data_dir: Some(data.clone()),
+            ..Plugins::default()
+        });
+        load_now(&broken, Source::Dev, cx);
+    });
+    let cx = open(cx, &kept, "com.example.kept");
+    assert!(cx.debug_bounds("host-custom").is_some());
+    // 読めなかったファイルは、変えても上書きしない。
+    cx.update(|_, cx| {
+        let stored = &cx.global::<Plugins>().stored;
+        assert!(!stored["com.example.broken"].writable);
+        assert!(stored["com.example.kept"].writable);
+    });
+    let _ = os::remove_tree(&data);
 }

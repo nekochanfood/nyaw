@@ -1,12 +1,12 @@
 //! `nyaw.storage` の値の読み書き。ファイル（`<設定のフォルダー>/plugin-data/<ID>.json`）は別のスレッドで読み書きする。
 //!
-//! 読む: 読み込むプラグインの値を覚えていなければ、空の値で動かし始め、別のスレッドで読む（[`Stored::Reading`]）。
-//! 読めたら覚えて、値があればそのプラグインを読み直す（`init.luau` から残した値を読めるように）。読んでいる間に
-//! 変えた値は、読んだ値に重ねて書く。読めなかったら、その起動の間は書かない（読めなかったファイルを、空から始めた値で
-//! 上書きしないため）。削除したプラグインの値は、フォルダーを消せてから消す（`forget_storage`）。
+//! 読む: プラグインのファイルを読むのと同じ別のスレッドで、`plugin.toml` の ID の値を読み（[`read_for`]）、VM を
+//! 動かす前に渡す（`init.luau` から読める）。一度読んだら覚え（[`Stored`]）、読み直しでは覚えた値を渡す。読めなかったか
+//! 形が壊れていたら、その起動の間は書かない（読めなかったファイルを、空から始めた値で上書きしないため）。
 //!
 //! 書く: 変えた値は、呼び終えてから別のスレッドで書く。頼んだ順に番号を振り、後の番号をもう書いていたら、前の番号は
-//! 書かない。書けなかったら、次の呼び出しでもう一度書く（[`crate::vm::Vm::retry_storage`]）。
+//! 書かない。書けなかったら、次の呼び出しでもう一度書く（[`crate::vm::Vm::retry_storage`]）。削除したプラグインの値は、
+//! フォルダーを消せてから消す（`forget_storage`）。
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -16,14 +16,27 @@ use kernel::subsystems::os;
 
 pub(crate) type Values = BTreeMap<String, String>;
 
-/// 覚えている値。
+/// 覚えている値。`writable` が偽なら、読めなかったので書かない。
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Stored {
-    /// 別のスレッドで読んでいる途中（`token` はこの読み取りの番号。読み終えたとき、同じ番号の読み取りが残っていなければ
-    /// 結果を捨てる）。`changed` は読んでいる間にプラグインが変えた値（読み終えたら、読んだ値に重ねて書く）。
-    Reading { token: u64, changed: Option<Values> },
-    /// 読めた（無かったなら空）。`writable` が偽なら、読めなかったので書かない。
-    Ready { values: Values, writable: bool },
+pub(crate) struct Stored {
+    pub values: Values,
+    pub writable: bool,
+}
+
+/// 読んだプラグインのファイル `files` の `plugin.toml` の ID と、その値（別のスレッドで呼ぶ）。ID が読めなければ `None`。
+pub(crate) fn read_for(
+    dir: &Path,
+    files: &[(String, Vec<u8>)],
+) -> Option<(String, Result<Values, String>)> {
+    let (_, manifest) = files.iter().find(|(p, _)| p == "plugin.toml")?;
+    let table: toml::Table = toml::from_str(std::str::from_utf8(manifest).ok()?).ok()?;
+    let id = table.get("id")?.as_str()?.to_string();
+    // ID の形は読み込むときに確かめるので、ここではファイル名にできないものだけを除く。
+    if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
+        return None;
+    }
+    let read = read(&path(dir, &id));
+    Some((id, read))
 }
 
 /// プラグイン `id` の値のファイル。
