@@ -46,7 +46,7 @@ pub mod spot;
 
 /// 部品からフレームループへの依頼（`requests` クレート）。
 #[cfg(feature = "gpui")]
-pub use requests::{Motion, cue, drive, images, link};
+pub use requests::{Motion, cue, drive, images, link, press};
 
 #[cfg(feature = "gpui")]
 pub use emoji::{emoji, emoji_text};

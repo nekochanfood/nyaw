@@ -148,6 +148,8 @@ type SocketHandlers = {
 	on_message: ((text: string) -> ())?,
 	on_close: ((reason: string) -> ())?,
 }
+-- OSC の引数: 数は 32 ビットの浮動小数点数、{ int = n } は 32 ビットの整数、真偽値は T か F、文字列は s で送る。
+type OscArg = number | boolean | string | { int: number }
 type SwitchProps = { id: string, on: boolean?, on_change: ((on: boolean) -> ())? }
 type SliderProps = { id: string, value: number?, on_change: ((value: number) -> ())? }
 
@@ -200,6 +202,18 @@ declare nyaw: {
 		connect: (url: string, handlers: SocketHandlers?) -> number,
 		send: (socket: number, text: string) -> (),
 		close: (socket: number) -> (),
+	},
+	-- OSCQuery（plugin.toml に [oscquery] を書いたときだけある）。このプラグインの OSCQuery のサーバーを LAN に開く。
+	osc: {
+		-- 受け取るアドレスと、受け取ったら呼ぶ関数を登録する（init.luau を実行している間だけ。64 個まで）。
+		-- args は引数の配列（整数も数になる）。
+		listen: (address: string, callback: (args: { number | boolean | string }) -> ()) -> (),
+		-- mDNS で見つけた OSC の受け口のうち、[oscquery] の send に書いた名前に合うもの。
+		services: () -> { string },
+		-- service へ OSC のメッセージを送る（send に書いた名前に合うものだけ）。address は / で始める。1 つのメッセージは
+		-- 8 KiB まで、1 回の呼び出しで 64 件まで。送るのは呼び終えてからで、届いたかどうかは分からない。render の中で
+		-- 頼んだメッセージは送らない。
+		send: (service: string, address: string, args: { OscArg }?) -> (),
 	},
 	ui: {
 		column: (props: StackProps) -> Element,

@@ -1,17 +1,32 @@
 //! 部品の効果音要求（`design::cue`）をパネルのスピーカーへ転送する。種類ごとの音はここで一元管理する。
 
-use design::cue::Cue;
+use design::cue::{Cue, TICKS};
 use gpui::{App, Window};
 use kernel::{PanelCommand, PanelId, Vec2, audio::Sound};
 use preferences::Preferences;
 
-use crate::PanelControl;
+use crate::{
+    PanelControl,
+    nyaw::{HOLD_SOUND, RELEASE_SOUND},
+};
 
-/// 効果音の種類に対応する音声データと再生速度（1.0 = 等速）。
-fn sound(cue: Cue) -> (&'static [u8], f32) {
+/// 刻み音の音量。素材はほかの効果音より大きい（ピーク −1.8 dBFS）ので、クリック音とホバー音の間まで下げる。
+const TICK_VOLUME: f32 = 0.12;
+
+/// 効果音の種類に対応する音声データ、再生速度（1.0 = 等速）、音量（1.0 = 素材のまま）。
+fn sound(cue: Cue) -> (&'static [u8], f32, f32) {
     match cue {
-        Cue::Hover => (include_bytes!("../assets/pointer/hover.wav"), 1.),
-        Cue::Click => (include_bytes!("../assets/pointer/click.wav"), 1.),
+        Cue::Hover => (include_bytes!("../assets/pointer/hover.wav"), 1., 1.),
+        Cue::Click => (include_bytes!("../assets/pointer/click.wav"), 1., 1.),
+        // つまみはパネルを掴む・離す音を使う。
+        Cue::Grab => (HOLD_SOUND, 1., 1.),
+        Cue::Release => (RELEASE_SOUND, 1., 1.),
+        // 目盛りが高いほど高い音（中央が等速、両端で半オクターブずつ）。
+        Cue::Tick(step) => (
+            include_bytes!("../assets/slider/tick.wav"),
+            (f32::from(step) / f32::from(TICKS) - 0.5).exp2(),
+            TICK_VOLUME,
+        ),
     }
 }
 
@@ -19,7 +34,7 @@ fn sound(cue: Cue) -> (&'static [u8], f32) {
 fn enabled(cue: Cue, preferences: &Preferences) -> bool {
     match cue {
         Cue::Hover => preferences.hover_sound,
-        Cue::Click => preferences.tap_sound,
+        Cue::Click | Cue::Grab | Cue::Release | Cue::Tick(_) => preferences.tap_sound,
     }
 }
 
@@ -38,12 +53,12 @@ pub(crate) fn flush(panel: PanelId, window: &Window, cx: &mut App) {
         .or_default()
         .commands;
     commands.extend(cues.map(|(cue, at)| {
-        let (wav, pitch) = sound(cue);
+        let (wav, pitch, volume) = sound(cue);
         PanelCommand::PlayAt {
             sound: Sound::Wav(wav),
             at: Vec2::new(f32::from(at.x), f32::from(at.y)),
             pitch,
-            volume: 1.,
+            volume,
         }
     }));
 }
@@ -66,6 +81,135 @@ mod tests {
             ..on
         };
         assert!(!enabled(Cue::Hover, &hover_off) && enabled(Cue::Click, &hover_off));
+    }
+
+    /// スライダー: ハンドルに触れるとホバー音、つかむ・離すでそれぞれの音、目盛りを越えるたびに位置に応じた高さの刻み音。
+    /// つかんで動かしている間と離した直後は、ホバー音を繰り返さない。タッチ操作でも長押しを待たずに押下でき、つかんだら
+    /// その手のレーザーを隠すよう頼む。指のスライドでも同じ音が鳴る。
+    #[gpui::test]
+    fn a_slider_sounds_on_touch_grab_ticks_and_release(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::install);
+        use gpui::{
+            Modifiers, MouseButton, MouseMoveEvent, PlatformInput, ScrollDelta, ScrollWheelEvent,
+            TouchPhase, div, point, prelude::*, px,
+        };
+        use kernel::{PointerEvent, PointerMode, vr::Hand};
+        struct View(f32);
+        impl Render for View {
+            fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let theme = design::Theme::current(cx);
+                let this = cx.entity();
+                div()
+                    .size_full()
+                    .p(px(40.0))
+                    .child(design::components::slider(
+                        &theme,
+                        "s",
+                        self.0,
+                        move |v, _, cx| {
+                            this.update(cx, |s, cx| {
+                                s.0 = v;
+                                cx.notify()
+                            })
+                        },
+                    ))
+            }
+        }
+        let (_view, cx) = cx.add_window_view(|_, _| View(0.5));
+        cx.run_until_parked();
+        let at = cx.debug_bounds("s-handle").unwrap().center();
+        // 入力を 1 つ配送して、鳴った (音, 再生速度, 音量) と、レーザーを隠すよう頼んだかを返す。
+        let send = |cx: &mut gpui::VisualTestContext, input: PlatformInput| {
+            design::drive::advance(std::time::Duration::from_millis(100));
+            let sent = cx.update(|window, cx| {
+                crate::dispatch_input(0, Hand::Right, input, window, cx);
+                let state = cx.default_global::<PanelControl>().panels.entry(0);
+                let (mut played, mut hid) = (Vec::new(), false);
+                for command in std::mem::take(&mut state.or_default().commands) {
+                    match command {
+                        PanelCommand::PlayAt {
+                            sound: Sound::Wav(wav),
+                            pitch,
+                            volume,
+                            ..
+                        } => played.push((wav, pitch, volume)),
+                        PanelCommand::HideLaser(Hand::Right) => hid = true,
+                        other => panic!("{other:?}"),
+                    }
+                }
+                (played, hid)
+            });
+            cx.run_until_parked();
+            sent
+        };
+        let moved = |x: f32, pressed: bool| {
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: at + point(px(x), px(0.0)),
+                pressed_button: pressed.then_some(MouseButton::Left),
+                modifiers: Modifiers::none(),
+            })
+        };
+        let one = |c: Cue| (vec![sound(c)], false);
+        let silent = (vec![], false);
+
+        assert_eq!(send(cx, moved(0.0, false)), one(Cue::Hover));
+        // 指している間は、タッチ操作の押下が次の移動で届く（長押しを待たない）。
+        let mut bridges = std::collections::HashMap::new();
+        bridges.insert((0, Hand::Right), crate::PointerBridge::default());
+        cx.update(|_, cx| crate::sync_press(&mut bridges, cx));
+        let bridge = bridges.get_mut(&(0, Hand::Right)).unwrap();
+        let pos = Vec2::new(at.x.into(), at.y.into());
+        assert!(
+            bridge
+                .translate(PointerEvent::Down { pos }, PointerMode::Touch)
+                .is_empty()
+        );
+        let mut down = bridge.translate(PointerEvent::Move { pos }, PointerMode::Touch);
+        // 押下位置への移動は直前の移動と同じなので、押下と現在位置への移動だけが届く。
+        down.retain(|i| matches!(i, PlatformInput::MouseDown(_)));
+        assert_eq!(
+            send(cx, down.remove(0)),
+            (vec![sound(Cue::Grab)], true),
+            "つかむ音とレーザーを隠す依頼"
+        );
+
+        // 移動幅 180px の 18px = 値 0.1 = 目盛り 2 つ。ポインタが先に行ってもホバー音は鳴らない。
+        assert_eq!(send(cx, moved(18.0, true)), one(Cue::Tick(12)));
+        assert_eq!(send(cx, moved(19.0, true)), silent, "同じ目盛りの中");
+        assert_eq!(send(cx, moved(900.0, true)), one(Cue::Tick(TICKS)));
+        assert_eq!(send(cx, moved(0.0, true)), one(Cue::Tick(10)));
+        let mut up = bridge.translate(PointerEvent::Up { pos }, PointerMode::Touch);
+        assert_eq!(send(cx, up.remove(0)), one(Cue::Release));
+        assert_eq!(send(cx, moved(1.0, false)), silent, "ハンドルに乗ったまま");
+        assert!(sound(Cue::Tick(0)).1 < 1.0 && sound(Cue::Tick(TICKS)).1 > 1.0);
+
+        // 外へ移ると、長押し待ちに戻る。
+        assert_eq!(send(cx, moved(0.0, false)), silent);
+        send(
+            cx,
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: at + point(px(0.0), px(100.0)),
+                pressed_button: None,
+                modifiers: Modifiers::none(),
+            }),
+        );
+        cx.update(|_, cx| crate::sync_press(&mut bridges, cx));
+        assert!(!bridges[&(0, Hand::Right)].immediate);
+
+        let slide = |dx: f32, touch_phase| {
+            PlatformInput::ScrollWheel(ScrollWheelEvent {
+                position: at,
+                delta: ScrollDelta::Pixels(point(px(dx), px(0.0))),
+                modifiers: Modifiers::none(),
+                touch_phase,
+            })
+        };
+        let started = send(cx, slide(18.0, TouchPhase::Started));
+        assert_eq!(
+            started,
+            (vec![sound(Cue::Grab), sound(Cue::Tick(12))], false)
+        );
+        assert_eq!(send(cx, slide(0.0, TouchPhase::Ended)), one(Cue::Release));
     }
 
     /// 押下可能なカード内のボタンは、ポインタ進入時に 1 回だけ鳴る（ポインタの移動を続けても再発音しない）。

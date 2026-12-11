@@ -1790,3 +1790,70 @@ end }}
     let error = cx.update(|_, cx| list(cx)[0].error.clone());
     assert!(cx.debug_bounds("ws-echo__hi_closed").is_some(), "{error:?}");
 }
+
+/// `[oscquery]` を書いたプラグインは、自分の OSCQuery のサーバーを開き、登録したアドレスの OSC を受け取る。宣言して
+/// いないサービスへは送れない。読み込みの後には、アドレスを登録できない。
+#[gpui::test]
+fn oscquery_server_receives_registered_addresses(cx: &mut TestAppContext) {
+    let code = r#"
+local got = "none"
+nyaw.osc.listen("/avatar/parameters/x", function(args)
+    got = tostring(args[1]) .. "_" .. tostring(args[2])
+end)
+local empty = pcall(nyaw.osc.listen, "/a//b", function() end)
+local refused = "no"
+nyaw.page { title = "Osc", render = function()
+    return nyaw.ui.column {
+        nyaw.ui.text(got, { id = "got-" .. got }),
+        nyaw.ui.text(refused, { id = "refused-" .. refused }),
+        nyaw.ui.button { id = "try", label = "Try", on_press = function()
+            local send = pcall(nyaw.osc.send, "other", "/x")
+            local listen = pcall(nyaw.osc.listen, "/late", function() end)
+            refused = if not send and not listen and not empty then "yes" else "no"
+            nyaw.osc.send("nyaw-test-none-1", "/x", { 1 })
+            local big = string.rep("a", 1024)
+            local list = {}
+            for i = 1, 16 do list[i] = big end
+            local large = pcall(nyaw.osc.send, "nyaw-test-none-1", "/x", list)
+            if large then refused = "no" end
+            -- 8192 バイトちょうどのメッセージは送れる（アドレス 4、種類の並び 4、文字列 8184）。
+            local exact = pcall(nyaw.osc.send, "nyaw-test-none-1", "/x", { string.rep("a", 8180) })
+            if not exact then refused = "no" end
+        end },
+    }
+end }
+"#;
+    // 試験では LAN に開かず、mDNS で見つけた実機へも送らない。
+    net::oscquery::loopback_only();
+    let dir = plugin_dir("osc", "com.example.osc", code);
+    let manifest = "id = \"com.example.osc\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\n[oscquery]\nsend = [\"nyaw-test-none-*\"]\n";
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    let cx = open(cx, &dir, "com.example.osc");
+    let port = cx.update(|_, cx| {
+        let plugins = cx.global::<Plugins>();
+        let (_, server) = plugins.osc_servers.values().next().expect("a server");
+        let app = os::app().name;
+        assert_eq!(server.name(), format!("{app} Test-{}", server.osc_port()));
+        server.osc_port()
+    });
+    let packet = net::osc::encode(
+        "/avatar/parameters/x",
+        &[net::osc::Arg::Int(3), net::osc::Arg::Bool(true)],
+    )
+    .unwrap();
+    let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+    net::osc::send(addr, &[packet]).unwrap();
+    for _ in 0..200 {
+        cx.executor().advance_clock(Duration::from_millis(40));
+        cx.run_until_parked();
+        if cx.debug_bounds("got-3_true").is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let error = cx.update(|_, cx| list(cx)[0].error.clone());
+    assert!(cx.debug_bounds("got-3_true").is_some(), "{error:?}");
+    click(cx, "try");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("refused-yes").is_some());
+}

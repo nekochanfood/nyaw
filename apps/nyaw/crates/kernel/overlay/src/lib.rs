@@ -437,6 +437,10 @@ struct HandState {
     drag_pose: Option<(Pose, Pose)>,
     /// グラブ中のトリガーリサイズ時における前 tick の手の位置。
     scaling: Option<Vec3>,
+    /// レーザーを描かない（[`Overlay::hide_laser`]。トリガーを離すまで）。
+    hide_laser: bool,
+    /// レーザーの不透明度の遷移（[`Overlay::place_pointers`]）。`None` は一度も隠していない（不透明）。
+    laser_fade: Option<Transition>,
     /// 前 tick に描画したレーザーの向き。非表示時は `None`（次回表示時は補間せず即座に合わせる）。
     drawn: Option<Quat>,
     /// 今 tick のレーザー。コントローラ不可視またはヒットなしの場合は `None`。

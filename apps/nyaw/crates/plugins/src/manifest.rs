@@ -10,6 +10,10 @@ pub const API: u32 = 1;
 pub const RESERVED: &str = "net.chanfoo.nyaw";
 /// つなぐ先の権限の頭（`connect:<オリジン>`。[`Manifest::connect`] から作る）。
 pub const CONNECT: &str = "connect:";
+/// OSCQuery のサーバーを LAN に開く権限と、見つけた OSC の受け口へ送る権限の頭（`oscquery:<サービス名>`）。どちらも
+/// [`Manifest::oscquery`] から作る。
+pub const OSCQUERY: &str = "oscquery";
+pub const OSC_SEND: &str = "oscquery:";
 /// 宣言できる権限（AGENT.md の「権限」）。
 pub const PERMISSIONS: &[&str] = &[crate::media::PERMISSION];
 /// ID の長さの上限（バイト）。
@@ -30,14 +34,43 @@ pub struct Manifest {
     /// の権限として加える（許可と確認の画面は、ほかの権限と同じに扱う）。
     #[serde(default)]
     pub permissions: Vec<String>,
-    /// つなぐ先（`https://api.example.com`、`ws://localhost:4455`、`osc://127.0.0.1:9000` など。オリジンだけを
-    /// 書く）。ここに書いた先にだけつなげる。
+    /// つなぐ先（`https://api.example.com`、`ws://localhost:4455` など。オリジンだけを書く）。ここに書いた先にだけ
+    /// つなげる。
     #[serde(default)]
     pub connect: Vec<String>,
+    /// OSCQuery を使う（書くと、このプラグインの OSCQuery のサーバーを LAN に開く）。
+    #[serde(default)]
+    pub oscquery: Option<OscQuery>,
+}
+
+/// `[oscquery]`。
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OscQuery {
+    /// 送ってよい OSC の受け口の、mDNS のサービス名（`VRChat-Client-*` のように、末尾にだけ `*` を書ける）。
+    #[serde(default)]
+    pub send: Vec<String>,
+}
+
+/// サービス名 `name` が、送り先の宣言 `pattern`（末尾の `*` は前方一致）に合うか。
+pub fn service_matches(pattern: &str, name: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(prefix) => name.starts_with(prefix),
+        None => name == pattern,
+    }
+}
+
+/// 送り先の宣言として正しいか（1〜63 バイト、制御文字なし、`*` は末尾にだけ）。
+fn valid_service(pattern: &str) -> bool {
+    let body = pattern.strip_suffix('*').unwrap_or(pattern);
+    !pattern.is_empty()
+        && pattern.len() <= 63
+        && !body.contains('*')
+        && !pattern.chars().any(char::is_control)
 }
 
 /// つなぐ先として書ける通信の種類。
-const SCHEMES: &[&str] = &["http", "https", "ws", "wss", "osc"];
+const SCHEMES: &[&str] = &["http", "https", "ws", "wss"];
 /// 1 つのプラグインが書けるつなぐ先の数。
 const MAX_CONNECT: usize = 32;
 
@@ -100,6 +133,7 @@ pub enum Error {
     Api(u32),
     Permission(String),
     Connect(String),
+    OscSend(String),
     Name,
 }
 
@@ -113,7 +147,11 @@ impl fmt::Display for Error {
             Error::Permission(p) => write!(f, "unknown permission: {p:?}"),
             Error::Connect(c) => write!(
                 f,
-                "connect: {c:?} is not an origin like https://example.com or osc://127.0.0.1:9000 (at most {MAX_CONNECT})"
+                "connect: {c:?} is not an origin like https://example.com or ws://localhost:4455 (at most {MAX_CONNECT})"
+            ),
+            Error::OscSend(p) => write!(
+                f,
+                "oscquery.send: {p:?} is not a service name of 1 to 63 bytes with * only at the end (at most {MAX_CONNECT})"
             ),
             Error::Name => write!(f, "plugin name must be 1 to {MAX_NAME} bytes"),
         }
@@ -154,6 +192,22 @@ impl Manifest {
         m.permissions
             .extend(origins.iter().map(|o| format!("{CONNECT}{o}")));
         m.connect = origins;
+        if let Some(osc) = &m.oscquery {
+            if let Some(bad) = (osc.send.iter()).find(|p| !valid_service(p)) {
+                return Err(Error::OscSend(bad.clone()));
+            }
+            if osc.send.len() > MAX_CONNECT {
+                return Err(Error::OscSend(osc.send[MAX_CONNECT].clone()));
+            }
+            let mut permissions = vec![OSCQUERY.to_string()];
+            for p in &osc.send {
+                let p = format!("{OSC_SEND}{p}");
+                if !permissions.contains(&p) {
+                    permissions.push(p);
+                }
+            }
+            m.permissions.extend(permissions);
+        }
         Ok(m)
     }
 }
@@ -207,18 +261,14 @@ mod tests {
         let m = Manifest::parse(
             &manifest(
                 "a.b.c",
-                "connect = [\"https://API.example.com\", \"ws://localhost:4455\", \"osc://127.0.0.1:9000/\", \"https://api.example.com:443\"]",
+                "connect = [\"https://API.example.com\", \"ws://localhost:4455/\", \"https://api.example.com:443\"]",
             ),
             false,
         )
         .unwrap();
         assert_eq!(
             m.connect,
-            [
-                "https://api.example.com:443",
-                "ws://localhost:4455",
-                "osc://127.0.0.1:9000"
-            ]
+            ["https://api.example.com:443", "ws://localhost:4455"]
         );
         assert!(
             m.permissions
@@ -230,7 +280,7 @@ mod tests {
         for bad in [
             "ftp://example.com",
             "https://example.com/path",
-            "osc://127.0.0.1",
+            "osc://127.0.0.1:9000",
             "https://user@example.com",
             "https://",
             "https://example.com:0",
@@ -297,5 +347,26 @@ mod tests {
             Manifest::parse(&text, false).is_ok(),
             "接頭辞が同じでも部分が違えば使える"
         );
+    }
+
+    /// `[oscquery]` は、サーバーを開く権限と、送り先ごとの権限になる。送り先の名前は末尾の `*` だけを許す。
+    #[test]
+    fn oscquery_becomes_permissions() {
+        let parse = |rest: &str| Manifest::parse(&manifest("a.b.c", rest), false);
+        let m = parse("[oscquery]\nsend = [\"VRChat-Client-*\", \"VRChat-Client-*\"]").unwrap();
+        assert_eq!(m.permissions, ["oscquery", "oscquery:VRChat-Client-*"]);
+        assert_eq!(parse("[oscquery]").unwrap().permissions, ["oscquery"]);
+        assert!(parse("").unwrap().permissions.is_empty());
+        for bad in ["", "a*b", "*x*", &"a".repeat(64)] {
+            let text = format!("[oscquery]\nsend = [\"{bad}\"]");
+            assert_eq!(
+                parse(&text).unwrap_err(),
+                Error::OscSend(bad.to_string()),
+                "{bad}"
+            );
+        }
+        assert!(service_matches("VRChat-Client-*", "VRChat-Client-AB12"));
+        assert!(!service_matches("VRChat-Client-*", "nyaw-x"));
+        assert!(service_matches("exact", "exact") && !service_matches("exact", "exact2"));
     }
 }
