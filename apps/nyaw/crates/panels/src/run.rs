@@ -318,8 +318,9 @@ pub fn run_shell(
                             .and_then(|c| c.panels.get(&panel))
                             .is_some_and(|s| s.still)
                     });
+                    // 読み戻しの失敗が続くパネルは、静止したパネルでも絵が届くまでふだんの間隔で描き直す。
                     let idle_due = !forced
-                        && !still
+                        && (!still || failing.contains(&panel))
                         && visible
                         && !kernel.desktop_showing(panel)
                         && due

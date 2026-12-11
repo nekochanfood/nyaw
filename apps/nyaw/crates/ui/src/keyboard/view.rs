@@ -1679,29 +1679,41 @@ mod tests {
                     for ((key, cap), marks) in keys.iter().zip(&caps).zip(plans) {
                         let place =
                             format!("{name}({variant}) {kind:?} {} shifted: {shifted}", key.name);
-                        let mut seen = std::collections::HashSet::new();
+                        // 名前ごとに、描いた数と位置を計画と照合する（同じ名前で余分に描いた刻印も見つける）。
+                        let mut by_selector: Vec<(String, Vec<legend::Placed>)> = Vec::new();
                         for (selector, m) in marks {
-                            // 同じ名前の刻印が 2 つあると、どちらの矩形かを選べない。
-                            if !seen.insert(selector.clone()) {
-                                continue;
-                            }
-                            let drawn = cx
-                                .debug_bounds(Box::leak(selector.clone().into_boxed_str()))
-                                .unwrap_or_else(|| panic!("{place}: {selector} is not drawn"));
                             if let Mark::Icon { on, .. } = m.mark {
                                 let state = icon_state(&key.name, on);
-                                assert!(
-                                    cx.debug_bounds(Box::leak(state.clone().into_boxed_str()))
-                                        .is_some(),
-                                    "{place}: {state} is not drawn"
+                                assert_eq!(
+                                    cx.debug_bounds_all(&state).len(),
+                                    1,
+                                    "{place}: {state} is not drawn exactly once"
                                 );
                             }
-                            let at = drawn.origin - cap.origin;
-                            assert!(
-                                (f32::from(at.x) - m.left).abs() < 0.5
-                                    && (f32::from(at.y) - m.top).abs() < 0.5,
-                                "{place}: {selector} is drawn at {at:?}, planned {m:?}"
+                            match by_selector.iter_mut().find(|(s, _)| *s == selector) {
+                                Some((_, planned)) => planned.push(m),
+                                None => by_selector.push((selector, vec![m])),
+                            }
+                        }
+                        for (selector, planned) in by_selector {
+                            let drawn = cx.debug_bounds_all(&selector);
+                            assert_eq!(
+                                drawn.len(),
+                                planned.len(),
+                                "{place}: {selector} is drawn {} times, planned {}",
+                                drawn.len(),
+                                planned.len()
                             );
+                            for m in &planned {
+                                assert!(
+                                    drawn.iter().any(|d| {
+                                        let at = d.origin - cap.origin;
+                                        (f32::from(at.x) - m.left).abs() < 0.5
+                                            && (f32::from(at.y) - m.top).abs() < 0.5
+                                    }),
+                                    "{place}: {selector} is drawn at {drawn:?}, planned {m:?}"
+                                );
+                            }
                         }
                     }
                     // 描かれた刻印は計画のとおりで、計画にない刻印（Shift を押す前の字や、計画に一度もない字）は無い。
