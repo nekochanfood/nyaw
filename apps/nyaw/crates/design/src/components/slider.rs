@@ -195,16 +195,21 @@ impl RenderOnce for Slider {
             }
         };
 
-        // つかみ始める（ハンドルの中心からポインタまでが `offset` px）。
+        // つかみ始める（ハンドルの中心からポインタまでが `offset` px）。つかんでいる間の押下は受けない（同じ tick に両手が
+        // 押すと、覆いが描かれる前に 2 つ目が届く）。始めたら `true`。
         let begin = {
             let state = state.clone();
             move |offset: f32, window: &mut Window, cx: &mut App| {
+                cx.stop_propagation();
+                if state.read(cx).grab.is_some() {
+                    return false;
+                }
                 let hand = source(cx);
                 state.update(cx, |s, _| (s.grab, s.hand) = (Some(offset), hand));
                 cue::emit(Cue::Grab, window, cx);
                 press::grabbed(cx);
-                cx.stop_propagation();
                 window.refresh();
+                true
             }
         };
         // ハンドルを掴む。ポインタがハンドルの中心からずれていた分は保つ（掴んだ瞬間に値は動かない）。
@@ -224,9 +229,10 @@ impl RenderOnce for Slider {
             let (state, set) = (state.clone(), set.clone());
             move |e: &MouseDownEvent, window: &mut Window, cx: &mut App| {
                 let b = state.read(cx).bounds;
-                begin(0.0, window, cx);
-                let at = along(&b, vertical, e.position);
-                set(value_at(span(&b, vertical), at), window, cx);
+                if begin(0.0, window, cx) {
+                    let at = along(&b, vertical, e.position);
+                    set(value_at(span(&b, vertical), at), window, cx);
+                }
             }
         };
         // 指のスライド（ハンドルの上で始まったもの）。ホイールの目盛りはページへ流す。

@@ -1,7 +1,8 @@
 use design::{Theme, components::slider};
 use gpui::{
-    Context, IntoElement, Modifiers, MouseButton, MouseExitEvent, Render, ScrollDelta,
-    ScrollWheelEvent, TestAppContext, TouchPhase, Window, div, point, prelude::*, px,
+    Context, IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, PlatformInput,
+    Render, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchPhase, Window, div, point,
+    prelude::*, px,
 };
 use requests::InputSource;
 
@@ -78,6 +79,24 @@ fn only_the_grabbing_hand_releases(cx: &mut TestAppContext) {
     };
     from(cx, 1);
     cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    // 描き直し（覆い）より先に届いたもう一方の手の押下は、つかんだ手を替えず、値も動かさない。
+    let s = cx.debug_bounds("s").unwrap();
+    cx.update(|window, cx| {
+        for (hand, x) in [(1, at.x), (0, s.origin.x + px(1.0))] {
+            cx.set_global(InputSource(Some(hand), Default::default()));
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: point(x, at.y),
+                    button: MouseButton::Left,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+        }
+    });
+    assert_eq!(view.read_with(cx, |v, _| v.0), 0.5);
     from(cx, 0);
     cx.simulate_mouse_move(at, None, Modifiers::none());
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
