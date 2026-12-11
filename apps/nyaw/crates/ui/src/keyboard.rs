@@ -716,7 +716,7 @@ mod tests {
                 [
                     PanelCommand::Resize(to.0, to.1),
                     PanelCommand::FitHeight(size.y),
-                    PanelCommand::MoveGrabAnchor(grab_anchor(to, size.x)),
+                    PanelCommand::MoveGrabAnchorAcross(home_offset(to)),
                 ]
             );
             for command in commands {
@@ -779,6 +779,13 @@ mod tests {
             view.update(cx, |view, _| view.loading = true);
         });
         assert_eq!(shown(cx), None);
+        // 読み込み終えた状態から閉じる。閉じたビューを読まないことを確かめる。
+        cx.update(|_, cx| {
+            let routing = cx.global::<InputRouting>();
+            let view = routing.view.as_ref().unwrap().1.upgrade().unwrap();
+            view.update(cx, |view, _| view.loading = false);
+        });
+        assert_eq!(shown(cx).as_deref(), Some("de"));
         cx.update(|_, cx| dismiss_keyboard(cx));
         assert_eq!(shown(cx), None);
     }
@@ -847,7 +854,7 @@ mod tests {
     ) {
         cx.update(crate::install);
         for (layout, wide) in [("jp", 24.), ("us", 23.)] {
-            let (cx, _) = open(cx, KeyboardType::Full, layout, 0.);
+            let (cx, from) = open(cx, KeyboardType::Full, layout, 0.);
             let take = |cx: &mut gpui::VisualTestContext| {
                 cx.update(|_, cx| {
                     let control = cx.global_mut::<crate::PanelControl>();
@@ -868,11 +875,55 @@ mod tests {
             cx.run_until_parked();
             let commands = take(cx);
             let to = panel_resolution(KeyboardType::Full, wide);
-            assert_eq!(
-                commands.first() == Some(&PanelCommand::Resize(to.0, to.1)),
-                layout == "jp",
-                "{layout}: {commands:?}"
-            );
+            if layout == "jp" {
+                // 幅だけが変わったので、標準の高さへは戻さない（手で変えた大きさを残す）。
+                assert_eq!(
+                    commands,
+                    [
+                        PanelCommand::Resize(to.0, to.1),
+                        PanelCommand::MoveGrabAnchorAcross(home_offset(to)),
+                    ],
+                    "{layout}"
+                );
+                // 手で大きくしたパネルに流しても、高さはそのままで、ホームポジションは空間で動かない。
+                let mut kernel = kernel::Kernel::with_backend(
+                    kernel::vr::mock::MockBackend::default(),
+                    kernel::Config::default(),
+                );
+                let pose = kernel::Pose::new(
+                    kernel::vr::Vec3::new(0.3, 1.1, -0.7),
+                    kernel::vr::Quat::from_rotation_y(0.4),
+                );
+                let size = panel_size(KeyboardType::Full, 23., 1.) * 1.3;
+                let id = kernel.add_panel("keyboard", pose, size, from).unwrap();
+                kernel.apply(
+                    id,
+                    PanelCommand::GrabAnchor(Some(grab_anchor(from, size.x))),
+                );
+                let home = |kernel: &kernel::Kernel<kernel::vr::mock::MockBackend>| {
+                    let panel = kernel.panel(id);
+                    (panel.pose * panel.grab_anchor.unwrap()).position
+                };
+                let fixed = home(&kernel);
+                for command in commands {
+                    kernel.apply(id, command);
+                }
+                let panel = kernel.panel(id);
+                assert!((panel.size.y - size.y).abs() < 1e-6, "{}", panel.size);
+                assert!(
+                    (panel.size.x - size.x * to.0 as f32 / from.0 as f32).abs() < 1e-6,
+                    "{}",
+                    panel.size
+                );
+                assert!(home(&kernel).abs_diff_eq(fixed, 1e-5));
+            } else {
+                assert!(
+                    !commands
+                        .iter()
+                        .any(|c| matches!(c, PanelCommand::Resize(..))),
+                    "{layout}: {commands:?}"
+                );
+            }
             let keys = cx.debug_bounds("virtual-keyboard").unwrap();
             assert!(
                 (f32::from(keys.size.width) - wide * view::KEY_UNIT).abs() < 0.01,

@@ -46,6 +46,7 @@ impl Legend {
             || self.alt_gr.is_some()
             || self.script.is_some()
             || self.script_shift.is_some()
+            || self.corner.is_some()
     }
 }
 
@@ -197,10 +198,23 @@ fn dead_glyph(name: &str) -> Option<&'static str> {
         "i" => "i",
         "o" => "o",
         "u" => "u",
+        "A" => "A",
+        "E" => "E",
+        "I" => "I",
+        "O" => "O",
+        "U" => "U",
         "small_schwa" => "ə",
         "capital_schwa" => "Ə",
         _ => "◌",
     })
+}
+
+/// テンキーの数字（`KP_0`〜`KP_9`）か。
+fn keypad_digit(symbol: Keysym) -> bool {
+    symbol
+        .name()
+        .and_then(|n| n.strip_prefix("KP_"))
+        .is_some_and(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_digit())
 }
 
 /// 移動の機能（矢印キーとテンキーの矢印）の記号か。
@@ -345,19 +359,32 @@ impl Keyboard {
         if keypad {
             legend.scripted = false;
             // テンキーは、刻印のとおり Num Lock の状態によらず数字を主に、移動の機能を角に刻印する。
-            let label = |mods: u32| {
+            // ふつうは Num Lock 中の字が数字だが、Num Lock で数字と移動の機能が入れ替わる配列（de(neo) の `KP7` は
+            // 修飾キーを押していない状態で `KP_7`、Num Lock 中に `KP_Home`）もあるため、記号の役割で選ぶ。
+            let symbol = |mods: u32| {
                 self.lookup
                     .lookup(group, ModifierMask(mods), key)
                     .into_iter()
                     .next()
-                    .map(|s| (Self::symbol_label(s.keysym()), moves(s.keysym())))
+                    .map(|s| s.keysym())
+            };
+            let (mut main, mut corner) = (
+                symbol(ModifierMask::NUM_LOCK.0),
+                symbol(ModifierMask::NONE.0),
+            );
+            if !main.is_some_and(keypad_digit) && corner.is_some_and(keypad_digit) {
+                std::mem::swap(&mut main, &mut corner);
+            }
+            let label = |symbol: Option<Keysym>| {
+                symbol
+                    .map(|s| (Self::symbol_label(s), moves(s)))
                     .filter(|(label, _)| !label.is_empty())
             };
-            if let Some((digit, arrow)) = label(ModifierMask::NUM_LOCK.0) {
+            if let Some((digit, arrow)) = label(main) {
                 legend.main = digit;
                 legend.moves = arrow;
             }
-            legend.corner = label(ModifierMask::NONE.0)
+            legend.corner = label(corner)
                 .map(|(nav, _)| nav)
                 .filter(|nav| *nav != legend.main);
             return legend;
@@ -707,6 +734,31 @@ mod tests {
             ("I", Some("ı")),
             "{i:?}"
         );
+    }
+
+    #[test]
+    fn keypad_keys_put_the_digit_in_the_middle_even_where_num_lock_swaps_the_levels() {
+        // de(neo) の `KP7` は、修飾キーを押していない状態で `KP_7`、Num Lock 中に `KP_Home`。
+        let mut neo = keyboard("de", "neo");
+        for numlock in [true, false] {
+            neo.sync_locks(false, numlock);
+            let seven = legend(&neo, "KP7");
+            assert_eq!(
+                (seven.main.as_str(), seven.corner.as_deref()),
+                ("7", Some("Home")),
+                "{seven:?}"
+            );
+            assert!(seven.has_extras());
+        }
+    }
+
+    #[test]
+    fn capital_dead_vowels_are_shown_as_capitals() {
+        // et の `AD03` は `dead_e`、Shift で `dead_E`。
+        let mut et = keyboard("et", "");
+        assert!(!legend(&et, "AD03").has_extras());
+        et.click(et.code("LFSH").unwrap());
+        assert_eq!(legend(&et, "AD03").main, "E");
     }
 
     #[test]

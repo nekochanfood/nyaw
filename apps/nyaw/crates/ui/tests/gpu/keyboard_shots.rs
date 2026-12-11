@@ -117,10 +117,18 @@ fn os_layout(remote: &Sender<ui::Remote>) -> Option<(String, String)> {
         );
         std::thread::sleep(Duration::from_millis(20));
     };
-    if let Ok(name) = std::env::var("XKB_DEFAULT_LAYOUT") {
-        let variant = std::env::var("XKB_DEFAULT_VARIANT").unwrap_or_default();
+    // 検出側と同じく、複数の配列（`us,jp`）は先頭の配列と同じ位置のバリアントを使い、空の指定は指定なしとする。
+    if let Ok(names) = std::env::var("XKB_DEFAULT_LAYOUT")
+        && let Some(name) = names
+            .split(',')
+            .next()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+    {
+        let variants = std::env::var("XKB_DEFAULT_VARIANT").unwrap_or_default();
+        let variant = variants.split(',').next().unwrap_or("").trim();
         assert_eq!(
-            Some((name, variant)),
+            Some((name.to_owned(), variant.to_owned())),
             layout,
             "the desktop uses another layout than XKB_DEFAULT_LAYOUT / XKB_DEFAULT_VARIANT asked for"
         );

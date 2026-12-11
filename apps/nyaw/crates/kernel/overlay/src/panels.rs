@@ -435,12 +435,34 @@ impl Overlay {
     /// 向きは不変。位置は等倍設計（[`Self::set_grab_anchor`]）。親・持ち主追従中のパネルは基準のみ変更。
     pub fn move_grab_anchor(&mut self, id: PanelId, anchor: Pose) {
         let anchor = Pose::new(anchor.position * self.length_scale(id), anchor.orientation);
+        self.put_grab_anchor(id, anchor);
+    }
+
+    /// [`Self::move_grab_anchor`] と同じく基準を付け替える。基準は、パネルの今の幅に対する割合 `across`
+    /// （中心から右へ）の横位置。手で大きさを変えたパネルでも、中身の同じ点（キーボードのホームポジション）になる。
+    pub fn move_grab_anchor_across(&mut self, id: PanelId, across: f32) {
+        let anchor = Pose::new(Vec3::X * (across * self.panels[id].size.x), Quat::IDENTITY);
+        self.put_grab_anchor(id, anchor);
+    }
+
+    /// 実寸の基準 `anchor` へ付け替え、今の基準（無ければ中心）のあった所に新しい基準が来るようにパネルを動かす。
+    /// 掴んでいる手が今の基準を持っているなら、手の持つ基準も付け替える（パネルが手の中で跳ねない）。
+    fn put_grab_anchor(&mut self, id: PanelId, anchor: Pose) {
         let p = &mut self.panels[id];
-        let fixed = p.pose * p.grab_anchor.unwrap_or(Pose::IDENTITY);
+        let before = p.grab_anchor.unwrap_or(Pose::IDENTITY);
+        let fixed = p.pose * before;
         if p.parent.is_none() && p.nav_bar_of.is_none() {
             p.pose = fixed * anchor.inverse();
         }
         p.grab_anchor = Some(anchor);
+        for st in self.hands.values_mut() {
+            if let Some((panel, _, _, pivot, _)) = &mut st.dragging
+                && *panel == id
+                && *pivot == before.inverse()
+            {
+                *pivot = anchor.inverse();
+            }
+        }
     }
 
     /// グラブでリサイズ可能か（ダッシュボードのバーのようにサイズ固定のものは `false`）。

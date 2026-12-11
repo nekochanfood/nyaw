@@ -143,26 +143,24 @@ impl Render for KeyboardPanel {
                 }
             });
         }
-        // 種類か幅（右端の伸ばし）か設定の大きさが変わったら、キーがちょうど収まる解像度と、その標準の大きさに
-        // パネルを変える。ホームポジションは空間で動かさない（打っている手の下からキーが逃げない）。
+        // 種類か幅（右端の伸ばし）か設定の大きさが変わったら、キーがちょうど収まる解像度にパネルを変える。種類か
+        // 設定の大きさが変わったときは、その標準の大きさにも戻す。幅だけ（OS の配列が変わって右端の伸ばしが変わった）
+        // なら、手で変えた大きさ（高さ）を残す。ホームポジションは空間で動かさない（打っている手の下からキーが逃げない）。
         let (kind, scale) = (keyboard_kind(cx), preferences::get(cx).keyboard_scale);
         let width = self.keyboard.read(cx).width_for(kind, cx);
         if (kind, width, scale) != (self.kind, self.width, self.scale) {
-            let (to, size) = (
-                panel_resolution(kind, width),
-                panel_size(kind, width, scale),
-            );
+            let standard = (kind, scale) != (self.kind, self.scale);
+            let to = panel_resolution(kind, width);
             (self.kind, self.width, self.scale) = (kind, width, scale);
-            crate::commands(
-                panel,
-                [
-                    PanelCommand::Resize(to.0, to.1),
-                    PanelCommand::FitHeight(size.y),
-                    // 中心を基準に大きさが変わってずれたホームポジションを、元の所へ戻す。
-                    PanelCommand::MoveGrabAnchor(grab_anchor(to, size.x)),
-                ],
-                cx,
-            );
+            let resize = PanelCommand::Resize(to.0, to.1);
+            // 中心を基準に大きさが変わってずれたホームポジションを、元の所へ戻す。
+            let anchor = PanelCommand::MoveGrabAnchorAcross(home_offset(to));
+            if standard {
+                let height = PanelCommand::FitHeight(panel_size(kind, width, scale).y);
+                crate::commands(panel, [resize, height, anchor], cx);
+            } else {
+                crate::commands(panel, [resize, anchor], cx);
+            }
         }
         let key = self.keyboard.read(cx).appearance(cx);
         let close = close_key(

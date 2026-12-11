@@ -172,6 +172,9 @@ pub fn run_shell(
             // GPUI は前に発行した読み戻しを次の描画か `collect` で返す。前のものがなければ、開いた直後と大きさを変えた
             // 直後はいま描いた絵を返し、それ以外は発行だけして何も返さない。
             let mut pending = HashMap::new();
+            // 読み戻しに失敗し、残ったかもしれない読み戻しをまだ捨てていないパネル。失敗した反復では待たず（後続の
+            // パネルを止めない）、次に描く前か、描かない反復で受け取って捨てる。
+            let mut discarding = std::collections::HashSet::new();
             let mut render_sizes = HashMap::new();
             let limit = kernel
                 .max_overlays()
@@ -418,6 +421,9 @@ pub fn run_shell(
                         }
                         if redraw {
                             let t = Instant::now();
+                            if discarding.remove(&panel) {
+                                collect(window);
+                            }
                             if cx.has_global::<Motion>() {
                                 cx.global_mut::<Motion>()
                                     .drawing(window.window_handle().window_id());
@@ -438,8 +444,9 @@ pub fn run_shell(
                             let frame = read_back(window);
                             if frame.is_err() {
                                 // 失敗では、前の読み戻しが残ったか、いまの描画の読み戻しが積まれたかが分からない。
-                                // 残った読み戻しを受け取って捨て、次に届く絵と描画の番号をずらさない。
-                                collect(window);
+                                // 残った読み戻しは後で受け取って捨て、次に届く絵と描画の番号をずらさない。
+                                collecting.remove(&panel);
+                                discarding.insert(panel);
                             } else {
                                 collecting.insert(panel);
                                 if let Some(drawn) = drawn {
@@ -453,6 +460,11 @@ pub fn run_shell(
                             stages.draw += scene - t;
                             stages.render += scene.elapsed();
                             Some(frame)
+                        } else if discarding.remove(&panel) {
+                            let t = Instant::now();
+                            collect(window);
+                            stages.render += t.elapsed();
+                            None
                         } else if collecting.remove(&panel) {
                             let t = Instant::now();
                             let frame = collect(window);
@@ -547,6 +559,7 @@ pub fn run_shell(
                 hover_pending.retain(|p| !kernel.panel(*p).closed);
                 collecting.retain(|p| !kernel.panel(*p).closed);
                 pending.retain(|p, _| !kernel.panel(*p).closed);
+                discarding.retain(|p| !kernel.panel(*p).closed);
                 if cx.update(|cx| cx.default_global::<PanelControl>().quit)
                     || slots.opened > 0 && slots.open.is_empty()
                 {

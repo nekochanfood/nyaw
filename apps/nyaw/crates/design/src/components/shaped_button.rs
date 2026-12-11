@@ -213,9 +213,13 @@ impl RenderOnce for ShapedButton {
         let outline = self.outline.clone();
         let radius = self.radius;
         let animated = crate::drive::animated(cx);
-        let ripple = current.ripple.filter(|_| animated).filter(|(_, start)| {
-            super::ripple_frame(start.elapsed().as_secs_f32() * 1000., 0.).is_some()
-        });
+        // 押せない見本へ描き直したボタンは、押していた間の波紋も描かない（次の描画も頼まない）。
+        let ripple = current
+            .ripple
+            .filter(|_| animated && live)
+            .filter(|(_, start)| {
+                super::ripple_frame(start.elapsed().as_secs_f32() * 1000., 0.).is_some()
+            });
         if ripple.is_some() {
             super::keep_drawing(window, cx);
         }

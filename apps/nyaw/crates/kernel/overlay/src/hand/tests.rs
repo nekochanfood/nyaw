@@ -712,6 +712,24 @@ fn resizing_moves_the_grab_anchor_with_the_panel() {
     assert!((anchor.position.x - 0.3 * scale).abs() < 1e-5, "{anchor:?}");
 }
 
+/// 掴んでいる間に基準を付け替えても（キーボードの配列が変わってホームポジションが動いた）、パネルは手の中で跳ねない。
+#[test]
+fn moving_the_grab_anchor_while_held_keeps_the_panel_in_place() {
+    let (mut vr, mut ov) = setup();
+    ov.set_grab_anchor(0, Some(Pose::new(Vec3::X * 0.3, Quat::IDENTITY)));
+    controller(&mut vr, Pose::IDENTITY, &[("squeeze/value", 1.0)]);
+    ov.tick(&mut vr);
+    assert!(ov.grabbed(0));
+    settle(&mut vr, &mut ov);
+    let before = ov.panel(0).pose.position;
+    ov.move_grab_anchor_across(0, -0.1);
+    let moved = ov.panel(0).pose.position;
+    assert!(!moved.abs_diff_eq(before, 1e-3), "{moved} {before}");
+    settle(&mut vr, &mut ov);
+    let now = ov.panel(0).pose.position;
+    assert!(now.abs_diff_eq(moved, 1e-4), "{now} {moved}");
+}
+
 /// レーザーを素通りさせるパネル（HUD）は指せず、後ろのパネルを指す。
 #[test]
 fn a_pass_through_panel_lets_the_laser_reach_what_is_behind() {
