@@ -541,6 +541,22 @@ impl Keyboard {
         self.symbols(code).first().and_then(|s| s.name())
     }
 
+    /// Shift のキーか。Shift を押している間は別の記号になるキーもある（de(neo) の左 Shift は、Shift と押すと
+    /// `Caps_Lock`）ため、Shift を除いた状態の記号で見分ける。押している Shift を離す・固定する判定がこれに従う。
+    pub fn is_shift(&self, code: u16) -> bool {
+        let mods = ModifierMask(self.components.mods.0 & !ModifierMask::SHIFT.0);
+        self.lookup
+            .lookup(
+                self.components.group,
+                mods,
+                Keycode::from_evdev(u32::from(code)),
+            )
+            .into_iter()
+            .next()
+            .and_then(|s| s.keysym().name())
+            .is_some_and(|name| matches!(name, "Shift_L" | "Shift_R"))
+    }
+
     pub fn is_toggle(&self, code: u16) -> bool {
         self.symbols(code).iter().any(|s| {
             s.is_modifier() || matches!(s.name(), Some("Num_Lock" | "Scroll_Lock" | "Multi_key"))
@@ -603,17 +619,12 @@ impl Keyboard {
     /// 単独入力は on → off、組み合わせに使用した解除はストロークを生成しない。
     pub fn click(&mut self, code: u16) -> Option<Stroke> {
         let key = Keycode::from_evdev(u32::from(code));
-        let shift = self
-            .symbols(code)
-            .iter()
-            .any(|s| matches!(s.name(), Some("Shift_L" | "Shift_R")));
+        let shift = self.is_shift(code);
         if shift
-            && self.held.iter().any(|(held, _)| {
-                matches!(
-                    self.symbol_name(held.to_evdev() as u16),
-                    Some("Shift_L" | "Shift_R")
-                )
-            })
+            && self
+                .held
+                .iter()
+                .any(|(held, _)| self.is_shift(held.to_evdev() as u16))
         {
             if self.shift_once {
                 self.shift_once = false;
@@ -668,11 +679,14 @@ impl Keyboard {
         let mut retained = Vec::new();
         for (key, used) in std::mem::take(&mut self.held) {
             let code = key.to_evdev() as u16;
-            let name = self.symbol_name(code);
             let release = if shift_only {
-                matches!(name, Some("Shift_L" | "Shift_R"))
+                self.is_shift(code)
             } else {
-                !matches!(name, Some("Caps_Lock" | "Num_Lock" | "Scroll_Lock"))
+                self.is_shift(code)
+                    || !matches!(
+                        self.symbol_name(code),
+                        Some("Caps_Lock" | "Num_Lock" | "Scroll_Lock")
+                    )
             };
             if release {
                 self.event(key, Direction::Up);
@@ -846,6 +860,31 @@ mod tests {
         assert_eq!(keyboard.click(a).unwrap().text, "a");
         keyboard.reset();
         assert_eq!(keyboard.click(a).unwrap().text, "A");
+    }
+
+    #[test]
+    fn a_shift_key_that_turns_into_another_symbol_while_shifted_still_latches() {
+        // de(neo) の左 Shift は、Shift と押すと `Caps_Lock`。それでも単押しは次の 1 打だけ、二度押しは固定にする。
+        let database = Database::load().unwrap();
+        for (variant, small, capital) in [("neo", "u", "U"), ("bone", "c", "C")] {
+            let mut neo = database.keyboard(&Layout::new("de", variant)).unwrap();
+            let (shift, a) = (neo.code("LFSH").unwrap(), neo.code("AC01").unwrap());
+            assert!(neo.click(shift).is_none());
+            assert_eq!(neo.latch(shift), Latch::Once);
+            assert_eq!(neo.icon(shift), Some(KeyIcon::Shift));
+            assert!(neo.has_lock_indicator(shift));
+            assert_eq!(neo.click(a).unwrap().text, capital);
+            assert!(!neo.is_on(shift));
+            assert_eq!(neo.click(a).unwrap().text, small);
+            neo.click(shift);
+            assert!(neo.click(shift).is_none());
+            assert_eq!(neo.latch(shift), Latch::Locked);
+            assert_eq!(neo.click(a).unwrap().text, capital);
+            assert_eq!(neo.click(a).unwrap().text, capital);
+            assert!(neo.click(shift).is_none());
+            assert_eq!(neo.latch(shift), Latch::Off);
+            assert_eq!(neo.click(a).unwrap().text, small);
+        }
     }
 
     #[test]

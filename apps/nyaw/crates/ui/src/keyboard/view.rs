@@ -698,7 +698,7 @@ impl Render for KeyboardView {
 mod tests {
     use super::{
         super::{
-            legend::{self, Mark},
+            legend::{self, Mark, Role},
             sound::{PITCH_JITTER, SPACEBAR_SOUND, TAP_SOUND},
         },
         *,
@@ -1271,15 +1271,15 @@ mod tests {
             legend::decorate(keyboard, key, 60., 60., 1., &mut measure)
                 .into_iter()
                 .filter_map(|p| p.glyph().cloned())
-                .map(|g| (g.text, g.caret))
+                .map(|g| (g.text, g.role, g.caret))
                 .collect::<Vec<_>>()
         };
         let mut de = db.keyboard(&Layout::new("de", "")).unwrap();
-        assert!(glyphs(&de, "AD06").contains(&("←".into(), false)));
-        assert!(glyphs(&de, "LEFT").contains(&("←".into(), true)));
-        assert!(glyphs(&de, "KP4").contains(&("←".into(), true)));
+        assert!(glyphs(&de, "AD06").contains(&("←".into(), Role::AltGr, false)));
+        assert!(glyphs(&de, "LEFT").contains(&("←".into(), Role::Main, true)));
+        assert!(glyphs(&de, "KP4").contains(&("←".into(), Role::Corner, true)));
         de.click(de.code("RALT").unwrap());
-        assert!(glyphs(&de, "AD06").contains(&("←".into(), false)));
+        assert!(glyphs(&de, "AD06").contains(&("←".into(), Role::Main, false)));
     }
 
     /// 矢印キーとテンキーの移動の機能の矢印は、字ではなくキャレットのアイコン（正方形）で、キーの内側に描く。
@@ -1491,8 +1491,13 @@ mod tests {
             let mut failures = Vec::new();
             let (mut checked, mut lit, mut stretched_layouts) = (0, 0, 0);
             for layout in &db.layouts {
-                let Ok(mut keyboard) = db.keyboard(layout) else {
-                    continue;
+                let place = format!("{}({})", layout.name, layout.variant);
+                let mut keyboard = match db.keyboard(layout) {
+                    Ok(keyboard) => keyboard,
+                    Err(error) => {
+                        failures.push(format!("{place}: the layout does not build: {error}"));
+                        continue;
+                    }
                 };
                 let stretches: &[f32] = if keyboard.stepped_enter() {
                     stretched_layouts += 1;
@@ -1500,11 +1505,24 @@ mod tests {
                 } else {
                     &[0.]
                 };
-                let shift = keyboard.code("LFSH");
-                // そのまま・Shift（次の 1 打だけ）・Shift の固定。
-                for state in ["", " +Shift", " +Shift locked"] {
-                    if let (false, Some(code)) = (state.is_empty(), shift) {
-                        keyboard.click(code);
+                let Some(shift) = keyboard.code("LFSH") else {
+                    failures.push(format!("{place}: no left Shift"));
+                    continue;
+                };
+                // そのまま・Shift（次の 1 打だけ）・Shift の固定。押すたびに、その状態に変わったことを確かめる。
+                for (state, want) in [
+                    ("", Latch::Off),
+                    (" +Shift", Latch::Once),
+                    (" +Shift locked", Latch::Locked),
+                ] {
+                    if !state.is_empty() {
+                        keyboard.click(shift);
+                    }
+                    if keyboard.latch(shift) != want {
+                        failures.push(format!(
+                            "{place}{state}: the left Shift is {:?}",
+                            keyboard.latch(shift)
+                        ));
                     }
                     for kind in KeyboardType::ALL {
                         let gap = KeyAppearance::for_type(kind).gap;
@@ -1525,10 +1543,8 @@ mod tests {
                                     .iter()
                                     .filter(|m| m.mark == Mark::Dot { lit: true })
                                     .count();
-                                let place = format!(
-                                    "{}({}) {kind:?}+{stretch}u {}{state}",
-                                    layout.name, layout.variant, key.name,
-                                );
+                                let place =
+                                    format!("{place} {kind:?}+{stretch}u {}{state}", key.name);
                                 failures.extend(
                                     decoration_failures(
                                         &keyboard, &key, &marks, width, height, gap,
@@ -1643,10 +1659,22 @@ mod tests {
                             })
                             .collect::<Vec<_>>()
                     });
-                    let planned: std::collections::HashSet<String> = plans
+                    // アイコンは、効いているか（`on`）で塗りと線を描き分ける。その内側の名前も計画に入れる。
+                    let icon_state = |key: &str, on: bool| {
+                        format!("icon-{key}-{}", if on { "fill" } else { "regular" })
+                    };
+                    let planned: std::collections::HashSet<String> = keys
                         .iter()
-                        .flatten()
-                        .map(|(selector, _)| selector.clone())
+                        .zip(&plans)
+                        .flat_map(|(key, marks)| {
+                            marks.iter().flat_map(|(selector, m)| {
+                                let state = match m.mark {
+                                    Mark::Icon { on, .. } => Some(icon_state(&key.name, on)),
+                                    _ => None,
+                                };
+                                std::iter::once(selector.clone()).chain(state)
+                            })
+                        })
                         .collect();
                     for ((key, cap), marks) in keys.iter().zip(&caps).zip(plans) {
                         let place =
@@ -1660,6 +1688,14 @@ mod tests {
                             let drawn = cx
                                 .debug_bounds(Box::leak(selector.clone().into_boxed_str()))
                                 .unwrap_or_else(|| panic!("{place}: {selector} is not drawn"));
+                            if let Mark::Icon { on, .. } = m.mark {
+                                let state = icon_state(&key.name, on);
+                                assert!(
+                                    cx.debug_bounds(Box::leak(state.clone().into_boxed_str()))
+                                        .is_some(),
+                                    "{place}: {state} is not drawn"
+                                );
+                            }
                             let at = drawn.origin - cap.origin;
                             assert!(
                                 (f32::from(at.x) - m.left).abs() < 0.5
@@ -1691,6 +1727,8 @@ mod tests {
                                     ))
                                 }) || *selector == format!("latch-{}", key.name)
                                     || *selector == format!("latch-off-{}", key.name)
+                                    || *selector == icon_state(&key.name, true)
+                                    || *selector == icon_state(&key.name, false)
                             })
                         })
                         .collect();

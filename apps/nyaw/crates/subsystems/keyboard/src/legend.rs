@@ -209,12 +209,15 @@ fn dead_glyph(name: &str) -> Option<&'static str> {
     })
 }
 
-/// テンキーの数字（`KP_0`〜`KP_9`）か。
-fn keypad_digit(symbol: Keysym) -> bool {
+/// テンキーの数値を入力する側の記号（`KP_0`〜`KP_9`、小数点、区切り記号）か。
+fn keypad_number(symbol: Keysym) -> bool {
     symbol
         .name()
         .and_then(|n| n.strip_prefix("KP_"))
-        .is_some_and(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_digit())
+        .is_some_and(|d| {
+            matches!(d, "Decimal" | "Separator")
+                || (d.len() == 1 && d.as_bytes()[0].is_ascii_digit())
+        })
 }
 
 /// 移動の機能（矢印キーとテンキーの矢印）の記号か。
@@ -311,8 +314,10 @@ impl Keyboard {
                 text
             }
         };
+        // 併記する配列では、テンキー以外のどのキーにも立てる（無地のスペースキーや、どの水準にも字の無いキーも）。
         let mut legend = Legend {
             main: kana(self.label(code), false),
+            scripted: self.script.is_some(),
             ..Legend::default()
         };
         // スペースキーは無地にする。キーコードで判定するので、通常時に別の字を入力する配列（ゾンカ語の `bt` はツェク）や
@@ -342,7 +347,6 @@ impl Keyboard {
                 return legend;
             }
         }
-        legend.scripted = self.script.is_some();
         // テンキーは、修飾キーの状態によらない刻印にする。AltGr 中に別の字を入力する配列でも、キーの見た目は変えない。
         // 判定は修飾キーを押していない状態と Num Lock 中の字で行う（fr(mac) の小数点キーは、Num Lock を外すと
         // テンキーの記号ではない `comma` を入力する）。
@@ -358,7 +362,7 @@ impl Keyboard {
             });
         if keypad {
             legend.scripted = false;
-            // テンキーは、刻印のとおり Num Lock の状態によらず数字を主に、移動の機能を角に刻印する。
+            // テンキーは、刻印のとおり Num Lock の状態によらず数字（小数点と区切り記号を含む）を主に、移動の機能を角に刻印する。
             // ふつうは Num Lock 中の字が数字だが、Num Lock で数字と移動の機能が入れ替わる配列（de(neo) の `KP7` は
             // 修飾キーを押していない状態で `KP_7`、Num Lock 中に `KP_Home`）もあるため、記号の役割で選ぶ。
             let symbol = |mods: u32| {
@@ -372,7 +376,7 @@ impl Keyboard {
                 symbol(ModifierMask::NUM_LOCK.0),
                 symbol(ModifierMask::NONE.0),
             );
-            if !main.is_some_and(keypad_digit) && corner.is_some_and(keypad_digit) {
+            if !main.is_some_and(keypad_number) && corner.is_some_and(keypad_number) {
                 std::mem::swap(&mut main, &mut corner);
             }
             let label = |symbol: Option<Keysym>| {
@@ -452,6 +456,10 @@ impl Keyboard {
 
     /// 文字ではなくアイコンで表すキー。
     pub fn icon(&self, code: u16) -> Option<KeyIcon> {
+        // Shift を押している間に別の記号になる Shift のキー（de(neo) の左 Shift）も、Shift として刻印する。
+        if self.is_shift(code) {
+            return Some(KeyIcon::Shift);
+        }
         Some(match self.symbol_name(code)? {
             "Tab" | "ISO_Left_Tab" => KeyIcon::Tab,
             // JIS 配列のこのキーは英数だが、Shift で Caps Lock になるため Caps Lock として刻印する。
@@ -503,15 +511,31 @@ impl Keyboard {
 
     /// 固定（ロック）を点で示すキー（Shift・Caps Lock・JIS の英数・Num Lock・Scroll Lock）。点は消灯中も出す。
     pub fn has_lock_indicator(&self, code: u16) -> bool {
-        matches!(
-            self.symbol_name(code),
-            Some("Shift_L" | "Shift_R" | "Caps_Lock" | "Eisu_toggle" | "Num_Lock" | "Scroll_Lock")
-        )
+        self.is_shift(code)
+            || matches!(
+                self.symbol_name(code),
+                Some(
+                    "Shift_L"
+                        | "Shift_R"
+                        | "Caps_Lock"
+                        | "Eisu_toggle"
+                        | "Num_Lock"
+                        | "Scroll_Lock"
+                )
+            )
     }
 
     /// 修飾キーとロックキーの状態。Shift は単押しで次の 1 打だけ（[`Latch::Once`]）、二度押しで固定（[`Latch::Locked`]）。
     /// ロックキーは、押したかどうかによらず、OS と同期したロックの状態でも固定になる。
     pub fn latch(&self, code: u16) -> Latch {
+        // Shift のキーは、Shift を押している間の記号（de(neo) の左 Shift は `Caps_Lock`）によらず Shift の状態を返す。
+        if self.is_shift(code) {
+            return match (self.is_on(code), self.shift_once) {
+                (false, _) => Latch::Off,
+                (true, true) => Latch::Once,
+                (true, false) => Latch::Locked,
+            };
+        }
         let locked = self.components.mods_locked.0;
         let lock = match self.symbol_name(code) {
             Some("Caps_Lock" | "Eisu_toggle") => Some(locked & ModifierMask::LOCK.0 != 0),
@@ -525,12 +549,7 @@ impl Keyboard {
         if !self.is_on(code) {
             return Latch::Off;
         }
-        let shift = matches!(self.symbol_name(code), Some("Shift_L" | "Shift_R"));
-        if shift && !self.shift_once {
-            Latch::Locked
-        } else {
-            Latch::Once
-        }
+        Latch::Once
     }
 }
 
@@ -676,6 +695,12 @@ mod tests {
         let one = legend(&ru, "AE01");
         assert!(one.scripted && one.script.is_none());
         assert!(!legend(&ru, "KP7").scripted);
+        // 無地のスペースキーも、併記する配列なら立つ。
+        let jp = keyboard("jp", "");
+        assert!(legend(&jp, "SPCE").scripted && legend(&jp, "SPCE").main.is_empty());
+        assert!(!legend(&jp, "KP7").scripted);
+        let us = keyboard("us", "");
+        assert!(!legend(&us, "SPCE").scripted && !legend(&us, "KP7").scripted);
         // ラテン文字の配列には併記しない。
         let fr = legend(&keyboard("fr", ""), "AC01");
         assert!(fr.script.is_none() && !fr.scripted);
@@ -749,6 +774,10 @@ mod tests {
                 "{seven:?}"
             );
             assert!(seven.has_extras());
+            // 小数点キーも、区切り記号（`KP_Separator`）を中央に、`Del` を角に置く。
+            let separator = legend(&neo, "KPDL");
+            assert_eq!(separator.corner.as_deref(), Some("Del"), "{separator:?}");
+            assert_ne!(separator.main, "Del", "{separator:?}");
         }
     }
 
