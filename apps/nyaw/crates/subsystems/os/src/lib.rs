@@ -50,6 +50,16 @@ pub fn write_file(path: &Path, contents: &str) -> io::Result<()> {
 /// `path` を `contents` に置き換える。一時ファイルに書いてから名前を変えるので、途中で失敗しても、読む側には元の内容か
 /// 新しい内容のどちらかが見える。
 pub fn replace_file(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    replace(path, contents.as_ref(), false)
+}
+
+/// [`replace_file`] と同じだが、ファイルを自分だけが読み書きできるものにする（Unix では 0600。パスワードなどを書く
+/// ため）。Windows では、置き場（`%LOCALAPPDATA%`）の利用者ごとの権限に従う。
+pub fn replace_private_file(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    replace(path, contents.as_ref(), true)
+}
+
+fn replace(path: &Path, contents: &[u8], private: bool) -> io::Result<()> {
     use std::io::Write;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -58,9 +68,20 @@ pub fn replace_file(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
+    // 前に残った一時ファイルは消してから作る（作るときにだけ権限を決められるため）。
+    let _ = fs::remove_file(&tmp);
     let written = (|| {
-        let mut file = fs::File::create(&tmp)?;
-        file.write_all(contents.as_ref())?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        if private {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        #[cfg(not(unix))]
+        let _ = private;
+        let mut file = options.open(&tmp)?;
+        file.write_all(contents)?;
         file.sync_all()?;
         drop(file);
         fs::rename(&tmp, path)
@@ -387,6 +408,22 @@ mod tests {
         let mut tmp = path.as_os_str().to_owned();
         tmp.push(format!(".{}.tmp", std::process::id()));
         assert!(!std::path::PathBuf::from(tmp).exists());
+        let _ = fs::remove_file(&path);
+    }
+
+    /// 自分だけのファイルは、Unix では 0600 で作る（元のファイルが広い権限でも、置き換えた後は 0600）。
+    #[test]
+    fn private_files_are_only_for_the_owner() {
+        let path = std::env::temp_dir().join(format!("os-private-{}.json", std::process::id()));
+        replace_file(&path, "a").unwrap();
+        replace_private_file(&path, "b").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "b");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
         let _ = fs::remove_file(&path);
     }
 
