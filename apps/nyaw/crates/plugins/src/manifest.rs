@@ -12,6 +12,8 @@ pub const RESERVED: &str = "net.chanfoo.nyaw";
 pub const PERMISSIONS: &[&str] = &[crate::media::PERMISSION];
 /// ID の長さの上限（バイト）。
 const MAX_ID: usize = 128;
+/// プラグインの名前の長さ（バイト。一覧や、テーマの選択肢に添えるたびに複製するので、上限を設ける）。
+const MAX_NAME: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,6 +36,7 @@ pub enum Error {
     Reserved(String),
     Api(u32),
     Permission(String),
+    Name,
 }
 
 impl fmt::Display for Error {
@@ -44,6 +47,7 @@ impl fmt::Display for Error {
             Error::Reserved(id) => write!(f, "plugin id {id:?} is reserved for bundled plugins"),
             Error::Api(v) => write!(f, "plugin api {v} is not supported (nyaw supports {API})"),
             Error::Permission(p) => write!(f, "unknown permission: {p:?}"),
+            Error::Name => write!(f, "plugin name must be 1 to {MAX_NAME} bytes"),
         }
     }
 }
@@ -58,6 +62,9 @@ impl Manifest {
         let reserved = m.id == RESERVED || m.id.starts_with(&format!("{RESERVED}."));
         if reserved && !bundled {
             return Err(Error::Reserved(m.id));
+        }
+        if m.name.is_empty() || m.name.len() > MAX_NAME {
+            return Err(Error::Name);
         }
         if m.api != API {
             return Err(Error::Api(m.api));
@@ -125,6 +132,12 @@ mod tests {
         ));
         let api = manifest("a.b.c", "").replace("api = 1", "api = 2");
         assert_eq!(err(&api), Error::Api(2));
+        let long = manifest("a.b.c", "").replace("Clock", &"x".repeat(MAX_NAME + 1));
+        assert_eq!(err(&long), Error::Name);
+        assert_eq!(
+            err(&manifest("a.b.c", "").replace("Clock", "")),
+            Error::Name
+        );
         let permission = manifest("a.b.c", "permissions = [\"net\"]");
         assert_eq!(err(&permission), Error::Permission("net".into()));
     }
