@@ -591,6 +591,33 @@ fn resize_input_scales_only_the_grabbed_panel() {
     assert!((ov.panel(0).size.x - w0).abs() < 1e-3);
 }
 
+/// 大きさの範囲を外れたパネル（幅だけ解像度を変えて下限を下回った等）も、掴んで動かすだけでは大きさを変えない。
+#[test]
+fn grabbing_without_resize_input_keeps_an_out_of_range_size() {
+    let (mut vr, mut ov) = setup();
+    let space = ov.panel(0).space;
+    let size = Vec2::new(SCALE_MIN * space * 0.9, SCALE_MIN * space * 2.0);
+    ov.panels[0].size = size;
+    controller(&mut vr, Pose::IDENTITY, &[("squeeze/value", 1.0)]);
+    settle(&mut vr, &mut ov);
+    controller(&mut vr, at(0.3, 0.0, 0.0), &[("squeeze/value", 1.0)]);
+    settle(&mut vr, &mut ov);
+    assert!(
+        ov.panel(0).size.abs_diff_eq(size, 1e-6),
+        "{}",
+        ov.panel(0).size
+    );
+    // 拡大縮小の入力があれば、範囲に収める。
+    const RESIZE: &str = subsystems::vr::RESIZE_INPUT;
+    controller(
+        &mut vr,
+        at(0.3, 0.0, 0.0),
+        &[("squeeze/value", 1.0), (RESIZE, 1.0)],
+    );
+    ov.tick(&mut vr);
+    assert!(ov.panel(0).size.x >= SCALE_MIN * space - 1e-6);
+}
+
 #[test]
 fn stick_pushes_and_pulls_grabbed_panel() {
     let (mut vr, mut ov) = setup();

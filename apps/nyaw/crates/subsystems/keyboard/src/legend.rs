@@ -327,6 +327,14 @@ impl Keyboard {
             scripted: self.script.is_some(),
             ..Legend::default()
         };
+        // テンキー（Num Lock キーを含む）には併記の配置を立てない。
+        if self
+            .keys
+            .iter()
+            .any(|(name, k)| *k == key && (name.starts_with("KP") || name == "NMLK"))
+        {
+            legend.scripted = false;
+        }
         // スペースキーは無地にする。キーコードで判定するので、通常時に別の字を入力する配列（ゾンカ語の `bt` はツェク）や
         // AltGr 中の字にも左右されない。
         if self.code("SPCE") == Some(code) {
@@ -375,7 +383,6 @@ impl Keyboard {
                         .is_some_and(|n| n.starts_with("KP_"))
                 });
         if keypad {
-            legend.scripted = false;
             // テンキーは、刻印のとおり Num Lock の状態によらず数字（小数点と区切り記号を含む）を主に、移動の機能を角に刻印する。
             // ふつうは Num Lock 中の字が数字だが、Num Lock で数字と移動の機能が入れ替わる配列（de(neo) の `KP7` は
             // 修飾キーを押していない状態で `KP_7`、Num Lock 中に `KP_Home`）もあるため、記号の役割で選ぶ。
@@ -712,7 +719,7 @@ mod tests {
         // 無地のスペースキーも、併記する配列なら立つ。
         let jp = keyboard("jp", "");
         assert!(legend(&jp, "SPCE").scripted && legend(&jp, "SPCE").main.is_empty());
-        assert!(!legend(&jp, "KP7").scripted);
+        assert!(!legend(&jp, "KP7").scripted && !legend(&jp, "NMLK").scripted);
         let us = keyboard("us", "");
         assert!(!legend(&us, "SPCE").scripted && !legend(&us, "KP7").scripted);
         // ラテン文字の配列には併記しない。

@@ -291,7 +291,7 @@ pub fn keyboard_visible(target: PanelId, cx: &App) -> bool {
 }
 
 /// 出しているキーボードが読み込み終えた配列（[`Keyboard`]）を `read` で読む。キーボードを出していない間と、
-/// 配列を読み込んでいる間は `None`。キーボードは US 配列で始まり、OS の配列が分かると読み込みなおす。
+/// 配列を読み込んでいる間、読み込みに失敗した後（表示は前の配列のまま）は `None`。キーボードは US 配列で始まり、OS の配列が分かると読み込みなおす。
 pub fn shown_keyboard<R>(cx: &App, read: impl FnOnce(&Keyboard) -> R) -> Option<R> {
     let routing = cx.try_global::<InputRouting>()?;
     let panel = routing.active?.panel?;
@@ -302,7 +302,10 @@ pub fn shown_keyboard<R>(cx: &App, read: impl FnOnce(&Keyboard) -> R) -> Option<
         .1
         .upgrade()?;
     let view = view.read(cx);
-    view.keyboard.as_ref().filter(|_| !view.loading).map(read)
+    view.keyboard
+        .as_ref()
+        .filter(|_| !view.loading && view.error.is_none())
+        .map(read)
 }
 
 /// 出しているキーボードが配列を選んだ回数（読み込みの世代）。配列が替わって戻っても数は戻らないので、前後で比べれば
