@@ -1,7 +1,7 @@
 import { useRouterState } from "@tanstack/react-router";
 import { type CSSProperties, type Ref, type RefObject, useLayoutEffect, useRef } from "react";
 
-import { BUBBLES, CENTER, fromCenter, INTRO_ORDER } from "@/bubbles/circles";
+import { BUBBLES, CENTER, fromCenter, INTRO_ORDER, TALL_BUBBLES } from "@/bubbles/circles";
 import { useBubbleInteraction } from "@/bubbles/interaction";
 import { leaveBubbles } from "@/bubbles/intro";
 import { cx } from "@/ui/variants";
@@ -33,31 +33,59 @@ export function BubbleField({
       className={cx("bubbles", masked && "brand-mask", settled && "bubbles-settled")}
     >
       <div className="bubble-layer absolute inset-0">
-        {BUBBLES.map((bubble, i) => {
-          const [x, y, r, tone, inPortrait] = bubble;
-          // 中央から丸へ向かう向き（--dx, --dy）。イントロでは、この向きへカードの外まで離れた位置から集まる
-          const length = fromCenter(bubble);
-          return (
-            <span
-              key={`${x},${y}`}
-              className="bubble absolute rounded-full"
-              data-wide-only={inPortrait ? undefined : ""}
-              style={
-                {
-                  "--x": x - CENTER.x,
-                  "--y": y - CENTER.y,
-                  "--r": r,
-                  "--dx": (x - CENTER.x) / length,
-                  "--dy": (y - CENTER.y) / length,
-                  "--order": INTRO_ORDER[i],
-                  background: `color-mix(in srgb, var(--neutral-border) ${TONES[tone]}%, transparent)`,
-                } as CSSProperties
-              }
-            />
-          );
-        })}
+        {BUBBLES.map((bubble, i) => (
+          <Bubble
+            key={`${bubble[0]},${bubble[1]}`}
+            at={bubble}
+            order={INTRO_ORDER[i]}
+            wideOnly={!bubble[4]}
+          />
+        ))}
+        {/* 画面の外から回って入る丸なので、入る順番は最後の丸にそろえ、イントロを延ばさない */}
+        {TALL_BUBBLES.map((bubble) => (
+          <Bubble
+            key={`${bubble[0]},${bubble[1]}`}
+            at={bubble}
+            order={BUBBLES.length - 1}
+            tallOnly
+          />
+        ))}
       </div>
     </div>
+  );
+}
+
+function Bubble({
+  at,
+  order,
+  wideOnly,
+  tallOnly,
+}: {
+  at: readonly [x: number, y: number, r: number, tone: keyof typeof TONES, ...unknown[]];
+  order: number;
+  wideOnly?: boolean;
+  tallOnly?: boolean;
+}) {
+  const [x, y, r, tone] = at;
+  // 中央から丸へ向かう向き（--dx, --dy）。イントロでは、この向きへカードの外まで離れた位置から集まる
+  const length = fromCenter(at);
+  return (
+    <span
+      className="bubble absolute rounded-full"
+      data-wide-only={wideOnly ? "" : undefined}
+      data-tall-only={tallOnly ? "" : undefined}
+      style={
+        {
+          "--x": x - CENTER.x,
+          "--y": y - CENTER.y,
+          "--r": r,
+          "--dx": (x - CENTER.x) / length,
+          "--dy": (y - CENTER.y) / length,
+          "--order": order,
+          background: `color-mix(in srgb, var(--neutral-border) ${TONES[tone]}%, transparent)`,
+        } as CSSProperties
+      }
+    />
   );
 }
 
