@@ -2,7 +2,7 @@
 
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_channel};
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,11 @@ const POLL: Duration = Duration::from_millis(50);
 /// まだ送っていない文と、まだ渡していない知らせの数の上限（接続ごと）。送る側があふれたら閉じる。受け取る側は、
 /// 渡し先が取りに来るまで、つないだ先からの読み取りを止める。
 const QUEUE: usize = 256;
+
+/// 同時に行う名前の解決の数（プロセス全体）。解決は止められないので、待つのをやめた後も終わるまで数え、これを
+/// 超えたら新しくつながない。
+const MAX_LOOKUPS: usize = 8;
+static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
 
 /// つないだ先からの知らせ。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,7 +79,7 @@ pub fn connect(url: String) -> (WebSocket, Receiver<Event>) {
     let flag = stop.clone();
     std::thread::spawn(move || {
         let deliver = |event: Event| deliver(&events, &flag, event);
-        let reason = run(&url, &outgoing, &flag, &deliver)
+        let reason = run(&url, &outgoing, flag.clone(), &deliver)
             .err()
             .unwrap_or_default();
         // 閉じた知らせは、止めたあとでも、受け口があるかぎり入れる。
@@ -112,10 +117,11 @@ fn deliver(events: &SyncSender<Event>, stop: &AtomicBool, mut event: Event) -> b
 fn run(
     url: &str,
     outgoing: &Receiver<Outgoing>,
-    stop: &AtomicBool,
+    stop: Arc<AtomicBool>,
     deliver: &impl Fn(Event) -> bool,
 ) -> Result<(), String> {
-    let mut socket = open(url, stop)?;
+    let mut socket = open(url, stop.clone())?;
+    let stop = &*stop;
     if !deliver(Event::Open) {
         return Ok(());
     }
@@ -189,7 +195,7 @@ fn finish(socket: &mut Socket<MaybeTlsStream<TcpStream>>) -> Result<(), String> 
 
 /// 名前を解決し、TCP でつなぎ、ハンドシェイクする（全体で [`CONNECT_TIMEOUT`] まで）。つないだ後は、受け取りを
 /// [`POLL`] ごとに待つ。
-fn open(url: &str, stop: &AtomicBool) -> Result<Socket<MaybeTlsStream<TcpStream>>, String> {
+fn open(url: &str, stop: Arc<AtomicBool>) -> Result<Socket<MaybeTlsStream<TcpStream>>, String> {
     let deadline = Instant::now() + CONNECT_TIMEOUT;
     let left = || {
         deadline
@@ -216,10 +222,16 @@ fn open(url: &str, stop: &AtomicBool) -> Result<Socket<MaybeTlsStream<TcpStream>
         .to_string();
     let port = uri.port_u16().unwrap_or(if secure { 443 } else { 80 });
     // 名前の解決は止められないので、別のスレッドで行い、残りの時間だけ待つ。
+    // 解決が終わるまで同時の数に数える。
+    if LOOKUPS.fetch_add(1, Ordering::Relaxed) >= MAX_LOOKUPS {
+        LOOKUPS.fetch_sub(1, Ordering::Relaxed);
+        return Err("too many host name lookups are in progress".into());
+    }
     let (tx, rx) = sync_channel(1);
     let name = host.clone();
     std::thread::spawn(move || {
         let _ = tx.send((name.as_str(), port).to_socket_addrs().map(Vec::from_iter));
+        LOOKUPS.fetch_sub(1, Ordering::Relaxed);
     });
     let addrs: Vec<SocketAddr> = rx
         .recv_timeout(left()?)
@@ -246,6 +258,20 @@ fn open(url: &str, stop: &AtomicBool) -> Result<Socket<MaybeTlsStream<TcpStream>
     stream
         .set_write_timeout(Some(left()?))
         .map_err(|e| e.to_string())?;
+    // ハンドシェイクは読み取りを何度も待つので、読み取りごとの時間の上限では全体を抑えられない。見張りのスレッドが、
+    // 期限を過ぎるか止められたら、つないだ TCP を閉じてハンドシェイクを終わらせる。
+    let done = Arc::new(AtomicBool::new(false));
+    let watch = stream.try_clone().map_err(|e| e.to_string())?;
+    let (finished, stopped) = (done.clone(), stop.clone());
+    std::thread::spawn(move || {
+        while !finished.load(Ordering::Relaxed) {
+            if Instant::now() >= deadline || stopped.load(Ordering::Relaxed) {
+                let _ = watch.shutdown(std::net::Shutdown::Both);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_BODY))
         .max_frame_size(Some(MAX_BODY));
@@ -254,8 +280,17 @@ fn open(url: &str, stop: &AtomicBool) -> Result<Socket<MaybeTlsStream<TcpStream>
         "{scheme}{}",
         &url[url.find("://").ok_or("not a websocket url")?..]
     );
-    let (socket, _) = tungstenite::client_tls_with_config(normalized, stream, Some(config), None)
-        .map_err(|e| e.to_string())?;
+    let shaken = tungstenite::client_tls_with_config(normalized, stream, Some(config), None);
+    done.store(true, Ordering::Relaxed);
+    let (socket, _) = shaken.map_err(|e| {
+        if stop.load(Ordering::Relaxed) {
+            "stopped".to_string()
+        } else if Instant::now() >= deadline {
+            "timed out while connecting".to_string()
+        } else {
+            e.to_string()
+        }
+    })?;
     let tcp = match socket.get_ref() {
         MaybeTlsStream::Plain(s) => s,
         MaybeTlsStream::Rustls(s) => s.get_ref(),
@@ -299,6 +334,39 @@ mod tests {
 
     fn next(rx: &Receiver<Event>) -> Event {
         rx.recv_timeout(Duration::from_secs(15)).unwrap()
+    }
+
+    /// ハンドシェイクの返事をいつまでも終えない相手でも、全体の期限（10 秒）で打ち切る。
+    #[test]
+    fn a_stalled_handshake_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let (mut stream, _) = listener.accept().unwrap();
+            // 正しい返事の始まりを送り、ヘッダーを少しずつ送り続けて、終えない。
+            let mut request = [0u8; 1024];
+            let _ = std::io::Read::read(&mut stream, &mut request);
+            let _ = stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nX-Slow: ");
+            for _ in 0..40 {
+                if stream.write_all(b"a").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        });
+        let begin = Instant::now();
+        let (_socket, rx) = connect(url);
+        let closed = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert!(
+            matches!(closed, Event::Closed(ref r) if !r.is_empty()),
+            "{closed:?}"
+        );
+        assert!(
+            begin.elapsed() < Duration::from_secs(12),
+            "{:?}",
+            begin.elapsed()
+        );
     }
 
     #[test]
