@@ -13,7 +13,7 @@ import { type DocEnv, type EnvAxis } from "@/docs/docEnv";
 import { EnvBar, EnvTarget } from "@/docs/EnvSwitch";
 import type { getDocsPage } from "@/docs/getDocsPage";
 import { mdxComponents } from "@/docs/mdx";
-import { QABadge } from "@/docs/QA";
+import { PageIcons, pageIcons, QABadge } from "@/docs/QA";
 import { outlineHeadings } from "@/docs/outline";
 import { docsTranslations } from "@/docs/translations";
 import { useReadingPosition } from "@/docs/useReadingPosition";
@@ -92,7 +92,9 @@ function Article({
         {env.length > 0 && <EnvBar axes={env} />}
       </div>
       <DocsBody>
-        <MDX components={mdxComponents} />
+        <PageIcons value={pageIcons(nodes)}>
+          <MDX components={mdxComponents} />
+        </PageIcons>
       </DocsBody>
     </DocsPage>
   );

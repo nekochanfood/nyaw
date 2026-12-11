@@ -1,14 +1,69 @@
 import { Lightbulb } from "@phosphor-icons/react/dist/csr/Lightbulb";
-import type { ReactNode } from "react";
+import type { Node } from "fumadocs-core/page-tree";
+import {
+  Children,
+  cloneElement,
+  createContext,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+  use,
+} from "react";
 
 /** Q&A の印（Q は問い、A は答え）。形と色は styles.css の .docs-qa-badge */
 export function QABadge({ kind }: { kind: "Q" | "A" }) {
   return <span className="docs-qa-badge" data-kind={kind} aria-hidden />;
 }
 
-/** Q&A の質問の一覧。中の箇条書き（Markdown のリスト）の点の代わりに、問いの印（Q）を並べる */
+/** ページの URL ごとの、目次と同じアイコン。DocsView がページツリーから作って渡す */
+export const PageIcons = createContext(new Map<string, ReactNode>());
+
+export function pageIcons(nodes: Node[]): Map<string, ReactNode> {
+  return new Map(
+    nodes.flatMap((node): [string, ReactNode][] => {
+      if (node.type === "page") return [[node.url, node.icon]];
+      if (node.type !== "folder") return [];
+      return [...pageIcons(node.index ? [node.index, ...node.children] : node.children)];
+    }),
+  );
+}
+
+type Parent = ReactElement<{ children?: ReactNode; href?: string }>;
+
+/**
+ * Q&A の質問の一覧。中の箇条書き（Markdown のリスト）の点の代わりに、問いの印（Q）を並べる。
+ * 質問ではないページ（機能の説明など）へのリンクには、そのページのアイコンを置く
+ */
 export function Questions({ children }: { children: ReactNode }) {
-  return <div className="docs-questions">{children}</div>;
+  const icons = use(PageIcons);
+  const withIcon = (item: ReactNode) => {
+    if (!isValidElement(item)) return item;
+    const link = (item as Parent).props.children;
+    const href = isValidElement(link) ? (link as Parent).props.href?.split("#")[0] : undefined;
+    // 質問のページ（support/<カテゴリ>/<質問>）は Q のまま
+    if (!href || /\/docs\/support\/[^/]+\/[^/]+$/.test(href) || !icons.get(href)) return item;
+    return cloneElement(
+      item as Parent,
+      undefined,
+      <span className="docs-link-icon" aria-hidden>
+        {icons.get(href)}
+      </span>,
+      link,
+    );
+  };
+  return (
+    <div className="docs-questions">
+      {Children.map(children, (list) =>
+        isValidElement(list)
+          ? cloneElement(
+              list as Parent,
+              undefined,
+              Children.map((list as Parent).props.children, withIcon),
+            )
+          : list,
+      )}
+    </div>
+  );
 }
 
 /** Q&A の 1 問の答え。答えの印（A）を横に置く。補足の説明もこの中に書く */

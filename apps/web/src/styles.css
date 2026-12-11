@@ -866,9 +866,21 @@ html.lenis body {
   content: "";
   margin-top: calc((var(--docs-line) - var(--qa-size)) / 2);
 }
-/* 質問ではないページ（機能の説明など）へのリンクは、Q の代わりに同じ幅の点を置く */
-#nd-page .docs-questions li:not(:has(a[href*="/docs/support/"]))::before {
-  mask-image: radial-gradient(circle, #000 0.1875rem, transparent 0.21875rem);
+/* 質問ではないページへのリンクは、Q の代わりに、Q と同じ幅の中央にそのページのアイコンを置く */
+#nd-page .docs-questions li:has(> .docs-link-icon)::before {
+  display: none;
+}
+.docs-link-icon {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  width: calc(1.25rem * 95 / 67);
+  margin-top: calc((var(--docs-line) - 1.25rem) / 2);
+  color: var(--neutral-text-low);
+}
+#nd-page .prose .docs-link-icon svg {
+  width: 1.25rem;
+  height: 1.25rem;
 }
 /*
   1 問のページの題名の Q と答えの A。2 つは同じ大きさで、右の文との間も同じにして、それぞれの 1 行目の中央に揃える。
