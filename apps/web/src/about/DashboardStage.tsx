@@ -111,6 +111,30 @@ function makePlate() {
 }
 
 /**
+ * パネルの中身（ロゴと丸）を置く。width は 3:2 にしたパネルの幅、t はパネルになる進み、settled はパネルがはまって
+ * から落ち着くまでの進み（どれも 0〜1）
+ */
+function furnish(
+  panel: HTMLElement,
+  handoff: Handoff | null,
+  width: number,
+  t: number,
+  settled: number,
+) {
+  // ロゴはパネルの幅に合わせた大きさで置き、移ってきたときはランディングページの大きさから拡大縮小で寄せる
+  // （毎フレーム大きさを変えると、再生中のロゴの SVG を描き直し続ける）
+  const logoWidth = width * LOGO_RATIO;
+  const from = (handoff?.logoWidth ?? logoWidth) / logoWidth;
+  panel.style.setProperty("--logo-width", `${logoWidth}px`);
+  panel.style.setProperty("--logo-scale", `${lerp(from, 1, t)}`);
+  // 丸は回り続けると静止画のパネルを描き直し続けるので、パネルがはまったら減速して止める。直接開いたときは CSS で止める
+  const spin = panel.querySelector(".bubble-layer")?.getAnimations()[0];
+  if (!handoff || !spin) return;
+  if (settled < 1) spin.updatePlaybackRate(1 - settled);
+  else spin.pause();
+}
+
+/**
  * About ページの舞台。three.js（CSS3DRenderer）でアプリのダッシュボードを組み、パネルにランディングページの本文のカードを
  * 映す。ナビゲーションバーとバーはアプリのキャプチャ（scene.ts）の絵。動き（timeline）は、ランディングページから移って
  * きたとき（handoff）と、直接開いたときで違う。動きを減らす設定では、動かさずに出す。親いっぱいに広がる
@@ -216,21 +240,7 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
         borderRadius: `calc(var(--frame-radius) * ${1 - t} + ${(PANEL_RADIUS_MM / k) * t}px)`,
         boxShadow: `0 0 ${PANEL_SHADOW_MM / k}px rgb(0 0 0 / ${0.25 * t})`,
       });
-      // ロゴは 3:2 のパネルの幅に合わせた大きさで置き、移ってきたときはランディングページの大きさから拡大縮小で寄せる
-      // （毎フレーム大きさを変えると、再生中のロゴの SVG を描き直し続ける）
-      const logoWidth = end.w * LOGO_RATIO;
-      panel.style.setProperty("--logo-width", `${logoWidth}px`);
-      panel.style.setProperty(
-        "--logo-scale",
-        `${lerp((handoff?.logoWidth ?? logoWidth) / logoWidth, 1, t)}`,
-      );
-      // 丸は回り続けると静止画のパネルを描き直し続けるので、パネルがはまったら減速して止める
-      const spin = panel.querySelector(".bubble-layer")?.getAnimations()[0];
-      if (handoff && spin) {
-        const rate = 1 - since(tl.docked, tl.end - tl.docked);
-        if (rate > 0) spin.updatePlaybackRate(rate);
-        else spin.pause();
-      }
+      furnish(panel, handoff, end.w, t, since(tl.docked, tl.end - tl.docked));
 
       // バー: 出ながら（ボタンが順に滑り込む）。移ってきたときは、パネルが上がる間に出る
       const b = outCubic(since(tl.bar, enter));

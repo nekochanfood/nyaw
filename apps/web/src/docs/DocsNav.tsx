@@ -257,9 +257,10 @@ export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
         </nav>
       </div>
       {/*
-        ページの末尾でパネルが上へ押し上げられても、上端が平らに切れて見えないように、パネルの上端の位置に
-        固定して、すき間を地の色で塗り、パネルと同じ丸みの上の角を描く。中身は面の色へ短く溶かす。先頭では
-        パネルの角と上の余白にぴったり重なるので、見た目は変わらない。押す操作は、下の項目に通す
+        ページの末尾でパネルが上へ押し上げられても、中身を角丸のパネルの形で切り抜いて見せる。パネルの上端の
+        位置に固定した枠で、外側（すき間と上の角の外）を地の色で覆う。スクロールと同時に動き、JavaScript は
+        要らない。グラデーションは重ねない。先頭ではパネルの角にぴったり重なるので、見た目は変わらない。角丸の
+        中の押す操作は、下の項目に通す
       */}
       <div
         aria-hidden
@@ -268,7 +269,7 @@ export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
       >
         {/* すき間に隠れた項目は押せないようにする */}
         <div className="pointer-events-auto h-(--docs-panel-gap)" />
-        <div className="h-[calc(var(--radius-md)+0.5rem)] rounded-t-[calc(var(--radius-md)+0.5rem)] bg-linear-to-b from-card to-transparent to-60% shadow-[0_0_0_2rem_var(--frame)]" />
+        <div className="h-[calc(var(--radius-md)+0.5rem)] rounded-t-[calc(var(--radius-md)+0.5rem)] shadow-[0_0_0_2rem_var(--frame)]" />
       </div>
     </>
   );

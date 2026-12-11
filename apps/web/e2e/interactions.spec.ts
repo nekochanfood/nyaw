@@ -204,3 +204,15 @@ for (const from of ["直接開いた", "ランディングページから移っ�
     expect((await state()).ratio).toBeCloseTo(0.4, 2);
   });
 }
+
+test("サポートの段落のボタンは、狭い画面では文章の下に、広い画面では文章の左に置く", async ({
+  page,
+  isMobile,
+}) => {
+  await gotoStill(page, "/en/about");
+  const section = page.locator("section[aria-labelledby=support]");
+  const text = (await section.locator("p").last().boundingBox())!;
+  const button = (await section.getByRole("link").boundingBox())!;
+  if (isMobile) expect(button.y).toBeGreaterThanOrEqual(text.y + text.height);
+  else expect(button.x + button.width).toBeLessThan(text.x);
+});
