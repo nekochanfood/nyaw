@@ -64,7 +64,7 @@ pub(crate) fn read(files: &[(String, Vec<u8>)]) -> Result<Vec<PluginFont>, Strin
         if !has_latin(bytes) {
             return Err(format!("{path}: the font has no basic Latin letters"));
         }
-        if renamed(bytes, "nyaw-0000000000000000").is_none() {
+        if name_table(bytes, "nyaw-0000000000000000").is_none() {
             return Err(format!("{path}: the font's name table cannot be rewritten"));
         }
         if family.is_empty() || family.len() > MAX_FAMILY {
@@ -115,6 +115,45 @@ pub(crate) fn read(files: &[(String, Vec<u8>)]) -> Result<Vec<PluginFont>, Strin
 /// 16）を `family` にしたもの。WWS の名前（21 と 22）は外す。名前表は作り直してファイルの末尾に置き、表の目録と
 /// 書体全体のチェックサムを直す。読めなければ `None`。
 pub fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
+    let (record, tables, table) = name_table(bytes, family)?;
+    let u32_at =
+        |b: &[u8], at: usize| Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?));
+    let mut out = bytes.to_vec();
+    // 作り直した名前表を末尾に置く。
+    while !out.len().is_multiple_of(4) {
+        out.push(0);
+    }
+    let at = u32::try_from(out.len()).ok()?;
+    out.extend_from_slice(&table);
+    let padded = table.len().div_ceil(4) * 4;
+    out.resize(at as usize + padded, 0);
+    let sum = |b: &[u8]| {
+        b.chunks(4).fold(0u32, |s, c| {
+            let mut w = [0u8; 4];
+            w[..c.len()].copy_from_slice(c);
+            s.wrapping_add(u32::from_be_bytes(w))
+        })
+    };
+    let checksum = sum(&out[at as usize..]);
+    out[record + 4..record + 8].copy_from_slice(&checksum.to_be_bytes());
+    out[record + 8..record + 12].copy_from_slice(&at.to_be_bytes());
+    out[record + 12..record + 16].copy_from_slice(&u32::try_from(table.len()).ok()?.to_be_bytes());
+    // 書体全体のチェックサム（head の checkSumAdjustment）を直す。
+    if let Some(head) = (0..tables)
+        .map(|i| 12 + 16 * i)
+        .find(|&r| out.get(r..r + 4) == Some(b"head"))
+    {
+        let adjust = u32_at(&out, head + 8)? as usize + 8;
+        out.get_mut(adjust..adjust + 4)?.copy_from_slice(&[0; 4]);
+        let whole = 0xB1B0_AFBAu32.wrapping_sub(sum(&out));
+        out[adjust..adjust + 4].copy_from_slice(&whole.to_be_bytes());
+    }
+    Some(out)
+}
+
+/// 書体のファイル `bytes` の、書体のまとまりの名前を `family` にした名前表と、表の目録での名前表の位置、表の数。書体全体は
+/// 複製しない（書き換えられるかを確かめるだけのときに使う）。作れなければ `None`。
+fn name_table(bytes: &[u8], family: &str) -> Option<(usize, usize, Vec<u8>)> {
     let u16_at =
         |b: &[u8], at: usize| Some(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?));
     let u32_at =
@@ -162,10 +201,12 @@ pub fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
         records.push((ids, text));
     }
     records.sort_by_key(|(ids, _)| *ids);
+    // 文字列の領域の始まり（レコードの列の後）も 16 ビットに収まらなければならない。
+    let header = u16::try_from(6 + 12 * records.len()).ok()?;
     let mut table = Vec::new();
     table.extend_from_slice(&0u16.to_be_bytes());
-    table.extend_from_slice(&(records.len() as u16).to_be_bytes());
-    table.extend_from_slice(&((6 + 12 * records.len()) as u16).to_be_bytes());
+    table.extend_from_slice(&u16::try_from(records.len()).ok()?.to_be_bytes());
+    table.extend_from_slice(&header.to_be_bytes());
     let mut strings = Vec::new();
     for (ids, text) in &records {
         for id in ids {
@@ -176,36 +217,7 @@ pub fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
         strings.extend_from_slice(text);
     }
     table.extend_from_slice(&strings);
-    let mut out = bytes.to_vec();
-    while !out.len().is_multiple_of(4) {
-        out.push(0);
-    }
-    let at = u32::try_from(out.len()).ok()?;
-    out.extend_from_slice(&table);
-    let padded = table.len().div_ceil(4) * 4;
-    out.resize(at as usize + padded, 0);
-    let sum = |b: &[u8]| {
-        b.chunks(4).fold(0u32, |s, c| {
-            let mut w = [0u8; 4];
-            w[..c.len()].copy_from_slice(c);
-            s.wrapping_add(u32::from_be_bytes(w))
-        })
-    };
-    let checksum = sum(&out[at as usize..]);
-    out[record + 4..record + 8].copy_from_slice(&checksum.to_be_bytes());
-    out[record + 8..record + 12].copy_from_slice(&at.to_be_bytes());
-    out[record + 12..record + 16].copy_from_slice(&u32::try_from(table.len()).ok()?.to_be_bytes());
-    // 書体全体のチェックサム（head の checkSumAdjustment）を直す。
-    if let Some(head) = (0..tables)
-        .map(|i| 12 + 16 * i)
-        .find(|&r| out.get(r..r + 4) == Some(b"head"))
-    {
-        let adjust = u32_at(&out, head + 8)? as usize + 8;
-        out.get_mut(adjust..adjust + 4)?.copy_from_slice(&[0; 4]);
-        let whole = 0xB1B0_AFBAu32.wrapping_sub(sum(&out));
-        out[adjust..adjust + 4].copy_from_slice(&whole.to_be_bytes());
-    }
-    Some(out)
+    Some((record, tables, table))
 }
 
 /// 欧文の基本の文字（`m` など）を持つか。持たない書体は、描画の基盤が本文の書体の候補から外すことがある。
