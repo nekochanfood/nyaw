@@ -274,9 +274,26 @@ impl Keyboard {
             legend.main.clear();
             return legend;
         }
-        let Some(first) = self.symbols(code).first().copied() else {
-            return legend;
-        };
+        // 今の水準の字。`NoSymbol` の水準は kbvm が字の列から除くので、列が空でも、ほかの水準に字があれば刻印する
+        // （fi の `AE01` は AltGr で `NoSymbol`、AltGr と Shift で `¡`）。どの水準にも字の無いキーは名前だけ。
+        let first = self.symbols(code).first().copied();
+        if first.is_none() {
+            let level3 = ModifierMask(mods.0 ^ ModifierMask::MOD5.0);
+            let others = [
+                shifted,
+                level3,
+                ModifierMask(level3.0 ^ ModifierMask::SHIFT.0),
+            ];
+            if others.into_iter().all(|mods| {
+                self.lookup
+                    .lookup(group, mods, key)
+                    .into_iter()
+                    .next()
+                    .is_none()
+            }) {
+                return legend;
+            }
+        }
         legend.scripted = self.script.is_some();
         // テンキーは、修飾キーの状態によらない刻印にする。AltGr 中に別の字を入力する配列でも、キーの見た目は変えない。
         // 判定は修飾キーを押していない状態と Num Lock 中の字で行う（fr(mac) の小数点キーは、Num Lock を外すと
@@ -311,9 +328,10 @@ impl Keyboard {
         // 文字を入力しないキー（Tab・Enter 等の制御文字と、文字の無いキー）は名前だけ。主の字が見えない文字
         // （ゼロ幅の結合子など）のキーも、ほかの水準の字は刻印する。今の水準に割り当てが無いだけのキー（fr(mac) の
         // `AE01` は AltGr で `VoidSymbol`）も、Shift と AltGr の字は刻印する。
-        let empty = matches!(first.name(), Some("VoidSymbol" | "NoSymbol"));
-        let character = first.name().and_then(dead_glyph).is_some()
-            || first.char().is_some_and(|c| !c.is_control());
+        let empty = first.is_none_or(|f| matches!(f.name(), Some("VoidSymbol" | "NoSymbol")));
+        let character = first.is_some_and(|f| {
+            f.name().and_then(dead_glyph).is_some() || f.char().is_some_and(|c| !c.is_control())
+        });
         if !character && !empty {
             return legend;
         }
@@ -621,6 +639,11 @@ mod tests {
         // 制御文字のキーは、これまでどおり名前だけ。
         let tab = legend(&mac, "TAB");
         assert!(!tab.has_extras(), "{tab:?}");
+        // fi の `AE01` は AltGr で `NoSymbol`（kbvm は字の列から除く）、AltGr と Shift で `¡` を入力する。
+        let mut fi = keyboard("fi", "");
+        fi.click(fi.code("RALT").unwrap());
+        let one = legend(&fi, "AE01");
+        assert!(one.shift.is_some(), "{one:?}");
     }
 
     #[test]
