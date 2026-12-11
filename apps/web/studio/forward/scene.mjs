@@ -518,39 +518,25 @@ function createDragCardCanvas(photoImg) {
  * Frameless rounded-corner jellyfish photograph that appears cleanly in VR world space
  * when released outside the mirrored panel (no border frame, subtle soft shadow).
  */
-function createSpawnedPhotoObject(photoImg, theme, pal) {
+function createSpawnedPhotoObject(photoImg, theme) {
   const PAD = 36;
-  const HEADER_H = 72;
-  const INSET = 24;
-  const IMG_W = 752;
-  const IMG_H = 564; // exact 4:3 matching blog thumbnail
-  const W = IMG_W + INSET * 2;
-  const H = HEADER_H + IMG_H + INSET;
+  const W = 800;
+  const H = 600; // exact 4:3 matching blog thumbnail
   const canvas = document.createElement("canvas");
   canvas.width = W + PAD * 2;
   canvas.height = H + PAD * 2;
   const ctx = canvas.getContext("2d");
 
-  // VR ゲーム側ウィンドウの例として、入力 UI と同じカード枠の中にドロップされた画像を表示する
   ctx.save();
-  ctx.shadowColor = theme === "dark" ? "rgba(0, 0, 0, 0.48)" : "rgba(0, 0, 0, 0.14)";
-  ctx.shadowBlur = 24;
-  ctx.shadowOffsetY = 6;
-  ctx.fillStyle = pal.gamePanelBg;
-  roundRectPath(ctx, PAD, PAD, W, H, 28);
+  ctx.shadowColor = theme === "dark" ? "rgba(0, 0, 0, 0.52)" : "rgba(0, 0, 0, 0.18)";
+  ctx.shadowBlur = 28;
+  ctx.shadowOffsetY = 8;
+  ctx.fillStyle = "#000000";
+  roundRectPath(ctx, PAD + 1, PAD + 1, W - 2, H - 2, 27);
   ctx.fill();
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(PAD, PAD);
-  ctx.fillStyle = pal.muted;
-  roundRectPath(ctx, INSET, 25, 22, 22, 6);
-  ctx.fill();
-  ctx.fillStyle = pal.textLow;
-  roundRectPath(ctx, INSET + 36, 30, 148, 12, 6);
-  ctx.fill();
-  drawPhotoCover(ctx, photoImg, INSET, HEADER_H, IMG_W, IMG_H, 18);
-  ctx.restore();
+  drawPhotoCover(ctx, photoImg, PAD, PAD, W, H, 28);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1003,8 +989,20 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   rig.rotation.y = 0.21;
   scene.add(rig);
 
-  const visibleW = screenQuad.width;
-  const visibleH = screenQuad.height;
+  // nyaw anchors the nav-bar quad top edge to the visible bottom edge of its owner panel
+  // (`anchor = screen.pos - up * (screen.height / 2 - face_margin)`). Derive `faceMargin`
+  // directly from `scene.json` so the blog panel never overlaps the nav-bar regardless of
+  // whether the captured screen quad included `PANEL_MARGIN`.
+  const screenQuat = new THREE.Quaternion(...screenQuad.orientation);
+  const screenUp = new THREE.Vector3(0, 1, 0).applyQuaternion(screenQuat);
+  const navPos = new THREE.Vector3(...navQuad.position);
+  const screenPos = new THREE.Vector3(...screenQuad.position);
+  const navTopAlongUp = navPos.clone().sub(screenPos).dot(screenUp) + navQuad.height / 2;
+  const rawMargin = Math.max(0, navTopAlongUp + screenQuad.height / 2);
+  const maxMargin = Math.min(screenQuad.width, screenQuad.height) * 0.25;
+  const faceMargin = Math.min(rawMargin, maxMargin);
+  const visibleW = screenQuad.width - faceMargin * 2;
+  const visibleH = screenQuad.height - faceMargin * 2;
   const blog = createBlogCanvas(theme, pal, photoImg, visibleW / visibleH);
   const blogTex = new THREE.CanvasTexture(blog.canvas);
   blogTex.colorSpace = THREE.SRGBColorSpace;
@@ -1053,7 +1051,7 @@ export async function createForwardScene({ canvas, theme = "dark", platesBase = 
   rig.add(barMesh);
 
   // 4. In-world VR game spawned frameless rounded jellyfish photo (Transfer #1 destination)
-  const spawnedPhoto = createSpawnedPhotoObject(photoImg, theme, pal);
+  const spawnedPhoto = createSpawnedPhotoObject(photoImg, theme);
   spawnedPhoto.setAnisotropy(maxAniso);
   const gameObjPos = new THREE.Vector3(0.76, 0.02, -1.56);
   spawnedPhoto.mesh.position.copy(gameObjPos);
