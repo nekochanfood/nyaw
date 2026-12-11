@@ -109,6 +109,35 @@ pub enum KeyIcon {
     Menu,
     /// 半角/全角キー。
     ZenkakuHankaku,
+    /// 矢印キーの上の 9 キー。アイコンを中央に、名前を右下に刻印する（[`KeyIcon::labelled`]）。
+    PrintScreen,
+    ScrollLock,
+    Pause,
+    Insert,
+    Home,
+    PageUp,
+    Delete,
+    End,
+    PageDown,
+}
+
+impl KeyIcon {
+    /// アイコンを中央に置き、名前（[`Keyboard::label`]）を右下に添えるキー（矢印キーの上の 9 キー）。
+    /// それ以外のアイコンは名前の代わりに角に置く。
+    pub fn labelled(self) -> bool {
+        matches!(
+            self,
+            Self::PrintScreen
+                | Self::ScrollLock
+                | Self::Pause
+                | Self::Insert
+                | Self::Home
+                | Self::PageUp
+                | Self::Delete
+                | Self::End
+                | Self::PageDown
+        )
+    }
 }
 
 /// 修飾キーとロックキーの状態。
@@ -357,7 +386,7 @@ impl Keyboard {
         legend
     }
 
-    /// 文字ではなくアイコンで表すキー。
+    /// 文字ではなくアイコンで表すキー。テンキーの移動の機能（`KP_Home` など）は含まない。
     pub fn icon(&self, code: u16) -> Option<KeyIcon> {
         Some(match self.symbol_name(code)? {
             "Tab" | "ISO_Left_Tab" => KeyIcon::Tab,
@@ -368,18 +397,26 @@ impl Keyboard {
             "Return" | "KP_Enter" | "ISO_Enter" => KeyIcon::Enter,
             "Menu" => KeyIcon::Menu,
             "Zenkaku_Hankaku" | "Kanji" => KeyIcon::ZenkakuHankaku,
+            "Print" | "Sys_Req" => KeyIcon::PrintScreen,
+            "Scroll_Lock" => KeyIcon::ScrollLock,
+            "Pause" | "Break" => KeyIcon::Pause,
+            "Insert" => KeyIcon::Insert,
+            "Home" => KeyIcon::Home,
+            "Prior" => KeyIcon::PageUp,
+            "Delete" => KeyIcon::Delete,
+            "End" => KeyIcon::End,
+            "Next" => KeyIcon::PageDown,
             _ => return None,
         })
     }
 
-    /// 字のまま角に寄せて刻印するキー（Esc・修飾キー・Num Lock・JIS の無変換・変換・かな）。アイコンのキーと同じ角・同じ色で描く。
+    /// 字のまま角に寄せて刻印するキー（Esc・修飾キー・Num Lock・JIS の無変換・変換・かな・韓国語の 한/영・한자）。アイコンのキーと同じ角・同じ色で描く。
     pub fn corner_label(&self, code: u16) -> Option<String> {
         match self.symbol_name(code)? {
             "Escape" | "Control_L" | "Control_R" | "Alt_L" | "Alt_R" | "Meta_L" | "Meta_R"
             | "Super_L" | "Super_R" | "Hyper_L" | "Hyper_R" | "ISO_Level3_Shift"
-            | "Mode_switch" | "Num_Lock" | "Muhenkan" | "Henkan_Mode" | "Hiragana_Katakana" => {
-                Some(self.label(code))
-            }
+            | "Mode_switch" | "Num_Lock" | "Muhenkan" | "Henkan_Mode" | "Hiragana_Katakana"
+            | "Hangul" | "Hangul_Hanja" => Some(self.label(code)),
             _ => None,
         }
     }
@@ -727,6 +764,32 @@ mod tests {
     }
 
     #[test]
+    fn the_keys_above_the_arrows_get_a_centred_icon_and_their_name() {
+        let us = keyboard("us", "");
+        for (key, icon, label) in [
+            ("PRSC", KeyIcon::PrintScreen, "PrtSc"),
+            ("SCLK", KeyIcon::ScrollLock, "ScrLk"),
+            ("PAUS", KeyIcon::Pause, "Pause"),
+            ("INS", KeyIcon::Insert, "Ins"),
+            ("HOME", KeyIcon::Home, "Home"),
+            ("PGUP", KeyIcon::PageUp, "PgUp"),
+            ("DELE", KeyIcon::Delete, "Del"),
+            ("END", KeyIcon::End, "End"),
+            ("PGDN", KeyIcon::PageDown, "PgDn"),
+        ] {
+            let code = us.code(key).unwrap();
+            assert_eq!(us.icon(code), Some(icon), "{key}");
+            assert!(icon.labelled(), "{key}");
+            assert_eq!(us.label(code), label, "{key}");
+        }
+        assert!(!KeyIcon::Tab.labelled());
+        // テンキーの移動の機能はアイコンにしない。
+        for key in ["KP7", "KP9", "KPDL", "KP0"] {
+            assert_eq!(us.icon(us.code(key).unwrap()), None, "{key}");
+        }
+    }
+
+    #[test]
     fn function_keys_and_lock_indicators() {
         let us = keyboard("us", "");
         assert_eq!(
@@ -751,6 +814,14 @@ mod tests {
         for (key, label) in [("MUHE", "無変換"), ("HENK", "変換"), ("HKTG", "かな")] {
             assert_eq!(
                 jp.corner_label(jp.code(key).unwrap()).as_deref(),
+                Some(label),
+                "{key}"
+            );
+        }
+        let kr = keyboard("kr", "kr104");
+        for (key, label) in [("RALT", "한/영"), ("RCTL", "한자")] {
+            assert_eq!(
+                kr.corner_label(kr.code(key).unwrap()).as_deref(),
                 Some(label),
                 "{key}"
             );
