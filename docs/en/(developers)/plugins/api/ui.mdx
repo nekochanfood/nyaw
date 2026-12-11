@@ -13,6 +13,7 @@ icon: Layout
 | Layout | `ui.column`, `ui.row`, `ui.layers` | Vertical stack, horizontal stack, and overlay layers |
 | Display | `ui.text`, `ui.icon`, `ui.image` | Text, built-in icons, and managed images |
 | Controls | `ui.button`, `ui.switch`, `ui.slider`, `ui.progress` | Buttons, toggle switches, sliders, and progress bars |
+| Watch face shapes | `ui.hand`, `ui.dot`, `ui.arc` | Hands/ticks, dots, and arcs ([`nyaw.watch.face`](/en/docs/plugins/api/watch) only) |
 
 ## Layout
 
@@ -263,6 +264,65 @@ nyaw.ui.progress(props: ProgressProps) -> Element
   height={768}
 />
 
+## Watch face shapes (`nyaw.watch.face` only) [#watch-shapes]
+
+`ui.hand`, `ui.dot`, and `ui.arc` are vector shapes available only inside [`nyaw.watch.face`](/en/docs/plugins/api/watch). Returning them from a regular `nyaw.page` fails at render time (not load time) and stops the plugin.
+
+Shapes must be returned directly by `render` or placed as direct children of `ui.layers`; placing them inside `ui.column` or `ui.row` raises a render error. They paint overlaid across the watch face (or enclosing `ui.layers` bounds) and clip outside those bounds.
+
+<Details title="Coordinate system, clamping, and shared properties">
+  - **Directions (`turn`, `from`, `to`)**: Fraction of a clockwise revolution starting at 12 o'clock (`0` = 12, `0.25` = 3, `0.5` = 6), wrapped modulo 1 turn.
+  - **Radial distance (`from`, `to`, `reach`)**: Fraction of the face radius (`0` = centre, `1` = edge, negative extends to the opposite side), clamped to `-4`..`4`.
+  - **Width and radius (`width`, `radius`)**: Pixels in the 400×400 px watch face coordinate space (clamped to `0`–`4096` px) and scaled proportionally to the watch diameter.
+  - **Shared properties**: `color` (default `"neutral_text"`) and `opacity` (clamped to `0`–`1`, default `1`). Non-finite numbers (`NaN`, infinity) raise a render error.
+</Details>
+
+### `ui.hand(props)`
+
+Draws a line (hand or tick mark) along direction `turn` from radial distance `from` to `to`.
+
+```luau
+nyaw.ui.hand(props: HandProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `turn` | `number` | Required | Clockwise turn fraction from 12 o'clock (accepts `time.turns.*` directly). |
+| `from`, `to` | `number?` | `0`, `1` | Start and end distance from centre (radius fraction, `-4` to `4`). |
+| `width` | `number?` | `4` | Stroke width in pixels. |
+| `rounded` | `boolean?` | `false` | Rounds both ends when `true`. |
+| `color`, `opacity` | `Color?`, `number?` | `"neutral_text"`, `1` | Semantic colour role and opacity (`0`–`1`). |
+
+### `ui.dot(props)`
+
+Draws a filled circle centred at direction `turn` and radial distance `reach`.
+
+```luau
+nyaw.ui.dot(props: DotProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `turn`, `reach` | `number?` | `0`, `0` | Direction and radial distance (omitting centres the dot). |
+| `radius` | `number?` | `4` | Circle radius in pixels. |
+| `color`, `opacity` | `Color?`, `number?` | `"neutral_text"`, `1` | Semantic colour role and opacity (`0`–`1`). |
+
+### `ui.arc(props)`
+
+Draws a circular arc at distance `reach` from `from` to `to`. The angular span is clamped to `0`–`1` turn; a full-turn arc closes seamlessly as a ring without rounded caps.
+
+```luau
+nyaw.ui.arc(props: ArcProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `from`, `to` | `number?` | `0`, `1` | Start and end directions (omitting draws a full ring). |
+| `reach` | `number?` | `1` | Distance from centre (radius fraction, `-4` to `4`). |
+| `width` | `number?` | `4` | Stroke width in pixels. |
+| `rounded` | `boolean?` | `false` | Rounds arc ends when `true` (ignored for full-turn rings). |
+| `color`, `opacity` | `Color?`, `number?` | `"neutral_text"`, `1` | Semantic colour role and opacity (`0`–`1`). |
+
 ## Shared types and design tokens
 
 Sizes, spacing, and colours use semantic tokens that automatically follow light/dark themes and personal accent colours.
@@ -271,7 +331,7 @@ Sizes, spacing, and colours use semantic tokens that automatically follow light/
 | --- | --- |
 | `Size` | `"sm"` (14 px), `"md"` (19 px), `"lg"` (24 px), `"xl"` (32 px), `"xxl"` (48 px) |
 | `Gap` | `"none"` (0 px), `"xs"` (4 px), `"sm"` (8 px), `"md"` (12 px), `"lg"` (16 px), `"xl"` (24 px) |
-| `Color` | `"neutral_text"` (primary), `"neutral_text_low"` (secondary), `"accent_text"` (accent), `"danger_text"` (danger) |
+| `Color` | `"neutral_text"` (primary), `"neutral_text_low"` (secondary), `"accent_text"` (accent text), `"accent_solid"` (solid accent fill), `"danger_text"` (danger) |
 | `Align` | `"start"`, `"center"`, `"end"` |
 | `Tone` | `"light"`, `"dark"` |
 | `ImageSource` | `"media:art"`, `"media:backdrop"`, `"media:app-icon"` |

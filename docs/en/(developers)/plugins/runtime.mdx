@@ -53,7 +53,8 @@ Time budgets are enforced in wall-clock time via interrupt hooks, so `pcall` can
   | Folder (or unpacked package) total size / entries | 8 MiB / 4096 |
   | UI elements per `render` / nesting depth | 2000 / 32 |
   | Single string property / total tree text bytes | 4096 bytes / 256 KiB |
-  | `width`, `size`, and `max_width` range | 0–4096 px (clamped) |
+  | `width`, `size`, `max_width`, and `radius` range | 0–4096 px (clamped) |
+  | Watch face shape radial distance / arc span | `-4` to `4` (radius fraction) / 0–1 turn (clamped) |
   | Watch faces per plugin / ID length / name length | 16 / 1–64 bytes / 1–256 bytes |
   | Concurrent timers / minimum `every` interval | 256 / 0.01 s |
   | `nyaw.media` actions per handler call | 8 |
