@@ -2,7 +2,7 @@
 //! 構成は Radix Colors のエイリアス (https://www.radix-ui.com/colors/docs/overview/aliasing) に倣う:
 //! - scales: 色相ごとの 12 段（段ごとに用途が決まっている）。ライトとダークで別の値。これが Constants。
 //! - aliases: `accent` → `blue` のようにスケールへ役割名を対応付け、各段に用途名（`accent-solid` = 9 段目）を付与する。
-//! - mutable: `panel` のようにテーマによって参照先が変わる名前。参照先は段か、同じテーマの別の mutable の名前。
+//! - mutable: `panel` のようにテーマによって参照先が変わる名前。
 //!
 //! 役割の組み合わせが WCAG のコントラスト比を満たさない場合、ビルドエラーとする。
 // ビルド時にファイルを読み書きし、外部コマンドを実行するため、OS の機能の制限（clippy.toml）を外す（アプリには含まれない）。
@@ -168,16 +168,8 @@ fn main() {
                 );
             }
         }
-        // 参照先は、段（`neutral-5` など）か、同じテーマの別の mutable の名前（`background` など。同じ色を共有する）。
         for (k, v) in m {
-            let mut target = v.as_str().unwrap();
-            let mut hops = 0;
-            while let Some(next) = m.get(target).and_then(Value::as_str) {
-                hops += 1;
-                assert!(hops <= m.len(), "{theme}.{k}: mutable の参照が循環している");
-                target = next;
-            }
-            map.insert(k.clone(), reference(target));
+            map.insert(k.clone(), reference(v.as_str().unwrap()));
         }
         assert!(
             fields.iter().all(|f| map.contains_key(f)),
