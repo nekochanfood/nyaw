@@ -85,9 +85,7 @@
     "env_device_touch": "Meta Quest / PICO / VIVE Focus",
     "env_device_hand": "Hand tracking",
     "spec_range": "Range",
-    "spec_step": "Step",
-    "spec_options": "Options",
-    "spec_default": "Default"
+    "spec_step": "Step"
   },
   "not_found": {
     "title": "Page not found",
