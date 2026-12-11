@@ -8,7 +8,13 @@ fn files(code: &str) -> Vec<(String, Vec<u8>)> {
 }
 
 fn start(code: &str) -> Result<Vm, String> {
-    Vm::start("com.example.test", &files(code), "en", &[])
+    Vm::start(
+        "com.example.test",
+        &files(code),
+        "en",
+        &[],
+        Default::default(),
+    )
 }
 
 #[test]
@@ -92,7 +98,7 @@ fn translates_with_the_plugin_locales() {
         "locales/ja.toml".into(),
         b"[greeting]\nhello = 'Konnichiwa'".to_vec(),
     ));
-    let vm = Vm::start("com.example.test", &files, "en", &[]).unwrap();
+    let vm = Vm::start("com.example.test", &files, "en", &[], Default::default()).unwrap();
     let page = vm.page().unwrap();
     assert_eq!(page.title, "Clock", "読み込みでは渡した言語");
     let text = |lang| {
@@ -107,6 +113,7 @@ fn translates_with_the_plugin_locales() {
         &self::files("assert(nyaw.t('nope') == 'nope')"),
         "en",
         &[],
+        Default::default(),
     );
     assert!(missing.is_ok(), "無いキーはキーそのもの");
 }
@@ -198,12 +205,12 @@ fn reports_errors_with_the_file_and_line() {
     let err = start("local x = 1\nerror('boom')").err().unwrap();
     assert!(err.contains("init.luau:2"), "{err}");
     // `init.luau` が無ければ、何も実行せずに動く（テーマだけのプラグインなど）。
-    let vm = Vm::start("a.b.c", &[], "en", &[]).unwrap();
+    let vm = Vm::start("a.b.c", &[], "en", &[], Default::default()).unwrap();
     assert!(vm.page().is_none() && vm.faces().is_empty());
     // コードが無くても、文言のファイルの形は検査する。
     let broken = [("locales/en.toml".to_string(), b"= x".to_vec())];
     assert!(
-        Vm::start("a.b.c", &broken, "en", &[])
+        Vm::start("a.b.c", &broken, "en", &[], Default::default())
             .err()
             .unwrap()
             .starts_with("locales/en.toml: ")
@@ -214,7 +221,14 @@ fn reports_errors_with_the_file_and_line() {
 #[test]
 fn the_type_definitions_cover_the_api() {
     let defs = include_str!("../../../../plugins/nyaw.d.luau");
-    let vm = Vm::start("a.b.c", &files(""), "en", &["media".into()]).unwrap();
+    let vm = Vm::start(
+        "a.b.c",
+        &files(""),
+        "en",
+        &["media".into()],
+        Default::default(),
+    )
+    .unwrap();
     let nyaw: Table = vm.lua.globals().get("nyaw").unwrap();
     let mut names = Vec::new();
     for pair in nyaw.pairs::<String, Value>() {
@@ -253,7 +267,14 @@ fn the_example_plugin_runs() {
         ("init.luau".to_string(), read("init.luau")),
         ("locales/ja.toml".to_string(), read("locales/ja.toml")),
     ];
-    let vm = Vm::start("io.github.example.counter", &files, "ja", &[]).unwrap();
+    let vm = Vm::start(
+        "io.github.example.counter",
+        &files,
+        "ja",
+        &[],
+        Default::default(),
+    )
+    .unwrap();
     let page = vm.page().unwrap();
     assert_eq!(page.title, "カウンター");
     let tree = vm.call::<Value>(&page.render, (), "ja").unwrap();

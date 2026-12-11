@@ -2,7 +2,7 @@
 //! 呼び出しはメインスレッドで行い、1 回の時間とメモリーに上限を設ける（AGENT.md の「実行モデル」）。
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -36,6 +36,8 @@ const MAX_HEADER: usize = 4096;
 /// 1 つのプラグインが同時に開ける WebSocket の数と、1 回の呼び出しで頼める送信の数。1 つの文は 1 MiB まであり、
 /// 頼みは Luau のメモリーの上限の外で持つので、数で量も抑える（`net` の送る側の待ち行列と同じ 16 で、16 MiB まで）。
 pub(crate) const MAX_SOCKETS: usize = 4;
+/// `nyaw.storage` の大きさの上限（キーと値を合わせたバイト）。
+pub(crate) const MAX_STORAGE: usize = 64 * 1024;
 /// 1 回の呼び出しで送れる OSC のメッセージの数（1 つ 8 KiB までなので、512 KiB まで）と、受け取るアドレスの数。
 const MAX_OSC: usize = 64;
 const MAX_LISTEN: usize = 64;
@@ -126,6 +128,12 @@ struct Shared {
     /// （アドレス → 受け取ったら呼ぶ関数）。
     osc: RefCell<Vec<(String, Vec<u8>)>>,
     listeners: RefCell<HashMap<String, Function>>,
+    /// `nyaw.storage` の値（キー → 値）と、前回から変えたか（ホストが書き出す）。
+    storage: RefCell<BTreeMap<String, String>>,
+    storage_changed: Cell<bool>,
+    /// `nyaw.bar.visible` の値（`None` は固定に従う）と、前回から変えたか。
+    bar: Cell<Option<bool>>,
+    bar_changed: Cell<bool>,
     /// `init.luau` を実行している間（文字盤はこの間だけ登録できる）。
     loading: Cell<bool>,
     timers: RefCell<HashMap<u64, (Function, bool)>>,
@@ -152,6 +160,7 @@ impl Vm {
         files: &[(String, Vec<u8>)],
         lang: &'static str,
         permissions: &[String],
+        storage: BTreeMap<String, String>,
     ) -> Result<Self, String> {
         let file = |name: &str| files.iter().find(|(p, _)| p == name).map(|(_, b)| b);
         // コードの無いプラグイン（テーマだけのものなど）は、`init.luau` を置かなくてよい（何も実行しない）。
@@ -166,6 +175,7 @@ impl Vm {
         let shared = Rc::new(Shared {
             lang: Cell::new(lang),
             texts,
+            storage: RefCell::new(storage),
             ..Default::default()
         });
         let deadline = Rc::new(Cell::new(None));
@@ -262,6 +272,19 @@ impl Vm {
         nyaw.set("json", json(lua)?)?;
         nyaw.set("watch", self.watch()?)?;
         nyaw.set("timer", self.timers()?)?;
+        nyaw.set("storage", self.storage()?)?;
+        let shared = self.shared.clone();
+        let bar = lua.create_table()?;
+        bar.set(
+            "visible",
+            lua.create_function(move |_, visible: Option<bool>| {
+                if shared.bar.replace(visible) != visible {
+                    shared.bar_changed.set(true);
+                }
+                Ok(())
+            })?,
+        )?;
+        nyaw.set("bar", bar)?;
         nyaw.set("ui", lua.load(UI).set_name("@ui.luau").eval::<Table>()?)?;
         if permissions.iter().any(|p| p == crate::media::PERMISSION) {
             nyaw.set("media", self.media()?)?;
@@ -865,6 +888,11 @@ impl Vm {
         result
     }
 
+    /// この VM の文字列（ハンドラに渡す。メモリーの上限に達していれば失敗する）。
+    pub fn text(&self, text: &str) -> mlua::Result<Value> {
+        Ok(Value::String(self.lua.create_string(text)?))
+    }
+
     /// `f` を時間の上限付きで呼ぶ。`lang` は [`Self::t`] に使う今の言語のコード。
     pub fn call<R: FromLuaMulti>(
         &self,
@@ -929,6 +957,73 @@ impl Vm {
     }
 
     /// 前回から動き始めたタイマー。
+    /// `nyaw.storage`: プラグインごとに残す文字列（キー 1〜128 バイト、合わせて [`MAX_STORAGE`] まで）。書いた値は、
+    /// 呼び終えてからホストがファイルに書く。
+    fn storage(&self) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let storage = lua.create_table()?;
+        let shared = self.shared.clone();
+        storage.set(
+            "get",
+            lua.create_function(move |_, key: String| {
+                Ok(shared.storage.borrow().get(&key).cloned())
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        let set = move |_: &Lua, (key, value): (mlua::LuaString, Option<mlua::LuaString>)| {
+            let key_len = key.as_bytes().len();
+            if key_len == 0 || key_len > 128 {
+                return Err(mlua::Error::runtime("a storage key must be 1 to 128 bytes"));
+            }
+            let key = key.to_str()?.to_string();
+            let mut map = shared.storage.borrow_mut();
+            let used: usize = (map.iter())
+                .filter(|(k, _)| **k != key)
+                .map(|(k, v)| k.len() + v.len())
+                .sum();
+            match value {
+                Some(value) => {
+                    if used + key.len() + value.as_bytes().len() > MAX_STORAGE {
+                        return Err(mlua::Error::runtime(format!(
+                            "the storage is larger than {MAX_STORAGE} bytes"
+                        )));
+                    }
+                    let value = value.to_str()?.to_string();
+                    if map.get(&key) != Some(&value) {
+                        map.insert(key, value);
+                        shared.storage_changed.set(true);
+                    }
+                }
+                None => {
+                    if map.remove(&key).is_some() {
+                        shared.storage_changed.set(true);
+                    }
+                }
+            }
+            Ok(())
+        };
+        storage.set("set", lua.create_function(set)?)?;
+        Ok(storage)
+    }
+
+    /// 前回から変えた `nyaw.storage` の値（変えていなければ `None`）。
+    pub fn take_storage(&self) -> Option<BTreeMap<String, String>> {
+        self.shared
+            .storage_changed
+            .replace(false)
+            .then(|| self.shared.storage.borrow().clone())
+    }
+
+    /// `nyaw.bar.visible` の値（`None` は固定に従う）。
+    pub fn bar(&self) -> Option<bool> {
+        self.shared.bar.get()
+    }
+
+    /// 前回から `nyaw.bar.visible` を変えたか。
+    pub fn take_bar_changed(&self) -> bool {
+        self.shared.bar_changed.replace(false)
+    }
+
     pub fn take_started(&self) -> Vec<Timer> {
         std::mem::take(&mut *self.shared.started.borrow_mut())
     }
