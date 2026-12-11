@@ -9,7 +9,7 @@ import { Digit } from "@/docs/Digit";
 export function Steps({ children }: { children?: ReactNode }) {
   const steps = Children.toArray(children).filter(isValidElement) as ReactElement<{ n?: number }>[];
   return (
-    <ol className="docs-steps not-prose my-4 flex flex-col gap-0">
+    <ol className="docs-steps not-prose my-8 flex flex-col gap-0">
       {steps.map((step, i) => cloneElement(step, { n: i + 1 }))}
     </ol>
   );
