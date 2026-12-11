@@ -13,7 +13,17 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { connect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -232,6 +242,96 @@ async function withThemeLock(outDir, prefix, theme, fn) {
   }
 }
 
+async function inspectOutput(path) {
+  try {
+    const st = await lstat(path);
+    if (st.isSymbolicLink()) throw new Error(`Refusing to overwrite symlink output: ${path}`);
+    if (st.isDirectory()) throw new Error(`Output path is a directory: ${path}`);
+    if (!st.isFile()) throw new Error(`Output path is not a regular file: ${path}`);
+    return true;
+  } catch (err) {
+    if (err.code === "ENOENT") return false;
+    throw err;
+  }
+}
+
+function publication(outDir, prefix, theme) {
+  const base = join(outDir, `${prefix}-${theme}`);
+  const hidden = join(outDir, `.${prefix}-${theme}`);
+  const files = [".webm", ".webp"].map((ext) => ({
+    out: base + ext,
+    backup: `${hidden}${ext}.bak`,
+    stage: `${hidden}${ext}.${process.pid}.tmp`,
+  }));
+  const marker = `${hidden}.publishing`;
+  const markerStage = `${marker}.${process.pid}.tmp`;
+  const clean = (path) => rm(path, { force: true }).catch(() => {});
+
+  async function recover() {
+    if (!(await inspectOutput(marker))) return;
+    const saved = await readFile(marker, "utf8");
+    const flags = /^v2:([01])([01])\n$/.exec(saved);
+    if (!flags) {
+      throw new Error(
+        `Cannot recover ${marker}: the old marker does not record the poster. Restore a matching WebM/WebP pair (or remove both for a first publication) before removing the marker.`,
+      );
+    }
+
+    // 先に両方を確認し、途中で止まっても再試行できるように退避ファイルは残す。
+    for (const [i, file] of files.entries()) {
+      await inspectOutput(file.out);
+      if (flags[i + 1] === "1" && !(await inspectOutput(file.backup))) {
+        throw new Error(`Missing publication backup: ${file.backup}`);
+      }
+    }
+    try {
+      for (const [i, file] of files.entries()) {
+        if (flags[i + 1] === "1") {
+          await copyFile(file.backup, file.stage);
+          await rename(file.stage, file.out);
+        } else {
+          await rm(file.out, { force: true });
+        }
+      }
+      await rm(marker);
+      for (const file of files) await clean(file.backup);
+    } finally {
+      for (const file of files) await clean(file.stage);
+    }
+  }
+
+  async function publish(sources) {
+    await recover();
+    const previous = await Promise.all(files.map((file) => inspectOutput(file.out)));
+    try {
+      for (const [i, file] of files.entries()) {
+        await copyFile(sources[i], file.stage);
+        if (previous[i]) await copyFile(file.out, file.backup);
+      }
+      // マーカーが見えるのは、旧ファイルの退避がすべて終わった後だけ。
+      await writeFile(markerStage, `v2:${previous.map(Number).join("")}\n`);
+      await rename(markerStage, marker);
+      try {
+        for (const file of files) await rename(file.stage, file.out);
+        await rm(marker);
+      } catch (err) {
+        try {
+          await recover();
+        } catch (restoreErr) {
+          throw new AggregateError([err, restoreErr], `Publication and rollback failed: ${base}`);
+        }
+        throw err;
+      }
+      for (const file of files) await clean(file.backup);
+    } finally {
+      for (const file of files) await clean(file.stage);
+      await clean(markerStage);
+    }
+  }
+
+  return { recover, publish };
+}
+
 const server = await startServer();
 const { port } = server.address();
 
@@ -265,6 +365,8 @@ try {
       outDir = await realpath(outDir);
     }
     for (const theme of themes) {
+      const { recover, publish } = publication(outDir, spec.prefix, theme);
+      if (!values.keyframes) await withThemeLock(outDir, spec.prefix, theme, recover);
       const page = await browser.newPage({
         viewport: { width: spec.width, height: spec.height },
         deviceScaleFactor: 1,
@@ -368,82 +470,7 @@ try {
           posterTmp,
         ]);
 
-        const webmStage = join(outDir, `.${spec.prefix}-${theme}.webm.${process.pid}.tmp`);
-        const posterStage = join(outDir, `.${spec.prefix}-${theme}.webp.${process.pid}.tmp`);
-        const webmBak = join(outDir, `.${spec.prefix}-${theme}.webm.bak`);
-        const publishMarker = join(outDir, `.${spec.prefix}-${theme}.publishing`);
-        await withThemeLock(outDir, spec.prefix, theme, async () => {
-          // 前回の公開が途中で終了していた場合、退避済みの旧 WebM を復元して WebM/WebP の組を揃える
-          let hasMarker = false;
-          try {
-            await lstat(publishMarker);
-            hasMarker = true;
-          } catch {
-            hasMarker = false;
-          }
-          if (hasMarker) {
-            let hasBak = false;
-            try {
-              hasBak = (await lstat(webmBak)).isFile();
-            } catch {
-              hasBak = false;
-            }
-            if (hasBak) {
-              await rename(webmBak, webmOut);
-            } else {
-              await rm(webmOut, { force: true }).catch(() => {});
-            }
-            await rm(publishMarker, { force: true });
-          }
-
-          const inspectOutput = async (targetPath) => {
-            try {
-              const st = await lstat(targetPath);
-              if (st.isSymbolicLink()) {
-                throw new Error(`Refusing to overwrite symlink output: ${targetPath}`);
-              }
-              if (st.isDirectory()) {
-                throw new Error(`Output path is a directory: ${targetPath}`);
-              }
-              return st.isFile();
-            } catch (err) {
-              if (err.code === "ENOENT") return false;
-              throw err;
-            }
-          };
-          const hadWebm = await inspectOutput(webmOut);
-          await inspectOutput(posterOut);
-
-          try {
-            await copyFile(webmTmp, webmStage);
-            await copyFile(posterTmp, posterStage);
-            if (hadWebm) await copyFile(webmOut, webmBak);
-            await writeFile(publishMarker, `${process.pid}\n`);
-            try {
-              await rename(webmStage, webmOut);
-              await rename(posterStage, posterOut);
-              await rm(publishMarker, { force: true });
-            } catch (err) {
-              if (hadWebm) {
-                try {
-                  await rename(webmBak, webmOut);
-                } catch (restoreErr) {
-                  throw new Error(
-                    `Failed to publish poster (${err.message}); rollback of ${webmOut} from ${webmBak} also failed (${restoreErr.message})`,
-                  );
-                }
-              } else {
-                await rm(webmOut, { force: true }).catch(() => {});
-              }
-              await rm(publishMarker, { force: true }).catch(() => {});
-              throw err;
-            }
-            await rm(webmBak, { force: true }).catch(() => {});
-          } finally {
-            await rm(webmStage, { force: true }).catch(() => {});
-            await rm(posterStage, { force: true }).catch(() => {});
-          }
-        });
+        await withThemeLock(outDir, spec.prefix, theme, () => publish([webmTmp, posterTmp]));
 
         console.log(`wrote ${webmOut}`);
         console.log(`wrote ${posterOut}`);

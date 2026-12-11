@@ -2,7 +2,6 @@ import { animate, utils } from "animejs";
 import { useEffect, useRef } from "react";
 
 import { duration } from "@/motion/duration";
-import { reducedMotion } from "@/motion/reducedMotion";
 import { useTheme } from "@/theme";
 
 /**
@@ -25,13 +24,19 @@ export function ForwardFilm({ active }: { active: boolean }) {
     const root = rootRef.current;
     const video = videoRef.current;
     const still = stillRef.current;
-    if (!root || !video || !still || !active || reducedMotion()) return;
+    if (!root || !video || !still) return;
 
+    const motion =
+      typeof matchMedia === "undefined" ? null : matchMedia("(prefers-reduced-motion: reduce)");
+    let visible = typeof IntersectionObserver === "undefined";
+    let disposed = false;
     let playing = false;
+    let generation = 0;
     let fade: ReturnType<typeof animate> | null = null;
 
     const start = () => {
-      if (playing) return;
+      if (playing || motion?.matches) return;
+      const attempt = ++generation;
       playing = true;
       back.current?.cancel();
       fade?.cancel();
@@ -40,41 +45,57 @@ export function ForwardFilm({ active }: { active: boolean }) {
       video
         .play()
         .then(() => {
-          if (!playing) return;
+          if (!playing || attempt !== generation || motion?.matches) return;
           fade = animate(still, { opacity: 0, duration: duration("normal"), ease: "out(2)" });
         })
         .catch(() => {
+          if (!playing || attempt !== generation) return;
           playing = false;
           utils.set(still, { opacity: 1 });
         });
     };
 
-    const stop = () => {
-      if (!playing) return;
+    const stop = (immediate = false) => {
+      if (!playing && !immediate) return;
       playing = false;
       fade?.cancel();
       video.pause();
-      back.current = animate(still, { opacity: 1, duration: duration("normal"), ease: "out(2)" });
+      back.current?.cancel();
+      if (immediate) {
+        back.current = null;
+        utils.set(still, { opacity: 1 });
+      } else {
+        back.current = animate(still, { opacity: 1, duration: duration("normal"), ease: "out(2)" });
+      }
     };
 
-    if (typeof IntersectionObserver === "undefined") {
-      start();
-      return () => stop();
-    }
+    const syncPlayback = () => {
+      if (disposed) return;
+      if (motion?.matches) stop(true);
+      else if (active && visible) start();
+      else stop();
+    };
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) start();
-          else stop();
-        }
-      },
-      { threshold: 0.2 },
-    );
-    observer.observe(root);
+    const observer =
+      active && typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            (entries) => {
+              for (const entry of entries) {
+                visible = entry.isIntersecting;
+                syncPlayback();
+              }
+            },
+            { threshold: 0.2 },
+          )
+        : null;
+    observer?.observe(root);
+    motion?.addEventListener("change", syncPlayback);
+    syncPlayback();
     return () => {
-      observer.disconnect();
-      stop();
+      disposed = true;
+      observer?.disconnect();
+      motion?.removeEventListener("change", syncPlayback);
+      stop(motion?.matches);
     };
   }, [active, theme]);
 
