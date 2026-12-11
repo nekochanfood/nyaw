@@ -128,10 +128,13 @@ function furnish(
   panel.style.setProperty("--logo-width", `${logoWidth}px`);
   panel.style.setProperty("--logo-scale", `${lerp(from, 1, t)}`);
   // 丸は回り続けると静止画のパネルを描き直し続けるので、パネルがはまったら減速して止める。直接開いたときは CSS で止める
-  const spin = panel.querySelector(".bubble-layer")?.getAnimations()[0];
-  if (!handoff || !spin) return;
-  if (settled < 1) spin.updatePlaybackRate(1 - settled);
-  else spin.pause();
+  if (!handoff) return;
+  if (settled < 1) {
+    const spin = panel.querySelector(".bubble-layer")?.getAnimations()[0];
+    spin?.updatePlaybackRate(1 - settled);
+  } else {
+    panel.toggleAttribute("data-bubble-spin-paused", true);
+  }
 }
 
 /**
