@@ -139,9 +139,10 @@ impl Server {
         &self.name
     }
 
-    /// mDNS で LAN に知らせられたか（偽なら、ポートを直接指定したときだけ届く）。
+    /// mDNS で LAN に、OSC の受け口と HTTP の両方を知らせられたか（偽なら、見つけてもらえないことがあり、ポートを
+    /// 直接指定したときだけ届く）。
     pub fn announced(&self) -> bool {
-        !self.fullnames.is_empty()
+        self.fullnames.len() == 2
     }
 
     /// OSC を受け取る UDP のポート。
