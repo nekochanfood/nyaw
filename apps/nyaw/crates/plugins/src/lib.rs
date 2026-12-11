@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use gpui::{App, BorrowAppContext, Global, Task, WeakEntity};
 use kernel::PanelId;
-use kernel::subsystems::os;
+use kernel::subsystems::{net, os};
 use mlua::{Function, Value};
 
 use tree::Node;
@@ -817,6 +817,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
     });
     for (key, timers) in started {
         start_timers(&key, timers, cx);
+        send_requests(&key, cx);
     }
     if touched.is_empty() {
         return false;
@@ -1365,6 +1366,7 @@ pub(crate) fn call(
     });
     let (timers, calls) = done.unwrap_or_default();
     start_timers(key, timers, cx);
+    send_requests(key, cx);
     media::dispatch(calls, from, cx);
     notify(key, cx);
 }
@@ -1513,6 +1515,7 @@ fn run(
         let called = call(vm, lang).map_err(|e| e.to_string());
         let timers = vm.take_started();
         vm.take_media_calls();
+        vm.drop_requests();
         let result = match called {
             Ok(None) => return (Err(missing.to_string()), timers),
             Ok(Some(value)) => parse(value),
@@ -1531,6 +1534,41 @@ fn run(
         faces_changed(cx);
     }
     result
+}
+
+/// プラグイン `key` が頼んだ HTTP の要求を、別のスレッドで送る。応答（か失敗）が来たら、頼んだ読み込みのまま動いていれば、
+/// 渡された関数を呼ぶ（読み直したり止めたりしたら呼ばない）。
+fn send_requests(key: &str, cx: &mut App) {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        Some((plugin.vm.as_ref()?.take_requests(), plugin.generation))
+    });
+    let Some((requests, generation)) = found else {
+        return;
+    };
+    for (id, request) in requests {
+        let sent = cx
+            .background_executor()
+            .spawn(async move { net::http(&request) });
+        let owner = key.to_string();
+        cx.spawn(async move |cx| {
+            let result = sent.await;
+            cx.update(|cx| {
+                let reply = cx.try_global::<Plugins>().and_then(|plugins| {
+                    let plugin = plugins.list.iter().find(|p| p.key() == owner)?;
+                    plugin
+                        .running(generation)?
+                        .response(id, result)
+                        .ok()
+                        .flatten()
+                });
+                if let Some((f, args)) = reply {
+                    call(&owner, generation, &f, args, None, cx);
+                }
+            })
+        })
+        .detach();
+    }
 }
 
 /// 動き始めたタイマーを待つ。プラグインを止めたり読み直したりしたら、タスクを捨てて待つのをやめる（[`Plugins::prune`]）。

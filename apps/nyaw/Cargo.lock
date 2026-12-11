@@ -3863,6 +3863,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "net"
+version = "2026.0.5-dev.0"
+dependencies = [
+ "os",
+ "ureq",
+]
+
+[[package]]
 name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6336,6 +6344,7 @@ dependencies = [
  "keyboard",
  "logger",
  "media",
+ "net",
  "notifications",
  "os",
  "rendering",
