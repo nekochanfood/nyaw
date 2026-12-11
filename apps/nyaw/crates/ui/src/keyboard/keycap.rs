@@ -98,12 +98,20 @@ fn icon_mark(
     name: &str,
     theme: &Theme,
 ) -> gpui::Div {
-    let state = format!("icon-{name}-{}", if on { "fill" } else { "regular" });
     let (weight, color) = if on {
         (design::Weight::Fill, theme.neutral_text)
     } else {
         (design::Weight::Regular, theme.neutral_text_low)
     };
+    // テストが描いた太さを確かめられるよう、名前は描く太さから付ける。
+    let state = format!(
+        "icon-{name}-{}",
+        if weight == design::Weight::Fill {
+            "fill"
+        } else {
+            "regular"
+        }
+    );
     div()
         .debug_selector(move || selector)
         .absolute()

@@ -550,11 +550,12 @@ pub fn run_shell(
                         Some(Err(e)) => {
                             // 失敗した描画の絵は捨てたため、次のフレームで描き直して最新の絵を出す（時刻の更新まで
                             // 再描画しないパネルでも、古い絵を残さない）。続けて失敗する間は、ふだんの間隔に任せる。
-                            slots.drawn[panel] = if failing.insert(panel) {
-                                None
+                            if failing.insert(panel) {
+                                slots.drawn[panel] = None;
                             } else {
-                                Some(Instant::now())
-                            };
+                                slots.drawn[panel] = Some(Instant::now());
+                                slots.idle[panel] = slots.idle[panel].max(IDLE_REDRAW);
+                            }
                             if !warned {
                                 logger::error!("cannot get panel render", error = e, panel = panel);
                                 warned = true;
