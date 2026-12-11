@@ -123,6 +123,26 @@ fn fit(
     (size, width)
 }
 
+/// 補助の字を [`fit`] で縮める。比例で縮める計算は字形によって行き過ぎることがある（Windows の書体のマラヤーラム文字の
+/// 母音記号など）ので、読める大きさ `floor` で収まるならそれより小さくしない。
+fn fit_sub(
+    text: &str,
+    base: f32,
+    floor: f32,
+    room: f32,
+    limit: f32,
+    measure: &mut Measure,
+) -> (f32, f32) {
+    let (size, width) = fit(text, false, base, false, room, limit, measure);
+    if size < floor && floor <= limit {
+        let at_floor = measure(text, floor, false);
+        if at_floor <= room {
+            return (floor, at_floor);
+        }
+    }
+    (size, width)
+}
+
 /// `legend` の各字を `width`×`height` のキー（縮尺 `k`）に配置する。主字は中央、補助の字は空きに置く。
 /// 角に寄せる名前（テンキーの移動の機能）は、`corner_left` なら左下、でなければ右下に置き、主字はその上に収める。
 pub fn arrange(
@@ -170,15 +190,7 @@ pub fn arrange(
 
     // 右（主字の右）。主字の場所を残すため幅を制限してから置く。
     let side = side.map(|text| {
-        let (size, w) = fit(
-            text,
-            false,
-            sub,
-            false,
-            inner * SIDE_SHARE,
-            y1 - y0,
-            measure,
-        );
+        let (size, w) = fit_sub(text, sub, SUB_MIN * k, inner * SIDE_SHARE, y1 - y0, measure);
         Glyph {
             role: side_role,
             text: text.into(),
@@ -215,11 +227,10 @@ pub fn arrange(
     };
     // 右上（上の帯の右端）。上の字は左右対称にこの分を空ける。
     let corner = corner.map(|text| {
-        let (size, w) = fit(
+        let (size, w) = fit_sub(
             text,
-            false,
             sub,
-            false,
+            SUB_MIN * k,
             inner * SIDE_SHARE,
             main.top - gap - y0,
             measure,
@@ -237,11 +248,10 @@ pub fn arrange(
     });
     // 上の帯・下の帯の中央。帯の高さの中央に置く。
     let band = |text: &str, role, from: f32, to: f32, reserve: f32, measure: &mut Measure| {
-        let (size, w) = fit(
+        let (size, w) = fit_sub(
             text,
-            false,
             sub,
-            false,
+            SUB_MIN * k,
             inner - 2. * reserve,
             to - from,
             measure,
@@ -633,6 +643,16 @@ mod tests {
         let without: Vec<_> = g.iter().filter(|g| g.role != Role::Shift).collect();
         let found = readable_subs_left_out(&l, &without, 60., 60., 1., &mut approx);
         assert_eq!(found.len(), 1, "{found:?}");
+    }
+
+    #[test]
+    fn a_sub_glyph_that_fits_at_the_readable_size_is_not_shrunk_below_it() {
+        // 大きさに比例しない字形の幅で、比例で縮める計算が読める大きさより下まで行き過ぎる場合。
+        let mut squared = |_: &str, size: f32, _: bool| size * size / 4.;
+        assert!(fit("x", false, 12., false, 13., 60., &mut squared).0 < 7.);
+        assert_eq!(fit_sub("x", 12., 7., 13., 60., &mut squared), (7., 12.25));
+        // 読める大きさでも収まらないなら、従来どおり縮めて落とす。
+        assert!(fit_sub("x", 12., 7., 10., 60., &mut squared).0 < 7.);
     }
 
     #[test]
