@@ -372,14 +372,31 @@ impl Keyboard {
         })
     }
 
-    /// 字のまま角に寄せて刻印するキー（Esc・修飾キー・Num Lock）。アイコンのキーと同じ角・同じ色で描く。
+    /// 字のまま角に寄せて刻印するキー（Esc・修飾キー・Num Lock・JIS の無変換・変換・かな）。アイコンのキーと同じ角・同じ色で描く。
     pub fn corner_label(&self, code: u16) -> Option<String> {
         match self.symbol_name(code)? {
             "Escape" | "Control_L" | "Control_R" | "Alt_L" | "Alt_R" | "Meta_L" | "Meta_R"
             | "Super_L" | "Super_R" | "Hyper_L" | "Hyper_R" | "ISO_Level3_Shift"
-            | "Mode_switch" | "Num_Lock" => Some(self.label(code)),
+            | "Mode_switch" | "Num_Lock" | "Muhenkan" | "Henkan_Mode" | "Hiragana_Katakana" => {
+                Some(self.label(code))
+            }
             _ => None,
         }
+    }
+
+    /// ファンクションキー（F1〜F35）の名前。角の名前と同じ色・大きさで、下の中央に刻印する。
+    pub fn function_label(&self, code: u16) -> Option<String> {
+        let name = self.symbol_name(code)?;
+        let number: u8 = name.strip_prefix('F')?.parse().ok()?;
+        (1..=35).contains(&number).then(|| self.label(code))
+    }
+
+    /// 固定（ロック）を点で示すキー（Shift・Caps Lock・JIS の英数・Num Lock・Scroll Lock）。点は消灯中も出す。
+    pub fn has_lock_indicator(&self, code: u16) -> bool {
+        matches!(
+            self.symbol_name(code),
+            Some("Shift_L" | "Shift_R" | "Caps_Lock" | "Eisu_toggle" | "Num_Lock" | "Scroll_Lock")
+        )
     }
 
     /// 修飾キーとロックキーの状態。Shift は単押しで次の 1 打だけ（[`Latch::Once`]）、二度押しで固定（[`Latch::Locked`]）。
@@ -684,5 +701,59 @@ mod tests {
         jp.click(shift);
         jp.click(eisu);
         assert_eq!(jp.latch(eisu), Latch::Locked);
+    }
+
+    #[test]
+    fn the_eisu_key_follows_the_system_caps_lock() {
+        // JIS 配列の英数キーは Shift を押したときだけ Caps Lock になる。OS の Caps Lock に合わせるときも点が点き、
+        // Shift は押されたまま残らない。
+        let mut jp = keyboard("jp", "");
+        let (eisu, shift, a) = (
+            jp.code("CAPS").unwrap(),
+            jp.code("LFSH").unwrap(),
+            jp.code("AC01").unwrap(),
+        );
+        jp.sync_locks(true, false);
+        assert_eq!(jp.latch(eisu), Latch::Locked);
+        assert_eq!(jp.latch(shift), Latch::Off);
+        assert_eq!(jp.label(a), "A");
+        jp.sync_locks(false, false);
+        assert_eq!(jp.latch(eisu), Latch::Off);
+        assert_eq!(jp.label(a), "a");
+        // 状態を戻しても（reset）OS のロックは保たれる。
+        jp.sync_locks(true, false);
+        jp.reset();
+        assert_eq!(jp.latch(eisu), Latch::Locked);
+    }
+
+    #[test]
+    fn function_keys_and_lock_indicators() {
+        let us = keyboard("us", "");
+        assert_eq!(
+            us.function_label(us.code("FK01").unwrap()).as_deref(),
+            Some("F1")
+        );
+        assert_eq!(
+            us.function_label(us.code("FK12").unwrap()).as_deref(),
+            Some("F12")
+        );
+        for key in ["ESC", "AC01", "KP1"] {
+            assert_eq!(us.function_label(us.code(key).unwrap()), None, "{key}");
+        }
+        for key in ["LFSH", "RTSH", "CAPS", "NMLK", "SCLK"] {
+            assert!(us.has_lock_indicator(us.code(key).unwrap()), "{key}");
+        }
+        for key in ["LCTL", "LALT", "TAB", "AC01"] {
+            assert!(!us.has_lock_indicator(us.code(key).unwrap()), "{key}");
+        }
+        let jp = keyboard("jp", "");
+        assert!(jp.has_lock_indicator(jp.code("CAPS").unwrap()));
+        for (key, label) in [("MUHE", "無変換"), ("HENK", "変換"), ("HKTG", "かな")] {
+            assert_eq!(
+                jp.corner_label(jp.code(key).unwrap()).as_deref(),
+                Some(label),
+                "{key}"
+            );
+        }
     }
 }

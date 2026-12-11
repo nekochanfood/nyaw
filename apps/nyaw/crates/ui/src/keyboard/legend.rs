@@ -297,9 +297,20 @@ pub fn corner(
     }
 }
 
-/// アイコンを置く角。キーボードの左半分のキーは左下、右半分のキーは右下（キーの中心で判定）。
-pub fn icon_on_left(key_center_x: f32, keyboard_width: f32) -> bool {
-    key_center_x < keyboard_width / 2.
+/// 名前 `text` を下の中央に置く（ファンクションキー）。字の色と大きさは角の名前と同じ。収まらなければ縮める。
+pub fn bottom_center(text: &str, width: f32, height: f32, k: f32, measure: &mut Measure) -> Glyph {
+    let mut glyph = corner(text, width, height, k, true, measure);
+    glyph.left = (width - glyph.width) / 2.;
+    glyph
+}
+
+/// 文字のキーの塊（Esc から右 Ctrl まで）の幅（キー単位）。移動キーとテンキーはこの右に並ぶ。
+const MAIN_BLOCK_WIDTH: f32 = 15.;
+
+/// アイコンを置く角。文字のキーの塊の左半分のキーは左下、右半分のキーと移動キー・テンキーは右下（キーの中心で判定）。
+/// フルサイズでもスペースの右の Alt・AltGr が右下になるよう、キーボード全体ではなく文字のキーの塊で分ける。
+pub fn icon_on_left(key_center_x: f32) -> bool {
+    key_center_x < MAIN_BLOCK_WIDTH / 2.
 }
 
 #[cfg(test)]

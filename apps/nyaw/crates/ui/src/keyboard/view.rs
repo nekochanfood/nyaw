@@ -547,8 +547,7 @@ impl Render for KeyboardView {
                     let code = key.code;
                     let sound = key_sound(&key.name);
                     let (width, height) = (key.width * unit - gap, key.height * unit - gap);
-                    let content =
-                        key_legend(keyboard, &key, width, height, k, self.kind, &theme, window);
+                    let content = key_legend(keyboard, &key, width, height, k, &theme, window);
                     let button = components::shaped_button(
                         &theme,
                         format!("key-{}", key.name),
@@ -642,7 +641,6 @@ fn key_legend(
     width: f32,
     height: f32,
     k: f32,
-    kind: KeyboardType,
     theme: &Theme,
     window: &Window,
 ) -> gpui::AnyElement {
@@ -661,34 +659,14 @@ fn key_legend(
             design::font::width(text.to_string(), size, weight, window)
         }))
     };
-    // アイコンと角の名前は、キーボードの左半分なら左下、右半分なら右下。効いている間は濃くする。
-    let on_left = legend::icon_on_left(key.x + key.width / 2., kind.width());
+    // アイコンと角の名前は、文字のキーの塊の左半分なら左下、右半分と移動キー・テンキーなら右下。効いている間は濃くする。
+    let on_left = legend::icon_on_left(key.x + key.width / 2.);
     let corner_color = if latch == Latch::Off {
         theme.neutral_text_low
     } else {
         theme.neutral_text
     };
-    let convert = match keyboard.symbol_name(code) {
-        Some("Muhenkan") => Some(&design::icons::PROHIBIT),
-        Some("Henkan_Mode") => Some(&design::icons::ARROWS_CLOCKWISE),
-        _ => None,
-    };
-    if let Some(glyph) = convert {
-        content = content.child(
-            div()
-                .debug_selector(move || selector)
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    design::icon(glyph)
-                        .weight(design::Weight::Bold)
-                        .size(px(24. * k)),
-                ),
-        );
-    } else if let Some(icon) = keyboard.icon(code) {
+    if let Some(icon) = keyboard.icon(code) {
         let glyph = match icon {
             KeyIcon::Tab => &design::icons::ARROW_LINE_RIGHT,
             KeyIcon::CapsLock => &design::icons::ARROW_FAT_LINES_UP,
@@ -724,8 +702,17 @@ fn key_legend(
                 ),
             ),
         );
-    } else if let Some(label) = keyboard.corner_label(code) {
-        let glyph = legend::corner(&label, width, height, k, on_left, &mut measure);
+    } else if let Some((label, center)) = keyboard
+        .corner_label(code)
+        .map(|label| (label, false))
+        .or_else(|| keyboard.function_label(code).map(|label| (label, true)))
+    {
+        // ファンクションキーは下の中央、それ以外は下の角。色と大きさは同じ。
+        let glyph = if center {
+            legend::bottom_center(&label, width, height, k, &mut measure)
+        } else {
+            legend::corner(&label, width, height, k, on_left, &mut measure)
+        };
         let selector = format!("corner-{name}-{label}");
         content = content.child(
             div()
@@ -762,17 +749,23 @@ fn key_legend(
             });
         }
     }
-    if latch == Latch::Locked {
+    // 固定を示す点。点のあるキーでは消灯中もキーより暗い点を出し、点く場所を示す。
+    if keyboard.has_lock_indicator(code) {
         let dot = legend::DOT_SIZE * k;
+        let (selector, color) = if latch == Latch::Locked {
+            (format!("latch-{name}"), latch_dot_color(theme))
+        } else {
+            (format!("latch-off-{name}"), theme.key_deck)
+        };
         content = content.child(
             div()
-                .debug_selector(move || format!("latch-{name}"))
+                .debug_selector(move || selector)
                 .absolute()
                 .top(px(legend::DOT_INSET * k))
                 .right(px(legend::DOT_INSET * k))
                 .size(px(dot))
                 .rounded(px(dot / 2.))
-                .bg(rgba(latch_dot_color(theme))),
+                .bg(rgba(color)),
         );
     }
     content.into_any_element()
@@ -1237,13 +1230,17 @@ mod tests {
                 assert!(cx.debug_bounds("shift-AE01-!").is_some());
             }
             assert!(cx.debug_bounds("icon-LFSH-regular").is_some());
+            // 点のあるキーは、消灯中も暗い点を出す。
+            assert!(cx.debug_bounds("latch-off-LFSH").is_some());
+            assert!(cx.debug_bounds("latch-LFSH").is_none());
             let at = cx.debug_bounds("key-LFSH").unwrap().center();
             cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
             cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
             cx.run_until_parked();
-            // 単押しの Shift（次の 1 打だけ）: アイコンが塗りになり、固定の点は出ない。
+            // 単押しの Shift（次の 1 打だけ）: アイコンが塗りになり、固定の点は消灯のまま。
             assert!(cx.debug_bounds("icon-LFSH-fill").is_some());
             assert!(cx.debug_bounds("latch-LFSH").is_none());
+            assert!(cx.debug_bounds("latch-off-LFSH").is_some());
             if layout == "jp" {
                 assert!(cx.debug_bounds("legend-AD03-ぃ").is_some());
                 assert!(cx.debug_bounds("script-AD03-E").is_some());
@@ -1265,6 +1262,7 @@ mod tests {
             cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
             cx.run_until_parked();
             assert!(cx.debug_bounds("icon-LFSH-fill").is_some());
+            assert!(cx.debug_bounds("latch-off-LFSH").is_none());
             let dot = cx.debug_bounds("latch-LFSH").unwrap();
             let key = cx.debug_bounds("key-LFSH").unwrap();
             assert!(dot.center().x > key.center().x && dot.center().y < key.center().y);
@@ -1274,6 +1272,7 @@ mod tests {
             cx.run_until_parked();
             assert!(cx.debug_bounds("icon-LFSH-regular").is_some());
             assert!(cx.debug_bounds("latch-LFSH").is_none());
+            assert!(cx.debug_bounds("latch-off-LFSH").is_some());
         }
     }
 
@@ -1298,15 +1297,26 @@ mod tests {
             ("KP7", "corner-KP7-Home", false),
             ("KP3", "corner-KP3-PgDn", false),
             ("KPDL", "corner-KPDL-Del", false),
+            // フルサイズでも、スペースの右の Alt は右下。
+            ("RALT", "corner-RALT-Alt", false),
         ];
         for (layout, extra) in [
-            ("us", ("MENU", "icon-MENU-regular", false)),
-            ("jp", ("TLDE", "icon-TLDE-regular", true)),
+            ("us", vec![("MENU", "icon-MENU-regular", false)]),
+            (
+                "jp",
+                vec![
+                    ("TLDE", "icon-TLDE-regular", true),
+                    // 無変換・変換・かなは字のまま角に寄せる。
+                    ("MUHE", "corner-MUHE-無変換", true),
+                    ("HENK", "corner-HENK-変換", false),
+                    ("HKTG", "corner-HKTG-かな", false),
+                ],
+            ),
         ] {
             let (_, cx) = cx.add_window_view(|_, _| ready(&db, layout, KeyboardType::Full));
             cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
             cx.run_until_parked();
-            for (name, mark, left) in common.into_iter().chain([extra]) {
+            for (name, mark, left) in common.into_iter().chain(extra) {
                 let key = cx
                     .debug_bounds(KEY_SELECTORS.iter().find(|s| s[4..] == *name).unwrap())
                     .unwrap_or_else(|| panic!("{layout}: no key {name}"));
@@ -1323,16 +1333,32 @@ mod tests {
                     "{layout}: {name}"
                 );
             }
+            // ファンクションキーの名前は下の中央。
+            for (name, mark) in [
+                ("key-FK01", "corner-FK01-F1"),
+                ("key-FK12", "corner-FK12-F12"),
+            ] {
+                let key = cx.debug_bounds(name).unwrap();
+                let mark = cx
+                    .debug_bounds(mark)
+                    .unwrap_or_else(|| panic!("{layout}: {name} has no {mark}"));
+                assert!(mark.center().y > key.center().y, "{layout}: {name}");
+                assert!(
+                    (mark.center().x - key.center().x).abs() < px(1.),
+                    "{layout}: {name}"
+                );
+            }
             // テンキーは Num Lock の状態によらず数字が主字。スペースキーは無地。
             assert!(cx.debug_bounds("legend-KP7-7").is_some(), "{layout}");
             assert!(cx.debug_bounds("legend-SPCE-Space").is_none(), "{layout}");
         }
     }
 
-    const KEY_SELECTORS: [&str; 18] = [
+    const KEY_SELECTORS: [&str; 22] = [
         "key-TAB", "key-CAPS", "key-LFSH", "key-RTSH", "key-BKSP", "key-RTRN", "key-ESC",
         "key-LCTL", "key-RCTL", "key-LALT", "key-LWIN", "key-NMLK", "key-KP7", "key-KP3",
-        "key-KPDL", "key-MENU", "key-TLDE", "key-SPCE",
+        "key-KPDL", "key-MENU", "key-TLDE", "key-SPCE", "key-RALT", "key-MUHE", "key-HENK",
+        "key-HKTG",
     ];
 
     /// 全配列・全種類・Shift の有無で、刻印の字がキーの内側に収まり、互いに重ならない（実際の書体の字幅で測る）。
@@ -1386,10 +1412,11 @@ mod tests {
                             }
                             let (width, height) =
                                 (key.width * KEY_UNIT - gap, key.height * KEY_UNIT - gap);
-                            let on_left =
-                                legend::icon_on_left(key.x + key.width / 2., kind.width());
-                            let glyphs = match keyboard.corner_label(key.code) {
-                                Some(label) => vec![legend::corner(
+                            let on_left = legend::icon_on_left(key.x + key.width / 2.);
+                            let corner = keyboard.corner_label(key.code);
+                            let function = keyboard.function_label(key.code);
+                            let glyphs = match (corner, function) {
+                                (Some(label), _) => vec![legend::corner(
                                     &label,
                                     width,
                                     height,
@@ -1397,7 +1424,14 @@ mod tests {
                                     on_left,
                                     &mut measure,
                                 )],
-                                None => legend::arrange(
+                                (None, Some(label)) => vec![legend::bottom_center(
+                                    &label,
+                                    width,
+                                    height,
+                                    1.,
+                                    &mut measure,
+                                )],
+                                (None, None) => legend::arrange(
                                     &keyboard.legend(key.code),
                                     width,
                                     height,

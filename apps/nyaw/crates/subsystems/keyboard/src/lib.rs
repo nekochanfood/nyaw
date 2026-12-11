@@ -8,7 +8,7 @@ use std::{
 };
 
 use kbvm::{
-    Components, Keycode, Keysym,
+    Components, Keycode, Keysym, ModifierMask,
     lookup::LookupTable,
     state_machine::{Direction, State, StateMachine},
     xkb::{
@@ -326,23 +326,51 @@ pub struct Keyboard {
 
 impl Keyboard {
     pub fn sync_locks(&mut self, caps: bool, num: bool) {
-        for (code, before, after) in [
-            (58, self.system_locks.0, caps),
-            (69, self.system_locks.1, num),
+        for (code, before, after, lock) in [
+            (58, self.system_locks.0, caps, "Caps_Lock"),
+            (69, self.system_locks.1, num, "Num_Lock"),
         ] {
             if before != after {
                 let held = self.is_on(code);
                 let key = Keycode::from_evdev(u32::from(code));
+                // JIS 配列のこのキーは英数で、Shift を押しているときだけ Caps Lock になる。今の状態でロックを
+                // 切り替えないキーなら、Shift を押した状態で打つ。
+                let shift = (!self.toggles(code, self.components.mods, lock)
+                    && self.toggles(
+                        code,
+                        ModifierMask(self.components.mods.0 | ModifierMask::SHIFT.0),
+                        lock,
+                    ))
+                .then(|| self.keys.get("LFSH").copied())
+                .flatten();
                 if held {
                     self.event(key, Direction::Up);
+                }
+                if let Some(shift) = shift {
+                    self.event(shift, Direction::Down);
                 }
                 self.event(key, Direction::Down);
                 if !held {
                     self.event(key, Direction::Up);
                 }
+                if let Some(shift) = shift {
+                    self.event(shift, Direction::Up);
+                }
             }
         }
         self.system_locks = (caps, num);
+    }
+
+    /// 修飾キーの状態 `mods` でキー `code` を打つと、ロックキー `lock`（`Caps_Lock` など）として働くか。
+    fn toggles(&self, code: u16, mods: ModifierMask, lock: &str) -> bool {
+        self.lookup
+            .lookup(
+                self.components.group,
+                mods,
+                Keycode::from_evdev(u32::from(code)),
+            )
+            .into_iter()
+            .any(|s| s.keysym().name() == Some(lock))
     }
     pub fn code(&self, name: &str) -> Option<u16> {
         self.keys.get(name).map(|k| k.to_evdev() as u16)
