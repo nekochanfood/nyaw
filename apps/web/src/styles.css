@@ -556,6 +556,8 @@ html.lenis body {
   */
   --docs-badge: 1.5rem;
   --docs-badge-gap: 0.625rem;
+  /* 区切り線（見出しの線、答えの下の線）の上下の空きと、手順の上下の空き */
+  --docs-separator-space: 1.5rem;
   gap: 0;
   padding: var(--docs-pad-top) 0.625rem var(--content-pad-x);
   /* Q&A の印（Q と A）の形。下の .docs-qa-badge で使う */
@@ -565,6 +567,7 @@ html.lenis body {
 @media (min-width: 48rem) {
   #nd-page {
     padding: var(--docs-pad-top) var(--content-pad-x) var(--content-pad-x);
+    --docs-separator-space: 1.75rem;
   }
 }
 #nd-page h1 {
@@ -639,9 +642,6 @@ html.lenis body {
   上余白を広く、下余白を狭くすることで「どの説明がどの見出しに属するか」を一目で分かるようにする。
   h2 には上区切り線を添えて大節の切れ目を明確にする。区切り線の上下の空きは、どの線も --docs-separator-space にする
 */
-#nd-page {
-  --docs-separator-space: 1.5rem;
-}
 #nd-page .prose h2 {
   margin-top: var(--docs-separator-space);
   margin-bottom: 0.75rem;
@@ -682,9 +682,6 @@ html.lenis body {
   color: var(--neutral-text);
 }
 @media (min-width: 48rem) {
-  #nd-page {
-    --docs-separator-space: 1.75rem;
-  }
   #nd-page .prose h2 {
     margin-bottom: 0.875rem;
     font-size: 1.375rem;
