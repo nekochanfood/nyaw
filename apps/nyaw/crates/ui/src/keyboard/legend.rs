@@ -186,6 +186,8 @@ pub fn arrange(
         (Role::Shift, Role::Shift, Role::AltGr)
     };
     let sub = SUB_SIZE * k;
+    // 残る補助の字か。読める大きさまで縮めても収まらず抜ける字の分は、ほかの字のために空けない。
+    let kept = |g: &Glyph| !g.text.is_empty() && g.size >= SUB_MIN * k;
     let mut glyphs = Vec::new();
 
     // 右（主字の右）。主字の場所を残すため幅を制限してから置く。
@@ -203,7 +205,10 @@ pub fn arrange(
         }
     });
     // 主字: 中央に置き、左右対称に右の字の分を空ける。
-    let reserve = side.as_ref().map_or(0., |g| g.width + gap);
+    let reserve = side
+        .as_ref()
+        .filter(|g| kept(g))
+        .map_or(0., |g| g.width + gap);
     let arrow = legend.moves && caret(&legend.main).is_some();
     let (size, w) = fit(
         &legend.main,
@@ -267,7 +272,10 @@ pub fn arrange(
             caret: false,
         }
     };
-    let corner_reserve = corner.as_ref().map_or(0., |g| g.width + gap);
+    let corner_reserve = corner
+        .as_ref()
+        .filter(|g| kept(g))
+        .map_or(0., |g| g.width + gap);
     if let Some(text) = top {
         glyphs.push(band(
             text,
@@ -496,18 +504,8 @@ pub fn readable_subs_left_out(
     let scripted = legend.scripted || legend.script.is_some() || legend.script_shift.is_some();
     // （字, 役割, 置き場の幅, 置き場の高さ）。
     let slots = if scripted {
-        // 上の字は、右上の字の分を左右対称に空ける。右上の字が抜けても `arrange` はその幅を空けるので、同じ計算で求める。
-        let reserve = legend.alt_gr.as_deref().map_or(0., |text| {
-            let (_, width) = fit_sub(
-                text,
-                SUB_SIZE * k,
-                SUB_MIN * k,
-                inner * SIDE_SHARE,
-                above,
-                measure,
-            );
-            width + gap
-        });
+        // 上の字は、置かれた右上の字の分を左右対称に空ける（抜けた右上の字の分は空けない）。
+        let reserve = placed(Role::AltGr).map_or(0., |g| g.width + gap);
         vec![
             (&legend.shift, Role::Shift, inner - 2. * reserve, above),
             (&legend.script, Role::Script, inner, below),
@@ -664,6 +662,22 @@ mod tests {
         assert_eq!(fit_sub("x", 12., 7., 13., 60., &mut squared), (7., 12.25));
         // 読める大きさでも収まらないなら、従来どおり縮めて落とす。
         assert!(fit_sub("x", 12., 7., 10., 60., &mut squared).0 < 7.);
+    }
+
+    #[test]
+    fn a_left_out_corner_glyph_leaves_its_room_to_the_shift_glyph() {
+        // 右上の字が読める大きさでも収まらず抜けるなら、上の字のためにその分を空けない。
+        let mut l = legend("a");
+        l.scripted = true;
+        l.shift = Some("xxxxxxx".into());
+        l.alt_gr = Some("@@@@".into());
+        let g = arrange(&l, 60., 60., 1., false, &mut approx);
+        assert!(g.iter().all(|g| g.role != Role::AltGr), "{g:?}");
+        let shift = g.iter().find(|g| g.role == Role::Shift).expect("Shift");
+        assert!(shift.width > 20., "{shift:?}");
+        let refs: Vec<_> = g.iter().collect();
+        let found = readable_subs_left_out(&l, &refs, 60., 60., 1., &mut approx);
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]
