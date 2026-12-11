@@ -40,6 +40,7 @@ type FaceTime = {
 	second: number,
 	date: string,
 	awake: number,
+	turns: { hour: number, minute: number, second: number },
 }
 ```
 
@@ -48,11 +49,12 @@ type FaceTime = {
 | `hour`, `minute`, `second` | `number` | Current hour (0–23), minute (0–59), and second (0–59). |
 | `date` | `string` | Date formatted in nyaw's active language. |
 | `awake` | `number` | Transition from always-on display (`0`) to active display (`1`). |
+| `turns` | `{ hour, minute, second }` | Clockwise turn fractions from 12 o'clock for hour, minute, and second hands (hour advances smoothly with minutes, minute with seconds). Pass `time.turns.hour`, `time.turns.minute`, or `time.turns.second` to [`ui.hand`](/en/docs/plugins/api/ui#watch-shapes)'s `turn`. |
 
 ## Drawing rules and constraints
 
 - **Registration window**: Call only while `init.luau` loads. Calls from timers or handlers, duplicate IDs, and registering more than 16 faces raise an error.
-- **Allowed components**: Only layout and display components (`ui.column`, `ui.row`, `ui.layers`, `ui.text`, `ui.icon`, `ui.image`) are permitted. Returning interactive controls stops the plugin.
+- **Allowed components**: Layout and display components (`ui.column`, `ui.row`, `ui.layers`, `ui.text`, `ui.icon`, `ui.image`) plus [watch face shapes](/en/docs/plugins/api/ui#watch-shapes) (`ui.hand`, `ui.dot`, `ui.arc`). Shapes must be returned directly by `render` or placed directly inside `ui.layers`; returning interactive controls stops the plugin.
 - **Always-on display (AOD)**: While `awake == 0`, `render` runs only when the minute changes. Show only hours and minutes in AOD, revealing dates or seconds as `awake` approaches `1`.
 - **Now-playing media**: Plugins with the `media` permission can call [`nyaw.media.current()`](/en/docs/plugins/api/media) and render `media:*` images inside watch faces.
 
@@ -62,7 +64,9 @@ type FaceTime = {
   - On any `render` error or limit violation, nyaw stops the plugin and falls back to the default built-in face. The saved `wrist.design` ID is kept and resumes automatically once fixed or re-enabled.
 </Details>
 
-## Example
+## Examples
+
+### Digital watch face (Big Clock)
 
 The bundled example [`apps/nyaw/plugins/examples/big-clock`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/big-clock) shows only hours and minutes in AOD, then reveals the date and seconds as the wrist turns into view.
 
@@ -99,6 +103,41 @@ nyaw.watch.face({
 		end
 		local second = ui.text(string.format("%02d", time.second), { size = 40, color = "accent_text" })
 		return ui.column({ align = "center", gap = "sm", date, clock, second })
+	end,
+})
+```
+
+### Analogue watch face (hands and arc)
+
+The bundled example [`apps/nyaw/plugins/examples/analog`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/analog) combines `ui.hand`, `ui.dot`, `ui.arc`, and `time.turns`, showing only hour and minute hands in AOD and revealing ticks, a seconds ring, and a second hand when raised.
+
+```luau title="init.luau (excerpt)"
+--!strict
+local ui = nyaw.ui
+
+nyaw.watch.face({
+	id = "hands",
+	name = nyaw.t("name"),
+	render = function(time)
+		local shown = math.clamp(time.awake * 2 - 0.5, 0, 1)
+		local shapes = {}
+		if shown > 0 then
+			table.insert(shapes, ui.arc({
+				to = time.second / 60,
+				reach = 0.98,
+				width = 6,
+				rounded = true,
+				color = "accent_solid",
+				opacity = shown,
+			}))
+		end
+		table.insert(shapes, ui.hand({ turn = time.turns.hour, to = 0.5, width = 12, rounded = true }))
+		table.insert(shapes, ui.hand({ turn = time.turns.minute, to = 0.75, width = 8, rounded = true }))
+		if shown > 0 then
+			table.insert(shapes, ui.hand({ turn = time.turns.second, from = -0.15, to = 0.82, width = 3, color = "accent_solid", opacity = shown }))
+			table.insert(shapes, ui.dot({ radius = 7, color = "accent_solid", opacity = shown }))
+		end
+		return ui.layers(shapes)
 	end,
 })
 ```

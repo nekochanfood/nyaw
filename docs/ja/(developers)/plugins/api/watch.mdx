@@ -40,6 +40,7 @@ type FaceTime = {
 	second: number,
 	date: string,
 	awake: number,
+	turns: { hour: number, minute: number, second: number },
 }
 ```
 
@@ -48,11 +49,12 @@ type FaceTime = {
 | `hour` / `minute` / `second` | `number` | 現在の時（0〜23）・分（0〜59）・秒（0〜59）。 |
 | `date` | `string` | nyaw の表示言語で書式化された日付文字列。 |
 | `awake` | `number` | 常時表示（AOD）の `0` から通常表示の `1` への遷移度合い。 |
+| `turns` | `{ hour, minute, second }` | 時針・分針・秒針の向き（12時基準の時計回りの周の割合。時針は分で、分針は秒で滑らかに進みます）。各フィールド（`time.turns.hour`・`time.turns.minute`・`time.turns.second`）を [`ui.hand`](/ja/docs/plugins/api/ui#watch-shapes) の `turn` にそのまま渡せます。 |
 
 ## 描画規則と制約
 
 - **登録タイミング**: `init.luau` の読み込み時にのみ呼べます。タイマーやハンドラからの呼び出し、重複 ID、17個目の登録はエラーになります。
-- **使用できる UI 要素**: 配置と表示用（`ui.column`、`ui.row`、`ui.layers`、`ui.text`、`ui.icon`、`ui.image`）のみ利用できます。操作部品（`ui.button` など）を返すとプラグインが停止します。
+- **使用できる UI 要素**: 配置・表示用（`ui.column`、`ui.row`、`ui.layers`、`ui.text`、`ui.icon`、`ui.image`）と[文字盤専用の図形](/ja/docs/plugins/api/ui#watch-shapes)（`ui.hand`、`ui.dot`、`ui.arc`）が利用できます。図形は `render` の戻り値か `ui.layers` の直下にのみ配置でき、操作部品（`ui.button` など）を返すとプラグインが停止します。
 - **常時表示（AOD）**: `awake == 0` の間は分が変わったときのみ `render` が呼ばれます。AOD では時・分だけを表示し、`awake` が1に近づくにつれて日付や秒を出してください。
 - **再生中メディアの表示**: `media` 権限を宣言したプラグインは、文字盤の `render` 内でも [`nyaw.media.current()`](/ja/docs/plugins/api/media) や `media:*` 画像を利用できます。
 
@@ -63,6 +65,8 @@ type FaceTime = {
 </Details>
 
 ## 使用例
+
+### デジタル文字盤（Big Clock）
 
 同梱の [`apps/nyaw/plugins/examples/big-clock`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/big-clock) では、AOD で時と分だけを表示し、手首を見ると日付と秒を段階的に表示します。
 
@@ -99,6 +103,41 @@ nyaw.watch.face({
 		end
 		local second = ui.text(string.format("%02d", time.second), { size = 40, color = "accent_text" })
 		return ui.column({ align = "center", gap = "sm", date, clock, second })
+	end,
+})
+```
+
+### アナログ文字盤（針と円弧）
+
+同梱の [`apps/nyaw/plugins/examples/analog`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/analog) は `ui.hand`・`ui.dot`・`ui.arc` と `time.turns` を使い、AOD では時針・分針のみを描き、手首を見ると目盛り・秒の輪・秒針を表示します。
+
+```luau title="init.luau（抜粋）"
+--!strict
+local ui = nyaw.ui
+
+nyaw.watch.face({
+	id = "hands",
+	name = nyaw.t("name"),
+	render = function(time)
+		local shown = math.clamp(time.awake * 2 - 0.5, 0, 1)
+		local shapes = {}
+		if shown > 0 then
+			table.insert(shapes, ui.arc({
+				to = time.second / 60,
+				reach = 0.98,
+				width = 6,
+				rounded = true,
+				color = "accent_solid",
+				opacity = shown,
+			}))
+		end
+		table.insert(shapes, ui.hand({ turn = time.turns.hour, to = 0.5, width = 12, rounded = true }))
+		table.insert(shapes, ui.hand({ turn = time.turns.minute, to = 0.75, width = 8, rounded = true }))
+		if shown > 0 then
+			table.insert(shapes, ui.hand({ turn = time.turns.second, from = -0.15, to = 0.82, width = 3, color = "accent_solid", opacity = shown }))
+			table.insert(shapes, ui.dot({ radius = 7, color = "accent_solid", opacity = shown }))
+		end
+		return ui.layers(shapes)
 	end,
 })
 ```
