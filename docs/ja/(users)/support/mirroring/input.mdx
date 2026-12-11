@@ -22,13 +22,17 @@ env: [os, wm]
 
   </Answer>
 
-  ### PC 側の確認画面で許可しましたか？ [!toc]
+  <Check title="PC 側の確認画面で許可しましたか？">
 
-  初めて画面を配信するときに PC 側に表示される確認画面で、共有を許可します。
+    初めて画面を配信するときに PC 側に表示される確認画面で、共有を許可します。
 
-  ### ポータルは動いていますか？ [!toc]
+  </Check>
 
-  <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> が動作しているか確認します。
+  <Check title="ポータルは動いていますか？">
+
+    <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> が動作しているか確認します。
+
+  </Check>
 </Env>
 
 <Env os="linux" wm="wlroots">
