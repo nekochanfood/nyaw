@@ -14,13 +14,27 @@ use gpui::{App, Context, Window, div, prelude::*, px, rgba, uniform_list};
 use kernel::{
     PanelId,
     subsystems::{
-        keyboard::{self, Keyboard, KeyboardType, Latch, Layout},
+        keyboard::{self, Database, Keyboard, KeyboardType, Latch, Layout},
         os::keyboard::Settings,
     },
 };
 use std::{collections::HashMap, time::Duration};
 
 pub(super) const KEY_UNIT: f32 = 64.;
+
+/// 配列を構築するデータベース（アプリ全体で共有する [`keyboard::shared`]）。単体テストでは、利用者の設定ディレクトリに
+/// 書き込まないよう、同梱のデータを直接読む。
+fn database() -> &'static Result<Database, String> {
+    #[cfg(not(test))]
+    {
+        keyboard::shared()
+    }
+    #[cfg(test)]
+    {
+        static DATABASE: std::sync::OnceLock<Result<Database, String>> = std::sync::OnceLock::new();
+        DATABASE.get_or_init(|| Database::bundled().map_err(|e| e.to_string()))
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KeyAppearance {
@@ -181,7 +195,7 @@ impl KeyboardView {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    keyboard::shared()
+                    database()
                         .as_ref()
                         .map_err(Clone::clone)
                         .and_then(|db| db.keyboard(&layout))
@@ -204,7 +218,7 @@ impl KeyboardView {
         }
         self.loading = false;
         if self.layouts.is_empty()
-            && let Ok(db) = keyboard::shared()
+            && let Ok(db) = database()
         {
             self.layouts = db.layouts.clone();
         }
@@ -1086,7 +1100,8 @@ mod tests {
     /// 以前はビューごとに読み込みを開始していたため、初回表示時にディスク I/O 待ちでキーのないカードが表示されていた。
     #[gpui::test]
     fn a_new_keyboard_gets_its_keys_without_waiting_for_the_poll(cx: &mut TestAppContext) {
-        keyboard::preload();
+        // 起動時の先読み（`keyboard::preload`）と同じく、データベースを読み込み済みにしておく。
+        assert!(database().is_ok());
         let view = cx.new(|cx| KeyboardView::new(0, cx));
         // 時計を進めない（100ms ごとのポーリングは実行されない）。
         cx.run_until_parked();
