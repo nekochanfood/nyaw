@@ -1,8 +1,8 @@
-//! プラグインのテーマ（`themes/<ID>.toml`）。役割の色（tokens.json の名前）をダークとライトごとに上書きする。書かなかった
-//! 役割は組み込みの色のまま。読み込みのときに、組み込みのテーマと同じコントラストの規則で検査し、満たさなければ読み込みを
-//! 失敗にする（理由は一覧に出す）。
+//! プラグインのテーマ（`themes/<ID>.toml`）。nyaw の画面全体の色のテーマとして、役割の色（tokens.json の名前）をダークと
+//! ライトごとに上書きする。書かなかった役割は組み込みの色のまま。色の組み合わせは検査しない（どんな配色にするかは、
+//! テーマの作者に任せる）。ファイルの形の誤り（知らない役割、色の書き方など）だけを、読み込みの失敗にする。
 
-use design::{Mode, Theme};
+use design::Theme;
 
 /// 1 つのプラグインが持てるテーマの数と、テーマの ID と名前の長さ（バイト）。
 const MAX_THEMES: usize = 16;
@@ -75,12 +75,6 @@ fn parse(id: &str, text: &str) -> Result<PluginTheme, String> {
             _ => return Err(format!("unknown key {key:?}")),
         }
     }
-    for (mode, at) in [(Mode::Dark, 0), (Mode::Light, 1)] {
-        let label = if at == 0 { "dark" } else { "light" };
-        colors[at]
-            .check(mode)
-            .map_err(|e| format!("{label}: {e}"))?;
-    }
     Ok(PluginTheme {
         id: id.to_string(),
         name: name.ok_or("name is required")?,
@@ -124,12 +118,23 @@ mod tests {
         assert_eq!(ocean.colors[1], Theme::LIGHT);
     }
 
-    /// 例のプラグインのテーマは、コントラストの規則を満たす。
+    /// 例のプラグインのテーマを読める。
     #[test]
-    fn the_example_theme_passes_the_checks() {
+    fn the_example_theme_can_be_read() {
         let text = include_str!("../../../plugins/examples/ocean-theme/themes/ocean.toml");
         let themes = read(&files(&[("themes/ocean.toml", text)])).unwrap();
         assert_eq!(themes[0].name, "Ocean");
+    }
+
+    /// 色の組み合わせは検査しない（文字と同じ色の地でも読み込む）。
+    #[test]
+    fn colors_are_not_checked_for_contrast() {
+        let same = format!(
+            "name = \"x\"\n[light]\ncard = \"#{:06x}\"",
+            Theme::LIGHT.neutral_text >> 8
+        );
+        let themes = read(&files(&[("themes/a.toml", &same)])).unwrap();
+        assert_eq!(themes[0].colors[1].card, Theme::LIGHT.neutral_text);
     }
 
     #[test]
@@ -144,16 +149,6 @@ mod tests {
         );
         assert!(
             error("themes/a.toml", "name = \"x\"\n[dark]\ncard = \"black\"").contains("#rrggbb")
-        );
-        // 読めない色の組み合わせ（文字と同じ色の地）は、コントラストの規則で拒む。
-        let same = format!(
-            "name = \"x\"\n[light]\ncard = \"#{:06x}\"",
-            Theme::LIGHT.neutral_text >> 8
-        );
-        let e = error("themes/a.toml", &same);
-        assert!(
-            e.starts_with("themes/a.toml: light: ") && e.contains("neutral-text on card"),
-            "{e}"
         );
     }
 }
