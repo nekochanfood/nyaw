@@ -65,8 +65,14 @@ impl Drop for TempDir {
 
 /// Geist Serif（OFL）を書体として出すプラグインを、一時フォルダーに作って読み込む。フォルダーは、返したものを落とすと消す。
 fn load_serif_plugin(cx: &mut gpui::App) -> TempDir {
-    let dir = std::env::temp_dir().join(format!("nyaw-look-font-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    // 名前に時刻も入れ、新しく作れたフォルダーだけを使う（ほかの誰かが先に置いた中身を読み込まない）。
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("nyaw-look-font-{}-{nanos}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    std::fs::create_dir(&dir).expect("a fresh folder for the font plugin");
     std::fs::create_dir_all(dir.join("fonts/serif")).unwrap();
     let manifest =
         "id = \"com.example.look-font\"\nname = \"Look\"\nversion = \"1.0.0\"\napi = 1\n";
