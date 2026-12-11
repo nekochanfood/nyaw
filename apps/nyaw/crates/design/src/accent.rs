@@ -130,21 +130,27 @@ pub fn fill_on(mode: Mode, track: u32, accent: Accent) -> Fill {
     let darker = solid / active_ratio >= 0.05 * DISTINCT;
     let step = |ratio: f32| if darker { solid / ratio } else { solid * ratio };
     let (mut hover, mut active) = (step(hover_ratio), step(active_ratio));
-    // 上に載せる色は、3 状態すべてで可読性を確保できる方を選ぶ。白で十分なら白（既定と同じ）、不十分なら黒。
-    let white = 1.05 / solid.max(active) >= CLEAR;
-    if !white {
-        // 黒を載せる場合（塗りが明るく、ホバー・押下はそれより暗い）。黒が可読となる明るさの下限を維持する。
-        active = active.max(0.05 * CLEAR);
-        hover = hover.max(active * DISTINCT);
-    }
     // 押下色がスクロールバーのつまみ（`track`）と同じ明るさになる場合、塗りから離れる方向へずらして弁別性を確保する。
+    // 文字色はずらした後の押下色で選ぶ（選んだ後にずらすと、文字が読めなくなりうる）。
     let track = token(track);
-    if active.max(track) / active.min(track) < DISTINCT {
+    let near = |c: f32| c.max(track) / c.min(track) < DISTINCT;
+    if near(active) {
         active = if darker {
             track / DISTINCT
         } else {
             track * DISTINCT
         };
+    }
+    // 上に載せる色は、3 状態すべてで可読性を確保できる方を選ぶ。白で十分なら白（既定と同じ）、不十分なら黒。
+    let white = 1.05 / solid.max(active) >= CLEAR;
+    if !white {
+        // 黒を載せる場合（塗りが明るく、ホバー・押下はそれより暗い）。黒が可読となる明るさの下限を維持する。下限まで
+        // 上げて `track` と並ぶなら、`track` より明るい側へ置く（黒の下限も満たす）。
+        active = active.max(0.05 * CLEAR);
+        if near(active) {
+            active = track * DISTINCT;
+        }
+        hover = hover.max(active * DISTINCT);
     }
     Fill {
         solid: pack(picked),

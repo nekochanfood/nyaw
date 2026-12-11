@@ -23,6 +23,35 @@ fn luminance(c: u32) -> f32 {
     0.2126 * channel(24) + 0.7152 * channel(16) + 0.0722 * channel(8)
 }
 
+/// 状態の弁別に要るコントラスト比（tokens.json の distinct と同じ 1.05 に、8 ビットへの量子化の余裕を足す）。
+const DISTINCT: f32 = 1.06;
+
+/// `c` が `from` と区別できない明るさなら、`from` から離れる側（暗いなら黒へ、明るいなら白へ）へ少しずつ寄せた色。
+/// 区別できれば `c` のまま。
+pub(crate) fn apart(c: u32, from: u32) -> u32 {
+    if contrast(c, from) >= DISTINCT {
+        return c;
+    }
+    let toward_black = luminance(c) <= luminance(from);
+    let channel = |shift: u32, t: f32| {
+        let v = ((c >> shift) & 0xff) as f32;
+        let v = if toward_black {
+            v * (1.0 - t)
+        } else {
+            v + (255.0 - v) * t
+        };
+        (v.round() as u32) << shift
+    };
+    for step in 1..=20 {
+        let t = step as f32 / 20.0;
+        let moved = channel(24, t) | channel(16, t) | channel(8, t) | (c & 0xff);
+        if contrast(moved, from) >= DISTINCT {
+            return moved;
+        }
+    }
+    c
+}
+
 impl Theme {
     /// 役割 `roles`（名前と色）を上書きしたテーマ。知らない名前があれば、その名前を返す。
     pub fn with_roles<'a>(
@@ -121,6 +150,39 @@ mod tests {
         let theme = Theme::DARK.with_roles([("track", 0x828282ff)]).unwrap();
         let t = theme.accented(Mode::Dark, crate::Accent::new(0.8, 0.0, 0.0));
         assert!(contrast(t.accent_solid_active, t.track) >= 1.05);
+    }
+
+    /// 溝（`groove`）と同じ灰色をパーソナルカラーにしても、スイッチのオンとオフを区別できる（溝の側を離す）。
+    #[test]
+    fn the_switch_groove_stands_apart_from_the_accent() {
+        let gray = crate::Accent::new(0.35, 0.0, 0.0);
+        let solid = Theme::DARK.accented(Mode::Dark, gray).accent_solid;
+        let theme = Theme::DARK.with_roles([("groove", solid)]).unwrap();
+        let t = theme.accented(Mode::Dark, gray);
+        assert!(
+            contrast(t.accent_solid, t.groove) >= 1.05,
+            "{:08x} {:08x}",
+            t.accent_solid,
+            t.groove
+        );
+    }
+
+    /// 暗い `track` に合わせて押下色をずらしても、上の文字は 3 状態すべてで読める（ずらしてから文字色を選ぶ）。
+    #[test]
+    fn the_pressed_accent_is_moved_before_the_text_color_is_chosen() {
+        for track in [0x202020ff, 0x303030ff, 0x404040ff, 0x505050ff, 0x606060ff] {
+            let theme = Theme::DARK.with_roles([("track", track)]).unwrap();
+            for lightness in [0.45, 0.55, 0.65, 0.75] {
+                let t = theme.accented(Mode::Dark, crate::Accent::new(lightness, 0.1, 250.0));
+                for state in [t.accent_solid, t.accent_solid_hover, t.accent_solid_active] {
+                    assert!(
+                        contrast(t.on_accent, state) >= 3.0,
+                        "{track:08x} {lightness} {state:08x}"
+                    );
+                }
+                assert!(contrast(t.accent_solid_active, t.track) >= 1.05);
+            }
+        }
     }
 
     /// プラグインのテーマの塗りがホバーで明るくなるものでも、パーソナルカラーを当てた後の 3 状態すべてで、上の文字が
