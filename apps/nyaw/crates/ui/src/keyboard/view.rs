@@ -666,55 +666,7 @@ fn key_legend(
     } else {
         theme.neutral_text
     };
-    if let Some(icon) = keyboard.icon(code).filter(|icon| icon.labelled()) {
-        // 矢印キーの上の 9 キー: アイコンを中央に、名前を右下に。
-        let glyph = match icon {
-            KeyIcon::PrintScreen => &design::icons::FRAME_CORNERS,
-            KeyIcon::ScrollLock => &design::icons::MOUSE_SCROLL,
-            KeyIcon::Pause => &design::icons::PAUSE,
-            KeyIcon::Insert => &design::icons::CURSOR_TEXT,
-            KeyIcon::Home => &design::icons::ARROW_LINE_UP_LEFT,
-            KeyIcon::PageUp => &design::icons::CARET_DOUBLE_UP,
-            KeyIcon::Delete => &design::icons::BACKSPACE,
-            KeyIcon::End => &design::icons::ARROW_LINE_DOWN_RIGHT,
-            _ => &design::icons::CARET_DOUBLE_DOWN,
-        };
-        let label = keyboard.label(code);
-        let (left, top, size, corner) =
-            legend::labelled_icon(&label, width, height, k, &mut measure);
-        let icon_view = design::icon(glyph).size(px(size));
-        // Delete は前方への削除なので、Backspace のアイコンを左右反転する（⌦）。
-        let icon_view = if icon == KeyIcon::Delete {
-            icon_view.flip_x()
-        } else {
-            icon_view
-        };
-        let center = format!("icon-{name}-center");
-        let corner_selector = format!("corner-{name}-{label}");
-        content = content
-            .child(
-                div()
-                    .debug_selector(move || center)
-                    .absolute()
-                    .left(px(left))
-                    .top(px(top))
-                    .size(px(size))
-                    .child(icon_view),
-            )
-            .child(
-                div()
-                    .debug_selector(move || corner_selector)
-                    .absolute()
-                    .left(px(corner.left))
-                    .top(px(corner.top))
-                    .whitespace_nowrap()
-                    .text_size(px(corner.size))
-                    .line_height(px(corner.size))
-                    .font_weight(gpui::FontWeight::NORMAL)
-                    .text_color(rgba(corner_color))
-                    .child(corner.text),
-            );
-    } else if let Some(icon) = keyboard.icon(code) {
+    if let Some(icon) = keyboard.icon(code) {
         let glyph = match icon {
             KeyIcon::Tab => &design::icons::ARROW_LINE_RIGHT,
             KeyIcon::CapsLock => &design::icons::ARROW_FAT_LINES_UP,
@@ -723,7 +675,6 @@ fn key_legend(
             KeyIcon::Enter => &design::icons::ARROW_ELBOW_DOWN_LEFT,
             KeyIcon::Menu => &design::icons::LIST,
             KeyIcon::ZenkakuHankaku => &design::icons::TRANSLATE,
-            _ => unreachable!("矢印キーの上の 9 キーは中央に置く"),
         };
         let on = latch != Latch::Off;
         let state = format!("icon-{name}-{}", if on { "fill" } else { "regular" });
@@ -754,9 +705,9 @@ fn key_legend(
     } else if let Some((label, center)) = keyboard
         .corner_label(code)
         .map(|label| (label, false))
-        .or_else(|| keyboard.function_label(code).map(|label| (label, true)))
+        .or_else(|| keyboard.bottom_label(code).map(|label| (label, true)))
     {
-        // ファンクションキーは下の中央、それ以外は下の角。色と大きさは同じ。
+        // ファンクションキーと矢印キーの上の 9 キーは下の中央、それ以外は下の角。色と大きさは同じ。
         let glyph = if center {
             legend::bottom_center(&label, width, height, k, &mut measure)
         } else {
@@ -1382,47 +1333,19 @@ mod tests {
                     "{layout}: {name}"
                 );
             }
-            // 矢印キーの上の 9 キーは、アイコンを中央に、名前を右下に置く。
-            for (key, icon, corner) in [
-                ("key-PRSC", "icon-PRSC-center", "corner-PRSC-PrtSc"),
-                ("key-SCLK", "icon-SCLK-center", "corner-SCLK-ScrLk"),
-                ("key-PAUS", "icon-PAUS-center", "corner-PAUS-Pause"),
-                ("key-INS", "icon-INS-center", "corner-INS-Ins"),
-                ("key-HOME", "icon-HOME-center", "corner-HOME-Home"),
-                ("key-PGUP", "icon-PGUP-center", "corner-PGUP-PgUp"),
-                ("key-DELE", "icon-DELE-center", "corner-DELE-Del"),
-                ("key-END", "icon-END-center", "corner-END-End"),
-                ("key-PGDN", "icon-PGDN-center", "corner-PGDN-PgDn"),
-            ] {
-                let key = cx.debug_bounds(key).unwrap();
-                let icon = cx
-                    .debug_bounds(icon)
-                    .unwrap_or_else(|| panic!("{layout}: no {icon}"));
-                let corner = cx
-                    .debug_bounds(corner)
-                    .unwrap_or_else(|| panic!("{layout}: no {corner}"));
-                assert!(
-                    (icon.center().x - key.center().x).abs() < px(1.),
-                    "{layout}: {icon:?}"
-                );
-                assert!(
-                    icon.bottom_right().y <= corner.origin.y,
-                    "{layout}: {icon:?}"
-                );
-                assert!(
-                    corner.center().x > key.center().x && corner.center().y > key.center().y,
-                    "{layout}: {corner:?}"
-                );
-                assert!(
-                    corner.bottom_right().x <= key.bottom_right().x
-                        && corner.bottom_right().y <= key.bottom_right().y,
-                    "{layout}: {corner:?}"
-                );
-            }
-            // ファンクションキーの名前は下の中央。
+            // ファンクションキーと矢印キーの上の 9 キーの名前は下の中央（アイコンは置かない）。
             for (name, mark) in [
                 ("key-FK01", "corner-FK01-F1"),
                 ("key-FK12", "corner-FK12-F12"),
+                ("key-PRSC", "corner-PRSC-PrtSc"),
+                ("key-SCLK", "corner-SCLK-ScrLk"),
+                ("key-PAUS", "corner-PAUS-Pause"),
+                ("key-INS", "corner-INS-Ins"),
+                ("key-HOME", "corner-HOME-Home"),
+                ("key-PGUP", "corner-PGUP-PgUp"),
+                ("key-DELE", "corner-DELE-Del"),
+                ("key-END", "corner-END-End"),
+                ("key-PGDN", "corner-PGDN-PgDn"),
             ] {
                 let key = cx.debug_bounds(name).unwrap();
                 let mark = cx
@@ -1493,38 +1416,15 @@ mod tests {
                     for kind in KeyboardType::ALL {
                         let gap = KeyAppearance::for_type(kind).gap;
                         for key in keyboard.keycaps(kind) {
-                            let icon = keyboard.icon(key.code);
-                            if icon.is_some_and(|icon| !icon.labelled()) {
+                            if keyboard.icon(key.code).is_some() {
                                 continue;
                             }
                             let (width, height) =
                                 (key.width * KEY_UNIT - gap, key.height * KEY_UNIT - gap);
                             let on_left = legend::icon_on_left(key.x + key.width / 2.);
                             let corner = keyboard.corner_label(key.code);
-                            let function = keyboard.function_label(key.code);
+                            let function = keyboard.bottom_label(key.code);
                             let glyphs = match (corner, function) {
-                                // 矢印キーの上の 9 キー: 中央のアイコンの枠と右下の名前。
-                                _ if icon.is_some() => {
-                                    let (left, top, size, label) = legend::labelled_icon(
-                                        &keyboard.label(key.code),
-                                        width,
-                                        height,
-                                        1.,
-                                        &mut measure,
-                                    );
-                                    vec![
-                                        legend::Glyph {
-                                            role: legend::Role::Main,
-                                            text: "icon".into(),
-                                            size,
-                                            bold: false,
-                                            left,
-                                            top,
-                                            width: size,
-                                        },
-                                        label,
-                                    ]
-                                }
                                 (Some(label), _) => vec![legend::corner(
                                     &label,
                                     width,

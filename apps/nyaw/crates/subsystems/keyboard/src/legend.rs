@@ -109,35 +109,6 @@ pub enum KeyIcon {
     Menu,
     /// 半角/全角キー。
     ZenkakuHankaku,
-    /// 矢印キーの上の 9 キー。アイコンを中央に、名前を右下に刻印する（[`KeyIcon::labelled`]）。
-    PrintScreen,
-    ScrollLock,
-    Pause,
-    Insert,
-    Home,
-    PageUp,
-    Delete,
-    End,
-    PageDown,
-}
-
-impl KeyIcon {
-    /// アイコンを中央に置き、名前（[`Keyboard::label`]）を右下に添えるキー（矢印キーの上の 9 キー）。
-    /// それ以外のアイコンは名前の代わりに角に置く。
-    pub fn labelled(self) -> bool {
-        matches!(
-            self,
-            Self::PrintScreen
-                | Self::ScrollLock
-                | Self::Pause
-                | Self::Insert
-                | Self::Home
-                | Self::PageUp
-                | Self::Delete
-                | Self::End
-                | Self::PageDown
-        )
-    }
 }
 
 /// 修飾キーとロックキーの状態。
@@ -386,7 +357,7 @@ impl Keyboard {
         legend
     }
 
-    /// 文字ではなくアイコンで表すキー。テンキーの移動の機能（`KP_Home` など）は含まない。
+    /// 文字ではなくアイコンで表すキー。
     pub fn icon(&self, code: u16) -> Option<KeyIcon> {
         Some(match self.symbol_name(code)? {
             "Tab" | "ISO_Left_Tab" => KeyIcon::Tab,
@@ -397,15 +368,6 @@ impl Keyboard {
             "Return" | "KP_Enter" | "ISO_Enter" => KeyIcon::Enter,
             "Menu" => KeyIcon::Menu,
             "Zenkaku_Hankaku" | "Kanji" => KeyIcon::ZenkakuHankaku,
-            "Print" | "Sys_Req" => KeyIcon::PrintScreen,
-            "Scroll_Lock" => KeyIcon::ScrollLock,
-            "Pause" | "Break" => KeyIcon::Pause,
-            "Insert" => KeyIcon::Insert,
-            "Home" => KeyIcon::Home,
-            "Prior" => KeyIcon::PageUp,
-            "Delete" => KeyIcon::Delete,
-            "End" => KeyIcon::End,
-            "Next" => KeyIcon::PageDown,
             _ => return None,
         })
     }
@@ -421,11 +383,29 @@ impl Keyboard {
         }
     }
 
-    /// ファンクションキー（F1〜F35）の名前。角の名前と同じ色・大きさで、下の中央に刻印する。
-    pub fn function_label(&self, code: u16) -> Option<String> {
+    /// 角の名前と同じ色・大きさで、下の中央に刻印するキーの名前。ファンクションキー（F1〜F35）と、矢印キーの上の
+    /// 9 キー（PrtSc・ScrLk・Pause・Ins・Home・PgUp・Del・End・PgDn）。テンキーの移動の機能（`KP_Home` など）は含まない。
+    pub fn bottom_label(&self, code: u16) -> Option<String> {
         let name = self.symbol_name(code)?;
-        let number: u8 = name.strip_prefix('F')?.parse().ok()?;
-        (1..=35).contains(&number).then(|| self.label(code))
+        let function = name
+            .strip_prefix('F')
+            .and_then(|n| n.parse::<u8>().ok())
+            .is_some_and(|n| (1..=35).contains(&n));
+        let navigation = matches!(
+            name,
+            "Print"
+                | "Sys_Req"
+                | "Scroll_Lock"
+                | "Pause"
+                | "Break"
+                | "Insert"
+                | "Home"
+                | "Prior"
+                | "Delete"
+                | "End"
+                | "Next"
+        );
+        (function || navigation).then(|| self.label(code))
     }
 
     /// 固定（ロック）を点で示すキー（Shift・Caps Lock・JIS の英数・Num Lock・Scroll Lock）。点は消灯中も出す。
@@ -775,28 +755,26 @@ mod tests {
     }
 
     #[test]
-    fn the_keys_above_the_arrows_get_a_centred_icon_and_their_name() {
+    fn the_keys_above_the_arrows_are_labelled_at_the_bottom_centre() {
         let us = keyboard("us", "");
-        for (key, icon, label) in [
-            ("PRSC", KeyIcon::PrintScreen, "PrtSc"),
-            ("SCLK", KeyIcon::ScrollLock, "ScrLk"),
-            ("PAUS", KeyIcon::Pause, "Pause"),
-            ("INS", KeyIcon::Insert, "Ins"),
-            ("HOME", KeyIcon::Home, "Home"),
-            ("PGUP", KeyIcon::PageUp, "PgUp"),
-            ("DELE", KeyIcon::Delete, "Del"),
-            ("END", KeyIcon::End, "End"),
-            ("PGDN", KeyIcon::PageDown, "PgDn"),
+        for (key, label) in [
+            ("PRSC", "PrtSc"),
+            ("SCLK", "ScrLk"),
+            ("PAUS", "Pause"),
+            ("INS", "Ins"),
+            ("HOME", "Home"),
+            ("PGUP", "PgUp"),
+            ("DELE", "Del"),
+            ("END", "End"),
+            ("PGDN", "PgDn"),
         ] {
             let code = us.code(key).unwrap();
-            assert_eq!(us.icon(code), Some(icon), "{key}");
-            assert!(icon.labelled(), "{key}");
-            assert_eq!(us.label(code), label, "{key}");
+            assert_eq!(us.bottom_label(code).as_deref(), Some(label), "{key}");
+            assert_eq!(us.icon(code), None, "{key}");
         }
-        assert!(!KeyIcon::Tab.labelled());
-        // テンキーの移動の機能はアイコンにしない。
+        // テンキーの移動の機能は下の中央に置かない（数字を主に、機能を角に置く）。
         for key in ["KP7", "KP9", "KPDL", "KP0"] {
-            assert_eq!(us.icon(us.code(key).unwrap()), None, "{key}");
+            assert_eq!(us.bottom_label(us.code(key).unwrap()), None, "{key}");
         }
     }
 
@@ -804,15 +782,15 @@ mod tests {
     fn function_keys_and_lock_indicators() {
         let us = keyboard("us", "");
         assert_eq!(
-            us.function_label(us.code("FK01").unwrap()).as_deref(),
+            us.bottom_label(us.code("FK01").unwrap()).as_deref(),
             Some("F1")
         );
         assert_eq!(
-            us.function_label(us.code("FK12").unwrap()).as_deref(),
+            us.bottom_label(us.code("FK12").unwrap()).as_deref(),
             Some("F12")
         );
         for key in ["ESC", "AC01", "KP1"] {
-            assert_eq!(us.function_label(us.code(key).unwrap()), None, "{key}");
+            assert_eq!(us.bottom_label(us.code(key).unwrap()), None, "{key}");
         }
         for key in ["LFSH", "RTSH", "CAPS", "NMLK", "SCLK"] {
             assert!(us.has_lock_indicator(us.code(key).unwrap()), "{key}");

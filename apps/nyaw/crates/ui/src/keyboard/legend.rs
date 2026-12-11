@@ -297,26 +297,7 @@ pub fn corner(
     }
 }
 
-/// 中央のアイコンの大きさ（キー実寸基準の px）。矢印キーの上の 9 キーに使う。
-pub const CENTER_ICON_SIZE: f32 = 20.;
-
-/// アイコンを中央に、名前 `text` を右下に置く（矢印キーの上の 9 キー）。名前は角の名前と同じ色・大きさ。
-/// アイコンは名前の上の残りの高さの中央に置き、名前に掛からないようにする。戻り値はアイコンの左上と大きさ、名前。
-pub fn labelled_icon(
-    text: &str,
-    width: f32,
-    height: f32,
-    k: f32,
-    measure: &mut Measure,
-) -> (f32, f32, f32, Glyph) {
-    let label = corner(text, width, height, k, false, measure);
-    let size = CENTER_ICON_SIZE * k;
-    let left = (width - size) / 2.;
-    let top = ((label.top - GAP * k - size) / 2.).max(0.);
-    (left, top, size, label)
-}
-
-/// 名前 `text` を下の中央に置く（ファンクションキー）。字の色と大きさは角の名前と同じ。収まらなければ縮める。
+/// 名前 `text` を下の中央に置く（ファンクションキーと矢印キーの上の 9 キー）。字の色と大きさは角の名前と同じ。収まらなければ縮める。
 pub fn bottom_center(text: &str, width: f32, height: f32, k: f32, measure: &mut Measure) -> Glyph {
     let mut glyph = corner(text, width, height, k, true, measure);
     glyph.left = (width - glyph.width) / 2.;
