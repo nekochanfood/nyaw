@@ -11,3 +11,7 @@ os.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # プラグインの WebSocket（ws と wss。wss は rustls と同梱のルート証明書）
 tungstenite = { version = "0.28", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+# OSCQuery のサーバーを LAN に知らせ、OSC の受け口を見つける（mDNS）
+mdns-sd = { version = "0.22", default-features = false }
+# OSCQuery の HTTP が返す JSON
+serde_json = "1"

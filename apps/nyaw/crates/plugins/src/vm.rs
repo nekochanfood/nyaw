@@ -36,6 +36,9 @@ const MAX_HEADER: usize = 4096;
 /// 1 つのプラグインが同時に開ける WebSocket の数と、1 回の呼び出しで頼める送信の数。1 つの文は 1 MiB まであり、
 /// 頼みは Luau のメモリーの上限の外で持つので、数で量も抑える（`net` の送る側の待ち行列と同じ 16 で、16 MiB まで）。
 pub(crate) const MAX_SOCKETS: usize = 4;
+/// 1 回の呼び出しで送れる OSC のメッセージの数（1 つ 8 KiB までなので、512 KiB まで）と、受け取るアドレスの数。
+const MAX_OSC: usize = 64;
+const MAX_LISTEN: usize = 64;
 const MAX_SOCKET_OPS: usize = 16;
 
 /// プラグインが開いた WebSocket の知らせを受ける関数（`nyaw.ws.connect` の `handlers`）。
@@ -119,6 +122,10 @@ struct Shared {
     sockets: RefCell<HashMap<u64, SocketHandlers>>,
     opened: RefCell<Vec<(u64, String)>>,
     socket_ops: RefCell<Vec<SocketOp>>,
+    /// まだホストに渡していない OSC のメッセージ（送り先のサービス名と、作ったメッセージ）と、受け取るアドレス
+    /// （アドレス → 受け取ったら呼ぶ関数）。
+    osc: RefCell<Vec<(String, Vec<u8>)>>,
+    listeners: RefCell<HashMap<String, Function>>,
     /// `init.luau` を実行している間（文字盤はこの間だけ登録できる）。
     loading: Cell<bool>,
     timers: RefCell<HashMap<u64, (Function, bool)>>,
@@ -276,6 +283,14 @@ impl Vm {
             .collect();
         if !sockets.is_empty() {
             nyaw.set("ws", self.ws(sockets)?)?;
+        }
+        // `[oscquery]` を書いたプラグインにだけ、`nyaw.osc` を入れる。
+        if permissions.iter().any(|p| p == crate::manifest::OSCQUERY) {
+            let patterns: Vec<String> = (permissions.iter())
+                .filter_map(|p| p.strip_prefix(crate::manifest::OSC_SEND))
+                .map(str::to_string)
+                .collect();
+            nyaw.set("osc", self.osc(patterns)?)?;
         }
         // sandbox は標準ライブラリとグローバルだけを読み取り専用にするので、API の表は自分で閉じる。
         for pair in nyaw.pairs::<String, Value>() {
@@ -440,11 +455,133 @@ impl Vm {
         for (id, _) in dropped {
             waiting.remove(&id);
         }
+        self.take_osc();
         let (opened, _) = self.take_sockets();
         let mut sockets = self.shared.sockets.borrow_mut();
         for (id, _) in opened {
             sockets.remove(&id);
         }
+    }
+
+    /// `nyaw.osc`: OSCQuery。`listen` で受け取るアドレスを登録し（読み込みの間だけ）、`send` で mDNS で見つけた
+    /// 受け口のうち、宣言したサービス名（`patterns`）に合うものへ送る。送るのは、呼び終えてからホストが行う。
+    fn osc(&self, patterns: Vec<String>) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let osc = lua.create_table()?;
+        let shared = self.shared.clone();
+        let listen = move |_: &Lua, (address, f): (String, Function)| {
+            if !shared.loading.get() {
+                return Err(mlua::Error::runtime(
+                    "OSC addresses can only be registered while init.luau runs",
+                ));
+            }
+            // OSC のアドレスの、パターンに使う文字は書けない（受け取るアドレスそのものを書く）。
+            let valid = address.starts_with('/')
+                && address.len() <= 256
+                && !address
+                    .chars()
+                    .any(|c| c.is_control() || " #*,?[]{}".contains(c));
+            if !valid {
+                return Err(mlua::Error::runtime(format!(
+                    "{address:?} is not an OSC address (it starts with / and has no pattern characters)"
+                )));
+            }
+            let mut listeners = shared.listeners.borrow_mut();
+            if listeners.len() >= MAX_LISTEN && !listeners.contains_key(&address) {
+                return Err(mlua::Error::runtime(format!(
+                    "more than {MAX_LISTEN} OSC addresses"
+                )));
+            }
+            listeners.insert(address, f);
+            Ok(())
+        };
+        osc.set("listen", lua.create_function(listen)?)?;
+        let allowed = patterns.clone();
+        osc.set(
+            "services",
+            lua.create_function(move |_, ()| {
+                Ok(net::oscquery::services()
+                    .into_iter()
+                    .filter(|name| {
+                        (allowed.iter()).any(|p| crate::manifest::service_matches(p, name))
+                    })
+                    .collect::<Vec<String>>())
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        let send = move |_: &Lua, (service, address, args): (String, String, Option<Table>)| {
+            let fail = |m: String| Err(mlua::Error::runtime(m));
+            if !(patterns.iter()).any(|p| crate::manifest::service_matches(p, &service)) {
+                return fail(format!(
+                    "{service:?} is not one of the services in plugin.toml oscquery.send"
+                ));
+            }
+            let mut list = Vec::new();
+            for value in args.iter().flat_map(|t| t.sequence_values::<Value>()) {
+                list.push(match value? {
+                    Value::Number(x) => net::osc::Arg::Float(x as f32),
+                    Value::Integer(n) => net::osc::Arg::Float(n as f32),
+                    Value::Boolean(b) => net::osc::Arg::Bool(b),
+                    Value::String(s) => net::osc::Arg::Str(s.to_str()?.to_string()),
+                    // `{ int = n }` は 32 ビットの整数（数はすべて浮動小数点数で送るため）。
+                    Value::Table(t) => {
+                        let n: f64 = t.get("int")?;
+                        if n.fract() != 0.0 || n < i32::MIN as f64 || n > i32::MAX as f64 {
+                            return fail(format!("{n} is not a 32-bit integer"));
+                        }
+                        net::osc::Arg::Int(n as i32)
+                    }
+                    other => {
+                        return fail(format!("an OSC argument cannot be {}", other.type_name()));
+                    }
+                });
+            }
+            let packet = net::osc::encode(&address, &list).map_err(mlua::Error::runtime)?;
+            let mut queued = shared.osc.borrow_mut();
+            if queued.len() >= MAX_OSC {
+                return fail(format!("more than {MAX_OSC} OSC messages in one call"));
+            }
+            queued.push((service, packet));
+            Ok(())
+        };
+        osc.set("send", lua.create_function(send)?)?;
+        Ok(osc)
+    }
+
+    /// `nyaw.osc.listen` で登録した、受け取るアドレス。
+    pub fn osc_addresses(&self) -> Vec<String> {
+        let mut list: Vec<String> = self.shared.listeners.borrow().keys().cloned().collect();
+        list.sort();
+        list
+    }
+
+    /// 受け取った OSC のメッセージを渡して呼ぶ関数と引数（引数の配列。整数も数になる）。登録していなければ `None`。
+    pub fn osc_message(
+        &self,
+        address: &str,
+        args: Vec<net::osc::Arg>,
+    ) -> mlua::Result<Option<(Function, Value)>> {
+        let Some(f) = self.shared.listeners.borrow().get(address).cloned() else {
+            return Ok(None);
+        };
+        let t = self.lua.create_table()?;
+        for (i, arg) in args.into_iter().enumerate() {
+            let v = match arg {
+                net::osc::Arg::Int(n) => Value::Number(n.into()),
+                net::osc::Arg::Float(x) => Value::Number(x.into()),
+                net::osc::Arg::Long(n) => Value::Number(n as f64),
+                net::osc::Arg::Double(x) => Value::Number(x),
+                net::osc::Arg::Bool(b) => Value::Boolean(b),
+                net::osc::Arg::Str(s) => Value::String(self.lua.create_string(&s)?),
+            };
+            t.raw_set(i + 1, v)?;
+        }
+        Ok(Some((f, Value::Table(t))))
+    }
+
+    /// 前回から頼まれた OSC のメッセージ（送り先のサービス名と、作ったメッセージ。ホストが別のスレッドで送る）。
+    pub fn take_osc(&self) -> Vec<(String, Vec<u8>)> {
+        std::mem::take(&mut *self.shared.osc.borrow_mut())
     }
 
     /// `nyaw.ws`: 宣言したつなぐ先（`origins`）への WebSocket。開く頼みと送信は、呼び終えてからホストが行い、知らせ
