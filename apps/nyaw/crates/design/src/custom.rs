@@ -119,8 +119,23 @@ mod tests {
     #[test]
     fn the_pressed_accent_stands_apart_from_the_themes_track() {
         let theme = Theme::DARK.with_roles([("track", 0x828282ff)]).unwrap();
-        let t = theme.accented(crate::Accent::new(0.8, 0.0, 0.0));
+        let t = theme.accented(Mode::Dark, crate::Accent::new(0.8, 0.0, 0.0));
         assert!(contrast(t.accent_solid_active, t.track) >= 1.05);
+    }
+
+    /// プラグインのテーマの塗りがホバーで明るくなるものでも、パーソナルカラーを当てた後の 3 状態すべてで、上の文字が
+    /// 読める（3:1）。
+    #[test]
+    fn the_accent_text_stays_readable_on_every_state() {
+        let bright_hover = [
+            ("accent-solid", 0x808080ff),
+            ("accent-solid-hover", 0x939393ff),
+        ];
+        let theme = Theme::DARK.with_roles(bright_hover).unwrap();
+        let t = theme.accented(Mode::Dark, crate::Accent::new(0.65, 0.0, 0.0));
+        for state in [t.accent_solid, t.accent_solid_hover, t.accent_solid_active] {
+            assert!(contrast(t.on_accent, state) >= 3.0, "{state:08x}");
+        }
     }
 
     #[test]
