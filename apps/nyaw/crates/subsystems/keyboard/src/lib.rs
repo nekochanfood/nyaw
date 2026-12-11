@@ -325,37 +325,56 @@ pub struct Keyboard {
 }
 
 impl Keyboard {
+    /// OS のロック（Caps Lock・Num Lock）が変わったとき、そのロックだけを OS に合わせる。
     pub fn sync_locks(&mut self, caps: bool, num: bool) {
-        // 前回の OS の値ではなく、今のロックの状態と比べる。仮想キーボードで先にロックしていたキーを、OS が後から
-        // 追い付いたときに打って解除しないため。
+        // 合わせるのは、OS で値が変わったロックだけ。OS の別の設定（配列や別のロック）が変わっただけで、仮想
+        // キーボードで切り替えたロックを OS の値に戻さないため。打つかどうかは、前回の OS の値ではなく今のロックの
+        // 状態と比べて決める。仮想キーボードで先にロックしていたキーを、OS が後から追い付いたときに打って解除しないため。
         let locked = self.components.mods_locked.0;
-        for (code, before, after, lock) in [
-            (58, locked & ModifierMask::LOCK.0 != 0, caps, "Caps_Lock"),
-            (69, locked & ModifierMask::MOD2.0 != 0, num, "Num_Lock"),
+        let (was_caps, was_num) = self.system_locks;
+        for (code, changed, before, after, lock) in [
+            (
+                58,
+                was_caps != caps,
+                locked & ModifierMask::LOCK.0 != 0,
+                caps,
+                "Caps_Lock",
+            ),
+            (
+                69,
+                was_num != num,
+                locked & ModifierMask::MOD2.0 != 0,
+                num,
+                "Num_Lock",
+            ),
         ] {
-            if before != after {
-                let held = self.is_on(code);
-                let key = Keycode::from_evdev(u32::from(code));
+            if changed && before != after {
                 // JIS 配列のこのキーは英数で、Shift を押しているときだけ Caps Lock になる。今の状態でロックを
-                // 切り替えないキーなら、Shift を押した状態で打つ。
-                let shift = (!self.toggles(code, self.components.mods, lock)
+                // 切り替えないキーなら、Shift を押した状態で打つ。どちらでもロックにならない配列（Caps のキーが
+                // 別の働きをする配列）では打たない。
+                let plain = self.toggles(code, self.components.mods, lock);
+                let shifted = !plain
                     && self.toggles(
                         code,
                         ModifierMask(self.components.mods.0 | ModifierMask::SHIFT.0),
                         lock,
-                    ))
-                .then(|| self.keys.get("LFSH").copied())
-                .flatten();
-                if held {
+                    );
+                if !plain && !shifted {
+                    continue;
+                }
+                let key = Keycode::from_evdev(u32::from(code));
+                let shift = shifted.then(|| self.keys.get("LFSH").copied()).flatten();
+                // 仮想キーボードで押したままのロックキー（押した時点でロックしている）は、離してから打ち直す。
+                // 押したまま打つと、ロックの解除は次に離すまで起きない。
+                if let Some(index) = self.held.iter().position(|(k, _)| *k == key) {
+                    self.held.remove(index);
                     self.event(key, Direction::Up);
                 }
                 if let Some(shift) = shift {
                     self.event(shift, Direction::Down);
                 }
                 self.event(key, Direction::Down);
-                if !held {
-                    self.event(key, Direction::Up);
-                }
+                self.event(key, Direction::Up);
                 if let Some(shift) = shift {
                     self.event(shift, Direction::Up);
                 }

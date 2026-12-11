@@ -15,11 +15,11 @@ There are two places to type into:
 The keys follow your PC's keyboard layout and input method.
 
 <Env os="windows">
-  Caps Lock and Num Lock stay in sync with your PC.
+  Caps Lock and Num Lock stay in sync with your PC. Only a lock you switch on your PC is matched, so a lock you switch on the keyboard stays as it is when another lock changes on your PC. The 英数 key on Japanese layouts (Caps Lock with Shift) also lights up with your PC's Caps Lock.
 </Env>
 
 <Env os="linux" wm="x11">
-  Caps Lock and Num Lock stay in sync with your PC.
+  Caps Lock and Num Lock stay in sync with your PC. Only a lock you switch on your PC is matched, so a lock you switch on the keyboard stays as it is when another lock changes on your PC. The 英数 key on Japanese layouts (Caps Lock with Shift) also lights up with your PC's Caps Lock.
 </Env>
 
 <Env os="linux" wm="kde gnome wlroots">
@@ -40,7 +40,7 @@ Three layouts are available with the same key size. Switch layouts in [Settings]
 
 - **Full size** (default): Includes function keys, navigation keys, arrow keys, and the numeric keypad.
 - **Tenkeyless**: Removes the numeric keypad for a narrower width.
-- **Compact**: Keeps letters, numbers, and main modifier keys for the smallest footprint.
+- **Compact**: Keeps function keys, letters, numbers, and main modifier keys for the smallest footprint.
 
 ## Show the keyboard
 
@@ -95,7 +95,7 @@ Point the laser at a key and pull the trigger to type.
 
 ### <Mark n={1} /> Function keys [!toc] [#key-1]
 
-Esc, F1 to F12, Print, Scroll, and Pause (full size and tenkeyless).
+Esc and F1 to F12 (all types). Print, Scroll, and Pause are on full size and tenkeyless.
 
 ### <Mark n={2} /> Letter and number keys [!toc] [#key-2]
 
@@ -123,7 +123,7 @@ Numeric entry and Num Lock toggle (full size).
 
 ### <Mark n={8} /> Close button [!toc] [#key-8]
 
-Closes the keyboard. On tenkeyless and compact layouts, it sits above the keys.
+Closes the keyboard. On every type, it sits to the right of F12.
 
 ### <Mark n={9} /> Keyboard body [!toc] [#key-9]
 
@@ -168,6 +168,12 @@ Sets the size of the keyboard in VR.
 Sets the gap between keys relative to the standard gap.
 
 <Spec range="0%–200%" step="10%" />
+
+### Enter width on the right [!toc] [#setting-enter-stretch]
+
+Shown only on layouts with a six-sided Enter key (JIS layouts such as Japanese, and ISO layouts such as German). Widens the right side of the Enter key. Backspace, right Shift, and right Ctrl on the same right edge widen with it, and the keyboard grows by the same amount.
+
+<Spec range="+0u–+1u" step="0.25u" />
 
 ### <Mark n={5} /> Key sounds [!toc] [#setting-5]
 

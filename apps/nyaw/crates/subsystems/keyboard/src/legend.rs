@@ -752,6 +752,17 @@ mod tests {
         us.click(caps);
         us.sync_locks(true, false);
         assert_eq!(us.latch(caps), Latch::Locked);
+        // OS の別のロックだけが変わったときは、仮想キーボードで切り替えたロックを OS の値に戻さない。
+        let mut us = keyboard("us", "");
+        let num = us.code("NMLK").unwrap();
+        us.click(caps);
+        us.sync_locks(false, true);
+        assert_eq!(us.latch(caps), Latch::Locked);
+        assert_eq!(us.latch(num), Latch::Locked);
+        // OS で Caps Lock が変わったときは、OS に合わせる。
+        us.sync_locks(true, true);
+        us.sync_locks(false, true);
+        assert_eq!(us.latch(caps), Latch::Off);
     }
 
     #[test]
