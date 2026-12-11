@@ -320,6 +320,8 @@ pub struct Plugins {
     written: u64,
     /// 削除している途中のフォルダー（終わるまで、ほかの操作を受け付けない）。
     removing: HashSet<PathBuf>,
+    /// 開いている WebSocket（ID → 開いたプラグインと読み込み、つないでいるもの）。落とすと閉じる。
+    sockets: HashMap<u64, (String, u64, net::websocket::WebSocket)>,
 }
 
 impl Global for Plugins {}
@@ -348,6 +350,10 @@ impl Plugins {
                     .and_then(|p| p.vm.as_ref())
                     .is_some_and(|vm| vm.has_timer(*id))
         });
+        // 読み直したり止めたりしたプラグインの WebSocket は閉じる（落とすと閉じる）。
+        let running = plugin.filter(|p| p.vm.is_some()).map(|p| p.generation);
+        self.sockets
+            .retain(|_, (k, generation, _)| k != key || running == Some(*generation));
     }
 }
 
@@ -818,6 +824,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
     for (key, timers) in started {
         start_timers(&key, timers, cx);
         send_requests(&key, cx);
+        open_sockets(&key, cx);
     }
     if touched.is_empty() {
         return false;
@@ -1367,6 +1374,7 @@ pub(crate) fn call(
     let (timers, calls) = done.unwrap_or_default();
     start_timers(key, timers, cx);
     send_requests(key, cx);
+    open_sockets(key, cx);
     media::dispatch(calls, from, cx);
     notify(key, cx);
 }
@@ -1543,9 +1551,7 @@ fn send_requests(key: &str, cx: &mut App) {
         let plugin = plugins.list.iter().find(|p| p.key() == key)?;
         let requests = plugin.vm.as_ref()?.take_requests();
         // 送る直前に、今の許可を確かめる（ほかの nyaw が許可を取り消し、読み直す前の VM が頼んだ要求は送らない）。
-        let allowed = plugin.source != Source::Installed
-            || (plugin.manifest.as_ref())
-                .is_some_and(|m| approved(m, &plugin.dir, &plugins.approvals));
+        let allowed = may_connect(plugin, plugins);
         Some((requests, plugin.generation, allowed))
     });
     let Some((requests, generation, allowed)) = found else {
@@ -1600,6 +1606,110 @@ fn send_requests(key: &str, cx: &mut App) {
         .detach();
     }
 }
+
+/// プラグインが今つないでよいか（インストールしたものは、今の許可で有効になっていること。ほかの nyaw が許可を
+/// 取り消し、読み直す前の VM が頼んだ通信はしない）。
+fn may_connect(plugin: &Plugin, plugins: &Plugins) -> bool {
+    plugin.source != Source::Installed
+        || (plugin.manifest.as_ref()).is_some_and(|m| approved(m, &plugin.dir, &plugins.approvals))
+}
+
+/// プラグイン `key` が頼んだ WebSocket を開き、送信と閉じる頼みを渡す。知らせ（つながった、受け取った、閉じた）は、
+/// 開いた読み込みのまま動いていれば、その関数を呼ぶ。許可が無ければ開かず、閉じた知らせを（少し待ってから）渡す。
+fn open_sockets(key: &str, cx: &mut App) {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        let (opened, ops) = plugin.vm.as_ref()?.take_sockets();
+        Some((opened, ops, plugin.generation, may_connect(plugin, plugins)))
+    });
+    let Some((opened, ops, generation, allowed)) = found else {
+        return;
+    };
+    for (id, url) in opened {
+        let (tx, rx) = std::sync::mpsc::channel();
+        if !allowed {
+            let reason = "the plugin is no longer enabled".to_string();
+            let _ = tx.send(net::websocket::Event::Closed(reason));
+        } else {
+            let socket = net::websocket::connect(url, move |event| {
+                let _ = tx.send(event);
+            });
+            cx.update_global::<Plugins, _>(|plugins, _| {
+                plugins
+                    .sockets
+                    .insert(id, (key.to_string(), generation, socket));
+            });
+        }
+        // 知らせは、つないでいるスレッドから起こさず、メインスレッドで [`SOCKET_POLL`] ごとに取りに行く（GPUI のタスクを
+        // ほかのスレッドから起こさない）。断ったものは、少し待ってから閉じた知らせを渡す。
+        let owner = key.to_string();
+        cx.spawn(async move |cx| {
+            if !allowed {
+                cx.background_executor().timer(REFUSED_DELAY).await;
+            }
+            loop {
+                cx.background_executor().timer(SOCKET_POLL).await;
+                loop {
+                    let event = match rx.try_recv() {
+                        Ok(event) => event,
+                        Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                    };
+                    let closed = matches!(event, net::websocket::Event::Closed(_));
+                    cx.update(|cx| socket_event(&owner, generation, id, event, cx));
+                    if closed {
+                        return;
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+    cx.update_global::<Plugins, _>(|plugins, _| {
+        for op in ops {
+            match op {
+                vm::SocketOp::Send(id, text) => {
+                    if let Some((_, _, socket)) = plugins.sockets.get(&id) {
+                        socket.send(text);
+                    }
+                }
+                vm::SocketOp::Close(id) => {
+                    if let Some((_, _, socket)) = plugins.sockets.get(&id) {
+                        socket.close();
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// WebSocket `id` の知らせを、プラグイン `key` の関数に渡す（開いた読み込みのまま動いているときだけ）。閉じたら
+/// 忘れる。知らせを Luau の値にできなければ（メモリーの上限など）、プラグインを止めて理由を出す。
+fn socket_event(key: &str, generation: u64, id: u64, event: net::websocket::Event, cx: &mut App) {
+    let closed = matches!(event, net::websocket::Event::Closed(_));
+    let reply = cx.try_global::<Plugins>().is_some().then(|| {
+        cx.update_global::<Plugins, _>(|plugins, _| {
+            if closed {
+                plugins.sockets.remove(&id);
+            }
+            let plugin = plugins.find_mut(key)?;
+            match plugin.running(generation)?.socket_event(id, event) {
+                Ok(reply) => reply,
+                Err(e) => {
+                    plugin.fail(e.to_string());
+                    None
+                }
+            }
+        })
+    });
+    match reply.flatten() {
+        Some((f, args)) => call(key, generation, &f, args, None, cx),
+        None => notify(key, cx),
+    }
+}
+
+/// WebSocket の知らせを取りに行く間隔。
+const SOCKET_POLL: Duration = Duration::from_millis(30);
 
 /// 送らずに断った要求に失敗を渡すまでの間（すぐ頼み直すプラグインが、メインスレッドを使い続けないため）。
 const REFUSED_DELAY: Duration = Duration::from_millis(250);

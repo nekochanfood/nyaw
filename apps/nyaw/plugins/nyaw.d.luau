@@ -143,6 +143,11 @@ type HttpRequest = {
 }
 -- 応答（status、headers、body）か、送れなかったときは error だけ。
 type HttpResponse = { status: number?, headers: { [string]: string }?, body: string?, error: string? }
+type SocketHandlers = {
+	on_open: (() -> ())?,
+	on_message: ((text: string) -> ())?,
+	on_close: ((reason: string) -> ())?,
+}
 type SwitchProps = { id: string, on: boolean?, on_change: ((on: boolean) -> ())? }
 type SliderProps = { id: string, value: number?, on_change: ((value: number) -> ())? }
 
@@ -186,6 +191,15 @@ declare nyaw: {
 	-- する。リダイレクトはたどらない（3xx をそのまま返す）。render の中で頼んだ要求は送らない。戻り値は要求の ID。
 	http: {
 		request: (spec: HttpRequest, callback: (response: HttpResponse) -> ()) -> number,
+	},
+	-- plugin.toml の connect に書いた ws か wss のオリジンへの WebSocket（connect に ws(s) を書いたときだけある）。
+	-- connect は開く頼みの ID を返す。つながったら on_open、文を受け取ったら on_message、閉じたら on_close（理由。
+	-- こちらから閉じたか相手が正しく閉じたなら空）を呼ぶ。同時に 4 つまで、1 つのメッセージは 1 MiB まで（文だけ）。
+	-- 読み直したり止めたりすると閉じる。render の中で開く頼みは行わない。
+	ws: {
+		connect: (url: string, handlers: SocketHandlers?) -> number,
+		send: (socket: number, text: string) -> (),
+		close: (socket: number) -> (),
 	},
 	ui: {
 		column: (props: StackProps) -> Element,

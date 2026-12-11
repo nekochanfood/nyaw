@@ -1,7 +1,9 @@
-//! Layer 1 Subsystems: プラグインの通信（HTTP(S)）。上位層（`plugins`）は通信の API を直接使わず、ここの関数を呼ぶ。
+//! Layer 1 Subsystems: プラグインの通信（HTTP(S) と WebSocket）。上位層（`plugins`）は通信の API を直接使わず、ここの関数を呼ぶ。
 //! どこへつないでよいかの判断は呼び出し側が行い、ここは渡された 1 回の通信を、決まった上限の中で行う。
 
 use std::time::Duration;
+
+pub mod websocket;
 
 /// 送る本文と受け取る本文の大きさの上限（バイト）。
 pub const MAX_BODY: usize = 1 << 20;

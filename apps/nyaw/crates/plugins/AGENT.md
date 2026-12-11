@@ -126,6 +126,10 @@ API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義�
 
 `nyaw.http.request(spec, callback)` は、`connect` に http か https を書いたプラグインにだけある（`vm.rs` の `http`）。URL のオリジンが `connect` に無ければ、呼んだところでエラーにする。要求は呼び終えてから `send_requests` が別のスレッドで送り（`net::http`）、応答か失敗が来たら、頼んだ読み込みのまま動いていれば `callback` を呼ぶ。同時に 4 つまで。描画（`render`）の中で頼んだ要求は送らない（描くたびに送らないため）。通信の上限（本文 1 MiB、15 秒、リダイレクトをたどらない）は `net` が決める。
 
+## WebSocket（`nyaw.ws`）
+
+`nyaw.ws` は、`connect` に ws か wss を書いたプラグインにだけある（`vm.rs` の `ws`）。開く頼みと送信、閉じる頼みは、呼び終えてから `open_sockets` が行う（`net::websocket`。つなぐことも読み書きも、つなぐたびに作るスレッドで行う）。知らせ（つながった、受け取った、閉じた）は、つないでいるスレッドから GPUI のタスクを起こさず、メインスレッドで `SOCKET_POLL`（30ms）ごとに取りに行き、開いた読み込みのまま動いていれば、その関数を呼ぶ。同時に 4 つまで、1 つのメッセージは 1 MiB まで（文だけ）。読み直したり止めたりしたプラグインの WebSocket は `prune` で落として閉じる。送る直前の許可の確かめと、描画の中の頼みを捨てることは HTTP と同じ。
+
 ## 読み込みと読み直し
 
 インストール先と、`set_dev_dirs` で指定したフォルダー（`--plugins=<dir>`）の下の各フォルダーとパッケージを、1 つのプラグインとして読む。`start`（`app_shell` が呼ぶ）が、500ms ごとにファイルの更新時刻と大きさを別のスレッドで調べ、変わったものだけを読み直す（フォルダーは `os::tree_stamp`、`os::read_tree`、パッケージは `os::file_stamp`、`os::read_file`）。`init.luau` の実行はメインスレッドで行う。読み直すと、開いているページは描き直す。
