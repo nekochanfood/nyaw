@@ -27,7 +27,7 @@ export function Step({
   children?: ReactNode;
 }) {
   return (
-    <li className="docs-step relative pb-8 pl-8 last:pb-0">
+    <li className="docs-step relative ps-[calc(var(--docs-badge)+var(--docs-badge-gap))] pb-8 last:pb-0">
       <span className="docs-step-number" aria-hidden>
         <Digit n={n} size="0.9375rem" />
       </span>
