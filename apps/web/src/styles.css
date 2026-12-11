@@ -771,6 +771,7 @@ html.lenis body {
   font-size: 0.8125rem;
   line-height: 1.55;
   background-color: var(--frame);
+  overflow-wrap: normal;
 }
 #nd-page .prose :is(th, td) {
   padding: 0.625rem 0.75rem;
@@ -788,9 +789,6 @@ html.lenis body {
   長い式を除くコードは 1 語として扱い、文章の長いセルには読める幅を残す。収まらない表は横にスクロールする
   （data-wrap と data-long は src/docs/mdx.tsx が付ける）
 */
-#nd-page .prose table {
-  overflow-wrap: normal;
-}
 #nd-page .prose :is(th, td) code:not([data-wrap]) {
   white-space: nowrap;
 }
