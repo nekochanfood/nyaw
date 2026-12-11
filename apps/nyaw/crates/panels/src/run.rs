@@ -192,6 +192,7 @@ pub fn run_shell(
                     }
                 }
                 let mut inputs: HashMap<PanelId, Vec<(Hand, PlatformInput)>> = HashMap::new();
+                cx.update(|cx| sync_press(&mut bridges, cx));
                 let gpui_inputs = pump(&mut kernel, &mut bridges);
                 // アニメーションの描き直しの間隔は、ランタイムの待ち（vsync）が明けたこの時刻から数える。
                 cx.update(|cx| {

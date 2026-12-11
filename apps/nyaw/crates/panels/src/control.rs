@@ -69,6 +69,8 @@ pub struct PanelControl {
     pub profiling: bool,
     /// 手ごとのタッチ長押し進捗（0〜1、[`PointerBridge::hold_progress`]）。ポインタのリング表示に使用する。
     pub hold: HashMap<Hand, f32>,
+    /// 長押しを待たずに押下する要素を指している手。入力の配送（[`dispatch_input`]）が書き、[`sync_press`] が読む。
+    pub immediate: std::collections::HashSet<(PanelId, Hand)>,
     /// 手ごとの、ゲームへドラッグしている文字（[`Kernel::forwarding`]）。ドラッグの表示のパネルが描画する。
     pub forwarding: HashMap<Hand, kernel::Forwarding>,
     /// 運んだ中身をゲームへ送った配信パネル。フレームループが [`sync_panel`] で書き込み、[`Shell::game_dropped`] へ渡して空にする。

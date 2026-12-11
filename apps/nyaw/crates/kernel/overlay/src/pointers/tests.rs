@@ -449,3 +449,74 @@ fn missing_panel_hides_laser_and_cursor() {
     ov.tick(&mut vr);
     assert!(vr.backend.overlays[laser].visible);
 }
+
+/// つまみをつかんでいる間はレーザーだけをフェードで消し（カーソルは出したまま）、ほかのパネルは指さず、グリップでも掴まない。
+/// トリガーを離すとフェードで戻る。
+#[test]
+fn hidden_laser_fades_out_stays_on_its_panel_and_comes_back() {
+    let (mut vr, mut ov, laser, cursor) = with_pointers();
+    // 正面は setup の幅 1m のパネル。その右隣にもう 1 枚置き、そちらへ向けた姿勢を作る。
+    let own = 0;
+    let other = ov
+        .add_panel(
+            &mut vr.backend,
+            "other",
+            Pose::new(Vec3::new(0.9, 0.0, -1.0), Quat::IDENTITY),
+            Vec2::new(0.5, 0.5),
+            (100, 100),
+        )
+        .unwrap();
+    let aside = Pose::new(Vec3::ZERO, Quat::from_rotation_y(-0.73));
+    let tick = |vr: &mut Subsystems<MockBackend>, ov: &mut Overlay, aim, inputs: &[(&str, f32)]| {
+        controller(vr, aim, inputs);
+        ov.tick(vr)
+    };
+    let drawn = |vr: &Subsystems<MockBackend>| {
+        let o = &vr.backend.overlays;
+        [laser, cursor].map(|id| (o[id].visible, o[id].alpha))
+    };
+    let fade = |motion: Motion| {
+        std::thread::sleep(std::time::Duration::from_millis(motion.duration_ms() + 20));
+    };
+    let trigger = [("trigger/value", 1.0)];
+    tick(&mut vr, &mut ov, Pose::IDENTITY, &trigger);
+    ov.hide_laser(Hand::Right);
+    tick(&mut vr, &mut ov, Pose::IDENTITY, &trigger);
+    assert!(
+        drawn(&vr)
+            .iter()
+            .all(|&(visible, alpha)| visible && alpha > 0.5),
+        "消え始めはまだ見える: {:?}",
+        drawn(&vr)
+    );
+    fade(Motion::Exit);
+    let held = [("trigger/value", 1.0), ("squeeze/value", 1.0)];
+    let events = tick(&mut vr, &mut ov, aside, &held);
+    let [(laser_visible, _), cursor_drawn] = drawn(&vr);
+    assert!(!laser_visible);
+    assert_eq!(cursor_drawn, (true, 1.0), "カーソルは出したまま");
+    assert!(
+        !events.is_empty() && events.iter().all(|e| e.panel == own),
+        "隣を指しても、押したパネルにだけ届く: {events:?}"
+    );
+    // 離しは押したパネルへ届き、次の tick で戻り始める。
+    let events = tick(&mut vr, &mut ov, aside, &[]);
+    assert!(
+        events
+            .iter()
+            .any(|e| e.panel == own && matches!(e.event, PointerEvent::Up { .. }))
+    );
+    let events = tick(&mut vr, &mut ov, aside, &[]);
+    assert!(events.iter().any(|e| e.panel == other));
+    fade(Motion::Return);
+    tick(&mut vr, &mut ov, aside, &[]);
+    assert_eq!(drawn(&vr), [(true, 1.0), (true, 1.0)]);
+
+    // 離した次の tick で押し直しても、前の押下で隠したことは持ち越さない。
+    tick(&mut vr, &mut ov, Pose::IDENTITY, &trigger);
+    ov.hide_laser(Hand::Right);
+    tick(&mut vr, &mut ov, Pose::IDENTITY, &[]);
+    tick(&mut vr, &mut ov, Pose::IDENTITY, &trigger);
+    let events = tick(&mut vr, &mut ov, aside, &trigger);
+    assert!(events.iter().any(|e| e.panel == other), "{events:?}");
+}

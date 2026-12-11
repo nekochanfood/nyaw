@@ -544,6 +544,12 @@ impl Overlay {
         self.hands.entry(hand).or_default().drag = width_m;
     }
 
+    /// `hand` のレーザーを、トリガーを離すまで描かない（カーソルは出したまま）。離しは手の入力で分かるため、戻す呼び出しは
+    /// 要らない。
+    pub fn hide_laser(&mut self, hand: Hand) {
+        self.hands.entry(hand).or_default().hide_laser = true;
+    }
+
     /// `hand` が運んでいるものを `carry` で表示する（[`Pointer::Drag`] パネル）。`None` で非表示。行き先の配信パネルを
     /// 指していればその面に張り付き、無ければコントローラの前で頭を向く。張り付き中はカーソルを残し、
     /// それ以外はカーソルとツールチップを隠す。

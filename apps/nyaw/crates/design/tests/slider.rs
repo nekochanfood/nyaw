@@ -1,8 +1,10 @@
 use design::{Theme, components::slider};
 use gpui::{
-    Context, IntoElement, Modifiers, MouseButton, Render, ScrollDelta, ScrollWheelEvent,
-    TestAppContext, TouchPhase, Window, div, point, prelude::*, px,
+    Context, IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, PlatformInput,
+    Render, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchPhase, Window, div, point,
+    prelude::*, px,
 };
+use requests::InputSource;
 
 /// 値と、離した知らせ（`on_release`）の回数。
 struct View(f32, u32);
@@ -67,6 +69,45 @@ fn grab_follows_outside_the_window_until_release(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(cx, |v, _| v.1), 1);
 }
 
+/// VR では、もう一方の手の移動や離しでつかみは終わらない。つかんだ手がパネルを失ったら終わる。
+#[gpui::test]
+fn only_the_grabbing_hand_releases(cx: &mut TestAppContext) {
+    let (view, cx) = setup(cx);
+    let at = cx.debug_bounds("s-handle").unwrap().center();
+    let from = |cx: &mut gpui::VisualTestContext, hand: u8| {
+        cx.update(|_, cx| cx.set_global(InputSource(Some(hand), Default::default())));
+    };
+    // 手 1 の押下の後、描き直し（覆い）より先に届いたもう一方の手の押下は、つかんだ手を替えず、値も動かさない。
+    let s = cx.debug_bounds("s").unwrap();
+    cx.update(|window, cx| {
+        for (hand, x) in [(1, at.x), (0, s.origin.x + px(1.0))] {
+            cx.set_global(InputSource(Some(hand), Default::default()));
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: point(x, at.y),
+                    button: MouseButton::Left,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+        }
+    });
+    assert_eq!(view.read_with(cx, |v, _| v.0), 0.5);
+    from(cx, 0);
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.1), 0);
+    from(cx, 1);
+    cx.simulate_event(MouseExitEvent {
+        position: at,
+        pressed_button: Some(MouseButton::Left),
+        modifiers: Modifiers::none(),
+    });
+    assert_eq!(view.read_with(cx, |v, _| v.1), 1);
+}
+
 #[gpui::test]
 fn lost_release_is_noticed_on_the_next_move(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx);
@@ -80,19 +121,18 @@ fn lost_release_is_noticed_on_the_next_move(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn only_the_handle_can_be_grabbed(cx: &mut TestAppContext) {
+fn pressing_the_groove_moves_the_handle_there_and_grabs_it(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx);
     let s = cx.debug_bounds("s").unwrap();
-    // 溝を押してそのまま動かしても何も起きない。
-    let groove = point(s.origin.x + px(180.0), s.center().y);
-    cx.simulate_mouse_down(groove, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(
-        point(s.origin.x + px(20.0), s.center().y),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
-    cx.simulate_mouse_up(groove, MouseButton::Left, Modifiers::none());
-    assert_eq!(view.read_with(cx, |v, _| v.0), 0.5);
+    let at = |x: f32| point(s.origin.x + px(x), s.center().y);
+    // 移動幅 180px、始点はハンドルの半径（10px）の位置: x = 172px は値 0.9。
+    cx.simulate_mouse_down(at(172.0), MouseButton::Left, Modifiers::none());
+    assert!((view.read_with(cx, |v, _| v.0) - 0.9).abs() < 0.01);
+    // そのままつかんでいる。
+    cx.simulate_mouse_move(at(46.0), MouseButton::Left, Modifiers::none());
+    assert!((view.read_with(cx, |v, _| v.0) - 0.2).abs() < 0.01);
+    cx.simulate_mouse_up(at(46.0), MouseButton::Left, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.1), 1);
 }
 
 fn slide(at: gpui::Point<gpui::Pixels>, dx: f32, phase: TouchPhase) -> ScrollWheelEvent {
@@ -152,4 +192,40 @@ fn grabbing_does_not_move_the_value(cx: &mut TestAppContext) {
         Modifiers::none(),
     );
     assert!((view.read_with(cx, |v, _| v.0) - 0.6).abs() < 0.01);
+}
+
+/// スライダーと、その下の要素が受けた移動の回数。
+struct Beside(u32);
+
+impl Render for Beside {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.entity();
+        let other = div()
+            .id("other")
+            .debug_selector(|| "other".into())
+            .w(px(100.0))
+            .h(px(40.0))
+            .on_mouse_move(move |_, _, cx| this.update(cx, |s, _| s.0 += 1));
+        let slider = slider(&Theme::DARK, "s", 0.5, |_, _, _| {});
+        div().p(px(40.0)).child(slider).child(other)
+    }
+}
+
+#[gpui::test]
+fn other_elements_ignore_the_pointer_while_grabbed(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, _| Beside(0));
+    cx.run_until_parked();
+    let handle = cx.debug_bounds("s-handle").unwrap().center();
+    let other = cx.debug_bounds("other").unwrap().center();
+    let moved = |cx: &mut gpui::VisualTestContext, button: Option<MouseButton>| {
+        cx.simulate_mouse_move(other, button, Modifiers::none());
+        view.read_with(cx, |v, _| v.0)
+    };
+    assert_eq!(moved(cx, None), 1);
+    cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(moved(cx, Some(MouseButton::Left)), 1, "つかんでいる間");
+    cx.simulate_mouse_up(other, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(moved(cx, None), 2, "離した後");
 }
