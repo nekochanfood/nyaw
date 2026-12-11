@@ -82,6 +82,23 @@ fn redraw(
     }
 }
 
+/// キーボードが読み込むはずの OS の配列（配列名とバリアント）。Linux では `XKB_DEFAULT_LAYOUT` を先に見る。
+/// 分からなければ、キーボードは US 配列のまま。
+fn os_layout(cx: &mut gpui::App) -> (String, String) {
+    #[cfg(target_os = "linux")]
+    let layout = {
+        // 外部コマンドを実行するので 1 回だけ調べる。
+        static DETECTED: std::sync::OnceLock<Option<(String, String)>> = std::sync::OnceLock::new();
+        let _ = cx;
+        DETECTED
+            .get_or_init(kernel::subsystems::os::keyboard::detect_layout)
+            .clone()
+    };
+    #[cfg(not(target_os = "linux"))]
+    let layout = ui::keyboard::system_keyboard(cx).layout;
+    layout.unwrap_or_else(|| ("us".into(), String::new()))
+}
+
 fn set(remote: &Sender<ui::Remote>, kind: KeyboardType, stretch: f32) {
     on_app(remote, move |cx| {
         let current = &mut cx.default_global::<preferences::State>().current;
@@ -100,12 +117,6 @@ pub fn main() -> ExitCode {
     if !common::should_run("keyboard_shots") {
         return ExitCode::SUCCESS;
     }
-    // OS の配列（`XKB_DEFAULT_LAYOUT` を先に見る）。キーボードはこれを読み込み終えてから写す。分からなければ US 配列のまま。
-    #[cfg(target_os = "linux")]
-    let detected = kernel::subsystems::os::keyboard::detect_layout();
-    #[cfg(not(target_os = "linux"))]
-    let detected = None;
-    let layout = detected.unwrap_or_else(|| ("us".into(), String::new()));
     let tag = match std::env::var("XKB_DEFAULT_VARIANT") {
         Ok(variant) if !variant.is_empty() => format!(
             "{}-{variant}",
@@ -125,6 +136,17 @@ pub fn main() -> ExitCode {
         Some(preferences::ThemeMode::Dark) => format!("{tag}-dark"),
         None => tag,
     };
+    // 名前に使うので、英数字と `-`・`_` 以外（`/` や `..` など）は `_` にし、`target/tmp` の外に書かない。
+    let tag: String = tag
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     let mock = SharedMock::default();
     let observer = mock.0.clone();
     let mut config = kernel::Config::default();
@@ -188,11 +210,16 @@ pub fn main() -> ExitCode {
                 // キーボードは US 配列で始まり、OS の配列が分かると読み込みなおす（大きさは読み込む前から決まるため、
                 // 大きさだけでは分からない）。OS の配列を読み込み終えるのを待ち、その後に描いた絵が届くのを待つ。
                 let deadline = Instant::now() + Duration::from_secs(10);
-                while on_app(&remote, |cx| ui::keyboard::shown_layout(cx)).as_ref() != Some(&layout)
-                {
+                loop {
+                    let (shown, wanted) = on_app(&remote, |cx| {
+                        (ui::keyboard::shown_layout(cx), os_layout(cx))
+                    });
+                    if shown.as_ref() == Some(&wanted) {
+                        break;
+                    }
                     assert!(
                         Instant::now() < deadline,
-                        "{name}: the keyboard never loaded {layout:?}"
+                        "{name}: the keyboard never loaded {wanted:?} (shows {shown:?})"
                     );
                     std::thread::sleep(Duration::from_millis(20));
                 }
