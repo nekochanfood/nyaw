@@ -15,10 +15,23 @@ const MAX_FAMILY: usize = 128;
 pub struct PluginFont {
     /// プラグインの中での ID（フォルダーの名前。英小文字、数字、ハイフン）。
     pub id: String,
-    /// 書体の名前（ファイルの名前表の、書体のまとまりの名前）。
+    /// 書体の名前（ファイルの名前表の、書体のまとまりの名前。選ぶ画面に出す）。
     pub family: String,
     /// 書体のファイルの中身（選んだときに、テキストシステムへ登録する）。
     pub files: Vec<Arc<[u8]>>,
+    /// ファイルの中身の指紋（読み込みのときに一度だけ求める）。登録するときの書体の名前に使う。
+    pub fingerprint: u64,
+}
+
+impl PluginFont {
+    /// テキストシステムに登録するときの書体の名前（`nyaw-<指紋>`）。プラグインの書体は、名前表の書体の名前をこれに
+    /// 書き換えて登録する（[`renamed`]）。組み込みの書体やほかのプラグインの書体と同じ名前で登録すると、本文のほかの
+    /// 書体（等幅や文字盤の数字）にまで選ばれたり、別の版の面が混ざったりするため。
+    pub fn registered_family(&self, plugin: &str) -> String {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&(plugin, &self.id, self.fingerprint), &mut hasher);
+        format!("nyaw-{:016x}", std::hash::Hasher::finish(&hasher))
+    }
 }
 
 /// プラグインのファイル `files` のうち、`fonts/<ID>/` の直下の `.ttf` と `.otf` を書体として読む（ID の順）。
@@ -74,12 +87,116 @@ pub(crate) fn read(files: &[(String, Vec<u8>)]) -> Result<Vec<PluginFont>, Strin
                     id: id.to_string(),
                     family,
                     files: vec![bytes.as_slice().into()],
+                    fingerprint: 0,
                 });
             }
         }
     }
     fonts.sort_by(|a, b| a.id.cmp(&b.id));
+    for font in &mut fonts {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for file in &font.files {
+            std::hash::Hash::hash(&file[..], &mut hasher);
+        }
+        font.fingerprint = std::hash::Hasher::finish(&hasher);
+    }
     Ok(fonts)
+}
+
+/// 書体のファイル `bytes`（TrueType か OpenType。コレクションは除く）の名前表の、書体のまとまりの名前（name ID 1 と
+/// 16）を `family` にしたもの。WWS の名前（21 と 22）は外す。名前表は作り直してファイルの末尾に置き、表の目録と
+/// 書体全体のチェックサムを直す。読めなければ `None`。
+pub fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
+    let u16_at =
+        |b: &[u8], at: usize| Some(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?));
+    let u32_at =
+        |b: &[u8], at: usize| Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?));
+    let tables = usize::from(u16_at(bytes, 4)?);
+    let record = (0..tables)
+        .map(|i| 12 + 16 * i)
+        .find(|&r| bytes.get(r..r + 4) == Some(b"name"))?;
+    let (start, len) = (
+        u32_at(bytes, record + 8)? as usize,
+        u32_at(bytes, record + 12)? as usize,
+    );
+    let name = bytes.get(start..start + len)?;
+    let (count, storage) = (usize::from(u16_at(name, 2)?), usize::from(u16_at(name, 4)?));
+    // (platform, encoding, language, name ID, 文字列)
+    let mut records = Vec::new();
+    for i in 0..count {
+        let r = 6 + 12 * i;
+        let ids = [
+            u16_at(name, r)?,
+            u16_at(name, r + 2)?,
+            u16_at(name, r + 4)?,
+            u16_at(name, r + 6)?,
+        ];
+        let (length, offset) = (
+            usize::from(u16_at(name, r + 8)?),
+            usize::from(u16_at(name, r + 10)?),
+        );
+        let text = name
+            .get(storage + offset..storage + offset + length)?
+            .to_vec();
+        match ids[3] {
+            1 | 16 => {
+                // Unicode と Windows は UTF-16BE、ほかは 1 バイト（名前は ASCII なので、どちらでも同じ文字）。
+                let text = if ids[0] == 0 || ids[0] == 3 {
+                    family.encode_utf16().flat_map(u16::to_be_bytes).collect()
+                } else {
+                    family.as_bytes().to_vec()
+                };
+                records.push((ids, text));
+            }
+            21 | 22 => {}
+            _ => records.push((ids, text)),
+        }
+    }
+    records.sort_by_key(|(ids, _)| *ids);
+    let mut table = Vec::new();
+    table.extend_from_slice(&0u16.to_be_bytes());
+    table.extend_from_slice(&(records.len() as u16).to_be_bytes());
+    table.extend_from_slice(&((6 + 12 * records.len()) as u16).to_be_bytes());
+    let mut strings = Vec::new();
+    for (ids, text) in &records {
+        for id in ids {
+            table.extend_from_slice(&id.to_be_bytes());
+        }
+        table.extend_from_slice(&u16::try_from(text.len()).ok()?.to_be_bytes());
+        table.extend_from_slice(&u16::try_from(strings.len()).ok()?.to_be_bytes());
+        strings.extend_from_slice(text);
+    }
+    table.extend_from_slice(&strings);
+    let mut out = bytes.to_vec();
+    while !out.len().is_multiple_of(4) {
+        out.push(0);
+    }
+    let at = u32::try_from(out.len()).ok()?;
+    out.extend_from_slice(&table);
+    let padded = table.len().div_ceil(4) * 4;
+    out.resize(at as usize + padded, 0);
+    let sum = |b: &[u8]| {
+        b.chunks(4).fold(0u32, |s, c| {
+            let mut w = [0u8; 4];
+            w[..c.len()].copy_from_slice(c);
+            s.wrapping_add(u32::from_be_bytes(w))
+        })
+    };
+    let checksum = sum(&out[at as usize..]);
+    out[record + 4..record + 8].copy_from_slice(&checksum.to_be_bytes());
+    out[record + 8..record + 12].copy_from_slice(&at.to_be_bytes());
+    out[record + 12..record + 16].copy_from_slice(&u32::try_from(table.len()).ok()?.to_be_bytes());
+    // 書体全体のチェックサム（head の checkSumAdjustment）を直す。
+    if let Some(head) = (0..tables)
+        .map(|i| 12 + 16 * i)
+        .find(|&r| out.get(r..r + 4) == Some(b"head"))
+    {
+        let adjust = u32_at(&out, head + 8)? as usize + 8;
+        out.get_mut(adjust..adjust + 4)?.copy_from_slice(&[0; 4]);
+        let whole = 0xB1B0_AFBAu32.wrapping_sub(sum(&out));
+        out[adjust..adjust + 4].copy_from_slice(&whole.to_be_bytes());
+    }
+    Some(out)
 }
 
 /// 書体のファイルの、書体のまとまりの名前（名前表の Typographic Family、無ければ Family）。読めなければ `None`。
@@ -124,6 +241,29 @@ mod tests {
             ("round", "Gen Interface JP")
         );
         assert_eq!(fonts[0].files.len(), 2);
+        assert_ne!(fonts[0].fingerprint, 0);
+    }
+
+    /// 名前表の書体の名前を書き換えても、書体として読める（名前は書き換えたもの）。
+    #[test]
+    fn renames_the_family() {
+        for bytes in [REGULAR, MONO] {
+            let renamed = renamed(bytes, "nyaw-0123456789abcdef").unwrap();
+            assert_eq!(family(&renamed).as_deref(), Some("nyaw-0123456789abcdef"));
+            let face = ttf_parser::Face::parse(&renamed, 0).unwrap();
+            assert!(face.number_of_glyphs() > 0);
+        }
+        assert_eq!(renamed(b"not a font", "x"), None);
+    }
+
+    /// 登録するときの名前は、プラグインと書体と中身で決まる（中身が変われば変わる）。
+    #[test]
+    fn registered_names_follow_the_contents() {
+        let one = &read(&files(&[("fonts/a/a.ttf", REGULAR)])).unwrap()[0];
+        let two = &read(&files(&[("fonts/a/a.ttf", BOLD)])).unwrap()[0];
+        assert_eq!(one.registered_family("p"), one.registered_family("p"));
+        assert_ne!(one.registered_family("p"), two.registered_family("p"));
+        assert_ne!(one.registered_family("p"), one.registered_family("q"));
     }
 
     #[test]

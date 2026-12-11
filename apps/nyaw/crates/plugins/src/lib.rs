@@ -1633,49 +1633,54 @@ pub fn fonts(cx: &App) -> Vec<FontInfo> {
         .collect()
 }
 
-/// テキストシステムに登録した書体のファイル（中身の指紋）。登録したものは外せないので、同じファイルを何度も登録しない。
+/// テキストシステムに登録した書体（登録した名前。[`PluginFont::registered_family`]）。登録したものは外せないので、
+/// 同じものを何度も登録しない。
 #[derive(Default)]
-struct RegisteredFonts(HashSet<u64>);
+struct RegisteredFonts(HashSet<String>);
 
 impl Global for RegisteredFonts {}
 
-/// 設定で選んだ書体（`design.plugin_font`）を画面の本文の書体にする。選んだときに初めて、その書体のファイルを
-/// テキストシステムに登録する。そのプラグインが無ければ、組み込みの書体で描く（選んだ書体は設定に残す）。
-// ponytail: 登録した書体は外せない（GPUI に外す手段が無い）。中身が変わったファイルを選ぶたびに増える。
+/// 設定で選んだ書体（`design.plugin_font`）を画面の本文の書体にする。選んだときに初めて、その書体のファイルを、名前表の
+/// 書体の名前を登録用の名前に書き換えてテキストシステムに登録する（登録できたものだけを覚え、失敗したら次に選んだときに
+/// やり直す）。そのプラグインが無ければ、組み込みの書体で描く（選んだ書体は設定に残す）。
+// ponytail: 登録した書体は外せない（GPUI に外す手段が無い）。中身が変わった書体を選ぶたびに増える。
 fn sync_font(cx: &mut App) {
     let chosen = match preferences::get(cx).plugin_font {
         preferences::ThemeChoice::Standard => None,
         preferences::ThemeChoice::Plugin(name) => cx.try_global::<Plugins>().and_then(|plugins| {
             let (key, id) = name.rsplit_once('/')?;
             let plugin = (plugins.list.iter()).find(|p| !p.disabled && p.key() == key)?;
-            plugin.fonts.iter().find(|f| f.id == id).cloned()
+            let font = plugin.fonts.iter().find(|f| f.id == id)?;
+            Some((font.clone(), font.registered_family(key)))
         }),
     };
-    let Some(font) = chosen else {
+    let Some((font, family)) = chosen else {
         design::font::set_family(None, cx);
         return;
     };
-    let fresh: Vec<_> = (font.files.iter())
-        .filter(|bytes| {
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            std::hash::Hash::hash(&bytes[..], &mut hasher);
-            let seen = cx.default_global::<RegisteredFonts>();
-            seen.0.insert(std::hash::Hasher::finish(&hasher))
-        })
-        .map(|bytes| std::borrow::Cow::Owned(bytes.to_vec()))
-        .collect();
-    if !fresh.is_empty()
-        && let Err(e) = cx.text_system().add_fonts(fresh)
-    {
-        logger::warn!(
-            "cannot register a plugin font",
-            family = font.family,
-            error = e
-        );
-        design::font::set_family(None, cx);
-        return;
+    let registered = cx.default_global::<RegisteredFonts>().0.contains(&family);
+    if !registered {
+        let files: Option<Vec<_>> = (font.files.iter())
+            .map(|bytes| font::renamed(bytes, &family).map(std::borrow::Cow::Owned))
+            .collect();
+        let result = match files {
+            Some(files) => cx.text_system().add_fonts(files).map_err(|e| e.to_string()),
+            None => Err("cannot rename the font".to_string()),
+        };
+        if let Err(e) = result {
+            logger::warn!(
+                "cannot register a plugin font",
+                family = font.family,
+                error = e
+            );
+            design::font::set_family(None, cx);
+            return;
+        }
+        cx.default_global::<RegisteredFonts>()
+            .0
+            .insert(family.clone());
     }
-    design::font::set_family(Some(font.family.into()), cx);
+    design::font::set_family(Some(family.into()), cx);
 }
 
 /// 選べるプラグインのテーマ（[`themes`]）。

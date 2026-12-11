@@ -1650,7 +1650,8 @@ fn a_chosen_plugin_font_becomes_the_ui_font(cx: &mut TestAppContext) {
         preferences::ThemeChoice::plugin("com.example.fonted/mono").unwrap(),
         cx,
     );
-    assert_eq!(chosen.family.as_ref(), "0xProto");
+    // 登録するときは、名前表の書体の名前を、プラグインと書体と中身で決まる名前に書き換える。
+    assert!(chosen.family.starts_with("nyaw-"), "{}", chosen.family);
     assert!(chosen.fallbacks.is_some(), "無い文字は組み込みの書体で描く");
     let standard = choose(preferences::ThemeChoice::Standard, cx);
     assert_eq!(standard.family.as_ref(), design::font::FAMILY);
