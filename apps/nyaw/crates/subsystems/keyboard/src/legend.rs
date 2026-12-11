@@ -627,7 +627,8 @@ mod tests {
             seen.push((l.main, l.corner));
         }
         assert_eq!(seen[0], seen[1]);
-        assert_eq!(seen[0].0, ".");
+        // 角は通常の水準（`comma`）に従う。
+        assert_eq!(seen[0], (".".to_owned(), Some(",".to_owned())));
     }
 
     #[test]

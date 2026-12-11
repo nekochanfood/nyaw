@@ -405,7 +405,7 @@ impl Keyboard {
     /// 種類（`kind`）のキーの並び。Enter が 6 角形（ISO / JIS）なら、右端を `stretch`（1u）だけ伸ばす
     /// （[`Keyboard::stretch`]）。
     pub fn keycaps(&self, kind: KeyboardType, stretch: f32) -> Vec<Keycap> {
-        geometry::keycaps(self, kind, self.stretch(stretch))
+        geometry::keycaps(self, kind, stretch)
     }
 
     /// Enter が 6 角形（ISO / JIS の 2 段の Enter）か。

@@ -85,19 +85,75 @@ fn redraw(
     }
 }
 
-/// キーボードが読み込むはずの OS の配列（配列名とバリアント）。分からなければ、キーボードは US 配列のまま。
-fn os_layout(cx: &mut gpui::App) -> (String, String) {
-    // キーボードが従う、アプリが受け取った OS の配列（Wayland ではコンポジタの配列）。受け取る前は、Linux では
-    // 同じ順で調べた配列を見込む（外部コマンドを実行するので 1 回だけ調べる）。
-    let layout = ui::keyboard::system_keyboard(cx).layout;
-    #[cfg(target_os = "linux")]
-    let layout = layout.or_else(|| {
-        static DETECTED: std::sync::OnceLock<Option<(String, String)>> = std::sync::OnceLock::new();
-        DETECTED
-            .get_or_init(kernel::subsystems::os::keyboard::detect_layout)
-            .clone()
-    });
-    layout.unwrap_or_else(|| ("us".into(), String::new()))
+/// 表示中の（読み込みの済んだ）キーボードの配列（配列名とバリアント）。
+fn shown_layout(cx: &mut gpui::App) -> Option<(String, String)> {
+    ui::keyboard::shown_keyboard(cx, |k| (k.layout.name.clone(), k.layout.variant.clone()))
+}
+
+/// キーボードが従う OS の配列（Wayland ではコンポジタの配列）を受け取り、キーボードがそれを読み込み終えるのを待って、
+/// その配列を返す。キーボードは US 配列で始まるので、OS の配列を受け取る前の US 配列を、読み込み終えた配列と取り違えない
+/// よう、受け取るまで（最大 3 秒）待つ。OS の配列が分からなければ `None`（キーボードは US 配列のまま、打てない）。
+/// `XKB_DEFAULT_LAYOUT` で頼んだ配列と違えば、名前と中身が食い違わないよう失敗にする。
+fn os_layout(remote: &Sender<ui::Remote>) -> Option<(String, String)> {
+    let start = Instant::now();
+    let layout = loop {
+        let (system, shown) = on_app(remote, |cx| {
+            (ui::keyboard::system_keyboard(cx).layout, shown_layout(cx))
+        });
+        let wanted = match system {
+            Some(layout) => Some(layout),
+            None if start.elapsed() >= Duration::from_secs(3) => None,
+            None => {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+        };
+        if shown == Some(wanted.clone().unwrap_or_else(us)) {
+            break wanted;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the keyboard never loaded the OS layout {wanted:?} (shows {shown:?})"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    if let Ok(name) = std::env::var("XKB_DEFAULT_LAYOUT") {
+        let variant = std::env::var("XKB_DEFAULT_VARIANT").unwrap_or_default();
+        assert_eq!(
+            Some((name, variant)),
+            layout,
+            "the desktop uses another layout than XKB_DEFAULT_LAYOUT / XKB_DEFAULT_VARIANT asked for"
+        );
+    }
+    layout
+}
+
+/// OS の配列が分からないときにキーボードが見せる US 配列。
+fn us() -> (String, String) {
+    ("us".into(), String::new())
+}
+
+/// 画像の名前に使う、配列（とバリアント）とテーマの印。英数字と `-`・`_` 以外（`/` や `..` など）は `_` にし、
+/// `target/tmp` の外に書かない。
+fn file_tag((name, variant): &(String, String), theme: Option<preferences::ThemeMode>) -> String {
+    let mut tag = name.clone();
+    if !variant.is_empty() {
+        tag = format!("{tag}-{variant}");
+    }
+    match theme {
+        Some(preferences::ThemeMode::Light) => tag.push_str("-light"),
+        Some(preferences::ThemeMode::Dark) => tag.push_str("-dark"),
+        None => {}
+    }
+    tag.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 fn set(remote: &Sender<ui::Remote>, kind: KeyboardType, stretch: f32) {
@@ -118,13 +174,6 @@ pub fn main() -> ExitCode {
     if !common::should_run("keyboard_shots") {
         return ExitCode::SUCCESS;
     }
-    let tag = match std::env::var("XKB_DEFAULT_VARIANT") {
-        Ok(variant) if !variant.is_empty() => format!(
-            "{}-{variant}",
-            std::env::var("XKB_DEFAULT_LAYOUT").unwrap_or_default()
-        ),
-        _ => std::env::var("XKB_DEFAULT_LAYOUT").unwrap_or_else(|_| "us".into()),
-    };
     let theme = std::env::var("KEYBOARD_SHOTS_THEME")
         .ok()
         .map(|t| match t.as_str() {
@@ -132,22 +181,6 @@ pub fn main() -> ExitCode {
             "dark" => preferences::ThemeMode::Dark,
             other => panic!("KEYBOARD_SHOTS_THEME must be light or dark, not {other}"),
         });
-    let tag = match theme {
-        Some(preferences::ThemeMode::Light) => format!("{tag}-light"),
-        Some(preferences::ThemeMode::Dark) => format!("{tag}-dark"),
-        None => tag,
-    };
-    // 名前に使うので、英数字と `-`・`_` 以外（`/` や `..` など）は `_` にし、`target/tmp` の外に書かない。
-    let tag: String = tag
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
     let mock = SharedMock::default();
     let observer = mock.0.clone();
     let mut config = kernel::Config::default();
@@ -189,6 +222,9 @@ pub fn main() -> ExitCode {
             });
             // テーマを切り替えたなら、色が移り終わるのを待つ。
             wait("theme", || !on_app(&remote, |cx| design::Theme::fading(cx)));
+            let os = os_layout(&remote);
+            let layout = os.clone().unwrap_or_else(us);
+            let tag = file_tag(&layout, theme);
             let size = || {
                 observer
                     .lock()
@@ -208,22 +244,17 @@ pub fn main() -> ExitCode {
                     }
                     std::thread::sleep(Duration::from_millis(20));
                 }
-                // キーボードは US 配列で始まり、OS の配列が分かると読み込みなおす（大きさは読み込む前から決まるため、
-                // 大きさだけでは分からない）。OS の配列を読み込み終えるのを待ち、その後に描いた絵が届くのを待つ。
+                // 大きさは配列を読み込む前から決まるので、OS の配列を読み込み終えた（読み込みなおしていない）のを
+                // 確かめ、その後に描いた絵が届くのを待つ。
                 let deadline = Instant::now() + Duration::from_secs(10);
                 loop {
-                    let (shown, wanted) = on_app(&remote, |cx| {
-                        let shown = ui::keyboard::shown_keyboard(cx, |k| {
-                            (k.layout.name.clone(), k.layout.variant.clone())
-                        });
-                        (shown, os_layout(cx))
-                    });
-                    if shown.as_ref() == Some(&wanted) {
+                    let shown = on_app(&remote, shown_layout);
+                    if shown.as_ref() == Some(&layout) {
                         break;
                     }
                     assert!(
                         Instant::now() < deadline,
-                        "{name}: the keyboard never loaded {wanted:?} (shows {shown:?})"
+                        "{name}: the keyboard does not show {layout:?} (shows {shown:?})"
                     );
                     std::thread::sleep(Duration::from_millis(20));
                 }
@@ -287,6 +318,12 @@ pub fn main() -> ExitCode {
                 );
             }
             println!("keyboard_shots: {tag} stretched: {stepped}");
+            // OS の配列が分からなければ、キーボードはキーを受け付けない（押した字が OS の配列とずれるため）。
+            // Shift を押しても変わらないので、動きは撮らない。
+            if os.is_none() {
+                println!("keyboard_shots: {tag} the OS layout is unknown, so the keyboard does not type; no Shift recording");
+                return;
+            }
 
             // 動き: コンパクトで左の Shift を 3 回押す（次の 1 打だけ → 固定 → 解除）。
             assert!(shoot(

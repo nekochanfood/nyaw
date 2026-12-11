@@ -88,10 +88,11 @@ fn iso(keyboard: &Keyboard) -> bool {
     !matches!(keyboard.layout.model(), "pc104" | "jp106" | "kr106")
 }
 
-/// `stretch`（1u）は右端を伸ばす量。6 角形の Enter のときだけ呼び出し側（[`Keyboard::keycaps`]）が 0 より大きくする。
+/// `stretch`（1u）は右端を伸ばす量で、[`Keyboard::stretch`] で整える（6 角形の Enter のときだけ伸ばす）。
 /// メインのキーの右端に並ぶキー（Backspace・Enter・右 Shift・右 Ctrl）を右へ伸ばし、その右のキーを右へずらす。
 /// F キーの段は伸ばさない。
 pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType, stretch: f32) -> Vec<Keycap> {
+    let stretch = keyboard.stretch(stretch);
     let mut caps = Vec::new();
     let mut add = |name: &str, x, y, width, height| {
         if let Some(code) = keyboard.code(name) {
@@ -355,6 +356,13 @@ mod tests {
             keyboard.keycaps(KeyboardType::Full, 0.),
             keyboard.keycaps(KeyboardType::Full, 1.),
         );
+        // 直に呼んでも ANSI は伸びない。
+        for (a, b) in keycaps(&keyboard, KeyboardType::Full, 1.)
+            .iter()
+            .zip(&after)
+        {
+            assert_eq!((a.x, a.width), (b.x, b.width), "us: {}", a.name);
+        }
         for (a, b) in before.iter().zip(&after) {
             assert_eq!((a.x, a.width), (b.x, b.width), "us: {}", a.name);
         }
