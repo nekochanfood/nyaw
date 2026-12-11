@@ -1896,9 +1896,10 @@ end }
     assert!(cx.debug_bounds("secret-pw").is_some());
     // 読み直しても、残した値を読める。
     cx.update(|_, cx| {
-        assert_eq!(
-            cx.global::<Plugins>().stored["com.example.form"].get("name"),
-            Some(&"ac".to_string())
+        let kept = &cx.global::<Plugins>().stored["com.example.form"];
+        assert!(
+            matches!(kept, storage::Stored::Ready { values, writable: true }
+            if values.get("name").map(String::as_str) == Some("ac"))
         );
         load_now(&dir, Source::Dev, cx);
     });

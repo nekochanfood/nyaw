@@ -312,3 +312,28 @@ fn render_cost() {
     }
     println!("render + parse: {:?} / call", begin.elapsed() / runs);
 }
+
+/// 描画の中では、値を残すこととバーに出すかを変えることはできない（描き終えたときに書かないため）。ほかのときは書け、
+/// 変えたことを一度だけ知らせる。
+#[test]
+fn storage_and_bar_are_refused_while_rendering() {
+    let vm = start("").unwrap();
+    let set: Function = vm
+        .lua
+        .load("return function() nyaw.storage.set('k', 'v'); nyaw.bar.visible(true) end")
+        .eval()
+        .unwrap();
+    vm.set_rendering(true);
+    assert!(vm.call::<()>(&set, (), "en").is_err());
+    assert_eq!(vm.take_storage(), None);
+    vm.set_rendering(false);
+    vm.call::<()>(&set, (), "en").unwrap();
+    let stored = vm.take_storage().unwrap();
+    assert_eq!(stored.get("k").map(String::as_str), Some("v"));
+    assert_eq!(vm.take_storage(), None);
+    assert!(vm.take_bar_changed());
+    assert_eq!(vm.bar(), Some(true));
+    // 書けなかったら、次にもう一度書かせる。
+    vm.retry_storage();
+    assert!(vm.take_storage().is_some());
+}

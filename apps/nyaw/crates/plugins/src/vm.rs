@@ -134,6 +134,8 @@ struct Shared {
     /// `nyaw.bar.visible` の値（`None` は固定に従う）と、前回から変えたか。
     bar: Cell<Option<bool>>,
     bar_changed: Cell<bool>,
+    /// 描画（ページと文字盤の `render`）を呼んでいる間。
+    rendering: Cell<bool>,
     /// `init.luau` を実行している間（文字盤はこの間だけ登録できる）。
     loading: Cell<bool>,
     timers: RefCell<HashMap<u64, (Function, bool)>>,
@@ -278,6 +280,11 @@ impl Vm {
         bar.set(
             "visible",
             lua.create_function(move |_, visible: Option<bool>| {
+                if shared.rendering.get() {
+                    return Err(mlua::Error::runtime(
+                        "nyaw.bar.visible cannot be called while rendering",
+                    ));
+                }
                 if shared.bar.replace(visible) != visible {
                     shared.bar_changed.set(true);
                 }
@@ -971,6 +978,12 @@ impl Vm {
         )?;
         let shared = self.shared.clone();
         let set = move |_: &Lua, (key, value): (mlua::LuaString, Option<mlua::LuaString>)| {
+            // 描画の中で変えても、描き終えたときには書かないので、受け付けない。
+            if shared.rendering.get() {
+                return Err(mlua::Error::runtime(
+                    "nyaw.storage.set cannot be called while rendering",
+                ));
+            }
             let key_len = key.as_bytes().len();
             if key_len == 0 || key_len > 128 {
                 return Err(mlua::Error::runtime("a storage key must be 1 to 128 bytes"));
@@ -1017,6 +1030,16 @@ impl Vm {
     /// `nyaw.bar.visible` の値（`None` は固定に従う）。
     pub fn bar(&self) -> Option<bool> {
         self.shared.bar.get()
+    }
+
+    /// 書けなかった `nyaw.storage` の値を、次の呼び出しの後にもう一度書かせる。
+    pub fn retry_storage(&self) {
+        self.shared.storage_changed.set(true);
+    }
+
+    /// 描画の中で呼んでいるか（`nyaw.storage.set` と `nyaw.bar.visible` は描画の中では呼べない）。
+    pub fn set_rendering(&self, rendering: bool) {
+        self.shared.rendering.set(rendering);
     }
 
     /// 前回から `nyaw.bar.visible` を変えたか。
