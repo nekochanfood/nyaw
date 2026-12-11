@@ -493,16 +493,22 @@ impl Vm {
                     net::MAX_BODY
                 )));
             }
+            // 閉じた WebSocket へは送らない（エラーにはしない。閉じた知らせが届く前に送ることがあるため）。
+            if !shared.sockets.borrow().contains_key(&id) {
+                return Ok(());
+            }
+            // 上限は送信の数だけに数える（閉じる頼みは WebSocket ごとに 1 つで、数は限られる）。
             let mut ops = shared.socket_ops.borrow_mut();
-            if ops.len() >= MAX_SOCKET_OPS {
+            let sends = ops
+                .iter()
+                .filter(|op| matches!(op, SocketOp::Send(..)))
+                .count();
+            if sends >= MAX_SOCKET_OPS {
                 return Err(mlua::Error::runtime(format!(
-                    "more than {MAX_SOCKET_OPS} socket operations in one call"
+                    "more than {MAX_SOCKET_OPS} sends in one call"
                 )));
             }
-            // 閉じた WebSocket へは送らない（エラーにはしない。閉じた知らせが届く前に送ることがあるため）。
-            if shared.sockets.borrow().contains_key(&id) {
-                ops.push(SocketOp::Send(id, text));
-            }
+            ops.push(SocketOp::Send(id, text));
             Ok(())
         };
         ws.set("send", lua.create_function(send)?)?;
@@ -510,7 +516,7 @@ impl Vm {
         ws.set(
             "close",
             lua.create_function(move |_, id: u64| {
-                // 同じ WebSocket を閉じる頼みは 1 つにまとめる（送信の数の上限に達していても、最初の 1 つは受け付ける）。
+                // 同じ WebSocket を閉じる頼みは 1 つにまとめる（送信の数の上限には数えない）。
                 let open = shared.sockets.borrow().contains_key(&id);
                 let mut ops = shared.socket_ops.borrow_mut();
                 if open && !ops.contains(&SocketOp::Close(id)) {
