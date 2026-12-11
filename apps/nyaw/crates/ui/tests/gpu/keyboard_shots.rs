@@ -263,22 +263,41 @@ pub fn main() -> ExitCode {
                 // 色や大きさの動きが済むよう、描けた絵が 0.6 秒変わらなくなるまで待って写す。
                 let mut last: Option<(Vec<u8>, Instant)> = None;
                 loop {
-                    {
+                    let still = {
                         let m = observer.lock().unwrap();
                         let texture = m.overlays[KEYBOARD].texture.as_ref().unwrap();
                         if (texture.width, texture.height) == want && keys_drawn(texture) {
                             match &last {
                                 Some((rgba, since)) if *rgba == texture.rgba => {
-                                    if since.elapsed() >= Duration::from_millis(600) {
-                                        save(texture, name);
-                                        return true;
-                                    }
+                                    since.elapsed() >= Duration::from_millis(600)
                                 }
-                                _ => last = Some((texture.rgba.clone(), Instant::now())),
+                                _ => {
+                                    last = Some((texture.rgba.clone(), Instant::now()));
+                                    false
+                                }
                             }
                         } else {
                             last = None;
+                            false
                         }
+                    };
+                    if still {
+                        // OS の配列が遅れて届くと、撮る間に配列が替わりうる。替わっていれば、別の配列の絵をこの配列の
+                        // 名前で残さない。確かめた後も同じ絵なら、確かめた配列の絵。
+                        let shown = on_app(&remote, shown_layout);
+                        assert_eq!(
+                            shown.as_ref(),
+                            Some(&layout),
+                            "{name}: the keyboard changed its layout while being shot"
+                        );
+                        let m = observer.lock().unwrap();
+                        let texture = m.overlays[KEYBOARD].texture.as_ref().unwrap();
+                        if last.as_ref().is_some_and(|(rgba, _)| *rgba == texture.rgba) {
+                            save(texture, name);
+                            return true;
+                        }
+                        drop(m);
+                        last = None;
                     }
                     assert!(
                         Instant::now() < deadline,
@@ -397,6 +416,11 @@ pub fn main() -> ExitCode {
                 }
             }
             println!("keyboard_shots: {} frames", frames.len());
+            assert_eq!(
+                on_app(&remote, shown_layout).as_ref(),
+                Some(&layout),
+                "the keyboard changed its layout while the Shift recording was made"
+            );
             for (i, rgba) in frames.into_iter().enumerate() {
                 let texture = kernel::vr::mock::MockTexture {
                     width: w,

@@ -436,12 +436,18 @@ pub fn run_shell(
                             // 読み戻しは GPU 完了を待たず 1 フレーム遅れで返す。描画結果は次のフレームで受け取る。
                             // 前の結果を受け取り済みなら、この描画で返る絵はない（`None`）。
                             let frame = read_back(window);
-                            collecting.insert(panel);
-                            if let Some(drawn) = drawn {
-                                from = previous
-                                    .or_else(|| matches!(frame, Ok(Some(_))).then_some(drawn));
-                                if previous.is_some() || matches!(frame, Ok(None)) {
-                                    pending.insert(panel, drawn);
+                            if frame.is_err() {
+                                // 失敗では、前の読み戻しが残ったか、いまの描画の読み戻しが積まれたかが分からない。
+                                // 残った読み戻しを受け取って捨て、次に届く絵と描画の番号をずらさない。
+                                collect(window);
+                            } else {
+                                collecting.insert(panel);
+                                if let Some(drawn) = drawn {
+                                    from = previous
+                                        .or_else(|| matches!(frame, Ok(Some(_))).then_some(drawn));
+                                    if previous.is_some() || matches!(frame, Ok(None)) {
+                                        pending.insert(panel, drawn);
+                                    }
                                 }
                             }
                             stages.draw += scene - t;
