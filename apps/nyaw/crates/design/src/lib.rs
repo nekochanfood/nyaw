@@ -185,9 +185,6 @@ impl Theme {
             accent_solid_hover: f.hover,
             accent_solid_active: f.active,
             on_accent: f.on,
-            // 選んだ色はそのまま使うので、スイッチのオフの溝（`groove`）が塗りと並べば、溝の側を離す（プラグインのテーマは
-            // 組み込みと違う溝を持てる）。
-            groove: custom::apart(self.groove, f.solid),
             ..self
         }
     }
