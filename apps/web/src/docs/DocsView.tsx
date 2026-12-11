@@ -9,11 +9,11 @@ import { getDocEntry } from "@/docs/collection";
 import { DocsBar } from "@/docs/DocsBar";
 import { DocsSidebar } from "@/docs/DocsNav";
 import { DocsToc } from "@/docs/DocsToc";
-import { Mark } from "@/docs/Marks";
 import { type EnvAxis } from "@/docs/docEnv";
 import { EnvBar } from "@/docs/EnvSwitch";
 import type { getDocsPage } from "@/docs/getDocsPage";
 import { mdxComponents } from "@/docs/mdx";
+import { QABadge } from "@/docs/QA";
 import { outlineHeadings } from "@/docs/outline";
 import { docsTranslations } from "@/docs/translations";
 import { useReadingPosition } from "@/docs/useReadingPosition";
@@ -84,7 +84,7 @@ function Article({
     >
       <div data-docs-title className="flex flex-col gap-3">
         <DocsTitle>
-          {question && <Mark n="Q" />}
+          {question && <QABadge kind="Q" />}
           {page.title}
         </DocsTitle>
         {env.length > 0 && <EnvBar axes={env} />}
