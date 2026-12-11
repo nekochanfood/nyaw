@@ -30,7 +30,7 @@ const MAX_TIMERS: usize = 256;
 /// 1 回の呼び出しで頼める `nyaw.media` の操作の数。
 const MEDIA_CALLS: usize = 8;
 /// 1 つのプラグインが同時に送れる HTTP の要求の数と、要求のヘッダーの数と長さ（バイト）。
-const MAX_REQUESTS: usize = 4;
+pub(crate) const MAX_REQUESTS: usize = 4;
 const MAX_HEADERS: usize = 32;
 const MAX_HEADER: usize = 4096;
 /// 1 つのプラグインが登録できる文字盤の数と、文字盤の ID の長さ（バイト）。

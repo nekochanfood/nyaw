@@ -58,11 +58,24 @@ pub fn origin(url: &str, path_ok: bool) -> Option<String> {
     if authority.contains('@') {
         return None;
     }
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((host, port)) if !host.ends_with(']') || host.starts_with('[') => {
-            (host, Some(port.parse::<u16>().ok().filter(|&p| p != 0)?))
+    // IPv6 は `[...]` の中にも `:` があるので、`]` までをホストとし、その後の `:` だけをポートとして読む。
+    let (host, port) = match authority.strip_prefix('[') {
+        Some(rest) => {
+            let (inner, after) = rest.split_once(']')?;
+            let port = match after {
+                "" => None,
+                p => Some(p.strip_prefix(':')?),
+            };
+            (format!("[{inner}]"), port)
         }
-        _ => (authority, None),
+        None => match authority.rsplit_once(':') {
+            Some((host, port)) => (host.to_string(), Some(port)),
+            None => (authority.to_string(), None),
+        },
+    };
+    let port = match port {
+        Some(p) => Some(p.parse::<u16>().ok().filter(|&p| p != 0)?),
+        None => None,
     };
     let host = host.to_ascii_lowercase();
     let valid = !host.is_empty()
@@ -233,6 +246,16 @@ mod tests {
             origin("http://[::1]:8080/", true).as_deref(),
             Some("http://[::1]:8080")
         );
+        // IPv6 でもポートを省けば既定のポート。
+        assert_eq!(
+            origin("http://[::1]", false).as_deref(),
+            Some("http://[::1]:80")
+        );
+        assert_eq!(
+            origin("http://[::1]/a", true),
+            origin("http://[::1]:80", false)
+        );
+        assert_eq!(origin("http://[::1]x", false), None);
     }
 
     #[test]
