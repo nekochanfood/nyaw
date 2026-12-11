@@ -4,7 +4,7 @@
 //! 新しい環境への対応は各サブシステム内に閉じ、上位層で環境ごとに分岐しない。
 
 pub use {
-    apps, audio, desktop, diagnostics, input, keyboard, media, notifications, os, rendering,
+    apps, audio, desktop, diagnostics, input, keyboard, media, net, notifications, os, rendering,
     update, vr, wm,
 };
 

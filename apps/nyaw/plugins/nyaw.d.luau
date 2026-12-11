@@ -135,6 +135,14 @@ type ArcProps = {
 	color: Color?,
 	opacity: number?,
 }
+type HttpRequest = {
+	url: string,
+	method: ("GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD")?,
+	headers: { [string]: string }?,
+	body: string?,
+}
+-- 応答（status、headers、body）か、送れなかったときは error だけ。
+type HttpResponse = { status: number?, headers: { [string]: string }?, body: string?, error: string? }
 type SwitchProps = { id: string, on: boolean?, on_change: ((on: boolean) -> ())? }
 type SliderProps = { id: string, value: number?, on_change: ((value: number) -> ())? }
 
@@ -172,6 +180,12 @@ declare nyaw: {
 		switch: (forward: boolean) -> (),
 		-- 再生中のアプリのウィンドウを開く。
 		open_app: () -> (),
+	},
+	-- plugin.toml の connect に書いた http か https のオリジンへの要求（connect に http(s) を書いたときだけある）。
+	-- 要求は別のスレッドで送り、応答か失敗が来たら callback を呼ぶ。同時に 4 つまで、本文は 1 MiB まで、15 秒で失敗に
+	-- する。リダイレクトはたどらない（3xx をそのまま返す）。render の中で頼んだ要求は送らない。戻り値は要求の ID。
+	http: {
+		request: (spec: HttpRequest, callback: (response: HttpResponse) -> ()) -> number,
 	},
 	ui: {
 		column: (props: StackProps) -> Element,

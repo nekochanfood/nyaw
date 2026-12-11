@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use gpui::{App, BorrowAppContext, Global, Task, WeakEntity};
 use kernel::PanelId;
-use kernel::subsystems::os;
+use kernel::subsystems::{net, os};
 use mlua::{Function, Value};
 
 use tree::Node;
@@ -817,6 +817,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
     });
     for (key, timers) in started {
         start_timers(&key, timers, cx);
+        send_requests(&key, cx);
     }
     if touched.is_empty() {
         return false;
@@ -1365,6 +1366,7 @@ pub(crate) fn call(
     });
     let (timers, calls) = done.unwrap_or_default();
     start_timers(key, timers, cx);
+    send_requests(key, cx);
     media::dispatch(calls, from, cx);
     notify(key, cx);
 }
@@ -1513,6 +1515,7 @@ fn run(
         let called = call(vm, lang).map_err(|e| e.to_string());
         let timers = vm.take_started();
         vm.take_media_calls();
+        vm.drop_requests();
         let result = match called {
             Ok(None) => return (Err(missing.to_string()), timers),
             Ok(Some(value)) => parse(value),
@@ -1531,6 +1534,107 @@ fn run(
         faces_changed(cx);
     }
     result
+}
+
+/// プラグイン `key` が頼んだ HTTP の要求を、別のスレッドで送る。応答（か失敗）が来たら、頼んだ読み込みのまま動いていれば、
+/// 渡された関数を呼ぶ（読み直したり止めたりしたら呼ばない）。
+fn send_requests(key: &str, cx: &mut App) {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        let requests = plugin.vm.as_ref()?.take_requests();
+        // 送る直前に、今の許可を確かめる（ほかの nyaw が許可を取り消し、読み直す前の VM が頼んだ要求は送らない）。
+        let allowed = plugin.source != Source::Installed
+            || (plugin.manifest.as_ref())
+                .is_some_and(|m| approved(m, &plugin.dir, &plugins.approvals));
+        Some((requests, plugin.generation, allowed))
+    });
+    let Some((requests, generation, allowed)) = found else {
+        return;
+    };
+    for (id, request) in requests {
+        // 同時に送れる数は、読み直しをまたいでプラグインごとに数える（古い読み込みの通信も、終わるまで数に入れる）。
+        let busy = cx
+            .default_global::<InFlight>()
+            .0
+            .get(key)
+            .copied()
+            .unwrap_or(0);
+        let refused = if !allowed {
+            Some("the plugin is no longer enabled".to_string())
+        } else if busy >= vm::MAX_REQUESTS {
+            Some(format!(
+                "more than {} requests are pending",
+                vm::MAX_REQUESTS
+            ))
+        } else {
+            None
+        };
+        if let Some(reason) = refused {
+            // 断った失敗も、この呼び出しの中では渡さない（渡した関数がすぐ頼み直すと、同じ呼び出しの中で送る処理に
+            // 戻り続けるため）。少し待ってから、ほかの応答と同じく、頼んだ読み込みのまま動いているときに渡す。
+            let owner = key.to_string();
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(REFUSED_DELAY).await;
+                cx.update(|cx| respond(&owner, generation, id, Err(reason), cx))
+            })
+            .detach();
+            continue;
+        }
+        *cx.default_global::<InFlight>()
+            .0
+            .entry(key.to_string())
+            .or_default() += 1;
+        let sent = cx
+            .background_executor()
+            .spawn(async move { net::http(&request) });
+        let owner = key.to_string();
+        cx.spawn(async move |cx| {
+            let result = sent.await;
+            cx.update(|cx| {
+                if let Some(n) = cx.default_global::<InFlight>().0.get_mut(&owner) {
+                    *n = n.saturating_sub(1);
+                }
+                respond(&owner, generation, id, result, cx);
+            })
+        })
+        .detach();
+    }
+}
+
+/// 送らずに断った要求に失敗を渡すまでの間（すぐ頼み直すプラグインが、メインスレッドを使い続けないため）。
+const REFUSED_DELAY: Duration = Duration::from_millis(250);
+
+/// プラグインごとの、送っていて応答を待っている HTTP の要求の数（読み直しをまたいで数える）。
+#[derive(Default)]
+struct InFlight(HashMap<String, usize>);
+
+impl Global for InFlight {}
+
+/// 要求 `id` の結果を渡して、プラグイン `key` の関数を呼ぶ（頼んだ読み込みのまま動いているときだけ）。結果を Luau の
+/// 値にできなければ（メモリーの上限など）、プラグインを止めて理由を出す。
+fn respond(
+    key: &str,
+    generation: u64,
+    id: u64,
+    result: Result<net::Response, String>,
+    cx: &mut App,
+) {
+    let reply = cx.try_global::<Plugins>().is_some().then(|| {
+        cx.update_global::<Plugins, _>(|plugins, _| {
+            let plugin = plugins.find_mut(key)?;
+            match plugin.running(generation)?.response(id, result) {
+                Ok(reply) => reply,
+                Err(e) => {
+                    plugin.fail(e.to_string());
+                    None
+                }
+            }
+        })
+    });
+    match reply.flatten() {
+        Some((f, args)) => call(key, generation, &f, args, None, cx),
+        None => notify(key, cx),
+    }
 }
 
 /// 動き始めたタイマーを待つ。プラグインを止めたり読み直したりしたら、タスクを捨てて待つのをやめる（[`Plugins::prune`]）。
