@@ -6,9 +6,9 @@ use std::sync::Arc;
 use design::components::{self, Variant};
 use design::{Theme, font_size, icons, spacing};
 use gpui::{
-    AnyElement, App, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderImage,
-    StatefulInteractiveElement, Styled, StyledImage, Window, div, img, prelude::FluentBuilder, px,
-    rgba,
+    AnyElement, App, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, RenderImage, StatefulInteractiveElement, Styled, StyledImage, Window, div, img,
+    prelude::FluentBuilder, px, rgba,
 };
 use mlua::{Function, Table, Value};
 
@@ -163,6 +163,17 @@ pub enum Node {
         id: String,
         value: f32,
         on_change: Option<Function>,
+    },
+    /// 文字の入力欄。値はプラグインが持ち、打つたびに新しい値を `on_change` に渡す（描き直すと、渡した値が出る）。
+    Input {
+        id: String,
+        value: String,
+        placeholder: Option<String>,
+        /// 打った文字を伏せて出す（パスワード）。
+        secret: bool,
+        on_change: Option<Function>,
+        /// Enter を押したとき、今の値を渡す。
+        on_submit: Option<Function>,
     },
     /// 文字盤の図形（文字盤でだけ使える）。文字盤全体（`ui.layers` の中なら、その範囲）に重ねて描く。
     Shape {
@@ -350,7 +361,19 @@ impl Node {
             Node::Progress { .. }
             | Node::Button { .. }
             | Node::Switch { .. }
-            | Node::Slider { .. } => {}
+            | Node::Slider { .. }
+            | Node::Input { .. } => {}
+        }
+    }
+
+    /// 木の中の入力欄の ID（ページが、入力欄ごとのフォーカスを描く前に用意するため）。
+    pub fn input_ids(&self, out: &mut Vec<String>) {
+        match self {
+            Node::Stack { children, .. } | Node::Layers { children, .. } => {
+                children.iter().for_each(|c| c.input_ids(out));
+            }
+            Node::Input { id, .. } => out.push(id.clone()),
+            _ => {}
         }
     }
 
@@ -563,6 +586,20 @@ impl Parser {
                 value: fraction(&t, k)?,
                 on_change: function(&t, "on_change", k)?,
             },
+            "input" => {
+                let value = self.string(&t, "value", k)?.unwrap_or_default();
+                if value.len() > MAX_INPUT {
+                    return Err(format!("{k}: value is longer than {MAX_INPUT} bytes"));
+                }
+                Node::Input {
+                    id: self.id(&t, k)?,
+                    value,
+                    placeholder: self.string(&t, "placeholder", k)?,
+                    secret: flag(&t, "secret", k)?,
+                    on_change: function(&t, "on_change", k)?,
+                    on_submit: function(&t, "on_submit", k)?,
+                }
+            }
             _ => return Err(format!("unknown ui element kind {kind:?}")),
         })
     }
@@ -699,9 +736,18 @@ fn function(t: &Table, key: &str, kind: &str) -> Result<Option<Function>, String
     }
 }
 
+/// 入力欄の値の長さの上限（バイト）。
+pub const MAX_INPUT: usize = 1024;
+
 /// 部品の操作を受け取る（押下、切り替え、値の変化）。
 pub trait Handler: Clone + 'static {
     fn call(&self, f: &Function, args: Value, window: &mut Window, cx: &mut App);
+    /// 文字列を渡して呼ぶ（入力欄。Luau の文字列は VM で作るので、呼ぶ側に任せる）。
+    fn call_text(&self, f: &Function, text: String, window: &mut Window, cx: &mut App);
+    /// 入力欄 `id` のフォーカス（用意していなければ `None`。入力欄は操作できない）。
+    fn focus(&self, id: &str) -> Option<FocusHandle>;
+    /// 入力欄を押したとき: フォーカスを移し、仮想キーボードを出す。
+    fn edit(&self, focus: &FocusHandle, window: &mut Window, cx: &mut App);
 }
 
 /// [`Node`] を GPUI の要素にする。`images` は `ui.image` に出す画像。
@@ -1040,7 +1086,101 @@ fn build(
             })
             .into_any_element()
         }
+        Node::Input {
+            id,
+            value,
+            placeholder,
+            secret,
+            on_change,
+            on_submit,
+        } => input(
+            theme,
+            handler,
+            id,
+            value,
+            placeholder,
+            secret,
+            on_change,
+            on_submit,
+        ),
     }
+}
+
+/// 文字の入力欄。押すとフォーカスを移して仮想キーボードを出し、打った文字で値を変えて `on_change` に渡す。
+#[allow(clippy::too_many_arguments)]
+fn input(
+    theme: &Theme,
+    handler: &impl Handler,
+    id: String,
+    value: String,
+    placeholder: Option<String>,
+    secret: bool,
+    on_change: Option<Function>,
+    on_submit: Option<Function>,
+) -> AnyElement {
+    let empty = value.is_empty();
+    let shown = if empty {
+        placeholder.unwrap_or_default()
+    } else if secret {
+        "•".repeat(value.chars().count())
+    } else {
+        value.clone()
+    };
+    let mut field = div()
+        .id(gpui::SharedString::from(id.clone()))
+        .debug_selector({
+            let id = id.clone();
+            move || id
+        })
+        .h(px(components::NAV_BAR_HEIGHT - 2.0 * spacing::SM))
+        .flex()
+        .items_center()
+        .px(px(spacing::LG))
+        .rounded(px(design::radius::FULL))
+        .bg(rgba(theme.control))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .when(empty, |d| d.text_color(rgba(theme.neutral_text_low)))
+                .child(shown),
+        );
+    if let Some(focus) = handler.focus(&id) {
+        let h = handler.clone();
+        let target = focus.clone();
+        field = field
+            .track_focus(&focus)
+            .on_click(move |_, window, cx| h.edit(&target, window, cx));
+        let h = handler.clone();
+        field = field.on_key_down(move |event: &KeyDownEvent, window, cx| {
+            let modifiers = &event.keystroke.modifiers;
+            if modifiers.control || modifiers.platform {
+                return;
+            }
+            let mut next = value.clone();
+            match event.keystroke.key.as_str() {
+                "backspace" => {
+                    next.pop();
+                }
+                "enter" => {
+                    if let Some(f) = &on_submit {
+                        h.call_text(f, value.clone(), window, cx);
+                    }
+                    return;
+                }
+                "tab" | "escape" => return,
+                _ => match &event.keystroke.key_char {
+                    Some(text) if next.len() + text.len() <= MAX_INPUT => next.push_str(text),
+                    _ => return,
+                },
+            }
+            if let Some(f) = &on_change {
+                h.call_text(f, next, window, cx);
+            }
+        });
+    }
+    field.into_any_element()
 }
 
 /// 背景の画像の上に置くボタン: 画像に埋もれないよう、反対のテーマの色を薄く敷く。

@@ -152,6 +152,16 @@ type SocketHandlers = {
 type OscArg = number | boolean | string | { int: number }
 type SwitchProps = { id: string, on: boolean?, on_change: ((on: boolean) -> ())? }
 type SliderProps = { id: string, value: number?, on_change: ((value: number) -> ())? }
+-- 文字の入力欄。値はプラグインが持つ（打つたびに on_change に新しい値を渡すので、それを value に入れて描き直す）。
+-- 押すと仮想キーボードが出る。secret なら打った文字を伏せて出す。Enter で on_submit に今の値を渡す。値は 1024 バイトまで。
+type InputProps = {
+	id: string,
+	value: string?,
+	placeholder: string?,
+	secret: boolean?,
+	on_change: ((value: string) -> ())?,
+	on_submit: ((value: string) -> ())?,
+}
 
 declare nyaw: {
 	-- ページを登録する。render は描き直すたびに呼ばれ、部品の木を返す。icon はランチャーとバーのボタンのアイコン。
@@ -166,6 +176,17 @@ declare nyaw: {
 	json: {
 		encode: (value: any) -> string,
 		decode: (text: string) -> any,
+	},
+	-- プラグインごとに残す文字列（nyaw を終えても残る）。キーは 1〜128 バイトで、キーと値を合わせて 64 KiB まで。
+	-- set に nil を渡すと消す。書いたものは、呼び終えてからファイルに書く。暗号化はしない。
+	storage: {
+		get: (key: string) -> string?,
+		set: (key: string, value: string?) -> (),
+	},
+	-- バーのボタン。visible(true) なら固定していなくても出し、visible(false) なら固定していても出さない。
+	-- visible(nil) で固定に従う（既定）。ページを登録したプラグインだけがバーに出る。
+	bar: {
+		visible: (visible: boolean?) -> (),
 	},
 	timer: {
 		-- seconds 秒後に 1 回呼ぶ。戻り値は cancel に渡す ID。
@@ -226,6 +247,7 @@ declare nyaw: {
 		button: (props: ButtonProps) -> Element,
 		switch: (props: SwitchProps) -> Element,
 		slider: (props: SliderProps) -> Element,
+		input: (props: InputProps) -> Element,
 		hand: (props: HandProps) -> Element,
 		dot: (props: DotProps) -> Element,
 		arc: (props: ArcProps) -> Element,

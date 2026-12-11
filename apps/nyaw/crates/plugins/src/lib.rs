@@ -274,6 +274,8 @@ pub struct Summary {
     pub icon: Option<String>,
     /// バーに固定している（[`pin`]）。
     pub pinned: bool,
+    /// プラグインが `nyaw.bar.visible` で決めた、バーに出すか（`None` は固定に従う）。
+    pub bar: Option<bool>,
     pub error: Option<String>,
 }
 
@@ -324,6 +326,9 @@ pub struct Plugins {
     sockets: HashMap<u64, (String, u64, net::websocket::WebSocket)>,
     /// 開いている OSCQuery のサーバー（プラグイン → 開いた読み込みと、サーバー）。落とすと止まる。
     osc_servers: HashMap<String, (u64, net::oscquery::Server)>,
+    /// `nyaw.storage` を書く先（`None` なら書かず、この起動の間だけ残す）と、読んだ値（プラグインの ID → 値）。
+    data_dir: Option<PathBuf>,
+    stored: HashMap<String, BTreeMap<String, String>>,
 }
 
 impl Global for Plugins {}
@@ -398,6 +403,7 @@ pub fn start(cx: &mut App) {
         pins,
         pin_store,
         installed_root: installed_dir(),
+        data_dir: os::config_dir().map(|d| d.join("plugin-data")),
         ..Plugins::default()
     });
     // 埋め込んだプラグインを先に読み、その ID を利用者のプラグインに使わせない。
@@ -529,22 +535,26 @@ pub fn list(cx: &App) -> Vec<Summary> {
             page: page.as_ref().map(|page| page.title.clone()),
             icon: page.and_then(|page| page.icon),
             pinned: plugins.pins.contains(&p.key()),
+            bar: p.vm.as_ref().and_then(|vm| vm.bar()),
             error: p.error.clone(),
         })
         .collect()
 }
 
-/// バーに並べるプラグイン（固定した順）。動いていて、ページを登録しているものだけ。
+/// バーに並べるプラグイン（固定した順。続けて、固定していないがプラグインが出すと決めたもの）。動いていて、ページを
+/// 登録しているものだけ。プラグインが隠したものは、固定していても出さない（`nyaw.bar.visible`）。
 pub fn bar(cx: &App) -> Vec<Summary> {
     let Some(plugins) = cx.try_global::<Plugins>() else {
         return Vec::new();
     };
     let list = list(cx);
-    (plugins.pins.iter())
+    let shown = |p: &&Summary| p.page.is_some() && p.error.is_none() && !p.disabled;
+    // 固定した順に並べ、プラグインが隠したものは除く。固定していなくても、プラグインが出すと決めたものは後ろに足す。
+    let pinned = (plugins.pins.iter())
         .filter_map(|key| list.iter().find(|p| &p.key == key))
-        .filter(|p| p.page.is_some() && p.error.is_none() && !p.disabled)
-        .cloned()
-        .collect()
+        .filter(|p| p.bar != Some(false));
+    let asked = (list.iter()).filter(|p| !p.pinned && p.bar == Some(true));
+    pinned.chain(asked).filter(shown).cloned().collect()
 }
 
 /// アイコンの名前 `name` の絵（[`ICONS`] に無ければ `None`）。
@@ -822,8 +832,18 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                         touched.push(gone);
                     }
                     let taken: Vec<String> = plugins.list.iter().map(Plugin::key).collect();
-                    let mut plugin =
-                        load(dir, source, stamp, files, &taken, &plugins.approvals, lang);
+                    let (stored, data_dir) = (&mut plugins.stored, &plugins.data_dir);
+                    let mut storage = |id: &str| read_storage(stored, data_dir.as_deref(), id);
+                    let mut plugin = load(
+                        dir,
+                        source,
+                        stamp,
+                        files,
+                        &taken,
+                        &plugins.approvals,
+                        lang,
+                        &mut storage,
+                    );
                     if requested > since {
                         plugin.stamp = RELOAD;
                         plugin.requested = requested;
@@ -843,6 +863,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
         start_timers(&key, timers, cx);
         send_requests(&key, cx);
         open_sockets(&key, cx);
+        save_storage(&key, cx);
         // 送るのはサーバーが動いている間だけなので、init.luau の中で頼んだ分も送れるよう、先にサーバーを開く。
         serve_osc(&key, cx);
         send_osc(&key, cx);
@@ -873,6 +894,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
 
 /// 読んだファイルからプラグインを作る。失敗しても一覧に残し、理由を出す。`taken` は読み込み済みの ID。
 /// インストールしたプラグインは、宣言した権限をすべて許可して有効にしたときだけ動かす（`approvals`）。
+#[allow(clippy::too_many_arguments)]
 fn load(
     dir: PathBuf,
     source: Source,
@@ -881,6 +903,7 @@ fn load(
     taken: &[String],
     approvals: &Approvals,
     lang: &'static str,
+    storage: &mut dyn FnMut(&str) -> BTreeMap<String, String>,
 ) -> Plugin {
     let mut plugin = Plugin {
         dir,
@@ -917,7 +940,13 @@ fn load(
         }
         let themes = theme::read(&files)?;
         let fonts = font::read(&files)?;
-        let vm = Vm::start(&manifest.id, &files, lang, &manifest.permissions)?;
+        let vm = Vm::start(
+            &manifest.id,
+            &files,
+            lang,
+            &manifest.permissions,
+            storage(&manifest.id),
+        )?;
         Ok(Some((vm, themes, fonts)))
     });
     match result {
@@ -1394,11 +1423,97 @@ pub(crate) fn call(
     });
     let (timers, calls) = done.unwrap_or_default();
     start_timers(key, timers, cx);
+    save_storage(key, cx);
     send_requests(key, cx);
     open_sockets(key, cx);
     send_osc(key, cx);
     media::dispatch(calls, from, cx);
     notify(key, cx);
+}
+
+/// プラグイン `id` の `nyaw.storage` の値（読んだことがあればそれを、無ければファイルから読む。読めなければ空）。
+fn read_storage(
+    stored: &mut HashMap<String, BTreeMap<String, String>>,
+    dir: Option<&Path>,
+    id: &str,
+) -> BTreeMap<String, String> {
+    stored
+        .entry(id.to_string())
+        .or_insert_with(|| {
+            let Some(path) = dir.map(|d| d.join(format!("{id}.json"))) else {
+                return BTreeMap::new();
+            };
+            match os::read_text(&path) {
+                Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+                    logger::warn!("cannot read the plugin storage", plugin = id, error = e);
+                    BTreeMap::new()
+                }),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+                Err(e) => {
+                    logger::warn!("cannot read the plugin storage", plugin = id, error = e);
+                    BTreeMap::new()
+                }
+            }
+        })
+        .clone()
+}
+
+/// プラグイン `key` が `nyaw.storage` を変えていれば、覚えている値を変え、ファイルに書く。バーに出すかを変えていれば、
+/// 描き直す。
+// ponytail: メインスレッドで書く（書くのは利用者の操作のときくらいで、ファイルは 64 KiB まで）。頻繁に書くプラグインが
+// 出てきたら、固定と同じく別のスレッドで書く。
+fn save_storage(key: &str, cx: &mut App) {
+    let changed = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        let vm = plugin.vm.as_ref()?;
+        Some((vm.take_storage(), vm.take_bar_changed()))
+    });
+    let Some((storage, bar)) = changed else {
+        return;
+    };
+    if bar {
+        cx.refresh_windows();
+    }
+    let Some(map) = storage else {
+        return;
+    };
+    let path = cx.update_global::<Plugins, _>(|plugins, _| {
+        plugins.stored.insert(key.to_string(), map.clone());
+        plugins
+            .data_dir
+            .as_ref()
+            .map(|d| d.join(format!("{key}.json")))
+    });
+    if let Some(path) = path {
+        let text = serde_json::to_string(&map).unwrap_or_default();
+        if let Err(e) = os::replace_file(&path, text) {
+            logger::warn!("cannot save the plugin storage", plugin = key, error = e);
+        }
+    }
+}
+
+/// 文字列 `text` を渡して、プラグイン `key` の関数を呼ぶ（入力欄）。文字列を VM で作れなければ（メモリーの上限など）、
+/// 呼ばない。
+pub(crate) fn call_text(
+    key: &str,
+    generation: u64,
+    f: &Function,
+    text: &str,
+    from: Option<PanelId>,
+    cx: &mut App,
+) {
+    let value = (cx.try_global::<Plugins>())
+        .and_then(|plugins| plugins.list.iter().find(|p| p.key() == key))
+        .and_then(|plugin| {
+            plugin
+                .vm
+                .as_ref()
+                .filter(|_| plugin.generation == generation)
+        })
+        .and_then(|vm| vm.text(text).ok());
+    if let Some(value) = value {
+        call(key, generation, f, value, from, cx);
+    }
 }
 
 /// プラグイン `key` が `media` の権限を宣言していれば、今の再生中のメディア（呼ぶ前に VM へ渡す）。
@@ -1507,6 +1622,11 @@ struct Inert;
 
 impl tree::Handler for Inert {
     fn call(&self, _: &Function, _: Value, _: &mut gpui::Window, _: &mut App) {}
+    fn call_text(&self, _: &Function, _: String, _: &mut gpui::Window, _: &mut App) {}
+    fn focus(&self, _: &str) -> Option<gpui::FocusHandle> {
+        None
+    }
+    fn edit(&self, _: &gpui::FocusHandle, _: &mut gpui::Window, _: &mut App) {}
 }
 
 /// プラグイン `key` の VM で `call` を呼び、戻り値を `parse` で描画木にする（[`render`] と [`face`]）。`dir` があれば、

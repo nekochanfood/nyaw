@@ -86,6 +86,7 @@ fn a_page_renders_and_handles_presses(cx: &mut TestAppContext) {
             page: Some("Counter".into()),
             icon: Some("plus".into()),
             pinned: false,
+            bar: None,
             error: None,
         }]
     );
@@ -1856,4 +1857,58 @@ end }
     click(cx, "try");
     cx.run_until_parked();
     assert!(cx.debug_bounds("refused-yes").is_some());
+}
+
+/// 入力欄: 押すと入力でき、打った文字で `on_change` を呼ぶ。伏せた欄は値を出さない。Enter で `on_submit` を呼ぶ。
+/// `nyaw.storage` は読み直しても残り、`nyaw.bar.visible` でバーに出すかを決められる。
+#[gpui::test]
+fn inputs_storage_and_bar_visibility(cx: &mut TestAppContext) {
+    let code = r#"
+local name = nyaw.storage.get("name") or ""
+local secret = ""
+local sent = "none"
+nyaw.page { title = "Form", render = function()
+    return nyaw.ui.column {
+        nyaw.ui.input { id = "name", value = name, placeholder = "Name", on_change = function(v)
+            name = v
+            nyaw.storage.set("name", v)
+        end, on_submit = function(v) sent = v end },
+        nyaw.ui.input { id = "secret", value = secret, secret = true, on_change = function(v) secret = v end },
+        nyaw.ui.text(name, { id = "name-" .. name }),
+        nyaw.ui.text(sent, { id = "sent-" .. sent }),
+        nyaw.ui.text(secret, { id = "secret-" .. secret }),
+        nyaw.ui.button { id = "hide", label = "Hide", on_press = function() nyaw.bar.visible(false) end },
+        nyaw.ui.button { id = "show", label = "Show", on_press = function() nyaw.bar.visible(true) end },
+    }
+end }
+"#;
+    let dir = plugin_dir("form", "com.example.form", code);
+    let cx = open(cx, &dir, "com.example.form");
+    click(cx, "name");
+    cx.simulate_input("ab");
+    cx.simulate_keystrokes("backspace c enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("name-ac").is_some());
+    assert!(cx.debug_bounds("sent-ac").is_some());
+    click(cx, "secret");
+    cx.simulate_input("pw");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("secret-pw").is_some());
+    // 読み直しても、残した値を読める。
+    cx.update(|_, cx| {
+        assert_eq!(
+            cx.global::<Plugins>().stored["com.example.form"].get("name"),
+            Some(&"ac".to_string())
+        );
+        load_now(&dir, Source::Dev, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("name-ac").is_some());
+    // 固定していなくても、プラグインが出すと決めればバーに出る。隠せば、固定していても出ない。
+    assert!(cx.update(|_, cx| bar(cx).is_empty()));
+    click(cx, "show");
+    assert_eq!(cx.update(|_, cx| bar(cx).len()), 1);
+    cx.update(|_, cx| pin("com.example.form", true, cx));
+    click(cx, "hide");
+    assert!(cx.update(|_, cx| bar(cx).is_empty()));
 }
