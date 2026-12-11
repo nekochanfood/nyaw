@@ -843,8 +843,9 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
         start_timers(&key, timers, cx);
         send_requests(&key, cx);
         open_sockets(&key, cx);
-        send_osc(&key, cx);
+        // 送るのはサーバーが動いている間だけなので、init.luau の中で頼んだ分も送れるよう、先にサーバーを開く。
         serve_osc(&key, cx);
+        send_osc(&key, cx);
     }
     if touched.is_empty() {
         return false;

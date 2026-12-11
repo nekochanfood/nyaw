@@ -4,6 +4,8 @@ use std::net::{SocketAddr, UdpSocket};
 
 /// 1 つのメッセージの大きさの上限（バイト。IPv4 の UDP で、分けずに送れる大きさに収める）。
 pub const MAX_PACKET: usize = 8 * 1024;
+/// 受け取る 1 つのメッセージの引数の数の上限。
+pub const MAX_ARGS: usize = 64;
 
 /// OSC の引数。
 #[derive(Debug, Clone, PartialEq)]
@@ -126,6 +128,10 @@ fn message(packet: &[u8]) -> Option<(String, Vec<Arg>)> {
         // 種類の並びが無い古い形は、引数なしとして読む。
         _ => ",".to_string(),
     };
+    // 受け取るときは、引数を 64 個までにする（真偽値は 1 バイトで書けるので、大きさの上限だけでは数を抑えられない）。
+    if tags.len() > 1 + MAX_ARGS {
+        return None;
+    }
     let mut args = Vec::new();
     for tag in tags[1..].chars() {
         let take = |rest: &mut &[u8], n: usize| -> Option<Vec<u8>> {
@@ -207,6 +213,8 @@ mod tests {
         large.extend(vec![b'a'; MAX_PACKET]);
         large.extend(b"\0\0\0\0");
         assert!(decode(&large).is_empty());
+        let many = encode("/x", &vec![Arg::Bool(true); MAX_ARGS + 1]).unwrap();
+        assert!(decode(&many).is_empty());
 
         let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
         let addr = receiver.local_addr().unwrap();
