@@ -1733,7 +1733,15 @@ fn serve_osc(key: &str, cx: &mut App) {
         return;
     };
     let (server, rx) = match net::oscquery::serve(&name, addresses) {
-        Ok(opened) => opened,
+        Ok((server, rx)) => {
+            if !server.announced() && !cfg!(test) {
+                logger::warn!(
+                    "the OSCQuery server is open but not announced over mDNS",
+                    plugin = key
+                );
+            }
+            (server, rx)
+        }
         Err(e) => {
             logger::warn!("cannot open the OSCQuery server", plugin = key, error = e);
             return;

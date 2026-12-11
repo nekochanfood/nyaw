@@ -36,9 +36,18 @@ struct Mdns {
     found: Arc<Mutex<HashMap<String, SocketAddr>>>,
 }
 
+/// プロセスで 1 つの mDNS。始められなければ、次に呼んだときに始め直す（一時的な失敗から戻れるように）。
 fn mdns() -> Result<&'static Mdns, String> {
-    static MDNS: OnceLock<Result<Mdns, String>> = OnceLock::new();
-    MDNS.get_or_init(|| {
+    static MDNS: OnceLock<Mdns> = OnceLock::new();
+    static STARTING: Mutex<()> = Mutex::new(());
+    if let Some(m) = MDNS.get() {
+        return Ok(m);
+    }
+    let _starting = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(m) = MDNS.get() {
+        return Ok(m);
+    }
+    let started = (|| {
         let daemon = ServiceDaemon::new().map_err(|e| e.to_string())?;
         let found = Arc::new(Mutex::new(HashMap::new()));
         let events = daemon.browse(OSC_TYPE).map_err(|e| e.to_string())?;
@@ -63,10 +72,9 @@ fn mdns() -> Result<&'static Mdns, String> {
                 }
             }
         });
-        Ok(Mdns { daemon, found })
-    })
-    .as_ref()
-    .map_err(Clone::clone)
+        Ok::<_, String>(Mdns { daemon, found })
+    })()?;
+    Ok(MDNS.get_or_init(|| started))
 }
 
 /// `<名前>._osc._udp.local.` の、読める名前（名前の中の `.` は `\.` と書かれているので、区切りの `.` だけを外す）。
@@ -129,6 +137,11 @@ impl Server {
     /// mDNS で知らせているサービス名。
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// mDNS で LAN に知らせられたか（偽なら、ポートを直接指定したときだけ届く）。
+    pub fn announced(&self) -> bool {
+        !self.fullnames.is_empty()
     }
 
     /// OSC を受け取る UDP のポート。
