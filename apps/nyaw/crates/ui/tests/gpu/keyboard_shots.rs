@@ -101,7 +101,7 @@ fn redraw(
 fn redraw_in(
     remote: &Sender<ui::Remote>,
     observer: &Arc<Mutex<kernel::vr::mock::MockBackend>>,
-    (layout, generation): &((String, String), u64),
+    (layout, generation): &((String, String), (u64, u64)),
     what: &str,
     prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
 ) -> kernel::vr::mock::MockTexture {

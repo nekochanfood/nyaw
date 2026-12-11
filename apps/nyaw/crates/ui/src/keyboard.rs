@@ -308,18 +308,20 @@ pub fn shown_keyboard<R>(cx: &App, read: impl FnOnce(&Keyboard) -> R) -> Option<
         .map(read)
 }
 
-/// 出しているキーボードが配列を選んだ回数（読み込みの世代）。配列が替わって戻っても数は戻らないので、前後で比べれば
-/// 間に別の配列を読み込んだことが分かる。キーボードを出していない間は `None`。
-pub fn shown_generation(cx: &App) -> Option<u64> {
+/// 出しているキーボードの読み込みの世代（キーボードを出した回数と、そのキーボードが配列を選んだ回数）。配列が替わって
+/// 戻っても、閉じて同じ配列で出し直しても値は戻らないので、前後で比べれば間に配列を読み込みなおしたことが分かる。
+/// キーボードを出していない間は `None`。
+pub fn shown_generation(cx: &App) -> Option<(u64, u64)> {
     let routing = cx.try_global::<InputRouting>()?;
-    let panel = routing.active?.panel?;
+    let session = routing.active?;
+    let panel = session.panel?;
     let view = routing
         .view
         .as_ref()
         .filter(|(p, _)| *p == panel)?
         .1
         .upgrade()?;
-    Some(view.read(cx).generation())
+    Some((session.generation, view.read(cx).generation()))
 }
 
 /// ポインタで別の場所を選択した場合のみ一時キーボードを閉じる。
@@ -785,6 +787,7 @@ mod tests {
     /// 出したキーボードが読み込み終えた配列を読める。読み込み中と、閉じた後は読めない。
     #[gpui::test]
     fn the_shown_keyboard_is_the_one_that_finished_loading(cx: &mut TestAppContext) {
+        cx.update(crate::install);
         let (cx, _) = open(cx, KeyboardType::Compact, "de", 0.);
         let shown = |cx: &mut gpui::VisualTestContext| {
             cx.update(|_, cx| shown_keyboard(cx, |k| k.layout.name.clone()))
@@ -803,8 +806,23 @@ mod tests {
             view.update(cx, |view, _| view.loading = false);
         });
         assert_eq!(shown(cx).as_deref(), Some("de"));
+        let first = cx.update(|_, cx| shown_generation(cx)).unwrap();
         cx.update(|_, cx| dismiss_keyboard(cx));
         assert_eq!(shown(cx), None);
+        assert_eq!(cx.update(|_, cx| shown_generation(cx)), None);
+        // 閉じて出し直したキーボードは、配列を選んだ回数が同じでも、前の世代とは違う。
+        let _panel = cx.update(|window, cx| {
+            show_keyboard(0, KeyboardMode::Persistent, cx);
+            let spec = cx
+                .default_global::<crate::PanelControl>()
+                .spawns
+                .pop()
+                .unwrap();
+            spec.build(1, window, cx)
+        });
+        let again = cx.update(|_, cx| shown_generation(cx)).unwrap();
+        assert_eq!(again.1, first.1, "{first:?} {again:?}");
+        assert_ne!(again, first);
     }
 
     /// どの種類も Esc と F1〜F12 を詰めて並べ（13 キーで 2u 余るので Esc を 2u に伸ばす）、F12 の右の 1u（右端を伸ばせば

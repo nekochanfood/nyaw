@@ -242,11 +242,11 @@ fn case_pair(a: &str, b: &str) -> bool {
     a != b && (a.to_uppercase() == b || a.to_lowercase() == b || b.to_lowercase() == a)
 }
 
-/// 同じキーの Shift の有無の水準どうしで、大きさだけが違う対か。[`case_pair`] に加えて、トルコ語の点の有無の対
-/// （tr の `ı` と `I`、`i` と `İ`）も対にする。同じキーの Shift で入れ替わるなら、別の字ではなく大文字・小文字の組。
+/// 同じキーの Shift の有無の水準どうしで、大きさだけが違う対か。[`case_pair`] に加えて、トルコ語の大文字・小文字の
+/// 対（tr の `ı` と `I`、`i` と `İ`）も対にする。同じキーの Shift で入れ替わるなら、別の字ではなく大文字・小文字の組。
+/// 点の有無が違う `ı` と `İ`（tr(us) の `I` のキー）は別の字。
 fn shift_pair(a: &str, b: &str) -> bool {
-    let fold = |s: &str| s.to_lowercase().replace('\u{307}', "").replace('ı', "i");
-    case_pair(a, b) || (a != b && fold(a) == fold(b))
+    case_pair(a, b) || matches!((a, b), ("ı", "I") | ("I", "ı") | ("i", "İ") | ("İ", "i"))
 }
 
 /// カタカナをひらがなに直す（長音符などのほかの文字はそのまま）。
@@ -501,6 +501,16 @@ impl Keyboard {
             | "Super_L" | "Super_R" | "Hyper_L" | "Hyper_R" | "ISO_Level3_Shift"
             | "Mode_switch" | "Num_Lock" | "Muhenkan" | "Henkan_Mode" | "Hiragana_Katakana"
             | "Hangul" | "Hangul_Hanja" => Some(self.label(code)),
+            // AltGr のラッチ・ロックは、ほかの水準に刻印する字が無いときだけ名前を角に寄せる（ie(ogam_is434) の
+            // `CAPS`）。字のあるキー（lv(apostrophe) の `AC11`）は、名前を主に Shift と AltGr の字を刻印する。
+            "ISO_Level3_Latch" | "ISO_Level3_Lock" => {
+                let legend = self.legend(code);
+                (legend.shift.is_none()
+                    && legend.alt_gr.is_none()
+                    && legend.script.is_none()
+                    && legend.script_shift.is_none())
+                .then(|| self.label(code))
+            }
             _ => None,
         }
     }
@@ -780,6 +790,14 @@ mod tests {
             }
             tr.click(tr.code("LFSH").unwrap());
         }
+        // tr(us) の `I` のキーは `ı` と `İ`。点の有無が違う別の字なので、Shift の字も刻印する。
+        let tr_us = keyboard("tr", "us");
+        let i = legend(&tr_us, "AD08");
+        assert_eq!(
+            (i.main.as_str(), i.shift.as_deref()),
+            ("ı", Some("İ")),
+            "{i:?}"
+        );
         // de の `I` のキーは、Shift 中も AltGr と Shift の `ı` を刻印する。
         let mut de = keyboard("de", "");
         de.click(de.code("LFSH").unwrap());
@@ -968,6 +986,16 @@ mod tests {
         for key in ["AC01", "TAB", "INS", "PGUP"] {
             assert_eq!(us.corner_label(us.code(key).unwrap()), None, "{key}");
         }
+        // 1 水準だけの AltGr のロックは角に。ほかの水準に字のある AltGr のラッチは、字を刻印する経路のまま。
+        let ogham = keyboard("ie", "ogam_is434");
+        assert_eq!(
+            ogham.corner_label(ogham.code("CAPS").unwrap()).as_deref(),
+            Some("AltGr")
+        );
+        let lv = keyboard("lv", "apostrophe");
+        let ac11 = lv.code("AC11").unwrap();
+        assert_eq!(lv.corner_label(ac11), None);
+        assert!(lv.legend(ac11).shift.is_some(), "{:?}", lv.legend(ac11));
     }
 
     #[test]
