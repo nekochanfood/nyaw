@@ -383,7 +383,7 @@ pub fn main() -> ExitCode {
                 frames.push(m.overlays[KEYBOARD].texture.as_ref().unwrap().rgba.clone());
             };
             // 押す・離すは実時間で読まれる（止めた時計は進まない）。押したら Shift がその状態（`want`）に変わるのを待って
-            // から離し（読まれる前に離すと、押したことが届かない）、離したことをフレームループが読み終えるのを待つ。
+            // から離す（読まれる前に離すと、押したことが届かない）。
             let click = |hand: &mut common::Vr, want: Latch| {
                 hand.set("trigger/value", 1.);
                 let deadline = Instant::now() + Duration::from_secs(5);
@@ -400,10 +400,9 @@ pub fn main() -> ExitCode {
                     );
                     std::thread::sleep(Duration::from_millis(5));
                 }
+                // 離したことは、続く `step` の描画で読まれる（フレームは入力を読んでから描く）。`step` はその描画の絵が
+                // 届くのを待つので、次に押すまでに離したことが届いている。
                 hand.set("trigger/value", 0.);
-                // `on_app` はフレームの初めに動くので、2 回目が返れば、離した後のフレームを 1 周まるごと終えている。
-                on_app(&remote, |_| ());
-                on_app(&remote, |_| ());
             };
             // 0.4 秒待ってから Shift（入れ替わる）、0.8 秒後にもう一度（固定。点が点く）、0.8 秒後にもう一度（解除。戻る）。
             for _ in 0..24 {
