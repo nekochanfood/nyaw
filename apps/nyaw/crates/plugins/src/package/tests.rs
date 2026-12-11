@@ -51,7 +51,12 @@ fn installs_under_the_id() {
     let from = dir.join("Downloaded (1).NYAWPLUGIN");
     std::fs::write(&from, zip(&[("plugin.toml", MANIFEST)])).unwrap();
     let root = dir.join("plugins");
-    // `init.luau` が無くても（テーマだけのプラグインなど）インストールできる（下で同じ ID の版に置き換える）。
+    // コードもテーマも無いパッケージは何もしないので、インストールしない。
+    let empty = install(&from, &root).unwrap_err();
+    assert_eq!(empty, "the package has neither init.luau nor themes");
+    // `init.luau` が無くても、テーマだけのパッケージはインストールできる（下で同じ ID の版に置き換える）。
+    let theme_only = [("plugin.toml", MANIFEST), ("themes/a.toml", "name = \"A\"")];
+    std::fs::write(&from, zip(&theme_only)).unwrap();
     let installed = install(&from, &root).unwrap();
     let before = std::fs::read(&installed).unwrap();
     // 読み込めないテーマを持つ版は、置き換える前に拒む。

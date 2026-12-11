@@ -84,7 +84,8 @@ fn parse(id: &str, text: &str) -> Result<PluginTheme, String> {
 
 /// `#rrggbb` の色（不透明）。
 fn hex(s: &str) -> Option<u32> {
-    let digits = s.strip_prefix('#').filter(|d| d.len() == 6)?;
+    let digits = (s.strip_prefix('#'))
+        .filter(|d| d.len() == 6 && d.bytes().all(|b| b.is_ascii_hexdigit()))?;
     u32::from_str_radix(digits, 16)
         .ok()
         .map(|rgb| rgb << 8 | 0xff)
@@ -146,6 +147,9 @@ mod tests {
         );
         assert!(
             error("themes/a.toml", "name = \"x\"\n[dark]\ncard = \"black\"").contains("#rrggbb")
+        );
+        assert!(
+            error("themes/a.toml", "name = \"x\"\n[dark]\ncard = \"#+12345\"").contains("#rrggbb")
         );
     }
 }
