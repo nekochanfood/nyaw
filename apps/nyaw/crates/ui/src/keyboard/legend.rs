@@ -468,15 +468,21 @@ pub fn readable_subs_left_out(
     measure: &mut Measure,
 ) -> Vec<String> {
     let (pad_x, pad_y, gap) = (PAD_X * k, PAD_Y * k, GAP * k);
-    // 主字の無いキーは、置き場の高さが分からないので確かめない。
-    let Some(main) = glyphs.iter().find(|g| g.role == Role::Main) else {
-        return Vec::new();
-    };
     let placed = |role: Role| glyphs.iter().find(|g| g.role == role);
     let (x0, x1, y0) = (pad_x, width - pad_x, pad_y);
     let y1 = placed(Role::Corner).map_or(height - pad_y, |g| g.top - gap);
     let inner = (x1 - x0).max(0.);
-    let (above, below) = (main.top - gap - y0, y1 - (main.bottom() + gap));
+    // 主字が空のキー（`af` の `TLDE` など）は主字が残らないが、`arrange` は幅 0 の主字を同じ高さに置いて上下の帯を
+    // 決めるので、その位置で確かめる。
+    let (main_top, main_bottom) = placed(Role::Main).map_or_else(
+        || {
+            let size = (MAIN_SIZE * k).min(y1 - y0).max(0.);
+            let top = (height / 2. - size / 2.).min(y1 - size).max(y0);
+            (top, top + size)
+        },
+        |g| (g.top, g.bottom()),
+    );
+    let (above, below) = (main_top - gap - y0, y1 - (main_bottom + gap));
     let scripted = legend.scripted || legend.script.is_some() || legend.script_shift.is_some();
     // （字, 役割, 置き場の幅, 置き場の高さ）。
     let slots = if scripted {
@@ -612,6 +618,21 @@ mod tests {
         let main = g.iter().find(|g| g.role == Role::Main).unwrap();
         let shift = g.iter().find(|g| g.role == Role::Shift).unwrap();
         assert!(shift.bottom() <= main.top);
+    }
+
+    #[test]
+    fn a_sub_glyph_left_out_of_a_key_without_a_main_glyph_is_found() {
+        // `af` の `TLDE` のように主字が空で、Shift の字だけがあるキー。
+        let mut l = legend("");
+        l.shift = Some("÷".into());
+        let g = arrange(&l, 60., 60., 1., false, &mut approx);
+        assert!(g.iter().all(|g| g.role != Role::Main), "{g:?}");
+        let refs: Vec<_> = g.iter().collect();
+        let found = readable_subs_left_out(&l, &refs, 60., 60., 1., &mut approx);
+        assert!(found.is_empty(), "{found:?}");
+        let without: Vec<_> = g.iter().filter(|g| g.role != Role::Shift).collect();
+        let found = readable_subs_left_out(&l, &without, 60., 60., 1., &mut approx);
+        assert_eq!(found.len(), 1, "{found:?}");
     }
 
     #[test]
