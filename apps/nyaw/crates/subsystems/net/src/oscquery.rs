@@ -17,7 +17,8 @@ use crate::osc::{Arg, decode};
 const OSC_TYPE: &str = "_osc._udp.local.";
 const HTTP_TYPE: &str = "_oscjson._tcp.local.";
 /// 受け取ったメッセージのうち、まだ渡していないものの数の上限（あふれた分は捨てる。UDP なので届かないこともある前提）。
-const RECEIVED: usize = 256;
+/// 1 つのメッセージは 8 KiB、引数 64 個までなので、待つ量は 1 MiB に収まる。
+const RECEIVED: usize = 64;
 /// 止める印を見る間隔。
 const POLL: Duration = Duration::from_millis(100);
 /// HTTP の要求の大きさの上限と、読み書きの時間の上限。

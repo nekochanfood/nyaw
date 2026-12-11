@@ -513,8 +513,18 @@ impl Vm {
             })?,
         )?;
         let shared = self.shared.clone();
-        let send = move |_: &Lua, (service, address, args): (String, String, Option<Table>)| {
+        let send = move |_: &Lua,
+                         (service, address, args): (
+            mlua::LuaString,
+            mlua::LuaString,
+            Option<Table>,
+        )| {
             let fail = |m: String| Err(mlua::Error::runtime(m));
+            // 名前とアドレスも、長さを確かめてから写す（サービス名は mDNS の上限の 63 バイトまで）。
+            if service.as_bytes().len() > 63 || address.as_bytes().len() > net::osc::MAX_PACKET {
+                return fail("the service name or the address is too long".into());
+            }
+            let (service, address) = (service.to_str()?.to_string(), address.to_str()?.to_string());
             if !(patterns.iter()).any(|p| crate::manifest::service_matches(p, &service)) {
                 return fail(format!(
                     "{service:?} is not one of the services in plugin.toml oscquery.send"
@@ -523,15 +533,17 @@ impl Vm {
             // 引数を Rust の値に写す前に、メッセージの大きさ（アドレス、種類の並び、引数。埋める分も含む）を数え、上限を
             // 超えたらやめる（同じ大きな文字列を何度も並べても、上限の分しか写さない）。
             let pad = |n: usize| (n / 4 + 1) * 4;
-            let mut size = pad(address.len()) + 4;
+            // 種類の並びは `,` と引数ごとの 1 文字を、まとめて 4 バイトの境目まで埋める。
+            let mut payload = 0;
             let mut list = Vec::new();
             for value in args.iter().flat_map(|t| t.sequence_values::<Value>()) {
                 let value = value?;
-                size += 1 + match &value {
+                payload += match &value {
                     Value::String(s) => pad(s.as_bytes().len()),
                     Value::Boolean(_) => 0,
                     _ => 4,
                 };
+                let size = pad(address.len()) + pad(1 + list.len() + 1) + payload;
                 if size > net::osc::MAX_PACKET {
                     return fail(format!(
                         "the message is larger than {} bytes",

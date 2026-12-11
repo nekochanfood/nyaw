@@ -1816,6 +1816,9 @@ nyaw.page { title = "Osc", render = function()
             for i = 1, 16 do list[i] = big end
             local large = pcall(nyaw.osc.send, "nyaw-test-none-1", "/x", list)
             if large then refused = "no" end
+            -- 8192 バイトちょうどのメッセージは送れる（アドレス 4、種類の並び 4、文字列 8184）。
+            local exact = pcall(nyaw.osc.send, "nyaw-test-none-1", "/x", { string.rep("a", 8180) })
+            if not exact then refused = "no" end
         end },
     }
 end }
