@@ -64,6 +64,11 @@ impl OffscreenPlatform {
     }
 }
 
+/// [`OffscreenPlatform`] と同じテキストシステム。
+pub(super) fn text_system() -> Arc<dyn PlatformTextSystem> {
+    Arc::new(CosmicTextSystem::new(&system_ui_font()))
+}
+
 /// GPUI のシステム UI 書体（`.SystemUIFont`。書体を指定しない文字に適用される）として、fontconfig が選ぶデスクトップの
 /// sans-serif を返す。Windows の Segoe UI に相当する。gpui_linux は Zed が同梱する IBM Plex Sans を指定するが、nyaw はこれを同梱しない。
 fn system_ui_font() -> String {

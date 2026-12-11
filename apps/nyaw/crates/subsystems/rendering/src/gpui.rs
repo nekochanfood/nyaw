@@ -22,6 +22,18 @@ pub fn application() -> ::gpui::Application {
     }
 }
 
+/// パネルの描画と同じ文字処理（[`application`] と同じく、実際の書体で字形と字幅を扱う）。テストで字幅を実測するのに使う。
+pub fn text_system() -> Arc<dyn ::gpui::PlatformTextSystem> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::text_system()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        gpui_platform::current_platform(false).text_system()
+    }
+}
+
 /// CPU に読み戻した UI の1フレーム（RGBA8、行間に詰め物なし）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {

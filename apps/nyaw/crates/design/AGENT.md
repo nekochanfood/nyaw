@@ -18,7 +18,7 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 2. **Utilities（テーマ層）**:
    - 役割に応じたセマンティックカラー（`Theme`）。
    - パネル地（`background`）、カード背景（`card`）、ボタン既定色（`control`）、スライダー空き領域（`groove`）、アクセント塗り（`accent_solid`）など。
-   - 仮想キーボードのキー（`key` / `key_hover` / `key_active`）と地（`key_deck`）。キーは地より明るく浮かせ、キーに薄く添える補助の字（`neutral_text_low`）とのコントラストを保つ（ダークのホバーだけは一時的な表示のため 4 以上）。
+   - 仮想キーボードのキー（`key` / `key_hover` / `key_active`）と地（`key_deck`）。キーは地より明るく浮かせ、ホバー・押下ではライト・ダークとも少し沈める（暗くする）。キーに薄く添える補助の字（`neutral_text_low`）とは、どの状態でも 4.5 以上のコントラストを保つ。
    - テーマ切り替え（`Mode::{Dark, Light}`）時は、`duration_ms::SLOW` をかけて OKLab 色空間で滑らかに補間遷移する。
 3. **Components（コンポーネント層）**:
    - テーマ定義を利用して組み立てられた各種 UI パーツ。

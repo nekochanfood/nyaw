@@ -12,6 +12,7 @@
 //!   US 配列の英字。`script_shift` は、その文字体系で Shift を切り替えた文字（小書きのかななど）。
 
 use kbvm::{GroupIndex, Keycode, Keysym, ModifierMask, lookup::LookupTable};
+use std::collections::BTreeMap;
 
 use crate::Keyboard;
 
@@ -20,7 +21,7 @@ use crate::Keyboard;
 pub struct Legend {
     /// 今の状態で入力される文字（キーの名前）。
     pub main: String,
-    /// Shift を切り替えたときの文字（テンキーは数字と移動の機能のもう一方）。
+    /// Shift を切り替えたときの文字。
     pub shift: Option<String>,
     /// 第 3 水準（AltGr）の文字。AltGr が効いている間は主に出るため、持たない。
     pub alt_gr: Option<String>,
@@ -31,6 +32,8 @@ pub struct Legend {
     /// キーボードが別の文字体系を併記する、テンキー以外のキーか。刻印の配置をキーボード全体で揃えるため、
     /// 併記する字の無いキーにも立つ（Shift の字を、併記する字のあるキーと同じ位置に置く）。
     pub scripted: bool,
+    /// 角に寄せる名前（テンキーの移動の機能）。
+    pub corner: Option<String>,
 }
 
 impl Legend {
@@ -50,13 +53,49 @@ pub enum Script {
     Kana,
     /// 英字（かな入力の配列と、ラテン文字以外の配列）。
     Latin,
+    /// ハングルの字母（韓国語の配列）。XKB の配列にはハングルの割り当てが無いため、韓国のキーボードの刻印の
+    /// 標準である 2 ボル式（KS X 5002）の表から引く。
+    Hangul,
 }
 
 /// 併記する文字体系の、配列の文字の表。
 pub(crate) struct ScriptTable {
-    pub table: LookupTable,
+    /// XKB の配列の表（かな・英字）。ハングルは持たない。
+    pub table: Option<LookupTable>,
+    /// ハングルの表（evdev のキー番号 → (字母, Shift の字母)）。
+    pub hangul: BTreeMap<u32, (&'static str, &'static str)>,
     pub script: Script,
 }
+
+/// 2 ボル式（KS X 5002）の配列。英字キー（[`LETTER_KEYS`] の順）ごとの字母と、Shift で打つ字母（濃音・複母音）。
+pub(crate) const HANGUL: [(&str, &str); 26] = [
+    ("ㅂ", "ㅃ"),
+    ("ㅈ", "ㅉ"),
+    ("ㄷ", "ㄸ"),
+    ("ㄱ", "ㄲ"),
+    ("ㅅ", "ㅆ"),
+    ("ㅛ", "ㅛ"),
+    ("ㅕ", "ㅕ"),
+    ("ㅑ", "ㅑ"),
+    ("ㅐ", "ㅒ"),
+    ("ㅔ", "ㅖ"),
+    ("ㅁ", "ㅁ"),
+    ("ㄴ", "ㄴ"),
+    ("ㅇ", "ㅇ"),
+    ("ㄹ", "ㄹ"),
+    ("ㅎ", "ㅎ"),
+    ("ㅗ", "ㅗ"),
+    ("ㅓ", "ㅓ"),
+    ("ㅏ", "ㅏ"),
+    ("ㅣ", "ㅣ"),
+    ("ㅋ", "ㅋ"),
+    ("ㅌ", "ㅌ"),
+    ("ㅊ", "ㅊ"),
+    ("ㅍ", "ㅍ"),
+    ("ㅠ", "ㅠ"),
+    ("ㅜ", "ㅜ"),
+    ("ㅡ", "ㅡ"),
+];
 
 /// 文字ではなくアイコンで表すキー。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +105,10 @@ pub enum KeyIcon {
     Shift,
     Backspace,
     Enter,
+    /// アプリケーション（コンテキストメニュー）キー。
+    Menu,
+    /// 半角/全角キー。
+    ZenkakuHankaku,
 }
 
 /// 修飾キーとロックキーの状態。
@@ -229,21 +272,35 @@ impl Keyboard {
             return legend;
         };
         legend.scripted = self.script.is_some();
-        if first.name().is_some_and(|n| n.starts_with("KP_")) {
-            legend.scripted = false;
-            // テンキーは、刻印のとおり数字と移動の機能を併記する（NumLock で入れ替わる）。
-            let numlock = ModifierMask(mods.0 ^ ModifierMask::NUM_LOCK.0);
-            let other = self
-                .lookup
-                .lookup(group, numlock, key)
-                .into_iter()
-                .next()
-                .map(|s| Self::symbol_label(s.keysym()))
-                .filter(|other| !other.is_empty() && *other != legend.main);
-            legend.shift = other;
+        // スペースキーは無地にする。
+        if first.name() == Some("space") {
+            legend.main.clear();
             return legend;
         }
-        if glyph(first).is_none() {
+        if first.name().is_some_and(|n| n.starts_with("KP_")) {
+            legend.scripted = false;
+            // テンキーは、刻印のとおり Num Lock の状態によらず数字を主に、移動の機能を角に刻印する。
+            let label = |mods: u32| {
+                self.lookup
+                    .lookup(group, ModifierMask(mods), key)
+                    .into_iter()
+                    .next()
+                    .map(|s| Self::symbol_label(s.keysym()))
+                    .filter(|label| !label.is_empty())
+            };
+            let plain = mods.0 & !ModifierMask::SHIFT.0;
+            if let Some(digit) = label(plain | ModifierMask::NUM_LOCK.0) {
+                legend.main = digit;
+            }
+            legend.corner =
+                label(plain & !ModifierMask::NUM_LOCK.0).filter(|nav| *nav != legend.main);
+            return legend;
+        }
+        // 文字を入力しないキー（Tab・Enter 等の制御文字と、文字の無いキー）は名前だけ。主の字が見えない文字
+        // （ゼロ幅の結合子など）のキーも、ほかの水準の字は刻印する。
+        let character = first.name().and_then(dead_glyph).is_some()
+            || first.char().is_some_and(|c| !c.is_control());
+        if !character {
             return legend;
         }
         let main = legend.main.clone();
@@ -264,11 +321,25 @@ impl Keyboard {
                         && !legend.shift.as_deref().is_some_and(|s| case_pair(s, t))
                 });
         }
-        if let Some(script) = &self.script {
-            legend.script = glyphs(&script.table, group, mods, key)
+        if let Some((plain, shifted)) = self
+            .script
+            .as_ref()
+            .and_then(|s| s.hangul.get(&key.to_evdev()))
+        {
+            let (now, other) = if mods.0 & ModifierMask::SHIFT.0 != 0 {
+                (*shifted, *plain)
+            } else {
+                (*plain, *shifted)
+            };
+            legend.script = Some(now.to_string());
+            legend.script_shift = Some(other.to_string()).filter(|t| t != now);
+        } else if let Some(script) = &self.script
+            && let Some(table) = &script.table
+        {
+            legend.script = glyphs(table, group, mods, key)
                 .map(|t| kana(t, true))
                 .filter(|t| differs(t, &[&legend.shift, &legend.alt_gr]));
-            legend.script_shift = glyphs(&script.table, group, shifted, key)
+            legend.script_shift = glyphs(table, group, shifted, key)
                 .map(|t| kana(t, true))
                 .filter(|t| {
                     differs(t, &[&legend.shift, &legend.alt_gr, &legend.script])
@@ -283,12 +354,25 @@ impl Keyboard {
     pub fn icon(&self, code: u16) -> Option<KeyIcon> {
         Some(match self.symbol_name(code)? {
             "Tab" | "ISO_Left_Tab" => KeyIcon::Tab,
-            "Caps_Lock" => KeyIcon::CapsLock,
+            // JIS 配列のこのキーは英数だが、Shift で Caps Lock になるため Caps Lock として刻印する。
+            "Caps_Lock" | "Eisu_toggle" => KeyIcon::CapsLock,
             "Shift_L" | "Shift_R" => KeyIcon::Shift,
             "BackSpace" => KeyIcon::Backspace,
             "Return" | "KP_Enter" | "ISO_Enter" => KeyIcon::Enter,
+            "Menu" => KeyIcon::Menu,
+            "Zenkaku_Hankaku" | "Kanji" => KeyIcon::ZenkakuHankaku,
             _ => return None,
         })
+    }
+
+    /// 字のまま角に寄せて刻印するキー（Esc・修飾キー・Num Lock）。アイコンのキーと同じ角・同じ色で描く。
+    pub fn corner_label(&self, code: u16) -> Option<String> {
+        match self.symbol_name(code)? {
+            "Escape" | "Control_L" | "Control_R" | "Alt_L" | "Alt_R" | "Meta_L" | "Meta_R"
+            | "Super_L" | "Super_R" | "Hyper_L" | "Hyper_R" | "ISO_Level3_Shift"
+            | "Mode_switch" | "Num_Lock" => Some(self.label(code)),
+            _ => None,
+        }
     }
 
     /// 修飾キーとロックキーの状態。Shift は単押しで次の 1 打だけ（[`Latch::Once`]）、二度押しで固定（[`Latch::Locked`]）。
@@ -296,7 +380,7 @@ impl Keyboard {
     pub fn latch(&self, code: u16) -> Latch {
         let locked = self.components.mods_locked.0;
         let lock = match self.symbol_name(code) {
-            Some("Caps_Lock") => Some(locked & ModifierMask::LOCK.0 != 0),
+            Some("Caps_Lock" | "Eisu_toggle") => Some(locked & ModifierMask::LOCK.0 != 0),
             Some("Num_Lock") => Some(locked & ModifierMask::MOD2.0 != 0),
             Some("Scroll_Lock") => Some(self.is_on(code)),
             _ => None,
@@ -381,6 +465,44 @@ mod tests {
     }
 
     #[test]
+    fn keys_whose_own_character_is_invisible_still_show_their_other_levels() {
+        let af = keyboard("af", "");
+        let tilde = legend(&af, "TLDE");
+        assert_eq!(tilde.shift.as_deref(), Some("÷"), "{tilde:?}");
+        let us = keyboard("us", "");
+        assert!(!legend(&us, "TAB").has_extras());
+        assert!(!legend(&us, "RTRN").has_extras());
+    }
+
+    #[test]
+    fn korean_layouts_print_the_dubeolsik_jamo_like_korean_keycaps() {
+        let mut kr = keyboard("kr", "");
+        let q = legend(&kr, "AD01");
+        assert_eq!(
+            (
+                q.main.as_str(),
+                q.script.as_deref(),
+                q.script_shift.as_deref()
+            ),
+            ("q", Some("ㅂ"), Some("ㅃ"))
+        );
+        assert!(q.scripted);
+        let k = legend(&kr, "AC08");
+        assert_eq!(
+            (k.script.as_deref(), k.script_shift.as_deref()),
+            (Some("ㅏ"), None)
+        );
+        assert!(legend(&kr, "AE01").scripted);
+        let shift = kr.code("LFSH").unwrap();
+        kr.click(shift);
+        let q = legend(&kr, "AD01");
+        assert_eq!(
+            (q.script.as_deref(), q.script_shift.as_deref()),
+            (Some("ㅃ"), Some("ㅂ"))
+        );
+    }
+
+    #[test]
     fn non_latin_layouts_show_the_latin_letter_of_the_key() {
         for (name, key, main) in [
             ("ru", "AC01", "ф"),
@@ -403,20 +525,26 @@ mod tests {
     }
 
     #[test]
-    fn keypad_keys_show_both_the_digit_and_the_navigation_function() {
+    fn keypad_keys_show_the_digit_whatever_num_lock_and_the_function_in_the_corner() {
         let mut us = keyboard("us", "");
-        us.sync_locks(false, true);
-        let seven = legend(&us, "KP7");
-        assert_eq!(
-            (seven.main.as_str(), seven.shift.as_deref()),
-            ("7", Some("Home"))
-        );
-        us.sync_locks(false, false);
-        let home = legend(&us, "KP7");
-        assert_eq!(
-            (home.main.as_str(), home.shift.as_deref()),
-            ("Home", Some("7"))
-        );
+        for numlock in [true, false] {
+            us.sync_locks(false, numlock);
+            for (key, digit, nav) in [
+                ("KP7", "7", Some("Home")),
+                ("KP9", "9", Some("PgUp")),
+                ("KP3", "3", Some("PgDn")),
+                ("KPDL", ".", Some("Del")),
+                ("KP0", "0", Some("Ins")),
+                ("KPDV", "/", None),
+            ] {
+                let l = legend(&us, key);
+                assert_eq!(
+                    (l.main.as_str(), l.corner.as_deref(), l.shift.as_deref()),
+                    (digit, nav, None),
+                    "{key} numlock={numlock}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -450,6 +578,48 @@ mod tests {
             assert_eq!(us.icon(us.code(key).unwrap()), Some(icon), "{key}");
         }
         assert_eq!(us.icon(us.code("LCTL").unwrap()), None);
+        for (layout, variant) in [("us", ""), ("jp", ""), ("jp", "kana"), ("ru", "")] {
+            let space = legend(&keyboard(layout, variant), "SPCE");
+            assert!(
+                space.main.is_empty() && !space.has_extras(),
+                "{layout}({variant})"
+            );
+        }
+        assert_eq!(us.icon(us.code("COMP").unwrap()), Some(KeyIcon::Menu));
+        let jp = keyboard("jp", "");
+        for (key, icon) in [
+            ("CAPS", KeyIcon::CapsLock),
+            ("TLDE", KeyIcon::ZenkakuHankaku),
+        ] {
+            assert_eq!(jp.icon(jp.code(key).unwrap()), Some(icon), "{key}");
+        }
+    }
+
+    #[test]
+    fn escape_modifiers_and_num_lock_are_labelled_in_the_corner() {
+        let us = keyboard("us", "");
+        for (key, label) in [
+            ("ESC", "Esc"),
+            ("LCTL", "Ctrl"),
+            ("RCTL", "Ctrl"),
+            ("LALT", "Alt"),
+            ("LWIN", "Super"),
+            ("NMLK", "NumLk"),
+        ] {
+            assert_eq!(
+                us.corner_label(us.code(key).unwrap()).as_deref(),
+                Some(label),
+                "{key}"
+            );
+        }
+        let de = keyboard("de", "");
+        assert_eq!(
+            de.corner_label(de.code("RALT").unwrap()).as_deref(),
+            Some("AltGr")
+        );
+        for key in ["AC01", "TAB", "INS", "PGUP"] {
+            assert_eq!(us.corner_label(us.code(key).unwrap()), None, "{key}");
+        }
     }
 
     #[test]
@@ -476,5 +646,16 @@ mod tests {
         us.reset();
         us.sync_locks(true, false);
         assert_eq!(us.latch(caps), Latch::Locked);
+        let num = us.code("NMLK").unwrap();
+        us.reset();
+        us.sync_locks(false, true);
+        assert_eq!(us.latch(num), Latch::Locked);
+        us.sync_locks(false, false);
+        assert_eq!(us.latch(num), Latch::Off);
+        let mut jp = keyboard("jp", "");
+        let (eisu, shift) = (jp.code("CAPS").unwrap(), jp.code("LFSH").unwrap());
+        jp.click(shift);
+        jp.click(eisu);
+        assert_eq!(jp.latch(eisu), Latch::Locked);
     }
 }

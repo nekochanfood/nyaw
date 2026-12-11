@@ -14,6 +14,12 @@ use kernel::subsystems::keyboard::Legend;
 pub const MAIN_SIZE: f32 = design::font_size::MD;
 /// 補助の字の大きさ（同上）。
 pub const SUB_SIZE: f32 = 12.;
+/// 補助の字が読める最小の大きさ（同上）。これより縮めなければ収まらない場合は刻印しない
+/// （マラヤーラム文字の幅の広い母音記号など）。
+pub const SUB_MIN: f32 = 7.;
+/// 主字が読める最小の大きさ（同上）。全配列の主字がこれ以上に収まることをテストで確かめる。
+#[cfg(test)]
+pub const MAIN_MIN: f32 = 9.;
 /// キーの縁から刻印までの余白（同上）。横は角丸に掛からないよう広めに取る。
 const PAD_X: f32 = 6.;
 const PAD_Y: f32 = 4.;
@@ -35,6 +41,8 @@ pub enum Role {
     Script,
     /// 別の文字体系で Shift を押して打つ字（小書きのかな・大文字）。
     ScriptShift,
+    /// 角に寄せる名前（Esc・修飾キー・Num Lock）。
+    Corner,
 }
 
 impl Role {
@@ -46,6 +54,7 @@ impl Role {
             Self::AltGr => "altgr",
             Self::Script => "script",
             Self::ScriptShift => "script-shift",
+            Self::Corner => "corner",
         }
     }
 }
@@ -108,15 +117,22 @@ fn fit(
 }
 
 /// `legend` の各字を `width`×`height` のキー（縮尺 `k`）に配置する。主字は中央、補助の字は空きに置く。
+/// 角に寄せる名前（テンキーの移動の機能）は、`corner_left` なら左下、でなければ右下に置き、主字はその上に収める。
 pub fn arrange(
     legend: &Legend,
     width: f32,
     height: f32,
     k: f32,
+    corner_left: bool,
     measure: &mut Measure,
 ) -> Vec<Glyph> {
     let (pad_x, pad_y, gap) = (PAD_X * k, PAD_Y * k, GAP * k);
-    let (x0, x1, y0, y1) = (pad_x, width - pad_x, pad_y, height - pad_y);
+    let name = legend
+        .corner
+        .as_deref()
+        .map(|text| corner(text, width, height, k, corner_left, measure));
+    let (x0, x1, y0) = (pad_x, width - pad_x, pad_y);
+    let y1 = name.as_ref().map_or(height - pad_y, |g| g.top - gap);
     let inner = (x1 - x0).max(0.);
     let center = (width / 2., height / 2.);
     // 併記する字の無いキーも、キーボードが併記するなら同じ配置にする（`Legend::scripted`）。
@@ -174,7 +190,8 @@ pub fn arrange(
         size,
         bold: true,
         left: center.0 - w / 2.,
-        top: center.1 - size / 2.,
+        // 角の名前の上に収まらなければ、その分だけ上げる。
+        top: (center.1 - size / 2.).min(y1 - size).max(y0),
         width: w,
     };
     // 右上（上の帯の右端）。上の字は左右対称にこの分を空ける。
@@ -234,7 +251,10 @@ pub fn arrange(
     glyphs.push(main);
     glyphs.extend(side);
     glyphs.extend(corner);
-    glyphs.retain(|g| !g.text.is_empty());
+    glyphs.extend(name);
+    glyphs.retain(|g| {
+        !g.text.is_empty() && (matches!(g.role, Role::Main | Role::Corner) || g.size >= SUB_MIN * k)
+    });
     glyphs
 }
 
@@ -244,6 +264,38 @@ pub const ICON_INSET: f32 = 8.;
 /// 固定（ロック）を示す点の直径と、キーの縁からの余白（同上）。
 pub const DOT_SIZE: f32 = 6.;
 pub const DOT_INSET: f32 = 8.;
+
+/// 角に寄せる名前の字の大きさ（キー実寸基準の px）。
+pub const CORNER_SIZE: f32 = 13.;
+
+/// 名前 `text` を、アイコンと同じ下の角（`on_left` なら左下、でなければ右下）に置く。収まらなければ縮める。
+pub fn corner(
+    text: &str,
+    width: f32,
+    height: f32,
+    k: f32,
+    on_left: bool,
+    measure: &mut Measure,
+) -> Glyph {
+    let inset = ICON_INSET * k;
+    let (size, w) = fit(
+        text,
+        CORNER_SIZE * k,
+        false,
+        width - inset * 2.,
+        height - inset * 2.,
+        measure,
+    );
+    Glyph {
+        role: Role::Corner,
+        text: text.to_string(),
+        size,
+        bold: false,
+        left: if on_left { inset } else { width - inset - w },
+        top: height - inset - size,
+        width: w,
+    }
+}
 
 /// アイコンを置く角。キーボードの左半分のキーは左下、右半分のキーは右下（キーの中心で判定）。
 pub fn icon_on_left(key_center_x: f32, keyboard_width: f32) -> bool {
@@ -271,7 +323,7 @@ mod tests {
         let mut l = legend("q");
         l.shift = Some("Q".into());
         l.alt_gr = Some("@".into());
-        let g = arrange(&l, 60., 60., 1., &mut approx);
+        let g = arrange(&l, 60., 60., 1., false, &mut approx);
         let main = g.iter().find(|g| g.role == Role::Main).unwrap();
         assert!((main.left + main.width / 2. - 30.).abs() < 1e-3);
         assert!((main.top + main.size / 2. - 30.).abs() < 1e-3);
@@ -282,11 +334,46 @@ mod tests {
     }
 
     #[test]
+    fn keypad_digit_stays_above_the_navigation_name_in_the_corner() {
+        let mut l = legend("7");
+        l.corner = Some("Home".into());
+        let g = arrange(&l, 60., 60., 1., false, &mut approx);
+        let main = g.iter().find(|g| g.role == Role::Main).unwrap();
+        let name = g.iter().find(|g| g.role == Role::Corner).unwrap();
+        assert!((main.left + main.width / 2. - 30.).abs() < 1e-3);
+        assert!(main.bottom() <= name.top);
+        assert!((name.right() - (60. - ICON_INSET)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn sub_glyphs_too_wide_to_read_are_left_out() {
+        let mut l = legend("q");
+        l.shift = Some("WWWWWWWWWWWW".into());
+        let g = arrange(&l, 60., 60., 1., false, &mut approx);
+        assert!(g.iter().all(|g| g.role == Role::Main), "{g:?}");
+    }
+
+    #[test]
+    fn corner_names_sit_in_the_bottom_corner_like_icons() {
+        let left = corner("Ctrl", 92., 60., 1., true, &mut approx);
+        assert_eq!(left.left, ICON_INSET);
+        assert_eq!(left.bottom(), 60. - ICON_INSET);
+        assert_eq!(left.size, CORNER_SIZE);
+        let right = corner("NumLk", 60., 60., 1., false, &mut approx);
+        assert!((right.right() - (60. - ICON_INSET)).abs() < 1e-3);
+        // 固定を示す右上の点とは重ならない。
+        assert!(right.top >= DOT_INSET + DOT_SIZE);
+        let narrow = corner("Super", 30., 60., 1., true, &mut approx);
+        assert!(narrow.right() <= 30. - ICON_INSET + 1e-3);
+        assert!(narrow.size < CORNER_SIZE);
+    }
+
+    #[test]
     fn script_layout_puts_shift_on_top_and_kana_at_bottom() {
         let mut l = legend("1");
         l.shift = Some("!".into());
         l.script = Some("ぬ".into());
-        let g = arrange(&l, 60., 60., 1., &mut approx);
+        let g = arrange(&l, 60., 60., 1., false, &mut approx);
         let main = g.iter().find(|g| g.role == Role::Main).unwrap();
         let shift = g.iter().find(|g| g.role == Role::Shift).unwrap();
         let kana = g.iter().find(|g| g.role == Role::Script).unwrap();
@@ -299,7 +386,7 @@ mod tests {
         let mut l = legend("1");
         l.shift = Some("!".into());
         l.scripted = true;
-        let g = arrange(&l, 60., 60., 1., &mut approx);
+        let g = arrange(&l, 60., 60., 1., false, &mut approx);
         let main = g.iter().find(|g| g.role == Role::Main).unwrap();
         let shift = g.iter().find(|g| g.role == Role::Shift).unwrap();
         assert!(shift.bottom() <= main.top);
@@ -307,7 +394,7 @@ mod tests {
 
     #[test]
     fn long_text_shrinks_to_fit() {
-        let g = arrange(&legend("PrtSc SysRq"), 60., 60., 1., &mut approx);
+        let g = arrange(&legend("PrtSc SysRq"), 60., 60., 1., false, &mut approx);
         assert!(g[0].left >= PAD_X && g[0].right() <= 60. - PAD_X);
         assert!(g[0].size < MAIN_SIZE);
     }

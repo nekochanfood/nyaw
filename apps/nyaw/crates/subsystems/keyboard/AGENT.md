@@ -36,12 +36,13 @@ Latch;           // 修飾キー・ロックキーの状態（Keyboard::latch）
 
 `Keyboard::legend` は、キーに刻印する字を役割ごとに返す。配置（どこにどの大きさで置くか）は UI（`ui::keyboard`）が決める。
 
-- **主（`main`）**: 今の状態で入力される字（`Keyboard::label`）。文字を入力しないキーは名前だけを持ち、補助の字は持たない。
-- **Shift（`shift`）**: Shift を切り替えたときの字。英字の大文字・小文字の組は重ねて出さない。テンキーは数字と移動の機能（`Home` 等）のもう一方。
+- **主（`main`）**: 今の状態で入力される字（`Keyboard::label`）。文字を入力しないキーは名前だけを持ち、補助の字は持たない。スペースキーは無地（空）。テンキーは Num Lock の状態によらず数字。
+- **Shift（`shift`）**: Shift を切り替えたときの字。英字の大文字・小文字の組は重ねて出さない。
+- **角（`corner`）**: 角に寄せる名前。テンキーの移動の機能（`Home`・`PgUp`・`Del` 等）。
 - **AltGr（`alt_gr`）**: 第 3 水準の字（ISO 配列の刻印）。AltGr が効いている間は主に出るため持たない。
-- **別の文字体系（`script` / `script_shift`）**: 日本語の配列はかな（XKB のかなはカタカナのため、JIS のキートップと同じくひらがなに直す）、かな入力の配列（`jp` / `kana`）は英字、文字キーの過半がラテン文字でない配列（キリル文字・ギリシャ文字・ヘブライ文字など）は英字（`us` の配列）を併記する。ハングルは XKB の配列にハングルの割り当てが無いため併記しない。`scripted` は、キーボードが併記する配列のテンキー以外のキーに立つ（併記する字の無いキーも、UI が配置を揃えるため）。
+- **別の文字体系（`script` / `script_shift`）**: 日本語の配列はかな（XKB のかなはカタカナのため、JIS のキートップと同じくひらがなに直す）、かな入力の配列（`jp` / `kana`）は英字、文字キーの過半がラテン文字でない配列（キリル文字・ギリシャ文字・ヘブライ文字など）は英字（`us` の配列）を併記する。韓国語の配列（`kr`）は、XKB の配列にハングルの割り当てが無いため、韓国のキーボードの刻印の標準である 2 ボル式（KS X 5002）の表からハングルの字母を併記する。`scripted` は、キーボードが併記する配列のテンキー以外のキーに立つ（併記する字の無いキーも、UI が配置を揃えるため）。
 - 字はデッドキーも見える形（`dead_acute` → `´` 等）で返し、ゼロ幅の書式文字は出さない。
 
 `Keyboard::label` の名前は、キーに収まるよう省略形にする（`Insert` → `Ins`、`Prior` → `PgUp`、`Print` → `PrtSc`、`Num_Lock` → `NumLk` など）。
 
-`Keyboard::icon` は Tab・Caps Lock・Shift・Backspace・Enter を返す（UI は名前の代わりにアイコンを描く）。`Keyboard::latch` は Shift の単押し（次の 1 打だけ）を `Once`、二度押しを `Locked`、Ctrl・Alt 等の押下中を `Once`、ロックキー（Caps Lock・Num Lock・Scroll Lock）のロック中を `Locked` として返す。
+`Keyboard::icon` は Tab・Caps Lock・Shift・Backspace・Enter・Menu・半角/全角を返す（UI は名前の代わりにアイコンを描く）。JIS 配列の英数キーは Shift で Caps Lock になるため Caps Lock を返す。`Keyboard::corner_label` は、字のまま角に寄せるキー（Esc・Ctrl・Alt・AltGr・Super・Meta・Hyper・Num Lock）の名前を返す。`Keyboard::latch` は Shift の単押し（次の 1 打だけ）を `Once`、二度押しを `Locked`、Ctrl・Alt 等の押下中を `Once`、ロックキー（Caps Lock・JIS の英数・Num Lock・Scroll Lock）のロック中を `Locked` として返す。

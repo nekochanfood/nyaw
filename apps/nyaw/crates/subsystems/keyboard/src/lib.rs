@@ -249,6 +249,18 @@ impl Database {
         lookup: &LookupTable,
         keys: &BTreeMap<String, Keycode>,
     ) -> Result<Option<legend::ScriptTable>, String> {
+        if layout.name == "kr" {
+            let hangul = legend::LETTER_KEYS
+                .iter()
+                .zip(legend::HANGUL)
+                .filter_map(|(name, jamo)| Some((keys.get(*name)?.to_evdev(), jamo)))
+                .collect();
+            return Ok(Some(legend::ScriptTable {
+                table: None,
+                hangul,
+                script: Script::Hangul,
+            }));
+        }
         let (other, model, script) = if layout.name == "jp" {
             if layout.variant == "kana" {
                 (Layout::new("jp", ""), "jp106", Script::Latin)
@@ -266,9 +278,12 @@ impl Database {
             return Ok(None);
         };
         Ok(Some(legend::ScriptTable {
-            table: compile(&self.context, &other, model)?
-                .to_builder()
-                .build_lookup_table(),
+            table: Some(
+                compile(&self.context, &other, model)?
+                    .to_builder()
+                    .build_lookup_table(),
+            ),
+            hangul: BTreeMap::new(),
             script,
         }))
     }

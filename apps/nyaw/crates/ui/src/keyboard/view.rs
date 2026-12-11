@@ -650,6 +650,24 @@ fn key_legend(
     let latch = keyboard.latch(code);
     let selector = format!("legend-{name}-{}", keyboard.label(code));
     let mut content = div().absolute().inset_0();
+    // キーの字は描画と同じく全域の文字の拡大・太字に従わないため、測るときも外す。
+    let mut measure = |text: &str, size: f32, bold: bool| {
+        let weight = if bold {
+            gpui::FontWeight::BOLD
+        } else {
+            gpui::FontWeight::NORMAL
+        };
+        f32::from(gpui::with_text_exact(true, || {
+            design::font::width(text.to_string(), size, weight, window)
+        }))
+    };
+    // アイコンと角の名前は、キーボードの左半分なら左下、右半分なら右下。効いている間は濃くする。
+    let on_left = legend::icon_on_left(key.x + key.width / 2., kind.width());
+    let corner_color = if latch == Latch::Off {
+        theme.neutral_text_low
+    } else {
+        theme.neutral_text
+    };
     let convert = match keyboard.symbol_name(code) {
         Some("Muhenkan") => Some(&design::icons::PROHIBIT),
         Some("Henkan_Mode") => Some(&design::icons::ARROWS_CLOCKWISE),
@@ -677,6 +695,8 @@ fn key_legend(
             KeyIcon::Shift => &design::icons::ARROW_FAT_UP,
             KeyIcon::Backspace => &design::icons::BACKSPACE,
             KeyIcon::Enter => &design::icons::ARROW_ELBOW_DOWN_LEFT,
+            KeyIcon::Menu => &design::icons::LIST,
+            KeyIcon::ZenkakuHankaku => &design::icons::TRANSLATE,
         };
         let on = latch != Latch::Off;
         let state = format!("icon-{name}-{}", if on { "fill" } else { "regular" });
@@ -685,7 +705,7 @@ fn key_legend(
             .debug_selector(move || selector)
             .absolute()
             .bottom(inset);
-        let corner = if legend::icon_on_left(key.x + key.width / 2., kind.width()) {
+        let corner = if on_left {
             corner.left(inset)
         } else {
             corner.right(inset)
@@ -700,28 +720,29 @@ fn key_legend(
                             design::Weight::Regular
                         })
                         .size(px(legend::ICON_SIZE * k))
-                        .color(rgba(if on {
-                            theme.neutral_text
-                        } else {
-                            theme.neutral_text_low
-                        })),
+                        .color(rgba(corner_color)),
                 ),
             ),
         );
+    } else if let Some(label) = keyboard.corner_label(code) {
+        let glyph = legend::corner(&label, width, height, k, on_left, &mut measure);
+        let selector = format!("corner-{name}-{label}");
+        content = content.child(
+            div()
+                .debug_selector(move || selector)
+                .absolute()
+                .left(px(glyph.left))
+                .top(px(glyph.top))
+                .whitespace_nowrap()
+                .text_size(px(glyph.size))
+                .line_height(px(glyph.size))
+                .font_weight(gpui::FontWeight::NORMAL)
+                .text_color(rgba(corner_color))
+                .child(glyph.text),
+        );
     } else {
         let legend = keyboard.legend(code);
-        // キーの字は描画と同じく全域の文字の拡大・太字に従わないため、測るときも外す。
-        let mut measure = |text: &str, size: f32, bold: bool| {
-            let weight = if bold {
-                gpui::FontWeight::BOLD
-            } else {
-                gpui::FontWeight::NORMAL
-            };
-            f32::from(gpui::with_text_exact(true, || {
-                design::font::width(text.to_string(), size, weight, window)
-            }))
-        };
-        for glyph in legend::arrange(&legend, width, height, k, &mut measure) {
+        for glyph in legend::arrange(&legend, width, height, k, on_left, &mut measure) {
             let selector = format!("{}-{name}-{}", glyph.role.selector(), glyph.text);
             let element = div()
                 .debug_selector(move || selector)
@@ -1224,44 +1245,66 @@ mod tests {
     #[gpui::test]
     fn icons_sit_in_the_bottom_corner_on_their_side_of_the_keyboard(cx: &mut TestAppContext) {
         let db = Database::load().unwrap();
-        // JIS の英数キーは Caps Lock ではない（英数の切り替え）ため、名前を刻印する。
-        for (layout, caps) in [("us", true), ("jp", false)] {
+        // アイコンと、角に寄せる名前（Esc・修飾キー・Num Lock・テンキーの移動の機能）。
+        // JIS の英数キーも、Shift で Caps Lock になるため Caps Lock のアイコンで刻印する。
+        let common = [
+            ("TAB", "icon-TAB-regular", true),
+            ("CAPS", "icon-CAPS-regular", true),
+            ("LFSH", "icon-LFSH-regular", true),
+            ("RTSH", "icon-RTSH-regular", false),
+            ("BKSP", "icon-BKSP-regular", false),
+            ("RTRN", "icon-RTRN-regular", false),
+            ("ESC", "corner-ESC-Esc", true),
+            ("LCTL", "corner-LCTL-Ctrl", true),
+            ("RCTL", "corner-RCTL-Ctrl", false),
+            ("LALT", "corner-LALT-Alt", true),
+            ("LWIN", "corner-LWIN-Super", true),
+            ("NMLK", "corner-NMLK-NumLk", false),
+            ("KP7", "corner-KP7-Home", false),
+            ("KP3", "corner-KP3-PgDn", false),
+            ("KPDL", "corner-KPDL-Del", false),
+        ];
+        for (layout, extra) in [
+            ("us", ("MENU", "icon-MENU-regular", false)),
+            ("jp", ("TLDE", "icon-TLDE-regular", true)),
+        ] {
             let (_, cx) = cx.add_window_view(|_, _| ready(&db, layout, KeyboardType::Full));
             cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
             cx.run_until_parked();
-            for (name, key, icon, left) in [
-                ("TAB", "key-TAB", "icon-TAB-regular", true),
-                ("CAPS", "key-CAPS", "icon-CAPS-regular", true),
-                ("LFSH", "key-LFSH", "icon-LFSH-regular", true),
-                ("RTSH", "key-RTSH", "icon-RTSH-regular", false),
-                ("BKSP", "key-BKSP", "icon-BKSP-regular", false),
-                ("RTRN", "key-RTRN", "icon-RTRN-regular", false),
-            ] {
-                if name == "CAPS" && !caps {
-                    assert!(cx.debug_bounds("legend-CAPS-英数").is_some());
-                    continue;
-                }
-                let key = cx.debug_bounds(key).unwrap();
-                let icon = cx
-                    .debug_bounds(icon)
-                    .unwrap_or_else(|| panic!("{layout}: {name} has no icon"));
-                assert!(icon.center().y > key.center().y, "{layout}: {name}");
-                assert_eq!(icon.center().x < key.center().x, left, "{layout}: {name}");
+            for (name, mark, left) in common.into_iter().chain([extra]) {
+                let key = cx
+                    .debug_bounds(KEY_SELECTORS.iter().find(|s| s[4..] == *name).unwrap())
+                    .unwrap_or_else(|| panic!("{layout}: no key {name}"));
+                let mark = cx
+                    .debug_bounds(mark)
+                    .unwrap_or_else(|| panic!("{layout}: {name} has no {mark}"));
+                assert!(mark.center().y > key.center().y, "{layout}: {name}");
+                assert_eq!(mark.center().x < key.center().x, left, "{layout}: {name}");
                 assert!(
-                    icon.origin.x >= key.origin.x
-                        && icon.origin.y >= key.origin.y
-                        && icon.bottom_right().x <= key.bottom_right().x
-                        && icon.bottom_right().y <= key.bottom_right().y,
+                    mark.origin.x >= key.origin.x
+                        && mark.origin.y >= key.origin.y
+                        && mark.bottom_right().x <= key.bottom_right().x
+                        && mark.bottom_right().y <= key.bottom_right().y,
                     "{layout}: {name}"
                 );
             }
+            // テンキーは Num Lock の状態によらず数字が主字。スペースキーは無地。
+            assert!(cx.debug_bounds("legend-KP7-7").is_some(), "{layout}");
+            assert!(cx.debug_bounds("legend-SPCE-Space").is_none(), "{layout}");
         }
     }
+
+    const KEY_SELECTORS: [&str; 18] = [
+        "key-TAB", "key-CAPS", "key-LFSH", "key-RTSH", "key-BKSP", "key-RTRN", "key-ESC",
+        "key-LCTL", "key-RCTL", "key-LALT", "key-LWIN", "key-NMLK", "key-KP7", "key-KP3",
+        "key-KPDL", "key-MENU", "key-TLDE", "key-SPCE",
+    ];
 
     /// 全配列・全種類・Shift の有無で、刻印の字がキーの内側に収まり、互いに重ならない（実際の書体の字幅で測る）。
     #[test]
     fn legends_fit_inside_their_keys_on_every_layout() {
-        let text_system = gpui_platform::current_platform(true).text_system();
+        // headless のプラットフォームの文字処理は字幅を一律にする代替のため、パネルの描画と同じ文字処理で測る。
+        let text_system = kernel::rendering::gpui::text_system();
         let mut app =
             TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, text_system);
         app.update(design::font::install);
@@ -1278,6 +1321,11 @@ mod tests {
                     design::font::width(text.to_string(), size, weight, window)
                 }))
             };
+            // 実際の書体で測っている（字ごとに幅が違う）ことを確かめる。
+            assert!(
+                measure("W", 19., true) > measure("i", 19., true) * 1.5,
+                "the text system does not measure real fonts"
+            );
             let mut failures = Vec::new();
             let mut checked = 0;
             for layout in &db.layouts {
@@ -1303,13 +1351,26 @@ mod tests {
                             }
                             let (width, height) =
                                 (key.width * KEY_UNIT - gap, key.height * KEY_UNIT - gap);
-                            let glyphs = legend::arrange(
-                                &keyboard.legend(key.code),
-                                width,
-                                height,
-                                1.,
-                                &mut measure,
-                            );
+                            let on_left =
+                                legend::icon_on_left(key.x + key.width / 2., kind.width());
+                            let glyphs = match keyboard.corner_label(key.code) {
+                                Some(label) => vec![legend::corner(
+                                    &label,
+                                    width,
+                                    height,
+                                    1.,
+                                    on_left,
+                                    &mut measure,
+                                )],
+                                None => legend::arrange(
+                                    &keyboard.legend(key.code),
+                                    width,
+                                    height,
+                                    1.,
+                                    on_left,
+                                    &mut measure,
+                                ),
+                            };
                             checked += glyphs.len();
                             let place = format!(
                                 "{}({}) {kind:?} {}{}",
@@ -1319,12 +1380,19 @@ mod tests {
                                 if shifted { " +Shift" } else { "" }
                             );
                             for (i, g) in glyphs.iter().enumerate() {
-                                let floor = if g.role == legend::Role::Main { 9. } else { 7. };
+                                let floor = if g.role == legend::Role::Main {
+                                    legend::MAIN_MIN
+                                } else {
+                                    legend::SUB_MIN
+                                };
                                 if g.left < 0.
                                     || g.top < 0.
                                     || g.right() > width
                                     || g.bottom() > height
                                     || g.size < floor
+                                    // 角の名前は、固定を示す右上の点に掛からない。
+                                    || (g.role == legend::Role::Corner
+                                        && g.top < legend::DOT_INSET + legend::DOT_SIZE)
                                 {
                                     failures.push(format!("{place}: {g:?} does not fit"));
                                 }

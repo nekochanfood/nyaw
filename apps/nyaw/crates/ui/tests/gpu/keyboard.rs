@@ -31,10 +31,13 @@ fn save(texture: &kernel::vr::mock::MockTexture, name: &str) {
     std::fs::write(path.join(name), bmp).unwrap();
 }
 
-fn wait(mut ready: impl FnMut() -> bool) {
+fn wait(step: &str, mut ready: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !ready() {
-        assert!(Instant::now() < deadline, "keyboard scenario timed out");
+        assert!(
+            Instant::now() < deadline,
+            "keyboard scenario timed out: {step}"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -103,7 +106,7 @@ pub fn main() -> ExitCode {
             on_app(&remote, |cx| {
                 ui::keyboard::show_keyboard(1, ui::keyboard::KeyboardMode::Persistent, cx)
             });
-            wait(|| {
+            wait("keyboard frame", || {
                 observer
                     .lock()
                     .unwrap()
@@ -144,13 +147,17 @@ pub fn main() -> ExitCode {
             };
             let idle = shade();
             hand.send();
-            wait(|| shade() > idle);
-            // ホバーの明るさがフェードし終えてから、押す前の値にする。
+            // キーはホバーで少し沈む（暗くなる）。
+            wait(&format!("hover (idle shade {idle})"), || shade() < idle);
+            // ホバーの色の変化が終わってから、押す前の値にする。
             std::thread::sleep(Duration::from_millis(500));
             let hovered = shade();
             hand.set("trigger/value", 1.);
-            // 波紋はホバーより明るい。広がる途中の形（1 フレームで過ぎる）には依存しない。
-            wait(|| shade() > hovered.saturating_add(5));
+            // 押している間は、押下色（ホバーより沈む）と波紋（明るく広がって消える）のどちらかでホバーと見分けがつく。
+            // 押下色は離すまで続くため、波紋の広がる途中の形（数フレームで過ぎる）を捉えられなくても判定できる。
+            wait(&format!("press (hovered shade {hovered})"), || {
+                shade().abs_diff(hovered) > 5
+            });
             save(
                 observer.lock().unwrap().overlays[2]
                     .texture
@@ -164,14 +171,14 @@ pub fn main() -> ExitCode {
                 (pose.position - hand.aim.position).normalize(),
             );
             hand.set("squeeze/value", 1.);
-            wait(|| {
+            wait("grab", || {
                 on_app(&remote, |cx| {
                     cx.global::<PanelControl>().panels[&2].status.grabbed
                 })
             });
             hand.aim.position.y += 0.15;
             hand.send();
-            wait(|| {
+            wait("move", || {
                 observer.lock().unwrap().overlays[2]
                     .pose
                     .position
@@ -179,7 +186,7 @@ pub fn main() -> ExitCode {
                     > 0.1
             });
             hand.set("squeeze/value", 0.);
-            wait(|| {
+            wait("release", || {
                 !on_app(&remote, |cx| {
                     cx.global::<PanelControl>().panels[&2].status.grabbed
                 })
