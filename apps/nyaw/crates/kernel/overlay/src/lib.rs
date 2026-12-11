@@ -437,10 +437,10 @@ struct HandState {
     drag_pose: Option<(Pose, Pose)>,
     /// グラブ中のトリガーリサイズ時における前 tick の手の位置。
     scaling: Option<Vec3>,
-    /// レーザーとカーソルを描かない（[`Overlay::hide_pointer`]。トリガーを離すまで）。
-    hide_pointer: bool,
-    /// レーザーとカーソルの不透明度の遷移（[`Overlay::place_pointers`]）。`None` は一度も隠していない（不透明）。
-    pointer_fade: Option<Transition>,
+    /// レーザーを描かない（[`Overlay::hide_laser`]。トリガーを離すまで）。
+    hide_laser: bool,
+    /// レーザーの不透明度の遷移（[`Overlay::place_pointers`]）。`None` は一度も隠していない（不透明）。
+    laser_fade: Option<Transition>,
     /// 前 tick に描画したレーザーの向き。非表示時は `None`（次回表示時は補間せず即座に合わせる）。
     drawn: Option<Quat>,
     /// 今 tick のレーザー。コントローラ不可視またはヒットなしの場合は `None`。
@@ -546,8 +546,8 @@ pub struct Overlay {
     outside_presses: u32,
     /// 空間全体の暗転状態。
     veil: Veil,
-    /// 手ごとの OS カーソルサーフェスと送信済み画像・不透明度。初回表示時に生成する。
-    os_cursors: HashMap<Hand, (Surface, Option<Arc<Cursor>>, f32)>,
+    /// 手ごとの OS カーソルサーフェスと送信済み画像。初回表示時に生成する。
+    os_cursors: HashMap<Hand, (Surface, Option<Arc<Cursor>>)>,
     /// 前 tick の時刻と経過秒数（[`TICK_MIN`]〜[`TICK_MAX`] にクランプ）。
     last_tick: Option<Instant>,
     dt: f32,

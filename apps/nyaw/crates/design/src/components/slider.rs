@@ -4,7 +4,7 @@
 //!   離したのに知らせが来なかったときは、ボタンを押していない動きが来た時点で離したとみなす。
 //! - ハンドルを押すと値は動かさずにつかむ。溝を押すとハンドルがそこへ移り、そのままつかむ。値はポインタの絶対位置から
 //!   決まり、相対的な動き量では動かさない。
-//! - タッチ操作でも長押しを待たずに押下する（`press::immediate`）。つかんでいる間は、その手のポインタを隠し、
+//! - タッチ操作でも長押しを待たずに押下する（`press::immediate`）。つかんでいる間は、その手のレーザーを隠し、
 //!   同じウィンドウのほかの要素はポインタに反応しない。
 //! - 指のスライド: 押下より先にスクロールとして届く入力（届く位置は押した所に固定）は、ハンドルの上で始まったものだけが
 //!   ハンドルを動かし、外側のスクロールやスクロールバーへは流さない。動き量は始点からの合計を指の位置とみなし、
@@ -59,7 +59,6 @@ pub struct Slider {
     groove: u32,
     fill: u32,
     knob: u32,
-    knob_active: u32,
     on_change: OnChange,
     on_release: Option<OnRelease>,
 }
@@ -79,9 +78,8 @@ pub fn slider(
         length: Some(200.0),
         groove: theme.groove,
         fill: theme.accent_solid,
-        // つまみはどのテーマでも白（カードの色に紛れないよう、影で縁取る）。つかむと少し沈む。
+        // つまみはどのテーマでも白（カードの色に紛れないよう、影で縁取る）。触れてもつかんでも色は変えず、周りの輪で示す。
         knob: crate::scale::WHITE,
-        knob_active: 0xe6e6e6ff,
         on_change: Rc::new(on_change),
         on_release: None,
     }
@@ -152,7 +150,6 @@ impl RenderOnce for Slider {
             groove: groove_color,
             fill,
             knob,
-            knob_active,
             on_change,
             on_release,
         } = self;
@@ -323,7 +320,7 @@ impl RenderOnce for Slider {
                 spread_radius: px(0.0),
                 inset: false,
             }])
-            .bg(rgba(if grabbed { knob_active } else { knob }))
+            .bg(rgba(knob))
             .child(ring)
             .on_mouse_down(MouseButton::Left, press)
             .on_mouse_move(move |_, window, cx| touch(window, cx))

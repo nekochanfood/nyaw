@@ -450,10 +450,10 @@ fn missing_panel_hides_laser_and_cursor() {
     assert!(vr.backend.overlays[laser].visible);
 }
 
-/// つまみをつかんでいる間はレーザーとカーソルをフェードで消し、ほかのパネルは指さず、グリップでも掴まない。
+/// つまみをつかんでいる間はレーザーだけをフェードで消し（カーソルは出したまま）、ほかのパネルは指さず、グリップでも掴まない。
 /// トリガーを離すとフェードで戻る。
 #[test]
-fn hidden_pointer_fades_out_stays_on_its_panel_and_comes_back() {
+fn hidden_laser_fades_out_stays_on_its_panel_and_comes_back() {
     let (mut vr, mut ov, laser, cursor) = with_pointers();
     // 正面は setup の幅 1m のパネル。その右隣にもう 1 枚置き、そちらへ向けた姿勢を作る。
     let own = 0;
@@ -482,7 +482,7 @@ fn hidden_pointer_fades_out_stays_on_its_panel_and_comes_back() {
     };
     let trigger = [("trigger/value", 1.0)];
     tick(&mut vr, &mut ov, Pose::IDENTITY, &trigger);
-    ov.hide_pointer(Hand::Right);
+    ov.hide_laser(Hand::Right);
     tick(&mut vr, &mut ov, Pose::IDENTITY, &trigger);
     assert!(
         drawn(&vr)
@@ -494,7 +494,9 @@ fn hidden_pointer_fades_out_stays_on_its_panel_and_comes_back() {
     fade(Motion::Exit);
     let held = [("trigger/value", 1.0), ("squeeze/value", 1.0)];
     let events = tick(&mut vr, &mut ov, aside, &held);
-    assert!(drawn(&vr).iter().all(|&(visible, _)| !visible));
+    let [(laser_visible, _), cursor_drawn] = drawn(&vr);
+    assert!(!laser_visible);
+    assert_eq!(cursor_drawn, (true, 1.0), "カーソルは出したまま");
     assert!(
         !events.is_empty() && events.iter().all(|e| e.panel == own),
         "隣を指しても、押したパネルにだけ届く: {events:?}"

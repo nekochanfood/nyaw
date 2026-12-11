@@ -341,7 +341,7 @@ pub fn dispatch_input(
     }
     if press.grabbed {
         let commands = &mut ctl.panels.entry(panel).or_default().commands;
-        commands.push(PanelCommand::HidePointer(hand));
+        commands.push(PanelCommand::HideLaser(hand));
     }
     shell.after_input(panel, window, cx);
 }

@@ -29,13 +29,13 @@ impl Overlay {
         let now = Instant::now();
         let animated = !self.reduced_motion;
         for h in self.hands.values_mut() {
-            // ポインタを隠す・戻すはフェードする。
-            let (to, motion) = if h.hide_pointer {
+            // レーザーを隠す・戻すはフェードする。
+            let (to, motion) = if h.hide_laser {
                 (0.0, Motion::Exit)
             } else {
                 (1.0, Motion::Return)
             };
-            h.pointer_fade
+            h.laser_fade
                 .get_or_insert(Transition::rest(1.0))
                 .go(to, motion, now, animated);
             if let Some(r) = h.ray
@@ -58,11 +58,9 @@ impl Overlay {
             let drag = self.hands.get(&hand).and_then(|h| h.drag);
             let carry = self.hands.get(&hand).and_then(|h| h.carry.zip(h.drag_pose));
             let drawn = ray.map(|r| (r, r.aim, r.len));
-            // 隠すのはレーザー・カーソル・ツールチップ。
+            // 隠すのはレーザーだけ（カーソルは出したまま）。
             let alpha = match part {
-                Pointer::Laser | Pointer::Cursor | Pointer::Tooltip => {
-                    self.hands.get(&hand).map_or(1.0, |h| pointer_alpha(h, now))
-                }
+                Pointer::Laser => self.hands.get(&hand).map_or(1.0, |h| laser_alpha(h, now)),
                 _ => 1.0,
             };
             // 行き先の面に張り付いている間は、カーソルの位置が分かるようカーソルを残す。
@@ -70,7 +68,7 @@ impl Overlay {
                 drawn.is_some_and(|(r, _, _)| stuck_on(&self.panels, &c, &r))
             });
             let placed = match (part, drawn) {
-                _ if alpha == 0.0 => None,
+                (Pointer::Laser, _) if alpha == 0.0 => None,
                 // 運んでいるものを表示している間は隠す（張り付き中はカーソルだけ出す）。
                 (Pointer::Cursor, _) if carry.is_some() && !stuck => None,
                 (Pointer::Tooltip, _) if carry.is_some() => None,
@@ -172,10 +170,8 @@ impl Overlay {
             if let Some((pose, _)) = placed {
                 p.pose = pose;
             }
-            // ポインタのパネルは不透明度の掛け率（`awake`）を他で使わないので、フェードに使う。表示より先に送る。
-            if matches!(part, Pointer::Laser | Pointer::Cursor | Pointer::Tooltip)
-                && p.awake != alpha
-            {
+            // レーザーのパネルは不透明度の掛け率（`awake`）を他で使わないので、フェードに使う。表示より先に送る。
+            if part == Pointer::Laser && p.awake != alpha {
                 p.awake = alpha;
                 Self::present(vr, p, false);
             }
@@ -186,21 +182,19 @@ impl Overlay {
                 p.size.x,
             );
         }
-        self.place_os_cursors(vr, &skeletal, now);
+        self.place_os_cursors(vr, &skeletal);
     }
 
     /// OS カーソルを持つパネルを指す手に、ホットスポットがヒット点に一致するよう OS カーソル画像を配置する。
-    fn place_os_cursors(&mut self, vr: &mut dyn VrBackend, skeletal: &[Hand], now: Instant) {
+    fn place_os_cursors(&mut self, vr: &mut dyn VrBackend, skeletal: &[Hand]) {
         for (&hand, h) in &self.hands {
-            let alpha = pointer_alpha(h, now);
             // 張り付き中もカーソルを出す（浮いている間は隠す）。
             let target = h
                 .ray
                 .filter(|r| {
-                    alpha > 0.0
-                        && h.carry
-                            .zip(h.drag_pose)
-                            .is_none_or(|(c, _)| stuck_on(&self.panels, &c, r))
+                    h.carry
+                        .zip(h.drag_pose)
+                        .is_none_or(|(c, _)| stuck_on(&self.panels, &c, r))
                 })
                 .and_then(|r| {
                     let t = r.hit?.0;
@@ -208,19 +202,19 @@ impl Overlay {
                     (owner == hand).then_some((r, t, cursor))
                 });
             let Some((r, target, cursor)) = target else {
-                if let Some((surface, ..)) = self.os_cursors.get_mut(&hand) {
+                if let Some((surface, _)) = self.os_cursors.get_mut(&hand) {
                     surface.show(vr, false, None, 0.0);
                 }
                 continue;
             };
-            let (surface, sent, shown_alpha) = match self.os_cursors.entry(hand) {
+            let (surface, sent) = match self.os_cursors.entry(hand) {
                 std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::hash_map::Entry::Vacant(e) => {
                     let key = format!("{}.os-cursor.{hand:?}", subsystems::os::app().id);
                     match Surface::new(vr, &key, 0.01, Pose::IDENTITY) {
                         Ok(mut s) => {
                             s.set_sort(vr, CURSOR_SORT);
-                            e.insert((s, None, 1.0))
+                            e.insert((s, None))
                         }
                         Err(err) => {
                             logger::warn!("OS カーソルのサーフェスを作成できない", error = ?err);
@@ -229,15 +223,11 @@ impl Overlay {
                     }
                 }
             };
-            let changed = sent.as_ref() != Some(&cursor);
-            if changed {
+            if sent.as_ref() != Some(&cursor) {
                 let (side, rgba) = hotspot_canvas(&cursor);
                 surface.store(side, side, &rgba);
+                surface.present(vr, 1.0, 0.0, true);
                 *sent = Some(cursor.clone());
-            }
-            if changed || *shown_alpha != alpha {
-                surface.present(vr, alpha, 0.0, changed);
-                *shown_alpha = alpha;
             }
             // 画像はホットスポット中心の正方形。形状が変わっても位置とサイズは維持する
             // （変更すると新画像到着まで旧画像がずれた位置に表示されちらつく）。
@@ -254,9 +244,9 @@ impl Overlay {
     }
 }
 
-/// 手のレーザーとカーソルの不透明度（[`Overlay::hide_pointer`] のフェードの途中の値）。
-fn pointer_alpha(h: &HandState, now: Instant) -> f32 {
-    h.pointer_fade.map_or(1.0, |fade| fade.at(now).0)
+/// 手のレーザーの不透明度（[`Overlay::hide_laser`] のフェードの途中の値）。
+fn laser_alpha(h: &HandState, now: Instant) -> f32 {
+    h.laser_fade.map_or(1.0, |fade| fade.at(now).0)
 }
 
 /// 運んでいる表示が行き先パネルの面に張り付いているか（その手前のポップアップを含む）。

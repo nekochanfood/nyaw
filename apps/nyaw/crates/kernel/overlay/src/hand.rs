@@ -63,7 +63,7 @@ impl Overlay {
             st.swallow = false;
             // 離した tick は固定したままにして、押していたパネルへ離しを届ける。
             if !st.select {
-                st.hide_pointer = false;
+                st.hide_laser = false;
             }
         }
         st.grab_held = c.grab;
@@ -283,8 +283,8 @@ impl Overlay {
         let captured = st
             .hover
             .filter(|&id| {
-                // つまみをつかんでいる間（ポインタを隠している間）も固定し、ほかのパネルが反応しないようにする。
-                (self.capture || self.panels[id].capture || st.hide_pointer)
+                // つまみをつかんでいる間（レーザーを隠している間）も固定し、ほかのパネルが反応しないようにする。
+                (self.capture || self.panels[id].capture || st.hide_laser)
                     && !st.free
                     && st.select
                     && !self.panels[id].closed
@@ -375,7 +375,7 @@ impl Overlay {
         // ロック中・ゆるく追従中のパネルは掴めない（掴みボタンは無視して普通に指す）。
         // つまみをつかんでいる間は、グリップで画面を掴まない。
         let grab_started = grab_started
-            && !st.hide_pointer
+            && !st.hide_laser
             && hit.is_some_and(|h| {
                 let id = held(&self.panels, h.0);
                 std::iter::once(id)

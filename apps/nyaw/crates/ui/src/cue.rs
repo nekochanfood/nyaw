@@ -85,7 +85,7 @@ mod tests {
 
     /// スライダー: ハンドルに触れるとホバー音、つかむ・離すでそれぞれの音、目盛りを越えるたびに位置に応じた高さの刻み音。
     /// つかんで動かしている間と離した直後は、ホバー音を繰り返さない。タッチ操作でも長押しを待たずに押下でき、つかんだら
-    /// その手のポインタを隠すよう頼む。指のスライドでも同じ音が鳴る。
+    /// その手のレーザーを隠すよう頼む。指のスライドでも同じ音が鳴る。
     #[gpui::test]
     fn a_slider_sounds_on_touch_grab_ticks_and_release(cx: &mut gpui::TestAppContext) {
         cx.update(crate::install);
@@ -118,7 +118,7 @@ mod tests {
         let (_view, cx) = cx.add_window_view(|_, _| View(0.5));
         cx.run_until_parked();
         let at = cx.debug_bounds("s-handle").unwrap().center();
-        // 入力を 1 つ配送して、鳴った (音, 再生速度, 音量) と、ポインタを隠すよう頼んだかを返す。
+        // 入力を 1 つ配送して、鳴った (音, 再生速度, 音量) と、レーザーを隠すよう頼んだかを返す。
         let send = |cx: &mut gpui::VisualTestContext, input: PlatformInput| {
             design::drive::advance(std::time::Duration::from_millis(100));
             let sent = cx.update(|window, cx| {
@@ -133,7 +133,7 @@ mod tests {
                             volume,
                             ..
                         } => played.push((wav, pitch, volume)),
-                        PanelCommand::HidePointer(Hand::Right) => hid = true,
+                        PanelCommand::HideLaser(Hand::Right) => hid = true,
                         other => panic!("{other:?}"),
                     }
                 }
@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(
             send(cx, down.remove(0)),
             (vec![sound(Cue::Grab)], true),
-            "つかむ音とポインタを隠す依頼"
+            "つかむ音とレーザーを隠す依頼"
         );
 
         // 移動幅 180px の 18px = 値 0.1 = 目盛り 2 つ。ポインタが先に行ってもホバー音は鳴らない。

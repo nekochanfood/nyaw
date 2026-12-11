@@ -121,8 +121,8 @@ pub enum PanelCommand {
     /// 配信中のウィンドウを閉じるようアプリに頼み、閉じたらパネルも閉じる（ナビゲーションバーの閉じるボタン）。頼めない
     /// 配信（[`desktop::Capabilities::close`] が無い、配信していない、前に頼んでも閉じなかった）は、パネルだけを閉じる。
     CloseSource,
-    /// その手のレーザーとカーソルを、トリガーを離すまで描かない（つまみをつかんでいる間）。
-    HidePointer(Hand),
+    /// その手のレーザーを、トリガーを離すまで描かない（つまみをつかんでいる間）。
+    HideLaser(Hand),
     /// このパネルのスピーカーで音声を再生する（`true` でループ再生）。読み込みは別スレッドで行い、複数同時に再生できる。
     Play(audio::Sound, bool),
     /// このパネルの中の点（パネルのピクセル、左上原点）から一度だけ音声を再生する。キーボードのキーのように、押した位置から聞こえる。
@@ -1074,7 +1074,7 @@ impl<B: VrBackend> Kernel<B> {
                 self.overlay
                     .set_pointer(&mut self.subsystems.backend, panel, hand, part)
             }
-            PanelCommand::HidePointer(hand) => self.overlay.hide_pointer(hand),
+            PanelCommand::HideLaser(hand) => self.overlay.hide_laser(hand),
             PanelCommand::Resize(w, h) => {
                 self.overlay
                     .set_resolution(&mut self.subsystems.backend, panel, (w, h))
