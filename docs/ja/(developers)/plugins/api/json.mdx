@@ -4,50 +4,40 @@ description: Luau の値と JSON 文字列を相互に変換する encode・deco
 icon: BracketsCurly
 ---
 
-`nyaw.json` は、Luau のテーブルや基本型と JSON 文字列を相互に変換する API です。
+`nyaw.json` は、Luau の値と JSON 文字列を相互に変換します。
 
 ## 関数一覧
 
 | 関数 | シグネチャ | 説明 |
 | --- | --- | --- |
-| `nyaw.json.encode` | `(value: any) -> string` | Luau の値を JSON 文字列へシリアライズします。 |
-| `nyaw.json.decode` | `(text: string) -> any` | JSON 文字列を Luau の値へデシリアライズします。 |
+| `nyaw.json.encode` | `(value: any) -> string` | Luau の値を JSON 文字列へ変換します。 |
+| `nyaw.json.decode` | `(text: string) -> any` | JSON 文字列を Luau の値へ変換します。 |
 
 ## `nyaw.json.encode(value)`
 
-Luau の値（テーブル、文字列、数値、真偽値、`nil`）を JSON 文字列へ変換します。
+テーブル、文字列、数値、真偽値、`nil` を JSON 文字列へ変換します。
 
 ```luau
 nyaw.json.encode(value: any) -> string
 ```
 
-| 項目 | 型 | 説明 |
-| --- | --- | --- |
-| `value` | `any` | JSON に変換する Luau の値。 |
-| 戻り値 | `string` | エンコードされた JSON 文字列。 |
-
-### 変換規則と注意点
-
-- 1から連番の整数キーのみを持つテーブルは JSON 配列（`[...]`）としてエンコードされます。
-- 文字列キーのみを持つテーブルは JSON オブジェクト（`{...}`）としてエンコードされます。1から連番の整数キーと文字列キーが混在するテーブルは JSON 配列として扱われ、文字列キーは出力されません。
-- 関数、スレッド、循環参照を含むテーブルなど JSON で表現できない値を渡すと実行時エラーになります。
+<Details title="変換規則とエラー条件">
+  - 1から連番の整数キーのみを持つテーブルは JSON 配列（`[...]`）になります。
+  - 文字列キーのみを持つテーブルは JSON オブジェクト（`{...}`）になります。連番の整数キーと文字列キーが混在すると JSON 配列として扱われ、文字列キーは出力されません。
+  - 関数、スレッド、循環参照を含むテーブルを渡すと実行時エラーになります。
+</Details>
 
 ## `nyaw.json.decode(text)`
 
-JSON 文字列を解析して対応する Luau の値を返します。
+JSON 文字列を解析して Luau の値を返します。不正な JSON は実行時エラーになるため、外部入力には `pcall` を使ってください。
 
 ```luau
 nyaw.json.decode(text: string) -> any
 ```
 
-| 項目 | 型 | 説明 |
-| --- | --- | --- |
-| `text` | `string` | 解析する JSON 文字列。 |
-| 戻り値 | `any` | 解析結果の Luau の値（テーブル、文字列、数値、真偽値、または JSON の `null` を表す専用の `userdata` 値）。 |
+### `null` の判定
 
-### `null` の扱いとエラー処理
-
-JSON の `null` は Luau の `nil` ではなく、専用の lightuserdata（`type(value) == "userdata"`）として返されます。そのため、`decoded.field == nil` では `null` を判定できません。JSON の `null` を判定するには、`nyaw.json.decode("null")` が返す値と比較してください。
+JSON の `null` は `nil` ではなく専用の `userdata` として返ります。判定するには `nyaw.json.decode("null")` と比較します。
 
 ```luau
 local JSON_NULL = nyaw.json.decode("null")
@@ -60,8 +50,6 @@ elseif data.value == nil or data.value == JSON_NULL then
 	print("value is missing or null")
 end
 ```
-
-不正な JSON 文字列を渡すと実行時エラーが発生します。外部入力や不確実な文字列を扱う場合は `pcall` で囲んで安全に処理してください。
 
 ## 使用例
 

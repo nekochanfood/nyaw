@@ -76,8 +76,8 @@ export function Shot({
   return (
     <figure
       className={cx(
-        "my-6 flex rounded-(--radius-xl) bg-card p-4 dark:bg-[black]",
-        bleed && "overflow-hidden pb-0",
+        "my-4 flex rounded-(--radius-xl) bg-card p-2.5 sm:my-5 sm:p-4 dark:bg-[black]",
+        bleed && "overflow-hidden pb-0 sm:pb-0",
       )}
     >
       <div

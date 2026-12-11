@@ -4,12 +4,45 @@ description: Check the time on your wrist, adjust where it sits and choose a wat
 icon: Watch
 ---
 
-<Shot name="wrist-standard" alt="The standard watch face" width={256} height={256} />
-<Shot name="wrist-digital" alt="The digital watch face" width={256} height={256} />
-<Shot name="wrist-analog" alt="The analogue watch face" width={256} height={256} />
+Displays a clock on your non-dominant wrist so you can check the time and date without taking off your headset.
+
+<ShotCarousel
+  slides={[
+    { name: "wrist-standard", label: "Standard", alt: "The standard watch face", width: 256, height: 256 },
+    { name: "wrist-digital", label: "Digital", alt: "The digital watch face", width: 256, height: 256 },
+    { name: "wrist-analog", label: "Analogue", alt: "The analogue watch face", width: 256, height: 256 },
+  ]}
+/>
 
 ## Always-on display [#wrist]
 
-The clock sits on the wrist of your other hand (not your dominant one). While you are not looking at it, it shows an always-on display (AOD): only the hours and minutes on a black face, redrawn only when the minute changes. Raise your wrist and look at the face, and it returns to the full display with seconds and the date, redrawn every second, with an animation that differs for each face. Look away and it fades back to the AOD. It also shows the full display while you hold it or point the laser at it.
+On built-in watch faces, looking away switches the clock to an always-on display (AOD) showing only hours and minutes on a black face, redrawn once per minute.
 
-To change how far off the front of your head the clock still counts as looked at, use Wake angle under Settings > Appearance > Watch. The clock lights up when the angle between the front of your head and the clock is smaller than this value (15° to 90°, 45° by default). With Reduce motion on (under Accessibility), it switches without animation.
+Raise your wrist to look at it—or grab or point the laser at it—to wake built-in faces to their full display with seconds and the date. Looking away fades back to AOD (plugin watch faces define their own AOD and active contents).
+
+### Wake angle
+
+Adjust how far off the centre of your view the clock wakes under **Settings → Appearance → Watch → Wake angle**. The clock wakes when the angle between your gaze and the clock is smaller than this value.
+
+<Spec range="15°–90°" defaultValue="45°" />
+
+With **Reduce motion** enabled under **Settings → Accessibility**, the clock switches without animation.
+
+## Plugin watch faces
+
+Enabled [plugins](/en/docs/features/plugins) can add custom watch faces under **Settings → Appearance → Watch → All**, listed after the built-in faces with a **Plugin** label.
+
+<Shot
+  name="plugins-watch-settings"
+  alt="Plugin watch faces shown in Settings under Appearance → Watch"
+  width={1024}
+  height={768}
+/>
+
+Plugin watch faces support both active display and AOD (redrawn once per minute). Plugins with the `media` permission can also display now-playing information on a watch face.
+
+<Details title="Fallback behaviour and configuration format">
+  - If the plugin providing the active watch face is disabled, removed, or fails while drawing, nyaw falls back to the default built-in face so the time remains readable.
+  - The chosen face stays saved in preferences as `wrist.design = "<plugin-id>/<face-id>"`, so re-enabling or fixing the plugin restores it automatically.
+  - To build a custom watch face, see the [`nyaw.watch` API](/en/docs/plugins/api/watch).
+</Details>

@@ -2,4 +2,112 @@
 title: Installation
 description: Install nyaw on your PC.
 icon: DownloadSimple
+env: [os, runtime]
 ---
+
+Download the release package for your system from [GitHub Releases](https://github.com/nekochanfood/nyaw/releases).
+
+## Requirements
+
+<Env os="windows">
+  - Windows 10 or later (64-bit)
+  - Direct3D / Vulkan-capable GPU
+</Env>
+
+<Env os="linux">
+  - 64-bit Linux (glibc 2.36 or later)
+  - Vulkan and EGL GPU drivers
+  - PipeWire, ALSA, and libxkbcommon (installed automatically by distro packages)
+</Env>
+
+<Env runtime="steamvr">
+  - **SteamVR (OpenVR)**: Install SteamVR via Steam and verify that it launches normally.
+</Env>
+
+<Env runtime="openxr">
+  - **OpenXR runtime**: Requires a runtime supporting the `XR_EXTX_overlay` extension (such as Monado or WiVRn). SteamVR's OpenXR runtime does not provide this extension; use OpenVR on SteamVR instead.
+</Env>
+
+## Install steps
+
+<Env os="windows">
+  <Steps>
+    <Step title="Download the installer">
+      Download the latest `nyaw-<version>-setup.exe` from [GitHub Releases](https://github.com/nekochanfood/nyaw/releases).
+    </Step>
+    <Step title="Run the installer">
+      Open the `.exe` and follow the prompts. Administrator privileges are not required.
+    </Step>
+    <Step title="Verify installation">
+      Launch **nyaw** from the Start menu. Uninstall any time via Windows Settings → Apps.
+    </Step>
+  </Steps>
+
+  <Details title=".nyawplugin file association">
+    The installer registers `.nyawplugin` for the current user (HKCU) so double-clicking a plugin package installs it into nyaw, and removes the association on uninstall.
+  </Details>
+</Env>
+
+<Env os="linux">
+  Choose the package format that fits your distribution.
+
+  <Tabs items={["AppImage", "Debian / Ubuntu (.deb)", "Fedora (.rpm)", "Arch Linux (.pkg.tar.zst)", "Archive (.tar.gz)"]}>
+    <Tab value="AppImage">
+      <Steps>
+        <Step title="Download the AppImage">
+          Download `nyaw-<version>-x86_64.AppImage` from [GitHub Releases](https://github.com/nekochanfood/nyaw/releases).
+        </Step>
+        <Step title="Make executable and launch">
+          Place the file anywhere you like and mark it executable.
+
+          ```bash
+          chmod +x nyaw-*.AppImage
+          ./nyaw-*.AppImage
+          ```
+        </Step>
+      </Steps>
+
+      <Details title="AppImage notes">
+        - `libfuse2` is not required, though FUSE must be available for mounting.
+        - Supports both in-app updates and delta updates with `appimageupdatetool`.
+      </Details>
+    </Tab>
+
+    <Tab value="Debian / Ubuntu (.deb)">
+      ```bash
+      sudo apt install ./nyaw-*.deb
+      ```
+    </Tab>
+
+    <Tab value="Fedora (.rpm)">
+      ```bash
+      sudo dnf install ./nyaw-*.rpm
+      ```
+    </Tab>
+
+    <Tab value="Arch Linux (.pkg.tar.zst)">
+      ```bash
+      sudo pacman -U ./nyaw-*.pkg.tar.zst
+      ```
+    </Tab>
+
+    <Tab value="Archive (.tar.gz)">
+      Extract to a directory and run `nyaw`. In-app updates remain available via the bundled `update-info` file.
+
+      ```bash
+      tar -xzf nyaw-*.tar.gz
+      cd nyaw
+      ./nyaw
+      ```
+    </Tab>
+  </Tabs>
+
+  <Details title="File association and launching X11 apps">
+    - `deb`, `rpm`, and `pkg.tar.zst` (as well as desktop-integrated `AppImage`) register MIME type `application/x-nyaw-plugin` and a `.desktop` entry so opening a `.nyawplugin` file installs it into nyaw (`tar.gz` does not register file associations).
+    - Launching X11-only apps from nyaw's launcher requires `xwayland-satellite` (native Wayland apps work without it).
+  </Details>
+</Env>
+
+## Next step
+
+Once installed, continue to [Usage](/en/docs/usage) to run first-time setup and open the dashboard.

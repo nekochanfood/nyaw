@@ -5,10 +5,10 @@ icon: MusicNotes
 ---
 
 <Callout type="info" title="Required permission: media">
-  To use `nyaw.media`, declare `permissions = ["media"]` in `plugin.toml`. Without this permission, `nyaw.media` is `nil`.
+  Declare `permissions = ["media"]` in `plugin.toml`. Without it, `nyaw.media` is `nil`.
 </Callout>
 
-`nyaw.media` reads metadata about media currently playing or paused on the PC and dispatches playback commands. nyaw's own bundled Now playing screen is implemented as a plugin using `nyaw.media` and `nyaw.ui` ([`apps/nyaw/plugins/bundled/now-playing/init.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/bundled/now-playing/init.luau)).
+`nyaw.media` reads currently playing or paused media metadata and dispatches playback controls. The bundled Now playing screen ([`now-playing/init.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/bundled/now-playing/init.luau)) is built with this API.
 
 <Shot
   name="dashboard-now-playing"
@@ -21,27 +21,20 @@ icon: MusicNotes
 
 | Function | Signature | Description |
 | --- | --- | --- |
-| `nyaw.media.current` | `() -> Media?` | Returns metadata for the active media session, or `nil` when nothing is playing. |
-| `nyaw.media.play_pause` | `() -> ()` | Toggles playback between playing and paused. |
-| `nyaw.media.next` | `() -> ()` | Skips to the next track. |
-| `nyaw.media.previous` | `() -> ()` | Returns to the previous track. |
-| `nyaw.media.seek` | `(seconds: number) -> ()` | Seeks to `seconds` within the current track. |
-| `nyaw.media.switch` | `(forward: boolean) -> ()` | Switches to the next (`true`) or previous (`false`) media session when multiple sessions exist. |
-| `nyaw.media.open_app` | `() -> ()` | Mirrors the playing app's window as a panel or asks the player to raise itself. |
+| `nyaw.media.current` | `() -> Media?` | Returns the active media snapshot, or `nil` when nothing is playing. |
+| `nyaw.media.play_pause` | `() -> ()` | Toggles play and pause. |
+| `nyaw.media.next` / `previous` | `() -> ()` | Skips to the next or previous track. |
+| `nyaw.media.seek` | `(seconds: number) -> ()` | Seeks to `seconds` in the current track. |
+| `nyaw.media.switch` | `(forward: boolean) -> ()` | Switches to the next (`true`) or previous (`false`) session. |
+| `nyaw.media.open_app` | `() -> ()` | Opens the playing app's window or asks it to raise itself. |
 
 ## `nyaw.media.current()`
 
-Returns a snapshot of the active media session at the time of the call, or `nil` when nothing is playing.
-
-Snapshots are injected right before `render`, interaction handlers, and timer callbacks run. During top-level `init.luau` loading, `nyaw.media.current()` always returns `nil`, so call it inside callbacks instead of caching it at load time.
+Returns a snapshot of the active media session. Always returns `nil` during top-level `init.luau` loading, so call it inside `render`, handlers, or timers.
 
 ```luau
 nyaw.media.current() -> Media?
 ```
-
-### `Media` type
-
-All durations and positions are in seconds (`number`).
 
 ```luau
 type Media = {
@@ -53,62 +46,42 @@ type Media = {
 	duration: number?,
 	light: boolean?,
 	sessions: number,
-	app: {
-		name: string,
-		can_open: boolean,
-	},
-	controls: {
-		play_pause: boolean,
-		next: boolean,
-		previous: boolean,
-		seek: boolean,
-	},
+	app: { name: string, can_open: boolean },
+	controls: { play_pause: boolean, next: boolean, previous: boolean, seek: boolean },
 }
 ```
 
-| Field | Type | Description |
-| --- | --- | --- |
-| `title` | `string` | Track or video title. |
-| `artist` | `string` | Artist name. |
-| `album` | `string` | Album name. |
-| `playing` | `boolean` | `true` while playing, `false` while paused. |
-| `position` | `number` | Current playback position in seconds, interpolated to the current time. |
-| `duration` | `number?` | Total track length in seconds, or `nil` if unknown. |
-| `light` | `boolean?` | `true` when the artwork backdrop is bright, `false` when dark, or `nil` when there is no artwork. Useful for choosing `theme` on `ui.layers`. |
-| `sessions` | `number` | Total number of active media sessions. When greater than 1, `nyaw.media.switch` cycles between them. |
-| `app.name` | `string` | Name of the playing application. |
-| `app.can_open` | `boolean` | Whether `nyaw.media.open_app` can open a mirrored window or raise the player. |
-| `controls.play_pause` | `boolean` | Whether the player accepts play/pause commands. |
-| `controls.next` | `boolean` | Whether the player accepts next-track commands. |
-| `controls.previous` | `boolean` | Whether the player accepts previous-track commands. |
-| `controls.seek` | `boolean` | Whether the player accepts seek commands and `duration` is known. |
+<Details title="Media type fields">
+  | Field | Type | Description |
+  | --- | --- | --- |
+  | `title`, `artist`, `album` | `string` | Track title, artist, and album. |
+  | `playing` | `boolean` | `true` while playing, `false` while paused. |
+  | `position`, `duration` | `number`, `number?` | Current playback position and total length in seconds. |
+  | `light` | `boolean?` | `true` for a bright artwork backdrop, `false` for dark, `nil` when unavailable. Useful for `ui.layers`'s `theme`. |
+  | `sessions` | `number` | Number of active media sessions (`switch` works when > 1). |
+  | `app.name`, `app.can_open` | `string`, `boolean` | Playing app name and whether `open_app` is supported. |
+  | `controls.*` | `boolean` | Which playback actions the player supports. |
+</Details>
 
-## Playback action functions
+## Playback action rules
 
-`play_pause`, `next`, `previous`, `seek`, `switch`, and `open_app` request playback actions from the active player.
+To prevent background control without user input, playback actions (`play_pause`, `next`, `previous`, `seek`, `switch`, `open_app`) follow strict dispatch rules.
 
-### Dispatch rules and limits
-
-To ensure plugins only control media in response to explicit user input, actions follow these rules.
-
-- **Handlers only**: Actions are dispatched only when requested inside a page interaction handler (such as a button's `on_press` or a progress bar's `on_seek`) that returns without an error. Calls made inside `render`, a timer callback, or during `init.luau` loading are discarded.
-- **Per-call limit**: A single handler call can queue at most 8 actions. A 9th call raises a runtime error; when that error propagates out of the handler, all queued actions for that call are discarded (if the 9th error is caught with `pcall` and the handler returns normally, the 8 previously queued actions still run).
-- **Supported controls**: Actions whose corresponding `controls` flag is `false`, and `switch` when `sessions <= 1`, are ignored.
-- **Seek clamping**: `nyaw.media.seek(seconds)` requires a finite number `>= 0` (negative numbers or `NaN` raise a runtime error). Positions are clamped to `duration`, and seek requests are ignored if `duration` is `nil`.
+- **Handlers only**: Actions run only when called inside a page interaction handler (`on_press`, `on_seek`, etc.) that returns without error. Calls in `render`, timers, or load time are discarded.
+- **At most 8 per call**: A 9th call raises a runtime error; if it propagates out of the handler, all queued actions for that call are discarded.
+- **Clamping and support**: `seek` requires a finite number `>= 0` and clamps to `duration`. Unsupported actions (`controls.* == false`) and `switch` with `sessions <= 1` are ignored.
 
 ## Media image sources
 
-Plugins declaring the `media` permission can use these built-in image sources with [`ui.image`](/en/docs/plugins/api/ui#ui-image) and [`ui.button`](/en/docs/plugins/api/ui#ui-button).
+With the `media` permission, plugins can pass these sources to [`ui.image`](/en/docs/plugins/api/ui#ui-image) and [`ui.button`](/en/docs/plugins/api/ui#ui-button).
 
 | Image source | Description |
 | --- | --- |
-| `"media:art"` | Cover artwork of the active media |
-| `"media:backdrop"` | Blurred cover artwork intended as a panel backdrop |
-| `"media:app-icon"` | Icon of the playing app (falls back to the app window icon if unavailable) |
+| `"media:art"` | Cover artwork |
+| `"media:backdrop"` | Blurred cover artwork for backdrops |
+| `"media:app-icon"` | Playing app icon |
 
 ## Example
-
-A compact media player that displays artwork, track details, and playback controls, refreshing every second.
 
 ```toml title="plugin.toml"
 id = "io.github.example.mini-player"

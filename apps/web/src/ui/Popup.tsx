@@ -8,22 +8,24 @@ import { cx, panelClass, POPUP_INSET } from "@/ui/variants";
 type PopupProps = {
   /** Root に渡している open。出入りのアニメーションに使う */
   open: boolean;
+  /** トリガーに対する横方向の揃え（既定は右端） */
+  align?: "start" | "center" | "end";
   className?: string;
   children: ReactNode;
 };
 
 /**
  * Menu.Root の中に置く。Portal から Popup までと、出入りのアニメーションをまとめたもの。
- * トリガーの下に、右端をそろえて開く
+ * トリガーの下に、指定した端（既定は右端）をそろえて開く
  */
-export function MenuPopup({ open, className, children }: PopupProps) {
+export function MenuPopup({ open, align = "end", className, children }: PopupProps) {
   const ref = usePopupPresence<HTMLDivElement>(open, DROPDOWN_PRESENCE);
   return (
     <Menu.Portal>
       <Menu.Positioner
         className="z-(--layer-popup)"
         side="bottom"
-        align="end"
+        align={align}
         sideOffset={8}
         // 画面を囲む帯の内側に収める
         collisionPadding={12}

@@ -2,4 +2,112 @@
 title: インストール
 description: nyaw を PC にインストールします。
 icon: DownloadSimple
+env: [os, runtime]
 ---
+
+[GitHub Releases](https://github.com/nekochanfood/nyaw/releases) からお使いの環境に合わせた配布物を取得してインストールします。
+
+## 動作要件
+
+<Env os="windows">
+  - Windows 10以降（64ビット）
+  - Direct3D / Vulkan 対応 GPU
+</Env>
+
+<Env os="linux">
+  - 64ビット Linux（glibc 2.36 以降）
+  - Vulkan および EGL 対応 GPU ドライバ
+  - PipeWire、ALSA、libxkbcommon（ディストリビューションのパッケージでは自動で導入されます）
+</Env>
+
+<Env runtime="steamvr">
+  - **SteamVR（OpenVR）**: Steam から SteamVR を導入し、起動できる状態にしておきます。
+</Env>
+
+<Env runtime="openxr">
+  - **OpenXR ランタイム**: `XR_EXTX_overlay` 拡張に対応したランタイム（Monado、WiVRn など）が必要です。SteamVR の OpenXR はこの拡張を持たないため、SteamVR 環境では OpenVR 側へ接続してください。
+</Env>
+
+## インストール手順
+
+<Env os="windows">
+  <Steps>
+    <Step title="インストーラーを取得する">
+      [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) から最新の `nyaw-<バージョン>-setup.exe` をダウンロードします。
+    </Step>
+    <Step title="インストーラーを実行する">
+      ダウンロードした `.exe` を開き、画面の案内に従ってインストールします。管理者権限は不要です。
+    </Step>
+    <Step title="起動を確認する">
+      スタートメニューから **nyaw** を起動します。アンインストールも Windows の「設定」→「アプリ」から行えます。
+    </Step>
+  </Steps>
+
+  <Details title=".nyawplugin ファイルの関連付け">
+    インストーラーは `.nyawplugin` ファイルを現在のユーザー（HKCU）の nyaw に関連付けます。配布されたプラグインパッケージをダブルクリックするだけでインストールでき、アンインストール時に関連付けも削除されます。
+  </Details>
+</Env>
+
+<Env os="linux">
+  お使いのディストリビューションまたは利用方法に合わせて形式を選びます。
+
+  <Tabs items={["AppImage", "Debian / Ubuntu (.deb)", "Fedora (.rpm)", "Arch Linux (.pkg.tar.zst)", "アーカイブ (.tar.gz)"]}>
+    <Tab value="AppImage">
+      <Steps>
+        <Step title="AppImage を取得する">
+          [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) から `nyaw-<バージョン>-x86_64.AppImage` をダウンロードします。
+        </Step>
+        <Step title="実行権限を付けて起動する">
+          任意のフォルダーへ配置し、実行権限を付与します。
+
+          ```bash
+          chmod +x nyaw-*.AppImage
+          ./nyaw-*.AppImage
+          ```
+        </Step>
+      </Steps>
+
+      <Details title="AppImage 実行時の注意">
+        - 実行に `libfuse2` は不要ですが、マウントのため FUSE が利用できる必要があります。
+        - アプリ内更新や `appimageupdatetool` による差分更新に対応しています。
+      </Details>
+    </Tab>
+
+    <Tab value="Debian / Ubuntu (.deb)">
+      ```bash
+      sudo apt install ./nyaw-*.deb
+      ```
+    </Tab>
+
+    <Tab value="Fedora (.rpm)">
+      ```bash
+      sudo dnf install ./nyaw-*.rpm
+      ```
+    </Tab>
+
+    <Tab value="Arch Linux (.pkg.tar.zst)">
+      ```bash
+      sudo pacman -U ./nyaw-*.pkg.tar.zst
+      ```
+    </Tab>
+
+    <Tab value="アーカイブ (.tar.gz)">
+      任意のディレクトリへ展開し、中の `nyaw` を実行します。展開したディレクトリ内の `update-info` によりアプリ内更新にも対応します。
+
+      ```bash
+      tar -xzf nyaw-*.tar.gz
+      cd nyaw
+      ./nyaw
+      ```
+    </Tab>
+  </Tabs>
+
+  <Details title="ファイルの関連付けと X11 アプリの起動について">
+    - `deb`・`rpm`・`pkg.tar.zst`（およびデスクトップ統合された `AppImage`）は MIME タイプ `application/x-nyaw-plugin` と `.desktop` エントリを登録します。`.nyawplugin` をファイルマネージャーから開いてプラグインをインストールできます（`tar.gz` は関連付けを登録しません）。
+    - nyaw のランチャーから X11 専用アプリを起動するには、`xwayland-satellite` が導入されている必要があります（Wayland アプリは不要です）。
+  </Details>
+</Env>
+
+## 次のステップ
+
+インストールが終わったら、[使い方](/ja/docs/usage)で初回セットアップとダッシュボードの開き方を確認してください。

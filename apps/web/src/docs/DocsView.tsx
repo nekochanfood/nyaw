@@ -9,6 +9,8 @@ import { getDocEntry } from "@/docs/collection";
 import { DocsBar } from "@/docs/DocsBar";
 import { DocsSidebar } from "@/docs/DocsNav";
 import { DocsToc } from "@/docs/DocsToc";
+import { type EnvAxis } from "@/docs/docEnv";
+import { EnvBar } from "@/docs/EnvSwitch";
 import type { getDocsPage } from "@/docs/getDocsPage";
 import { mdxComponents } from "@/docs/mdx";
 import { outlineHeadings } from "@/docs/outline";
@@ -49,6 +51,7 @@ function Article({ path, nodes, url }: { path: string; nodes: Node[]; url: strin
   const MDX = page.body;
   const headings = outlineHeadings(toc);
   const reading = useReadingPosition(headings.map((heading) => heading.id));
+  const env = "env" in page && Array.isArray(page.env) ? (page.env as readonly EnvAxis[]) : [];
   return (
     <DocsPage
       toc={toc}
@@ -59,8 +62,9 @@ function Article({ path, nodes, url }: { path: string; nodes: Node[]; url: strin
         component: <DocsBar nodes={nodes} url={url} headings={headings} reading={reading} />,
       }}
     >
-      <div data-docs-title>
+      <div data-docs-title className="flex flex-col gap-3">
         <DocsTitle>{page.title}</DocsTitle>
+        {env.length > 0 && <EnvBar axes={env} />}
       </div>
       <DocsBody>
         <MDX components={mdxComponents} />

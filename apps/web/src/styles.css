@@ -296,6 +296,8 @@
     background: var(--frame);
     -webkit-tap-highlight-color: transparent;
     text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   /* fumadocs-ui は枠線の色と body の面を全体に指定する。ドキュメントの本文の外では元の値に戻す */
@@ -488,16 +490,24 @@ html.lenis body {
 #nd-docs-layout {
   --fd-banner-height: var(--frame-top);
   --fd-docs-height: calc(100dvh - var(--frame-gutter));
-  /* 題名と右の見出しの一覧の 1 行目を、本文の領域（ヘッダー、狭い画面では上の帯の下）の上端から始める距離 */
-  --docs-pad-top: 2.5rem;
-  /* 本文の上下端を地へ溶かすグラデーションの高さ（下の #nd-page::before、::after） */
-  --docs-fade: 2.5rem;
+  /* 題名と右の見出しの一覧の 1 行目を、本文の領域（ヘッダー、狭い画面では上の帯の下）の上端から始める距離。狭い画面では引き締める */
+  --docs-pad-top: 1.5rem;
+  /* 本文の上下端を地へ溶かすグラデーションの高さ（下の #nd-page::before、::after）。題名に掛からないよう --docs-pad-top 以下にする */
+  --docs-fade: 1.5rem;
   /* 左の目次のパネルを、列の端から離す距離 */
   --docs-panel-gap: 0.75rem;
+  /* 本文の文字色。見出し・太字の完全な --neutral-text と明度差をつけ、見出しがひと目で浮き上がるようにする */
+  --docs-body-ink: color-mix(in oklab, var(--neutral-text) 84%, var(--frame));
   min-height: var(--frame-height);
   /* 中の重なり順を閉じ、目次などをヘッダーと帯より下に置く */
   position: relative;
   z-index: 0;
+}
+@media (min-width: 48rem) {
+  #nd-docs-layout {
+    --docs-pad-top: 2.5rem;
+    --docs-fade: 2.5rem;
+  }
 }
 /* 本文へ移動するリンクは、サイトのもの（SiteLayout）を使う */
 #nd-docs-layout > a[href="#nd-page"] {
@@ -509,7 +519,7 @@ html.lenis body {
 #nd-page * {
   backdrop-filter: none;
 }
-#nd-page :is(a.rounded-lg, a.rounded-xl, button:not([role="tab"])):hover {
+#nd-page :is(a.rounded-lg, a.rounded-xl, button:not([role="tab"]):not([role="radio"])):hover {
   background-color: var(--control-on-background);
 }
 #nd-page figure.shiki > div:first-child {
@@ -520,7 +530,8 @@ html.lenis body {
   一部は、乗せた瞬間のトランジションを止める
 */
 #nd-page :is(a, button) {
-  transition-property: color, background-color, border-color, text-decoration-color, opacity;
+  transition-property:
+    color, background-color, border-color, text-decoration-color, opacity, transform;
   transition-duration: var(--duration-slow);
   transition-timing-function: ease-out;
 }
@@ -534,20 +545,30 @@ html.lenis body {
 }
 
 /*
-  本文の余白は、サイトの本文の左右の余白（--content-pad-x）にそろえる。題名の上は --docs-pad-top だけ空ける。
-  題名は、節の見出し（h2、1.5rem）との差が付くよう、それより大きくする
+  本文の余白は、狭い画面（md 未満）ではヘッダーの左右のアイコン端（frame-x から 10px）にそろえ、
+  md 以上ではサイトの本文の左右の余白（--content-pad-x）にそろえる。題名の上は --docs-pad-top だけ空ける。
+  文字の大きさは、狭い画面でも 1 行に十分な情報量が収まり、見出しと本文の階層が一目で分かる比率に整える
 */
 #nd-page {
   gap: 0;
-  padding: var(--docs-pad-top) var(--content-pad-x) var(--content-pad-x);
+  padding: var(--docs-pad-top) 0.625rem var(--content-pad-x);
+}
+@media (min-width: 48rem) {
+  #nd-page {
+    padding: var(--docs-pad-top) var(--content-pad-x) var(--content-pad-x);
+  }
 }
 #nd-page h1 {
-  font-size: 2rem;
+  font-size: 1.625rem;
   line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  color: var(--neutral-text);
 }
 @media (min-width: 48rem) {
   #nd-page h1 {
-    font-size: 2.25rem;
+    font-size: 1.875rem;
   }
 }
 /*
@@ -579,7 +600,20 @@ html.lenis body {
   background: linear-gradient(to top, var(--fade-stops));
 }
 #nd-page > .prose {
-  margin-top: var(--content-pad-x);
+  margin-top: 1.25rem;
+  font-size: 0.875rem;
+  line-height: 1.75;
+  color: var(--docs-body-ink);
+}
+@media (min-width: 48rem) {
+  #nd-page > .prose {
+    margin-top: 1.5rem;
+    font-size: 0.9375rem;
+    line-height: 1.78;
+  }
+}
+#nd-page > .prose > :first-child {
+  margin-top: 0;
 }
 #nd-page > .prose > :last-child {
   margin-bottom: 0;
@@ -587,16 +621,154 @@ html.lenis body {
 #nd-page > .prose + * {
   margin-top: var(--content-pad-x);
 }
-/* 本文の中の箱（コード、タブ、表、注意書き、カード）の上下の間隔は、段落と同じにする */
-#nd-page > .prose > :is(figure, div) {
-  margin-block: 1.25rem;
+
+/*
+  見出しと本文の階層。見出しは太字（700）・高コントラスト（--neutral-text）・タイトな字間にし、
+  上余白を広く、下余白を狭くすることで「どの説明がどの見出しに属するか」を一目で分かるようにする。
+  h2 には上区切り線を添えて大節の切れ目を明確にする
+*/
+#nd-page .prose h2 {
+  margin-top: 2.25rem;
+  margin-bottom: 0.75rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--neutral-border-subtle);
+  font-size: 1.25rem;
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  color: var(--neutral-text);
+}
+#nd-page .prose > h2:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+#nd-page .prose h3 {
+  margin-top: 1.5rem;
+  margin-bottom: 0.45rem;
+  font-size: 1rem;
+  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  color: var(--neutral-text);
+}
+#nd-page .prose h2 + h3 {
+  margin-top: 1rem;
+}
+#nd-page .prose h4 {
+  margin-top: 1.25rem;
+  margin-bottom: 0.375rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  font-weight: 700;
+  text-wrap: balance;
+  color: var(--neutral-text);
+}
+@media (min-width: 48rem) {
+  #nd-page .prose h2 {
+    margin-top: 2.5rem;
+    margin-bottom: 0.875rem;
+    padding-top: 1.75rem;
+    font-size: 1.375rem;
+  }
+  #nd-page .prose h3 {
+    margin-top: 1.75rem;
+    margin-bottom: 0.5rem;
+    font-size: 1.0625rem;
+  }
+}
+
+/* 段落・箇条書き・強調・リンク・インラインコード */
+#nd-page .prose p {
+  margin-block: 0.75rem;
+  text-wrap: pretty;
+}
+@media (min-width: 48rem) {
+  #nd-page .prose p {
+    margin-block: 0.875rem;
+  }
+}
+#nd-page .prose :is(ul, ol):not(.docs-steps) {
+  margin-block: 0.75rem;
+  padding-inline-start: 1.25rem;
+}
+#nd-page .prose :is(ul, ol):not(.docs-steps) li {
+  margin-block: 0.375rem;
+  text-wrap: pretty;
+}
+#nd-page .prose :is(ul, ol):not(.docs-steps) li > p {
+  margin-block: 0.375rem;
+}
+#nd-page .prose strong {
+  font-weight: 700;
+  color: var(--neutral-text);
+}
+#nd-page .prose :not(h1, h2, h3, h4, h5, h6) > a:not([class]) {
+  color: var(--neutral-text);
+  font-weight: 600;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in oklab, var(--accent) 55%, transparent);
+}
+#nd-page .prose :not(h1, h2, h3, h4, h5, h6) > a:not([class]):hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+}
+#nd-page .prose :is(h1, h2, h3, h4, h5, h6) a,
+#nd-page .prose :is(h1, h2, h3, h4, h5, h6) a:not([class]) {
+  color: inherit;
+  font-weight: inherit;
+  text-decoration: none;
+}
+#nd-page .prose :not(pre) > code {
+  padding: 0.125em 0.375em;
+  border: 1px solid color-mix(in oklab, var(--neutral-border-subtle) 75%, transparent);
+  border-radius: 4px;
+  background-color: var(--panel);
+  color: var(--neutral-text);
+  font-size: 0.86em;
+  font-weight: 400;
+}
+#nd-page .prose pre {
+  font-size: 0.8125rem;
+  line-height: 1.65;
+}
+
+/* 本文の中の箱（コード、タブ、表、注意書き、カード）の上下の間隔 */
+#nd-page > .prose > :is(figure, div):not(.docs-env-block):not(.docs-details) {
+  margin-block: 1.125rem;
+}
+#nd-page .prose .docs-env-block {
+  margin-block: 0.75rem;
+}
+#nd-page .prose .docs-env-block > :first-child {
+  margin-top: 0;
+}
+#nd-page .prose .docs-env-block > :last-child {
+  margin-bottom: 0;
 }
 /* 箱の中の余白は 1rem にそろえる */
 #nd-page figure.shiki > div:last-child {
-  padding-block: 1rem;
+  padding-block: 0.875rem;
+}
+#nd-page .prose table {
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  background-color: var(--frame);
 }
 #nd-page .prose :is(th, td) {
-  padding-inline: 1rem;
+  padding: 0.625rem 0.75rem;
+}
+@media (min-width: 40rem) {
+  #nd-page .prose table {
+    font-size: 0.875rem;
+  }
+  #nd-page .prose :is(th, td) {
+    padding: 0.75rem 1rem;
+  }
 }
 /*
   機能と状況を並べる表（対応状況）は、状況の列を語の途中で折り返さない。狭い画面では日本語が 1 文字ずつに
@@ -617,13 +789,96 @@ html.lenis body {
   表の見出しのセルは、Lavender を薄く敷いた面と太字にする。本文のセル（カードと同じ面）とは濃さで、
   灰色の枠線（Surface0）とは色味で見分ける
 */
-#nd-page .prose table {
-  background-color: var(--frame);
-}
 #nd-page .prose th {
   background-color: color-mix(in oklab, var(--accent) 18%, var(--frame));
   color: var(--neutral-text);
   font-weight: 700;
+}
+
+/*
+  対象環境（OS / WM / VR ランタイム / コントローラ）による本文の切り替え（src/docs/EnvSwitch.tsx）。
+  各属性はスペース区切り OR・複数属性 AND で評価し、非一致の要素を display: none にしてノイズを除く
+*/
+:root:not([data-os="linux"]) [data-env-os]:not([data-env-os~="windows"]),
+:root[data-os="linux"] [data-env-os]:not([data-env-os~="linux"]),
+:root[data-wm="kde"] [data-env-wm]:not([data-env-wm~="kde"]),
+:root[data-wm="gnome"] [data-env-wm]:not([data-env-wm~="gnome"]),
+:root[data-wm="wlroots"] [data-env-wm]:not([data-env-wm~="wlroots"]),
+:root[data-wm="x11"] [data-env-wm]:not([data-env-wm~="x11"]),
+:root:not([data-wm]) [data-env-wm]:not([data-env-wm~="kde"]),
+:root:not([data-runtime="openxr"]) [data-env-runtime]:not([data-env-runtime~="steamvr"]),
+:root[data-runtime="openxr"] [data-env-runtime]:not([data-env-runtime~="openxr"]),
+:root[data-device="touch"] [data-env-device]:not([data-env-device~="touch"]),
+:root[data-device="index"] [data-env-device]:not([data-env-device~="index"]),
+:root[data-device="vive"] [data-env-device]:not([data-env-device~="vive"]),
+:root[data-device="steam-frame"] [data-env-device]:not([data-env-device~="steam-frame"]),
+:root[data-device="hand"] [data-env-device]:not([data-env-device~="hand"]),
+:root:not([data-device]) [data-env-device]:not([data-env-device~="touch"]) {
+  display: none;
+}
+
+/* 手順のステップリスト（src/docs/Steps.tsx） */
+.docs-steps {
+  counter-reset: docs-step;
+}
+.docs-step {
+  counter-increment: docs-step;
+}
+.docs-step::before {
+  content: counter(docs-step);
+  position: absolute;
+  /* タイトル・本文の 1 行目（leading-6 = 24px）の垂直中央に 22px の丸を揃える */
+  top: 0.0625rem;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 9999px;
+  background-color: color-mix(in oklab, var(--progress) 14%, var(--frame));
+  color: var(--progress);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.docs-step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 1.75rem;
+  bottom: 0.375rem;
+  left: calc(0.6875rem - 0.5px);
+  width: 1px;
+  background-color: var(--neutral-border-subtle);
+}
+#nd-page .prose .docs-step-body {
+  color: var(--docs-body-ink);
+}
+#nd-page .prose .docs-step-body p {
+  margin-block: 0.375rem;
+}
+#nd-page .prose :is(.docs-step-body, .docs-details-body, .prose-no-margin) > :first-child {
+  margin-top: 0;
+}
+#nd-page .prose :is(.docs-step-body, .docs-details-body, .prose-no-margin) > :last-child {
+  margin-bottom: 0;
+}
+.docs-step-body strong {
+  font-weight: 700;
+  color: var(--neutral-text);
+}
+.docs-step-body a {
+  color: var(--neutral-text);
+  font-weight: 600;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in oklab, var(--accent) 55%, transparent);
+}
+.docs-step-body a:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
 }
 
 /*

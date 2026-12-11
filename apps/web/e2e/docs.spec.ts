@@ -1059,3 +1059,39 @@ test("カルーセルが行き先に着かなかったときは、表示中の�
   await expect.poll(() => track.evaluate((el) => el.scrollLeft / el.clientWidth)).toBeCloseTo(2);
   await expect(last).toHaveAttribute("aria-current", "true");
 });
+
+test("対象環境のスイッチャーで選んだ OS・WM・コントローラの内容だけを表示し、ページをまたいで保つ", async ({
+  page,
+}) => {
+  const assertNoErrors = watchErrors(page);
+  await gotoStill(page, "/en/docs/features/mirroring");
+  const envBar = article(page).locator("[data-env-bar]");
+  await expect(envBar).toBeVisible();
+  // 既定（Windows）では Linux 固有の記述と WM チップが見えない
+  await expect(envBar.locator('[data-env-trigger="wm"]')).toBeHidden();
+  await expect(article(page).getByText(/built-in Wayland compositor/)).toBeHidden();
+  await expect(article(page).getByText(/Mirror windows already open on the desktop/)).toBeVisible();
+
+  // Linux へ切り替えると、Windows 固有の記述が隠れて Linux 記述と WM チップが現れる
+  await envBar.locator('[data-env-trigger="os"]').click();
+  await page.getByRole("menuitemradio", { name: "Linux" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-os", "linux");
+  await expect(envBar.locator('[data-env-trigger="wm"]')).toBeVisible();
+  await expect(article(page).getByText(/built-in Wayland compositor/)).toBeVisible();
+  await expect(article(page).getByText(/Mirror windows already open on the desktop/)).toBeHidden();
+
+  // WM を GNOME へ切り替えると GNOME 向けの内容だけが表示される
+  await envBar.locator('[data-env-trigger="wm"]').click();
+  await page.getByRole("menuitemradio", { name: "GNOME (Wayland)" }).click();
+  await expect(article(page).getByText(/nyaw's GNOME extension/)).toBeVisible();
+
+  // コントローラを Valve Index へ切り替えて別ページへ移動しても、環境設定が保たれる
+  await envBar.locator('[data-env-trigger="device"]').click();
+  await page.getByRole("menuitemradio", { name: "Valve Index" }).click();
+  await gotoStill(page, "/en/docs/features/dashboard");
+  await expect(page.locator("html")).toHaveAttribute("data-os", "linux");
+  await expect(page.locator("html")).toHaveAttribute("data-device", "index");
+  await expect(article(page).getByText(/Press the left A button twice/)).toBeVisible();
+  await expect(article(page).getByText(/Press the left X button twice/)).toBeHidden();
+  assertNoErrors();
+});

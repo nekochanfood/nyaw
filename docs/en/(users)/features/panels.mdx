@@ -4,7 +4,7 @@ description: "The basics shared by every screen in VR: navigation bar, moving, d
 icon: AppWindow
 ---
 
-A panel is the shared form of every screen that nyaw shows in VR, such as a mirrored PC screen, the settings and the launcher, and the basic controls are the same on every panel.
+Every screen nyaw shows in VR—mirrored displays, settings, and the launcher—is a panel with the same core controls.
 
 <Shot name="panels" alt="The settings screen with its navigation bar below it" width={1280} height={920} />
 
@@ -24,27 +24,23 @@ A panel is the shared form of every screen that nyaw shows in VR, such as a mirr
   ]}
 />
 
-### <Mark n={1} /> Click and hold [!toc] [#op-1]
+### <Mark n={1} /> Click and drag [!toc] [#op-1]
 
-To press a button or a link, point at the panel with the laser and pull the trigger. On a mirrored screen, this works like a left click of the mouse.
+Point with the laser and pull the trigger to click. Move your hand while holding the trigger to drag.
 
-To drag on a mirrored screen, move your hand while you hold the trigger.
+### <Mark n={2} /> Move, dock, and resize [!toc] [#op-2]
 
-### <Mark n={2} /> Grab and resize [!toc] [#op-2]
+- **Move**: Squeeze the grip and move your hand.
+- **Detach / Dock**: Pull a panel away from the [dashboard](/en/docs/features/dashboard) to detach it, or move it close to a dock slot until it snaps back.
+- **Resize**: Pull the trigger while holding the grip, then move away to enlarge or towards you to shrink.
 
-To place a panel where you like, point at it with the laser, squeeze the grip and move your hand while you hold on.
+### <Mark n={3} /> Scroll and depth [!toc] [#op-3]
 
-If a panel is attached to the [dashboard](/en/docs/features/dashboard), grab it and pull it away from the dashboard to detach it. To attach an independent panel, grab it, move it close to a dock slot until it snaps into place, and release it.
-
-To resize a panel, pull the trigger while you grab it, then move your hand away from you to enlarge it, or towards you to shrink it.
-
-### <Mark n={3} /> Scroll [!toc] [#op-3]
-
-To scroll a screen or a list, tilt the stick. While you grab a panel, tilt the stick to move the panel away from you or towards you.
+Tilt the stick to scroll a screen or list. While grabbing a panel, tilt the stick to push it further away or pull it closer.
 
 ## Navigation bar
 
-To show the navigation bar, point at the panel with the laser. When the laser moves away, the bar shrinks to a thin line.
+Point the laser at a panel to show its navigation bar underneath (it shrinks to a thin line when you point away).
 
 <Shot
   name="panels-nav"
@@ -62,35 +58,28 @@ To show the navigation bar, point at the panel with the laser. When the laser mo
 
 ### <Mark n={1} /> Title [!toc] [#nav-1]
 
-Shows the name of the panel. On a mirrored screen, it shows the name of the mirrored display or window.
+Shows the panel name (or the mirrored display or window name).
 
 ### <Mark n={2} /> More [!toc] [#nav-2]
 
-Press the button to open a menu of more actions for the panel.
+Opens additional actions for the panel:
 
-- **Pin**: Keeps the panel where it is and at its size. You can still use what is on it, but you cannot grab it to move it or grab a corner to resize it, except while the dashboard is open.
-- **Block input**: Stops the panel from taking input: the laser still points at it, but presses and scrolls do nothing. You can still grab it and use its navigation bar, so to turn this off, press "…" and choose Block input again.
-- **Placement…**: Point at it to open the placement submenu.
-  - **Hold in left hand / Hold in right hand**: Attaches the panel to the controller, so that it moves with your hand.
-  - **Let go**: Leaves the panel where it is and releases it from your hand.
-  - **Put back on the dashboard / Detach from the dashboard**: Puts the panel back on the [dashboard](/en/docs/features/dashboard), or detaches it from the dashboard.
+- **Pin**: Locks position and size (still movable while the dashboard is open).
+- **Block input**: Ignores clicks and scrolls inside the panel. Select it again from `…` to turn off.
+- **Placement…**: Hold the panel in your left or right hand, let go, or attach/detach it from the [dashboard](/en/docs/features/dashboard).
 
-Items that are on have a check mark on the right. Pin and Block input turn off when the panel is closed or put on the dashboard. They cannot be used while the panel is on the dashboard, and the menu does not show them.
+Pin and Block input apply only to detached panels and reset when the panel is closed or docked.
 
 ### <Mark n={3} /> Keyboard [!toc] [#nav-3]
 
-On a mirrored screen, press the button to open or close the [virtual keyboard](/en/docs/features/keyboard).
+Opens or closes the [virtual keyboard](/en/docs/features/keyboard) on a mirrored screen.
 
 ### <Mark n={4} /> Minimise and close [!toc] [#nav-4]
 
-On a mirrored screen, press the Minimise button to put the screen away on the [dashboard](/en/docs/features/dashboard).
-
-On other panels, press the Close button to close the panel.
+Puts a mirrored screen away on the [dashboard](/en/docs/features/dashboard), or closes other panels.
 
 ## Detail by distance
 
-Panels far from you are drawn in less detail, which reduces the load.
+Distant panels render at lower detail to reduce load. Adjust this under **Settings → Display → Distance LOD quality**.
 
 <Shot name="settings-display" alt="The Display settings, with the Distance LOD quality item outlined" width={1024} height={768} rect={[350, 443, 644, 66, 16]} />
-
-To change how much detail is removed, open Settings → Display → Distance LOD quality.

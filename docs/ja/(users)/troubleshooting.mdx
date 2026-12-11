@@ -2,4 +2,103 @@
 title: トラブルシューティング
 description: nyaw が思いどおりに動かないときに確認することを説明します。
 icon: Lifebuoy
+env: [os, wm, runtime]
 ---
+
+症状ごとに確認する項目をまとめています。解決しない場合はログを添えて [GitHub Issues](https://github.com/nekochanfood/nyaw/issues) へ報告してください。
+
+## 起動しない・ランタイムが見つからない
+
+<Env runtime="steamvr">
+  <Details title="「ランタイムが見つかりませんでした」と表示される">
+    1. SteamVR が起動しており、ヘッドセットが認識されていることを確認します。
+    2. 別のランタイムと競合している場合は、`nyaw --openvr` で SteamVR を明示指定して起動します。
+  </Details>
+
+  <Details title="SteamVR の起動時に nyaw が自動起動しない">
+    SteamVR の設定でスタートアップオーバーレイアプリとして nyaw が有効か確認します。アプリの配置場所を変えた場合は、`nyaw --steamvr-autostart=off` のあとに `on` を実行して再登録してください。
+  </Details>
+</Env>
+
+<Env runtime="openxr">
+  <Details title="「ランタイムが見つかりませんでした」またはオーバーレイが出ない">
+    1. 使用中の OpenXR ランタイム（Monado・WiVRn など）が起動し、アクティブランタイムとして登録されているか確認します。
+    2. SteamVR の OpenXR は `XR_EXTX_overlay` に非対応のため、SteamVR 環境では `--openvr` で起動してください。
+    3. ほかの VR アプリを起動していない状態で背景が真っ黒になる場合は、`nyaw --openxr-standalone` を試してください。
+  </Details>
+</Env>
+
+## 画面配信・入力・通知が動かない
+
+<Env os="windows">
+  <Details title="ウィンドウが真っ黒になる・クリックが通らない">
+    - 管理者権限で実行しているアプリには通常権限の nyaw からクリックやキー入力を送れません。
+    - DRM で保護された映像は OS の仕様により黒画面になります。
+  </Details>
+
+  <Details title="通知が届かない">
+    - Windows の「設定」→「システム」→「通知」がオンで、応答不可モードがオフになっているか確認します。
+    - nyaw の起動前から残っていた通知は既読扱いになるため、起動後に新しく届いた通知で確認してください。
+  </Details>
+</Env>
+
+<Env os="linux" wm="kde">
+  <Details title="画面配信や入力が動かない">
+    - 初回共有時に PC 側へ表示される xdg-desktop-portal（KDE）の確認画面で画面を許可してください。
+    - `xdg-desktop-portal-kde` と PipeWire が動作しているか確認します。
+  </Details>
+</Env>
+
+<Env os="linux" wm="gnome">
+  <Details title="画面配信・通知の動作について">
+    - 初回共有時は PC 側の確認ダイアログで共有先を選択してください。
+    - GNOME では一般の通知のアクションボタンおよび OS 側からの削除には対応しません（GTK 通知は対応します）。
+  </Details>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  <Details title="画面配信や通知が動かない">
+    - screencopy プロトコル（`zwlr_screencopy_manager_v1` など）を提供するコンポジタ（sway など）では、ポータルや PipeWire を介さず Wayland から直接画面を取り込みます。直接取り込みに失敗する場合は、コンポジタの screencopy および仮想入力プロトコル（`zwlr_virtual_pointer_manager_v1`・`zwp_virtual_keyboard_manager_v1`）が有効か確認してください。
+    - ポータル経由の共有を使う場合のみ、`xdg-desktop-portal-wlr`（またはコンポジタ対応ポータル）と PipeWire が動作している必要があります。
+    - 通知サーバー（mako、swaync など）が起動しているか確認します。
+  </Details>
+</Env>
+
+<Env os="linux" wm="x11">
+  <Details title="画面配信やキーボード入力が動かない">
+    - X11 環境では XShm / XTest を利用します。サンドボックス環境で X11 ソケットへの接続が制限されていないか確認します。
+    - 通知サーバー（dunst など）が起動しているか確認します。
+  </Details>
+</Env>
+
+<Env os="linux">
+  <Details title="ランチャーから X11 専用アプリが開かない">
+    Wayland 以外の X11 専用アプリを nyaw 内で起動するには、`xwayland-satellite` がインストールされている必要があります。
+  </Details>
+</Env>
+
+## ログを確認する
+
+不具合の報告や原因調査にはログファイルを確認してください。前回の起動分は `nyaw-prev.log` に1世代保存されます。
+
+<Env os="windows">
+  - **ログファイル**: `%LOCALAPPDATA%\nyaw\logs\nyaw.log`
+  - **設定フォルダー**: `%LOCALAPPDATA%\nyaw`
+
+  詳細なログを出して起動するには、PowerShell でインストール先の実行ファイルを指定して実行します（標準のインストール先を変更した場合はパスを読み替えてください）。
+
+  ```powershell
+  $env:NYAW_LOG = "debug"; & "$env:LOCALAPPDATA\Programs\nyaw\nyaw.exe" --console
+  ```
+</Env>
+
+<Env os="linux">
+  - **ログファイル**: `$XDG_STATE_HOME/nyaw/logs/nyaw.log`（既定 `~/.local/state/nyaw/logs/nyaw.log`）
+  - **設定フォルダー**: `$XDG_CONFIG_HOME/nyaw`（既定 `~/.config/nyaw`）
+
+  詳細なログを出して起動するには、端末で次を実行します。
+
+  ```bash
+  NYAW_LOG=debug nyaw
+  ```
+</Env>

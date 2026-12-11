@@ -5,10 +5,10 @@ icon: MusicNotes
 ---
 
 <Callout type="info" title="必要な権限: media">
-  `nyaw.media` を使うには、`plugin.toml` に `permissions = ["media"]` を宣言する必要があります。権限を宣言していないプラグインでは `nyaw.media` は `nil` になります。
+  `plugin.toml` に `permissions = ["media"]` の宣言が必要です。未宣言のプラグインでは `nyaw.media` は `nil` になります。
 </Callout>
 
-`nyaw.media` は、PC で再生中または一時停止中のメディア情報の取得と再生制御を提供する API です。nyaw に同梱されている「再生中」画面自体も、`nyaw.media` と `nyaw.ui` を使ったプラグインとして実装されています（[`apps/nyaw/plugins/bundled/now-playing/init.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/bundled/now-playing/init.luau)）。
+`nyaw.media` は、PC で再生中または一時停止中のメディア情報の取得と再生操作を提供します。同梱の「再生中」画面（[`now-playing/init.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/bundled/now-playing/init.luau)）もこの API で作られています。
 
 <Shot
   name="dashboard-now-playing"
@@ -21,27 +21,20 @@ icon: MusicNotes
 
 | 関数 | シグネチャ | 説明 |
 | --- | --- | --- |
-| `nyaw.media.current` | `() -> Media?` | 現在再生中・一時停止中のメディア情報を返します。何も再生していないときは `nil` です。 |
+| `nyaw.media.current` | `() -> Media?` | 現在のメディア情報を返します（未再生時は `nil`）。 |
 | `nyaw.media.play_pause` | `() -> ()` | 再生と一時停止を切り替えます。 |
-| `nyaw.media.next` | `() -> ()` | 次のトラックへ進みます。 |
-| `nyaw.media.previous` | `() -> ()` | 前のトラックへ戻ります。 |
-| `nyaw.media.seek` | `(seconds: number) -> ()` | 再生位置を `seconds` 秒の位置へ移動します。 |
-| `nyaw.media.switch` | `(forward: boolean) -> ()` | 複数のメディアセッションがあるとき、次（`true`）または前（`false`）のセッションへ切り替えます。 |
-| `nyaw.media.open_app` | `() -> ()` | 再生中のアプリのウィンドウをパネルとして開くか、プレイヤーの前面化を要求します。 |
+| `nyaw.media.next` / `previous` | `() -> ()` | 次または前のトラックへ移動します。 |
+| `nyaw.media.seek` | `(seconds: number) -> ()` | 再生位置を `seconds` 秒へ移動します。 |
+| `nyaw.media.switch` | `(forward: boolean) -> ()` | 複数セッションがあるとき次（`true`）または前（`false`）へ切り替えます。 |
+| `nyaw.media.open_app` | `() -> ()` | 再生中アプリのウィンドウを開くか前面化を要求します。 |
 
 ## `nyaw.media.current()`
 
-呼び出し時点での再生中メディアのスナップショットを返します。何も再生していないときは `nil` を返します。
-
-スナップショットは `render`、操作ハンドラ、タイマーコールバックの呼び出し直前に注入されます。`init.luau` のトップレベル読み込み中は常に `nil` を返すため、読み込み時にキャッシュせずコールバック内で呼び出してください。
+呼び出し時点の再生中メディアのスナップショットを返します。`init.luau` の読み込み中は常に `nil` になるため、`render` やハンドラの中で呼び出してください。
 
 ```luau
 nyaw.media.current() -> Media?
 ```
-
-### `Media` 型
-
-時間はすべて秒（`number`）です。
 
 ```luau
 type Media = {
@@ -53,62 +46,42 @@ type Media = {
 	duration: number?,
 	light: boolean?,
 	sessions: number,
-	app: {
-		name: string,
-		can_open: boolean,
-	},
-	controls: {
-		play_pause: boolean,
-		next: boolean,
-		previous: boolean,
-		seek: boolean,
-	},
+	app: { name: string, can_open: boolean },
+	controls: { play_pause: boolean, next: boolean, previous: boolean, seek: boolean },
 }
 ```
 
-| フィールド | 型 | 説明 |
-| --- | --- | --- |
-| `title` | `string` | 曲や動画のタイトル。 |
-| `artist` | `string` | アーティスト名。 |
-| `album` | `string` | アルバム名。 |
-| `playing` | `boolean` | 再生中なら `true`、一時停止中なら `false`。 |
-| `position` | `number` | 呼び出し時点の再生位置（秒）。経過時間に合わせて自動で進みます。 |
-| `duration` | `number?` | 全体の長さ（秒）。不明な場合は `nil`。 |
-| `light` | `boolean?` | ジャケット背景画像が明るければ `true`、暗ければ `false`。画像がない場合は `nil`。`ui.layers` などの `theme` 選択に使えます。 |
-| `sessions` | `number` | 検出しているメディアセッションの総数。2以上のとき `nyaw.media.switch` で切り替えられます。 |
-| `app.name` | `string` | 再生中のアプリ名。 |
-| `app.can_open` | `boolean` | `nyaw.media.open_app` でウィンドウを開くか前面化できるかどうか。 |
-| `controls.play_pause` | `boolean` | プレイヤーが再生・一時停止に対応しているか。 |
-| `controls.next` | `boolean` | プレイヤーが次のトラックへの移動に対応しているか。 |
-| `controls.previous` | `boolean` | プレイヤーが前のトラックへの移動に対応しているか。 |
-| `controls.seek` | `boolean` | プレイヤーがシークに対応しており、かつ `duration` が取得できているか。 |
+<Details title="Media 型の各フィールド">
+  | フィールド | 型 | 説明 |
+  | --- | --- | --- |
+  | `title` / `artist` / `album` | `string` | タイトル・アーティスト名・アルバム名。 |
+  | `playing` | `boolean` | 再生中なら `true`、一時停止中なら `false`。 |
+  | `position` / `duration` | `number` / `number?` | 現在の再生位置と全体の長さ（秒）。 |
+  | `light` | `boolean?` | ジャケット背景が明るければ `true`、暗ければ `false`、画像なしは `nil`。`ui.layers` の `theme` 選択に使えます。 |
+  | `sessions` | `number` | 検出しているメディアセッション数。2以上で `switch` 可能。 |
+  | `app.name` / `app.can_open` | `string` / `boolean` | アプリ名と `open_app` の可否。 |
+  | `controls.*` | `boolean` | プレイヤーが各操作に対応しているか。 |
+</Details>
 
-## 再生操作の関数
+## 再生操作の規則
 
-`play_pause`、`next`、`previous`、`seek`、`switch`、`open_app` は、再生中のプレイヤーへ操作を要求します。
+利用者の操作なしに再生を書き換えないよう、再生操作（`play_pause`、`next`、`previous`、`seek`、`switch`、`open_app`）には次の制約があります。
 
-### 実行の条件と制限
-
-利用者の操作と無関係にプラグインが再生操作を送り続けることを防ぐため、操作の実行には次の規則があります。
-
-- **ハンドラからのみ実行**: 操作はページの操作ハンドラ（`button` の `on_press`、`progress` の `on_seek` など）の中で呼び出し、かつハンドラがエラーなく終了した場合にのみ実行されます。`render`、タイマー、`init.luau` の読み込み時に呼んだ操作は破棄されます。
-- **1回の呼び出しの上限**: 1回のハンドラ呼び出しで要求できる操作は最大8件です。9件目を呼ぶと実行時エラーが発生し、そのエラーがハンドラから伝播した場合はその呼び出しで積んだ操作はすべて破棄されます（9件目のエラーを `pcall` で捕捉してハンドラが正常終了した場合は、先行する8件が実行されます）。
-- **プレイヤーの対応範囲**: `controls` で `false` になっている操作や、`sessions <= 1` のときの `switch` は実行されません。
-- **シーク位置の補正**: `nyaw.media.seek(seconds)` は `seconds` に0以上の有限数を要求します（負数や `NaN` は実行時エラー）。実際のシーク位置は `duration` までに収められ、`duration` が `nil` のときは実行されません。
+- **ハンドラからのみ実行**: ページの操作ハンドラ（`on_press`、`on_seek` など）内で呼び、エラーなく終了した場合のみ実行されます。`render`、タイマー、`init.luau` 読み込み中の呼び出しは破棄されます。
+- **1回の呼び出しは最大8件**: 9件目を呼ぶと実行時エラーになり、エラーがハンドラから外へ出ると先行する要求も破棄されます。
+- **シークと対応範囲**: `seek` は0以上の有限数を取り `duration` までにクランプされます。未対応の操作（`controls.* == false`）や単一セッション時の `switch` は無視されます。
 
 ## 画像との連携
 
-`media` 権限を宣言したプラグインは、[`ui.image`](/ja/docs/plugins/api/ui#ui-image) および [`ui.button`](/ja/docs/plugins/api/ui#ui-button) で次の画像ソースを利用できます。
+`media` 権限を持つプラグインは、[`ui.image`](/ja/docs/plugins/api/ui#ui-image) と [`ui.button`](/ja/docs/plugins/api/ui#ui-button) で次の画像ソースを利用できます。
 
 | 画像ソース | 内容 |
 | --- | --- |
-| `"media:art"` | 再生中メディアのジャケット画像 |
-| `"media:backdrop"` | ジャケット画像をぼかした背景用画像 |
-| `"media:app-icon"` | 再生中アプリのアイコン（メディア側になければウィンドウのアイコンで代替） |
+| `"media:art"` | ジャケット画像 |
+| `"media:backdrop"` | ぼかした背景用ジャケット画像 |
+| `"media:app-icon"` | 再生中アプリのアイコン |
 
 ## 使用例
-
-再生中の曲名と再生・一時停止ボタンを表示し、1秒ごとに再生位置を更新する最小の例です。
 
 ```toml title="plugin.toml"
 id = "io.github.example.mini-player"

@@ -3,3 +3,37 @@ title: 貢献
 description: nyaw への貢献の方法を説明します。
 icon: GitPullRequest
 ---
+
+バグ報告、機能提案、コード・ドキュメント・翻訳の改善を歓迎します。参加前に [行動規範（CODE_OF_CONDUCT.md）](https://github.com/nekochanfood/nyaw/blob/main/CODE_OF_CONDUCT.md) を確認してください。
+
+## 貢献の流れ
+
+<Steps>
+  <Step title="Issue を確認または作成する">
+    大きな変更や新機能は、実装前に [GitHub Issues](https://github.com/nekochanfood/nyaw/issues) で方針を共有します。
+  </Step>
+  <Step title="変更とテストを行う">
+    該当パッケージのガイドラインに従って実装し、フォーマット・静的解析・テストがすべて通ることを確認します。
+  </Step>
+  <Step title="Pull Request を作成する">
+    コミットメッセージと PR タイトルは Conventional Commits（例: `feat:`、`fix:`、`docs:`）で記述します。CI の成功とレビュー承認後に `main` へマージされます。
+  </Step>
+</Steps>
+
+## リポジトリのガイドライン
+
+変更する領域に合わせて、次のガイドラインを参照してください。
+
+| 対象 | ガイドライン |
+| --- | --- |
+| リポジトリ全体の構成・CI | [`AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md) |
+| アプリ本体（`apps/nyaw/`） | [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) |
+| ウェブサイト（`apps/web/`） | [`apps/web/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/web/AGENT.md) |
+| ドキュメント（`docs/`） | [`docs/GUIDELINES.md`](https://github.com/nekochanfood/nyaw/blob/main/docs/GUIDELINES.md) |
+| 翻訳（`locales/`） | [`locales/GUIDELINES.md`](https://github.com/nekochanfood/nyaw/blob/main/locales/GUIDELINES.md) |
+
+## Pull Request のルール
+
+- `main` ブランチは線形の履歴を必須としています。
+- アプリ本体を変更した場合は、対応するユーザー向け・開発者向けドキュメントと翻訳（`ja`・`en`）も合わせて更新してください。
+- 名前・ロゴ・アイコンなどのブランド資産を改変したフォークで配布する場合は、事前に[ブランドガイドライン](/ja/docs/brand-guidelines)を確認してください。

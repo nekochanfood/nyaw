@@ -2,4 +2,97 @@
 title: Build from source
 description: Build and run nyaw from the source code.
 icon: Hammer
+env: [os]
 ---
+
+Steps to build and run nyaw from source. See [`AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md) and [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) for architecture and conventions.
+
+## Prerequisites
+
+Install the Rust toolchain (Cargo 1.95 or later), Git, CMake, and a C++ compiler.
+
+<Env os="windows">
+  - [Rust](https://www.rust-lang.org/) (`rustup`)
+  - Visual Studio Build Tools ("Desktop development with C++" workload)
+  - CMake
+</Env>
+
+<Env os="linux">
+  Install the development libraries for your distribution.
+
+  <Tabs items={["Debian / Ubuntu", "Fedora", "Arch Linux"]}>
+    <Tab value="Debian / Ubuntu">
+      ```bash
+      sudo apt update
+      sudo apt install -y build-essential cmake pkg-config \
+        libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev \
+        libpipewire-0.3-dev libx11-dev libxkbcommon-dev
+      ```
+
+      <Callout type="info" title="Debian 12 (Bookworm)">
+        The default PipeWire headers in Debian 12 are too old; install `libpipewire-0.3-dev` from `bookworm-backports`.
+      </Callout>
+    </Tab>
+
+    <Tab value="Fedora">
+      ```bash
+      sudo dnf install -y cmake gcc gcc-c++ make pkgconf-pkg-config \
+        alsa-lib-devel clang-devel fontconfig-devel freetype-devel \
+        libX11-devel libxkbcommon-devel pipewire-devel
+      ```
+    </Tab>
+
+    <Tab value="Arch Linux">
+      ```bash
+      sudo pacman -S --needed base-devel cmake \
+        alsa-lib clang fontconfig freetype2 libx11 libxkbcommon pipewire
+      ```
+    </Tab>
+  </Tabs>
+</Env>
+
+## Build and run
+
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/nekochanfood/nyaw.git
+    cd nyaw/apps/nyaw
+    ```
+  </Step>
+  <Step title="Build and launch">
+    Pass `--novr` to run in the desktop emulator without a VR headset connected.
+
+    ```bash
+    cargo run -- --novr
+    ```
+  </Step>
+  <Step title="Run checks and tests">
+    ```bash
+    cargo fmt --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
+    ```
+  </Step>
+</Steps>
+
+## Developer runtime flags
+
+| Flag | Description |
+| --- | --- |
+| `--novr` | Launch the desktop window emulator without VR hardware. |
+| `--plugins=<dir>` | Load plugins from a development directory separate from the install directory without approval dialogs, with hot reload enabled (repeatable; pointing at the install directory still requires approval). |
+| `--profile[=<path>]` | Enable frame-time profiling and write CSV output (defaults to `profile.csv` in the log directory). |
+| `--console` | Attach to a terminal or console window to view logs on release builds. |
+
+<Details title="Log levels and dev config paths">
+  <Env os="windows">
+    - Debug builds store configuration separately under `%LOCALAPPDATA%\nyaw-dev`.
+    - Set `$env:NYAW_LOG = "debug"` (`trace`, `debug`, `info`, `warn`, or `error`) to adjust verbosity.
+  </Env>
+
+  <Env os="linux">
+    - Debug builds store configuration separately under `$XDG_CONFIG_HOME/nyaw-dev`.
+    - Set `NYAW_LOG=debug` (`trace`, `debug`, `info`, `warn`, or `error`) to adjust verbosity.
+  </Env>
+</Details>

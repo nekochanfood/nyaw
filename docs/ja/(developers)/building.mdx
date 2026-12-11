@@ -2,4 +2,97 @@
 title: ビルド方法
 description: ソースコードから nyaw をビルドして実行します。
 icon: Hammer
+env: [os]
 ---
+
+リポジトリから nyaw 本体をビルドして実行する手順です。アーキテクチャや開発規約は [`AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md) と [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) を参照してください。
+
+## 必要なツールと依存パッケージ
+
+Rust ツールチェーン（Cargo 1.95 以降）、Git、CMake、C++ コンパイラが必要です。
+
+<Env os="windows">
+  - [Rust](https://www.rust-lang.org/)（`rustup`）
+  - Visual Studio Build Tools（「C++ によるデスクトップ開発」ワークロード）
+  - CMake
+</Env>
+
+<Env os="linux">
+  ディストリビューションに合わせてビルド用の開発パッケージを導入します。
+
+  <Tabs items={["Debian / Ubuntu", "Fedora", "Arch Linux"]}>
+    <Tab value="Debian / Ubuntu">
+      ```bash
+      sudo apt update
+      sudo apt install -y build-essential cmake pkg-config \
+        libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev \
+        libpipewire-0.3-dev libx11-dev libxkbcommon-dev
+      ```
+
+      <Callout type="info" title="Debian 12（Bookworm）の場合">
+        Debian 12の標準 PipeWire ヘッダーは古いため、`libpipewire-0.3-dev` は `bookworm-backports` から導入してください。
+      </Callout>
+    </Tab>
+
+    <Tab value="Fedora">
+      ```bash
+      sudo dnf install -y cmake gcc gcc-c++ make pkgconf-pkg-config \
+        alsa-lib-devel clang-devel fontconfig-devel freetype-devel \
+        libX11-devel libxkbcommon-devel pipewire-devel
+      ```
+    </Tab>
+
+    <Tab value="Arch Linux">
+      ```bash
+      sudo pacman -S --needed base-devel cmake \
+        alsa-lib clang fontconfig freetype2 libx11 libxkbcommon pipewire
+      ```
+    </Tab>
+  </Tabs>
+</Env>
+
+## ビルドと起動
+
+<Steps>
+  <Step title="リポジトリを取得する">
+    ```bash
+    git clone https://github.com/nekochanfood/nyaw.git
+    cd nyaw/apps/nyaw
+    ```
+  </Step>
+  <Step title="ビルドして起動する">
+    VR ヘッドセットなしで確認するときは `--novr` でデスクトップエミュレーターを起動できます。
+
+    ```bash
+    cargo run -- --novr
+    ```
+  </Step>
+  <Step title="テストと静的解析を実行する">
+    ```bash
+    cargo fmt --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
+    ```
+  </Step>
+</Steps>
+
+## 開発向けの起動オプション
+
+| オプション | 説明 |
+| --- | --- |
+| `--novr` | VR 機器なしでウィンドウ上に VR 空間を再現するエミュレーターで起動します。 |
+| `--plugins=<ディレクトリ>` | インストール先とは別の開発ディレクトリ配下にあるプラグインを承認ダイアログなしで読み込み、ホットリロードを有効にします（複数指定可。インストール先と同じディレクトリを指定した場合は承認が必要です）。 |
+| `--profile[=<パス>]` | フレーム時間のプロファイラを有効にし、CSV（既定はログディレクトリの `profile.csv`）へ出力します。 |
+| `--console` | リリースビルドでも端末またはコンソールウィンドウへログを出力します。 |
+
+<Details title="ログレベルと開発ビルドの保存先">
+  <Env os="windows">
+    - 開発ビルド（debug）の設定は `%LOCALAPPDATA%\nyaw-dev` に分離されます。
+    - ログレベルは `$env:NYAW_LOG = "debug"`（`trace` / `debug` / `info` / `warn` / `error`）で切り替えられます。
+  </Env>
+
+  <Env os="linux">
+    - 開発ビルド（debug）の設定は `$XDG_CONFIG_HOME/nyaw-dev` に分離されます。
+    - ログレベルは `NYAW_LOG=debug`（`trace` / `debug` / `info` / `warn` / `error`）で切り替えられます。
+  </Env>
+</Details>

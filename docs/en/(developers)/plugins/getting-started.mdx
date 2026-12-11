@@ -1,21 +1,22 @@
 ---
 title: Getting started
-description: Create your first Luau plugin, check its types, test it with hot reload, and install it in nyaw.
+description: Create your first Luau plugin and walk through type checking, hot reload, and installation.
 icon: Play
+env: [os]
 ---
 
-This guide walks through building a "Counter" plugin with buttons to increment and reset a value, plus a switch that toggles a 1-second timer. The finished plugin is in [`apps/nyaw/plugins/examples/counter`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/counter).
+Build a "Counter" plugin with buttons to increment or reset a number and a switch to auto-count every second. The finished example lives in [`apps/nyaw/plugins/examples/counter`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/counter).
 
 <Shot
   name="plugins-counter"
-  alt="The finished Counter plugin rendered inside nyaw"
+  alt="The finished Counter plugin rendered in nyaw"
   width={1024}
   height={768}
 />
 
 ## 1. Create the folder and `plugin.toml`
 
-Create a parent directory (for example `my-plugins/`), create a plugin subfolder `counter/` inside it, and add `plugin.toml`.
+Create `counter/` inside a parent folder (such as `my-plugins/`) and add `plugin.toml`.
 
 ```toml title="my-plugins/counter/plugin.toml"
 id = "io.github.example.counter"
@@ -24,13 +25,11 @@ version = "1.0.0"
 api = 1
 ```
 
-`id` must be a reverse-domain identifier with at least three dot-separated segments using lowercase letters, digits, and hyphens. See [Manifest and permissions](/en/docs/plugins/manifest) for full rules.
+Use a reverse-domain `id` with at least three dot-separated parts. See [Manifest and permissions](/en/docs/plugins/manifest) for full rules.
 
 ## 2. Set up type checking and completion
 
-Pass [`apps/nyaw/plugins/nyaw.d.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau) as a definitions file to [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) for editor completion and static type checking.
-
-Add a `.luaurc` file in the parent directory to enable strict mode.
+Pass [`apps/nyaw/plugins/nyaw.d.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau) to [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) for API type checking and completion.
 
 ```json title="my-plugins/.luaurc"
 {
@@ -38,15 +37,13 @@ Add a `.luaurc` file in the parent directory to enable strict mode.
 }
 ```
 
-Run static analysis from the command line:
-
 ```sh
 luau-lsp analyze --platform=standard --definitions=@nyaw=apps/nyaw/plugins/nyaw.d.luau my-plugins
 ```
 
 ## 3. Add localised strings
 
-Place language TOML files under `locales/` so [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t) returns strings matching nyaw's active language.
+Put per-language TOML files under `locales/` so [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t) returns strings matching nyaw's active language.
 
 ```toml title="my-plugins/counter/locales/en.toml"
 title = "Counter"
@@ -62,9 +59,9 @@ reset = "0 に戻す"
 auto = "1 秒ごとに数える"
 ```
 
-## 4. Register a page in `init.luau`
+## 4. Register the page in `init.luau`
 
-Call `nyaw.page` with a title, an icon name, and a `render` function. Whenever an interaction handler updates state, nyaw automatically calls `render` again to redraw the panel.
+Call `nyaw.page` with a title, icon, and `render` function. Whenever an event handler updates state, nyaw calls `render` again automatically.
 
 ```luau title="my-plugins/counter/init.luau"
 --!strict
@@ -120,52 +117,56 @@ nyaw.page({
 })
 ```
 
-Every interactive component (`button`, `switch`, `slider`, and `progress`) requires an `id` of 1 to 64 bytes.
+Interactive components (`button`, `switch`, `slider`, `progress`) require a unique `id` of 1 to 64 bytes.
 
 ## 5. Load and try it in nyaw
 
-From the `apps/nyaw/` directory, start nyaw [built from source](/en/docs/building) with `--plugins` pointing at the `my-plugins` parent folder created in step 1. Without a VR headset, pass `--novr` to use the desktop emulator (to run the completed repository example instead, pass `--plugins=plugins/examples`).
+<Steps>
+  <Step title="Start nyaw with --plugins">
+    Run nyaw [built from source](/en/docs/building) from `apps/nyaw/`. Add `--novr` to use the desktop emulator without a headset.
 
-```sh
-cargo run -- --novr --plugins=/path/to/my-plugins
-```
-
-Plugins loaded with `--plugins` run immediately without asking for approval. Open the page in either of two ways:
-
-- **Dashboard launcher**: Press the launcher button on the dashboard bar and select the plugin tile under Plugins.
-- **Debug Testing screen**: In debug builds, open Debug from the dashboard menu to find the Plugins section in the left column of the Testing screen, and press Open next to a plugin.
+    ```sh
+    cargo run -- --novr --plugins=/path/to/my-plugins
+    ```
+  </Step>
+  <Step title="Open from the launcher">
+    Development plugins run without approval. Open your page from **Plugins** in the dashboard launcher, or under **Debug → Testing → Plugins** in debug builds.
+  </Step>
+</Steps>
 
 <Shot
   name="plugins-launcher"
-  alt="The Plugins section in the dashboard launcher"
+  alt="The Plugins section inside the dashboard launcher"
   width={1024}
   height={768}
 />
 
-## 6. Hot reload and error inspection
+## 6. Hot reload and error recovery
 
-nyaw polls plugin folders every 500 ms. Saving changes to `init.luau` or `locales/*.toml` reloads the plugin and redraws open pages automatically.
-
-If a syntax error, runtime error, or time/memory budget violation occurs, nyaw stops the plugin and displays the error message with its file and line number directly on the page.
+nyaw checks plugin folders every 500 ms and reloads on save. Syntax, runtime, or budget errors display the file and line on the page and recover automatically once you fix and save.
 
 <Shot
   name="plugins-error"
-  alt="A plugin page stopped by a runtime error showing the file and line number"
+  alt="A plugin page stopped on a runtime error showing the file and line"
   width={1024}
   height={768}
 />
 
-Fix the file and save it; nyaw reloads the plugin and restores the page automatically.
-
 ## 7. Package and install
 
-Keep the plugin as a folder while developing so hot reload picks up every save. For distribution, zip the plugin folder (or its contents) and rename the extension to `.nyawplugin`.
+For distribution, compress the plugin folder into a ZIP archive and rename it to `.nyawplugin`. Copy the folder or package into the install folder—or run `nyaw <file>.nyawplugin`—to verify the end-user flow.
 
-Copy the folder or `.nyawplugin` file into nyaw's install directory—or open the package with `nyaw <file>.nyawplugin`—to verify the end-user installation, permission approval, and bar pinning flow.
+<Env os="windows">
+  ```text title="Install folder (Windows)"
+  %LOCALAPPDATA%\nyaw\plugins
+  ```
+</Env>
 
-<Tabs groupId="os" persist items={["Windows", "Linux"]}>
-  <Tab value="Windows">`%LOCALAPPDATA%\nyaw\plugins`</Tab>
-  <Tab value="Linux">`$XDG_DATA_HOME/nyaw/plugins` (default `~/.local/share/nyaw/plugins`)</Tab>
-</Tabs>
+<Env os="linux">
+  ```text title="Install folder (Linux)"
+  $XDG_DATA_HOME/nyaw/plugins
+  # Default when unset: ~/.local/share/nyaw/plugins
+  ```
+</Env>
 
-Installed plugins appear under Settings → General → Plugins and stay disabled until enabled through the confirmation dialog. See the end-user [Plugins](/en/docs/features/plugins) guide for management details.
+See the user guide on [Plugins](/en/docs/features/plugins) for enabling and pinning installed plugins.
