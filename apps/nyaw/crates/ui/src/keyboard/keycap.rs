@@ -184,23 +184,31 @@ const DOT_LIT_VS_OFF: f32 = 1.5;
 /// 固定の点の色。点は押下中の色のキーに載るため、その色と 3:1（WCAG の図形のコントラスト）以上の差がある色を選ぶ。
 /// 単押し（押下中の色で点は消灯）と見分けられるよう、消灯中の点の色（キーボードの地の色）とも差のある色にする。
 /// アクセントの塗りの色、アクセントの字の色、キーの字の色の順に試す（パーソナルカラーを無彩色にした場合などは、
-/// キーの字の色になる）。どれも見分けにくいとき（テーマを切り替えている途中など）は、白と黒の差の大きいほうにする。
+/// キーの字の色になる）。どれも見分けにくいとき（テーマを切り替えている途中など）は、押下中の色との差が大きいほうの
+/// 白か黒から灰色を順に試し、両方の差がある色にする。それも無ければ、その白か黒にする。
 fn latch_dot_color(theme: &Theme) -> u32 {
+    let visible = |color: u32| {
+        design::contrast(color, theme.key_active) >= 3.0
+            && design::contrast(color, theme.key_deck) >= DOT_LIT_VS_OFF
+    };
     [theme.accent_solid, theme.accent_text, theme.neutral_text]
         .into_iter()
-        .find(|&color| {
-            design::contrast(color, theme.key_active) >= 3.0
-                && design::contrast(color, theme.key_deck) >= DOT_LIT_VS_OFF
-        })
+        .find(|&color| visible(color))
         .unwrap_or_else(|| {
             let (white, black) = (0xffff_ffff, 0x0000_00ff);
-            if design::contrast(white, theme.key_active)
-                >= design::contrast(black, theme.key_active)
-            {
-                white
-            } else {
-                black
-            }
+            let from_white = design::contrast(white, theme.key_active)
+                >= design::contrast(black, theme.key_active);
+            let grey = |level: u32| level << 24 | level << 16 | level << 8 | 0xff;
+            (0..=15)
+                .map(|step| {
+                    grey(if from_white {
+                        255 - step * 17
+                    } else {
+                        step * 17
+                    })
+                })
+                .find(|&color| visible(color))
+                .unwrap_or(if from_white { white } else { black })
         })
 }
 
@@ -256,5 +264,21 @@ mod tests {
             );
             assert!(design::contrast(dot, deck.key_active) >= 3.0, "{mode:?}");
         }
+        // どの候補も消灯中の点と見分けにくく、白でも消灯中の点と同じ色になるときは、両方と差のある灰色にする。
+        let theme = Theme::of(design::Mode::Light);
+        let pale = Theme {
+            key_active: 0x2020_20ff,
+            key_deck: 0xffff_ffff,
+            accent_solid: 0xeeee_eeff,
+            accent_text: 0xeeee_eeff,
+            neutral_text: 0xeeee_eeff,
+            ..theme
+        };
+        let dot = latch_dot_color(&pale);
+        assert!(design::contrast(dot, pale.key_active) >= 3.0, "{dot:08x}");
+        assert!(
+            design::contrast(dot, pale.key_deck) >= DOT_LIT_VS_OFF,
+            "{dot:08x}"
+        );
     }
 }

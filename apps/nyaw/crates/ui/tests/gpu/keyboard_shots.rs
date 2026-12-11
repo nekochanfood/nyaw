@@ -55,20 +55,25 @@ fn redraw(
     what: &str,
     prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
 ) {
-    redraw_then(remote, what, prepare, |_| ());
+    redraw_then(remote, what, draw_deadline(), prepare, |_| ());
+}
+
+/// 描き直しを頼んでから、その絵が届くまでの期限。
+fn draw_deadline() -> Instant {
+    Instant::now() + Duration::from_secs(5)
 }
 
 /// [`redraw`] と同じく描き直させ、絵が届いたと分かった UI の呼び出しの中で `take` を呼んで、その答えを返す。`take` の
-/// 答えにも、描き直しと同じ期限を当てる。
+/// 答えにも、描き直しと同じ期限 `deadline` を当てる。
 fn redraw_then<T: Send + 'static>(
     remote: &Sender<ui::Remote>,
     what: &str,
+    deadline: Instant,
     prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
     take: impl Fn(&mut gpui::App) -> T + Clone + Send + 'static,
 ) -> T {
     // 期限は描き直しを頼む前から数え、頼む呼び出しの答えも、届いたと分かった問い合わせの答えも残り時間しか待たない
     // （期限を過ぎて届いたコマは使わない）。
-    let deadline = Instant::now() + Duration::from_secs(5);
     let drawn = on_app_within(
         remote,
         deadline.saturating_duration_since(Instant::now()),
@@ -117,6 +122,7 @@ fn redraw_in(
     observer: &Arc<Mutex<kernel::vr::mock::MockBackend>>,
     (layout, generation): &((String, String), (u64, u64)),
     what: &str,
+    deadline: Instant,
     prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
 ) -> kernel::vr::mock::MockTexture {
     let want = (Some(layout.clone()), Some(*generation));
@@ -128,7 +134,7 @@ fn redraw_in(
         "{what}: the keyboard changed its layout (before drawing)"
     );
     let observer = observer.clone();
-    let (shown, texture) = redraw_then(remote, what, prepare, move |cx| {
+    let (shown, texture) = redraw_then(remote, what, deadline, prepare, move |cx| {
         let shown = (shown_layout(cx), ui::keyboard::shown_generation(cx));
         let m = observer.lock().unwrap();
         (shown, m.overlays[KEYBOARD].texture.clone())
@@ -377,9 +383,14 @@ pub fn main() -> ExitCode {
                 set(&remote, kind, stretch);
                 let want = resolution(kind, stretch);
                 let deadline = Instant::now() + Duration::from_secs(3);
-                while size() != Some(want) {
+                // 期限を過ぎてから初めて合った大きさは使わない。
+                loop {
+                    let now = size();
                     if Instant::now() > deadline {
                         return false;
+                    }
+                    if now == Some(want) {
+                        break;
                     }
                     std::thread::sleep(Duration::from_millis(20));
                 }
@@ -415,8 +426,9 @@ pub fn main() -> ExitCode {
                     };
                     if still {
                         // OS の配列が遅れて届くと、撮る間に配列が替わりうる。その配列のまま描き直した絵も同じなら、
-                        // 確かめた配列の絵（替わっていれば失敗にし、別の配列の絵をこの配列の名前で残さない）。
-                        let texture = redraw_in(&remote, &observer, &shown, name, |_| {});
+                        // 確かめた配列の絵（替わっていれば失敗にし、別の配列の絵をこの配列の名前で残さない）。描き直しの
+                        // 期限にも、この待ちの期限を当てる。
+                        let texture = redraw_in(&remote, &observer, &shown, name, settle, |_| {});
                         if last.as_ref().is_some_and(|(rgba, _)| *rgba == texture.rgba) {
                             save(&texture, name);
                             return true;
@@ -504,7 +516,7 @@ pub fn main() -> ExitCode {
             // 各コマが撮っている配列の絵であることも確かめる（録る間に配列が替わって戻っても、混ざらない）。
             let step = |frames: &mut Vec<Vec<u8>>| {
                 let what = format!("frame {}", frames.len());
-                let texture = redraw_in(&remote, &observer, &shown, &what, |_| {
+                let texture = redraw_in(&remote, &observer, &shown, &what, draw_deadline(), |_| {
                     design::drive::advance(Duration::from_micros(16_667));
                 });
                 frames.push(texture.rgba);

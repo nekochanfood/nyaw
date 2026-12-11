@@ -140,14 +140,27 @@ impl Database {
                 continue;
             }
             fs::create_dir_all(path.parent().unwrap())?;
-            fs::write(path, bytes)?;
+            // 別のプロセス（同時に起動したアプリやテスト）が書きかけのファイルを読まないよう、別名に書いてから置き換える。
+            let partial = path.with_file_name(format!(
+                ".{}.{}.partial",
+                path.file_name().unwrap().to_string_lossy(),
+                std::process::id()
+            ));
+            fs::write(&partial, bytes)?;
+            if let Err(error) = fs::rename(&partial, &path) {
+                let _ = fs::remove_file(&partial);
+                // 置き換えられなくても（Windows で読み中など）、別のプロセスが同じ内容を書き終えていればよい。
+                if !fs::read(&path).is_ok_and(|now| now == *bytes) {
+                    return Err(error);
+                }
+            }
         }
         Ok(root)
     }
 
     /// テスト用。同梱の配列データ（`data`）をそのまま読み、ユーザーの設定ディレクトリへ展開しない。
-    #[cfg(test)]
-    pub(crate) fn bundled() -> io::Result<Self> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn bundled() -> io::Result<Self> {
         Self::at(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data"))
     }
 

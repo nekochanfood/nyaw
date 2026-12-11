@@ -191,7 +191,7 @@ mod tests {
         cx.update(ui::install);
         use gpui::AppContext;
         use kernel::subsystems::keyboard::{Database, KeyboardType, Layout};
-        let keyboard = Database::load().unwrap();
+        let keyboard = Database::bundled().unwrap();
         let keyboard = keyboard.keyboard(&Layout::new("us", "")).unwrap();
         let (_, cx) = cx.add_window_view(|_, cx| {
             let keys = ui::prefs::new_keyboard_preview(0, cx);
@@ -273,7 +273,7 @@ mod tests {
         cx.update(ui::install);
         use gpui::AppContext;
         use kernel::subsystems::keyboard::{Database, KeyboardType, Layout};
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         for layout in ["us", "jp"] {
             let keyboard = db.keyboard(&Layout::new(layout, "")).unwrap();
             let (_, cx) = cx.add_window_view(|_, cx| {

@@ -171,10 +171,10 @@ fn dead_glyph(name: &str) -> Option<&'static str> {
         "cedilla" => "¸",
         "ogonek" => "˛",
         "iota" => "ͺ",
-        "belowdot" => ".",
+        "belowdot" => "◌̣",
         "hook" => "ˀ",
         "horn" => "◌̛",
-        "stroke" => "/",
+        "stroke" => "◌̸",
         "psili" | "abovecomma" => "᾿",
         "dasia" | "abovereversedcomma" => "῾",
         "doublegrave" => "◌̏",
@@ -185,14 +185,14 @@ fn dead_glyph(name: &str) -> Option<&'static str> {
         "belowbreve" => "˘",
         "belowdiaeresis" => "¨",
         "invertedbreve" => "◌̑",
-        "belowcomma" => ",",
+        "belowcomma" => "◌̦",
         "currency" => "¤",
         "greek" => "µ",
         "hamza" => "ء",
         "lowline" => "_",
         "aboveverticalline" => "ˈ",
         "belowverticalline" => "ˌ",
-        "longsolidusoverlay" => "/",
+        "longsolidusoverlay" => "◌̸",
         "a" => "a",
         "e" => "e",
         "i" => "i",
@@ -633,6 +633,17 @@ mod tests {
         );
         // デッドキーは、結合文字ではなく見える形で刻印する。
         assert_eq!(legend(&de, "TLDE").main, "^");
+    }
+
+    #[test]
+    fn a_dead_key_does_not_look_like_the_plain_character_on_its_key() {
+        // 下付きの点・コンマや斜線のデッドキーを `.` `,` `/` で刻印すると、同じキーの句読点と重なって消える。
+        let tw = keyboard("tw", "");
+        for (key, alt_gr) in [("AB08", "◌̦"), ("AB09", "◌̣")] {
+            assert_eq!(legend(&tw, key).alt_gr.as_deref(), Some(alt_gr), "{key}");
+        }
+        let fi = keyboard("fi", "");
+        assert_eq!(legend(&fi, "AB09").alt_gr.as_deref(), Some("◌̣"));
     }
 
     #[test]

@@ -239,7 +239,7 @@ mod tests {
     use crate::{Database, Layout};
     #[test]
     fn types_have_distinct_keys_and_no_overlaps() {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         for (layout, stretch) in [("us", 0.), ("de", 0.), ("jp", 0.), ("de", 1.), ("jp", 0.5)] {
             let keyboard = db.keyboard(&Layout::new(layout, "")).unwrap();
             for kind in KeyboardType::ALL {
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn jis_enter_keeps_the_same_gap_at_the_top_and_the_step() {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let keyboard = db.keyboard(&crate::Layout::new("jp", "")).unwrap();
         let keys = keyboard.keycaps(KeyboardType::Compact, 0.);
         let enter = keys.iter().find(|k| k.name == "RTRN").unwrap();
@@ -313,7 +313,7 @@ mod tests {
     /// その右のキーがずれる。左側と F キーの段は動かない。長方形の Enter（ANSI）では何も変わらない。
     #[test]
     fn stretching_widens_the_stepped_enter_and_the_keys_on_its_right_edge() {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let right = |keys: &[Keycap], name: &str| {
             let key = keys.iter().find(|k| k.name == name).unwrap();
             key.x + key.width

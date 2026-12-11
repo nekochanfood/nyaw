@@ -754,7 +754,7 @@ mod tests {
         layout: &str,
         stretch: f32,
     ) -> (&'a mut gpui::VisualTestContext, (u32, u32)) {
-        let db = kernel::subsystems::keyboard::Database::load().unwrap();
+        let db = kernel::subsystems::keyboard::Database::bundled().unwrap();
         let keyboard = db.keyboard(&Layout::new(layout, "")).unwrap();
         let resolution = panel_resolution(kind, keyboard.width(kind, stretch));
         let (_, cx) = cx.add_window_view(|window, cx| {
@@ -972,7 +972,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         cx.update(crate::install);
-        let db = kernel::subsystems::keyboard::Database::load().unwrap();
+        let db = kernel::subsystems::keyboard::Database::bundled().unwrap();
         let keyboard = db.keyboard(&Layout::new("jp", "")).unwrap();
         let names: Vec<_> = keyboard
             .keycaps(KeyboardType::Tenkeyless, 0.)

@@ -23,6 +23,11 @@ pub fn application() -> ::gpui::Application {
 }
 
 /// パネルの描画と同じ文字処理（[`application`] と同じく、実際の書体で字形と字幅を扱う）。テストで字幅を実測するのに使う。
+///
+/// # Panics
+///
+/// Windows ではプラットフォームごと初期化するため、COM を MTA で初期化済みのスレッドから呼ぶと OLE の初期化に失敗して
+/// パニックする。
 pub fn text_system() -> Arc<dyn ::gpui::PlatformTextSystem> {
     #[cfg(target_os = "linux")]
     {

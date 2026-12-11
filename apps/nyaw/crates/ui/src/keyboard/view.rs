@@ -740,7 +740,7 @@ mod tests {
 
     #[gpui::test]
     fn rendered_ansi_iso_and_jis_keys_have_the_expected_bounds(cx: &mut TestAppContext) {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         for layout in ["us", "de", "jp"] {
             for kind in KeyboardType::ALL {
                 let view = ready(&db, layout, kind);
@@ -807,7 +807,7 @@ mod tests {
     /// キー押下時に、配置先パネルに対して該当キーの位置から音を再生する要求を発行する。
     #[gpui::test]
     fn pressing_a_key_plays_its_sound_from_the_key(cx: &mut TestAppContext) {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let view = ready(&db, "us", KeyboardType::Compact);
         let (_, cx) = cx.add_window_view(|_, _| view);
         cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
@@ -837,7 +837,7 @@ mod tests {
     /// キー音は全体設定に従う: 音量はそのまま適用され、オフ時は音を再生しない（キー押下は有効）。
     #[gpui::test]
     fn key_sound_follows_the_setting_and_its_volume(cx: &mut TestAppContext) {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let (_, cx) = cx.add_window_view(|_, _| ready(&db, "us", KeyboardType::Compact));
         let sent = Rc::new(Cell::new(0));
         let count = sent.clone();
@@ -884,7 +884,7 @@ mod tests {
     /// キー間隔は全体設定（`key_gap`）の倍率で種類の既定隙間に乗算される（0 でキー同士が接する）。
     #[gpui::test]
     fn the_key_gap_setting_scales_the_gap_between_keys(cx: &mut TestAppContext) {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let (_, cx) = cx.add_window_view(|_, _| KeyboardView {
             show_settings: false,
             ..ready(&db, "us", KeyboardType::Full)
@@ -906,7 +906,7 @@ mod tests {
     /// プレビューは実物と同じ配列を `unit` に比例して縮小描画し、押下時に音は再生するが入力文字は送出せず、リピートもしない。
     #[gpui::test]
     fn a_preview_is_scaled_plays_sounds_and_sends_nothing(cx: &mut TestAppContext) {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let unit = KEY_UNIT / 2.;
         let (view, cx) = cx.add_window_view(|_, _| KeyboardView {
             preview: true,
@@ -992,7 +992,7 @@ mod tests {
     fn hovering_a_key_requests_the_hover_sound_once_per_key(cx: &mut TestAppContext) {
         // 同じ移動で重ねて届く要求は最小間隔でまとめるため、描画の所要時間で時計が進まないように止める。
         design::drive::hold();
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let view = ready(&db, "us", KeyboardType::Compact);
         let (_, cx) = cx.add_window_view(|_, _| view);
         cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
@@ -1021,7 +1021,7 @@ mod tests {
     /// キーの見た目の外でも、隙間（半分まで）や角丸の外に当たればそのキーが押下される（レーザーの手ブレによる押下失敗を防止する）。
     #[gpui::test]
     fn pressing_the_gap_or_corner_next_to_a_key_presses_it(cx: &mut TestAppContext) {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let view = ready(&db, "us", KeyboardType::Compact);
         let (_, cx) = cx.add_window_view(|_, _| view);
         // 宛先未登録だと押下ごとにエラー行が表示されてキーが下方にずれ、次の押下位置が別のキーに当たる。
@@ -1062,7 +1062,7 @@ mod tests {
 
     #[gpui::test]
     fn os_layout_and_ime_changes_request_the_corresponding_variant(cx: &mut TestAppContext) {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let view = cx.new(|_| ready(&db, "us", KeyboardType::Full));
         let follow = |os: (&str, &str), cx: &mut TestAppContext| {
             view.update(cx, |view, cx| {
@@ -1098,7 +1098,7 @@ mod tests {
 
     #[gpui::test]
     fn shift_updates_rendered_letters_symbols_and_kana_legends(cx: &mut TestAppContext) {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         for layout in ["us", "de", "jp"] {
             let mut view = ready(&db, layout, KeyboardType::Compact);
             if layout == "jp" {
@@ -1172,7 +1172,7 @@ mod tests {
 
     #[gpui::test]
     fn icons_sit_in_the_bottom_corner_on_their_side_of_the_keyboard(cx: &mut TestAppContext) {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         // アイコンと、角に寄せる名前（Esc・修飾キー・Num Lock・テンキーの移動の機能）。
         // JIS の英数キーも、Shift で Caps Lock になるため Caps Lock のアイコンで刻印する。
         let common = [
@@ -1268,7 +1268,7 @@ mod tests {
     /// ときの主字）は字として測って描く。
     #[test]
     fn arrows_typed_as_characters_stay_characters() {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let glyphs = |keyboard: &Keyboard, name: &str| {
             let keys = keyboard.keycaps(KeyboardType::Full, 1.);
             let key = keys.iter().find(|k| k.name == name).unwrap();
@@ -1291,7 +1291,7 @@ mod tests {
     /// 矢印キーは中央。
     #[gpui::test]
     fn arrows_are_drawn_as_carets(cx: &mut TestAppContext) {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let (_, cx) = cx.add_window_view(|_, _| ready(&db, "us", KeyboardType::Full));
         cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
         cx.run_until_parked();
@@ -1484,7 +1484,7 @@ mod tests {
         let mut app =
             TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, text_system);
         app.update(design::font::install);
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let cx = app.add_empty_window();
         let failures = cx.update(|window, _| {
             let mut measure = |text: &str, size: f32, bold: bool| {
@@ -1611,7 +1611,7 @@ mod tests {
     /// 刻印のすべてが計画した場所に描かれ、計画にない刻印は描かれない。
     #[gpui::test]
     fn the_drawn_legends_follow_the_plan(cx: &mut TestAppContext) {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         for (name, variant) in [
             ("us", ""),
             ("jp", ""),
@@ -1799,7 +1799,7 @@ mod tests {
     #[gpui::test]
     fn shift_swaps_the_main_and_sub_glyphs_with_a_morph(cx: &mut TestAppContext) {
         design::drive::hold();
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         for layout in ["us", "jp"] {
             let (_, cx) = cx.add_window_view(|_, _| ready(&db, layout, KeyboardType::Compact));
             cx.update(|_, cx| cx.set_global(design::Motion::default()));
@@ -1849,7 +1849,7 @@ mod tests {
 
     #[gpui::test]
     fn holding_a_letter_starts_and_releasing_it_stops_repeat(cx: &mut TestAppContext) {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let (view, cx) = cx.add_window_view(|_, _| ready(&db, "us", KeyboardType::Compact));
         let sent = Rc::new(Cell::new(0));
         let count = sent.clone();
