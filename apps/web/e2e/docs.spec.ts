@@ -574,6 +574,36 @@ test("左の目次のパネルは、目次の終わりで切れず、本文の�
     .toBe(true);
 });
 
+test("左の目次の上でのホイールは、端まで来てもページを動かさない", async ({ page, isMobile }) => {
+  test.skip(isMobile, "左の目次は広い画面だけに出る");
+  await page.setViewportSize({ width: 1440, height: 480 });
+  // 動きを減らさない設定で開き、lenis（ページの滑らかなスクロール）が動いている状態で確かめる
+  await gotoMoving(page, "/en/docs/building");
+  // Windows の WebKit は overscroll-behavior に未対応（実機の Safari は 16 から対応）
+  test.skip(!(await page.evaluate(() => CSS.supports("overscroll-behavior", "contain"))));
+  await expect(page.locator("html")).toHaveClass(/lenis/);
+  const panel = page.locator("#docs-sidebar nav");
+  const room = await panel.evaluate((nav) => nav.scrollHeight - nav.clientHeight);
+  expect(room).toBeGreaterThan(0);
+  await panel.hover();
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 400);
+  await expect.poll(() => panel.evaluate((nav) => Math.round(nav.scrollTop))).toBe(room);
+  // 端の先へ回しても、ページは動かない
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 400);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test("左の目次のパネルは、押し上げられても上の角を丸く保つ", async ({ page, isMobile }) => {
+  test.skip(isMobile, "左の目次は広い画面だけに出る");
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await gotoStill(page, "/en/docs/building");
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  // パネルはヘッダーの下へ押し上げられ、上の角を描く部品はヘッダーのすぐ下に留まる
+  await expect.poll(async () => (await boxOf(page, "#docs-sidebar nav")).y).toBeLessThan(64);
+  expect(Math.round((await boxOf(page, "[data-panel-cap]")).y)).toBe(64);
+});
+
 test("本文の上下端は、スクロールした中身をページの地へ溶かす", async ({ page }) => {
   await gotoStill(page, "/en/docs");
   const article = page.locator("#nd-page");
