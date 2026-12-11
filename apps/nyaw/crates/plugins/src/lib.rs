@@ -1570,7 +1570,14 @@ fn send_requests(key: &str, cx: &mut App) {
             None
         };
         if let Some(reason) = refused {
-            respond(key, generation, id, Err(reason), cx);
+            // 断った失敗も、この呼び出しの中では渡さない（渡した関数がすぐ頼み直すと、同じ呼び出しの中で送る処理に
+            // 戻り続けるため）。少し待ってから、ほかの応答と同じく、頼んだ読み込みのまま動いているときに渡す。
+            let owner = key.to_string();
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(REFUSED_DELAY).await;
+                cx.update(|cx| respond(&owner, generation, id, Err(reason), cx))
+            })
+            .detach();
             continue;
         }
         *cx.default_global::<InFlight>()
@@ -1593,6 +1600,9 @@ fn send_requests(key: &str, cx: &mut App) {
         .detach();
     }
 }
+
+/// 送らずに断った要求に失敗を渡すまでの間（すぐ頼み直すプラグインが、メインスレッドを使い続けないため）。
+const REFUSED_DELAY: Duration = Duration::from_millis(250);
 
 /// プラグインごとの、送っていて応答を待っている HTTP の要求の数（読み直しをまたいで数える）。
 #[derive(Default)]
