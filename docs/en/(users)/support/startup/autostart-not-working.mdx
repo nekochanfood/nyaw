@@ -1,0 +1,32 @@
+---
+title: nyaw does not launch automatically with SteamVR.
+description: What to check when nyaw does not start even though automatic launch is set up.
+icon: Lifebuoy
+env: [runtime]
+---
+
+<Env runtime="steamvr">
+  The registration is disabled, or the registered path is out of date. Check the following in order.
+
+  <Steps>
+    <Step title="Is nyaw enabled in SteamVR's settings?">
+      In SteamVR's settings, make sure nyaw is enabled as a startup overlay app.
+    </Step>
+    <Step title="Did you move or rename nyaw?">
+      If so, the registered path is out of date. While SteamVR is running, run the following commands in order to register it again:
+
+      ```bash
+      nyaw --steamvr-autostart=off
+      nyaw --steamvr-autostart=on
+      ```
+    </Step>
+  </Steps>
+</Env>
+
+<Env runtime="openxr">
+  On OpenXR, nyaw does not register automatic launch itself. Check the automatic launch settings of your runtime or desktop environment.
+</Env>
+
+## Related information
+
+- [I want nyaw to launch automatically with SteamVR.](/en/docs/support/startup/autostart)

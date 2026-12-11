@@ -9,6 +9,7 @@ import { getDocEntry } from "@/docs/collection";
 import { DocsBar } from "@/docs/DocsBar";
 import { DocsSidebar } from "@/docs/DocsNav";
 import { DocsToc } from "@/docs/DocsToc";
+import { Mark } from "@/docs/Marks";
 import { type EnvAxis } from "@/docs/docEnv";
 import { EnvBar } from "@/docs/EnvSwitch";
 import type { getDocsPage } from "@/docs/getDocsPage";
@@ -37,13 +38,32 @@ export function DocsView({ data }: { data: Awaited<ReturnType<typeof getDocsPage
       <DocsLayout tree={pageTree} nav={{ enabled: false }} sidebar={{ enabled: false }}>
         <DocsSidebar nodes={pageTree.children} url={url} />
         {/* ページを移ったら作り直す。前のページの見出しの状態を残さない */}
-        <Article key={path} path={path} nodes={pageTree.children} url={url} />
+        <Article
+          key={path}
+          path={path}
+          nodes={pageTree.children}
+          url={url}
+          question={isQuestion(slugs)}
+        />
       </DocsLayout>
     </RootProvider>
   );
 }
 
-function Article({ path, nodes, url }: { path: string; nodes: Node[]; url: string }) {
+/** Q&A（support/<カテゴリ>/<質問>）の 1 問のページか。題名に質問の印を付ける */
+const isQuestion = (slugs: string[]) => slugs.length === 3 && slugs[0] === "support";
+
+function Article({
+  path,
+  nodes,
+  url,
+  question,
+}: {
+  path: string;
+  nodes: Node[];
+  url: string;
+  question: boolean;
+}) {
   const page = getDocEntry(path);
   // path はサーバーが同じコレクションから返すので、見つからないのは配信中の版が入れ替わった場合に限る
   if (!page) throw new Error(`missing docs page: ${path}`);
@@ -63,7 +83,10 @@ function Article({ path, nodes, url }: { path: string; nodes: Node[]; url: strin
       }}
     >
       <div data-docs-title className="flex flex-col gap-3">
-        <DocsTitle>{page.title}</DocsTitle>
+        <DocsTitle>
+          {question && <Mark n="Q" />}
+          {page.title}
+        </DocsTitle>
         {env.length > 0 && <EnvBar axes={env} />}
       </div>
       <DocsBody>

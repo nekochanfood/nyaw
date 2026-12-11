@@ -1,0 +1,10 @@
+{
+  "title": "Mirroring, input and notifications",
+  "icon": "Monitor",
+  "pages": [
+    "screen",
+    "input",
+    "x11-apps",
+    "notifications"
+  ]
+}

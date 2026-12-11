@@ -1,0 +1,43 @@
+---
+title: '"Runtime not found" appears on startup.'
+description: What to check when nyaw cannot find a VR runtime on startup.
+icon: Lifebuoy
+env: [runtime]
+---
+
+nyaw cannot connect to a VR runtime. Check the following in order.
+
+<Env runtime="steamvr">
+  <Steps>
+    <Step title="Is SteamVR running?">
+      Start SteamVR, make sure it detects your headset, then start nyaw again.
+    </Step>
+    <Step title="Is another VR runtime selected?">
+      If more than one runtime is installed, start nyaw with SteamVR specified:
+
+      ```bash
+      nyaw --openvr
+      ```
+    </Step>
+  </Steps>
+</Env>
+
+<Env runtime="openxr">
+  <Steps>
+    <Step title="Is your OpenXR runtime running?">
+      Start your runtime (such as Monado or WiVRn) and make sure it is registered as the active runtime.
+    </Step>
+    <Step title="Are you using SteamVR's OpenXR runtime?">
+      SteamVR's OpenXR runtime does not support overlays (`XR_EXTX_overlay`). To use SteamVR, start nyaw through OpenVR:
+
+      ```bash
+      nyaw --openvr
+      ```
+    </Step>
+  </Steps>
+</Env>
+
+## Related information
+
+- [Which operating systems and VR runtimes are supported?](/en/docs/support/general/requirements)
+- [I want to report a bug.](/en/docs/support/reports/report)

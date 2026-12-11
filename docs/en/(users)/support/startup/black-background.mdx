@@ -1,0 +1,17 @@
+---
+title: The background is black on OpenXR.
+description: What to do when the background turns black when nyaw is the only app running on an OpenXR runtime.
+icon: VirtualReality
+---
+
+<Spec items={[{ label: "Applies to", value: "OpenXR runtimes" }]} />
+
+When nyaw runs with no other VR app open, the background can turn black. In that case, start nyaw as a standalone app:
+
+```bash
+nyaw --openxr-standalone
+```
+
+## Related information
+
+- ["Runtime not found" appears on startup.](/en/docs/support/startup/runtime-not-found)

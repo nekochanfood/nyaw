@@ -1,0 +1,45 @@
+---
+title: The screen is not mirrored, or it is black.
+description: What to check when a PC screen or window does not appear in VR.
+icon: Monitor
+env: [os, wm]
+---
+
+<Env os="windows">
+  DRM-protected video, such as streaming services, appears black because of how Windows works. If unprotected screens do not appear either, report it by following [I want to report a bug.](/en/docs/support/reports/report)
+</Env>
+
+<Env os="linux" wm="kde gnome">
+  Screen sharing has not been allowed, or a service it needs is not running. Check the following in order.
+
+  <Steps>
+    <Step title="Did you allow sharing in the prompt on your PC?">
+      The first time you mirror a screen, a sharing prompt appears on your PC. Choose the screen to mirror and allow it.
+    </Step>
+    <Step title="Are the portal and PipeWire running?">
+      Check that <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> and PipeWire are running.
+    </Step>
+  </Steps>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  On compositors that support screen capture (screencopy), such as sway, nyaw captures the screen directly over Wayland. Check the following in order.
+
+  <Steps>
+    <Step title="Does your compositor support screencopy?">
+      Check that `zwlr_screencopy_manager_v1` is enabled in your compositor.
+    </Step>
+    <Step title="Are you sharing through a portal?">
+      If so, check that `xdg-desktop-portal-wlr` (or your compositor's portal) and PipeWire are running.
+    </Step>
+  </Steps>
+</Env>
+
+<Env os="linux" wm="x11">
+  On X11, nyaw captures the screen with XShm. Check that a sandbox or similar is not blocking access to the X11 socket.
+</Env>
+
+## Related information
+
+- [Clicks and key presses do not reach the mirrored screen.](/en/docs/support/mirroring/input)
+- [Screen and window mirroring](/en/docs/features/mirroring)
