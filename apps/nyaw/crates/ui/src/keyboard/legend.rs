@@ -8,7 +8,7 @@
 //!   別の文字体系の字を下、その Shift の字（小書きのかな等）を主字の右、AltGr の字を右上。
 //!
 //! 各字は割り当てた枠に収まるまで縮める（実測幅で判定する）。枠は互いに重ならないように切り出すため、縮めた字も重ならない。
-use kernel::subsystems::keyboard::Legend;
+use kernel::subsystems::keyboard::{KeyIcon, Keyboard, Keycap, Latch, Legend};
 
 /// 刻印の主字の大きさ（キー実寸 [`super::view::KEY_UNIT`] 基準の px）。
 pub const MAIN_SIZE: f32 = design::font_size::MD;
@@ -80,14 +80,6 @@ impl Glyph {
     }
     pub fn bottom(&self) -> f32 {
         self.top + self.size
-    }
-    /// 2 字の矩形が重なるか（接するだけなら重ならない）。
-    #[cfg(test)]
-    pub fn overlaps(&self, other: &Glyph) -> bool {
-        self.left < other.right()
-            && other.left < self.right()
-            && self.top < other.bottom()
-            && other.top < self.bottom()
     }
 }
 
@@ -331,6 +323,128 @@ const MAIN_BLOCK_WIDTH: f32 = 15.;
 /// フルサイズでもスペースの右の Alt・AltGr が右下になるよう、キーボード全体ではなく文字のキーの塊で分ける。
 pub fn icon_on_left(key_center_x: f32) -> bool {
     key_center_x < MAIN_BLOCK_WIDTH / 2.
+}
+
+/// キーに置く刻印の 1 つ。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Mark {
+    /// 名前の代わりのアイコン（Tab・Shift 等）。`on` は効いている間（塗りにする）。
+    Icon { icon: KeyIcon, on: bool },
+    /// 字（矢印は [`caret`] のアイコン）。角の名前（`Role::Corner`）は、効いている間は濃くする（`on`）。
+    Text { glyph: Glyph, on: bool },
+    /// 固定を示す点。`lit` は固定している間（消灯中はキーより暗い点）。
+    Dot { lit: bool },
+}
+
+/// 置いた刻印と、その外接矩形（キーの外接矩形の左上を原点とする px）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    pub mark: Mark,
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[cfg(test)]
+impl Placed {
+    pub fn right(&self) -> f32 {
+        self.left + self.width
+    }
+    pub fn bottom(&self) -> f32 {
+        self.top + self.height
+    }
+    /// 2 つの矩形が重なるか（接するだけなら重ならない）。
+    pub fn overlaps(&self, other: &Placed) -> bool {
+        self.left < other.right()
+            && other.left < self.right()
+            && self.top < other.bottom()
+            && other.top < self.bottom()
+    }
+    /// 字なら、その字。
+    pub fn glyph(&self) -> Option<&Glyph> {
+        match &self.mark {
+            Mark::Text { glyph, .. } => Some(glyph),
+            _ => None,
+        }
+    }
+}
+
+/// キー `key`（見た目の大きさ `width`×`height`、縮尺 `k`）に置く刻印のすべて。描画（`view::key_legend`）はこのとおりに
+/// 置くため、配置の検証（全配列・全種類のテスト）もこれを確かめる。
+///
+/// - アイコンのキー（[`Keyboard::icon`]）: アイコンを下の角（[`icon_on_left`]）に。
+/// - 角の名前（[`Keyboard::corner_label`]）: 名前を下の角に（[`corner`]）。
+/// - ファンクションキーと矢印キーの上の 9 キー（[`Keyboard::bottom_label`]）: 名前を下の中央に（[`bottom_center`]）。
+/// - それ以外: 刻印の字（[`Keyboard::legend`]）を [`arrange`] で。
+/// - 固定を示す点のあるキー（[`Keyboard::has_lock_indicator`]）: 右上に点。
+pub fn decorate(
+    keyboard: &Keyboard,
+    key: &Keycap,
+    width: f32,
+    height: f32,
+    k: f32,
+    measure: &mut Measure,
+) -> Vec<Placed> {
+    let code = key.code;
+    let on = keyboard.latch(code) != Latch::Off;
+    let on_left = icon_on_left(key.x + key.width / 2.);
+    let text = |glyph: Glyph| {
+        let on = on && glyph.role == Role::Corner;
+        Placed {
+            left: glyph.left,
+            top: glyph.top,
+            width: glyph.width,
+            height: glyph.size,
+            mark: Mark::Text { glyph, on },
+        }
+    };
+    let mut marks = if let Some(icon) = keyboard.icon(code) {
+        let (size, inset) = (ICON_SIZE * k, ICON_INSET * k);
+        vec![Placed {
+            mark: Mark::Icon { icon, on },
+            left: if on_left { inset } else { width - inset - size },
+            top: height - inset - size,
+            width: size,
+            height: size,
+        }]
+    } else if let Some(label) = keyboard.corner_label(code) {
+        vec![text(corner(&label, width, height, k, on_left, measure))]
+    } else if let Some(label) = keyboard.bottom_label(code) {
+        vec![text(bottom_center(&label, width, height, k, measure))]
+    } else {
+        let legend = keyboard.legend(code);
+        arrange(&legend, width, height, k, on_left, measure)
+            .into_iter()
+            .map(text)
+            .collect()
+    };
+    if keyboard.has_lock_indicator(code) {
+        let (size, inset) = (DOT_SIZE * k, DOT_INSET * k);
+        marks.push(Placed {
+            mark: Mark::Dot {
+                lit: keyboard.latch(code) == Latch::Locked,
+            },
+            left: width - inset - size,
+            top: inset,
+            width: size,
+            height: size,
+        });
+    }
+    marks
+}
+
+#[cfg(test)]
+/// `mark` が、キー（見た目の大きさ `width`×`height`、縮尺 `k`、隙間 `gap`）の輪郭の内側にあるか。6 角形の Enter は、
+/// 下の段の左の切り欠きに掛からない。
+pub fn inside(key: &Keycap, mark: &Placed, width: f32, height: f32, k: f32, gap: f32) -> bool {
+    let unit = super::view::KEY_UNIT * k;
+    let within =
+        mark.left >= 0. && mark.top >= 0. && mark.right() <= width && mark.bottom() <= height;
+    let notch = key.shape == kernel::subsystems::keyboard::KeyShape::SteppedEnter
+        && mark.bottom() > unit - gap
+        && mark.left < unit * 0.25;
+    within && !notch
 }
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ use std::{
 };
 use ui::{PanelControl, PanelSpec};
 
-fn save(texture: &kernel::vr::mock::MockTexture, name: &str) {
+pub(crate) fn save(texture: &kernel::vr::mock::MockTexture, name: &str) {
     let mut bmp = vec![0u8; 54];
     bmp[..2].copy_from_slice(b"BM");
     bmp[2..6].copy_from_slice(&(54 + texture.rgba.len() as u32).to_le_bytes());
@@ -31,7 +31,7 @@ fn save(texture: &kernel::vr::mock::MockTexture, name: &str) {
     std::fs::write(path.join(name), bmp).unwrap();
 }
 
-fn wait(step: &str, mut ready: impl FnMut() -> bool) {
+pub(crate) fn wait(step: &str, mut ready: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !ready() {
         assert!(
@@ -42,7 +42,7 @@ fn wait(step: &str, mut ready: impl FnMut() -> bool) {
     }
 }
 
-fn on_app<R: Send + 'static>(
+pub(crate) fn on_app<R: Send + 'static>(
     remote: &Sender<ui::Remote>,
     f: impl FnOnce(&mut gpui::App) -> R + Send + 'static,
 ) -> R {
@@ -121,8 +121,8 @@ pub fn main() -> ExitCode {
                 save(m.overlays[1].texture.as_ref().unwrap(), "keyboard-test.bmp");
                 let keyboard = &m.overlays[2];
                 let texture = keyboard.texture.as_ref().unwrap();
-                // フルサイズはアクション（X ボタン）をテンキーの上に配置するため、キーの上に追加の段がない。
-                assert_eq!((texture.width, texture.height), (1552, 496));
+                // X ボタンは F キー段の右の空き（Esc から右へ詰めた F キーの右）に置くため、キーの上に追加の段がない。
+                assert_eq!((texture.width, texture.height), (1552, 464));
                 save(texture, "keyboard.bmp");
                 keyboard.pose
             };
@@ -133,7 +133,7 @@ pub fn main() -> ExitCode {
             let mut hand = common::Vr::new(mock);
             let key = pose.transform_point(kernel::vr::Vec3::new(
                 184. / 1552. - 0.5,
-                (0.5 - 296. / 496.) * 496. / 1552.,
+                (0.5 - 264. / 464.) * 464. / 1552.,
                 0.,
             ));
             hand.aim.orientation = kernel::vr::Quat::from_rotation_arc(
@@ -143,7 +143,7 @@ pub fn main() -> ExitCode {
             // キー「a」の中の、押す位置の近くの画素の明るさ。
             let shade = || {
                 let m = observer.lock().unwrap();
-                m.overlays[2].texture.as_ref().unwrap().pixel(174, 284)[0]
+                m.overlays[2].texture.as_ref().unwrap().pixel(174, 252)[0]
             };
             let idle = shade();
             hand.send();

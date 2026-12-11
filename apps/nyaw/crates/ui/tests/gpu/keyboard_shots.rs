@@ -1,0 +1,222 @@
+//! レビュー用のキーボードの記録。本番の描画ループで、OS の配列（`XKB_DEFAULT_LAYOUT`・`XKB_DEFAULT_VARIANT`）の
+//! キーボードを 3 種類の大きさで描いた画像と、6 角形の Enter なら右端をいちばん伸ばした画像、Shift を押して主字と
+//! 補助の字が入れ替わる動き（押す・固定・離す）の連番画像（60fps）を `target/tmp` に書き出す。
+//!
+//! `cargo test -p ui --test gpu -- --ignored keyboard_shots`
+use crate::{
+    common,
+    keyboard::{on_app, save, wait},
+};
+
+use common::SharedMock;
+use kernel::{Kernel, VrBackend, subsystems::keyboard::KeyboardType};
+use std::{
+    process::ExitCode,
+    sync::{Arc, Mutex, mpsc::channel},
+    time::{Duration, Instant},
+};
+use ui::{PanelControl, PanelSpec};
+
+/// キーボードのパネルのオーバーレイの番号（ルート・キーボードのテスト画面・キーボード）。
+const KEYBOARD: usize = 2;
+/// キーの外側の余白（パネルの余白とカードの余白。px）。
+const INSET: f32 = design::components::PANEL_MARGIN + design::spacing::LG;
+const UNIT: f32 = 64.;
+
+/// 種類と右端の伸びでのパネルの解像度。
+fn resolution(kind: KeyboardType, stretch: f32) -> (u32, u32) {
+    (
+        ((kind.width() + stretch) * UNIT + 2. * INSET).ceil() as u32,
+        (kind.height() * UNIT + 2. * INSET).ceil() as u32,
+    )
+}
+
+fn set(remote: &std::sync::mpsc::Sender<ui::Remote>, kind: KeyboardType, stretch: f32) {
+    on_app(remote, move |cx| {
+        let current = &mut cx.default_global::<preferences::State>().current;
+        current.keyboard = kind;
+        current.enter_stretch = stretch;
+        cx.default_global::<PanelControl>()
+            .panels
+            .entry(2)
+            .or_default()
+            .redraw = true;
+        cx.refresh_windows();
+    });
+}
+
+pub fn main() -> ExitCode {
+    if !common::should_run("keyboard_shots") {
+        return ExitCode::SUCCESS;
+    }
+    let tag = match std::env::var("XKB_DEFAULT_VARIANT") {
+        Ok(variant) if !variant.is_empty() => format!(
+            "{}-{variant}",
+            std::env::var("XKB_DEFAULT_LAYOUT").unwrap_or_default()
+        ),
+        _ => std::env::var("XKB_DEFAULT_LAYOUT").unwrap_or_else(|_| "us".into()),
+    };
+    let mock = SharedMock::default();
+    let observer = mock.0.clone();
+    let mut config = kernel::Config::default();
+    config.kernel.pointer_mode = Some(kernel::PointerMode::Mouse);
+    config.overlay.pointer_smoothing = Some(0.);
+    let kernel = Kernel::with_backend(Box::new(mock.clone()) as Box<dyn VrBackend>, config);
+    let panels = vec![
+        PanelSpec::root(
+            kernel::Pose::new(common::PANEL_POS, Default::default()),
+            |id, _, _| testing::Testing::new(id),
+        )
+        .sized(testing::TESTING_SIZE, testing::TESTING_PX)
+        .without_nav_bar(),
+    ];
+    let (remote, rx) = channel::<ui::Remote>();
+    let result: Arc<Mutex<Option<bool>>> = Arc::default();
+    let out = result.clone();
+    std::thread::spawn(move || {
+        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            std::thread::sleep(Duration::from_secs(1));
+            on_app(&remote, |cx| {
+                cx.default_global::<PanelControl>()
+                    .spawns
+                    .push(testing::KeyboardTest::spec(0).without_nav_bar());
+            });
+            wait("test panel", || {
+                observer
+                    .lock()
+                    .unwrap()
+                    .overlays
+                    .get(1)
+                    .is_some_and(|p| p.texture.is_some())
+            });
+            on_app(&remote, |cx| {
+                ui::keyboard::show_keyboard(1, ui::keyboard::KeyboardMode::Persistent, cx)
+            });
+            let size = || {
+                observer
+                    .lock()
+                    .unwrap()
+                    .overlays
+                    .get(KEYBOARD)
+                    .and_then(|p| p.texture.as_ref())
+                    .map(|t| (t.width, t.height))
+            };
+            let shoot = |kind: KeyboardType, stretch: f32, name: &str| -> bool {
+                set(&remote, kind, stretch);
+                let want = resolution(kind, stretch);
+                let deadline = Instant::now() + Duration::from_secs(3);
+                while size() != Some(want) {
+                    if Instant::now() > deadline {
+                        return false;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                // 配列の読み込みと、大きさの変更の後の描き直しが落ち着くまで待つ。
+                std::thread::sleep(Duration::from_millis(800));
+                let m = observer.lock().unwrap();
+                save(m.overlays[KEYBOARD].texture.as_ref().unwrap(), name);
+                true
+            };
+            for (kind, label) in [
+                (KeyboardType::Compact, "compact"),
+                (KeyboardType::Tenkeyless, "tenkeyless"),
+                (KeyboardType::Full, "full"),
+            ] {
+                assert!(
+                    shoot(kind, 0., &format!("keyboard-{tag}-{label}.bmp")),
+                    "{label}: the panel never became {:?} (now {:?})",
+                    resolution(kind, 0.),
+                    size()
+                );
+            }
+            // 6 角形の Enter の配列だけが、右端を伸ばすと広がる。
+            let max = preferences::ENTER_STRETCH_MAX;
+            let stretched = shoot(
+                KeyboardType::Tenkeyless,
+                max,
+                &format!("keyboard-{tag}-tenkeyless-stretched.bmp"),
+            );
+            println!("keyboard_shots: {tag} stretched: {stretched}");
+
+            // 動き: コンパクトで左の Shift を 3 回押す（次の 1 打だけ → 固定 → 解除）。
+            assert!(shoot(KeyboardType::Compact, 0., "keyboard-swap-start.bmp"));
+            let (w, h) = resolution(KeyboardType::Compact, 0.);
+            let (pose, width_m) = {
+                let m = observer.lock().unwrap();
+                (m.overlays[KEYBOARD].pose, m.overlays[KEYBOARD].width_m)
+            };
+            // 左の Shift（AB 段の左端）の中。
+            let (x, y) = (INSET + 0.6 * UNIT, INSET + 4.5 * UNIT);
+            let key = pose.transform_point(kernel::vr::Vec3::new(
+                (x / w as f32 - 0.5) * width_m,
+                (0.5 - y / h as f32) * h as f32 / w as f32 * width_m,
+                0.,
+            ));
+            let mut hand = common::Vr::new(mock);
+            hand.aim.orientation = kernel::vr::Quat::from_rotation_arc(
+                kernel::vr::Vec3::NEG_Z,
+                (key - hand.aim.position).normalize(),
+            );
+            hand.send();
+            // ホバーの色の変化が終わるまで待つ。
+            std::thread::sleep(Duration::from_millis(700));
+            // 描画の速さ（ソフトウェアの GPU では遅い）に左右されない動画にするため、アニメーションの時計を止め、
+            // 1 コマ（1/60 秒）ずつ進めては、その時刻の描画を待って写す。
+            on_app(&remote, |_| design::drive::hold());
+            let submissions = || observer.lock().unwrap().overlays[KEYBOARD].pixel_submissions;
+            let mut frames: Vec<Vec<u8>> = Vec::new();
+            let step = |frames: &mut Vec<Vec<u8>>| {
+                let before = submissions();
+                on_app(&remote, |cx| {
+                    design::drive::advance(Duration::from_micros(16_667));
+                    cx.refresh_windows();
+                });
+                let deadline = Instant::now() + Duration::from_millis(150);
+                while submissions() < before + 2 && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let m = observer.lock().unwrap();
+                frames.push(m.overlays[KEYBOARD].texture.as_ref().unwrap().rgba.clone());
+            };
+            let click = |hand: &mut common::Vr| {
+                // 押す・離すは実時間で読まれる（止めた時計は進まない）。
+                hand.set("trigger/value", 1.);
+                std::thread::sleep(Duration::from_millis(150));
+                hand.set("trigger/value", 0.);
+                std::thread::sleep(Duration::from_millis(150));
+            };
+            // 0.4 秒待ってから Shift（入れ替わる）、0.8 秒後にもう一度（固定。点が点く）、0.8 秒後にもう一度（解除。戻る）。
+            for _ in 0..24 {
+                step(&mut frames);
+            }
+            for _ in 0..3 {
+                click(&mut hand);
+                for _ in 0..48 {
+                    step(&mut frames);
+                }
+            }
+            println!("keyboard_shots: {} frames", frames.len());
+            for (i, rgba) in frames.into_iter().enumerate() {
+                let texture = kernel::vr::mock::MockTexture {
+                    width: w,
+                    height: h,
+                    rgba,
+                };
+                save(&texture, &format!("keyboard-swap-{tag}-{i:04}.bmp"));
+            }
+        }))
+        .is_ok();
+        *out.lock().unwrap() = Some(ok);
+        common::quit(&remote, ok);
+    });
+    ui::run_with(
+        kernel,
+        panels,
+        None,
+        ui::Hooks {
+            remote: Some(rx),
+            ..Default::default()
+        },
+    );
+    common::exit_code("keyboard_shots", &result)
+}

@@ -20,6 +20,7 @@ mod group_opacity;
 mod guide;
 mod intro_logo;
 mod keyboard;
+mod keyboard_shots;
 mod look;
 mod look_aod;
 mod look_nav_title;
@@ -70,6 +71,7 @@ const CASES: &[Case] = &[
     ("guide", || report(guide::main)),
     ("intro_logo", || report(intro_logo::main)),
     ("keyboard", || report(keyboard::main)),
+    ("keyboard_shots", || report(keyboard_shots::main)),
     ("look", || report(look::main)),
     ("look_aod", || report(look_aod::main)),
     ("look_nav_title", || report(look_nav_title::main)),

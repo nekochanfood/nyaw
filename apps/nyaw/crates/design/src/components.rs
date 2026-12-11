@@ -112,7 +112,7 @@ fn scale_alpha(color: u32, opacity: f32) -> u32 {
 }
 
 /// 0xRRGGBBAA を OKLab 空間で混色する（アルファは線形補間）。
-pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
+pub fn mix(a: u32, b: u32, t: f32) -> u32 {
     let lab = |c: u32| -> Oklab {
         let s: Srgb<f32> = Srgb::<u8>::from(c >> 8).into_format();
         Oklab::from_color(s)

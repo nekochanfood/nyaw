@@ -13,6 +13,7 @@ use kernel::{
 use std::{collections::HashMap, rc::Rc};
 
 mod legend;
+mod swap;
 mod view;
 pub use view::{KeyAppearance, KeyboardView};
 

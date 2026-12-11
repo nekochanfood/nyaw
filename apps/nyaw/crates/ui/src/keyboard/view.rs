@@ -1,4 +1,8 @@
-use super::{InputRouting, KeyboardInput, legend, send_key, system_keyboard};
+use super::{
+    InputRouting, KeyboardInput,
+    legend::{self, Mark},
+    send_key, swap, system_keyboard,
+};
 use design::{
     Theme,
     components::{self, Variant},
@@ -12,7 +16,7 @@ use kernel::{
         os::keyboard::Settings,
     },
 };
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 pub(super) const KEY_UNIT: f32 = 64.;
 
@@ -118,6 +122,10 @@ pub struct KeyboardView {
     picker: bool,
     repeating: Option<(u16, KeyboardInput, u64)>,
     repeat_id: u64,
+    /// キーごとの刻印の字の入れ替えの動き（キー名ごと）。
+    swaps: HashMap<String, swap::Swap>,
+    /// 入れ替えの動きのため、パネルを毎フレーム描かせているか。
+    live: bool,
 }
 
 impl KeyboardView {
@@ -161,6 +169,8 @@ impl KeyboardView {
             picker: false,
             repeating: None,
             repeat_id: 0,
+            swaps: HashMap::new(),
+            live: false,
         };
         view.select_layout(Layout::new("us", ""), cx);
         view
@@ -548,6 +558,35 @@ impl Render for KeyboardView {
             let (gap, corner_radius) = (appearance.gap * k, appearance.corner_radius * k);
             let stretch = preferences::get(cx).enter_stretch;
             let keys = keyboard.keycaps(self.kind, stretch);
+            let mut swaps = std::mem::take(&mut self.swaps);
+            swaps.retain(|name, _| keys.iter().any(|key| key.name == *name));
+            let mut motion = Swaps {
+                swaps: &mut swaps,
+                now: design::drive::now(),
+                animated: design::drive::animated(cx),
+                moving: false,
+            };
+            let contents: Vec<_> = keys
+                .iter()
+                .map(|key| {
+                    let (width, height) = (key.width * unit - gap, key.height * unit - gap);
+                    key_legend(keyboard, key, width, height, k, &theme, window, &mut motion)
+                })
+                .collect();
+            let moving = motion.moving;
+            self.swaps = swaps;
+            if moving {
+                design::drive::keep_drawing(window, cx);
+            }
+            // パネルは変化のないフレームを描き直さないため、動いている間はパネルを毎フレーム描かせる。
+            if moving != self.live {
+                self.live = moving;
+                cx.default_global::<crate::PanelControl>()
+                    .panels
+                    .entry(self.panel)
+                    .or_default()
+                    .live = moving;
+            }
             let canvas = div()
                 .id("virtual-keyboard")
                 .debug_selector(|| "virtual-keyboard".into())
@@ -558,11 +597,9 @@ impl Render for KeyboardView {
                 // キーの文字サイズはキーサイズに合わせて決定済み（拡大するとはみ出す）。全域のフォントサイズ・太字設定には
                 // 従わず、全体の拡大は UI スケールに委ねる。
                 .text_exact()
-                .children(keys.into_iter().flat_map(|key| {
+                .children(keys.into_iter().zip(contents).flat_map(|(key, content)| {
                     let code = key.code;
                     let sound = key_sound(&key.name);
-                    let (width, height) = (key.width * unit - gap, key.height * unit - gap);
-                    let content = key_legend(keyboard, &key, width, height, k, &theme, window);
                     let button = components::shaped_button(
                         &theme,
                         format!("key-{}", key.name),
@@ -643,9 +680,19 @@ impl Render for KeyboardView {
     }
 }
 
-/// キーの刻印（`width`×`height` のキー、縮尺 `k`）。
+/// 刻印の字の入れ替えの動き（[`swap::Swap`]）に要るもの。
+struct Swaps<'a> {
+    swaps: &'a mut HashMap<String, swap::Swap>,
+    now: std::time::Instant,
+    animated: bool,
+    /// 動いている途中のキーがあるか（次のフレームも描く）。
+    moving: bool,
+}
+
+/// キーの刻印（`width`×`height` のキー、縮尺 `k`）。置き方は [`legend::decorate`] が決め、ここはそのとおりに描く。
 ///
 /// - 文字のキー: 主字を中央に、補助の字（Shift・AltGr・かな等）を薄く小さく空きに置く（[`legend::arrange`]）。
+///   Shift などで字が入れ替わるときは、字ごとに元の場所から新しい場所へ動かす（[`swap`]）。
 /// - Tab・Caps Lock・Shift・Backspace・Enter: 文字ではなくアイコンを薄く角に置く。キーボードの左半分のキーは左下、
 ///   右半分のキーは右下。効いている間（単押しの Shift 等）はアイコンを塗りにし、
 /// - 固定（ロック）している間は、加えて右上に点を出す（アイコンのないロックキーも同じ）。
@@ -658,10 +705,9 @@ fn key_legend(
     k: f32,
     theme: &Theme,
     window: &Window,
+    motion: &mut Swaps,
 ) -> gpui::AnyElement {
     let (name, code) = (key.name.clone(), key.code);
-    let latch = keyboard.latch(code);
-    let selector = format!("legend-{name}-{}", keyboard.label(code));
     let mut content = div().absolute().inset_0();
     // キーの字は描画と同じく全域の文字の拡大・太字に従わないため、測るときも外す。
     let mut measure = |text: &str, size: f32, bold: bool| {
@@ -674,136 +720,118 @@ fn key_legend(
             design::font::width(text.to_string(), size, weight, window)
         }))
     };
-    // アイコンと角の名前は、文字のキーの塊の左半分なら左下、右半分と移動キー・テンキーなら右下。効いている間は濃くする。
-    let on_left = legend::icon_on_left(key.x + key.width / 2.);
-    let corner_color = if latch == Latch::Off {
-        theme.neutral_text_low
-    } else {
-        theme.neutral_text
-    };
-    if let Some(icon) = keyboard.icon(code) {
-        let glyph = match icon {
-            KeyIcon::Tab => &design::icons::ARROW_LINE_RIGHT,
-            KeyIcon::CapsLock => &design::icons::ARROW_FAT_LINES_UP,
-            KeyIcon::Shift => &design::icons::ARROW_FAT_UP,
-            KeyIcon::Backspace => &design::icons::BACKSPACE,
-            KeyIcon::Enter => &design::icons::ARROW_ELBOW_DOWN_LEFT,
-            KeyIcon::Menu => &design::icons::LIST,
-            KeyIcon::ZenkakuHankaku => &design::icons::TRANSLATE,
-        };
-        let on = latch != Latch::Off;
-        let state = format!("icon-{name}-{}", if on { "fill" } else { "regular" });
-        let inset = px(legend::ICON_INSET * k);
-        let corner = div()
-            .debug_selector(move || selector)
-            .absolute()
-            .bottom(inset);
-        let corner = if on_left {
-            corner.left(inset)
-        } else {
-            corner.right(inset)
-        };
-        content = content.child(
-            corner.child(
-                div().debug_selector(move || state).child(
-                    design::icon(glyph)
-                        .weight(if on {
-                            design::Weight::Fill
-                        } else {
-                            design::Weight::Regular
-                        })
-                        .size(px(legend::ICON_SIZE * k))
-                        .color(rgba(corner_color)),
-                ),
-            ),
-        );
-    } else if let Some((label, center)) = keyboard
-        .corner_label(code)
-        .map(|label| (label, false))
-        .or_else(|| keyboard.bottom_label(code).map(|label| (label, true)))
-    {
-        // ファンクションキーと矢印キーの上の 9 キーは下の中央、それ以外は下の角。色と大きさは同じ。
-        let glyph = if center {
-            legend::bottom_center(&label, width, height, k, &mut measure)
-        } else {
-            legend::corner(&label, width, height, k, on_left, &mut measure)
-        };
-        let selector = format!("corner-{name}-{label}");
-        content = content.child(
-            div()
-                .debug_selector(move || selector)
-                .absolute()
-                .left(px(glyph.left))
-                .top(px(glyph.top))
-                .whitespace_nowrap()
-                .text_size(px(glyph.size))
-                .line_height(px(glyph.size))
-                .font_weight(gpui::FontWeight::NORMAL)
-                .text_color(rgba(corner_color))
-                .child(glyph.text),
-        );
-    } else {
-        let legend = keyboard.legend(code);
-        for glyph in legend::arrange(&legend, width, height, k, on_left, &mut measure) {
-            let selector = format!("{}-{name}-{}", glyph.role.selector(), glyph.text);
-            // 矢印はキャレットのアイコン（主字は太線、補助の字は細線で薄く）。
-            if let Some(icon) = legend::caret(&glyph.text) {
-                let (weight, color) = if glyph.bold {
-                    (design::Weight::Bold, theme.neutral_text)
+    let marks = legend::decorate(keyboard, key, width, height, k, &mut measure);
+    for placed in &marks {
+        match &placed.mark {
+            Mark::Icon { icon, on } => {
+                let glyph = match icon {
+                    KeyIcon::Tab => &design::icons::ARROW_LINE_RIGHT,
+                    KeyIcon::CapsLock => &design::icons::ARROW_FAT_LINES_UP,
+                    KeyIcon::Shift => &design::icons::ARROW_FAT_UP,
+                    KeyIcon::Backspace => &design::icons::BACKSPACE,
+                    KeyIcon::Enter => &design::icons::ARROW_ELBOW_DOWN_LEFT,
+                    KeyIcon::Menu => &design::icons::LIST,
+                    KeyIcon::ZenkakuHankaku => &design::icons::TRANSLATE,
+                };
+                let selector = format!("legend-{name}-{}", keyboard.label(code));
+                let state = format!("icon-{name}-{}", if *on { "fill" } else { "regular" });
+                let color = if *on {
+                    theme.neutral_text
                 } else {
-                    (design::Weight::Regular, theme.neutral_text_low)
+                    theme.neutral_text_low
                 };
                 content = content.child(
                     div()
                         .debug_selector(move || selector)
                         .absolute()
-                        .left(px(glyph.left))
-                        .top(px(glyph.top))
-                        .size(px(glyph.size))
+                        .left(px(placed.left))
+                        .top(px(placed.top))
                         .child(
-                            design::icon(icon)
-                                .weight(weight)
-                                .size(px(glyph.size))
-                                .color(rgba(color)),
+                            div().debug_selector(move || state).child(
+                                design::icon(glyph)
+                                    .weight(if *on {
+                                        design::Weight::Fill
+                                    } else {
+                                        design::Weight::Regular
+                                    })
+                                    .size(px(placed.width))
+                                    .color(rgba(color)),
+                            ),
                         ),
                 );
-                continue;
             }
-            let element = div()
-                .debug_selector(move || selector)
-                .absolute()
-                .left(px(glyph.left))
-                .top(px(glyph.top))
-                .whitespace_nowrap()
-                .text_size(px(glyph.size))
-                .line_height(px(glyph.size))
-                .child(glyph.text);
-            content = content.child(if glyph.bold {
-                element.font_weight(gpui::FontWeight::BOLD)
-            } else {
-                element
-                    .font_weight(gpui::FontWeight::NORMAL)
-                    .text_color(rgba(theme.neutral_text_low))
-            });
+            // 字はまとめて、入れ替えの動きを通して描く。
+            Mark::Text { .. } => {}
+            // 固定を示す点。点のあるキーでは消灯中もキーより暗い点を出し、点く場所を示す。
+            Mark::Dot { lit } => {
+                let (selector, color) = if *lit {
+                    (format!("latch-{name}"), latch_dot_color(theme))
+                } else {
+                    (format!("latch-off-{name}"), theme.key_deck)
+                };
+                content = content.child(
+                    div()
+                        .debug_selector(move || selector)
+                        .absolute()
+                        .left(px(placed.left))
+                        .top(px(placed.top))
+                        .size(px(placed.width))
+                        .rounded(px(placed.width / 2.))
+                        .bg(rgba(color)),
+                );
+            }
         }
     }
-    // 固定を示す点。点のあるキーでは消灯中もキーより暗い点を出し、点く場所を示す。
-    if keyboard.has_lock_indicator(code) {
-        let dot = legend::DOT_SIZE * k;
-        let (selector, color) = if latch == Latch::Locked {
-            (format!("latch-{name}"), latch_dot_color(theme))
-        } else {
-            (format!("latch-off-{name}"), theme.key_deck)
-        };
+    let to = swap::inks(&marks, theme.neutral_text, theme.neutral_text_low);
+    let mut slot = motion.swaps.remove(&name);
+    let (inks, moving) = swap::Swap::show(
+        &mut slot,
+        to,
+        (width, height, k),
+        motion.now,
+        motion.animated,
+    );
+    motion.moving |= moving;
+    if let Some(slot) = slot {
+        motion.swaps.insert(name.clone(), slot);
+    }
+    for ink in inks {
+        let selector = format!("{}-{name}-{}", ink.role.selector(), ink.text);
+        // 矢印はキャレットのアイコン（主字は太線、補助の字は細線で薄く）。
+        if let Some(icon) = legend::caret(&ink.text) {
+            let weight = if ink.bold() {
+                design::Weight::Bold
+            } else {
+                design::Weight::Regular
+            };
+            content = content.child(
+                div()
+                    .debug_selector(move || selector)
+                    .absolute()
+                    .left(px(ink.left))
+                    .top(px(ink.top))
+                    .size(px(ink.size))
+                    .child(
+                        design::icon(icon)
+                            .weight(weight)
+                            .size(px(ink.size))
+                            .color(rgba(ink.color)),
+                    ),
+            );
+            continue;
+        }
         content = content.child(
             div()
                 .debug_selector(move || selector)
                 .absolute()
-                .top(px(legend::DOT_INSET * k))
-                .right(px(legend::DOT_INSET * k))
-                .size(px(dot))
-                .rounded(px(dot / 2.))
-                .bg(rgba(color)),
+                .left(px(ink.left))
+                .top(px(ink.top))
+                .whitespace_nowrap()
+                .text_size(px(ink.size))
+                .line_height(px(ink.size))
+                .font_weight(gpui::FontWeight(ink.weight))
+                .text_color(rgba(ink.color))
+                .child(ink.text),
         );
     }
     content.into_any_element()
@@ -873,6 +901,8 @@ mod tests {
             picker: false,
             repeating: None,
             repeat_id: 0,
+            swaps: HashMap::new(),
+            live: false,
         }
     }
 
@@ -1447,7 +1477,138 @@ mod tests {
         }
     }
 
-    /// 全配列・全種類・Shift の有無で、刻印の字がキーの内側に収まり、互いに重ならない（実際の書体の字幅で測る）。
+    /// 1 つのキーの刻印（[`legend::decorate`] の置き方）の決まりを確かめ、外れたものを返す。`width`×`height` は
+    /// 見た目の大きさ（縮尺 1）。
+    fn decoration_failures(
+        keyboard: &Keyboard,
+        key: &Keycap,
+        marks: &[legend::Placed],
+        width: f32,
+        height: f32,
+        gap: f32,
+    ) -> Vec<String> {
+        use legend::{DOT_INSET, DOT_SIZE, ICON_INSET, ICON_SIZE, MAIN_MIN, Role, SUB_MIN};
+        let mut failures = Vec::new();
+        let mut fail = |what: String| failures.push(what);
+        let code = key.code;
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        let on_left = legend::icon_on_left(key.x + key.width / 2.);
+        let texts: Vec<_> = marks.iter().filter_map(|m| m.glyph()).collect();
+        let icons = marks
+            .iter()
+            .filter(|m| matches!(m.mark, Mark::Icon { .. }))
+            .count();
+        let dots: Vec<_> = marks
+            .iter()
+            .filter_map(|m| match m.mark {
+                Mark::Dot { lit } => Some((m, lit)),
+                _ => None,
+            })
+            .collect();
+        for (i, m) in marks.iter().enumerate() {
+            if !legend::inside(key, m, width, height, 1., gap) {
+                fail(format!("{m:?} is outside the key"));
+            }
+            for other in &marks[i + 1..] {
+                if m.overlaps(other) {
+                    fail(format!("{m:?} overlaps {other:?}"));
+                }
+            }
+        }
+        for g in &texts {
+            let floor = if g.role == Role::Main {
+                MAIN_MIN
+            } else {
+                SUB_MIN
+            };
+            if g.size < floor {
+                fail(format!("{g:?} is smaller than {floor}"));
+            }
+            // 角の名前は、固定を示す右上の点の帯に掛からない（点のないキーでも、点の位置は空けておく）。
+            if g.role == Role::Corner && g.top < DOT_INSET + DOT_SIZE {
+                fail(format!("{g:?} reaches the lock dot's band"));
+            }
+            // 矢印はキャレットのアイコン（字の大きさの正方形）。
+            if legend::caret(&g.text).is_some() && !near(g.width, g.size) {
+                fail(format!("{g:?} is not a square caret"));
+            }
+        }
+        // 点: 点のあるキーには右上に 1 つ（固定している間だけ点灯）、それ以外のキーにはない。
+        match (keyboard.has_lock_indicator(code), &dots[..]) {
+            (false, []) => {}
+            (true, [(dot, lit)]) => {
+                let locked = keyboard.latch(code) == Latch::Locked;
+                if *lit != locked
+                    || !near(dot.right(), width - DOT_INSET)
+                    || !near(dot.top, DOT_INSET)
+                    || !near(dot.width, DOT_SIZE)
+                {
+                    fail(format!("lock dot {dot:?} (locked: {locked})"));
+                }
+            }
+            (want, dots) => fail(format!("lock dot expected: {want}, found {}", dots.len())),
+        }
+        // 下の角の位置（左半分のキーは左下、右半分のキーと移動キー・テンキーは右下）。
+        let in_corner = |left: f32, right: f32, bottom: f32| {
+            near(bottom, height - ICON_INSET)
+                && if on_left {
+                    near(left, ICON_INSET)
+                } else {
+                    near(right, width - ICON_INSET)
+                }
+        };
+        if key.name == "SPCE" {
+            if !marks.is_empty() {
+                fail(format!("space shows {marks:?}"));
+            }
+        } else if keyboard.icon(code).is_some() {
+            // アイコンのキー: アイコンだけを下の角に。
+            let icon = marks.iter().find(|m| matches!(m.mark, Mark::Icon { .. }));
+            match icon {
+                Some(icon) if icons == 1 && texts.is_empty() => {
+                    if !in_corner(icon.left, icon.right(), icon.bottom())
+                        || !near(icon.width, ICON_SIZE)
+                    {
+                        fail(format!("icon {icon:?} is not in its corner"));
+                    }
+                }
+                _ => fail(format!("icon key shows {marks:?}")),
+            }
+        } else if keyboard.corner_label(code).is_some() {
+            // 角の名前: 名前だけを下の角に。
+            match &texts[..] {
+                [g] if icons == 0 && g.role == Role::Corner => {
+                    if !in_corner(g.left, g.right(), g.bottom()) {
+                        fail(format!("corner label {g:?} is not in its corner"));
+                    }
+                }
+                _ => fail(format!("corner-label key shows {marks:?}")),
+            }
+        } else if keyboard.bottom_label(code).is_some() {
+            // ファンクションキーと矢印キーの上の 9 キー: 名前だけを下の中央に。
+            match &texts[..] {
+                [g] if icons == 0 => {
+                    if (g.left + g.right() - width).abs() > 0.5
+                        || !near(g.bottom(), height - ICON_INSET)
+                    {
+                        fail(format!("bottom label {g:?} is not centred at the bottom"));
+                    }
+                }
+                _ => fail(format!("bottom-label key shows {marks:?}")),
+            }
+        } else {
+            // 文字のキー: 主字が 1 つだけ（補助の字はいくつでも）。アイコンはない。
+            let mains = texts.iter().filter(|g| g.role == Role::Main).count();
+            if icons > 0 || mains > 1 {
+                fail(format!("character key shows {marks:?}"));
+            }
+        }
+        failures
+    }
+
+    /// 全配列・全種類（6 角形の Enter は右端をいちばん伸ばした並びも）・Shift の有無と固定で、キーの刻印のすべて
+    /// （主字・補助の字・かな・AltGr、角と下の中央の名前、アイコン、固定の点、キャレット）が決まりどおりに置かれる
+    /// （[`decoration_failures`]）。字は実際の書体の字幅で測る。
     #[test]
     fn legends_fit_inside_their_keys_on_every_layout() {
         // headless のプラットフォームの文字処理は字幅を一律にする代替のため、パネルの描画と同じ文字処理で測る。
@@ -1474,105 +1635,239 @@ mod tests {
                 "the text system does not measure real fonts"
             );
             let mut failures = Vec::new();
-            let mut checked = 0;
+            let (mut checked, mut lit, mut stretched_layouts) = (0, 0, 0);
             for layout in &db.layouts {
                 let Ok(mut keyboard) = db.keyboard(layout) else {
                     continue;
                 };
-                for shifted in [false, true] {
-                    if shifted {
-                        let shift = keyboard
-                            .keycaps(KeyboardType::Compact, 0.)
-                            .into_iter()
-                            .find(|key| key.name == "LFSH")
-                            .map(|key| key.code);
-                        if let Some(code) = shift {
-                            keyboard.click(code);
-                        }
+                let stretches: &[f32] = if keyboard.stepped_enter() {
+                    stretched_layouts += 1;
+                    &[0., preferences::ENTER_STRETCH_MAX]
+                } else {
+                    &[0.]
+                };
+                let shift = keyboard.code("LFSH");
+                // そのまま・Shift（次の 1 打だけ）・Shift の固定。
+                for state in ["", " +Shift", " +Shift locked"] {
+                    if let (false, Some(code)) = (state.is_empty(), shift) {
+                        keyboard.click(code);
                     }
-                    // 右端をいちばん伸ばした並び（6 角形の Enter の配列だけ変わる）も確かめる。
-                    let kinds = KeyboardType::ALL.map(|kind| (kind, 0.));
-                    let stretched = (KeyboardType::Compact, preferences::ENTER_STRETCH_MAX);
-                    for (kind, stretch) in kinds.into_iter().chain([stretched]) {
+                    for kind in KeyboardType::ALL {
                         let gap = KeyAppearance::for_type(kind).gap;
-                        for key in keyboard.keycaps(kind, stretch) {
-                            if keyboard.icon(key.code).is_some() {
-                                continue;
-                            }
-                            let (width, height) =
-                                (key.width * KEY_UNIT - gap, key.height * KEY_UNIT - gap);
-                            let on_left = legend::icon_on_left(key.x + key.width / 2.);
-                            let corner = keyboard.corner_label(key.code);
-                            let function = keyboard.bottom_label(key.code);
-                            let glyphs = match (corner, function) {
-                                (Some(label), _) => vec![legend::corner(
-                                    &label,
-                                    width,
-                                    height,
-                                    1.,
-                                    on_left,
-                                    &mut measure,
-                                )],
-                                (None, Some(label)) => vec![legend::bottom_center(
-                                    &label,
+                        for &stretch in stretches {
+                            for key in keyboard.keycaps(kind, stretch) {
+                                let (width, height) =
+                                    (key.width * KEY_UNIT - gap, key.height * KEY_UNIT - gap);
+                                let marks = legend::decorate(
+                                    &keyboard,
+                                    &key,
                                     width,
                                     height,
                                     1.,
                                     &mut measure,
-                                )],
-                                (None, None) => legend::arrange(
-                                    &keyboard.legend(key.code),
-                                    width,
-                                    height,
-                                    1.,
-                                    on_left,
-                                    &mut measure,
-                                ),
-                            };
-                            checked += glyphs.len();
-                            let place = format!(
-                                "{}({}) {kind:?} {}{}",
-                                layout.name,
-                                layout.variant,
-                                key.name,
-                                if shifted { " +Shift" } else { "" }
-                            );
-                            for (i, g) in glyphs.iter().enumerate() {
-                                let floor = if g.role == legend::Role::Main {
-                                    legend::MAIN_MIN
-                                } else {
-                                    legend::SUB_MIN
-                                };
-                                if g.left < 0.
-                                    || g.top < 0.
-                                    || g.right() > width
-                                    || g.bottom() > height
-                                    || g.size < floor
-                                    // 角の名前は、固定を示す右上の点に掛からない。
-                                    || (g.role == legend::Role::Corner
-                                        && g.top < legend::DOT_INSET + legend::DOT_SIZE)
-                                {
-                                    failures.push(format!("{place}: {g:?} does not fit"));
-                                }
-                                for other in &glyphs[i + 1..] {
-                                    if g.overlaps(other) {
-                                        failures.push(format!("{place}: {g:?} overlaps {other:?}"));
-                                    }
-                                }
+                                );
+                                checked += marks.len();
+                                lit += marks
+                                    .iter()
+                                    .filter(|m| m.mark == Mark::Dot { lit: true })
+                                    .count();
+                                let place = format!(
+                                    "{}({}) {kind:?}+{stretch}u {}{state}",
+                                    layout.name, layout.variant, key.name,
+                                );
+                                failures.extend(
+                                    decoration_failures(
+                                        &keyboard, &key, &marks, width, height, gap,
+                                    )
+                                    .into_iter()
+                                    .map(|failure| format!("{place}: {failure}")),
+                                );
                             }
                         }
                     }
                 }
             }
-            assert!(checked > 100_000, "only {checked} glyphs were checked");
+            assert!(checked > 300_000, "only {checked} marks were checked");
+            assert!(lit > 1000, "the locked Shift lit only {lit} dots");
+            assert!(
+                stretched_layouts > 50,
+                "only {stretched_layouts} layouts have a stepped Enter"
+            );
             failures
         });
         assert!(
             failures.is_empty(),
-            "{} glyphs do not fit:\n{}",
+            "{} marks are misplaced:\n{}",
             failures.len(),
             failures[..failures.len().min(200)].join("\n")
         );
+    }
+
+    /// 描画は置き方（[`legend::decorate`]）のとおり: 代表的な配列（ANSI・JIS・ISO・韓国・キリル）と 3 種類、Shift の有無で、
+    /// 刻印のすべてが計画した場所に描かれ、計画にない刻印は描かれない。
+    #[gpui::test]
+    fn the_drawn_legends_follow_the_plan(cx: &mut TestAppContext) {
+        let db = Database::load().unwrap();
+        for (name, variant) in [
+            ("us", ""),
+            ("jp", ""),
+            ("de", ""),
+            ("kr", "kr104"),
+            ("ru", ""),
+        ] {
+            for kind in KeyboardType::ALL {
+                let layout = Layout::new(name, variant);
+                let view = KeyboardView {
+                    keyboard: Some(db.keyboard(&layout).unwrap()),
+                    requested: layout,
+                    ..ready(&db, "us", kind)
+                };
+                let (view, cx) = cx.add_window_view(|_, _| view);
+                cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
+                cx.run_until_parked();
+                for shifted in [false, true] {
+                    if shifted {
+                        let at = cx.debug_bounds("key-LFSH").unwrap().center();
+                        cx.simulate_click(at, gpui::Modifiers::none());
+                        cx.run_until_parked();
+                    }
+                    let keys = view.read_with(cx, |view, _| {
+                        view.keyboard.as_ref().unwrap().keycaps(kind, 0.)
+                    });
+                    let caps: Vec<_> = keys
+                        .iter()
+                        .map(|key| {
+                            cx.debug_bounds(Box::leak(format!("key-{}", key.name).into_boxed_str()))
+                                .unwrap_or_else(|| panic!("{name} {kind:?} {}", key.name))
+                        })
+                        .collect();
+                    // 刻印ごとの名前（`debug_selector`）と計画した位置。
+                    let plans = cx.update(|window, cx| {
+                        let keyboard = view.read(cx).keyboard.as_ref().unwrap();
+                        let mut measure = |text: &str, size: f32, bold: bool| {
+                            let weight = if bold {
+                                gpui::FontWeight::BOLD
+                            } else {
+                                gpui::FontWeight::NORMAL
+                            };
+                            f32::from(gpui::with_text_exact(true, || {
+                                design::font::width(text.to_string(), size, weight, window)
+                            }))
+                        };
+                        keys.iter()
+                            .zip(&caps)
+                            .map(|(key, cap)| {
+                                let (width, height) =
+                                    (f32::from(cap.size.width), f32::from(cap.size.height));
+                                legend::decorate(keyboard, key, width, height, 1., &mut measure)
+                                    .into_iter()
+                                    .map(|m| {
+                                        let selector = match &m.mark {
+                                            Mark::Icon { .. } => format!(
+                                                "legend-{}-{}",
+                                                key.name,
+                                                keyboard.label(key.code)
+                                            ),
+                                            Mark::Text { glyph, .. } => format!(
+                                                "{}-{}-{}",
+                                                glyph.role.selector(),
+                                                key.name,
+                                                glyph.text
+                                            ),
+                                            Mark::Dot { lit: true } => {
+                                                format!("latch-{}", key.name)
+                                            }
+                                            Mark::Dot { lit: false } => {
+                                                format!("latch-off-{}", key.name)
+                                            }
+                                        };
+                                        (selector, m)
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                            .collect::<Vec<_>>()
+                    });
+                    for ((key, cap), marks) in keys.iter().zip(&caps).zip(plans) {
+                        let place =
+                            format!("{name}({variant}) {kind:?} {} shifted: {shifted}", key.name);
+                        let mut seen = std::collections::HashSet::new();
+                        for (selector, m) in marks {
+                            // 同じ名前の刻印が 2 つあると、どちらの矩形かを選べない。
+                            if !seen.insert(selector.clone()) {
+                                continue;
+                            }
+                            let drawn = cx
+                                .debug_bounds(Box::leak(selector.clone().into_boxed_str()))
+                                .unwrap_or_else(|| panic!("{place}: {selector} is not drawn"));
+                            let at = drawn.origin - cap.origin;
+                            assert!(
+                                (f32::from(at.x) - m.left).abs() < 0.5
+                                    && (f32::from(at.y) - m.top).abs() < 0.5,
+                                "{place}: {selector} is drawn at {at:?}, planned {m:?}"
+                            );
+                        }
+                    }
+                    // 計画にない刻印（Shift を押す前の字など）は残っていない。
+                    if shifted && name == "us" {
+                        assert!(cx.debug_bounds("legend-AE01-1").is_none());
+                        assert!(cx.debug_bounds("shift-AE01-!").is_none());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Shift で主字と補助の字が入れ替わるとき、字は元の場所から新しい場所へ、大きさを変えながら ease-in-out で動く
+    /// （かなのキーのように 3 字以上あるキーも、動き終えると計画どおりに収まる）。
+    #[gpui::test]
+    fn shift_swaps_the_main_and_sub_glyphs_with_a_morph(cx: &mut TestAppContext) {
+        design::drive::hold();
+        let db = Database::load().unwrap();
+        for layout in ["us", "jp"] {
+            let (_, cx) = cx.add_window_view(|_, _| ready(&db, layout, KeyboardType::Compact));
+            cx.update(|_, cx| cx.set_global(design::Motion::default()));
+            cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
+            cx.run_until_parked();
+            let bounds = |cx: &mut gpui::VisualTestContext, selector: &'static str| {
+                cx.debug_bounds(selector)
+                    .unwrap_or_else(|| panic!("{layout}: {selector}"))
+            };
+            let redraw = |cx: &mut gpui::VisualTestContext, by: u64| {
+                design::drive::advance(Duration::from_millis(by));
+                cx.update(|window, _| window.refresh());
+                cx.run_until_parked();
+            };
+            let (main, sub) = (bounds(cx, "legend-AE01-1"), bounds(cx, "shift-AE01-!"));
+            // 日本語の配列は、かなも添えた 3 字のキー。
+            let kana = (layout == "jp").then(|| bounds(cx, "script-AE01-ぬ"));
+            let at = bounds(cx, "key-LFSH").center();
+            cx.simulate_click(at, gpui::Modifiers::none());
+            cx.run_until_parked();
+            let half = design::animation::Motion::Morph.duration_ms() / 2;
+            redraw(cx, half);
+            // 途中: 補助の字だった字は、補助の字の場所と主字の場所の間にあり、大きさも間。
+            let rising = bounds(cx, "legend-AE01-!");
+            let between = |v: gpui::Pixels, a: gpui::Pixels, b: gpui::Pixels| {
+                v > a.min(b) + px(0.5) && v < a.max(b) - px(0.5)
+            };
+            assert!(
+                between(rising.top(), sub.top(), main.top())
+                    && between(rising.size.height, sub.size.height, main.size.height),
+                "{layout}: {rising:?} is not between {sub:?} and {main:?}"
+            );
+            redraw(cx, half + 50);
+            // 動き終えると、新しい主字は前の主字と同じ大きさで、前の主字は補助の字になる。
+            assert_eq!(bounds(cx, "legend-AE01-!").size.height, main.size.height);
+            assert_eq!(bounds(cx, "shift-AE01-1").size.height, sub.size.height);
+            assert!(cx.debug_bounds("legend-AE01-1").is_none());
+            if let Some(kana) = kana {
+                assert_eq!(
+                    bounds(cx, "script-AE01-ぬ"),
+                    kana,
+                    "入れ替わらない字は動かない"
+                );
+            }
+        }
     }
 
     #[gpui::test]
