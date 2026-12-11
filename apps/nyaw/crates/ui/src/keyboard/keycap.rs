@@ -173,13 +173,22 @@ fn ink_mark(ink: swap::Ink, name: &str) -> gpui::AnyElement {
 }
 
 /// 固定の点の色。点は押下中の色のキーに載るため、その色と 3:1（WCAG の図形のコントラスト）以上の差がある色を選ぶ。
-/// アクセントの塗りの色、アクセントの字の色の順に試し、どちらも見分けにくいとき（パーソナルカラーを無彩色にした
-/// 場合など）は、キーの字の色にする。
+/// アクセントの塗りの色、アクセントの字の色、キーの字の色の順に試す（パーソナルカラーを無彩色にした場合などは、
+/// キーの字の色になる）。どれも見分けにくいとき（テーマを切り替えている途中など）は、白と黒の差の大きいほうにする。
 fn latch_dot_color(theme: &Theme) -> u32 {
-    [theme.accent_solid, theme.accent_text]
+    [theme.accent_solid, theme.accent_text, theme.neutral_text]
         .into_iter()
         .find(|&color| design::contrast(color, theme.key_active) >= 3.0)
-        .unwrap_or(theme.neutral_text)
+        .unwrap_or_else(|| {
+            let (white, black) = (0xffff_ffff, 0x0000_00ff);
+            if design::contrast(white, theme.key_active)
+                >= design::contrast(black, theme.key_active)
+            {
+                white
+            } else {
+                black
+            }
+        })
 }
 
 #[cfg(test)]
@@ -208,6 +217,14 @@ mod tests {
                 design::contrast(grey.neutral_text, grey.key_active) >= 3.0,
                 "{mode:?}"
             );
+            // どの色も見分けにくい（テーマを切り替えている途中など）ときも、白か黒で 3:1 以上を保つ。
+            let fading = Theme {
+                neutral_text: theme.key_active,
+                ..grey
+            };
+            let dot = latch_dot_color(&fading);
+            assert!(dot == 0xffff_ffff || dot == 0x0000_00ff, "{mode:?}");
+            assert!(design::contrast(dot, fading.key_active) >= 3.0, "{mode:?}");
         }
     }
 }

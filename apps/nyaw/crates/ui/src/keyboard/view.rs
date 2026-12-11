@@ -208,6 +208,8 @@ impl KeyboardView {
                 if self.automatic {
                     keyboard.sync_locks(self.settings.caps_lock, self.settings.num_lock);
                 }
+                // 前の配列の刻印から動き出さない（押すと新しい配列の字が出るので、その字をすぐに見せる）。
+                self.swaps.clear();
                 self.keyboard = Some(keyboard);
             }
             Err(error) => self.error = Some(error),
@@ -1551,6 +1553,8 @@ mod tests {
                 let (view, cx) = cx.add_window_view(|_, _| view);
                 cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
                 cx.run_until_parked();
+                // Shift を押す前の計画にあった刻印（押した後の計画にないものは、押した後に残っていてはいけない）。
+                let mut before = std::collections::HashSet::new();
                 for shifted in [false, true] {
                     if shifted {
                         let at = cx.debug_bounds("key-LFSH").unwrap().center();
@@ -1613,6 +1617,11 @@ mod tests {
                             })
                             .collect::<Vec<_>>()
                     });
+                    let planned: std::collections::HashSet<String> = plans
+                        .iter()
+                        .flatten()
+                        .map(|(selector, _)| selector.clone())
+                        .collect();
                     for ((key, cap), marks) in keys.iter().zip(&caps).zip(plans) {
                         let place =
                             format!("{name}({variant}) {kind:?} {} shifted: {shifted}", key.name);
@@ -1634,10 +1643,20 @@ mod tests {
                         }
                     }
                     // 計画にない刻印（Shift を押す前の字など）は残っていない。
-                    if shifted && name == "us" {
-                        assert!(cx.debug_bounds("legend-AE01-1").is_none());
-                        assert!(cx.debug_bounds("shift-AE01-!").is_none());
+                    if shifted {
+                        for selector in before.difference(&planned) {
+                            assert!(
+                                cx.debug_bounds(Box::leak(selector.clone().into_boxed_str()))
+                                    .is_none(),
+                                "{name}({variant}) {kind:?}: {selector} is still drawn after Shift"
+                            );
+                        }
+                        if name == "us" {
+                            assert!(before.contains("legend-AE01-1"));
+                            assert!(!planned.contains("legend-AE01-1"));
+                        }
                     }
+                    before = planned;
                 }
             }
         }

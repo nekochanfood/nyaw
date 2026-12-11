@@ -94,6 +94,11 @@ impl Layout {
         }
     }
 
+    /// かなを直に入力する配列（`jp(kana)` と、それを取り込む `jp(mac)`）。刻印は主をかな、補助を英字にする。
+    pub fn kana_input(&self) -> bool {
+        self.name == "jp" && matches!(self.variant.as_str(), "kana" | "mac")
+    }
+
     pub fn model(&self) -> &'static str {
         match self.name.as_str() {
             "jp" => "jp106",
@@ -262,7 +267,7 @@ impl Database {
             }));
         }
         let (other, model, script) = if layout.name == "jp" {
-            if layout.variant == "kana" {
+            if layout.kana_input() {
                 (Layout::new("jp", ""), "jp106", Script::Latin)
             } else {
                 (Layout::new("jp", "kana"), "jp106", Script::Kana)

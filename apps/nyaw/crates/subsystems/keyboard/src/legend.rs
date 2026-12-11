@@ -127,7 +127,7 @@ pub enum Latch {
 fn invisible(c: char) -> bool {
     c.is_control()
         || c.is_whitespace()
-        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
+        || matches!(c, '\u{034F}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
 }
 
 /// デッドキーの刻印（結合する記号の、単独で書ける形）。
@@ -251,7 +251,7 @@ impl Keyboard {
         let (group, mods) = (self.components.group, self.components.mods);
         let shifted = ModifierMask(mods.0 ^ ModifierMask::SHIFT.0);
         let kana = |text: String, script: bool| {
-            let kana_main = self.layout.name == "jp" && self.layout.variant == "kana";
+            let kana_main = self.layout.kana_input();
             if (script
                 && self
                     .script
@@ -527,6 +527,10 @@ mod tests {
             (e.main.as_str(), e.shift.as_deref(), e.script.as_deref()),
             ("い", Some("ぃ"), Some("e"))
         );
+        // `jp(mac)` は `jp(kana)` を取り込む、かな入力の配列。
+        let mac = keyboard("jp", "mac");
+        let q = legend(&mac, "AD01");
+        assert_eq!((q.main.as_str(), q.script.as_deref()), ("た", Some("q")));
         assert_eq!(hiragana("ヴァ"), "ゔぁ");
     }
 
@@ -537,6 +541,10 @@ mod tests {
         assert_eq!(tilde.shift.as_deref(), Some("÷"), "{tilde:?}");
         // 主の字（U+200D）は見えないので刻印しない。打てば U+200D を入力する。
         assert!(tilde.main.is_empty(), "{tilde:?}");
+        // `il(biblical)` の `AE07` の AltGr は U+034F（書記素の結合子）。見えないので刻印しない。
+        let biblical = keyboard("il", "biblical");
+        let seven = legend(&biblical, "AE07");
+        assert_eq!(seven.alt_gr, None, "{seven:?}");
         let us = keyboard("us", "");
         assert!(!legend(&us, "TAB").has_extras());
         assert!(!legend(&us, "RTRN").has_extras());
