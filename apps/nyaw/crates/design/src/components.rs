@@ -948,6 +948,29 @@ fn panel_shadow() -> Vec<gpui::BoxShadow> {
     }]
 }
 
+/// 背景の上に置いた面を浮かせる影（下へ少しずらして、四方へぼかす）と、面の外側に沿う 1px の縁（`outline` の色）。
+/// 面の色が背景に近いとき（設定のキーボードのプレビューなど）に、輪郭を見せるために使う。暗いテーマでは影が背景に
+/// 紛れるため、縁で輪郭を見せる。どちらも影なので、面の大きさ（レイアウト）は変えない。ぼかしは [`spacing::MD`] の
+/// 余白に収まる。
+pub fn raised_shadow(outline: u32) -> Vec<gpui::BoxShadow> {
+    vec![
+        gpui::BoxShadow {
+            color: gpui::hsla(0.0, 0.0, 0.0, 0.35),
+            offset: point(px(0.0), px(2.0)),
+            blur_radius: px(8.0),
+            spread_radius: px(0.0),
+            inset: false,
+        },
+        gpui::BoxShadow {
+            color: gpui::rgba(outline).into(),
+            offset: point(px(0.0), px(0.0)),
+            blur_radius: px(0.0),
+            spread_radius: px(1.0),
+            inset: false,
+        },
+    ]
+}
+
 /// パネル全体の背景。角丸 `XL`、内部との間隔 `MD`（12）のため、内部カードの角丸は同心の `XL − MD = LG`。
 /// カードを複数配置する画面でのみ使用し、中身は [`card`] に入れる。カードが 1 枚なら [`card_panel`]。
 pub fn panel(theme: &Theme) -> Div {

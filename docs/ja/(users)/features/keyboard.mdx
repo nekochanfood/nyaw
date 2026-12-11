@@ -31,10 +31,11 @@ VR 空間にキーボードを表示し、ヘッドセットを着けたまま�
 3種類から選べます（キーの大きさはすべて同じです）。使う種類は[設定](#設定)で切り替えます。
 
 <ShotCarousel
+  raised
   slides={[
-    { name: "keyboard", label: "フルサイズ", alt: "フルサイズのキーボード", width: 1552, height: 496 },
-    { name: "keyboard-tenkeyless", label: "テンキーレス", alt: "テンキーレスのキーボード", width: 1264, height: 552 },
-    { name: "keyboard-compact", label: "コンパクト", alt: "コンパクトのキーボード", width: 1040, height: 456 },
+    { name: "keyboard", label: "フルサイズ", alt: "フルサイズのキーボード", width: 1552, height: 464 },
+    { name: "keyboard-tenkeyless", label: "テンキーレス", alt: "テンキーレスのキーボード", width: 1264, height: 464 },
+    { name: "keyboard-compact", label: "コンパクト", alt: "コンパクトのキーボード", width: 1040, height: 464 },
   ]}
 />
 
@@ -68,7 +69,7 @@ VR 空間にキーボードを表示し、ヘッドセットを着けたまま�
 
 キーボードの閉じるボタンを押して閉じます。ミラーリング中の画面から開いた場合は、ナビゲーションバーのキーボードボタンをもう一度押しても閉じられます。
 
-<Shot name="keyboard-compact" alt="閉じるボタンを丸で囲んだコンパクトのキーボード" width={1040} height={456} ring={[976, 64, 38]} />
+<Shot name="keyboard-compact" alt="閉じるボタンを囲んだコンパクトのキーボード" width={1040} height={464} rect={[932, 36, 72, 72, 14]} raised />
 
 ## キーボードの使い方
 
@@ -78,24 +79,25 @@ VR 空間にキーボードを表示し、ヘッドセットを着けたまま�
   name="keyboard"
   alt="番号を振ったフルサイズのキーボード"
   width={1552}
-  height={496}
+  height={464}
   anchor="key-"
+  raised
   marks={[
     [1, "top", 200, 200, 44],
-    [2, "top", 440, 440, 140],
-    [3, "left", 360, 44, 360],
-    [4, "bottom", 456, 456, 452],
-    [5, "bottom", 600, 600, 452],
-    [6, "bottom", 1128, 1128, 452],
-    [7, "bottom", 1320, 1320, 452],
-    [8, "top", 1480, 1480, 48],
-    [9, "top", 1300, 1300, 66],
+    [2, "top", 424, 424, 200],
+    [3, "left", 328, 44, 328],
+    [4, "bottom", 456, 456, 420],
+    [5, "bottom", 600, 600, 420],
+    [6, "bottom", 1128, 1128, 420],
+    [7, "bottom", 1320, 1320, 420],
+    [8, "top", 968, 968, 44],
+    [9, "top", 1384, 1384, 72],
   ]}
 />
 
 ### <Mark n={1} /> ファンクションキー [!toc] [#key-1]
 
-Esc と F1 から F12 です（すべての種類）。Print、Scroll、Pause はフルサイズとテンキーレスにあります。
+Esc と F1 から F12 です（すべての種類）。PrtSc、ScrLk、Pause はフルサイズとテンキーレスにあります。
 
 ### <Mark n={2} /> 文字と数字のキー [!toc] [#key-2]
 

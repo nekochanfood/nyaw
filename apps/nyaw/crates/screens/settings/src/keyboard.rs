@@ -12,6 +12,7 @@ use preferences::{
 };
 
 use crate::{ROW_SLIDER_PX, Settings, change};
+use std::{cell::Cell, rc::Rc};
 
 pub(crate) fn page(
     s: &Settings,
@@ -97,6 +98,9 @@ pub(crate) fn page(
     // 0.25u 刻み（`preferences` 側も同じ刻みで丸める）。伸ばすと右端のキーも伸び、プレビューに即時反映する。
     let stepped = keys.read(cx).stepped_enter();
     let stretch = now.enter_stretch;
+    // 同じ描画のあいだに届く変更（両手で同じつまみを動かすなど）は、まとめて設定に反映される。描画時の値ではなく直前に
+    // キューへ入れた値と比べ、元の値へ戻す変更も捨てない。
+    let queued = Rc::new(Cell::new(stretch));
     let stretch = components::slider_item(
         theme,
         "setting-enter-stretch",
@@ -110,7 +114,7 @@ pub(crate) fn page(
             move |at, _, cx| {
                 let step = ENTER_STRETCH_STEP;
                 let to = (at * ENTER_STRETCH_MAX / step).round() * step;
-                if (to - stretch).abs() > step / 2.0 {
+                if moved_a_step(&queued, to, step) {
                     preferences::set(Preference::EnterStretch(to), cx)
                 }
             },
@@ -154,11 +158,31 @@ pub(crate) fn page(
     vec![preview, components::list(theme, rows)]
 }
 
+/// 丸めた値 `to` が、直前にキューへ入れた値 `queued` から 1 刻み（`step`）以上離れていれば、`queued` を `to` にして `true`。
+fn moved_a_step(queued: &Cell<f32>, to: f32, step: f32) -> bool {
+    let moved = (to - queued.get()).abs() > step / 2.0;
+    if moved {
+        queued.set(to);
+    }
+    moved
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::{TestAppContext, px};
 
+    use super::{Cell, moved_a_step};
     use crate::{Category, PX, Page, Settings};
+
+    /// 同じ描画のあいだに 0 → 0.25 → 0 と動かしても、最後の 0 を捨てない。
+    #[test]
+    fn a_return_to_the_starting_value_in_the_same_batch_is_queued() {
+        let queued = Cell::new(0.0);
+        assert!(moved_a_step(&queued, 0.25, 0.25));
+        assert!(!moved_a_step(&queued, 0.25, 0.25));
+        assert!(moved_a_step(&queued, 0.0, 0.25));
+        assert_eq!(queued.get(), 0.0);
+    }
 
     /// キーボードプレビューは、本番同一レイアウト（影余白内）の設定画面でも狭い画面でも全種類において
     /// 下部行の幅とプレビュー領域に収まり、背景がキー領域を四方から囲む。幅または高さの一方は最大まで使用する。

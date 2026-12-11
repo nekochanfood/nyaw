@@ -31,10 +31,11 @@ The keys follow your PC's keyboard layout and input method.
 Three layouts are available with the same key size. Switch layouts in [Settings](#settings).
 
 <ShotCarousel
+  raised
   slides={[
-    { name: "keyboard", label: "Full size", alt: "The full size keyboard", width: 1552, height: 496 },
-    { name: "keyboard-tenkeyless", label: "Tenkeyless", alt: "The tenkeyless keyboard", width: 1264, height: 552 },
-    { name: "keyboard-compact", label: "Compact", alt: "The compact keyboard", width: 1040, height: 456 },
+    { name: "keyboard", label: "Full size", alt: "The full size keyboard", width: 1552, height: 464 },
+    { name: "keyboard-tenkeyless", label: "Tenkeyless", alt: "The tenkeyless keyboard", width: 1264, height: 464 },
+    { name: "keyboard-compact", label: "Compact", alt: "The compact keyboard", width: 1040, height: 464 },
   ]}
 />
 
@@ -68,7 +69,7 @@ Select a text field such as the launcher search bar to open the keyboard. Select
 
 Press the close button on the keyboard. A keyboard opened from a mirrored screen can also be closed by pressing the keyboard button on its navigation bar again.
 
-<Shot name="keyboard-compact" alt="The compact keyboard with its close button circled" width={1040} height={456} ring={[976, 64, 38]} />
+<Shot name="keyboard-compact" alt="The compact keyboard with its close button outlined" width={1040} height={464} rect={[932, 36, 72, 72, 14]} raised />
 
 ## Use the keyboard
 
@@ -78,24 +79,25 @@ Point the laser at a key and pull the trigger to type.
   name="keyboard"
   alt="The full size keyboard with numbered parts"
   width={1552}
-  height={496}
+  height={464}
   anchor="key-"
+  raised
   marks={[
     [1, "top", 200, 200, 44],
-    [2, "top", 440, 440, 140],
-    [3, "left", 360, 44, 360],
-    [4, "bottom", 456, 456, 452],
-    [5, "bottom", 600, 600, 452],
-    [6, "bottom", 1128, 1128, 452],
-    [7, "bottom", 1320, 1320, 452],
-    [8, "top", 1480, 1480, 48],
-    [9, "top", 1300, 1300, 66],
+    [2, "top", 424, 424, 200],
+    [3, "left", 328, 44, 328],
+    [4, "bottom", 456, 456, 420],
+    [5, "bottom", 600, 600, 420],
+    [6, "bottom", 1128, 1128, 420],
+    [7, "bottom", 1320, 1320, 420],
+    [8, "top", 968, 968, 44],
+    [9, "top", 1384, 1384, 72],
   ]}
 />
 
 ### <Mark n={1} /> Function keys [!toc] [#key-1]
 
-Esc and F1 to F12 (all types). Print, Scroll, and Pause are on full size and tenkeyless.
+Esc and F1 to F12 (all types). PrtSc, ScrLk, and Pause are on full size and tenkeyless.
 
 ### <Mark n={2} /> Letter and number keys [!toc] [#key-2]
 

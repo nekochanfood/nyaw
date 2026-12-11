@@ -124,8 +124,6 @@ pub struct KeyboardView {
     repeat_id: u64,
     /// キーごとの刻印の字の入れ替えの動き（キー名ごと）。
     swaps: HashMap<String, swap::Swap>,
-    /// 入れ替えの動きのため、パネルを毎フレーム描かせているか。
-    live: bool,
 }
 
 impl KeyboardView {
@@ -182,7 +180,6 @@ impl KeyboardView {
             repeating: None,
             repeat_id: 0,
             swaps: HashMap::new(),
-            live: false,
         };
         view.select_layout(Layout::new("us", ""), cx);
         view
@@ -580,17 +577,10 @@ impl Render for KeyboardView {
                 .collect();
             let moving = motion.moving;
             self.swaps = swaps;
+            // 動いている間は、描くたびに次のフレームの描き直しを頼む。頼むのは描いたときだけなので、動きの途中で描かれなく
+            // なった（設定のプレビューのページを離れた）ときも、パネルを描き続けることはない。
             if moving {
                 design::drive::keep_drawing(window, cx);
-            }
-            // パネルは変化のないフレームを描き直さないため、動いている間はパネルを毎フレーム描かせる。
-            if moving != self.live {
-                self.live = moving;
-                cx.default_global::<crate::PanelControl>()
-                    .panels
-                    .entry(self.panel)
-                    .or_default()
-                    .live = moving;
             }
             let canvas = div()
                 .id("virtual-keyboard")
@@ -907,7 +897,6 @@ mod tests {
             repeating: None,
             repeat_id: 0,
             swaps: HashMap::new(),
-            live: false,
         }
     }
 
@@ -1327,7 +1316,7 @@ mod tests {
                     .is_some()
                 );
             }
-            // 二度押しで固定: 塗りのまま、右上に点。
+            // 二度押しで固定: 塗りのまま、上の角に点（左 Shift は左上、右 Shift は右上）。
             cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
             cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
             cx.run_until_parked();
@@ -1335,6 +1324,12 @@ mod tests {
             assert!(cx.debug_bounds("latch-off-LFSH").is_none());
             let dot = cx.debug_bounds("latch-LFSH").unwrap();
             let key = cx.debug_bounds("key-LFSH").unwrap();
+            assert!(dot.center().x < key.center().x && dot.center().y < key.center().y);
+            let dot = cx
+                .debug_bounds("latch-RTSH")
+                .or_else(|| cx.debug_bounds("latch-off-RTSH"))
+                .unwrap();
+            let key = cx.debug_bounds("key-RTSH").unwrap();
             assert!(dot.center().x > key.center().x && dot.center().y < key.center().y);
             // 三度押しで解除。
             cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
@@ -1538,13 +1533,19 @@ mod tests {
                 fail(format!("{g:?} is not a square caret"));
             }
         }
-        // 点: 点のあるキーには右上に 1 つ（固定している間だけ点灯）、それ以外のキーにはない。
+        // 点: 点のあるキーには上の角（左半分のキーは左上、右半分のキーと移動キー・テンキーは右上）に 1 つ（固定して
+        // いる間だけ点灯）、それ以外のキーにはない。
         match (keyboard.has_lock_indicator(code), &dots[..]) {
             (false, []) => {}
             (true, [(dot, lit)]) => {
                 let locked = keyboard.latch(code) == Latch::Locked;
+                let side = if on_left {
+                    near(dot.left, DOT_INSET)
+                } else {
+                    near(dot.right(), width - DOT_INSET)
+                };
                 if *lit != locked
-                    || !near(dot.right(), width - DOT_INSET)
+                    || !side
                     || !near(dot.top, DOT_INSET)
                     || !near(dot.width, DOT_SIZE)
                 {
@@ -1602,9 +1603,10 @@ mod tests {
                 _ => fail(format!("bottom-label key shows {marks:?}")),
             }
         } else {
-            // 文字のキー: 主字が 1 つだけ（補助の字はいくつでも）。アイコンはない。
+            // 文字のキー: 主字が 1 つだけ（補助の字はいくつでも。今の水準に字の無いキーは主字なし）。アイコンはない。
             let mains = texts.iter().filter(|g| g.role == Role::Main).count();
-            if icons > 0 || mains > 1 {
+            let want = usize::from(!keyboard.legend(code).main.is_empty());
+            if icons > 0 || mains != want {
                 fail(format!("character key shows {marks:?}"));
             }
         }

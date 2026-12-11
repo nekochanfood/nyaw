@@ -89,8 +89,10 @@ pub struct ShapedButton {
     base: Stateful<Div>,
     outline: Vec<Position>,
     radius: f32,
+    /// 背景の色（ふだん・ホバー・押下）。
     colors: [u32; 3],
-    ink: u32,
+    /// 字とアイコンの色、波紋の色（ふだん・ホバー・押下）。
+    inks: [u32; 3],
     selected: bool,
     click: Option<Click>,
     press: Option<Press>,
@@ -122,7 +124,7 @@ pub fn shaped_button(
         outline,
         radius,
         colors: [theme.key, theme.key_hover, theme.key_active],
-        ink: theme.neutral_text,
+        inks: [theme.neutral_text; 3],
         selected: false,
         click: None,
         press: None,
@@ -133,6 +135,12 @@ pub fn shaped_button(
 }
 
 impl ShapedButton {
+    /// ホバーと押下で、危険な操作の色（赤の塗りと、その上で読める字の色）にする。閉じるボタンなど。
+    pub fn danger_on_hover(mut self, theme: &Theme) -> Self {
+        self.colors = [theme.key, theme.danger_solid, theme.danger_solid_active];
+        self.inks = [theme.neutral_text, theme.on_danger, theme.on_danger];
+        self
+    }
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -183,13 +191,14 @@ impl RenderOnce for ShapedButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| State::default());
         let current = *state.read(cx);
-        let color = self.colors[if current.pressed || self.selected {
+        let state_index = if current.pressed || self.selected {
             2
         } else if current.hover {
             1
         } else {
             0
-        }];
+        };
+        let (color, ink) = (self.colors[state_index], self.inks[state_index]);
         let outline = self.outline.clone();
         let radius = self.radius;
         let animated = crate::drive::animated(cx);
@@ -199,9 +208,14 @@ impl RenderOnce for ShapedButton {
         if ripple.is_some() {
             super::keep_drawing(window, cx);
         }
-        let ink = self.ink;
         let paint_state = state.clone();
-        let mut base = self.base.child(
+        // ふだんの字の色は呼び出し側の指定（`text_color`）に任せ、状態で色を変えるボタンだけが上書きする。
+        let base = if self.inks[1..].iter().any(|&i| i != self.inks[0]) {
+            self.base.text_color(rgba(ink))
+        } else {
+            self.base
+        };
+        let mut base = base.child(
             canvas(
                 move |bounds, _, cx| paint_state.update(cx, |s, _| s.bounds = bounds),
                 move |bounds, _, window, _| {

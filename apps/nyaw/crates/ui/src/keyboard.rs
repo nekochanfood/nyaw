@@ -21,7 +21,7 @@ pub use view::{KeyAppearance, KeyboardView};
 const FUNCTION_ROW_END_U: f32 = 14.;
 
 /// 閉じるボタン。F12 の右、メインのキーの右端の列（1u と右端を伸ばした分 `stretch`）に、キーと同じ形・隙間（`gap`）・
-/// 角丸（`radius`）・色で置く。右端を伸ばすと、右端のキー（Backspace など）と一緒に伸びる。カードの子としてキーより後
+/// 角丸（`radius`）・色で置く。ホバーと押下の間は赤（`danger_solid`）にし、X を赤の上の字の色（`on_danger`）にする。右端を伸ばすと、右端のキー（Backspace など）と一緒に伸びる。カードの子としてキーより後
 /// （上に重ねる）に置く。
 fn close_key(
     theme: &design::Theme,
@@ -43,6 +43,8 @@ fn close_key(
             .size(gpui::px(design::font_size::LG)),
     )
     .tooltip(tooltip)
+    // ホバーと押下で赤くし、X を赤の上で読める色にする（閉じる操作の印）。
+    .danger_on_hover(theme)
     .absolute()
     .left(gpui::px(
         design::spacing::LG + FUNCTION_ROW_END_U * view::KEY_UNIT + gap / 2.,
@@ -475,7 +477,7 @@ impl Render for KeyboardPanel {
     }
 }
 
-/// 見本: 召喚したキーボードと同じ地（カードと余白。閉じるボタンとその段は無い）に `keys`（[`KeyboardView::preview`]）を
+/// 見本: 召喚したキーボードと同じ地（カードと余白。閉じるボタンは無く、F キーの段の右端は空く）に `keys`（[`KeyboardView::preview`]）を
 /// 載せ、置かれた場所に収まるいちばん大きい縮尺（実寸まで）で、その中央に描く。場所の大きさは呼び出し側が決める。
 /// 地は `keyboard-preview-card`。場所を測ってから組むので、種類や場所の幅が変わってもはみ出さない。
 pub fn preview(keys: &gpui::Entity<KeyboardView>, cx: &App) -> impl IntoElement + use<> {
@@ -497,6 +499,10 @@ pub fn preview(keys: &gpui::Entity<KeyboardView>, cx: &App) -> impl IntoElement 
             keys.update(cx, |keys, _| keys.unit = unit);
             let card = design::components::card(&theme)
                 .bg(gpui::rgba(theme.key_deck))
+                // キーボードの地は設定の背景に近い色のため、影で浮かせ、細い縁を添えて輪郭を見せる。
+                .shadow(design::components::raised_shadow(
+                    theme.neutral_border_subtle,
+                ))
                 .debug_selector(|| "keyboard-preview-card".into())
                 .flex_none()
                 .rounded(gpui::px(design::radius::XL * k))

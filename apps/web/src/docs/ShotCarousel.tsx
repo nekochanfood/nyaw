@@ -19,8 +19,15 @@ const CARET =
  * 前後のボタンは端でもう一方の端へ回る。名前の帯は折り返さず、幅に収まるときは中央に並べ、収まらないときは横へ動かせて、
  * 選んだ名前を中央へ寄せる。
  * 絵は、いちばん幅のある絵を枠いっぱいにした縮尺でそろえて見せる（種類によらず、実物の大きさの違いがそのまま見える）
+ * `raised` は `Shot` と同じ（ダークテーマでもカードを黒にしない）
  */
-export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
+export function ShotCarousel({
+  slides,
+  raised,
+}: {
+  slides: readonly Slide[];
+  raised?: boolean;
+}) {
   const t = useT("docs");
   const track = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -83,7 +90,7 @@ export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
   return (
     <figure
       aria-roledescription="carousel"
-      className="my-6 rounded-(--radius-xl) bg-card p-4 dark:bg-[black]"
+      className={cx("my-6 rounded-(--radius-xl) bg-card p-4", !raised && "dark:bg-[black]")}
     >
       <div
         ref={track}

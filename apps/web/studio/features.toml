@@ -18,8 +18,8 @@ width = [0.07, 0.4]
 
 [[role]]
 name = "keyboard"
-# フルサイズ、テンキーレス、コンパクトの大きさ（コンパクトとテンキーレスは、閉じるボタンの段がある）
-pixels = [[1552, 496], [1264, 552], [1040, 456]]
+# フルサイズ、テンキーレス、コンパクトの大きさ（どれも 6 段。閉じるボタンは F キーの段の右端のキー）
+pixels = [[1552, 464], [1264, 464], [1040, 464]]
 
 # ダッシュボードのメニューのポップオーバー（設定・終了の 2 行）
 [[role]]
@@ -242,7 +242,7 @@ steps = [
 [[shot]]
 name = "keyboard"
 each_look = true
-config = { setup = { done = true } }
+config = { setup = { done = true }, keyboard = { kind = "full" } }
 steps = [
   { run = "open_mirror" },
   { click = { on = "nav-bar", at = [

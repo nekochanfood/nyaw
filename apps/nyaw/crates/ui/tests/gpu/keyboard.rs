@@ -166,6 +166,30 @@ pub fn main() -> ExitCode {
                 "keyboard-ripple.bmp",
             );
             hand.set("trigger/value", 0.);
+            // 閉じるボタン（F12 の右）は、ホバーで赤くなる。X を避けた、ボタンの左寄りの画素で見る。
+            let close = pose.transform_point(kernel::vr::Vec3::new(
+                (968. / 1264. - 0.5) * width_m,
+                (0.5 - 72. / 464.) * 464. / 1264. * width_m,
+                0.,
+            ));
+            hand.aim.orientation = kernel::vr::Quat::from_rotation_arc(
+                kernel::vr::Vec3::NEG_Z,
+                (close - hand.aim.position).normalize(),
+            );
+            hand.send();
+            let red = || {
+                let m = observer.lock().unwrap();
+                let [r, g, b, _] = m.overlays[2].texture.as_ref().unwrap().pixel(944, 72);
+                i32::from(r) - i32::from(g).max(i32::from(b)) > 80
+            };
+            wait("close button turns red on hover", red);
+            save(
+                observer.lock().unwrap().overlays[2]
+                    .texture
+                    .as_ref()
+                    .unwrap(),
+                "keyboard-close-hover.bmp",
+            );
             hand.aim.orientation = kernel::vr::Quat::from_rotation_arc(
                 kernel::vr::Vec3::NEG_Z,
                 (pose.position - hand.aim.position).normalize(),

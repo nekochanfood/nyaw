@@ -279,14 +279,19 @@ impl Keyboard {
         };
         legend.scripted = self.script.is_some();
         // テンキーは、修飾キーの状態によらない刻印にする。AltGr 中に別の字を入力する配列でも、キーの見た目は変えない。
-        // 判定は修飾キーを押していない状態の字で行う。
-        let base = self
-            .lookup
-            .lookup(group, ModifierMask::NONE, key)
+        // 判定は修飾キーを押していない状態と Num Lock 中の字で行う（fr(mac) の小数点キーは、Num Lock を外すと
+        // テンキーの記号ではない `comma` を入力する）。
+        let keypad = [ModifierMask::NONE, ModifierMask::NUM_LOCK]
             .into_iter()
-            .next()
-            .and_then(|s| s.keysym().name());
-        if base.is_some_and(|n| n.starts_with("KP_")) {
+            .any(|mods| {
+                self.lookup
+                    .lookup(group, mods, key)
+                    .into_iter()
+                    .next()
+                    .and_then(|s| s.keysym().name())
+                    .is_some_and(|n| n.starts_with("KP_"))
+            });
+        if keypad {
             legend.scripted = false;
             // テンキーは、刻印のとおり Num Lock の状態によらず数字を主に、移動の機能を角に刻印する。
             let label = |mods: u32| {
@@ -304,10 +309,12 @@ impl Keyboard {
             return legend;
         }
         // 文字を入力しないキー（Tab・Enter 等の制御文字と、文字の無いキー）は名前だけ。主の字が見えない文字
-        // （ゼロ幅の結合子など）のキーも、ほかの水準の字は刻印する。
+        // （ゼロ幅の結合子など）のキーも、ほかの水準の字は刻印する。今の水準に割り当てが無いだけのキー（fr(mac) の
+        // `AE01` は AltGr で `VoidSymbol`）も、Shift と AltGr の字は刻印する。
+        let empty = matches!(first.name(), Some("VoidSymbol" | "NoSymbol"));
         let character = first.name().and_then(dead_glyph).is_some()
             || first.char().is_some_and(|c| !c.is_control());
-        if !character {
+        if !character && !empty {
             return legend;
         }
         let main = legend.main.clone();
@@ -586,6 +593,34 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_keypad_key_whose_plain_level_is_not_a_keypad_symbol_keeps_its_legend() {
+        // fr(mac) の小数点キーは、Num Lock を外すと `comma`、Num Lock 中は `KP_Decimal`。どちらでも同じ刻印にする。
+        let mut mac = keyboard("fr", "mac");
+        let mut seen = Vec::new();
+        for numlock in [true, false] {
+            mac.sync_locks(false, numlock);
+            let l = legend(&mac, "KPDL");
+            assert!(!l.scripted && l.shift.is_none(), "{l:?}");
+            seen.push((l.main, l.corner));
+        }
+        assert_eq!(seen[0], seen[1]);
+        assert_eq!(seen[0].0, ".");
+    }
+
+    #[test]
+    fn a_key_with_nothing_on_the_current_level_still_shows_its_other_levels() {
+        // fr(mac) の `AE01` は AltGr で何も入力しないが、AltGr と Shift で `´` を入力する。
+        let mut mac = keyboard("fr", "mac");
+        mac.click(mac.code("RALT").unwrap());
+        let one = legend(&mac, "AE01");
+        assert!(one.main.is_empty(), "{one:?}");
+        assert!(one.shift.is_some(), "{one:?}");
+        // 制御文字のキーは、これまでどおり名前だけ。
+        let tab = legend(&mac, "TAB");
+        assert!(!tab.has_extras(), "{tab:?}");
     }
 
     #[test]

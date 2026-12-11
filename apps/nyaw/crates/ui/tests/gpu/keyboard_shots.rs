@@ -1,6 +1,7 @@
 //! レビュー用のキーボードの記録。本番の描画ループで、OS の配列（`XKB_DEFAULT_LAYOUT`・`XKB_DEFAULT_VARIANT`）の
 //! キーボードを 3 種類の大きさで描いた画像と、6 角形の Enter なら右端をいちばん伸ばした画像、Shift を押して主字と
-//! 補助の字が入れ替わる動き（押す・固定・離す）の連番画像（60fps）を `target/tmp` に書き出す。
+//! 補助の字が入れ替わる動き（押す・固定・離す）の連番画像（60fps）を `target/tmp` に書き出す。`KEYBOARD_SHOTS_THEME`
+//! （`light` か `dark`）を指定すると、そのテーマで撮り、名前の後ろにテーマを付ける。
 //!
 //! `cargo test -p ui --test gpu -- --ignored keyboard_shots`
 use crate::{
@@ -31,6 +32,16 @@ fn resolution(kind: KeyboardType, stretch: f32) -> (u32, u32) {
     )
 }
 
+/// キーを描いた絵か。左上の Esc の中ほど（キーの色）が、カードの上の余白（キーボードの地の色）と違う。
+fn keys_drawn(texture: &kernel::vr::mock::MockTexture) -> bool {
+    let key = texture.pixel((INSET + 0.5 * UNIT) as u32, (INSET + 0.5 * UNIT) as u32);
+    let deck = texture.pixel(
+        texture.width / 2,
+        (design::components::PANEL_MARGIN + design::spacing::LG / 2.) as u32,
+    );
+    key.iter().zip(deck).any(|(a, b)| a.abs_diff(b) > 8)
+}
+
 fn set(remote: &std::sync::mpsc::Sender<ui::Remote>, kind: KeyboardType, stretch: f32) {
     on_app(remote, move |cx| {
         let current = &mut cx.default_global::<preferences::State>().current;
@@ -56,6 +67,18 @@ pub fn main() -> ExitCode {
         ),
         _ => std::env::var("XKB_DEFAULT_LAYOUT").unwrap_or_else(|_| "us".into()),
     };
+    let theme = std::env::var("KEYBOARD_SHOTS_THEME")
+        .ok()
+        .map(|t| match t.as_str() {
+            "light" => preferences::ThemeMode::Light,
+            "dark" => preferences::ThemeMode::Dark,
+            other => panic!("KEYBOARD_SHOTS_THEME must be light or dark, not {other}"),
+        });
+    let tag = match theme {
+        Some(preferences::ThemeMode::Light) => format!("{tag}-light"),
+        Some(preferences::ThemeMode::Dark) => format!("{tag}-dark"),
+        None => tag,
+    };
     let mock = SharedMock::default();
     let observer = mock.0.clone();
     let mut config = kernel::Config::default();
@@ -76,7 +99,10 @@ pub fn main() -> ExitCode {
     std::thread::spawn(move || {
         let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             std::thread::sleep(Duration::from_secs(1));
-            on_app(&remote, |cx| {
+            on_app(&remote, move |cx| {
+                if let Some(theme) = theme {
+                    preferences::set(preferences::Preference::Theme(theme), cx);
+                }
                 cx.default_global::<PanelControl>()
                     .spawns
                     .push(testing::KeyboardTest::spec(0).without_nav_bar());
@@ -92,6 +118,8 @@ pub fn main() -> ExitCode {
             on_app(&remote, |cx| {
                 ui::keyboard::show_keyboard(1, ui::keyboard::KeyboardMode::Persistent, cx)
             });
+            // テーマを切り替えたなら、色が移り終わるのを待つ。
+            wait("theme", || !on_app(&remote, |cx| design::Theme::fading(cx)));
             let size = || {
                 observer
                     .lock()
@@ -111,11 +139,35 @@ pub fn main() -> ExitCode {
                     }
                     std::thread::sleep(Duration::from_millis(20));
                 }
-                // 配列の読み込みと、大きさの変更の後の描き直しが落ち着くまで待つ。
-                std::thread::sleep(Duration::from_millis(800));
-                let m = observer.lock().unwrap();
-                save(m.overlays[KEYBOARD].texture.as_ref().unwrap(), name);
-                true
+                // 配列を読み込んでキーを描いた絵を待つ（大きさは読み込む前から決まるため、大きさだけでは分からない）。
+                // 左上の Esc の中ほどがキーの色になり、キーボードの地（カードの上の余白）の色と違えば描けている。
+                // キーボードは US 配列で始まり、OS の配列を読み込んでから描きなおすので、描けた絵が 0.6 秒変わらなくなるまで待つ。
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let mut last: Option<(Vec<u8>, Instant)> = None;
+                loop {
+                    {
+                        let m = observer.lock().unwrap();
+                        let texture = m.overlays[KEYBOARD].texture.as_ref().unwrap();
+                        if (texture.width, texture.height) == want && keys_drawn(texture) {
+                            match &last {
+                                Some((rgba, since)) if *rgba == texture.rgba => {
+                                    if since.elapsed() >= Duration::from_millis(600) {
+                                        save(texture, name);
+                                        return true;
+                                    }
+                                }
+                                _ => last = Some((texture.rgba.clone(), Instant::now())),
+                            }
+                        } else {
+                            last = None;
+                        }
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "{name}: the keys were never drawn"
+                    );
+                    std::thread::sleep(Duration::from_millis(20));
+                }
             };
             for (kind, label) in [
                 (KeyboardType::Compact, "compact"),
@@ -139,7 +191,11 @@ pub fn main() -> ExitCode {
             println!("keyboard_shots: {tag} stretched: {stretched}");
 
             // 動き: コンパクトで左の Shift を 3 回押す（次の 1 打だけ → 固定 → 解除）。
-            assert!(shoot(KeyboardType::Compact, 0., "keyboard-swap-start.bmp"));
+            assert!(shoot(
+                KeyboardType::Compact,
+                0.,
+                &format!("keyboard-swap-{tag}-start.bmp")
+            ));
             let (w, h) = resolution(KeyboardType::Compact, 0.);
             let (pose, width_m) = {
                 let m = observer.lock().unwrap();
@@ -165,14 +221,30 @@ pub fn main() -> ExitCode {
             on_app(&remote, |_| design::drive::hold());
             let submissions = || observer.lock().unwrap().overlays[KEYBOARD].pixel_submissions;
             let mut frames: Vec<Vec<u8>> = Vec::new();
+            // 時計を 1 コマ進めて描き直させ、その描画が届くのを待って写す。絵が変わるコマは 2 回の送信、変わらないコマ
+            // （送信を省く）はフレームループが数周回ったことで、描き終えたと分かる。どちらも起きなければ、古い絵を写さずに
+            // コマの番号で失敗にする（次のコマへ時計を進めない）。
+            let polls = || common::POLLS.load(std::sync::atomic::Ordering::SeqCst);
             let step = |frames: &mut Vec<Vec<u8>>| {
                 let before = submissions();
+                let polled = polls();
                 on_app(&remote, |cx| {
                     design::drive::advance(Duration::from_micros(16_667));
+                    cx.default_global::<PanelControl>()
+                        .panels
+                        .entry(KEYBOARD)
+                        .or_default()
+                        .redraw = true;
                     cx.refresh_windows();
                 });
-                let deadline = Instant::now() + Duration::from_millis(150);
-                while submissions() < before + 2 && Instant::now() < deadline {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while submissions() < before + 2 && polls() < polled + 6 {
+                    assert!(
+                        Instant::now() < deadline,
+                        "frame {}: the panel was not drawn ({} submissions after {before})",
+                        frames.len(),
+                        submissions()
+                    );
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 let m = observer.lock().unwrap();

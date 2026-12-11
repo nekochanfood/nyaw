@@ -377,7 +377,8 @@ impl Placed {
 /// - 角の名前（[`Keyboard::corner_label`]）: 名前を下の角に（[`corner`]）。
 /// - ファンクションキーと矢印キーの上の 9 キー（[`Keyboard::bottom_label`]）: 名前を下の中央に（[`bottom_center`]）。
 /// - それ以外: 刻印の字（[`Keyboard::legend`]）を [`arrange`] で。
-/// - 固定を示す点のあるキー（[`Keyboard::has_lock_indicator`]）: 右上に点。
+/// - 固定を示す点のあるキー（[`Keyboard::has_lock_indicator`]）: アイコンと同じ側の上の角（[`icon_on_left`]。左なら左上、
+///   右なら右上）に点。
 pub fn decorate(
     keyboard: &Keyboard,
     key: &Keycap,
@@ -425,7 +426,7 @@ pub fn decorate(
             mark: Mark::Dot {
                 lit: keyboard.latch(code) == Latch::Locked,
             },
-            left: width - inset - size,
+            left: if on_left { inset } else { width - inset - size },
             top: inset,
             width: size,
             height: size,
