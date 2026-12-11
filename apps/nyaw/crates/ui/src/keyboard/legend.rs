@@ -456,6 +456,61 @@ pub fn decorate(
     marks
 }
 
+/// [`arrange`] が置いた `glyphs` から抜けた補助の字のうち、置き場に読める大きさ（[`SUB_MIN`]）で収まるはずのもの。
+/// 置き場の広さは、置かれた主字・右上の字・角の名前から求める。縮めても収まらない字は抜けてよい。
+#[cfg(test)]
+pub fn readable_subs_left_out(
+    legend: &Legend,
+    glyphs: &[&Glyph],
+    width: f32,
+    height: f32,
+    k: f32,
+    measure: &mut Measure,
+) -> Vec<String> {
+    let (pad_x, pad_y, gap) = (PAD_X * k, PAD_Y * k, GAP * k);
+    // 主字の無いキーは、置き場の高さが分からないので確かめない。
+    let Some(main) = glyphs.iter().find(|g| g.role == Role::Main) else {
+        return Vec::new();
+    };
+    let placed = |role: Role| glyphs.iter().find(|g| g.role == role);
+    let (x0, x1, y0) = (pad_x, width - pad_x, pad_y);
+    let y1 = placed(Role::Corner).map_or(height - pad_y, |g| g.top - gap);
+    let inner = (x1 - x0).max(0.);
+    let (above, below) = (main.top - gap - y0, y1 - (main.bottom() + gap));
+    let scripted = legend.scripted || legend.script.is_some() || legend.script_shift.is_some();
+    // （字, 役割, 置き場の幅, 置き場の高さ）。
+    let slots = if scripted {
+        let reserve = placed(Role::AltGr).map_or(0., |g| g.width + gap);
+        vec![
+            (&legend.shift, Role::Shift, inner - 2. * reserve, above),
+            (&legend.script, Role::Script, inner, below),
+            (
+                &legend.script_shift,
+                Role::ScriptShift,
+                inner * SIDE_SHARE,
+                y1 - y0,
+            ),
+            (&legend.alt_gr, Role::AltGr, inner * SIDE_SHARE, above),
+        ]
+    } else {
+        vec![
+            (&legend.shift, Role::Shift, inner, below),
+            (&legend.alt_gr, Role::AltGr, inner * SIDE_SHARE, y1 - y0),
+        ]
+    };
+    // 縮める計算の丸めの分だけ、読める大きさより少し大きめで確かめる。
+    let readable = SUB_MIN * k * 1.05;
+    slots
+        .into_iter()
+        .filter_map(|(text, role, room, tall)| {
+            let text = text.as_deref().filter(|t| !t.is_empty())?;
+            let shown = glyphs.iter().any(|g| g.role == role && g.text == text);
+            (!shown && tall >= readable && measure(text, readable, false) <= room)
+                .then(|| format!("{role:?} {text:?} fits but is left out"))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 /// `mark` が、キー（見た目の大きさ `width`×`height`、縮尺 `k`、隙間 `gap`）の輪郭の内側にあるか。6 角形の Enter は、
 /// 下の段の左の切り欠きに掛からない。

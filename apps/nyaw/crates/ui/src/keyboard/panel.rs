@@ -27,6 +27,8 @@ fn close_key(
         vec![(0., 0.), (width, 0.), (width, height), (0., height)],
         radius,
     )
+    // キーの文字と同じく、X の大きさもキーに合わせて決めてあるので、全域の文字の倍率には従わない。
+    .text_exact()
     .content(
         design::icon(&design::icons::X)
             .weight(design::Weight::Bold)

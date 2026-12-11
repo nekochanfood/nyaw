@@ -1566,6 +1566,26 @@ mod tests {
                                     .into_iter()
                                     .map(|failure| format!("{place}: {failure}")),
                                 );
+                                // 文字のキーの補助の字は、読める大きさで収まるなら抜けない。
+                                if keyboard.icon(key.code).is_none()
+                                    && keyboard.corner_label(key.code).is_none()
+                                    && keyboard.bottom_label(key.code).is_none()
+                                {
+                                    let glyphs: Vec<_> =
+                                        marks.iter().filter_map(|m| m.glyph()).collect();
+                                    failures.extend(
+                                        legend::readable_subs_left_out(
+                                            &keyboard.legend(key.code),
+                                            &glyphs,
+                                            width,
+                                            height,
+                                            1.,
+                                            &mut measure,
+                                        )
+                                        .into_iter()
+                                        .map(|failure| format!("{place}: {failure}")),
+                                    );
+                                }
                             }
                         }
                     }

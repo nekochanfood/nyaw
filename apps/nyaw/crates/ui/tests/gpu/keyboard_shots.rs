@@ -94,28 +94,37 @@ fn redraw(
     }
 }
 
-/// [`redraw`] と同じく描き直させ、その描画の絵が届くのを待つ。頼む前と届いた後の両方で、キーボードが `layout` を
-/// 世代 `generation` のまま表示していることを確かめる。途中で別の配列に替わって戻っても世代は戻らないので、
-/// 別の配列の絵をこの配列の名前で残さない。
+/// [`redraw`] と同じく描き直させ、その描画の絵が届くのを待って、キーボードのテクスチャを写して返す。頼む前と、写すときの
+/// 両方で、キーボードが `layout` を世代 `generation` のまま表示していることを確かめる。写すときの確認と写しは、描画
+/// ループと同じ UI のスレッドの 1 回の呼び出しで行うので、確かめてから写すまでに別の配列の絵が送られることはない。
+/// 途中で別の配列に替わって戻っても世代は戻らないので、別の配列の絵をこの配列の名前で残さない。
 fn redraw_in(
     remote: &Sender<ui::Remote>,
+    observer: &Arc<Mutex<kernel::vr::mock::MockBackend>>,
     (layout, generation): &((String, String), u64),
     what: &str,
     prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
-) {
-    let check = |when: &str| {
-        let shown = on_app(remote, |cx| {
-            (shown_layout(cx), ui::keyboard::shown_generation(cx))
-        });
-        assert_eq!(
-            shown,
-            (Some(layout.clone()), Some(*generation)),
-            "{what}: the keyboard changed its layout ({when} drawing)"
-        );
-    };
-    check("before");
+) -> kernel::vr::mock::MockTexture {
+    let want = (Some(layout.clone()), Some(*generation));
+    let shown = on_app(remote, |cx| {
+        (shown_layout(cx), ui::keyboard::shown_generation(cx))
+    });
+    assert_eq!(
+        shown, want,
+        "{what}: the keyboard changed its layout (before drawing)"
+    );
     redraw(remote, what, prepare);
-    check("after");
+    let observer = observer.clone();
+    let (shown, texture) = on_app(remote, move |cx| {
+        let shown = (shown_layout(cx), ui::keyboard::shown_generation(cx));
+        let m = observer.lock().unwrap();
+        (shown, m.overlays[KEYBOARD].texture.clone())
+    });
+    assert_eq!(
+        shown, want,
+        "{what}: the keyboard changed its layout (after drawing)"
+    );
+    texture.expect("the keyboard has a texture")
 }
 
 /// 表示中の（読み込みの済んだ）キーボードの配列（配列名とバリアント）。
@@ -128,28 +137,32 @@ fn shown_layout(cx: &mut gpui::App) -> Option<(String, String)> {
 /// よう、受け取るまで（最大 3 秒）待つ。OS の配列が分からなければ `None`（キーボードは US 配列のまま、打てない）。
 /// `XKB_DEFAULT_LAYOUT` で頼んだ配列と違えば、名前と中身が食い違わないよう失敗にする。
 fn os_layout(remote: &Sender<ui::Remote>) -> Option<(String, String)> {
-    let start = Instant::now();
+    // OS の配列を受け取るまでは、問い合わせの答えも 3 秒の残りしか待たず、答えが届いた時刻でも期限を確かめる。
+    let deadline = Instant::now() + Duration::from_secs(3);
     let layout = loop {
-        let (system, shown) = on_app(remote, |cx| {
-            (ui::keyboard::system_keyboard(cx).layout, shown_layout(cx))
-        });
-        let wanted = match system {
-            Some(layout) => Some(layout),
-            None if start.elapsed() >= Duration::from_secs(3) => None,
-            None => {
-                std::thread::sleep(Duration::from_millis(20));
-                continue;
-            }
-        };
-        if shown == Some(wanted.clone().unwrap_or_else(us)) {
-            break wanted;
+        let left = deadline.saturating_duration_since(Instant::now());
+        let system = on_app_within(remote, left, |cx| ui::keyboard::system_keyboard(cx).layout)
+            .filter(|_| Instant::now() < deadline);
+        match system {
+            Some(Some(layout)) => break Some(layout),
+            _ if Instant::now() >= deadline => break None,
+            _ => std::thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    // 受け取った配列（受け取れなければ US 配列）を読み込み終えるのは、別に待つ。
+    let want = layout.clone().unwrap_or_else(us);
+    let loaded = Instant::now() + Duration::from_secs(10);
+    loop {
+        let shown = on_app(remote, shown_layout);
+        if shown.as_ref() == Some(&want) {
+            break;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "the keyboard never loaded the OS layout {wanted:?} (shows {shown:?})"
+            Instant::now() < loaded,
+            "the keyboard never loaded the OS layout {layout:?} (shows {shown:?})"
         );
         std::thread::sleep(Duration::from_millis(20));
-    };
+    }
     // 検出側と同じく、複数の配列（`us,jp`）は先頭の配列と同じ位置のバリアントを使い、空の指定は指定なしとする。
     if let Ok(names) = std::env::var("XKB_DEFAULT_LAYOUT")
         && let Some(name) = names
@@ -193,6 +206,27 @@ fn forget_swap_frames(tag: &str) {
             std::fs::remove_file(entry.path()).unwrap();
         }
     }
+}
+
+/// `target/tmp` の、印 `tag` の撮影の錠を掛ける（別のプロセスが掛けていれば外れるまで待つ）。返したファイルを閉じる
+/// （落とす）か、プロセスが終わると外れる。
+fn lock_tag(tag: &str) -> std::fs::File {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&dir)
+        .unwrap_or_else(|error| panic!("cannot create {}: {error}", dir.display()));
+    let path = dir.join(format!("keyboard-shots-{tag}.lock"));
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .unwrap_or_else(|error| panic!("cannot open {}: {error}", path.display()));
+    if file.try_lock().is_err() {
+        println!("keyboard_shots: waiting for another run shooting {tag}");
+        file.lock()
+            .unwrap_or_else(|error| panic!("cannot lock {}: {error}", path.display()));
+    }
+    file
 }
 
 /// OS の配列が分からないときにキーボードが見せる US 配列。
@@ -298,6 +332,9 @@ pub fn main() -> ExitCode {
                     .expect("the keyboard is shown"),
             );
             let tag = file_tag(&layout, theme);
+            // 同じ印で撮る別のプロセスとは、静止画から連番の書き終わりまで順に撮る（同じ名前のファイルを消し合い、
+            // 書き合わないように）。印ごとの錠は、プロセスが終われば外れる。
+            let _shooting = lock_tag(&tag);
             let size = || {
                 observer
                     .lock()
@@ -357,14 +394,11 @@ pub fn main() -> ExitCode {
                     if still {
                         // OS の配列が遅れて届くと、撮る間に配列が替わりうる。その配列のまま描き直した絵も同じなら、
                         // 確かめた配列の絵（替わっていれば失敗にし、別の配列の絵をこの配列の名前で残さない）。
-                        redraw_in(&remote, &shown, name, |_| {});
-                        let m = observer.lock().unwrap();
-                        let texture = m.overlays[KEYBOARD].texture.as_ref().unwrap();
+                        let texture = redraw_in(&remote, &observer, &shown, name, |_| {});
                         if last.as_ref().is_some_and(|(rgba, _)| *rgba == texture.rgba) {
-                            save(texture, name);
+                            save(&texture, name);
                             return true;
                         }
-                        drop(m);
                         last = None;
                     }
                     assert!(
@@ -447,11 +481,11 @@ pub fn main() -> ExitCode {
             // 時計を 1 コマ進めて描き直させ、その描画の絵が届くのを待って写す（届かなければコマの番号で失敗にする）。
             // 各コマが撮っている配列の絵であることも確かめる（録る間に配列が替わって戻っても、混ざらない）。
             let step = |frames: &mut Vec<Vec<u8>>| {
-                redraw_in(&remote, &shown, &format!("frame {}", frames.len()), |_| {
+                let what = format!("frame {}", frames.len());
+                let texture = redraw_in(&remote, &observer, &shown, &what, |_| {
                     design::drive::advance(Duration::from_micros(16_667));
                 });
-                let m = observer.lock().unwrap();
-                frames.push(m.overlays[KEYBOARD].texture.as_ref().unwrap().rgba.clone());
+                frames.push(texture.rgba);
             };
             // 押す・離すは実時間で読まれる（止めた時計は進まない）。押したら Shift がその状態（`want`）に変わるのを待って
             // から離す（読まれる前に離すと、押したことが届かない）。
