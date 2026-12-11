@@ -29,6 +29,11 @@ pub struct PanelState {
     /// 変える操作を止め、中身の操作はできる）。`blocked` は中身の操作も止める（レーザーが素通りする）。バーが反映する。
     pub pinned: bool,
     pub blocked: bool,
+    /// 描き始めた絵と、読み戻して受け取った絵の数（フレームループが数える。絵が変わらず送出を省いた描画も数える）。
+    /// 絵は描いた順に 1 枚ずつ返るため、`received` が描き始める前の `drawn` を超えれば、その後に描いた絵が届いている。
+    /// 描画の完了を待つテストが読む。
+    pub drawn: u64,
+    pub received: u64,
     /// 最後の再描画時点の全体設定（[`PanelControl::settings`] と、アプリの設定の版 `app_revision`）。変更があれば再描画する。
     seen: (Settings, u64),
     /// アプリの指定（[`Shell::dims`]）で暗くしている（カーネルに送った [`PanelCommand::Dim`]）。

@@ -31,9 +31,6 @@ pub fn should_run(name: &str) -> bool {
     true
 }
 
-/// how many frames the frame loop has started on a [`SharedMock`] (it polls once per frame).
-pub static POLLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
 /// mock runtime shared with the test thread (behaves as an OpenXR Overlay like `VrKit`).
 #[derive(Clone, Default)]
 pub struct SharedMock(pub Arc<Mutex<MockBackend>>);
@@ -45,7 +42,6 @@ impl VrBackend for SharedMock {
     fn poll(&mut self) -> Frame {
         // stands in for the real runtime's vsync wait (about 90Hz).
         std::thread::sleep(Duration::from_millis(11));
-        POLLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.0.lock().unwrap().poll()
     }
     fn create_overlay(&mut self, key: &str, width_m: f32) -> Result<OverlayId, VrError> {

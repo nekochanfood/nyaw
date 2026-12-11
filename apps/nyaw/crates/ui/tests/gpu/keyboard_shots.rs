@@ -13,7 +13,10 @@ use common::SharedMock;
 use kernel::{Kernel, VrBackend, subsystems::keyboard::KeyboardType};
 use std::{
     process::ExitCode,
-    sync::{Arc, Mutex, mpsc::channel},
+    sync::{
+        Arc, Mutex,
+        mpsc::{Sender, channel},
+    },
     time::{Duration, Instant},
 };
 use ui::{PanelControl, PanelSpec};
@@ -42,14 +45,51 @@ fn keys_drawn(texture: &kernel::vr::mock::MockTexture) -> bool {
     key.iter().zip(deck).any(|(a, b)| a.abs_diff(b) > 8)
 }
 
-fn set(remote: &std::sync::mpsc::Sender<ui::Remote>, kind: KeyboardType, stretch: f32) {
+/// `prepare` を済ませてからキーボードを描き直させ、その絵が届くのを待つ。描き直しを頼む呼び出しの中で、それまでに
+/// 描き始めた絵の数を読むので、頼む前に描いた古い絵で済ませることはない。絵が変わらず送出を省いた描画も、届いたと分かる。
+fn redraw(
+    remote: &Sender<ui::Remote>,
+    what: &str,
+    prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
+) {
+    let drawn = on_app(remote, move |cx| {
+        prepare(cx);
+        let state = cx
+            .default_global::<PanelControl>()
+            .panels
+            .entry(KEYBOARD)
+            .or_default();
+        state.redraw = true;
+        let drawn = state.drawn;
+        cx.refresh_windows();
+        drawn
+    });
+    let received = || {
+        on_app(remote, |cx| {
+            cx.default_global::<PanelControl>()
+                .panels
+                .get(&KEYBOARD)
+                .map_or(0, |state| state.received)
+        })
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while received() <= drawn {
+        assert!(
+            Instant::now() < deadline,
+            "{what}: the keyboard was not drawn"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn set(remote: &Sender<ui::Remote>, kind: KeyboardType, stretch: f32) {
     on_app(remote, move |cx| {
         let current = &mut cx.default_global::<preferences::State>().current;
         current.keyboard = kind;
         current.enter_stretch = stretch;
         cx.default_global::<PanelControl>()
             .panels
-            .entry(2)
+            .entry(KEYBOARD)
             .or_default()
             .redraw = true;
         cx.refresh_windows();
@@ -60,6 +100,12 @@ pub fn main() -> ExitCode {
     if !common::should_run("keyboard_shots") {
         return ExitCode::SUCCESS;
     }
+    // OS の配列（`XKB_DEFAULT_LAYOUT` を先に見る）。キーボードはこれを読み込み終えてから写す。分からなければ US 配列のまま。
+    #[cfg(target_os = "linux")]
+    let detected = kernel::subsystems::os::keyboard::detect_layout();
+    #[cfg(not(target_os = "linux"))]
+    let detected = None;
+    let layout = detected.unwrap_or_else(|| ("us".into(), String::new()));
     let tag = match std::env::var("XKB_DEFAULT_VARIANT") {
         Ok(variant) if !variant.is_empty() => format!(
             "{}-{variant}",
@@ -139,10 +185,20 @@ pub fn main() -> ExitCode {
                     }
                     std::thread::sleep(Duration::from_millis(20));
                 }
-                // 配列を読み込んでキーを描いた絵を待つ（大きさは読み込む前から決まるため、大きさだけでは分からない）。
-                // 左上の Esc の中ほどがキーの色になり、キーボードの地（カードの上の余白）の色と違えば描けている。
-                // キーボードは US 配列で始まり、OS の配列を読み込んでから描きなおすので、描けた絵が 0.6 秒変わらなくなるまで待つ。
+                // キーボードは US 配列で始まり、OS の配列が分かると読み込みなおす（大きさは読み込む前から決まるため、
+                // 大きさだけでは分からない）。OS の配列を読み込み終えるのを待ち、その後に描いた絵が届くのを待つ。
                 let deadline = Instant::now() + Duration::from_secs(10);
+                while on_app(&remote, |cx| ui::keyboard::shown_layout(cx)).as_ref() != Some(&layout)
+                {
+                    assert!(
+                        Instant::now() < deadline,
+                        "{name}: the keyboard never loaded {layout:?}"
+                    );
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                redraw(&remote, name, |_| {});
+                // 左上の Esc の中ほどがキーの色になり、キーボードの地（カードの上の余白）の色と違えば描けている。
+                // 色や大きさの動きが済むよう、描けた絵が 0.6 秒変わらなくなるまで待って写す。
                 let mut last: Option<(Vec<u8>, Instant)> = None;
                 loop {
                     {
@@ -219,34 +275,12 @@ pub fn main() -> ExitCode {
             // 描画の速さ（ソフトウェアの GPU では遅い）に左右されない動画にするため、アニメーションの時計を止め、
             // 1 コマ（1/60 秒）ずつ進めては、その時刻の描画を待って写す。
             on_app(&remote, |_| design::drive::hold());
-            let submissions = || observer.lock().unwrap().overlays[KEYBOARD].pixel_submissions;
             let mut frames: Vec<Vec<u8>> = Vec::new();
-            // 時計を 1 コマ進めて描き直させ、その描画が届くのを待って写す。絵が変わるコマは 2 回の送信、変わらないコマ
-            // （送信を省く）はフレームループが数周回ったことで、描き終えたと分かる。どちらも起きなければ、古い絵を写さずに
-            // コマの番号で失敗にする（次のコマへ時計を進めない）。
-            let polls = || common::POLLS.load(std::sync::atomic::Ordering::SeqCst);
+            // 時計を 1 コマ進めて描き直させ、その描画の絵が届くのを待って写す（届かなければコマの番号で失敗にする）。
             let step = |frames: &mut Vec<Vec<u8>>| {
-                let before = submissions();
-                let polled = polls();
-                on_app(&remote, |cx| {
+                redraw(&remote, &format!("frame {}", frames.len()), |_| {
                     design::drive::advance(Duration::from_micros(16_667));
-                    cx.default_global::<PanelControl>()
-                        .panels
-                        .entry(KEYBOARD)
-                        .or_default()
-                        .redraw = true;
-                    cx.refresh_windows();
                 });
-                let deadline = Instant::now() + Duration::from_secs(5);
-                while submissions() < before + 2 && polls() < polled + 6 {
-                    assert!(
-                        Instant::now() < deadline,
-                        "frame {}: the panel was not drawn ({} submissions after {before})",
-                        frames.len(),
-                        submissions()
-                    );
-                    std::thread::sleep(Duration::from_millis(5));
-                }
                 let m = observer.lock().unwrap();
                 frames.push(m.overlays[KEYBOARD].texture.as_ref().unwrap().rgba.clone());
             };

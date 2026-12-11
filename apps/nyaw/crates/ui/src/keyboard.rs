@@ -53,6 +53,8 @@ pub struct InputRouting {
     pub active: Option<Session>,
     generation: u64,
     pub error: Option<String>,
+    /// 出したキーボードのパネルと、その中身（[`shown_layout`] が読む）。
+    view: Option<(PanelId, gpui::WeakEntity<KeyboardView>)>,
 }
 impl gpui::Global for InputRouting {}
 
@@ -242,12 +244,18 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
     );
     let spec = crate::PanelSpec::spawn(target, move |panel, _, cx| {
         let current = cx.default_global::<InputRouting>().active.as_mut();
-        if let Some(session) = current.filter(|s| s.generation == generation) {
+        let current = current.filter(|s| s.generation == generation);
+        let shown = current.is_some();
+        if let Some(session) = current {
             session.panel = Some(panel);
         } else {
             crate::command(panel, PanelCommand::Close, cx);
         }
-        KeyboardPanel::new(panel, target, kind, width, scale, cx)
+        let keyboard = KeyboardPanel::new(panel, target, kind, width, scale, cx);
+        if shown {
+            cx.default_global::<InputRouting>().view = Some((panel, keyboard.keyboard.downgrade()));
+        }
+        keyboard
     })
     .sized(size, resolution)
     // 仮想キーボードは独自の閉じるボタン（`close-keyboard`）で閉じる。ナビゲーションバーは付けない。
@@ -280,6 +288,22 @@ pub fn keyboard_visible(target: PanelId, cx: &App) -> bool {
     cx.try_global::<InputRouting>()
         .and_then(|r| r.active)
         .is_some_and(|s| s.target == target)
+}
+
+/// 出しているキーボードが読み込み終えて描いている配列（配列名とバリアント）。キーボードを出していない間と、
+/// 配列を読み込んでいる間は `None`。キーボードは US 配列で始まり、OS の配列が分かると読み込みなおす。
+pub fn shown_layout(cx: &App) -> Option<(String, String)> {
+    let routing = cx.try_global::<InputRouting>()?;
+    let panel = routing.active?.panel?;
+    let view = routing
+        .view
+        .as_ref()
+        .filter(|(p, _)| *p == panel)?
+        .1
+        .upgrade()?;
+    let view = view.read(cx);
+    let layout = &view.keyboard.as_ref().filter(|_| !view.loading)?.layout;
+    Some((layout.name.clone(), layout.variant.clone()))
 }
 
 /// ポインタで別の場所を選択した場合のみ一時キーボードを閉じる。
@@ -740,6 +764,22 @@ mod tests {
         ));
         cx.run_until_parked();
         (cx, resolution)
+    }
+
+    /// 出したキーボードが読み込み終えた配列を返す。読み込み中と、閉じた後は返さない。
+    #[gpui::test]
+    fn the_shown_layout_is_the_one_the_keyboard_finished_loading(cx: &mut TestAppContext) {
+        let (cx, _) = open(cx, KeyboardType::Compact, "de", 0.);
+        let shown = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| shown_layout(cx));
+        assert_eq!(shown(cx), Some(("de".into(), String::new())));
+        cx.update(|_, cx| {
+            let routing = cx.global::<InputRouting>();
+            let view = routing.view.as_ref().unwrap().1.upgrade().unwrap();
+            view.update(cx, |view, _| view.loading = true);
+        });
+        assert_eq!(shown(cx), None);
+        cx.update(|_, cx| dismiss_keyboard(cx));
+        assert_eq!(shown(cx), None);
     }
 
     /// どの種類も Esc と F1〜F12 を詰めて並べ（13 キーで 2u 余るので Esc を 2u に伸ばす）、F12 の右の 1u（右端を伸ばせば

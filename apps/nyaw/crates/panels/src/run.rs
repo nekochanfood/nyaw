@@ -418,6 +418,11 @@ pub fn run_shell(
                             }
                             window.draw(cx).clear(cx);
                             let scene = Instant::now();
+                            if let Some(state) =
+                                cx.default_global::<PanelControl>().panels.get_mut(&panel)
+                            {
+                                state.drawn += 1;
+                            }
                             // 読み戻しは GPU 完了を待たず 1 フレーム遅れで返す。描画結果は次のフレームで受け取る。
                             // 前の結果を受け取り済みなら、この描画で返る絵はない（`None`）。
                             let frame = read_back(window);
@@ -455,6 +460,15 @@ pub fn run_shell(
                                 slots.idle[p] = Duration::ZERO;
                             }
                         }
+                    }
+                    if matches!(frame, Some(Ok(Some(_)))) {
+                        cx.update(|cx| {
+                            if let Some(state) =
+                                cx.default_global::<PanelControl>().panels.get_mut(&panel)
+                            {
+                                state.received += 1;
+                            }
+                        });
                     }
                     match frame {
                         // 開直後はウィンドウサイズの反映が間に合わず 1x1 で描画される。送出せず次フレームで再描画する。

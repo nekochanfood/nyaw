@@ -70,6 +70,8 @@ panels::capture(window, cx);
 - `request(request, cx)`: どのパネルにも属さないシステムへの要求（メディア・OS の通知の操作）の発行。
 - `notify(panel, cx)`: タイマーや非同期処理によって自律的に変化したビューの再描画要求。
 - `redraw(panel, cx)`: ビューの外部（`&mut App`）からの強制再描画要求。
+
+フレームループは、パネルごとに描き始めた絵と読み戻して受け取った絵の数（`PanelState` の `drawn`・`received`）を数える。絵は描いた順に 1 枚ずつ返るため、描き直しを頼んだときの `drawn` を `received` が超えれば、その描画の絵が届いている（絵が変わらず送出を省いたときも分かる）。描画を待つテストが使う。
 - `dock(panel, cx)` / `undock(panel, cx)` / `offer_dock(owner, tilt, cx)`: ドックの登録と着脱。
 
 ## ファイル構成と責務
