@@ -59,13 +59,18 @@ impl OffscreenPlatform {
         // 表示サーバーには接続しない。SteamVR から起動された場合など、表示サーバーが存在しない環境でも動作する。
         Self {
             inner: gpui_platform::current_platform(true),
-            text_system: Arc::new(CosmicTextSystem::new(&system_ui_font())),
+            text_system: cosmic_text_system(),
         }
     }
 }
 
 /// [`OffscreenPlatform`] と同じテキストシステム。
 pub(super) fn text_system() -> Arc<dyn PlatformTextSystem> {
+    cosmic_text_system()
+}
+
+/// パネルの描画と字幅の計測で、同じ条件のテキストシステムを作る。
+fn cosmic_text_system() -> Arc<CosmicTextSystem> {
     Arc::new(CosmicTextSystem::new(&system_ui_font()))
 }
 

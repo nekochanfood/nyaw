@@ -1718,12 +1718,15 @@ mod tests {
                                 drawn.len(),
                                 planned.len()
                             );
+                            // 大きさは描画で画素に丸められるので 1px まで許す。
                             for m in &planned {
                                 assert!(
                                     drawn.iter().any(|d| {
                                         let at = d.origin - cap.origin;
                                         (f32::from(at.x) - m.left).abs() < 0.5
                                             && (f32::from(at.y) - m.top).abs() < 0.5
+                                            && (f32::from(d.size.width) - m.width).abs() < 1.
+                                            && (f32::from(d.size.height) - m.height).abs() < 1.
                                     }),
                                     "{place}: {selector} is drawn at {drawn:?}, planned {m:?}"
                                 );

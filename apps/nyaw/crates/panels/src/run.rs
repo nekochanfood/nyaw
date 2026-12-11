@@ -3,6 +3,7 @@
 use requests::{InputSource, Motion, tooltip::Tooltips};
 
 use super::*;
+use std::collections::HashSet;
 
 /// ホバーのみの入力で再描画する間隔の下限（約 40Hz）。
 const HOVER_REDRAW: Duration = Duration::from_millis(25);
@@ -176,7 +177,7 @@ pub fn run_shell(
             // パネルを止めない）、次に描く前か、描かない反復で受け取って捨てる。
             let mut discarding = std::collections::HashSet::new();
             // 読み戻しの失敗が続いているパネル。続けて失敗する間は、毎フレームではなくふだんの間隔で描き直す。
-            let mut failing = std::collections::HashSet::new();
+            let mut failing = HashSet::new();
             let mut render_sizes = HashMap::new();
             let limit = kernel
                 .max_overlays()
@@ -334,6 +335,8 @@ pub fn run_shell(
                     let mut collected = false;
                     // 返った絵が何枚目に描き始めた絵か。
                     let mut from = None;
+                    // 発行した読み戻しを受け取れなかったか。
+                    let mut lost = false;
                     let Ok(frame) = cx.update_window(window, |_, window, cx| {
                         let t = Instant::now();
                         for (hand, input) in inputs {
@@ -475,6 +478,8 @@ pub fn run_shell(
                             from = pending.remove(&panel);
                             stages.render += t.elapsed();
                             collected = true;
+                            // 発行した読み戻しを受け取れなかった（GPU の待機や写しの失敗）。失敗として描き直す。
+                            lost = frame.is_none() && from.is_some();
                             frame.map(|f| Ok(Some(f)))
                         } else {
                             None
@@ -553,16 +558,14 @@ pub fn run_shell(
                         Some(Err(e)) => {
                             // 失敗した描画の絵は捨てたため、次のフレームで描き直して最新の絵を出す（時刻の更新まで
                             // 再描画しないパネルでも、古い絵を残さない）。続けて失敗する間は、ふだんの間隔に任せる。
-                            if failing.insert(panel) {
-                                slots.drawn[panel] = None;
-                            } else {
-                                slots.drawn[panel] = Some(Instant::now());
-                                slots.idle[panel] = slots.idle[panel].max(IDLE_REDRAW);
-                            }
+                            retry(&mut failing, &mut slots.drawn, &mut slots.idle, panel);
                             if !warned {
                                 logger::error!("cannot get panel render", error = e, panel = panel);
                                 warned = true;
                             }
+                        }
+                        None if lost => {
+                            retry(&mut failing, &mut slots.drawn, &mut slots.idle, panel)
                         }
                         None => {}
                     }
@@ -625,6 +628,21 @@ pub fn run_shell(
 }
 
 /// イベントループを閉じる前に、受け付けた設定の保存が完了するのを上限まで待つ。
+/// 読み戻しに失敗した `panel` を描き直す。最初の失敗は次のフレームで、続く失敗は少なくとも `IDLE_REDRAW` の間隔で。
+fn retry(
+    failing: &mut HashSet<PanelId>,
+    drawn: &mut [Option<Instant>],
+    idle: &mut [Duration],
+    panel: PanelId,
+) {
+    if failing.insert(panel) {
+        drawn[panel] = None;
+    } else {
+        drawn[panel] = Some(Instant::now());
+        idle[panel] = idle[panel].max(IDLE_REDRAW);
+    }
+}
+
 fn flush_config(kernel: &Kernel) {
     if let Some(store) = kernel.config_store()
         && !store.flush()
