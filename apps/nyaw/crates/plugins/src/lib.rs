@@ -1655,9 +1655,14 @@ fn send_osc(key: &str, cx: &mut App) {
     let found = cx.try_global::<Plugins>().and_then(|plugins| {
         let plugin = plugins.list.iter().find(|p| p.key() == key)?;
         let messages = plugin.vm.as_ref()?.take_osc();
-        Some((messages, may_connect(plugin, plugins)))
+        // 送るのは、このプラグインのサーバーが動いている間だけ（読み直し、停止、許可の取り消しで落とすと、別のスレッドに
+        // 渡した後でも、送る直前にやめる）。
+        let (generation, server) = plugins.osc_servers.get(key)?;
+        let alive = (*generation == plugin.generation && may_connect(plugin, plugins))
+            .then(|| server.alive())?;
+        Some((messages, alive))
     });
-    let Some((messages, true)) = found else {
+    let Some((messages, alive)) = found else {
         return;
     };
     if messages.is_empty() {
@@ -1687,6 +1692,9 @@ fn send_osc(key: &str, cx: &mut App) {
             }
         }
         for (service, packets) in by_service {
+            if !alive() {
+                return;
+            }
             if let Err(e) = net::oscquery::send(&service, &packets) {
                 logger::warn!("cannot send OSC messages", service = service, error = e);
             }
@@ -1714,7 +1722,7 @@ fn serve_osc(key: &str, cx: &mut App) {
         let addresses = plugin.vm.as_ref()?.osc_addresses();
         let allowed = may_connect(plugin, plugins);
         Some((
-            format!("nyaw {}", manifest.name),
+            format!("{} {}", os::app().name, manifest.name),
             addresses,
             plugin.generation,
             allowed,
@@ -1754,21 +1762,31 @@ fn serve_osc(key: &str, cx: &mut App) {
 
 /// 受け取った OSC のメッセージを、プラグイン `key` の登録した関数に渡す（開いた読み込みのまま動いているときだけ）。
 fn osc_message(key: &str, generation: u64, address: &str, args: Vec<net::osc::Arg>, cx: &mut App) {
+    let mut failed = false;
     let reply = cx.try_global::<Plugins>().is_some().then(|| {
         cx.update_global::<Plugins, _>(|plugins, _| {
+            // 受け取った後にサーバーを落としていれば（読み直し、停止、許可の取り消し）、渡さない。
+            let open = plugins.osc_servers.get(key);
+            if open.is_none_or(|(g, _)| *g != generation) {
+                return None;
+            }
             let plugin = plugins.find_mut(key)?;
             match plugin.running(generation)?.osc_message(address, args) {
                 Ok(reply) => reply,
                 Err(e) => {
                     plugin.fail(e.to_string());
                     plugins.prune(key);
+                    failed = true;
                     None
                 }
             }
         })
     });
-    if let Some((f, args)) = reply.flatten() {
-        call(key, generation, &f, args, None, cx);
+    match reply.flatten() {
+        Some((f, args)) => call(key, generation, &f, args, None, cx),
+        // 止めたことを、開いているページと文字盤に知らせる。
+        None if failed => notify(key, cx),
+        None => {}
     }
 }
 
