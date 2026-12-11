@@ -200,6 +200,14 @@ fn reports_errors_with_the_file_and_line() {
     // `init.luau` が無ければ、何も実行せずに動く（テーマだけのプラグインなど）。
     let vm = Vm::start("a.b.c", &[], "en", &[]).unwrap();
     assert!(vm.page().is_none() && vm.faces().is_empty());
+    // コードが無くても、文言のファイルの形は検査する。
+    let broken = [("locales/en.toml".to_string(), b"= x".to_vec())];
+    assert!(
+        Vm::start("a.b.c", &broken, "en", &[])
+            .err()
+            .unwrap()
+            .starts_with("locales/en.toml: ")
+    );
 }
 
 /// 型定義（`nyaw.d.luau`）に、nyaw の API の名前とアイコンの名前がすべて書かれている。

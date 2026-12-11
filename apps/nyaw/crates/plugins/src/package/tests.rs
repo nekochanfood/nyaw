@@ -16,6 +16,8 @@ pub(crate) fn zip(files: &[(&str, &str)]) -> Vec<u8> {
     out.finish().unwrap().into_inner()
 }
 
+/// インストールできるよう、空でない `init.luau`（空白だけの `init.luau` はコードが無いものとして扱う）。
+const CODE: &str = "-- code";
 const MANIFEST: &str = "id = \"com.example.pack\"\nname = \"Pack\"\nversion = \"1.0.0\"\napi = 1\n";
 
 fn names(files: &[(String, Vec<u8>)]) -> Vec<&str> {
@@ -25,7 +27,7 @@ fn names(files: &[(String, Vec<u8>)]) -> Vec<&str> {
 /// 一番上に置いても、フォルダー 1 つに包んでも読める。
 #[test]
 fn reads_a_package() {
-    let files = unpack(&zip(&[("plugin.toml", MANIFEST), ("init.luau", "")])).unwrap();
+    let files = unpack(&zip(&[("plugin.toml", MANIFEST), ("init.luau", CODE)])).unwrap();
     assert_eq!(names(&files), ["init.luau", "plugin.toml"]);
     let wrapped = zip(&[("pack/plugin.toml", MANIFEST), ("pack/locales/en.toml", "")]);
     assert_eq!(
@@ -54,6 +56,15 @@ fn installs_under_the_id() {
     // コードもテーマも無いパッケージは何もしないので、インストールしない。
     let empty = install(&from, &root).unwrap_err();
     assert_eq!(empty, "the package has neither init.luau nor themes");
+    std::fs::write(
+        &from,
+        zip(&[("plugin.toml", MANIFEST), ("init.luau", " \n")]),
+    )
+    .unwrap();
+    assert!(
+        install(&from, &root).is_err(),
+        "空白だけの init.luau もコードが無い"
+    );
     // `init.luau` が無くても、テーマだけのパッケージはインストールできる（下で同じ ID の版に置き換える）。
     let theme_only = [("plugin.toml", MANIFEST), ("themes/a.toml", "name = \"A\"")];
     std::fs::write(&from, zip(&theme_only)).unwrap();
@@ -62,7 +73,7 @@ fn installs_under_the_id() {
     // 読めない文言を持つ版も、置き換える前に拒む。
     let bad_locale = [
         ("plugin.toml", MANIFEST),
-        ("init.luau", ""),
+        ("init.luau", CODE),
         ("locales/en.toml", "= x"),
     ];
     std::fs::write(&from, zip(&bad_locale)).unwrap();
@@ -75,7 +86,7 @@ fn installs_under_the_id() {
     // 読み込めないテーマを持つ版は、置き換える前に拒む。
     let bad_theme = [
         ("plugin.toml", MANIFEST),
-        ("init.luau", ""),
+        ("init.luau", CODE),
         ("themes/a.toml", ""),
     ];
     std::fs::write(&from, zip(&bad_theme)).unwrap();
@@ -89,16 +100,24 @@ fn installs_under_the_id() {
         before,
         "動いている版を置き換えない"
     );
-    std::fs::write(&from, zip(&[("plugin.toml", MANIFEST), ("init.luau", "")])).unwrap();
+    std::fs::write(
+        &from,
+        zip(&[("plugin.toml", MANIFEST), ("init.luau", CODE)]),
+    )
+    .unwrap();
     let to = install(&from, &root).unwrap();
     assert_eq!(to, root.join("com.example.pack.nyawplugin"));
     assert!(to.exists());
-    std::fs::write(&from, zip(&[("init.luau", "")])).unwrap();
+    std::fs::write(&from, zip(&[("init.luau", CODE)])).unwrap();
     assert_eq!(install(&from, &root).unwrap_err(), "plugin.toml is missing");
     // 別の名前で置いた同じ ID のパッケージは、その名前のまま置き換える。インストール先のものを開いても、切り詰めない。
     let renamed = root.join("old name.nyawplugin");
     std::fs::rename(&to, &renamed).unwrap();
-    std::fs::write(&from, zip(&[("plugin.toml", MANIFEST), ("init.luau", "")])).unwrap();
+    std::fs::write(
+        &from,
+        zip(&[("plugin.toml", MANIFEST), ("init.luau", CODE)]),
+    )
+    .unwrap();
     assert_eq!(install(&from, &root).unwrap(), renamed);
     assert_eq!(
         names(&read(&renamed).unwrap()),
@@ -111,7 +130,11 @@ fn installs_under_the_id() {
     );
     // ID の名前を別の ID のパッケージが使っていたら、上書きしない。
     let other = MANIFEST.replace("com.example.pack", "com.example.other");
-    std::fs::write(&renamed, zip(&[("plugin.toml", &other), ("init.luau", "")])).unwrap();
+    std::fs::write(
+        &renamed,
+        zip(&[("plugin.toml", &other), ("init.luau", CODE)]),
+    )
+    .unwrap();
     std::fs::rename(&renamed, &to).unwrap();
     assert!(
         install(&from, &root)
@@ -132,7 +155,11 @@ fn installs_under_the_id() {
             .contains("remove it first")
     );
     let reserved = MANIFEST.replace("com.example.pack", "net.chanfoo.nyaw.fake");
-    std::fs::write(&from, zip(&[("plugin.toml", &reserved), ("init.luau", "")])).unwrap();
+    std::fs::write(
+        &from,
+        zip(&[("plugin.toml", &reserved), ("init.luau", CODE)]),
+    )
+    .unwrap();
     assert!(install(&from, &root).unwrap_err().contains("reserved"));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -147,9 +174,13 @@ fn an_old_package_with_a_now_invalid_manifest_is_still_updated() {
     let old = MANIFEST.replace("name = \"Pack\"", "name = \"\"");
     assert_ne!(old, MANIFEST, "the manifest has a name to empty");
     let renamed = root.join("old-name.nyawplugin");
-    std::fs::write(&renamed, zip(&[("plugin.toml", &old), ("init.luau", "")])).unwrap();
+    std::fs::write(&renamed, zip(&[("plugin.toml", &old), ("init.luau", CODE)])).unwrap();
     let from = dir.join("update.nyawplugin");
-    std::fs::write(&from, zip(&[("plugin.toml", MANIFEST), ("init.luau", "")])).unwrap();
+    std::fs::write(
+        &from,
+        zip(&[("plugin.toml", MANIFEST), ("init.luau", CODE)]),
+    )
+    .unwrap();
     assert_eq!(
         install(&from, &root).unwrap(),
         renamed,
