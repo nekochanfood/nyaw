@@ -757,6 +757,53 @@ fn moving_the_grab_anchor_while_held_keeps_the_panel_in_place() {
     assert!(now.abs_diff_eq(moved, 1e-4), "{now} {moved}");
 }
 
+/// 幅に対する割合で基準を付け替えても、基準の向きは今の基準のまま（パネルは回らない）。
+#[test]
+fn moving_the_grab_anchor_across_keeps_its_orientation() {
+    let (_vr, mut ov) = setup();
+    let turn = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    ov.set_grab_anchor(0, Some(Pose::new(Vec3::X * 0.1, turn)));
+    let before = ov.panel(0).pose.orientation;
+    ov.move_grab_anchor_across(0, -0.25);
+    let anchor = ov.panel(0).grab_anchor.unwrap();
+    assert!(anchor.orientation.abs_diff_eq(turn, 1e-5), "{anchor:?}");
+    let after = ov.panel(0).pose.orientation;
+    assert!(after.abs_diff_eq(before, 1e-5), "{after} {before}");
+}
+
+/// 親に付いたパネルを掴んでいる間に基準を付け替えても、パネルは動かない（手の持つ基準もそのまま）。
+#[test]
+fn moving_the_grab_anchor_of_a_held_child_keeps_it_in_place() {
+    let (mut vr, mut ov) = setup();
+    ov.set_pointer_smoothing(0.0);
+    let child = ov
+        .add_panel(
+            &mut vr.backend,
+            "child",
+            Pose::new(Vec3::new(0.0, 0.0, -0.95), Quat::IDENTITY),
+            Vec2::new(0.2, 0.2),
+            (20, 20),
+        )
+        .unwrap();
+    ov.set_parent(
+        &mut vr.backend,
+        child,
+        Some(Parent {
+            panel: 0,
+            ..Default::default()
+        }),
+    );
+    ov.set_grab_anchor(child, Some(Pose::new(Vec3::X * 0.05, Quat::IDENTITY)));
+    controller(&mut vr, at(0.0, 0.0, 0.0), &[("squeeze/value", 1.0)]);
+    settle(&mut vr, &mut ov);
+    assert!(ov.grabbed(child));
+    let before = ov.panel(child).pose.position;
+    ov.move_grab_anchor_across(child, -0.25);
+    settle(&mut vr, &mut ov);
+    let now = ov.panel(child).pose.position;
+    assert!(now.abs_diff_eq(before, 1e-3), "{now} {before}");
+}
+
 /// レーザーを素通りさせるパネル（HUD）は指せず、後ろのパネルを指す。
 #[test]
 fn a_pass_through_panel_lets_the_laser_reach_what_is_behind() {

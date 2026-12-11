@@ -145,6 +145,12 @@ impl Database {
         Ok(root)
     }
 
+    /// テスト用。同梱の配列データ（`data`）をそのまま読み、ユーザーの設定ディレクトリへ展開しない。
+    #[cfg(test)]
+    pub(crate) fn bundled() -> io::Result<Self> {
+        Self::at(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data"))
+    }
+
     fn at(root: PathBuf) -> io::Result<Self> {
         let mut builder = Context::builder();
         builder.enable_default_includes(false);
@@ -657,11 +663,11 @@ impl Keyboard {
                 .any(|s| s.name() == Some("Caps_Lock"))
         };
         let shift = self.is_shift(code) && !caps;
+        // Shift として押している Shift があれば、単押し → 固定 → 解除と進める（Caps Lock として押した Shift は数えない）。
         if shift
-            && self
-                .held
-                .iter()
-                .any(|(held, _)| self.is_shift(held.to_evdev() as u16))
+            && self.held.iter().any(|(held, _)| {
+                !self.held_as_caps.contains(held) && self.is_shift(held.to_evdev() as u16)
+            })
         {
             if self.shift_once {
                 self.shift_once = false;
@@ -720,7 +726,10 @@ impl Keyboard {
         let mut retained = Vec::new();
         for (key, used) in std::mem::take(&mut self.held) {
             let code = key.to_evdev() as u16;
-            let release = if shift_only {
+            // Caps Lock として押した Shift（de(neo)）は、ほかのロックキーと同じく押したまま残す。
+            let release = if self.held_as_caps.contains(&key) {
+                false
+            } else if shift_only {
                 self.is_shift(code)
             } else {
                 self.is_shift(code)
@@ -744,6 +753,7 @@ impl Keyboard {
         self.state = self.machine.create_state();
         self.components = Components::default();
         self.held.clear();
+        self.held_as_caps.clear();
         self.shift_once = false;
         self.compose_state = self.compose.create_state();
         self.system_locks = (false, false);
@@ -792,7 +802,7 @@ mod tests {
 
     #[test]
     fn jis_conversion_keys_keep_their_evdev_codes_and_symbols() {
-        let database = Database::load().unwrap();
+        let database = Database::bundled().unwrap();
         for variant in ["", "kana", "OADG109A"] {
             let mut diagnostics = Vec::new();
             database.context.keymap_from_names(
@@ -850,7 +860,7 @@ mod tests {
 
     #[test]
     fn layouts_and_sticky_chords() {
-        let database = Database::load().unwrap();
+        let database = Database::bundled().unwrap();
         assert!(database.layouts.len() > 700);
         for (layout, variant, expected) in [
             ("us", "", "a"),
@@ -912,7 +922,7 @@ mod tests {
     #[test]
     fn a_shift_key_that_turns_into_another_symbol_while_shifted_still_latches() {
         // de(neo) の左 Shift は、Shift と押すと `Caps_Lock`。それでも単押しは次の 1 打だけ、二度押しは固定にする。
-        let database = Database::load().unwrap();
+        let database = Database::bundled().unwrap();
         for (variant, small, capital) in [("neo", "u", "U"), ("bone", "c", "C")] {
             let mut neo = database.keyboard(&Layout::new("de", variant)).unwrap();
             let (shift, a) = (neo.code("LFSH").unwrap(), neo.code("AC01").unwrap());
@@ -950,11 +960,32 @@ mod tests {
         let a = neo.code("AC01").unwrap();
         neo.click(a);
         assert_eq!(neo.click(a).unwrap().text, "U");
+
+        // 左 Shift の単押しを文字で使い切っても、Caps Lock として押した右 Shift は押したまま残る。
+        let mut neo = database.keyboard(&Layout::new("de", "neo")).unwrap();
+        let a = neo.code("AC01").unwrap();
+        neo.click(left);
+        neo.click(right);
+        assert!(neo.is_on(right));
+        neo.click(a);
+        assert!(!neo.is_on(left));
+        assert!(neo.is_on(right));
+        assert_eq!(neo.latch(right), Latch::Locked);
+        // 右 Shift を押したままでも、左 Shift は単押しから始まる。
+        neo.click(left);
+        assert_eq!(neo.latch(left), Latch::Once);
+        neo.click(a);
+        assert!(!neo.is_on(left));
+        assert!(neo.is_on(right));
+        // 右 Shift の再押下は、Caps Lock キーとして離す（Caps Lock は残る）。
+        neo.click(right);
+        assert!(!neo.is_on(right));
+        assert_ne!(neo.components.mods.0 & ModifierMask::LOCK.0, 0);
     }
 
     #[test]
     fn every_registered_layout_compiles_for_all_three_types() {
-        let database = Database::load().unwrap();
+        let database = Database::bundled().unwrap();
         let mut failures = Vec::new();
         for layout in &database.layouts {
             let keyboard = match database.keyboard(layout) {

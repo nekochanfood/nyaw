@@ -570,6 +570,13 @@ impl Keyboard {
             };
         }
         let locked = self.components.mods_locked.0;
+        if self.is_held_as_caps(code) {
+            return if locked & ModifierMask::LOCK.0 != 0 {
+                Latch::Locked
+            } else {
+                Latch::Off
+            };
+        }
         let lock = match self.symbol_name(code) {
             Some("Caps_Lock" | "Eisu_toggle") => Some(locked & ModifierMask::LOCK.0 != 0),
             Some("Num_Lock") => Some(locked & ModifierMask::MOD2.0 != 0),
@@ -592,7 +599,7 @@ mod tests {
     use crate::{Database, Layout};
 
     fn keyboard(name: &str, variant: &str) -> Keyboard {
-        Database::load()
+        Database::bundled()
             .unwrap()
             .keyboard(&Layout::new(name, variant))
             .unwrap()

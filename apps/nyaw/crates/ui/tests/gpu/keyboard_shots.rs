@@ -390,7 +390,9 @@ pub fn main() -> ExitCode {
                 }
                 redraw(&remote, name, |_| {});
                 // 左上の Esc の中ほどがキーの色になり、キーボードの地（カードの上の余白）の色と違えば描けている。
-                // 色や大きさの動きが済むよう、描けた絵が 0.6 秒変わらなくなるまで待って写す。
+                // 色や大きさの動きが済むよう、描けた絵が 0.6 秒変わらなくなるまで待って写す。この待ちの期限は、
+                // 大きさの待ちとは別に、描き直した絵が届いてから数える。
+                let settle = Instant::now() + Duration::from_secs(5);
                 let mut last: Option<(Vec<u8>, Instant)> = None;
                 loop {
                     let still = {
@@ -422,7 +424,7 @@ pub fn main() -> ExitCode {
                         last = None;
                     }
                     assert!(
-                        Instant::now() < deadline,
+                        Instant::now() < settle,
                         "{name}: the keys were never drawn"
                     );
                     std::thread::sleep(Duration::from_millis(20));

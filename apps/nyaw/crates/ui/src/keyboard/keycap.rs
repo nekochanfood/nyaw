@@ -178,13 +178,20 @@ fn ink_mark(ink: swap::Ink, color: u32, name: &str) -> gpui::AnyElement {
         .into_any_element()
 }
 
+/// 消灯中の点（キーボードの地の色）と見分けられる、点灯中の点の色とのコントラストの下限。
+const DOT_LIT_VS_OFF: f32 = 1.5;
+
 /// 固定の点の色。点は押下中の色のキーに載るため、その色と 3:1（WCAG の図形のコントラスト）以上の差がある色を選ぶ。
+/// 単押し（押下中の色で点は消灯）と見分けられるよう、消灯中の点の色（キーボードの地の色）とも差のある色にする。
 /// アクセントの塗りの色、アクセントの字の色、キーの字の色の順に試す（パーソナルカラーを無彩色にした場合などは、
 /// キーの字の色になる）。どれも見分けにくいとき（テーマを切り替えている途中など）は、白と黒の差の大きいほうにする。
 fn latch_dot_color(theme: &Theme) -> u32 {
     [theme.accent_solid, theme.accent_text, theme.neutral_text]
         .into_iter()
-        .find(|&color| design::contrast(color, theme.key_active) >= 3.0)
+        .find(|&color| {
+            design::contrast(color, theme.key_active) >= 3.0
+                && design::contrast(color, theme.key_deck) >= DOT_LIT_VS_OFF
+        })
         .unwrap_or_else(|| {
             let (white, black) = (0xffff_ffff, 0x0000_00ff);
             if design::contrast(white, theme.key_active)
@@ -207,6 +214,11 @@ mod tests {
             // 既定のアクセントでは、点はアクセントの色のまま、押下中のキーと見分けられる。
             let theme = Theme::of(mode);
             let dot = latch_dot_color(&theme);
+            // 既定のテーマでは、消灯中の点との差を見なくても同じ色になる（既定の見た目は変わらない）。
+            let pressed_only = [theme.accent_solid, theme.accent_text, theme.neutral_text]
+                .into_iter()
+                .find(|&color| design::contrast(color, theme.key_active) >= 3.0);
+            assert_eq!(Some(dot), pressed_only, "{mode:?}");
             assert!(
                 dot == theme.accent_solid || dot == theme.accent_text,
                 "{mode:?}"
@@ -231,6 +243,18 @@ mod tests {
             let dot = latch_dot_color(&fading);
             assert!(dot == 0xffff_ffff || dot == 0x0000_00ff, "{mode:?}");
             assert!(design::contrast(dot, fading.key_active) >= 3.0, "{mode:?}");
+            // 消灯中の点と同じ色のアクセント（プラグインのテーマ）では、点灯中の点を次の候補の色にする。
+            let deck = Theme {
+                accent_solid: theme.key_deck,
+                ..theme
+            };
+            let dot = latch_dot_color(&deck);
+            assert_ne!(dot, deck.key_deck, "{mode:?}");
+            assert!(
+                design::contrast(dot, deck.key_deck) >= DOT_LIT_VS_OFF,
+                "{mode:?}"
+            );
+            assert!(design::contrast(dot, deck.key_active) >= 3.0, "{mode:?}");
         }
     }
 }
