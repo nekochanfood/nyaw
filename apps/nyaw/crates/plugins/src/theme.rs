@@ -41,6 +41,10 @@ pub(crate) fn read(files: &[(String, Vec<u8>)]) -> Result<Vec<PluginTheme>, Stri
         if themes.len() >= MAX_THEMES {
             return Err(format!("too many themes (at most {MAX_THEMES})"));
         }
+        // パッケージの中で、違う項目が同じパスになることがあるので、同じ ID は 1 つに限る。
+        if themes.iter().any(|t: &PluginTheme| t.id == id) {
+            return Err(format!("{path}: the theme id {id:?} is used twice"));
+        }
         let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8"))?;
         themes.push(parse(id, text).map_err(|e| format!("{path}: {e}"))?);
     }
@@ -140,6 +144,11 @@ mod tests {
         let error = |path: &str, text: &str| read(&files(&[(path, text)])).unwrap_err();
         assert!(error("themes/Ocean.toml", "name = \"x\"").contains("theme id"));
         assert!(error("themes/a.toml", "").contains("name is required"));
+        let twice = read(&files(&[
+            ("themes/a.toml", "name = \"A\""),
+            ("themes/a.toml", "name = \"B\""),
+        ]));
+        assert!(twice.unwrap_err().contains("used twice"));
         assert!(error("themes/a.toml", "name = \"x\"\nmood = 1").contains("unknown key"));
         assert!(
             error("themes/a.toml", "name = \"x\"\n[dark]\nnope = \"#000000\"")
