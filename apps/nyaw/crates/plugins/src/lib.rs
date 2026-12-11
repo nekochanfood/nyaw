@@ -475,6 +475,14 @@ fn refresh_approvals(on_disk: Approvals, cx: &mut App) {
         for key in changed {
             plugins.request_reload(&key);
         }
+        // 許可を取り消したプラグインの WebSocket は、読み直すのを待たずに閉じる（落とすと閉じる）。
+        let list = &plugins.list;
+        let approvals = &plugins.approvals;
+        plugins.sockets.retain(|_, (key, _, _)| {
+            list.iter()
+                .find(|p| &p.key() == key)
+                .is_some_and(|p| allowed_by(p, approvals))
+        });
     });
 }
 
@@ -1610,8 +1618,13 @@ fn send_requests(key: &str, cx: &mut App) {
 /// プラグインが今つないでよいか（インストールしたものは、今の許可で有効になっていること。ほかの nyaw が許可を
 /// 取り消し、読み直す前の VM が頼んだ通信はしない）。
 fn may_connect(plugin: &Plugin, plugins: &Plugins) -> bool {
+    allowed_by(plugin, &plugins.approvals)
+}
+
+/// [`may_connect`] の、許可 `approvals` で調べる形。
+fn allowed_by(plugin: &Plugin, approvals: &Approvals) -> bool {
     plugin.source != Source::Installed
-        || (plugin.manifest.as_ref()).is_some_and(|m| approved(m, &plugin.dir, &plugins.approvals))
+        || (plugin.manifest.as_ref()).is_some_and(|m| approved(m, &plugin.dir, approvals))
 }
 
 /// プラグイン `key` が頼んだ WebSocket を開き、送信と閉じる頼みを渡す。知らせ（つながった、受け取った、閉じた）は、
@@ -1626,22 +1639,23 @@ fn open_sockets(key: &str, cx: &mut App) {
         return;
     };
     for (id, url) in opened {
-        let (tx, rx) = std::sync::mpsc::channel();
-        if !allowed {
-            let reason = "the plugin is no longer enabled".to_string();
-            let _ = tx.send(net::websocket::Event::Closed(reason));
-        } else {
-            let socket = net::websocket::connect(url, move |event| {
-                let _ = tx.send(event);
-            });
+        let rx = if allowed {
+            let (socket, rx) = net::websocket::connect(url);
             cx.update_global::<Plugins, _>(|plugins, _| {
                 plugins
                     .sockets
                     .insert(id, (key.to_string(), generation, socket));
             });
-        }
+            rx
+        } else {
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            let reason = "the plugin is no longer enabled".to_string();
+            let _ = tx.send(net::websocket::Event::Closed(reason));
+            rx
+        };
         // 知らせは、つないでいるスレッドから起こさず、メインスレッドで [`SOCKET_POLL`] ごとに取りに行く（GPUI のタスクを
-        // ほかのスレッドから起こさない）。断ったものは、少し待ってから閉じた知らせを渡す。
+        // ほかのスレッドから起こさない）。1 回に渡すのは [`SOCKET_EVENTS`] 件までにし、入力や描画に戻る。断ったものは、
+        // 少し待ってから閉じた知らせを渡す。
         let owner = key.to_string();
         cx.spawn(async move |cx| {
             if !allowed {
@@ -1649,7 +1663,7 @@ fn open_sockets(key: &str, cx: &mut App) {
             }
             loop {
                 cx.background_executor().timer(SOCKET_POLL).await;
-                loop {
+                for _ in 0..SOCKET_EVENTS {
                     let event = match rx.try_recv() {
                         Ok(event) => event,
                         Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -1668,11 +1682,13 @@ fn open_sockets(key: &str, cx: &mut App) {
     cx.update_global::<Plugins, _>(|plugins, _| {
         for op in ops {
             match op {
-                vm::SocketOp::Send(id, text) => {
+                // 許可が無ければ送らない（閉じる頼みは受け付ける）。
+                vm::SocketOp::Send(id, text) if allowed => {
                     if let Some((_, _, socket)) = plugins.sockets.get(&id) {
                         socket.send(text);
                     }
                 }
+                vm::SocketOp::Send(..) => {}
                 vm::SocketOp::Close(id) => {
                     if let Some((_, _, socket)) = plugins.sockets.get(&id) {
                         socket.close();
@@ -1697,6 +1713,8 @@ fn socket_event(key: &str, generation: u64, id: u64, event: net::websocket::Even
                 Ok(reply) => reply,
                 Err(e) => {
                     plugin.fail(e.to_string());
+                    // 止めたプラグインの WebSocket も閉じる。
+                    plugins.prune(key);
                     None
                 }
             }
@@ -1708,8 +1726,9 @@ fn socket_event(key: &str, generation: u64, id: u64, event: net::websocket::Even
     }
 }
 
-/// WebSocket の知らせを取りに行く間隔。
+/// WebSocket の知らせを取りに行く間隔と、1 回に渡す知らせの数。
 const SOCKET_POLL: Duration = Duration::from_millis(30);
+const SOCKET_EVENTS: usize = 32;
 
 /// 送らずに断った要求に失敗を渡すまでの間（すぐ頼み直すプラグインが、メインスレッドを使い続けないため）。
 const REFUSED_DELAY: Duration = Duration::from_millis(250);
@@ -1736,6 +1755,8 @@ fn respond(
                 Ok(reply) => reply,
                 Err(e) => {
                     plugin.fail(e.to_string());
+                    // 止めたプラグインの WebSocket も閉じる。
+                    plugins.prune(key);
                     None
                 }
             }

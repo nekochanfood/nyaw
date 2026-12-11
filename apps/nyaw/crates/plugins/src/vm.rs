@@ -460,24 +460,26 @@ impl Vm {
                     "{url:?} is not one of the origins in plugin.toml connect"
                 ));
             }
-            if shared.sockets.borrow().len() >= MAX_SOCKETS {
-                return fail(format!("more than {MAX_SOCKETS} sockets are open"));
-            }
+            // 関数は、`sockets` を借りる前に取り出す（`handlers` の `__index` が WebSocket の操作を呼んでも、
+            // 借りたままにしない）。数の上限は、取り出した後に確かめる。
             let get = |name: &str| -> mlua::Result<Option<Function>> {
                 match &handlers {
                     Some(t) => t.get(name),
                     None => Ok(None),
                 }
             };
+            let handlers = SocketHandlers {
+                on_open: get("on_open")?,
+                on_message: get("on_message")?,
+                on_close: get("on_close")?,
+            };
+            let mut sockets = shared.sockets.borrow_mut();
+            if sockets.len() >= MAX_SOCKETS {
+                return fail(format!("more than {MAX_SOCKETS} sockets are open"));
+            }
             let id = NEXT_TIMER.fetch_add(1, Ordering::Relaxed);
-            shared.sockets.borrow_mut().insert(
-                id,
-                SocketHandlers {
-                    on_open: get("on_open")?,
-                    on_message: get("on_message")?,
-                    on_close: get("on_close")?,
-                },
-            );
+            sockets.insert(id, handlers);
+            drop(sockets);
             shared.opened.borrow_mut().push((id, url));
             Ok(id)
         };
@@ -507,8 +509,11 @@ impl Vm {
         ws.set(
             "close",
             lua.create_function(move |_, id: u64| {
-                if shared.sockets.borrow().contains_key(&id) {
-                    shared.socket_ops.borrow_mut().push(SocketOp::Close(id));
+                // 同じ WebSocket を閉じる頼みは 1 つにまとめる（送信の数の上限に達していても、最初の 1 つは受け付ける）。
+                let open = shared.sockets.borrow().contains_key(&id);
+                let mut ops = shared.socket_ops.borrow_mut();
+                if open && !ops.contains(&SocketOp::Close(id)) {
+                    ops.push(SocketOp::Close(id));
                 }
                 Ok(())
             })?,
