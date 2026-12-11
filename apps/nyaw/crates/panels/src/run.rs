@@ -495,16 +495,13 @@ pub fn run_shell(
                         slots.last[panel] = None;
                     }
                     if others {
-                        // 状態は任意のパネルに表示されうるため、他パネルも再描画する（1 フレームに 1 枚ずつ）。
-                        for &p in &slots.open {
-                            let t = &mut slots.drawn[p];
-                            if p != panel
-                                && let Some(t) = t
-                            {
-                                *t = t.checked_sub(IDLE_MAX).unwrap_or(*t);
-                                slots.idle[p] = Duration::ZERO;
-                            }
-                        }
+                        redraw_others(
+                            &slots.open,
+                            &mut slots.drawn,
+                            &mut slots.idle,
+                            panel,
+                            &failing,
+                        );
                     }
                     match frame {
                         // 開直後はウィンドウサイズの反映が間に合わず 1x1 で描画される。送出せず次フレームで再描画する。
@@ -627,7 +624,6 @@ pub fn run_shell(
     });
 }
 
-/// イベントループを閉じる前に、受け付けた設定の保存が完了するのを上限まで待つ。
 /// 読み戻しに失敗した `panel` を描き直す。最初の失敗は次のフレームで、続く失敗は少なくとも `IDLE_REDRAW` の間隔で。
 fn retry(
     failing: &mut HashSet<PanelId>,
@@ -643,6 +639,27 @@ fn retry(
     }
 }
 
+/// 状態は任意のパネルに表示されうるため、`panel` の状態が変わったら他パネルも再描画する（1 フレームに 1 枚ずつ）。
+/// 読み戻しの失敗が続くパネル（`failing`）は、再試行の間隔（`retry`）を保つため描き直しを早めない。
+fn redraw_others(
+    open: &[PanelId],
+    drawn: &mut [Option<Instant>],
+    idle: &mut [Duration],
+    panel: PanelId,
+    failing: &HashSet<PanelId>,
+) {
+    for &p in open {
+        if p != panel
+            && !failing.contains(&p)
+            && let Some(t) = &mut drawn[p]
+        {
+            *t = t.checked_sub(IDLE_MAX).unwrap_or(*t);
+            idle[p] = Duration::ZERO;
+        }
+    }
+}
+
+/// イベントループを閉じる前に、受け付けた設定の保存が完了するのを上限まで待つ。
 fn flush_config(kernel: &Kernel) {
     if let Some(store) = kernel.config_store()
         && !store.flush()

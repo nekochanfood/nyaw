@@ -189,12 +189,14 @@ pub fn main() -> ExitCode {
                 kernel::vr::Vec3::NEG_Z,
                 (close - hand.aim.position).normalize(),
             );
-            hand.send();
             let red = || {
                 let m = observer.lock().unwrap();
                 let [r, g, b, _] = m.overlays[2].texture.as_ref().unwrap().pixel(944, 72);
                 i32::from(r) - i32::from(g).max(i32::from(b)) > 80
             };
+            // ホバーする前は赤くない（赤いのがホバーのためだと分かるように）。
+            assert!(!red(), "close button is red before hover");
+            hand.send();
             wait("close button turns red on hover", red);
             save(
                 observer.lock().unwrap().overlays[2]

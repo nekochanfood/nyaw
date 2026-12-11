@@ -111,8 +111,9 @@ fn scale_alpha(color: u32, opacity: f32) -> u32 {
     color & !0xff | alpha
 }
 
-/// 0xRRGGBBAA を OKLab 空間で混色する（アルファは線形補間）。
+/// 0xRRGGBBAA を OKLab 空間で混色する（アルファは線形補間）。`t` は 0〜1 に収め、NaN は 0（`a` のまま）として扱う。
 pub fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
     let lab = |c: u32| -> Oklab {
         let s: Srgb<f32> = Srgb::<u8>::from(c >> 8).into_format();
         Oklab::from_color(s)
@@ -2201,6 +2202,15 @@ mod tests {
         // Ghost: 静止色は透明。ホバーへの遷移途中の背景は半透明であるべき。
         let mid = mix(0x80808000, 0x808080ff, 0.5);
         assert_eq!(mid & 0xff, 0x80, "{mid:08x}");
+    }
+
+    #[test]
+    fn mix_keeps_out_of_range_progress_at_the_ends() {
+        let (a, b) = (0x204060ff, 0xc0a08040);
+        assert_eq!(mix(a, b, -0.5), mix(a, b, 0.0));
+        assert_eq!(mix(a, b, 1.5), mix(a, b, 1.0));
+        assert_eq!(mix(a, b, f32::INFINITY), mix(a, b, 1.0));
+        assert_eq!(mix(a, b, f32::NAN), mix(a, b, 0.0));
     }
 
     #[test]

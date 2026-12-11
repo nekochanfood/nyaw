@@ -623,7 +623,14 @@ impl Keyboard {
     /// 単独入力は on → off、組み合わせに使用した解除はストロークを生成しない。
     pub fn click(&mut self, code: u16) -> Option<Stroke> {
         let key = Keycode::from_evdev(u32::from(code));
-        let shift = self.is_shift(code);
+        // 押していない反対側の Shift が今 `Caps_Lock` なら（de(neo) の両 Shift）、Shift の固定ではなく Caps Lock の
+        // 操作として XKB に渡す。押している Shift の再押下は、`Caps_Lock` でも固定の操作のまま。
+        let caps = !self.held.iter().any(|(k, _)| *k == key)
+            && self
+                .symbols(code)
+                .iter()
+                .any(|s| s.name() == Some("Caps_Lock"));
+        let shift = self.is_shift(code) && !caps;
         if shift
             && self
                 .held
@@ -895,6 +902,17 @@ mod tests {
             assert_eq!(neo.latch(shift), Latch::Off);
             assert_eq!(neo.click(a).unwrap().text, small);
         }
+        // de(neo) は、片方の Shift を押した状態で反対側の Shift を押すと Caps Lock を切り替える。
+        let mut neo = database.keyboard(&Layout::new("de", "neo")).unwrap();
+        let (left, right) = (neo.code("LFSH").unwrap(), neo.code("RTSH").unwrap());
+        neo.click(left);
+        neo.click(right);
+        assert_ne!(neo.components.mods.0 & ModifierMask::LOCK.0, 0);
+        assert_ne!(neo.latch(left), Latch::Locked);
+        // 次の 1 打で Shift の単押しが外れた後も、Caps Lock は残る。
+        let a = neo.code("AC01").unwrap();
+        neo.click(a);
+        assert_eq!(neo.click(a).unwrap().text, "U");
     }
 
     #[test]

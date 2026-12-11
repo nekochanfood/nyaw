@@ -218,7 +218,14 @@ impl RenderOnce for ShapedButton {
             .ripple
             .filter(|_| animated && live)
             .filter(|(_, start)| {
-                super::ripple_frame(start.elapsed().as_secs_f32() * 1000., 0.).is_some()
+                super::ripple_frame(
+                    crate::drive::now()
+                        .saturating_duration_since(*start)
+                        .as_secs_f32()
+                        * 1000.,
+                    0.,
+                )
+                .is_some()
             });
         if ripple.is_some() {
             super::keep_drawing(window, cx);
@@ -254,9 +261,13 @@ impl RenderOnce for ShapedButton {
                             .iter()
                             .map(|&(x, y)| (x - f32::from(local.x)).hypot(y - f32::from(local.y)))
                             .fold(0., f32::max);
-                        if let Some((r, alpha)) =
-                            super::ripple_frame(start.elapsed().as_secs_f32() * 1000., reach)
-                        {
+                        if let Some((r, alpha)) = super::ripple_frame(
+                            crate::drive::now()
+                                .saturating_duration_since(start)
+                                .as_secs_f32()
+                                * 1000.,
+                            reach,
+                        ) {
                             let circle = Bounds::new(
                                 origin - point(px(r), px(r)),
                                 size(px(2. * r), px(2. * r)),
@@ -302,10 +313,12 @@ impl RenderOnce for ShapedButton {
                     .0
                     .retain(|_, (_, _, o)| o.entity_id() != owner);
             }
-            if current.hover || current.pressed {
+            // 押していた間の波紋も消し、押せるボタンへ戻したときに続きを描かないようにする。
+            if current.hover || current.pressed || current.ripple.is_some() {
                 state.update(cx, |s, _| {
                     s.hover = false;
                     s.pressed = false;
+                    s.ripple = None;
                 });
             }
             return base;
@@ -545,6 +558,47 @@ mod tests {
         cx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
         cx.run_until_parked();
         assert_eq!(tips(cx), 0);
+    }
+    #[gpui::test]
+    fn a_ripple_cut_by_turning_inert_does_not_come_back(cx: &mut gpui::TestAppContext) {
+        struct Sample(Rc<Cell<bool>>);
+        impl Render for Sample {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let button = shaped_button(
+                    &Theme::DARK,
+                    "sample",
+                    vec![(0., 0.), (80., 0.), (80., 80.), (0., 80.)],
+                    8.,
+                )
+                .w(px(80.))
+                .h(px(80.));
+                div().child(if self.0.get() { button.inert() } else { button })
+            }
+        }
+        cx.update(|cx| cx.set_global(crate::Motion::default()));
+        crate::drive::hold();
+        let inert = Rc::new(Cell::new(false));
+        let (view, cx) = cx.add_window_view(|_, _| Sample(inert.clone()));
+        cx.run_until_parked();
+        let at = cx.debug_bounds("sample").unwrap().center();
+        cx.simulate_mouse_down(at, MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+        let animating = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| !cx.global::<crate::Motion>().animating.is_empty())
+        };
+        assert!(animating(cx));
+        // 描き直しの予約は、フレームループの代わりに毎回空にしてから確かめる。
+        let redraw = |inert_now: bool, cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| cx.global_mut::<crate::Motion>().animating.clear());
+            inert.set(inert_now);
+            cx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+            cx.run_until_parked();
+        };
+        redraw(true, cx);
+        assert!(!animating(cx));
+        // 波紋の時間が残っているうちに押せるボタンへ戻しても、切った波紋の続きは描かない。
+        redraw(false, cx);
+        assert!(!animating(cx));
     }
     #[test]
     fn corners_and_notch_use_the_same_rounded_outline() {

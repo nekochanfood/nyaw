@@ -55,21 +55,26 @@ fn redraw(
     what: &str,
     prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
 ) {
-    let drawn = on_app(remote, move |cx| {
-        prepare(cx);
-        let state = cx
-            .default_global::<PanelControl>()
-            .panels
-            .entry(KEYBOARD)
-            .or_default();
-        state.redraw = true;
-        let drawn = state.drawn;
-        cx.refresh_windows();
-        drawn
-    });
-    // 期限は、届いたと分かった問い合わせの答えにも掛ける（期限を過ぎて届いたコマは使わない）。問い合わせの答えも
-    // 残り時間しか待たない。
+    // 期限は描き直しを頼む前から数え、頼む呼び出しの答えも、届いたと分かった問い合わせの答えも残り時間しか待たない
+    // （期限を過ぎて届いたコマは使わない）。
     let deadline = Instant::now() + Duration::from_secs(5);
+    let drawn = on_app_within(
+        remote,
+        deadline.saturating_duration_since(Instant::now()),
+        move |cx| {
+            prepare(cx);
+            let state = cx
+                .default_global::<PanelControl>()
+                .panels
+                .entry(KEYBOARD)
+                .or_default();
+            state.redraw = true;
+            let drawn = state.drawn;
+            cx.refresh_windows();
+            drawn
+        },
+    )
+    .unwrap_or_else(|| panic!("{what}: the redraw request was not answered in time"));
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         let received = on_app_within(remote, left, |cx| {
@@ -452,18 +457,20 @@ pub fn main() -> ExitCode {
             // から離す（読まれる前に離すと、押したことが届かない）。
             let click = |hand: &mut common::Vr, want: Latch| {
                 hand.set("trigger/value", 1.);
+                // 問い合わせの答えも残り時間しか待たず、答えが届いた時刻でも期限を確かめる。
                 let deadline = Instant::now() + Duration::from_secs(5);
                 loop {
-                    let latch = on_app(&remote, |cx| {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    let latch = on_app_within(&remote, left, |cx| {
                         ui::keyboard::shown_keyboard(cx, |k| k.latch(k.code("LFSH").unwrap()))
                     });
-                    if latch == Some(want) {
-                        break;
-                    }
                     assert!(
-                        Instant::now() < deadline,
+                        latch.is_some() && Instant::now() < deadline,
                         "Shift never became {want:?} (now {latch:?})"
                     );
+                    if latch.flatten() == Some(want) {
+                        break;
+                    }
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 // 離したことは、続く `step` の描画で読まれる（フレームは入力を読んでから描く）。`step` はその描画の絵が
