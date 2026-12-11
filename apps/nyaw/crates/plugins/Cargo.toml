@@ -24,5 +24,7 @@ ui.workspace = true
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
+# WebSocket のテストのサーバー（net と同じ版）
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 gpui = { workspace = true, features = ["test-support"] }
 kernel = { workspace = true, features = ["test-support"] }

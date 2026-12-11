@@ -1730,3 +1730,63 @@ fn plugins_without_origins_have_no_http(cx: &mut TestAppContext) {
     cx.update(|cx| load_now(&dir, Source::Dev, cx));
     assert_eq!(cx.update(|cx| list(cx)[0].error.clone()), None);
 }
+
+/// ループバックの WebSocket のサーバー: 受け取った文に `echo: ` を付けて返す（オリジン）。
+fn ws_server() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("ws://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut socket = tungstenite::accept(stream).unwrap();
+        while let Ok(message) = socket.read() {
+            if let tungstenite::Message::Text(t) = message {
+                let reply = tungstenite::Message::text(format!("echo: {t}"));
+                if socket.send(reply).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    origin
+}
+
+/// 宣言したつなぐ先へ WebSocket を開き、つながったら送り、受け取った文で関数を呼ぶ。閉じると閉じた知らせを渡す。
+#[gpui::test]
+fn websockets_open_send_receive_and_close(cx: &mut TestAppContext) {
+    let origin = ws_server();
+    let code = format!(
+        r#"
+local got = "none"
+local socket = nil
+nyaw.page {{ title = "Ws", render = function()
+    return nyaw.ui.column {{
+        nyaw.ui.text(got, {{ id = "ws-" .. got }}),
+        nyaw.ui.button {{ id = "open", label = "Open", on_press = function()
+            socket = nyaw.ws.connect("{origin}", {{
+                on_open = function() nyaw.ws.send(socket, "hi") end,
+                on_message = function(text) got = text:gsub("[^%w]", "_"); nyaw.ws.close(socket) end,
+                on_close = function() got = got .. "_closed" end,
+            }})
+        end }},
+    }}
+end }}
+"#
+    );
+    let dir = plugin_dir("ws", "com.example.ws", &code);
+    let manifest = format!(
+        "id = \"com.example.ws\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\nconnect = [\"{origin}\"]\n"
+    );
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    let cx = open(cx, &dir, "com.example.ws");
+    click(cx, "open");
+    for _ in 0..200 {
+        cx.executor().advance_clock(Duration::from_millis(40));
+        cx.run_until_parked();
+        if cx.debug_bounds("ws-echo__hi_closed").is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let error = cx.update(|_, cx| list(cx)[0].error.clone());
+    assert!(cx.debug_bounds("ws-echo__hi_closed").is_some(), "{error:?}");
+}
