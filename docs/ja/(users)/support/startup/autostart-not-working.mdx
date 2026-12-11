@@ -8,23 +8,22 @@ env: [runtime]
 <Env runtime="steamvr">
   <Answer>
 
-  自動起動の登録が無効になっているか、登録したパスが古くなっています。次の順に確認して、必要なら登録し直してください。
+  自動起動の登録が無効になっているか、登録したパスが古くなっています。次の点を確認して、必要なら登録し直してください。
 
   </Answer>
 
-  <Steps>
-    <Step title="SteamVR の設定で nyaw は有効ですか？">
-      SteamVR の設定で、スタートアップオーバーレイアプリとして nyaw が有効になっているか確認します。
-    </Step>
-    <Step title="nyaw の場所やファイル名を変えていませんか？">
-      変えた場合は登録したパスが古くなっています。SteamVR を起動した状態で次のコマンドを順に実行し、登録し直します。
+  ### SteamVR の設定で nyaw は有効ですか？ [!toc]
 
-      ```bash
-      nyaw --steamvr-autostart=off
-      nyaw --steamvr-autostart=on
-      ```
-    </Step>
-  </Steps>
+  SteamVR の設定で、スタートアップオーバーレイアプリとして nyaw が有効になっているか確認します。
+
+  ### nyaw の場所やファイル名を変えていませんか？ [!toc]
+
+  変えた場合は登録したパスが古くなっています。SteamVR を起動した状態で次のコマンドを順に実行し、登録し直します。
+
+  ```bash
+  nyaw --steamvr-autostart=off
+  nyaw --steamvr-autostart=on
+  ```
 </Env>
 
 <Env runtime="openxr">

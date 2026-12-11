@@ -18,37 +18,35 @@ env: [os, wm]
 <Env os="linux" wm="kde gnome">
   <Answer>
 
-  Screen sharing has not been allowed, or a service it needs is not running. Check the following in order.
+  Screen sharing has not been allowed, or a service it needs is not running. Check the following.
 
   </Answer>
 
-  <Steps>
-    <Step title="Did you allow sharing in the prompt on your PC?">
-      The first time you mirror a screen, a sharing prompt appears on your PC. Choose the screen to mirror and allow it.
-    </Step>
-    <Step title="Are the portal and PipeWire running?">
-      Check that <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> and PipeWire are running.
-    </Step>
-  </Steps>
+  ### Did you allow sharing in the prompt on your PC? [!toc]
+
+  The first time you mirror a screen, a sharing prompt appears on your PC. Choose the screen to mirror and allow it.
+
+  ### Are the portal and PipeWire running? [!toc]
+
+  Check that <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> and PipeWire are running.
 </Env>
 
 <Env os="linux" wm="wlroots">
   <Answer>
 
-  Check whether your compositor's screen capture (screencopy) or portal sharing is available, in the following order.
+  Check whether your compositor's screen capture (screencopy) or portal sharing is available.
 
   </Answer>
 
   On compositors that support screencopy, such as sway, nyaw captures the screen directly over Wayland.
 
-  <Steps>
-    <Step title="Does your compositor support screencopy?">
-      Check that `zwlr_screencopy_manager_v1` is enabled in your compositor.
-    </Step>
-    <Step title="Are you sharing through a portal?">
-      If so, check that `xdg-desktop-portal-wlr` (or your compositor's portal) and PipeWire are running.
-    </Step>
-  </Steps>
+  ### Does your compositor support screencopy? [!toc]
+
+  Check that `zwlr_screencopy_manager_v1` is enabled in your compositor.
+
+  ### Are you sharing through a portal? [!toc]
+
+  If so, check that `xdg-desktop-portal-wlr` (or your compositor's portal) and PipeWire are running.
 </Env>
 
 <Env os="linux" wm="x11">

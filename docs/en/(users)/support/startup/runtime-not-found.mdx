@@ -7,38 +7,36 @@ env: [runtime]
 
 <Answer>
 
-Start your VR runtime, then start nyaw again. If the message still appears, check the following in order.
+Start your VR runtime, then start nyaw again. If the message still appears, check the following.
 
 </Answer>
 
 <Env runtime="steamvr">
-  <Steps>
-    <Step title="Is SteamVR running?">
-      Start SteamVR, make sure it detects your headset, then start nyaw again.
-    </Step>
-    <Step title="Is another VR runtime selected?">
-      If more than one runtime is installed, start nyaw with SteamVR specified:
+  ### Is SteamVR running? [!toc]
 
-      ```bash
-      nyaw --openvr
-      ```
-    </Step>
-  </Steps>
+  Start SteamVR, make sure it detects your headset, then start nyaw again.
+
+  ### Is another VR runtime selected? [!toc]
+
+  If more than one runtime is installed, start nyaw with SteamVR specified:
+
+  ```bash
+  nyaw --openvr
+  ```
 </Env>
 
 <Env runtime="openxr">
-  <Steps>
-    <Step title="Is your OpenXR runtime running?">
-      Start your runtime (such as Monado or WiVRn) and make sure it is registered as the active runtime.
-    </Step>
-    <Step title="Are you using SteamVR's OpenXR runtime?">
-      SteamVR's OpenXR runtime does not support overlays (`XR_EXTX_overlay`). To use SteamVR, start nyaw through OpenVR:
+  ### Is your OpenXR runtime running? [!toc]
 
-      ```bash
-      nyaw --openvr
-      ```
-    </Step>
-  </Steps>
+  Start your runtime (such as Monado or WiVRn) and make sure it is registered as the active runtime.
+
+  ### Are you using SteamVR's OpenXR runtime? [!toc]
+
+  SteamVR's OpenXR runtime does not support overlays (`XR_EXTX_overlay`). To use SteamVR, start nyaw through OpenVR:
+
+  ```bash
+  nyaw --openvr
+  ```
 </Env>
 
 ## Related information
