@@ -42,7 +42,12 @@ test("特徴のカルーセルを動かしている間も、ページは横に�
         sample.over = now;
         // 失敗したときに、どの要素がはみ出したかを示す
         sample.offenders = [...document.querySelectorAll("section[aria-labelledby=highlights] *")]
-          .filter((el) => el.getBoundingClientRect().right > root.clientWidth + 0.5)
+          // 絵の並びは、その外側の箱が切るので除く
+          .filter(
+            (el) =>
+              !el.closest(".highlights-fade") &&
+              el.getBoundingClientRect().right > root.clientWidth + 0.5,
+          )
           .slice(0, 5)
           .map((el) => `${el.tagName.toLowerCase()}.${el.className}`.slice(0, 80));
       }
