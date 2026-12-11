@@ -102,13 +102,10 @@ mod tests {
 
     #[test]
     fn reads_themes_and_keeps_unlisted_roles() {
-        let themes = read(&files(&[
-            ("init.luau", ""),
-            (
-                "themes/ocean.toml",
-                "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n",
-            ),
-        ]))
+        let themes = read(&files(&[(
+            "themes/ocean.toml",
+            "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n",
+        )]))
         .unwrap();
         assert_eq!(themes.len(), 1);
         let ocean = &themes[0];

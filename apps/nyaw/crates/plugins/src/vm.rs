@@ -116,7 +116,8 @@ impl Vm {
         permissions: &[String],
     ) -> Result<Self, String> {
         let file = |name: &str| files.iter().find(|(p, _)| p == name).map(|(_, b)| b);
-        let code = file("init.luau").ok_or("init.luau is missing")?;
+        // コードの無いプラグイン（テーマだけのものなど）は、`init.luau` を置かなくてよい（何も実行しない）。
+        let code: &[u8] = file("init.luau").map_or(&[], |b| b.as_slice());
         let mut texts = HashMap::new();
         for (path, bytes) in files {
             let Some(lang) = path
@@ -147,7 +148,7 @@ impl Vm {
         vm.prepare(plugin, permissions).map_err(|e| e.to_string())?;
         vm.shared.loading.set(true);
         let loaded = vm.with_budget(LOAD_BUDGET, || {
-            vm.lua.load(code.as_slice()).set_name("@init.luau").exec()
+            vm.lua.load(code).set_name("@init.luau").exec()
         });
         vm.shared.loading.set(false);
         loaded.map_err(|e| e.to_string())?;
