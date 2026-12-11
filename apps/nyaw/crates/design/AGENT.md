@@ -24,7 +24,7 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 
 ### プラグインのテーマ
 
-`Theme::set_custom` で、プラグインのテーマ（ダークとライトの役割の色）を今のテーマにできる（`custom.rs`）。`Theme::current` はその上にダークとライトの切り替えとパーソナルカラー（`Theme::accented`）をかける。プラグインのテーマは実行時に作るので、ビルド時と同じ規則（`CONTRAST_RULES`。`build.rs` が tokens.json から作る）を `Theme::check` で当てる（式はビルド時と同じ WCAG のコントラスト比。組み込みのテーマが実行時の検査も通ることをテストで確かめる）。役割の名前（`ROLES`）で色を上書きするのは `Theme::with_roles`。`Theme::of` は組み込みのテーマを返すので、AOD の黒地などの固定の色はプラグインのテーマの影響を受けない。
+`Theme::set_custom` で、プラグインのテーマ（ダークとライトの役割の色）を今のテーマにできる（`custom.rs`）。`Theme::current` はその上にダークとライトの切り替えとパーソナルカラー（`Theme::accented`）をかける。プラグインのテーマの色は検査しない（tokens.json のコントラストの規則は組み込みのテーマにだけ当てる）。役割の名前（tokens.json の名前）で色を上書きするのは `Theme::with_roles`（`build.rs` が作る `Theme::role_mut` で引く）。パーソナルカラーを当てるときは、押下色をそのテーマの `track` から、スイッチの溝（`groove`）を塗りから離す（`fill_on` と `custom::apart`）。`Theme::of` は組み込みのテーマを返すので、AOD の黒地などの固定の色はプラグインのテーマの影響を受けない。
 
 ### ブランド化されたテーマ
 
