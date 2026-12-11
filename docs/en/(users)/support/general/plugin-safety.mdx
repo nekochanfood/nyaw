@@ -1,0 +1,29 @@
+---
+title: Are plugins safe?
+description: What plugins can do, and what you approve when installing one.
+icon: PuzzlePiece
+---
+
+Plugins run in an isolated environment inside nyaw (a Luau sandbox) and cannot read or write files or access the network.
+
+## Before a plugin runs
+
+<Steps>
+  <Step title="Disabled when installed">
+    A newly installed plugin does not run until you approve its permissions.
+  </Step>
+  <Step title="Enabled once approved">
+    Review the permissions the plugin requests and approve them to let it run.
+  </Step>
+  <Step title="Approved again when permissions grow">
+    If an update requests permissions you have not approved, the plugin stays disabled until you approve them.
+  </Step>
+</Steps>
+
+## Points to note
+
+Replacing an approved plugin with a file that has the same ID at the same location runs it without asking again, as long as its permissions stay within what you approved. nyaw's package checks do not verify the publisher, so only open files from sources you trust.
+
+## Related information
+
+- [Plugins](/en/docs/features/plugins)

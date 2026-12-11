@@ -1,0 +1,49 @@
+---
+title: I want to record a detailed log.
+description: How to start nyaw with detailed logging to investigate a problem.
+icon: Code
+env: [os]
+---
+
+When the normal log does not show the cause, start nyaw with detailed logging.
+
+<Env os="windows">
+  <Steps>
+    <Step title="Quit nyaw">
+      Quit nyaw if it is running.
+    </Step>
+    <Step title="Start it from PowerShell">
+      Run the following command in PowerShell. If you changed the install location, adjust the path.
+
+      ```powershell
+      $env:NYAW_LOG = "debug"; & "$env:LOCALAPPDATA\Programs\nyaw\nyaw.exe" --console
+      ```
+    </Step>
+    <Step title="Reproduce the problem">
+      Repeat the steps that cause the problem. The detailed log is written to the usual log file.
+    </Step>
+  </Steps>
+</Env>
+
+<Env os="linux">
+  <Steps>
+    <Step title="Quit nyaw">
+      Quit nyaw if it is running.
+    </Step>
+    <Step title="Start it from a terminal">
+      Run the following command in a terminal.
+
+      ```bash
+      NYAW_LOG=debug nyaw
+      ```
+    </Step>
+    <Step title="Reproduce the problem">
+      Repeat the steps that cause the problem. The detailed log is written to the usual log file.
+    </Step>
+  </Steps>
+</Env>
+
+## Related information
+
+- [Where is the log file?](/en/docs/support/reports/logs)
+- [I want to report a bug.](/en/docs/support/reports/report)

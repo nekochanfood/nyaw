@@ -1,0 +1,45 @@
+---
+title: 画面が配信されない、または真っ黒になります。
+description: PC の画面やウィンドウが VR の中に表示されないときの確認手順です。
+icon: Monitor
+env: [os, wm]
+---
+
+<Env os="windows">
+  動画配信サービスの映像など、DRM で保護された映像は、Windows の仕様により真っ黒に表示されます。保護されていない画面でも表示されない場合は、[不具合を報告したい。](/ja/docs/support/reports/report)の手順で報告してください。
+</Env>
+
+<Env os="linux" wm="kde gnome">
+  画面の共有が許可されていないか、共有に必要なサービスが動いていません。次の順に確認してください。
+
+  <Steps>
+    <Step title="PC 側の確認画面で共有を許可しましたか？">
+      初めて画面を配信するときは、PC 側に共有の確認画面が表示されます。配信する画面を選んで許可します。
+    </Step>
+    <Step title="ポータルと PipeWire は動いていますか？">
+      <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> と PipeWire が動作しているか確認します。
+    </Step>
+  </Steps>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  sway など、画面の取り込み（screencopy）に対応したコンポジタでは、nyaw が Wayland から直接画面を取り込みます。次の順に確認してください。
+
+  <Steps>
+    <Step title="コンポジタは screencopy に対応していますか？">
+      コンポジタで `zwlr_screencopy_manager_v1` が有効になっているか確認します。
+    </Step>
+    <Step title="ポータル経由で共有していますか？">
+      ポータル経由で共有する場合は、`xdg-desktop-portal-wlr`（またはコンポジタに対応したポータル）と PipeWire が動作しているか確認します。
+    </Step>
+  </Steps>
+</Env>
+
+<Env os="linux" wm="x11">
+  X11 では、XShm を使って画面を取り込みます。サンドボックスなどで X11 のソケットへの接続が制限されていないか確認してください。
+</Env>
+
+## 関連する情報
+
+- [配信した画面でクリックやキー入力が効きません。](/ja/docs/support/mirroring/input)
+- [画面とウィンドウの配信](/ja/docs/features/mirroring)

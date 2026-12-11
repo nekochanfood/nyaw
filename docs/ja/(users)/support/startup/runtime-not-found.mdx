@@ -1,0 +1,43 @@
+---
+title: 「ランタイムが見つかりませんでした」と表示されます。
+description: nyaw の起動時に VR ランタイムが見つからないときの確認手順です。
+icon: Lifebuoy
+env: [runtime]
+---
+
+nyaw が VR ランタイムに接続できていません。次の順に確認してください。
+
+<Env runtime="steamvr">
+  <Steps>
+    <Step title="SteamVR は起動していますか？">
+      SteamVR を起動し、ヘッドセットが認識されていることを確認してから、nyaw を起動し直します。
+    </Step>
+    <Step title="ほかの VR ランタイムが選ばれていませんか？">
+      複数のランタイムをインストールしている場合は、次のコマンドで SteamVR を指定して起動します。
+
+      ```bash
+      nyaw --openvr
+      ```
+    </Step>
+  </Steps>
+</Env>
+
+<Env runtime="openxr">
+  <Steps>
+    <Step title="OpenXR ランタイムは起動していますか？">
+      Monado・WiVRn などのランタイムを起動し、アクティブなランタイムとして登録されていることを確認します。
+    </Step>
+    <Step title="SteamVR の OpenXR を使っていませんか？">
+      SteamVR の OpenXR はオーバーレイ（`XR_EXTX_overlay`）に対応していません。SteamVR を使うときは、次のコマンドで OpenVR として起動します。
+
+      ```bash
+      nyaw --openvr
+      ```
+    </Step>
+  </Steps>
+</Env>
+
+## 関連する情報
+
+- [どの OS と VR ランタイムに対応していますか？](/ja/docs/support/general/requirements)
+- [不具合を報告したい。](/ja/docs/support/reports/report)

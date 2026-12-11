@@ -1,0 +1,34 @@
+---
+title: I want nyaw to launch automatically with SteamVR.
+description: How to start nyaw automatically with your VR runtime.
+icon: Play
+env: [runtime]
+---
+
+<Env runtime="steamvr">
+  nyaw can start automatically whenever SteamVR starts.
+
+  <Steps>
+    <Step title="Open the settings">
+      Open **Settings → General**.
+    </Step>
+    <Step title="Turn on automatic launch">
+      Turn on **Launch with SteamVR**. From the next time SteamVR starts, nyaw starts with it.
+    </Step>
+  </Steps>
+
+  You can also register it by running the following while SteamVR is running. To stop, run it again with `off` instead of `on`.
+
+  ```bash
+  nyaw --steamvr-autostart=on
+  ```
+</Env>
+
+<Env runtime="openxr">
+  OpenXR has no common place to register automatic launch, so nyaw cannot register itself. Add nyaw to the automatic launch settings of your runtime (such as WiVRn or Monado) or your desktop environment.
+</Env>
+
+## Related information
+
+- [nyaw does not launch automatically with SteamVR.](/en/docs/support/startup/autostart-not-working)
+- [How to update](/en/docs/updates#autostart)

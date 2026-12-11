@@ -1,0 +1,9 @@
+{
+  "title": "ログ・不具合報告関連",
+  "icon": "ListChecks",
+  "pages": [
+    "logs",
+    "debug-log",
+    "report"
+  ]
+}

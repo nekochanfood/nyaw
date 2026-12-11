@@ -1,0 +1,35 @@
+---
+title: Clicks and key presses do not reach the mirrored screen.
+description: What to check when you cannot operate a screen or window shown in VR.
+icon: Cursor
+env: [os, wm]
+---
+
+<Env os="windows">
+  nyaw runs with normal permissions, so it cannot send clicks or key presses to apps running as administrator. Start the app you want to use normally, not as administrator.
+</Env>
+
+<Env os="linux" wm="kde gnome">
+  Sending input has not been allowed, or a service it needs is not running. Check the following in order.
+
+  <Steps>
+    <Step title="Did you allow it in the prompt on your PC?">
+      Allow sharing in the prompt that appears on your PC the first time you mirror a screen.
+    </Step>
+    <Step title="Is the portal running?">
+      Check that <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> is running.
+    </Step>
+  </Steps>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  Check that your compositor enables the virtual input protocols (`zwlr_virtual_pointer_manager_v1` and `zwp_virtual_keyboard_manager_v1`).
+</Env>
+
+<Env os="linux" wm="x11">
+  On X11, nyaw sends input with XTest. Check that a sandbox or similar is not blocking access to the X11 socket.
+</Env>
+
+## Related information
+
+- [The screen is not mirrored, or it is black.](/en/docs/support/mirroring/screen)

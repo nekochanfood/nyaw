@@ -239,8 +239,8 @@ export function MarkLayer({
   );
 }
 
-/** 本文の中の番号のバッジ。絵の上のバッジと同じ見た目で、絵の番号と説明を対応させる */
-export function Mark({ n }: { n: number }) {
+/** 本文の中の番号のバッジ。絵の上のバッジと同じ見た目で、絵の番号と説明を対応させる。Q&A の質問の印（`Q`）にも使う */
+export function Mark({ n }: { n: number | string }) {
   return (
     <span
       aria-label={String(n)}

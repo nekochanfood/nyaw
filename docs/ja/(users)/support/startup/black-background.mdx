@@ -1,0 +1,17 @@
+---
+title: OpenXR で背景が真っ黒になります。
+description: OpenXR ランタイムで nyaw だけを起動したときに背景が黒くなる場合の対処です。
+icon: VirtualReality
+---
+
+<Spec items={[{ label: "対象", value: "OpenXR ランタイム" }]} />
+
+ほかの VR アプリを起動していない状態で nyaw だけを起動すると、背景が真っ黒になることがあります。その場合は、次のコマンドで nyaw を単独のアプリとして起動してください。
+
+```bash
+nyaw --openxr-standalone
+```
+
+## 関連する情報
+
+- [「ランタイムが見つかりませんでした」と表示されます。](/ja/docs/support/startup/runtime-not-found)

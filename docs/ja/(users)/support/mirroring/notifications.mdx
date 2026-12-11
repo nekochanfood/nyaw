@@ -1,0 +1,39 @@
+---
+title: 通知が届きません。
+description: PC の通知が VR の中に表示されないときの確認手順です。
+icon: Bell
+env: [os, wm]
+---
+
+<Env os="windows">
+  次の順に確認してください。
+
+  <Steps>
+    <Step title="Windows の通知はオンになっていますか？">
+      Windows の「設定」→「システム」→「通知」で通知がオンになり、応答不可がオフになっているか確認します。
+    </Step>
+    <Step title="nyaw の起動後に届いた通知で確かめていますか？">
+      nyaw を起動する前から残っていた通知は、既読として扱われて表示されません。起動後に新しく届いた通知で確かめてください。
+    </Step>
+  </Steps>
+</Env>
+
+<Env os="linux" wm="kde">
+  KDE の通知が届かない場合は、[不具合を報告したい。](/ja/docs/support/reports/report)の手順で報告してください。
+</Env>
+
+<Env os="linux" wm="gnome">
+  GNOME では、一般の通知のアクションボタンを表示できず、nyaw から PC 側の通知を消すこともできません。GTK のアプリの通知は、どちらにも対応します。
+</Env>
+
+<Env os="linux" wm="wlroots">
+  通知サーバー（mako、swaync など）が起動しているか確認してください。
+</Env>
+
+<Env os="linux" wm="x11">
+  通知サーバー（dunst など）が起動しているか確認してください。
+</Env>
+
+## 関連する情報
+
+- [通知](/ja/docs/features/notifications)
