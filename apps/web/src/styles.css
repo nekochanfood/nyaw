@@ -747,7 +747,7 @@ html.lenis body {
 }
 
 /* 本文の中の箱（コード、タブ、表、注意書き、カード）の上下の間隔 */
-#nd-page > .prose > :is(figure, div):not(.docs-env-block):not(.docs-details) {
+#nd-page > .prose > :is(figure, div):not(.docs-env-block, .docs-details, .docs-answer) {
   margin-block: 1.125rem;
 }
 #nd-page .prose .docs-env-block {
@@ -879,11 +879,18 @@ html.lenis body {
   /* 行頭のかぎかっこの空きを詰めて、印との間を答えと同じに見せる */
   text-spacing-trim: trim-start;
 }
-.docs-answer {
+/* 答えの下は線で区切り、下に続く詳しい説明や解決策と分ける */
+#nd-page .prose .docs-answer {
   display: flex;
   gap: var(--docs-badge-gap);
+  --answer-space: 1.75rem;
+  margin-block: 1.25rem var(--answer-space);
+  padding-bottom: var(--answer-space);
+  border-bottom: 1px solid var(--neutral-border-subtle);
 }
 #nd-page h1 > .docs-qa-badge {
+  /* 題名の文字に合わせた大きさにする（題名の文字の大きさに比例） */
+  --qa-size: 0.8em;
   margin-top: calc((var(--docs-title-line) - var(--qa-size)) / 2);
 }
 .docs-answer > .docs-qa-badge {
@@ -925,11 +932,31 @@ html.lenis body {
 #nd-page .prose :is(.docs-step-body, .docs-details-body, .prose-no-margin) > :first-child {
   margin-top: 0;
 }
-/* 確かめることの面（src/docs/QA.tsx の Check）の見出しは、面の上端から始める */
+/* 確かめることや解決策（src/docs/QA.tsx の Check）。見出しの左に電球の印を置いて項目を見分け、本文は見出しの文字の位置にそろえる */
+#nd-page .prose .docs-check {
+  --check-icon: 1.25rem;
+  margin-block: 1.75rem;
+}
+/* 線の直後の項目は、線との間を線の上と同じにする */
+#nd-page .prose .docs-answer + .docs-check,
+#nd-page .prose .docs-answer ~ .docs-env-block > .docs-check:first-child {
+  margin-top: 0;
+}
 #nd-page .prose .docs-check h3 {
   margin-top: 0;
   margin-bottom: 0.375rem;
-  font-size: 1rem;
+  font-size: 1.0625rem;
+}
+.docs-check-icon {
+  flex-shrink: 0;
+  width: var(--check-icon);
+  height: var(--check-icon);
+  /* 見出しの 1 行目の中央に置く */
+  margin-top: calc((1lh - var(--check-icon)) / 2);
+  color: var(--accent);
+}
+#nd-page .prose .docs-check > .prose-no-margin {
+  padding-inline-start: calc(var(--check-icon) + 0.5rem);
 }
 /* 見出しのすぐ下に続くコードは、文より面が大きいので、見出しとの間を空ける */
 #nd-page .prose :is(.docs-step-body, .docs-check .prose-no-margin) > figure:first-child {
