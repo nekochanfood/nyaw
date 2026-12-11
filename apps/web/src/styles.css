@@ -637,12 +637,15 @@ html.lenis body {
 /*
   見出しと本文の階層。見出しは太字（700）・高コントラスト（--neutral-text）・タイトな字間にし、
   上余白を広く、下余白を狭くすることで「どの説明がどの見出しに属するか」を一目で分かるようにする。
-  h2 には上区切り線を添えて大節の切れ目を明確にする
+  h2 には上区切り線を添えて大節の切れ目を明確にする。区切り線の上下の空きは、どの線も --docs-separator-space にする
 */
+#nd-page {
+  --docs-separator-space: 1.5rem;
+}
 #nd-page .prose h2 {
-  margin-top: 2.25rem;
+  margin-top: var(--docs-separator-space);
   margin-bottom: 0.75rem;
-  padding-top: 1.5rem;
+  padding-top: var(--docs-separator-space);
   border-top: 1px solid var(--neutral-border-subtle);
   font-size: 1.25rem;
   line-height: 1.35;
@@ -679,10 +682,11 @@ html.lenis body {
   color: var(--neutral-text);
 }
 @media (min-width: 48rem) {
+  #nd-page {
+    --docs-separator-space: 1.75rem;
+  }
   #nd-page .prose h2 {
-    margin-top: 2.5rem;
     margin-bottom: 0.875rem;
-    padding-top: 1.75rem;
     font-size: 1.375rem;
   }
   #nd-page .prose h3 {
@@ -862,6 +866,10 @@ html.lenis body {
   content: "";
   margin-top: calc((var(--docs-line) - var(--qa-size)) / 2);
 }
+/* 質問ではないページ（機能の説明など）へのリンクは、Q の代わりに同じ幅の点を置く */
+#nd-page .docs-questions li:not(:has(a[href*="/docs/support/"]))::before {
+  mask-image: radial-gradient(circle, #000 0.1875rem, transparent 0.21875rem);
+}
 /*
   1 問のページの題名の Q と答えの A。2 つは同じ大きさで、右の文との間も同じにして、それぞれの 1 行目の中央に揃える。
   題名の 1 行の高さ（1lh）は題名の要素で px に確定させてから、中の Q に渡す
@@ -878,13 +886,20 @@ html.lenis body {
   /* 行頭のかぎかっこの空きを詰めて、印との間を答えと同じに見せる */
   text-spacing-trim: trim-start;
 }
-/* 答えの下は線で区切り、下に続く詳しい説明や解決策と分ける */
 #nd-page .prose .docs-answer {
   display: flex;
   gap: var(--docs-badge-gap);
-  --answer-space: 1.75rem;
-  margin-block: 1.25rem var(--answer-space);
-  padding-bottom: var(--answer-space);
+  margin-block: 1.25rem var(--docs-separator-space);
+}
+/* 答えの下の線は、確かめることや手順が続くときだけ引く。節が続くときは見出し（h2）の線で区切る */
+#nd-page
+  .prose
+  .docs-answer:has(
+    ~ .docs-check,
+    ~ .docs-steps,
+    ~ .docs-env-block > :is(.docs-check, .docs-steps)
+  ) {
+  padding-bottom: var(--docs-separator-space);
   border-bottom: 1px solid var(--neutral-border-subtle);
 }
 #nd-page h1 > .docs-qa-badge {
@@ -934,12 +949,7 @@ html.lenis body {
 /* 確かめることや解決策（src/docs/QA.tsx の Check）。見出しの左に電球の印を置いて項目を見分け、本文は見出しの文字の位置にそろえる */
 #nd-page .prose .docs-check {
   --check-icon: 1.25rem;
-  margin-block: 1.75rem;
-}
-/* 線の直後の項目は、線との間を線の上と同じにする */
-#nd-page .prose .docs-answer + .docs-check,
-#nd-page .prose .docs-answer ~ .docs-env-block > .docs-check:first-child {
-  margin-top: 0;
+  margin-block: var(--docs-separator-space);
 }
 #nd-page .prose .docs-check h3 {
   margin-top: 0;

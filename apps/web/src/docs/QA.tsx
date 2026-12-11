@@ -11,7 +11,7 @@ export function Questions({ children }: { children: ReactNode }) {
   return <div className="docs-questions">{children}</div>;
 }
 
-/** Q&A の 1 問の答え。答えの印（A）を横に置く。答えより詳しい説明は、この外の下に書く */
+/** Q&A の 1 問の答え。答えの印（A）を横に置く。補足の説明もこの中に書く */
 export function Answer({ children }: { children: ReactNode }) {
   return (
     <div className="docs-answer">

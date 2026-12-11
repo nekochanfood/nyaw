@@ -10,9 +10,9 @@ env: [os, wm]
 
   DRM-protected video, such as streaming services, appears black because of how Windows works.
 
-  </Answer>
-
   If unprotected screens do not appear either, report it as described in [How to report a bug](/en/docs/support/reports/report).
+
+  </Answer>
 </Env>
 
 <Env os="linux" wm="kde gnome">
@@ -40,9 +40,9 @@ env: [os, wm]
 
   Check whether your compositor's screen capture (screencopy) or portal sharing is available.
 
-  </Answer>
-
   On compositors that support screencopy, such as sway, nyaw captures the screen directly over Wayland.
+
+  </Answer>
 
   <Check title="Does your compositor support screencopy?">
 
@@ -62,12 +62,16 @@ env: [os, wm]
 
   Check that a sandbox or similar is not blocking access to the X11 socket.
 
-  </Answer>
-
   On X11, nyaw captures the screen with XShm.
+
+  </Answer>
 </Env>
 
 ## Related information
 
+<Questions>
+
 - [Clicks and key presses do not reach the mirrored screen](/en/docs/support/mirroring/input)
 - [Screen and window mirroring](/en/docs/features/mirroring)
+
+</Questions>
