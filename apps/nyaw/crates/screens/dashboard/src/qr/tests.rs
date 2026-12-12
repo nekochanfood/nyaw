@@ -111,7 +111,8 @@ fn the_button_reads_a_framed_qr_code_and_shows_the_result(cx: &mut TestAppContex
     click(cx, "dashboard-qr");
     cx.run_until_parked();
     assert!(commands(cx, 1).contains(&PanelCommand::Hide(true)));
-    assert!(gesture(cx));
+    // ガイドを開けるまでは、枠を出させない。
+    assert!(!gesture(cx));
     open_spawned(cx, 2);
     // 隠す前の状態（まだ表示中）では、やめない。
     assert!(gesture(cx));
@@ -155,4 +156,31 @@ fn the_button_needs_a_runtime_that_can_capture(cx: &mut TestAppContext) {
     let (_bar, cx) = cx.add_window_view(|_, cx| Dashboard::new(1, summon, summon, cx));
     redraw_bar(cx);
     assert!(cx.debug_bounds("dashboard-qr").is_none());
+}
+
+/// 読んでいる間に次の読み取りを始めたら、前の結果は出さない。
+#[gpui::test]
+fn a_late_result_of_an_earlier_round_is_dropped(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().capture_available = true;
+        Dashboard::new(1, summon, summon, cx)
+    });
+    redraw_bar(cx);
+    click(cx, "dashboard-qr");
+    cx.run_until_parked();
+    open_spawned(cx, 2);
+    set_hidden(cx, true);
+    // 写し取りを渡して（読むのは別のスレッド）、読み終える前に次の読み取りを始める。
+    cx.update(|_, cx| {
+        cx.update_global::<PanelControl, _>(|c, _| c.captures.push(Capture::Image(qr_image())));
+    });
+    bar.update(cx, |d, cx| d.start_qr(cx));
+    cx.run_until_parked();
+    // 出すのは次のガイドだけで、前の結果は出さない。
+    assert_eq!(
+        cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
+        1
+    );
+    open_spawned(cx, 3);
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
 }

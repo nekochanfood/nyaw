@@ -30,6 +30,8 @@ pub(crate) struct Reader {
     result: Option<(PanelId, bool)>,
     /// 開く前に読み取りをやめたガイド（開いたらすぐ閉じる）。
     closing: Vec<PanelId>,
+    /// 読み取りを始めた回数。別のスレッドで読んだ結果が、今の読み取りのものかを確かめる。
+    round: u64,
 }
 
 struct Scan {
@@ -42,18 +44,21 @@ impl Dashboard {
     pub(crate) fn start_qr(&mut self, cx: &mut Context<Self>) {
         self.close_qr_result(cx);
         hide(self.panel, cx);
-        let ctl = cx.default_global::<PanelControl>();
-        ctl.frame_gesture = true;
-        ctl.captures.clear();
+        self.qr.round += 1;
+        cx.default_global::<PanelControl>().captures.clear();
         self.qr.scan = Some(Scan {
             guide: None,
             hidden_seen: false,
         });
         let this = cx.weak_entity();
         let spec = follow_spec(GUIDE_PX, move |panel, _, cx| {
-            let _ = this.update(cx, |d, _| {
+            let _ = this.update(cx, |d, cx| {
                 match &mut d.qr.scan {
-                    Some(scan) => scan.guide = Some(panel),
+                    // ガイドを開けてから、枠を出せるようにする（開けなければ、両手の操作を取らない）。
+                    Some(scan) => {
+                        scan.guide = Some(panel);
+                        cx.default_global::<PanelControl>().frame_gesture = true;
+                    }
                     // 開く前にやめていれば、すぐ閉じる。
                     None => d.qr.closing.push(panel),
                 }
@@ -84,9 +89,15 @@ impl Dashboard {
                 let read = cx
                     .background_executor()
                     .spawn(async move { outcome(capture) });
+                let round = self.qr.round;
                 cx.spawn(async move |this, cx| {
                     let outcome = read.await;
-                    let _ = this.update(cx, |d, cx| d.show_qr_result(outcome, cx));
+                    // 読んでいる間に次の読み取りを始めていれば、前の結果は出さない。
+                    let _ = this.update(cx, |d, cx| {
+                        if d.qr.round == round {
+                            d.show_qr_result(outcome, cx);
+                        }
+                    });
                 })
                 .detach();
             }
