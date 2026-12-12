@@ -335,7 +335,7 @@ pub struct Plugins {
     /// 値のファイルを書く頼みの通し番号（後の頼みを、先の頼みで上書きしないため）。
     storage_saves: u64,
     /// 削除しているフォルダーと、そのプラグインの ID（フォルダーを消せたら、残した値も消す）。
-    forget: HashMap<PathBuf, String>,
+    forget: HashMap<PathBuf, (String, Option<Stored>)>,
 }
 
 impl Global for Plugins {}
@@ -1146,15 +1146,21 @@ pub fn remove(target: Target, cx: &mut App) {
         plugin.vm = None;
         plugin.disabled = true;
         let key = plugin.key();
-        // 残した値は、宣言を読めたプラグインの ID のものだけを、フォルダーを消せてから消す（`finished`）。
-        // 消し終えるまでの間も、同じ ID の別のプラグインには空の値を渡し、書かない。
-        if let Some(id) = plugin.manifest.as_ref().map(|m| m.id.clone()) {
+        // 残した値は、フォルダーを消せてから消す（`finished`）。ID は宣言から、読めなければこのフォルダーへの許可から
+        // 引く（フォルダーのパスは ID に使わない）。消し終えるまでの間も、同じ ID の別のプラグインには空の値を渡し、
+        // 書かない。それまで覚えていた値は、削除をやめたら戻す。
+        let id = (plugin.manifest.as_ref().map(|m| m.id.clone())).or_else(|| {
+            (plugins.approvals.iter())
+                .find(|(_, grant)| grant.dir == dir)
+                .map(|(id, _)| id.clone())
+        });
+        if let Some(id) = id {
             let hidden = Stored {
                 values: storage::Values::new(),
                 writable: false,
             };
-            plugins.stored.insert(id.clone(), hidden);
-            plugins.forget.insert(dir.clone(), id);
+            let before = plugins.stored.insert(id.clone(), hidden);
+            plugins.forget.insert(dir.clone(), (id, before));
         }
         // このフォルダーへの許可も消す（ファイルにだけある許可も、保存で消す）。後から同じフォルダーに同じ ID の
         // 別のプラグインを置かれても、許可を求めずに動かさないため。
@@ -1236,27 +1242,30 @@ fn finished(
     let forget = dir
         .as_ref()
         .and_then(|d| cx.global_mut::<Plugins>().forget.remove(d));
+    // フォルダーを残したら、値も削除の前に戻す（覚えていなければ、次に読み込むときにファイルから読む）。
+    let restore = |forget: Option<(String, Option<Stored>)>, cx: &mut App| {
+        if let Some((id, before)) = forget {
+            let stored = &mut cx.global_mut::<Plugins>().stored;
+            match before {
+                Some(before) => stored.insert(id, before),
+                None => stored.remove(&id),
+            };
+        }
+    };
     match (dir, removed) {
         (Some(dir), Some(Ok(()))) => {
             cx.global_mut::<Plugins>()
                 .notices
                 .retain(|(_, c)| *c != Clears::Removed(dir.clone()));
-            if let Some(id) = forget {
+            if let Some((id, _)) = forget {
                 forget_storage(&id, cx);
             }
         }
         (Some(dir), Some(Err(e))) => {
-            // フォルダーを残したので、値も残す（次に読み込むときに、ファイルから読み直す）。
-            if let Some(id) = forget {
-                cx.global_mut::<Plugins>().stored.remove(&id);
-            }
+            restore(forget, cx);
             add_notice(e, Clears::Removed(dir), cx)
         }
-        (_, _) => {
-            if let Some(id) = forget {
-                cx.global_mut::<Plugins>().stored.remove(&id);
-            }
-        }
+        (_, _) => restore(forget, cx),
     }
     cx.refresh_windows();
 }
@@ -1634,6 +1643,14 @@ fn forget_storage(id: &str, cx: &mut App) {
     });
     if let Some((path, n)) = job {
         write_storage(id, path, n, None, cx);
+    }
+    // 消している間に、同じ ID の別のプラグインが動き出していれば、その値を次の呼び出しで書かせる（消している間は
+    // 書かなかったため）。
+    if let Some(vm) = (cx.try_global::<Plugins>())
+        .and_then(|p| p.list.iter().find(|p| p.key() == id))
+        .and_then(|p| p.vm.as_ref())
+    {
+        vm.retry_storage();
     }
 }
 
