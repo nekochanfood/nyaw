@@ -74,6 +74,8 @@ impl Dashboard {
         // セットアップの後などに頼まれたら、チュートリアルを始める（`tutorial.rs`）。
         cx.observe_global::<PanelControl>(Self::follow_tutorial)
             .detach();
+        // QR コードリーダーの読み取りと結果のパネル（`qr.rs`）。
+        cx.observe_global::<PanelControl>(Self::follow_qr).detach();
         // 件数は未読通知数。
         cx.observe_global::<ui::notification::Read>(|this, cx| ui::notify(this.panel, cx))
             .detach();
@@ -184,6 +186,7 @@ impl Dashboard {
             tutorial: None,
             tour_asked: cx.try_global::<ui::tour::Tour>().map_or(0, |t| t.asked),
             tour_waiting: false,
+            qr: qr::Reader::default(),
         }
     }
 
@@ -1030,7 +1033,8 @@ impl Render for Dashboard {
             .get(&self.panel)
             .is_some_and(|p| p.status.hidden);
         enter.begin(hidden, now_at);
-        // ボタンの左からの配置順: メニュー 0・クイック設定 1・プラグイン・ランチャー・アップデート・区切り線＋配信。
+        // ボタンの左からの配置順: メニュー 0・クイック設定 1・プラグイン・ランチャー・QR コードリーダー・アップデート・
+        // 区切り線＋配信。
         let streams_now = with_leaving(
             self.streams.clone(),
             &self.prev_streams,
@@ -1048,6 +1052,8 @@ impl Render for Dashboard {
         let update_exit = !has_update && self.prev_update && enter.start_exit(&update_key, now_at);
         self.prev_update = has_update || update_exit;
         let update = usize::from(self.prev_update);
+        // QR コードリーダーのボタンは、枠の中を写し取れるランタイムでだけ、ランチャーの右に常に置く。
+        let qr = usize::from(cx.global::<PanelControl>().capture_available);
         // プラグインのボタンは、クイック設定の後に並ぶ（以降の子の番号がその数だけずれる）。
         let pinned = with_leaving(
             plugins::bar(cx),
@@ -1058,7 +1064,7 @@ impl Render for Dashboard {
         );
         self.prev_pins = pinned.iter().map(|(p, _)| p.clone()).collect();
         let pins = pinned.len();
-        let stream_slot = 3 + pins + update;
+        let stream_slot = 3 + pins + qr + update;
         let theme = Theme::current(cx);
         let current = self.current(cx);
         // 選択中の表示は隠している間も変えない（[`ui::docked_panel`]）。
@@ -1230,9 +1236,27 @@ impl Render for Dashboard {
             components::BUTTON_HEIGHT,
             track_bar_button(self.panel, Some("launcher"), mirror),
         );
-        // 新規リリースがある場合のみ、ランチャーの右に強調色のボタンを表示。押下で設定のアップデート画面を開く。
+        let qr_button = (qr == 1).then(|| {
+            let key = SharedString::from("dashboard-qr");
+            let t = enter.progress(&key, 3 + pins, now_at);
+            let button = components::icon_button(
+                &theme,
+                key,
+                &icons::QR_CODE,
+                i18n::t(cx, "dashboard.qr"),
+                Variant::Default,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.start_qr(cx)));
+            slide_in(
+                t,
+                components::BUTTON_HEIGHT,
+                track_bar_button(self.panel, Some("qr"), button),
+            )
+        });
+        // 新規リリースがある場合のみ、ランチャー（と QR コードリーダー）の右に強調色のボタンを表示。押下で設定の
+        // アップデート画面を開く。
         let t = if has_update {
-            enter.progress(&update_key, 3 + pins, now_at)
+            enter.progress(&update_key, 3 + pins + qr, now_at)
         } else if update_exit {
             enter.progress_out(&update_key, now_at)
         } else {
@@ -1311,10 +1335,12 @@ impl Render for Dashboard {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle(Page::QuickSettings, cx))),
             ),
         );
-        // 左から: メニュー・クイック設定・プラグイン・ランチャー・アップデート（新規リリース時のみ）・区切り線＋開いた配信。
+        // 左から: メニュー・クイック設定・プラグイン・ランチャー・QR コードリーダー（写し取れるときだけ）・アップデート
+        // （新規リリース時のみ）・区切り線＋開いた配信。
         let mut items: Vec<AnyElement> = vec![menu.into_any_element(), quick.into_any_element()];
         items.extend(plugin_buttons);
         items.push(mirror.into_any_element());
+        items.extend(qr_button.map(IntoElement::into_any_element));
         if self.prev_update {
             items.push(update_button.into_any_element());
         }

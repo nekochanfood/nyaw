@@ -38,6 +38,7 @@ lightness = "Lightness"
 custom = "Custom colour"
 
 [dashboard]
+qr = "Read a QR code"
 plugins = "Plugins"
 running_on_desktop = "Open on the desktop"
 update = "Update available"
@@ -195,6 +196,15 @@ refused_body = "Some apps did not close. Force quitting them loses unsaved chang
 open = "Open"
 closing = "Closing…"
 force = "Force quit"
+
+[qr]
+guide = "Hold both grips to frame a QR code, then let go to read it"
+close = "Close"
+copy = "Copy"
+copied = "Copied"
+open = "Open in browser"
+not_found = "No QR code found"
+unreadable = "Could not read the QR code"
 
 [link]
 title = "Open this link in your browser?"

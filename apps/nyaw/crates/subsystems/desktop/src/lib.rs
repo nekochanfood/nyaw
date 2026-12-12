@@ -42,6 +42,8 @@ pub fn capabilities() -> Capabilities {
 mod linux;
 #[cfg(any(test, feature = "test-support"))]
 pub mod mock;
+mod clipboard;
+pub use clipboard::copy_text;
 mod text;
 #[cfg(windows)]
 mod windows;

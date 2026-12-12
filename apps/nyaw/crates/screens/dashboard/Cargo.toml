@@ -17,6 +17,8 @@ guide.workspace = true
 i18n.workspace = true
 kernel.workspace = true
 logger.workspace = true
+# QR コードリーダー: 写し取った枠の中の QR コードを読む（画像のクレートは入れない）。
+rqrr = { version = "0.11", default-features = false }
 ui.workspace = true
 updater.workspace = true
 
