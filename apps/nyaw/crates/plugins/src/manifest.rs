@@ -347,7 +347,10 @@ mod tests {
             assert!(Manifest::parse(&text, true).is_ok());
         }
         // 例とテスト用のプラグインの名前空間は、同梱しなくても使える（その名前空間そのものは使えない）。
-        for id in ["net.chanfoo.nyaw.example.counter", "net.chanfoo.nyaw.test.ui-text"] {
+        for id in [
+            "net.chanfoo.nyaw.example.counter",
+            "net.chanfoo.nyaw.test.ui-text",
+        ] {
             assert!(Manifest::parse(&manifest(id, ""), false).is_ok(), "{id}");
         }
         for id in ["net.chanfoo.nyaw.example", "net.chanfoo.nyaw.examples.x"] {
