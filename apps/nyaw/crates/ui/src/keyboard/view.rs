@@ -487,6 +487,12 @@ impl KeyboardView {
             if let Some(keyboard) = &mut self.keyboard {
                 keyboard.reset();
             }
+            // 押していたキーが新しい種類にないと解放が届かない（そのキーのセルが消える）ため、手ごとの押下と
+            // キーリピートもここで解く。
+            for pointer in &mut self.pointers {
+                pointer.press = None;
+            }
+            self.repeating = None;
             // 種類を変えると押している状態を解くので、前の種類の刻印から動き出さない（大きさの同じキーでも、解いた後の
             // 字をすぐに見せる）。
             self.swaps.clear();
@@ -1257,6 +1263,36 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(pointers(cx), [(None, None), (Some(code_l), Some(code_l))]);
+    }
+
+    /// 押したまま種類を切り替えると、押していたキーが新しい種類になくても押下とリピートが残らない。
+    #[gpui::test]
+    fn switching_the_kind_lets_go_of_pressed_keys(cx: &mut TestAppContext) {
+        let db = Database::bundled().unwrap();
+        let view = ready(&db, "us", KeyboardType::Full);
+        let (view, cx) = cx.add_window_view(|_, _| view);
+        cx.update(|_, cx| crate::keyboard::register_input(0, |_, _| Ok(()), cx));
+        cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let id = window.window_handle().window_id();
+            cx.set_global(components::InputSource(Some(0), [id].into()));
+        });
+        let kp1 = cx.debug_bounds("key-KP1").unwrap().center();
+        cx.simulate_mouse_move(kp1, None, gpui::Modifiers::none());
+        cx.simulate_mouse_down(kp1, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+        let pressed =
+            |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| view.read(cx).pointers[0].press);
+        assert!(pressed(cx).is_some());
+        cx.update(|_, cx| {
+            cx.default_global::<preferences::State>().current.keyboard = KeyboardType::Compact;
+        });
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("key-KP1").is_none());
+        assert_eq!(pressed(cx), None);
+        assert!(cx.update(|_, cx| view.read(cx).repeating.is_none()));
     }
 
     /// キーの見た目の外でも、隙間（半分まで）や角丸の外に当たればそのキーが押下される（レーザーの手ブレによる押下失敗を防止する）。
