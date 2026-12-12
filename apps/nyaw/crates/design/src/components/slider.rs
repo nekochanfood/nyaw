@@ -33,7 +33,7 @@ use crate::{
 };
 
 /// ハンドルの高さ。
-const HANDLE: f32 = 20.0;
+pub(super) const HANDLE: f32 = 20.0;
 /// ハンドルの幅（高さの黄金比倍）。
 pub(super) const HANDLE_WIDTH: f32 = HANDLE * std::f32::consts::GOLDEN_RATIO;
 /// スライダーの軸に沿った長さの下限（ハンドルの可動範囲が無くならない長さ）。

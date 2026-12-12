@@ -851,16 +851,25 @@ pub fn status_icon(glyph: &'static crate::Icon, size: f32) -> impl IntoElement {
 }
 
 /// オン / オフのスイッチ。押下時の処理は呼び出し側が `on_click` で付与する。
+///
+/// 形はスライダー（[`slider()`]）のハンドルにそろえて黄金比で決める。
+/// - ノブはスライダーのハンドルと同じ、高さ 20px、幅は高さの黄金比倍の、端が半円の横長。
+/// - ノブが動く範囲（全体からノブの周りの余白を除いた部分）の幅は、ノブの幅の黄金比倍。φ² = φ + 1 のため、
+///   移動距離はノブの高さと等しい。
+/// - ノブは `{id}-knob` で指せる。
 pub fn switch(theme: &Theme, id: impl Into<SharedString>, on: bool) -> Stateful<Div> {
-    let (w, h, pad) = (44.0, 24.0, 2.0);
-    let knob = h - pad * 2.0;
+    use std::f32::consts::GOLDEN_RATIO;
+    let pad = 2.0;
+    let knob = (slider::HANDLE_WIDTH, slider::HANDLE);
+    let lane = knob.0 * GOLDEN_RATIO;
+    let (w, h) = (lane + pad * 2.0, knob.1 + pad * 2.0);
     let id: SharedString = id.into();
     let knob = SwitchKnob {
         id: format!("{id}-knob").into(),
         on,
         size: knob,
         // ノブの移動距離。
-        travel: w - pad * 2.0 - knob,
+        travel: lane - knob.0,
         pad,
         track: (theme.groove, theme.accent_solid),
         knob_color: (theme.card, theme.on_accent),
@@ -882,7 +891,8 @@ pub fn switch(theme: &Theme, id: impl Into<SharedString>, on: bool) -> Stateful<
 struct SwitchKnob {
     id: SharedString,
     on: bool,
-    size: f32,
+    /// ノブの (幅, 高さ)。
+    size: (f32, f32),
     travel: f32,
     /// ノブ外側のパディング。
     pad: f32,
@@ -898,6 +908,7 @@ impl RenderOnce for SwitchKnob {
         let now = crate::drive::now();
         let animated = crate::drive::animated(cx);
         let to = if self.on { 1.0 } else { 0.0 };
+        let selector = self.id.clone();
         let state = window.use_keyed_state(self.id, cx, move |_, _| Transition::rest(to));
         state.update(cx, |t, _| t.go(to, Kind::Toggle, now, animated));
         let (at, moving) = state.read(cx).at(now);
@@ -917,8 +928,10 @@ impl RenderOnce for SwitchKnob {
             .bg(c(self.track))
             .child(
                 div()
+                    .debug_selector(move || selector.to_string())
                     .flex_none()
-                    .size(px(self.size))
+                    .w(px(self.size.0))
+                    .h(px(self.size.1))
                     .rounded(px(radius::FULL))
                     .bg(c(self.knob_color))
                     .ml(px(self.travel * at)),
