@@ -377,18 +377,10 @@ pub fn run_shell(
                         for source in dropped {
                             self::shell(cx).game_dropped(source, window, cx);
                         }
-                        // LOD・ポインタ状態・ドックヒント・角の線の色はそのパネル固有の状態。変更のたびに他パネルまで再描画させない。
+                        // パネル固有の状態（`control::shared_change`）の変更のたびに他パネルまで再描画させない。
                         let status = kernel.status(panel);
                         others = changed
-                            && before.is_none_or(|b| {
-                                PanelStatus {
-                                    lod: status.lod,
-                                    pointed: status.pointed,
-                                    dock_hint: status.dock_hint,
-                                    corner_held: status.corner_held,
-                                    ..b
-                                } != status
-                            });
+                            && before.is_none_or(|b| crate::control::shared_change(&b, &status));
                         // 部品のアニメーションは要求した時刻に、アプリが指定する間（テーマの切り替え中など）は毎フレーム
                         // 再描画する。
                         let transitioning = cx.has_global::<Motion>()
