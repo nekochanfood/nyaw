@@ -632,9 +632,10 @@ fn switching_from_the_title_reuses_the_docked_panel(cx: &mut TestAppContext) {
     assert!(cx.update(|cx| mirror_of(&first, cx)).is_none());
 }
 
-/// 独立したパネルから、ほかのパネルが映しているウィンドウを選ぶと、そのパネルを閉じ、独立したパネルのまま映す。
+/// 独立したパネルから、ほかのパネルが映しているウィンドウを選ぶと、独立したパネルのまま映す。ほかのパネルは閉じずに、
+/// 独立したパネルが映していたウィンドウを映させて最小化する。
 #[gpui::test]
-fn switching_from_a_standalone_panel_closes_the_other_one(cx: &mut TestAppContext) {
+fn switching_from_a_standalone_panel_minimizes_the_other_one(cx: &mut TestAppContext) {
     let bar = dashboard(cx);
     let (editor, browser) = (
         target("Editor", SourceKind::Window, 7),
@@ -648,8 +649,12 @@ fn switching_from_a_standalone_panel_closes_the_other_one(cx: &mut TestAppContex
     bar.update(cx, |d, cx| d.switch_in(7, &stream_key(8), cx));
     assert_eq!(
         queued(cx, 8),
-        [PanelCommand::Close],
-        "映していたほうを閉じる"
+        [
+            PanelCommand::Stream(Some(editor.clone()), DEFAULT_FRAME_RATE),
+            PanelCommand::Hide(true),
+            PanelCommand::Parent(None),
+        ],
+        "映していたほうは閉じずに、入れ替えて最小化する"
     );
     assert_eq!(
         queued(cx, 7),
@@ -659,18 +664,23 @@ fn switching_from_a_standalone_panel_closes_the_other_one(cx: &mut TestAppContex
         )],
         "独立したまま（はめない）"
     );
+    assert_eq!(
+        cx.update(|cx| ui::docked_panel(cx)),
+        None,
+        "最小化したので外れる"
+    );
     assert_eq!(button(cx, &bar, &stream_key(8)), (Some(7), None, false));
-    let (panel, source, _) = button(cx, &bar, &stream_key(7));
-    assert_eq!(panel, None);
-    assert!(source.is_some_and(|s| s.same_target(&editor)));
+    assert_eq!(button(cx, &bar, &stream_key(7)), (Some(8), None, true));
     assert_eq!(retitled(cx, 7), "Browser");
+    assert_eq!(retitled(cx, 8), "Editor");
     assert_eq!(cx.update(|cx| mirror_of(&browser, cx)), Some((7, false)));
+    assert_eq!(cx.update(|cx| mirror_of(&editor, cx)), Some((8, false)));
 }
 
-/// はめているパネルから、独立したパネルが映しているディスプレイを選ぶと、独立したほうを閉じ、はめているパネルで映す。
-/// 強調するボタンは選んだディスプレイに移る。
+/// はめているパネルから、独立したパネルが映しているディスプレイを選ぶと、はめているパネルで映し、独立したほうは
+/// 入れ替えて最小化する。強調するボタンは選んだディスプレイに移る。
 #[gpui::test]
-fn switching_the_docked_panel_closes_the_standalone_one(cx: &mut TestAppContext) {
+fn switching_the_docked_panel_minimizes_the_standalone_one(cx: &mut TestAppContext) {
     let bar = dashboard(cx);
     let (first, second) = (
         target("Display 1", SourceKind::Screen, 1),
@@ -682,7 +692,14 @@ fn switching_the_docked_panel_closes_the_standalone_one(cx: &mut TestAppContext)
     queued(cx, 4);
     queued(cx, 5);
     bar.update(cx, |d, cx| d.switch_in(4, &stream_key(5), cx));
-    assert_eq!(queued(cx, 5), [PanelCommand::Close]);
+    assert_eq!(
+        queued(cx, 5),
+        [
+            PanelCommand::Stream(Some(first.clone()), DEFAULT_FRAME_RATE),
+            PanelCommand::Hide(true),
+            PanelCommand::Parent(None),
+        ]
+    );
     assert_eq!(
         queued(cx, 4),
         [PanelCommand::Stream(
@@ -692,13 +709,17 @@ fn switching_the_docked_panel_closes_the_standalone_one(cx: &mut TestAppContext)
     );
     assert_eq!(button(cx, &bar, &stream_key(5)), (Some(4), None, false));
     assert_eq!(cx.update(|cx| ui::docked_panel(cx)), Some(4));
-    let (panel, source, stashed) = button(cx, &bar, &stream_key(4));
-    assert!(panel.is_none() && stashed);
-    assert!(source.is_some_and(|s| s.same_target(&first)));
+    assert_eq!(button(cx, &bar, &stream_key(4)), (Some(5), None, true));
+
+    // 最小化したパネルは、そのボタンで出せる（はめていた配信はしまう）。
+    bar.update(cx, |d, cx| d.activate(&stream_key(4), cx));
+    assert_eq!(cx.update(|cx| ui::docked_panel(cx)), Some(5));
+    assert!(queued(cx, 4).contains(&PanelCommand::Hide(true)));
+    assert_eq!(button(cx, &bar, &stream_key(4)), (Some(5), None, false));
 }
 
-/// パネルを譲ったウィンドウのボタンを押すと、そのウィンドウをまた開いてはめる（はめていた配信は閉じずにしまう）。
-/// ウィンドウが閉じたら、ボタンを外す。
+/// まだパネルを作っていないウィンドウを選ぶと、映していたウィンドウのボタンはパネルを作る前のボタンとして残り、押すと
+/// また開いてはめる（はめていた配信は閉じずにしまう）。
 #[gpui::test]
 fn the_window_left_behind_reopens_from_its_button(cx: &mut TestAppContext) {
     let bar = dashboard(cx);
@@ -707,11 +728,21 @@ fn the_window_left_behind_reopens_from_its_button(cx: &mut TestAppContext) {
         target("Browser", SourceKind::Window, 8),
     );
     mirroring(cx, &bar, 7, &editor, false);
-    mirroring(cx, &bar, 8, &browser, false);
     bar.update(cx, |d, cx| {
+        d.streams.push(Stream {
+            key: "dashboard-stream-8".into(),
+            target: Target::Source(browser.clone()),
+            kind: SourceKind::Window,
+            name: "Browser".into(),
+            icon: None,
+            stashed: true,
+        });
         ui::dock(7, cx);
-        d.switch_in(7, &stream_key(8), cx);
+        d.switch_in(7, "dashboard-stream-8", cx);
     });
+    let (panel, source, stashed) = button(cx, &bar, &stream_key(7));
+    assert!(panel.is_none() && stashed);
+    assert!(source.is_some_and(|s| s.same_target(&editor)));
     queued(cx, 7);
     bar.update(cx, |d, cx| d.activate(&stream_key(7), cx));
     assert!(
@@ -738,10 +769,42 @@ fn the_window_left_behind_reopens_from_its_button(cx: &mut TestAppContext) {
         "同じボタンが新しいパネルを指す"
     );
 
-    // まだパネルを作っていないウィンドウのボタンは、ウィンドウが閉じたら外す。
+    // 開き直したパネルから、しまってあるブラウザーを選ぶと、ブラウザーを映していたパネルは入れ替えて最小化する。
+    bar.update(cx, |d, cx| d.switch_in(11, "dashboard-stream-8", cx));
+    assert_eq!(
+        button(cx, &bar, "dashboard-stream-8"),
+        (Some(11), None, false)
+    );
+    assert_eq!(button(cx, &bar, &stream_key(7)), (Some(7), None, true));
+}
+
+/// パネルを作る前のウィンドウのボタンは、ウィンドウが閉じたら外す。
+#[gpui::test]
+fn the_button_left_behind_goes_with_its_window(cx: &mut TestAppContext) {
+    let bar = dashboard(cx);
+    let (editor, browser) = (
+        target("Editor", SourceKind::Window, 7),
+        target("Browser", SourceKind::Window, 8),
+    );
+    mirroring(cx, &bar, 7, &editor, false);
     bar.update(cx, |d, cx| {
-        d.switch_in(11, &stream_key(8), cx);
-        d.forget_sources(std::slice::from_ref(&editor), cx);
+        d.streams.push(Stream {
+            key: "dashboard-stream-8".into(),
+            target: Target::Source(browser.clone()),
+            kind: SourceKind::Window,
+            name: "Browser".into(),
+            icon: None,
+            stashed: true,
+        });
+        d.switch_in(7, "dashboard-stream-8", cx);
+        d.forget_sources(std::slice::from_ref(&browser), cx);
+    });
+    assert!(
+        bar.read_with(cx, |d, _| d.streams.iter().any(|s| s.key == stream_key(7))),
+        "ほかのウィンドウが閉じても残る"
+    );
+    bar.update(cx, |d, cx| {
+        d.forget_sources(std::slice::from_ref(&editor), cx)
     });
     assert!(bar.read_with(cx, |d, _| d.streams.iter().all(|s| s.key != stream_key(7))));
 }
