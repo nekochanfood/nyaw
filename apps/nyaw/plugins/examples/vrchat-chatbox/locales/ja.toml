@@ -4,4 +4,4 @@ not_found = "VRChat が見つかりません。VRChat の設定で OSC を有効
 placeholder = "チャットボックスに出す文（144 文字まで）"
 send = "送る"
 sound = "通知音を鳴らす"
-sent = "送った文: {text}"
+sent = "送った文（届いたかは分かりません）: {text}"
