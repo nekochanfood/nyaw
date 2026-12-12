@@ -31,8 +31,8 @@ pub(crate) fn read_for(
     let (_, manifest) = files.iter().find(|(p, _)| p == "plugin.toml")?;
     let table: toml::Table = toml::from_str(std::str::from_utf8(manifest).ok()?).ok()?;
     let id = table.get("id")?.as_str()?.to_string();
-    // ID の形は読み込むときに確かめるので、ここではファイル名にできないものだけを除く。
-    if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
+    // 読み込むときと同じ形（逆ドメイン）の ID だけを読む（値の置き場の外を読まないため）。
+    if !crate::manifest::valid_id(&id) {
         return None;
     }
     let read = read(&path(dir, &id));

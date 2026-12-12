@@ -1154,6 +1154,8 @@ pub fn remove(target: Target, cx: &mut App) {
                 .find(|(_, grant)| grant.dir == dir)
                 .map(|(id, _)| id.clone())
         });
+        // 同じ ID の値をほかの削除が消している途中なら、そちらに任せる（その一時の値を退避して戻さないため）。
+        let id = id.filter(|id| !plugins.forget.values().any(|(other, _)| other == id));
         if let Some(id) = id {
             let hidden = Stored {
                 values: storage::Values::new(),
