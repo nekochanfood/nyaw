@@ -2168,3 +2168,24 @@ fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
     assert!(seen.contains(&"StartRecord".to_string()), "{seen:?}");
     assert!(seen.contains(&"GetSceneList".to_string()), "{seen:?}");
 }
+
+/// 例の VRChat のチャットボックスは、読み込めて、送り先が見つからない間はそれを出して描ける（mDNS では探さない）。
+#[gpui::test]
+fn the_vrchat_chatbox_example_loads(cx: &mut TestAppContext) {
+    net::oscquery::loopback_only();
+    let dir = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/examples/vrchat-chatbox"
+    ));
+    let cx = open(cx, &dir, "io.github.example.vrchat-chatbox");
+    let summary = cx.update(|_, cx| {
+        list(cx)
+            .into_iter()
+            .find(|p| p.key == "io.github.example.vrchat-chatbox")
+    });
+    let summary = summary.expect("loaded");
+    assert_eq!(summary.error, None);
+    assert!(summary.permissions.contains(&"oscquery".to_string()));
+    assert!(cx.debug_bounds("message").is_some());
+    assert!(cx.debug_bounds("send").is_some());
+}
