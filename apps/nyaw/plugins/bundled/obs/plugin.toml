@@ -1,0 +1,6 @@
+id = "net.chanfoo.nyaw.obs"
+name = "OBS"
+version = "1.0.0"
+api = 1
+# つなぐ先（OBS の obs-websocket）は利用者が入れるので、どの ws にもつなげる（同梱のプラグインだけが書ける）。
+connect = ["ws://*"]

@@ -1227,13 +1227,25 @@ fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
     );
     cx.update(|cx| {
         load_bundled(cx);
-        let bundled = &list(cx)[0];
-        assert_eq!(bundled.key, NOW_PLAYING);
-        assert_eq!(bundled.source, Source::Bundled);
-        assert_eq!((bundled.error.clone(), bundled.disabled), (None, false));
-        assert!(bundled.page.is_some());
+        // 同梱のプラグインは、どれも止まらずに動き、ページを持つ。
+        let all = list(cx);
+        assert!(all.iter().any(|p| p.key == NOW_PLAYING));
+        assert!(all.iter().any(|p| p.key == "net.chanfoo.nyaw.obs"));
+        for bundled in &all {
+            assert_eq!(bundled.source, Source::Bundled);
+            assert_eq!(
+                (bundled.error.clone(), bundled.disabled),
+                (None, false),
+                "{}",
+                bundled.key
+            );
+            assert!(bundled.page.is_some(), "{}", bundled.key);
+        }
         load_now(&dir, Source::Dev, cx);
-        let impostor = &list(cx)[1];
+        let impostor = list(cx)
+            .into_iter()
+            .find(|p| p.source == Source::Dev)
+            .unwrap();
         assert!(
             impostor
                 .error
@@ -1246,7 +1258,7 @@ fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
                 .global::<Plugins>()
                 .list
                 .iter()
-                .find(|p| p.source == Source::Bundled);
+                .find(|p| p.key() == NOW_PLAYING);
             p.map(|p| (p.generation, p.error.clone())).unwrap()
         };
         let before = bundled(cx).0;
@@ -1980,4 +1992,149 @@ end }"#,
         assert!(stored["com.example.kept"].writable);
     });
     let _ = os::remove_tree(&data);
+}
+
+/// obs-websocket（v5）の代わりのサーバー: 認証を求め、名乗りの認証の文字列を確かめ、要求に答える。録画を切り替えたら、
+/// 状態の変化を知らせる。受け取った要求の種類を返す受け口に入れる。
+fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) {
+    use ::base64::Engine;
+    use sha2::Digest;
+    let b64 = |b: &[u8]| ::base64::engine::general_purpose::STANDARD.encode(b);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut socket = tungstenite::accept(stream).unwrap();
+        let send = |socket: &mut tungstenite::WebSocket<std::net::TcpStream>,
+                    v: serde_json::Value| {
+            socket
+                .send(tungstenite::Message::text(v.to_string()))
+                .unwrap();
+        };
+        send(
+            &mut socket,
+            serde_json::json!({ "op": 0, "d": { "rpcVersion": 1,
+                "authentication": { "challenge": "chal", "salt": "salt" } } }),
+        );
+        let secret = b64(&sha2::Sha256::digest(format!("{password}salt")));
+        let expected = b64(&sha2::Sha256::digest(format!("{secret}chal")));
+        while let Ok(message) = socket.read() {
+            let tungstenite::Message::Text(text) = message else {
+                continue;
+            };
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let d = &v["d"];
+            match v["op"].as_u64() {
+                Some(1) => {
+                    if d["authentication"] != expected {
+                        let _ = socket.close(None);
+                        break;
+                    }
+                    send(
+                        &mut socket,
+                        serde_json::json!({ "op": 2, "d": { "negotiatedRpcVersion": 1 } }),
+                    );
+                }
+                Some(6) => {
+                    let kind = d["requestType"].as_str().unwrap().to_string();
+                    let (ok, data) = match kind.as_str() {
+                        "GetRecordStatus" | "GetStreamStatus" => {
+                            (true, serde_json::json!({ "outputActive": false }))
+                        }
+                        "GetSceneList" => (
+                            true,
+                            serde_json::json!({ "currentProgramSceneName": "Main",
+                                "scenes": [{ "sceneName": "Break", "sceneIndex": 0 },
+                                           { "sceneName": "Main", "sceneIndex": 1 }] }),
+                        ),
+                        "GetInputList" => (
+                            true,
+                            serde_json::json!({ "inputs": [{ "inputName": "Mic" }] }),
+                        ),
+                        "GetInputMute" => (true, serde_json::json!({ "inputMuted": false })),
+                        "ToggleRecord" | "SetCurrentProgramScene" | "ToggleInputMute" => {
+                            (true, serde_json::Value::Null)
+                        }
+                        // リプレイバッファーは有効にしていない。
+                        _ => (false, serde_json::Value::Null),
+                    };
+                    send(
+                        &mut socket,
+                        serde_json::json!({ "op": 7, "d": { "requestType": kind, "requestId": d["requestId"],
+                            "requestStatus": { "result": ok, "code": if ok { 100 } else { 604 } },
+                            "responseData": data } }),
+                    );
+                    if kind == "ToggleRecord" {
+                        send(
+                            &mut socket,
+                            serde_json::json!({ "op": 5, "d": { "eventType": "RecordStateChanged",
+                                "eventData": { "outputActive": true } } }),
+                        );
+                    }
+                    let _ = tx.send(kind);
+                }
+                _ => {}
+            }
+        }
+    });
+    (port, rx)
+}
+
+/// 同梱の OBS のコントローラーは、残した接続先へつなぎ、認証してから状態を読み、つながっている間だけバーに出る。
+/// シーンは OBS の画面と同じく上から並べ、録画のボタンで切り替えを頼む。
+#[gpui::test]
+fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
+    let (port, requests) = fake_obs("secret");
+    let id = "net.chanfoo.nyaw.obs";
+    let (_, cx) = cx.add_window_view(move |window, cx| {
+        let values = storage::Values::from([
+            ("host".to_string(), "127.0.0.1".to_string()),
+            ("port".to_string(), port.to_string()),
+            ("password".to_string(), "secret".to_string()),
+            ("auto".to_string(), "1".to_string()),
+        ]);
+        let mut plugins = Plugins::default();
+        let kept = Stored {
+            values,
+            writable: true,
+        };
+        plugins.stored.insert(id.to_string(), kept);
+        cx.set_global(plugins);
+        load_bundled(cx);
+        let dir = bundled_dir("obs");
+        Host(page_spec(1, id.to_string(), dir, "OBS".into(), |_, _| {}).build(2, window, cx))
+    });
+    let wait = |cx: &mut VisualTestContext, selector: &'static str| {
+        for _ in 0..300 {
+            cx.executor().advance_clock(Duration::from_millis(40));
+            cx.run_until_parked();
+            if cx.debug_bounds(selector).is_some() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    };
+    let error = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            list(cx)
+                .iter()
+                .find(|p| p.key == id)
+                .and_then(|p| p.error.clone())
+        })
+    };
+    assert!(wait(cx, "scene-2"), "{:?}", error(cx));
+    assert!(wait(cx, "mute-1"), "{:?}", error(cx));
+    assert!(cx.update(|_, cx| bar(cx).iter().any(|p| p.key == id)));
+    click(cx, "record");
+    let mut seen = Vec::new();
+    while let Ok(kind) = requests.recv_timeout(Duration::from_secs(5)) {
+        seen.push(kind.clone());
+        if kind == "ToggleRecord" {
+            break;
+        }
+    }
+    assert!(seen.contains(&"ToggleRecord".to_string()), "{seen:?}");
+    assert!(seen.contains(&"GetSceneList".to_string()), "{seen:?}");
 }

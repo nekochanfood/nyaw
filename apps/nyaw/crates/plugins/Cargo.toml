@@ -7,6 +7,8 @@ repository.workspace = true
 
 # Luau で書いたプラグインの読み込み、実行、画面の組み立て。
 [dependencies]
+# nyaw.base64（obs-websocket の認証などに使う）
+base64 = "0.22"
 design.workspace = true
 gpui.workspace = true
 i18n.workspace = true
@@ -16,6 +18,8 @@ preferences.workspace = true
 mlua = { version = "0.12", features = ["luau", "serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# nyaw.hash.sha256（obs-websocket の認証などに使う）
+sha2 = "0.10"
 toml = "0.9"
 # プラグインの書体のファイルから、書体の名前を読む（gpui と同じ版）。
 ttf-parser = "0.25"

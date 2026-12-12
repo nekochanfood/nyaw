@@ -1,0 +1,353 @@
+--!strict
+-- OBS のコントローラー。obs-websocket（v5）につなぎ、録画と配信の開始と停止、リプレイの保存、シーンの切り替え、
+-- 音声の消音を行う。つながっている間だけ、バーにボタンを出す。つなぐ先とパスワードは、このページで入れて残す。
+local ui = nyaw.ui
+
+local DEFAULT_HOST = "localhost"
+local DEFAULT_PORT = "4455"
+-- つないだことがあれば、切れた後この秒数ごとにつなぎ直す（OBS を後から起動しても、ボタンが出るように）。
+local RETRY_SECONDS = 10
+-- obs-websocket のイベントの種類（General、Scenes、Inputs、Outputs）。
+local EVENTS = 1 + 4 + 8 + 64
+
+type State = "idle" | "connecting" | "connected"
+type Input = { name: string, muted: boolean }
+
+local host = nyaw.storage.get("host") or DEFAULT_HOST
+local port = nyaw.storage.get("port") or DEFAULT_PORT
+local password = nyaw.storage.get("password") or ""
+-- 一度つなげたら、次からは自分でつなぐ（「切る」を押したらやめる）。
+local auto = nyaw.storage.get("auto") == "1"
+
+local socket: number? = nil
+local state: State = "idle"
+local problem: string? = nil
+local recording = false
+local streaming = false
+-- リプレイバッファーが動いているか（OBS で有効にしていなければ nil）。
+local replay: boolean? = nil
+local scenes: { string } = {}
+local current: string? = nil
+local inputs: { Input } = {}
+local waiting: { [string]: (ok: boolean, data: any) -> () } = {}
+local next_request = 0
+local retry: number? = nil
+
+local connect: () -> ()
+
+local function send(op: number, d: any)
+	if socket then
+		nyaw.ws.send(socket, nyaw.json.encode({ op = op, d = d }))
+	end
+end
+
+-- 要求 `kind` を送り、応答で `done` を呼ぶ（成功したか、応答のデータ）。
+local function request(kind: string, data: any?, done: ((ok: boolean, data: any) -> ())?)
+	next_request += 1
+	local id = tostring(next_request)
+	if done then
+		waiting[id] = done
+	end
+	send(6, { requestType = kind, requestId = id, requestData = data })
+end
+
+local function refresh_scenes()
+	request("GetSceneList", nil, function(ok, data)
+		if not ok then
+			return
+		end
+		-- OBS の一覧は下のシーンから並ぶので、OBS の画面と同じく上から並べ直す。
+		local list: { string } = {}
+		for i = #data.scenes, 1, -1 do
+			table.insert(list, data.scenes[i].sceneName)
+		end
+		scenes = list
+		current = data.currentProgramSceneName
+	end)
+end
+
+local function refresh_inputs()
+	request("GetInputList", nil, function(ok, data)
+		if not ok then
+			return
+		end
+		local found: { Input } = {}
+		inputs = found
+		for _, input in data.inputs do
+			local name: string = input.inputName
+			-- 消音できる（音声のある）入力だけを並べる。
+			request("GetInputMute", { inputName = name }, function(muted_ok, muted)
+				if muted_ok and inputs == found then
+					table.insert(found, { name = name, muted = muted.inputMuted })
+				end
+			end)
+		end
+	end)
+end
+
+local function refresh()
+	request("GetRecordStatus", nil, function(ok, data)
+		recording = ok and data.outputActive
+	end)
+	request("GetStreamStatus", nil, function(ok, data)
+		streaming = ok and data.outputActive
+	end)
+	request("GetReplayBufferStatus", nil, function(ok, data)
+		replay = if ok then data.outputActive else nil
+	end)
+	refresh_scenes()
+	refresh_inputs()
+end
+
+local function on_event(kind: string, data: any)
+	if kind == "RecordStateChanged" then
+		recording = data.outputActive
+	elseif kind == "StreamStateChanged" then
+		streaming = data.outputActive
+	elseif kind == "ReplayBufferStateChanged" then
+		replay = data.outputActive
+	elseif kind == "CurrentProgramSceneChanged" then
+		current = data.sceneName
+	elseif kind == "SceneListChanged" or kind == "SceneNameChanged" then
+		refresh_scenes()
+	elseif kind == "InputMuteStateChanged" then
+		for _, input in inputs do
+			if input.name == data.inputName then
+				input.muted = data.inputMuted
+			end
+		end
+	elseif kind == "InputCreated" or kind == "InputRemoved" or kind == "InputNameChanged" then
+		refresh_inputs()
+	end
+end
+
+-- obs-websocket の認証の文字列: base64(sha256(base64(sha256(パスワード .. salt)) .. challenge))。
+local function authentication(salt: string, challenge: string): string
+	local secret = nyaw.base64.encode(nyaw.hash.sha256(password .. salt))
+	return nyaw.base64.encode(nyaw.hash.sha256(secret .. challenge))
+end
+
+local function on_message(text: string)
+	local ok, message = pcall(nyaw.json.decode, text)
+	if not ok or type(message) ~= "table" then
+		return
+	end
+	local op, d = message.op, message.d
+	if op == 0 then
+		-- Hello: 認証が要れば、その文字列を添えて名乗る。
+		local identify: { [string]: any } = { rpcVersion = 1, eventSubscriptions = EVENTS }
+		if d.authentication then
+			identify.authentication = authentication(d.authentication.salt, d.authentication.challenge)
+		end
+		send(1, identify)
+	elseif op == 2 then
+		-- Identified: つながった。
+		state = "connected"
+		problem = nil
+		if not auto then
+			auto = true
+			nyaw.storage.set("auto", "1")
+		end
+		nyaw.bar.visible(true)
+		refresh()
+	elseif op == 5 then
+		on_event(d.eventType, d.eventData)
+	elseif op == 7 then
+		local done = waiting[d.requestId]
+		waiting[d.requestId] = nil
+		if done then
+			done(d.requestStatus.result, d.responseData)
+		end
+	end
+end
+
+local function on_close(reason: string)
+	socket = nil
+	state = "idle"
+	waiting = {}
+	nyaw.bar.visible(false)
+	if reason ~= "" then
+		problem = reason
+	end
+	if auto and not retry then
+		retry = nyaw.timer.after(RETRY_SECONDS, function()
+			retry = nil
+			if not socket then
+				connect()
+			end
+		end)
+	end
+end
+
+connect = function()
+	if socket then
+		return
+	end
+	local ok, opened = pcall(nyaw.ws.connect, `ws://{host}:{port}`, {
+		on_message = on_message,
+		on_close = on_close,
+	})
+	if ok then
+		socket = opened
+		state = "connecting"
+	else
+		problem = tostring(opened)
+	end
+end
+
+local function disconnect()
+	auto = false
+	nyaw.storage.set("auto", nil)
+	if retry then
+		nyaw.timer.cancel(retry)
+		retry = nil
+	end
+	if socket then
+		nyaw.ws.close(socket)
+	end
+end
+
+local function settings()
+	local failed = if problem
+		then string.gsub(nyaw.t("failed"), "{reason}", function()
+			return problem :: string
+		end)
+		else nil
+	-- 部品は、出すものだけを足していく（配列に nil を入れない）。型の名前はプラグインから参照できないので any にする。
+	local children: any = {
+		gap = "md",
+		ui.text(nyaw.t("not_connected"), { color = "neutral_text_low" }),
+		ui.input({
+			id = "host",
+			value = host,
+			placeholder = nyaw.t("host"),
+			on_change = function(v)
+				host = v
+				nyaw.storage.set("host", v)
+			end,
+		}),
+		ui.input({
+			id = "port",
+			value = port,
+			placeholder = nyaw.t("port"),
+			on_change = function(v)
+				port = v
+				nyaw.storage.set("port", v)
+			end,
+		}),
+		ui.input({
+			id = "password",
+			value = password,
+			placeholder = nyaw.t("password"),
+			secret = true,
+			on_change = function(v)
+				password = v
+				nyaw.storage.set("password", if v == "" then nil else v)
+			end,
+			on_submit = function()
+				connect()
+			end,
+		}),
+		ui.button({
+			id = "connect",
+			label = if state == "connecting" then nyaw.t("connecting") else nyaw.t("connect"),
+			variant = "primary",
+			disabled = state == "connecting",
+			on_press = connect,
+		}),
+	}
+	if failed then
+		table.insert(children, ui.text(failed, { color = "danger_text" }))
+	end
+	return ui.column(children)
+end
+
+local function controls()
+	local outputs: any = {
+		gap = "sm",
+		ui.button({
+			id = "record",
+			icon = "record",
+			label = if recording then nyaw.t("stop_recording") else nyaw.t("start_recording"),
+			variant = if recording then "danger" else "default",
+			on_press = function()
+				request("ToggleRecord")
+			end,
+		}),
+		ui.button({
+			id = "stream",
+			icon = "broadcast",
+			label = if streaming then nyaw.t("stop_streaming") else nyaw.t("start_streaming"),
+			variant = if streaming then "danger" else "default",
+			on_press = function()
+				request("ToggleStream")
+			end,
+		}),
+	}
+	if replay then
+		table.insert(
+			outputs,
+			ui.button({
+				id = "replay",
+				icon = "video-camera",
+				label = nyaw.t("save_replay"),
+				on_press = function()
+					request("SaveReplayBuffer")
+				end,
+			})
+		)
+	end
+	local scene_buttons: any = { gap = "xs" }
+	for i, name in scenes do
+		table.insert(
+			scene_buttons,
+			ui.button({
+				id = `scene-{i}`,
+				label = name,
+				variant = if name == current then "primary" else "default",
+				on_press = function()
+					request("SetCurrentProgramScene", { sceneName = name })
+				end,
+			})
+		)
+	end
+	local audio: any = { gap = "xs" }
+	for i, input in inputs do
+		table.insert(
+			audio,
+			ui.row({
+				justify = "between",
+				ui.text(input.name, { truncate = true }),
+				ui.switch({
+					id = `mute-{i}`,
+					on = not input.muted,
+					on_change = function()
+						request("ToggleInputMute", { inputName = input.name })
+					end,
+				}),
+			})
+		)
+	end
+	return ui.column({
+		gap = "lg",
+		ui.row(outputs),
+		ui.text(nyaw.t("scenes"), { weight = "bold" }),
+		ui.column(scene_buttons),
+		ui.text(nyaw.t("audio"), { weight = "bold" }),
+		ui.column(audio),
+		ui.button({ id = "disconnect", label = nyaw.t("disconnect"), variant = "ghost", on_press = disconnect }),
+	})
+end
+
+nyaw.page({
+	title = nyaw.t("title"),
+	icon = "video-camera",
+	render = function()
+		return if state == "connected" then controls() else settings()
+	end,
+})
+
+nyaw.bar.visible(false)
+if auto then
+	connect()
+end
