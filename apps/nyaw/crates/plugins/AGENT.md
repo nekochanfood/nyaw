@@ -86,7 +86,7 @@ VM はプラグインごとに 1 つ作り、メインスレッドで動かす�
 
 ## 型定義
 
-API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義として渡すと、エディターでプラグインのコードを静的に検査できる。CI の `luau` ジョブは、`apps/nyaw/plugins/examples` と `apps/nyaw/plugins/bundled` の下の `.luau` を `luau-lsp analyze --definitions=@nyaw=plugins/nyaw.d.luau` で検査する。公式の `luau-analyze` は型定義のファイルを読めないので使わない。API の名前とアイコンの名前が型定義に書かれていることは、テスト `the_type_definitions_cover_the_api` が検査する。
+API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義として渡すと、エディターでプラグインのコードを静的に検査できる。CI の `luau` ジョブは、`apps/nyaw/plugins/examples`、`apps/nyaw/plugins/tests`、`apps/nyaw/plugins/bundled` の下の `.luau` を `luau-lsp analyze --definitions=@nyaw=plugins/nyaw.d.luau` で検査する。公式の `luau-analyze` は型定義のファイルを読めないので使わない。API の名前とアイコンの名前が型定義に書かれていることは、テスト `the_type_definitions_cover_the_api` が検査する。
 
 ## インストールと許可
 
@@ -161,7 +161,7 @@ OSC は OSCQuery で扱う（メンテナーの決定）。`plugin.toml` に `[o
 - 受け取る: `nyaw.osc.listen(address, f)` で、受け取るアドレスと関数を登録する（`init.luau` を実行している間だけ。64 個まで。空の区切りとパターンの文字は書けない）。読み込みの後、許可されていれば `serve_osc` がサーバーを開く（`net::oscquery::serve`。UDP の受け口と、登録したアドレスの木を返す HTTP を、mDNS の `_osc._udp` と `_oscjson._tcp` で `nyaw <プラグインの名前>-<ポート>` として知らせる）。受け取ったメッセージは、WebSocket と同じくメインスレッドで `SOCKET_POLL` ごとに取りに行き、その読み込みのサーバーが開いたままなら、引数の配列を渡して関数を呼ぶ（落とした後に受け口に残っていたものは渡さない）。読み直したり止めたり、許可を取り消したりすると、サーバーを落として閉じる。
 - 送る: `nyaw.osc.services()` は、mDNS で見つけた OSC の受け口のうち、宣言に合う名前。`nyaw.osc.send(service, address, args)` はその場でメッセージを作り（`net::osc::encode`。数は `f`、`{ int = n }` は `i`、真偽値は `T` か `F`、文字列は `s`）、呼び終えてから `send_osc` が別のスレッドで、mDNS で見つけたアドレスへ送る（`net::oscquery::send`）。1 回の呼び出しで 64 件まで、1 つ 8 KiB まで（引数を Rust の値に写す前に大きさを数える）。1 回の呼び出しの分を 1 つのまとまりとし、プラグインごとに同時に 4 つまで（超えたら捨てる）。送るのは、そのプラグインのサーバーが動いている間だけで、別のスレッドに渡した後も、送る直前に `Server::alive` で確かめる。送れなかったことはプラグインに知らせない。描画の中の頼みを捨てることは HTTP と同じ。
 
-- 例: `apps/nyaw/plugins/examples/vrchat-chatbox` は、VRChat（OSCQuery で `VRChat-Client-<番号>` と名乗る）のチャットボックスへ文を送る（`/chatbox/input` に文、すぐに出すか、通知音を鳴らすか。打っている間は `/chatbox/typing`）。OSC を試すための例で、同梱はしない。
+- テスト用: `apps/nyaw/plugins/tests/vrchat-chatbox`（`net.chanfoo.nyaw.test.vrchat-chatbox`）は、VRChat（OSCQuery で `VRChat-Client-<番号>` と名乗る）のチャットボックスへ文を送る（`/chatbox/input` に文、すぐに出すか、通知音を鳴らすか。打っている間は `/chatbox/typing`）。OSC を試すためのもので、同梱はしない。
 
 ## 読み込みと読み直し
 

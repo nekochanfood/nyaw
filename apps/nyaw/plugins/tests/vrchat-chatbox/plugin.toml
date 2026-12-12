@@ -1,4 +1,4 @@
-id = "io.github.example.vrchat-chatbox"
+id = "net.chanfoo.nyaw.test.vrchat-chatbox"
 name = "VRChat Chatbox"
 version = "1.0.0"
 api = 1

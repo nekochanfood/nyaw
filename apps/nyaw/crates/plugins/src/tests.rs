@@ -2191,13 +2191,13 @@ fn the_vrchat_chatbox_example_loads(cx: &mut TestAppContext) {
     net::oscquery::loopback_only();
     let dir = PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../plugins/examples/vrchat-chatbox"
+        "/../../plugins/tests/vrchat-chatbox"
     ));
-    let cx = open(cx, &dir, "io.github.example.vrchat-chatbox");
+    let cx = open(cx, &dir, "net.chanfoo.nyaw.test.vrchat-chatbox");
     let summary = cx.update(|_, cx| {
         list(cx)
             .into_iter()
-            .find(|p| p.key == "io.github.example.vrchat-chatbox")
+            .find(|p| p.key == "net.chanfoo.nyaw.test.vrchat-chatbox")
     });
     let summary = summary.expect("loaded");
     assert_eq!(summary.error, None);

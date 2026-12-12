@@ -212,7 +212,7 @@ fn now_playing_button_shows_only_while_something_plays(cx: &mut TestAppContext) 
     let (_bar, cx) = cx.add_window_view(|_, cx| {
         plugins::load_bundled(cx);
         load_counter(cx);
-        plugins::pin("io.github.example.counter", true, cx);
+        plugins::pin("net.chanfoo.nyaw.example.counter", true, cx);
         Dashboard::new(1, summon, summon, cx)
     });
     let tick = |cx: &mut VisualTestContext| {
@@ -224,7 +224,7 @@ fn now_playing_button_shows_only_while_something_plays(cx: &mut TestAppContext) 
     cx.update(|_, cx| cx.default_global::<PanelControl>().media = Some(playing()));
     tick(cx);
     let playing_button = cx.debug_bounds(NOW_PLAYING_BUTTON).unwrap();
-    let pinned = cx.debug_bounds("dashboard-plugin-io.github.example.counter");
+    let pinned = cx.debug_bounds("dashboard-plugin-net.chanfoo.nyaw.example.counter");
     assert!(playing_button.right() < pinned.unwrap().left());
     cx.update(|_, cx| cx.default_global::<PanelControl>().media = None);
     tick(cx);
@@ -750,8 +750,8 @@ fn load_counter(cx: &mut App) {
 /// 外すと滑り出てから消える。
 #[gpui::test]
 fn a_plugin_button_is_spaced_and_animated_like_the_others(cx: &mut TestAppContext) {
-    const BUTTON: &str = "dashboard-plugin-io.github.example.counter";
-    const COUNTER: &str = "io.github.example.counter";
+    const BUTTON: &str = "dashboard-plugin-net.chanfoo.nyaw.example.counter";
+    const COUNTER: &str = "net.chanfoo.nyaw.example.counter";
     design::drive::hold();
     let (bar, cx) = cx.add_window_view(|_, cx| {
         load_counter(cx);
