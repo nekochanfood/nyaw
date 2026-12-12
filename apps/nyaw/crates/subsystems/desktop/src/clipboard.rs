@@ -2,7 +2,7 @@
 //! 別で、写した中身は戻さない。
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::Error;
 
@@ -13,6 +13,8 @@ static HELD: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
 
 /// 頼まれたコピーの数。待っている間に後から頼まれたコピーがあれば、前のものは書かない（最後に頼んだ中身を残す）。
 static LATEST: AtomicU64 = AtomicU64::new(0);
+/// 終える前に手放した（[`release_clipboard`]）。その後に届いたコピーは写さない（持ち直さない）。
+static RELEASED: AtomicBool = AtomicBool::new(false);
 
 /// 文字 `text` をクリップボードへ写す頼み。頼んだ順は呼んだ時点で決まり、返した関数を（別のスレッドで）呼ぶと写す。
 /// 写せたかどうかを返す。貼り付けの終わりを待つ間に後から頼まれたコピーがあれば、写さずにエラーを返す（最後に頼んだ
@@ -29,6 +31,9 @@ fn write(me: u64, text: &str) -> Result<(), Error> {
     #[cfg(target_os = "linux")]
     let _paste = crate::linux::hold_paste();
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    if RELEASED.load(Ordering::SeqCst) {
+        return Err(Error("nyaw is quitting".into()));
+    }
     if LATEST.load(Ordering::SeqCst) != me {
         return Err(Error("a newer copy replaced this one".into()));
     }
@@ -41,6 +46,8 @@ fn write(me: u64, text: &str) -> Result<(), Error> {
 
 /// 持ち続けたクリップボードを捨てる（nyaw を終える前に呼ぶ。X11 では、終えた後も貼り付けられるよう、クリップボードの
 /// 管理者へ中身を渡す）。
+/// 待っているコピーは写さない（終えた後に持ち直さない）。写している途中のコピーは、写し終えてから手放す。
 pub fn release_clipboard() {
+    RELEASED.store(true, Ordering::SeqCst);
     drop(HELD.lock().unwrap_or_else(|e| e.into_inner()).take());
 }
