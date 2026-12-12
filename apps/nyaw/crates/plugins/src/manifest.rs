@@ -14,8 +14,9 @@ pub const CONNECT: &str = "connect:";
 /// [`Manifest::oscquery`] から作る。
 pub const OSCQUERY: &str = "oscquery";
 pub const OSC_SEND: &str = "oscquery:";
-/// どの ws にもつなげる、つなぐ先の宣言（同梱のプラグインだけが書ける）。
+/// どの ws（wss）にもつなげる、つなぐ先の宣言（同梱のプラグインだけが書ける）。
 pub const ANY_WS: &str = "ws://*";
+pub const ANY_WSS: &str = "wss://*";
 /// 宣言できる権限（AGENT.md の「権限」）。
 pub const PERMISSIONS: &[&str] = &[crate::media::PERMISSION];
 /// ID の長さの上限（バイト）。
@@ -187,7 +188,7 @@ impl Manifest {
         let mut origins = Vec::new();
         for c in &m.connect {
             // 同梱のプラグインは、つなぐ先を利用者が入れるもの（OBS）のために、どの ws にもつなげると書ける。
-            if bundled && c == ANY_WS {
+            if bundled && (c == ANY_WS || c == ANY_WSS) {
                 origins.push(c.clone());
                 continue;
             }
@@ -387,6 +388,9 @@ mod tests {
         );
         let m = Manifest::parse(&text, true).unwrap();
         assert_eq!(m.connect, ["ws://*"]);
+        let text = manifest("a.b.c", "connect = [\"wss://*\"]");
+        assert!(Manifest::parse(&text, false).is_err());
+        assert_eq!(Manifest::parse(&text, true).unwrap().connect, ["wss://*"]);
         assert!(m.permissions.contains(&"connect:ws://*".to_string()));
     }
 }

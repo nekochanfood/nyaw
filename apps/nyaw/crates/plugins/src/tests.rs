@@ -2075,10 +2075,13 @@ fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) 
                                 "scenes": [{ "sceneName": "Break", "sceneIndex": 0 },
                                            { "sceneName": "Main", "sceneIndex": 1 }] }),
                         ),
-                        "GetInputList" => (
-                            true,
-                            serde_json::json!({ "inputs": [{ "inputName": "Mic" }] }),
-                        ),
+                        // 1 回の呼び出しで送れる数（16）より多い入力。
+                        "GetInputList" => {
+                            let inputs: Vec<_> = (1..=20)
+                                .map(|i| serde_json::json!({ "inputName": format!("In{i}") }))
+                                .collect();
+                            (true, serde_json::json!({ "inputs": inputs }))
+                        }
                         "GetInputMute" => (true, serde_json::json!({ "inputMuted": false })),
                         "ToggleRecord" | "SetCurrentProgramScene" | "ToggleInputMute" => {
                             (true, serde_json::Value::Null)
@@ -2152,7 +2155,7 @@ fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
         })
     };
     assert!(wait(cx, "scene-2"), "{:?}", error(cx));
-    assert!(wait(cx, "mute-1"), "{:?}", error(cx));
+    assert!(wait(cx, "mute-20"), "{:?}", error(cx));
     assert!(cx.update(|_, cx| bar(cx).iter().any(|p| p.key == id)));
     click(cx, "record");
     let mut seen = Vec::new();

@@ -168,7 +168,8 @@ fn run(
             // 相手が閉じた。こちらの閉じる返事を送り終えてから閉じる。正しく閉じたのでなければ、相手の理由を渡す
             // （obs-websocket は、認証に失敗すると 4009 と理由を送る）。
             Ok(Message::Close(frame)) => {
-                finish(&mut socket)?;
+                let finished = finish(&mut socket);
+                // 受け取った理由は、閉じる手順の後の失敗より先に渡す。
                 return match frame {
                     Some(f)
                         if f.code != tungstenite::protocol::frame::coding::CloseCode::Normal =>
@@ -180,7 +181,7 @@ fn run(
                             format!("{} ({code})", f.reason)
                         })
                     }
-                    _ => Ok(()),
+                    _ => finished,
                 };
             }
             // ping には tungstenite が pong を返す。バイナリは扱わない。

@@ -16,6 +16,8 @@ type Input = { name: string, muted: boolean }
 local host = nyaw.storage.get("host") or DEFAULT_HOST
 local port = nyaw.storage.get("port") or DEFAULT_PORT
 local password = nyaw.storage.get("password") or ""
+-- wss でつなぐか（OBS は TLS を持たないので、TLS を終える中継を置いたときに使う）。
+local secure = nyaw.storage.get("secure") == "1"
 -- 一度つなげたら、次からは自分でつなぐ（「切る」を押したらやめる）。
 local auto = nyaw.storage.get("auto") == "1"
 
@@ -73,15 +75,25 @@ local function refresh_inputs()
 		end
 		local found: { Input } = {}
 		inputs = found
+		local names: { string } = {}
 		for _, input in data.inputs do
-			local name: string = input.inputName
-			-- 消音できる（音声のある）入力だけを並べる。
+			table.insert(names, input.inputName)
+		end
+		-- 消音できる（音声のある）入力だけを並べる。1 回の呼び出しで送れる数には上限があるので、応答を受けてから
+		-- 次の入力を問い合わせる。一覧を取り直したら、古い一覧への問い合わせはやめる。
+		local function ask(i: number)
+			local name = names[i]
+			if not name or inputs ~= found then
+				return
+			end
 			request("GetInputMute", { inputName = name }, function(muted_ok, muted)
 				if muted_ok and inputs == found then
 					table.insert(found, { name = name, muted = muted.inputMuted })
 				end
+				ask(i + 1)
 			end)
 		end
+		ask(1)
 	end)
 end
 
@@ -183,7 +195,8 @@ connect = function()
 	if socket then
 		return
 	end
-	local ok, opened = pcall(nyaw.ws.connect, `ws://{host}:{port}`, {
+	local scheme = if secure then "wss" else "ws"
+	local ok, opened = pcall(nyaw.ws.connect, `{scheme}://{host}:{port}`, {
 		on_message = on_message,
 		on_close = on_close,
 	})
@@ -248,6 +261,18 @@ local function settings()
 				connect()
 			end,
 		}),
+		ui.row({
+			justify = "between",
+			ui.text(nyaw.t("secure"), { truncate = true }),
+			ui.switch({
+				id = "secure",
+				on = secure,
+				on_change = function(on)
+					secure = on
+					nyaw.storage.set("secure", if on then "1" else nil)
+				end,
+			}),
+		}),
 		ui.button({
 			id = "connect",
 			label = if state == "connecting" then nyaw.t("connecting") else nyaw.t("connect"),
@@ -256,6 +281,18 @@ local function settings()
 			on_press = connect,
 		}),
 	}
+	-- この PC の外へ暗号化せずにつなぐなら、平文で流れることを示す。
+	local loopback = host == "localhost" or host == "::1" or string.sub(host, 1, 4) == "127."
+	if not secure and not loopback then
+		table.insert(children, ui.text(nyaw.t("insecure"), { color = "danger_text" }))
+	end
+	-- つなぎ直しを続けている間も、やめられるようにする。
+	if auto or retry or socket then
+		table.insert(
+			children,
+			ui.button({ id = "disconnect", label = nyaw.t("disconnect"), variant = "ghost", on_press = disconnect })
+		)
+	end
 	if failed then
 		table.insert(children, ui.text(failed, { color = "danger_text" }))
 	end

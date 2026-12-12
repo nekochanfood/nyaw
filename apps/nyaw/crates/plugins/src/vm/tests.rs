@@ -360,4 +360,10 @@ fn hash_and_base64() {
         .eval()
         .unwrap();
     assert_eq!(bad, Value::Nil);
+    // ネイティブの処理は止められないので、大きすぎるものは受け付けない。
+    let large = vm
+        .lua
+        .load("return nyaw.hash.sha256(string.rep('a', 2 * 1024 * 1024))")
+        .eval::<Value>();
+    assert!(large.is_err());
 }
