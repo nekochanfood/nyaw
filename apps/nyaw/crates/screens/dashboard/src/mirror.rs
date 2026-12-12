@@ -516,6 +516,33 @@ pub(crate) fn source_of(panel: PanelId, cx: &App) -> Option<Source> {
         .map(|(source, ..)| source.clone())
 }
 
+/// 配信パネル `panel` を閉じる（別のパネルが同じ取得元を映すため）。閉じたのが反映される前でも、その取得元を映している
+/// パネルとして扱わないよう、すぐに一覧から外す。そのパネル向けの OS キーボードも解除する。
+pub(crate) fn close_mirror(panel: PanelId, cx: &mut App) {
+    if let Some(mirrors) = cx.try_global::<Mirrors>()
+        && mirrors.0.iter().any(|(_, id, _)| *id == panel)
+    {
+        cx.global_mut::<Mirrors>()
+            .0
+            .retain(|(_, id, _)| *id != panel);
+    }
+    if cx
+        .try_global::<MirrorViews>()
+        .is_some_and(|v| v.0.contains_key(&panel))
+    {
+        cx.global_mut::<MirrorViews>().0.remove(&panel);
+    }
+    forget_expected(panel, cx);
+    if cx
+        .try_global::<ui::keyboard::InputRouting>()
+        .and_then(|r| r.active)
+        .is_some_and(|s| s.target == panel)
+    {
+        ui::keyboard::dismiss_keyboard(cx);
+    }
+    commands(panel, [PanelCommand::Close], cx);
+}
+
 /// `source` を配信中でクローズされていないパネルと、常駐（起動時に生成された画面）かどうか。
 // ponytail: 生成は次フレームのため、同一フレームで 2 回押下すると 2 枚開く。問題になれば生成前の分も計上する。
 pub(crate) fn mirror_of(source: &Source, cx: &App) -> Option<(PanelId, bool)> {
