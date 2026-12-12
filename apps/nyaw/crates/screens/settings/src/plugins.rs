@@ -197,6 +197,7 @@ fn permission(name: &str, cx: &App) -> String {
     match name {
         "media" => i18n::t(cx, "plugins.permission_media").to_string(),
         "oscquery" => i18n::t(cx, "plugins.permission_oscquery").to_string(),
+        "capture" => i18n::t(cx, "plugins.permission_capture").to_string(),
         other => other.to_string(),
     }
 }

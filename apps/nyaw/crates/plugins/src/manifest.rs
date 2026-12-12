@@ -18,7 +18,7 @@ pub const CONNECT: &str = "connect:";
 pub const OSCQUERY: &str = "oscquery";
 pub const OSC_SEND: &str = "oscquery:";
 /// 宣言できる権限（AGENT.md の「権限」）。
-pub const PERMISSIONS: &[&str] = &[crate::media::PERMISSION];
+pub const PERMISSIONS: &[&str] = &[crate::media::PERMISSION, crate::qr::PERMISSION];
 /// ID の長さの上限（バイト）。
 const MAX_ID: usize = 128;
 /// プラグインの名前の長さ（バイト。一覧や、テーマの選択肢に添えるたびに複製するので、上限を設ける）。

@@ -16,6 +16,8 @@ kernel.workspace = true
 logger.workspace = true
 preferences.workspace = true
 mlua = { version = "0.12", features = ["luau", "serde"] }
+# nyaw.qr: 写し取った枠の中の QR コードを読む（画像のクレートは入れない）。
+rqrr = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # nyaw.hash.sha256（obs-websocket の認証などに使う）

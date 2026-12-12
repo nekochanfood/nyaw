@@ -128,6 +128,8 @@ struct Shared {
     /// （アドレス → 受け取ったら呼ぶ関数）。
     osc: RefCell<Vec<(String, Vec<u8>)>>,
     listeners: RefCell<HashMap<String, Function>>,
+    /// `nyaw.qr.on_scan` で登録した、読んだら呼ぶ関数。
+    scan: RefCell<Option<Function>>,
     /// `nyaw.storage` の値（キー → 値）と、前回から変えたか（ホストが書き出す）。
     storage: RefCell<BTreeMap<String, String>>,
     storage_changed: Cell<bool>,
@@ -323,6 +325,9 @@ impl Vm {
                 .map(str::to_string)
                 .collect();
             nyaw.set("osc", self.osc(patterns)?)?;
+        }
+        if permissions.iter().any(|p| p == crate::qr::PERMISSION) {
+            nyaw.set("qr", self.qr()?)?;
         }
         // sandbox は標準ライブラリとグローバルだけを読み取り専用にするので、API の表は自分で閉じる。
         for pair in nyaw.pairs::<String, Value>() {
@@ -610,6 +615,51 @@ impl Vm {
         };
         osc.set("send", lua.create_function(send)?)?;
         Ok(osc)
+    }
+
+    /// `nyaw.qr`: 両手のグリップの枠の中の QR コードを読む。`on_scan` は読み込みの間だけ登録できる。
+    fn qr(&self) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let qr = lua.create_table()?;
+        let shared = self.shared.clone();
+        qr.set(
+            "on_scan",
+            lua.create_function(move |_, f: Function| {
+                if !shared.loading.get() {
+                    return Err(mlua::Error::runtime(
+                        "nyaw.qr.on_scan can only be called while init.luau runs",
+                    ));
+                }
+                *shared.scan.borrow_mut() = Some(f);
+                Ok(())
+            })?,
+        )?;
+        qr.set(
+            "available",
+            lua.create_function(|_, ()| Ok(crate::qr::available()))?,
+        )?;
+        Ok(qr)
+    }
+
+    /// `nyaw.qr.on_scan` で登録したか。
+    pub fn scans(&self) -> bool {
+        self.shared.scan.borrow().is_some()
+    }
+
+    /// 読んだ結果（文字か、読めなかった理由）を渡して呼ぶ関数と引数。登録していなければ `None`。
+    pub fn scanned(
+        &self,
+        result: &Result<String, String>,
+    ) -> mlua::Result<Option<(Function, Value)>> {
+        let Some(f) = self.shared.scan.borrow().clone() else {
+            return Ok(None);
+        };
+        let t = self.lua.create_table()?;
+        match result {
+            Ok(text) => t.set("text", self.lua.create_string(text)?)?,
+            Err(e) => t.set("error", self.lua.create_string(e)?)?,
+        }
+        Ok(Some((f, Value::Table(t))))
     }
 
     /// `nyaw.osc.listen` で登録した、受け取るアドレス。

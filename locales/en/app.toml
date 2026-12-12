@@ -718,6 +718,7 @@ permission_media = "read what is playing, control playback, and open the window 
 permission_connect = "connect to {origin}"
 permission_oscquery = "open an OSCQuery server on the network and receive OSC from other devices that can reach this PC"
 permission_osc_send = "send OSC to {service}"
+permission_capture = "read QR codes that you frame with both grips (it receives only the text, not the image)"
 remove_title = "Remove \"{name}\"?"
 remove_body = "This deletes the plugin's folder (or its package file). You cannot undo this."
 error = "Plugin error"

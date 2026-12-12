@@ -91,6 +91,9 @@ pub struct MockBackend {
     pub focused_app: Option<u32>,
     /// 最後に設定されたクロマキー。
     pub chroma_key: Option<ChromaKey>,
+    /// 目の見え方（[`VrBackend::eye_view`]）と、合成の絵（[`VrBackend::mirror`]。`None` なら読めない）。
+    pub eye_view: Option<crate::EyeView>,
+    pub mirror: Option<crate::MirrorImage>,
 }
 
 impl VrBackend for MockBackend {
@@ -127,6 +130,16 @@ impl VrBackend for MockBackend {
 
     fn fov(&self) -> Option<crate::Fov> {
         self.fov
+    }
+
+    fn eye_view(&self, _eye: crate::Eye) -> Option<crate::EyeView> {
+        self.eye_view
+    }
+
+    fn mirror(&mut self, _eye: crate::Eye) -> Result<crate::MirrorImage, String> {
+        self.mirror
+            .clone()
+            .ok_or_else(|| "no mirror image".to_string())
     }
 
     fn set_auto_launch(&mut self, on: bool) {

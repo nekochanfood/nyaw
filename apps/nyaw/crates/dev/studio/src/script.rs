@@ -743,7 +743,7 @@ fn check_plugin_manifest(text: &str) -> Result<String, String> {
     const RESERVED: &str = "net.chanfoo.nyaw";
     // 予約した名前空間のうち、例とテスト用のプラグインが使うもの（`plugins::manifest::SAMPLES` と同じ）。
     const SAMPLES: &[&str] = &["net.chanfoo.nyaw.example.", "net.chanfoo.nyaw.test."];
-    const PERMISSIONS: &[&str] = &["media"];
+    const PERMISSIONS: &[&str] = &["media", "capture"];
     const MAX_ID: usize = 128;
     const MAX_NAME: usize = 256;
 

@@ -5,6 +5,8 @@
 //! （[`Kernel::submit`]）を提供する。UI や画面は下位層を直接組み立てない。
 
 mod audio_panels;
+mod capture;
+pub use capture::Capture;
 pub mod config;
 mod desktop_panels;
 mod os_keyboard;
@@ -307,6 +309,8 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     /// テストがモックを直接操作するために公開している。本番コードはメソッド経由で使用する。
     pub subsystems: Subsystems<B>,
     overlay: Overlay,
+    /// 両手のグリップの枠の中を写し取った結果（[`Self::take_captures`]）。
+    captures: Vec<Capture>,
     timing: TickTiming,
     pointer_mode: PointerMode,
     /// テーマの変更を書き戻す設定ファイル。`boot` のみが設定する（テスト用のカーネルは実ファイルに触れない）。
@@ -529,6 +533,7 @@ impl<B: VrBackend> Kernel<B> {
             config,
             subsystems,
             overlay,
+            captures: Vec::new(),
             timing: TickTiming::default(),
             frame: 0,
             lods: Vec::new(),
@@ -831,6 +836,7 @@ impl<B: VrBackend> Kernel<B> {
         self.hand_shortcut.update(held(true), polled);
         self.batteries.clone_from(&frame.batteries);
         let mut events = self.overlay.tick_frame(&mut self.subsystems.backend, frame);
+        self.capture_frames();
         self.route_desktop(&mut events);
         self.update_audio();
         // 段階が変わるとパネルの描き直し・描画先とランタイムのテクスチャの作り直しが走るので、境目で行き来させない。
@@ -886,6 +892,42 @@ impl<B: VrBackend> Kernel<B> {
     /// ランタイムが同時に出せるオーバーレイの数の上限（[`VrBackend::max_overlays`]）。
     pub fn max_overlays(&self) -> Option<usize> {
         self.subsystems.backend.max_overlays()
+    }
+
+    /// 両手のグリップで枠を出せるようにする（QR コードリーダー）。novr では出さない（メンテナーの決定）。
+    pub fn set_frame_gesture(&mut self, on: bool) {
+        let on = on && self.runtime() != Runtime::NoVr;
+        self.overlay.set_frame_gesture(on);
+    }
+
+    /// 前回から、両手のグリップの枠を放して写し取った結果（古い順）。
+    pub fn take_captures(&mut self) -> Vec<Capture> {
+        std::mem::take(&mut self.captures)
+    }
+
+    /// 放して決まった枠の中を、合成の絵から写し取る（OpenVR だけ。ほかは使えないことを返す）。
+    fn capture_frames(&mut self) {
+        for framed in self.overlay.take_framed() {
+            let result = if self.runtime() != Runtime::OpenVr {
+                Capture::Unavailable
+            } else {
+                let backend = &mut self.subsystems.backend;
+                match (
+                    backend.eye_view(vr::Eye::Left),
+                    backend.mirror(vr::Eye::Left),
+                ) {
+                    (None, _) => Capture::Failed("the eye view is unknown".into()),
+                    (_, Err(e)) => Capture::Failed(e),
+                    (Some(view), Ok(image)) => {
+                        match capture::crop(&image, self.overlay.hmd(), &view, &framed.corners()) {
+                            Some(cropped) => Capture::Image(cropped),
+                            None => Capture::Failed("the frame is outside the view".into()),
+                        }
+                    }
+                }
+            };
+            self.captures.push(result);
+        }
     }
 
     /// 最後の tick の HMD の姿勢。
