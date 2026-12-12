@@ -52,11 +52,12 @@ pub(crate) fn watch(cx: &mut App) {
         loop {
             cx.background_executor().timer(POLL).await;
             let captures = cx.update(|cx| {
-                let scanning = cx
-                    .global::<Plugins>()
-                    .list
-                    .iter()
-                    .any(|p| p.vm.as_ref().is_some_and(|vm| vm.scans()));
+                // 今の許可で動いてよいプラグインだけを数える（ほかの nyaw が取り消し、読み直す前の VM のために枠を出さない）。
+                let plugins = cx.global::<Plugins>();
+                let scanning = plugins.list.iter().any(|p| {
+                    crate::allowed_by(p, &plugins.approvals)
+                        && p.vm.as_ref().is_some_and(|vm| vm.scans())
+                });
                 let ctl = cx.default_global::<ui::PanelControl>();
                 AVAILABLE.store(ctl.capture_available, Ordering::Relaxed);
                 ctl.frame_gesture = scanning;

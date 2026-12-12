@@ -35,7 +35,7 @@ fn hands(vr: &mut Subsystems<MockBackend>, left: Vec3, right: Vec3, grip: (f32, 
     hands_aimed(vr, left, right, grip, false);
 }
 
-/// 両手を何も無い所で握ると枠が出て、手に合わせて大きさが変わり、片手を放すとその枠が決まる。
+/// 両手を何も無い所で握ると枠が出て、手に合わせて大きさが変わり、片手を放すと最後に見せた枠が決まる。
 #[test]
 fn both_grips_frame_and_release_delivers_it() {
     let (mut vr, mut ov) = setup();
@@ -50,19 +50,15 @@ fn both_grips_frame_and_release_delivers_it() {
     // 手を広げると枠も広がる。
     hands(&mut vr, l - Vec3::X * 0.1, r + Vec3::X * 0.1, (1.0, 1.0));
     ov.tick(&mut vr);
-    assert!(ov.framing().unwrap().size.x > shape.size.x + 0.1);
+    let shown = ov.framing().unwrap();
+    assert!(shown.size.x > shape.size.x + 0.1);
     assert!(ov.take_framed().is_empty());
-    // 手を動かしながら片手を放すと、その tick の位置と大きさで決まる。
+    // 手を動かしながら片手を放しても、最後に見せた枠で決まる（見ていない範囲を写し取らない）。
     let (l, r) = (l + Vec3::Z * 0.1, r + Vec3::Z * 0.1);
     hands(&mut vr, l, r, (1.0, 0.0));
     ov.tick(&mut vr);
     assert!(ov.framing().is_none());
-    let framed = ov.take_framed();
-    assert_eq!(framed.len(), 1);
-    assert_eq!(
-        framed[0],
-        Framed::between(l, r, ov.hmd.position, ov.hmd.panel_up())
-    );
+    assert_eq!(ov.take_framed(), [shown]);
     // 握ったままの手で、すぐにパネルを掴まない。
     hands(&mut vr, l, r, (1.0, 0.0));
     ov.tick(&mut vr);
