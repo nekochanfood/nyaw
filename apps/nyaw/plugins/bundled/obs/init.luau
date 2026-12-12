@@ -76,6 +76,11 @@ end
 
 -- 利用者の操作を頼む。OBS が受け付けなければ、ページに出す。
 local function act(kind: string, data: any?)
+	-- 応答を待つ要求がいっぱいでも、利用者の操作（録画の停止など）は、結果を待たずに送る。
+	if waiting_count >= MAX_WAITING then
+		request(kind, data)
+		return
+	end
 	request(kind, data, function(ok)
 		refused = not ok
 	end)
@@ -302,8 +307,12 @@ connect = function()
 		on_open = function()
 			nyaw.timer.after(IDENTIFY_SECONDS, function()
 				if socket == mine and state == "connecting" then
+					-- 先にソケットを外し、閉じる前に届いた Identified を受け付けない。
 					problem = "OBS did not finish identifying"
+					socket = nil
+					forget_state()
 					nyaw.ws.close(mine)
+					schedule_retry()
 				end
 			end)
 		end,
