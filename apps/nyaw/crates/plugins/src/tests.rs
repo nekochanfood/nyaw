@@ -1259,6 +1259,33 @@ fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// 同梱の再生中の画面は、ページ全体に広げる背景の画像をページ（`card_panel`）の角に合わせて丸める。丸めないと、
+/// 画像の四角い角がパネルの角丸からはみ出す。
+#[gpui::test]
+fn the_now_playing_backdrop_follows_the_page_corners(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.default_global::<ui::PanelControl>().media = Some(playing(true));
+        load_bundled(cx);
+        let (node, _, _) = render(NOW_PLAYING, &bundled_dir("now-playing"), cx).unwrap();
+        let Node::Layers { children, .. } = node else {
+            panic!("{node:?}")
+        };
+        assert!(
+            matches!(
+                children[0],
+                Node::Image {
+                    src: tree::ImageSource::Backdrop,
+                    size: None,
+                    rounded: true,
+                    ..
+                }
+            ),
+            "{:?}",
+            children[0]
+        );
+    });
+}
+
 /// パッケージのまま置いたプラグインも、フォルダーと同じく一覧に出て、有効にするまで動かさない。有効にすると展開せずに
 /// 動き、削除するとパッケージのファイルを消す。
 #[gpui::test]

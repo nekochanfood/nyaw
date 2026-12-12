@@ -89,7 +89,7 @@ local function render()
 		else nil
 	return ui.layers({
 		theme = theme,
-		ui.image("media:backdrop", { dim = true }),
+		ui.image("media:backdrop", { rounded = true, dim = true }),
 		ui.column({ fill = true, padding = "lg", top }),
 		ui.column({
 			fill = true,
