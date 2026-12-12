@@ -404,9 +404,10 @@ impl Dashboard {
 
     /// 配信パネル `owner` のナビゲーションバーのタイトルの一覧で、配信のボタン `key` を選んだ。新しいパネルを出さず、
     /// `owner` のまま選んだ取得元に配信を切り替える（はめていても独立していても、パネルはその場に残る）。
-    /// - 選んだ取得元をほかのパネルが映していれば、そのパネルを閉じる（同じ取得元を 2 枚で映さない）。
-    /// - バーでは、選んだ取得元のボタンが `owner` を指す（はめていれば、強調するボタンが移る）。`owner` が映していた
-    ///   取得元のボタンは、パネルを作る前のボタンとしてバーに残す（押せば、また開ける）。
+    /// - 選んだ取得元をほかのパネルが映していれば、そのパネルは閉じずに、`owner` が映していた取得元を映させて最小化する
+    ///   （同じ取得元を 2 枚で映さない）。バーでは、`owner` が映していた取得元のボタンがそのパネルを指す。
+    /// - バーでは、選んだ取得元のボタンが `owner` を指す（はめていれば、強調するボタンが移る）。ほかに映しているパネルが
+    ///   無ければ、`owner` が映していた取得元のボタンは、パネルを作る前のボタンとしてバーに残す（押せば、また開ける）。
     ///
     /// ロックダウン中は切り替えない。
     pub(crate) fn switch_in(&mut self, owner: PanelId, key: &str, cx: &mut Context<Self>) {
@@ -433,32 +434,51 @@ impl Dashboard {
         };
         let name = chosen.name.clone();
         let previous = source_of(owner, cx).filter(Source::concrete);
-        // 選んだ取得元を映しているほかのパネルを閉じる。
+        let from = self.streams.iter().position(|s| s.panel() == Some(owner));
+        // 選んだ取得元を映しているほかのパネル。
         let replaced = chosen
             .panel()
             .or_else(|| mirror_of(&source, cx).map(|(id, _)| id))
             .filter(|&id| id != owner);
-        if let Some(replaced) = replaced {
+        // ほかのパネルは閉じずに、`owner` が映していた取得元と入れ替えて最小化する（同じ取得元を 2 枚で映さない）。
+        // 入れ替えるものが無い（起動を待っていた）か、バーにボタンが無いパネルからなら、ほかのパネルを閉じる。
+        let minimized = match (replaced, &previous, from) {
+            (Some(replaced), Some(previous), Some(from)) => match mirror_view(replaced, cx) {
+                Some(view) => {
+                    let _ = view.update(cx, |m, cx| m.switch_source(previous.clone(), cx));
+                    ui::retitle(replaced, self.streams[from].name.clone(), cx);
+                    Some(replaced)
+                }
+                None => None,
+            },
+            _ => None,
+        };
+        if let Some(replaced) = replaced
+            && minimized.is_none()
+        {
             close_mirror(replaced, cx);
         }
         let _ = mirror.update(cx, |m, cx| m.switch_source(source, cx));
         ui::retitle(owner, name, cx);
-        let from = self.streams.iter().position(|s| s.panel() == Some(owner));
         let stashed = from.is_some_and(|i| self.streams[i].stashed);
         let chosen = &mut self.streams[at];
         chosen.target = Target::Panel(owner);
         chosen.stashed = stashed;
         if let Some(from) = from {
-            match previous {
-                Some(previous) => {
-                    let stream = &mut self.streams[from];
+            let stream = &mut self.streams[from];
+            match (minimized, previous) {
+                (Some(replaced), _) => stream.target = Target::Panel(replaced),
+                (None, Some(previous)) => {
                     stream.target = Target::Source(previous);
                     stream.stashed = true;
                 }
-                None => {
+                (None, None) => {
                     self.streams.remove(from);
                 }
             }
+        }
+        if let Some(replaced) = minimized {
+            self.stash(replaced, cx);
         }
         ui::notify(self.panel, cx);
     }
