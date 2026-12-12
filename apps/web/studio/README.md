@@ -130,7 +130,7 @@ skip = false # true なら写さない（決まった役割を写さないこと
 
 ## 3D 合成動画（`forward/`）
 
-「画面とウィンドウの配信」の「ゲームに転送」動画（`wide`: `public/features/mirroring-forward-{dark,light}.{webm,webp}`）と、About ページの特徴カルーセル用の動画（`about`: `public/about/forward-{dark,light}.{webm,webp}`。左右端が切れる 4:5・1:1 枠でも被写体が中央に収まる構図）は、2 段階で生成する。
+「画面とウィンドウのミラーリング」の「ゲームに転送」動画（`wide`: `public/features/mirroring-forward-{dark,light}.{webm,webp}`）と、About ページの特徴カルーセル用の動画（`about`: `public/about/forward-{dark,light}.{webm,webp}`。左右端が切れる 4:5・1:1 枠でも被写体が中央に収まる構図）は、2 段階で生成する。
 
 1. `forward.toml` で実際の nyaw からダッシュボードのバー・ナビゲーションバー（`nav-bar.webp`）・配置（`scene.json`）を `studio/forward/plates/` へ書き出す。
 2. `studio/forward/export.mjs` が Three.js（`studio/forward/scene.mjs`）で HMD 視点の無彩色の 3D 空間・`Gen Interface JP` と実写素材（`studio/forward/jellyfish.webp`）を用いたフルスクリーンブログパネル・nyaw 準拠のレーザーとカーソル・`nav-bar.webp` から独自の計算で描く 60 FPS モーフのナビゲーションバー・画像とテキストの 2 回の転送ループを合成し、`wide` と `about` の VP9 WebM と WebP ポスターを書き出す。ナビゲーションバーの開閉の動きを変えたときは、`scene.mjs` 側の計算も合わせて直す。
