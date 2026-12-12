@@ -2056,7 +2056,7 @@ fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) 
                             (true, serde_json::json!({ "inputs": inputs }))
                         }
                         "GetInputMute" => (true, serde_json::json!({ "inputMuted": false })),
-                        "StartRecord" | "SetCurrentProgramScene" | "ToggleInputMute" => {
+                        "StartRecord" | "SetCurrentProgramScene" | "SetInputMute" => {
                             (true, serde_json::Value::Null)
                         }
                         // リプレイバッファーは有効にしていない。
