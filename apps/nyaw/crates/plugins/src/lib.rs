@@ -587,7 +587,8 @@ pub fn list(cx: &App) -> Vec<Summary> {
 }
 
 /// バーに並べるプラグイン（固定した順。続けて、固定していないがプラグインが出すと決めたもの）。動いていて、ページを
-/// 登録しているものだけ。プラグインが隠したものは、固定していても出さない（`nyaw.bar.visible`）。
+/// 登録しているものだけ。プラグインが隠したものは、固定していても出さない（`nyaw.bar.visible`）。再生中の画面
+/// （[`NOW_PLAYING`]）は、固定したものより前に置く。
 pub fn bar(cx: &App) -> Vec<Summary> {
     let Some(plugins) = cx.try_global::<Plugins>() else {
         return Vec::new();
@@ -599,7 +600,9 @@ pub fn bar(cx: &App) -> Vec<Summary> {
         .filter_map(|key| list.iter().find(|p| &p.key == key))
         .filter(|p| p.bar != Some(false));
     let asked = (list.iter()).filter(|p| !p.pinned && p.bar == Some(true));
-    pinned.chain(asked).filter(shown).cloned().collect()
+    let mut bar: Vec<Summary> = pinned.chain(asked).filter(shown).cloned().collect();
+    bar.sort_by_key(|p| p.key != NOW_PLAYING);
+    bar
 }
 
 /// アイコンの名前 `name` の絵（[`ICONS`] に無ければ `None`）。

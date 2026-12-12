@@ -177,7 +177,7 @@ impl Dashboard {
             outside: None,
             placement: None,
             prev_streams: Vec::new(),
-            prev_media: false,
+            prev_pins: Vec::new(),
             prev_update: false,
             prev_sep: false,
             overflow_menu: None,
@@ -887,6 +887,11 @@ fn quick_settings_width(time_width: f32, count: Option<f32>) -> f32 {
         + count.map_or(0.0, |w| spacing::SM + font_size::LG + spacing::XS + w)
 }
 
+/// プラグイン `key` のバーのボタンの id（[`Entering`] のキーも同じ）。
+fn plugin_button_id(key: &str) -> SharedString {
+    format!("dashboard-plugin-{key}").into()
+}
+
 /// ダッシュボードで開いた配信。
 #[derive(Clone)]
 pub(crate) struct Stream {
@@ -945,7 +950,7 @@ impl Render for Dashboard {
             .get(&self.panel)
             .is_some_and(|p| p.status.hidden);
         enter.begin(hidden, now_at);
-        // ボタンの左からの配置順: メニュー 0・クイック設定 1・再生中・ランチャー・アップデート・区切り線＋配信。
+        // ボタンの左からの配置順: メニュー 0・クイック設定 1・プラグイン・ランチャー・アップデート・区切り線＋配信。
         let streams_now = with_leaving(
             self.streams.clone(),
             &self.prev_streams,
@@ -954,11 +959,6 @@ impl Render for Dashboard {
             now_at,
         );
         self.prev_streams = streams_now.iter().map(|(s, _)| s.clone()).collect();
-        let has_media = cx.global::<PanelControl>().media.is_some();
-        let media_key = SharedString::from("dashboard-now-playing");
-        let media_exit = !has_media && self.prev_media && enter.start_exit(&media_key, now_at);
-        self.prev_media = has_media || media_exit;
-        let media = usize::from(self.prev_media);
         let sep_key = SharedString::from("dashboard-separator");
         let sep_now = streams_now.iter().any(|(_, leaving)| !leaving);
         let sep_exit = !sep_now && self.prev_sep && enter.start_exit(&sep_key, now_at);
@@ -968,10 +968,17 @@ impl Render for Dashboard {
         let update_exit = !has_update && self.prev_update && enter.start_exit(&update_key, now_at);
         self.prev_update = has_update || update_exit;
         let update = usize::from(self.prev_update);
-        // 固定したプラグインのボタンは、再生中のボタンの後に並ぶ（以降の子の番号がその数だけずれる）。
-        let pinned = plugins::bar(cx);
+        // プラグインのボタンは、クイック設定の後に並ぶ（以降の子の番号がその数だけずれる）。
+        let pinned = with_leaving(
+            plugins::bar(cx),
+            &self.prev_pins,
+            |p| plugin_button_id(&p.key),
+            &mut enter,
+            now_at,
+        );
+        self.prev_pins = pinned.iter().map(|(p, _)| p.clone()).collect();
         let pins = pinned.len();
-        let stream_slot = 3 + media + pins + update;
+        let stream_slot = 3 + pins + update;
         let theme = Theme::current(cx);
         let current = self.current(cx);
         // 選択中の表示は隠している間も変えない（[`ui::docked_panel`]）。
@@ -1041,7 +1048,7 @@ impl Render for Dashboard {
             LAST_BAR_PANEL.store(self.panel, std::sync::atomic::Ordering::Relaxed);
             let mut map = BAR_BUTTON_U.lock().unwrap();
             let entry = map.entry(self.panel).or_default();
-            if !self.prev_media {
+            if !self.prev_pins.iter().any(|p| p.key == plugins::NOW_PLAYING) {
                 entry.remove("now-playing");
             }
             if !monitor_tracked {
@@ -1096,10 +1103,11 @@ impl Render for Dashboard {
             components::icon_button(&theme, id, glyph, tooltip, variant(page.clone()))
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle(page.clone(), cx)))
         };
-        // プラグインの区画: バーに固定したプラグインのページ（固定した順）。
+        // プラグインの区画: バーに固定したプラグインと、出すと決めたプラグインのページ（`plugins::bar` の順）。
         let plugin_buttons: Vec<AnyElement> = pinned
             .into_iter()
-            .map(|p| {
+            .enumerate()
+            .map(|(i, (p, leaving))| {
                 let page = Page::Plugin {
                     key: p.key.clone().into(),
                     dir: p.dir,
@@ -1108,8 +1116,21 @@ impl Render for Dashboard {
                     .and_then(plugins::icon)
                     .unwrap_or(&icons::PUZZLE_PIECE);
                 let tooltip = p.page.unwrap_or(p.name);
-                let id = format!("dashboard-plugin-{}", p.key);
-                page_button(id.into(), glyph, tooltip.into(), page).into_any_element()
+                let id = plugin_button_id(&p.key);
+                let t = if leaving {
+                    enter.progress_out(&id, now_at)
+                } else {
+                    enter.progress(&id, 2 + i, now_at)
+                };
+                // 撮影の台本が名前で押すボタン。
+                let track = (p.key == plugins::NOW_PLAYING).then_some("now-playing");
+                let button = page_button(id, glyph, tooltip.into(), page);
+                slide_in(
+                    t,
+                    components::BUTTON_HEIGHT,
+                    track_bar_button(self.panel, track, button),
+                )
+                .into_any_element()
             })
             .collect();
         let mirror = page_button(
@@ -1118,29 +1139,7 @@ impl Render for Dashboard {
             i18n::t(cx, "dashboard.launcher"),
             Page::Launcher,
         );
-        // 再生中の画面は、同梱のプラグインのページ。
-        let now_playing = page_button(
-            "dashboard-now-playing".into(),
-            &icons::PLAYLIST,
-            i18n::t(cx, "dashboard.now_playing"),
-            Page::Plugin {
-                key: plugins::NOW_PLAYING.into(),
-                dir: plugins::bundled_dir("now-playing"),
-            },
-        );
-        let t = if has_media {
-            enter.progress(&media_key, 2, now_at)
-        } else if media_exit {
-            enter.progress_out(&media_key, now_at)
-        } else {
-            Slide::SHOWN
-        };
-        let now_playing = slide_in(
-            t,
-            components::BUTTON_HEIGHT,
-            track_bar_button(self.panel, Some("now-playing"), now_playing),
-        );
-        let t = enter.progress(&"dashboard-launcher".into(), 2 + media + pins, now_at);
+        let t = enter.progress(&"dashboard-launcher".into(), 2 + pins, now_at);
         let mirror = slide_in(
             t,
             components::BUTTON_HEIGHT,
@@ -1148,7 +1147,7 @@ impl Render for Dashboard {
         );
         // 新規リリースがある場合のみ、ランチャーの右に強調色のボタンを表示。押下で設定のアップデート画面を開く。
         let t = if has_update {
-            enter.progress(&update_key, 3 + media + pins, now_at)
+            enter.progress(&update_key, 3 + pins, now_at)
         } else if update_exit {
             enter.progress_out(&update_key, now_at)
         } else {
@@ -1227,12 +1226,8 @@ impl Render for Dashboard {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle(Page::QuickSettings, cx))),
             ),
         );
-        // 左から: メニュー・クイック設定・再生中（メディア再生時のみ）・固定したプラグイン・ランチャー・アップデート（新規リリース時のみ）・
-        // 区切り線＋開いた配信。
+        // 左から: メニュー・クイック設定・プラグイン・ランチャー・アップデート（新規リリース時のみ）・区切り線＋開いた配信。
         let mut items: Vec<AnyElement> = vec![menu.into_any_element(), quick.into_any_element()];
-        if self.prev_media {
-            items.push(now_playing.into_any_element());
-        }
         items.extend(plugin_buttons);
         items.push(mirror.into_any_element());
         if self.prev_update {

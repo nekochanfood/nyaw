@@ -205,17 +205,33 @@ fn update_button_shows_only_with_a_new_release_and_opens_settings(cx: &mut TestA
     assert!(cx.debug_bounds("dashboard-update").is_none());
 }
 
-/// メディア再生中の場合のみ、バーに再生中画面のボタンが表示される。
+/// 再生中の画面のボタンは、同梱のプラグインがメディア再生中の間だけ出し（`nyaw.bar.visible`）、固定したプラグインより
+/// 前に並べる。
 #[gpui::test]
 fn now_playing_button_shows_only_while_something_plays(cx: &mut TestAppContext) {
-    let (bar, cx) = cx.add_window_view(|_, cx| Dashboard::new(1, summon, summon, cx));
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("dashboard-now-playing").is_none());
+    let (_bar, cx) = cx.add_window_view(|_, cx| {
+        plugins::load_bundled(cx);
+        load_counter(cx);
+        plugins::pin("io.github.example.counter", true, cx);
+        Dashboard::new(1, summon, summon, cx)
+    });
+    let tick = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        redraw_bar(cx);
+    };
+    tick(cx);
+    assert!(cx.debug_bounds(NOW_PLAYING_BUTTON).is_none());
     cx.update(|_, cx| cx.default_global::<PanelControl>().media = Some(playing()));
-    bar.update(cx, |_, cx| cx.notify());
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("dashboard-now-playing").is_some());
+    tick(cx);
+    let playing_button = cx.debug_bounds(NOW_PLAYING_BUTTON).unwrap();
+    let pinned = cx.debug_bounds("dashboard-plugin-io.github.example.counter");
+    assert!(playing_button.right() < pinned.unwrap().left());
+    cx.update(|_, cx| cx.default_global::<PanelControl>().media = None);
+    tick(cx);
+    assert!(cx.debug_bounds(NOW_PLAYING_BUTTON).is_none());
 }
+
+const NOW_PLAYING_BUTTON: &str = "dashboard-plugin-net.chanfoo.nyaw.now-playing";
 
 /// 表示中に空領域を押下すると非表示にする（表示開始時点までのカウントでは非表示にしない）。
 #[gpui::test]
@@ -692,18 +708,21 @@ fn bar_button_u_tracks_actual_layout_with_notifications_media_and_streams(cx: &m
         control.dock = Some((PANEL, BAR_TILT));
         control.media = Some(playing());
         control.notifications = (0..3).map(|id| Arc::new(note(id))).collect();
+        plugins::load_bundled(cx);
         Dashboard::new(PANEL, summon, summon, cx)
     });
     bar.update(cx, |d, cx| {
         d.add_stream(2, SourceKind::Screen, "Display 1".into(), None, false, cx);
         d.add_stream(3, SourceKind::Window, "Editor".into(), None, false, cx);
     });
+    // 再生中のボタンは、プラグインのタイマーが出す。
+    cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     let width = cx.update(|window, _| f32::from(window.viewport_size().width));
     for (name, selector) in [
         ("menu", "dashboard-menu"),
         ("clock", "dashboard-quick-settings"),
-        ("now-playing", "dashboard-now-playing"),
+        ("now-playing", NOW_PLAYING_BUTTON),
         ("launcher", "dashboard-launcher"),
     ] {
         let expected = f32::from(cx.debug_bounds(selector).unwrap().center().x) / width;
@@ -725,6 +744,52 @@ fn load_counter(cx: &mut App) {
         "/../../../plugins/examples/counter"
     );
     plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
+}
+
+/// プラグインのボタンも、ほかのボタンと同じ並べ方をする: 両隣との間に隙間があり、足すと幅が開いて右を押し広げ、
+/// 外すと滑り出てから消える。
+#[gpui::test]
+fn a_plugin_button_is_spaced_and_animated_like_the_others(cx: &mut TestAppContext) {
+    const BUTTON: &str = "dashboard-plugin-io.github.example.counter";
+    const COUNTER: &str = "io.github.example.counter";
+    design::drive::hold();
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        load_counter(cx);
+        Dashboard::new(1, summon, summon, cx)
+    });
+    bar.update(cx, |d, _| d.enter = Entering::new(false));
+    let settle = |cx: &mut VisualTestContext| {
+        redraw_bar(cx);
+        design::drive::advance(Duration::from_secs(2));
+        redraw_bar(cx);
+        // 消え終わったものは、次の描画で並びから外れる。
+        redraw_bar(cx);
+    };
+    // 時刻のボタンの右端から、ランチャーのボタンの左端まで。
+    let room = |cx: &mut VisualTestContext| {
+        let clock = cx.debug_bounds("dashboard-quick-settings").unwrap();
+        cx.debug_bounds("dashboard-launcher").unwrap().left() - clock.right()
+    };
+    let gap = px(spacing::SM);
+    settle(cx);
+    assert_eq!(room(cx), gap);
+
+    cx.update(|_, cx| plugins::pin(COUNTER, true, cx));
+    redraw_bar(cx);
+    assert_eq!(room(cx), gap, "出始めは、まだ幅を取らない");
+    settle(cx);
+    let button = cx.debug_bounds(BUTTON).unwrap();
+    let clock = cx.debug_bounds("dashboard-quick-settings").unwrap();
+    let launcher = cx.debug_bounds("dashboard-launcher").unwrap();
+    assert_eq!(button.left() - clock.right(), gap);
+    assert_eq!(launcher.left() - button.right(), gap);
+
+    cx.update(|_, cx| plugins::pin(COUNTER, false, cx));
+    redraw_bar(cx);
+    assert!(cx.debug_bounds(BUTTON).is_some(), "滑り出る間は描き残す");
+    settle(cx);
+    assert!(cx.debug_bounds(BUTTON).is_none());
+    assert_eq!(room(cx), gap);
 }
 
 /// バーに固定したプラグインのボタンだけを出し、押すとそのページをバーにはめる。

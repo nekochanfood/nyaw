@@ -375,6 +375,15 @@ impl<'a> Session<'a> {
     /// ダッシュボードのバーのボタン `name` を、実際の描画位置（[`dashboard::bar_button_u`]）で押す。押した後は待たない
     /// （次の指す手順がパネルの動き終わりを待つ。録画では、待った分だけ、はめた画面を指してナビゲーションバーを開くのが遅れる）。
     fn press_bar(&self, name: &str) {
+        // プラグインが出すボタン（`now-playing`）は、プラグインのタイマーの後に並ぶ。
+        let deadline = Instant::now() + TIMEOUT;
+        while dashboard::bar_button_u(name).is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "dashboard button {name} was not laid out"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
         let _ = self.settled("dashboard");
         let u = dashboard::bar_button_u(name)
             .unwrap_or_else(|| panic!("dashboard button {name} was not laid out"));

@@ -217,7 +217,7 @@ pub struct Dashboard {
     enter: Entering,
     /// 前のフレームに並べていたもの（消えていくものを含む）。消えたものを、滑り出る間だけ同じ場所に描き残すのに使う。
     prev_streams: Vec<Stream>,
-    prev_media: bool,
+    prev_pins: Vec<plugins::Summary>,
     prev_update: bool,
     prev_sep: bool,
     /// 開いている配信の一覧ポップオーバー（[`StreamMenu`]）。
