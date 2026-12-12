@@ -925,10 +925,18 @@ fn build(
             };
             let picture = match (images.get(src), fallback) {
                 (Some(image), _) => {
-                    let i = img(image).rounded(radius);
+                    let i = img(image)
+                        .debug_selector(move || format!("image-{src:?}"))
+                        .rounded(radius);
                     match size {
                         Some(s) => i.size(px(s)),
-                        None => i.size_full().object_fit(gpui::ObjectFit::Cover),
+                        // `img` は縦横比を画像のものにするため、`size_full` だけでは高さが幅から決まり、箱からはみ出す
+                        // （はみ出した下の角は箱で四角く切られ、角丸が見えない）。四辺を箱に合わせて大きさを決める。
+                        None => i
+                            .absolute()
+                            .inset_0()
+                            .size_full()
+                            .object_fit(gpui::ObjectFit::Cover),
                     }
                     .into_any_element()
                 }

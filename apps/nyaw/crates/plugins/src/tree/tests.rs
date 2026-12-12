@@ -351,3 +351,32 @@ fn secret_inputs_show_dots() {
     assert_eq!(shown_text("pw", None, false), "pw");
     assert_eq!(shown_text("", Some("Password".into()), true), "Password");
 }
+
+/// 広げた画像は、縦横比の違う画像でも箱と同じ大きさで描く。画像の縦横比のまま箱より高く描くと、はみ出した下の角が
+/// 箱で四角く切られ、角丸が下の角にだけ効かない。
+#[gpui::test]
+fn a_filling_image_fits_its_box_whatever_its_aspect(cx: &mut gpui::TestAppContext) {
+    struct Page(Arc<RenderImage>);
+    impl gpui::Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let node = parse(r#"return ui.layers { ui.image("media:backdrop", { rounded = true, dim = true }) }"#)
+                .unwrap();
+            let images = Images {
+                backdrop: Some(self.0.clone()),
+                ..Images::default()
+            };
+            div()
+                .debug_selector(|| "page".into())
+                .size_full()
+                .child(element(node, &Theme::DARK, &crate::Inert, &images))
+        }
+    }
+    // 横長の窓に、正方形の画像を広げる。
+    let square = ui::render_image(64, 64, vec![0; 64 * 64 * 4]).unwrap();
+    let (_, cx) = cx.add_window_view(move |_, _| Page(square));
+    cx.simulate_resize(gpui::size(px(400.0), px(200.0)));
+    cx.run_until_parked();
+    let page = cx.debug_bounds("page").unwrap();
+    let picture = cx.debug_bounds("image-Backdrop").unwrap();
+    assert_eq!(picture, page);
+}
