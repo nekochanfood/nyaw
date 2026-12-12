@@ -336,6 +336,9 @@ local function settings()
 end
 
 local function controls()
+	-- 頼む操作は、描くときの状態で決めて、ボタンの表示と同じものを使う。
+	local record_request = if recording then "StopRecord" else "StartRecord"
+	local stream_request = if streaming then "StopStream" else "StartStream"
 	local outputs: any = {
 		gap = "sm",
 		ui.button({
@@ -343,9 +346,9 @@ local function controls()
 			icon = "record",
 			label = if recording then nyaw.t("stop_recording") else nyaw.t("start_recording"),
 			variant = if recording then "danger" else "default",
-			-- 切り替えではなく、出している表示どおりに頼む（状態を読み直す前に押しても、逆のことをしない）。
+			-- 切り替えではなく、描いたときの表示どおりに頼む（描いた後に状態が変わってから押しても、逆のことをしない）。
 			on_press = function()
-				request(if recording then "StopRecord" else "StartRecord")
+				request(record_request)
 			end,
 		}),
 		ui.button({
@@ -354,7 +357,7 @@ local function controls()
 			label = if streaming then nyaw.t("stop_streaming") else nyaw.t("start_streaming"),
 			variant = if streaming then "danger" else "default",
 			on_press = function()
-				request(if streaming then "StopStream" else "StartStream")
+				request(stream_request)
 			end,
 		}),
 	}
