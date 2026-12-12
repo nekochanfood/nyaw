@@ -115,6 +115,8 @@ pub struct KeyboardView {
     seen: [Option<u16>; 2],
     /// 刻印の層と手ごとのホバーの子のビュー（最初の描画で作る）。
     layers: Option<Layers>,
+    /// キーごとの塗りの子のビュー（キー名ごと。描くときに作り、今の種類に無いキーの分は捨てる）。
+    fills: HashMap<String, gpui::Entity<KeyFill>>,
     /// 刻印の層を前回描いたときの条件。違えばその層をキャッシュから描かない（`None` なら次は必ず描き直す）。
     drawn_looks: Option<Looks>,
 }
@@ -201,6 +203,7 @@ impl KeyboardView {
             pointers: Default::default(),
             seen: [None; 2],
             layers: None,
+            fills: HashMap::new(),
             drawn_looks: None,
         }
     }
@@ -638,6 +641,61 @@ impl KeyboardView {
                 )
                 .into_any_element()
         };
+        // キーの塗りはキーごとの子のビュー（`KeyFill`）でキャッシュから描く。ホバーの色の遷移は、遷移しているキーだけを
+        // 毎フレーム組み直す（描き直しの依頼はビューごと）。形と色の条件が変わったキーは、そのフレームはキャッシュを
+        // 使わずに描き、次のフレームも組み直させる（キャッシュには前の中身が残るため）。
+        let view = cx.entity();
+        let keycaps = keyboard.keycaps(kind, stretch);
+        let mut entities = std::mem::take(&mut self.fills);
+        entities.retain(|name, _| keycaps.iter().any(|key| key.name == *name));
+        let mut fills = Vec::with_capacity(keycaps.len());
+        for key in &keycaps {
+            let spec = FillSpec {
+                name: key.name.clone(),
+                code: key.code,
+                outline: key.outline(unit, gap),
+                corner_radius,
+                theme: *theme,
+                character: keyboard.is_character(key.code),
+            };
+            let fill = entities
+                .entry(key.name.clone())
+                .or_insert_with(|| {
+                    let spec = spec.clone();
+                    cx.new(|cx| KeyFill::new(&view, spec, cx))
+                })
+                .clone();
+            let changed = fill.update(cx, |f, cx| {
+                let changed = f.spec != spec;
+                if changed {
+                    f.spec = spec;
+                    cx.notify();
+                }
+                changed
+            });
+            let (left, top, width, height) = key_rect(key, unit, gap);
+            fills.push(if changed {
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .top(px(top))
+                    .w(px(width))
+                    .h(px(height))
+                    .child(fill)
+                    .into_any_element()
+            } else {
+                fill.cached(
+                    gpui::StyleRefinement::default()
+                        .absolute()
+                        .left(px(left))
+                        .top(px(top))
+                        .w(px(width))
+                        .h(px(height)),
+                )
+                .into_any_element()
+            });
+        }
+        self.fills = entities;
         let canvas = div()
             .id("virtual-keyboard")
             .debug_selector(|| "virtual-keyboard".into())
@@ -649,31 +707,7 @@ impl KeyboardView {
             // 従わず、全体の拡大は UI スケールに委ねる。
             .text_exact()
             .child(layers.tracker)
-            .children(keyboard.keycaps(kind, stretch).into_iter().map(|key| {
-                let code = key.code;
-                let hovered = self.pointers.iter().any(|p| p.hover == Some(code));
-                let pressed = self
-                    .pointers
-                    .iter()
-                    .any(|p| p.press == Some(code) && p.hover == Some(code));
-                let selected = keyboard.is_on(code) || keyboard.latch(code) != Latch::Off;
-                let character = keyboard.is_character(code);
-                let (left, top, width, height) = key_rect(&key, unit, gap);
-                components::shaped_button(
-                    theme,
-                    format!("key-{}", key.name),
-                    key.outline(unit, gap),
-                    corner_radius,
-                )
-                .colors(key_colors(theme, character))
-                .pointer(hovered, pressed)
-                .selected(selected)
-                .absolute()
-                .left(px(left))
-                .top(px(top))
-                .w(px(width))
-                .h(px(height))
-            }))
+            .children(fills)
             .child(static_keys);
         Some(
             div()
@@ -772,10 +806,34 @@ impl KeyboardView {
     /// このビューを通知すると層も通知される（[`StaticKeys::new`]）ため、子のビュー（[`HoverTracker`]）を通知して、
     /// その祖先であるこのビューを描き直させる。
     fn pointer_changed(&mut self, cx: &mut Context<Self>) {
-        match &self.layers {
-            Some(layers) => layers.tracker.update(cx, |_, cx| cx.notify()),
-            None => cx.notify(),
+        if self.layers.is_none() {
+            cx.notify();
+            return;
         }
+        // 指している・押している見た目が描いたときと変わったキーの塗りだけを描き直す（キーボードを通知すると、刻印の層と
+        // すべてのキーの塗りを組み直す）。
+        let changed: Vec<_> = self
+            .fills
+            .values()
+            .filter(|fill| {
+                let fill = fill.read(cx);
+                fill.drawn != self.pointer_on(fill.spec.code)
+            })
+            .cloned()
+            .collect();
+        for fill in changed {
+            fill.update(cx, |_, cx| cx.notify());
+        }
+    }
+
+    /// キー `code` を、どちらかの手が指しているか・指したまま押しているか。
+    fn pointer_on(&self, code: u16) -> (bool, bool) {
+        let hovered = self.pointers.iter().any(|p| p.hover == Some(code));
+        let pressed = self
+            .pointers
+            .iter()
+            .any(|p| p.press == Some(code) && p.hover == Some(code));
+        (hovered, pressed)
     }
 }
 
@@ -783,6 +841,8 @@ impl KeyboardView {
 thread_local! {
     /// 刻印の層を組んだ回数（テストが、ホバーで描き直していないことを確かめる）。
     static STATIC_DRAWS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// キーの塗りを組んだ回数（テストが、ホバーで見た目の変わるキーだけを描き直すことを確かめる）。
+    static FILL_DRAWS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// キーの塗りの位置と大きさ（左・上・幅・高さ。隙間の半分ずつ内側）。
@@ -850,7 +910,68 @@ impl Render for StaticKeys {
     }
 }
 
-/// [`hover_tracker`] を描く子のビュー。通知するとキーボードだけを描き直せる（[`KeyboardView::pointer_changed`]）。
+/// キー 1 つの塗りを描く条件（形と色）。描くときに読む指す・押すの状態と、選ばれているか（修飾キーの点灯）は含めない。
+#[derive(Clone, PartialEq)]
+struct FillSpec {
+    name: String,
+    code: u16,
+    outline: Vec<(f32, f32)>,
+    corner_radius: f32,
+    theme: Theme,
+    character: bool,
+}
+
+/// キー 1 つの塗りを描く子のビュー。GPUI のキャッシュから描き、ホバーの色が遷移しているキー・指す押すの見た目が
+/// 変わったキー（[`KeyboardView::pointer_changed`]）・キーボードが通知されたとき（キーの状態の変化）だけ組み直す。
+struct KeyFill {
+    view: gpui::WeakEntity<KeyboardView>,
+    spec: FillSpec,
+    /// 前に描いたときの、指している・押しているか。
+    drawn: (bool, bool),
+}
+
+impl KeyFill {
+    fn new(view: &gpui::Entity<KeyboardView>, spec: FillSpec, cx: &mut Context<Self>) -> Self {
+        cx.observe(view, |_, _, cx| cx.notify()).detach();
+        Self {
+            view: view.downgrade(),
+            spec,
+            drawn: (false, false),
+        }
+    }
+}
+
+impl Render for KeyFill {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        FILL_DRAWS.set(FILL_DRAWS.get() + 1);
+        let Some(view) = self.view.upgrade() else {
+            return gpui::Empty.into_any_element();
+        };
+        let code = self.spec.code;
+        let view = view.read(cx);
+        let (hovered, pressed) = view.pointer_on(code);
+        let selected = view
+            .keyboard
+            .as_ref()
+            .is_some_and(|k| k.is_on(code) || k.latch(code) != Latch::Off);
+        self.drawn = (hovered, pressed);
+        let theme = self.spec.theme;
+        components::shaped_button(
+            &theme,
+            format!("key-{}", self.spec.name),
+            self.spec.outline.clone(),
+            self.spec.corner_radius,
+        )
+        .colors(key_colors(&theme, self.spec.character))
+        .pointer(hovered, pressed)
+        .selected(selected)
+        .size_full()
+        .into_any_element()
+    }
+}
+
+/// [`hover_tracker`] を描く子のビュー。
 struct HoverTracker(gpui::WeakEntity<KeyboardView>);
 
 impl Render for HoverTracker {
@@ -1075,6 +1196,7 @@ mod tests {
             pointers: Default::default(),
             seen: [None; 2],
             layers: None,
+            fills: HashMap::new(),
             drawn_looks: None,
         }
     }
@@ -1406,10 +1528,13 @@ mod tests {
         cx.simulate_mouse_move(a, None, gpui::Modifiers::none());
         cx.run_until_parked();
         let drawn = STATIC_DRAWS.get();
+        let fills = FILL_DRAWS.get();
         cx.simulate_mouse_move(s, None, gpui::Modifiers::none());
         cx.run_until_parked();
         assert_eq!(cx.update(|_, cx| view.read(cx).pointers[1].hover), Some(31));
         assert_eq!(STATIC_DRAWS.get(), drawn);
+        // 塗りも、離れたキーと指したキーの 2 つだけを描き直す。
+        assert_eq!(FILL_DRAWS.get() - fills, 2);
         cx.simulate_mouse_down(s, gpui::MouseButton::Left, gpui::Modifiers::none());
         cx.run_until_parked();
         assert!(STATIC_DRAWS.get() > drawn);
