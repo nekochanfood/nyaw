@@ -204,7 +204,7 @@ copy = "Copy"
 copied = "Copied"
 open = "Open in browser"
 not_found = "No QR code found"
-unreadable = "Could not read the QR code"
+unreadable = "Couldn't read the QR code"
 
 [link]
 title = "Open this link in your browser?"

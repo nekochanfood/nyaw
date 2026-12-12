@@ -38,11 +38,11 @@ pub fn capabilities() -> Capabilities {
     Capabilities::default()
 }
 
+mod clipboard;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(any(test, feature = "test-support"))]
 pub mod mock;
-mod clipboard;
 pub use clipboard::copy_text;
 mod text;
 #[cfg(windows)]
