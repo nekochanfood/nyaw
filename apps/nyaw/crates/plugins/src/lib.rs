@@ -71,27 +71,139 @@ fn approvals_path() -> Option<PathBuf> {
     Some(os::config_dir()?.join("plugins.toml"))
 }
 
-/// バーに固定したプラグインを書くファイル（`pinned` に ID を並べた順）。
-fn pins_path() -> Option<PathBuf> {
-    Some(os::config_dir()?.join("plugin-pins.toml"))
-}
-
-/// 固定を保存する先。
+/// 利用者が決めた ID の並び（[`ListKind`]）を保存する先。
 #[derive(Debug, Clone, Default)]
-enum PinStore {
+enum ListStore {
     /// 保存しない（テスト）。
     #[default]
     Memory,
     File(PathBuf),
-    /// 書けない（設定のフォルダーが分からないか、ファイルを読めなかった）。読めなかったファイルを、空から始めた固定で
+    /// 書けない（設定のフォルダーが分からないか、ファイルを読めなかった）。読めなかったファイルを、空から始めた並びで
     /// 上書きしないため、保存は失敗にする。
     Broken(String),
+}
+
+/// 利用者が決めた ID の並びの種類。それぞれ設定の保存先の別のファイルに書く。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListKind {
+    /// バーに固定したプラグイン（`plugin-pins.toml` の `pinned` に、並べる順）。
+    Pins,
+    /// 利用者が止めた同梱のプラグイン（`plugin-bundled.toml` の `disabled`）。同梱のプラグインは既定で動く。
+    Off,
 }
 
 #[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct PinFile {
     #[serde(default)]
     pinned: Vec<String>,
+}
+
+#[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct OffFile {
+    #[serde(default)]
+    disabled: Vec<String>,
+}
+
+impl ListKind {
+    fn path(self) -> Option<PathBuf> {
+        let name = match self {
+            ListKind::Pins => "plugin-pins.toml",
+            ListKind::Off => "plugin-bundled.toml",
+        };
+        Some(os::config_dir()?.join(name))
+    }
+
+    /// 保存に失敗したときの文言のキー。
+    fn unsaved(self) -> &'static str {
+        match self {
+            ListKind::Pins => "plugins.pin_unsaved",
+            ListKind::Off => "plugins.bundled_unsaved",
+        }
+    }
+
+    fn to_text(self, ids: &[String]) -> Result<String, toml::ser::Error> {
+        let ids = ids.to_vec();
+        match self {
+            ListKind::Pins => toml::to_string(&PinFile { pinned: ids }),
+            ListKind::Off => toml::to_string(&OffFile { disabled: ids }),
+        }
+    }
+
+    fn parse(self, text: &str) -> Result<Vec<String>, toml::de::Error> {
+        match self {
+            ListKind::Pins => toml::from_str::<PinFile>(text).map(|f| f.pinned),
+            ListKind::Off => toml::from_str::<OffFile>(text).map(|f| f.disabled),
+        }
+    }
+}
+
+/// 利用者が決めた ID の並びと、それを書く先。
+#[derive(Debug, Default)]
+struct SavedList {
+    ids: Vec<String>,
+    store: ListStore,
+    /// 保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）と、書けた保存の番号の上限（保存の
+    /// スレッドと分け合う）。
+    saves: u64,
+    written: Arc<AtomicU64>,
+}
+
+impl SavedList {
+    /// `store` に書く、空の並び（テスト）。
+    #[cfg(test)]
+    fn stored_in(store: ListStore) -> Self {
+        Self {
+            store,
+            ..Self::default()
+        }
+    }
+
+    /// 設定の保存先から読む。読めなければ空から始め、保存は失敗にする（読めなかったファイルを上書きしないため）。
+    /// 止める同梱プラグインの並びを読めなければ、どれを止めたか分からないので、同梱のものをすべて止めて始める。
+    fn open(kind: ListKind) -> Self {
+        Self::read_from(kind, kind.path())
+    }
+
+    fn read_from(kind: ListKind, path: Option<PathBuf>) -> Self {
+        let (ids, store) = match path {
+            None => (
+                Vec::new(),
+                ListStore::Broken("the config folder is unknown".into()),
+            ),
+            Some(path) => match read_list(kind, &path) {
+                Ok(ids) => (ids, ListStore::File(path)),
+                Err(e) => {
+                    logger::warn!(
+                        "cannot read a plugin list",
+                        list = format!("{kind:?}"),
+                        error = e
+                    );
+                    let ids = match kind {
+                        ListKind::Pins => Vec::new(),
+                        ListKind::Off => bundled_ids(),
+                    };
+                    (ids, ListStore::Broken(e))
+                }
+            },
+        };
+        Self {
+            ids,
+            store,
+            ..Self::default()
+        }
+    }
+
+    fn contains(&self, key: &str) -> bool {
+        self.ids.iter().any(|k| k == key)
+    }
+
+    /// `key` を足す（`on` が偽なら外す）。足すときは末尾に置く。
+    fn set(&mut self, key: &str, on: bool) {
+        self.ids.retain(|k| k != key);
+        if on {
+            self.ids.push(key.to_string());
+        }
+    }
 }
 
 /// プラグインの出どころ。
@@ -133,6 +245,17 @@ const BUNDLED: &[(&str, Files)] = &[(
         ),
     ],
 )];
+
+/// 埋め込んだプラグインの ID。
+fn bundled_ids() -> Vec<String> {
+    (BUNDLED.iter())
+        .filter_map(|(_, files)| {
+            let (_, bytes) = files.iter().find(|(path, _)| *path == "plugin.toml")?;
+            let text = std::str::from_utf8(bytes).ok()?;
+            Manifest::parse(text, true).ok().map(|m| m.id)
+        })
+        .collect()
+}
 
 /// 埋め込んだプラグイン `name` の、一覧での場所（実際のフォルダーではない）。
 pub fn bundled_dir(name: &str) -> PathBuf {
@@ -307,12 +430,9 @@ pub struct Plugins {
     /// まだファイルに書けていない、この nyaw での許可の変更。
     pending: Arc<Mutex<Pending>>,
     /// バーに固定したプラグインの ID（並べる順）と、それを書く先。
-    pins: Vec<String>,
-    pin_store: PinStore,
-    /// 固定の保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）と、書けた保存の番号の上限（保存の
-    /// スレッドと分け合う）。
-    pin_saves: u64,
-    pins_written: Arc<AtomicU64>,
+    pins: SavedList,
+    /// 利用者が止めた同梱のプラグインの ID と、それを書く先。
+    off: SavedList,
     /// 最後に読んだ許可のファイルの中身（ほかの nyaw が変えたら、読み直して反映する）。
     on_disk: Option<Approvals>,
     /// インストール先。削除はこの直下のフォルダーに限る。
@@ -344,6 +464,13 @@ pub struct Plugins {
 impl Global for Plugins {}
 
 impl Plugins {
+    fn saved_list(&mut self, kind: ListKind) -> &mut SavedList {
+        match kind {
+            ListKind::Pins => &mut self.pins,
+            ListKind::Off => &mut self.off,
+        }
+    }
+
     fn find_mut(&mut self, key: &str) -> Option<&mut Plugin> {
         self.list.iter_mut().find(|p| p.key() == key)
     }
@@ -393,25 +520,12 @@ pub fn start(cx: &mut App) {
         read.inspect_err(|e| logger::warn!("cannot read the plugin approvals", error = e))
             .ok()
     });
-    let (pins, pin_store) = match pins_path() {
-        None => (
-            Vec::new(),
-            PinStore::Broken("the config folder is unknown".into()),
-        ),
-        Some(path) => match read_pins(&path) {
-            Ok(pins) => (pins, PinStore::File(path)),
-            Err(e) => {
-                logger::warn!("cannot read the plugin pins", error = e);
-                (Vec::new(), PinStore::Broken(e))
-            }
-        },
-    };
     cx.set_global(Plugins {
         approvals: on_disk.clone().unwrap_or_default(),
         on_disk,
         store,
-        pins,
-        pin_store,
+        pins: SavedList::open(ListKind::Pins),
+        off: SavedList::open(ListKind::Off),
         installed_root: installed_dir(),
         data_dir: os::config_dir().map(|d| d.join("plugin-data")),
         ..Plugins::default()
@@ -573,7 +687,7 @@ pub fn bar(cx: &App) -> Vec<Summary> {
     let list = list(cx);
     let shown = |p: &&Summary| p.page.is_some() && p.error.is_none() && !p.disabled;
     // 固定した順に並べ、プラグインが隠したものは除く。固定していなくても、プラグインが出すと決めたものは後ろに足す。
-    let pinned = (plugins.pins.iter())
+    let pinned = (plugins.pins.ids.iter())
         .filter_map(|key| list.iter().find(|p| &p.key == key))
         .filter(|p| p.bar != Some(false));
     let asked = (list.iter()).filter(|p| !p.pinned && p.bar == Some(true));
@@ -590,77 +704,113 @@ pub fn icon(name: &str) -> Option<&'static design::Icon> {
 /// プラグイン `key` をバーに固定する（`on` が偽なら外す）。固定したものは末尾に足す。保存に失敗したら、設定の画面に
 /// 出す（固定は今回の起動の間は効く）。
 pub fn pin(key: &str, on: bool, cx: &mut App) {
-    let save = cx.update_global::<Plugins, _>(|plugins, _| {
-        plugins.pins.retain(|k| k != key);
-        if on {
-            plugins.pins.push(key.to_string());
-        }
-        plugins.pin_saves += 1;
-        let file = PinFile {
-            pinned: plugins.pins.clone(),
-        };
-        let written = plugins.pins_written.clone();
-        (plugins.pin_store.clone(), plugins.pin_saves, file, written)
-    });
+    cx.update_global::<Plugins, _>(|plugins, _| plugins.pins.set(key, on));
     cx.refresh_windows();
-    let (store, n, file, written) = save;
+    save_list(ListKind::Pins, cx);
+}
+
+/// 同梱のプラグイン `key` を動かす（`on` が偽なら止める）。止めるときはすぐに止め（そのプラグインのテーマを選んでいたら
+/// 組み込みのテーマに戻す）、動かすときはすぐに読み込み直す。
+/// 止めたことは設定の保存先に書き、起動し直しても止めたままにする（保存に失敗したら、設定の画面に出す）。同梱でない
+/// プラグインには何もしない（インストールしたものは [`enable`] と [`disable`]）。
+pub fn set_bundled(key: &str, on: bool, cx: &mut App) {
+    let dir = cx.update_global::<Plugins, _>(|plugins, _| {
+        let i =
+            (plugins.list.iter()).position(|p| p.source == Source::Bundled && p.key() == key)?;
+        plugins.off.set(key, !on);
+        let plugin = &mut plugins.list[i];
+        if !on {
+            plugin.vm = None;
+            plugin.disabled = true;
+            // 止めたものは動いていないので、止まった理由も出さない。
+            plugin.error = None;
+            plugins.prune(key);
+        }
+        Some(plugins.list[i].dir.clone())
+    });
+    let Some(dir) = dir else {
+        return;
+    };
+    if on {
+        apply(bundled(Some(&dir)), cx);
+    } else {
+        notify(key, cx);
+        cx.refresh_windows();
+        forget_theme(key, cx);
+    }
+    save_list(ListKind::Off, cx);
+}
+
+/// 並び `kind` を今の中身で保存する（ファイルの操作なので別のスレッドで）。
+fn save_list(kind: ListKind, cx: &mut App) {
+    let save = cx.update_global::<Plugins, _>(|plugins, _| {
+        let list = plugins.saved_list(kind);
+        list.saves += 1;
+        let text = kind.to_text(&list.ids).map_err(|e| e.to_string());
+        (list.store.clone(), list.saves, text, list.written.clone())
+    });
+    let (store, n, text, written) = save;
     let path = match store {
-        PinStore::Memory => return,
-        PinStore::Broken(e) => return pinned(n, Err(e), cx),
-        PinStore::File(path) => path,
+        ListStore::Memory => return,
+        ListStore::Broken(e) => return list_saved(kind, n, Err(e), cx),
+        ListStore::File(path) => path,
+    };
+    let text = match text {
+        Ok(text) => text,
+        Err(e) => return list_saved(kind, n, Err(e), cx),
     };
     cx.spawn(async move |cx| {
         let result = cx
             .background_executor()
-            .spawn(async move { write_pins(&path, n, &file, &written).map_err(|e| e.to_string()) })
+            .spawn(async move { write_list(&path, n, &text, &written).map_err(|e| e.to_string()) })
             .await;
-        cx.update(|cx| pinned(n, result, cx));
+        cx.update(|cx| list_saved(kind, n, result, cx));
     })
     .detach();
 }
 
-/// `n` 番の固定の保存の結果を反映する。成功したら、それまでの保存の失敗の通知を消す（保存は固定の列をすべて書くので、
-/// 前の失敗も解ける）。後の保存がもう書けていたら、遅れて届いた失敗は出さない。
-fn pinned(n: u64, result: Result<(), String>, cx: &mut App) {
+/// 並び `kind` の `n` 番の保存の結果を反映する。成功したら、それまでの保存の失敗の通知を消す（保存は並びをすべて
+/// 書くので、前の失敗も解ける）。後の保存がもう書けていたら、遅れて届いた失敗は出さない。
+fn list_saved(kind: ListKind, n: u64, result: Result<(), String>, cx: &mut App) {
     let plugins = cx.global_mut::<Plugins>();
     let solved = |plugins: &mut Plugins, n| {
-        (plugins.notices).retain(|(_, c)| !matches!(c, Clears::Pinned(m) if *m <= n));
+        (plugins.notices)
+            .retain(|(_, c)| !matches!(c, Clears::Saved(k, m) if *k == kind && *m <= n));
     };
     match result {
         Ok(()) => {
             solved(plugins, n);
             cx.refresh_windows();
         }
-        Err(_) if plugins.pins_written.load(Ordering::Acquire) >= n => {}
+        Err(_) if plugins.saved_list(kind).written.load(Ordering::Acquire) >= n => {}
         Err(e) => {
-            // 同じ失敗を固定のたびに重ねない。
+            // 同じ失敗を保存のたびに重ねない。
             solved(plugins, n);
-            add_notice(Notice::new("plugins.pin_unsaved", e), Clears::Pinned(n), cx);
+            add_notice(Notice::new(kind.unsaved(), e), Clears::Saved(kind, n), cx);
         }
     }
 }
 
-/// 固定の保存を 1 つずつ行うためのロック（UI のスレッドは取らない）。
-static WRITING_PINS: Mutex<()> = Mutex::new(());
+/// 並びの保存を 1 つずつ行うためのロック（UI のスレッドは取らない）。
+static WRITING_LISTS: Mutex<()> = Mutex::new(());
 
-/// `n` 番の固定の保存で `file` を書く。`written` は書けた保存の番号の上限で、後から頼んだ保存が先に書けていたら、
+/// 並びの `n` 番の保存で `text` を書く。`written` は書けた保存の番号の上限で、後から頼んだ保存が先に書けていたら、
 /// 先に頼んだ保存は書かない。
-fn write_pins(path: &Path, n: u64, file: &PinFile, written: &AtomicU64) -> std::io::Result<()> {
-    let _writing = lock(&WRITING_PINS);
+fn write_list(path: &Path, n: u64, text: &str, written: &AtomicU64) -> std::io::Result<()> {
+    let _writing = lock(&WRITING_LISTS);
     if written.load(Ordering::Acquire) > n {
         return Ok(());
     }
-    let text = toml::to_string(file).map_err(std::io::Error::other)?;
-    os::replace_file(path, &text)?;
+    os::replace_file(path, text)?;
     written.fetch_max(n, Ordering::AcqRel);
     Ok(())
 }
 
-/// 固定のファイルを読む（無ければ何も固定していない）。読めないときや形が壊れているときは失敗にする。
-fn read_pins(path: &Path) -> Result<Vec<String>, String> {
+/// 並びのファイルを読む（無ければ空）。読めないときや形が壊れているときは失敗にする。
+fn read_list(kind: ListKind, path: &Path) -> Result<Vec<String>, String> {
     match os::read_text(path) {
-        Ok(text) => toml::from_str::<PinFile>(&text)
-            .map(|file| file.pinned)
+        Ok(text) => kind
+            .parse(&text)
             .map_err(|e| format!("{}: {}", path.display(), e.message())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(format!("{}: {e}", path.display())),
@@ -871,6 +1021,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                         files,
                         &taken,
                         &plugins.approvals,
+                        &plugins.off.ids,
                         lang,
                         &mut storage,
                     );
@@ -882,7 +1033,11 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                     if let Some(vm) = &plugin.vm {
                         started.push((key.clone(), vm.take_started()));
                     }
-                    plugins.list.push(plugin);
+                    // 読み直したものは元の位置に戻す（一覧の並びを、読み直しや有効・無効の切り替えで変えない）。
+                    match old {
+                        Some(i) => plugins.list.insert(i.min(plugins.list.len()), plugin),
+                        None => plugins.list.push(plugin),
+                    }
                     plugins.prune(&key);
                     touched.push(key);
                 }
@@ -923,7 +1078,8 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
 }
 
 /// 読んだファイルからプラグインを作る。失敗しても一覧に残し、理由を出す。`taken` は読み込み済みの ID。
-/// インストールしたプラグインは、宣言した権限をすべて許可して有効にしたときだけ動かす（`approvals`）。
+/// インストールしたプラグインは、宣言した権限をすべて許可して有効にしたときだけ動かす（`approvals`）。同梱のプラグインは、
+/// 利用者が止めたもの（`off`）を除いて動かす。
 #[allow(clippy::too_many_arguments)]
 fn load(
     dir: PathBuf,
@@ -932,6 +1088,7 @@ fn load(
     files: Result<Vec<(String, Vec<u8>)>, String>,
     taken: &[String],
     approvals: &Approvals,
+    off: &[String],
     lang: &'static str,
     storage: &mut dyn FnMut(&str) -> BTreeMap<String, String>,
 ) -> Plugin {
@@ -966,6 +1123,11 @@ fn load(
         }
         plugin.manifest = Some(manifest.clone());
         if source == Source::Installed && !approved(&manifest, &plugin.dir, approvals) {
+            return Ok(None);
+        }
+        if source == Source::Bundled && off.contains(&manifest.id) {
+            // 起動のときに読んだ値を覚えておく（有効にし直すときはファイルを読まないため）。
+            storage(&manifest.id);
             return Ok(None);
         }
         let themes = theme::read(&files)?;
@@ -1074,10 +1236,10 @@ pub fn enable(target: Target, permissions: &[String], cx: &mut App) {
     );
 }
 
-/// インストールしたプラグインを無効にし、すぐに止める。
+/// インストールしたプラグインを無効にし、すぐに止める。そのプラグインのテーマを選んでいたら、組み込みのテーマに戻す。
 pub fn disable(target: Target, cx: &mut App) {
     let dir = target.dir.to_path_buf();
-    manage(
+    let id = manage(
         target,
         "plugins.disable_unsaved",
         cx,
@@ -1086,6 +1248,24 @@ pub fn disable(target: Target, cx: &mut App) {
             Ok(())
         },
     );
+    if let Some(id) = id {
+        forget_theme(&id, cx);
+    }
+}
+
+/// 利用者がプラグイン `id` を止めたり消したりしたときに呼ぶ。そのプラグインのテーマを選んでいたら、組み込みのテーマに
+/// 戻す（設定に書く）。エラーで止まったときや読み直しの間は呼ばない（選んだまま残し、動いたら戻る）。
+fn forget_theme(id: &str, cx: &mut App) {
+    let ours = |name: &str| {
+        name.strip_prefix(id)
+            .is_some_and(|rest| rest.starts_with('/'))
+    };
+    if let preferences::ThemeChoice::Plugin(name) = preferences::get(cx).plugin_theme
+        && ours(name)
+    {
+        let standard = preferences::ThemeChoice::Standard;
+        preferences::set(preferences::Preference::PluginTheme(standard), cx);
+    }
 }
 
 /// 一覧で見せたプラグイン `target` の位置（替わっていたら [`changed`]、削除している途中なら操作しない）。
@@ -1101,13 +1281,13 @@ fn position(plugins: &Plugins, target: &Target) -> Result<usize, Notice> {
 }
 
 /// 対象のプラグインの許可を `change` で変え、止めてから次の見張りで読み直させ、許可を保存する。保存に失敗したら
-/// `unsaved` の文言で知らせる。
+/// `unsaved` の文言で知らせる。変えられたら、そのプラグインの ID を返す。
 fn manage(
     target: Target,
     unsaved: &'static str,
     cx: &mut App,
     change: impl FnOnce(&mut Plugins, &Manifest) -> Result<(), Notice>,
-) {
+) -> Option<String> {
     let result = cx.update_global::<Plugins, _>(|plugins, _| {
         plugins.notices.retain(|(_, c)| *c != Clears::NextAction);
         let i = position(plugins, &target)?;
@@ -1120,14 +1300,18 @@ fn manage(
         let key = plugin.key();
         plugins.request_reload(&key);
         plugins.prune(&key);
-        Ok::<_, Notice>((key, plugins.save(None)))
+        Ok::<_, Notice>((key, manifest.id, plugins.save(None)))
     });
     match result {
-        Ok((key, save)) => {
+        Ok((key, id, save)) => {
             notify(&key, cx);
             persist(save, unsaved, None, cx);
+            Some(id)
         }
-        Err(e) => add_notice(e, Clears::NextAction, cx),
+        Err(e) => {
+            add_notice(e, Clears::NextAction, cx);
+            None
+        }
     }
 }
 
@@ -1151,7 +1335,8 @@ pub fn remove(target: Target, cx: &mut App) {
         // 残した値は、フォルダーを消せてから消す（`finished`）。ID は宣言から、読めなければこのフォルダーへの許可から
         // 引く（フォルダーのパスは ID に使わない）。消し終えるまでの間も、同じ ID の別のプラグインには空の値を渡し、
         // 書かない。それまで覚えていた値は、削除をやめたら戻す。
-        let id = (plugins.list[i].manifest.as_ref().map(|m| m.id.clone())).or_else(|| {
+        let declared = plugins.list[i].manifest.as_ref().map(|m| m.id.clone());
+        let id = declared.clone().or_else(|| {
             (plugins.approvals.iter())
                 .find(|(_, grant)| grant.dir == dir)
                 .map(|(id, _)| id.clone())
@@ -1167,13 +1352,13 @@ pub fn remove(target: Target, cx: &mut App) {
         plugin.vm = None;
         plugin.disabled = true;
         let key = plugin.key();
-        if let Some(id) = id {
+        if let Some(id) = &id {
             let hidden = Stored {
                 values: storage::Values::new(),
                 writable: false,
             };
             let before = plugins.stored.insert(id.clone(), hidden);
-            plugins.forget.insert(dir.clone(), (id, before));
+            plugins.forget.insert(dir.clone(), (id.clone(), before));
         }
         // このフォルダーへの許可も消す（ファイルにだけある許可も、保存で消す）。後から同じフォルダーに同じ ID の
         // 別のプラグインを置かれても、許可を求めずに動かさないため。
@@ -1181,12 +1366,17 @@ pub fn remove(target: Target, cx: &mut App) {
         lock(&plugins.pending).push(Edit::Removed(dir.clone()));
         plugins.removing.insert(dir.clone());
         plugins.prune(&key);
-        Ok((key, plugins.save(Some(dir.clone()))))
+        Ok((key, declared, plugins.save(Some(dir.clone()))))
     });
     match result {
-        Ok((key, save)) => {
+        // テーマは止めた時点で一覧から消えるので、削除の結果を待たずに戻す。宣言を読めないプラグインはテーマを出して
+        // いないので、許可から引いた ID（今は別のプラグインのものかもしれない）では戻さない。
+        Ok((key, declared, save)) => {
             notify(&key, cx);
             persist(save, "plugins.remove_unsaved", Some(dir), cx);
+            if let Some(id) = declared {
+                forget_theme(&id, cx);
+            }
         }
         Err(e) => add_notice(e, Clears::NextAction, cx),
     }
@@ -1201,8 +1391,8 @@ enum Clears {
     Written(u64),
     /// このフォルダーの削除の成功。
     Removed(PathBuf),
-    /// この番号以降の固定の保存の成功。
-    Pinned(u64),
+    /// この並びの、この番号以降の保存の成功。
+    Saved(ListKind, u64),
 }
 
 /// 許可を保存し、`remove` があればそのフォルダーを消す（ファイルの操作なので別のスレッドで）。結果は設定の画面に出す。

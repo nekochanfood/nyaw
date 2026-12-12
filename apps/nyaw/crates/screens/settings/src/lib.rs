@@ -195,6 +195,8 @@ pub struct Settings {
     pub keyboard_preview: std::cell::OnceCell<gpui::Entity<ui::keyboard::KeyboardView>>,
     /// ポップオーバーが開いている選択行の `debug_selector`。
     pub open: Option<&'static str>,
+    /// 操作のメニュー（「…」）を開いているプラグインの ID（プラグインの詳細画面）。
+    pub plugin_menu: Option<String>,
     /// スクロールハンドル（スクロールバー用）: カテゴリ本体、詳細画面（プッシュごとに先頭にリセット）、ライセンス一覧。
     /// スタック遷移中は 2 画面を同時に描画するため、カテゴリと詳細画面でハンドルを分離する。
     scroll: ScrollHandle,
@@ -224,6 +226,7 @@ impl Settings {
         }
         self.pages.push(page);
         self.open = None;
+        self.plugin_menu = None;
     }
 
     /// クリックで詳細画面 `page` をスタックに積む行（右端に `>` アイコン）。
@@ -332,7 +335,7 @@ impl Settings {
             Page::Keyboard => keyboard::page(self, theme, window, cx),
             Page::Update => update::page(self, theme, window, cx),
             Page::Agent => agent::page(self, theme, window, cx),
-            Page::Plugins => plugins::page(self, theme, cx),
+            Page::Plugins => plugins::page(self, theme, window, cx),
             Page::About => about::page(self, theme, cx),
             Page::Licenses => about::licenses(self, theme),
         }
@@ -399,6 +402,7 @@ impl Render for Settings {
                     }
                     this.category = category;
                     this.open = None;
+                    this.plugin_menu = None;
                     this.appearance = Default::default();
                     this.watch.open = false;
                     this.pages.clear();
@@ -422,6 +426,7 @@ impl Render for Settings {
             this.update(cx, |s, cx| {
                 s.pages.pop();
                 s.open = None;
+                s.plugin_menu = None;
                 cx.notify();
             })
         };
@@ -520,6 +525,7 @@ impl Settings {
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.pages.pop();
                     this.open = None;
+                    this.plugin_menu = None;
                     cx.notify();
                 }));
                 (p.row().2, Some(back.into_any_element()))

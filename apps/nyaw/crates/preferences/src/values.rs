@@ -242,7 +242,8 @@ fn plugin_item(name: &str) -> Option<&'static str> {
 pub enum ThemeChoice {
     #[default]
     Standard,
-    /// プラグインのテーマ。プラグインを無効にしたり消したりしても、選んだまま残す（組み込みのテーマで代わりに描く）。
+    /// プラグインのテーマ。プラグインがエラーで止まったり読み直したりしている間は、選んだまま残す（組み込みのテーマで
+    /// 代わりに描く）。利用者がプラグインを無効にしたり消したりしたら、色のテーマは `Standard` に戻す（`plugins`）。
     Plugin(&'static str),
 }
 

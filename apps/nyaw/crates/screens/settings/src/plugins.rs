@@ -1,5 +1,6 @@
-//! プラグイン（一般から開く詳細画面）: インストールしたプラグインと開発中のプラグインの一覧。インストールしたものは、
-//! 有効と無効の切り替え、読み直し、削除ができる。有効にするときと削除するときは、ダイアログで確かめる。
+//! プラグイン（一般から開く詳細画面）: 同梱のもの、インストールしたもの、開発中のもののプラグインの一覧。同梱のものと
+//! インストールしたものは、スイッチで有効と無効を切り替えられる。読み直し、バーへの固定、削除（インストールしたものだけ）は、
+//! スイッチの右の「…」のメニューにまとめる。インストールしたものを有効にするときと削除するときは、ダイアログで確かめる。
 //! インストールは、プラグインのフォルダーをインストール先に置くこと（「フォルダーを開く」で開く）。
 
 use std::rc::Rc;
@@ -13,7 +14,12 @@ use ui::{PanelControl, PanelSpec};
 
 use crate::Settings;
 
-pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut App) -> Vec<Div> {
+pub(crate) fn page(
+    s: &Settings,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Vec<Div> {
     let low = rgba(theme.neutral_text_low);
     let intro = components::card(theme)
         .p(px(spacing::LG))
@@ -59,47 +65,65 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut App) -> Vec<Div> {
         return intro.chain([empty]).collect();
     }
     let last = list.len() - 1;
-    let rows = list.into_iter().enumerate().flat_map(|(i, p)| {
-        let line = (i < last).then(|| div().h(px(1.0)).bg(rgba(theme.neutral_border_subtle)));
-        std::iter::once(row(s.panel, theme, p, cx)).chain(line)
-    });
-    let rows: Vec<Div> = rows.collect();
+    let mut rows = Vec::new();
+    for (i, p) in list.into_iter().enumerate() {
+        rows.push(row(s, theme, p, window, cx));
+        if i < last {
+            rows.push(div().h(px(1.0)).bg(rgba(theme.neutral_border_subtle)));
+        }
+    }
     intro
         .chain([components::card(theme).flex().flex_col().children(rows)])
         .collect()
 }
 
-/// プラグイン 1 つの行: 名前、版と ID、状態（止まった理由など）、操作。
-fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
+/// プラグイン 1 つの行: 名前、版と ID、止まった理由（エラーのときだけ）、有効と無効のスイッチ、操作のメニュー（「…」）。
+fn row(
+    s: &Settings,
+    theme: &Theme,
+    p: Summary,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Div {
+    let panel = s.panel;
     let low = rgba(theme.neutral_text_low);
     let detail = match &p.version {
         Some(v) => format!("{v} · {}", p.key),
         None => p.key.clone(),
     };
-    let (state, danger): (SharedString, bool) = match (&p.error, p.source, p.disabled) {
-        (Some(e), ..) => (e.clone().into(), true),
-        (None, Source::Bundled, _) => (i18n::t(cx, "plugins.bundled"), false),
-        (None, Source::Dev, _) => (i18n::t(cx, "plugins.dev"), false),
-        (None, _, true) => (i18n::t(cx, "plugins.disabled"), false),
-        (None, _, false) => (i18n::t(cx, "plugins.running"), false),
-    };
     let id = |what: &str| format!("plugin-{what}-{}", p.key);
+    let error = p.error.clone().map(|e| {
+        div()
+            .text_size(px(font_size::SM))
+            .debug_selector({
+                let id = id("state");
+                move || id.clone()
+            })
+            .text_color(rgba(theme.danger_text))
+            .child(SharedString::from(e))
+    });
+    // 操作は「…」のメニューにまとめる。どれを選んでもメニューを閉じる。
+    let close = |this: &mut Settings, cx: &mut Context<Settings>| {
+        this.plugin_menu = None;
+        cx.notify();
+    };
     let key = p.key.clone();
-    let reload = components::icon_button(
+    let reload = components::menu_item(
         theme,
         id("reload"),
         &design::icons::ARROWS_CLOCKWISE,
         i18n::t(cx, "plugins.reload"),
-        Variant::Default,
     )
-    .on_click(move |_, _, cx| plugins::reload(&key, cx));
-    // ページのある動いているプラグインは、ダッシュボードのバーに固定できる。同梱のプラグイン（再生中の画面）は、
-    // バーに専用のボタンがあるので固定しない。同梱のプラグインは nyaw の一部なので、読み直しだけを出す（止まったときに
-    // 起動し直さずに戻せるように）。
+    .on_click(cx.listener(move |this, _, _, cx| {
+        plugins::reload(&key, cx);
+        close(this, cx);
+    }));
+    // ページのある動いているプラグインは、ダッシュボードのバーに固定できる。再生中の画面は、バーに専用の場所があるので
+    // 固定しない。
     let running = p.error.is_none() && !p.disabled;
-    let pin = (running && p.page.is_some() && p.source != Source::Bundled).then(|| {
+    let pin = (running && p.page.is_some() && p.key != plugins::NOW_PLAYING).then(|| {
         let (key, pinned) = (p.key.clone(), p.pinned);
-        components::icon_button(
+        components::menu_item(
             theme,
             id("pin"),
             &design::icons::PUSH_PIN,
@@ -111,42 +135,77 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
                     "plugins.pin"
                 },
             ),
-            if pinned {
-                Variant::Primary
-            } else {
-                Variant::Default
-            },
         )
-        .on_click(move |_, _, cx| plugins::pin(&key, !pinned, cx))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            plugins::pin(&key, !pinned, cx);
+            close(this, cx);
+        }))
     });
+    // 削除できるのはインストールしたものだけ（同梱のものと開発中のものは消さない）。
     let installed = p.source == Source::Installed;
     let remove = installed.then(|| {
         let p = p.clone();
-        components::icon_button(
+        components::menu_item(
             theme,
             id("remove"),
             &design::icons::TRASH,
             i18n::t(cx, "plugins.remove"),
-            Variant::Default,
         )
-        .on_click(move |_, window, cx| confirm_remove(panel, &p, window, cx))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            confirm_remove(panel, &p, window, cx);
+            close(this, cx);
+        }))
     });
-    // 宣言を読めなかったものは、何を許可するのか分からないので有効にできない。
-    let toggle = (installed && p.version.is_some()).then(|| {
-        let p = p.clone();
-        let on = !p.disabled;
-        components::switch(theme, id("switch"), on).on_click(move |_, window, cx| {
-            if on {
-                let target = Target {
-                    key: &p.key,
-                    dir: &p.dir,
-                };
-                plugins::disable(target, cx);
-            } else {
-                confirm_enable(panel, &p, window, cx);
-            }
-        })
-    });
+    let items: Vec<_> = pin.into_iter().chain([reload]).chain(remove).collect();
+    let menu_id = id("menu");
+    let open = s.plugin_menu.as_deref() == Some(p.key.as_str());
+    let dismiss = cx.listener(move |this, _, _, cx| close(this, cx));
+    let popover =
+        components::menu_popover(theme, window, cx, menu_id.clone(), open, items, dismiss);
+    let key = p.key.clone();
+    let menu = components::icon_button(
+        theme,
+        menu_id,
+        &design::icons::DOTS_THREE,
+        i18n::t(cx, "plugins.more"),
+        // 隣のスイッチより目立たないよう、地を出さない（押せる範囲はほかのアイコンボタンと同じ）。
+        Variant::Ghost,
+    )
+    .relative()
+    .on_click(cx.listener(move |this, _, _, cx| {
+        this.plugin_menu = Some(key.clone());
+        cx.notify();
+    }))
+    .child(popover);
+    // 同梱のものは、確かめずにすぐ切り替える（nyaw の一部で、権限を見せるまでもないため）。インストールしたものは、
+    // 宣言を読めなかったら何を許可するのか分からないので有効にできない。開発中のものは、いつも動かす。
+    let toggle = match p.source {
+        Source::Bundled => {
+            let (key, on) = (p.key.clone(), !p.disabled);
+            Some(
+                components::switch(theme, id("switch"), on)
+                    .on_click(move |_, _, cx| plugins::set_bundled(&key, !on, cx)),
+            )
+        }
+        Source::Installed if p.version.is_some() => {
+            let p = p.clone();
+            let on = !p.disabled;
+            Some(
+                components::switch(theme, id("switch"), on).on_click(move |_, window, cx| {
+                    if on {
+                        let target = Target {
+                            key: &p.key,
+                            dir: &p.dir,
+                        };
+                        plugins::disable(target, cx);
+                    } else {
+                        confirm_enable(panel, &p, window, cx);
+                    }
+                }),
+            )
+        }
+        _ => None,
+    };
     div()
         .flex()
         .items_center()
@@ -168,21 +227,10 @@ fn row(panel: PanelId, theme: &Theme, p: Summary, cx: &mut App) -> Div {
                         .text_color(low)
                         .child(detail),
                 )
-                .child(
-                    div()
-                        .text_size(px(font_size::SM))
-                        .debug_selector({
-                            let id = id("state");
-                            move || id.clone()
-                        })
-                        .text_color(if danger { rgba(theme.danger_text) } else { low })
-                        .child(state),
-                ),
+                .children(error),
         )
-        .children(pin)
-        .child(reload)
-        .children(remove)
         .children(toggle)
+        .child(menu)
 }
 
 /// 権限の名前を、利用者に分かる言葉にする（知らない名前はそのまま）。つなぐ先（`connect:<オリジン>`）と OSC の送り先

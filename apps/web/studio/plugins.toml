@@ -40,8 +40,8 @@ steps = [
   { click = { on = "screen", at = [0.55, 0.335] } },
   { wait = 1000 },
   { panel = { role = "screen", out = "features/plugins-settings-{theme}.webp", size = 1024 } },
-  # Media Widget（3 行目）のスイッチを押して有効化の確認ダイアログを開く
-  { click = { on = "screen", at = [0.928, 0.703] } },
+  # Media Widget（3 行目）のスイッチ（右端の「…」の左）を押して有効化の確認ダイアログを開く
+  { click = { on = "screen", at = [0.863, 0.66] } },
   { until = "dialog" },
   { wait = 800 },
   { panel = { role = "dialog", out = "features/plugins-confirm-{theme}.webp" } },
