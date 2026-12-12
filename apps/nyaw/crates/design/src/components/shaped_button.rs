@@ -99,7 +99,8 @@ fn fade_to(
     let now = crate::drive::now();
     let fade = state.read(cx).fade;
     let (color, fade) = match fade {
-        Some(fade) if fade.to == target => (fade.at(now).0, fade),
+        // 押下・選択は、同じ色へのフェードの途中でも即座に変える（ホバーと押下が同じ色のテーマ）。
+        Some(fade) if fade.to == target && !instant => (fade.at(now).0, fade),
         Some(fade) if !instant => {
             let from = fade.at(now).0;
             let fade = super::Fade {
@@ -275,8 +276,11 @@ impl RenderOnce for ShapedButton {
         let ink = self.inks[state_index];
         let target = self.colors[state_index];
         let animated = crate::drive::animated(cx);
+        // 字の色を状態で変えるボタン（閉じるボタンの赤など）は、塗りも即座に変える。字だけが先に変わると、遷移の途中で
+        // 字が塗りに埋もれる（明るい塗りの上の白い ×）。
+        let inks_vary = self.inks[1..].iter().any(|&i| i != self.inks[0]);
         // 押せない見本は動かさない（押下中に見本へ描き直しても、戻りの遷移で描き続けない）。
-        let instant = state_index == 2 || !animated || !live;
+        let instant = state_index == 2 || !animated || !live || inks_vary;
         let color = fade_to(&state, target, instant, window, cx);
         let outline = self.outline.clone();
         let radius = self.radius;
@@ -299,7 +303,7 @@ impl RenderOnce for ShapedButton {
         }
         let paint_state = state.clone();
         // ふだんの字の色は呼び出し側の指定（`text_color`）に任せ、状態で色を変えるボタンだけが上書きする。
-        let base = if self.inks[1..].iter().any(|&i| i != self.inks[0]) {
+        let base = if inks_vary {
             self.base.text_color(rgba(ink))
         } else {
             self.base
@@ -719,19 +723,25 @@ mod tests {
         redraw(false, cx);
         assert!(!animating(cx));
     }
-    #[gpui::test]
-    fn hover_fades_but_press_changes_at_once(cx: &mut gpui::TestAppContext) {
-        struct Sample(Rc<Cell<(bool, bool)>>);
+    /// ホバーと押下（`pointer`）を切り替えて描き直し、描き続けを頼んだ（色を補間している）かを返す関数を作る。
+    fn pointer_sample(
+        cx: &mut gpui::TestAppContext,
+        style: fn(ShapedButton) -> ShapedButton,
+    ) -> (
+        &mut gpui::VisualTestContext,
+        impl Fn((bool, bool), &mut gpui::VisualTestContext) -> bool,
+    ) {
+        struct Sample(Rc<Cell<(bool, bool)>>, fn(ShapedButton) -> ShapedButton);
         impl Render for Sample {
             fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
                 let (hovered, pressed) = self.0.get();
                 div().child(
-                    shaped_button(
+                    (self.1)(shaped_button(
                         &Theme::DARK,
                         "sample",
                         vec![(0., 0.), (80., 0.), (80., 80.), (0., 80.)],
                         8.,
-                    )
+                    ))
                     .w(px(80.))
                     .h(px(80.))
                     .pointer(hovered, pressed),
@@ -741,21 +751,41 @@ mod tests {
         cx.update(|cx| cx.set_global(crate::Motion::default()));
         crate::drive::hold();
         let pointer = Rc::new(Cell::new((false, false)));
-        let (view, cx) = cx.add_window_view(|_, _| Sample(pointer.clone()));
+        let shared = pointer.clone();
+        let (view, cx) = cx.add_window_view(move |_, _| Sample(shared, style));
         cx.run_until_parked();
-        let animating = |next: (bool, bool), cx: &mut gpui::VisualTestContext| {
+        let animating = move |next: (bool, bool), cx: &mut gpui::VisualTestContext| {
             cx.update(|_, cx| cx.global_mut::<crate::Motion>().animating.clear());
             pointer.set(next);
             cx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
             cx.run_until_parked();
             cx.update(|_, cx| !cx.global::<crate::Motion>().animating.is_empty())
         };
+        (cx, animating)
+    }
+    #[gpui::test]
+    fn hover_fades_but_press_changes_at_once(cx: &mut gpui::TestAppContext) {
+        let (cx, animating) = pointer_sample(cx, |b| b);
         // ホバーは色を補間するため、描き続ける。押下は即座に押下の色にする。
         assert!(animating((true, false), cx));
         assert!(!animating((true, true), cx));
         // 離して戻る色も補間する。補間が終われば描き続けない。
         assert!(animating((false, false), cx));
         crate::drive::advance(std::time::Duration::from_secs(1));
+        assert!(!animating((false, false), cx));
+    }
+    #[gpui::test]
+    fn press_cuts_a_hover_fade_to_the_same_color(cx: &mut gpui::TestAppContext) {
+        // ホバーと押下が同じ色（プラグインのテーマで指定できる）。
+        let (cx, animating) =
+            pointer_sample(cx, |b| b.colors([0x000000ff, 0xff0000ff, 0xff0000ff]));
+        assert!(animating((true, false), cx));
+        assert!(!animating((true, true), cx));
+    }
+    #[gpui::test]
+    fn a_button_that_changes_its_ink_changes_its_fill_at_once(cx: &mut gpui::TestAppContext) {
+        let (cx, animating) = pointer_sample(cx, |b| b.danger_on_hover(&Theme::LIGHT));
+        assert!(!animating((true, false), cx));
         assert!(!animating((false, false), cx));
     }
     #[test]

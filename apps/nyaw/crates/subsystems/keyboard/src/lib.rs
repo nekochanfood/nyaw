@@ -638,6 +638,10 @@ impl Keyboard {
     /// 字を入れるキー（英字・数字・記号。テンキーの数字と演算子も含み、スペースは含まない）か。修飾なし・Shift・
     /// Num Lock のいずれかで見える字かデッドキー（de の `^` など）が出れば字のキーとする。
     pub fn is_character(&self, code: u16) -> bool {
+        // スペースは字を出す配列もある（bt は修飾なしで U+0F0B）が、字のキーにしない。
+        if self.code("SPCE") == Some(code) {
+            return false;
+        }
         let key = Keycode::from_evdev(u32::from(code));
         [ModifierMask::NONE, ModifierMask::SHIFT, ModifierMask::MOD2]
             .into_iter()
@@ -942,6 +946,8 @@ mod tests {
             // de のデッドキー（`^` と `´`）と ISO の追加のキー、jp の `¥` と `ろ` も字のキー。
             ("de", &["TLDE", "AE12", "LSGT"][..], &["RALT"][..]),
             ("jp", &["AE13", "AB11"][..], &["MUHE", "HENK", "HKTG"][..]),
+            // bt のスペースは修飾なしで字（U+0F0B）を出すが、スペースは字のキーにしない。
+            ("bt", &["AC01"][..], &["SPCE"][..]),
         ] {
             let keyboard = database.keyboard(&Layout::new(layout, "")).unwrap();
             let code = |name: &str| {

@@ -77,10 +77,15 @@ pub fn pump<B: VrBackend>(
         }
         // GPUI のマウスはウィンドウに 1 つ。この手が移動させたため、同じパネルのもう一方の手は、次の押下（押下中なら
         // 次の移動）の前に位置を再送出する（再送出しないと、押下がもう一方の手の位置に届いて押せない場合があった）。
+        // この手が外れたときは GPUI のホバーが解けるため、残った手は止まっていても次の移動で位置を送り直す。
+        let left = input
+            .iter()
+            .any(|i| matches!(i, PlatformInput::MouseExited(_)));
         if !input.is_empty() {
             for (&(panel, hand), b) in bridges.iter_mut() {
                 if panel == e.panel && hand != e.hand {
                     b.displaced = true;
+                    b.rehover |= left;
                 }
             }
         }
@@ -310,7 +315,11 @@ pub fn run_shell(
                         || slots.drawn[panel].is_none();
                     // ホバーの移動のためだけに描くフレーム。配送しても何も描き直しを頼まなければ（同じボタンの中で手ブレした
                     // だけなど）、描かない（キーボードを指したまま毎フレーム全体を描き直していた）。
+                    // 読み戻しの失敗が続くパネルは、再試行の時刻が来たら描き直しを取り消さない（[`retry`]）。
+                    let retry_due = failing.contains(&panel)
+                        && slots.drawn[panel].is_some_and(|t| t.elapsed() >= slots.idle[panel]);
                     let hover_forced = hover_due
+                        && !retry_due
                         && (inputs.is_empty() || hover_only)
                         && slots.drawn[panel].is_some();
                     if forced {

@@ -110,6 +110,53 @@ fn one_hand_moving_the_mouse_makes_the_other_resend_its_position_before_pressing
     assert!(!left.on_panel());
 }
 
+/// 一方の手がパネルから外れると GPUI のホバーが解けるため、残った手は止まっていても次の移動で位置を送り直す。
+#[test]
+fn the_remaining_hand_restores_hover_when_the_other_leaves() {
+    let mut kernel =
+        Kernel::with_backend(kernel::vr::mock::MockBackend::default(), Default::default());
+    let panel = kernel
+        .add_panel(
+            "keyboard",
+            Pose::new(Vec3::new(0.0, 0.0, -1.0), Quat::IDENTITY),
+            Vec2::ONE,
+            (100, 100),
+        )
+        .unwrap();
+    kernel.subsystems.backend.frame.controllers = vec![kernel::vr::RawController {
+        hand: Hand::Right,
+        profile: "valve/index_controller".into(),
+        model: String::new(),
+        aim: Pose::IDENTITY,
+        inputs: Vec::new(),
+    }];
+    let left = PointerBridge {
+        sent: Some(Point::default()),
+        ..Default::default()
+    };
+    let mut bridges = HashMap::from([((panel, Hand::Left), left)]);
+    pump(&mut kernel, &mut bridges);
+    let left = bridges.get_mut(&(panel, Hand::Left)).unwrap();
+    // 右手が動かしただけでは、止まっている左手は送り直さない。
+    assert!(
+        left.translate(PointerEvent::Move { pos: Vec2::ZERO }, PointerMode::Mouse)
+            .is_empty()
+    );
+    kernel.subsystems.backend.frame.controllers.clear();
+    let input = pump(&mut kernel, &mut bridges);
+    assert!(
+        input
+            .iter()
+            .any(|(_, h, i)| *h == Hand::Right && matches!(i, PlatformInput::MouseExited(_)))
+    );
+    let left = bridges.get_mut(&(panel, Hand::Left)).unwrap();
+    assert!(matches!(
+        left.translate(PointerEvent::Move { pos: Vec2::ZERO }, PointerMode::Mouse)
+            .as_slice(),
+        [PlatformInput::MouseMove(_)]
+    ));
+}
+
 #[test]
 fn move_to_the_same_place_is_sent_once_until_leave() {
     let mut b = PointerBridge::default();

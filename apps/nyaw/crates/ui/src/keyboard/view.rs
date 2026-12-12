@@ -769,8 +769,17 @@ fn hover_tracker(cx: &mut Context<KeyboardView>) -> gpui::AnyElement {
                 if phase != gpui::DispatchPhase::Bubble {
                     return;
                 }
+                // 押したまま外れた（コントローラの切断など）ときは解放が届かないため、その手の押下も解く。もう一方の
+                // 手の状態は残す。
                 if let Some(hand) = input_hand(window, cx) {
-                    left.update(cx, |this, cx| this.hover(hand, None, cx)).ok();
+                    left.update(cx, |this, cx| {
+                        if let Some(code) = this.pointers[hand].press {
+                            this.release(code);
+                        }
+                        this.hold(hand, None, cx);
+                        this.hover(hand, None, cx);
+                    })
+                    .ok();
                 }
             });
         },
@@ -1196,6 +1205,48 @@ mod tests {
         // キーの外へ出た手だけが消える。
         point(Some(0), gpui::point(px(1690.), px(990.)), cx);
         assert_eq!(hovers(cx), [None, Some(code_l)]);
+    }
+
+    /// 押したまま外れた手（コントローラの切断など、解放が届かない）は、ホバーと押下の両方を解く。もう一方の手は残す。
+    #[gpui::test]
+    fn a_hand_that_leaves_while_pressing_lets_go_of_its_key(cx: &mut TestAppContext) {
+        let db = Database::bundled().unwrap();
+        let view = ready(&db, "us", KeyboardType::Compact);
+        let (view, cx) = cx.add_window_view(|_, _| view);
+        cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
+        cx.run_until_parked();
+        let l = cx.debug_bounds("key-AC09").unwrap().center();
+        let hand = |hand: Option<u8>, cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| {
+                let id = window.window_handle().window_id();
+                cx.set_global(components::InputSource(hand, [id].into()));
+            });
+        };
+        let pointers = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| view.read(cx).pointers.map(|p| (p.hover, p.press)))
+        };
+        let (code_a, code_l) = (30, 38);
+        hand(Some(1), cx);
+        cx.simulate_mouse_move(l, None, gpui::Modifiers::none());
+        cx.simulate_mouse_down(l, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+        // 打った字で並びが動くことがあるため、押した後の位置で測る。
+        let a = cx.debug_bounds("key-AC01").unwrap().center();
+        hand(Some(0), cx);
+        cx.simulate_mouse_move(a, None, gpui::Modifiers::none());
+        cx.simulate_mouse_down(a, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            pointers(cx),
+            [(Some(code_a), Some(code_a)), (Some(code_l), Some(code_l))]
+        );
+        cx.simulate_event(gpui::MouseExitEvent {
+            position: a,
+            pressed_button: Some(gpui::MouseButton::Left),
+            modifiers: gpui::Modifiers::none(),
+        });
+        cx.run_until_parked();
+        assert_eq!(pointers(cx), [(None, None), (Some(code_l), Some(code_l))]);
     }
 
     /// キーの見た目の外でも、隙間（半分まで）や角丸の外に当たればそのキーが押下される（レーザーの手ブレによる押下失敗を防止する）。
