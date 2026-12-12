@@ -43,7 +43,7 @@ fn resolution(kind: KeyboardType, stretch: f32) -> (u32, u32) {
 }
 
 /// キーを描いた絵か。左上の Esc の中ほど（キーの色）が、カードの上の余白（キーボードの地の色）と違う。
-fn keys_drawn(texture: &kernel::vr::mock::MockTexture) -> bool {
+pub(crate) fn keys_drawn(texture: &kernel::vr::mock::MockTexture) -> bool {
     let key = texture.pixel((INSET + 0.5 * UNIT) as u32, (INSET + 0.5 * UNIT) as u32);
     let deck = texture.pixel(
         texture.width / 2,
@@ -492,8 +492,16 @@ pub fn main() -> ExitCode {
             // 前回この印で撮った動きのコマを消す（撮らない実行や、コマ数が減った実行に古いコマを混ぜない）。
             forget_swap_frames(&tag);
             // OS の配列が分からなければ、キーボードはキーを受け付けない（押した字が OS の配列とずれるため）。
-            // Shift を押しても変わらないので、動きは撮らない。
-            if os.is_none() {
+            // Shift を押しても変わらないので、動きは撮らない。待つ期限を過ぎてから OS が表示中と同じ配列を知らせた
+            // （US 配列のまま読み込み直さない）なら打てるので、ここで読み直す。
+            let late = os.is_none()
+                && on_app(&remote, |cx| ui::keyboard::system_keyboard(cx).layout)
+                    .is_some_and(|late| late == layout);
+            if late {
+                // キーボードは 100ms ごとに OS の配列を読むので、それを読んで打てるようになるまで待つ。
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            if os.is_none() && !late {
                 println!("keyboard_shots: {tag} the OS layout is unknown, so the keyboard does not type; no Shift recording");
                 return;
             }

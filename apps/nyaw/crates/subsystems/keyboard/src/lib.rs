@@ -1,8 +1,9 @@
 //! xkeyboard-config に基づくキー配列・文字マッピング・トグル状態。OS への入力送信先は UI が決定する。
 use std::{
     collections::BTreeMap,
-    fs, io,
-    path::PathBuf,
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
     sync::{Arc, OnceLock},
     thread,
 };
@@ -141,16 +142,7 @@ impl Database {
             }
             fs::create_dir_all(path.parent().unwrap())?;
             // 別のプロセス（同時に起動したアプリやテスト）が書きかけのファイルを読まないよう、別名に書いてから置き換える。
-            let partial = path.with_file_name(format!(
-                ".{}.{}.partial",
-                path.file_name().unwrap().to_string_lossy(),
-                std::process::id()
-            ));
-            if let Err(error) = fs::write(&partial, bytes) {
-                // 途中まで書いた別名のファイルを残さない。
-                let _ = fs::remove_file(&partial);
-                return Err(error);
-            }
+            let partial = Self::write_partial(&path, bytes)?;
             if let Err(error) = fs::rename(&partial, &path) {
                 let _ = fs::remove_file(&partial);
                 // 置き換えられなくても（Windows で読み中など）、別のプロセスが同じ内容を書き終えていればよい。
@@ -160,6 +152,42 @@ impl Database {
             }
         }
         Ok(root)
+    }
+
+    /// `path` と同じディレクトリに、まだ無い名前の別名のファイルを作って `bytes` を書き、その名前を返す。PID が同じ
+    /// 別のプロセス（別の PID 名前空間から同じ設定ディレクトリを使う場合）とも同じファイルを共有しないよう、作るときに
+    /// 既にあれば別の名前で作り直す。書けなければ、途中まで書いたファイルを消して元のエラーを返す。
+    fn write_partial(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+        let name = path.file_name().unwrap().to_string_lossy();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        for attempt in 0u32.. {
+            let partial = path.with_file_name(format!(
+                ".{name}.{}.{nanos}.{attempt}.partial",
+                std::process::id()
+            ));
+            let mut file = match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&partial)
+            {
+                Ok(file) => file,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists && attempt < 100 => {
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            return match file.write_all(bytes) {
+                Ok(()) => Ok(partial),
+                Err(error) => {
+                    drop(file);
+                    let _ = fs::remove_file(&partial);
+                    Err(error)
+                }
+            };
+        }
+        unreachable!()
     }
 
     /// テスト用。同梱の配列データ（`data`）をそのまま読み、ユーザーの設定ディレクトリへ展開しない。
@@ -781,6 +809,22 @@ impl Keyboard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_partial_file_gets_its_own_name_even_when_one_is_already_there() {
+        let dir =
+            std::env::temp_dir().join(format!("nyaw-keyboard-partial-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rules");
+        // 同じ PID の別のプロセスが書きかけているファイルの代わり。
+        let first = Database::write_partial(&path, b"first").unwrap();
+        let second = Database::write_partial(&path, b"second").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(first.parent(), Some(dir.as_path()));
+        assert_eq!(fs::read(&first).unwrap(), b"first");
+        assert_eq!(fs::read(&second).unwrap(), b"second");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn bundled_compose_loads_without_errors_and_keeps_rules_after_comments() {

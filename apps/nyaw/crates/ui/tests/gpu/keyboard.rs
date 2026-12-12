@@ -1,5 +1,5 @@
 //! 本番の描画ループで、キーボード画面を追加した後も描画と操作が継続することを確認する。
-use crate::common;
+use crate::{common, keyboard_shots::keys_drawn};
 
 use common::SharedMock;
 use kernel::{Kernel, Pose, VrBackend};
@@ -120,15 +120,17 @@ pub fn main() -> ExitCode {
             on_app(&remote, |cx| {
                 ui::keyboard::show_keyboard(1, ui::keyboard::KeyboardMode::Persistent, cx)
             });
-            wait("keyboard frame", || {
+            // 初回のローディング画像ではなく、実際のキーを描いた絵が届くまで待つ（配列の読み込みの速さによらない）。
+            wait("keyboard keys drawn", || {
                 observer
                     .lock()
                     .unwrap()
                     .overlays
                     .get(2)
-                    .is_some_and(|p| p.texture.is_some())
+                    .and_then(|p| p.texture.as_ref())
+                    .is_some_and(|t| (t.width, t.height) == (1264, 464) && keys_drawn(t))
             });
-            // 初回のローディング画像ではなく、実際のキーが描画されるまで待機する。
+            // キーが現れる変化が終わってから、ホバー前の色を採る。
             std::thread::sleep(Duration::from_millis(500));
             let (pose, width_m) = {
                 let m = observer.lock().unwrap();
