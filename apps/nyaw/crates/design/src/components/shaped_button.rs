@@ -21,6 +21,8 @@ struct State {
     /// 押せる間に輪郭の中で押したか（マウスのクリックはこの押下からのものだけを受ける）。
     armed: bool,
     ripple: Option<(Point<Pixels>, Instant)>,
+    /// 塗りの色の遷移（最初の描画までは無い）。
+    fade: Option<super::Fade>,
 }
 
 /// 各頂点の手前・頂点・直後。短い辺では角丸が隣と交差しない半径に収める。
@@ -85,6 +87,50 @@ pub fn rounded_contains(outline: &[Position], radius: f32, at: Position) -> bool
         .any(|(left, right)| at.0 >= left && at.0 < right)
 }
 
+/// 塗りの色を `target` へ遷移させ、今描く色を返す。押下・選択（`instant`）は押した手応えが遅れないよう即座に変え、
+/// ホバーと戻りは [`super::Fade`] で補間する（ui の AGENT.md の「色」）。
+fn fade_to(
+    state: &gpui::Entity<State>,
+    target: u32,
+    instant: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> u32 {
+    let now = crate::drive::now();
+    let fade = state.read(cx).fade;
+    let (color, fade) = match fade {
+        Some(fade) if fade.to == target => (fade.at(now).0, fade),
+        Some(fade) if !instant => {
+            let from = fade.at(now).0;
+            let fade = super::Fade {
+                from,
+                to: target,
+                start: Some(now),
+            };
+            (from, fade)
+        }
+        _ => {
+            let fade = super::Fade {
+                from: target,
+                to: target,
+                start: None,
+            };
+            (target, fade)
+        }
+    };
+    if fade.at(now).1 {
+        super::keep_drawing(window, cx);
+    }
+    if state
+        .read(cx)
+        .fade
+        .is_none_or(|f| f.to != fade.to || f.start != fade.start)
+    {
+        state.update(cx, |s, _| s.fade = Some(fade));
+    }
+    color
+}
+
 #[derive(IntoElement)]
 pub struct ShapedButton {
     id: SharedString,
@@ -96,6 +142,10 @@ pub struct ShapedButton {
     /// 字とアイコンの色、波紋の色（ふだん・ホバー・押下）。
     inks: [u32; 3],
     selected: bool,
+    /// 選択中の塗り（無ければ押下の色）。
+    selected_color: Option<u32>,
+    /// 呼び出し側が持つホバーと押下（[`ShapedButton::pointer`]）。無ければポインタの位置から自分で判定する。
+    pointer: Option<(bool, bool)>,
     /// 押せない見本（[`ShapedButton::inert`]）。
     inert: bool,
     click: Option<Click>,
@@ -130,6 +180,8 @@ pub fn shaped_button(
         colors: [theme.key, theme.key_hover, theme.key_active],
         inks: [theme.neutral_text; 3],
         selected: false,
+        selected_color: None,
+        pointer: None,
         inert: false,
         click: None,
         press: None,
@@ -154,6 +206,22 @@ impl ShapedButton {
     }
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+    /// 塗りの色（ふだん・ホバー・押下）を替える。字の色は替えない。
+    pub fn colors(mut self, colors: [u32; 3]) -> Self {
+        self.colors = colors;
+        self
+    }
+    /// 選択中（[`ShapedButton::selected`]）の塗りを、押下の色とは別の色にする。
+    pub fn selected_color(mut self, color: u32) -> Self {
+        self.selected_color = Some(color);
+        self
+    }
+    /// ホバーと押下の見た目を呼び出し側が決める。GPUI のマウスはウィンドウに 1 つなので、両手のレーザーのように
+    /// ポインタが複数あるときに、ポインタごとの状態をまとめて渡す。押下・波紋・ツールチップの扱いは変えない。
+    pub fn pointer(mut self, hovered: bool, pressed: bool) -> Self {
+        self.pointer = Some((hovered, pressed));
         self
     }
     pub fn on_click(
@@ -200,17 +268,25 @@ impl RenderOnce for ShapedButton {
         let current = *state.read(cx);
         // 押せない見本は、ホバーと押下の色にしない。
         let live = !self.inert;
-        let state_index = if self.selected || (live && current.pressed) {
+        let (hovered, pressed) = self.pointer.unwrap_or((current.hover, current.pressed));
+        let state_index = if self.selected || (live && pressed) {
             2
-        } else if live && current.hover {
+        } else if live && hovered {
             1
         } else {
             0
         };
-        let (color, ink) = (self.colors[state_index], self.inks[state_index]);
+        let ink = self.inks[state_index];
+        let target = match self.selected_color {
+            Some(color) if self.selected => color,
+            _ => self.colors[state_index],
+        };
+        let animated = crate::drive::animated(cx);
+        // 押せない見本は動かさない（押下中に見本へ描き直しても、戻りの遷移で描き続けない）。
+        let instant = state_index == 2 || !animated || !live;
+        let color = fade_to(&state, target, instant, window, cx);
         let outline = self.outline.clone();
         let radius = self.radius;
-        let animated = crate::drive::animated(cx);
         // 押せない見本へ描き直したボタンは、押していた間の波紋も描かない（次の描画も頼まない）。
         let ripple = current
             .ripple
@@ -329,11 +405,14 @@ impl RenderOnce for ShapedButton {
         let tip = self.tooltip.clone();
         // ツールチップの持ち主（要素が描かれなくなったら要求を消す。`Tooltips::drop_stale`）。
         let owner = state.clone().into_any().downgrade();
+        // ホバーを呼び出し側が持つ（`pointer`）ときは、自分のホバーで描き直さない（両手で指すと GPUI の 1 つのマウスが
+        // 手ごとに飛び、毎フレーム全体を描き直してしまう）。
+        let tracks_hover = self.pointer.is_none();
         base = base.on_mouse_move(move |event, window, cx| {
             let bounds = hover_state.read(cx).bounds;
             let at = event.position - bounds.origin;
             let hover = rounded_contains(&outline, radius, (at.x.into(), at.y.into()));
-            if hover_state.read(cx).hover != hover {
+            if tracks_hover && hover_state.read(cx).hover != hover {
                 hover_state.update(cx, |s, _| s.hover = hover);
                 window.refresh();
             }
@@ -354,7 +433,9 @@ impl RenderOnce for ShapedButton {
                 if let Some(tip) = &tip {
                     super::hover_tooltip(id.clone(), tip.clone(), owner.clone(), false, window, cx);
                 }
-                window.refresh();
+                if tracks_hover {
+                    window.refresh();
+                }
             }
         });
         let press = state.clone();
@@ -644,6 +725,45 @@ mod tests {
         // 波紋の時間が残っているうちに押せるボタンへ戻しても、切った波紋の続きは描かない。
         redraw(false, cx);
         assert!(!animating(cx));
+    }
+    #[gpui::test]
+    fn hover_fades_but_press_changes_at_once(cx: &mut gpui::TestAppContext) {
+        struct Sample(Rc<Cell<(bool, bool)>>);
+        impl Render for Sample {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let (hovered, pressed) = self.0.get();
+                div().child(
+                    shaped_button(
+                        &Theme::DARK,
+                        "sample",
+                        vec![(0., 0.), (80., 0.), (80., 80.), (0., 80.)],
+                        8.,
+                    )
+                    .w(px(80.))
+                    .h(px(80.))
+                    .pointer(hovered, pressed),
+                )
+            }
+        }
+        cx.update(|cx| cx.set_global(crate::Motion::default()));
+        crate::drive::hold();
+        let pointer = Rc::new(Cell::new((false, false)));
+        let (view, cx) = cx.add_window_view(|_, _| Sample(pointer.clone()));
+        cx.run_until_parked();
+        let animating = |next: (bool, bool), cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| cx.global_mut::<crate::Motion>().animating.clear());
+            pointer.set(next);
+            cx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+            cx.run_until_parked();
+            cx.update(|_, cx| !cx.global::<crate::Motion>().animating.is_empty())
+        };
+        // ホバーは色を補間するため、描き続ける。押下は即座に押下の色にする。
+        assert!(animating((true, false), cx));
+        assert!(!animating((true, true), cx));
+        // 離して戻る色も補間する。補間が終われば描き続けない。
+        assert!(animating((false, false), cx));
+        crate::drive::advance(std::time::Duration::from_secs(1));
+        assert!(!animating((false, false), cx));
     }
     #[test]
     fn corners_and_notch_use_the_same_rounded_outline() {
