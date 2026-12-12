@@ -139,7 +139,7 @@ fn sync_popups(
                 ..Default::default()
             }),
         );
-        overlay.submit(vr, panel, w, h, &image.rgba);
+        overlay.submit_owned(vr, panel, w, h, image.rgba.to_vec());
     }
 }
 

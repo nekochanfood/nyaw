@@ -49,6 +49,7 @@ impl Overlay {
             hidden: false,
             hidden_self: false,
             awaiting: None,
+            streamed: false,
             pointer: None,
             animated: true,
             still: self.reduced_motion,
@@ -508,9 +509,13 @@ impl Overlay {
         self.animations.remove(&id);
         self.dims.remove(&id);
         let p = &mut self.panels[id];
-        p.awaiting = None;
         p.dim = p.dim_to;
-        p.opacity = if p.closed || p.hidden { 0.0 } else { 1.0 };
+        // 絵を待っている間は、アニメーションを止めても見せない。
+        p.opacity = if p.closed || p.hidden || p.awaiting.is_some() {
+            0.0
+        } else {
+            1.0
+        };
         Self::present(vr, p, false);
     }
 
@@ -603,6 +608,7 @@ impl Overlay {
             return;
         }
         p.closed = true;
+        p.awaiting = None;
         self.retreat(id);
         // 子とナビバーは親と一緒にクローズする。
         let kids: Vec<PanelId> = self
@@ -700,7 +706,12 @@ impl Overlay {
         let p = &mut self.panels[id];
         let to = if hidden { 0.0 } else { 1.0 };
         p.awaiting = None;
-        if !hidden && p.opacity == 0.0 && p.nav_bar_of.is_none() && p.surface.has_texture() {
+        if !hidden
+            && p.opacity == 0.0
+            && !p.streamed
+            && p.nav_bar_of.is_none()
+            && p.surface.has_texture()
+        {
             // すぐにフェードインすると、隠す前の絵が一瞬見える。
             self.animations.remove(&id);
             p.awaiting = Some(Instant::now());

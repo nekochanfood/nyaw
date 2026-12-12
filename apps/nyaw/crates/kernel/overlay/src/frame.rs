@@ -17,7 +17,7 @@ pub(crate) const TICK_MAX: f32 = 1.0 / 30.0;
 /// スティックのスクロール量の基準の周期（Hz）。スティックを倒しきると、この回数の行を 1 秒間に送る。
 const SCROLL_RATE: f32 = 90.0;
 
-/// 出し直したパネルが新しい絵を待つ上限。過ぎたら手元の絵で見せる（止まっている配信は絵が届かない）。
+/// 出し直したパネルが新しい絵を待つ上限。読み戻しの失敗が続くなどで届かなくても消えたままにせず、手元の絵で見せる。
 pub(crate) const REVEAL_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// この tick で送るスティックのスクロール量の倍率。tick の回数によらず、1 秒間の量を同じにする。`elapsed` が
@@ -50,6 +50,7 @@ impl Overlay {
         rgba: &[u8],
     ) {
         assert_rgba_len(width, height, rgba.len());
+        self.panels[panel].streamed = false;
         // RGBA の送信は失敗を返さない（バックエンドがログに記録する）。
         let _ = self.submit_with(vr, panel, width, height, |surface| {
             surface.store(width, height, rgba)
@@ -66,6 +67,7 @@ impl Overlay {
         rgba: Vec<u8>,
     ) {
         assert_rgba_len(width, height, rgba.len());
+        self.panels[panel].streamed = true;
         let _ = self.submit_with(vr, panel, width, height, |surface| {
             surface.store_owned(width, height, rgba)
         });
@@ -80,6 +82,7 @@ impl Overlay {
         image: Arc<vr::ExternalImage>,
     ) -> Result<(), VrError> {
         let (width, height) = (image.width(), image.height());
+        self.panels[panel].streamed = true;
         self.submit_with(vr, panel, width, height, |s| s.store_external(image))
     }
 
@@ -114,7 +117,7 @@ impl Overlay {
                 (Animation::new(0.0, 1.0, Motion::Enter), Instant::now()),
             );
         }
-        if self.panels[panel].awaiting.is_some() {
+        if sent.is_ok() && self.panels[panel].awaiting.is_some() {
             self.reveal(vr, panel);
         }
         self.ghost_drawn(vr, panel, width, height);

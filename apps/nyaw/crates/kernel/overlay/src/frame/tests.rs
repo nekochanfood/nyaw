@@ -319,6 +319,9 @@ fn shown_again_panel_stays_invisible_until_a_new_picture_arrives() {
         ov.set_hidden(&mut vr.backend, 0, true);
         ov.settle(&mut vr.backend, 0);
         ov.set_hidden(&mut vr.backend, 0, false);
+        // 待っている間にアニメーションを切り替えても見せない。
+        ov.set_animated(&mut vr.backend, 0, false);
+        ov.set_animated(&mut vr.backend, 0, animated);
         ov.tick(&mut vr);
         assert_eq!(
             vr.backend.overlays[0].alpha, 0.0,
@@ -338,4 +341,15 @@ fn shown_again_panel_stays_invisible_until_a_new_picture_arrives() {
         ov.tick(&mut vr);
         assert!(ov.panel(0).awaiting.is_none());
     }
+}
+
+#[test]
+fn streamed_panel_is_shown_again_without_waiting() {
+    let (mut vr, mut ov) = setup();
+    ov.submit_owned(&mut vr.backend, 0, 1, 1, vec![1; 4]);
+    ov.settle(&mut vr.backend, 0);
+    ov.set_hidden(&mut vr.backend, 0, true);
+    ov.settle(&mut vr.backend, 0);
+    ov.set_hidden(&mut vr.backend, 0, false);
+    assert!(ov.panel(0).awaiting.is_none());
 }
