@@ -222,7 +222,8 @@ local function forget_state()
 	scenes = {}
 	current = nil
 	inputs = {}
-	nyaw.bar.visible(false)
+	-- つないでいないときは固定に従う（固定していればバーに残し、押して接続先を入れられるようにする）。
+	nyaw.bar.visible(nil)
 end
 
 -- obs-websocket のメッセージを 1 つ扱う（`secret_word` はつなぐときのパスワード）。
@@ -559,7 +560,6 @@ nyaw.page({
 	end,
 })
 
-nyaw.bar.visible(false)
 if auto then
 	connect()
 end

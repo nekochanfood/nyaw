@@ -25,7 +25,7 @@ open_settings = [
   { wait = 2000 },
 ]
 
-# 設定 → 一般 → プラグイン（同梱・有効＆固定・無効の 3 つを並べた一覧）と、有効化の確認ダイアログ
+# 設定 → 一般 → プラグイン（同梱の 2 つ・有効＆固定・無効を並べた一覧）と、有効化の確認ダイアログ
 [[shot]]
 name = "settings"
 each_look = true
@@ -40,8 +40,8 @@ steps = [
   { click = { on = "screen", at = [0.55, 0.335] } },
   { wait = 1000 },
   { panel = { role = "screen", out = "features/plugins-settings-{theme}.webp", size = 1024 } },
-  # Media Widget（3 行目）のスイッチを押して有効化の確認ダイアログを開く
-  { click = { on = "screen", at = [0.928, 0.703] } },
+  # Media Widget（4 行目）のスイッチ（右端の「…」の左）を押して有効化の確認ダイアログを開く
+  { click = { on = "screen", at = [0.863, 0.747] } },
   { until = "dialog" },
   { wait = 800 },
   { panel = { role = "dialog", out = "features/plugins-confirm-{theme}.webp" } },

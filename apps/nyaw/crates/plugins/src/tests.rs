@@ -920,7 +920,7 @@ fn pinned_plugins_line_up_on_the_bar(cx: &mut TestAppContext) {
     let _ = fs::remove_file(&path);
     cx.update(|cx| {
         cx.set_global(Plugins {
-            pin_store: PinStore::File(path.clone()),
+            pins: SavedList::stored_in(ListStore::File(path.clone())),
             ..Plugins::default()
         });
         for dir in [&first, &second, &pageless] {
@@ -938,7 +938,7 @@ fn pinned_plugins_line_up_on_the_bar(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(
-        read_pins(&path).unwrap(),
+        read_list(ListKind::Pins, &path).unwrap(),
         ["com.example.first", "com.example.pageless"]
     );
     for dir in [&first, &second, &pageless] {
@@ -959,18 +959,18 @@ fn an_unsaved_pin_is_reported_until_a_later_save_succeeds(cx: &mut TestAppContex
     };
     cx.update(|cx| {
         cx.set_global(Plugins {
-            pin_store: PinStore::Broken("the config folder is unknown".into()),
+            pins: SavedList::stored_in(ListStore::Broken("the config folder is unknown".into())),
             ..Plugins::default()
         });
         pin("com.example.a", true, cx);
         pin("com.example.b", true, cx);
         assert_eq!(unsaved(cx), 1);
-        cx.global_mut::<Plugins>().pin_store = PinStore::File(path.clone());
+        cx.global_mut::<Plugins>().pins.store = ListStore::File(path.clone());
         pin("com.example.a", false, cx);
     });
     cx.run_until_parked();
     cx.update(|cx| assert_eq!(unsaved(cx), 0));
-    assert_eq!(read_pins(&path).unwrap(), ["com.example.b"]);
+    assert_eq!(read_list(ListKind::Pins, &path).unwrap(), ["com.example.b"]);
     let _ = fs::remove_file(&path);
 }
 
@@ -979,13 +979,120 @@ fn an_unsaved_pin_is_reported_until_a_later_save_succeeds(cx: &mut TestAppContex
 fn a_broken_pin_file_is_an_error() {
     let path = std::env::temp_dir().join(format!("nyaw-pins-broken-{}.toml", std::process::id()));
     fs::write(&path, "pinned = 3").unwrap();
-    assert!(read_pins(&path).is_err());
+    assert!(read_list(ListKind::Pins, &path).is_err());
     let _ = fs::remove_file(&path);
     assert_eq!(
-        read_pins(&path),
+        read_list(ListKind::Pins, &path),
         Ok(Vec::new()),
         "無いのは、何も固定していないこと"
     );
+}
+
+/// 同梱のプラグインもバーに固定でき（再生中の画面のほかは、つながっていなくても固定に従って出る）、止めたり
+/// 動かしたりできる。止めたことはファイルに書き、起動し直しても止めたままにする。
+#[gpui::test]
+fn bundled_plugins_can_be_pinned_and_switched_off(cx: &mut TestAppContext) {
+    let obs = "net.chanfoo.nyaw.obs";
+    let path = std::env::temp_dir().join(format!("nyaw-bundled-{}.toml", std::process::id()));
+    let _ = fs::remove_file(&path);
+    let shown = |cx: &mut App| bar(cx).iter().any(|p| p.key == obs);
+    let summary = |cx: &mut App| list(cx).into_iter().find(|p| p.key == obs).unwrap();
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            off: SavedList::stored_in(ListStore::File(path.clone())),
+            ..Plugins::default()
+        });
+        load_bundled(cx);
+        assert!(
+            !shown(cx),
+            "固定するまでは、つないでいない OBS をバーに出さない"
+        );
+        pin(obs, true, cx);
+        assert!(summary(cx).pinned);
+        assert!(shown(cx), "固定したら、つないでいなくても出す");
+        set_bundled(obs, false, cx);
+        assert!(summary(cx).disabled);
+        assert_eq!(summary(cx).page, None, "止めたらすぐ止める");
+        assert!(!shown(cx), "止めたものはバーに出さない");
+    });
+    cx.run_until_parked();
+    assert_eq!(read_list(ListKind::Off, &path).unwrap(), [obs]);
+    // 起動し直したときも、止めたままにする。
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            off: SavedList {
+                ids: vec![obs.to_string()],
+                ..SavedList::stored_in(ListStore::File(path.clone()))
+            },
+            ..Plugins::default()
+        });
+        load_bundled(cx);
+        assert!(summary(cx).disabled);
+        assert!(list(cx).iter().any(|p| p.key == NOW_PLAYING && !p.disabled));
+        set_bundled(obs, true, cx);
+        assert!(!summary(cx).disabled);
+        assert!(summary(cx).page.is_some(), "動かしたらすぐ読み込み直す");
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        read_list(ListKind::Off, &path).unwrap(),
+        Vec::<String>::new()
+    );
+    let _ = fs::remove_file(&path);
+}
+
+/// 読み直しや、有効・無効の切り替え（同梱のものも）で、一覧の並びを変えない。
+#[gpui::test]
+fn reloading_or_toggling_keeps_the_list_order(cx: &mut TestAppContext) {
+    let names = ["order-a", "order-b", "order-c"];
+    let dirs: Vec<_> = (names.iter())
+        .map(|n| plugin_dir(n, &format!("com.example.{n}"), COUNTER))
+        .collect();
+    cx.update(|cx| {
+        load_bundled(cx);
+        for dir in &dirs {
+            load_now(dir, Source::Installed, cx);
+        }
+        let order = |cx: &mut App| -> Vec<String> { list(cx).into_iter().map(|p| p.key).collect() };
+        let before = order(cx);
+        let key = |i: usize| format!("com.example.{}", names[i]);
+        for i in [0, 1] {
+            let k = key(i);
+            enable(
+                Target {
+                    key: &k,
+                    dir: &dirs[i],
+                },
+                &[],
+                cx,
+            );
+            load_now(&dirs[i], Source::Installed, cx);
+            assert!(!list(cx).iter().find(|p| p.key == k).unwrap().disabled);
+            assert_eq!(order(cx), before, "有効にしても並びを変えない");
+        }
+        let k = key(0);
+        disable(
+            Target {
+                key: &k,
+                dir: &dirs[0],
+            },
+            cx,
+        );
+        assert_eq!(order(cx), before, "無効にしても並びを変えない");
+        reload(&key(1), cx);
+        load_now(&dirs[1], Source::Installed, cx);
+        assert_eq!(order(cx), before, "読み直しても並びを変えない");
+        set_bundled(NOW_PLAYING, false, cx);
+        set_bundled(NOW_PLAYING, true, cx);
+        assert_eq!(
+            order(cx),
+            before,
+            "同梱のものを止めて動かしても並びを変えない"
+        );
+    });
+    for dir in &dirs {
+        let _ = fs::remove_dir_all(dir);
+    }
 }
 
 /// `media` の権限を宣言したプラグインのフォルダー。
@@ -1664,6 +1771,45 @@ fn a_chosen_plugin_theme_becomes_the_current_theme(cx: &mut TestAppContext) {
         assert!(list(cx)[0].error.is_some());
     });
     assert_eq!(choose(ocean, cx), 0x0a1420ff);
+}
+
+/// 利用者がプラグインを無効にしたら、そのプラグインの色のテーマを選んでいたときだけ、組み込みのテーマに戻す。
+#[gpui::test]
+fn disabling_a_plugin_returns_its_theme_to_standard(cx: &mut TestAppContext) {
+    let key = "com.example.theme-off";
+    let dir = plugin_dir("theme-off", key, "");
+    fs::create_dir_all(dir.join("themes")).unwrap();
+    fs::write(
+        dir.join("themes/ocean.toml"),
+        "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n",
+    )
+    .unwrap();
+    let target = || Target { key, dir: &dir };
+    let choose = |name: &str, cx: &mut App| {
+        let state = cx.default_global::<preferences::State>();
+        state.current.plugin_theme = preferences::ThemeChoice::plugin(name).unwrap();
+        state.changes.clear();
+    };
+    let changes = |cx: &mut App| cx.default_global::<preferences::State>().changes.clone();
+    cx.update(|cx| {
+        load_now(&dir, Source::Installed, cx);
+        enable(target(), &[], cx);
+        load_now(&dir, Source::Installed, cx);
+        // ほかのプラグインのテーマ（ID が前に重なるものも）を選んでいたら、そのままにする。
+        choose("com.example.theme-off-2/ocean", cx);
+        disable(target(), cx);
+        assert_eq!(changes(cx), []);
+        enable(target(), &[], cx);
+        load_now(&dir, Source::Installed, cx);
+        choose("com.example.theme-off/ocean", cx);
+        disable(target(), cx);
+        let standard = preferences::ThemeChoice::Standard;
+        assert_eq!(
+            changes(cx),
+            [preferences::Preference::PluginTheme(standard)]
+        );
+    });
+    let _ = fs::remove_dir_all(&dir);
 }
 
 /// プラグインの書体を設定で選ぶと、画面の本文の書体になる（無い文字は組み込みの書体で描く）。組み込みに戻すと戻る。

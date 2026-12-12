@@ -850,7 +850,8 @@ pub fn status_icon(glyph: &'static crate::Icon, size: f32) -> impl IntoElement {
         .child(div().flex_none().child(crate::icon(glyph).size(px(drawn))))
 }
 
-/// オン / オフのスイッチ。押下時の処理は呼び出し側が `on_click` で付与する。
+/// オン / オフのスイッチ。押下時の処理は呼び出し側が `on_click` で付与する。ボタンと同じく、指したときと押したときに
+/// 効果音（[`crate::cue`]）を要求する（音を出さない見た目だけのものは [`switch_display`]）。
 ///
 /// 形はスライダー（[`slider()`]）のハンドルにそろえて黄金比で決める。
 /// - ノブはスライダーのハンドルと同じ、高さ 20px、幅は高さの黄金比倍の、端が半円の横長。
@@ -858,6 +859,23 @@ pub fn status_icon(glyph: &'static crate::Icon, size: f32) -> impl IntoElement {
 ///   移動距離はノブの高さと等しい。
 /// - ノブは `{id}-knob` で指せる。
 pub fn switch(theme: &Theme, id: impl Into<SharedString>, on: bool) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let (move_id, hover_id) = (id.clone(), id.clone());
+    switch_display(theme, id, on)
+        .on_mouse_move(move |_, w, cx| crate::cue::hover(&move_id, w, cx))
+        .on_hover(move |h, w, cx| {
+            if *h {
+                crate::cue::hover(&hover_id, w, cx);
+            }
+        })
+        .on_mouse_down(MouseButton::Left, |_, w, cx| {
+            crate::cue::emit(crate::cue::Cue::Click, w, cx)
+        })
+}
+
+/// 効果音を出さない [`switch`]（見た目は同じ）。行全体が押せるボタンの中（[`switch_item`]。音は行が出す）や、押しても
+/// 変わらないスイッチに使う。
+pub fn switch_display(theme: &Theme, id: impl Into<SharedString>, on: bool) -> Stateful<Div> {
     use std::f32::consts::GOLDEN_RATIO;
     let pad = 2.0;
     let knob = (slider::HANDLE_WIDTH, slider::HANDLE);
@@ -1501,7 +1519,9 @@ pub fn switch_item(
     on: bool,
 ) -> Button {
     let mut b = inert(menu_item(theme, id, glyph, label));
-    b.base = b.base.child(switch(theme, format!("{id}-switch"), on));
+    b.base = b
+        .base
+        .child(switch_display(theme, format!("{id}-switch"), on));
     b
 }
 
@@ -1640,12 +1660,35 @@ pub fn select_popover(
     )
 }
 
+/// 操作のメニュー（[`menu_item`] の並び）のポップオーバー: [`select_popover`] と同一で、開いた要素の右下に右端を揃えて浮遊する。
+/// 一覧の行ごとに置く「…」ボタン（[`icon_button`] と `dots-three`）の子に配置する。行ごとに異なる `id` を渡す。
+pub fn menu_popover(
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+    id: impl Into<SharedString>,
+    open: bool,
+    items: impl IntoIterator<Item = Button>,
+    on_dismiss: impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    popover(
+        theme,
+        window,
+        cx,
+        id,
+        open,
+        Popover::BelowEnd,
+        items,
+        on_dismiss,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn popover(
     theme: &Theme,
     window: &mut Window,
     cx: &mut App,
-    id: &'static str,
+    id: impl Into<SharedString>,
     open: bool,
     place: Popover,
     items: impl IntoIterator<Item = Button>,
@@ -1654,6 +1697,7 @@ fn popover(
     use crate::animation::{Motion as Kind, Transition};
     let now = crate::drive::now();
     let animated = crate::drive::animated(cx);
+    let id: SharedString = id.into();
     let state = window.use_keyed_state(SharedString::from(format!("{id}-popover")), cx, |_, _| {
         Transition::rest(0.0)
     });

@@ -34,7 +34,7 @@ Each plugin runs in a sandboxed environment without file or process access, and 
 
 ## Types of plugins
 
-- **Bundled plugins**: Built into nyaw (such as Now playing). Always active and opened from their dedicated bar button.
+- **Bundled plugins**: Built into nyaw (such as Now playing and OBS). Active from the start, and you can turn them off in Settings. Now playing opens from its dedicated bar button.
 - **Installed plugins**: Added as a folder or `.nyawplugin` package. Disabled by default until you enable them in Settings.
 
 ## Install and enable
@@ -101,7 +101,7 @@ Press the Launcher button on the dashboard bar and select a tile under **Plugins
 
 ### Pin to the dashboard bar
 
-Press the pin button under **Settings → General → Plugins** to add a shortcut to the dashboard bar.
+Under **Settings → General → Plugins**, press **…** at the right end of a plugin and choose **Pin to the dashboard bar** to add a shortcut to the dashboard bar.
 
 <Shot
   name="plugins-bar"
@@ -141,11 +141,9 @@ Open **Settings → General → Plugins**.
   anchor="setting-"
   marks={[
     [1, "right", 238, 970, 238],
-    [2, "bottom", 460, 460, 582],
-    [3, "bottom", 757, 757, 474],
-    [4, "bottom", 823, 823, 566],
-    [5, "bottom", 889, 889, 566],
-    [6, "right", 445, 976, 445],
+    [2, "bottom", 460, 460, 608],
+    [3, "bottom", 884, 884, 588],
+    [4, "bottom", 945, 945, 603],
   ]}
 />
 
@@ -155,23 +153,21 @@ Opens the plugin install folder in your PC file manager.
 
 ### <Mark n={2} /> Plugin list [!toc] [#setting-2]
 
-Lists bundled and installed plugins with their name, version, ID, and status (`Enabled`, `Disabled`, `Bundled`, or error reason).
+Lists bundled and installed plugins with their name, version, and ID. A plugin that stopped on an error also shows the reason.
 
-### <Mark n={3} /> Pin to dashboard bar [!toc] [#setting-3]
+### <Mark n={3} /> Enable / disable switch [!toc] [#setting-3]
 
-Pins or unpins an enabled plugin screen on the dashboard bar (hidden for bundled plugins).
+For an installed plugin, turning it on opens the permission dialog, and turning it off stops the plugin immediately. A bundled plugin switches at once without asking, and one you turn off stays off after nyaw restarts.
 
-### <Mark n={4} /> Reload [!toc] [#setting-4]
+If you turn off or remove the plugin that provides the color theme you are using, nyaw switches back to the standard theme.
 
-Reloads the plugin files. Also recovers a bundled plugin if it stopped on an error.
+### <Mark n={4} /> More actions (…) [!toc] [#setting-4]
 
-### <Mark n={5} /> Remove [!toc] [#setting-5]
+Opens a menu with these actions:
 
-Revokes permissions and permanently deletes the plugin folder or package file after confirmation.
-
-### <Mark n={6} /> Enable / disable switch [!toc] [#setting-6]
-
-Opens the permission dialog when turned on, or stops the plugin immediately when turned off.
+- **Pin to the dashboard bar**: Pins or unpins an enabled plugin screen on the dashboard bar (not shown for Now playing, which has its own bar button).
+- **Reload**: Reloads the plugin files. Also recovers a bundled plugin if it stopped on an error.
+- **Remove**: Revokes permissions and permanently deletes the plugin folder or package file after confirmation. Shown only for installed plugins.
 
 ## Develop plugins
 
