@@ -355,8 +355,12 @@ end
 -- 入力欄で編集している接続先（「つなぐ」を押すまで、つなぐときと自分でつなぐときには使わない）。
 local draft = { host = host, port = port, password = password, secure = secure }
 
--- 「つなぐ」: 編集した接続先を確定して残し、それでつなぐ（つないでいれば、切ってからつなぎ直す）。
+-- 「つなぐ」: 編集した接続先を確定して残し、それでつなぐ。つないでいる途中（ソケットがある間）は何もしない
+-- （確定した接続先と、つないでいる相手を食い違わせないため）。
 local function commit()
+	if socket then
+		return
+	end
 	host, port, password, secure = draft.host, draft.port, draft.password, draft.secure
 	nyaw.storage.set("host", host)
 	nyaw.storage.set("port", port)
