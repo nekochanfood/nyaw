@@ -152,16 +152,8 @@ local function forget_state()
 	nyaw.bar.visible(false)
 end
 
--- ソケット `mine` からのメッセージ（`secret_word` はつなぐときのパスワード）。切ったり、つなぎ直したりした後の、
--- 前のソケットからのメッセージは無視する。
-local function on_message(mine: number, secret_word: string, text: string)
-	if socket ~= mine then
-		return
-	end
-	local ok, message = pcall(nyaw.json.decode, text)
-	if not ok or type(message) ~= "table" then
-		return
-	end
+-- obs-websocket のメッセージを 1 つ扱う（`secret_word` はつなぐときのパスワード）。
+local function handle(secret_word: string, message: any)
 	local op, d = message.op, message.d
 	if op == 0 then
 		-- Hello: 認証が要れば、その文字列を添えて名乗る。
@@ -190,6 +182,19 @@ local function on_message(mine: number, secret_word: string, text: string)
 			done(d.requestStatus.result, d.responseData)
 		end
 	end
+end
+
+-- ソケット `mine` からのメッセージ。切ったり、つなぎ直したりした後の、前のソケットからのメッセージは無視する。
+local function on_message(mine: number, secret_word: string, text: string)
+	if socket ~= mine then
+		return
+	end
+	local ok, message = pcall(nyaw.json.decode, text)
+	if not ok or type(message) ~= "table" or type(message.d) ~= "table" then
+		return
+	end
+	-- 形の違うメッセージ（項目が無い、型が違う）で止まらないよう、読めないものは捨てる。
+	pcall(handle, secret_word, message)
 end
 
 local function on_close(mine: number, reason: string)
@@ -398,8 +403,9 @@ local function controls()
 				ui.switch({
 					id = `mute-{i}`,
 					on = not input.muted,
-					on_change = function()
-						request("ToggleInputMute", { inputName = input.name })
+					-- 反転ではなく、選んだ状態を頼む（その間にほかで消音を変えられても、逆にしない）。
+					on_change = function(on)
+						request("SetInputMute", { inputName = input.name, inputMuted = not on })
 					end,
 				}),
 			})
