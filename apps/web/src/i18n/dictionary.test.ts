@@ -22,9 +22,10 @@ const files = (directory: string, pattern: RegExp) =>
  */
 function visible(file: string, text: string) {
   if (file.endsWith(".toml")) {
-    // 引用符の外の `#` からはコメント（行末のものも）。文字列の中の `#` は残す
+    // 引用符の外の `#` からはコメント（行末のものも）。文字列（複数行のものも）の中の `#` は残す
+    const str = /("""(?:\\[\s\S]|[^\\])*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'[^'\n]*')|#.*/g;
     return text
-      .replace(/("(?:\\.|[^"\\\n])*"|'[^'\n]*')|#.*/g, (_, quoted?: string) => quoted ?? "")
+      .replace(str, (_, quoted?: string) => quoted ?? "")
       .replace(/^[ \t]*(\[.*\]|[\w.-]+[ \t]*=)/gm, "");
   }
   if (file.endsWith(".json")) return text.replace(/^[ \t]*"[^"]*":/gm, "");
