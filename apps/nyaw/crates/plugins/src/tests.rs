@@ -1041,6 +1041,44 @@ fn bundled_plugins_can_be_pinned_and_switched_off(cx: &mut TestAppContext) {
     let _ = fs::remove_file(&path);
 }
 
+/// 止める同梱プラグインの並びを読めなければ、同梱のものをすべて止めて始め、ファイルは上書きしない。無ければ（初めての
+/// 起動）、どれも動かす。
+#[gpui::test]
+fn an_unreadable_bundled_list_keeps_bundled_plugins_off(cx: &mut TestAppContext) {
+    let path =
+        std::env::temp_dir().join(format!("nyaw-bundled-broken-{}.toml", std::process::id()));
+    let _ = fs::remove_file(&path);
+    let missing = SavedList::read_from(ListKind::Off, Some(path.clone()));
+    assert!(missing.ids.is_empty());
+    assert!(matches!(missing.store, ListStore::File(_)));
+    fs::write(&path, "disabled = [").unwrap();
+    let broken = SavedList::read_from(ListKind::Off, Some(path.clone()));
+    assert!(matches!(broken.store, ListStore::Broken(_)));
+    let ids = broken.ids.clone();
+    assert!(ids.iter().any(|id| id == NOW_PLAYING));
+    assert!(ids.iter().any(|id| id == "net.chanfoo.nyaw.obs"));
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            off: broken,
+            ..Plugins::default()
+        });
+        load_bundled(cx);
+        assert!(
+            list(cx).iter().all(|p| p.disabled),
+            "どれを止めたか分からないので、動かさない"
+        );
+        set_bundled(NOW_PLAYING, true, cx);
+        assert!(list(cx).iter().any(|p| p.key == NOW_PLAYING && !p.disabled));
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "disabled = [",
+        "読めなかったファイルは上書きしない"
+    );
+    let _ = fs::remove_file(&path);
+}
+
 /// 止めたまま起動した同梱のプラグインも、起動のときに読んだ値を覚える。動かし直したとき、残した値を渡して書ける。
 #[gpui::test]
 fn a_bundled_plugin_started_off_keeps_its_stored_values(cx: &mut TestAppContext) {

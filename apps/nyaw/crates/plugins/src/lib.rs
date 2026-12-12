@@ -159,8 +159,13 @@ impl SavedList {
     }
 
     /// 設定の保存先から読む。読めなければ空から始め、保存は失敗にする（読めなかったファイルを上書きしないため）。
+    /// 止める同梱プラグインの並びを読めなければ、どれを止めたか分からないので、同梱のものをすべて止めて始める。
     fn open(kind: ListKind) -> Self {
-        let (ids, store) = match kind.path() {
+        Self::read_from(kind, kind.path())
+    }
+
+    fn read_from(kind: ListKind, path: Option<PathBuf>) -> Self {
+        let (ids, store) = match path {
             None => (
                 Vec::new(),
                 ListStore::Broken("the config folder is unknown".into()),
@@ -173,7 +178,11 @@ impl SavedList {
                         list = format!("{kind:?}"),
                         error = e
                     );
-                    (Vec::new(), ListStore::Broken(e))
+                    let ids = match kind {
+                        ListKind::Pins => Vec::new(),
+                        ListKind::Off => bundled_ids(),
+                    };
+                    (ids, ListStore::Broken(e))
                 }
             },
         };
@@ -259,6 +268,17 @@ const BUNDLED: &[(&str, Files)] = &[
         ],
     ),
 ];
+
+/// 埋め込んだプラグインの ID。
+fn bundled_ids() -> Vec<String> {
+    (BUNDLED.iter())
+        .filter_map(|(_, files)| {
+            let (_, bytes) = files.iter().find(|(path, _)| *path == "plugin.toml")?;
+            let text = std::str::from_utf8(bytes).ok()?;
+            Manifest::parse(text, true).ok().map(|m| m.id)
+        })
+        .collect()
+}
 
 /// 埋め込んだプラグイン `name` の、一覧での場所（実際のフォルダーではない）。
 pub fn bundled_dir(name: &str) -> PathBuf {
