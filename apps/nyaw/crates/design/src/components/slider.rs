@@ -35,7 +35,7 @@ use crate::{
 /// ハンドルの高さ。
 const HANDLE: f32 = 20.0;
 /// ハンドルの幅（高さの黄金比倍）。
-pub(super) const HANDLE_WIDTH: f32 = HANDLE * 1.618_034;
+pub(super) const HANDLE_WIDTH: f32 = HANDLE * std::f32::consts::GOLDEN_RATIO;
 /// 溝の太さ。
 const GROOVE: f32 = 6.0;
 /// 触れている・つかんでいるハンドルの周りの輪の太さ。
