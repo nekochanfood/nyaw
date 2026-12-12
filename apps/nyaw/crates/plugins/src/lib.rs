@@ -1600,9 +1600,9 @@ fn keep_storage(key: &str, values: Option<storage::Values>, bar: bool, cx: &mut 
     }
 }
 
-/// `n` 番の頼みとして、プラグイン `id` の値のファイルを別のスレッドで書く（`None` なら消す）。書けなければ記録に残す。
-/// 書く値は、動いていれば次の呼び出しでもう一度書く。消す頼みは、少し待ってから（[`FORGET_RETRIES`] 回まで）
-/// 消し直す（消したプラグインには、書き直させる VM が無いため）。
+/// `n` 番の頼みとして、プラグイン `id` の値のファイルを別のスレッドで書く（`None` なら消す）。書けなければ記録に残し、
+/// 少し待ってから（[`FORGET_RETRIES`] 回まで）書き直す。VM が止まっていても書けるよう、値はこの頼みが持つ。後の番号を
+/// もう書いていれば、書き直さない（[`storage::write`]）。
 fn write_storage(id: &str, path: PathBuf, n: u64, write: storage::Write, cx: &mut App) {
     let id = id.to_string();
     cx.spawn(async move |cx| {
@@ -1617,17 +1617,6 @@ fn write_storage(id: &str, path: PathBuf, n: u64, write: storage::Write, cx: &mu
                 return;
             };
             logger::warn!("cannot save the plugin storage", plugin = id, error = e);
-            if write.is_some() {
-                cx.update(|cx| {
-                    if let Some(vm) = (cx.try_global::<Plugins>())
-                        .and_then(|p| p.list.iter().find(|p| p.key() == id))
-                        .and_then(|p| p.vm.as_ref())
-                    {
-                        vm.retry_storage();
-                    }
-                });
-                return;
-            }
             tries += 1;
             if tries >= FORGET_RETRIES {
                 return;
@@ -1638,7 +1627,7 @@ fn write_storage(id: &str, path: PathBuf, n: u64, write: storage::Write, cx: &mu
     .detach();
 }
 
-/// 削除したプラグインの値のファイルを消し直す回数と間隔。
+/// 値のファイルを書き直す回数と間隔。
 const FORGET_RETRIES: u32 = 5;
 const FORGET_RETRY: Duration = Duration::from_secs(2);
 
