@@ -41,6 +41,7 @@ impl Overlay {
         if framing {
             st.grab_held = c.grab;
             st.pressed = c.select;
+            st.menu = c.menu;
             st.drawn = None;
             // 枠の間に引いたトリガーは、離すまでパネルへ送らない（枠を閉じたあと、引き直さずに押下にならないように）。
             // 枠の間に離したら、抑えも解く。
