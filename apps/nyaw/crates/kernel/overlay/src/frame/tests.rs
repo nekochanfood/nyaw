@@ -308,3 +308,34 @@ fn the_stick_scrolls_the_same_amount_per_second_at_any_frame_rate() {
     assert_eq!(scroll_scale(None), 1.0);
     assert_eq!(scroll_scale(Some(10.0)), TICK_MAX * SCROLL_RATE);
 }
+
+#[test]
+fn shown_again_panel_stays_invisible_until_a_new_picture_arrives() {
+    for animated in [true, false] {
+        let (mut vr, mut ov) = setup();
+        ov.set_animated(&mut vr.backend, 0, animated);
+        ov.submit(&mut vr.backend, 0, 1, 1, &[1; 4]);
+        ov.settle(&mut vr.backend, 0);
+        ov.set_hidden(&mut vr.backend, 0, true);
+        ov.settle(&mut vr.backend, 0);
+        ov.set_hidden(&mut vr.backend, 0, false);
+        ov.tick(&mut vr);
+        assert_eq!(
+            vr.backend.overlays[0].alpha, 0.0,
+            "the old picture is not shown"
+        );
+        ov.submit(&mut vr.backend, 0, 1, 1, &[2; 4]);
+        assert!(ov.panel(0).awaiting.is_none());
+        assert_eq!(ov.animations.contains_key(&0), animated);
+        assert_eq!(ov.panel(0).opacity, if animated { 0.0 } else { 1.0 });
+
+        // 絵が届かなくても、待ち切ったら出す。
+        ov.settle(&mut vr.backend, 0);
+        ov.set_hidden(&mut vr.backend, 0, true);
+        ov.settle(&mut vr.backend, 0);
+        ov.set_hidden(&mut vr.backend, 0, false);
+        ov.panels[0].awaiting = Instant::now().checked_sub(REVEAL_WAIT);
+        ov.tick(&mut vr);
+        assert!(ov.panel(0).awaiting.is_none());
+    }
+}

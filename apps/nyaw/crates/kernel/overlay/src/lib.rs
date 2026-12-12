@@ -114,6 +114,9 @@ pub struct Panel {
     pub hidden: bool,
     /// 自身への非表示要求。親による非表示とは別に保持する。
     hidden_self: bool,
+    /// 出し直したが、新しい絵を待っていてまだ見せていない（待ち始めた時刻）。隠している間は描き直さないので、
+    /// 手元の絵は隠す前のもの。絵が届くか [`REVEAL_WAIT`] が過ぎたら見せる。
+    pub awaiting: Option<Instant>,
     /// どの手のレーザーを描くパネルか。ヒット判定対象外で、配置は毎 tick 本層で決定する。
     pub pointer: Option<(Hand, Pointer)>,
     /// イン・アウトアニメーション有効。`Overlay::set_animated` で個別に無効化可能。

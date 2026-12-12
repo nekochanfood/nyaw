@@ -17,6 +17,9 @@ pub(crate) const TICK_MAX: f32 = 1.0 / 30.0;
 /// スティックのスクロール量の基準の周期（Hz）。スティックを倒しきると、この回数の行を 1 秒間に送る。
 const SCROLL_RATE: f32 = 90.0;
 
+/// 出し直したパネルが新しい絵を待つ上限。過ぎたら手元の絵で見せる（止まっている配信は絵が届かない）。
+pub(crate) const REVEAL_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// この tick で送るスティックのスクロール量の倍率。tick の回数によらず、1 秒間の量を同じにする。`elapsed` が
 /// `None`（最初の tick と、実時間で進まないランタイム）なら基準の 1 フレーム分。上限は、止まった後に大きく飛ばない
 /// ための [`TICK_MAX`]（30 fps を下回る間は遅くなる）。下限は設けない（[`TICK_MIN`] を使うと、120 Hz を超える画面で
@@ -111,8 +114,24 @@ impl Overlay {
                 (Animation::new(0.0, 1.0, Motion::Enter), Instant::now()),
             );
         }
+        if self.panels[panel].awaiting.is_some() {
+            self.reveal(vr, panel);
+        }
         self.ghost_drawn(vr, panel, width, height);
         sent
+    }
+
+    /// 絵を待っていた（[`Panel::awaiting`]）パネルを見せる。
+    fn reveal(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
+        let p = &mut self.panels[id];
+        p.awaiting = None;
+        if p.animates() {
+            let tween = Animation::new(0.0, 1.0, Motion::Enter);
+            self.animations.insert(id, (tween, Instant::now()));
+        } else {
+            p.opacity = 1.0;
+            Self::present(vr, p, false);
+        }
     }
 
     pub(crate) fn present(vr: &mut dyn VrBackend, p: &mut Panel, upload: bool) {
@@ -176,6 +195,19 @@ impl Overlay {
     /// [`Self::tick`] の poll の後半（ランタイムの待ちとオーバーレイの処理を別々に測るため分けてある）。
     pub fn tick_frame(&mut self, vr: &mut dyn VrBackend, frame: Frame) -> Vec<UiEvent> {
         let now = Instant::now();
+        let overdue: Vec<PanelId> = self
+            .present
+            .iter()
+            .copied()
+            .filter(|&id| {
+                self.panels[id]
+                    .awaiting
+                    .is_some_and(|since| now - since >= REVEAL_WAIT)
+            })
+            .collect();
+        for id in overdue {
+            self.reveal(vr, id);
+        }
         self.animate(vr, now);
         self.present
             .retain(|&id| !self.panels[id].surface.released());

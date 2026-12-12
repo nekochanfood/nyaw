@@ -48,6 +48,7 @@ impl Overlay {
             closed: false,
             hidden: false,
             hidden_self: false,
+            awaiting: None,
             pointer: None,
             animated: true,
             still: self.reduced_motion,
@@ -507,6 +508,7 @@ impl Overlay {
         self.animations.remove(&id);
         self.dims.remove(&id);
         let p = &mut self.panels[id];
+        p.awaiting = None;
         p.dim = p.dim_to;
         p.opacity = if p.closed || p.hidden { 0.0 } else { 1.0 };
         Self::present(vr, p, false);
@@ -697,7 +699,12 @@ impl Overlay {
         }
         let p = &mut self.panels[id];
         let to = if hidden { 0.0 } else { 1.0 };
-        if p.animates() && p.surface.has_texture() {
+        p.awaiting = None;
+        if !hidden && p.opacity == 0.0 && p.nav_bar_of.is_none() && p.surface.has_texture() {
+            // すぐにフェードインすると、隠す前の絵が一瞬見える。
+            self.animations.remove(&id);
+            p.awaiting = Some(Instant::now());
+        } else if p.animates() && p.surface.has_texture() {
             let motion = if hidden { Motion::Exit } else { Motion::Enter };
             self.animations
                 .insert(id, (Animation::new(p.opacity, to, motion), Instant::now()));
