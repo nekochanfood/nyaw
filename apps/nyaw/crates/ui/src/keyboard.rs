@@ -881,6 +881,77 @@ mod tests {
         }
     }
 
+    /// 閉じるボタンは、ほかのボタンと同じく押したときにクリック音を押した位置から鳴らし、離すとキーボードを閉じる。
+    /// 音は全体設定のタップ音に従う（オフなら鳴らさずに閉じる）。
+    #[gpui::test]
+    fn the_close_button_clicks_like_other_buttons(cx: &mut TestAppContext) {
+        use gpui::{
+            Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
+        };
+        cx.update(crate::install);
+        let (cx, _) = open(cx, KeyboardType::Tenkeyless, "us", 0.);
+        let at = cx.debug_bounds("close-keyboard").unwrap().center();
+        // 入力を 1 つ配送し、キーボードのパネル（1）への操作要求を返す。
+        let send = |cx: &mut gpui::VisualTestContext, input: PlatformInput| {
+            // 同じ種類の音は続けて鳴らさない（`Cue::min_gap`）ため、その間隔分だけ時計を進めてから操作する。
+            design::drive::advance(std::time::Duration::from_millis(100));
+            let sent = cx.update(|window, cx| {
+                crate::dispatch_input(1, kernel::vr::Hand::Right, input, window, cx);
+                let control = cx.global_mut::<crate::PanelControl>();
+                std::mem::take(&mut control.panels.entry(1).or_default().commands)
+            });
+            cx.run_until_parked();
+            sent
+        };
+        let press = |pressed: bool| {
+            let (button, modifiers) = (MouseButton::Left, Modifiers::none());
+            if pressed {
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button,
+                    position: at,
+                    modifiers,
+                    click_count: 1,
+                    first_mouse: false,
+                })
+            } else {
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button,
+                    position: at,
+                    modifiers,
+                    click_count: 1,
+                })
+            }
+        };
+        let click: &[u8] = include_bytes!("../assets/pointer/click.wav");
+        for tap_sound in [true, false] {
+            cx.update(|_, cx| {
+                cx.default_global::<preferences::State>().current.tap_sound = tap_sound;
+            });
+            send(
+                cx,
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: at,
+                    pressed_button: None,
+                    modifiers: Modifiers::none(),
+                }),
+            );
+            let down = send(cx, press(true));
+            let clicked = down.iter().any(|command| {
+                matches!(command, PanelCommand::PlayAt { sound: kernel::audio::Sound::Wav(wav), at: from, .. }
+                    if *wav == click
+                        && (from.x - f32::from(at.x)).abs() < 0.01
+                        && (from.y - f32::from(at.y)).abs() < 0.01)
+            });
+            assert_eq!(clicked, tap_sound, "{down:?}");
+            assert!(
+                !down.contains(&PanelCommand::Close),
+                "押しただけでは閉じない"
+            );
+            let up = send(cx, press(false));
+            assert!(up.contains(&PanelCommand::Close), "{up:?}");
+        }
+    }
+
     /// 6 角形の Enter の配列では、右端を伸ばす設定を変えると、開いているキーボードのパネルも伸ばした幅に合わせる。
     /// 長方形の Enter の配列では幅は変わらない。
     #[gpui::test]

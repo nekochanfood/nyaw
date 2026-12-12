@@ -177,6 +177,9 @@ impl Render for KeyboardPanel {
         .tooltip(i18n::t(cx, "common.close"))
         // ホバーと押下で赤くし、X を赤の上で読める色にする（閉じる操作の印）。
         .danger_on_hover(&theme)
+        // `ShapedButton` は音を鳴らさない（キーは打った音を自分で鳴らす）ため、ほかのボタンと同じく、押したときに
+        // クリック音（全体設定のタップ音に従う）を頼む。
+        .on_press(|_, window, cx| design::cue::emit(design::cue::Cue::Click, window, cx))
         .on_click(move |_, _, cx| {
             crate::command(panel, PanelCommand::Close, cx);
         });
