@@ -33,6 +33,60 @@ fn setup(cx: &mut TestAppContext) -> (gpui::Entity<View>, &mut gpui::VisualTestC
 }
 
 #[gpui::test]
+fn filled_slider_follows_drag_in_a_parent_smaller_than_the_handle(cx: &mut TestAppContext) {
+    struct Filled {
+        value: f32,
+        vertical: bool,
+    }
+
+    impl Render for Filled {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let this = cx.entity();
+            let slider = slider(&Theme::DARK, "fill", self.value, move |value, _, cx| {
+                this.update(cx, |s, cx| {
+                    s.value = value;
+                    cx.notify();
+                });
+            })
+            .fill();
+            let parent = div().ml(px(40.0)).mt(px(40.0));
+            if self.vertical {
+                parent.h(px(10.0)).child(slider.vertical())
+            } else {
+                parent.w(px(10.0)).child(slider)
+            }
+        }
+    }
+
+    for vertical in [false, true] {
+        let (view, cx) = cx.add_window_view(|_, _| Filled {
+            value: 0.5,
+            vertical,
+        });
+        cx.simulate_resize(gpui::size(px(400.0), px(200.0)));
+        cx.run_until_parked();
+        cx.update(|w, _| w.refresh());
+        cx.run_until_parked();
+
+        let at = cx.debug_bounds("fill-handle").unwrap().center();
+        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        let next = if vertical {
+            point(at.x, at.y - px(4.0))
+        } else {
+            point(at.x + px(4.0), at.y)
+        };
+        cx.simulate_mouse_move(next, MouseButton::Left, Modifiers::none());
+        let value = view.read_with(cx, |v, _| v.value);
+        assert!(value > 0.5 && value < 1.0, "{value}");
+        cx.simulate_mouse_up(next, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        let center = cx.debug_bounds("fill-handle").unwrap().center();
+        let offset = center - next;
+        assert!(f32::from(if vertical { offset.y } else { offset.x }).abs() < 1.0);
+    }
+}
+
+#[gpui::test]
 fn grab_follows_outside_the_window_until_release(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx);
     let at = cx.debug_bounds("s-handle").unwrap().center();
