@@ -15,7 +15,7 @@ fn lowered() -> Pose {
 
 /// The left hand held so the watch faces the head, 0.4m in front and a little below.
 fn raised() -> Pose {
-    let at = Vec3::new(0.0, -0.25, -0.4);
+    let at = Vec3::new(0.0, -0.2, -0.4);
     let watch = Pose::new(at, Quat::from_rotation_arc(Vec3::Z, -at.normalize()));
     watch * wrist::watch_offset(Hand::Left).inverse()
 }

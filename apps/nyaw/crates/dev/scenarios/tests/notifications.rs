@@ -54,7 +54,7 @@ fn lowered() -> Pose {
 
 /// The left hand raised so the watch is in front of the face and turned toward the head (looking at it).
 fn raised() -> Pose {
-    let at = Vec3::new(0.0, -0.25, -0.4);
+    let at = Vec3::new(0.0, -0.2, -0.4);
     let watch = Pose::new(
         at,
         kernel::vr::Quat::from_rotation_arc(Vec3::Z, -at.normalize()),

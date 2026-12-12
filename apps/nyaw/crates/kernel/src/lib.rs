@@ -1469,7 +1469,12 @@ mod tests {
     fn gaze_angle_drives_the_watch_gaze_and_stays_in_range() {
         let (mut k, _) = lod_kernel();
         assert_eq!(k.settings().gaze_angle_deg, overlay::GAZE_ANGLE_DEG);
-        for (given, kept) in [(32.0, 30.0), (3.0, 15.0), (200.0, 90.0), (f32::NAN, 45.0)] {
+        for (given, kept) in [
+            (37.0, 35.0),
+            (3.0, 15.0),
+            (200.0, 90.0),
+            (f32::NAN, overlay::GAZE_ANGLE_DEG),
+        ] {
             k.set(Setting::GazeAngle(given));
             assert_eq!(k.settings().gaze_angle_deg, kept, "{given}");
             assert_eq!(k.overlay.gaze_angle(), kept);
