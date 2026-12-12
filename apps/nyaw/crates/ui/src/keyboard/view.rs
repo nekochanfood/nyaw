@@ -1,6 +1,6 @@
 use super::{
     InputRouting, KeyboardInput,
-    keycap::{self, Swaps, key_legend},
+    keycap::{Swaps, key_legend},
     send_key,
     sound::{jittered_pitch, key_sound},
     swap, system_keyboard,
@@ -653,7 +653,6 @@ impl KeyboardView {
                 )
                 .content(content)
                 .colors(key_colors(theme, character))
-                .selected_color(keycap::toggled_color(theme, character))
                 .pointer(hovered, pressed)
                 .selected(selected)
                 .absolute()

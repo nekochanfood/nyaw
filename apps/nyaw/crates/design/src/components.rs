@@ -124,25 +124,6 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
     u32::from(s.red) << 24 | u32::from(s.green) << 16 | u32::from(s.blue) << 8 | alpha
 }
 
-/// 0xRRGGBBAA の `base` に、明るさを変えずに `color` の色味を OKLab 空間で混ぜる（`t` は [`mix`] と同じ）。
-/// 明るさを保つため、上に載る字や図形とのコントラストはほぼ変わらない。アルファは `base` のまま。
-pub fn tint(base: u32, color: u32, t: f32) -> u32 {
-    let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
-    let lab = |c: u32| -> Oklab {
-        let s: Srgb<f32> = Srgb::<u8>::from(c >> 8).into_format();
-        Oklab::from_color(s)
-    };
-    let (from, to) = (lab(base), lab(color));
-    let m = Oklab::new(
-        from.l,
-        from.a + (to.a - from.a) * t,
-        from.b + (to.b - from.b) * t,
-    );
-    let s: Srgb<f32> = Srgb::from_color(m);
-    let s: Srgb<u8> = palette::Clamp::clamp(s).into_format();
-    u32::from(s.red) << 24 | u32::from(s.green) << 16 | u32::from(s.blue) << 8 | (base & 0xff)
-}
-
 #[derive(Clone, Copy)]
 struct State {
     pointer: Pointer,

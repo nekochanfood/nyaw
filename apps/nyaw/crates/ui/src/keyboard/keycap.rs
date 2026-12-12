@@ -214,29 +214,13 @@ fn latch_dot_color(theme: &Theme, background: u32) -> u32 {
         })
 }
 
-/// 押下中の色へ混ぜるパーソナルカラーの色味の割合の候補（大きい順）。
-const TINTS: [f32; 8] = [0.4, 0.35, 0.3, 0.25, 0.2, 0.15, 0.1, 0.05];
-
-/// Shift・Super などを点けている（固定・オン）間のキーの塗り。押下中の色（字を入れるキー `character` 以外は一段暗い
-/// 色）に、明るさを変えずにパーソナルカラーの色味を混ぜ（[`design::components::tint`]）、単押しと見分けやすくする。
-/// 色域に収める分だけ明るさがずれるため、混ぜる前の色に対する点（[`latch_dot_color`]）が 3:1、字が 7:1・補助の字が
-/// 4.5:1 を保つ割合のうち、いちばん大きいものにする。
+/// Shift・Super などを点けている（固定・オン）間のキーの塗り。押下中の色（字を入れるキー `character` 以外は一段暗い色）。
 pub(super) fn toggled_color(theme: &Theme, character: bool) -> u32 {
-    let base = if character {
+    if character {
         theme.key_active
     } else {
         theme.key_mod_active
-    };
-    let dot = latch_dot_color(theme, base);
-    TINTS
-        .into_iter()
-        .map(|t| design::components::tint(base, theme.accent_solid, t))
-        .find(|&color| {
-            design::contrast(dot, color) >= 3.0
-                && design::contrast(theme.neutral_text, color) >= 7.0
-                && design::contrast(theme.neutral_text_low, color) >= 4.5
-        })
-        .unwrap_or(base)
+    }
 }
 
 #[cfg(test)]
@@ -330,30 +314,17 @@ mod tests {
     }
 
     #[test]
-    fn toggled_keys_are_tinted_without_hiding_the_dot_or_the_legend() {
+    fn the_latch_dot_keeps_the_accent_on_every_toggled_key() {
         for mode in [design::Mode::Light, design::Mode::Dark] {
             let theme = Theme::of(mode);
             for character in [true, false] {
-                let base = if character {
-                    theme.key_active
-                } else {
-                    theme.key_mod_active
-                };
-                let color = toggled_color(&theme, character);
-                // 既定のアクセントでは色が混ざり、押下中（単押し）の色と見分けられる。
-                assert_ne!(color, base, "{mode:?} {character}");
-                let dot = latch_dot_color(&theme, color);
-                assert!(design::contrast(dot, color) >= 3.0, "{mode:?} {character}");
-                assert!(design::contrast(theme.neutral_text, color) >= 7.0);
-                assert!(design::contrast(theme.neutral_text_low, color) >= 4.5);
+                // 地の灰色との差が足りなければ、アクセントの字の色（同じ色相の濃い色）になる。
+                let dot = latch_dot_color(&theme, toggled_color(&theme, character));
+                assert!(
+                    [theme.accent_solid, theme.accent_text].contains(&dot),
+                    "{mode:?} {character}: {dot:08x}"
+                );
             }
-            // 押下中の色と同じ無彩色のアクセントでは、混ぜても色は変わらない。
-            let grey = Theme {
-                accent_solid: theme.key_active,
-                accent_text: theme.key_active,
-                ..theme
-            };
-            assert_eq!(toggled_color(&grey, true), grey.key_active, "{mode:?}");
         }
     }
 }
