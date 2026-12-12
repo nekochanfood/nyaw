@@ -357,6 +357,32 @@ pub struct ChromaKey {
     pub despill: f32,
 }
 
+/// 目（左右）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Eye {
+    Left,
+    Right,
+}
+
+/// 片目の見え方: 頭から見た目の姿勢と、投影の端の正接（視線の正面を 0 とし、右と上が正。`left` と `down` は
+/// ふつう負）。ランタイムの合成の絵（[`VrBackend::mirror`]）の、空間の点がどこに映るかを求めるのに使う。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EyeView {
+    pub to_head: Pose,
+    pub left: f32,
+    pub right: f32,
+    pub up: f32,
+    pub down: f32,
+}
+
+/// ランタイムが合成した片目の絵（RGBA8。上の行から）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MirrorImage {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
 /// 視野: 頭の正面から左・右・上・下の端までの角度（ラジアン。どれも正）。[`VrBackend::fov`] は両目に映る範囲を返す。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fov {
@@ -588,6 +614,20 @@ pub trait VrBackend {
     fn overlay_image(&mut self, _id: OverlayId) -> Option<(u32, u32, Vec<u8>)> {
         None
     }
+    /// 目 `eye` の見え方（[`EyeView`]）。分からなければ `None`。
+    fn eye_view(&self, _eye: Eye) -> Option<EyeView> {
+        None
+    }
+    /// 合成の絵（[`Self::mirror`]）を読めるか。OpenVR（Windows）だけが読める。
+    fn can_mirror(&self) -> bool {
+        false
+    }
+    /// ランタイムが最後に合成した目 `eye` の絵（ほかのアプリの絵も含む）のうち、範囲 `region`（絵の幅と高さに対する
+    /// 割合。左、上、右、下）と、画素の境に合わせて実際に読んだ範囲（同じ割合）。読めなければ理由。QR コードリーダーの
+    /// 写し取りに使う。
+    fn mirror(&mut self, _eye: Eye, _region: [f32; 4]) -> Result<(MirrorImage, [f32; 4]), String> {
+        Err("the runtime cannot read its composed image".into())
+    }
 }
 
 /// libmonado を持つランタイム（Monado 系）の操作。OpenXR の標準 API には無く、共通トレイトには置かない。
@@ -620,6 +660,15 @@ pub trait MonadoControl {
 impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     fn runtime(&self) -> Runtime {
         (**self).runtime()
+    }
+    fn eye_view(&self, eye: Eye) -> Option<EyeView> {
+        (**self).eye_view(eye)
+    }
+    fn can_mirror(&self) -> bool {
+        (**self).can_mirror()
+    }
+    fn mirror(&mut self, eye: Eye, region: [f32; 4]) -> Result<(MirrorImage, [f32; 4]), String> {
+        (**self).mirror(eye, region)
     }
     fn poll(&mut self) -> Frame {
         (**self).poll()

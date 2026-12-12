@@ -65,6 +65,10 @@ OpenVR 環境における操作は、SteamVR Input システム（`openvr/action
 - **起動するパス**: マニフェストには `os::launch_path` が返すパス（AppImage では AppImage ファイル）を記載する。登録を書き出すのは自動起動を有効化した時点だけであるため、その後にファイルを移動するか名前を変えた場合は、自動起動を一度無効にしてから有効にし直す。版ごとにファイル名が異なる AppImage を手動で差し替えた場合も同様である。
 - **識別情報の管理**: アプリキーと名前はアプリの識別情報（`os::AppInfo`）から作成する。開発ビルドではキーに `.dev`、名前に ` (dev)` を付けてマニフェストおよび識別子を分離し、開発環境による本番環境の上書きを防止する。接続時は `IdentifyApplication` により自身を名乗ることで、コントローラバインドの同一性を担保する。SteamVR Input の action manifest と既定バインディングは、`{app}` を識別子、`"{name}"` を名前に置き換えるひな型（`src/openvr/*.json`）から書き出す。
 
+### 合成の絵の読み出し（`mirror`）
+
+`VrBackend::mirror(eye, region)` は、ランタイムが最後に合成した片目の絵（ほかのアプリも含む）のうち、範囲 `region`（幅と高さに対する割合）を RGBA で返す。QR コードリーダーの写し取りに使う。読めるかは `can_mirror` が返し、OpenVR の Windows だけが読める（`openvr/mirror.rs`）。初めて読むときに、SteamVR が使う GPU（`GetDXGIOutputInfo`。分からなければ既定の GPU）に自分の D3D11 のデバイスを作る。`GetMirrorTextureD3D11` で受け取った共有の絵の範囲だけを読み出し用のテクスチャへ写して CPU で読み、`ReleaseMirrorTextureD3D11` で必ず返す。Linux の SteamVR は OpenGL の口（`GetMirrorTextureGL`）しかないため、読めないことを返す。`eye_view(eye)` は `GetEyeToHeadTransform` と `GetProjectionRaw`（上下の符号を上が正にそろえる）から作る。実機で確かめる無視したテスト `reads_the_composed_image` がある（SteamVR と HMD が要る）。
+
 ## HUD セーフエリアの算出（HUD のセーフエリア）
 
 視界の端に固定表示されるトースト通知などの要素が、装着する HMD の光学特性によって見切れることを防ぐための安全表示領域（`Fov::safe`）。

@@ -90,13 +90,16 @@ impl Overlay {
             frame.hmd.position,
             frame.hmd.panel_up(),
         );
-        if self.framing.is_some() {
+        if let Some(shown) = self.framing {
             if left.grab && right.grab {
                 self.framing = Some(shape);
             } else {
-                // どちらかを放した: 放した tick の手の位置の枠で決める。握ったままの手は、放すまで新しく掴まない
-                // （grab_held のまま）。
-                self.framed.push(shape);
+                // どちらかを放した: 最後に見せた枠（前の tick の形）で決める。放す間に手が動いても、利用者が見た範囲の
+                // 外は写し取らない。握ったままの手は、放すまで新しく掴まない（grab_held のまま）。枠の線を出せなかった
+                // なら、見えない範囲を写し取らないよう渡さない。
+                if self.frame_view.is_some() {
+                    self.framed.push(shown);
+                }
                 self.framing = None;
             }
             return;

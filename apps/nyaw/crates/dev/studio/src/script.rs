@@ -745,6 +745,7 @@ fn check_plugin_manifest(text: &str) -> Result<String, String> {
     const SAMPLES: &[&str] = &["net.chanfoo.nyaw.example.", "net.chanfoo.nyaw.test."];
     const PERMISSIONS: &[&str] = &["media"];
     const MAX_ID: usize = 128;
+    const MAX_NAME: usize = 256;
 
     let m: PluginManifest = toml::from_str(text).map_err(|e| e.message().to_string())?;
     let valid_part = |s: &str| {
@@ -760,6 +761,9 @@ fn check_plugin_manifest(text: &str) -> Result<String, String> {
     let sample = SAMPLES.iter().any(|prefix| m.id.starts_with(prefix));
     if !sample && (m.id == RESERVED || m.id.starts_with(&format!("{RESERVED}."))) {
         return Err(format!("plugin id {:?} is reserved", m.id));
+    }
+    if m.name.is_empty() || m.name.len() > MAX_NAME {
+        return Err(format!("plugin name must be 1 to {MAX_NAME} bytes"));
     }
     if m.api != API {
         return Err(format!("plugin api {} is not supported", m.api));
@@ -1190,6 +1194,13 @@ steps = [{ press = "now-playing" }]
         assert!(
             check_plugin_manifest(
                 "id = \"net.chanfoo.nyaw.x\"\nname = \"A\"\nversion = \"1\"\napi = 1"
+            )
+            .is_err()
+        );
+        // 名前は空にできない（どの ID でも）。
+        assert!(
+            check_plugin_manifest(
+                "id = \"net.chanfoo.nyaw.test.bad\"\nname = \"\"\nversion = \"1\"\napi = 1"
             )
             .is_err()
         );
