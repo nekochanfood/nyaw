@@ -11,6 +11,11 @@ local REFRESH_SECONDS = 2
 local text = ""
 local sound = true
 local sent: string? = nil
+-- 描いたときに出した送り先（送るのは、画面で見せた相手にする）。
+local shown: string? = nil
+-- 最後に打っている印を知らせた送り先と、そのときの状態。
+local typing_to: string? = nil
+local typing_on = false
 
 -- `s` を MAX_CHARS 文字までに切り詰める（UTF-8 の文字の途中では切らない）。
 local function clip(s: string): string
@@ -35,8 +40,17 @@ local function target(): string?
 	return nyaw.osc.services()[1]
 end
 
+-- 打っている印を、今の送り先へ知らせる（送り先が替わったときも、今の状態を知らせる）。
+local function tell_typing(to: string?)
+	local on = text ~= ""
+	if to and (to ~= typing_to or on ~= typing_on) then
+		nyaw.osc.send(to, "/chatbox/typing", { on })
+		typing_to, typing_on = to, on
+	end
+end
+
 local function send()
-	local service = target()
+	local service = shown
 	if not service or text == "" then
 		return
 	end
@@ -44,9 +58,9 @@ local function send()
 	-- 引数の型（OscArg）はプラグインから参照できないので、any の配列で渡す。
 	local args: { any } = { text, true, sound }
 	nyaw.osc.send(service, "/chatbox/input", args)
-	nyaw.osc.send(service, "/chatbox/typing", { false })
 	sent = text
 	text = ""
+	tell_typing(service)
 end
 
 nyaw.page({
@@ -54,6 +68,7 @@ nyaw.page({
 	icon = "microphone",
 	render = function()
 		local service = target()
+		shown = service
 		local children: any = {
 			gap = "md",
 			if service
@@ -64,14 +79,9 @@ nyaw.page({
 				value = text,
 				placeholder = nyaw.t("placeholder"),
 				on_change = function(v)
-					local was = text ~= ""
 					text = clip(v)
 					-- 打っている間は、VRChat の頭の上に打っている印を出す。
-					local typing = text ~= ""
-					local to = target()
-					if to and typing ~= was then
-						nyaw.osc.send(to, "/chatbox/typing", { typing })
-					end
+					tell_typing(shown)
 				end,
 				on_submit = function()
 					send()
@@ -103,5 +113,7 @@ nyaw.page({
 	end,
 })
 
--- 見つけた送り先は描き直したときに出すので、少しずつ描き直す。
-nyaw.timer.every(REFRESH_SECONDS, function() end)
+-- 見つけた送り先は描き直したときに出すので、少しずつ描き直す。送り先が替わったら、打っている印も知らせ直す。
+nyaw.timer.every(REFRESH_SECONDS, function()
+	tell_typing(shown)
+end)
