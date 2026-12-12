@@ -52,17 +52,68 @@ fn both_grips_frame_and_release_delivers_it() {
     ov.tick(&mut vr);
     assert!(ov.framing().unwrap().size.x > shape.size.x + 0.1);
     assert!(ov.take_framed().is_empty());
-    // 片手を放すと決まる。
+    // 手を動かしながら片手を放すと、その tick の位置と大きさで決まる。
+    let (l, r) = (l + Vec3::Z * 0.1, r + Vec3::Z * 0.1);
     hands(&mut vr, l, r, (1.0, 0.0));
     ov.tick(&mut vr);
     assert!(ov.framing().is_none());
     let framed = ov.take_framed();
     assert_eq!(framed.len(), 1);
-    assert_eq!(framed[0].corners().len(), 4);
+    assert_eq!(
+        framed[0],
+        Framed::between(l, r, ov.hmd.position, ov.hmd.panel_up())
+    );
     // 握ったままの手で、すぐにパネルを掴まない。
     hands(&mut vr, l, r, (1.0, 0.0));
     ov.tick(&mut vr);
     assert!(!ov.grabbed(0));
+}
+
+#[test]
+fn losing_a_hand_discards_the_frame() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    hands(
+        &mut vr,
+        Vec3::new(-0.2, -0.1, -0.5),
+        Vec3::new(0.2, 0.1, -0.5),
+        (1.0, 1.0),
+    );
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_some());
+
+    vr.backend.frame.controllers.pop();
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_none());
+    assert!(ov.take_framed().is_empty());
+}
+
+#[test]
+fn frame_surface_is_in_front_of_panels_and_uses_physical_size() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    for (half_width, half_height) in [(0.2, 0.1), (1.0, 0.25)] {
+        hands(
+            &mut vr,
+            Vec3::new(-half_width, -half_height, -0.5),
+            Vec3::new(half_width, half_height, -0.5),
+            (1.0, 1.0),
+        );
+        ov.tick(&mut vr);
+        let shape = ov.framing().unwrap();
+        let view = ov.frame_view.as_ref().unwrap();
+        let frame = &vr.backend.overlays[view.surface.id().0 as usize];
+        assert!(frame.visible);
+        assert!(frame.sort > vr.backend.overlays[0].sort);
+        assert_eq!(frame.width_m, shape.size.x);
+        assert_eq!(frame.height_m, Some(shape.size.y));
+        let texture = frame.texture.as_ref().unwrap();
+        if half_width == 1.0 {
+            assert_eq!(texture.width, FRAME_MAX_PX);
+        } else {
+            assert!(texture.width < FRAME_MAX_PX);
+        }
+    }
 }
 
 /// 枠を出せるようにしていなければ、両手を握っても出ない。

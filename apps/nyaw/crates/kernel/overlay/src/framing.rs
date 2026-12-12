@@ -10,6 +10,8 @@ const FRAME_MIN: f32 = 0.05;
 const FRAME_LINE_PX: u32 = 6;
 const FRAME_PX_PER_M: f32 = 800.0;
 const FRAME_MAX_PX: u32 = 1024;
+/// パネルより手前、レーザーより奥。
+const FRAME_SORT: u32 = LASER_SORT - 1;
 
 /// 両手のあいだの枠（頭へ向けた面と、その大きさ）。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,6 +48,7 @@ impl Framed {
 #[derive(Debug)]
 pub(crate) struct FrameView {
     surface: Surface,
+    height: f32,
     sent: Option<(u32, u32)>,
 }
 
@@ -92,7 +95,8 @@ impl Overlay {
                 self.framing = Some(shape);
             } else {
                 // どちらかを放した: そのときの枠で決める。握ったままの手は、放すまで新しく掴まない（grab_held のまま）。
-                self.framed.extend(self.framing.take());
+                self.framed.push(shape);
+                self.framing = None;
             }
             return;
         }
@@ -134,11 +138,14 @@ impl Overlay {
         if self.frame_view.is_none() {
             let key = format!("{}.frame", subsystems::os::app().id);
             match Surface::new(vr, &key, shape.size.x, shape.pose) {
-                Ok(surface) => {
+                Ok(mut surface) => {
+                    surface.set_sort(vr, FRAME_SORT);
+                    surface.set_height(vr, shape.size.y);
                     self.frame_view = Some(FrameView {
                         surface,
+                        height: shape.size.y,
                         sent: None,
-                    })
+                    });
                 }
                 Err(e) => {
                     logger::warn!("枠を作れない", error = ?e);
@@ -161,6 +168,11 @@ impl Overlay {
         }
         view.surface
             .show(vr, true, Some(shape.size.x), shape.size.x);
+        // 画素数に上限がかかっても、表示面は枠の実寸に合わせる。
+        if view.height != shape.size.y {
+            view.surface.set_height(vr, shape.size.y);
+            view.height = shape.size.y;
+        }
         view.surface.present(vr, 1.0, 0.0, upload);
         view.surface.place(vr, shape.pose, None);
     }
