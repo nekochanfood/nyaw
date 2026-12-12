@@ -747,9 +747,11 @@ impl Slots {
     }
 }
 
-/// 終了する。プロファイル実行中であれば集計をログに出力する。
+/// 終了する。プロファイル実行中であれば集計をログに出力する。コピーで持ち続けたクリップボードは、終えた後も貼り付け
+/// られるよう、先に手放す（`desktop::release_clipboard`）。
 pub(crate) fn quit(cx: &mut App) {
     log_summary(cx);
+    kernel::desktop::release_clipboard();
     cx.quit();
 }
 

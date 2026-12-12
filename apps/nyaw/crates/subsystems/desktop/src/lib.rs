@@ -43,7 +43,7 @@ mod clipboard;
 mod linux;
 #[cfg(any(test, feature = "test-support"))]
 pub mod mock;
-pub use clipboard::copy_text;
+pub use clipboard::{copy_text, release_clipboard};
 mod text;
 #[cfg(windows)]
 mod windows;

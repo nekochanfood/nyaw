@@ -124,6 +124,7 @@ Stream::selection(press); // 押した所で選択されている文字と見た
 Stream::drag_to(touch, onto); // この取得元で押した接点を、別の取得元の上へ操作する
 Stream::drag_image();    // ドラッグ中のアプリが出している絵（Linux の nyaw の中のコンポジタ）
 copy_text(text);         // 文字をクリップボードへ写す（QR コードリーダーのコピー。X11 のためにクリップボードを持ち続ける）
+release_clipboard();     // 持ち続けたクリップボードを捨てる（終える前に。X11 ではクリップボードの管理者へ渡す）
 Stream::type_into(pid, text);  // プロセスのウィンドウへ文字を入力する
 Stream::drop_into(touch, pid); // この取得元で押した接点を、プロセスのウィンドウへ運んで離す
 Stream::size_limits();   // 映しているウィンドウの大きさの範囲（アプリの申告。分かる場合だけ）

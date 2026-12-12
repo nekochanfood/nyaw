@@ -50,17 +50,18 @@ impl Dashboard {
             guide: None,
             hidden_seen: false,
         });
-        let this = cx.weak_entity();
+        let (this, round) = (cx.weak_entity(), self.qr.round);
         let spec = follow_spec(GUIDE_PX, move |panel, _, cx| {
             let _ = this.update(cx, |d, cx| {
                 match &mut d.qr.scan {
-                    // ガイドを開けてから、枠を出せるようにする（開けなければ、両手の操作を取らない）。
-                    Some(scan) => {
+                    // ガイドを開けてから、枠を出せるようにする（開けなければ、両手の操作を取らない）。続けて押して
+                    // 次の読み取りを始めていれば、前の回のガイドは閉じる。
+                    Some(scan) if d.qr.round == round && scan.guide.is_none() => {
                         scan.guide = Some(panel);
                         cx.default_global::<PanelControl>().frame_gesture = true;
                     }
                     // 開く前にやめていれば、すぐ閉じる。
-                    None => d.qr.closing.push(panel),
+                    _ => d.qr.closing.push(panel),
                 }
             });
             Guide
@@ -95,7 +96,7 @@ impl Dashboard {
                     // 読んでいる間に次の読み取りを始めていれば、前の結果は出さない。
                     let _ = this.update(cx, |d, cx| {
                         if d.qr.round == round {
-                            d.show_qr_result(outcome, cx);
+                            d.show_qr_result(round, outcome, cx);
                         }
                     });
                 })
@@ -130,12 +131,24 @@ impl Dashboard {
         }
     }
 
-    /// 結果のパネルを下に出す。
-    fn show_qr_result(&mut self, outcome: Result<String, Failure>, cx: &mut Context<Self>) {
+    /// 読み取りの回 `round` の結果のパネルを下に出す。
+    fn show_qr_result(
+        &mut self,
+        round: u64,
+        outcome: Result<String, Failure>,
+        cx: &mut Context<Self>,
+    ) {
         self.close_qr_result(cx);
         let this = cx.weak_entity();
         let spec = follow_spec(RESULT_PX, move |panel, _, cx| {
-            let _ = this.update(cx, |d, _| d.qr.result = Some((panel, false)));
+            // 開くまでの間に次の読み取りを始めていれば、前の回の結果は閉じる。
+            let _ = this.update(cx, |d, _| {
+                if d.qr.round == round {
+                    d.qr.result = Some((panel, false));
+                } else {
+                    d.qr.closing.push(panel);
+                }
+            });
             QrResult {
                 panel,
                 outcome,

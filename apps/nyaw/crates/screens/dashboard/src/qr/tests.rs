@@ -184,3 +184,53 @@ fn a_late_result_of_an_earlier_round_is_dropped(cx: &mut TestAppContext) {
     open_spawned(cx, 3);
     assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
 }
+
+/// スポーン要求の `index` 番目を、パネル `id` で開く。
+fn open_spawned_at(cx: &mut VisualTestContext, index: usize, id: PanelId) {
+    cx.update(|window, cx| {
+        let spec = cx.default_global::<PanelControl>().spawns.remove(index);
+        let _ = spec.build(id, window, cx);
+    });
+}
+
+/// 結果のパネルを開く前に次の読み取りを始めたら、開いた前の回の結果は閉じる。
+#[gpui::test]
+fn a_result_panel_opened_after_the_next_round_is_closed(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().capture_available = true;
+        Dashboard::new(1, summon, summon, cx)
+    });
+    redraw_bar(cx);
+    click(cx, "dashboard-qr");
+    cx.run_until_parked();
+    open_spawned(cx, 2);
+    set_hidden(cx, true);
+    capture(cx, Capture::Image(qr_image()));
+    // 結果のパネルを開く前に、次の読み取りを始める。
+    bar.update(cx, |d, cx| d.start_qr(cx));
+    open_spawned_at(cx, 0, 3);
+    open_spawned_at(cx, 0, 4);
+    set_hidden(cx, true);
+    assert!(commands(cx, 3).contains(&PanelCommand::Close));
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
+    // 次の回のガイドは残す。
+    assert!(!commands(cx, 4).contains(&PanelCommand::Close));
+}
+
+/// 隠れる前に続けて押しても、ガイドは最後の回の 1 枚だけを残す。
+#[gpui::test]
+fn pressing_twice_keeps_one_guide(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().capture_available = true;
+        Dashboard::new(1, summon, summon, cx)
+    });
+    redraw_bar(cx);
+    bar.update(cx, |d, cx| d.start_qr(cx));
+    bar.update(cx, |d, cx| d.start_qr(cx));
+    open_spawned_at(cx, 0, 2);
+    open_spawned_at(cx, 0, 3);
+    set_hidden(cx, true);
+    assert!(commands(cx, 2).contains(&PanelCommand::Close));
+    assert!(!commands(cx, 3).contains(&PanelCommand::Close));
+    assert!(gesture(cx));
+}

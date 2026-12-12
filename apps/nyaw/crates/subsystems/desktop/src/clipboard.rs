@@ -5,8 +5,9 @@ use std::sync::Mutex;
 
 use crate::Error;
 
-/// 写したクリップボード。Linux（X11）では、持ち主がいる間だけほかのアプリが中身を読めるので、プロセスが終わるまで
-/// 持ち続ける（終わるときは arboard がクリップボードの管理者へ渡す）。
+/// 写したクリップボード。Linux（X11）では、持ち主がいる間だけほかのアプリが中身を読めるので、終わるまで持ち続ける。
+/// 静的な値は終了時に捨てられないため、終わる前に [`release_clipboard`] で捨てる（arboard がクリップボードの管理者へ
+/// 中身を渡す）。
 static HELD: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
 
 /// 文字 `text` をクリップボードへ写す。写せたかどうかを返す。
@@ -17,4 +18,10 @@ pub fn copy_text(text: &str) -> Result<(), Error> {
         None => held.insert(arboard::Clipboard::new().map_err(|e| Error(e.to_string()))?),
     };
     clipboard.set_text(text).map_err(|e| Error(e.to_string()))
+}
+
+/// 持ち続けたクリップボードを捨てる（nyaw を終える前に呼ぶ。X11 では、終えた後も貼り付けられるよう、クリップボードの
+/// 管理者へ中身を渡す）。
+pub fn release_clipboard() {
+    drop(HELD.lock().unwrap_or_else(|e| e.into_inner()).take());
 }
