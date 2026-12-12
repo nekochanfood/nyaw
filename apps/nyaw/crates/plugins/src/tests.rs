@@ -1882,6 +1882,10 @@ nyaw.page { title = "Form", render = function()
         nyaw.ui.text(secret, { id = "secret-" .. secret }),
         nyaw.ui.button { id = "hide", label = "Hide", on_press = function() nyaw.bar.visible(false) end },
         nyaw.ui.button { id = "show", label = "Show", on_press = function() nyaw.bar.visible(true) end },
+        nyaw.ui.button { id = "forget", label = "Forget", on_press = function()
+            nyaw.storage.set("name", nil)
+            error("after forgetting")
+        end },
     }
 end }
 "#;
@@ -1906,6 +1910,15 @@ end }
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("name-ac").is_some());
+    // 呼んだ関数がエラーで止まっても、それまでに変えた値は残す。
+    click(cx, "forget");
+    cx.update(|_, cx| {
+        let kept = &cx.global::<Plugins>().stored["com.example.form"];
+        assert_eq!(kept.values.get("name"), None);
+        assert!(list(cx)[0].error.is_some());
+        load_now(&dir, Source::Dev, cx);
+    });
+    cx.run_until_parked();
     // 固定していなくても、プラグインが出すと決めればバーに出る。隠せば、固定していても出ない。
     assert!(cx.update(|_, cx| bar(cx).is_empty()));
     click(cx, "show");

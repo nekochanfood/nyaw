@@ -1482,15 +1482,17 @@ pub(crate) fn call(
             calls.clear();
         }
         let done = (vm.take_started(), calls);
+        // 呼んだ関数がエラーでも、それまでに変えた値は書く（止めると VM から取り出せなくなるので、先に取り出す）。
+        let kept = (vm.take_storage(), vm.take_bar_changed());
         if let Err(e) = result {
             plugin.fail(e.to_string());
         }
         plugins.prune(key);
-        Some(done)
+        Some((done, kept))
     });
-    let (timers, calls) = done.unwrap_or_default();
+    let ((timers, calls), (values, bar)) = done.unwrap_or_default();
     start_timers(key, timers, cx);
-    save_storage(key, cx);
+    keep_storage(key, values, bar, cx);
     send_requests(key, cx);
     open_sockets(key, cx);
     send_osc(key, cx);
@@ -1559,9 +1561,14 @@ fn save_storage(key: &str, cx: &mut App) {
         let vm = plugin.vm.as_ref()?;
         Some((vm.take_storage(), vm.take_bar_changed()))
     });
-    let Some((values, bar)) = changed else {
-        return;
-    };
+    if let Some((values, bar)) = changed {
+        keep_storage(key, values, bar, cx);
+    }
+}
+
+/// [`save_storage`] の、VM から取り出した後の処理（呼んだ関数がエラーでも、それまでに変えた値は書くため、止める前に
+/// 取り出して渡す）。
+fn keep_storage(key: &str, values: Option<storage::Values>, bar: bool, cx: &mut App) {
     if bar {
         cx.refresh_windows();
     }
