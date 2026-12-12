@@ -89,7 +89,8 @@ fn instance(fullname: &str) -> String {
 /// 試験用に、待ち受けを 127.0.0.1 だけにし、mDNS で知らせない（LAN に開かず、実機へも届かない）。
 static LOOPBACK_ONLY: AtomicBool = AtomicBool::new(false);
 
-/// 以後に開くサーバーを、127.0.0.1 だけで待ち受け、mDNS で知らせないものにする（試験用）。
+/// 以後に開くサーバーを、127.0.0.1 だけで待ち受け、mDNS で知らせないものにする。mDNS で探すことも、見つけた
+/// 受け口へ送ることもしない（試験用）。
 #[doc(hidden)]
 pub fn loopback_only() {
     LOOPBACK_ONLY.store(true, Ordering::Relaxed);
@@ -98,6 +99,10 @@ pub fn loopback_only() {
 /// mDNS で見つけた OSC の受け口のサービス名（名前の順）。見つけ始めるのは、初めてこの関数か [`serve`] か [`send`] を
 /// 呼んだときから。
 pub fn services() -> Vec<String> {
+    // 試験（loopback_only）では、LAN の mDNS を探さない。
+    if LOOPBACK_ONLY.load(Ordering::Relaxed) {
+        return Vec::new();
+    }
     let Ok(mdns) = mdns() else {
         return Vec::new();
     };
@@ -111,6 +116,9 @@ pub fn services() -> Vec<String> {
 
 /// mDNS で見つけたサービス `service` へ、作った OSC のメッセージを送る。
 pub fn send(service: &str, packets: &[Vec<u8>]) -> Result<(), String> {
+    if LOOPBACK_ONLY.load(Ordering::Relaxed) {
+        return Err("the OSC service is not found (loopback only)".into());
+    }
     let mdns = mdns()?;
     let addr = (mdns.found.lock().unwrap_or_else(|e| e.into_inner()))
         .get(service)
