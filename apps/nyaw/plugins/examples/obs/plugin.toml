@@ -1,0 +1,7 @@
+id = "io.github.example.obs"
+name = "OBS"
+version = "1.0.0"
+api = 1
+# つなぐ先（OBS の obs-websocket）。この PC の OBS（既定のポート 4455）だけを書いてある。ほかの PC の OBS や、
+# TLS を終える中継（wss）へつなぐときは、その先をここに足す（書いていない先にはつなげない）。
+connect = ["ws://localhost:4455", "ws://127.0.0.1:4455"]

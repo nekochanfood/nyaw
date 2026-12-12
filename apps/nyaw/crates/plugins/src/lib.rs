@@ -112,50 +112,27 @@ pub const NOW_PLAYING: &str = "net.chanfoo.nyaw.now-playing";
 type Files = &'static [(&'static str, &'static [u8])];
 
 /// nyaw に埋め込んだプラグイン（フォルダーの名前と、フォルダーの中のファイル）。
-const BUNDLED: &[(&str, Files)] = &[
-    (
-        "obs",
-        &[
-            (
-                "plugin.toml",
-                include_bytes!("../../../plugins/bundled/obs/plugin.toml"),
-            ),
-            (
-                "init.luau",
-                include_bytes!("../../../plugins/bundled/obs/init.luau"),
-            ),
-            (
-                "locales/en.toml",
-                include_bytes!("../../../plugins/bundled/obs/locales/en.toml"),
-            ),
-            (
-                "locales/ja.toml",
-                include_bytes!("../../../plugins/bundled/obs/locales/ja.toml"),
-            ),
-        ],
-    ),
-    (
-        "now-playing",
-        &[
-            (
-                "plugin.toml",
-                include_bytes!("../../../plugins/bundled/now-playing/plugin.toml"),
-            ),
-            (
-                "init.luau",
-                include_bytes!("../../../plugins/bundled/now-playing/init.luau"),
-            ),
-            (
-                "locales/en.toml",
-                include_bytes!("../../../plugins/bundled/now-playing/locales/en.toml"),
-            ),
-            (
-                "locales/ja.toml",
-                include_bytes!("../../../plugins/bundled/now-playing/locales/ja.toml"),
-            ),
-        ],
-    ),
-];
+const BUNDLED: &[(&str, Files)] = &[(
+    "now-playing",
+    &[
+        (
+            "plugin.toml",
+            include_bytes!("../../../plugins/bundled/now-playing/plugin.toml"),
+        ),
+        (
+            "init.luau",
+            include_bytes!("../../../plugins/bundled/now-playing/init.luau"),
+        ),
+        (
+            "locales/en.toml",
+            include_bytes!("../../../plugins/bundled/now-playing/locales/en.toml"),
+        ),
+        (
+            "locales/ja.toml",
+            include_bytes!("../../../plugins/bundled/now-playing/locales/ja.toml"),
+        ),
+    ],
+)];
 
 /// 埋め込んだプラグイン `name` の、一覧での場所（実際のフォルダーではない）。
 pub fn bundled_dir(name: &str) -> PathBuf {

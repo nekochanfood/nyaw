@@ -1230,7 +1230,6 @@ fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
         // 同梱のプラグインは、どれも止まらずに動き、ページを持つ。
         let all = list(cx);
         assert!(all.iter().any(|p| p.key == NOW_PLAYING));
-        assert!(all.iter().any(|p| p.key == "net.chanfoo.nyaw.obs"));
         for bundled in &all {
             assert_eq!(bundled.source, Source::Bundled);
             assert_eq!(
@@ -2111,12 +2110,28 @@ fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) 
     (port, rx)
 }
 
-/// 同梱の OBS のコントローラーは、残した接続先へつなぎ、認証してから状態を読み、つながっている間だけバーに出る。
+/// 例の OBS のコントローラーは、残した接続先へつなぎ、認証してから状態を読み、つながっている間だけバーに出る。
 /// シーンは OBS の画面と同じく上から並べ、録画のボタンで録画の開始を頼む。
 #[gpui::test]
 fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
     let (port, requests) = fake_obs("secret");
-    let id = "net.chanfoo.nyaw.obs";
+    let id = "io.github.example.obs";
+    // 例のファイルを写し、つなぐ先を代わりのサーバーにする（例は、この PC の 4455 だけを書いている）。
+    let example = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/examples/obs"
+    ));
+    let code = fs::read_to_string(example.join("init.luau")).unwrap();
+    let dir = plugin_dir("obs", id, &code);
+    let manifest = format!(
+        "id = \"{id}\"\nname = \"OBS\"\nversion = \"1.0.0\"\napi = 1\nconnect = [\"ws://127.0.0.1:{port}\"]\n"
+    );
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    fs::create_dir_all(dir.join("locales")).unwrap();
+    for lang in ["en", "ja"] {
+        let file = format!("locales/{lang}.toml");
+        fs::copy(example.join(&file), dir.join(&file)).unwrap();
+    }
     let (_, cx) = cx.add_window_view(move |window, cx| {
         let values = storage::Values::from([
             ("host".to_string(), "127.0.0.1".to_string()),
@@ -2131,9 +2146,10 @@ fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
         };
         plugins.stored.insert(id.to_string(), kept);
         cx.set_global(plugins);
-        load_bundled(cx);
-        let dir = bundled_dir("obs");
-        Host(page_spec(1, id.to_string(), dir, "OBS".into(), |_, _| {}).build(2, window, cx))
+        load_now(&dir, Source::Dev, cx);
+        Host(
+            page_spec(1, id.to_string(), dir.clone(), "OBS".into(), |_, _| {}).build(2, window, cx),
+        )
     });
     let wait = |cx: &mut VisualTestContext, selector: &'static str| {
         for _ in 0..300 {
