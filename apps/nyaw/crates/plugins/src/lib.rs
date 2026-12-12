@@ -1129,6 +1129,8 @@ fn load(
             return Ok(None);
         }
         if source == Source::Bundled && off.contains(&manifest.id) {
+            // 起動のときに読んだ値を覚えておく（有効にし直すときはファイルを読まないため）。
+            storage(&manifest.id);
             return Ok(None);
         }
         let themes = theme::read(&files)?;
@@ -1336,7 +1338,8 @@ pub fn remove(target: Target, cx: &mut App) {
         // 残した値は、フォルダーを消せてから消す（`finished`）。ID は宣言から、読めなければこのフォルダーへの許可から
         // 引く（フォルダーのパスは ID に使わない）。消し終えるまでの間も、同じ ID の別のプラグインには空の値を渡し、
         // 書かない。それまで覚えていた値は、削除をやめたら戻す。
-        let id = (plugins.list[i].manifest.as_ref().map(|m| m.id.clone())).or_else(|| {
+        let declared = plugins.list[i].manifest.as_ref().map(|m| m.id.clone());
+        let id = declared.clone().or_else(|| {
             (plugins.approvals.iter())
                 .find(|(_, grant)| grant.dir == dir)
                 .map(|(id, _)| id.clone())
@@ -1366,13 +1369,15 @@ pub fn remove(target: Target, cx: &mut App) {
         lock(&plugins.pending).push(Edit::Removed(dir.clone()));
         plugins.removing.insert(dir.clone());
         plugins.prune(&key);
-        Ok((key, id, plugins.save(Some(dir.clone()))))
+        Ok((key, declared, plugins.save(Some(dir.clone()))))
     });
     match result {
-        Ok((key, id, save)) => {
+        // テーマは止めた時点で一覧から消えるので、削除の結果を待たずに戻す。宣言を読めないプラグインはテーマを出して
+        // いないので、許可から引いた ID（今は別のプラグインのものかもしれない）では戻さない。
+        Ok((key, declared, save)) => {
             notify(&key, cx);
             persist(save, "plugins.remove_unsaved", Some(dir), cx);
-            if let Some(id) = id {
+            if let Some(id) = declared {
                 forget_theme(&id, cx);
             }
         }

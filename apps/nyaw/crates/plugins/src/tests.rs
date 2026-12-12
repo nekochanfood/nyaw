@@ -1041,6 +1041,44 @@ fn bundled_plugins_can_be_pinned_and_switched_off(cx: &mut TestAppContext) {
     let _ = fs::remove_file(&path);
 }
 
+/// 止めたまま起動した同梱のプラグインも、起動のときに読んだ値を覚える。動かし直したとき、残した値を渡して書ける。
+#[gpui::test]
+fn a_bundled_plugin_started_off_keeps_its_stored_values(cx: &mut TestAppContext) {
+    let obs = "net.chanfoo.nyaw.obs";
+    let data = std::env::temp_dir().join(format!("nyaw-bundled-data-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&data);
+    fs::create_dir_all(&data).unwrap();
+    let values = storage::Values::from([("host".to_string(), "192.0.2.1".to_string())]);
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            data_dir: Some(data.clone()),
+            off: SavedList {
+                ids: vec![obs.to_string()],
+                ..SavedList::default()
+            },
+            ..Plugins::default()
+        });
+        let mut changes = bundled(Some(&bundled_dir("obs")));
+        for change in &mut changes {
+            if let Change::Read { disk, .. } = change {
+                *disk = Some((obs.to_string(), Ok(values.clone())));
+            }
+        }
+        apply(changes, cx);
+        assert!(list(cx).iter().any(|p| p.key == obs && p.disabled));
+        set_bundled(obs, true, cx);
+        assert!(list(cx).iter().any(|p| p.key == obs && !p.disabled));
+        let kept = &cx.global::<Plugins>().stored[obs];
+        assert_eq!(
+            kept.values.get("host").map(String::as_str),
+            Some("192.0.2.1")
+        );
+        assert!(kept.writable, "読めた値なので、動かし直した後も書く");
+    });
+    cx.run_until_parked();
+    let _ = fs::remove_dir_all(&data);
+}
+
 /// 読み直しや、有効・無効の切り替え（同梱のものも）で、一覧の並びを変えない。
 #[gpui::test]
 fn reloading_or_toggling_keeps_the_list_order(cx: &mut TestAppContext) {
