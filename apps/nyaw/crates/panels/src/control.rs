@@ -71,6 +71,8 @@ pub struct PanelControl {
     /// 両手のグリップで枠を出す（QR コードリーダーが読んでいる間。画面が書く）と、放して写し取った結果（フレーム
     /// ループが書き、QR コードリーダーが読んで空にする）、このランタイムで写し取れるか（フレームループが書く）。
     pub frame_gesture: bool,
+    /// 今出している枠の大きさ（m。出していなければ `None`。フレームループが書き、音に使う）。
+    pub framing: Option<kernel::Vec2>,
     pub captures: Vec<kernel::Capture>,
     pub capture_available: bool,
     pub spawns: Vec<PanelSpec>,
@@ -381,6 +383,7 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
         ctl.os_keyboard = kernel.os_keyboard();
     }
     kernel.set_frame_gesture(ctl.frame_gesture);
+    ctl.framing = kernel.framing().map(|f| f.size);
     ctl.captures.extend(kernel.take_captures());
     ctl.capture_available = kernel.capture_available();
     let settings = kernel.settings();

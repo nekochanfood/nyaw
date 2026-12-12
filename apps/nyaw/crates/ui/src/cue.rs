@@ -10,8 +10,10 @@ use crate::{
     nyaw::{HOLD_SOUND, RELEASE_SOUND},
 };
 
-/// 刻み音の音量。素材はほかの効果音より大きい（ピーク −1.8 dBFS）ので、クリック音とホバー音の間まで下げる。
-const TICK_VOLUME: f32 = 0.12;
+/// スライダーの刻み音（QR コードリーダーの枠の伸び縮みにも使う）と、その音量。素材はほかの効果音より大きい
+/// （ピーク −1.8 dBFS）ので、クリック音とホバー音の間まで下げる。
+pub const TICK_SOUND: &[u8] = include_bytes!("../assets/slider/tick.wav");
+pub const TICK_VOLUME: f32 = 0.12;
 
 /// 効果音の種類に対応する音声データ、再生速度（1.0 = 等速）、音量（1.0 = 素材のまま）。
 fn sound(cue: Cue) -> (&'static [u8], f32, f32) {
@@ -23,7 +25,7 @@ fn sound(cue: Cue) -> (&'static [u8], f32, f32) {
         Cue::Release => (RELEASE_SOUND, 1., 1.),
         // 目盛りが高いほど高い音（中央が等速、両端で半オクターブずつ）。
         Cue::Tick(step) => (
-            include_bytes!("../assets/slider/tick.wav"),
+            TICK_SOUND,
             (f32::from(step) / f32::from(TICKS) - 0.5).exp2(),
             TICK_VOLUME,
         ),

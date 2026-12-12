@@ -153,3 +153,27 @@ fn a_grabbed_panel_blocks_the_frame() {
     ov.tick(&mut vr);
     assert!(ov.framing().is_none());
 }
+
+/// 枠の線は四隅だけで、辺の中ほどと内側は透明。角は丸めるので、隅の一番外の画素も透明。
+#[test]
+fn the_frame_draws_only_rounded_corners() {
+    let (w, h) = (400u32, 200u32);
+    let line = FRAME_LINE_PX;
+    let img = outline((w, h), line);
+    let alpha = |x: u32, y: u32| img[((y * w + x) * 4 + 3) as usize];
+    let mid = line / 2;
+    // 四隅の辺の上は塗る（左上、右上、左下、右下）。
+    for (x, y) in [
+        (30, mid),
+        (w - 31, mid),
+        (30, h - 1 - mid),
+        (w - 31, h - 1 - mid),
+    ] {
+        assert!(alpha(x, y) > 200, "({x}, {y})");
+    }
+    // 辺の中ほど、内側、丸めた角の一番外は透明。
+    assert_eq!(alpha(w / 2, mid), 0);
+    assert_eq!(alpha(mid, h / 2), 0);
+    assert_eq!(alpha(w / 2, h / 2), 0);
+    assert_eq!(alpha(0, 0), 0);
+}

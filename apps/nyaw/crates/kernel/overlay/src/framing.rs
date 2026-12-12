@@ -187,15 +187,40 @@ impl Overlay {
     }
 }
 
-/// 縁だけを白く塗った絵（RGBA。内側は透明）。
+/// 枠の四隅だけを、角を丸めた L 字の線で白く描いた絵（RGBA。ほかは透明）。線の端は丸める。四隅は同じ形なので、
+/// 画素を左上の隅へ折り返し、左上の L 字の中心線からの距離で塗る（縁は 1px でなめらかにする）。
 fn outline((w, h): (u32, u32), line: u32) -> Vec<u8> {
+    let half = line as f32 / 2.0;
+    let short = w.min(h) as f32;
+    // 腕の長さ（角の丸みを含む）と、角の丸みの半径。小さい枠でも、四隅の線どうしが重ならない。
+    let arm = (short * 0.22)
+        .max(line as f32 * 2.0)
+        .min(short / 2.0 - half);
+    let radius = (line as f32 * 3.0).min(arm - half).max(0.0);
+    let (c, center) = (half, half + radius);
+    let straight = arm - radius;
+    let distance = |x: f32, y: f32| -> f32 {
+        if x <= center && y <= center {
+            // 角の丸み（四分円）。
+            ((x - center).hypot(y - center) - radius).abs()
+        } else {
+            // 上の辺と左の辺の直線（端は丸い）。
+            let along = |t: f32| (t - center).clamp(0.0, straight);
+            let top = (x - center - along(x)).hypot(y - c);
+            let left = (y - center - along(y)).hypot(x - c);
+            top.min(left)
+        }
+    };
     let mut out = vec![0; (w * h * 4) as usize];
-    for y in 0..h {
-        for x in 0..w {
-            let edge = x < line || y < line || x >= w - line || y >= h - line;
-            if edge {
-                let i = ((y * w + x) * 4) as usize;
-                out[i..i + 4].copy_from_slice(&[255, 255, 255, 230]);
+    for py in 0..h {
+        for px in 0..w {
+            // 画素の中心を、左上の隅へ折り返す。
+            let x = (px as f32 + 0.5).min(w as f32 - px as f32 - 0.5);
+            let y = (py as f32 + 0.5).min(h as f32 - py as f32 - 0.5);
+            let coverage = (half - distance(x, y) + 0.5).clamp(0.0, 1.0);
+            if coverage > 0.0 {
+                let i = ((py * w + px) * 4) as usize;
+                out[i..i + 4].copy_from_slice(&[255, 255, 255, (230.0 * coverage) as u8]);
             }
         }
     }

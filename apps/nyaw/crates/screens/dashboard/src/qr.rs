@@ -6,6 +6,7 @@
 use design::components::{self, Variant};
 use design::{Theme, font_size, icons, spacing};
 use gpui::{App, Context, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px};
+use kernel::audio::Sound;
 use kernel::vr::{MirrorImage, Pose, Vec2, Vec3};
 use kernel::{Capture, LazyFollow, PanelCommand, PanelId};
 use ui::{PanelControl, PanelSpec, commands};
@@ -19,6 +20,13 @@ const HEIGHT: f32 = -0.3;
 const GUIDE_PX: (u32, u32) = (640, 88);
 const RESULT_PX: (u32, u32) = (720, 104);
 const PX_PER_M: f32 = 1200.0;
+/// 枠の伸び縮みで刻み音を鳴らす間隔（対角線の長さ。m）と、音の高さを決める対角線の長さの範囲（m）。
+const STRETCH_STEP: f32 = 0.03;
+const STRETCH_MIN: f32 = 0.07;
+const STRETCH_MAX: f32 = 0.8;
+/// 読めたときと読めなかったときの音（ダッシュボードを開く音を音源にしたメロディー。`assets/qr/melody.py` で作る）。
+const SUCCESS_SOUND: &[u8] = include_bytes!("../assets/qr/success.wav");
+const FAILURE_SOUND: &[u8] = include_bytes!("../assets/qr/failure.wav");
 
 /// 読み取りの状態（[`Dashboard`] が持つ）。
 #[derive(Default)]
@@ -39,6 +47,8 @@ pub(crate) struct Reader {
 struct Scan {
     guide: Option<PanelId>,
     hidden_seen: bool,
+    /// 出している枠の伸び縮みの段（音を鳴らした段。枠を出していなければ `None`）。
+    stretch: Option<i32>,
 }
 
 impl Dashboard {
@@ -51,6 +61,7 @@ impl Dashboard {
         self.qr.scan = Some(Scan {
             guide: None,
             hidden_seen: false,
+            stretch: None,
         });
         let (this, round) = (cx.weak_entity(), self.qr.round);
         let spec = follow_spec(GUIDE_PX, move |panel, _, cx| {
@@ -89,10 +100,16 @@ impl Dashboard {
                 self.stop_qr(cx);
             }
         }
+        self.sound_frame(cx);
         // `PanelControl` を書き換えると、この監視がまた呼ばれる。積まれているときだけ取り出す。
         if self.qr.scan.is_some() && !cx.global::<PanelControl>().captures.is_empty() {
             let captures = std::mem::take(&mut cx.global_mut::<PanelControl>().captures);
             if let Some(capture) = captures.into_iter().next() {
+                // 放す音は、閉じるガイドから鳴らす（閉じる音は閉じた後も鳴る）。
+                if let Some(guide) = self.qr.scan.as_ref().and_then(|s| s.guide) {
+                    let release = PanelCommand::CloseSound(Sound::Wav(ui::RELEASE_SOUND));
+                    commands(guide, [release], cx);
+                }
                 self.stop_qr(cx);
                 let read = cx
                     .background_executor()
@@ -128,6 +145,44 @@ impl Dashboard {
         }
     }
 
+    /// 枠の音をガイドから鳴らす: 出したらパネルを掴む音、伸び縮みでスライダーの刻み音（大きいほど高い）、写し取らずに
+    /// 消えたらパネルを放す音（写し取ったときは、閉じるガイドから鳴らす）。段が変わったときだけ鳴らす（鳴らすと
+    /// `PanelControl` が変わり、この監視がまた呼ばれる）。
+    fn sound_frame(&mut self, cx: &mut App) {
+        let ctl = cx.global::<PanelControl>();
+        let (size, captured) = (ctl.framing, !ctl.captures.is_empty());
+        let Some(scan) = &mut self.qr.scan else {
+            return;
+        };
+        let Some(guide) = scan.guide else {
+            return;
+        };
+        let step = size.map(|s| (s.length() / STRETCH_STEP) as i32);
+        let sound = match (scan.stretch, step) {
+            (None, Some(_)) => Some(PanelCommand::Play(Sound::Wav(ui::HOLD_SOUND), false)),
+            (Some(before), Some(now)) if before != now => {
+                let t = size.map_or(0.0, |s| {
+                    (s.length() - STRETCH_MIN) / (STRETCH_MAX - STRETCH_MIN)
+                });
+                Some(PanelCommand::PlayAt {
+                    sound: Sound::Wav(ui::TICK_SOUND),
+                    at: Vec2::new(GUIDE_PX.0 as f32, GUIDE_PX.1 as f32) / 2.0,
+                    // スライダーと同じく、真ん中が等速で、両端で半オクターブずつ。
+                    pitch: (t.clamp(0.0, 1.0) - 0.5).exp2(),
+                    volume: ui::TICK_VOLUME,
+                })
+            }
+            (Some(_), None) if !captured => {
+                Some(PanelCommand::Play(Sound::Wav(ui::RELEASE_SOUND), false))
+            }
+            _ => None,
+        };
+        scan.stretch = step;
+        if let Some(sound) = sound {
+            commands(guide, [sound], cx);
+        }
+    }
+
     /// 読み取りをやめる（枠を出さず、ガイドを閉じ、残った写し取りを捨てる）。
     fn stop_qr(&mut self, cx: &mut App) {
         // やめた後に届いた写し取り（ダッシュボードを開いたのと同じフレームに放した枠など）は読まずに捨てる。
@@ -157,14 +212,27 @@ impl Dashboard {
         self.close_qr_result(cx);
         let this = cx.weak_entity();
         let spec = follow_spec(RESULT_PX, move |panel, _, cx| {
-            // 開くまでの間に次の読み取りを始めていれば、前の回の結果は閉じる。
-            let _ = this.update(cx, |d, _| {
-                if d.qr.round == round {
-                    d.qr.result = Some((panel, false));
+            // 開くまでの間に次の読み取りを始めていれば、前の回の結果は閉じる。今の回の結果なら、読めたかどうかの
+            // メロディーを鳴らす。
+            let current = this
+                .update(cx, |d, _| {
+                    let current = d.qr.round == round;
+                    if current {
+                        d.qr.result = Some((panel, false));
+                    } else {
+                        d.qr.closing.push(panel);
+                    }
+                    current
+                })
+                .unwrap_or(false);
+            if current {
+                let melody = if outcome.is_ok() {
+                    SUCCESS_SOUND
                 } else {
-                    d.qr.closing.push(panel);
-                }
-            });
+                    FAILURE_SOUND
+                };
+                commands(panel, [PanelCommand::Play(Sound::Wav(melody), false)], cx);
+            }
             QrResult {
                 panel,
                 outcome,

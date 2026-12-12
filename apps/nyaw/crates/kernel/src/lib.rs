@@ -906,6 +906,11 @@ impl<B: VrBackend> Kernel<B> {
         self.subsystems.backend.can_mirror()
     }
 
+    /// 今出している両手のグリップの枠（出していなければ `None`）。
+    pub fn framing(&self) -> Option<overlay::Framed> {
+        self.overlay.framing()
+    }
+
     /// 前回から、両手のグリップの枠を放して写し取った結果（古い順）。
     pub fn take_captures(&mut self) -> Vec<Capture> {
         std::mem::take(&mut self.captures)

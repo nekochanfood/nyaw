@@ -281,3 +281,59 @@ fn reopening_the_dashboard_while_decoding_drops_the_result(cx: &mut TestAppConte
     assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
     assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
 }
+
+/// 枠の大きさを書き戻す（フレームループの代わり）。
+fn set_framing(cx: &mut VisualTestContext, size: Option<Vec2>) {
+    cx.update(|_, cx| cx.update_global::<PanelControl, _>(|c, _| c.framing = size));
+    cx.run_until_parked();
+}
+
+/// 枠を出すとパネルを掴む音、伸ばすと刻み音（大きいほど高い）を、ガイドから鳴らす。放して写し取ると、閉じるガイドから
+/// 放す音を鳴らし、結果のパネルから読めたときのメロディーを鳴らす。
+#[gpui::test]
+fn the_frame_and_the_result_make_sounds(cx: &mut TestAppContext) {
+    let (_bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().capture_available = true;
+        Dashboard::new(1, summon, summon, cx)
+    });
+    redraw_bar(cx);
+    click(cx, "dashboard-qr");
+    cx.run_until_parked();
+    open_spawned(cx, 2);
+    set_hidden(cx, true);
+    take_commands(cx, 2);
+    set_framing(cx, Some(Vec2::new(0.1, 0.1)));
+    assert_eq!(
+        take_commands(cx, 2),
+        [PanelCommand::Play(Sound::Wav(ui::HOLD_SOUND), false)]
+    );
+    // 同じ段の中では鳴らさず、段が変わると鳴らす。広げるほど高い。
+    set_framing(cx, Some(Vec2::new(0.101, 0.1)));
+    assert!(take_commands(cx, 2).is_empty());
+    let pitch = |commands: Vec<PanelCommand>| match commands.as_slice() {
+        [PanelCommand::PlayAt { pitch, .. }] => *pitch,
+        other => panic!("{other:?}"),
+    };
+    set_framing(cx, Some(Vec2::new(0.2, 0.2)));
+    let low = pitch(take_commands(cx, 2));
+    set_framing(cx, Some(Vec2::new(0.5, 0.4)));
+    let high = pitch(take_commands(cx, 2));
+    assert!(high > low, "{low} {high}");
+    // 放して写し取ると、閉じるガイドから放す音を鳴らす。
+    cx.update(|_, cx| {
+        cx.update_global::<PanelControl, _>(|c, _| {
+            c.framing = None;
+            c.captures.push(Capture::Image(qr_image()));
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        take_commands(cx, 2),
+        [
+            PanelCommand::CloseSound(Sound::Wav(ui::RELEASE_SOUND)),
+            PanelCommand::Close
+        ]
+    );
+    open_spawned(cx, 3);
+    assert!(commands(cx, 3).contains(&PanelCommand::Play(Sound::Wav(SUCCESS_SOUND), false)));
+}
