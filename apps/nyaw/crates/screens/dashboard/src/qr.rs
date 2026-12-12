@@ -115,9 +115,12 @@ impl Dashboard {
         }
     }
 
-    /// 読み取りをやめる（枠を出さず、ガイドを閉じる）。
+    /// 読み取りをやめる（枠を出さず、ガイドを閉じ、残った写し取りを捨てる）。
     fn stop_qr(&mut self, cx: &mut App) {
-        cx.default_global::<PanelControl>().frame_gesture = false;
+        // やめた後に届いた写し取り（ダッシュボードを開いたのと同じフレームに放した枠など）は読まずに捨てる。
+        let ctl = cx.default_global::<PanelControl>();
+        ctl.frame_gesture = false;
+        ctl.captures.clear();
         if let Some(scan) = self.qr.scan.take()
             && let Some(guide) = scan.guide
         {
