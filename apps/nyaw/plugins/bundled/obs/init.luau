@@ -9,6 +9,8 @@ local DEFAULT_PORT = "4455"
 local RETRY_SECONDS = 10
 -- WebSocket がつながってから、OBS の認証の手順を終えるまでの時間の上限（終えなければ切り、つなぎ直す）。
 local IDENTIFY_SECONDS = 10
+-- 応答を待つ要求の数（応答を返さない相手に、待つ関数をためない）。
+local MAX_WAITING = 64
 -- obs-websocket のイベントの種類（General、Scenes、Inputs、Outputs）。
 local EVENTS = 1 + 4 + 8 + 64
 
@@ -34,6 +36,7 @@ local scenes: { string } = {}
 local current: string? = nil
 local inputs: { Input } = {}
 local waiting: { [string]: (ok: boolean, data: any) -> () } = {}
+local waiting_count = 0
 local next_request = 0
 local retry: number? = nil
 
@@ -47,10 +50,14 @@ end
 
 -- 要求 `kind` を送り、応答で `done` を呼ぶ（成功したか、応答のデータ）。
 local function request(kind: string, data: any?, done: ((ok: boolean, data: any) -> ())?)
+	if done and waiting_count >= MAX_WAITING then
+		return
+	end
 	next_request += 1
 	local id = tostring(next_request)
 	if done then
 		waiting[id] = done
+		waiting_count += 1
 	end
 	send(6, { requestType = kind, requestId = id, requestData = data })
 end
@@ -59,6 +66,8 @@ end
 local MAX_NAME = 256
 -- 並べるシーンと音声の入力の数（描画木の部品の数の上限に収めるため）。
 local MAX_ITEMS = 64
+-- 問い合わせる入力の数（音声の無い入力も含む。メモリーと問い合わせの数を抑える）。
+local MAX_INPUTS = 512
 local function name_ok(name: any): boolean
 	return type(name) == "string" and name ~= "" and #name <= MAX_NAME
 end
@@ -90,7 +99,7 @@ local function refresh_inputs()
 		inputs = found
 		local names: { string } = {}
 		for _, input in data.inputs do
-			if #names < MAX_ITEMS and type(input) == "table" and name_ok(input.inputName) then
+			if #names < MAX_INPUTS and type(input) == "table" and name_ok(input.inputName) then
 				table.insert(names, input.inputName)
 			end
 		end
@@ -98,7 +107,8 @@ local function refresh_inputs()
 		-- 次の入力を問い合わせる。一覧を取り直したら、古い一覧への問い合わせはやめる。
 		local function ask(i: number)
 			local name = names[i]
-			if not name or inputs ~= found then
+			-- 並べるのは、消音できた（音声のある）入力を MAX_ITEMS 個まで。
+			if not name or inputs ~= found or #found >= MAX_ITEMS then
 				return
 			end
 			request("GetInputMute", { inputName = name }, function(muted_ok, muted)
@@ -180,6 +190,7 @@ end
 local function forget_state()
 	state = "idle"
 	waiting = {}
+	waiting_count = 0
 	recording = false
 	streaming = false
 	replay = nil
@@ -219,8 +230,9 @@ local function handle(secret_word: string, message: any)
 			return
 		end
 		local done = waiting[d.requestId]
-		waiting[d.requestId] = nil
 		if done then
+			waiting[d.requestId] = nil
+			waiting_count -= 1
 			done(status.result, d.responseData)
 		end
 	end
@@ -239,6 +251,18 @@ local function on_message(mine: number, secret_word: string, text: string)
 	pcall(handle, secret_word, message)
 end
 
+-- 自分でつなぐ設定なら、少し待ってからつなぎ直す（開けなかったときも、切れたときも）。
+local function schedule_retry()
+	if auto and not retry then
+		retry = nyaw.timer.after(RETRY_SECONDS, function()
+			retry = nil
+			if not socket then
+				connect()
+			end
+		end)
+	end
+end
+
 local function on_close(mine: number, reason: string)
 	if socket ~= mine then
 		return
@@ -248,14 +272,7 @@ local function on_close(mine: number, reason: string)
 	if reason ~= "" then
 		problem = reason
 	end
-	if auto and not retry then
-		retry = nyaw.timer.after(RETRY_SECONDS, function()
-			retry = nil
-			if not socket then
-				connect()
-			end
-		end)
-	end
+	schedule_retry()
 end
 
 connect = function()
@@ -267,6 +284,15 @@ connect = function()
 	local secret_word = password
 	local mine = 0
 	local ok, opened = pcall(nyaw.ws.connect, `{scheme}://{host}:{port}`, {
+		-- 認証の時間の上限は、WebSocket がつながってから数える（つなぐまでの上限は nyaw が持つ）。
+		on_open = function()
+			nyaw.timer.after(IDENTIFY_SECONDS, function()
+				if socket == mine and state == "connecting" then
+					problem = "OBS did not finish identifying"
+					nyaw.ws.close(mine)
+				end
+			end)
+		end,
 		on_message = function(text)
 			on_message(mine, secret_word, text)
 		end,
@@ -278,14 +304,10 @@ connect = function()
 		mine = opened
 		socket = opened
 		state = "connecting"
-		nyaw.timer.after(IDENTIFY_SECONDS, function()
-			if socket == opened and state == "connecting" then
-				problem = "OBS did not finish identifying"
-				nyaw.ws.close(opened)
-			end
-		end)
 	else
+		-- 宛先が読めないなど、開けなかった。自分でつなぐ設定なら、直したころにまた試す。
 		problem = tostring(opened)
+		schedule_retry()
 	end
 end
 
