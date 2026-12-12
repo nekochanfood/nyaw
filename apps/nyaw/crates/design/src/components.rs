@@ -47,6 +47,8 @@ pub enum Variant {
     OnBackground,
     /// 背景のないボタン（画像上に配置する操作等）。通常は透明で、ホバー・押下時のみ背景色が付く。
     Ghost,
+    /// キーボードの地（`key_deck`）に配置する場合。キーと同じ色（`key*`）で、キーと並んで浮く。
+    Key,
 }
 
 /// 色の遷移: `from` から `to` へ `start` 時点から遷移中。`start` が `None` なら静止状態。
@@ -109,8 +111,9 @@ fn scale_alpha(color: u32, opacity: f32) -> u32 {
     color & !0xff | alpha
 }
 
-/// 0xRRGGBBAA を OKLab 空間で混色する（アルファは線形補間）。
-pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
+/// 0xRRGGBBAA を OKLab 空間で混色する（アルファは線形補間）。`t` は 0〜1 に収め、NaN は 0（`a` のまま）として扱う。
+pub fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
     let lab = |c: u32| -> Oklab {
         let s: Srgb<f32> = Srgb::<u8>::from(c >> 8).into_format();
         Oklab::from_color(s)
@@ -382,6 +385,12 @@ fn base_button(theme: &Theme, id: SharedString, variant: Variant) -> Button {
             theme.control_on_background,
             theme.control_on_background_hover,
             theme.control_on_background_active,
+            theme.neutral_text,
+        ),
+        Variant::Key => (
+            theme.key,
+            theme.key_hover,
+            theme.key_active,
             theme.neutral_text,
         ),
         Variant::Ghost => (
@@ -938,6 +947,27 @@ fn panel_shadow() -> Vec<gpui::BoxShadow> {
         spread_radius: px(0.0),
         inset: false,
     }]
+}
+
+/// 背景の上に置いた面を浮かせる影と、面の外側に沿う 1px の縁（`outline` の色）。面の色が背景に近いときに輪郭を
+/// 見せる。影なのでレイアウトは変えない（広がりと余白で切れることは design の AGENT.md を参照）。
+pub fn raised_shadow(outline: u32) -> Vec<gpui::BoxShadow> {
+    vec![
+        gpui::BoxShadow {
+            color: gpui::hsla(0.0, 0.0, 0.0, 0.35),
+            offset: point(px(0.0), px(2.0)),
+            blur_radius: px(8.0),
+            spread_radius: px(0.0),
+            inset: false,
+        },
+        gpui::BoxShadow {
+            color: gpui::rgba(outline).into(),
+            offset: point(px(0.0), px(0.0)),
+            blur_radius: px(0.0),
+            spread_radius: px(1.0),
+            inset: false,
+        },
+    ]
 }
 
 /// パネル全体の背景。角丸 `XL`、内部との間隔 `MD`（12）のため、内部カードの角丸は同心の `XL − MD = LG`。
@@ -2172,6 +2202,15 @@ mod tests {
         // Ghost: 静止色は透明。ホバーへの遷移途中の背景は半透明であるべき。
         let mid = mix(0x80808000, 0x808080ff, 0.5);
         assert_eq!(mid & 0xff, 0x80, "{mid:08x}");
+    }
+
+    #[test]
+    fn mix_keeps_out_of_range_progress_at_the_ends() {
+        let (a, b) = (0x204060ff, 0xc0a08040);
+        assert_eq!(mix(a, b, -0.5), mix(a, b, 0.0));
+        assert_eq!(mix(a, b, 1.5), mix(a, b, 1.0));
+        assert_eq!(mix(a, b, f32::INFINITY), mix(a, b, 1.0));
+        assert_eq!(mix(a, b, f32::NAN), mix(a, b, 0.0));
     }
 
     #[test]

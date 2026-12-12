@@ -1,14 +1,18 @@
 //! キーボード（入力カテゴリの `settings-keyboard` から開く詳細画面）: 上部にプレビュー（入力操作可能・打鍵音あり、テキスト出力なし）、
-//! 下部に種類・サイズ・キー間隔・打鍵音・音量（打鍵音有効時のみ表示）。
+//! 下部に種類・サイズ・キー間隔・Enter の右側の幅（Enter が 6 角形の配列のときのみ表示）・打鍵音・音量（打鍵音有効時のみ表示）。
 
 use design::Theme;
 use design::components;
 use gpui::{Context, Div, Window, prelude::*};
 use kernel::SCALE_STEP;
 use kernel::subsystems::keyboard::KeyboardType;
-use preferences::{KEY_GAP_MAX, KEY_GAP_MIN, KEYBOARD_SCALE_MAX, KEYBOARD_SCALE_MIN, Preference};
+use preferences::{
+    ENTER_STRETCH_MAX, ENTER_STRETCH_STEP, KEY_GAP_MAX, KEY_GAP_MIN, KEYBOARD_SCALE_MAX,
+    KEYBOARD_SCALE_MIN, Preference,
+};
 
 use crate::{ROW_SLIDER_PX, Settings, change};
+use std::{cell::Cell, rc::Rc};
 
 pub(crate) fn page(
     s: &Settings,
@@ -90,6 +94,33 @@ pub(crate) fn page(
         (KEY_GAP_MIN, KEY_GAP_MAX, now.key_gap),
         Preference::KeyGap,
     );
+    // Enter の右側の幅は、Enter が 6 角形（ISO / JIS）の配列のときだけ効くので、そのときだけ出す。最小（+0u）が標準の幅で、
+    // 0.25u 刻み（`preferences` 側も同じ刻みで丸める）。伸ばすと右端のキーも伸び、プレビューに即時反映する。
+    let stepped = keys.read(cx).stepped_enter();
+    let stretch = now.enter_stretch;
+    // 同じ描画のあいだに届く変更（両手で同じつまみを動かすなど）は、まとめて設定に反映される。描画時の値ではなく直前に
+    // キューへ入れた値と比べ、元の値へ戻す変更も捨てない。
+    let queued = Rc::new(Cell::new(stretch));
+    let stretch = components::slider_item(
+        theme,
+        "setting-enter-stretch",
+        &design::icons::KEY_RETURN,
+        i18n::t(cx, "settings.enter_stretch"),
+        format!("+{stretch}u"),
+        components::slider(
+            theme,
+            "setting-enter-stretch-slider",
+            stretch / ENTER_STRETCH_MAX,
+            move |at, _, cx| {
+                let step = ENTER_STRETCH_STEP;
+                let to = (at * ENTER_STRETCH_MAX / step).round() * step;
+                if moved_a_step(&queued, to, step) {
+                    preferences::set(Preference::EnterStretch(to), cx)
+                }
+            },
+        )
+        .length(ROW_SLIDER_PX),
+    );
     let sound = components::switch_item(
         theme,
         "setting-key-sound",
@@ -119,17 +150,39 @@ pub(crate) fn page(
         format!("{:.0}%", volume * 100.0),
         slider.length(ROW_SLIDER_PX),
     );
-    let rows = [kind, size, gap, sound]
+    let rows = [kind, size, gap]
         .into_iter()
+        .chain(stepped.then_some(stretch))
+        .chain([sound])
         .chain(now.key_sound.then_some(volume));
     vec![preview, components::list(theme, rows)]
+}
+
+/// 丸めた値 `to` が、直前にキューへ入れた値 `queued` から 1 刻み（`step`）以上離れていれば、`queued` を `to` にして `true`。
+fn moved_a_step(queued: &Cell<f32>, to: f32, step: f32) -> bool {
+    let moved = (to - queued.get()).abs() > step / 2.0;
+    if moved {
+        queued.set(to);
+    }
+    moved
 }
 
 #[cfg(test)]
 mod tests {
     use gpui::{TestAppContext, px};
 
+    use super::{Cell, moved_a_step};
     use crate::{Category, PX, Page, Settings};
+
+    /// 同じ描画のあいだに 0 → 0.25 → 0 と動かしても、最後の 0 を捨てない。
+    #[test]
+    fn a_return_to_the_starting_value_in_the_same_batch_is_queued() {
+        let queued = Cell::new(0.0);
+        assert!(moved_a_step(&queued, 0.25, 0.25));
+        assert!(!moved_a_step(&queued, 0.25, 0.25));
+        assert!(moved_a_step(&queued, 0.0, 0.25));
+        assert_eq!(queued.get(), 0.0);
+    }
 
     /// キーボードプレビューは、本番同一レイアウト（影余白内）の設定画面でも狭い画面でも全種類において
     /// 下部行の幅とプレビュー領域に収まり、背景がキー領域を四方から囲む。幅または高さの一方は最大まで使用する。
@@ -138,14 +191,10 @@ mod tests {
         cx.update(ui::install);
         use gpui::AppContext;
         use kernel::subsystems::keyboard::{Database, KeyboardType, Layout};
-        let keyboard = Database::load().unwrap();
+        let keyboard = Database::bundled().unwrap();
         let keyboard = keyboard.keyboard(&Layout::new("us", "")).unwrap();
         let (_, cx) = cx.add_window_view(|_, cx| {
-            let keys = ui::prefs::new_keyboard_preview(0, cx);
-            keys.update(cx, |view, _| {
-                (view.automatic, view.loading) = (false, false);
-                view.keyboard = Some(keyboard);
-            });
+            let keys = ui::prefs::keyboard_preview_of(0, keyboard, cx);
             let settings = Settings {
                 category: Category::Input,
                 pages: vec![Page::Keyboard],
@@ -198,7 +247,69 @@ mod tests {
                     (f32::from(keys.size.height) - kind.height() * unit).abs() < 1.0,
                     "{at}: {keys:?}"
                 );
+                // 押せない閉じるボタンも、召喚したキーボードと同じく F キーの段の F12 の右（1u）にある。
+                let close = cx
+                    .debug_bounds("keyboard-preview-close")
+                    .expect("keyboard-preview-close");
+                let near = |a: gpui::Pixels, b: gpui::Pixels| (a - b).abs() < px(unit * 0.2);
+                assert!(
+                    near(close.left(), keys.left() + px(14. * unit)),
+                    "{at}: {close:?}"
+                );
+                assert!(near(close.top(), keys.top()), "{at}: {close:?}");
+                assert!(near(close.size.width, px(unit)), "{at}: {close:?}");
             }
+        }
+    }
+
+    /// Enter の右側の幅の行は、プレビューの配列の Enter が 6 角形（JIS）のときだけ出る。いちばん伸ばすと、プレビューは
+    /// 伸ばした幅で、行の幅に収まる。
+    #[gpui::test]
+    fn the_enter_stretch_row_shows_only_for_a_stepped_enter(cx: &mut TestAppContext) {
+        cx.update(ui::install);
+        use gpui::AppContext;
+        use kernel::subsystems::keyboard::{Database, KeyboardType, Layout};
+        let db = Database::bundled().unwrap();
+        for layout in ["us", "jp"] {
+            let keyboard = db.keyboard(&Layout::new(layout, "")).unwrap();
+            let (_, cx) = cx.add_window_view(|_, cx| {
+                let keys = ui::prefs::keyboard_preview_of(0, keyboard, cx);
+                let settings = Settings {
+                    category: Category::Input,
+                    pages: vec![Page::Keyboard],
+                    ..Settings::new(0)
+                };
+                assert!(settings.keyboard_preview.set(keys).is_ok());
+                ui::PanelRoot::new(cx.new(|_| settings).into())
+            });
+            cx.simulate_resize(gpui::size(px(PX.0 as f32), px(PX.1 as f32)));
+            cx.update(|window, cx| {
+                let current = &mut cx.default_global::<preferences::State>().current;
+                (current.keyboard, current.enter_stretch) =
+                    (KeyboardType::Compact, preferences::ENTER_STRETCH_MAX);
+                window.refresh();
+            });
+            cx.run_until_parked();
+            assert_eq!(
+                cx.debug_bounds("setting-enter-stretch").is_some(),
+                layout == "jp",
+                "{layout}"
+            );
+            let [row, card, keys, enter] = [
+                "setting-keyboard",
+                "keyboard-preview-card",
+                "virtual-keyboard",
+                "key-RTRN",
+            ]
+            .map(|s| cx.debug_bounds(s).unwrap_or_else(|| panic!("{s}")));
+            assert!(card.left() >= row.left() && card.right() <= row.right());
+            let unit = f32::from(keys.size.height) / KeyboardType::Compact.height();
+            let wide = if layout == "jp" { 16. } else { 15. };
+            assert!(
+                (f32::from(keys.size.width) / unit - wide).abs() < 0.05,
+                "{layout}: {keys:?}"
+            );
+            assert!(enter.right() <= keys.right(), "{layout}");
         }
     }
 }

@@ -15,11 +15,11 @@ There are two places to type into:
 The keys follow your PC's keyboard layout and input method.
 
 <Env os="windows">
-  Caps Lock and Num Lock stay in sync with your PC.
+  Caps Lock and Num Lock stay in sync with your PC. Only a lock you switch on your PC is matched, so a lock you switch on the keyboard stays as it is when another lock changes on your PC. The 英数 key on Japanese layouts (Caps Lock with Shift) also lights up with your PC's Caps Lock. A layout with no key for a lock (Colemak puts Backspace where Caps Lock is) doesn't sync that lock.
 </Env>
 
 <Env os="linux" wm="x11">
-  Caps Lock and Num Lock stay in sync with your PC.
+  Caps Lock and Num Lock stay in sync with your PC. Only a lock you switch on your PC is matched, so a lock you switch on the keyboard stays as it is when another lock changes on your PC. The 英数 key on Japanese layouts (Caps Lock with Shift) also lights up with your PC's Caps Lock. A layout with no key for a lock (Colemak puts Backspace where Caps Lock is) doesn't sync that lock.
 </Env>
 
 <Env os="linux" wm="kde gnome wlroots">
@@ -31,16 +31,17 @@ The keys follow your PC's keyboard layout and input method.
 Three layouts are available with the same key size. Switch layouts in [Settings](#settings).
 
 <ShotCarousel
+  raised
   slides={[
-    { name: "keyboard", label: "Full size", alt: "The full size keyboard", width: 1552, height: 496 },
-    { name: "keyboard-tenkeyless", label: "Tenkeyless", alt: "The tenkeyless keyboard", width: 1264, height: 552 },
-    { name: "keyboard-compact", label: "Compact", alt: "The compact keyboard", width: 1040, height: 456 },
+    { name: "keyboard", label: "Full size", alt: "The full size keyboard", width: 1552, height: 464 },
+    { name: "keyboard-tenkeyless", label: "Tenkeyless", alt: "The tenkeyless keyboard", width: 1264, height: 464 },
+    { name: "keyboard-compact", label: "Compact", alt: "The compact keyboard", width: 1040, height: 464 },
   ]}
 />
 
-- **Full size** (default): Includes function keys, navigation keys, arrow keys, and the numeric keypad.
-- **Tenkeyless**: Removes the numeric keypad for a narrower width.
-- **Compact**: Keeps letters, numbers, and main modifier keys for the smallest footprint.
+- **Full size**: Includes function keys, navigation keys, arrow keys, and the numeric keypad.
+- **Tenkeyless** (default): Removes the numeric keypad for a narrower width.
+- **Compact**: Keeps function keys, letters, numbers, and main modifier keys for the smallest footprint.
 
 ## Show the keyboard
 
@@ -68,7 +69,7 @@ Select a text field such as the launcher search bar to open the keyboard. Select
 
 Press the close button on the keyboard. A keyboard opened from a mirrored screen can also be closed by pressing the keyboard button on its navigation bar again.
 
-<Shot name="keyboard-compact" alt="The compact keyboard with its close button circled" width={1040} height={456} ring={[976, 64, 38]} />
+<Shot name="keyboard-compact" alt="The compact keyboard with its close button outlined" width={1040} height={464} rect={[932, 36, 72, 72, 14]} raised />
 
 ## Use the keyboard
 
@@ -78,24 +79,25 @@ Point the laser at a key and pull the trigger to type.
   name="keyboard"
   alt="The full size keyboard with numbered parts"
   width={1552}
-  height={496}
+  height={464}
   anchor="key-"
+  raised
   marks={[
     [1, "top", 200, 200, 44],
-    [2, "top", 440, 440, 140],
-    [3, "left", 360, 44, 360],
-    [4, "bottom", 456, 456, 452],
-    [5, "bottom", 600, 600, 452],
-    [6, "bottom", 1128, 1128, 452],
-    [7, "bottom", 1320, 1320, 452],
-    [8, "top", 1480, 1480, 48],
-    [9, "top", 1300, 1300, 66],
+    [2, "top", 424, 424, 200],
+    [3, "left", 328, 44, 328],
+    [4, "bottom", 456, 456, 420],
+    [5, "bottom", 600, 600, 420],
+    [6, "bottom", 1128, 1128, 420],
+    [7, "bottom", 1320, 1320, 420],
+    [8, "top", 968, 968, 44],
+    [9, "top", 1384, 1384, 72],
   ]}
 />
 
 ### <Mark n={1} /> Function keys [!toc] [#key-1]
 
-Esc, F1 to F12, Print, Scroll, and Pause (full size and tenkeyless).
+Esc and F1 to F12 (all types). PrtSc, ScrLk, and Pause are on full size and tenkeyless.
 
 ### <Mark n={2} /> Letter and number keys [!toc] [#key-2]
 
@@ -123,7 +125,7 @@ Numeric entry and Num Lock toggle (full size).
 
 ### <Mark n={8} /> Close button [!toc] [#key-8]
 
-Closes the keyboard. On tenkeyless and compact layouts, it sits above the keys.
+Closes the keyboard. On every type, it sits to the right of F12.
 
 ### <Mark n={9} /> Keyboard body [!toc] [#key-9]
 
@@ -164,6 +166,10 @@ Sets the size of the keyboard in VR.
 ### <Mark n={4} /> Key spacing [!toc] [#setting-4]
 
 Sets the gap between keys relative to the standard gap.
+
+### Enter width on the right [!toc] [#setting-enter-stretch]
+
+Shown only on layouts with a six-sided Enter key (JIS layouts such as Japanese, and ISO layouts such as German). Widens the right side of the Enter key. Backspace, right Shift, right Ctrl, and the close button on the same right edge widen with it, and the keyboard grows by the same amount.
 
 ### <Mark n={5} /> Key sounds [!toc] [#setting-5]
 

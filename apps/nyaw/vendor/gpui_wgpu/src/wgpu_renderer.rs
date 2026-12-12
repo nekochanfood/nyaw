@@ -2669,6 +2669,16 @@ impl WgpuHeadlessRenderer {
 
     /// Waits for `pending` (normally finished by now) and reads it.
     fn finish_readback(&mut self, pending: PendingReadback) -> anyhow::Result<image::RgbaImage> {
+        let image = self.read_readback(pending);
+        if image.is_err() {
+            // A failed readback can leave its buffer mapped or still mapping, and a copy into it would fail as well.
+            // Start over with new buffers; the next call for this size waits for its own image.
+            self.readback = None;
+        }
+        image
+    }
+
+    fn read_readback(&mut self, pending: PendingReadback) -> anyhow::Result<image::RgbaImage> {
         let result = match pending.mapped.try_recv() {
             Ok(result) => result,
             Err(_) => {
@@ -3562,6 +3572,37 @@ mod tests {
         let image = renderer.render_and_read_back(&frame(gpui::red()), device_size(13, 7))?;
         assert_eq!(image.dimensions(), (13, 7));
         assert_pixel(&image, 4, 4, RED);
+        Ok(())
+    }
+
+    /// A readback that fails after its buffer was mapped does not make the next readbacks of the same size fail too.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn async_readback_recovers_after_a_failed_readback() -> anyhow::Result<()> {
+        let mut renderer = WgpuHeadlessRenderer::new_transparent()?;
+        let frame = |color| {
+            let mut scene = Scene::default();
+            scene.insert_primitive(solid_quad(0.0, 0.0, 8.0, 8.0, color));
+            scene.finish();
+            scene
+        };
+        renderer.render_and_read_back(&frame(gpui::red()), device_size(8, 8))?;
+        let queued = renderer.render_and_read_back(&frame(gpui::blue()), device_size(8, 8));
+        assert!(queued.is_err());
+        // A validation error while the readback is pending: its buffer is mapped, then the error is found.
+        let _invalid = renderer
+            .core
+            .resources
+            .device
+            .create_buffer(&wgpu::BufferDescriptor {
+                label: Some("invalid_buffer"),
+                size: 4,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::MAP_WRITE,
+                mapped_at_creation: false,
+            });
+        assert!(renderer.collect_readback().is_err());
+        let image = renderer.render_and_read_back(&frame(gpui::blue()), device_size(8, 8))?;
+        assert_pixel(&image, 4, 4, BLUE);
         Ok(())
     }
 }

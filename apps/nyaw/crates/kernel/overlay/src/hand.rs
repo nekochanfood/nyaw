@@ -124,7 +124,13 @@ impl Overlay {
                     width *= (c.resize * RESIZE_STEP).exp();
                 }
                 let (mut offset, mut pivot) = (offset, pivot);
-                let width = width.clamp(SCALE_MIN * p.space, SCALE_MAX * p.space);
+                // 大きさの範囲に収めるのは、拡大縮小の入力で大きさを変えたときだけ。掴み直しや移動だけでは、幅だけを
+                // 変えた解像度の変更（`set_resolution` は高さを保つ）で範囲を外れた大きさも、そのまま残す。
+                let width = if width != p.size.x {
+                    width.clamp(SCALE_MIN * p.space, SCALE_MAX * p.space)
+                } else {
+                    width
+                };
                 if width != p.size.x {
                     // 基準は中身の決まった点（キーボードのホームポジション）なので、大きさに合わせて動かす。
                     if let Some(anchor) = &mut p.grab_anchor {

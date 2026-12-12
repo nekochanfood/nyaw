@@ -11,7 +11,7 @@ novr = ["vr/novr"]
 openvr = ["vr/openvr"]
 openxr = ["vr/openxr"]
 rendering-host = ["rendering/gpui"]
-test-support = ["vr/test-support", "desktop/test-support"]
+test-support = ["vr/test-support", "desktop/test-support", "keyboard/test-support"]
 
 [dependencies]
 apps.workspace = true

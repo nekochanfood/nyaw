@@ -62,12 +62,15 @@ impl Tables {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeyboardTable {
-    /// 種類（`full` / `tenkeyless` / `compact`）。省略で `full`。画面での切り替えはここへ書き戻される。
+    /// 種類（`full` / `tenkeyless` / `compact`）。省略で `tenkeyless`。画面での切り替えはここへ書き戻される。
     pub kind: subsystems::keyboard::KeyboardType,
     /// 大きさの倍率（[`crate::KEYBOARD_SCALE_MIN`]〜[`crate::KEYBOARD_SCALE_MAX`]）。省略で等倍。画面での切り替えはここへ書き戻される。
     pub scale: Option<f32>,
     /// キーの間隔の倍率（[`crate::KEY_GAP_MIN`]〜[`crate::KEY_GAP_MAX`]）。省略で等倍。画面での切り替えはここへ書き戻される。
     pub key_gap: Option<f32>,
+    /// 6 角形の Enter の右側を伸ばす量（1u。0〜[`crate::ENTER_STRETCH_MAX`]、[`crate::ENTER_STRETCH_STEP`] の刻み）。
+    /// 省略で 0（標準の幅）。長方形の Enter の配列では効かない。画面での切り替えはここへ書き戻される。
+    pub enter_stretch: Option<f32>,
     /// キーを押した音を鳴らすか。省略で `true`。画面での切り替えはここへ書き戻される。
     pub key_sound: Option<bool>,
     /// キーを押した音の音量（0〜1。[`kernel::SCALE_STEP`] の刻み）。省略で 1。画面での切り替えはここへ書き戻される。

@@ -5,8 +5,9 @@ use super::Keyboard;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KeyboardType {
-    #[default]
     Full,
+    /// 既定。設定ファイルで種類を選んでいなければこれ。
+    #[default]
     Tenkeyless,
     Compact,
 }
@@ -20,8 +21,9 @@ impl KeyboardType {
             Self::Compact => 15.,
         }
     }
+    /// どの種類も F キーの段があり、その下に隙間を空けずに数字の段が続く。
     pub fn height(self) -> f32 {
-        if self == Self::Compact { 5. } else { 6.5 }
+        6.
     }
 }
 
@@ -77,7 +79,20 @@ impl Keycap {
     }
 }
 
-pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType) -> Vec<Keycap> {
+/// Enter が 6 角形（ISO / JIS）か。
+pub fn stepped_enter(keyboard: &Keyboard) -> bool {
+    keyboard.layout.name == "jp" || iso(keyboard)
+}
+
+fn iso(keyboard: &Keyboard) -> bool {
+    !matches!(keyboard.layout.model(), "pc104" | "jp106" | "kr106")
+}
+
+/// `stretch`（1u）は右端を伸ばす量で、[`Keyboard::stretch`] で整える（6 角形の Enter のときだけ伸ばす）。
+/// メインのキーの右端に並ぶキー（Backspace・Enter・右 Shift・右 Ctrl）を右へ伸ばし、その右のキーを右へずらす。
+/// F キーの段は伸ばさない。
+pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType, stretch: f32) -> Vec<Keycap> {
+    let stretch = keyboard.stretch(stretch);
     let mut caps = Vec::new();
     let mut add = |name: &str, x, y, width, height| {
         if let Some(code) = keyboard.code(name) {
@@ -96,13 +111,13 @@ pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType) -> Vec<Keycap> {
             });
         }
     };
-    let y = if kind == KeyboardType::Compact {
-        0.
-    } else {
-        1.5
-    };
+    let y = 1.;
     let jis = keyboard.layout.name == "jp";
-    let iso = !matches!(keyboard.layout.model(), "pc104" | "jp106" | "kr106");
+    let iso = iso(keyboard);
+    let e = stretch;
+    // 右端に並ぶキー（Backspace・Enter・右 Shift・右 Ctrl）は、共通の右端から左端を引いた幅にする（左端と幅を
+    // 足した右端が、浮動小数点の丸めでも `Keyboard::width` と同じになるように）。
+    let right = 15. + e;
     add("TLDE", 0., y, 1., 1.);
     for i in 1..=12 {
         add(&format!("AE{i:02}"), i as f32, y, 1., 1.);
@@ -110,19 +125,14 @@ pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType) -> Vec<Keycap> {
     if jis {
         add("AE13", 13., y, 1., 1.);
     }
-    add(
-        "BKSP",
-        if jis { 14. } else { 13. },
-        y,
-        if jis { 1. } else { 2. },
-        1.,
-    );
+    let bksp = if jis { 14. } else { 13. };
+    add("BKSP", bksp, y, right - bksp, 1.);
     add("TAB", 0., y + 1., 1.5, 1.);
     for i in 1..=12 {
         add(&format!("AD{i:02}"), 0.5 + i as f32, y + 1., 1., 1.);
     }
     if iso || jis {
-        add("RTRN", 13.5, y + 1., 1.5, 2.);
+        add("RTRN", 13.5, y + 1., right - 13.5, 2.);
     } else {
         add("BKSL", 13.5, y + 1., 1.5, 1.);
     }
@@ -145,13 +155,8 @@ pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType) -> Vec<Keycap> {
     if jis {
         add("AB11", 12.25, y + 3., 1., 1.);
     }
-    add(
-        "RTSH",
-        if jis { 13.25 } else { 12.25 },
-        y + 3.,
-        if jis { 1.75 } else { 2.75 },
-        1.,
-    );
+    let rtsh = if jis { 13.25 } else { 12.25 };
+    add("RTSH", rtsh, y + 3., right - rtsh, 1.);
     for (name, x) in [("LCTL", 0.), ("LWIN", 1.25), ("LALT", 2.5)] {
         add(name, x, y + 4., 1.25, 1.);
     }
@@ -165,59 +170,57 @@ pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType) -> Vec<Keycap> {
         add("SPCE", 3.75, y + 4., 6.25, 1.);
         add("RALT", 10., y + 4., 1.25, 1.);
     }
-    for (name, x) in [("RWIN", 11.25), ("MENU", 12.5), ("RCTL", 13.75)] {
+    for (name, x) in [("RWIN", 11.25), ("MENU", 12.5)] {
         add(name, x, y + 4., 1.25, 1.);
     }
+    add("RCTL", 13.75, y + 4., right - 13.75, 1.);
+    // F キーの段。どの種類も Esc と F1〜F12 を間を空けずに並べ、メインのキーの右端の 1u（伸ばした分も含む）に
+    // パネルのボタン（閉じる）を置く。13 キーでは 2u 余るので、余りの 1u は Esc を伸ばして埋める（Esc は 2u）。
+    add("ESC", 0., 0., 2., 1.);
+    for i in 1..=12 {
+        add(&format!("FK{i:02}"), i as f32 + 1., 0., 1., 1.);
+    }
+    // メインのキー・矢印と上の 9 キー・テンキーの塊の間は 0.5u 空ける。段は数字の段（`y`）に揃える。
     if kind != KeyboardType::Compact {
-        add("ESC", 0., 0., 1., 1.);
-        for i in 1..=12 {
-            add(
-                &format!("FK{i:02}"),
-                i as f32 + 1. + ((i - 1) / 4) as f32 * 0.5,
-                0.,
-                1.,
-                1.,
-            );
-        }
         for (name, x, yy) in [
             ("PRSC", 15.5, 0.),
             ("SCLK", 16.5, 0.),
             ("PAUS", 17.5, 0.),
-            ("INS", 15.5, 1.5),
-            ("HOME", 16.5, 1.5),
-            ("PGUP", 17.5, 1.5),
-            ("DELE", 15.5, 2.5),
-            ("END", 16.5, 2.5),
-            ("PGDN", 17.5, 2.5),
-            ("UP", 16.5, 4.5),
-            ("LEFT", 15.5, 5.5),
-            ("DOWN", 16.5, 5.5),
-            ("RGHT", 17.5, 5.5),
+            ("INS", 15.5, y),
+            ("HOME", 16.5, y),
+            ("PGUP", 17.5, y),
+            ("DELE", 15.5, y + 1.),
+            ("END", 16.5, y + 1.),
+            ("PGDN", 17.5, y + 1.),
+            ("UP", 16.5, y + 3.),
+            ("LEFT", 15.5, y + 4.),
+            ("DOWN", 16.5, y + 4.),
+            ("RGHT", 17.5, y + 4.),
         ] {
-            add(name, x, yy, 1., 1.);
+            add(name, x + e, yy, 1., 1.);
         }
     }
     if kind == KeyboardType::Full {
         for (name, x, yy, w, h) in [
-            ("NMLK", 19., 1.5, 1., 1.),
-            ("KPDV", 20., 1.5, 1., 1.),
-            ("KPMU", 21., 1.5, 1., 1.),
-            ("KPSU", 22., 1.5, 1., 1.),
-            ("KP7", 19., 2.5, 1., 1.),
-            ("KP8", 20., 2.5, 1., 1.),
-            ("KP9", 21., 2.5, 1., 1.),
-            ("KPAD", 22., 2.5, 1., 2.),
-            ("KP4", 19., 3.5, 1., 1.),
-            ("KP5", 20., 3.5, 1., 1.),
-            ("KP6", 21., 3.5, 1., 1.),
-            ("KP1", 19., 4.5, 1., 1.),
-            ("KP2", 20., 4.5, 1., 1.),
-            ("KP3", 21., 4.5, 1., 1.),
-            ("KPEN", 22., 4.5, 1., 2.),
-            ("KP0", 19., 5.5, 2., 1.),
-            ("KPDL", 21., 5.5, 1., 1.),
+            ("NMLK", 19., y, 1., 1.),
+            ("KPDV", 20., y, 1., 1.),
+            ("KPMU", 21., y, 1., 1.),
+            ("KPSU", 22., y, 1., 1.),
+            ("KP7", 19., y + 1., 1., 1.),
+            ("KP8", 20., y + 1., 1., 1.),
+            ("KP9", 21., y + 1., 1., 1.),
+            ("KPAD", 22., y + 1., 1., 2.),
+            ("KP4", 19., y + 2., 1., 1.),
+            ("KP5", 20., y + 2., 1., 1.),
+            ("KP6", 21., y + 2., 1., 1.),
+            ("KP1", 19., y + 3., 1., 1.),
+            ("KP2", 20., y + 3., 1., 1.),
+            ("KP3", 21., y + 3., 1., 1.),
+            ("KPEN", 22., y + 3., 1., 2.),
+            ("KP0", 19., y + 4., 2., 1.),
+            ("KPDL", 21., y + 4., 1., 1.),
         ] {
-            add(name, x, yy, w, h);
+            add(name, x + e, yy, w, h);
         }
     }
     caps
@@ -229,22 +232,25 @@ mod tests {
     use crate::{Database, Layout};
     #[test]
     fn types_have_distinct_keys_and_no_overlaps() {
-        let db = Database::load().unwrap();
-        for layout in ["us", "de", "jp"] {
+        let db = Database::bundled().unwrap();
+        for (layout, stretch) in [("us", 0.), ("de", 0.), ("jp", 0.), ("de", 1.), ("jp", 0.5)] {
             let keyboard = db.keyboard(&Layout::new(layout, "")).unwrap();
             for kind in KeyboardType::ALL {
-                let keys = keyboard.keycaps(kind);
+                let keys = keyboard.keycaps(kind, stretch);
+                let width = keyboard.width(kind, stretch);
+                assert_eq!(width, kind.width() + stretch);
                 assert_eq!(
                     keys.iter().any(|k| k.name == "KP7"),
                     kind == KeyboardType::Full
                 );
+                assert!(keys.iter().any(|k| k.name == "FK12"));
                 assert_eq!(
-                    keys.iter().any(|k| k.name == "FK01"),
+                    keys.iter().any(|k| k.name == "PRSC"),
                     kind != KeyboardType::Compact
                 );
                 for (i, a) in keys.iter().enumerate() {
                     assert!(
-                        a.x + a.width <= kind.width() && a.y + a.height <= kind.height(),
+                        a.x + a.width <= width && a.y + a.height <= kind.height(),
                         "{layout}: {}",
                         a.name
                     );
@@ -267,9 +273,9 @@ mod tests {
 
     #[test]
     fn jis_enter_keeps_the_same_gap_at_the_top_and_the_step() {
-        let db = Database::load().unwrap();
+        let db = Database::bundled().unwrap();
         let keyboard = db.keyboard(&crate::Layout::new("jp", "")).unwrap();
-        let keys = keyboard.keycaps(KeyboardType::Compact);
+        let keys = keyboard.keycaps(KeyboardType::Compact, 0.);
         let enter = keys.iter().find(|k| k.name == "RTRN").unwrap();
         let bracket = keys.iter().find(|k| k.name == "AD12").unwrap();
         let backslash = keys.iter().find(|k| k.name == "BKSL").unwrap();
@@ -293,6 +299,78 @@ mod tests {
             let backslash_right = (backslash.x + backslash.width) * 64. - gap / 2.;
             assert_eq!(top_left - bracket_right, gap);
             assert_eq!(lower_left - backslash_right, gap);
+        }
+    }
+
+    /// 右端を伸ばすと、6 角形の Enter（ISO / JIS）の右側と同じ右端に並ぶキーが伸び、右端が揃ったまま、
+    /// その右のキーがずれる。左側と F キーの段は動かない。長方形の Enter（ANSI）では何も変わらない。
+    #[test]
+    fn stretching_widens_the_stepped_enter_and_the_keys_on_its_right_edge() {
+        let db = Database::bundled().unwrap();
+        let right = |keys: &[Keycap], name: &str| {
+            let key = keys.iter().find(|k| k.name == name).unwrap();
+            key.x + key.width
+        };
+        for (layout, edge) in [
+            ("de", ["BKSP", "RTRN", "RTSH", "RCTL"].as_slice()),
+            ("jp", ["BKSP", "RTRN", "RTSH", "RCTL"].as_slice()),
+        ] {
+            let keyboard = db.keyboard(&Layout::new(layout, "")).unwrap();
+            assert!(keyboard.stepped_enter(), "{layout}");
+            let before = keyboard.keycaps(KeyboardType::Full, 0.);
+            let after = keyboard.keycaps(KeyboardType::Full, 0.75);
+            assert_eq!(keyboard.width(KeyboardType::Full, 0.75), 23.75);
+            for name in edge {
+                assert_eq!(right(&before, name), 15., "{layout}: {name}");
+                assert_eq!(right(&after, name), 15.75, "{layout}: {name}");
+            }
+            for (a, b) in before.iter().zip(&after) {
+                assert_eq!(a.name, b.name);
+                let shift = b.x - a.x;
+                if edge.contains(&a.name.as_str()) {
+                    assert_eq!(
+                        (shift, b.width - a.width),
+                        (0., 0.75),
+                        "{layout}: {}",
+                        a.name
+                    );
+                } else if a.x >= 15. {
+                    assert_eq!((shift, b.width), (0.75, a.width), "{layout}: {}", a.name);
+                } else {
+                    assert_eq!((shift, b.width), (0., a.width), "{layout}: {}", a.name);
+                }
+            }
+        }
+        // 直に呼んでも、伸ばすのは上限（1u）まで。大きすぎる値でキーが重ならない。
+        let keyboard = db.keyboard(&Layout::new("de", "")).unwrap();
+        for (asked, stretch) in [(-1., 0.), (f32::NAN, 0.), (1.5, 1.), (16_777_216., 1.)] {
+            assert_eq!(keyboard.stretch(asked), stretch, "{asked}");
+        }
+        let place = |stretch: f32| -> Vec<_> {
+            keyboard
+                .keycaps(KeyboardType::Full, stretch)
+                .into_iter()
+                .map(|k| (k.name, k.x, k.width))
+                .collect()
+        };
+        assert_eq!(place(16_777_216.), place(1.));
+        let keyboard = db.keyboard(&Layout::new("us", "")).unwrap();
+        assert!(!keyboard.stepped_enter());
+        assert_eq!(keyboard.stretch(1.), 0.);
+        assert_eq!(keyboard.width(KeyboardType::Full, 1.), 23.);
+        let (before, after) = (
+            keyboard.keycaps(KeyboardType::Full, 0.),
+            keyboard.keycaps(KeyboardType::Full, 1.),
+        );
+        // 直に呼んでも ANSI は伸びない。
+        for (a, b) in keycaps(&keyboard, KeyboardType::Full, 1.)
+            .iter()
+            .zip(&after)
+        {
+            assert_eq!((a.x, a.width), (b.x, b.width), "us: {}", a.name);
+        }
+        for (a, b) in before.iter().zip(&after) {
+            assert_eq!((a.x, a.width), (b.x, b.width), "us: {}", a.name);
         }
     }
 }

@@ -5,19 +5,16 @@ use keyboard::{Database, KeyboardType, Layout};
 fn ansi_iso_jis_rows_sizes_and_clusters_match_the_fixtures() {
     let db = Database::load().unwrap();
     for (layout, fixture, counts) in [
-        ("us", include_str!("fixtures/ansi.txt"), [104, 87, 61]),
-        ("de", include_str!("fixtures/iso.txt"), [105, 88, 62]),
-        ("jp", include_str!("fixtures/jis.txt"), [109, 92, 66]),
+        ("us", include_str!("fixtures/ansi.txt"), [104, 87, 74]),
+        ("de", include_str!("fixtures/iso.txt"), [105, 88, 75]),
+        ("jp", include_str!("fixtures/jis.txt"), [109, 92, 79]),
     ] {
         let keyboard = db.keyboard(&Layout::new(layout, "")).unwrap();
         for (kind, count) in KeyboardType::ALL.into_iter().zip(counts) {
-            let caps = keyboard.keycaps(kind);
+            let caps = keyboard.keycaps(kind, 0.);
             assert_eq!(caps.len(), count, "{layout}: {kind:?}");
-            let offset = if kind == KeyboardType::Compact {
-                0.
-            } else {
-                1.5
-            };
+            // F キーの段（どの種類にもある）の下に隙間なく並ぶ。
+            let offset = 1.;
             for (row, line) in fixture.lines().enumerate() {
                 let mut x = 0.;
                 for token in line.split_whitespace() {
@@ -41,19 +38,23 @@ fn ansi_iso_jis_rows_sizes_and_clusters_match_the_fixtures() {
                     x += width;
                 }
             }
+            // F キーの段は組の間を空けずに並び、Esc は 2u（F12 の右端は 14u、その右の 1u はパネルのボタン）。
+            let find = |name: &str| caps.iter().find(|k| k.name == name).unwrap();
+            let (escape, f1, f12) = (find("ESC"), find("FK01"), find("FK12"));
+            assert_eq!((escape.x, escape.y, escape.width), (0., 0., 2.));
+            assert_eq!((f1.x, f1.y), (2., 0.));
+            assert_eq!((f12.x + f12.width, f12.y), (14., 0.));
             if kind != KeyboardType::Compact {
-                let escape = caps.iter().find(|k| k.name == "ESC").unwrap();
-                let f1 = caps.iter().find(|k| k.name == "FK01").unwrap();
-                let up = caps.iter().find(|k| k.name == "UP").unwrap();
-                assert_eq!((escape.x, escape.y), (0., 0.));
-                assert_eq!((f1.x, f1.y), (2., 0.));
-                assert_eq!((up.x, up.y), (16.5, 4.5));
+                let (print, up) = (find("PRSC"), find("UP"));
+                assert_eq!((print.x, print.y), (15.5, 0.));
+                assert_eq!((up.x, up.y), (16.5, 4.));
             }
             if kind == KeyboardType::Full {
                 for (name, expected) in [
-                    ("KP0", (19., 5.5, 2., 1.)),
-                    ("KPAD", (22., 2.5, 1., 2.)),
-                    ("KPEN", (22., 4.5, 1., 2.)),
+                    ("NMLK", (19., 1., 1., 1.)),
+                    ("KP0", (19., 5., 2., 1.)),
+                    ("KPAD", (22., 2., 1., 2.)),
+                    ("KPEN", (22., 4., 1., 2.)),
                 ] {
                     let k = caps.iter().find(|k| k.name == name).unwrap();
                     assert_eq!((k.x, k.y, k.width, k.height), expected);
@@ -91,7 +92,7 @@ fn displayed_keys_produce_the_expected_text_for_every_type() {
             ("jp", "kana", vec!["AD01", "AD02", "AD03"], "タテイ"),
         ] {
             let mut keyboard = db.keyboard(&Layout::new(layout, variant)).unwrap();
-            let keys = keyboard.keycaps(kind);
+            let keys = keyboard.keycaps(kind, 0.);
             let mut text = String::new();
             for name in names {
                 let code = keys.iter().find(|k| k.name == name).unwrap().code;

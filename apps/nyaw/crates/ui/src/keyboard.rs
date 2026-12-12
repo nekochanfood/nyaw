@@ -1,103 +1,26 @@
 //! キーボードは対象パネルにのみ入力を送信する。GPUI / OS への転送は対象パネルが登録する。
 use gpui::{
-    App, AppContext, Context, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    PlatformInput, Window, prelude::*,
+    App, AppContext, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, PlatformInput,
+    Window,
 };
 use kernel::{
-    PanelCommand, PanelId, Vec2,
+    PanelCommand, PanelId,
     subsystems::{
-        keyboard::{KeyboardType, Layout, Stroke},
+        keyboard::{Keyboard, KeyboardType, Layout, Stroke},
         os::keyboard::Settings,
     },
 };
 use std::{collections::HashMap, rc::Rc};
 
+mod keycap;
+mod legend;
+mod panel;
+mod sound;
+mod swap;
 mod view;
+pub use panel::preview;
+use panel::{KeyboardPanel, grab_anchor, home_offset, panel_resolution, panel_size};
 pub use view::{KeyAppearance, KeyboardView};
-
-/// アクション（閉じる等、パネル操作ボタン）の一辺。
-const ACTION_SIZE: f32 = 48.;
-/// フルサイズの F キー段の右端（Pause の右端。1u）。ここからテンキー右端までが空き領域。
-const FULL_FUNCTION_ROW_END_U: f32 = 18.5;
-
-/// キー上部に設けるアクション段（ボタン + キーとの間隔）の高さ。フルサイズはアクションを
-/// テンキー上の空き領域に配置するため、段を設けない。
-fn action_row(kind: KeyboardType) -> f32 {
-    if kind == KeyboardType::Full {
-        0.
-    } else {
-        ACTION_SIZE + design::spacing::SM
-    }
-}
-
-/// アクションを右寄せで配置する領域。子として [`ACTION_SIZE`] 角のボタンを追加する。
-/// フルサイズはテンキー上の空き（F キー段の右）にキー段の高さで重ね、右端のボタンがテンキーの − 列に揃う。
-/// その他はキー上の段。カードの子として、フルサイズはキーより後（上に重ねる）、その他はキーより前に配置する。
-fn action_area(kind: KeyboardType) -> gpui::Div {
-    let area = gpui::div()
-        .flex()
-        .flex_row()
-        .justify_end()
-        .items_center()
-        .gap(gpui::px(design::spacing::SM))
-        .flex_shrink_0();
-    if action_row(kind) == 0. {
-        let free = (KeyboardType::Full.width() - FULL_FUNCTION_ROW_END_U) * view::KEY_UNIT;
-        area.absolute()
-            .top(gpui::px(design::spacing::LG))
-            .right(gpui::px(design::spacing::LG))
-            .w(gpui::px(free))
-            .h(gpui::px(view::KEY_UNIT))
-            .px(gpui::px((view::KEY_UNIT - ACTION_SIZE) / 2.))
-    } else {
-        area.h(gpui::px(ACTION_SIZE))
-    }
-}
-
-/// 種類（`kind`）のキーがちょうど収まるパネル解像度。
-fn panel_resolution(kind: KeyboardType) -> (u32, u32) {
-    let inset = 2. * (design::components::PANEL_MARGIN + design::spacing::LG);
-    (
-        (kind.width() * view::KEY_UNIT + inset).ceil() as u32,
-        (kind.height() * view::KEY_UNIT + inset + action_row(kind)).ceil() as u32,
-    )
-}
-
-/// ホームポジション（F と J の間、G と H の境目）の、キー列左端からの位置（1u。`geometry::keycaps` の AC 段）。
-const HOME_U: f32 = 6.75;
-
-/// コントローラを握ったまま、手首を手の甲側（外側）へ無理なく傾けられる角度（rad）。
-const WRIST_TILT: f32 = 22.5 * std::f32::consts::PI / 180.;
-/// タイピング時の手（コントローラ先端）からキーボードまでの距離（m）。キーボードは頭の前方 0.8m（`TYPING_AT`）、手はその約 35cm 手前。
-// ponytail: 目安の固定値で、合わなければここを調整する。個人に合わせる場合は、起動時の手との距離からサイズを決定する。
-const HAND_DISTANCE: f32 = 0.45;
-/// 等倍（設定のサイズ `keyboard_scale` = 1）の、手首で端まで届くサイズに対する倍率（実機で調整した値）。
-const SIZE_SCALE: f32 = 3.75;
-
-/// 種類（`kind`）と設定のサイズ（`scale`）での標準サイズ（m。UI スケール適用前）。キーサイズは種類によらず統一する。
-/// 等倍は、既定で最も幅広いフルサイズで、ホームポジションに向けた手首を外側へ [`WRIST_TILT`] 傾けると遠い方のキー端に届く
-/// サイズの [`SIZE_SCALE`] 倍。
-fn panel_size(kind: KeyboardType, scale: f32) -> Vec2 {
-    let (w, h) = panel_resolution(kind);
-    let full = KeyboardType::Full.width();
-    let far = HOME_U.max(full - HOME_U) * view::KEY_UNIT;
-    Vec2::new(w as f32, h as f32) * (scale * SIZE_SCALE * HAND_DISTANCE * WRIST_TILT.tan() / far)
-}
-
-/// パネル幅に対する、中心基準のホームポジション横位置（割合）。キー列はパネル左余白の内側から始まる。
-fn home_offset(resolution: (u32, u32)) -> f32 {
-    let left = design::components::PANEL_MARGIN + design::spacing::LG;
-    (left + HOME_U * view::KEY_UNIT) / resolution.0 as f32 - 0.5
-}
-
-/// グラブするとパネル中心ではなくホームポジションを手で移動して頭へ向ける（ホームポジションを中心に角度が付く）。
-/// 位置は幅 `width_m`（m）のパネルのローカル座標（m）。
-fn grab_anchor(resolution: (u32, u32), width_m: f32) -> kernel::Pose {
-    kernel::Pose::new(
-        kernel::vr::Vec3::X * home_offset(resolution) * width_m,
-        kernel::vr::Quat::IDENTITY,
-    )
-}
 
 /// グローバル設定のキーボード種類（設定がなければ既定値）。
 fn keyboard_kind(cx: &App) -> KeyboardType {
@@ -130,6 +53,8 @@ pub struct InputRouting {
     pub active: Option<Session>,
     generation: u64,
     pub error: Option<String>,
+    /// 出したキーボードのパネルと、その中身（[`shown_keyboard`] が読む）。
+    view: Option<(PanelId, gpui::WeakEntity<KeyboardView>)>,
 }
 impl gpui::Global for InputRouting {}
 
@@ -310,26 +235,27 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
     });
     routing.error = None;
     redraw_nav_bar(target, cx);
+    // 幅は配列を読み込むまで分からない（6 角形の Enter なら右端を伸ばす）ので、標準の幅で出し、読み込めたら合わせる。
     let (kind, scale) = (keyboard_kind(cx), preferences::get(cx).keyboard_scale);
-    let (resolution, size) = (panel_resolution(kind), panel_size(kind, scale));
+    let width = kind.width();
+    let (resolution, size) = (
+        panel_resolution(kind, width),
+        panel_size(kind, width, scale),
+    );
     let spec = crate::PanelSpec::spawn(target, move |panel, _, cx| {
         let current = cx.default_global::<InputRouting>().active.as_mut();
-        if let Some(session) = current.filter(|s| s.generation == generation) {
+        let current = current.filter(|s| s.generation == generation);
+        let shown = current.is_some();
+        if let Some(session) = current {
             session.panel = Some(panel);
         } else {
             crate::command(panel, PanelCommand::Close, cx);
         }
-        KeyboardPanel {
-            panel,
-            kind,
-            scale,
-            keyboard: cx.new(|cx| {
-                let mut keyboard = KeyboardView::new(panel, cx);
-                keyboard.target = target;
-                keyboard.show_settings = false;
-                keyboard
-            }),
+        let keyboard = KeyboardPanel::new(panel, target, kind, width, scale, cx);
+        if shown {
+            cx.default_global::<InputRouting>().view = Some((panel, keyboard.keyboard.downgrade()));
         }
+        keyboard
     })
     .sized(size, resolution)
     // 仮想キーボードは独自の閉じるボタン（`close-keyboard`）で閉じる。ナビゲーションバーは付けない。
@@ -362,6 +288,40 @@ pub fn keyboard_visible(target: PanelId, cx: &App) -> bool {
     cx.try_global::<InputRouting>()
         .and_then(|r| r.active)
         .is_some_and(|s| s.target == target)
+}
+
+/// 出しているキーボードが読み込み終えた配列（[`Keyboard`]）を `read` で読む。キーボードを出していない間と、
+/// 配列を読み込んでいる間、読み込みに失敗した後（表示は前の配列のまま）は `None`。キーボードは US 配列で始まり、OS の配列が分かると読み込みなおす。
+pub fn shown_keyboard<R>(cx: &App, read: impl FnOnce(&Keyboard) -> R) -> Option<R> {
+    let routing = cx.try_global::<InputRouting>()?;
+    let panel = routing.active?.panel?;
+    let view = routing
+        .view
+        .as_ref()
+        .filter(|(p, _)| *p == panel)?
+        .1
+        .upgrade()?;
+    let view = view.read(cx);
+    view.keyboard
+        .as_ref()
+        .filter(|_| !view.loading && view.error.is_none())
+        .map(read)
+}
+
+/// 出しているキーボードの読み込みの世代（キーボードを出した回数と、そのキーボードが配列を選んだ回数）。配列が替わって
+/// 戻っても、閉じて同じ配列で出し直しても値は戻らないので、前後で比べれば間に配列を読み込みなおしたことが分かる。
+/// キーボードを出していない間は `None`。
+pub fn shown_generation(cx: &App) -> Option<(u64, u64)> {
+    let routing = cx.try_global::<InputRouting>()?;
+    let session = routing.active?;
+    let panel = session.panel?;
+    let view = routing
+        .view
+        .as_ref()
+        .filter(|(p, _)| *p == panel)?
+        .1
+        .upgrade()?;
+    Some((session.generation, view.read(cx).generation()))
 }
 
 /// ポインタで別の場所を選択した場合のみ一時キーボードを閉じる。
@@ -401,126 +361,6 @@ pub fn panel_hidden(panel: PanelId, cx: &mut App) {
     }
 }
 
-struct KeyboardPanel {
-    panel: PanelId,
-    /// パネルサイズを合わせてある種類（アクションの配置位置もこれで決まる）と、設定のサイズ。
-    kind: KeyboardType,
-    scale: f32,
-    keyboard: gpui::Entity<KeyboardView>,
-}
-impl Render for KeyboardPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = design::Theme::current(cx);
-        let panel = self.panel;
-        // 譲られたら（[`hand_over_os_keyboard`]）打つ先を合わせる。
-        let target = cx
-            .try_global::<InputRouting>()
-            .and_then(|r| r.active)
-            .filter(|s| s.panel == Some(panel))
-            .map(|s| s.target);
-        if let Some(target) = target {
-            self.keyboard.update(cx, |keyboard, cx| {
-                if keyboard.target != target {
-                    keyboard.target = target;
-                    cx.notify();
-                }
-            });
-        }
-        // 種類か設定の大きさが変わったら、キーがちょうど収まる解像度と、その標準の大きさにパネルを変える。
-        // ホームポジションは空間で動かさない（打っている手の下からキーが逃げない）。
-        let (kind, scale) = (keyboard_kind(cx), preferences::get(cx).keyboard_scale);
-        if (kind, scale) != (self.kind, self.scale) {
-            let (to, size) = (panel_resolution(kind), panel_size(kind, scale));
-            (self.kind, self.scale) = (kind, scale);
-            crate::commands(
-                panel,
-                [
-                    PanelCommand::Resize(to.0, to.1),
-                    PanelCommand::FitHeight(size.y),
-                    // 中心を基準に大きさが変わってずれたホームポジションを、元の所へ戻す。
-                    PanelCommand::MoveGrabAnchor(grab_anchor(to, size.x)),
-                ],
-                cx,
-            );
-        }
-        let close = design::components::icon_button(
-            &theme,
-            "close-keyboard",
-            &design::icons::X,
-            i18n::t(cx, "common.close"),
-            design::components::Variant::Default,
-        )
-        .w(gpui::px(ACTION_SIZE))
-        .h(gpui::px(ACTION_SIZE))
-        .on_click(move |_, _, cx| {
-            crate::command(panel, PanelCommand::Close, cx);
-        });
-        let actions = action_area(self.kind).child(close);
-        let card = design::components::card_panel(&theme)
-            .flex()
-            .flex_col()
-            .gap(gpui::px(design::spacing::SM))
-            .p(gpui::px(design::spacing::LG));
-        if action_row(self.kind) == 0. {
-            card.child(self.keyboard.clone()).child(actions)
-        } else {
-            card.child(actions).child(self.keyboard.clone())
-        }
-    }
-}
-
-/// 見本: 召喚したキーボードと同じ地（カードと余白。閉じるボタンとその段は無い）に `keys`（[`KeyboardView::preview`]）を
-/// 載せ、置かれた場所に収まるいちばん大きい縮尺（実寸まで）で、その中央に描く。場所の大きさは呼び出し側が決める。
-/// 地は `keyboard-preview-card`。場所を測ってから組むので、種類や場所の幅が変わってもはみ出さない。
-pub fn preview(keys: &gpui::Entity<KeyboardView>, cx: &App) -> impl IntoElement + use<> {
-    let (theme, kind, keys) = (design::Theme::current(cx), keyboard_kind(cx), keys.clone());
-    gpui::canvas(
-        move |bounds, window, cx| {
-            // 実寸の地（キー + 四方の余白）が場所に収まる倍率。場所が無ければ（開いた直後の窓など）描かない。
-            let pad = design::spacing::LG;
-            let fit = |room: gpui::Pixels, units: f32| {
-                f32::from(room) / (units * view::KEY_UNIT + 2. * pad)
-            };
-            let (width, height) = (bounds.size.width, bounds.size.height);
-            let k = fit(width, kind.width())
-                .min(fit(height, kind.height()))
-                .min(1.);
-            if k.is_nan() || k <= 0. {
-                return None;
-            }
-            let unit = k * view::KEY_UNIT;
-            keys.update(cx, |keys, _| keys.unit = unit);
-            let card = design::components::card(&theme)
-                .debug_selector(|| "keyboard-preview-card".into())
-                .flex_none()
-                .rounded(gpui::px(design::radius::XL * k))
-                .p(gpui::px(pad * k))
-                .child(
-                    gpui::div()
-                        .w(gpui::px(kind.width() * unit))
-                        .h(gpui::px(kind.height() * unit))
-                        .child(keys),
-                );
-            let mut place = gpui::div()
-                .w(width)
-                .h(height)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(card)
-                .into_any_element();
-            place.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
-            Some(place)
-        },
-        |_, place, window, cx| {
-            if let Some(mut place) = place {
-                place.paint(window, cx)
-            }
-        },
-    )
-    .size_full()
-}
-
 fn gpui_key(stroke: &Stroke) -> Keystroke {
     let symbol = stroke.symbols.first().and_then(|s| s.name()).unwrap_or("");
     let key = match symbol {
@@ -555,8 +395,12 @@ fn gpui_key(stroke: &Stroke) -> Keystroke {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        panel::{HAND_DISTANCE, INSET, SIZE_SCALE},
+        *,
+    };
     use gpui::TestAppContext;
+    use kernel::Vec2;
     use std::cell::RefCell;
 
     /// 呼び出し元が閉じても隠れても、キーボードは閉じる（子ではないので自分では消えない）。
@@ -785,7 +629,7 @@ mod tests {
                 let spec = cx.global_mut::<crate::PanelControl>().spawns.pop().unwrap();
                 // パネルの中心から見たキーの並びの左右の端と、出す位置の基準（ホームポジション）（m）。
                 let m_per_px = spec.base_size().x / spec.resolution().0 as f32;
-                let inset = design::components::PANEL_MARGIN + design::spacing::LG;
+                let inset = INSET;
                 let left = (inset - spec.resolution().0 as f32 / 2.) * m_per_px;
                 let right = left + kind.width() * view::KEY_UNIT * m_per_px;
                 let home = spec.typing_center().unwrap();
@@ -825,7 +669,11 @@ mod tests {
                 .spawns
                 .pop()
                 .unwrap();
-            assert_eq!(spec.resolution(), panel_resolution(KeyboardType::Full));
+            // 種類を選んでいなければテンキーレス。
+            assert_eq!(
+                spec.resolution(),
+                panel_resolution(KeyboardType::Tenkeyless, 18.5)
+            );
             opened = Some((spec.base_size(), spec.resolution()));
             crate::PanelRoot::new(spec.build(1, window, cx))
         });
@@ -854,8 +702,8 @@ mod tests {
         let fixed = home(&kernel);
         for (kind, scale) in [
             (KeyboardType::Compact, 1.),
-            (KeyboardType::Tenkeyless, 1.),
-            (KeyboardType::Tenkeyless, 2.),
+            (KeyboardType::Full, 1.),
+            (KeyboardType::Full, 2.),
         ] {
             cx.update(|window, cx| {
                 let current = &mut cx.default_global::<preferences::State>().current;
@@ -863,9 +711,13 @@ mod tests {
                 window.refresh();
             });
             cx.run_until_parked();
-            let (to, size) = (panel_resolution(kind), panel_size(kind, scale));
+            let width = kind.width();
+            let (to, size) = (
+                panel_resolution(kind, width),
+                panel_size(kind, width, scale),
+            );
             assert!(
-                size.abs_diff_eq(panel_size(kind, 1.) * scale, 1e-6),
+                size.abs_diff_eq(panel_size(kind, width, 1.) * scale, 1e-6),
                 "{size}"
             );
             let commands = cx.update(|_, cx| {
@@ -883,7 +735,7 @@ mod tests {
                 [
                     PanelCommand::Resize(to.0, to.1),
                     PanelCommand::FitHeight(size.y),
-                    PanelCommand::MoveGrabAnchor(grab_anchor(to, size.x)),
+                    PanelCommand::MoveGrabAnchorAcross(home_offset(to)),
                 ]
             );
             for command in commands {
@@ -895,46 +747,223 @@ mod tests {
         }
     }
 
-    /// テンキーの上の空きが無い種類では、アクションはキーの上の段に右寄せで並ぶ。
-    /// テンキーの上の空きが無い種類では、アクションはキーの上の段に右寄せで並ぶ。
-    #[gpui::test]
-    fn actions_sit_in_a_row_above_the_keys_without_a_numpad(cx: &mut TestAppContext) {
-        cx.update(crate::install);
-        let db = kernel::subsystems::keyboard::Database::load().unwrap();
-        for kind in [KeyboardType::Tenkeyless, KeyboardType::Compact] {
-            let keyboard = db.keyboard(&Layout::new("us", "")).unwrap();
-            let resolution = panel_resolution(kind);
-            let (_, cx) = cx.add_window_view(|window, cx| {
-                cx.default_global::<preferences::State>().current.keyboard = kind;
-                dismiss_keyboard(cx);
-                show_keyboard(0, KeyboardMode::Persistent, cx);
-                let spec = cx
-                    .default_global::<crate::PanelControl>()
-                    .spawns
-                    .pop()
-                    .unwrap();
-                assert_eq!(spec.resolution(), resolution);
-                let view = spec.build(1, window, cx);
-                let panel = view.clone().downcast::<KeyboardPanel>().unwrap();
-                panel.read(cx).keyboard.clone().update(cx, |view, _| {
-                    view.keyboard = Some(keyboard);
-                    view.loading = false;
-                });
-                crate::PanelRoot::new(view)
+    /// 開いたキーボードのパネル（種類 `kind`、配列 `layout`）を、解像度どおりの窓に出す。
+    fn open<'a>(
+        cx: &'a mut TestAppContext,
+        kind: KeyboardType,
+        layout: &str,
+        stretch: f32,
+    ) -> (&'a mut gpui::VisualTestContext, (u32, u32)) {
+        let db = kernel::subsystems::keyboard::Database::bundled().unwrap();
+        let keyboard = db.keyboard(&Layout::new(layout, "")).unwrap();
+        let resolution = panel_resolution(kind, keyboard.width(kind, stretch));
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let current = &mut cx.default_global::<preferences::State>().current;
+            (current.keyboard, current.enter_stretch) = (kind, stretch);
+            dismiss_keyboard(cx);
+            show_keyboard(0, KeyboardMode::Persistent, cx);
+            let spec = cx
+                .default_global::<crate::PanelControl>()
+                .spawns
+                .pop()
+                .unwrap();
+            let view = spec.build(1, window, cx);
+            let panel = view.clone().downcast::<KeyboardPanel>().unwrap();
+            panel.read(cx).keyboard.clone().update(cx, |view, _| {
+                view.keyboard = Some(keyboard);
+                view.automatic = false;
+                view.loading = false;
             });
-            cx.simulate_resize(gpui::size(
-                gpui::px(resolution.0 as f32),
-                gpui::px(resolution.1 as f32),
-            ));
+            crate::PanelRoot::new(view)
+        });
+        cx.simulate_resize(gpui::size(
+            gpui::px(resolution.0 as f32),
+            gpui::px(resolution.1 as f32),
+        ));
+        cx.run_until_parked();
+        (cx, resolution)
+    }
+
+    /// 出したキーボードが読み込み終えた配列を読める。読み込み中と、閉じた後は読めない。
+    #[gpui::test]
+    fn the_shown_keyboard_is_the_one_that_finished_loading(cx: &mut TestAppContext) {
+        cx.update(crate::install);
+        let (cx, _) = open(cx, KeyboardType::Compact, "de", 0.);
+        let shown = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| shown_keyboard(cx, |k| k.layout.name.clone()))
+        };
+        assert_eq!(shown(cx).as_deref(), Some("de"));
+        cx.update(|_, cx| {
+            let routing = cx.global::<InputRouting>();
+            let view = routing.view.as_ref().unwrap().1.upgrade().unwrap();
+            view.update(cx, |view, _| view.loading = true);
+        });
+        assert_eq!(shown(cx), None);
+        // 読み込み終えた状態から閉じる。閉じたビューを読まないことを確かめる。
+        cx.update(|_, cx| {
+            let routing = cx.global::<InputRouting>();
+            let view = routing.view.as_ref().unwrap().1.upgrade().unwrap();
+            view.update(cx, |view, _| view.loading = false);
+        });
+        assert_eq!(shown(cx).as_deref(), Some("de"));
+        let first = cx.update(|_, cx| shown_generation(cx)).unwrap();
+        cx.update(|_, cx| dismiss_keyboard(cx));
+        assert_eq!(shown(cx), None);
+        assert_eq!(cx.update(|_, cx| shown_generation(cx)), None);
+        // 閉じて出し直したキーボードは、配列を選んだ回数が同じでも、前の世代とは違う。
+        let _panel = cx.update(|window, cx| {
+            show_keyboard(0, KeyboardMode::Persistent, cx);
+            let spec = cx
+                .default_global::<crate::PanelControl>()
+                .spawns
+                .pop()
+                .unwrap();
+            spec.build(1, window, cx)
+        });
+        let again = cx.update(|_, cx| shown_generation(cx)).unwrap();
+        assert_eq!(again.1, first.1, "{first:?} {again:?}");
+        assert_ne!(again, first);
+    }
+
+    /// どの種類も Esc と F1〜F12 を詰めて並べ（13 キーで 2u 余るので Esc を 2u に伸ばす）、F12 の右の 1u（右端を伸ばせば
+    /// その分広い）に、キーの形の閉じるボタンを置く。キーの上に段は設けず、F キーの段の下に隙間なく数字の段が続く。
+    /// 閉じるボタンの右端はメインのキーの右端（Backspace の右端）に揃い、右端を伸ばすと一緒に伸びる。
+    #[gpui::test]
+    fn the_function_row_is_packed_and_closes_from_its_right_end(cx: &mut TestAppContext) {
+        cx.update(crate::install);
+        for kind in KeyboardType::ALL {
+            for (layout, stretch) in [("us", 0.), ("jp", 0.), ("jp", 1.)] {
+                let (cx, _) = open(cx, kind, layout, stretch);
+                let at = format!("{kind:?} {layout} +{stretch}u");
+                let inset = INSET;
+                let keys = cx.debug_bounds("virtual-keyboard").unwrap();
+                assert_eq!(f32::from(keys.origin.y), inset, "{at}");
+                let gap = KeyAppearance::for_type(kind).gap;
+                let [esc, f1, f12, digit, backspace] =
+                    ["key-ESC", "key-FK01", "key-FK12", "key-AE01", "key-BKSP"]
+                        .map(|s| cx.debug_bounds(s).unwrap());
+                assert_eq!(f32::from(esc.size.width), 2. * view::KEY_UNIT - gap, "{at}");
+                assert!(
+                    (f32::from(f1.origin.x - esc.right()) - gap).abs() < 0.01,
+                    "{at}"
+                );
+                assert!(
+                    (f32::from(f12.right() - keys.origin.x) - (14. * view::KEY_UNIT - gap / 2.))
+                        .abs()
+                        < 0.01,
+                    "{at}"
+                );
+                assert!(
+                    (f32::from(digit.origin.y - f1.bottom()) - gap).abs() < 0.01,
+                    "{at}"
+                );
+                // 閉じるボタンはキーと同じ隙間で F12 の右に並び、右端は Backspace の右端（伸ばせば一緒に伸びる）に揃う。
+                let close = cx.debug_bounds("close-keyboard").unwrap();
+                assert!(
+                    (f32::from(close.left() - f12.right()) - gap).abs() < 0.01,
+                    "{at}"
+                );
+                assert!(
+                    (f32::from(close.right() - backspace.right())).abs() < 0.01,
+                    "{at}"
+                );
+                assert_eq!(
+                    (close.top(), close.size.height),
+                    (f12.top(), f12.size.height),
+                    "{at}"
+                );
+                let wide = kind.width() + if layout == "jp" { stretch } else { 0. };
+                assert!(
+                    (f32::from(keys.size.width) - wide * view::KEY_UNIT).abs() < 0.01,
+                    "{at}"
+                );
+            }
+        }
+    }
+
+    /// 6 角形の Enter の配列では、右端を伸ばす設定を変えると、開いているキーボードのパネルも伸ばした幅に合わせる。
+    /// 長方形の Enter の配列では幅は変わらない。
+    #[gpui::test]
+    fn stretching_the_enter_resizes_the_open_keyboard_only_for_a_stepped_enter(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(crate::install);
+        for (layout, wide) in [("jp", 24.), ("us", 23.)] {
+            let (cx, from) = open(cx, KeyboardType::Full, layout, 0.);
+            let take = |cx: &mut gpui::VisualTestContext| {
+                cx.update(|_, cx| {
+                    let control = cx.global_mut::<crate::PanelControl>();
+                    control
+                        .panels
+                        .get_mut(&1)
+                        .map(|p| std::mem::take(&mut p.commands))
+                        .unwrap_or_default()
+                })
+            };
+            take(cx);
+            cx.update(|window, cx| {
+                cx.default_global::<preferences::State>()
+                    .current
+                    .enter_stretch = 1.;
+                window.refresh();
+            });
             cx.run_until_parked();
-            let inset = design::components::PANEL_MARGIN + design::spacing::LG;
-            let close = cx.debug_bounds("close-keyboard").unwrap();
-            assert_eq!(
-                (f32::from(close.origin.y), f32::from(close.right())),
-                (inset, resolution.0 as f32 - inset),
-                "{kind:?}"
+            let commands = take(cx);
+            let to = panel_resolution(KeyboardType::Full, wide);
+            if layout == "jp" {
+                // 幅だけが変わったので、標準の高さへは戻さない（手で変えた大きさを残す）。
+                assert_eq!(
+                    commands,
+                    [
+                        PanelCommand::Resize(to.0, to.1),
+                        PanelCommand::MoveGrabAnchorAcross(home_offset(to)),
+                    ],
+                    "{layout}"
+                );
+                // 手で大きくしたパネルに流しても、高さはそのままで、ホームポジションは空間で動かない。
+                let mut kernel = kernel::Kernel::with_backend(
+                    kernel::vr::mock::MockBackend::default(),
+                    kernel::Config::default(),
+                );
+                let pose = kernel::Pose::new(
+                    kernel::vr::Vec3::new(0.3, 1.1, -0.7),
+                    kernel::vr::Quat::from_rotation_y(0.4),
+                );
+                let size = panel_size(KeyboardType::Full, 23., 1.) * 1.3;
+                let id = kernel.add_panel("keyboard", pose, size, from).unwrap();
+                kernel.apply(
+                    id,
+                    PanelCommand::GrabAnchor(Some(grab_anchor(from, size.x))),
+                );
+                let home = |kernel: &kernel::Kernel<kernel::vr::mock::MockBackend>| {
+                    let panel = kernel.panel(id);
+                    (panel.pose * panel.grab_anchor.unwrap()).position
+                };
+                let fixed = home(&kernel);
+                for command in commands {
+                    kernel.apply(id, command);
+                }
+                let panel = kernel.panel(id);
+                assert!((panel.size.y - size.y).abs() < 1e-6, "{}", panel.size);
+                assert!(
+                    (panel.size.x - size.x * to.0 as f32 / from.0 as f32).abs() < 1e-6,
+                    "{}",
+                    panel.size
+                );
+                assert!(home(&kernel).abs_diff_eq(fixed, 1e-5));
+            } else {
+                assert!(
+                    !commands
+                        .iter()
+                        .any(|c| matches!(c, PanelCommand::Resize(..))),
+                    "{layout}: {commands:?}"
+                );
+            }
+            let keys = cx.debug_bounds("virtual-keyboard").unwrap();
+            assert!(
+                (f32::from(keys.size.width) - wide * view::KEY_UNIT).abs() < 0.01,
+                "{layout}"
             );
-            assert!(close.bottom() <= cx.debug_bounds("virtual-keyboard").unwrap().origin.y);
         }
     }
 
@@ -943,14 +972,14 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         cx.update(crate::install);
-        let db = kernel::subsystems::keyboard::Database::load().unwrap();
+        let db = kernel::subsystems::keyboard::Database::bundled().unwrap();
         let keyboard = db.keyboard(&Layout::new("jp", "")).unwrap();
         let names: Vec<_> = keyboard
-            .keycaps(kernel::subsystems::keyboard::KeyboardType::Full)
+            .keycaps(KeyboardType::Tenkeyless, 0.)
             .into_iter()
             .map(|k| k.name)
             .collect();
-        let resolution = panel_resolution(KeyboardType::Full);
+        let resolution = panel_resolution(KeyboardType::Tenkeyless, 18.5);
         let (_, cx) = cx.add_window_view(|window, cx| {
             show_keyboard(0, KeyboardMode::Persistent, cx);
             let spec = cx
@@ -977,12 +1006,9 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds("keyboard-error").is_none());
         let keys = cx.debug_bounds("virtual-keyboard").unwrap();
-        let inset = design::components::PANEL_MARGIN + design::spacing::LG;
+        let inset = INSET;
         assert_eq!(f32::from(keys.origin.x), inset);
-        assert_eq!(
-            f32::from(keys.origin.y),
-            inset + action_row(KeyboardType::Full)
-        );
+        assert_eq!(f32::from(keys.origin.y), inset);
         assert!(f32::from(keys.right()) <= resolution.0 as f32 - inset);
         assert!(f32::from(keys.bottom()) <= resolution.1 as f32 - inset);
         for name in &names {
@@ -994,7 +1020,7 @@ mod tests {
                 "{name}"
             );
         }
-        // フルサイズの X ボタンはキーの並びの右上（テンキーの上の空き）に収まり、どのキーにも重ならない。
+        // 閉じるボタンはキーの並びの中（F12 の右）に収まり、どのキーにも重ならない。
         let close = cx.debug_bounds("close-keyboard").unwrap();
         assert!(close.top_right().x <= keys.right() && close.origin.y >= keys.origin.y);
         for name in &names {

@@ -59,7 +59,7 @@ fn every_table_is_a_crate_table() {
 fn defaults_match_an_empty_file() {
     let d = Preferences::default();
     assert_eq!(load(""), d);
-    assert_eq!(d.keyboard, KeyboardType::Full);
+    assert_eq!(d.keyboard, KeyboardType::Tenkeyless);
     assert_eq!((d.keyboard_scale, d.key_gap), (1.0, 1.0));
     assert_eq!((d.key_sound, d.key_sound_volume), (true, 1.0));
     assert_eq!((d.tooltips, d.tap_sound, d.hover_sound), (true, true, true));
@@ -156,7 +156,7 @@ fn values_parse_and_reject_unknown_names() {
 #[test]
 fn file_values_are_clamped_on_load() {
     let p = load(
-        "[keyboard]\nscale = 7.0\nkey_gap = -3.0\nkey_sound = false\nkey_sound_volume = 3.0\n\
+        "[keyboard]\nscale = 7.0\nkey_gap = -3.0\nenter_stretch = 3.0\nkey_sound = false\nkey_sound_volume = 3.0\n\
          [design]\ntext_scale = 7.0\nbold_text = true\nreduce_motion = true\n\
          [dashboard]\ndistance = -1.0\nheight = 3.0\n[ui]\nhover_sound = false",
     );
@@ -165,6 +165,7 @@ fn file_values_are_clamped_on_load() {
         (KEYBOARD_SCALE_MAX, KEY_GAP_MIN)
     );
     assert_eq!((p.key_sound, p.key_sound_volume), (false, 1.0));
+    assert_eq!(p.enter_stretch, ENTER_STRETCH_MAX);
     assert_eq!((p.text_scale, p.bold_text), (TEXT_SCALE_MAX, true));
     assert!(p.reduce_motion);
     assert_eq!(
@@ -188,6 +189,27 @@ fn changes_stay_in_range() {
         p.apply(Preference::KeyboardScale(given));
         p.apply(Preference::KeyGap(given));
         assert_eq!((p.keyboard_scale, p.key_gap), (scale, gap), "{given}");
+    }
+    assert_eq!(Preferences::default().enter_stretch, 0.0);
+    for (given, stretch) in [
+        (0.3, 0.25),
+        (0.4, 0.5),
+        (9.0, ENTER_STRETCH_MAX),
+        (-1.0, 0.0),
+        (f32::NAN, 0.0),
+    ] {
+        let writes = p.apply(Preference::EnterStretch(given));
+        assert_eq!(p.enter_stretch, stretch, "{given}");
+        // 保存するのも補正した値。
+        assert_eq!(
+            writes,
+            vec![(
+                "keyboard",
+                "enter_stretch",
+                toml::Value::Float(stretch.into())
+            )],
+            "{given}"
+        );
     }
     p.apply(Preference::KeySoundVolume(0.44));
     assert!((p.key_sound_volume - 0.4).abs() < 1e-6 && p.key_sound);

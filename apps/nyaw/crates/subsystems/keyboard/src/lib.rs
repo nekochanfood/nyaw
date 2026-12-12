@@ -1,14 +1,15 @@
 //! xkeyboard-config に基づくキー配列・文字マッピング・トグル状態。OS への入力送信先は UI が決定する。
 use std::{
     collections::BTreeMap,
-    fs, io,
-    path::PathBuf,
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
     sync::{Arc, OnceLock},
     thread,
 };
 
 use kbvm::{
-    Components, Keycode, Keysym,
+    Components, Keycode, Keysym, ModifierMask,
     lookup::LookupTable,
     state_machine::{Direction, State, StateMachine},
     xkb::{
@@ -19,7 +20,12 @@ use kbvm::{
 };
 
 pub mod geometry;
+mod legend;
 pub use geometry::{KeyShape, KeyboardType, Keycap};
+pub use legend::{KeyIcon, Latch, Legend, Script, hiragana};
+
+/// 6 角形の Enter の右端を伸ばせる上限（1u。[`Keyboard::stretch`]）。設定の上限（`preferences::ENTER_STRETCH_MAX`）と同じ。
+pub const MAX_STRETCH: f32 = 1.;
 
 include!(concat!(env!("OUT_DIR"), "/data.rs"));
 
@@ -92,6 +98,11 @@ impl Layout {
         }
     }
 
+    /// かなを直に入力する配列（`jp(kana)` と、それを取り込む `jp(mac)`）。刻印は主をかな、補助を英字にする。
+    pub fn kana_input(&self) -> bool {
+        self.name == "jp" && matches!(self.variant.as_str(), "kana" | "mac")
+    }
+
     pub fn model(&self) -> &'static str {
         match self.name.as_str() {
             "jp" => "jp106",
@@ -130,9 +141,59 @@ impl Database {
                 continue;
             }
             fs::create_dir_all(path.parent().unwrap())?;
-            fs::write(path, bytes)?;
+            // 別のプロセス（同時に起動したアプリやテスト）が書きかけのファイルを読まないよう、別名に書いてから置き換える。
+            let partial = Self::write_partial(&path, bytes)?;
+            if let Err(error) = fs::rename(&partial, &path) {
+                let _ = fs::remove_file(&partial);
+                // 置き換えられなくても（Windows で読み中など）、別のプロセスが同じ内容を書き終えていればよい。
+                if !fs::read(&path).is_ok_and(|now| now == *bytes) {
+                    return Err(error);
+                }
+            }
         }
         Ok(root)
+    }
+
+    /// `path` と同じディレクトリに、まだ無い名前の別名のファイルを作って `bytes` を書き、その名前を返す。PID が同じ
+    /// 別のプロセス（別の PID 名前空間から同じ設定ディレクトリを使う場合）とも同じファイルを共有しないよう、作るときに
+    /// 既にあれば別の名前で作り直す。書けなければ、途中まで書いたファイルを消して元のエラーを返す。
+    fn write_partial(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+        let name = path.file_name().unwrap().to_string_lossy();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        for attempt in 0u32.. {
+            let partial = path.with_file_name(format!(
+                ".{name}.{}.{nanos}.{attempt}.partial",
+                std::process::id()
+            ));
+            let mut file = match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&partial)
+            {
+                Ok(file) => file,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists && attempt < 100 => {
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            return match file.write_all(bytes) {
+                Ok(()) => Ok(partial),
+                Err(error) => {
+                    drop(file);
+                    let _ = fs::remove_file(&partial);
+                    Err(error)
+                }
+            };
+        }
+        unreachable!()
+    }
+
+    /// テスト用。同梱の配列データ（`data`）をそのまま読み、ユーザーの設定ディレクトリへ展開しない。
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn bundled() -> io::Result<Self> {
+        Self::at(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data"))
     }
 
     fn at(root: PathBuf) -> io::Result<Self> {
@@ -219,31 +280,72 @@ impl Database {
         let mut keys = self.physical_keys.clone();
         keys.extend(source_keys);
         let builder = keymap.to_builder();
-        let alphabet = if layout.name == "jp" && layout.variant == "kana" {
-            Some(
-                compile(&self.context, &Layout::new("jp", ""), "jp106")?
-                    .to_builder()
-                    .build_lookup_table(),
-            )
-        } else {
-            None
-        };
+        let lookup = builder.build_lookup_table();
+        let script = self.script(layout, &lookup, &keys)?;
         let machine = builder.build_state_machine();
         let state = machine.create_state();
         Ok(Keyboard {
             layout: layout.clone(),
-            lookup: builder.build_lookup_table(),
+            lookup,
             machine,
             state,
             components: Components::default(),
             held: Vec::new(),
+            held_as_caps: Vec::new(),
             shift_once: false,
             keys,
             compose: self.compose.clone(),
             compose_state: self.compose.create_state(),
             system_locks: (false, false),
-            alphabet,
+            script,
         })
+    }
+
+    /// 配列 `layout` に併記する文字体系（[`Script`]）。日本語の配列はかな（かな入力の配列は英字）、ラテン文字以外の
+    /// 配列は US 配列の英字。
+    fn script(
+        &self,
+        layout: &Layout,
+        lookup: &LookupTable,
+        keys: &BTreeMap<String, Keycode>,
+    ) -> Result<Option<legend::ScriptTable>, String> {
+        if layout.name == "kr" {
+            let hangul = legend::LETTER_KEYS
+                .iter()
+                .zip(legend::HANGUL)
+                .filter_map(|(name, jamo)| Some((keys.get(*name)?.to_evdev(), jamo)))
+                .collect();
+            return Ok(Some(legend::ScriptTable {
+                table: None,
+                hangul,
+                script: Script::Hangul,
+            }));
+        }
+        let (other, model, script) = if layout.name == "jp" {
+            if layout.kana_input() {
+                (Layout::new("jp", ""), "jp106", Script::Latin)
+            } else {
+                (Layout::new("jp", "kana"), "jp106", Script::Kana)
+            }
+        } else if legend::non_latin(
+            lookup,
+            legend::LETTER_KEYS
+                .iter()
+                .filter_map(|name| keys.get(*name).copied()),
+        ) {
+            (Layout::new("us", ""), "pc105", Script::Latin)
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(legend::ScriptTable {
+            table: Some(
+                compile(&self.context, &other, model)?
+                    .to_builder()
+                    .build_lookup_table(),
+            ),
+            hangul: BTreeMap::new(),
+            script,
+        }))
     }
 }
 
@@ -267,6 +369,10 @@ impl Stroke {
     }
 }
 
+/// Caps Lock と Num Lock のキーの evdev のキーコード。
+const CAPS_LOCK: u16 = 58;
+const NUM_LOCK: u16 = 69;
+
 pub struct Keyboard {
     pub layout: Layout,
     lookup: LookupTable,
@@ -274,40 +380,119 @@ pub struct Keyboard {
     state: State,
     components: Components,
     held: Vec<(Keycode, bool)>,
+    /// 押した時点で `Caps_Lock` だった Shift（de(neo) の両 Shift）。押している間の役割は、この記録で決める。
+    held_as_caps: Vec<Keycode>,
     shift_once: bool,
     keys: BTreeMap<String, Keycode>,
     compose: Arc<kbvm::xkb::compose::ComposeTable>,
     compose_state: kbvm::xkb::compose::State,
     system_locks: (bool, bool),
-    alphabet: Option<LookupTable>,
+    script: Option<legend::ScriptTable>,
 }
 
 impl Keyboard {
+    /// OS のロック（Caps Lock・Num Lock）が変わったとき、そのロックだけを OS に合わせる。
     pub fn sync_locks(&mut self, caps: bool, num: bool) {
-        for (code, before, after) in [
-            (58, self.system_locks.0, caps),
-            (69, self.system_locks.1, num),
+        // 合わせるのは、OS で値が変わったロックだけ。OS の別の設定（配列や別のロック）が変わっただけで、仮想
+        // キーボードで切り替えたロックを OS の値に戻さないため。打つかどうかは、前回の OS の値ではなく今のロックの
+        // 状態と比べて決める。仮想キーボードで先にロックしていたキーを、OS が後から追い付いたときに打って解除しないため。
+        let (was_caps, was_num) = self.system_locks;
+        for (code, changed, mask, after, lock) in [
+            (
+                CAPS_LOCK,
+                was_caps != caps,
+                ModifierMask::LOCK,
+                caps,
+                "Caps_Lock",
+            ),
+            (
+                NUM_LOCK,
+                was_num != num,
+                ModifierMask::MOD2,
+                num,
+                "Num_Lock",
+            ),
         ] {
-            if before != after {
-                let held = self.is_on(code);
+            let differs = |k: &Self| (k.components.mods_locked.0 & mask.0 != 0) != after;
+            if changed && differs(self) {
+                // JIS 配列のこのキーは英数で、Shift を押しているときだけ Caps Lock になる。今の状態でロックを
+                // 切り替えないキーなら、Shift を押した状態で打つ。どちらでもロックにならない配列（Caps のキーが
+                // 別の働きをする配列）では打たない。
+                let plain = self.toggles(code, self.components.mods, lock);
+                let shifted = !plain
+                    && self.toggles(
+                        code,
+                        ModifierMask(self.components.mods.0 | ModifierMask::SHIFT.0),
+                        lock,
+                    );
+                if !plain && !shifted {
+                    continue;
+                }
                 let key = Keycode::from_evdev(u32::from(code));
-                if held {
+                let shift = shifted.then(|| self.keys.get("LFSH").copied()).flatten();
+                // 仮想キーボードで押したままのロックキーは、離してから打ち直す。押したまま打つと、ロックの解除は次に
+                // 離すまで起きない。押した時点でロックしていたキーは離すだけで解除されるので、離した後のロックが
+                // OS と同じなら打たない。
+                if let Some(index) = self.held.iter().position(|(k, _)| *k == key) {
+                    self.held.remove(index);
                     self.event(key, Direction::Up);
+                    if !differs(self) {
+                        continue;
+                    }
+                }
+                if let Some(shift) = shift {
+                    self.event(shift, Direction::Down);
                 }
                 self.event(key, Direction::Down);
-                if !held {
-                    self.event(key, Direction::Up);
+                self.event(key, Direction::Up);
+                if let Some(shift) = shift {
+                    self.event(shift, Direction::Up);
                 }
             }
         }
         self.system_locks = (caps, num);
     }
+
+    /// 修飾キーの状態 `mods` でキー `code` を打つと、ロックキー `lock`（`Caps_Lock` など）として働くか。
+    fn toggles(&self, code: u16, mods: ModifierMask, lock: &str) -> bool {
+        self.lookup
+            .lookup(
+                self.components.group,
+                mods,
+                Keycode::from_evdev(u32::from(code)),
+            )
+            .into_iter()
+            .any(|s| s.keysym().name() == Some(lock))
+    }
     pub fn code(&self, name: &str) -> Option<u16> {
         self.keys.get(name).map(|k| k.to_evdev() as u16)
     }
 
-    pub fn keycaps(&self, kind: KeyboardType) -> Vec<Keycap> {
-        geometry::keycaps(self, kind)
+    /// 種類（`kind`）のキーの並び。Enter が 6 角形（ISO / JIS）なら、右端を `stretch`（1u）だけ伸ばす
+    /// （[`Keyboard::stretch`]）。
+    pub fn keycaps(&self, kind: KeyboardType, stretch: f32) -> Vec<Keycap> {
+        geometry::keycaps(self, kind, stretch)
+    }
+
+    /// Enter が 6 角形（ISO / JIS の 2 段の Enter）か。
+    pub fn stepped_enter(&self) -> bool {
+        geometry::stepped_enter(self)
+    }
+
+    /// 右端を伸ばす量（1u）。Enter が 6 角形のときだけ `stretch` を 0〜[`MAX_STRETCH`] に収めた値（数でない値は 0）、
+    /// 長方形の Enter（ANSI）では 0。伸ばすと Enter の右側と、同じ右端に並ぶキー（Backspace・右 Shift・右 Ctrl）が
+    /// 伸び、その右のキー（矢印・ナビゲーション・テンキー）はその分右へずれる。
+    pub fn stretch(&self, stretch: f32) -> f32 {
+        if self.stepped_enter() && stretch.is_finite() {
+            stretch.clamp(0., MAX_STRETCH)
+        } else {
+            0.
+        }
+    }
+
+    /// 種類（`kind`）で右端を `stretch` 伸ばした、キーの並びの幅（1u）。
+    pub fn width(&self, kind: KeyboardType, stretch: f32) -> f32 {
+        kind.width() + self.stretch(stretch)
     }
 
     pub fn is_on(&self, code: u16) -> bool {
@@ -328,67 +513,126 @@ impl Keyboard {
             .collect()
     }
 
+    /// キーの名前（今の状態で入力される文字）。長い名前は、キーに収まるよう一般的な刻印の略称にする。
     pub fn label(&self, code: u16) -> String {
         self.symbols(code)
             .into_iter()
-            .map(|sym| match sym.name().unwrap_or("") {
-                "space" => "Space".into(),
-                "Tab" | "ISO_Left_Tab" => "Tab".into(),
-                "Return" => "Enter".into(),
-                "BackSpace" => "⌫".into(),
-                "Shift_L" | "Shift_R" => "Shift".into(),
-                "Control_L" | "Control_R" => "Ctrl".into(),
-                "Super_L" | "Super_R" => "Super".into(),
-                "Alt_L" | "Alt_R" => "Alt".into(),
-                "ISO_Level3_Shift" => "AltGr".into(),
-                "ISO_Level5_Shift" => "Level 5".into(),
-                "Caps_Lock" => "Caps Lock".into(),
-                "Num_Lock" => "Num".into(),
-                "Scroll_Lock" => "Scroll".into(),
-                "Zenkaku_Hankaku" | "Kanji" => "Han/Zen".into(),
-                "Muhenkan" => "無変換".into(),
-                "Henkan_Mode" => "変換".into(),
-                "Hiragana_Katakana" => "かな".into(),
-                "Eisu_toggle" => "英数".into(),
-                "Escape" => "Esc".into(),
-                "Left" | "KP_Left" => "←".into(),
-                "Right" | "KP_Right" => "→".into(),
-                "Up" | "KP_Up" => "↑".into(),
-                "Down" | "KP_Down" => "↓".into(),
-                "KP_Enter" => "Enter".into(),
-                "KP_Divide" => "/".into(),
-                "KP_Multiply" => "*".into(),
-                "KP_Add" => "+".into(),
-                "KP_Subtract" => "−".into(),
-                name => sym
-                    .char()
-                    .filter(|c| !c.is_control())
-                    .map(|c| c.to_string())
-                    .unwrap_or_else(|| name.trim_start_matches("KP_").replace('_', " ")),
-            })
+            .map(Self::symbol_label)
             .collect::<Vec<_>>()
             .join(" ")
     }
 
-    /// かな入力中に限り、優先するかな表記とは別にローマ字のラベルも返す。
-    pub fn alphabet_label(&self, code: u16) -> Option<String> {
-        let alphabet = self.alphabet.as_ref()?;
-        let label: String = alphabet
-            .lookup(
-                self.components.group,
-                self.components.mods,
-                Keycode::from_evdev(u32::from(code)),
-            )
-            .into_iter()
-            .filter_map(|s| s.keysym().char())
-            .filter(|c| !c.is_control())
-            .collect();
-        let primary = self.label(code);
-        (!label.is_empty() && label != primary).then_some(label)
+    pub(crate) fn symbol_label(sym: Keysym) -> String {
+        match sym.name().unwrap_or("") {
+            // 割り当ての無いキーは何も刻印しない。
+            "VoidSymbol" | "NoSymbol" => String::new(),
+            "space" => "Space".into(),
+            "Tab" | "ISO_Left_Tab" => "Tab".into(),
+            "Return" | "ISO_Enter" => "Enter".into(),
+            "BackSpace" => "⌫".into(),
+            "Shift_L" | "Shift_R" => "Shift".into(),
+            "Control_L" | "Control_R" => "Ctrl".into(),
+            "Super_L" | "Super_R" => "Super".into(),
+            "Hyper_L" | "Hyper_R" => "Hyper".into(),
+            "Meta_L" | "Meta_R" => "Meta".into(),
+            "Alt_L" | "Alt_R" => "Alt".into(),
+            "ISO_Level3_Shift" | "ISO_Level3_Latch" | "ISO_Level3_Lock" | "Mode_switch" => {
+                "AltGr".into()
+            }
+            "ISO_Level5_Shift" | "ISO_Level5_Latch" | "ISO_Level5_Lock" => "Lv5".into(),
+            "ISO_Group_Shift" | "ISO_Group_Latch" | "ISO_Group_Lock" | "ISO_Next_Group"
+            | "ISO_Prev_Group" | "ISO_First_Group" | "ISO_Last_Group" => "Grp".into(),
+            "Kana_Lock" | "Kana_Shift" => "かな".into(),
+            // X サーバーの操作（画面モードの切り替えと入力の掴みの解除）。
+            "XF86Prev_VMode" => "VM−".into(),
+            "XF86Next_VMode" => "VM+".into(),
+            "XF86Ungrab" | "XF86ClearGrab" => "Grab".into(),
+            "Caps_Lock" => "Caps Lock".into(),
+            "Shift_Lock" => "Lock".into(),
+            "Num_Lock" => "NumLk".into(),
+            "Scroll_Lock" => "ScrLk".into(),
+            "Zenkaku_Hankaku" | "Kanji" => "Han/Zen".into(),
+            "Muhenkan" => "無変換".into(),
+            "Henkan_Mode" => "変換".into(),
+            "Hiragana_Katakana" => "かな".into(),
+            "Eisu_toggle" => "英数".into(),
+            "Hangul" => "한/영".into(),
+            "Hangul_Hanja" => "한자".into(),
+            "Escape" => "Esc".into(),
+            "Multi_key" => "Cmps".into(),
+            "Print" => "PrtSc".into(),
+            "Sys_Req" => "SysRq".into(),
+            "Break" => "Brk".into(),
+            "Insert" | "KP_Insert" => "Ins".into(),
+            "Delete" | "KP_Delete" => "Del".into(),
+            "KP_Home" => "Home".into(),
+            "KP_End" => "End".into(),
+            "Prior" | "Page_Up" | "KP_Prior" | "KP_Page_Up" => "PgUp".into(),
+            "Next" | "Page_Down" | "KP_Next" | "KP_Page_Down" => "PgDn".into(),
+            "KP_Begin" => "Clear".into(),
+            "Left" | "KP_Left" => "←".into(),
+            "Right" | "KP_Right" => "→".into(),
+            "Up" | "KP_Up" => "↑".into(),
+            "Down" | "KP_Down" => "↓".into(),
+            "KP_Enter" => "Enter".into(),
+            "KP_Divide" => "/".into(),
+            "KP_Multiply" => "*".into(),
+            "KP_Add" => "+".into(),
+            "KP_Subtract" => "−".into(),
+            // 点字の配列（braille）の点のキー。点の番号を刻印する。
+            name if name.starts_with("braille_dot_") => {
+                format!("Dot {}", name.trim_start_matches("braille_dot_"))
+            }
+            name => legend::glyph(sym).unwrap_or_else(|| {
+                // 見えない字（ゼロ幅の結合子・空白など。`af` の `TLDE` は U+200D）は刻印しない。
+                if sym.char().is_some_and(|c| !c.is_control()) {
+                    return String::new();
+                }
+                name.trim_start_matches("KP_")
+                    .trim_start_matches("XF86")
+                    .replace('_', " ")
+            }),
+        }
     }
 
     pub fn symbol_name(&self, code: u16) -> Option<&'static str> {
         self.symbols(code).first().and_then(|s| s.name())
+    }
+
+    /// 修飾を除いた状態の記号の名前。Alt などで記号が変わるキー（jp の PrtSc は Alt と押すと `Execute`）も、
+    /// キーの種類はこれで見分ける。
+    pub(crate) fn base_symbol_name(&self, code: u16) -> Option<&'static str> {
+        self.lookup
+            .lookup(
+                self.components.group,
+                ModifierMask::NONE,
+                Keycode::from_evdev(u32::from(code)),
+            )
+            .into_iter()
+            .next()
+            .and_then(|s| s.keysym().name())
+    }
+
+    /// Shift のキーか。Shift を押している間は別の記号になるキーもある（de(neo) の左 Shift は、Shift と押すと
+    /// `Caps_Lock`）ため、Shift を除いた状態の記号で見分ける。押している Shift を離す・固定する判定がこれに従う。
+    pub fn is_shift(&self, code: u16) -> bool {
+        let mods = ModifierMask(self.components.mods.0 & !ModifierMask::SHIFT.0);
+        self.lookup
+            .lookup(
+                self.components.group,
+                mods,
+                Keycode::from_evdev(u32::from(code)),
+            )
+            .into_iter()
+            .next()
+            .and_then(|s| s.keysym().name())
+            .is_some_and(|name| matches!(name, "Shift_L" | "Shift_R"))
+    }
+
+    /// Caps Lock として押したまま保持している Shift か（de(neo) で、反対側の Shift を押した状態で押した Shift）。
+    pub(crate) fn is_held_as_caps(&self, code: u16) -> bool {
+        let key = Keycode::from_evdev(u32::from(code));
+        self.held_as_caps.contains(&key) && self.held.iter().any(|(k, _)| *k == key)
     }
 
     pub fn is_toggle(&self, code: u16) -> bool {
@@ -408,7 +652,8 @@ impl Keyboard {
 
     fn stroke(&mut self, code: u16) -> Stroke {
         let symbols = self.symbols(code);
-        let mods = self.components.mods.0;
+        let mods = self.components.mods;
+        let has = |mask: ModifierMask| mods.0 & mask.0 != 0;
         let mut stroke = Stroke {
             code,
             held: self
@@ -418,10 +663,10 @@ impl Keyboard {
                 .filter(|k| *k != code)
                 .collect(),
             symbols,
-            control: mods & 4 != 0,
-            alt: mods & 8 != 0,
-            super_key: mods & 64 != 0,
-            shift: mods & 1 != 0,
+            control: has(ModifierMask::CONTROL),
+            alt: has(ModifierMask::MOD1),
+            super_key: has(ModifierMask::MOD4),
+            shift: has(ModifierMask::SHIFT),
             ..Stroke::default()
         };
         if !stroke.shortcut() {
@@ -452,16 +697,21 @@ impl Keyboard {
     /// 単独入力は on → off、組み合わせに使用した解除はストロークを生成しない。
     pub fn click(&mut self, code: u16) -> Option<Stroke> {
         let key = Keycode::from_evdev(u32::from(code));
-        let shift = self
-            .symbols(code)
-            .iter()
-            .any(|s| matches!(s.name(), Some("Shift_L" | "Shift_R")));
+        // 押していない反対側の Shift が今 `Caps_Lock` なら（de(neo) の両 Shift）、Shift の固定ではなく Caps Lock の
+        // 操作として XKB に渡す。押している Shift の再押下は、押した時点の役割に従う（Shift として押したキーは、
+        // 今 `Caps_Lock` でも固定の操作。Caps Lock として押したキーは、Caps Lock キーとして離す）。
+        let caps = if self.held.iter().any(|(k, _)| *k == key) {
+            self.held_as_caps.contains(&key)
+        } else {
+            self.symbols(code)
+                .iter()
+                .any(|s| s.name() == Some("Caps_Lock"))
+        };
+        let shift = self.is_shift(code) && !caps;
+        // Shift として押している Shift があれば、単押し → 固定 → 解除と進める（Caps Lock として押した Shift は数えない）。
         if shift
             && self.held.iter().any(|(held, _)| {
-                matches!(
-                    self.symbol_name(held.to_evdev() as u16),
-                    Some("Shift_L" | "Shift_R")
-                )
+                !self.held_as_caps.contains(held) && self.is_shift(held.to_evdev() as u16)
             })
         {
             if self.shift_once {
@@ -493,6 +743,10 @@ impl Keyboard {
         if self.is_toggle(code) {
             self.event(key, Direction::Down);
             self.held.push((key, false));
+            self.held_as_caps.retain(|k| *k != key);
+            if caps {
+                self.held_as_caps.push(key);
+            }
             if shift {
                 self.shift_once = true;
             }
@@ -517,11 +771,17 @@ impl Keyboard {
         let mut retained = Vec::new();
         for (key, used) in std::mem::take(&mut self.held) {
             let code = key.to_evdev() as u16;
-            let name = self.symbol_name(code);
-            let release = if shift_only {
-                matches!(name, Some("Shift_L" | "Shift_R"))
+            // Caps Lock として押した Shift（de(neo)）は、ほかのロックキーと同じく押したまま残す。
+            let release = if self.held_as_caps.contains(&key) {
+                false
+            } else if shift_only {
+                self.is_shift(code)
             } else {
-                !matches!(name, Some("Caps_Lock" | "Num_Lock" | "Scroll_Lock"))
+                self.is_shift(code)
+                    || !matches!(
+                        self.symbol_name(code),
+                        Some("Caps_Lock" | "Num_Lock" | "Scroll_Lock")
+                    )
             };
             if release {
                 self.event(key, Direction::Up);
@@ -538,6 +798,7 @@ impl Keyboard {
         self.state = self.machine.create_state();
         self.components = Components::default();
         self.held.clear();
+        self.held_as_caps.clear();
         self.shift_once = false;
         self.compose_state = self.compose.create_state();
         self.system_locks = (false, false);
@@ -548,6 +809,22 @@ impl Keyboard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_partial_file_gets_its_own_name_even_when_one_is_already_there() {
+        let dir =
+            std::env::temp_dir().join(format!("nyaw-keyboard-partial-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rules");
+        // 同じ PID の別のプロセスが書きかけているファイルの代わり。
+        let first = Database::write_partial(&path, b"first").unwrap();
+        let second = Database::write_partial(&path, b"second").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(first.parent(), Some(dir.as_path()));
+        assert_eq!(fs::read(&first).unwrap(), b"first");
+        assert_eq!(fs::read(&second).unwrap(), b"second");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn bundled_compose_loads_without_errors_and_keeps_rules_after_comments() {
@@ -586,7 +863,7 @@ mod tests {
 
     #[test]
     fn jis_conversion_keys_keep_their_evdev_codes_and_symbols() {
-        let database = Database::load().unwrap();
+        let database = Database::bundled().unwrap();
         for variant in ["", "kana", "OADG109A"] {
             let mut diagnostics = Vec::new();
             database.context.keymap_from_names(
@@ -609,7 +886,7 @@ mod tests {
                 for kind in KeyboardType::ALL {
                     assert!(
                         keyboard
-                            .keycaps(kind)
+                            .keycaps(kind, 0.)
                             .iter()
                             .any(|k| k.name == name && k.code == code)
                     );
@@ -644,7 +921,7 @@ mod tests {
 
     #[test]
     fn layouts_and_sticky_chords() {
-        let database = Database::load().unwrap();
+        let database = Database::bundled().unwrap();
         assert!(database.layouts.len() > 700);
         for (layout, variant, expected) in [
             ("us", "", "a"),
@@ -695,11 +972,81 @@ mod tests {
         assert_eq!(keyboard.click(a).unwrap().text, "a");
         keyboard.reset();
         assert_eq!(keyboard.click(a).unwrap().text, "A");
+        // ロックしている Caps Lock を仮想キーボードで押したまま、OS で外したら、離すだけで外れる（打ち直さない）。
+        keyboard.click(58);
+        assert!(keyboard.is_on(58));
+        keyboard.sync_locks(false, false);
+        assert!(!keyboard.is_on(58));
+        assert_eq!(keyboard.click(a).unwrap().text, "a");
+    }
+
+    #[test]
+    fn a_shift_key_that_turns_into_another_symbol_while_shifted_still_latches() {
+        // de(neo) の左 Shift は、Shift と押すと `Caps_Lock`。それでも単押しは次の 1 打だけ、二度押しは固定にする。
+        let database = Database::bundled().unwrap();
+        for (variant, small, capital) in [("neo", "u", "U"), ("bone", "c", "C")] {
+            let mut neo = database.keyboard(&Layout::new("de", variant)).unwrap();
+            let (shift, a) = (neo.code("LFSH").unwrap(), neo.code("AC01").unwrap());
+            assert!(neo.click(shift).is_none());
+            assert_eq!(neo.latch(shift), Latch::Once);
+            assert_eq!(neo.icon(shift), Some(KeyIcon::Shift));
+            assert!(neo.has_lock_indicator(shift));
+            assert_eq!(neo.click(a).unwrap().text, capital);
+            assert!(!neo.is_on(shift));
+            assert_eq!(neo.click(a).unwrap().text, small);
+            neo.click(shift);
+            assert!(neo.click(shift).is_none());
+            assert_eq!(neo.latch(shift), Latch::Locked);
+            assert_eq!(neo.click(a).unwrap().text, capital);
+            assert_eq!(neo.click(a).unwrap().text, capital);
+            assert!(neo.click(shift).is_none());
+            assert_eq!(neo.latch(shift), Latch::Off);
+            assert_eq!(neo.click(a).unwrap().text, small);
+        }
+        // de(neo) は、片方の Shift を押した状態で反対側の Shift を押すと Caps Lock を切り替える。
+        let mut neo = database.keyboard(&Layout::new("de", "neo")).unwrap();
+        let (left, right) = (neo.code("LFSH").unwrap(), neo.code("RTSH").unwrap());
+        neo.click(left);
+        neo.click(right);
+        assert_ne!(neo.components.mods.0 & ModifierMask::LOCK.0, 0);
+        assert_ne!(neo.latch(left), Latch::Locked);
+        // Caps Lock として押した右 Shift の再押下は、左 Shift を固定せず、Caps Lock キーとして離す。
+        neo.click(right);
+        assert_eq!(neo.latch(left), Latch::Once);
+        assert!(!neo.is_on(right));
+        neo.click(right);
+        assert_ne!(neo.components.mods.0 & ModifierMask::LOCK.0, 0);
+        assert_eq!(neo.latch(right), Latch::Locked);
+        // 次の 1 打で Shift の単押しが外れた後も、Caps Lock は残る。
+        let a = neo.code("AC01").unwrap();
+        neo.click(a);
+        assert_eq!(neo.click(a).unwrap().text, "U");
+
+        // 左 Shift の単押しを文字で使い切っても、Caps Lock として押した右 Shift は押したまま残る。
+        let mut neo = database.keyboard(&Layout::new("de", "neo")).unwrap();
+        let a = neo.code("AC01").unwrap();
+        neo.click(left);
+        neo.click(right);
+        assert!(neo.is_on(right));
+        neo.click(a);
+        assert!(!neo.is_on(left));
+        assert!(neo.is_on(right));
+        assert_eq!(neo.latch(right), Latch::Locked);
+        // 右 Shift を押したままでも、左 Shift は単押しから始まる。
+        neo.click(left);
+        assert_eq!(neo.latch(left), Latch::Once);
+        neo.click(a);
+        assert!(!neo.is_on(left));
+        assert!(neo.is_on(right));
+        // 右 Shift の再押下は、Caps Lock キーとして離す（Caps Lock は残る）。
+        neo.click(right);
+        assert!(!neo.is_on(right));
+        assert_ne!(neo.components.mods.0 & ModifierMask::LOCK.0, 0);
     }
 
     #[test]
     fn every_registered_layout_compiles_for_all_three_types() {
-        let database = Database::load().unwrap();
+        let database = Database::bundled().unwrap();
         let mut failures = Vec::new();
         for layout in &database.layouts {
             let keyboard = match database.keyboard(layout) {
@@ -710,7 +1057,7 @@ mod tests {
                 }
             };
             for kind in KeyboardType::ALL {
-                let keys = keyboard.keycaps(kind);
+                let keys = keyboard.keycaps(kind, 0.);
                 assert!(
                     keys.len() >= 50,
                     "{} / {}: {kind:?}",
