@@ -329,14 +329,12 @@ pub fn run_shell(
                             .is_some_and(|s| s.still)
                     });
                     // 読み戻しの失敗が続くパネルは、静止したパネルでも絵が届くまでふだんの間隔で描き直す。
-                    let readback_failed = failing.contains(&panel);
-                    let idle_ready = visible
+                    let idle_ready = (!still || failing.contains(&panel))
+                        && visible
                         && !kernel.desktop_showing(panel)
                         && due
-                        && idle_slot
                         && slots.drawn[panel].is_some_and(|t| t.elapsed() >= slots.idle[panel]);
-                    let retry_due = readback_failed && idle_ready;
-                    let mut idle_due = !forced && ((!still && idle_ready) || retry_due);
+                    let idle_due = !forced && idle_ready && idle_slot;
                     idle_slot &= !idle_due;
                     let mut redraw = forced || idle_due;
                     let mut changed = false;
@@ -352,11 +350,10 @@ pub fn run_shell(
                         for (hand, input) in inputs {
                             dispatch_input(panel, hand, input, window, cx);
                         }
-                        if hover_forced && !window.is_dirty() {
-                            // ホバーによる描き直しが不要でも、読み戻しの再試行は期限どおりに行う。
-                            redraw = retry_due;
-                            idle_due = retry_due;
-                            idle_slot &= !retry_due;
+                        // ふだんの間隔の描き直し（読み戻しの再試行を含む）の期限が来ていれば、ホバーのためのフレームを
+                        // そのまま描く（アイドルの枠の空きは問わない。他のパネルに枠を取られて再試行が遅れないように）。
+                        if hover_forced && !idle_ready && !window.is_dirty() {
+                            redraw = false;
                         }
                         let before = cx
                             .try_global::<PanelControl>()
