@@ -272,6 +272,8 @@ impl Vm {
             lua.create_function(move |_, key: String| Ok(shared.text(&key)))?,
         )?;
         nyaw.set("json", json(lua)?)?;
+        nyaw.set("hash", hash(lua)?)?;
+        nyaw.set("base64", base64(lua)?)?;
         nyaw.set("watch", self.watch()?)?;
         nyaw.set("timer", self.timers()?)?;
         nyaw.set("storage", self.storage()?)?;
@@ -654,7 +656,9 @@ impl Vm {
         let shared = self.shared.clone();
         let connect = move |_: &Lua, (url, handlers): (String, Option<Table>)| {
             let fail = |m: String| Err(mlua::Error::runtime(m));
-            let allowed = crate::manifest::origin(&url, true).is_some_and(|o| origins.contains(&o));
+            let any = origins.iter().any(|o| o == crate::manifest::ANY_WS);
+            let allowed = crate::manifest::origin(&url, true)
+                .is_some_and(|o| origins.contains(&o) || (any && o.starts_with("ws://")));
             if !allowed {
                 return fail(format!(
                     "{url:?} is not one of the origins in plugin.toml connect"
@@ -1139,6 +1143,40 @@ fn flatten(prefix: &str, table: &toml::Table, out: &mut HashMap<String, String>)
             }
         }
     }
+}
+
+/// `nyaw.hash`: 要約（今は SHA-256 だけ。obs-websocket の認証などに使う）。戻り値は 32 バイトの生のバイト列。
+fn hash(lua: &Lua) -> mlua::Result<Table> {
+    use sha2::Digest;
+    let t = lua.create_table()?;
+    t.set(
+        "sha256",
+        lua.create_function(|lua, data: mlua::LuaString| {
+            lua.create_string(sha2::Sha256::digest(data.as_bytes()))
+        })?,
+    )?;
+    Ok(t)
+}
+
+/// `nyaw.base64`: Base64（標準の文字と埋め字）。
+fn base64(lua: &Lua) -> mlua::Result<Table> {
+    use ::base64::Engine;
+    use ::base64::engine::general_purpose::STANDARD as engine;
+    let t = lua.create_table()?;
+    t.set(
+        "encode",
+        lua.create_function(|_, data: mlua::LuaString| Ok(engine.encode(data.as_bytes())))?,
+    )?;
+    t.set(
+        "decode",
+        lua.create_function(
+            |lua, text: mlua::LuaString| match engine.decode(text.as_bytes()) {
+                Ok(bytes) => Ok(Value::String(lua.create_string(bytes)?)),
+                Err(_) => Ok(Value::Nil),
+            },
+        )?,
+    )?;
+    Ok(t)
 }
 
 fn json(lua: &Lua) -> mlua::Result<Table> {

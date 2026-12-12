@@ -177,6 +177,15 @@ declare nyaw: {
 		encode: (value: any) -> string,
 		decode: (text: string) -> any,
 	},
+	-- 要約。sha256 は 32 バイトの生のバイト列を返す（obs-websocket の認証などに使う）。
+	hash: {
+		sha256: (data: string) -> string,
+	},
+	-- Base64（標準の文字と埋め字）。decode は読めなければ nil。
+	base64: {
+		encode: (data: string) -> string,
+		decode: (text: string) -> string?,
+	},
 	-- プラグインごとに残す文字列（nyaw を終えても残る）。キーは 1〜128 バイトで、キーと値を合わせて 64 KiB まで。
 	-- set に nil を渡すと消す。書いたものは、呼び終えてからファイルに書く。暗号化はしない。
 	storage: {

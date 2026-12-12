@@ -165,8 +165,24 @@ fn run(
                     continue;
                 }
             }
-            // 相手が閉じた。こちらの閉じる返事を送り終えてから閉じる。
-            Ok(Message::Close(_)) => return finish(&mut socket),
+            // 相手が閉じた。こちらの閉じる返事を送り終えてから閉じる。正しく閉じたのでなければ、相手の理由を渡す
+            // （obs-websocket は、認証に失敗すると 4009 と理由を送る）。
+            Ok(Message::Close(frame)) => {
+                finish(&mut socket)?;
+                return match frame {
+                    Some(f)
+                        if f.code != tungstenite::protocol::frame::coding::CloseCode::Normal =>
+                    {
+                        let code = u16::from(f.code);
+                        Err(if f.reason.is_empty() {
+                            format!("closed ({code})")
+                        } else {
+                            format!("{} ({code})", f.reason)
+                        })
+                    }
+                    _ => Ok(()),
+                };
+            }
             // ping には tungstenite が pong を返す。バイナリは扱わない。
             Ok(_) => {}
             Err(tungstenite::Error::Io(e))
@@ -390,6 +406,31 @@ mod tests {
             begin.elapsed() < Duration::from_secs(12),
             "{:?}",
             begin.elapsed()
+        );
+    }
+
+    /// 相手が正しく閉じたのでなければ、相手の理由を渡す（obs-websocket の認証の失敗など）。
+    #[test]
+    fn a_close_with_a_reason_is_reported() {
+        use tungstenite::protocol::CloseFrame;
+        use tungstenite::protocol::frame::coding::CloseCode;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = tungstenite::accept(stream).unwrap();
+            let frame = CloseFrame {
+                code: CloseCode::from(4009),
+                reason: "Authentication failed.".into(),
+            };
+            let _ = socket.close(Some(frame));
+            while socket.read().is_ok() {}
+        });
+        let (_socket, rx) = connect(url);
+        assert_eq!(next(&rx), Event::Open);
+        assert_eq!(
+            next(&rx),
+            Event::Closed("Authentication failed. (4009)".into())
         );
     }
 

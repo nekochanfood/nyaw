@@ -337,3 +337,27 @@ fn storage_and_bar_are_refused_while_rendering() {
     vm.retry_storage();
     assert!(vm.take_storage().is_some());
 }
+
+/// `nyaw.hash.sha256` と `nyaw.base64` は、obs-websocket の認証の手順の値を作れる。
+#[test]
+fn hash_and_base64() {
+    let vm = start("").unwrap();
+    let encoded: String = vm
+        .lua
+        .load("return nyaw.base64.encode(nyaw.hash.sha256('abc'))")
+        .eval()
+        .unwrap();
+    assert_eq!(encoded, "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=");
+    let back: String = vm
+        .lua
+        .load("return nyaw.base64.decode(nyaw.base64.encode('hi'))")
+        .eval()
+        .unwrap();
+    assert_eq!(back, "hi");
+    let bad: Value = vm
+        .lua
+        .load("return nyaw.base64.decode('!!')")
+        .eval()
+        .unwrap();
+    assert_eq!(bad, Value::Nil);
+}

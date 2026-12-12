@@ -14,6 +14,8 @@ pub const CONNECT: &str = "connect:";
 /// [`Manifest::oscquery`] から作る。
 pub const OSCQUERY: &str = "oscquery";
 pub const OSC_SEND: &str = "oscquery:";
+/// どの ws にもつなげる、つなぐ先の宣言（同梱のプラグインだけが書ける）。
+pub const ANY_WS: &str = "ws://*";
 /// 宣言できる権限（AGENT.md の「権限」）。
 pub const PERMISSIONS: &[&str] = &[crate::media::PERMISSION];
 /// ID の長さの上限（バイト）。
@@ -184,6 +186,11 @@ impl Manifest {
         }
         let mut origins = Vec::new();
         for c in &m.connect {
+            // 同梱のプラグインは、つなぐ先を利用者が入れるもの（OBS）のために、どの ws にもつなげると書ける。
+            if bundled && c == ANY_WS {
+                origins.push(c.clone());
+                continue;
+            }
             let o = origin(c, false).ok_or_else(|| Error::Connect(c.clone()))?;
             if !origins.contains(&o) {
                 origins.push(o);
@@ -368,5 +375,18 @@ mod tests {
         assert!(service_matches("VRChat-Client-*", "VRChat-Client-AB12"));
         assert!(!service_matches("VRChat-Client-*", "nyaw-x"));
         assert!(service_matches("exact", "exact") && !service_matches("exact", "exact2"));
+    }
+
+    /// どの ws にもつなげる宣言は、同梱のプラグインだけが書ける。
+    #[test]
+    fn any_websocket_is_only_for_bundled_plugins() {
+        let text = manifest("a.b.c", "connect = [\"ws://*\"]");
+        assert_eq!(
+            Manifest::parse(&text, false).unwrap_err(),
+            Error::Connect("ws://*".into())
+        );
+        let m = Manifest::parse(&text, true).unwrap();
+        assert_eq!(m.connect, ["ws://*"]);
+        assert!(m.permissions.contains(&"connect:ws://*".to_string()));
     }
 }

@@ -4897,6 +4897,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 name = "plugins"
 version = "2026.0.5-dev.0"
 dependencies = [
+ "base64 0.22.1",
  "design",
  "gpui",
  "i18n",
@@ -4906,6 +4907,7 @@ dependencies = [
  "preferences",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "toml 0.9.12+spec-1.1.0",
  "ttf-parser",
  "tungstenite",
