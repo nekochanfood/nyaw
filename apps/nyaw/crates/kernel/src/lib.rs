@@ -877,6 +877,12 @@ impl<B: VrBackend> Kernel<B> {
                 .unwrap_or_else(|| self.overlay.in_view(panel))
     }
 
+    /// 出し直したパネルが、見せる前に新しい絵を待っている（[`overlay::Panel::awaiting`]）。待っている間は、
+    /// 前と同じ絵でも送る。
+    pub fn panel_awaiting(&self, panel: PanelId) -> bool {
+        self.overlay.panel(panel).awaiting.is_some()
+    }
+
     /// ランタイムが同時に出せるオーバーレイの数の上限（[`VrBackend::max_overlays`]）。
     pub fn max_overlays(&self) -> Option<usize> {
         self.subsystems.backend.max_overlays()

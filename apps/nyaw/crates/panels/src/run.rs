@@ -545,7 +545,7 @@ pub fn run_shell(
                             } else {
                                 IDLE_REDRAW
                             };
-                            if let Some(f) = f.filter(|_| !same) {
+                            if let Some(f) = f.filter(|_| !same || kernel.panel_awaiting(panel)) {
                                 let t = Instant::now();
                                 kernel.submit(panel, f.width, f.height, &f.rgba);
                                 stages.upload += t.elapsed();
