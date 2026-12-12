@@ -53,31 +53,42 @@ local function request(kind: string, data: any?, done: ((ok: boolean, data: any)
 	send(6, { requestType = kind, requestId = id, requestData = data })
 end
 
+-- 部品に出せる名前か（空でなく、長すぎない文字列）。接続先が返した名前は、描く前にここで確かめる。
+local MAX_NAME = 256
+local function name_ok(name: any): boolean
+	return type(name) == "string" and name ~= "" and #name <= MAX_NAME
+end
+
 local function refresh_scenes()
 	request("GetSceneList", nil, function(ok, data)
-		if not ok then
+		if not ok or type(data) ~= "table" or type(data.scenes) ~= "table" then
 			return
 		end
-		-- OBS の一覧は下のシーンから並ぶので、OBS の画面と同じく上から並べ直す。
+		-- OBS の一覧は下のシーンから並ぶので、OBS の画面と同じく上から並べ直す。出せない名前は飛ばす。
 		local list: { string } = {}
 		for i = #data.scenes, 1, -1 do
-			table.insert(list, data.scenes[i].sceneName)
+			local scene = data.scenes[i]
+			if type(scene) == "table" and name_ok(scene.sceneName) then
+				table.insert(list, scene.sceneName)
+			end
 		end
 		scenes = list
-		current = data.currentProgramSceneName
+		current = if name_ok(data.currentProgramSceneName) then data.currentProgramSceneName else nil
 	end)
 end
 
 local function refresh_inputs()
 	request("GetInputList", nil, function(ok, data)
-		if not ok then
+		if not ok or type(data) ~= "table" or type(data.inputs) ~= "table" then
 			return
 		end
 		local found: { Input } = {}
 		inputs = found
 		local names: { string } = {}
 		for _, input in data.inputs do
-			table.insert(names, input.inputName)
+			if type(input) == "table" and name_ok(input.inputName) then
+				table.insert(names, input.inputName)
+			end
 		end
 		-- 消音できる（音声のある）入力だけを並べる。1 回の呼び出しで送れる数には上限があるので、応答を受けてから
 		-- 次の入力を問い合わせる。一覧を取り直したら、古い一覧への問い合わせはやめる。
@@ -87,7 +98,7 @@ local function refresh_inputs()
 				return
 			end
 			request("GetInputMute", { inputName = name }, function(muted_ok, muted)
-				if muted_ok and inputs == found then
+				if muted_ok and inputs == found and type(muted) == "table" and type(muted.inputMuted) == "boolean" then
 					table.insert(found, { name = name, muted = muted.inputMuted })
 				end
 				ask(i + 1)
@@ -98,33 +109,39 @@ local function refresh_inputs()
 end
 
 local function refresh()
+	local active = function(ok: boolean, data: any): boolean
+		return ok and type(data) == "table" and data.outputActive == true
+	end
 	request("GetRecordStatus", nil, function(ok, data)
-		recording = ok and data.outputActive
+		recording = active(ok, data)
 	end)
 	request("GetStreamStatus", nil, function(ok, data)
-		streaming = ok and data.outputActive
+		streaming = active(ok, data)
 	end)
 	request("GetReplayBufferStatus", nil, function(ok, data)
-		replay = if ok then data.outputActive else nil
+		replay = if ok then active(ok, data) else nil
 	end)
 	refresh_scenes()
 	refresh_inputs()
 end
 
 local function on_event(kind: string, data: any)
+	if type(data) ~= "table" then
+		return
+	end
 	if kind == "RecordStateChanged" then
-		recording = data.outputActive
+		recording = data.outputActive == true
 	elseif kind == "StreamStateChanged" then
-		streaming = data.outputActive
+		streaming = data.outputActive == true
 	elseif kind == "ReplayBufferStateChanged" then
-		replay = data.outputActive
+		replay = data.outputActive == true
 	elseif kind == "CurrentProgramSceneChanged" then
-		current = data.sceneName
+		current = if name_ok(data.sceneName) then data.sceneName else current
 	elseif kind == "SceneListChanged" or kind == "SceneNameChanged" then
 		refresh_scenes()
 	elseif kind == "InputMuteStateChanged" then
 		for _, input in inputs do
-			if input.name == data.inputName then
+			if input.name == data.inputName and type(data.inputMuted) == "boolean" then
 				input.muted = data.inputMuted
 			end
 		end
@@ -176,10 +193,15 @@ local function handle(secret_word: string, message: any)
 	elseif op == 5 then
 		on_event(d.eventType, d.eventData)
 	elseif op == 7 then
+		-- 応答の形を確かめてから、待っている関数を外す（形の違う応答では外さず、後から届く正しい応答を待つ）。
+		local status = d.requestStatus
+		if type(status) ~= "table" or type(status.result) ~= "boolean" then
+			return
+		end
 		local done = waiting[d.requestId]
 		waiting[d.requestId] = nil
 		if done then
-			done(d.requestStatus.result, d.responseData)
+			done(status.result, d.responseData)
 		end
 	end
 end
