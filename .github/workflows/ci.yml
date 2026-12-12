@@ -231,6 +231,15 @@ jobs:
           cargo test --locked -p vr --lib -- --ignored gpu::tests
           cargo test --locked -p ui --test gpu -- --ignored a11y dashboard_fade dashboard_plugin dashboard_real dock_magnet emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod rotation round_clip setup_intro stroke_caps superellipse test_panels tutorial
         shell: bash
+      # GPU の描画のテストが失敗したら、撮った画像（target/tmp の BMP）を残し、どのフレームがどう描かれたかを見られるようにする
+      - name: Upload GPU test images
+        if: ${{ failure() && runner.os == 'Linux' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: gpu-test-images
+          path: apps/nyaw/target/tmp/*.bmp
+          if-no-files-found: ignore
+          retention-days: 7
       # novr の GPU 描画（minifb のウィンドウが要る）を、Xvfb と lavapipe で確かめる（Linux のみ）。上のテストが失敗しても実行する
       - name: Test novr GPU
         if: ${{ !cancelled() && runner.os == 'Linux' }}

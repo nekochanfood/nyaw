@@ -219,8 +219,17 @@ test("サポートの段落のボタンは、狭い画面では文章の下に�
 }) => {
   await gotoStill(page, "/en/about");
   const section = page.locator("section[aria-labelledby=support]");
-  const text = (await section.locator("p").last().boundingBox())!;
-  const button = (await section.getByRole("link").boundingBox())!;
+  await expect(section.locator("p").last()).toBeVisible();
+  await expect(section.getByRole("link")).toBeVisible();
+  // 文章とボタンは同じ時点で測る。書体や画像の読み込みで上の段落の高さが変わると、別々に測った 2 つの位置がずれる。
+  const { text, button } = await section.evaluate((el) => {
+    const box = (e: Element) => {
+      const r = e.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    };
+    const paragraphs = el.querySelectorAll("p");
+    return { text: box(paragraphs[paragraphs.length - 1]!), button: box(el.querySelector("a")!) };
+  });
   if (isMobile) expect(button.y).toBeGreaterThanOrEqual(text.y + text.height);
   else expect(button.x + button.width).toBeLessThan(text.x);
 });
