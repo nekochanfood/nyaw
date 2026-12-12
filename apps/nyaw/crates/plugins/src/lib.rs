@@ -1142,20 +1142,25 @@ pub fn remove(target: Target, cx: &mut App) {
         if !inside {
             return Err(Notice::new("plugins.outside", dir.display()));
         }
-        let plugin = &mut plugins.list[i];
-        plugin.vm = None;
-        plugin.disabled = true;
-        let key = plugin.key();
         // 残した値は、フォルダーを消せてから消す（`finished`）。ID は宣言から、読めなければこのフォルダーへの許可から
         // 引く（フォルダーのパスは ID に使わない）。消し終えるまでの間も、同じ ID の別のプラグインには空の値を渡し、
         // 書かない。それまで覚えていた値は、削除をやめたら戻す。
-        let id = (plugin.manifest.as_ref().map(|m| m.id.clone())).or_else(|| {
+        let id = (plugins.list[i].manifest.as_ref().map(|m| m.id.clone())).or_else(|| {
             (plugins.approvals.iter())
                 .find(|(_, grant)| grant.dir == dir)
                 .map(|(id, _)| id.clone())
         });
-        // 同じ ID の値をほかの削除が消している途中なら、そちらに任せる（その一時の値を退避して戻さないため）。
-        let id = id.filter(|id| !plugins.forget.values().any(|(other, _)| other == id));
+        // 同じ ID のプラグインを削除している途中なら、終わるまで受け付けない（値の退避と戻しを重ねないため）。
+        if id
+            .as_ref()
+            .is_some_and(|id| plugins.forget.values().any(|(other, _)| other == id))
+        {
+            return Err(Notice::new("plugins.removing", ""));
+        }
+        let plugin = &mut plugins.list[i];
+        plugin.vm = None;
+        plugin.disabled = true;
+        let key = plugin.key();
         if let Some(id) = id {
             let hidden = Stored {
                 values: storage::Values::new(),
