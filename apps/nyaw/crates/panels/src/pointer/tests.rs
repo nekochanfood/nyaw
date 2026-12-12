@@ -108,6 +108,21 @@ fn one_hand_moving_the_mouse_makes_the_other_resend_its_position_before_pressing
     ));
     left.translate(PointerEvent::Leave, PointerMode::Mouse);
     assert!(!left.on_panel());
+
+    left.translate(PointerEvent::Move { pos: Vec2::ZERO }, PointerMode::Mouse);
+    let right = &mut kernel.subsystems.backend.frame.controllers[0];
+    right.aim.orientation = Quat::from_rotation_y(std::f32::consts::PI);
+    assert!(matches!(
+        pump(&mut kernel, &mut bridges).as_slice(),
+        [(_, Hand::Right, PlatformInput::MouseExited(_))]
+    ));
+    let left = bridges.get_mut(&(panel, Hand::Left)).unwrap();
+    let stationary = PointerEvent::Move { pos: Vec2::ZERO };
+    assert!(matches!(
+        left.translate(stationary, PointerMode::Mouse).as_slice(),
+        [PlatformInput::MouseMove(_)]
+    ));
+    assert!(left.translate(stationary, PointerMode::Mouse).is_empty());
 }
 
 /// 一方の手がパネルから外れると GPUI のホバーが解けるため、残った手は止まっていても次の移動で位置を送り直す。
