@@ -82,8 +82,11 @@ impl Overlay {
         image: Arc<vr::ExternalImage>,
     ) -> Result<(), VrError> {
         let (width, height) = (image.width(), image.height());
-        self.panels[panel].streamed = true;
-        self.submit_with(vr, panel, width, height, |s| s.store_external(image))
+        let sent = self.submit_with(vr, panel, width, height, |s| s.store_external(image));
+        if sent.is_ok() {
+            self.panels[panel].streamed = true;
+        }
+        sent
     }
 
     /// `store` で描画先に画像を持たせて送る。

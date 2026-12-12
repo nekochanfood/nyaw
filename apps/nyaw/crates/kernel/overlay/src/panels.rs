@@ -49,6 +49,7 @@ impl Overlay {
             hidden: false,
             hidden_self: false,
             awaiting: None,
+            reveal_started: None,
             streamed: false,
             pointer: None,
             animated: true,
@@ -706,6 +707,9 @@ impl Overlay {
         let p = &mut self.panels[id];
         let to = if hidden { 0.0 } else { 1.0 };
         p.awaiting = None;
+        if !hidden {
+            p.reveal_started = Some(Instant::now());
+        }
         if !hidden
             && p.opacity == 0.0
             && !p.streamed
@@ -714,7 +718,7 @@ impl Overlay {
         {
             // すぐにフェードインすると、隠す前の絵が一瞬見える。
             self.animations.remove(&id);
-            p.awaiting = Some(Instant::now());
+            p.awaiting = p.reveal_started;
         } else if p.animates() && p.surface.has_texture() {
             let motion = if hidden { Motion::Exit } else { Motion::Enter };
             self.animations
