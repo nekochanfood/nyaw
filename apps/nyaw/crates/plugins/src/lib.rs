@@ -334,6 +334,9 @@ pub struct Plugins {
     stored: HashMap<String, Stored>,
     /// 値のファイルを書く頼みの通し番号（後の頼みを、先の頼みで上書きしないため）。
     storage_saves: u64,
+    /// まだ書いていない、値のファイルの最新の頼み（ID → 置き場、番号、書く値）と、書いているタスクがある ID。
+    unwritten: HashMap<String, (PathBuf, u64, storage::Write)>,
+    writing: HashSet<String>,
     /// 削除しているフォルダーと、そのプラグインの ID（フォルダーを消せたら、残した値も消す）。
     forget: HashMap<PathBuf, (String, Option<Stored>)>,
 }
@@ -1600,28 +1603,58 @@ fn keep_storage(key: &str, values: Option<storage::Values>, bar: bool, cx: &mut 
     }
 }
 
-/// `n` 番の頼みとして、プラグイン `id` の値のファイルを別のスレッドで書く（`None` なら消す）。書けなければ記録に残し、
-/// 少し待ってから（[`FORGET_RETRIES`] 回まで）書き直す。VM が止まっていても書けるよう、値はこの頼みが持つ。後の番号を
-/// もう書いていれば、書き直さない（[`storage::write`]）。
+/// `n` 番の頼みとして、プラグイン `id` の値のファイルを別のスレッドで書く（`None` なら消す）。ID ごとに、まだ書いて
+/// いない最新の頼みだけを持ち（[`Plugins::unwritten`]）、書くタスクは 1 つにする（頼みが続いても、持つ値は増えない）。
+/// 書けなければ記録に残し、少し待ってから（[`FORGET_RETRIES`] 回まで）書き直す。その間に新しい頼みが来たら、そちらを
+/// 書く。VM が止まっていても書けるよう、値は頼みが持つ。
 fn write_storage(id: &str, path: PathBuf, n: u64, write: storage::Write, cx: &mut App) {
+    let start = cx.update_global::<Plugins, _>(|plugins, _| {
+        let busy = plugins.unwritten.contains_key(id) || plugins.writing.contains(id);
+        plugins.unwritten.insert(id.to_string(), (path, n, write));
+        !busy && plugins.writing.insert(id.to_string())
+    });
+    if !start {
+        return;
+    }
     let id = id.to_string();
     cx.spawn(async move |cx| {
         let mut tries = 0;
         loop {
+            let next = cx.update(|cx| {
+                cx.update_global::<Plugins, _>(|plugins, _| {
+                    let next = plugins.unwritten.remove(&id);
+                    if next.is_none() {
+                        plugins.writing.remove(&id);
+                    }
+                    next
+                })
+            });
+            let Some((path, n, write)) = next else {
+                return;
+            };
             let (p, i, w) = (path.clone(), id.clone(), write.clone());
             let written = cx
                 .background_executor()
                 .spawn(async move { storage::write(&p, &i, n, &w) })
                 .await;
             let Err(e) = written else {
-                return;
+                tries = 0;
+                continue;
             };
             logger::warn!("cannot save the plugin storage", plugin = id, error = e);
             tries += 1;
-            if tries >= FORGET_RETRIES {
-                return;
+            if tries < FORGET_RETRIES {
+                // 新しい頼みが来ていなければ、同じ頼みを書き直す。
+                cx.update(|cx| {
+                    cx.update_global::<Plugins, _>(|plugins, _| {
+                        plugins
+                            .unwritten
+                            .entry(id.clone())
+                            .or_insert((path, n, write));
+                    })
+                });
+                cx.background_executor().timer(FORGET_RETRY).await;
             }
-            cx.background_executor().timer(FORGET_RETRY).await;
         }
     })
     .detach();
