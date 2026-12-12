@@ -13,5 +13,6 @@ match() { if grep -qE "$1" <<< "$files"; then echo true; else echo false; fi; }
 # ただし vendor-tests.sh と linux-deps.sh は、アプリのテストの手順であるためアプリの変更とする
 shared='\.gitattributes$|\.github/workflows/changes\.yml$'
 echo "nyaw=$(match "^(apps/nyaw/|apps/web/studio/|assets/|locales/|\.github/workflows/ci\.yml$|\.github/scripts/(vendor-tests|linux-deps)\.sh$|$shared)")"
-# ウェブサイトはアプリのデザイントークンとフォントも読む。翻訳（locales/）は両方が読み、文書（docs/）はウェブサイトが読む
-echo "web=$(match "^(apps/web/|assets/|locales/|docs/|apps/nyaw/crates/(design/tokens|foundation/animation/durations)\.json$|apps/nyaw/crates/design/fonts/|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/workflows/web\.yml$|$shared)")"
+# ウェブサイトはアプリのデザイントークンとフォントも読む。翻訳（locales/）は両方が読み、文書（docs/）はウェブサイトが読む。
+# プラグインの文言は、ウェブサイトの用語の辞書のテストが読む
+echo "web=$(match "^(apps/web/|assets/|locales/|docs/|apps/nyaw/plugins/.+/locales/|apps/nyaw/crates/(design/tokens|foundation/animation/durations)\.json$|apps/nyaw/crates/design/fonts/|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/workflows/web\.yml$|$shared)")"

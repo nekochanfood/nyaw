@@ -58,7 +58,7 @@ fn plugin_looks(
             Choice {
                 id: "setting-plugin-theme",
                 glyph: &design::icons::PALETTE,
-                label: "settings.plugin_theme",
+                label: "settings.appearance.plugin_theme",
                 now: now.plugin_theme,
                 items: themes,
                 set: Preference::PluginTheme,
@@ -72,7 +72,7 @@ fn plugin_looks(
             Choice {
                 id: "setting-plugin-font",
                 glyph: &design::icons::TEXT_AA,
-                label: "settings.plugin_font",
+                label: "settings.appearance.plugin_font",
                 now: now.plugin_font,
                 items: fonts,
                 set: Preference::PluginFont,
@@ -117,7 +117,7 @@ fn plugin_choice(
     } = choice;
     let mut options = vec![(
         format!("{id}-standard"),
-        i18n::t(cx, "settings.plugin_standard"),
+        i18n::t(cx, "settings.appearance.plugin_standard"),
         ThemeChoice::Standard,
     )];
     for (name, title) in items {
@@ -169,7 +169,7 @@ pub(crate) fn watch(s: &Settings, window: &mut Window, cx: &mut Context<Settings
         ui::prefs::watch_faces(s.watch, set, window, cx),
         components::group(
             &theme,
-            i18n::t(cx, "settings.aod"),
+            i18n::t(cx, "settings.watch.aod"),
             components::list(&theme, vec![angle]),
         ),
     ]
@@ -194,7 +194,7 @@ fn gaze_angle_slider(theme: &Theme, cx: &mut App, now: f32) -> components::Butto
         theme,
         "setting-gaze-angle",
         &design::icons::EYE,
-        i18n::t(cx, "settings.gaze_angle"),
+        i18n::t(cx, "settings.watch.gaze_angle"),
         format!("{now:.0}°"),
         slider.length(ROW_SLIDER_PX),
     )

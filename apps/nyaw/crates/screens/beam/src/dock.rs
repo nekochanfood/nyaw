@@ -41,9 +41,9 @@ impl Render for DockGhost {
         }
         let theme = Theme::current(cx);
         let (glyph, key) = match self.hint {
-            DockHint::Pull => (&icons::ARROW_SQUARE_OUT, "dock.pull"),
-            DockHint::Release => (&icons::LINK, "dock.release"),
-            DockHint::Attach => (&icons::MAGNET, "dock.attach"),
+            DockHint::Pull => (&icons::ARROW_SQUARE_OUT, "panel.dock.pull"),
+            DockHint::Release => (&icons::LINK, "panel.dock.release"),
+            DockHint::Attach => (&icons::MAGNET, "panel.dock.attach"),
         };
         let line = bracket::color(&theme, self.hint.docks());
         let band = div()

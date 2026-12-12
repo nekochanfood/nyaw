@@ -93,7 +93,7 @@ impl Shell for Nyaw {
     }
 
     fn profiler_title(&self) -> Title {
-        Title::Key("testing.panel.profiler")
+        Title::Key("profiler.title")
     }
 
     fn dims(&self, panel: PanelId, cx: &App) -> bool {

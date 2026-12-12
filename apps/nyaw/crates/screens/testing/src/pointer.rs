@@ -24,7 +24,7 @@ impl Render for PointerTest {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
         let swipe_rows: Vec<SharedString> = (0..LIST_ROWS)
-            .map(|i| i18n::tf(cx, "pointer.swipe_row", &[("index", &i)]))
+            .map(|i| i18n::tf(cx, "testing.pointer.swipe_row", &[("index", &i)]))
             .collect();
         components::card_panel(&theme)
             .flex()
@@ -38,7 +38,7 @@ impl Render for PointerTest {
                     button(
                         &theme,
                         "tap-me",
-                        i18n::tf(cx, "pointer.tapped", &[("count", &self.taps)]),
+                        i18n::tf(cx, "testing.pointer.tapped", &[("count", &self.taps)]),
                         false,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -64,7 +64,11 @@ impl Render for PointerTest {
                                 this.dropped += 1;
                                 cx.notify();
                             }))
-                            .child(i18n::tf(cx, "pointer.dropped", &[("count", &self.dropped)])),
+                            .child(i18n::tf(
+                                cx,
+                                "testing.pointer.dropped",
+                                &[("count", &self.dropped)],
+                            )),
                     ),
             )
             .child(

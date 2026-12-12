@@ -24,7 +24,7 @@ fn locale_screen_switches_language_and_text_follows(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(
-        cx.update(|_, cx| i18n::t(cx, "locale.sample_button")),
+        cx.update(|_, cx| i18n::t(cx, "testing.locale.sample_button")),
         "変更を保存"
     );
     assert_ne!(

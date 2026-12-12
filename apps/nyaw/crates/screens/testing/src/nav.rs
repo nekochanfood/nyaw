@@ -73,7 +73,7 @@ impl Render for NavTest {
                             &theme,
                             ["nav-item-0", "nav-item-1", "nav-item-2"][n],
                             &design::icons::GEAR,
-                            i18n::tf(cx, "nav.item", &[("n", &(n + 1))]),
+                            i18n::tf(cx, "testing.nav.item", &[("n", &(n + 1))]),
                         )
                         .on_click(stack_op(
                             &this,
@@ -91,7 +91,7 @@ impl Render for NavTest {
                                 &theme,
                                 "nav-deeper",
                                 &design::icons::INFO,
-                                i18n::tf(cx, "nav.deeper", &[("n", &(n + 1))]),
+                                i18n::tf(cx, "testing.nav.deeper", &[("n", &(n + 1))]),
                             )
                             .on_click(stack_op(
                                 &this,
@@ -102,7 +102,7 @@ impl Render for NavTest {
                                 &theme,
                                 "nav-tap",
                                 &design::icons::BELL,
-                                i18n::t(cx, "nav.tap"),
+                                i18n::t(cx, "testing.nav.tap"),
                             )
                             .on_click(move |_, _, cx| {
                                 tap.update(cx, |v, cx| {
@@ -124,15 +124,17 @@ impl Render for NavTest {
                         .length(400.0),
                     )
                 }
-                NavPage::Deep(n) => body.child(i18n::tf(cx, "nav.deep", &[("n", &(n + 1))])),
+                NavPage::Deep(n) => {
+                    body.child(i18n::tf(cx, "testing.nav.deep", &[("n", &(n + 1))]))
+                }
             }
             .into_any_element()
         };
         let depth = self.stack.len() - 1;
         let title = match self.stack[depth] {
-            NavPage::Root => i18n::t(cx, "nav.title"),
-            NavPage::Detail(n) => i18n::tf(cx, "nav.item", &[("n", &(n + 1))]),
-            NavPage::Deep(n) => i18n::tf(cx, "nav.deeper", &[("n", &(n + 1))]),
+            NavPage::Root => i18n::t(cx, "testing.nav.title"),
+            NavPage::Detail(n) => i18n::tf(cx, "testing.nav.item", &[("n", &(n + 1))]),
+            NavPage::Deep(n) => i18n::tf(cx, "testing.nav.deeper", &[("n", &(n + 1))]),
         };
         let back_button = (depth > 0).then(|| {
             components::icon_button(

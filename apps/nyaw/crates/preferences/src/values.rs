@@ -132,7 +132,7 @@ macro_rules! wrist_designs {
         impl WristFace {
             pub const ALL: &[WristFace] = &[$(Self::$face),+];
 
-            /// 文言のキーに使う名前（`wrist.face.<名前>`）。
+            /// 文言のキーに使う名前（`watch.face.<名前>`）。
             pub const fn key(self) -> &'static str {
                 match self { $(Self::$face => $face_key),+ }
             }
@@ -144,7 +144,7 @@ macro_rules! wrist_designs {
         }
 
         impl WristDesign {
-            /// 設定ファイルの値で、文言のキーにも使う名前（`wrist.design.<名前>`）。
+            /// 設定ファイルの値で、文言のキーにも使う名前（`watch.design.<名前>`）。
             pub const fn key(self) -> &'static str {
                 match self { $($(Self::$design => $key),+),+ }
             }

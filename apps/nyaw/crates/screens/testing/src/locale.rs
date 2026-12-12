@@ -43,14 +43,14 @@ impl Render for LocaleTest {
             .gap(px(spacing::XS))
             .when(missing.is_empty(), |d| {
                 d.text_color(rgba(theme.neutral_text_low))
-                    .child(i18n::t(cx, "locale.complete"))
+                    .child(i18n::t(cx, "testing.locale.complete"))
             })
             .children(missing.into_iter().map(|(l, keys)| {
                 div()
                     .text_color(rgba(theme.danger_text))
                     .child(i18n::tf(
                         cx,
-                        "locale.missing",
+                        "testing.locale.missing",
                         &[("language", &l.native_name()), ("count", &keys.len())],
                     ))
                     .child(div().text_size(px(font_size::SM)).child(keys.join(", ")))
@@ -60,12 +60,16 @@ impl Render for LocaleTest {
             .flex()
             .flex_col()
             .gap(px(spacing::SM))
-            .child(div().child(i18n::t(cx, "locale.sample_long")))
-            .child(div().child(i18n::tf(cx, "locale.sample_count", &[("count", &3)])))
+            .child(div().child(i18n::t(cx, "testing.locale.sample_long")))
+            .child(div().child(i18n::tf(
+                cx,
+                "testing.locale.sample_count",
+                &[("count", &3)],
+            )))
             .child(row().child(button(
                 &theme,
                 "locale-sample-button",
-                i18n::t(cx, "locale.sample_button"),
+                i18n::t(cx, "testing.locale.sample_button"),
                 false,
             )));
         // 全キーの表: キーと、言語ごとの文言。
@@ -81,7 +85,7 @@ impl Render for LocaleTest {
             .flex()
             .py(px(spacing::XS))
             .font_weight(FontWeight::BOLD)
-            .child(cell(i18n::t(cx, "locale.key"), true))
+            .child(cell(i18n::t(cx, "testing.locale.key"), true))
             .children(i18n::Lang::ALL.map(|l| cell(l.native_name().into(), l == current)));
         let rows = i18n::keys().into_iter().map(|key| {
             div()
@@ -128,7 +132,7 @@ impl Render for LocaleTest {
                     .debug_selector(|| "locale-current".into())
                     .child(i18n::tf(
                         cx,
-                        "locale.current",
+                        "testing.locale.current",
                         &[("language", &current.native_name())],
                     )),
             )
@@ -136,7 +140,7 @@ impl Render for LocaleTest {
             .child(
                 div()
                     .font_weight(FontWeight::BOLD)
-                    .child(i18n::t(cx, "locale.samples")),
+                    .child(i18n::t(cx, "testing.locale.samples")),
             )
             .child(samples)
             .child(table)

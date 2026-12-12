@@ -183,7 +183,7 @@ Press the minimise button (`−`) to put the panel away on the bar without stopp
 <Env os="linux">
   Pressing the close button (`×`) on a window panel asks the app to close so you can answer save prompts; pressing `×` a second time closes the panel if the app does not respond.
 
-  For windows inside the built-in compositor, grab any corner of the panel to resize both its size and resolution (not available on monitor streams).
+  For windows inside the built-in compositor, grab any corner of the panel to resize both its size and resolution (not available when mirroring a monitor).
 </Env>
 
 ### Frame rate settings
@@ -236,7 +236,7 @@ Text and links are limited to 1,000 characters and are excluded from clipboard h
 </Env>
 
 <Env os="linux" wm="wlroots">
-  wlroots compositors support forwarding to both Xwayland and Wayland-native games. Dropping from a host monitor stream into a built-in compositor window is not supported.
+  wlroots compositors support forwarding to both Xwayland and Wayland-native games. Dropping from a mirrored host monitor into a built-in compositor window is not supported.
 </Env>
 
 <Env os="linux" wm="kde">

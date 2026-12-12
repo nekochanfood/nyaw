@@ -5,7 +5,7 @@ icon: ArrowsClockwise
 env: [os, runtime]
 ---
 
-nyaw checks GitHub Releases, verifies downloads with SHA-256, applies updates for your package format, and relaunches automatically.
+nyaw checks GitHub Releases, verifies downloads with SHA-256, applies updates for your package format, and restartes automatically.
 
 ## Update inside VR
 
@@ -14,7 +14,7 @@ nyaw checks GitHub Releases, verifies downloads with SHA-256, applies updates fo
     Go to **Settings → General → Updates**. When a newer build is available, a notice also appears on the dashboard.
   </Step>
   <Step title="Download and apply">
-    Select the update button to download, verify, apply the matching installer or package, and relaunch automatically.
+    Select the update button to download, verify, apply the matching installer or package, and restart automatically.
   </Step>
 </Steps>
 
@@ -38,31 +38,31 @@ Neither channel offers a version older than the one installed. After switching f
 ## How updates are applied
 
 <Env os="windows">
-  The installer runs without showing a window, waits for nyaw to exit, replaces the files, and relaunches nyaw.
+  The installer runs without showing a window, waits for nyaw to exit, replaces the files, and restartes nyaw.
 </Env>
 
 <Env os="linux">
   Updates follow the package format you installed:
 
-  - **AppImage**: Replaces the AppImage file in place and relaunches. The path stays the same, so the auto-launch registration keeps working.
-  - **tar.gz**: Replaces the files inside the extracted folder and relaunches.
-  - **deb / rpm / pkg.tar.zst**: Shows an administrator authentication dialog, then updates through the package manager and relaunches.
+  - **AppImage**: Replaces the AppImage file in place and restartes. The path stays the same, so the auto-launch registration keeps working.
+  - **tar.gz**: Replaces the files inside the extracted folder and restartes.
+  - **deb / rpm / pkg.tar.zst**: Shows an administrator authentication dialog, then updates through the package manager and restartes.
 </Env>
 
 <Details title="Updating from the command line (--update)">
-  To update without opening the UI, run the following command. Once the update is applied, nyaw relaunches on the new version.
+  To update without opening the UI, run the following command. Once the update is applied, nyaw restartes on the new version.
 
   ```bash
   nyaw --update
   ```
 
-  - **Arguments on relaunch**: `--update` and `.nyawplugin` paths are not passed on.
+  - **Arguments on restart**: `--update` and `.nyawplugin` paths are not passed on.
   - **Combined with a plugin package**: Installing the package and updating are separate steps, and a failure in one does not undo the other. To retry only the update, run `nyaw --update` on its own.
 
   <Env os="windows">
-    - **Arguments containing spaces or double quotes**: These are not passed on when nyaw relaunches; add them again when you start nyaw after the update.
+    - **Arguments containing spaces or double quotes**: These are not passed on when nyaw restartes; add them again when you start nyaw after the update.
     - **Another nyaw already running**: The installer does not wait for that process, so quit it before running the command.
-    - **If nyaw does not relaunch**: The command ends as soon as the installer starts. The reason the update failed is recorded in `%TEMP%\nyaw-update\installer.log`.
+    - **If nyaw does not restart**: The command ends as soon as the installer starts. The reason the update failed is recorded in `%TEMP%\nyaw-update\installer.log`.
   </Env>
 </Details>
 

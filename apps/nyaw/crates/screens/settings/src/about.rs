@@ -29,7 +29,7 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> V
                 theme,
                 "setting-version",
                 &design::icons::INFO,
-                i18n::t(cx, "settings.version"),
+                i18n::t(cx, "settings.about.version"),
             )
             .child(
                 div()
@@ -49,7 +49,7 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> V
                     theme,
                     "setting-source",
                     &design::icons::CODE,
-                    i18n::t(cx, "settings.source_code"),
+                    i18n::t(cx, "settings.about.source_code"),
                 )
                 .child(external_icon(theme))
                 .on_click(|_, window, cx| {

@@ -24,7 +24,7 @@
 
 ```yaml
 ---
-title: 画面とウィンドウの配信
+title: 画面とウィンドウのミラーリング
 description: PC の画面やウィンドウを VR の中に表示して操作し、選択した内容をドラッグして送ります。
 icon: Monitor
 env: [os, wm, runtime, device]

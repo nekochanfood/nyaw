@@ -54,35 +54,39 @@ impl Render for DialogTest {
                 row()
                     .child({
                         let me = me.clone();
-                        button(&theme, "open-dialog", i18n::t(cx, "dialog.open"), false).on_click(
-                            move |_, window, cx| {
-                                let me = me.clone();
-                                let spec = dialog_sized(
-                                    PanelSpec::child(panel, true, move |id, _, _| {
-                                        Dialog::new(
-                                            id,
-                                            me,
-                                            &design::icons::INFO,
-                                            "dialog.dismiss_title",
-                                            "dialog.dismiss_body",
-                                        )
-                                    })
-                                    // ダイアログは応答して閉じるもの。ナビゲーションバーは付与しない。
-                                    .without_nav_bar(),
-                                    "dialog.dismiss_title",
-                                    "dialog.dismiss_body",
-                                    window,
-                                    cx,
-                                );
-                                cx.default_global::<PanelControl>().spawns.push(spec)
-                            },
+                        button(
+                            &theme,
+                            "open-dialog",
+                            i18n::t(cx, "testing.dialog.open"),
+                            false,
                         )
+                        .on_click(move |_, window, cx| {
+                            let me = me.clone();
+                            let spec = dialog_sized(
+                                PanelSpec::child(panel, true, move |id, _, _| {
+                                    Dialog::new(
+                                        id,
+                                        me,
+                                        &design::icons::INFO,
+                                        "testing.dialog.dismiss_title",
+                                        "testing.dialog.dismiss_body",
+                                    )
+                                })
+                                // ダイアログは応答して閉じるもの。ナビゲーションバーは付与しない。
+                                .without_nav_bar(),
+                                "testing.dialog.dismiss_title",
+                                "testing.dialog.dismiss_body",
+                                window,
+                                cx,
+                            );
+                            cx.default_global::<PanelControl>().spawns.push(spec)
+                        })
                     })
                     .child(
                         button(
                             &theme,
                             "open-modal-dialog",
-                            i18n::t(cx, "dialog.open_modal"),
+                            i18n::t(cx, "testing.dialog.open_modal"),
                             false,
                         )
                         .on_click(move |_, window, cx| {
@@ -114,7 +118,7 @@ impl Render for DialogTest {
                     .debug_selector(|| "dialog-answer".into())
                     .child(i18n::tf(
                         cx,
-                        "dialog.answered",
+                        "testing.dialog.answered",
                         &[
                             ("count", &self.answered),
                             (

@@ -139,15 +139,20 @@ impl Render for StressTest {
                     .debug_selector(|| "stress-count".into())
                     .child(i18n::tf(
                         cx,
-                        "stress.count",
+                        "testing.stress.count",
                         &[("open", &open), ("limit", &limit), ("spawned", &alive)],
                     )),
             )
             .child(
                 row()
                     .child(
-                        button(&theme, "stress-fill", i18n::t(cx, "stress.fill"), false)
-                            .on_click(cx.listener(|this, _, _, cx| this.spawn(usize::MAX, cx))),
+                        button(
+                            &theme,
+                            "stress-fill",
+                            i18n::t(cx, "testing.stress.fill"),
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.spawn(usize::MAX, cx))),
                     )
                     .child(
                         button(&theme, "stress-add", format!("+{STRESS_STEP}"), false)
@@ -157,7 +162,7 @@ impl Render for StressTest {
                         button(
                             &theme,
                             "stress-close",
-                            i18n::t(cx, "stress.close_all"),
+                            i18n::t(cx, "testing.stress.close_all"),
                             false,
                         )
                         .on_click(
@@ -168,7 +173,7 @@ impl Render for StressTest {
                         button(
                             &theme,
                             "stress-scatter",
-                            i18n::t(cx, "stress.scatter"),
+                            i18n::t(cx, "testing.stress.scatter"),
                             false,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -186,11 +191,15 @@ impl Render for StressTest {
                         })),
                     )
                     .child(
-                        button(&theme, "stress-grid", i18n::t(cx, "stress.grid"), false).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.each(cx, |i| PanelCommand::Place(grid_pose(i)))
-                            }),
-                        ),
+                        button(
+                            &theme,
+                            "stress-grid",
+                            i18n::t(cx, "testing.stress.grid"),
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.each(cx, |i| PanelCommand::Place(grid_pose(i)))
+                        })),
                     ),
             )
     }
