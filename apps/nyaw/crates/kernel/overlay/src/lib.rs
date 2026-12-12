@@ -20,6 +20,7 @@ pub use subsystems::ControllerState;
 mod corner;
 mod family;
 mod frame;
+mod framing;
 mod geometry;
 mod hand;
 mod layers;
@@ -35,6 +36,8 @@ pub use corner::ResizeLimits;
 use corner::*;
 use family::*;
 use frame::*;
+use framing::FrameView;
+pub use framing::Framed;
 pub use geometry::anchored;
 use geometry::*;
 pub use magnet::{DOCK_HINT_PX, DockHint};
@@ -572,6 +575,12 @@ pub struct Overlay {
     landed: Vec<PanelId>,
     /// 角を掴んで大きさを変えているパネルの、中身の代わりに出す板（[`Overlay::place_stand_ins`]）。
     stand_ins: HashMap<PanelId, StandIn>,
+    /// 両手のグリップで枠を出せるか（[`Overlay::set_frame_gesture`]）、出している枠、放して決まった枠
+    /// （[`Overlay::take_framed`]）、枠の線の表示。
+    frame_gesture: bool,
+    framing: Option<Framed>,
+    framed: Vec<Framed>,
+    frame_view: Option<FrameView>,
 }
 
 /// 空間全体の暗転幕（[`Overlay::set_veil`]）。

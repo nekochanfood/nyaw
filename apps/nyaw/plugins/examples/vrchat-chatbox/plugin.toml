@@ -1,0 +1,8 @@
+id = "io.github.example.vrchat-chatbox"
+name = "VRChat Chatbox"
+version = "1.0.0"
+api = 1
+
+# VRChat の OSC の受け口（OSCQuery で VRChat-Client-<番号> と名乗る）へ送る。
+[oscquery]
+send = ["VRChat-Client-*"]

@@ -787,6 +787,11 @@ fn a_plugin_button_is_spaced_and_animated_like_the_others(cx: &mut TestAppContex
     cx.update(|_, cx| plugins::pin(COUNTER, false, cx));
     redraw_bar(cx);
     assert!(cx.debug_bounds(BUTTON).is_some(), "滑り出る間は描き残す");
+    click(cx, BUTTON);
+    assert!(
+        cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()),
+        "消えていくボタンは押せない"
+    );
     settle(cx);
     assert!(cx.debug_bounds(BUTTON).is_none());
     assert_eq!(room(cx), gap);
