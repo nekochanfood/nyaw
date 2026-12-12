@@ -142,8 +142,6 @@ pub struct ShapedButton {
     /// 字とアイコンの色、波紋の色（ふだん・ホバー・押下）。
     inks: [u32; 3],
     selected: bool,
-    /// 選択中の塗り（無ければ押下の色）。
-    selected_color: Option<u32>,
     /// 呼び出し側が持つホバーと押下（[`ShapedButton::pointer`]）。無ければポインタの位置から自分で判定する。
     pointer: Option<(bool, bool)>,
     /// 押せない見本（[`ShapedButton::inert`]）。
@@ -180,7 +178,6 @@ pub fn shaped_button(
         colors: [theme.key, theme.key_hover, theme.key_active],
         inks: [theme.neutral_text; 3],
         selected: false,
-        selected_color: None,
         pointer: None,
         inert: false,
         click: None,
@@ -192,9 +189,13 @@ pub fn shaped_button(
 }
 
 impl ShapedButton {
-    /// ホバーと押下で、危険な操作の色（赤の塗りと、その上で読める字の色）にする。閉じるボタンなど。
+    /// ホバーと押下で、危険な操作の色（赤の塗りと、その上で読める字の色）にする。ふだんの色は変えない。閉じるボタンなど。
     pub fn danger_on_hover(mut self, theme: &Theme) -> Self {
-        self.colors = [theme.key, theme.danger_solid, theme.danger_solid_active];
+        self.colors = [
+            self.colors[0],
+            theme.danger_solid,
+            theme.danger_solid_active,
+        ];
         self.inks = [theme.neutral_text, theme.on_danger, theme.on_danger];
         self
     }
@@ -211,11 +212,6 @@ impl ShapedButton {
     /// 塗りの色（ふだん・ホバー・押下）を替える。字の色は替えない。
     pub fn colors(mut self, colors: [u32; 3]) -> Self {
         self.colors = colors;
-        self
-    }
-    /// 選択中（[`ShapedButton::selected`]）の塗りを、押下の色とは別の色にする。
-    pub fn selected_color(mut self, color: u32) -> Self {
-        self.selected_color = Some(color);
         self
     }
     /// ホバーと押下の見た目を呼び出し側が決める。GPUI のマウスはウィンドウに 1 つなので、両手のレーザーのように
@@ -277,10 +273,7 @@ impl RenderOnce for ShapedButton {
             0
         };
         let ink = self.inks[state_index];
-        let target = match self.selected_color {
-            Some(color) if self.selected => color,
-            _ => self.colors[state_index],
-        };
+        let target = self.colors[state_index];
         let animated = crate::drive::animated(cx);
         // 押せない見本は動かさない（押下中に見本へ描き直しても、戻りの遷移で描き続けない）。
         let instant = state_index == 2 || !animated || !live;
