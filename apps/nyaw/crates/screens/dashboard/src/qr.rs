@@ -321,14 +321,22 @@ impl Render for QrResult {
             };
             row = row.child(
                 components::icon_button(&theme, "qr-copy", glyph, tip, Variant::Default).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        match kernel::desktop::copy_text(&copy_text) {
+                    // 貼り付け（ゲームなどへの文字の転送）が終わるのを待つことがあるので、別のスレッドで写す。
+                    cx.listener(move |_, _, _, cx| {
+                        let text = copy_text.clone();
+                        let copy = cx
+                            .background_executor()
+                            .spawn(async move { kernel::desktop::copy_text(&text) });
+                        cx.spawn(async move |this, cx| match copy.await {
                             Ok(()) => {
-                                this.copied = true;
-                                ui::notify(this.panel, cx);
+                                let _ = this.update(cx, |this, cx| {
+                                    this.copied = true;
+                                    ui::notify(this.panel, cx);
+                                });
                             }
                             Err(e) => logger::warn!("cannot copy the QR code", error = e),
-                        }
+                        })
+                        .detach();
                     }),
                 ),
             );
