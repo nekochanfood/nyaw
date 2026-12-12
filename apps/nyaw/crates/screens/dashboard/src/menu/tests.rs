@@ -45,8 +45,8 @@ fn menu_follows_the_bar_left_edge() {
     assert!((narrow - full - 100.0 * BAR_M.x / BAR_PX.0 as f32).abs() < 1e-5);
 }
 
-/// ナビゲーションバーのタイトルから開いた一覧では、開いた元の配信が選択中で、押してもクローズするだけ。ほかの配信を押すと
-/// その配信に切り替わる。
+/// ナビゲーションバーのタイトルから開いた一覧では、開いた元の配信が選択中で、押してもクローズするだけ。ほかの配信を押しても、
+/// 新しいパネルは開かない（開いた元のパネルで切り替える。`mirror/tests.rs`）。
 #[gpui::test]
 fn stream_menu_from_a_title_keeps_its_own_stream(cx: &mut TestAppContext) {
     let bar = cx
@@ -70,7 +70,7 @@ fn stream_menu_from_a_title_keeps_its_own_stream(cx: &mut TestAppContext) {
         },
         Stream {
             key: "dashboard-screen-0".into(),
-            target: Target::Screen(screen("Display 2", 2)),
+            target: Target::Source(screen("Display 2", 2)),
             kind: SourceKind::Screen,
             name: "Display 2".into(),
             icon: None,
@@ -94,33 +94,10 @@ fn stream_menu_from_a_title_keeps_its_own_stream(cx: &mut TestAppContext) {
     );
     click(mcx, "dashboard-screen-0");
     assert_eq!(take_commands(mcx, 9), [PanelCommand::Close]);
-    assert_eq!(
-        mcx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
-        1,
-        "ほかの配信は、その配信を開く"
+    assert!(
+        mcx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()),
+        "ほかの配信を選んでも、新しいパネルは開かない"
     );
-}
-
-/// 画面のボタン（独立した配信の `id` 向け）。
-fn screen_stream(id: PanelId) -> Stream {
-    Stream {
-        key: stream_key(id),
-        target: Target::Panel(id),
-        kind: SourceKind::Screen,
-        name: format!("Display {id}").into(),
-        icon: None,
-        stashed: false,
-    }
-}
-
-/// 配信 `id` にキューされた操作。
-fn queued(cx: &mut TestAppContext, id: PanelId) -> Vec<PanelCommand> {
-    cx.update(|cx| {
-        cx.global::<PanelControl>()
-            .panels
-            .get(&id)
-            .map_or(Vec::new(), |p| p.commands.clone())
-    })
 }
 
 /// 行が多い一覧は、行の高さを保ち、ポップオーバーに収まらない分はスクロールで見せる（行が縮んで全部が収まらない）。
@@ -133,7 +110,7 @@ fn many_streams_keep_their_row_height_and_scroll(cx: &mut TestAppContext) {
     let streams: Vec<_> = (0..12)
         .map(|n| Stream {
             key: format!("dashboard-screen-{n}").into(),
-            target: Target::Screen(kernel::desktop::mock::source(
+            target: Target::Source(kernel::desktop::mock::source(
                 &format!("Display {n}"),
                 SourceKind::Screen,
             )),
@@ -170,99 +147,4 @@ fn many_streams_keep_their_row_height_and_scroll(cx: &mut TestAppContext) {
     mcx.run_until_parked();
     let scrolled = mcx.debug_bounds("dashboard-screen-0").unwrap();
     assert!(scrolled.top() < first.top(), "一覧がスクロールする");
-}
-
-/// タイトルの一覧から選ぶと、ドッキング中の配信は格納されずにそのまま出ている。
-#[gpui::test]
-fn switching_to_the_docked_stream_keeps_it(cx: &mut TestAppContext) {
-    let bar = cx
-        .add_window(|_, cx| {
-            cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
-            Dashboard::new(1, summon, summon, cx)
-        })
-        .root(cx)
-        .unwrap();
-    bar.update(cx, |d, cx| {
-        d.streams.push(screen_stream(7));
-        ui::dock(7, cx);
-    });
-    cx.update(|cx| {
-        cx.default_global::<PanelControl>()
-            .panels
-            .entry(7)
-            .or_default()
-            .commands
-            .clear()
-    });
-    bar.update(cx, |d, cx| d.switch_to("dashboard-stream-7", cx));
-    assert_eq!(queued(cx, 7), [], "ドッキング中の配信は触らない");
-    assert!(!bar.read_with(cx, |d, _| d.streams[0].stashed));
-}
-
-/// ダッシュボードが隠れているときは、出してから配信をドッキングする（隠れている間はドッキングできない）。
-#[gpui::test]
-fn switching_while_the_dashboard_is_hidden_shows_it_first(cx: &mut TestAppContext) {
-    let bar = cx
-        .add_window(|_, cx| {
-            let ctl = cx.default_global::<PanelControl>();
-            ctl.dock = Some((1, BAR_TILT));
-            ctl.panels.entry(1).or_default().status.hidden = true;
-            Dashboard::new(1, summon, summon, cx)
-        })
-        .root(cx)
-        .unwrap();
-    bar.update(cx, |d, _| d.streams.push(screen_stream(8)));
-    bar.update(cx, |d, cx| d.switch_to("dashboard-stream-8", cx));
-    assert!(queued(cx, 1).contains(&PanelCommand::Hide(false)), "出す");
-    assert_eq!(queued(cx, 8), [], "出る前はドッキングしない");
-    // 出たら、その配信をドッキングする。
-    cx.update(|cx| {
-        cx.default_global::<PanelControl>()
-            .panels
-            .entry(1)
-            .or_default()
-            .status
-            .hidden = false
-    });
-    cx.run_until_parked();
-    assert!(
-        queued(cx, 8)
-            .iter()
-            .any(|c| matches!(c, PanelCommand::Parent(Some(p)) if p.docked)),
-        "出たらドッキングする: {:?}",
-        queued(cx, 8)
-    );
-}
-
-/// ロックダウン中は、タイトルの一覧から選んでも、隠れたダッシュボードを出さない。出るのを待っていた切り替えも取りやめる。
-#[gpui::test]
-fn switching_is_refused_during_lockdown(cx: &mut TestAppContext) {
-    let set = |cx: &mut TestAppContext, lockdown: bool, hidden: bool| {
-        cx.update(|cx| {
-            let ctl = cx.default_global::<PanelControl>();
-            ctl.settings.lockdown = lockdown;
-            ctl.panels.entry(1).or_default().status.hidden = hidden;
-        })
-    };
-    let bar = cx
-        .add_window(|_, cx| {
-            cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
-            Dashboard::new(1, summon, summon, cx)
-        })
-        .root(cx)
-        .unwrap();
-    bar.update(cx, |d, _| d.streams.push(screen_stream(8)));
-
-    set(cx, true, true);
-    bar.update(cx, |d, cx| d.switch_to("dashboard-stream-8", cx));
-    assert!(!queued(cx, 1).contains(&PanelCommand::Hide(false)));
-    assert!(bar.read_with(cx, |d, _| d.stream_waiting.is_none()));
-
-    // 出るのを待つ間にロックダウンに入ったら、出ても切り替えない。
-    set(cx, false, true);
-    bar.update(cx, |d, cx| d.switch_to("dashboard-stream-8", cx));
-    assert!(bar.read_with(cx, |d, _| d.stream_waiting.is_some()));
-    set(cx, true, false);
-    cx.run_until_parked();
-    assert_eq!(queued(cx, 8), [], "ロックダウン中はドッキングしない");
 }
