@@ -933,6 +933,8 @@ impl RenderOnce for SwitchKnob {
                     .w(px(self.size.0))
                     .h(px(self.size.1))
                     .rounded(px(radius::FULL))
+                    // 既定のスーパーエリプスではなく、スライダーのハンドルと同じ半円の端にする。
+                    .circular_corners()
                     .bg(c(self.knob_color))
                     .ml(px(self.travel * at)),
             )
