@@ -2,6 +2,7 @@
 //! 別で、写した中身は戻さない。
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::Error;
 
@@ -10,14 +11,22 @@ use crate::Error;
 /// 中身を渡す）。
 static HELD: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
 
-/// 文字 `text` をクリップボードへ写す。写せたかどうかを返す。
+/// 頼まれたコピーの数。待っている間に後から頼まれたコピーがあれば、前のものは書かない（最後に頼んだ中身を残す）。
+static LATEST: AtomicU64 = AtomicU64::new(0);
+
+/// 文字 `text` をクリップボードへ写す。写せたかどうかを返す。待っている間に後からコピーを頼まれたら、写さずに
+/// エラーを返す（呼ぶ順に書くとは限らないため）。
 pub fn copy_text(text: &str) -> Result<(), Error> {
+    let me = LATEST.fetch_add(1, Ordering::SeqCst) + 1;
     // 貼り付け（ゲームなどへの文字の転送）がクリップボードを借りている間は書き換えない。借用と復元が終わるのを待つ。
     #[cfg(windows)]
     let _paste = crate::windows::hold_paste();
     #[cfg(target_os = "linux")]
     let _paste = crate::linux::hold_paste();
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    if LATEST.load(Ordering::SeqCst) != me {
+        return Err(Error("a newer copy replaced this one".into()));
+    }
     let clipboard = match held.as_mut() {
         Some(clipboard) => clipboard,
         None => held.insert(arboard::Clipboard::new().map_err(|e| Error(e.to_string()))?),
