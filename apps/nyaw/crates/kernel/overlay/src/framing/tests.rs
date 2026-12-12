@@ -108,6 +108,8 @@ fn frame_surface_is_in_front_of_panels_and_uses_physical_size() {
         assert_eq!(frame.width_m, shape.size.x);
         assert_eq!(frame.height_m, Some(shape.size.y));
         let texture = frame.texture.as_ref().unwrap();
+        let aspect = texture.width as f32 / texture.height as f32;
+        assert!((aspect - shape.size.x / shape.size.y).abs() < 0.05);
         if half_width == 1.0 {
             assert_eq!(texture.width, FRAME_MAX_PX);
         } else {
