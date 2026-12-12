@@ -255,3 +255,29 @@ fn a_capture_released_while_reopening_the_dashboard_is_dropped(cx: &mut TestAppC
     assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
     assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
 }
+
+/// 読んでいる間にダッシュボードを開き、読み終える前に閉じ直しても、その回の結果は出さない。
+#[gpui::test]
+fn reopening_the_dashboard_while_decoding_drops_the_result(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().capture_available = true;
+        Dashboard::new(1, summon, summon, cx)
+    });
+    redraw_bar(cx);
+    click(cx, "dashboard-qr");
+    cx.run_until_parked();
+    open_spawned(cx, 2);
+    set_hidden(cx, true);
+    // 写し取りを渡し、読み終える前にダッシュボードを開いて閉じる。
+    let update = |cx: &mut VisualTestContext, f: &dyn Fn(&mut PanelControl)| {
+        cx.update(|_, cx| cx.update_global::<PanelControl, _>(|c, _| f(c)));
+    };
+    update(cx, &|c| c.captures.push(Capture::Image(qr_image())));
+    update(cx, &|c| {
+        c.panels.entry(1).or_default().status.hidden = false
+    });
+    update(cx, &|c| c.panels.entry(1).or_default().status.hidden = true);
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
+}

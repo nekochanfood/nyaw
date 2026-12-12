@@ -32,6 +32,8 @@ pub(crate) struct Reader {
     closing: Vec<PanelId>,
     /// 読み取りを始めた回数。別のスレッドで読んだ結果が、今の読み取りのものかを確かめる。
     round: u64,
+    /// 写し取った絵を別のスレッドで読んでいる間。その間にダッシュボードを開いたら、回を進めて結果を出さない。
+    decoding: bool,
 }
 
 struct Scan {
@@ -75,6 +77,11 @@ impl Dashboard {
             commands(panel, [PanelCommand::Close], cx);
         }
         let hidden = self.hidden(cx);
+        // 読んでいる間にダッシュボードを開いたら、やめたものとして、その回の結果を出さない（閉じ直しても出さない）。
+        if self.qr.decoding && !hidden {
+            self.qr.decoding = false;
+            self.qr.round += 1;
+        }
         if let Some(scan) = &mut self.qr.scan {
             scan.hidden_seen |= hidden;
             // 読み取り中にダッシュボードを開いたら、やめる。
@@ -91,12 +98,16 @@ impl Dashboard {
                     .background_executor()
                     .spawn(async move { outcome(capture) });
                 let round = self.qr.round;
+                self.qr.decoding = true;
                 cx.spawn(async move |this, cx| {
                     let outcome = read.await;
                     // 読んでいる間に次の読み取りを始めていれば、前の結果は出さない。写し取りはダッシュボードの状態を
                     // 書き戻す前に届くことがあるので、読み終えたときにダッシュボードを開いていれば（同じフレームに
                     // 開いて枠を放したなど）、やめたものとして出さない。
                     let _ = this.update(cx, |d, cx| {
+                        if d.qr.round == round {
+                            d.qr.decoding = false;
+                        }
                         if d.qr.round == round && d.hidden(cx) {
                             d.show_qr_result(round, outcome, cx);
                         }
