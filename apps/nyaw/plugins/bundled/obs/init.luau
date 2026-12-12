@@ -11,6 +11,8 @@ local RETRY_SECONDS = 10
 local IDENTIFY_SECONDS = 10
 -- 応答を待つ要求の数（応答を返さない相手に、待つ関数をためない）。
 local MAX_WAITING = 64
+-- 結果を待つ利用者の操作の数（状態の読み直しとは別に数える。押した数だけなので、ふつうは超えない）。
+local MAX_ACTIONS = 32
 -- obs-websocket のイベントの種類（General、Scenes、Inputs、Outputs）。
 local EVENTS = 1 + 4 + 8 + 64
 
@@ -39,6 +41,11 @@ local current: string? = nil
 local inputs: { Input } = {}
 local waiting: { [string]: (ok: boolean, data: any) -> () } = {}
 local waiting_count = 0
+-- 結果を待っている利用者の操作（要求の ID）。受け付けられなければ、ページに出す。
+local actions: { [string]: boolean } = {}
+local actions_count = 0
+-- この接続で、名乗り（Identify）を送ったか（送る前の Identified は受け付けない）。
+local identify_sent = false
 local next_request = 0
 local retry: number? = nil
 
@@ -51,7 +58,7 @@ local function send(op: number, d: any)
 end
 
 -- 要求 `kind` を送り、応答で `done` を呼ぶ（成功したか、応答のデータ）。
-local function request(kind: string, data: any?, done: ((ok: boolean, data: any) -> ())?)
+local function request(kind: string, data: any?, done: ((ok: boolean, data: any) -> ())?, action: boolean?)
 	if done and waiting_count >= MAX_WAITING then
 		return
 	end
@@ -60,6 +67,10 @@ local function request(kind: string, data: any?, done: ((ok: boolean, data: any)
 	if done then
 		waiting[id] = done
 		waiting_count += 1
+	end
+	if action and actions_count < MAX_ACTIONS then
+		actions[id] = true
+		actions_count += 1
 	end
 	send(6, { requestType = kind, requestId = id, requestData = data })
 end
@@ -76,14 +87,8 @@ end
 
 -- 利用者の操作を頼む。OBS が受け付けなければ、ページに出す。
 local function act(kind: string, data: any?)
-	-- 応答を待つ要求がいっぱいでも、利用者の操作（録画の停止など）は、結果を待たずに送る。
-	if waiting_count >= MAX_WAITING then
-		request(kind, data)
-		return
-	end
-	request(kind, data, function(ok)
-		refused = not ok
-	end)
+	-- 利用者の操作（録画の停止など）は、状態の読み直しの要求の数にかかわらず送り、結果は ID で別に待つ。
+	request(kind, data, nil, true)
 end
 
 local function refresh_scenes()
@@ -205,6 +210,9 @@ local function forget_state()
 	state = "idle"
 	waiting = {}
 	waiting_count = 0
+	actions = {}
+	actions_count = 0
+	identify_sent = false
 	refused = false
 	recording = false
 	streaming = false
@@ -226,7 +234,8 @@ local function handle(secret_word: string, message: any)
 				authentication(secret_word, d.authentication.salt, d.authentication.challenge)
 		end
 		send(1, identify)
-	elseif op == 2 then
+		identify_sent = true
+	elseif op == 2 and identify_sent then
 		-- Identified: つながった。
 		state = "connected"
 		problem = nil
@@ -243,6 +252,11 @@ local function handle(secret_word: string, message: any)
 		local status = d.requestStatus
 		if type(status) ~= "table" or type(status.result) ~= "boolean" then
 			return
+		end
+		if actions[d.requestId] then
+			actions[d.requestId] = nil
+			actions_count -= 1
+			refused = not status.result
 		end
 		local done = waiting[d.requestId]
 		if done then
