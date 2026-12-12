@@ -136,7 +136,7 @@ pub fn main() -> ExitCode {
                 ]
             });
             set(Vec::new());
-            let report = report(&csv, &phases);
+            let report = report("keyboard_hands", &csv, &phases);
             println!("{report}");
             let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
             let _ = std::fs::write(dir.join("keyboard_hands.txt"), &report);
@@ -157,12 +157,13 @@ pub fn main() -> ExitCode {
     common::exit_code("keyboard_hands", &result)
 }
 
-fn report(csv: &Shared, phases: &[(&str, Duration, Duration)]) -> String {
+/// 区間ごとのフレーム時間と段階ごとの時間（平均 / p95）。`drawn` は区間のうち描き直したフレームの数。
+pub(crate) fn report(title: &str, csv: &Shared, phases: &[(&str, Duration, Duration)]) -> String {
     let rows = rows(csv);
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "keyboard_hands (times in ms, mean / p95)\n{:<10} {:>6} {:>6} {:>6} {:>13} {:>13} {:>13} {:>13} {:>13} {:>13} {:>13}",
+        "{title} (times in ms, mean / p95)\n{:<10} {:>6} {:>6} {:>6} {:>13} {:>13} {:>13} {:>13} {:>13} {:>13} {:>13} {:>6} {:>13}",
         "phase",
         "frames",
         "fps",
@@ -173,7 +174,9 @@ fn report(csv: &Shared, phases: &[(&str, Duration, Duration)]) -> String {
         "ui:draw",
         "ui:render",
         "upload",
-        "overlay"
+        "overlay",
+        "drawn",
+        "draw/drawn"
     );
     for (name, start, end) in phases {
         let (a, b) = (start.as_secs_f64() * 1e3, end.as_secs_f64() * 1e3);
@@ -183,10 +186,12 @@ fn report(csv: &Shared, phases: &[(&str, Duration, Duration)]) -> String {
         let frame = col(|r| r.interval);
         let n = r.len().max(1) as f64;
         let drop = r.iter().filter(|r| r.dropped).count() as f64 / n * 100.0;
+        // 描き直したフレームだけの組み立ての時間（1 回の描き直しの重さ）。
+        let drawn: Vec<f64> = r.iter().map(|x| x.draw).filter(|&d| d > 0.0).collect();
         let fps = if frame.0 > 0.0 { 1000.0 / frame.0 } else { 0.0 };
         let _ = writeln!(
             out,
-            "{:<10} {:>6} {:>6.1} {:>6.1} {:>13} {:>13} {:>13} {:>13} {:>13} {:>13} {:>13}",
+            "{:<10} {:>6} {:>6.1} {:>6.1} {:>13} {:>13} {:>13} {:>13} {:>13} {:>13} {:>13} {:>6} {:>13}",
             name,
             r.len(),
             fps,
@@ -198,6 +203,8 @@ fn report(csv: &Shared, phases: &[(&str, Duration, Duration)]) -> String {
             pair(col(|r| r.render)),
             pair(col(|r| r.upload)),
             pair(col(|r| r.overlay)),
+            drawn.len(),
+            pair(stat(drawn)),
         );
     }
     out

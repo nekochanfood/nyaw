@@ -176,3 +176,4 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 - **チュートリアルの通し確認 (tutorial)**: `cargo test -p ui --test gpu -- --ignored tutorial` を実行し、本番のフレームループで wrist・ダッシュボード・セットアップを動かして、セットアップの完了からチュートリアルの完了までを「次へ」で通す。各手順のエミュレーター画面を `target/tmp/tutorial-*.bmp` に書き出す。
 - **負荷ストレステスト (stress)**: `cargo test -p ui --test gpu -- --ignored stress` を実行し、多数のパネルやアニメーション動作時における FPS、フレーム落ち率、各処理フェーズの平均および p95 処理時間を計測する。
 - **両手のキーボードの計測 (keyboard_hands)**: `cargo test -p ui --test gpu -- --ignored keyboard_hands` で、仮想キーボードを片手・両手で指したとき（静止・揺らす・キーをなぞる）の FPS、フレーム落ち率、各処理フェーズの時間を計測し、`target/tmp/keyboard_hands.txt` に書き出す。
+- **設定画面のホバーの計測 (settings_hover)**: `cargo test -p ui --test gpu -- --ignored settings_hover` で、中身の軽いカテゴリ（一般）と重いカテゴリ（外観）の設定画面を並べ、サイドバーと本体をなぞったときの同じ値を計測し、`target/tmp/settings_hover.txt` に書き出す。どちらの計測も、描き直したフレームの数（`drawn`）と、描き直したフレームだけの組み立ての時間（`draw/drawn`。1 回の描き直しの重さ）を出す。
