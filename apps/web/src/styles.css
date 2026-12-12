@@ -372,24 +372,12 @@
 /*
   帯の内側の上端に掛けるグラデーション（About ページ）。スクロールしていない間は消し、スクロールした分だけ出す
   （ランディングページから移るとき、パネルはカードと同じく上端に接した所から動き出すので、そこを溶かさない）。
-  スクロールに合わせた動きを使えないブラウザーでは出さない
+  スクロール位置に応じた不透明度は ScrollFade が設定する
 */
 .scroll-fade {
   opacity: 0;
   /* 帯の色から透明へ。直線で変えると両端に境目が見えるので、不透明度を緩急のカーブ（ease-in-out の正弦）に沿って変える */
   background: linear-gradient(to bottom, var(--fade-stops));
-}
-@supports (animation-timeline: scroll()) {
-  .scroll-fade {
-    animation: scroll-fade linear both;
-    animation-timeline: scroll(root);
-    animation-range: 0 48px;
-  }
-}
-@keyframes scroll-fade {
-  to {
-    opacity: 1;
-  }
 }
 
 /*

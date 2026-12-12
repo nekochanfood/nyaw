@@ -148,3 +148,31 @@ test("リンクに乗せると、移る前にドキュメントを先に読み�
   await preloaded;
   await expect(page).toHaveURL(/\/en$/);
 });
+
+for (const motion of ["no-preference", "reduce"] as const) {
+  test(`Download のチャンネル切り替えで選択の地が移る (${motion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.goto("/en/download");
+    await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+    const group = page.getByRole("group", { name: "Release channel" });
+    const indicator = group.locator("span[aria-hidden]");
+    const initial = (await indicator.boundingBox())!;
+    const nightly = group.getByRole("button", { name: "Nightly" });
+    await nightly.click();
+    await expect(nightly).toHaveAttribute("aria-pressed", "true");
+    await expect
+      .poll(async () => Math.round((await indicator.boundingBox())!.x - initial.x))
+      .toBe(Math.round(initial.width));
+  });
+}
+
+test("About のスクロールの地は動きを減らす設定では表示しない", async ({ page }) => {
+  await gotoStill(page, "/en/about");
+  const fade = page.locator(".scroll-fade");
+  await page.evaluate(() => window.scrollTo({ top: 100, behavior: "instant" }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(48);
+  await expect(fade).toHaveCSS("opacity", "0");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(fade).toHaveCSS("opacity", "1");
+  await expect(fade).toHaveCSS("animation-name", "none");
+});
