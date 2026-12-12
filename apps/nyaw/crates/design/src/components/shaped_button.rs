@@ -23,6 +23,7 @@ struct State {
     ripple: Option<(Point<Pixels>, Instant)>,
     /// 塗りの色の遷移（最初の描画までは無い）。
     fade: Option<super::Fade>,
+    ink: Option<gpui::Hsla>,
 }
 
 /// 各頂点の手前・頂点・直後。短い辺では角丸が隣と交差しない半径に収める。
@@ -97,11 +98,11 @@ fn fade_to(
     cx: &mut App,
 ) -> u32 {
     let now = crate::drive::now();
-    let fade = state.read(cx).fade;
+    // 押下・選択は、同じ色へのフェードの途中でも即座に変える（ホバーと押下が同じ色のテーマ）。
+    let fade = state.read(cx).fade.filter(|_| !instant);
     let (color, fade) = match fade {
-        // 押下・選択は、同じ色へのフェードの途中でも即座に変える（ホバーと押下が同じ色のテーマ）。
-        Some(fade) if fade.to == target && !instant => (fade.at(now).0, fade),
-        Some(fade) if !instant => {
+        Some(fade) if fade.to == target => (fade.at(now).0, fade),
+        Some(fade) => {
             let from = fade.at(now).0;
             let fade = super::Fade {
                 from,
@@ -276,11 +277,8 @@ impl RenderOnce for ShapedButton {
         let ink = self.inks[state_index];
         let target = self.colors[state_index];
         let animated = crate::drive::animated(cx);
-        // 字の色を状態で変えるボタン（閉じるボタンの赤など）は、塗りも即座に変える。字だけが先に変わると、遷移の途中で
-        // 字が塗りに埋もれる（明るい塗りの上の白い ×）。
-        let inks_vary = self.inks[1..].iter().any(|&i| i != self.inks[0]);
         // 押せない見本は動かさない（押下中に見本へ描き直しても、戻りの遷移で描き続けない）。
-        let instant = state_index == 2 || !animated || !live || inks_vary;
+        let instant = state_index == 2 || !animated || !live;
         let color = fade_to(&state, target, instant, window, cx);
         let outline = self.outline.clone();
         let radius = self.radius;
@@ -303,8 +301,20 @@ impl RenderOnce for ShapedButton {
         }
         let paint_state = state.clone();
         // ふだんの字の色は呼び出し側の指定（`text_color`）に任せ、状態で色を変えるボタンだけが上書きする。
-        let base = if inks_vary {
-            self.base.text_color(rgba(ink))
+        // 塗りの遷移の途中は、新しい字の色が今の塗りの上で読めるまで、表示中の字の色を保つ（明るい塗りの上の白い ×）。
+        let base = if self.inks[1..].iter().any(|&i| i != self.inks[0]) {
+            let target_ink = rgba(ink).into();
+            let shown = super::ink_to_show(
+                target_ink,
+                current.ink.unwrap_or(target_ink),
+                rgba(color),
+                color == target,
+                false,
+            );
+            if current.ink != Some(shown) {
+                state.update(cx, |s, _| s.ink = Some(shown));
+            }
+            self.base.text_color(shown)
         } else {
             self.base
         };
@@ -783,10 +793,11 @@ mod tests {
         assert!(!animating((true, true), cx));
     }
     #[gpui::test]
-    fn a_button_that_changes_its_ink_changes_its_fill_at_once(cx: &mut gpui::TestAppContext) {
+    fn a_button_that_changes_its_ink_still_fades_its_fill(cx: &mut gpui::TestAppContext) {
+        // 字は塗りの上で読める色を保つ（`ink_to_show`）ため、塗りはフェードで移せる。
         let (cx, animating) = pointer_sample(cx, |b| b.danger_on_hover(&Theme::LIGHT));
-        assert!(!animating((true, false), cx));
-        assert!(!animating((false, false), cx));
+        assert!(animating((true, false), cx));
+        assert!(!animating((true, true), cx));
     }
     #[test]
     fn corners_and_notch_use_the_same_rounded_outline() {

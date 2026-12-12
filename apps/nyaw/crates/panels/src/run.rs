@@ -77,15 +77,14 @@ pub fn pump<B: VrBackend>(
         }
         // GPUI のマウスはウィンドウに 1 つ。この手が移動させたため、同じパネルのもう一方の手は、次の押下（押下中なら
         // 次の移動）の前に位置を再送出する（再送出しないと、押下がもう一方の手の位置に届いて押せない場合があった）。
-        // この手が外れたときは GPUI のホバーが解けるため、残った手は止まっていても次の移動で位置を送り直す。
-        let left = input
-            .iter()
-            .any(|i| matches!(i, PlatformInput::MouseExited(_)));
         if !input.is_empty() {
             for (&(panel, hand), b) in bridges.iter_mut() {
                 if panel == e.panel && hand != e.hand {
                     b.displaced = true;
-                    b.rehover |= left;
+                    // 退出で GPUI のマウスがウィンドウ外に移る。残った手の次の Move でホバーを戻す。
+                    if matches!(event, PointerEvent::Leave) && b.on_panel() {
+                        b.rehover = true;
+                    }
                 }
             }
         }
@@ -315,11 +314,7 @@ pub fn run_shell(
                         || slots.drawn[panel].is_none();
                     // ホバーの移動のためだけに描くフレーム。配送しても何も描き直しを頼まなければ（同じボタンの中で手ブレした
                     // だけなど）、描かない（キーボードを指したまま毎フレーム全体を描き直していた）。
-                    // 読み戻しの失敗が続くパネルは、再試行の時刻が来たら描き直しを取り消さない（[`retry`]）。
-                    let retry_due = failing.contains(&panel)
-                        && slots.drawn[panel].is_some_and(|t| t.elapsed() >= slots.idle[panel]);
                     let hover_forced = hover_due
-                        && !retry_due
                         && (inputs.is_empty() || hover_only)
                         && slots.drawn[panel].is_some();
                     if forced {
@@ -334,13 +329,14 @@ pub fn run_shell(
                             .is_some_and(|s| s.still)
                     });
                     // 読み戻しの失敗が続くパネルは、静止したパネルでも絵が届くまでふだんの間隔で描き直す。
-                    let idle_due = !forced
-                        && (!still || failing.contains(&panel))
-                        && visible
+                    let readback_failed = failing.contains(&panel);
+                    let idle_ready = visible
                         && !kernel.desktop_showing(panel)
                         && due
                         && idle_slot
                         && slots.drawn[panel].is_some_and(|t| t.elapsed() >= slots.idle[panel]);
+                    let retry_due = readback_failed && idle_ready;
+                    let mut idle_due = !forced && ((!still && idle_ready) || retry_due);
                     idle_slot &= !idle_due;
                     let mut redraw = forced || idle_due;
                     let mut changed = false;
@@ -357,7 +353,10 @@ pub fn run_shell(
                             dispatch_input(panel, hand, input, window, cx);
                         }
                         if hover_forced && !window.is_dirty() {
-                            redraw = false;
+                            // ホバーによる描き直しが不要でも、読み戻しの再試行は期限どおりに行う。
+                            redraw = retry_due;
+                            idle_due = retry_due;
+                            idle_slot &= !retry_due;
                         }
                         let before = cx
                             .try_global::<PanelControl>()

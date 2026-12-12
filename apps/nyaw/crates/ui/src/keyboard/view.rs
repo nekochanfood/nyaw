@@ -104,7 +104,7 @@ pub struct KeyboardView {
     requested: Layout,
     generation: u64,
     picker: bool,
-    repeating: Option<(u16, KeyboardInput, u64)>,
+    repeating: Option<(u16, KeyboardInput, u64, Option<usize>)>,
     repeat_id: u64,
     /// キーごとの刻印の字の入れ替えの動き（キー名ごと）。
     swaps: HashMap<String, swap::Swap>,
@@ -376,8 +376,9 @@ impl KeyboardView {
 
     /// キー（`code`）の上かどうかに関わらず、ボタンを離した。その手が押していたキーなら押下を解く。
     fn lift(&mut self, code: u16, window: &mut Window, cx: &mut Context<Self>) {
-        self.release(code);
-        if let Some(hand) = input_hand(window, cx)
+        let hand = input_hand(window, cx);
+        self.release(code, hand);
+        if let Some(hand) = hand
             && self.pointers[hand].press == Some(code)
         {
             self.hold(hand, None, cx);
@@ -385,11 +386,11 @@ impl KeyboardView {
     }
 
     /// 押下中のキーを解放する（解放位置がキー外でも有効）。キーリピートを停止する。
-    fn release(&mut self, code: u16) {
+    fn release(&mut self, code: u16, hand: Option<usize>) {
         if self
             .repeating
             .as_ref()
-            .is_some_and(|(key, _, _)| *key == code)
+            .is_some_and(|(key, _, _, owner)| *key == code && *owner == hand)
         {
             self.repeating = None;
         }
@@ -399,6 +400,7 @@ impl KeyboardView {
     fn press_down(
         &mut self,
         code: u16,
+        hand: Option<usize>,
         sound: &'static [u8],
         at: kernel::Vec2,
         cx: &mut Context<Self>,
@@ -424,24 +426,30 @@ impl KeyboardView {
         let Some(input) = input.filter(|i| !self.preview && repeats(i)) else {
             return;
         };
-        self.start_repeat(code, input, cx);
+        self.start_repeat(code, input, hand, cx);
     }
 
     /// 長押ししたキー（`code`）の入力（`input`）を、離すまで繰り返し送る（0.5 秒後から 0.05 秒ごと）。
-    fn start_repeat(&mut self, code: u16, input: KeyboardInput, cx: &mut Context<Self>) {
+    fn start_repeat(
+        &mut self,
+        code: u16,
+        input: KeyboardInput,
+        hand: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
         self.repeat_id = self.repeat_id.wrapping_add(1);
         let repeat_id = self.repeat_id;
-        self.repeating = Some((code, input, repeat_id));
+        self.repeating = Some((code, input, repeat_id, hand));
         cx.spawn(async move |this, cx| {
             let mut delay = Duration::from_millis(500);
             loop {
                 cx.background_executor().timer(delay).await;
                 if !this
                     .update(cx, |this, cx| {
-                        let Some((_, input, _)) = this
+                        let Some((_, input, _, _)) = this
                             .repeating
                             .as_ref()
-                            .filter(|(key, _, id)| *key == code && *id == repeat_id)
+                            .filter(|(key, _, id, _)| *key == code && *id == repeat_id)
                         else {
                             return false;
                         };
@@ -708,12 +716,14 @@ fn key_cells(
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                        if let Some(hand) = input_hand(window, cx) {
+                        let hand = input_hand(window, cx);
+                        if let Some(hand) = hand {
                             this.hold(hand, Some(code), cx);
                         }
                         let at = event.position;
                         this.press_down(
                             code,
+                            hand,
                             sound,
                             kernel::Vec2::new(f32::from(at.x), f32::from(at.y)),
                             cx,
@@ -774,7 +784,7 @@ fn hover_tracker(cx: &mut Context<KeyboardView>) -> gpui::AnyElement {
                 if let Some(hand) = input_hand(window, cx) {
                     left.update(cx, |this, cx| {
                         if let Some(code) = this.pointers[hand].press {
-                            this.release(code);
+                            this.release(code, Some(hand));
                         }
                         this.hold(hand, None, cx);
                         this.hover(hand, None, cx);
@@ -2115,7 +2125,7 @@ mod tests {
             view.read_with(cx, |view, _| view
                 .repeating
                 .as_ref()
-                .map(|(_, input, _)| input.stroke.text.clone())),
+                .map(|(_, input, _, _)| input.stroke.text.clone())),
             Some("a".into())
         );
         cx.run_until_parked();
