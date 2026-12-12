@@ -317,3 +317,32 @@ fn halo_spreads_from_the_golden_ratio_handle_and_draws_back(cx: &mut TestAppCont
     later(500);
     assert_eq!(spread(cx), 0.0);
 }
+
+/// ハンドルより狭い親。
+struct Narrow(f32);
+
+impl Render for Narrow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.entity();
+        let slider = slider(&Theme::DARK, "s", self.0, move |v, _, cx| {
+            this.update(cx, |s, cx| {
+                s.0 = v;
+                cx.notify()
+            })
+        })
+        .fill();
+        div().p(px(40.0)).child(div().w(px(30.0)).child(slider))
+    }
+}
+
+#[gpui::test]
+fn a_filling_slider_keeps_its_travel_in_a_narrow_parent(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, _| Narrow(0.5));
+    cx.run_until_parked();
+    let at = cx.debug_bounds("s-handle").unwrap().center();
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    let right = point(at.x + px(1.0), at.y);
+    cx.simulate_mouse_move(right, MouseButton::Left, Modifiers::none());
+    let v = view.read_with(cx, |v, _| v.0);
+    assert!(v > 0.5 && v < 0.6, "{v}");
+}

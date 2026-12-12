@@ -98,8 +98,9 @@ pub fn accent_sliders(
     label: impl Fn(&str) -> SharedString,
     on_pick: impl Fn(Accent, &mut Window, &mut App) + 'static,
 ) -> Div {
-    let width = width.max(super::slider::MIN_LENGTH);
     let on_pick = Rc::new(on_pick);
+    // 色の帯とスライダーの長さをそろえる。
+    let width = width.max(super::slider::MIN_LENGTH);
     // スライダー 1 本: 名前、動かすとどう変わるかを見せる色の帯、スライダー。`at` は位置（0〜1）からその色。
     let row = |id: &'static str, name: &str, value: f32, at: fn(Accent, f32) -> Accent| {
         let on_pick = on_pick.clone();

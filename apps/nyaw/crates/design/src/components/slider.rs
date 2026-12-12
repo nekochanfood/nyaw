@@ -36,7 +36,7 @@ use crate::{
 const HANDLE: f32 = 20.0;
 /// ハンドルの幅（高さの黄金比倍）。
 pub(super) const HANDLE_WIDTH: f32 = HANDLE * std::f32::consts::GOLDEN_RATIO;
-/// 軸に沿った最小の長さ。ハンドルが動く余地を残す。
+/// スライダーの軸に沿った長さの下限（ハンドルの可動範囲が無くならない長さ）。
 pub(super) const MIN_LENGTH: f32 = HANDLE_WIDTH * 2.0;
 /// 溝の太さ。
 const GROOVE: f32 = 6.0;
