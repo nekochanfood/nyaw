@@ -30,6 +30,13 @@ const TITLE_AT: (f32, f32) = (70.0 + LEADING, 0.0);
 const TITLE_BG_AT: f32 = 44.0 + LEADING;
 /// 「…」ボタンの背景の色を読む点の、ボタンの中心からの距離（記号を避ける）。
 const MORE_BG_OFFSET: f32 = 20.0;
+/// タイトルの文字の左端（左端の「…」ボタンと、タイトルのボタンの左の余白の右）。
+const TEXT_AT: f32 = design::components::PANEL_MARGIN
+    + 2.0 * design::spacing::SM
+    + design::components::BUTTON_HEIGHT
+    + design::spacing::LG;
+/// 短いタイトル（`Display 1`）の文字の幅より小さい値。
+const TEXT_MIN_WIDTH: f32 = 60.0;
 
 /// 「…」ボタンの中心の水平位置（画素）。バーの左端。
 fn more_at() -> f32 {
@@ -56,6 +63,11 @@ pub fn main() {
                 true,
             ),
             ("plain", "Display 1", false),
+            (
+                "long-plain",
+                "A very very long window title that cannot possibly fit in the bar",
+                false,
+            ),
         ];
         let mut windows = Vec::new();
         for (i, (name, title, button)) in cases.into_iter().enumerate() {
@@ -122,7 +134,7 @@ pub fn main() {
         .detach();
     });
     let shots = shots.take();
-    assert_eq!(shots.len(), 18);
+    assert_eq!(shots.len(), 24);
     for (name, frame) in &shots {
         crate::look::save(frame, &format!("target/tmp/look-nav-title-{name}.bmp"));
         let drawn = frame
@@ -177,6 +189,32 @@ pub fn main() {
             );
             println!("look_nav_title: {name}-{theme} hover changes {n} px");
             assert!(n >= HOVER_PIXELS, "{name}-{theme}: only {n} px changed");
+        }
+        // 同じ文字の押せるタイトルと押せないタイトルは、文字の位置と大きさが同じで、違いは文字の右の記号と省略の位置だけ。
+        for (button, plain) in [("short", "plain"), ("long", "long-plain")] {
+            let get = |n: &str| {
+                let n = format!("{n}-{theme}-rest");
+                &shots.iter().find(|(name, _)| *name == n).expect("shot").1
+            };
+            let (button, plain) = (get(button), get(plain));
+            let first_diff = button
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(plain.rgba.as_chunks::<4>().0)
+                .enumerate()
+                .filter(|(_, (p, q))| p != q)
+                .map(|(i, _)| i % button.width as usize)
+                // 「…」ボタンは比べない。
+                .filter(|&x| x as f32 >= TEXT_AT - design::spacing::LG - design::spacing::SM)
+                .min()
+                .expect("the caret differs");
+            println!("look_nav_title: {theme} plain differs from x={first_diff}");
+            assert!(
+                first_diff as f32 >= TEXT_AT + TEXT_MIN_WIDTH,
+                "{theme}: the plain title is laid out unlike the button, from x={first_diff}"
+            );
         }
         let n = changed(
             &format!("plain-{theme}-rest"),
