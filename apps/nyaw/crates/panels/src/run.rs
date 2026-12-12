@@ -75,12 +75,12 @@ pub fn pump<B: VrBackend>(
             // 長押しでドラッグに遷移した。他パネルへ移動可能にするため、オーバーレイのキャプチャを解除する。
             kernel.release_capture(e.hand);
         }
-        // GPUI のマウスはウィンドウに 1 つ。この手が移動させたため、同じパネルのもう一方の手は
-        // 次の入力で必ず位置を再送出する（再送出しないと、押下がもう一方の手の位置に届いて押せない場合があった）。
+        // GPUI のマウスはウィンドウに 1 つ。この手が移動させたため、同じパネルのもう一方の手は、次の押下（押下中なら
+        // 次の移動）の前に位置を再送出する（再送出しないと、押下がもう一方の手の位置に届いて押せない場合があった）。
         if !input.is_empty() {
             for (&(panel, hand), b) in bridges.iter_mut() {
                 if panel == e.panel && hand != e.hand {
-                    b.rehover = true;
+                    b.displaced = true;
                 }
             }
         }
@@ -308,6 +308,11 @@ pub fn run_shell(
                     let forced = (!inputs.is_empty() && !hover_only)
                         || hover_due
                         || slots.drawn[panel].is_none();
+                    // ホバーの移動のためだけに描くフレーム。配送しても何も描き直しを頼まなければ（同じボタンの中で手ブレした
+                    // だけなど）、描かない（キーボードを指したまま毎フレーム全体を描き直していた）。
+                    let hover_forced = hover_due
+                        && (inputs.is_empty() || hover_only)
+                        && slots.drawn[panel].is_some();
                     if forced {
                         hover_pending.remove(&panel);
                     }
@@ -341,6 +346,9 @@ pub fn run_shell(
                         let t = Instant::now();
                         for (hand, input) in inputs {
                             dispatch_input(panel, hand, input, window, cx);
+                        }
+                        if hover_forced && !window.is_dirty() {
+                            redraw = false;
                         }
                         let before = cx
                             .try_global::<PanelControl>()

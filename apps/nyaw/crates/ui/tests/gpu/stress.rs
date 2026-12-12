@@ -37,7 +37,7 @@ const VOLUME: usize = 10;
 
 /// an output sink whose written CSV can be read back later.
 #[derive(Clone, Default)]
-struct Shared(Arc<Mutex<Vec<u8>>>);
+pub(crate) struct Shared(pub(crate) Arc<Mutex<Vec<u8>>>);
 
 impl Write for Shared {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
@@ -252,20 +252,20 @@ fn scenario(emu: &Emu, remote: &Sender<ui::Remote>, opened: usize, t0: Instant) 
 }
 
 /// one frame's CSV row (only the needed columns).
-struct Row {
-    t: f64,
-    interval: f64,
-    wait: f64,
-    input: f64,
-    draw: f64,
-    render: f64,
-    upload: f64,
-    overlay: f64,
-    compositor: f64,
-    dropped: bool,
+pub(crate) struct Row {
+    pub(crate) t: f64,
+    pub(crate) interval: f64,
+    pub(crate) wait: f64,
+    pub(crate) input: f64,
+    pub(crate) draw: f64,
+    pub(crate) render: f64,
+    pub(crate) upload: f64,
+    pub(crate) overlay: f64,
+    pub(crate) compositor: f64,
+    pub(crate) dropped: bool,
 }
 
-fn rows(csv: &Shared) -> Vec<Row> {
+pub(crate) fn rows(csv: &Shared) -> Vec<Row> {
     let text = String::from_utf8_lossy(&csv.0.lock().unwrap()).into_owned();
     let mut lines = text.lines();
     let header: Vec<&str> = lines.next().unwrap_or_default().split(',').collect();
@@ -304,7 +304,7 @@ fn rows(csv: &Shared) -> Vec<Row> {
 }
 
 /// mean and 95th percentile (ms).
-fn stat(mut v: Vec<f64>) -> (f64, f64, f64) {
+pub(crate) fn stat(mut v: Vec<f64>) -> (f64, f64, f64) {
     if v.is_empty() {
         return (0.0, 0.0, 0.0);
     }

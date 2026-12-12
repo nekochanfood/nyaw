@@ -60,9 +60,10 @@ fn modified_click_uses_the_requested_button_in_touch_mode() {
     assert!(matches!(&up[..], [PlatformInput::MouseUp(e)] if e.button == MouseButton::Right));
 }
 
-/// 一方の手がマウスを移動させると、もう一方の手は次回の位置を再送出する（GPUI のマウスは 1 つのため）。
+/// 一方の手がマウスを移動させると、もう一方の手は次の押下の前に位置を再送出する（GPUI のマウスは 1 つのため）。
+/// 止まって指しているだけでは再送出しない（両手の再送出が毎フレーム続き、毎フレーム描き直さないように）。
 #[test]
-fn one_hand_moving_the_mouse_makes_the_other_resend_its_position() {
+fn one_hand_moving_the_mouse_makes_the_other_resend_its_position_before_pressing() {
     let mut kernel =
         Kernel::with_backend(kernel::vr::mock::MockBackend::default(), Default::default());
     let panel = kernel
@@ -89,6 +90,17 @@ fn one_hand_moving_the_mouse_makes_the_other_resend_its_position() {
     assert!(input.iter().any(|(_, h, _)| *h == Hand::Right));
     let left = bridges.get_mut(&(panel, Hand::Left)).unwrap();
     assert!(left.on_panel());
+    assert!(
+        left.translate(PointerEvent::Move { pos: Vec2::ZERO }, PointerMode::Mouse)
+            .is_empty()
+    );
+    assert!(matches!(
+        left.translate(PointerEvent::Down { pos: Vec2::ZERO }, PointerMode::Mouse)
+            .as_slice(),
+        [PlatformInput::MouseMove(_), PlatformInput::MouseDown(_)]
+    ));
+    // 押している間にもう一方の手が動かしたら、止まっていても次の移動で位置を戻す（ドラッグの位置を保つ）。
+    left.displaced = true;
     assert!(matches!(
         left.translate(PointerEvent::Move { pos: Vec2::ZERO }, PointerMode::Mouse)
             .as_slice(),

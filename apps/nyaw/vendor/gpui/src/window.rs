@@ -2426,6 +2426,12 @@ impl Window {
         }
     }
 
+    /// NYAW: whether something asked for a redraw since the last draw ([`Window::refresh`] or a notified view).
+    /// The frame loop skips drawing a hover-only frame that changed nothing.
+    pub fn is_dirty(&self) -> bool {
+        self.invalidator.is_dirty()
+    }
+
     /// Close this window.
     pub fn remove_window(&mut self) {
         self.removed = true;
