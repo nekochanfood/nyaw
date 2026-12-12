@@ -348,6 +348,17 @@ pub fn run_shell(
                             .map(|s| s.status.clone());
                         changed = sync_panel(&mut kernel, panel, cx);
                         redraw |= changed;
+                        let reveal_started = kernel.panel(panel).reveal_started;
+                        if slots.reveal_started[panel] != reveal_started {
+                            slots.reveal_started[panel] = reveal_started;
+                            // 出し直す前の絵は、次の描画や回収で返ってきても送らない。
+                            pending.remove(&panel);
+                            if collecting.remove(&panel) {
+                                discarding.insert(panel);
+                            }
+                            slots.drawn[panel] = None;
+                            redraw = true;
+                        }
                         let dropped =
                             std::mem::take(&mut cx.default_global::<PanelControl>().game_drops);
                         for source in dropped {
@@ -355,12 +366,6 @@ pub fn run_shell(
                         }
                         // LOD・ポインタ状態・ドックヒント・角の線の色はそのパネル固有の状態。変更のたびに他パネルまで再描画させない。
                         let status = kernel.status(panel);
-                        // 出し直したら、隠している間に発行した読み戻しは捨てる（前の絵を新しい絵として送らない）。
-                        if before.as_ref().is_some_and(|b| b.hidden) && !status.hidden {
-                            discarding.insert(panel);
-                            collecting.remove(&panel);
-                            pending.remove(&panel);
-                        }
                         others = changed
                             && before.is_none_or(|b| {
                                 PanelStatus {
@@ -551,6 +556,7 @@ pub fn run_shell(
                             } else {
                                 IDLE_REDRAW
                             };
+                            // 出し直した後の絵は、前と同じでも待機を解くために送る。
                             if let Some(f) = f.filter(|_| !same || kernel.panel_awaiting(panel)) {
                                 let t = Instant::now();
                                 kernel.submit(panel, f.width, f.height, &f.rgba);
@@ -686,6 +692,8 @@ pub(crate) struct Slots {
     last: Vec<Option<Frame>>,
     /// 最後に描画した時刻（None = 次のフレームで必ず描画する）。
     pub(crate) drawn: Vec<Option<Instant>>,
+    /// 読み戻しを捨てた最後の出し直しの時刻。
+    reveal_started: Vec<Option<Instant>>,
     /// 入力も変化もない場合に再描画する間隔。描画しても変化がなければ IDLE_MAX まで延伸する。
     idle: Vec<Duration>,
     /// 前フレームで表示されていたか（遮蔽・視野外だったパネルは表示された瞬間に再描画する）。
@@ -706,6 +714,7 @@ impl Slots {
         let n = panel + 1;
         self.last.resize_with(n, || None);
         self.drawn.resize(n, None);
+        self.reveal_started.resize(n, None);
         self.idle.resize(n, IDLE_REDRAW);
         self.seen.resize(n, false);
     }

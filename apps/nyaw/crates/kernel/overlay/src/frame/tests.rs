@@ -353,3 +353,66 @@ fn streamed_panel_is_shown_again_without_waiting() {
     ov.set_hidden(&mut vr.backend, 0, false);
     assert!(ov.panel(0).awaiting.is_none());
 }
+
+#[test]
+fn failed_external_submit_keeps_waiting_for_a_picture() {
+    let (mut vr, mut ov) = setup();
+    ov.set_animated(&mut vr.backend, 0, false);
+    ov.submit(&mut vr.backend, 0, 1, 1, &[1; 4]);
+    ov.set_hidden(&mut vr.backend, 0, true);
+    ov.set_hidden(&mut vr.backend, 0, false);
+    let awaiting = ov.panel(0).awaiting;
+    assert!(awaiting.is_some());
+
+    static PIXEL: [u8; 4] = [0; 4];
+    // SAFETY: `PIXEL` は書き換えず、プロセスの終了まで有効である。
+    let memory = unsafe { vr::HostMemory::new(PIXEL.as_ptr(), PIXEL.len(), 0, 4) };
+    let image =
+        vr::ExternalImage::new(1, 1, vr::PixelFormat::Bgra, vr::Memory::Host(memory), || {});
+    vr.backend.import = Some(Default::default());
+    vr.backend.reject_external = true;
+    assert!(
+        ov.submit_external(&mut vr.backend, 0, Arc::new(image.unwrap()))
+            .is_err()
+    );
+    assert_eq!(ov.panel(0).awaiting, awaiting);
+    assert_eq!(vr.backend.overlays[0].alpha, 0.0);
+
+    // 失敗した配信の絵は、次に出し直すときも最後の絵として扱わない。
+    ov.set_hidden(&mut vr.backend, 0, true);
+    ov.set_hidden(&mut vr.backend, 0, false);
+    assert!(ov.panel(0).awaiting.is_some());
+    ov.submit(&mut vr.backend, 0, 1, 1, &[2; 4]);
+    assert!(ov.panel(0).awaiting.is_none());
+    assert_eq!(vr.backend.overlays[0].alpha, 1.0);
+}
+
+#[test]
+fn turning_off_animation_keeps_the_panel_invisible_until_submit() {
+    for reduced_motion in [false, true] {
+        let (mut vr, mut ov) = setup();
+        ov.submit(&mut vr.backend, 0, 1, 1, &[1; 4]);
+        ov.settle(&mut vr.backend, 0);
+        ov.set_hidden(&mut vr.backend, 0, true);
+        ov.settle(&mut vr.backend, 0);
+        ov.set_hidden(&mut vr.backend, 0, false);
+        let awaiting = ov.panel(0).awaiting;
+        assert!(awaiting.is_some());
+
+        if reduced_motion {
+            ov.set_reduced_motion(&mut vr.backend, true);
+        } else {
+            ov.set_animated(&mut vr.backend, 0, false);
+        }
+        assert_eq!(ov.panel(0).awaiting, awaiting);
+        assert_eq!(vr.backend.overlays[0].alpha, 0.0);
+
+        ov.submit(&mut vr.backend, 0, 1, 1, &[2; 4]);
+        assert!(ov.panel(0).awaiting.is_none());
+        assert!(!ov.animations.contains_key(&0));
+        assert_eq!(vr.backend.overlays[0].alpha, 1.0);
+        if reduced_motion {
+            ov.set_reduced_motion(&mut vr.backend, false);
+        }
+    }
+}
