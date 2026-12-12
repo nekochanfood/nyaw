@@ -1179,10 +1179,14 @@ impl Render for Dashboard {
                 window,
             ))
         });
-        let page_button = |id: SharedString, glyph, tooltip: SharedString, page: Page| {
-            components::icon_button(&theme, id, glyph, tooltip, variant(page.clone()))
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle(page.clone(), cx)))
-        };
+        // `live` でなければ（消えていくもの）、押しても何もしない。
+        let page_button =
+            |id: SharedString, glyph, tooltip: SharedString, page: Page, live: bool| {
+                let button =
+                    components::icon_button(&theme, id, glyph, tooltip, variant(page.clone()));
+                let press = cx.listener(move |this, _, _, cx| this.toggle(page.clone(), cx));
+                button.when(live, |b| b.on_click(press))
+            };
         // プラグインの区画: バーに固定したプラグインと、出すと決めたプラグインのページ（`plugins::bar` の順）。
         let plugin_buttons: Vec<AnyElement> = pinned
             .into_iter()
@@ -1204,7 +1208,7 @@ impl Render for Dashboard {
                 };
                 // 撮影の台本が名前で押すボタン。
                 let track = (p.key == plugins::NOW_PLAYING).then_some("now-playing");
-                let button = page_button(id, glyph, tooltip.into(), page);
+                let button = page_button(id, glyph, tooltip.into(), page, !leaving);
                 slide_in(
                     t,
                     components::BUTTON_HEIGHT,
@@ -1218,6 +1222,7 @@ impl Render for Dashboard {
             &icons::DOTS_NINE,
             i18n::t(cx, "dashboard.launcher"),
             Page::Launcher,
+            true,
         );
         let t = enter.progress(&"dashboard-launcher".into(), 2 + pins, now_at);
         let mirror = slide_in(
