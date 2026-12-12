@@ -162,8 +162,18 @@ fn report(csv: &Shared, phases: &[(&str, Duration, Duration)]) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "keyboard_hands (times in ms, mean / p95)\n{:<10} {:>6} {:>6} {:>6} {:>13} {:>13} {:>13}",
-        "phase", "frames", "fps", "drop%", "frame", "ui:draw", "ui:render"
+        "keyboard_hands (times in ms, mean / p95)\n{:<10} {:>6} {:>6} {:>6} {:>13} {:>13} {:>13} {:>13} {:>13} {:>13} {:>13}",
+        "phase",
+        "frames",
+        "fps",
+        "drop%",
+        "frame",
+        "wait",
+        "input",
+        "ui:draw",
+        "ui:render",
+        "upload",
+        "overlay"
     );
     for (name, start, end) in phases {
         let (a, b) = (start.as_secs_f64() * 1e3, end.as_secs_f64() * 1e3);
@@ -176,14 +186,18 @@ fn report(csv: &Shared, phases: &[(&str, Duration, Duration)]) -> String {
         let fps = if frame.0 > 0.0 { 1000.0 / frame.0 } else { 0.0 };
         let _ = writeln!(
             out,
-            "{:<10} {:>6} {:>6.1} {:>6.1} {:>13} {:>13} {:>13}",
+            "{:<10} {:>6} {:>6.1} {:>6.1} {:>13} {:>13} {:>13} {:>13} {:>13} {:>13} {:>13}",
             name,
             r.len(),
             fps,
             drop,
             pair(frame),
+            pair(col(|r| r.wait)),
+            pair(col(|r| r.input)),
             pair(col(|r| r.draw)),
             pair(col(|r| r.render)),
+            pair(col(|r| r.upload)),
+            pair(col(|r| r.overlay)),
         );
     }
     out
