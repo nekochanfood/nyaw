@@ -25,7 +25,11 @@ pub fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let (backend, _emu) = Driven::headless(SCREEN.0, SCREEN.1);
-    let kernel = Kernel::with_backend(Box::new(backend) as Box<dyn VrBackend>, Default::default());
+    let mut kernel =
+        Kernel::with_backend(Box::new(backend) as Box<dyn VrBackend>, Default::default());
+    // フレームループは毎フレーム、再生中のメディアを Kernel から写すので、見本の曲は Kernel に固定する。
+    let (media, _commands) = kernel::subsystems::media::Media::fixed(Some((*song()).clone()));
+    kernel.set_media(media);
     let summon: dashboard::Summon = |from, opened| {
         ui::PanelSpec::spawn(from, |id, _, cx| {
             opened(id, cx);
@@ -105,12 +109,8 @@ fn windows(cx: &mut gpui::App) -> Vec<(&'static str, gpui::AnyWindowHandle)> {
     found
 }
 
-/// フレームループのタスクで、バーとページを 1 枚ずつ撮る（Remote の中ではパネルを更新中のため描けない）。`media` があれば、
-/// 撮る直前に再生中のメディアにする（フレームループは毎フレーム OS の再生中のメディアで上書きするため）。
-fn capture(
-    remote: &Sender<ui::Remote>,
-    media: Option<Arc<kernel::subsystems::media::NowPlaying>>,
-) -> Vec<(&'static str, ui::Frame)> {
+/// フレームループのタスクで、バーとページを 1 枚ずつ撮る（Remote の中ではパネルを更新中のため描けない）。
+fn capture(remote: &Sender<ui::Remote>) -> Vec<(&'static str, ui::Frame)> {
     let shots = Arc::new(Mutex::new(Vec::new()));
     let out = shots.clone();
     on_app(remote, move |cx| {
@@ -119,13 +119,8 @@ fn capture(
                 .timer(Duration::from_millis(50))
                 .await;
             for (name, h) in cx.update(windows) {
-                let media = media.clone();
-                let shot = cx.update(|cx| {
-                    if media.is_some() {
-                        cx.default_global::<ui::PanelControl>().media = media;
-                    }
-                    cx.update_window(h, |_, window, cx| ui::capture(window, cx))
-                });
+                let shot =
+                    cx.update(|cx| cx.update_window(h, |_, window, cx| ui::capture(window, cx)));
                 if let Ok(Ok(f)) = shot {
                     out.lock().unwrap().push((name, f));
                 }
@@ -166,22 +161,26 @@ fn scenario(remote: &Sender<ui::Remote>) {
         (bar.read(cx).current(cx), counter(cx))
     });
     assert_eq!(current, Some(page), "the page is docked");
-    save(capture(remote, None), "dashboard-plugin");
+    save(capture(remote), "dashboard-plugin");
     // 再生中のボタンを押したときと同じく、同梱のプラグインの再生中の画面を開く。
     on_app(remote, |cx| {
         plugins::load_bundled(cx);
-        cx.default_global::<ui::PanelControl>().media = Some(song());
         let bar = dashboard(cx);
         bar.update(cx, |d, cx| d.toggle(now_playing(), cx));
     });
-    std::thread::sleep(Duration::from_millis(1500));
+    // ボタンは同梱のプラグインの 1 秒ごとのタイマーが出す。滑り込みが収まるまで待つ。
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(
+        on_app(remote, |_| dashboard::bar_button_u("now-playing")).is_some(),
+        "the now playing button is on the bar"
+    );
     let current = on_app(remote, |cx| dashboard(cx).read(cx).current(cx));
     assert_eq!(
         current,
         Some(now_playing()),
         "the now playing page is docked"
     );
-    save(capture(remote, Some(song())), "dashboard-now-playing");
+    save(capture(remote), "dashboard-now-playing");
 }
 
 fn now_playing() -> Page {
