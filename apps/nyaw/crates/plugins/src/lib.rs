@@ -1618,7 +1618,8 @@ fn write_storage(id: &str, path: PathBuf, n: u64, write: storage::Write, cx: &mu
     }
     let id = id.to_string();
     cx.spawn(async move |cx| {
-        let mut tries = 0;
+        // 書き直した回数は、同じ番号の頼みの間だけ数える（新しい頼みは、また FORGET_RETRIES 回まで書き直す）。
+        let (mut tries, mut last) = (0, 0);
         loop {
             let next = cx.update(|cx| {
                 cx.update_global::<Plugins, _>(|plugins, _| {
@@ -1632,13 +1633,15 @@ fn write_storage(id: &str, path: PathBuf, n: u64, write: storage::Write, cx: &mu
             let Some((path, n, write)) = next else {
                 return;
             };
+            if n != last {
+                (tries, last) = (0, n);
+            }
             let (p, i, w) = (path.clone(), id.clone(), write.clone());
             let written = cx
                 .background_executor()
                 .spawn(async move { storage::write(&p, &i, n, &w) })
                 .await;
             let Err(e) = written else {
-                tries = 0;
                 continue;
             };
             logger::warn!("cannot save the plugin storage", plugin = id, error = e);
