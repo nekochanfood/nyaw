@@ -52,12 +52,13 @@ fn both_grips_frame_and_release_delivers_it() {
     ov.tick(&mut vr);
     assert!(ov.framing().unwrap().size.x > shape.size.x + 0.1);
     assert!(ov.take_framed().is_empty());
-    // 片手を放すと決まる。
+    // 片手を放すと、放した tick の手の位置の枠で決まる。
     hands(&mut vr, l, r, (1.0, 0.0));
     ov.tick(&mut vr);
     assert!(ov.framing().is_none());
     let framed = ov.take_framed();
     assert_eq!(framed.len(), 1);
+    assert!((framed[0].size.x - shape.size.x).abs() < 0.01, "{framed:?}");
     assert_eq!(framed[0].corners().len(), 4);
     // 握ったままの手で、すぐにパネルを掴まない。
     hands(&mut vr, l, r, (1.0, 0.0));
