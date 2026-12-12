@@ -8,15 +8,15 @@ use serde::Deserialize;
 pub const API: u32 = 1;
 /// 同梱プラグインのために予約した ID の名前空間。利用者のプラグインには使わせない。
 pub const RESERVED: &str = "net.chanfoo.nyaw";
+/// 予約した名前空間のうち、同梱しない例とテスト用のプラグインが使うもの（`apps/nyaw/plugins/examples` と
+/// テスト用のプラグイン。同梱するのは再生中の画面だけ）。
+pub const SAMPLES: &[&str] = &["net.chanfoo.nyaw.example.", "net.chanfoo.nyaw.test."];
 /// つなぐ先の権限の頭（`connect:<オリジン>`。[`Manifest::connect`] から作る）。
 pub const CONNECT: &str = "connect:";
 /// OSCQuery のサーバーを LAN に開く権限と、見つけた OSC の受け口へ送る権限の頭（`oscquery:<サービス名>`）。どちらも
 /// [`Manifest::oscquery`] から作る。
 pub const OSCQUERY: &str = "oscquery";
 pub const OSC_SEND: &str = "oscquery:";
-/// どの ws（wss）にもつなげる、つなぐ先の宣言（同梱のプラグインだけが書ける）。
-pub const ANY_WS: &str = "ws://*";
-pub const ANY_WSS: &str = "wss://*";
 /// 宣言できる権限（AGENT.md の「権限」）。
 pub const PERMISSIONS: &[&str] = &[crate::media::PERMISSION];
 /// ID の長さの上限（バイト）。
@@ -168,7 +168,8 @@ impl Manifest {
         if !valid_id(&m.id) {
             return Err(Error::Id(m.id));
         }
-        let reserved = m.id == RESERVED || m.id.starts_with(&format!("{RESERVED}."));
+        let sample = SAMPLES.iter().any(|prefix| m.id.starts_with(prefix));
+        let reserved = !sample && (m.id == RESERVED || m.id.starts_with(&format!("{RESERVED}.")));
         if reserved && !bundled {
             return Err(Error::Reserved(m.id));
         }
@@ -187,11 +188,6 @@ impl Manifest {
         }
         let mut origins = Vec::new();
         for c in &m.connect {
-            // 同梱のプラグインは、つなぐ先を利用者が入れるもの（OBS）のために、どの ws にもつなげると書ける。
-            if bundled && (c == ANY_WS || c == ANY_WSS) {
-                origins.push(c.clone());
-                continue;
-            }
             let o = origin(c, false).ok_or_else(|| Error::Connect(c.clone()))?;
             if !origins.contains(&o) {
                 origins.push(o);
@@ -350,6 +346,20 @@ mod tests {
             );
             assert!(Manifest::parse(&text, true).is_ok());
         }
+        // 例とテスト用のプラグインの名前空間は、同梱しなくても使える（その名前空間そのものは使えない）。
+        for id in [
+            "net.chanfoo.nyaw.example.counter",
+            "net.chanfoo.nyaw.test.ui-text",
+        ] {
+            assert!(Manifest::parse(&manifest(id, ""), false).is_ok(), "{id}");
+        }
+        for id in ["net.chanfoo.nyaw.example", "net.chanfoo.nyaw.examples.x"] {
+            assert_eq!(
+                Manifest::parse(&manifest(id, ""), false),
+                Err(Error::Reserved(id.into())),
+                "{id}"
+            );
+        }
         let text = manifest("net.chanfoo.nyawx.clock", "");
         assert!(
             Manifest::parse(&text, false).is_ok(),
@@ -376,21 +386,5 @@ mod tests {
         assert!(service_matches("VRChat-Client-*", "VRChat-Client-AB12"));
         assert!(!service_matches("VRChat-Client-*", "nyaw-x"));
         assert!(service_matches("exact", "exact") && !service_matches("exact", "exact2"));
-    }
-
-    /// どの ws にもつなげる宣言は、同梱のプラグインだけが書ける。
-    #[test]
-    fn any_websocket_is_only_for_bundled_plugins() {
-        let text = manifest("a.b.c", "connect = [\"ws://*\"]");
-        assert_eq!(
-            Manifest::parse(&text, false).unwrap_err(),
-            Error::Connect("ws://*".into())
-        );
-        let m = Manifest::parse(&text, true).unwrap();
-        assert_eq!(m.connect, ["ws://*"]);
-        let text = manifest("a.b.c", "connect = [\"wss://*\"]");
-        assert!(Manifest::parse(&text, false).is_err());
-        assert_eq!(Manifest::parse(&text, true).unwrap().connect, ["wss://*"]);
-        assert!(m.permissions.contains(&"connect:ws://*".to_string()));
     }
 }

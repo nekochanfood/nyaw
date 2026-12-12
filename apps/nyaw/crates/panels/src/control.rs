@@ -336,11 +336,30 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
         return false;
     }
     let before = std::mem::replace(&mut ctl.status, status);
+    let shared = ctl.seen != seen || carried || shared_change(&before, &ctl.status);
     ctl.seen = seen;
     let after = ctl.status.clone();
     shell.panel_changed(panel, &before, &after, cx);
-    cx.refresh_windows();
+    // パネル固有の状態だけが変わったときは、このパネルを描き直すだけでよい（`true` を返すと呼び出し側が描く）。全ウィンドウを
+    // refresh すると、どのパネルでも GPUI がキャッシュしたビューまで組み直す（キーのホバー音の再生と停止のたびに、
+    // キーボードの刻印をすべて組み直していた）。
+    if shared {
+        cx.refresh_windows();
+    }
     true
+}
+
+/// `before` から `after` への変化に、他のパネルにも表示されうる状態が含まれるか。描画解像度・レーザーが指しているか・
+/// ドックの一行・角の線・スピーカーはそのパネル固有の状態で、他のパネルは描き直さなくてよい。
+pub(crate) fn shared_change(before: &PanelStatus, after: &PanelStatus) -> bool {
+    PanelStatus {
+        lod: after.lod,
+        pointed: after.pointed,
+        dock_hint: after.dock_hint,
+        corner_held: after.corner_held,
+        audio: after.audio,
+        ..before.clone()
+    } != *after
 }
 
 /// ビューがキューイングした全体設定の変更とシステムへの要求をカーネルに反映し、現在の設定を書き戻す。アプリの設定も

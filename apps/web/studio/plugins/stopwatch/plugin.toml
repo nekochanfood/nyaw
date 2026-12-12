@@ -1,4 +1,4 @@
-id = "io.github.example.stopwatch"
+id = "net.chanfoo.nyaw.test.stopwatch"
 name = "Stopwatch"
 version = "1.0.0"
 api = 1

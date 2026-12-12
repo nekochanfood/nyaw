@@ -988,48 +988,41 @@ fn a_broken_pin_file_is_an_error() {
     );
 }
 
-/// 同梱のプラグインもバーに固定でき（再生中の画面のほかは、つながっていなくても固定に従って出る）、止めたり
-/// 動かしたりできる。止めたことはファイルに書き、起動し直しても止めたままにする。
+/// 同梱のプラグインは止めたり動かしたりできる。止めたことはファイルに書き、起動し直しても止めたままにする。
 #[gpui::test]
-fn bundled_plugins_can_be_pinned_and_switched_off(cx: &mut TestAppContext) {
-    let obs = "net.chanfoo.nyaw.obs";
+fn bundled_plugins_can_be_switched_off(cx: &mut TestAppContext) {
     let path = std::env::temp_dir().join(format!("nyaw-bundled-{}.toml", std::process::id()));
     let _ = fs::remove_file(&path);
-    let shown = |cx: &mut App| bar(cx).iter().any(|p| p.key == obs);
-    let summary = |cx: &mut App| list(cx).into_iter().find(|p| p.key == obs).unwrap();
+    let summary = |cx: &mut App| list(cx).into_iter().find(|p| p.key == NOW_PLAYING).unwrap();
     cx.update(|cx| {
         cx.set_global(Plugins {
             off: SavedList::stored_in(ListStore::File(path.clone())),
             ..Plugins::default()
         });
         load_bundled(cx);
-        assert!(
-            !shown(cx),
-            "固定するまでは、つないでいない OBS をバーに出さない"
-        );
-        pin(obs, true, cx);
-        assert!(summary(cx).pinned);
-        assert!(shown(cx), "固定したら、つないでいなくても出す");
-        set_bundled(obs, false, cx);
+        assert!(!summary(cx).disabled, "最初から動かす");
+        set_bundled(NOW_PLAYING, false, cx);
         assert!(summary(cx).disabled);
         assert_eq!(summary(cx).page, None, "止めたらすぐ止める");
-        assert!(!shown(cx), "止めたものはバーに出さない");
+        assert!(
+            !bar(cx).iter().any(|p| p.key == NOW_PLAYING),
+            "止めたものはバーに出さない"
+        );
     });
     cx.run_until_parked();
-    assert_eq!(read_list(ListKind::Off, &path).unwrap(), [obs]);
+    assert_eq!(read_list(ListKind::Off, &path).unwrap(), [NOW_PLAYING]);
     // 起動し直したときも、止めたままにする。
     cx.update(|cx| {
         cx.set_global(Plugins {
             off: SavedList {
-                ids: vec![obs.to_string()],
+                ids: vec![NOW_PLAYING.to_string()],
                 ..SavedList::stored_in(ListStore::File(path.clone()))
             },
             ..Plugins::default()
         });
         load_bundled(cx);
         assert!(summary(cx).disabled);
-        assert!(list(cx).iter().any(|p| p.key == NOW_PLAYING && !p.disabled));
-        set_bundled(obs, true, cx);
+        set_bundled(NOW_PLAYING, true, cx);
         assert!(!summary(cx).disabled);
         assert!(summary(cx).page.is_some(), "動かしたらすぐ読み込み直す");
     });
@@ -1055,8 +1048,8 @@ fn an_unreadable_bundled_list_keeps_bundled_plugins_off(cx: &mut TestAppContext)
     let broken = SavedList::read_from(ListKind::Off, Some(path.clone()));
     assert!(matches!(broken.store, ListStore::Broken(_)));
     let ids = broken.ids.clone();
+    assert_eq!(ids, bundled_ids(), "同梱のものをすべて止める");
     assert!(ids.iter().any(|id| id == NOW_PLAYING));
-    assert!(ids.iter().any(|id| id == "net.chanfoo.nyaw.obs"));
     cx.update(|cx| {
         cx.set_global(Plugins {
             off: broken,
@@ -1082,35 +1075,32 @@ fn an_unreadable_bundled_list_keeps_bundled_plugins_off(cx: &mut TestAppContext)
 /// 止めたまま起動した同梱のプラグインも、起動のときに読んだ値を覚える。動かし直したとき、残した値を渡して書ける。
 #[gpui::test]
 fn a_bundled_plugin_started_off_keeps_its_stored_values(cx: &mut TestAppContext) {
-    let obs = "net.chanfoo.nyaw.obs";
+    let id = NOW_PLAYING;
     let data = std::env::temp_dir().join(format!("nyaw-bundled-data-{}", std::process::id()));
     let _ = fs::remove_dir_all(&data);
     fs::create_dir_all(&data).unwrap();
-    let values = storage::Values::from([("host".to_string(), "192.0.2.1".to_string())]);
+    let values = storage::Values::from([("kept".to_string(), "1".to_string())]);
     cx.update(|cx| {
         cx.set_global(Plugins {
             data_dir: Some(data.clone()),
             off: SavedList {
-                ids: vec![obs.to_string()],
+                ids: vec![id.to_string()],
                 ..SavedList::default()
             },
             ..Plugins::default()
         });
-        let mut changes = bundled(Some(&bundled_dir("obs")));
+        let mut changes = bundled(Some(&bundled_dir("now-playing")));
         for change in &mut changes {
             if let Change::Read { disk, .. } = change {
-                *disk = Some((obs.to_string(), Ok(values.clone())));
+                *disk = Some((id.to_string(), Ok(values.clone())));
             }
         }
         apply(changes, cx);
-        assert!(list(cx).iter().any(|p| p.key == obs && p.disabled));
-        set_bundled(obs, true, cx);
-        assert!(list(cx).iter().any(|p| p.key == obs && !p.disabled));
-        let kept = &cx.global::<Plugins>().stored[obs];
-        assert_eq!(
-            kept.values.get("host").map(String::as_str),
-            Some("192.0.2.1")
-        );
+        assert!(list(cx).iter().any(|p| p.key == id && p.disabled));
+        set_bundled(id, true, cx);
+        assert!(list(cx).iter().any(|p| p.key == id && !p.disabled));
+        let kept = &cx.global::<Plugins>().stored[id];
+        assert_eq!(kept.values.get("kept").map(String::as_str), Some("1"));
         assert!(kept.writable, "読めた値なので、動かし直した後も書く");
     });
     cx.run_until_parked();
@@ -1413,7 +1403,6 @@ fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
         // 同梱のプラグインは、どれも止まらずに動き、ページを持つ。
         let all = list(cx);
         assert!(all.iter().any(|p| p.key == NOW_PLAYING));
-        assert!(all.iter().any(|p| p.key == "net.chanfoo.nyaw.obs"));
         for bundled in &all {
             assert_eq!(bundled.source, Source::Bundled);
             assert_eq!(
@@ -2333,12 +2322,28 @@ fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) 
     (port, rx)
 }
 
-/// 同梱の OBS のコントローラーは、残した接続先へつなぎ、認証してから状態を読み、つながっている間だけバーに出る。
+/// 例の OBS のコントローラーは、残した接続先へつなぎ、認証してから状態を読み、つながっている間だけバーに出る。
 /// シーンは OBS の画面と同じく上から並べ、録画のボタンで録画の開始を頼む。
 #[gpui::test]
 fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
     let (port, requests) = fake_obs("secret");
-    let id = "net.chanfoo.nyaw.obs";
+    let id = "net.chanfoo.nyaw.example.obs";
+    // 例のファイルを写し、つなぐ先を代わりのサーバーにする（例は、この PC の 4455 だけを書いている）。
+    let example = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/examples/obs"
+    ));
+    let code = fs::read_to_string(example.join("init.luau")).unwrap();
+    let dir = plugin_dir("obs", id, &code);
+    let manifest = format!(
+        "id = \"{id}\"\nname = \"OBS\"\nversion = \"1.0.0\"\napi = 1\nconnect = [\"ws://127.0.0.1:{port}\"]\n"
+    );
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    fs::create_dir_all(dir.join("locales")).unwrap();
+    for lang in ["en", "ja"] {
+        let file = format!("locales/{lang}.toml");
+        fs::copy(example.join(&file), dir.join(&file)).unwrap();
+    }
     let (_, cx) = cx.add_window_view(move |window, cx| {
         let values = storage::Values::from([
             ("host".to_string(), "127.0.0.1".to_string()),
@@ -2353,9 +2358,10 @@ fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
         };
         plugins.stored.insert(id.to_string(), kept);
         cx.set_global(plugins);
-        load_bundled(cx);
-        let dir = bundled_dir("obs");
-        Host(page_spec(1, id.to_string(), dir, "OBS".into(), |_, _| {}).build(2, window, cx))
+        load_now(&dir, Source::Dev, cx);
+        Host(
+            page_spec(1, id.to_string(), dir.clone(), "OBS".into(), |_, _| {}).build(2, window, cx),
+        )
     });
     let wait = |cx: &mut VisualTestContext, selector: &'static str| {
         for _ in 0..300 {
@@ -2397,13 +2403,13 @@ fn the_vrchat_chatbox_example_loads(cx: &mut TestAppContext) {
     net::oscquery::loopback_only();
     let dir = PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../plugins/examples/vrchat-chatbox"
+        "/../../plugins/tests/vrchat-chatbox"
     ));
-    let cx = open(cx, &dir, "io.github.example.vrchat-chatbox");
+    let cx = open(cx, &dir, "net.chanfoo.nyaw.test.vrchat-chatbox");
     let summary = cx.update(|_, cx| {
         list(cx)
             .into_iter()
-            .find(|p| p.key == "io.github.example.vrchat-chatbox")
+            .find(|p| p.key == "net.chanfoo.nyaw.test.vrchat-chatbox")
     });
     let summary = summary.expect("loaded");
     assert_eq!(summary.error, None);
