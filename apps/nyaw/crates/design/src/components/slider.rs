@@ -10,7 +10,9 @@
 //! - 指のスライド: 押下より先にスクロールとして届く入力（届く位置は押した所に固定）は、ハンドルの上で始まったものだけが
 //!   ハンドルを動かし、外側のスクロールやスクロールバーへは流さない。動き量は始点からの合計を指の位置とみなし、
 //!   ハンドルが指に付いてくる（行き過ぎても指が戻れば戻る）。ハンドル以外の場所のスクロールはそのままページへ流れる。
-//! - ハンドルに触れるかつかんでいる間は、ハンドルの周りに輪を出す。
+//! - ハンドルは端が半円の横長で、幅は高さの黄金比倍（縦のスライダーでも向きは同じ）。
+//! - ハンドルに触れるかつかんでいる間は、ハンドルの周りに輪を出す。輪は太さが変わって、ハンドルの縁から外へ広がり、
+//!   縁へ引っ込む。
 //! - 効果音（`design::cue`）: ハンドルに触れるとホバー音、つかむ・離すでそれぞれの音、動かして目盛りを越えるたびに刻み音。
 //! - 埋まった側（始点からハンドルまで）は `accent_solid`、残りは色を付けない。
 
@@ -25,18 +27,21 @@ use std::rc::Rc;
 
 use crate::{
     Theme,
+    animation::{Motion, Transition},
     cue::{self, Cue, TICKS},
-    press, radius,
+    drive, press, radius,
 };
 
-/// ハンドルの直径。
+/// ハンドルの高さ。
 const HANDLE: f32 = 20.0;
+/// ハンドルの幅（高さの黄金比倍）。
+pub(super) const HANDLE_WIDTH: f32 = HANDLE * 1.618_034;
 /// 溝の太さ。
 const GROOVE: f32 = 6.0;
 /// 触れている・つかんでいるハンドルの周りの輪の太さ。
 const HALO: f32 = 5.0;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct State {
     /// 直近の描画での、スライダー全体の範囲。
     bounds: Bounds<Pixels>,
@@ -48,6 +53,10 @@ struct State {
     slide: Option<(f32, f32)>,
     /// 今の値（同じフレームで続けて届く入力が、描き直し前の値に戻らないように持つ）。
     value: f32,
+    /// ハンドルに触れている。
+    hovered: bool,
+    /// 輪の出具合 0..=1。
+    halo: Transition,
 }
 
 type OnChange = Rc<dyn Fn(f32, &mut Window, &mut App)>;
@@ -99,7 +108,7 @@ impl Slider {
 
     /// 軸に沿った長さ（px）。
     pub fn length(mut self, length: f32) -> Self {
-        self.length = Some(length.max(HANDLE * 2.0));
+        self.length = Some(length.max(HANDLE_WIDTH * 2.0));
         self
     }
 
@@ -135,9 +144,19 @@ fn along(b: &Bounds<Pixels>, vertical: bool, p: Point<Pixels>) -> f32 {
     }
 }
 
+/// 軸に沿ったハンドルの長さ。
+fn extent(vertical: bool) -> f32 {
+    if vertical { HANDLE } else { HANDLE_WIDTH }
+}
+
+/// 長さ `length` のスライダーで、値が `value` のときのハンドルの中心（始点から）。
+fn center(length: f32, vertical: bool, value: f32) -> f32 {
+    extent(vertical) / 2.0 + value * (length - extent(vertical))
+}
+
 /// ハンドルの中心が `along` にあるときの値。
-fn value_at(length: f32, along: f32) -> f32 {
-    ((along - HANDLE / 2.0) / (length - HANDLE)).clamp(0.0, 1.0)
+fn value_at(length: f32, vertical: bool, along: f32) -> f32 {
+    ((along - extent(vertical) / 2.0) / (length - extent(vertical))).clamp(0.0, 1.0)
 }
 
 /// 配送中の入力を送った VR の手。ウィンドウの入力は `None`。
@@ -170,14 +189,32 @@ impl RenderOnce for Slider {
                 on_release(window, cx)
             }
         };
-        let state = window.use_keyed_state(id.clone(), cx, |_, _| State::default());
+        let state = window.use_keyed_state(id.clone(), cx, |_, _| State {
+            bounds: Bounds::default(),
+            grab: None,
+            hand: None,
+            slide: None,
+            value: 0.0,
+            hovered: false,
+            halo: Transition::rest(0.0),
+        });
+        let (now, animated) = (drive::now(), drive::animated(cx));
         // つかんでいる間は自分の値が正（呼び出し側が反映するまでの間に戻らない）。
-        let (shown, grabbed) = state.update(cx, |s, _| {
+        let (shown, grabbed, (halo, spreading)) = state.update(cx, |s, _| {
             if s.grab.is_none() {
                 s.value = value;
             }
-            (s.value, s.grab.is_some())
+            let (to, motion) = if s.hovered || s.grab.is_some() {
+                (1.0, Motion::Enter)
+            } else {
+                (0.0, Motion::Exit)
+            };
+            s.halo.go(to, motion, now, animated);
+            (s.value, s.grab.is_some(), s.halo.at(now))
         });
+        if spreading {
+            drive::keep_drawing(window, cx);
+        }
 
         // 値を変える（変わったときだけ知らせる）。
         let set = {
@@ -220,7 +257,7 @@ impl RenderOnce for Slider {
                     let s = state.read(cx);
                     (s.bounds, s.value)
                 };
-                let center = HANDLE / 2.0 + v * (span(&b, vertical) - HANDLE);
+                let center = center(span(&b, vertical), vertical, v);
                 begin(along(&b, vertical, e.position) - center, window, cx);
             }
         };
@@ -231,7 +268,7 @@ impl RenderOnce for Slider {
                 let b = state.read(cx).bounds;
                 if begin(0.0, window, cx) {
                     let at = along(&b, vertical, e.position);
-                    set(value_at(span(&b, vertical), at), window, cx);
+                    set(value_at(span(&b, vertical), vertical, at), window, cx);
                 }
             }
         };
@@ -248,8 +285,8 @@ impl RenderOnce for Slider {
                     (s.bounds, s.value, s.slide.is_some())
                 };
                 let length = span(&b, vertical);
-                let center = HANDLE / 2.0 + v * (length - HANDLE);
-                if !sliding && (along(&b, vertical, e.position) - center).abs() > HANDLE / 2.0 {
+                let from_center = along(&b, vertical, e.position) - center(length, vertical, v);
+                if !sliding && from_center.abs() > extent(vertical) / 2.0 {
                     return;
                 }
                 cx.stop_propagation();
@@ -260,13 +297,12 @@ impl RenderOnce for Slider {
                         }
                         let d = f32::from(if vertical { -d.y } else { d.x });
                         let (base, moved) = state.update(cx, |s, _| {
-                            let (base, moved) = s
-                                .slide
-                                .unwrap_or((HANDLE / 2.0 + s.value * (length - HANDLE), 0.0));
+                            let (base, moved) =
+                                s.slide.unwrap_or((center(length, vertical, s.value), 0.0));
                             s.slide = Some((base, moved + d));
                             (base, moved + d)
                         });
-                        set(value_at(length, base + moved), window, cx);
+                        set(value_at(length, vertical, base + moved), window, cx);
                     }
                     _ => {
                         // 離した後の惰性でも届くので、滑らせていたときだけ知らせる。
@@ -288,28 +324,43 @@ impl RenderOnce for Slider {
                 }
             }
         };
-        let entered = touch.clone();
+        let hover = {
+            let (state, touch) = (state.clone(), touch.clone());
+            move |hovered: &bool, window: &mut Window, cx: &mut App| {
+                state.update(cx, |s, _| s.hovered = *hovered);
+                if *hovered {
+                    touch(window, cx);
+                }
+                window.refresh();
+            }
+        };
 
-        // 長さが決まっていなくても描けるよう、位置は割合で置く。ハンドルの中心が動く範囲（両端から半径だけ内側）を
+        // 長さが決まっていなくても描けるよう、位置は割合で置く。ハンドルの中心が動く範囲（両端からハンドルの半分だけ内側）を
         // `travel` とし、その中で始点から値の割合までを `done`（埋まった側。始点の端まで伸ばす）にして、ハンドルは
         // `done` の終わり（= ハンドルの中心）に置く。
-        let half = px(HANDLE / 2.0);
+        let half = px(extent(vertical) / 2.0);
         let rest = relative(1.0 - shown);
-        let groove = (HANDLE - GROOVE) / 2.0;
+        let cross = if vertical { HANDLE_WIDTH } else { HANDLE };
+        let groove = (cross - GROOVE) / 2.0;
         // ハンドルの外側の輪。影の広がりは角の丸みが追従せず、全体の角丸もスーパーエリプスなので、円の枠で描く。
-        let ring = div()
-            .absolute()
-            .top(px(-HALO - 1.0))
-            .left(px(-HALO - 1.0))
-            .size(px(HANDLE + HALO * 2.0))
-            .rounded(px(radius::FULL))
-            .circular_corners()
-            .border(px(HALO))
-            .border_color(rgba((fill & !0xff) | 0x59))
-            .when(!grabbed, |ring| {
-                ring.invisible()
-                    .group_hover(handle_id.clone(), |s| s.visible())
-            });
+        // 内側の縁はハンドルの縁に付けたまま、太さだけを変える。
+        let spread = HALO * halo;
+        let ring = (spread > 0.0).then(|| {
+            div()
+                .debug_selector({
+                    let n = format!("{handle_id}-halo");
+                    move || n
+                })
+                .absolute()
+                .top(px(-spread - 1.0))
+                .left(px(-spread - 1.0))
+                .w(px(HANDLE_WIDTH + spread * 2.0))
+                .h(px(HANDLE + spread * 2.0))
+                .rounded(px(radius::FULL))
+                .circular_corners()
+                .border(px(spread))
+                .border_color(rgba((fill & !0xff) | 0x59))
+        });
         let mut track = div()
             .absolute()
             .rounded(px(radius::FULL))
@@ -323,9 +374,9 @@ impl RenderOnce for Slider {
                 let n = handle_id.clone();
                 move || n.to_string()
             })
-            .group(handle_id.clone())
             .absolute()
-            .size(px(HANDLE))
+            .w(px(HANDLE_WIDTH))
+            .h(px(HANDLE))
             .rounded(px(radius::FULL))
             .circular_corners()
             .border_1()
@@ -338,14 +389,10 @@ impl RenderOnce for Slider {
                 inset: false,
             }])
             .bg(rgba(knob))
-            .child(ring)
+            .children(ring)
             .on_mouse_down(MouseButton::Left, press)
             .on_mouse_move(move |_, window, cx| touch(window, cx))
-            .on_hover(move |hovered, window, cx| {
-                if *hovered {
-                    entered(window, cx)
-                }
-            });
+            .on_hover(hover);
         if vertical {
             track = track.left(px(groove)).w(px(GROOVE)).top_0().bottom_0();
             travel = travel.left_0().right_0().top(half).bottom(half);
@@ -388,7 +435,7 @@ impl RenderOnce for Slider {
                         cue::hold(&handle_id, window, cx);
                         let b = s.read(cx).bounds;
                         let p = along(&b, vertical, e.position);
-                        set(value_at(span(&b, vertical), p - grab), window, cx);
+                        set(value_at(span(&b, vertical), vertical, p - grab), window, cx);
                     });
                     let (s, exited) = (state.clone(), released.clone());
                     window.on_mouse_event(move |_: &MouseExitEvent, _, window, cx| {
@@ -421,8 +468,8 @@ impl RenderOnce for Slider {
         let root = match (vertical, length) {
             (false, Some(l)) => root.w(px(l)).h(px(HANDLE)),
             (false, None) => root.w_full().h(px(HANDLE)),
-            (true, Some(l)) => root.w(px(HANDLE)).h(px(l)),
-            (true, None) => root.w(px(HANDLE)).h_full(),
+            (true, Some(l)) => root.w(px(HANDLE_WIDTH)).h(px(l)),
+            (true, None) => root.w(px(HANDLE_WIDTH)).h_full(),
         };
         // つかんでいる間は、ウィンドウ全体を覆って、ほかの要素がホバーやスクロールに反応しないようにする
         // （追従と離しはウィンドウ全体の `watch` が受けるので、覆っても届く）。
@@ -448,11 +495,14 @@ mod tests {
 
     #[test]
     fn value_spans_the_handle_travel() {
-        // ハンドルの中心が端から半径だけ内側にあるとき、0 と 1。
-        assert_eq!(value_at(200.0, HANDLE / 2.0), 0.0);
-        assert_eq!(value_at(200.0, 200.0 - HANDLE / 2.0), 1.0);
-        assert_eq!(value_at(200.0, -50.0), 0.0);
-        assert_eq!(value_at(200.0, 900.0), 1.0);
-        assert!((value_at(200.0, 100.0) - 0.5).abs() < 1e-6);
+        // ハンドルの中心が端から軸に沿った長さの半分だけ内側にあるとき、0 と 1。
+        for vertical in [false, true] {
+            let half = extent(vertical) / 2.0;
+            assert_eq!(value_at(200.0, vertical, half), 0.0);
+            assert_eq!(value_at(200.0, vertical, 200.0 - half), 1.0);
+            assert_eq!(value_at(200.0, vertical, -50.0), 0.0);
+            assert_eq!(value_at(200.0, vertical, 900.0), 1.0);
+            assert!((value_at(200.0, vertical, 100.0) - 0.5).abs() < 1e-6);
+        }
     }
 }
