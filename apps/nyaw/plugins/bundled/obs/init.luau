@@ -134,12 +134,30 @@ local function on_event(kind: string, data: any)
 end
 
 -- obs-websocket の認証の文字列: base64(sha256(base64(sha256(パスワード .. salt)) .. challenge))。
-local function authentication(salt: string, challenge: string): string
-	local secret = nyaw.base64.encode(nyaw.hash.sha256(password .. salt))
+local function authentication(secret_word: string, salt: string, challenge: string): string
+	local secret = nyaw.base64.encode(nyaw.hash.sha256(secret_word .. salt))
 	return nyaw.base64.encode(nyaw.hash.sha256(secret .. challenge))
 end
 
-local function on_message(text: string)
+-- 接続の状態を、つないでいないときのものに戻す（つなぎ直した先の状態を、前の OBS の状態と取り違えないため）。
+local function forget_state()
+	state = "idle"
+	waiting = {}
+	recording = false
+	streaming = false
+	replay = nil
+	scenes = {}
+	current = nil
+	inputs = {}
+	nyaw.bar.visible(false)
+end
+
+-- ソケット `mine` からのメッセージ（`secret_word` はつなぐときのパスワード）。切ったり、つなぎ直したりした後の、
+-- 前のソケットからのメッセージは無視する。
+local function on_message(mine: number, secret_word: string, text: string)
+	if socket ~= mine then
+		return
+	end
 	local ok, message = pcall(nyaw.json.decode, text)
 	if not ok or type(message) ~= "table" then
 		return
@@ -149,7 +167,8 @@ local function on_message(text: string)
 		-- Hello: 認証が要れば、その文字列を添えて名乗る。
 		local identify: { [string]: any } = { rpcVersion = 1, eventSubscriptions = EVENTS }
 		if d.authentication then
-			identify.authentication = authentication(d.authentication.salt, d.authentication.challenge)
+			identify.authentication =
+				authentication(secret_word, d.authentication.salt, d.authentication.challenge)
 		end
 		send(1, identify)
 	elseif op == 2 then
@@ -173,11 +192,12 @@ local function on_message(text: string)
 	end
 end
 
-local function on_close(reason: string)
+local function on_close(mine: number, reason: string)
+	if socket ~= mine then
+		return
+	end
 	socket = nil
-	state = "idle"
-	waiting = {}
-	nyaw.bar.visible(false)
+	forget_state()
 	if reason ~= "" then
 		problem = reason
 	end
@@ -195,12 +215,20 @@ connect = function()
 	if socket then
 		return
 	end
+	-- 宛先と暗号化とパスワードは、つなぐときのものを使う（つないでいる間に入力欄を変えても混ぜない）。
 	local scheme = if secure then "wss" else "ws"
+	local secret_word = password
+	local mine = 0
 	local ok, opened = pcall(nyaw.ws.connect, `{scheme}://{host}:{port}`, {
-		on_message = on_message,
-		on_close = on_close,
+		on_message = function(text)
+			on_message(mine, secret_word, text)
+		end,
+		on_close = function(reason)
+			on_close(mine, reason)
+		end,
 	})
 	if ok then
+		mine = opened
 		socket = opened
 		state = "connecting"
 	else
@@ -208,6 +236,7 @@ connect = function()
 	end
 end
 
+-- 切る: 自分でつなぐのをやめ、今のソケットを閉じる（閉じる前に届いたメッセージは、もう受け付けない）。
 local function disconnect()
 	auto = false
 	nyaw.storage.set("auto", nil)
@@ -215,8 +244,11 @@ local function disconnect()
 		nyaw.timer.cancel(retry)
 		retry = nil
 	end
-	if socket then
-		nyaw.ws.close(socket)
+	local closing = socket
+	socket = nil
+	forget_state()
+	if closing then
+		nyaw.ws.close(closing)
 	end
 end
 
@@ -282,7 +314,11 @@ local function settings()
 		}),
 	}
 	-- この PC の外へ暗号化せずにつなぐなら、平文で流れることを示す。
-	local loopback = host == "localhost" or host == "::1" or string.sub(host, 1, 4) == "127."
+	-- この PC と分かる名前か、数字のループバックのアドレスだけを、この PC とみなす。
+	local loopback = host == "localhost"
+		or host == "::1"
+		or host == "[::1]"
+		or string.match(host, "^127%.%d+%.%d+%.%d+$") ~= nil
 	if not secure and not loopback then
 		table.insert(children, ui.text(nyaw.t("insecure"), { color = "danger_text" }))
 	end
@@ -307,8 +343,9 @@ local function controls()
 			icon = "record",
 			label = if recording then nyaw.t("stop_recording") else nyaw.t("start_recording"),
 			variant = if recording then "danger" else "default",
+			-- 切り替えではなく、出している表示どおりに頼む（状態を読み直す前に押しても、逆のことをしない）。
 			on_press = function()
-				request("ToggleRecord")
+				request(if recording then "StopRecord" else "StartRecord")
 			end,
 		}),
 		ui.button({
@@ -317,7 +354,7 @@ local function controls()
 			label = if streaming then nyaw.t("stop_streaming") else nyaw.t("start_streaming"),
 			variant = if streaming then "danger" else "default",
 			on_press = function()
-				request("ToggleStream")
+				request(if streaming then "StopStream" else "StartStream")
 			end,
 		}),
 	}
