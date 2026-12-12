@@ -36,6 +36,8 @@ use crate::{
 const HANDLE: f32 = 20.0;
 /// ハンドルの幅（高さの黄金比倍）。
 pub(super) const HANDLE_WIDTH: f32 = HANDLE * std::f32::consts::GOLDEN_RATIO;
+/// 軸に沿った最小の長さ。ハンドルが動く余地を残す。
+pub(super) const MIN_LENGTH: f32 = HANDLE_WIDTH * 2.0;
 /// 溝の太さ。
 const GROOVE: f32 = 6.0;
 /// 触れている・つかんでいるハンドルの周りの輪の太さ。
@@ -108,11 +110,11 @@ impl Slider {
 
     /// 軸に沿った長さ（px）。
     pub fn length(mut self, length: f32) -> Self {
-        self.length = Some(length.max(HANDLE_WIDTH * 2.0));
+        self.length = Some(length.max(MIN_LENGTH));
         self
     }
 
-    /// 軸に沿って親いっぱいに広がる（長さは親が決める。横に並べるなら `div().flex_1()` などに入れる）。
+    /// 軸に沿って親いっぱいに広がる（ハンドルが動ける最小の長さは保つ。横に並べるなら `div().flex_1()` などに入れる）。
     pub fn fill(mut self) -> Self {
         self.length = None;
         self
@@ -467,9 +469,9 @@ impl RenderOnce for Slider {
             .flex_none();
         let root = match (vertical, length) {
             (false, Some(l)) => root.w(px(l)).h(px(HANDLE)),
-            (false, None) => root.w_full().h(px(HANDLE)),
+            (false, None) => root.w_full().min_w(px(MIN_LENGTH)).h(px(HANDLE)),
             (true, Some(l)) => root.w(px(HANDLE_WIDTH)).h(px(l)),
-            (true, None) => root.w(px(HANDLE_WIDTH)).h_full(),
+            (true, None) => root.w(px(HANDLE_WIDTH)).h_full().min_h(px(MIN_LENGTH)),
         };
         // つかんでいる間は、ウィンドウ全体を覆って、ほかの要素がホバーやスクロールに反応しないようにする
         // （追従と離しはウィンドウ全体の `watch` が受けるので、覆っても届く）。
