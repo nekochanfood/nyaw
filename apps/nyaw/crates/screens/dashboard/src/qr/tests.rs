@@ -234,3 +234,24 @@ fn pressing_twice_keeps_one_guide(cx: &mut TestAppContext) {
     assert!(!commands(cx, 3).contains(&PanelCommand::Close));
     assert!(gesture(cx));
 }
+
+/// 写し取りがダッシュボードの状態より先に届き、読み終える前にダッシュボードが開いていたら、結果を出さない。
+#[gpui::test]
+fn a_capture_released_while_reopening_the_dashboard_is_dropped(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().capture_available = true;
+        Dashboard::new(1, summon, summon, cx)
+    });
+    redraw_bar(cx);
+    click(cx, "dashboard-qr");
+    cx.run_until_parked();
+    open_spawned(cx, 2);
+    set_hidden(cx, true);
+    // 隠れたままの状態で写し取りが届き（読むのは別のスレッド）、続けてダッシュボードが開く。
+    cx.update(|_, cx| {
+        cx.update_global::<PanelControl, _>(|c, _| c.captures.push(Capture::Image(qr_image())));
+    });
+    set_hidden(cx, false);
+    assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
+}

@@ -93,9 +93,11 @@ impl Dashboard {
                 let round = self.qr.round;
                 cx.spawn(async move |this, cx| {
                     let outcome = read.await;
-                    // 読んでいる間に次の読み取りを始めていれば、前の結果は出さない。
+                    // 読んでいる間に次の読み取りを始めていれば、前の結果は出さない。写し取りはダッシュボードの状態を
+                    // 書き戻す前に届くことがあるので、読み終えたときにダッシュボードを開いていれば（同じフレームに
+                    // 開いて枠を放したなど）、やめたものとして出さない。
                     let _ = this.update(cx, |d, cx| {
-                        if d.qr.round == round {
+                        if d.qr.round == round && d.hidden(cx) {
                             d.show_qr_result(round, outcome, cx);
                         }
                     });
