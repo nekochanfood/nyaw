@@ -87,6 +87,8 @@ end
 
 -- 利用者の操作を頼む。OBS が受け付けなければ、ページに出す。
 local function act(kind: string, data: any?)
+	-- 拒否の表示は、次の操作を頼むまで残す（ほかの操作の成功で消さない）。
+	refused = false
 	-- 利用者の操作（録画の停止など）は、状態の読み直しの要求の数にかかわらず送り、結果は ID で別に待つ。
 	request(kind, data, nil, true)
 end
@@ -256,7 +258,9 @@ local function handle(secret_word: string, message: any)
 		if actions[d.requestId] then
 			actions[d.requestId] = nil
 			actions_count -= 1
-			refused = not status.result
+			if not status.result then
+				refused = true
+			end
 		end
 		local done = waiting[d.requestId]
 		if done then
@@ -348,6 +352,19 @@ connect = function()
 	end
 end
 
+-- 入力欄で編集している接続先（「つなぐ」を押すまで、つなぐときと自分でつなぐときには使わない）。
+local draft = { host = host, port = port, password = password, secure = secure }
+
+-- 「つなぐ」: 編集した接続先を確定して残し、それでつなぐ（つないでいれば、切ってからつなぎ直す）。
+local function commit()
+	host, port, password, secure = draft.host, draft.port, draft.password, draft.secure
+	nyaw.storage.set("host", host)
+	nyaw.storage.set("port", port)
+	nyaw.storage.set("password", if password == "" then nil else password)
+	nyaw.storage.set("secure", if secure then "1" else nil)
+	connect()
+end
+
 -- 切る: 自分でつなぐのをやめ、今のソケットを閉じる（閉じる前に届いたメッセージは、もう受け付けない）。
 local function disconnect()
 	auto = false
@@ -376,33 +393,30 @@ local function settings()
 		ui.text(nyaw.t("not_connected"), { color = "neutral_text_low" }),
 		ui.input({
 			id = "host",
-			value = host,
+			value = draft.host,
 			placeholder = nyaw.t("host"),
 			on_change = function(v)
-				host = v
-				nyaw.storage.set("host", v)
+				draft.host = v
 			end,
 		}),
 		ui.input({
 			id = "port",
-			value = port,
+			value = draft.port,
 			placeholder = nyaw.t("port"),
 			on_change = function(v)
-				port = v
-				nyaw.storage.set("port", v)
+				draft.port = v
 			end,
 		}),
 		ui.input({
 			id = "password",
-			value = password,
+			value = draft.password,
 			placeholder = nyaw.t("password"),
 			secret = true,
 			on_change = function(v)
-				password = v
-				nyaw.storage.set("password", if v == "" then nil else v)
+				draft.password = v
 			end,
 			on_submit = function()
-				connect()
+				commit()
 			end,
 		}),
 		ui.row({
@@ -410,10 +424,9 @@ local function settings()
 			ui.text(nyaw.t("secure"), { truncate = true }),
 			ui.switch({
 				id = "secure",
-				on = secure,
+				on = draft.secure,
 				on_change = function(on)
-					secure = on
-					nyaw.storage.set("secure", if on then "1" else nil)
+					draft.secure = on
 				end,
 			}),
 		}),
@@ -422,16 +435,17 @@ local function settings()
 			label = if state == "connecting" then nyaw.t("connecting") else nyaw.t("connect"),
 			variant = "primary",
 			disabled = state == "connecting",
-			on_press = connect,
+			on_press = commit,
 		}),
 	}
 	-- この PC の外へ暗号化せずにつなぐなら、平文で流れることを示す。
 	-- この PC と分かる名前か、数字のループバックのアドレスだけを、この PC とみなす。
-	local loopback = host == "localhost"
-		or host == "::1"
-		or host == "[::1]"
-		or string.match(host, "^127%.%d+%.%d+%.%d+$") ~= nil
-	if not secure and not loopback then
+	local target = draft.host
+	local loopback = target == "localhost"
+		or target == "::1"
+		or target == "[::1]"
+		or string.match(target, "^127%.%d+%.%d+%.%d+$") ~= nil
+	if not draft.secure and not loopback then
 		table.insert(children, ui.text(nyaw.t("insecure"), { color = "danger_text" }))
 	end
 	-- つなぎ直しを続けている間も、やめられるようにする。
