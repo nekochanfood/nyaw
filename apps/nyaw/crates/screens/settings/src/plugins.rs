@@ -168,7 +168,8 @@ fn row(
         menu_id,
         &design::icons::DOTS_THREE,
         i18n::t(cx, "plugins.more"),
-        Variant::Default,
+        // 隣のスイッチより目立たないよう、地を出さない（押せる範囲はほかのアイコンボタンと同じ）。
+        Variant::Ghost,
     )
     .relative()
     .on_click(cx.listener(move |this, _, _, cx| {
