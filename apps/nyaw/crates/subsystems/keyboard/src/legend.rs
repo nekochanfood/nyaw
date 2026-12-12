@@ -379,28 +379,8 @@ impl Keyboard {
             legend.main.clear();
             return legend;
         }
-        // 今の水準の字。`NoSymbol` の水準は kbvm が字の列から除くので、列が空でも、ほかの水準に字があれば刻印する
-        // （fi の `AE01` は AltGr で `NoSymbol`、AltGr と Shift で `¡`）。どの水準にも字の無いキーは名前だけ。
-        let first = self.symbols(code).first().copied();
-        legend.moves = first.is_some_and(moves);
-        if first.is_none() {
-            let level3 = ModifierMask(mods.0 ^ ModifierMask::MOD5.0);
-            let others = [
-                shifted,
-                level3,
-                ModifierMask(level3.0 ^ ModifierMask::SHIFT.0),
-            ];
-            if others.into_iter().all(|mods| {
-                self.lookup
-                    .lookup(group, mods, key)
-                    .into_iter()
-                    .next()
-                    .is_none()
-            }) {
-                return legend;
-            }
-        }
-        // テンキーは、修飾キーの状態によらない刻印にする。AltGr 中に別の字を入力する配列でも、キーの見た目は変えない。
+        // テンキーは、修飾キーの状態によらない刻印にする。AltGr 中に別の字を入力する配列でも、今の水準に字が無くても
+        // （de(neo) の第 5 水準の `KPEQ`）、キーの見た目は変えない。
         // 判定は修飾キーを押していない状態と Num Lock 中の字で行う（fr(mac) の小数点キーは、Num Lock を外すと
         // テンキーの記号ではない `comma` を入力する）。
         // 物理的なテンキー（キーの名前が `KP` で始まる）に限る。de(neo) の `AC07` は Num Lock の水準で `KP_4` を
@@ -435,7 +415,11 @@ impl Keyboard {
                 symbol(ModifierMask::NUM_LOCK.0),
                 symbol(ModifierMask::NONE.0),
             );
-            if !main.is_some_and(keypad_number) && corner.is_some_and(keypad_number) {
+            // 片方にしか字の無いキー（de(neo) の `KPEQ` は修飾キーを押していない状態の `KP_Equal` だけ）は、その字を
+            // 主にする。
+            if (!main.is_some_and(keypad_number) && corner.is_some_and(keypad_number))
+                || main.is_none()
+            {
                 std::mem::swap(&mut main, &mut corner);
             }
             let label = |symbol: Option<Keysym>| {
@@ -451,6 +435,27 @@ impl Keyboard {
                 .map(|(nav, _)| nav)
                 .filter(|nav| *nav != legend.main);
             return legend;
+        }
+        // 今の水準の字。`NoSymbol` の水準は kbvm が字の列から除くので、列が空でも、ほかの水準に字があれば刻印する
+        // （fi の `AE01` は AltGr で `NoSymbol`、AltGr と Shift で `¡`）。どの水準にも字の無いキーは名前だけ。
+        let first = self.symbols(code).first().copied();
+        legend.moves = first.is_some_and(moves);
+        if first.is_none() {
+            let level3 = ModifierMask(mods.0 ^ ModifierMask::MOD5.0);
+            let others = [
+                shifted,
+                level3,
+                ModifierMask(level3.0 ^ ModifierMask::SHIFT.0),
+            ];
+            if others.into_iter().all(|mods| {
+                self.lookup
+                    .lookup(group, mods, key)
+                    .into_iter()
+                    .next()
+                    .is_none()
+            }) {
+                return legend;
+            }
         }
         // 今の水準が文字を入力しないキー（Tab・Enter 等の制御文字、修飾キー）は主に名前を刻印する。ほかの水準に
         // 字があれば、Shift と AltGr の字は刻印する（lv(apostrophe) の `AC11` は AltGr のラッチで、Shift で `"`、
@@ -936,6 +941,13 @@ mod tests {
             let separator = legend(&neo, "KPDL");
             assert_eq!(separator.corner.as_deref(), Some("Del"), "{separator:?}");
             assert_ne!(separator.main, "Del", "{separator:?}");
+            // `KPEQ` は修飾キーを押していない状態でだけ `KP_Equal` で、第 5 水準には字が無い。どちらでも `=` を中央に置く。
+            let equal = legend(&neo, "KPEQ");
+            assert_eq!(
+                (equal.main.as_str(), equal.corner.as_deref()),
+                ("=", None),
+                "level5={level5} {equal:?}"
+            );
         }
     }
 

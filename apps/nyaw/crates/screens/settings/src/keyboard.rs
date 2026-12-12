@@ -194,11 +194,7 @@ mod tests {
         let keyboard = Database::bundled().unwrap();
         let keyboard = keyboard.keyboard(&Layout::new("us", "")).unwrap();
         let (_, cx) = cx.add_window_view(|_, cx| {
-            let keys = ui::prefs::new_keyboard_preview(0, cx);
-            keys.update(cx, |view, _| {
-                (view.automatic, view.loading) = (false, false);
-                view.keyboard = Some(keyboard);
-            });
+            let keys = ui::prefs::keyboard_preview_of(0, keyboard, cx);
             let settings = Settings {
                 category: Category::Input,
                 pages: vec![Page::Keyboard],
@@ -277,11 +273,7 @@ mod tests {
         for layout in ["us", "jp"] {
             let keyboard = db.keyboard(&Layout::new(layout, "")).unwrap();
             let (_, cx) = cx.add_window_view(|_, cx| {
-                let keys = ui::prefs::new_keyboard_preview(0, cx);
-                keys.update(cx, |view, _| {
-                    (view.automatic, view.loading) = (false, false);
-                    view.keyboard = Some(keyboard);
-                });
+                let keys = ui::prefs::keyboard_preview_of(0, keyboard, cx);
                 let settings = Settings {
                     category: Category::Input,
                     pages: vec![Page::Keyboard],

@@ -198,8 +198,18 @@ fn changes_stay_in_range() {
         (-1.0, 0.0),
         (f32::NAN, 0.0),
     ] {
-        p.apply(Preference::EnterStretch(given));
+        let writes = p.apply(Preference::EnterStretch(given));
         assert_eq!(p.enter_stretch, stretch, "{given}");
+        // 保存するのも補正した値。
+        assert_eq!(
+            writes,
+            vec![(
+                "keyboard",
+                "enter_stretch",
+                toml::Value::Float(stretch.into())
+            )],
+            "{given}"
+        );
     }
     p.apply(Preference::KeySoundVolume(0.44));
     assert!((p.key_sound_volume - 0.4).abs() < 1e-6 && p.key_sound);

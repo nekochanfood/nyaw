@@ -124,6 +124,13 @@ impl KeyboardView {
     }
 
     pub fn new(panel: PanelId, cx: &mut Context<Self>) -> Self {
+        let mut view = Self::unloaded(panel, cx);
+        view.select_layout(Layout::new("us", ""), cx);
+        view
+    }
+
+    /// [`Self::new`] の、最初の配列をまだ読み込んでいないキーボード。
+    fn unloaded(panel: PanelId, cx: &mut Context<Self>) -> Self {
         let kind = preferences::get(cx).keyboard;
         cx.spawn(async move |this, cx| {
             loop {
@@ -143,7 +150,7 @@ impl KeyboardView {
             }
         })
         .detach();
-        let mut view = Self {
+        Self {
             panel,
             target: panel,
             preview: false,
@@ -164,9 +171,7 @@ impl KeyboardView {
             repeating: None,
             repeat_id: 0,
             swaps: HashMap::new(),
-        };
-        view.select_layout(Layout::new("us", ""), cx);
-        view
+        }
     }
 
     /// プレビュー用キーボード: `panel` 内に配置する。現在の設定（種類・OS 配列・キー音）に従い、キー押下と音再生は可能だが
@@ -176,6 +181,20 @@ impl KeyboardView {
             preview: true,
             show_settings: false,
             ..Self::new(panel, cx)
+        }
+    }
+
+    /// [`Self::preview`] と同じプレビューを、構築済みの `keyboard` で作る。配列の読み込みも OS の配列への追従もしない
+    /// （配列データをユーザーの設定ディレクトリへ展開しない。テスト向け）。
+    pub fn preview_of(panel: PanelId, keyboard: Keyboard, cx: &mut Context<Self>) -> Self {
+        Self {
+            preview: true,
+            show_settings: false,
+            automatic: false,
+            loading: false,
+            requested: keyboard.layout.clone(),
+            keyboard: Some(keyboard),
+            ..Self::unloaded(panel, cx)
         }
     }
 

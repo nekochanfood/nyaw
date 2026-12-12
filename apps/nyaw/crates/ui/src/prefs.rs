@@ -426,6 +426,15 @@ pub fn new_keyboard_preview(panel: PanelId, cx: &mut App) -> Entity<KeyboardView
     cx.new(|cx| KeyboardView::preview(panel, cx))
 }
 
+/// [`new_keyboard_preview`] と同じプレビューを、構築済みの `keyboard` で作る（[`KeyboardView::preview_of`]）。
+pub fn keyboard_preview_of(
+    panel: PanelId,
+    keyboard: kernel::subsystems::keyboard::Keyboard,
+    cx: &mut App,
+) -> Entity<KeyboardView> {
+    cx.new(|cx| KeyboardView::preview_of(panel, keyboard, cx))
+}
+
 /// キーボードプレビュー（高さ固定のコンテナ `keyboard-preview` の中央に、背景 `keyboard-preview-card` とキー `virtual-keyboard`）:
 /// 現在の設定の種類・OS 配列のキーボードを、表示時と同じ背景に載せ、コンテナに収まるよう縮小表示する（幅変更時も
 /// はみ出さない）。キーは押下可能で、キー音設定に従って再生される（入力は送出しない）。種類変更時も下の項目は動かない。

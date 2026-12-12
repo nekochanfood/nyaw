@@ -360,8 +360,20 @@ pub fn main() -> ExitCode {
             on_app(&remote, |cx| {
                 ui::keyboard::show_keyboard(1, ui::keyboard::KeyboardMode::Persistent, cx)
             });
-            // テーマを切り替えたなら、色が移り終わるのを待つ。
-            wait("theme", || !on_app(&remote, |cx| design::Theme::fading(cx)));
+            // テーマを切り替えたなら、色が移り終わるのを待つ。問い合わせの答えも 10 秒の期限の残りしか待たず、期限を
+            // 過ぎて届いた「移り終わった」は使わない。
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let fading = on_app_within(&remote, deadline, |cx| design::Theme::fading(cx));
+                assert!(
+                    fading.is_some() && Instant::now() < deadline,
+                    "keyboard scenario timed out: theme"
+                );
+                if fading == Some(false) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
             let os = os_layout(&remote);
             let layout = os.clone().unwrap_or_else(us);
             // 写す間に配列を読み込み直していないことを、読み込みの世代で確かめる。
