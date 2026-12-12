@@ -43,6 +43,11 @@ end
 -- 打っている印を、今の送り先へ知らせる（送り先が替わったときも、今の状態を知らせる）。
 local function tell_typing(to: string?)
 	local on = text ~= ""
+	-- 送り先が替わったら、前の送り先の打っている印は消しておく。
+	if typing_to and typing_to ~= to and typing_on then
+		nyaw.osc.send(typing_to, "/chatbox/typing", { false })
+		typing_to, typing_on = nil, false
+	end
 	if to and (to ~= typing_to or on ~= typing_on) then
 		nyaw.osc.send(to, "/chatbox/typing", { on })
 		typing_to, typing_on = to, on
