@@ -88,7 +88,9 @@ nyaw.page({
 					-- 打っている間は、VRChat の頭の上に打っている印を出す。
 					tell_typing(shown)
 				end,
-				on_submit = function()
+				-- Enter では、入力欄に出していた値を送る。
+				on_submit = function(v)
+					text = clip(v)
 					send()
 				end,
 			}),
