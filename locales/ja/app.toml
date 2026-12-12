@@ -548,8 +548,6 @@ tap = "タップ"
 
 [keyboard]
 target = "入力先: パネル {panel}"
-convert = "変換"
-noconvert = "無変換"
 title = "キーボードのテスト"
 follow = "OS / IME に追従"
 full = "フルサイズ"

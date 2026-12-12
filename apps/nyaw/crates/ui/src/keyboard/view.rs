@@ -1,6 +1,6 @@
 use super::{
     InputRouting, KeyboardInput,
-    keycap::{Swaps, key_legend},
+    keycap::{self, Swaps, key_legend},
     send_key,
     sound::{jittered_pitch, key_sound},
     swap, system_keyboard,
@@ -108,6 +108,29 @@ pub struct KeyboardView {
     repeat_id: u64,
     /// キーごとの刻印の字の入れ替えの動き（キー名ごと）。
     swaps: HashMap<String, swap::Swap>,
+    /// 手ごと（左 0・右 1）に指しているキーと押しているキー。GPUI のマウスはウィンドウに 1 つなので、両手で打つときも
+    /// それぞれのキーを照らせるよう、ここで手ごとに持つ。
+    pointers: [Pointer; 2],
+    /// マウスの移動を配送している間に、その手が指していると分かったキー（[`hover_tracker`]）。
+    seen: [Option<u16>; 2],
+}
+
+/// 片手のレーザーが指しているキーと押しているキー。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Pointer {
+    hover: Option<u16>,
+    press: Option<u16>,
+}
+
+/// 今配送している入力の手（左 0・右 1）。フレームループの外の入力（テスト）は右手とみなし、配送の後に GPUI が
+/// 自分で出す移動（どの手の移動でもない）は `None`。
+fn input_hand(window: &Window, cx: &mut App) -> Option<usize> {
+    let source = cx.default_global::<components::InputSource>();
+    match source.0 {
+        Some(hand) => Some(usize::from(hand.min(1))),
+        None if source.1.contains(&window.window_handle().window_id()) => None,
+        None => Some(1),
+    }
 }
 
 impl KeyboardView {
@@ -171,6 +194,8 @@ impl KeyboardView {
             repeating: None,
             repeat_id: 0,
             swaps: HashMap::new(),
+            pointers: Default::default(),
+            seen: [None; 2],
         }
     }
 
@@ -331,6 +356,32 @@ impl KeyboardView {
             return Some(input);
         }
         None
+    }
+
+    /// 手（`hand`）が指しているキーを `code` にする（指していなければ `None`）。
+    fn hover(&mut self, hand: usize, code: Option<u16>, cx: &mut Context<Self>) {
+        if self.pointers[hand].hover != code {
+            self.pointers[hand].hover = code;
+            cx.notify();
+        }
+    }
+
+    /// 手（`hand`）が押しているキーを `code` にする（離したら `None`）。
+    fn hold(&mut self, hand: usize, code: Option<u16>, cx: &mut Context<Self>) {
+        if self.pointers[hand].press != code {
+            self.pointers[hand].press = code;
+            cx.notify();
+        }
+    }
+
+    /// キー（`code`）の上かどうかに関わらず、ボタンを離した。その手が押していたキーなら押下を解く。
+    fn lift(&mut self, code: u16, window: &mut Window, cx: &mut Context<Self>) {
+        self.release(code);
+        if let Some(hand) = input_hand(window, cx)
+            && self.pointers[hand].press == Some(code)
+        {
+            self.hold(hand, None, cx);
+        }
     }
 
     /// 押下中のキーを解放する（解放位置がキー外でも有効）。キーリピートを停止する。
@@ -584,8 +635,16 @@ impl KeyboardView {
             // キーの文字サイズはキーサイズに合わせて決定済み（拡大するとはみ出す）。全域のフォントサイズ・太字設定には
             // 従わず、全体の拡大は UI スケールに委ねる。
             .text_exact()
+            .child(hover_tracker(cx))
             .children(keys.into_iter().zip(contents).flat_map(|(key, content)| {
                 let code = key.code;
+                let hovered = self.pointers.iter().any(|p| p.hover == Some(code));
+                let pressed = self
+                    .pointers
+                    .iter()
+                    .any(|p| p.press == Some(code) && p.hover == Some(code));
+                let selected = keyboard.is_on(code) || keyboard.latch(code) != Latch::Off;
+                let character = keyboard.is_character(code);
                 let button = components::shaped_button(
                     theme,
                     format!("key-{}", key.name),
@@ -593,17 +652,15 @@ impl KeyboardView {
                     corner_radius,
                 )
                 .content(content)
-                .selected(keyboard.is_on(code) || keyboard.latch(code) != Latch::Off)
+                .colors(key_colors(theme, character))
+                .selected_color(keycap::toggled_color(theme, character))
+                .pointer(hovered, pressed)
+                .selected(selected)
                 .absolute()
                 .left(px(key.x * unit + gap / 2.))
                 .top(px(key.y * unit + gap / 2.))
                 .w(px(key.width * unit - gap))
                 .h(px(key.height * unit - gap));
-                let button = match keyboard.symbol_name(code) {
-                    Some("Muhenkan") => button.tooltip(i18n::t(cx, "keyboard.noconvert")),
-                    Some("Henkan_Mode") => button.tooltip(i18n::t(cx, "keyboard.convert")),
-                    _ => button,
-                };
                 std::iter::once(button.into_any_element())
                     .chain(key_cells(&key, unit, cx))
                     .collect::<Vec<_>>()
@@ -643,10 +700,18 @@ fn key_cells(
                 .top(px(y * unit))
                 .w(px(w * unit))
                 .h(px(h * unit))
-                .on_mouse_move(move |_, window, cx| design::cue::hover(&hover, window, cx))
+                .on_mouse_move(cx.listener(move |this, _, window, cx| {
+                    if let Some(hand) = input_hand(window, cx) {
+                        this.seen[hand] = Some(code);
+                    }
+                    design::cue::hover(&hover, window, cx);
+                }))
                 .on_mouse_down(
                     gpui::MouseButton::Left,
-                    cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                    cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                        if let Some(hand) = input_hand(window, cx) {
+                            this.hold(hand, Some(code), cx);
+                        }
                         let at = event.position;
                         this.press_down(
                             code,
@@ -658,15 +723,62 @@ fn key_cells(
                 )
                 .on_mouse_up(
                     gpui::MouseButton::Left,
-                    cx.listener(move |this, _, _, _| this.release(code)),
+                    cx.listener(move |this, _, window, cx| this.lift(code, window, cx)),
                 )
                 .on_mouse_up_out(
                     gpui::MouseButton::Left,
-                    cx.listener(move |this, _, _, _| this.release(code)),
+                    cx.listener(move |this, _, window, cx| this.lift(code, window, cx)),
                 )
                 .into_any_element()
         })
         .collect()
+}
+
+/// 塗りの色（ふだん・ホバー・押下）。字を入れるキー（`character`）以外は一段暗い色にする。
+fn key_colors(theme: &Theme, character: bool) -> [u32; 3] {
+    if character {
+        [theme.key, theme.key_hover, theme.key_active]
+    } else {
+        [theme.key_mod, theme.key_mod_hover, theme.key_mod_active]
+    }
+}
+
+/// 手ごとのホバーを決める見えない要素。マウスの移動ごとに、捕捉段階でその手の「今指しているキー」を空にし、キーの
+/// セルが指されていれば入れ（[`key_cells`]）、最後（バブル段階の末尾）に確定させる。変わったときだけ描き直す。
+fn hover_tracker(cx: &mut Context<KeyboardView>) -> gpui::AnyElement {
+    let view = cx.entity().downgrade();
+    gpui::canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            let moved = view.clone();
+            window.on_mouse_event(move |_: &gpui::MouseMoveEvent, phase, window, cx| {
+                let Some(hand) = input_hand(window, cx) else {
+                    return;
+                };
+                moved
+                    .update(cx, |this, cx| match phase {
+                        gpui::DispatchPhase::Capture => this.seen[hand] = None,
+                        gpui::DispatchPhase::Bubble => {
+                            let code = this.seen[hand];
+                            this.hover(hand, code, cx);
+                        }
+                    })
+                    .ok();
+            });
+            let left = view.clone();
+            window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, window, cx| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
+                if let Some(hand) = input_hand(window, cx) {
+                    left.update(cx, |this, cx| this.hover(hand, None, cx)).ok();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
+    .into_any_element()
 }
 
 impl Render for KeyboardView {
@@ -768,6 +880,8 @@ mod tests {
             repeating: None,
             repeat_id: 0,
             swaps: HashMap::new(),
+            pointers: Default::default(),
+            seen: [None; 2],
         }
     }
 
@@ -1049,6 +1163,40 @@ mod tests {
         assert_eq!(hovers(a.top_right() + gpui::point(px(gap / 4.), px(4.))), 0);
         assert_eq!(hovers(a.center()), 0);
         assert_eq!(hovers(s.center()), 1);
+    }
+
+    /// 両手で指すと、GPUI のマウスは 1 つでも、手ごとに指したキーを照らす。手を離れた移動（GPUI が自分で出す移動）は
+    /// どちらの手のホバーも変えない。
+    #[gpui::test]
+    fn each_hand_hovers_its_own_key(cx: &mut TestAppContext) {
+        let db = Database::bundled().unwrap();
+        let view = ready(&db, "us", KeyboardType::Compact);
+        let (view, cx) = cx.add_window_view(|_, _| view);
+        cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
+        cx.run_until_parked();
+        let a = cx.debug_bounds("key-AC01").unwrap().center();
+        let l = cx.debug_bounds("key-AC09").unwrap().center();
+        let point = |hand: Option<u8>, at, cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| {
+                let id = window.window_handle().window_id();
+                cx.set_global(components::InputSource(hand, [id].into()));
+            });
+            cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+            cx.run_until_parked();
+        };
+        let hovers = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| view.read(cx).pointers.map(|p| p.hover))
+        };
+        let (code_a, code_l) = (30, 38);
+        point(Some(0), a, cx);
+        point(Some(1), l, cx);
+        assert_eq!(hovers(cx), [Some(code_a), Some(code_l)]);
+        // 右手の配送の後に GPUI が出す移動は、左手のキーを消さない。
+        point(None, l, cx);
+        assert_eq!(hovers(cx), [Some(code_a), Some(code_l)]);
+        // キーの外へ出た手だけが消える。
+        point(Some(0), gpui::point(px(1690.), px(990.)), cx);
+        assert_eq!(hovers(cx), [None, Some(code_l)]);
     }
 
     /// キーの見た目の外でも、隙間（半分まで）や角丸の外に当たればそのキーが押下される（レーザーの手ブレによる押下失敗を防止する）。

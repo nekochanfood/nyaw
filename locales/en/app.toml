@@ -548,8 +548,6 @@ tap = "Tap"
 
 [keyboard]
 target = "Typing into: panel {panel}"
-convert = "Convert"
-noconvert = "No conversion"
 title = "Keyboard test"
 follow = "Follow OS / IME"
 full = "Full size"

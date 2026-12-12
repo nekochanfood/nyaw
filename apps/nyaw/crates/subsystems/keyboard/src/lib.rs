@@ -635,6 +635,25 @@ impl Keyboard {
         self.held_as_caps.contains(&key) && self.held.iter().any(|(k, _)| *k == key)
     }
 
+    /// 字を入れるキー（英字・数字・記号。テンキーの数字と演算子も含み、スペースは含まない）か。修飾なし・Shift・
+    /// Num Lock のいずれかで見える字かデッドキー（de の `^` など）が出れば字のキーとする。
+    pub fn is_character(&self, code: u16) -> bool {
+        let key = Keycode::from_evdev(u32::from(code));
+        [ModifierMask::NONE, ModifierMask::SHIFT, ModifierMask::MOD2]
+            .into_iter()
+            .any(|mods| {
+                self.lookup
+                    .lookup(self.components.group, mods, key)
+                    .into_iter()
+                    .map(|s| s.keysym())
+                    .any(|s| {
+                        s.char()
+                            .is_some_and(|c| !c.is_control() && !c.is_whitespace())
+                            || s.name().is_some_and(|name| name.starts_with("dead_"))
+                    })
+            })
+    }
+
     pub fn is_toggle(&self, code: u16) -> bool {
         self.symbols(code).iter().any(|s| {
             s.is_modifier() || matches!(s.name(), Some("Num_Lock" | "Scroll_Lock" | "Multi_key"))
@@ -903,6 +922,41 @@ mod tests {
                 [kbvm::syms::Mode_switch],
                 "jp/{variant}: Alt+Henkan"
             );
+        }
+    }
+
+    #[test]
+    fn character_keys_are_letters_digits_and_symbols_only() {
+        let database = Database::bundled().unwrap();
+        for (layout, characters, others) in [
+            (
+                "us",
+                &[
+                    "TLDE", "AE01", "AE12", "AD01", "AC10", "AB10", "BKSL", "KP1", "KPAD", "KPDL",
+                ][..],
+                &[
+                    "SPCE", "TAB", "CAPS", "LFSH", "LCTL", "LWIN", "LALT", "RTRN", "BKSP", "ESC",
+                    "FK01", "UP", "INS", "KPEN", "NMLK",
+                ][..],
+            ),
+            // de のデッドキー（`^` と `´`）と ISO の追加のキー、jp の `¥` と `ろ` も字のキー。
+            ("de", &["TLDE", "AE12", "LSGT"][..], &["RALT"][..]),
+            ("jp", &["AE13", "AB11"][..], &["MUHE", "HENK", "HKTG"][..]),
+        ] {
+            let keyboard = database.keyboard(&Layout::new(layout, "")).unwrap();
+            let code = |name: &str| {
+                keyboard
+                    .code(name)
+                    .unwrap_or_else(|| panic!("{layout}: {name}"))
+            };
+            for name in characters {
+                let code = code(name);
+                assert!(keyboard.is_character(code), "{layout}: {name}");
+            }
+            for name in others {
+                let code = code(name);
+                assert!(!keyboard.is_character(code), "{layout}: {name}");
+            }
         }
     }
 
