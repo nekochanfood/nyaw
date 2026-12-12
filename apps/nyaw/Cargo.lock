@@ -7322,6 +7322,7 @@ dependencies = [
  "raw-window-handle",
  "serde_json",
  "wgpu 30.0.2",
+ "windows 0.61.3",
 ]
 
 [[package]]

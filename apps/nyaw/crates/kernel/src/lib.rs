@@ -5,6 +5,8 @@
 //! （[`Kernel::submit`]）を提供する。UI や画面は下位層を直接組み立てない。
 
 mod audio_panels;
+mod capture;
+pub use capture::Capture;
 pub mod config;
 mod desktop_panels;
 mod os_keyboard;
@@ -307,6 +309,8 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     /// テストがモックを直接操作するために公開している。本番コードはメソッド経由で使用する。
     pub subsystems: Subsystems<B>,
     overlay: Overlay,
+    /// 両手のグリップの枠の中を写し取った結果（[`Self::take_captures`]）。
+    captures: Vec<Capture>,
     timing: TickTiming,
     pointer_mode: PointerMode,
     /// テーマの変更を書き戻す設定ファイル。`boot` のみが設定する（テスト用のカーネルは実ファイルに触れない）。
@@ -529,6 +533,7 @@ impl<B: VrBackend> Kernel<B> {
             config,
             subsystems,
             overlay,
+            captures: Vec::new(),
             timing: TickTiming::default(),
             frame: 0,
             lods: Vec::new(),
@@ -831,6 +836,7 @@ impl<B: VrBackend> Kernel<B> {
         self.hand_shortcut.update(held(true), polled);
         self.batteries.clone_from(&frame.batteries);
         let mut events = self.overlay.tick_frame(&mut self.subsystems.backend, frame);
+        self.capture_frames();
         self.route_desktop(&mut events);
         self.update_audio();
         // 段階が変わるとパネルの描き直し・描画先とランタイムのテクスチャの作り直しが走るので、境目で行き来させない。
@@ -886,6 +892,50 @@ impl<B: VrBackend> Kernel<B> {
     /// ランタイムが同時に出せるオーバーレイの数の上限（[`VrBackend::max_overlays`]）。
     pub fn max_overlays(&self) -> Option<usize> {
         self.subsystems.backend.max_overlays()
+    }
+
+    /// 両手のグリップで枠を出せるようにする（QR コードリーダー）。枠の中を写し取れないランタイム（novr、OpenXR、
+    /// Linux の OpenVR）では出さない（使えない枠に両手の操作を取られないため）。
+    pub fn set_frame_gesture(&mut self, on: bool) {
+        let on = on && self.capture_available();
+        self.overlay.set_frame_gesture(on);
+    }
+
+    /// 枠の中を写し取れるか（ランタイムが合成の絵を読めるか）。
+    pub fn capture_available(&self) -> bool {
+        self.subsystems.backend.can_mirror()
+    }
+
+    /// 前回から、両手のグリップの枠を放して写し取った結果（古い順）。
+    pub fn take_captures(&mut self) -> Vec<Capture> {
+        std::mem::take(&mut self.captures)
+    }
+
+    /// 放して決まった枠の中を、合成の絵から写し取る。読むのは枠を投影した範囲だけ（ponytail: 放した tick に同期して
+    /// 読む。GPU の写しを待つのは 1 回の操作につき 1 度で、範囲も枠の中だけ。止まりが目立つなら、次の tick に読む）。
+    fn capture_frames(&mut self) {
+        for framed in self.overlay.take_framed() {
+            let backend = &mut self.subsystems.backend;
+            let result = if !backend.can_mirror() {
+                Capture::Unavailable
+            } else {
+                let view = backend.eye_view(vr::Eye::Left);
+                let head = self.overlay.hmd();
+                let projected = view.and_then(|v| capture::project(head, &v, &framed.corners()));
+                match (view, projected) {
+                    (None, _) => Capture::Failed("the eye view is unknown".into()),
+                    (_, None) => Capture::Failed("the frame is outside the view".into()),
+                    (Some(_), Some(p)) => match backend.mirror(vr::Eye::Left, p.region) {
+                        Ok((mut image, read)) => {
+                            capture::mask(&mut image, read, &p.corners);
+                            Capture::Image(capture::shrink(image))
+                        }
+                        Err(e) => Capture::Failed(e),
+                    },
+                }
+            };
+            self.captures.push(result);
+        }
     }
 
     /// 最後の tick の HMD の姿勢。
