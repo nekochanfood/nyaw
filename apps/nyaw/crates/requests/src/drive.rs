@@ -10,7 +10,7 @@
 
 use std::{cell::Cell, time::Duration, time::Instant};
 
-use gpui::{App, Window, WindowId};
+use gpui::{App, EntityId, Window, WindowId};
 
 /// 装飾のくり返し（スピナー、波紋、案内の輪）を描き直す間隔の下限。フレーム単位に切り上がるので、表示周期 72〜144Hz では
 /// 30〜45Hz になる。90Hz の 2 フレーム（22.2ms）が少し短く揺れても 3 フレームに延びないよう、22.2ms より短くする。
@@ -21,6 +21,9 @@ pub const DECOR_INTERVAL: Duration = Duration::from_micros(21_700);
 #[derive(Default)]
 pub struct Motion {
     pub animating: std::collections::HashMap<WindowId, Instant>,
+    /// 描き直しを頼んだビュー（ウィンドウごと）。`None` はビューの分からない要求（[`redraw`]）。フレームループは描く直前に
+    /// これらだけを通知し（[`Motion::drawing`]）、GPUI はほかのキャッシュしたビューを組み直さずに使い回す。
+    views: std::collections::HashMap<WindowId, Vec<Option<EntityId>>>,
     /// 動きのための描き直しの要求（[`keep_drawing`]・[`keep_drawing_decor`]・[`draw_at`]）の回数。動きを止めている間は
     /// 増えないことを、テストが確かめる。
     pub asked: u32,
@@ -107,18 +110,25 @@ impl Motion {
         due
     }
 
-    /// `window` を描く直前に呼ぶ。残っている要求は捨て、この描画で改めて出してもらう
-    /// （残すと、入力などで描いた分に古い要求の分が重なり、装飾の頻度が上限を超える）。
-    pub fn drawing(&mut self, window: WindowId) {
+    /// `window` を描く直前に呼び、描き直しを頼んだビューを返す（呼び出し側が通知する。`None` はルートを通知する）。
+    /// 残っている要求は捨て、この描画で改めて出してもらう（残すと、入力などで描いた分に古い要求の分が重なり、装飾の
+    /// 頻度が上限を超える）。時刻の来ていない要求のビューも返すのは、通知しないとキャッシュから描かれて要求を出し直さず、
+    /// 動きが止まるため。
+    pub fn drawing(&mut self, window: WindowId) -> Vec<Option<EntityId>> {
         self.animating.remove(&window);
+        self.views.remove(&window).unwrap_or_default()
     }
 
     fn frame(&self) -> Instant {
         self.frame.unwrap_or_else(now)
     }
 
-    /// `window` を `at` に描き直す。複数の要求は早いほうを取る。
-    fn wake(&mut self, window: WindowId, at: Instant) {
+    /// `window` を `at` に描き直す。複数の要求は早いほうを取る。`view` は頼んだビュー。
+    fn wake(&mut self, window: WindowId, at: Instant, view: Option<EntityId>) {
+        let views = self.views.entry(window).or_default();
+        if !views.contains(&view) {
+            views.push(view);
+        }
         let due = self.animating.entry(window).or_insert(at);
         *due = at.min(*due);
     }
@@ -148,17 +158,18 @@ pub fn redraw(window: WindowId, cx: &mut App) {
     if cx.has_global::<Motion>() {
         let motion = cx.global_mut::<Motion>();
         let at = motion.frame();
-        motion.wake(window, at);
+        motion.wake(window, at, None);
     }
 }
 
 fn request(window: &mut Window, cx: &mut App, due: impl FnOnce(Instant) -> Instant) {
     if cx.has_global::<Motion>() {
         let id = window.window_handle().window_id();
+        let view = window.rendering_view();
         let motion = cx.global_mut::<Motion>();
         motion.asked += 1;
         let at = due(motion.frame());
-        motion.wake(id, at);
+        motion.wake(id, at, view);
         if motion.frame.is_some() {
             return;
         }
@@ -194,7 +205,7 @@ mod tests {
         let window = WindowId::default();
         let start = Instant::now();
         let mut motion = Motion::driven();
-        motion.wake(window, start);
+        motion.wake(window, start, None);
         let frames = (hz * 10.0) as u32;
         let mut draws = 0;
         for n in 0..frames {
@@ -204,7 +215,7 @@ mod tests {
             if motion.take_due(window) {
                 draws += 1;
                 motion.drawing(window);
-                motion.wake(window, frame + interval);
+                motion.wake(window, frame + interval, None);
             }
         }
         f64::from(draws) / 10.0
@@ -232,9 +243,9 @@ mod tests {
         let start = Instant::now();
         let mut motion = Motion::driven();
         motion.begin_frame(start);
-        motion.wake(window, start + Duration::from_secs(2));
-        motion.wake(window, start + Duration::from_secs(1));
-        motion.wake(window, start + Duration::from_secs(3));
+        motion.wake(window, start + Duration::from_secs(2), None);
+        motion.wake(window, start + Duration::from_secs(1), None);
+        motion.wake(window, start + Duration::from_secs(3), None);
         motion.begin_frame(start + Duration::from_millis(999));
         assert!(!motion.take_due(window));
         motion.begin_frame(start + Duration::from_secs(1));

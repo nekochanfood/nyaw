@@ -383,11 +383,13 @@ pub fn run_shell(
                             && before.is_none_or(|b| crate::control::shared_change(&b, &status));
                         // 部品のアニメーションは要求した時刻に、アプリが指定する間（テーマの切り替え中など）は毎フレーム
                         // 再描画する。
-                        let transitioning = cx.has_global::<Motion>()
+                        // 部品の要求で描くときは、頼んだビューだけを描く直前に通知する（`Motion::drawing`）。
+                        let due_motion = cx.has_global::<Motion>()
                             && cx
                                 .global_mut::<Motion>()
-                                .take_due(window.window_handle().window_id())
-                            || self::shell(cx).redraws_all(cx);
+                                .take_due(window.window_handle().window_id());
+                        redraw |= due_motion && visible;
+                        let transitioning = self::shell(cx).redraws_all(cx);
                         // 要求された再描画は非表示であれば破棄する（表示された瞬間に再描画する）。
                         asked = cx.has_global::<PanelControl>()
                             && cx
@@ -403,10 +405,14 @@ pub fn run_shell(
                                     .and_then(|c| c.panels.get(&panel))
                                     .is_some_and(|s| s.live))
                         {
-                            // ビューが描画ごとに変化する。GPUI が再描画するよう無効化する。`refresh` だと共有ビュー（Markdown 等）まで再描画するため、ルートのみ無効化する。
+                            // ビューが描画ごとに変化する。GPUI が再描画するよう無効化する。アプリが全体を描き直す間（テーマの
+                            // フェード）は、キャッシュしたビュー（Markdown・設定画面の子など）も色が変わるので `refresh` する。
+                            // それ以外は、`refresh` だと共有ビューまで再描画するため、ルートのみ無効化する。
                             match window.root::<PanelRoot>().flatten() {
-                                Some(root) => root.update(cx, |_, cx| cx.notify()),
-                                None => window.refresh(),
+                                Some(root) if !transitioning => {
+                                    root.update(cx, |_, cx| cx.notify())
+                                }
+                                _ => window.refresh(),
                             }
                             redraw = true;
                         }
@@ -448,8 +454,19 @@ pub fn run_shell(
                                 collect(window);
                             }
                             if cx.has_global::<Motion>() {
-                                cx.global_mut::<Motion>()
+                                let views = cx
+                                    .global_mut::<Motion>()
                                     .drawing(window.window_handle().window_id());
+                                // 描き直しを頼んだビュー（とその祖先）だけを組み直し、ほかのキャッシュしたビューは使い回す。
+                                for view in views {
+                                    match view {
+                                        Some(view) => window.redraw_view(view),
+                                        None => match window.root::<PanelRoot>().flatten() {
+                                            Some(root) => root.update(cx, |_, cx| cx.notify()),
+                                            None => window.refresh(),
+                                        },
+                                    }
+                                }
                             }
                             window.draw(cx).clear(cx);
                             let scene = Instant::now();

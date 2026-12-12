@@ -241,6 +241,8 @@ pub fn main() {
                     design::Theme::set_custom(ocean.then_some(colors), cx);
                     // ウィザードの SteamVR 手順は OpenVR 使用時のみ表示されるため、OpenVR として描画する。
                     cx.default_global::<PanelControl>().settings.auto_launch = Some(false);
+                    // 設定が変わったときにフレームループがするのと同じく、キャッシュしたビューも描き直させる。
+                    cx.refresh_windows();
                 });
                 for (prefix, window, width, min) in windows.clone() {
                     // 読み戻しは 1 フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
