@@ -20,6 +20,7 @@ mod group_opacity;
 mod guide;
 mod intro_logo;
 mod keyboard;
+mod keyboard_hands;
 mod keyboard_shots;
 mod look;
 mod look_aod;
@@ -59,7 +60,7 @@ type Case = (&'static str, fn() -> ExitCode);
 
 /// 名前をそのまま指定したときだけ実行するケース（レビュー用の記録など、検証ではないもの）。`keyboard` のような
 /// 部分一致の絞り込みや、絞り込みなしでは選ばない
-const EXACT: &[&str] = &["keyboard_shots"];
+const EXACT: &[&str] = &["keyboard_hands", "keyboard_shots"];
 
 const CASES: &[Case] = &[
     ("a11y", || report(a11y::main)),
@@ -75,6 +76,7 @@ const CASES: &[Case] = &[
     ("guide", || report(guide::main)),
     ("intro_logo", || report(intro_logo::main)),
     ("keyboard", || report(keyboard::main)),
+    ("keyboard_hands", || report(keyboard_hands::main)),
     ("keyboard_shots", || report(keyboard_shots::main)),
     ("look", || report(look::main)),
     ("look_aod", || report(look_aod::main)),

@@ -23,7 +23,12 @@ pub struct PointerBridge {
     /// この手が最後に送出した位置（パネルから外れたら `None`）。同一位置への Move は送出しない
     /// （オーバーレイは指している間に毎 tick Move を発行するため、静止時でも再描画と読み戻しが毎フレーム発生する）。
     sent: Option<Point<Pixels>>,
+    /// 次の Move を、位置が同じでも送出する（スクロール・解放で指している要素が変わり得る）。
     pub(crate) rehover: bool,
+    /// 同じパネルのもう一方の手が GPUI のマウスを動かした（[`pump`]）。押下と押下中の移動の前に、この手の位置を
+    /// 送り直す。止まって指しているだけの Move は送り直さない（両手で指すと、互いの送り直しが毎フレーム続き、
+    /// 毎フレーム描き直していた）。
+    pub(crate) displaced: bool,
     /// スワイプと判定する移動量（論理 px）。[`pump`] がパネルの距離と密度から毎フレーム算出する（[`SWIPE_SLOP`] を下回らない）。
     pub slop: f32,
     /// この手が、長押しを待たずに押下する要素（スライダー）を指している。[`sync_press`] が毎フレーム写し、押下の次の
@@ -216,12 +221,29 @@ impl PointerBridge {
         let at = |p: Vec2| Point::new(px(p.x), px(p.y));
         let held = |pressed: bool| pressed.then_some(self.button.unwrap_or(MouseButton::Left));
         match ev {
-            PointerEvent::Move { pos } if self.sent == Some(at(pos)) && !self.rehover => {
+            PointerEvent::Move { pos }
+                if self.sent == Some(at(pos))
+                    && !self.rehover
+                    && !(self.displaced && self.pressed) =>
+            {
                 return Vec::new();
             }
             PointerEvent::Leave => {
                 self.sent = None;
                 self.rehover = false;
+                self.displaced = false;
+            }
+            // GPUI のマウスはもう一方の手の位置にあるため、押下と解放の前にこの手の位置へ戻す。
+            PointerEvent::Down { pos }
+            | PointerEvent::DownButton { pos, .. }
+            | PointerEvent::Up { pos }
+            | PointerEvent::UpButton { pos, .. }
+                if std::mem::take(&mut self.displaced) =>
+            {
+                self.rehover = true;
+                let mut out = self.mouse(PointerEvent::Move { pos });
+                out.extend(self.mouse(ev));
+                return out;
             }
             PointerEvent::Move { pos }
             | PointerEvent::Down { pos }
@@ -238,6 +260,7 @@ impl PointerBridge {
             PointerEvent::Move { pos } => {
                 self.pos = at(pos);
                 self.rehover = false;
+                self.displaced = false;
                 PlatformInput::MouseMove(MouseMoveEvent {
                     position: self.pos,
                     pressed_button: held(self.pressed),
