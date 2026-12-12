@@ -741,6 +741,8 @@ struct PluginManifest {
 fn check_plugin_manifest(text: &str) -> Result<String, String> {
     const API: u32 = 1;
     const RESERVED: &str = "net.chanfoo.nyaw";
+    // 予約した名前空間のうち、例とテスト用のプラグインが使うもの（`plugins::manifest::SAMPLES` と同じ）。
+    const SAMPLES: &[&str] = &["net.chanfoo.nyaw.example.", "net.chanfoo.nyaw.test."];
     const PERMISSIONS: &[&str] = &["media"];
     const MAX_ID: usize = 128;
 
@@ -755,7 +757,8 @@ fn check_plugin_manifest(text: &str) -> Result<String, String> {
     if m.id.len() > MAX_ID || m.id.split('.').count() < 3 || !m.id.split('.').all(valid_part) {
         return Err(format!("invalid plugin id: {:?}", m.id));
     }
-    if m.id == RESERVED || m.id.starts_with(&format!("{RESERVED}.")) {
+    let sample = SAMPLES.iter().any(|prefix| m.id.starts_with(prefix));
+    if !sample && (m.id == RESERVED || m.id.starts_with(&format!("{RESERVED}."))) {
         return Err(format!("plugin id {:?} is reserved", m.id));
     }
     if m.api != API {
@@ -1190,6 +1193,14 @@ steps = [{ press = "now-playing" }]
             )
             .is_err()
         );
+        // 例とテスト用のプラグインの名前空間は使える。
+        for id in [
+            "net.chanfoo.nyaw.test.ui-text",
+            "net.chanfoo.nyaw.example.counter",
+        ] {
+            let text = format!("id = \"{id}\"\nname = \"A\"\nversion = \"1\"\napi = 1");
+            assert!(check_plugin_manifest(&text).is_ok(), "{id}");
+        }
         assert!(
             check_plugin_manifest("id = \"com.example.a\"\nname = \"A\"\nversion = \"1\"\napi = 2")
                 .is_err()
