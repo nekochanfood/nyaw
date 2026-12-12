@@ -28,6 +28,8 @@ local auto = nyaw.storage.get("auto") == "1"
 local socket: number? = nil
 local state: State = "idle"
 local problem: string? = nil
+-- OBS が操作（録画、配信、リプレイ、シーン、消音）を受け付けなかったか。
+local refused = false
 local recording = false
 local streaming = false
 -- リプレイバッファーが動いているか（OBS で有効にしていなければ nil）。
@@ -70,6 +72,13 @@ local MAX_ITEMS = 64
 local MAX_INPUTS = 512
 local function name_ok(name: any): boolean
 	return type(name) == "string" and name ~= "" and #name <= MAX_NAME
+end
+
+-- 利用者の操作を頼む。OBS が受け付けなければ、ページに出す。
+local function act(kind: string, data: any?)
+	request(kind, data, function(ok)
+		refused = not ok
+	end)
 end
 
 local function refresh_scenes()
@@ -191,6 +200,7 @@ local function forget_state()
 	state = "idle"
 	waiting = {}
 	waiting_count = 0
+	refused = false
 	recording = false
 	streaming = false
 	replay = nil
@@ -283,7 +293,11 @@ connect = function()
 	local scheme = if secure then "wss" else "ws"
 	local secret_word = password
 	local mine = 0
-	local ok, opened = pcall(nyaw.ws.connect, `{scheme}://{host}:{port}`, {
+	-- IPv6 のアドレスは、URL の中では角括弧で囲む。
+	local authority = if string.find(host, ":", 1, true) and string.sub(host, 1, 1) ~= "["
+		then `[{host}]`
+		else host
+	local ok, opened = pcall(nyaw.ws.connect, `{scheme}://{authority}:{port}`, {
 		-- 認証の時間の上限は、WebSocket がつながってから数える（つなぐまでの上限は nyaw が持つ）。
 		on_open = function()
 			nyaw.timer.after(IDENTIFY_SECONDS, function()
@@ -423,7 +437,7 @@ local function controls()
 			variant = if recording then "danger" else "default",
 			-- 切り替えではなく、描いたときの表示どおりに頼む（描いた後に状態が変わってから押しても、逆のことをしない）。
 			on_press = function()
-				request(record_request)
+				act(record_request)
 			end,
 		}),
 		ui.button({
@@ -432,7 +446,7 @@ local function controls()
 			label = if streaming then nyaw.t("stop_streaming") else nyaw.t("start_streaming"),
 			variant = if streaming then "danger" else "default",
 			on_press = function()
-				request(stream_request)
+				act(stream_request)
 			end,
 		}),
 	}
@@ -444,7 +458,7 @@ local function controls()
 				icon = "video-camera",
 				label = nyaw.t("save_replay"),
 				on_press = function()
-					request("SaveReplayBuffer")
+					act("SaveReplayBuffer")
 				end,
 			})
 		)
@@ -458,7 +472,7 @@ local function controls()
 				label = name,
 				variant = if name == current then "primary" else "default",
 				on_press = function()
-					request("SetCurrentProgramScene", { sceneName = name })
+					act("SetCurrentProgramScene", { sceneName = name })
 				end,
 			})
 		)
@@ -475,13 +489,13 @@ local function controls()
 					on = not input.muted,
 					-- 反転ではなく、選んだ状態を頼む（その間にほかで消音を変えられても、逆にしない）。
 					on_change = function(on)
-						request("SetInputMute", { inputName = input.name, inputMuted = not on })
+						act("SetInputMute", { inputName = input.name, inputMuted = not on })
 					end,
 				}),
 			})
 		)
 	end
-	return ui.column({
+	local column: any = {
 		gap = "lg",
 		ui.row(outputs),
 		ui.text(nyaw.t("scenes"), { weight = "bold" }),
@@ -489,7 +503,11 @@ local function controls()
 		ui.text(nyaw.t("audio"), { weight = "bold" }),
 		ui.column(audio),
 		ui.button({ id = "disconnect", label = nyaw.t("disconnect"), variant = "ghost", on_press = disconnect }),
-	})
+	}
+	if refused then
+		table.insert(column, 2, ui.text(nyaw.t("refused"), { color = "danger_text" }))
+	end
+	return ui.column(column)
 end
 
 nyaw.page({
