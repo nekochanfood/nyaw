@@ -42,6 +42,10 @@ impl Overlay {
             st.grab_held = c.grab;
             st.pressed = c.select;
             st.drawn = None;
+            // 枠の間に引いたトリガーは、離すまでパネルへ送らない（枠を閉じたあと、引き直さずに押下にならないように）。
+            if c.select {
+                st.swallow = true;
+            }
             return;
         }
         // 手ブレを抑えたレーザー。隠れていた後は追わずに手に合わせる。
