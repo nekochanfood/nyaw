@@ -126,6 +126,12 @@ impl Borrowed {
     }
 }
 
+/// 貼り付けの直列化を持つ（QR コードリーダーのコピーが、貼り付けの借用と復元のあいだにクリップボードを書き換えない
+/// ように。持っている間、貼り付けは待つ）。
+pub(crate) fn hold() -> impl Sized {
+    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// プロセス `pid` へ `text` を貼り付ける。`send` は貼り付けを起こすキー（`Ctrl+V`）を送る。クリップボードを
 /// 借りられないときは、クリップボードに触らずにエラーを返す。借りた後は、失敗しても元の中身へ戻す。
 pub(super) fn paste(

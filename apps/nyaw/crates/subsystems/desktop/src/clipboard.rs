@@ -12,6 +12,11 @@ static HELD: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
 
 /// 文字 `text` をクリップボードへ写す。写せたかどうかを返す。
 pub fn copy_text(text: &str) -> Result<(), Error> {
+    // 貼り付け（ゲームなどへの文字の転送）がクリップボードを借りている間は書き換えない。借用と復元が終わるのを待つ。
+    #[cfg(windows)]
+    let _paste = crate::windows::hold_paste();
+    #[cfg(target_os = "linux")]
+    let _paste = crate::linux::hold_paste();
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
     let clipboard = match held.as_mut() {
         Some(clipboard) => clipboard,

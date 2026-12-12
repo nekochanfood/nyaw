@@ -1,5 +1,6 @@
 mod drop;
 mod paste;
+pub(crate) use paste::hold as hold_paste;
 pub(super) mod text;
 
 use super::{
