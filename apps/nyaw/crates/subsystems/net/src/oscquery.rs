@@ -162,7 +162,10 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Ok(mdns) = mdns() {
+        // 知らせていなければ（loopback など）、mDNS に触れない。
+        if !self.fullnames.is_empty()
+            && let Ok(mdns) = mdns()
+        {
             for fullname in &self.fullnames {
                 let _ = mdns.daemon.unregister(fullname);
             }
@@ -214,7 +217,8 @@ fn serve_on(
     };
     // mDNS で知らせる。知らせられなくても、ポートを直接指定すれば届くので、開いたままにする（知らせられた分は、落とす
     // ときに取り下げる）。
-    if let (false, Ok(mdns)) = (local, mdns()) {
+    // loopback のときは、mDNS を始めもしない。
+    if !local && let Ok(mdns) = mdns() {
         let id: String = (os::app().id.chars())
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
             .collect();
