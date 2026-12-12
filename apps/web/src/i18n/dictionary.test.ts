@@ -16,10 +16,13 @@ const files = (directory: string, pattern: RegExp) =>
     .map((file) => `${directory}/${file.replaceAll("\\", "/")}`)
     .filter((file) => pattern.test(file));
 
-/** 利用者が読む文章だけを残す。行番号は変えない */
+/**
+ * 利用者が読む文章だけを残す。行番号は変えない
+ * （改行を消さないよう、行頭の空白は `[ \t]` だけに当てる）
+ */
 function visible(file: string, text: string) {
-  if (file.endsWith(".toml")) return text.replace(/^\s*(#.*|\[.*\]|[\w.-]+\s*=)/gm, "");
-  if (file.endsWith(".json")) return text.replace(/^\s*"[^"]*":/gm, "");
+  if (file.endsWith(".toml")) return text.replace(/^[ \t]*(#.*|\[.*\]|[\w.-]+[ \t]*=)/gm, "");
+  if (file.endsWith(".json")) return text.replace(/^[ \t]*"[^"]*":/gm, "");
   // コード、リンク先、識別子の属性は対象にしない
   return text
     .replace(/^```[\s\S]*?^```/gm, (block) => block.replace(/.+/g, ""))
