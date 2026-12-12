@@ -1073,14 +1073,16 @@ fn build(
             }
             b.into_any_element()
         }
-        Node::Switch { id, on, on_change } => {
-            let mut s = components::switch(theme, id, on);
-            if let Some(f) = on_change {
+        Node::Switch { id, on, on_change } => match on_change {
+            // 押しても変わらないスイッチは、音を出さない。
+            None => components::switch_display(theme, id, on).into_any_element(),
+            Some(f) => {
                 let h = handler.clone();
-                s = s.on_click(move |_, window, cx| h.call(&f, Value::Boolean(!on), window, cx));
+                components::switch(theme, id, on)
+                    .on_click(move |_, window, cx| h.call(&f, Value::Boolean(!on), window, cx))
+                    .into_any_element()
             }
-            s.into_any_element()
-        }
+        },
         Node::Slider {
             id,
             value,
