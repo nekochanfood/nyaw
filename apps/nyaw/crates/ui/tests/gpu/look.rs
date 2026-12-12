@@ -83,7 +83,7 @@ fn load_serif_plugin(cx: &mut gpui::App) -> TempDir {
     TempDir(dir)
 }
 /// 例のプラグインの色のテーマ。
-const OCEAN: &str = "io.github.example.ocean-theme/ocean";
+const OCEAN: &str = "net.chanfoo.nyaw.example.ocean-theme/ocean";
 
 fn preset(name: &str) -> Accent {
     let found = Accent::PRESETS.iter().find(|(n, _)| *n == name);

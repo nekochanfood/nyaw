@@ -656,14 +656,7 @@ impl Vm {
         let shared = self.shared.clone();
         let connect = move |_: &Lua, (url, handlers): (String, Option<Table>)| {
             let fail = |m: String| Err(mlua::Error::runtime(m));
-            let any = |wildcard: &str, scheme: &str, o: &str| {
-                origins.iter().any(|w| w == wildcard) && o.starts_with(scheme)
-            };
-            let allowed = crate::manifest::origin(&url, true).is_some_and(|o| {
-                origins.contains(&o)
-                    || any(crate::manifest::ANY_WS, "ws://", &o)
-                    || any(crate::manifest::ANY_WSS, "wss://", &o)
-            });
+            let allowed = crate::manifest::origin(&url, true).is_some_and(|o| origins.contains(&o));
             if !allowed {
                 return fail(format!(
                     "{url:?} is not one of the origins in plugin.toml connect"
