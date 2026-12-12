@@ -795,7 +795,7 @@ fn a_plugin_button_is_spaced_and_animated_like_the_others(cx: &mut TestAppContex
 /// バーに固定したプラグインのボタンだけを出し、押すとそのページをバーにはめる。
 #[gpui::test]
 fn a_pinned_plugin_opens_its_page_from_the_bar(cx: &mut TestAppContext) {
-    const BUTTON: &str = "dashboard-plugin-io.github.example.counter";
+    const BUTTON: &str = "dashboard-plugin-net.chanfoo.nyaw.example.counter";
     let (bar, cx) = cx.add_window_view(|_, cx| {
         cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
         load_counter(cx);
@@ -803,13 +803,13 @@ fn a_pinned_plugin_opens_its_page_from_the_bar(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds(BUTTON).is_none(), "固定するまでは出さない");
-    cx.update(|_, cx| plugins::pin("io.github.example.counter", true, cx));
+    cx.update(|_, cx| plugins::pin("net.chanfoo.nyaw.example.counter", true, cx));
     redraw_bar(cx);
     click(cx, BUTTON);
     open_spawned(cx, 2);
     assert!(commands(cx, 2).iter().any(docked_to_bar));
     let page = Page::Plugin {
-        key: "io.github.example.counter".into(),
+        key: "net.chanfoo.nyaw.example.counter".into(),
         dir: cx.update(|_, cx| plugins::list(cx)[0].dir.clone()),
     };
     assert_eq!(cx.update(|_, cx| bar.read(cx).current(cx)), Some(page));

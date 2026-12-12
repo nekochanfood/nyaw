@@ -1,4 +1,4 @@
-id = "io.github.example.obs"
+id = "net.chanfoo.nyaw.example.obs"
 name = "OBS"
 version = "1.0.0"
 api = 1

@@ -8,6 +8,9 @@ use serde::Deserialize;
 pub const API: u32 = 1;
 /// 同梱プラグインのために予約した ID の名前空間。利用者のプラグインには使わせない。
 pub const RESERVED: &str = "net.chanfoo.nyaw";
+/// 予約した名前空間のうち、同梱しない例とテスト用のプラグインが使うもの（`apps/nyaw/plugins/examples` と
+/// テスト用のプラグイン。同梱するのは再生中の画面だけ）。
+pub const SAMPLES: &[&str] = &["net.chanfoo.nyaw.example.", "net.chanfoo.nyaw.test."];
 /// つなぐ先の権限の頭（`connect:<オリジン>`。[`Manifest::connect`] から作る）。
 pub const CONNECT: &str = "connect:";
 /// OSCQuery のサーバーを LAN に開く権限と、見つけた OSC の受け口へ送る権限の頭（`oscquery:<サービス名>`）。どちらも
@@ -165,7 +168,8 @@ impl Manifest {
         if !valid_id(&m.id) {
             return Err(Error::Id(m.id));
         }
-        let reserved = m.id == RESERVED || m.id.starts_with(&format!("{RESERVED}."));
+        let sample = SAMPLES.iter().any(|prefix| m.id.starts_with(prefix));
+        let reserved = !sample && (m.id == RESERVED || m.id.starts_with(&format!("{RESERVED}.")));
         if reserved && !bundled {
             return Err(Error::Reserved(m.id));
         }
@@ -341,6 +345,17 @@ mod tests {
                 Err(Error::Reserved(id.into()))
             );
             assert!(Manifest::parse(&text, true).is_ok());
+        }
+        // 例とテスト用のプラグインの名前空間は、同梱しなくても使える（その名前空間そのものは使えない）。
+        for id in ["net.chanfoo.nyaw.example.counter", "net.chanfoo.nyaw.test.ui-text"] {
+            assert!(Manifest::parse(&manifest(id, ""), false).is_ok(), "{id}");
+        }
+        for id in ["net.chanfoo.nyaw.example", "net.chanfoo.nyaw.examples.x"] {
+            assert_eq!(
+                Manifest::parse(&manifest(id, ""), false),
+                Err(Error::Reserved(id.into())),
+                "{id}"
+            );
         }
         let text = manifest("net.chanfoo.nyawx.clock", "");
         assert!(

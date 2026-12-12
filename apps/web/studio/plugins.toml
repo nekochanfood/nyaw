@@ -85,7 +85,7 @@ config = { setup = { done = true } }
 plugins = [{ path = "../../../apps/nyaw/plugins/examples/counter", dev = true }]
 steps = [
   { wait = 3000 },
-  { open_plugin = "io.github.example.counter" },
+  { open_plugin = "net.chanfoo.nyaw.example.counter" },
   { wait = 800 },
   { panel = { role = "screen", out = "features/plugins-counter-{theme}.webp", size = 1024 } },
 ]
@@ -98,7 +98,7 @@ config = { setup = { done = true } }
 plugins = [{ path = "plugins/error-demo", dev = true }]
 steps = [
   { wait = 3000 },
-  { open_plugin = "io.github.example.error-demo" },
+  { open_plugin = "net.chanfoo.nyaw.test.error-demo" },
   { wait = 800 },
   { panel = { role = "screen", out = "features/plugins-error-{theme}.webp", size = 1024 } },
 ]
@@ -111,7 +111,7 @@ config = { setup = { done = true } }
 plugins = [{ path = "plugins/ui-layout", dev = true }]
 steps = [
   { wait = 3000 },
-  { open_plugin = "io.github.example.ui-layout" },
+  { open_plugin = "net.chanfoo.nyaw.test.ui-layout" },
   { wait = 800 },
   { panel = { role = "screen", out = "features/plugins-ui-layout-{theme}.webp", size = 1024 } },
 ]
@@ -124,7 +124,7 @@ config = { setup = { done = true } }
 plugins = [{ path = "plugins/ui-text", dev = true }]
 steps = [
   { wait = 3000 },
-  { open_plugin = "io.github.example.ui-text" },
+  { open_plugin = "net.chanfoo.nyaw.test.ui-text" },
   { wait = 800 },
   { panel = { role = "screen", out = "features/plugins-ui-text-{theme}.webp", size = 1024 } },
 ]
@@ -137,7 +137,7 @@ config = { setup = { done = true } }
 plugins = [{ path = "plugins/ui-icons", dev = true }]
 steps = [
   { wait = 3000 },
-  { open_plugin = "io.github.example.ui-icons" },
+  { open_plugin = "net.chanfoo.nyaw.test.ui-icons" },
   { wait = 800 },
   { panel = { role = "screen", out = "features/plugins-ui-icons-{theme}.webp", size = 1024 } },
 ]
@@ -150,7 +150,7 @@ config = { setup = { done = true } }
 plugins = [{ path = "plugins/ui-buttons", dev = true }]
 steps = [
   { wait = 3000 },
-  { open_plugin = "io.github.example.ui-buttons" },
+  { open_plugin = "net.chanfoo.nyaw.test.ui-buttons" },
   { wait = 800 },
   { panel = { role = "screen", out = "features/plugins-ui-buttons-{theme}.webp", size = 1024 } },
 ]
@@ -163,7 +163,7 @@ config = { setup = { done = true } }
 plugins = [{ path = "plugins/ui-controls", dev = true }]
 steps = [
   { wait = 3000 },
-  { open_plugin = "io.github.example.ui-controls" },
+  { open_plugin = "net.chanfoo.nyaw.test.ui-controls" },
   { wait = 800 },
   { panel = { role = "screen", out = "features/plugins-ui-controls-{theme}.webp", size = 1024 } },
 ]
@@ -177,7 +177,7 @@ media = { app = "Music", title = "Morning Light", artist = "Quiet Harbor", posit
 plugins = [{ path = "plugins/ui-image", dev = true }]
 steps = [
   { wait = 3000 },
-  { open_plugin = "io.github.example.ui-image" },
+  { open_plugin = "net.chanfoo.nyaw.test.ui-image" },
   { wait = 800 },
   { panel = { role = "screen", out = "features/plugins-ui-image-{theme}.webp", size = 1024 } },
 ]
@@ -190,7 +190,7 @@ config = { setup = { done = true }, design = { reduce_motion = true } }
 plugins = [{ path = "../../../apps/nyaw/plugins/examples/big-clock", enabled = true }]
 steps = [
   { wait = 3000 },
-  { set = { wrist_design = "io.github.example.big-clock/big", clock = "10:09:30" } },
+  { set = { wrist_design = "net.chanfoo.nyaw.example.big-clock/big", clock = "10:09:30" } },
   { panel = { role = "wrist", out = "features/plugins-watch-face-{theme}.webp", size = 256 } },
   "dashboard",
   { press = "clock" },

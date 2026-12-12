@@ -1,4 +1,4 @@
-id = "io.github.example.ui-buttons"
+id = "net.chanfoo.nyaw.test.ui-buttons"
 name = "UI Buttons"
 version = "1.0.0"
 api = 1

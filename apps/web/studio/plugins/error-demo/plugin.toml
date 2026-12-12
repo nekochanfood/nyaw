@@ -1,4 +1,4 @@
-id = "io.github.example.error-demo"
+id = "net.chanfoo.nyaw.test.error-demo"
 name = "Error Demo"
 version = "1.0.0"
 api = 1

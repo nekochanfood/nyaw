@@ -2115,7 +2115,7 @@ fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) 
 #[gpui::test]
 fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
     let (port, requests) = fake_obs("secret");
-    let id = "io.github.example.obs";
+    let id = "net.chanfoo.nyaw.example.obs";
     // 例のファイルを写し、つなぐ先を代わりのサーバーにする（例は、この PC の 4455 だけを書いている）。
     let example = PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),

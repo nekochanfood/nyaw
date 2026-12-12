@@ -268,7 +268,7 @@ fn the_example_plugin_runs() {
         ("locales/ja.toml".to_string(), read("locales/ja.toml")),
     ];
     let vm = Vm::start(
-        "io.github.example.counter",
+        "net.chanfoo.nyaw.example.counter",
         &files,
         "ja",
         &[],

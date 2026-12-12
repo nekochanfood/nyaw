@@ -18,7 +18,7 @@ use dashboard::{Dashboard, Page};
 use kernel::{Kernel, VrBackend};
 
 const SCREEN: (u32, u32) = (1280, 720);
-const COUNTER: &str = "io.github.example.counter";
+const COUNTER: &str = "net.chanfoo.nyaw.example.counter";
 
 pub fn main() -> ExitCode {
     if !common::should_run("dashboard_plugin") {
