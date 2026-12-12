@@ -1073,13 +1073,8 @@ pub fn nav_bar(
     let center_offset = lerp(-(NAV_BAR_HEIGHT - NAV_LINE_HEIGHT) / 2.0, 0.0, moved);
     // タイトルはバー左寄せ。長い場合もボタンに重ならないよう、右にボタン分の余白を確保して省略する。
     let buttons = (1 + trailing.len()) as f32 * (BUTTON_HEIGHT + spacing::SM) + spacing::SM;
-    // 押せるタイトルはボタンの形（右端のボタンと同じく縁から `SM`）。文字の左端は押せないタイトルと同じ `XL` に揃う。
-    // 左端にボタンがあれば、その右に `SM` 空けて続ける。
-    let title_left = if title.on_click.is_some() || !leading.is_empty() {
-        spacing::SM
-    } else {
-        spacing::XL
-    };
+    // タイトルはボタンの形で、右端のボタンと同じく縁から `SM`（左端にボタンがあれば、その右に `SM` 空けて続ける）。
+    // 押せないタイトルも背景のないまま左右の余白を同じにし、文字の位置を揃える（左端にボタンがなければ縁から `XL`）。
     let title = match title.on_click {
         Some(on_click) => div()
             .flex_1()
@@ -1101,6 +1096,7 @@ pub fn nav_bar(
         None => div()
             .flex_1()
             .min_w_0()
+            .px(px(spacing::LG))
             .truncate()
             .text_size(px(font_size::MD))
             .font_weight(FontWeight::BOLD)
@@ -1133,7 +1129,7 @@ pub fn nav_bar(
                             .opacity((grown * 2.0 - 1.0).clamp(0.0, 1.0))
                             .flex()
                             .items_center()
-                            .pl(px(title_left))
+                            .pl(px(spacing::SM))
                             .pr(px(buttons))
                             .text_color(rgba(theme.neutral_text))
                             .gap(px(spacing::SM))
