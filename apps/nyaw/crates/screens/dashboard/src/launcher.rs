@@ -325,7 +325,7 @@ impl Screen {
                 || self
                     .dashboard
                     .upgrade()
-                    .is_some_and(|d| d.read(cx).lists_screen(source))
+                    .is_some_and(|d| d.read(cx).lists_source(source))
             {
                 continue;
             }

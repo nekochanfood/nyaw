@@ -140,7 +140,8 @@ impl Render for Menu {
 }
 
 /// 配信の一覧ポップオーバー。バーに並べきれない配信と、配信パネルのナビゲーションバーのタイトルから開く、同じ種類の配信の
-/// 切り替え先を表示する。選択するとその配信をドッキング（ドッキング中なら非表示化）してクローズする。
+/// 切り替え先を表示する。バーから開いた一覧では、選択するとその配信をドッキング（ドッキング中なら非表示化）してクローズする。
+/// タイトルから開いた一覧では、開いた元のパネルのまま選んだ配信に切り替える（[`Dashboard::switch_in`]）。
 /// 行が多い（[`ui::BAR_POPOVER_MAX_ROWS`] を超える）ときは、ポップオーバーの高さに収めてスクロールする。
 pub struct StreamMenu {
     pub(crate) panel: PanelId,
@@ -175,11 +176,11 @@ impl Render for StreamMenu {
                 .children(on.then(|| design::icon(&icons::CHECK).size(px(font_size::MD))))
                 .on_click(move |_, _, cx| {
                     close(panel, cx);
-                    // タイトルから開いた一覧は、選んだ配信へ切り替える（ドッキング中の配信も格納しない）。
+                    // タイトルから開いた一覧は、開いた元のパネルのまま、選んだ配信へ切り替える。
                     match current {
                         Some(_) if on => {}
-                        Some(_) => {
-                            let _ = dashboard.update(cx, |d, cx| d.switch_to(&key, cx));
+                        Some(owner) => {
+                            let _ = dashboard.update(cx, |d, cx| d.switch_in(owner, &key, cx));
                         }
                         None => {
                             let _ = dashboard.update(cx, |d, cx| d.activate(&key, cx));

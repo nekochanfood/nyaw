@@ -401,7 +401,7 @@ fn title_opens_the_streams_of_its_own_kind(cx: &mut TestAppContext) {
         d.add_stream(4, SourceKind::Screen, "Display 1".into(), None, true, cx);
         d.streams.push(Stream {
             key: "dashboard-screen-0".into(),
-            target: Target::Screen(screen("Display 2", 2)),
+            target: Target::Source(screen("Display 2", 2)),
             kind: SourceKind::Screen,
             name: "Display 2".into(),
             icon: None,
@@ -503,4 +503,264 @@ fn title_opens_the_streams_of_its_own_kind(cx: &mut TestAppContext) {
         assert!(ncx.debug_bounds("nav-close").is_some());
         assert!(ncx.debug_bounds("nav-title").is_none());
     }
+}
+
+/// `n` 番の取得元（`kind` の種類。特定のものを指す）。
+fn target(name: &str, kind: SourceKind, n: isize) -> Source {
+    kernel::desktop::mock::with_target(kernel::desktop::mock::source(name, kind), n)
+}
+
+/// ダッシュボード（バーはパネル 1。ドックを持つ）。
+fn dashboard(cx: &mut TestAppContext) -> gpui::Entity<Dashboard> {
+    cx.add_window(|_, cx| {
+        cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+        Dashboard::new(1, summon, summon, cx)
+    })
+    .root(cx)
+    .unwrap()
+}
+
+/// パネル `id` で `source` を映し、バーにボタンを足す（`resident` はモニターの常駐配信）。
+fn mirroring(
+    cx: &mut TestAppContext,
+    bar: &gpui::Entity<Dashboard>,
+    id: PanelId,
+    source: &Source,
+    resident: bool,
+) {
+    let (shown, dashboard) = (source.clone(), bar.downgrade());
+    cx.add_window_view(move |_, cx| {
+        let mut mirrors = cx
+            .try_global::<Mirrors>()
+            .map_or(Vec::new(), |m| m.0.clone());
+        mirrors.push((shown.clone(), id, resident));
+        cx.set_global(Mirrors(mirrors));
+        Mirror::new(id, Some(shown), None, Some(dashboard), cx)
+    });
+    let name = SharedString::from(source.name.clone());
+    bar.update(cx, |d, cx| {
+        d.add_stream(id, source.kind, name, None, resident, cx);
+        if let Some(stream) = d.streams.iter_mut().find(|s| s.panel() == Some(id)) {
+            stream.stashed = false;
+        }
+    });
+}
+
+/// バーのボタン `key` が指すもの（パネルか、パネルを作る前の取得元）と、しまっているか。
+fn button(
+    cx: &mut TestAppContext,
+    bar: &gpui::Entity<Dashboard>,
+    key: &str,
+) -> (Option<PanelId>, Option<Source>, bool) {
+    bar.read_with(cx, |d, _| {
+        let s = d.streams.iter().find(|s| s.key.as_ref() == key).unwrap();
+        let source = match &s.target {
+            Target::Source(source) => Some(source.clone()),
+            Target::Panel(_) => None,
+        };
+        (s.panel(), source, s.stashed)
+    })
+}
+
+fn queued(cx: &mut TestAppContext, id: PanelId) -> Vec<PanelCommand> {
+    cx.update(|cx| {
+        std::mem::take(
+            &mut cx
+                .default_global::<PanelControl>()
+                .panels
+                .entry(id)
+                .or_default()
+                .commands,
+        )
+    })
+}
+
+fn retitled(cx: &mut TestAppContext, id: PanelId) -> SharedString {
+    cx.update(|cx| ui::title_of(id, None, cx))
+}
+
+/// はめているディスプレイの配信で、タイトルの一覧からまだ開いていないディスプレイを選ぶと、新しいパネルを出さずに同じ
+/// パネルで配信を切り替える。強調するボタンは選んだディスプレイに移り、映していたディスプレイのボタンは、パネルを作る
+/// 前のボタンとして残る。
+#[gpui::test]
+fn switching_from_the_title_reuses_the_docked_panel(cx: &mut TestAppContext) {
+    let bar = dashboard(cx);
+    let (first, second) = (
+        target("Display 1", SourceKind::Screen, 1),
+        target("Display 2", SourceKind::Screen, 2),
+    );
+    mirroring(cx, &bar, 4, &first, true);
+    bar.update(cx, |d, cx| {
+        d.streams.push(Stream {
+            key: "dashboard-screen-1".into(),
+            target: Target::Source(second.clone()),
+            kind: SourceKind::Screen,
+            name: "Display 2".into(),
+            icon: None,
+            stashed: true,
+        });
+        ui::dock(4, cx);
+    });
+    queued(cx, 4);
+    bar.update(cx, |d, cx| d.switch_in(4, "dashboard-screen-1", cx));
+    assert_eq!(
+        queued(cx, 4),
+        [PanelCommand::Stream(
+            Some(second.clone()),
+            DEFAULT_FRAME_RATE
+        )],
+        "同じパネルで、選んだディスプレイを映す（はめ直さない）"
+    );
+    assert!(
+        cx.update(|cx| cx.default_global::<PanelControl>().spawns.is_empty()),
+        "新しいパネルは出さない"
+    );
+    assert_eq!(
+        button(cx, &bar, "dashboard-screen-1"),
+        (Some(4), None, false)
+    );
+    assert_eq!(
+        cx.update(|cx| ui::docked_panel(cx)),
+        Some(4),
+        "はめたまま。強調するボタンは選んだディスプレイのもの"
+    );
+    let (panel, source, stashed) = button(cx, &bar, &stream_key(4));
+    assert_eq!(panel, None);
+    assert!(source.is_some_and(|s| s.same_target(&first)) && stashed);
+    assert_eq!(retitled(cx, 4), "Display 2");
+    assert!(cx.update(|cx| mirror_of(&second, cx)) == Some((4, true)));
+    assert!(cx.update(|cx| mirror_of(&first, cx)).is_none());
+}
+
+/// 独立したパネルから、ほかのパネルが映しているウィンドウを選ぶと、そのパネルを閉じ、独立したパネルのまま映す。
+#[gpui::test]
+fn switching_from_a_standalone_panel_closes_the_other_one(cx: &mut TestAppContext) {
+    let bar = dashboard(cx);
+    let (editor, browser) = (
+        target("Editor", SourceKind::Window, 7),
+        target("Browser", SourceKind::Window, 8),
+    );
+    mirroring(cx, &bar, 7, &editor, false);
+    mirroring(cx, &bar, 8, &browser, false);
+    bar.update(cx, |_, cx| ui::dock(8, cx));
+    queued(cx, 7);
+    queued(cx, 8);
+    bar.update(cx, |d, cx| d.switch_in(7, &stream_key(8), cx));
+    assert_eq!(
+        queued(cx, 8),
+        [PanelCommand::Close],
+        "映していたほうを閉じる"
+    );
+    assert_eq!(
+        queued(cx, 7),
+        [PanelCommand::Stream(
+            Some(browser.clone()),
+            DEFAULT_FRAME_RATE
+        )],
+        "独立したまま（はめない）"
+    );
+    assert_eq!(button(cx, &bar, &stream_key(8)), (Some(7), None, false));
+    let (panel, source, _) = button(cx, &bar, &stream_key(7));
+    assert_eq!(panel, None);
+    assert!(source.is_some_and(|s| s.same_target(&editor)));
+    assert_eq!(retitled(cx, 7), "Browser");
+    assert_eq!(cx.update(|cx| mirror_of(&browser, cx)), Some((7, false)));
+}
+
+/// はめているパネルから、独立したパネルが映しているディスプレイを選ぶと、独立したほうを閉じ、はめているパネルで映す。
+/// 強調するボタンは選んだディスプレイに移る。
+#[gpui::test]
+fn switching_the_docked_panel_closes_the_standalone_one(cx: &mut TestAppContext) {
+    let bar = dashboard(cx);
+    let (first, second) = (
+        target("Display 1", SourceKind::Screen, 1),
+        target("Display 2", SourceKind::Screen, 2),
+    );
+    mirroring(cx, &bar, 4, &first, true);
+    mirroring(cx, &bar, 5, &second, true);
+    bar.update(cx, |_, cx| ui::dock(4, cx));
+    queued(cx, 4);
+    queued(cx, 5);
+    bar.update(cx, |d, cx| d.switch_in(4, &stream_key(5), cx));
+    assert_eq!(queued(cx, 5), [PanelCommand::Close]);
+    assert_eq!(
+        queued(cx, 4),
+        [PanelCommand::Stream(
+            Some(second.clone()),
+            DEFAULT_FRAME_RATE
+        )]
+    );
+    assert_eq!(button(cx, &bar, &stream_key(5)), (Some(4), None, false));
+    assert_eq!(cx.update(|cx| ui::docked_panel(cx)), Some(4));
+    let (panel, source, stashed) = button(cx, &bar, &stream_key(4));
+    assert!(panel.is_none() && stashed);
+    assert!(source.is_some_and(|s| s.same_target(&first)));
+}
+
+/// パネルを譲ったウィンドウのボタンを押すと、そのウィンドウをまた開いてはめる（はめていた配信は閉じずにしまう）。
+/// ウィンドウが閉じたら、ボタンを外す。
+#[gpui::test]
+fn the_window_left_behind_reopens_from_its_button(cx: &mut TestAppContext) {
+    let bar = dashboard(cx);
+    let (editor, browser) = (
+        target("Editor", SourceKind::Window, 7),
+        target("Browser", SourceKind::Window, 8),
+    );
+    mirroring(cx, &bar, 7, &editor, false);
+    mirroring(cx, &bar, 8, &browser, false);
+    bar.update(cx, |d, cx| {
+        ui::dock(7, cx);
+        d.switch_in(7, &stream_key(8), cx);
+    });
+    queued(cx, 7);
+    bar.update(cx, |d, cx| d.activate(&stream_key(7), cx));
+    assert!(
+        queued(cx, 7).contains(&PanelCommand::Hide(true)),
+        "はめていた配信はしまう"
+    );
+    let spec = cx.update(|cx| cx.default_global::<PanelControl>().spawns.pop().unwrap());
+    let (_reopened, wcx) = cx.add_window_view(|window, cx| {
+        Waiter(spec.build(11, window, cx).downcast::<Mirror>().unwrap())
+    });
+    assert_eq!(
+        take_commands(wcx, 11)
+            .into_iter()
+            .filter(|c| matches!(c, PanelCommand::Stream(..)))
+            .collect::<Vec<_>>(),
+        [PanelCommand::Stream(
+            Some(editor.clone()),
+            DEFAULT_FRAME_RATE
+        )]
+    );
+    assert_eq!(
+        button(cx, &bar, &stream_key(7)),
+        (Some(11), None, false),
+        "同じボタンが新しいパネルを指す"
+    );
+
+    // まだパネルを作っていないウィンドウのボタンは、ウィンドウが閉じたら外す。
+    bar.update(cx, |d, cx| {
+        d.switch_in(11, &stream_key(8), cx);
+        d.forget_sources(std::slice::from_ref(&editor), cx);
+    });
+    assert!(bar.read_with(cx, |d, _| d.streams.iter().all(|s| s.key != stream_key(7))));
+}
+
+/// ロックダウン中は、タイトルの一覧から選んでも切り替えない。
+#[gpui::test]
+fn switching_from_the_title_is_refused_during_lockdown(cx: &mut TestAppContext) {
+    let bar = dashboard(cx);
+    let (first, second) = (
+        target("Display 1", SourceKind::Screen, 1),
+        target("Display 2", SourceKind::Screen, 2),
+    );
+    mirroring(cx, &bar, 4, &first, true);
+    mirroring(cx, &bar, 5, &second, true);
+    queued(cx, 4);
+    queued(cx, 5);
+    cx.update(|cx| cx.default_global::<PanelControl>().settings.lockdown = true);
+    bar.update(cx, |d, cx| d.switch_in(4, &stream_key(5), cx));
+    assert_eq!(queued(cx, 4), []);
+    assert_eq!(queued(cx, 5), []);
+    assert_eq!(button(cx, &bar, &stream_key(5)), (Some(5), None, false));
 }

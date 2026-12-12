@@ -50,6 +50,8 @@ impl Mirror {
     ) -> Self {
         cx.observe_global::<PanelControl>(Self::follow_status)
             .detach();
+        let view = cx.weak_entity();
+        cx.default_global::<MirrorViews>().0.insert(panel, view);
         let mut this = Self {
             panel,
             source,
@@ -194,6 +196,23 @@ impl Mirror {
         commands(self.panel, [stream(source, cx)], cx);
         ui::notify(self.panel, cx);
         self.watch_successor(cx);
+    }
+
+    /// このパネルのまま `source` の配信に切り替える（ナビゲーションバーのタイトルの一覧。[`Dashboard::switch_in`]）。
+    /// 起動を待っていたパネルなら、待つのをやめる。ダッシュボードの更新の最中に呼ぶので、ダッシュボードには触れない。
+    pub(crate) fn switch_source(&mut self, source: Source, cx: &mut Context<Self>) {
+        self.waiting = None;
+        self.ending = false;
+        self.hidden_for_close = false;
+        let registered = cx
+            .try_global::<Mirrors>()
+            .is_some_and(|m| m.0.iter().any(|(_, id, _)| *id == self.panel));
+        if !registered {
+            cx.default_global::<Mirrors>()
+                .0
+                .push((source.clone(), self.panel, false));
+        }
+        self.restart(source, cx);
     }
 
     fn retry(&mut self, cx: &mut Context<Self>) {
@@ -462,6 +481,67 @@ fn with_stream_menu(
 struct Mirrors(Vec<(Source, PanelId, bool)>);
 
 impl gpui::Global for Mirrors {}
+
+/// 配信パネルのビュー（[`Mirror`]。パネルごと）。タイトルの一覧で、開いた元のパネルの配信を切り替えるのに使う。
+#[derive(Default)]
+struct MirrorViews(std::collections::HashMap<PanelId, WeakEntity<Mirror>>);
+
+impl gpui::Global for MirrorViews {}
+
+/// 配信パネル `panel` のビュー（閉じていれば `None`）。
+pub(crate) fn mirror_view(panel: PanelId, cx: &App) -> Option<WeakEntity<Mirror>> {
+    let closed = cx
+        .try_global::<PanelControl>()
+        .and_then(|c| c.panels.get(&panel))
+        .is_some_and(|p| p.status.closed);
+    if closed {
+        return None;
+    }
+    cx.try_global::<MirrorViews>()?.0.get(&panel).cloned()
+}
+
+/// 配信パネル `panel` が映している取得元（起動を待っている間や、閉じたパネルは `None`）。
+pub(crate) fn source_of(panel: PanelId, cx: &App) -> Option<Source> {
+    let closed = cx
+        .try_global::<PanelControl>()
+        .and_then(|c| c.panels.get(&panel))
+        .is_some_and(|p| p.status.closed);
+    if closed {
+        return None;
+    }
+    cx.try_global::<Mirrors>()?
+        .0
+        .iter()
+        .find(|(_, id, _)| *id == panel)
+        .map(|(source, ..)| source.clone())
+}
+
+/// 配信パネル `panel` を閉じる（別のパネルが同じ取得元を映すため）。閉じたのが反映される前でも、その取得元を映している
+/// パネルとして扱わないよう、すぐに一覧から外す。そのパネル向けの OS キーボードも解除する。
+pub(crate) fn close_mirror(panel: PanelId, cx: &mut App) {
+    if let Some(mirrors) = cx.try_global::<Mirrors>()
+        && mirrors.0.iter().any(|(_, id, _)| *id == panel)
+    {
+        cx.global_mut::<Mirrors>()
+            .0
+            .retain(|(_, id, _)| *id != panel);
+    }
+    if cx
+        .try_global::<MirrorViews>()
+        .is_some_and(|v| v.0.contains_key(&panel))
+    {
+        cx.global_mut::<MirrorViews>().0.remove(&panel);
+    }
+    forget_expected(panel, cx);
+    if cx
+        .try_global::<ui::keyboard::InputRouting>()
+        .and_then(|r| r.active)
+        .is_some_and(|s| s.target == panel)
+    {
+        ui::keyboard::dismiss_keyboard(cx);
+    }
+    commands(panel, [PanelCommand::Close], cx);
+}
 
 /// `source` を配信中でクローズされていないパネルと、常駐（起動時に生成された画面）かどうか。
 // ponytail: 生成は次フレームのため、同一フレームで 2 回押下すると 2 枚開く。問題になれば生成前の分も計上する。

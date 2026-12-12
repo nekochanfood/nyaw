@@ -583,7 +583,7 @@ fn screens_open_their_panel_on_the_first_press(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
-    assert!(bar.read_with(cx, |d, _| d.lists_screen(&first)));
+    assert!(bar.read_with(cx, |d, _| d.lists_source(&first)));
     assert!(cx.debug_bounds("dashboard-screen-1").is_some());
 
     click(cx, "dashboard-screen-0");
@@ -607,7 +607,7 @@ fn screens_open_their_panel_on_the_first_press(cx: &mut TestAppContext) {
                 ("dashboard-screen-1".to_string(), None, true),
             ]
         );
-        assert!(!d.lists_screen(&first));
+        assert!(!d.lists_source(&first));
     });
 }
 

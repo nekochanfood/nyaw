@@ -22,6 +22,12 @@ pub(crate) fn spec(owner: PanelId, bar: Bar) -> PanelSpec {
         cx.default_global::<PanelControl>()
             .nav_bars
             .insert(owner, id);
+        // 前の持ち主が付けた差し替え（[`retitle`]）を引き継がない。
+        if let Some(titles) = cx.try_global::<Retitled>()
+            && titles.0.contains_key(&owner)
+        {
+            cx.global_mut::<Retitled>().0.remove(&owner);
+        }
         cx.observe_global::<PanelControl>(|bar: &mut NavBar, cx| {
             attach::hold(bar.owner, &mut bar.held, cx)
         })
@@ -41,6 +47,33 @@ pub(crate) fn spec(owner: PanelId, bar: Bar) -> PanelSpec {
         }
     })
     .sized(Vec2::new(NAV_BAR_M, NAV_BAR_HEIGHT_M), NAV_BAR_PX)
+}
+
+/// 起動後に差し替えたタイトル（[`retitle`]。持ち主のパネルごと）。
+#[derive(Default)]
+struct Retitled(std::collections::HashMap<PanelId, gpui::SharedString>);
+
+impl gpui::Global for Retitled {}
+
+/// パネル `owner` のナビゲーションバーのタイトルを `text` に差し替える（[`PanelSpec::titled_text`] で開いたタイトルを、
+/// 配信の切り替えなどで実行時に変える）。バーは次のフレームで描き直す。
+pub fn retitle(owner: PanelId, text: impl Into<gpui::SharedString>, cx: &mut App) {
+    cx.default_global::<Retitled>().0.insert(owner, text.into());
+    if let Some(&bar) = cx.default_global::<PanelControl>().nav_bars.get(&owner) {
+        redraw(bar, cx);
+    }
+}
+
+/// パネル `owner` のナビゲーションバーに出すタイトル。差し替えたもの（[`retitle`]）があればそれ、無ければ開いたときのもの。
+pub fn title_of(owner: PanelId, title: Option<&Title>, cx: &App) -> gpui::SharedString {
+    if let Some(text) = cx.try_global::<Retitled>().and_then(|t| t.0.get(&owner)) {
+        return text.clone();
+    }
+    match title {
+        Some(Title::Key(k)) => i18n::t(cx, k),
+        Some(Title::Text(t)) => t.clone(),
+        None => Default::default(),
+    }
 }
 
 /// ナビゲーションバーの内容: 持ち主のタイトルと閉じるボタン（持ち主を閉じるとバーも閉じる）。持ち主（またはバー）に
@@ -94,11 +127,7 @@ impl Render for NavBar {
             .or_default()
             .live = moving;
         let owner = self.owner;
-        let title = match &self.title {
-            Some(Title::Key(k)) => i18n::t(cx, k),
-            Some(Title::Text(t)) => t.clone(),
-            None => Default::default(),
-        };
+        let title = title_of(owner, self.title.as_ref(), cx);
         let theme = design::Theme::current(cx);
         // OS キーボードトグル。表示中（持ち主向けキーボードが存在する間）は強調色。
         // キーボードの表示・非表示時に `keyboard` がこのバーを再描画するため、キーボードの X ボタンで閉じても色が復帰する。

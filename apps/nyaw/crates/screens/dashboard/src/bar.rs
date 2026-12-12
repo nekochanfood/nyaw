@@ -95,12 +95,6 @@ impl Dashboard {
                 this.center_waiting = false;
                 this.dock_center(cx);
             }
-            if this.stream_waiting.is_some()
-                && !this.hidden(cx)
-                && let Some(key) = this.stream_waiting.take()
-            {
-                this.switch_to(&key, cx);
-            }
         })
         .detach();
         // 新規リリースの有無は起動時と、常駐して開いたままでも検知できるよう定期的に確認する（あればバーにボタンを表示。
@@ -187,7 +181,6 @@ impl Dashboard {
                 .try_global::<ui::notification::Center>()
                 .map_or(0, |c| c.asked),
             center_waiting: false,
-            stream_waiting: None,
             tutorial: None,
             tour_asked: cx.try_global::<ui::tour::Tour>().map_or(0, |t| t.asked),
             tour_waiting: false,
@@ -268,7 +261,7 @@ impl Dashboard {
     }
 
     /// 配信パネル `owner` のナビゲーションバーのタイトルから、同じ種類（`kind`。ディスプレイかアプリ）の配信の一覧を開く。
-    /// 選ぶとその配信に切り替わる（[`Self::activate`]）。
+    /// 選ぶと `owner` のまま、その配信に切り替わる（[`Self::switch_in`]）。
     pub(crate) fn open_stream_menu(
         &mut self,
         owner: PanelId,
@@ -340,11 +333,14 @@ impl Dashboard {
         }
         // 先にボタンを並べたモニターは、同じ項目にパネルを割り当てる。
         let listed = self.streams.iter_mut().find(|s| {
-            matches!(&s.target, Target::Screen(source)
+            matches!(&s.target, Target::Source(source)
                 if mirror_of(source, cx).is_some_and(|(id, _)| id == panel))
         });
         match listed {
-            Some(stream) => stream.target = Target::Panel(panel),
+            Some(stream) => {
+                stream.target = Target::Panel(panel);
+                stream.stashed = resident;
+            }
             None => self.streams.push(Stream {
                 key: stream_key(panel),
                 target: Target::Panel(panel),
@@ -372,56 +368,110 @@ impl Dashboard {
                 name: source.name.clone().into(),
                 icon: None,
                 stashed: true,
-                target: Target::Screen(source),
+                target: Target::Source(source),
             }));
         ui::notify(self.panel, cx);
     }
 
-    /// まだ配信パネルを作っていないモニター `source` のボタンがバーにあるか。
-    pub(crate) fn lists_screen(&self, source: &Source) -> bool {
+    /// まだ配信パネルを作っていない取得元 `source`（モニターや、パネルを譲った取得元）のボタンがバーにあるか。
+    pub(crate) fn lists_source(&self, source: &Source) -> bool {
         self.streams
             .iter()
-            .any(|s| matches!(&s.target, Target::Screen(listed) if listed.same_target(source)))
+            .any(|s| matches!(&s.target, Target::Source(listed) if listed.same_target(source)))
     }
 
-    /// バーの配信ボタン `key` を押した。パネルがあればドッキングと格納を切り替え、まだなければ常駐配信を作ってドッキングする。
+    /// バーの配信ボタン `key` を押した。パネルがあればドッキングと格納を切り替え、まだなければ配信パネルを作ってドッキングする
+    /// （モニターは常駐配信。パネルを譲ったウィンドウは、ほかのウィンドウと同じく常駐しない配信）。
     pub(crate) fn activate(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(stream) = self.streams.iter().find(|s| s.key.as_ref() == key) else {
             return;
         };
         match stream.target.clone() {
             Target::Panel(id) => self.toggle_stream(id, cx),
-            Target::Screen(source) => {
+            Target::Source(source) => {
+                let resident = source.kind == SourceKind::Screen;
+                let icon = stream.icon.clone();
+                // 常駐しない配信は、開くとすぐにはめる（はめていた配信は、閉じずにしまう）。
+                if !resident {
+                    self.stash_docked(cx);
+                }
                 let dashboard = Some(cx.weak_entity());
-                let spec = mirror_spec(source, None, dashboard, self.panel, true, true);
+                let spec = mirror_spec(source, icon, dashboard, self.panel, resident, true);
                 cx.default_global::<PanelControl>().spawns.push(spec);
             }
         }
     }
 
-    /// 配信のボタン `key` の配信を表示する（ナビゲーションバーのタイトルの一覧から選んだとき）。バーのボタンと違い、
-    /// ドッキング中の配信を押しても格納しない。ダッシュボードが隠れていれば出し、そのあとでドッキングする。
-    pub(crate) fn switch_to(&mut self, key: &str, cx: &mut Context<Self>) {
-        // ロックダウン中は、隠れたダッシュボードを出さない（出るのを待っていた切り替えも取りやめる）。
+    /// 配信パネル `owner` のナビゲーションバーのタイトルの一覧で、配信のボタン `key` を選んだ。新しいパネルを出さず、
+    /// `owner` のまま選んだ取得元に配信を切り替える（はめていても独立していても、パネルはその場に残る）。
+    /// - 選んだ取得元をほかのパネルが映していれば、そのパネルを閉じる（同じ取得元を 2 枚で映さない）。
+    /// - バーでは、選んだ取得元のボタンが `owner` を指す（はめていれば、強調するボタンが移る）。`owner` が映していた
+    ///   取得元のボタンは、パネルを作る前のボタンとしてバーに残す（押せば、また開ける）。
+    ///
+    /// ロックダウン中は切り替えない。
+    pub(crate) fn switch_in(&mut self, owner: PanelId, key: &str, cx: &mut Context<Self>) {
         if cx.global::<PanelControl>().settings.lockdown {
-            self.stream_waiting = None;
             return;
         }
-        let Some(stream) = self.streams.iter().find(|s| s.key.as_ref() == key) else {
+        let Some(at) = self.streams.iter().position(|s| s.key.as_ref() == key) else {
             return;
         };
-        let docked = stream
+        let chosen = &self.streams[at];
+        if chosen.panel() == Some(owner) {
+            return;
+        }
+        let source = match &chosen.target {
+            Target::Source(source) => source.clone(),
+            // 起動を待っている（まだウィンドウが無い）パネルは、映すものが無いので切り替えない。
+            Target::Panel(panel) => match source_of(*panel, cx) {
+                Some(source) => source,
+                None => return,
+            },
+        };
+        let Some(mirror) = mirror_view(owner, cx) else {
+            return;
+        };
+        let name = chosen.name.clone();
+        let previous = source_of(owner, cx).filter(Source::concrete);
+        // 選んだ取得元を映しているほかのパネルを閉じる。
+        let replaced = chosen
             .panel()
-            .is_some_and(|id| ui::docked_panel(cx) == Some(id));
-        if self.hidden(cx) {
-            // ドッキング中の配信は、ダッシュボードと一緒に出る。
-            if !docked {
-                self.stream_waiting = Some(stream.key.clone());
+            .or_else(|| mirror_of(&source, cx).map(|(id, _)| id))
+            .filter(|&id| id != owner);
+        if let Some(replaced) = replaced {
+            close_mirror(replaced, cx);
+        }
+        let _ = mirror.update(cx, |m, cx| m.switch_source(source, cx));
+        ui::retitle(owner, name, cx);
+        let from = self.streams.iter().position(|s| s.panel() == Some(owner));
+        let stashed = from.is_some_and(|i| self.streams[i].stashed);
+        let chosen = &mut self.streams[at];
+        chosen.target = Target::Panel(owner);
+        chosen.stashed = stashed;
+        if let Some(from) = from {
+            match previous {
+                Some(previous) => {
+                    let stream = &mut self.streams[from];
+                    stream.target = Target::Source(previous);
+                    stream.stashed = true;
+                }
+                None => {
+                    self.streams.remove(from);
+                }
             }
-            show(self.panel, cx);
+        }
+        ui::notify(self.panel, cx);
+    }
+
+    /// まだパネルを作っていない取得元のうち、閉じたウィンドウ `closed` のボタンをバーから外す。
+    pub(crate) fn forget_sources(&mut self, closed: &[Source], cx: &mut Context<Self>) {
+        let before = self.streams.len();
+        self.streams.retain(|s| {
+            !matches!(&s.target, Target::Source(listed)
+                if listed.kind == SourceKind::Window && closed.iter().any(|c| c.same_target(listed)))
+        });
+        if self.streams.len() != before {
             ui::notify(self.panel, cx);
-        } else if !docked {
-            self.activate(key, cx);
         }
     }
 
@@ -836,9 +886,18 @@ fn watch_windows(cx: &mut Context<Dashboard>) {
                 .filter(|s| !known.iter().any(|k| k.same_target(s)))
                 .cloned()
                 .collect();
+            // 閉じたウィンドウ。パネルを作る前のボタン（パネルを譲った取得元）を外す。
+            let closed: Vec<Source> = known
+                .iter()
+                .filter(|k| !now.iter().any(|s| s.same_target(k)))
+                .cloned()
+                .collect();
             known = now;
             if this.upgrade().is_none() {
                 return;
+            }
+            if !closed.is_empty() {
+                let _ = this.update(cx, |d, cx| d.forget_sources(&closed, cx));
             }
             if !opened.is_empty() {
                 cx.update(|cx| windows_opened(opened, &this, cx));
@@ -907,11 +966,11 @@ pub(crate) struct Stream {
 }
 
 impl Stream {
-    /// 配信パネル。まだ一度も開いていないモニターは `None`。
+    /// 配信パネル。まだパネルを作っていない取得元は `None`。
     pub(crate) fn panel(&self) -> Option<PanelId> {
         match self.target {
             Target::Panel(id) => Some(id),
-            Target::Screen(_) => None,
+            Target::Source(_) => None,
         }
     }
 }
@@ -920,8 +979,9 @@ impl Stream {
 #[derive(Clone)]
 pub(crate) enum Target {
     Panel(PanelId),
-    /// まだ配信パネルを作っていないモニター。
-    Screen(Source),
+    /// まだ配信パネルを作っていない取得元。起動時に並べたモニターと、タイトルの一覧で配信を切り替えたときに
+    /// パネルを譲った元の取得元（[`Dashboard::switch_in`]）。
+    Source(Source),
 }
 
 /// バーの区切り線の高さ（px）。
