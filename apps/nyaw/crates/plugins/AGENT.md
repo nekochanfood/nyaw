@@ -167,8 +167,8 @@ OSC は OSCQuery で扱う（メンテナーの決定）。`plugin.toml` に `[o
 
 `capture` の権限を宣言したプラグインに `nyaw.qr` を入れる。`nyaw.qr.on_scan(f)` を登録したプラグイン（`init.luau` を実行している間だけ登録できる）が動いている間、`qr::watch`（`start` が始める）が 100ms ごとに `PanelControl::frame_gesture` を立て、両手のグリップで枠を出せるようにする。
 
-- **読む**: フレームループがカーネルの写し取り（`Kernel::take_captures`）を `PanelControl::captures` に積み、`qr::watch` がそれを取り出して、絵から QR コードを別のスレッドで読む（`rqrr`。画像のクレートは入れない）。読んだ文字（`{ text = ... }`）か、読めなかった理由（`{ error = ... }`）を、`on_scan` を登録して動いているプラグインのすべてに渡す。絵はプラグインに渡さない。
-- **使えるか**: `nyaw.qr.available()` は、今のランタイムで写し取れるか（OpenVR のときだけ真）。novr では枠を出さない。
+- **読む**: フレームループがカーネルの写し取り（`Kernel::take_captures`）を `PanelControl::captures` に積み、`qr::watch` がそれを取り出して、絵から QR コードを別のスレッドで読む（`rqrr`。画像のクレートは入れない）。読んだ文字（`{ text = ... }`）か、読めなかった理由（`{ error = ... }`）を、`on_scan` を登録して動いているプラグインのすべてに渡す。渡す直前に今の許可を確かめ（`allowed_by`。通信と同じ規則）、引数を作れなければ（VM のメモリーが上限など）そのプラグインを止める。絵はプラグインに渡さない。
+- **使えるか**: `nyaw.qr.available()` は、今のランタイムで写し取れるか（`Kernel::capture_available`。OpenVR の Windows のときだけ真）。写し取れなければ枠を出さない。
 - **例**: `apps/nyaw/plugins/examples/qr-reader`（`net.chanfoo.nyaw.example.qr-reader`）は、読んだ文字を新しいものから 5 件出す。同梱はしない。
 
 ## 読み込みと読み直し

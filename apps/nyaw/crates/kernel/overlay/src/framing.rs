@@ -95,8 +95,10 @@ impl Overlay {
                 self.framing = Some(shape);
             } else {
                 // どちらかを放した: 放した tick の手の位置の枠で決める。握ったままの手は、放すまで新しく掴まない
-                // （grab_held のまま）。
-                self.framed.push(shape);
+                // （grab_held のまま）。枠の線を出せなかったなら、見えない範囲を写し取らないよう渡さない。
+                if self.frame_view.is_some() {
+                    self.framed.push(shape);
+                }
                 self.framing = None;
             }
             return;

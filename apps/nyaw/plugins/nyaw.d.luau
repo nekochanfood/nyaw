@@ -247,7 +247,7 @@ declare nyaw: {
 	},
 	-- QR コードリーダー（capture の権限が要る）。on_scan を登録したプラグインが動いている間、両手のグリップで枠を
 	-- 出せる。放すと枠の中の QR コードを読み、文字（text）か、読めなかった理由（error）を渡して callback を呼ぶ。
-	-- 絵は渡さない。枠の中を写し取れるのは OpenVR だけ（available が false なら、枠を出しても読めない）。
+	-- 絵は渡さない。枠の中を写し取れるのは Windows の SteamVR だけで、available が false なら枠を出さない。
 	qr: {
 		-- 読んだら呼ぶ関数を登録する（init.luau を実行している間だけ）。
 		on_scan: (callback: (result: { text: string?, error: string? }) -> ()) -> (),

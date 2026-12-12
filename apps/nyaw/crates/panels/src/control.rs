@@ -382,7 +382,7 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     }
     kernel.set_frame_gesture(ctl.frame_gesture);
     ctl.captures.extend(kernel.take_captures());
-    ctl.capture_available = kernel.runtime() == kernel::Runtime::OpenVr;
+    ctl.capture_available = kernel.capture_available();
     let settings = kernel.settings();
     let changed = ctl.settings != settings;
     ctl.settings = settings;

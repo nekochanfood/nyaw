@@ -894,10 +894,16 @@ impl<B: VrBackend> Kernel<B> {
         self.subsystems.backend.max_overlays()
     }
 
-    /// 両手のグリップで枠を出せるようにする（QR コードリーダー）。novr では出さない（メンテナーの決定）。
+    /// 両手のグリップで枠を出せるようにする（QR コードリーダー）。枠の中を写し取れないランタイム（novr、OpenXR、
+    /// Linux の OpenVR）では出さない（使えない枠に両手の操作を取られないため）。
     pub fn set_frame_gesture(&mut self, on: bool) {
-        let on = on && self.runtime() != Runtime::NoVr;
+        let on = on && self.capture_available();
         self.overlay.set_frame_gesture(on);
+    }
+
+    /// 枠の中を写し取れるか（ランタイムが合成の絵を読めるか）。
+    pub fn capture_available(&self) -> bool {
+        self.subsystems.backend.can_mirror()
     }
 
     /// 前回から、両手のグリップの枠を放して写し取った結果（古い順）。
@@ -905,25 +911,24 @@ impl<B: VrBackend> Kernel<B> {
         std::mem::take(&mut self.captures)
     }
 
-    /// 放して決まった枠の中を、合成の絵から写し取る（OpenVR だけ。ほかは使えないことを返す）。
+    /// 放して決まった枠の中を、合成の絵から写し取る。読むのは枠を投影した範囲だけ（ponytail: 放した tick に同期して
+    /// 読む。GPU の写しを待つのは 1 回の操作につき 1 度で、範囲も枠の中だけ。止まりが目立つなら、次の tick に読む）。
     fn capture_frames(&mut self) {
         for framed in self.overlay.take_framed() {
-            let result = if self.runtime() != Runtime::OpenVr {
+            let backend = &mut self.subsystems.backend;
+            let result = if !backend.can_mirror() {
                 Capture::Unavailable
             } else {
-                let backend = &mut self.subsystems.backend;
-                match (
-                    backend.eye_view(vr::Eye::Left),
-                    backend.mirror(vr::Eye::Left),
-                ) {
+                let view = backend.eye_view(vr::Eye::Left);
+                let region =
+                    view.and_then(|v| capture::project(self.overlay.hmd(), &v, &framed.corners()));
+                match (view, region) {
                     (None, _) => Capture::Failed("the eye view is unknown".into()),
-                    (_, Err(e)) => Capture::Failed(e),
-                    (Some(view), Ok(image)) => {
-                        match capture::crop(&image, self.overlay.hmd(), &view, &framed.corners()) {
-                            Some(cropped) => Capture::Image(cropped),
-                            None => Capture::Failed("the frame is outside the view".into()),
-                        }
-                    }
+                    (_, None) => Capture::Failed("the frame is outside the view".into()),
+                    (Some(_), Some(region)) => match backend.mirror(vr::Eye::Left, region) {
+                        Ok(image) => Capture::Image(capture::shrink(image)),
+                        Err(e) => Capture::Failed(e),
+                    },
                 }
             };
             self.captures.push(result);

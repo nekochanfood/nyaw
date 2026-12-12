@@ -365,7 +365,7 @@ pub enum Eye {
 }
 
 /// 片目の見え方: 頭から見た目の姿勢と、投影の端の正接（視線の正面を 0 とし、右と上が正。`left` と `down` は
-/// ふつう負）。ランタイムの合成の絵（[`VrBackend::mirror`]）の、空間の点がどの画素に映るかを求めるのに使う。
+/// ふつう負）。ランタイムの合成の絵（[`VrBackend::mirror`]）の、空間の点がどこに映るかを求めるのに使う。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EyeView {
     pub to_head: Pose,
@@ -618,9 +618,13 @@ pub trait VrBackend {
     fn eye_view(&self, _eye: Eye) -> Option<EyeView> {
         None
     }
-    /// ランタイムが最後に合成した目 `eye` の絵（ほかのアプリの絵も含む）。読めなければ理由。OpenVR（Windows）だけが
-    /// 読める（QR コードリーダーの写し取り）。
-    fn mirror(&mut self, _eye: Eye) -> Result<MirrorImage, String> {
+    /// 合成の絵（[`Self::mirror`]）を読めるか。OpenVR（Windows）だけが読める。
+    fn can_mirror(&self) -> bool {
+        false
+    }
+    /// ランタイムが最後に合成した目 `eye` の絵（ほかのアプリの絵も含む）のうち、範囲 `region`（絵の幅と高さに対する
+    /// 割合。左、上、右、下）。読めなければ理由。QR コードリーダーの写し取りに使う。
+    fn mirror(&mut self, _eye: Eye, _region: [f32; 4]) -> Result<MirrorImage, String> {
         Err("the runtime cannot read its composed image".into())
     }
 }
@@ -659,8 +663,11 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     fn eye_view(&self, eye: Eye) -> Option<EyeView> {
         (**self).eye_view(eye)
     }
-    fn mirror(&mut self, eye: Eye) -> Result<MirrorImage, String> {
-        (**self).mirror(eye)
+    fn can_mirror(&self) -> bool {
+        (**self).can_mirror()
+    }
+    fn mirror(&mut self, eye: Eye, region: [f32; 4]) -> Result<MirrorImage, String> {
+        (**self).mirror(eye, region)
     }
     fn poll(&mut self) -> Frame {
         (**self).poll()

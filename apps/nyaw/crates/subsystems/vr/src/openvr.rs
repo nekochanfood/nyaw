@@ -509,7 +509,11 @@ impl VrBackend for OpenVrBackend {
         })
     }
 
-    fn mirror(&mut self, eye: crate::Eye) -> Result<crate::MirrorImage, String> {
+    fn can_mirror(&self) -> bool {
+        cfg!(windows)
+    }
+
+    fn mirror(&mut self, eye: crate::Eye, region: [f32; 4]) -> Result<crate::MirrorImage, String> {
         let e = match eye {
             crate::Eye::Left => sys::EVREye_Eye_Left,
             crate::Eye::Right => sys::EVREye_Eye_Right,
@@ -518,14 +522,14 @@ impl VrBackend for OpenVrBackend {
         {
             let compositor = unsafe { &*self.compositor };
             if self.mirror.is_none() {
-                self.mirror = Some(mirror::Mirror::new()?);
+                self.mirror = Some(mirror::Mirror::new(self.system())?);
             }
             let m = self.mirror.as_mut().expect("created above");
-            m.read(compositor, e)
+            m.read(compositor, e, region)
         }
         #[cfg(not(windows))]
         {
-            let _ = (e, self.compositor);
+            let _ = (e, region, self.compositor);
             Err("reading the composed image needs Windows (SteamVR offers only OpenGL here)".into())
         }
     }
@@ -1076,7 +1080,7 @@ mod tests {
         vr.poll();
         let view = vr.eye_view(crate::Eye::Left).expect("the eye view");
         assert!(view.left < 0.0 && view.right > 0.0 && view.down < 0.0 && view.up > 0.0);
-        let image = vr.mirror(crate::Eye::Left);
+        let image = vr.mirror(crate::Eye::Left, [0.0, 0.0, 1.0, 1.0]);
         if cfg!(windows) {
             let image = image.expect("the composed image");
             assert!(image.width > 0);

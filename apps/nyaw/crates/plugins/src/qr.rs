@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use gpui::App;
+use gpui::{App, BorrowAppContext};
 use kernel::Capture;
 use kernel::vr::MirrorImage;
 
@@ -79,20 +79,38 @@ pub(crate) fn watch(cx: &mut App) {
     .detach();
 }
 
-/// 読んだ結果を、`on_scan` を登録して動いているプラグインのすべてへ渡す。
+/// 読んだ結果を、`on_scan` を登録して動いているプラグインのすべてへ渡す。ほかの nyaw が許可を取り消し、読み直す
+/// 前の VM には渡さない（通信と同じ規則）。引数を作れなければ（VM のメモリーが上限など）、そのプラグインを止める。
 fn deliver(result: &Result<String, String>, cx: &mut App) {
-    let targets: Vec<_> = (cx.global::<Plugins>().list.iter())
-        .filter_map(|p| {
-            let vm = p.vm.as_ref()?;
-            Some((p.key(), p.generation, vm.scanned(result)))
-        })
-        .collect();
-    for (key, generation, reply) in targets {
-        match reply {
-            Ok(Some((f, args))) => crate::call(&key, generation, &f, args, None, cx),
-            Ok(None) => {}
-            Err(e) => logger::warn!("cannot pass the QR code", plugin = key, error = e),
+    let mut targets = Vec::new();
+    let mut failed = Vec::new();
+    cx.update_global::<Plugins, _>(|plugins, _| {
+        for plugin in plugins.list.iter_mut() {
+            if !crate::allowed_by(plugin, &plugins.approvals) {
+                continue;
+            }
+            let Some(vm) = plugin.vm.as_ref() else {
+                continue;
+            };
+            match vm.scanned(result) {
+                Ok(Some((f, args))) => targets.push((plugin.key(), plugin.generation, f, args)),
+                Ok(None) => {}
+                Err(e) => {
+                    plugin.fail(e.to_string());
+                    failed.push(plugin.key());
+                }
+            }
         }
+        for key in &failed {
+            plugins.prune(key);
+        }
+    });
+    // 止めたことを、開いているページと文字盤に知らせる。
+    for key in failed {
+        crate::notify(&key, cx);
+    }
+    for (key, generation, f, args) in targets {
+        crate::call(&key, generation, &f, args, None, cx);
     }
 }
 

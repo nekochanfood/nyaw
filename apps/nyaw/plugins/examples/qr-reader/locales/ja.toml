@@ -3,4 +3,4 @@ how = "両手でグリップを握ったまま QR コードを囲み、放すと
 empty = "まだ読んでいません。"
 failed = "読めませんでした: "
 clear = "消す"
-unavailable = "この VR ランタイムでは QR コードを読めません（SteamVR だけで読めます）。"
+unavailable = "この VR ランタイムでは QR コードを読めません（Windows の SteamVR だけで読めます）。"
