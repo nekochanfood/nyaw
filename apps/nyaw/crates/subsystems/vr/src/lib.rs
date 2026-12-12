@@ -623,8 +623,9 @@ pub trait VrBackend {
         false
     }
     /// ランタイムが最後に合成した目 `eye` の絵（ほかのアプリの絵も含む）のうち、範囲 `region`（絵の幅と高さに対する
-    /// 割合。左、上、右、下）。読めなければ理由。QR コードリーダーの写し取りに使う。
-    fn mirror(&mut self, _eye: Eye, _region: [f32; 4]) -> Result<MirrorImage, String> {
+    /// 割合。左、上、右、下）と、画素の境に合わせて実際に読んだ範囲（同じ割合）。読めなければ理由。QR コードリーダーの
+    /// 写し取りに使う。
+    fn mirror(&mut self, _eye: Eye, _region: [f32; 4]) -> Result<(MirrorImage, [f32; 4]), String> {
         Err("the runtime cannot read its composed image".into())
     }
 }
@@ -666,7 +667,7 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     fn can_mirror(&self) -> bool {
         (**self).can_mirror()
     }
-    fn mirror(&mut self, eye: Eye, region: [f32; 4]) -> Result<MirrorImage, String> {
+    fn mirror(&mut self, eye: Eye, region: [f32; 4]) -> Result<(MirrorImage, [f32; 4]), String> {
         (**self).mirror(eye, region)
     }
     fn poll(&mut self) -> Frame {

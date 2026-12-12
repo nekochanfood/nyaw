@@ -73,7 +73,7 @@ impl Mirror {
         compositor: &sys::VR_IVRCompositor_FnTable,
         eye: sys::EVREye,
         region: [f32; 4],
-    ) -> Result<MirrorImage, String> {
+    ) -> Result<(MirrorImage, [f32; 4]), String> {
         let mut view: *mut c_void = std::ptr::null_mut();
         let err =
             unsafe { f(compositor.GetMirrorTextureD3D11)(eye, self.device.as_raw(), &mut view) };
@@ -86,13 +86,14 @@ impl Mirror {
         result
     }
 
-    /// 共有の絵 `view`（ID3D11ShaderResourceView）のうち、目 `eye` の範囲 `region` を CPU へ読む。
+    /// 共有の絵 `view`（ID3D11ShaderResourceView）のうち、目 `eye` の範囲 `region` を CPU へ読む。画素の境に合わせて
+    /// 実際に読んだ範囲（割合）も返す。
     unsafe fn copy(
         &self,
         view: *mut c_void,
         eye: sys::EVREye,
         region: [f32; 4],
-    ) -> Result<MirrorImage, String> {
+    ) -> Result<(MirrorImage, [f32; 4]), String> {
         let view = unsafe { ID3D11ShaderResourceView::from_raw_borrowed(&view) }
             .ok_or("no shader resource view")?;
         let resource: ID3D11Resource = unsafe { view.GetResource() }.map_err(|e| e.to_string())?;
@@ -131,6 +132,12 @@ impl Mirror {
             return Err("the region is empty".into());
         }
         let (width, height) = (x1 - x0, y1 - y0);
+        let read = [
+            x0 as f32 / eye_w as f32,
+            y0 as f32 / desc.Height as f32,
+            x1 as f32 / eye_w as f32,
+            y1 as f32 / desc.Height as f32,
+        ];
         desc.Width = width;
         desc.Height = height;
         desc.Usage = D3D11_USAGE_STAGING;
@@ -174,11 +181,14 @@ impl Mirror {
                         }
                     }
                 }
-                Ok(MirrorImage {
-                    width,
-                    height,
-                    rgba,
-                })
+                Ok((
+                    MirrorImage {
+                        width,
+                        height,
+                        rgba,
+                    },
+                    read,
+                ))
             };
             self.context.Unmap(&staging, 0);
             result

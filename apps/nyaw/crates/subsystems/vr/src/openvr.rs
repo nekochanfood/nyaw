@@ -513,7 +513,11 @@ impl VrBackend for OpenVrBackend {
         cfg!(windows)
     }
 
-    fn mirror(&mut self, eye: crate::Eye, region: [f32; 4]) -> Result<crate::MirrorImage, String> {
+    fn mirror(
+        &mut self,
+        eye: crate::Eye,
+        region: [f32; 4],
+    ) -> Result<(crate::MirrorImage, [f32; 4]), String> {
         let e = match eye {
             crate::Eye::Left => sys::EVREye_Eye_Left,
             crate::Eye::Right => sys::EVREye_Eye_Right,
@@ -1082,7 +1086,7 @@ mod tests {
         assert!(view.left < 0.0 && view.right > 0.0 && view.down < 0.0 && view.up > 0.0);
         let image = vr.mirror(crate::Eye::Left, [0.0, 0.0, 1.0, 1.0]);
         if cfg!(windows) {
-            let image = image.expect("the composed image");
+            let (image, _) = image.expect("the composed image");
             assert!(image.width > 0);
             assert_eq!(image.rgba.len(), (image.width * image.height * 4) as usize);
         } else {

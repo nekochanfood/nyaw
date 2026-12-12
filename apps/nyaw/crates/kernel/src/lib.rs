@@ -926,8 +926,8 @@ impl<B: VrBackend> Kernel<B> {
                     (None, _) => Capture::Failed("the eye view is unknown".into()),
                     (_, None) => Capture::Failed("the frame is outside the view".into()),
                     (Some(_), Some(p)) => match backend.mirror(vr::Eye::Left, p.region) {
-                        Ok(mut image) => {
-                            capture::mask(&mut image, p.region, &p.corners);
+                        Ok((mut image, read)) => {
+                            capture::mask(&mut image, read, &p.corners);
                             Capture::Image(capture::shrink(image))
                         }
                         Err(e) => Capture::Failed(e),

@@ -49,7 +49,7 @@ pub fn project(head: Pose, view: &EyeView, corners: &[Vec3]) -> Option<Projected
     })
 }
 
-/// 範囲 `region` を読んだ絵 `image` のうち、投影した枠 `corners`（凸の四角形）の外を白く塗る（範囲は四角形を囲む
+/// 範囲 `region`（画素の境に合わせて実際に読んだ範囲）の絵 `image` のうち、投影した枠 `corners`（凸の四角形）の外を白く塗る（範囲は四角形を囲む
 /// 長方形なので、枠の線の外に見えていた QR コードを読まないため）。
 pub fn mask(image: &mut MirrorImage, region: [f32; 4], corners: &[Vec2]) {
     let (w, h) = (image.width as f32, image.height as f32);
