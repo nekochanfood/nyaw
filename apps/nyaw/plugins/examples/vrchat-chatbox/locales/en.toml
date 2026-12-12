@@ -1,0 +1,7 @@
+title = "VRChat Chatbox"
+found = "Sending to: {service}"
+not_found = "VRChat was not found. Enable OSC in the VRChat settings."
+placeholder = "Message for the chatbox (up to 144 characters)"
+send = "Send"
+sound = "Play the notification sound"
+sent = "Sent: {text}"
