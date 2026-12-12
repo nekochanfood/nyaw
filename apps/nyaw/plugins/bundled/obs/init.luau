@@ -7,6 +7,8 @@ local DEFAULT_HOST = "localhost"
 local DEFAULT_PORT = "4455"
 -- つないだことがあれば、切れた後この秒数ごとにつなぎ直す（OBS を後から起動しても、ボタンが出るように）。
 local RETRY_SECONDS = 10
+-- WebSocket がつながってから、OBS の認証の手順を終えるまでの時間の上限（終えなければ切り、つなぎ直す）。
+local IDENTIFY_SECONDS = 10
 -- obs-websocket のイベントの種類（General、Scenes、Inputs、Outputs）。
 local EVENTS = 1 + 4 + 8 + 64
 
@@ -55,6 +57,8 @@ end
 
 -- 部品に出せる名前か（空でなく、長すぎない文字列）。接続先が返した名前は、描く前にここで確かめる。
 local MAX_NAME = 256
+-- 並べるシーンと音声の入力の数（描画木の部品の数の上限に収めるため）。
+local MAX_ITEMS = 64
 local function name_ok(name: any): boolean
 	return type(name) == "string" and name ~= "" and #name <= MAX_NAME
 end
@@ -68,7 +72,7 @@ local function refresh_scenes()
 		local list: { string } = {}
 		for i = #data.scenes, 1, -1 do
 			local scene = data.scenes[i]
-			if type(scene) == "table" and name_ok(scene.sceneName) then
+			if #list < MAX_ITEMS and type(scene) == "table" and name_ok(scene.sceneName) then
 				table.insert(list, scene.sceneName)
 			end
 		end
@@ -86,7 +90,7 @@ local function refresh_inputs()
 		inputs = found
 		local names: { string } = {}
 		for _, input in data.inputs do
-			if type(input) == "table" and name_ok(input.inputName) then
+			if #names < MAX_ITEMS and type(input) == "table" and name_ok(input.inputName) then
 				table.insert(names, input.inputName)
 			end
 		end
@@ -109,16 +113,21 @@ local function refresh_inputs()
 end
 
 local function refresh()
-	local active = function(ok: boolean, data: any): boolean
-		return ok and type(data) == "table" and data.outputActive == true
+	-- 応答の状態（真偽値でなければ nil。そのときは状態を変えない）。
+	local active = function(ok: boolean, data: any): boolean?
+		if ok and type(data) == "table" and type(data.outputActive) == "boolean" then
+			return data.outputActive
+		end
+		return nil
 	end
 	request("GetRecordStatus", nil, function(ok, data)
-		recording = active(ok, data)
+		recording = if active(ok, data) ~= nil then active(ok, data) :: boolean else recording
 	end)
 	request("GetStreamStatus", nil, function(ok, data)
-		streaming = active(ok, data)
+		streaming = if active(ok, data) ~= nil then active(ok, data) :: boolean else streaming
 	end)
 	request("GetReplayBufferStatus", nil, function(ok, data)
+		-- 失敗（リプレイバッファーを有効にしていない）なら、ボタンを出さない。
 		replay = if ok then active(ok, data) else nil
 	end)
 	refresh_scenes()
@@ -129,12 +138,23 @@ local function on_event(kind: string, data: any)
 	if type(data) ~= "table" then
 		return
 	end
+	-- 状態は真偽値のときだけ変える（違う型なら、最後に確かめた状態のままにする）。
+	local active = data.outputActive
+	if type(active) ~= "boolean" then
+		active = nil
+	end
 	if kind == "RecordStateChanged" then
-		recording = data.outputActive == true
+		if active ~= nil then
+			recording = active
+		end
 	elseif kind == "StreamStateChanged" then
-		streaming = data.outputActive == true
+		if active ~= nil then
+			streaming = active
+		end
 	elseif kind == "ReplayBufferStateChanged" then
-		replay = data.outputActive == true
+		if active ~= nil then
+			replay = active
+		end
 	elseif kind == "CurrentProgramSceneChanged" then
 		current = if name_ok(data.sceneName) then data.sceneName else current
 	elseif kind == "SceneListChanged" or kind == "SceneNameChanged" then
@@ -258,6 +278,12 @@ connect = function()
 		mine = opened
 		socket = opened
 		state = "connecting"
+		nyaw.timer.after(IDENTIFY_SECONDS, function()
+			if socket == opened and state == "connecting" then
+				problem = "OBS did not finish identifying"
+				nyaw.ws.close(opened)
+			end
+		end)
 	else
 		problem = tostring(opened)
 	end
