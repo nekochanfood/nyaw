@@ -404,10 +404,10 @@ impl Dashboard {
 
     /// 配信パネル `owner` のナビゲーションバーのタイトルの一覧で、配信のボタン `key` を選んだ。新しいパネルを出さず、
     /// `owner` のまま選んだ取得元に配信を切り替える（はめていても独立していても、パネルはその場に残る）。
-    /// - 選んだ取得元をほかのパネルが映していれば、そのパネルは閉じずに、選んだ取得元を映したまま最小化する。バーでは、
-    ///   そのパネルに選んだボタンの隣の新しいボタンを付ける（押せば出る）。
-    /// - バーでは、選んだ取得元のボタンが `owner` を指す（はめていれば、強調するボタンが移る）。`owner` が映していた
-    ///   取得元のボタンは、パネルを作る前のボタンとしてバーに残す（押せば、また開ける）。
+    /// - 選んだ取得元をほかのパネルが映していれば、そのパネルは閉じずに、`owner` が映していた取得元を映させて最小化する
+    ///   （同じ取得元を 2 枚で映さない）。バーでは、`owner` が映していた取得元のボタンがそのパネルを指す。
+    /// - バーでは、選んだ取得元のボタンが `owner` を指す（はめていれば、強調するボタンが移る）。ほかに映しているパネルが
+    ///   無ければ、`owner` が映していた取得元のボタンは、パネルを作る前のボタンとしてバーに残す（押せば、また開ける）。
     ///
     /// ロックダウン中は切り替えない。
     pub(crate) fn switch_in(&mut self, owner: PanelId, key: &str, cx: &mut Context<Self>) {
@@ -432,53 +432,53 @@ impl Dashboard {
         let Some(mirror) = mirror_view(owner, cx) else {
             return;
         };
-        let (name, icon, kind) = (chosen.name.clone(), chosen.icon.clone(), chosen.kind);
+        let name = chosen.name.clone();
         let previous = source_of(owner, cx).filter(Source::concrete);
         let from = self.streams.iter().position(|s| s.panel() == Some(owner));
-        // 選んだ取得元を映しているほかのパネル。閉じずに、選んだ取得元を映したまま最小化する。
-        let minimized = chosen
+        // 選んだ取得元を映しているほかのパネル。
+        let replaced = chosen
             .panel()
             .or_else(|| mirror_of(&source, cx).map(|(id, _)| id))
             .filter(|&id| id != owner);
+        // ほかのパネルは閉じずに、`owner` が映していた取得元と入れ替えて最小化する（同じ取得元を 2 枚で映さない）。
+        // 入れ替えるものが無い（起動を待っていた）か、バーにボタンが無いパネルからなら、ほかのパネルを閉じる。
+        let minimized = match (replaced, &previous, from) {
+            (Some(replaced), Some(previous), Some(from)) => match mirror_view(replaced, cx) {
+                Some(view) => {
+                    let _ = view.update(cx, |m, cx| m.switch_source(previous.clone(), cx));
+                    ui::retitle(replaced, self.streams[from].name.clone(), cx);
+                    Some(replaced)
+                }
+                None => None,
+            },
+            _ => None,
+        };
+        if let Some(replaced) = replaced
+            && minimized.is_none()
+        {
+            close_mirror(replaced, cx);
+        }
         let _ = mirror.update(cx, |m, cx| m.switch_source(source, cx));
-        ui::retitle(owner, name.clone(), cx);
+        ui::retitle(owner, name, cx);
         let stashed = from.is_some_and(|i| self.streams[i].stashed);
         let chosen = &mut self.streams[at];
         chosen.target = Target::Panel(owner);
         chosen.stashed = stashed;
         if let Some(from) = from {
-            match previous {
-                Some(previous) => {
-                    let stream = &mut self.streams[from];
+            let stream = &mut self.streams[from];
+            match (minimized, previous) {
+                (Some(replaced), _) => stream.target = Target::Panel(replaced),
+                (None, Some(previous)) => {
                     stream.target = Target::Source(previous);
                     stream.stashed = true;
                 }
-                None => {
+                (None, None) => {
                     self.streams.remove(from);
                 }
             }
         }
-        if let Some(minimized) = minimized {
-            // 選んだボタンは `owner` に移ったので、最小化したパネルには、選んだボタンの隣に新しいボタンを付ける（押せば出る）。
-            if !self.streams.iter().any(|s| s.panel() == Some(minimized)) {
-                let at = self
-                    .streams
-                    .iter()
-                    .position(|s| s.panel() == Some(owner))
-                    .map_or(self.streams.len(), |i| i + 1);
-                self.streams.insert(
-                    at,
-                    Stream {
-                        key: minimized_key(),
-                        target: Target::Panel(minimized),
-                        kind,
-                        name,
-                        icon,
-                        stashed: true,
-                    },
-                );
-            }
-            self.stash(minimized, cx);
+        if let Some(replaced) = minimized {
+            self.stash(replaced, cx);
         }
         ui::notify(self.panel, cx);
     }
@@ -951,14 +951,6 @@ pub(crate) fn open_popover(id: Option<PanelId>, cx: &App) -> Option<PanelId> {
 
 pub(crate) fn stream_key(panel: PanelId) -> SharedString {
     format!("dashboard-stream-{panel}").into()
-}
-
-/// タイトルからの切り替えで最小化したパネルに付けるボタンの名前（[`Dashboard::switch_in`]）。そのパネルの
-/// [`stream_key`] は、選んだボタンが使っていることがあるので、別の名前にする。
-fn minimized_key() -> SharedString {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    format!("dashboard-stream-minimized-{n}").into()
 }
 
 /// バーの最大幅（px）。ウィンドウ幅（[`BAR_PX`]）からシャドウ余白を差し引いた値。配信等が蓄積してこの幅を超える場合、横スクロールする。
