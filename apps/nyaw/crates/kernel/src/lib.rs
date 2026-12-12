@@ -1470,7 +1470,7 @@ mod tests {
         let (mut k, _) = lod_kernel();
         assert_eq!(k.settings().gaze_angle_deg, overlay::GAZE_ANGLE_DEG);
         for (given, kept) in [
-            (37.0, 35.0),
+            (32.0, 30.0),
             (3.0, 15.0),
             (200.0, 90.0),
             (f32::NAN, overlay::GAZE_ANGLE_DEG),

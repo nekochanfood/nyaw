@@ -21,11 +21,10 @@ fn a_panel_is_gazed_only_while_it_faces_the_head_in_front() {
         ov.gazed(watch)
     };
     // 頭（原点、正面 −Z）の下方手前で面が頭方向を向く配置。
-    let raised = Vec3::new(0.05, -0.15, -0.35);
+    let raised = Vec3::new(0.05, -0.2, -0.35);
     assert!(look(&mut vr, &mut ov, raised, -raised));
-    let tilted_up = Quat::from_rotation_x(-60f32.to_radians()) * -raised;
     assert!(
-        look(&mut vr, &mut ov, raised, tilted_up),
+        look(&mut vr, &mut ov, raised, Vec3::Y),
         "手首未完回転（面が頭方向から約 60° 上向き）"
     );
     assert!(
@@ -67,12 +66,12 @@ fn the_gaze_angle_sets_how_far_off_the_front_the_watch_still_counts() {
         ov.gazed(watch)
     };
     assert_eq!(ov.gaze_angle(), GAZE_ANGLE_DEG);
-    assert!(gazed_at(25.0, &mut vr, &mut ov));
-    assert!(!gazed_at(35.0, &mut vr, &mut ov));
-    ov.set_gaze_angle(20.0);
-    assert!(!gazed_at(25.0, &mut vr, &mut ov), "狭めると外れる");
+    assert!(gazed_at(30.0, &mut vr, &mut ov));
+    assert!(!gazed_at(40.0, &mut vr, &mut ov));
+    ov.set_gaze_angle(25.0);
+    assert!(!gazed_at(30.0, &mut vr, &mut ov), "狭めると外れる");
     ov.set_gaze_angle(50.0);
-    assert!(gazed_at(35.0, &mut vr, &mut ov), "広げると入る");
+    assert!(gazed_at(40.0, &mut vr, &mut ov), "広げると入る");
     ov.set_gaze_angle(1.0);
     assert_eq!(ov.gaze_angle(), GAZE_ANGLE_DEG_MIN);
     ov.set_gaze_angle(f32::NAN);

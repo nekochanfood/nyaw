@@ -710,7 +710,7 @@ fn wake_angle(kit: &mut impl Driver<Settings>) -> f32 {
     kit.app(|cx| ui::settings(cx).gaze_angle_deg)
 }
 
-/// The wake angle starts at 30° and follows its handle while held (15°–90° in steps of 5°). It does not move the
+/// The wake angle starts at 35° and follows its handle while held (15°–90° in steps of 5°). It does not move the
 /// screen, so it applies while the handle is held.
 fn the_wake_angle_follows_its_slider(kit: &mut impl Driver<Settings>) {
     kit.click("settings-appearance").click("settings-watch");

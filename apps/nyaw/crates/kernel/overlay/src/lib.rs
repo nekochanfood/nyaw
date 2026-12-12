@@ -290,8 +290,8 @@ pub const POINTER_RELEASE_DEG: f32 = 11.25;
 pub const POINTER_RELEASE_DEG_MIN: f32 = 0.5;
 pub const POINTER_RELEASE_DEG_MAX: f32 = 45.0;
 /// 腕時計を見ているとみなす角度（度。[`Overlay::gazed`]）の既定値・範囲・刻み。頭の正面からパネルの中心までの角度が
-/// これより小さいと見ている。既定は眼球運動の余裕を込めて 30°。
-pub const GAZE_ANGLE_DEG: f32 = 30.0;
+/// これより小さいと見ている。既定は眼球運動の余裕を込めて 35°。
+pub const GAZE_ANGLE_DEG: f32 = 35.0;
 pub const GAZE_ANGLE_DEG_MIN: f32 = 15.0;
 pub const GAZE_ANGLE_DEG_MAX: f32 = 90.0;
 pub const GAZE_ANGLE_DEG_STEP: f32 = 5.0;
