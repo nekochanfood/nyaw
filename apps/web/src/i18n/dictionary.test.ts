@@ -21,7 +21,12 @@ const files = (directory: string, pattern: RegExp) =>
  * （改行を消さないよう、行頭の空白は `[ \t]` だけに当てる）
  */
 function visible(file: string, text: string) {
-  if (file.endsWith(".toml")) return text.replace(/^[ \t]*(#.*|\[.*\]|[\w.-]+[ \t]*=)/gm, "");
+  if (file.endsWith(".toml")) {
+    // 引用符の外の `#` からはコメント（行末のものも）。文字列の中の `#` は残す
+    return text
+      .replace(/("(?:\\.|[^"\\\n])*"|'[^'\n]*')|#.*/g, (_, quoted?: string) => quoted ?? "")
+      .replace(/^[ \t]*(\[.*\]|[\w.-]+[ \t]*=)/gm, "");
+  }
   if (file.endsWith(".json")) return text.replace(/^[ \t]*"[^"]*":/gm, "");
   // コード、リンク先、識別子の属性は対象にしない
   return text
