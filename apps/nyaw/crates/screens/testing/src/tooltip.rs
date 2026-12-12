@@ -43,22 +43,37 @@ impl Render for TooltipTest {
             .child(
                 row()
                     .child(
-                        button(&theme, "tip-short", i18n::t(cx, "tooltip.short"), false)
-                            .tooltip(i18n::t(cx, "tooltip.save")),
+                        button(
+                            &theme,
+                            "tip-short",
+                            i18n::t(cx, "testing.tooltip.short"),
+                            false,
+                        )
+                        .tooltip(i18n::t(cx, "testing.tooltip.save")),
                     )
                     .child(
-                        button(&theme, "tip-long", i18n::t(cx, "tooltip.long"), false)
-                            .tooltip(i18n::t(cx, "tooltip.panel_settings")),
+                        button(
+                            &theme,
+                            "tip-long",
+                            i18n::t(cx, "testing.tooltip.long"),
+                            false,
+                        )
+                        .tooltip(i18n::t(cx, "testing.tooltip.panel_settings")),
                     )
-                    .child(button(&theme, "no-tip", i18n::t(cx, "tooltip.none"), false))
+                    .child(button(
+                        &theme,
+                        "no-tip",
+                        i18n::t(cx, "testing.tooltip.none"),
+                        false,
+                    ))
                     .child(
                         button(
                             &theme,
                             "tip-overflow",
-                            i18n::t(cx, "tooltip.overflow"),
+                            i18n::t(cx, "testing.tooltip.overflow"),
                             false,
                         )
-                        .tooltip(i18n::t(cx, "tooltip.overflow_text")),
+                        .tooltip(i18n::t(cx, "testing.tooltip.overflow_text")),
                     ),
             )
             .child(
@@ -66,23 +81,23 @@ impl Render for TooltipTest {
                     .child(icon(
                         "tip-icon-gear",
                         &design::icons::GEAR,
-                        i18n::t(cx, "tooltip.settings"),
+                        i18n::t(cx, "testing.tooltip.settings"),
                     ))
                     .child(icon(
                         "tip-icon-heart",
                         &design::icons::HEART,
-                        i18n::t(cx, "tooltip.favorite"),
+                        i18n::t(cx, "testing.tooltip.favorite"),
                     ))
                     .child(icon(
                         "tip-icon-search",
                         &design::icons::MAGNIFYING_GLASS,
-                        i18n::t(cx, "tooltip.search"),
+                        i18n::t(cx, "testing.tooltip.search"),
                     )),
             )
             .child(
                 row().justify_end().child(
-                    button(&theme, "tip-far", i18n::t(cx, "tooltip.far"), false)
-                        .tooltip(i18n::t(cx, "tooltip.far_away")),
+                    button(&theme, "tip-far", i18n::t(cx, "testing.tooltip.far"), false)
+                        .tooltip(i18n::t(cx, "testing.tooltip.far_away")),
                 ),
             )
     }

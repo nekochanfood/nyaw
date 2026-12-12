@@ -1,4 +1,4 @@
-//! 言語ごとの定義表（locales/<言語>/app.toml）を、言語の一覧（locales/languages.json）の順にバイナリへ埋め込む。
+//! 言語ごとの定義表（locales/<言語>/ の app.toml と testing.toml）を、言語の一覧（locales/languages.json）の順にバイナリへ埋め込む。
 // ビルド時にファイルを読み書きするため、OS の機能の制限（clippy.toml）を外す（アプリには含まれない）。
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
@@ -11,13 +11,23 @@ fn main() {
     println!("cargo:rerun-if-changed={}", list.display());
     let root: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&list).expect("languages.json")).unwrap();
-    let mut out = String::from("static SOURCES: &[&str] = &[\n");
+    let mut out = String::from("static SOURCES: &[&[&str]] = &[\n");
     for language in root["languages"].as_array().expect("languages がない") {
         let code = language["code"].as_str().expect("code がない");
-        let file = locales.join(code).join("app.toml");
-        println!("cargo:rerun-if-changed={}", file.display());
-        let file = fs::canonicalize(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-        writeln!(out, "    include_str!({:?}),", file.display().to_string()).unwrap();
+        out += "    &[\n";
+        for name in ["app.toml", "testing.toml"] {
+            let file = locales.join(code).join(name);
+            println!("cargo:rerun-if-changed={}", file.display());
+            let file =
+                fs::canonicalize(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+            writeln!(
+                out,
+                "        include_str!({:?}),",
+                file.display().to_string()
+            )
+            .unwrap();
+        }
+        out += "    ],\n";
     }
     out += "];\n";
     fs::write(

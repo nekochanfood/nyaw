@@ -160,7 +160,7 @@ impl Page {
             Self::Licenses => (
                 "setting-licenses",
                 &design::icons::SCROLL,
-                "settings.licenses",
+                "settings.about.licenses",
             ),
         }
     }
@@ -173,7 +173,7 @@ pub fn spec(from: PanelId, opened: impl FnOnce(PanelId, &mut gpui::App) + 'stati
         Settings::new(id)
     })
     .sized(SIZE, PX)
-    .titled("testing.open.settings")
+    .titled("settings.title")
 }
 
 /// 設定画面。サイドバー行（`components::sidebar_item`）は選択中のもののみテキストが濃く、左端にインジケーターが付く。

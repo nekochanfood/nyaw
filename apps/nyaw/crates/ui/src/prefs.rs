@@ -107,7 +107,7 @@ pub fn appearance(
         options,
         move |_: &MouseDownEvent, window, cx| dismiss(window, cx),
     );
-    let label = i18n::t(cx, "settings.theme");
+    let label = i18n::t(cx, "settings.appearance.theme");
     let theme_row = components::select(&theme, "setting-theme", &icons::PALETTE, label, value)
         .on_click(move |_, window, cx| show(window, cx))
         .child(popover);
@@ -137,12 +137,12 @@ pub fn appearance(
         )
         .child(components::group(
             &theme,
-            i18n::t(cx, "settings.style"),
+            i18n::t(cx, "settings.appearance.style"),
             components::list(&theme, [theme_row]),
         ))
         .child(components::group(
             &theme,
-            i18n::t(cx, "settings.personal_color"),
+            i18n::t(cx, "settings.appearance.personal_color"),
             components::card(&theme).p(px(spacing::MD)).child(colors),
         ))
 }
@@ -535,7 +535,7 @@ pub fn watch_faces(
 
     // 種類のフィルタ。
     let kind = |face: Option<WristFace>, cx: &App| match face {
-        Some(f) => i18n::t(cx, &format!("wrist.face.{}", f.key())),
+        Some(f) => i18n::t(cx, &format!("watch.face.{}", f.key())),
         None => i18n::t(cx, "watch.all"),
     };
     let kinds = [None]
@@ -653,7 +653,7 @@ pub fn watch_faces(
                 .text_size(px(font_size::LG))
                 .font_weight(FontWeight::BOLD)
                 .child(match shown {
-                    WristChoice::Builtin(d) => i18n::t(cx, &format!("wrist.design.{}", d.key())),
+                    WristChoice::Builtin(d) => i18n::t(cx, &format!("watch.design.{}", d.key())),
                     WristChoice::Plugin(_) => (plugins.iter())
                         .find(|(c, _)| *c == shown)
                         .map(|(_, title)| title.clone())

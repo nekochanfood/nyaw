@@ -265,7 +265,7 @@ impl Render for DragLayer {
         } else {
             // 拡張が足りず送れない環境でも、表示は変えない。離した後に、ダイアログで案内する（`ui::game_drop`）。
             // カーネルが、ゲームを特定できなくても送るものとして扱うので、この表示になる。
-            let label = i18n::t(cx, "forward.send");
+            let label = i18n::t(cx, "mirroring.forward.send");
             self.game_card(&forwarding, self.vis, label)
         }
     }

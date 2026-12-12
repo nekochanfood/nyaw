@@ -354,13 +354,13 @@ impl Render for NavMenu {
                     command(panel, PanelCommand::Close, cx);
                 })
         };
-        let pin = toggle("nav-pin", &icons::PUSH_PIN, "nav_menu.pin", pinned, |s| {
+        let pin = toggle("nav-pin", &icons::PUSH_PIN, "panel.menu.pin", pinned, |s| {
             &mut s.pinned
         });
         let block = toggle(
             "nav-block",
             &icons::PROHIBIT,
-            "nav_menu.block_input",
+            "panel.menu.block_input",
             blocked,
             |s| &mut s.blocked,
         );
@@ -368,7 +368,7 @@ impl Render for NavMenu {
             &theme,
             "nav-place",
             &icons::ARROWS_OUT_CARDINAL,
-            i18n::t(cx, "nav_menu.place"),
+            i18n::t(cx, "panel.menu.place"),
         )
         .selected(self.place.is_some())
         // 指したことは `on_mouse_move` で受ける（`on_hover` はボタンがツールチップに使う）。押しても開く。
@@ -422,14 +422,14 @@ impl Render for PlaceMenu {
                     command(panel, PanelCommand::Close, cx);
                 })
         };
-        let left = item("hand-left", Hand::Left, "hand.left");
-        let right = item("hand-right", Hand::Right, "hand.right");
+        let left = item("hand-left", Hand::Left, "panel.hand.left");
+        let right = item("hand-right", Hand::Right, "panel.hand.right");
         let detach = self.hand.map(|_| {
             components::menu_item(
                 &theme,
                 "hand-detach",
                 &icons::LINK_BREAK,
-                i18n::t(cx, "hand.detach"),
+                i18n::t(cx, "panel.hand.detach"),
             )
             .on_click(move |_, _, cx| {
                 command(owner, PanelCommand::Detach, cx);
@@ -439,9 +439,9 @@ impl Render for PlaceMenu {
         let from_hand = self.hand.is_some();
         let docking = self.docked.map(|inside| {
             let (id, glyph, key) = if inside {
-                ("nav-undock", &icons::ARROW_SQUARE_OUT, "dock.undock")
+                ("nav-undock", &icons::ARROW_SQUARE_OUT, "panel.dock.undock")
             } else {
-                ("nav-dock", &icons::CARET_LINE_DOWN, "dock.dock")
+                ("nav-dock", &icons::CARET_LINE_DOWN, "panel.dock.dock")
             };
             components::menu_item(&theme, id, glyph, i18n::t(cx, key)).on_click(move |_, _, cx| {
                 if inside {

@@ -31,7 +31,7 @@ pub(crate) fn page(
         cx,
         "setting-keyboard",
         &design::icons::KEYBOARD,
-        i18n::t(cx, "settings.keyboard"),
+        i18n::t(cx, "settings.keyboard.layout"),
         now.keyboard,
         [
             ("setting-keyboard-full", "keyboard.full", KeyboardType::Full),
@@ -82,7 +82,7 @@ pub(crate) fn page(
         "setting-keyboard-size",
         "setting-keyboard-size-slider",
         &design::icons::ARROWS_OUT,
-        "settings.keyboard_size",
+        "settings.keyboard.size",
         (KEYBOARD_SCALE_MIN, KEYBOARD_SCALE_MAX, now.keyboard_scale),
         Preference::KeyboardScale,
     );
@@ -90,7 +90,7 @@ pub(crate) fn page(
         "setting-key-gap",
         "setting-key-gap-slider",
         &design::icons::SQUARES_FOUR,
-        "settings.key_gap",
+        "settings.keyboard.key_gap",
         (KEY_GAP_MIN, KEY_GAP_MAX, now.key_gap),
         Preference::KeyGap,
     );
@@ -105,7 +105,7 @@ pub(crate) fn page(
         theme,
         "setting-enter-stretch",
         &design::icons::KEY_RETURN,
-        i18n::t(cx, "settings.enter_stretch"),
+        i18n::t(cx, "settings.keyboard.enter_stretch"),
         format!("+{stretch}u"),
         components::slider(
             theme,
@@ -125,7 +125,7 @@ pub(crate) fn page(
         theme,
         "setting-key-sound",
         &design::icons::WAVEFORM,
-        i18n::t(cx, "settings.key_sound"),
+        i18n::t(cx, "settings.keyboard.key_sound"),
         now.key_sound,
     )
     .on_click(change(Preference::KeySound(!now.key_sound)));
@@ -146,7 +146,7 @@ pub(crate) fn page(
         theme,
         "setting-key-volume",
         &design::icons::SPEAKER_HIGH,
-        i18n::t(cx, "settings.key_sound_volume"),
+        i18n::t(cx, "settings.keyboard.key_sound_volume"),
         format!("{:.0}%", volume * 100.0),
         slider.length(ROW_SLIDER_PX),
     );

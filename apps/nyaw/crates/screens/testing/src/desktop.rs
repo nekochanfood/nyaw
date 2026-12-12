@@ -53,13 +53,13 @@ impl DesktopTest {
 
 fn status_text(status: Option<&Status>, cx: &App) -> SharedString {
     match status {
-        None => i18n::t(cx, "desktop.idle"),
-        Some(Status::Starting) => i18n::t(cx, "desktop.starting"),
-        Some(Status::Permission) => i18n::t(cx, "desktop.permission"),
-        Some(Status::Streaming) => i18n::t(cx, "desktop.streaming"),
-        Some(Status::Minimized) => i18n::t(cx, "desktop.minimized"),
-        Some(Status::Closed) => i18n::t(cx, "desktop.closed"),
-        Some(Status::Failed(error)) => i18n::tf(cx, "desktop.failed", &[("error", &error)]),
+        None => i18n::t(cx, "testing.desktop.idle"),
+        Some(Status::Starting) => i18n::t(cx, "mirroring.starting"),
+        Some(Status::Permission) => i18n::t(cx, "mirroring.permission"),
+        Some(Status::Streaming) => i18n::t(cx, "mirroring.streaming"),
+        Some(Status::Minimized) => i18n::t(cx, "mirroring.minimized"),
+        Some(Status::Closed) => i18n::t(cx, "mirroring.closed"),
+        Some(Status::Failed(error)) => i18n::tf(cx, "testing.desktop.failed", &[("error", &error)]),
     }
 }
 
@@ -102,31 +102,31 @@ impl Render for StreamStats {
             .and_then(|c| c.panels.get(&self.panel))
             .and_then(|s| s.status.desktop_stats);
         let lines = match stats {
-            None => vec![i18n::t(cx, "desktop.stats_measuring")],
+            None => vec![i18n::t(cx, "testing.desktop.stats_measuring")],
             Some(s) => vec![
                 i18n::tf(
                     cx,
-                    "desktop.stats_fps",
+                    "testing.desktop.stats_fps",
                     &[("fps", &format!("{:.1}", s.fps))],
                 ),
                 i18n::tf(
                     cx,
-                    "desktop.stats_latency",
+                    "testing.desktop.stats_latency",
                     &[("ms", &format!("{:.1}", s.latency_ms))],
                 ),
                 i18n::tf(
                     cx,
-                    "desktop.stats_capture",
+                    "testing.desktop.stats_capture",
                     &[("ms", &format!("{:.1}", s.capture_ms))],
                 ),
                 i18n::tf(
                     cx,
-                    "desktop.stats_upload",
+                    "testing.desktop.stats_upload",
                     &[("ms", &format!("{:.1}", s.upload_ms))],
                 ),
                 i18n::tf(
                     cx,
-                    "desktop.stats_size",
+                    "testing.desktop.stats_size",
                     &[("width", &s.width), ("height", &s.height)],
                 ),
             ],
@@ -180,8 +180,8 @@ impl Render for DesktopTest {
             .enumerate()
             .map(|(index, source)| {
                 let kind = match source.kind {
-                    SourceKind::Screen => i18n::t(cx, "desktop.screen"),
-                    SourceKind::Window => i18n::t(cx, "desktop.window"),
+                    SourceKind::Screen => i18n::t(cx, "testing.desktop.screen"),
+                    SourceKind::Window => i18n::t(cx, "testing.desktop.window"),
                 };
                 let label = format!("{kind} · {}", source.name);
                 let source = source.clone();
@@ -240,13 +240,17 @@ impl Render for DesktopTest {
             .flex_col()
             .gap(px(spacing::LG))
             .p(px(spacing::XL))
-            .child(div().child(i18n::t(cx, "desktop.instructions")))
+            .child(div().child(i18n::t(cx, "testing.desktop.instructions")))
             .child(
                 row()
                     .child(
                         div()
                             .debug_selector(|| "desktop-frame-rate-value".into())
-                            .child(i18n::tf(cx, "desktop.frame_rate", &[("rate", &frame_rate)])),
+                            .child(i18n::tf(
+                                cx,
+                                "testing.desktop.frame_rate",
+                                &[("rate", &frame_rate)],
+                            )),
                     )
                     .child(
                         components::slider(
@@ -270,7 +274,7 @@ impl Render for DesktopTest {
                         button(
                             &theme,
                             "desktop-refresh",
-                            i18n::t(cx, "desktop.refresh"),
+                            i18n::t(cx, "testing.desktop.refresh"),
                             false,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -279,13 +283,18 @@ impl Render for DesktopTest {
                         })),
                     )
                     .child(
-                        button(&theme, "desktop-stop", i18n::t(cx, "desktop.stop"), false)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(panel) = this.viewer.take() {
-                                    ui::command(panel, PanelCommand::Close, cx);
-                                }
-                                cx.notify();
-                            })),
+                        button(
+                            &theme,
+                            "desktop-stop",
+                            i18n::t(cx, "testing.desktop.stop"),
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(panel) = this.viewer.take() {
+                                ui::command(panel, PanelCommand::Close, cx);
+                            }
+                            cx.notify();
+                        })),
                     ),
             )
             .child(
@@ -300,15 +309,15 @@ impl Render for DesktopTest {
                         .items_center()
                         .gap(px(spacing::SM))
                         .child(components::spinner(&theme, 16.0))
-                        .child(i18n::t(cx, "desktop.loading")),
+                        .child(i18n::t(cx, "testing.desktop.loading")),
                 )
             })
             .when(
                 self.pending.is_none() && self.sources.is_empty() && self.error.is_none(),
-                |d| d.child(i18n::t(cx, "desktop.empty")),
+                |d| d.child(i18n::t(cx, "testing.desktop.empty")),
             )
             .when_some(self.error.clone(), |d, error| {
-                d.child(div().child(i18n::tf(cx, "desktop.failed", &[("error", &error)])))
+                d.child(div().child(i18n::tf(cx, "testing.desktop.failed", &[("error", &error)])))
             })
             .child(
                 div()

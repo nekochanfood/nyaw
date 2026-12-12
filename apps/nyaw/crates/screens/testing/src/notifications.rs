@@ -19,11 +19,11 @@ fn outgoing(cx: &App, title: &str, body: &str, buttons: bool) -> Outgoing {
         buttons: if buttons {
             vec![
                 (
-                    i18n::t(cx, "notification_test.open_repository").to_string(),
+                    i18n::t(cx, "testing.notification.open_repository").to_string(),
                     REPOSITORY.into(),
                 ),
                 (
-                    i18n::t(cx, "notification_test.open_releases").to_string(),
+                    i18n::t(cx, "testing.notification.open_releases").to_string(),
                     RELEASES.into(),
                 ),
             ]
@@ -48,19 +48,19 @@ impl Render for NotificationTest {
         };
         let short = outgoing(
             cx,
-            "notification_test.short_title",
-            "notification_test.short_body",
+            "testing.notification.short_title",
+            "testing.notification.short_body",
             false,
         );
         let long = outgoing(
             cx,
-            "notification_test.long_title",
-            "notification_test.long_body",
+            "testing.notification.long_title",
+            "testing.notification.long_body",
             true,
         );
         let burst = (1..=3)
             .map(|n| Outgoing {
-                title: i18n::tf(cx, "notification_test.burst_title", &[("n", &n)]).to_string(),
+                title: i18n::tf(cx, "testing.notification.burst_title", &[("n", &n)]).to_string(),
                 ..short.clone()
             })
             .collect();
@@ -69,14 +69,14 @@ impl Render for NotificationTest {
             .flex_col()
             .gap(px(spacing::LG))
             .p(px(spacing::XL))
-            .child(div().child(i18n::t(cx, "notification_test.instructions")))
+            .child(div().child(i18n::t(cx, "testing.notification.instructions")))
             .child(
                 row()
                     .child(
                         themed_button(
                             &theme,
                             "notify-short",
-                            i18n::t(cx, "notification_test.short"),
+                            i18n::t(cx, "testing.notification.short"),
                             false,
                         )
                         .on_click(send(vec![short.clone()])),
@@ -85,7 +85,7 @@ impl Render for NotificationTest {
                         themed_button(
                             &theme,
                             "notify-long",
-                            i18n::t(cx, "notification_test.long"),
+                            i18n::t(cx, "testing.notification.long"),
                             false,
                         )
                         .on_click(send(vec![long])),
@@ -94,7 +94,7 @@ impl Render for NotificationTest {
                         themed_button(
                             &theme,
                             "notify-burst",
-                            i18n::t(cx, "notification_test.burst"),
+                            i18n::t(cx, "testing.notification.burst"),
                             false,
                         )
                         .on_click(send(burst)),
@@ -106,7 +106,7 @@ impl Render for NotificationTest {
                     .text_color(rgba(theme.neutral_text_low))
                     .child(i18n::tf(
                         cx,
-                        "notification_test.count",
+                        "testing.notification.count",
                         &[("count", &count)],
                     )),
             )

@@ -16,17 +16,17 @@ impl AudioTest {
 const VOICES: [(&str, &str, &[u8]); 3] = [
     (
         "audio-left",
-        "audio.left",
+        "testing.audio.left",
         include_bytes!("../assets/audio/left.wav"),
     ),
     (
         "audio-centre",
-        "audio.centre",
+        "testing.audio.centre",
         include_bytes!("../assets/audio/centre.wav"),
     ),
     (
         "audio-right",
-        "audio.right",
+        "testing.audio.right",
         include_bytes!("../assets/audio/right.wav"),
     ),
 ];
@@ -39,19 +39,31 @@ const LOOPS: [(&str, &[u8]); 4] = [
 ];
 
 const LAYOUTS: [(&str, &str, Layout); 3] = [
-    ("audio-layout-auto", "audio.layout_auto", Layout::Auto),
-    ("audio-layout-mono", "audio.layout_mono", Layout::Mono),
-    ("audio-layout-stereo", "audio.layout_stereo", Layout::Stereo),
+    (
+        "audio-layout-auto",
+        "testing.audio.layout_auto",
+        Layout::Auto,
+    ),
+    (
+        "audio-layout-mono",
+        "testing.audio.layout_mono",
+        Layout::Mono,
+    ),
+    (
+        "audio-layout-stereo",
+        "testing.audio.layout_stereo",
+        Layout::Stereo,
+    ),
 ];
 
 fn spatializer_text(s: Spatializer, cx: &App) -> SharedString {
     i18n::t(
         cx,
         match s {
-            Spatializer::Starting => "audio.spatializer_starting",
-            Spatializer::SteamAudio => "audio.spatializer_steam",
-            Spatializer::Panning => "audio.spatializer_panning",
-            Spatializer::Unavailable => "audio.spatializer_unavailable",
+            Spatializer::Starting => "testing.audio.spatializer_starting",
+            Spatializer::SteamAudio => "testing.audio.spatializer_steam",
+            Spatializer::Panning => "testing.audio.spatializer_panning",
+            Spatializer::Unavailable => "testing.audio.spatializer_unavailable",
         },
     )
 }
@@ -70,7 +82,7 @@ impl Render for AudioTest {
             .flex_col()
             .gap(px(spacing::LG))
             .p(px(spacing::XL))
-            .child(div().child(i18n::t(cx, "audio.instructions")))
+            .child(div().child(i18n::t(cx, "testing.audio.instructions")))
             .child(row().children(VOICES.map(|(id, label, wav)| {
                 themed_button(&theme, id, i18n::t(cx, label), false)
                     .on_click(command(panel, PanelCommand::Play(Sound::Wav(wav), false)))
@@ -81,14 +93,19 @@ impl Render for AudioTest {
                         themed_button(
                             &theme,
                             id,
-                            i18n::tf(cx, "audio.loop", &[("n", &(i + 1))]),
+                            i18n::tf(cx, "testing.audio.loop", &[("n", &(i + 1))]),
                             false,
                         )
                         .on_click(command(panel, PanelCommand::Play(Sound::Wav(wav), true)))
                     }))
                     .child(
-                        themed_button(&theme, "audio-stop", i18n::t(cx, "audio.stop"), false)
-                            .on_click(command(panel, PanelCommand::StopAudio)),
+                        themed_button(
+                            &theme,
+                            "audio-stop",
+                            i18n::t(cx, "testing.audio.stop"),
+                            false,
+                        )
+                        .on_click(command(panel, PanelCommand::StopAudio)),
                     ),
             )
             .child(
@@ -97,7 +114,7 @@ impl Render for AudioTest {
                         themed_button(
                             &theme,
                             "audio-spatial",
-                            i18n::t(cx, "audio.spatial"),
+                            i18n::t(cx, "testing.audio.spatial"),
                             st.spatial,
                         )
                         .on_click(command(panel, PanelCommand::Spatial(!st.spatial))),
@@ -112,7 +129,7 @@ impl Render for AudioTest {
                     .debug_selector(|| "audio-status".into())
                     .child(i18n::tf(
                         cx,
-                        "audio.status",
+                        "testing.audio.status",
                         &[
                             ("count", &st.playing),
                             ("spatializer", &spatializer_text(st.spatializer, cx)),

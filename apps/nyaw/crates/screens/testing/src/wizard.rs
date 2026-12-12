@@ -48,15 +48,18 @@ impl Render for WizardTest {
                     }
                 };
                 if step == 0 {
-                    let next =
-                        components::wizard_next(&theme, "wizard-next", i18n::t(cx, "wizard.start"))
-                            .on_click(go(true));
+                    let next = components::wizard_next(
+                        &theme,
+                        "wizard-next",
+                        i18n::t(cx, "testing.wizard.start"),
+                    )
+                    .on_click(go(true));
                     return components::wizard_welcome(
                         &theme,
                         "wizard",
                         components::wizard_icon(&theme, &icons::STAR),
-                        i18n::t(cx, "wizard.welcome_title"),
-                        i18n::t(cx, "wizard.welcome_description"),
+                        i18n::t(cx, "testing.wizard.welcome_title"),
+                        i18n::t(cx, "testing.wizard.welcome_description"),
                         None::<components::Button>,
                         next,
                     )
@@ -73,15 +76,15 @@ impl Render for WizardTest {
                     let b = components::wizard_next(
                         &theme,
                         "wizard-restart",
-                        i18n::t(cx, "wizard.restart"),
+                        i18n::t(cx, "testing.wizard.restart"),
                     )
                     .on_click(again);
                     return components::wizard_welcome(
                         &theme,
                         "wizard",
                         components::wizard_icon(&theme, &icons::CHECK_CIRCLE),
-                        i18n::t(cx, "wizard.done_title"),
-                        i18n::t(cx, "wizard.done_description"),
+                        i18n::t(cx, "testing.wizard.done_title"),
+                        i18n::t(cx, "testing.wizard.done_description"),
                         None::<components::Button>,
                         b,
                     )
@@ -93,20 +96,28 @@ impl Render for WizardTest {
                     .p(px(spacing::XL))
                     .rounded(px(radius::LG))
                     .bg(rgba(theme.card))
-                    .child(i18n::t(cx, "wizard.form"));
+                    .child(i18n::t(cx, "testing.wizard.form"));
                 components::wizard_step(
                     &theme,
                     "wizard",
                     components::wizard_icon(&theme, &icons::STAR),
-                    i18n::tf(cx, "wizard.step_title", &[("n", &step.to_string())]),
-                    i18n::t(cx, "wizard.step_description"),
+                    i18n::tf(cx, "testing.wizard.step_title", &[("n", &step.to_string())]),
+                    i18n::t(cx, "testing.wizard.step_description"),
                     form,
                     Some(
-                        components::wizard_back(&theme, "wizard-back", i18n::t(cx, "wizard.back"))
-                            .on_click(go(false)),
+                        components::wizard_back(
+                            &theme,
+                            "wizard-back",
+                            i18n::t(cx, "testing.wizard.back"),
+                        )
+                        .on_click(go(false)),
                     ),
-                    components::wizard_next(&theme, "wizard-next", i18n::t(cx, "wizard.next"))
-                        .on_click(go(true)),
+                    components::wizard_next(
+                        &theme,
+                        "wizard-next",
+                        i18n::t(cx, "testing.wizard.next"),
+                    )
+                    .on_click(go(true)),
                 )
                 .into_any_element()
             }
