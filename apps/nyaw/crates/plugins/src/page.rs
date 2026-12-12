@@ -4,7 +4,7 @@ use design::components;
 use design::{Theme, font, font_size, spacing};
 use gpui::{
     App, BorrowAppContext, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    Render, Styled, Window, div, prelude::FluentBuilder, px, rgba,
+    Render, StatefulInteractiveElement, Styled, Window, div, px, rgba,
 };
 use kernel::PanelId;
 use mlua::{Function, Value};
@@ -23,6 +23,8 @@ pub struct PluginPage {
     dir: PathBuf,
     /// 入力欄ごとのフォーカス（ID → フォーカス。描き直しをまたいで同じものを使う）。
     inputs: Rc<RefCell<HashMap<String, FocusHandle>>>,
+    /// 余白を取るページの本体のスクロール（パネルに収まらないときに縦にスクロールする）。
+    scroll: gpui::ScrollHandle,
 }
 
 /// パネル `from` の隣に、フォルダー `dir` のプラグイン `key` のページを開く（[`crate::Summary`] の値）。
@@ -45,6 +47,7 @@ pub fn page_spec(
             panel,
             dir,
             inputs: Rc::default(),
+            scroll: gpui::ScrollHandle::new(),
         }
     })
     .titled_text(title)
@@ -104,11 +107,32 @@ impl Render for PluginPage {
             }
             Err(e) => error(&theme, i18n::t(cx, "plugins.error"), e),
         };
-        components::card_panel(&theme)
-            .when(padded, |d| d.p(px(spacing::XL)))
-            .flex()
-            .flex_col()
-            .child(body)
+        // 余白を取るページは、パネルに収まらなければ縦にスクロールする（ページ全体に重ねる `ui.layers` は、
+        // パネルいっぱいに描くのでスクロールしない）。
+        let body = if padded {
+            div()
+                .relative()
+                .size_full()
+                .min_h_0()
+                .child(
+                    div()
+                        .id("plugin-page-body")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
+                        .p(px(spacing::XL))
+                        .child(body),
+                )
+                .child(components::scrollbars(
+                    &theme,
+                    "plugin-page-bars",
+                    &self.scroll,
+                ))
+                .into_any_element()
+        } else {
+            body
+        };
+        components::card_panel(&theme).flex().flex_col().child(body)
     }
 }
 

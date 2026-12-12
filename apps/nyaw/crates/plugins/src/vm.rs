@@ -656,9 +656,14 @@ impl Vm {
         let shared = self.shared.clone();
         let connect = move |_: &Lua, (url, handlers): (String, Option<Table>)| {
             let fail = |m: String| Err(mlua::Error::runtime(m));
-            let any = origins.iter().any(|o| o == crate::manifest::ANY_WS);
-            let allowed = crate::manifest::origin(&url, true)
-                .is_some_and(|o| origins.contains(&o) || (any && o.starts_with("ws://")));
+            let any = |wildcard: &str, scheme: &str, o: &str| {
+                origins.iter().any(|w| w == wildcard) && o.starts_with(scheme)
+            };
+            let allowed = crate::manifest::origin(&url, true).is_some_and(|o| {
+                origins.contains(&o)
+                    || any(crate::manifest::ANY_WS, "ws://", &o)
+                    || any(crate::manifest::ANY_WSS, "wss://", &o)
+            });
             if !allowed {
                 return fail(format!(
                     "{url:?} is not one of the origins in plugin.toml connect"
@@ -1145,6 +1150,19 @@ fn flatten(prefix: &str, table: &toml::Table, out: &mut HashMap<String, String>)
     }
 }
 
+/// `nyaw.hash` と `nyaw.base64` に渡せる大きさの上限（バイト）。ネイティブの処理は時間の上限で止められないので、
+/// 1 回の呼び出しが呼び出しの時間の上限に収まる大きさにする。
+const MAX_DIGEST: usize = 1 << 20;
+
+fn check_size(data: &mlua::LuaString) -> mlua::Result<()> {
+    if data.as_bytes().len() > MAX_DIGEST {
+        return Err(mlua::Error::runtime(format!(
+            "the data is larger than {MAX_DIGEST} bytes"
+        )));
+    }
+    Ok(())
+}
+
 /// `nyaw.hash`: 要約（今は SHA-256 だけ。obs-websocket の認証などに使う）。戻り値は 32 バイトの生のバイト列。
 fn hash(lua: &Lua) -> mlua::Result<Table> {
     use sha2::Digest;
@@ -1152,6 +1170,7 @@ fn hash(lua: &Lua) -> mlua::Result<Table> {
     t.set(
         "sha256",
         lua.create_function(|lua, data: mlua::LuaString| {
+            check_size(&data)?;
             lua.create_string(sha2::Sha256::digest(data.as_bytes()))
         })?,
     )?;
@@ -1165,16 +1184,20 @@ fn base64(lua: &Lua) -> mlua::Result<Table> {
     let t = lua.create_table()?;
     t.set(
         "encode",
-        lua.create_function(|_, data: mlua::LuaString| Ok(engine.encode(data.as_bytes())))?,
+        lua.create_function(|_, data: mlua::LuaString| {
+            check_size(&data)?;
+            Ok(engine.encode(data.as_bytes()))
+        })?,
     )?;
     t.set(
         "decode",
-        lua.create_function(
-            |lua, text: mlua::LuaString| match engine.decode(text.as_bytes()) {
+        lua.create_function(|lua, text: mlua::LuaString| {
+            check_size(&text)?;
+            match engine.decode(text.as_bytes()) {
                 Ok(bytes) => Ok(Value::String(lua.create_string(bytes)?)),
                 Err(_) => Ok(Value::Nil),
-            },
-        )?,
+            }
+        })?,
     )?;
     Ok(t)
 }
