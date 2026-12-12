@@ -1,0 +1,106 @@
+use super::*;
+use crate::test_util::*;
+
+/// 両手のコントローラを置く（`grip` は左右の握り）。手は下へ向け、パネル（正面）を指さない。右手を正面へ向けるときは
+/// `aim_right` を真にする。
+fn hands_aimed(
+    vr: &mut Subsystems<MockBackend>,
+    left: Vec3,
+    right: Vec3,
+    grip: (f32, f32),
+    aim_right: bool,
+) {
+    let down = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+    let raw = |hand, at: Vec3, g: f32| RawController {
+        hand,
+        profile: "valve/index_controller".into(),
+        model: String::new(),
+        aim: Pose::new(
+            at,
+            if aim_right && hand == Hand::Right {
+                Quat::IDENTITY
+            } else {
+                down
+            },
+        ),
+        inputs: vec![("squeeze/value".to_string(), g)],
+    };
+    vr.backend.frame.controllers = vec![
+        raw(Hand::Left, left, grip.0),
+        raw(Hand::Right, right, grip.1),
+    ];
+}
+
+fn hands(vr: &mut Subsystems<MockBackend>, left: Vec3, right: Vec3, grip: (f32, f32)) {
+    hands_aimed(vr, left, right, grip, false);
+}
+
+/// 両手を何も無い所で握ると枠が出て、手に合わせて大きさが変わり、片手を放すとその枠が決まる。
+#[test]
+fn both_grips_frame_and_release_delivers_it() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    // 両手とも下を向けて（パネルを指さずに）握る。
+    let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    let shape = ov.framing().expect("a frame");
+    assert!((shape.size.x - 0.4).abs() < 0.05, "{shape:?}");
+    assert!((shape.size.y - 0.2).abs() < 0.05, "{shape:?}");
+    // 手を広げると枠も広がる。
+    hands(&mut vr, l - Vec3::X * 0.1, r + Vec3::X * 0.1, (1.0, 1.0));
+    ov.tick(&mut vr);
+    assert!(ov.framing().unwrap().size.x > shape.size.x + 0.1);
+    assert!(ov.take_framed().is_empty());
+    // 片手を放すと決まる。
+    hands(&mut vr, l, r, (1.0, 0.0));
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_none());
+    let framed = ov.take_framed();
+    assert_eq!(framed.len(), 1);
+    assert_eq!(framed[0].corners().len(), 4);
+    // 握ったままの手で、すぐにパネルを掴まない。
+    hands(&mut vr, l, r, (1.0, 0.0));
+    ov.tick(&mut vr);
+    assert!(!ov.grabbed(0));
+}
+
+/// 枠を出せるようにしていなければ、両手を握っても出ない。
+#[test]
+fn the_gesture_is_off_by_default() {
+    let (mut vr, mut ov) = setup();
+    hands(
+        &mut vr,
+        Vec3::new(-0.2, 1.2, -0.5),
+        Vec3::new(0.2, 1.4, -0.5),
+        (1.0, 1.0),
+    );
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_none());
+}
+
+/// 片手でパネルを掴んでいる間に、もう片手を握っても枠は出さない（ほかの操作と重ねない）。
+#[test]
+fn a_grabbed_panel_blocks_the_frame() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    // 右手でパネル（正面 1m）を指して握る。
+    hands_aimed(
+        &mut vr,
+        Vec3::new(-0.2, -0.5, 0.0),
+        Vec3::ZERO,
+        (0.0, 1.0),
+        true,
+    );
+    ov.tick(&mut vr);
+    assert!(ov.grabbed(0));
+    hands_aimed(
+        &mut vr,
+        Vec3::new(-0.2, -0.5, 0.0),
+        Vec3::ZERO,
+        (1.0, 1.0),
+        true,
+    );
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_none());
+}

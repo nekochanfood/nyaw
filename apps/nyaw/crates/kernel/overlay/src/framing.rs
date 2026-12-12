@@ -1,0 +1,185 @@
+//! 両手のグリップで出す枠。両手を何も無い所で握ると、両手のあいだに枠が出て、手に合わせて位置と大きさが変わる。
+//! どちらかを放すと、そのときの枠を [`Overlay::take_framed`] で渡す（QR コードリーダーが枠の中を写し取るため）。
+//! 枠を出している間、その両手はレーザーもパネルの操作もしない。
+
+use super::*;
+
+/// 枠の辺の長さの下限（m。両手が近すぎても、枠が潰れないように）。
+const FRAME_MIN: f32 = 0.05;
+/// 枠の線の太さ（px）と、絵の 1m あたりの画素数・一辺の上限。
+const FRAME_LINE_PX: u32 = 6;
+const FRAME_PX_PER_M: f32 = 800.0;
+const FRAME_MAX_PX: u32 = 1024;
+
+/// 両手のあいだの枠（頭へ向けた面と、その大きさ）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Framed {
+    /// 枠の中心と向き（面の法線 +Z が頭の方を向く）。
+    pub pose: Pose,
+    /// 幅と高さ（m）。
+    pub size: Vec2,
+}
+
+impl Framed {
+    /// 両手の位置 `a`、`b` を向かい合う角とし、頭 `eye` へ向けた枠。
+    pub fn between(a: Vec3, b: Vec3, eye: Vec3, up: Vec3) -> Self {
+        let center = (a + b) / 2.0;
+        let orientation = facing(center, eye, up).unwrap_or(Quat::IDENTITY);
+        let pose = Pose::new(center, orientation);
+        let local = pose.inverse().transform_point(a);
+        let size = Vec2::new(
+            (local.x.abs() * 2.0).max(FRAME_MIN),
+            (local.y.abs() * 2.0).max(FRAME_MIN),
+        );
+        Self { pose, size }
+    }
+
+    /// 枠の四隅（左上、右上、右下、左下。頭から見て）。
+    pub fn corners(&self) -> [Vec3; 4] {
+        let (w, h) = (self.size.x / 2.0, self.size.y / 2.0);
+        [(-w, h), (w, h), (w, -h), (-w, -h)]
+            .map(|(x, y)| self.pose.transform_point(Vec3::new(x, y, 0.0)))
+    }
+}
+
+/// 枠の表示（オーバーレイ層が CPU で描く線の絵と、最後に送った絵の画素数）。
+#[derive(Debug)]
+pub(crate) struct FrameView {
+    surface: Surface,
+    sent: Option<(u32, u32)>,
+}
+
+impl Overlay {
+    /// 両手のグリップで枠を出せるようにする（既定は出せない）。出せなくしたら、出している枠は渡さずに消す。
+    pub fn set_frame_gesture(&mut self, on: bool) {
+        self.frame_gesture = on;
+        if !on {
+            self.framing = None;
+        }
+    }
+
+    /// 今出している枠。
+    pub fn framing(&self) -> Option<Framed> {
+        self.framing
+    }
+
+    /// 前回から、手を放して決まった枠（古い順）。
+    pub fn take_framed(&mut self) -> Vec<Framed> {
+        std::mem::take(&mut self.framed)
+    }
+
+    /// 枠を出している間か（両手ともレーザーもパネルの操作もしない）。
+    pub(crate) fn framing_hands(&self) -> bool {
+        self.framing.is_some()
+    }
+
+    /// 両手の入力から枠を出す・動かす・決める（手ごとの入力より先に呼ぶ）。
+    pub(crate) fn update_framing(&mut self, frame: &Frame, out: &mut Vec<UiEvent>) {
+        let find = |hand| frame.controllers.iter().find(|c| c.hand == hand);
+        let (Some(left), Some(right)) = (find(Hand::Left), find(Hand::Right)) else {
+            // 手を見失ったら、枠は渡さずに消す。
+            self.framing = None;
+            return;
+        };
+        let shape = Framed::between(
+            left.aim.position,
+            right.aim.position,
+            frame.hmd.position,
+            frame.hmd.panel_up(),
+        );
+        if self.framing.is_some() {
+            if left.grab && right.grab {
+                self.framing = Some(shape);
+            } else {
+                // どちらかを放した: そのときの枠で決める。握ったままの手は、放すまで新しく掴まない（grab_held のまま）。
+                self.framed.extend(self.framing.take());
+            }
+            return;
+        }
+        if !self.frame_gesture || !(left.grab && right.grab) {
+            return;
+        }
+        // 両手とも、パネルを掴んでいない・角で大きさを変えていないときだけ（ほかの操作と重ねない）。今 tick に握り始めた
+        // 手が無ければ（片手でパネルを掴んだまま、もう片手を握ったなど）、出さない。
+        let state = |hand| self.hands.get(&hand);
+        let free =
+            |hand| state(hand).is_none_or(|st| st.dragging.is_none() && st.stretch.is_none());
+        let fresh = |hand| !state(hand).is_some_and(|st| st.grab_held);
+        if !(free(Hand::Left) && free(Hand::Right) && (fresh(Hand::Left) || fresh(Hand::Right))) {
+            return;
+        }
+        self.framing = Some(shape);
+        // 指していたパネルからは離れる。
+        for hand in [Hand::Left, Hand::Right] {
+            if let Some(st) = self.hands.get_mut(&hand)
+                && let Some(panel) = st.hover.take()
+            {
+                out.push(UiEvent {
+                    panel,
+                    hand,
+                    event: PointerEvent::Leave,
+                });
+            }
+        }
+    }
+
+    /// 枠の線を置く（出していなければ隠す）。
+    pub(crate) fn place_frame(&mut self, vr: &mut dyn VrBackend) {
+        let Some(shape) = self.framing else {
+            if let Some(view) = &mut self.frame_view {
+                view.surface.show(vr, false, None, 0.0);
+            }
+            return;
+        };
+        if self.frame_view.is_none() {
+            let key = format!("{}.frame", subsystems::os::app().id);
+            match Surface::new(vr, &key, shape.size.x, shape.pose) {
+                Ok(surface) => {
+                    self.frame_view = Some(FrameView {
+                        surface,
+                        sent: None,
+                    })
+                }
+                Err(e) => {
+                    logger::warn!("枠を作れない", error = ?e);
+                    return;
+                }
+            }
+        }
+        let Some(view) = &mut self.frame_view else {
+            return;
+        };
+        // 線の太さが変わらないよう、枠の大きさに合わせた画素数で描き直す（変わったときだけ）。
+        let px = (
+            ((shape.size.x * FRAME_PX_PER_M) as u32).clamp(FRAME_LINE_PX * 3, FRAME_MAX_PX),
+            ((shape.size.y * FRAME_PX_PER_M) as u32).clamp(FRAME_LINE_PX * 3, FRAME_MAX_PX),
+        );
+        let upload = view.sent != Some(px);
+        if upload {
+            view.surface.store(px.0, px.1, &outline(px, FRAME_LINE_PX));
+            view.sent = Some(px);
+        }
+        view.surface
+            .show(vr, true, Some(shape.size.x), shape.size.x);
+        view.surface.present(vr, 1.0, 0.0, upload);
+        view.surface.place(vr, shape.pose, None);
+    }
+}
+
+/// 縁だけを白く塗った絵（RGBA。内側は透明）。
+fn outline((w, h): (u32, u32), line: u32) -> Vec<u8> {
+    let mut out = vec![0; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let edge = x < line || y < line || x >= w - line || y >= h - line;
+            if edge {
+                let i = ((y * w + x) * 4) as usize;
+                out[i..i + 4].copy_from_slice(&[255, 255, 255, 230]);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;

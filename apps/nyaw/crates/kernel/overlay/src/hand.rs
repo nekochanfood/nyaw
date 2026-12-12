@@ -35,7 +35,15 @@ impl Overlay {
         };
         let release = self.pointer_release().to_radians();
         let scale = self.scale();
+        let framing = self.framing_hands();
         let st = self.hands.entry(c.hand).or_default();
+        // 両手のグリップの枠を出している間は、レーザーもパネルの操作もしない（握りと押下の状態だけ追う）。
+        if framing {
+            st.grab_held = c.grab;
+            st.pressed = c.select;
+            st.drawn = None;
+            return;
+        }
         // 手ブレを抑えたレーザー。隠れていた後は追わずに手に合わせる。
         let aim = Pose::new(
             c.aim.position,
