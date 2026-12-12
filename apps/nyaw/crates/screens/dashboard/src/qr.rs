@@ -323,10 +323,9 @@ impl Render for QrResult {
                 components::icon_button(&theme, "qr-copy", glyph, tip, Variant::Default).on_click(
                     // 貼り付け（ゲームなどへの文字の転送）が終わるのを待つことがあるので、別のスレッドで写す。
                     cx.listener(move |_, _, _, cx| {
-                        let text = copy_text.clone();
-                        let copy = cx
-                            .background_executor()
-                            .spawn(async move { kernel::desktop::copy_text(&text) });
+                        // 頼んだ順は押した時点で決める（最後に押したコピーの中身を残す）。
+                        let copy = kernel::desktop::copy_text(copy_text.clone());
+                        let copy = cx.background_executor().spawn(async move { copy() });
                         cx.spawn(async move |this, cx| match copy.await {
                             Ok(()) => {
                                 let _ = this.update(cx, |this, cx| {

@@ -14,10 +14,15 @@ static HELD: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
 /// 頼まれたコピーの数。待っている間に後から頼まれたコピーがあれば、前のものは書かない（最後に頼んだ中身を残す）。
 static LATEST: AtomicU64 = AtomicU64::new(0);
 
-/// 文字 `text` をクリップボードへ写す。写せたかどうかを返す。待っている間に後からコピーを頼まれたら、写さずに
-/// エラーを返す（呼ぶ順に書くとは限らないため）。
-pub fn copy_text(text: &str) -> Result<(), Error> {
+/// 文字 `text` をクリップボードへ写す頼み。頼んだ順は呼んだ時点で決まり、返した関数を（別のスレッドで）呼ぶと写す。
+/// 写せたかどうかを返す。貼り付けの終わりを待つ間に後から頼まれたコピーがあれば、写さずにエラーを返す（最後に頼んだ
+/// 中身を残す）。
+pub fn copy_text(text: String) -> impl FnOnce() -> Result<(), Error> + Send + 'static {
     let me = LATEST.fetch_add(1, Ordering::SeqCst) + 1;
+    move || write(me, &text)
+}
+
+fn write(me: u64, text: &str) -> Result<(), Error> {
     // 貼り付け（ゲームなどへの文字の転送）がクリップボードを借りている間は書き換えない。借用と復元が終わるのを待つ。
     #[cfg(windows)]
     let _paste = crate::windows::hold_paste();
