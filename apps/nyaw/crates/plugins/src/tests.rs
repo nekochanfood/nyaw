@@ -1940,7 +1940,14 @@ fn stored_values_are_read_before_init(cx: &mut TestAppContext) {
         "com.example.kept",
         r#"
 local host = nyaw.storage.get("host") or "none"
-nyaw.page { title = "Kept", render = function() return nyaw.ui.text(host, { id = "host-" .. host }) end }
+nyaw.page { title = "Kept", render = function()
+    return nyaw.ui.column {
+        nyaw.ui.text(host, { id = "host-" .. host }),
+        nyaw.ui.button { id = "change", label = "Change", on_press = function()
+            for i = 1, 5 do nyaw.storage.set("host", "new" .. i) end
+        end },
+    }
+end }
 "#,
     );
     let broken = plugin_dir(
@@ -1959,6 +1966,13 @@ end }"#,
     });
     let cx = open(cx, &kept, "com.example.kept");
     assert!(cx.debug_bounds("host-custom").is_some());
+    // 変えた値は、最後の値がファイルに書かれる。
+    click(cx, "change");
+    cx.run_until_parked();
+    assert_eq!(
+        os::read_text(&data.join("com.example.kept.json")).unwrap(),
+        r#"{"host":"new5"}"#
+    );
     // 読めなかったファイルは、変えても上書きしない。
     cx.update(|_, cx| {
         let stored = &cx.global::<Plugins>().stored;
