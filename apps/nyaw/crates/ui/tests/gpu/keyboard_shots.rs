@@ -3,6 +3,10 @@
 //! 補助の字が入れ替わる動き（押す・固定・離す）の連番画像（60fps）を `target/tmp` に書き出す。`KEYBOARD_SHOTS_THEME`
 //! （`light` か `dark`）を指定すると、そのテーマで撮り、名前の後ろにテーマを付ける。
 //!
+//! Wayland ではコンポジタの配列が優先されるため、撮りたい配列は先にコンポジタ側で選んでおく。そのときの
+//! `XKB_DEFAULT_LAYOUT`・`XKB_DEFAULT_VARIANT` は配列を選ぶ指定ではなく、アプリが受け取った配列が意図した配列と
+//! 一致するかを照合する指定になる（違えば失敗する）。
+//!
 //! `cargo test -p ui --test gpu -- --ignored keyboard_shots`
 use crate::{
     common,
@@ -74,27 +78,22 @@ fn redraw_then<T: Send + 'static>(
 ) -> T {
     // 期限は描き直しを頼む前から数え、頼む呼び出しの答えも、届いたと分かった問い合わせの答えも残り時間しか待たない
     // （期限を過ぎて届いたコマは使わない）。
-    let drawn = on_app_within(
-        remote,
-        deadline.saturating_duration_since(Instant::now()),
-        move |cx| {
-            prepare(cx);
-            let state = cx
-                .default_global::<PanelControl>()
-                .panels
-                .entry(KEYBOARD)
-                .or_default();
-            state.redraw = true;
-            let drawn = state.drawn;
-            cx.refresh_windows();
-            drawn
-        },
-    )
+    let drawn = on_app_within(remote, deadline, move |cx| {
+        prepare(cx);
+        let state = cx
+            .default_global::<PanelControl>()
+            .panels
+            .entry(KEYBOARD)
+            .or_default();
+        state.redraw = true;
+        let drawn = state.drawn;
+        cx.refresh_windows();
+        drawn
+    })
     .unwrap_or_else(|| panic!("{what}: the redraw request was not answered in time"));
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
         let take = take.clone();
-        let answer = on_app_within(remote, left, move |cx| {
+        let answer = on_app_within(remote, deadline, move |cx| {
             let received = cx
                 .default_global::<PanelControl>()
                 .panels
@@ -126,8 +125,7 @@ fn redraw_in(
     prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
 ) -> kernel::vr::mock::MockTexture {
     let want = (Some(layout.clone()), Some(*generation));
-    let left = deadline.saturating_duration_since(Instant::now());
-    let shown = on_app_within(remote, left, |cx| {
+    let shown = on_app_within(remote, deadline, |cx| {
         (shown_layout(cx), ui::keyboard::shown_generation(cx))
     });
     assert!(
@@ -167,8 +165,7 @@ fn wait_for_layout(
     let deadline = Instant::now() + within;
     let mut shown = None;
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        let answer = on_app_within(remote, left, shown_layout);
+        let answer = on_app_within(remote, deadline, shown_layout);
         if Instant::now() >= deadline {
             return Err(answer.flatten().or(shown));
         }
@@ -190,9 +187,10 @@ fn os_layout(remote: &Sender<ui::Remote>) -> Option<(String, String)> {
     // OS の配列を受け取るまでは、問い合わせの答えも 3 秒の残りしか待たず、答えが届いた時刻でも期限を確かめる。
     let deadline = Instant::now() + Duration::from_secs(3);
     let layout = loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        let system = on_app_within(remote, left, |cx| ui::keyboard::system_keyboard(cx).layout)
-            .filter(|_| Instant::now() < deadline);
+        let system = on_app_within(remote, deadline, |cx| {
+            ui::keyboard::system_keyboard(cx).layout
+        })
+        .filter(|_| Instant::now() < deadline);
         match system {
             Some(Some(layout)) => break Some(layout),
             _ if Instant::now() >= deadline => break None,
@@ -534,8 +532,7 @@ pub fn main() -> ExitCode {
                 // 問い合わせの答えも残り時間しか待たず、答えが届いた時刻でも期限を確かめる。
                 let deadline = Instant::now() + Duration::from_secs(5);
                 loop {
-                    let left = deadline.saturating_duration_since(Instant::now());
-                    let latch = on_app_within(&remote, left, |cx| {
+                    let latch = on_app_within(&remote, deadline, |cx| {
                         ui::keyboard::shown_keyboard(cx, |k| k.latch(k.code("LFSH").unwrap()))
                     });
                     assert!(

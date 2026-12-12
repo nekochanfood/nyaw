@@ -1,10 +1,10 @@
 //! 任意の直交輪郭を持つキー。描画とヒット判定に同じ角丸の輪郭を使う。
 use crate::{Theme, font_size};
 use gpui::{
-    App, Bounds, ClickEvent, ContentMask, Div, InteractiveElement, Interactivity, IntoElement,
-    MouseButton, MouseDownEvent, MouseUpEvent, PathBuilder, Pixels, Point, RenderOnce,
-    SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, canvas,
-    div, fill, point, prelude::*, px, rgba, size,
+    App, Bounds, ClickEvent, ContentMask, Div, InteractiveElement, IntoElement, MouseButton,
+    MouseDownEvent, MouseUpEvent, PathBuilder, Pixels, Point, RenderOnce, SharedString, Stateful,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, canvas, div, fill, point,
+    prelude::*, px, rgba, size,
 };
 use std::{rc::Rc, time::Instant};
 
@@ -186,17 +186,13 @@ impl ShapedButton {
         self
     }
 }
+// `InteractiveElement`・`StatefulInteractiveElement` は実装しない。外から登録した `on_click` などのリスナーは、押せない
+// 見本（`inert`）の扱いと輪郭のヒット判定を通らずに呼ばれてしまうため、操作は `on_click`・`on_press`・`on_release` で受ける。
 impl Styled for ShapedButton {
     fn style(&mut self) -> &mut StyleRefinement {
         self.base.style()
     }
 }
-impl InteractiveElement for ShapedButton {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.base.interactivity()
-    }
-}
-impl StatefulInteractiveElement for ShapedButton {}
 
 impl RenderOnce for ShapedButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {

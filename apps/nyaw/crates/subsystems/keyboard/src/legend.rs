@@ -212,6 +212,29 @@ fn dead_glyph(name: &str) -> Option<&'static str> {
     })
 }
 
+/// デッドキーの、結合する記号を点線の丸に付けた形。単独で書ける形（[`dead_glyph`]）が同じキーのほかの水準の字
+/// （tw の `TLDE` の `grave` と AltGr の `dead_grave`）と重なるときだけ、こちらで見分ける。
+fn dead_mark(name: &str) -> Option<&'static str> {
+    Some(match name.strip_prefix("dead_")? {
+        "grave" => "◌̀",
+        "acute" => "◌́",
+        "circumflex" => "◌̂",
+        "tilde" | "perispomeni" => "◌̃",
+        "macron" => "◌̄",
+        "breve" => "◌̆",
+        "abovedot" => "◌̇",
+        "diaeresis" => "◌̈",
+        "abovering" => "◌̊",
+        "doubleacute" => "◌̋",
+        "caron" => "◌̌",
+        "cedilla" => "◌̧",
+        "ogonek" => "◌̨",
+        "hook" => "◌̉",
+        "lowline" => "◌̲",
+        _ => return None,
+    })
+}
+
 /// テンキーの数値を入力する側の記号（`KP_0`〜`KP_9`、小数点、区切り記号）か。
 fn keypad_number(symbol: Keysym) -> bool {
     symbol
@@ -260,6 +283,18 @@ pub fn hiragana(text: &str) -> String {
             _ => c,
         })
         .collect()
+}
+
+/// 水準 `mods` の割り当てがデッドキー 1 つだけなら、その記号の名前（`dead_grave` 等）。
+fn dead_name(
+    table: &LookupTable,
+    group: GroupIndex,
+    mods: ModifierMask,
+    key: Keycode,
+) -> Option<&'static str> {
+    let mut symbols = table.lookup(group, mods, key).into_iter();
+    let name = symbols.next()?.keysym().name()?;
+    (symbols.next().is_none() && name.starts_with("dead_")).then_some(name)
 }
 
 fn glyphs(
@@ -433,16 +468,46 @@ impl Keyboard {
                 && !case_pair(&main, text)
                 && others.iter().all(|o| o.as_deref() != Some(text.as_str()))
         };
+        // デッドキーの字が、同じキーの別の記号（デッドキーではない字や、別のデッドキー）の刻印と重なって消えるなら、
+        // 結合する記号の形（`◌̀` 等）で刻印する（tw の `TLDE` は `grave` と AltGr の `dead_grave`）。
+        let dead = |at: ModifierMask| dead_name(&self.lookup, group, at, key);
+        let marked =
+            |at: ModifierMask, text: &String, levels: &[(ModifierMask, Option<&String>)]| {
+                let own = dead(at)?;
+                levels
+                    .iter()
+                    .any(|&(other, shown)| shown == Some(text) && dead(other) != Some(own))
+                    .then(|| dead_mark(own))
+                    .flatten()
+                    .map(String::from)
+            };
         legend.shift = glyphs(&self.lookup, group, shifted, key)
             .map(|t| kana(t, false))
-            .filter(|t| differs(t, &[]) && !shift_pair(&main, t));
+            .and_then(|t| {
+                if differs(&t, &[]) && !shift_pair(&main, &t) {
+                    Some(t)
+                } else {
+                    marked(shifted, &t, &[(mods, Some(&main))])
+                }
+            });
         if mods.0 & ModifierMask::MOD5.0 == 0 {
             let level3 = ModifierMask(mods.0 | ModifierMask::MOD5.0);
+            let keep = |t: &String, shift: &Option<String>| {
+                differs(t, &[shift]) && !shift.as_deref().is_some_and(|s| case_pair(s, t))
+            };
             legend.alt_gr = glyphs(&self.lookup, group, level3, key)
                 .map(|t| kana(t, false))
-                .filter(|t| {
-                    differs(t, &[&legend.shift])
-                        && !legend.shift.as_deref().is_some_and(|s| case_pair(s, t))
+                .and_then(|t| {
+                    if keep(&t, &legend.shift) {
+                        Some(t)
+                    } else {
+                        marked(
+                            level3,
+                            &t,
+                            &[(mods, Some(&main)), (shifted, legend.shift.as_ref())],
+                        )
+                        .filter(|m| keep(m, &legend.shift))
+                    }
                 });
         }
         // 併記する文字体系の字は、文字を入力するキーにだけ刻印する。
@@ -647,6 +712,14 @@ mod tests {
         }
         let fi = keyboard("fi", "");
         assert_eq!(legend(&fi, "AB09").alt_gr.as_deref(), Some("◌̣"));
+        // 同じキーのデッドキーではない字と重なるデッドキー（tw の `TLDE` の `grave` と AltGr の `dead_grave`、`AE06` の
+        // Shift の `asciicircum` と AltGr の `dead_circumflex`）は、結合する記号の形で刻印する。
+        for (key, alt_gr) in [("TLDE", "◌̀"), ("AE06", "◌̂")] {
+            assert_eq!(legend(&tw, key).alt_gr.as_deref(), Some(alt_gr), "{key}");
+        }
+        // 重ならないデッドキーは、単独で書ける形のまま（de の `TLDE` の主字の `dead_circumflex`）。
+        let de = keyboard("de", "");
+        assert_eq!(legend(&de, "TLDE").main, "^");
         // 上と下に付く同じ記号（de(T3) の第 7 水準の `AD03` のブレーヴェと `AC03` の下付きのブレーヴェ）も見分ける。
         for (above, below) in [("breve", "belowbreve"), ("diaeresis", "belowdiaeresis")] {
             let glyph = |name: &str| dead_glyph(&format!("dead_{name}"));

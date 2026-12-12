@@ -124,7 +124,8 @@ fn fit(
 }
 
 /// 補助の字を [`fit`] で縮める。比例で縮める計算は字形によって行き過ぎることがある（Windows の書体のマラヤーラム文字の
-/// 母音記号など）ので、読める大きさ `floor` で収まるならそれより小さくしない。
+/// 母音記号など）ので、読める大きさ `floor` で収まるならそれより小さくしない。逆に詰め切れずに幅を超えたまま終わった
+/// ときも `floor` を試し、それでも収まらなければ大きさ 0（読める大きさ未満なので `arrange` が落とす）を返す。
 fn fit_sub(
     text: &str,
     base: f32,
@@ -134,11 +135,15 @@ fn fit_sub(
     measure: &mut Measure,
 ) -> (f32, f32) {
     let (size, width) = fit(text, false, base, false, room, limit, measure);
-    if size < floor && floor <= limit {
+    let overflows = width > room;
+    if (size < floor || overflows) && floor <= limit {
         let at_floor = measure(text, floor, false);
         if at_floor <= room {
             return (floor, at_floor);
         }
+    }
+    if overflows && size >= floor {
+        return (0., 0.);
     }
     (size, width)
 }
@@ -662,6 +667,18 @@ mod tests {
         assert_eq!(fit_sub("x", 12., 7., 13., 60., &mut squared), (7., 12.25));
         // 読める大きさでも収まらないなら、従来どおり縮めて落とす。
         assert!(fit_sub("x", 12., 7., 10., 60., &mut squared).0 < 7.);
+    }
+
+    #[test]
+    fn a_sub_glyph_still_too_wide_after_shrinking_tries_the_readable_size_or_is_left_out() {
+        // 7px で幅 13、それより大きいと幅 14 になる字形（縮めても幅が変わらず、詰め切れない）。
+        let mut stepped = |_: &str, size: f32, _: bool| if size <= 7. { 13. } else { 14. };
+        assert!(fit("x", false, 12., false, 13.2, 60., &mut stepped).1 > 13.2);
+        assert_eq!(fit_sub("x", 12., 7., 13.2, 60., &mut stepped), (7., 13.));
+        // 読める大きさでもはみ出すなら、読める大きさ未満を返して落とさせる。
+        assert!(fit_sub("x", 12., 7., 12.5, 60., &mut stepped).0 < 7.);
+        // 最初から収まる字はそのまま。
+        assert_eq!(fit_sub("x", 12., 7., 14.4, 60., &mut stepped), (12., 14.));
     }
 
     #[test]

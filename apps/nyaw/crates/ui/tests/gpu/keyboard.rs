@@ -46,13 +46,15 @@ pub(crate) fn on_app<R: Send + 'static>(
     remote: &Sender<ui::Remote>,
     f: impl FnOnce(&mut gpui::App) -> R + Send + 'static,
 ) -> R {
-    on_app_within(remote, Duration::from_secs(10), f).expect("UI thread stopped responding")
+    on_app_within(remote, Instant::now() + Duration::from_secs(10), f)
+        .expect("UI thread stopped responding")
 }
 
-/// [`on_app`] と同じく UI のスレッドで `f` を実行し、答えを `timeout` まで待つ。間に合わなければ `None`。
+/// [`on_app`] と同じく UI のスレッドで `f` を実行し、答えを期限 `deadline` まで待つ。間に合わなければ `None`。
+/// 残りの時間は待ち始める直前に測る（すでに期限を過ぎていれば待たない）。
 pub(crate) fn on_app_within<R: Send + 'static>(
     remote: &Sender<ui::Remote>,
-    timeout: Duration,
+    deadline: Instant,
     f: impl FnOnce(&mut gpui::App) -> R + Send + 'static,
 ) -> Option<R> {
     let (tx, rx) = channel();
@@ -62,7 +64,8 @@ pub(crate) fn on_app_within<R: Send + 'static>(
             let _ = tx.send(f(cx));
         }))
         .unwrap();
-    rx.recv_timeout(timeout).ok()
+    let left = deadline.checked_duration_since(Instant::now())?;
+    rx.recv_timeout(left).ok()
 }
 
 pub fn main() -> ExitCode {

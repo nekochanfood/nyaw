@@ -1553,8 +1553,18 @@ mod tests {
                             keyboard.latch(shift)
                         ));
                     }
-                    for kind in KeyboardType::ALL {
-                        let gap = KeyAppearance::for_type(kind).gap;
+                    // キー間隔はふだんの倍率で調べ、Shift を押していない状態では、キーがいちばん小さくなる最大の倍率
+                    // （`KEY_GAP_MAX`）でも調べる（全部の状態を最大の倍率でも調べると時間が掛かりすぎる）。
+                    let gaps: &[f32] = if state.is_empty() {
+                        &[1., preferences::KEY_GAP_MAX]
+                    } else {
+                        &[1.]
+                    };
+                    for (kind, &scale) in KeyboardType::ALL
+                        .into_iter()
+                        .flat_map(|kind| gaps.iter().map(move |scale| (kind, scale)))
+                    {
+                        let gap = KeyAppearance::for_type(kind).gap * scale;
                         for &stretch in stretches {
                             for key in keyboard.keycaps(kind, stretch) {
                                 let (width, height) =
@@ -1572,8 +1582,10 @@ mod tests {
                                     .iter()
                                     .filter(|m| m.mark == Mark::Dot { lit: true })
                                     .count();
-                                let place =
-                                    format!("{place} {kind:?}+{stretch}u {}{state}", key.name);
+                                let place = format!(
+                                    "{place} {kind:?}+{stretch}u gap×{scale} {}{state}",
+                                    key.name
+                                );
                                 failures.extend(
                                     decoration_failures(
                                         &keyboard, &key, &marks, width, height, gap,

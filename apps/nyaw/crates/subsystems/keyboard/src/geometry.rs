@@ -115,6 +115,9 @@ pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType, stretch: f32) -> Vec<Key
     let jis = keyboard.layout.name == "jp";
     let iso = iso(keyboard);
     let e = stretch;
+    // 右端に並ぶキー（Backspace・Enter・右 Shift・右 Ctrl）は、共通の右端から左端を引いた幅にする（左端と幅を
+    // 足した右端が、浮動小数点の丸めでも `Keyboard::width` と同じになるように）。
+    let right = 15. + e;
     add("TLDE", 0., y, 1., 1.);
     for i in 1..=12 {
         add(&format!("AE{i:02}"), i as f32, y, 1., 1.);
@@ -122,19 +125,14 @@ pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType, stretch: f32) -> Vec<Key
     if jis {
         add("AE13", 13., y, 1., 1.);
     }
-    add(
-        "BKSP",
-        if jis { 14. } else { 13. },
-        y,
-        (if jis { 1. } else { 2. }) + e,
-        1.,
-    );
+    let bksp = if jis { 14. } else { 13. };
+    add("BKSP", bksp, y, right - bksp, 1.);
     add("TAB", 0., y + 1., 1.5, 1.);
     for i in 1..=12 {
         add(&format!("AD{i:02}"), 0.5 + i as f32, y + 1., 1., 1.);
     }
     if iso || jis {
-        add("RTRN", 13.5, y + 1., 1.5 + e, 2.);
+        add("RTRN", 13.5, y + 1., right - 13.5, 2.);
     } else {
         add("BKSL", 13.5, y + 1., 1.5, 1.);
     }
@@ -157,13 +155,8 @@ pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType, stretch: f32) -> Vec<Key
     if jis {
         add("AB11", 12.25, y + 3., 1., 1.);
     }
-    add(
-        "RTSH",
-        if jis { 13.25 } else { 12.25 },
-        y + 3.,
-        (if jis { 1.75 } else { 2.75 }) + e,
-        1.,
-    );
+    let rtsh = if jis { 13.25 } else { 12.25 };
+    add("RTSH", rtsh, y + 3., right - rtsh, 1.);
     for (name, x) in [("LCTL", 0.), ("LWIN", 1.25), ("LALT", 2.5)] {
         add(name, x, y + 4., 1.25, 1.);
     }
@@ -180,7 +173,7 @@ pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType, stretch: f32) -> Vec<Key
     for (name, x) in [("RWIN", 11.25), ("MENU", 12.5)] {
         add(name, x, y + 4., 1.25, 1.);
     }
-    add("RCTL", 13.75, y + 4., 1.25 + e, 1.);
+    add("RCTL", 13.75, y + 4., right - 13.75, 1.);
     // F キーの段。どの種類も Esc と F1〜F12 を間を空けずに並べ、メインのキーの右端の 1u（伸ばした分も含む）に
     // パネルのボタン（閉じる）を置く。13 キーでは 2u 余るので、余りの 1u は Esc を伸ばして埋める（Esc は 2u）。
     add("ESC", 0., 0., 2., 1.);

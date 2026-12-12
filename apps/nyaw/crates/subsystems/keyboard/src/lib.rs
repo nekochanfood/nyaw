@@ -146,7 +146,11 @@ impl Database {
                 path.file_name().unwrap().to_string_lossy(),
                 std::process::id()
             ));
-            fs::write(&partial, bytes)?;
+            if let Err(error) = fs::write(&partial, bytes) {
+                // 途中まで書いた別名のファイルを残さない。
+                let _ = fs::remove_file(&partial);
+                return Err(error);
+            }
             if let Err(error) = fs::rename(&partial, &path) {
                 let _ = fs::remove_file(&partial);
                 // 置き換えられなくても（Windows で読み中など）、別のプロセスが同じ内容を書き終えていればよい。
