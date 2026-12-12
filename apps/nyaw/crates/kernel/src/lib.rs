@@ -920,13 +920,16 @@ impl<B: VrBackend> Kernel<B> {
                 Capture::Unavailable
             } else {
                 let view = backend.eye_view(vr::Eye::Left);
-                let region =
-                    view.and_then(|v| capture::project(self.overlay.hmd(), &v, &framed.corners()));
-                match (view, region) {
+                let head = self.overlay.hmd();
+                let projected = view.and_then(|v| capture::project(head, &v, &framed.corners()));
+                match (view, projected) {
                     (None, _) => Capture::Failed("the eye view is unknown".into()),
                     (_, None) => Capture::Failed("the frame is outside the view".into()),
-                    (Some(_), Some(region)) => match backend.mirror(vr::Eye::Left, region) {
-                        Ok(image) => Capture::Image(capture::shrink(image)),
+                    (Some(_), Some(p)) => match backend.mirror(vr::Eye::Left, p.region) {
+                        Ok(mut image) => {
+                            capture::mask(&mut image, p.region, &p.corners);
+                            Capture::Image(capture::shrink(image))
+                        }
                         Err(e) => Capture::Failed(e),
                     },
                 }

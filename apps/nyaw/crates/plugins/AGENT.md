@@ -163,14 +163,6 @@ OSC は OSCQuery で扱う（メンテナーの決定）。`plugin.toml` に `[o
 
 - テスト用: `apps/nyaw/plugins/tests/vrchat-chatbox`（`net.chanfoo.nyaw.test.vrchat-chatbox`）は、VRChat（OSCQuery で `VRChat-Client-<番号>` と名乗る）のチャットボックスへ文を送る（`/chatbox/input` に文、すぐに出すか、通知音を鳴らすか。打っている間は `/chatbox/typing`）。OSC を試すためのもので、同梱はしない。
 
-## QR コードリーダー（`capture` と `nyaw.qr`）
-
-`capture` の権限を宣言したプラグインに `nyaw.qr` を入れる。`nyaw.qr.on_scan(f)` を登録したプラグイン（`init.luau` を実行している間だけ登録できる）が動いている間、`qr::watch`（`start` が始める）が 100ms ごとに `PanelControl::frame_gesture` を立て、両手のグリップで枠を出せるようにする。
-
-- **読む**: フレームループがカーネルの写し取り（`Kernel::take_captures`）を `PanelControl::captures` に積み、`qr::watch` がそれを取り出して、絵から QR コードを別のスレッドで読む（`rqrr`。画像のクレートは入れない）。読んだ文字（`{ text = ... }`）か、読めなかった理由（`{ error = ... }`）を、`on_scan` を登録して動いているプラグインのすべてに渡す。渡す直前に今の許可を確かめ（`allowed_by`。通信と同じ規則）、引数を作れなければ（VM のメモリーが上限など）そのプラグインを止める。絵はプラグインに渡さない。
-- **使えるか**: `nyaw.qr.available()` は、今のランタイムで写し取れるか（`Kernel::capture_available`。OpenVR の Windows のときだけ真）。写し取れなければ枠を出さない。
-- **例**: `apps/nyaw/plugins/examples/qr-reader`（`net.chanfoo.nyaw.example.qr-reader`）は、読んだ文字を新しいものから 5 件出す。同梱はしない。
-
 ## 読み込みと読み直し
 
 インストール先と、`set_dev_dirs` で指定したフォルダー（`--plugins=<dir>`）の下の各フォルダーとパッケージを、1 つのプラグインとして読む。`start`（`app_shell` が呼ぶ）が、500ms ごとにファイルの更新時刻と大きさを別のスレッドで調べ、変わったものだけを読み直す（フォルダーは `os::tree_stamp`、`os::read_tree`、パッケージは `os::file_stamp`、`os::read_file`）。`init.luau` の実行はメインスレッドで行う。読み直すと、開いているページは描き直す。

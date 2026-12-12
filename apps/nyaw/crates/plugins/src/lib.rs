@@ -9,7 +9,6 @@ mod manifest;
 mod media;
 mod package;
 mod page;
-mod qr;
 mod storage;
 mod theme;
 mod tree;
@@ -436,7 +435,6 @@ pub fn start(cx: &mut App) {
     if let Some(dir) = installed {
         roots.push((dir, Source::Installed));
     }
-    qr::watch(cx);
     let data_dir = cx.global::<Plugins>().data_dir.clone();
     cx.spawn(async move |cx| {
         // 埋め込んだプラグインを先に読み、その ID を利用者のプラグインに使わせない（残した値は別のスレッドで読んでから）。
