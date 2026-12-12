@@ -355,6 +355,12 @@ pub fn run_shell(
                         }
                         // LOD・ポインタ状態・ドックヒント・角の線の色はそのパネル固有の状態。変更のたびに他パネルまで再描画させない。
                         let status = kernel.status(panel);
+                        // 出し直したら、隠している間に発行した読み戻しは捨てる（前の絵を新しい絵として送らない）。
+                        if before.as_ref().is_some_and(|b| b.hidden) && !status.hidden {
+                            discarding.insert(panel);
+                            collecting.remove(&panel);
+                            pending.remove(&panel);
+                        }
                         others = changed
                             && before.is_none_or(|b| {
                                 PanelStatus {

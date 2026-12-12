@@ -117,6 +117,9 @@ pub struct Panel {
     /// 出し直したが、新しい絵を待っていてまだ見せていない（待ち始めた時刻）。隠している間は描き直さないので、
     /// 手元の絵は隠す前のもの。絵が届くか [`REVEAL_WAIT`] が過ぎたら見せる。
     pub awaiting: Option<Instant>,
+    /// 最後の絵が画面の配信から届いた（[`Overlay::submit_owned`]・[`Overlay::submit_external`]）。配信は内容が変わるまで
+    /// 絵が届かないので、出し直しで待たせない。
+    streamed: bool,
     /// どの手のレーザーを描くパネルか。ヒット判定対象外で、配置は毎 tick 本層で決定する。
     pub pointer: Option<(Hand, Pointer)>,
     /// イン・アウトアニメーション有効。`Overlay::set_animated` で個別に無効化可能。
