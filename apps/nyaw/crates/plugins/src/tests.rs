@@ -2056,7 +2056,7 @@ fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) 
                             (true, serde_json::json!({ "inputs": inputs }))
                         }
                         "GetInputMute" => (true, serde_json::json!({ "inputMuted": false })),
-                        "ToggleRecord" | "SetCurrentProgramScene" | "ToggleInputMute" => {
+                        "StartRecord" | "SetCurrentProgramScene" | "ToggleInputMute" => {
                             (true, serde_json::Value::Null)
                         }
                         // リプレイバッファーは有効にしていない。
@@ -2068,7 +2068,7 @@ fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) 
                             "requestStatus": { "result": ok, "code": if ok { 100 } else { 604 } },
                             "responseData": data } }),
                     );
-                    if kind == "ToggleRecord" {
+                    if kind == "StartRecord" {
                         send(
                             &mut socket,
                             serde_json::json!({ "op": 5, "d": { "eventType": "RecordStateChanged",
@@ -2085,7 +2085,7 @@ fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) 
 }
 
 /// 同梱の OBS のコントローラーは、残した接続先へつなぎ、認証してから状態を読み、つながっている間だけバーに出る。
-/// シーンは OBS の画面と同じく上から並べ、録画のボタンで切り替えを頼む。
+/// シーンは OBS の画面と同じく上から並べ、録画のボタンで録画の開始を頼む。
 #[gpui::test]
 fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
     let (port, requests) = fake_obs("secret");
@@ -2134,10 +2134,10 @@ fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
     let mut seen = Vec::new();
     while let Ok(kind) = requests.recv_timeout(Duration::from_secs(5)) {
         seen.push(kind.clone());
-        if kind == "ToggleRecord" {
+        if kind == "StartRecord" {
             break;
         }
     }
-    assert!(seen.contains(&"ToggleRecord".to_string()), "{seen:?}");
+    assert!(seen.contains(&"StartRecord".to_string()), "{seen:?}");
     assert!(seen.contains(&"GetSceneList".to_string()), "{seen:?}");
 }
