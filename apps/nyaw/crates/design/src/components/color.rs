@@ -14,7 +14,7 @@ const SWATCH_RING: f32 = 3.0;
 const STRIP: f32 = 8.0;
 const STRIP_CELLS: usize = 36;
 /// スライダーのハンドルの半径（帯の両端をハンドルの動く範囲に合わせる）。
-const HANDLE_RADIUS: f32 = 10.0;
+const HANDLE_RADIUS: f32 = super::slider::HANDLE_WIDTH / 2.0;
 
 /// 色の見本のボタン: 丸いボタン（[`round_button`]）の中に `color` の丸。`selected` なら丸を輪で囲む。
 /// 色だけでは伝わらないので、色の名前 `name` を説明（ツールチップ）に出す。

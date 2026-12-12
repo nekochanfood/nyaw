@@ -1,4 +1,4 @@
-use design::{Theme, components::slider};
+use design::{Theme, components::slider, drive};
 use gpui::{
     Context, IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, PlatformInput,
     Render, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchPhase, Window, div, point,
@@ -125,13 +125,13 @@ fn pressing_the_groove_moves_the_handle_there_and_grabs_it(cx: &mut TestAppConte
     let (view, cx) = setup(cx);
     let s = cx.debug_bounds("s").unwrap();
     let at = |x: f32| point(s.origin.x + px(x), s.center().y);
-    // 移動幅 180px、始点はハンドルの半径（10px）の位置: x = 172px は値 0.9。
-    cx.simulate_mouse_down(at(172.0), MouseButton::Left, Modifiers::none());
+    // 移動幅は約 167.6px、始点はハンドルの幅の半分（約 16.2px）の位置: x = 167px は値 0.9。
+    cx.simulate_mouse_down(at(167.0), MouseButton::Left, Modifiers::none());
     assert!((view.read_with(cx, |v, _| v.0) - 0.9).abs() < 0.01);
     // そのままつかんでいる。
-    cx.simulate_mouse_move(at(46.0), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(at(49.7), MouseButton::Left, Modifiers::none());
     assert!((view.read_with(cx, |v, _| v.0) - 0.2).abs() < 0.01);
-    cx.simulate_mouse_up(at(46.0), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(at(49.7), MouseButton::Left, Modifiers::none());
     assert_eq!(view.read_with(cx, |v, _| v.1), 1);
 }
 
@@ -148,9 +148,9 @@ fn slide(at: gpui::Point<gpui::Pixels>, dx: f32, phase: TouchPhase) -> ScrollWhe
 fn touch_slide_on_the_handle_follows_the_finger(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx);
     let at = cx.debug_bounds("s-handle").unwrap().center();
-    // 長押しなしで、指の移動量の合計だけハンドルが動く（180px の移動幅で 18px = 0.1）。
-    cx.simulate_event(slide(at, 9.0, TouchPhase::Started));
-    cx.simulate_event(slide(at, 9.0, TouchPhase::Moved));
+    // 長押しなしで、指の移動量の合計だけハンドルが動く（約 167.6px の移動幅で 16.8px = 0.1）。
+    cx.simulate_event(slide(at, 8.4, TouchPhase::Started));
+    cx.simulate_event(slide(at, 8.4, TouchPhase::Moved));
     assert!((view.read_with(cx, |v, _| v.0) - 0.6).abs() < 0.01);
     // 行き過ぎても、指が戻れば戻る。
     cx.simulate_event(slide(at, 900.0, TouchPhase::Moved));
@@ -164,7 +164,7 @@ fn touch_slide_on_the_handle_follows_the_finger(cx: &mut TestAppContext) {
     cx.simulate_event(slide(at, 3.0, TouchPhase::Ended));
     assert_eq!(view.read_with(cx, |v, _| v.1), 1);
     let now = cx.debug_bounds("s-handle").unwrap().center();
-    cx.simulate_event(slide(now, -18.0, TouchPhase::Started));
+    cx.simulate_event(slide(now, -16.8, TouchPhase::Started));
     assert!((view.read_with(cx, |v, _| v.0) - 0.5).abs() < 0.01);
 }
 
@@ -187,7 +187,7 @@ fn grabbing_does_not_move_the_value(cx: &mut TestAppContext) {
     cx.simulate_mouse_down(edge, MouseButton::Left, Modifiers::none());
     assert_eq!(view.read_with(cx, |v, _| v.0), 0.5);
     cx.simulate_mouse_move(
-        point(edge.x + px(18.0), edge.y),
+        point(edge.x + px(16.8), edge.y),
         MouseButton::Left,
         Modifiers::none(),
     );
@@ -228,4 +228,38 @@ fn other_elements_ignore_the_pointer_while_grabbed(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(other, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
     assert_eq!(moved(cx, None), 2, "離した後");
+}
+
+#[gpui::test]
+fn halo_spreads_from_the_golden_ratio_handle_and_draws_back(cx: &mut TestAppContext) {
+    let (_, cx) = setup(cx);
+    cx.update(|_, cx| cx.set_global(design::Motion::default()));
+    drive::hold();
+    let handle = cx.debug_bounds("s-handle").unwrap();
+    let ratio = f32::from(handle.size.width) / f32::from(handle.size.height);
+    assert!((ratio - 1.618).abs() < 0.05, "{ratio}");
+    // 輪がハンドルの上へはみ出す量。
+    let spread = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, _| w.refresh());
+        cx.run_until_parked();
+        cx.debug_bounds("s-handle-halo")
+            .map_or(0.0, |halo| f32::from(handle.top() - halo.top()))
+    };
+    let later = |ms| drive::advance(std::time::Duration::from_millis(ms));
+    assert_eq!(spread(cx), 0.0);
+    cx.simulate_mouse_move(handle.center(), None, Modifiers::none());
+    spread(cx);
+    later(50);
+    let mid = spread(cx);
+    assert!(mid > 0.0 && mid < 5.0, "{mid}");
+    later(500);
+    assert_eq!(spread(cx), 5.0);
+    cx.simulate_mouse_move(point(px(0.0), px(0.0)), None, Modifiers::none());
+    spread(cx);
+    later(150);
+    let mid = spread(cx);
+    assert!(mid > 0.0 && mid < 5.0, "{mid}");
+    later(500);
+    assert_eq!(spread(cx), 0.0);
 }

@@ -173,7 +173,7 @@ mod tests {
             "つかむ音とレーザーを隠す依頼"
         );
 
-        // 移動幅 180px の 18px = 値 0.1 = 目盛り 2 つ。ポインタが先に行ってもホバー音は鳴らない。
+        // 移動幅は約 167.6px で、18px は値約 0.11 = 目盛り 2 つ。ポインタが先に行ってもホバー音は鳴らない。
         assert_eq!(send(cx, moved(18.0, true)), one(Cue::Tick(12)));
         assert_eq!(send(cx, moved(19.0, true)), silent, "同じ目盛りの中");
         assert_eq!(send(cx, moved(900.0, true)), one(Cue::Tick(TICKS)));
