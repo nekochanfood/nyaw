@@ -4,17 +4,24 @@
 
 ## 使い方
 
-1. nyaw を OpenXR のオーバーレイとして使える環境を用意します。主アプリと nyaw を同じ Linux ユーザー、同じネットワーク名前空間で動かします。
-2. 撮影を許可する主アプリ **1 本だけ** に次の環境変数を指定して起動します。シェル全体や nyaw には指定しません。
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:914c536fff00c1d9d1302c058c0c4a15bcaf62ecf5ef0a46c12c2dd720827d20 -->
+
+1. nyaw を OpenXR のオーバーレイとして使える環境を用意します。主アプリと nyaw を同じ Linux ユーザー、同じ `XDG_RUNTIME_DIR` で動かします。このディレクトリはそのユーザーが所有するモード `0700` の絶対パスで、両方のプロセスから同じパスで見える必要があります。nyaw の配布版は `$XDG_RUNTIME_DIR/nyaw-qr-v1.sock` で待ち受けます（デバッグビルドは `nyaw-dev-qr-v1.sock`）。
+2. 撮影を許可する主アプリ **1 本だけ** に次の環境変数を指定して起動します。`OPENXR_QR_SOCKET` には nyaw が待ち受けるパスと同じ値を指定します。シェル全体や nyaw には指定しません。
 
    ```sh
    XR_API_LAYER_PATH=/usr/lib/nyaw/openxr-qr \
    XR_ENABLE_API_LAYERS=XR_APILAYER_NYAW_qr \
+   OPENXR_QR_SOCKET="$XDG_RUNTIME_DIR/nyaw-qr-v1.sock" \
    hello_xr -g Vulkan2
    ```
 
    `hello_xr -g Vulkan2` を対象のコマンドに置き換えます。tar.gz 版は展開先の `nyaw` ディレクトリの絶対パスを指定します。AppImage 版は `--appimage-extract usr/lib/nyaw/openxr-qr` で取り出し、`squashfs-root/usr/lib/nyaw/openxr-qr` の絶対パスを使います。更新後は取り出し直してください。
 3. 主アプリがステレオの描画を始めると、nyaw のダッシュボードに QR コードのボタンが現れます。ボタンを押し、両手のグリップで QR コードを囲んでから放します。
+
+<!-- /coderabbit-ai-generated:v1 -->
 4. 無効にするには環境変数を外して主アプリを起動し直します。
 
 API Layer は主アプリのプロセス内で動きます。外部レイヤーの利用が認められているアプリに限って有効にしてください。有効な間は同じユーザーのプロセスが撮影を要求できます。要求時だけ画像を GPU から読み、無名のメモリファイルで受け渡します。撮影時には GPU の完了を待つため、描画が一時的に止まる場合があります。
@@ -41,7 +48,13 @@ cargo test -p vr --no-default-features --features openxr
 cargo test -p kernel capture
 ```
 
-実動作のテストでは、`XR_API_LAYER_PATH` に上の `target/openxr-qr` の絶対パスを指定して主アプリを起動します。左目の中央半分に文字列 `nyaw-openxr` の QR コード全体を余白込みで描き、nyaw を終了した状態で別の端末から次を実行します。テスト側には API Layer 用の環境変数を設定しません。
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:01eec4377b00fab942b22386401a18add8a804dcd57bd4415161e706c5cd4aeb -->
+
+実動作のテストでは、`XR_API_LAYER_PATH` に上の `target/openxr-qr` の絶対パスを指定し、`OPENXR_QR_SOCKET="$XDG_RUNTIME_DIR/app-dev-qr-v1.sock"` を指定して主アプリを起動します。テストはアプリ識別子 `app` で待ち受けるので、主アプリとテストで同じ `XDG_RUNTIME_DIR` を使います。左目の中央半分に文字列 `nyaw-openxr` の QR コード全体を余白込みで描き、nyaw を終了した状態で別の端末から次を実行します。テスト側には API Layer 用の環境変数を設定しません。
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```sh
 cargo test -p vr --no-default-features --features openxr reads_openxr_qr -- --ignored --nocapture

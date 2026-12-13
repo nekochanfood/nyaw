@@ -1,41 +1,119 @@
 //! Linux の主アプリに読み込ませた API Layer から左目の一部を受け取る。
 //! 1 接続につき 1 枚。古い要求の結果が次の撮影に混ざらないようにする。
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, IoSliceMut, Read, Write};
 use std::mem::MaybeUninit;
-use std::os::linux::net::SocketAddrExt;
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, FileTypeExt, MetadataExt};
 use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg, sockopt};
 use rustix::process::geteuid;
 
 use crate::{MirrorImage, MirrorRead};
 
+struct Listener {
+    path: PathBuf,
+    socket: UnixListener,
+    _lock: File,
+}
+
+impl Listener {
+    fn bind(runtime: &Path, app: os::AppInfo) -> io::Result<Self> {
+        let metadata = fs::symlink_metadata(runtime)?;
+        if !runtime.is_absolute()
+            || !metadata.is_dir()
+            || metadata.uid() != geteuid().as_raw()
+            || metadata.mode() & 0o777 != 0o700
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "XDG_RUNTIME_DIR must be an absolute, user-owned directory with mode 0700",
+            ));
+        }
+        let path = runtime.join(format!("{}-qr-v1.sock", app.config_name()));
+        let address = SocketAddr::from_pathname(&path)?;
+        // プロセスが異常終了しても、次の待受はロックを取って古いソケットを除去できる。
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path.with_extension("lock"))?;
+        lock.try_lock()?;
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type().is_socket() => fs::remove_file(&path)?,
+            Ok(_) => return Err(io::Error::new(io::ErrorKind::AlreadyExists, "not a socket")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        let socket = UnixListener::bind_addr(&address)?;
+        let listener = Self {
+            path,
+            socket,
+            _lock: lock,
+        };
+        listener.socket.set_nonblocking(true)?;
+        Ok(listener)
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        // ロックを保持している間に名前を解放する。
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Source {
-    listener: Option<UnixListener>,
+    enabled: bool,
+    retry: Option<Instant>,
+    listener: Option<Listener>,
     peer: Option<UnixStream>,
 }
 
 impl Source {
     pub(super) fn new(enabled: bool) -> Self {
-        let mut source = Self::default();
-        if enabled {
-            let name = format!("nyaw-qr-v1-{}", geteuid().as_raw());
-            source.listener = SocketAddr::from_abstract_name(name)
-                .and_then(|addr| UnixListener::bind_addr(&addr))
-                .and_then(|listener| {
-                    listener.set_nonblocking(true)?;
-                    Ok(listener)
-                })
-                .ok();
-        }
+        let mut source = Self {
+            enabled,
+            ..Self::default()
+        };
+        source.ensure_listener();
         source
     }
 
+    fn ensure_listener(&mut self) {
+        if !self.enabled || self.listener.is_some() {
+            return;
+        }
+        let now = Instant::now();
+        if self.retry.is_some_and(|retry| now < retry) {
+            return;
+        }
+        let result = std::env::var_os("XDG_RUNTIME_DIR")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "XDG_RUNTIME_DIR is unset"))
+            .and_then(|runtime| Listener::bind(Path::new(&runtime), os::app()));
+        match result {
+            Ok(listener) => {
+                self.listener = Some(listener);
+                self.retry = None;
+            }
+            Err(error) => {
+                if self.retry.is_none() {
+                    logger::warn!(
+                        "could not bind the OpenXR capture socket; will retry",
+                        error = error
+                    );
+                }
+                self.retry = Some(now + Duration::from_secs(1));
+            }
+        }
+    }
+
     pub(super) fn poll(&mut self) {
+        self.ensure_listener();
         let Some(listener) = &self.listener else {
             return;
         };
@@ -46,7 +124,7 @@ impl Source {
             }
             self.peer = None;
         }
-        if let Ok((peer, _)) = listener.accept()
+        if let Ok((peer, _)) = listener.socket.accept()
             && sockopt::socket_peercred(&peer).is_ok_and(|c| c.uid == geteuid())
             && peer.set_nonblocking(true).is_ok()
         {
@@ -143,7 +221,7 @@ mod tests {
         let (peer, mut layer) = UnixStream::pair().unwrap();
         let mut source = Source {
             peer: Some(peer),
-            listener: None,
+            ..Source::default()
         };
         let read = source.begin([0.26, 0.5, 0.74, 1.0]).unwrap();
         assert!(!source.ready());
@@ -182,18 +260,32 @@ mod tests {
 
     #[test]
     fn capture_is_available_only_while_a_layer_is_connected() {
-        // 実際に動いている nyaw と別の抽象ソケットを使う。
-        let addr =
-            SocketAddr::from_abstract_name(format!("nyaw-qr-test-{}", std::process::id())).unwrap();
-        let listener = UnixListener::bind_addr(&addr).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let mut source = Source {
-            listener: Some(listener),
-            peer: None,
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+        let runtime = std::env::temp_dir().join(format!("xr-qr-{}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&runtime).unwrap();
+        let app = os::AppInfo {
+            id: "capture-test",
+            ..os::AppInfo::UNNAMED
         };
+        let path = runtime.join(format!("{}-qr-v1.sock", app.config_name()));
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o770)).unwrap();
+        assert_eq!(
+            Listener::bind(&runtime, app).err().unwrap().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+
+        // 異常終了で残ったソケットを回収するが、稼働中の待受は置き換えない。
+        drop(UnixListener::bind(&path).unwrap());
+        let mut source = Source {
+            listener: Some(Listener::bind(&runtime, app).unwrap()),
+            ..Source::default()
+        };
+        assert!(Listener::bind(&runtime, app).is_err());
         source.poll();
         assert!(!source.ready());
-        let layer = UnixStream::connect_addr(&addr).unwrap();
+        let layer = UnixStream::connect(&path).unwrap();
         source.poll();
         assert!(source.ready());
         source.poll();
@@ -201,6 +293,9 @@ mod tests {
         drop(layer);
         source.poll();
         assert!(!source.ready());
+        drop(source);
+        assert!(!path.exists());
+        fs::remove_dir_all(runtime).unwrap();
     }
 
     #[test]

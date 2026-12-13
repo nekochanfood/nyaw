@@ -9,9 +9,10 @@
 #include <cerrno>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -59,16 +60,35 @@ bool crop(const XrRect2Di &rect, const float *request, Region &r) {
     return r.width && r.height && r.width <= 4096 && r.height <= 4096;
 }
 
-// 一時資源を撮影の成否によらず返す。
 struct Readback {
     VkDevice device;
     VkCommandPool pool{};
     VkBuffer buffer{};
     VkDeviceMemory memory{};
+    VkFence fence{};
+    bool pending{};
+
+    bool wait() {
+        auto result = vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
+        // デバイス消失は、保留中の処理に関する Vulkan の資源破棄条件も満たす。
+        pending = result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST;
+        return result == VK_SUCCESS;
+    }
+
     ~Readback() {
-        vkDestroyCommandPool(device, pool, nullptr);
-        vkDestroyBuffer(device, buffer, nullptr);
-        vkFreeMemory(device, memory, nullptr);
+        // 撮影が失敗しても、コピー元を xrReleaseSwapchainImage に返す前に処理の終了を待つ。
+        while (pending) {
+            usleep(1000);
+            wait();
+        }
+        if (fence)
+            vkDestroyFence(device, fence, nullptr);
+        if (pool)
+            vkDestroyCommandPool(device, pool, nullptr);
+        if (buffer)
+            vkDestroyBuffer(device, buffer, nullptr);
+        if (memory)
+            vkFreeMemory(device, memory, nullptr);
     }
 
     bool allocate(VkPhysicalDevice physical, VkDeviceSize size) {
@@ -142,8 +162,13 @@ struct Readback {
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &cb;
-        if (vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS ||
-            vkQueueWaitIdle(queue) != VK_SUCCESS)
+        VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if (vkCreateFence(device, &fi, nullptr, &fence) != VK_SUCCESS)
+            return false;
+        if (vkQueueSubmit(queue, 1, &submit, fence) != VK_SUCCESS)
+            return false;
+        pending = true;
+        if (!wait())
             return false;
         void *pixels;
         if (vkMapMemory(device, memory, 0, size, 0, &pixels) != VK_SUCCESS)
@@ -161,6 +186,7 @@ struct Readback {
 
 struct Capture {
     Fd peer, image;
+    std::optional<Region> request;
     Clock::time_point retry{};
     XrSwapchainSubImage left{};
     XrGraphicsBindingVulkanKHR gpu{};
@@ -176,16 +202,23 @@ struct Capture {
     void disconnect() {
         peer.reset();
         image.reset();
+        request.reset();
         left = {};
     }
     void connect_if_needed() {
         if (peer.fd >= 0 || Clock::now() < retry)
             return;
         retry = Clock::now() + 500ms;
-        peer.reset(socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
         sockaddr_un addr{};
+        const char *path = std::getenv("OPENXR_QR_SOCKET");
+        if (!path || path[0] != '/')
+            return;
+        const size_t n = strlen(path);
+        if (n >= sizeof addr.sun_path)
+            return;
         addr.sun_family = AF_UNIX;
-        int n = snprintf(addr.sun_path + 1, sizeof(addr.sun_path) - 1, "nyaw-qr-v1-%u", geteuid());
+        memcpy(addr.sun_path, path, n + 1);
+        peer.reset(socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
         ucred cred{};
         socklen_t len = sizeof cred;
         if (peer.fd < 0 ||
@@ -198,23 +231,23 @@ struct Capture {
     void before_release(Chain &c) {
         if (peer.fd < 0 || left.swapchain != c.handle)
             return;
-        // 同じフレームで再度解放された場合、先の画像は提出されない。
-        if (image.fd >= 0) {
-            disconnect();
-            return;
+        if (!request) {
+            float bounds[4];
+            auto n = recv(peer.fd, bounds, sizeof bounds, MSG_DONTWAIT);
+            if (n < 0 && (errno == EAGAIN || errno == EINTR))
+                return;
+            Region r{};
+            if (n != sizeof bounds || !crop(left.imageRect, bounds, r)) {
+                disconnect();
+                return;
+            }
+            request = r;
         }
-        float request[4];
-        auto n = recv(peer.fd, request, sizeof request, MSG_DONTWAIT);
-        if (n < 0 && (errno == EAGAIN || errno == EINTR))
-            return;
-        Region r{};
-        if (n != sizeof request || !crop(left.imageRect, request, r)) {
-            disconnect();
-            return;
-        }
+        // 同じフレームで対象が再度解放されたら、最後の画像だけを返す。
         image.reset(memfd_create("nyaw-qr", MFD_CLOEXEC));
+        Readback readback{gpu.device};
         if (image.fd < 0 ||
-            !Readback{gpu.device}.copy(gpu, c.images[c.indices[c.first]].image, left, r, c.bgra, image.fd))
+            !readback.copy(gpu, c.images[c.indices[c.first]].image, left, *request, c.bgra, image.fd))
             disconnect();
     }
 
