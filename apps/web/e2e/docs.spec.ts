@@ -1165,6 +1165,19 @@ test("入れ子のカテゴリを閉じると、線はパネルと一緒にそ�
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
 });
 
+/** 「For users」の線が開いているページの点で止まり、入れ子のカテゴリを開く動きも終わるまで待つ */
+async function waitLineStill(page: Page, list: ReturnType<Page["locator"]>) {
+  const height = () => usersLine(list).evaluate((el) => el.getBoundingClientRect().height);
+  await expect
+    .poll(async () => {
+      const first = await height();
+      await page.waitForTimeout(300);
+      return first === (await height()) && (await lineEnd(list)) <= 1;
+    })
+    .toBe(true);
+  return height();
+}
+
 /** 描画のたびに、「For users」の線の長さを時刻と一緒に記録する */
 const recordLengths = (list: ReturnType<Page["locator"]>) =>
   usersLine(list).evaluate((el) => {
@@ -1198,8 +1211,7 @@ test("下のページから入れ子のカテゴリの中のページへ移る�
   await gotoMoving(page, "/en/docs/updates");
   const list = page.locator("#docs-sidebar");
   await openCategory(list, "Features");
-  await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
-  const before = await usersLine(list).evaluate((el) => el.getBoundingClientRect().height);
+  const before = await waitLineStill(page, list);
   await fixFrameTime(page);
   await recordLengths(list);
   await list.getByRole("link", { name: "Virtual keyboard" }).click();
@@ -1219,8 +1231,7 @@ test("上のページから入れ子のカテゴリの中のページへ移る�
   await gotoMoving(page, "/en/docs/installation");
   const list = page.locator("#docs-sidebar");
   await openCategory(list, "Features");
-  await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
-  const before = await usersLine(list).evaluate((el) => el.getBoundingClientRect().height);
+  const before = await waitLineStill(page, list);
   const stop = await featuresStop(list);
   await fixFrameTime(page);
   await recordLengths(list);

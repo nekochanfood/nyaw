@@ -22,7 +22,7 @@ const CATEGORY_ROW = 36;
 /**
  * カテゴリの中で点を持つ項目（入れ子のカテゴリの中を含む）の、画面の上からの並び（項目の $id）と、線の始まり
  * から各点の中心までの距離（px）。行は折り返すことがあり、入れ子のカテゴリは開閉するので、実際の配置から測る。
- * 開閉の動きの途中のパネルの中の点は、パネルの下端（の行の点の位置）より下に置かない。閉じていく入れ子の
+ * 開閉の動きの途中の入れ子のカテゴリのパネルの中の点は、パネルの下端（の行の点の位置）より下に置かない。閉じていく入れ子の
  * カテゴリの中を線が指すときは、線がパネルと一緒に縮み、閉じ終えるとそのカテゴリの点に重なる。
  * `initial` は、測るまで（サーバーの描画とハイドレーション）の並び。戻り値の `measure` は、入れ子のカテゴリを
  * 開閉したときに、画面を描く前に測り直す（線の先がその描画のうちに新しい並びの点へ向かう）
@@ -41,9 +41,10 @@ export function useFlatStops(open: boolean, initial: () => string[]) {
       const nextIds = items.map((item) => item.dataset.navItem ?? "");
       const next = items.map((item) => {
         let middle = item.getBoundingClientRect().top - top + DOT_MIDDLE;
+        // このカテゴリ自身のパネルは除く（閉じる動きの間は、線を CategoryLine の maxHeight で縮める）
         for (
           let panel = item.parentElement?.closest("[data-nav-panel]");
-          panel && el.contains(panel);
+          panel && el.contains(panel) && panel.parentElement !== el;
           panel = panel.parentElement?.closest("[data-nav-panel]")
         ) {
           middle = Math.min(middle, panel.getBoundingClientRect().bottom - top - DOT_MIDDLE);
