@@ -1,5 +1,4 @@
-//! 両手のグリップの枠の中を写し取る（QR コードリーダーのため）。枠の四隅を左目に投影した範囲を、ランタイムが合成した
-//! 絵から読む。合成の絵を読めるのは OpenVR（Windows）だけで、ほかのランタイムでは使えないことを返す。
+//! 両手のグリップの枠の四隅を左目に投影し、合成画像または主アプリの画像から枠の中を写し取る。
 
 use subsystems::vr::{EyeView, MirrorImage, Pose, Vec2, Vec3};
 
@@ -8,7 +7,7 @@ use subsystems::vr::{EyeView, MirrorImage, Pose, Vec2, Vec3};
 pub enum Capture {
     /// 枠の中の絵（RGBA8）。
     Image(MirrorImage),
-    /// このランタイムでは写し取れない（OpenXR など）。
+    /// このランタイムでは写し取れない。
     Unavailable,
     /// 写し取れなかった（理由）。
     Failed(String),

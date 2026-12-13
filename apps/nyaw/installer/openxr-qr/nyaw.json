@@ -1,0 +1,10 @@
+{
+  "file_format_version": "1.0.0",
+  "api_layer": {
+    "name": "XR_APILAYER_NYAW_qr",
+    "library_path": "./libnyaw_qr.so",
+    "api_version": "1.1",
+    "implementation_version": "1",
+    "description": "nyaw left-eye QR capture (Linux Vulkan)"
+  }
+}

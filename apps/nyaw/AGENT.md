@@ -249,6 +249,8 @@ panels::run_shell
 
 ### Linux の配布
 
+- **OpenXR の QR コード読み取り**: [明示 API Layer](installer/openxr-qr/README.md) は主アプリのプロセスで動かす。システムには登録せず `libnyaw_qr.so` と `nyaw.json` を同梱する。tar.gz は更新時にファイルごとに置き換えるため直下に、それ以外は `usr/lib/nyaw/openxr-qr` に置く。
+
 `installer/linux.sh` がリリースビルドから AppImage、tar.gz、deb、rpm、pkg.tar.zst を作成し、`.github/workflows/linux.yml` が CI で実行する。deb、rpm、pkg.tar.zst の定義は `installer/nfpm.yaml` にまとめる。
 
 - **ビルド環境**: CI は、形式ごとのディストリビューションのコンテナで並列にビルドする。AppImage、tar.gz、deb は Debian 12、rpm は Fedora、pkg.tar.zst は Arch Linux でビルドする。ビルドした環境より古い glibc では起動できないため、各パッケージはバイナリが参照する最も新しい glibc の版を依存関係に記載する。広い環境を対象とする AppImage と tar.gz は、最も古い Debian 12（glibc 2.36）でビルドする。Debian 12 では、PipeWire の Rust のバインディングは、Debian 12 標準の 0.3.65 のヘッダーにない定数を参照するため、PipeWire の開発パッケージは `bookworm-backports` から導入する。実行時には標準の PipeWire を使える（`linux.yml` が確認する）。

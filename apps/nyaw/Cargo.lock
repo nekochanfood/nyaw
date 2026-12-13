@@ -7368,6 +7368,8 @@ dependencies = [
  "pixels",
  "pollster 1.0.3",
  "raw-window-handle",
+ "rqrr",
+ "rustix",
  "serde_json",
  "wgpu 30.0.2",
  "windows 0.61.3",

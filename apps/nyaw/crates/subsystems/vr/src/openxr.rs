@@ -2,6 +2,9 @@
 //! 入力はインタラクションプロファイルごとに推奨バインドしたアクションセット。
 //! 描画は Vulkan（XR_KHR_vulkan_enable2）のスワップチェーンへ書き込む。
 
+#[cfg(target_os = "linux")]
+mod mirror;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -257,6 +260,8 @@ pub(crate) struct OpenXrBackend {
     runtime_name: String,
     /// システム（HMD）の名前。診断出力で使う。
     system_name: String,
+    #[cfg(target_os = "linux")]
+    mirror: mirror::Source,
     /// 両目に映る範囲（最初に目の位置が取得できたフレームで読み取る）。
     fov: Option<crate::Fov>,
     gpu: Gpu,
@@ -490,6 +495,8 @@ impl OpenXrBackend {
             waiter,
             session,
             running: false,
+            #[cfg(target_os = "linux")]
+            mirror: mirror::Source::new(!standalone),
             fov: None,
             in_frame: None,
             period: None,
@@ -1117,6 +1124,48 @@ impl VrBackend for OpenXrBackend {
         self.fov
     }
 
+    #[cfg(target_os = "linux")]
+    fn can_mirror(&self) -> bool {
+        self.mirror.ready()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn eye_view(&self, eye: crate::Eye) -> Option<crate::EyeView> {
+        let (flags, views) = self
+            .session
+            .locate_views(
+                xr::ViewConfigurationType::PRIMARY_STEREO,
+                self.in_frame?,
+                &self.view,
+            )
+            .ok()?;
+        if !flags
+            .contains(xr::ViewStateFlags::POSITION_VALID | xr::ViewStateFlags::ORIENTATION_VALID)
+        {
+            return None;
+        }
+        let v = views.get(usize::from(matches!(eye, crate::Eye::Right)))?;
+        Some(crate::EyeView {
+            to_head: from_posef(v.pose),
+            left: v.fov.angle_left.tan(),
+            right: v.fov.angle_right.tan(),
+            up: v.fov.angle_up.tan(),
+            down: v.fov.angle_down.tan(),
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn begin_mirror(
+        &mut self,
+        eye: crate::Eye,
+        region: [f32; 4],
+    ) -> Result<crate::MirrorRead, String> {
+        if !matches!(eye, crate::Eye::Left) {
+            return Err("only the left OpenXR view can be captured".into());
+        }
+        self.mirror.begin(region)
+    }
+
     fn scene_apps(&mut self) -> Vec<u32> {
         self.clients.pids()
     }
@@ -1177,6 +1226,8 @@ impl VrBackend for OpenXrBackend {
         }
         let time = state.predicted_display_time;
         self.in_frame = Some(time);
+        #[cfg(target_os = "linux")]
+        self.mirror.poll();
         self.period = u64::try_from(state.predicted_display_period.as_nanos())
             .ok()
             .filter(|&nanos| nanos > 0)

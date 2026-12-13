@@ -73,7 +73,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            build-essential ca-certificates cmake curl git pkg-config squashfs-tools unzip zsync \
+            libvulkan-dev build-essential ca-certificates cmake curl git pkg-config squashfs-tools unzip zsync \
             libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev libx11-dev libxkbcommon-dev
           # PipeWire の Rust のバインディングは、Debian 12 の 0.3.65 のヘッダーにない定数を参照するため、
           # 開発パッケージは backports から導入する。起動できる PipeWire の版は smoke ジョブで確認する
@@ -85,14 +85,14 @@ jobs:
         working-directory: /
         run: |
           dnf install -y --setopt=install_weak_deps=False \
-            binutils cmake curl gcc gcc-c++ git make pkgconf-pkg-config unzip \
+            vulkan-loader-devel vulkan-headers binutils cmake curl gcc gcc-c++ git make pkgconf-pkg-config unzip \
             alsa-lib-devel clang-devel fontconfig-devel freetype-devel libX11-devel libxkbcommon-devel pipewire-devel
       - name: Install the build dependencies (Arch Linux)
         if: matrix.distro == 'arch'
         working-directory: /
         run: |
           pacman -Syu --noconfirm --needed \
-            base-devel cmake curl git unzip \
+            vulkan-headers vulkan-icd-loader base-devel cmake curl git unzip \
             alsa-lib clang fontconfig freetype2 libx11 libxkbcommon pipewire
       - uses: actions/checkout@v7
         with:

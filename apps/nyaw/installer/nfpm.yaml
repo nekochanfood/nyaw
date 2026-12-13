@@ -14,6 +14,10 @@ license: MPL-2.0
 umask: 0o022
 
 contents:
+  - src: ./openxr-qr/nyaw.json
+    dst: /usr/lib/nyaw/openxr-qr/nyaw.json
+  - src: ./openxr-qr/libnyaw_qr.so
+    dst: /usr/lib/nyaw/openxr-qr/libnyaw_qr.so
   - src: ./nyaw
     dst: /usr/lib/nyaw/nyaw
     file_info:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Linux の配布物を作成する。`cargo build --release` の後に実行する（CI は .github/workflows/linux.yml）。
 # 引数は作成する形式（appimage、tar、deb、rpm、pacman）。省略した場合はすべて作成する。
-# 必要なコマンドは curl、tar、objdump（binutils）と、AppImage の場合は mksquashfs（squashfs-tools）、
+# C++17 と Vulkan の開発パッケージが必要。必要なコマンドは curl、tar、objdump（binutils）と、AppImage の場合は mksquashfs（squashfs-tools）、
 # zsyncmake（zsync）、readelf。同梱の方針と更新情報は AGENT.md の「Linux の配布」。
 # 出力は target/installer/ の次のファイル:
 #   nyaw-<バージョン>-x86_64.AppImage、同 .AppImage.zsync、同 .tar.gz、同 .rpm、同 .pkg.tar.zst、nyaw-<バージョン>-amd64.deb
@@ -53,6 +53,20 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$output"
 
+# 明示 API Layer はアプリごとに利用者が有効にする。システムには登録しない。
+# 古いディストリビューションにはローダーとの交渉用のヘッダーがないため版を固定する。
+sdk=$tools/OpenXR-SDK-1.1.53.tar.gz
+fetch "$sdk" "https://codeload.github.com/KhronosGroup/OpenXR-SDK/tar.gz/refs/tags/release-1.1.53" \
+  3ccd6835e213e3226e828660b80b8e2178f1571ba743f16088c942ebce84f6ef
+tar -xzf "$sdk" -C "$work" --strip-components=1 OpenXR-SDK-release-1.1.53/include
+c++ -std=c++17 -I"$work/include" "$installer/openxr-qr/tests.cpp" -lvulkan -o "$work/test-openxr-qr"
+"$work/test-openxr-qr"
+layer=$work/openxr-qr
+mkdir "$layer"
+c++ -std=c++17 -O2 -fvisibility=hidden -fPIC -shared -I"$work/include" \
+  "$installer/openxr-qr/layer.cpp" -lvulkan -o "$layer/libnyaw_qr.so"
+install -m644 "$installer/openxr-qr/nyaw.json" "$layer/nyaw.json"
+
 # すべての形式に含めるファイル
 files=$work/files
 install -Dm755 "$target/release/nyaw" "$files/nyaw"
@@ -85,6 +99,7 @@ build_appimage() {
     "https://github.com/AppImage/type2-runtime/releases/download/$RUNTIME_VERSION/runtime-x86_64" "$RUNTIME_SHA256"
   dir=$work/nyaw.AppDir
   install -Dm755 -t "$dir/usr/bin" "$files/nyaw"
+  install -Dm644 -t "$dir/usr/lib/nyaw/openxr-qr" "$layer"/*
   install -m644 -t "$dir/usr/bin" "$files/libphonon.so"
   for doc in "${docs[@]}"; do
     install -Dm644 -t "$dir/usr/share/doc/nyaw" "$files/$doc"
@@ -122,6 +137,8 @@ build_appimage() {
 # 展開した nyaw ディレクトリから起動する。update-info はアプリの更新が参照する
 build_tar() {
   mkdir -p "$work/tar/nyaw"
+  # 更新処理は直下のファイル単位で置き換える。空でないディレクトリは置き換えられない。
+  cp -p "$layer"/* "$work/tar/nyaw/"
   cp -p "$files"/* "$work/tar/nyaw/"
   package_info 'nyaw-*-x86_64.tar.gz' > "$work/tar/nyaw/update-info"
   echo "update information (tar): $(cat "$work/tar/nyaw/update-info")"
@@ -143,6 +160,7 @@ build_package() {
   # nfpm の作業ファイルが tar.gz などに混ざらないよう、形式ごとのディレクトリで作成する
   local dir=$work/package-$2
   mkdir -p "$dir"
+  cp -r "$layer" "$dir/"
   cp -p "$files"/* "$dir/"
   package_info "nyaw-*-$3" > "$dir/update-info"
   sed "s/@GLIBC@/$glibc/g" "$installer/nfpm.yaml" > "$dir/nfpm.yaml"
