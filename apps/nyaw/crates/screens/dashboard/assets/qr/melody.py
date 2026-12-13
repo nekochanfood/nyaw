@@ -1,4 +1,4 @@
-"""QR コードリーダーの成功音と失敗音を、ダッシュボードを開く音（dashboard_open.wav）を音源にして作る。
+"""QR コードリーダーの成功音と失敗音を、ダッシュボードを開閉する音を音源にして作る。
 
 音源の頭の部分を、音の高さ（再生速度）を変えて並べ、メロディーにする。
     python melody.py    # このフォルダーに success.wav と failure.wav を書く
@@ -9,7 +9,8 @@ import wave
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE.parent / "dashboard_open.wav"
+OPEN = HERE.parent / "dashboard_open.wav"
+CLOSE = HERE.parent / "dashboard_close.wav"
 RATE = 44100
 # 音源から使う長さ（秒）と、終わりのフェードの長さ（秒）。
 NOTE = 0.32
@@ -61,14 +62,16 @@ def write(path, samples):
 
 
 def main():
-    source = read(SOURCE)
+    source = read(OPEN)
     peak = max(abs(v) for v in source)
     # 成功: 長調の分散和音で上がる（ド・ミ・ソ・ド）。
     up = [(0.0, 1.0), (0.07, 1.26), (0.14, 1.5), (0.21, 2.0)]
-    # 失敗: 短 3 度ずつ、ゆっくり下がる。
-    down = [(0.0, 1.0), (0.16, 0.84)]
     write(HERE / "success.wav", render(source, up, peak))
-    write(HERE / "failure.wav", render(source, down, peak))
+
+    # 失敗: 閉じる音で「ミ・ド・ラ」と下がる。最後の音の前に少し間を置く。
+    down = [(0.0, 2 ** (4 / 12)), (0.075, 1.0), (0.19, 2 ** (-3 / 12))]
+    # 成功音と同じ -30.2 LUFS に合わせるため、ピークを 0.8 dB 下げる。
+    write(HERE / "failure.wav", render(read(CLOSE), down, peak * 10 ** (-0.8 / 20)))
 
 
 if __name__ == "__main__":

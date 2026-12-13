@@ -47,7 +47,7 @@ const STRETCH_MIN: f32 = 0.07;
 const STRETCH_MAX: f32 = 0.8;
 /// 枠を確定したときのシャッター音。グリップを放す音より 5 dB 大きくした。
 const SHUTTER_SOUND: &[u8] = include_bytes!("../assets/qr/shutter.wav");
-/// 読めたときと読めなかったときの音（ダッシュボードを開く音を音源にしたメロディー。`assets/qr/melody.py` で作る）。
+/// 読めたときと読めなかったときの音（ダッシュボードの開閉音を使ったメロディー。`assets/qr/melody.py` で作る）。
 const SUCCESS_SOUND: &[u8] = include_bytes!("../assets/qr/success.wav");
 const FAILURE_SOUND: &[u8] = include_bytes!("../assets/qr/failure.wav");
 
