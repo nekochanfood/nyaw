@@ -22,7 +22,7 @@ fn hand(kernel: &mut Kernel<MockBackend>, to: Vec3, grab: bool) {
 
 /// ドック中の画面を手で引き抜き、再び近づけて離すとドック状態の記録（[`docked`]）が追従する。
 /// 着脱音は、掴んだまま抜けた・吸い付いたときに画面から鳴る（吸い付けては引き抜き直すたびに鳴り、離したときは鳴らない）。
-/// [`dock`] で装着したとき（バーのボタンによる切り替え）は鳴らない。
+/// まだ描いていない画面を [`dock`] で装着したとき（開いたばかりの画面をはめる）は鳴らない。
 #[gpui::test]
 fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut TestAppContext) {
     cx.update(crate::install);
@@ -81,6 +81,68 @@ fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut Tes
     hand(&mut kernel, slot, false);
     assert_eq!(kernel.panel(screen).parent.map(|p| p.panel), Some(bar));
     assert_eq!(sync(&mut kernel, cx), (Some(screen), vec![]));
+}
+
+/// 独立した画面を、バーのボタンで呼び戻す（[`dock`]）と、手やメニューではめたときと同じく装着音がその画面から鳴る。
+/// 格納して隠していた画面を出し直すとき（バーのボタンによる画面の切り替え）は鳴らない。
+#[gpui::test]
+fn calling_a_free_screen_back_to_the_dock_plays_the_dock_sound(cx: &mut TestAppContext) {
+    cx.update(crate::install);
+    let mut kernel = Kernel::with_backend(MockBackend::default(), Default::default());
+    let at = |y: f32| Pose::new(Vec3::new(0.0, y, -1.0), Quat::IDENTITY);
+    let bar = kernel
+        .add_panel("bar", at(-0.3), Vec2::new(1.0, 0.1), (1000, 100))
+        .unwrap();
+    let screen = kernel
+        .add_panel("screen", at(0.0), Vec2::new(0.4, 0.3), (400, 300))
+        .unwrap();
+    kernel.apply(screen, PanelCommand::Animated(false));
+    kernel.apply(screen, PanelCommand::Dockable(true));
+    // 依頼を反映し、そこで起きた着脱を受け取るまで 2 回反映して、画面へキューイングされた着脱音を返す。
+    let sync = |kernel: &mut Kernel<MockBackend>, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let mut sounds = Vec::new();
+            for _ in 0..2 {
+                sync_panel(kernel, bar, cx);
+                let queued = &cx.default_global::<PanelControl>().panels[&screen].commands;
+                sounds.extend(queued.iter().filter_map(|c| match c {
+                    PanelCommand::Play(kernel::audio::Sound::Wav(w), _)
+                        if *w == DOCK_SOUND || *w == UNDOCK_SOUND =>
+                    {
+                        Some(*w)
+                    }
+                    _ => None,
+                }));
+                sync_panel(kernel, screen, cx);
+            }
+            sounds
+        })
+    };
+    cx.update(|cx| {
+        offer_dock(bar, 0.0, cx);
+        dock(screen, cx);
+    });
+    assert!(sync(&mut kernel, cx).is_empty(), "描いていない画面");
+    kernel.submit(screen, 1, 1, &[255; 4]);
+    cx.update(|cx| undock(screen, cx));
+    assert!(
+        sync(&mut kernel, cx).is_empty(),
+        "取り外しは呼んだ側が鳴らす"
+    );
+    cx.update(|cx| dock(screen, cx));
+    assert_eq!(sync(&mut kernel, cx), vec![DOCK_SOUND]);
+    assert_eq!(cx.update(|cx| docked(cx)), Some(screen));
+    // 隠してから外し（格納）、はめ直してから出す（バーのボタンで出し直す）ときは鳴らない。
+    cx.update(|cx| {
+        command(screen, PanelCommand::Hide(true), cx);
+        undock(screen, cx);
+    });
+    assert!(sync(&mut kernel, cx).is_empty());
+    cx.update(|cx| {
+        dock(screen, cx);
+        command(screen, PanelCommand::Hide(false), cx);
+    });
+    assert!(sync(&mut kernel, cx).is_empty());
 }
 
 /// パネルを掴むと掴んだ音が、離すと離した音がそのパネルから鳴る。掴み続けている間は鳴らない。

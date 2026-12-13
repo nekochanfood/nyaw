@@ -247,6 +247,53 @@ fn docking_from_the_dashboard_overshoots_and_settles() {
     assert!(last < 1e-4, "{last}");
 }
 
+/// 見えている独立した画面を、掴まずにはめる（ダッシュボードのバーやナビゲーションバーのメニューで呼び戻す）と、
+/// 呼び出し元によらず装着音を鳴らさせる。隠れている画面（格納した配信）と、まだ描いていない画面（開いたばかり）は、
+/// 目に見えて移らないので鳴らさせない。
+#[test]
+fn docking_a_visible_free_screen_without_holding_it_announces_the_snap() {
+    let (mut vr, mut ov) = docked(false);
+    assert!(
+        ov.take_dock_snaps().is_empty(),
+        "描いていない画面をはめても鳴らない"
+    );
+    ov.submit(&mut vr.backend, 1, 1, 1, &[255; 4]);
+    undock_aside(&mut vr, &mut ov);
+    assert!(ov.take_dock_snaps().is_empty(), "取り外しは知らせない");
+    ov.set_parent(&mut vr.backend, 1, Some(slot_parent()));
+    assert_eq!(ov.take_dock_snaps(), vec![(1, true)]);
+    assert!(
+        ov.take_dock_changes().is_empty(),
+        "はめた記録は呼んだ側が持つ"
+    );
+    // はまっているものを付け直しても鳴らない。
+    ov.set_parent(&mut vr.backend, 1, Some(slot_parent()));
+    assert!(ov.take_dock_snaps().is_empty());
+    // 隠してから外してはめる（格納した配信を出し直す）なら鳴らない。
+    ov.set_hidden(&mut vr.backend, 1, true);
+    ov.set_parent(&mut vr.backend, 1, None);
+    ov.set_parent(&mut vr.backend, 1, Some(slot_parent()));
+    assert!(ov.take_dock_snaps().is_empty());
+}
+
+/// 見えている画面を手で吸い付けて離したときは、吸い付いたときだけ鳴らさせ、離してはまったときは鳴らさせない。
+#[test]
+fn a_drawn_screen_caught_by_hand_announces_only_the_catch() {
+    let (mut vr, mut ov) = docked(false);
+    ov.submit(&mut vr.backend, 1, 1, 1, &[255; 4]);
+    let slot = ov.panel(1).pose;
+    let away = undock_aside(&mut vr, &mut ov);
+    controller(&mut vr, aim_at(away), GRAB);
+    ov.tick(&mut vr);
+    let close = slot.position + Vec3::X * 0.05;
+    pull_to(&mut vr, &mut ov, close);
+    assert_eq!(ov.take_dock_snaps(), vec![(1, true)]);
+    release(&mut vr, &mut ov, close);
+    assert_eq!(ov.panel(1).parent, Some(slot_parent()));
+    assert_eq!(ov.take_dock_changes(), vec![(1, true)]);
+    assert!(ov.take_dock_snaps().is_empty());
+}
+
 #[test]
 fn a_caught_screen_can_be_pulled_off_again_without_docking() {
     let (mut vr, mut ov) = docked(false);

@@ -175,8 +175,11 @@ pub fn run_with(kernel: Kernel, panels: Vec<PanelSpec>, profiler: Option<Profile
 }
 
 /// 着脱した `panel` から、装着音（`docked` が真）か取り外し音を再生する。
-/// 手で掴んだ画面がはまる所に吸い付いた・抜けたとき（離したときではない）と、メニューで着脱したときに鳴らす。
-/// [`dock`]・[`undock`] 自体は鳴らさないので、バーのボタンによる画面の切り替えは無音になる。
+/// 装着音は、オーバーレイが知らせたとき（[`Shell::dock_snapped`]）に鳴らす。手で掴んだ画面がはまる所に吸い付いたとき
+/// （離したときではない）と、見えている独立した画面や手に持った画面を、バーのボタンやメニューで呼び戻したとき。
+/// どこから呼び戻しても鳴るよう、[`dock`] を呼ぶ側では鳴らさない。隠れている画面（格納した配信）や開いたばかりの画面を
+/// はめるとき（バーのボタンによる画面の切り替え）は、オーバーレイが知らせないので無音になる。
+/// 取り外し音は、掴んで抜いたときと、メニューで取り外したときに鳴らす（[`undock`] 自体は鳴らさない）。
 pub(crate) fn dock_sound(panel: PanelId, docked: bool, cx: &mut App) {
     let wav = if docked { DOCK_SOUND } else { UNDOCK_SOUND };
     let sound = kernel::audio::Sound::Wav(wav);
