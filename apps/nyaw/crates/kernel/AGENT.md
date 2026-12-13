@@ -190,7 +190,7 @@ Kernel::{
 |---|---|---|---|
 | `design.text_scale` | `preferences::Preference::TextScale(f32)` | `0.8`〜`1.5` (`1.0`) | `ui::sync_settings` を経由して `design::font::set_text` へ渡され、システム全体のフォント描画サイズを一括調整する。 |
 | `overlay.ui_scale` | `Setting::UiScale(f32)` | `0.7`〜`1.5` (`1.0`) | `Overlay::set_scale` に渡され、配置済みおよび新規生成される全パネルの空間寸法を一括拡大縮小する。 |
-| `overlay.brightness` | `Setting::Brightness(f32)` | `0.2`〜`1.0` (`1.0`) | `Overlay::set_brightness` に渡され、全パネルの明るさをランタイムの色合い（`set_overlay_tint`）で下げる。親の暗転とは掛け合わせる。ランタイムが色合いを持たないときは、表示する前に画素を暗くする。ミラーリングの画像を映している間のパネルには明るさをかけない。 |
+| `overlay.brightness` | `Setting::Brightness(f32)` | `0.2`〜`1.0` (`1.0`) | `Overlay::set_brightness` に渡され、全パネルの明るさをランタイムの色合い（`set_overlay_tint`）で下げる。親の暗転とは掛け合わせる。ランタイムが色合いを持たないときは、表示する前に画素を暗くする。ミラーリングの画像を映している間のパネルには明るさをかけない。`Setting::BrightnessPreview(f32)` は同じく掛けるが設定ファイルには書き戻さない（明るさのダイアログで確定前の値を見せる）。 |
 | `design.bold_text` | `preferences::Preference::BoldText(bool)` | `true` / `false` (`false`) | `text_scale` と同様にフォントシステムへ渡され、全テキストの太字ウェイトを有効化する。 |
 | `design.reduce_motion` | `preferences::Preference::ReduceMotion(bool)` | `true` / `false` (`false`) | GPUI 側は `ui::sync_settings` から `design::drive::set_reduced` へ渡され、部品の遷移・波紋・テーマのフェード・Lottie が即座に最終状態になり、スピナーなどくり返しの装飾は描き直しを止める。パネル側は `Shell::reduced_motion` を経由して `Kernel::set_reduced_motion`（`Overlay::set_reduced_motion`）へ渡され、全パネルの出入りやグライド、暗転の幕のフェード、マグネット（はまる所への吸い付き）の行き過ぎる動きとはまる所の見本のフェードが止まり、即座に終わる。カーネルの設定ファイルには書かない。 |
 

@@ -201,6 +201,9 @@ pub enum Setting {
     /// UI の明るさ（`overlay.brightness`）: 全パネルの色に掛ける倍率。1 でそのまま、[`BRIGHTNESS_MIN`] まで暗くできる。
     /// 範囲に収め、刻み（[`BRIGHTNESS_STEP`]）に丸める。開いているパネルもその場で変わる。
     Brightness(f32),
+    /// UI の明るさを試しに掛ける（[`Setting::Brightness`] と同じく収めて全パネルに掛けるが、設定ファイルには書き戻さない）。
+    /// 明るさのダイアログで、確定前の値を見せるのに使う。確定しないまま終了しても、次の起動では保存済みの値に戻る。
+    BrightnessPreview(f32),
     // `[kernel]`
     /// 利き手（`kernel.dominant_hand`）。カーネルは値を保持するのみで、パネルの配置は変更しない（解釈は左右で動作が変わる側が行う）。
     DominantHand(DominantHand),
@@ -731,6 +734,11 @@ impl<B: VrBackend> Kernel<B> {
                 self.overlay.set_brightness(&mut self.subsystems.backend, b);
                 self.config.overlay.brightness = Some(b);
                 ("overlay", "brightness", config::value(b))
+            }
+            Setting::BrightnessPreview(b) => {
+                self.overlay
+                    .set_brightness(&mut self.subsystems.backend, brightness(b));
+                return;
             }
             Setting::DominantHand(h) => {
                 self.config.kernel.dominant_hand = h;
@@ -1607,6 +1615,11 @@ mod tests {
             k.set(Setting::Brightness(given));
             assert_eq!(k.settings().brightness, kept, "{given}");
         }
+        // 試しに掛けた値は書き戻さない。
+        let saved = k.config.overlay.brightness;
+        k.set(Setting::BrightnessPreview(0.42));
+        assert!((k.settings().brightness - 0.4).abs() < 1e-6);
+        assert_eq!(k.config.overlay.brightness, saved);
         let mut config = Config::default();
         config.overlay.brightness = Some(0.01);
         let k = Kernel::with_backend(vr::mock::MockBackend::default(), config);

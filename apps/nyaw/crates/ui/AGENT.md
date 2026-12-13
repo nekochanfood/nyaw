@@ -167,7 +167,7 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 - **外観設定 (`prefs::appearance`)**: テーマのプレビュー、テーマ選択、およびアクセントカラーのパレット。カラー作成ダイアログ（`prefs::ColorDialog`）の表示とカスタムカラー追加を内包する。
 - **文字盤設定 (`prefs::watch_faces`)**: 腕時計パネルの文字盤カルーセル。種類別絞り込みとデザイン選択を提供する。
 - **アクセシビリティ設定 (`prefs::accessibility`)**: テキストサイズ（`setting-text-size`）、UI スケール（`setting-ui-scale`）、明るさ（`setting-brightness`。押すと明るさのダイアログ `prefs::BrightnessDialog` を子パネルで開く）、太字切り替え（`setting-bold-text`）、動きを減らす切り替え（`setting-reduce-motion`）のスライダー・スイッチおよびプレビュー表示。
-- **明るさのダイアログ (`prefs::BrightnessDialog`)**: 黒地に濃さの違う猫を 3 匹並べた見本（`brightness-sample`）と、明るさのスライダー（`brightness-slider`）。ミラーリングの画面には明るさが掛からない。動かすとすぐ反映し、パネル自身が暗くなって確かめられる。「OK」（`brightness-ok`）で確定し、「キャンセル」（`brightness-cancel`）や外を押して閉じると開いたときの値に戻す。
+- **明るさのダイアログ (`prefs::BrightnessDialog`)**: 黒地に濃さの違う猫を 3 匹並べた見本（`brightness-sample`）と、明るさのスライダー（`brightness-slider`）。ミラーリングの画面には明るさが掛からない。動かすとすぐ試しに掛け（`Setting::BrightnessPreview`。設定ファイルには書かない）、パネル自身が暗くなって確かめられる。「OK」（`brightness-ok`）で確定して保存し（`Setting::Brightness`）、「キャンセル」（`brightness-cancel`）や外を押して閉じると開いたときの値に戻す。
 - **キーボード見本 (`prefs::keyboard_preview`)**: 現在の配列とスケールを反映した仮想キーボードの打鍵可能なプレビュー表示。
 
 ## テストと検証手法

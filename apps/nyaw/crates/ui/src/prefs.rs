@@ -500,9 +500,10 @@ fn brightness_sample() -> Div {
 }
 
 /// 明るさの調整ダイアログ（[`accessibility`] の `setting-brightness` から開く子パネル）。ゲームの明るさの調整と同じく、見本の猫の
-/// 見え方を確かめながらスライダー（`brightness-slider`）で UI の明るさ（[`Setting::Brightness`]）を合わせる。動かした時点で全パネルに
-/// 反映し（ダイアログ自体にも掛かるので、見本の見え方がそのまま確かめられる）、`brightness-ok` で確定する。`brightness-cancel` か外側の
-/// クリックで閉じると、開いたときの値に戻す。
+/// 見え方を確かめながらスライダー（`brightness-slider`）で UI の明るさを合わせる。動かした時点で全パネルに試しに掛け
+/// （[`Setting::BrightnessPreview`]。ダイアログ自体にも掛かるので、見本の見え方がそのまま確かめられる）、`brightness-ok` で確定して
+/// 保存する（[`Setting::Brightness`]）。`brightness-cancel` か外側のクリックで閉じると、開いたときの値に戻す。設定ファイルには
+/// 確定した値しか書かないので、ダイアログを開いたまま終了しても次の起動では保存済みの値に戻る。
 pub struct BrightnessDialog {
     panel: PanelId,
     /// 編集中の明るさ。
@@ -519,7 +520,7 @@ impl BrightnessDialog {
         let brightness = now.brightness;
         cx.on_release(move |dialog: &mut Self, cx| {
             if !dialog.committed && dialog.brightness != brightness {
-                crate::set(Setting::Brightness(brightness), cx);
+                crate::set(Setting::BrightnessPreview(brightness), cx);
             }
         })
         .detach();
@@ -552,7 +553,7 @@ impl Render for BrightnessDialog {
                     slide.update(cx, |dialog, cx| {
                         if (dialog.brightness - to).abs() >= BRIGHTNESS_STEP / 2.0 {
                             dialog.brightness = to;
-                            crate::set(Setting::Brightness(to), cx);
+                            crate::set(Setting::BrightnessPreview(to), cx);
                             cx.notify();
                         }
                     })
@@ -572,7 +573,11 @@ impl Render for BrightnessDialog {
             Variant::Primary,
         )
         .on_click(move |_, _, cx| {
-            this.update(cx, |dialog, _| dialog.committed = true);
+            let to = this.update(cx, |dialog, _| {
+                dialog.committed = true;
+                dialog.brightness
+            });
+            crate::set(Setting::Brightness(to), cx);
             close(cx)
         });
         let cancel = components::button(
