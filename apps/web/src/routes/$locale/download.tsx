@@ -209,7 +209,12 @@ function Download() {
   return (
     <>
       <ScrollFade />
-      <div className={cx(containerClass, "flex flex-col items-center gap-8 py-16 text-center")}>
+      <div
+        className={cx(
+          containerClass,
+          "flex grow flex-col items-center justify-center gap-8 py-16 text-center",
+        )}
+      >
         <div className="flex flex-col items-center gap-3">
           <h1 className={sectionHeadingClass}>{translate(locale, "meta", "download_title")}</h1>
           <p className={sectionBodyClass}>{t("lead")}</p>
