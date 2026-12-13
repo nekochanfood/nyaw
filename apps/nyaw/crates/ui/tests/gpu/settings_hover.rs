@@ -119,9 +119,14 @@ pub fn main() -> ExitCode {
             let report = report("settings_hover", &csv, &phases);
             println!("{report}");
             let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
-            let _ = std::fs::write(dir.join("settings_hover.txt"), &report);
+            let path = dir.join("settings_hover.txt");
+            if let Err(error) = std::fs::write(&path, &report) {
+                eprintln!("failed to write {}: {error}", path.display());
+                return false;
+            }
+            true
         }))
-        .is_ok();
+        .unwrap_or(false);
         *out.lock().unwrap() = Some(ok);
         common::quit(&remote, ok);
     });

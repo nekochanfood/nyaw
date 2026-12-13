@@ -216,8 +216,17 @@ pub struct Part {
 }
 
 impl Part {
-    fn new(settings: &gpui::Entity<Settings>, body: bool, cx: &mut Context<Self>) -> Self {
+    fn new(
+        settings: &gpui::Entity<Settings>,
+        panel: PanelId,
+        body: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(settings, |_, _, cx| cx.notify()).detach();
+        if body {
+            cx.observe_global::<updater::Updater>(move |_, cx| ui::notify(panel, cx))
+                .detach();
+        }
         Self {
             settings: settings.downgrade(),
             body,
@@ -412,10 +421,11 @@ impl Render for Settings {
             self.push(Page::Update);
         }
         let this = cx.entity();
+        let panel = self.panel;
         let [sidebar, body] = self
             .parts
             .get_or_insert_with(|| {
-                [false, true].map(|body| cx.new(|cx| Part::new(&this, body, cx)))
+                [false, true].map(|body| cx.new(|cx| Part::new(&this, panel, body, cx)))
             })
             .clone();
         // 描いている途中に状態を変えたフレームは、通知では伝わらないので子をキャッシュから描かない。キャッシュには前の
@@ -426,7 +436,11 @@ impl Render for Settings {
             }
         }
         let part = |view: gpui::Entity<Part>, style: gpui::StyleRefinement| match revealed {
-            true => view.into_any_element(),
+            true => {
+                let mut wrapper = div();
+                *wrapper.style() = style;
+                wrapper.child(view).into_any_element()
+            }
             false => view.cached(style).into_any_element(),
         };
         let theme = Theme::current(cx);
