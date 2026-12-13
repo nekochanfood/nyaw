@@ -140,18 +140,19 @@ impl Dashboard {
                     self.qr.reading = Some(guide);
                     self.change_view(guide, Stage::Reading, cx);
                 }
-                // デバッグビルドでは、切り抜いた絵を結果から見られるよう残す。
-                let image = match &capture {
-                    Capture::Image(image) if cfg!(debug_assertions) => Some(image.clone()),
-                    _ => None,
-                };
-                let read = cx
-                    .background_executor()
-                    .spawn(async move { outcome(capture) });
+                // デバッグビルドでは、切り抜いた絵を結果から見られるよう残す。GPUI の画像にする（画素を並べ替える）のも、
+                // 読むのと同じ別のスレッドで済ませる（大きな絵をフレームループで変換しない）。
+                let read = cx.background_executor().spawn(async move {
+                    let image = match &capture {
+                        Capture::Image(image) if cfg!(debug_assertions) => Cropped::prepare(image),
+                        _ => None,
+                    };
+                    (outcome(capture), image)
+                });
                 let round = self.qr.round;
                 self.qr.decoding = true;
                 cx.spawn(async move |this, cx| {
-                    let outcome = read.await;
+                    let (outcome, image) = read.await;
                     // 読んでいる間に次の読み取りを始めていれば、前の結果は出さない。写し取りはダッシュボードの状態を
                     // 書き戻す前に届くことがあるので、読み終えたときにダッシュボードを開いていれば（同じフレームに
                     // 開いて枠を放したなど）、やめたものとして出さない。
@@ -268,7 +269,7 @@ impl Dashboard {
     fn show_qr_result(
         &mut self,
         outcome: Result<String, Failure>,
-        image: Option<MirrorImage>,
+        image: Option<Cropped>,
         cx: &mut App,
     ) {
         let Some(panel) = self.qr.reading.take() else {
@@ -393,7 +394,7 @@ struct Shown {
     outcome: Result<String, Failure>,
     copied: bool,
     /// 切り抜いた絵（デバッグビルドで写し取れたときだけ）と、それを見せているパネル。
-    image: Option<MirrorImage>,
+    image: Option<Cropped>,
     debug: Option<PanelId>,
 }
 
@@ -632,13 +633,31 @@ impl Render for QrPanel {
     }
 }
 
-/// 切り抜いた絵 `image` を見せるパネル。結果のパネル `result` の上に付ける。開いたら `owner` に覚えさせる。
-fn debug_spec(result: PanelId, image: &MirrorImage, owner: WeakEntity<QrPanel>) -> PanelSpec {
+/// デバッグ用の、切り抜いた絵（GPUI の画像にしたものと、その画素数）。
+struct Cropped {
+    image: Arc<RenderImage>,
+    size: (u32, u32),
+}
+
+impl Cropped {
+    /// 写し取った絵を GPUI の画像にする（画素を並べ替えるので、フレームループの外で呼ぶ）。
+    fn prepare(image: &MirrorImage) -> Option<Self> {
+        let rendered = ui::render_image(image.width, image.height, image.rgba.clone())?;
+        Some(Self {
+            image: rendered,
+            size: (image.width, image.height),
+        })
+    }
+}
+
+/// 切り抜いた絵 `cropped` を見せるパネル。結果のパネル `result` の上に付ける。開いたら `owner` に覚えさせる。
+fn debug_spec(result: PanelId, cropped: &Cropped, owner: WeakEntity<QrPanel>) -> PanelSpec {
     // 絵は縦横比を保って一辺 `DEBUG_IMAGE_PX` に収める（小さい絵は等倍のまま）。
-    let scale = (DEBUG_IMAGE_PX / image.width.max(image.height).max(1) as f32).min(1.0);
+    let (width, height) = cropped.size;
+    let scale = (DEBUG_IMAGE_PX / width.max(height).max(1) as f32).min(1.0);
     let shown = (
-        (image.width as f32 * scale).round().max(1.0),
-        (image.height as f32 * scale).round().max(1.0),
+        (width as f32 * scale).round().max(1.0),
+        (height as f32 * scale).round().max(1.0),
     );
     let pad = spacing::SM + components::PANEL_MARGIN;
     let res = ((shown.0 + pad * 2.0) as u32, (shown.1 + pad * 2.0) as u32);
@@ -646,7 +665,7 @@ fn debug_spec(result: PanelId, image: &MirrorImage, owner: WeakEntity<QrPanel>) 
     // 結果の面の上端から、隙間を空けて上に置く（影の余白は重ねてよいが、面どうしは離す）。
     let margin = components::PANEL_MARGIN / PX_PER_M;
     let y = PANEL_PX.1 as f32 / PX_PER_M / 2.0 + size.y / 2.0 - margin * 2.0 + DEBUG_GAP;
-    let (width, height, rgba) = (image.width, image.height, image.rgba.clone());
+    let image = cropped.image.clone();
     PanelSpec::spawn(result, move |panel, _, cx: &mut Context<CroppedImage>| {
         let _ = owner.update(cx, |r, cx| {
             if let Stage::Result(s) = &mut r.stage {
@@ -654,10 +673,7 @@ fn debug_spec(result: PanelId, image: &MirrorImage, owner: WeakEntity<QrPanel>) 
             }
             ui::notify(r.panel, cx);
         });
-        CroppedImage {
-            image: ui::render_image(width, height, rgba),
-            shown,
-        }
+        CroppedImage { image, shown }
     })
     .sized(size, res)
     .offset(Pose::new(
@@ -671,7 +687,7 @@ fn debug_spec(result: PanelId, image: &MirrorImage, owner: WeakEntity<QrPanel>) 
 
 /// デバッグ用: QR コードを読むのに使った、切り抜いた絵（枠の外を白く塗り、縮めた後のもの）。
 struct CroppedImage {
-    image: Option<Arc<RenderImage>>,
+    image: Arc<RenderImage>,
     /// 見せる大きさ（px）。
     shown: (f32, f32),
 }
@@ -680,15 +696,16 @@ impl Render for CroppedImage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
         // `card_panel` は影の余白の内側を埋める（`size_full` で上書きしない）。
-        let mut card = components::card_panel(&theme)
+        components::card_panel(&theme)
             .flex()
             .items_center()
             .justify_center()
-            .debug_selector(|| "qr-cropped".into());
-        if let Some(image) = self.image.clone() {
-            card = card.child(img(image).w(px(self.shown.0)).h(px(self.shown.1)));
-        }
-        card
+            .debug_selector(|| "qr-cropped".into())
+            .child(
+                img(self.image.clone())
+                    .w(px(self.shown.0))
+                    .h(px(self.shown.1)),
+            )
     }
 }
 

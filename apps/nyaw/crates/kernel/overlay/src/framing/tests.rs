@@ -177,9 +177,74 @@ fn the_frame_draws_only_rounded_corners() {
     assert_eq!(alpha(w / 2, h / 2), 0);
     assert_eq!(alpha(0, 0), 0);
     // 事前乗算アルファ: 色は不透明度を超えない（縁の半透明の画素が白く光らない）。
-    for px in img.chunks_exact(4) {
+    for px in img.as_chunks::<4>().0 {
         assert!(px[0] <= px[3], "{px:?}");
     }
+}
+
+/// 線の届かない所を飛ばしても、全画素を調べて塗ったときと同じ絵になる（腕の端の丸みも欠けない）。
+#[test]
+fn the_frame_skips_only_untouched_pixels() {
+    for ((w, h), line) in [
+        ((400, 200), 6),
+        ((2048, 2048), 15),
+        ((2048, 1024), 18),
+        ((120, 60), 18),
+        ((54, 54), 18),
+        ((7, 9), 2),
+        ((2048, 103), 15),
+    ] {
+        let corner = Corner::new(w, h, line);
+        let mut full = vec![0; (w * h * 4) as usize];
+        for py in 0..h {
+            for px in 0..w {
+                let x = (px as f32 + 0.5).min(w as f32 - px as f32 - 0.5);
+                let y = (py as f32 + 0.5).min(h as f32 - py as f32 - 0.5);
+                let coverage = corner.coverage(x, y);
+                if coverage > 0.0 {
+                    let a = (230.0 * coverage).round() as u8;
+                    let i = ((py * w + px) * 4) as usize;
+                    full[i..i + 4].copy_from_slice(&[a, a, a, a]);
+                }
+            }
+        }
+        assert!(outline((w, h), line) == full, "{w}x{h} line {line}");
+    }
+    // 腕の端の丸み（中心線の端から半径の内側）も塗る。
+    let img = outline((400, 200), 6);
+    assert!(img[((3 * 400 + 48) * 4 + 3) as usize] > 0);
+}
+
+/// 絵の画素数が同じでも、線の太さが変われば描き直す（画素数が上限にかかる大きさで、枠を広げていく）。
+#[test]
+fn the_frame_redraws_when_the_line_changes() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    let mut previous = None;
+    let mut same_size_redrawn = 0;
+    for i in 0..24 {
+        let half = (0.86 + i as f32 * 0.01) / 2.0;
+        hands(
+            &mut vr,
+            Vec3::new(-half, -half, -0.5),
+            Vec3::new(half, half, -0.5),
+            (1.0, 1.0),
+        );
+        ov.tick(&mut vr);
+        let (px, line) = raster(ov.framing().unwrap().size);
+        let view = ov.frame_view.as_ref().unwrap();
+        let texture = vr.backend.overlays[view.surface.id().0 as usize]
+            .texture
+            .as_ref()
+            .unwrap();
+        assert_eq!((texture.width, texture.height), px);
+        assert!(texture.rgba == outline(px, line), "line {line} at {px:?}");
+        if previous.is_some_and(|(p, l)| p == px && l != line) {
+            same_size_redrawn += 1;
+        }
+        previous = Some((px, line));
+    }
+    assert!(same_size_redrawn > 0);
 }
 
 /// 枠の線は、太さ（m）を保ったまま、手元で粗く見えない密度で描く。

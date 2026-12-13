@@ -45,12 +45,13 @@ impl Framed {
     }
 }
 
-/// 枠の表示（オーバーレイ層が CPU で描く線の絵と、最後に送った絵の画素数）。
+/// 枠の表示（オーバーレイ層が CPU で描く線の絵と、最後に送った絵の画素数と線の太さ）。
 #[derive(Debug)]
 pub(crate) struct FrameView {
     surface: Surface,
     height: f32,
-    sent: Option<(u32, u32)>,
+    /// 最後に送った絵の画素数と線の太さ（px）。
+    sent: Option<((u32, u32), u32)>,
     /// 出具合（枠を出すと 1 へ、消すと 0 へフェードする）。
     shown: Transition,
     /// 最後に置いた枠。消えきるまで、この形のまま薄くする。
@@ -181,18 +182,13 @@ impl Overlay {
             return;
         }
         let shape = view.shape;
-        // 線の太さ（m）が変わらないよう、枠の大きさに合わせた画素数で描き直す（変わったときだけ）。上限を超えるときは、
-        // 縦横を同じ割合で縮める（縦横比を保つ）。
-        let per_m = FRAME_PX_PER_M.min(FRAME_MAX_PX as f32 / shape.size.x.max(shape.size.y));
-        let line = ((FRAME_LINE_M * per_m).round() as u32).max(2);
-        let px = (
-            ((shape.size.x * per_m) as u32).max(line * 3),
-            ((shape.size.y * per_m) as u32).max(line * 3),
-        );
-        let upload = view.sent != Some(px);
+        // 線の太さ（m）が変わらないよう、枠の大きさに合わせた画素数で描き直す（変わったときだけ）。
+        let (px, line) = raster(shape.size);
+        // 画素数が同じでも、線の太さが変われば描き直す（上限にかかると、枠の大きさで 1m あたりの画素数が変わる）。
+        let upload = view.sent != Some((px, line));
         if upload {
             view.surface.store(px.0, px.1, &outline(px, line));
-            view.sent = Some(px);
+            view.sent = Some((px, line));
         }
         view.surface
             .show(vr, true, Some(shape.size.x), shape.size.x);
@@ -206,55 +202,118 @@ impl Overlay {
     }
 }
 
-/// 枠の四隅だけを、角を丸めた L 字の線で白く描いた絵（事前乗算アルファの RGBA。ほかは透明）。線の端は丸める。四隅は
-/// 同じ形なので、画素を左上の隅へ折り返し、左上の L 字の中心線からの距離で塗る（縁は 1px でなめらかにする）。
-/// 線の届かない内側は透明のまま触らない（大きな絵を毎 tick 描き直すので、四隅の正方形だけを塗る）。
-fn outline((w, h): (u32, u32), line: u32) -> Vec<u8> {
-    let half = line as f32 / 2.0;
-    let short = w.min(h) as f32;
-    // 腕の長さ（角の丸みを含む）と、角の丸みの半径。小さい枠でも、四隅の線どうしが重ならない。
-    let arm = (short * 0.22)
-        .max(line as f32 * 2.0)
-        .min(short / 2.0 - half);
-    let radius = (line as f32 * 3.0).min(arm - half).max(0.0);
-    let (c, center) = (half, half + radius);
-    let straight = arm - radius;
-    let distance = |x: f32, y: f32| -> f32 {
-        if x <= center && y <= center {
+/// 大きさ `size`（m）の枠を描く絵の画素数と線の太さ（px）。上限を超えるときは、縦横を同じ割合で縮める（縦横比を保つ）。
+fn raster(size: Vec2) -> ((u32, u32), u32) {
+    let per_m = FRAME_PX_PER_M.min(FRAME_MAX_PX as f32 / size.x.max(size.y));
+    let line = ((FRAME_LINE_M * per_m).round() as u32).max(2);
+    let px = (
+        ((size.x * per_m) as u32).max(line * 3),
+        ((size.y * per_m) as u32).max(line * 3),
+    );
+    (px, line)
+}
+
+/// 枠の四隅の L 字の線の形（画素の大きさ。四隅は同じ形なので、左上の隅で表す）。
+struct Corner {
+    half: f32,
+    /// 辺に沿った線の中心（隅からの距離）。
+    edge: f32,
+    /// 角の丸みの中心（隅からの距離。縦横とも同じ）と半径。
+    center: f32,
+    radius: f32,
+    /// 角の丸みの先の、直線の長さ。
+    straight: f32,
+    /// 腕の長さ（角の丸みを含む）。
+    arm: f32,
+}
+
+impl Corner {
+    /// `w`×`h` の絵に、太さ `line` で描く形。小さい枠でも、四隅の線どうしが重ならない。
+    fn new(w: u32, h: u32, line: u32) -> Self {
+        let half = line as f32 / 2.0;
+        let short = w.min(h) as f32;
+        let arm = (short * 0.22)
+            .max(line as f32 * 2.0)
+            .min(short / 2.0 - half);
+        let radius = (line as f32 * 3.0).min(arm - half).max(0.0);
+        Self {
+            half,
+            edge: half,
+            center: half + radius,
+            radius,
+            straight: arm - radius,
+            arm,
+        }
+    }
+
+    /// 左上の隅へ折り返した点 (`x`, `y`) の塗り具合（0 から 1。縁は 1px でなめらかにする）。
+    fn coverage(&self, x: f32, y: f32) -> f32 {
+        let distance = if x <= self.center && y <= self.center {
             // 角の丸み（四分円）。
-            ((x - center).hypot(y - center) - radius).abs()
+            ((x - self.center).hypot(y - self.center) - self.radius).abs()
         } else {
             // 上の辺と左の辺の直線（端は丸い）。
-            let along = |t: f32| (t - center).clamp(0.0, straight);
-            let top = (x - center - along(x)).hypot(y - c);
-            let left = (y - center - along(y)).hypot(x - c);
+            let along = |t: f32| (t - self.center).clamp(0.0, self.straight);
+            let top = (x - self.center - along(x)).hypot(y - self.edge);
+            let left = (y - self.center - along(y)).hypot(x - self.edge);
             top.min(left)
-        }
-    };
-    // 隅から線の届く範囲（腕の端の丸みと、なめらかにする 1px を含む）。
-    let reach = (arm + half + 1.0).ceil() as u32;
-    let near = |n: u32| -> Vec<u32> {
-        if reach * 2 >= n {
+        };
+        (self.half - distance + 0.5).clamp(0.0, 1.0)
+    }
+
+    /// 辺に沿って、隅から線の届く範囲（画素数）: 腕の中心線の端（`arm + half`）に、端の丸みの半径（`half`）と、
+    /// なめらかにする 1px を足す。
+    fn reach(&self) -> u32 {
+        (self.arm + 2.0 * self.half + 1.0).ceil() as u32
+    }
+
+    /// 辺から内側へ、線の届く幅（画素数）: 角の丸みの正方形か、辺に沿った線（太さとなめらかにする分）の広い方。
+    fn band(&self) -> u32 {
+        (self.center.max(self.edge + self.half + 0.5)).ceil() as u32 + 1
+    }
+}
+
+/// 枠の四隅だけを、角を丸めた L 字の線で白く描いた絵（事前乗算アルファの RGBA。ほかは透明）。線の端は丸める。四隅は
+/// 同じ形なので、画素を左上の隅へ折り返し、左上の L 字の中心線からの距離で塗る（[`Corner::coverage`]）。
+/// 線の届かない所は透明のまま触らない（枠の大きさが変わるたびに描き直すので、辺に沿った細い帯だけを塗る。
+/// 塗る画素の値は、全画素を調べたときと同じ）。
+fn outline((w, h): (u32, u32), line: u32) -> Vec<u8> {
+    let corner = Corner::new(w, h, line);
+    let (reach, band) = (corner.reach(), corner.band());
+    // 辺 `n` の両端から `k` 画素の範囲（両端の範囲が重なれば全部）。
+    let near = |n: u32, k: u32| -> Vec<u32> {
+        if k * 2 >= n {
             (0..n).collect()
         } else {
-            (0..reach).chain(n - reach..n).collect()
+            (0..k).chain(n - k..n).collect()
         }
     };
-    let (xs, ys) = (near(w), near(h));
+    let in_band = |n: u32, i: u32| band * 2 >= n || i < band || i >= n - band;
     let mut out = vec![0; (w * h * 4) as usize];
-    for &py in &ys {
+    let mut paint = |px: u32, py: u32| {
+        // 画素の中心を、左上の隅へ折り返す。
+        let x = (px as f32 + 0.5).min(w as f32 - px as f32 - 0.5);
+        let y = (py as f32 + 0.5).min(h as f32 - py as f32 - 0.5);
+        let coverage = corner.coverage(x, y);
+        if coverage > 0.0 {
+            // 両 VR バックエンドは事前乗算アルファで合成するので、色にも不透明度を掛ける（掛けないと縁の
+            // 半透明の画素が白く光り、線がギザギザに見える）。
+            let a = (230.0 * coverage).round() as u8;
+            let i = ((py * w + px) * 4) as usize;
+            out[i..i + 4].copy_from_slice(&[a, a, a, a]);
+        }
+    };
+    // 上下の辺に沿った帯（隅から `reach` まで）と、左右の辺に沿った帯（上下の帯と重なる所は除く）。
+    let (xs, ys) = (near(w, reach), near(h, reach));
+    let (xb, yb) = (near(w, band), near(h, band));
+    for &py in &yb {
         for &px in &xs {
-            // 画素の中心を、左上の隅へ折り返す。
-            let x = (px as f32 + 0.5).min(w as f32 - px as f32 - 0.5);
-            let y = (py as f32 + 0.5).min(h as f32 - py as f32 - 0.5);
-            let coverage = (half - distance(x, y) + 0.5).clamp(0.0, 1.0);
-            if coverage > 0.0 {
-                // 両 VR バックエンドは事前乗算アルファで合成するので、色にも不透明度を掛ける（掛けないと縁の
-                // 半透明の画素が白く光り、線がギザギザに見える）。
-                let a = (230.0 * coverage).round() as u8;
-                let i = ((py * w + px) * 4) as usize;
-                out[i..i + 4].copy_from_slice(&[a, a, a, a]);
-            }
+            paint(px, py);
+        }
+    }
+    for &py in ys.iter().filter(|&&py| !in_band(h, py)) {
+        for &px in &xb {
+            paint(px, py);
         }
     }
     out
