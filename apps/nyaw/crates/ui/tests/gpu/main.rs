@@ -30,6 +30,7 @@ mod nav_swipe;
 mod novr_cursor;
 mod novr_keys;
 mod panel_lod;
+mod redraw_flash;
 mod rotation;
 mod round_clip;
 mod settings_hover;
@@ -87,6 +88,7 @@ const CASES: &[Case] = &[
     ("novr_cursor", || report(novr_cursor::main)),
     ("novr_keys", || report(novr_keys::main)),
     ("panel_lod", || report(panel_lod::main)),
+    ("redraw_flash", || report(redraw_flash::main)),
     ("rotation", || report(rotation::main)),
     ("round_clip", || report(round_clip::main)),
     ("settings_hover", || report(settings_hover::main)),

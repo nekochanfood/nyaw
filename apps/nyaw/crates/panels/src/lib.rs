@@ -6,6 +6,7 @@
 pub use kernel::rendering::gpui::{Frame, capture, collect, read_back, set_render_lod};
 mod control;
 mod drag;
+mod flash;
 mod panel_window;
 mod pointer;
 mod profiler_panel;

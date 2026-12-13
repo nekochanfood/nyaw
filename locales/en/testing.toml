@@ -67,6 +67,7 @@ slide = "Button slide"
 resize = "Corner resize"
 guide = "Controller guide"
 resize_aspect = "Corner resize (keep aspect)"
+redraw = "Redraw test"
 layers = "Layers"
 tutorial = "Tutorial"
 
@@ -159,6 +160,11 @@ clear = "Close all"
 close = "Close"
 readout = "Draw order: {order} · Forward offset: {lifted} mm"
 hint = "Open each layer to check how they overlap. A higher draw order appears in front. Press outside a popover to close it. A dialog appears in front and dims the panel behind it."
+
+[testing.redraw]
+elements = "Flash redrawn elements"
+textures = "Flash texture updates"
+hint = "Redrawn areas flash in color on every panel. Elements (pink) are where views were rebuilt and drawn again, not counting cached views drawn as they were. Textures (green) are whole panels whose texture sent to VR changed."
 
 [testing.resize]
 hint = "Grab a corner and move it to change the width and height ({min} to {max} px)"

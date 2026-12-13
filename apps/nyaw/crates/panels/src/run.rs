@@ -183,6 +183,9 @@ pub fn run_shell(
             // 読み戻しの失敗が続いているパネル。続けて失敗する間は、毎フレームではなくふだんの間隔で描き直す。
             let mut failing = HashSet::new();
             let mut render_sizes = HashMap::new();
+            // 再描画テスト（[`PanelControl::flash_elements`]・[`PanelControl::flash_textures`]）の塗り。
+            let mut flash = flash::Flash::default();
+            let mut flashed_elements = false;
             let limit = kernel
                 .max_overlays()
                 .map_or(MAX_PANELS, |m| m.min(MAX_PANELS));
@@ -279,6 +282,14 @@ pub fn run_shell(
                 // ビューを更新すると二重借用でパニックする。AnyWindowHandle 経由で借用を回避する。
                 // アイドル状態のパネルの再描画は 1 フレームに 1 枚まで（同一フレームに重なると読み戻しの待機が積み上がる）。
                 let mut idle_slot = true;
+                let (flash_elements, flash_textures) = cx.update(|cx| {
+                    let ctl = cx.default_global::<PanelControl>();
+                    (ctl.flash_elements, ctl.flash_textures)
+                });
+                if flashed_elements && !flash_elements {
+                    flash.stop_elements();
+                }
+                flashed_elements = flash_elements;
                 for panel in slots.open.iter().copied() {
                     let window = slots.window(panel);
                     let inputs = inputs.remove(&panel).unwrap_or_default();
@@ -345,8 +356,11 @@ pub fn run_shell(
                     let mut from = None;
                     // 発行した読み戻しを受け取れなかったか。
                     let mut lost = false;
+                    // 再描画テストの、この反復で描いた絵の番号と組み直した範囲。
+                    let mut drew = None;
                     let Ok(frame) = cx.update_window(window, |_, window, cx| {
                         let t = Instant::now();
+                        window.record_redraws(flash_elements);
                         for (hand, input) in inputs {
                             dispatch_input(panel, hand, input, window, cx);
                         }
@@ -478,6 +492,23 @@ pub fn run_shell(
                                     state.drawn += 1;
                                     state.drawn
                                 });
+                            if let (Some(redraws), Some(drawn)) = (window.take_redraws(), drawn) {
+                                let scale = window.scale_factor();
+                                let viewport = window.viewport_size();
+                                let size = (
+                                    (f32::from(viewport.width) * scale).round() as u32,
+                                    (f32::from(viewport.height) * scale).round() as u32,
+                                );
+                                drew = Some((
+                                    drawn,
+                                    flash::element_rects(
+                                        &redraws.rebuilt,
+                                        &redraws.reused,
+                                        scale,
+                                        size,
+                                    ),
+                                ));
+                            }
                             let previous = pending.remove(&panel);
                             // 読み戻しは GPU 完了を待たず 1 フレーム遅れで返す。描画結果は次のフレームで受け取る。
                             // 前の結果を受け取り済みなら、この描画で返る絵はない（`None`）。
@@ -527,6 +558,16 @@ pub fn run_shell(
                         // 閉じたパネルの最終描画（1 枚約 2MB）を解放する。
                         slots.last[panel] = None;
                     }
+                    // 再描画テストの塗りを重ねて送るか（塗りをやめた後も、消えるまでは重ねる）。配信画像は塗らない。
+                    let flashing = (flash_elements || flash_textures || flash.active(panel))
+                        && !kernel.desktop_showing(panel)
+                        && !kernel.panel(panel).closed;
+                    // この反復で読み戻した絵が何枚目に描き始めた絵か（要素の塗り）と、送る絵を新しくしたか（テクスチャの塗り）。
+                    let mut received = None;
+                    let mut fresh = false;
+                    if let Some((drawn, rects)) = drew {
+                        flash.drew(panel, drawn, rects);
+                    }
                     if others {
                         redraw_others(
                             &slots.open,
@@ -556,6 +597,7 @@ pub fn run_shell(
                             slots.drawn[panel] = Some(Instant::now());
                             // 大きさの合う絵が届いた。読み戻しに失敗した絵があっても、後の絵が届けば数えが進む。
                             if let (Some(_), Some(from)) = (&f, from) {
+                                received = Some(from);
                                 cx.update(|cx| {
                                     if let Some(state) =
                                         cx.default_global::<PanelControl>().panels.get_mut(&panel)
@@ -581,9 +623,13 @@ pub fn run_shell(
                             // 出し直した後の絵は、前と同じでも待機を解くために送る。
                             if let Some(f) = f.filter(|_| !same || kernel.panel_awaiting(panel)) {
                                 let t = Instant::now();
-                                kernel.submit(panel, f.width, f.height, &f.rgba);
+                                // 再描画テスト中は、塗りを重ねてから送る（下で送る）。
+                                if !flashing {
+                                    kernel.submit(panel, f.width, f.height, &f.rgba);
+                                }
                                 stages.upload += t.elapsed();
                                 slots.last[panel] = Some(f);
+                                fresh = true;
                             }
                         }
                         Some(Err(e)) => {
@@ -599,6 +645,22 @@ pub fn run_shell(
                             retry(&mut failing, &mut slots.drawn, &mut slots.idle, panel)
                         }
                         None => {}
+                    }
+                    if flashing {
+                        let now = Instant::now();
+                        if let Some(from) = received.filter(|_| flash_elements) {
+                            flash.received(panel, from, now);
+                        }
+                        if fresh && flash_textures {
+                            flash.updated(panel, now);
+                        }
+                        if let Some(f) =
+                            flash.present(panel, slots.last[panel].as_ref(), fresh, now)
+                        {
+                            let t = Instant::now();
+                            kernel.submit(panel, f.width, f.height, &f.rgba);
+                            stages.upload += t.elapsed();
+                        }
                     }
                 }
                 // 閉じたウィンドウへの描き直しの要求は、描かずに閉じた分も捨てる（以後描かないため、残すと溜まる）。
@@ -625,6 +687,7 @@ pub fn run_shell(
                 pending.retain(|p, _| !kernel.panel(*p).closed);
                 discarding.retain(|p| !kernel.panel(*p).closed);
                 failing.retain(|p| !kernel.panel(*p).closed);
+                flash.retain(|p| !kernel.panel(p).closed);
                 if cx.update(|cx| cx.default_global::<PanelControl>().quit)
                     || slots.opened > 0 && slots.open.is_empty()
                 {

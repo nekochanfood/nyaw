@@ -124,12 +124,13 @@ fn test_panel_buttons_spawn_panels(cx: &mut TestAppContext) {
         "spawn-font",
         "stress-test",
         "keyboard-test",
+        "redraw-test",
     ] {
         let c = cx.debug_bounds(id).unwrap().center();
         cx.simulate_click(c, Modifiers::none());
     }
     let spawns = cx.update(|_, cx| cx.global::<PanelControl>().spawns.len());
-    assert_eq!(spawns, 5);
+    assert_eq!(spawns, 6);
 }
 
 #[gpui::test]

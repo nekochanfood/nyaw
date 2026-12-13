@@ -72,6 +72,11 @@ pub struct PanelControl {
     /// プロファイリングの有効・無効。ビューが切り替え、フレームループが計測とプロファイラパネルの開閉を同期する。
     /// パネルの閉じるボタンからも無効化される。
     pub profiling: bool,
+    /// 再描画テスト: GPUI が組み直して描いた要素の範囲と、VR へ送るテクスチャを更新したパネルを、色で塗って点滅させる
+    /// （Android の開発者向けオプションの「表示面の更新を表示」に相当）。デバッグ画面が切り替え、フレームループが送出する絵に
+    /// 重ねる（`flash`）。
+    pub flash_elements: bool,
+    pub flash_textures: bool,
     /// 手ごとのタッチ長押し進捗（0〜1、[`PointerBridge::hold_progress`]）。ポインタのリング表示に使用する。
     pub hold: HashMap<Hand, f32>,
     /// 長押しを待たずに押下する要素を指している手。入力の配送（[`dispatch_input`]）が書き、[`sync_press`] が読む。

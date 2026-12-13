@@ -424,7 +424,7 @@ impl<V: View> Element for ViewElement<V> {
         &mut self,
         global_id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _request_layout: &mut Self::RequestLayoutState,
         element: &mut Self::PrepaintState,
         window: &mut Window,
@@ -437,6 +437,7 @@ impl<V: View> Element for ViewElement<V> {
             paint_view(
                 entity_id,
                 self.cached_style.is_some(),
+                bounds,
                 global_id,
                 element,
                 window,
@@ -591,6 +592,7 @@ fn prepaint_component(
 fn paint_view(
     entity_id: EntityId,
     cached: bool,
+    bounds: Bounds<Pixels>,
     global_id: Option<&GlobalElementId>,
     element: &mut Option<AnyElement>,
     window: &mut Window,
@@ -598,6 +600,9 @@ fn paint_view(
 ) {
     window.with_rendered_view(entity_id, |window| {
         let caching_disabled = window.is_inspector_picking(cx);
+        // NYAW: a cached view without a freshly rendered element reuses its previous paint.
+        let reused = cached && !caching_disabled && element.is_none();
+        let recorded = window.begin_view_redraw(bounds, !reused);
         if cached && !caching_disabled {
             window.with_element_state::<ViewElementState, _>(
                 global_id.unwrap(),
@@ -622,6 +627,9 @@ fn paint_view(
             )
         } else {
             element.as_mut().unwrap().paint(window, cx);
+        }
+        if recorded {
+            window.end_view_redraw();
         }
     });
 }

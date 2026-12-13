@@ -314,6 +314,13 @@ impl Render for Testing {
                 }),
             )
             .child(
+                button!("redraw-test", i18n::t(cx, "testing.open.redraw"), false).on_click(
+                    spawn_view(self.panel, "testing.open.redraw", |id, _| {
+                        RedrawTest::new(id)
+                    }),
+                ),
+            )
+            .child(
                 button!("smoothing-test", i18n::t(cx, "testing.open.laser"), false).on_click(
                     spawn_view(self.panel, "testing.open.laser", |id, _| {
                         SmoothingTest::new(id)

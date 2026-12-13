@@ -177,3 +177,4 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 - **負荷ストレステスト (stress)**: `cargo test -p ui --test gpu -- --ignored stress` を実行し、多数のパネルやアニメーション動作時における FPS、フレーム落ち率、各処理フェーズの平均および p95 処理時間を計測する。
 - **両手のキーボードの計測 (keyboard_hands)**: `cargo test -p ui --test gpu -- --ignored keyboard_hands` で、仮想キーボードを片手・両手で指したとき（静止・揺らす・キーをなぞる）の FPS、フレーム落ち率、各処理フェーズの時間を計測し、`target/tmp/keyboard_hands.txt` に書き出す。
 - **設定画面のホバーの計測 (settings_hover)**: `cargo test -p ui --test gpu -- --ignored settings_hover` で、中身の軽いカテゴリ（一般）と重いカテゴリ（外観）の設定画面を並べ、サイドバーと本体をなぞったときの同じ値を計測し、`target/tmp/settings_hover.txt` に書き出す。どちらの計測も、描き直したフレームの数（`drawn`）と、描き直したフレームだけの組み立ての時間（`draw/drawn`。1 回の描き直しの重さ）を出す。
+- **再描画テストの確認 (redraw_flash)**: `cargo test -p ui --test gpu -- --ignored redraw_flash` で、再描画テストの画面と設定画面を並べ、要素・テクスチャの点滅を切り替えながら設定画面をなぞり、点滅の色（要素はピンク、テクスチャは緑）がそれぞれ出て、切ると消えることを確かめる。`NYAW_REDRAW_VIDEO=<ファイル>` を付けると、エミュレーターの画面を生の RGBA で書き出す（ffmpeg で動画にできる）。

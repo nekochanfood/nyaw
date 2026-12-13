@@ -1286,6 +1286,10 @@ pub struct Window {
     long_press_timer: Option<Task<()>>,
     long_press_capture: Option<EntityId>,
     pub(crate) refreshing: bool,
+    /// NYAW: where the views of the current draw were rebuilt or reused, while recording ([`Window::record_redraws`]).
+    pub(crate) redraws: Option<Redraws>,
+    /// NYAW: how many freshly painted views enclose what is painted now (only the outermost is recorded).
+    pub(crate) redraw_depth: usize,
     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
     pub(crate) focus: Option<FocusId>,
     focus_enabled: bool,
@@ -2188,6 +2192,8 @@ impl Window {
             long_press_timer: None,
             long_press_capture: None,
             refreshing: false,
+            redraws: None,
+            redraw_depth: 0,
             activation_observers: SubscriberSet::new(),
             focus: None,
             focus_enabled: true,
@@ -2224,6 +2230,17 @@ impl Window {
 pub struct DispatchEventResult {
     pub propagate: bool,
     pub default_prevented: bool,
+}
+
+/// NYAW: where the views of the draws since [`Window::take_redraws`] were rebuilt and reused (window pixels, cut to
+/// what their clip shows). `rebuilt` holds only the outermost rebuilt views (what is inside one is rebuilt with it);
+/// `reused` holds the cached views painted from the cache, which may lie inside a rebuilt view.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Redraws {
+    /// Views rendered, laid out and painted again.
+    pub rebuilt: Vec<Bounds<Pixels>>,
+    /// Cached views whose previous paint was reused.
+    pub reused: Vec<Bounds<Pixels>>,
 }
 
 /// Indicates which region of the window is visible. Content falling outside of this mask will not be
@@ -5474,6 +5491,54 @@ impl Window {
     /// callable from anywhere (a frame loop asks which view requested the next frame).
     pub fn rendering_view(&self) -> Option<EntityId> {
         self.rendered_entity_stack.last().copied()
+    }
+
+    /// NYAW: record, from the next draw on, where views are rebuilt and where cached views are reused
+    /// ([`Window::take_redraws`]). `false` stops recording and drops what was recorded.
+    pub fn record_redraws(&mut self, on: bool) {
+        match (on, self.redraws.is_some()) {
+            (true, false) => self.redraws = Some(Redraws::default()),
+            (false, true) => self.redraws = None,
+            _ => {}
+        }
+    }
+
+    /// NYAW: where views were rebuilt and reused since the last call (the draws since then), or `None` when not
+    /// recording.
+    pub fn take_redraws(&mut self) -> Option<Redraws> {
+        self.redraws.as_mut().map(mem::take)
+    }
+
+    /// NYAW: notes that a view laid out at `bounds` is painted now: rebuilt (`fresh`) or reused from the cache.
+    /// Returns whether the caller must call [`Window::end_view_redraw`] once its subtree is painted.
+    pub(crate) fn begin_view_redraw(&mut self, bounds: Bounds<Pixels>, fresh: bool) -> bool {
+        let Some(redraws) = self.redraws.as_mut() else {
+            return false;
+        };
+        // What a scroll container or a clip hides is not drawn.
+        let mask = self
+            .content_mask_stack
+            .last()
+            .map(|mask| mask.bounds)
+            .unwrap_or_else(|| Bounds::new(Point::default(), self.viewport_size));
+        let visible = bounds.intersect(&mask);
+        let shown = visible.size.width > px(0.) && visible.size.height > px(0.);
+        if !fresh {
+            if shown {
+                redraws.reused.push(visible);
+            }
+            return false;
+        }
+        if self.redraw_depth == 0 && shown {
+            redraws.rebuilt.push(visible);
+        }
+        self.redraw_depth += 1;
+        true
+    }
+
+    /// NYAW: closes [`Window::begin_view_redraw`].
+    pub(crate) fn end_view_redraw(&mut self) {
+        self.redraw_depth = self.redraw_depth.saturating_sub(1);
     }
 
     /// NYAW: render `view` (and its ancestors) again on the next draw, reusing every other cached view.
@@ -9942,5 +10007,83 @@ mod inspector_tests {
             }
         })
         .expect("closed inspector has no bookkeeping and no style overrides");
+    }
+}
+
+/// NYAW: [`Window::record_redraws`].
+#[cfg(test)]
+mod redraw_tests {
+    use super::*;
+    use crate::{StyleRefinement, TestAppContext, div};
+
+    struct RedrawRoot {
+        left: Entity<RedrawLeaf>,
+        right: Entity<RedrawLeaf>,
+    }
+
+    impl Render for RedrawRoot {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .flex()
+                .child(div().w(px(10.)).flex_shrink_0())
+                .child(
+                    self.left
+                        .clone()
+                        .cached(StyleRefinement::default().size(px(30.))),
+                )
+                .child(
+                    self.right
+                        .clone()
+                        .cached(StyleRefinement::default().size(px(40.))),
+                )
+        }
+    }
+
+    struct RedrawLeaf;
+
+    impl Render for RedrawLeaf {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            div().size_full()
+        }
+    }
+
+    /// NYAW: the recorded redraws hold the outermost rebuilt view and the cached views painted from the cache.
+    #[gpui::test]
+    fn test_record_redraws_marks_rebuilt_and_reused_views(cx: &mut TestAppContext) {
+        let window = cx.add_window(|_, cx| RedrawRoot {
+            left: cx.new(|_| RedrawLeaf),
+            right: cx.new(|_| RedrawLeaf),
+        });
+        let left = window
+            .read_with(cx, |root, _| root.left.entity_id())
+            .expect("root");
+        cx.update_window(window.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            assert_eq!(window.take_redraws(), None, "not recording");
+
+            window.record_redraws(true);
+            window.refresh();
+            window.draw(cx).clear(cx);
+            let viewport = Bounds::new(Point::default(), window.viewport_size());
+            let first = window.take_redraws().expect("recording");
+            // Refreshing rebuilds everything, which is inside the root.
+            assert_eq!(first.rebuilt, vec![viewport]);
+            assert!(first.reused.is_empty());
+
+            // The root is rebuilt on every draw; the asked view is rebuilt inside it, the other one is reused.
+            window.redraw_view(left);
+            window.draw(cx).clear(cx);
+            let second = window.take_redraws().expect("recording");
+            assert_eq!(second.rebuilt, vec![viewport]);
+            assert_eq!(
+                second.reused,
+                vec![Bounds::new(point(px(40.), px(0.)), size(px(40.), px(40.)))]
+            );
+
+            window.record_redraws(false);
+            assert_eq!(window.take_redraws(), None);
+        })
+        .expect("window");
     }
 }

@@ -15,6 +15,7 @@
 //! - 角でのサイズ変更: [`ResizeTest`] の角を掴んで動かし、解像度（表示領域）が範囲内で変わり中身が組み直されるのを確認する
 //! - 操作ガイド: [`GuideTest`] で、使用中のコントローラの判定と、画像の上で操作部分を囲む円・テール・説明を確認する
 //! - レイヤー: [`LayerTest`] で、面に重ねる子・ポップオーバー・ダイアログ・HUD・奥のパネルを出し、重なり方と確定した描画順・奥行きを確認する
+//! - 再描画: [`RedrawTest`] で、描き直した要素の範囲と、VR へ送るテクスチャを更新したパネルを色で点滅させる
 //! - 負荷: [`StressTest`] で上限までパネルを生成し、閉じる・ランダム配置・整列を行う
 //!
 //! すべての要素に `debug_selector` で名前が付与されている（名前 = `id`）。
@@ -71,6 +72,7 @@ mod nav;
 mod panel;
 mod plugin_list;
 mod pointer;
+mod redraw;
 mod resize;
 mod scrollbar;
 mod smoothing;
@@ -85,6 +87,7 @@ pub use locale::*;
 pub use lod::*;
 pub use nav::*;
 pub use pointer::*;
+pub use redraw::*;
 pub use resize::*;
 pub use scrollbar::*;
 pub use smoothing::*;
