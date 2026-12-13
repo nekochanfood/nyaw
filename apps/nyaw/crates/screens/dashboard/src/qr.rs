@@ -367,7 +367,9 @@ fn decode(image: &MirrorImage) -> Result<Vec<String>, Failure> {
     let (w, h) = (image.width as usize, image.height as usize);
     let gray: Vec<u8> = image
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| ((p[0] as u32 * 77 + p[1] as u32 * 150 + p[2] as u32 * 29) >> 8) as u8)
         .collect();
     let mut prepared = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| gray[y * w + x]);

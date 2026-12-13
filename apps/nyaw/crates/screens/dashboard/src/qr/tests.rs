@@ -66,7 +66,7 @@ fn draw_code(code: &[&str]) -> MirrorImage {
 fn dotted_image() -> MirrorImage {
     let mut image = qr_image();
     let width = image.width as usize;
-    for (i, pixel) in image.rgba.chunks_exact_mut(4).enumerate() {
+    for (i, pixel) in image.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         if pixel[0] != 0 {
             continue;
         }
@@ -90,7 +90,7 @@ fn dotted_image() -> MirrorImage {
 #[test]
 fn recovers_dotted_cells_without_duplicating_results() {
     let image = dotted_image();
-    let gray: Vec<_> = image.rgba.chunks_exact(4).map(|p| p[0]).collect();
+    let gray: Vec<_> = image.rgba.as_chunks::<4>().0.iter().map(|p| p[0]).collect();
     let mut hits = Vec::new();
     rounded::recover(
         &gray,
@@ -106,7 +106,7 @@ fn recovers_dotted_cells_without_duplicating_results() {
 #[test]
 fn reads_light_modules_on_a_dark_background() {
     let mut image = qr_image();
-    for pixel in image.rgba.chunks_exact_mut(4) {
+    for pixel in image.rgba.as_chunks_mut::<4>().0 {
         let value = if pixel[0] == 0 { 180 } else { 60 };
         pixel[..3].fill(value);
     }

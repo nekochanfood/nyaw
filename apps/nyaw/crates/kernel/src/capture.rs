@@ -185,14 +185,16 @@ mod tests {
 
     #[test]
     fn cancelled_readback_cannot_replace_the_next_image() {
-        let mut backend = subsystems::vr::mock::MockBackend::default();
-        backend.eye_view = Some(EyeView {
-            to_head: Pose::IDENTITY,
-            left: -1.0,
-            right: 1.0,
-            up: 1.0,
-            down: -1.0,
-        });
+        let mut backend = subsystems::vr::mock::MockBackend {
+            eye_view: Some(EyeView {
+                to_head: Pose::IDENTITY,
+                left: -1.0,
+                right: 1.0,
+                up: 1.0,
+                down: -1.0,
+            }),
+            ..Default::default()
+        };
         let corners = [
             Vec3::new(-0.5, 0.5, -1.0),
             Vec3::new(0.5, 0.5, -1.0),
