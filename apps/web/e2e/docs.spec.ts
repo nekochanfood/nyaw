@@ -1219,6 +1219,8 @@ test("下のページから入れ子のカテゴリの中のページへ移る�
   expect(await lineEnd(list)).toBeLessThanOrEqual(1);
   const after = lengths.at(-1)![1];
   expect(after).toBeLessThan(before);
+  // 途中の長さを経て縮む
+  expect(lengths.some(([, length]) => length < before - 2 && length > after + 2)).toBe(true);
   // 「Features」の点まで縮んでから中の点へ伸び直さず、行き先の点で止まる
   expect(Math.min(...lengths.map(([, length]) => length))).toBeGreaterThanOrEqual(after - 1);
 });

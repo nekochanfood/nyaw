@@ -126,8 +126,9 @@ export function useLineTip(id: string, ids: readonly string[], tip: number, url:
       }
       moving.current = { start, end: start + duration, stop: () => cancel() };
     };
-    if (url !== previous.url || (previous.tip < 0 && tip >= 0)) {
-      // ページを移った、または線の始まりから伸ばす
+    if ((url !== previous.url && tip !== previous.tip) || (previous.tip < 0 && tip >= 0)) {
+      // ページを移って行き先の点が変わった、または線の始まりから伸ばす。ページを移っても行き先が同じ線は、
+      // 動いている途中なら同じ着く時刻のまま動き続ける（linePlan.ts は、ほかの線をその後に動かす）
       const { delay: wait, planned: duration } = readPlan();
       run(wait, duration ?? lineDuration(tip - shown.current));
     } else if (moving.current && (reordered || tip !== previous.tip)) {

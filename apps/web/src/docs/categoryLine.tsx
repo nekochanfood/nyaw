@@ -47,7 +47,14 @@ export function useFlatStops(open: boolean, initial: () => string[]) {
           panel && el.contains(panel) && panel.parentElement !== el;
           panel = panel.parentElement?.closest("[data-nav-panel]")
         ) {
-          middle = Math.min(middle, panel.getBoundingClientRect().bottom - top - DOT_MIDDLE);
+          const box = panel.getBoundingClientRect();
+          // 入れ子のカテゴリの行が折り返して高いときは、閉じきったときにその行の点に着くよう、高い分を
+          // パネルの開き具合に応じて引く
+          const row =
+            box.top - (panel.closest("li[data-nav-item]")?.getBoundingClientRect().top ?? 0);
+          const closed = panel.scrollHeight ? 1 - box.height / panel.scrollHeight : 1;
+          const excess = Math.max(0, row - CATEGORY_ROW) * Math.max(0, closed);
+          middle = Math.min(middle, box.bottom - top - DOT_MIDDLE - excess);
         }
         return middle - LINE_TOP;
       });
