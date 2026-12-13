@@ -111,25 +111,10 @@ impl Overlay {
         self.brightness.unwrap_or(1.0)
     }
 
-    /// 画面の配信の絵（[`Self::submit_owned`]・[`Self::submit_external`] で届いた絵）にも明るさを掛けるか（既定は掛ける）。
-    /// 掛けない場合、配信のパネルは配信の絵を出している間だけ元の明るさのまま（配信元を選ぶ画面など、UI を出している間は掛ける）。
-    pub fn set_brightness_mirrors(&mut self, vr: &mut dyn VrBackend, on: bool) {
-        self.brightness_spares_streams = !on;
-        self.reshade(vr);
-    }
-
-    /// 画面の配信の絵にも明るさを掛けるか。
-    pub fn brightness_mirrors(&self) -> bool {
-        !self.brightness_spares_streams
-    }
-
-    /// 配信の絵を出している（`streamed`）パネルに掛ける明るさの倍率。
+    /// 絵を出しているパネルに掛ける明るさの倍率。画面の配信の絵（[`Self::submit_owned`]・[`Self::submit_external`]
+    /// で届いた絵、`streamed`）は常に元の明るさのまま（配信元を選ぶ画面など、UI を出している間は掛ける）。
     pub(crate) fn shade(&self, streamed: bool) -> f32 {
-        if streamed && self.brightness_spares_streams {
-            1.0
-        } else {
-            self.brightness()
-        }
+        if streamed { 1.0 } else { self.brightness() }
     }
 
     /// 明るさの設定を開いているパネルに掛け直す。

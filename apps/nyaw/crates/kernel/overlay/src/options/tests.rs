@@ -253,22 +253,19 @@ fn brightness_darkens_pixels_without_runtime_tint() {
     assert_eq!(pixel, [100, 50, 25, 255]);
 }
 
-/// 配信の絵を除外すると、配信の絵を出している間だけ元の明るさになり、UI の絵に戻れば明るさが掛かる。
+/// 配信の絵には明るさを掛けず、配信の絵を出している間だけ元の明るさになる。UI の絵に戻れば明るさが掛かる。
 #[test]
-fn brightness_can_spare_streamed_pictures() {
+fn brightness_spares_streamed_pictures() {
     let (mut vr, mut ov) = setup();
-    assert!(ov.brightness_mirrors());
     ov.set_brightness(&mut vr.backend, 0.5);
     ov.submit_owned(&mut vr.backend, 0, 1, 1, vec![255; 4]);
-    assert!((vr.backend.overlays[0].tint - 0.5).abs() < 1e-6);
-    ov.set_brightness_mirrors(&mut vr.backend, false);
-    assert!(!ov.brightness_mirrors());
     assert_eq!(vr.backend.overlays[0].tint, 1.0);
     // 配信をやめて UI の絵（配信元を選ぶ画面など）を出すと、明るさが掛かる。
     ov.submit(&mut vr.backend, 0, 1, 1, &[255; 4]);
     assert!((vr.backend.overlays[0].tint - 0.5).abs() < 1e-6);
     ov.submit_owned(&mut vr.backend, 0, 1, 1, vec![255; 4]);
     assert_eq!(vr.backend.overlays[0].tint, 1.0);
-    ov.set_brightness_mirrors(&mut vr.backend, true);
-    assert!((vr.backend.overlays[0].tint - 0.5).abs() < 1e-6);
+    // 配信中に明るさを変えても、配信の絵は元の明るさのまま。
+    ov.set_brightness(&mut vr.backend, 0.3);
+    assert_eq!(vr.backend.overlays[0].tint, 1.0);
 }

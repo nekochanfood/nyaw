@@ -182,7 +182,7 @@ pub struct Panel {
     pointed_at: Instant,
     /// 親から見た相対姿勢。
     offset: Pose,
-    /// UI の明るさの倍率（1 = そのまま。[`Overlay::set_brightness`]）。配信の絵を除外する設定では、配信の絵を出している間は 1。
+    /// UI の明るさの倍率（1 = そのまま。[`Overlay::set_brightness`]）。配信の絵を出している間は 1。
     shade: f32,
     /// 現在の暗転度（0 = 暗転なし）と遷移先。
     dim: f32,
@@ -546,8 +546,6 @@ pub struct Overlay {
     reduced_motion: bool,
     /// UI の明るさ（[`Overlay::set_brightness`]）。`None` でそのまま（1）。
     brightness: Option<f32>,
-    /// 画面の配信の絵には明るさを掛けない（[`Overlay::set_brightness_mirrors`] の逆）。既定（`false`）は掛ける。
-    brightness_spares_streams: bool,
     /// 今 tick で手ブレ抑制が有効（ポインタをデバイス追従ではなくワールド配置にする）。
     steadied: bool,
     animations: HashMap<PanelId, (Animation, Instant)>,

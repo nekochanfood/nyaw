@@ -445,8 +445,8 @@ pub fn accessibility(panel: PanelId, window: &mut Window, cx: &mut App) -> Div {
         ))
 }
 
-/// 明るさの調整ダイアログのサイズ（px。1px = 1mm）。縦に見出し・見本・説明・項目 2 行・ボタン 2 個（横 1 列）を配置する。
-pub const BRIGHTNESS_DIALOG_PX: (u32, u32) = (480, 612);
+/// 明るさの調整ダイアログのサイズ（px。1px = 1mm）。縦に見出し・見本・説明・項目 1 行・ボタン 2 個（横 1 列）を配置する。
+pub const BRIGHTNESS_DIALOG_PX: (u32, u32) = (480, 556);
 /// 明るさのダイアログのスライダーの長さ（px）。ダイアログの幅に行が収まるよう、設定画面（[`SCALE_SLIDER`]）より短くする。
 const BRIGHTNESS_SLIDER: f32 = 180.0;
 /// 明るさの見本の高さ（px）。
@@ -500,15 +500,13 @@ fn brightness_sample() -> Div {
 }
 
 /// 明るさの調整ダイアログ（[`accessibility`] の `setting-brightness` から開く子パネル）。ゲームの明るさの調整と同じく、見本の猫の
-/// 見え方を確かめながらスライダー（`brightness-slider`）で UI の明るさ（[`Setting::Brightness`]）を合わせる。ミラーリングの画面も
-/// 含めるか（`brightness-mirrors`。[`Setting::BrightnessMirrors`]）もここで切り替える。どちらも操作した時点で全パネルに反映し
-/// （ダイアログ自体にも掛かるので、見本の見え方がそのまま確かめられる）、`brightness-ok` で確定する。`brightness-cancel` か外側の
+/// 見え方を確かめながらスライダー（`brightness-slider`）で UI の明るさ（[`Setting::Brightness`]）を合わせる。動かした時点で全パネルに
+/// 反映し（ダイアログ自体にも掛かるので、見本の見え方がそのまま確かめられる）、`brightness-ok` で確定する。`brightness-cancel` か外側の
 /// クリックで閉じると、開いたときの値に戻す。
 pub struct BrightnessDialog {
     panel: PanelId,
-    /// 編集中の明るさと、ミラーリングの画面も含めるか。
+    /// 編集中の明るさ。
     pub brightness: f32,
-    pub mirrors: bool,
     /// 確定したか（閉じたときに元に戻さない）。
     committed: bool,
 }
@@ -518,23 +516,16 @@ impl BrightnessDialog {
     /// ボタンではなくビューの解放で戻す）。
     pub fn new(panel: PanelId, cx: &mut Context<Self>) -> Self {
         let now = settings(cx);
-        let (brightness, mirrors) = (now.brightness, now.brightness_mirrors);
+        let brightness = now.brightness;
         cx.on_release(move |dialog: &mut Self, cx| {
-            if dialog.committed {
-                return;
-            }
-            if dialog.brightness != brightness {
+            if !dialog.committed && dialog.brightness != brightness {
                 crate::set(Setting::Brightness(brightness), cx);
-            }
-            if dialog.mirrors != mirrors {
-                crate::set(Setting::BrightnessMirrors(mirrors), cx);
             }
         })
         .detach();
         Self {
             panel,
             brightness,
-            mirrors,
             committed: false,
         }
     }
@@ -543,7 +534,7 @@ impl BrightnessDialog {
 impl Render for BrightnessDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let (panel, brightness, mirrors) = (self.panel, self.brightness, self.mirrors);
+        let (panel, brightness) = (self.panel, self.brightness);
         let this = cx.entity();
         let slide = this.clone();
         let slider = components::slider_item(
@@ -569,21 +560,6 @@ impl Render for BrightnessDialog {
             )
             .length(BRIGHTNESS_SLIDER),
         );
-        let toggle = this.clone();
-        let include = components::switch_item(
-            &theme,
-            "brightness-mirrors",
-            &icons::MONITOR,
-            i18n::t(cx, "accessibility.brightness_mirrors"),
-            mirrors,
-        )
-        .on_click(move |_, _, cx| {
-            toggle.update(cx, |dialog, cx| {
-                dialog.mirrors = !dialog.mirrors;
-                crate::set(Setting::BrightnessMirrors(dialog.mirrors), cx);
-                cx.notify();
-            })
-        });
         let close = move |cx: &mut App| {
             let control = cx.default_global::<PanelControl>();
             let commands = &mut control.panels.entry(panel).or_default().commands;
@@ -635,7 +611,7 @@ impl Render for BrightnessDialog {
                             .child(i18n::t(cx, "accessibility.brightness_hint")),
                     ),
             )
-            .child(components::list(&theme, [slider, include]).w_full())
+            .child(components::list(&theme, [slider]).w_full())
             .child(
                 div()
                     .w_full()

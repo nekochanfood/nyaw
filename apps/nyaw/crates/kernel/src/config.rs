@@ -189,8 +189,6 @@ pub struct OverlayTable {
     /// UI の明るさ: 全パネルの色に掛ける倍率（[`BRIGHTNESS_MIN`]〜[`BRIGHTNESS_MAX`]、刻みは [`BRIGHTNESS_STEP`]）。
     /// 省略で 1（そのまま）。画面での切り替えはここへ書き戻される。
     pub brightness: Option<f32>,
-    /// 画面の配信の絵にも明るさを掛けるか。省略で `true`。画面での切り替えはここへ書き戻される。
-    pub brightness_mirrors: Option<bool>,
 }
 
 /// `[kernel]`: カーネル自身が解釈する設定。
