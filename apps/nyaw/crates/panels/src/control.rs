@@ -73,6 +73,7 @@ pub struct PanelControl {
     pub frame_gesture: bool,
     /// 今出している枠の大きさ（m。出していなければ `None`。フレームループが書き、音に使う）。
     pub framing: Option<kernel::Vec2>,
+    pub capture_pending: bool,
     pub captures: Vec<kernel::Capture>,
     pub capture_available: bool,
     pub spawns: Vec<PanelSpec>,
@@ -384,6 +385,7 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     }
     kernel.set_frame_gesture(ctl.frame_gesture);
     ctl.framing = kernel.framing().map(|f| f.size);
+    ctl.capture_pending = kernel.capture_pending();
     ctl.captures.extend(kernel.take_captures());
     ctl.capture_available = kernel.capture_available();
     let settings = kernel.settings();

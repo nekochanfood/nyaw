@@ -59,6 +59,7 @@ pub(crate) struct FrameView {
     /// 今出している枠を、少しでも見える不透明度で送ったか（フェードインは 0 から始まるので、作った tick にはまだ
     /// 見えていない）。見せる前に放した枠は写し取らない。
     seen: bool,
+    flash: bool,
 }
 
 impl Overlay {
@@ -67,6 +68,23 @@ impl Overlay {
         self.frame_gesture = on;
         if !on {
             self.framing = None;
+        }
+    }
+
+    /// 放した直後のシャッター音にも、最後に描いた枠の位置を使う。
+    pub fn frame_pose(&self) -> Option<Pose> {
+        self.frame_view.as_ref().map(|view| view.shape.pose)
+    }
+
+    /// ミラーのコピー後にだけ、確定した枠を白く光らせる。
+    pub fn flash_frame(&mut self) {
+        if !animation::reduced()
+            && self.framing.is_none()
+            && let Some(view) = &mut self.frame_view
+        {
+            view.flash = true;
+            view.sent = None;
+            view.shown = Transition::rest(0.72);
         }
     }
 
@@ -131,6 +149,10 @@ impl Overlay {
         // 前の枠の消えかけの表示を使い回すときも、この枠はまだ見せていない。
         if let Some(view) = &mut self.frame_view {
             view.seen = false;
+            if view.flash {
+                view.flash = false;
+                view.sent = None;
+            }
         }
         // 指していたパネルからは離れる。
         for hand in [Hand::Left, Hand::Right] {
@@ -164,6 +186,7 @@ impl Overlay {
                         shown: Transition::rest(0.0),
                         shape,
                         seen: false,
+                        flash: false,
                     });
                 }
                 Err(e) => {
@@ -195,7 +218,12 @@ impl Overlay {
         // 画素数が同じでも、線の太さが変われば描き直す（上限にかかると、枠の大きさで 1m あたりの画素数が変わる）。
         let upload = view.sent != Some((px, line));
         if upload {
-            view.surface.store(px.0, px.1, &outline(px, line));
+            let pixels = if view.flash {
+                flash_pixels(px, line)
+            } else {
+                outline(px, line)
+            };
+            view.surface.store(px.0, px.1, &pixels);
             view.sent = Some((px, line));
         }
         view.surface
@@ -211,6 +239,29 @@ impl Overlay {
         }
         view.surface.place(vr, shape.pose, None);
     }
+}
+
+/// 枠の線の内側まで白く塗る。中央は一括で埋め、四隅だけ丸みを計算する。
+fn flash_pixels((w, h): (u32, u32), line: u32) -> Vec<u8> {
+    let corner = Corner::new(w, h, line);
+    let inset = line.min(w.min(h) / 4);
+    let radius = (corner.center - inset as f32).max(0.0);
+    let mut pixels = vec![0; (w * h * 4) as usize];
+    for y in inset..h - inset {
+        let dy = (corner.center - (y.min(h - 1 - y) as f32 + 0.5)).max(0.0);
+        let edge =
+            (corner.center - (radius * radius - dy * dy).max(0.0).sqrt()).min(w as f32 / 2.0);
+        let left = edge.floor() as u32;
+        let start = ((y * w + left) * 4) as usize;
+        let end = ((y * w + w - left) * 4) as usize;
+        if end > start {
+            pixels[start..end].fill(255);
+            let alpha = ((1.0 - edge.fract()) * 255.0).round() as u8;
+            pixels[start..start + 4].fill(alpha);
+            pixels[end - 4..end].fill(alpha);
+        }
+    }
+    pixels
 }
 
 /// 大きさ `size`（m）の枠を描く絵の画素数と線の太さ（px）。上限を超えるときは、縦横を同じ割合で縮める（縦横比を保つ）。

@@ -136,6 +136,12 @@ pub enum PanelCommand {
         pitch: f32,
         volume: f32,
     },
+    /// 両手で作った枠の中心から一度だけ鳴らす。
+    PlayAtFrame {
+        sound: audio::Sound,
+        pitch: f32,
+        volume: f32,
+    },
     /// このパネルを閉じるときにパネルの中央から一度再生する音声。閉じた後も再生終了までその位置から聞こえる。
     CloseSound(audio::Sound),
     /// このパネルで再生中の音声をすべて停止する。
@@ -311,6 +317,8 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     overlay: Overlay,
     /// 両手のグリップの枠の中を写し取った結果（[`Self::take_captures`]）。
     captures: Vec<Capture>,
+    readback: Option<std::sync::mpsc::Receiver<Capture>>,
+    pending_capture: Option<(overlay::Framed, bool)>,
     timing: TickTiming,
     pointer_mode: PointerMode,
     /// テーマの変更を書き戻す設定ファイル。`boot` のみが設定する（テスト用のカーネルは実ファイルに触れない）。
@@ -534,6 +542,8 @@ impl<B: VrBackend> Kernel<B> {
             subsystems,
             overlay,
             captures: Vec::new(),
+            readback: None,
+            pending_capture: None,
             timing: TickTiming::default(),
             frame: 0,
             lods: Vec::new(),
@@ -898,6 +908,12 @@ impl<B: VrBackend> Kernel<B> {
     /// Linux の OpenVR）では出さない（使えない枠に両手の操作を取られないため）。
     pub fn set_frame_gesture(&mut self, on: bool) {
         let on = on && self.capture_available();
+        if !on {
+            self.subsystems.backend.hide_for_capture(false);
+            self.readback = None;
+            self.pending_capture = None;
+            self.subsystems.backend.prepare_mirror(false);
+        }
         self.overlay.set_frame_gesture(on);
     }
 
@@ -916,30 +932,52 @@ impl<B: VrBackend> Kernel<B> {
         std::mem::take(&mut self.captures)
     }
 
-    /// 放して決まった枠の中を、合成の絵から写し取る。読むのは枠を投影した範囲だけ（ponytail: 放した tick に同期して
-    /// 読む。GPU の写しを待つのは 1 回の操作につき 1 度で、範囲も枠の中だけ。止まりが目立つなら、次の tick に読む）。
+    pub fn capture_pending(&self) -> bool {
+        self.pending_capture.is_some() || self.readback.is_some()
+    }
+
+    // 枠を出した時点でミラーの更新を始める。放したら UI を隠して合成の更新を待ち、
+    // 確定した空間上の枠を読み出し時の頭の姿勢で投影する。
     fn capture_frames(&mut self) {
-        for framed in self.overlay.take_framed() {
+        let released = self.overlay.take_framed().pop();
+        if let Some(rx) = &self.readback {
+            use std::sync::mpsc::TryRecvError;
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => self
+                    .captures
+                    .push(Capture::Failed("mirror worker stopped".into())),
+                Ok(image) => self.captures.push(image),
+            }
+            self.readback = None;
+            return;
+        }
+        if self.pending_capture.is_none() {
+            self.subsystems
+                .backend
+                .prepare_mirror(self.overlay.framing().is_some() || released.is_some());
+            if released.is_some() {
+                self.subsystems.backend.hide_for_capture(true);
+            }
+            self.pending_capture = released.map(|frame| (frame, false));
+            return;
+        }
+        if let Some((_, ready @ false)) = &mut self.pending_capture {
+            *ready = true;
+            return;
+        }
+        if let Some((framed, _)) = self.pending_capture.take() {
             let backend = &mut self.subsystems.backend;
-            let result = if !backend.can_mirror() {
-                Capture::Unavailable
-            } else {
-                let view = backend.eye_view(vr::Eye::Left);
-                let head = self.overlay.hmd();
-                let projected = view.and_then(|v| capture::project(head, &v, &framed.corners()));
-                match (view, projected) {
-                    (None, _) => Capture::Failed("the eye view is unknown".into()),
-                    (_, None) => Capture::Failed("the frame is outside the view".into()),
-                    (Some(_), Some(p)) => match backend.mirror(vr::Eye::Left, p.region) {
-                        Ok((mut image, read)) => {
-                            capture::mask(&mut image, read, &p.corners);
-                            Capture::Image(capture::shrink(image))
-                        }
-                        Err(e) => Capture::Failed(e),
-                    },
+            let read = capture::begin(backend, self.overlay.hmd(), &framed.corners());
+            // GPU へのコピー指示後は読み出しを待たずにスピナーを含む UI を戻す。
+            backend.hide_for_capture(false);
+            match read {
+                Ok(rx) => {
+                    self.overlay.flash_frame();
+                    self.readback = Some(rx);
                 }
-            };
-            self.captures.push(result);
+                Err(error) => self.captures.push(error),
+            }
         }
     }
 
@@ -1176,6 +1214,15 @@ impl<B: VrBackend> Kernel<B> {
                 pitch,
                 volume,
             } => self.play_audio_at(panel, sound, at, pitch, volume),
+            PanelCommand::PlayAtFrame {
+                sound,
+                pitch,
+                volume,
+            } => {
+                if let Some(pose) = self.overlay.frame_pose() {
+                    self.play_audio_world(panel, sound, pose.position, pitch, volume);
+                }
+            }
             PanelCommand::CloseSound(sound) => {
                 self.close_sounds.insert(panel, sound);
             }

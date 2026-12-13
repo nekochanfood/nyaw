@@ -20,15 +20,17 @@ use ui::{PanelControl, PanelSpec, commands};
 
 use crate::{Dashboard, hide};
 
+mod rounded;
+
 /// 頭から保つ距離（m）と、パネルの高さ（頭の高さから下へ。m）。
 const DISTANCE: f32 = 0.9;
-const HEIGHT: f32 = -0.3;
-/// パネルの大きさ（px。影の余白を含む）と密度（px/m）。中身の面（カード）はこの中で伸び縮みするので、一番広い結果の
-/// 幅で作る。面の高さはナビゲーションバーと同じ（ボタンの上下に `SM`）。
+const HEIGHT: f32 = -0.4;
+/// 1 段のパネルの大きさ（px。影の余白を含む）と密度（px/m）。複数件のときだけ文字用の段を追加する。
 const PANEL_PX: (u32, u32) = (
     720,
     (components::NAV_BAR_HEIGHT + 2.0 * components::PANEL_MARGIN) as u32,
 );
+const MULTI_HEIGHT: u32 = PANEL_PX.1 + (components::NAV_BAR_HEIGHT + spacing::SM) as u32;
 const PX_PER_M: f32 = 1200.0;
 /// 段ごとの面の幅（px）: ガイド、スピナー（正方形）、結果（パネルいっぱい）。
 const GUIDE_W: f32 = 592.0;
@@ -40,9 +42,11 @@ const SPINNER_PX: f32 = 32.0;
 const DEBUG_IMAGE_PX: f32 = 480.0;
 const DEBUG_GAP: f32 = 0.01;
 /// 枠の伸び縮みで刻み音を鳴らす間隔（対角線の長さ。m）と、音の高さを決める対角線の長さの範囲（m）。
-const STRETCH_STEP: f32 = 0.03;
+const STRETCH_STEP: f32 = 0.06;
 const STRETCH_MIN: f32 = 0.07;
 const STRETCH_MAX: f32 = 0.8;
+/// 枠を確定したときのシャッター音。グリップを放す音より 5 dB 大きくした。
+const SHUTTER_SOUND: &[u8] = include_bytes!("../assets/qr/shutter.wav");
 /// 読めたときと読めなかったときの音（ダッシュボードを開く音を音源にしたメロディー。`assets/qr/melody.py` で作る）。
 const SUCCESS_SOUND: &[u8] = include_bytes!("../assets/qr/success.wav");
 const FAILURE_SOUND: &[u8] = include_bytes!("../assets/qr/failure.wav");
@@ -104,7 +108,7 @@ impl Dashboard {
                     _ => d.qr.closing.push(panel),
                 }
             });
-            QrPanel::new(panel)
+            QrPanel::new(panel, this)
         });
         cx.default_global::<PanelControl>().spawns.push(spec);
     }
@@ -129,17 +133,31 @@ impl Dashboard {
             }
         }
         self.sound_frame(cx);
-        // `PanelControl` を書き換えると、この監視がまた呼ばれる。積まれているときだけ取り出す。
+        let ctl = cx.global::<PanelControl>();
+        if let Some(scan) = &self.qr.scan
+            && (ctl.capture_pending || !ctl.captures.is_empty())
+            && self.qr.reading.is_none()
+            && let Some(guide) = scan.guide
+        {
+            self.qr.reading = Some(guide);
+            commands(
+                guide,
+                [
+                    PanelCommand::LazyFollow(Some(qr_follow())),
+                    PanelCommand::PlayAtFrame {
+                        sound: Sound::Wav(SHUTTER_SOUND),
+                        pitch: 1.0,
+                        volume: 1.0,
+                    },
+                ],
+                cx,
+            );
+            self.change_view(guide, Stage::Reading, cx);
+        }
         if self.qr.scan.is_some() && !cx.global::<PanelControl>().captures.is_empty() {
             let captures = std::mem::take(&mut cx.global_mut::<PanelControl>().captures);
-            if let Some(capture) = captures.into_iter().next() {
-                // ガイドは閉じず、読んでいる間のスピナーへ変える。放す音もそこから鳴らす。
-                if let Some(guide) = self.end_scan(cx) {
-                    let release = PanelCommand::Play(Sound::Wav(ui::RELEASE_SOUND), false);
-                    commands(guide, [release], cx);
-                    self.qr.reading = Some(guide);
-                    self.change_view(guide, Stage::Reading, cx);
-                }
+            if let Some(capture) = captures.into_iter().next_back() {
+                self.end_scan(cx);
                 // デバッグビルドでは、切り抜いた絵を結果から見られるよう残す。GPUI の画像にする（画素を並べ替える）のも、
                 // 読むのと同じ別のスレッドで済ませる（大きな絵をフレームループで変換しない）。
                 let read = cx.background_executor().spawn(async move {
@@ -183,12 +201,12 @@ impl Dashboard {
         }
     }
 
-    /// 枠の音をガイドから鳴らす: 出したらパネルを掴む音、伸び縮みでスライダーの刻み音（大きいほど高い）、写し取らずに
-    /// 消えたらパネルを放す音（写し取ったときは、読み取りへ変わるパネルから鳴らす）。段が変わったときだけ鳴らす（鳴らすと
+    /// 枠の伸縮と撮影の音は両手の間から鳴らす: 出したらパネルを掴む音、伸び縮みでスライダーの刻み音（大きいほど高い）、写し取らずに
+    /// 消えたらパネルを放す音（写し取るときはシャッター音を鳴らす）。段が変わったときだけ鳴らす（鳴らすと
     /// `PanelControl` が変わり、この監視がまた呼ばれる）。
     fn sound_frame(&mut self, cx: &mut App) {
         let ctl = cx.global::<PanelControl>();
-        let (size, captured) = (ctl.framing, !ctl.captures.is_empty());
+        let (size, captured) = (ctl.framing, ctl.capture_pending || !ctl.captures.is_empty());
         let Some(scan) = &mut self.qr.scan else {
             return;
         };
@@ -202,9 +220,8 @@ impl Dashboard {
                 let t = size.map_or(0.0, |s| {
                     (s.length() - STRETCH_MIN) / (STRETCH_MAX - STRETCH_MIN)
                 });
-                Some(PanelCommand::PlayAt {
+                Some(PanelCommand::PlayAtFrame {
                     sound: Sound::Wav(ui::TICK_SOUND),
-                    at: Vec2::new(PANEL_PX.0 as f32, PANEL_PX.1 as f32) / 2.0,
                     // スライダーと同じく、真ん中が等速で、両端で半オクターブずつ。
                     pitch: (t.clamp(0.0, 1.0) - 0.5).exp2(),
                     volume: ui::TICK_VOLUME,
@@ -232,6 +249,7 @@ impl Dashboard {
 
     /// 読み取りをやめる（枠を出さず、ガイドを閉じ、残った写し取りを捨てる）。
     fn stop_qr(&mut self, cx: &mut App) {
+        self.qr.reading = None;
         if let Some(guide) = self.end_scan(cx) {
             self.close_panel(guide, cx);
         }
@@ -268,7 +286,7 @@ impl Dashboard {
     /// デバッグボタンで見せる）。
     fn show_qr_result(
         &mut self,
-        outcome: Result<String, Failure>,
+        outcome: Result<Vec<String>, Failure>,
         image: Option<Cropped>,
         cx: &mut App,
     ) {
@@ -282,14 +300,23 @@ impl Dashboard {
         };
         commands(panel, [PanelCommand::Play(Sound::Wav(melody), false)], cx);
         self.qr.result = Some((panel, false));
-        let stage = Stage::Result(Shown {
+        let shown = Shown {
             outcome,
+            selected: 0,
             copied: false,
             image,
             debug: None,
-        });
-        self.change_view(panel, stage, cx);
+        };
+        if shown.multiple() {
+            commands(panel, [PanelCommand::Resize(PANEL_PX.0, MULTI_HEIGHT)], cx);
+        }
+        self.change_view(panel, Stage::Result(shown), cx);
     }
+}
+
+/// 撮影ガイドだけ HUD にし、枠の確定後は通常の追従に戻す。
+fn qr_follow() -> LazyFollow {
+    LazyFollow::new(DISTANCE).at_height(HEIGHT).facing_head()
 }
 
 /// 頭にゆるく付いてくる、下寄りのパネル（ガイド、スピナー、結果を順に出す）。
@@ -308,7 +335,7 @@ fn qr_spec<V: Render>(
         )
         .without_nav_bar()
         .without_resize()
-        .lazy_follow(LazyFollow::new(DISTANCE).at_height(HEIGHT).facing_head())
+        .lazy_follow(qr_follow().hud())
 }
 
 /// 読めなかった理由（利用者に見せる文言を選ぶ）。
@@ -321,7 +348,7 @@ enum Failure {
 }
 
 /// 写し取りの結果から、読んだ文字か、読めなかった理由。
-fn outcome(capture: Capture) -> Result<String, Failure> {
+fn outcome(capture: Capture) -> Result<Vec<String>, Failure> {
     match capture {
         Capture::Image(image) => decode(&image),
         Capture::Unavailable => {
@@ -335,24 +362,39 @@ fn outcome(capture: Capture) -> Result<String, Failure> {
     }
 }
 
-/// 絵 `image` の中の QR コードを読む。いくつもあれば最初に読めたもの。
-fn decode(image: &MirrorImage) -> Result<String, Failure> {
+/// 絵 `image` の中の QR コードを読む。読めたものを左から順にすべて返す。
+fn decode(image: &MirrorImage) -> Result<Vec<String>, Failure> {
     let (w, h) = (image.width as usize, image.height as usize);
-    let mut prepared = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| {
-        let i = (y * w + x) * 4;
-        let p = &image.rgba[i..i + 3];
-        ((p[0] as u32 * 77 + p[1] as u32 * 150 + p[2] as u32 * 29) >> 8) as u8
-    });
-    let grids = prepared.detect_grids();
-    if grids.is_empty() {
-        return Err(Failure::NotFound);
-    }
+    let gray: Vec<u8> = image
+        .rgba
+        .chunks_exact(4)
+        .map(|p| ((p[0] as u32 * 77 + p[1] as u32 * 150 + p[2] as u32 * 29) >> 8) as u8)
+        .collect();
+    let mut prepared = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| gray[y * w + x]);
+    let mut results = Vec::new();
     let mut last = String::new();
-    for grid in grids {
+    for grid in prepared.detect_grids() {
         match grid.decode() {
-            Ok((_, text)) => return Ok(text),
+            Ok((_, text)) => {
+                let center = grid
+                    .bounds
+                    .iter()
+                    .map(|p| Vec2::new(p.x as f32, p.y as f32))
+                    .sum::<Vec2>()
+                    * 0.25;
+                results.push((center, text));
+            }
             Err(e) => last = e.to_string(),
         }
+    }
+    // 通常の QR と角丸の QR が混在するため、通常の検出で拾えなかった位置も調べる。
+    rounded::recover(&gray, w, h, &mut results);
+    if !results.is_empty() {
+        results.sort_by(|(a, _), (b, _)| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+        return Ok(results.into_iter().map(|(_, text)| text).collect());
+    }
+    if last.is_empty() {
+        return Err(Failure::NotFound);
     }
     logger::warn!("cannot read the QR code", error = last);
     Err(Failure::Unreadable)
@@ -391,16 +433,36 @@ impl Stage {
 
 /// 結果: 閉じる、読んだ文字（読めなければ理由）、コピー、デバッグ（デバッグビルドだけ）、開く（URL のときだけ）。
 struct Shown {
-    outcome: Result<String, Failure>,
+    outcome: Result<Vec<String>, Failure>,
+    selected: usize,
     copied: bool,
     /// 切り抜いた絵（デバッグビルドで写し取れたときだけ）と、それを見せているパネル。
     image: Option<Cropped>,
     debug: Option<PanelId>,
 }
 
+impl Shown {
+    fn multiple(&self) -> bool {
+        self.outcome.as_ref().is_ok_and(|texts| texts.len() > 1)
+    }
+
+    fn current(&self) -> Result<&String, &Failure> {
+        self.outcome.as_ref().map(|texts| &texts[self.selected])
+    }
+
+    fn step(&mut self, next: bool) {
+        if let Ok(texts) = &self.outcome {
+            let n = texts.len();
+            self.selected = (self.selected + if next { 1 } else { n - 1 }) % n;
+            self.copied = false;
+        }
+    }
+}
+
 /// QR コードリーダーのパネル。面（カード）をパネルの中央に置き、段が変わると、前の中身をフェードアウトしてから
 /// 新しい中身をフェードインし、その間に面の幅を新しい段の幅へ伸び縮みさせる。
 struct QrPanel {
+    dashboard: WeakEntity<Dashboard>,
     panel: PanelId,
     stage: Stage,
     /// 変わる前の段（ガイドかスピナー。フェードアウトする中身）。
@@ -411,8 +473,9 @@ struct QrPanel {
 }
 
 impl QrPanel {
-    fn new(panel: PanelId) -> Self {
+    fn new(panel: PanelId, dashboard: WeakEntity<Dashboard>) -> Self {
         Self {
+            dashboard,
             panel,
             stage: Stage::Guide,
             previous: None,
@@ -453,7 +516,7 @@ impl QrPanel {
         let Some(image) = &shown.image else {
             return;
         };
-        let spec = debug_spec(self.panel, image, cx.weak_entity());
+        let spec = debug_spec(self.panel, image, shown.multiple(), cx.weak_entity());
         cx.default_global::<PanelControl>().spawns.push(spec);
     }
 
@@ -482,6 +545,35 @@ impl QrPanel {
         }
     }
 
+    fn retry(&self, cx: &mut App) {
+        let _ = self.dashboard.update(cx, |dashboard, cx| {
+            if dashboard
+                .qr
+                .result
+                .is_some_and(|(panel, _)| panel == self.panel)
+            {
+                dashboard.start_qr(cx);
+            }
+        });
+    }
+
+    fn result_text(shown: &Shown, theme: &Theme, cx: &App) -> gpui::Div {
+        let (label, color): (SharedString, _) = match shown.current() {
+            Ok(text) => (text.clone().into(), theme.neutral_text),
+            Err(Failure::NotFound) => (i18n::t(cx, "qr.not_found"), theme.neutral_text_low),
+            Err(Failure::Unreadable) => (i18n::t(cx, "qr.unreadable"), theme.neutral_text_low),
+        };
+        div()
+            .debug_selector(|| "qr-text".into())
+            .px(px(spacing::SM))
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(gpui::rgba(color))
+            .child(label)
+    }
+
     fn result(&self, shown: &Shown, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
         let panel = self.panel;
@@ -490,14 +582,27 @@ impl QrPanel {
             "qr-close",
             &icons::X,
             i18n::t(cx, "qr.close"),
-            Variant::Ghost,
+            Variant::Default,
         )
         .on_click(move |_, _, cx| commands(panel, [PanelCommand::Close], cx));
-        let (label, color): (SharedString, _) = match &shown.outcome {
-            Ok(text) => (text.clone().into(), theme.neutral_text),
-            Err(Failure::NotFound) => (i18n::t(cx, "qr.not_found"), theme.neutral_text_low),
-            Err(Failure::Unreadable) => (i18n::t(cx, "qr.unreadable"), theme.neutral_text_low),
+        let group = || {
+            let buttons = div().flex().items_center().gap(px(spacing::SM));
+            if shown.multiple() {
+                buttons.flex_1()
+            } else {
+                buttons.flex_none()
+            }
         };
+        let left = group().child(close).child(
+            components::icon_button(
+                &theme,
+                "qr-retry",
+                &icons::ARROW_CLOCKWISE,
+                i18n::t(cx, "qr.retry"),
+                Variant::Default,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
+        );
         let mut row = div()
             .absolute()
             .inset_0()
@@ -505,26 +610,52 @@ impl QrPanel {
             .items_center()
             .gap(px(spacing::SM))
             .px(px(spacing::SM))
-            .child(close)
-            .child(
-                div()
-                    .debug_selector(|| "qr-text".into())
-                    .px(px(spacing::SM))
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(gpui::rgba(color))
-                    .child(label),
-            );
-        if let Ok(text) = &shown.outcome {
+            .child(left);
+        if let Ok(texts) = &shown.outcome
+            && texts.len() > 1
+        {
+            // ページ送りは中央に固定し、URL の有無でボタンの位置を動かさない。
+            let mut pager = div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(spacing::SM));
+            for (next, id, icon, tip) in [
+                (false, "qr-previous", &icons::CARET_LEFT, "qr.previous"),
+                (true, "qr-next", &icons::CARET_RIGHT, "qr.next"),
+            ] {
+                if next {
+                    pager = pager.child(div().flex_none().child(format!(
+                        "{} / {}",
+                        shown.selected + 1,
+                        texts.len()
+                    )));
+                }
+                pager = pager.child(
+                    components::icon_button(&theme, id, icon, i18n::t(cx, tip), Variant::Default)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Stage::Result(shown) = &mut this.stage {
+                                shown.step(next);
+                                ui::notify(this.panel, cx);
+                            }
+                        })),
+                );
+            }
+            row = row.child(pager);
+        } else {
+            row = row.child(Self::result_text(shown, &theme, cx));
+        }
+        let mut actions = group().justify_end();
+        if let Ok(text) = shown.current() {
+            let selected = shown.selected;
             let copy_text = text.clone();
             let (glyph, tip) = if shown.copied {
                 (&icons::CHECK, i18n::t(cx, "qr.copied"))
             } else {
                 (&icons::COPY, i18n::t(cx, "qr.copy"))
             };
-            row = row.child(
+            actions = actions.child(
                 components::icon_button(&theme, "qr-copy", glyph, tip, Variant::Default).on_click(
                     // 貼り付け（ゲームなどへの文字の転送）が終わるのを待つことがあるので、別のスレッドで写す。
                     cx.listener(move |_, _, _, cx| {
@@ -534,7 +665,9 @@ impl QrPanel {
                         cx.spawn(async move |this, cx| match copy.await {
                             Ok(()) => {
                                 let _ = this.update(cx, |this, cx| {
-                                    if let Stage::Result(shown) = &mut this.stage {
+                                    if let Stage::Result(shown) = &mut this.stage
+                                        && shown.selected == selected
+                                    {
                                         shown.copied = true;
                                     }
                                     ui::notify(this.panel, cx);
@@ -550,11 +683,11 @@ impl QrPanel {
         // デバッグ用: 切り抜いた絵を見る（デバッグビルドで写し取れたときだけ。読めなかったときも出す）。
         if shown.image.is_some() {
             let variant = if shown.debug.is_some() {
-                Variant::Default
+                Variant::Primary
             } else {
-                Variant::Ghost
+                Variant::Default
             };
-            row = row.child(
+            actions = actions.child(
                 components::icon_button(
                     &theme,
                     "qr-debug",
@@ -565,11 +698,11 @@ impl QrPanel {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_debug(cx))),
             );
         }
-        if let Ok(text) = &shown.outcome
+        if let Ok(text) = shown.current()
             && is_url(text)
         {
             let url = text.clone();
-            row = row.child(
+            actions = actions.child(
                 components::icon_button(
                     &theme,
                     "qr-open",
@@ -580,7 +713,7 @@ impl QrPanel {
                 .on_click(move |_, window, cx| design::link::open(url.clone(), window, cx)),
             );
         }
-        row
+        row.child(actions)
     }
 }
 
@@ -593,18 +726,24 @@ impl Render for QrPanel {
         }
         // 前の中身は前半で消し、新しい中身は後半で出す（重ねて見せない）。前の中身がなければ、新しい中身をそのまま出す。
         let (fade_out, fade_in) = match self.previous {
+            // 読み出し前の最初の描画からスピナーを見せる。
+            _ if matches!(self.stage, Stage::Reading) => (0.0, 1.0),
             Some(_) => (
                 (1.0 - t * 2.0).clamp(0.0, 1.0),
                 (t * 2.0 - 1.0).clamp(0.0, 1.0),
             ),
             None => (0.0, 1.0),
         };
-        let mut card = components::card_panel_fit(&theme)
-            .relative()
-            .flex_none()
-            .w(px(width))
-            .h(px(components::NAV_BAR_HEIGHT))
-            .overflow_hidden();
+        let capsule = || {
+            components::card_panel_fit(&theme)
+                .rounded(px(design::radius::FULL))
+                .relative()
+                .flex_none()
+                .w(px(width))
+                .h(px(components::NAV_BAR_HEIGHT))
+                .overflow_hidden()
+        };
+        let mut card = capsule();
         if let Some(previous) = self.previous.as_ref().filter(|_| fade_out > 0.0) {
             card = card.child(
                 div()
@@ -623,13 +762,26 @@ impl Render for QrPanel {
                     .child(self.content(&self.stage, cx)),
             );
         }
-        // 面はパネルの中央に置く（パネルは一番広い結果の大きさ。外側は透明）。
-        div()
+        let mut stack = div()
             .size_full()
             .flex()
+            .flex_col()
             .items_center()
             .justify_center()
-            .child(card)
+            .gap(px(spacing::SM));
+        if let Stage::Result(shown) = &self.stage
+            && shown.multiple()
+        {
+            stack = stack.child(
+                capsule()
+                    .flex()
+                    .items_center()
+                    .px(px(spacing::MD))
+                    .opacity(fade_in)
+                    .child(Self::result_text(shown, &theme, cx)),
+            );
+        }
+        stack.child(card)
     }
 }
 
@@ -651,7 +803,12 @@ impl Cropped {
 }
 
 /// 切り抜いた絵 `cropped` を見せるパネル。結果のパネル `result` の上に付ける。開いたら `owner` に覚えさせる。
-fn debug_spec(result: PanelId, cropped: &Cropped, owner: WeakEntity<QrPanel>) -> PanelSpec {
+fn debug_spec(
+    result: PanelId,
+    cropped: &Cropped,
+    multiple: bool,
+    owner: WeakEntity<QrPanel>,
+) -> PanelSpec {
     // 絵は縦横比を保って一辺 `DEBUG_IMAGE_PX` に収める（小さい絵は等倍のまま）。
     let (width, height) = cropped.size;
     let scale = (DEBUG_IMAGE_PX / width.max(height).max(1) as f32).min(1.0);
@@ -664,7 +821,8 @@ fn debug_spec(result: PanelId, cropped: &Cropped, owner: WeakEntity<QrPanel>) ->
     let size = Vec2::new(res.0 as f32, res.1 as f32) / PX_PER_M;
     // 結果の面の上端から、隙間を空けて上に置く（影の余白は重ねてよいが、面どうしは離す）。
     let margin = components::PANEL_MARGIN / PX_PER_M;
-    let y = PANEL_PX.1 as f32 / PX_PER_M / 2.0 + size.y / 2.0 - margin * 2.0 + DEBUG_GAP;
+    let height = if multiple { MULTI_HEIGHT } else { PANEL_PX.1 };
+    let y = height as f32 / PX_PER_M / 2.0 + size.y / 2.0 - margin * 2.0 + DEBUG_GAP;
     let image = cropped.image.clone();
     PanelSpec::spawn(result, move |panel, _, cx: &mut Context<CroppedImage>| {
         let _ = owner.update(cx, |r, cx| {

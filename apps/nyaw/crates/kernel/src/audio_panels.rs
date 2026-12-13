@@ -94,6 +94,18 @@ impl<B: VrBackend> Kernel<B> {
         pitch: f32,
         volume: f32,
     ) {
+        let position = self.overlay.panel(panel).pixel_to_world(at);
+        self.play_audio_world(panel, sound, position, pitch, volume);
+    }
+
+    pub(super) fn play_audio_world(
+        &mut self,
+        panel: PanelId,
+        sound: Sound,
+        position: vr::Vec3,
+        pitch: f32,
+        volume: f32,
+    ) {
         if self.overlay.panel(panel).closed {
             return;
         }
@@ -103,7 +115,7 @@ impl<B: VrBackend> Kernel<B> {
         *slot = (*slot + 1) % POINT_SPEAKERS;
         let p = self.overlay.panel(panel);
         let speaker = audio::Speaker {
-            position: p.pixel_to_world(at),
+            position,
             rotation: p.pose.orientation,
             width: 0.0,
             spatial: config.spatial,

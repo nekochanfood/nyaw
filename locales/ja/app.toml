@@ -198,6 +198,9 @@ closing = "終了しています…"
 force = "強制終了"
 
 [qr]
+retry = "再試行"
+previous = "前のQRコード"
+next = "次のQRコード"
 guide = "両手でグリップを握って QR コードを囲み、放すと読みます"
 close = "閉じる"
 copy = "コピー"

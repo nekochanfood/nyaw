@@ -198,6 +198,9 @@ closing = "Closing…"
 force = "Force quit"
 
 [qr]
+retry = "Retry"
+previous = "Previous QR code"
+next = "Next QR code"
 guide = "Hold both grips to frame a QR code, then let go to read it"
 close = "Close"
 copy = "Copy"

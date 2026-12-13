@@ -286,6 +286,17 @@ fn the_frame_is_drawn_finely_with_a_steady_line() {
     assert!(texture.width >= 600, "{}", texture.width);
 }
 
+#[test]
+fn flash_fills_the_frame_inside_rounded_corners() {
+    let pixels = flash_pixels((200, 100), 5);
+    let alpha = |x: usize, y: usize| pixels[(y * 200 + x) * 4 + 3];
+    assert_eq!(alpha(100, 50), 255);
+    assert_eq!(alpha(5, 5), 0);
+    assert_eq!(alpha(194, 94), 0);
+    assert_eq!(alpha(100, 4), 0);
+    assert_eq!(alpha(100, 5), 255);
+}
+
 /// 枠はフェードインして出て、放すと最後の形のままフェードアウトしてから隠れる。
 #[test]
 fn the_frame_fades_in_and_out() {

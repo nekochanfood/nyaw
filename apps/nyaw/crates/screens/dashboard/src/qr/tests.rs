@@ -35,10 +35,14 @@ const QR_URL: [&str; 25] = [
 
 /// [`QR_URL`] を描いた絵（1 モジュール 4px、余白 4 モジュール）。
 fn qr_image() -> MirrorImage {
-    let (modules, scale, quiet) = (QR_URL.len(), 4, 4);
+    draw_code(&QR_URL)
+}
+
+fn draw_code(code: &[&str]) -> MirrorImage {
+    let (modules, scale, quiet) = (code.len(), 4, 4);
     let side = (modules + quiet * 2) * scale;
     let mut rgba = vec![255u8; side * side * 4];
-    for (y, row) in QR_URL.iter().enumerate() {
+    for (y, row) in code.iter().enumerate() {
         for (x, c) in row.chars().enumerate() {
             if c != '#' {
                 continue;
@@ -58,9 +62,150 @@ fn qr_image() -> MirrorImage {
     }
 }
 
+// 位置検出パターンは角を丸くし、データ部分は間隔の空いた淡いドットにする。
+fn dotted_image() -> MirrorImage {
+    let mut image = qr_image();
+    let width = image.width as usize;
+    for (i, pixel) in image.rgba.chunks_exact_mut(4).enumerate() {
+        if pixel[0] != 0 {
+            continue;
+        }
+        let x = i % width - 16;
+        let y = i / width - 16;
+        let finder = [(0, 0), (72, 0), (0, 72)]
+            .into_iter()
+            .find(|&(left, top)| (left..left + 28).contains(&x) && (top..top + 28).contains(&y));
+        let ink = if let Some((left, top)) = finder {
+            let dx = (x - left).min(27 - (x - left));
+            let dy = (y - top).min(27 - (y - top));
+            dx + dy >= 3
+        } else {
+            (1..=2).contains(&(x % 4)) && (1..=2).contains(&(y % 4))
+        };
+        pixel[..3].fill(if ink { 180 } else { 255 });
+    }
+    image
+}
+
+#[test]
+fn recovers_dotted_cells_without_duplicating_results() {
+    let image = dotted_image();
+    let gray: Vec<_> = image.rgba.chunks_exact(4).map(|p| p[0]).collect();
+    let mut hits = Vec::new();
+    rounded::recover(
+        &gray,
+        image.width as usize,
+        image.height as usize,
+        &mut hits,
+    );
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].1, "https://nyaw.example/a");
+    assert_eq!(decode(&image), Ok(vec!["https://nyaw.example/a".into()]));
+}
+
+#[test]
+fn reads_light_modules_on_a_dark_background() {
+    let mut image = qr_image();
+    for pixel in image.rgba.chunks_exact_mut(4) {
+        let value = if pixel[0] == 0 { 180 } else { 60 };
+        pixel[..3].fill(value);
+    }
+    assert_eq!(decode(&image), Ok(vec!["https://nyaw.example/a".into()]));
+}
+
+#[test]
+fn corrects_perspective_using_alignment_and_timing_patterns() {
+    // 既知の QR を斜めに投影し、セルの中心から離れた点は白くする。
+    let size = QR_URL.len();
+    let span = (size - 7) as f32;
+    let text = rounded::decode_grid(size, Vec2::ZERO, Vec2::X, Vec2::Y, |p| {
+        let q = p / Vec2::new(1.075, 1.05);
+        let cell = q * span / (1.0 - q.dot(Vec2::new(0.075, 0.05))) + Vec2::splat(3.);
+        let nearest = cell.round();
+        cell.distance(nearest) < 0.4
+            && QR_URL
+                .get(nearest.y as usize)
+                .and_then(|row| row.as_bytes().get(nearest.x as usize))
+                == Some(&b'#')
+    });
+    assert_eq!(text.as_deref(), Some("https://nyaw.example/a"));
+}
+
+fn multiple_codes() -> MirrorImage {
+    let first = dotted_image();
+    let second = draw_code(&[
+        "#######..#.....##.#######",
+        "#.....#.....#.....#.....#",
+        "#.###.#.#####.#.#.#.###.#",
+        "#.###.#.#.#.....#.#.###.#",
+        "#.###.#.#.#.####..#.###.#",
+        "#.....#.###.#####.#.....#",
+        "#######.#.#.#.#.#.#######",
+        "........###..#.#.........",
+        "#.#####..#.#..##..#####..",
+        ".##.#....#.#...##.####...",
+        "..######..#.......#.#.###",
+        "#...#....#.#..#.#####..##",
+        ".###.###...#....#.##.####",
+        "##.##...#...####.##...#..",
+        "#.#..###..#..#####.#..###",
+        "#..#...##.#.##.#.......#.",
+        "#...####....#.#########.#",
+        "........##.....##...#.##.",
+        "#######....##..##.#.#####",
+        "#.....#.##.#..#.#...#....",
+        "#.###.#.##.#....#########",
+        "#.###.#.###.######......#",
+        "#.###.#.###..##.#.####..#",
+        "#.....#..##.##....#.##..#",
+        "#######.#...#.##.#####.##",
+    ]);
+    let mut image = first.clone();
+    image.width *= 2;
+    image.rgba.clear();
+    let stride = first.width as usize * 4;
+    for (a, b) in first
+        .rgba
+        .chunks_exact(stride)
+        .zip(second.rgba.chunks_exact(stride))
+    {
+        image.rgba.extend_from_slice(a);
+        image.rgba.extend_from_slice(b);
+    }
+    image
+}
+
+#[test]
+fn reads_multiple_codes_and_switches_actions() {
+    let outcome = decode(&multiple_codes());
+    assert_eq!(
+        outcome,
+        Ok(vec!["https://nyaw.example/a".into(), "second".into()])
+    );
+    let mut shown = Shown {
+        outcome,
+        selected: 0,
+        copied: true,
+        image: None,
+        debug: None,
+    };
+    assert!(is_url(shown.current().unwrap()));
+    shown.step(true);
+    assert_eq!(shown.current().unwrap(), "second");
+    assert!(!shown.copied);
+    assert!(!is_url(shown.current().unwrap()));
+    shown.step(true);
+    assert_eq!(shown.selected, 0);
+    shown.step(false);
+    assert_eq!(shown.selected, 1);
+}
+
 #[test]
 fn reads_a_qr_code_and_tells_a_missing_one() {
-    assert_eq!(decode(&qr_image()), Ok("https://nyaw.example/a".into()));
+    assert_eq!(
+        decode(&qr_image()),
+        Ok(vec!["https://nyaw.example/a".into()])
+    );
     let blank = MirrorImage {
         width: 64,
         height: 64,
@@ -182,6 +327,75 @@ fn the_button_reads_a_framed_qr_code_and_shows_the_result(cx: &mut TestAppContex
     assert!(!commands(cx, 2).contains(&PanelCommand::Close));
     set_hidden(cx, true);
     assert!(commands(cx, 2).contains(&PanelCommand::Close));
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
+}
+
+#[gpui::test]
+fn multiple_results_have_a_separate_text_row(cx: &mut TestAppContext) {
+    let (_bar, cx) = start(cx);
+    capture(cx, Capture::Image(multiple_codes()));
+    assert!(commands(cx, 2).contains(&PanelCommand::Resize(PANEL_PX.0, MULTI_HEIGHT)));
+}
+
+#[gpui::test]
+fn multiple_results_keep_full_text_width_and_stable_paging(cx: &mut TestAppContext) {
+    let (bar, _) = start(cx);
+    let (_, cx) = cx.add_window_view(|_, _| {
+        let mut panel = QrPanel::new(3, bar.downgrade());
+        panel.stage = Stage::Result(Shown {
+            outcome: Ok(vec![
+                format!("https://nyaw.example/{}", "path/".repeat(20)),
+                "plain text".into(),
+            ]),
+            selected: 0,
+            copied: false,
+            image: None,
+            debug: None,
+        });
+        panel
+    });
+    cx.run_until_parked();
+    let text = cx.debug_bounds("qr-text").unwrap();
+    let next = cx.debug_bounds("qr-next").unwrap();
+    assert!(text.size.width > px(RESULT_W * 0.9), "{text:?}");
+    assert!(text.bottom() < next.top());
+    assert!(cx.debug_bounds("qr-open").is_some());
+    click(cx, "qr-next");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("qr-open").is_none());
+    assert_eq!(cx.debug_bounds("qr-next"), Some(next));
+    assert_eq!(
+        cx.debug_bounds("qr-text").unwrap().size.width,
+        text.size.width
+    );
+}
+
+#[gpui::test]
+fn retry_opens_a_new_guide_once(cx: &mut TestAppContext) {
+    let (bar, cx) = start(cx);
+    capture(cx, Capture::Unavailable);
+    let view = cx.update(|_, cx| bar.read(cx).qr.view.as_ref().unwrap().1.upgrade().unwrap());
+    for _ in 0..2 {
+        cx.update(|_, cx| view.update(cx, |panel, cx| panel.retry(cx)));
+    }
+    cx.run_until_parked();
+    assert!(commands(cx, 2).contains(&PanelCommand::Close));
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.round), 2);
+    open_spawned(cx, 3);
+    assert!(gesture(cx));
+    assert_eq!(stage(cx, &bar), Some(0));
+}
+
+#[gpui::test]
+fn spinner_precedes_readback_and_can_be_cancelled(cx: &mut TestAppContext) {
+    let (bar, cx) = start(cx);
+    cx.update(|_, cx| cx.update_global::<PanelControl, _>(|c, _| c.capture_pending = true));
+    cx.run_until_parked();
+    assert_eq!(stage(cx, &bar), Some(1));
+    assert!(!cx.update(|_, cx| bar.read(cx).qr.decoding));
+    set_hidden(cx, false);
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.reading), None);
+    capture(cx, Capture::Image(qr_image()));
     assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
 }
 
@@ -374,7 +588,7 @@ fn set_framing(cx: &mut VisualTestContext, size: Option<Vec2>) {
 }
 
 /// 枠を出すとパネルを掴む音、伸ばすと刻み音（大きいほど高い）を、ガイドから鳴らす。放して写し取ると、同じパネルから
-/// 放す音を鳴らし（閉じない）、読み終えると読めたときのメロディーを鳴らす。
+/// シャッター音を鳴らし（閉じない）、読み終えると読めたときのメロディーを鳴らす。
 #[gpui::test]
 fn the_frame_and_the_result_make_sounds(cx: &mut TestAppContext) {
     let (_bar, cx) = start(cx);
@@ -385,10 +599,10 @@ fn the_frame_and_the_result_make_sounds(cx: &mut TestAppContext) {
         [PanelCommand::Play(Sound::Wav(ui::HOLD_SOUND), false)]
     );
     // 同じ段の中では鳴らさず、段が変わると鳴らす。広げるほど高い。
-    set_framing(cx, Some(Vec2::new(0.101, 0.1)));
+    set_framing(cx, Some(Vec2::new(0.12, 0.1)));
     assert!(take_commands(cx, 2).is_empty());
     let pitch = |commands: Vec<PanelCommand>| match commands.as_slice() {
-        [PanelCommand::PlayAt { pitch, .. }] => *pitch,
+        [PanelCommand::PlayAtFrame { pitch, .. }] => *pitch,
         other => panic!("{other:?}"),
     };
     set_framing(cx, Some(Vec2::new(0.2, 0.2)));
@@ -396,17 +610,32 @@ fn the_frame_and_the_result_make_sounds(cx: &mut TestAppContext) {
     set_framing(cx, Some(Vec2::new(0.5, 0.4)));
     let high = pitch(take_commands(cx, 2));
     assert!(high > low, "{low} {high}");
-    // 放して写し取ると、同じパネルから放す音を鳴らす。
+    // 放して写し取ると、両手の間からシャッター音を鳴らす。
     cx.update(|_, cx| {
         cx.update_global::<PanelControl, _>(|c, _| {
             c.framing = None;
-            c.captures.push(Capture::Image(qr_image()));
+            c.capture_pending = true;
         });
     });
     assert_eq!(
         take_commands(cx, 2),
-        [PanelCommand::Play(Sound::Wav(ui::RELEASE_SOUND), false)]
+        [
+            PanelCommand::LazyFollow(Some(
+                LazyFollow::new(DISTANCE).at_height(HEIGHT).facing_head()
+            )),
+            PanelCommand::PlayAtFrame {
+                sound: Sound::Wav(SHUTTER_SOUND),
+                pitch: 1.0,
+                volume: 1.0
+            }
+        ]
     );
+    cx.update(|_, cx| {
+        cx.update_global::<PanelControl, _>(|c, _| {
+            c.capture_pending = false;
+            c.captures.push(Capture::Image(qr_image()));
+        });
+    });
     cx.run_until_parked();
     assert_eq!(
         take_commands(cx, 2),
