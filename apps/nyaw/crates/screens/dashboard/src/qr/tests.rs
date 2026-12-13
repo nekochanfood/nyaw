@@ -113,7 +113,8 @@ fn recovers_dotted_cells_without_duplicating_results() {
 fn recovers_faint_dots_in_inverted_polarity() {
     let mut image = dotted_image_in(166, 170);
     for pixel in image.rgba.as_chunks_mut::<4>().0 {
-        pixel[..3].fill(255 - pixel[0]);
+        let value = 255 - pixel[0];
+        pixel[..3].fill(value);
     }
     let gray: Vec<_> = image.rgba.as_chunks::<4>().0.iter().map(|p| p[0]).collect();
     let mut hits = Vec::new();
@@ -212,6 +213,7 @@ fn reads_multiple_codes_and_switches_actions() {
         copied: true,
         image: None,
         debug: None,
+        opening: None,
     };
     assert!(is_url(shown.current().unwrap()));
     shown.step(true);
@@ -375,6 +377,7 @@ fn multiple_results_keep_full_text_width_and_stable_paging(cx: &mut TestAppConte
             copied: false,
             image: None,
             debug: None,
+            opening: None,
         });
         panel
     });
