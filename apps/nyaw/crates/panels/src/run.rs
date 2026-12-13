@@ -91,7 +91,9 @@ pub fn pump<B: VrBackend>(
         gpui.extend(input.into_iter().map(|input| (e.panel, e.hand, input)));
     }
     for (&(panel, hand), b) in bridges.iter_mut() {
-        if kernel.desktop_streaming(panel) {
+        // パネルを隠すと Overlay が hover を直接外すため、次の tick に Leave が届かない。
+        // GPUI 側も退出させ、別の面を指したときに元のツールチップが残らないようにする。
+        if kernel.panel(panel).hidden || kernel.desktop_streaming(panel) {
             if b.on_panel() || b.pressed || b.touch.is_some() {
                 gpui.extend(
                     b.translate(PointerEvent::Leave, kernel.panel_pointer_mode(panel))
