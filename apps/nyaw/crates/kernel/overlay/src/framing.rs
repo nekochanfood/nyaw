@@ -56,6 +56,9 @@ pub(crate) struct FrameView {
     shown: Transition,
     /// 最後に置いた枠。消えきるまで、この形のまま薄くする。
     shape: Framed,
+    /// 今出している枠を、少しでも見える不透明度で送ったか（フェードインは 0 から始まるので、作った tick にはまだ
+    /// 見えていない）。見せる前に放した枠は写し取らない。
+    seen: bool,
 }
 
 impl Overlay {
@@ -102,8 +105,8 @@ impl Overlay {
             } else {
                 // どちらかを放した: 最後に見せた枠（前の tick の形）で決める。放す間に手が動いても、利用者が見た範囲の
                 // 外は写し取らない。握ったままの手は、放すまで新しく掴まない（grab_held のまま）。枠の線を出せなかった
-                // なら、見えない範囲を写し取らないよう渡さない。
-                if self.frame_view.is_some() {
+                // か、フェードインで見える不透明度になる前に放したなら、見えない範囲を写し取らないよう渡さない。
+                if self.frame_view.as_ref().is_some_and(|v| v.seen) {
                     self.framed.push(shown);
                 }
                 self.framing = None;
@@ -125,6 +128,10 @@ impl Overlay {
             return;
         }
         self.framing = Some(shape);
+        // 前の枠の消えかけの表示を使い回すときも、この枠はまだ見せていない。
+        if let Some(view) = &mut self.frame_view {
+            view.seen = false;
+        }
         // 指していたパネルからは離れる。
         for hand in [Hand::Left, Hand::Right] {
             if let Some(st) = self.hands.get_mut(&hand)
@@ -156,6 +163,7 @@ impl Overlay {
                         sent: None,
                         shown: Transition::rest(0.0),
                         shape,
+                        seen: false,
                     });
                 }
                 Err(e) => {
@@ -198,6 +206,9 @@ impl Overlay {
             view.height = shape.size.y;
         }
         view.surface.present(vr, alpha, 0.0, upload);
+        if self.framing.is_some() && alpha > 0.0 {
+            view.seen = true;
+        }
         view.surface.place(vr, shape.pose, None);
     }
 }

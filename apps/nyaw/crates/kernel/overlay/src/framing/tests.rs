@@ -45,6 +45,8 @@ fn both_grips_frame_and_release_delivers_it() {
     hands(&mut vr, l, r, (1.0, 1.0));
     ov.tick(&mut vr);
     let shape = ov.framing().expect("a frame");
+    // フェードインが進んで、枠が見えるまで待つ。
+    std::thread::sleep(std::time::Duration::from_millis(5));
     assert!((shape.size.x - 0.4).abs() < 0.05, "{shape:?}");
     assert!((shape.size.y - 0.2).abs() < 0.05, "{shape:?}");
     // 手を広げると枠も広がる。
@@ -63,6 +65,22 @@ fn both_grips_frame_and_release_delivers_it() {
     hands(&mut vr, l, r, (1.0, 0.0));
     ov.tick(&mut vr);
     assert!(!ov.grabbed(0));
+}
+
+/// フェードインで見える不透明度になる前（出した次の tick）に放した枠は、写し取らない。
+#[test]
+fn a_frame_released_before_it_shows_is_not_delivered() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    let id = ov.frame_view.as_ref().unwrap().surface.id().0 as usize;
+    assert_eq!(vr.backend.overlays[id].alpha, 0.0, "starts invisible");
+    hands(&mut vr, l, r, (1.0, 0.0));
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_none());
+    assert!(ov.take_framed().is_empty());
 }
 
 #[test]
