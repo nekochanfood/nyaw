@@ -119,6 +119,13 @@ impl Motion {
         self.views.remove(&window).unwrap_or_default()
     }
 
+    /// 閉じた `window` への要求（時刻と頼んだビュー）を捨てる。閉じたウィンドウは以後描かず、[`Motion::drawing`] で
+    /// 取り出されないため、残すと開閉のたびに溜まる。
+    pub fn forget(&mut self, window: WindowId) {
+        self.animating.remove(&window);
+        self.views.remove(&window);
+    }
+
     fn frame(&self) -> Instant {
         self.frame.unwrap_or_else(now)
     }
@@ -251,6 +258,20 @@ mod tests {
         motion.begin_frame(start + Duration::from_secs(1));
         assert!(motion.take_due(window));
         assert!(!motion.take_due(window), "taken once");
+    }
+
+    #[test]
+    fn a_closed_window_leaves_no_requests_behind() {
+        let window = WindowId::default();
+        let start = Instant::now();
+        let mut motion = Motion::driven();
+        motion.begin_frame(start);
+        motion.wake(window, start, None);
+        // 時刻の来た要求を取り出したフレームでウィンドウが閉じても、頼んだビューの記録が残らない。
+        assert!(motion.take_due(window));
+        motion.forget(window);
+        assert!(motion.animating.is_empty());
+        assert!(motion.views.is_empty());
     }
 
     struct Decor;

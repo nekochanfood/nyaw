@@ -601,6 +601,23 @@ pub fn run_shell(
                         None => {}
                     }
                 }
+                // 閉じたウィンドウへの描き直しの要求は、描かずに閉じた分も捨てる（以後描かないため、残すと溜まる）。
+                let closed: Vec<_> = slots
+                    .windows
+                    .iter()
+                    .filter(|&&(panel, _)| kernel.panel(panel).closed)
+                    .map(|(_, window)| window.window_id())
+                    .collect();
+                if !closed.is_empty() {
+                    cx.update(|cx| {
+                        if cx.has_global::<Motion>() {
+                            let motion = cx.global_mut::<Motion>();
+                            for window in closed {
+                                motion.forget(window);
+                            }
+                        }
+                    });
+                }
                 slots.forget_closed(|p| kernel.panel(p).closed);
                 // 終了が要求されたか、全ウィンドウが（OS の閉じるボタン等で）閉じられた場合に終了する。
                 hover_pending.retain(|p| !kernel.panel(*p).closed);
