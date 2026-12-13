@@ -356,8 +356,8 @@ impl Settings {
             Category::Appearance => appearance::page(self, theme, window, cx),
             Category::Input => input::page(self, theme, window, cx),
             Category::Display => display::page(self, theme, window, cx),
-            // テキストプレビュー・フォントサイズ・UI スケール・太字（セットアップウィザードと共通部品）。
-            Category::Accessibility => vec![ui::prefs::accessibility(window, cx)],
+            // テキストプレビュー・フォントサイズ・UI スケール・明るさ・太字・動きを減らす（セットアップウィザードと共通部品）。
+            Category::Accessibility => vec![ui::prefs::accessibility(self.panel, window, cx)],
         }
     }
 

@@ -14,7 +14,7 @@
 |---|---|---|
 | `Welcome` | 言語選択・開始 | ブランド化されたテーマと背景の丸（「最初の画面」の節）。アプリロゴ（イントロを再生し、再生し終えたら押すと部品が反応する `design::intro_logo`）、歓迎メッセージ、概要を表示。右下に「次へ」、左下に終了ボタン（`setup-quit`）および上方向展開の言語選択ドロップダウン（`setup-language`）を配置。 |
 | `Hand` | 利き手の指定 | 左手 / 右手をカード選択（`components::choice`）で決定。 |
-| `Accessibility` | 文字サイズ・UI スケール・太字 | 設定画面と共通の部品（`ui::prefs::accessibility`）。外観設定に先立ち、視認性の基盤を決定する。 |
+| `Accessibility` | 文字サイズ・UI スケール・明るさ・太字・動きを減らす | 設定画面と共通の部品（`ui::prefs::accessibility`）。外観設定に先立ち、視認性の基盤を決定する。 |
 | `Appearance` | テーマとアクセントカラー | 設定画面と共通の部品（`ui::prefs::appearance`）。テーマ選択とカスタムカラー作成ダイアログ。 |
 | `Wrist` | 腕時計パネルの文字盤 | 設定画面と共通の部品（`ui::prefs::watch_faces`）。文字盤デザインのカルーセル選択。 |
 | `AutoLaunch` | SteamVR 連動起動 | **OpenVR 環境でのみ表示**。「SteamVR と同時に起動」または「手動で起動」を選択。未選択時は SteamVR への登録を行わない。 |

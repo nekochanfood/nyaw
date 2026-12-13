@@ -182,6 +182,8 @@ pub struct Panel {
     pointed_at: Instant,
     /// 親から見た相対姿勢。
     offset: Pose,
+    /// UI の明るさの倍率（1 = そのまま。[`Overlay::set_brightness`]）。配信の絵を出している間は 1。
+    shade: f32,
     /// 現在の暗転度（0 = 暗転なし）と遷移先。
     dim: f32,
     dim_to: f32,
@@ -284,6 +286,8 @@ const DIM: f32 = 0.45;
 /// 空間全体の暗転（[`Overlay::set_veil`]）の濃さ（黒の不透明度）の既定値。周囲がうっすら見える程度にする。
 /// [`Overlay::set_veil_opacity`] で変更できる。
 pub const VEIL: f32 = 0.5;
+/// UI の明るさ（[`Overlay::set_brightness`]）の下限。真っ黒にして UI を見失わないよう、ここまでしか暗くしない。
+pub const BRIGHTNESS_MIN: f32 = 0.2;
 /// スロット子（[`Parent::slot`]）のナビバー下端と親の上端の間隔（m）。
 pub const SLOT_GAP: f32 = 0.02;
 /// スロット子が入れ替わりで退出するときの後退距離（m）。
@@ -540,6 +544,8 @@ pub struct Overlay {
     scale: Option<f32>,
     /// 動きを止める（[`Overlay::set_reduced_motion`]）。新しく開くパネルにも適用する。
     reduced_motion: bool,
+    /// UI の明るさ（[`Overlay::set_brightness`]）。`None` でそのまま（1）。
+    brightness: Option<f32>,
     /// 今 tick で手ブレ抑制が有効（ポインタをデバイス追従ではなくワールド配置にする）。
     steadied: bool,
     animations: HashMap<PanelId, (Animation, Instant)>,

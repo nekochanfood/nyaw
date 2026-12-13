@@ -490,7 +490,7 @@ fn page(
         }
         Step::Accessibility => {
             // 操作中の値は部品が保持するため、ここに状態は不要。
-            let body = ui::prefs::accessibility(window, cx);
+            let body = ui::prefs::accessibility(panel, window, cx);
             choose(
                 &icons::PERSON_ARMS_SPREAD,
                 "setup.accessibility_title",

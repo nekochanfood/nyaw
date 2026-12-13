@@ -50,7 +50,7 @@ impl Overlay {
         rgba: &[u8],
     ) {
         assert_rgba_len(width, height, rgba.len());
-        self.panels[panel].streamed = false;
+        self.set_streamed(panel, false);
         // RGBA の送信は失敗を返さない（バックエンドがログに記録する）。
         let _ = self.submit_with(vr, panel, width, height, |surface| {
             surface.store(width, height, rgba)
@@ -67,7 +67,7 @@ impl Overlay {
         rgba: Vec<u8>,
     ) {
         assert_rgba_len(width, height, rgba.len());
-        self.panels[panel].streamed = true;
+        self.set_streamed(panel, true);
         let _ = self.submit_with(vr, panel, width, height, |surface| {
             surface.store_owned(width, height, rgba)
         });
@@ -82,11 +82,24 @@ impl Overlay {
         image: Arc<vr::ExternalImage>,
     ) -> Result<(), VrError> {
         let (width, height) = (image.width(), image.height());
+        // 明るさは送る絵に合わせる（配信の絵を除外する設定）ので、送る前に配信の絵とみなす。取り込めなければ戻す。
+        let was = self.panels[panel].streamed;
+        self.set_streamed(panel, true);
         let sent = self.submit_with(vr, panel, width, height, |s| s.store_external(image));
-        if sent.is_ok() {
-            self.panels[panel].streamed = true;
+        if sent.is_err() {
+            // 送る前に掛けた明るさ（ミラーリングの絵とみなした倍率）を、前の絵の倍率に戻して出し直す。
+            self.set_streamed(panel, was);
+            Self::present(vr, &mut self.panels[panel], false);
         }
         sent
+    }
+
+    /// 最後の絵が配信から届いたかを記録し、それに合わせた明るさの倍率にする（送るときに掛かる）。
+    fn set_streamed(&mut self, panel: PanelId, streamed: bool) {
+        let shade = self.shade(streamed);
+        let p = &mut self.panels[panel];
+        p.streamed = streamed;
+        p.shade = shade;
     }
 
     /// `store` で描画先に画像を持たせて送る。
@@ -160,7 +173,8 @@ impl Overlay {
             p.surface.try_present(
                 vr,
                 p.opacity * p.awake * (1.0 - p.stand_in) * p.portal_alpha,
-                p.dim,
+                // 暗転（子が開いている間など）と UI の明るさを重ねる。どちらも色を黒へ寄せるだけで、透明度は変えない。
+                1.0 - (1.0 - p.dim) * p.shade,
                 upload,
             )
         }

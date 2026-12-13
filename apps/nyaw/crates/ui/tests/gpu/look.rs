@@ -1,4 +1,4 @@
-//! 見た目の確認用: 設定画面の「外観」「時計」「キーボード」・色作成ダイアログ・ダイアログ・wrist の文字盤プレビュー・セットアップウィザードの各画面を、テーマとパーソナルカラーを切り替えながら実 GPU で描画し、
+//! 見た目の確認用: 設定画面の「外観」「時計」「キーボード」「アクセシビリティ」・色作成ダイアログ・明るさのダイアログ・ダイアログ・wrist の文字盤プレビュー・セットアップウィザードの各画面を、テーマとパーソナルカラーを切り替えながら実 GPU で描画し、
 //! `target/tmp/look-*.bmp` に書き出す。塗りが選択した色のまま描画されていることのみ検査する（詳細な見た目は画像を目視確認する）。
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -135,6 +135,12 @@ pub fn main() {
             cx.new(|_| ui::prefs::ColorDialog::new(0, preset("green")))
         })
         .expect("cannot open panel window");
+        // 明るさのダイアログと、それを開くアクセシビリティの設定。
+        let brightness = open_panel_window(cx, ui::prefs::BRIGHTNESS_DIALOG_PX, |_, cx| {
+            cx.new(|cx| ui::prefs::BrightnessDialog::new(0, cx))
+        })
+        .expect("cannot open panel window");
+        let accessibility = screen(Category::Accessibility, None, cx);
         // ダイアログ（概要が 3 行を超えてスクロールするもの）。本番と同様に影の余白の内側に配置する。
         let required = open_panel_window(cx, DIALOG_PX, |_, cx| {
             let view = cx.new(|_| {
@@ -164,6 +170,20 @@ pub fn main() {
                 dialog.into(),
                 ui::prefs::COLOR_DIALOG_PX.0,
                 1000,
+            ),
+            // 塗りはスライダーの充填部分、スイッチと OK ボタン。
+            (
+                "brightness-".into(),
+                brightness.into(),
+                ui::prefs::BRIGHTNESS_DIALOG_PX.0,
+                100,
+            ),
+            // 塗りはスライダーの充填部分とスイッチ。
+            (
+                "accessibility-".into(),
+                accessibility.into(),
+                settings::PX.0,
+                100,
             ),
             // 塗りは OK ボタンとアイコン。
             ("dialog-".into(), required.into(), DIALOG_PX.0, 100),
@@ -267,7 +287,7 @@ pub fn main() {
     });
 
     let shots = shots.take();
-    assert_eq!(shots.len(), (8 + setup::STEPS.len()) * STATES.len());
+    assert_eq!(shots.len(), (10 + setup::STEPS.len()) * STATES.len());
     for (name, accent, min, frame) in shots {
         save(&frame, &format!("target/tmp/look-{name}.bmp"));
         let [r, g, b, _] = accent.color().to_be_bytes();
