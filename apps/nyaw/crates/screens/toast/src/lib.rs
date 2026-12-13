@@ -366,8 +366,8 @@ impl Toast {
             .flex()
             .items_center()
             .gap(px(spacing::SM))
-            .px(px(spacing::MD))
-            .py(px(spacing::SM))
+            .px(px(spacing::LG))
+            .py(px(spacing::MD))
             .rounded(px(radius::FULL))
             .child(ui::notification::icon(image, HUD_ICON))
             .child(
