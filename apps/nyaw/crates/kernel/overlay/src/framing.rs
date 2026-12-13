@@ -247,24 +247,25 @@ impl Overlay {
     }
 }
 
-/// 枠の線の内側まで白く塗る。中央は一括で埋め、四隅だけ丸みを計算する。
+/// 枠の線の外側の縁まで白く塗る（線をちょうど覆う）。四隅は線の外側の丸みに合わせ、縁は線と同じく 1px でなめらかにする。
 fn flash_pixels((w, h): (u32, u32), line: u32) -> Vec<u8> {
     let corner = Corner::new(w, h, line);
-    let inset = line.min(w.min(h) / 4);
-    let radius = (corner.center - inset as f32).max(0.0);
-    let mut pixels = vec![0; (w * h * 4) as usize];
-    for y in inset..h - inset {
-        let dy = (corner.center - (y.min(h - 1 - y) as f32 + 0.5)).max(0.0);
-        let edge =
-            (corner.center - (radius * radius - dy * dy).max(0.0).sqrt()).min(w as f32 / 2.0);
-        let left = edge.floor() as u32;
-        let start = ((y * w + left) * 4) as usize;
-        let end = ((y * w + w - left) * 4) as usize;
-        if end > start {
-            pixels[start..end].fill(255);
-            let alpha = ((1.0 - edge.fract()) * 255.0).round() as u8;
-            pixels[start..start + 4].fill(alpha);
-            pixels[end - 4..end].fill(alpha);
+    let mut pixels = vec![255; (w * h * 4) as usize];
+    // 四隅の丸み（左上へ折り返して、線の外側の縁の四分円からの距離で塗る）だけを塗り直す。
+    let reach = (corner.center.ceil() as u32).min(w / 2).min(h / 2);
+    for py in (0..reach).chain(h - reach..h) {
+        for px in (0..reach).chain(w - reach..w) {
+            let x = (px as f32 + 0.5).min(w as f32 - px as f32 - 0.5);
+            let y = (py as f32 + 0.5).min(h as f32 - py as f32 - 0.5);
+            let distance = (x - corner.center).hypot(y - corner.center);
+            let coverage = if x < corner.center && y < corner.center {
+                (corner.center - distance + 0.5).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let a = (255.0 * coverage).round() as u8;
+            let i = ((py * w + px) * 4) as usize;
+            pixels[i..i + 4].fill(a);
         }
     }
     pixels
