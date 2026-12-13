@@ -204,6 +204,46 @@ pub struct Settings {
     licenses_scroll: gpui::UniformListScrollHandle,
     /// カテゴリ切替直後の遷移アニメーション: 切替前のカテゴリと進捗（0→1）。
     swap: Option<(Category, design::animation::Transition)>,
+    /// サイドバーと本体を描く子のビュー（[`Part`]。初めて描くときに作る）。
+    parts: Option<[gpui::Entity<Part>; 2]>,
+}
+
+/// 設定画面のサイドバーか本体を描く子のビュー。GPUI のキャッシュから描くため、片方のホバーの色の遷移などで描き直すとき、
+/// もう片方は組み直さない。中身は [`Settings`] が持ち、設定画面が通知されたら両方を描き直す（[`Part::new`]）。
+pub struct Part {
+    settings: gpui::WeakEntity<Settings>,
+    body: bool,
+}
+
+impl Part {
+    fn new(
+        settings: &gpui::Entity<Settings>,
+        panel: PanelId,
+        body: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe(settings, |_, _, cx| cx.notify()).detach();
+        if body {
+            cx.observe_global::<updater::Updater>(move |_, cx| ui::notify(panel, cx))
+                .detach();
+        }
+        Self {
+            settings: settings.downgrade(),
+            body,
+        }
+    }
+}
+
+impl Render for Part {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = self.body;
+        self.settings
+            .update(cx, |s, cx| match body {
+                true => s.body(window, cx),
+                false => s.sidebar(window, cx),
+            })
+            .unwrap_or_else(|_| gpui::Empty.into_any_element())
+    }
 }
 
 impl Settings {
@@ -372,13 +412,60 @@ pub fn heading(title: impl IntoElement, left: Option<gpui::AnyElement>) -> Div {
 }
 
 impl Render for Settings {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // ダッシュボードのアップデートボタンから開いた（または開いていた）場合、アップデート画面を表示する。
-        if updater::take_reveal(cx) {
+        let revealed = updater::take_reveal(cx);
+        if revealed {
             (self.category, self.swap) = (Category::General, None);
             self.pages.clear();
             self.push(Page::Update);
         }
+        let this = cx.entity();
+        let panel = self.panel;
+        let [sidebar, body] = self
+            .parts
+            .get_or_insert_with(|| {
+                [false, true].map(|body| cx.new(|cx| Part::new(&this, panel, body, cx)))
+            })
+            .clone();
+        // 描いている途中に状態を変えたフレームは、通知では伝わらないので子をキャッシュから描かない。キャッシュには前の
+        // 中身が残るため、次に描くときも組み直させる。
+        if revealed {
+            for part in [&sidebar, &body] {
+                part.update(cx, |_, cx| cx.notify());
+            }
+        }
+        let part = |view: gpui::Entity<Part>, style: gpui::StyleRefinement| match revealed {
+            true => {
+                let mut wrapper = div();
+                *wrapper.style() = style;
+                wrapper.child(view).into_any_element()
+            }
+            false => view.cached(style).into_any_element(),
+        };
+        let theme = Theme::current(cx);
+        // パネル背景は本体側（`background`）。本体はその内容幅で膨張せず、パネルの残り幅に収める（長いテキストは行内で
+        // 省略表示する）。
+        components::panel(&theme)
+            .p(px(0.0))
+            .flex()
+            .child(part(
+                sidebar,
+                gpui::StyleRefinement::default()
+                    .w(px(SIDEBAR_PX))
+                    .flex_none()
+                    .h_full(),
+            ))
+            .child(part(
+                body,
+                gpui::StyleRefinement::default().flex_1().min_w_0().h_full(),
+            ))
+    }
+}
+
+impl Settings {
+    /// サイドバー（[`Part`]）の中身。
+    fn sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let theme = Theme::current(cx);
         let categories = Category::ALL
             .into_iter()
@@ -410,6 +497,30 @@ impl Render for Settings {
                 }))
             })
             .collect::<Vec<_>>();
+        // サイドバーのみ `sidebar` で塗り、左角をパネルの角丸に合わせる。
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(spacing::MD))
+            .p(px(spacing::MD))
+            .rounded_l(px(radius::XL))
+            .bg(rgba(theme.sidebar))
+            .child(heading(i18n::t(cx, "settings.title"), None))
+            .child(components::sidebar(
+                &theme,
+                window,
+                cx,
+                "settings-sidebar",
+                self.category as usize,
+                categories,
+            ))
+            .into_any_element()
+    }
+
+    /// 本体（[`Part`]）の中身。
+    fn body(&mut self, _: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let theme = Theme::current(cx);
         // ナビゲーションスタック: 最下層がカテゴリ本体（`None`）、その上に詳細画面を積むと右からスライドインする。
         let this = cx.entity();
         let stack: Vec<Option<Page>> = std::iter::once(None)
@@ -430,47 +541,18 @@ impl Render for Settings {
                 cx.notify();
             })
         };
-        // パネル背景は本体側（`background`）。サイドバーのみ `sidebar` で塗り、左角をパネルの角丸に合わせる。
-        components::panel(&theme)
-            .p(px(0.0))
-            .flex()
+        div()
+            .relative()
+            .size_full()
             .child(
-                div()
-                    .w(px(SIDEBAR_PX))
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(px(spacing::MD))
-                    .p(px(spacing::MD))
-                    .rounded_l(px(radius::XL))
-                    .bg(rgba(theme.sidebar))
-                    .child(heading(i18n::t(cx, "settings.title"), None))
-                    .child(components::sidebar(
-                        &theme,
-                        window,
-                        cx,
-                        "settings-sidebar",
-                        self.category as usize,
-                        categories,
-                    )),
+                components::navigation(&theme, "settings-nav", &stack, page, swipe_back)
+                    // ページ背景がパネル右側の角丸を覆わないようにする。
+                    .rounded_right(radius::XL)
+                    .fading(PAGE_SHIFT),
             )
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    // 本体の内容幅で膨張せず、パネルの残り幅に収める（長いテキストは行内で省略表示する）。
-                    .min_w_0()
-                    .child(
-                        components::navigation(&theme, "settings-nav", &stack, page, swipe_back)
-                            // ページ背景がパネル右側の角丸を覆わないようにする。
-                            .rounded_right(radius::XL)
-                            .fading(PAGE_SHIFT),
-                    ),
-            )
+            .into_any_element()
     }
-}
 
-impl Settings {
     /// スタック内の 1 画面: 見出し下にカテゴリ本体（`None`）または詳細画面を表示する。
     /// カテゴリ切替直後は前カテゴリの画面と上下スライドで遷移する（サイドバーで下の行を選ぶと上へ、上の行なら下へ）。
     fn page(&self, page: Option<Page>, window: &mut Window, cx: &mut Context<Self>) -> Div {

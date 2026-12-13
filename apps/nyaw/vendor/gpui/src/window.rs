@@ -5470,6 +5470,21 @@ impl Window {
         self.rendered_entity_stack.last().copied().unwrap()
     }
 
+    /// NYAW: the view being rendered or painted, or `None` outside a draw. Unlike [`Window::current_view`],
+    /// callable from anywhere (a frame loop asks which view requested the next frame).
+    pub fn rendering_view(&self) -> Option<EntityId> {
+        self.rendered_entity_stack.last().copied()
+    }
+
+    /// NYAW: render `view` (and its ancestors) again on the next draw, reusing every other cached view.
+    /// Unlike [`App::notify`], observers of `view` are not called: nothing about it changed, it only
+    /// asked for the next frame (an animation driven by the frame loop).
+    pub fn redraw_view(&self, view: EntityId) {
+        let mut inner = self.invalidator.inner.borrow_mut();
+        inner.dirty_views.insert(view);
+        inner.dirty = true;
+    }
+
     #[inline]
     pub(crate) fn with_rendered_view<R>(
         &mut self,

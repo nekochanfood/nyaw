@@ -32,6 +32,7 @@ mod novr_keys;
 mod panel_lod;
 mod rotation;
 mod round_clip;
+mod settings_hover;
 mod setup_intro;
 mod stress;
 mod stroke_caps;
@@ -60,7 +61,7 @@ type Case = (&'static str, fn() -> ExitCode);
 
 /// 名前をそのまま指定したときだけ実行するケース（レビュー用の記録など、検証ではないもの）。`keyboard` のような
 /// 部分一致の絞り込みや、絞り込みなしでは選ばない
-const EXACT: &[&str] = &["keyboard_hands", "keyboard_shots"];
+const EXACT: &[&str] = &["keyboard_hands", "keyboard_shots", "settings_hover"];
 
 const CASES: &[Case] = &[
     ("a11y", || report(a11y::main)),
@@ -88,6 +89,7 @@ const CASES: &[Case] = &[
     ("panel_lod", || report(panel_lod::main)),
     ("rotation", || report(rotation::main)),
     ("round_clip", || report(round_clip::main)),
+    ("settings_hover", || report(settings_hover::main)),
     ("setup_intro", || report(setup_intro::main)),
     ("stress", || report(stress::main)),
     ("stroke_caps", || report(stroke_caps::main)),
