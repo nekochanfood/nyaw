@@ -90,12 +90,16 @@ fn finders(gray: &[u8], w: usize, h: usize, threshold: u8) -> Vec<Finder> {
 }
 
 pub(super) fn recover(gray: &[u8], w: usize, h: usize, out: &mut Vec<(Vec2, String)>) {
-    // ぼけた細いドットは明るめの閾値、隣同士がつながったセルは暗めの閾値で拾う。
-    for threshold in [150, 170, 210, 130] {
+    // ぼけた細いドットは明るめの閾値、隣同士がつながったセルは暗めの閾値で拾う。白黒を反転したコードも、反転した絵を
+    // 同じ閾値で読む（淡いドットは反転しても同じ閾値でしか拾えない）。
+    const THRESHOLDS: [u8; 4] = [150, 170, 210, 130];
+    for threshold in THRESHOLDS {
         read(gray, w, h, threshold, out);
     }
     let inverted: Vec<u8> = gray.iter().map(|v| 255 - v).collect();
-    read(&inverted, w, h, 150, out);
+    for threshold in THRESHOLDS {
+        read(&inverted, w, h, threshold, out);
+    }
 }
 
 fn read(gray: &[u8], w: usize, h: usize, threshold: u8, out: &mut Vec<(Vec2, String)>) {

@@ -937,8 +937,14 @@ impl<B: VrBackend> Kernel<B> {
     }
 
     // 枠を出した時点でミラーの更新を始める。放したら UI を隠して合成の更新を待ち、
-    // 確定した空間上の枠を読み出し時の頭の姿勢で投影する。
+    // 確定した空間上の枠を読み出し時の頭の姿勢で投影する。写し取りの途中は新しい枠を出させない（読み出しを待つ間に
+    // 決めた枠の結果は返せないので、利用者に枠を出させて黙って捨てない）。
     fn capture_frames(&mut self) {
+        self.step_capture();
+        self.overlay.pause_framing(self.capture_pending());
+    }
+
+    fn step_capture(&mut self) {
         let released = self.overlay.take_framed().pop();
         if let Some(rx) = &self.readback {
             use std::sync::mpsc::TryRecvError;

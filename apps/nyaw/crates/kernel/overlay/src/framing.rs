@@ -71,6 +71,12 @@ impl Overlay {
         }
     }
 
+    /// 新しい枠を出させない（写し取りの途中。放した枠の読み出しを待つ間に次の枠を決めても、その結果は返せないため）。
+    /// 出している枠はそのまま動かし、放せば渡す。
+    pub fn pause_framing(&mut self, paused: bool) {
+        self.frame_paused = paused;
+    }
+
     /// 放した直後のシャッター音にも、最後に描いた枠の位置を使う。
     pub fn frame_pose(&self) -> Option<Pose> {
         self.frame_view.as_ref().map(|view| view.shape.pose)
@@ -131,7 +137,7 @@ impl Overlay {
             }
             return;
         }
-        if !self.frame_gesture || !(left.grab && right.grab) {
+        if !self.frame_gesture || self.frame_paused || !(left.grab && right.grab) {
             return;
         }
         // 両手とも、パネルを掴んでいない・角で大きさを変えていないときだけ（ほかの操作と重ねない）。今 tick に握り始めた

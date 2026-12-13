@@ -83,6 +83,39 @@ fn a_frame_released_before_it_shows_is_not_delivered() {
     assert!(ov.take_framed().is_empty());
 }
 
+/// 写し取りの途中（[`Overlay::pause_framing`]）は、両手を握っても新しい枠を出さない。出している枠は、放せば渡す。
+#[test]
+fn paused_framing_starts_no_new_frame() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_some());
+    // 出している枠は止めない。
+    ov.pause_framing(true);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    let shown = ov.framing().expect("the frame keeps going");
+    hands(&mut vr, l, r, (1.0, 0.0));
+    ov.tick(&mut vr);
+    assert_eq!(ov.take_framed(), [shown]);
+    // 放した後は、握り直しても出さない。
+    hands(&mut vr, l, r, (0.0, 0.0));
+    ov.tick(&mut vr);
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_none());
+    // 写し取りを終えたら、握り直せば出る。
+    ov.pause_framing(false);
+    hands(&mut vr, l, r, (0.0, 0.0));
+    ov.tick(&mut vr);
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_some());
+}
+
 #[test]
 fn losing_a_hand_discards_the_frame() {
     let (mut vr, mut ov) = setup();
