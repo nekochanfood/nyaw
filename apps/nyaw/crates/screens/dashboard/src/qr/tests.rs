@@ -471,14 +471,11 @@ fn the_panel_resizes_between_stages(cx: &mut TestAppContext) {
     const { assert!(READING_W < GUIDE_W && GUIDE_W < RESULT_W) };
 }
 
-/// 読めなかった結果を出し、そのビューと、結果の中身（読めたか、切り抜いた絵があるか、絵のパネル）を見る関数を返す。
-fn debug_result(
-    cx: &mut TestAppContext,
-) -> (
-    gpui::Entity<QrPanel>,
-    &mut VisualTestContext,
-    impl Fn(&mut VisualTestContext) -> (Result<Vec<String>, Failure>, bool, Option<PanelId>) + use<>,
-) {
+/// 結果の中身（読めたか、切り抜いた絵があるか、絵のパネル）。
+type DebugState = (Result<Vec<String>, Failure>, bool, Option<PanelId>);
+
+/// 読めなかった結果を出し、そのビューを返す。
+fn debug_result(cx: &mut TestAppContext) -> (gpui::Entity<QrPanel>, &mut VisualTestContext) {
     let (bar, cx) = start(cx);
     // 読めなかったときも見られる。
     let blank = MirrorImage {
@@ -488,14 +485,14 @@ fn debug_result(
     };
     capture(cx, Capture::Image(blank));
     let view = cx.update(|_, cx| bar.read(cx).qr.view.clone().unwrap().1.upgrade().unwrap());
-    let read = view.clone();
-    let shown = move |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| match &read.read(cx).stage {
-            Stage::Result(s) => (s.outcome.clone(), s.image.is_some(), s.debug),
-            _ => panic!("not a result"),
-        })
-    };
-    (view, cx, shown)
+    (view, cx)
+}
+
+fn debug_state(cx: &mut VisualTestContext, view: &gpui::Entity<QrPanel>) -> DebugState {
+    cx.update(|_, cx| match &view.read(cx).stage {
+        Stage::Result(s) => (s.outcome.clone(), s.image.is_some(), s.debug),
+        _ => panic!("not a result"),
+    })
 }
 
 fn spawn_count(cx: &mut VisualTestContext) -> usize {
@@ -506,9 +503,9 @@ fn spawn_count(cx: &mut VisualTestContext) -> usize {
 /// ビルドでは絵を残さず、ボタンを押しても何も開かない。
 #[gpui::test]
 fn the_debug_button_shows_the_cropped_image(cx: &mut TestAppContext) {
-    let (view, cx, shown) = debug_result(cx);
+    let (view, cx) = debug_result(cx);
     assert_eq!(
-        shown(cx),
+        debug_state(cx, &view),
         (Err(Failure::NotFound), cfg!(debug_assertions), None)
     );
     if !cfg!(debug_assertions) {
@@ -519,10 +516,10 @@ fn the_debug_button_shows_the_cropped_image(cx: &mut TestAppContext) {
     view.update(cx, |v, cx| v.toggle_debug(cx));
     assert_eq!(spawn_count(cx), 1);
     open_spawned(cx, 3);
-    assert_eq!(shown(cx).2, Some(3));
+    assert_eq!(debug_state(cx, &view).2, Some(3));
     view.update(cx, |v, cx| v.toggle_debug(cx));
     assert!(commands(cx, 3).contains(&PanelCommand::Close));
-    assert_eq!(shown(cx).2, None);
+    assert_eq!(debug_state(cx, &view).2, None);
 }
 
 /// 開く前に二度押しても（同じ tick に両手で押したなど）、切り抜いた絵のパネルは 1 枚だけ頼む。頼みが開けずに捨て
@@ -530,7 +527,7 @@ fn the_debug_button_shows_the_cropped_image(cx: &mut TestAppContext) {
 #[cfg(debug_assertions)]
 #[gpui::test]
 fn the_debug_button_opens_one_image_until_it_opens(cx: &mut TestAppContext) {
-    let (view, cx, shown) = debug_result(cx);
+    let (view, cx) = debug_result(cx);
     view.update(cx, |v, cx| v.toggle_debug(cx));
     view.update(cx, |v, cx| v.toggle_debug(cx));
     assert_eq!(spawn_count(cx), 1);
@@ -539,7 +536,7 @@ fn the_debug_button_opens_one_image_until_it_opens(cx: &mut TestAppContext) {
     view.update(cx, |v, cx| v.toggle_debug(cx));
     assert_eq!(spawn_count(cx), 1);
     open_spawned(cx, 3);
-    assert_eq!(shown(cx).2, Some(3));
+    assert_eq!(debug_state(cx, &view).2, Some(3));
     // 開いた後に押すと閉じる（頼み直さない）。
     view.update(cx, |v, cx| v.toggle_debug(cx));
     assert_eq!(spawn_count(cx), 0);
