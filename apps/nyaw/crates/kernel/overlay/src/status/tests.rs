@@ -65,9 +65,9 @@ fn the_gaze_angle_sets_how_far_off_the_front_the_watch_still_counts() {
         ov.tick(vr);
         ov.gazed(watch)
     };
-    assert_eq!(ov.gaze_angle(), GAZE_ANGLE_DEG);
-    assert!(gazed_at(30.0, &mut vr, &mut ov));
-    assert!(!gazed_at(40.0, &mut vr, &mut ov));
+    assert_eq!(ov.gaze_angle(), 45.0);
+    assert!(gazed_at(40.0, &mut vr, &mut ov));
+    assert!(!gazed_at(50.0, &mut vr, &mut ov));
     ov.set_gaze_angle(25.0);
     assert!(!gazed_at(30.0, &mut vr, &mut ov), "狭めると外れる");
     ov.set_gaze_angle(50.0);
