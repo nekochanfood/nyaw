@@ -303,9 +303,10 @@ fn the_menu_docks_and_undocks_the_owner(cx: &mut TestAppContext) {
     dock.run_until_parked();
     let row = dock.debug_bounds("nav-dock").unwrap();
     dock.simulate_click(row.center(), gpui::Modifiers::none());
+    // 装着音はここでは鳴らさない（オーバーレイが知らせる。どこから呼び戻しても同じく鳴るように）。
     assert!(matches!(
         dock.update(|_, cx| take(1, cx)).as_slice(),
-        [PanelCommand::Parent(Some(p)), s] if p.panel == 5 && p.docked && *s == sound(DOCK_SOUND)
+        [PanelCommand::Parent(Some(p))] if p.panel == 5 && p.docked
     ));
     assert_eq!(dock.update(|_, cx| take(3, cx)), [PanelCommand::Close]);
 }

@@ -188,7 +188,7 @@ pub fn offer_dock(owner: PanelId, tilt: f32, cx: &mut App) {
 
 /// ドックの着脱変更（[`Kernel::take_dock_changes`]）を装着記録に反映し、ドック持ち主の
 /// ボタン強調状態と該当画面のナビゲーションバー（取り外し・復帰ボタン）を再描画させる。
-/// 掴んだ画面が吸い付いた・抜けたとき（[`Kernel::take_dock_snaps`]）は、アプリに知らせる（[`Shell::dock_snapped`]）。
+/// 画面がドックに吸い付いた・抜けたとき（[`Kernel::take_dock_snaps`]）は、アプリに知らせる（[`Shell::dock_snapped`]）。
 fn sync_docking<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) {
     for (panel, docked) in kernel.take_dock_snaps() {
         shell(cx).dock_snapped(panel, docked, cx);

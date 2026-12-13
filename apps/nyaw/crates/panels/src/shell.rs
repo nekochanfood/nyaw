@@ -94,7 +94,8 @@ pub trait Shell: 'static {
         let _ = (panel, before, after, cx);
     }
 
-    /// 掴んでいる画面 `panel` が、ドックに吸い付いた（`docked` が真）か、抜けた。
+    /// 画面 `panel` が、ドックに吸い付いた（`docked` が真）か、抜けた。掴んで動かしたときのほか、見えている独立した画面か
+    /// 手に持った画面を、ボタンやメニューではめたときも知らせる（[`Kernel::take_dock_snaps`]）。
     fn dock_snapped(&self, panel: PanelId, docked: bool, cx: &mut App) {
         let _ = (panel, docked, cx);
     }

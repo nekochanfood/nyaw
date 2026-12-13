@@ -229,8 +229,9 @@ impl Overlay {
         std::mem::take(&mut self.dock_changes)
     }
 
-    /// 掴んだまま、はまる所から抜けた（`false`）・吸い付いた（`true`）画面。受け取ると空になる（上の層が着脱音を鳴らす）。
-    /// 親が変わるのを待たないので、吸い付けたまま引き抜き直しても、そのたびに入る。
+    /// 着脱音を鳴らす画面。受け取ると空になる（上の層が着脱音を鳴らす）。掴んだまま、はまる所から抜けた（`false`）・
+    /// 吸い付いた（`true`）ときは、親が変わるのを待たないので、吸い付けたまま引き抜き直しても、そのたびに入る。
+    /// 掴まずにはめたとき（[`Self::set_parent`]）も、見えている独立した画面か手に持った画面なら `true` で入る。
     pub fn take_dock_snaps(&mut self) -> Vec<(PanelId, bool)> {
         std::mem::take(&mut self.dock_snaps)
     }
@@ -277,7 +278,8 @@ impl Overlay {
                     slot: Some(tilt),
                     ..Default::default()
                 };
-                self.set_parent(vr, id, Some(parent));
+                // 吸い付いたときに装着音を鳴らさせているので、はめても鳴らさせない。
+                self.reparent(vr, id, Some(parent), false);
                 self.dock_changes.push((id, true));
             }
         }

@@ -17,7 +17,23 @@ impl Overlay {
     /// `id` を `parent` の子にする（`None` で独立）。現在位置を保持し以降は親に追従する。取り付けは解除される。
     /// 自分自身・子孫・閉じたパネルは親に指定不可（何もしない）。
     /// ナビゲーションバーには親を付けない。親と持ち主の両方に追従させると、配置と表示状態の決め方が衝突する（何もしない）。
+    ///
+    /// 見えている独立した画面をはまる所へ移すとき（ダッシュボードのバーやナビゲーションバーのメニューで呼び戻す）は、
+    /// 呼び出し元によらず装着音を鳴らさせる（[`Overlay::take_dock_snaps`]）。隠れている・まだ描いていない画面（格納した
+    /// 配信を出し直す、開いたばかりの画面をはめる）は、目に見えて移らないので鳴らさない。
     pub fn set_parent(&mut self, vr: &mut dyn VrBackend, id: PanelId, parent: Option<Parent>) {
+        self.reparent(vr, id, parent, true);
+    }
+
+    /// [`Self::set_parent`] の本体。`announce` が偽なら、独立した画面をはめても装着音を鳴らさせない（手で吸い付けて離した
+    /// とき。音は吸い付いたときに鳴らしている）。
+    pub(crate) fn reparent(
+        &mut self,
+        vr: &mut dyn VrBackend,
+        id: PanelId,
+        parent: Option<Parent>,
+        announce: bool,
+    ) {
         if self.panels.get(id).is_none_or(|p| p.closed) {
             return;
         }
@@ -46,6 +62,14 @@ impl Overlay {
                 .as_ref()
                 .is_some_and(|(d, _)| matches!(d, Device::Controller(_)));
         let portal = to_slot && !was_slot && from_hand && !held;
+        // 手から移るとき（ポータル）は、現れ始める瞬間に鳴らさせる（[`Self::step_portals`]）。
+        let snap = announce
+            && to_slot
+            && q.parent.is_none()
+            && !portal
+            && !held
+            && !q.hidden
+            && q.surface.has_texture();
         let to = match (was_slot, to_slot) {
             _ if portal => None,
             _ if held => None,
@@ -80,6 +104,9 @@ impl Overlay {
         self.refresh_hidden(vr, id);
         // 付けたばかりの子は、ほかの兄弟より手前に出す。
         layers::raise(&mut self.panels, &mut self.raises, id);
+        if snap {
+            self.dock_snaps.push((id, true));
+        }
         if portal {
             self.start_portal(id);
             // 演出が無ければ現れ始めを待たず、すぐ装着音を鳴らさせる（[`Self::step_portals`]）。

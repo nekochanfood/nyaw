@@ -992,7 +992,8 @@ impl<B: VrBackend> Kernel<B> {
         self.overlay.take_dock_changes()
     }
 
-    /// 掴んだまま、はまる所から抜けた（`false`）・吸い付いた（`true`）画面（[`Overlay::take_dock_snaps`]）。受け取ると空になる。
+    /// 着脱音を鳴らす画面（[`Overlay::take_dock_snaps`]）。掴んだまま、はまる所から抜けた（`false`）・吸い付いた（`true`）
+    /// ときと、見えている独立した画面か手に持った画面を掴まずにはめた（`true`）とき。受け取ると空になる。
     pub fn take_dock_snaps(&mut self) -> Vec<(PanelId, bool)> {
         self.overlay.take_dock_snaps()
     }

@@ -436,7 +436,6 @@ impl Render for PlaceMenu {
                 command(panel, PanelCommand::Close, cx);
             })
         });
-        let from_hand = self.hand.is_some();
         let docking = self.docked.map(|inside| {
             let (id, glyph, key) = if inside {
                 ("nav-undock", &icons::ARROW_SQUARE_OUT, "panel.dock.undock")
@@ -445,13 +444,11 @@ impl Render for PlaceMenu {
             };
             components::menu_item(&theme, id, glyph, i18n::t(cx, key)).on_click(move |_, _, cx| {
                 if inside {
-                    undock(owner, cx)
+                    undock(owner, cx);
+                    dock_sound(owner, false, cx);
                 } else {
-                    dock(owner, cx)
-                }
-                // 手から装着するときは、ダッシュボードの上に現れ始める瞬間にオーバーレイが知らせる（[`Shell::dock_snapped`]）。
-                if inside || !from_hand {
-                    dock_sound(owner, !inside, cx);
+                    // 装着音は、どこから呼び戻しても同じく鳴るよう、オーバーレイが知らせる（[`Shell::dock_snapped`]）。
+                    dock(owner, cx);
                 }
                 command(panel, PanelCommand::Close, cx);
             })
