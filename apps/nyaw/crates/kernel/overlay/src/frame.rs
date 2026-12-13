@@ -352,7 +352,7 @@ impl Overlay {
         self.place_ghosts(vr, now);
         self.place_stand_ins(vr, now);
         self.place_corners(vr, now);
-        self.place_frame(vr);
+        self.place_frame(vr, now);
         self.follow_roots();
         for &id in &self.present {
             // ポータルの対象でないもののうち、ナビゲーションバーとポップオーバーは、持ち主の見た目の動きに合わせる。

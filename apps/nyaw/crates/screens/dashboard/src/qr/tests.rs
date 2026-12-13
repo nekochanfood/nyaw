@@ -99,8 +99,61 @@ fn gesture(cx: &mut VisualTestContext) -> bool {
     cx.update(|_, cx| cx.global::<PanelControl>().frame_gesture)
 }
 
-/// ボタンを押すとダッシュボードを隠してガイドを出し、枠を出せるようにする。放して写し取ると、ガイドを閉じて結果の
-/// パネルを出す。結果のパネルは、ダッシュボードを開いて閉じると消える。
+/// 開いたパネルのビュー（フレームループの代わりに持ち続ける。持たないと、パネルの中身を変えられない）。
+#[derive(Default)]
+struct Opened(Vec<gpui::AnyView>);
+
+impl gpui::Global for Opened {}
+
+/// スポーン要求の `index` 番目を、パネル `id` で開く。
+fn open_spawned_at(cx: &mut VisualTestContext, index: usize, id: PanelId) {
+    cx.update(|window, cx| {
+        let spec = cx.default_global::<PanelControl>().spawns.remove(index);
+        let view = spec.build(id, window, cx);
+        cx.default_global::<Opened>().0.push(view);
+    });
+}
+
+/// 最新のスポーン要求を、パネル `id` で開く。
+fn open_spawned(cx: &mut VisualTestContext, id: PanelId) {
+    let last = cx.update(|_, cx| cx.global::<PanelControl>().spawns.len() - 1);
+    open_spawned_at(cx, last, id);
+}
+
+/// 今の回のパネルの段（ガイド 0、スピナー 1、結果 2）。パネルが無ければ `None`。
+fn stage(cx: &mut VisualTestContext, bar: &gpui::Entity<Dashboard>) -> Option<u8> {
+    cx.update(|_, cx| {
+        let (_, view) = bar.read(cx).qr.view.clone()?;
+        let view = view.upgrade()?;
+        Some(match view.read(cx).stage {
+            Stage::Guide => 0,
+            Stage::Reading => 1,
+            Stage::Result(_) => 2,
+        })
+    })
+}
+
+/// 読み取りを始めてガイドをパネル 2 で開き、ダッシュボードが隠れたところまで進める。
+fn start(cx: &mut TestAppContext) -> (gpui::Entity<Dashboard>, &mut VisualTestContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().capture_available = true;
+        Dashboard::new(1, summon, summon, cx)
+    });
+    redraw_bar(cx);
+    click(cx, "dashboard-qr");
+    cx.run_until_parked();
+    open_spawned(cx, 2);
+    set_hidden(cx, true);
+    (bar, cx)
+}
+
+/// 写し取りを積むだけで、読み終えるのは待たない（読むのは別のスレッド）。
+fn release(cx: &mut VisualTestContext, capture: Capture) {
+    cx.update(|_, cx| cx.update_global::<PanelControl, _>(|c, _| c.captures.push(capture)));
+}
+
+/// ボタンを押すとダッシュボードを隠してガイドを出し、枠を出せるようにする。放して写し取ると、同じパネルで結果を
+/// 出す（パネルを出し直さない）。結果は、ダッシュボードを開いて閉じると消える。
 #[gpui::test]
 fn the_button_reads_a_framed_qr_code_and_shows_the_result(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {
@@ -114,40 +167,111 @@ fn the_button_reads_a_framed_qr_code_and_shows_the_result(cx: &mut TestAppContex
     // ガイドを開けるまでは、枠を出させない。
     assert!(!gesture(cx));
     open_spawned(cx, 2);
+    assert_eq!(stage(cx, &bar), Some(0));
     // 隠す前の状態（まだ表示中）では、やめない。
     assert!(gesture(cx));
     set_hidden(cx, true);
     capture(cx, Capture::Image(qr_image()));
     assert!(!gesture(cx));
-    assert!(commands(cx, 2).contains(&PanelCommand::Close));
-    open_spawned(cx, 3);
-    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), Some((3, false)));
+    assert!(!commands(cx, 2).contains(&PanelCommand::Close));
+    assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), Some((2, false)));
+    assert_eq!(stage(cx, &bar), Some(2));
     // ダッシュボードを開いただけでは消さず、閉じると消す。
     set_hidden(cx, false);
-    assert!(!commands(cx, 3).contains(&PanelCommand::Close));
+    assert!(!commands(cx, 2).contains(&PanelCommand::Close));
     set_hidden(cx, true);
-    assert!(commands(cx, 3).contains(&PanelCommand::Close));
+    assert!(commands(cx, 2).contains(&PanelCommand::Close));
     assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
+}
+
+/// 読んでいる間は同じパネルをスピナーだけにし、読み終えたら結果へ変える。
+#[gpui::test]
+fn a_spinner_shows_while_decoding(cx: &mut TestAppContext) {
+    let (bar, cx) = start(cx);
+    release(cx, Capture::Image(qr_image()));
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.reading), Some(2));
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
+    assert_eq!(stage(cx, &bar), Some(1));
+    // 読み終えると、同じパネルを結果へ変える。
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.reading), None);
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), Some((2, false)));
+    assert_eq!(stage(cx, &bar), Some(2));
+    assert!(!commands(cx, 2).contains(&PanelCommand::Close));
+}
+
+/// 段が変わると、前の中身をフェードアウトしてから新しい中身を出し、その間に面の幅を前の段の幅から新しい段の幅へ
+/// 伸び縮みさせる。
+#[gpui::test]
+fn the_panel_resizes_between_stages(cx: &mut TestAppContext) {
+    let (bar, cx) = start(cx);
+    cx.update(|_, cx| cx.set_global(design::Motion::default()));
+    drive::hold();
+    let view = cx.update(|_, cx| bar.read(cx).qr.view.clone().unwrap().1.upgrade().unwrap());
+    assert_eq!(cx.update(|_, cx| view.read(cx).width().0), GUIDE_W);
+    release(cx, Capture::Image(qr_image()));
+    // 変わり始め: 幅はガイドのまま、前の中身（ガイド）を残す。
+    let (width, t, moving) = cx.update(|_, cx| view.read(cx).width());
+    assert!(
+        moving && t < 0.01 && (width - GUIDE_W).abs() < 1.0,
+        "{width} {t}"
+    );
+    assert!(cx.update(|_, cx| matches!(view.read(cx).previous, Some(Stage::Guide))));
+    // 途中はガイドとスピナーの間の幅。
+    let half = Motion::Move.duration_ms() / 2;
+    drive::advance(std::time::Duration::from_millis(half));
+    let (width, _, moving) = cx.update(|_, cx| view.read(cx).width());
+    assert!(moving && READING_W < width && width < GUIDE_W, "{width}");
+    // 終わるとスピナーの幅。
+    drive::advance(std::time::Duration::from_millis(half + 50));
+    let (width, _, moving) = cx.update(|_, cx| view.read(cx).width());
+    assert!(!moving && (width - READING_W).abs() < 0.01, "{width}");
+    const { assert!(READING_W < GUIDE_W && GUIDE_W < RESULT_W) };
+}
+
+/// デバッグビルドでは、結果から切り抜いた絵を見られる（結果のパネルに付けたパネル。もう一度押すと閉じる）。
+#[gpui::test]
+fn the_debug_button_shows_the_cropped_image(cx: &mut TestAppContext) {
+    let (bar, cx) = start(cx);
+    // 読めなかったときも見られる。
+    let blank = MirrorImage {
+        width: 64,
+        height: 64,
+        rgba: vec![255; 64 * 64 * 4],
+    };
+    capture(cx, Capture::Image(blank));
+    let view = cx.update(|_, cx| bar.read(cx).qr.view.clone().unwrap().1.upgrade().unwrap());
+    let shown = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| match &view.read(cx).stage {
+            Stage::Result(s) => (s.outcome.clone(), s.image.is_some(), s.debug),
+            _ => panic!("not a result"),
+        })
+    };
+    assert_eq!(shown(cx), (Err(Failure::NotFound), true, None));
+    view.update(cx, |v, cx| v.toggle_debug(cx));
+    assert_eq!(
+        cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
+        1
+    );
+    open_spawned(cx, 3);
+    assert_eq!(shown(cx).2, Some(3));
+    view.update(cx, |v, cx| v.toggle_debug(cx));
+    assert!(commands(cx, 3).contains(&PanelCommand::Close));
+    assert_eq!(shown(cx).2, None);
 }
 
 /// 読み取り中にダッシュボードを開くと、やめる（枠を出さず、ガイドを閉じる）。
 #[gpui::test]
 fn opening_the_dashboard_stops_reading(cx: &mut TestAppContext) {
-    let (_bar, cx) = cx.add_window_view(|_, cx| {
-        cx.default_global::<PanelControl>().capture_available = true;
-        Dashboard::new(1, summon, summon, cx)
-    });
-    redraw_bar(cx);
-    click(cx, "dashboard-qr");
-    cx.run_until_parked();
-    open_spawned(cx, 2);
-    set_hidden(cx, true);
+    let (bar, cx) = start(cx);
     set_hidden(cx, false);
     assert!(!gesture(cx));
     assert!(commands(cx, 2).contains(&PanelCommand::Close));
-    // その後の写し取りは使わない（結果のパネルを出さない）。
+    // その後の写し取りは使わない（結果を出さない）。
     capture(cx, Capture::Image(qr_image()));
     assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
 }
 
 /// 枠の中を写し取れないランタイムでは、ボタンを出さない。
@@ -158,63 +282,38 @@ fn the_button_needs_a_runtime_that_can_capture(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("dashboard-qr").is_none());
 }
 
-/// 読んでいる間に次の読み取りを始めたら、前の結果は出さない。
+/// 読んでいる間に次の読み取りを始めたら、読んでいたパネルを閉じ、前の結果は出さない。
 #[gpui::test]
 fn a_late_result_of_an_earlier_round_is_dropped(cx: &mut TestAppContext) {
-    let (bar, cx) = cx.add_window_view(|_, cx| {
-        cx.default_global::<PanelControl>().capture_available = true;
-        Dashboard::new(1, summon, summon, cx)
-    });
-    redraw_bar(cx);
-    click(cx, "dashboard-qr");
-    cx.run_until_parked();
-    open_spawned(cx, 2);
-    set_hidden(cx, true);
-    // 写し取りを渡して（読むのは別のスレッド）、読み終える前に次の読み取りを始める。
-    cx.update(|_, cx| {
-        cx.update_global::<PanelControl, _>(|c, _| c.captures.push(Capture::Image(qr_image())));
-    });
+    let (bar, cx) = start(cx);
+    release(cx, Capture::Image(qr_image()));
     bar.update(cx, |d, cx| d.start_qr(cx));
     cx.run_until_parked();
-    // 出すのは次のガイドだけで、前の結果は出さない。
+    assert!(commands(cx, 2).contains(&PanelCommand::Close));
+    // 出すのは次のガイドだけ。
     assert_eq!(
         cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
         1
     );
     open_spawned(cx, 3);
-    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
-}
-
-/// スポーン要求の `index` 番目を、パネル `id` で開く。
-fn open_spawned_at(cx: &mut VisualTestContext, index: usize, id: PanelId) {
-    cx.update(|window, cx| {
-        let spec = cx.default_global::<PanelControl>().spawns.remove(index);
-        let _ = spec.build(id, window, cx);
-    });
-}
-
-/// 結果のパネルを開く前に次の読み取りを始めたら、開いた前の回の結果は閉じる。
-#[gpui::test]
-fn a_result_panel_opened_after_the_next_round_is_closed(cx: &mut TestAppContext) {
-    let (bar, cx) = cx.add_window_view(|_, cx| {
-        cx.default_global::<PanelControl>().capture_available = true;
-        Dashboard::new(1, summon, summon, cx)
-    });
-    redraw_bar(cx);
-    click(cx, "dashboard-qr");
     cx.run_until_parked();
-    open_spawned(cx, 2);
-    set_hidden(cx, true);
-    capture(cx, Capture::Image(qr_image()));
-    // 結果のパネルを開く前に、次の読み取りを始める。
-    bar.update(cx, |d, cx| d.start_qr(cx));
-    open_spawned_at(cx, 0, 3);
-    open_spawned_at(cx, 0, 4);
-    set_hidden(cx, true);
-    assert!(commands(cx, 3).contains(&PanelCommand::Close));
+    assert!(!commands(cx, 3).contains(&PanelCommand::Close));
+    assert_eq!(stage(cx, &bar), Some(0));
     assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
-    // 次の回のガイドは残す。
-    assert!(!commands(cx, 4).contains(&PanelCommand::Close));
+}
+
+/// 結果を出している間に次の読み取りを始めたら、結果を閉じて新しいガイドを出す。
+#[gpui::test]
+fn the_next_round_closes_the_result(cx: &mut TestAppContext) {
+    let (bar, cx) = start(cx);
+    capture(cx, Capture::Image(qr_image()));
+    bar.update(cx, |d, cx| d.start_qr(cx));
+    cx.run_until_parked();
+    assert!(commands(cx, 2).contains(&PanelCommand::Close));
+    assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
+    open_spawned(cx, 3);
+    assert_eq!(stage(cx, &bar), Some(0));
+    assert!(gesture(cx));
 }
 
 /// 隠れる前に続けて押しても、ガイドは最後の回の 1 枚だけを残す。
@@ -235,39 +334,24 @@ fn pressing_twice_keeps_one_guide(cx: &mut TestAppContext) {
     assert!(gesture(cx));
 }
 
-/// 写し取りがダッシュボードの状態より先に届き、読み終える前にダッシュボードが開いていたら、結果を出さない。
+/// 写し取りがダッシュボードの状態より先に届き、読み終える前にダッシュボードが開いていたら、読んでいたパネルを閉じ、
+/// 結果を出さない。
 #[gpui::test]
 fn a_capture_released_while_reopening_the_dashboard_is_dropped(cx: &mut TestAppContext) {
-    let (bar, cx) = cx.add_window_view(|_, cx| {
-        cx.default_global::<PanelControl>().capture_available = true;
-        Dashboard::new(1, summon, summon, cx)
-    });
-    redraw_bar(cx);
-    click(cx, "dashboard-qr");
-    cx.run_until_parked();
-    open_spawned(cx, 2);
-    set_hidden(cx, true);
+    let (bar, cx) = start(cx);
     // 隠れたままの状態で写し取りが届き（読むのは別のスレッド）、続けてダッシュボードが開く。
-    cx.update(|_, cx| {
-        cx.update_global::<PanelControl, _>(|c, _| c.captures.push(Capture::Image(qr_image())));
-    });
+    release(cx, Capture::Image(qr_image()));
     set_hidden(cx, false);
+    assert!(commands(cx, 2).contains(&PanelCommand::Close));
     assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
+    cx.run_until_parked();
     assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
 }
 
 /// 読んでいる間にダッシュボードを開き、読み終える前に閉じ直しても、その回の結果は出さない。
 #[gpui::test]
 fn reopening_the_dashboard_while_decoding_drops_the_result(cx: &mut TestAppContext) {
-    let (bar, cx) = cx.add_window_view(|_, cx| {
-        cx.default_global::<PanelControl>().capture_available = true;
-        Dashboard::new(1, summon, summon, cx)
-    });
-    redraw_bar(cx);
-    click(cx, "dashboard-qr");
-    cx.run_until_parked();
-    open_spawned(cx, 2);
-    set_hidden(cx, true);
+    let (bar, cx) = start(cx);
     // 写し取りを渡し、読み終える前にダッシュボードを開いて閉じる。
     let update = |cx: &mut VisualTestContext, f: &dyn Fn(&mut PanelControl)| {
         cx.update(|_, cx| cx.update_global::<PanelControl, _>(|c, _| f(c)));
@@ -278,6 +362,7 @@ fn reopening_the_dashboard_while_decoding_drops_the_result(cx: &mut TestAppConte
     });
     update(cx, &|c| c.panels.entry(1).or_default().status.hidden = true);
     cx.run_until_parked();
+    assert!(commands(cx, 2).contains(&PanelCommand::Close));
     assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
     assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
 }
@@ -288,19 +373,11 @@ fn set_framing(cx: &mut VisualTestContext, size: Option<Vec2>) {
     cx.run_until_parked();
 }
 
-/// 枠を出すとパネルを掴む音、伸ばすと刻み音（大きいほど高い）を、ガイドから鳴らす。放して写し取ると、閉じるガイドから
-/// 放す音を鳴らし、結果のパネルから読めたときのメロディーを鳴らす。
+/// 枠を出すとパネルを掴む音、伸ばすと刻み音（大きいほど高い）を、ガイドから鳴らす。放して写し取ると、同じパネルから
+/// 放す音を鳴らし（閉じない）、読み終えると読めたときのメロディーを鳴らす。
 #[gpui::test]
 fn the_frame_and_the_result_make_sounds(cx: &mut TestAppContext) {
-    let (_bar, cx) = cx.add_window_view(|_, cx| {
-        cx.default_global::<PanelControl>().capture_available = true;
-        Dashboard::new(1, summon, summon, cx)
-    });
-    redraw_bar(cx);
-    click(cx, "dashboard-qr");
-    cx.run_until_parked();
-    open_spawned(cx, 2);
-    set_hidden(cx, true);
+    let (_bar, cx) = start(cx);
     take_commands(cx, 2);
     set_framing(cx, Some(Vec2::new(0.1, 0.1)));
     assert_eq!(
@@ -319,21 +396,20 @@ fn the_frame_and_the_result_make_sounds(cx: &mut TestAppContext) {
     set_framing(cx, Some(Vec2::new(0.5, 0.4)));
     let high = pitch(take_commands(cx, 2));
     assert!(high > low, "{low} {high}");
-    // 放して写し取ると、閉じるガイドから放す音を鳴らす。
+    // 放して写し取ると、同じパネルから放す音を鳴らす。
     cx.update(|_, cx| {
         cx.update_global::<PanelControl, _>(|c, _| {
             c.framing = None;
             c.captures.push(Capture::Image(qr_image()));
         });
     });
+    assert_eq!(
+        take_commands(cx, 2),
+        [PanelCommand::Play(Sound::Wav(ui::RELEASE_SOUND), false)]
+    );
     cx.run_until_parked();
     assert_eq!(
         take_commands(cx, 2),
-        [
-            PanelCommand::CloseSound(Sound::Wav(ui::RELEASE_SOUND)),
-            PanelCommand::Close
-        ]
+        [PanelCommand::Play(Sound::Wav(SUCCESS_SOUND), false)]
     );
-    open_spawned(cx, 3);
-    assert!(commands(cx, 3).contains(&PanelCommand::Play(Sound::Wav(SUCCESS_SOUND), false)));
 }

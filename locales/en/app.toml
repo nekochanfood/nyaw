@@ -205,6 +205,7 @@ copied = "Copied"
 open = "Open in browser"
 not_found = "No QR code found"
 unreadable = "Couldn't read the QR code"
+debug = "Show the cropped image (debug)"
 
 [link]
 title = "Open this link in your browser?"

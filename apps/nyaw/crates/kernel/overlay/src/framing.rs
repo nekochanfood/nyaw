@@ -6,10 +6,11 @@ use super::*;
 
 /// 枠の辺の長さの下限（m。両手が近すぎても、枠が潰れないように）。
 const FRAME_MIN: f32 = 0.05;
-/// 枠の線の太さ（px）と、絵の 1m あたりの画素数・一辺の上限。
-const FRAME_LINE_PX: u32 = 6;
-const FRAME_PX_PER_M: f32 = 800.0;
-const FRAME_MAX_PX: u32 = 1024;
+/// 枠の線の太さ（m）と、絵の 1m あたりの画素数・一辺の上限。枠は手元（頭から 0.5m ほど）に出るので、0.9m 先の
+/// パネル（1200px/m）の倍ほどの密度で描く（粗いと線の縁がぼやける）。
+const FRAME_LINE_M: f32 = 0.0075;
+const FRAME_PX_PER_M: f32 = 2400.0;
+const FRAME_MAX_PX: u32 = 2048;
 /// 枠の描画順（パネルより手前、レーザーより奥）。
 const FRAME_SORT: u32 = LASER_SORT - 1;
 
@@ -50,6 +51,10 @@ pub(crate) struct FrameView {
     surface: Surface,
     height: f32,
     sent: Option<(u32, u32)>,
+    /// 出具合（枠を出すと 1 へ、消すと 0 へフェードする）。
+    shown: Transition,
+    /// 最後に置いた枠。消えきるまで、この形のまま薄くする。
+    shape: Framed,
 }
 
 impl Overlay {
@@ -133,15 +138,11 @@ impl Overlay {
         }
     }
 
-    /// 枠の線を置く（出していなければ隠す）。
-    pub(crate) fn place_frame(&mut self, vr: &mut dyn VrBackend) {
-        let Some(shape) = self.framing else {
-            if let Some(view) = &mut self.frame_view {
-                view.surface.show(vr, false, None, 0.0);
-            }
-            return;
-        };
-        if self.frame_view.is_none() {
+    /// 枠の線を置く。出すときはフェードインし、消すときは最後の形のままフェードアウトしてから隠す。
+    pub(crate) fn place_frame(&mut self, vr: &mut dyn VrBackend, now: Instant) {
+        if let Some(shape) = self.framing
+            && self.frame_view.is_none()
+        {
             let key = format!("{}.frame", subsystems::os::app().id);
             match Surface::new(vr, &key, shape.size.x, shape.pose) {
                 Ok(mut surface) => {
@@ -152,6 +153,8 @@ impl Overlay {
                         surface,
                         height: shape.size.y,
                         sent: None,
+                        shown: Transition::rest(0.0),
+                        shape,
                     });
                 }
                 Err(e) => {
@@ -163,16 +166,32 @@ impl Overlay {
         let Some(view) = &mut self.frame_view else {
             return;
         };
-        // 線の太さが変わらないよう、枠の大きさに合わせた画素数で描き直す（変わったときだけ）。上限を超えるときは、
+        let (to, motion) = if self.framing.is_some() {
+            (1.0, Motion::Enter)
+        } else {
+            (0.0, Motion::Exit)
+        };
+        view.shown.go(to, motion, now, !animation::reduced());
+        if let Some(shape) = self.framing {
+            view.shape = shape;
+        }
+        let alpha = view.shown.at(now).0;
+        if alpha <= 0.0 && to == 0.0 {
+            view.surface.show(vr, false, None, 0.0);
+            return;
+        }
+        let shape = view.shape;
+        // 線の太さ（m）が変わらないよう、枠の大きさに合わせた画素数で描き直す（変わったときだけ）。上限を超えるときは、
         // 縦横を同じ割合で縮める（縦横比を保つ）。
         let per_m = FRAME_PX_PER_M.min(FRAME_MAX_PX as f32 / shape.size.x.max(shape.size.y));
+        let line = ((FRAME_LINE_M * per_m).round() as u32).max(2);
         let px = (
-            ((shape.size.x * per_m) as u32).max(FRAME_LINE_PX * 3),
-            ((shape.size.y * per_m) as u32).max(FRAME_LINE_PX * 3),
+            ((shape.size.x * per_m) as u32).max(line * 3),
+            ((shape.size.y * per_m) as u32).max(line * 3),
         );
         let upload = view.sent != Some(px);
         if upload {
-            view.surface.store(px.0, px.1, &outline(px, FRAME_LINE_PX));
+            view.surface.store(px.0, px.1, &outline(px, line));
             view.sent = Some(px);
         }
         view.surface
@@ -182,13 +201,14 @@ impl Overlay {
             view.surface.set_height(vr, shape.size.y);
             view.height = shape.size.y;
         }
-        view.surface.present(vr, 1.0, 0.0, upload);
+        view.surface.present(vr, alpha, 0.0, upload);
         view.surface.place(vr, shape.pose, None);
     }
 }
 
-/// 枠の四隅だけを、角を丸めた L 字の線で白く描いた絵（RGBA。ほかは透明）。線の端は丸める。四隅は同じ形なので、
-/// 画素を左上の隅へ折り返し、左上の L 字の中心線からの距離で塗る（縁は 1px でなめらかにする）。
+/// 枠の四隅だけを、角を丸めた L 字の線で白く描いた絵（事前乗算アルファの RGBA。ほかは透明）。線の端は丸める。四隅は
+/// 同じ形なので、画素を左上の隅へ折り返し、左上の L 字の中心線からの距離で塗る（縁は 1px でなめらかにする）。
+/// 線の届かない内側は透明のまま触らない（大きな絵を毎 tick 描き直すので、四隅の正方形だけを塗る）。
 fn outline((w, h): (u32, u32), line: u32) -> Vec<u8> {
     let half = line as f32 / 2.0;
     let short = w.min(h) as f32;
@@ -211,16 +231,29 @@ fn outline((w, h): (u32, u32), line: u32) -> Vec<u8> {
             top.min(left)
         }
     };
+    // 隅から線の届く範囲（腕の端の丸みと、なめらかにする 1px を含む）。
+    let reach = (arm + half + 1.0).ceil() as u32;
+    let near = |n: u32| -> Vec<u32> {
+        if reach * 2 >= n {
+            (0..n).collect()
+        } else {
+            (0..reach).chain(n - reach..n).collect()
+        }
+    };
+    let (xs, ys) = (near(w), near(h));
     let mut out = vec![0; (w * h * 4) as usize];
-    for py in 0..h {
-        for px in 0..w {
+    for &py in &ys {
+        for &px in &xs {
             // 画素の中心を、左上の隅へ折り返す。
             let x = (px as f32 + 0.5).min(w as f32 - px as f32 - 0.5);
             let y = (py as f32 + 0.5).min(h as f32 - py as f32 - 0.5);
             let coverage = (half - distance(x, y) + 0.5).clamp(0.0, 1.0);
             if coverage > 0.0 {
+                // 両 VR バックエンドは事前乗算アルファで合成するので、色にも不透明度を掛ける（掛けないと縁の
+                // 半透明の画素が白く光り、線がギザギザに見える）。
+                let a = (230.0 * coverage).round() as u8;
                 let i = ((py * w + px) * 4) as usize;
-                out[i..i + 4].copy_from_slice(&[255, 255, 255, (230.0 * coverage) as u8]);
+                out[i..i + 4].copy_from_slice(&[a, a, a, a]);
             }
         }
     }

@@ -158,7 +158,7 @@ fn a_grabbed_panel_blocks_the_frame() {
 #[test]
 fn the_frame_draws_only_rounded_corners() {
     let (w, h) = (400u32, 200u32);
-    let line = FRAME_LINE_PX;
+    let line = 6;
     let img = outline((w, h), line);
     let alpha = |x: u32, y: u32| img[((y * w + x) * 4 + 3) as usize];
     let mid = line / 2;
@@ -176,4 +176,64 @@ fn the_frame_draws_only_rounded_corners() {
     assert_eq!(alpha(mid, h / 2), 0);
     assert_eq!(alpha(w / 2, h / 2), 0);
     assert_eq!(alpha(0, 0), 0);
+    // 事前乗算アルファ: 色は不透明度を超えない（縁の半透明の画素が白く光らない）。
+    for px in img.chunks_exact(4) {
+        assert!(px[0] <= px[3], "{px:?}");
+    }
+}
+
+/// 枠の線は、太さ（m）を保ったまま、手元で粗く見えない密度で描く。
+#[test]
+fn the_frame_is_drawn_finely_with_a_steady_line() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    hands(
+        &mut vr,
+        Vec3::new(-0.15, -0.1, -0.5),
+        Vec3::new(0.15, 0.1, -0.5),
+        (1.0, 1.0),
+    );
+    ov.tick(&mut vr);
+    let view = ov.frame_view.as_ref().unwrap();
+    let texture = vr.backend.overlays[view.surface.id().0 as usize]
+        .texture
+        .as_ref()
+        .unwrap();
+    // 30cm の枠を 2000px/m 以上で描く。
+    assert!(texture.width >= 600, "{}", texture.width);
+}
+
+/// 枠はフェードインして出て、放すと最後の形のままフェードアウトしてから隠れる。
+#[test]
+fn the_frame_fades_in_and_out() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    let id = ov.frame_view.as_ref().unwrap().surface.id().0 as usize;
+    assert!(vr.backend.overlays[id].visible);
+    assert!(vr.backend.overlays[id].alpha < 1.0, "fades in");
+    std::thread::sleep(std::time::Duration::from_millis(
+        Motion::Enter.duration_ms() + 50,
+    ));
+    ov.tick(&mut vr);
+    assert_eq!(vr.backend.overlays[id].alpha, 1.0);
+    let shown = vr.backend.overlays[id].pose;
+    // 放すと、すぐには消さず、同じ所で薄くなっていく。
+    hands(&mut vr, l, r, (1.0, 0.0));
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_none());
+    std::thread::sleep(std::time::Duration::from_millis(
+        Motion::Exit.duration_ms() / 2,
+    ));
+    ov.tick(&mut vr);
+    let o = &vr.backend.overlays[id];
+    assert!(o.visible && o.alpha > 0.0 && o.alpha < 1.0, "{o:?}");
+    assert_eq!(o.pose, shown);
+    std::thread::sleep(std::time::Duration::from_millis(
+        Motion::Exit.duration_ms() + 50,
+    ));
+    ov.tick(&mut vr);
+    assert!(!vr.backend.overlays[id].visible);
 }
