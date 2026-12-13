@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 use subsystems::os;
 
 pub use config::{
-    CURSOR_SCALE_MAX, CURSOR_SCALE_MIN, Config, DominantHand, LodQuality, PointerMode, SCALE_STEP,
-    UI_SCALE_MAX, UI_SCALE_MIN,
+    BRIGHTNESS_MAX, BRIGHTNESS_MIN, BRIGHTNESS_STEP, CURSOR_SCALE_MAX, CURSOR_SCALE_MIN, Config,
+    DominantHand, LodQuality, PointerMode, SCALE_STEP, UI_SCALE_MAX, UI_SCALE_MIN,
 };
 pub use overlay::{
     self, Anchor, Carry, DockHint, LazyFollow, Overlay, Panel, PanelId, Parent, Pointer,
@@ -198,6 +198,11 @@ pub enum Setting {
     /// 腕時計を見ているとみなす角度（度。`overlay.gaze_angle_deg`）。頭の正面から時計までの角度がこれより小さいと、
     /// 見ている（[`PanelStatus::gazed`]）。範囲に収め、刻みに丸める。
     GazeAngle(f32),
+    /// UI の明るさ（`overlay.brightness`）: 全パネルの色に掛ける倍率。1 でそのまま、[`BRIGHTNESS_MIN`] まで暗くできる。
+    /// 範囲に収め、刻み（[`BRIGHTNESS_STEP`]）に丸める。開いているパネルもその場で変わる。
+    Brightness(f32),
+    /// 画面の配信の絵にも UI の明るさを掛けるか（`overlay.brightness_mirrors`）。
+    BrightnessMirrors(bool),
     // `[kernel]`
     /// 利き手（`kernel.dominant_hand`）。カーネルは値を保持するのみで、パネルの配置は変更しない（解釈は左右で動作が変わる側が行う）。
     DominantHand(DominantHand),
@@ -230,6 +235,10 @@ pub struct Settings {
     pub dashboard_dim: f32,
     /// 腕時計を見ているとみなす角度（度）。
     pub gaze_angle_deg: f32,
+    /// UI の明るさ（1 = そのまま）。
+    pub brightness: f32,
+    /// 画面の配信の絵にも UI の明るさを掛けるか。
+    pub brightness_mirrors: bool,
     // `[kernel]`
     pub dominant_hand: DominantHand,
     pub pointer_mode: PointerMode,
@@ -253,6 +262,8 @@ impl Default for Settings {
             block_input: true,
             dashboard_dim: overlay::VEIL,
             gaze_angle_deg: overlay::GAZE_ANGLE_DEG,
+            brightness: 1.0,
+            brightness_mirrors: true,
             dominant_hand: Default::default(),
             pointer_mode: Default::default(),
             lod_quality: Default::default(),
@@ -482,6 +493,11 @@ fn gaze_angle(deg: f32) -> f32 {
     )
 }
 
+/// UI の明るさを範囲に収め、刻みに丸める（非数はそのまま = 1）。
+fn brightness(b: f32) -> f32 {
+    config::snap(b, BRIGHTNESS_MIN, BRIGHTNESS_MAX, BRIGHTNESS_STEP, 1.0)
+}
+
 fn runtime_name(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -523,6 +539,12 @@ impl<B: VrBackend> Kernel<B> {
         if let Some(s) = config.overlay.ui_scale {
             let s = config::clamp_scale(s, UI_SCALE_MIN, UI_SCALE_MAX);
             overlay.set_scale(&mut subsystems.backend, s);
+        }
+        if let Some(b) = config.overlay.brightness {
+            overlay.set_brightness(&mut subsystems.backend, brightness(b));
+        }
+        if let Some(on) = config.overlay.brightness_mirrors {
+            overlay.set_brightness_mirrors(&mut subsystems.backend, on);
         }
         let pointer_mode = config.kernel.pointer_mode.unwrap_or_default();
         // タッチではスライドがパネルからはみ出しても続くよう、押している間はポインタを掴んでおく。
@@ -602,6 +624,8 @@ impl<B: VrBackend> Kernel<B> {
             block_input: self.overlay.block_input(),
             dashboard_dim: self.overlay.veil_opacity(),
             gaze_angle_deg: self.overlay.gaze_angle(),
+            brightness: self.overlay.brightness(),
+            brightness_mirrors: self.overlay.brightness_mirrors(),
             dominant_hand: self.config.kernel.dominant_hand,
             pointer_mode: self.pointer_mode,
             lod_quality: self.config.kernel.lod_quality,
@@ -710,6 +734,18 @@ impl<B: VrBackend> Kernel<B> {
                 self.overlay.set_gaze_angle(deg);
                 self.config.overlay.gaze_angle_deg = Some(deg);
                 ("overlay", "gaze_angle_deg", config::value(deg))
+            }
+            Setting::Brightness(b) => {
+                let b = brightness(b);
+                self.overlay.set_brightness(&mut self.subsystems.backend, b);
+                self.config.overlay.brightness = Some(b);
+                ("overlay", "brightness", config::value(b))
+            }
+            Setting::BrightnessMirrors(on) => {
+                self.overlay
+                    .set_brightness_mirrors(&mut self.subsystems.backend, on);
+                self.config.overlay.brightness_mirrors = Some(on);
+                ("overlay", "brightness_mirrors", config::value(on))
             }
             Setting::DominantHand(h) => {
                 self.config.kernel.dominant_hand = h;
@@ -1566,6 +1602,36 @@ mod tests {
         config.overlay.veil_opacity = Some(-3.0);
         let k = Kernel::with_backend(vr::mock::MockBackend::default(), config);
         assert_eq!(k.overlay.veil_opacity(), 0.0);
+    }
+
+    /// UI の明るさは既定でそのまま（1）。範囲と刻みに収まって書き戻され、設定ファイルの値も起動時に同じく収める。
+    #[test]
+    fn brightness_is_full_by_default_and_stays_in_range() {
+        let (mut k, _) = lod_kernel();
+        let (s, d) = (k.settings(), Settings::default());
+        assert_eq!((s.brightness, d.brightness), (1.0, 1.0));
+        assert_eq!((s.brightness_mirrors, d.brightness_mirrors), (true, true));
+        k.set(Setting::Brightness(0.62));
+        assert!((k.settings().brightness - 0.6).abs() < 1e-6);
+        assert_eq!(k.overlay.brightness(), k.settings().brightness);
+        assert_eq!(k.config.overlay.brightness, Some(k.settings().brightness));
+        for (given, kept) in [
+            (9.0, BRIGHTNESS_MAX),
+            (0.0, BRIGHTNESS_MIN),
+            (f32::NAN, 1.0),
+        ] {
+            k.set(Setting::Brightness(given));
+            assert_eq!(k.settings().brightness, kept, "{given}");
+        }
+        k.set(Setting::BrightnessMirrors(false));
+        assert!(!k.settings().brightness_mirrors);
+        assert_eq!(k.config.overlay.brightness_mirrors, Some(false));
+        let mut config = Config::default();
+        config.overlay.brightness = Some(0.01);
+        config.overlay.brightness_mirrors = Some(false);
+        let k = Kernel::with_backend(vr::mock::MockBackend::default(), config);
+        assert_eq!(k.settings().brightness, BRIGHTNESS_MIN);
+        assert!(!k.settings().brightness_mirrors);
     }
 
     /// カーソルの大きさは既定で等倍。範囲と刻みに収まり、設定ファイルの値も同じく収める。

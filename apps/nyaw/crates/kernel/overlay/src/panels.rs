@@ -75,6 +75,7 @@ impl Overlay {
             wake: Transition::rest(1.0),
             pointed_at: Instant::now(),
             offset: Pose::IDENTITY,
+            shade: self.shade(false),
             dim: 0.0,
             dim_to: 0.0,
             opacity: 1.0,

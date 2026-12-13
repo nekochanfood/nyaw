@@ -203,3 +203,72 @@ fn resize_keeps_pixel_density_and_hit_mapping() {
         }]
     );
 }
+
+/// UI の明るさは開いているパネルにも、あとから開くパネルにもランタイムの明るさとして掛かり、範囲に収まる。
+#[test]
+fn brightness_tints_every_panel_and_stays_in_range() {
+    let (mut vr, mut ov) = setup();
+    ov.submit(&mut vr.backend, 0, 1, 1, &[255; 4]);
+    assert_eq!((ov.brightness(), vr.backend.overlays[0].tint), (1.0, 1.0));
+    ov.set_brightness(&mut vr.backend, 0.6);
+    assert!((vr.backend.overlays[0].tint - 0.6).abs() < 1e-6);
+    let later = ov
+        .add_panel(
+            &mut vr.backend,
+            "later",
+            at(3.0, 0.0, -1.0),
+            Vec2::new(0.4, 0.2),
+            (40, 20),
+        )
+        .unwrap();
+    ov.submit(&mut vr.backend, later, 1, 1, &[255; 4]);
+    assert!((vr.backend.overlays[later].tint - 0.6).abs() < 1e-6);
+    for (given, kept) in [(0.0, BRIGHTNESS_MIN), (2.0, 1.0), (f32::NAN, 1.0)] {
+        ov.set_brightness(&mut vr.backend, given);
+        assert_eq!(ov.brightness(), kept, "{given}");
+        assert!((vr.backend.overlays[0].tint - kept).abs() < 1e-6, "{given}");
+    }
+}
+
+/// 子が開いている間の暗さに、UI の明るさを重ねる（暗転が明るさを打ち消さない）。
+#[test]
+fn brightness_stacks_on_the_dim_of_a_parent() {
+    let (mut vr, mut ov) = setup();
+    ov.submit(&mut vr.backend, 0, 1, 1, &[255; 4]);
+    ov.set_animated(&mut vr.backend, 0, false);
+    ov.set_dimmed(0, true);
+    ov.tick(&mut vr);
+    ov.set_brightness(&mut vr.backend, 0.5);
+    assert!((vr.backend.overlays[0].tint - (1.0 - DIM) * 0.5).abs() < 1e-6);
+}
+
+/// ランタイムが明るさを乗算できなければ、画素を暗くして送る。
+#[test]
+fn brightness_darkens_pixels_without_runtime_tint() {
+    let (mut vr, mut ov) = setup();
+    vr.backend.unsupported_tint = true;
+    ov.submit(&mut vr.backend, 0, 1, 1, &[200, 100, 50, 255]);
+    ov.set_brightness(&mut vr.backend, 0.5);
+    let pixel = vr.backend.overlays[0].texture.as_ref().unwrap().pixel(0, 0);
+    assert_eq!(pixel, [100, 50, 25, 255]);
+}
+
+/// 配信の絵を除外すると、配信の絵を出している間だけ元の明るさになり、UI の絵に戻れば明るさが掛かる。
+#[test]
+fn brightness_can_spare_streamed_pictures() {
+    let (mut vr, mut ov) = setup();
+    assert!(ov.brightness_mirrors());
+    ov.set_brightness(&mut vr.backend, 0.5);
+    ov.submit_owned(&mut vr.backend, 0, 1, 1, vec![255; 4]);
+    assert!((vr.backend.overlays[0].tint - 0.5).abs() < 1e-6);
+    ov.set_brightness_mirrors(&mut vr.backend, false);
+    assert!(!ov.brightness_mirrors());
+    assert_eq!(vr.backend.overlays[0].tint, 1.0);
+    // 配信をやめて UI の絵（配信元を選ぶ画面など）を出すと、明るさが掛かる。
+    ov.submit(&mut vr.backend, 0, 1, 1, &[255; 4]);
+    assert!((vr.backend.overlays[0].tint - 0.5).abs() < 1e-6);
+    ov.submit_owned(&mut vr.backend, 0, 1, 1, vec![255; 4]);
+    assert_eq!(vr.backend.overlays[0].tint, 1.0);
+    ov.set_brightness_mirrors(&mut vr.backend, true);
+    assert!((vr.backend.overlays[0].tint - 0.5).abs() < 1e-6);
+}
