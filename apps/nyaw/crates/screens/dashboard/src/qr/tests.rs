@@ -64,6 +64,11 @@ fn draw_code(code: &[&str]) -> MirrorImage {
 
 // 位置検出パターンは角を丸くし、データ部分は間隔の空いた淡いドットにする。
 fn dotted_image() -> MirrorImage {
+    dotted_image_in(180, 255)
+}
+
+// ドットの濃さ `ink` と背景の明るさ `paper` を選べる、角丸とドットの QR。
+fn dotted_image_in(ink: u8, paper: u8) -> MirrorImage {
     let mut image = qr_image();
     let width = image.width as usize;
     for (i, pixel) in image.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
@@ -75,14 +80,14 @@ fn dotted_image() -> MirrorImage {
         let finder = [(0, 0), (72, 0), (0, 72)]
             .into_iter()
             .find(|&(left, top)| (left..left + 28).contains(&x) && (top..top + 28).contains(&y));
-        let ink = if let Some((left, top)) = finder {
+        let dark = if let Some((left, top)) = finder {
             let dx = (x - left).min(27 - (x - left));
             let dy = (y - top).min(27 - (y - top));
             dx + dy >= 3
         } else {
             (1..=2).contains(&(x % 4)) && (1..=2).contains(&(y % 4))
         };
-        pixel[..3].fill(if ink { 180 } else { 255 });
+        pixel[..3].fill(if dark { ink } else { paper });
     }
     image
 }
@@ -101,6 +106,25 @@ fn recovers_dotted_cells_without_duplicating_results() {
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].1, "https://nyaw.example/a");
     assert_eq!(decode(&image), Ok(vec!["https://nyaw.example/a".into()]));
+}
+
+/// 白黒を反転した、淡いドットの QR（閾値 170 でないと形が戻らない濃さ）も読む。
+#[test]
+fn recovers_faint_dots_in_inverted_polarity() {
+    let mut image = dotted_image_in(166, 170);
+    for pixel in image.rgba.as_chunks_mut::<4>().0 {
+        pixel[..3].fill(255 - pixel[0]);
+    }
+    let gray: Vec<_> = image.rgba.as_chunks::<4>().0.iter().map(|p| p[0]).collect();
+    let mut hits = Vec::new();
+    rounded::recover(
+        &gray,
+        image.width as usize,
+        image.height as usize,
+        &mut hits,
+    );
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].1, "https://nyaw.example/a");
 }
 
 #[test]
@@ -444,9 +468,14 @@ fn the_panel_resizes_between_stages(cx: &mut TestAppContext) {
     const { assert!(READING_W < GUIDE_W && GUIDE_W < RESULT_W) };
 }
 
-/// デバッグビルドでは、結果から切り抜いた絵を見られる（結果のパネルに付けたパネル。もう一度押すと閉じる）。
-#[gpui::test]
-fn the_debug_button_shows_the_cropped_image(cx: &mut TestAppContext) {
+/// 読めなかった結果を出し、そのビューと、結果の中身（読めたか、切り抜いた絵があるか、絵のパネル）を見る関数を返す。
+fn debug_result(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<QrPanel>,
+    &mut VisualTestContext,
+    impl Fn(&mut VisualTestContext) -> (Result<Vec<String>, Failure>, bool, Option<PanelId>) + use<>,
+) {
     let (bar, cx) = start(cx);
     // 読めなかったときも見られる。
     let blank = MirrorImage {
@@ -456,23 +485,62 @@ fn the_debug_button_shows_the_cropped_image(cx: &mut TestAppContext) {
     };
     capture(cx, Capture::Image(blank));
     let view = cx.update(|_, cx| bar.read(cx).qr.view.clone().unwrap().1.upgrade().unwrap());
-    let shown = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| match &view.read(cx).stage {
+    let read = view.clone();
+    let shown = move |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| match &read.read(cx).stage {
             Stage::Result(s) => (s.outcome.clone(), s.image.is_some(), s.debug),
             _ => panic!("not a result"),
         })
     };
-    assert_eq!(shown(cx), (Err(Failure::NotFound), true, None));
-    view.update(cx, |v, cx| v.toggle_debug(cx));
+    (view, cx, shown)
+}
+
+fn spawn_count(cx: &mut VisualTestContext) -> usize {
+    cx.update(|_, cx| cx.global::<PanelControl>().spawns.len())
+}
+
+/// デバッグビルドでは、結果から切り抜いた絵を見られる（結果のパネルに付けたパネル。もう一度押すと閉じる）。リリース
+/// ビルドでは絵を残さず、ボタンを押しても何も開かない。
+#[gpui::test]
+fn the_debug_button_shows_the_cropped_image(cx: &mut TestAppContext) {
+    let (view, cx, shown) = debug_result(cx);
     assert_eq!(
-        cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
-        1
+        shown(cx),
+        (Err(Failure::NotFound), cfg!(debug_assertions), None)
     );
+    if !cfg!(debug_assertions) {
+        view.update(cx, |v, cx| v.toggle_debug(cx));
+        assert_eq!(spawn_count(cx), 0);
+        return;
+    }
+    view.update(cx, |v, cx| v.toggle_debug(cx));
+    assert_eq!(spawn_count(cx), 1);
     open_spawned(cx, 3);
     assert_eq!(shown(cx).2, Some(3));
     view.update(cx, |v, cx| v.toggle_debug(cx));
     assert!(commands(cx, 3).contains(&PanelCommand::Close));
     assert_eq!(shown(cx).2, None);
+}
+
+/// 開く前に二度押しても（同じ tick に両手で押したなど）、切り抜いた絵のパネルは 1 枚だけ頼む。頼みが開けずに捨て
+/// られたら、次に押せば頼み直す。
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn the_debug_button_opens_one_image_until_it_opens(cx: &mut TestAppContext) {
+    let (view, cx, shown) = debug_result(cx);
+    view.update(cx, |v, cx| v.toggle_debug(cx));
+    view.update(cx, |v, cx| v.toggle_debug(cx));
+    assert_eq!(spawn_count(cx), 1);
+    // フレームループが開けずに捨てた（開いているパネルの数の上限など）。
+    cx.update(|_, cx| cx.global_mut::<PanelControl>().spawns.clear());
+    view.update(cx, |v, cx| v.toggle_debug(cx));
+    assert_eq!(spawn_count(cx), 1);
+    open_spawned(cx, 3);
+    assert_eq!(shown(cx).2, Some(3));
+    // 開いた後に押すと閉じる（頼み直さない）。
+    view.update(cx, |v, cx| v.toggle_debug(cx));
+    assert_eq!(spawn_count(cx), 0);
+    assert!(commands(cx, 3).contains(&PanelCommand::Close));
 }
 
 /// 読み取り中にダッシュボードを開くと、やめる（枠を出さず、ガイドを閉じる）。

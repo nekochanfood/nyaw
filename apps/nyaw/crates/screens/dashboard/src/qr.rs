@@ -4,6 +4,7 @@
 //! 入れ替え、大きさも伸び縮みさせる）。結果は X か、ダッシュボードを開いて閉じると消える。
 //! 枠の中を写し取れないランタイム（`PanelControl::capture_available` が偽）では、ボタンを出さない。
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use design::animation::{Motion, Transition};
@@ -306,6 +307,7 @@ impl Dashboard {
             copied: false,
             image,
             debug: None,
+            opening: None,
         };
         if shown.multiple() {
             commands(panel, [PanelCommand::Resize(PANEL_PX.0, MULTI_HEIGHT)], cx);
@@ -441,6 +443,9 @@ struct Shown {
     /// 切り抜いた絵（デバッグビルドで写し取れたときだけ）と、それを見せているパネル。
     image: Option<Cropped>,
     debug: Option<PanelId>,
+    /// 切り抜いた絵のパネルを開くよう頼んだ印。頼み（[`PanelSpec`]）が開かれるのを待つ間は、頼みも同じ印を持つので
+    /// 数が 2 以上になる。開けずに捨てられれば 1 に戻る（次に押せば頼み直す）。
+    opening: Option<Rc<()>>,
 }
 
 impl Shown {
@@ -515,10 +520,26 @@ impl QrPanel {
             ui::notify(self.panel, cx);
             return;
         }
+        // 開くのを待っている間は頼み直さない（同じ tick に両手で押しても、パネルは 1 枚だけ開く）。
+        if shown
+            .opening
+            .as_ref()
+            .is_some_and(|t| Rc::strong_count(t) > 1)
+        {
+            return;
+        }
         let Some(image) = &shown.image else {
             return;
         };
-        let spec = debug_spec(self.panel, image, shown.multiple(), cx.weak_entity());
+        let opening = Rc::new(());
+        let spec = debug_spec(
+            self.panel,
+            image,
+            shown.multiple(),
+            cx.weak_entity(),
+            opening.clone(),
+        );
+        shown.opening = Some(opening);
         cx.default_global::<PanelControl>().spawns.push(spec);
     }
 
@@ -805,11 +826,13 @@ impl Cropped {
 }
 
 /// 切り抜いた絵 `cropped` を見せるパネル。結果のパネル `result` の上に付ける。開いたら `owner` に覚えさせる。
+/// `opening` は頼んだ印で、この頼みが開かれるか捨てられるまで持つ（[`Shown::opening`]）。
 fn debug_spec(
     result: PanelId,
     cropped: &Cropped,
     multiple: bool,
     owner: WeakEntity<QrPanel>,
+    opening: Rc<()>,
 ) -> PanelSpec {
     // 絵は縦横比を保って一辺 `DEBUG_IMAGE_PX` に収める（小さい絵は等倍のまま）。
     let (width, height) = cropped.size;
@@ -827,9 +850,11 @@ fn debug_spec(
     let y = height as f32 / PX_PER_M / 2.0 + size.y / 2.0 - margin * 2.0 + DEBUG_GAP;
     let image = cropped.image.clone();
     PanelSpec::spawn(result, move |panel, _, cx: &mut Context<CroppedImage>| {
+        drop(opening);
         let _ = owner.update(cx, |r, cx| {
             if let Stage::Result(s) = &mut r.stage {
                 s.debug = Some(panel);
+                s.opening = None;
             }
             ui::notify(r.panel, cx);
         });
