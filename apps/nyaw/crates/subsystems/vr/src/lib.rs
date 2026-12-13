@@ -482,6 +482,9 @@ impl fmt::Display for VrError {
 
 impl std::error::Error for VrError {}
 
+/// GPU からの読み出し待ちと画素変換を別スレッドで実行する。
+pub type MirrorRead = Box<dyn FnOnce() -> Result<(MirrorImage, [f32; 4]), String> + Send>;
+
 /// 上位層が呼ぶ唯一のインターフェース。各メソッドは [`connect`] が返したバックエンドに応じて
 /// 「OpenVR のやり方」「OpenXR のやり方」「novr のやり方」で実行される。
 pub trait VrBackend {
@@ -622,6 +625,15 @@ pub trait VrBackend {
     fn can_mirror(&self) -> bool {
         false
     }
+    /// 合成画像が更新されるよう、読み出す前から左目の共有テクスチャを保持する。
+    fn prepare_mirror(&mut self, _active: bool) {}
+    /// ミラーに自アプリが写り込まないよう一時的に表示を抑える。
+    fn hide_for_capture(&mut self, _hide: bool) {}
+    /// 現在の絵のコピーを開始し、CPU で読む処理を返す。
+    fn begin_mirror(&mut self, eye: Eye, region: [f32; 4]) -> Result<MirrorRead, String> {
+        let image = self.mirror(eye, region)?;
+        Ok(Box::new(move || Ok(image)))
+    }
     /// ランタイムが最後に合成した目 `eye` の絵（ほかのアプリの絵も含む）のうち、範囲 `region`（絵の幅と高さに対する
     /// 割合。左、上、右、下）と、画素の境に合わせて実際に読んだ範囲（同じ割合）。読めなければ理由。QR コードリーダーの
     /// 写し取りに使う。
@@ -666,6 +678,15 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     }
     fn can_mirror(&self) -> bool {
         (**self).can_mirror()
+    }
+    fn prepare_mirror(&mut self, active: bool) {
+        (**self).prepare_mirror(active)
+    }
+    fn hide_for_capture(&mut self, hide: bool) {
+        (**self).hide_for_capture(hide)
+    }
+    fn begin_mirror(&mut self, eye: Eye, region: [f32; 4]) -> Result<MirrorRead, String> {
+        (**self).begin_mirror(eye, region)
     }
     fn mirror(&mut self, eye: Eye, region: [f32; 4]) -> Result<(MirrorImage, [f32; 4]), String> {
         (**self).mirror(eye, region)

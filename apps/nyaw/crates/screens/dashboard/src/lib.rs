@@ -37,6 +37,7 @@ mod media_apps;
 mod menu;
 mod mirror;
 mod parts;
+mod qr;
 mod quick_settings;
 mod screen;
 mod tutorial;
@@ -233,6 +234,8 @@ pub struct Dashboard {
     /// 応えた、案内の頼みの回数（[`ui::tour::Tour::asked`]）と、頼まれたとき隠れていたか（出てから始める）。
     tour_asked: u32,
     tour_waiting: bool,
+    /// QR コードリーダー（`qr.rs`）。
+    qr: qr::Reader,
 }
 
 /// ダッシュボードから開く画面のうち、ダッシュボード自身のもの（クイック設定・ランチャー・再生中）。

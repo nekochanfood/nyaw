@@ -26,6 +26,49 @@ fn laser_click_reaches_gpui_view(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn hiding_a_hovered_panel_clears_its_tooltip(cx: &mut TestAppContext) {
+    let (owner, cx) = cx.add_window_view(|_, _| Probe::default());
+    let mut kernel =
+        Kernel::with_backend(vr::mock::MockBackend::default(), kernel::Config::default());
+    let panel = kernel
+        .add_panel("bar", kernel::Pose::IDENTITY, Vec2::ONE, (100, 100))
+        .unwrap();
+    let hand = Hand::Right;
+    let mut bridge = PointerBridge::default();
+    let pos = Vec2::splat(50.);
+    bridge.translate(PointerEvent::Move { pos }, PointerMode::Mouse);
+    let mut bridges = HashMap::from([((panel, hand), bridge)]);
+    cx.update(|window, cx| {
+        let windows = [(panel, window.window_handle().window_id())];
+        requests::tooltip::hover_tooltip(
+            "dashboard-qr",
+            "Read QR".into(),
+            owner.clone().into_any().downgrade(),
+            true,
+            window,
+            cx,
+        );
+        sync_tooltips(&kernel, &bridges, windows, cx);
+        assert_eq!(cx.global::<PanelControl>().tooltip[&hand], "Read QR");
+        kernel.apply(panel, kernel::PanelCommand::Hide(true));
+        for (id, h, input) in pump(&mut kernel, &mut bridges) {
+            dispatch_input(id, h, input, window, cx);
+        }
+        sync_tooltips(&kernel, &bridges, windows, cx);
+        assert!(!cx.global::<PanelControl>().tooltip.contains_key(&hand));
+        assert!(cx.global::<Tooltips>().0.is_empty());
+        kernel.apply(panel, kernel::PanelCommand::Hide(false));
+        assert!(
+            !bridges
+                .get_mut(&(panel, hand))
+                .unwrap()
+                .translate(PointerEvent::Move { pos }, PointerMode::Mouse)
+                .is_empty()
+        );
+    });
+}
+
+#[gpui::test]
 fn slots_forget_removes_closed_windows_without_reusing_indexes(cx: &mut TestAppContext) {
     let (_probe, _cx) = cx.add_window_view(|_, _| Probe::default());
     let handle = cx.windows()[0];

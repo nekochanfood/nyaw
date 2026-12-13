@@ -65,6 +65,7 @@ pub(crate) fn connect() -> Result<Box<dyn VrBackend>, VrError> {
         fixed: HashMap::new(),
         shown: HashSet::new(),
         dashboard: false,
+        capturing: false,
         block_input: false,
         settings: client
             .interface(sys::IVRSettings_Version)
@@ -175,6 +176,7 @@ pub(crate) struct OpenVrBackend {
     shown: HashSet<u64>,
     /// 最後の poll で SteamVR のダッシュボードが表示されていたか。
     dashboard: bool,
+    capturing: bool,
     /// シーンのアプリ（ゲーム）への入力をブロック中（[`VrBackend::block_app_input`]）。
     block_input: bool,
     /// SteamVR の設定（入力ブロック機能を有効化する）。使用後は `None` にして、以降は変更しない。
@@ -316,7 +318,7 @@ impl OpenVrBackend {
     fn apply_visible(&self, id: u64) {
         let o = self.overlay();
         let e = unsafe {
-            if self.shown.contains(&id) && !self.dashboard {
+            if self.shown.contains(&id) && !self.dashboard && !self.capturing {
                 f(o.ShowOverlay)(id)
             } else {
                 f(o.HideOverlay)(id)
@@ -479,6 +481,7 @@ impl Drop for OpenVrBackend {
         for id in self.textures.keys().copied().collect::<Vec<_>>() {
             self.release(id);
         }
+        self.prepare_mirror(false);
         self.client.shutdown();
         // この後、フィールドの gpu が Vulkan のデバイスを破棄する。
     }
@@ -497,8 +500,8 @@ impl VrBackend for OpenVrBackend {
         let to_head = pose_from(&unsafe { f(self.system().GetEyeToHeadTransform)(e) }.m);
         let (mut l, mut r, mut t, mut b) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
         unsafe { f(self.system().GetProjectionRaw)(e, &mut l, &mut r, &mut t, &mut b) };
-        // 上下の正接は、下向きを正とするもの（上が負）が多い。上を正にそろえる。
-        let (up, down) = if t < b { (-t, -b) } else { (t, b) };
+        // OpenVR Driver API: pfTop は下端 (-Y)、pfBottom は上端 (+Y)。
+        let (up, down) = (b, t);
         let valid = l < r && down < up;
         valid.then_some(crate::EyeView {
             to_head,
@@ -507,6 +510,25 @@ impl VrBackend for OpenVrBackend {
             up,
             down,
         })
+    }
+
+    #[cfg(windows)]
+    fn prepare_mirror(&mut self, active: bool) {
+        if active && self.mirror.is_none() {
+            self.mirror = mirror::Mirror::new(self.system()).ok();
+        }
+        if let Some(m) = &mut self.mirror {
+            m.prepare(unsafe { &*self.compositor }, active);
+        }
+    }
+
+    fn hide_for_capture(&mut self, hide: bool) {
+        if self.capturing != hide {
+            self.capturing = hide;
+            for &id in &self.shown {
+                self.apply_visible(id);
+            }
+        }
     }
 
     fn can_mirror(&self) -> bool {
@@ -518,6 +540,14 @@ impl VrBackend for OpenVrBackend {
         eye: crate::Eye,
         region: [f32; 4],
     ) -> Result<(crate::MirrorImage, [f32; 4]), String> {
+        self.begin_mirror(eye, region)?()
+    }
+
+    fn begin_mirror(
+        &mut self,
+        eye: crate::Eye,
+        region: [f32; 4],
+    ) -> Result<crate::MirrorRead, String> {
         let e = match eye {
             crate::Eye::Left => sys::EVREye_Eye_Left,
             crate::Eye::Right => sys::EVREye_Eye_Right,

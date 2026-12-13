@@ -2,6 +2,7 @@
 //! D3D11 のデバイスを作って共有の絵を受け取り、頼まれた範囲だけを読み出し用のテクスチャへ写して CPU で読む。
 
 use std::ffi::c_void;
+use std::sync::Arc;
 
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::{
@@ -28,7 +29,8 @@ const MAX_SIDE: u32 = 8192;
 
 pub(super) struct Mirror {
     device: ID3D11Device,
-    context: ID3D11DeviceContext,
+    context: Arc<ID3D11DeviceContext>,
+    left: *mut c_void,
 }
 
 impl Mirror {
@@ -64,7 +66,30 @@ impl Mirror {
             .or_else(|| create(None, D3D_DRIVER_TYPE_HARDWARE))
             .or_else(|| create(None, D3D_DRIVER_TYPE_WARP))
             .ok_or("cannot create a D3D11 device")?;
-        Ok(Self { device, context })
+        Ok(Self {
+            device,
+            context: Arc::new(context),
+            left: std::ptr::null_mut(),
+        })
+    }
+
+    pub(super) fn prepare(&mut self, compositor: &sys::VR_IVRCompositor_FnTable, active: bool) {
+        if active && self.left.is_null() {
+            let mut view = std::ptr::null_mut();
+            let err = unsafe {
+                f(compositor.GetMirrorTextureD3D11)(
+                    sys::EVREye_Eye_Left,
+                    self.device.as_raw(),
+                    &mut view,
+                )
+            };
+            if err == sys::EVRCompositorError_VRCompositorError_None {
+                self.left = view;
+            }
+        } else if !active && !self.left.is_null() {
+            unsafe { f(compositor.ReleaseMirrorTextureD3D11)(self.left) };
+            self.left = std::ptr::null_mut();
+        }
     }
 
     /// 目 `eye` の合成の絵のうち、範囲 `region`（絵の幅と高さに対する割合。左、上、右、下）を読む。
@@ -73,14 +98,17 @@ impl Mirror {
         compositor: &sys::VR_IVRCompositor_FnTable,
         eye: sys::EVREye,
         region: [f32; 4],
-    ) -> Result<(MirrorImage, [f32; 4]), String> {
+    ) -> Result<crate::MirrorRead, String> {
+        if eye == sys::EVREye_Eye_Left && !self.left.is_null() {
+            return unsafe { self.copy(self.left, eye, region) };
+        }
         let mut view: *mut c_void = std::ptr::null_mut();
         let err =
             unsafe { f(compositor.GetMirrorTextureD3D11)(eye, self.device.as_raw(), &mut view) };
         if err != sys::EVRCompositorError_VRCompositorError_None || view.is_null() {
             return Err(format!("GetMirrorTextureD3D11 failed ({err})"));
         }
-        // 受け取った絵は、読み終えたら（失敗しても）必ず返す。
+        // 受け取った絵は、コピーを発行したら（失敗しても）必ず返す。
         let result = unsafe { self.copy(view, eye, region) };
         unsafe { f(compositor.ReleaseMirrorTextureD3D11)(view) };
         result
@@ -89,11 +117,11 @@ impl Mirror {
     /// 共有の絵 `view`（ID3D11ShaderResourceView）のうち、目 `eye` の範囲 `region` を CPU へ読む。画素の境に合わせて
     /// 実際に読んだ範囲（割合）も返す。
     unsafe fn copy(
-        &self,
+        &mut self,
         view: *mut c_void,
         eye: sys::EVREye,
         region: [f32; 4],
-    ) -> Result<(MirrorImage, [f32; 4]), String> {
+    ) -> Result<crate::MirrorRead, String> {
         let view = unsafe { ID3D11ShaderResourceView::from_raw_borrowed(&view) }
             .ok_or("no shader resource view")?;
         let resource: ID3D11Resource = unsafe { view.GetResource() }.map_err(|e| e.to_string())?;
@@ -158,11 +186,16 @@ impl Mirror {
             bottom: y1,
             back: 1,
         };
+        // 即時コンテキストは同時に使えない。キャンセル直後でも前の Map を待たない。
+        let context = Arc::get_mut(&mut self.context).ok_or("mirror readback busy")?;
         unsafe {
-            self.context
-                .CopySubresourceRegion(&staging, 0, 0, 0, 0, &texture, 0, Some(&source));
+            context.CopySubresourceRegion(&staging, 0, 0, 0, 0, &texture, 0, Some(&source));
+            context.Flush();
+        }
+        let context = self.context.clone();
+        Ok(Box::new(move || unsafe {
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-            self.context
+            context
                 .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
                 .map_err(|e| e.to_string())?;
             let pitch = mapped.RowPitch as usize;
@@ -190,8 +223,8 @@ impl Mirror {
                     read,
                 ))
             };
-            self.context.Unmap(&staging, 0);
+            context.Unmap(&staging, 0);
             result
-        }
+        }))
     }
 }

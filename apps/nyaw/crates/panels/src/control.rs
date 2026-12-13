@@ -68,6 +68,14 @@ pub struct PanelControl {
     /// `os_keyboard_wanted` が設定された後、フレームループが [`sync_settings`] でカーネルから転写する。
     pub os_keyboard: kernel::subsystems::os::keyboard::Settings,
     pub os_keyboard_wanted: bool,
+    /// 両手のグリップで枠を出す（QR コードリーダーが読んでいる間。画面が書く）と、放して写し取った結果（フレーム
+    /// ループが書き、QR コードリーダーが読んで空にする）、このランタイムで写し取れるか（フレームループが書く）。
+    pub frame_gesture: bool,
+    /// 今出している枠の大きさ（m。出していなければ `None`。フレームループが書き、音に使う）。
+    pub framing: Option<kernel::Vec2>,
+    pub capture_pending: bool,
+    pub captures: Vec<kernel::Capture>,
+    pub capture_available: bool,
     pub spawns: Vec<PanelSpec>,
     /// プロファイリングの有効・無効。ビューが切り替え、フレームループが計測とプロファイラパネルの開閉を同期する。
     /// パネルの閉じるボタンからも無効化される。
@@ -375,6 +383,11 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     if ctl.os_keyboard_wanted {
         ctl.os_keyboard = kernel.os_keyboard();
     }
+    kernel.set_frame_gesture(ctl.frame_gesture);
+    ctl.framing = kernel.framing().map(|f| f.size);
+    ctl.capture_pending = kernel.capture_pending();
+    ctl.captures.extend(kernel.take_captures());
+    ctl.capture_available = kernel.capture_available();
     let settings = kernel.settings();
     let changed = ctl.settings != settings;
     ctl.settings = settings;

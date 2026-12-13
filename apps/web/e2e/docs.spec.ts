@@ -799,11 +799,20 @@ test("右の列は、スクロールの途中で揺れない", async ({ page, is
 
 test("フッターは、ほかのページと同じく本文のカードの下に置く", async ({ page }) => {
   await gotoStill(page, "/en/docs/building");
-  const layout = (await page.locator("#nd-docs-layout").boundingBox())!;
-  const footer = (await page.getByRole("contentinfo").boundingBox())!;
-  expect(footer.y).toBeGreaterThanOrEqual(layout.y + layout.height - 1);
+  // カードとフッターは同じ時点で測る（別々に測ると、間に読み込みでカードの高さが変わった CI でずれる）。高さが
+  // 落ち着くまで測り直す。
+  const measure = () =>
+    page.getByRole("contentinfo").evaluate((element) => {
+      const layout = document.querySelector("#nd-docs-layout")!.getBoundingClientRect();
+      const footer = element.getBoundingClientRect();
+      return {
+        gap: Math.round(footer.top - layout.bottom),
+        narrower: Math.round(layout.width - footer.width),
+      };
+    });
+  await expect.poll(async () => (await measure()).gap).toBeGreaterThanOrEqual(-1);
   // 本文の列ではなく、カードの幅いっぱいに置く
-  expect(footer.width).toBeGreaterThanOrEqual(layout.width - 1);
+  expect((await measure()).narrower).toBeLessThanOrEqual(1);
 });
 
 test("目次と本文の余白は、サイトの本文の左右の余白にそろう", async ({ page, isMobile }) => {

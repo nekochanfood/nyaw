@@ -14,6 +14,41 @@ pub enum Capture {
     Failed(String),
 }
 
+/// キャンセル時は受信側だけを捨て、次の撮影に古い結果を渡さない。
+pub(super) fn begin(
+    backend: &mut dyn subsystems::vr::VrBackend,
+    head: Pose,
+    corners: &[Vec3],
+) -> Result<std::sync::mpsc::Receiver<Capture>, Capture> {
+    use subsystems::vr::Eye;
+    if !backend.can_mirror() {
+        return Err(Capture::Unavailable);
+    }
+    let view = backend
+        .eye_view(Eye::Left)
+        .ok_or_else(|| Capture::Failed("the eye view is unknown".into()))?;
+    let p = project(head, &view, corners)
+        .ok_or_else(|| Capture::Failed("the frame is outside the view".into()))?;
+    let read = backend
+        .begin_mirror(Eye::Left, p.region)
+        .map_err(Capture::Failed)?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("mirror-read".into())
+        .spawn(move || {
+            let result = match read() {
+                Ok((mut image, region)) => {
+                    mask(&mut image, region, &p.corners);
+                    Capture::Image(shrink(image))
+                }
+                Err(e) => Capture::Failed(e),
+            };
+            let _ = tx.send(result);
+        })
+        .map_err(|e| Capture::Failed(e.to_string()))?;
+    Ok(rx)
+}
+
 /// 渡す絵の一辺の上限（画素。大きな枠は縮めて、QR コードを読む時間を抑える）。
 const MAX_SIDE: u32 = 2048;
 
@@ -132,12 +167,60 @@ mod tests {
         let projected = project(Pose::IDENTITY, &view, &corners).unwrap();
         assert_eq!(projected.region, [0.25, 0.25, 0.75, 0.75]);
         assert_eq!(projected.corners[0], Vec2::new(0.25, 0.25));
+        // 上下非対称な視野では正面が画像の中央からずれる。
+        let asymmetric = EyeView {
+            up: 0.75,
+            down: -1.25,
+            ..view
+        };
+        let projected = project(Pose::IDENTITY, &asymmetric, &corners).unwrap();
+        assert_eq!(projected.region, [0.25, 0.125, 0.75, 0.625]);
         // 絵の外へはみ出す分は詰める。
         let wide = [Vec3::new(-2.0, 0.5, -1.0), Vec3::new(0.0, -0.5, -1.0)];
         let wide = project(Pose::IDENTITY, &view, &wide).unwrap();
         assert_eq!(wide.region, [0.0, 0.25, 0.5, 0.75]);
         // 目の後ろの点があれば読まない。
         assert!(project(Pose::IDENTITY, &view, &[Vec3::new(0.0, 0.0, 1.0)]).is_none());
+    }
+
+    #[test]
+    fn cancelled_readback_cannot_replace_the_next_image() {
+        let mut backend = subsystems::vr::mock::MockBackend {
+            eye_view: Some(EyeView {
+                to_head: Pose::IDENTITY,
+                left: -1.0,
+                right: 1.0,
+                up: 1.0,
+                down: -1.0,
+            }),
+            ..Default::default()
+        };
+        let corners = [
+            Vec3::new(-0.5, 0.5, -1.0),
+            Vec3::new(0.5, 0.5, -1.0),
+            Vec3::new(0.5, -0.5, -1.0),
+            Vec3::new(-0.5, -0.5, -1.0),
+        ];
+        let mut start = |value| {
+            backend.mirror = Some(MirrorImage {
+                width: 4,
+                height: 4,
+                rgba: vec![value; 64],
+            });
+            begin(&mut backend, Pose::IDENTITY, &corners).unwrap()
+        };
+        drop(start(1));
+        let result = start(2)
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(
+            result,
+            Capture::Image(MirrorImage {
+                width: 2,
+                height: 2,
+                rgba: vec![2; 16],
+            })
+        );
     }
 
     /// 斜めの枠を囲む長方形のうち、枠の外の隅は白く塗り、内側は残す。

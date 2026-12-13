@@ -45,6 +45,8 @@ fn both_grips_frame_and_release_delivers_it() {
     hands(&mut vr, l, r, (1.0, 1.0));
     ov.tick(&mut vr);
     let shape = ov.framing().expect("a frame");
+    // フェードインが進んで、枠が見えるまで待つ。
+    std::thread::sleep(std::time::Duration::from_millis(5));
     assert!((shape.size.x - 0.4).abs() < 0.05, "{shape:?}");
     assert!((shape.size.y - 0.2).abs() < 0.05, "{shape:?}");
     // 手を広げると枠も広がる。
@@ -63,6 +65,55 @@ fn both_grips_frame_and_release_delivers_it() {
     hands(&mut vr, l, r, (1.0, 0.0));
     ov.tick(&mut vr);
     assert!(!ov.grabbed(0));
+}
+
+/// フェードインで見える不透明度になる前（出した次の tick）に放した枠は、写し取らない。
+#[test]
+fn a_frame_released_before_it_shows_is_not_delivered() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    let id = ov.frame_view.as_ref().unwrap().surface.id().0 as usize;
+    assert_eq!(vr.backend.overlays[id].alpha, 0.0, "starts invisible");
+    hands(&mut vr, l, r, (1.0, 0.0));
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_none());
+    assert!(ov.take_framed().is_empty());
+}
+
+/// 写し取りの途中（[`Overlay::pause_framing`]）は、両手を握っても新しい枠を出さない。出している枠は、放せば渡す。
+#[test]
+fn paused_framing_starts_no_new_frame() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_some());
+    // 出している枠は止めない。
+    ov.pause_framing(true);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    let shown = ov.framing().expect("the frame keeps going");
+    hands(&mut vr, l, r, (1.0, 0.0));
+    ov.tick(&mut vr);
+    assert_eq!(ov.take_framed(), [shown]);
+    // 放した後は、握り直しても出さない。
+    hands(&mut vr, l, r, (0.0, 0.0));
+    ov.tick(&mut vr);
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_none());
+    // 写し取りを終えたら、握り直せば出る。
+    ov.pause_framing(false);
+    hands(&mut vr, l, r, (0.0, 0.0));
+    ov.tick(&mut vr);
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_some());
 }
 
 #[test]
@@ -152,4 +203,164 @@ fn a_grabbed_panel_blocks_the_frame() {
     );
     ov.tick(&mut vr);
     assert!(ov.framing().is_none());
+}
+
+/// 枠の線は四隅だけで、辺の中ほどと内側は透明。角は丸めるので、隅の一番外の画素も透明。
+#[test]
+fn the_frame_draws_only_rounded_corners() {
+    let (w, h) = (400u32, 200u32);
+    let line = 6;
+    let img = outline((w, h), line);
+    let alpha = |x: u32, y: u32| img[((y * w + x) * 4 + 3) as usize];
+    let mid = line / 2;
+    // 四隅の辺の上は塗る（左上、右上、左下、右下）。
+    for (x, y) in [
+        (30, mid),
+        (w - 31, mid),
+        (30, h - 1 - mid),
+        (w - 31, h - 1 - mid),
+    ] {
+        assert!(alpha(x, y) > 200, "({x}, {y})");
+    }
+    // 辺の中ほど、内側、丸めた角の一番外は透明。
+    assert_eq!(alpha(w / 2, mid), 0);
+    assert_eq!(alpha(mid, h / 2), 0);
+    assert_eq!(alpha(w / 2, h / 2), 0);
+    assert_eq!(alpha(0, 0), 0);
+    // 事前乗算アルファ: 色は不透明度を超えない（縁の半透明の画素が白く光らない）。
+    for px in img.as_chunks::<4>().0 {
+        assert!(px[0] <= px[3], "{px:?}");
+    }
+}
+
+/// 線の届かない所を飛ばしても、全画素を調べて塗ったときと同じ絵になる（腕の端の丸みも欠けない）。
+#[test]
+fn the_frame_skips_only_untouched_pixels() {
+    for ((w, h), line) in [
+        ((400, 200), 6),
+        ((2048, 2048), 15),
+        ((2048, 1024), 18),
+        ((120, 60), 18),
+        ((54, 54), 18),
+        ((7, 9), 2),
+        ((2048, 103), 15),
+    ] {
+        let corner = Corner::new(w, h, line);
+        let mut full = vec![0; (w * h * 4) as usize];
+        for py in 0..h {
+            for px in 0..w {
+                let x = (px as f32 + 0.5).min(w as f32 - px as f32 - 0.5);
+                let y = (py as f32 + 0.5).min(h as f32 - py as f32 - 0.5);
+                let coverage = corner.coverage(x, y);
+                if coverage > 0.0 {
+                    let a = (230.0 * coverage).round() as u8;
+                    let i = ((py * w + px) * 4) as usize;
+                    full[i..i + 4].copy_from_slice(&[a, a, a, a]);
+                }
+            }
+        }
+        assert!(outline((w, h), line) == full, "{w}x{h} line {line}");
+    }
+    // 腕の端の丸み（中心線の端から半径の内側）も塗る。
+    let img = outline((400, 200), 6);
+    assert!(img[((3 * 400 + 48) * 4 + 3) as usize] > 0);
+}
+
+/// 絵の画素数が同じでも、線の太さが変われば描き直す（画素数が上限にかかる大きさで、枠を広げていく）。
+#[test]
+fn the_frame_redraws_when_the_line_changes() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    let mut previous = None;
+    let mut same_size_redrawn = 0;
+    for i in 0..24 {
+        let half = (0.86 + i as f32 * 0.01) / 2.0;
+        hands(
+            &mut vr,
+            Vec3::new(-half, -half, -0.5),
+            Vec3::new(half, half, -0.5),
+            (1.0, 1.0),
+        );
+        ov.tick(&mut vr);
+        let (px, line) = raster(ov.framing().unwrap().size);
+        let view = ov.frame_view.as_ref().unwrap();
+        let texture = vr.backend.overlays[view.surface.id().0 as usize]
+            .texture
+            .as_ref()
+            .unwrap();
+        assert_eq!((texture.width, texture.height), px);
+        assert!(texture.rgba == outline(px, line), "line {line} at {px:?}");
+        if previous.is_some_and(|(p, l)| p == px && l != line) {
+            same_size_redrawn += 1;
+        }
+        previous = Some((px, line));
+    }
+    assert!(same_size_redrawn > 0);
+}
+
+/// 枠の線は、太さ（m）を保ったまま、手元で粗く見えない密度で描く。
+#[test]
+fn the_frame_is_drawn_finely_with_a_steady_line() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    hands(
+        &mut vr,
+        Vec3::new(-0.15, -0.1, -0.5),
+        Vec3::new(0.15, 0.1, -0.5),
+        (1.0, 1.0),
+    );
+    ov.tick(&mut vr);
+    let view = ov.frame_view.as_ref().unwrap();
+    let texture = vr.backend.overlays[view.surface.id().0 as usize]
+        .texture
+        .as_ref()
+        .unwrap();
+    // 30cm の枠を 2000px/m 以上で描く。
+    assert!(texture.width >= 600, "{}", texture.width);
+}
+
+#[test]
+fn flash_fills_the_frame_inside_rounded_corners() {
+    let pixels = flash_pixels((200, 100), 5);
+    let alpha = |x: usize, y: usize| pixels[(y * 200 + x) * 4 + 3];
+    assert_eq!(alpha(100, 50), 255);
+    assert_eq!(alpha(5, 5), 0);
+    assert_eq!(alpha(194, 94), 0);
+    assert_eq!(alpha(100, 4), 0);
+    assert_eq!(alpha(100, 5), 255);
+}
+
+/// 枠はフェードインして出て、放すと最後の形のままフェードアウトしてから隠れる。
+#[test]
+fn the_frame_fades_in_and_out() {
+    let (mut vr, mut ov) = setup();
+    ov.set_frame_gesture(true);
+    let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    let id = ov.frame_view.as_ref().unwrap().surface.id().0 as usize;
+    assert!(vr.backend.overlays[id].visible);
+    assert!(vr.backend.overlays[id].alpha < 1.0, "fades in");
+    std::thread::sleep(std::time::Duration::from_millis(
+        Motion::Enter.duration_ms() + 50,
+    ));
+    ov.tick(&mut vr);
+    assert_eq!(vr.backend.overlays[id].alpha, 1.0);
+    let shown = vr.backend.overlays[id].pose;
+    // 放すと、すぐには消さず、同じ所で薄くなっていく。
+    hands(&mut vr, l, r, (1.0, 0.0));
+    ov.tick(&mut vr);
+    assert!(ov.framing().is_none());
+    std::thread::sleep(std::time::Duration::from_millis(
+        Motion::Exit.duration_ms() / 2,
+    ));
+    ov.tick(&mut vr);
+    let o = &vr.backend.overlays[id];
+    assert!(o.visible && o.alpha > 0.0 && o.alpha < 1.0, "{o:?}");
+    assert_eq!(o.pose, shown);
+    std::thread::sleep(std::time::Duration::from_millis(
+        Motion::Exit.duration_ms() + 50,
+    ));
+    ov.tick(&mut vr);
+    assert!(!vr.backend.overlays[id].visible);
 }

@@ -583,8 +583,9 @@ pub struct Overlay {
     /// 角を掴んで大きさを変えているパネルの、中身の代わりに出す板（[`Overlay::place_stand_ins`]）。
     stand_ins: HashMap<PanelId, StandIn>,
     /// 両手のグリップで枠を出せるか（[`Overlay::set_frame_gesture`]）、出している枠、放して決まった枠
-    /// （[`Overlay::take_framed`]）、枠の線の表示。
+    /// （[`Overlay::take_framed`]）、枠の線の表示。写し取りの途中は新しい枠を出さない（[`Overlay::pause_framing`]）。
     frame_gesture: bool,
+    frame_paused: bool,
     framing: Option<Framed>,
     framed: Vec<Framed>,
     frame_view: Option<FrameView>,

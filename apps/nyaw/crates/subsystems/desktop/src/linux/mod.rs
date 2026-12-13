@@ -9,6 +9,7 @@ mod focus;
 mod keyboard;
 mod native;
 mod paste;
+pub(crate) use paste::hold as hold_paste;
 mod pipewire;
 mod portal;
 pub(super) mod text;

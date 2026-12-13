@@ -9,8 +9,9 @@ pub(crate) const DOCK_SOUND: &[u8] = include_bytes!("../assets/dock/dock.wav");
 pub(crate) const UNDOCK_SOUND: &[u8] = include_bytes!("../assets/dock/undock.wav");
 
 /// パネルを掴んだときと離したときの音。
-pub(crate) const HOLD_SOUND: &[u8] = include_bytes!("../assets/grab/hold.wav");
-pub(crate) const RELEASE_SOUND: &[u8] = include_bytes!("../assets/grab/release.wav");
+/// パネルを掴む・放す音（QR コードリーダーの枠を出す・放す音にも使う）。
+pub const HOLD_SOUND: &[u8] = include_bytes!("../assets/grab/hold.wav");
+pub const RELEASE_SOUND: &[u8] = include_bytes!("../assets/grab/release.wav");
 
 /// nyaw の動作。
 pub struct Nyaw;
