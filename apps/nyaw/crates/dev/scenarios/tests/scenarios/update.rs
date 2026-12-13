@@ -1,7 +1,7 @@
 //! E2E for updates on the Settings screen (`settings-update`), against a loopback "GitHub": checking finds the newer
 //! build, the page shows its version and release notes (Markdown), and only pressing the update button downloads the
 //! installer and starts it. The page opens from the general category, and opening from the dashboard's button
-//! (`updater::reveal`) lands on it. The update
+//! (`updater::reveal`) lands on it. A check started elsewhere shows on the open page. The update
 //! channel decides whether pre-releases are offered.
 
 use std::collections::HashMap;
@@ -163,6 +163,30 @@ fn check_shows_the_new_release_with_its_notes_and_installs_only_on_request(
     assert_eq!(std::fs::read(&launched).unwrap(), BODY);
     kit.bounds("update-installing");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A check started elsewhere (the dashboard's periodic check) while the updates page stays open and idle: the page
+/// shows the newer release without being pressed. The page body is drawn from a cache, so it must be told about the
+/// updater's change by itself.
+#[gpui::test]
+fn a_check_started_elsewhere_shows_on_the_open_page(cx: &mut TestAppContext) {
+    let feed = Some(github());
+    let mut kit = scenarios::novr(cx, move |_, cx| {
+        cx.set_global(updater::Updater {
+            build: 650,
+            feed,
+            incomplete_attempt: None,
+            ..Default::default()
+        });
+        Settings::new(0)
+    });
+    kit.click("settings-update").step();
+    assert!(on_updates(&mut kit));
+    assert!(kit.try_bounds("update-version").is_none());
+
+    kit.app(updater::check_now);
+    kit.step().step().step();
+    kit.bounds("update-version");
 }
 
 /// Stable leaves pre-releases out and Nightly offers them. Switching the channel changes the offer at once, without
