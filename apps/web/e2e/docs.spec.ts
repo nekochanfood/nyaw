@@ -352,7 +352,11 @@ test("カテゴリの線は 1 本で、開いているページの点で終わ�
   await expect(items.locator("> [data-dot]").nth(1)).toHaveAttribute("data-dot", "next");
   // 区切った線を並べると、丸い端の間に隙間が見えるので、カテゴリごとに 1 本にする
   const lines = list.locator("[data-category-line]");
-  await expect(lines).toHaveCount(await list.locator("button[aria-expanded]").count());
+  // 入れ子のカテゴリは線を持たず、いちばん外のカテゴリの線が中の点までつながる
+  const outer = await list
+    .locator("button[aria-expanded]")
+    .evaluateAll((all) => all.filter((button) => !button.closest("li[data-nav-item]")).length);
+  await expect(lines).toHaveCount(outer);
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
   // 開いているページがないカテゴリには、線を引かない
   await expect(
@@ -1062,7 +1066,7 @@ test("見出しへのリンクは、固定した帯の下に見出しを出す",
 const featuresCategory = (list: ReturnType<Page["locator"]>) =>
   list.getByRole("button", { name: "Features", exact: true }).locator("../..");
 
-test("入れ子のカテゴリの項目は右へずらさず、点と線を親と同じ列に並べる", async ({
+test("入れ子のカテゴリの項目は右へずらさず、点を親と同じ列に並べて、1 本の線でつなぐ", async ({
   page,
   isMobile,
 }) => {
@@ -1078,9 +1082,7 @@ test("入れ子のカテゴリの項目は右へずらさず、点と線を親�
       li.querySelector(":scope > div > div > button")?.textContent?.includes("Features"),
     )!;
     const nested = features.querySelector(":scope > div")!;
-    const parentLine = users.querySelector(":scope > [data-category-line]")!;
-    const nestedLine = nested.querySelector(":scope > [data-category-line]")!;
-    const featuresDot = features.querySelector(":scope > [data-dot] > span")!;
+    const line = users.querySelector(":scope > [data-category-line]")!;
     const pad = (node: Element) => getComputedStyle(node).paddingInlineStart;
     return {
       // 親のカテゴリの項目、入れ子のカテゴリの行、その中の項目の左の余白
@@ -1090,24 +1092,19 @@ test("入れ子のカテゴリの項目は右へずらさず、点と線を親�
         pad(nested.querySelector(":scope > div > ul > li > a")!),
       ],
       // 点の中心と線の中心の x 座標
-      xs: [
-        ...[...users.querySelectorAll("[data-dot] > span")].map(middle),
-        middle(parentLine),
-        middle(nestedLine),
-      ].map(Math.round),
-      // 親の線の下端と入れ子の線の上端が、入れ子のカテゴリの点の中心で接する
-      joint: [
-        box(parentLine).bottom,
-        box(nestedLine).top,
-        box(featuresDot).top + box(featuresDot).height / 2,
-      ].map(Math.round),
+      xs: [...[...users.querySelectorAll("[data-dot] > span")].map(middle), middle(line)].map(
+        Math.round,
+      ),
+      nestedLines: nested.querySelectorAll("[data-category-line]").length,
       states: [...users.querySelectorAll("[data-dot]")].map((dot) => dot.getAttribute("data-dot")),
     };
   });
   expect(new Set(layout.paddings).size).toBe(1);
   expect(new Set(layout.xs).size).toBe(1);
-  expect(new Set(layout.joint).size).toBe(1);
-  // 線は 1 本として扱う。入れ子のカテゴリの点は通り過ぎた点にし、読んでいる点と次の点は 1 つずつにする
+  // 入れ子のカテゴリは線を持たず、親の線が入れ子のカテゴリの中の開いているページの点まで届く
+  expect(layout.nestedLines).toBe(0);
+  await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
+  // 入れ子のカテゴリの点は通り過ぎた点にし、読んでいる点と次の点は 1 つずつにする
   expect(layout.states.filter((state) => state === "current")).toHaveLength(1);
   expect(layout.states.filter((state) => state === "next")).toHaveLength(1);
 });
@@ -1124,31 +1121,120 @@ test("親の線が入れ子のカテゴリを通り越すときは、中の点�
     .toEqual(Array.from({ length: await dots.count() }, () => "lit"));
 });
 
-test("入れ子のカテゴリを閉じると、線はパネルと一緒に縮んで消える", async ({ page, isMobile }) => {
+/** 「For users」の線の始まりから、「Features」の点の中心までの長さ（px） */
+const featuresStop = (list: ReturnType<Page["locator"]>) =>
+  usersCategory(list).evaluate((users) => {
+    const line = users.querySelector(":scope > [data-category-line]")!.getBoundingClientRect();
+    const features = [...users.querySelectorAll(":scope > div > ul > li")].find((li) =>
+      li.querySelector(":scope > div > div > button")?.textContent?.includes("Features"),
+    )!;
+    const dot = features.querySelector(":scope > [data-dot]")!.getBoundingClientRect();
+    return dot.top + dot.height / 2 - line.top;
+  });
+
+test("入れ子のカテゴリを閉じると、線はパネルと一緒にそのカテゴリの点まで縮む", async ({
+  page,
+  isMobile,
+}) => {
   test.skip(isMobile, "左の目次は広い画面だけに出る");
   await gotoMoving(page, "/en/docs/features/keyboard");
-  const trigger = page.locator("#docs-sidebar").getByRole("button", { name: "Features" });
+  const list = page.locator("#docs-sidebar");
+  const trigger = list.getByRole("button", { name: "Features" });
   const category = trigger.locator("../..");
-  const line = category.locator("> [data-category-line]");
+  const line = usersLine(list);
   const height = () => line.evaluate((el) => el.getBoundingClientRect().height);
-  await expect.poll(height).toBeGreaterThan(0);
+  await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
   const full = await height();
+  const stop = await featuresStop(list);
   await category.locator("> div[id]").evaluate((panel) => {
     (panel as HTMLElement).style.transitionDuration = "1s";
   });
   await trigger.click();
+  // パネルと一緒に、途中の長さを経て縮む
   await expect
     .poll(async () => {
       const now = await height();
-      return now > 0 && now < full;
+      return now > stop + 2 && now < full - 2;
     })
     .toBe(true);
-  await expect(line).toHaveCSS("height", "0px");
   // 閉じたカテゴリの点で線が終わる
   await expect(category.locator("..").locator("> [data-dot]")).toHaveAttribute(
     "data-dot",
     "current",
   );
+  await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
+});
+
+/** 描画のたびに、「For users」の線の長さを時刻と一緒に記録する */
+const recordLengths = (list: ReturnType<Page["locator"]>) =>
+  usersLine(list).evaluate((el) => {
+    const seen: [number, number][] = ((
+      window as unknown as { lengths: [number, number][] }
+    ).lengths = []);
+    const record = (time: number) => {
+      seen.push([time, el.getBoundingClientRect().height]);
+      requestAnimationFrame(record);
+    };
+    requestAnimationFrame(record);
+  });
+
+/** 記録した線の長さが `from` から変わり、変わらない長さを何回か記録するまで待って、記録を返す */
+async function settledLengths(page: Page, from: number) {
+  await page.waitForFunction((from) => {
+    const seen = (window as unknown as { lengths: [number, number][] }).lengths.slice(-5);
+    return (
+      seen.length === 5 &&
+      seen.every(([, length]) => Math.abs(length - from) > 2 && length === seen[0]![1])
+    );
+  }, from);
+  return page.evaluate(() => (window as unknown as { lengths: [number, number][] }).lengths);
+}
+
+test("下のページから入れ子のカテゴリの中のページへ移ると、線は行き先の点より上へ行かずに縮む", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "左の目次は広い画面だけに出る");
+  await gotoMoving(page, "/en/docs/updates");
+  const list = page.locator("#docs-sidebar");
+  await openCategory(list, "Features");
+  await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
+  const before = await usersLine(list).evaluate((el) => el.getBoundingClientRect().height);
+  await fixFrameTime(page);
+  await recordLengths(list);
+  await list.getByRole("link", { name: "Virtual keyboard" }).click();
+  const lengths = await settledLengths(page, before);
+  expect(await lineEnd(list)).toBeLessThanOrEqual(1);
+  const after = lengths.at(-1)![1];
+  expect(after).toBeLessThan(before);
+  // 「Features」の点まで縮んでから中の点へ伸び直さず、行き先の点で止まる
+  expect(Math.min(...lengths.map(([, length]) => length))).toBeGreaterThanOrEqual(after - 1);
+});
+
+test("上のページから入れ子のカテゴリの中のページへ移ると、線は入れ子のカテゴリの点で止まらずに伸びる", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "左の目次は広い画面だけに出る");
+  await gotoMoving(page, "/en/docs/installation");
+  const list = page.locator("#docs-sidebar");
+  await openCategory(list, "Features");
+  await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
+  const before = await usersLine(list).evaluate((el) => el.getBoundingClientRect().height);
+  const stop = await featuresStop(list);
+  await fixFrameTime(page);
+  await recordLengths(list);
+  await list.getByRole("link", { name: "Virtual keyboard" }).click();
+  const lengths = (await settledLengths(page, before)).map(([, length]) => length);
+  expect(await lineEnd(list)).toBeLessThanOrEqual(1);
+  expect(lengths.at(-1)!).toBeGreaterThan(stop + 30);
+  // 1 回の動きで伸び続ける
+  for (const [index, length] of lengths.entries()) {
+    if (index) expect(length).toBeGreaterThanOrEqual(lengths[index - 1]! - 0.5);
+  }
+  // 「Features」の点のあたりで速さを落として止まらない。1 本の ease-in-out なら、点の前後 6px を
+  // 1、2 コマで通り過ぎる
+  expect(lengths.filter((length) => Math.abs(length - stop) <= 6).length).toBeLessThanOrEqual(3);
 });
 
 test("注釈の番号は見出しへのリンクとして利用できる", async ({ page }) => {

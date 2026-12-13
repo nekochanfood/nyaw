@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CHILD_PADDING, LINE_X, lineTop, OUTER_PADDING } from "@/docs/categoryLine";
-
-describe("lineTop", () => {
-  it("入れ子のカテゴリの線は、親の線の上の自分の点から始め、いちばん外のカテゴリの線より上で始まる", () => {
-    expect(lineTop(true)).toBeLessThan(lineTop(false));
-  });
-});
+import { CHILD_PADDING, LINE_X, OUTER_PADDING } from "@/docs/categoryLine";
 
 describe("寸法", () => {
   it("点と線はいちばん外のカテゴリのアイコンの中心の真下に置き、中の項目はその右から始める", () => {
