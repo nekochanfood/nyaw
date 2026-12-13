@@ -319,15 +319,37 @@ fn the_frame_is_drawn_finely_with_a_steady_line() {
     assert!(texture.width >= 600, "{}", texture.width);
 }
 
+/// フラッシュは枠の線をちょうど覆う（線の塗る画素はすべて塗り、外側の縁の丸みより外は塗らない）。
 #[test]
-fn flash_fills_the_frame_inside_rounded_corners() {
-    let pixels = flash_pixels((200, 100), 5);
-    let alpha = |x: usize, y: usize| pixels[(y * 200 + x) * 4 + 3];
-    assert_eq!(alpha(100, 50), 255);
-    assert_eq!(alpha(5, 5), 0);
-    assert_eq!(alpha(194, 94), 0);
-    assert_eq!(alpha(100, 4), 0);
-    assert_eq!(alpha(100, 5), 255);
+fn flash_covers_the_frame_exactly() {
+    for size in [
+        Vec2::new(0.3, 0.2),
+        Vec2::new(0.05, 0.05),
+        Vec2::new(1.2, 0.08),
+    ] {
+        let (px, line) = raster(size);
+        let (w, h) = (px.0 as usize, px.1 as usize);
+        let (frame, flash) = (outline(px, line), flash_pixels(px, line));
+        let alpha = |pixels: &[u8], x: usize, y: usize| pixels[(y * w + x) * 4 + 3];
+        for y in 0..h {
+            for x in 0..w {
+                assert!(
+                    alpha(&flash, x, y) >= alpha(&frame, x, y),
+                    "{size} at ({x}, {y})"
+                );
+            }
+        }
+        // 辺の端と中央まで塗り、四隅の角（丸みの外）は透明。
+        assert_eq!(alpha(&flash, w / 2, 0), 255);
+        assert_eq!(alpha(&flash, 0, h / 2), 255);
+        assert_eq!(alpha(&flash, w / 2, h / 2), 255);
+        for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
+            assert_eq!(alpha(&flash, x, y), 0, "{size} at ({x}, {y})");
+        }
+        // 角の対角線上で、塗り始める画素は線と同じ。
+        let first = |pixels: &[u8]| (0..w.min(h)).find(|&i| alpha(pixels, i, i) > 0);
+        assert_eq!(first(&flash), first(&frame), "{size}");
+    }
 }
 
 /// 枠はフェードインして出て、放すと最後の形のままフェードアウトしてから隠れる。
