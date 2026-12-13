@@ -10,6 +10,34 @@ export const contains = (node: Node, url: string): boolean =>
       (node.index?.url === url || node.children.some((child) => contains(child, url)));
 
 /**
+ * 入れ子のカテゴリから、それを並べる親のカテゴリへ伝える線の様子。左の目次の項目は深さに関わらず同じ列に点を
+ * 並べるので、親の線と中の線を 1 本の線として見せるために、親はこれで自分の点の見た目を決める
+ */
+export type Flow = {
+  /** 線がこのカテゴリの点で終わらず、中の項目へ続いている */
+  continues: boolean;
+  /** 線の先の点の次の点が、このカテゴリの中にある */
+  hasNext: boolean;
+};
+
+export const NO_FLOW: Flow = { continues: false, hasNext: false };
+
+/**
+ * 線が止まっているときの、`node` の線の様子（`url` のページを開いたとき）。開いているページを含むカテゴリは
+ * 開くので、中のカテゴリが描かれて様子を伝えてくるまで（サーバーの描画とハイドレーションの間）は、これを使う
+ */
+export function restingFlow(node: Node, url: string): Flow {
+  if (node.type !== "folder") return NO_FLOW;
+  const current = node.children.findIndex((child) => contains(child, url));
+  if (current < 0) return NO_FLOW;
+  return {
+    continues: true,
+    hasNext:
+      current < node.children.length - 1 || restingFlow(node.children[current]!, url).hasNext,
+  };
+}
+
+/**
  * ページを `from` から `to` に移すとき、各カテゴリの線が動き出すまでの待ち時間（ms。カテゴリの `$id` で引く）。
  * 線を 1 本のつながりとしてたどるため、動きを 1 つずつ順に行う。縮む動き（開いているページが前へ移る、
  * カテゴリから出る）は、深いカテゴリから先に行う。そのあとの伸びる動き（後ろへ移る、カテゴリに入る）は、

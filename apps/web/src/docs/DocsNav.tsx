@@ -2,19 +2,26 @@ import { Collapsible } from "@base-ui/react/collapsible";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import Link from "fumadocs-core/link";
 import type { Folder, Node } from "fumadocs-core/page-tree";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   CategoryLine,
-  childPadding,
-  lineShape,
-  lineX,
+  CHILD_PADDING,
+  LINE_X,
+  lineTop,
   OUTER_PADDING,
   useStops,
 } from "@/docs/categoryLine";
-import { type DotState, dotClass, dotState, lineLength, reachedDot } from "@/docs/dot";
+import {
+  categoryDotState,
+  DOT_RADIUS,
+  type DotState,
+  dotClass,
+  lineLength,
+  reachedDot,
+} from "@/docs/dot";
 import { LineIntro, LineMotionProvider, useLineMotion } from "@/docs/lineMotion";
-import { contains } from "@/docs/linePlan";
+import { contains, type Flow, NO_FLOW, restingFlow } from "@/docs/linePlan";
 import { useT } from "@/i18n/index";
 import { cx, quietTextClass, textIconClass } from "@/ui/variants";
 
@@ -35,6 +42,13 @@ type EntryProps = {
   depth: number;
   /** 項目の行（ページのリンク、カテゴリの開閉ボタン）にポインターが乗った、外れた。中の項目では呼ばない */
   onHover?: (hovering: boolean) => void;
+  /**
+   * 親の線が、このカテゴリの点の中心からどこまで来ているか（px）。親の線がこのカテゴリを通り越して先の項目へ
+   * 伸びるとき、中の項目の点は同じ列にあり線の下になるので、線が届いた点を塗る。届いていなければ負
+   */
+  reach?: number;
+  /** 線の様子（Flow）を、親のカテゴリへ伝える */
+  onFlow?: (flow: Flow) => void;
 };
 
 /** ページとカテゴリの一覧。左の目次と、狭い画面のページ一覧で使う */
@@ -66,7 +80,7 @@ export function PageList({
   );
 }
 
-function Entry({ node, url, onNavigate, padding, depth, onHover }: EntryProps) {
+function Entry({ node, url, onNavigate, padding, depth, onHover, reach, onFlow }: EntryProps) {
   const style = { paddingInlineStart: padding };
   if (node.type === "folder") {
     return (
@@ -77,6 +91,8 @@ function Entry({ node, url, onNavigate, padding, depth, onHover }: EntryProps) {
         padding={padding}
         depth={depth}
         onHover={onHover}
+        reach={reach}
+        onFlow={onFlow}
       />
     );
   }
@@ -108,12 +124,7 @@ function Entry({ node, url, onNavigate, padding, depth, onHover }: EntryProps) {
 }
 
 /** カテゴリの中の 1 項目と、その点。点の乗せた見た目は、この項目の行だけで決める（中の項目に乗せても変えない） */
-function Item({
-  node,
-  x,
-  state,
-  ...entry
-}: Omit<EntryProps, "onHover"> & { x: number; state: DotState }) {
+function Item({ node, state, ...entry }: Omit<EntryProps, "onHover"> & { state: DotState }) {
   const [hovering, setHovering] = useState(false);
   return (
     <li className="relative">
@@ -123,7 +134,7 @@ function Item({
         aria-hidden
         data-dot={state}
         className="pointer-events-none absolute top-[13px]"
-        style={{ left: x - 5 }}
+        style={{ left: LINE_X - DOT_RADIUS }}
       >
         <span
           className={dotClass(
@@ -139,7 +150,8 @@ function Item({
 
 /**
  * 折りたためるカテゴリ。中の項目には点を並べ、カテゴリのアイコンから開いているページまでを Blue の線で
- * つなぐ。線と点の形は右の見出しの一覧（DocsToc）とそろえる。開いているページを含むカテゴリは開く
+ * つなぐ。線と点の形は右の見出しの一覧（DocsToc）とそろえる。開いているページを含むカテゴリは開く。
+ * 中の項目は深さに応じて右へずらさないので、入れ子のカテゴリの点と線は、親の点と線と同じ列に並ぶ
  */
 function Category({
   folder,
@@ -148,6 +160,8 @@ function Category({
   padding,
   depth,
   onHover,
+  reach = -1,
+  onFlow,
 }: Omit<EntryProps, "node"> & { folder: Folder }) {
   const active = contains(folder, url);
   const [open, setOpen] = useState(active || !!folder.defaultOpen);
@@ -166,17 +180,49 @@ function Category({
     setOpen(next);
     if (next) reveal();
   };
-  // 開いているページがこのカテゴリの中にあるとき、親の線はこのカテゴリの点で止まる。ここから先は、その点から曲がって
-  // このカテゴリの縦線へつなぎ、1 本の線にする。縮む間も形を変えず（position が線の始まりに戻るまで）、線が途中で
-  // 別の線に見えないようにする
-  const shape = lineShape(depth > 0 && (active || position > -1));
-  const { ref, stops, hasLineRoom } = useStops(open, shape);
+  // 開いているページがこのカテゴリの中にあるとき、親の線はこのカテゴリの点で止まる。ここから先は、同じ列にある
+  // その点から、このカテゴリの線をまっすぐ延ばし、1 本の線にする
+  const top = lineTop(depth > 0);
+  const { ref, stops } = useStops(open, top);
   // 閉じる動きの間は position を使わない。線と点は開いたときのままにして、線は CategoryLine の maxHeight で
   // パネルの下端に合わせて縮める
   const shown = open ? position : current;
   const reached = reachedDot(shown);
   const length = Math.max(0, lineLength(stops, shown));
-  const x = lineX(depth);
+  // 線の先。親の線がこのカテゴリを通り越しているときは、その先まで（中の項目の点は、その線の下にある）
+  const tip = Math.max(length, reach);
+  // 中の入れ子のカテゴリの線の様子（項目の番号で引く）
+  const [flows, setFlows] = useState<ReadonlyMap<number, Flow>>(new Map());
+  const setFlow = useCallback(
+    (index: number, flow: Flow) =>
+      setFlows((previous) => {
+        const old = previous.get(index);
+        if (old?.continues === flow.continues && old.hasNext === flow.hasNext) return previous;
+        return new Map(previous).set(index, flow);
+      }),
+    [],
+  );
+  // 中のカテゴリが様子を伝えてくるまでは、止まっているときの様子にする（サーバーの描画で点の見た目を変えない）
+  const flowAt = (index: number) => {
+    const child = folder.children[index];
+    return flows.get(index) ?? (child ? restingFlow(child, url) : NO_FLOW);
+  };
+  // 線がこのカテゴリの点から中の項目へ続いているか。続いていれば、親はこのカテゴリの点を通り過ぎた点として塗る
+  const continues = open && reached >= 0;
+  // 線の先の点の次の点がこのカテゴリの中にあれば、親はその次の項目を次の点にしない（同じ列に次の点が 2 つ並ぶ）
+  const hasNext = continues && (reached < folder.children.length - 1 || flowAt(reached).hasNext);
+  useEffect(() => {
+    onFlow?.({ continues, hasNext });
+  }, [onFlow, continues, hasNext]);
+  const stateOf = (index: number) =>
+    categoryDotState({
+      index,
+      reached,
+      stop: stops[index],
+      reach,
+      continues: flowAt(index).continues,
+      nextInside: flowAt(reached).hasNext,
+    });
   return (
     <Collapsible.Root ref={ref} open={open} onOpenChange={toggle} className="relative">
       <div>
@@ -202,31 +248,23 @@ function Category({
       <Collapsible.Panel className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-(--duration-normal) ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
         <LineIntro value={childIntro}>
           <ul className="flex flex-col gap-0.5 pt-0.5">
-            {folder.children.map((child, i) => {
-              // 線が始まりにあるとき（開いているページがないカテゴリ）は、次の項目もない
-              const state = reached < 0 ? "ahead" : dotState(i, reached);
-              return (
-                <Item
-                  key={child.$id}
-                  node={child}
-                  url={url}
-                  onNavigate={onNavigate}
-                  padding={childPadding(depth)}
-                  depth={depth + 1}
-                  x={x}
-                  state={state}
-                />
-              );
-            })}
+            {folder.children.map((child, i) => (
+              <Item
+                key={child.$id}
+                node={child}
+                url={url}
+                onNavigate={onNavigate}
+                padding={CHILD_PADDING}
+                depth={depth + 1}
+                state={stateOf(i)}
+                reach={tip - (stops[i] ?? Infinity)}
+                onFlow={child.type === "folder" ? (flow) => setFlow(i, flow) : undefined}
+              />
+            ))}
           </ul>
         </LineIntro>
       </Collapsible.Panel>
-      <CategoryLine
-        x={x}
-        shape={shape}
-        length={length}
-        bent={shape.head > 0 && (open || hasLineRoom) && length > 0}
-      />
+      <CategoryLine top={top} length={length} />
     </Collapsible.Root>
   );
 }

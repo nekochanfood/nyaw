@@ -1,7 +1,7 @@
 import type { Node } from "fumadocs-core/page-tree";
 import { describe, expect, it } from "vitest";
 
-import { lineDelays } from "@/docs/linePlan";
+import { lineDelays, NO_FLOW, restingFlow } from "@/docs/linePlan";
 import { lineDuration, MAX_LINE_DURATION } from "@/docs/tween";
 
 const page = (url: string) => ({ type: "page", $id: url, name: url, url }) as Node;
@@ -55,5 +55,24 @@ describe("lineDelays", () => {
     const first = lineDelays(tree, "/f2", "/f1", new Map(), 1000);
     const second = lineDelays(tree, "/f1", "/updates", first.ends, 1100);
     expect(second.delays.get("users")).toBe(MAX_LINE_DURATION);
+  });
+});
+
+describe("restingFlow", () => {
+  const [users] = tree as [Node];
+  const features = (users as Extract<Node, { type: "folder" }>).children[1]!;
+
+  it("開いているページを含まないカテゴリやページは、線を中へ続けない", () => {
+    expect(restingFlow(features, "/install")).toEqual(NO_FLOW);
+    expect(restingFlow(page("/f1"), "/f1")).toEqual(NO_FLOW);
+  });
+
+  it("開いているページを含むカテゴリは線を中へ続け、その後に項目があれば次の点を中に持つ", () => {
+    expect(restingFlow(features, "/f1")).toEqual({ continues: true, hasNext: true });
+    expect(restingFlow(features, "/f2")).toEqual({ continues: true, hasNext: false });
+  });
+
+  it("線の先が入れ子のカテゴリなら、その中に次の点があるかを見る", () => {
+    expect(restingFlow(users, "/f1")).toEqual({ continues: true, hasNext: true });
   });
 });

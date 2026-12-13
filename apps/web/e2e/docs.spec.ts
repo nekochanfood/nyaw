@@ -1058,17 +1058,81 @@ test("見出しへのリンクは、固定した帯の下に見出しを出す",
     .toBe(true);
 });
 
-test("入れ子のカテゴリは、閉じる途中も縦線が曲がりにつながる", async ({ page, isMobile }) => {
+/** 「Features」の入れ子のカテゴリ（開閉ボタンの親の親） */
+const featuresCategory = (list: ReturnType<Page["locator"]>) =>
+  list.getByRole("button", { name: "Features", exact: true }).locator("../..");
+
+test("入れ子のカテゴリの項目は右へずらさず、点と線を親と同じ列に並べる", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "左の目次は広い画面だけに出る");
+  await gotoStill(page, "/en/docs/features/keyboard");
+  const list = page.locator("#docs-sidebar");
+  const features = featuresCategory(list);
+  await expect(features.locator('[data-dot="current"]')).toHaveCount(1);
+  const layout = await usersCategory(list).evaluate((users) => {
+    const box = (node: Element) => node.getBoundingClientRect();
+    const middle = (node: Element) => box(node).left + box(node).width / 2;
+    const features = [...users.querySelectorAll(":scope > div > ul > li")].find((li) =>
+      li.querySelector(":scope > div > div > button")?.textContent?.includes("Features"),
+    )!;
+    const nested = features.querySelector(":scope > div")!;
+    const parentLine = users.querySelector(":scope > [data-category-line]")!;
+    const nestedLine = nested.querySelector(":scope > [data-category-line]")!;
+    const featuresDot = features.querySelector(":scope > [data-dot] > span")!;
+    const pad = (node: Element) => getComputedStyle(node).paddingInlineStart;
+    return {
+      // 親のカテゴリの項目、入れ子のカテゴリの行、その中の項目の左の余白
+      paddings: [
+        pad(users.querySelector(":scope > div > ul > li > a")!),
+        pad(nested.querySelector(":scope > div > button")!),
+        pad(nested.querySelector(":scope > div > ul > li > a")!),
+      ],
+      // 点の中心と線の中心の x 座標
+      xs: [
+        ...[...users.querySelectorAll("[data-dot] > span")].map(middle),
+        middle(parentLine),
+        middle(nestedLine),
+      ].map(Math.round),
+      // 親の線の下端と入れ子の線の上端が、入れ子のカテゴリの点の中心で接する
+      joint: [
+        box(parentLine).bottom,
+        box(nestedLine).top,
+        box(featuresDot).top + box(featuresDot).height / 2,
+      ].map(Math.round),
+      states: [...users.querySelectorAll("[data-dot]")].map((dot) => dot.getAttribute("data-dot")),
+    };
+  });
+  expect(new Set(layout.paddings).size).toBe(1);
+  expect(new Set(layout.xs).size).toBe(1);
+  expect(new Set(layout.joint).size).toBe(1);
+  // 線は 1 本として扱う。入れ子のカテゴリの点は通り過ぎた点にし、読んでいる点と次の点は 1 つずつにする
+  expect(layout.states.filter((state) => state === "current")).toHaveLength(1);
+  expect(layout.states.filter((state) => state === "next")).toHaveLength(1);
+});
+
+test("親の線が入れ子のカテゴリを通り越すときは、中の点も塗る", async ({ page, isMobile }) => {
+  test.skip(isMobile, "左の目次は広い画面だけに出る");
+  await gotoStill(page, "/en/docs/updates");
+  const list = page.locator("#docs-sidebar");
+  await openCategory(list, "Features");
+  const dots = featuresCategory(list).locator(":scope > div[id] li > [data-dot]");
+  await expect(dots.first()).toBeVisible();
+  await expect
+    .poll(() => dots.evaluateAll((all) => all.map((dot) => dot.getAttribute("data-dot"))))
+    .toEqual(Array.from({ length: await dots.count() }, () => "lit"));
+});
+
+test("入れ子のカテゴリを閉じると、線はパネルと一緒に縮んで消える", async ({ page, isMobile }) => {
   test.skip(isMobile, "左の目次は広い画面だけに出る");
   await gotoMoving(page, "/en/docs/features/keyboard");
   const trigger = page.locator("#docs-sidebar").getByRole("button", { name: "Features" });
   const category = trigger.locator("../..");
   const line = category.locator("> [data-category-line]");
-  const bend = category.locator("> [data-category-bend]");
   const height = () => line.evaluate((el) => el.getBoundingClientRect().height);
-  await expect(bend).toBeVisible();
+  await expect.poll(height).toBeGreaterThan(0);
   const full = await height();
-  expect(full).toBeGreaterThan(0);
   await category.locator("> div[id]").evaluate((panel) => {
     (panel as HTMLElement).style.transitionDuration = "1s";
   });
@@ -1076,11 +1140,15 @@ test("入れ子のカテゴリは、閉じる途中も縦線が曲がりにつ�
   await expect
     .poll(async () => {
       const now = await height();
-      return now > 0 && now < full && (await bend.isVisible());
+      return now > 0 && now < full;
     })
     .toBe(true);
   await expect(line).toHaveCSS("height", "0px");
-  await expect(bend).toHaveCount(0);
+  // 閉じたカテゴリの点で線が終わる
+  await expect(category.locator("..").locator("> [data-dot]")).toHaveAttribute(
+    "data-dot",
+    "current",
+  );
 });
 
 test("注釈の番号は見出しへのリンクとして利用できる", async ({ page }) => {
