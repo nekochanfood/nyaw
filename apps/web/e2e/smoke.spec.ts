@@ -152,7 +152,7 @@ test("リンクに乗せると、移る前にドキュメントを先に読み�
 for (const motion of ["no-preference", "reduce"] as const) {
   test(`Download のチャンネル切り替えで選択の地が移る (${motion})`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: motion });
-    await page.goto("/en/download");
+    await page.goto("/en/download", { waitUntil: "domcontentloaded" });
     await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
     const group = page.getByRole("group", { name: "Release channel" });
     const indicator = group.locator("span[aria-hidden]");
