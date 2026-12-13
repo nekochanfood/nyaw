@@ -87,7 +87,9 @@ impl Overlay {
         self.set_streamed(panel, true);
         let sent = self.submit_with(vr, panel, width, height, |s| s.store_external(image));
         if sent.is_err() {
+            // 送る前に掛けた明るさ（ミラーリングの絵とみなした倍率）を、前の絵の倍率に戻して出し直す。
             self.set_streamed(panel, was);
+            Self::present(vr, &mut self.panels[panel], false);
         }
         sent
     }

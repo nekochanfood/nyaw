@@ -416,3 +416,26 @@ fn turning_off_animation_keeps_the_panel_invisible_until_submit() {
         }
     }
 }
+
+/// ミラーリングの絵に明るさを掛けない設定で外部の画像を取り込めなかったら、前の絵の明るさに戻す。
+#[test]
+fn failed_external_submit_keeps_the_brightness_of_the_last_picture() {
+    let (mut vr, mut ov) = setup();
+    ov.set_brightness(&mut vr.backend, 0.5);
+    ov.set_brightness_mirrors(&mut vr.backend, false);
+    ov.submit(&mut vr.backend, 0, 1, 1, &[1; 4]);
+    assert!((vr.backend.overlays[0].tint - 0.5).abs() < 1e-6);
+
+    static PIXEL: [u8; 4] = [0; 4];
+    // SAFETY: `PIXEL` は書き換えず、プロセスの終了まで有効である。
+    let memory = unsafe { vr::HostMemory::new(PIXEL.as_ptr(), PIXEL.len(), 0, 4) };
+    let image =
+        vr::ExternalImage::new(1, 1, vr::PixelFormat::Bgra, vr::Memory::Host(memory), || {});
+    vr.backend.import = Some(Default::default());
+    vr.backend.reject_external = true;
+    assert!(
+        ov.submit_external(&mut vr.backend, 0, Arc::new(image.unwrap()))
+            .is_err()
+    );
+    assert!((vr.backend.overlays[0].tint - 0.5).abs() < 1e-6);
+}

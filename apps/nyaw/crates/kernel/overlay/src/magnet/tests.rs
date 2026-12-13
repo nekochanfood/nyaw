@@ -628,3 +628,28 @@ fn reduced_motion_shows_the_ghost_without_a_fade() {
     assert_eq!(alpha(true), 1.0);
     assert!(alpha(false) < 1.0, "{}", alpha(false));
 }
+
+/// はまる所の見本にも UI の明るさを掛ける。出ている間に明るさを変えても、見本のフェードの不透明度は保つ。
+#[test]
+fn the_ghost_follows_the_ui_brightness() {
+    let (mut vr, mut ov) = docked(true);
+    ov.set_reduced_motion(&mut vr.backend, true);
+    ov.set_brightness(&mut vr.backend, 0.5);
+    let ghost = add_ghost(&mut vr, &mut ov);
+    draw_ghost(&mut vr, &mut ov, ghost);
+    ov.tick(&mut vr);
+    let slot = ov.panel(1).pose;
+    controller(&mut vr, aim_at(slot.position), GRAB);
+    ov.tick(&mut vr);
+    ov.tick(&mut vr);
+    draw_ghost(&mut vr, &mut ov, ghost);
+    ov.tick(&mut vr);
+    ov.tick(&mut vr);
+    let shown = &vr.backend.overlays[ghost];
+    assert_eq!(shown.alpha, 1.0);
+    assert!((shown.tint - 0.5).abs() < 1e-6, "{}", shown.tint);
+    ov.set_brightness(&mut vr.backend, 0.8);
+    let shown = &vr.backend.overlays[ghost];
+    assert_eq!(shown.alpha, 1.0);
+    assert!((shown.tint - 0.8).abs() < 1e-6, "{}", shown.tint);
+}

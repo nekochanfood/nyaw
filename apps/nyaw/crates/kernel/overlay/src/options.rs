@@ -137,9 +137,12 @@ impl Overlay {
         for id in self.present.clone() {
             let shade = self.shade(self.panels[id].streamed);
             let p = &mut self.panels[id];
-            if p.shade != shade {
-                p.shade = shade;
-                Self::present(vr, p, false);
+            if p.shade == shade {
+                continue;
+            }
+            p.shade = shade;
+            if !self.present_ghost(vr, id) {
+                Self::present(vr, &mut self.panels[id], false);
             }
         }
     }
