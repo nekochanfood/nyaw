@@ -1,5 +1,3 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /** 右の見出しの一覧の点を順に点灯、消灯させる時間（ms）。移る点の数が多いほど長くし、上限を置く */
@@ -43,43 +41,4 @@ export function tween(
     else done?.();
   });
   return () => cancelAnimationFrame(frame);
-}
-
-/**
- * `target` が変わると、前の値から ease-in-out（circ）で順に送る値。最初の描画では送らない。`delay`（ms）は、
- * 動き出すまでの待ち時間で、ほかの値の動きが終わってから動かすのに使う。動きを減らす設定では待たない。
- * `initial` は最初の値で、`target` と違えば、最初の描画のあとに `target` へ送る。
- * `intro` が指定された場合は、最初の動きだけに `intro` を使い、以降の動きでは `delay` を使う
- */
-export function useSteppedValue(
-  target: number,
-  delay = 0,
-  initial = target,
-  intro: number | null = null,
-) {
-  const [value, setValue] = useState(initial);
-  const shown = useRef(initial);
-  const started = useRef(false);
-  // 待ち時間は動きを始めるときに決め、親からの待ち時間が消えてもやり直さない
-  const readDelay = useEffectEvent(() => (!started.current && intro !== null ? intro : delay));
-  useEffect(() => {
-    if (shown.current === target) return;
-    const wait = readDelay();
-    const show = (next: number) => {
-      shown.current = next;
-      setValue(next);
-    };
-    const run = () => {
-      started.current = true;
-      return tween(shown.current, target, show, { ease: easeInOutCirc, time: lineDuration });
-    };
-    if (!wait || reducedMotion()) return run();
-    let stop = () => {};
-    const timer = setTimeout(() => (stop = run()), wait);
-    return () => {
-      clearTimeout(timer);
-      stop();
-    };
-  }, [target]);
-  return value;
 }
