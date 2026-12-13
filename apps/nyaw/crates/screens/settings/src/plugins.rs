@@ -118,10 +118,9 @@ fn row(
         plugins::reload(&key, cx);
         close(this, cx);
     }));
-    // ページのある動いているプラグインは、ダッシュボードのバーに固定できる。再生中の画面は、バーに専用の場所があるので
-    // 固定しない。
+    // ページのある動いているプラグインは、ダッシュボードのバーに固定できる。
     let running = p.error.is_none() && !p.disabled;
-    let pin = (running && p.page.is_some() && p.key != plugins::NOW_PLAYING).then(|| {
+    let pin = (running && p.page.is_some()).then(|| {
         let (key, pinned) = (p.key.clone(), p.pinned);
         components::menu_item(
             theme,

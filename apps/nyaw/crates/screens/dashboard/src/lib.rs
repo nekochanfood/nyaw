@@ -36,6 +36,7 @@ mod launcher;
 mod media_apps;
 mod menu;
 mod mirror;
+mod now_playing;
 mod parts;
 mod qr;
 mod quick_settings;
@@ -49,6 +50,7 @@ use launcher::*;
 use media_apps::*;
 pub use menu::*;
 use mirror::*;
+use now_playing::*;
 use parts::*;
 use screen::*;
 use tutorial::*;
@@ -182,6 +184,8 @@ pub fn show(dashboard: PanelId, cx: &mut App) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
     QuickSettings,
+    /// 再生中: システム内で再生中のメディアの情報と操作（[`Screen`]）。
+    NowPlaying,
     /// ランチャー: アプリを検索・起動し、そのウィンドウを配信する（[`Screen`]）。
     Launcher,
     Debug,
@@ -218,6 +222,7 @@ pub struct Dashboard {
     enter: Entering,
     /// 前のフレームに並べていたもの（消えていくものを含む）。消えたものを、滑り出る間だけ同じ場所に描き残すのに使う。
     prev_streams: Vec<Stream>,
+    prev_media: bool,
     prev_pins: Vec<plugins::Summary>,
     prev_update: bool,
     prev_sep: bool,
@@ -236,6 +241,8 @@ pub struct Dashboard {
     tour_waiting: bool,
     /// QR コードリーダー（`qr.rs`）。
     qr: qr::Reader,
+    /// 再生中のアプリのウィンドウを探して開く（`media_apps.rs`）。再生中の画面とプラグインが共有する。
+    media_windows: MediaWindows,
 }
 
 /// ダッシュボードから開く画面のうち、ダッシュボード自身のもの（クイック設定・ランチャー・再生中）。
@@ -271,4 +278,8 @@ pub struct Screen {
     expanding: ui::notification::Expanding,
     /// 「（アプリ）を開く」を押したアプリ（ウィンドウの一覧を取り直してから、映して開く）。
     open_after: Option<InstalledApp>,
+    /// 再生中の画面の画像（ジャケット・背景・アプリのアイコン）。元の画像が変わったときだけ作り直す。
+    media_images: Option<MediaImages>,
+    /// 再生中のアプリのウィンドウを探して開く（ダッシュボードのものを共有する）。
+    media_windows: MediaWindows,
 }

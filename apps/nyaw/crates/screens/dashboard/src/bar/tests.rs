@@ -205,12 +205,10 @@ fn update_button_shows_only_with_a_new_release_and_opens_settings(cx: &mut TestA
     assert!(cx.debug_bounds("dashboard-update").is_none());
 }
 
-/// 再生中の画面のボタンは、同梱のプラグインがメディア再生中の間だけ出し（`nyaw.bar.visible`）、固定したプラグインより
-/// 前に並べる。
+/// 再生中の画面のボタンは、メディアを再生している間だけ出し、固定したプラグインより前に並べる。
 #[gpui::test]
 fn now_playing_button_shows_only_while_something_plays(cx: &mut TestAppContext) {
     let (_bar, cx) = cx.add_window_view(|_, cx| {
-        plugins::load_bundled(cx);
         load_counter(cx);
         plugins::pin("net.chanfoo.nyaw.example.counter", true, cx);
         Dashboard::new(1, summon, summon, cx)
@@ -231,7 +229,7 @@ fn now_playing_button_shows_only_while_something_plays(cx: &mut TestAppContext) 
     assert!(cx.debug_bounds(NOW_PLAYING_BUTTON).is_none());
 }
 
-const NOW_PLAYING_BUTTON: &str = "dashboard-plugin-net.chanfoo.nyaw.now-playing";
+const NOW_PLAYING_BUTTON: &str = "dashboard-now-playing";
 
 /// 表示中に空領域を押下すると非表示にする（表示開始時点までのカウントでは非表示にしない）。
 #[gpui::test]
@@ -708,15 +706,12 @@ fn bar_button_u_tracks_actual_layout_with_notifications_media_and_streams(cx: &m
         control.dock = Some((PANEL, BAR_TILT));
         control.media = Some(playing());
         control.notifications = (0..3).map(|id| Arc::new(note(id))).collect();
-        plugins::load_bundled(cx);
         Dashboard::new(PANEL, summon, summon, cx)
     });
     bar.update(cx, |d, cx| {
         d.add_stream(2, SourceKind::Screen, "Display 1".into(), None, false, cx);
         d.add_stream(3, SourceKind::Window, "Editor".into(), None, false, cx);
     });
-    // 再生中のボタンは、プラグインのタイマーが出す。
-    cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     let width = cx.update(|window, _| f32::from(window.viewport_size().width));
     for (name, selector) in [

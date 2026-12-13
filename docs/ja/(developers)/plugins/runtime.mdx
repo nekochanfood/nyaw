@@ -63,7 +63,7 @@ VM は `nyaw` API の登録直後にサンドボックスモードへ切り替�
 </Details>
 
 <Callout type="idea" title="長い文字列の安全な切り詰め">
-  曲名などの外部文字列が4096バイトを超えると UI 検証エラーで停止します。同梱の `now-playing` プラグインのように UTF-8 の文字境界を保って4096バイト以内へ切り詰めてから `ui.text` や `ui.button` に渡してください。
+  曲名などの外部文字列が4096バイトを超えると UI 検証エラーで停止します。サンプルの [`now-playing`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/now-playing/init.luau) のように UTF-8 の文字境界を保って4096バイト以内へ切り詰めてから `ui.text` や `ui.button` に渡してください。
 </Callout>
 
 ## エラーと復旧

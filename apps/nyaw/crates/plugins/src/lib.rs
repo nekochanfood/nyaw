@@ -217,31 +217,26 @@ pub enum Source {
     Installed,
 }
 
-/// 再生中の画面のプラグインの ID（ダッシュボードのバーのボタンが開く）。
-pub const NOW_PLAYING: &str = "net.chanfoo.nyaw.now-playing";
-
 /// 埋め込んだファイル（フォルダーの中の場所と中身）。
 type Files = &'static [(&'static str, &'static [u8])];
 
-/// nyaw に埋め込んだプラグイン（フォルダーの名前と、フォルダーの中のファイル）。
+/// nyaw に埋め込んだプラグイン（フォルダーの名前と、フォルダーの中のファイル）。今は同梱するものが無い（再生中の画面は
+/// nyaw の機能に戻した）。仕組みは、同梱するものを足すときのために残す。
+#[cfg(not(test))]
+const BUNDLED: &[(&str, Files)] = &[];
+
+/// テスト用の同梱プラグイン（ID は `tests::BUNDLED_SAMPLE`）。
+#[cfg(test)]
 const BUNDLED: &[(&str, Files)] = &[(
-    "now-playing",
+    "sample",
     &[
         (
             "plugin.toml",
-            include_bytes!("../../../plugins/bundled/now-playing/plugin.toml"),
+            b"id = \"net.chanfoo.nyaw.bundled-sample\"\nname = \"Bundled sample\"\nversion = \"1.0.0\"\napi = 1\n",
         ),
         (
             "init.luau",
-            include_bytes!("../../../plugins/bundled/now-playing/init.luau"),
-        ),
-        (
-            "locales/en.toml",
-            include_bytes!("../../../plugins/bundled/now-playing/locales/en.toml"),
-        ),
-        (
-            "locales/ja.toml",
-            include_bytes!("../../../plugins/bundled/now-playing/locales/ja.toml"),
+            b"nyaw.page({ title = 'Sample', render = function() return nyaw.ui.text('sample') end })\n",
         ),
     ],
 )];
@@ -678,8 +673,7 @@ pub fn list(cx: &App) -> Vec<Summary> {
 }
 
 /// バーに並べるプラグイン（固定した順。続けて、固定していないがプラグインが出すと決めたもの）。動いていて、ページを
-/// 登録しているものだけ。プラグインが隠したものは、固定していても出さない（`nyaw.bar.visible`）。再生中の画面
-/// （[`NOW_PLAYING`]）は、固定したものより前に置く。
+/// 登録しているものだけ。プラグインが隠したものは、固定していても出さない（`nyaw.bar.visible`）。
 pub fn bar(cx: &App) -> Vec<Summary> {
     let Some(plugins) = cx.try_global::<Plugins>() else {
         return Vec::new();
@@ -691,9 +685,7 @@ pub fn bar(cx: &App) -> Vec<Summary> {
         .filter_map(|key| list.iter().find(|p| &p.key == key))
         .filter(|p| p.bar != Some(false));
     let asked = (list.iter()).filter(|p| !p.pinned && p.bar == Some(true));
-    let mut bar: Vec<Summary> = pinned.chain(asked).filter(shown).cloned().collect();
-    bar.sort_by_key(|p| p.key != NOW_PLAYING);
-    bar
+    pinned.chain(asked).filter(shown).cloned().collect()
 }
 
 /// アイコンの名前 `name` の絵（[`ICONS`] に無ければ `None`）。

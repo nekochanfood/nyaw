@@ -11,30 +11,18 @@ env: [os]
 
 Plugins extend nyaw with custom screens and [wrist clock](/en/docs/features/wrist) faces. Plugin screens appear as standard [panels](/en/docs/features/panels) above the [dashboard](/en/docs/features/dashboard).
 
-<ShotCarousel
-  slides={[
-    {
-      name: "plugins-counter",
-      label: "Plugin screen",
-      alt: "The Counter plugin screen displayed above the dashboard",
-      width: 1024,
-      height: 768,
-    },
-    {
-      name: "dashboard-now-playing",
-      label: "Now playing (bundled)",
-      alt: "The bundled Now playing screen",
-      width: 1024,
-      height: 768,
-    },
-  ]}
+<Shot
+  name="plugins-counter"
+  alt="The Counter plugin screen displayed above the dashboard"
+  width={1024}
+  height={768}
 />
 
 Each plugin runs in a sandboxed environment without file or process access, and asks for your approval before accessing nyaw features.
 
 ## Types of plugins
 
-- **Bundled plugins**: Built into nyaw (such as Now playing). Active from the start, and you can turn them off in Settings. Now playing opens from a button that appears on the bar while your PC is playing something.
+- **Bundled plugins**: Built into nyaw. Active from the start, and you can turn them off in Settings. nyaw doesn't bundle any plugins at the moment.
 - **Installed plugins**: Added as a folder or `.nyawplugin` package. Disabled by default until you enable them in Settings.
 
 ## Install and enable
@@ -165,7 +153,7 @@ If you turn off or remove the plugin that provides the color theme you are using
 
 Opens a menu with these actions:
 
-- **Pin to the dashboard bar**: Pins or unpins an enabled plugin screen on the dashboard bar (not shown for Now playing, which has its own bar button).
+- **Pin to the dashboard bar**: Pins or unpins an enabled plugin screen on the dashboard bar.
 - **Reload**: Reloads the plugin files. Also recovers a bundled plugin if it stopped on an error.
 - **Remove**: Revokes permissions and permanently deletes the plugin folder or package file after confirmation. Shown only for installed plugins.
 

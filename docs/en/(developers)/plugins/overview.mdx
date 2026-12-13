@@ -10,23 +10,11 @@ icon: BookOpen
 
 nyaw plugins are written in [Luau](https://luau.org/) to add custom VR panels and wrist watch faces. Each plugin runs inside a sandboxed Luau VM and renders declarative UI trees natively with nyaw's design system.
 
-<ShotCarousel
-  slides={[
-    {
-      name: "plugins-counter",
-      label: "Counter (example)",
-      alt: "The Counter example plugin rendered with nyaw UI",
-      width: 1024,
-      height: 768,
-    },
-    {
-      name: "dashboard-now-playing",
-      label: "Now playing (bundled)",
-      alt: "The bundled Now playing plugin built with nyaw.media and nyaw.ui",
-      width: 1024,
-      height: 768,
-    },
-  ]}
+<Shot
+  name="plugins-counter"
+  alt="The Counter example plugin rendered with nyaw UI"
+  width={1024}
+  height={768}
 />
 
 ## Key features
@@ -57,7 +45,7 @@ A plugin is either a single folder or a ZIP archive renamed to `.nyawplugin`. Be
 
 | Source | Location | Activation |
 | --- | --- | --- |
-| **Bundled** | Embedded in nyaw (`apps/nyaw/plugins/bundled`) | Active unless the user turns it off in Settings (reserved namespace `net.chanfoo.nyaw`) |
+| **Bundled** | Embedded in nyaw (`apps/nyaw/plugins/bundled`) | Active unless the user turns it off in Settings (reserved namespace `net.chanfoo.nyaw`). None are bundled at the moment |
 | **Development** | `--plugins=<dir>` | Runs without approval (unless pointing at the install folder) |
 | **Installed** | OS plugin install folder | Paused until enabled by the user in Settings |
 
