@@ -1,4 +1,4 @@
-//! 全体設定: UI スケール・手ブレ抑制・レーザー長・カーソルサイズ・ゲーム入力遮断・暗転の濃さ。
+//! 全体設定: UI スケール・手ブレ抑制・レーザー長・カーソルサイズ・ゲーム入力遮断・暗転の濃さ・UI の明るさ。
 
 use super::*;
 
@@ -91,6 +91,45 @@ impl Overlay {
     /// 非数は既定値 [`VEIL`] に戻す。暗転中に変更すると、次の tick から新しい濃さへフェードする。
     pub fn set_veil_opacity(&mut self, opacity: f32) {
         self.veil_opacity = Some(opacity.clamp(0.0, 1.0)).filter(|o| !o.is_nan());
+    }
+
+    /// UI の明るさ: 全パネルの色に掛ける倍率（[`BRIGHTNESS_MIN`]〜1。1 でそのまま、非数は 1）。暗いゲームの中で UI が
+    /// まぶしくないように下げる。ランタイムが明るさを乗算できればそこで掛け（[`vr::VrBackend::set_overlay_tint`]）、
+    /// できなければ画素を暗くする。開いているパネルにもその場で掛かり、新しく開くパネルにも掛かる。
+    pub fn set_brightness(&mut self, vr: &mut dyn VrBackend, brightness: f32) {
+        let brightness = if brightness.is_finite() {
+            brightness.clamp(BRIGHTNESS_MIN, 1.0)
+        } else {
+            1.0
+        };
+        self.brightness = Some(brightness);
+        self.reshade(vr);
+    }
+
+    /// 現在の UI の明るさ（未設定なら 1）。
+    pub fn brightness(&self) -> f32 {
+        self.brightness.unwrap_or(1.0)
+    }
+
+    /// 絵を出しているパネルに掛ける明るさの倍率。画面の配信の絵（[`Self::submit_owned`]・[`Self::submit_external`]
+    /// で届いた絵、`streamed`）は常に元の明るさのまま（配信元を選ぶ画面など、UI を出している間は掛ける）。
+    pub(crate) fn shade(&self, streamed: bool) -> f32 {
+        if streamed { 1.0 } else { self.brightness() }
+    }
+
+    /// 明るさの設定を開いているパネルに掛け直す。
+    fn reshade(&mut self, vr: &mut dyn VrBackend) {
+        for id in self.present.clone() {
+            let shade = self.shade(self.panels[id].streamed);
+            let p = &mut self.panels[id];
+            if p.shade == shade {
+                continue;
+            }
+            p.shade = shade;
+            if !self.present_ghost(vr, id) {
+                Self::present(vr, &mut self.panels[id], false);
+            }
+        }
     }
 
     /// 現在の暗転の濃さ（未設定なら既定値 [`VEIL`]）。

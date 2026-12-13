@@ -229,8 +229,9 @@ impl Overlay {
         std::mem::take(&mut self.dock_changes)
     }
 
-    /// 掴んだまま、はまる所から抜けた（`false`）・吸い付いた（`true`）画面。受け取ると空になる（上の層が着脱音を鳴らす）。
-    /// 親が変わるのを待たないので、吸い付けたまま引き抜き直しても、そのたびに入る。
+    /// 着脱音を鳴らす画面。受け取ると空になる（上の層が着脱音を鳴らす）。掴んだまま、はまる所から抜けた（`false`）・
+    /// 吸い付いた（`true`）ときは、親が変わるのを待たないので、吸い付けたまま引き抜き直しても、そのたびに入る。
+    /// 掴まずにはめたとき（[`Self::set_parent`]）も、見えている独立した画面か手に持った画面なら `true` で入る。
     pub fn take_dock_snaps(&mut self) -> Vec<(PanelId, bool)> {
         std::mem::take(&mut self.dock_snaps)
     }
@@ -277,7 +278,8 @@ impl Overlay {
                     slot: Some(tilt),
                     ..Default::default()
                 };
-                self.set_parent(vr, id, Some(parent));
+                // 吸い付いたときに装着音を鳴らさせているので、はめても鳴らさせない。
+                self.reparent(vr, id, Some(parent), false);
                 self.dock_changes.push((id, true));
             }
         }
@@ -301,7 +303,20 @@ impl Overlay {
         if (width as f32 / height as f32 - w / h).abs() < 0.01 {
             ghost.ready = true;
         }
-        p.surface.present(vr, ghost.alpha, 0.0, false);
+        // 見本にも UI の明るさを掛ける（暗転の親は無い）。
+        p.surface.present(vr, ghost.alpha, 1.0 - p.shade, false);
+    }
+
+    /// `id` がはまる所の見本なら、今のフェードの不透明度と UI の明るさで出し直す（見本でなければ何もせず `false`）。
+    /// 見本は、パネルの不透明度ではなく見本のフェード（[`Self::place_ghosts`]）で出している。
+    pub(crate) fn present_ghost(&mut self, vr: &mut dyn VrBackend, id: PanelId) -> bool {
+        let p = &mut self.panels[id];
+        let Some((hand, Pointer::Dock)) = p.pointer else {
+            return false;
+        };
+        let alpha = self.hands.get(&hand).map_or(0.0, |h| h.ghost.alpha);
+        p.surface.present(vr, alpha, 1.0 - p.shade, false);
+        true
     }
 
     /// はまる所の見本（[`Pointer::Dock`]）を、その手で掴んでいる画面のはまる所の少し奥に、地より少し大きく置く（上に一行の帯を
@@ -364,7 +379,7 @@ impl Overlay {
             p.surface.show(vr, true, Some(width), width);
             if alpha != h.ghost.alpha {
                 h.ghost.alpha = alpha;
-                p.surface.present(vr, alpha, 0.0, false);
+                p.surface.present(vr, alpha, 1.0 - p.shade, false);
             }
         }
     }

@@ -17,7 +17,7 @@
   src: url("../../nyaw/crates/design/fonts/0xProto-Regular.ttf") format("truetype");
 }
 
-/* 等幅の書体は言語で共通。言語で替えるときは、その言語のブロックで上書きする */
+/* --font-mono のユーティリティを作る指定。実際の書体は、言語のブロックで上書きする */
 @theme {
   --font-mono: "0xProto", ui-monospace, monospace;
 }
@@ -31,6 +31,7 @@
     --font-sans:
       "helvetica-lt-pro", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
       sans-serif;
+    --font-mono: "0xProto", ui-monospace, monospace;
     line-break: auto;
     word-break: normal;
   }
@@ -39,6 +40,10 @@
     --font-sans:
       "helvetica-lt-pro", "hiragino-kaku-gothic-pron", "Hiragino Kaku Gothic ProN", "Hiragino Sans",
       "Noto Sans JP", "Noto Sans CJK JP", Meiryo, sans-serif;
+    /* 0xProto に和文がないので、後ろに本文の和文の書体を並べる（並べないと、Windows では MS ゴシックになる） */
+    --font-mono:
+      "0xProto", ui-monospace, "hiragino-kaku-gothic-pron", "Hiragino Kaku Gothic ProN",
+      "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", Meiryo, monospace;
     /* 禁則を厳しくする */
     line-break: strict;
     /* 文節の切れ目で折り返す（対応していないブラウザでは文字の単位） */

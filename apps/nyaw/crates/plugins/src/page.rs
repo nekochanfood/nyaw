@@ -3,11 +3,13 @@
 use design::components;
 use design::{Theme, font, font_size, spacing};
 use gpui::{
-    App, BorrowAppContext, Context, InteractiveElement, IntoElement, ParentElement, Render, Styled,
-    Window, div, prelude::FluentBuilder, px, rgba,
+    App, BorrowAppContext, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    Render, StatefulInteractiveElement, Styled, Window, div, px, rgba,
 };
 use kernel::PanelId;
 use mlua::{Function, Value};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use ui::PanelSpec;
@@ -19,6 +21,10 @@ pub struct PluginPage {
     panel: PanelId,
     /// 開いたときのプラグインのフォルダー（同じ ID を後から別のフォルダーが使っても、このページには出さない）。
     dir: PathBuf,
+    /// 入力欄ごとのフォーカス（ID → フォーカス。描き直しをまたいで同じものを使う）。
+    inputs: Rc<RefCell<HashMap<String, FocusHandle>>>,
+    /// 余白を取るページの本体のスクロール（パネルに収まらないときに縦にスクロールする）。
+    scroll: gpui::ScrollHandle,
 }
 
 /// パネル `from` の隣に、フォルダー `dir` のプラグイン `key` のページを開く（[`crate::Summary`] の値）。
@@ -40,18 +46,37 @@ pub fn page_spec(
             key: key.into(),
             panel,
             dir,
+            inputs: Rc::default(),
+            scroll: gpui::ScrollHandle::new(),
         }
     })
     .titled_text(title)
 }
 
-/// ハンドラの呼び先（プラグインと、描画木を作った読み込みの番号、ページのパネル）。
+/// ハンドラの呼び先（プラグインと、描画木を作った読み込みの番号、ページのパネル、入力欄のフォーカス）。
 #[derive(Clone)]
-struct Invoke(Rc<str>, u64, PanelId);
+struct Invoke(
+    Rc<str>,
+    u64,
+    PanelId,
+    Rc<RefCell<HashMap<String, FocusHandle>>>,
+);
 
 impl tree::Handler for Invoke {
     fn call(&self, f: &Function, args: Value, _: &mut Window, cx: &mut App) {
         crate::call(&self.0, self.1, f, args, Some(self.2), cx);
+    }
+
+    fn call_text(&self, f: &Function, text: String, _: &mut Window, cx: &mut App) {
+        crate::call_text(&self.0, self.1, f, &text, Some(self.2), cx);
+    }
+
+    fn focus(&self, id: &str) -> Option<FocusHandle> {
+        self.3.borrow().get(id).cloned()
+    }
+
+    fn edit(&self, focus: &FocusHandle, window: &mut Window, cx: &mut App) {
+        ui::keyboard::focus_input(self.2, focus, window, cx);
     }
 }
 
@@ -63,16 +88,51 @@ impl Render for PluginPage {
         let body = match crate::render(&self.key, &self.dir, cx) {
             Ok((node, generation, images)) => {
                 padded = !matches!(node, tree::Node::Layers { .. });
-                let invoke = Invoke(self.key.clone(), generation, self.panel);
+                // 入力欄のフォーカスを用意し、無くなった入力欄のものは捨てる。
+                let mut ids = Vec::new();
+                node.input_ids(&mut ids);
+                let mut inputs = self.inputs.borrow_mut();
+                inputs.retain(|id, _| ids.contains(id));
+                for id in ids {
+                    inputs.entry(id).or_insert_with(|| cx.focus_handle());
+                }
+                drop(inputs);
+                let invoke = Invoke(
+                    self.key.clone(),
+                    generation,
+                    self.panel,
+                    self.inputs.clone(),
+                );
                 tree::element(node, &theme, &invoke, &images)
             }
             Err(e) => error(&theme, i18n::t(cx, "plugins.error"), e),
         };
-        components::card_panel(&theme)
-            .when(padded, |d| d.p(px(spacing::XL)))
-            .flex()
-            .flex_col()
-            .child(body)
+        // 余白を取るページは、パネルに収まらなければ縦にスクロールする（ページ全体に重ねる `ui.layers` は、
+        // パネルいっぱいに描くのでスクロールしない）。
+        let body = if padded {
+            div()
+                .relative()
+                .size_full()
+                .min_h_0()
+                .child(
+                    div()
+                        .id("plugin-page-body")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
+                        .p(px(spacing::XL))
+                        .child(body),
+                )
+                .child(components::scrollbars(
+                    &theme,
+                    "plugin-page-bars",
+                    &self.scroll,
+                ))
+                .into_any_element()
+        } else {
+            body
+        };
+        components::card_panel(&theme).flex().flex_col().child(body)
     }
 }
 

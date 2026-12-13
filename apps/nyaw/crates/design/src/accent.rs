@@ -109,6 +109,14 @@ const DISTINCT: f32 = 1.06;
 
 /// `mode` のテーマにおいて、塗りを `accent` にした場合の色セットを算出する。塗りは選択色をそのまま使用し（色域クランプのみ）、他の状態色がそれに追従する。
 pub fn fill(mode: Mode, accent: Accent) -> Fill {
+    fill_on(mode, Theme::of(mode).track, accent)
+}
+
+/// [`fill`] の、スクロールバーのつまみの色 `track` を指定する形（プラグインのテーマは組み込みと違う `track` を持てる）。
+/// ホバーと押下の暗くする比は、プラグインのテーマでも組み込みの `mode` のテーマから取る（プラグインのテーマの塗りは
+/// ホバーが明るいなど比が違いうるが、パーソナルカラーを当てると塗りの 3 状態はすべて置き換わり、文字色はこの比を前提に
+/// 選ぶため）。
+pub fn fill_on(mode: Mode, track: u32, accent: Accent) -> Fill {
     let base = Theme::of(mode);
     let a = accent.clamped();
     // (輝度 + 0.05) の比が WCAG コントラスト比となるため、加算済みの値で計算する。
@@ -122,21 +130,27 @@ pub fn fill(mode: Mode, accent: Accent) -> Fill {
     let darker = solid / active_ratio >= 0.05 * DISTINCT;
     let step = |ratio: f32| if darker { solid / ratio } else { solid * ratio };
     let (mut hover, mut active) = (step(hover_ratio), step(active_ratio));
-    // 上に載せる色は、3 状態すべてで可読性を確保できる方を選ぶ。白で十分なら白（既定と同じ）、不十分なら黒。
-    let white = 1.05 / solid.max(active) >= CLEAR;
-    if !white {
-        // 黒を載せる場合（塗りが明るく、ホバー・押下はそれより暗い）。黒が可読となる明るさの下限を維持する。
-        active = active.max(0.05 * CLEAR);
-        hover = hover.max(active * DISTINCT);
-    }
     // 押下色がスクロールバーのつまみ（`track`）と同じ明るさになる場合、塗りから離れる方向へずらして弁別性を確保する。
-    let track = token(base.track);
-    if active.max(track) / active.min(track) < DISTINCT {
+    // 文字色はずらした後の押下色で選ぶ（選んだ後にずらすと、文字が読めなくなりうる）。
+    let track = token(track);
+    let near = |c: f32| c.max(track) / c.min(track) < DISTINCT;
+    if near(active) {
         active = if darker {
             track / DISTINCT
         } else {
             track * DISTINCT
         };
+    }
+    // 上に載せる色は、3 状態すべてで可読性を確保できる方を選ぶ。白で十分なら白（既定と同じ）、不十分なら黒。
+    let white = 1.05 / solid.max(active) >= CLEAR;
+    if !white {
+        // 黒を載せる場合（塗りが明るく、ホバー・押下はそれより暗い）。黒が可読となる明るさの下限を維持する。下限まで
+        // 上げて `track` と並ぶなら、`track` より明るい側へ置く（黒の下限も満たす）。
+        active = active.max(0.05 * CLEAR);
+        if near(active) {
+            active = track * DISTINCT;
+        }
+        hover = hover.max(active * DISTINCT);
     }
     Fill {
         solid: pack(picked),

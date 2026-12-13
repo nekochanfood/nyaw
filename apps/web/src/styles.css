@@ -538,12 +538,24 @@ html.lenis body {
   文字の大きさは、狭い画面でも 1 行に十分な情報量が収まり、見出しと本文の階層が一目で分かる比率に整える
 */
 #nd-page {
+  /*
+    本文の印（手順の番号、本文の番号、Q&A の Q と A）の丸の大きさと、右の文との間。どの印もこの値にそろえる
+    （絵の上の番号は絵の縮尺に合わせるので別）
+  */
+  --docs-badge: 1.5rem;
+  --docs-badge-gap: 0.625rem;
+  /* 区切り線（見出しの線、答えの下の線）の上下の空きと、手順の上下の空き */
+  --docs-separator-space: 1.5rem;
   gap: 0;
   padding: var(--docs-pad-top) 0.625rem var(--content-pad-x);
+  /* Q&A の印（Q と A）の形。下の .docs-qa-badge で使う */
+  --qa-mask-q: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 4 95 67%22%3E%3Cpath d=%22M30.96 44.71C30.24 45.14 29.95 45.86 29.95 46.58C29.95 47.38 30.24 47.95 33.12 51.34C26.71 50.18 21.02 44.86 21.02 36.36C21.02 29.88 24.34 20.02 35.57 20.02C48.38 20.02 49.82 32.98 49.82 36.22C49.82 38.16 49.54 40.10 48.96 41.90C46.80 39.24 45.07 37.73 43.85 37.73C43.27 37.73 42.77 38.09 42.05 38.45ZM59.83 63.36C60.77 62.71 61.06 62.06 61.06 61.42C61.06 60.77 60.84 60.34 58.75 56.38C64.73 50.69 67.39 43.34 67.39 35.93C67.39 22.82 58.03 4.90 35.78 4.90C23.11 4.90 9.43 10.94 4.75 24.41C3.24 28.87 2.52 33.12 2.52 37.01C2.52 55.01 16.92 67.10 33.26 67.10C36.94 67.10 40.68 66.53 44.35 65.23C45.72 66.96 46.87 68.40 47.52 69.34C48.10 70.06 48.67 70.34 49.25 70.34C49.82 70.34 50.40 70.13 50.98 69.70ZM93.67 58.18C93.67 53.21 89.64 49.10 84.67 49.10C79.63 49.10 75.60 53.21 75.60 58.18C75.60 63.14 79.63 67.18 84.67 67.18C89.64 67.18 93.67 63.14 93.67 58.18Z%22/%3E%3C/svg%3E");
+  --qa-mask-a: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 4 95 67%22%3E%3Cpath d=%22M65.23 61.42C65.95 61.13 66.31 60.34 66.31 59.62C66.31 59.26 66.17 58.82 66.02 58.54L41.04 7.70C40.75 7.06 39.53 6.34 38.02 6.34L27.58 6.34C26.50 6.34 25.42 6.84 24.98 7.20C13.25 18.14 0.94 58.61 0.94 60.84C0.94 61.92 1.51 62.78 2.88 63.22L13.90 66.38C14.33 66.53 14.69 66.60 15.05 66.60C15.91 66.60 16.49 66.10 16.85 65.23C17.06 64.58 18.07 61.92 19.44 58.46L32.76 59.11L32.90 59.11C33.84 59.11 34.56 58.32 34.63 57.46L35.50 44.57L35.50 44.42C35.50 43.49 34.78 42.70 33.84 42.70L25.63 42.26C30.17 30.82 30.96 28.80 31.54 28.80C31.75 28.80 31.97 29.02 32.18 29.52L48.17 65.38C48.38 65.88 49.25 66.53 50.40 66.53C50.76 66.53 51.19 66.46 51.55 66.31ZM90.86 58.18C90.86 53.21 86.83 49.10 81.86 49.10C76.82 49.10 72.79 53.21 72.79 58.18C72.79 63.14 76.82 67.18 81.86 67.18C86.83 67.18 90.86 63.14 90.86 58.18Z%22/%3E%3C/svg%3E");
 }
 @media (min-width: 48rem) {
   #nd-page {
     padding: var(--docs-pad-top) var(--content-pad-x) var(--content-pad-x);
+    --docs-separator-space: 1.75rem;
   }
 }
 #nd-page h1 {
@@ -591,6 +603,8 @@ html.lenis body {
   margin-top: 1.25rem;
   font-size: 0.875rem;
   line-height: 1.75;
+  /* 本文の 1 行の高さ。行の横に置く印（Q&A の Q と A）を 1 行目の中央に揃えるのに使う */
+  --docs-line: calc(0.875rem * 1.75);
   color: var(--docs-body-ink);
 }
 @media (min-width: 48rem) {
@@ -598,6 +612,7 @@ html.lenis body {
     margin-top: 1.5rem;
     font-size: 0.9375rem;
     line-height: 1.78;
+    --docs-line: calc(0.9375rem * 1.78);
   }
 }
 #nd-page > .prose > :first-child {
@@ -613,12 +628,12 @@ html.lenis body {
 /*
   見出しと本文の階層。見出しは太字（700）・高コントラスト（--neutral-text）・タイトな字間にし、
   上余白を広く、下余白を狭くすることで「どの説明がどの見出しに属するか」を一目で分かるようにする。
-  h2 には上区切り線を添えて大節の切れ目を明確にする
+  h2 には上区切り線を添えて大節の切れ目を明確にする。区切り線の上下の空きは、どの線も --docs-separator-space にする
 */
 #nd-page .prose h2 {
-  margin-top: 2.25rem;
+  margin-top: var(--docs-separator-space);
   margin-bottom: 0.75rem;
-  padding-top: 1.5rem;
+  padding-top: var(--docs-separator-space);
   border-top: 1px solid var(--neutral-border-subtle);
   font-size: 1.25rem;
   line-height: 1.35;
@@ -656,9 +671,7 @@ html.lenis body {
 }
 @media (min-width: 48rem) {
   #nd-page .prose h2 {
-    margin-top: 2.5rem;
     margin-bottom: 0.875rem;
-    padding-top: 1.75rem;
     font-size: 1.375rem;
   }
   #nd-page .prose h3 {
@@ -726,7 +739,7 @@ html.lenis body {
 }
 
 /* 本文の中の箱（コード、タブ、表、注意書き、カード）の上下の間隔 */
-#nd-page > .prose > :is(figure, div):not(.docs-env-block):not(.docs-details) {
+#nd-page > .prose > :is(figure, div):not(.docs-env-block, .docs-details, .docs-answer) {
   margin-block: 1.125rem;
 }
 #nd-page .prose .docs-env-block {
@@ -746,6 +759,7 @@ html.lenis body {
   font-size: 0.8125rem;
   line-height: 1.55;
   background-color: var(--frame);
+  overflow-wrap: normal;
 }
 #nd-page .prose :is(th, td) {
   padding: 0.625rem 0.75rem;
@@ -759,20 +773,16 @@ html.lenis body {
   }
 }
 /*
-  機能と状況を並べる表（対応状況）は、状況の列を語の途中で折り返さない。狭い画面では日本語が 1 文字ずつに
-  分かれるので、セルの左右の余白と文字も小さくする
+  表のセルは語の途中で折り返さない（body の overflow-wrap: anywhere のままだと、列が 1 文字の幅まで縮む）。
+  長い式を除くコードは 1 語として扱い、文章の長いセルには読める幅を残す。収まらない表は横にスクロールする
+  （data-wrap と data-long は src/docs/mdx.tsx が付ける）
 */
-#nd-page .prose .docs-matrix :is(th, td):not(:first-child) {
-  overflow-wrap: normal;
-  word-break: keep-all;
+#nd-page .prose :is(th, td) code:not([data-wrap]) {
+  white-space: nowrap;
 }
-@media (width < 40rem) {
-  #nd-page .prose .docs-matrix :is(th, td) {
-    padding-inline: 0.375rem;
-    font-size: 0.75rem;
-  }
+#nd-page .prose td[data-long] {
+  min-width: 12em;
 }
-
 /*
   表の見出しのセルは、Lavender を薄く敷いた面と太字にする。本文のセル（カードと同じ面）とは濃さで、
   灰色の枠線（Surface0）とは色味で見分ける
@@ -805,38 +815,119 @@ html.lenis body {
   display: none;
 }
 
+/*
+  Q&A の印（src/docs/QA.tsx）。形は「Q.」「A.」の文字を図形にしたもの（マスク）で、色は CSS で塗る。
+  問いの Q は無彩色、答えの A はアクセントカラーにする。形は #nd-page の --qa-mask-q と --qa-mask-a。高さは --qa-size で決め、幅は形の縦横比（95:67）から決まる
+*/
+.docs-qa-badge,
+.docs-questions li::before {
+  --qa-size: 1.25rem;
+  display: inline-block;
+  flex-shrink: 0;
+  width: calc(var(--qa-size) * 95 / 67);
+  height: var(--qa-size);
+  background-color: var(--neutral-text-low);
+  mask: var(--qa-mask-q) center / contain no-repeat;
+}
+.docs-qa-badge[data-kind="A"] {
+  background-color: var(--accent);
+  mask-image: var(--qa-mask-a);
+}
+/* 質問の一覧: 箇条書きの点の代わりに Q を置き、本文の 1 行目の中央に揃える */
+#nd-page .prose .docs-questions ul {
+  list-style: none;
+  padding-inline-start: 0;
+}
+#nd-page .prose .docs-questions li {
+  display: flex;
+  gap: var(--docs-badge-gap);
+  text-spacing-trim: trim-start;
+  margin-block: 0.5rem;
+}
+.docs-questions li::before {
+  content: "";
+  margin-top: calc((var(--docs-line) - var(--qa-size)) / 2);
+}
+/* 質問ではないページへのリンクは、Q の代わりに、Q と同じ幅の中央にそのページのアイコンを置く */
+#nd-page .docs-questions li:has(> .docs-link-icon)::before {
+  display: none;
+}
+.docs-link-icon {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  width: calc(1.25rem * 95 / 67);
+  margin-top: calc((var(--docs-line) - 1.25rem) / 2);
+  color: var(--neutral-text-low);
+}
+#nd-page .prose .docs-link-icon svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+/*
+  1 問のページの題名の Q と答えの A。2 つは同じ大きさで、右の文との間も同じにして、それぞれの 1 行目の中央に揃える。
+  題名の 1 行の高さ（1lh）は題名の要素で px に確定させてから、中の Q に渡す
+*/
+@property --docs-title-line {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+#nd-page h1:has(> .docs-qa-badge) {
+  --docs-title-line: 1lh;
+  display: flex;
+  gap: var(--docs-badge-gap);
+  /* 行頭のかぎかっこの空きを詰めて、印との間を答えと同じに見せる */
+  text-spacing-trim: trim-start;
+}
+#nd-page .prose .docs-answer {
+  display: flex;
+  gap: var(--docs-badge-gap);
+  margin-block: 1.25rem var(--docs-separator-space);
+}
+/* 答えの下の線は、確かめることや手順が続くときだけ引く。節が続くときは見出し（h2）の線で区切る */
+#nd-page
+  .prose
+  .docs-answer:has(
+    ~ .docs-check,
+    ~ .docs-steps,
+    ~ .docs-env-block > :is(.docs-check, .docs-steps)
+  ) {
+  padding-bottom: var(--docs-separator-space);
+  border-bottom: 1px solid var(--neutral-border-subtle);
+}
+#nd-page h1 > .docs-qa-badge {
+  /* 題名の文字に合わせた大きさにする（題名の文字の大きさに比例） */
+  --qa-size: 0.8em;
+  margin-top: calc((var(--docs-title-line) - var(--qa-size)) / 2);
+}
+.docs-answer > .docs-qa-badge {
+  margin-top: calc((var(--docs-line) - var(--qa-size)) / 2);
+}
+
 /* 手順のステップリスト（src/docs/Steps.tsx） */
-.docs-steps {
-  counter-reset: docs-step;
-}
-.docs-step {
-  counter-increment: docs-step;
-}
-.docs-step::before {
-  content: counter(docs-step);
+.docs-step-number {
   position: absolute;
-  /* タイトル・本文の 1 行目（leading-6 = 24px）の垂直中央に 22px の丸を揃える */
-  top: 0.0625rem;
+  /* 見出し・本文の 1 行目（leading-6 = 24px）の垂直中央に丸を揃える */
+  top: calc((1.5rem - var(--docs-badge)) / 2);
   left: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 1.375rem;
-  height: 1.375rem;
+  width: var(--docs-badge);
+  height: var(--docs-badge);
   border-radius: 9999px;
+  /* 真円にする（全体の角はスーパーエリプス） */
+  corner-shape: round;
   background-color: color-mix(in oklab, var(--progress) 14%, var(--frame));
   color: var(--progress);
-  font-size: 0.75rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
 }
 .docs-step:not(:last-child)::after {
   content: "";
   position: absolute;
-  top: 1.75rem;
-  bottom: 0.375rem;
-  left: calc(0.6875rem - 0.5px);
+  top: calc(var(--docs-badge) + 0.25rem);
+  bottom: 0.25rem;
+  left: calc(var(--docs-badge) / 2 - 0.5px);
   width: 1px;
   background-color: var(--neutral-border-subtle);
 }
@@ -848,6 +939,31 @@ html.lenis body {
 }
 #nd-page .prose :is(.docs-step-body, .docs-details-body, .prose-no-margin) > :first-child {
   margin-top: 0;
+}
+/* 確かめることや解決策（src/docs/QA.tsx の Check）。見出しの左に電球の印を置いて項目を見分け、本文は見出しの文字の位置にそろえる */
+#nd-page .prose .docs-check {
+  --check-icon: 1.25rem;
+  margin-block: var(--docs-separator-space);
+}
+#nd-page .prose .docs-check h3 {
+  margin-top: 0;
+  margin-bottom: 0.375rem;
+  font-size: 1.0625rem;
+}
+.docs-check-icon {
+  flex-shrink: 0;
+  width: var(--check-icon);
+  height: var(--check-icon);
+  /* 見出しの 1 行目の中央に置く */
+  margin-top: calc((1lh - var(--check-icon)) / 2);
+  color: var(--accent);
+}
+#nd-page .prose .docs-check > .prose-no-margin {
+  padding-inline-start: calc(var(--check-icon) + 0.5rem);
+}
+/* 見出しのすぐ下に続くコードは、文より面が大きいので、見出しとの間を空ける */
+#nd-page .prose :is(.docs-step-body, .docs-check .prose-no-margin) > figure:first-child {
+  margin-top: 0.75rem;
 }
 #nd-page .prose :is(.docs-step-body, .docs-details-body, .prose-no-margin) > :last-child {
   margin-bottom: 0;

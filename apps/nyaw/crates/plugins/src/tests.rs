@@ -86,6 +86,7 @@ fn a_page_renders_and_handles_presses(cx: &mut TestAppContext) {
             page: Some("Counter".into()),
             icon: Some("plus".into()),
             pinned: false,
+            bar: None,
             error: None,
         }]
     );
@@ -325,6 +326,7 @@ fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
             source: Source::Dev,
             stamp: 7,
             files: Err("denied".into()),
+            disk: None,
         };
         apply(vec![failed()], cx);
         assert_eq!(cx.global::<Plugins>().list[0].stamp, UNREADABLE);
@@ -341,6 +343,7 @@ fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
                 source: Source::Dev,
                 stamp: 7,
                 files,
+                disk: None,
             }],
             cx,
         );
@@ -431,6 +434,7 @@ fn a_reload_requested_during_a_scan_is_kept(cx: &mut TestAppContext) {
         source: Source::Dev,
         stamp: 5,
         files: os::read_tree(dir, SIZE_LIMIT).map_err(|e| e.to_string()),
+        disk: None,
     };
     cx.update(|cx| {
         load_now(&dir, Source::Dev, cx);
@@ -916,7 +920,7 @@ fn pinned_plugins_line_up_on_the_bar(cx: &mut TestAppContext) {
     let _ = fs::remove_file(&path);
     cx.update(|cx| {
         cx.set_global(Plugins {
-            pin_store: PinStore::File(path.clone()),
+            pins: SavedList::stored_in(ListStore::File(path.clone())),
             ..Plugins::default()
         });
         for dir in [&first, &second, &pageless] {
@@ -934,7 +938,7 @@ fn pinned_plugins_line_up_on_the_bar(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(
-        read_pins(&path).unwrap(),
+        read_list(ListKind::Pins, &path).unwrap(),
         ["com.example.first", "com.example.pageless"]
     );
     for dir in [&first, &second, &pageless] {
@@ -955,18 +959,18 @@ fn an_unsaved_pin_is_reported_until_a_later_save_succeeds(cx: &mut TestAppContex
     };
     cx.update(|cx| {
         cx.set_global(Plugins {
-            pin_store: PinStore::Broken("the config folder is unknown".into()),
+            pins: SavedList::stored_in(ListStore::Broken("the config folder is unknown".into())),
             ..Plugins::default()
         });
         pin("com.example.a", true, cx);
         pin("com.example.b", true, cx);
         assert_eq!(unsaved(cx), 1);
-        cx.global_mut::<Plugins>().pin_store = PinStore::File(path.clone());
+        cx.global_mut::<Plugins>().pins.store = ListStore::File(path.clone());
         pin("com.example.a", false, cx);
     });
     cx.run_until_parked();
     cx.update(|cx| assert_eq!(unsaved(cx), 0));
-    assert_eq!(read_pins(&path).unwrap(), ["com.example.b"]);
+    assert_eq!(read_list(ListKind::Pins, &path).unwrap(), ["com.example.b"]);
     let _ = fs::remove_file(&path);
 }
 
@@ -975,13 +979,186 @@ fn an_unsaved_pin_is_reported_until_a_later_save_succeeds(cx: &mut TestAppContex
 fn a_broken_pin_file_is_an_error() {
     let path = std::env::temp_dir().join(format!("nyaw-pins-broken-{}.toml", std::process::id()));
     fs::write(&path, "pinned = 3").unwrap();
-    assert!(read_pins(&path).is_err());
+    assert!(read_list(ListKind::Pins, &path).is_err());
     let _ = fs::remove_file(&path);
     assert_eq!(
-        read_pins(&path),
+        read_list(ListKind::Pins, &path),
         Ok(Vec::new()),
         "無いのは、何も固定していないこと"
     );
+}
+
+/// 同梱のプラグインは止めたり動かしたりできる。止めたことはファイルに書き、起動し直しても止めたままにする。
+#[gpui::test]
+fn bundled_plugins_can_be_switched_off(cx: &mut TestAppContext) {
+    let path = std::env::temp_dir().join(format!("nyaw-bundled-{}.toml", std::process::id()));
+    let _ = fs::remove_file(&path);
+    let summary = |cx: &mut App| list(cx).into_iter().find(|p| p.key == NOW_PLAYING).unwrap();
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            off: SavedList::stored_in(ListStore::File(path.clone())),
+            ..Plugins::default()
+        });
+        load_bundled(cx);
+        assert!(!summary(cx).disabled, "最初から動かす");
+        set_bundled(NOW_PLAYING, false, cx);
+        assert!(summary(cx).disabled);
+        assert_eq!(summary(cx).page, None, "止めたらすぐ止める");
+        assert!(
+            !bar(cx).iter().any(|p| p.key == NOW_PLAYING),
+            "止めたものはバーに出さない"
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(read_list(ListKind::Off, &path).unwrap(), [NOW_PLAYING]);
+    // 起動し直したときも、止めたままにする。
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            off: SavedList {
+                ids: vec![NOW_PLAYING.to_string()],
+                ..SavedList::stored_in(ListStore::File(path.clone()))
+            },
+            ..Plugins::default()
+        });
+        load_bundled(cx);
+        assert!(summary(cx).disabled);
+        set_bundled(NOW_PLAYING, true, cx);
+        assert!(!summary(cx).disabled);
+        assert!(summary(cx).page.is_some(), "動かしたらすぐ読み込み直す");
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        read_list(ListKind::Off, &path).unwrap(),
+        Vec::<String>::new()
+    );
+    let _ = fs::remove_file(&path);
+}
+
+/// 止める同梱プラグインの並びを読めなければ、同梱のものをすべて止めて始め、ファイルは上書きしない。無ければ（初めての
+/// 起動）、どれも動かす。
+#[gpui::test]
+fn an_unreadable_bundled_list_keeps_bundled_plugins_off(cx: &mut TestAppContext) {
+    let path =
+        std::env::temp_dir().join(format!("nyaw-bundled-broken-{}.toml", std::process::id()));
+    let _ = fs::remove_file(&path);
+    let missing = SavedList::read_from(ListKind::Off, Some(path.clone()));
+    assert!(missing.ids.is_empty());
+    assert!(matches!(missing.store, ListStore::File(_)));
+    fs::write(&path, "disabled = [").unwrap();
+    let broken = SavedList::read_from(ListKind::Off, Some(path.clone()));
+    assert!(matches!(broken.store, ListStore::Broken(_)));
+    let ids = broken.ids.clone();
+    assert_eq!(ids, bundled_ids(), "同梱のものをすべて止める");
+    assert!(ids.iter().any(|id| id == NOW_PLAYING));
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            off: broken,
+            ..Plugins::default()
+        });
+        load_bundled(cx);
+        assert!(
+            list(cx).iter().all(|p| p.disabled),
+            "どれを止めたか分からないので、動かさない"
+        );
+        set_bundled(NOW_PLAYING, true, cx);
+        assert!(list(cx).iter().any(|p| p.key == NOW_PLAYING && !p.disabled));
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "disabled = [",
+        "読めなかったファイルは上書きしない"
+    );
+    let _ = fs::remove_file(&path);
+}
+
+/// 止めたまま起動した同梱のプラグインも、起動のときに読んだ値を覚える。動かし直したとき、残した値を渡して書ける。
+#[gpui::test]
+fn a_bundled_plugin_started_off_keeps_its_stored_values(cx: &mut TestAppContext) {
+    let id = NOW_PLAYING;
+    let data = std::env::temp_dir().join(format!("nyaw-bundled-data-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&data);
+    fs::create_dir_all(&data).unwrap();
+    let values = storage::Values::from([("kept".to_string(), "1".to_string())]);
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            data_dir: Some(data.clone()),
+            off: SavedList {
+                ids: vec![id.to_string()],
+                ..SavedList::default()
+            },
+            ..Plugins::default()
+        });
+        let mut changes = bundled(Some(&bundled_dir("now-playing")));
+        for change in &mut changes {
+            if let Change::Read { disk, .. } = change {
+                *disk = Some((id.to_string(), Ok(values.clone())));
+            }
+        }
+        apply(changes, cx);
+        assert!(list(cx).iter().any(|p| p.key == id && p.disabled));
+        set_bundled(id, true, cx);
+        assert!(list(cx).iter().any(|p| p.key == id && !p.disabled));
+        let kept = &cx.global::<Plugins>().stored[id];
+        assert_eq!(kept.values.get("kept").map(String::as_str), Some("1"));
+        assert!(kept.writable, "読めた値なので、動かし直した後も書く");
+    });
+    cx.run_until_parked();
+    let _ = fs::remove_dir_all(&data);
+}
+
+/// 読み直しや、有効・無効の切り替え（同梱のものも）で、一覧の並びを変えない。
+#[gpui::test]
+fn reloading_or_toggling_keeps_the_list_order(cx: &mut TestAppContext) {
+    let names = ["order-a", "order-b", "order-c"];
+    let dirs: Vec<_> = (names.iter())
+        .map(|n| plugin_dir(n, &format!("com.example.{n}"), COUNTER))
+        .collect();
+    cx.update(|cx| {
+        load_bundled(cx);
+        for dir in &dirs {
+            load_now(dir, Source::Installed, cx);
+        }
+        let order = |cx: &mut App| -> Vec<String> { list(cx).into_iter().map(|p| p.key).collect() };
+        let before = order(cx);
+        let key = |i: usize| format!("com.example.{}", names[i]);
+        for i in [0, 1] {
+            let k = key(i);
+            enable(
+                Target {
+                    key: &k,
+                    dir: &dirs[i],
+                },
+                &[],
+                cx,
+            );
+            load_now(&dirs[i], Source::Installed, cx);
+            assert!(!list(cx).iter().find(|p| p.key == k).unwrap().disabled);
+            assert_eq!(order(cx), before, "有効にしても並びを変えない");
+        }
+        let k = key(0);
+        disable(
+            Target {
+                key: &k,
+                dir: &dirs[0],
+            },
+            cx,
+        );
+        assert_eq!(order(cx), before, "無効にしても並びを変えない");
+        reload(&key(1), cx);
+        load_now(&dirs[1], Source::Installed, cx);
+        assert_eq!(order(cx), before, "読み直しても並びを変えない");
+        set_bundled(NOW_PLAYING, false, cx);
+        set_bundled(NOW_PLAYING, true, cx);
+        assert_eq!(
+            order(cx),
+            before,
+            "同梱のものを止めて動かしても並びを変えない"
+        );
+    });
+    for dir in &dirs {
+        let _ = fs::remove_dir_all(dir);
+    }
 }
 
 /// `media` の権限を宣言したプラグインのフォルダー。
@@ -1223,13 +1400,24 @@ fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
     );
     cx.update(|cx| {
         load_bundled(cx);
-        let bundled = &list(cx)[0];
-        assert_eq!(bundled.key, NOW_PLAYING);
-        assert_eq!(bundled.source, Source::Bundled);
-        assert_eq!((bundled.error.clone(), bundled.disabled), (None, false));
-        assert!(bundled.page.is_some());
+        // 同梱のプラグインは、どれも止まらずに動き、ページを持つ。
+        let all = list(cx);
+        assert!(all.iter().any(|p| p.key == NOW_PLAYING));
+        for bundled in &all {
+            assert_eq!(bundled.source, Source::Bundled);
+            assert_eq!(
+                (bundled.error.clone(), bundled.disabled),
+                (None, false),
+                "{}",
+                bundled.key
+            );
+            assert!(bundled.page.is_some(), "{}", bundled.key);
+        }
         load_now(&dir, Source::Dev, cx);
-        let impostor = &list(cx)[1];
+        let impostor = list(cx)
+            .into_iter()
+            .find(|p| p.source == Source::Dev)
+            .unwrap();
         assert!(
             impostor
                 .error
@@ -1242,7 +1430,7 @@ fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
                 .global::<Plugins>()
                 .list
                 .iter()
-                .find(|p| p.source == Source::Bundled);
+                .find(|p| p.key() == NOW_PLAYING);
             p.map(|p| (p.generation, p.error.clone())).unwrap()
         };
         let before = bundled(cx).0;
@@ -1253,6 +1441,33 @@ fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
         assert_eq!(error, None);
     });
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// 同梱の再生中の画面は、ページ全体に広げる背景の画像をページ（`card_panel`）の角に合わせて丸める。丸めないと、
+/// 画像の四角い角がパネルの角丸からはみ出す。
+#[gpui::test]
+fn the_now_playing_backdrop_follows_the_page_corners(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.default_global::<ui::PanelControl>().media = Some(playing(true));
+        load_bundled(cx);
+        let (node, _, _) = render(NOW_PLAYING, &bundled_dir("now-playing"), cx).unwrap();
+        let Node::Layers { children, .. } = node else {
+            panic!("{node:?}")
+        };
+        assert!(
+            matches!(
+                children[0],
+                Node::Image {
+                    src: tree::ImageSource::Backdrop,
+                    size: None,
+                    rounded: true,
+                    ..
+                }
+            ),
+            "{:?}",
+            children[0]
+        );
+    });
 }
 
 /// パッケージのまま置いたプラグインも、フォルダーと同じく一覧に出て、有効にするまで動かさない。有効にすると展開せずに
@@ -1545,4 +1760,660 @@ fn listening_before_start_does_not_block_loading(cx: &mut TestAppContext) {
         on_faces_changed(cx, |_| {});
         assert!(!cx.has_global::<Plugins>());
     });
+}
+
+/// 埋め込みのプラグインを先に読み込んでも、設定のテーマの変化を見張る（どの入口でも 1 回だけ登録する）。
+#[gpui::test]
+fn the_theme_is_followed_whichever_loads_first(cx: &mut TestAppContext) {
+    let dir = plugin_dir("themed-first", "com.example.themed-first", "");
+    fs::create_dir_all(dir.join("themes")).unwrap();
+    fs::write(
+        dir.join("themes/ocean.toml"),
+        "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n",
+    )
+    .unwrap();
+    cx.update(|cx| {
+        load_bundled(cx);
+        load_now(&dir, Source::Dev, cx);
+        let choice = preferences::ThemeChoice::plugin("com.example.themed-first/ocean").unwrap();
+        cx.default_global::<preferences::State>()
+            .current
+            .plugin_theme = choice;
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|cx| design::Theme::current(cx).background),
+        0x0a1420ff
+    );
+}
+
+/// プラグインのテーマを設定で選ぶと、今のテーマになる。組み込みに戻すと、組み込みの色に戻る。テーマはプラグインの
+/// コードが止まっても残り、無効にしたプラグインのものは出さない。
+#[gpui::test]
+fn a_chosen_plugin_theme_becomes_the_current_theme(cx: &mut TestAppContext) {
+    let dir = plugin_dir(
+        "themed",
+        "com.example.themed",
+        "nyaw.page { title = \"x\", render = function() error(\"boom\") end }",
+    );
+    fs::create_dir_all(dir.join("themes")).unwrap();
+    fs::write(
+        dir.join("themes/ocean.toml"),
+        "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n",
+    )
+    .unwrap();
+    let choose = |choice, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            cx.default_global::<preferences::State>()
+                .current
+                .plugin_theme = choice;
+            notify("com.example.themed", cx);
+            design::Theme::current(cx).background
+        })
+    };
+    cx.update(|cx| load_now(&dir, Source::Dev, cx));
+    let names: Vec<_> = cx.update(|cx| {
+        (themes(cx).into_iter())
+            .map(|t| (t.name, t.title, t.plugin))
+            .collect()
+    });
+    // どのプラグインのテーマかを選ぶ画面に出せるよう、プラグインの名前も持つ。
+    let want = (
+        "com.example.themed/ocean".into(),
+        "Ocean".into(),
+        "Test".into(),
+    );
+    assert_eq!(names, [want]);
+    let ocean = preferences::ThemeChoice::plugin("com.example.themed/ocean").unwrap();
+    assert_eq!(choose(ocean, cx), 0x0a1420ff);
+    assert_eq!(
+        choose(preferences::ThemeChoice::Standard, cx),
+        design::Theme::DARK.background
+    );
+    // ページの描画のエラーでコードが止まっても、テーマは残る。
+    cx.update(|cx| {
+        let _ = render("com.example.themed", &dir, cx);
+        assert!(list(cx)[0].error.is_some());
+    });
+    assert_eq!(choose(ocean, cx), 0x0a1420ff);
+}
+
+/// 利用者がプラグインを無効にしたら、そのプラグインの色のテーマを選んでいたときだけ、組み込みのテーマに戻す。
+#[gpui::test]
+fn disabling_a_plugin_returns_its_theme_to_standard(cx: &mut TestAppContext) {
+    let key = "com.example.theme-off";
+    let dir = plugin_dir("theme-off", key, "");
+    fs::create_dir_all(dir.join("themes")).unwrap();
+    fs::write(
+        dir.join("themes/ocean.toml"),
+        "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n",
+    )
+    .unwrap();
+    let target = || Target { key, dir: &dir };
+    let choose = |name: &str, cx: &mut App| {
+        let state = cx.default_global::<preferences::State>();
+        state.current.plugin_theme = preferences::ThemeChoice::plugin(name).unwrap();
+        state.changes.clear();
+    };
+    let changes = |cx: &mut App| cx.default_global::<preferences::State>().changes.clone();
+    cx.update(|cx| {
+        load_now(&dir, Source::Installed, cx);
+        enable(target(), &[], cx);
+        load_now(&dir, Source::Installed, cx);
+        // ほかのプラグインのテーマ（ID が前に重なるものも）を選んでいたら、そのままにする。
+        choose("com.example.theme-off-2/ocean", cx);
+        disable(target(), cx);
+        assert_eq!(changes(cx), []);
+        enable(target(), &[], cx);
+        load_now(&dir, Source::Installed, cx);
+        choose("com.example.theme-off/ocean", cx);
+        disable(target(), cx);
+        let standard = preferences::ThemeChoice::Standard;
+        assert_eq!(
+            changes(cx),
+            [preferences::Preference::PluginTheme(standard)]
+        );
+    });
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// プラグインの書体を設定で選ぶと、画面の本文の書体になる（無い文字は組み込みの書体で描く）。組み込みに戻すと戻る。
+#[gpui::test]
+fn a_chosen_plugin_font_becomes_the_ui_font(cx: &mut TestAppContext) {
+    let dir = plugin_dir("fonted", "com.example.fonted", "");
+    fs::create_dir_all(dir.join("fonts/mono")).unwrap();
+    let mono = include_bytes!("../../design/fonts/0xProto-Regular.ttf");
+    fs::write(dir.join("fonts/mono/Regular.ttf"), mono).unwrap();
+    let choose = |choice, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            cx.default_global::<preferences::State>()
+                .current
+                .plugin_font = choice;
+            notify("com.example.fonted", cx);
+            design::font::font()
+        })
+    };
+    cx.update(|cx| load_now(&dir, Source::Dev, cx));
+    let listed: Vec<_> =
+        cx.update(|cx| fonts(cx).into_iter().map(|f| (f.name, f.family)).collect());
+    assert_eq!(
+        listed,
+        [("com.example.fonted/mono".into(), "0xProto".into())]
+    );
+    let chosen = choose(
+        preferences::ThemeChoice::plugin("com.example.fonted/mono").unwrap(),
+        cx,
+    );
+    // 登録するときは、名前表の書体の名前を、プラグインと書体と中身で決まる名前に書き換える。
+    assert!(chosen.family.starts_with("nyaw-"), "{}", chosen.family);
+    assert!(chosen.fallbacks.is_some(), "無い文字は組み込みの書体で描く");
+    let standard = choose(preferences::ThemeChoice::Standard, cx);
+    assert_eq!(standard.family.as_ref(), design::font::FAMILY);
+}
+
+/// 1 回だけ `reply` を返す、ループバックの HTTP サーバー（オリジンと、受け取った要求の先頭）。
+fn http_server(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let handle = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 4096];
+        let n = stream.read(&mut buf).unwrap();
+        stream.write_all(reply.as_bytes()).unwrap();
+        String::from_utf8_lossy(&buf[..n]).into_owned()
+    });
+    (origin, handle)
+}
+
+/// 宣言したつなぐ先へ HTTP の要求を送り、応答を渡して関数を呼ぶ。宣言していない先へは送らない（呼んだところでエラー）。
+#[gpui::test]
+fn http_requests_go_only_to_declared_origins(cx: &mut TestAppContext) {
+    let (origin, server) = http_server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi");
+    let code = format!(
+        r#"
+local got = "none"
+nyaw.page {{ title = "Net", render = function()
+    return nyaw.ui.column {{
+        nyaw.ui.text(got, {{ id = "got-" .. got }}),
+        nyaw.ui.button {{ id = "fetch", label = "Fetch", on_press = function()
+            nyaw.http.request({{ url = "{origin}/hello", headers = {{ ["X-Test"] = "1" }} }}, function(r)
+                got = tostring(r.status) .. "-" .. r.body
+            end)
+        end }},
+        nyaw.ui.button {{ id = "elsewhere", label = "Elsewhere", on_press = function()
+            nyaw.http.request({{ url = "http://127.0.0.1:9/" }}, function() end)
+        end }},
+    }}
+end }}
+"#
+    );
+    let dir = plugin_dir("net", "com.example.net", &code);
+    let manifest = format!(
+        "id = \"com.example.net\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\nconnect = [\"{origin}\"]\n"
+    );
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    let cx = open(cx, &dir, "com.example.net");
+    assert!(cx.debug_bounds("got-none").is_some());
+    click(cx, "fetch");
+    let seen = server.join().unwrap();
+    assert!(seen.starts_with("GET /hello HTTP/1.1"), "{seen}");
+    for _ in 0..50 {
+        cx.run_until_parked();
+        if cx.debug_bounds("got-200-hi").is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        cx.debug_bounds("got-200-hi").is_some(),
+        "応答を渡して関数を呼ぶ"
+    );
+    click(cx, "elsewhere");
+    let error = cx.update(|_, cx| list(cx)[0].error.clone());
+    assert!(
+        error.is_some_and(|e| e.contains("connect")),
+        "宣言していない先は呼んだところでエラー"
+    );
+}
+
+/// つなぐ先を宣言していないプラグインには、`nyaw.http` が無い。
+#[gpui::test]
+fn plugins_without_origins_have_no_http(cx: &mut TestAppContext) {
+    let dir = plugin_dir("no-net", "com.example.no-net", "assert(nyaw.http == nil)");
+    cx.update(|cx| load_now(&dir, Source::Dev, cx));
+    assert_eq!(cx.update(|cx| list(cx)[0].error.clone()), None);
+}
+
+/// ループバックの WebSocket のサーバー: 受け取った文に `echo: ` を付けて返す（オリジン）。
+fn ws_server() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("ws://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut socket = tungstenite::accept(stream).unwrap();
+        while let Ok(message) = socket.read() {
+            if let tungstenite::Message::Text(t) = message {
+                let reply = tungstenite::Message::text(format!("echo: {t}"));
+                if socket.send(reply).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    origin
+}
+
+/// 宣言したつなぐ先へ WebSocket を開き、つながったら送り、受け取った文で関数を呼ぶ。閉じると閉じた知らせを渡す。
+#[gpui::test]
+fn websockets_open_send_receive_and_close(cx: &mut TestAppContext) {
+    let origin = ws_server();
+    let code = format!(
+        r#"
+local got = "none"
+local socket = nil
+nyaw.page {{ title = "Ws", render = function()
+    return nyaw.ui.column {{
+        nyaw.ui.text(got, {{ id = "ws-" .. got }}),
+        nyaw.ui.button {{ id = "open", label = "Open", on_press = function()
+            socket = nyaw.ws.connect("{origin}", {{
+                on_open = function() nyaw.ws.send(socket, "hi") end,
+                on_message = function(text) got = text:gsub("[^%w]", "_"); nyaw.ws.close(socket) end,
+                on_close = function() got = got .. "_closed" end,
+            }})
+        end }},
+    }}
+end }}
+"#
+    );
+    let dir = plugin_dir("ws", "com.example.ws", &code);
+    let manifest = format!(
+        "id = \"com.example.ws\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\nconnect = [\"{origin}\"]\n"
+    );
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    let cx = open(cx, &dir, "com.example.ws");
+    click(cx, "open");
+    for _ in 0..200 {
+        cx.executor().advance_clock(Duration::from_millis(40));
+        cx.run_until_parked();
+        if cx.debug_bounds("ws-echo__hi_closed").is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let error = cx.update(|_, cx| list(cx)[0].error.clone());
+    assert!(cx.debug_bounds("ws-echo__hi_closed").is_some(), "{error:?}");
+}
+
+/// `[oscquery]` を書いたプラグインは、自分の OSCQuery のサーバーを開き、登録したアドレスの OSC を受け取る。宣言して
+/// いないサービスへは送れない。読み込みの後には、アドレスを登録できない。
+#[gpui::test]
+fn oscquery_server_receives_registered_addresses(cx: &mut TestAppContext) {
+    let code = r#"
+local got = "none"
+nyaw.osc.listen("/avatar/parameters/x", function(args)
+    got = tostring(args[1]) .. "_" .. tostring(args[2])
+end)
+local empty = pcall(nyaw.osc.listen, "/a//b", function() end)
+local refused = "no"
+nyaw.page { title = "Osc", render = function()
+    return nyaw.ui.column {
+        nyaw.ui.text(got, { id = "got-" .. got }),
+        nyaw.ui.text(refused, { id = "refused-" .. refused }),
+        nyaw.ui.button { id = "try", label = "Try", on_press = function()
+            local send = pcall(nyaw.osc.send, "other", "/x")
+            local listen = pcall(nyaw.osc.listen, "/late", function() end)
+            refused = if not send and not listen and not empty then "yes" else "no"
+            nyaw.osc.send("nyaw-test-none-1", "/x", { 1 })
+            local big = string.rep("a", 1024)
+            local list = {}
+            for i = 1, 16 do list[i] = big end
+            local large = pcall(nyaw.osc.send, "nyaw-test-none-1", "/x", list)
+            if large then refused = "no" end
+            -- 8192 バイトちょうどのメッセージは送れる（アドレス 4、種類の並び 4、文字列 8184）。
+            local exact = pcall(nyaw.osc.send, "nyaw-test-none-1", "/x", { string.rep("a", 8180) })
+            if not exact then refused = "no" end
+        end },
+    }
+end }
+"#;
+    // 試験では LAN に開かず、mDNS で見つけた実機へも送らない。
+    net::oscquery::loopback_only();
+    let dir = plugin_dir("osc", "com.example.osc", code);
+    let manifest = "id = \"com.example.osc\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\n[oscquery]\nsend = [\"nyaw-test-none-*\"]\n";
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    let cx = open(cx, &dir, "com.example.osc");
+    let port = cx.update(|_, cx| {
+        let plugins = cx.global::<Plugins>();
+        let (_, server) = plugins.osc_servers.values().next().expect("a server");
+        let app = os::app().name;
+        assert_eq!(server.name(), format!("{app} Test-{}", server.osc_port()));
+        server.osc_port()
+    });
+    let packet = net::osc::encode(
+        "/avatar/parameters/x",
+        &[net::osc::Arg::Int(3), net::osc::Arg::Bool(true)],
+    )
+    .unwrap();
+    let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+    net::osc::send(addr, &[packet]).unwrap();
+    for _ in 0..200 {
+        cx.executor().advance_clock(Duration::from_millis(40));
+        cx.run_until_parked();
+        if cx.debug_bounds("got-3_true").is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let error = cx.update(|_, cx| list(cx)[0].error.clone());
+    assert!(cx.debug_bounds("got-3_true").is_some(), "{error:?}");
+    click(cx, "try");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("refused-yes").is_some());
+}
+
+/// 入力欄: 押すと入力でき、打った文字で `on_change` を呼ぶ。伏せた欄は値を出さない。Enter で `on_submit` を呼ぶ。
+/// `nyaw.storage` は読み直しても残り、`nyaw.bar.visible` でバーに出すかを決められる。
+#[gpui::test]
+fn inputs_storage_and_bar_visibility(cx: &mut TestAppContext) {
+    let code = r#"
+local name = nyaw.storage.get("name") or ""
+local secret = ""
+local sent = "none"
+nyaw.page { title = "Form", render = function()
+    return nyaw.ui.column {
+        nyaw.ui.input { id = "name", value = name, placeholder = "Name", on_change = function(v)
+            name = v
+            nyaw.storage.set("name", v)
+        end, on_submit = function(v) sent = v end },
+        nyaw.ui.input { id = "secret", value = secret, secret = true, on_change = function(v) secret = v end },
+        nyaw.ui.text(name, { id = "name-" .. name }),
+        nyaw.ui.text(sent, { id = "sent-" .. sent }),
+        nyaw.ui.text(secret, { id = "secret-" .. secret }),
+        nyaw.ui.button { id = "hide", label = "Hide", on_press = function() nyaw.bar.visible(false) end },
+        nyaw.ui.button { id = "show", label = "Show", on_press = function() nyaw.bar.visible(true) end },
+        nyaw.ui.button { id = "forget", label = "Forget", on_press = function()
+            nyaw.storage.set("name", nil)
+            error("after forgetting")
+        end },
+    }
+end }
+"#;
+    let dir = plugin_dir("form", "com.example.form", code);
+    let cx = open(cx, &dir, "com.example.form");
+    click(cx, "name");
+    cx.simulate_input("ab");
+    cx.simulate_keystrokes("backspace c enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("name-ac").is_some());
+    assert!(cx.debug_bounds("sent-ac").is_some());
+    click(cx, "secret");
+    cx.simulate_input("pw");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("secret-pw").is_some());
+    // 読み直しても、残した値を読める。
+    cx.update(|_, cx| {
+        let kept = &cx.global::<Plugins>().stored["com.example.form"];
+        assert!(kept.writable);
+        assert_eq!(kept.values.get("name").map(String::as_str), Some("ac"));
+        load_now(&dir, Source::Dev, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("name-ac").is_some());
+    // 呼んだ関数がエラーで止まっても、それまでに変えた値は残す。
+    click(cx, "forget");
+    cx.update(|_, cx| {
+        let kept = &cx.global::<Plugins>().stored["com.example.form"];
+        assert_eq!(kept.values.get("name"), None);
+        assert!(list(cx)[0].error.is_some());
+        load_now(&dir, Source::Dev, cx);
+    });
+    cx.run_until_parked();
+    // 固定していなくても、プラグインが出すと決めればバーに出る。隠せば、固定していても出ない。
+    assert!(cx.update(|_, cx| bar(cx).is_empty()));
+    click(cx, "show");
+    assert_eq!(cx.update(|_, cx| bar(cx).len()), 1);
+    cx.update(|_, cx| pin("com.example.form", true, cx));
+    click(cx, "hide");
+    assert!(cx.update(|_, cx| bar(cx).is_empty()));
+}
+
+/// 残した値は、プラグインを動かす前に読み、`init.luau` から読める。読めないファイルは、変えても上書きしない。
+#[gpui::test]
+fn stored_values_are_read_before_init(cx: &mut TestAppContext) {
+    let data = std::env::temp_dir().join(format!("nyaw-plugin-data-{}", std::process::id()));
+    let _ = os::remove_tree(&data);
+    os::replace_file(&data.join("com.example.kept.json"), r#"{"host":"custom"}"#).unwrap();
+    os::replace_file(&data.join("com.example.broken.json"), "{").unwrap();
+    let kept = plugin_dir(
+        "kept",
+        "com.example.kept",
+        r#"
+local host = nyaw.storage.get("host") or "none"
+nyaw.page { title = "Kept", render = function()
+    return nyaw.ui.column {
+        nyaw.ui.text(host, { id = "host-" .. host }),
+        nyaw.ui.button { id = "change", label = "Change", on_press = function()
+            for i = 1, 5 do nyaw.storage.set("host", "new" .. i) end
+        end },
+    }
+end }
+"#,
+    );
+    let broken = plugin_dir(
+        "broken",
+        "com.example.broken",
+        r#"nyaw.page { title = "B", render = function()
+    return nyaw.ui.button { id = "set", label = "Set", on_press = function() nyaw.storage.set("k", "v") end }
+end }"#,
+    );
+    cx.update(|cx| {
+        cx.set_global(Plugins {
+            data_dir: Some(data.clone()),
+            ..Plugins::default()
+        });
+        load_now(&broken, Source::Dev, cx);
+    });
+    let cx = open(cx, &kept, "com.example.kept");
+    assert!(cx.debug_bounds("host-custom").is_some());
+    // 変えた値は、最後の値がファイルに書かれる。
+    click(cx, "change");
+    cx.run_until_parked();
+    assert_eq!(
+        os::read_text(&data.join("com.example.kept.json")).unwrap(),
+        r#"{"host":"new5"}"#
+    );
+    // 読めなかったファイルは、変えても上書きしない。
+    cx.update(|_, cx| {
+        let stored = &cx.global::<Plugins>().stored;
+        assert!(!stored["com.example.broken"].writable);
+        assert!(stored["com.example.kept"].writable);
+    });
+    let _ = os::remove_tree(&data);
+}
+
+/// obs-websocket（v5）の代わりのサーバー: 認証を求め、名乗りの認証の文字列を確かめ、要求に答える。録画を切り替えたら、
+/// 状態の変化を知らせる。受け取った要求の種類を返す受け口に入れる。
+fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) {
+    use ::base64::Engine;
+    use sha2::Digest;
+    let b64 = |b: &[u8]| ::base64::engine::general_purpose::STANDARD.encode(b);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut socket = tungstenite::accept(stream).unwrap();
+        let send = |socket: &mut tungstenite::WebSocket<std::net::TcpStream>,
+                    v: serde_json::Value| {
+            socket
+                .send(tungstenite::Message::text(v.to_string()))
+                .unwrap();
+        };
+        send(
+            &mut socket,
+            serde_json::json!({ "op": 0, "d": { "rpcVersion": 1,
+                "authentication": { "challenge": "chal", "salt": "salt" } } }),
+        );
+        let secret = b64(&sha2::Sha256::digest(format!("{password}salt")));
+        let expected = b64(&sha2::Sha256::digest(format!("{secret}chal")));
+        while let Ok(message) = socket.read() {
+            let tungstenite::Message::Text(text) = message else {
+                continue;
+            };
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let d = &v["d"];
+            match v["op"].as_u64() {
+                Some(1) => {
+                    if d["authentication"] != expected {
+                        let _ = socket.close(None);
+                        break;
+                    }
+                    send(
+                        &mut socket,
+                        serde_json::json!({ "op": 2, "d": { "negotiatedRpcVersion": 1 } }),
+                    );
+                }
+                Some(6) => {
+                    let kind = d["requestType"].as_str().unwrap().to_string();
+                    let (ok, data) = match kind.as_str() {
+                        "GetRecordStatus" | "GetStreamStatus" => {
+                            (true, serde_json::json!({ "outputActive": false }))
+                        }
+                        "GetSceneList" => (
+                            true,
+                            serde_json::json!({ "currentProgramSceneName": "Main",
+                                "scenes": [{ "sceneName": "Break", "sceneIndex": 0 },
+                                           { "sceneName": "Main", "sceneIndex": 1 }] }),
+                        ),
+                        // 1 回の呼び出しで送れる数（16）より多い入力。
+                        "GetInputList" => {
+                            let inputs: Vec<_> = (1..=20)
+                                .map(|i| serde_json::json!({ "inputName": format!("In{i}") }))
+                                .collect();
+                            (true, serde_json::json!({ "inputs": inputs }))
+                        }
+                        "GetInputMute" => (true, serde_json::json!({ "inputMuted": false })),
+                        "StartRecord" | "SetCurrentProgramScene" | "SetInputMute" => {
+                            (true, serde_json::Value::Null)
+                        }
+                        // リプレイバッファーは有効にしていない。
+                        _ => (false, serde_json::Value::Null),
+                    };
+                    send(
+                        &mut socket,
+                        serde_json::json!({ "op": 7, "d": { "requestType": kind, "requestId": d["requestId"],
+                            "requestStatus": { "result": ok, "code": if ok { 100 } else { 604 } },
+                            "responseData": data } }),
+                    );
+                    if kind == "StartRecord" {
+                        send(
+                            &mut socket,
+                            serde_json::json!({ "op": 5, "d": { "eventType": "RecordStateChanged",
+                                "eventData": { "outputActive": true } } }),
+                        );
+                    }
+                    let _ = tx.send(kind);
+                }
+                _ => {}
+            }
+        }
+    });
+    (port, rx)
+}
+
+/// 例の OBS のコントローラーは、残した接続先へつなぎ、認証してから状態を読み、つながっている間だけバーに出る。
+/// シーンは OBS の画面と同じく上から並べ、録画のボタンで録画の開始を頼む。
+#[gpui::test]
+fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
+    let (port, requests) = fake_obs("secret");
+    let id = "net.chanfoo.nyaw.example.obs";
+    // 例のファイルを写し、つなぐ先を代わりのサーバーにする（例は、この PC の 4455 だけを書いている）。
+    let example = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/examples/obs"
+    ));
+    let code = fs::read_to_string(example.join("init.luau")).unwrap();
+    let dir = plugin_dir("obs", id, &code);
+    let manifest = format!(
+        "id = \"{id}\"\nname = \"OBS\"\nversion = \"1.0.0\"\napi = 1\nconnect = [\"ws://127.0.0.1:{port}\"]\n"
+    );
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    fs::create_dir_all(dir.join("locales")).unwrap();
+    for lang in ["en", "ja"] {
+        let file = format!("locales/{lang}.toml");
+        fs::copy(example.join(&file), dir.join(&file)).unwrap();
+    }
+    let (_, cx) = cx.add_window_view(move |window, cx| {
+        let values = storage::Values::from([
+            ("host".to_string(), "127.0.0.1".to_string()),
+            ("port".to_string(), port.to_string()),
+            ("password".to_string(), "secret".to_string()),
+            ("auto".to_string(), "1".to_string()),
+        ]);
+        let mut plugins = Plugins::default();
+        let kept = Stored {
+            values,
+            writable: true,
+        };
+        plugins.stored.insert(id.to_string(), kept);
+        cx.set_global(plugins);
+        load_now(&dir, Source::Dev, cx);
+        Host(
+            page_spec(1, id.to_string(), dir.clone(), "OBS".into(), |_, _| {}).build(2, window, cx),
+        )
+    });
+    let wait = |cx: &mut VisualTestContext, selector: &'static str| {
+        for _ in 0..300 {
+            cx.executor().advance_clock(Duration::from_millis(40));
+            cx.run_until_parked();
+            if cx.debug_bounds(selector).is_some() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    };
+    let error = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            list(cx)
+                .iter()
+                .find(|p| p.key == id)
+                .and_then(|p| p.error.clone())
+        })
+    };
+    assert!(wait(cx, "scene-2"), "{:?}", error(cx));
+    assert!(wait(cx, "mute-20"), "{:?}", error(cx));
+    assert!(cx.update(|_, cx| bar(cx).iter().any(|p| p.key == id)));
+    click(cx, "record");
+    let mut seen = Vec::new();
+    while let Ok(kind) = requests.recv_timeout(Duration::from_secs(5)) {
+        seen.push(kind.clone());
+        if kind == "StartRecord" {
+            break;
+        }
+    }
+    assert!(seen.contains(&"StartRecord".to_string()), "{seen:?}");
+    assert!(seen.contains(&"GetSceneList".to_string()), "{seen:?}");
+}
+
+/// 例の VRChat のチャットボックスは、読み込めて、送り先が見つからない間はそれを出して描ける（mDNS では探さない）。
+#[gpui::test]
+fn the_vrchat_chatbox_example_loads(cx: &mut TestAppContext) {
+    net::oscquery::loopback_only();
+    let dir = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/tests/vrchat-chatbox"
+    ));
+    let cx = open(cx, &dir, "net.chanfoo.nyaw.test.vrchat-chatbox");
+    let summary = cx.update(|_, cx| {
+        list(cx)
+            .into_iter()
+            .find(|p| p.key == "net.chanfoo.nyaw.test.vrchat-chatbox")
+    });
+    let summary = summary.expect("loaded");
+    assert_eq!(summary.error, None);
+    assert!(summary.permissions.contains(&"oscquery".to_string()));
+    assert!(cx.debug_bounds("message").is_some());
+    assert!(cx.debug_bounds("send").is_some());
 }

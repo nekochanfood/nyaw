@@ -13,6 +13,8 @@ use openvr_bindings as sys;
 mod app;
 mod client;
 mod input;
+#[cfg(windows)]
+mod mirror;
 
 use app::App;
 use client::Client;
@@ -50,6 +52,9 @@ pub(crate) fn connect() -> Result<Box<dyn VrBackend>, VrError> {
         .ok();
     Ok(Box::new(OpenVrBackend {
         system,
+        compositor,
+        #[cfg(windows)]
+        mirror: None,
         input,
         app,
         overlay: client.interface(sys::IVROverlay_Version)?,
@@ -60,6 +65,7 @@ pub(crate) fn connect() -> Result<Box<dyn VrBackend>, VrError> {
         fixed: HashMap::new(),
         shown: HashSet::new(),
         dashboard: false,
+        capturing: false,
         block_input: false,
         settings: client
             .interface(sys::IVRSettings_Version)
@@ -145,6 +151,11 @@ struct Textures {
 
 pub(crate) struct OpenVrBackend {
     system: *const sys::VR_IVRSystem_FnTable,
+    /// 合成の絵（[`VrBackend::mirror`]）を読むための関数表。
+    compositor: *const sys::VR_IVRCompositor_FnTable,
+    /// 合成の絵を写す D3D11 のデバイス（Windows。初めて読むときに作る）。
+    #[cfg(windows)]
+    mirror: Option<mirror::Mirror>,
     /// 利用不可であれば（manifest を登録できない等）コントローラは無し。
     input: Option<Input>,
     /// SteamVR のアプリとしての登録と自動起動（[`VrBackend::auto_launch`]）。
@@ -165,6 +176,7 @@ pub(crate) struct OpenVrBackend {
     shown: HashSet<u64>,
     /// 最後の poll で SteamVR のダッシュボードが表示されていたか。
     dashboard: bool,
+    capturing: bool,
     /// シーンのアプリ（ゲーム）への入力をブロック中（[`VrBackend::block_app_input`]）。
     block_input: bool,
     /// SteamVR の設定（入力ブロック機能を有効化する）。使用後は `None` にして、以降は変更しない。
@@ -306,7 +318,7 @@ impl OpenVrBackend {
     fn apply_visible(&self, id: u64) {
         let o = self.overlay();
         let e = unsafe {
-            if self.shown.contains(&id) && !self.dashboard {
+            if self.shown.contains(&id) && !self.dashboard && !self.capturing {
                 f(o.ShowOverlay)(id)
             } else {
                 f(o.HideOverlay)(id)
@@ -469,6 +481,7 @@ impl Drop for OpenVrBackend {
         for id in self.textures.keys().copied().collect::<Vec<_>>() {
             self.release(id);
         }
+        self.prepare_mirror(false);
         self.client.shutdown();
         // この後、フィールドの gpu が Vulkan のデバイスを破棄する。
     }
@@ -477,6 +490,82 @@ impl Drop for OpenVrBackend {
 impl VrBackend for OpenVrBackend {
     fn runtime(&self) -> Runtime {
         Runtime::OpenVr
+    }
+
+    fn eye_view(&self, eye: crate::Eye) -> Option<crate::EyeView> {
+        let e = match eye {
+            crate::Eye::Left => sys::EVREye_Eye_Left,
+            crate::Eye::Right => sys::EVREye_Eye_Right,
+        };
+        let to_head = pose_from(&unsafe { f(self.system().GetEyeToHeadTransform)(e) }.m);
+        let (mut l, mut r, mut t, mut b) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        unsafe { f(self.system().GetProjectionRaw)(e, &mut l, &mut r, &mut t, &mut b) };
+        // OpenVR Driver API: pfTop は下端 (-Y)、pfBottom は上端 (+Y)。
+        let (up, down) = (b, t);
+        let valid = l < r && down < up;
+        valid.then_some(crate::EyeView {
+            to_head,
+            left: l,
+            right: r,
+            up,
+            down,
+        })
+    }
+
+    #[cfg(windows)]
+    fn prepare_mirror(&mut self, active: bool) {
+        if active && self.mirror.is_none() {
+            self.mirror = mirror::Mirror::new(self.system()).ok();
+        }
+        if let Some(m) = &mut self.mirror {
+            m.prepare(unsafe { &*self.compositor }, active);
+        }
+    }
+
+    fn hide_for_capture(&mut self, hide: bool) {
+        if self.capturing != hide {
+            self.capturing = hide;
+            for &id in &self.shown {
+                self.apply_visible(id);
+            }
+        }
+    }
+
+    fn can_mirror(&self) -> bool {
+        cfg!(windows)
+    }
+
+    fn mirror(
+        &mut self,
+        eye: crate::Eye,
+        region: [f32; 4],
+    ) -> Result<(crate::MirrorImage, [f32; 4]), String> {
+        self.begin_mirror(eye, region)?()
+    }
+
+    fn begin_mirror(
+        &mut self,
+        eye: crate::Eye,
+        region: [f32; 4],
+    ) -> Result<crate::MirrorRead, String> {
+        let e = match eye {
+            crate::Eye::Left => sys::EVREye_Eye_Left,
+            crate::Eye::Right => sys::EVREye_Eye_Right,
+        };
+        #[cfg(windows)]
+        {
+            let compositor = unsafe { &*self.compositor };
+            if self.mirror.is_none() {
+                self.mirror = Some(mirror::Mirror::new(self.system())?);
+            }
+            let m = self.mirror.as_mut().expect("created above");
+            m.read(compositor, e, region)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (e, region, self.compositor);
+            Err("reading the composed image needs Windows (SteamVR offers only OpenGL here)".into())
+        }
     }
 
     fn fov(&self) -> Option<crate::Fov> {
@@ -1017,6 +1106,24 @@ fn matrix_from(pose: Pose) -> [[f32; 4]; 3] {
 
 #[cfg(test)]
 mod tests {
+    /// SteamVR が動いていれば、左目の見え方と合成の絵を読める（Windows）。`cargo test -p vr -- --ignored reads_the`。
+    #[test]
+    #[ignore = "needs SteamVR running with a headset"]
+    fn reads_the_composed_image() {
+        let mut vr = super::connect().expect("SteamVR is running");
+        vr.poll();
+        let view = vr.eye_view(crate::Eye::Left).expect("the eye view");
+        assert!(view.left < 0.0 && view.right > 0.0 && view.down < 0.0 && view.up > 0.0);
+        let image = vr.mirror(crate::Eye::Left, [0.0, 0.0, 1.0, 1.0]);
+        if cfg!(windows) {
+            let (image, _) = image.expect("the composed image");
+            assert!(image.width > 0);
+            assert_eq!(image.rgba.len(), (image.width * image.height * 4) as usize);
+        } else {
+            assert!(image.is_err());
+        }
+    }
+
     use super::*;
 
     /// 入力のアクションが一瞬取れなかったフレーム（ダッシュボードの出し入れで優先度を切り替えたとき）も、役割のデバイスへは

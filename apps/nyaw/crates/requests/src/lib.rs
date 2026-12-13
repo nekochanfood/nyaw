@@ -7,6 +7,7 @@ pub mod drive;
 pub mod images;
 mod input;
 pub mod link;
+pub mod press;
 pub mod tooltip;
 
 pub use drive::Motion;

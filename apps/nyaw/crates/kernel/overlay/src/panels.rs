@@ -48,6 +48,9 @@ impl Overlay {
             closed: false,
             hidden: false,
             hidden_self: false,
+            awaiting: None,
+            reveal_started: None,
+            streamed: false,
             pointer: None,
             animated: true,
             still: self.reduced_motion,
@@ -72,6 +75,7 @@ impl Overlay {
             wake: Transition::rest(1.0),
             pointed_at: Instant::now(),
             offset: Pose::IDENTITY,
+            shade: self.shade(false),
             dim: 0.0,
             dim_to: 0.0,
             opacity: 1.0,
@@ -435,12 +439,42 @@ impl Overlay {
     /// 向きは不変。位置は等倍設計（[`Self::set_grab_anchor`]）。親・持ち主追従中のパネルは基準のみ変更。
     pub fn move_grab_anchor(&mut self, id: PanelId, anchor: Pose) {
         let anchor = Pose::new(anchor.position * self.length_scale(id), anchor.orientation);
+        self.put_grab_anchor(id, anchor);
+    }
+
+    /// [`Self::move_grab_anchor`] と同じく基準を付け替える。基準は、パネルの今の幅に対する割合 `across`
+    /// （中心から右へ）の横位置。手で大きさを変えたパネルでも、中身の同じ点（キーボードのホームポジション）になる。
+    /// 基準の向きは今の基準のまま（無ければ回転なし）。
+    pub fn move_grab_anchor_across(&mut self, id: PanelId, across: f32) {
+        let p = &self.panels[id];
+        let orientation = p.grab_anchor.map_or(Quat::IDENTITY, |a| a.orientation);
+        let anchor = Pose::new(Vec3::X * (across * p.size.x), orientation);
+        self.put_grab_anchor(id, anchor);
+    }
+
+    /// 実寸の基準 `anchor` へ付け替え、今の基準（無ければ中心）のあった所に新しい基準が来るようにパネルを動かす。
+    /// パネルを動かしたときは、掴んでいる手が今の基準を持っているなら、手の持つ基準も付け替える（パネルが手の中で
+    /// 跳ねない）。親・持ち主追従中のパネルは動かさないので、手の持つ基準もそのまま（掴んでいる位置がずれない）。
+    fn put_grab_anchor(&mut self, id: PanelId, anchor: Pose) {
         let p = &mut self.panels[id];
-        let fixed = p.pose * p.grab_anchor.unwrap_or(Pose::IDENTITY);
-        if p.parent.is_none() && p.nav_bar_of.is_none() {
+        let before = p.grab_anchor.unwrap_or(Pose::IDENTITY);
+        let fixed = p.pose * before;
+        let moved = p.parent.is_none() && p.nav_bar_of.is_none();
+        if moved {
             p.pose = fixed * anchor.inverse();
         }
         p.grab_anchor = Some(anchor);
+        if !moved {
+            return;
+        }
+        for st in self.hands.values_mut() {
+            if let Some((panel, _, _, pivot, _)) = &mut st.dragging
+                && *panel == id
+                && *pivot == before.inverse()
+            {
+                *pivot = anchor.inverse();
+            }
+        }
     }
 
     /// グラブでリサイズ可能か（ダッシュボードのバーのようにサイズ固定のものは `false`）。
@@ -478,7 +512,12 @@ impl Overlay {
         self.dims.remove(&id);
         let p = &mut self.panels[id];
         p.dim = p.dim_to;
-        p.opacity = if p.closed || p.hidden { 0.0 } else { 1.0 };
+        // 絵を待っている間は、アニメーションを止めても見せない。
+        p.opacity = if p.closed || p.hidden || p.awaiting.is_some() {
+            0.0
+        } else {
+            1.0
+        };
         Self::present(vr, p, false);
     }
 
@@ -544,6 +583,12 @@ impl Overlay {
         self.hands.entry(hand).or_default().drag = width_m;
     }
 
+    /// `hand` のレーザーを、トリガーを離すまで描かない（カーソルは出したまま）。離しは手の入力で分かるため、戻す呼び出しは
+    /// 要らない。
+    pub fn hide_laser(&mut self, hand: Hand) {
+        self.hands.entry(hand).or_default().hide_laser = true;
+    }
+
     /// `hand` が運んでいるものを `carry` で表示する（[`Pointer::Drag`] パネル）。`None` で非表示。行き先の配信パネルを
     /// 指していればその面に張り付き、無ければコントローラの前で頭を向く。張り付き中はカーソルを残し、
     /// それ以外はカーソルとツールチップを隠す。
@@ -565,6 +610,7 @@ impl Overlay {
             return;
         }
         p.closed = true;
+        p.awaiting = None;
         self.retreat(id);
         // 子とナビバーは親と一緒にクローズする。
         let kids: Vec<PanelId> = self
@@ -661,7 +707,20 @@ impl Overlay {
         }
         let p = &mut self.panels[id];
         let to = if hidden { 0.0 } else { 1.0 };
-        if p.animates() && p.surface.has_texture() {
+        p.awaiting = None;
+        if !hidden {
+            p.reveal_started = Some(Instant::now());
+        }
+        if !hidden
+            && p.opacity == 0.0
+            && !p.streamed
+            && p.nav_bar_of.is_none()
+            && p.surface.has_texture()
+        {
+            // すぐにフェードインすると、隠す前の絵が一瞬見える。
+            self.animations.remove(&id);
+            p.awaiting = p.reveal_started;
+        } else if p.animates() && p.surface.has_texture() {
             let motion = if hidden { Motion::Exit } else { Motion::Enter };
             self.animations
                 .insert(id, (Animation::new(p.opacity, to, motion), Instant::now()));

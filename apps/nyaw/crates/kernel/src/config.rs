@@ -59,6 +59,10 @@ pub const UI_SCALE_MIN: f32 = 0.7;
 pub const UI_SCALE_MAX: f32 = 1.5;
 /// 倍率の刻み。
 pub const SCALE_STEP: f32 = 0.1;
+/// UI の明るさ（[`OverlayTable::brightness`]）の範囲と刻み。1 でそのまま（明るくはできない）。
+pub const BRIGHTNESS_MIN: f32 = overlay::BRIGHTNESS_MIN;
+pub const BRIGHTNESS_MAX: f32 = 1.0;
+pub const BRIGHTNESS_STEP: f32 = 0.05;
 /// カーソルの大きさの倍率（[`OverlayTable::cursor_scale`]）の範囲。刻みは [`SCALE_STEP`]。
 pub const CURSOR_SCALE_MIN: f32 = 0.5;
 pub const CURSOR_SCALE_MAX: f32 = 2.0;
@@ -182,6 +186,9 @@ pub struct OverlayTable {
     /// 腕時計を見ているとみなす角度（度）。頭の正面から時計までの角度がこれより小さいと、見ていない間の暗い表示（AOD）から
     /// 戻る。刻みは 5°（15°〜90°）。省略で `overlay::GAZE_ANGLE_DEG`。画面での切り替えはここへ書き戻される。
     pub gaze_angle_deg: Option<f32>,
+    /// UI の明るさ: 全パネルの色に掛ける倍率（[`BRIGHTNESS_MIN`]〜[`BRIGHTNESS_MAX`]、刻みは [`BRIGHTNESS_STEP`]）。
+    /// 省略で 1（そのまま）。画面での切り替えはここへ書き戻される。
+    pub brightness: Option<f32>,
 }
 
 /// `[kernel]`: カーネル自身が解釈する設定。

@@ -42,14 +42,14 @@ impl Render for LogoTest {
             .flex()
             .flex_col()
             .gap(px(spacing::LG))
-            .child(div().child(i18n::t(cx, "logo.current")))
+            .child(div().child(i18n::t(cx, "testing.logo.current")))
             .child(
                 row()
                     .gap(px(spacing::LG))
                     .child(design::logo(Logo::Full).height(px(64.)))
                     .child(design::logo(Logo::Mini).height(px(64.))),
             )
-            .child(div().child(i18n::t(cx, "logo.sizes")))
+            .child(div().child(i18n::t(cx, "testing.logo.sizes")))
             .children([16., 24., 32., 48., 64., 128., 256.].map(size_row));
         components::card_panel(&theme)
             .flex()

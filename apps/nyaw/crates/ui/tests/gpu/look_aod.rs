@@ -20,8 +20,8 @@ const PX: (u32, u32) = (
 /// 組み込みの 9 つのデザインと、例のプラグインの文字盤。
 const ROWS: usize = 11;
 const PLUGIN_FACES: [&str; 2] = [
-    "io.github.example.big-clock/big",
-    "io.github.example.analog/hands",
+    "net.chanfoo.nyaw.example.big-clock/big",
+    "net.chanfoo.nyaw.example.analog/hands",
 ];
 
 struct Stages;

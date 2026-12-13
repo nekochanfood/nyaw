@@ -74,6 +74,8 @@ impl Dashboard {
         // セットアップの後などに頼まれたら、チュートリアルを始める（`tutorial.rs`）。
         cx.observe_global::<PanelControl>(Self::follow_tutorial)
             .detach();
+        // QR コードリーダーの読み取りと結果のパネル（`qr.rs`）。
+        cx.observe_global::<PanelControl>(Self::follow_qr).detach();
         // 件数は未読通知数。
         cx.observe_global::<ui::notification::Read>(|this, cx| ui::notify(this.panel, cx))
             .detach();
@@ -94,12 +96,6 @@ impl Dashboard {
             if this.center_waiting && !this.hidden(cx) {
                 this.center_waiting = false;
                 this.dock_center(cx);
-            }
-            if this.stream_waiting.is_some()
-                && !this.hidden(cx)
-                && let Some(key) = this.stream_waiting.take()
-            {
-                this.switch_to(&key, cx);
             }
         })
         .detach();
@@ -177,7 +173,7 @@ impl Dashboard {
             outside: None,
             placement: None,
             prev_streams: Vec::new(),
-            prev_media: false,
+            prev_pins: Vec::new(),
             prev_update: false,
             prev_sep: false,
             overflow_menu: None,
@@ -187,10 +183,10 @@ impl Dashboard {
                 .try_global::<ui::notification::Center>()
                 .map_or(0, |c| c.asked),
             center_waiting: false,
-            stream_waiting: None,
             tutorial: None,
             tour_asked: cx.try_global::<ui::tour::Tour>().map_or(0, |t| t.asked),
             tour_waiting: false,
+            qr: qr::Reader::default(),
         }
     }
 
@@ -268,7 +264,7 @@ impl Dashboard {
     }
 
     /// 配信パネル `owner` のナビゲーションバーのタイトルから、同じ種類（`kind`。ディスプレイかアプリ）の配信の一覧を開く。
-    /// 選ぶとその配信に切り替わる（[`Self::activate`]）。
+    /// 選ぶと `owner` のまま、その配信に切り替わる（[`Self::switch_in`]）。
     pub(crate) fn open_stream_menu(
         &mut self,
         owner: PanelId,
@@ -340,11 +336,14 @@ impl Dashboard {
         }
         // 先にボタンを並べたモニターは、同じ項目にパネルを割り当てる。
         let listed = self.streams.iter_mut().find(|s| {
-            matches!(&s.target, Target::Screen(source)
+            matches!(&s.target, Target::Source(source)
                 if mirror_of(source, cx).is_some_and(|(id, _)| id == panel))
         });
         match listed {
-            Some(stream) => stream.target = Target::Panel(panel),
+            Some(stream) => {
+                stream.target = Target::Panel(panel);
+                stream.stashed = resident;
+            }
             None => self.streams.push(Stream {
                 key: stream_key(panel),
                 target: Target::Panel(panel),
@@ -372,56 +371,130 @@ impl Dashboard {
                 name: source.name.clone().into(),
                 icon: None,
                 stashed: true,
-                target: Target::Screen(source),
+                target: Target::Source(source),
             }));
         ui::notify(self.panel, cx);
     }
 
-    /// まだ配信パネルを作っていないモニター `source` のボタンがバーにあるか。
-    pub(crate) fn lists_screen(&self, source: &Source) -> bool {
+    /// まだ配信パネルを作っていない取得元 `source`（モニターや、パネルを譲った取得元）のボタンがバーにあるか。
+    pub(crate) fn lists_source(&self, source: &Source) -> bool {
         self.streams
             .iter()
-            .any(|s| matches!(&s.target, Target::Screen(listed) if listed.same_target(source)))
+            .any(|s| matches!(&s.target, Target::Source(listed) if listed.same_target(source)))
     }
 
-    /// バーの配信ボタン `key` を押した。パネルがあればドッキングと格納を切り替え、まだなければ常駐配信を作ってドッキングする。
+    /// バーの配信ボタン `key` を押した。パネルがあればドッキングと格納を切り替え、まだなければ配信パネルを作ってドッキングする
+    /// （モニターは常駐配信。パネルを譲ったウィンドウは、ほかのウィンドウと同じく常駐しない配信）。
     pub(crate) fn activate(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(stream) = self.streams.iter().find(|s| s.key.as_ref() == key) else {
             return;
         };
         match stream.target.clone() {
             Target::Panel(id) => self.toggle_stream(id, cx),
-            Target::Screen(source) => {
+            Target::Source(source) => {
+                let resident = source.kind == SourceKind::Screen;
+                let icon = stream.icon.clone();
+                // 常駐しない配信は、開くとすぐにはめる（はめていた配信は、閉じずにしまう）。
+                if !resident {
+                    self.stash_docked(cx);
+                }
                 let dashboard = Some(cx.weak_entity());
-                let spec = mirror_spec(source, None, dashboard, self.panel, true, true);
+                let spec = mirror_spec(source, icon, dashboard, self.panel, resident, true);
                 cx.default_global::<PanelControl>().spawns.push(spec);
             }
         }
     }
 
-    /// 配信のボタン `key` の配信を表示する（ナビゲーションバーのタイトルの一覧から選んだとき）。バーのボタンと違い、
-    /// ドッキング中の配信を押しても格納しない。ダッシュボードが隠れていれば出し、そのあとでドッキングする。
-    pub(crate) fn switch_to(&mut self, key: &str, cx: &mut Context<Self>) {
-        // ロックダウン中は、隠れたダッシュボードを出さない（出るのを待っていた切り替えも取りやめる）。
+    /// 配信パネル `owner` のナビゲーションバーのタイトルの一覧で、配信のボタン `key` を選んだ。新しいパネルを出さず、
+    /// `owner` のまま選んだ取得元に配信を切り替える（はめていても独立していても、パネルはその場に残る）。
+    /// - 選んだ取得元をほかのパネルが映していれば、そのパネルは閉じずに、`owner` が映していた取得元を映させて最小化する
+    ///   （同じ取得元を 2 枚で映さない）。バーでは、`owner` が映していた取得元のボタンがそのパネルを指す。
+    /// - バーでは、選んだ取得元のボタンが `owner` を指す（はめていれば、強調するボタンが移る）。ほかに映しているパネルが
+    ///   無ければ、`owner` が映していた取得元のボタンは、パネルを作る前のボタンとしてバーに残す（押せば、また開ける）。
+    ///
+    /// ロックダウン中は切り替えない。
+    pub(crate) fn switch_in(&mut self, owner: PanelId, key: &str, cx: &mut Context<Self>) {
         if cx.global::<PanelControl>().settings.lockdown {
-            self.stream_waiting = None;
             return;
         }
-        let Some(stream) = self.streams.iter().find(|s| s.key.as_ref() == key) else {
+        let Some(at) = self.streams.iter().position(|s| s.key.as_ref() == key) else {
             return;
         };
-        let docked = stream
+        let chosen = &self.streams[at];
+        if chosen.panel() == Some(owner) {
+            return;
+        }
+        let source = match &chosen.target {
+            Target::Source(source) => source.clone(),
+            // 起動を待っている（まだウィンドウが無い）パネルは、映すものが無いので切り替えない。
+            Target::Panel(panel) => match source_of(*panel, cx) {
+                Some(source) => source,
+                None => return,
+            },
+        };
+        let Some(mirror) = mirror_view(owner, cx) else {
+            return;
+        };
+        let name = chosen.name.clone();
+        let previous = source_of(owner, cx).filter(Source::concrete);
+        let from = self.streams.iter().position(|s| s.panel() == Some(owner));
+        // 選んだ取得元を映しているほかのパネル。
+        let replaced = chosen
             .panel()
-            .is_some_and(|id| ui::docked_panel(cx) == Some(id));
-        if self.hidden(cx) {
-            // ドッキング中の配信は、ダッシュボードと一緒に出る。
-            if !docked {
-                self.stream_waiting = Some(stream.key.clone());
+            .or_else(|| mirror_of(&source, cx).map(|(id, _)| id))
+            .filter(|&id| id != owner);
+        // ほかのパネルは閉じずに、`owner` が映していた取得元と入れ替えて最小化する（同じ取得元を 2 枚で映さない）。
+        // 入れ替えるものが無い（起動を待っていた）か、バーにボタンが無いパネルからなら、ほかのパネルを閉じる。
+        let minimized = match (replaced, &previous, from) {
+            (Some(replaced), Some(previous), Some(from)) => match mirror_view(replaced, cx) {
+                Some(view) => {
+                    let _ = view.update(cx, |m, cx| m.switch_source(previous.clone(), cx));
+                    ui::retitle(replaced, self.streams[from].name.clone(), cx);
+                    Some(replaced)
+                }
+                None => None,
+            },
+            _ => None,
+        };
+        if let Some(replaced) = replaced
+            && minimized.is_none()
+        {
+            close_mirror(replaced, cx);
+        }
+        let _ = mirror.update(cx, |m, cx| m.switch_source(source, cx));
+        ui::retitle(owner, name, cx);
+        let stashed = from.is_some_and(|i| self.streams[i].stashed);
+        let chosen = &mut self.streams[at];
+        chosen.target = Target::Panel(owner);
+        chosen.stashed = stashed;
+        if let Some(from) = from {
+            let stream = &mut self.streams[from];
+            match (minimized, previous) {
+                (Some(replaced), _) => stream.target = Target::Panel(replaced),
+                (None, Some(previous)) => {
+                    stream.target = Target::Source(previous);
+                    stream.stashed = true;
+                }
+                (None, None) => {
+                    self.streams.remove(from);
+                }
             }
-            show(self.panel, cx);
+        }
+        if let Some(replaced) = minimized {
+            self.stash(replaced, cx);
+        }
+        ui::notify(self.panel, cx);
+    }
+
+    /// まだパネルを作っていない取得元のうち、閉じたウィンドウ `closed` のボタンをバーから外す。
+    pub(crate) fn forget_sources(&mut self, closed: &[Source], cx: &mut Context<Self>) {
+        let before = self.streams.len();
+        self.streams.retain(|s| {
+            !matches!(&s.target, Target::Source(listed)
+                if listed.kind == SourceKind::Window && closed.iter().any(|c| c.same_target(listed)))
+        });
+        if self.streams.len() != before {
             ui::notify(self.panel, cx);
-        } else if !docked {
-            self.activate(key, cx);
         }
     }
 
@@ -836,9 +909,18 @@ fn watch_windows(cx: &mut Context<Dashboard>) {
                 .filter(|s| !known.iter().any(|k| k.same_target(s)))
                 .cloned()
                 .collect();
+            // 閉じたウィンドウ。パネルを作る前のボタン（パネルを譲った取得元）を外す。
+            let closed: Vec<Source> = known
+                .iter()
+                .filter(|k| !now.iter().any(|s| s.same_target(k)))
+                .cloned()
+                .collect();
             known = now;
             if this.upgrade().is_none() {
                 return;
+            }
+            if !closed.is_empty() {
+                let _ = this.update(cx, |d, cx| d.forget_sources(&closed, cx));
             }
             if !opened.is_empty() {
                 cx.update(|cx| windows_opened(opened, &this, cx));
@@ -887,6 +969,11 @@ fn quick_settings_width(time_width: f32, count: Option<f32>) -> f32 {
         + count.map_or(0.0, |w| spacing::SM + font_size::LG + spacing::XS + w)
 }
 
+/// プラグイン `key` のバーのボタンの id（[`Entering`] のキーも同じ）。
+fn plugin_button_id(key: &str) -> SharedString {
+    format!("dashboard-plugin-{key}").into()
+}
+
 /// ダッシュボードで開いた配信。
 #[derive(Clone)]
 pub(crate) struct Stream {
@@ -902,11 +989,11 @@ pub(crate) struct Stream {
 }
 
 impl Stream {
-    /// 配信パネル。まだ一度も開いていないモニターは `None`。
+    /// 配信パネル。まだパネルを作っていない取得元は `None`。
     pub(crate) fn panel(&self) -> Option<PanelId> {
         match self.target {
             Target::Panel(id) => Some(id),
-            Target::Screen(_) => None,
+            Target::Source(_) => None,
         }
     }
 }
@@ -915,8 +1002,9 @@ impl Stream {
 #[derive(Clone)]
 pub(crate) enum Target {
     Panel(PanelId),
-    /// まだ配信パネルを作っていないモニター。
-    Screen(Source),
+    /// まだ配信パネルを作っていない取得元。起動時に並べたモニターと、タイトルの一覧で配信を切り替えたときに
+    /// パネルを譲った元の取得元（[`Dashboard::switch_in`]）。
+    Source(Source),
 }
 
 /// バーの区切り線の高さ（px）。
@@ -945,7 +1033,8 @@ impl Render for Dashboard {
             .get(&self.panel)
             .is_some_and(|p| p.status.hidden);
         enter.begin(hidden, now_at);
-        // ボタンの左からの配置順: メニュー 0・クイック設定 1・再生中・ランチャー・アップデート・区切り線＋配信。
+        // ボタンの左からの配置順: メニュー 0・クイック設定 1・プラグイン・ランチャー・QR コードリーダー・アップデート・
+        // 区切り線＋配信。
         let streams_now = with_leaving(
             self.streams.clone(),
             &self.prev_streams,
@@ -954,11 +1043,6 @@ impl Render for Dashboard {
             now_at,
         );
         self.prev_streams = streams_now.iter().map(|(s, _)| s.clone()).collect();
-        let has_media = cx.global::<PanelControl>().media.is_some();
-        let media_key = SharedString::from("dashboard-now-playing");
-        let media_exit = !has_media && self.prev_media && enter.start_exit(&media_key, now_at);
-        self.prev_media = has_media || media_exit;
-        let media = usize::from(self.prev_media);
         let sep_key = SharedString::from("dashboard-separator");
         let sep_now = streams_now.iter().any(|(_, leaving)| !leaving);
         let sep_exit = !sep_now && self.prev_sep && enter.start_exit(&sep_key, now_at);
@@ -968,10 +1052,19 @@ impl Render for Dashboard {
         let update_exit = !has_update && self.prev_update && enter.start_exit(&update_key, now_at);
         self.prev_update = has_update || update_exit;
         let update = usize::from(self.prev_update);
-        // 固定したプラグインのボタンは、再生中のボタンの後に並ぶ（以降の子の番号がその数だけずれる）。
-        let pinned = plugins::bar(cx);
+        // QR コードリーダーのボタンは、枠の中を写し取れるランタイムでだけ、ランチャーの右に常に置く。
+        let qr = usize::from(cx.global::<PanelControl>().capture_available);
+        // プラグインのボタンは、クイック設定の後に並ぶ（以降の子の番号がその数だけずれる）。
+        let pinned = with_leaving(
+            plugins::bar(cx),
+            &self.prev_pins,
+            |p| plugin_button_id(&p.key),
+            &mut enter,
+            now_at,
+        );
+        self.prev_pins = pinned.iter().map(|(p, _)| p.clone()).collect();
         let pins = pinned.len();
-        let stream_slot = 3 + media + pins + update;
+        let stream_slot = 3 + pins + qr + update;
         let theme = Theme::current(cx);
         let current = self.current(cx);
         // 選択中の表示は隠している間も変えない（[`ui::docked_panel`]）。
@@ -1041,7 +1134,7 @@ impl Render for Dashboard {
             LAST_BAR_PANEL.store(self.panel, std::sync::atomic::Ordering::Relaxed);
             let mut map = BAR_BUTTON_U.lock().unwrap();
             let entry = map.entry(self.panel).or_default();
-            if !self.prev_media {
+            if !self.prev_pins.iter().any(|p| p.key == plugins::NOW_PLAYING) {
                 entry.remove("now-playing");
             }
             if !monitor_tracked {
@@ -1092,14 +1185,19 @@ impl Render for Dashboard {
                 window,
             ))
         });
-        let page_button = |id: SharedString, glyph, tooltip: SharedString, page: Page| {
-            components::icon_button(&theme, id, glyph, tooltip, variant(page.clone()))
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle(page.clone(), cx)))
-        };
-        // プラグインの区画: バーに固定したプラグインのページ（固定した順）。
+        // `live` でなければ（消えていくもの）、押しても何もしない。
+        let page_button =
+            |id: SharedString, glyph, tooltip: SharedString, page: Page, live: bool| {
+                let button =
+                    components::icon_button(&theme, id, glyph, tooltip, variant(page.clone()));
+                let press = cx.listener(move |this, _, _, cx| this.toggle(page.clone(), cx));
+                button.when(live, |b| b.on_click(press))
+            };
+        // プラグインの区画: バーに固定したプラグインと、出すと決めたプラグインのページ（`plugins::bar` の順）。
         let plugin_buttons: Vec<AnyElement> = pinned
             .into_iter()
-            .map(|p| {
+            .enumerate()
+            .map(|(i, (p, leaving))| {
                 let page = Page::Plugin {
                     key: p.key.clone().into(),
                     dir: p.dir,
@@ -1108,8 +1206,21 @@ impl Render for Dashboard {
                     .and_then(plugins::icon)
                     .unwrap_or(&icons::PUZZLE_PIECE);
                 let tooltip = p.page.unwrap_or(p.name);
-                let id = format!("dashboard-plugin-{}", p.key);
-                page_button(id.into(), glyph, tooltip.into(), page).into_any_element()
+                let id = plugin_button_id(&p.key);
+                let t = if leaving {
+                    enter.progress_out(&id, now_at)
+                } else {
+                    enter.progress(&id, 2 + i, now_at)
+                };
+                // 撮影の台本が名前で押すボタン。
+                let track = (p.key == plugins::NOW_PLAYING).then_some("now-playing");
+                let button = page_button(id, glyph, tooltip.into(), page, !leaving);
+                slide_in(
+                    t,
+                    components::BUTTON_HEIGHT,
+                    track_bar_button(self.panel, track, button),
+                )
+                .into_any_element()
             })
             .collect();
         let mirror = page_button(
@@ -1117,38 +1228,35 @@ impl Render for Dashboard {
             &icons::DOTS_NINE,
             i18n::t(cx, "dashboard.launcher"),
             Page::Launcher,
+            true,
         );
-        // 再生中の画面は、同梱のプラグインのページ。
-        let now_playing = page_button(
-            "dashboard-now-playing".into(),
-            &icons::PLAYLIST,
-            i18n::t(cx, "dashboard.now_playing"),
-            Page::Plugin {
-                key: plugins::NOW_PLAYING.into(),
-                dir: plugins::bundled_dir("now-playing"),
-            },
-        );
-        let t = if has_media {
-            enter.progress(&media_key, 2, now_at)
-        } else if media_exit {
-            enter.progress_out(&media_key, now_at)
-        } else {
-            Slide::SHOWN
-        };
-        let now_playing = slide_in(
-            t,
-            components::BUTTON_HEIGHT,
-            track_bar_button(self.panel, Some("now-playing"), now_playing),
-        );
-        let t = enter.progress(&"dashboard-launcher".into(), 2 + media + pins, now_at);
+        let t = enter.progress(&"dashboard-launcher".into(), 2 + pins, now_at);
         let mirror = slide_in(
             t,
             components::BUTTON_HEIGHT,
             track_bar_button(self.panel, Some("launcher"), mirror),
         );
-        // 新規リリースがある場合のみ、ランチャーの右に強調色のボタンを表示。押下で設定のアップデート画面を開く。
+        let qr_button = (qr == 1).then(|| {
+            let key = SharedString::from("dashboard-qr");
+            let t = enter.progress(&key, 3 + pins, now_at);
+            let button = components::icon_button(
+                &theme,
+                key,
+                &icons::QR_CODE,
+                i18n::t(cx, "dashboard.qr"),
+                Variant::Default,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.start_qr(cx)));
+            slide_in(
+                t,
+                components::BUTTON_HEIGHT,
+                track_bar_button(self.panel, Some("qr"), button),
+            )
+        });
+        // 新規リリースがある場合のみ、ランチャー（と QR コードリーダー）の右に強調色のボタンを表示。押下で設定の
+        // アップデート画面を開く。
         let t = if has_update {
-            enter.progress(&update_key, 3 + media + pins, now_at)
+            enter.progress(&update_key, 3 + pins + qr, now_at)
         } else if update_exit {
             enter.progress_out(&update_key, now_at)
         } else {
@@ -1227,14 +1335,12 @@ impl Render for Dashboard {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle(Page::QuickSettings, cx))),
             ),
         );
-        // 左から: メニュー・クイック設定・再生中（メディア再生時のみ）・固定したプラグイン・ランチャー・アップデート（新規リリース時のみ）・
-        // 区切り線＋開いた配信。
+        // 左から: メニュー・クイック設定・プラグイン・ランチャー・QR コードリーダー（写し取れるときだけ）・アップデート
+        // （新規リリース時のみ）・区切り線＋開いた配信。
         let mut items: Vec<AnyElement> = vec![menu.into_any_element(), quick.into_any_element()];
-        if self.prev_media {
-            items.push(now_playing.into_any_element());
-        }
         items.extend(plugin_buttons);
         items.push(mirror.into_any_element());
+        items.extend(qr_button.map(IntoElement::into_any_element));
         if self.prev_update {
             items.push(update_button.into_any_element());
         }

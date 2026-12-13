@@ -272,7 +272,8 @@ impl Overlay {
                 si.sent = Some(px);
             }
             si.surface.show(vr, true, Some(face.x), face.x);
-            si.surface.present(vr, shown * p.opacity, 0.0, upload);
+            si.surface
+                .present(vr, shown * p.opacity, 1.0 - p.shade, upload);
             // 中身と同じ面に重ねると、深度で並べるランタイムで中身とちらつくので少し手前に置く。
             let lift = Pose::new(shift.extend(LIFT_STEP / 2.0), Quat::IDENTITY);
             si.surface.place(vr, p.pose * lift, None);

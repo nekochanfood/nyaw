@@ -1,0 +1,11 @@
+{
+  "title": "全般関連",
+  "icon": "BookOpen",
+  "pages": [
+    "requirements",
+    "license",
+    "network",
+    "performance",
+    "plugin-safety"
+  ]
+}

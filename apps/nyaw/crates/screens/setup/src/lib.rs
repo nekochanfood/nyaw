@@ -468,8 +468,12 @@ fn page(
         }
         Step::Hand => {
             let hands = [
-                (DominantHand::Left, "setup-hand-left", "settings.left"),
-                (DominantHand::Right, "setup-hand-right", "settings.right"),
+                (DominantHand::Left, "setup-hand-left", "settings.input.left"),
+                (
+                    DominantHand::Right,
+                    "setup-hand-right",
+                    "settings.input.right",
+                ),
             ];
             let choices = hands.map(|(hand, id, label)| {
                 let selected = now.dominant_hand == hand;
@@ -486,7 +490,7 @@ fn page(
         }
         Step::Accessibility => {
             // 操作中の値は部品が保持するため、ここに状態は不要。
-            let body = ui::prefs::accessibility(window, cx);
+            let body = ui::prefs::accessibility(panel, window, cx);
             choose(
                 &icons::PERSON_ARMS_SPREAD,
                 "setup.accessibility_title",
@@ -525,7 +529,7 @@ fn page(
                     true,
                     "setup-auto-launch-on",
                     &icons::ROCKET_LAUNCH,
-                    "settings.auto_launch",
+                    "settings.general.auto_launch",
                 ),
                 (
                     false,

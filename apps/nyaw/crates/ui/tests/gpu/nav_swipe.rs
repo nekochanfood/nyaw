@@ -84,14 +84,14 @@ fn screen(emu: &Emu, x: f32, y: f32) -> Vec2 {
     emu.run(move |e| e.project(world)).expect("in view")
 }
 
-/// Holds the trigger at panel pixel (700, 400), optionally waits, moves left by 400px over ~20 frames, releases.
+/// Holds the trigger at panel pixel (100, 400), optionally waits, moves right by 400px over ~20 frames, releases.
 fn swipe(emu: &Emu, hold: Duration) {
-    emu.point(Some(screen(emu, 700.0, 400.0)));
+    emu.point(Some(screen(emu, 100.0, 400.0)));
     std::thread::sleep(Duration::from_millis(100));
     emu.button(Button::Trigger, true);
     std::thread::sleep(hold);
     for i in 1..=20 {
-        emu.point(Some(screen(emu, 700.0 - 20.0 * i as f32, 400.0)));
+        emu.point(Some(screen(emu, 100.0 + 20.0 * i as f32, 400.0)));
         std::thread::sleep(Duration::from_millis(12));
     }
     emu.button(Button::Trigger, false);

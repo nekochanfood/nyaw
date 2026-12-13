@@ -14,7 +14,7 @@ impl KeyboardTest {
         PanelSpec::spawn(from, |id, _, cx| Self::new(id, cx))
             .in_view(Pose::new(Vec3::new(0., 0.23, -0.85), Quat::IDENTITY))
             .sized(Vec2::new(0.96, 0.66), (1600, 1100))
-            .titled("keyboard.title")
+            .titled("testing.keyboard.title")
     }
 
     pub fn new(panel: PanelId, cx: &mut Context<Self>) -> Self {
@@ -71,7 +71,7 @@ impl Render for KeyboardTest {
                 cx.notify();
             }))
             .child(if self.text.is_empty() {
-                i18n::t(cx, "keyboard.type_hint")
+                i18n::t(cx, "testing.keyboard.type_hint")
             } else {
                 self.text.clone().into()
             });

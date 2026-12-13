@@ -7,8 +7,8 @@ use gpui::TestAppContext;
 use kernel::PanelId;
 use testkit::Driver;
 
-const COUNTER: &str = "io.github.example.counter";
-const BUTTON: &str = "dashboard-plugin-io.github.example.counter";
+const COUNTER: &str = "net.chanfoo.nyaw.example.counter";
+const BUTTON: &str = "dashboard-plugin-net.chanfoo.nyaw.example.counter";
 
 fn wrist(cx: &mut gpui::Context<Wrist>) -> Wrist {
     let example = concat!(

@@ -11,6 +11,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import {
   DEVICE_VALUES,
   type DocDevice,
+  ENV_AXES,
   type DocEnv,
   type DocOs,
   type DocRuntime,
@@ -93,7 +94,8 @@ function EnvChip<K extends EnvAxis>({
           aria-label={`${ariaLabel}: ${current.short}`}
           data-env-trigger={axis}
           className={cx(
-            "relative inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full bg-card px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-neutral-text select-none sm:gap-1.5 sm:px-3",
+            CHIP,
+            "cursor-pointer",
             "transition-colors duration-(--duration-slow) ease-out hover:bg-control-on-background data-popup-open:bg-control-on-background motion-reduce:transition-none",
             // モバイルでも 40px 以上のタップ領域を確保する
             "after:absolute after:-inset-y-1 after:inset-x-0",
@@ -131,16 +133,9 @@ function EnvChip<K extends EnvAxis>({
   );
 }
 
-/**
- * ページ内で違いが出る環境軸（OS / WM / VR ランタイム / コントローラ）だけを表示するスイッチャーバー。
- * 選んだ値は `localStorage` に保存され、ドキュメント全体で同期する。
- * WM は Linux を選んだときだけ表示し、Windows 利用者に無関係な選択肢を見せない
- */
-export function EnvBar({ axes, className }: { axes: readonly EnvAxis[]; className?: string }) {
+/** 環境軸ごとの選択肢（チップとメニューの名前、アイコン） */
+function useEnvOptions() {
   const t = useT("docs");
-  const env = useDocEnv();
-  if (axes.length === 0) return null;
-
   const osOptions: readonly Option<DocOs>[] = OS_VALUES.map((value) => ({
     value,
     short: value === "windows" ? "Windows" : "Linux",
@@ -180,6 +175,42 @@ export function EnvBar({ axes, className }: { axes: readonly EnvAxis[]; classNam
     ...deviceLabels[value],
   }));
 
+  return { osOptions, wmOptions, runtimeOptions, deviceOptions };
+}
+
+/** 軸のチップに添えるアイコン。OS は選んだ OS のロゴ、コントローラは手かコントローラ */
+function axisIcon(axis: EnvAxis, value: string) {
+  switch (axis) {
+    case "os":
+      return <OsGlyph os={value as DocOs} className="size-3.5" />;
+    case "wm":
+      return <Desktop aria-hidden size={14} weight="bold" />;
+    case "runtime":
+      return <Goggles aria-hidden size={14} weight="bold" />;
+    case "device":
+      return value === "hand" ? (
+        <Hand aria-hidden size={14} weight="bold" />
+      ) : (
+        <GameController aria-hidden size={14} weight="bold" />
+      );
+  }
+}
+
+/** チップの形（スイッチャーと、対象環境の表示で共通） */
+const CHIP =
+  "relative inline-flex min-h-8 items-center gap-1 rounded-full bg-card px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-neutral-text select-none sm:gap-1.5 sm:px-3";
+
+/**
+ * ページ内で違いが出る環境軸（OS / WM / VR ランタイム / コントローラ）だけを表示するスイッチャーバー。
+ * 選んだ値は `localStorage` に保存され、ドキュメント全体で同期する。
+ * WM は Linux を選んだときだけ表示し、Windows 利用者に無関係な選択肢を見せない
+ */
+export function EnvBar({ axes, className }: { axes: readonly EnvAxis[]; className?: string }) {
+  const t = useT("docs");
+  const env = useDocEnv();
+  const { osOptions, wmOptions, runtimeOptions, deviceOptions } = useEnvOptions();
+  if (axes.length === 0) return null;
+
   return (
     <div data-env-bar className={cx("flex flex-wrap items-center gap-1.5", className)}>
       <span className="sr-only">{t("env_label")}</span>
@@ -189,7 +220,7 @@ export function EnvBar({ axes, className }: { axes: readonly EnvAxis[]; classNam
           ariaLabel={t("env_os")}
           value={env.os}
           options={osOptions}
-          icon={<OsGlyph os={env.os} className="size-3.5" />}
+          icon={axisIcon("os", env.os)}
         />
       )}
       {axes.includes("wm") && (
@@ -198,7 +229,7 @@ export function EnvBar({ axes, className }: { axes: readonly EnvAxis[]; classNam
           ariaLabel={t("env_wm")}
           value={env.wm}
           options={wmOptions}
-          icon={<Desktop aria-hidden size={14} weight="bold" />}
+          icon={axisIcon("wm", env.wm)}
           osOnly="linux"
         />
       )}
@@ -208,7 +239,7 @@ export function EnvBar({ axes, className }: { axes: readonly EnvAxis[]; classNam
           ariaLabel={t("env_runtime")}
           value={env.runtime}
           options={runtimeOptions}
-          icon={<Goggles aria-hidden size={14} weight="bold" />}
+          icon={axisIcon("runtime", env.runtime)}
         />
       )}
       {axes.includes("device") && (
@@ -217,15 +248,44 @@ export function EnvBar({ axes, className }: { axes: readonly EnvAxis[]; classNam
           ariaLabel={t("env_device")}
           value={env.device}
           options={deviceOptions}
-          icon={
-            env.device === "hand" ? (
-              <Hand aria-hidden size={14} weight="bold" />
-            ) : (
-              <GameController aria-hidden size={14} weight="bold" />
-            )
-          }
+          icon={axisIcon("device", env.device)}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * ページが対象にする環境（frontmatter の `target`）を、スイッチャーと同じ形のチップで示す。選べないので、
+ * キャレットとメニューは付けない
+ */
+export function EnvTarget({ target }: { target: Partial<DocEnv> }) {
+  const t = useT("docs");
+  const options = useEnvOptions();
+  const lists = {
+    os: options.osOptions,
+    wm: options.wmOptions,
+    runtime: options.runtimeOptions,
+    device: options.deviceOptions,
+  } as const;
+  const chips = ENV_AXES.flatMap((axis) => {
+    const value = target[axis];
+    const option =
+      value && (lists[axis] as readonly Option<string>[]).find((o) => o.value === value);
+    return option ? [{ axis, value: option.value, short: option.short }] : [];
+  });
+  if (chips.length === 0) return null;
+  return (
+    <div data-env-target className="flex flex-wrap items-center gap-1.5">
+      <span className="sr-only">{t("env_target")}</span>
+      {chips.map(({ axis, value, short }) => (
+        <span key={axis} className={CHIP}>
+          <span className="inline-flex shrink-0 text-neutral-text-low">
+            {axisIcon(axis, value)}
+          </span>
+          <span>{short}</span>
+        </span>
+      ))}
     </div>
   );
 }

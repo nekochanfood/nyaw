@@ -20,6 +20,8 @@ mod group_opacity;
 mod guide;
 mod intro_logo;
 mod keyboard;
+mod keyboard_hands;
+mod keyboard_shots;
 mod look;
 mod look_aod;
 mod look_nav_title;
@@ -30,6 +32,7 @@ mod novr_keys;
 mod panel_lod;
 mod rotation;
 mod round_clip;
+mod settings_hover;
 mod setup_intro;
 mod stress;
 mod stroke_caps;
@@ -56,6 +59,10 @@ fn report<T: Termination>(main: fn() -> T) -> ExitCode {
 
 type Case = (&'static str, fn() -> ExitCode);
 
+/// 名前をそのまま指定したときだけ実行するケース（レビュー用の記録など、検証ではないもの）。`keyboard` のような
+/// 部分一致の絞り込みや、絞り込みなしでは選ばない
+const EXACT: &[&str] = &["keyboard_hands", "keyboard_shots", "settings_hover"];
+
 const CASES: &[Case] = &[
     ("a11y", || report(a11y::main)),
     ("anim_cost", || report(anim_cost::main)),
@@ -70,6 +77,8 @@ const CASES: &[Case] = &[
     ("guide", || report(guide::main)),
     ("intro_logo", || report(intro_logo::main)),
     ("keyboard", || report(keyboard::main)),
+    ("keyboard_hands", || report(keyboard_hands::main)),
+    ("keyboard_shots", || report(keyboard_shots::main)),
     ("look", || report(look::main)),
     ("look_aod", || report(look_aod::main)),
     ("look_nav_title", || report(look_nav_title::main)),
@@ -80,6 +89,7 @@ const CASES: &[Case] = &[
     ("panel_lod", || report(panel_lod::main)),
     ("rotation", || report(rotation::main)),
     ("round_clip", || report(round_clip::main)),
+    ("settings_hover", || report(settings_hover::main)),
     ("setup_intro", || report(setup_intro::main)),
     ("stress", || report(stress::main)),
     ("stroke_caps", || report(stroke_caps::main)),
@@ -121,7 +131,13 @@ fn main() -> ExitCode {
     let cases: Vec<&str> = CASES
         .iter()
         .map(|(name, _)| *name)
-        .filter(|name| filters.is_empty() || filters.iter().any(|f| name.contains(f.as_str())))
+        .filter(|name| {
+            if EXACT.contains(name) {
+                filters.iter().any(|f| f == name)
+            } else {
+                filters.is_empty() || filters.iter().any(|f| name.contains(f.as_str()))
+            }
+        })
         .collect();
     // [`PARALLEL`] のケースを同時に実行する数。既定は 1（直列で、出力はそのまま流す）。2 以上では、出力をケースごとにまとめて終了時に出す
     let jobs = std::env::var("NYAW_GPU_JOBS")

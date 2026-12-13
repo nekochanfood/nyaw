@@ -59,6 +59,12 @@ const READ_WAIT: Duration = Duration::from_secs(5);
 /// 貼り付けの直列化。借用・送信・復元はこのロックを持ったまま行う。
 static SERIAL: Mutex<()> = Mutex::new(());
 
+/// 貼り付けの直列化を持つ（QR コードリーダーのコピーが、貼り付けの借用と復元のあいだにクリップボードを書き換えない
+/// ように。持っている間、貼り付けは待つ）。
+pub(crate) fn hold() -> impl Sized {
+    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// `text` を貼り付ける。`send` は、貼り付けを起こすキー（`Ctrl+V`）を送り、送れたかを返す。送れなかったとき、
 /// クリップボードを借りられないときや、Wayland の所有を確認できず復元を見送ったときは、エラーを返す。
 pub(super) fn paste(text: &str, send: impl FnOnce() -> SendResult) -> Result<(), Error> {

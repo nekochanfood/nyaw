@@ -20,7 +20,7 @@ impl Render for EmojiTest {
             .flex()
             .flex_col()
             .gap(px(spacing::LG))
-            .child(div().child(i18n::t(cx, "emoji.inline")))
+            .child(div().child(i18n::t(cx, "testing.emoji.inline")))
             .children([font_size::SM, font_size::MD, font_size::LG].map(|edge| {
                 div().text_size(px(edge)).child(design::emoji_text(
                     "Hello 😀! こんにちは 🐈❤️ — 👍🏽 👩‍💻 🇯🇵 1️⃣ 🏳️‍🌈",
@@ -30,9 +30,9 @@ impl Render for EmojiTest {
                 div()
                     .w(px(260.))
                     .debug_selector(|| "emoji-wrapped".into())
-                    .child(design::emoji_text(i18n::t(cx, "emoji.wrap"))),
+                    .child(design::emoji_text(i18n::t(cx, "testing.emoji.wrap"))),
             )
-            .child(design::emoji_text(i18n::t(cx, "emoji.fallback")))
+            .child(design::emoji_text(i18n::t(cx, "testing.emoji.fallback")))
             .child(
                 div()
                     .text_size(px(font_size::SM))
@@ -43,7 +43,7 @@ impl Render for EmojiTest {
             .flex_col()
             .gap(px(spacing::LG))
             .p(px(spacing::LG))
-            .child(div().child(i18n::t(cx, "emoji.icons")))
+            .child(div().child(i18n::t(cx, "testing.emoji.icons")))
             .child(
                 row()
                     .children([24., 40., 64.].map(|edge| design::emoji("🐈").size(px(edge))))
@@ -52,7 +52,7 @@ impl Render for EmojiTest {
                             &theme,
                             "emoji-heart",
                             "❤️",
-                            i18n::t(cx, "emoji.favorite"),
+                            i18n::t(cx, "testing.emoji.favorite"),
                             Variant::Default,
                         )
                         .debug_selector(|| "emoji-heart".into())

@@ -47,19 +47,21 @@ pub enum Variant {
     OnBackground,
     /// 背景のないボタン（画像上に配置する操作等）。通常は透明で、ホバー・押下時のみ背景色が付く。
     Ghost,
+    /// キーボードの地（`key_deck`）に配置する場合。キーと同じ色（`key*`）で、キーと並んで浮く。
+    Key,
 }
 
 /// 色の遷移: `from` から `to` へ `start` 時点から遷移中。`start` が `None` なら静止状態。
 #[derive(Clone, Copy)]
-struct Fade {
-    from: u32,
-    to: u32,
-    start: Option<Instant>,
+pub(crate) struct Fade {
+    pub(crate) from: u32,
+    pub(crate) to: u32,
+    pub(crate) start: Option<Instant>,
 }
 
 impl Fade {
     /// 現在の色と、遷移が継続中かどうか。
-    fn at(&self, now: Instant) -> (u32, bool) {
+    pub(crate) fn at(&self, now: Instant) -> (u32, bool) {
         let Some(start) = self.start else {
             return (self.to, false);
         };
@@ -109,8 +111,9 @@ fn scale_alpha(color: u32, opacity: f32) -> u32 {
     color & !0xff | alpha
 }
 
-/// 0xRRGGBBAA を OKLab 空間で混色する（アルファは線形補間）。
-pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
+/// 0xRRGGBBAA を OKLab 空間で混色する（アルファは線形補間）。`t` は 0〜1 に収め、NaN は 0（`a` のまま）として扱う。
+pub fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
     let lab = |c: u32| -> Oklab {
         let s: Srgb<f32> = Srgb::<u8>::from(c >> 8).into_format();
         Oklab::from_color(s)
@@ -382,6 +385,12 @@ fn base_button(theme: &Theme, id: SharedString, variant: Variant) -> Button {
             theme.control_on_background,
             theme.control_on_background_hover,
             theme.control_on_background_active,
+            theme.neutral_text,
+        ),
+        Variant::Key => (
+            theme.key,
+            theme.key_hover,
+            theme.key_active,
             theme.neutral_text,
         ),
         Variant::Ghost => (
@@ -841,17 +850,44 @@ pub fn status_icon(glyph: &'static crate::Icon, size: f32) -> impl IntoElement {
         .child(div().flex_none().child(crate::icon(glyph).size(px(drawn))))
 }
 
-/// オン / オフのスイッチ。押下時の処理は呼び出し側が `on_click` で付与する。
+/// オン / オフのスイッチ。押下時の処理は呼び出し側が `on_click` で付与する。ボタンと同じく、指したときと押したときに
+/// 効果音（[`crate::cue`]）を要求する（音を出さない見た目だけのものは [`switch_display`]）。
+///
+/// 形はスライダー（[`slider()`]）のハンドルにそろえて黄金比で決める。
+/// - ノブはスライダーのハンドルと同じ、高さ 20px、幅は高さの黄金比倍の、端が半円の横長。
+/// - ノブが動く範囲（全体からノブの周りの余白を除いた部分）の幅は、ノブの幅の黄金比倍。φ² = φ + 1 のため、
+///   移動距離はノブの高さと等しい。
+/// - ノブは `{id}-knob` で指せる。
 pub fn switch(theme: &Theme, id: impl Into<SharedString>, on: bool) -> Stateful<Div> {
-    let (w, h, pad) = (44.0, 24.0, 2.0);
-    let knob = h - pad * 2.0;
+    let id: SharedString = id.into();
+    let (move_id, hover_id) = (id.clone(), id.clone());
+    switch_display(theme, id, on)
+        .on_mouse_move(move |_, w, cx| crate::cue::hover(&move_id, w, cx))
+        .on_hover(move |h, w, cx| {
+            if *h {
+                crate::cue::hover(&hover_id, w, cx);
+            }
+        })
+        .on_mouse_down(MouseButton::Left, |_, w, cx| {
+            crate::cue::emit(crate::cue::Cue::Click, w, cx)
+        })
+}
+
+/// 効果音を出さない [`switch`]（見た目は同じ）。行全体が押せるボタンの中（[`switch_item`]。音は行が出す）や、押しても
+/// 変わらないスイッチに使う。
+pub fn switch_display(theme: &Theme, id: impl Into<SharedString>, on: bool) -> Stateful<Div> {
+    use std::f32::consts::GOLDEN_RATIO;
+    let pad = 2.0;
+    let knob = (slider::HANDLE_WIDTH, slider::HANDLE);
+    let lane = knob.0 * GOLDEN_RATIO;
+    let (w, h) = (lane + pad * 2.0, knob.1 + pad * 2.0);
     let id: SharedString = id.into();
     let knob = SwitchKnob {
         id: format!("{id}-knob").into(),
         on,
         size: knob,
         // ノブの移動距離。
-        travel: w - pad * 2.0 - knob,
+        travel: lane - knob.0,
         pad,
         track: (theme.groove, theme.accent_solid),
         knob_color: (theme.card, theme.on_accent),
@@ -873,7 +909,8 @@ pub fn switch(theme: &Theme, id: impl Into<SharedString>, on: bool) -> Stateful<
 struct SwitchKnob {
     id: SharedString,
     on: bool,
-    size: f32,
+    /// ノブの (幅, 高さ)。
+    size: (f32, f32),
     travel: f32,
     /// ノブ外側のパディング。
     pad: f32,
@@ -889,6 +926,7 @@ impl RenderOnce for SwitchKnob {
         let now = crate::drive::now();
         let animated = crate::drive::animated(cx);
         let to = if self.on { 1.0 } else { 0.0 };
+        let selector = self.id.clone();
         let state = window.use_keyed_state(self.id, cx, move |_, _| Transition::rest(to));
         state.update(cx, |t, _| t.go(to, Kind::Toggle, now, animated));
         let (at, moving) = state.read(cx).at(now);
@@ -908,9 +946,13 @@ impl RenderOnce for SwitchKnob {
             .bg(c(self.track))
             .child(
                 div()
+                    .debug_selector(move || selector.to_string())
                     .flex_none()
-                    .size(px(self.size))
+                    .w(px(self.size.0))
+                    .h(px(self.size.1))
                     .rounded(px(radius::FULL))
+                    // 既定のスーパーエリプスではなく、スライダーのハンドルと同じ半円の端にする。
+                    .circular_corners()
                     .bg(c(self.knob_color))
                     .ml(px(self.travel * at)),
             )
@@ -938,6 +980,27 @@ fn panel_shadow() -> Vec<gpui::BoxShadow> {
         spread_radius: px(0.0),
         inset: false,
     }]
+}
+
+/// 背景の上に置いた面を浮かせる影と、面の外側に沿う 1px の縁（`outline` の色）。面の色が背景に近いときに輪郭を
+/// 見せる。影なのでレイアウトは変えない（広がりと余白で切れることは design の AGENT.md を参照）。
+pub fn raised_shadow(outline: u32) -> Vec<gpui::BoxShadow> {
+    vec![
+        gpui::BoxShadow {
+            color: gpui::hsla(0.0, 0.0, 0.0, 0.35),
+            offset: point(px(0.0), px(2.0)),
+            blur_radius: px(8.0),
+            spread_radius: px(0.0),
+            inset: false,
+        },
+        gpui::BoxShadow {
+            color: gpui::rgba(outline).into(),
+            offset: point(px(0.0), px(0.0)),
+            blur_radius: px(0.0),
+            spread_radius: px(1.0),
+            inset: false,
+        },
+    ]
 }
 
 /// パネル全体の背景。角丸 `XL`、内部との間隔 `MD`（12）のため、内部カードの角丸は同心の `XL − MD = LG`。
@@ -1043,13 +1106,8 @@ pub fn nav_bar(
     let center_offset = lerp(-(NAV_BAR_HEIGHT - NAV_LINE_HEIGHT) / 2.0, 0.0, moved);
     // タイトルはバー左寄せ。長い場合もボタンに重ならないよう、右にボタン分の余白を確保して省略する。
     let buttons = (1 + trailing.len()) as f32 * (BUTTON_HEIGHT + spacing::SM) + spacing::SM;
-    // 押せるタイトルはボタンの形（右端のボタンと同じく縁から `SM`）。文字の左端は押せないタイトルと同じ `XL` に揃う。
-    // 左端にボタンがあれば、その右に `SM` 空けて続ける。
-    let title_left = if title.on_click.is_some() || !leading.is_empty() {
-        spacing::SM
-    } else {
-        spacing::XL
-    };
+    // タイトルはボタンの形で、右端のボタンと同じく縁から `SM`（左端にボタンがあれば、その右に `SM` 空けて続ける）。
+    // 押せないタイトルも背景のないまま左右の余白を同じにし、文字の位置を揃える（左端にボタンがなければ縁から `XL`）。
     let title = match title.on_click {
         Some(on_click) => div()
             .flex_1()
@@ -1071,6 +1129,7 @@ pub fn nav_bar(
         None => div()
             .flex_1()
             .min_w_0()
+            .px(px(spacing::LG))
             .truncate()
             .text_size(px(font_size::MD))
             .font_weight(FontWeight::BOLD)
@@ -1103,7 +1162,7 @@ pub fn nav_bar(
                             .opacity((grown * 2.0 - 1.0).clamp(0.0, 1.0))
                             .flex()
                             .items_center()
-                            .pl(px(title_left))
+                            .pl(px(spacing::SM))
                             .pr(px(buttons))
                             .text_color(rgba(theme.neutral_text))
                             .gap(px(spacing::SM))
@@ -1460,7 +1519,9 @@ pub fn switch_item(
     on: bool,
 ) -> Button {
     let mut b = inert(menu_item(theme, id, glyph, label));
-    b.base = b.base.child(switch(theme, format!("{id}-switch"), on));
+    b.base = b
+        .base
+        .child(switch_display(theme, format!("{id}-switch"), on));
     b
 }
 
@@ -1599,12 +1660,35 @@ pub fn select_popover(
     )
 }
 
+/// 操作のメニュー（[`menu_item`] の並び）のポップオーバー: [`select_popover`] と同一で、開いた要素の右下に右端を揃えて浮遊する。
+/// 一覧の行ごとに置く「…」ボタン（[`icon_button`] と `dots-three`）の子に配置する。行ごとに異なる `id` を渡す。
+pub fn menu_popover(
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+    id: impl Into<SharedString>,
+    open: bool,
+    items: impl IntoIterator<Item = Button>,
+    on_dismiss: impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    popover(
+        theme,
+        window,
+        cx,
+        id,
+        open,
+        Popover::BelowEnd,
+        items,
+        on_dismiss,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn popover(
     theme: &Theme,
     window: &mut Window,
     cx: &mut App,
-    id: &'static str,
+    id: impl Into<SharedString>,
     open: bool,
     place: Popover,
     items: impl IntoIterator<Item = Button>,
@@ -1613,6 +1697,7 @@ fn popover(
     use crate::animation::{Motion as Kind, Transition};
     let now = crate::drive::now();
     let animated = crate::drive::animated(cx);
+    let id: SharedString = id.into();
     let state = window.use_keyed_state(SharedString::from(format!("{id}-popover")), cx, |_, _| {
         Transition::rest(0.0)
     });
@@ -2172,6 +2257,15 @@ mod tests {
         // Ghost: 静止色は透明。ホバーへの遷移途中の背景は半透明であるべき。
         let mid = mix(0x80808000, 0x808080ff, 0.5);
         assert_eq!(mid & 0xff, 0x80, "{mid:08x}");
+    }
+
+    #[test]
+    fn mix_keeps_out_of_range_progress_at_the_ends() {
+        let (a, b) = (0x204060ff, 0xc0a08040);
+        assert_eq!(mix(a, b, -0.5), mix(a, b, 0.0));
+        assert_eq!(mix(a, b, 1.5), mix(a, b, 1.0));
+        assert_eq!(mix(a, b, f32::INFINITY), mix(a, b, 1.0));
+        assert_eq!(mix(a, b, f32::NAN), mix(a, b, 0.0));
     }
 
     #[test]

@@ -22,6 +22,8 @@ check true true apps/nyaw/crates/foundation/animation/durations.json
 check true true apps/nyaw/crates/design/fonts/0xProto-Regular.ttf
 check true true assets/logos/Logo_Full_Dark.svg
 check true true locales/ja/web.json locales/languages.json
+# プラグインの文言は、ウェブサイトの用語の辞書のテストが読む
+check true true apps/nyaw/plugins/examples/counter/locales/ja.toml
 check false true docs/en/index.mdx
 check true true .github/workflows/changes.yml
 # CI の補助スクリプトは、それぞれのテストで確かめる（判定の規則は changes ジョブが毎回テストする）

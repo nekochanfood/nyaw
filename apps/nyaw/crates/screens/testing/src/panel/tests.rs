@@ -177,7 +177,7 @@ fn plugins_are_listed_and_open_next_to_the_panel(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let at = cx
-        .debug_bounds("plugin-open-io.github.example.counter")
+        .debug_bounds("plugin-open-net.chanfoo.nyaw.example.counter")
         .unwrap()
         .center();
     cx.simulate_click(at, Modifiers::none());

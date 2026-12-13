@@ -3,6 +3,7 @@
 use requests::{InputSource, Motion, tooltip::Tooltips};
 
 use super::*;
+use std::collections::HashSet;
 
 /// ホバーのみの入力で再描画する間隔の下限（約 40Hz）。
 const HOVER_REDRAW: Duration = Duration::from_millis(25);
@@ -74,19 +75,25 @@ pub fn pump<B: VrBackend>(
             // 長押しでドラッグに遷移した。他パネルへ移動可能にするため、オーバーレイのキャプチャを解除する。
             kernel.release_capture(e.hand);
         }
-        // GPUI のマウスはウィンドウに 1 つ。この手が移動させたため、同じパネルのもう一方の手は
-        // 次の入力で必ず位置を再送出する（再送出しないと、押下がもう一方の手の位置に届いて押せない場合があった）。
+        // GPUI のマウスはウィンドウに 1 つ。この手が移動させたため、同じパネルのもう一方の手は、次の押下（押下中なら
+        // 次の移動）の前に位置を再送出する（再送出しないと、押下がもう一方の手の位置に届いて押せない場合があった）。
         if !input.is_empty() {
             for (&(panel, hand), b) in bridges.iter_mut() {
                 if panel == e.panel && hand != e.hand {
-                    b.rehover = true;
+                    b.displaced = true;
+                    // 退出で GPUI のマウスがウィンドウ外に移る。残った手の次の Move でホバーを戻す。
+                    if matches!(event, PointerEvent::Leave) && b.on_panel() {
+                        b.rehover = true;
+                    }
                 }
             }
         }
         gpui.extend(input.into_iter().map(|input| (e.panel, e.hand, input)));
     }
     for (&(panel, hand), b) in bridges.iter_mut() {
-        if kernel.desktop_streaming(panel) {
+        // パネルを隠すと Overlay が hover を直接外すため、次の tick に Leave が届かない。
+        // GPUI 側も退出させ、別の面を指したときに元のツールチップが残らないようにする。
+        if kernel.panel(panel).hidden || kernel.desktop_streaming(panel) {
             if b.on_panel() || b.pressed || b.touch.is_some() {
                 gpui.extend(
                     b.translate(PointerEvent::Leave, kernel.panel_pointer_mode(panel))
@@ -168,6 +175,15 @@ pub fn run_shell(
             let mut hover_pending = std::collections::HashSet::new();
             // 描画して読み戻しを発行したが、まだ結果を受け取っていないパネル。
             let mut collecting = std::collections::HashSet::new();
+            // 読み戻しを発行して、まだ受け取っていない絵が何枚目に描き始めた絵か（[`PanelState::received`] を数える）。
+            // GPUI は前に発行した読み戻しを次の描画か `collect` で返す。前のものがなければ、開いた直後と大きさを変えた
+            // 直後はいま描いた絵を返し、それ以外は発行だけして何も返さない。
+            let mut pending = HashMap::new();
+            // 読み戻しに失敗し、残ったかもしれない読み戻しをまだ捨てていないパネル。失敗した反復では待たず（後続の
+            // パネルを止めない）、次に描く前か、描かない反復で受け取って捨てる。
+            let mut discarding = std::collections::HashSet::new();
+            // 読み戻しの失敗が続いているパネル。続けて失敗する間は、毎フレームではなくふだんの間隔で描き直す。
+            let mut failing = HashSet::new();
             let mut render_sizes = HashMap::new();
             let limit = kernel
                 .max_overlays()
@@ -192,6 +208,7 @@ pub fn run_shell(
                     }
                 }
                 let mut inputs: HashMap<PanelId, Vec<(Hand, PlatformInput)>> = HashMap::new();
+                cx.update(|cx| sync_press(&mut bridges, cx));
                 let gpui_inputs = pump(&mut kernel, &mut bridges);
                 // アニメーションの描き直しの間隔は、ランタイムの待ち（vsync）が明けたこの時刻から数える。
                 cx.update(|cx| {
@@ -297,6 +314,11 @@ pub fn run_shell(
                     let forced = (!inputs.is_empty() && !hover_only)
                         || hover_due
                         || slots.drawn[panel].is_none();
+                    // ホバーの移動のためだけに描くフレーム。配送しても何も描き直しを頼まなければ（同じボタンの中で手ブレした
+                    // だけなど）、描かない（キーボードを指したまま毎フレーム全体を描き直していた）。
+                    let hover_forced = hover_due
+                        && (inputs.is_empty() || hover_only)
+                        && slots.drawn[panel].is_some();
                     if forced {
                         hover_pending.remove(&panel);
                     }
@@ -308,23 +330,32 @@ pub fn run_shell(
                             .and_then(|c| c.panels.get(&panel))
                             .is_some_and(|s| s.still)
                     });
-                    let idle_due = !forced
-                        && !still
+                    // 読み戻しの失敗が続くパネルは、静止したパネルでも絵が届くまでふだんの間隔で描き直す。
+                    let idle_ready = (!still || failing.contains(&panel))
                         && visible
                         && !kernel.desktop_showing(panel)
                         && due
-                        && idle_slot
                         && slots.drawn[panel].is_some_and(|t| t.elapsed() >= slots.idle[panel]);
+                    let idle_due = !forced && idle_ready && idle_slot;
                     idle_slot &= !idle_due;
                     let mut redraw = forced || idle_due;
                     let mut changed = false;
                     let mut asked = false;
                     let mut others = false;
                     let mut collected = false;
+                    // 返った絵が何枚目に描き始めた絵か。
+                    let mut from = None;
+                    // 発行した読み戻しを受け取れなかったか。
+                    let mut lost = false;
                     let Ok(frame) = cx.update_window(window, |_, window, cx| {
                         let t = Instant::now();
                         for (hand, input) in inputs {
                             dispatch_input(panel, hand, input, window, cx);
+                        }
+                        // ふだんの間隔の描き直し（読み戻しの再試行を含む）の期限が来ていれば、ホバーのためのフレームを
+                        // そのまま描く（アイドルの枠の空きは問わない。他のパネルに枠を取られて再試行が遅れないように）。
+                        if hover_forced && !idle_ready && !window.is_dirty() {
+                            redraw = false;
                         }
                         let before = cx
                             .try_global::<PanelControl>()
@@ -332,30 +363,35 @@ pub fn run_shell(
                             .map(|s| s.status.clone());
                         changed = sync_panel(&mut kernel, panel, cx);
                         redraw |= changed;
+                        let reveal_started = kernel.panel(panel).reveal_started;
+                        if slots.reveal_started[panel] != reveal_started {
+                            slots.reveal_started[panel] = reveal_started;
+                            // 出し直す前の絵は、次の描画や回収で返ってきても送らない。
+                            pending.remove(&panel);
+                            if collecting.remove(&panel) {
+                                discarding.insert(panel);
+                            }
+                            slots.drawn[panel] = None;
+                            redraw = true;
+                        }
                         let dropped =
                             std::mem::take(&mut cx.default_global::<PanelControl>().game_drops);
                         for source in dropped {
                             self::shell(cx).game_dropped(source, window, cx);
                         }
-                        // LOD・ポインタ状態・ドックヒント・角の線の色はそのパネル固有の状態。変更のたびに他パネルまで再描画させない。
+                        // パネル固有の状態（`control::shared_change`）の変更のたびに他パネルまで再描画させない。
                         let status = kernel.status(panel);
                         others = changed
-                            && before.is_none_or(|b| {
-                                PanelStatus {
-                                    lod: status.lod,
-                                    pointed: status.pointed,
-                                    dock_hint: status.dock_hint,
-                                    corner_held: status.corner_held,
-                                    ..b
-                                } != status
-                            });
+                            && before.is_none_or(|b| crate::control::shared_change(&b, &status));
                         // 部品のアニメーションは要求した時刻に、アプリが指定する間（テーマの切り替え中など）は毎フレーム
                         // 再描画する。
-                        let transitioning = cx.has_global::<Motion>()
+                        // 部品の要求で描くときは、頼んだビューだけを描く直前に通知する（`Motion::drawing`）。
+                        let due_motion = cx.has_global::<Motion>()
                             && cx
                                 .global_mut::<Motion>()
-                                .take_due(window.window_handle().window_id())
-                            || self::shell(cx).redraws_all(cx);
+                                .take_due(window.window_handle().window_id());
+                        redraw |= due_motion && visible;
+                        let transitioning = self::shell(cx).redraws_all(cx);
                         // 要求された再描画は非表示であれば破棄する（表示された瞬間に再描画する）。
                         asked = cx.has_global::<PanelControl>()
                             && cx
@@ -371,10 +407,14 @@ pub fn run_shell(
                                     .and_then(|c| c.panels.get(&panel))
                                     .is_some_and(|s| s.live))
                         {
-                            // ビューが描画ごとに変化する。GPUI が再描画するよう無効化する。`refresh` だと共有ビュー（Markdown 等）まで再描画するため、ルートのみ無効化する。
+                            // ビューが描画ごとに変化する。GPUI が再描画するよう無効化する。アプリが全体を描き直す間（テーマの
+                            // フェード）は、キャッシュしたビュー（Markdown・設定画面の子など）も色が変わるので `refresh` する。
+                            // それ以外は、`refresh` だと共有ビューまで再描画するため、ルートのみ無効化する。
                             match window.root::<PanelRoot>().flatten() {
-                                Some(root) => root.update(cx, |_, cx| cx.notify()),
-                                None => window.refresh(),
+                                Some(root) if !transitioning => {
+                                    root.update(cx, |_, cx| cx.notify())
+                                }
+                                _ => window.refresh(),
                             }
                             redraw = true;
                         }
@@ -412,24 +452,69 @@ pub fn run_shell(
                         }
                         if redraw {
                             let t = Instant::now();
+                            if discarding.remove(&panel) {
+                                collect(window);
+                            }
                             if cx.has_global::<Motion>() {
-                                cx.global_mut::<Motion>()
+                                let views = cx
+                                    .global_mut::<Motion>()
                                     .drawing(window.window_handle().window_id());
+                                // 描き直しを頼んだビュー（とその祖先）だけを組み直し、ほかのキャッシュしたビューは使い回す。
+                                for view in views {
+                                    match view {
+                                        Some(view) => window.redraw_view(view),
+                                        None => match window.root::<PanelRoot>().flatten() {
+                                            Some(root) => root.update(cx, |_, cx| cx.notify()),
+                                            None => window.refresh(),
+                                        },
+                                    }
+                                }
                             }
                             window.draw(cx).clear(cx);
                             let scene = Instant::now();
+                            let drawn = cx
+                                .default_global::<PanelControl>()
+                                .panels
+                                .get_mut(&panel)
+                                .map(|state| {
+                                    state.drawn += 1;
+                                    state.drawn
+                                });
+                            let previous = pending.remove(&panel);
                             // 読み戻しは GPU 完了を待たず 1 フレーム遅れで返す。描画結果は次のフレームで受け取る。
                             // 前の結果を受け取り済みなら、この描画で返る絵はない（`None`）。
                             let frame = read_back(window);
-                            collecting.insert(panel);
+                            if frame.is_err() {
+                                // 失敗では、前の読み戻しが残ったか、いまの描画の読み戻しが積まれたかが分からない。
+                                // 残った読み戻しは後で受け取って捨て、次に届く絵と描画の番号をずらさない。
+                                collecting.remove(&panel);
+                                discarding.insert(panel);
+                            } else {
+                                collecting.insert(panel);
+                                if let Some(drawn) = drawn {
+                                    from = previous
+                                        .or_else(|| matches!(frame, Ok(Some(_))).then_some(drawn));
+                                    if previous.is_some() || matches!(frame, Ok(None)) {
+                                        pending.insert(panel, drawn);
+                                    }
+                                }
+                            }
                             stages.draw += scene - t;
                             stages.render += scene.elapsed();
                             Some(frame)
+                        } else if discarding.remove(&panel) {
+                            let t = Instant::now();
+                            collect(window);
+                            stages.render += t.elapsed();
+                            None
                         } else if collecting.remove(&panel) {
                             let t = Instant::now();
                             let frame = collect(window);
+                            from = pending.remove(&panel);
                             stages.render += t.elapsed();
                             collected = true;
+                            // 発行した読み戻しを受け取れなかった（GPU の待機や写しの失敗）。失敗として描き直す。
+                            lost = frame.is_none() && from.is_some();
                             frame.map(|f| Ok(Some(f)))
                         } else {
                             None
@@ -445,16 +530,13 @@ pub fn run_shell(
                         slots.last[panel] = None;
                     }
                     if others {
-                        // 状態は任意のパネルに表示されうるため、他パネルも再描画する（1 フレームに 1 枚ずつ）。
-                        for &p in &slots.open {
-                            let t = &mut slots.drawn[p];
-                            if p != panel
-                                && let Some(t) = t
-                            {
-                                *t = t.checked_sub(IDLE_MAX).unwrap_or(*t);
-                                slots.idle[p] = Duration::ZERO;
-                            }
-                        }
+                        redraw_others(
+                            &slots.open,
+                            &mut slots.drawn,
+                            &mut slots.idle,
+                            panel,
+                            &failing,
+                        );
                     }
                     match frame {
                         // 開直後はウィンドウサイズの反映が間に合わず 1x1 で描画される。送出せず次フレームで再描画する。
@@ -469,7 +551,21 @@ pub fn run_shell(
                         // ピクセルが変化した場合のみ送出する（GPU 書き込みと完了待ちを省略する）。
                         // 返る絵がない描画は、直前の絵から変わっていないとみなす（結果は次のフレームで判定する）。
                         Some(Ok(f)) => {
+                            // 絵を受け取るまでは、失敗が続いているとみなす（発行だけの描画や回収の失敗では解かない）。
+                            if f.is_some() {
+                                failing.remove(&panel);
+                            }
                             slots.drawn[panel] = Some(Instant::now());
+                            // 大きさの合う絵が届いた。読み戻しに失敗した絵があっても、後の絵が届けば数えが進む。
+                            if let (Some(_), Some(from)) = (&f, from) {
+                                cx.update(|cx| {
+                                    if let Some(state) =
+                                        cx.default_global::<PanelControl>().panels.get_mut(&panel)
+                                    {
+                                        state.received = state.received.max(from);
+                                    }
+                                });
+                            }
                             let same = f
                                 .as_ref()
                                 .is_none_or(|f| slots.last[panel].as_ref() == Some(f));
@@ -484,24 +580,53 @@ pub fn run_shell(
                             } else {
                                 IDLE_REDRAW
                             };
-                            if let Some(f) = f.filter(|_| !same) {
+                            // 出し直した後の絵は、前と同じでも待機を解くために送る。
+                            if let Some(f) = f.filter(|_| !same || kernel.panel_awaiting(panel)) {
                                 let t = Instant::now();
                                 kernel.submit(panel, f.width, f.height, &f.rgba);
                                 stages.upload += t.elapsed();
                                 slots.last[panel] = Some(f);
                             }
                         }
-                        Some(Err(e)) if !warned => {
-                            logger::error!("cannot get panel render", error = e, panel = panel);
-                            warned = true;
+                        Some(Err(e)) => {
+                            // 失敗した描画の絵は捨てたため、次のフレームで描き直して最新の絵を出す（時刻の更新まで
+                            // 再描画しないパネルでも、古い絵を残さない）。続けて失敗する間は、ふだんの間隔に任せる。
+                            retry(&mut failing, &mut slots.drawn, &mut slots.idle, panel);
+                            if !warned {
+                                logger::error!("cannot get panel render", error = e, panel = panel);
+                                warned = true;
+                            }
                         }
-                        _ => {}
+                        None if lost => {
+                            retry(&mut failing, &mut slots.drawn, &mut slots.idle, panel)
+                        }
+                        None => {}
                     }
+                }
+                // 閉じたウィンドウへの描き直しの要求は、描かずに閉じた分も捨てる（以後描かないため、残すと溜まる）。
+                let closed: Vec<_> = slots
+                    .windows
+                    .iter()
+                    .filter(|&&(panel, _)| kernel.panel(panel).closed)
+                    .map(|(_, window)| window.window_id())
+                    .collect();
+                if !closed.is_empty() {
+                    cx.update(|cx| {
+                        if cx.has_global::<Motion>() {
+                            let motion = cx.global_mut::<Motion>();
+                            for window in closed {
+                                motion.forget(window);
+                            }
+                        }
+                    });
                 }
                 slots.forget_closed(|p| kernel.panel(p).closed);
                 // 終了が要求されたか、全ウィンドウが（OS の閉じるボタン等で）閉じられた場合に終了する。
                 hover_pending.retain(|p| !kernel.panel(*p).closed);
                 collecting.retain(|p| !kernel.panel(*p).closed);
+                pending.retain(|p, _| !kernel.panel(*p).closed);
+                discarding.retain(|p| !kernel.panel(*p).closed);
+                failing.retain(|p| !kernel.panel(*p).closed);
                 if cx.update(|cx| cx.default_global::<PanelControl>().quit)
                     || slots.opened > 0 && slots.open.is_empty()
                 {
@@ -552,6 +677,41 @@ pub fn run_shell(
     });
 }
 
+/// 読み戻しに失敗した `panel` を描き直す。最初の失敗は次のフレームで、続く失敗は少なくとも `IDLE_REDRAW` の間隔で。
+fn retry(
+    failing: &mut HashSet<PanelId>,
+    drawn: &mut [Option<Instant>],
+    idle: &mut [Duration],
+    panel: PanelId,
+) {
+    if failing.insert(panel) {
+        drawn[panel] = None;
+    } else {
+        drawn[panel] = Some(Instant::now());
+        idle[panel] = idle[panel].max(IDLE_REDRAW);
+    }
+}
+
+/// 状態は任意のパネルに表示されうるため、`panel` の状態が変わったら他パネルも再描画する（1 フレームに 1 枚ずつ）。
+/// 読み戻しの失敗が続くパネル（`failing`）は、再試行の間隔（`retry`）を保つため描き直しを早めない。
+fn redraw_others(
+    open: &[PanelId],
+    drawn: &mut [Option<Instant>],
+    idle: &mut [Duration],
+    panel: PanelId,
+    failing: &HashSet<PanelId>,
+) {
+    for &p in open {
+        if p != panel
+            && !failing.contains(&p)
+            && let Some(t) = &mut drawn[p]
+        {
+            *t = t.checked_sub(IDLE_MAX).unwrap_or(*t);
+            idle[p] = Duration::ZERO;
+        }
+    }
+}
+
 /// イベントループを閉じる前に、受け付けた設定の保存が完了するのを上限まで待つ。
 fn flush_config(kernel: &Kernel) {
     if let Some(store) = kernel.config_store()
@@ -573,6 +733,8 @@ pub(crate) struct Slots {
     last: Vec<Option<Frame>>,
     /// 最後に描画した時刻（None = 次のフレームで必ず描画する）。
     pub(crate) drawn: Vec<Option<Instant>>,
+    /// 読み戻しを捨てた最後の出し直しの時刻。
+    reveal_started: Vec<Option<Instant>>,
     /// 入力も変化もない場合に再描画する間隔。描画しても変化がなければ IDLE_MAX まで延伸する。
     idle: Vec<Duration>,
     /// 前フレームで表示されていたか（遮蔽・視野外だったパネルは表示された瞬間に再描画する）。
@@ -593,6 +755,7 @@ impl Slots {
         let n = panel + 1;
         self.last.resize_with(n, || None);
         self.drawn.resize(n, None);
+        self.reveal_started.resize(n, None);
         self.idle.resize(n, IDLE_REDRAW);
         self.seen.resize(n, false);
     }
@@ -620,9 +783,11 @@ impl Slots {
     }
 }
 
-/// 終了する。プロファイル実行中であれば集計をログに出力する。
+/// 終了する。プロファイル実行中であれば集計をログに出力する。コピーで持ち続けたクリップボードは、終えた後も貼り付け
+/// られるよう、先に手放す（`desktop::release_clipboard`）。
 pub(crate) fn quit(cx: &mut App) {
     log_summary(cx);
+    kernel::desktop::release_clipboard();
     cx.quit();
 }
 

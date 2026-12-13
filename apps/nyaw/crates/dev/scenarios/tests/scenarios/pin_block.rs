@@ -1,6 +1,6 @@
 //! Pinning and blocking input from the navigation bar's "…" popover. A pinned panel still takes the laser but cannot be
 //! grabbed (moved or resized) unless the dashboard is open; a panel with its input blocked is still pointed at and can be
-//! grabbed, but takes no presses, and its bar stays usable so the block can be lifted.
+//! grabbed, but takes no presses, and its bar is usable only while the dashboard is open, which is where the block is lifted.
 
 use gpui::TestAppContext;
 use testing::Testing;
@@ -69,7 +69,14 @@ fn a_blocked_panel_takes_no_input_but_can_be_grabbed(cx: &mut TestAppContext) {
     assert_eq!(kit.read(|t| t.clicks), 0, "no input");
     assert!(moves(&mut kit), "can be grabbed");
 
-    // Its bar still opens, so the block can be lifted.
+    // With the dashboard closed, its bar takes no presses either.
+    kit.panel(BAR).hover("nav-more").step().step();
+    kit.panel(BAR).click("nav-more").step().step();
+    assert!(kit.kernel.panel(BAR).input_blocked);
+
+    // With the dashboard open the bar works, so the block can be lifted.
+    kit.app(|cx| cx.default_global::<ui::PanelControl>().dock = Some((0, 0.0)));
+    kit.step().step();
     choose(&mut kit, 4, "nav-block");
     assert!(!kit.kernel.panel(OWNER).input_blocked);
     kit.panel(OWNER).click("click-me");

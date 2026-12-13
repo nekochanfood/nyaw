@@ -24,14 +24,20 @@ const AXIS_COLORS: [u32; 3] = [0xe5484dff, 0x30a46cff, 0x3e63ddff];
 
 /// 親指とピンチ対象の指（人差し指・中指・薬指・小指）の i18n キーと、手別の表示 ID。
 const FINGERS: [(&str, [&str; 2]); 4] = [
-    ("skeleton.index", ["pinch-left-index", "pinch-right-index"]),
     (
-        "skeleton.middle",
+        "testing.skeleton.index",
+        ["pinch-left-index", "pinch-right-index"],
+    ),
+    (
+        "testing.skeleton.middle",
         ["pinch-left-middle", "pinch-right-middle"],
     ),
-    ("skeleton.ring", ["pinch-left-ring", "pinch-right-ring"]),
     (
-        "skeleton.little",
+        "testing.skeleton.ring",
+        ["pinch-left-ring", "pinch-right-ring"],
+    ),
+    (
+        "testing.skeleton.little",
         ["pinch-left-little", "pinch-right-little"],
     ),
 ];
@@ -133,7 +139,7 @@ impl Render for SkeletonTest {
                     let label = match &skeleton {
                         Some(s) => i18n::tf(
                             cx,
-                            "skeleton.pinch",
+                            "testing.skeleton.pinch",
                             &[
                                 ("finger", &i18n::t(cx, name)),
                                 ("mm", &format!("{:.0}", s.pinch_distance(TIPS[i + 1]) * 1e3)),
@@ -147,10 +153,10 @@ impl Render for SkeletonTest {
             let tracking = i18n::t(
                 cx,
                 match skeleton.map(|s| s.tracking) {
-                    Some(FingerTracking::Full) => "skeleton.tracking_full",
-                    Some(FingerTracking::Partial) => "skeleton.tracking_partial",
-                    Some(FingerTracking::Estimated) => "skeleton.tracking_estimated",
-                    None => "skeleton.untracked",
+                    Some(FingerTracking::Full) => "testing.skeleton.tracking_full",
+                    Some(FingerTracking::Partial) => "testing.skeleton.tracking_partial",
+                    Some(FingerTracking::Estimated) => "testing.skeleton.tracking_estimated",
+                    None => "testing.skeleton.untracked",
                 },
             );
             let source = indicator(
@@ -159,9 +165,9 @@ impl Render for SkeletonTest {
                 i18n::tf(
                     cx,
                     match (state, metrics) {
-                        (Some(_), Some(_)) => "skeleton.source_hand",
-                        (Some(_), None) => "skeleton.source_controller",
-                        (None, _) => "skeleton.source_none",
+                        (Some(_), Some(_)) => "testing.skeleton.source_hand",
+                        (Some(_), None) => "testing.skeleton.source_controller",
+                        (None, _) => "testing.skeleton.source_none",
                     },
                     &[("tracking", &tracking)],
                 ),
@@ -184,7 +190,7 @@ impl Render for SkeletonTest {
                 SHORTCUT_IDS[side],
                 i18n::tf(
                     cx,
-                    "skeleton.shortcut",
+                    "testing.skeleton.shortcut",
                     &[
                         (
                             "pct",
@@ -195,9 +201,9 @@ impl Render for SkeletonTest {
                             &i18n::t(
                                 cx,
                                 if palm_ok {
-                                    "skeleton.palm_ok"
+                                    "testing.skeleton.palm_ok"
                                 } else {
-                                    "skeleton.palm_ng"
+                                    "testing.skeleton.palm_ng"
                                 },
                             ),
                         ),
@@ -212,9 +218,9 @@ impl Render for SkeletonTest {
                 i18n::t(
                     cx,
                     match facing {
-                        Some(Facing::Palm) => "skeleton.palm",
-                        Some(Facing::Back) => "skeleton.back",
-                        None => "skeleton.untracked",
+                        Some(Facing::Palm) => "testing.skeleton.palm",
+                        Some(Facing::Back) => "testing.skeleton.back",
+                        None => "testing.skeleton.untracked",
                     },
                 ),
                 facing == Some(Facing::Palm),
@@ -255,18 +261,18 @@ impl Render for SkeletonTest {
                                         .size_full(),
                                     )
                                 }
-                                None => d.child(i18n::t(cx, "skeleton.untracked")),
+                                None => d.child(i18n::t(cx, "testing.skeleton.untracked")),
                             }),
                     )
                     .child(source)
                     .child(strength(
-                        "skeleton.click",
+                        "testing.skeleton.click",
                         metrics.map(|m| m.pinch),
                         state.is_some_and(|c| c.select),
                         CLICK_IDS[side],
                     ))
                     .child(strength(
-                        "skeleton.grab",
+                        "testing.skeleton.grab",
                         metrics.map(|m| m.grip),
                         state.is_some_and(|c| c.grab),
                         GRAB_IDS[side],
@@ -285,7 +291,7 @@ impl Render for SkeletonTest {
             .child(
                 div()
                     .text_color(rgba(theme.neutral_text_low))
-                    .child(i18n::t(cx, "skeleton.instructions")),
+                    .child(i18n::t(cx, "testing.skeleton.instructions")),
             )
             .child(
                 row()
@@ -294,30 +300,35 @@ impl Render for SkeletonTest {
                             .debug_selector(|| "double-press-count".into())
                             .child(i18n::tf(
                                 cx,
-                                "skeleton.double_press",
+                                "testing.skeleton.double_press",
                                 &[("count", &double_press)],
                             )),
                     )
                     .child(
-                        button(&theme, "hand-tuning", i18n::t(cx, "skeleton.tuning"), false)
-                            .on_click({
-                                let panel = self.panel;
-                                move |_, _, cx| {
-                                    cx.default_global::<PanelControl>().spawns.push(
-                                        PanelSpec::spawn(panel, |id, _, _| HandTuningTest::new(id))
-                                            .sized(TUNING_SIZE, TUNING_PX)
-                                            .titled("skeleton.tuning"),
-                                    )
-                                }
-                            }),
+                        button(
+                            &theme,
+                            "hand-tuning",
+                            i18n::t(cx, "testing.skeleton.tuning"),
+                            false,
+                        )
+                        .on_click({
+                            let panel = self.panel;
+                            move |_, _, cx| {
+                                cx.default_global::<PanelControl>().spawns.push(
+                                    PanelSpec::spawn(panel, |id, _, _| HandTuningTest::new(id))
+                                        .sized(TUNING_SIZE, TUNING_PX)
+                                        .titled("testing.skeleton.tuning"),
+                                )
+                            }
+                        }),
                     ),
             )
             .child(
                 row()
                     .gap(px(spacing::XL))
                     .items_start()
-                    .child(column(0, Hand::Left, "skeleton.left"))
-                    .child(column(1, Hand::Right, "skeleton.right")),
+                    .child(column(0, Hand::Left, "testing.skeleton.left"))
+                    .child(column(1, Hand::Right, "testing.skeleton.right")),
             )
     }
 }
@@ -365,49 +376,49 @@ impl Render for HandTuningTest {
             .text_color(rgba(theme.neutral_text))
             .child(item(
                 "tune-pinch",
-                mm("skeleton.tune_pinch", now.pinch_mm),
+                mm("testing.skeleton.tune_pinch", now.pinch_mm),
                 now.pinch_mm,
                 HandTuning::PINCH_MM,
                 |h, v| h.pinch_mm = v,
             ))
             .child(item(
                 "tune-little",
-                mm("skeleton.tune_little", now.little_mm),
+                mm("testing.skeleton.tune_little", now.little_mm),
                 now.little_mm,
                 HandTuning::PINCH_MM,
                 |h, v| h.little_mm = v,
             ))
             .child(item(
                 "tune-grip",
-                deg("skeleton.tune_grip", now.grip_deg),
+                deg("testing.skeleton.tune_grip", now.grip_deg),
                 now.grip_deg,
                 HandTuning::GRIP_DEG,
                 |h, v| h.grip_deg = v,
             ))
             .child(item(
                 "tune-palm",
-                deg("skeleton.tune_palm", now.palm_deg),
+                deg("testing.skeleton.tune_palm", now.palm_deg),
                 now.palm_deg,
                 HandTuning::PALM_DEG,
                 |h, v| h.palm_deg = v,
             ))
             .child(item(
                 "tune-smoothing",
-                pct("skeleton.tune_smoothing", now.smoothing),
+                pct("testing.skeleton.tune_smoothing", now.smoothing),
                 now.smoothing,
                 HandTuning::UNIT,
                 |h, v| h.smoothing = v,
             ))
             .child(item(
                 "tune-hold",
-                deg("skeleton.tune_hold", now.click_hold_deg),
+                deg("testing.skeleton.tune_hold", now.click_hold_deg),
                 now.click_hold_deg,
                 HandTuning::CLICK_HOLD_DEG,
                 |h, v| h.click_hold_deg = v,
             ))
             .child(item(
                 "tune-click",
-                pct("skeleton.tune_click", now.click_steady),
+                pct("testing.skeleton.tune_click", now.click_steady),
                 now.click_steady,
                 HandTuning::UNIT,
                 |h, v| h.click_steady = v,
@@ -417,7 +428,7 @@ impl Render for HandTuningTest {
                     button(
                         &theme,
                         "tune-reset",
-                        i18n::t(cx, "common.default"),
+                        i18n::t(cx, "testing.common.default"),
                         now == HandTuning::default(),
                     )
                     .on_click(change(Setting::Hand(HandTuning::default()))),

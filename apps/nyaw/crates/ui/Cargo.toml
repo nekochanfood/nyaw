@@ -28,7 +28,7 @@ settings.workspace = true
 beam.workspace = true
 wrist.workspace = true
 setup.workspace = true
-dashboard.workspace = true
+dashboard = { workspace = true, features = ["test-support"] }
 plugins.workspace = true
 toast.workspace = true
 

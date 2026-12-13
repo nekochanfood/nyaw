@@ -56,7 +56,7 @@ impl Render for SmoothingTest {
                     .text_color(rgba(theme.neutral_text_low))
                     .child(i18n::tf(
                         cx,
-                        "laser.strength",
+                        "settings.pointer.strength_value",
                         &[("now", &format!("{now:.2}")), ("max", &format!("{max:.2}"))],
                     )),
             )
@@ -68,13 +68,21 @@ impl Render for SmoothingTest {
             )
             .child(
                 row()
-                    .child(preset("smoothing-off", i18n::t(cx, "laser.off"), 0.0))
+                    .child(preset(
+                        "smoothing-off",
+                        i18n::t(cx, "testing.laser.off"),
+                        0.0,
+                    ))
                     .child(preset(
                         "smoothing-default",
-                        i18n::t(cx, "common.default"),
+                        i18n::t(cx, "testing.common.default"),
                         kernel::overlay::POINTER_SMOOTHING,
                     ))
-                    .child(preset("smoothing-strong", i18n::t(cx, "laser.light"), 0.95)),
+                    .child(preset(
+                        "smoothing-strong",
+                        i18n::t(cx, "testing.laser.light"),
+                        0.95,
+                    )),
             )
             .child(
                 div()
@@ -82,7 +90,7 @@ impl Render for SmoothingTest {
                     .text_color(rgba(theme.neutral_text_low))
                     .child(i18n::tf(
                         cx,
-                        "laser.release",
+                        "settings.pointer.release_value",
                         &[
                             ("release", &format!("{release:.1}")),
                             ("tight", &format!("{tight:.1}")),
@@ -107,7 +115,7 @@ impl Render for SmoothingTest {
                     .text_color(rgba(theme.neutral_text_low))
                     .child(i18n::tf(
                         cx,
-                        "laser.length",
+                        "settings.pointer.length_value",
                         &[
                             ("length", &format!("{length:.2}")),
                             ("short", &format!("{short:.2}")),
@@ -128,30 +136,38 @@ impl Render for SmoothingTest {
                 row()
                     .child(length_preset(
                         "laser-short",
-                        i18n::t(cx, "laser.short"),
+                        i18n::t(cx, "testing.laser.short"),
                         0.15,
                     ))
                     .child(length_preset(
                         "laser-medium",
-                        i18n::t(cx, "common.default"),
+                        i18n::t(cx, "testing.common.default"),
                         kernel::overlay::LASER_LENGTH,
                     ))
-                    .child(length_preset("laser-full", i18n::t(cx, "laser.full"), long)),
+                    .child(length_preset(
+                        "laser-full",
+                        i18n::t(cx, "testing.laser.full"),
+                        long,
+                    )),
             )
             .child(
                 // 3 つとも既定値へ戻す（設定ファイルにも既定値が書き戻される）。
                 row().child(
-                    button(&theme, "laser-reset", i18n::t(cx, "laser.reset"), false).on_click(
-                        move |_, _, cx| {
-                            for s in [
-                                Setting::PointerSmoothing(kernel::overlay::POINTER_SMOOTHING),
-                                Setting::PointerRelease(kernel::overlay::POINTER_RELEASE_DEG),
-                                Setting::LaserLength(kernel::overlay::LASER_LENGTH),
-                            ] {
-                                ui::set(s, cx);
-                            }
-                        },
-                    ),
+                    button(
+                        &theme,
+                        "laser-reset",
+                        i18n::t(cx, "testing.laser.reset"),
+                        false,
+                    )
+                    .on_click(move |_, _, cx| {
+                        for s in [
+                            Setting::PointerSmoothing(kernel::overlay::POINTER_SMOOTHING),
+                            Setting::PointerRelease(kernel::overlay::POINTER_RELEASE_DEG),
+                            Setting::LaserLength(kernel::overlay::LASER_LENGTH),
+                        ] {
+                            ui::set(s, cx);
+                        }
+                    }),
                 ),
             )
             .child(

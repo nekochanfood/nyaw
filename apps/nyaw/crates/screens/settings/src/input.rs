@@ -21,17 +21,17 @@ pub(crate) fn page(
         cx,
         "setting-dominant-hand",
         &design::icons::HAND,
-        i18n::t(cx, "settings.dominant_hand"),
+        i18n::t(cx, "settings.input.dominant_hand"),
         now.dominant_hand,
         vec![
             (
                 "setting-hand-right",
-                i18n::t(cx, "settings.right"),
+                i18n::t(cx, "settings.input.right"),
                 DominantHand::Right,
             ),
             (
                 "setting-hand-left",
-                i18n::t(cx, "settings.left"),
+                i18n::t(cx, "settings.input.left"),
                 DominantHand::Left,
             ),
         ],
@@ -41,7 +41,7 @@ pub(crate) fn page(
         theme,
         "setting-block-input",
         &design::icons::PROHIBIT,
-        i18n::t(cx, "settings.block_input"),
+        i18n::t(cx, "settings.input.block_input"),
         now.block_input,
     )
     .on_click(change(Setting::BlockInput(!now.block_input)));

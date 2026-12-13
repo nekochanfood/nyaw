@@ -1051,7 +1051,7 @@ pub(crate) struct Frame {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) debug_bounds: FxHashMap<String, Bounds<Pixels>>,
     #[cfg(any(test, feature = "test-support"))]
-    debug_bounds_records: Vec<(String, Bounds<Pixels>)>,
+    pub(crate) debug_bounds_records: Vec<(String, Bounds<Pixels>)>,
     #[cfg(any(feature = "inspector", debug_assertions))]
     pub(crate) next_inspector_instance_ids: FxHashMap<Rc<crate::InspectorElementPath>, usize>,
     #[cfg(any(feature = "inspector", debug_assertions))]
@@ -2424,6 +2424,12 @@ impl Window {
             self.refreshing = true;
             self.invalidator.set_dirty(true);
         }
+    }
+
+    /// NYAW: whether something asked for a redraw since the last draw ([`Window::refresh`] or a notified view).
+    /// The frame loop skips drawing a hover-only frame that changed nothing.
+    pub fn is_dirty(&self) -> bool {
+        self.invalidator.is_dirty()
     }
 
     /// Close this window.
@@ -5462,6 +5468,21 @@ impl Window {
     pub fn current_view(&self) -> EntityId {
         self.invalidator.debug_assert_paint_or_prepaint();
         self.rendered_entity_stack.last().copied().unwrap()
+    }
+
+    /// NYAW: the view being rendered or painted, or `None` outside a draw. Unlike [`Window::current_view`],
+    /// callable from anywhere (a frame loop asks which view requested the next frame).
+    pub fn rendering_view(&self) -> Option<EntityId> {
+        self.rendered_entity_stack.last().copied()
+    }
+
+    /// NYAW: render `view` (and its ancestors) again on the next draw, reusing every other cached view.
+    /// Unlike [`App::notify`], observers of `view` are not called: nothing about it changed, it only
+    /// asked for the next frame (an animation driven by the frame loop).
+    pub fn redraw_view(&self, view: EntityId) {
+        let mut inner = self.invalidator.inner.borrow_mut();
+        inner.dirty_views.insert(view);
+        inner.dirty = true;
     }
 
     #[inline]

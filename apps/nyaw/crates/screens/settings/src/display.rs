@@ -28,8 +28,8 @@ pub(crate) fn page(
     let saved = preferences::get(cx);
     // ダッシュボード: 距離と高さ（頭部基準の相対値）、背景の暗さ。距離と高さは変更するとこの画面自体が移動するため、リリース時に確定する。
     let (distance, height) = (
-        i18n::t(cx, "settings.dashboard_distance"),
-        i18n::t(cx, "settings.dashboard_height"),
+        i18n::t(cx, "settings.dashboard.distance"),
+        i18n::t(cx, "settings.dashboard.height"),
     );
     let dashboard = [
         placement_slider(
@@ -77,13 +77,17 @@ pub(crate) fn page(
         cx,
         "setting-notification-anchor",
         &design::icons::BELL,
-        i18n::t(cx, "settings.notification_anchor"),
+        i18n::t(cx, "settings.notifications.position"),
         saved.notification_anchor,
         NotificationAnchor::ALL
             .map(|a| {
                 let key = anchor_key(a);
                 let id = format!("setting-anchor-{}", key.replace('_', "-"));
-                (id, i18n::t(cx, &format!("settings.anchor.{key}")), a)
+                (
+                    id,
+                    i18n::t(cx, &format!("settings.notifications.anchor.{key}")),
+                    a,
+                )
             })
             .to_vec(),
         Preference::NotificationAnchor,
@@ -95,13 +99,29 @@ pub(crate) fn page(
         cx,
         "setting-lod-quality",
         &design::icons::IMAGE,
-        i18n::t(cx, "settings.lod_quality"),
+        i18n::t(cx, "settings.graphics.lod_quality"),
         now.lod_quality,
         [
-            ("setting-lod-off", "settings.lod.off", LodQuality::Off),
-            ("setting-lod-low", "settings.lod.low", LodQuality::Low),
-            ("setting-lod-mid", "settings.lod.mid", LodQuality::Mid),
-            ("setting-lod-high", "settings.lod.high", LodQuality::High),
+            (
+                "setting-lod-off",
+                "settings.graphics.lod.off",
+                LodQuality::Off,
+            ),
+            (
+                "setting-lod-low",
+                "settings.graphics.lod.low",
+                LodQuality::Low,
+            ),
+            (
+                "setting-lod-mid",
+                "settings.graphics.lod.mid",
+                LodQuality::Mid,
+            ),
+            (
+                "setting-lod-high",
+                "settings.graphics.lod.high",
+                LodQuality::High,
+            ),
         ]
         .map(|(id, key, q)| (id, i18n::t(cx, key), q))
         .to_vec(),
@@ -114,7 +134,7 @@ pub(crate) fn page(
         cx,
         "setting-mirror-fps",
         &design::icons::GAUGE,
-        i18n::t(cx, "settings.mirror_frame_rate"),
+        i18n::t(cx, "settings.mirroring.frame_rate"),
         now.mirror_frame_rate,
         MIRROR_FRAME_RATES
             .map(|(id, n)| (id, SharedString::from(format!("{n} FPS")), n))
@@ -132,7 +152,7 @@ pub(crate) fn page(
     ]
 }
 
-/// 通知アンカーの設定値文字列（`top_left` 等）。i18n の `settings.anchor.*` キーとしても使用する。
+/// 通知アンカーの設定値文字列（`top_left` 等）。i18n の `settings.notifications.anchor.*` キーとしても使用する。
 fn anchor_key(a: NotificationAnchor) -> String {
     kernel::config::value(a)
         .as_str()
@@ -159,7 +179,7 @@ fn dim_slider(theme: &Theme, cx: &mut App, now: f32) -> components::Button {
         theme,
         "setting-dashboard-dim",
         &design::icons::SUN_DIM,
-        i18n::t(cx, "settings.dashboard_dim"),
+        i18n::t(cx, "settings.dashboard.dim"),
         format!("{:.0}%", now * 100.0),
         slider.length(ROW_SLIDER_PX),
     )

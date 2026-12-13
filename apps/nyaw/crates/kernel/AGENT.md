@@ -35,6 +35,7 @@ Rust 側では、テーブルごとに構造体（`config::OverlayTable` など�
 | `[input.hand]` | `pinch_mm` など | `subsystems::input::HandTuning`<br>`Setting::Hand` | 各既定値 | コントローラを持たない手の判定しきい値とレーザーの揺れ抑制。書いたキーだけが変わる。 |
 | `[desktop]` | `frame_rate` | 整数 (`1`〜`240` FPS)<br>`Setting::MirrorFrameRate` | `60` | 画面・ウィンドウミラーリングのキャプチャ上限フレームレート。 |
 | `[overlay]` | `ui_scale` | 浮動小数点数 (`0.7`〜`1.5`)<br>`Setting::UiScale` | `1.0` | 全パネルの空間寸法の倍率（[アクセシビリティ設定](#アクセシビリティ設定)）。 |
+| `[overlay]` | `brightness` | 浮動小数点数 (`0.2`〜`1.0`)<br>`Setting::Brightness` | `1.0` | UI の明るさ（[アクセシビリティ設定](#アクセシビリティ設定)）。 |
 | `[overlay]` | `pointer_smoothing` | 浮動小数点数 (`0.0`〜`0.998`)<br>`Setting::PointerSmoothing` | `0.998` | コントローラレーザーの手振れ補正係数。 |
 | `[overlay]` | `pointer_release_deg` | 浮動小数点数 (`0.5`〜`45.0` 度)<br>`Setting::PointerRelease` | `11.25` | 手振れ補正中にレーザーが手から遅れた際、補正強度を半減させる閾値角度。 |
 | `[overlay]` | `laser_length` | 浮動小数点数 (`0.05`〜`1.5` m)<br>`Setting::LaserLength` | `0.3` | コントローラから照射されるレーザーの可視長。 |
@@ -112,6 +113,14 @@ Kernel::{
 - `corner_held`: 角の線（`Pointer::Corner`）のパネルで、その手が角を掴んで大きさを変えている途中か。
 - `gazed`: ユーザーが視線をパネルに向けているかどうか（`Overlay::gazed`）。
 
+## 枠の中の写し取り（QR コードリーダー）
+
+`set_frame_gesture` は、オーバーレイ層の両手のグリップの枠を出せるようにする。枠の中を写し取れるランタイム（`capture_available`。`VrBackend::can_mirror`）でなければ出さない（使えない枠に両手の操作を取られないため。novr と OpenXR は扱わない。メンテナーの決定）。tick ごとに、放して決まった枠（`Overlay::take_framed`）を写し取り、`take_captures` に積む（`capture.rs`）。
+
+- **写し取り方**: 目の見え方（`VrBackend::eye_view`。頭から見た目の姿勢と投影の端の正接）から、枠の四隅を左目に投影し、それを囲む範囲を絵の幅と高さに対する割合で求め（`project`）、ランタイムが合成した絵のその範囲だけを読む（`VrBackend::mirror`）。範囲は四角形を囲む長方形なので、投影した枠の外は白く塗る（`mask`。枠の線の外に見えていた QR コードを読まないため）。一辺が 2048px を超えれば、全体を縮める（`shrink`）。左目だけを使い、視差は考えない。
+- **失敗**: 読めない、四隅が目の後ろにある、範囲が絵の外にある場合は `Capture::Failed`（理由）。写し取れないランタイムでは `Capture::Unavailable`（枠を出さないので、ふつうは起きない）。
+- **時機**: 合成の絵は、放した tick に同期して読む（GPU の写しを待つのは 1 回の操作につき 1 度で、読む範囲も枠の中だけ）。枠の線もオーバーレイとして絵に写り、切り出した範囲の縁に残る。枠の線を出せなかった枠は、オーバーレイ層が渡さない。
+
 ## 配信しているウィンドウの大きさ
 
 ウィンドウの大きさを変えられる配信（`desktop::Capabilities::resize`。Linux の nyaw の中のコンポジタ）では、角でパネルの大きさを変える（`CornerResize`。解像度が変わる）と、カーネルがウィンドウをその解像度にする（`desktop::Stream::resize`）。パネルの解像度が最後に届いた画像の大きさと違えば、変えたとみなす。頼んだ大きさの画像が届くまでは、前の大きさの画像が届いてもパネルの解像度を戻さない（戻すと、変えた大きさから一度戻って見える）。1 秒待っても届かなければ、届いた画像の大きさに合わせる。角で変えられる範囲は、画面が指定した範囲（`CornerResize`）を、アプリが申告したウィンドウの大きさの範囲（`desktop::Stream::size_limits`。xdg_toplevel の最小と最大）と重ねたものにする。重ならなければ、アプリの申告を優先する（アプリはその外の大きさにならない）。
@@ -175,13 +184,14 @@ Kernel::{
 
 ## アクセシビリティ設定
 
-視覚補助のための 4 つの独立した設定項目。互いに干渉せず、それぞれ指定範囲内で独立して反映される。
+視覚補助のための 5 つの独立した設定項目。互いに干渉せず、それぞれ指定範囲内で独立して反映される。
 
 | 設定ファイルキー | 設定列挙型 | 範囲（既定値） | 反映経路と影響範囲 |
 |---|---|---|---|
 | `design.text_scale` | `preferences::Preference::TextScale(f32)` | `0.8`〜`1.5` (`1.0`) | `ui::sync_settings` を経由して `design::font::set_text` へ渡され、システム全体のフォント描画サイズを一括調整する。 |
 | `overlay.ui_scale` | `Setting::UiScale(f32)` | `0.7`〜`1.5` (`1.0`) | `Overlay::set_scale` に渡され、配置済みおよび新規生成される全パネルの空間寸法を一括拡大縮小する。 |
+| `overlay.brightness` | `Setting::Brightness(f32)` | `0.2`〜`1.0` (`1.0`) | `Overlay::set_brightness` に渡され、全パネルの明るさをランタイムの色合い（`set_overlay_tint`）で下げる。親の暗転とは掛け合わせる。ランタイムが色合いを持たないときは、表示する前に画素を暗くする。ミラーリングの画像を映している間のパネルには明るさをかけない。`Setting::BrightnessPreview(f32)` は同じく掛けるが設定ファイルには書き戻さない（明るさのダイアログで確定前の値を見せる）。 |
 | `design.bold_text` | `preferences::Preference::BoldText(bool)` | `true` / `false` (`false`) | `text_scale` と同様にフォントシステムへ渡され、全テキストの太字ウェイトを有効化する。 |
 | `design.reduce_motion` | `preferences::Preference::ReduceMotion(bool)` | `true` / `false` (`false`) | GPUI 側は `ui::sync_settings` から `design::drive::set_reduced` へ渡され、部品の遷移・波紋・テーマのフェード・Lottie が即座に最終状態になり、スピナーなどくり返しの装飾は描き直しを止める。パネル側は `Shell::reduced_motion` を経由して `Kernel::set_reduced_motion`（`Overlay::set_reduced_motion`）へ渡され、全パネルの出入りやグライド、暗転の幕のフェード、マグネット（はまる所への吸い付き）の行き過ぎる動きとはまる所の見本のフェードが止まり、即座に終わる。カーネルの設定ファイルには書かない。 |
 
-倍率の入力値は 0.1 刻み（`SCALE_STEP`）に丸められる（不正値は等倍）。テキストスケールはレイアウト崩れを防ぐため 1.5 倍を上限とし、UI スケールは視界への収まりを考慮して 1.5 倍を上限とする。
+倍率の入力値は 0.1 刻み（`SCALE_STEP`）に丸められる（不正値は等倍）。明るさは 0.05 刻み（`BRIGHTNESS_STEP`）に丸められ（不正値は `1.0`）、暗くするだけで元より明るくはしない。テキストスケールはレイアウト崩れを防ぐため 1.5 倍を上限とし、UI スケールは視界への収まりを考慮して 1.5 倍を上限とする。

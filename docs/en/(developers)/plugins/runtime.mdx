@@ -19,20 +19,21 @@ Right after registering `nyaw`, the VM enters Luau sandbox mode, making the glob
 
 Plugin code runs synchronously on the same main thread as the nyaw UI.
 
-<Steps>
-  <Step title="Load">
-    Executes `init.luau` to register `nyaw.page`, `nyaw.watch.face`, and initial timers.
-  </Step>
-  <Step title="Render">
-    Calls `render` on initial draw, after interactions, after timers, and after hot reload for open pages; for active watch faces, calls `render` every second while awake and only on minute changes in AOD.
-  </Step>
-  <Step title="Handle interaction">
-    Runs the control callback, dispatches any queued `nyaw.media` actions on success, and invokes `render` again.
-  </Step>
-  <Step title="Hot reload">
-    Scans plugin folders every 500 ms (up to 2 folders per cycle) and reloads changed plugins into a fresh VM.
-  </Step>
-</Steps>
+### Load
+
+Executes `init.luau` to register `nyaw.page`, `nyaw.watch.face`, and initial timers.
+
+### Render
+
+Calls `render` on initial draw, after interactions, after timers, and after hot reload for open pages; for active watch faces, calls `render` every second while awake and only on minute changes in AOD.
+
+### Handle interaction
+
+Runs the control callback, dispatches any queued `nyaw.media` actions on success, and invokes `render` again.
+
+### Hot reload
+
+Scans plugin folders every 500 ms (up to 2 folders per cycle) and reloads changed plugins into a fresh VM.
 
 ## Budgets and limits
 
@@ -53,7 +54,8 @@ Time budgets are enforced in wall-clock time via interrupt hooks, so `pcall` can
   | Folder (or unpacked package) total size / entries | 8 MiB / 4096 |
   | UI elements per `render` / nesting depth | 2000 / 32 |
   | Single string property / total tree text bytes | 4096 bytes / 256 KiB |
-  | `width`, `size`, and `max_width` range | 0–4096 px (clamped) |
+  | `width`, `size`, `max_width`, and `radius` range | 0–4096 px (clamped) |
+  | Watch face shape radial distance / arc span | `-4` to `4` (radius fraction) / 0–1 turn (clamped) |
   | Watch faces per plugin / ID length / name length | 16 / 1–64 bytes / 1–256 bytes |
   | Concurrent timers / minimum `every` interval | 256 / 0.01 s |
   | `nyaw.media` actions per handler call | 8 |
@@ -78,4 +80,4 @@ On a syntax error, runtime error, UI validation error, or budget violation, nyaw
 Recover in either of two ways:
 
 - **Fix and save**: Saving the corrected file triggers hot reload automatically.
-- **Reload manually**: Press Reload on the plugin's row in Settings → General → Plugins (also works for bundled plugins).
+- **Reload manually**: Under Settings → General → Plugins, press **…** at the right end of the plugin and choose **Reload** (also works for bundled plugins).

@@ -1,4 +1,4 @@
-id = "io.github.example.analog"
+id = "net.chanfoo.nyaw.example.analog"
 name = "Analog"
 version = "1.0.0"
 api = 1

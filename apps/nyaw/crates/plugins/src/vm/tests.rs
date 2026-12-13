@@ -8,7 +8,13 @@ fn files(code: &str) -> Vec<(String, Vec<u8>)> {
 }
 
 fn start(code: &str) -> Result<Vm, String> {
-    Vm::start("com.example.test", &files(code), "en", &[])
+    Vm::start(
+        "com.example.test",
+        &files(code),
+        "en",
+        &[],
+        Default::default(),
+    )
 }
 
 #[test]
@@ -92,7 +98,7 @@ fn translates_with_the_plugin_locales() {
         "locales/ja.toml".into(),
         b"[greeting]\nhello = 'Konnichiwa'".to_vec(),
     ));
-    let vm = Vm::start("com.example.test", &files, "en", &[]).unwrap();
+    let vm = Vm::start("com.example.test", &files, "en", &[], Default::default()).unwrap();
     let page = vm.page().unwrap();
     assert_eq!(page.title, "Clock", "読み込みでは渡した言語");
     let text = |lang| {
@@ -107,6 +113,7 @@ fn translates_with_the_plugin_locales() {
         &self::files("assert(nyaw.t('nope') == 'nope')"),
         "en",
         &[],
+        Default::default(),
     );
     assert!(missing.is_ok(), "無いキーはキーそのもの");
 }
@@ -197,9 +204,16 @@ fn timers_start_fire_and_stop() {
 fn reports_errors_with_the_file_and_line() {
     let err = start("local x = 1\nerror('boom')").err().unwrap();
     assert!(err.contains("init.luau:2"), "{err}");
-    assert_eq!(
-        Vm::start("a.b.c", &[], "en", &[]).err().unwrap(),
-        "init.luau is missing"
+    // `init.luau` が無ければ、何も実行せずに動く（テーマだけのプラグインなど）。
+    let vm = Vm::start("a.b.c", &[], "en", &[], Default::default()).unwrap();
+    assert!(vm.page().is_none() && vm.faces().is_empty());
+    // コードが無くても、文言のファイルの形は検査する。
+    let broken = [("locales/en.toml".to_string(), b"= x".to_vec())];
+    assert!(
+        Vm::start("a.b.c", &broken, "en", &[], Default::default())
+            .err()
+            .unwrap()
+            .starts_with("locales/en.toml: ")
     );
 }
 
@@ -207,7 +221,14 @@ fn reports_errors_with_the_file_and_line() {
 #[test]
 fn the_type_definitions_cover_the_api() {
     let defs = include_str!("../../../../plugins/nyaw.d.luau");
-    let vm = Vm::start("a.b.c", &files(""), "en", &["media".into()]).unwrap();
+    let vm = Vm::start(
+        "a.b.c",
+        &files(""),
+        "en",
+        &["media".into()],
+        Default::default(),
+    )
+    .unwrap();
     let nyaw: Table = vm.lua.globals().get("nyaw").unwrap();
     let mut names = Vec::new();
     for pair in nyaw.pairs::<String, Value>() {
@@ -246,7 +267,14 @@ fn the_example_plugin_runs() {
         ("init.luau".to_string(), read("init.luau")),
         ("locales/ja.toml".to_string(), read("locales/ja.toml")),
     ];
-    let vm = Vm::start("io.github.example.counter", &files, "ja", &[]).unwrap();
+    let vm = Vm::start(
+        "net.chanfoo.nyaw.example.counter",
+        &files,
+        "ja",
+        &[],
+        Default::default(),
+    )
+    .unwrap();
     let page = vm.page().unwrap();
     assert_eq!(page.title, "カウンター");
     let tree = vm.call::<Value>(&page.render, (), "ja").unwrap();
@@ -283,4 +311,59 @@ fn render_cost() {
         crate::tree::Node::parse(tree).unwrap();
     }
     println!("render + parse: {:?} / call", begin.elapsed() / runs);
+}
+
+/// 描画の中では、値を残すこととバーに出すかを変えることはできない（描き終えたときに書かないため）。ほかのときは書け、
+/// 変えたことを一度だけ知らせる。
+#[test]
+fn storage_and_bar_are_refused_while_rendering() {
+    let vm = start("").unwrap();
+    let set: Function = vm
+        .lua
+        .load("return function() nyaw.storage.set('k', 'v'); nyaw.bar.visible(true) end")
+        .eval()
+        .unwrap();
+    vm.set_rendering(true);
+    assert!(vm.call::<()>(&set, (), "en").is_err());
+    assert_eq!(vm.take_storage(), None);
+    vm.set_rendering(false);
+    vm.call::<()>(&set, (), "en").unwrap();
+    let stored = vm.take_storage().unwrap();
+    assert_eq!(stored.get("k").map(String::as_str), Some("v"));
+    assert_eq!(vm.take_storage(), None);
+    assert!(vm.take_bar_changed());
+    assert_eq!(vm.bar(), Some(true));
+    // 書けなかったら、次にもう一度書かせる。
+    vm.retry_storage();
+    assert!(vm.take_storage().is_some());
+}
+
+/// `nyaw.hash.sha256` と `nyaw.base64` は、obs-websocket の認証の手順の値を作れる。
+#[test]
+fn hash_and_base64() {
+    let vm = start("").unwrap();
+    let encoded: String = vm
+        .lua
+        .load("return nyaw.base64.encode(nyaw.hash.sha256('abc'))")
+        .eval()
+        .unwrap();
+    assert_eq!(encoded, "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=");
+    let back: String = vm
+        .lua
+        .load("return nyaw.base64.decode(nyaw.base64.encode('hi'))")
+        .eval()
+        .unwrap();
+    assert_eq!(back, "hi");
+    let bad: Value = vm
+        .lua
+        .load("return nyaw.base64.decode('!!')")
+        .eval()
+        .unwrap();
+    assert_eq!(bad, Value::Nil);
+    // ネイティブの処理は止められないので、大きすぎるものは受け付けない。
+    let large = vm
+        .lua
+        .load("return nyaw.hash.sha256(string.rep('a', 2 * 1024 * 1024))")
+        .eval::<Value>();
+    assert!(large.is_err());
 }

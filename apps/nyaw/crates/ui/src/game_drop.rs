@@ -10,9 +10,9 @@ use crate::{PanelControl, PanelSpec};
 
 fn body_key(missing: Missing) -> &'static str {
     match missing {
-        Missing::NotInstalled => "forward.needs_agent",
-        Missing::NotEnabled => "forward.needs_enable",
-        Missing::NeedsLogin => "forward.needs_login",
+        Missing::NotInstalled => "mirroring.forward.needs_agent",
+        Missing::NotEnabled => "mirroring.forward.needs_enable",
+        Missing::NeedsLogin => "mirroring.forward.needs_login",
     }
 }
 
@@ -47,7 +47,7 @@ fn open(source: PanelId, window: &Window, cx: &mut App) {
         return;
     };
     let (title, body) = (
-        i18n::t(cx, "forward.needs_title"),
+        i18n::t(cx, "mirroring.forward.needs_title"),
         i18n::t(cx, body_key(missing)),
     );
     let (width, height) = (

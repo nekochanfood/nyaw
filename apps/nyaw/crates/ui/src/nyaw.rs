@@ -9,8 +9,9 @@ pub(crate) const DOCK_SOUND: &[u8] = include_bytes!("../assets/dock/dock.wav");
 pub(crate) const UNDOCK_SOUND: &[u8] = include_bytes!("../assets/dock/undock.wav");
 
 /// パネルを掴んだときと離したときの音。
-pub(crate) const HOLD_SOUND: &[u8] = include_bytes!("../assets/grab/hold.wav");
-pub(crate) const RELEASE_SOUND: &[u8] = include_bytes!("../assets/grab/release.wav");
+/// パネルを掴む・放す音（QR コードリーダーの枠を出す・放す音にも使う）。
+pub const HOLD_SOUND: &[u8] = include_bytes!("../assets/grab/hold.wav");
+pub const RELEASE_SOUND: &[u8] = include_bytes!("../assets/grab/release.wav");
 
 /// nyaw の動作。
 pub struct Nyaw;
@@ -93,7 +94,7 @@ impl Shell for Nyaw {
     }
 
     fn profiler_title(&self) -> Title {
-        Title::Key("testing.panel.profiler")
+        Title::Key("profiler.title")
     }
 
     fn dims(&self, panel: PanelId, cx: &App) -> bool {
@@ -175,8 +176,11 @@ pub fn run_with(kernel: Kernel, panels: Vec<PanelSpec>, profiler: Option<Profile
 }
 
 /// 着脱した `panel` から、装着音（`docked` が真）か取り外し音を再生する。
-/// 手で掴んだ画面がはまる所に吸い付いた・抜けたとき（離したときではない）と、メニューで着脱したときに鳴らす。
-/// [`dock`]・[`undock`] 自体は鳴らさないので、バーのボタンによる画面の切り替えは無音になる。
+/// 装着音は、オーバーレイが知らせたとき（[`Shell::dock_snapped`]）に鳴らす。手で掴んだ画面がはまる所に吸い付いたとき
+/// （離したときではない）と、見えている独立した画面や手に持った画面を、バーのボタンやメニューで呼び戻したとき。
+/// どこから呼び戻しても鳴るよう、[`dock`] を呼ぶ側では鳴らさない。隠れている画面（格納した配信）や開いたばかりの画面を
+/// はめるとき（バーのボタンによる画面の切り替え）は、オーバーレイが知らせないので無音になる。
+/// 取り外し音は、掴んで抜いたときと、メニューで取り外したときに鳴らす（[`undock`] 自体は鳴らさない）。
 pub(crate) fn dock_sound(panel: PanelId, docked: bool, cx: &mut App) {
     let wav = if docked { DOCK_SOUND } else { UNDOCK_SOUND };
     let sound = kernel::audio::Sound::Wav(wav);

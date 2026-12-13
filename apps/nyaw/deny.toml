@@ -8,6 +8,9 @@ all-features = true
 ignore = [
     # 更新先がない。gpui も依存するため、このリポジトリの変更だけでは置き換えられない
     { id = "RUSTSEC-2026-0543", reason = "chrono の保守終了。更新先がなく、gpui も依存する" },
+    # gpui の文字の描画（cosmic-text と fontdb）が使い、書体を登録すると同じファイルをこれで読む。プラグインの書体の名前も
+    # これで読む（読むのは gpui と同じファイルなので、読む範囲は増えない）
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser の保守終了。更新先がなく、gpui も依存する" },
 ]
 
 [licenses]

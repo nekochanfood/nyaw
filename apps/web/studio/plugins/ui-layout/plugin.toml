@@ -1,4 +1,4 @@
-id = "io.github.example.ui-layout"
+id = "net.chanfoo.nyaw.test.ui-layout"
 name = "UI Layout"
 version = "1.0.0"
 api = 1

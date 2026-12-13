@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 
+import { Digit } from "@/docs/Digit";
 import { scrollToAnchor } from "@/motion/useSmoothScroll";
 
 /*
@@ -55,17 +56,14 @@ function MarkBadge({ n, x, y, r }: { n: number; x: number; y: number; r: number 
   return (
     <>
       <circle cx={x} cy={y} r={r} fill={MARK_FILL} />
-      <text
-        x={x}
-        y={y}
-        fill={MARK_TEXT}
-        fontSize={r * 1.2}
-        fontWeight={700}
-        textAnchor="middle"
-        dominantBaseline="central"
-      >
-        {n}
-      </text>
+      <Digit
+        n={n}
+        x={x - r * 0.65}
+        y={y - r * 0.65}
+        size={r * 1.3}
+        style={{ color: MARK_TEXT }}
+        svgFallback={{ x, y, fill: MARK_TEXT, fontSize: r * 1.2 }}
+      />
     </>
   );
 }
@@ -239,15 +237,14 @@ export function MarkLayer({
   );
 }
 
-/** 本文の中の番号のバッジ。絵の上のバッジと同じ見た目で、絵の番号と説明を対応させる */
+/** 本文の中の番号のバッジ。絵の上のバッジと同じ色で、絵の番号と説明を対応させる。大きさは本文のほかの印（--docs-badge）にそろえる */
 export function Mark({ n }: { n: number }) {
   return (
     <span
-      aria-label={String(n)}
       style={{ backgroundColor: MARK_FILL, color: MARK_TEXT }}
-      className="mr-1.5 inline-flex size-[1.4em] -translate-y-[0.06em] items-center justify-center rounded-full align-middle text-[0.78em] leading-none font-bold tabular-nums"
+      className="me-(--docs-badge-gap) inline-flex size-(--docs-badge) -translate-y-[0.06em] items-center justify-center rounded-full align-middle"
     >
-      {n}
+      <Digit n={n} size="0.9375rem" />
     </span>
   );
 }

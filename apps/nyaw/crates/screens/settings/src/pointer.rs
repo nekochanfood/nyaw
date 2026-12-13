@@ -65,17 +65,17 @@ pub(crate) fn page(
         cx,
         "setting-pointer-tuning",
         &design::icons::SLIDERS_HORIZONTAL,
-        i18n::t(cx, "settings.pointer_tuning"),
+        i18n::t(cx, "settings.pointer.tuning"),
         preferences::get(cx).pointer_tuning,
         vec![
             (
                 "setting-tuning-simple",
-                i18n::t(cx, "settings.simple"),
+                i18n::t(cx, "settings.pointer.simple"),
                 PointerTuning::Simple,
             ),
             (
                 "setting-tuning-detailed",
-                i18n::t(cx, "settings.detailed"),
+                i18n::t(cx, "settings.pointer.detailed"),
                 PointerTuning::Detailed,
             ),
         ],
@@ -100,7 +100,7 @@ fn body(theme: &Theme, now: Settings, tuning: Button, cx: &App) -> Vec<Div> {
         theme,
         "setting-cursor-size",
         &design::icons::CURSOR,
-        t("settings.cursor_size"),
+        t("settings.pointer.cursor_size"),
         format!("{:.0}%", scale * 100.0),
         components::slider(
             theme,
@@ -125,34 +125,34 @@ fn body(theme: &Theme, now: Settings, tuning: Button, cx: &App) -> Vec<Div> {
     let tooltips = switch(
         "setting-tooltips",
         &design::icons::CHAT_TEXT,
-        "settings.tooltips",
+        "settings.pointer.tooltips",
         saved.tooltips,
         Preference::Tooltips,
     );
     groups.push(components::group(
         theme,
-        t("settings.cursor"),
+        t("settings.pointer.cursor"),
         components::list(theme, [size, tooltips]),
     ));
     let sounds = [
         switch(
             "setting-tap-sound",
             &design::icons::HAND_TAP,
-            "settings.tap_sound",
+            "settings.pointer.tap_sound",
             saved.tap_sound,
             Preference::TapSound,
         ),
         switch(
             "setting-hover-sound",
             &design::icons::HAND_POINTING,
-            "settings.hover_sound",
+            "settings.pointer.hover_sound",
             saved.hover_sound,
             Preference::HoverSound,
         ),
     ];
     groups.push(components::group(
         theme,
-        t("settings.sounds"),
+        t("settings.pointer.sounds"),
         components::list(theme, sounds),
     ));
     groups
@@ -163,10 +163,10 @@ fn simple(theme: &Theme, now: Settings, cx: &App) -> Div {
     let at = steadiness_at(now.pointer_smoothing, now.pointer_release_deg);
     components::group(
         theme,
-        i18n::t(cx, "settings.smoothing"),
+        i18n::t(cx, "settings.pointer.smoothing"),
         setting_slider(
             theme,
-            i18n::t(cx, "settings.steadiness"),
+            i18n::t(cx, "settings.pointer.steadiness"),
             components::slider(theme, "setting-steadiness", at, |at, _, cx| {
                 let (smoothing, release) = steadiness(at);
                 ui::set(Setting::PointerSmoothing(smoothing), cx);
@@ -191,10 +191,10 @@ fn detailed(theme: &Theme, now: Settings, cx: &App) -> Vec<Div> {
     };
     vec![
         row(
-            "settings.smoothing",
+            "settings.pointer.smoothing",
             i18n::tf(
                 cx,
-                "laser.strength",
+                "settings.pointer.strength_value",
                 &[
                     ("now", &format!("{:.2}", now.pointer_smoothing)),
                     ("max", &format!("{max:.2}")),
@@ -209,10 +209,10 @@ fn detailed(theme: &Theme, now: Settings, cx: &App) -> Vec<Div> {
             Some(SPEED),
         ),
         row(
-            "settings.release",
+            "settings.pointer.release",
             i18n::tf(
                 cx,
-                "laser.release",
+                "settings.pointer.release_value",
                 &[
                     ("release", &format!("{:.1}", now.pointer_release_deg)),
                     ("tight", &format!("{tight:.1}")),
@@ -228,10 +228,10 @@ fn detailed(theme: &Theme, now: Settings, cx: &App) -> Vec<Div> {
             Some(SPEED),
         ),
         row(
-            "settings.laser_length",
+            "settings.pointer.laser_length",
             i18n::tf(
                 cx,
-                "laser.length",
+                "settings.pointer.length_value",
                 &[
                     ("length", &format!("{:.2}", now.laser_length)),
                     ("short", &format!("{short:.2}")),

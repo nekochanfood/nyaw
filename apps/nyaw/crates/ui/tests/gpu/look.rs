@@ -1,4 +1,4 @@
-//! 見た目の確認用: 設定画面の「外観」「時計」「キーボード」・色作成ダイアログ・ダイアログ・wrist の文字盤プレビュー・セットアップウィザードの各画面を、テーマとパーソナルカラーを切り替えながら実 GPU で描画し、
+//! 見た目の確認用: 設定画面の「外観」「時計」「キーボード」「アクセシビリティ」・色作成ダイアログ・明るさのダイアログ・ダイアログ・wrist の文字盤プレビュー・セットアップウィザードの各画面を、テーマとパーソナルカラーを切り替えながら実 GPU で描画し、
 //! `target/tmp/look-*.bmp` に書き出す。塗りが選択した色のまま描画されていることのみ検査する（詳細な見た目は画像を目視確認する）。
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -37,13 +37,53 @@ impl Render for Faces {
     }
 }
 
-/// 書き出す状態: 名前、テーマ、パーソナルカラー（[`Accent::PRESETS`] の名前）。ダークは英語、ライトは日本語で描画する。
-const STATES: [(&str, Mode, &str); 4] = [
-    ("dark-blue", Mode::Dark, "blue"),
-    ("dark-yellow", Mode::Dark, "yellow"),
-    ("light-yellow", Mode::Light, "yellow"),
-    ("light-pink", Mode::Light, "pink"),
+/// 書き出す状態: 名前、テーマ、パーソナルカラー（[`Accent::PRESETS`] の名前）、例のプラグインの色のテーマを使うか。
+/// ダークは英語、ライトは日本語で描画する。
+const STATES: [(&str, Mode, &str, bool); 8] = [
+    ("dark-blue", Mode::Dark, "blue", false),
+    ("dark-yellow", Mode::Dark, "yellow", false),
+    ("light-yellow", Mode::Light, "yellow", false),
+    ("light-pink", Mode::Light, "pink", false),
+    ("dark-ocean", Mode::Dark, "blue", true),
+    ("light-ocean", Mode::Light, "pink", true),
+    ("dark-serif", Mode::Dark, "blue", false),
+    ("light-serif", Mode::Light, "pink", false),
 ];
+/// 画面の本文の書体を、プラグインの書体に替えて描く状態（書体は Geist Serif を写したプラグインが出す）。ライトは日本語
+/// で描くので、Geist Serif に無い和文が組み込みの書体で描かれることも確かめられる。
+const SERIF: [&str; 2] = ["dark-serif", "light-serif"];
+const SERIF_FONT: &str = "com.example.look-font/serif";
+
+/// 一時フォルダー（落とすと消す）。
+struct TempDir(std::path::PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Geist Serif（OFL）を書体として出すプラグインを、一時フォルダーに作って読み込む。フォルダーは、返したものを落とすと消す。
+fn load_serif_plugin(cx: &mut gpui::App) -> TempDir {
+    // 名前に時刻も入れ、新しく作れたフォルダーだけを使う（ほかの誰かが先に置いた中身を読み込まない）。
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("nyaw-look-font-{}-{nanos}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    std::fs::create_dir(&dir).expect("a fresh folder for the font plugin");
+    std::fs::create_dir_all(dir.join("fonts/serif")).unwrap();
+    let manifest =
+        "id = \"com.example.look-font\"\nname = \"Look\"\nversion = \"1.0.0\"\napi = 1\n";
+    std::fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    let serif = include_bytes!("../../../design/fonts/GeistSerif-Regular.ttf");
+    std::fs::write(dir.join("fonts/serif/GeistSerif-Regular.ttf"), serif).unwrap();
+    plugins::load_now(&dir, plugins::Source::Dev, cx);
+    TempDir(dir)
+}
+/// 例のプラグインの色のテーマ。
+const OCEAN: &str = "net.chanfoo.nyaw.example.ocean-theme/ocean";
 
 fn preset(name: &str) -> Accent {
     let found = Accent::PRESETS.iter().find(|(n, _)| *n == name);
@@ -63,6 +103,13 @@ pub fn main() {
         design::corner::install();
         // 本番では wrist が設定する、文字盤プレビューの描画方法。
         cx.set_global(wrist::FACE_PREVIEW);
+        // 色のテーマを選べるよう、例のプラグインを読み込む（外観の画面に「色のテーマ」の行が出る）。
+        let example = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../plugins/examples/ocean-theme"
+        );
+        plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
+        let font_dir = load_serif_plugin(cx);
         // 設定画面のカテゴリ `category`（`page` があればその上に詳細画面を表示して）を開いたウィンドウ。
         let screen = |category: Category, page: Option<Page>, cx: &mut gpui::App| {
             open_panel_window(cx, settings::PX, move |_, cx| {
@@ -88,6 +135,12 @@ pub fn main() {
             cx.new(|_| ui::prefs::ColorDialog::new(0, preset("green")))
         })
         .expect("cannot open panel window");
+        // 明るさのダイアログと、それを開くアクセシビリティの設定。
+        let brightness = open_panel_window(cx, ui::prefs::BRIGHTNESS_DIALOG_PX, |_, cx| {
+            cx.new(|cx| ui::prefs::BrightnessDialog::new(0, cx))
+        })
+        .expect("cannot open panel window");
+        let accessibility = screen(Category::Accessibility, None, cx);
         // ダイアログ（概要が 3 行を超えてスクロールするもの）。本番と同様に影の余白の内側に配置する。
         let required = open_panel_window(cx, DIALOG_PX, |_, cx| {
             let view = cx.new(|_| {
@@ -118,6 +171,20 @@ pub fn main() {
                 ui::prefs::COLOR_DIALOG_PX.0,
                 1000,
             ),
+            // 塗りはスライダーの充填部分、スイッチと OK ボタン。
+            (
+                "brightness-".into(),
+                brightness.into(),
+                ui::prefs::BRIGHTNESS_DIALOG_PX.0,
+                100,
+            ),
+            // 塗りはスライダーの充填部分とスイッチ。
+            (
+                "accessibility-".into(),
+                accessibility.into(),
+                settings::PX.0,
+                100,
+            ),
             // 塗りは OK ボタンとアイコン。
             ("dialog-".into(), required.into(), DIALOG_PX.0, 100),
             ("faces-".into(), faces.into(), FACES_PX.0, 100),
@@ -146,7 +213,9 @@ pub fn main() {
         }
 
         cx.spawn(async move |cx| {
-            for (i, (name, mode, color)) in STATES.into_iter().enumerate() {
+            // 書体のプラグインのフォルダーは、描き終えるまで残し、終えたら消す。
+            let _font_dir = font_dir;
+            for (i, (name, mode, color, ocean)) in STATES.into_iter().enumerate() {
                 let accent = preset(color);
                 cx.update(|cx| {
                     cx.set_global(mode);
@@ -177,8 +246,23 @@ pub fn main() {
                         chroma: accent.chroma,
                         hue: accent.hue,
                     });
+                    current.plugin_font = if SERIF.contains(&name) {
+                        preferences::ThemeChoice::plugin(SERIF_FONT).unwrap()
+                    } else {
+                        preferences::ThemeChoice::Standard
+                    };
+                    current.plugin_theme = if ocean {
+                        preferences::ThemeChoice::plugin(OCEAN).unwrap()
+                    } else {
+                        preferences::ThemeChoice::Standard
+                    };
+                    let colors = plugins::themes(cx).into_iter().find(|t| t.name == OCEAN);
+                    let colors = colors.expect("the example theme is loaded").colors;
+                    design::Theme::set_custom(ocean.then_some(colors), cx);
                     // ウィザードの SteamVR 手順は OpenVR 使用時のみ表示されるため、OpenVR として描画する。
                     cx.default_global::<PanelControl>().settings.auto_launch = Some(false);
+                    // 設定が変わったときにフレームループがするのと同じく、キャッシュしたビューも描き直させる。
+                    cx.refresh_windows();
                 });
                 for (prefix, window, width, min) in windows.clone() {
                     // 読み戻しは 1 フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
@@ -203,7 +287,7 @@ pub fn main() {
     });
 
     let shots = shots.take();
-    assert_eq!(shots.len(), (8 + setup::STEPS.len()) * STATES.len());
+    assert_eq!(shots.len(), (10 + setup::STEPS.len()) * STATES.len());
     for (name, accent, min, frame) in shots {
         save(&frame, &format!("target/tmp/look-{name}.bmp"));
         let [r, g, b, _] = accent.color().to_be_bytes();

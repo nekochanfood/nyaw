@@ -15,6 +15,9 @@ const SHAPES: Record<DotState, string> = {
   ahead: "scale-60 border-dim bg-dim",
 };
 
+/** 点の半径（px） */
+export const DOT_RADIUS = 5;
+
 /** 線の先が点の縁に届いたとみなす、点の手前の距離（点の間隔を 1 とする） */
 const DOT_REACH = 0.1;
 

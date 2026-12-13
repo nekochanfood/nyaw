@@ -14,7 +14,7 @@ const SWATCH_RING: f32 = 3.0;
 const STRIP: f32 = 8.0;
 const STRIP_CELLS: usize = 36;
 /// スライダーのハンドルの半径（帯の両端をハンドルの動く範囲に合わせる）。
-const HANDLE_RADIUS: f32 = 10.0;
+const HANDLE_RADIUS: f32 = super::slider::HANDLE_WIDTH / 2.0;
 
 /// 色の見本のボタン: 丸いボタン（[`round_button`]）の中に `color` の丸。`selected` なら丸を輪で囲む。
 /// 色だけでは伝わらないので、色の名前 `name` を説明（ツールチップ）に出す。
@@ -99,6 +99,8 @@ pub fn accent_sliders(
     on_pick: impl Fn(Accent, &mut Window, &mut App) + 'static,
 ) -> Div {
     let on_pick = Rc::new(on_pick);
+    // 色の帯とスライダーの長さをそろえる。
+    let width = width.max(super::slider::MIN_LENGTH);
     // スライダー 1 本: 名前、動かすとどう変わるかを見せる色の帯、スライダー。`at` は位置（0〜1）からその色。
     let row = |id: &'static str, name: &str, value: f32, at: fn(Accent, f32) -> Accent| {
         let on_pick = on_pick.clone();

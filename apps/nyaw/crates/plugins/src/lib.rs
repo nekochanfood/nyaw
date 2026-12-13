@@ -1,20 +1,25 @@
 //! Layer 4: プラグイン。Luau で書いたプラグインを読み込み、メインスレッドで動かし、ページを描く。
 //!
-//! プラグインは 1 つのフォルダー（`plugin.toml` と `init.luau`、任意で `locales/<言語>.toml`）。インストール先
+//! プラグインは 1 つのフォルダー（`plugin.toml`、任意で `init.luau`、`locales/<言語>.toml`、`themes/<ID>.toml`）。インストール先
 //! （[`installed_dir`]）と [`set_dev_dirs`] で指定したフォルダーの下の各フォルダーを読み、ファイルが変わったら読み直す。
 //! インストールしたプラグインは、利用者が有効にする（[`enable`]）まで動かさない。設計は AGENT.md。
 
+mod font;
 mod manifest;
 mod media;
 mod package;
 mod page;
+mod storage;
+mod theme;
 mod tree;
 mod vm;
 
+pub use font::PluginFont;
 pub use manifest::{API, Manifest, PERMISSIONS, RESERVED, valid_id};
 pub use media::{AppWindow, MediaApps, set_apps as set_media_apps};
 pub use package::{EXTENSION, install, is_package};
 pub use page::{PluginPage, page_spec};
+pub use theme::PluginTheme;
 pub use tree::ICONS;
 pub use vm::{CALL_BUDGET, FaceTime, LOAD_BUDGET, MEMORY_LIMIT, SLOW_CALL};
 
@@ -27,16 +32,18 @@ use std::time::Duration;
 
 use gpui::{App, BorrowAppContext, Global, Task, WeakEntity};
 use kernel::PanelId;
-use kernel::subsystems::os;
+use kernel::subsystems::{net, os};
 use mlua::{Function, Value};
 
+use storage::Stored;
 use tree::Node;
 use vm::{Timer, Vm};
 
 /// フォルダーの変更を調べる間隔。
 const POLL: Duration = Duration::from_millis(500);
-/// 1 つのプラグインのファイルの大きさの合計の上限（バイト）。
-pub const SIZE_LIMIT: u64 = 8 << 20;
+/// 1 つのプラグインのファイルの大きさの合計の上限（バイト）。和文の書体はウェイトごとに数 MB あるので、書体を入れられる
+/// 大きさにする。
+pub const SIZE_LIMIT: u64 = 64 << 20;
 /// 1 回の見張りで読むフォルダーの数（残りは次の見張りで読む）。読んだ中身は描画のスレッドに渡るまで持つので、
 /// 持つ量を SIZE_LIMIT の 2 倍までに抑える。
 const READS_PER_SCAN: usize = 2;
@@ -64,27 +71,139 @@ fn approvals_path() -> Option<PathBuf> {
     Some(os::config_dir()?.join("plugins.toml"))
 }
 
-/// バーに固定したプラグインを書くファイル（`pinned` に ID を並べた順）。
-fn pins_path() -> Option<PathBuf> {
-    Some(os::config_dir()?.join("plugin-pins.toml"))
-}
-
-/// 固定を保存する先。
+/// 利用者が決めた ID の並び（[`ListKind`]）を保存する先。
 #[derive(Debug, Clone, Default)]
-enum PinStore {
+enum ListStore {
     /// 保存しない（テスト）。
     #[default]
     Memory,
     File(PathBuf),
-    /// 書けない（設定のフォルダーが分からないか、ファイルを読めなかった）。読めなかったファイルを、空から始めた固定で
+    /// 書けない（設定のフォルダーが分からないか、ファイルを読めなかった）。読めなかったファイルを、空から始めた並びで
     /// 上書きしないため、保存は失敗にする。
     Broken(String),
+}
+
+/// 利用者が決めた ID の並びの種類。それぞれ設定の保存先の別のファイルに書く。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListKind {
+    /// バーに固定したプラグイン（`plugin-pins.toml` の `pinned` に、並べる順）。
+    Pins,
+    /// 利用者が止めた同梱のプラグイン（`plugin-bundled.toml` の `disabled`）。同梱のプラグインは既定で動く。
+    Off,
 }
 
 #[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct PinFile {
     #[serde(default)]
     pinned: Vec<String>,
+}
+
+#[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct OffFile {
+    #[serde(default)]
+    disabled: Vec<String>,
+}
+
+impl ListKind {
+    fn path(self) -> Option<PathBuf> {
+        let name = match self {
+            ListKind::Pins => "plugin-pins.toml",
+            ListKind::Off => "plugin-bundled.toml",
+        };
+        Some(os::config_dir()?.join(name))
+    }
+
+    /// 保存に失敗したときの文言のキー。
+    fn unsaved(self) -> &'static str {
+        match self {
+            ListKind::Pins => "plugins.pin_unsaved",
+            ListKind::Off => "plugins.bundled_unsaved",
+        }
+    }
+
+    fn to_text(self, ids: &[String]) -> Result<String, toml::ser::Error> {
+        let ids = ids.to_vec();
+        match self {
+            ListKind::Pins => toml::to_string(&PinFile { pinned: ids }),
+            ListKind::Off => toml::to_string(&OffFile { disabled: ids }),
+        }
+    }
+
+    fn parse(self, text: &str) -> Result<Vec<String>, toml::de::Error> {
+        match self {
+            ListKind::Pins => toml::from_str::<PinFile>(text).map(|f| f.pinned),
+            ListKind::Off => toml::from_str::<OffFile>(text).map(|f| f.disabled),
+        }
+    }
+}
+
+/// 利用者が決めた ID の並びと、それを書く先。
+#[derive(Debug, Default)]
+struct SavedList {
+    ids: Vec<String>,
+    store: ListStore,
+    /// 保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）と、書けた保存の番号の上限（保存の
+    /// スレッドと分け合う）。
+    saves: u64,
+    written: Arc<AtomicU64>,
+}
+
+impl SavedList {
+    /// `store` に書く、空の並び（テスト）。
+    #[cfg(test)]
+    fn stored_in(store: ListStore) -> Self {
+        Self {
+            store,
+            ..Self::default()
+        }
+    }
+
+    /// 設定の保存先から読む。読めなければ空から始め、保存は失敗にする（読めなかったファイルを上書きしないため）。
+    /// 止める同梱プラグインの並びを読めなければ、どれを止めたか分からないので、同梱のものをすべて止めて始める。
+    fn open(kind: ListKind) -> Self {
+        Self::read_from(kind, kind.path())
+    }
+
+    fn read_from(kind: ListKind, path: Option<PathBuf>) -> Self {
+        let (ids, store) = match path {
+            None => (
+                Vec::new(),
+                ListStore::Broken("the config folder is unknown".into()),
+            ),
+            Some(path) => match read_list(kind, &path) {
+                Ok(ids) => (ids, ListStore::File(path)),
+                Err(e) => {
+                    logger::warn!(
+                        "cannot read a plugin list",
+                        list = format!("{kind:?}"),
+                        error = e
+                    );
+                    let ids = match kind {
+                        ListKind::Pins => Vec::new(),
+                        ListKind::Off => bundled_ids(),
+                    };
+                    (ids, ListStore::Broken(e))
+                }
+            },
+        };
+        Self {
+            ids,
+            store,
+            ..Self::default()
+        }
+    }
+
+    fn contains(&self, key: &str) -> bool {
+        self.ids.iter().any(|k| k == key)
+    }
+
+    /// `key` を足す（`on` が偽なら外す）。足すときは末尾に置く。
+    fn set(&mut self, key: &str, on: bool) {
+        self.ids.retain(|k| k != key);
+        if on {
+            self.ids.push(key.to_string());
+        }
+    }
 }
 
 /// プラグインの出どころ。
@@ -127,6 +246,17 @@ const BUNDLED: &[(&str, Files)] = &[(
     ],
 )];
 
+/// 埋め込んだプラグインの ID。
+fn bundled_ids() -> Vec<String> {
+    (BUNDLED.iter())
+        .filter_map(|(_, files)| {
+            let (_, bytes) = files.iter().find(|(path, _)| *path == "plugin.toml")?;
+            let text = std::str::from_utf8(bytes).ok()?;
+            Manifest::parse(text, true).ok().map(|m| m.id)
+        })
+        .collect()
+}
+
 /// 埋め込んだプラグイン `name` の、一覧での場所（実際のフォルダーではない）。
 pub fn bundled_dir(name: &str) -> PathBuf {
     PathBuf::from(format!("<bundled>/{name}"))
@@ -144,6 +274,7 @@ fn bundled(only: Option<&Path>) -> Vec<Change> {
             files: Ok((files.iter())
                 .map(|(path, bytes)| (path.to_string(), bytes.to_vec()))
                 .collect()),
+            disk: None,
         })
         .collect()
 }
@@ -153,6 +284,7 @@ pub fn load_bundled(cx: &mut App) {
     if !cx.has_global::<Plugins>() {
         cx.set_global(Plugins::default());
     }
+    follow_theme(cx);
     apply(bundled(None), cx);
 }
 
@@ -220,6 +352,9 @@ pub struct Plugin {
     wanted: Option<String>,
     /// 利用者が有効にしていないので動かしていない。
     disabled: bool,
+    /// プラグインのテーマと書体（読み込めたときだけ）。
+    themes: Vec<PluginTheme>,
+    fonts: Vec<PluginFont>,
     /// 読み直しを頼まれた番号（[`Plugins::requests`]）。頼まれる前に始まった見張りの結果では、頼みを消さない。
     requested: u64,
 }
@@ -265,6 +400,8 @@ pub struct Summary {
     pub icon: Option<String>,
     /// バーに固定している（[`pin`]）。
     pub pinned: bool,
+    /// プラグインが `nyaw.bar.visible` で決めた、バーに出すか（`None` は固定に従う）。
+    pub bar: Option<bool>,
     pub error: Option<String>,
 }
 
@@ -293,12 +430,9 @@ pub struct Plugins {
     /// まだファイルに書けていない、この nyaw での許可の変更。
     pending: Arc<Mutex<Pending>>,
     /// バーに固定したプラグインの ID（並べる順）と、それを書く先。
-    pins: Vec<String>,
-    pin_store: PinStore,
-    /// 固定の保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）と、書けた保存の番号の上限（保存の
-    /// スレッドと分け合う）。
-    pin_saves: u64,
-    pins_written: Arc<AtomicU64>,
+    pins: SavedList,
+    /// 利用者が止めた同梱のプラグインの ID と、それを書く先。
+    off: SavedList,
     /// 最後に読んだ許可のファイルの中身（ほかの nyaw が変えたら、読み直して反映する）。
     on_disk: Option<Approvals>,
     /// インストール先。削除はこの直下のフォルダーに限る。
@@ -311,11 +445,32 @@ pub struct Plugins {
     written: u64,
     /// 削除している途中のフォルダー（終わるまで、ほかの操作を受け付けない）。
     removing: HashSet<PathBuf>,
+    /// 開いている WebSocket（ID → 開いたプラグインと読み込み、つないでいるもの）。落とすと閉じる。
+    sockets: HashMap<u64, (String, u64, net::websocket::WebSocket)>,
+    /// 開いている OSCQuery のサーバー（プラグイン → 開いた読み込みと、サーバー）。落とすと止まる。
+    osc_servers: HashMap<String, (u64, net::oscquery::Server)>,
+    /// `nyaw.storage` を書く先（`None` なら書かず、この起動の間だけ残す）と、読んだ値（プラグインの ID → 値）。
+    data_dir: Option<PathBuf>,
+    stored: HashMap<String, Stored>,
+    /// 値のファイルを書く頼みの通し番号（後の頼みを、先の頼みで上書きしないため）。
+    storage_saves: u64,
+    /// まだ書いていない、値のファイルの最新の頼み（ID → 置き場、番号、書く値）と、書いているタスクがある ID。
+    unwritten: HashMap<String, (PathBuf, u64, storage::Write)>,
+    writing: HashSet<String>,
+    /// 削除しているフォルダーと、そのプラグインの ID（フォルダーを消せたら、残した値も消す）。
+    forget: HashMap<PathBuf, (String, Option<Stored>)>,
 }
 
 impl Global for Plugins {}
 
 impl Plugins {
+    fn saved_list(&mut self, kind: ListKind) -> &mut SavedList {
+        match kind {
+            ListKind::Pins => &mut self.pins,
+            ListKind::Off => &mut self.off,
+        }
+    }
+
     fn find_mut(&mut self, key: &str) -> Option<&mut Plugin> {
         self.list.iter_mut().find(|p| p.key() == key)
     }
@@ -339,6 +494,13 @@ impl Plugins {
                     .and_then(|p| p.vm.as_ref())
                     .is_some_and(|vm| vm.has_timer(*id))
         });
+        // 読み直したり止めたりしたプラグインの WebSocket は閉じる（落とすと閉じる）。
+        let running = plugin.filter(|p| p.vm.is_some()).map(|p| p.generation);
+        self.sockets
+            .retain(|_, (k, generation, _)| k != key || running == Some(*generation));
+        // OSCQuery のサーバーも同じ。
+        self.osc_servers
+            .retain(|k, (generation, _)| k != key || running == Some(*generation));
     }
 }
 
@@ -347,6 +509,7 @@ pub fn start(cx: &mut App) {
     if cx.has_global::<Plugins>() {
         return;
     }
+    follow_theme(cx);
     let store = approvals_path().map_or(Store::Unknown, Store::File);
     let file = match &store {
         Store::File(path) => Some(path.clone()),
@@ -357,30 +520,16 @@ pub fn start(cx: &mut App) {
         read.inspect_err(|e| logger::warn!("cannot read the plugin approvals", error = e))
             .ok()
     });
-    let (pins, pin_store) = match pins_path() {
-        None => (
-            Vec::new(),
-            PinStore::Broken("the config folder is unknown".into()),
-        ),
-        Some(path) => match read_pins(&path) {
-            Ok(pins) => (pins, PinStore::File(path)),
-            Err(e) => {
-                logger::warn!("cannot read the plugin pins", error = e);
-                (Vec::new(), PinStore::Broken(e))
-            }
-        },
-    };
     cx.set_global(Plugins {
         approvals: on_disk.clone().unwrap_or_default(),
         on_disk,
         store,
-        pins,
-        pin_store,
+        pins: SavedList::open(ListKind::Pins),
+        off: SavedList::open(ListKind::Off),
         installed_root: installed_dir(),
+        data_dir: os::config_dir().map(|d| d.join("plugin-data")),
         ..Plugins::default()
     });
-    // 埋め込んだプラグインを先に読み、その ID を利用者のプラグインに使わせない。
-    load_bundled(cx);
     let installed = installed_dir();
     if let Some(dir) = &installed {
         // 利用者がファイルを置けるよう、先に作っておく。
@@ -400,7 +549,19 @@ pub fn start(cx: &mut App) {
     if let Some(dir) = installed {
         roots.push((dir, Source::Installed));
     }
+    let data_dir = cx.global::<Plugins>().data_dir.clone();
     cx.spawn(async move |cx| {
+        // 埋め込んだプラグインを先に読み、その ID を利用者のプラグインに使わせない（残した値は別のスレッドで読んでから）。
+        let dir = data_dir.clone();
+        let changes = cx
+            .background_executor()
+            .spawn(async move {
+                let mut changes = bundled(None);
+                attach_disk(&mut changes, dir.as_deref());
+                changes
+            })
+            .await;
+        cx.update(|cx| apply(changes, cx));
         let mut watch = Watch::default();
         loop {
             let (known, since) = cx.update(|cx| {
@@ -414,11 +575,13 @@ pub fn start(cx: &mut App) {
             });
             let roots = roots.clone();
             let file = file.clone();
+            let dir = data_dir.clone();
             let (changes, on_disk);
             (changes, on_disk, watch) = cx
                 .background_executor()
                 .spawn(async move {
-                    let changes = scan(&roots, known, &mut watch);
+                    let mut changes = scan(&roots, known, &mut watch);
+                    attach_disk(&mut changes, dir.as_deref());
                     // ほかの nyaw が変えた許可も、次に読み込むプラグインに効かせる。
                     let on_disk = file.as_deref().and_then(|f| read_approvals(f).ok());
                     (changes, on_disk, watch)
@@ -459,6 +622,19 @@ fn refresh_approvals(on_disk: Approvals, cx: &mut App) {
         for key in changed {
             plugins.request_reload(&key);
         }
+        // 許可を取り消したプラグインの WebSocket は、読み直すのを待たずに閉じる（落とすと閉じる）。
+        let list = &plugins.list;
+        let approvals = &plugins.approvals;
+        plugins.sockets.retain(|_, (key, _, _)| {
+            list.iter()
+                .find(|p| &p.key() == key)
+                .is_some_and(|p| allowed_by(p, approvals))
+        });
+        plugins.osc_servers.retain(|key, _| {
+            list.iter()
+                .find(|p| &p.key() == key)
+                .is_some_and(|p| allowed_by(p, approvals))
+        });
     });
 }
 
@@ -495,22 +671,29 @@ pub fn list(cx: &App) -> Vec<Summary> {
             page: page.as_ref().map(|page| page.title.clone()),
             icon: page.and_then(|page| page.icon),
             pinned: plugins.pins.contains(&p.key()),
+            bar: p.vm.as_ref().and_then(|vm| vm.bar()),
             error: p.error.clone(),
         })
         .collect()
 }
 
-/// バーに並べるプラグイン（固定した順）。動いていて、ページを登録しているものだけ。
+/// バーに並べるプラグイン（固定した順。続けて、固定していないがプラグインが出すと決めたもの）。動いていて、ページを
+/// 登録しているものだけ。プラグインが隠したものは、固定していても出さない（`nyaw.bar.visible`）。再生中の画面
+/// （[`NOW_PLAYING`]）は、固定したものより前に置く。
 pub fn bar(cx: &App) -> Vec<Summary> {
     let Some(plugins) = cx.try_global::<Plugins>() else {
         return Vec::new();
     };
     let list = list(cx);
-    (plugins.pins.iter())
+    let shown = |p: &&Summary| p.page.is_some() && p.error.is_none() && !p.disabled;
+    // 固定した順に並べ、プラグインが隠したものは除く。固定していなくても、プラグインが出すと決めたものは後ろに足す。
+    let pinned = (plugins.pins.ids.iter())
         .filter_map(|key| list.iter().find(|p| &p.key == key))
-        .filter(|p| p.page.is_some() && p.error.is_none() && !p.disabled)
-        .cloned()
-        .collect()
+        .filter(|p| p.bar != Some(false));
+    let asked = (list.iter()).filter(|p| !p.pinned && p.bar == Some(true));
+    let mut bar: Vec<Summary> = pinned.chain(asked).filter(shown).cloned().collect();
+    bar.sort_by_key(|p| p.key != NOW_PLAYING);
+    bar
 }
 
 /// アイコンの名前 `name` の絵（[`ICONS`] に無ければ `None`）。
@@ -521,77 +704,113 @@ pub fn icon(name: &str) -> Option<&'static design::Icon> {
 /// プラグイン `key` をバーに固定する（`on` が偽なら外す）。固定したものは末尾に足す。保存に失敗したら、設定の画面に
 /// 出す（固定は今回の起動の間は効く）。
 pub fn pin(key: &str, on: bool, cx: &mut App) {
-    let save = cx.update_global::<Plugins, _>(|plugins, _| {
-        plugins.pins.retain(|k| k != key);
-        if on {
-            plugins.pins.push(key.to_string());
-        }
-        plugins.pin_saves += 1;
-        let file = PinFile {
-            pinned: plugins.pins.clone(),
-        };
-        let written = plugins.pins_written.clone();
-        (plugins.pin_store.clone(), plugins.pin_saves, file, written)
-    });
+    cx.update_global::<Plugins, _>(|plugins, _| plugins.pins.set(key, on));
     cx.refresh_windows();
-    let (store, n, file, written) = save;
+    save_list(ListKind::Pins, cx);
+}
+
+/// 同梱のプラグイン `key` を動かす（`on` が偽なら止める）。止めるときはすぐに止め（そのプラグインのテーマを選んでいたら
+/// 組み込みのテーマに戻す）、動かすときはすぐに読み込み直す。
+/// 止めたことは設定の保存先に書き、起動し直しても止めたままにする（保存に失敗したら、設定の画面に出す）。同梱でない
+/// プラグインには何もしない（インストールしたものは [`enable`] と [`disable`]）。
+pub fn set_bundled(key: &str, on: bool, cx: &mut App) {
+    let dir = cx.update_global::<Plugins, _>(|plugins, _| {
+        let i =
+            (plugins.list.iter()).position(|p| p.source == Source::Bundled && p.key() == key)?;
+        plugins.off.set(key, !on);
+        let plugin = &mut plugins.list[i];
+        if !on {
+            plugin.vm = None;
+            plugin.disabled = true;
+            // 止めたものは動いていないので、止まった理由も出さない。
+            plugin.error = None;
+            plugins.prune(key);
+        }
+        Some(plugins.list[i].dir.clone())
+    });
+    let Some(dir) = dir else {
+        return;
+    };
+    if on {
+        apply(bundled(Some(&dir)), cx);
+    } else {
+        notify(key, cx);
+        cx.refresh_windows();
+        forget_theme(key, cx);
+    }
+    save_list(ListKind::Off, cx);
+}
+
+/// 並び `kind` を今の中身で保存する（ファイルの操作なので別のスレッドで）。
+fn save_list(kind: ListKind, cx: &mut App) {
+    let save = cx.update_global::<Plugins, _>(|plugins, _| {
+        let list = plugins.saved_list(kind);
+        list.saves += 1;
+        let text = kind.to_text(&list.ids).map_err(|e| e.to_string());
+        (list.store.clone(), list.saves, text, list.written.clone())
+    });
+    let (store, n, text, written) = save;
     let path = match store {
-        PinStore::Memory => return,
-        PinStore::Broken(e) => return pinned(n, Err(e), cx),
-        PinStore::File(path) => path,
+        ListStore::Memory => return,
+        ListStore::Broken(e) => return list_saved(kind, n, Err(e), cx),
+        ListStore::File(path) => path,
+    };
+    let text = match text {
+        Ok(text) => text,
+        Err(e) => return list_saved(kind, n, Err(e), cx),
     };
     cx.spawn(async move |cx| {
         let result = cx
             .background_executor()
-            .spawn(async move { write_pins(&path, n, &file, &written).map_err(|e| e.to_string()) })
+            .spawn(async move { write_list(&path, n, &text, &written).map_err(|e| e.to_string()) })
             .await;
-        cx.update(|cx| pinned(n, result, cx));
+        cx.update(|cx| list_saved(kind, n, result, cx));
     })
     .detach();
 }
 
-/// `n` 番の固定の保存の結果を反映する。成功したら、それまでの保存の失敗の通知を消す（保存は固定の列をすべて書くので、
-/// 前の失敗も解ける）。後の保存がもう書けていたら、遅れて届いた失敗は出さない。
-fn pinned(n: u64, result: Result<(), String>, cx: &mut App) {
+/// 並び `kind` の `n` 番の保存の結果を反映する。成功したら、それまでの保存の失敗の通知を消す（保存は並びをすべて
+/// 書くので、前の失敗も解ける）。後の保存がもう書けていたら、遅れて届いた失敗は出さない。
+fn list_saved(kind: ListKind, n: u64, result: Result<(), String>, cx: &mut App) {
     let plugins = cx.global_mut::<Plugins>();
     let solved = |plugins: &mut Plugins, n| {
-        (plugins.notices).retain(|(_, c)| !matches!(c, Clears::Pinned(m) if *m <= n));
+        (plugins.notices)
+            .retain(|(_, c)| !matches!(c, Clears::Saved(k, m) if *k == kind && *m <= n));
     };
     match result {
         Ok(()) => {
             solved(plugins, n);
             cx.refresh_windows();
         }
-        Err(_) if plugins.pins_written.load(Ordering::Acquire) >= n => {}
+        Err(_) if plugins.saved_list(kind).written.load(Ordering::Acquire) >= n => {}
         Err(e) => {
-            // 同じ失敗を固定のたびに重ねない。
+            // 同じ失敗を保存のたびに重ねない。
             solved(plugins, n);
-            add_notice(Notice::new("plugins.pin_unsaved", e), Clears::Pinned(n), cx);
+            add_notice(Notice::new(kind.unsaved(), e), Clears::Saved(kind, n), cx);
         }
     }
 }
 
-/// 固定の保存を 1 つずつ行うためのロック（UI のスレッドは取らない）。
-static WRITING_PINS: Mutex<()> = Mutex::new(());
+/// 並びの保存を 1 つずつ行うためのロック（UI のスレッドは取らない）。
+static WRITING_LISTS: Mutex<()> = Mutex::new(());
 
-/// `n` 番の固定の保存で `file` を書く。`written` は書けた保存の番号の上限で、後から頼んだ保存が先に書けていたら、
+/// 並びの `n` 番の保存で `text` を書く。`written` は書けた保存の番号の上限で、後から頼んだ保存が先に書けていたら、
 /// 先に頼んだ保存は書かない。
-fn write_pins(path: &Path, n: u64, file: &PinFile, written: &AtomicU64) -> std::io::Result<()> {
-    let _writing = lock(&WRITING_PINS);
+fn write_list(path: &Path, n: u64, text: &str, written: &AtomicU64) -> std::io::Result<()> {
+    let _writing = lock(&WRITING_LISTS);
     if written.load(Ordering::Acquire) > n {
         return Ok(());
     }
-    let text = toml::to_string(file).map_err(std::io::Error::other)?;
-    os::replace_file(path, &text)?;
+    os::replace_file(path, text)?;
     written.fetch_max(n, Ordering::AcqRel);
     Ok(())
 }
 
-/// 固定のファイルを読む（無ければ何も固定していない）。読めないときや形が壊れているときは失敗にする。
-fn read_pins(path: &Path) -> Result<Vec<String>, String> {
+/// 並びのファイルを読む（無ければ空）。読めないときや形が壊れているときは失敗にする。
+fn read_list(kind: ListKind, path: &Path) -> Result<Vec<String>, String> {
     match os::read_text(path) {
-        Ok(text) => toml::from_str::<PinFile>(&text)
-            .map(|file| file.pinned)
+        Ok(text) => kind
+            .parse(&text)
             .map_err(|e| format!("{}: {}", path.display(), e.message())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(format!("{}: {e}", path.display())),
@@ -604,6 +823,8 @@ enum Change {
         source: Source,
         stamp: u64,
         files: Result<Vec<(String, Vec<u8>)>, String>,
+        /// 別のスレッドで読んだ、`plugin.toml` の ID の残した値（[`storage::read_for`]。書く先が無ければ `None`）。
+        disk: Option<(String, Result<storage::Values, String>)>,
     },
     Removed(PathBuf),
 }
@@ -688,6 +909,7 @@ fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Wat
             source,
             stamp,
             files,
+            disk: None,
         });
     }
     changes
@@ -766,6 +988,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                     source,
                     stamp,
                     files,
+                    disk,
                 } => {
                     // 中身を読めなかったときは印を UNREADABLE にし、次の見張りで読み直す（一時的に読めなかっただけなら戻る）。
                     // 同じ理由で失敗し続ける間は、記録と描き直しを繰り返さない。
@@ -788,8 +1011,20 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                         touched.push(gone);
                     }
                     let taken: Vec<String> = plugins.list.iter().map(Plugin::key).collect();
-                    let mut plugin =
-                        load(dir, source, stamp, files, &taken, &plugins.approvals, lang);
+                    let (stored, known) = (&mut plugins.stored, plugins.data_dir.is_some());
+                    let mut disk = disk;
+                    let mut storage = |id: &str| stored_values(stored, known, disk.take(), id);
+                    let mut plugin = load(
+                        dir,
+                        source,
+                        stamp,
+                        files,
+                        &taken,
+                        &plugins.approvals,
+                        &plugins.off.ids,
+                        lang,
+                        &mut storage,
+                    );
                     if requested > since {
                         plugin.stamp = RELOAD;
                         plugin.requested = requested;
@@ -798,7 +1033,11 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                     if let Some(vm) = &plugin.vm {
                         started.push((key.clone(), vm.take_started()));
                     }
-                    plugins.list.push(plugin);
+                    // 読み直したものは元の位置に戻す（一覧の並びを、読み直しや有効・無効の切り替えで変えない）。
+                    match old {
+                        Some(i) => plugins.list.insert(i.min(plugins.list.len()), plugin),
+                        None => plugins.list.push(plugin),
+                    }
                     plugins.prune(&key);
                     touched.push(key);
                 }
@@ -807,6 +1046,12 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
     });
     for (key, timers) in started {
         start_timers(&key, timers, cx);
+        send_requests(&key, cx);
+        open_sockets(&key, cx);
+        save_storage(&key, cx);
+        // 送るのはサーバーが動いている間だけなので、init.luau の中で頼んだ分も送れるよう、先にサーバーを開く。
+        serve_osc(&key, cx);
+        send_osc(&key, cx);
     }
     if touched.is_empty() {
         return false;
@@ -833,7 +1078,9 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
 }
 
 /// 読んだファイルからプラグインを作る。失敗しても一覧に残し、理由を出す。`taken` は読み込み済みの ID。
-/// インストールしたプラグインは、宣言した権限をすべて許可して有効にしたときだけ動かす（`approvals`）。
+/// インストールしたプラグインは、宣言した権限をすべて許可して有効にしたときだけ動かす（`approvals`）。同梱のプラグインは、
+/// 利用者が止めたもの（`off`）を除いて動かす。
+#[allow(clippy::too_many_arguments)]
 fn load(
     dir: PathBuf,
     source: Source,
@@ -841,7 +1088,9 @@ fn load(
     files: Result<Vec<(String, Vec<u8>)>, String>,
     taken: &[String],
     approvals: &Approvals,
+    off: &[String],
     lang: &'static str,
+    storage: &mut dyn FnMut(&str) -> BTreeMap<String, String>,
 ) -> Plugin {
     let mut plugin = Plugin {
         dir,
@@ -854,6 +1103,8 @@ fn load(
         wanted: None,
         disabled: false,
         requested: 0,
+        themes: Vec::new(),
+        fonts: Vec::new(),
     };
     let result = files.and_then(|files| {
         let manifest = files
@@ -874,7 +1125,21 @@ fn load(
         if source == Source::Installed && !approved(&manifest, &plugin.dir, approvals) {
             return Ok(None);
         }
-        Vm::start(&manifest.id, &files, lang, &manifest.permissions).map(Some)
+        if source == Source::Bundled && off.contains(&manifest.id) {
+            // 起動のときに読んだ値を覚えておく（有効にし直すときはファイルを読まないため）。
+            storage(&manifest.id);
+            return Ok(None);
+        }
+        let themes = theme::read(&files)?;
+        let fonts = font::read(&files)?;
+        let vm = Vm::start(
+            &manifest.id,
+            &files,
+            lang,
+            &manifest.permissions,
+            storage(&manifest.id),
+        )?;
+        Ok(Some((vm, themes, fonts)))
     });
     match result {
         Ok(None) => {
@@ -885,13 +1150,15 @@ fn load(
             );
             plugin.disabled = true;
         }
-        Ok(Some(vm)) => {
+        Ok(Some((vm, themes, fonts))) => {
             logger::info!(
                 "plugin loaded",
                 plugin = plugin.key(),
                 path = plugin.dir.display()
             );
             plugin.vm = Some(vm);
+            plugin.themes = themes;
+            plugin.fonts = fonts;
         }
         Err(e) => {
             logger::warn!(
@@ -969,10 +1236,10 @@ pub fn enable(target: Target, permissions: &[String], cx: &mut App) {
     );
 }
 
-/// インストールしたプラグインを無効にし、すぐに止める。
+/// インストールしたプラグインを無効にし、すぐに止める。そのプラグインのテーマを選んでいたら、組み込みのテーマに戻す。
 pub fn disable(target: Target, cx: &mut App) {
     let dir = target.dir.to_path_buf();
-    manage(
+    let id = manage(
         target,
         "plugins.disable_unsaved",
         cx,
@@ -981,6 +1248,24 @@ pub fn disable(target: Target, cx: &mut App) {
             Ok(())
         },
     );
+    if let Some(id) = id {
+        forget_theme(&id, cx);
+    }
+}
+
+/// 利用者がプラグイン `id` を止めたり消したりしたときに呼ぶ。そのプラグインのテーマを選んでいたら、組み込みのテーマに
+/// 戻す（設定に書く）。エラーで止まったときや読み直しの間は呼ばない（選んだまま残し、動いたら戻る）。
+fn forget_theme(id: &str, cx: &mut App) {
+    let ours = |name: &str| {
+        name.strip_prefix(id)
+            .is_some_and(|rest| rest.starts_with('/'))
+    };
+    if let preferences::ThemeChoice::Plugin(name) = preferences::get(cx).plugin_theme
+        && ours(name)
+    {
+        let standard = preferences::ThemeChoice::Standard;
+        preferences::set(preferences::Preference::PluginTheme(standard), cx);
+    }
 }
 
 /// 一覧で見せたプラグイン `target` の位置（替わっていたら [`changed`]、削除している途中なら操作しない）。
@@ -996,13 +1281,13 @@ fn position(plugins: &Plugins, target: &Target) -> Result<usize, Notice> {
 }
 
 /// 対象のプラグインの許可を `change` で変え、止めてから次の見張りで読み直させ、許可を保存する。保存に失敗したら
-/// `unsaved` の文言で知らせる。
+/// `unsaved` の文言で知らせる。変えられたら、そのプラグインの ID を返す。
 fn manage(
     target: Target,
     unsaved: &'static str,
     cx: &mut App,
     change: impl FnOnce(&mut Plugins, &Manifest) -> Result<(), Notice>,
-) {
+) -> Option<String> {
     let result = cx.update_global::<Plugins, _>(|plugins, _| {
         plugins.notices.retain(|(_, c)| *c != Clears::NextAction);
         let i = position(plugins, &target)?;
@@ -1015,14 +1300,18 @@ fn manage(
         let key = plugin.key();
         plugins.request_reload(&key);
         plugins.prune(&key);
-        Ok::<_, Notice>((key, plugins.save(None)))
+        Ok::<_, Notice>((key, manifest.id, plugins.save(None)))
     });
     match result {
-        Ok((key, save)) => {
+        Ok((key, id, save)) => {
             notify(&key, cx);
             persist(save, unsaved, None, cx);
+            Some(id)
         }
-        Err(e) => add_notice(e, Clears::NextAction, cx),
+        Err(e) => {
+            add_notice(e, Clears::NextAction, cx);
+            None
+        }
     }
 }
 
@@ -1043,22 +1332,51 @@ pub fn remove(target: Target, cx: &mut App) {
         if !inside {
             return Err(Notice::new("plugins.outside", dir.display()));
         }
+        // 残した値は、フォルダーを消せてから消す（`finished`）。ID は宣言から、読めなければこのフォルダーへの許可から
+        // 引く（フォルダーのパスは ID に使わない）。消し終えるまでの間も、同じ ID の別のプラグインには空の値を渡し、
+        // 書かない。それまで覚えていた値は、削除をやめたら戻す。
+        let declared = plugins.list[i].manifest.as_ref().map(|m| m.id.clone());
+        let id = declared.clone().or_else(|| {
+            (plugins.approvals.iter())
+                .find(|(_, grant)| grant.dir == dir)
+                .map(|(id, _)| id.clone())
+        });
+        // 同じ ID のプラグインを削除している途中なら、終わるまで受け付けない（値の退避と戻しを重ねないため）。
+        if id
+            .as_ref()
+            .is_some_and(|id| plugins.forget.values().any(|(other, _)| other == id))
+        {
+            return Err(Notice::new("plugins.removing", ""));
+        }
         let plugin = &mut plugins.list[i];
         plugin.vm = None;
         plugin.disabled = true;
         let key = plugin.key();
+        if let Some(id) = &id {
+            let hidden = Stored {
+                values: storage::Values::new(),
+                writable: false,
+            };
+            let before = plugins.stored.insert(id.clone(), hidden);
+            plugins.forget.insert(dir.clone(), (id.clone(), before));
+        }
         // このフォルダーへの許可も消す（ファイルにだけある許可も、保存で消す）。後から同じフォルダーに同じ ID の
         // 別のプラグインを置かれても、許可を求めずに動かさないため。
         plugins.approvals.retain(|_, grant| grant.dir != dir);
         lock(&plugins.pending).push(Edit::Removed(dir.clone()));
         plugins.removing.insert(dir.clone());
         plugins.prune(&key);
-        Ok((key, plugins.save(Some(dir.clone()))))
+        Ok((key, declared, plugins.save(Some(dir.clone()))))
     });
     match result {
-        Ok((key, save)) => {
+        // テーマは止めた時点で一覧から消えるので、削除の結果を待たずに戻す。宣言を読めないプラグインはテーマを出して
+        // いないので、許可から引いた ID（今は別のプラグインのものかもしれない）では戻さない。
+        Ok((key, declared, save)) => {
             notify(&key, cx);
             persist(save, "plugins.remove_unsaved", Some(dir), cx);
+            if let Some(id) = declared {
+                forget_theme(&id, cx);
+            }
         }
         Err(e) => add_notice(e, Clears::NextAction, cx),
     }
@@ -1073,8 +1391,8 @@ enum Clears {
     Written(u64),
     /// このフォルダーの削除の成功。
     Removed(PathBuf),
-    /// この番号以降の固定の保存の成功。
-    Pinned(u64),
+    /// この並びの、この番号以降の保存の成功。
+    Saved(ListKind, u64),
 }
 
 /// 許可を保存し、`remove` があればそのフォルダーを消す（ファイルの操作なので別のスレッドで）。結果は設定の画面に出す。
@@ -1124,13 +1442,33 @@ fn finished(
         (Err(_), None) if plugins.written >= upto => {}
         (Err(e), None) => add_notice(e, Clears::Written(upto), cx),
     }
+    let forget = dir
+        .as_ref()
+        .and_then(|d| cx.global_mut::<Plugins>().forget.remove(d));
+    // フォルダーを残したら、値も削除の前に戻す（覚えていなければ、次に読み込むときにファイルから読む）。
+    let restore = |forget: Option<(String, Option<Stored>)>, cx: &mut App| {
+        if let Some((id, before)) = forget {
+            let stored = &mut cx.global_mut::<Plugins>().stored;
+            match before {
+                Some(before) => stored.insert(id, before),
+                None => stored.remove(&id),
+            };
+        }
+    };
     match (dir, removed) {
-        (Some(dir), Some(Ok(()))) => cx
-            .global_mut::<Plugins>()
-            .notices
-            .retain(|(_, c)| *c != Clears::Removed(dir.clone())),
-        (Some(dir), Some(Err(e))) => add_notice(e, Clears::Removed(dir), cx),
-        _ => {}
+        (Some(dir), Some(Ok(()))) => {
+            cx.global_mut::<Plugins>()
+                .notices
+                .retain(|(_, c)| *c != Clears::Removed(dir.clone()));
+            if let Some((id, _)) = forget {
+                forget_storage(&id, cx);
+            }
+        }
+        (Some(dir), Some(Err(e))) => {
+            restore(forget, cx);
+            add_notice(e, Clears::Removed(dir), cx)
+        }
+        (_, _) => restore(forget, cx),
     }
     cx.refresh_windows();
 }
@@ -1340,16 +1678,236 @@ pub(crate) fn call(
             calls.clear();
         }
         let done = (vm.take_started(), calls);
+        // 呼んだ関数がエラーでも、それまでに変えた値は書く（止めると VM から取り出せなくなるので、先に取り出す）。
+        let kept = (vm.take_storage(), vm.take_bar_changed());
         if let Err(e) = result {
             plugin.fail(e.to_string());
         }
         plugins.prune(key);
-        Some(done)
+        Some((done, kept))
     });
-    let (timers, calls) = done.unwrap_or_default();
+    let ((timers, calls), (values, bar)) = done.unwrap_or_default();
     start_timers(key, timers, cx);
+    keep_storage(key, values, bar, cx);
+    send_requests(key, cx);
+    open_sockets(key, cx);
+    send_osc(key, cx);
     media::dispatch(calls, from, cx);
     notify(key, cx);
+}
+
+/// プラグイン `id` の、VM に渡す `nyaw.storage` の値。覚えていればそれを渡す（ファイルより新しいことがあるため）。
+/// 覚えていなければ、別のスレッドで読んだ値 `disk` を覚えて渡す。書く先がある（`known`）のに読めていなければ、空を渡し、
+/// その起動の間は書かない。
+fn stored_values(
+    stored: &mut HashMap<String, Stored>,
+    known: bool,
+    disk: Option<(String, Result<storage::Values, String>)>,
+    id: &str,
+) -> storage::Values {
+    if let Some(kept) = stored.get(id) {
+        return kept.values.clone();
+    }
+    let kept = match disk.filter(|(d, _)| d == id) {
+        Some((_, Ok(values))) => Stored {
+            values,
+            writable: true,
+        },
+        Some((_, Err(e))) => {
+            logger::warn!("cannot read the plugin storage", plugin = id, error = e);
+            Stored {
+                values: storage::Values::new(),
+                writable: false,
+            }
+        }
+        // 書く先が無ければ（試験）、この起動の間だけ覚える。
+        None => Stored {
+            values: storage::Values::new(),
+            writable: !known,
+        },
+    };
+    let values = kept.values.clone();
+    stored.insert(id.to_string(), kept);
+    values
+}
+
+/// 読んだプラグインのファイルに、その ID の残した値を添える（ファイルを読むので、別のスレッドで呼ぶ）。
+fn attach_disk(changes: &mut [Change], dir: Option<&Path>) {
+    let Some(dir) = dir else {
+        return;
+    };
+    for change in changes {
+        if let Change::Read {
+            files: Ok(files),
+            disk,
+            ..
+        } = change
+        {
+            *disk = storage::read_for(dir, files);
+        }
+    }
+}
+
+/// プラグイン `key` が `nyaw.storage` を変えていれば、覚えている値を変え、別のスレッドでファイルに書く。書けなければ、
+/// 次の呼び出しでもう一度書く。読んでいる途中なら、読み終えてから読んだ値に重ねて書く。バーに出すかを変えていれば、
+/// 描き直す。
+fn save_storage(key: &str, cx: &mut App) {
+    let changed = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        let vm = plugin.vm.as_ref()?;
+        Some((vm.take_storage(), vm.take_bar_changed()))
+    });
+    if let Some((values, bar)) = changed {
+        keep_storage(key, values, bar, cx);
+    }
+}
+
+/// [`save_storage`] の、VM から取り出した後の処理（呼んだ関数がエラーでも、それまでに変えた値は書くため、止める前に
+/// 取り出して渡す）。
+fn keep_storage(key: &str, values: Option<storage::Values>, bar: bool, cx: &mut App) {
+    if bar {
+        cx.refresh_windows();
+    }
+    let Some(values) = values else {
+        return;
+    };
+    let job = cx.update_global::<Plugins, _>(|plugins, _| {
+        let known = plugins.data_dir.is_some();
+        let kept = (plugins.stored)
+            .entry(key.to_string())
+            .or_insert_with(|| Stored {
+                values: storage::Values::new(),
+                writable: !known,
+            });
+        kept.values = values.clone();
+        if !kept.writable {
+            logger::warn!(
+                "the plugin storage is not saved (it could not be read)",
+                plugin = key
+            );
+            return None;
+        }
+        let dir = plugins.data_dir.clone()?;
+        plugins.storage_saves += 1;
+        Some((storage::path(&dir, key), plugins.storage_saves))
+    });
+    if let Some((path, n)) = job {
+        write_storage(key, path, n, Some(values), cx);
+    }
+}
+
+/// `n` 番の頼みとして、プラグイン `id` の値のファイルを別のスレッドで書く（`None` なら消す）。ID ごとに、まだ書いて
+/// いない最新の頼みだけを持ち（[`Plugins::unwritten`]）、書くタスクは 1 つにする（頼みが続いても、持つ値は増えない）。
+/// 書けなければ記録に残し、少し待ってから（[`FORGET_RETRIES`] 回まで）書き直す。その間に新しい頼みが来たら、そちらを
+/// 書く。VM が止まっていても書けるよう、値は頼みが持つ。
+fn write_storage(id: &str, path: PathBuf, n: u64, write: storage::Write, cx: &mut App) {
+    let start = cx.update_global::<Plugins, _>(|plugins, _| {
+        let busy = plugins.unwritten.contains_key(id) || plugins.writing.contains(id);
+        plugins.unwritten.insert(id.to_string(), (path, n, write));
+        !busy && plugins.writing.insert(id.to_string())
+    });
+    if !start {
+        return;
+    }
+    let id = id.to_string();
+    cx.spawn(async move |cx| {
+        // 書き直した回数は、同じ番号の頼みの間だけ数える（新しい頼みは、また FORGET_RETRIES 回まで書き直す）。
+        let (mut tries, mut last) = (0, 0);
+        loop {
+            let next = cx.update(|cx| {
+                cx.update_global::<Plugins, _>(|plugins, _| {
+                    let next = plugins.unwritten.remove(&id);
+                    if next.is_none() {
+                        plugins.writing.remove(&id);
+                    }
+                    next
+                })
+            });
+            let Some((path, n, write)) = next else {
+                return;
+            };
+            if n != last {
+                (tries, last) = (0, n);
+            }
+            let (p, i, w) = (path.clone(), id.clone(), write.clone());
+            let written = cx
+                .background_executor()
+                .spawn(async move { storage::write(&p, &i, n, &w) })
+                .await;
+            let Err(e) = written else {
+                continue;
+            };
+            logger::warn!("cannot save the plugin storage", plugin = id, error = e);
+            tries += 1;
+            if tries < FORGET_RETRIES {
+                // 新しい頼みが来ていなければ、同じ頼みを書き直す。
+                cx.update(|cx| {
+                    cx.update_global::<Plugins, _>(|plugins, _| {
+                        plugins
+                            .unwritten
+                            .entry(id.clone())
+                            .or_insert((path, n, write));
+                    })
+                });
+                cx.background_executor().timer(FORGET_RETRY).await;
+            }
+        }
+    })
+    .detach();
+}
+
+/// 値のファイルを書き直す回数と間隔。
+const FORGET_RETRIES: u32 = 5;
+const FORGET_RETRY: Duration = Duration::from_secs(2);
+
+/// 削除したプラグイン `id` の残した値を空にし、ファイルを消す（後から同じ ID の別のプラグインに渡さないため）。覚えた値は
+/// 空のまま残し、この起動の間はファイルを読み直さない。
+fn forget_storage(id: &str, cx: &mut App) {
+    let job = cx.update_global::<Plugins, _>(|plugins, _| {
+        let empty = Stored {
+            values: storage::Values::new(),
+            writable: true,
+        };
+        plugins.stored.insert(id.to_string(), empty);
+        let dir = plugins.data_dir.clone()?;
+        plugins.storage_saves += 1;
+        Some((storage::path(&dir, id), plugins.storage_saves))
+    });
+    if let Some((path, n)) = job {
+        write_storage(id, path, n, None, cx);
+    }
+    // 消している間に、同じ ID の別のプラグインが動き出していれば、その値を次の呼び出しで書かせる（消している間は
+    // 書かなかったため）。
+    if let Some(vm) = (cx.try_global::<Plugins>())
+        .and_then(|p| p.list.iter().find(|p| p.key() == id))
+        .and_then(|p| p.vm.as_ref())
+    {
+        vm.retry_storage();
+    }
+}
+
+/// 文字列 `text` を渡して、プラグイン `key` の関数を呼ぶ（入力欄）。文字列を VM で作れなければ（メモリーの上限など）、
+/// 呼ばない。
+pub(crate) fn call_text(
+    key: &str,
+    generation: u64,
+    f: &Function,
+    text: &str,
+    from: Option<PanelId>,
+    cx: &mut App,
+) {
+    let value = (cx.try_global::<Plugins>())
+        .and_then(|plugins| plugins.list.iter().find(|p| p.key() == key))
+        .and_then(|plugin| {
+            plugin
+                .vm
+                .as_ref()
+                .filter(|_| plugin.generation == generation)
+        })
+        .and_then(|vm| vm.text(text).ok());
+    if let Some(value) = value {
+        call(key, generation, f, value, from, cx);
+    }
 }
 
 /// プラグイン `key` が `media` の権限を宣言していれば、今の再生中のメディア（呼ぶ前に VM へ渡す）。
@@ -1458,6 +2016,11 @@ struct Inert;
 
 impl tree::Handler for Inert {
     fn call(&self, _: &Function, _: Value, _: &mut gpui::Window, _: &mut App) {}
+    fn call_text(&self, _: &Function, _: String, _: &mut gpui::Window, _: &mut App) {}
+    fn focus(&self, _: &str) -> Option<gpui::FocusHandle> {
+        None
+    }
+    fn edit(&self, _: &gpui::FocusHandle, _: &mut gpui::Window, _: &mut App) {}
 }
 
 /// プラグイン `key` の VM で `call` を呼び、戻り値を `parse` で描画木にする（[`render`] と [`face`]）。`dir` があれば、
@@ -1493,9 +2056,12 @@ fn run(
             return (Err("the plugin is not running".to_string()), Vec::new());
         };
         vm.set_media(media);
+        vm.set_rendering(true);
         let called = call(vm, lang).map_err(|e| e.to_string());
+        vm.set_rendering(false);
         let timers = vm.take_started();
         vm.take_media_calls();
+        vm.drop_requests();
         let result = match called {
             Ok(None) => return (Err(missing.to_string()), timers),
             Ok(Some(value)) => parse(value),
@@ -1514,6 +2080,379 @@ fn run(
         faces_changed(cx);
     }
     result
+}
+
+/// プラグイン `key` が頼んだ HTTP の要求を、別のスレッドで送る。応答（か失敗）が来たら、頼んだ読み込みのまま動いていれば、
+/// 渡された関数を呼ぶ（読み直したり止めたりしたら呼ばない）。
+fn send_requests(key: &str, cx: &mut App) {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        let requests = plugin.vm.as_ref()?.take_requests();
+        // 送る直前に、今の許可を確かめる（ほかの nyaw が許可を取り消し、読み直す前の VM が頼んだ要求は送らない）。
+        let allowed = may_connect(plugin, plugins);
+        Some((requests, plugin.generation, allowed))
+    });
+    let Some((requests, generation, allowed)) = found else {
+        return;
+    };
+    for (id, request) in requests {
+        // 同時に送れる数は、読み直しをまたいでプラグインごとに数える（古い読み込みの通信も、終わるまで数に入れる）。
+        let busy = cx
+            .default_global::<InFlight>()
+            .0
+            .get(key)
+            .copied()
+            .unwrap_or(0);
+        let refused = if !allowed {
+            Some("the plugin is no longer enabled".to_string())
+        } else if busy >= vm::MAX_REQUESTS {
+            Some(format!(
+                "more than {} requests are pending",
+                vm::MAX_REQUESTS
+            ))
+        } else {
+            None
+        };
+        if let Some(reason) = refused {
+            // 断った失敗も、この呼び出しの中では渡さない（渡した関数がすぐ頼み直すと、同じ呼び出しの中で送る処理に
+            // 戻り続けるため）。少し待ってから、ほかの応答と同じく、頼んだ読み込みのまま動いているときに渡す。
+            let owner = key.to_string();
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(REFUSED_DELAY).await;
+                cx.update(|cx| respond(&owner, generation, id, Err(reason), cx))
+            })
+            .detach();
+            continue;
+        }
+        *cx.default_global::<InFlight>()
+            .0
+            .entry(key.to_string())
+            .or_default() += 1;
+        let sent = cx
+            .background_executor()
+            .spawn(async move { net::http(&request) });
+        let owner = key.to_string();
+        cx.spawn(async move |cx| {
+            let result = sent.await;
+            cx.update(|cx| {
+                if let Some(n) = cx.default_global::<InFlight>().0.get_mut(&owner) {
+                    *n = n.saturating_sub(1);
+                }
+                respond(&owner, generation, id, result, cx);
+            })
+        })
+        .detach();
+    }
+}
+
+/// プラグインが今つないでよいか（インストールしたものは、今の許可で有効になっていること。ほかの nyaw が許可を
+/// 取り消し、読み直す前の VM が頼んだ通信はしない）。
+fn may_connect(plugin: &Plugin, plugins: &Plugins) -> bool {
+    allowed_by(plugin, &plugins.approvals)
+}
+
+/// [`may_connect`] の、許可 `approvals` で調べる形。
+fn allowed_by(plugin: &Plugin, approvals: &Approvals) -> bool {
+    plugin.source != Source::Installed
+        || (plugin.manifest.as_ref()).is_some_and(|m| approved(m, &plugin.dir, approvals))
+}
+
+/// プラグイン `key` が頼んだ WebSocket を開き、送信と閉じる頼みを渡す。知らせ（つながった、受け取った、閉じた）は、
+/// 同時に送っている OSC のまとまりの数（プラグインごと。読み直しをまたいで数える）。
+#[derive(Default)]
+struct OscInFlight(HashMap<String, usize>);
+impl Global for OscInFlight {}
+
+/// 1 つのプラグインが同時に送れる OSC のまとまりの数。超えた分は捨てる（UDP なので、届かないこともある前提）。
+const MAX_OSC_IN_FLIGHT: usize = 4;
+
+/// プラグイン `key` が頼んだ OSC のメッセージを、別のスレッドで、mDNS で見つけた受け口へ送る（呼び出し 1 回分を 1 つの
+/// まとまりにする）。許可が無いか、送っているまとまりが多すぎれば捨てる。送れなかったことは、プラグインには知らせない。
+fn send_osc(key: &str, cx: &mut App) {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        let messages = plugin.vm.as_ref()?.take_osc();
+        // 送るのは、このプラグインのサーバーが動いている間だけ（読み直し、停止、許可の取り消しで落とすと、別のスレッドに
+        // 渡した後でも、送る直前にやめる）。
+        let (generation, server) = plugins.osc_servers.get(key)?;
+        let alive = (*generation == plugin.generation && may_connect(plugin, plugins))
+            .then(|| server.alive())?;
+        Some((messages, alive))
+    });
+    let Some((messages, alive)) = found else {
+        return;
+    };
+    if messages.is_empty() {
+        return;
+    }
+    let busy = cx
+        .default_global::<OscInFlight>()
+        .0
+        .entry(key.to_string())
+        .or_default();
+    if *busy >= MAX_OSC_IN_FLIGHT {
+        logger::warn!(
+            "dropped OSC messages (too many in flight)",
+            plugin = key,
+            count = messages.len()
+        );
+        return;
+    }
+    *busy += 1;
+    let owner = key.to_string();
+    let sent = cx.background_executor().spawn(async move {
+        let mut by_service: Vec<(String, Vec<Vec<u8>>)> = Vec::new();
+        for (service, packet) in messages {
+            match by_service.iter_mut().find(|(s, _)| *s == service) {
+                Some((_, packets)) => packets.push(packet),
+                None => by_service.push((service, vec![packet])),
+            }
+        }
+        for (service, packets) in by_service {
+            if !alive() {
+                return;
+            }
+            if let Err(e) = net::oscquery::send(&service, &packets) {
+                logger::warn!("cannot send OSC messages", service = service, error = e);
+            }
+        }
+    });
+    cx.spawn(async move |cx| {
+        sent.await;
+        cx.update(|cx| {
+            if let Some(n) = cx.default_global::<OscInFlight>().0.get_mut(&owner) {
+                *n = n.saturating_sub(1);
+            }
+        })
+    })
+    .detach();
+}
+
+/// 読み込んだプラグイン `key` が `[oscquery]` を書いていて、許可されていれば、その OSCQuery のサーバーを開く（受け取る
+/// アドレスは `nyaw.osc.listen` で登録したもの）。受け取ったメッセージは、WebSocket の知らせと同じく、メインスレッドで
+/// [`SOCKET_POLL`] ごとに取りに行き、開いた読み込みのまま動いていれば、登録した関数を呼ぶ。
+fn serve_osc(key: &str, cx: &mut App) {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        let manifest = plugin.manifest.as_ref()?;
+        manifest.oscquery.as_ref()?;
+        let addresses = plugin.vm.as_ref()?.osc_addresses();
+        let allowed = may_connect(plugin, plugins);
+        Some((
+            format!("{} {}", os::app().name, manifest.name),
+            addresses,
+            plugin.generation,
+            allowed,
+        ))
+    });
+    let Some((name, addresses, generation, true)) = found else {
+        return;
+    };
+    let (server, rx) = match net::oscquery::serve(&name, addresses) {
+        Ok((server, rx)) => {
+            if !server.announced() && !cfg!(test) {
+                logger::warn!(
+                    "the OSCQuery server is open but not announced over mDNS",
+                    plugin = key
+                );
+            }
+            (server, rx)
+        }
+        Err(e) => {
+            logger::warn!("cannot open the OSCQuery server", plugin = key, error = e);
+            return;
+        }
+    };
+    cx.update_global::<Plugins, _>(|plugins, _| {
+        plugins
+            .osc_servers
+            .insert(key.to_string(), (generation, server));
+    });
+    let owner = key.to_string();
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(SOCKET_POLL).await;
+            for _ in 0..SOCKET_EVENTS {
+                let (address, args) = match rx.try_recv() {
+                    Ok(message) => message,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                };
+                cx.update(|cx| osc_message(&owner, generation, &address, args, cx));
+            }
+        }
+    })
+    .detach();
+}
+
+/// 受け取った OSC のメッセージを、プラグイン `key` の登録した関数に渡す（開いた読み込みのまま動いているときだけ）。
+fn osc_message(key: &str, generation: u64, address: &str, args: Vec<net::osc::Arg>, cx: &mut App) {
+    let mut failed = false;
+    let reply = cx.try_global::<Plugins>().is_some().then(|| {
+        cx.update_global::<Plugins, _>(|plugins, _| {
+            // 受け取った後にサーバーを落としていれば（読み直し、停止、許可の取り消し）、渡さない。
+            let open = plugins.osc_servers.get(key);
+            if open.is_none_or(|(g, _)| *g != generation) {
+                return None;
+            }
+            let plugin = plugins.find_mut(key)?;
+            match plugin.running(generation)?.osc_message(address, args) {
+                Ok(reply) => reply,
+                Err(e) => {
+                    plugin.fail(e.to_string());
+                    plugins.prune(key);
+                    failed = true;
+                    None
+                }
+            }
+        })
+    });
+    match reply.flatten() {
+        Some((f, args)) => call(key, generation, &f, args, None, cx),
+        // 止めたことを、開いているページと文字盤に知らせる。
+        None if failed => notify(key, cx),
+        None => {}
+    }
+}
+
+/// 開いた読み込みのまま動いていれば、その関数を呼ぶ。許可が無ければ開かず、閉じた知らせを（少し待ってから）渡す。
+fn open_sockets(key: &str, cx: &mut App) {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        let (opened, ops) = plugin.vm.as_ref()?.take_sockets();
+        Some((opened, ops, plugin.generation, may_connect(plugin, plugins)))
+    });
+    let Some((opened, ops, generation, allowed)) = found else {
+        return;
+    };
+    for (id, url) in opened {
+        let rx = if allowed {
+            let (socket, rx) = net::websocket::connect(url);
+            cx.update_global::<Plugins, _>(|plugins, _| {
+                plugins
+                    .sockets
+                    .insert(id, (key.to_string(), generation, socket));
+            });
+            rx
+        } else {
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            let reason = "the plugin is no longer enabled".to_string();
+            let _ = tx.send(net::websocket::Event::Closed(reason));
+            rx
+        };
+        // 知らせは、つないでいるスレッドから起こさず、メインスレッドで [`SOCKET_POLL`] ごとに取りに行く（GPUI のタスクを
+        // ほかのスレッドから起こさない）。1 回に渡すのは [`SOCKET_EVENTS`] 件までにし、入力や描画に戻る。断ったものは、
+        // 少し待ってから閉じた知らせを渡す。
+        let owner = key.to_string();
+        cx.spawn(async move |cx| {
+            if !allowed {
+                cx.background_executor().timer(REFUSED_DELAY).await;
+            }
+            loop {
+                cx.background_executor().timer(SOCKET_POLL).await;
+                for _ in 0..SOCKET_EVENTS {
+                    let event = match rx.try_recv() {
+                        Ok(event) => event,
+                        Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                    };
+                    let closed = matches!(event, net::websocket::Event::Closed(_));
+                    cx.update(|cx| socket_event(&owner, generation, id, event, cx));
+                    if closed {
+                        return;
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+    cx.update_global::<Plugins, _>(|plugins, _| {
+        for op in ops {
+            match op {
+                // 許可が無ければ送らない（閉じる頼みは受け付ける）。
+                vm::SocketOp::Send(id, text) if allowed => {
+                    if let Some((_, _, socket)) = plugins.sockets.get(&id) {
+                        socket.send(text);
+                    }
+                }
+                vm::SocketOp::Send(..) => {}
+                vm::SocketOp::Close(id) => {
+                    if let Some((_, _, socket)) = plugins.sockets.get(&id) {
+                        socket.close();
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// WebSocket `id` の知らせを、プラグイン `key` の関数に渡す（開いた読み込みのまま動いているときだけ）。閉じたら
+/// 忘れる。知らせを Luau の値にできなければ（メモリーの上限など）、プラグインを止めて理由を出す。
+fn socket_event(key: &str, generation: u64, id: u64, event: net::websocket::Event, cx: &mut App) {
+    let closed = matches!(event, net::websocket::Event::Closed(_));
+    let reply = cx.try_global::<Plugins>().is_some().then(|| {
+        cx.update_global::<Plugins, _>(|plugins, _| {
+            if closed {
+                plugins.sockets.remove(&id);
+            }
+            let plugin = plugins.find_mut(key)?;
+            match plugin.running(generation)?.socket_event(id, event) {
+                Ok(reply) => reply,
+                Err(e) => {
+                    plugin.fail(e.to_string());
+                    // 止めたプラグインの WebSocket も閉じる。
+                    plugins.prune(key);
+                    None
+                }
+            }
+        })
+    });
+    match reply.flatten() {
+        Some((f, args)) => call(key, generation, &f, args, None, cx),
+        None => notify(key, cx),
+    }
+}
+
+/// WebSocket の知らせを取りに行く間隔と、1 回に渡す知らせの数。
+const SOCKET_POLL: Duration = Duration::from_millis(30);
+const SOCKET_EVENTS: usize = 32;
+
+/// 送らずに断った要求に失敗を渡すまでの間（すぐ頼み直すプラグインが、メインスレッドを使い続けないため）。
+const REFUSED_DELAY: Duration = Duration::from_millis(250);
+
+/// プラグインごとの、送っていて応答を待っている HTTP の要求の数（読み直しをまたいで数える）。
+#[derive(Default)]
+struct InFlight(HashMap<String, usize>);
+
+impl Global for InFlight {}
+
+/// 要求 `id` の結果を渡して、プラグイン `key` の関数を呼ぶ（頼んだ読み込みのまま動いているときだけ）。結果を Luau の
+/// 値にできなければ（メモリーの上限など）、プラグインを止めて理由を出す。
+fn respond(
+    key: &str,
+    generation: u64,
+    id: u64,
+    result: Result<net::Response, String>,
+    cx: &mut App,
+) {
+    let reply = cx.try_global::<Plugins>().is_some().then(|| {
+        cx.update_global::<Plugins, _>(|plugins, _| {
+            let plugin = plugins.find_mut(key)?;
+            match plugin.running(generation)?.response(id, result) {
+                Ok(reply) => reply,
+                Err(e) => {
+                    plugin.fail(e.to_string());
+                    // 止めたプラグインの WebSocket も閉じる。
+                    plugins.prune(key);
+                    None
+                }
+            }
+        })
+    });
+    match reply.flatten() {
+        Some((f, args)) => call(key, generation, &f, args, None, cx),
+        None => notify(key, cx),
+    }
 }
 
 /// 動き始めたタイマーを待つ。プラグインを止めたり読み直したりしたら、タスクを捨てて待つのをやめる（[`Plugins::prune`]）。
@@ -1577,6 +2516,154 @@ fn notify(key: &str, cx: &mut App) {
         let _ = view.update(cx, |_, cx| ui::notify(panel, cx));
     }
     faces_changed(cx);
+    sync_looks(cx);
+}
+
+/// 設定で選んだ色のテーマと書体を、今のものにする。
+fn sync_looks(cx: &mut App) {
+    sync_theme(cx);
+    sync_font(cx);
+}
+
+/// 選べるプラグインの書体（[`fonts`]）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct FontInfo {
+    /// `<プラグインの ID>/<書体の ID>`（設定の `design.plugin_font` の値）。
+    pub name: String,
+    /// 書体の名前（選ぶ画面に出す）。
+    pub family: String,
+    /// 書体を出したプラグインの名前。
+    pub plugin: String,
+}
+
+/// 読み込めたプラグインの書体（プラグインの並び順、ID の順）。無効にしたプラグインのものは出さない。
+pub fn fonts(cx: &App) -> Vec<FontInfo> {
+    let Some(plugins) = cx.try_global::<Plugins>() else {
+        return Vec::new();
+    };
+    (plugins.list.iter())
+        .filter(|p| !p.disabled)
+        .flat_map(|p| {
+            let key = p.key();
+            let plugin = (p.manifest.as_ref()).map_or_else(|| key.clone(), |m| m.name.clone());
+            p.fonts.iter().map(move |f| FontInfo {
+                name: format!("{key}/{}", f.id),
+                family: f.family.clone(),
+                plugin: plugin.clone(),
+            })
+        })
+        .collect()
+}
+
+/// テキストシステムに登録した書体（登録した名前。[`PluginFont::registered_family`]）。登録したものは外せないので、
+/// 同じものを何度も登録しない。
+#[derive(Default)]
+struct RegisteredFonts(HashSet<String>);
+
+impl Global for RegisteredFonts {}
+
+/// 設定で選んだ書体（`design.plugin_font`）を画面の本文の書体にする。選んだときに初めて、その書体のファイルを、名前表の
+/// 書体の名前を登録用の名前に書き換えてテキストシステムに登録する（登録できたものだけを覚え、失敗したら次に選んだときに
+/// やり直す）。そのプラグインが無ければ、組み込みの書体で描く（選んだ書体は設定に残す）。
+// ponytail: 登録した書体は外せない（GPUI に外す手段が無い）。中身が変わった書体を選ぶたびに増える。
+fn sync_font(cx: &mut App) {
+    let chosen = match preferences::get(cx).plugin_font {
+        preferences::ThemeChoice::Standard => None,
+        preferences::ThemeChoice::Plugin(name) => cx.try_global::<Plugins>().and_then(|plugins| {
+            let (key, id) = name.rsplit_once('/')?;
+            let plugin = (plugins.list.iter()).find(|p| !p.disabled && p.key() == key)?;
+            let font = plugin.fonts.iter().find(|f| f.id == id)?;
+            Some((font.clone(), font.registered_family(key)))
+        }),
+    };
+    let Some((font, family)) = chosen else {
+        design::font::set_family(None, cx);
+        return;
+    };
+    let registered = cx.default_global::<RegisteredFonts>().0.contains(&family);
+    if !registered {
+        let files: Option<Vec<_>> = (font.files.iter())
+            .map(|bytes| font::renamed(bytes, &family).map(std::borrow::Cow::Owned))
+            .collect();
+        let result = match files {
+            Some(files) => cx.text_system().add_fonts(files).map_err(|e| e.to_string()),
+            None => Err("cannot rename the font".to_string()),
+        };
+        if let Err(e) = result {
+            logger::warn!(
+                "cannot register a plugin font",
+                family = font.family,
+                error = e
+            );
+            design::font::set_family(None, cx);
+            return;
+        }
+        cx.default_global::<RegisteredFonts>()
+            .0
+            .insert(family.clone());
+    }
+    design::font::set_family(Some(family.into()), cx);
+}
+
+/// 選べるプラグインのテーマ（[`themes`]）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThemeInfo {
+    /// `<プラグインの ID>/<テーマの ID>`（設定の `design.plugin_theme` の値）。
+    pub name: String,
+    /// 選ぶ画面に出す名前。
+    pub title: String,
+    /// テーマを出したプラグインの名前（選ぶ画面で、どこから来たテーマかを示す）。
+    pub plugin: String,
+    /// ダークとライトの役割の色。
+    pub colors: [design::Theme; 2],
+}
+
+/// 読み込めたプラグインのテーマ（プラグインの並び順、ID の順）。テーマはファイルだけで決まるので、読み込んだ後に
+/// プラグインのコードがエラーで止まっても出す（無効にしたプラグインと、読み込めなかったプラグインのテーマは出さない）。
+pub fn themes(cx: &App) -> Vec<ThemeInfo> {
+    let Some(plugins) = cx.try_global::<Plugins>() else {
+        return Vec::new();
+    };
+    (plugins.list.iter())
+        .filter(|p| !p.disabled)
+        .flat_map(|p| {
+            let key = p.key();
+            let plugin = (p.manifest.as_ref()).map_or_else(|| key.clone(), |m| m.name.clone());
+            p.themes.iter().map(move |t| ThemeInfo {
+                name: format!("{key}/{}", t.id),
+                title: t.name.clone(),
+                plugin: plugin.clone(),
+                colors: t.colors,
+            })
+        })
+        .collect()
+}
+
+/// 選んだテーマが変わったら、今のテーマにする（プラグインの読み込みや停止では `notify` から）。プラグインを読み込む入口
+/// （[`start`]、[`load_bundled`]、[`load_now`]）がどれも呼び、見張りは 1 回だけ登録する。
+fn follow_theme(cx: &mut App) {
+    if cx.has_global::<FollowingTheme>() {
+        return;
+    }
+    cx.set_global(FollowingTheme);
+    cx.observe_global::<preferences::State>(sync_looks).detach();
+}
+
+/// 設定のテーマの見張りを登録した印（[`follow_theme`]）。
+struct FollowingTheme;
+
+impl Global for FollowingTheme {}
+
+/// 設定で選んだテーマ（`design.plugin_theme`）を今のテーマにする。そのテーマのプラグインが動いていなければ、組み込みの
+/// テーマで描く（選んだテーマは設定に残す）。
+fn sync_theme(cx: &mut App) {
+    let colors = match preferences::get(cx).plugin_theme {
+        preferences::ThemeChoice::Standard => None,
+        preferences::ThemeChoice::Plugin(name) => (themes(cx).into_iter())
+            .find(|t| t.name == name)
+            .map(|t| t.colors),
+    };
+    design::Theme::set_custom(colors, cx);
 }
 
 /// 文字盤の一覧（[`faces`]）が変わったら `f` を呼ぶ（腕時計が、選んだ文字盤のプラグインが止まったり戻ったりしたときに描き直す
@@ -1606,6 +2693,7 @@ pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
     if !cx.has_global::<Plugins>() {
         cx.set_global(Plugins::default());
     }
+    follow_theme(cx);
     if source == Source::Installed {
         let plugins = cx.global_mut::<Plugins>();
         if plugins.installed_root.is_none() {
@@ -1614,12 +2702,15 @@ pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
     }
     let stamp = stamp(dir).unwrap_or_default();
     let files = read(dir);
-    let changes = vec![Change::Read {
+    let mut changes = vec![Change::Read {
         dir: dir.to_path_buf(),
         source,
         stamp,
         files,
+        disk: None,
     }];
+    let data_dir = cx.global::<Plugins>().data_dir.clone();
+    attach_disk(&mut changes, data_dir.as_deref());
     apply(changes, cx);
 }
 

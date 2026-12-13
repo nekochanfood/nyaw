@@ -76,20 +76,27 @@ fn a_pinned_panel_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppCo
     });
 }
 
-/// 入力をブロック中は、持ち主の中身の入力を止める（掴めるかは変えない）。
+/// 入力をブロック中は、持ち主の中身の入力を止める（掴めるかは変えない）。バーはダッシュボードが出ていない間だけ止める。
 #[gpui::test]
 fn a_blocked_panel_takes_no_input_but_can_be_grabbed(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let mut held = Held::default();
+        cx.default_global::<PanelControl>().nav_bars.insert(1, 2);
+        // 持ち主（1）とバー（2）への操作。
         let mut step = |cx: &mut App, f: &dyn Fn(&mut PanelControl)| {
             f(cx.default_global::<PanelControl>());
             hold(1, &mut held, cx);
-            take(1, cx)
+            (take(1, cx), take(2, cx))
         };
         let block = |on| move |c: &mut PanelControl| c.panels.entry(1).or_default().blocked = on;
-        assert_eq!(step(cx, &block(true)), [PanelCommand::BlockInput(true)]);
-        assert_eq!(step(cx, &|c| c.dock = Some((5, 0.0))), []);
-        assert_eq!(step(cx, &block(false)), [PanelCommand::BlockInput(false)]);
+        let input = |on| vec![PanelCommand::BlockInput(on)];
+        assert_eq!(step(cx, &block(true)), (input(true), input(true)));
+        assert_eq!(
+            step(cx, &|c| c.dock = Some((5, 0.0))),
+            (vec![], input(false))
+        );
+        assert_eq!(step(cx, &|c| c.dock = None), (vec![], input(true)));
+        assert_eq!(step(cx, &block(false)), (input(false), input(false)));
     });
 }
 
@@ -296,9 +303,10 @@ fn the_menu_docks_and_undocks_the_owner(cx: &mut TestAppContext) {
     dock.run_until_parked();
     let row = dock.debug_bounds("nav-dock").unwrap();
     dock.simulate_click(row.center(), gpui::Modifiers::none());
+    // 装着音はここでは鳴らさない（オーバーレイが知らせる。どこから呼び戻しても同じく鳴るように）。
     assert!(matches!(
         dock.update(|_, cx| take(1, cx)).as_slice(),
-        [PanelCommand::Parent(Some(p)), s] if p.panel == 5 && p.docked && *s == sound(DOCK_SOUND)
+        [PanelCommand::Parent(Some(p))] if p.panel == 5 && p.docked
     ));
     assert_eq!(dock.update(|_, cx| take(3, cx)), [PanelCommand::Close]);
 }

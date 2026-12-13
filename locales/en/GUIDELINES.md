@@ -37,14 +37,7 @@ When guiding the user through steps, use clear, connected imperatives. Keep the 
 ### 2.2 Plain UI Terminology over Pipeline Jargon
 Internal graphics pipeline, audio engine, or operating system constructs must be translated into clean user-facing concepts.
 
-| Internal / Technical Jargon | Why Avoid | Preferred Term |
-| :--- | :--- | :--- |
-| **Desktop streaming / Stream** | Easily confused with media broadcasting (Twitch/YouTube) | **Screen mirroring / Mirroring** |
-| **Capture source** | Low-level frame-grabber pipeline terminology | **Target window / Source window** |
-| **Skeletal input** | Internal bone/joint tracking API name | **Hand tracking** |
-| **Hold controller (把持)** | Overly mechanical physical description | **Holding controller / Hand tracking** |
-| **config.toml** | Exposes filesystem implementation details | **Settings / Saved automatically** |
-| **Child over surface / Far panel** | Scene-graph tree traversal terms | **Surface layer / Background panel** |
+The preferred term for each concept is listed in the [term dictionary](#4-term-dictionary).
 
 ### 2.3 Encouraging, Equal Tone
 Avoid condescending praise or school-teacher remarks (e.g., "Good boy!"). Use respectful, satisfying confirmation. "Great!" is welcome for celebrating a successful action together with the user.
@@ -89,18 +82,18 @@ Avoid condescending praise or school-teacher remarks (e.g., "Good boy!"). Use re
 
 ---
 
-## 4. Glossary
+## 4. Term dictionary
 
-| Term (en) | Preferred Usage | Avoid | Context |
-| :--- | :--- | :--- | :--- |
-| **Mirroring** | Screen mirroring, Window mirroring | Streaming, broadcasting | Projecting desktop/apps into VR |
-| **Dashboard** | Dashboard | Dock, bar | The primary floating VR control shelf |
-| **Hand tracking** | Hand tracking | Skeletal input, skeleton | Tracking physical hand gestures |
-| **Controller** | Controller | Gamepad, wand | Motion controllers |
-| **Grab** | Grab | Drag, pick up | Moving floating panels with grip |
-| **Detach / Put back** | Detach from dashboard / Put back | Undock / Dock | Separating windows from the shelf |
-| **Minimise** | Minimise / Put away | Hide, stash | Reducing a mirrored screen to a pill |
-| **Laser** | Laser | Pointer beam, raycast | The pointer line extending from hands |
-| **Quick settings** | Quick settings | Control centre | Clock-activated control panel |
-| **Launcher** | Launcher | App drawer | Menu for choosing windows to mirror |
-| **Practice window** | Practice window | Test dummy, mock app | Interactive tutorial panel |
+Terms live in [`locales/dictionary.json`](../dictionary.json) and apply to the app, the website and the documentation alike.
+
+Each entry is one concept with a `note` (in Japanese: what it means and why a term is avoided) and, per language, the fields below. An entry may cover only one language, or a term that only appears in the app or only in the documentation, such as an inconsistent spelling within the app.
+
+| Field | Meaning |
+| :--- | :--- |
+| `use` | The preferred term |
+| `avoid` | Terms to avoid, as case-insensitive regular expressions. The test `apps/web/src/i18n/dictionary.test.ts` fails when one appears in `locales/<language>/`, the strings under `apps/nyaw/plugins/` or `docs/<language>/` |
+| `avoidInContext` | Terms to avoid only when they refer to this concept. They have other legitimate uses, so reviewers check them |
+
+Where a term is correct in a particular place (「配信」 in the OBS plugin means live streaming), list path prefixes to skip in the concept's `except`.
+
+Only put a term in `avoid` if it cannot match an unrelated word.

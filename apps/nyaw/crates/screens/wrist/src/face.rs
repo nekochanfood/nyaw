@@ -259,13 +259,13 @@ mod tests {
         assert!((hour - want).abs() < 1e-6, "時針は分の分だけ進む");
     }
 
-    /// 種類・デザインの名前（`wrist.face.*` / `wrist.design.*`）が、すべての言語の文言に存在する。
+    /// 種類・デザインの名前（`watch.face.*` / `watch.design.*`）が、すべての言語の文言に存在する。
     #[test]
     fn every_face_and_design_has_a_name() {
         for &face in preferences::WristFace::ALL {
-            let mut keys = vec![format!("wrist.face.{}", face.key())];
+            let mut keys = vec![format!("watch.face.{}", face.key())];
             let designs = face.designs().iter();
-            keys.extend(designs.map(|d| format!("wrist.design.{}", d.key())));
+            keys.extend(designs.map(|d| format!("watch.design.{}", d.key())));
             for key in keys {
                 for lang in i18n::Lang::ALL {
                     assert!(i18n::get(lang, &key).is_some(), "{key} ({})", lang.code());

@@ -25,3 +25,7 @@ export const fixtureSource = e2eDocs && loader({ ...config, source: e2eDocs.toFu
 /** 言語を除いたドキュメントのパス（`/docs`、`/docs/installation`）。sitemap.xml に載せる */
 export const docsPagePaths = () =>
   source.getPages(defaultLocale).map((page) => page.url.slice(`/${defaultLocale}`.length));
+
+/** 言語のページの URL と本文のファイル（コレクションのパス）。ブラウザは、これで次のページを引く（pageIndex.ts） */
+export const docsPageFiles = (locale: string): Record<string, string> =>
+  Object.fromEntries(source.getPages(locale).map((page) => [page.url, page.path]));

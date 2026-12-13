@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { DocsView } from "@/docs/DocsView";
 import { getDocsPage } from "@/docs/getDocsPage";
+import { knownPage, rememberPages } from "@/docs/pageIndex";
 import { toSlugs } from "@/docs/path";
 import { NotFound } from "@/layout/NotFound";
 import { pageTitle, seo } from "@/seo";
@@ -12,14 +13,28 @@ import { pageTitle, seo } from "@/seo";
  */
 async function preloadBody(path: string) {
   const { getDocEntry } = await import("@/docs/collection");
-  await getDocEntry(path)?.preload();
+  const entry = getDocEntry(path);
+  await entry?.preload();
+  return entry;
 }
 
 export const Route = createFileRoute("/$locale/docs/$")({
   loader: async ({ params, context }) => {
-    const data = await getDocsPage({
-      data: { locale: context.locale, slugs: toSlugs(params._splat) },
-    });
+    const { locale } = context;
+    const slugs = toSlugs(params._splat);
+    // ブラウザで、前に受け取ったページの一覧に載っているページなら、サーバーに問い合わせず、本文だけを読み込む。
+    // 問い合わせと本文の読み込みが順に並ぶと、ページを移るたびに往復が 2 回かかる
+    const known = knownPage(locale, slugs);
+    if (known) {
+      const entry = await preloadBody(known.path);
+      if (entry) return { ...known, title: entry.title, description: entry.description };
+    }
+    // 本文のコレクションは、問い合わせと並べて読み込む
+    const [data] = await Promise.all([
+      getDocsPage({ data: { locale, slugs } }),
+      import("@/docs/collection"),
+    ]);
+    rememberPages(locale, data);
     await preloadBody(data.path);
     return data;
   },
@@ -30,6 +45,8 @@ export const Route = createFileRoute("/$locale/docs/$")({
     // 読み込む。待たないと、サーバーが描画した本文がいったん消える
     await preloadBody(loaderData.path);
     const { locale, origin } = match.context;
+    // ハイドレーションでは loader が実行されないので、ここで目次とページの一覧を覚える
+    rememberPages(locale, loaderData);
     return seo({
       origin,
       locale,

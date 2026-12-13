@@ -135,8 +135,33 @@ type ArcProps = {
 	color: Color?,
 	opacity: number?,
 }
+type HttpRequest = {
+	url: string,
+	method: ("GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD")?,
+	headers: { [string]: string }?,
+	body: string?,
+}
+-- 応答（status、headers、body）か、送れなかったときは error だけ。
+type HttpResponse = { status: number?, headers: { [string]: string }?, body: string?, error: string? }
+type SocketHandlers = {
+	on_open: (() -> ())?,
+	on_message: ((text: string) -> ())?,
+	on_close: ((reason: string) -> ())?,
+}
+-- OSC の引数: 数は 32 ビットの浮動小数点数、{ int = n } は 32 ビットの整数、真偽値は T か F、文字列は s で送る。
+type OscArg = number | boolean | string | { int: number }
 type SwitchProps = { id: string, on: boolean?, on_change: ((on: boolean) -> ())? }
 type SliderProps = { id: string, value: number?, on_change: ((value: number) -> ())? }
+-- 文字の入力欄。値はプラグインが持つ（打つたびに on_change に新しい値を渡すので、それを value に入れて描き直す）。
+-- 押すと仮想キーボードが出る。secret なら打った文字を伏せて出す。Enter で on_submit に今の値を渡す。値は 1024 バイトまで。
+type InputProps = {
+	id: string,
+	value: string?,
+	placeholder: string?,
+	secret: boolean?,
+	on_change: ((value: string) -> ())?,
+	on_submit: ((value: string) -> ())?,
+}
 
 declare nyaw: {
 	-- ページを登録する。render は描き直すたびに呼ばれ、部品の木を返す。icon はランチャーとバーのボタンのアイコン。
@@ -151,6 +176,26 @@ declare nyaw: {
 	json: {
 		encode: (value: any) -> string,
 		decode: (text: string) -> any,
+	},
+	-- 要約。sha256 は 32 バイトの生のバイト列を返す（obs-websocket の認証などに使う）。
+	hash: {
+		sha256: (data: string) -> string,
+	},
+	-- Base64（標準の文字と埋め字）。decode は読めなければ nil。
+	base64: {
+		encode: (data: string) -> string,
+		decode: (text: string) -> string?,
+	},
+	-- プラグインごとに残す文字列（nyaw を終えても残る）。キーは 1〜128 バイトで、キーと値を合わせて 64 KiB まで。
+	-- set に nil を渡すと消す。書いたものは、呼び終えてからファイルに書く。暗号化はしない。
+	storage: {
+		get: (key: string) -> string?,
+		set: (key: string, value: string?) -> (),
+	},
+	-- バーのボタン。visible(true) なら固定していなくても出し、visible(false) なら固定していても出さない。
+	-- visible(nil) で固定に従う（既定）。ページを登録したプラグインだけがバーに出る。
+	bar: {
+		visible: (visible: boolean?) -> (),
 	},
 	timer: {
 		-- seconds 秒後に 1 回呼ぶ。戻り値は cancel に渡す ID。
@@ -173,6 +218,33 @@ declare nyaw: {
 		-- 再生中のアプリのウィンドウを開く。
 		open_app: () -> (),
 	},
+	-- plugin.toml の connect に書いた http か https のオリジンへの要求（connect に http(s) を書いたときだけある）。
+	-- 要求は別のスレッドで送り、応答か失敗が来たら callback を呼ぶ。同時に 4 つまで、本文は 1 MiB まで、15 秒で失敗に
+	-- する。リダイレクトはたどらない（3xx をそのまま返す）。render の中で頼んだ要求は送らない。戻り値は要求の ID。
+	http: {
+		request: (spec: HttpRequest, callback: (response: HttpResponse) -> ()) -> number,
+	},
+	-- plugin.toml の connect に書いた ws か wss のオリジンへの WebSocket（connect に ws(s) を書いたときだけある）。
+	-- connect は開く頼みの ID を返す。つながったら on_open、文を受け取ったら on_message、閉じたら on_close（理由。
+	-- こちらから閉じたか相手が正しく閉じたなら空）を呼ぶ。同時に 4 つまで、1 つのメッセージは 1 MiB まで（文だけ）。
+	-- 読み直したり止めたりすると閉じる。render の中で開く頼みは行わない。
+	ws: {
+		connect: (url: string, handlers: SocketHandlers?) -> number,
+		send: (socket: number, text: string) -> (),
+		close: (socket: number) -> (),
+	},
+	-- OSCQuery（plugin.toml に [oscquery] を書いたときだけある）。このプラグインの OSCQuery のサーバーを LAN に開く。
+	osc: {
+		-- 受け取るアドレスと、受け取ったら呼ぶ関数を登録する（init.luau を実行している間だけ。64 個まで）。
+		-- args は引数の配列（整数も数になる）。
+		listen: (address: string, callback: (args: { number | boolean | string }) -> ()) -> (),
+		-- mDNS で見つけた OSC の受け口のうち、[oscquery] の send に書いた名前に合うもの。
+		services: () -> { string },
+		-- service へ OSC のメッセージを送る（send に書いた名前に合うものだけ）。address は / で始める。1 つのメッセージは
+		-- 8 KiB まで、1 回の呼び出しで 64 件まで。送るのは呼び終えてからで、届いたかどうかは分からない。render の中で
+		-- 頼んだメッセージは送らない。
+		send: (service: string, address: string, args: { OscArg }?) -> (),
+	},
 	ui: {
 		column: (props: StackProps) -> Element,
 		row: (props: StackProps) -> Element,
@@ -184,6 +256,7 @@ declare nyaw: {
 		button: (props: ButtonProps) -> Element,
 		switch: (props: SwitchProps) -> Element,
 		slider: (props: SliderProps) -> Element,
+		input: (props: InputProps) -> Element,
 		hand: (props: HandProps) -> Element,
 		dot: (props: DotProps) -> Element,
 		arc: (props: ArcProps) -> Element,

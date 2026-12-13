@@ -54,11 +54,11 @@ impl LayerKind {
     /// 名前の文言キー。
     fn name(self) -> &'static str {
         match self {
-            Self::Over => "layer_test.over",
-            Self::Popover => "layer_test.popover",
-            Self::Dialog => "layer_test.dialog",
-            Self::Hud => "layer_test.hud",
-            Self::Far => "layer_test.far",
+            Self::Over => "testing.layers.over",
+            Self::Popover => "testing.layers.popover",
+            Self::Dialog => "testing.layers.dialog",
+            Self::Hud => "testing.layers.hud",
+            Self::Far => "testing.layers.far",
         }
     }
 }
@@ -121,7 +121,7 @@ impl LayerTest {
                 .without_nav_bar(),
             LayerKind::Far => PanelSpec::spawn(panel, build)
                 .offset(at(0.45, 0.1, -0.3))
-                .titled("layer_test.far"),
+                .titled("testing.layers.far"),
         };
         let scale = if kind == LayerKind::Hud {
             HUD_SCALE
@@ -156,7 +156,7 @@ impl Render for LayerTest {
             button(
                 &theme,
                 "layer-clear",
-                i18n::t(cx, "layer_test.clear"),
+                i18n::t(cx, "testing.layers.clear"),
                 false,
             )
             .on_click(move |_, _, cx| {
@@ -179,7 +179,7 @@ impl Render for LayerTest {
             .child(
                 div()
                     .text_color(rgba(theme.neutral_text_low))
-                    .child(i18n::t(cx, "layer_test.hint")),
+                    .child(i18n::t(cx, "testing.layers.hint")),
             )
     }
 }
@@ -202,7 +202,7 @@ impl Render for LayerSample {
         let title = format!("{} {}", i18n::t(cx, self.kind.name()), self.number);
         let readout = i18n::tf(
             cx,
-            "layer_test.readout",
+            "testing.layers.readout",
             &[
                 ("order", &layer.order),
                 ("lifted", &format!("{:.1}", layer.lifted * 1000.0)),
@@ -223,7 +223,7 @@ impl Render for LayerSample {
                             button(
                                 &theme,
                                 "layer-close",
-                                i18n::t(cx, "layer_test.close"),
+                                i18n::t(cx, "testing.layers.close"),
                                 false,
                             )
                             .on_click(command(self.panel, PanelCommand::Close)),

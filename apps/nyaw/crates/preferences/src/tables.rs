@@ -5,8 +5,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Language, NotificationAnchor, PersonalColor, PointerTuning, ThemeMode, UpdateChannel,
-    WristChoice, WristOffset,
+    Language, NotificationAnchor, PersonalColor, PointerTuning, ThemeChoice, ThemeMode,
+    UpdateChannel, WristChoice, WristOffset,
 };
 
 /// `config.toml` のうち、このクレートが読むテーブル。フィールドの名前がテーブルの名前で、その値を受け取って動作を変える
@@ -62,12 +62,15 @@ impl Tables {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeyboardTable {
-    /// 種類（`full` / `tenkeyless` / `compact`）。省略で `full`。画面での切り替えはここへ書き戻される。
+    /// 種類（`full` / `tenkeyless` / `compact`）。省略で `tenkeyless`。画面での切り替えはここへ書き戻される。
     pub kind: subsystems::keyboard::KeyboardType,
     /// 大きさの倍率（[`crate::KEYBOARD_SCALE_MIN`]〜[`crate::KEYBOARD_SCALE_MAX`]）。省略で等倍。画面での切り替えはここへ書き戻される。
     pub scale: Option<f32>,
     /// キーの間隔の倍率（[`crate::KEY_GAP_MIN`]〜[`crate::KEY_GAP_MAX`]）。省略で等倍。画面での切り替えはここへ書き戻される。
     pub key_gap: Option<f32>,
+    /// 6 角形の Enter の右側を伸ばす量（1u。0〜[`crate::ENTER_STRETCH_MAX`]、[`crate::ENTER_STRETCH_STEP`] の刻み）。
+    /// 省略で 0（標準の幅）。長方形の Enter の配列では効かない。画面での切り替えはここへ書き戻される。
+    pub enter_stretch: Option<f32>,
     /// キーを押した音を鳴らすか。省略で `true`。画面での切り替えはここへ書き戻される。
     pub key_sound: Option<bool>,
     /// キーを押した音の音量（0〜1。[`kernel::SCALE_STEP`] の刻み）。省略で 1。画面での切り替えはここへ書き戻される。
@@ -101,6 +104,12 @@ pub struct DesignTable {
     pub bold_text: bool,
     /// 画面の動きを止めるか。省略で `false`。画面での切り替えはここへ書き戻される。
     pub reduce_motion: bool,
+    /// 色のテーマ（[`ThemeChoice::key`]。`standard` か、プラグインのテーマの `<プラグインの ID>/<テーマの ID>`）。省略で
+    /// `standard`。画面での切り替えはここへ書き戻される。
+    pub plugin_theme: ThemeChoice,
+    /// 画面の本文の書体（`standard` か、プラグインの書体の `<プラグインの ID>/<書体の ID>`）。省略で `standard`。
+    /// 画面での切り替えはここへ書き戻される。
+    pub plugin_font: ThemeChoice,
 }
 
 /// `[i18n]`: 画面の言語。

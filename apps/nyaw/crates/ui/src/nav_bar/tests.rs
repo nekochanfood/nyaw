@@ -132,3 +132,43 @@ fn title_is_a_button_only_when_asked(cx: &mut TestAppContext) {
     cx.simulate_click(title.center(), gpui::Modifiers::none());
     assert_eq!(opened.get(), Some(1));
 }
+
+/// 差し替えたタイトル（配信の切り替え）は、開いたときのタイトルより優先し、バーを描き直す。同じ持ち主に付け直した
+/// バーには引き継がない。
+#[gpui::test]
+fn retitle_replaces_the_title_and_redraws_the_bar(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.default_global::<PanelControl>().nav_bars.insert(1, 2);
+        let opened = Title::Text("Display 1".into());
+        assert_eq!(title_of(1, Some(&opened), cx), "Display 1");
+        retitle(1, "Display 2", cx);
+        assert_eq!(title_of(1, Some(&opened), cx), "Display 2");
+        assert_eq!(
+            title_of(3, Some(&opened), cx),
+            "Display 1",
+            "ほかのパネルは変えない"
+        );
+        assert!(cx.global::<PanelControl>().panels[&2].redraw);
+    });
+    // 同じ持ち主にバーを付け直したら、差し替えは引き継がない。
+    let bar = spec(
+        1,
+        Bar {
+            title: Some(Title::Text("Display 1".into())),
+            title_menu: None,
+            os_keyboard: false,
+            dockable: false,
+            minimize: None,
+            source_minimize: None,
+            close_source: false,
+        },
+    );
+    let (_bar, cx) =
+        cx.add_window_view(|window, cx| crate::PanelRoot::new(bar.build(4, window, cx)));
+    cx.update(|_, cx| {
+        assert_eq!(
+            title_of(1, Some(&Title::Text("Display 1".into())), cx),
+            "Display 1"
+        );
+    });
+}

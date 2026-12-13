@@ -37,6 +37,7 @@ mod media_apps;
 mod menu;
 mod mirror;
 mod parts;
+mod qr;
 mod quick_settings;
 mod screen;
 mod tutorial;
@@ -217,7 +218,7 @@ pub struct Dashboard {
     enter: Entering,
     /// 前のフレームに並べていたもの（消えていくものを含む）。消えたものを、滑り出る間だけ同じ場所に描き残すのに使う。
     prev_streams: Vec<Stream>,
-    prev_media: bool,
+    prev_pins: Vec<plugins::Summary>,
     prev_update: bool,
     prev_sep: bool,
     /// 開いている配信の一覧ポップオーバー（[`StreamMenu`]）。
@@ -228,14 +229,13 @@ pub struct Dashboard {
     center_asked: u32,
     /// 通知センターを頼まれたときダッシュボードが隠れていた。出てからはめる（隠れている間ははめられない）。
     center_waiting: bool,
-    /// ナビゲーションバーのタイトルから配信を選んだとき、ダッシュボードが隠れていた。出てから、その配信（バーのボタンの
-    /// キー）に切り替える（隠れている間は、ドッキングできない）。
-    stream_waiting: Option<SharedString>,
     /// 進めているチュートリアル（`tutorial.rs`）。
     tutorial: Option<Tutorial>,
     /// 応えた、案内の頼みの回数（[`ui::tour::Tour::asked`]）と、頼まれたとき隠れていたか（出てから始める）。
     tour_asked: u32,
     tour_waiting: bool,
+    /// QR コードリーダー（`qr.rs`）。
+    qr: qr::Reader,
 }
 
 /// ダッシュボードから開く画面のうち、ダッシュボード自身のもの（クイック設定・ランチャー・再生中）。

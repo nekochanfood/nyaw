@@ -8,7 +8,7 @@ pub(crate) fn plugin_section(theme: &Theme, panel: PanelId, cx: &App) -> Div {
     let body = if list.is_empty() {
         div()
             .text_color(rgba(theme.neutral_text_low))
-            .child(i18n::t(cx, "plugins.none"))
+            .child(i18n::t(cx, "testing.plugins.none"))
     } else {
         div()
             .flex()
@@ -31,7 +31,7 @@ fn plugin_row(theme: &Theme, panel: PanelId, p: ::plugins::Summary, cx: &App) ->
             button(
                 theme,
                 format!("plugin-open-{}", p.key),
-                i18n::t(cx, "plugins.open"),
+                i18n::t(cx, "testing.plugins.open"),
                 false,
             )
             .on_click(move |_, _, cx| {

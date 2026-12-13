@@ -75,7 +75,7 @@ $package = Join-Path $work 'Counter Download.nyawplugin'
 Compress-Archive -Path (Join-Path $PSScriptRoot '..\plugins\examples\counter') -DestinationPath (Join-Path $work 'counter.zip')
 Move-Item (Join-Path $work 'counter.zip') $package
 Invoke-Checked (Join-Path $app 'nyaw.exe') @("`"$package`"")
-$installedPackage = Join-Path $env:LOCALAPPDATA 'nyaw\plugins\io.github.example.counter.nyawplugin'
+$installedPackage = Join-Path $env:LOCALAPPDATA 'nyaw\plugins\net.chanfoo.nyaw.example.counter.nyawplugin'
 if (-not (Test-Path $installedPackage)) { throw 'opening the plugin package did not install it' }
 $exited = $nyaw.WaitForExit(25000)
 if (-not $exited) {

@@ -60,9 +60,10 @@ fn modified_click_uses_the_requested_button_in_touch_mode() {
     assert!(matches!(&up[..], [PlatformInput::MouseUp(e)] if e.button == MouseButton::Right));
 }
 
-/// 一方の手がマウスを移動させると、もう一方の手は次回の位置を再送出する（GPUI のマウスは 1 つのため）。
+/// 一方の手がマウスを移動させると、もう一方の手は次の押下の前に位置を再送出する（GPUI のマウスは 1 つのため）。
+/// 止まって指しているだけでは再送出しない（両手の再送出が毎フレーム続き、毎フレーム描き直さないように）。
 #[test]
-fn one_hand_moving_the_mouse_makes_the_other_resend_its_position() {
+fn one_hand_moving_the_mouse_makes_the_other_resend_its_position_before_pressing() {
     let mut kernel =
         Kernel::with_backend(kernel::vr::mock::MockBackend::default(), Default::default());
     let panel = kernel
@@ -89,6 +90,17 @@ fn one_hand_moving_the_mouse_makes_the_other_resend_its_position() {
     assert!(input.iter().any(|(_, h, _)| *h == Hand::Right));
     let left = bridges.get_mut(&(panel, Hand::Left)).unwrap();
     assert!(left.on_panel());
+    assert!(
+        left.translate(PointerEvent::Move { pos: Vec2::ZERO }, PointerMode::Mouse)
+            .is_empty()
+    );
+    assert!(matches!(
+        left.translate(PointerEvent::Down { pos: Vec2::ZERO }, PointerMode::Mouse)
+            .as_slice(),
+        [PlatformInput::MouseMove(_), PlatformInput::MouseDown(_)]
+    ));
+    // 押している間にもう一方の手が動かしたら、止まっていても次の移動で位置を戻す（ドラッグの位置を保つ）。
+    left.displaced = true;
     assert!(matches!(
         left.translate(PointerEvent::Move { pos: Vec2::ZERO }, PointerMode::Mouse)
             .as_slice(),
@@ -96,6 +108,68 @@ fn one_hand_moving_the_mouse_makes_the_other_resend_its_position() {
     ));
     left.translate(PointerEvent::Leave, PointerMode::Mouse);
     assert!(!left.on_panel());
+
+    left.translate(PointerEvent::Move { pos: Vec2::ZERO }, PointerMode::Mouse);
+    let right = &mut kernel.subsystems.backend.frame.controllers[0];
+    right.aim.orientation = Quat::from_rotation_y(std::f32::consts::PI);
+    assert!(matches!(
+        pump(&mut kernel, &mut bridges).as_slice(),
+        [(_, Hand::Right, PlatformInput::MouseExited(_))]
+    ));
+    let left = bridges.get_mut(&(panel, Hand::Left)).unwrap();
+    let stationary = PointerEvent::Move { pos: Vec2::ZERO };
+    assert!(matches!(
+        left.translate(stationary, PointerMode::Mouse).as_slice(),
+        [PlatformInput::MouseMove(_)]
+    ));
+    assert!(left.translate(stationary, PointerMode::Mouse).is_empty());
+}
+
+/// 一方の手がパネルから外れると GPUI のホバーが解けるため、残った手は止まっていても次の移動で位置を送り直す。
+#[test]
+fn the_remaining_hand_restores_hover_when_the_other_leaves() {
+    let mut kernel =
+        Kernel::with_backend(kernel::vr::mock::MockBackend::default(), Default::default());
+    let panel = kernel
+        .add_panel(
+            "keyboard",
+            Pose::new(Vec3::new(0.0, 0.0, -1.0), Quat::IDENTITY),
+            Vec2::ONE,
+            (100, 100),
+        )
+        .unwrap();
+    kernel.subsystems.backend.frame.controllers = vec![kernel::vr::RawController {
+        hand: Hand::Right,
+        profile: "valve/index_controller".into(),
+        model: String::new(),
+        aim: Pose::IDENTITY,
+        inputs: Vec::new(),
+    }];
+    let left = PointerBridge {
+        sent: Some(Point::default()),
+        ..Default::default()
+    };
+    let mut bridges = HashMap::from([((panel, Hand::Left), left)]);
+    pump(&mut kernel, &mut bridges);
+    let left = bridges.get_mut(&(panel, Hand::Left)).unwrap();
+    // 右手が動かしただけでは、止まっている左手は送り直さない。
+    assert!(
+        left.translate(PointerEvent::Move { pos: Vec2::ZERO }, PointerMode::Mouse)
+            .is_empty()
+    );
+    kernel.subsystems.backend.frame.controllers.clear();
+    let input = pump(&mut kernel, &mut bridges);
+    assert!(
+        input
+            .iter()
+            .any(|(_, h, i)| *h == Hand::Right && matches!(i, PlatformInput::MouseExited(_)))
+    );
+    let left = bridges.get_mut(&(panel, Hand::Left)).unwrap();
+    assert!(matches!(
+        left.translate(PointerEvent::Move { pos: Vec2::ZERO }, PointerMode::Mouse)
+            .as_slice(),
+        [PlatformInput::MouseMove(_)]
+    ));
 }
 
 #[test]
@@ -348,4 +422,27 @@ fn primary_turns_aux_buttons_into_a_click() {
         PointerEvent::UpButton { pos, button }.primary(),
         PointerEvent::Up { pos }
     );
+}
+
+/// 長押しを待たない要素の上では、タッチでも次の移動で押下が届き、動かすとスクロールではなくドラッグになる。
+/// 要素の上かどうかは押下の後に写した値で決まる（押下と同じ tick に移ってきた場合を含む）。
+#[test]
+fn touch_press_on_an_immediate_element_is_a_mouse_press() {
+    let touch = PointerMode::Touch;
+    let mut b = PointerBridge::default();
+    let pos = Vec2::new(10.0, 10.0);
+    assert!(b.translate(PointerEvent::Down { pos }, touch).is_empty());
+    b.immediate = true;
+    let drag = b.translate(
+        PointerEvent::Move {
+            pos: Vec2::new(80.0, 10.0),
+        },
+        touch,
+    );
+    let [.., PlatformInput::MouseDown(_), PlatformInput::MouseMove(m)] = &drag[..] else {
+        panic!("{drag:?}")
+    };
+    assert_eq!(m.pressed_button, Some(MouseButton::Left));
+    let up = b.translate(PointerEvent::Up { pos }, touch);
+    assert!(matches!(&up[..], [PlatformInput::MouseUp(_)]));
 }

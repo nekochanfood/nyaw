@@ -2,11 +2,12 @@
 //! 呼び出しはメインスレッドで行い、1 回の時間とメモリーに上限を設ける（AGENT.md の「実行モデル」）。
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use kernel::subsystems::net;
 use mlua::{FromLuaMulti, Function, IntoLuaMulti, Lua, LuaSerdeExt, Table, Value, VmState};
 
 /// 呼び出し 1 回（描画、ハンドラ、タイマー）の時間の上限。超えたら打ち切ってエラーにする。
@@ -28,6 +29,34 @@ const MAX_PRINT: usize = 1024;
 const MAX_TIMERS: usize = 256;
 /// 1 回の呼び出しで頼める `nyaw.media` の操作の数。
 const MEDIA_CALLS: usize = 8;
+/// 1 つのプラグインが同時に送れる HTTP の要求の数と、要求のヘッダーの数と長さ（バイト）。
+pub(crate) const MAX_REQUESTS: usize = 4;
+const MAX_HEADERS: usize = 32;
+const MAX_HEADER: usize = 4096;
+/// 1 つのプラグインが同時に開ける WebSocket の数と、1 回の呼び出しで頼める送信の数。1 つの文は 1 MiB まであり、
+/// 頼みは Luau のメモリーの上限の外で持つので、数で量も抑える（`net` の送る側の待ち行列と同じ 16 で、16 MiB まで）。
+pub(crate) const MAX_SOCKETS: usize = 4;
+/// `nyaw.storage` の大きさの上限（キーと値を合わせたバイト）。
+pub(crate) const MAX_STORAGE: usize = 64 * 1024;
+/// 1 回の呼び出しで送れる OSC のメッセージの数（1 つ 8 KiB までなので、512 KiB まで）と、受け取るアドレスの数。
+const MAX_OSC: usize = 64;
+const MAX_LISTEN: usize = 64;
+const MAX_SOCKET_OPS: usize = 16;
+
+/// プラグインが開いた WebSocket の知らせを受ける関数（`nyaw.ws.connect` の `handlers`）。
+#[derive(Clone, Default)]
+struct SocketHandlers {
+    on_open: Option<Function>,
+    on_message: Option<Function>,
+    on_close: Option<Function>,
+}
+
+/// プラグインが頼んだ WebSocket への操作（呼び終えてからホストが行う）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SocketOp {
+    Send(u64, String),
+    Close(u64),
+}
 /// 1 つのプラグインが登録できる文字盤の数と、文字盤の ID の長さ（バイト）。
 const MAX_FACES: usize = 16;
 const MAX_FACE_ID: usize = 64;
@@ -88,6 +117,25 @@ struct Shared {
     texts: HashMap<String, HashMap<String, String>>,
     page: RefCell<Option<Page>>,
     faces: RefCell<Vec<Face>>,
+    /// 応答を待っている HTTP の要求（ID → 応答で呼ぶ関数）と、まだホストに渡していない要求。
+    requests: RefCell<HashMap<u64, Function>>,
+    sent: RefCell<Vec<(u64, net::Request)>>,
+    /// 開いている WebSocket（ID → 知らせを受ける関数）と、まだホストに渡していない、開く頼み（ID と URL）と操作。
+    sockets: RefCell<HashMap<u64, SocketHandlers>>,
+    opened: RefCell<Vec<(u64, String)>>,
+    socket_ops: RefCell<Vec<SocketOp>>,
+    /// まだホストに渡していない OSC のメッセージ（送り先のサービス名と、作ったメッセージ）と、受け取るアドレス
+    /// （アドレス → 受け取ったら呼ぶ関数）。
+    osc: RefCell<Vec<(String, Vec<u8>)>>,
+    listeners: RefCell<HashMap<String, Function>>,
+    /// `nyaw.storage` の値（キー → 値）と、前回から変えたか（ホストが書き出す）。
+    storage: RefCell<BTreeMap<String, String>>,
+    storage_changed: Cell<bool>,
+    /// `nyaw.bar.visible` の値（`None` は固定に従う）と、前回から変えたか。
+    bar: Cell<Option<bool>>,
+    bar_changed: Cell<bool>,
+    /// 描画（ページと文字盤の `render`）を呼んでいる間。
+    rendering: Cell<bool>,
     /// `init.luau` を実行している間（文字盤はこの間だけ登録できる）。
     loading: Cell<bool>,
     timers: RefCell<HashMap<u64, (Function, bool)>>,
@@ -114,26 +162,22 @@ impl Vm {
         files: &[(String, Vec<u8>)],
         lang: &'static str,
         permissions: &[String],
+        storage: BTreeMap<String, String>,
     ) -> Result<Self, String> {
         let file = |name: &str| files.iter().find(|(p, _)| p == name).map(|(_, b)| b);
-        let code = file("init.luau").ok_or("init.luau is missing")?;
-        let mut texts = HashMap::new();
-        for (path, bytes) in files {
-            let Some(lang) = path
-                .strip_prefix("locales/")
-                .and_then(|p| p.strip_suffix(".toml"))
-            else {
-                continue;
-            };
-            let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8"))?;
-            let table: toml::Table = toml::from_str(text).map_err(|e| format!("{path}: {e}"))?;
-            let mut flat = HashMap::new();
-            flatten("", &table, &mut flat);
-            texts.insert(lang.to_string(), flat);
-        }
+        // コードの無いプラグイン（テーマだけのものなど）は、`init.luau` を置かなくてよい（何も実行しない）。
+        let code: &[u8] = file("init.luau").map_or(&[], |b| b.as_slice());
+        // コードが無ければ文言は使わないので、キーを展開した表は作らない（ファイルの形は検査する）。
+        let texts = if code.is_empty() {
+            locales(files)?;
+            HashMap::new()
+        } else {
+            texts(files)?
+        };
         let shared = Rc::new(Shared {
             lang: Cell::new(lang),
             texts,
+            storage: RefCell::new(storage),
             ..Default::default()
         });
         let deadline = Rc::new(Cell::new(None));
@@ -147,7 +191,7 @@ impl Vm {
         vm.prepare(plugin, permissions).map_err(|e| e.to_string())?;
         vm.shared.loading.set(true);
         let loaded = vm.with_budget(LOAD_BUDGET, || {
-            vm.lua.load(code.as_slice()).set_name("@init.luau").exec()
+            vm.lua.load(code).set_name("@init.luau").exec()
         });
         vm.shared.loading.set(false);
         loaded.map_err(|e| e.to_string())?;
@@ -228,11 +272,57 @@ impl Vm {
             lua.create_function(move |_, key: String| Ok(shared.text(&key)))?,
         )?;
         nyaw.set("json", json(lua)?)?;
+        nyaw.set("hash", hash(lua)?)?;
+        nyaw.set("base64", base64(lua)?)?;
         nyaw.set("watch", self.watch()?)?;
         nyaw.set("timer", self.timers()?)?;
+        nyaw.set("storage", self.storage()?)?;
+        let shared = self.shared.clone();
+        let bar = lua.create_table()?;
+        bar.set(
+            "visible",
+            lua.create_function(move |_, visible: Option<bool>| {
+                if shared.rendering.get() {
+                    return Err(mlua::Error::runtime(
+                        "nyaw.bar.visible cannot be called while rendering",
+                    ));
+                }
+                if shared.bar.replace(visible) != visible {
+                    shared.bar_changed.set(true);
+                }
+                Ok(())
+            })?,
+        )?;
+        nyaw.set("bar", bar)?;
         nyaw.set("ui", lua.load(UI).set_name("@ui.luau").eval::<Table>()?)?;
         if permissions.iter().any(|p| p == crate::media::PERMISSION) {
             nyaw.set("media", self.media()?)?;
+        }
+        // HTTP(S) のつなぐ先を宣言したプラグインにだけ、`nyaw.http` を入れる。
+        let web: Vec<String> = (permissions.iter())
+            .filter_map(|p| p.strip_prefix(crate::manifest::CONNECT))
+            .filter(|o| o.starts_with("http://") || o.starts_with("https://"))
+            .map(str::to_string)
+            .collect();
+        if !web.is_empty() {
+            nyaw.set("http", self.http(web)?)?;
+        }
+        // WebSocket のつなぐ先を宣言したプラグインにだけ、`nyaw.ws` を入れる。
+        let sockets: Vec<String> = (permissions.iter())
+            .filter_map(|p| p.strip_prefix(crate::manifest::CONNECT))
+            .filter(|o| o.starts_with("ws://") || o.starts_with("wss://"))
+            .map(str::to_string)
+            .collect();
+        if !sockets.is_empty() {
+            nyaw.set("ws", self.ws(sockets)?)?;
+        }
+        // `[oscquery]` を書いたプラグインにだけ、`nyaw.osc` を入れる。
+        if permissions.iter().any(|p| p == crate::manifest::OSCQUERY) {
+            let patterns: Vec<String> = (permissions.iter())
+                .filter_map(|p| p.strip_prefix(crate::manifest::OSC_SEND))
+                .map(str::to_string)
+                .collect();
+            nyaw.set("osc", self.osc(patterns)?)?;
         }
         // sandbox は標準ライブラリとグローバルだけを読み取り専用にするので、API の表は自分で閉じる。
         for pair in nyaw.pairs::<String, Value>() {
@@ -327,6 +417,377 @@ impl Vm {
             })?,
         )?;
         Ok(timer)
+    }
+
+    /// `nyaw.http`: 宣言したつなぐ先（`origins`。オリジン）への HTTP(S) の要求。要求は呼び終えてからホストが別の
+    /// スレッドで送り、応答（か失敗）が来たら、渡された関数を呼ぶ。
+    fn http(&self, origins: Vec<String>) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let http = lua.create_table()?;
+        let shared = self.shared.clone();
+        let request = move |_: &Lua, (spec, f): (Table, Function)| {
+            let fail = |m: String| Err(mlua::Error::runtime(m));
+            let url: String = spec.get("url")?;
+            let allowed = crate::manifest::origin(&url, true).is_some_and(|o| origins.contains(&o));
+            if !allowed {
+                return fail(format!(
+                    "{url:?} is not one of the origins in plugin.toml connect"
+                ));
+            }
+            let method: Option<String> = spec.get("method")?;
+            let method = method.unwrap_or_else(|| "GET".into()).to_ascii_uppercase();
+            if !["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].contains(&method.as_str()) {
+                return fail(format!("unsupported method {method:?}"));
+            }
+            let mut headers = Vec::new();
+            if let Some(table) = spec.get::<Option<Table>>("headers")? {
+                for pair in table.pairs::<String, String>() {
+                    let (name, value) = pair?;
+                    if name.len() + value.len() > MAX_HEADER || headers.len() >= MAX_HEADERS {
+                        return fail(format!(
+                            "at most {MAX_HEADERS} headers of {MAX_HEADER} bytes each"
+                        ));
+                    }
+                    headers.push((name, value));
+                }
+            }
+            let body: Option<mlua::LuaString> = spec.get("body")?;
+            let body = body.map(|b| b.as_bytes().to_vec()).unwrap_or_default();
+            if body.len() > net::MAX_BODY {
+                return fail(format!("the body is larger than {} bytes", net::MAX_BODY));
+            }
+            if shared.requests.borrow().len() >= MAX_REQUESTS {
+                return fail(format!("more than {MAX_REQUESTS} requests are pending"));
+            }
+            let id = NEXT_TIMER.fetch_add(1, Ordering::Relaxed);
+            shared.requests.borrow_mut().insert(id, f);
+            let request = net::Request {
+                method,
+                url,
+                headers,
+                body,
+            };
+            shared.sent.borrow_mut().push((id, request));
+            Ok(id)
+        };
+        http.set("request", lua.create_function(request)?)?;
+        Ok(http)
+    }
+
+    /// 前回から頼まれた HTTP の要求（ホストが別のスレッドで送る）。
+    pub fn take_requests(&self) -> Vec<(u64, net::Request)> {
+        std::mem::take(&mut *self.shared.sent.borrow_mut())
+    }
+
+    /// まだ送っていない要求と、まだ開いていない WebSocket と、その操作を捨てる（描画の中で頼まれたもの。描くたびに
+    /// 送らないため）。
+    pub fn drop_requests(&self) {
+        let dropped = self.take_requests();
+        let mut waiting = self.shared.requests.borrow_mut();
+        for (id, _) in dropped {
+            waiting.remove(&id);
+        }
+        self.take_osc();
+        let (opened, _) = self.take_sockets();
+        let mut sockets = self.shared.sockets.borrow_mut();
+        for (id, _) in opened {
+            sockets.remove(&id);
+        }
+    }
+
+    /// `nyaw.osc`: OSCQuery。`listen` で受け取るアドレスを登録し（読み込みの間だけ）、`send` で mDNS で見つけた
+    /// 受け口のうち、宣言したサービス名（`patterns`）に合うものへ送る。送るのは、呼び終えてからホストが行う。
+    fn osc(&self, patterns: Vec<String>) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let osc = lua.create_table()?;
+        let shared = self.shared.clone();
+        let listen = move |_: &Lua, (address, f): (String, Function)| {
+            if !shared.loading.get() {
+                return Err(mlua::Error::runtime(
+                    "OSC addresses can only be registered while init.luau runs",
+                ));
+            }
+            // OSC のアドレスの、パターンに使う文字は書けない（受け取るアドレスそのものを書く）。
+            // 空の区切り（`//` や末尾の `/`）も書けない（HTTP の木に載せる道と、受け取って比べるアドレスをそろえる）。
+            let valid = address.len() > 1
+                && address.len() <= 256
+                && address.starts_with('/')
+                && !address.ends_with('/')
+                && !address.contains("//")
+                && !address
+                    .chars()
+                    .any(|c| c.is_control() || " #*,?[]{}".contains(c));
+            if !valid {
+                return Err(mlua::Error::runtime(format!(
+                    "{address:?} is not an OSC address (it starts with / and has no pattern characters)"
+                )));
+            }
+            let mut listeners = shared.listeners.borrow_mut();
+            if listeners.len() >= MAX_LISTEN && !listeners.contains_key(&address) {
+                return Err(mlua::Error::runtime(format!(
+                    "more than {MAX_LISTEN} OSC addresses"
+                )));
+            }
+            listeners.insert(address, f);
+            Ok(())
+        };
+        osc.set("listen", lua.create_function(listen)?)?;
+        let allowed = patterns.clone();
+        osc.set(
+            "services",
+            lua.create_function(move |_, ()| {
+                Ok(net::oscquery::services()
+                    .into_iter()
+                    .filter(|name| {
+                        (allowed.iter()).any(|p| crate::manifest::service_matches(p, name))
+                    })
+                    .collect::<Vec<String>>())
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        let send = move |_: &Lua,
+                         (service, address, args): (
+            mlua::LuaString,
+            mlua::LuaString,
+            Option<Table>,
+        )| {
+            let fail = |m: String| Err(mlua::Error::runtime(m));
+            // 名前とアドレスも、長さを確かめてから写す（サービス名は mDNS の上限の 63 バイトまで）。
+            if service.as_bytes().len() > 63 || address.as_bytes().len() > net::osc::MAX_PACKET {
+                return fail("the service name or the address is too long".into());
+            }
+            let (service, address) = (service.to_str()?.to_string(), address.to_str()?.to_string());
+            if !(patterns.iter()).any(|p| crate::manifest::service_matches(p, &service)) {
+                return fail(format!(
+                    "{service:?} is not one of the services in plugin.toml oscquery.send"
+                ));
+            }
+            // 引数を Rust の値に写す前に、メッセージの大きさ（アドレス、種類の並び、引数。埋める分も含む）を数え、上限を
+            // 超えたらやめる（同じ大きな文字列を何度も並べても、上限の分しか写さない）。
+            let pad = |n: usize| (n / 4 + 1) * 4;
+            // 種類の並びは `,` と引数ごとの 1 文字を、まとめて 4 バイトの境目まで埋める。
+            let mut payload = 0;
+            let mut list = Vec::new();
+            for value in args.iter().flat_map(|t| t.sequence_values::<Value>()) {
+                let value = value?;
+                payload += match &value {
+                    Value::String(s) => pad(s.as_bytes().len()),
+                    Value::Boolean(_) => 0,
+                    _ => 4,
+                };
+                let size = pad(address.len()) + pad(1 + list.len() + 1) + payload;
+                if size > net::osc::MAX_PACKET {
+                    return fail(format!(
+                        "the message is larger than {} bytes",
+                        net::osc::MAX_PACKET
+                    ));
+                }
+                list.push(match value {
+                    Value::Number(x) => net::osc::Arg::Float(x as f32),
+                    Value::Integer(n) => net::osc::Arg::Float(n as f32),
+                    Value::Boolean(b) => net::osc::Arg::Bool(b),
+                    Value::String(s) => net::osc::Arg::Str(s.to_str()?.to_string()),
+                    // `{ int = n }` は 32 ビットの整数（数はすべて浮動小数点数で送るため）。
+                    Value::Table(t) => {
+                        let n: f64 = t.get("int")?;
+                        if n.fract() != 0.0 || n < i32::MIN as f64 || n > i32::MAX as f64 {
+                            return fail(format!("{n} is not a 32-bit integer"));
+                        }
+                        net::osc::Arg::Int(n as i32)
+                    }
+                    other => {
+                        return fail(format!("an OSC argument cannot be {}", other.type_name()));
+                    }
+                });
+            }
+            let packet = net::osc::encode(&address, &list).map_err(mlua::Error::runtime)?;
+            let mut queued = shared.osc.borrow_mut();
+            if queued.len() >= MAX_OSC {
+                return fail(format!("more than {MAX_OSC} OSC messages in one call"));
+            }
+            queued.push((service, packet));
+            Ok(())
+        };
+        osc.set("send", lua.create_function(send)?)?;
+        Ok(osc)
+    }
+
+    /// `nyaw.osc.listen` で登録した、受け取るアドレス。
+    pub fn osc_addresses(&self) -> Vec<String> {
+        let mut list: Vec<String> = self.shared.listeners.borrow().keys().cloned().collect();
+        list.sort();
+        list
+    }
+
+    /// 受け取った OSC のメッセージを渡して呼ぶ関数と引数（引数の配列。整数も数になる）。登録していなければ `None`。
+    pub fn osc_message(
+        &self,
+        address: &str,
+        args: Vec<net::osc::Arg>,
+    ) -> mlua::Result<Option<(Function, Value)>> {
+        let Some(f) = self.shared.listeners.borrow().get(address).cloned() else {
+            return Ok(None);
+        };
+        let t = self.lua.create_table()?;
+        for (i, arg) in args.into_iter().enumerate() {
+            let v = match arg {
+                net::osc::Arg::Int(n) => Value::Number(n.into()),
+                net::osc::Arg::Float(x) => Value::Number(x.into()),
+                net::osc::Arg::Long(n) => Value::Number(n as f64),
+                net::osc::Arg::Double(x) => Value::Number(x),
+                net::osc::Arg::Bool(b) => Value::Boolean(b),
+                net::osc::Arg::Str(s) => Value::String(self.lua.create_string(&s)?),
+            };
+            t.raw_set(i + 1, v)?;
+        }
+        Ok(Some((f, Value::Table(t))))
+    }
+
+    /// 前回から頼まれた OSC のメッセージ（送り先のサービス名と、作ったメッセージ。ホストが別のスレッドで送る）。
+    pub fn take_osc(&self) -> Vec<(String, Vec<u8>)> {
+        std::mem::take(&mut *self.shared.osc.borrow_mut())
+    }
+
+    /// `nyaw.ws`: 宣言したつなぐ先（`origins`）への WebSocket。開く頼みと送信は、呼び終えてからホストが行い、知らせ
+    /// （つながった、受け取った、閉じた）が来たら、`handlers` の関数を呼ぶ。
+    fn ws(&self, origins: Vec<String>) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let ws = lua.create_table()?;
+        let shared = self.shared.clone();
+        let connect = move |_: &Lua, (url, handlers): (String, Option<Table>)| {
+            let fail = |m: String| Err(mlua::Error::runtime(m));
+            let allowed = crate::manifest::origin(&url, true).is_some_and(|o| origins.contains(&o));
+            if !allowed {
+                return fail(format!(
+                    "{url:?} is not one of the origins in plugin.toml connect"
+                ));
+            }
+            // 関数は、`sockets` を借りる前に取り出す（`handlers` の `__index` が WebSocket の操作を呼んでも、
+            // 借りたままにしない）。数の上限は、取り出した後に確かめる。
+            let get = |name: &str| -> mlua::Result<Option<Function>> {
+                match &handlers {
+                    Some(t) => t.get(name),
+                    None => Ok(None),
+                }
+            };
+            let handlers = SocketHandlers {
+                on_open: get("on_open")?,
+                on_message: get("on_message")?,
+                on_close: get("on_close")?,
+            };
+            let mut sockets = shared.sockets.borrow_mut();
+            if sockets.len() >= MAX_SOCKETS {
+                return fail(format!("more than {MAX_SOCKETS} sockets are open"));
+            }
+            let id = NEXT_TIMER.fetch_add(1, Ordering::Relaxed);
+            sockets.insert(id, handlers);
+            drop(sockets);
+            shared.opened.borrow_mut().push((id, url));
+            Ok(id)
+        };
+        ws.set("connect", lua.create_function(connect)?)?;
+        let shared = self.shared.clone();
+        let send = move |_: &Lua, (id, text): (u64, String)| {
+            if text.len() > net::MAX_BODY {
+                return Err(mlua::Error::runtime(format!(
+                    "the message is larger than {} bytes",
+                    net::MAX_BODY
+                )));
+            }
+            // 閉じた WebSocket へは送らない（エラーにはしない。閉じた知らせが届く前に送ることがあるため）。
+            if !shared.sockets.borrow().contains_key(&id) {
+                return Ok(());
+            }
+            // 上限は送信の数だけに数える（閉じる頼みは WebSocket ごとに 1 つで、数は限られる）。
+            let mut ops = shared.socket_ops.borrow_mut();
+            let sends = ops
+                .iter()
+                .filter(|op| matches!(op, SocketOp::Send(..)))
+                .count();
+            if sends >= MAX_SOCKET_OPS {
+                return Err(mlua::Error::runtime(format!(
+                    "more than {MAX_SOCKET_OPS} sends in one call"
+                )));
+            }
+            ops.push(SocketOp::Send(id, text));
+            Ok(())
+        };
+        ws.set("send", lua.create_function(send)?)?;
+        let shared = self.shared.clone();
+        ws.set(
+            "close",
+            lua.create_function(move |_, id: u64| {
+                // 同じ WebSocket を閉じる頼みは 1 つにまとめる（送信の数の上限には数えない）。
+                let open = shared.sockets.borrow().contains_key(&id);
+                let mut ops = shared.socket_ops.borrow_mut();
+                if open && !ops.contains(&SocketOp::Close(id)) {
+                    ops.push(SocketOp::Close(id));
+                }
+                Ok(())
+            })?,
+        )?;
+        Ok(ws)
+    }
+
+    /// 前回から頼まれた、WebSocket を開く頼み（ID と URL）と操作（ホストが行う）。
+    pub fn take_sockets(&self) -> (Vec<(u64, String)>, Vec<SocketOp>) {
+        (
+            std::mem::take(&mut *self.shared.opened.borrow_mut()),
+            std::mem::take(&mut *self.shared.socket_ops.borrow_mut()),
+        )
+    }
+
+    /// WebSocket `id` の知らせを渡して呼ぶ関数と引数（つながったら引数なし、受け取ったら文、閉じたら理由）。閉じたら
+    /// 忘れる。その知らせを受ける関数が無いか、もう開いていなければ `None`。
+    pub fn socket_event(
+        &self,
+        id: u64,
+        event: net::websocket::Event,
+    ) -> mlua::Result<Option<(Function, Value)>> {
+        use net::websocket::Event;
+        let handlers = match &event {
+            Event::Closed(_) => self.shared.sockets.borrow_mut().remove(&id),
+            _ => self.shared.sockets.borrow().get(&id).cloned(),
+        };
+        let Some(h) = handlers else {
+            return Ok(None);
+        };
+        Ok(match event {
+            Event::Open => h.on_open.map(|f| (f, Value::Nil)),
+            Event::Message(text) => match h.on_message {
+                Some(f) => Some((f, Value::String(self.lua.create_string(&text)?))),
+                None => None,
+            },
+            Event::Closed(reason) => match h.on_close {
+                Some(f) => Some((f, Value::String(self.lua.create_string(&reason)?))),
+                None => None,
+            },
+        })
+    }
+
+    /// 要求 `id` の結果を渡して呼ぶ関数と引数（`{ status, headers, body }` か `{ error }`）。もう待っていなければ `None`。
+    pub fn response(
+        &self,
+        id: u64,
+        result: Result<net::Response, String>,
+    ) -> mlua::Result<Option<(Function, Value)>> {
+        let Some(f) = self.shared.requests.borrow_mut().remove(&id) else {
+            return Ok(None);
+        };
+        let t = self.lua.create_table()?;
+        match result {
+            Ok(r) => {
+                t.set("status", r.status)?;
+                let headers = self.lua.create_table()?;
+                for (name, value) in r.headers {
+                    headers.set(name, value)?;
+                }
+                t.set("headers", headers)?;
+                t.set("body", self.lua.create_string(&r.body)?)?;
+            }
+            Err(e) => t.set("error", e)?,
+        }
+        Ok(Some((f, Value::Table(t))))
     }
 
     /// `nyaw.media`: 再生中のメディアを読み、操作を頼む（操作は呼び終えてからホストが行う）。
@@ -436,6 +897,11 @@ impl Vm {
         result
     }
 
+    /// この VM の文字列（ハンドラに渡す。メモリーの上限に達していれば失敗する）。
+    pub fn text(&self, text: &str) -> mlua::Result<Value> {
+        Ok(Value::String(self.lua.create_string(text)?))
+    }
+
     /// `f` を時間の上限付きで呼ぶ。`lang` は [`Self::t`] に使う今の言語のコード。
     pub fn call<R: FromLuaMulti>(
         &self,
@@ -500,6 +966,89 @@ impl Vm {
     }
 
     /// 前回から動き始めたタイマー。
+    /// `nyaw.storage`: プラグインごとに残す文字列（キー 1〜128 バイト、合わせて [`MAX_STORAGE`] まで）。書いた値は、
+    /// 呼び終えてからホストがファイルに書く。
+    fn storage(&self) -> mlua::Result<Table> {
+        let lua = &self.lua;
+        let storage = lua.create_table()?;
+        let shared = self.shared.clone();
+        storage.set(
+            "get",
+            lua.create_function(move |_, key: String| {
+                Ok(shared.storage.borrow().get(&key).cloned())
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        let set = move |_: &Lua, (key, value): (mlua::LuaString, Option<mlua::LuaString>)| {
+            // 描画の中で変えても、描き終えたときには書かないので、受け付けない。
+            if shared.rendering.get() {
+                return Err(mlua::Error::runtime(
+                    "nyaw.storage.set cannot be called while rendering",
+                ));
+            }
+            let key_len = key.as_bytes().len();
+            if key_len == 0 || key_len > 128 {
+                return Err(mlua::Error::runtime("a storage key must be 1 to 128 bytes"));
+            }
+            let key = key.to_str()?.to_string();
+            let mut map = shared.storage.borrow_mut();
+            let used: usize = (map.iter())
+                .filter(|(k, _)| **k != key)
+                .map(|(k, v)| k.len() + v.len())
+                .sum();
+            match value {
+                Some(value) => {
+                    if used + key.len() + value.as_bytes().len() > MAX_STORAGE {
+                        return Err(mlua::Error::runtime(format!(
+                            "the storage is larger than {MAX_STORAGE} bytes"
+                        )));
+                    }
+                    let value = value.to_str()?.to_string();
+                    if map.get(&key) != Some(&value) {
+                        map.insert(key, value);
+                        shared.storage_changed.set(true);
+                    }
+                }
+                None => {
+                    if map.remove(&key).is_some() {
+                        shared.storage_changed.set(true);
+                    }
+                }
+            }
+            Ok(())
+        };
+        storage.set("set", lua.create_function(set)?)?;
+        Ok(storage)
+    }
+
+    /// 前回から変えた `nyaw.storage` の値（変えていなければ `None`）。
+    pub fn take_storage(&self) -> Option<BTreeMap<String, String>> {
+        self.shared
+            .storage_changed
+            .replace(false)
+            .then(|| self.shared.storage.borrow().clone())
+    }
+
+    /// `nyaw.bar.visible` の値（`None` は固定に従う）。
+    pub fn bar(&self) -> Option<bool> {
+        self.shared.bar.get()
+    }
+
+    /// 書けなかった `nyaw.storage` の値を、次の呼び出しの後にもう一度書かせる。
+    pub fn retry_storage(&self) {
+        self.shared.storage_changed.set(true);
+    }
+
+    /// 描画の中で呼んでいるか（`nyaw.storage.set` と `nyaw.bar.visible` は描画の中では呼べない）。
+    pub fn set_rendering(&self, rendering: bool) {
+        self.shared.rendering.set(rendering);
+    }
+
+    /// 前回から `nyaw.bar.visible` を変えたか。
+    pub fn take_bar_changed(&self) -> bool {
+        self.shared.bar_changed.replace(false)
+    }
+
     pub fn take_started(&self) -> Vec<Timer> {
         std::mem::take(&mut *self.shared.started.borrow_mut())
     }
@@ -545,6 +1094,36 @@ fn valid_face_id(id: &str) -> bool {
         && (id.bytes()).all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// プラグインの文言（`locales/<言語>.toml`）: 言語のコード → キー → 文言。読めないファイルがあれば理由を返す。
+fn texts(files: &[(String, Vec<u8>)]) -> Result<HashMap<String, HashMap<String, String>>, String> {
+    let mut texts = HashMap::new();
+    for (lang, table) in locales(files)? {
+        let mut flat = HashMap::new();
+        flatten("", &table, &mut flat);
+        texts.insert(lang.to_string(), flat);
+    }
+    Ok(texts)
+}
+
+/// 文言のファイル（`locales/<言語>.toml`）を TOML として読む（言語のコードと表）。読めないファイルがあれば理由を返す。
+/// パッケージのインストールは、置き換える前にこれだけを呼ぶ（キーを展開して文言の表は作らない。展開は共通の接頭辞を
+/// 項目ごとに複製するので、動かすと決めていないパッケージのために大きな表を作らないため）。
+pub(crate) fn locales(files: &[(String, Vec<u8>)]) -> Result<Vec<(&str, toml::Table)>, String> {
+    let mut out = Vec::new();
+    for (path, bytes) in files {
+        let Some(lang) = path
+            .strip_prefix("locales/")
+            .and_then(|p| p.strip_suffix(".toml"))
+        else {
+            continue;
+        };
+        let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8"))?;
+        let table: toml::Table = toml::from_str(text).map_err(|e| format!("{path}: {e}"))?;
+        out.push((lang, table));
+    }
+    Ok(out)
+}
+
 fn flatten(prefix: &str, table: &toml::Table, out: &mut HashMap<String, String>) {
     for (k, v) in table {
         let key = if prefix.is_empty() {
@@ -562,6 +1141,58 @@ fn flatten(prefix: &str, table: &toml::Table, out: &mut HashMap<String, String>)
             }
         }
     }
+}
+
+/// `nyaw.hash` と `nyaw.base64` に渡せる大きさの上限（バイト）。ネイティブの処理は時間の上限で止められないので、
+/// 1 回の呼び出しが呼び出しの時間の上限に収まる大きさにする。
+const MAX_DIGEST: usize = 1 << 20;
+
+fn check_size(data: &mlua::LuaString) -> mlua::Result<()> {
+    if data.as_bytes().len() > MAX_DIGEST {
+        return Err(mlua::Error::runtime(format!(
+            "the data is larger than {MAX_DIGEST} bytes"
+        )));
+    }
+    Ok(())
+}
+
+/// `nyaw.hash`: 要約（今は SHA-256 だけ。obs-websocket の認証などに使う）。戻り値は 32 バイトの生のバイト列。
+fn hash(lua: &Lua) -> mlua::Result<Table> {
+    use sha2::Digest;
+    let t = lua.create_table()?;
+    t.set(
+        "sha256",
+        lua.create_function(|lua, data: mlua::LuaString| {
+            check_size(&data)?;
+            lua.create_string(sha2::Sha256::digest(data.as_bytes()))
+        })?,
+    )?;
+    Ok(t)
+}
+
+/// `nyaw.base64`: Base64（標準の文字と埋め字）。
+fn base64(lua: &Lua) -> mlua::Result<Table> {
+    use ::base64::Engine;
+    use ::base64::engine::general_purpose::STANDARD as engine;
+    let t = lua.create_table()?;
+    t.set(
+        "encode",
+        lua.create_function(|_, data: mlua::LuaString| {
+            check_size(&data)?;
+            Ok(engine.encode(data.as_bytes()))
+        })?,
+    )?;
+    t.set(
+        "decode",
+        lua.create_function(|lua, text: mlua::LuaString| {
+            check_size(&text)?;
+            match engine.decode(text.as_bytes()) {
+                Ok(bytes) => Ok(Value::String(lua.create_string(bytes)?)),
+                Err(_) => Ok(Value::Nil),
+            }
+        })?,
+    )?;
+    Ok(t)
 }
 
 fn json(lua: &Lua) -> mlua::Result<Table> {

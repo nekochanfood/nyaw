@@ -133,7 +133,7 @@ impl Render for GuideTest {
                         format!(
                             "{} — {}",
                             ::guide::control_name(cx, control),
-                            parts.unwrap_or_else(|| i18n::t(cx, "guide_test.unbound"))
+                            parts.unwrap_or_else(|| i18n::t(cx, "testing.guide.unbound"))
                         )
                         .into(),
                         i,
@@ -154,10 +154,14 @@ impl Render for GuideTest {
                 let label = match found {
                     Some(c) => i18n::tf(
                         cx,
-                        "guide_test.hand_model",
+                        "testing.guide.hand_model",
                         &[("hand", &hand_name(cx, h)), ("model", &c.model.name())],
                     ),
-                    None => i18n::tf(cx, "guide_test.hand_none", &[("hand", &hand_name(cx, h))]),
+                    None => i18n::tf(
+                        cx,
+                        "testing.guide.hand_none",
+                        &[("hand", &hand_name(cx, h))],
+                    ),
                 };
                 indicator(&theme, id, label, found.is_some())
             }),
@@ -196,7 +200,7 @@ impl Render for GuideTest {
                 themed_button(
                     &theme,
                     "guide-in-use",
-                    i18n::t(cx, "guide_test.in_use"),
+                    i18n::t(cx, "testing.guide.in_use"),
                     self.shown == Shown::InUse,
                 )
                 .on_click(pick(Shown::InUse)),
@@ -205,13 +209,13 @@ impl Render for GuideTest {
                 themed_button(&theme, id, m.name(), self.shown == Shown::Model(m))
                     .on_click(pick(Shown::Model(m)))
             }));
-        let sidebar = section(&theme, i18n::t(cx, "guide_test.detected"))
+        let sidebar = section(&theme, i18n::t(cx, "testing.guide.detected"))
             .w(px(300.0))
             .flex_none()
             .child(detected_row)
-            .child(labeled(&theme, i18n::t(cx, "guide_test.hand"), hand_row))
+            .child(labeled(&theme, i18n::t(cx, "testing.guide.hand"), hand_row))
             .child(
-                labeled(&theme, i18n::t(cx, "guide_test.controllers"), models)
+                labeled(&theme, i18n::t(cx, "testing.guide.controllers"), models)
                     .flex_1()
                     .min_h_0(),
             );
@@ -222,7 +226,7 @@ impl Render for GuideTest {
                 .text_color(rgba(theme.neutral_text_low))
                 .child(i18n::tf(
                     cx,
-                    "guide_test.not_connected",
+                    "testing.guide.not_connected",
                     &[("hand", &hand_name(cx, hand)), ("model", &model.name())],
                 ))
         });
@@ -282,13 +286,13 @@ impl Render for GuideTest {
                     .child(
                         div()
                             .text_color(rgba(theme.neutral_text_low))
-                            .child(i18n::t(cx, "guide_test.hint")),
+                            .child(i18n::t(cx, "testing.guide.hint")),
                     )
                     .child(
                         themed_button(
                             &theme,
                             "guide-all-parts",
-                            i18n::t(cx, "guide_test.all_parts"),
+                            i18n::t(cx, "testing.guide.all_parts"),
                             self.all_parts,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -298,7 +302,7 @@ impl Render for GuideTest {
                         })),
                     ),
             )
-            .child(labeled(&theme, i18n::t(cx, "guide_test.bindings"), list));
+            .child(labeled(&theme, i18n::t(cx, "testing.guide.bindings"), list));
 
         components::panel(&theme)
             .flex()

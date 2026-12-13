@@ -91,6 +91,9 @@ pub struct MockBackend {
     pub focused_app: Option<u32>,
     /// 最後に設定されたクロマキー。
     pub chroma_key: Option<ChromaKey>,
+    /// 目の見え方（[`VrBackend::eye_view`]）と、合成の絵（[`VrBackend::mirror`]。`None` なら読めない）。
+    pub eye_view: Option<crate::EyeView>,
+    pub mirror: Option<crate::MirrorImage>,
 }
 
 impl VrBackend for MockBackend {
@@ -127,6 +130,48 @@ impl VrBackend for MockBackend {
 
     fn fov(&self) -> Option<crate::Fov> {
         self.fov
+    }
+
+    fn eye_view(&self, _eye: crate::Eye) -> Option<crate::EyeView> {
+        self.eye_view
+    }
+
+    fn can_mirror(&self) -> bool {
+        self.mirror.is_some()
+    }
+
+    /// 持っている絵の範囲 `region` を切り出す。
+    fn mirror(
+        &mut self,
+        _eye: crate::Eye,
+        region: [f32; 4],
+    ) -> Result<(crate::MirrorImage, [f32; 4]), String> {
+        let image = self.mirror.as_ref().ok_or("no mirror image")?;
+        let px = |t: f32, side: u32| ((t.clamp(0.0, 1.0) * side as f32) as u32).min(side);
+        let (x0, x1) = (px(region[0], image.width), px(region[2], image.width));
+        let (y0, y1) = (px(region[1], image.height), px(region[3], image.height));
+        if x1 <= x0 || y1 <= y0 {
+            return Err("the region is empty".into());
+        }
+        let mut rgba = Vec::new();
+        for y in y0..y1 {
+            let start = ((y * image.width + x0) * 4) as usize;
+            rgba.extend_from_slice(&image.rgba[start..start + ((x1 - x0) * 4) as usize]);
+        }
+        let read = [
+            x0 as f32 / image.width as f32,
+            y0 as f32 / image.height as f32,
+            x1 as f32 / image.width as f32,
+            y1 as f32 / image.height as f32,
+        ];
+        Ok((
+            crate::MirrorImage {
+                width: x1 - x0,
+                height: y1 - y0,
+                rgba,
+            },
+            read,
+        ))
     }
 
     fn set_auto_launch(&mut self, on: bool) {

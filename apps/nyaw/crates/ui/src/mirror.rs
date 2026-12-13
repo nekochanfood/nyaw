@@ -30,8 +30,8 @@ impl MirrorAction {
         i18n::t(
             cx,
             match self {
-                Self::Retry => "desktop.retry",
-                Self::Restore => "desktop.restore",
+                Self::Retry => "mirroring.retry",
+                Self::Restore => "mirroring.restore",
             },
         )
     }
@@ -79,14 +79,14 @@ impl MirrorState {
         i18n::t(
             cx,
             match self {
-                Self::Launching => "desktop.launching",
-                Self::LaunchFailed => "desktop.launch_failed",
-                Self::Starting => "desktop.starting",
-                Self::Permission => "desktop.permission",
-                Self::Streaming => "desktop.streaming",
-                Self::Minimized => "desktop.minimized",
-                Self::Closed => "desktop.closed",
-                Self::Failed(_) => "desktop.failed_title",
+                Self::Launching => "mirroring.launching",
+                Self::LaunchFailed => "mirroring.launch_failed",
+                Self::Starting => "mirroring.starting",
+                Self::Permission => "mirroring.permission",
+                Self::Streaming => "mirroring.streaming",
+                Self::Minimized => "mirroring.minimized",
+                Self::Closed => "mirroring.closed",
+                Self::Failed(_) => "mirroring.failed_title",
             },
         )
     }
@@ -95,19 +95,19 @@ impl MirrorState {
     /// 許可待ちでは、どこで何をすればよいかを示す。
     pub fn reason(&self, cx: &App) -> Option<SharedString> {
         if *self == Self::Permission {
-            return Some(i18n::t(cx, "desktop.permission_hint"));
+            return Some(i18n::t(cx, "mirroring.permission_hint"));
         }
         let Self::Failed(error) = self else {
             return None;
         };
         Some(match error.reason() {
-            Reason::WindowUnavailable => i18n::t(cx, "desktop.reason.window_unavailable"),
-            Reason::Unsupported => i18n::t(cx, "desktop.reason.unsupported"),
-            Reason::NoPixels => i18n::t(cx, "desktop.reason.no_pixels"),
-            Reason::InvalidBounds => i18n::t(cx, "desktop.reason.invalid_bounds"),
-            Reason::Graphics => i18n::t(cx, "desktop.reason.graphics"),
-            Reason::Denied => i18n::t(cx, "desktop.reason.denied"),
-            Reason::NotShared => i18n::t(cx, "desktop.reason.not_shared"),
+            Reason::WindowUnavailable => i18n::t(cx, "mirroring.reason.window_unavailable"),
+            Reason::Unsupported => i18n::t(cx, "mirroring.reason.unsupported"),
+            Reason::NoPixels => i18n::t(cx, "mirroring.reason.no_pixels"),
+            Reason::InvalidBounds => i18n::t(cx, "mirroring.reason.invalid_bounds"),
+            Reason::Graphics => i18n::t(cx, "mirroring.reason.graphics"),
+            Reason::Denied => i18n::t(cx, "mirroring.reason.denied"),
+            Reason::NotShared => i18n::t(cx, "mirroring.reason.not_shared"),
             Reason::Other => error.to_string().into(),
         })
     }

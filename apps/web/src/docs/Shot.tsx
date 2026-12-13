@@ -48,6 +48,8 @@ export function ThemedImage({
  * - `ring`: 絵のその位置を丸で囲んで強調する
  * - `rect`: 絵のその位置を角丸の四角で囲んで強調する
  * - `bleed`: 絵の下端をカードの下端に揃え、はみ出す分をカードの角丸で切る（ズームして途中で切れる絵を、カードの縁で切るため）
+ * - `raised`: ダークテーマでもカードを黒にせず、カードの色のままにする（地が透けていて、暗い面と黒い影で縁を見せる絵が、
+ *   黒いカードに溶けないようにするため。キーボードのパネルなど）
  */
 export function Shot({
   name,
@@ -59,6 +61,7 @@ export function Shot({
   rect,
   anchor,
   bleed,
+  raised,
 }: {
   name: string;
   alt: string;
@@ -69,6 +72,7 @@ export function Shot({
   rect?: Rect;
   anchor?: string;
   bleed?: boolean;
+  raised?: boolean;
 }) {
   const { pad } = markMetrics(width, Boolean(marks));
   const padBottom = bleed ? 0 : pad;
@@ -76,7 +80,8 @@ export function Shot({
   return (
     <figure
       className={cx(
-        "my-4 flex rounded-(--radius-xl) bg-card p-2.5 sm:my-5 sm:p-4 dark:bg-[black]",
+        "my-4 flex rounded-(--radius-xl) bg-card p-2.5 sm:my-5 sm:p-4",
+        !raised && "dark:bg-[black]",
         bleed && "overflow-hidden pb-0 sm:pb-0",
       )}
     >

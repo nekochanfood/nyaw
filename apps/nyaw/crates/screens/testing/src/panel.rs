@@ -69,15 +69,12 @@ impl Render for Testing {
                     .on_click(command(self.panel, PanelCommand::Lock(!st.locked))),
             )
             .child(
-                button!(
-                    "toggle-profiler",
-                    i18n::t(cx, "testing.panel.profiler"),
-                    profiling
-                )
-                .on_click(|_, _, cx| {
-                    let c = cx.default_global::<PanelControl>();
-                    c.profiling = !c.profiling;
-                }),
+                button!("toggle-profiler", i18n::t(cx, "profiler.title"), profiling).on_click(
+                    |_, _, cx| {
+                        let c = cx.default_global::<PanelControl>();
+                        c.profiling = !c.profiling;
+                    },
+                ),
             );
         // アタッチ先（現在のアタッチ先がハイライトされる）。
         let attach_row = row()
@@ -160,259 +157,270 @@ impl Render for Testing {
             ));
 
         // 隣に開くテスト画面群。
-        let open_row =
-            row()
-                .child(
-                    button!("spawn-panel", i18n::t(cx, "testing.open.testing"), false)
-                        .on_click(spawn(self.panel)),
+        let open_row = row()
+            .child(
+                button!("spawn-panel", i18n::t(cx, "testing.open.testing"), false)
+                    .on_click(spawn(self.panel)),
+            )
+            .child(
+                button!(
+                    "spawn-transparent",
+                    i18n::t(cx, "testing.open.transparent"),
+                    false
                 )
-                .child(
-                    button!(
-                        "spawn-transparent",
-                        i18n::t(cx, "testing.open.transparent"),
-                        false
-                    )
-                    .on_click(spawn_transparent(self.panel)),
+                .on_click(spawn_transparent(self.panel)),
+            )
+            .child(
+                button!("spawn-anim", i18n::t(cx, "testing.open.moving"), false).on_click(
+                    spawn_view(self.panel, "testing.open.moving", TestingAnim::new),
+                ),
+            )
+            .child(
+                button!("spawn-lod", i18n::t(cx, "testing.open.lod"), false).on_click(spawn_view(
+                    self.panel,
+                    "testing.open.lod",
+                    |id, _| TestingLod::new(id),
+                )),
+            )
+            .child(
+                button!("spawn-font", i18n::t(cx, "testing.open.font"), false).on_click(
+                    spawn_view(self.panel, "testing.open.font", |id, _| {
+                        TestingFont::new(id)
+                    }),
+                ),
+            )
+            .child(
+                button!("emoji-test", i18n::t(cx, "testing.open.emoji"), false).on_click(
+                    spawn_view(self.panel, "testing.open.emoji", |id, _| EmojiTest::new(id)),
+                ),
+            )
+            .children(cx.try_global::<SetupWizardSpawn>().map(|s| {
+                let open = s.0;
+                let panel = self.panel;
+                button!("setup-wizard", i18n::t(cx, "testing.open.setup"), false).on_click(
+                    move |_, _, cx| cx.default_global::<PanelControl>().spawns.push(open(panel)),
                 )
-                .child(
-                    button!("spawn-anim", i18n::t(cx, "testing.open.moving"), false).on_click(
-                        spawn_view(self.panel, "testing.open.moving", TestingAnim::new),
-                    ),
+            }))
+            .child(
+                // ダッシュボードのチュートリアルを始める（このデバッグ画面は閉じ、ダッシュボードで案内が始まる）。
+                button!("tutorial", i18n::t(cx, "testing.open.tutorial"), false)
+                    .on_click(|_, _, cx| ui::tour::start(cx)),
+            )
+            .child(
+                button!("wizard-test", i18n::t(cx, "testing.open.wizard"), false)
+                    .on_click(wizard::spawn(self.panel)),
+            )
+            .child(
+                button!("logo-test", i18n::t(cx, "testing.open.logo"), false).on_click(spawn_view(
+                    self.panel,
+                    "testing.open.logo",
+                    |id, _| LogoTest::new(id),
+                )),
+            )
+            .child(
+                button!(
+                    "superellipse-test",
+                    i18n::t(cx, "testing.open.superellipse"),
+                    false
                 )
-                .child(
-                    button!("spawn-lod", i18n::t(cx, "testing.open.lod"), false).on_click(
-                        spawn_view(self.panel, "testing.open.lod", |id, _| TestingLod::new(id)),
-                    ),
+                .on_click(spawn_view(
+                    self.panel,
+                    "testing.open.superellipse",
+                    |id, _| SuperellipseTest::new(id),
+                )),
+            )
+            .child(
+                button!(
+                    "keyboard-test",
+                    i18n::t(cx, "testing.keyboard.title"),
+                    false
                 )
-                .child(
-                    button!("spawn-font", i18n::t(cx, "testing.open.font"), false).on_click(
-                        spawn_view(self.panel, "testing.open.font", |id, _| {
-                            TestingFont::new(id)
-                        }),
-                    ),
-                )
-                .child(
-                    button!("emoji-test", i18n::t(cx, "testing.open.emoji"), false).on_click(
-                        spawn_view(self.panel, "testing.open.emoji", |id, _| EmojiTest::new(id)),
-                    ),
-                )
-                .children(cx.try_global::<SetupWizardSpawn>().map(|s| {
-                    let open = s.0;
+                .on_click({
                     let panel = self.panel;
-                    button!("setup-wizard", i18n::t(cx, "testing.open.setup"), false).on_click(
-                        move |_, _, cx| {
-                            cx.default_global::<PanelControl>().spawns.push(open(panel))
-                        },
-                    )
-                }))
-                .child(
-                    // ダッシュボードのチュートリアルを始める（このデバッグ画面は閉じ、ダッシュボードで案内が始まる）。
-                    button!("tutorial", i18n::t(cx, "testing.open.tutorial"), false)
-                        .on_click(|_, _, cx| ui::tour::start(cx)),
+                    move |_, _, cx| {
+                        cx.default_global::<PanelControl>()
+                            .spawns
+                            .push(KeyboardTest::spec(panel));
+                    }
+                }),
+            )
+            .child(
+                button!(
+                    "spawn-scrollbar",
+                    i18n::t(cx, "testing.open.scrollbar"),
+                    false
                 )
-                .child(
-                    button!("wizard-test", i18n::t(cx, "testing.open.wizard"), false)
-                        .on_click(wizard::spawn(self.panel)),
-                )
-                .child(
-                    button!("logo-test", i18n::t(cx, "testing.open.logo"), false).on_click(
-                        spawn_view(self.panel, "testing.open.logo", |id, _| LogoTest::new(id)),
-                    ),
-                )
-                .child(
-                    button!(
-                        "superellipse-test",
-                        i18n::t(cx, "testing.open.superellipse"),
-                        false
-                    )
-                    .on_click(spawn_view(
-                        self.panel,
-                        "testing.open.superellipse",
-                        |id, _| SuperellipseTest::new(id),
-                    )),
-                )
-                .child(
-                    button!("keyboard-test", i18n::t(cx, "keyboard.title"), false).on_click({
-                        let panel = self.panel;
-                        move |_, _, cx| {
-                            cx.default_global::<PanelControl>()
-                                .spawns
-                                .push(KeyboardTest::spec(panel));
-                        }
+                .on_click(spawn_view(
+                    self.panel,
+                    "testing.open.scrollbar",
+                    |id, _| TestingScrollbar::new(id),
+                )),
+            )
+            .child(
+                button!("pointer-test", i18n::t(cx, "testing.open.pointer"), false)
+                    .on_click(spawn_pointer_test(self.panel)),
+            )
+            .child(
+                button!("desktop-test", i18n::t(cx, "testing.desktop.title"), false).on_click(
+                    spawn_view(self.panel, "testing.desktop.title", |id, _| {
+                        DesktopTest::new(id)
                     }),
-                )
-                .child(
-                    button!(
-                        "spawn-scrollbar",
-                        i18n::t(cx, "testing.open.scrollbar"),
-                        false
-                    )
-                    .on_click(spawn_view(
-                        self.panel,
-                        "testing.open.scrollbar",
-                        |id, _| TestingScrollbar::new(id),
-                    )),
-                )
-                .child(
-                    button!("pointer-test", i18n::t(cx, "testing.open.pointer"), false)
-                        .on_click(spawn_pointer_test(self.panel)),
-                )
-                .child(
-                    button!("desktop-test", i18n::t(cx, "desktop.title"), false).on_click(
-                        spawn_view(self.panel, "desktop.title", |id, _| DesktopTest::new(id)),
-                    ),
-                )
-                .child(
-                    button!("audio-test", i18n::t(cx, "audio.title"), false).on_click(spawn_view(
-                        self.panel,
-                        "audio.title",
-                        |id, _| AudioTest::new(id),
-                    )),
-                )
-                .child(
-                    button!(
-                        "notification-test",
-                        i18n::t(cx, "notification_test.title"),
-                        false
-                    )
-                    .on_click(spawn_view(
-                        self.panel,
-                        "notification_test.title",
-                        |_, _| NotificationTest,
-                    )),
-                )
-                .child(
-                    button!("skeleton-test", i18n::t(cx, "skeleton.title"), false).on_click({
-                        let panel = self.panel;
-                        move |_, _, cx| {
-                            cx.default_global::<PanelControl>().spawns.push(
-                                PanelSpec::spawn(panel, |id, _, cx| SkeletonTest::new(id, cx))
-                                    .sized(SKELETON_SIZE, SKELETON_PX)
-                                    .titled("skeleton.title"),
-                            )
-                        }
+                ),
+            )
+            .child(
+                button!("audio-test", i18n::t(cx, "testing.audio.title"), false).on_click(
+                    spawn_view(self.panel, "testing.audio.title", |id, _| {
+                        AudioTest::new(id)
                     }),
+                ),
+            )
+            .child(
+                button!(
+                    "notification-test",
+                    i18n::t(cx, "testing.notification.title"),
+                    false
                 )
-                .child(
-                    button!("guide-test", i18n::t(cx, "testing.open.guide"), false).on_click({
-                        let panel = self.panel;
-                        move |_, _, cx| {
-                            cx.default_global::<PanelControl>()
-                                .spawns
-                                .push(GuideTest::spec(panel))
-                        }
+                .on_click(spawn_view(
+                    self.panel,
+                    "testing.notification.title",
+                    |_, _| NotificationTest,
+                )),
+            )
+            .child(
+                button!(
+                    "skeleton-test",
+                    i18n::t(cx, "testing.skeleton.title"),
+                    false
+                )
+                .on_click({
+                    let panel = self.panel;
+                    move |_, _, cx| {
+                        cx.default_global::<PanelControl>().spawns.push(
+                            PanelSpec::spawn(panel, |id, _, cx| SkeletonTest::new(id, cx))
+                                .sized(SKELETON_SIZE, SKELETON_PX)
+                                .titled("testing.skeleton.title"),
+                        )
+                    }
+                }),
+            )
+            .child(
+                button!("guide-test", i18n::t(cx, "testing.open.guide"), false).on_click({
+                    let panel = self.panel;
+                    move |_, _, cx| {
+                        cx.default_global::<PanelControl>()
+                            .spawns
+                            .push(GuideTest::spec(panel))
+                    }
+                }),
+            )
+            .child(
+                button!("smoothing-test", i18n::t(cx, "testing.open.laser"), false).on_click(
+                    spawn_view(self.panel, "testing.open.laser", |id, _| {
+                        SmoothingTest::new(id)
                     }),
-                )
-                .child(
-                    button!("smoothing-test", i18n::t(cx, "testing.open.laser"), false).on_click(
-                        spawn_view(self.panel, "testing.open.laser", |id, _| {
-                            SmoothingTest::new(id)
-                        }),
-                    ),
-                )
-                .child(
-                    button!("tooltip-test", i18n::t(cx, "testing.open.tooltip"), false).on_click(
-                        spawn_view(self.panel, "testing.open.tooltip", |id, _| {
-                            TooltipTest::new(id)
-                        }),
-                    ),
-                )
-                .child(
-                    button!("dialog-test", i18n::t(cx, "testing.open.dialog"), false)
-                        .on_click(spawn_dialog_test(self.panel)),
-                )
-                .child(
-                    button!("settings-test", i18n::t(cx, "testing.open.settings"), false).on_click(
-                        {
-                            let panel = self.panel;
-                            move |_, _, cx| {
-                                cx.default_global::<PanelControl>()
-                                    .spawns
-                                    .push(::settings::spec(panel, |_, _| {}))
-                            }
-                        },
-                    ),
-                )
-                .child(
-                    button!("nav-test", i18n::t(cx, "testing.open.navigation"), false).on_click(
-                        spawn_view(self.panel, "testing.open.navigation", |id, _| {
-                            NavTest::new(id)
-                        }),
-                    ),
-                )
-                .child(
-                    button!("mirror-test", i18n::t(cx, "testing.open.mirror"), false)
-                        .on_click(spawn_mirror_test(self.panel)),
-                )
-                .child(
-                    button!("resize-test", i18n::t(cx, "testing.open.resize"), false).on_click({
-                        let panel = self.panel;
-                        move |_, _, cx| {
-                            cx.default_global::<PanelControl>()
-                                .spawns
-                                .push(ResizeTest::spec(panel, false))
-                        }
+                ),
+            )
+            .child(
+                button!("tooltip-test", i18n::t(cx, "testing.open.tooltip"), false).on_click(
+                    spawn_view(self.panel, "testing.open.tooltip", |id, _| {
+                        TooltipTest::new(id)
                     }),
-                )
-                .child(
-                    button!(
-                        "resize-test-aspect",
-                        i18n::t(cx, "testing.open.resize_aspect"),
-                        false
-                    )
-                    .on_click({
-                        let panel = self.panel;
-                        move |_, _, cx| {
-                            cx.default_global::<PanelControl>()
-                                .spawns
-                                .push(ResizeTest::spec(panel, true))
-                        }
+                ),
+            )
+            .child(
+                button!("dialog-test", i18n::t(cx, "testing.open.dialog"), false)
+                    .on_click(spawn_dialog_test(self.panel)),
+            )
+            .child(
+                button!("settings-test", i18n::t(cx, "testing.open.settings"), false).on_click({
+                    let panel = self.panel;
+                    move |_, _, cx| {
+                        cx.default_global::<PanelControl>()
+                            .spawns
+                            .push(::settings::spec(panel, |_, _| {}))
+                    }
+                }),
+            )
+            .child(
+                button!("nav-test", i18n::t(cx, "testing.open.navigation"), false).on_click(
+                    spawn_view(self.panel, "testing.open.navigation", |id, _| {
+                        NavTest::new(id)
                     }),
+                ),
+            )
+            .child(
+                button!("mirror-test", i18n::t(cx, "testing.open.mirror"), false)
+                    .on_click(spawn_mirror_test(self.panel)),
+            )
+            .child(
+                button!("resize-test", i18n::t(cx, "testing.open.resize"), false).on_click({
+                    let panel = self.panel;
+                    move |_, _, cx| {
+                        cx.default_global::<PanelControl>()
+                            .spawns
+                            .push(ResizeTest::spec(panel, false))
+                    }
+                }),
+            )
+            .child(
+                button!(
+                    "resize-test-aspect",
+                    i18n::t(cx, "testing.open.resize_aspect"),
+                    false
                 )
-                .child(
-                    button!("layer-test", i18n::t(cx, "testing.open.layers"), false).on_click({
-                        let panel = self.panel;
-                        move |_, _, cx| {
-                            cx.default_global::<PanelControl>()
-                                .spawns
-                                .push(LayerTest::spec(panel))
-                        }
+                .on_click({
+                    let panel = self.panel;
+                    move |_, _, cx| {
+                        cx.default_global::<PanelControl>()
+                            .spawns
+                            .push(ResizeTest::spec(panel, true))
+                    }
+                }),
+            )
+            .child(
+                button!("layer-test", i18n::t(cx, "testing.open.layers"), false).on_click({
+                    let panel = self.panel;
+                    move |_, _, cx| {
+                        cx.default_global::<PanelControl>()
+                            .spawns
+                            .push(LayerTest::spec(panel))
+                    }
+                }),
+            )
+            .child(
+                button!("slide-test", i18n::t(cx, "testing.open.slide"), false).on_click(
+                    spawn_view(self.panel, "testing.open.slide", |id, _| SlideTest::new(id)),
+                ),
+            )
+            .child(
+                button!("stress-test", i18n::t(cx, "testing.open.stress"), false).on_click(
+                    spawn_view(self.panel, "testing.open.stress", |id, _| {
+                        StressTest::new(id)
                     }),
+                ),
+            )
+            .child(
+                button!("spawn-catalog", i18n::t(cx, "testing.open.catalog"), false)
+                    .on_click(spawn_catalog(self.panel)),
+            )
+            .child(
+                button!(
+                    "locale-test",
+                    i18n::t(cx, "testing.open.localization"),
+                    false
                 )
-                .child(
-                    button!("slide-test", i18n::t(cx, "testing.open.slide"), false).on_click(
-                        spawn_view(self.panel, "testing.open.slide", |id, _| SlideTest::new(id)),
-                    ),
-                )
-                .child(
-                    button!("stress-test", i18n::t(cx, "testing.open.stress"), false).on_click(
-                        spawn_view(self.panel, "testing.open.stress", |id, _| {
-                            StressTest::new(id)
-                        }),
-                    ),
-                )
-                .child(
-                    button!("spawn-catalog", i18n::t(cx, "testing.open.catalog"), false)
-                        .on_click(spawn_catalog(self.panel)),
-                )
-                .child(
-                    button!(
-                        "locale-test",
-                        i18n::t(cx, "testing.open.localization"),
-                        false
-                    )
-                    .on_click({
-                        let panel = self.panel;
-                        move |_, _, cx| {
-                            // 全キーの一覧を表示するため Testing と同一サイズ。
-                            cx.default_global::<PanelControl>().spawns.push(
-                                PanelSpec::spawn(panel, |id, _, _| LocaleTest::new(id))
-                                    .sized(TESTING_SIZE, TESTING_PX)
-                                    .titled("locale.title"),
-                            )
-                        }
-                    }),
-                );
+                .on_click({
+                    let panel = self.panel;
+                    move |_, _, cx| {
+                        // 全キーの一覧を表示するため Testing と同一サイズ。
+                        cx.default_global::<PanelControl>().spawns.push(
+                            PanelSpec::spawn(panel, |id, _, _| LocaleTest::new(id))
+                                .sized(TESTING_SIZE, TESTING_PX)
+                                .titled("testing.locale.title"),
+                        )
+                    }
+                }),
+            );
 
         // ボタン・トグル・長押し・ポップアップメニュー。
         let press_row = row()
@@ -609,7 +617,7 @@ impl Render for Testing {
                                         "attached",
                                         &st.attached
                                             .as_ref()
-                                            .map_or(i18n::t(cx, "common.none"), |d| {
+                                            .map_or(i18n::t(cx, "testing.common.none"), |d| {
                                                 format!("{d:?}").into()
                                             }),
                                     ),

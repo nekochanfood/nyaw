@@ -1,0 +1,115 @@
+[
+  {
+    "note": "PC の画面やウィンドウを VR に映す機能。配信は、動画の生配信（YouTube、Twitch など）と誤認される。OBS のプラグインの例は、本当に生配信を指すので除く",
+    "except": ["apps/nyaw/plugins/examples/obs/"],
+    "en": {
+      "use": "Screen mirroring / Window mirroring / Mirroring",
+      "avoid": ["\\bstream(s|ed|ing)?\\b(?! services?)", "\\bbroadcast"]
+    },
+    "ja": { "use": "ミラーリング / 画面ミラーリング", "avoid": ["(?<!動画)配信", "ストリーミング"] }
+  },
+  {
+    "note": "ミラーリングする対象。キャプチャはグラフィックパイプラインの内部用語",
+    "en": { "use": "Target window / Source window", "avoid": ["capture source"] },
+    "ja": { "use": "対象ウィンドウ / 対象の画面", "avoid": ["キャプチャ元"] }
+  },
+  {
+    "note": "手前の主操作パネル",
+    "en": { "use": "Dashboard", "avoidInContext": ["Dock", "Bar"] },
+    "ja": { "use": "ダッシュボード", "avoidInContext": ["バー", "ドック"] }
+  },
+  {
+    "note": "手の動きを追従する入力方式。スケルタル入力は関節トラッキング API の名前",
+    "en": { "use": "Hand tracking", "avoid": ["skeletal"], "avoidInContext": ["Skeleton"] },
+    "ja": { "use": "ハンドトラッキング", "avoid": ["スケルタル", "手の入力"] }
+  },
+  {
+    "note": "モーションコントローラ",
+    "en": { "use": "Controller", "avoid": ["\\bgamepad", "\\bwands?\\b"] },
+    "ja": { "use": "コントローラ", "avoid": ["コントローラー"] }
+  },
+  {
+    "note": "コントローラを握っている状態。把持はロボティクスや学術の用語",
+    "en": { "use": "Holding controller" },
+    "ja": { "use": "持つ / 握る / コントローラ使用中", "avoid": ["把持"] }
+  },
+  {
+    "note": "グリップで画面を移動させる動作",
+    "en": { "use": "Grab", "avoidInContext": ["Drag", "Pick up"] },
+    "ja": { "use": "つかむ / グラブ" }
+  },
+  {
+    "note": "ダッシュボードから切り離して固定する操作",
+    "en": { "use": "Pin / Detach", "avoidInContext": ["Lock", "Unpin"] },
+    "ja": { "use": "固定 / 外す", "avoid": ["アンピン"], "avoidInContext": ["ロック"] }
+  },
+  {
+    "note": "ダッシュボードとの着脱",
+    "en": { "use": "Detach from dashboard / Put back", "avoid": ["\\b(un)?dock(s|ed|ing)?\\b"] },
+    "ja": { "use": "戻す / 外す", "avoid": ["ドック", "格納"] }
+  },
+  {
+    "note": "操作バーの［−］を押したときの動作",
+    "en": { "use": "Minimise / Put away", "avoidInContext": ["Hide", "Stash"] },
+    "ja": { "use": "最小化 / しまう", "avoid": ["収納"] }
+  },
+  {
+    "note": "コントローラから伸びる線",
+    "en": { "use": "Laser", "avoid": ["pointer beam", "\\braycast"] },
+    "ja": { "use": "レーザー", "avoid": ["ビーム", "ポインタ光"] }
+  },
+  {
+    "note": "操作点全般。パネル上の点も、カーソルと呼び分けない",
+    "en": { "use": "Pointer", "avoid": ["\\bcursors?\\b"] },
+    "ja": { "use": "ポインタ", "avoid": ["ポインター", "カーソル"] }
+  },
+  {
+    "note": "Web ブラウザ。アプリの表記に揃える",
+    "ja": { "use": "ブラウザ", "avoid": ["ブラウザー"] }
+  },
+  {
+    "note": "アプリやウィンドウをいったん終了して、もう一度起動すること。「しまう」と同じく和語にする",
+    "en": { "use": "Restart", "avoid": ["\\brelaunch"] },
+    "ja": { "use": "起動し直す", "avoid": ["再起動"] }
+  },
+  {
+    "note": "アプリの文言は短縮形にする。文書とウェブサイトは対象にしない",
+    "except": ["docs/", "locales/en/web.json", "locales/en/license-diagram.json"],
+    "en": { "use": "Couldn't / Can't", "avoid": ["\\bcould not\\b", "\\bcannot\\b"] }
+  },
+  {
+    "note": "時計ボタンから開く設定画面",
+    "en": { "use": "Quick settings", "avoid": ["control cent(re|er)"] },
+    "ja": { "use": "クイック設定", "avoid": ["簡単設定"] }
+  },
+  {
+    "note": "アプリやデスクトップを選ぶ一覧",
+    "en": { "use": "Launcher", "avoid": ["app drawer"] },
+    "ja": { "use": "ランチャー", "avoidInContext": ["起動画面"] }
+  },
+  {
+    "note": "アプリ全体の設定画面",
+    "en": { "use": "Settings" },
+    "ja": { "use": "設定", "avoid": ["環境設定"], "avoidInContext": ["オプション"] }
+  },
+  {
+    "note": "設定ファイルの実体名は、利用者に意識させない",
+    "en": { "use": "Settings / Saved automatically", "avoidInContext": ["config.toml"] },
+    "ja": { "use": "設定 / 設定ファイル", "avoidInContext": ["config.toml"] }
+  },
+  {
+    "note": "UI の重なりの前後。子やパネルの奥行きは、シーングラフの直訳になる",
+    "en": { "use": "Surface layer / Background panel", "avoid": ["child over surface", "far panel"] },
+    "ja": { "use": "前面レイヤー / 背面パネル", "avoid": ["面に重ねる子", "奥のパネル"] }
+  },
+  {
+    "note": "チュートリアル用の操作を試す画面",
+    "en": { "use": "Practice window", "avoid": ["test dummy", "mock app"] },
+    "ja": { "use": "練習用ウィンドウ", "avoid": ["テストウィンドウ"] }
+  },
+  {
+    "note": "完了の表示。利用者を採点せず、達成感を伝える",
+    "en": { "use": "Great! / All set! / Done!", "avoid": ["good (boy|girl|job)"] },
+    "ja": { "use": "準備完了 / クリア！ / ナイス！", "avoid": ["よくできました"] }
+  }
+]

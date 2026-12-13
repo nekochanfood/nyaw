@@ -18,8 +18,8 @@ width = [0.07, 0.4]
 
 [[role]]
 name = "keyboard"
-# フルサイズ、テンキーレス、コンパクトの大きさ（コンパクトとテンキーレスは、閉じるボタンの段がある）
-pixels = [[1552, 496], [1264, 552], [1040, 456]]
+# フルサイズ、テンキーレス、コンパクトの大きさ（どれも 6 段。閉じるボタンは F キーの段の右端のキー）
+pixels = [[1552, 464], [1264, 464], [1040, 464]]
 
 # ダッシュボードのメニューのポップオーバー（設定・終了の 2 行）
 [[role]]
@@ -145,7 +145,7 @@ steps = [
   { panel = { role = "screen", out = "features/dashboard-launcher-{theme}.webp", size = 1024 } },
 ]
 
-# 画面とウィンドウの配信: モニターのボタンでデスクトップを映し、画面を指してナビゲーションバーも表示する。
+# 画面とウィンドウのミラーリング: モニターのボタンでデスクトップを映し、画面を指してナビゲーションバーも表示する。
 # 映した画面には KDE Plasma のスクリーンショットを映す（この PC のデスクトップは書き出さない）
 [[shot]]
 name = "mirroring"
@@ -162,7 +162,7 @@ steps = [
   ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#000000", light = "#f0f0f0" } } },
 ]
 
-# 画面とウィンドウの配信: ダッシュボードのバーだけ（ランチャーボタンとモニターボタンを示す）
+# 画面とウィンドウのミラーリング: ダッシュボードのバーだけ（ランチャーボタンとモニターボタンを示す）
 [[shot]]
 name = "mirroring-bar"
 config = { setup = { done = true } }
@@ -242,7 +242,7 @@ steps = [
 [[shot]]
 name = "keyboard"
 each_look = true
-config = { setup = { done = true } }
+config = { setup = { done = true }, keyboard = { kind = "full" } }
 steps = [
   { run = "open_mirror" },
   { click = { on = "nav-bar", at = [

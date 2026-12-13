@@ -45,6 +45,9 @@ html:not(.motion) [data-loading-bubbles] {
   transform-origin: calc((var(--r) - var(--across)) * var(--u))
     calc((var(--r) - var(--down)) * var(--u));
 }
+.bubble[data-tall-only] {
+  display: none;
+}
 @container (orientation: portrait) {
   .bubble {
     --u: max(100cqw / 150.19, 100cqh / 352.49);
@@ -56,6 +59,10 @@ html:not(.motion) [data-loading-bubbles] {
   /* 縦長のカードでは丸が詰まって見えるので、数を減らす（circles.ts） */
   .bubble[data-wide-only] {
     display: none;
+  }
+  /* 回ったときに入ってくる丸（circles.ts の TALL_BUBBLES） */
+  .bubble[data-tall-only] {
+    display: block;
   }
 }
 
@@ -114,6 +121,11 @@ html:not(.motion) [data-loading-bubbles] {
   rotate: none;
   transform: none;
   transition: none;
+}
+/* 直接開いたパネルと、はまって落ち着いたパネルは丸を回さず、描き直さない */
+.motion .bubbles-settled .bubble-layer,
+[data-bubble-spin-paused] .bubble-layer {
+  animation-play-state: paused;
 }
 @keyframes bubble-spin {
   to {

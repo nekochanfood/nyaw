@@ -162,7 +162,7 @@ Point the laser at a mirrored panel to show its navigation bar underneath.
 
 ### <Mark n={1} /> Title [!toc] [#nav-1]
 
-Press the title to switch to another mirrored monitor or window.
+Press the title to switch to another mirrored monitor or window. The panel switches in place instead of opening a new one. If another panel is already showing the one you pick, that panel takes over what this panel was showing and is put away on the bar.
 
 ### <Mark n={2} /> More [!toc] [#nav-2]
 
@@ -183,7 +183,7 @@ Press the minimise button (`−`) to put the panel away on the bar without stopp
 <Env os="linux">
   Pressing the close button (`×`) on a window panel asks the app to close so you can answer save prompts; pressing `×` a second time closes the panel if the app does not respond.
 
-  For windows inside the built-in compositor, grab any corner of the panel to resize both its size and resolution (not available on monitor streams).
+  For windows inside the built-in compositor, grab any corner of the panel to resize both its size and resolution (not available when mirroring a monitor).
 </Env>
 
 ### Frame rate settings
@@ -197,8 +197,6 @@ Open **Settings → Display → Frame rate** to change the mirroring frame rate 
   height={768}
   rect={[350, 544, 644, 66, 16]}
 />
-
-<Spec options="30 / 60 / 90 / 120 / 144 FPS" defaultValue="60 FPS" />
 
 ## Forwarding to a game
 
@@ -238,7 +236,7 @@ Text and links are limited to 1,000 characters and are excluded from clipboard h
 </Env>
 
 <Env os="linux" wm="wlroots">
-  wlroots compositors support forwarding to both Xwayland and Wayland-native games. Dropping from a host monitor stream into a built-in compositor window is not supported.
+  wlroots compositors support forwarding to both Xwayland and Wayland-native games. Dropping from a mirrored host monitor into a built-in compositor window is not supported.
 </Env>
 
 <Env os="linux" wm="kde">

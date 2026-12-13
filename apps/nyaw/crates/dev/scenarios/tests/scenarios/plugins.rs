@@ -1,6 +1,6 @@
 //! E2E for the plugins page on the Settings screen (`settings-plugins`), on both runtimes: an installed plugin is listed
 //! but does not run until it is enabled through the confirmation dialog, turning it off stops it at once, and removing
-//! it (also confirmed) deletes its folder.
+//! it (also confirmed) deletes its folder. Pinning and removing are in the row's "…" menu, to the right of the switch.
 
 use std::path::PathBuf;
 
@@ -11,7 +11,7 @@ use settings::{Page, Settings};
 use testkit::Driver;
 
 const ID: &str = "com.example.e2e";
-const STATE: &str = "plugin-state-com.example.e2e";
+const MENU: &str = "plugin-menu-com.example.e2e";
 const SWITCH: &str = "plugin-switch-com.example.e2e";
 const REMOVE: &str = "plugin-remove-com.example.e2e";
 const PIN: &str = "plugin-pin-com.example.e2e";
@@ -49,7 +49,7 @@ fn scenario<D: Driver<Settings>>(
     kit.click("settings-plugins");
     step(kit);
     assert!(kit.read(|s| s.pages == [Page::Plugins]));
-    kit.hover(STATE);
+    kit.hover(SWITCH);
     assert!(summary(kit).disabled);
     assert_eq!(summary(kit).page, None, "not running before it is enabled");
 
@@ -68,13 +68,20 @@ fn scenario<D: Driver<Settings>>(
     assert!(!summary(kit).disabled);
     assert_eq!(summary(kit).page.as_deref(), Some("E2E"));
 
-    // A running plugin with a page can be pinned to the dashboard bar, and unpinned again.
+    // A running plugin with a page can be pinned to the dashboard bar from the menu, and unpinned again. Choosing an
+    // item closes the menu.
     on(kit, 0);
     step(kit);
+    kit.click(MENU);
+    step(kit);
+    assert!(kit.read(|s| s.plugin_menu.as_deref() == Some(ID)));
     kit.click(PIN);
     step(kit);
     assert!(summary(kit).pinned);
+    assert!(kit.read(|s| s.plugin_menu.is_none()));
     assert_eq!(kit.app(|cx| plugins::bar(cx).len()), 1);
+    kit.click(MENU);
+    step(kit);
     kit.click(PIN);
     step(kit);
     assert!(!summary(kit).pinned);
@@ -87,6 +94,8 @@ fn scenario<D: Driver<Settings>>(
     assert_eq!(summary(kit).page, None);
 
     // Removing asks first, then deletes the folder (on another thread).
+    kit.click(MENU);
+    step(kit);
     kit.click(REMOVE);
     step(kit);
     step(kit);

@@ -35,7 +35,19 @@ impl Overlay {
         };
         let release = self.pointer_release().to_radians();
         let scale = self.scale();
+        let framing = self.framing_hands();
         let st = self.hands.entry(c.hand).or_default();
+        // 両手のグリップの枠を出している間は、レーザーもパネルの操作もしない（握りと押下の状態だけ追う）。
+        if framing {
+            st.grab_held = c.grab;
+            st.pressed = c.select;
+            st.menu = c.menu;
+            st.drawn = None;
+            // 枠の間に引いたトリガーは、離すまでパネルへ送らない（枠を閉じたあと、引き直さずに押下にならないように）。
+            // 枠の間に離したら、抑えも解く。
+            st.swallow = c.select;
+            return;
+        }
         // 手ブレを抑えたレーザー。隠れていた後は追わずに手に合わせる。
         let aim = Pose::new(
             c.aim.position,
@@ -61,6 +73,10 @@ impl Overlay {
         st.pressed = c.select;
         if !c.select {
             st.swallow = false;
+        }
+        // 離した tick は固定したままにして、押していたパネルへ離しを届ける。次の押下へは持ち越さない。
+        if press || (!c.select && !st.select) {
+            st.hide_laser = false;
         }
         st.grab_held = c.grab;
         st.menu = c.menu;
@@ -120,7 +136,13 @@ impl Overlay {
                     width *= (c.resize * RESIZE_STEP).exp();
                 }
                 let (mut offset, mut pivot) = (offset, pivot);
-                let width = width.clamp(SCALE_MIN * p.space, SCALE_MAX * p.space);
+                // 大きさの範囲に収めるのは、拡大縮小の入力で大きさを変えたときだけ。掴み直しや移動だけでは、幅だけを
+                // 変えた解像度の変更（`set_resolution` は高さを保つ）で範囲を外れた大きさも、そのまま残す。
+                let width = if width != p.size.x {
+                    width.clamp(SCALE_MIN * p.space, SCALE_MAX * p.space)
+                } else {
+                    width
+                };
                 if width != p.size.x {
                     // 基準は中身の決まった点（キーボードのホームポジション）なので、大きさに合わせて動かす。
                     if let Some(anchor) = &mut p.grab_anchor {
@@ -279,7 +301,8 @@ impl Overlay {
         let captured = st
             .hover
             .filter(|&id| {
-                (self.capture || self.panels[id].capture)
+                // つまみをつかんでいる間（レーザーを隠している間）も固定し、ほかのパネルが反応しないようにする。
+                (self.capture || self.panels[id].capture || st.hide_laser)
                     && !st.free
                     && st.select
                     && !self.panels[id].closed
@@ -368,7 +391,9 @@ impl Overlay {
             })
             .and_then(|(id, pos, _)| Some((id, corner_at(&self.panels[id], pos)?)));
         // ロック中・ゆるく追従中のパネルは掴めない（掴みボタンは無視して普通に指す）。
+        // つまみをつかんでいる間は、グリップで画面を掴まない。
         let grab_started = grab_started
+            && !st.hide_laser
             && hit.is_some_and(|h| {
                 let id = held(&self.panels, h.0);
                 std::iter::once(id)

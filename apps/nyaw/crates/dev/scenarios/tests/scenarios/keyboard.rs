@@ -2,7 +2,7 @@
 use gpui::Context;
 use kernel::subsystems::keyboard::{Database, KeyboardType, Layout};
 use testing::KeyboardTest;
-use testkit::{Driver, Vec2, on_every_runtime};
+use testkit::{Driver, on_every_runtime};
 
 fn screen(layout: &str, variant: &str, cx: &mut Context<KeyboardTest>) -> KeyboardTest {
     // 非同期ワーカーの処理速度に依存せず、固定のレイアウトから画面操作を開始する。
@@ -37,44 +37,18 @@ on_every_runtime!(
 );
 
 #[gpui::test]
-fn keyboard_tooltip_disappears_after_leaving_a_key(cx: &mut gpui::TestAppContext) {
+fn convert_keys_show_no_tooltip(cx: &mut gpui::TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, cx| screen("jp", "", cx));
     kit.click("keyboard-test-field")
         .scroll("keyboard-test-scroll", -30.);
-    kit.hover("key-HENK");
-    assert_eq!(
-        kit.panel_control(|c| c.tooltip.get(&kernel::Hand::Right).map(|t| t.to_string()))
-            .as_deref(),
-        Some("Convert")
-    );
-    kit.hover("key-AC01");
-    assert_eq!(
-        kit.panel_control(|c| c.tooltip.get(&kernel::Hand::Right).map(|t| t.to_string())),
-        None
-    );
-    kit.hover("key-HENK");
-    kit.point_at(Vec2::new(2.0, 2.0));
-    assert_eq!(
-        kit.panel_control(|c| c.tooltip.get(&kernel::Hand::Right).map(|t| t.to_string())),
-        None
-    );
-    kit.click("key-HENK").hover("key-AC01");
-    assert_eq!(
-        kit.panel_control(|c| c.tooltip.get(&kernel::Hand::Right).map(|t| t.to_string())),
-        None
-    );
     kit.hand(kernel::Hand::Right).hover("key-HENK");
     kit.hand(kernel::Hand::Left).hover("key-MUHE");
-    kit.hover("key-AC01");
-    assert_eq!(
-        kit.panel_control(|c| c.tooltip.get(&kernel::Hand::Left).map(|t| t.to_string())),
-        None
-    );
-    assert_eq!(
-        kit.panel_control(|c| c.tooltip.get(&kernel::Hand::Right).map(|t| t.to_string()))
-            .as_deref(),
-        Some("Convert")
-    );
+    for hand in [kernel::Hand::Left, kernel::Hand::Right] {
+        assert_eq!(
+            kit.panel_control(|c| c.tooltip.get(&hand).map(|t| t.to_string())),
+            None
+        );
+    }
 }
 
 fn altgr_matches_the_german_key_label(kit: &mut impl Driver<KeyboardTest>) {

@@ -49,6 +49,8 @@ wm.workspace = true
 compositor.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+# QR コードリーダーの「コピー」で、文字をクリップボードへ写す（src/clipboard.rs。Linux と同じ版）。
+arboard = { version = "3.7", default-features = false }
 # `#[implement]`（src/windows/drop.rs）が直接のクレートを必要とする（windows と同じ版）。
 windows-core = "0.61"
 windows = { version = "0.61.3", features = [

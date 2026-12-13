@@ -4,6 +4,8 @@ import { isLocale, type Locale, negotiateLocale, switchLocale } from "@/i18n/con
 const MOVED: Record<string, string> = {
   "/features": "/about",
   "/docs/plugins": "/docs/plugins/overview",
+  "/docs/faq": "/docs/support",
+  "/docs/troubleshooting": "/docs/support",
 };
 
 /** 言語コードではなく国コードで書いたパス。対応する言語のパスへ転送する */

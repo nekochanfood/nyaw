@@ -1,0 +1,11 @@
+{
+  "title": "よくある質問",
+  "icon": "Question",
+  "pages": [
+    "index",
+    "general",
+    "startup",
+    "mirroring",
+    "reports"
+  ]
+}

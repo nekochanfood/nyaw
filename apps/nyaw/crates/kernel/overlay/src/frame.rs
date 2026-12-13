@@ -17,6 +17,9 @@ pub(crate) const TICK_MAX: f32 = 1.0 / 30.0;
 /// スティックのスクロール量の基準の周期（Hz）。スティックを倒しきると、この回数の行を 1 秒間に送る。
 const SCROLL_RATE: f32 = 90.0;
 
+/// 出し直したパネルが新しい絵を待つ上限。読み戻しの失敗が続くなどで届かなくても消えたままにせず、手元の絵で見せる。
+pub(crate) const REVEAL_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// この tick で送るスティックのスクロール量の倍率。tick の回数によらず、1 秒間の量を同じにする。`elapsed` が
 /// `None`（最初の tick と、実時間で進まないランタイム）なら基準の 1 フレーム分。上限は、止まった後に大きく飛ばない
 /// ための [`TICK_MAX`]（30 fps を下回る間は遅くなる）。下限は設けない（[`TICK_MIN`] を使うと、120 Hz を超える画面で
@@ -47,6 +50,7 @@ impl Overlay {
         rgba: &[u8],
     ) {
         assert_rgba_len(width, height, rgba.len());
+        self.set_streamed(panel, false);
         // RGBA の送信は失敗を返さない（バックエンドがログに記録する）。
         let _ = self.submit_with(vr, panel, width, height, |surface| {
             surface.store(width, height, rgba)
@@ -63,6 +67,7 @@ impl Overlay {
         rgba: Vec<u8>,
     ) {
         assert_rgba_len(width, height, rgba.len());
+        self.set_streamed(panel, true);
         let _ = self.submit_with(vr, panel, width, height, |surface| {
             surface.store_owned(width, height, rgba)
         });
@@ -77,7 +82,24 @@ impl Overlay {
         image: Arc<vr::ExternalImage>,
     ) -> Result<(), VrError> {
         let (width, height) = (image.width(), image.height());
-        self.submit_with(vr, panel, width, height, |s| s.store_external(image))
+        // 明るさは送る絵に合わせる（配信の絵を除外する設定）ので、送る前に配信の絵とみなす。取り込めなければ戻す。
+        let was = self.panels[panel].streamed;
+        self.set_streamed(panel, true);
+        let sent = self.submit_with(vr, panel, width, height, |s| s.store_external(image));
+        if sent.is_err() {
+            // 送る前に掛けた明るさ（ミラーリングの絵とみなした倍率）を、前の絵の倍率に戻して出し直す。
+            self.set_streamed(panel, was);
+            Self::present(vr, &mut self.panels[panel], false);
+        }
+        sent
+    }
+
+    /// 最後の絵が配信から届いたかを記録し、それに合わせた明るさの倍率にする（送るときに掛かる）。
+    fn set_streamed(&mut self, panel: PanelId, streamed: bool) {
+        let shade = self.shade(streamed);
+        let p = &mut self.panels[panel];
+        p.streamed = streamed;
+        p.shade = shade;
     }
 
     /// `store` で描画先に画像を持たせて送る。
@@ -111,8 +133,24 @@ impl Overlay {
                 (Animation::new(0.0, 1.0, Motion::Enter), Instant::now()),
             );
         }
+        if sent.is_ok() && self.panels[panel].awaiting.is_some() {
+            self.reveal(vr, panel);
+        }
         self.ghost_drawn(vr, panel, width, height);
         sent
+    }
+
+    /// 絵を待っていた（[`Panel::awaiting`]）パネルを見せる。
+    fn reveal(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
+        let p = &mut self.panels[id];
+        p.awaiting = None;
+        if p.animates() {
+            let tween = Animation::new(0.0, 1.0, Motion::Enter);
+            self.animations.insert(id, (tween, Instant::now()));
+        } else {
+            p.opacity = 1.0;
+            Self::present(vr, p, false);
+        }
     }
 
     pub(crate) fn present(vr: &mut dyn VrBackend, p: &mut Panel, upload: bool) {
@@ -135,7 +173,8 @@ impl Overlay {
             p.surface.try_present(
                 vr,
                 p.opacity * p.awake * (1.0 - p.stand_in) * p.portal_alpha,
-                p.dim,
+                // 暗転（子が開いている間など）と UI の明るさを重ねる。どちらも色を黒へ寄せるだけで、透明度は変えない。
+                1.0 - (1.0 - p.dim) * p.shade,
                 upload,
             )
         }
@@ -176,6 +215,19 @@ impl Overlay {
     /// [`Self::tick`] の poll の後半（ランタイムの待ちとオーバーレイの処理を別々に測るため分けてある）。
     pub fn tick_frame(&mut self, vr: &mut dyn VrBackend, frame: Frame) -> Vec<UiEvent> {
         let now = Instant::now();
+        let overdue: Vec<PanelId> = self
+            .present
+            .iter()
+            .copied()
+            .filter(|&id| {
+                self.panels[id]
+                    .awaiting
+                    .is_some_and(|since| now - since >= REVEAL_WAIT)
+            })
+            .collect();
+        for id in overdue {
+            self.reveal(vr, id);
+        }
         self.animate(vr, now);
         self.present
             .retain(|&id| !self.panels[id].surface.released());
@@ -233,6 +285,8 @@ impl Overlay {
         for h in self.hands.values_mut() {
             h.ray = None;
         }
+        // 両手のグリップの枠は、手ごとの入力より先に決める（出している間、その両手は操作しない）。
+        self.update_framing(&frame, &mut events);
         for c in &frame.controllers {
             self.update_hand(c, &frame, &mut events);
             if let Some((id, ..)) = self.hands[&c.hand].dragging
@@ -312,6 +366,7 @@ impl Overlay {
         self.place_ghosts(vr, now);
         self.place_stand_ins(vr, now);
         self.place_corners(vr, now);
+        self.place_frame(vr, now);
         self.follow_roots();
         for &id in &self.present {
             // ポータルの対象でないもののうち、ナビゲーションバーとポップオーバーは、持ち主の見た目の動きに合わせる。

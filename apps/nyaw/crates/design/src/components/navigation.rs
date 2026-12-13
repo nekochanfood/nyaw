@@ -2,8 +2,9 @@
 //!
 //! - 積むと新しい画面が右から入り、今の画面を左へ押し出す（2 枚は隙間なく並んで一緒に動く）。戻すと逆に右へ押し戻す。
 //!   積み下ろしは呼び出し側が自分の `Vec` で行い、部品は前の描画との差（増えた・減った）から動きを決める。
-//! - スワイプバック: 1 枚以上積んでいるとき、押したまま右から左へ動かすと、指に付いて上の画面が左へ抜け、下の画面が右から引っ張られて入ってくる。
-//!   幅の半分を越えるか、勢いよく払って離すと `on_back` を呼ぶ（呼び出し側が下ろすと、離した所から左へ抜ける）。
+//! - スワイプバック: 1 枚以上積んでいるとき、押したまま左から右へ動かすと、指に付いて上の画面が右へ抜け、下の画面が左から引っ張られて入ってくる
+//!   （戻るボタンと同じ向き。積むと右から入るので、戻すときは右へ払う）。
+//!   幅の半分を越えるか、勢いよく払って離すと `on_back` を呼ぶ（呼び出し側が下ろすと、離した所から右へ抜ける）。
 //!   足りなければ元に戻る。
 //!   - タッチ（指のスライド = ピクセル単位のスクロール）とマウス（押したまま動かす）のどちらでも動く。
 //!   - 中の要素が先に受け取って止めたもの（スライダーのハンドルなど）は奪わない。縦にスクロールする一覧は
@@ -29,7 +30,7 @@ use crate::Theme;
 const SLOP: f32 = 12.0;
 /// 離したときにこれ以上進んでいれば戻る（幅に対する割合）。
 const COMMIT: f32 = 0.5;
-/// 離す直前の 1 イベントの左向きの動き（px）がこれ以上なら、半分に届かなくても払ったとみなして戻る。
+/// 離す直前の 1 イベントの右向きの動き（px）がこれ以上なら、半分に届かなくても払ったとみなして戻る。
 const FLING: f32 = 8.0;
 
 /// 押してから離すまでのジェスチャ。
@@ -38,7 +39,7 @@ enum Gesture {
     Idle,
     /// マウスで押した（まだスワイプと決まっていない）。押した位置。
     Pressed(Point<Pixels>),
-    /// スワイプ中。上の画面の左へのずれ（px）と、直近の動き（px / イベント）。
+    /// スワイプ中。上の画面の右へのずれ（px）と、直近の動き（px / イベント）。
     /// `start` はマウスのとき押した位置の x（タッチは `None`。動き量を足していく）。
     Swiping {
         offset: f32,
@@ -49,7 +50,7 @@ enum Gesture {
     Coasting,
 }
 
-/// 上の画面のずれ（幅に対する割合。0 = 定位置、1 = 抜けた。向きは `State::dir`）の動き。
+/// 上の画面の右へのずれ（幅に対する割合。0 = 定位置、1 = 抜けた）の動き。
 type Slide = crate::animation::Transition;
 
 struct State<P> {
@@ -61,15 +62,11 @@ struct State<P> {
     gesture: Gesture,
     /// 直近の描画での範囲。
     bounds: Bounds<Pixels>,
-    /// 上の画面がずれる向き（1 = 右、-1 = 左）。積み下ろしは右、スワイプバックは指に付いて左へ。
-    dir: f32,
+    /// 今の動きがスワイプから始まった（指に付いて全幅で動く。フェードしない）。抜けきるか定位置に戻るまで続く。
+    swiped: bool,
 }
 
 impl<P> State<P> {
-    fn width_dir(&self) -> (f32, f32) {
-        (self.width(), self.dir)
-    }
-
     fn width(&self) -> f32 {
         f32::from(self.bounds.size.width).max(1.0)
     }
@@ -198,7 +195,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                 slide: Slide::rest(0.0),
                 gesture: Gesture::Idle,
                 bounds: Bounds::default(),
-                dir: 1.0,
+                swiped: false,
             }
         });
 
@@ -208,12 +205,12 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
             if stack.len() > s.shown.len() {
                 // 積んだ: 右から入る。
                 s.leaving = None;
-                s.dir = 1.0;
+                s.swiped = false;
                 s.gesture = Gesture::Idle;
                 s.slide = Slide::rest(1.0);
                 s.slide.go(0.0, Page, now, animated);
             } else if stack.len() < s.shown.len() {
-                // 下ろした: 今の位置（スワイプで離した所）から抜ける（ボタンなら右、スワイプなら左）。
+                // 下ろした: 今の位置（スワイプで離した所）から右へ抜ける。
                 let (cur, _) = s.offset(now);
                 s.leaving = s.shown.last().cloned();
                 s.gesture = Gesture::Idle;
@@ -227,8 +224,8 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
             let (t, moving) = s.offset(now);
             if !moving && !swiping {
                 if s.leaving.take().is_some() || t == 0.0 {
-                    // 抜けきった・定位置にいる。次の積み下ろしは右へ。
-                    s.dir = 1.0;
+                    // 抜けきった・定位置にいる。次の積み下ろしはフェードを使う。
+                    s.swiped = false;
                     s.slide = Slide::rest(0.0);
                 } else if t != 0.0 {
                     // 戻ると離したのに下ろされなかった。元へ戻る。
@@ -250,7 +247,10 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
         if moving {
             keep_drawing(window, cx);
         }
-        let (width, dir) = state.read(cx).width_dir();
+        let (width, swiped) = {
+            let s = state.read(cx);
+            (s.width(), s.swiped)
+        };
 
         // 範囲を覚え、ウィンドウ全体で入力を見る。最初の子なので、捕捉の段階では中身より先、
         // 浮き上がりの段階では中身より後に呼ばれる（中の要素が止めたものは届かない）。
@@ -294,8 +294,8 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                                     offset, velocity, ..
                                 } = &mut s.gesture
                                 {
-                                    *offset = (*offset - dx).max(0.0);
-                                    *velocity = *velocity * 0.5 + -dx * 0.5;
+                                    *offset = (*offset + dx).max(0.0);
+                                    *velocity = *velocity * 0.5 + dx * 0.5;
                                 }
                             });
                             window.refresh();
@@ -306,17 +306,17 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                         (DispatchPhase::Capture, Gesture::Coasting, _) => {
                             s.update(cx, |s, _| s.gesture = Gesture::Idle);
                         }
-                        // 指のスライドの始まりが左向き（右から左）なら奪う（中の要素が止めていなければ）。
+                        // 指のスライドの始まりが右向き（左から右）なら奪う（中の要素が止めていなければ）。
                         (DispatchPhase::Bubble, Gesture::Idle, TouchPhase::Started)
-                            if -dx > dy.abs()
+                            if dx > dy.abs()
                                 && s.read(cx).bounds.contains(&e.position)
                                 && s.read(cx).can_swipe(now) =>
                         {
                             cx.stop_propagation();
                             s.update(cx, |s, _| {
-                                s.dir = -1.0;
+                                s.swiped = true;
                                 s.gesture = Gesture::Swiping {
-                                    offset: -dx,
+                                    offset: dx,
                                     velocity: 0.0,
                                     start: None,
                                 }
@@ -356,16 +356,16 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                                 return;
                             }
                             st.update(cx, |s, _| {
-                                s.dir = -1.0;
-                                s.gesture = if -dx > dy.abs() {
+                                s.gesture = if dx > dy.abs() {
+                                    s.swiped = true;
                                     Gesture::Swiping {
-                                        offset: -dx,
+                                        offset: dx,
                                         velocity: 0.0,
                                         start: Some(f32::from(at.x)),
                                     }
                                 } else {
-                                    // 左向きでない動きでは諦めず、ここを起点に置き直して左への動きを待つ。長押しの間の
-                                    // 手ブレや、手ブレ抑えで遅れたレーザーが手に追いつく分で、最初の動きが左とは限らない。
+                                    // 右向きでない動きでは諦めず、ここを起点に置き直して右への動きを待つ。長押しの間の
+                                    // 手ブレや、手ブレ抑えで遅れたレーザーが手に追いつく分で、最初の動きが右とは限らない。
                                     Gesture::Pressed(e.position)
                                 }
                             });
@@ -377,7 +377,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                             ..
                         } => {
                             cx.stop_propagation();
-                            let next = (start - x).max(0.0);
+                            let next = (x - start).max(0.0);
                             st.update(cx, |s, _| {
                                 if let Gesture::Swiping {
                                     offset: o,
@@ -448,13 +448,13 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
             d
         };
         // フェードの動きは積み下ろしだけ（スワイプは指に付いて全幅で動く）。
-        let fade = fade_shift.filter(|_| dir > 0.0 && !swiping);
+        let fade = fade_shift.filter(|_| !swiped && !swiping);
         let (top_x, below_x, top_a, below_a) = match fade {
             Some(shift) => {
                 let d = shift * width;
-                (dir * t * d, -dir * (1.0 - t) * d, 1.0 - t, t)
+                (t * d, -(1.0 - t) * d, 1.0 - t, t)
             }
-            None => (dir * t * width, -dir * (1.0 - t) * width, 1.0, 1.0),
+            None => (t * width, -(1.0 - t) * width, 1.0, 1.0),
         };
         let mut root = div()
             .id(id)
@@ -497,7 +497,7 @@ mod tests {
                 start: None,
             },
             bounds: Bounds::new(Point::default(), gpui::size(px(width), px(100.0))),
-            dir: -1.0,
+            swiped: true,
         }
     }
 

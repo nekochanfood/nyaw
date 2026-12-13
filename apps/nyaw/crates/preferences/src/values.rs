@@ -13,6 +13,10 @@ pub const KEYBOARD_SCALE_MAX: f32 = 2.0;
 /// 仮想キーボードのキーの間隔の倍率（[`crate::KeyboardTable::key_gap`]。種類の既定の隙間に掛ける）の範囲。刻みは [`kernel::SCALE_STEP`]。
 pub const KEY_GAP_MIN: f32 = 0.0;
 pub const KEY_GAP_MAX: f32 = 2.0;
+/// 6 角形の Enter（ISO / JIS）の右側を伸ばす量（1u。[`crate::KeyboardTable::enter_stretch`]）の範囲と刻み。最小（0）が
+/// 標準の幅。伸ばすと右端に並ぶキーも同じだけ伸びる。上限は配置（`keyboard::MAX_STRETCH`）と共有する。
+pub const ENTER_STRETCH_MAX: f32 = kernel::subsystems::keyboard::MAX_STRETCH;
+pub const ENTER_STRETCH_STEP: f32 = 0.25;
 
 /// ダッシュボードの置き場所（[`crate::DashboardTable::distance`] / [`crate::DashboardTable::height`]）の既定・範囲と刻み（m）。
 /// 距離ははめた画面の中心まで。高さは目の高さの 0.05m 下（ダッシュボードの `HEIGHT_ORIGIN`）を 0 とする相対（上が +）。
@@ -128,7 +132,7 @@ macro_rules! wrist_designs {
         impl WristFace {
             pub const ALL: &[WristFace] = &[$(Self::$face),+];
 
-            /// 文言のキーに使う名前（`wrist.face.<名前>`）。
+            /// 文言のキーに使う名前（`watch.face.<名前>`）。
             pub const fn key(self) -> &'static str {
                 match self { $(Self::$face => $face_key),+ }
             }
@@ -140,7 +144,7 @@ macro_rules! wrist_designs {
         }
 
         impl WristDesign {
-            /// 設定ファイルの値で、文言のキーにも使う名前（`wrist.design.<名前>`）。
+            /// 設定ファイルの値で、文言のキーにも使う名前（`watch.design.<名前>`）。
             pub const fn key(self) -> &'static str {
                 match self { $($(Self::$design => $key),+),+ }
             }
@@ -195,14 +199,7 @@ impl PartialEq<WristDesign> for WristChoice {
 impl WristChoice {
     /// プラグインの文字盤 `name`（`<プラグインの ID>/<文字盤の ID>`）。名前の形でなければ `None`。
     pub fn plugin(name: &str) -> Option<Self> {
-        let (id, face) = name.split_once('/')?;
-        let part = |s: &str| {
-            !s.is_empty()
-                && (s.bytes())
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.".contains(&b))
-        };
-        (name.len() <= MAX_FACE_NAME && part(id) && part(face) && !face.contains('.'))
-            .then(|| Self::Plugin(intern(name)))
+        plugin_item(name).map(Self::Plugin)
     }
 
     /// 設定ファイルの値（組み込みのデザインのキーか、プラグインの文字盤の名前）。
@@ -222,21 +219,88 @@ impl WristChoice {
     }
 }
 
-/// プラグインの文字盤の名前の長さの上限（プラグインの ID の 128 文字と、文字盤の ID の 64 文字）。
-const MAX_FACE_NAME: usize = 128 + 1 + 64;
+/// プラグインが出すもの（文字盤やテーマ）の名前の長さの上限（プラグインの ID の 128 文字と、中の ID の 64 文字）。
+const MAX_ITEM_NAME: usize = 128 + 1 + 64;
 
-/// 名前を `'static` にする（[`WristChoice`] を `Copy` のまま設定に置くため）。同じ名前は 1 回だけ確保する。
-// ponytail: 選んだり読み込んだりした名前は終了まで解放しない。名前は短く、数は入れた文字盤の数に限られる。
-fn intern(name: &str) -> &'static str {
+/// プラグインが出すもの（文字盤やテーマ）の名前 `<プラグインの ID>/<中の ID>` を `'static` にする。名前の形でなければ `None`。
+fn plugin_item(name: &str) -> Option<&'static str> {
+    let (id, item) = name.split_once('/')?;
+    let part = |s: &str| {
+        !s.is_empty()
+            && (s.bytes())
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.".contains(&b))
+    };
+    (name.len() <= MAX_ITEM_NAME && part(id) && part(item) && !item.contains('.'))
+        .then(|| intern(name))
+        .flatten()
+}
+
+/// 色のテーマ（`design.plugin_theme`）と画面の書体（`design.plugin_font`）に選んだもの: 組み込み（`standard`）か、
+/// プラグインが出したもの（`<プラグインの ID>/<テーマや書体の ID>`）。色のテーマでは、ダークとライトの切り替え
+/// （`design.theme`）とパーソナルカラーが、その上にかかる。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ThemeChoice {
+    #[default]
+    Standard,
+    /// プラグインのテーマ。プラグインがエラーで止まったり読み直したりしている間は、選んだまま残す（組み込みのテーマで
+    /// 代わりに描く）。利用者がプラグインを無効にしたり消したりしたら、色のテーマは `Standard` に戻す（`plugins`）。
+    Plugin(&'static str),
+}
+
+impl ThemeChoice {
+    /// プラグインのテーマ `name`（`<プラグインの ID>/<テーマの ID>`）。名前の形でなければ `None`。
+    pub fn plugin(name: &str) -> Option<Self> {
+        plugin_item(name).map(Self::Plugin)
+    }
+
+    /// 設定ファイルの値。
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Plugin(name) => name,
+        }
+    }
+}
+
+impl Serialize for ThemeChoice {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.key())
+    }
+}
+
+impl<'de> Deserialize<'de> for ThemeChoice {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(d)?;
+        if name == "standard" {
+            return Ok(Self::Standard);
+        }
+        Self::plugin(&name).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "`{name}` is neither `standard` nor `<plugin id>/<id>`"
+            ))
+        })
+    }
+}
+
+/// 名前を `'static` にする（[`WristChoice`] と [`ThemeChoice`] を `Copy` のまま設定に置くため）。同じ名前は 1 回だけ
+/// 確保する。確保した名前が [`MAX_INTERNED`] に達したら、新しい名前は確保せずに `None` を返す（選ぶ画面には出さない）。
+// ponytail: 確保した名前は終了まで解放しない。上限までの量（1 つ 193 バイトまで）に抑える。
+fn intern(name: &str) -> Option<&'static str> {
     static NAMES: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
     let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(&found) = names.iter().find(|&&n| n == name) {
-        return found;
+        return Some(found);
+    }
+    if names.len() >= MAX_INTERNED {
+        return None;
     }
     let leaked: &'static str = Box::leak(name.into());
     names.push(leaked);
-    leaked
+    Some(leaked)
 }
+
+/// [`intern`] で確保する名前の数の上限（プラグインを何度も読み直して、違う名前の文字盤やテーマが出続けても増え続けない）。
+const MAX_INTERNED: usize = 4096;
 
 impl Serialize for WristChoice {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {

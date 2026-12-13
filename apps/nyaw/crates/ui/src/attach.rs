@@ -27,6 +27,8 @@ pub(crate) struct Held {
     locked: bool,
     /// 持ち主の中身の入力を止めている（[`PanelCommand::BlockInput`]）。
     blocked: bool,
+    /// 持ち主のナビゲーションバーの入力も止めている。
+    bar_blocked: bool,
 }
 
 /// `owner` がダッシュボードにアタッチされている（ドックの持ち主の子になっている）か。
@@ -45,7 +47,7 @@ pub(crate) fn attached_to_dock(owner: PanelId, cx: &App) -> bool {
 /// - ピン留め中（[`PanelState::pinned`]）と、手に保持している間は、ダッシュボードが出ていない間だけ掴めなくする（位置・
 ///   向き・大きさを変えさせない）。掴んでいる最中にロックすると、ロックがその掴みを取り消して元に戻す（wrist と同一動作）。
 /// - 入力をブロック中（[`PanelState::blocked`]）は中身の入力を止める。レーザーは指し、掴むことはできる
-///   （掴めなくするのはピン留め）。
+///   （掴めなくするのはピン留め）。バーの入力も、ダッシュボードが出ていない間は止める。
 pub(crate) fn hold(owner: PanelId, held: &mut Held, cx: &mut App) {
     let shows = dock_slot(cx).is_some();
     let in_hand = in_hand(owner, cx).is_some();
@@ -67,6 +69,7 @@ pub(crate) fn hold(owner: PanelId, held: &mut Held, cx: &mut App) {
     let want = Held {
         locked: (pinned || in_hand) && !shows,
         blocked,
+        bar_blocked: blocked && !shows,
     };
     let was = std::mem::replace(held, want);
     if want.locked != was.locked {
@@ -74,6 +77,11 @@ pub(crate) fn hold(owner: PanelId, held: &mut Held, cx: &mut App) {
     }
     if want.blocked != was.blocked {
         command(owner, PanelCommand::BlockInput(want.blocked), cx);
+    }
+    if want.bar_blocked != was.bar_blocked
+        && let Some(&bar) = cx.default_global::<PanelControl>().nav_bars.get(&owner)
+    {
+        command(bar, PanelCommand::BlockInput(want.bar_blocked), cx);
     }
 }
 
@@ -279,8 +287,14 @@ impl NavMenu {
     /// このメニューを指していなければ、配置のメニューを閉じる（「配置…」から外へ外れたとき）。子のポップオーバーの
     /// 配置のメニューを指している間は、このメニューも指している扱い（`Overlay::pointed`）。
     fn follow_pointer(&mut self, cx: &mut Context<Self>) {
-        // 行数に合わせた大きさで開いているので、アタッチ状態が変わったら閉じる（開き直せば合う）。
-        if attached_to_dock(self.owner, cx) != self.docked {
+        // 行数に合わせた大きさで開いているので、アタッチ状態が変わったら閉じる（開き直せば合う）。入力をブロック中に
+        // ダッシュボードが閉じたら、バーと同じく操作させないので閉じる。
+        let blocked = cx
+            .global::<PanelControl>()
+            .panels
+            .get(&self.owner)
+            .is_some_and(|p| p.blocked);
+        if attached_to_dock(self.owner, cx) != self.docked || (blocked && dock_slot(cx).is_none()) {
             if !std::mem::replace(&mut self.closing, true) {
                 command(self.panel, PanelCommand::Close, cx);
             }
@@ -340,13 +354,13 @@ impl Render for NavMenu {
                     command(panel, PanelCommand::Close, cx);
                 })
         };
-        let pin = toggle("nav-pin", &icons::PUSH_PIN, "nav_menu.pin", pinned, |s| {
+        let pin = toggle("nav-pin", &icons::PUSH_PIN, "panel.menu.pin", pinned, |s| {
             &mut s.pinned
         });
         let block = toggle(
             "nav-block",
             &icons::PROHIBIT,
-            "nav_menu.block_input",
+            "panel.menu.block_input",
             blocked,
             |s| &mut s.blocked,
         );
@@ -354,7 +368,7 @@ impl Render for NavMenu {
             &theme,
             "nav-place",
             &icons::ARROWS_OUT_CARDINAL,
-            i18n::t(cx, "nav_menu.place"),
+            i18n::t(cx, "panel.menu.place"),
         )
         .selected(self.place.is_some())
         // 指したことは `on_mouse_move` で受ける（`on_hover` はボタンがツールチップに使う）。押しても開く。
@@ -408,36 +422,33 @@ impl Render for PlaceMenu {
                     command(panel, PanelCommand::Close, cx);
                 })
         };
-        let left = item("hand-left", Hand::Left, "hand.left");
-        let right = item("hand-right", Hand::Right, "hand.right");
+        let left = item("hand-left", Hand::Left, "panel.hand.left");
+        let right = item("hand-right", Hand::Right, "panel.hand.right");
         let detach = self.hand.map(|_| {
             components::menu_item(
                 &theme,
                 "hand-detach",
                 &icons::LINK_BREAK,
-                i18n::t(cx, "hand.detach"),
+                i18n::t(cx, "panel.hand.detach"),
             )
             .on_click(move |_, _, cx| {
                 command(owner, PanelCommand::Detach, cx);
                 command(panel, PanelCommand::Close, cx);
             })
         });
-        let from_hand = self.hand.is_some();
         let docking = self.docked.map(|inside| {
             let (id, glyph, key) = if inside {
-                ("nav-undock", &icons::ARROW_SQUARE_OUT, "dock.undock")
+                ("nav-undock", &icons::ARROW_SQUARE_OUT, "panel.dock.undock")
             } else {
-                ("nav-dock", &icons::CARET_LINE_DOWN, "dock.dock")
+                ("nav-dock", &icons::CARET_LINE_DOWN, "panel.dock.dock")
             };
             components::menu_item(&theme, id, glyph, i18n::t(cx, key)).on_click(move |_, _, cx| {
                 if inside {
-                    undock(owner, cx)
+                    undock(owner, cx);
+                    dock_sound(owner, false, cx);
                 } else {
-                    dock(owner, cx)
-                }
-                // 手から装着するときは、ダッシュボードの上に現れ始める瞬間にオーバーレイが知らせる（[`Shell::dock_snapped`]）。
-                if inside || !from_hand {
-                    dock_sound(owner, !inside, cx);
+                    // 装着音は、どこから呼び戻しても同じく鳴るよう、オーバーレイが知らせる（[`Shell::dock_snapped`]）。
+                    dock(owner, cx);
                 }
                 command(panel, PanelCommand::Close, cx);
             })

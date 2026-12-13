@@ -2,7 +2,7 @@ import { metaSchema, pageSchema } from "fumadocs-core/source/schema";
 import { defineDocs } from "fumadocs-mdx/macro";
 import { z } from "zod";
 
-import { ENV_AXES } from "@/docs/docEnv";
+import { DEVICE_VALUES, ENV_AXES, OS_VALUES, RUNTIME_VALUES, WM_VALUES } from "@/docs/docEnv";
 import { DOC_ICON_NAMES } from "@/docs/iconNames";
 
 /**
@@ -22,6 +22,15 @@ export const docs = defineDocs({
       icon: z.enum(DOC_ICON_NAMES),
       /** ページ内で違いが出る環境軸（os / wm / runtime / device）。指定した軸だけスイッチャーを表示する */
       env: z.array(z.enum(ENV_AXES)).optional(),
+      /** ページが特定の環境だけを対象にするときの、その環境。題名の下に選べないチップで示す */
+      target: z
+        .object({
+          os: z.enum(OS_VALUES).optional(),
+          wm: z.enum(WM_VALUES).optional(),
+          runtime: z.enum(RUNTIME_VALUES).optional(),
+          device: z.enum(DEVICE_VALUES).optional(),
+        })
+        .optional(),
     }),
   },
   // meta.json は、目次の並びと、カテゴリ（ディレクトリ）の名前、アイコン、開閉の初期状態を持つ

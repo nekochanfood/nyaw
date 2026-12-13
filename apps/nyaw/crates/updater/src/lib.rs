@@ -100,7 +100,11 @@ pub enum Step {
 
 /// 現在の状態（未初期化であれば既定値）。
 pub fn state(cx: &mut App) -> &Updater {
-    cx.default_global::<Updater>()
+    // 読み取りだけで監視側に変更を通知しない。
+    if !cx.has_global::<Updater>() {
+        cx.set_global(Updater::default());
+    }
+    cx.global::<Updater>()
 }
 
 /// 現在のチャンネル（設定の `update_channel`）で推奨する新しいリリース（最新版であれば `None`）。

@@ -1,0 +1,11 @@
+{
+  "title": "Q&A",
+  "icon": "Question",
+  "pages": [
+    "index",
+    "general",
+    "startup",
+    "mirroring",
+    "reports"
+  ]
+}

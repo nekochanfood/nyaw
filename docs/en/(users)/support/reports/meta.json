@@ -1,0 +1,9 @@
+{
+  "title": "Logs and bug reports",
+  "icon": "ListChecks",
+  "pages": [
+    "logs",
+    "debug-log",
+    "report"
+  ]
+}

@@ -1,4 +1,4 @@
-//! 画面の積み重ね（`components::navigation`）: 積む・押したまま右から左へ動かして戻る（マウス・指のスライド）。
+//! 画面の積み重ね（`components::navigation`）: 積む・押したまま左から右へ動かして戻る（マウス・指のスライド）。
 //! テストでは `Motion` を置かないので、積み下ろしの動きは即座に終わる。
 
 use design::{
@@ -113,13 +113,13 @@ fn depth(view: &Entity<View>, cx: &mut VisualTestContext) -> usize {
     view.read_with(cx, |v, _| v.stack.len() - 1)
 }
 
-/// `selector` の行の右端近く。
-fn right_of(cx: &mut VisualTestContext, selector: &'static str) -> Point<Pixels> {
-    point(px(W - 20.0), cx.debug_bounds(selector).unwrap().center().y)
+/// `selector` の行の左端近く。
+fn left_of(cx: &mut VisualTestContext, selector: &'static str) -> Point<Pixels> {
+    point(px(20.0), cx.debug_bounds(selector).unwrap().center().y)
 }
 
-/// 押したまま `from` から左へ `steps` 回 `step` px ずつ動かす（離さない）。
-fn drag_left(
+/// 押したまま `from` から右へ `steps` 回 `step` px ずつ動かす（離さない）。
+fn drag_right(
     cx: &mut VisualTestContext,
     from: Point<Pixels>,
     steps: usize,
@@ -128,7 +128,7 @@ fn drag_left(
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
     let mut at = from;
     for _ in 0..steps {
-        at.x -= px(step);
+        at.x += px(step);
         cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
     }
     at
@@ -161,17 +161,17 @@ fn pushing_shows_the_new_page_on_top(cx: &mut TestAppContext) {
 #[gpui::test]
 fn mouse_swipe_past_half_goes_back_without_clicking(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, vec![0, 1]);
-    // `tap` を押して左へ。ページは指に付いてくるので、離す所にも `tap` がある。
-    let from = right_of(cx, "tap");
-    let at = drag_left(cx, from, 12, 20.0);
+    // `tap` を押して右へ。ページは指に付いてくるので、離す所にも `tap` がある。
+    let from = left_of(cx, "tap");
+    let at = drag_right(cx, from, 12, 20.0);
     assert!(
-        top_x(cx) < px(-200.0),
+        top_x(cx) > px(200.0),
         "follows the pointer: {:?}",
         top_x(cx)
     );
-    // 下の画面は上の画面の右隣に隙間なく並び、引っ張られて入ってくる。
+    // 下の画面は上の画面の左隣に隙間なく並び、引っ張られて入ってくる。
     let below = cx.debug_bounds("nav-below").unwrap().origin.x;
-    assert_eq!(below, top_x(cx) + px(W));
+    assert_eq!(below, top_x(cx) - px(W));
     assert_eq!(depth(&view, cx), 1, "not until released");
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     assert_eq!(depth(&view, cx), 0);
@@ -181,8 +181,8 @@ fn mouse_swipe_past_half_goes_back_without_clicking(cx: &mut TestAppContext) {
 #[gpui::test]
 fn short_slow_swipe_snaps_back(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, vec![0, 1]);
-    let from = right_of(cx, "tap");
-    let at = drag_left(cx, from, 15, 4.0);
+    let from = left_of(cx, "tap");
+    let at = drag_right(cx, from, 15, 4.0);
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     assert_eq!(depth(&view, cx), 1);
     assert_eq!(view.read_with(cx, |v, _| (v.backs, v.taps)), (0, 0));
@@ -201,15 +201,15 @@ fn without_swipe_back_the_page_stays_put(cx: &mut TestAppContext) {
         cx.notify()
     });
     cx.run_until_parked();
-    // マウスで左へ大きく動かしても、ページは動かず戻らない。
-    let from = right_of(cx, "tap");
-    let at = drag_left(cx, from, 12, 20.0);
+    // マウスで右へ大きく動かしても、ページは動かず戻らない。
+    let from = left_of(cx, "tap");
+    let at = drag_right(cx, from, 12, 20.0);
     assert_eq!(top_x(cx), px(0.0));
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     // 指のスライドでも。
     for (dx, phase) in [
-        (-40.0, TouchPhase::Started),
-        (-200.0, TouchPhase::Moved),
+        (40.0, TouchPhase::Started),
+        (200.0, TouchPhase::Moved),
         (0.0, TouchPhase::Ended),
     ] {
         cx.simulate_event(slide(from, dx, 0.0, phase));
@@ -222,17 +222,17 @@ fn without_swipe_back_the_page_stays_put(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_quick_flick_goes_back_even_if_short(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, vec![0, 1]);
-    let from = right_of(cx, "tap");
-    let at = drag_left(cx, from, 4, 25.0);
+    let from = left_of(cx, "tap");
+    let at = drag_right(cx, from, 4, 25.0);
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     assert_eq!(depth(&view, cx), 0);
 }
 
 #[gpui::test]
-fn root_page_and_rightward_or_vertical_drags_do_not_go_back(cx: &mut TestAppContext) {
+fn root_page_and_leftward_or_vertical_drags_do_not_go_back(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, vec![0]);
-    let from = point(px(W - 20.0), px(250.0));
-    let at = drag_left(cx, from, 12, 20.0);
+    let from = point(px(20.0), px(250.0));
+    let at = drag_right(cx, from, 12, 20.0);
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     assert_eq!(
         view.read_with(cx, |v, _| v.backs),
@@ -245,9 +245,9 @@ fn root_page_and_rightward_or_vertical_drags_do_not_go_back(cx: &mut TestAppCont
         cx.notify()
     });
     cx.run_until_parked();
-    // 左から右へ・縦だけに動かしても戻らない。
-    let from = point(px(20.0), px(250.0));
-    let at = drag_left(cx, from, 10, -20.0);
+    // 右から左へ・縦だけに動かしても戻らない。
+    let from = point(px(W - 20.0), px(250.0));
+    let at = drag_right(cx, from, 10, -20.0);
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     let from = point(px(W - 20.0), px(20.0));
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
@@ -265,21 +265,21 @@ fn root_page_and_rightward_or_vertical_drags_do_not_go_back(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn a_drift_before_moving_left_still_swipes(cx: &mut TestAppContext) {
+fn a_drift_before_moving_right_still_swipes(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, vec![0, 1]);
-    // 長押しの間の手ブレや、遅れたレーザーが手に追いつく分で、最初は右下へずれてから左へ動かす。
-    let from = point(px(W - 120.0), px(150.0));
+    // 長押しの間の手ブレや、遅れたレーザーが手に追いつく分で、最初は左下へずれてから右へ動かす。
+    let from = point(px(120.0), px(150.0));
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-    let drift = point(from.x + px(60.0), from.y + px(30.0));
+    let drift = point(from.x - px(60.0), from.y + px(30.0));
     cx.simulate_mouse_move(drift, MouseButton::Left, Modifiers::none());
     assert_eq!(top_x(cx), px(0.0), "the drift does not move the page");
     let mut at = drift;
     for _ in 0..12 {
-        at.x -= px(25.0);
+        at.x += px(25.0);
         cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
     }
     assert!(
-        top_x(cx) < px(-200.0),
+        top_x(cx) > px(200.0),
         "follows from where it settled: {:?}",
         top_x(cx)
     );
@@ -291,22 +291,22 @@ fn a_drift_before_moving_left_still_swipes(cx: &mut TestAppContext) {
 fn the_slider_handle_keeps_its_drag(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, vec![0, 1]);
     let handle = cx.debug_bounds("slider-handle").unwrap().center();
-    let at = drag_left(cx, handle, 10, 20.0);
+    let at = drag_right(cx, handle, 10, 20.0);
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     assert_eq!(depth(&view, cx), 1);
-    assert_eq!(view.read_with(cx, |v, _| v.value), 0.0);
+    assert_eq!(view.read_with(cx, |v, _| v.value), 1.0);
     // 指のスライドも同じ。
-    view.update(cx, |v, _| v.value = 1.0);
+    view.update(cx, |v, _| v.value = 0.0);
     cx.update(|w, _| w.refresh());
     cx.run_until_parked();
     let handle = cx.debug_bounds("slider-handle").unwrap().center();
-    cx.simulate_event(slide(handle, -14.0, 0.0, TouchPhase::Started));
+    cx.simulate_event(slide(handle, 14.0, 0.0, TouchPhase::Started));
     for _ in 0..10 {
-        cx.simulate_event(slide(handle, -20.0, 0.0, TouchPhase::Moved));
+        cx.simulate_event(slide(handle, 20.0, 0.0, TouchPhase::Moved));
     }
     cx.simulate_event(slide(handle, 0.0, 0.0, TouchPhase::Ended));
     assert_eq!(depth(&view, cx), 1);
-    assert!(view.read_with(cx, |v, _| v.value) < 0.5);
+    assert!(view.read_with(cx, |v, _| v.value) > 0.5);
 }
 
 #[gpui::test]
@@ -315,26 +315,26 @@ fn touch_slide_goes_back_and_swallows_the_coasting(cx: &mut TestAppContext) {
     // スライドの宛先は押した所に固定（UI 層と同じ）。
     let at = point(px(W / 2.0), px(250.0));
     // 縦向きの始まりは奪わない。
-    cx.simulate_event(slide(at, -2.0, 14.0, TouchPhase::Started));
-    cx.simulate_event(slide(at, -300.0, 0.0, TouchPhase::Moved));
+    cx.simulate_event(slide(at, 2.0, 14.0, TouchPhase::Started));
+    cx.simulate_event(slide(at, 300.0, 0.0, TouchPhase::Moved));
     cx.simulate_event(slide(at, 0.0, 0.0, TouchPhase::Ended));
     assert_eq!(depth(&view, cx), 2);
 
-    cx.simulate_event(slide(at, -14.0, 0.0, TouchPhase::Started));
+    cx.simulate_event(slide(at, 14.0, 0.0, TouchPhase::Started));
     for _ in 0..10 {
-        cx.simulate_event(slide(at, -20.0, 0.0, TouchPhase::Moved));
+        cx.simulate_event(slide(at, 20.0, 0.0, TouchPhase::Moved));
     }
-    assert!(top_x(cx) < px(-200.0));
+    assert!(top_x(cx) > px(200.0));
     cx.simulate_event(slide(at, 0.0, 0.0, TouchPhase::Ended));
     assert_eq!(depth(&view, cx), 1);
     // 離した後の慣性（終わりの段階のスクロール）では、下の画面までは戻らない。
     for _ in 0..5 {
-        cx.simulate_event(slide(at, -20.0, 0.0, TouchPhase::Ended));
+        cx.simulate_event(slide(at, 20.0, 0.0, TouchPhase::Ended));
     }
     assert_eq!(depth(&view, cx), 1);
     // 次のスライドからはまた戻れる。
-    cx.simulate_event(slide(at, -14.0, 0.0, TouchPhase::Started));
-    cx.simulate_event(slide(at, -300.0, 0.0, TouchPhase::Moved));
+    cx.simulate_event(slide(at, 14.0, 0.0, TouchPhase::Started));
+    cx.simulate_event(slide(at, 300.0, 0.0, TouchPhase::Moved));
     cx.simulate_event(slide(at, 0.0, 0.0, TouchPhase::Ended));
     assert_eq!(depth(&view, cx), 0);
 }
@@ -342,8 +342,8 @@ fn touch_slide_goes_back_and_swallows_the_coasting(cx: &mut TestAppContext) {
 #[gpui::test]
 fn another_hands_pointer_does_not_disturb_the_swipe(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, vec![0, 1]);
-    let from = right_of(cx, "tap");
-    let mut at = drag_left(cx, from, 6, 20.0);
+    let from = left_of(cx, "tap");
+    let mut at = drag_right(cx, from, 6, 20.0);
     // もう一方の手（ボタンを押していない）が動き、パネルを掴んで離れる（掴んだ手はもう何も送ってこない）。
     cx.simulate_mouse_move(point(px(10.0), px(280.0)), None, Modifiers::none());
     cx.simulate_event(MouseExitEvent {
@@ -352,10 +352,10 @@ fn another_hands_pointer_does_not_disturb_the_swipe(cx: &mut TestAppContext) {
         modifiers: Modifiers::none(),
     });
     for _ in 0..6 {
-        at.x -= px(20.0);
+        at.x += px(20.0);
         cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
     }
-    assert!(top_x(cx) < px(-200.0));
+    assert!(top_x(cx) > px(200.0));
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     assert_eq!(depth(&view, cx), 0);
 }
@@ -363,8 +363,8 @@ fn another_hands_pointer_does_not_disturb_the_swipe(cx: &mut TestAppContext) {
 #[gpui::test]
 fn grabbing_the_panel_with_the_swiping_hand_ends_the_swipe(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, vec![0, 1]);
-    let from = right_of(cx, "tap");
-    let at = drag_left(cx, from, 4, 4.0);
+    let from = left_of(cx, "tap");
+    let at = drag_right(cx, from, 4, 4.0);
     // 押したまま外れた（その手でパネルを掴んだ）。そこで離したことにし、足りないので戻る。
     cx.simulate_event(MouseExitEvent {
         position: at,
@@ -395,11 +395,11 @@ fn with_motion_push_then_swipe_back(cx: &mut TestAppContext) {
     assert_eq!(top_x(cx), px(0.0), "settled");
     // 指のスライド
     let p = point(px(W / 2.0), px(250.0));
-    cx.simulate_event(slide(p, -14.0, 0.0, TouchPhase::Started));
+    cx.simulate_event(slide(p, 14.0, 0.0, TouchPhase::Started));
     for _ in 0..12 {
-        cx.simulate_event(slide(p, -20.0, 0.0, TouchPhase::Moved));
+        cx.simulate_event(slide(p, 20.0, 0.0, TouchPhase::Moved));
     }
-    assert!(top_x(cx) < px(-200.0), "follows: {:?}", top_x(cx));
+    assert!(top_x(cx) > px(200.0), "follows: {:?}", top_x(cx));
     cx.simulate_event(slide(p, 0.0, 0.0, TouchPhase::Ended));
     assert_eq!(depth(&view, cx), 0);
     // マウス（長押しでマウスの押下になったタッチも同じ）
@@ -410,8 +410,8 @@ fn with_motion_push_then_swipe_back(cx: &mut TestAppContext) {
         cx.update(|w, _| w.refresh());
         cx.run_until_parked();
     }
-    let from = right_of(cx, "tap");
-    let at = drag_left(cx, from, 12, 20.0);
+    let from = left_of(cx, "tap");
+    let at = drag_right(cx, from, 12, 20.0);
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     assert_eq!(depth(&view, cx), 0);
 }

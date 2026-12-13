@@ -22,7 +22,7 @@ pub(crate) fn page(
         cx,
         "setting-language",
         &design::icons::TRANSLATE,
-        i18n::t(cx, "settings.language"),
+        i18n::t(cx, "settings.general.language"),
         preferences::get(cx).language,
         i18n::Lang::ALL
             .map(|l| {
@@ -37,7 +37,7 @@ pub(crate) fn page(
             theme,
             "setting-auto-launch",
             &design::icons::ROCKET_LAUNCH,
-            i18n::t(cx, "settings.auto_launch"),
+            i18n::t(cx, "settings.general.auto_launch"),
             on,
         )
         .on_click(change(Setting::AutoLaunch(!on)))

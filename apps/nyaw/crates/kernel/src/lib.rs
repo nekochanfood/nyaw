@@ -5,6 +5,8 @@
 //! （[`Kernel::submit`]）を提供する。UI や画面は下位層を直接組み立てない。
 
 mod audio_panels;
+mod capture;
+pub use capture::Capture;
 pub mod config;
 mod desktop_panels;
 mod os_keyboard;
@@ -18,8 +20,8 @@ use std::time::{Duration, Instant};
 use subsystems::os;
 
 pub use config::{
-    CURSOR_SCALE_MAX, CURSOR_SCALE_MIN, Config, DominantHand, LodQuality, PointerMode, SCALE_STEP,
-    UI_SCALE_MAX, UI_SCALE_MIN,
+    BRIGHTNESS_MAX, BRIGHTNESS_MIN, BRIGHTNESS_STEP, CURSOR_SCALE_MAX, CURSOR_SCALE_MIN, Config,
+    DominantHand, LodQuality, PointerMode, SCALE_STEP, UI_SCALE_MAX, UI_SCALE_MIN,
 };
 pub use overlay::{
     self, Anchor, Carry, DockHint, LazyFollow, Overlay, Panel, PanelId, Parent, Pointer,
@@ -72,9 +74,10 @@ pub enum PanelCommand {
     MouseButtons,
     /// 掴んだとき、手で動かして頭へ向ける基準（このパネルから見た姿勢。`Overlay::set_grab_anchor`）。
     GrabAnchor(Option<Pose>),
-    /// 掴む基準を付け替え、今の基準（無ければ中心）のあった所に新しい基準が来るようにパネルを動かす
-    /// （`Overlay::move_grab_anchor`）。中身を組み直して基準の点（キーボードのホームポジション）が動いたときに使う。
-    MoveGrabAnchor(Pose),
+    /// 掴む基準を、パネルの今の幅に対する横の位置（中心から右へ、幅に対する割合）へ付け替え、今の基準（無ければ中心）の
+    /// あった所に新しい基準が来るようにパネルを動かす（`Overlay::move_grab_anchor_across`）。中身を組み直して基準の点
+    /// （キーボードのホームポジション）が動いたときに使う。手で大きさを変えた後でも、中身の同じ点を指す。
+    MoveGrabAnchorAcross(f32),
     /// このパネルのイン・アウトアニメーションを有効化・無効化する。
     Animated(bool),
     /// このパネルが出ている間、空間全体を暗くする（`Overlay::set_veil`）。
@@ -121,6 +124,8 @@ pub enum PanelCommand {
     /// 配信中のウィンドウを閉じるようアプリに頼み、閉じたらパネルも閉じる（ナビゲーションバーの閉じるボタン）。頼めない
     /// 配信（[`desktop::Capabilities::close`] が無い、配信していない、前に頼んでも閉じなかった）は、パネルだけを閉じる。
     CloseSource,
+    /// その手のレーザーを、トリガーを離すまで描かない（つまみをつかんでいる間）。
+    HideLaser(Hand),
     /// このパネルのスピーカーで音声を再生する（`true` でループ再生）。読み込みは別スレッドで行い、複数同時に再生できる。
     Play(audio::Sound, bool),
     /// このパネルの中の点（パネルのピクセル、左上原点）から一度だけ音声を再生する。キーボードのキーのように、押した位置から聞こえる。
@@ -128,6 +133,12 @@ pub enum PanelCommand {
     PlayAt {
         sound: audio::Sound,
         at: Vec2,
+        pitch: f32,
+        volume: f32,
+    },
+    /// 両手で作った枠の中心から一度だけ鳴らす。
+    PlayAtFrame {
+        sound: audio::Sound,
         pitch: f32,
         volume: f32,
     },
@@ -193,6 +204,12 @@ pub enum Setting {
     /// 腕時計を見ているとみなす角度（度。`overlay.gaze_angle_deg`）。頭の正面から時計までの角度がこれより小さいと、
     /// 見ている（[`PanelStatus::gazed`]）。範囲に収め、刻みに丸める。
     GazeAngle(f32),
+    /// UI の明るさ（`overlay.brightness`）: 全パネルの色に掛ける倍率。1 でそのまま、[`BRIGHTNESS_MIN`] まで暗くできる。
+    /// 範囲に収め、刻み（[`BRIGHTNESS_STEP`]）に丸める。開いているパネルもその場で変わる。
+    Brightness(f32),
+    /// UI の明るさを試しに掛ける（[`Setting::Brightness`] と同じく収めて全パネルに掛けるが、設定ファイルには書き戻さない）。
+    /// 明るさのダイアログで、確定前の値を見せるのに使う。確定しないまま終了しても、次の起動では保存済みの値に戻る。
+    BrightnessPreview(f32),
     // `[kernel]`
     /// 利き手（`kernel.dominant_hand`）。カーネルは値を保持するのみで、パネルの配置は変更しない（解釈は左右で動作が変わる側が行う）。
     DominantHand(DominantHand),
@@ -225,6 +242,8 @@ pub struct Settings {
     pub dashboard_dim: f32,
     /// 腕時計を見ているとみなす角度（度）。
     pub gaze_angle_deg: f32,
+    /// UI の明るさ（1 = そのまま）。
+    pub brightness: f32,
     // `[kernel]`
     pub dominant_hand: DominantHand,
     pub pointer_mode: PointerMode,
@@ -248,6 +267,7 @@ impl Default for Settings {
             block_input: true,
             dashboard_dim: overlay::VEIL,
             gaze_angle_deg: overlay::GAZE_ANGLE_DEG,
+            brightness: 1.0,
             dominant_hand: Default::default(),
             pointer_mode: Default::default(),
             lod_quality: Default::default(),
@@ -304,6 +324,10 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     /// テストがモックを直接操作するために公開している。本番コードはメソッド経由で使用する。
     pub subsystems: Subsystems<B>,
     overlay: Overlay,
+    /// 両手のグリップの枠の中を写し取った結果（[`Self::take_captures`]）。
+    captures: Vec<Capture>,
+    readback: Option<std::sync::mpsc::Receiver<Capture>>,
+    pending_capture: Option<(overlay::Framed, bool)>,
     timing: TickTiming,
     pointer_mode: PointerMode,
     /// テーマの変更を書き戻す設定ファイル。`boot` のみが設定する（テスト用のカーネルは実ファイルに触れない）。
@@ -475,6 +499,11 @@ fn gaze_angle(deg: f32) -> f32 {
     )
 }
 
+/// UI の明るさを範囲に収め、刻みに丸める（非数はそのまま = 1）。
+fn brightness(b: f32) -> f32 {
+    config::snap(b, BRIGHTNESS_MIN, BRIGHTNESS_MAX, BRIGHTNESS_STEP, 1.0)
+}
+
 fn runtime_name(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -517,6 +546,9 @@ impl<B: VrBackend> Kernel<B> {
             let s = config::clamp_scale(s, UI_SCALE_MIN, UI_SCALE_MAX);
             overlay.set_scale(&mut subsystems.backend, s);
         }
+        if let Some(b) = config.overlay.brightness {
+            overlay.set_brightness(&mut subsystems.backend, brightness(b));
+        }
         let pointer_mode = config.kernel.pointer_mode.unwrap_or_default();
         // タッチではスライドがパネルからはみ出しても続くよう、押している間はポインタを掴んでおく。
         overlay.set_capture(pointer_mode == PointerMode::Touch);
@@ -526,6 +558,9 @@ impl<B: VrBackend> Kernel<B> {
             config,
             subsystems,
             overlay,
+            captures: Vec::new(),
+            readback: None,
+            pending_capture: None,
             timing: TickTiming::default(),
             frame: 0,
             lods: Vec::new(),
@@ -594,6 +629,7 @@ impl<B: VrBackend> Kernel<B> {
             block_input: self.overlay.block_input(),
             dashboard_dim: self.overlay.veil_opacity(),
             gaze_angle_deg: self.overlay.gaze_angle(),
+            brightness: self.overlay.brightness(),
             dominant_hand: self.config.kernel.dominant_hand,
             pointer_mode: self.pointer_mode,
             lod_quality: self.config.kernel.lod_quality,
@@ -702,6 +738,17 @@ impl<B: VrBackend> Kernel<B> {
                 self.overlay.set_gaze_angle(deg);
                 self.config.overlay.gaze_angle_deg = Some(deg);
                 ("overlay", "gaze_angle_deg", config::value(deg))
+            }
+            Setting::Brightness(b) => {
+                let b = brightness(b);
+                self.overlay.set_brightness(&mut self.subsystems.backend, b);
+                self.config.overlay.brightness = Some(b);
+                ("overlay", "brightness", config::value(b))
+            }
+            Setting::BrightnessPreview(b) => {
+                self.overlay
+                    .set_brightness(&mut self.subsystems.backend, brightness(b));
+                return;
             }
             Setting::DominantHand(h) => {
                 self.config.kernel.dominant_hand = h;
@@ -828,6 +875,7 @@ impl<B: VrBackend> Kernel<B> {
         self.hand_shortcut.update(held(true), polled);
         self.batteries.clone_from(&frame.batteries);
         let mut events = self.overlay.tick_frame(&mut self.subsystems.backend, frame);
+        self.capture_frames();
         self.route_desktop(&mut events);
         self.update_audio();
         // 段階が変わるとパネルの描き直し・描画先とランタイムのテクスチャの作り直しが走るので、境目で行き来させない。
@@ -874,9 +922,98 @@ impl<B: VrBackend> Kernel<B> {
                 .unwrap_or_else(|| self.overlay.in_view(panel))
     }
 
+    /// 出し直したパネルが、見せる前に新しい絵を待っている（[`overlay::Panel::awaiting`]）。待っている間は、
+    /// 前と同じ絵でも送る。
+    pub fn panel_awaiting(&self, panel: PanelId) -> bool {
+        self.overlay.panel(panel).awaiting.is_some()
+    }
+
     /// ランタイムが同時に出せるオーバーレイの数の上限（[`VrBackend::max_overlays`]）。
     pub fn max_overlays(&self) -> Option<usize> {
         self.subsystems.backend.max_overlays()
+    }
+
+    /// 両手のグリップで枠を出せるようにする（QR コードリーダー）。枠の中を写し取れないランタイム（novr、OpenXR、
+    /// Linux の OpenVR）では出さない（使えない枠に両手の操作を取られないため）。
+    pub fn set_frame_gesture(&mut self, on: bool) {
+        let on = on && self.capture_available();
+        if !on {
+            self.subsystems.backend.hide_for_capture(false);
+            self.readback = None;
+            self.pending_capture = None;
+            self.subsystems.backend.prepare_mirror(false);
+        }
+        self.overlay.set_frame_gesture(on);
+    }
+
+    /// 枠の中を写し取れるか（ランタイムが合成の絵を読めるか）。
+    pub fn capture_available(&self) -> bool {
+        self.subsystems.backend.can_mirror()
+    }
+
+    /// 今出している両手のグリップの枠（出していなければ `None`）。
+    pub fn framing(&self) -> Option<overlay::Framed> {
+        self.overlay.framing()
+    }
+
+    /// 前回から、両手のグリップの枠を放して写し取った結果（古い順）。
+    pub fn take_captures(&mut self) -> Vec<Capture> {
+        std::mem::take(&mut self.captures)
+    }
+
+    pub fn capture_pending(&self) -> bool {
+        self.pending_capture.is_some() || self.readback.is_some()
+    }
+
+    // 枠を出した時点でミラーの更新を始める。放したら UI を隠して合成の更新を待ち、
+    // 確定した空間上の枠を読み出し時の頭の姿勢で投影する。写し取りの途中は新しい枠を出させない（読み出しを待つ間に
+    // 決めた枠の結果は返せないので、利用者に枠を出させて黙って捨てない）。
+    fn capture_frames(&mut self) {
+        self.step_capture();
+        self.overlay.pause_framing(self.capture_pending());
+    }
+
+    fn step_capture(&mut self) {
+        let released = self.overlay.take_framed().pop();
+        if let Some(rx) = &self.readback {
+            use std::sync::mpsc::TryRecvError;
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => self
+                    .captures
+                    .push(Capture::Failed("mirror worker stopped".into())),
+                Ok(image) => self.captures.push(image),
+            }
+            self.readback = None;
+            return;
+        }
+        if self.pending_capture.is_none() {
+            self.subsystems
+                .backend
+                .prepare_mirror(self.overlay.framing().is_some() || released.is_some());
+            if released.is_some() {
+                self.subsystems.backend.hide_for_capture(true);
+            }
+            self.pending_capture = released.map(|frame| (frame, false));
+            return;
+        }
+        if let Some((_, ready @ false)) = &mut self.pending_capture {
+            *ready = true;
+            return;
+        }
+        if let Some((framed, _)) = self.pending_capture.take() {
+            let backend = &mut self.subsystems.backend;
+            let read = capture::begin(backend, self.overlay.hmd(), &framed.corners());
+            // GPU へのコピー指示後は読み出しを待たずにスピナーを含む UI を戻す。
+            backend.hide_for_capture(false);
+            match read {
+                Ok(rx) => {
+                    self.overlay.flash_frame();
+                    self.readback = Some(rx);
+                }
+                Err(error) => self.captures.push(error),
+            }
+        }
     }
 
     /// 最後の tick の HMD の姿勢。
@@ -933,7 +1070,8 @@ impl<B: VrBackend> Kernel<B> {
         self.overlay.take_dock_changes()
     }
 
-    /// 掴んだまま、はまる所から抜けた（`false`）・吸い付いた（`true`）画面（[`Overlay::take_dock_snaps`]）。受け取ると空になる。
+    /// 着脱音を鳴らす画面（[`Overlay::take_dock_snaps`]）。掴んだまま、はまる所から抜けた（`false`）・吸い付いた（`true`）
+    /// ときと、見えている独立した画面か手に持った画面を掴まずにはめた（`true`）とき。受け取ると空になる。
     pub fn take_dock_snaps(&mut self) -> Vec<(PanelId, bool)> {
         self.overlay.take_dock_snaps()
     }
@@ -1042,7 +1180,9 @@ impl<B: VrBackend> Kernel<B> {
                 self.mouse_buttons.insert(panel);
             }
             PanelCommand::GrabAnchor(anchor) => self.overlay.set_grab_anchor(panel, anchor),
-            PanelCommand::MoveGrabAnchor(anchor) => self.overlay.move_grab_anchor(panel, anchor),
+            PanelCommand::MoveGrabAnchorAcross(across) => {
+                self.overlay.move_grab_anchor_across(panel, across)
+            }
             PanelCommand::Hide(hidden) => {
                 self.overlay
                     .set_hidden(&mut self.subsystems.backend, panel, hidden)
@@ -1072,6 +1212,7 @@ impl<B: VrBackend> Kernel<B> {
                 self.overlay
                     .set_pointer(&mut self.subsystems.backend, panel, hand, part)
             }
+            PanelCommand::HideLaser(hand) => self.overlay.hide_laser(hand),
             PanelCommand::Resize(w, h) => {
                 self.overlay
                     .set_resolution(&mut self.subsystems.backend, panel, (w, h))
@@ -1109,6 +1250,15 @@ impl<B: VrBackend> Kernel<B> {
                 pitch,
                 volume,
             } => self.play_audio_at(panel, sound, at, pitch, volume),
+            PanelCommand::PlayAtFrame {
+                sound,
+                pitch,
+                volume,
+            } => {
+                if let Some(pose) = self.overlay.frame_pose() {
+                    self.play_audio_world(panel, sound, pose.position, pitch, volume);
+                }
+            }
             PanelCommand::CloseSound(sound) => {
                 self.close_sounds.insert(panel, sound);
             }
@@ -1463,7 +1613,12 @@ mod tests {
     fn gaze_angle_drives_the_watch_gaze_and_stays_in_range() {
         let (mut k, _) = lod_kernel();
         assert_eq!(k.settings().gaze_angle_deg, overlay::GAZE_ANGLE_DEG);
-        for (given, kept) in [(32.0, 30.0), (3.0, 15.0), (200.0, 90.0), (f32::NAN, 45.0)] {
+        for (given, kept) in [
+            (32.0, 30.0),
+            (3.0, 15.0),
+            (200.0, 90.0),
+            (f32::NAN, overlay::GAZE_ANGLE_DEG),
+        ] {
             k.set(Setting::GazeAngle(given));
             assert_eq!(k.settings().gaze_angle_deg, kept, "{given}");
             assert_eq!(k.overlay.gaze_angle(), kept);
@@ -1498,6 +1653,35 @@ mod tests {
         config.overlay.veil_opacity = Some(-3.0);
         let k = Kernel::with_backend(vr::mock::MockBackend::default(), config);
         assert_eq!(k.overlay.veil_opacity(), 0.0);
+    }
+
+    /// UI の明るさは既定でそのまま（1）。範囲と刻みに収まって書き戻され、設定ファイルの値も起動時に同じく収める。
+    #[test]
+    fn brightness_is_full_by_default_and_stays_in_range() {
+        let (mut k, _) = lod_kernel();
+        let (s, d) = (k.settings(), Settings::default());
+        assert_eq!((s.brightness, d.brightness), (1.0, 1.0));
+        k.set(Setting::Brightness(0.62));
+        assert!((k.settings().brightness - 0.6).abs() < 1e-6);
+        assert_eq!(k.overlay.brightness(), k.settings().brightness);
+        assert_eq!(k.config.overlay.brightness, Some(k.settings().brightness));
+        for (given, kept) in [
+            (9.0, BRIGHTNESS_MAX),
+            (0.0, BRIGHTNESS_MIN),
+            (f32::NAN, 1.0),
+        ] {
+            k.set(Setting::Brightness(given));
+            assert_eq!(k.settings().brightness, kept, "{given}");
+        }
+        // 試しに掛けた値は書き戻さない。
+        let saved = k.config.overlay.brightness;
+        k.set(Setting::BrightnessPreview(0.42));
+        assert!((k.settings().brightness - 0.4).abs() < 1e-6);
+        assert_eq!(k.config.overlay.brightness, saved);
+        let mut config = Config::default();
+        config.overlay.brightness = Some(0.01);
+        let k = Kernel::with_backend(vr::mock::MockBackend::default(), config);
+        assert_eq!(k.settings().brightness, BRIGHTNESS_MIN);
     }
 
     /// カーソルの大きさは既定で等倍。範囲と刻みに収まり、設定ファイルの値も同じく収める。

@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# テスト用。同梱の配列データを読む `Database::bundled` を公開する。
+test-support = []
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 kbvm = { version = "0.2", features = ["registry", "compose"] }

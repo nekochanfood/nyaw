@@ -1,6 +1,6 @@
 //! 画面の文言の多言語対応。対応言語は [`Lang`]（一覧は `locales/languages.json`）。
 //!
-//! 文言は言語ごとの定義表（ルートの `locales/<言語>/app.toml`）に配置し、キー（`testing.title` のような `.` 区切り。TOML のテーブルがそのまま区切りとなる）で参照する。
+//! 文言は言語ごとの定義表（ルートの `locales/<言語>/app.toml`。テスト画面の文言は `testing.toml`）に配置し、キー（`testing.title` のような `.` 区切り。TOML のテーブルがそのまま区切りとなる）で参照する。
 //! 画面は `render` で [`t`] / [`tf`] を呼び出す。言語は GPUI のグローバル [`Lang`] で、切り替えると全ウィンドウが再描画される
 //! （`ui::sync_panel` が設定から反映する）。定義表に存在しないキーは翻訳の元の言語にフォールバックし、そこにも存在しなければキーそのものを返す。
 //!
@@ -44,9 +44,6 @@ fn table(lang: Lang) -> &'static Table {
 
 /// TOML のネストされたテーブルを `.` 区切りのキーにフラット化する。文言は解放しない（プロセスの存続期間中使用する）。
 fn parse(lang: Lang) -> Table {
-    let root: toml::Table = SOURCES[lang.index()]
-        .parse()
-        .unwrap_or_else(|e| panic!("locales/{}/app.toml is not valid TOML: {e}", lang.code()));
     let mut out = Table::new();
     fn walk(prefix: &str, t: &toml::Table, out: &mut Table) {
         for (k, v) in t {
@@ -58,13 +55,21 @@ fn parse(lang: Lang) -> Table {
             match v {
                 toml::Value::Table(t) => walk(&key, t, out),
                 toml::Value::String(s) => {
-                    out.insert(key, Box::leak(s.clone().into_boxed_str()));
+                    let text = Box::leak(s.clone().into_boxed_str());
+                    if out.insert(key.clone(), text).is_some() {
+                        panic!("{key}: defined in more than one file");
+                    }
                 }
                 other => panic!("{key}: a message must be a string, got {other}"),
             }
         }
     }
-    walk("", &root, &mut out);
+    for source in SOURCES[lang.index()] {
+        let root: toml::Table = source
+            .parse()
+            .unwrap_or_else(|e| panic!("locales/{} is not valid TOML: {e}", lang.code()));
+        walk("", &root, &mut out);
+    }
     out
 }
 
@@ -285,7 +290,7 @@ mod tests {
             for lang in Lang::ALL {
                 assert!(
                     get(lang, &key).is_some(),
-                    "{}: {key} is not in locales/{}/app.toml",
+                    "{}: {key} is not in locales/{}/",
                     path.display(),
                     lang.code()
                 );

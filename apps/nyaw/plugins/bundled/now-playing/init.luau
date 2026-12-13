@@ -89,7 +89,7 @@ local function render()
 		else nil
 	return ui.layers({
 		theme = theme,
-		ui.image("media:backdrop", { dim = true }),
+		ui.image("media:backdrop", { rounded = true, dim = true }),
 		ui.column({ fill = true, padding = "lg", top }),
 		ui.column({
 			fill = true,
@@ -130,7 +130,9 @@ local function render()
 	})
 end
 
-nyaw.page({ title = nyaw.t("title"), icon = "music-notes", render = render })
+nyaw.page({ title = nyaw.t("title"), icon = "playlist", render = render })
 
--- 再生位置を進めるため、1 秒ごとに描き直す（タイマーの後に、開いているページを描き直す）。
-nyaw.timer.every(1, function() end)
+-- バーのボタンは、何か再生している間だけ出す。タイマーの後には開いているページを描き直すので、再生位置もこれで進む。
+nyaw.timer.every(1, function()
+	nyaw.bar.visible(media.current() ~= nil)
+end)

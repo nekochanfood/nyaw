@@ -10,7 +10,8 @@ use super::*;
 /// [`PointerMode::Touch`] では、押したまま移動するとスワイプ（ピクセル単位のスクロール。離すと慣性で滑る）となり、
 /// 移動せず離すとタップ（押下→解放）、移動せず [`LONG_PRESS`] 保持するとマウス押下（そのまま移動すれば
 /// ドラッグ＆ドロップ）となる。GPUI にはタッチ入力がないため、方式が確定するまで押下イベントの送出を保留する。
-/// 方式は押下時点で決定し、解放まで変更しない。
+/// 方式は押下時点で決定し、解放まで変更しない。スライダーのように長押しを待たない要素（[`PointerBridge::immediate`]）の
+/// 上で押した場合は、[`PointerMode::Mouse`] と同じく、その場で押下する。
 #[derive(Debug, Default)]
 pub struct PointerBridge {
     pos: Point<Pixels>,
@@ -22,9 +23,17 @@ pub struct PointerBridge {
     /// この手が最後に送出した位置（パネルから外れたら `None`）。同一位置への Move は送出しない
     /// （オーバーレイは指している間に毎 tick Move を発行するため、静止時でも再描画と読み戻しが毎フレーム発生する）。
     sent: Option<Point<Pixels>>,
+    /// 次の Move を、位置が同じでも送出する（スクロール・解放で指している要素が変わり得る）。
     pub(crate) rehover: bool,
+    /// 同じパネルのもう一方の手が GPUI のマウスを動かした（[`pump`]）。押下と押下中の移動の前に、この手の位置を
+    /// 送り直す。止まって指しているだけの Move は送り直さない（両手で指すと、互いの送り直しが毎フレーム続き、
+    /// 毎フレーム描き直していた）。
+    pub(crate) displaced: bool,
     /// スワイプと判定する移動量（論理 px）。[`pump`] がパネルの距離と密度から毎フレーム算出する（[`SWIPE_SLOP`] を下回らない）。
     pub slop: f32,
+    /// この手が、長押しを待たずに押下する要素（スライダー）を指している。[`sync_press`] が毎フレーム写し、押下の次の
+    /// 移動でマウス押下に遷移する（押下と同じ tick に届いた移動の結果で決まる）。
+    pub immediate: bool,
 }
 
 /// タッチ押下中の内部状態。
@@ -70,21 +79,25 @@ impl PointerBridge {
                     let (last, pos) = (self.pos, at(pos));
                     let d = pos - t.start;
                     let was_swiping = t.swiping;
-                    t.swiping |= f32::from(d.x).hypot(f32::from(d.y)) > self.slop.max(SWIPE_SLOP);
+                    let immediate = self.immediate;
+                    t.swiping |= !immediate
+                        && f32::from(d.x).hypot(f32::from(d.y)) > self.slop.max(SWIPE_SLOP);
                     if !t.swiping {
-                        if t.at.elapsed() < LONG_PRESS {
+                        if !immediate && t.at.elapsed() < LONG_PRESS {
                             return Vec::new();
                         }
-                        // 長押し: 押下位置でマウス押下に遷移する。以降はマウスと同様に動作する（移動すればドラッグ）。
+                        // 長押し（長押しを待たない要素はすぐ）: 押下位置でマウス押下に遷移する。以降はマウスと同様に動作する（移動すればドラッグ）。
                         // GPUI のドラッグ閾値（2px）を超える移動を挿入し、カーソルを動かさなくても即座にドラッグ開始の
-                        // 見た目を表示する。最後に現在位置へ復帰する。
+                        // 見た目を表示する。最後に現在位置へ復帰する。長押しを待たない要素には挿入しない（値が揺れる）。
                         t.held = true;
                         let start = Vec2::new(t.start.x.into(), t.start.y.into());
                         let mut out = self.mouse(PointerEvent::Move { pos: start });
                         out.extend(self.mouse(PointerEvent::Down { pos: start }));
-                        out.extend(self.mouse(PointerEvent::Move {
-                            pos: start + Vec2::new(DRAG_NUDGE, 0.0),
-                        }));
+                        if !immediate {
+                            out.extend(self.mouse(PointerEvent::Move {
+                                pos: start + Vec2::new(DRAG_NUDGE, 0.0),
+                            }));
+                        }
                         out.extend(self.mouse(ev));
                         return out;
                     }
@@ -208,12 +221,29 @@ impl PointerBridge {
         let at = |p: Vec2| Point::new(px(p.x), px(p.y));
         let held = |pressed: bool| pressed.then_some(self.button.unwrap_or(MouseButton::Left));
         match ev {
-            PointerEvent::Move { pos } if self.sent == Some(at(pos)) && !self.rehover => {
+            PointerEvent::Move { pos }
+                if self.sent == Some(at(pos))
+                    && !self.rehover
+                    && !(self.displaced && self.pressed) =>
+            {
                 return Vec::new();
             }
             PointerEvent::Leave => {
                 self.sent = None;
                 self.rehover = false;
+                self.displaced = false;
+            }
+            // GPUI のマウスはもう一方の手の位置にあるため、押下と解放の前にこの手の位置へ戻す。
+            PointerEvent::Down { pos }
+            | PointerEvent::DownButton { pos, .. }
+            | PointerEvent::Up { pos }
+            | PointerEvent::UpButton { pos, .. }
+                if std::mem::take(&mut self.displaced) =>
+            {
+                self.rehover = true;
+                let mut out = self.mouse(PointerEvent::Move { pos });
+                out.extend(self.mouse(ev));
+                return out;
             }
             PointerEvent::Move { pos }
             | PointerEvent::Down { pos }
@@ -230,6 +260,7 @@ impl PointerBridge {
             PointerEvent::Move { pos } => {
                 self.pos = at(pos);
                 self.rehover = false;
+                self.displaced = false;
                 PlatformInput::MouseMove(MouseMoveEvent {
                     position: self.pos,
                     pressed_button: held(self.pressed),
@@ -314,12 +345,39 @@ pub fn dispatch_input(
             .retain(|&(window, hand), _| window != id || hand != source);
         requests::cue::begin_hover(window, source, cx);
     }
+    let moved = matches!(
+        input,
+        PlatformInput::MouseMove(_) | PlatformInput::MouseExited(_)
+    );
     let context = cx.default_global::<InputSource>();
     context.0 = Some(source);
     context.1.insert(window.window_handle().window_id());
+    requests::press::take(cx);
     window.dispatch_event(input, cx);
     cx.default_global::<InputSource>().0 = None;
+    let press = requests::press::take(cx);
+    let ctl = cx.default_global::<PanelControl>();
+    if moved {
+        if press.immediate {
+            ctl.immediate.insert((panel, hand));
+        } else {
+            ctl.immediate.remove(&(panel, hand));
+        }
+    }
+    if press.grabbed {
+        let commands = &mut ctl.panels.entry(panel).or_default().commands;
+        commands.push(PanelCommand::HideLaser(hand));
+    }
     shell.after_input(panel, window, cx);
+}
+
+/// 直近の移動で指していた要素が長押しを待たないかを、変換（[`pump`]）の前に写す。本番と testkit で共通。
+/// 押下と同じ tick の移動は配送済みになった次のフレームで反映される。
+pub fn sync_press(bridges: &mut HashMap<(PanelId, Hand), PointerBridge>, cx: &mut App) {
+    let immediate = &cx.default_global::<PanelControl>().immediate;
+    for (key, bridge) in bridges {
+        bridge.immediate = immediate.contains(key);
+    }
 }
 
 #[cfg(test)]

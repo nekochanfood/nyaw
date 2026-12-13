@@ -1,5 +1,5 @@
 //! E2E for the page stack (push transition and swipe back) on the NavTest screen and in the Settings content, with the VR laser.
-//! Pressing an item slides the next page in from the right; holding the trigger and moving from right to left goes back.
+//! Pressing an item slides the next page in from the right; holding the trigger and moving from left to right goes back.
 //! The hand that holds (grips) the panel is ignored: only the other hand's laser can swipe.
 
 use gpui::{Render, TestAppContext};
@@ -10,15 +10,15 @@ use settings::{Category, Page, SIDEBAR_BG, SIDEBAR_INDICATOR, SIDEBAR_INDICATOR_
 use testing::{BACKGROUND, NavPage, NavTest};
 use testkit::{Action, Driver, Hand, Vec2, VrKit};
 
-/// Holds the trigger near the right end of `selector`'s row and moves left by a bit more than half the page width, then releases.
+/// Holds the trigger near the left end of `selector`'s row and moves right by a bit more than half the page width, then releases.
 fn swipe_back<V: Render>(kit: &mut VrKit<V>, page: &'static str, selector: &'static str) {
     let b = kit.bounds(page);
     let width = f32::from(b.size.width);
     let c = kit.bounds(selector).center();
-    let from = Vec2::new(f32::from(b.origin.x) + width - 30.0, f32::from(c.y));
+    let from = Vec2::new(f32::from(b.origin.x) + 30.0, f32::from(c.y));
     kit.point_at(from).press(Action::Select);
     for i in 1..=20 {
-        kit.point_at(from - Vec2::new(width * 0.6 * i as f32 / 20.0, 0.0));
+        kit.point_at(from + Vec2::new(width * 0.6 * i as f32 / 20.0, 0.0));
     }
     kit.release(Action::Select).step();
 }
@@ -62,16 +62,16 @@ fn touch_long_press_then_swipe_goes_back(cx: &mut TestAppContext) {
     kit.step();
     kit.click("nav-item-0");
     assert_eq!(stack(&mut kit).len(), 2);
-    // Holding still past the long press turns the touch into a mouse press; then moving left swipes back.
+    // Holding still past the long press turns the touch into a mouse press; then moving right swipes back.
     let b = kit.bounds("nav");
     let width = f32::from(b.size.width);
     let c = kit.bounds("nav-tap").center();
-    let from = Vec2::new(f32::from(b.origin.x) + width - 30.0, f32::from(c.y));
+    let from = Vec2::new(f32::from(b.origin.x) + 30.0, f32::from(c.y));
     kit.point_at(from).press(Action::Select);
     std::thread::sleep(ui::LONG_PRESS + std::time::Duration::from_millis(50));
     kit.step().step();
     for i in 1..=20 {
-        kit.point_at(from - Vec2::new(width * 0.6 * i as f32 / 20.0, 0.0));
+        kit.point_at(from + Vec2::new(width * 0.6 * i as f32 / 20.0, 0.0));
     }
     kit.release(Action::Select).step();
     assert_eq!(stack(&mut kit), [NavPage::Root]);
@@ -87,24 +87,24 @@ fn touch_swipe_goes_back(cx: &mut TestAppContext) {
     assert_eq!(stack(&mut kit).len(), 3);
     swipe_back(&mut kit, "nav", "nav");
     assert_eq!(stack(&mut kit), [NavPage::Root, NavPage::Detail(2)]);
-    // Sliding the slider's handle to the left moves the slider, not the page.
+    // Sliding the slider's handle to the right moves the slider, not the page.
     let before = kit.read(|v| v.value);
     let h = kit.bounds("nav-slider-handle").center();
     let from = Vec2::new(f32::from(h.x), f32::from(h.y));
     kit.point_at(from).press(Action::Select);
     for i in 1..=10 {
-        kit.point_at(from - Vec2::new(10.0 * i as f32, 0.0));
+        kit.point_at(from + Vec2::new(10.0 * i as f32, 0.0));
     }
     kit.release(Action::Select).step();
     assert_eq!(stack(&mut kit).len(), 2);
-    assert!(kit.read(|v| v.value) < before);
+    assert!(kit.read(|v| v.value) > before);
 }
 
 #[gpui::test]
 fn the_hand_holding_the_panel_is_ignored(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, _| NavTest::new(0));
     kit.click("nav-item-0");
-    // The left hand grips the panel, then pulls the trigger and sweeps left (that scales the held panel).
+    // The left hand grips the panel, then pulls the trigger and sweeps right (that scales the held panel).
     let tap = kit.bounds("nav-tap").center();
     kit.hand(Hand::Left)
         .point_at(Vec2::new(f32::from(tap.x), f32::from(tap.y)))
@@ -121,13 +121,13 @@ fn the_hand_holding_the_panel_is_ignored(cx: &mut TestAppContext) {
         .expect("left hand")
         .aim;
     for _ in 0..20 {
-        aim.position.x -= 0.02;
+        aim.position.x += 0.02;
         kit.move_hand(aim);
     }
     kit.release(Action::Select).step();
     assert_eq!(stack(&mut kit).len(), 2, "the holding hand does not swipe");
     assert!(
-        kit.kernel.panel(0).pose.position.x < -0.1,
+        kit.kernel.panel(0).pose.position.x > 0.1,
         "it moved the panel"
     );
 
@@ -268,17 +268,14 @@ fn touch_swipe_goes_back_with_the_default_smoothing(cx: &mut TestAppContext) {
         assert_eq!(stack(&mut kit).len(), 2, "pushed (hold {hold})");
         let b = kit.bounds("nav");
         let width = f32::from(b.size.width);
-        let from = Vec2::new(
-            f32::from(b.origin.x) + width - 30.0,
-            f32::from(b.center().y),
-        );
+        let from = Vec2::new(f32::from(b.origin.x) + 30.0, f32::from(b.center().y));
         kit.point_at(from).press(Action::Select);
         if hold {
             std::thread::sleep(ui::LONG_PRESS + std::time::Duration::from_millis(50));
             kit.step().step();
         }
         for i in 1..=20 {
-            kit.point_at(from - Vec2::new(width * 0.6 * i as f32 / 20.0, 0.0));
+            kit.point_at(from + Vec2::new(width * 0.6 * i as f32 / 20.0, 0.0));
         }
         kit.release(Action::Select).step().step();
         assert_eq!(stack(&mut kit), [NavPage::Root], "hold {hold}");

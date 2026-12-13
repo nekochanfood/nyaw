@@ -256,25 +256,25 @@ fn vertical_slides_pass_through(cx: &mut TestAppContext) {
 #[gpui::test]
 fn dragging_the_carousel_does_not_swipe_the_page_back(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx);
-    // 画面を 1 枚積んだ上のカルーセルを、右から左へ大きく動かす（スワイプバックと同じ向き）。
-    drag(cx, 12, -20.0);
+    // 画面を 1 枚積んだ上のカルーセルを、左から右へ大きく動かす（スワイプバックと同じ向き）。
+    drag(cx, 12, 20.0);
     assert_eq!(
         view.read_with(cx, |v, _| v.stack.len()),
         2,
         "stays on the page"
     );
-    assert_eq!(state(&view, cx).0, 3, "the carousel took the drag");
+    assert_eq!(state(&view, cx).0, 2, "the carousel took the drag");
     let at = point(px(W / 2.0), px(SIDE / 2.0));
-    cx.simulate_event(slide(at, -14.0, 0.0, TouchPhase::Started));
-    cx.simulate_event(slide(at, -400.0, 0.0, TouchPhase::Moved));
+    cx.simulate_event(slide(at, 14.0, 0.0, TouchPhase::Started));
+    cx.simulate_event(slide(at, 400.0, 0.0, TouchPhase::Moved));
     cx.simulate_event(slide(at, 0.0, 0.0, TouchPhase::Ended));
     assert_eq!(view.read_with(cx, |v, _| v.stack.len()), 2);
     // カルーセルの外で動かせば、今までどおり戻る。
-    let outside = point(px(W - 20.0), px(250.0));
+    let outside = point(px(20.0), px(250.0));
     cx.simulate_mouse_down(outside, MouseButton::Left, Modifiers::none());
     let mut at = outside;
     for _ in 0..20 {
-        at.x -= px(20.0);
+        at.x += px(20.0);
         cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
     }
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());

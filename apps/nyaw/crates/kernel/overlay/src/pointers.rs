@@ -26,7 +26,18 @@ impl Overlay {
             .filter(|c| c.metrics.is_some())
             .map(|c| c.hand)
             .collect();
+        let now = Instant::now();
+        let animated = !self.reduced_motion;
         for h in self.hands.values_mut() {
+            // レーザーを隠す・戻すはフェードする。
+            let (to, motion) = if h.hide_laser {
+                (0.0, Motion::Exit)
+            } else {
+                (1.0, Motion::Return)
+            };
+            h.laser_fade
+                .get_or_insert(Transition::rest(1.0))
+                .go(to, motion, now, animated);
             if let Some(r) = h.ray
                 && let Some((target, point)) = r.hit
             {
@@ -47,11 +58,17 @@ impl Overlay {
             let drag = self.hands.get(&hand).and_then(|h| h.drag);
             let carry = self.hands.get(&hand).and_then(|h| h.carry.zip(h.drag_pose));
             let drawn = ray.map(|r| (r, r.aim, r.len));
+            // 隠すのはレーザーだけ（カーソルは出したまま）。
+            let alpha = match part {
+                Pointer::Laser => self.hands.get(&hand).map_or(1.0, |h| laser_alpha(h, now)),
+                _ => 1.0,
+            };
             // 行き先の面に張り付いている間は、カーソルの位置が分かるようカーソルを残す。
             let stuck = carry.is_some_and(|(c, _)| {
                 drawn.is_some_and(|(r, _, _)| stuck_on(&self.panels, &c, &r))
             });
             let placed = match (part, drawn) {
+                (Pointer::Laser, _) if alpha == 0.0 => None,
                 // 運んでいるものを表示している間は隠す（張り付き中はカーソルだけ出す）。
                 (Pointer::Cursor, _) if carry.is_some() && !stuck => None,
                 (Pointer::Tooltip, _) if carry.is_some() => None,
@@ -153,6 +170,11 @@ impl Overlay {
             if let Some((pose, _)) = placed {
                 p.pose = pose;
             }
+            // レーザーのパネルは不透明度の掛け率（`awake`）を他で使わないので、フェードに使う。表示より先に送る。
+            if part == Pointer::Laser && p.awake != alpha {
+                p.awake = alpha;
+                Self::present(vr, p, false);
+            }
             p.surface.show(
                 vr,
                 placed.is_some(),
@@ -220,6 +242,11 @@ impl Overlay {
             surface.place(vr, pose, follow.as_ref());
         }
     }
+}
+
+/// 手のレーザーの不透明度（[`Overlay::hide_laser`] のフェードの途中の値）。
+fn laser_alpha(h: &HandState, now: Instant) -> f32 {
+    h.laser_fade.map_or(1.0, |fade| fade.at(now).0)
 }
 
 /// 運んでいる表示が行き先パネルの面に張り付いているか（その手前のポップアップを含む）。

@@ -29,6 +29,11 @@ pub struct PanelState {
     /// 変える操作を止め、中身の操作はできる）。`blocked` は中身の操作も止める（レーザーが素通りする）。バーが反映する。
     pub pinned: bool,
     pub blocked: bool,
+    /// 描き始めた絵の数と、読み戻して受け取った（大きさの合う）絵のうち最も新しいものが何枚目に描き始めた絵か（フレーム
+    /// ループが数える。絵が変わらず送出を省いた絵も数える。読み戻しに失敗した絵は数えない）。`received` が描き始める前の
+    /// `drawn` を超えれば、その後に描いた絵が届いている。描画の完了を待つテストが読む。
+    pub drawn: u64,
+    pub received: u64,
     /// 最後の再描画時点の全体設定（[`PanelControl::settings`] と、アプリの設定の版 `app_revision`）。変更があれば再描画する。
     seen: (Settings, u64),
     /// アプリの指定（[`Shell::dims`]）で暗くしている（カーネルに送った [`PanelCommand::Dim`]）。
@@ -63,12 +68,22 @@ pub struct PanelControl {
     /// `os_keyboard_wanted` が設定された後、フレームループが [`sync_settings`] でカーネルから転写する。
     pub os_keyboard: kernel::subsystems::os::keyboard::Settings,
     pub os_keyboard_wanted: bool,
+    /// 両手のグリップで枠を出す（QR コードリーダーが読んでいる間。画面が書く）と、放して写し取った結果（フレーム
+    /// ループが書き、QR コードリーダーが読んで空にする）、このランタイムで写し取れるか（フレームループが書く）。
+    pub frame_gesture: bool,
+    /// 今出している枠の大きさ（m。出していなければ `None`。フレームループが書き、音に使う）。
+    pub framing: Option<kernel::Vec2>,
+    pub capture_pending: bool,
+    pub captures: Vec<kernel::Capture>,
+    pub capture_available: bool,
     pub spawns: Vec<PanelSpec>,
     /// プロファイリングの有効・無効。ビューが切り替え、フレームループが計測とプロファイラパネルの開閉を同期する。
     /// パネルの閉じるボタンからも無効化される。
     pub profiling: bool,
     /// 手ごとのタッチ長押し進捗（0〜1、[`PointerBridge::hold_progress`]）。ポインタのリング表示に使用する。
     pub hold: HashMap<Hand, f32>,
+    /// 長押しを待たずに押下する要素を指している手。入力の配送（[`dispatch_input`]）が書き、[`sync_press`] が読む。
+    pub immediate: std::collections::HashSet<(PanelId, Hand)>,
     /// 手ごとの、ゲームへドラッグしている文字（[`Kernel::forwarding`]）。ドラッグの表示のパネルが描画する。
     pub forwarding: HashMap<Hand, kernel::Forwarding>,
     /// 運んだ中身をゲームへ送った配信パネル。フレームループが [`sync_panel`] で書き込み、[`Shell::game_dropped`] へ渡して空にする。
@@ -181,7 +196,7 @@ pub fn offer_dock(owner: PanelId, tilt: f32, cx: &mut App) {
 
 /// ドックの着脱変更（[`Kernel::take_dock_changes`]）を装着記録に反映し、ドック持ち主の
 /// ボタン強調状態と該当画面のナビゲーションバー（取り外し・復帰ボタン）を再描画させる。
-/// 掴んだ画面が吸い付いた・抜けたとき（[`Kernel::take_dock_snaps`]）は、アプリに知らせる（[`Shell::dock_snapped`]）。
+/// 画面がドックに吸い付いた・抜けたとき（[`Kernel::take_dock_snaps`]）は、アプリに知らせる（[`Shell::dock_snapped`]）。
 fn sync_docking<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) {
     for (panel, docked) in kernel.take_dock_snaps() {
         shell(cx).dock_snapped(panel, docked, cx);
@@ -329,11 +344,30 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
         return false;
     }
     let before = std::mem::replace(&mut ctl.status, status);
+    let shared = ctl.seen != seen || carried || shared_change(&before, &ctl.status);
     ctl.seen = seen;
     let after = ctl.status.clone();
     shell.panel_changed(panel, &before, &after, cx);
-    cx.refresh_windows();
+    // パネル固有の状態だけが変わったときは、このパネルを描き直すだけでよい（`true` を返すと呼び出し側が描く）。全ウィンドウを
+    // refresh すると、どのパネルでも GPUI がキャッシュしたビューまで組み直す（キーのホバー音の再生と停止のたびに、
+    // キーボードの刻印をすべて組み直していた）。
+    if shared {
+        cx.refresh_windows();
+    }
     true
+}
+
+/// `before` から `after` への変化に、他のパネルにも表示されうる状態が含まれるか。描画解像度・レーザーが指しているか・
+/// ドックの一行・角の線・スピーカーはそのパネル固有の状態で、他のパネルは描き直さなくてよい。
+pub(crate) fn shared_change(before: &PanelStatus, after: &PanelStatus) -> bool {
+    PanelStatus {
+        lod: after.lod,
+        pointed: after.pointed,
+        dock_hint: after.dock_hint,
+        corner_held: after.corner_held,
+        audio: after.audio,
+        ..before.clone()
+    } != *after
 }
 
 /// ビューがキューイングした全体設定の変更とシステムへの要求をカーネルに反映し、現在の設定を書き戻す。アプリの設定も
@@ -349,6 +383,11 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     if ctl.os_keyboard_wanted {
         ctl.os_keyboard = kernel.os_keyboard();
     }
+    kernel.set_frame_gesture(ctl.frame_gesture);
+    ctl.framing = kernel.framing().map(|f| f.size);
+    ctl.capture_pending = kernel.capture_pending();
+    ctl.captures.extend(kernel.take_captures());
+    ctl.capture_available = kernel.capture_available();
     let settings = kernel.settings();
     let changed = ctl.settings != settings;
     ctl.settings = settings;

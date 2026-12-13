@@ -20,6 +20,7 @@ pub use subsystems::ControllerState;
 mod corner;
 mod family;
 mod frame;
+mod framing;
 mod geometry;
 mod hand;
 mod layers;
@@ -35,6 +36,8 @@ pub use corner::ResizeLimits;
 use corner::*;
 use family::*;
 use frame::*;
+use framing::FrameView;
+pub use framing::Framed;
 pub use geometry::anchored;
 use geometry::*;
 pub use magnet::{DOCK_HINT_PX, DockHint};
@@ -114,6 +117,14 @@ pub struct Panel {
     pub hidden: bool,
     /// 自身への非表示要求。親による非表示とは別に保持する。
     hidden_self: bool,
+    /// 出し直したが、新しい絵を待っていてまだ見せていない（待ち始めた時刻）。隠している間は描き直さないので、
+    /// 手元の絵は隠す前のもの。絵が届くか [`REVEAL_WAIT`] が過ぎたら見せる。
+    pub awaiting: Option<Instant>,
+    /// 最後に出し直した時刻。待機の有無にかかわらず、それより前の読み戻しを捨てるために残す。
+    pub reveal_started: Option<Instant>,
+    /// 最後の絵が画面の配信から届いた（[`Overlay::submit_owned`]・[`Overlay::submit_external`]）。配信は内容が変わるまで
+    /// 絵が届かないので、出し直しで待たせない。
+    streamed: bool,
     /// どの手のレーザーを描くパネルか。ヒット判定対象外で、配置は毎 tick 本層で決定する。
     pub pointer: Option<(Hand, Pointer)>,
     /// イン・アウトアニメーション有効。`Overlay::set_animated` で個別に無効化可能。
@@ -171,6 +182,8 @@ pub struct Panel {
     pointed_at: Instant,
     /// 親から見た相対姿勢。
     offset: Pose,
+    /// UI の明るさの倍率（1 = そのまま。[`Overlay::set_brightness`]）。配信の絵を出している間は 1。
+    shade: f32,
     /// 現在の暗転度（0 = 暗転なし）と遷移先。
     dim: f32,
     dim_to: f32,
@@ -273,6 +286,8 @@ const DIM: f32 = 0.45;
 /// 空間全体の暗転（[`Overlay::set_veil`]）の濃さ（黒の不透明度）の既定値。周囲がうっすら見える程度にする。
 /// [`Overlay::set_veil_opacity`] で変更できる。
 pub const VEIL: f32 = 0.5;
+/// UI の明るさ（[`Overlay::set_brightness`]）の下限。真っ黒にして UI を見失わないよう、ここまでしか暗くしない。
+pub const BRIGHTNESS_MIN: f32 = 0.2;
 /// スロット子（[`Parent::slot`]）のナビバー下端と親の上端の間隔（m）。
 pub const SLOT_GAP: f32 = 0.02;
 /// スロット子が入れ替わりで退出するときの後退距離（m）。
@@ -437,6 +452,10 @@ struct HandState {
     drag_pose: Option<(Pose, Pose)>,
     /// グラブ中のトリガーリサイズ時における前 tick の手の位置。
     scaling: Option<Vec3>,
+    /// レーザーを描かない（[`Overlay::hide_laser`]。トリガーを離すまで）。
+    hide_laser: bool,
+    /// レーザーの不透明度の遷移（[`Overlay::place_pointers`]）。`None` は一度も隠していない（不透明）。
+    laser_fade: Option<Transition>,
     /// 前 tick に描画したレーザーの向き。非表示時は `None`（次回表示時は補間せず即座に合わせる）。
     drawn: Option<Quat>,
     /// 今 tick のレーザー。コントローラ不可視またはヒットなしの場合は `None`。
@@ -525,6 +544,8 @@ pub struct Overlay {
     scale: Option<f32>,
     /// 動きを止める（[`Overlay::set_reduced_motion`]）。新しく開くパネルにも適用する。
     reduced_motion: bool,
+    /// UI の明るさ（[`Overlay::set_brightness`]）。`None` でそのまま（1）。
+    brightness: Option<f32>,
     /// 今 tick で手ブレ抑制が有効（ポインタをデバイス追従ではなくワールド配置にする）。
     steadied: bool,
     animations: HashMap<PanelId, (Animation, Instant)>,
@@ -555,11 +576,19 @@ pub struct Overlay {
     dock_changes: Vec<(PanelId, bool)>,
     /// 掴んだまま、はまる所から抜けた（`false`）・吸い付いた（`true`）パネル（[`Overlay::take_dock_snaps`] で取得）。
     /// 手から移したパネルが、ダッシュボードの上に現れ始めたときも `true` で入る（[`Overlay::step_portals`]）。
+    /// 見えている独立したパネルを、掴まずにはめたときも `true` で入る（[`Overlay::set_parent`]）。
     dock_snaps: Vec<(PanelId, bool)>,
     /// ドックスロットに接触した状態でリリースされたパネル（今 tick 終了時にドック・再ドックする）。
     landed: Vec<PanelId>,
     /// 角を掴んで大きさを変えているパネルの、中身の代わりに出す板（[`Overlay::place_stand_ins`]）。
     stand_ins: HashMap<PanelId, StandIn>,
+    /// 両手のグリップで枠を出せるか（[`Overlay::set_frame_gesture`]）、出している枠、放して決まった枠
+    /// （[`Overlay::take_framed`]）、枠の線の表示。写し取りの途中は新しい枠を出さない（[`Overlay::pause_framing`]）。
+    frame_gesture: bool,
+    frame_paused: bool,
+    framing: Option<Framed>,
+    framed: Vec<Framed>,
+    frame_view: Option<FrameView>,
 }
 
 /// 空間全体の暗転幕（[`Overlay::set_veil`]）。

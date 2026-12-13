@@ -13,6 +13,7 @@ icon: Layout
 | 配置 | `ui.column`、`ui.row`、`ui.layers` | 縦並び・横並び・重ね合わせ |
 | 表示 | `ui.text`、`ui.icon`、`ui.image` | テキスト・組み込みアイコン・管理画像 |
 | 操作 | `ui.button`、`ui.switch`、`ui.slider`、`ui.progress` | ボタン・スイッチ・スライダー・プログレスバー |
+| 文字盤の図形 | `ui.hand`、`ui.dot`、`ui.arc` | 針や目盛り・円・円弧（[`nyaw.watch.face`](/ja/docs/plugins/api/watch) 専用） |
 
 ## レイアウト
 
@@ -263,6 +264,65 @@ nyaw.ui.progress(props: ProgressProps) -> Element
   height={768}
 />
 
+## 文字盤の図形（`nyaw.watch.face` 専用） [#watch-shapes]
+
+`ui.hand`、`ui.dot`、`ui.arc` は[`nyaw.watch.face`](/ja/docs/plugins/api/watch) の文字盤でのみ使える図形コンポーネントです。通常のページ（`nyaw.page`）で返すと読み込み時ではなく描画時にエラーとなり、プラグインが停止します。
+
+図形は `render` の戻り値として直接返すか、`ui.layers` の直下にのみ配置できます（`ui.column` や `ui.row` の中に置くと描画エラーになります）。文字盤全体（`ui.layers` 内の場合はその範囲）に重ねて描かれ、範囲外は切り抜かれます。
+
+<Details title="座標系・範囲・共通属性のルール">
+  - **方向（`turn`・`from`・`to`）**: 12時を `0` とする時計回りの周の割合（`0.25` が3時、`0.5` が6時）で指定します。`turn` と `ui.arc` の `from` は1周の範囲へ丸められますが、`ui.arc` の `to` は個別に丸められず `to - from` の差分から円弧の長さを求めて0〜1周へ収めます。
+  - **中心からの距離（`from`・`to`・`reach`）**: 文字盤の半径に対する割合（`0` が中心、`1` が縁、負の値は反対側）で指定し、`-4`〜`4`（半径の4倍）に収められます。
+  - **太さと半径（`width`・`radius`）**: 400×400 px 座標系での px 数値（0〜4096 px にクランプ）で指定し、実際の時計サイズへ比例縮小されます。
+  - **共通属性**: `color`（既定 `"neutral_text"`）と `opacity`（0〜1にクランプ、既定 `1`）を指定できます。`NaN` や無限大を渡すと描画エラーになります。
+</Details>
+
+### `ui.hand(props)`
+
+方向 `turn` に沿って、中心からの距離 `from` から `to` までの線（針や目盛り）を描きます。
+
+```luau
+nyaw.ui.hand(props: HandProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `turn` | `number` | 必須 | 12時基準の時計回りの方向（`time.turns.hour`・`time.turns.minute`・`time.turns.second` をそのまま渡せます）。 |
+| `from` / `to` | `number?` | `0` / `1` | 中心からの開始・終了距離（半径比、`-4`〜`4`）。 |
+| `width` | `number?` | `4` | 線の太さ（px）。 |
+| `rounded` | `boolean?` | `false` | `true` で両端を丸めます。 |
+| `color` / `opacity` | `Color?` / `number?` | `"neutral_text"` / `1` | 色の役割名と不透明度（0〜1）。 |
+
+### `ui.dot(props)`
+
+方向 `turn`・距離 `reach` を中心とする塗りつぶしの円を描きます。
+
+```luau
+nyaw.ui.dot(props: DotProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `turn` / `reach` | `number?` | `0` / `0` | 中心位置の方向と距離（省略時は文字盤の中央）。 |
+| `radius` | `number?` | `4` | 円の半径（px）。 |
+| `color` / `opacity` | `Color?` / `number?` | `"neutral_text"` / `1` | 色の役割名と不透明度（0〜1）。 |
+
+### `ui.arc(props)`
+
+中心からの距離 `reach` の円周上に、方向 `from` から `to` までの円弧を描きます。開始方向 `from` は1周の範囲に丸められ、円弧の長さは `to` を個別に丸めずに `to - from` の差分から求めて0〜1周に収めます（`from = 0.25, to = 0.5` では1/4周、`from = 0.25, to = 1.5` では1周の閉じた輪になり、1周分は端を丸めません）。
+
+```luau
+nyaw.ui.arc(props: ArcProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `from` / `to` | `number?` | `0` / `1` | 開始・終了の方向（省略時は1周の輪）。 |
+| `reach` | `number?` | `1` | 中心からの距離（半径比、`-4`〜`4`）。 |
+| `width` | `number?` | `4` | 線の太さ（px）。 |
+| `rounded` | `boolean?` | `false` | `true` で両端を丸めます（1周の輪では丸めません）。 |
+| `color` / `opacity` | `Color?` / `number?` | `"neutral_text"` / `1` | 色の役割名と不透明度（0〜1）。 |
+
 ## 共通型とデザイントークン
 
 サイズ・余白・色はトークン名で指定し、ライト / ダークテーマやパーソナルカラーへ自動で追従させます。
@@ -271,7 +331,7 @@ nyaw.ui.progress(props: ProgressProps) -> Element
 | --- | --- |
 | `Size` | `"sm"`（14 px）/ `"md"`（19 px）/ `"lg"`（24 px）/ `"xl"`（32 px）/ `"xxl"`（48 px） |
 | `Gap` | `"none"`（0 px）/ `"xs"`（4 px）/ `"sm"`（8 px）/ `"md"`（12 px）/ `"lg"`（16 px）/ `"xl"`（24 px） |
-| `Color` | `"neutral_text"`（標準）/ `"neutral_text_low"`（補助）/ `"accent_text"`（強調）/ `"danger_text"`（警告） |
+| `Color` | `"neutral_text"`（標準）/ `"neutral_text_low"`（補助）/ `"accent_text"`（強調文字）/ `"accent_solid"`（アクセント塗り）/ `"danger_text"`（警告） |
 | `Align` | `"start"` / `"center"` / `"end"` |
 | `Tone` | `"light"` / `"dark"` |
 | `ImageSource` | `"media:art"` / `"media:backdrop"` / `"media:app-icon"` |

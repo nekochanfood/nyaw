@@ -1021,6 +1021,26 @@ impl VisualTestContext {
         self.update(|window, _| window.rendered_frame.debug_bounds.get(selector).copied())
     }
 
+    /// Returns the debug selectors of every element drawn in the last frame (empty in builds without
+    /// `debug_assertions`). NYAW: added, so that tests can find elements that should not be drawn.
+    pub fn debug_selectors(&mut self) -> Vec<String> {
+        self.update(|window, _| window.rendered_frame.debug_bounds.keys().cloned().collect())
+    }
+
+    /// Returns the bounds of every element drawn in the last frame with the given debug selector, in
+    /// drawing order. NYAW: added, so that tests can find an element drawn more than once.
+    pub fn debug_bounds_all(&mut self, selector: &str) -> Vec<Bounds<Pixels>> {
+        self.update(|window, _| {
+            window
+                .rendered_frame
+                .debug_bounds_records
+                .iter()
+                .filter(|(s, _)| s == selector)
+                .map(|(_, bounds)| *bounds)
+                .collect()
+        })
+    }
+
     /// Draw an element to the window. Useful for simulating events or actions
     pub fn draw<E>(
         &mut self,

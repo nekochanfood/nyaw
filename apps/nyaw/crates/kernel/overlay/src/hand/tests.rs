@@ -591,6 +591,33 @@ fn resize_input_scales_only_the_grabbed_panel() {
     assert!((ov.panel(0).size.x - w0).abs() < 1e-3);
 }
 
+/// 大きさの範囲を外れたパネル（幅だけ解像度を変えて下限を下回った等）も、掴んで動かすだけでは大きさを変えない。
+#[test]
+fn grabbing_without_resize_input_keeps_an_out_of_range_size() {
+    let (mut vr, mut ov) = setup();
+    let space = ov.panel(0).space;
+    let size = Vec2::new(SCALE_MIN * space * 0.9, SCALE_MIN * space * 2.0);
+    ov.panels[0].size = size;
+    controller(&mut vr, Pose::IDENTITY, &[("squeeze/value", 1.0)]);
+    settle(&mut vr, &mut ov);
+    controller(&mut vr, at(0.3, 0.0, 0.0), &[("squeeze/value", 1.0)]);
+    settle(&mut vr, &mut ov);
+    assert!(
+        ov.panel(0).size.abs_diff_eq(size, 1e-6),
+        "{}",
+        ov.panel(0).size
+    );
+    // 拡大縮小の入力があれば、範囲に収める。
+    const RESIZE: &str = subsystems::vr::RESIZE_INPUT;
+    controller(
+        &mut vr,
+        at(0.3, 0.0, 0.0),
+        &[("squeeze/value", 1.0), (RESIZE, 1.0)],
+    );
+    ov.tick(&mut vr);
+    assert!(ov.panel(0).size.x >= SCALE_MIN * space - 1e-6);
+}
+
 #[test]
 fn stick_pushes_and_pulls_grabbed_panel() {
     let (mut vr, mut ov) = setup();
@@ -710,6 +737,71 @@ fn resizing_moves_the_grab_anchor_with_the_panel() {
     assert!(scale > 1.0);
     let anchor = ov.panel(0).grab_anchor.unwrap();
     assert!((anchor.position.x - 0.3 * scale).abs() < 1e-5, "{anchor:?}");
+}
+
+/// 掴んでいる間に基準を付け替えても（キーボードの配列が変わってホームポジションが動いた）、パネルは手の中で跳ねない。
+#[test]
+fn moving_the_grab_anchor_while_held_keeps_the_panel_in_place() {
+    let (mut vr, mut ov) = setup();
+    ov.set_grab_anchor(0, Some(Pose::new(Vec3::X * 0.3, Quat::IDENTITY)));
+    controller(&mut vr, Pose::IDENTITY, &[("squeeze/value", 1.0)]);
+    ov.tick(&mut vr);
+    assert!(ov.grabbed(0));
+    settle(&mut vr, &mut ov);
+    let before = ov.panel(0).pose.position;
+    ov.move_grab_anchor_across(0, -0.1);
+    let moved = ov.panel(0).pose.position;
+    assert!(!moved.abs_diff_eq(before, 1e-3), "{moved} {before}");
+    settle(&mut vr, &mut ov);
+    let now = ov.panel(0).pose.position;
+    assert!(now.abs_diff_eq(moved, 1e-4), "{now} {moved}");
+}
+
+/// 幅に対する割合で基準を付け替えても、基準の向きは今の基準のまま（パネルは回らない）。
+#[test]
+fn moving_the_grab_anchor_across_keeps_its_orientation() {
+    let (_vr, mut ov) = setup();
+    let turn = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    ov.set_grab_anchor(0, Some(Pose::new(Vec3::X * 0.1, turn)));
+    let before = ov.panel(0).pose.orientation;
+    ov.move_grab_anchor_across(0, -0.25);
+    let anchor = ov.panel(0).grab_anchor.unwrap();
+    assert!(anchor.orientation.abs_diff_eq(turn, 1e-5), "{anchor:?}");
+    let after = ov.panel(0).pose.orientation;
+    assert!(after.abs_diff_eq(before, 1e-5), "{after} {before}");
+}
+
+/// 親に付いたパネルを掴んでいる間に基準を付け替えても、パネルは動かない（手の持つ基準もそのまま）。
+#[test]
+fn moving_the_grab_anchor_of_a_held_child_keeps_it_in_place() {
+    let (mut vr, mut ov) = setup();
+    ov.set_pointer_smoothing(0.0);
+    let child = ov
+        .add_panel(
+            &mut vr.backend,
+            "child",
+            Pose::new(Vec3::new(0.0, 0.0, -0.95), Quat::IDENTITY),
+            Vec2::new(0.2, 0.2),
+            (20, 20),
+        )
+        .unwrap();
+    ov.set_parent(
+        &mut vr.backend,
+        child,
+        Some(Parent {
+            panel: 0,
+            ..Default::default()
+        }),
+    );
+    ov.set_grab_anchor(child, Some(Pose::new(Vec3::X * 0.05, Quat::IDENTITY)));
+    controller(&mut vr, at(0.0, 0.0, 0.0), &[("squeeze/value", 1.0)]);
+    settle(&mut vr, &mut ov);
+    assert!(ov.grabbed(child));
+    let before = ov.panel(child).pose.position;
+    ov.move_grab_anchor_across(child, -0.25);
+    settle(&mut vr, &mut ov);
+    let now = ov.panel(child).pose.position;
+    assert!(now.abs_diff_eq(before, 1e-3), "{now} {before}");
 }
 
 /// レーザーを素通りさせるパネル（HUD）は指せず、後ろのパネルを指す。

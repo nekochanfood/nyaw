@@ -55,7 +55,8 @@ export function PageSheet({ nodes, url }: { nodes: Node[]; url: string }) {
           </div>
           <nav
             aria-label={t("pages")}
-            className="min-h-0 flex-1 overflow-y-auto rounded-[calc(var(--frame-radius)-0.5rem)] bg-card p-2"
+            data-own-scroll
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-[calc(var(--frame-radius)-0.5rem)] bg-card p-2"
           >
             <PageList nodes={nodes} url={url} onNavigate={() => setOpen(false)} />
           </nav>
