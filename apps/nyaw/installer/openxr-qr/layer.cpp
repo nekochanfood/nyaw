@@ -71,9 +71,7 @@ struct Readback {
         vkFreeMemory(device, memory, nullptr);
     }
 
-    bool copy(const XrGraphicsBindingVulkanKHR &gpu, VkImage image, const XrSwapchainSubImage &view,
-              const Region &r, bool bgra, int fd) {
-        const VkDeviceSize size = VkDeviceSize(r.width) * r.height * 4;
+    bool allocate(VkPhysicalDevice physical, VkDeviceSize size) {
         VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         bi.size = size;
         bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -82,7 +80,7 @@ struct Readback {
         VkMemoryRequirements mr;
         vkGetBufferMemoryRequirements(device, buffer, &mr);
         VkPhysicalDeviceMemoryProperties props;
-        vkGetPhysicalDeviceMemoryProperties(gpu.physicalDevice, &props);
+        vkGetPhysicalDeviceMemoryProperties(physical, &props);
         constexpr auto flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
         uint32_t i = 0;
         while (i < props.memoryTypeCount &&
@@ -93,6 +91,14 @@ struct Readback {
         VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, nullptr, mr.size, i};
         if (vkAllocateMemory(device, &ai, nullptr, &memory) != VK_SUCCESS ||
             vkBindBufferMemory(device, buffer, memory, 0) != VK_SUCCESS)
+            return false;
+        return true;
+    }
+
+    bool copy(const XrGraphicsBindingVulkanKHR &gpu, VkImage image, const XrSwapchainSubImage &view,
+              const Region &r, bool bgra, int fd) {
+        const VkDeviceSize size = VkDeviceSize(r.width) * r.height * 4;
+        if (!allocate(gpu.physicalDevice, size))
             return false;
         VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr, 0,
                                    gpu.queueFamilyIndex};
@@ -229,7 +235,7 @@ struct Capture {
         sendmsg(peer.fd, &msg, MSG_NOSIGNAL | MSG_DONTWAIT);
     }
 
-    void submitted(const XrFrameEndInfo &frame) {
+    const XrSwapchainSubImage *left_view(const XrFrameEndInfo &frame) {
         const XrSwapchainSubImage *view = nullptr;
         for (uint32_t i = 0; i < frame.layerCount; i++) {
             auto *layer = frame.layers[i];
@@ -241,17 +247,23 @@ struct Capture {
             break;
         }
         auto *chain = view ? find(view->swapchain) : nullptr;
-        if (!chain || view->imageArrayIndex >= chain->layers) {
+        if (!chain || view->imageArrayIndex >= chain->layers)
+            return nullptr;
+        const auto &rect = view->imageRect;
+        if (rect.offset.x < 0 || rect.offset.y < 0 || rect.extent.width <= 0 || rect.extent.height <= 0 ||
+            uint64_t(rect.offset.x) + rect.extent.width > chain->width ||
+            uint64_t(rect.offset.y) + rect.extent.height > chain->height)
+            return nullptr;
+        return view;
+    }
+
+    void submitted(const XrFrameEndInfo &frame) {
+        const auto *view = left_view(frame);
+        if (!view) {
             disconnect();
             return;
         }
         const auto &rect = view->imageRect;
-        if (rect.offset.x < 0 || rect.offset.y < 0 || rect.extent.width <= 0 || rect.extent.height <= 0 ||
-            uint64_t(rect.offset.x) + rect.extent.width > chain->width ||
-            uint64_t(rect.offset.y) + rect.extent.height > chain->height) {
-            disconnect();
-            return;
-        }
         // 解放時点では直前の提出しか分からない。今回も同じ左目であることを確かめる。
         if (image.fd >= 0) {
             if (left.swapchain == view->swapchain && left.imageArrayIndex == view->imageArrayIndex &&
@@ -309,13 +321,18 @@ XrResult on_destroy_instance(XrInstance instance) {
     clear_session();
     return destroy_instance(instance);
 }
+bool supported(const XrSwapchainCreateInfo &info) {
+    if (info.sampleCount != 1 || info.faceCount != 1 || info.createFlags ||
+        !(info.usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT))
+        return false;
+    return info.format == VK_FORMAT_R8G8B8A8_UNORM || info.format == VK_FORMAT_R8G8B8A8_SRGB ||
+           info.format == VK_FORMAT_B8G8R8A8_UNORM || info.format == VK_FORMAT_B8G8R8A8_SRGB;
+}
+
 XrResult on_create(XrSession session, const XrSwapchainCreateInfo *info, XrSwapchain *out) {
     std::lock_guard guard(lock);
     auto *c = capture.find(XR_NULL_HANDLE);
-    bool bgra = info->format == VK_FORMAT_B8G8R8A8_UNORM || info->format == VK_FORMAT_B8G8R8A8_SRGB;
-    if (!c || session != capture.session || info->sampleCount != 1 || info->faceCount != 1 ||
-        info->createFlags || !(info->usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT) ||
-        (!bgra && info->format != VK_FORMAT_R8G8B8A8_UNORM && info->format != VK_FORMAT_R8G8B8A8_SRGB))
+    if (!c || session != capture.session || !supported(*info))
         return create_chain(session, info, out);
     auto copy = *info;
     copy.usageFlags |= XR_SWAPCHAIN_USAGE_TRANSFER_SRC_BIT;
@@ -332,7 +349,7 @@ XrResult on_create(XrSession session, const XrSwapchainCreateInfo *info, XrSwapc
         c->width = info->width;
         c->height = info->height;
         c->layers = info->arraySize;
-        c->bgra = bgra;
+        c->bgra = info->format == VK_FORMAT_B8G8R8A8_UNORM || info->format == VK_FORMAT_B8G8R8A8_SRGB;
     }
     return result;
 }
