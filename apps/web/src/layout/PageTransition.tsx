@@ -110,8 +110,17 @@ export function PageTransition({ children }: { children: ReactNode }) {
                   ease: "inOutCirc",
                 }),
               ]);
-              if (!el.isConnected || page(router.state.location.pathname) !== "/") return true;
+              const stillLeaving = () => {
+                const location = router.history.location;
+                return (
+                  el.isConnected &&
+                  location.href === currentLocation.href &&
+                  location.state.__TSR_key === currentLocation.state.__TSR_key
+                );
+              };
+              if (!stillLeaving()) return true;
               if (!reducedMotion()) await leaveLanding(el);
+              if (!stillLeaving()) return true;
               el.style.opacity = "0";
               return false;
             }

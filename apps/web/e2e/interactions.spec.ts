@@ -175,6 +175,30 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
   assertNoErrors();
 });
 
+test("ダウンロードへの退出中に選んだサポートページに留まる", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.route("**/_serverFn/**", (route) =>
+    route.fulfill({ json: { result: { os: "windows", releases: null } } }),
+  );
+  await page.goto("/en", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  const logo = await page.locator("[data-landing-logo]").elementHandle();
+  const footer = page.getByRole("contentinfo");
+  await footer.getByRole("link", { name: "Download" }).dispatchEvent("click");
+  await expect(page.locator(".bubbles[data-bubbles-out]")).toBeAttached();
+  await footer.getByRole("link", { name: "Support" }).dispatchEvent("click");
+  await waitForShown(page, "/support");
+
+  // ロゴの退出が終わり、先に押したリンクの処理が再開できるところまで待つ
+  await expect.poll(() => logo.evaluate((el) => el.style.opacity)).toBe("0");
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  await expect(page).toHaveURL(/\/en\/support$/);
+  await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+});
+
 // 開発サーバーでは動くのに、ビルドしたサイトでは時間が 0 に近くなって一瞬で切り替わる、という不具合を拾う
 test("動きがあるときは、メニューが途中の濃さを経て出入りする", async ({ page, isMobile }) => {
   await page.goto("/en/about");
