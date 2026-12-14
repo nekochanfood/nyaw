@@ -32,7 +32,10 @@ export function BubbleField({
       aria-hidden
       className={cx("bubbles", masked && "brand-mask", settled && "bubbles-settled")}
     >
-      <div className="bubble-layer absolute inset-0">
+      <div
+        className="bubble-layer absolute inset-0"
+        style={{ "--last-order": BUBBLES.length - 1 } as CSSProperties}
+      >
         {BUBBLES.map((bubble, i) => (
           <Bubble
             key={`${bubble[0]},${bubble[1]}`}

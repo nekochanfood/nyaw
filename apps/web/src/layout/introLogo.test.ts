@@ -17,6 +17,7 @@ describe.each([
   it("帯が動き出すフレームは SWEEP.from と同じ", () => {
     const json = JSON.stringify(data);
     const band = json.slice(json.indexOf('"帯 太"'));
+    expect(data.fr).toBe(SWEEP.fps);
     expect(Number(band.match(/"p":\{"a":1,"k":\[\{"t":(\d+)/)?.[1])).toBe(SWEEP.from);
   });
 

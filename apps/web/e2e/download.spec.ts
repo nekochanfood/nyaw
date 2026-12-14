@@ -35,6 +35,7 @@ test("ダウンロードページは安定版の配布物を表示する", async
   await expect(heading.locator("[data-letter]").first()).toHaveCSS("font-family", /droog/);
   await expect(heading.locator("[data-letter]").first()).toHaveCSS("font-weight", "900");
   await expect(page.locator(".download-sky")).toHaveCSS("background-color", "rgb(239, 241, 245)");
+  await expect(page.locator(".download-sky")).toHaveCSS("mask-image", "none");
   const windows = page.getByRole("link", { name: /Download for Windows/ });
   await expect(windows).toHaveAttribute("href", "/stable-setup.exe");
   await expect(windows).toContainText(stable.tag);
@@ -77,6 +78,31 @@ test("安定版がないときは GitHub に案内する", async ({ page }) => {
   );
   await expect(page.getByRole("main").getByText("No downloads for this release")).toBeVisible();
 });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`直接開くと空が広がり、${colorScheme === "light" ? "雲" : "星"}が一つずつ現れる`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "no-preference" });
+    await page.goto("/en/download", { waitUntil: "domcontentloaded" });
+    const sky = page.locator(".download-sky");
+    await page.waitForFunction(
+      (selector) => {
+        const sky = document.querySelector<HTMLElement>(".download-sky");
+        if (!sky || !(Number(sky.style.getPropertyValue("--wipe")) > 0)) return false;
+        if (getComputedStyle(sky).maskImage === "none") return false;
+        const [first, second, third] = document.querySelectorAll<HTMLElement>(selector);
+        return (
+          Number(first.style.opacity) > Number(second.style.opacity) &&
+          Number(second.style.opacity) > Number(third.style.opacity)
+        );
+      },
+      colorScheme === "light" ? ".clouds svg" : ".stars i",
+    );
+    await expect(sky).toHaveCSS("mask-image", "none");
+    await expect(page.locator("[data-card] > .bubbles")).toHaveCount(0);
+  });
+}
 
 test("見出しの途中で動きを減らすと、すべての文字が静止表示に戻る", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });

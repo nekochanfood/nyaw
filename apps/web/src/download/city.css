@@ -7,14 +7,13 @@
   overflow: clip;
   color: var(--neutral-text);
 }
-.download-sky {
+.download-weather {
   grid-area: 1 / 1 / 4 / 2;
   display: grid;
   grid-template-rows: subgrid;
   pointer-events: none;
   overflow: clip;
   z-index: -1;
-  background-color: var(--card);
 }
 .clouds,
 .stars {
@@ -189,9 +188,6 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .download-sky {
-    transition: background-color 1s ease-in-out;
-  }
   .download-main h1 {
     transition: color 0.28s 0.2s;
   }

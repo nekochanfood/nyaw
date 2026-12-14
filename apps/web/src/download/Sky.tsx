@@ -11,7 +11,6 @@ const clouds = [
   [68, 30, 8],
   [90, 70, 10],
 ];
-const starRows = 3;
 const starsPerRow = 14;
 
 // 昼（ライト）は雲、夜（ダーク）は星。見えない側は CSS の light-dark() で透明にする。
@@ -27,19 +26,14 @@ export function Sky({ seed }: { seed: number }) {
       el.querySelectorAll(theme === "dark" ? ".stars i" : ".clouds svg"),
     ).filter((item) => item.getClientRects().length);
     const count = items.length / 2;
-    // 星は各段から 1 個ずつ、雲は最大 3 個ずつ。2 周分で同じ順序を使う。
-    const steps = Math.ceil(count / starRows);
-    const times = Array.from({ length: steps }, (_, i) => (560 * i) / Math.max(1, steps - 1));
-    const delays =
-      theme === "dark"
-        ? Array.from({ length: starRows }, () => utils.shuffle([...times])).flat()
-        : utils.shuffle(Array.from({ length: count }, (_, i) => times[Math.floor(i / starRows)]));
+    // 2 周分の順番をそろえ、個数にかかわらず最後の 1 個を 560ms 後に出す。
+    const interval = 560 / Math.max(1, count - 1);
     const enter = animate(items, {
       autoplay: false,
       opacity: [0, 1],
       translateX: [Math.min(el.clientWidth * 0.1, 90), 0],
       duration: 1000,
-      delay: (_: unknown, i = 0) => delays[i % count],
+      delay: (_: unknown, i = 0) => (i % count) * interval,
       ease: "outCirc",
     });
     void pageVisible(el).then(() => {
@@ -74,7 +68,7 @@ export function Sky({ seed }: { seed: number }) {
       </svg>
     );
   });
-  const stars = Array.from({ length: starRows * starsPerRow }, (_, i) => (
+  const stars = Array.from({ length: 3 * starsPerRow }, (_, i) => (
     <i
       key={i}
       style={
@@ -88,7 +82,7 @@ export function Sky({ seed }: { seed: number }) {
     />
   ));
   return (
-    <div ref={ref} className="download-sky" aria-hidden>
+    <div ref={ref} className="download-weather" aria-hidden>
       <div className="clouds">
         <div>{cloudShapes}</div>
         <div>{cloudShapes}</div>

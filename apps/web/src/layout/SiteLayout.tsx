@@ -54,6 +54,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         className={cx(
           "frame-x relative isolate flex min-h-(--frame-height) flex-col",
           landing && "brand-wipe",
+          download && "download-sky",
           branded
             ? "overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]"
             : "overflow-y-clip",

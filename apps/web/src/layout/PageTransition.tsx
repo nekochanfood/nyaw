@@ -3,9 +3,11 @@ import { animate, createTimeline } from "animejs";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
+import { waitForBubbles } from "@/bubbles/intro";
 import { isDocsPath } from "@/docs/path";
 import { handOffLanding } from "@/about/handoff";
 import { isLocale } from "@/i18n/config";
+import { circInOut, SWEEP_MS } from "@/layout/brandWipe";
 import { useLoadingDone } from "@/layout/Loading";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { waitSettled } from "@/motion/stage";
@@ -47,6 +49,25 @@ function progress(line: HTMLElement | null, bar: HTMLElement | null) {
   };
 }
 
+/** ロゴと同時に丸をイントロの軌道で外へ戻し、すべての丸が出るまで次のページを待たせる。 */
+async function leaveLanding(el: HTMLElement) {
+  const card = el.closest<HTMLElement>("[data-card]")!;
+  const bubbles = card.querySelector<HTMLElement>(".bubbles");
+  if (bubbles) bubbles.dataset.bubblesOut = "";
+  const exit = animate(el.querySelectorAll("[data-landing-logo]"), {
+    opacity: { to: 0, ease: "linear" },
+    y: -36,
+    scale: 0.9,
+    duration: 1400,
+    ease: "out(2)",
+  });
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const finish = () => exit.complete();
+  motion.addEventListener("change", finish);
+  await Promise.all([exit, waitForBubbles()]);
+  motion.removeEventListener("change", finish);
+}
+
 /**
  * ページの出入りの動き。遷移の前に今のページをフェードアウトし、次のページの描画が落ち着いてからフェードインする。
  */
@@ -58,7 +79,7 @@ export function PageTransition({ children }: { children: ReactNode }) {
   const lineRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const finishProgress = useRef(() => {});
-  const first = useRef(true);
+  const previous = useRef<string | null>(null);
 
   // 出る: ページを替える移動（リンク、戻る・進む）を、フェードアウトが終わるまで止めておく
   useLayoutEffect(
@@ -72,6 +93,28 @@ export function PageTransition({ children }: { children: ReactNode }) {
           if (el && !reducedMotion()) {
             // フェードアウトと同じ時間をかけて、ページの先頭へ滑らかに戻る。次のページは先頭から始まる
             scrollToTop(FADE_MS);
+            if (
+              page(currentLocation.pathname) === "/" &&
+              page(nextLocation.pathname) === "/download"
+            ) {
+              // 読み込みが遅くても、配布情報を待つ間はロゴと水玉を残す。
+              const locale = nextLocation.pathname.split("/")[1];
+              await Promise.all([
+                router
+                  .preloadRoute({ to: "/$locale/download", params: { locale } })
+                  .catch(() => {}),
+                animate(el.querySelectorAll("[data-landing-bottom]"), {
+                  opacity: 0,
+                  y: 40,
+                  duration: FADE_MS,
+                  ease: "inOutCirc",
+                }),
+              ]);
+              if (!el.isConnected || page(router.state.location.pathname) !== "/") return true;
+              if (!reducedMotion()) await leaveLanding(el);
+              el.style.opacity = "0";
+              return false;
+            }
             // ランディングページから About ページへは、本文のカードを残したまま下の見出しとボタンだけを下へフェードし、
             // About ページがカードをパネルに変えて引き継ぐ（about/handoff.ts）
             if (
@@ -102,30 +145,60 @@ export function PageTransition({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!loaded || !el) return;
-    const isFirst = first.current;
-    first.current = false;
-    if (!isFirst) scrollToTop();
-    // 引き継いだページ（[data-handoff]）は、フェードせずに自分で出てくる
-    if (reducedMotion() || (!isFirst && el.querySelector("[data-handoff]"))) {
+    const from = previous.current;
+    previous.current = key;
+    if (from) scrollToTop();
+    if (reducedMotion()) {
+      el.style.opacity = "1";
+      el.style.transform = "none";
       finishProgress.current();
       return;
     }
+    // About はランディングのカードを引き継いで自分で出てくる。
+    if (from && el.querySelector("[data-handoff]")) {
+      finishProgress.current();
+      return;
+    }
+    // ランディングから移るときはカードの色を保ち、空の塗り替えを省く。
+    const sky = key === "/download" && from !== "/" ? el.closest<HTMLElement>("[data-card]") : null;
+    if (sky) sky.dataset.reveal = "";
+    const clearMask = () => {
+      if (!sky) return;
+      delete sky.dataset.reveal;
+      sky.style.removeProperty("--wipe");
+    };
     el.style.opacity = "0";
     const abort = new AbortController();
-    let anim: ReturnType<typeof animate> | undefined;
+    let anim: ReturnType<typeof createTimeline> | undefined;
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const finish = () => anim?.complete();
+    motion.addEventListener("change", finish);
     void waitSettled(router, abort.signal).then(() => {
       finishProgress.current();
-      // ダウンロードの街と本文はそれぞれのタイミングで入る。空は動かさない
-      anim = animate(el, {
-        opacity: [0, 1],
-        y: [key === "/download" ? 0 : 40, 0],
-        duration: FADE_MS,
-        ease: "out(2)",
-      });
+      anim = createTimeline({ autoplay: false, onComplete: clearMask });
+      if (sky) {
+        // ランディングのロゴと同じ時間と緩急で、カードの中央から空を広げる。
+        anim.add(sky, { "--wipe": [0, 1], duration: SWEEP_MS, ease: circInOut }, 0);
+      }
+      // 空が広がり始めたところで街と本文を入れる。ページ全体は縦に動かさない。
+      anim.add(
+        el,
+        {
+          opacity: [0, 1],
+          y: [key === "/download" ? 0 : 40, 0],
+          duration: FADE_MS,
+          ease: "out(2)",
+        },
+        sky ? SWEEP_MS * 0.5 : 0,
+      );
+      if (motion.matches) anim.complete();
+      else anim.play();
     });
     return () => {
+      motion.removeEventListener("change", finish);
       abort.abort();
       anim?.cancel();
+      clearMask();
     };
   }, [key, loaded, router]);
 

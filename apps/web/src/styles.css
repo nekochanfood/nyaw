@@ -138,7 +138,8 @@
     var(--std-card) calc(var(--wipe) * 100%)
   );
 }
-.brand-mask {
+.brand-mask,
+.download-sky[data-reveal] {
   mask-image: radial-gradient(
     circle farthest-corner at 50% 50%,
     #000 calc(var(--wipe) * 100%),

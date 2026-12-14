@@ -100,7 +100,8 @@ html:not(.motion) [data-loading-bubbles] {
     2.25 秒かける。回る時刻が丸ごとに違うので、カードの外では重なることがあるが、カードの中では重ならない（時間や
     順番の間隔を変えたら確かめ直す）
   */
-  .motion:not([data-bubbles-in]) .bubble {
+  .motion:not([data-bubbles-in]) .bubble,
+  .motion [data-bubbles-out] .bubble {
     rotate: calc(var(--bubble-turn, 1) * -90deg);
     transform: translate(
       calc(var(--from-x) * 300 * var(--u)),
@@ -111,6 +112,13 @@ html:not(.motion) [data-loading-bubbles] {
     transition:
       transform 1.6s cubic-bezier(0.85, 0, 0.15, 1) calc(var(--order) * 50ms),
       rotate 2.25s cubic-bezier(0, 0.55, 0.45, 1) calc(var(--order) * 50ms);
+  }
+  /* ダウンロードへはイントロの逆を倍速で。外側から回り始め、回転と移動の終了をそろえる。 */
+  .motion [data-bubbles-out] .bubble {
+    --delay: calc((var(--last-order) - var(--order)) * 25ms);
+    transition:
+      transform 800ms cubic-bezier(0.85, 0, 0.15, 1) calc(var(--delay) + 325ms),
+      rotate 1125ms cubic-bezier(0.55, 0, 1, 0.45) var(--delay);
   }
 }
 /*

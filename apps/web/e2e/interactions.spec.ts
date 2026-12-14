@@ -120,27 +120,51 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
   // フェードの途中で、空を含むページ全体が縦に動かないことを確かめる
   const entrance = await page.evaluateHandle(() => {
     const offsets: number[] = [];
+    const bubbles = document.querySelector("[data-card] > .bubbles")!;
+    const logo = document.querySelector<HTMLElement>("[data-landing-logo]")!;
+    const state = { parallel: false, escaped: false, repainted: false };
     const observer = new MutationObserver(() => {
+      const sky = document.querySelector<HTMLElement>(".download-sky");
+      if (!sky && bubbles.hasAttribute("data-bubbles-out")) {
+        const opacity = Number(logo.style.opacity);
+        const moving = bubbles.querySelector(".bubble")!.getAnimations().length > 0;
+        if (moving && opacity > 0 && opacity < 1) state.parallel = true;
+        return;
+      }
       const el = document.querySelector<HTMLElement>('[data-page="/download"]');
       if (!el || !(Number(el.style.opacity) > 0 && Number(el.style.opacity) < 1)) return;
       const transform = getComputedStyle(el).transform;
       offsets.push(transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42);
+      if (sky?.hasAttribute("data-reveal")) state.repainted = true;
+    });
+    observer.observe(logo, { attributeFilter: ["style"] });
+    bubbles.addEventListener("transitionend", (event) => {
+      if (
+        (event as TransitionEvent).propertyName === "transform" &&
+        !document.querySelector(".download-sky")
+      )
+        state.escaped = true;
     });
     observer.observe(document.querySelector("[data-page]")!, {
       attributes: true,
       attributeFilter: ["style"],
     });
-    return { offsets, observer };
+    return { offsets, state, observer };
   });
   // フッターのリンクはどの幅でも出る
   await page.getByRole("contentinfo").getByRole("link", { name: "Download" }).click();
   await expect(page).toHaveURL(/\/en\/download$/);
   await waitForShown(page, "/download");
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
-  const offsets = await entrance.evaluate(({ offsets, observer }) => {
+  const { offsets, state } = await entrance.evaluate(({ offsets, state, observer }) => {
     observer.disconnect();
-    return offsets;
+    return { offsets, state };
   });
+  expect(state.parallel).toBe(true);
+  expect(state.escaped).toBe(true);
+  expect(state.repainted).toBe(false);
+  await expect(page.locator(".download-sky")).toHaveCSS("mask-image", "none");
+  await expect(page.locator("[data-card] > .bubbles")).toHaveCount(0);
   expect(offsets.length).toBeGreaterThan(0);
   expect(Math.max(...offsets.map(Math.abs))).toBeLessThan(0.01);
   await expect(page.locator("[data-arrive]").last()).toHaveCSS("opacity", "1");
