@@ -22,7 +22,7 @@ const release = (tag: string, build: number | null, extra: Partial<GitHubRelease
   }) satisfies GitHubRelease;
 
 describe("pickReleases", () => {
-  it("安定版はプレリリースを除き、ナイトリーは含めて、ビルド番号が最大のものを選ぶ", () => {
+  it("安定版はプレリリースを除き、ビルド番号が最大のものを選ぶ", () => {
     // API の並び（作成順）とビルド番号の順が食い違っても、ビルド番号で決める
     const picked = pickReleases([
       release("v2026.0.4", 900),
@@ -31,7 +31,6 @@ describe("pickReleases", () => {
       release("v2026.0.3", 800),
     ]);
     expect(picked.stable?.tag).toBe("v2026.0.4");
-    expect(picked.nightly?.tag).toBe("v2026.0.5-beta.3");
   });
 
   it("リリース本文の最後のビルド番号を使う", () => {
@@ -40,12 +39,6 @@ describe("pickReleases", () => {
       release("v2026.0.5", 9, { body: "例: <!-- nyaw-build: 1 -->\n<!-- nyaw-build: 9 -->" }),
     ]);
     expect(picked.stable?.tag).toBe("v2026.0.5");
-    expect(picked.nightly?.tag).toBe("v2026.0.5");
-  });
-
-  it("ナイトリーは、安定版が新しければ安定版になる", () => {
-    const picked = pickReleases([release("v2026.0.5", 1100), release("v2026.0.5-beta.3", 1010)]);
-    expect(picked.nightly?.tag).toBe("v2026.0.5");
   });
 
   it("下書きと未公開を除き、ビルド番号がなければ API の並びで先のものを選ぶ", () => {

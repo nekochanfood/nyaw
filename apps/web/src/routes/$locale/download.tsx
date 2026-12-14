@@ -1,14 +1,9 @@
 import { Menu } from "@base-ui/react/menu";
-import { ToggleGroup } from "@base-ui/react/toggle-group";
-import { Toggle } from "@base-ui/react/toggle";
 import { ArrowSquareOut } from "@phosphor-icons/react/dist/csr/ArrowSquareOut";
 import { BookOpen } from "@phosphor-icons/react/dist/csr/BookOpen";
-import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { GithubLogo } from "@phosphor-icons/react/dist/csr/GithubLogo";
-import { MoonStars } from "@phosphor-icons/react/dist/csr/MoonStars";
-import { Sun } from "@phosphor-icons/react/dist/csr/Sun";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { animate, spring, stagger } from "animejs";
+import { animate, stagger } from "animejs";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { getDownloads } from "@/download/getDownloads";
@@ -24,7 +19,6 @@ import { reducedMotion } from "@/motion/reducedMotion";
 import { pageTitle, seo } from "@/seo";
 import { OS_LOGOS } from "@/ui/osLogos";
 import { MenuCaret, MenuPopup } from "@/ui/Popup";
-import type { Presence } from "@/ui/usePopupPresence";
 import { cx, menuItemClass, sectionHeadingClass } from "@/ui/variants";
 
 export const Route = createFileRoute("/$locale/download")({
@@ -42,71 +36,8 @@ export const Route = createFileRoute("/$locale/download")({
   component: Download,
 });
 
-const channels = [
-  { value: "stable", Icon: Sun },
-  { value: "nightly", Icon: MoonStars },
-] as const;
-type Channel = (typeof channels)[number]["value"];
-
 const linkClass =
   "download-link inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-sm font-bold";
-
-/** 一つだけを選ぶ切り替え。選んでいるものを押しても外さない。選択を示す丸い地は、選んだ項目へ滑って移る。波紋は出さない */
-function ChannelSwitch({
-  value,
-  onChange,
-}: {
-  value: Channel;
-  onChange: (value: Channel) => void;
-}) {
-  const t = useT("download");
-  const offset = value === "stable" ? 0 : 100;
-  const previousOffset = useRef(offset);
-  const indicator = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const el = indicator.current;
-    if (!el || previousOffset.current === offset) return;
-    previousOffset.current = offset;
-    if (reducedMotion()) {
-      el.style.transform = `translateX(${offset}%)`;
-      return;
-    }
-    const animation = animate(el, {
-      translateX: `${offset}%`,
-      ease: spring({ stiffness: 1200, damping: 55 }),
-    });
-    return () => {
-      animation.cancel();
-    };
-  }, [offset]);
-
-  return (
-    <ToggleGroup
-      data-no-ripple
-      aria-label={t("channel")}
-      value={[value]}
-      onValueChange={([v]) => v && onChange(v as Channel)}
-      className="channel-switch relative inline-grid shrink-0 auto-cols-fr grid-flow-col rounded-full bg-control-on-background p-1"
-    >
-      {/* 項目の幅はすべて同じなので、自分の幅の整数倍だけずらせば選んだ項目に重なる */}
-      <span
-        ref={indicator}
-        aria-hidden
-        className="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-card"
-      />
-      {channels.map(({ value, Icon }) => (
-        <Toggle
-          key={value}
-          value={value}
-          className="relative inline-flex h-9 cursor-pointer items-center justify-center gap-1 rounded-full px-2 text-xs font-bold whitespace-nowrap hover:bg-neutral-text/5 @xs:text-sm @sm:gap-1.5 @sm:px-3 @max-xs:[&>svg]:hidden"
-        >
-          <Icon aria-hidden weight="fill" className="size-4" />
-          {t(value)}
-        </Toggle>
-      ))}
-    </ToggleGroup>
-  );
-}
 
 function External({ href, children }: { href: string; children: ReactNode }) {
   return (
@@ -118,7 +49,7 @@ function External({ href, children }: { href: string; children: ReactNode }) {
 }
 
 const primaryClass =
-  "download-action relative isolate flex w-full cursor-pointer items-center justify-between gap-[3cqw] overflow-hidden rounded-xl px-[5%] py-[7%] text-left focus-visible:outline-offset-4";
+  "download-action relative isolate flex min-h-[26cqw] w-full cursor-pointer flex-col items-start justify-between gap-[3cqw] overflow-hidden rounded-xl px-[5%] py-[7%] text-left focus-visible:outline-offset-4";
 
 function OsLogo({ os }: { os: Os }) {
   const { viewBox, d } = OS_LOGOS.find((logo) => logo.id === os)!;
@@ -135,7 +66,7 @@ function PackageLabel({ os, release }: { os: Os; release: Release }) {
   return (
     <>
       <ButtonBubbles />
-      <span data-package className="flex min-w-0 items-center gap-[3cqw] [&>svg]:size-[8.5cqw]">
+      <span className="contents [&>svg]:size-[8.5cqw]">
         <OsLogo os={os} />
         <span className="flex min-w-0 flex-col gap-1 leading-tight">
           <span className="text-[5.3cqw] font-bold tracking-tight whitespace-nowrap">
@@ -148,25 +79,14 @@ function PackageLabel({ os, release }: { os: Os; release: Release }) {
   );
 }
 
-const linuxMenuPresence: Presence = {
-  axis: "y",
-  offset: -22,
-  enter: 1000,
-  exit: 500,
-  enterEase: "outCirc",
-  exitEase: "inCirc",
-};
-
 function LinuxDownload({
   packages,
   release,
   primary,
-  nightly,
 }: {
   packages: ReturnType<typeof linuxPackages>;
   release: Release;
   primary: boolean;
-  nightly: boolean;
 }) {
   const t = useT("download");
   const [open, setOpen] = useState(false);
@@ -180,7 +100,7 @@ function LinuxDownload({
         {primary ? (
           <>
             <PackageLabel os="linux" release={release} />
-            <MenuCaret open={open} className="text-[9cqw]" />
+            <MenuCaret open={open} className="absolute top-[7%] right-[5%] text-[9cqw]" />
           </>
         ) : (
           <>
@@ -192,8 +112,6 @@ function LinuxDownload({
       </Menu.Trigger>
       <MenuPopup
         open={open}
-        presence={linuxMenuPresence}
-        brandScheme={nightly ? "dark" : "light"}
         className="linux-menu max-h-(--available-height) min-w-56 scroll-py-2 overflow-y-auto overscroll-contain"
       >
         {packages.map(({ name, asset, distro }) => (
@@ -212,7 +130,7 @@ function LinuxDownload({
   );
 }
 
-function ReleaseDetails({ release, os, nightly }: { release: Release; os: Os; nightly: boolean }) {
+function ReleaseDetails({ release, os }: { release: Release; os: Os }) {
   const t = useT("download");
   const installer = windowsInstaller(release);
   const packages = linuxPackages(release);
@@ -228,18 +146,14 @@ function ReleaseDetails({ release, os, nightly }: { release: Release; os: Os; ni
         <>
           <OsLogo os="windows" />
           Windows
-          <DownloadSimple aria-hidden weight="bold" />
         </>
       ) : (
-        <>
-          <PackageLabel os="windows" release={release} />
-          <DownloadSimple aria-hidden weight="bold" className="size-[10cqw] shrink-0" />
-        </>
+        <PackageLabel os="windows" release={release} />
       )}
     </a>
   );
   const linux = packages.length > 0 && (
-    <LinuxDownload packages={packages} release={release} primary={linuxFirst} nightly={nightly} />
+    <LinuxDownload packages={packages} release={release} primary={linuxFirst} />
   );
   return (
     <>
@@ -266,9 +180,9 @@ function ReleaseDetails({ release, os, nightly }: { release: Release; os: Os; ni
   );
 }
 
-function DownloadTitle({ nightly }: { nightly: boolean }) {
+function DownloadTitle() {
   const t = useT("download");
-  const title = t(nightly ? "nightly_title" : "title");
+  const title = t("title");
   const ref = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -277,8 +191,8 @@ function DownloadTitle({ nightly }: { nightly: boolean }) {
       autoplay: false,
       y: ["100%", "0%"],
       opacity: [0, 1],
-      duration: 1000,
-      delay: stagger(24),
+      duration: 500,
+      delay: stagger(100),
       ease: "outCirc",
     });
     void pageVisible(el).then(() => {
@@ -293,7 +207,6 @@ function DownloadTitle({ nightly }: { nightly: boolean }) {
     <h1
       ref={ref}
       aria-label={title}
-      data-night-title={t("nightly_title")}
       className={cx(sectionHeadingClass, "download-title grid items-end text-balance")}
     >
       <span aria-hidden className="col-start-1 row-start-1">
@@ -319,16 +232,14 @@ function Download() {
   const { os, releases, skySeed } = Route.useLoaderData();
   const t = useT("download");
   const locale = useLocale();
-  const [channel, setChannel] = useState<Channel>("stable");
-  const release = releases?.[channel];
-  const nightly = channel === "nightly";
+  const release = releases?.stable;
   const ref = useCityIntro();
   return (
-    <div className="download" ref={ref} data-nightly={nightly ? "" : undefined}>
-      <Sky nightly={nightly} seed={skySeed} />
+    <div className="download" ref={ref}>
+      <Sky seed={skySeed} />
       <div className="download-main">
         <div data-arrive>
-          <DownloadTitle nightly={nightly} />
+          <DownloadTitle />
           <div className="download-guides mt-4 flex flex-wrap justify-center gap-2">
             <Link
               to="/$locale/docs/$"
@@ -345,14 +256,11 @@ function Download() {
           data-arrive
           className="download-options @container flex w-full min-w-0 max-w-96 flex-col items-center gap-3"
         >
-          {(releases?.stable || releases?.nightly) && (
-            <ChannelSwitch value={channel} onChange={setChannel} />
-          )}
           {release ? (
-            <ReleaseDetails os={os} release={release} nightly={nightly} />
+            <ReleaseDetails os={os} release={release} />
           ) : (
             <>
-              <a href={RELEASES_URL} data-no-ripple className={cx(primaryClass, "font-bold")}>
+              <a href={RELEASES_URL} data-no-ripple className={cx(primaryClass, "flex-row! items-center! font-bold")}>
                 <ButtonBubbles />
                 <GithubLogo aria-hidden weight="fill" className="size-7" />
                 {t("github_download")}

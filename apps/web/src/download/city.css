@@ -1,12 +1,3 @@
-/* サイトのテーマから切り離す。Portal に出すメニューにも同じ配色を渡す。 */
-[data-card]:has(.download),
-.download {
-  color-scheme: light;
-}
-[data-card]:has(.download[data-nightly]),
-.download[data-nightly] {
-  color-scheme: dark;
-}
 .download {
   container: download / inline-size;
   display: grid;
@@ -16,33 +7,20 @@
   overflow: clip;
   color: var(--neutral-text);
 }
-.download-sky,
-.sky-panel {
+.download-sky {
   grid-area: 1 / 1 / 4 / 2;
   display: grid;
   grid-template-rows: subgrid;
   pointer-events: none;
-}
-.download-sky {
   overflow: clip;
   z-index: -1;
   background-color: var(--card);
 }
-.sky-panel {
-  overflow: clip;
-}
-.night {
-  transform: translateX(100%);
-}
 .clouds,
-.stars,
-.orbit {
+.stars {
   grid-area: 1 / 1;
   position: relative;
   min-height: clamp(5rem, 13cqw, 23svh);
-}
-.clouds,
-.stars {
   display: flex;
   width: 200%;
 }
@@ -51,36 +29,20 @@
   position: relative;
   width: 50%;
 }
-.celestial {
-  position: absolute;
-  right: 10%;
-  top: 52%;
-  translate: 0 -50%;
-  width: clamp(3.25rem, 10cqw, 17svh);
-  aspect-ratio: 1;
-}
-.celestial + .celestial {
-  opacity: 0;
-}
-.sun,
-.moon {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  corner-shape: round;
-}
-.sun {
-  background: #ffca5b;
-}
 .clouds svg,
 .stars i {
   position: absolute;
-  transform: translate(-50%, -50%);
+  translate: -50% -50%;
+}
+/* 昼は雲だけ、夜は星だけ。サイトのテーマの light-dark() で、見えない側を透明にする */
+.clouds svg {
+  fill: light-dark(#dce0e8, transparent);
 }
 .stars i {
   width: clamp(2px, 0.36cqw, 6px);
   aspect-ratio: 1;
   border-radius: 50%;
+  background-color: light-dark(transparent, var(--star));
 }
 .stars i:nth-child(5n) {
   width: clamp(8px, 1.25cqw, 24px);
@@ -108,31 +70,31 @@
   display: block;
 }
 
+/* Catppuccin Latte（明）と Frappe（暗）の overlay と subtext。奥の街は背景の base へ寄せる。 */
 .city-near .block-0 {
-  fill: light-dark(#99ade0, #6673a6);
+  fill: light-dark(#8c8fa1, #838ba7);
 }
 .city-near .block-1 {
-  fill: light-dark(#a1b7e7, #707fb4);
+  fill: light-dark(#9ca0b0, #949cbb);
 }
 .city-near .block-2 {
-  fill: light-dark(#8ea4d7, #61709f);
+  fill: light-dark(#7c7f93, #737994);
 }
 .city-far .block-0 {
-  fill: light-dark(#d6def2, #3e4463);
+  fill: light-dark(color-mix(in oklab, #9ca0b0, #eff1f5 55%), color-mix(in oklab, #737994, #303446 55%));
 }
 .city-far .block-1 {
-  fill: light-dark(#ccd8ef, #454c6a);
+  fill: light-dark(color-mix(in oklab, #9ca0b0, #eff1f5 45%), color-mix(in oklab, #737994, #303446 45%));
 }
 .city-far .block-2 {
-  fill: light-dark(#dbe3f5, #3b415d);
+  fill: light-dark(color-mix(in oklab, #9ca0b0, #eff1f5 65%), color-mix(in oklab, #737994, #303446 65%));
 }
 .city-near .window {
-  fill: light-dark(#667fbd, #323959);
+  fill: light-dark(#5c5f77, #303446);
 }
 .city-near .window.lit {
-  fill: light-dark(#708ac6, #ffdf97);
+  fill: light-dark(#6c6f85, #e5c890);
 }
-
 /* assets/logos/Logo_Full_{Light,Dark}.svg の地、輪郭、2 色の丸。 */
 .download-action {
   --logo-fill: light-dark(#f0f1f4, #949cbb);
@@ -141,7 +103,7 @@
   --logo-soft: light-dark(#e6e9ef, #737994);
   background-color: var(--logo-fill);
   border: clamp(3px, 1cqw, 5px) solid var(--logo-stroke);
-  color: light-dark(#4c4f69, #0e1018);
+  color: var(--logo-stroke);
 }
 .download-dot {
   background-color: var(--logo-strong);
@@ -173,12 +135,6 @@
   gap: 1.5rem;
   border-radius: 999px;
   corner-shape: round;
-}
-/* 長い方の見出しの高さを確保し、切り替えてもボタンの位置を保つ。 */
-.download-title::before {
-  content: attr(data-night-title);
-  grid-area: 1 / 1;
-  visibility: hidden;
 }
 .download-main {
   grid-area: 2/1;
@@ -216,7 +172,7 @@
       gap: 0.75rem;
     }
     .download-links {
-      justify-content: space-between;
+      justify-content: center;
     }
   }
 }
@@ -233,10 +189,7 @@
   }
   .download-link,
   .download-action,
-  .download-dot,
-  .channel-switch,
-  .channel-switch span,
-  .channel-switch button {
+  .download-dot {
     transition:
       background-color 0.28s ease,
       border-color 0.28s ease,
@@ -249,22 +202,14 @@
 }
 @container (max-width:45rem) {
   .clouds,
-  .stars,
-  .orbit {
+  .stars {
     min-height: clamp(4.25rem, 19cqw, 7rem);
   }
-  .celestial {
-    width: clamp(3rem, 14cqw, 5rem);
-  }
   .clouds svg {
-    transform: translate(-50%, -50%) scale(1.24);
+    scale: 1.24;
   }
   .clouds svg:last-child {
     display: none;
-  }
-  .channel-switch button {
-    height: 2rem;
-    font-size: 0.8125rem;
   }
   .download-link {
     min-height: 2.375rem;
@@ -299,12 +244,8 @@
 }
 @media (max-height: 37rem) {
   .clouds,
-  .stars,
-  .orbit {
+  .stars {
     min-height: 3.25rem;
-  }
-  .celestial {
-    width: 2.5rem;
   }
   .download-main {
     padding-block: 0 0.5rem;

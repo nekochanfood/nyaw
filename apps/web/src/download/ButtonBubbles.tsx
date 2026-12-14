@@ -42,8 +42,8 @@ export function ButtonBubbles() {
       flow.play();
       ramp = animate(speed, {
         value: hover ? 1 : 0,
-        duration: burst ? 500 : 1000,
-        ease: burst ? "outCirc" : "inOutCirc",
+        duration: 500,
+        ease: "inOutCirc",
         onUpdate: () => {
           flow.speed = Math.max(0.001, speed.value);
         },

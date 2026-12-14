@@ -48,7 +48,6 @@ describe("getDownloads", () => {
 
     expect((await getDownloads()).releases).toMatchObject({
       stable: { tag: "stable-new" },
-      nightly: { tag: "stable-new" },
     });
     expect(fetch.mock.calls.slice(1).map(([url]) => url)).toEqual([page2, page3]);
     expect(put.mock.calls[0][1].headers.get("cache-control")).toBe("max-age=600");

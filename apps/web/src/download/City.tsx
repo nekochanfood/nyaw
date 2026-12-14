@@ -4,19 +4,35 @@ import { useId, useLayoutEffect, useRef } from "react";
 import { pageVisible } from "@/layout/IntroLogo";
 import { reducedMotion } from "@/motion/reducedMotion";
 
-// 左端、幅、高さ。横幅 1200 の街を奥と手前に一周ずつ描く。
-const near = [
-  [0, 86, 198],
-  [97, 130, 105],
-  [239, 77, 158],
-  [325, 120, 213],
-  [455, 155, 131],
-  [622, 89, 156],
-  [722, 116, 83],
-  [850, 95, 144],
-  [957, 125, 212],
-  [1094, 95, 115],
+const PANE = 17;
+const PITCH = 30;
+const PERIOD = 1200;
+const RADIUS = 10;
+
+// 手前の建物は、窓の列数と高さ。幅は窓の列数と角丸から決まる。
+const nearColumns = [
+  [3, 198],
+  [4, 105],
+  [2, 158],
+  [4, 213],
+  [5, 131],
+  [3, 156],
+  [3, 83],
+  [3, 144],
+  [4, 212],
+  [3, 115],
 ];
+const nearWidths = nearColumns.map(([columns]) => 2 * RADIUS + PANE + (columns - 1) * PITCH);
+// 建物の間隔は、一周がちょうど PERIOD になるよう均等に割る。
+const nearGap = (PERIOD - nearWidths.reduce((a, b) => a + b, 0)) / nearColumns.length;
+const near = nearColumns.map(([columns, height], i) => [
+  nearWidths.slice(0, i).reduce((a, b) => a + b, 0) + nearGap * i,
+  nearWidths[i],
+  height,
+  columns,
+]);
+
+// 左端、幅、高さ。横幅 1200 の奥の街は窓を持たない。
 const far = [
   [0, 143, 122],
   [140, 73, 176],
@@ -33,23 +49,22 @@ const far = [
   [1145, 55, 153],
 ];
 
-function Block({ width, height, index }: { width: number; height: number; index: number }) {
-  const pane = 17;
-  const pitch = 30;
-  const columns = Math.floor((width - 4) / pitch);
-  const rows = Math.floor((height - 4) / pitch);
-  const left = (width - (columns - 1) * pitch - pane) / 2;
-  const top = (height - (rows - 1) * pitch - pane) / 2;
+function Block({ columns, height, index }: { columns: number; height: number; index: number }) {
+  const width = 2 * RADIUS + PANE + (columns - 1) * PITCH;
+  // 建物の縁から窓までの余白は、上も左右も角丸の半径に等しい。登場時に行き過ぎて見える下の部分（height + 50）にも窓を置く。
+  const left = RADIUS;
+  const top = RADIUS;
+  const rows = Math.ceil((height + 50 - top) / PITCH);
   return (
     <>
-      <rect width={width} height={height + 50} rx={index % 3 === 1 ? 16 : 10} />
+      <rect width={width} height={height + 50} rx={RADIUS} />
       {Array.from({ length: rows * columns }, (_, n) => (
         <rect
           key={n}
-          x={left + pitch * (n % columns)}
-          y={top + pitch * Math.floor(n / columns)}
-          width={pane}
-          height={pane}
+          x={left + PITCH * (n % columns)}
+          y={top + PITCH * Math.floor(n / columns)}
+          width={PANE}
+          height={PANE}
           rx="3"
           className={(n * 13 + index * 7 + n * n) % 17 < 6 ? "window lit" : "window"}
         />
@@ -66,11 +81,11 @@ export function City() {
         <div key={layer} className="streets">
           <svg viewBox="0 0 2400 260">
             <g id={id + layer} className={layer ? "city-near" : "city-far"}>
-              {row.map(([x, width, height], i) => (
+              {row.map(([x, width, height, columns = 0], i) => (
                 <g key={x} transform={`translate(${x} ${260 - height})`}>
                   <g data-building={x} className={`block-${i % 3}`}>
                     {layer ? (
-                      <Block width={width} height={height} index={i} />
+                      <Block columns={columns} height={height} index={i} />
                     ) : (
                       <rect width={width} height={height + 50} rx="10" />
                     )}
@@ -116,20 +131,28 @@ export function useCityIntro() {
           delay: stagger(85, { start: 110 }),
           ease: "outCirc",
         });
-        // 横に流れる親と、切り替えで動く天体の transform から登場の動きを分ける。
-        const entrance = { autoplay: false, opacity: [0, 1], duration: 1000, ease: "outCirc" };
-        const clouds = animate(el.querySelectorAll(".clouds > div"), {
-          ...entrance,
-          x: ["14%", "0%"],
+        // 雲は左から順に 1 つずつ現れる。横に流れる親の transform とは別に、個々の雲を動かす。
+        // 2 周分の同じ並びを描いているので、番号は雲の数で割った余りで揃える。
+        const cloudCount = el.querySelectorAll(".clouds > div:first-child svg").length;
+        const clouds = animate(el.querySelectorAll(".clouds svg"), {
+          autoplay: false,
+          opacity: [0, 1],
+          x: ["-40%", "0%"],
+          duration: 1000,
+          delay: (_: unknown, i = 0) => (i % cloudCount) * 140,
+          ease: "outCirc",
         });
-        const orbit = animate(el.querySelector(".orbit")!, {
-          ...entrance,
-          y: ["55%", "0%"],
+        const stars = animate(el.querySelectorAll(".stars > div"), {
+          autoplay: false,
+          opacity: [0, 1],
+          x: ["14%", "0%"],
+          duration: 1000,
+          ease: "outCirc",
         });
         void pageVisible(el).then(() => {
           if (!el.isConnected || rise.cancelled || reducedMotion()) return;
           clouds.play();
-          orbit.play();
+          stars.play();
           rise.play();
           content.play();
         });
