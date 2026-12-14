@@ -115,8 +115,9 @@ test("どのページも、帯の内側は高さから作る 3:2 になり、幅
     // 内側の高さは、画面の高さから、上の帯（4rem）と下の帯（12px）を除いた値
     await page.setViewportSize({ width: 1200, height: 900 });
     await gotoStill(page, path);
-    // 3:2 の幅（824 × 1.5 = 1236）が、画面の幅から左右の帯（12px ずつ）を除いた幅（1176）に足りない
-    expect(await width(), path).toBe(1176);
+    // 3:2 の幅（824 × 1.5 = 1236）が、画面の幅から左右の帯（12px ずつ）を除いた幅（1176）に足りない。
+    // gotoStill は load を待たないので、組み終わる前に一度だけ測らず、幅がそろうまで待つ
+    await expect.poll(width, path).toBe(1176);
     // 画面の幅が足りれば 3:2。大きな画面でも、幅を上限では切らない
     await page.setViewportSize({ width: 1600, height: 900 });
     await expect.poll(width, path).toBe(1236);
