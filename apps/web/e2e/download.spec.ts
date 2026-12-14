@@ -76,6 +76,33 @@ test("安定版とナイトリーの配布物を切り替えられる", async ({
   await expect(windows).toHaveAttribute("href", "/stable-setup.exe");
 });
 
+test("配信チャンネルの切り替え中に動きを減らすと選択位置に止まる", async ({ page }) => {
+  await page.clock.install();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openDownload(page, "windows", { stable, nightly });
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
+
+  const group = page.getByRole("group", { name: "Release channel" });
+  const indicator = group.locator(":scope > span[aria-hidden]");
+  const position = () =>
+    indicator.evaluate(
+      (el) => new DOMMatrix(getComputedStyle(el).transform).e / el.getBoundingClientRect().width,
+    );
+  await group.getByRole("button", { name: "Nightly" }).dispatchEvent("click");
+  await page.clock.runFor(64);
+  const inFlight = await position();
+  expect(inFlight).toBeGreaterThan(0);
+  expect(inFlight).toBeLessThan(1);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(position).toBeCloseTo(1);
+  await page.clock.runFor(64);
+  expect(await position()).toBeCloseTo(1);
+
+  await group.getByRole("button", { name: "Stable" }).dispatchEvent("click");
+  await expect.poll(position).toBeCloseTo(0);
+});
+
 test("安定版がないときはナイトリーを表示する", async ({ page }) => {
   await openDownload(page, "windows", { stable: null, nightly });
   await expect(page.getByRole("button", { name: "Nightly" })).toHaveAttribute(

@@ -19,7 +19,6 @@ import { linuxPackages, type Os, type Release, windowsInstaller } from "@/downlo
 import { translate, useLocale, useT } from "@/i18n/index";
 import { pageVisible } from "@/layout/IntroLogo";
 import { RELEASES_URL } from "@/links";
-import { reducedMotion } from "@/motion/reducedMotion";
 import { pageTitle, seo } from "@/seo";
 import { OS_LOGOS } from "@/ui/osLogos";
 import { MenuCaret, MenuPopup } from "@/ui/Popup";
@@ -66,15 +65,26 @@ function ChannelSwitch({
     const el = indicator.current;
     if (!el || previousOffset.current === offset) return;
     previousOffset.current = offset;
-    if (reducedMotion()) {
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const snap = () => {
       el.style.transform = `translateX(${offset}%)`;
+    };
+    if (motion.matches) {
+      snap();
       return;
     }
     const animation = animate(el, {
       translateX: `${offset}%`,
       ease: spring({ stiffness: 1200, damping: 55 }),
     });
+    const onMotionChange = (event: MediaQueryListEvent) => {
+      if (!event.matches) return;
+      animation.cancel();
+      snap();
+    };
+    motion.addEventListener("change", onMotionChange);
     return () => {
+      motion.removeEventListener("change", onMotionChange);
       animation.cancel();
     };
   }, [offset]);
