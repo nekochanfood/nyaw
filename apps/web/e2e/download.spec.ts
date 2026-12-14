@@ -54,16 +54,22 @@ test("ダウンロードページは安定版の配布物を表示する", async
       .last()
       .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
   await linux.click();
-  const centers = await page
-    .locator(".download-action, .download-platform, .linux-menu")
-    .evaluateAll((els) =>
+  // メニューはクリックの後に挿入されて位置が決まるので、出るまで待ってから測る
+  await expect(page.getByRole("menu")).toBeVisible();
+  const centers = () =>
+    page.locator(".download-action, .download-platform, .linux-menu").evaluateAll((els) =>
       els.map((el) => {
         const { x, width } = el.getBoundingClientRect();
         return x + width / 2;
       }),
     );
-  expect(centers).toHaveLength(3);
-  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+  await expect.poll(async () => (await centers()).length).toBe(3);
+  await expect
+    .poll(async () => {
+      const xs = await centers();
+      return Math.max(...xs) - Math.min(...xs);
+    })
+    .toBeLessThan(1);
   await expect.poll(direction).toBeCloseTo(-1);
   await expect(page.getByRole("menuitem").first()).toHaveAttribute("href", "/stable.AppImage");
   await page.keyboard.press("Escape");
