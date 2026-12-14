@@ -108,6 +108,29 @@ for (const motion of ["no-preference", "reduce"] as const) {
   });
 }
 
+test("見出しの途中で動きを減らすと、すべての文字が静止表示に戻る", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openDownload(page, "windows");
+  await page.getByRole("button", { name: "Nightly" }).click();
+  await page.waitForFunction(() => {
+    const letter = document.querySelector<HTMLElement>(".download-title [data-letter]");
+    const opacity = Number(letter?.style.opacity);
+    return opacity > 0 && opacity < 1;
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const letters = page.locator(".download-title [data-letter]");
+  await expect
+    .poll(() =>
+      letters.evaluateAll((elements) =>
+        elements.every((letter) => {
+          const style = getComputedStyle(letter);
+          return style.opacity === "1" && style.transform === "none";
+        }),
+      ),
+    )
+    .toBe(true);
+});
+
 test("空が動いている途中で動きを減らすと、夜の位置で止まる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await openDownload(page, "windows");

@@ -151,8 +151,8 @@ function PackageLabel({ os, release }: { os: Os; release: Release }) {
 const linuxMenuPresence: Presence = {
   axis: "y",
   offset: -22,
-  enter: 1000,
-  exit: 500,
+  enter: "normal",
+  exit: "quick",
   enterEase: "outCirc",
   exitEase: "inCirc",
 };
@@ -272,7 +272,9 @@ function DownloadTitle({ nightly }: { nightly: boolean }) {
   const ref = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || reducedMotion()) return;
+    if (!el) return;
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    if (motion.matches) return;
     const slide = animate(el.querySelectorAll("[data-letter]"), {
       autoplay: false,
       y: ["100%", "0%"],
@@ -281,11 +283,23 @@ function DownloadTitle({ nightly }: { nightly: boolean }) {
       delay: stagger(24),
       ease: "outCirc",
     });
+    let reverted = false;
+    const revert = () => {
+      if (reverted) return;
+      reverted = true;
+      slide.revert();
+    };
+    const onMotionChange = (event: MediaQueryListEvent) => {
+      if (event.matches) revert();
+    };
+    motion.addEventListener("change", onMotionChange);
     void pageVisible(el).then(() => {
-      if (el.isConnected && !slide.cancelled) slide.play();
+      if (motion.matches) revert();
+      else if (el.isConnected && !reverted) slide.play();
     });
     return () => {
-      slide.revert();
+      motion.removeEventListener("change", onMotionChange);
+      revert();
     };
   }, [title]);
 
