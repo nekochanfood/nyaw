@@ -63,7 +63,7 @@ Time budgets are enforced in wall-clock time via interrupt hooks, so `pcall` can
 </Details>
 
 <Callout type="idea" title="Clipping long strings safely">
-  Strings over 4096 bytes (such as long media titles) fail UI validation and stop the plugin. Clip dynamic text on a UTF-8 character boundary to 4096 bytes or fewer before passing it to `ui.text` or `ui.button`, as in the bundled `now-playing` plugin.
+  Strings over 4096 bytes (such as long media titles) fail UI validation and stop the plugin. Clip dynamic text on a UTF-8 character boundary to 4096 bytes or fewer before passing it to `ui.text` or `ui.button`, as in the [`now-playing` example](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/now-playing/init.luau).
 </Callout>
 
 ## Errors and recovery

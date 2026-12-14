@@ -10,23 +10,11 @@ icon: BookOpen
 
 nyaw のプラグインは [Luau](https://luau.org/) で記述し、VR 空間に独自のページや手首の時計の文字盤を追加できます。各プラグインはサンドボックス化された Luau VM で動き、宣言的な UI ツリーを nyaw のデザインシステムでネイティブ描画します。
 
-<ShotCarousel
-  slides={[
-    {
-      name: "plugins-counter",
-      label: "Counter（サンプル）",
-      alt: "nyaw の UI で描画されたサンプルプラグイン Counter のページ",
-      width: 1024,
-      height: 768,
-    },
-    {
-      name: "dashboard-now-playing",
-      label: "再生中（同梱プラグイン）",
-      alt: "nyaw.media と nyaw.ui で作られた同梱の再生中プラグイン",
-      width: 1024,
-      height: 768,
-    },
-  ]}
+<Shot
+  name="plugins-counter"
+  alt="nyaw の UI で描画されたサンプルプラグイン Counter のページ"
+  width={1024}
+  height={768}
 />
 
 ## 主な特徴
@@ -57,7 +45,7 @@ nyaw のプラグインは [Luau](https://luau.org/) で記述し、VR 空間に
 
 | 読み込み元 | 配置先 | 動作条件 |
 | --- | --- | --- |
-| **同梱** | バイナリ内（`apps/nyaw/plugins/bundled`） | 利用者が設定で止めない限り動作（予約名前空間 `net.chanfoo.nyaw`） |
+| **同梱** | バイナリ内（`apps/nyaw/plugins/bundled`） | 利用者が設定で止めない限り動作（予約名前空間 `net.chanfoo.nyaw`）。現在同梱しているプラグインはありません |
 | **開発中** | `--plugins=<フォルダー>` 指定先 | 承認なしで動作（インストール先と同パスはインストール済み扱い） |
 | **インストール済み** | OS ごとのインストール先 | 設定で利用者が有効化するまで停止 |
 

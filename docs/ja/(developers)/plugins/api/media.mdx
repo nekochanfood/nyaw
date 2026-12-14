@@ -8,11 +8,11 @@ icon: MusicNotes
   `plugin.toml` に `permissions = ["media"]` の宣言が必要です。未宣言のプラグインでは `nyaw.media` は `nil` になります。
 </Callout>
 
-`nyaw.media` は、PC で再生中または一時停止中のメディア情報の取得と再生操作を提供します。同梱の「再生中」画面（[`now-playing/init.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/bundled/now-playing/init.luau)）もこの API で作られています。
+`nyaw.media` は、PC で再生中または一時停止中のメディア情報の取得と再生操作を提供します。サンプルプラグイン [`examples/now-playing`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/now-playing/init.luau) は、この API で nyaw の「再生中」画面（下の画像）と同じものを作ります。
 
 <Shot
   name="dashboard-now-playing"
-  alt="nyaw.media と nyaw.ui を使って描画された、同梱の「再生中」プラグイン"
+  alt="サンプルプラグインが nyaw.media と nyaw.ui で再現する、nyaw の「再生中」画面"
   width={1024}
   height={768}
 />
