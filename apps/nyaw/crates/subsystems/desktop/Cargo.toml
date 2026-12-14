@@ -38,7 +38,7 @@ ashpd = { version = "0.14", default-features = false, features = ["async-io", "s
 pollster = "0.4"
 # portal の入力の送信（src/linux/eis.rs）。
 reis = "0.7"
-pipewire = { version = "0.9", features = ["v0_3_65"] }
+pipewire = { version = "0.10", features = ["v0_3_65"] }
 rustix = { version = "1", features = ["fs", "mm", "event", "param", "time"] }
 # 終了のシグナル（SIGINT など）の受け取り（src/linux/embedded.rs）。
 libc = "0.2"
