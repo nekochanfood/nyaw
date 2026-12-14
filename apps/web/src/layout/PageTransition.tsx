@@ -66,6 +66,10 @@ async function leaveLanding(el: HTMLElement) {
   motion.addEventListener("change", finish);
   await Promise.all([exit, waitForBubbles()]);
   motion.removeEventListener("change", finish);
+  return () => {
+    exit.revert();
+    bubbles?.removeAttribute("data-bubbles-out");
+  };
 }
 
 /**
@@ -88,7 +92,8 @@ export function PageTransition({ children }: { children: ReactNode }) {
         enableBeforeUnload: false,
         blockerFn: async ({ currentLocation, nextLocation }) => {
           if (page(nextLocation.pathname) === page(currentLocation.pathname)) return false;
-          finishProgress.current = progress(lineRef.current, barRef.current).finish;
+          const finish = progress(lineRef.current, barRef.current).finish;
+          finishProgress.current = finish;
           const el = ref.current;
           if (el && !reducedMotion()) {
             // フェードアウトと同じ時間をかけて、ページの先頭へ滑らかに戻る。次のページは先頭から始まる
@@ -99,16 +104,17 @@ export function PageTransition({ children }: { children: ReactNode }) {
             ) {
               // 読み込みが遅くても、配布情報を待つ間はロゴと水玉を残す。
               const locale = nextLocation.pathname.split("/")[1];
+              const bottomExit = animate(el.querySelectorAll("[data-landing-bottom]"), {
+                opacity: 0,
+                y: 40,
+                duration: FADE_MS,
+                ease: "inOutCirc",
+              });
               await Promise.all([
                 router
                   .preloadRoute({ to: "/$locale/download", params: { locale } })
                   .catch(() => {}),
-                animate(el.querySelectorAll("[data-landing-bottom]"), {
-                  opacity: 0,
-                  y: 40,
-                  duration: FADE_MS,
-                  ease: "inOutCirc",
-                }),
+                bottomExit,
               ]);
               const stillLeaving = () => {
                 const location = router.history.location;
@@ -118,9 +124,17 @@ export function PageTransition({ children }: { children: ReactNode }) {
                   location.state.__TSR_key === currentLocation.state.__TSR_key
                 );
               };
-              if (!stillLeaving()) return true;
-              if (!reducedMotion()) await leaveLanding(el);
-              if (!stillLeaving()) return true;
+              const cancel = (restoreExit?: () => void) => {
+                if (el.isConnected && page(router.history.location.pathname) === "/") {
+                  bottomExit.revert();
+                  restoreExit?.();
+                  if (finishProgress.current === finish) finish();
+                }
+                return true;
+              };
+              if (!stillLeaving()) return cancel();
+              const restoreExit = reducedMotion() ? undefined : await leaveLanding(el);
+              if (!stillLeaving()) return cancel(restoreExit);
               el.style.opacity = "0";
               return false;
             }

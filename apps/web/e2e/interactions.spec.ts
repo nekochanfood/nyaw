@@ -199,6 +199,49 @@ test("ダウンロードへの退出中に選んだサポートページに留�
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
 });
 
+for (const duringExit of [false, true]) {
+  test(`ダウンロードへの${duringExit ? "退出中" : "読み込み中"}に言語を替えるとトップを復元する`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "言語メニューの操作はデスクトップで確かめる");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    let releaseRequest!: () => void;
+    const response = new Promise<void>((resolve) => {
+      releaseRequest = resolve;
+    });
+    if (duringExit) releaseRequest();
+    await page.route("**/_serverFn/**", async (route) => {
+      await response;
+      await route.fulfill({ json: { result: { os: "windows", releases: null } } });
+    });
+
+    await page.goto("/en", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });
+    await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+    const bottom = page.locator("[data-landing-bottom]");
+    const logo = page.locator("[data-landing-logo]");
+    const bubbles = page.locator("[data-card] > .bubbles");
+    await page
+      .getByRole("contentinfo")
+      .getByRole("link", { name: "Download" })
+      .dispatchEvent("click");
+    try {
+      if (duringExit) await expect(bubbles).toHaveAttribute("data-bubbles-out", "");
+      else await expect(bottom).toHaveCSS("opacity", "0");
+      await page.getByRole("button", { name: "Change language" }).dispatchEvent("click");
+      await page.getByRole("menuitemradio", { name: "日本語" }).dispatchEvent("click");
+      await expect(page).toHaveURL(/\/ja$/);
+    } finally {
+      releaseRequest();
+    }
+    await expect(bottom).toHaveCSS("opacity", "1");
+    await expect(logo).toHaveCSS("opacity", "1");
+    await expect(bubbles).not.toHaveAttribute("data-bubbles-out");
+    await expect(page).toHaveURL(/\/ja$/);
+  });
+}
+
 // 開発サーバーでは動くのに、ビルドしたサイトでは時間が 0 に近くなって一瞬で切り替わる、という不具合を拾う
 test("動きがあるときは、メニューが途中の濃さを経て出入りする", async ({ page, isMobile }) => {
   await page.goto("/en/about");
