@@ -66,11 +66,6 @@
   },
   "download": {
     "title": "Dive into freedom.",
-    "nightly_title": "Wanna try something new?",
-    "channel": "Release channel",
-    "stable": "Stable",
-    "nightly": "Nightly",
-    "changelog": "Changelog",
     "download_for": "Download for {os}",
     "archive": "Archive",
     "no_packages": "No downloads for this release",

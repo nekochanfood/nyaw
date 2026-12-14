@@ -1,25 +1,22 @@
-import { Sun } from "@phosphor-icons/react/dist/csr/Sun";
-import { MoonStars } from "@phosphor-icons/react/dist/csr/MoonStars";
-import { ToggleGroup } from "@base-ui/react/toggle-group";
-import { Toggle } from "@base-ui/react/toggle";
 import { Menu } from "@base-ui/react/menu";
 import { ArrowSquareOut } from "@phosphor-icons/react/dist/csr/ArrowSquareOut";
 import { BookOpen } from "@phosphor-icons/react/dist/csr/BookOpen";
+import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { GithubLogo } from "@phosphor-icons/react/dist/csr/GithubLogo";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { animate, spring, stagger } from "animejs";
+import { animate, stagger } from "animejs";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { getDownloads } from "@/download/getDownloads";
 import { Sky } from "@/download/Sky";
 import { City, useCityIntro } from "@/download/City";
-import { ButtonBubbles } from "@/download/ButtonBubbles";
 import "@/download/city.css";
 import { linuxPackages, type Os, type Release, windowsInstaller } from "@/download/releases";
 import { translate, useLocale, useT } from "@/i18n/index";
 import { pageVisible } from "@/layout/IntroLogo";
 import { RELEASES_URL } from "@/links";
 import { pageTitle, seo } from "@/seo";
+import { useTheme } from "@/theme";
 import { OS_LOGOS } from "@/ui/osLogos";
 import { MenuCaret, MenuPopup } from "@/ui/Popup";
 import { cx, menuItemClass, sectionHeadingClass } from "@/ui/variants";
@@ -42,82 +39,6 @@ export const Route = createFileRoute("/$locale/download")({
 const linkClass =
   "download-link inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-sm font-bold";
 
-const channels = [
-  { value: "stable", Icon: Sun },
-  { value: "nightly", Icon: MoonStars },
-] as const;
-type Channel = (typeof channels)[number]["value"];
-
-/** 一つだけを選ぶ切り替え。選んでいるものを押しても外さない。選択を示す丸い地は、選んだ項目へ滑って移る。波紋は出さない */
-function ChannelSwitch({
-  value,
-  onChange,
-}: {
-  value: Channel;
-  onChange: (value: Channel) => void;
-}) {
-  const t = useT("download");
-  const offset = value === "stable" ? 0 : 100;
-  const [initialOffset] = useState(offset);
-  const previousOffset = useRef(offset);
-  const indicator = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const el = indicator.current;
-    if (!el || previousOffset.current === offset) return;
-    previousOffset.current = offset;
-    const motion = matchMedia("(prefers-reduced-motion: reduce)");
-    const snap = () => {
-      el.style.transform = `translateX(${offset}%)`;
-    };
-    if (motion.matches) {
-      snap();
-      return;
-    }
-    const animation = animate(el, {
-      translateX: `${offset}%`,
-      ease: spring({ stiffness: 1200, damping: 55 }),
-    });
-    const onMotionChange = (event: MediaQueryListEvent) => {
-      if (!event.matches) return;
-      animation.cancel();
-      snap();
-    };
-    motion.addEventListener("change", onMotionChange);
-    return () => {
-      motion.removeEventListener("change", onMotionChange);
-      animation.cancel();
-    };
-  }, [offset]);
-
-  return (
-    <ToggleGroup
-      data-no-ripple
-      aria-label={t("channel")}
-      value={[value]}
-      onValueChange={([v]) => v && onChange(v as Channel)}
-      className="channel-switch relative inline-grid shrink-0 auto-cols-fr grid-flow-col rounded-full bg-control-on-background p-1"
-    >
-      {/* 項目の幅はすべて同じなので、自分の幅の整数倍だけずらせば選んだ項目に重なる */}
-      <span
-        ref={indicator}
-        style={{ transform: `translateX(${initialOffset}%)` }}
-        aria-hidden
-        className="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-card"
-      />
-      {channels.map(({ value, Icon }) => (
-        <Toggle
-          key={value}
-          value={value}
-          className="relative inline-flex h-9 cursor-pointer items-center justify-center gap-1 rounded-full px-2 text-xs font-bold whitespace-nowrap hover:bg-neutral-text/5 @xs:text-sm @sm:gap-1.5 @sm:px-3 @max-xs:[&>svg]:hidden"
-        >
-          <Icon aria-hidden weight="fill" className="size-4" />
-          {t(value)}
-        </Toggle>
-      ))}
-    </ToggleGroup>
-  );
-}
-
 function External({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a href={href} target="_blank" rel="noopener" className={linkClass}>
@@ -128,7 +49,33 @@ function External({ href, children }: { href: string; children: ReactNode }) {
 }
 
 const primaryClass =
-  "download-action relative isolate flex min-h-[26cqw] w-full cursor-pointer flex-col items-start justify-between gap-[3cqw] overflow-hidden rounded-xl px-[5%] py-[7%] text-left focus-visible:outline-offset-4";
+  "download-action relative flex min-h-[26cqw] w-full cursor-pointer flex-col items-start justify-between gap-[3cqw] overflow-hidden rounded-xl px-[5%] py-[7%] text-left focus-visible:outline-offset-4";
+
+const platformClass = cx(linkClass, "download-platform");
+
+function attachPress(button: HTMLElement | null) {
+  if (!button) return;
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  let press: ReturnType<typeof animate> | undefined;
+  const stop = () => press?.revert();
+  const onClick = () => {
+    if (motion.matches) return;
+    press?.cancel();
+    press = animate(button, {
+      scale: [
+        { to: 0.955, duration: 95, ease: "outCirc" },
+        { to: 1, duration: 500, ease: "outCirc" },
+      ],
+    });
+  };
+  button.addEventListener("click", onClick);
+  motion.addEventListener("change", stop);
+  return () => {
+    button.removeEventListener("click", onClick);
+    motion.removeEventListener("change", stop);
+    stop();
+  };
+}
 
 function OsLogo({ os }: { os: Os }) {
   const { viewBox, d } = OS_LOGOS.find((logo) => logo.id === os)!;
@@ -143,18 +90,15 @@ function PackageLabel({ os, release }: { os: Os; release: Release }) {
   const t = useT("download");
   const name = os === "linux" ? "Linux" : "Windows";
   return (
-    <>
-      <ButtonBubbles />
-      <span className="contents [&>svg]:size-[8.5cqw]">
-        <OsLogo os={os} />
-        <span className="flex min-w-0 flex-col gap-1 leading-tight">
-          <span className="text-[5.3cqw] font-bold tracking-tight whitespace-nowrap">
-            {t("download_for", { os: name })}
-          </span>
-          <span className="text-[max(.75rem,4cqw)] font-medium wrap-anywhere">{release.tag}</span>
+    <span className="contents [&>svg]:size-[8.5cqw]">
+      <OsLogo os={os} />
+      <span className="flex min-w-0 flex-col gap-1 leading-tight">
+        <span className="text-[5.3cqw] font-bold tracking-tight whitespace-nowrap">
+          {t("download_for", { os: name })}
         </span>
+        <span className="text-[max(.75rem,4cqw)] font-medium wrap-anywhere">{release.tag}</span>
       </span>
-    </>
+    </span>
   );
 }
 
@@ -169,11 +113,13 @@ function LinuxDownload({
 }) {
   const t = useT("download");
   const [open, setOpen] = useState(false);
+  const theme = useTheme();
   return (
     <Menu.Root open={open} onOpenChange={setOpen} modal={false}>
       <Menu.Trigger
+        ref={primary ? attachPress : undefined}
         data-no-ripple
-        className={primary ? primaryClass : linkClass}
+        className={primary ? primaryClass : platformClass}
         aria-label={primary ? t("download_for", { os: "Linux" }) + " " + release.tag : undefined}
       >
         {primary ? (
@@ -191,6 +137,8 @@ function LinuxDownload({
       </Menu.Trigger>
       <MenuPopup
         open={open}
+        align="center"
+        brandScheme={theme ?? undefined}
         className="linux-menu max-h-(--available-height) min-w-56 scroll-py-2 overflow-y-auto overscroll-contain"
       >
         {packages.map(({ name, asset, distro }) => (
@@ -216,15 +164,17 @@ function ReleaseDetails({ release, os }: { release: Release; os: Os }) {
   const linuxFirst = packages.length > 0 && (os === "linux" || !installer);
   const windows = installer && (
     <a
+      ref={linuxFirst ? undefined : attachPress}
       href={installer.url}
       data-no-ripple
       aria-label={t("download_for", { os: "Windows" }) + (linuxFirst ? "" : " " + release.tag)}
-      className={linuxFirst ? linkClass : primaryClass}
+      className={linuxFirst ? platformClass : primaryClass}
     >
       {linuxFirst ? (
         <>
           <OsLogo os="windows" />
           Windows
+          <DownloadSimple aria-hidden weight="bold" />
         </>
       ) : (
         <PackageLabel os="windows" release={release} />
@@ -234,34 +184,27 @@ function ReleaseDetails({ release, os }: { release: Release; os: Os }) {
   const linux = packages.length > 0 && (
     <LinuxDownload packages={packages} release={release} primary={linuxFirst} />
   );
+  if (!windows && !linux) {
+    return (
+      <div className="flex flex-col gap-2">
+        <span className="font-medium">{release.tag}</span>
+        <p>{t("no_packages")}</p>
+      </div>
+    );
+  }
   return (
     <>
-      {!windows && !linux ? (
-        <div className="flex flex-col gap-2">
-          <span className="font-medium">{release.tag}</span>
-          <p>{t("no_packages")}</p>
-        </div>
-      ) : linuxFirst ? (
-        linux
-      ) : (
-        windows
+      {linuxFirst ? linux : windows}
+      {(linuxFirst ? windows : linux) || (
+        <p className="text-sm">{t("no_packages_for", { os: linuxFirst ? "Windows" : "Linux" })}</p>
       )}
-      <div className="download-links flex w-full flex-wrap items-center justify-center gap-2">
-        <External href={release.url}>{t("changelog")}</External>
-        {(linuxFirst ? windows : linux) ||
-          ((windows || linux) && (
-            <p className="text-sm">
-              {t("no_packages_for", { os: linuxFirst ? "Windows" : "Linux" })}
-            </p>
-          ))}
-      </div>
     </>
   );
 }
 
-function DownloadTitle({ nightly }: { nightly: boolean }) {
+function DownloadTitle() {
   const t = useT("download");
-  const title = t(nightly ? "nightly_title" : "title");
+  const title = t("title");
   const ref = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -273,7 +216,7 @@ function DownloadTitle({ nightly }: { nightly: boolean }) {
       y: ["100%", "0%"],
       opacity: [0, 1],
       duration: 500,
-      delay: stagger(100),
+      delay: stagger(50),
       ease: "outCirc",
     });
     let reverted = false;
@@ -302,7 +245,7 @@ function DownloadTitle({ nightly }: { nightly: boolean }) {
       aria-label={title}
       className={cx(sectionHeadingClass, "download-title grid items-end text-balance")}
     >
-      <span aria-hidden className="col-start-1 row-start-1">
+      <span aria-hidden className="font-droog col-start-1 row-start-1 tracking-normal">
         {title.split(/( )/).map((word, i) =>
           word === " " ? (
             word
@@ -325,16 +268,14 @@ function Download() {
   const { os, releases, skySeed } = Route.useLoaderData();
   const t = useT("download");
   const locale = useLocale();
-  const [selected, setSelected] = useState<Channel>();
-  const channel = selected ?? (releases?.stable || !releases?.nightly ? "stable" : "nightly");
-  const release = releases?.[channel];
+  const release = releases?.stable;
   const ref = useCityIntro();
   return (
     <div className="download" ref={ref}>
       <Sky seed={skySeed} />
       <div className="download-main">
         <div data-arrive>
-          <DownloadTitle nightly={channel === "nightly"} />
+          <DownloadTitle />
           <div className="download-guides mt-4 flex flex-wrap justify-center gap-2">
             <Link
               to="/$locale/docs/$"
@@ -351,17 +292,16 @@ function Download() {
           data-arrive
           className="download-options @container flex w-full min-w-0 max-w-96 flex-col items-center gap-3"
         >
-          {releases?.nightly && <ChannelSwitch value={channel} onChange={setSelected} />}
           {release ? (
             <ReleaseDetails os={os} release={release} />
           ) : (
             <>
               <a
+                ref={attachPress}
                 href={RELEASES_URL}
                 data-no-ripple
                 className={cx(primaryClass, "flex-row! items-center! font-bold")}
               >
-                <ButtonBubbles />
                 <GithubLogo aria-hidden weight="fill" className="size-7" />
                 {t("github_download")}
                 <ArrowSquareOut aria-hidden className="ml-auto size-5" />

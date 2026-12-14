@@ -14,7 +14,6 @@ const release = (tag: string, build: number, prerelease = false) => ({
   tag_name: tag,
   prerelease,
   published_at: "2026-11-30T05:29:41Z",
-  html_url: `https://github.com/nekochanfood/nyaw/releases/tag/${tag}`,
   body: `<!-- nyaw-build: ${build} -->`,
   assets: [],
 });
@@ -48,7 +47,6 @@ describe("getDownloads", () => {
 
     expect((await getDownloads()).releases).toMatchObject({
       stable: { tag: "stable-new" },
-      nightly: { tag: "stable-new" },
     });
     expect(fetch.mock.calls.slice(1).map(([url]) => url)).toEqual([page2, page3]);
     expect(put.mock.calls[0][1].headers.get("cache-control")).toBe("max-age=600");

@@ -131,28 +131,8 @@ export function useCityIntro() {
           delay: stagger(85, { start: 110 }),
           ease: "outCirc",
         });
-        // 雲は左から順に 1 つずつ現れる。横に流れる親の transform とは別に、個々の雲を動かす。
-        // 2 周分の同じ並びを描いているので、番号は雲の数で割った余りで揃える。
-        const cloudCount = el.querySelectorAll(".clouds > div:first-child svg").length;
-        const clouds = animate(el.querySelectorAll(".clouds svg"), {
-          autoplay: false,
-          opacity: [0, 1],
-          x: ["-40%", "0%"],
-          duration: 1000,
-          delay: (_: unknown, i = 0) => (i % cloudCount) * 140,
-          ease: "outCirc",
-        });
-        const stars = animate(el.querySelectorAll(".stars > div"), {
-          autoplay: false,
-          opacity: [0, 1],
-          x: ["14%", "0%"],
-          duration: 1000,
-          ease: "outCirc",
-        });
         void pageVisible(el).then(() => {
           if (!el.isConnected || rise.cancelled || reducedMotion()) return;
-          clouds.play();
-          stars.play();
           rise.play();
           content.play();
         });

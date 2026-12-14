@@ -1,7 +1,6 @@
 /** GitHub の API のリリースのうち、使う項目 */
 export type GitHubRelease = {
   tag_name: string;
-  html_url: string;
   published_at: string | null;
   draft: boolean;
   prerelease: boolean;
@@ -13,8 +12,6 @@ export type Asset = { name: string; url: string };
 
 export type Release = {
   tag: string;
-  /** GitHub のリリースのページ。変更履歴はここに載る */
-  url: string;
   assets: Asset[];
 };
 
@@ -40,21 +37,17 @@ const toRelease = (r: GitHubRelease | undefined): Release | null =>
   r
     ? {
         tag: r.tag_name,
-        url: r.html_url,
         assets: r.assets.map((a) => ({ name: a.name, url: a.browser_download_url })),
       }
     : null;
 
 /**
- * 安定版（プレリリースを除く）とナイトリー（プレリリースを含む）の、それぞれ最新のリリース。
+ * プレリリースを除いた最新の安定版。
  * アプリの更新確認（crates/updater の `newest`）と同じ規則で選ぶ
  */
 export function pickReleases(list: GitHubRelease[]) {
-  const published = list.filter((r) => !r.draft && r.published_at);
-  return {
-    stable: toRelease(newest(published.filter((r) => !r.prerelease))),
-    nightly: toRelease(newest(published)),
-  };
+  const stable = list.filter((r) => !r.draft && r.published_at && !r.prerelease);
+  return { stable: toRelease(newest(stable)) };
 }
 
 export type Releases = ReturnType<typeof pickReleases>;

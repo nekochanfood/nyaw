@@ -4,30 +4,16 @@ import type { Os, Releases } from "@/download/releases";
 import { RELEASES_URL } from "@/links";
 import { waitForShown } from "./helpers";
 
-const assets = (channel: string) =>
-  ["-setup.exe", ".deb", ".AppImage", ".rpm", ".pkg.tar.zst", ".tar.gz"].map((suffix) => ({
-    name: "nyaw" + suffix,
-    url: "/" + channel + suffix,
-  }));
-
 const stable = {
   tag: "v1.0.0",
-  url: `${RELEASES_URL}/tag/v1.0.0`,
-  assets: assets("stable"),
-};
-
-const nightly = {
-  tag: "v1.1.0-beta.1",
-  url: `${RELEASES_URL}/tag/v1.1.0-beta.1`,
-  assets: assets("nightly"),
+  assets: ["-setup.exe", ".deb", ".AppImage", ".rpm", ".pkg.tar.zst", ".tar.gz"].map((suffix) => ({
+    name: "nyaw" + suffix,
+    url: "/stable" + suffix,
+  })),
 };
 
 // GitHub の配布状況に依存しないよう、ページを移るときの getDownloads の応答を置き換える
-async function openDownload(
-  page: Page,
-  os: Os,
-  releases: Releases | null = { stable, nightly: null },
-) {
+async function openDownload(page: Page, os: Os, releases: Releases | null = { stable }) {
   await page.route("**/_serverFn/**", (route) =>
     route.fulfill({ json: { result: { os, releases } } }),
   );
@@ -44,85 +30,61 @@ test.use({ reducedMotion: "reduce" });
 test("ダウンロードページは安定版の配布物を表示する", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await openDownload(page, "windows");
-  await expect(page.getByRole("heading", { name: "Dive into freedom." })).toBeVisible();
+  const heading = page.getByRole("heading", { name: "Dive into freedom." });
+  await expect(heading).toBeVisible();
+  await expect(heading.locator("[data-letter]").first()).toHaveCSS("font-family", /droog/);
+  await expect(heading.locator("[data-letter]").first()).toHaveCSS("font-weight", "900");
   await expect(page.locator(".download-sky")).toHaveCSS("background-color", "rgb(239, 241, 245)");
   const windows = page.getByRole("link", { name: /Download for Windows/ });
   await expect(windows).toHaveAttribute("href", "/stable-setup.exe");
   await expect(windows).toContainText(stable.tag);
   await expect(windows).toContainText("Download for Windows");
   await expect(windows.locator("time")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Changelog" })).toHaveAttribute("href", stable.url);
+  await expect(page.getByRole("group", { name: "Release channel" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Changelog" })).toHaveCount(0);
   const linux = page.getByRole("button", { name: "Linux", exact: true });
+  await expect(windows).toHaveCSS(
+    "background-color",
+    await linux.evaluate((el) => getComputedStyle(el).backgroundColor),
+  );
   const direction = () =>
     linux
       .locator("span")
       .last()
       .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
   await linux.click();
+  const centers = await page
+    .locator(".download-action, .download-platform, .linux-menu")
+    .evaluateAll((els) =>
+      els.map((el) => {
+        const { x, width } = el.getBoundingClientRect();
+        return x + width / 2;
+      }),
+    );
+  expect(centers).toHaveLength(3);
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
   await expect.poll(direction).toBeCloseTo(-1);
   await expect(page.getByRole("menuitem").first()).toHaveAttribute("href", "/stable.AppImage");
   await page.keyboard.press("Escape");
   await expect.poll(direction).toBeCloseTo(1);
 });
 
-test("安定版とナイトリーの配布物を切り替えられる", async ({ page }) => {
-  await openDownload(page, "windows", { stable, nightly });
-  const group = page.getByRole("group", { name: "Release channel" });
-  const windows = page.getByRole("link", { name: /Download for Windows/ });
-  await expect(windows).toHaveAttribute("href", "/stable-setup.exe");
-  await group.getByRole("button", { name: "Nightly" }).click();
-  await expect(windows).toHaveAttribute("href", "/nightly-setup.exe");
-  await group.getByRole("button", { name: "Stable" }).click();
-  await expect(windows).toHaveAttribute("href", "/stable-setup.exe");
-});
-
-test("配信チャンネルの切り替え中に動きを減らすと選択位置に止まる", async ({ page }) => {
-  await page.clock.install();
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await openDownload(page, "windows", { stable, nightly });
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
-
-  const group = page.getByRole("group", { name: "Release channel" });
-  const indicator = group.locator(":scope > span[aria-hidden]");
-  const position = () =>
-    indicator.evaluate(
-      (el) => new DOMMatrix(getComputedStyle(el).transform).e / el.getBoundingClientRect().width,
-    );
-  await group.getByRole("button", { name: "Nightly" }).dispatchEvent("click");
-  await page.clock.runFor(64);
-  const inFlight = await position();
-  expect(inFlight).toBeGreaterThan(0);
-  expect(inFlight).toBeLessThan(1);
-
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect.poll(position).toBeCloseTo(1);
-  await page.clock.runFor(64);
-  expect(await position()).toBeCloseTo(1);
-
-  await group.getByRole("button", { name: "Stable" }).dispatchEvent("click");
-  await expect.poll(position).toBeCloseTo(0);
-});
-
-test("安定版がないときはナイトリーを表示する", async ({ page }) => {
-  await openDownload(page, "windows", { stable: null, nightly });
-  await expect(page.getByRole("button", { name: "Nightly" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(page.getByRole("link", { name: /Download for Windows/ })).toHaveAttribute(
+test("安定版がないときは GitHub に案内する", async ({ page }) => {
+  await openDownload(page, "windows", { stable: null });
+  await expect(page.getByRole("link", { name: "Download from GitHub" })).toHaveAttribute(
     "href",
-    "/nightly-setup.exe",
+    RELEASES_URL,
   );
+  await expect(page.getByRole("main").getByText("No downloads for this release")).toBeVisible();
 });
 
 test("見出しの途中で動きを減らすと、すべての文字が静止表示に戻る", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await openDownload(page, "windows", { stable, nightly });
-  await page.getByRole("button", { name: "Nightly" }).click();
+  await openDownload(page, "windows");
   await page.waitForFunction(() => {
-    const letter = document.querySelector<HTMLElement>(".download-title [data-letter]");
-    const opacity = Number(letter?.style.opacity);
-    return opacity > 0 && opacity < 1;
+    return Array.from(document.querySelectorAll<HTMLElement>(".download-title [data-letter]")).some(
+      (letter) => Number(letter.style.opacity) > 0 && Number(letter.style.opacity) < 1,
+    );
   });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect
@@ -147,6 +109,22 @@ test("ダウンロードページはサイトのテーマに従い、ダーク�
     "background-color",
     "rgba(0, 0, 0, 0)",
   );
+  const stars = await page.locator(".stars > div:first-child i").evaluateAll((items) =>
+    items.map((item) => {
+      const { backgroundColor, clipPath } = getComputedStyle(item);
+      return { backgroundColor, clipPath };
+    }),
+  );
+  expect(
+    stars.every(({ backgroundColor }) =>
+      ["rgb(255, 223, 149)", "rgb(255, 255, 255)"].includes(backgroundColor),
+    ),
+  ).toBe(true);
+  // 丸と四芒星、五芒星だけを使う。
+  const vertices = stars.map(({ clipPath }) =>
+    clipPath === "none" ? 0 : clipPath.split(",").length,
+  );
+  expect(new Set(vertices)).toEqual(new Set([0, 8, 10]));
   await expect(page.locator(".clouds svg").first()).toHaveCSS("fill", "rgba(0, 0, 0, 0)");
 });
 
@@ -161,7 +139,6 @@ for (const available of ["Windows", "Linux"] as const) {
     };
     await openDownload(page, available === "Windows" ? "linux" : "windows", {
       stable: release,
-      nightly: null,
     });
     await expect(page.getByText(`No downloads for ${missing} in this release`)).toBeVisible();
     await expect(
@@ -211,7 +188,7 @@ test("画面幅によらず窓は正方形で、広い建物ほど列が増え�
   }
 });
 
-test("奥より手前の街が速く流れ、ボタンを押すと丸が上がる", async ({ page }) => {
+test("奥より手前の街が速く流れ、配布ボタンは押すと縮んで戻る", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await openDownload(page, "windows");
   const distance = () =>
@@ -223,13 +200,10 @@ test("奥より手前の街が速く流れ、ボタンを押すと丸が上が�
   const button = page.getByRole("link", { name: /Download for Windows/ });
   await page.route("**/stable-setup.exe", (route) => route.fulfill({ status: 204 }));
   // ホバーしていない状態で押しても反応する
-  const offset = () =>
-    button.evaluate(
-      (el) => el.firstElementChild!.getBoundingClientRect().top - el.getBoundingClientRect().top,
-    );
-  const before = await offset();
+  const scale = () => button.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
   await button.press("Enter");
-  await expect.poll(offset).toBeLessThan(before - 12);
+  await expect.poll(scale).toBeLessThan(1);
+  await expect.poll(scale).toBe(1);
 });
 
 test("安定版の Linux でディストリビューション別に配布物を選べる", async ({ page }) => {
@@ -239,16 +213,14 @@ test("安定版の Linux でディストリビューション別に配布物を�
   const linux = page.getByRole("button", { name: /Download for Linux/ });
   await expect(linux).toContainText("Download for Linux");
   await expect(linux).toContainText(stable.tag);
+  const windows = page.getByRole("link", { name: "Download for Windows" });
+  await expect(windows).toHaveAttribute("href", "/stable-setup.exe");
+  await expect(windows.locator("svg")).toHaveCount(2);
   await linux.press("Enter");
-  const cardBackground = await page.evaluate(() => {
-    const sample = document.createElement("span");
-    sample.style.backgroundColor = "var(--color-card)";
-    document.body.append(sample);
-    const color = getComputedStyle(sample).backgroundColor;
-    sample.remove();
-    return color;
-  });
-  await expect(page.getByRole("menu")).toHaveCSS("background-color", cardBackground);
+  await expect(page.getByRole("menu")).toHaveCSS("background-color", "rgb(239, 241, 245)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.getByRole("menu")).toHaveCSS("background-color", "rgb(48, 52, 70)");
+  await expect(page.getByRole("menu")).toHaveCSS("color", "rgb(198, 208, 245)");
   const formats = page.getByRole("menuitem");
   await expect(formats).toHaveText([
     "AppImage",
@@ -276,13 +248,16 @@ test("横向きの狭い画面でも、ヘッダーとダウンロードボタ�
   });
 });
 
-test("配布ファイルのない版でもバージョンと変更履歴を残す", async ({ page }) => {
+test("配布ファイルのない版でもバージョンとリリース一覧へのリンクを残す", async ({ page }) => {
   const empty = { ...stable, assets: [] };
-  await openDownload(page, "windows", { stable: empty, nightly: null });
+  await openDownload(page, "windows", { stable: empty });
   const main = page.getByRole("main");
   await expect(main.getByText("No downloads for this release")).toBeVisible();
   await expect(main.getByText(stable.tag)).toBeVisible();
-  await expect(main.getByRole("link", { name: "Changelog" })).toHaveAttribute("href", stable.url);
+  await expect(main.getByRole("link", { name: "All releases" })).toHaveAttribute(
+    "href",
+    RELEASES_URL,
+  );
 });
 
 test("取得できないときも GitHub とインストール手順へ進める", async ({ page }) => {

@@ -16,12 +16,12 @@ const CACHE_SECONDS = 600;
 const FETCH_TIMEOUT_MS = 5_000;
 
 /**
- * 安定版とナイトリーのリリース。キャッシュにあれば GitHub に問い合わせない。取得できなければ null。
+ * 最新の安定版。キャッシュにあれば GitHub に問い合わせない。取得できなければ null。
  * 失敗もキャッシュし、上限に達したあとや障害の間に、閲覧のたびに問い合わせないようにする
  */
 async function fetchReleases(): Promise<Releases | null> {
   // キャッシュの鍵は URL にする。中身は API の応答ではなく、選んだ結果（小さい）を置く
-  const key = new Request(`${API_URL}&picked=v2`);
+  const key = new Request(`${API_URL}&picked=v3`);
   const cache = await caches.open("github");
   const hit = await cache.match(key);
   if (hit) return hit.json();
