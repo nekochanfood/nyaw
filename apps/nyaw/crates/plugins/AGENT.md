@@ -188,6 +188,7 @@ plugins::page_spec(from, key, dir, title, opened); // プラグインのペー�
 plugins::load_bundled(cx);                // 同梱のプラグインをすぐに読み込む（テスト用。start は見張りの始めに、残した値を読んでから読み込む）
 plugins::bundled_dir(name);               // 同梱のプラグインの一覧での場所（`<bundled>/<名前>`）
 plugins::set_media_apps(apps, cx);        // 再生中のアプリのウィンドウを探して開く処理（ダッシュボード）
+plugins::send_media(command, cx);         // メディアの操作を、今の再生中のメディアで確かめてから送る（ダッシュボードの再生中の画面）
 plugins::faces(cx) -> Vec<FaceInfo>;      // 動いているプラグインの文字盤（`<ID>/<文字盤の ID>` と名前）
 plugins::face(name, at, theme, d, cx);    // プラグインの文字盤を一辺 d で描く（描けなければ理由）
 plugins::fonts(cx) -> Vec<FontInfo>;      // 読み込めたプラグインの書体（`<ID>/<書体の ID>`、書体の名前、プラグインの名前）

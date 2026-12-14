@@ -52,6 +52,27 @@ fn now_playing_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("now-playing-next-media").is_none());
 }
 
+/// 描いた後、描き直す前に短い曲へ替わってから押されたシークは、今の曲の長さに収めて送る。
+#[gpui::test]
+fn seek_fits_the_song_that_plays_now(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx, (*playing()).clone(), Vec::new());
+    let mut short = (*playing()).clone();
+    short.duration = Some(Duration::from_secs(30));
+    cx.update(|_, cx| cx.global_mut::<PanelControl>().media = Some(Arc::new(short)));
+    let bar = cx.debug_bounds("now-playing-seek").unwrap();
+    cx.simulate_click(
+        gpui::point(bar.right() - px(1.0), bar.center().y),
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        take_requests(cx),
+        [Request::Media(media::Command::Seek(Duration::from_secs(
+            30
+        )))]
+    );
+}
+
 /// メディアのセッションが複数あれば、右上の前後のボタンで切り替える。
 #[gpui::test]
 fn media_switch_shows_only_with_several_sessions(cx: &mut TestAppContext) {

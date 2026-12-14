@@ -89,15 +89,19 @@ fn allowed(command: media::Command, m: &media::NowPlaying) -> Option<media::Comm
     }
 }
 
+/// メディアの操作を、今の再生中のメディアで確かめてから送る。押した後に曲や受け付ける操作が替わっていれば、
+/// 今の状態に合わせる（できない操作は送らず、シークは今の曲の長さに収める）。ダッシュボードの再生中の画面も使う。
+pub fn send(command: media::Command, cx: &mut App) {
+    if let Some(command) = now(cx).and_then(|m| allowed(command, &m)) {
+        ui::request(Request::Media(command), cx)
+    }
+}
+
 /// 頼まれた操作を行う。`from` は操作したページのパネル（タイマーからなら `None`）。
 pub(crate) fn dispatch(calls: Vec<Call>, from: Option<PanelId>, cx: &mut App) {
     for call in calls {
         match call {
-            Call::Command(command) => {
-                if let Some(command) = now(cx).and_then(|m| allowed(command, &m)) {
-                    ui::request(Request::Media(command), cx)
-                }
-            }
+            Call::Command(command) => send(command, cx),
             Call::OpenApp => match host(cx) {
                 Some(host) => host.open(from, cx),
                 None if now(cx).is_some_and(|m| m.controls.raise) => {

@@ -16,7 +16,7 @@ mod vm;
 
 pub use font::PluginFont;
 pub use manifest::{API, Manifest, PERMISSIONS, RESERVED, valid_id};
-pub use media::{AppWindow, MediaApps, set_apps as set_media_apps};
+pub use media::{AppWindow, MediaApps, send as send_media, set_apps as set_media_apps};
 pub use package::{EXTENSION, install, is_package};
 pub use page::{PluginPage, page_spec};
 pub use theme::PluginTheme;

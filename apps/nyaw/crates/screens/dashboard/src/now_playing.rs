@@ -13,9 +13,10 @@ const SEEK_BAR_PX: f32 = 6.0;
 const SEEK_HIT_PX: f32 = 32.0;
 const VEIL: u32 = 0x8c;
 
-/// 再生中の画面の画像。`key` は元の画像（[`kernel::subsystems::media::Image`]）のポインタの位置。
+/// 再生中の画面の画像。`sources` は元の画像（[`kernel::subsystems::media::Image`]）。同じものかは `Arc` で比べる
+/// （位置だけを覚えると、元の画像が解放された後に同じ位置に置かれた別の画像を、同じものと見なしてしまう）。
 pub(crate) struct MediaImages {
-    key: [usize; 3],
+    sources: [Option<Arc<[u8]>>; 3],
     art: Option<Arc<RenderImage>>,
     backdrop: Option<Arc<RenderImage>>,
     icon: Option<Arc<RenderImage>>,
@@ -46,15 +47,22 @@ impl Screen {
                         .child(i18n::t(cx, "dashboard.nothing_playing")),
                 );
         };
-        let place = |i: &Option<media::Image>| i.as_ref().map_or(0, |i| i.rgba.as_ptr() as usize);
-        let key = [place(&m.art), place(&m.backdrop), place(&m.app.icon)];
-        if self.media_images.as_ref().is_none_or(|i| i.key != key) {
+        let source = |i: &Option<media::Image>| i.as_ref().map(|i| i.rgba.clone());
+        let sources = [source(&m.art), source(&m.backdrop), source(&m.app.icon)];
+        let same = |a: &Option<Arc<[u8]>>, b: &Option<Arc<[u8]>>| match (a, b) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        let changed = (self.media_images.as_ref())
+            .is_none_or(|i| !i.sources.iter().zip(&sources).all(|(a, b)| same(a, b)));
+        if changed {
             let convert = |i: &Option<media::Image>| {
                 i.as_ref()
                     .and_then(|i| ui::render_image(i.width, i.height, i.rgba.to_vec()))
             };
             self.media_images = Some(MediaImages {
-                key,
+                sources,
                 art: convert(&m.art),
                 backdrop: convert(&m.backdrop),
                 icon: convert(&m.app.icon),
@@ -80,7 +88,7 @@ impl Screen {
         let icon = (images.icon.clone()).or_else(|| window.and_then(|w| w.icon));
         let send = move |command| {
             move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-                ui::request(Request::Media(command), cx)
+                plugins::send_media(command, cx)
             }
         };
         let control = |id: &'static str, glyph, key, enabled: bool, command| {
@@ -286,8 +294,9 @@ impl Screen {
                                                     let at = f32::from(e.position.x - b.origin.x)
                                                         / f32::from(b.size.width).max(1.0);
                                                     let to = duration.mul_f32(at.clamp(0.0, 1.0));
-                                                    ui::request(
-                                                        Request::Media(media::Command::Seek(to)),
+                                                    // 描いた後に曲が替わっていれば、今の曲の長さに収めて送る。
+                                                    plugins::send_media(
+                                                        media::Command::Seek(to),
                                                         cx,
                                                     );
                                                 },
