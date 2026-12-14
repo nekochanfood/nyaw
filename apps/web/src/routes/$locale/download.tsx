@@ -10,7 +10,7 @@ import { MoonStars } from "@phosphor-icons/react/dist/csr/MoonStars";
 import { Sun } from "@phosphor-icons/react/dist/csr/Sun";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { animate } from "animejs";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { getDownloads } from "@/download/getDownloads";
 import { City, Sky, useCityIntro } from "@/download/City";
@@ -177,6 +177,75 @@ function PackageLabel({ os, release }: { os: Os; release: Release }) {
   );
 }
 
+function WindowsDownload({
+  installer,
+  linuxFirst,
+  label,
+  children,
+}: {
+  installer: ReturnType<typeof windowsInstaller>;
+  linuxFirst: boolean;
+  label: string;
+  children: ReactNode;
+}) {
+  const t = useT("download");
+  return installer ? (
+    <a
+      href={installer.url}
+      data-no-ripple
+      aria-label={linuxFirst ? t("download_for", { os: "Windows" }) : label}
+      className={linuxFirst ? secondaryClass : primaryClass}
+    >
+      {linuxFirst ? (
+        <>
+          {t("other_os", { os: "Windows" })}
+          <DownloadSimple aria-hidden weight="bold" />
+        </>
+      ) : (
+        children
+      )}
+    </a>
+  ) : (
+    <p className="text-xs">{t("no_package", { os: "Windows" })}</p>
+  );
+}
+
+function LinuxMenuItems({
+  packages,
+  linuxFirst,
+  firstPackage,
+  showLinuxNightly,
+}: {
+  packages: ReturnType<typeof linuxPackages>;
+  linuxFirst: boolean;
+  firstPackage: RefObject<HTMLAnchorElement | null>;
+  showLinuxNightly?: () => void;
+}) {
+  const t = useT("download");
+  return packages.length ? (
+    <Menu.Group>
+      {!linuxFirst && (
+        <Menu.GroupLabel className="block px-3 py-1 text-xs font-bold">Linux</Menu.GroupLabel>
+      )}
+      {packages.map(({ name, asset }, index) => (
+        <Menu.LinkItem
+          ref={index === 0 ? firstPackage : undefined}
+          key={name}
+          href={asset.url}
+          closeOnClick
+          className={menuItemClass}
+        >
+          {name}
+        </Menu.LinkItem>
+      ))}
+    </Menu.Group>
+  ) : (
+    <Menu.Item closeOnClick={false} onClick={showLinuxNightly} className={menuItemClass}>
+      {t("linux_nightly")}
+    </Menu.Item>
+  );
+}
+
 function ReleaseDetails({
   release,
   os,
@@ -208,25 +277,10 @@ function ReleaseDetails({
       </div>
     );
   const content = <PackageLabel os={primary} release={release} />;
-  const windows = installer ? (
-    <a
-      key="windows"
-      href={installer.url}
-      data-no-ripple
-      aria-label={linuxFirst ? t("download_for", { os: "Windows" }) : label}
-      className={linuxFirst ? secondaryClass : primaryClass}
-    >
-      {linuxFirst ? (
-        <>
-          {t("other_os", { os: "Windows" })}
-          <DownloadSimple aria-hidden weight="bold" />
-        </>
-      ) : (
-        content
-      )}
-    </a>
-  ) : (
-    <p className="text-xs">{t("no_package", { os: "Windows" })}</p>
+  const windows = (
+    <WindowsDownload key="windows" installer={installer} linuxFirst={linuxFirst} label={label}>
+      {content}
+    </WindowsDownload>
   );
   // ナイトリーへ移ると Linux のボタンが主役になる。開いたメニューの戻り先を同じ要素に保つ。
   const linux =
@@ -260,28 +314,12 @@ function ReleaseDetails({
         open={open}
         className="max-h-(--available-height) min-w-44 scroll-py-1 overflow-y-auto overscroll-contain [--popup-shadow:transparent] [--neutral-border-subtle:var(--neutral-border)]"
       >
-        {packages.length ? (
-          <Menu.Group>
-            {!linuxFirst && (
-              <Menu.GroupLabel className="block px-3 py-1 text-xs font-bold">Linux</Menu.GroupLabel>
-            )}
-            {packages.map(({ name, asset }, index) => (
-              <Menu.LinkItem
-                ref={index === 0 ? firstPackage : undefined}
-                key={name}
-                href={asset.url}
-                closeOnClick
-                className={menuItemClass}
-              >
-                {name}
-              </Menu.LinkItem>
-            ))}
-          </Menu.Group>
-        ) : (
-          <Menu.Item closeOnClick={false} onClick={showLinuxNightly} className={menuItemClass}>
-            {t("linux_nightly")}
-          </Menu.Item>
-        )}
+        <LinuxMenuItems
+          packages={packages}
+          linuxFirst={linuxFirst}
+          firstPackage={firstPackage}
+          showLinuxNightly={showLinuxNightly}
+        />
       </MenuPopup>
     </Menu.Root>
   );

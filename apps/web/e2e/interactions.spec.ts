@@ -3,6 +3,10 @@ import { expect, test } from "@playwright/test";
 import { gotoStill, waitForShown, watchErrors } from "./helpers";
 
 test("テーマの切り替えを保存し、読み込み直しても保つ", async ({ page }) => {
+  // フォントの配信は fonts.spec.ts で確かめる。ここではテーマの保存だけを検査する
+  await page.route("https://use.typekit.net/*.js", (route) =>
+    route.fulfill({ contentType: "application/javascript", body: "" }),
+  );
   const assertNoErrors = watchErrors(page);
   await gotoStill(page, "/en");
   const html = page.locator("html");
@@ -113,11 +117,32 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
   // イントロを通しで待つ。描画の遅い環境（ヘッドレスの WebKit）では、並列で流すと標準の期限を超える
   await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  // フェードの途中で、空を含むページ全体が縦に動かないことを確かめる
+  const entrance = await page.evaluateHandle(() => {
+    const offsets: number[] = [];
+    const observer = new MutationObserver(() => {
+      const el = document.querySelector<HTMLElement>('[data-page="/download"]');
+      if (!el || !(Number(el.style.opacity) > 0 && Number(el.style.opacity) < 1)) return;
+      const transform = getComputedStyle(el).transform;
+      offsets.push(transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42);
+    });
+    observer.observe(document.querySelector("[data-page]")!, {
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+    return { offsets, observer };
+  });
   // フッターのリンクはどの幅でも出る
   await page.getByRole("contentinfo").getByRole("link", { name: "Download" }).click();
   await expect(page).toHaveURL(/\/en\/download$/);
   await waitForShown(page, "/download");
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  const offsets = await entrance.evaluate(({ offsets, observer }) => {
+    observer.disconnect();
+    return offsets;
+  });
+  expect(offsets.length).toBeGreaterThan(0);
+  expect(Math.max(...offsets.map(Math.abs))).toBeLessThan(0.01);
   await expect(page.locator("[data-arrive]").last()).toHaveCSS("opacity", "1");
   await expect(page.locator("[data-building]").last()).toHaveCSS(
     "transform",

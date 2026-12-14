@@ -118,7 +118,7 @@ export function PageTransition({ children }: { children: ReactNode }) {
       // ダウンロードの街と本文はそれぞれのタイミングで入る。空は動かさない
       anim = animate(el, {
         opacity: [0, 1],
-        y: key === "/download" ? 0 : [40, 0],
+        y: [key === "/download" ? 0 : 40, 0],
         duration: FADE_MS,
         ease: "out(2)",
       });
